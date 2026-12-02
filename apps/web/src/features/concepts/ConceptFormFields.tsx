@@ -1,6 +1,7 @@
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Input, Textarea } from "@/components/ui/Field";
+import { CloseOutlined, DeleteOutlined, PlusOutlined } from "@ant-design/icons";
 import {
   type ConceptProperties,
   MAX_KEY_POINTS,
@@ -8,7 +9,6 @@ import {
   MIN_KEY_POINTS,
   RESERVED_CONCEPT_KEY_SET,
 } from "@cheeses/shared";
-import { Plus, Trash2, X } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
 export interface PropertyRow {
@@ -185,6 +185,7 @@ export function KeyPointsEditor({
             <Button
               variant="secondary"
               size="sm"
+              icon={<PlusOutlined />}
               onClick={() => {
                 slotIdsRef.current.push(nextRowId("kp"));
                 onChange([...items, ""]);
@@ -192,8 +193,7 @@ export function KeyPointsEditor({
               disabled={!canAdd}
               data-testid={`btn-add-${testIdPrefix}`}
             >
-              <Plus className="h-3.5 w-3.5" />
-              <span>要点</span>
+              要点
             </Button>
           ) : null}
         </div>
@@ -222,6 +222,7 @@ export function KeyPointsEditor({
                 <Button
                   variant="ghost"
                   size="icon"
+                  icon={<DeleteOutlined />}
                   onClick={() => {
                     if (items.length <= 1) {
                       onChange([""]);
@@ -232,9 +233,7 @@ export function KeyPointsEditor({
                   }}
                   aria-label={`删除第 ${index + 1} 条要点`}
                   data-testid={`btn-remove-${testIdPrefix}-${index}`}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
+                />
               ) : null}
             </div>
           );
@@ -289,7 +288,7 @@ export function ChipListEditor({
                   aria-label={`移除 ${item}`}
                   data-testid={`btn-remove-${testIdPrefix}-${item}`}
                 >
-                  <X className="h-3 w-3" />
+                  <CloseOutlined className="text-[10px]" aria-hidden="true" />
                 </button>
               ) : null}
             </Badge>
@@ -317,12 +316,12 @@ export function ChipListEditor({
           <Button
             variant="secondary"
             size="sm"
+            icon={<PlusOutlined />}
             onClick={addItem}
             disabled={!draft.trim()}
             data-testid={`btn-add-${testIdPrefix}`}
           >
-            <Plus className="h-3 w-3" />
-            <span>{addButtonLabel}</span>
+            {addButtonLabel}
           </Button>
         </div>
       ) : null}
@@ -355,11 +354,11 @@ export function PropertiesEditor({
             <Button
               variant="secondary"
               size="sm"
+              icon={<PlusOutlined />}
               onClick={() => onChange([...rows, { id: nextRowId("prop"), key: "", value: "" }])}
               data-testid={`btn-add-${testIdPrefix}`}
             >
-              <Plus className="h-3.5 w-3.5" />
-              <span>添加属性</span>
+              添加属性
             </Button>
           ) : null}
         </div>
@@ -399,12 +398,11 @@ export function PropertiesEditor({
                 <Button
                   variant="ghost"
                   size="icon"
+                  icon={<DeleteOutlined />}
                   onClick={() => onChange(rows.filter((r) => r.id !== row.id))}
                   aria-label="删除属性"
                   data-testid={`btn-remove-${testIdPrefix}-${index}`}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
+                />
               ) : null}
             </div>
           ))}

@@ -381,6 +381,8 @@ export const DocumentMentionedConceptSchema = z
     name: z.string(),
     locator: z.string(),
     excerpt: z.string(),
+    lines: z.array(z.number().int().positive()).optional(),
+    matched_targets: z.array(z.string()).optional(),
   })
   .strict();
 export type DocumentMentionedConcept = z.infer<typeof DocumentMentionedConceptSchema>;

@@ -238,8 +238,33 @@ export class RemarkWikilinkDiscoverer implements DiscovererPort {
     for (const docInput of input.documents) {
       const { document: doc, content_markdown: markdown } = docInput;
       const wikilinks = this.extractWikilinks(markdown);
-      const mentionedConcepts: DocumentMentionedConcept[] = [];
-      const seenMentions = new Set<string>();
+      const mentionsByEntity = new Map<
+        string,
+        {
+          mention: DocumentMentionedConcept;
+          lines: Set<number>;
+          matchedTargets: Set<string>;
+        }
+      >();
+
+      const recordMention = (
+        entityKey: string,
+        mentionBase: DocumentMentionedConcept,
+        line: number,
+        rawTarget: string,
+      ) => {
+        const existing = mentionsByEntity.get(entityKey);
+        if (existing) {
+          existing.lines.add(line);
+          existing.matchedTargets.add(rawTarget);
+        } else {
+          mentionsByEntity.set(entityKey, {
+            mention: mentionBase,
+            lines: new Set([line]),
+            matchedTargets: new Set([rawTarget]),
+          });
+        }
+      };
 
       for (const wl of wikilinks) {
         const normTarget = normalizeTerm(wl.target);
@@ -250,17 +275,18 @@ export class RemarkWikilinkDiscoverer implements DiscovererPort {
         const matchedCertified = certifiedByNorm.get(normTarget);
 
         if (matchedCertified) {
-          const mentionKey = `certified::${matchedCertified.id}::${locator}`;
-          if (!seenMentions.has(mentionKey)) {
-            seenMentions.add(mentionKey);
-            mentionedConcepts.push({
+          recordMention(
+            `certified::${matchedCertified.id}`,
+            {
               kind: "certified",
               id: matchedCertified.id,
               name: matchedCertified.name,
               locator,
               excerpt: wl.excerpt,
-            });
-          }
+            },
+            wl.line,
+            wl.target,
+          );
           continue;
         }
 
@@ -293,18 +319,27 @@ export class RemarkWikilinkDiscoverer implements DiscovererPort {
           });
         }
 
-        const mentionKey = `pending::${pendingKey}::${locator}`;
-        if (!seenMentions.has(mentionKey)) {
-          seenMentions.add(mentionKey);
-          mentionedConcepts.push({
+        recordMention(
+          `pending::${pendingKey}`,
+          {
             kind: "pending",
             pending_key: pendingKey,
             name: pendingBucket.name,
             locator,
             excerpt: wl.excerpt,
-          });
-        }
+          },
+          wl.line,
+          wl.target,
+        );
       }
+
+      const mentionedConcepts: DocumentMentionedConcept[] = [...mentionsByEntity.values()].map(
+        ({ mention, lines, matchedTargets }) => ({
+          ...mention,
+          lines: [...lines].sort((a, b) => a - b),
+          matched_targets: [...matchedTargets],
+        }),
+      );
 
       documentsResult.set(doc.id, {
         document_id: doc.id,

@@ -3,12 +3,11 @@ import {
   type GraphExpansionTarget,
 } from "@/components/shell/ActiveExpansionCard";
 import { Button } from "@/components/ui/Button";
-import { Select } from "@/components/ui/Field";
 import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { RELATION_TYPES, RELATION_TYPE_DISPLAY_NAMES, type RelationType } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Card, Empty, Spin } from "antd";
+import { Card, Empty, Select, Spin } from "antd";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { GraphCanvas } from "./GraphCanvas";
 
@@ -178,65 +177,59 @@ export function GraphView({
       className="relative h-full w-full overflow-hidden bg-[var(--surface-canvas)]"
       data-testid="graph-view"
     >
-      <div
-        className="absolute top-4 left-4 z-20 flex flex-wrap items-center gap-2.5 rounded-[10px] border-hairline bg-[var(--surface-elevated)]/95 px-3 py-2 shadow-xs"
-        data-testid="graph-filter-bar"
-      >
-        <div className="flex items-center gap-2">
-          <label
-            htmlFor="graph-center-select"
-            className="t-12 font-medium text-[var(--text-muted)] shrink-0"
-          >
-            中心概念
-          </label>
-          <Select
-            id="graph-center-select"
-            value={resolvedCenterId ?? ""}
-            onChange={(e) => {
-              const nextId = e.target.value || undefined;
-              onUpdateGraphRoute({ centerId: nextId, relationType });
-              setSelection(nextId ? { kind: "node", id: nextId } : null);
-            }}
-            className="w-[180px] h-7 t-12"
-            data-testid="graph-center-select"
-          >
-            <option value="">全部概念（全局）</option>
-            {certifiedOptions.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </Select>
-        </div>
+      <div className="absolute top-4 left-4 z-20" data-testid="graph-filter-bar">
+        <Card size="small" styles={{ body: { padding: "8px 12px" } }} className="shadow-xs">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2">
+              <span className="t-12 font-medium text-[var(--text-muted)] shrink-0">中心概念</span>
+              <Select<string>
+                size="small"
+                showSearch
+                optionFilterProp="label"
+                value={resolvedCenterId ?? ""}
+                onChange={(val) => {
+                  const nextId = val || undefined;
+                  onUpdateGraphRoute({ centerId: nextId, relationType });
+                  setSelection(nextId ? { kind: "node", id: nextId } : null);
+                }}
+                className="w-[188px]"
+                options={[
+                  { value: "", label: "全部概念（全局）" },
+                  ...certifiedOptions.map((item) => ({
+                    value: item.id,
+                    label: item.name,
+                  })),
+                ]}
+                data-testid="graph-center-select"
+                data-selected-value={resolvedCenterId ?? ""}
+              />
+            </div>
 
-        <div className="flex items-center gap-2">
-          <label
-            htmlFor="graph-relation-filter"
-            className="t-12 font-medium text-[var(--text-muted)] shrink-0"
-          >
-            关系类型
-          </label>
-          <Select
-            id="graph-relation-filter"
-            value={relationType ?? ""}
-            onChange={(e) => {
-              const nextRel = (e.target.value || undefined) as RelationType | undefined;
-              onUpdateGraphRoute({
-                centerId: resolvedCenterId ?? undefined,
-                relationType: nextRel,
-              });
-            }}
-            className="w-[140px] h-7 t-12"
-            data-testid="graph-relation-filter"
-          >
-            <option value="">全部</option>
-            {RELATION_TYPES.map((typeKey) => (
-              <option key={typeKey} value={typeKey}>
-                {RELATION_TYPE_DISPLAY_NAMES[typeKey]}
-              </option>
-            ))}
-          </Select>
-        </div>
+            <div className="flex items-center gap-2">
+              <span className="t-12 font-medium text-[var(--text-muted)] shrink-0">关系类型</span>
+              <Select<string>
+                size="small"
+                value={relationType ?? ""}
+                onChange={(val) => {
+                  const nextRel = (val || undefined) as RelationType | undefined;
+                  onUpdateGraphRoute({
+                    centerId: resolvedCenterId ?? undefined,
+                    relationType: nextRel,
+                  });
+                }}
+                className="w-[144px]"
+                options={[
+                  { value: "", label: "全部" },
+                  ...RELATION_TYPES.map((typeKey) => ({
+                    value: typeKey,
+                    label: RELATION_TYPE_DISPLAY_NAMES[typeKey],
+                  })),
+                ]}
+                data-testid="graph-relation-filter"
+              />
+            </div>
+          </div>
+        </Card>
       </div>
 
       <div className="h-full w-full">

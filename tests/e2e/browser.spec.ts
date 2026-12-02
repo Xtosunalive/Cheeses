@@ -133,7 +133,7 @@ test.describe("cheeses 0.1 浏览器级红队 E2E（隔离临时库 + 动态空�
       await expect(page.getByText(/draft\.md/).first()).toBeVisible();
       await expect(page.getByText("Apache-Kafka.md")).toHaveCount(0);
 
-      // Open notes/kafka.md detail preview and check highlighted wikilinks + mentioned concepts in right SidePanel (0.1.1 / 0.1.4)
+      // Open notes/kafka.md detail preview and verify per-concept color coding + alias color sharing + bidirectional click reading card (0.1.5)
       await page
         .getByText(/kafka\.md/)
         .first()
@@ -146,6 +146,36 @@ test.describe("cheeses 0.1 浏览器级红队 E2E（隔离临时库 + 动态空�
       await expect(
         page.getByTestId("document-detail-view").getByTestId("document-mentioned-concepts"),
       ).toHaveCount(0);
+
+      // 0.1.5 (1A): Distinct colors per concept, while alias [[Kafka]] shares the exact same color as [[Apache Kafka]]
+      const preview = page.getByTestId("document-preview");
+      const kafkaToken = preview
+        .locator('[data-testid="wikilink-highlight"]', { hasText: "[[Apache Kafka]]" })
+        .first();
+      const kafkaAliasToken = preview
+        .locator('[data-testid="wikilink-highlight"]', { hasText: "[[Kafka]]" })
+        .first();
+      const dlqToken = preview
+        .locator('[data-testid="wikilink-highlight"]', { hasText: "[[死信队列]]" })
+        .first();
+      const kafkaColor = await kafkaToken.getAttribute("data-color-index");
+      const kafkaAliasColor = await kafkaAliasToken.getAttribute("data-color-index");
+      const dlqColor = await dlqToken.getAttribute("data-color-index");
+      expect(kafkaColor).toBeTruthy();
+      expect(kafkaAliasColor).toBe(kafkaColor);
+      expect(dlqColor).not.toBe(kafkaColor);
+
+      // 0.1.5 (2A + 3要): Clicking [[Kafka]] directly in the article highlights ALL Apache Kafka / Kafka tokens
+      // AND expands Apache Kafka's inline Reading Card right in the sidebar!
+      await kafkaAliasToken.click();
+      await expect(kafkaToken).toHaveAttribute("data-active", "true");
+      await expect(kafkaAliasToken).toHaveAttribute("data-active", "true");
+      await expect(docSidePanel.getByTestId("doc-concept-reading-card")).toBeVisible();
+      await expect(docSidePanel.getByTestId("reading-card-summary")).toContainText(
+        "高吞吐分布式消息系统",
+      );
+      await expect(docSidePanel.getByTestId("btn-reading-card-graph")).toBeVisible();
+      await docSidePanel.getByTestId("btn-clear-concept-highlight").click();
 
       // Step 3 (0.1.4): Click "去确认" on "死信队列" in Document SidePanel -> opens non-blocking right Drawer
       // so the user can reference the highlighted source line on the left while confirming & polishing on the right!
@@ -229,7 +259,8 @@ test.describe("cheeses 0.1 浏览器级红队 E2E（隔离临时库 + 动态空�
       await navigateToView(page, "图谱");
       const centerSelect = page.getByTestId("graph-center-select");
       await expect(centerSelect).toBeVisible();
-      await expect(centerSelect).toHaveValue("");
+      await expect(centerSelect).toHaveAttribute("data-selected-value", "");
+      await expect(centerSelect).toContainText("全部概念（全局）");
       await expect(page.getByTestId("graph-svg")).toHaveAttribute("data-graph-mode", "full");
 
       const dlqGraphNode = page.locator('[data-testid="graph-node"][data-node-name="死信队列"]');
@@ -241,7 +272,7 @@ test.describe("cheeses 0.1 浏览器级红队 E2E（隔离临时库 + 动态空�
 
       // Clicking 死信队列 in full graph highlights & opens card WITHOUT leaving full graph
       await dlqGraphNode.click();
-      await expect(centerSelect).toHaveValue("");
+      await expect(centerSelect).toHaveAttribute("data-selected-value", "");
       await expect(page.getByText(dlqSummary)).toBeVisible();
       await expect(page.getByText(dlqKeyPoint)).toBeVisible();
       await expect(page.getByTestId("expansion-open-source-doc")).toContainText("notes/kafka.md");
@@ -262,7 +293,7 @@ test.describe("cheeses 0.1 浏览器级红队 E2E（隔离临时库 + 动态空�
       // Clicking empty canvas background directly exits 1-hop focus back to full graph overview (0.1.2)
       await page.getByTestId("graph-canvas-bg").click({ position: { x: 24, y: 540 } });
       await expect(page.getByTestId("graph-svg")).toHaveAttribute("data-graph-mode", "full");
-      await expect(centerSelect).toHaveValue("");
+      await expect(centerSelect).toHaveAttribute("data-selected-value", "");
       await expect(page.getByTestId("graph-expansion-card")).toHaveCount(0);
 
       // Step 5: Modify notes/kafka.md on disk -> click "扫描目录" -> verify drift -> "已核对，更新基线" -> rescan clean

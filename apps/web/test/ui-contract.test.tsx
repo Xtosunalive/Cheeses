@@ -4,6 +4,7 @@ import { CleanupNoticeBanner } from "@/components/shell/CleanupNoticeBanner";
 import { CertifiedConceptDetail } from "@/features/concepts/CertifiedConceptDetail";
 import { ConceptsOverview } from "@/features/concepts/ConceptsOverview";
 import { PendingConceptDetail } from "@/features/concepts/PendingConceptDetail";
+import { DocumentConceptReadingCard } from "@/features/documents/DocumentConceptReadingCard";
 import { DocumentDetailView } from "@/features/documents/DocumentDetailView";
 import { GraphCanvas } from "@/features/graph/GraphCanvas";
 import { queryKeys } from "@/lib/query-keys";
@@ -527,5 +528,150 @@ describe("SPEC ui-contract.test.tsx (button mutual exclusion, anti-fake-zero loa
     expect(certifiedDrawerHtml).not.toContain('data-testid="btn-confirm-concept"');
     expect(certifiedDrawerHtml).not.toContain('data-testid="btn-reject-concept"');
     expect(certifiedDrawerHtml).not.toContain('data-testid="side-panel"');
+  });
+
+  it("DocumentDetailView assigns distinct colors per concept while sharing color across aliases, and DocumentConceptReadingCard separates in-doc vs cross-doc relations (0.1.5)", () => {
+    const client = createStaticQueryClient();
+    const docId = "doc-color-1";
+    client.setQueryData(queryKeys.documentDetail(docId), {
+      document: {
+        id: docId,
+        relative_path: "notes/kafka.md",
+        title: "Kafka 实践笔记",
+        acknowledged_hash: "sha256:111",
+        content_hash: "sha256:111",
+        status: "synced",
+        ingested_at: "2026-12-02T00:00:00Z",
+        acknowledged_at: "2026-12-02T00:00:00Z",
+      },
+      content_markdown: "采用 [[Apache Kafka]] 配合 [[死信队列]]，并别名引用 [[Kafka]]。",
+      wikilinks: [],
+      mentioned_concepts: [
+        {
+          kind: "pending",
+          pending_key: "死信队列",
+          name: "死信队列",
+          locator: "L1",
+          excerpt: "[[死信队列]]",
+          lines: [1],
+          matched_targets: ["死信队列"],
+        },
+        {
+          kind: "certified",
+          id: "c-kafka",
+          name: "Apache Kafka",
+          locator: "L1",
+          excerpt: "[[Apache Kafka]]",
+          lines: [1],
+          matched_targets: ["Apache Kafka", "Kafka"],
+        },
+      ],
+    } satisfies DocumentDetailResponse);
+
+    const docHtml = renderWithQueryClient(
+      client,
+      <DocumentDetailView
+        documentId={docId}
+        libraryName="demo-vault"
+        onOpenCertifiedConcept={() => undefined}
+        onOpenPendingConcept={() => undefined}
+        onOpenInGraph={() => undefined}
+        onBackToOverview={() => undefined}
+      />,
+    );
+
+    // Pending 死信队列 gets colorIndex 0, certified Apache Kafka + alias Kafka BOTH get colorIndex 1
+    expect(docHtml).toContain('data-concept-key="pending::死信队列" data-color-index="0"');
+    expect(docHtml).toContain('data-concept-key="certified::c-kafka" data-color-index="1"');
+    const kafkaColorMatches = docHtml.match(
+      /data-concept-key="certified::c-kafka" data-color-index="1"/g,
+    );
+    // Sidebar row + [[Apache Kafka]] + [[Kafka]] = 3 matches with identical colorIndex 1
+    expect(kafkaColorMatches?.length).toBe(3);
+
+    // Inline Reading Card separates in-doc relations from cross-doc relations
+    client.setQueryData(queryKeys.conceptDetail("c-kafka"), {
+      concept: {
+        id: "c-kafka",
+        domain_ids: ["d1"],
+        name: "Apache Kafka",
+        aliases: ["Kafka"],
+        summary: "高吞吐分布式消息系统。",
+        key_points: ["顺序写盘", "零拷贝传输"],
+        properties: { 通信协议: "TCP" },
+        tags: ["消息队列"],
+        evidence: [],
+        certification: "certified",
+        format_status: "valid",
+        note_path: "concepts/Apache-Kafka.md",
+        lifecycle: "active",
+        ontology_version: 2,
+      },
+      file_sha256: "sha256:abc",
+      free_body_markdown: "",
+      relations: [
+        {
+          id: "r1",
+          source_id: "c-kafka",
+          target_id: "c-dlq",
+          relation_type: "DEPENDS_ON",
+          rationale: "消费失败转入死信队列",
+          evidence: [],
+          assertion_origin: "explicit_human",
+          certification: "certified",
+          lifecycle: "active",
+          direction: "outgoing",
+          peer_id: "c-dlq",
+          peer_name: "死信队列",
+          relation_display_name: "依赖",
+        },
+        {
+          id: "r2",
+          source_id: "c-kafka",
+          target_id: "c-zk",
+          relation_type: "RELATED_TO",
+          rationale: "历史版本依赖协调服务",
+          evidence: [],
+          assertion_origin: "explicit_human",
+          certification: "certified",
+          lifecycle: "active",
+          direction: "outgoing",
+          peer_id: "c-zk",
+          peer_name: "ZooKeeper",
+          relation_display_name: "相关",
+        },
+      ],
+      evidence: [],
+      all_sources_removed: false,
+    } satisfies ConceptDetailResponse);
+
+    const cardHtml = renderWithQueryClient(
+      client,
+      <DocumentConceptReadingCard
+        kind="certified"
+        conceptId="c-kafka"
+        lines={[3, 12]}
+        activeLineIndex={0}
+        docCertifiedEntityById={
+          new Map([
+            ["c-kafka", { entityKey: "certified::c-kafka", colorIndex: 1, name: "Apache Kafka" }],
+            ["c-dlq", { entityKey: "certified::c-dlq", colorIndex: 0, name: "死信队列" }],
+          ])
+        }
+        onJumpLineIndex={() => undefined}
+        onSelectPeerConcept={() => undefined}
+        onOpenEditDrawer={() => undefined}
+        onOpenFullConcept={() => undefined}
+        onOpenInGraph={() => undefined}
+      />,
+    );
+
+    expect(cardHtml).toContain("全文出现 2 处");
+    expect(cardHtml).toContain("高吞吐分布式消息系统。");
+    expect(cardHtml).toContain("与本文其他概念的关系（1）");
+    expect(cardHtml).toContain("死信队列");
+    expect(cardHtml).toContain("另有 1 条跨文档关系");
+    expect(cardHtml).toContain('data-testid="btn-reading-card-crossdoc-graph"');
+    expect(cardHtml).not.toContain("·");
   });
 });

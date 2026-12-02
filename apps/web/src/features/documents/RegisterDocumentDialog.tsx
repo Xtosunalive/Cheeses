@@ -3,6 +3,7 @@ import { Dialog } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Field";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Alert } from "antd";
 import { useState } from "react";
 
 export interface RegisterDocumentDialogProps {
@@ -76,18 +77,8 @@ export function RegisterDocumentDialog({
     >
       <div className="space-y-3">
         {errorMsg ? (
-          <div
-            className="rounded-[6px] px-3 py-2 t-12"
-            style={{
-              backgroundColor: "var(--red-3)",
-              borderWidth: "0.5px",
-              borderStyle: "solid",
-              borderColor: "var(--red-6)",
-              color: "var(--red-11)",
-            }}
-            data-testid="register-document-error"
-          >
-            {errorMsg}
+          <div data-testid="register-document-error">
+            <Alert type="error" showIcon title={errorMsg} />
           </div>
         ) : null}
 

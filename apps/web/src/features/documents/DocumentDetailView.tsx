@@ -5,17 +5,31 @@ import { ConceptStatusBadge, DocumentStatusBadge } from "@/components/ui/StatusB
 import { CertifiedConceptDetail } from "@/features/concepts/CertifiedConceptDetail";
 import { PendingConceptDetail } from "@/features/concepts/PendingConceptDetail";
 import { ApiClientError, apiClient } from "@/lib/api-client";
+import { getConceptPaletteVars } from "@/lib/concept-palette";
 import { formatLocatorLabel } from "@/lib/obsidian";
 import { queryKeys } from "@/lib/query-keys";
-import { CheckCircleOutlined, ExpandOutlined } from "@ant-design/icons";
+import {
+  CheckCircleOutlined,
+  DownOutlined,
+  ExpandOutlined,
+  RightOutlined,
+} from "@ant-design/icons";
+import { type DocumentMentionedConcept, normalizeTerm } from "@cheeses/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Card, Drawer, Space, Spin } from "antd";
-import { useEffect, useState } from "react";
-import { WikilinkMarkdownPreview } from "./WikilinkMarkdownPreview";
+import { useEffect, useMemo, useState } from "react";
+import { DocumentConceptReadingCard } from "./DocumentConceptReadingCard";
+import { type DocumentConceptTokenInfo, WikilinkMarkdownPreview } from "./WikilinkMarkdownPreview";
 
 type DocumentConceptDrawerTarget =
-  | { kind: "pending"; pendingKey: string; name: string; lineNo: number | null }
-  | { kind: "certified"; conceptId: string; name: string; lineNo: number | null };
+  | { kind: "pending"; entityKey: string; pendingKey: string; name: string; lineNo: number | null }
+  | {
+      kind: "certified";
+      entityKey: string;
+      conceptId: string;
+      name: string;
+      lineNo: number | null;
+    };
 
 function parseLocatorLine(locator?: string | null): number | null {
   if (!locator) return null;
@@ -23,6 +37,21 @@ function parseLocatorLine(locator?: string | null): number | null {
   if (!match?.[1]) return null;
   const parsed = Number.parseInt(match[1], 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+function getMentionEntityKey(item: DocumentMentionedConcept): string {
+  if (item.kind === "certified" && item.id) {
+    return `certified::${item.id}`;
+  }
+  return `pending::${item.pending_key ?? normalizeTerm(item.name)}`;
+}
+
+function getMentionLines(item: DocumentMentionedConcept): number[] {
+  if (item.lines && item.lines.length > 0) {
+    return item.lines;
+  }
+  const parsed = parseLocatorLine(item.locator);
+  return parsed ? [parsed] : [];
 }
 
 export interface DocumentDetailViewProps {
@@ -48,6 +77,8 @@ export function DocumentDetailView({
 }: DocumentDetailViewProps) {
   const queryClient = useQueryClient();
   const [actionError, setActionError] = useState<string | null>(null);
+  const [activeEntityKey, setActiveEntityKey] = useState<string | null>(null);
+  const [activeLineIndex, setActiveLineIndex] = useState(0);
   const [drawerTarget, setDrawerTarget] = useState<DocumentConceptDrawerTarget | null>(null);
 
   const detailQuery = useQuery({
@@ -76,6 +107,8 @@ export function DocumentDetailView({
     mutationFn: (pendingKey: string) => apiClient.rejectConcept({ pending_key: pendingKey }),
     onSuccess: async (_data, rejectedPendingKey) => {
       setActionError(null);
+      const rejectedKey = `pending::${rejectedPendingKey}`;
+      setActiveEntityKey((prev) => (prev === rejectedKey ? null : prev));
       setDrawerTarget((prev) =>
         prev?.kind === "pending" && prev.pendingKey === rejectedPendingKey ? null : prev,
       );
@@ -85,6 +118,95 @@ export function DocumentDetailView({
       setActionError(err instanceof ApiClientError ? err.message : "忽略失败，请重试。");
     },
   });
+
+  const mentionedConcepts = detailQuery.data?.mentioned_concepts ?? [];
+
+  // Sort pending concepts ahead of certified concepts so actions stay immediately visible in SidePanel
+  const enrichedMentions = useMemo(() => {
+    const sorted = [...mentionedConcepts].sort((a, b) => {
+      if (a.kind !== b.kind) {
+        return a.kind === "pending" ? -1 : 1;
+      }
+      return 0;
+    });
+
+    return sorted.map((item, idx) => ({
+      item,
+      entityKey: getMentionEntityKey(item),
+      colorIndex: idx,
+      lines: getMentionLines(item),
+    }));
+  }, [mentionedConcepts]);
+
+  // Map normalized wikilink target -> concept identity & assigned palette color
+  // Ensures canonical name and aliases (e.g. [[Apache Kafka]] & [[Kafka]]) share the EXACT same color
+  const targetConceptMap = useMemo(() => {
+    const map = new Map<string, DocumentConceptTokenInfo>();
+    for (const entry of enrichedMentions) {
+      const info: DocumentConceptTokenInfo = {
+        entityKey: entry.entityKey,
+        name: entry.item.name,
+        colorIndex: entry.colorIndex,
+        kind: entry.item.kind,
+      };
+      const nameNorm = normalizeTerm(entry.item.name);
+      if (nameNorm) map.set(nameNorm, info);
+      if (entry.item.pending_key) {
+        map.set(normalizeTerm(entry.item.pending_key), info);
+      }
+      for (const rawTarget of entry.item.matched_targets ?? []) {
+        const norm = normalizeTerm(rawTarget);
+        if (norm) map.set(norm, info);
+      }
+    }
+    return map;
+  }, [enrichedMentions]);
+
+  const docCertifiedEntityById = useMemo(() => {
+    const map = new Map<string, { entityKey: string; colorIndex: number; name: string }>();
+    for (const entry of enrichedMentions) {
+      if (entry.item.kind === "certified" && entry.item.id) {
+        map.set(entry.item.id, {
+          entityKey: entry.entityKey,
+          colorIndex: entry.colorIndex,
+          name: entry.item.name,
+        });
+      }
+    }
+    return map;
+  }, [enrichedMentions]);
+
+  const activeEntry = useMemo(
+    () => enrichedMentions.find((e) => e.entityKey === activeEntityKey) ?? null,
+    [enrichedMentions, activeEntityKey],
+  );
+
+  const focusedLine = useMemo(() => {
+    if (activeEntry && activeEntry.lines.length > 0) {
+      const clampedIdx = Math.min(activeLineIndex, activeEntry.lines.length - 1);
+      return activeEntry.lines[clampedIdx] ?? activeEntry.lines[0] ?? null;
+    }
+    return drawerTarget?.lineNo ?? null;
+  }, [activeEntry, activeLineIndex, drawerTarget]);
+
+  const handleSelectConceptEntity = (entityKey: string, clickedLineNo?: number) => {
+    const entry = enrichedMentions.find((e) => e.entityKey === entityKey);
+    if (!entry) return;
+
+    if (activeEntityKey === entityKey && clickedLineNo === undefined) {
+      setActiveEntityKey(null);
+      setActiveLineIndex(0);
+      return;
+    }
+
+    setActiveEntityKey(entityKey);
+    if (clickedLineNo !== undefined) {
+      const idx = entry.lines.indexOf(clickedLineNo);
+      setActiveLineIndex(idx >= 0 ? idx : 0);
+    } else {
+      setActiveLineIndex(0);
+    }
+  };
 
   if (detailQuery.isLoading) {
     return (
@@ -109,123 +231,193 @@ export function DocumentDetailView({
     );
   }
 
-  const { document: doc, content_markdown, mentioned_concepts } = detailQuery.data;
-
-  // Sort pending concepts ahead of certified concepts so actions stay immediately visible in SidePanel
-  const sortedMentionedConcepts = [...mentioned_concepts].sort((a, b) => {
-    if (a.kind !== b.kind) {
-      return a.kind === "pending" ? -1 : 1;
-    }
-    return 0;
-  });
+  const { document: doc, content_markdown } = detailQuery.data;
 
   return (
     <div className="relative flex h-full w-full min-h-0 flex-1 overflow-hidden">
       <SinglePageView
-        rightInsetPx={drawerTarget ? 220 : 0}
+        rightInsetPx={drawerTarget ? 164 : 0}
         sidePanel={
-          <SidePanel title="文档信息">
+          <SidePanel title="文档信息" widthClass="w-[316px]">
             <SidePanelSection title="同步状态">
               <DocumentStatusBadge status={doc.status} testId="doc-detail-status-badge" />
             </SidePanelSection>
 
-            <SidePanelSection title={`本文概念（${sortedMentionedConcepts.length}）`}>
+            <SidePanelSection
+              title={`本文概念（${enrichedMentions.length}）`}
+              extra={
+                activeEntityKey ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveEntityKey(null);
+                      setActiveLineIndex(0);
+                    }}
+                    className="t-12 text-[var(--accent-text)] hover:underline cursor-pointer bg-transparent border-0 p-0"
+                    data-testid="btn-clear-concept-highlight"
+                  >
+                    清除高亮
+                  </button>
+                ) : null
+              }
+            >
               <div data-testid="document-mentioned-concepts" className="space-y-2">
-                {sortedMentionedConcepts.length === 0 ? (
+                {enrichedMentions.length === 0 ? (
                   <div className="rounded-[6px] border-hairline bg-[var(--surface-elevated)] px-2.5 py-2 t-12 text-[var(--text-muted)]">
                     本文暂未发现关联或待确认概念
                   </div>
                 ) : (
                   <div className="space-y-2">
-                    {sortedMentionedConcepts.map((item, idx) => {
-                      const isActive =
-                        (item.kind === "pending" &&
-                          drawerTarget?.kind === "pending" &&
-                          drawerTarget.pendingKey === item.pending_key) ||
-                        (item.kind === "certified" &&
-                          drawerTarget?.kind === "certified" &&
-                          drawerTarget.conceptId === item.id);
-                      const lineNo = parseLocatorLine(item.locator);
+                    {enrichedMentions.map(({ item, entityKey, colorIndex, lines }) => {
+                      const isExpanded = activeEntityKey === entityKey;
+                      const palette = getConceptPaletteVars(colorIndex);
+                      const firstLineNo = lines[0] ?? parseLocatorLine(item.locator);
+
+                      const openEditDrawer = () => {
+                        setActiveEntityKey(entityKey);
+                        setActiveLineIndex(0);
+                        if (item.kind === "certified" && item.id) {
+                          setDrawerTarget({
+                            kind: "certified",
+                            entityKey,
+                            conceptId: item.id,
+                            name: item.name,
+                            lineNo: firstLineNo,
+                          });
+                        } else if (item.kind === "pending" && item.pending_key) {
+                          setDrawerTarget({
+                            kind: "pending",
+                            entityKey,
+                            pendingKey: item.pending_key,
+                            name: item.name,
+                            lineNo: firstLineNo,
+                          });
+                        }
+                      };
 
                       return (
                         <div
-                          key={`${item.kind}-${item.id ?? item.pending_key ?? item.name}-${idx}`}
-                          className="rounded-[6px] border-hairline bg-[var(--surface-elevated)] px-2.5 py-2 space-y-1.5 transition-colors"
+                          key={entityKey}
+                          className="rounded-[8px] border-hairline bg-[var(--surface-elevated)] px-2.5 py-2 transition-all"
                           style={
-                            isActive
+                            isExpanded
                               ? {
-                                  borderColor: "var(--indigo-8)",
-                                  backgroundColor: "var(--indigo-2)",
+                                  borderColor: palette.dot,
+                                  boxShadow: `0 0 0 1px ${palette.border}`,
                                 }
                               : undefined
                           }
                           data-testid="mentioned-concept-row"
                           data-concept-name={item.name}
                           data-concept-kind={item.kind}
+                          data-concept-key={entityKey}
+                          data-color-index={colorIndex}
+                          data-expanded={isExpanded ? "true" : "false"}
                         >
-                          <div className="flex items-start justify-between gap-1.5">
-                            <span className="t-13 font-medium text-[var(--text-primary)] break-words min-w-0">
-                              {item.name}
+                          {/* Clickable header row: highlights ALL occurrences in article & expands inline Reading Card */}
+                          <button
+                            type="button"
+                            onClick={() => handleSelectConceptEntity(entityKey)}
+                            className="flex w-full items-center justify-between gap-2 text-left bg-transparent border-0 p-0 cursor-pointer"
+                            data-testid="btn-toggle-mentioned-concept"
+                          >
+                            <span className="flex items-center gap-2 min-w-0">
+                              <span
+                                className="h-2.5 w-2.5 rounded-full shrink-0"
+                                style={{ backgroundColor: palette.dot }}
+                                aria-hidden="true"
+                              />
+                              <span className="t-13 font-medium text-[var(--text-primary)] truncate">
+                                {item.name}
+                              </span>
                             </span>
-                            <span className="shrink-0">
+                            <span className="flex items-center gap-1.5 shrink-0">
                               <ConceptStatusBadge
                                 certification={item.kind === "certified" ? "certified" : "pending"}
                                 formatStatus="valid"
                               />
+                              {isExpanded ? (
+                                <DownOutlined
+                                  className="text-[10px] text-[var(--text-muted)]"
+                                  aria-hidden="true"
+                                />
+                              ) : (
+                                <RightOutlined
+                                  className="text-[10px] text-[var(--text-muted)]"
+                                  aria-hidden="true"
+                                />
+                              )}
                             </span>
-                          </div>
+                          </button>
 
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="t-12 text-[var(--text-muted)]">
-                              {formatLocatorLabel(item.locator)}
-                            </span>
-                            <div className="flex items-center gap-1 shrink-0">
-                              {item.kind === "certified" && item.id ? (
-                                <Button
-                                  variant="secondary"
-                                  size="sm"
-                                  onClick={() =>
-                                    setDrawerTarget({
-                                      kind: "certified",
-                                      conceptId: item.id!,
-                                      name: item.name,
-                                      lineNo,
-                                    })
-                                  }
-                                  data-testid="btn-view-mentioned-concept"
-                                >
-                                  编辑
-                                </Button>
-                              ) : item.kind === "pending" && item.pending_key ? (
-                                <>
+                          {/* Compact meta/action row when collapsed */}
+                          {!isExpanded ? (
+                            <div className="mt-1.5 flex items-center justify-between gap-2 pl-[18px]">
+                              <span className="t-12 text-[var(--text-muted)] tabular-nums">
+                                {lines.length > 1
+                                  ? `出现 ${lines.length} 处`
+                                  : formatLocatorLabel(item.locator)}
+                              </span>
+                              <div className="flex items-center gap-1 shrink-0">
+                                {item.kind === "certified" && item.id ? (
                                   <Button
-                                    variant="primary"
+                                    variant="ghost"
                                     size="sm"
-                                    onClick={() =>
-                                      setDrawerTarget({
-                                        kind: "pending",
-                                        pendingKey: item.pending_key!,
-                                        name: item.name,
-                                        lineNo,
-                                      })
-                                    }
-                                    data-testid="btn-confirm-mentioned-concept"
+                                    onClick={openEditDrawer}
+                                    data-testid="btn-view-mentioned-concept"
                                   >
-                                    去确认
+                                    编辑
                                   </Button>
-                                  <Button
-                                    variant="secondary"
-                                    size="sm"
-                                    onClick={() => rejectMutation.mutate(item.pending_key!)}
-                                    disabled={rejectMutation.isPending}
-                                    data-testid="btn-reject-mentioned-concept"
-                                  >
-                                    忽略
-                                  </Button>
-                                </>
-                              ) : null}
+                                ) : item.kind === "pending" && item.pending_key ? (
+                                  <>
+                                    <Button
+                                      variant="primary"
+                                      size="sm"
+                                      onClick={openEditDrawer}
+                                      data-testid="btn-confirm-mentioned-concept"
+                                    >
+                                      去确认
+                                    </Button>
+                                    <Button
+                                      variant="secondary"
+                                      size="sm"
+                                      onClick={() => rejectMutation.mutate(item.pending_key!)}
+                                      disabled={rejectMutation.isPending}
+                                      data-testid="btn-reject-mentioned-concept"
+                                    >
+                                      忽略
+                                    </Button>
+                                  </>
+                                ) : null}
+                              </div>
                             </div>
-                          </div>
+                          ) : (
+                            <DocumentConceptReadingCard
+                              kind={item.kind}
+                              conceptId={item.id}
+                              pendingKey={item.pending_key}
+                              lines={lines}
+                              activeLineIndex={activeLineIndex}
+                              docCertifiedEntityById={docCertifiedEntityById}
+                              onJumpLineIndex={setActiveLineIndex}
+                              onSelectPeerConcept={(peerKey) => handleSelectConceptEntity(peerKey)}
+                              onOpenEditDrawer={openEditDrawer}
+                              onOpenFullConcept={() => {
+                                if (item.kind === "certified" && item.id) {
+                                  onOpenCertifiedConcept(item.id);
+                                } else if (item.kind === "pending" && item.pending_key) {
+                                  onOpenPendingConcept(item.pending_key);
+                                }
+                              }}
+                              onOpenInGraph={onOpenInGraph}
+                              onRejectPending={
+                                item.kind === "pending" && item.pending_key
+                                  ? () => rejectMutation.mutate(item.pending_key!)
+                                  : undefined
+                              }
+                              isRejecting={rejectMutation.isPending}
+                            />
+                          )}
                         </div>
                       );
                     })}
@@ -251,12 +443,12 @@ export function DocumentDetailView({
                 <Button
                   variant="primary"
                   size="sm"
+                  icon={<CheckCircleOutlined />}
                   onClick={() => acknowledgeMutation.mutate()}
-                  disabled={acknowledgeMutation.isPending}
+                  loading={acknowledgeMutation.isPending}
                   data-testid="btn-acknowledge-document"
                 >
-                  <CheckCircleOutlined />
-                  <span>{acknowledgeMutation.isPending ? "更新中..." : "已核对，更新基线"}</span>
+                  {acknowledgeMutation.isPending ? "更新中..." : "已核对，更新基线"}
                 </Button>
               }
             />
@@ -273,22 +465,25 @@ export function DocumentDetailView({
           ) : null}
 
           <div className="pb-2 border-b-hairline space-y-1">
-            <h1 className="t-16 font-semibold text-[var(--text-primary)]">{doc.title}</h1>
-            <p className="t-12 font-mono text-[var(--text-muted)]">{doc.relative_path}</p>
+            <h1 className="t-16 font-semibold text-[var(--text-primary)] m-0">{doc.title}</h1>
+            <p className="t-12 font-mono text-[var(--text-muted)] m-0">{doc.relative_path}</p>
           </div>
 
           <section className="space-y-2">
-            <div className="flex items-center justify-between">
-              <h2 className="t-13 font-semibold text-[var(--text-primary)]">原文只读预览</h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="t-13 font-semibold text-[var(--text-primary)] m-0">原文只读预览</h2>
               <span className="t-12 text-[var(--text-muted)]">
-                {drawerTarget?.lineNo
-                  ? `已定位第 ${drawerTarget.lineNo} 行，可直接对照右侧抽屉润色`
-                  : "已高亮正文双链"}
+                {activeEntry
+                  ? `已高亮「${activeEntry.item.name}」（共 ${activeEntry.lines.length} 处）`
+                  : "同概念同色标注，点击任意概念可定位并查看要点"}
               </span>
             </div>
             <WikilinkMarkdownPreview
               content={content_markdown}
-              highlightedLine={drawerTarget?.lineNo ?? null}
+              targetConceptMap={targetConceptMap}
+              activeEntityKey={activeEntityKey}
+              focusedLine={focusedLine}
+              onSelectConcept={handleSelectConceptEntity}
             />
           </section>
         </div>
@@ -319,6 +514,7 @@ export function DocumentDetailView({
             <Button
               variant="secondary"
               size="sm"
+              icon={<ExpandOutlined />}
               onClick={() => {
                 const current = drawerTarget;
                 setDrawerTarget(null);
@@ -330,8 +526,7 @@ export function DocumentDetailView({
               }}
               data-testid="btn-drawer-open-full-concept"
             >
-              <ExpandOutlined />
-              <span>全屏打开概念页</span>
+              全屏打开概念页
             </Button>
           ) : null
         }
@@ -345,9 +540,17 @@ export function DocumentDetailView({
               mode="drawer"
               pendingKey={drawerTarget.pendingKey}
               onConfirmed={(conceptId) => {
+                const nextEntityKey = `certified::${conceptId}`;
+                setActiveEntityKey(nextEntityKey);
                 setDrawerTarget((prev) =>
                   prev
-                    ? { kind: "certified", conceptId, name: prev.name, lineNo: prev.lineNo }
+                    ? {
+                        kind: "certified",
+                        entityKey: nextEntityKey,
+                        conceptId,
+                        name: prev.name,
+                        lineNo: prev.lineNo,
+                      }
                     : null,
                 );
               }}
@@ -366,8 +569,10 @@ export function DocumentDetailView({
               conceptId={drawerTarget.conceptId}
               libraryName={libraryName}
               onOpenConcept={(peerConceptId) => {
+                const peerKey = `certified::${peerConceptId}`;
                 setDrawerTarget({
                   kind: "certified",
+                  entityKey: peerKey,
                   conceptId: peerConceptId,
                   name: "概念详情",
                   lineNo: null,

@@ -1,6 +1,8 @@
 import { cn } from "@/lib/cn";
 import type { PrimarySection } from "@/lib/router";
-import { BookOpen, FileText, Network } from "lucide-react";
+import { ApartmentOutlined, BookOutlined, FileTextOutlined } from "@ant-design/icons";
+import { Tag } from "antd";
+import type { ReactNode } from "react";
 
 export interface NavRailProps {
   activeSection: PrimarySection;
@@ -13,11 +15,11 @@ const NAV_ITEMS: ReadonlyArray<{
   id: PrimarySection;
   label: string;
   testId: string;
-  icon: typeof BookOpen;
+  icon: ReactNode;
 }> = [
-  { id: "concepts", label: "概念库", testId: "nav-concepts", icon: BookOpen },
-  { id: "graph", label: "图谱", testId: "nav-graph", icon: Network },
-  { id: "documents", label: "文档库", testId: "nav-documents", icon: FileText },
+  { id: "concepts", label: "概念库", testId: "nav-concepts", icon: <BookOutlined /> },
+  { id: "graph", label: "图谱", testId: "nav-graph", icon: <ApartmentOutlined /> },
+  { id: "documents", label: "文档库", testId: "nav-documents", icon: <FileTextOutlined /> },
 ];
 
 export function NavRail({
@@ -34,7 +36,6 @@ export function NavRail({
         data-testid="nav-rail"
       >
         {NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
           const isActive = activeSection === item.id;
           const badgeCount =
             item.id === "concepts" ? pendingCount : item.id === "documents" ? driftedCount : 0;
@@ -47,14 +48,17 @@ export function NavRail({
               aria-current={isActive ? "page" : undefined}
               data-testid={item.testId}
               className={cn(
-                "relative flex h-9 items-center gap-2.5 rounded-[6px] px-2 transition-colors duration-150 ease-out cursor-pointer text-left overflow-hidden",
+                "relative flex h-9 items-center gap-2.5 rounded-[6px] px-2 transition-colors duration-150 ease-out cursor-pointer text-left overflow-hidden border",
                 isActive
-                  ? "bg-[var(--accent-soft)] text-[var(--accent-text)] border-[0.5px] border-[var(--accent-border)]"
-                  : "text-[var(--text-secondary)] border-[0.5px] border-transparent hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)]",
+                  ? "bg-[var(--accent-soft)] text-[var(--accent-text)] border-[var(--accent-border)] font-medium"
+                  : "text-[var(--text-secondary)] border-transparent hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)]",
               )}
             >
-              <span className="relative flex h-5 w-5 shrink-0 items-center justify-center">
-                <Icon className="h-4 w-4" />
+              <span
+                className="relative flex h-5 w-5 shrink-0 items-center justify-center text-[15px]"
+                aria-hidden="true"
+              >
+                {item.icon}
                 {badgeCount > 0 ? (
                   <span
                     className="absolute -top-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-[var(--amber-9)] group-hover:opacity-0 transition-opacity duration-150 ease-out"
@@ -63,14 +67,18 @@ export function NavRail({
                 ) : null}
               </span>
 
-              <span className="t-13 font-medium whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity duration-150 ease-out flex-1 truncate">
+              <span className="t-13 whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity duration-150 ease-out flex-1 truncate">
                 {item.label}
               </span>
 
               {badgeCount > 0 ? (
-                <span className="t-12 tabular-nums rounded-[4px] px-1.5 py-0.5 bg-[var(--amber-3)] text-[var(--amber-11)] border-[0.5px] border-[var(--amber-6)] opacity-0 group-hover:opacity-100 transition-opacity duration-150 ease-out shrink-0">
+                <Tag
+                  color="warning"
+                  className="opacity-0 group-hover:opacity-100 transition-opacity duration-150 ease-out shrink-0 tabular-nums"
+                  style={{ marginInlineEnd: 0, lineHeight: "18px", paddingInline: 6 }}
+                >
                   {badgeCount}
-                </span>
+                </Tag>
               ) : null}
             </button>
           );

@@ -1,37 +1,48 @@
 import { Button } from "@/components/ui/Button";
 import { buildObsidianOpenUrl, copyTextToClipboard } from "@/lib/obsidian";
-import { Check, Copy, ExternalLink } from "lucide-react";
+import { CheckOutlined, CopyOutlined, ExportOutlined } from "@ant-design/icons";
+import { Button as AntButton } from "antd";
 import { type ReactNode, useState } from "react";
 
 export interface SidePanelProps {
   title: string;
+  widthClass?: string;
   children: ReactNode;
 }
 
-export function SidePanel({ title, children }: SidePanelProps) {
+export function SidePanel({ title, widthClass = "w-[268px]", children }: SidePanelProps) {
   return (
     <aside
-      className="w-[248px] shrink-0 border-l-hairline bg-[var(--surface-panel)] overflow-y-auto"
+      className={`${widthClass} shrink-0 border-l-hairline bg-[var(--surface-panel)] overflow-y-auto`}
       data-testid="side-panel"
     >
       <div className="px-4 py-3 border-b-hairline">
-        <h2 className="t-12 font-semibold text-[var(--text-secondary)]">{title}</h2>
+        <h2 className="t-12 font-semibold text-[var(--text-secondary)] m-0">{title}</h2>
       </div>
-      <div className="divide-y-[0.5px] divide-[var(--border-hairline)]">{children}</div>
+      <div className="divide-y divide-[var(--border-hairline)]">{children}</div>
     </aside>
   );
 }
 
 export function SidePanelSection({
   title,
+  extra,
   children,
 }: {
   title?: string;
+  extra?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <section className="px-4 py-3.5 space-y-2.5">
-      {title ? <h3 className="t-12 font-medium text-[var(--text-muted)]">{title}</h3> : null}
+      {title || extra ? (
+        <div className="flex items-center justify-between gap-2">
+          {title ? (
+            <h3 className="t-12 font-medium text-[var(--text-muted)] m-0">{title}</h3>
+          ) : null}
+          {extra}
+        </div>
+      ) : null}
       {children}
     </section>
   );
@@ -64,23 +75,28 @@ export function ObsidianFileActions({
         {relativePath}
       </div>
       <div className="flex flex-col gap-1.5">
-        <a
+        <AntButton
+          size="small"
+          block
           href={obsidianUrl}
-          className="inline-flex h-7 items-center justify-center gap-1.5 rounded-[6px] border-hairline bg-[var(--surface-elevated)] px-2.5 t-12 font-medium text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 ease-out"
+          icon={
+            <span aria-hidden="true">
+              <ExportOutlined />
+            </span>
+          }
           data-testid="btn-open-obsidian"
         >
-          <ExternalLink className="h-3.5 w-3.5" />
-          <span>在 Obsidian 打开</span>
-        </a>
+          在 Obsidian 打开
+        </AntButton>
         <Button
           variant="ghost"
           size="sm"
+          icon={copied ? <CheckOutlined /> : <CopyOutlined />}
           onClick={handleCopy}
-          className="w-full justify-center"
+          className="w-full"
           data-testid="btn-copy-relative-path"
         >
-          {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-          <span>{copied ? "已复制路径" : "复制相对路径"}</span>
+          {copied ? "已复制路径" : "复制相对路径"}
         </Button>
       </div>
     </div>

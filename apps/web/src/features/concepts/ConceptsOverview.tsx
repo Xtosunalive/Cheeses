@@ -1,13 +1,11 @@
 import { Badge } from "@/components/ui/Badge";
-import { Select } from "@/components/ui/Field";
 import { ConceptStatusBadge } from "@/components/ui/StatusBadge";
 import { apiClient } from "@/lib/api-client";
-import { cn } from "@/lib/cn";
 import { queryKeys } from "@/lib/query-keys";
 import { BookOutlined, PlusOutlined, SearchOutlined, TagOutlined } from "@ant-design/icons";
 import type { ConceptCard, ConceptStatusFilter } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Alert, Button, Card, Empty, Input, Spin, Tag } from "antd";
+import { Alert, Button, Card, Empty, Input, Select, Spin, Tabs, Tag } from "antd";
 import { useState } from "react";
 
 export interface ConceptsOverviewProps {
@@ -228,8 +226,8 @@ export function ConceptsOverview({
       className="flex h-full min-h-0 flex-col bg-[var(--surface-canvas)]"
       data-testid="concepts-overview"
     >
-      <div className="shrink-0 border-b-hairline bg-[var(--surface-panel)] px-6 py-3 space-y-2.5">
-        <div className="mx-auto max-w-[960px] space-y-2.5">
+      <div className="shrink-0 border-b-hairline bg-[var(--surface-elevated)] px-6 pt-3">
+        <div className="mx-auto max-w-[960px] space-y-2">
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="flex-1 min-w-[220px]">
               <Input
@@ -242,46 +240,25 @@ export function ConceptsOverview({
               />
             </div>
 
-            <div
-              className="inline-flex items-center rounded-[6px] border-hairline bg-[var(--surface-canvas)] p-0.5"
-              role="tablist"
-              aria-label="概念状态筛选"
-            >
-              {STATUS_TABS.map((tab) => {
-                const active = status === tab.key;
-                const count = counts[tab.key];
-                return (
-                  <button
-                    key={tab.key}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setStatus(tab.key)}
-                    data-testid={tab.testId}
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded-[5px] px-2.5 py-1 t-12 font-medium transition-colors duration-150 ease-out cursor-pointer border-0",
-                      active
-                        ? "bg-[var(--surface-elevated)] text-[var(--text-primary)] shadow-xs"
-                        : "bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]",
-                    )}
-                  >
-                    <span>{tab.label}</span>
-                    <span
-                      className={cn(
-                        "tabular-nums",
-                        active ? "text-[var(--accent-text)]" : "text-[var(--text-muted)]",
-                      )}
-                    >
-                      {count}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+            <Select<string>
+              value={selectedTag}
+              onChange={(val) => setSelectedTag(val ?? "")}
+              className="w-[168px]"
+              placeholder="全部标签"
+              options={[
+                { value: "", label: "全部标签" },
+                ...tags.map((tag) => ({ value: tag, label: tag })),
+              ]}
+              data-testid="concept-tag-filter"
+            />
 
             <Button
               type="primary"
-              icon={<PlusOutlined />}
+              icon={
+                <span aria-hidden="true">
+                  <PlusOutlined />
+                </span>
+              }
               onClick={onOpenCreateConcept}
               data-testid="btn-create-concept"
             >
@@ -289,25 +266,23 @@ export function ConceptsOverview({
             </Button>
           </div>
 
-          <div className="flex items-center gap-2">
-            <label htmlFor="concept-tag-filter" className="t-12 text-[var(--text-muted)] shrink-0">
-              标签筛选
-            </label>
-            <Select
-              id="concept-tag-filter"
-              value={selectedTag}
-              onChange={(e) => setSelectedTag(e.target.value)}
-              className="w-[180px] h-7 t-12"
-              data-testid="concept-tag-filter"
-            >
-              <option value="">全部标签</option>
-              {tags.map((tag) => (
-                <option key={tag} value={tag}>
-                  {tag}
-                </option>
-              ))}
-            </Select>
-          </div>
+          <Tabs
+            size="small"
+            activeKey={status}
+            onChange={(key) => setStatus(key as ConceptStatusFilter)}
+            tabBarStyle={{ marginBottom: 0 }}
+            items={STATUS_TABS.map((tab) => ({
+              key: tab.key,
+              label: (
+                <span data-testid={tab.testId} className="inline-flex items-center gap-1.5">
+                  <span>{tab.label}</span>
+                  <span className="tabular-nums text-[var(--text-muted)] t-12">
+                    {counts[tab.key]}
+                  </span>
+                </span>
+              ),
+            }))}
+          />
         </div>
       </div>
 

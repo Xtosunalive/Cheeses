@@ -1,10 +1,8 @@
-import { cn } from "@/lib/cn";
 import { Input as AntInput } from "antd";
 import type {
   ChangeEventHandler,
   InputHTMLAttributes,
   KeyboardEventHandler,
-  SelectHTMLAttributes,
   TextareaHTMLAttributes,
 } from "react";
 
@@ -58,11 +56,4 @@ export function Textarea({
       data-testid={testId}
     />
   );
-}
-
-const selectBaseClass =
-  "w-full rounded-[6px] border-hairline bg-[var(--surface-elevated)] px-2.5 py-0 h-8 leading-normal pr-7 t-13 text-[var(--text-primary)] transition-colors duration-150 ease-out focus:border-[var(--indigo-8)] focus:outline-none disabled:bg-[var(--surface-subtle)] disabled:text-[var(--text-muted)] disabled:cursor-not-allowed";
-
-export function Select({ className, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select className={cn(selectBaseClass, className)} {...props} />;
 }

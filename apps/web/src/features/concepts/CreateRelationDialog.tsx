@@ -1,10 +1,11 @@
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
-import { Select, Textarea } from "@/components/ui/Field";
+import { Textarea } from "@/components/ui/Field";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { RELATION_TYPES, RELATION_TYPE_DISPLAY_NAMES, type RelationType } from "@cheeses/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Alert, Select } from "antd";
 import { useMemo, useState } from "react";
 
 export interface CreateRelationDialogProps {
@@ -107,7 +108,8 @@ export function CreateRelationDialog({
             variant="primary"
             size="md"
             onClick={handleSubmit}
-            disabled={mutation.isPending || targetOptions.length === 0}
+            loading={mutation.isPending}
+            disabled={targetOptions.length === 0}
             data-testid="btn-submit-create-relation"
           >
             {mutation.isPending ? "保存中..." : "新建关系"}
@@ -117,18 +119,8 @@ export function CreateRelationDialog({
     >
       <div className="space-y-4">
         {errorMsg ? (
-          <div
-            className="rounded-[6px] px-3 py-2 t-12"
-            style={{
-              backgroundColor: "var(--red-3)",
-              borderWidth: "0.5px",
-              borderStyle: "solid",
-              borderColor: "var(--red-6)",
-              color: "var(--red-11)",
-            }}
-            data-testid="create-relation-error"
-          >
-            {errorMsg}
+          <div data-testid="create-relation-error">
+            <Alert type="error" showIcon title={errorMsg} />
           </div>
         ) : null}
 
@@ -138,57 +130,49 @@ export function CreateRelationDialog({
         </div>
 
         <div className="space-y-1.5">
-          <label
-            htmlFor="relation-type-select"
-            className="t-12 font-medium text-[var(--text-secondary)]"
-          >
+          <div className="t-12 font-medium text-[var(--text-secondary)]">
             关系类型<span style={{ color: "var(--red-10)" }}> *</span>
-          </label>
-          <Select
-            id="relation-type-select"
+          </div>
+          <Select<RelationType>
+            className="w-full"
             value={relationType}
-            onChange={(e) => setRelationType(e.target.value as RelationType)}
+            onChange={(val) => setRelationType(val)}
+            options={RELATION_TYPES.map((typeKey) => ({
+              value: typeKey,
+              label: RELATION_TYPE_DISPLAY_NAMES[typeKey],
+            }))}
             data-testid="relation-type-select"
-          >
-            {RELATION_TYPES.map((typeKey) => (
-              <option key={typeKey} value={typeKey}>
-                {RELATION_TYPE_DISPLAY_NAMES[typeKey]}
-              </option>
-            ))}
-          </Select>
+          />
         </div>
 
         <div className="space-y-1.5">
-          <label
-            htmlFor="relation-target-select"
-            className="t-12 font-medium text-[var(--text-secondary)]"
-          >
+          <div className="t-12 font-medium text-[var(--text-secondary)]">
             终点概念<span style={{ color: "var(--red-10)" }}> *</span>
-          </label>
+          </div>
           {targetOptions.length === 0 ? (
             <div className="rounded-[6px] border-hairline bg-[var(--surface-panel)] px-3 py-2 t-12 text-[var(--text-muted)]">
               暂无其他已确认概念可供关联，请先确认或新建另一个概念。
             </div>
           ) : (
-            <Select
-              id="relation-target-select"
+            <Select<string>
+              className="w-full"
+              showSearch
+              optionFilterProp="label"
               value={effectiveTargetId}
-              onChange={(e) => setTargetId(e.target.value)}
+              onChange={(val) => setTargetId(val)}
+              options={targetOptions.map((item) => ({
+                value: item.id,
+                label: item.name,
+              }))}
               data-testid="relation-target-select"
-            >
-              {targetOptions.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </Select>
+            />
           )}
         </div>
 
         <div className="space-y-1.5">
           <label
             htmlFor="relation-rationale-input"
-            className="t-12 font-medium text-[var(--text-secondary)]"
+            className="t-12 font-medium text-[var(--text-secondary)] block"
           >
             成立依据<span style={{ color: "var(--red-10)" }}> *</span>
           </label>

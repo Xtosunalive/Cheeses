@@ -12,12 +12,13 @@ import { PendingConceptDetail } from "@/features/concepts/PendingConceptDetail";
 import { DocumentsView } from "@/features/documents/DocumentsView";
 import { RegisterDocumentDialog } from "@/features/documents/RegisterDocumentDialog";
 import { GraphView } from "@/features/graph/GraphView";
+import { buildAppTheme } from "@/lib/antd-theme";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { type PrimarySection, getPrimarySection, useHashRouter } from "@/lib/router";
 import { useTheme } from "@/lib/theme";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, ConfigProvider, Spin, theme as antdTheme } from "antd";
+import { Alert, App as AntApp, ConfigProvider, Spin } from "antd";
 import zhCN from "antd/locale/zh_CN";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -307,77 +308,71 @@ export function App() {
     }
   };
 
+  const appTheme = useMemo(() => buildAppTheme(resolvedDark), [resolvedDark]);
+
   return (
-    <ConfigProvider
-      locale={zhCN}
-      theme={{
-        algorithm: resolvedDark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
-        token: {
-          colorPrimary: "#3e63dd",
-          borderRadius: 6,
-          fontSize: 13,
-        },
-      }}
-    >
-      <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--surface-canvas)] text-[var(--text-primary)]">
-        <AppTopBar
-          libraryName={libraryName || undefined}
-          breadcrumbs={breadcrumbs}
-          onBrandClick={() => navigate({ view: "concepts" })}
-          onScanLibrary={() => scanMutation.mutate()}
-          onRebuildIndex={() => rebuildMutation.mutate()}
-          isScanning={scanMutation.isPending}
-          isRebuilding={rebuildMutation.isPending}
-          themeMode={themeMode}
-          resolvedDark={resolvedDark}
-          onToggleTheme={cycleTheme}
-        />
-
-        <CleanupNoticeBanner notice={cleanupNotice} onDismiss={() => setCleanupNotice(null)} />
-
-        {actionErrorBanner ? (
-          <div className="shrink-0" data-testid="global-error-banner">
-            <Alert
-              banner
-              type="error"
-              showIcon
-              closable
-              title={actionErrorBanner}
-              onClose={() => setActionErrorBanner(null)}
-            />
-          </div>
-        ) : null}
-
-        <div className="flex flex-1 min-h-0 overflow-hidden">
-          <NavRail
-            activeSection={activeSection}
-            onSelect={handleSelectSection}
-            pendingCount={counts?.pending_concepts ?? 0}
-            driftedCount={counts?.drifted_docs ?? 0}
+    <ConfigProvider locale={zhCN} theme={appTheme}>
+      <AntApp className="h-full w-full">
+        <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--surface-canvas)] text-[var(--text-primary)]">
+          <AppTopBar
+            libraryName={libraryName || undefined}
+            breadcrumbs={breadcrumbs}
+            onBrandClick={() => navigate({ view: "concepts" })}
+            onScanLibrary={() => scanMutation.mutate()}
+            onRebuildIndex={() => rebuildMutation.mutate()}
+            isScanning={scanMutation.isPending}
+            isRebuilding={rebuildMutation.isPending}
+            themeMode={themeMode}
+            resolvedDark={resolvedDark}
+            onToggleTheme={cycleTheme}
           />
-          <main className="flex-1 min-w-0 min-h-0 overflow-hidden">{renderMainContent()}</main>
+
+          <CleanupNoticeBanner notice={cleanupNotice} onDismiss={() => setCleanupNotice(null)} />
+
+          {actionErrorBanner ? (
+            <div className="shrink-0" data-testid="global-error-banner">
+              <Alert
+                banner
+                type="error"
+                showIcon
+                closable
+                title={actionErrorBanner}
+                onClose={() => setActionErrorBanner(null)}
+              />
+            </div>
+          ) : null}
+
+          <div className="flex flex-1 min-h-0 overflow-hidden">
+            <NavRail
+              activeSection={activeSection}
+              onSelect={handleSelectSection}
+              pendingCount={counts?.pending_concepts ?? 0}
+              driftedCount={counts?.drifted_docs ?? 0}
+            />
+            <main className="flex-1 min-w-0 min-h-0 overflow-hidden">{renderMainContent()}</main>
+          </div>
+
+          <CreateConceptDialog
+            open={createConceptOpen}
+            onClose={() => setCreateConceptOpen(false)}
+            onCreated={(conceptId) => {
+              setCreateConceptOpen(false);
+              setActiveConceptTitle("");
+              navigate({ view: "concept-detail", conceptId });
+            }}
+          />
+
+          <RegisterDocumentDialog
+            open={registerDocumentOpen}
+            onClose={() => setRegisterDocumentOpen(false)}
+            onRegistered={(documentId) => {
+              setRegisterDocumentOpen(false);
+              setActiveDocumentPath("");
+              navigate({ view: "document-detail", documentId });
+            }}
+          />
         </div>
-
-        <CreateConceptDialog
-          open={createConceptOpen}
-          onClose={() => setCreateConceptOpen(false)}
-          onCreated={(conceptId) => {
-            setCreateConceptOpen(false);
-            setActiveConceptTitle("");
-            navigate({ view: "concept-detail", conceptId });
-          }}
-        />
-
-        <RegisterDocumentDialog
-          open={registerDocumentOpen}
-          onClose={() => setRegisterDocumentOpen(false)}
-          onRegistered={(documentId) => {
-            setRegisterDocumentOpen(false);
-            setActiveDocumentPath("");
-            navigate({ view: "document-detail", documentId });
-          }}
-        />
-      </div>
+      </AntApp>
     </ConfigProvider>
   );
 }

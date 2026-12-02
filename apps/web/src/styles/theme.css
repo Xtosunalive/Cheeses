@@ -9,42 +9,165 @@
 @import "@radix-ui/colors/red.css";
 @import "@radix-ui/colors/red-dark.css";
 
+/*
+ * Global surface, border, text, and typography tokens — 1:1 aligned with
+ * apps/web/src/lib/antd-theme.ts so layout chrome and Ant Design 6 components
+ * share one cohesive visual system across all views.
+ */
 :root {
   color-scheme: light;
-  --surface-canvas: var(--slate-1);
-  --surface-panel: var(--slate-2);
-  --surface-subtle: var(--slate-3);
-  --surface-hover: var(--slate-4);
+  --app-font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+  --app-font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, monospace;
+
+  --surface-canvas: #f7f8fa;
+  --surface-panel: #f2f4f7;
+  --surface-subtle: #ebedf2;
+  --surface-hover: #e4e7ee;
   --surface-elevated: #ffffff;
-  --border-hairline: var(--slate-6);
-  --border-strong: var(--slate-7);
-  --text-primary: var(--slate-12);
-  --text-secondary: var(--slate-11);
-  --text-muted: var(--slate-10);
-  --accent-solid: var(--indigo-9);
-  --accent-solid-hover: var(--indigo-10);
-  --accent-soft: var(--indigo-3);
-  --accent-border: var(--indigo-7);
-  --accent-text: var(--indigo-11);
+  --border-hairline: #e4e7ec;
+  --border-strong: #d0d5dd;
+  --text-primary: #1c2024;
+  --text-secondary: #5a6069;
+  --text-muted: #808690;
+  --accent-solid: #3e63dd;
+  --accent-solid-hover: #3358d4;
+  --accent-soft: #eef2ff;
+  --accent-border: #c7d2fe;
+  --accent-text: #3451b2;
+
+  /* 8-tone harmonious per-concept reading palette (light) */
+  --concept-c0-bg: #eef2ff;
+  --concept-c0-active-bg: #dbe4ff;
+  --concept-c0-border: #a5b4fc;
+  --concept-c0-text: #2f49b5;
+  --concept-c0-dot: #3e63dd;
+  --concept-c0-line: rgba(62, 99, 221, 0.08);
+
+  --concept-c1-bg: #e6f7f4;
+  --concept-c1-active-bg: #ccfbf1;
+  --concept-c1-border: #7fd6c9;
+  --concept-c1-text: #0f766e;
+  --concept-c1-dot: #0d9488;
+  --concept-c1-line: rgba(13, 148, 136, 0.08);
+
+  --concept-c2-bg: #fef6e4;
+  --concept-c2-active-bg: #fde7b8;
+  --concept-c2-border: #f2c46d;
+  --concept-c2-text: #a15c07;
+  --concept-c2-dot: #d97706;
+  --concept-c2-line: rgba(217, 119, 6, 0.09);
+
+  --concept-c3-bg: #f3eeff;
+  --concept-c3-active-bg: #e5d8ff;
+  --concept-c3-border: #c4b5fd;
+  --concept-c3-text: #6d28d9;
+  --concept-c3-dot: #7c3aed;
+  --concept-c3-line: rgba(124, 58, 237, 0.08);
+
+  --concept-c4-bg: #fff0f3;
+  --concept-c4-active-bg: #ffe0e8;
+  --concept-c4-border: #fda4af;
+  --concept-c4-text: #be123c;
+  --concept-c4-dot: #e11d48;
+  --concept-c4-line: rgba(225, 29, 72, 0.08);
+
+  --concept-c5-bg: #eaf6fe;
+  --concept-c5-active-bg: #d1ecfc;
+  --concept-c5-border: #7dd3fc;
+  --concept-c5-text: #0369a1;
+  --concept-c5-dot: #0284c7;
+  --concept-c5-line: rgba(2, 132, 199, 0.08);
+
+  --concept-c6-bg: #eff8e6;
+  --concept-c6-active-bg: #dcf2c6;
+  --concept-c6-border: #a3d977;
+  --concept-c6-text: #4d7c0f;
+  --concept-c6-dot: #65a30d;
+  --concept-c6-line: rgba(101, 163, 13, 0.08);
+
+  --concept-c7-bg: #fff2eb;
+  --concept-c7-active-bg: #ffe2d1;
+  --concept-c7-border: #fdba74;
+  --concept-c7-text: #c2410c;
+  --concept-c7-dot: #ea580c;
+  --concept-c7-line: rgba(234, 88, 12, 0.08);
 }
 
 .dark {
   color-scheme: dark;
-  --surface-canvas: var(--slate-1);
-  --surface-panel: var(--slate-2);
-  --surface-subtle: var(--slate-3);
-  --surface-hover: var(--slate-4);
-  --surface-elevated: var(--slate-2);
-  --border-hairline: var(--slate-6);
-  --border-strong: var(--slate-7);
-  --text-primary: var(--slate-12);
-  --text-secondary: var(--slate-11);
-  --text-muted: var(--slate-10);
-  --accent-solid: var(--indigo-9);
-  --accent-solid-hover: var(--indigo-10);
-  --accent-soft: var(--indigo-3);
-  --accent-border: var(--indigo-7);
-  --accent-text: var(--indigo-11);
+  --surface-canvas: #111113;
+  --surface-panel: #16171a;
+  --surface-subtle: #1e2025;
+  --surface-hover: #262930;
+  --surface-elevated: #18191b;
+  --border-hairline: #27292e;
+  --border-strong: #363940;
+  --text-primary: #edeef0;
+  --text-secondary: #b0b4ba;
+  --text-muted: #838890;
+  --accent-solid: #3e63dd;
+  --accent-solid-hover: #5474e5;
+  --accent-soft: #1d2642;
+  --accent-border: #32447a;
+  --accent-text: #9eb1ff;
+
+  /* 8-tone harmonious per-concept reading palette (dark) */
+  --concept-c0-bg: rgba(99, 130, 246, 0.18);
+  --concept-c0-active-bg: rgba(99, 130, 246, 0.34);
+  --concept-c0-border: rgba(129, 156, 255, 0.5);
+  --concept-c0-text: #b4c6ff;
+  --concept-c0-dot: #6b8cff;
+  --concept-c0-line: rgba(99, 130, 246, 0.14);
+
+  --concept-c1-bg: rgba(20, 184, 166, 0.18);
+  --concept-c1-active-bg: rgba(20, 184, 166, 0.34);
+  --concept-c1-border: rgba(94, 234, 212, 0.45);
+  --concept-c1-text: #7aece0;
+  --concept-c1-dot: #2dd4bf;
+  --concept-c1-line: rgba(20, 184, 166, 0.14);
+
+  --concept-c2-bg: rgba(245, 158, 11, 0.18);
+  --concept-c2-active-bg: rgba(245, 158, 11, 0.34);
+  --concept-c2-border: rgba(252, 211, 77, 0.45);
+  --concept-c2-text: #fbd38d;
+  --concept-c2-dot: #f59e0b;
+  --concept-c2-line: rgba(245, 158, 11, 0.15);
+
+  --concept-c3-bg: rgba(167, 139, 250, 0.18);
+  --concept-c3-active-bg: rgba(167, 139, 250, 0.34);
+  --concept-c3-border: rgba(196, 181, 253, 0.48);
+  --concept-c3-text: #d8c8ff;
+  --concept-c3-dot: #a78bfa;
+  --concept-c3-line: rgba(167, 139, 250, 0.14);
+
+  --concept-c4-bg: rgba(244, 63, 94, 0.18);
+  --concept-c4-active-bg: rgba(244, 63, 94, 0.34);
+  --concept-c4-border: rgba(253, 164, 175, 0.45);
+  --concept-c4-text: #fda4af;
+  --concept-c4-dot: #fb7185;
+  --concept-c4-line: rgba(244, 63, 94, 0.14);
+
+  --concept-c5-bg: rgba(56, 189, 248, 0.18);
+  --concept-c5-active-bg: rgba(56, 189, 248, 0.34);
+  --concept-c5-border: rgba(125, 211, 252, 0.45);
+  --concept-c5-text: #93defe;
+  --concept-c5-dot: #38bdf8;
+  --concept-c5-line: rgba(56, 189, 248, 0.14);
+
+  --concept-c6-bg: rgba(132, 204, 22, 0.18);
+  --concept-c6-active-bg: rgba(132, 204, 22, 0.32);
+  --concept-c6-border: rgba(190, 242, 100, 0.45);
+  --concept-c6-text: #bef264;
+  --concept-c6-dot: #84cc16;
+  --concept-c6-line: rgba(132, 204, 22, 0.14);
+
+  --concept-c7-bg: rgba(251, 146, 60, 0.18);
+  --concept-c7-active-bg: rgba(251, 146, 60, 0.34);
+  --concept-c7-border: rgba(253, 186, 116, 0.48);
+  --concept-c7-text: #fdba74;
+  --concept-c7-dot: #fb923c;
+  --concept-c7-line: rgba(251, 146, 60, 0.14);
 }
 
 *,
@@ -56,39 +179,45 @@
 
 html,
 body,
-#root {
+#root,
+.ant-app {
   height: 100%;
   margin: 0;
   padding: 0;
   background-color: var(--surface-canvas);
   color: var(--text-primary);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
-    "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  font-family: var(--app-font-sans);
   font-size: 13px;
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
 }
 
+code,
+pre,
+.font-mono {
+  font-family: var(--app-font-mono);
+}
+
 .border-hairline {
-  border-width: 0.5px;
+  border-width: 1px;
   border-style: solid;
   border-color: var(--border-hairline);
 }
 
 .border-b-hairline {
-  border-bottom: 0.5px solid var(--border-hairline);
+  border-bottom: 1px solid var(--border-hairline);
 }
 
 .border-t-hairline {
-  border-top: 0.5px solid var(--border-hairline);
+  border-top: 1px solid var(--border-hairline);
 }
 
 .border-r-hairline {
-  border-right: 0.5px solid var(--border-hairline);
+  border-right: 1px solid var(--border-hairline);
 }
 
 .border-l-hairline {
-  border-left: 0.5px solid var(--border-hairline);
+  border-left: 1px solid var(--border-hairline);
 }
 
 .t-12 {

@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/Button";
-import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { MenuFoldOutlined, MenuUnfoldOutlined } from "@ant-design/icons";
 import { type ReactNode, useState } from "react";
 
 export interface BackPanelLayoutProps {
@@ -24,27 +24,26 @@ export function BackPanelLayout({
           <Button
             variant="ghost"
             size="icon"
+            icon={<MenuUnfoldOutlined />}
             onClick={() => setCollapsed(false)}
             title={`展开${panelTitle}`}
             aria-label={`展开${panelTitle}`}
             data-testid="back-panel-expand"
-          >
-            <PanelLeftOpen className="h-4 w-4" />
-          </Button>
+          />
         </aside>
       ) : (
         <aside className="flex w-[256px] shrink-0 flex-col border-r-hairline bg-[var(--surface-panel)] min-h-0">
-          <div className="flex items-center justify-between px-3 py-2.5 border-b-hairline">
-            <span className="t-13 font-medium text-[var(--text-primary)]">{panelTitle}</span>
+          <div className="flex items-center justify-between px-3 py-2 border-b-hairline">
+            <span className="t-13 font-semibold text-[var(--text-primary)]">{panelTitle}</span>
             <Button
               variant="ghost"
               size="sm"
+              icon={<MenuFoldOutlined />}
               onClick={() => setCollapsed(true)}
               aria-label={`收起${panelTitle}`}
               data-testid="back-panel-collapse"
             >
-              <PanelLeftClose className="h-3.5 w-3.5" />
-              <span>收起</span>
+              收起
             </Button>
           </div>
           <div className="flex-1 min-h-0 overflow-y-auto">{sidebar}</div>
