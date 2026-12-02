@@ -61,7 +61,24 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
   const libraryRealDir = fs.realpathSync(rawLibraryDir);
   const libraryName = path.basename(libraryRealDir);
 
+  const ALLOWED_LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
   const host = env.HOST?.trim() || "127.0.0.1";
+  if (!ALLOWED_LOOPBACK_HOSTS.has(host)) {
+    throw new CheesesError(
+      500,
+      "CONFIG_ERROR",
+      `0.1 无鉴权阶段仅允许监听本机回环地址（127.0.0.1 / localhost / ::1），已拒绝 HOST=${host}（fail-closed）。`,
+      {
+        details: [
+          {
+            field: "HOST",
+            message: `禁止对外暴露监听地址 "${host}"，仅允许本机回环地址`,
+          },
+        ],
+        remediation: "请取消 HOST 环境变量或将其设为 127.0.0.1 后重启 cheeses。",
+      },
+    );
+  }
   const rawPort = env.PORT?.trim() || "3100";
   const port = Number(rawPort);
   if (!Number.isInteger(port) || port <= 0 || port > 65535) {

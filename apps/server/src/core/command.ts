@@ -101,6 +101,24 @@ export function generateSafeConceptNotePath(libraryRealDir: string, conceptName:
   return `concepts/${candidate}`;
 }
 
+export interface SourceDocumentBatchUpsert {
+  readonly entry: SourceDocumentEntry;
+  readonly runtimeInfo: {
+    readonly content_hash: string;
+    readonly status: DocumentSyncStatus;
+    readonly content_markdown?: string;
+    readonly wikilinks?: WikilinkOccurrence[];
+  };
+}
+
+export interface ExclusiveCommandContext {
+  cleanDanglingRelations(danglingIds: readonly string[]): Promise<AutoCleanedRelation[]>;
+  syncSourcesBatch(options: {
+    readonly upserts: readonly SourceDocumentBatchUpsert[];
+    readonly removeIds: readonly string[];
+  }): Promise<{ readonly removedPaths: string[] }>;
+}
+
 /**
  * The ONLY authoritative write channel to the local truth files (Iron Rule 1):
  * - Serial queue lock preventing interleaved writes
@@ -128,6 +146,85 @@ export class CommandService {
       () => undefined,
     );
     return next;
+  }
+
+  /**
+   * Executes a multi-step compound operation (such as full library scan) exclusively inside
+   * the serial write queue, providing unlocked atomic batch primitives to prevent races and
+   * avoid re-entrant deadlocks.
+   */
+  async runExclusive<T>(task: (ctx: ExclusiveCommandContext) => Promise<T>): Promise<T> {
+    return this.enqueue(() =>
+      task({
+        cleanDanglingRelations: (danglingIds) => this.cleanDanglingRelationsUnlocked(danglingIds),
+        syncSourcesBatch: (options) => this.syncSourcesBatchUnlocked(options),
+      }),
+    );
+  }
+
+  private async syncSourcesBatchUnlocked(options: {
+    readonly upserts: readonly SourceDocumentBatchUpsert[];
+    readonly removeIds: readonly string[];
+  }): Promise<{ readonly removedPaths: string[] }> {
+    const { upserts, removeIds } = options;
+    for (const item of upserts) {
+      assertSourceFilePath(this.libraryRealDir, item.entry.relative_path);
+    }
+
+    const loaded = loadSourcesFile(this.libraryRealDir);
+    const removeIdSet = new Set(removeIds);
+    const removedPaths: string[] = [];
+    const currentDocs: SourceDocumentEntry[] = [];
+
+    if (loaded.exists) {
+      for (const doc of loaded.file.documents) {
+        if (removeIdSet.has(doc.id)) {
+          removedPaths.push(doc.relative_path);
+        } else {
+          currentDocs.push(doc);
+        }
+      }
+    }
+
+    for (const item of upserts) {
+      const existingIdx = currentDocs.findIndex(
+        (d) => d.id === item.entry.id || d.relative_path === item.entry.relative_path,
+      );
+      if (existingIdx >= 0) {
+        currentDocs[existingIdx] = item.entry;
+      } else {
+        currentDocs.push(item.entry);
+      }
+    }
+
+    if (upserts.length > 0 || removedPaths.length > 0) {
+      await this.atomicWriteRel(
+        "ontology/sources.yaml",
+        serializeYamlFile({
+          spec_version: SPEC_VERSION,
+          documents: currentDocs,
+        }),
+      );
+    }
+
+    for (const id of removeIdSet) {
+      this.store.removeRuntimeDocument(id);
+    }
+
+    for (const item of upserts) {
+      const sourceDoc: SourceDocument = {
+        ...item.entry,
+        content_hash: item.runtimeInfo.content_hash,
+        status: item.runtimeInfo.status,
+      };
+      this.store.setRuntimeDocument({
+        document: sourceDoc,
+        content_markdown: item.runtimeInfo.content_markdown,
+        wikilinks: item.runtimeInfo.wikilinks ?? [],
+      });
+    }
+
+    return { removedPaths };
   }
 
   private async atomicWriteRel(relPath: string, content: string): Promise<string> {

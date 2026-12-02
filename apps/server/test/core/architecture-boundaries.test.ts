@@ -1,0 +1,121 @@
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
+const SERVER_SRC = path.join(REPO_ROOT, "apps/server/src");
+const WEB_SRC = path.join(REPO_ROOT, "apps/web/src");
+
+function collectTsFiles(dir: string): string[] {
+  const results: string[] = [];
+  if (!fs.existsSync(dir)) return results;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const abs = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...collectTsFiles(abs));
+    } else if (entry.isFile() && /\.(ts|tsx)$/.test(entry.name)) {
+      results.push(abs);
+    }
+  }
+  return results.sort();
+}
+
+interface ParsedImport {
+  readonly specifier: string;
+  readonly isTypeOnly: boolean;
+}
+
+function extractImports(source: string): ParsedImport[] {
+  const imports: ParsedImport[] = [];
+  const staticImportRe =
+    /^\s*(?:import|export)\s+(type\s+)?(?:[\s\S]*?\s+from\s+)?["']([^"']+)["']/gm;
+  let match = staticImportRe.exec(source);
+  while (match !== null) {
+    imports.push({
+      isTypeOnly: Boolean(match[1]),
+      specifier: match[2]!,
+    });
+    match = staticImportRe.exec(source);
+  }
+  const dynamicImportRe = /\bimport\(\s*["']([^"']+)["']\s*\)/g;
+  match = dynamicImportRe.exec(source);
+  while (match !== null) {
+    imports.push({
+      isTypeOnly: false,
+      specifier: match[1]!,
+    });
+    match = dynamicImportRe.exec(source);
+  }
+  return imports;
+}
+
+function resolveRelativeTarget(fromFile: string, specifier: string): string | null {
+  if (!specifier.startsWith(".")) return null;
+  const resolved = path.resolve(path.dirname(fromFile), specifier);
+  return path.relative(REPO_ROOT, resolved).split(path.sep).join("/");
+}
+
+describe("Architecture 4 unidirectional dependency boundaries (docs/04 §四)", () => {
+  it("Rule 1: apps/server/src/core/* NEVER imports from domains/*", () => {
+    const violations: string[] = [];
+    for (const file of collectTsFiles(path.join(SERVER_SRC, "core"))) {
+      const source = fs.readFileSync(file, "utf8");
+      for (const imp of extractImports(source)) {
+        const target = resolveRelativeTarget(file, imp.specifier);
+        if (target?.startsWith("apps/server/src/domains/")) {
+          violations.push(`${path.relative(REPO_ROOT, file)} -> ${imp.specifier}`);
+        }
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it("Rule 2: apps/server/src/domains/* NEVER bypasses core/command to write/delete on disk", () => {
+    const violations: string[] = [];
+    const forbiddenWritePattern =
+      /\b(writeFileSync|appendFileSync|renameSync|rmSync|unlinkSync|mkdirSync|writeFile|appendFile|rename|unlink)\s*\(/g;
+
+    for (const file of collectTsFiles(path.join(SERVER_SRC, "domains"))) {
+      const source = fs.readFileSync(file, "utf8");
+      for (const imp of extractImports(source)) {
+        if (imp.specifier === "write-file-atomic") {
+          violations.push(`${path.relative(REPO_ROOT, file)} imports write-file-atomic`);
+        }
+      }
+      const matches = source.match(forbiddenWritePattern);
+      if (matches && matches.length > 0) {
+        violations.push(`${path.relative(REPO_ROOT, file)} calls ${matches.join(", ")}`);
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it("Rule 3: apps/server/src/domains/discovery/* NEVER imports core/command (zero write authority)", () => {
+    const violations: string[] = [];
+    for (const file of collectTsFiles(path.join(SERVER_SRC, "domains/discovery"))) {
+      const source = fs.readFileSync(file, "utf8");
+      for (const imp of extractImports(source)) {
+        const target = resolveRelativeTarget(file, imp.specifier);
+        if (target && /apps\/server\/src\/core\/command(\.js|\.ts)?$/.test(target)) {
+          violations.push(`${path.relative(REPO_ROOT, file)} -> ${imp.specifier}`);
+        }
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it("Rule 4: apps/web/src/* NEVER imports non-type runtime code from apps/server", () => {
+    const violations: string[] = [];
+    for (const file of collectTsFiles(WEB_SRC)) {
+      const source = fs.readFileSync(file, "utf8");
+      for (const imp of extractImports(source)) {
+        if (imp.isTypeOnly) continue;
+        const target = resolveRelativeTarget(file, imp.specifier);
+        if (imp.specifier.startsWith("@cheeses/server") || target?.startsWith("apps/server/")) {
+          violations.push(`${path.relative(REPO_ROOT, file)} -> ${imp.specifier}`);
+        }
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+});

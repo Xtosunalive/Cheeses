@@ -239,4 +239,43 @@ describe("SPEC register-scan.test.ts (register zero-copy, sandbox 403, size 413,
     expect(scanAfterBothDel.auto_removed_docs).toEqual(["notes/normal.md"]);
     expect(scanAfterBothDel.auto_removed_concepts).toEqual([conceptB.concept.note_path]);
   });
+
+  it("serializes concurrent scanLibrary calls with concept writes cleanly inside CommandService queue", async () => {
+    const vault = createTempVault();
+    writeVaultFile(vault.realDir, "notes/a.md", "# A\n提及 [[概念甲]]。\n");
+    writeVaultFile(vault.realDir, "notes/b.md", "# B\n提及 [[概念乙]]。\n");
+
+    const { app, services } = createApp({ libraryRealDir: vault.realDir });
+    await services.system.initializeOnBoot();
+
+    const [scan1, scan2, created] = await Promise.all([
+      jsonRequest(app, "POST", API_PATHS.LIBRARY_SCAN),
+      jsonRequest(app, "POST", API_PATHS.LIBRARY_SCAN),
+      jsonRequest(app, "POST", API_PATHS.CONCEPTS, {
+        name: "并发新建概念",
+        summary: "验证扫描与写操作串行排队不互相覆盖。",
+        key_points: ["扫描与概念写入共享串行写队列"],
+      }),
+    ]);
+
+    expect(scan1.status).toBe(200);
+    expect(scan2.status).toBe(200);
+    expect(created.status).toBe(200);
+
+    const parsedScan1 = ScanLibraryResponseSchema.parse(scan1.json);
+    const parsedScan2 = ScanLibraryResponseSchema.parse(scan2.json);
+    expect(parsedScan1.scanned_docs).toBe(2);
+    expect(parsedScan2.scanned_docs).toBe(2);
+
+    const createdConcept = ConceptWriteResponseSchema.parse(created.json);
+    const docsAfter = ListDocumentsResponseSchema.parse(
+      (await jsonRequest(app, "GET", API_PATHS.DOCUMENTS)).json,
+    );
+    expect(docsAfter.total).toBe(2);
+
+    const conceptAfter = ConceptDetailResponseSchema.parse(
+      (await jsonRequest(app, "GET", apiPathHelpers.conceptById(createdConcept.concept.id))).json,
+    );
+    expect(conceptAfter.concept.name).toBe("并发新建概念");
+  });
 });
