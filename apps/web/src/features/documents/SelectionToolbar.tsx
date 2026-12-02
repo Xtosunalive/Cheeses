@@ -16,13 +16,18 @@ export interface SelectionAnchor {
   text: string;
   lineNo: number;
   excerpt: string;
+  /** Selection bounding box in viewport coordinates */
   rect: {
     left: number;
     top: number;
     right: number;
     bottom: number;
     width: number;
+    height: number;
   };
+  /** Preview container bounds in viewport coordinates so side placement stays neatly within the document area */
+  containerRight: number;
+  containerLeft: number;
 }
 
 export interface ExistingConceptOption {
@@ -59,6 +64,7 @@ export function SelectionToolbar({
   onLinkExistingConcept,
 }: SelectionToolbarProps) {
   const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const lastAnchorKeyRef = useRef<string>("");
   const [copied, setCopied] = useState(false);
   const [linkPanelOpen, setLinkPanelOpen] = useState(false);
   const [selectedConceptId, setSelectedConceptId] = useState<string>("");
@@ -66,7 +72,12 @@ export function SelectionToolbar({
 
   const anchorKey = anchor ? `${anchor.lineNo}:${anchor.text}` : "";
 
+  // Reset local panel state ONLY when the selection anchor itself actually changes
+  // (NEVER reset on background React Query refreshes of existingConcepts!)
   useEffect(() => {
+    if (anchorKey === lastAnchorKeyRef.current) return;
+    lastAnchorKeyRef.current = anchorKey;
+
     if (!anchorKey) {
       setLinkPanelOpen(false);
       setSelectedConceptId("");
@@ -79,7 +90,9 @@ export function SelectionToolbar({
     setCopied(false);
   }, [anchorKey, anchor?.text.length, existingConcepts]);
 
-  // Dismiss on Escape, click outside toolbar/select-dropdown, or document scroll
+  // Dismiss on Escape or click genuinely outside the toolbar and Ant Design Select dropdown.
+  // While linkPanelOpen is true, do NOT auto-close on scroll events (opening Ant Design Select
+  // triggers internal virtual-list / focus micro-scrolls that previously caused the flash-close bug).
   useEffect(() => {
     if (!anchor) return;
 
@@ -98,9 +111,12 @@ export function SelectionToolbar({
     };
 
     const handleScroll = (event: Event) => {
-      const target = event.target as HTMLElement | null;
-      if (target?.closest?.(".ant-select-dropdown")) return;
-      if (toolbarRef.current && target && toolbarRef.current.contains(target)) return;
+      if (linkPanelOpen) return;
+      const target = event.target;
+      if (target instanceof HTMLElement) {
+        if (target.closest(".ant-select-dropdown")) return;
+        if (toolbarRef.current?.contains(target)) return;
+      }
       onClose();
     };
 
@@ -114,7 +130,7 @@ export function SelectionToolbar({
       window.removeEventListener("scroll", handleScroll, true);
       window.removeEventListener("resize", onClose);
     };
-  }, [anchor, onClose]);
+  }, [anchor, linkPanelOpen, onClose]);
 
   const matchedExisting = useMemo(() => {
     if (!anchor) return null;
@@ -132,24 +148,32 @@ export function SelectionToolbar({
   }
 
   const viewportWidth = typeof window !== "undefined" ? window.innerWidth : 1440;
-  const toolbarHalfWidth = linkPanelOpen ? 168 : 156;
-  const selectionCenterX = anchor.rect.left + anchor.rect.width / 2;
-  const clampedLeft = Math.max(
-    toolbarHalfWidth + 12,
-    Math.min(
-      Math.max(toolbarHalfWidth + 12, viewportWidth - toolbarHalfWidth - 12),
-      selectionCenterX,
-    ),
-  );
-  const arrowOffsetX = Math.max(
-    -toolbarHalfWidth + 20,
-    Math.min(toolbarHalfWidth - 20, selectionCenterX - clampedLeft),
-  );
+  const viewportHeight = typeof window !== "undefined" ? window.innerHeight : 900;
 
-  // Place above selection with 10px gap by default; auto-flip below when near top bar
-  const requiredTopClearance = linkPanelOpen ? 236 : 104;
-  const placement: "top" | "bottom" = anchor.rect.top >= requiredTopClearance ? "top" : "bottom";
-  const topPx = placement === "top" ? anchor.rect.top - 10 : anchor.rect.bottom + 10;
+  // Side-aligned placement (right side by default, flips to left side if right space is insufficient)
+  // Avoids occupying the top-of-selection slot commonly used by desktop AI assistants (PopClip / Doubao / etc.)
+  const estimatedWidth = linkPanelOpen ? 340 : matchedExisting ? 330 : 284;
+  const estimatedHeight = linkPanelOpen ? 230 : 44;
+  const horizontalGap = 12;
+
+  const rightSpace = viewportWidth - 12 - (anchor.rect.right + horizontalGap);
+  const leftSpace = anchor.rect.left - horizontalGap - 12;
+
+  const placement: "right" | "left" =
+    rightSpace >= estimatedWidth || rightSpace >= leftSpace ? "right" : "left";
+
+  const rawLeft =
+    placement === "right"
+      ? Math.min(anchor.rect.right + horizontalGap, viewportWidth - estimatedWidth - 12)
+      : Math.max(12, anchor.rect.left - horizontalGap - estimatedWidth);
+
+  const selectionCenterY = anchor.rect.top + Math.max(anchor.rect.height, 20) / 2;
+  const rawTop = selectionCenterY - (linkPanelOpen ? 24 : estimatedHeight / 2);
+  const clampedTop = Math.max(
+    60,
+    Math.min(Math.max(60, viewportHeight - estimatedHeight - 16), rawTop),
+  );
+  const caretOffsetY = Math.max(14, Math.min(estimatedHeight - 14, selectionCenterY - clampedTop));
 
   const effectiveConceptId = selectedConceptId || existingConcepts[0]?.id || "";
 
@@ -164,6 +188,17 @@ export function SelectionToolbar({
     }
   };
 
+  const openCreateDrawer = () => {
+    const payload: TextSelectionCreatePayload = {
+      text: anchor.text,
+      lineNo: anchor.lineNo,
+      excerpt: anchor.excerpt,
+    };
+    window.getSelection()?.removeAllRanges();
+    onClose();
+    onCreateConcept(payload);
+  };
+
   const content = (
     <div
       ref={toolbarRef}
@@ -173,17 +208,21 @@ export function SelectionToolbar({
       data-placement={placement}
       style={{
         position: "fixed",
-        left: clampedLeft,
-        top: topPx,
-        transform: placement === "top" ? "translate(-50%, -100%)" : "translate(-50%, 0)",
+        left: rawLeft,
+        top: clampedTop,
         zIndex: 1050,
       }}
       onMouseDown={(e) => {
-        // Keep text selection alive when clicking toolbar buttons; allow inputs inside Select to focus normally
+        e.stopPropagation();
+        // Keep text selection alive when clicking toolbar buttons; allow Select & Checkbox to work naturally
         const target = e.target as HTMLElement | null;
-        if (!target?.closest("input, .ant-select")) {
+        if (!target?.closest("input, .ant-select, .ant-checkbox-wrapper")) {
           e.preventDefault();
         }
+      }}
+      onMouseUp={(e) => {
+        // Prevent React synthetic mouseup from bubbling across createPortal into WikilinkMarkdownPreview
+        e.stopPropagation();
       }}
     >
       <div
@@ -192,24 +231,24 @@ export function SelectionToolbar({
           boxShadow: "0 8px 24px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.08)",
         }}
       >
-        {/* Pointer caret cleanly pointing toward the selected text */}
+        {/* Side pointer caret pointing horizontally toward the selected text */}
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute h-2.5 w-2.5 rotate-45 bg-[var(--surface-elevated)]"
+          className="pointer-events-none absolute h-2.5 w-2.5 bg-[var(--surface-elevated)]"
           style={
-            placement === "top"
+            placement === "right"
               ? {
-                  bottom: -5,
-                  left: `calc(50% + ${arrowOffsetX}px)`,
-                  transform: "translateX(-50%) rotate(45deg)",
-                  borderRight: "1px solid var(--border-strong)",
+                  left: -5,
+                  top: caretOffsetY,
+                  transform: "translateY(-50%) rotate(45deg)",
+                  borderLeft: "1px solid var(--border-strong)",
                   borderBottom: "1px solid var(--border-strong)",
                 }
               : {
-                  top: -5,
-                  left: `calc(50% + ${arrowOffsetX}px)`,
-                  transform: "translateX(-50%) rotate(45deg)",
-                  borderLeft: "1px solid var(--border-strong)",
+                  right: -5,
+                  top: caretOffsetY,
+                  transform: "translateY(-50%) rotate(45deg)",
+                  borderRight: "1px solid var(--border-strong)",
                   borderTop: "1px solid var(--border-strong)",
                 }
           }
@@ -272,6 +311,22 @@ export function SelectionToolbar({
               >
                 关联此句
               </AntButton>
+
+              <Tooltip title="语义不同？另建一个带区分后缀的新概念">
+                <AntButton
+                  type="text"
+                  size="small"
+                  icon={
+                    <span aria-hidden="true">
+                      <PlusOutlined />
+                    </span>
+                  }
+                  onClick={openCreateDrawer}
+                  data-testid="selection-create-disambiguated-btn"
+                >
+                  另建
+                </AntButton>
+              </Tooltip>
             </>
           ) : (
             <>
@@ -283,16 +338,7 @@ export function SelectionToolbar({
                     <PlusOutlined />
                   </span>
                 }
-                onClick={() => {
-                  const payload: TextSelectionCreatePayload = {
-                    text: anchor.text,
-                    lineNo: anchor.lineNo,
-                    excerpt: anchor.excerpt,
-                  };
-                  window.getSelection()?.removeAllRanges();
-                  onClose();
-                  onCreateConcept(payload);
-                }}
+                onClick={openCreateDrawer}
                 data-testid="selection-create-concept-btn"
               >
                 新建概念
@@ -319,7 +365,7 @@ export function SelectionToolbar({
         {/* Inline compact sub-panel for linking selection to an existing concept (zero source .md write) */}
         {linkPanelOpen && !matchedExisting ? (
           <div
-            className="w-[336px] border-t-hairline px-3 py-2.5 space-y-2.5"
+            className="w-[340px] border-t-hairline px-3 py-2.5 space-y-2.5"
             data-testid="selection-link-panel"
           >
             <div className="flex items-center justify-between gap-2 t-12 text-[var(--text-muted)]">
@@ -340,6 +386,7 @@ export function SelectionToolbar({
               placeholder="选择目标已确认概念"
               value={effectiveConceptId || undefined}
               onChange={(val) => setSelectedConceptId(val)}
+              getPopupContainer={(trigger) => trigger.parentElement ?? document.body}
               options={existingConcepts.map((c) => ({
                 value: c.id,
                 label: c.name,

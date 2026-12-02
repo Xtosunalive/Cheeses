@@ -182,7 +182,7 @@ test.describe("cheeses 0.1 浏览器级红队 E2E（隔离临时库 + 动态空�
         path.join(stack.vault.dir, "notes/kafka.md"),
       );
 
-      // Part A: Select "Broker" on Line 5 -> verify Floating Selection Toolbar sits strictly above/below selection (zero overlap) -> link to existing "Apache Kafka"
+      // Part A: Select "Broker" on Line 5 -> verify Floating Selection Toolbar sits cleanly to the SIDE (right/left, never above where desktop AI bars live!) -> open "关联已有" Select dropdown (must NOT flash-close!) -> link to "Apache Kafka"
       const brokerRect = await page.evaluate(() => {
         const lineEl = document.querySelector(
           '[data-testid="document-preview"] [data-line-no="5"]',
@@ -211,7 +211,7 @@ test.describe("cheeses 0.1 浏览器级红队 E2E（隔离临时库 + 动态空�
         document
           .querySelector('[data-testid="document-preview"]')
           ?.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
-        return { top: r.top, bottom: r.bottom };
+        return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
       });
 
       const floatingToolbar = page.getByTestId("selection-floating-toolbar");
@@ -220,15 +220,21 @@ test.describe("cheeses 0.1 浏览器级红队 E2E（隔离临时库 + 动态空�
       await expect(page.getByTestId("selection-create-concept-btn")).toBeVisible();
       await expect(page.getByTestId("selection-link-existing-btn")).toBeVisible();
 
-      // Verify zero occlusion: floating toolbar sits strictly above OR below selection (never overlapping!)
+      // Verify side placement & zero occlusion: toolbar sits cleanly to the right OR left of selection (NOT above)
       const toolbarBox = await floatingToolbar.boundingBox();
       expect(toolbarBox).not.toBeNull();
-      const strictlyAbove = toolbarBox!.y + toolbarBox!.height <= brokerRect.top - 4;
-      const strictlyBelow = toolbarBox!.y >= brokerRect.bottom + 4;
-      expect(strictlyAbove || strictlyBelow).toBe(true);
+      const placementAttr = await floatingToolbar.getAttribute("data-placement");
+      expect(placementAttr === "right" || placementAttr === "left").toBe(true);
+      const strictlyRight = toolbarBox!.x >= brokerRect.right + 4;
+      const strictlyLeft = toolbarBox!.x + toolbarBox!.width <= brokerRect.left - 4;
+      expect(strictlyRight || strictlyLeft).toBe(true);
 
-      // Link "Broker" to existing "Apache Kafka" as alias + evidence (zero modification to notes/kafka.md!)
+      // Link "Broker" to existing "Apache Kafka": click "关联已有", interact with Select dropdown (verifying zero flash-close!), then confirm
       await page.getByTestId("selection-link-existing-btn").click();
+      await expect(page.getByTestId("selection-link-panel")).toBeVisible();
+      await page.getByTestId("selection-link-concept-select").click();
+      await expect(page.getByTestId("selection-link-panel")).toBeVisible();
+      await page.locator(".ant-select-item-option", { hasText: "Apache Kafka" }).first().click();
       await expect(page.getByTestId("selection-link-panel")).toBeVisible();
       await page.getByTestId("btn-confirm-link-existing").click();
       await expect(floatingToolbar).toHaveCount(0);

@@ -1,6 +1,13 @@
 import { getConceptPaletteVars } from "@/lib/concept-palette";
 import { normalizeTerm } from "@cheeses/shared";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   type ExistingConceptOption,
   type SelectionAnchor,
@@ -150,8 +157,12 @@ export function WikilinkMarkdownPreview({
     });
   }, [rawLines]);
 
-  const handleMouseUp = () => {
+  const handleMouseUp = (event: ReactMouseEvent<HTMLDivElement>) => {
     if (!onCreateFromSelection || !containerRef.current) return;
+    // Ignore React portal events bubbling from SelectionToolbar
+    if (event.target instanceof Node && !containerRef.current.contains(event.target)) {
+      return;
+    }
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
       setSelectionAnchor(null);
@@ -205,6 +216,7 @@ export function WikilinkMarkdownPreview({
       return;
     }
 
+    const containerRect = containerRef.current.getBoundingClientRect();
     setSelectionAnchor({
       text: selectedText,
       lineNo,
@@ -215,7 +227,10 @@ export function WikilinkMarkdownPreview({
         right: domRect.right,
         bottom: domRect.bottom,
         width: domRect.width,
+        height: domRect.height,
       },
+      containerLeft: containerRect.left,
+      containerRight: containerRect.right,
     });
   };
 

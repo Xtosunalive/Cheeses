@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/Button";
 import { DocumentStatusBadge } from "@/components/ui/StatusBadge";
 import { FileTextOutlined } from "@ant-design/icons";
 import type { DocumentListItem } from "@cheeses/shared";
-import { Card, Empty, Table } from "antd";
+import { Card, Empty, Table, Tooltip } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import type { HTMLAttributes } from "react";
 
@@ -37,26 +37,36 @@ export function DocumentsOverviewTable({
       title: "文档名",
       dataIndex: "title",
       key: "title",
+      width: "32%",
+      ellipsis: { showTitle: false },
       render: (_value, doc) => (
-        <div className="flex items-center gap-2 min-w-0 font-medium text-[var(--text-primary)]">
-          <FileTextOutlined className="shrink-0 text-[var(--text-muted)]" />
-          <span className="truncate">{doc.title}</span>
-        </div>
+        <Tooltip title={doc.title}>
+          <div className="flex items-center gap-2 min-w-0 font-medium text-[var(--text-primary)]">
+            <FileTextOutlined className="shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+            <span className="truncate">{doc.title}</span>
+          </div>
+        </Tooltip>
       ),
     },
     {
       title: "相对路径",
       dataIndex: "relative_path",
       key: "relative_path",
+      width: "36%",
+      ellipsis: { showTitle: false },
       render: (value: string) => (
-        <span className="t-12 font-mono text-[var(--text-secondary)]">{value}</span>
+        <Tooltip title={value}>
+          <span className="block truncate t-12 font-mono text-[var(--text-secondary)]">
+            {value}
+          </span>
+        </Tooltip>
       ),
     },
     {
       title: "状态",
       dataIndex: "status",
       key: "status",
-      width: 120,
+      width: 112,
       render: (_value, doc) => (
         <DocumentStatusBadge status={doc.status} testId="document-row-status" />
       ),
@@ -66,10 +76,10 @@ export function DocumentsOverviewTable({
       dataIndex: "concepts_count",
       key: "concepts_count",
       align: "right",
-      width: 150,
+      width: 164,
       render: (_value, doc) => (
-        <div className="inline-flex items-center justify-end gap-1.5 t-12 tabular-nums">
-          <span className="text-[var(--text-primary)]">{doc.concepts_count}</span>
+        <div className="inline-flex items-center justify-end gap-1.5 t-12 tabular-nums whitespace-nowrap">
+          <span className="text-[var(--text-primary)] font-medium">{doc.concepts_count}</span>
           {doc.pending_count > 0 ? <Badge tone="amber">待确认 {doc.pending_count}</Badge> : null}
         </div>
       ),
@@ -78,13 +88,13 @@ export function DocumentsOverviewTable({
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto bg-[var(--surface-canvas)] p-6">
-      <div className="mx-auto max-w-[960px] space-y-4">
+      <div className="mx-auto max-w-[1040px] space-y-4">
         <div className="flex items-center justify-between gap-3">
           <div className="space-y-0.5">
-            <h1 className="t-16 font-semibold text-[var(--text-primary)]">
+            <h1 className="t-16 font-semibold text-[var(--text-primary)] m-0">
               {selectedDirPath ? `目录：${selectedDirPath}` : "活跃原始文档"}
             </h1>
-            <p className="t-12 text-[var(--text-muted)] tabular-nums">
+            <p className="t-12 text-[var(--text-muted)] tabular-nums m-0">
               共 {filteredItems.length} 篇文档
             </p>
           </div>
@@ -95,10 +105,16 @@ export function DocumentsOverviewTable({
           ) : null}
         </div>
 
-        <Card styles={{ body: { padding: 0 } }} data-testid="documents-table">
+        <Card
+          className="overflow-hidden"
+          styles={{ body: { padding: 0 } }}
+          data-testid="documents-table"
+        >
           <Table<DocumentListItem>
             rowKey="id"
             size="middle"
+            tableLayout="fixed"
+            scroll={{ x: 680 }}
             loading={isLoading}
             pagination={false}
             columns={columns}
