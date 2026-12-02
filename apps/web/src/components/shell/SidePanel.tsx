@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/Button";
 import { buildObsidianOpenUrl, copyTextToClipboard } from "@/lib/obsidian";
 import { CheckOutlined, CopyOutlined, ExportOutlined } from "@ant-design/icons";
-import { Tooltip } from "antd";
+import { Button as AntButton, Tooltip } from "antd";
 import { type ReactNode, useState } from "react";
 
 export interface SidePanelProps {
@@ -51,9 +51,11 @@ export function SidePanelSection({
 export function ObsidianFileActions({
   libraryName,
   relativePath,
+  showCopyPath = true,
 }: {
   libraryName: string;
   relativePath: string;
+  showCopyPath?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
   const obsidianUrl = buildObsidianOpenUrl(libraryName, relativePath);
@@ -67,29 +69,33 @@ export function ObsidianFileActions({
   };
 
   return (
-    <div className="flex items-center gap-1.5 rounded-[6px] border-hairline bg-[var(--surface-elevated)] px-2.5 py-1.5">
-      <Tooltip title="在 Obsidian 打开">
-        <a
+    <div className="inline-flex items-center gap-1 shrink-0" data-testid="obsidian-file-actions">
+      <Tooltip title={`在 Obsidian 打开：${relativePath}`}>
+        <AntButton
+          size="small"
           href={obsidianUrl}
-          className="flex flex-1 min-w-0 items-center gap-1.5 t-12 font-mono text-[var(--accent-text)] hover:underline break-all"
+          icon={
+            <span aria-hidden="true" className="inline-flex items-center">
+              <ExportOutlined />
+            </span>
+          }
           data-testid="btn-open-obsidian"
         >
-          <ExportOutlined className="shrink-0 text-[12px]" aria-hidden="true" />
-          <span className="truncate" data-testid="side-panel-relative-path">
-            {relativePath}
-          </span>
-        </a>
+          Obsidian
+        </AntButton>
       </Tooltip>
-      <Tooltip title={copied ? "已复制路径" : "复制相对路径"}>
-        <Button
-          variant="ghost"
-          size="icon"
-          icon={copied ? <CheckOutlined /> : <CopyOutlined />}
-          onClick={handleCopy}
-          aria-label={copied ? "已复制路径" : "复制相对路径"}
-          data-testid="btn-copy-relative-path"
-        />
-      </Tooltip>
+      {showCopyPath ? (
+        <Tooltip title={copied ? "已复制路径" : `复制路径：${relativePath}`}>
+          <Button
+            variant="ghost"
+            size="icon"
+            icon={copied ? <CheckOutlined /> : <CopyOutlined />}
+            onClick={handleCopy}
+            aria-label={copied ? "已复制路径" : "复制路径"}
+            data-testid="btn-copy-relative-path"
+          />
+        </Tooltip>
+      ) : null}
     </div>
   );
 }

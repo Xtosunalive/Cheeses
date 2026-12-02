@@ -490,12 +490,11 @@ export function DocumentDetailView({
         rightInsetPx={drawerTarget ? 164 : 0}
         sidePanel={
           <SidePanel title="文档信息" widthClass="w-[316px]">
-            {/* Basic metadata pinned first: Obsidian path link + sync status + source tags */}
-            <SidePanelSection title="本地路径">
-              <ObsidianFileActions libraryName={libraryName} relativePath={doc.relative_path} />
-              <div className="flex items-center justify-between gap-2 pt-1">
-                <span className="t-12 text-[var(--text-muted)]">同步状态</span>
+            {/* Basic metadata pinned first: sync status + unified Obsidian jump + source tags */}
+            <SidePanelSection>
+              <div className="flex items-center justify-between gap-2">
                 <DocumentStatusBadge status={doc.status} testId="doc-detail-status-badge" />
+                <ObsidianFileActions libraryName={libraryName} relativePath={doc.relative_path} />
               </div>
               {sourceTags.length > 0 ? (
                 <div className="space-y-1.5 pt-1">

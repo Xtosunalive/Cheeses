@@ -818,11 +818,14 @@ describe("SPEC ui-contract.test.tsx (button mutual exclusion, anti-fake-zero loa
       />,
     );
 
-    // Path hyperlink appears BEFORE 本文概念 inside SidePanel
+    // Unified Obsidian jump button appears BEFORE 本文概念 inside SidePanel, without repeating raw path text
     const pathLinkIdx = html.indexOf('data-testid="btn-open-obsidian"');
     const conceptsIdx = html.indexOf('data-testid="document-mentioned-concepts"');
     expect(pathLinkIdx).toBeGreaterThan(-1);
     expect(conceptsIdx).toBeGreaterThan(pathLinkIdx);
+    expect(html).toContain(">Obsidian<");
+    expect(html).not.toContain('data-testid="side-panel-relative-path"');
+    expect(html).not.toContain(">本地路径<");
 
     // Main document body does NOT repeat notes/kafka.md under H1
     const mainEndIdx = html.indexOf('data-testid="side-panel"');

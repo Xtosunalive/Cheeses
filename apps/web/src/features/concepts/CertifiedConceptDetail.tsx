@@ -575,23 +575,31 @@ export function CertifiedConceptDetail({
           sidePanel={
             <SidePanel title="状态与信息">
               <SidePanelSection title="当前状态">
-                <div className="flex items-center justify-between">
-                  <ConceptStatusBadge
-                    certification={data.concept.certification}
-                    formatStatus={data.concept.format_status}
-                    testId="detail-status-badge"
-                  />
-                  {!isInvalid ? (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      icon={<ApartmentOutlined />}
-                      onClick={() => onOpenInGraph(data.concept.id)}
-                      data-testid="btn-open-in-graph"
-                    >
-                      图谱
-                    </Button>
-                  ) : null}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <ConceptStatusBadge
+                      certification={data.concept.certification}
+                      formatStatus={data.concept.format_status}
+                      testId="detail-status-badge"
+                    />
+                  </div>
+                  <div className="flex items-center flex-wrap gap-1.5">
+                    {!isInvalid ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        icon={<ApartmentOutlined />}
+                        onClick={() => onOpenInGraph(data.concept.id)}
+                        data-testid="btn-open-in-graph"
+                      >
+                        图谱
+                      </Button>
+                    ) : null}
+                    <ObsidianFileActions
+                      libraryName={libraryName}
+                      relativePath={data.concept.note_path}
+                    />
+                  </div>
                 </div>
               </SidePanelSection>
 
@@ -603,13 +611,6 @@ export function CertifiedConceptDetail({
                   addButtonLabel="标签"
                   disabled={isInvalid}
                   testIdPrefix="certified-tag"
-                />
-              </SidePanelSection>
-
-              <SidePanelSection title="本地文件">
-                <ObsidianFileActions
-                  libraryName={libraryName}
-                  relativePath={data.concept.note_path}
                 />
               </SidePanelSection>
             </SidePanel>

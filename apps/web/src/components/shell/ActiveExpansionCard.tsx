@@ -1,17 +1,17 @@
+import { ObsidianFileActions } from "@/components/shell/SidePanel";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { buildObsidianOpenUrl, formatLocatorLabel } from "@/lib/obsidian";
+import { formatLocatorLabel } from "@/lib/obsidian";
 import {
   AimOutlined,
   ArrowRightOutlined,
   CloseOutlined,
   DownOutlined,
-  ExportOutlined,
   FileTextOutlined,
   UpOutlined,
 } from "@ant-design/icons";
 import type { GraphEdge, GraphNode } from "@cheeses/shared";
-import { Button as AntButton, Card } from "antd";
+import { Card } from "antd";
 import { useEffect, useState } from "react";
 
 const DEFAULT_VISIBLE_PROPERTIES = 3;
@@ -249,18 +249,11 @@ export function ActiveExpansionCard({
                 </Button>
               ) : null}
               {target.node.note_path ? (
-                <AntButton
-                  size="small"
-                  href={buildObsidianOpenUrl(libraryName, target.node.note_path)}
-                  icon={
-                    <span aria-hidden="true">
-                      <ExportOutlined />
-                    </span>
-                  }
-                  title="在 Obsidian 打开"
-                >
-                  Obsidian
-                </AntButton>
+                <ObsidianFileActions
+                  libraryName={libraryName}
+                  relativePath={target.node.note_path}
+                  showCopyPath={false}
+                />
               ) : null}
             </div>
           </div>
