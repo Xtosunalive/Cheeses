@@ -33,7 +33,7 @@ export function BackPanelLayout({
         </aside>
       ) : (
         <aside className="flex w-[256px] shrink-0 flex-col border-r-hairline bg-[var(--surface-panel)] min-h-0">
-          <div className="flex items-center justify-between px-3 py-2 border-b-hairline">
+          <div className="h-11 shrink-0 flex items-center justify-between px-3.5 border-b-hairline">
             <span className="t-13 font-semibold text-[var(--text-primary)]">{panelTitle}</span>
             <Button
               variant="ghost"

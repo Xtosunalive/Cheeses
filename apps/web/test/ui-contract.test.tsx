@@ -6,6 +6,7 @@ import { ConceptsOverview } from "@/features/concepts/ConceptsOverview";
 import { PendingConceptDetail } from "@/features/concepts/PendingConceptDetail";
 import { DocumentConceptReadingCard } from "@/features/documents/DocumentConceptReadingCard";
 import { DocumentDetailView } from "@/features/documents/DocumentDetailView";
+import { QuickCreateConceptForm } from "@/features/documents/QuickCreateConceptForm";
 import { GraphCanvas } from "@/features/graph/GraphCanvas";
 import { queryKeys } from "@/lib/query-keys";
 import type {
@@ -673,5 +674,77 @@ describe("SPEC ui-contract.test.tsx (button mutual exclusion, anti-fake-zero loa
     expect(cardHtml).toContain("另有 1 条跨文档关系");
     expect(cardHtml).toContain('data-testid="btn-reading-card-crossdoc-graph"');
     expect(cardHtml).not.toContain("·");
+  });
+
+  it("DocumentDetailView renders source_tags and highlights evidence-linked plain-text concepts; QuickCreateConceptForm shows suggested source tags (0.1.6)", () => {
+    const client = createStaticQueryClient();
+    const docId = "doc-evidence-1";
+    client.setQueryData(queryKeys.documentDetail(docId), {
+      document: {
+        id: docId,
+        relative_path: "notes/kafka.md",
+        title: "Kafka 实践笔记",
+        acknowledged_hash: "sha256:111",
+        content_hash: "sha256:111",
+        status: "synced",
+        ingested_at: "2026-12-02T00:00:00Z",
+        acknowledged_at: "2026-12-02T00:00:00Z",
+      },
+      content_markdown: "# Kafka 实践笔记\n排查吞吐瓶颈时需区分顺序写压力。 #架构实践",
+      wikilinks: [],
+      mentioned_concepts: [
+        {
+          kind: "certified",
+          id: "c-seq",
+          name: "顺序写压力",
+          locator: "L2",
+          excerpt: "排查吞吐瓶颈时需区分顺序写压力。",
+          lines: [2],
+          matched_targets: ["顺序写压力"],
+          match_source: "evidence",
+        },
+      ],
+      source_tags: ["架构实践", "消息队列"],
+    } satisfies DocumentDetailResponse);
+
+    const docHtml = renderWithQueryClient(
+      client,
+      <DocumentDetailView
+        documentId={docId}
+        libraryName="demo-vault"
+        onOpenCertifiedConcept={() => undefined}
+        onOpenPendingConcept={() => undefined}
+        onOpenInGraph={() => undefined}
+        onBackToOverview={() => undefined}
+      />,
+    );
+
+    expect(docHtml).toContain('data-testid="document-source-tags"');
+    expect(docHtml).toContain("#架构实践");
+    expect(docHtml).toContain("#消息队列");
+    expect(docHtml).toContain('data-match-source="evidence"');
+    expect(docHtml).toContain("顺序写压力");
+
+    const formHtml = renderWithQueryClient(
+      client,
+      <QuickCreateConceptForm
+        initialName="顺序写压力"
+        documentId={docId}
+        relativePath="notes/kafka.md"
+        contentHash="sha256:111"
+        lineNo={2}
+        excerpt="排查吞吐瓶颈时需区分顺序写压力。"
+        suggestedTags={["架构实践", "消息队列"]}
+        onCreated={() => undefined}
+        onCancel={() => undefined}
+      />,
+    );
+
+    expect(formHtml).toContain('value="顺序写压力"');
+    expect(formHtml).toContain("来自原文标签");
+    expect(formHtml).toContain('data-testid="btn-suggest-quick-create-tag-架构实践"');
+    expect(formHtml).toContain("自动绑定出处");
+    expect(formHtml).toContain("只读溯源，不改原文");
+    expect(formHtml).not.toContain("·");
   });
 });

@@ -250,6 +250,8 @@ export function ChipListEditor({
   placeholder,
   addButtonLabel,
   disabled,
+  suggestedItems,
+  suggestionLabel = "推荐",
   testIdPrefix,
 }: {
   label?: string;
@@ -258,9 +260,12 @@ export function ChipListEditor({
   placeholder: string;
   addButtonLabel: string;
   disabled?: boolean;
+  suggestedItems?: string[];
+  suggestionLabel?: string;
   testIdPrefix: string;
 }) {
   const [draft, setDraft] = useState("");
+  const remainingSuggestions = (suggestedItems ?? []).filter((s) => s.trim() && !items.includes(s));
 
   const addItem = () => {
     const trimmed = draft.trim();
@@ -284,7 +289,7 @@ export function ChipListEditor({
                 <button
                   type="button"
                   onClick={() => onChange(items.filter((x) => x !== item))}
-                  className="ml-0.5 rounded-[3px] p-0.5 hover:bg-[var(--surface-hover)] cursor-pointer"
+                  className="ml-0.5 rounded-[3px] p-0.5 hover:bg-[var(--surface-hover)] cursor-pointer bg-transparent border-0"
                   aria-label={`移除 ${item}`}
                   data-testid={`btn-remove-${testIdPrefix}-${item}`}
                 >
@@ -310,7 +315,6 @@ export function ChipListEditor({
               }
             }}
             placeholder={placeholder}
-            className="h-7 t-12"
             data-testid={`${testIdPrefix}-input`}
           />
           <Button
@@ -323,6 +327,31 @@ export function ChipListEditor({
           >
             {addButtonLabel}
           </Button>
+        </div>
+      ) : null}
+
+      {!disabled && remainingSuggestions.length > 0 ? (
+        <div
+          className="flex flex-wrap items-center gap-1.5 pt-0.5"
+          data-testid={`${testIdPrefix}-suggestions`}
+        >
+          <span className="t-12 text-[var(--text-muted)]">{suggestionLabel}：</span>
+          {remainingSuggestions.map((item) => (
+            <button
+              key={item}
+              type="button"
+              onClick={() => {
+                if (!items.includes(item)) {
+                  onChange([...items, item]);
+                }
+              }}
+              className="inline-flex items-center gap-1 rounded-[4px] border-hairline bg-[var(--surface-panel)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent-text)] hover:border-[var(--accent-border)] px-2 py-0.5 t-12 text-[var(--text-secondary)] transition-colors cursor-pointer"
+              data-testid={`btn-suggest-${testIdPrefix}-${item}`}
+            >
+              <PlusOutlined className="text-[10px]" aria-hidden="true" />
+              <span>{item}</span>
+            </button>
+          ))}
         </div>
       ) : null}
     </div>

@@ -16,8 +16,8 @@ export function SidePanel({ title, widthClass = "w-[268px]", children }: SidePan
       className={`${widthClass} shrink-0 border-l-hairline bg-[var(--surface-panel)] overflow-y-auto`}
       data-testid="side-panel"
     >
-      <div className="px-4 py-3 border-b-hairline">
-        <h2 className="t-12 font-semibold text-[var(--text-secondary)] m-0">{title}</h2>
+      <div className="h-11 shrink-0 flex items-center px-4 border-b-hairline">
+        <h2 className="t-13 font-semibold text-[var(--text-primary)] m-0">{title}</h2>
       </div>
       <div className="divide-y divide-[var(--border-hairline)]">{children}</div>
     </aside>

@@ -177,6 +177,69 @@ test.describe("cheeses 0.1 浏览器级红队 E2E（隔离临时库 + 动态空�
       await expect(docSidePanel.getByTestId("btn-reading-card-graph")).toBeVisible();
       await docSidePanel.getByTestId("btn-clear-concept-highlight").click();
 
+      // 0.1.6: Text-selection in Document preview -> floating "+ 新建为概念" -> non-blocking Drawer with auto-bound evidence & zero modification to source .md
+      const kafkaDiskBeforeQuickCreate = fs.readFileSync(
+        path.join(stack.vault.dir, "notes/kafka.md"),
+      );
+      await page.evaluate(() => {
+        const lineEl = document.querySelector(
+          '[data-testid="document-preview"] [data-line-no="5"]',
+        );
+        if (!lineEl) throw new Error("Line 5 not found in document preview");
+        const walker = document.createTreeWalker(lineEl, NodeFilter.SHOW_TEXT);
+        let textNode: Text | null = null;
+        while (walker.nextNode()) {
+          const cur = walker.currentNode as Text;
+          if (cur.textContent?.includes("顺序写压力")) {
+            textNode = cur;
+            break;
+          }
+        }
+        if (!textNode || !textNode.textContent) {
+          throw new Error("Target phrase 顺序写压力 not found on line 5");
+        }
+        const start = textNode.textContent.indexOf("顺序写压力");
+        const range = document.createRange();
+        range.setStart(textNode, start);
+        range.setEnd(textNode, start + "顺序写压力".length);
+        const sel = window.getSelection();
+        sel?.removeAllRanges();
+        sel?.addRange(range);
+        const previewEl = document.querySelector('[data-testid="document-preview"]');
+        previewEl?.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+      });
+
+      const selectionCreateBtn = page.getByTestId("selection-create-concept-btn");
+      await expect(selectionCreateBtn).toBeVisible();
+      await selectionCreateBtn.click();
+
+      await expect(page.getByTestId("quick-create-concept-form")).toBeVisible();
+      await expect(page.getByTestId("quick-create-name-input")).toHaveValue("顺序写压力");
+      await page
+        .getByTestId("quick-create-summary-input")
+        .fill("磁盘顺序追加写入引发的 I/O 吞吐瓶颈。");
+      await page
+        .getByTestId("quick-keypoint-input-0")
+        .fill("排查 Broker 吞吐下降时需与下游消费延迟区分定位");
+      await page.getByTestId("btn-submit-quick-create-concept").click();
+
+      // Drawer smoothly transitions to certified state (ready to link relations) while source .md stays byte-for-byte untouched!
+      await expect(page.getByTestId("btn-save-concept")).toBeVisible();
+      await expect(page.getByTestId("btn-open-create-relation")).toBeVisible();
+      const kafkaDiskAfterQuickCreate = fs.readFileSync(
+        path.join(stack.vault.dir, "notes/kafka.md"),
+      );
+      expect(Buffer.compare(kafkaDiskAfterQuickCreate, kafkaDiskBeforeQuickCreate)).toBe(0);
+
+      // Evidence-linked concept immediately appears highlighted inside preview and in sidebar!
+      await expect(
+        preview.locator('[data-testid="wikilink-highlight"][data-match-source="evidence"]', {
+          hasText: "顺序写压力",
+        }),
+      ).toBeVisible();
+      await page.locator(".ant-drawer-close").click();
+      await expect(docSidePanel.getByText("顺序写压力")).toBeVisible();
+
       // Step 3 (0.1.4): Click "去确认" on "死信队列" in Document SidePanel -> opens non-blocking right Drawer
       // so the user can reference the highlighted source line on the left while confirming & polishing on the right!
       const dlqRow = docSidePanel.locator(

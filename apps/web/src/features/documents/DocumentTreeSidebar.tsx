@@ -53,7 +53,7 @@ function TreeNodeItem({
           }}
           style={{ paddingLeft: `${depth * 14 + 8}px` }}
           className={cn(
-            "flex w-full items-center gap-1.5 rounded-[6px] py-1.5 pr-2 t-12 transition-colors duration-150 ease-out cursor-pointer text-left",
+            "flex w-full items-center gap-1.5 rounded-[6px] py-1.5 pr-2 t-13 transition-colors duration-150 ease-out cursor-pointer text-left border-0 bg-transparent",
             isDirSelected
               ? "bg-[var(--accent-soft)] text-[var(--accent-text)] font-medium"
               : "text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)]",
@@ -102,7 +102,7 @@ function TreeNodeItem({
       data-testid="doc-tree-file"
       data-doc-path={node.path}
       className={cn(
-        "flex w-full items-center justify-between gap-2 rounded-[6px] py-1.5 pr-2 t-12 transition-colors duration-150 ease-out cursor-pointer text-left",
+        "flex w-full items-center justify-between gap-2 rounded-[6px] py-1.5 pr-2 t-13 transition-colors duration-150 ease-out cursor-pointer text-left border-0 bg-transparent",
         isSelected
           ? "bg-[var(--accent-soft)] text-[var(--accent-text)] font-medium"
           : "text-[var(--text-primary)] hover:bg-[var(--surface-subtle)]",
@@ -133,13 +133,13 @@ export function DocumentTreeSidebar({
       <div className="space-y-3 min-h-0 flex-1 flex flex-col">
         <Button
           variant="primary"
-          size="sm"
+          size="md"
+          icon={<PlusOutlined />}
           className="w-full"
           onClick={onOpenRegisterDialog}
           data-testid="btn-register-document"
         >
-          <PlusOutlined />
-          <span>导入笔记</span>
+          导入笔记
         </Button>
 
         <div className="px-1 py-0.5">
@@ -148,7 +148,7 @@ export function DocumentTreeSidebar({
             onChange={(e) => onToggleDriftedOnly(e.target.checked)}
             data-testid="filter-drifted-only"
           >
-            <span className="t-12 text-[var(--text-secondary)]">
+            <span className="t-13 text-[var(--text-secondary)]">
               仅看有改动{" "}
               <span className="tabular-nums text-[var(--text-muted)]">({driftedCount})</span>
             </span>
@@ -160,7 +160,7 @@ export function DocumentTreeSidebar({
             type="button"
             onClick={() => onSelectDir(null)}
             className={cn(
-              "flex w-full items-center gap-1.5 rounded-[6px] px-2 py-1.5 t-12 transition-colors duration-150 ease-out cursor-pointer text-left",
+              "flex w-full items-center gap-1.5 rounded-[6px] px-2 py-1.5 t-13 transition-colors duration-150 ease-out cursor-pointer text-left border-0 bg-transparent",
               !selectedDocumentId && selectedDirPath === null
                 ? "bg-[var(--accent-soft)] text-[var(--accent-text)] font-medium"
                 : "text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)]",

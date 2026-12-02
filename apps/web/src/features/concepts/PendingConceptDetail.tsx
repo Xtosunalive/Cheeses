@@ -28,6 +28,7 @@ import {
 export interface PendingConceptDetailProps {
   pendingKey: string;
   mode?: "page" | "drawer";
+  suggestedTags?: string[];
   onConfirmed: (conceptId: string) => void;
   onRejected: () => void;
   onOpenDocument: (documentId: string) => void;
@@ -37,6 +38,7 @@ export interface PendingConceptDetailProps {
 export function PendingConceptDetail({
   pendingKey,
   mode = "page",
+  suggestedTags,
   onConfirmed,
   onRejected,
   onOpenDocument,
@@ -225,6 +227,8 @@ export function PendingConceptDetail({
               onChange={setTags}
               placeholder="输入标签后回车"
               addButtonLabel="标签"
+              suggestedItems={suggestedTags}
+              suggestionLabel="来自原文标签"
               testIdPrefix="pending-tag"
             />
           ) : null}

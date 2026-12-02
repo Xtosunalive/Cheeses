@@ -8,6 +8,7 @@ import {
   type Concept,
   type DocumentDetailResponse,
   type DocumentListItem,
+  type DocumentMentionedConcept,
   type DocumentTreeNode,
   type InvalidConceptSummary,
   type ListDocumentsQuery,
@@ -29,6 +30,7 @@ import type { CommandService, SourceDocumentBatchUpsert } from "../../core/comma
 import { loadSourcesFile, sha256Hex } from "../../core/loader.js";
 import type { ReadModelStore, RuntimeDocument } from "../../core/memory-store.js";
 import type { DiscovererPort } from "../discovery/types.js";
+import { extractSourceTags } from "./source-tags.js";
 
 function extractDocumentTitle(markdown: string, relPath: string): string {
   const { bodyRaw } = splitMarkdownFrontmatter(markdown);
@@ -828,19 +830,76 @@ export class DocumentService {
       }
     }
 
+    const certifiedConcepts = this.listValidCertifiedConcepts();
     const discovered = this.discoverer
       .discover({
         documents: [{ document: runtimeDoc.document, content_markdown: contentMarkdown }],
-        certifiedConcepts: this.listValidCertifiedConcepts(),
+        certifiedConcepts,
         decisions: this.store.getDecisions(),
       })
       .documents.get(runtimeDoc.document.id);
+
+    const mergedMentions: DocumentMentionedConcept[] = (discovered?.mentioned_concepts ?? []).map(
+      (item) => ({
+        ...item,
+        match_source: "wikilink" as const,
+      }),
+    );
+    const certifiedMentionById = new Map<string, DocumentMentionedConcept>();
+    for (const mention of mergedMentions) {
+      if (mention.kind === "certified" && mention.id) {
+        certifiedMentionById.set(mention.id, mention);
+      }
+    }
+
+    // Also include certified concepts linked to this document via explicit evidence[]
+    // (e.g. created via text selection in Document View without modifying the source .md file)
+    for (const concept of certifiedConcepts) {
+      const matchingEvidences = concept.evidence.filter(
+        (ev) => ev.document_id === runtimeDoc.document.id,
+      );
+      if (matchingEvidences.length === 0) continue;
+
+      const parsedLines = matchingEvidences
+        .map((ev) => {
+          const m = /^L?(\d+)$/i.exec(ev.locator.trim());
+          return m?.[1] ? Number.parseInt(m[1], 10) : null;
+        })
+        .filter((n): n is number => typeof n === "number" && Number.isFinite(n) && n > 0);
+
+      const existing = certifiedMentionById.get(concept.id);
+      if (existing) {
+        const lineSet = new Set<number>([...(existing.lines ?? []), ...parsedLines]);
+        existing.lines = [...lineSet].sort((a, b) => a - b);
+        const targetSet = new Set<string>([
+          ...(existing.matched_targets ?? []),
+          concept.name,
+          ...concept.aliases,
+        ]);
+        existing.matched_targets = [...targetSet];
+      } else {
+        const firstEv = matchingEvidences[0]!;
+        const sortedLines = [...new Set(parsedLines)].sort((a, b) => a - b);
+        const targets = [...new Set([concept.name, ...concept.aliases].filter(Boolean))];
+        mergedMentions.push({
+          kind: "certified",
+          id: concept.id,
+          name: concept.name,
+          locator: firstEv.locator,
+          excerpt: firstEv.excerpt,
+          lines: sortedLines.length > 0 ? sortedLines : undefined,
+          matched_targets: targets,
+          match_source: "evidence",
+        });
+      }
+    }
 
     return {
       document: runtimeDoc.document,
       content_markdown: contentMarkdown,
       wikilinks: discovered?.wikilinks ?? runtimeDoc.wikilinks,
-      mentioned_concepts: discovered?.mentioned_concepts ?? [],
+      mentioned_concepts: mergedMentions,
+      source_tags: extractSourceTags(contentMarkdown),
     };
   }
 }

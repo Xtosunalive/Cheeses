@@ -11,8 +11,11 @@
 
 /*
  * Global surface, border, text, and typography tokens — 1:1 aligned with
- * apps/web/src/lib/antd-theme.ts so layout chrome and Ant Design 6 components
- * share one cohesive visual system across all views.
+ * apps/web/src/lib/antd-theme.ts.
+ *
+ * IMPORTANT: Base resets live inside @layer base and NEVER set global
+ * `*, *::before, *::after { border-color }` so Ant Design 6's `:where(...)`
+ * component borders (buttons, inputs, selects, tags, alerts, cards) stay intact.
  */
 :root {
   color-scheme: light;
@@ -21,15 +24,15 @@
   --app-font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, monospace;
 
   --surface-canvas: #f7f8fa;
-  --surface-panel: #f2f4f7;
+  --surface-panel: #f3f4f6;
   --surface-subtle: #ebedf2;
   --surface-hover: #e4e7ee;
   --surface-elevated: #ffffff;
-  --border-hairline: #e4e7ec;
+  --border-hairline: #e6e8ee;
   --border-strong: #d0d5dd;
-  --text-primary: #1c2024;
-  --text-secondary: #5a6069;
-  --text-muted: #808690;
+  --text-primary: #1f2328;
+  --text-secondary: #57606a;
+  --text-muted: #7d8590;
   --accent-solid: #3e63dd;
   --accent-solid-hover: #3358d4;
   --accent-soft: #eef2ff;
@@ -170,32 +173,27 @@
   --concept-c7-line: rgba(251, 146, 60, 0.14);
 }
 
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-  border-color: var(--border-hairline);
-}
+@layer base {
+  html,
+  body,
+  #root,
+  .ant-app {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: var(--surface-canvas);
+    color: var(--text-primary);
+    font-family: var(--app-font-sans);
+    font-size: 14px;
+    line-height: 1.57;
+    -webkit-font-smoothing: antialiased;
+  }
 
-html,
-body,
-#root,
-.ant-app {
-  height: 100%;
-  margin: 0;
-  padding: 0;
-  background-color: var(--surface-canvas);
-  color: var(--text-primary);
-  font-family: var(--app-font-sans);
-  font-size: 13px;
-  line-height: 1.55;
-  -webkit-font-smoothing: antialiased;
-}
-
-code,
-pre,
-.font-mono {
-  font-family: var(--app-font-mono);
+  code,
+  pre,
+  .font-mono {
+    font-family: var(--app-font-mono);
+  }
 }
 
 .border-hairline {
@@ -220,17 +218,18 @@ pre,
   border-left: 1px solid var(--border-hairline);
 }
 
+/* Unified 3-step typography scale across the entire app: 12px / 14px / 18px */
 .t-12 {
   font-size: 12px;
-  line-height: 1.45;
+  line-height: 1.5;
 }
 
 .t-13 {
-  font-size: 13px;
-  line-height: 1.55;
+  font-size: 14px;
+  line-height: 1.57;
 }
 
 .t-16 {
-  font-size: 16px;
+  font-size: 18px;
   line-height: 1.4;
 }

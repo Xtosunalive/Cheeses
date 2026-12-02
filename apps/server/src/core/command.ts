@@ -310,7 +310,7 @@ export class CommandService {
         certification: "certified",
         ontology_version: nextVersion,
         properties: input.properties ?? {},
-        evidence: [],
+        evidence: input.evidence ?? [],
         lifecycle: "active",
       };
 

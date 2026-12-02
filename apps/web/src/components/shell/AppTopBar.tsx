@@ -99,8 +99,12 @@ export function AppTopBar({
 
       <div className="flex items-center gap-2 shrink-0">
         <Button
-          size="small"
-          icon={<SyncOutlined spin={isScanning} />}
+          size="middle"
+          icon={
+            <span aria-hidden="true">
+              <SyncOutlined spin={isScanning} />
+            </span>
+          }
           onClick={onScanLibrary}
           disabled={isScanning || isRebuilding}
           data-testid="action-scan-library"
@@ -109,8 +113,12 @@ export function AppTopBar({
         </Button>
 
         <Button
-          size="small"
-          icon={<ReloadOutlined spin={isRebuilding} />}
+          size="middle"
+          icon={
+            <span aria-hidden="true">
+              <ReloadOutlined spin={isRebuilding} />
+            </span>
+          }
           onClick={onRebuildIndex}
           disabled={isScanning || isRebuilding}
           data-testid="action-rebuild-index"
@@ -121,7 +129,7 @@ export function AppTopBar({
         <Tooltip title={themeLabel}>
           <Button
             type="text"
-            size="small"
+            size="middle"
             icon={resolvedDark ? <SunOutlined /> : <MoonOutlined />}
             onClick={onToggleTheme}
             aria-label={themeLabel}

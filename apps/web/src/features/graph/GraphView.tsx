@@ -183,7 +183,7 @@ export function GraphView({
             <div className="flex items-center gap-2">
               <span className="t-12 font-medium text-[var(--text-muted)] shrink-0">中心概念</span>
               <Select<string>
-                size="small"
+                size="middle"
                 showSearch
                 optionFilterProp="label"
                 value={resolvedCenterId ?? ""}
@@ -192,7 +192,7 @@ export function GraphView({
                   onUpdateGraphRoute({ centerId: nextId, relationType });
                   setSelection(nextId ? { kind: "node", id: nextId } : null);
                 }}
-                className="w-[188px]"
+                className="w-[196px]"
                 options={[
                   { value: "", label: "全部概念（全局）" },
                   ...certifiedOptions.map((item) => ({
@@ -208,7 +208,7 @@ export function GraphView({
             <div className="flex items-center gap-2">
               <span className="t-12 font-medium text-[var(--text-muted)] shrink-0">关系类型</span>
               <Select<string>
-                size="small"
+                size="middle"
                 value={relationType ?? ""}
                 onChange={(val) => {
                   const nextRel = (val || undefined) as RelationType | undefined;

@@ -16,10 +16,15 @@ import {
 } from "@ant-design/icons";
 import { type DocumentMentionedConcept, normalizeTerm } from "@cheeses/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Card, Drawer, Space, Spin } from "antd";
+import { Alert, Card, Drawer, Space, Spin, Tag } from "antd";
 import { useEffect, useMemo, useState } from "react";
 import { DocumentConceptReadingCard } from "./DocumentConceptReadingCard";
-import { type DocumentConceptTokenInfo, WikilinkMarkdownPreview } from "./WikilinkMarkdownPreview";
+import { QuickCreateConceptForm } from "./QuickCreateConceptForm";
+import {
+  type DocumentConceptTokenInfo,
+  type PlainTextConceptTarget,
+  WikilinkMarkdownPreview,
+} from "./WikilinkMarkdownPreview";
 
 type DocumentConceptDrawerTarget =
   | { kind: "pending"; entityKey: string; pendingKey: string; name: string; lineNo: number | null }
@@ -29,7 +34,8 @@ type DocumentConceptDrawerTarget =
       conceptId: string;
       name: string;
       lineNo: number | null;
-    };
+    }
+  | { kind: "create"; selectedText: string; lineNo: number; excerpt: string };
 
 function parseLocatorLine(locator?: string | null): number | null {
   if (!locator) return null;
@@ -120,6 +126,7 @@ export function DocumentDetailView({
   });
 
   const mentionedConcepts = detailQuery.data?.mentioned_concepts ?? [];
+  const sourceTags = detailQuery.data?.source_tags ?? [];
 
   // Sort pending concepts ahead of certified concepts so actions stay immediately visible in SidePanel
   const enrichedMentions = useMemo(() => {
@@ -160,6 +167,25 @@ export function DocumentDetailView({
       }
     }
     return map;
+  }, [enrichedMentions]);
+
+  const plainTextConcepts = useMemo<PlainTextConceptTarget[]>(() => {
+    const list: PlainTextConceptTarget[] = [];
+    for (const entry of enrichedMentions) {
+      if (entry.item.match_source === "evidence") {
+        const terms = entry.item.matched_targets?.length
+          ? entry.item.matched_targets
+          : [entry.item.name];
+        list.push({
+          entityKey: entry.entityKey,
+          name: entry.item.name,
+          colorIndex: entry.colorIndex,
+          kind: entry.item.kind,
+          terms,
+        });
+      }
+    }
+    return list;
   }, [enrichedMentions]);
 
   const docCertifiedEntityById = useMemo(() => {
@@ -242,6 +268,18 @@ export function DocumentDetailView({
             <SidePanelSection title="同步状态">
               <DocumentStatusBadge status={doc.status} testId="doc-detail-status-badge" />
             </SidePanelSection>
+
+            {sourceTags.length > 0 ? (
+              <SidePanelSection title={`原文标签（${sourceTags.length}）`}>
+                <div className="flex flex-wrap gap-1.5" data-testid="document-source-tags">
+                  {sourceTags.map((tag) => (
+                    <Tag key={tag} style={{ marginInlineEnd: 0 }}>
+                      #{tag}
+                    </Tag>
+                  ))}
+                </div>
+              </SidePanelSection>
+            ) : null}
 
             <SidePanelSection
               title={`本文概念（${enrichedMentions.length}）`}
@@ -475,15 +513,25 @@ export function DocumentDetailView({
               <span className="t-12 text-[var(--text-muted)]">
                 {activeEntry
                   ? `已高亮「${activeEntry.item.name}」（共 ${activeEntry.lines.length} 处）`
-                  : "同概念同色标注，点击任意概念可定位并查看要点"}
+                  : "划选任意词句可新建概念，点击概念词可高亮定位并查看要点"}
               </span>
             </div>
             <WikilinkMarkdownPreview
               content={content_markdown}
               targetConceptMap={targetConceptMap}
+              plainTextConcepts={plainTextConcepts}
               activeEntityKey={activeEntityKey}
               focusedLine={focusedLine}
               onSelectConcept={handleSelectConceptEntity}
+              onCreateFromSelection={({ text, lineNo, excerpt }) => {
+                setActiveEntityKey(null);
+                setDrawerTarget({
+                  kind: "create",
+                  selectedText: text,
+                  lineNo,
+                  excerpt,
+                });
+              }}
             />
           </section>
         </div>
@@ -500,17 +548,28 @@ export function DocumentDetailView({
         rootStyle={{ position: "absolute" }}
         title={
           drawerTarget ? (
-            <Space size={8} className="min-w-0">
-              <span className="truncate font-semibold">{drawerTarget.name}</span>
-              <ConceptStatusBadge
-                certification={drawerTarget.kind === "certified" ? "certified" : "pending"}
-                formatStatus="valid"
-              />
-            </Space>
+            drawerTarget.kind === "create" ? (
+              <Space size={8} className="min-w-0">
+                <span className="truncate font-semibold">
+                  新建概念：{drawerTarget.selectedText}
+                </span>
+                <Tag color="processing" style={{ marginInlineEnd: 0 }}>
+                  划词提炼
+                </Tag>
+              </Space>
+            ) : (
+              <Space size={8} className="min-w-0">
+                <span className="truncate font-semibold">{drawerTarget.name}</span>
+                <ConceptStatusBadge
+                  certification={drawerTarget.kind === "certified" ? "certified" : "pending"}
+                  formatStatus="valid"
+                />
+              </Space>
+            )
           ) : null
         }
         extra={
-          drawerTarget ? (
+          drawerTarget && drawerTarget.kind !== "create" ? (
             <Button
               variant="secondary"
               size="sm"
@@ -535,15 +594,40 @@ export function DocumentDetailView({
         }}
       >
         <div data-testid="doc-concept-drawer">
-          {drawerTarget?.kind === "pending" ? (
+          {drawerTarget?.kind === "create" ? (
+            <QuickCreateConceptForm
+              key={`${drawerTarget.selectedText}-${drawerTarget.lineNo}`}
+              initialName={drawerTarget.selectedText}
+              documentId={doc.id}
+              relativePath={doc.relative_path}
+              contentHash={doc.content_hash}
+              lineNo={drawerTarget.lineNo}
+              excerpt={drawerTarget.excerpt}
+              suggestedTags={sourceTags}
+              onCreated={(conceptId, conceptName) => {
+                const nextEntityKey = `certified::${conceptId}`;
+                setActiveEntityKey(nextEntityKey);
+                setActiveLineIndex(0);
+                setDrawerTarget({
+                  kind: "certified",
+                  entityKey: nextEntityKey,
+                  conceptId,
+                  name: conceptName,
+                  lineNo: drawerTarget.lineNo,
+                });
+              }}
+              onCancel={() => setDrawerTarget(null)}
+            />
+          ) : drawerTarget?.kind === "pending" ? (
             <PendingConceptDetail
               mode="drawer"
               pendingKey={drawerTarget.pendingKey}
+              suggestedTags={sourceTags}
               onConfirmed={(conceptId) => {
                 const nextEntityKey = `certified::${conceptId}`;
                 setActiveEntityKey(nextEntityKey);
                 setDrawerTarget((prev) =>
-                  prev
+                  prev && prev.kind !== "create"
                     ? {
                         kind: "certified",
                         entityKey: nextEntityKey,

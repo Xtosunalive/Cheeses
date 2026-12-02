@@ -165,6 +165,7 @@ export const CreateConceptRequestSchema = z
     key_points: KeyPointsInputSchema,
     tags: z.array(z.string().trim().min(1)).optional().default([]),
     properties: PropertiesSchema.optional().default({}),
+    evidence: z.array(EvidenceSchema).optional(),
     domain_ids: z.array(z.string().min(1)).min(1).optional(),
   })
   .strict();
@@ -383,6 +384,7 @@ export const DocumentMentionedConceptSchema = z
     excerpt: z.string(),
     lines: z.array(z.number().int().positive()).optional(),
     matched_targets: z.array(z.string()).optional(),
+    match_source: z.enum(["wikilink", "evidence"]).optional(),
   })
   .strict();
 export type DocumentMentionedConcept = z.infer<typeof DocumentMentionedConceptSchema>;
@@ -393,6 +395,7 @@ export const DocumentDetailResponseSchema = z
     content_markdown: z.string(),
     wikilinks: z.array(WikilinkOccurrenceSchema),
     mentioned_concepts: z.array(DocumentMentionedConceptSchema),
+    source_tags: z.array(z.string()).optional(),
   })
   .strict();
 export type DocumentDetailResponse = z.infer<typeof DocumentDetailResponseSchema>;
