@@ -1,0 +1,31 @@
+{
+  "name": "@cheeses/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@cheeses/shared": "workspace:*",
+    "@hono/node-server": "^1.14.0",
+    "graphology": "^0.26.0",
+    "graphology-dag": "^0.4.1",
+    "hono": "^4.7.4",
+    "remark-parse": "^11.0.0",
+    "unified": "^11.0.5",
+    "write-file-atomic": "^6.0.0",
+    "yaml": "^2.7.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.0",
+    "@types/write-file-atomic": "^4.0.3",
+    "graphology-types": "^0.24.8",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2"
+  }
+}

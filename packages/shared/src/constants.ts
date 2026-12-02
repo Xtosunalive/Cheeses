@@ -1,0 +1,102 @@
+export const SPEC_VERSION = "1.0" as const;
+
+export const DEFAULT_DOMAIN_ID = "d0000001-0000-4000-8000-000000000001" as const;
+export const DEFAULT_DOMAIN_NAME = "默认知识域" as const;
+export const DEFAULT_DOMAIN_DESCRIPTION = "0.1 默认个人知识空间" as const;
+
+export const MAX_SOURCE_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
+export const MAX_SUMMARY_LENGTH = 140;
+export const MIN_KEY_POINTS = 1;
+export const MAX_KEY_POINTS = 5;
+
+export const RELATION_TYPES = [
+  "BROADER",
+  "DEPENDS_ON",
+  "PAIRS_WITH",
+  "CONTRASTS_WITH",
+  "RELATED_TO",
+] as const;
+
+export type RelationType = (typeof RELATION_TYPES)[number];
+
+export const RELATION_TYPE_DISPLAY_NAMES: Record<RelationType, string> = {
+  BROADER: "属于",
+  DEPENDS_ON: "依赖",
+  PAIRS_WITH: "配合使用",
+  CONTRASTS_WITH: "对比",
+  RELATED_TO: "一般相关",
+};
+
+export const DEFAULT_RELATION_TYPE_DEFS = RELATION_TYPES.map((key) => ({
+  key,
+  display_name: RELATION_TYPE_DISPLAY_NAMES[key],
+}));
+
+/**
+ * System reserved keys that free properties in concept frontmatter MUST NOT hijack (VAL-05).
+ */
+export const RESERVED_CONCEPT_KEYS = [
+  "spec_version",
+  "id",
+  "domain_ids",
+  "name",
+  "aliases",
+  "summary",
+  "tags",
+  "certification",
+  "ontology_version",
+  "properties",
+  "evidence",
+  "lifecycle",
+  "format_status",
+  "note_path",
+] as const;
+
+export const RESERVED_CONCEPT_KEY_SET: ReadonlySet<string> = new Set<string>(RESERVED_CONCEPT_KEYS);
+
+/**
+ * Excluded top-level directories that are never registered or scanned as SourceDocuments (EC-05).
+ */
+export const EXCLUDED_SOURCE_TOP_DIRS = [
+  "concepts",
+  "ontology",
+  ".git",
+  ".obsidian",
+  ".cheeses",
+] as const;
+
+/**
+ * Single source of truth for all HTTP API paths in cheeses 0.1 (aligned with docs/03 §7.1).
+ * Shared by A1 (server routes), A2 (web client), and A3 (E2E tests) to prevent route drift.
+ */
+export const API_PATHS = {
+  SYSTEM_STATUS: "/api/system/status",
+  LIBRARY_SCAN: "/api/library/scan",
+  LIBRARY_REBUILD_INDEX: "/api/library/rebuild-index",
+
+  DOCUMENTS: "/api/documents",
+  DOCUMENTS_REGISTER: "/api/documents/register",
+  DOCUMENT_BY_ID: "/api/documents/:id",
+  DOCUMENT_ACKNOWLEDGE: "/api/documents/:id/acknowledge",
+
+  CONCEPTS: "/api/concepts",
+  CONCEPT_BY_ID: "/api/concepts/:id",
+  CONCEPT_PENDING_BY_KEY: "/api/concepts/pending/:pending_key",
+  CONCEPTS_CONFIRM: "/api/concepts/confirm",
+  CONCEPTS_REJECT: "/api/concepts/reject",
+
+  RELATIONS: "/api/relations",
+  RELATION_BY_ID: "/api/relations/:id",
+
+  GRAPH: "/api/graph",
+} as const;
+
+export const apiPathHelpers = {
+  documentById: (id: string): string => `/api/documents/${encodeURIComponent(id)}`,
+  documentAcknowledge: (id: string): string =>
+    `/api/documents/${encodeURIComponent(id)}/acknowledge`,
+  conceptById: (id: string): string => `/api/concepts/${encodeURIComponent(id)}`,
+  conceptPendingByKey: (pendingKey: string): string =>
+    `/api/concepts/pending/${encodeURIComponent(pendingKey)}`,
+  relationById: (id: string): string => `/api/relations/${encodeURIComponent(id)}`,
+} as const;
