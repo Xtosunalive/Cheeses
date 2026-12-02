@@ -8,7 +8,7 @@ import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { RELATION_TYPES, RELATION_TYPE_DISPLAY_NAMES, type RelationType } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { GraphCanvas } from "./GraphCanvas";
 
 export interface GraphViewProps {
@@ -45,7 +45,8 @@ export function GraphView({
     );
   }, [certifiedListQuery.data]);
 
-  const effectiveCenterId = centerId ?? certifiedOptions[0]?.id;
+  // Default to full-graph overview (`undefined`) unless explicitly focused on a center concept
+  const effectiveCenterId = centerId;
 
   const graphQuery = useQuery({
     queryKey: queryKeys.graph({
@@ -57,31 +58,59 @@ export function GraphView({
         center_id: effectiveCenterId,
         relation_type: relationType,
       }),
-    enabled: Boolean(effectiveCenterId) || !certifiedListQuery.isLoading,
+    enabled: !certifiedListQuery.isLoading || Boolean(effectiveCenterId),
   });
 
   const nodes = graphQuery.data?.nodes ?? [];
   const edges = graphQuery.data?.edges ?? [];
   const resolvedCenterId = graphQuery.data?.center_id ?? effectiveCenterId ?? null;
 
+  // Keep selection valid across route/data changes:
+  // - In 1-hop center mode: default-select the focused center node
+  // - In full-graph overview mode: keep user's current selection if still present, otherwise stay unselected
   useEffect(() => {
-    if (!resolvedCenterId) {
-      setSelection(null);
+    if (resolvedCenterId) {
+      setSelection((prev) => {
+        if (prev?.kind === "node" && nodes.some((n) => n.id === prev.id)) {
+          return prev;
+        }
+        if (prev?.kind === "edge" && edges.some((e) => e.id === prev.id)) {
+          return prev;
+        }
+        return { kind: "node", id: resolvedCenterId };
+      });
       return;
     }
+
     setSelection((prev) => {
-      if (!prev) {
-        return { kind: "node", id: resolvedCenterId };
-      }
+      if (!prev) return null;
       if (prev.kind === "node" && nodes.some((n) => n.id === prev.id)) {
         return prev;
       }
       if (prev.kind === "edge" && edges.some((e) => e.id === prev.id)) {
         return prev;
       }
-      return { kind: "node", id: resolvedCenterId };
+      return null;
     });
   }, [resolvedCenterId, nodes, edges]);
+
+  const handleBackgroundReset = useCallback(() => {
+    setSelection(null);
+    if (resolvedCenterId) {
+      onUpdateGraphRoute({ centerId: undefined, relationType });
+    }
+  }, [resolvedCenterId, onUpdateGraphRoute, relationType]);
+
+  // Press Escape anywhere in GraphView to clear selection and return to full graph
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && (selection !== null || resolvedCenterId !== null)) {
+        handleBackgroundReset();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selection, resolvedCenterId, handleBackgroundReset]);
 
   const expansionTarget: GraphExpansionTarget | null = useMemo(() => {
     if (!selection) return null;
@@ -155,13 +184,12 @@ export function GraphView({
             onChange={(e) => {
               const nextId = e.target.value || undefined;
               onUpdateGraphRoute({ centerId: nextId, relationType });
-              if (nextId) {
-                setSelection({ kind: "node", id: nextId });
-              }
+              setSelection(nextId ? { kind: "node", id: nextId } : null);
             }}
             className="w-[180px] h-7 t-12"
             data-testid="graph-center-select"
           >
+            <option value="">全部概念（全局）</option>
             {certifiedOptions.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.name}
@@ -208,24 +236,28 @@ export function GraphView({
           selectedNodeId={selection?.kind === "node" ? selection.id : null}
           selectedEdgeId={selection?.kind === "edge" ? selection.id : null}
           onSelectNode={(node) => {
-            if (node.id !== resolvedCenterId) {
-              onUpdateGraphRoute({ centerId: node.id, relationType });
-            }
             setSelection({ kind: "node", id: node.id });
           }}
           onSelectEdge={(edge) => {
             setSelection({ kind: "edge", id: edge.id });
           }}
-          onBackgroundClick={() => setSelection(null)}
+          onBackgroundClick={handleBackgroundReset}
         />
       </div>
 
-      {edges.length === 0 && nodes.length > 0 ? (
+      {resolvedCenterId ? (
+        <div
+          className="pointer-events-none absolute bottom-5 left-4 z-10 rounded-[8px] border-hairline bg-[var(--surface-elevated)]/95 px-3 py-1.5 t-12 text-[var(--text-muted)]"
+          data-testid="graph-focus-hint"
+        >
+          当前聚焦 1 跳邻域，点击空白处返回全图
+        </div>
+      ) : edges.length === 0 && nodes.length > 0 ? (
         <div
           className="pointer-events-none absolute bottom-5 left-4 z-10 rounded-[8px] border-hairline bg-[var(--surface-elevated)]/95 px-3 py-1.5 t-12 text-[var(--text-muted)]"
           data-testid="graph-no-edges-hint"
         >
-          当前筛选下暂无显式关联关系，点击节点可查看简介与要点
+          暂无显式关联关系，点击节点可查看简介与要点
         </div>
       ) : null}
 
@@ -234,6 +266,9 @@ export function GraphView({
           <ActiveExpansionCard
             target={expansionTarget}
             libraryName={libraryName}
+            isFocusedCenter={
+              expansionTarget.kind === "node" && resolvedCenterId === expansionTarget.node.id
+            }
             onClose={() => setSelection(null)}
             onOpenConcept={onOpenConcept}
             onOpenDocument={onOpenDocument}

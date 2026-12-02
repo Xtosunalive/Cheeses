@@ -2,7 +2,15 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { buildObsidianOpenUrl, formatLocatorLabel } from "@/lib/obsidian";
 import type { GraphEdge, GraphNode } from "@cheeses/shared";
-import { ArrowRight, ChevronDown, ChevronUp, ExternalLink, FileText, X } from "lucide-react";
+import {
+  ArrowRight,
+  ChevronDown,
+  ChevronUp,
+  Crosshair,
+  ExternalLink,
+  FileText,
+  X,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 
 const DEFAULT_VISIBLE_PROPERTIES = 3;
@@ -19,6 +27,7 @@ export type GraphExpansionTarget =
 export interface ActiveExpansionCardProps {
   target: GraphExpansionTarget | null;
   libraryName: string;
+  isFocusedCenter?: boolean;
   onClose: () => void;
   onOpenConcept: (conceptId: string) => void;
   onOpenDocument?: (documentId: string) => void;
@@ -28,6 +37,7 @@ export interface ActiveExpansionCardProps {
 export function ActiveExpansionCard({
   target,
   libraryName,
+  isFocusedCenter = false,
   onClose,
   onOpenConcept,
   onOpenDocument,
@@ -208,6 +218,17 @@ export function ActiveExpansionCard({
             >
               打开概念页
             </Button>
+            {!isFocusedCenter ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => onFocusNode(target.node.id)}
+                data-testid="graph-focus-node"
+              >
+                <Crosshair className="h-3.5 w-3.5" />
+                <span>聚焦 1 跳</span>
+              </Button>
+            ) : null}
             {target.node.note_path ? (
               <a
                 href={buildObsidianOpenUrl(libraryName, target.node.note_path)}

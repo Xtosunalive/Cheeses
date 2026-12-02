@@ -4,10 +4,12 @@ import { CleanupNoticeBanner } from "@/components/shell/CleanupNoticeBanner";
 import { CertifiedConceptDetail } from "@/features/concepts/CertifiedConceptDetail";
 import { PendingConceptDetail } from "@/features/concepts/PendingConceptDetail";
 import { DocumentDetailView } from "@/features/documents/DocumentDetailView";
+import { GraphCanvas } from "@/features/graph/GraphCanvas";
 import { queryKeys } from "@/lib/query-keys";
 import type {
   ConceptDetailResponse,
   DocumentDetailResponse,
+  GraphEdge,
   GraphNode,
   PendingConceptDetailResponse,
   SystemStatusResponse,
@@ -332,6 +334,76 @@ describe("SPEC ui-contract.test.tsx (button mutual exclusion, anti-fake-zero loa
     expect(richHtml).toContain('data-testid="expansion-open-source-doc"');
     expect(richHtml).toContain("notes/kafka.md");
     expect(richHtml).toContain("共 2 处");
+    expect(richHtml).toContain('data-testid="graph-focus-node"');
     expect(richHtml).not.toContain("·");
+
+    // When already focused on center node, hide 聚焦 1 跳 button
+    const focusedCardHtml = renderToStaticMarkup(
+      <ActiveExpansionCard
+        target={{ kind: "node", node: baseNode }}
+        libraryName="demo-vault"
+        isFocusedCenter
+        onClose={() => undefined}
+        onOpenConcept={() => undefined}
+        onOpenDocument={() => undefined}
+        onFocusNode={() => undefined}
+      />,
+    );
+    expect(focusedCardHtml).not.toContain('data-testid="graph-focus-node"');
+  });
+
+  it("GraphCanvas full-graph mode renders all nodes/edges and softly dims unrelated nodes on selection", () => {
+    const makeNode = (id: string, name: string): GraphNode => ({
+      id,
+      name,
+      aliases: [],
+      summary: `${name} 简介`,
+      key_points: ["要点 1"],
+      properties: {},
+      tags: [],
+      note_path: `concepts/${id}.md`,
+      evidence_count: 0,
+    });
+
+    const nodes = [
+      makeNode("n1", "Apache Kafka"),
+      makeNode("n2", "死信队列"),
+      makeNode("n3", "独立孤立概念"),
+    ];
+    const edges: GraphEdge[] = [
+      {
+        id: "e1",
+        source_id: "n1",
+        target_id: "n2",
+        relation_type: "DEPENDS_ON",
+        relation_display_name: "依赖",
+        rationale: "失败消息转入死信队列",
+      },
+    ];
+
+    // Full graph with n1 selected -> n1 & n2 stay highlighted (data-dimmed="false"), isolated n3 dims ("true")
+    const html = renderToStaticMarkup(
+      <GraphCanvas
+        centerId={null}
+        nodes={nodes}
+        edges={edges}
+        selectedNodeId="n1"
+        selectedEdgeId={null}
+        onSelectNode={() => undefined}
+        onSelectEdge={() => undefined}
+        onBackgroundClick={() => undefined}
+      />,
+    );
+    expect(html).toContain('data-graph-mode="full"');
+    expect(html).toContain("暂无显式关系的概念");
+    expect(html).toContain(
+      'data-node-id="n1" data-node-name="Apache Kafka" data-is-center="false" data-dimmed="false"',
+    );
+    expect(html).toContain(
+      'data-node-id="n2" data-node-name="死信队列" data-is-center="false" data-dimmed="false"',
+    );
+    expect(html).toContain(
+      'data-node-id="n3" data-node-name="独立孤立概念" data-is-center="false" data-dimmed="true"',
+    );
   });
 });

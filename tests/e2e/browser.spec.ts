@@ -217,29 +217,45 @@ test.describe("cheeses 0.1 浏览器级红队 E2E（隔离临时库 + 动态空�
       await page.getByRole("button", { name: /^忽略$/ }).click();
       await expect(page.getByText("测试噪音词")).toHaveCount(0);
 
-      // Step 4: Switch to "图谱" -> select "死信队列" as center -> click node -> verify ActiveExpansionCard shows summary & key_point directly
+      // Step 4: Switch to "图谱" -> defaults to full-graph overview showing ALL certified concepts (0.1.2)
       await navigateToView(page, "图谱");
       const centerSelect = page.getByTestId("graph-center-select");
       await expect(centerSelect).toBeVisible();
-      await centerSelect.selectOption({ label: "死信队列" });
-      const dlqGraphNode = page
-        .locator("svg")
-        .getByText("死信队列", { exact: true })
-        .or(page.getByRole("button", { name: /死信队列/ }))
-        .first();
-      await expect(dlqGraphNode).toBeVisible();
-      await dlqGraphNode.click();
+      await expect(centerSelect).toHaveValue("");
+      await expect(page.getByTestId("graph-svg")).toHaveAttribute("data-graph-mode", "full");
 
+      const dlqGraphNode = page.locator('[data-testid="graph-node"][data-node-name="死信队列"]');
+      const kafkaGraphNode = page.locator(
+        '[data-testid="graph-node"][data-node-name="Apache Kafka"]',
+      );
+      await expect(dlqGraphNode).toBeVisible();
+      await expect(kafkaGraphNode).toBeVisible();
+
+      // Clicking 死信队列 in full graph highlights & opens card WITHOUT leaving full graph
+      await dlqGraphNode.click();
+      await expect(centerSelect).toHaveValue("");
       await expect(page.getByText(dlqSummary)).toBeVisible();
       await expect(page.getByText(dlqKeyPoint)).toBeVisible();
       await expect(page.getByTestId("expansion-open-source-doc")).toContainText("notes/kafka.md");
+      await expect(page.getByTestId("graph-focus-node")).toBeVisible();
 
-      // Select Apache Kafka to verify structured properties are displayed directly in graph floating card (0.1.1)
-      await centerSelect.selectOption({ label: "Apache Kafka" });
+      // Click Apache Kafka in full graph -> inspect properties -> click "聚焦 1 跳" to enter center mode
+      await kafkaGraphNode.click();
       const expansionCard = page.getByTestId("graph-expansion-card");
       await expect(expansionCard.getByTestId("expansion-node-properties")).toBeVisible();
       await expect(expansionCard).toContainText("通信协议");
       await expect(expansionCard).toContainText("TCP");
+      await expansionCard.getByTestId("graph-focus-node").click();
+
+      await expect(page.getByTestId("graph-svg")).toHaveAttribute("data-graph-mode", "center");
+      await expect(page.getByTestId("graph-focus-hint")).toContainText("点击空白处返回全图");
+      await expect(page.getByTestId("graph-focus-node")).toHaveCount(0);
+
+      // Clicking empty canvas background directly exits 1-hop focus back to full graph overview (0.1.2)
+      await page.getByTestId("graph-canvas-bg").click({ position: { x: 24, y: 540 } });
+      await expect(page.getByTestId("graph-svg")).toHaveAttribute("data-graph-mode", "full");
+      await expect(centerSelect).toHaveValue("");
+      await expect(page.getByTestId("graph-expansion-card")).toHaveCount(0);
 
       // Step 5: Modify notes/kafka.md on disk -> click "扫描目录" -> verify drift -> "已核对，更新基线" -> rescan clean
       const kafkaAbsPath = path.join(stack.vault.dir, "notes/kafka.md");
