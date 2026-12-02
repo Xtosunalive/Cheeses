@@ -115,6 +115,7 @@ export function QuickCreateConceptForm({
               id="quick-create-name-input"
               value={name}
               onChange={(e) => setName(e.target.value)}
+              autoFocus={Boolean(existingConflictName)}
               data-testid="quick-create-name-input"
             />
             {existingConflictName ? (

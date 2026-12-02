@@ -70,17 +70,18 @@ export function validateUniqueConceptNameInDomain(
       throw new CheesesError(
         422,
         "VALIDATION_ERROR",
-        `同知识域内已存在同名已确认概念 "${existing.name}"。`,
+        `已存在同名已确认概念「${existing.name}」，请修改名称补充区分后缀，或直接关联已有概念。`,
         {
           details: [
             {
               rule: "VAL-01",
               field: "name",
               file: existing.note_path,
-              message: `概念名 "${candidateName.trim()}" 与同域既有概念冲突`,
+              message: `概念名「${candidateName.trim()}」与既有概念冲突`,
             },
           ],
-          remediation: "请修改概念名称，或直接编辑已有概念页。",
+          remediation:
+            "请为新概念补充区分后缀（例如「概念名（领域或视角）」），或直接编辑/关联已有概念。",
         },
       );
     }

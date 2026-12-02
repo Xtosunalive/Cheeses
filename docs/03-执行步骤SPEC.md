@@ -614,7 +614,7 @@ evidence:
 > **术语单源**：全篇严格遵循 [[术语表]]。
 > **文档职责（严格分层）**：
 > - **第一部分（`7.1` 接口契约）**：定义 `0.1` 全部 HTTP API、写命令边界与统一错误信封（归「执行步骤 spec」使用）；
-> - **第二部分（`7.2` 视觉工艺规范）**：只写给真实 `shadcn/ui + Radix Colors` 组件库的主题、排版与交互约束，**不再手绘百 KB 模拟 HTML 原型**；前端落地后由浏览器截图实测验收。
+> - **第二部分（`7.2` 视觉工艺规范）**：只写给真实 `Ant Design 6（antd + @ant-design/icons）` 组件库的主题、排版与交互约束，**不再手绘百 KB 模拟 HTML 原型**；前端落地后由浏览器截图实测验收。
 
 ---
 
@@ -630,8 +630,8 @@ evidence:
 | **`POST /api/documents/:id/acknowledge`** | 文档库 `已核对，更新基线` | 无 | 将 `sources.yaml` 中该文档 `acknowledged_hash` 更新为当前磁盘 `sha256`，状态 `drifted → synced` | `{ document }` |
 | **`POST /api/concepts/confirm`** | 概念库（`pending`）`确认并落盘` | `{ pending_key, name, aliases?, summary, key_points, tags?, properties? }` | 单向 `pending → certified`；**`summary`（≤140 字）与 `key_points`（≥1 条）必填**；校验同域唯一与属性键唯一（`422`）；原子生成 `concepts/<slug>.md`（内嵌 `evidence[]` + `## 要点`），`ontology_version + 1` | `{ concept, file_sha256, ontology_version }` |
 | **`POST /api/concepts/reject`** | 概念库/文档库（`pending`）`忽略` | `{ pending_key }` | 将 `pending` 对应的 `{ kind: "concept", fingerprint, document_id, document_hash }` 原子写入 `decisions.yaml`；**仅允许针对 `pending` 项调用** | `{ rejected: true }` |
-| **`POST /api/concepts`** | 概念库 `+ 新建概念` | `{ name, aliases?, summary, key_points, tags?, properties? }` | 直接创建 `certified` 概念页（`evidence: []`），`summary` 与 `key_points`（≥1 条）必填；`ontology_version + 1` | `{ concept, file_sha256, ontology_version }` |
-| **`PATCH /api/concepts/:id`** | 概念库（`certified`）`保存` | `{ name, aliases?, summary, key_points, tags?, properties?, expected_file_sha256 }` | **严禁传自由正文区文本**；先验磁盘 `expected_file_sha256`（失配报 **`409`** 附 `ours / theirs`）；校验 `summary`、≥1 条 `key_points` 与属性键唯一（`422`）；通过 `block-patcher` **仅更新 frontmatter 与 `## 要点` 区块，自由正文逐字节不动**；`ontology_version + 1` | `{ concept, file_sha256, ontology_version }` |
+| **`POST /api/concepts`** | 概念库 `+ 新建概念` / 文档划词 `新建概念 / 另建` | `{ name, aliases?, summary, key_points, tags?, properties?, evidence? }` | 直接创建 `certified` 概念页（支持划词可选绑定 `evidence[]`，不改写原始 `.md`），`summary` 与 `key_points`（≥1 条）必填；`ontology_version + 1` | `{ concept, file_sha256, ontology_version }` |
+| **`PATCH /api/concepts/:id`** | 概念库（`certified`）`保存` / 文档划词 `关联已有` | `{ name, aliases?, summary, key_points, tags?, properties?, append_evidence?, expected_file_sha256 }` | **严禁传自由正文区文本**；先验磁盘 `expected_file_sha256`（失配报 **`409`** 附 `ours / theirs`）；支持划词追加 `append_evidence`（幂等去重，不改写原始 `.md`）；校验 `summary`、≥1 条 `key_points` 与属性键唯一（`422`）；通过 `block-patcher` **仅更新 frontmatter 与 `## 要点` 区块，自由正文逐字节不动**；`ontology_version + 1` | `{ concept, file_sha256, ontology_version }` |
 | **`POST /api/relations`** | 概念库（`certified`）`+ 新建关系` | `{ source_id, target_id, relation_type, rationale, evidence? }` | 端点必须均为存在的 `certified` 概念且非自指；`rationale` 必填；若 `relation_type === "BROADER"` 跑 `graphology-dag` 判环（成环报 `422`）；原子写 `relations.yaml`，`ontology_version + 1` | `{ relation, ontology_version }` |
 | **`DELETE /api/relations/:id`** | 概念库（`certified`）`删`关系 | 无 | 从 `relations.yaml` 原子移除该条关系，`ontology_version + 1` | `{ deleted: true, ontology_version }` |
 
@@ -639,7 +639,7 @@ evidence:
 - **`GET /api/system/status`**：返回 `{ library_name, ontology_version, last_scanned_at, counts: { docs, drifted_docs, concepts, pending_concepts, invalid_concepts, relations }, load_error }`（严禁暴露本机绝对路径；`load_error` 非空时前端显红框报错不伪装空库）。
 - **`GET /api/concepts?status=all|pending|certified|invalid&tag=&q=`**：返回概念卡片列表（含 `summary`、前 3 条 `key_points`、标签、属性数/关系数/出处数）。
 - **`GET /api/concepts/:id`**：返回已确认概念详情（含 `file_sha256`、`key_points`、只读 `free_body_markdown`、显式关联关系、内嵌 `evidence[]` 及每条证据对应的原文件是否存在标记）；`pending` 详情走 `GET /api/concepts/pending/:pending_key`。
-- **`GET /api/documents?drifted_only=false&q=`** & **`GET /api/documents/:id`**：返回目录树、总览列表、单文档只读原文（附 `[[双链]]` 坐标）与本文提及/提取的概念列表。
+- **`GET /api/documents?drifted_only=false&q=`** & **`GET /api/documents/:id`**：返回目录树、总览列表、单文档只读原文（附 `[[双链]]` 坐标、YAML/行内 `#tag` 原文标签 `source_tags[]`）与本文提及/划词关联的概念列表。
 - **`GET /api/graph?center_id=&relation_type=`**：返回 `{ nodes, edges }`（**仅含已确认概念与 `relations.yaml` 显式关系，零假边**；节点携带 `summary`、前 3 条 `key_points`、`properties`、`evidence_count` 与 `first_evidence?` 供图谱 `ActiveExpansionCard` 直显与原文直达）。
 
 ### 1.3 统一错误信封（`4xx / 5xx`）
@@ -674,7 +674,7 @@ evidence:
 | :--- | :--- | :--- | :--- | :---: | :--- |
 | **M0：共享契约、安全底座与真身核心引擎**（地基 `A0`） | `pnpm` Monorepo（`shared / server / web`）+ `Biome / Vitest`；`shared` 3 对象 Zod 契约与 `normalizeTerm`；启动 fail-closed + `realpath` 沙箱；`Loader`（`eemeli/yaml` 行号报错）+ `block-patcher`（`## 要点` 区块级替换）+ `VAL-01~05`（`graphology-dag` 判 `BROADER` 无环）+ `Command`（4 关单文件原子写、`409`、版本自愈）+ `MemoryReadModelStore` | `pnpm test` 全绿；缺配置拒启；区块级替换保护自由正文逐字节不变；坏 YAML 精准报行号；`409` 与成环硬拦截全绿 | 不装 SQLite / chokidar / simple-git / Sigma；不做前端页面 | `800–1,100` / `500–700` | 无（先跑通锁契约） |
 | **M1：扫描、双链发现与 HTTP API 网关**（后端 `A1`） | `POST /api/documents/register`（纯登记不复制）+ `POST /api/library/scan`（目录隔离、缺失自动清退、悬空关系级联清理）+ `POST /api/library/rebuild-index`；`remark` AST 双链发现器（跳过代码块、只产 `pending` 概念与内嵌 `evidence[]`、`decisions.yaml` 精确指纹抑制）；全部 `07` 读写路由与 `Hono RPC AppType` 导出 | 全部接口无端口契约测试全绿；概念页不被扫成原始文档；驳回重扫重建不复活；删概念页自动清悬空关系 | 不做 `Rule` 规则引擎、不做实时监听、不做自动 Git | `650–900` / `500–700` | 依赖 M0（可与 M2/M3 并行） |
-| **M2：对齐 `auto-ontology` 的 3 视图 Web 工作台**（前端 `A2`） | `shadcn/ui + Radix Colors` + 6 共享壳组件；**概念库**（卡片流↔详情态 A/B 严格互斥按钮、`## 要点` 增删改、自由属性、`409` 弹窗、格式异常红框）；**文档库**（`BackPanelLayout` 目录树↔总览表/单页、高亮双链、更新基线）；**图谱**（轻量 SVG 1 跳只读画布 + `ActiveExpansionCard` 直显简介与要点，零假边）；空库双引导与自动清理提示条 | 浏览器真实走通 3 视图与 10 动作；截图核验 Radix 浅/深主题、12/13/16px、0.5px 边框、0 中点、0 左侧彩条 | 不做独立筛选规则页/设置页、不做 `Sigma.js v3`、不做 `jsdiff` 合并抽屉 | `1,100–1,450` / `200–350` | 依赖 M0（可与 M1/M3 并行） |
+| **M2：对齐 `auto-ontology` 的 3 视图 Web 工作台**（前端 `A2`） | `Ant Design 6（antd + @ant-design/icons）` 单源主题 + 6 共享壳组件；**概念库**（卡片流↔详情态 A/B 严格互斥按钮、`## 要点` 增删改、自由属性、`409` 弹窗、格式异常红框）；**文档库**（`BackPanelLayout` 目录树↔总览表/单页、8 色概念高亮、划词侧边浮条与非阻塞抽屉、更新基线）；**图谱**（轻量 SVG 1 跳只读画布 + `ActiveExpansionCard` 直显简介与要点，零假边）；空库双引导与自动清理提示条 | 浏览器真实走通 3 视图与全套交互动作；截图核验 Ant Design 6 浅/深主题、`12/14/18px`、统一 `[↗ Obsidian]` 跳转、0 中点、0 左侧彩条 | 不做独立筛选规则页/设置页（含多知识域选择）、不做 `Sigma.js v3`、不做 `jsdiff` 合并抽屉 | `1,100–1,450` / `200–350` | 依赖 M0（可与 M1/M3 并行） |
 | **M3：5 条黄金剧本 E2E 与独立红队验收**（测试 `A3`） | 独立测试 Agent 基于 `os.tmpdir()` 脱敏 3 篇笔记夹具，编写接口级 + Playwright 浏览器级 E2E 套件，逐条实跑 **5 条黄金剧本** 与全部 `AC-* / EC-01~08`；编排者另起隔离实例复跑两遍并**真机浏览器截图走查** | 5 条黄金剧本与全部 `AC/EC` 连续两遍全绿；截图确认图谱浮卡直显要点、无假边、无布局错乱；列出未验项（如有） | 不夹带 0.2/1.0 功能 | `100–150` / `500–700` | 依赖 M0（与 M1/M2 并行写用例，集齐后联跑） |
 
 - **`0.1` 总预算**：业务源码约 **`2,650–3,600` 行**，测试约 **`1,700–2,450` 行**。
@@ -687,7 +687,7 @@ evidence:
 | :--- | :--- | :---: |
 | **M4：持久化索引与全文检索** | `SqliteFtsReadModelStore`（`drizzle-orm` + `better-sqlite3` + FTS5 + 反向唤醒旧文档），原地替换 `MemoryReadModelStore` | M3 |
 | **M5：实时监听、自动 Git 与多文件回滚** | `chokidar` 目录监听与改名追踪、`simple-git` 异步防风暴提交与版本回退 UI、多文件 `.tmp` 事务回滚与 `audit.jsonl`、`jsdiff` 双栏冲突合并器 | M4 |
-| **M6：自动规则、5 入口与 `Sigma.js v3` 双层图谱** | 左轨亮出「筛选与规则（`Rule`）」与「设置（多域/标签色板/规则/监听/版本）」；图谱画布原地换 `Sigma.js v3 + d3-force` + BFS 影响分析；`partial / retired` 细分态；**同域别名冲突拦截与概念合并流（`retired + replaced_by` 自动汇总别名与证据）** | M5 |
+| **M6：自动规则、5 入口与 `Sigma.js v3` 双层图谱** | 左轨亮出「筛选与规则（`Rule`）」与「设置（多域/标签色板/规则/监听/版本）」；**多知识域创建/切换与跨知识域同名概念共存（含新建/另建表单与概念侧栏知识域选择器，承接 `0.1.12` 挂账）**；图谱画布原地换 `Sigma.js v3 + d3-force` + BFS 影响分析；`partial / retired` 细分态；**同域别名冲突拦截与概念合并流（`retired + replaced_by` 自动汇总别名与证据）** | M5 |
 | **M7：大规模性能与工程哨兵收口** | 1,000 篇性能压测（漂移 `≤ 2s`、重建 `≤ 30s`）；按需启用 `knip / doppel-ts / jscpd / dependency-cruiser` | M6 |
 
 ---
