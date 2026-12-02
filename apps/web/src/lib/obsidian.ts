@@ -28,9 +28,9 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
 }
 
 export function formatLocatorLabel(locator: string): string {
-  const match = /^L(\d+)$/i.exec(locator.trim());
-  if (match) {
-    return `第 ${match[1]} 行`;
+  const match = /^L?(\d+)$/i.exec(locator.trim());
+  if (match?.[1]) {
+    return `L${match[1]}`;
   }
   return locator;
 }

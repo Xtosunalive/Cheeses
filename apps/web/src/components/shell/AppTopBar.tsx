@@ -86,7 +86,7 @@ export function AppTopBar({
           </span>
         </button>
 
-        {libraryName ? (
+        {libraryName && libraryName.trim().toLowerCase() !== "cheeses" ? (
           <Tag className="hidden sm:inline-flex" style={{ marginInlineEnd: 0 }}>
             {libraryName}
           </Tag>

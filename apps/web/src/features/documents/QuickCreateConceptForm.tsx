@@ -91,7 +91,7 @@ export function QuickCreateConceptForm({
   return (
     <div className="space-y-4" data-testid="quick-create-concept-form">
       <div className="t-12 text-[var(--text-muted)]">
-        从原文划词创建概念：不会修改原始笔记文件，自动绑定当前行出处，创建后可立即建立关联关系。
+        绑定当前行出处，不修改原始文档；创建后可立即建立关系。
       </div>
 
       {errorMsg ? (

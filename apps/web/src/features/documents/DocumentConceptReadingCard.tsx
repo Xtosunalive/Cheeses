@@ -61,8 +61,8 @@ export function DocumentConceptReadingCard({
         <div className="flex items-center justify-between gap-2 rounded-[6px] bg-[var(--surface-panel)] px-2 py-1.5 t-12">
           <span className="text-[var(--text-secondary)] tabular-nums truncate">
             {hasMultipleLines
-              ? `全文出现 ${lines.length} 处（当前第 ${currentLineNo} 行）`
-              : `出现在第 ${currentLineNo} 行`}
+              ? `全文出现 ${lines.length} 处（当前 L${currentLineNo}）`
+              : `位置 L${currentLineNo}`}
           </span>
           {hasMultipleLines ? (
             <div className="flex items-center gap-0.5 shrink-0">

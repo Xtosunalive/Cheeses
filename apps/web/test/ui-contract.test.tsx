@@ -1,5 +1,6 @@
 import { App } from "@/App";
 import { ActiveExpansionCard } from "@/components/shell/ActiveExpansionCard";
+import { AppTopBar } from "@/components/shell/AppTopBar";
 import { CleanupNoticeBanner } from "@/components/shell/CleanupNoticeBanner";
 import { CertifiedConceptDetail } from "@/features/concepts/CertifiedConceptDetail";
 import { ConceptsOverview } from "@/features/concepts/ConceptsOverview";
@@ -746,5 +747,94 @@ describe("SPEC ui-contract.test.tsx (button mutual exclusion, anti-fake-zero loa
     expect(formHtml).toContain("自动绑定出处");
     expect(formHtml).toContain("只读溯源，不改原文");
     expect(formHtml).not.toContain("·");
+  });
+
+  it("enforces 0.1.7 copy & hierarchy norms: TopBar dedup, path-first SidePanel, grouped concepts sorted by L<n>, and no redundant H1 path subtitle", () => {
+    // 1. AppTopBar omits redundant library Tag when libraryName === "cheeses"
+    const sameNameBar = renderToStaticMarkup(
+      <AppTopBar
+        libraryName="cheeses"
+        breadcrumbs={[{ label: "文档库" }, { label: "kafka.md" }]}
+        onBrandClick={() => undefined}
+        onScanLibrary={() => undefined}
+        onRebuildIndex={() => undefined}
+        isScanning={false}
+        isRebuilding={false}
+        themeMode="system"
+        resolvedDark={false}
+        onToggleTheme={() => undefined}
+      />,
+    );
+    expect(sameNameBar.match(/cheeses/g)?.length).toBe(1);
+
+    // 2. DocumentDetailView puts local path link BEFORE 本文概念, removes H1 subtitle path,
+    // groups status at group header, sorts by line ascending, and uses L<n> locator format
+    const client = createStaticQueryClient();
+    const docId = "doc-norm-1";
+    client.setQueryData(queryKeys.documentDetail(docId), {
+      document: {
+        id: docId,
+        relative_path: "notes/kafka.md",
+        title: "Kafka 实践笔记",
+        acknowledged_hash: "sha256:111",
+        content_hash: "sha256:111",
+        status: "synced",
+        ingested_at: "2026-12-02T00:00:00Z",
+        acknowledged_at: "2026-12-02T00:00:00Z",
+      },
+      content_markdown: "# Kafka 实践笔记\n行2 [[Redis]]\n行3\n行4 [[Apache Kafka]]",
+      wikilinks: [],
+      mentioned_concepts: [
+        {
+          kind: "certified",
+          id: "c-kafka",
+          name: "Apache Kafka",
+          locator: "L4",
+          excerpt: "[[Apache Kafka]]",
+          lines: [4],
+          matched_targets: ["Apache Kafka"],
+        },
+        {
+          kind: "certified",
+          id: "c-redis",
+          name: "Redis",
+          locator: "L2",
+          excerpt: "[[Redis]]",
+          lines: [2],
+          matched_targets: ["Redis"],
+        },
+      ],
+    } satisfies DocumentDetailResponse);
+
+    const html = renderWithQueryClient(
+      client,
+      <DocumentDetailView
+        documentId={docId}
+        libraryName="cheeses"
+        onOpenCertifiedConcept={() => undefined}
+        onOpenPendingConcept={() => undefined}
+        onOpenInGraph={() => undefined}
+        onBackToOverview={() => undefined}
+      />,
+    );
+
+    // Path hyperlink appears BEFORE 本文概念 inside SidePanel
+    const pathLinkIdx = html.indexOf('data-testid="btn-open-obsidian"');
+    const conceptsIdx = html.indexOf('data-testid="document-mentioned-concepts"');
+    expect(pathLinkIdx).toBeGreaterThan(-1);
+    expect(conceptsIdx).toBeGreaterThan(pathLinkIdx);
+
+    // Main document body does NOT repeat notes/kafka.md under H1
+    const mainEndIdx = html.indexOf('data-testid="side-panel"');
+    expect(html.slice(0, mainEndIdx)).not.toContain("notes/kafka.md");
+
+    // Line-ascending sort: Redis (L2) comes before Apache Kafka (L4)
+    expect(html.indexOf('data-concept-name="Redis"')).toBeLessThan(
+      html.indexOf('data-concept-name="Apache Kafka"'),
+    );
+    expect(html).toContain(">L2<");
+    expect(html).toContain(">L4<");
+    // Status badge appears ONCE on group header, NOT repeated per card
+    expect(html.match(/已确认/g)?.length).toBe(1);
   });
 });

@@ -149,8 +149,8 @@ export function DocumentTreeSidebar({
             data-testid="filter-drifted-only"
           >
             <span className="t-13 text-[var(--text-secondary)]">
-              仅看有改动{" "}
-              <span className="tabular-nums text-[var(--text-muted)]">({driftedCount})</span>
+              仅看有改动
+              <span className="tabular-nums text-[var(--text-muted)]">（{driftedCount}）</span>
             </span>
           </Checkbox>
         </div>

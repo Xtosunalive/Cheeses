@@ -230,7 +230,7 @@ export function CertifiedConceptDetail({
                     <div>
                       <span className="text-[var(--text-muted)]">行号：</span>
                       <span className="tabular-nums font-medium" data-testid="format-error-line">
-                        第 {data.format_error.line} 行
+                        L{data.format_error.line}
                       </span>
                     </div>
                   ) : null}
@@ -265,7 +265,7 @@ export function CertifiedConceptDetail({
       ) : (
         <div className="flex items-center justify-between gap-2 pb-2 border-b-hairline">
           <span className="t-12 text-[var(--text-muted)]">
-            修改并保存后将自动同步回概念页，自由正文区原样保留
+            保存后同步概念页，自由正文区原样保留
           </span>
           {saveActionCluster}
         </div>

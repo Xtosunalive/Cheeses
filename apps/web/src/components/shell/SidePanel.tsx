@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/Button";
 import { buildObsidianOpenUrl, copyTextToClipboard } from "@/lib/obsidian";
 import { CheckOutlined, CopyOutlined, ExportOutlined } from "@ant-design/icons";
-import { Button as AntButton } from "antd";
+import { Tooltip } from "antd";
 import { type ReactNode, useState } from "react";
 
 export interface SidePanelProps {
@@ -67,38 +67,29 @@ export function ObsidianFileActions({
   };
 
   return (
-    <div className="space-y-2">
-      <div
-        className="rounded-[6px] border-hairline bg-[var(--surface-elevated)] px-2.5 py-1.5 t-12 text-[var(--text-secondary)] break-all font-mono"
-        data-testid="side-panel-relative-path"
-      >
-        {relativePath}
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <AntButton
-          size="small"
-          block
+    <div className="flex items-center gap-1.5 rounded-[6px] border-hairline bg-[var(--surface-elevated)] px-2.5 py-1.5">
+      <Tooltip title="在 Obsidian 打开">
+        <a
           href={obsidianUrl}
-          icon={
-            <span aria-hidden="true">
-              <ExportOutlined />
-            </span>
-          }
+          className="flex flex-1 min-w-0 items-center gap-1.5 t-12 font-mono text-[var(--accent-text)] hover:underline break-all"
           data-testid="btn-open-obsidian"
         >
-          在 Obsidian 打开
-        </AntButton>
+          <ExportOutlined className="shrink-0 text-[12px]" aria-hidden="true" />
+          <span className="truncate" data-testid="side-panel-relative-path">
+            {relativePath}
+          </span>
+        </a>
+      </Tooltip>
+      <Tooltip title={copied ? "已复制路径" : "复制相对路径"}>
         <Button
           variant="ghost"
-          size="sm"
+          size="icon"
           icon={copied ? <CheckOutlined /> : <CopyOutlined />}
           onClick={handleCopy}
-          className="w-full"
+          aria-label={copied ? "已复制路径" : "复制相对路径"}
           data-testid="btn-copy-relative-path"
-        >
-          {copied ? "已复制路径" : "复制相对路径"}
-        </Button>
-      </div>
+        />
+      </Tooltip>
     </div>
   );
 }

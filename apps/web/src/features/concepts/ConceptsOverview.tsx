@@ -108,7 +108,7 @@ function ConceptCardItem({
             title={
               <span className="t-12 break-words">
                 {card.format_error.file}
-                {card.format_error.line ? ` 第 ${card.format_error.line} 行` : ""}
+                {card.format_error.line ? ` L${card.format_error.line}` : ""}
                 {card.format_error.field ? `（字段：${card.format_error.field}）` : ""}：
                 {card.format_error.message}
               </span>

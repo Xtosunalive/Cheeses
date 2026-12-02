@@ -85,7 +85,7 @@ export function DocumentsOverviewTable({
               {selectedDirPath ? `目录：${selectedDirPath}` : "活跃原始文档"}
             </h1>
             <p className="t-12 text-[var(--text-muted)] tabular-nums">
-              共 {filteredItems.length} 篇文档（原始笔记原地只读纳管）
+              共 {filteredItems.length} 篇文档
             </p>
           </div>
           {selectedDirPath ? (

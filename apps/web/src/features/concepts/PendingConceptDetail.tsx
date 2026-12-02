@@ -182,7 +182,7 @@ export function PendingConceptDetail({
         </div>
       ) : (
         <div className="t-12 text-[var(--text-muted)]">
-          对照左侧高亮原文补齐简介与核心要点，确认后自动落盘至概念库。
+          对照左侧原文补齐简介与要点，确认后落盘至概念库。
         </div>
       )}
 
