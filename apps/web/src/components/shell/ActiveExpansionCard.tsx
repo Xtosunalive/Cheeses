@@ -1,8 +1,11 @@
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { buildObsidianOpenUrl } from "@/lib/obsidian";
+import { buildObsidianOpenUrl, formatLocatorLabel } from "@/lib/obsidian";
 import type { GraphEdge, GraphNode } from "@cheeses/shared";
-import { ArrowRight, ExternalLink, X } from "lucide-react";
+import { ArrowRight, ChevronDown, ChevronUp, ExternalLink, FileText, X } from "lucide-react";
+import { useEffect, useState } from "react";
+
+const DEFAULT_VISIBLE_PROPERTIES = 3;
 
 export type GraphExpansionTarget =
   | { kind: "node"; node: GraphNode }
@@ -18,6 +21,7 @@ export interface ActiveExpansionCardProps {
   libraryName: string;
   onClose: () => void;
   onOpenConcept: (conceptId: string) => void;
+  onOpenDocument?: (documentId: string) => void;
   onFocusNode: (conceptId: string) => void;
 }
 
@@ -26,16 +30,39 @@ export function ActiveExpansionCard({
   libraryName,
   onClose,
   onOpenConcept,
+  onOpenDocument,
   onFocusNode,
 }: ActiveExpansionCardProps) {
+  const [propertiesExpanded, setPropertiesExpanded] = useState(false);
+
+  const activeTargetKey =
+    target?.kind === "node"
+      ? `node:${target.node.id}`
+      : target?.kind === "edge"
+        ? `edge:${target.edge.id}`
+        : "";
+
+  useEffect(() => {
+    if (activeTargetKey) {
+      setPropertiesExpanded(false);
+    }
+  }, [activeTargetKey]);
+
   if (!target) return null;
+
+  const propertyEntries =
+    target.kind === "node" ? Object.entries(target.node.properties ?? {}) : [];
+  const hasOverflowProperties = propertyEntries.length > DEFAULT_VISIBLE_PROPERTIES;
+  const visiblePropertyEntries = propertiesExpanded
+    ? propertyEntries
+    : propertyEntries.slice(0, DEFAULT_VISIBLE_PROPERTIES);
 
   return (
     <aside
-      className="w-[316px] max-w-[calc(100%-32px)] rounded-[10px] border-hairline bg-[var(--surface-elevated)] shadow-md overflow-hidden"
+      className="w-[316px] max-w-[calc(100vw-32px)] max-h-[calc(100vh-112px)] flex flex-col rounded-[10px] border-hairline bg-[var(--surface-elevated)] shadow-md overflow-hidden"
       data-testid="graph-expansion-card"
     >
-      <div className="flex items-start justify-between gap-2 px-4 py-3 border-b-hairline bg-[var(--surface-panel)]">
+      <div className="shrink-0 flex items-start justify-between gap-2 px-4 py-3 border-b-hairline bg-[var(--surface-panel)]">
         <div className="min-w-0">
           <p className="t-12 text-[var(--text-muted)]">
             {target.kind === "node" ? "概念详情" : "显式关系"}
@@ -50,10 +77,23 @@ export function ActiveExpansionCard({
       </div>
 
       {target.kind === "node" ? (
-        <div className="p-4 space-y-3">
-          {target.node.aliases.length > 0 ? (
-            <div className="t-12 text-[var(--text-muted)]">
-              别名：{target.node.aliases.join("、")}
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
+          {target.node.aliases.length > 0 || target.node.tags.length > 0 ? (
+            <div className="space-y-1.5">
+              {target.node.aliases.length > 0 ? (
+                <div className="t-12 text-[var(--text-muted)]">
+                  别名：{target.node.aliases.join("、")}
+                </div>
+              ) : null}
+              {target.node.tags.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {target.node.tags.map((tag) => (
+                    <Badge key={tag} tone="slate">
+                      {tag}
+                    </Badge>
+                  ))}
+                </div>
+              ) : null}
             </div>
           ) : null}
 
@@ -79,13 +119,82 @@ export function ActiveExpansionCard({
             </ul>
           </div>
 
-          {target.node.tags.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5 pt-1">
-              {target.node.tags.map((tag) => (
-                <Badge key={tag} tone="slate">
-                  {tag}
-                </Badge>
-              ))}
+          {propertyEntries.length > 0 ? (
+            <div
+              className="space-y-1.5 pt-2 border-t-hairline"
+              data-testid="expansion-node-properties"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="t-12 font-medium text-[var(--text-muted)] tabular-nums">
+                  属性（{propertyEntries.length}）
+                </span>
+                {hasOverflowProperties ? (
+                  <button
+                    type="button"
+                    onClick={() => setPropertiesExpanded((prev) => !prev)}
+                    className="inline-flex items-center gap-0.5 t-12 text-[var(--accent-text)] hover:underline cursor-pointer"
+                    data-testid="btn-toggle-expansion-properties"
+                  >
+                    {propertiesExpanded ? (
+                      <>
+                        <span>收起</span>
+                        <ChevronUp className="h-3 w-3" />
+                      </>
+                    ) : (
+                      <>
+                        <span>
+                          展开其余 {propertyEntries.length - DEFAULT_VISIBLE_PROPERTIES} 项
+                        </span>
+                        <ChevronDown className="h-3 w-3" />
+                      </>
+                    )}
+                  </button>
+                ) : null}
+              </div>
+              <dl className="rounded-[6px] border-hairline bg-[var(--surface-panel)] divide-y-[0.5px] divide-[var(--border-hairline)]">
+                {visiblePropertyEntries.map(([key, value]) => (
+                  <div
+                    key={key}
+                    className="flex items-baseline justify-between gap-3 px-2.5 py-1.5 t-12"
+                    data-testid="expansion-property-row"
+                  >
+                    <dt className="text-[var(--text-muted)] shrink-0">{key}</dt>
+                    <dd className="text-[var(--text-primary)] text-right break-words min-w-0">
+                      {String(value)}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          ) : null}
+
+          {target.node.first_evidence ? (
+            <div className="pt-2 border-t-hairline" data-testid="expansion-node-evidence">
+              {target.node.first_evidence.source_exists && onOpenDocument ? (
+                <button
+                  type="button"
+                  onClick={() => onOpenDocument(target.node.first_evidence!.document_id)}
+                  className="flex w-full items-center gap-1.5 text-left t-12 text-[var(--text-secondary)] hover:text-[var(--accent-text)] cursor-pointer"
+                  data-testid="expansion-open-source-doc"
+                >
+                  <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                  <span className="truncate">
+                    出处：{target.node.first_evidence.relative_path}{" "}
+                    {formatLocatorLabel(target.node.first_evidence.locator)}
+                    {target.node.evidence_count > 1
+                      ? `（共 ${target.node.evidence_count} 处）`
+                      : ""}
+                  </span>
+                </button>
+              ) : (
+                <div className="flex items-center gap-1.5 t-12 text-[var(--text-muted)]">
+                  <FileText className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">
+                    出处：{target.node.first_evidence.relative_path}
+                    {!target.node.first_evidence.source_exists ? "（原文件已移除）" : ""}
+                  </span>
+                </div>
+              )}
             </div>
           ) : null}
 

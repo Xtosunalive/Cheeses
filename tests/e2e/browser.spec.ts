@@ -133,14 +133,19 @@ test.describe("cheeses 0.1 浏览器级红队 E2E（隔离临时库 + 动态空�
       await expect(page.getByText(/draft\.md/).first()).toBeVisible();
       await expect(page.getByText("Apache-Kafka.md")).toHaveCount(0);
 
-      // Open notes/kafka.md detail preview and check highlighted wikilinks
+      // Open notes/kafka.md detail preview and check highlighted wikilinks + mentioned concepts in right SidePanel (0.1.1)
       await page
         .getByText(/kafka\.md/)
         .first()
         .click();
       await expect(page.getByText(/已同步/).first()).toBeVisible();
-      await expect(page.getByText(/死信队列/).first()).toBeVisible();
-      await expect(page.getByText(/Apache Kafka/).first()).toBeVisible();
+      const docSidePanel = page.getByTestId("side-panel");
+      await expect(docSidePanel.getByTestId("document-mentioned-concepts")).toBeVisible();
+      await expect(docSidePanel.getByText("死信队列")).toBeVisible();
+      await expect(docSidePanel.getByText("Apache Kafka")).toBeVisible();
+      await expect(
+        page.getByTestId("document-detail-view").getByTestId("document-mentioned-concepts"),
+      ).toHaveCount(0);
 
       // Step 3: Switch to "概念库" -> "待确认" tab -> open "死信队列" (State A: pending)
       await navigateToView(page, "概念库");
@@ -192,6 +197,16 @@ test.describe("cheeses 0.1 浏览器级红队 E2E（隔离临时库 + 动态空�
       await expect(confirmBtn).toHaveCount(0);
       await expect(rejectBtn).toHaveCount(0);
       await expect(page.getByRole("button", { name: /删除概念/ })).toHaveCount(0);
+      // Confirming a concept MUST auto-dismiss the previous stale scan banner (0.1.1)
+      await expect(page.getByTestId("cleanup-notice-banner")).toHaveCount(0);
+
+      // Re-scan to bring back scan summary banner, then edit & click 保存 -> stale scan banner MUST disappear!
+      await clickTopBarScan(page);
+      await expect(page.getByTestId("cleanup-notice-banner")).toContainText("扫描完成");
+      await summaryInput(page).fill(`${dlqSummary}`);
+      await saveBtn.click();
+      await expect(page.getByTestId("save-success-indicator")).toBeVisible();
+      await expect(page.getByTestId("cleanup-notice-banner")).toHaveCount(0);
 
       // Also reject "测试噪音词" from pending list
       await navigateToView(page, "概念库");
@@ -217,6 +232,14 @@ test.describe("cheeses 0.1 浏览器级红队 E2E（隔离临时库 + 动态空�
 
       await expect(page.getByText(dlqSummary)).toBeVisible();
       await expect(page.getByText(dlqKeyPoint)).toBeVisible();
+      await expect(page.getByTestId("expansion-open-source-doc")).toContainText("notes/kafka.md");
+
+      // Select Apache Kafka to verify structured properties are displayed directly in graph floating card (0.1.1)
+      await centerSelect.selectOption({ label: "Apache Kafka" });
+      const expansionCard = page.getByTestId("graph-expansion-card");
+      await expect(expansionCard.getByTestId("expansion-node-properties")).toBeVisible();
+      await expect(expansionCard).toContainText("通信协议");
+      await expect(expansionCard).toContainText("TCP");
 
       // Step 5: Modify notes/kafka.md on disk -> click "扫描目录" -> verify drift -> "已核对，更新基线" -> rescan clean
       const kafkaAbsPath = path.join(stack.vault.dir, "notes/kafka.md");

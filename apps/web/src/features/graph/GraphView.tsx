@@ -17,6 +17,7 @@ export interface GraphViewProps {
   libraryName: string;
   onUpdateGraphRoute: (params: { centerId?: string; relationType?: RelationType }) => void;
   onOpenConcept: (conceptId: string) => void;
+  onOpenDocument: (documentId: string) => void;
   onGoToConcepts: () => void;
 }
 
@@ -26,6 +27,7 @@ export function GraphView({
   libraryName,
   onUpdateGraphRoute,
   onOpenConcept,
+  onOpenDocument,
   onGoToConcepts,
 }: GraphViewProps) {
   const [selection, setSelection] = useState<
@@ -234,6 +236,7 @@ export function GraphView({
             libraryName={libraryName}
             onClose={() => setSelection(null)}
             onOpenConcept={onOpenConcept}
+            onOpenDocument={onOpenDocument}
             onFocusNode={handleFocusNode}
           />
         </div>

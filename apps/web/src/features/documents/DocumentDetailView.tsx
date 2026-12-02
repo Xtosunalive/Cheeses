@@ -86,12 +86,92 @@ export function DocumentDetailView({
 
   const { document: doc, content_markdown, mentioned_concepts } = detailQuery.data;
 
+  // Sort pending concepts ahead of certified concepts so actions stay immediately visible in SidePanel
+  const sortedMentionedConcepts = [...mentioned_concepts].sort((a, b) => {
+    if (a.kind !== b.kind) {
+      return a.kind === "pending" ? -1 : 1;
+    }
+    return 0;
+  });
+
   return (
     <SinglePageView
       sidePanel={
         <SidePanel title="文档信息">
           <SidePanelSection title="同步状态">
             <DocumentStatusBadge status={doc.status} testId="doc-detail-status-badge" />
+          </SidePanelSection>
+
+          <SidePanelSection title={`本文概念（${sortedMentionedConcepts.length}）`}>
+            <div data-testid="document-mentioned-concepts" className="space-y-2">
+              {sortedMentionedConcepts.length === 0 ? (
+                <div className="rounded-[6px] border-hairline bg-[var(--surface-elevated)] px-2.5 py-2 t-12 text-[var(--text-muted)]">
+                  本文暂未发现关联或待确认概念
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {sortedMentionedConcepts.map((item, idx) => (
+                    <div
+                      key={`${item.kind}-${item.id ?? item.pending_key ?? item.name}-${idx}`}
+                      className="rounded-[6px] border-hairline bg-[var(--surface-elevated)] px-2.5 py-2 space-y-1.5"
+                      data-testid="mentioned-concept-row"
+                      data-concept-name={item.name}
+                      data-concept-kind={item.kind}
+                    >
+                      <div className="flex items-start justify-between gap-1.5">
+                        <span className="t-13 font-medium text-[var(--text-primary)] break-words min-w-0">
+                          {item.name}
+                        </span>
+                        <span className="shrink-0">
+                          <ConceptStatusBadge
+                            certification={item.kind === "certified" ? "certified" : "pending"}
+                            formatStatus="valid"
+                          />
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="t-12 text-[var(--text-muted)]">
+                          {formatLocatorLabel(item.locator)}
+                        </span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {item.kind === "certified" && item.id ? (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => onOpenCertifiedConcept(item.id!)}
+                              data-testid="btn-view-mentioned-concept"
+                            >
+                              查看
+                            </Button>
+                          ) : item.kind === "pending" && item.pending_key ? (
+                            <>
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                onClick={() => onOpenPendingConcept(item.pending_key!)}
+                                data-testid="btn-confirm-mentioned-concept"
+                              >
+                                去确认
+                              </Button>
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => rejectMutation.mutate(item.pending_key!)}
+                                disabled={rejectMutation.isPending}
+                                data-testid="btn-reject-mentioned-concept"
+                              >
+                                忽略
+                              </Button>
+                            </>
+                          ) : null}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </SidePanelSection>
 
           <SidePanelSection title="本地路径">
@@ -155,89 +235,6 @@ export function DocumentDetailView({
             <span className="t-12 text-[var(--text-muted)]">已高亮正文双链</span>
           </div>
           <WikilinkMarkdownPreview content={content_markdown} />
-        </section>
-
-        <section
-          className="rounded-[10px] border-hairline bg-[var(--surface-elevated)] p-5 space-y-3"
-          data-testid="document-mentioned-concepts"
-        >
-          <div className="flex items-center justify-between">
-            <h2 className="t-13 font-semibold text-[var(--text-primary)]">本文提及与提取的概念</h2>
-            <span className="t-12 tabular-nums text-[var(--text-muted)]">
-              共 {mentioned_concepts.length} 项
-            </span>
-          </div>
-
-          {mentioned_concepts.length === 0 ? (
-            <div className="rounded-[6px] border-hairline bg-[var(--surface-panel)] px-3 py-2.5 t-12 text-[var(--text-muted)]">
-              本文暂未发现关联或待确认概念
-            </div>
-          ) : (
-            <div className="divide-y-[0.5px] divide-[var(--border-hairline)] rounded-[6px] border-hairline overflow-hidden">
-              {mentioned_concepts.map((item, idx) => (
-                <div
-                  key={`${item.kind}-${item.id ?? item.pending_key ?? item.name}-${idx}`}
-                  className="flex flex-wrap items-center justify-between gap-3 bg-[var(--surface-panel)] px-3.5 py-2.5"
-                  data-testid="mentioned-concept-row"
-                  data-concept-name={item.name}
-                  data-concept-kind={item.kind}
-                >
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="t-13 font-medium text-[var(--text-primary)]">
-                        {item.name}
-                      </span>
-                      <ConceptStatusBadge
-                        certification={item.kind === "certified" ? "certified" : "pending"}
-                        formatStatus="valid"
-                      />
-                      <span className="t-12 text-[var(--text-muted)]">
-                        {formatLocatorLabel(item.locator)}
-                      </span>
-                    </div>
-                    {item.excerpt ? (
-                      <p className="t-12 text-[var(--text-secondary)] truncate max-w-[520px]">
-                        {item.excerpt}
-                      </p>
-                    ) : null}
-                  </div>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {item.kind === "certified" && item.id ? (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => onOpenCertifiedConcept(item.id!)}
-                        data-testid="btn-view-mentioned-concept"
-                      >
-                        查看
-                      </Button>
-                    ) : item.kind === "pending" && item.pending_key ? (
-                      <>
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          onClick={() => onOpenPendingConcept(item.pending_key!)}
-                          data-testid="btn-confirm-mentioned-concept"
-                        >
-                          去确认
-                        </Button>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => rejectMutation.mutate(item.pending_key!)}
-                          disabled={rejectMutation.isPending}
-                          data-testid="btn-reject-mentioned-concept"
-                        >
-                          忽略
-                        </Button>
-                      </>
-                    ) : null}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
         </section>
       </div>
     </SinglePageView>

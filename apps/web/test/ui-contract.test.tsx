@@ -1,10 +1,14 @@
 import { App } from "@/App";
+import { ActiveExpansionCard } from "@/components/shell/ActiveExpansionCard";
 import { CleanupNoticeBanner } from "@/components/shell/CleanupNoticeBanner";
 import { CertifiedConceptDetail } from "@/features/concepts/CertifiedConceptDetail";
 import { PendingConceptDetail } from "@/features/concepts/PendingConceptDetail";
+import { DocumentDetailView } from "@/features/documents/DocumentDetailView";
 import { queryKeys } from "@/lib/query-keys";
 import type {
   ConceptDetailResponse,
+  DocumentDetailResponse,
+  GraphNode,
   PendingConceptDetailResponse,
   SystemStatusResponse,
 } from "@cheeses/shared";
@@ -201,5 +205,133 @@ describe("SPEC ui-contract.test.tsx (button mutual exclusion, anti-fake-zero loa
     );
     expect(conceptOnlyHtml).toContain("已同步移除 1 份概念文档（concepts/Apache-Kafka.md）");
     expect(conceptOnlyHtml).not.toContain("普通文档");
+  });
+
+  it("DocumentDetailView places 本文概念 inside right SidePanel (pending first) instead of bottom of main article", () => {
+    const client = createStaticQueryClient();
+    const docId = "doc-side-panel-1";
+    const docDetail: DocumentDetailResponse = {
+      document: {
+        id: docId,
+        relative_path: "notes/kafka.md",
+        title: "Kafka 实践笔记",
+        acknowledged_hash: "sha256:111",
+        content_hash: "sha256:111",
+        status: "synced",
+        ingested_at: "2026-12-02T00:00:00Z",
+        acknowledged_at: "2026-12-02T00:00:00Z",
+      },
+      content_markdown: "# Kafka 实践笔记\n使用 [[Apache Kafka]] 与 [[死信队列]]。",
+      wikilinks: [],
+      mentioned_concepts: [
+        {
+          kind: "certified",
+          id: "c-kafka",
+          name: "Apache Kafka",
+          locator: "L2",
+          excerpt: "使用 [[Apache Kafka]]",
+        },
+        {
+          kind: "pending",
+          pending_key: "死信队列",
+          name: "死信队列",
+          locator: "L2",
+          excerpt: "与 [[死信队列]]",
+        },
+      ],
+    };
+    client.setQueryData(queryKeys.documentDetail(docId), docDetail);
+
+    const html = renderWithQueryClient(
+      client,
+      <DocumentDetailView
+        documentId={docId}
+        libraryName="demo-vault"
+        onOpenCertifiedConcept={() => undefined}
+        onOpenPendingConcept={() => undefined}
+        onBackToOverview={() => undefined}
+      />,
+    );
+
+    const sidePanelIdx = html.indexOf('data-testid="side-panel"');
+    const mentionedIdx = html.indexOf('data-testid="document-mentioned-concepts"');
+    expect(sidePanelIdx).toBeGreaterThan(-1);
+    expect(mentionedIdx).toBeGreaterThan(sidePanelIdx);
+
+    // Pending concept appears before certified concept inside SidePanel
+    const pendingIdx = html.indexOf('data-concept-name="死信队列"');
+    const certifiedIdx = html.indexOf('data-concept-name="Apache Kafka"');
+    expect(pendingIdx).toBeGreaterThan(mentionedIdx);
+    expect(certifiedIdx).toBeGreaterThan(pendingIdx);
+  });
+
+  it("ActiveExpansionCard shows tiered properties (hide on 0, fold >3), single-line evidence, and omits redundant certified badge", () => {
+    const baseNode: GraphNode = {
+      id: "c-kafka",
+      name: "Apache Kafka",
+      aliases: ["Kafka"],
+      summary: "高吞吐分布式消息系统。",
+      key_points: ["顺序写盘", "分区并发"],
+      properties: {},
+      tags: ["消息队列"],
+      note_path: "concepts/Apache-Kafka.md",
+      evidence_count: 0,
+    };
+
+    // 0 properties & 0 evidence -> both blocks omitted cleanly
+    const minimalHtml = renderToStaticMarkup(
+      <ActiveExpansionCard
+        target={{ kind: "node", node: baseNode }}
+        libraryName="demo-vault"
+        onClose={() => undefined}
+        onOpenConcept={() => undefined}
+        onOpenDocument={() => undefined}
+        onFocusNode={() => undefined}
+      />,
+    );
+    expect(minimalHtml).not.toContain('data-testid="expansion-node-properties"');
+    expect(minimalHtml).not.toContain('data-testid="expansion-node-evidence"');
+    expect(minimalHtml).not.toContain("已确认");
+    expect(minimalHtml).not.toContain("·");
+
+    // 4 properties + 2 evidences -> first 3 properties shown, overflow toggle shown, single-line source link shown
+    const richHtml = renderToStaticMarkup(
+      <ActiveExpansionCard
+        target={{
+          kind: "node",
+          node: {
+            ...baseNode,
+            properties: {
+              通信协议: "TCP",
+              保留期: "7 天",
+              副本数: 3,
+              压缩方式: "LZ4",
+            },
+            evidence_count: 2,
+            first_evidence: {
+              document_id: "doc-1",
+              relative_path: "notes/kafka.md",
+              locator: "L12",
+              source_exists: true,
+            },
+          },
+        }}
+        libraryName="demo-vault"
+        onClose={() => undefined}
+        onOpenConcept={() => undefined}
+        onOpenDocument={() => undefined}
+        onFocusNode={() => undefined}
+      />,
+    );
+    expect(richHtml).toContain('data-testid="expansion-node-properties"');
+    expect(richHtml).toContain("属性（4）");
+    expect(richHtml).toContain("通信协议");
+    expect(richHtml).toContain("TCP");
+    expect(richHtml).toContain("展开其余 1 项");
+    expect(richHtml).not.toContain("压缩方式");
+    expect(richHtml).toContain('data-testid="expansion-open-source-doc"');
+    expect(richHtml).toContain("notes/kafka.md");
+    expect(richHtml).toContain("共 2 处");
+    expect(richHtml).not.toContain("·");
   });
 });

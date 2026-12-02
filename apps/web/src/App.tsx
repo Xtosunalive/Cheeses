@@ -17,7 +17,7 @@ import { queryKeys } from "@/lib/query-keys";
 import { type PrimarySection, getPrimarySection, useHashRouter } from "@/lib/router";
 import { useTheme } from "@/lib/theme";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 export function App() {
   const queryClient = useQueryClient();
@@ -36,7 +36,22 @@ export function App() {
     queryFn: apiClient.getSystemStatus,
   });
 
+  // Auto-dismiss stale scan/rebuild banners as soon as any subsequent business write succeeds
+  // (e.g. saving, confirming, rejecting, creating concepts/relations, or acknowledging documents).
+  useEffect(() => {
+    const unsubscribe = queryClient.getMutationCache().subscribe((event) => {
+      if (event.type === "updated" && event.action.type === "success") {
+        const rootKey = event.mutation.options.mutationKey?.[0];
+        if (rootKey !== "library") {
+          setCleanupNotice(null);
+        }
+      }
+    });
+    return unsubscribe;
+  }, [queryClient]);
+
   const scanMutation = useMutation({
+    mutationKey: ["library", "scan"],
     mutationFn: apiClient.scanLibrary,
     onSuccess: async (res) => {
       setActionErrorBanner(null);
@@ -69,6 +84,7 @@ export function App() {
   });
 
   const rebuildMutation = useMutation({
+    mutationKey: ["library", "rebuild"],
     mutationFn: apiClient.rebuildIndex,
     onSuccess: async (res) => {
       setActionErrorBanner(null);
@@ -277,6 +293,10 @@ export function App() {
             onOpenConcept={(conceptId) => {
               setActiveConceptTitle("");
               navigate({ view: "concept-detail", conceptId });
+            }}
+            onOpenDocument={(documentId) => {
+              setActiveDocumentPath("");
+              navigate({ view: "document-detail", documentId });
             }}
             onGoToConcepts={() => navigate({ view: "concepts" })}
           />

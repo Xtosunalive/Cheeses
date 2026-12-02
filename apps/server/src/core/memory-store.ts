@@ -579,16 +579,32 @@ export class MemoryReadModelStore implements ReadModelStore {
       }
     }
 
-    const toGraphNode = (c: Concept, isCenter?: boolean): GraphNode => ({
-      id: c.id,
-      name: c.name,
-      aliases: c.aliases,
-      summary: c.summary,
-      key_points: c.key_points.slice(0, 3),
-      tags: c.tags,
-      note_path: c.note_path,
-      ...(isCenter !== undefined ? { is_center: isCenter } : {}),
-    });
+    const toGraphNode = (c: Concept, isCenter?: boolean): GraphNode => {
+      const firstEv = c.evidence[0];
+      const runtimeFirstDoc = firstEv ? this.documentsById.get(firstEv.document_id) : undefined;
+      return {
+        id: c.id,
+        name: c.name,
+        aliases: c.aliases,
+        summary: c.summary,
+        key_points: c.key_points.slice(0, 3),
+        properties: c.properties,
+        tags: c.tags,
+        note_path: c.note_path,
+        evidence_count: c.evidence.length,
+        ...(firstEv
+          ? {
+              first_evidence: {
+                document_id: firstEv.document_id,
+                relative_path: runtimeFirstDoc?.document.relative_path ?? firstEv.relative_path,
+                locator: firstEv.locator,
+                source_exists: runtimeFirstDoc !== undefined,
+              },
+            }
+          : {}),
+        ...(isCenter !== undefined ? { is_center: isCenter } : {}),
+      };
+    };
 
     const toGraphEdge = (r: Relation): GraphEdge => ({
       id: r.id,

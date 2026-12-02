@@ -530,7 +530,7 @@ export async function runApiE2E(): Promise<{
           "忽略同文噪音词不得误抑制同文档的其他新词",
         );
 
-        // Graph node MUST directly expose summary + key_points without opening body (AC-R5-01)
+        // Graph node MUST directly expose summary + key_points + properties + first_evidence without opening body (AC-R5-01 / 0.1.1)
         const graphAfterConfirm = await api.expectSuccess(
           "GET",
           API_PATHS.GRAPH,
@@ -540,6 +540,13 @@ export async function runApiE2E(): Promise<{
         assert.ok(dlqNode, "已确认概念死信队列必须出现在图谱节点中");
         assert.equal(dlqNode.summary, dlqSummary);
         assert.deepEqual(dlqNode.key_points, dlqKeyPoints);
+        assert.deepEqual(dlqNode.properties, {
+          触发条件: "重试 3 次失败",
+          保留策略: "14 天",
+        });
+        assert.ok(dlqNode.evidence_count >= 1);
+        assert.equal(dlqNode.first_evidence?.relative_path, "notes/kafka.md");
+        assert.equal(dlqNode.first_evidence?.source_exists, true);
         assert.equal(graphAfterConfirm.edges.length, 0);
       },
     );

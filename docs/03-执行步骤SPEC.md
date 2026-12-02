@@ -640,7 +640,7 @@ evidence:
 - **`GET /api/concepts?status=all|pending|certified|invalid&tag=&q=`**：返回概念卡片列表（含 `summary`、前 3 条 `key_points`、标签、属性数/关系数/出处数）。
 - **`GET /api/concepts/:id`**：返回已确认概念详情（含 `file_sha256`、`key_points`、只读 `free_body_markdown`、显式关联关系、内嵌 `evidence[]` 及每条证据对应的原文件是否存在标记）；`pending` 详情走 `GET /api/concepts/pending/:pending_key`。
 - **`GET /api/documents?drifted_only=false&q=`** & **`GET /api/documents/:id`**：返回目录树、总览列表、单文档只读原文（附 `[[双链]]` 坐标）与本文提及/提取的概念列表。
-- **`GET /api/graph?center_id=&relation_type=`**：返回 `{ nodes, edges }`（**仅含已确认概念与 `relations.yaml` 显式关系，零假边**；节点携带 `summary` 与前 3 条 `key_points` 供图谱 `ActiveExpansionCard` 直显）。
+- **`GET /api/graph?center_id=&relation_type=`**：返回 `{ nodes, edges }`（**仅含已确认概念与 `relations.yaml` 显式关系，零假边**；节点携带 `summary`、前 3 条 `key_points`、`properties`、`evidence_count` 与 `first_evidence?` 供图谱 `ActiveExpansionCard` 直显与原文直达）。
 
 ### 1.3 统一错误信封（`4xx / 5xx`）
 ```json
