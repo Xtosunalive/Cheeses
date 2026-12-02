@@ -1302,6 +1302,153 @@ export async function runApiE2E(): Promise<{
         assert.equal(sha256File(extraAbs), extraPreHash, "register 严禁改写原始文档");
       },
     );
+
+    // -----------------------------------------------------------------------
+    // 0.1.6–0.1.12 Incremental Contract Suite: source_tags, evidence[], append_evidence
+    // -----------------------------------------------------------------------
+    await runCase(
+      "0.1.6-0.1.12 新增契约: GET 文档 source_tags、POST 划词带 evidence、PATCH append_evidence 幂等追加与原文零改动",
+      async () => {
+        const contractNoteRel = "notes/selection-contract.md";
+        const contractNoteAbs = path.join(vault.dir, contractNoteRel);
+        fs.writeFileSync(
+          contractNoteAbs,
+          [
+            "---",
+            "title: 划词与标签契约笔记",
+            "tags:",
+            "  - 架构实践",
+            "  - 中间件",
+            "---",
+            "# 划词与标签契约笔记",
+            "",
+            "本文记录 #高吞吐 下的 顺序写优化 与 零拷贝传输 实践，排除 https://example.com/#anchor 与 `#行内假标签`。",
+            "```ts",
+            "// #代码块假标签 不应被抽取",
+            "```",
+            "另一句再次提到 零拷贝机制 用于验证 append_evidence 别名与幂等追加。",
+          ].join("\n"),
+          "utf8",
+        );
+        const diskHashBefore = sha256File(contractNoteAbs);
+
+        const reg = await api.expectSuccess(
+          "POST",
+          API_PATHS.DOCUMENTS_REGISTER,
+          RegisterDocumentResponseSchema,
+          { relative_path: contractNoteRel },
+        );
+        const docId = reg.document.id;
+        const docContentHash = reg.document.content_hash;
+
+        // 1. GET /api/documents/:id MUST expose filtered source_tags[] (AC-R1-03)
+        const docDetailBefore = await api.expectSuccess(
+          "GET",
+          apiPathHelpers.documentById(docId),
+          DocumentDetailResponseSchema,
+        );
+        const tags = docDetailBefore.source_tags ?? [];
+        assert.deepEqual(tags, ["架构实践", "中间件", "高吞吐"]);
+
+        // 2. POST /api/concepts with optional evidence[] (AC-R3-02)
+        const createdFromSelection = await api.expectSuccess(
+          "POST",
+          API_PATHS.CONCEPTS,
+          ConceptWriteResponseSchema,
+          {
+            name: "顺序写优化",
+            summary: "利用磁盘顺序追加写替代随机写以显著提升 I/O 吞吐。",
+            key_points: ["避免磁头寻道与随机块重写开销"],
+            tags: ["架构实践"],
+            evidence: [
+              {
+                document_id: docId,
+                relative_path: contractNoteRel,
+                content_hash: docContentHash,
+                locator: "L9",
+                excerpt: "本文记录 #高吞吐 下的 顺序写优化 与 零拷贝传输 实践",
+              },
+            ],
+          },
+        );
+        const createdId = createdFromSelection.concept.id;
+        assert.equal(createdFromSelection.concept.evidence.length, 1);
+        assert.equal(createdFromSelection.concept.evidence[0]?.locator, "L9");
+
+        // Duplicate name 422 message MUST be clear single-domain suffix guidance (ADR-029)
+        const dupErr = await api.expectError("POST", API_PATHS.CONCEPTS, 422, {
+          name: "顺序写优化",
+          summary: "同名碰撞验证",
+          key_points: ["验证清晰提示文案"],
+        });
+        assert.ok(dupErr.error.message.includes("区分后缀"));
+        assert.ok(!dupErr.error.message.includes("同知识域"));
+
+        // 3. PATCH /api/concepts/:id with append_evidence + idempotent deduplication (AC-R3-02)
+        const appendPayload = {
+          document_id: docId,
+          relative_path: contractNoteRel,
+          content_hash: docContentHash,
+          locator: "L13",
+          excerpt: "另一句再次提到 零拷贝机制 用于验证 append_evidence 别名与幂等追加。",
+        };
+        const patchedOnce = await api.expectSuccess(
+          "PATCH",
+          apiPathHelpers.conceptById(createdId),
+          ConceptWriteResponseSchema,
+          {
+            name: "顺序写优化",
+            aliases: ["零拷贝机制"],
+            summary: createdFromSelection.concept.summary,
+            key_points: createdFromSelection.concept.key_points,
+            tags: createdFromSelection.concept.tags,
+            properties: createdFromSelection.concept.properties,
+            append_evidence: appendPayload,
+            expected_file_sha256: createdFromSelection.file_sha256,
+          },
+        );
+        assert.equal(patchedOnce.concept.evidence.length, 2, "append_evidence 必须追加第二条出处");
+        assert.ok(patchedOnce.concept.aliases.includes("零拷贝机制"));
+
+        // Repeat exact same append_evidence -> MUST deduplicate idempotently
+        const patchedTwice = await api.expectSuccess(
+          "PATCH",
+          apiPathHelpers.conceptById(createdId),
+          ConceptWriteResponseSchema,
+          {
+            name: "顺序写优化",
+            aliases: patchedOnce.concept.aliases,
+            summary: patchedOnce.concept.summary,
+            key_points: patchedOnce.concept.key_points,
+            tags: patchedOnce.concept.tags,
+            properties: patchedOnce.concept.properties,
+            append_evidence: appendPayload,
+            expected_file_sha256: patchedOnce.file_sha256,
+          },
+        );
+        assert.equal(
+          patchedTwice.concept.evidence.length,
+          2,
+          "重复追加相同 document_id+locator 的 append_evidence 必须幂等去重",
+        );
+
+        // Document detail MUST reflect evidence-backed concept on L9 & L13 while source .md stays byte-for-byte untouched!
+        const docDetailAfter = await api.expectSuccess(
+          "GET",
+          apiPathHelpers.documentById(docId),
+          DocumentDetailResponseSchema,
+        );
+        const mentioned = docDetailAfter.mentioned_concepts.find((m) => m.id === createdId);
+        assert.ok(mentioned, "划词创建并关联的概念必须出现在文档 mentioned_concepts 中");
+        assert.equal(mentioned.match_source, "evidence");
+        assert.deepEqual(mentioned.evidence_lines, [9, 13]);
+        assert.equal(
+          sha256File(contractNoteAbs),
+          diskHashBefore,
+          "划词新建与 append_evidence 全程严禁改写原始 .md 文件",
+        );
+      },
+    );
   } finally {
     await server?.stop();
     vault.cleanup();
