@@ -181,6 +181,7 @@ export const UpdateConceptRequestSchema = z
     key_points: KeyPointsInputSchema,
     tags: z.array(z.string().trim().min(1)).optional(),
     properties: PropertiesSchema.optional(),
+    append_evidence: EvidenceSchema.optional(),
     expected_file_sha256: z.string().min(1),
   })
   .strict();
@@ -385,6 +386,7 @@ export const DocumentMentionedConceptSchema = z
     lines: z.array(z.number().int().positive()).optional(),
     matched_targets: z.array(z.string()).optional(),
     match_source: z.enum(["wikilink", "evidence"]).optional(),
+    evidence_lines: z.array(z.number().int().positive()).optional(),
   })
   .strict();
 export type DocumentMentionedConcept = z.infer<typeof DocumentMentionedConceptSchema>;

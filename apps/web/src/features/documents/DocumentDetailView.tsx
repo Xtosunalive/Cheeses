@@ -83,6 +83,7 @@ export function DocumentDetailView({
 }: DocumentDetailViewProps) {
   const queryClient = useQueryClient();
   const [actionError, setActionError] = useState<string | null>(null);
+  const [linkExistingError, setLinkExistingError] = useState<string | null>(null);
   const [activeEntityKey, setActiveEntityKey] = useState<string | null>(null);
   const [activeLineIndex, setActiveLineIndex] = useState(0);
   const [drawerTarget, setDrawerTarget] = useState<DocumentConceptDrawerTarget | null>(null);
@@ -90,6 +91,80 @@ export function DocumentDetailView({
   const detailQuery = useQuery({
     queryKey: queryKeys.documentDetail(documentId),
     queryFn: () => apiClient.getDocumentDetail(documentId),
+  });
+
+  const certifiedListQuery = useQuery({
+    queryKey: queryKeys.concepts({ status: "certified" }),
+    queryFn: () => apiClient.listConcepts({ status: "certified" }),
+  });
+
+  const existingConceptOptions = useMemo(() => {
+    return (certifiedListQuery.data?.items ?? [])
+      .filter((item) => item.certification === "certified" && item.format_status === "valid")
+      .map((item) => ({
+        id: item.id,
+        name: item.name,
+        aliases: item.aliases,
+      }));
+  }, [certifiedListQuery.data]);
+
+  const linkExistingMutation = useMutation({
+    mutationFn: async (params: {
+      conceptId: string;
+      addAsAlias: boolean;
+      selectedText: string;
+      lineNo: number;
+      excerpt: string;
+    }) => {
+      const currentDoc = detailQuery.data?.document;
+      if (!currentDoc) {
+        throw new Error("当前文档尚未加载完成");
+      }
+      const conceptDetail = await apiClient.getConceptDetail(params.conceptId);
+      const c = conceptDetail.concept;
+      const nextAliases = [...c.aliases];
+      const trimmedSelected = params.selectedText.trim();
+      const normSelected = normalizeTerm(trimmedSelected);
+      if (
+        params.addAsAlias &&
+        trimmedSelected &&
+        normSelected !== normalizeTerm(c.name) &&
+        !nextAliases.some((a) => normalizeTerm(a) === normSelected)
+      ) {
+        nextAliases.push(trimmedSelected);
+      }
+
+      await apiClient.updateConcept(params.conceptId, {
+        name: c.name,
+        aliases: nextAliases,
+        summary: c.summary,
+        key_points: c.key_points,
+        tags: c.tags,
+        properties: c.properties,
+        append_evidence: {
+          document_id: currentDoc.id,
+          relative_path: currentDoc.relative_path,
+          content_hash: currentDoc.content_hash,
+          locator: `L${params.lineNo}`,
+          excerpt: params.excerpt.slice(0, 280),
+        },
+        expected_file_sha256: conceptDetail.file_sha256,
+      });
+
+      return { conceptId: params.conceptId };
+    },
+    onSuccess: async ({ conceptId }) => {
+      setLinkExistingError(null);
+      setActionError(null);
+      await queryClient.invalidateQueries();
+      setActiveEntityKey(`certified::${conceptId}`);
+      setActiveLineIndex(0);
+    },
+    onError: (err) => {
+      setLinkExistingError(
+        err instanceof ApiClientError ? err.message : "关联已有概念失败，请重试。",
+      );
+    },
   });
 
   useEffect(() => {
@@ -186,7 +261,8 @@ export function DocumentDetailView({
   const plainTextConcepts = useMemo<PlainTextConceptTarget[]>(() => {
     const list: PlainTextConceptTarget[] = [];
     for (const entry of enrichedMentions) {
-      if (entry.item.match_source === "evidence") {
+      const hasEvidenceLines = (entry.item.evidence_lines?.length ?? 0) > 0;
+      if (entry.item.match_source === "evidence" || hasEvidenceLines) {
         const terms = entry.item.matched_targets?.length
           ? entry.item.matched_targets
           : [entry.item.name];
@@ -196,6 +272,7 @@ export function DocumentDetailView({
           colorIndex: entry.colorIndex,
           kind: entry.item.kind,
           terms,
+          evidenceLines: entry.item.evidence_lines,
         });
       }
     }
@@ -549,6 +626,9 @@ export function DocumentDetailView({
               content={content_markdown}
               targetConceptMap={targetConceptMap}
               plainTextConcepts={plainTextConcepts}
+              existingConcepts={existingConceptOptions}
+              isLinkingExisting={linkExistingMutation.isPending}
+              linkExistingError={linkExistingError}
               activeEntityKey={activeEntityKey}
               focusedLine={focusedLine}
               onSelectConcept={handleSelectConceptEntity}
@@ -560,6 +640,30 @@ export function DocumentDetailView({
                   lineNo,
                   excerpt,
                 });
+              }}
+              onInspectExistingFromSelection={(conceptId, lineNo) => {
+                const entityKey = `certified::${conceptId}`;
+                if (docCertifiedEntityById.has(conceptId)) {
+                  handleSelectConceptEntity(entityKey, lineNo);
+                } else {
+                  const found = existingConceptOptions.find((c) => c.id === conceptId);
+                  setDrawerTarget({
+                    kind: "certified",
+                    entityKey,
+                    conceptId,
+                    name: found?.name ?? "概念详情",
+                    lineNo,
+                  });
+                }
+              }}
+              onLinkExistingFromSelection={async (params) => {
+                setLinkExistingError(null);
+                try {
+                  await linkExistingMutation.mutateAsync(params);
+                  return true;
+                } catch {
+                  return false;
+                }
               }}
             />
           </section>

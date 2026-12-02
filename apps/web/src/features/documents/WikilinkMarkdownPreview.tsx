@@ -1,8 +1,11 @@
 import { getConceptPaletteVars } from "@/lib/concept-palette";
-import { PlusOutlined } from "@ant-design/icons";
 import { normalizeTerm } from "@cheeses/shared";
-import { Button as AntButton } from "antd";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ExistingConceptOption,
+  type SelectionAnchor,
+  SelectionToolbar,
+} from "./SelectionToolbar";
 
 const WIKILINK_REGEX = /\[\[([^[\]\r\n]+?)\]\]/g;
 
@@ -15,6 +18,7 @@ export interface DocumentConceptTokenInfo {
 
 export interface PlainTextConceptTarget extends DocumentConceptTokenInfo {
   terms: string[];
+  evidenceLines?: number[];
 }
 
 export interface TextSelectionCreatePayload {
@@ -48,29 +52,39 @@ export interface WikilinkMarkdownPreviewProps {
   content: string;
   targetConceptMap?: Map<string, DocumentConceptTokenInfo>;
   plainTextConcepts?: PlainTextConceptTarget[];
+  existingConcepts?: ExistingConceptOption[];
+  isLinkingExisting?: boolean;
+  linkExistingError?: string | null;
   activeEntityKey?: string | null;
   focusedLine?: number | null;
   onSelectConcept?: (entityKey: string, lineNo: number) => void;
   onCreateFromSelection?: (payload: TextSelectionCreatePayload) => void;
+  onInspectExistingFromSelection?: (conceptId: string, lineNo: number) => void;
+  onLinkExistingFromSelection?: (params: {
+    conceptId: string;
+    addAsAlias: boolean;
+    selectedText: string;
+    lineNo: number;
+    excerpt: string;
+  }) => Promise<boolean>;
 }
 
 export function WikilinkMarkdownPreview({
   content,
   targetConceptMap,
   plainTextConcepts,
+  existingConcepts = [],
+  isLinkingExisting = false,
+  linkExistingError = null,
   activeEntityKey,
   focusedLine,
   onSelectConcept,
   onCreateFromSelection,
+  onInspectExistingFromSelection,
+  onLinkExistingFromSelection,
 }: WikilinkMarkdownPreviewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const [selectionPopover, setSelectionPopover] = useState<{
-    text: string;
-    lineNo: number;
-    excerpt: string;
-    left: number;
-    top: number;
-  } | null>(null);
+  const [selectionAnchor, setSelectionAnchor] = useState<SelectionAnchor | null>(null);
 
   useEffect(() => {
     if (!focusedLine || focusedLine < 1) return;
@@ -82,20 +96,9 @@ export function WikilinkMarkdownPreview({
     }
   }, [focusedLine]);
 
-  useEffect(() => {
-    if (!selectionPopover) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setSelectionPopover(null);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [selectionPopover]);
-
   const rawLines = useMemo(() => content.replace(/\r\n/g, "\n").split("\n"), [content]);
 
-  // Build matcher for evidence-linked plain-text concepts (concepts created via text selection without modifying source .md)
+  // Build matcher for evidence-linked plain-text concepts (concepts created/linked via text selection without modifying source .md)
   const plainTextMatcher = useMemo(() => {
     if (!plainTextConcepts || plainTextConcepts.length === 0) return null;
     const termPairs: Array<{ term: string; norm: string; info: PlainTextConceptTarget }> = [];
@@ -110,7 +113,6 @@ export function WikilinkMarkdownPreview({
       }
     }
     if (termPairs.length === 0) return null;
-    // Longest match first so "Apache Kafka" matches before "Kafka"
     termPairs.sort((a, b) => b.term.length - a.term.length);
     const pattern = termPairs.map((p) => escapeRegExp(p.term)).join("|");
     const byNorm = new Map(termPairs.map((p) => [p.norm, p.info]));
@@ -152,7 +154,7 @@ export function WikilinkMarkdownPreview({
     if (!onCreateFromSelection || !containerRef.current) return;
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
-      setSelectionPopover(null);
+      setSelectionAnchor(null);
       return;
     }
 
@@ -164,16 +166,15 @@ export function WikilinkMarkdownPreview({
       selectedText.includes("[[") ||
       selectedText.includes("]]")
     ) {
-      setSelectionPopover(null);
+      setSelectionAnchor(null);
       return;
     }
 
-    // Do not pop up if selection starts or ends inside an existing concept pill
     if (
       findEnclosingElement(sel.anchorNode, '[data-testid="wikilink-highlight"]') ||
       findEnclosingElement(sel.focusNode, '[data-testid="wikilink-highlight"]')
     ) {
-      setSelectionPopover(null);
+      setSelectionAnchor(null);
       return;
     }
 
@@ -186,30 +187,35 @@ export function WikilinkMarkdownPreview({
       !containerRef.current.contains(anchorLineEl) ||
       anchorLineEl.dataset.codeLine === "true"
     ) {
-      setSelectionPopover(null);
+      setSelectionAnchor(null);
       return;
     }
 
     const lineNo = Number.parseInt(anchorLineEl.dataset.lineNo ?? "", 10);
     if (!Number.isFinite(lineNo) || lineNo < 1) {
-      setSelectionPopover(null);
+      setSelectionAnchor(null);
       return;
     }
 
     const excerpt = (rawLines[lineNo - 1] ?? selectedText).trim();
     const range = sel.getRangeAt(0);
-    const rect = range.getBoundingClientRect();
-    const containerRect = containerRef.current.getBoundingClientRect();
-    const rawLeft = rect.left + rect.width / 2 - containerRect.left;
-    const clampedLeft = Math.max(76, Math.min(Math.max(76, containerRect.width - 76), rawLeft));
-    const top = Math.max(6, rect.top - containerRect.top - 36);
+    const domRect = range.getBoundingClientRect();
+    if (domRect.width === 0 && domRect.height === 0) {
+      setSelectionAnchor(null);
+      return;
+    }
 
-    setSelectionPopover({
+    setSelectionAnchor({
       text: selectedText,
       lineNo,
       excerpt,
-      left: clampedLeft,
-      top,
+      rect: {
+        left: domRect.left,
+        top: domRect.top,
+        right: domRect.right,
+        bottom: domRect.bottom,
+        width: domRect.width,
+      },
     });
   };
 
@@ -300,7 +306,12 @@ export function WikilinkMarkdownPreview({
       }
       const matchedText = m[0];
       const info = plainTextMatcher.byNorm.get(normalizeTerm(matchedText));
-      if (info) {
+      const allowedOnLine =
+        info &&
+        (!info.evidenceLines ||
+          info.evidenceLines.length === 0 ||
+          info.evidenceLines.includes(lineNo));
+      if (info && allowedOnLine) {
         const pill = renderConceptPill(
           `ev-${lineNo}-${segOffset}-${m.index}`,
           matchedText,
@@ -442,53 +453,31 @@ export function WikilinkMarkdownPreview({
     <div
       ref={containerRef}
       onMouseUp={handleMouseUp}
-      onMouseDown={(e) => {
-        if (
-          selectionPopover &&
-          !(
-            e.target instanceof HTMLElement &&
-            e.target.closest('[data-testid="selection-create-concept-btn"]')
-          )
-        ) {
-          setSelectionPopover(null);
-        }
-      }}
       className="relative rounded-[10px] border-hairline bg-[var(--surface-elevated)] py-2.5 overflow-x-auto"
       data-testid="document-preview"
     >
-      {selectionPopover && onCreateFromSelection ? (
-        <div
-          className="absolute z-30 -translate-x-1/2"
-          style={{ left: selectionPopover.left, top: selectionPopover.top }}
-        >
-          <AntButton
-            type="primary"
-            size="small"
-            icon={
-              <span aria-hidden="true">
-                <PlusOutlined />
-              </span>
-            }
-            className="shadow-md"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              const payload = {
-                text: selectionPopover.text,
-                lineNo: selectionPopover.lineNo,
-                excerpt: selectionPopover.excerpt,
-              };
-              setSelectionPopover(null);
-              window.getSelection()?.removeAllRanges();
-              onCreateFromSelection(payload);
-            }}
-            data-testid="selection-create-concept-btn"
-          >
-            新建为概念
-          </AntButton>
-        </div>
-      ) : null}
-
       {renderedLines}
+
+      {onCreateFromSelection ? (
+        <SelectionToolbar
+          anchor={selectionAnchor}
+          existingConcepts={existingConcepts}
+          isLinking={isLinkingExisting}
+          linkError={linkExistingError}
+          onClose={() => setSelectionAnchor(null)}
+          onCreateConcept={onCreateFromSelection}
+          onInspectExistingConcept={(conceptId, lineNo) => {
+            onInspectExistingFromSelection?.(conceptId, lineNo);
+          }}
+          onLinkExistingConcept={async (params) => {
+            const ok = await onLinkExistingFromSelection?.(params);
+            if (ok !== false) {
+              window.getSelection()?.removeAllRanges();
+              setSelectionAnchor(null);
+            }
+          }}
+        />
+      ) : null}
     </div>
   );
 }

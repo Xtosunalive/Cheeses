@@ -452,6 +452,20 @@ export class CommandService {
       const nextProperties = input.properties ?? runtime.concept.properties;
       validateProperties(nextProperties, runtime.concept.note_path);
 
+      const nextEvidence = [...runtime.concept.evidence];
+      if (input.append_evidence) {
+        const candidate = input.append_evidence;
+        const alreadyExists = nextEvidence.some(
+          (ev) =>
+            ev.document_id === candidate.document_id &&
+            ev.locator === candidate.locator &&
+            ev.excerpt === candidate.excerpt,
+        );
+        if (!alreadyExists) {
+          nextEvidence.push(candidate);
+        }
+      }
+
       const nextVersion = this.store.getMeta().currentOntologyVersion + 1;
       const nextFrontmatter: ConceptFrontmatter = {
         spec_version: SPEC_VERSION,
@@ -470,7 +484,7 @@ export class CommandService {
         certification: "certified",
         ontology_version: nextVersion,
         properties: nextProperties,
-        evidence: runtime.concept.evidence,
+        evidence: nextEvidence,
         lifecycle: runtime.concept.lifecycle,
       };
 

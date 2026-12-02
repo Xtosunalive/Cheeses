@@ -173,6 +173,9 @@ export const apiClient = {
       key_points: payload.key_points,
       ...(payload.tags !== undefined ? { tags: payload.tags } : {}),
       ...(payload.properties !== undefined ? { properties: payload.properties } : {}),
+      ...(payload.append_evidence !== undefined
+        ? { append_evidence: payload.append_evidence }
+        : {}),
       expected_file_sha256: payload.expected_file_sha256,
     };
     return requestJson<ConceptWriteResponse>(apiPathHelpers.conceptById(id), {

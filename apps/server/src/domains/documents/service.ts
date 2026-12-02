@@ -871,6 +871,8 @@ export class DocumentService {
       if (existing) {
         const lineSet = new Set<number>([...(existing.lines ?? []), ...parsedLines]);
         existing.lines = [...lineSet].sort((a, b) => a - b);
+        const evLineSet = new Set<number>([...(existing.evidence_lines ?? []), ...parsedLines]);
+        existing.evidence_lines = [...evLineSet].sort((a, b) => a - b);
         const targetSet = new Set<string>([
           ...(existing.matched_targets ?? []),
           concept.name,
@@ -890,6 +892,7 @@ export class DocumentService {
           lines: sortedLines.length > 0 ? sortedLines : undefined,
           matched_targets: targets,
           match_source: "evidence",
+          evidence_lines: sortedLines.length > 0 ? sortedLines : undefined,
         });
       }
     }

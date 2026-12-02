@@ -177,10 +177,69 @@ test.describe("cheeses 0.1 浏览器级红队 E2E（隔离临时库 + 动态空�
       await expect(docSidePanel.getByTestId("btn-reading-card-graph")).toBeVisible();
       await docSidePanel.getByTestId("btn-clear-concept-highlight").click();
 
-      // 0.1.6: Text-selection in Document preview -> floating "+ 新建为概念" -> non-blocking Drawer with auto-bound evidence & zero modification to source .md
+      // 0.1.8: Detached Floating Selection Toolbar -> verify zero overlap with selected text, test "关联已有" (link to Apache Kafka without editing source .md) AND "新建概念"
       const kafkaDiskBeforeQuickCreate = fs.readFileSync(
         path.join(stack.vault.dir, "notes/kafka.md"),
       );
+
+      // Part A: Select "Broker" on Line 5 -> verify Floating Selection Toolbar sits strictly above/below selection (zero overlap) -> link to existing "Apache Kafka"
+      const brokerRect = await page.evaluate(() => {
+        const lineEl = document.querySelector(
+          '[data-testid="document-preview"] [data-line-no="5"]',
+        );
+        if (!lineEl) throw new Error("Line 5 not found in document preview");
+        const walker = document.createTreeWalker(lineEl, NodeFilter.SHOW_TEXT);
+        let textNode: Text | null = null;
+        while (walker.nextNode()) {
+          const cur = walker.currentNode as Text;
+          if (cur.textContent?.includes("Broker")) {
+            textNode = cur;
+            break;
+          }
+        }
+        if (!textNode || !textNode.textContent) {
+          throw new Error("Target phrase Broker not found on line 5");
+        }
+        const start = textNode.textContent.indexOf("Broker");
+        const range = document.createRange();
+        range.setStart(textNode, start);
+        range.setEnd(textNode, start + "Broker".length);
+        const sel = window.getSelection();
+        sel?.removeAllRanges();
+        sel?.addRange(range);
+        const r = range.getBoundingClientRect();
+        document
+          .querySelector('[data-testid="document-preview"]')
+          ?.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+        return { top: r.top, bottom: r.bottom };
+      });
+
+      const floatingToolbar = page.getByTestId("selection-floating-toolbar");
+      await expect(floatingToolbar).toBeVisible();
+      await expect(page.getByTestId("selection-copy-btn")).toBeVisible();
+      await expect(page.getByTestId("selection-create-concept-btn")).toBeVisible();
+      await expect(page.getByTestId("selection-link-existing-btn")).toBeVisible();
+
+      // Verify zero occlusion: floating toolbar sits strictly above OR below selection (never overlapping!)
+      const toolbarBox = await floatingToolbar.boundingBox();
+      expect(toolbarBox).not.toBeNull();
+      const strictlyAbove = toolbarBox!.y + toolbarBox!.height <= brokerRect.top - 4;
+      const strictlyBelow = toolbarBox!.y >= brokerRect.bottom + 4;
+      expect(strictlyAbove || strictlyBelow).toBe(true);
+
+      // Link "Broker" to existing "Apache Kafka" as alias + evidence (zero modification to notes/kafka.md!)
+      await page.getByTestId("selection-link-existing-btn").click();
+      await expect(page.getByTestId("selection-link-panel")).toBeVisible();
+      await page.getByTestId("btn-confirm-link-existing").click();
+      await expect(floatingToolbar).toHaveCount(0);
+      await expect(
+        preview.locator('[data-testid="wikilink-highlight"][data-match-source="evidence"]', {
+          hasText: "Broker",
+        }),
+      ).toBeVisible();
+      await docSidePanel.getByTestId("btn-clear-concept-highlight").click();
+
+      // Part B: Select "顺序写压力" on Line 5 -> click "新建概念" in Floating Selection Toolbar -> non-blocking Drawer with auto-bound evidence & zero modification to source .md
       await page.evaluate(() => {
         const lineEl = document.querySelector(
           '[data-testid="document-preview"] [data-line-no="5"]',
