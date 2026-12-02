@@ -1,0 +1,331 @@
+import type {
+  Concept,
+  DocumentMentionedConcept,
+  Evidence,
+  PendingConcept,
+  WikilinkOccurrence,
+} from "@cheeses/shared";
+import { normalizeTerm } from "@cheeses/shared";
+import remarkParse from "remark-parse";
+import { unified } from "unified";
+import { isRejectedConcept } from "../../core/normalize.js";
+import type {
+  DiscoverInput,
+  DiscoverOutput,
+  DiscoveredDocumentResult,
+  DiscovererPort,
+} from "./types.js";
+
+const MAX_EXCERPT_CHARS = 300;
+const WIKILINK_REGEX = /\[\[([^[\]\r\n|]+?)(?:\|([^[\]\r\n]+?))?\]\]/g;
+
+interface MdastPoint {
+  readonly line: number;
+  readonly column: number;
+  readonly offset?: number;
+}
+
+interface MdastPosition {
+  readonly start: MdastPoint;
+  readonly end: MdastPoint;
+}
+
+interface MdastNode {
+  readonly type: string;
+  readonly value?: string;
+  readonly children?: readonly MdastNode[];
+  readonly position?: MdastPosition;
+}
+
+function buildLineStartOffsets(text: string): number[] {
+  const starts: number[] = [0];
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "\n") {
+      starts.push(i + 1);
+    }
+  }
+  return starts;
+}
+
+function offsetToLineColumn(
+  lineStarts: readonly number[],
+  offset: number,
+): { line: number; column: number } {
+  let lo = 0;
+  let hi = lineStarts.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const start = lineStarts[mid]!;
+    if (start <= offset) {
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  const lineIndex = Math.max(0, hi);
+  const lineStart = lineStarts[lineIndex] ?? 0;
+  return {
+    line: lineIndex + 1,
+    column: offset - lineStart + 1,
+  };
+}
+
+function formatExcerpt(lineText: string): string {
+  const trimmed = lineText.trim();
+  const chars = Array.from(trimmed);
+  if (chars.length <= MAX_EXCERPT_CHARS) {
+    return trimmed;
+  }
+  return `${chars.slice(0, MAX_EXCERPT_CHARS - 1).join("")}…`;
+}
+
+/**
+ * 0.1 read-only AST wikilink discoverer built on `unified` + `remark-parse`.
+ * - Walks mdast and automatically skips `code` and `inlineCode` nodes so code examples
+ *   like `` `[[假示例]]` `` or fenced code blocks are never treated as wikilinks.
+ * - Parses `[[目标]]` and `[[目标|别名]]` (including CJK titles), producing exact 1-based
+ *   line locators `L<n>` and trimmed source line excerpts (<= 300 chars).
+ * - Matches against certified concepts by `normalizeTerm(name)` or `normalizeTerm(alias)`.
+ * - Filters unmatched terms through `decisions.yaml` via `isRejectedConcept`.
+ * - NEVER synthesizes co-occurrence or pending relations.
+ */
+export class RemarkWikilinkDiscoverer implements DiscovererPort {
+  private readonly parser = unified().use(remarkParse);
+
+  extractWikilinks(markdown: string): WikilinkOccurrence[] {
+    if (!markdown || !markdown.includes("[[")) {
+      return [];
+    }
+
+    const root = this.parser.parse(markdown) as unknown as MdastNode;
+    const rawLines = markdown.split(/\r?\n/);
+    const lineStarts = buildLineStartOffsets(markdown);
+    const occurrences: WikilinkOccurrence[] = [];
+
+    const visitNode = (node: MdastNode): void => {
+      // Strictly ignore fenced/indented code blocks and inline code spans
+      if (node.type === "code" || node.type === "inlineCode") {
+        return;
+      }
+
+      if (node.type === "text" && typeof node.value === "string" && node.value.includes("[[")) {
+        const textValue = node.value;
+        const pos = node.position;
+        const nodeStartOffset = pos?.start.offset;
+        const nodeEndOffset = pos?.end.offset;
+        const rawSlice =
+          nodeStartOffset !== undefined && nodeEndOffset !== undefined
+            ? markdown.slice(nodeStartOffset, nodeEndOffset)
+            : undefined;
+        let rawSearchCursor = 0;
+
+        WIKILINK_REGEX.lastIndex = 0;
+        let match = WIKILINK_REGEX.exec(textValue);
+        while (match !== null) {
+          const rawMatch = match[0];
+          const rawTarget = match[1]?.trim() ?? "";
+          const rawAlias = match[2]?.trim();
+
+          if (rawTarget.length > 0) {
+            let startOffset: number | undefined;
+            let endOffset: number | undefined;
+            let line: number;
+            let column: number | undefined;
+
+            if (rawSlice !== undefined && nodeStartOffset !== undefined) {
+              const foundIdx = rawSlice.indexOf(rawMatch, rawSearchCursor);
+              if (foundIdx !== -1) {
+                startOffset = nodeStartOffset + foundIdx;
+                endOffset = startOffset + rawMatch.length;
+                rawSearchCursor = foundIdx + rawMatch.length;
+                const loc = offsetToLineColumn(lineStarts, startOffset);
+                line = loc.line;
+                column = loc.column;
+              } else {
+                const fallback = this.computeFallbackLocation(textValue, match.index, pos);
+                line = fallback.line;
+                column = fallback.column;
+              }
+            } else {
+              const fallback = this.computeFallbackLocation(textValue, match.index, pos);
+              line = fallback.line;
+              column = fallback.column;
+            }
+
+            const lineText = rawLines[line - 1] ?? textValue;
+            occurrences.push({
+              raw: rawMatch,
+              target: rawTarget,
+              ...(rawAlias && rawAlias.length > 0 ? { alias: rawAlias } : {}),
+              line,
+              ...(column !== undefined ? { column } : {}),
+              ...(startOffset !== undefined ? { start_offset: startOffset } : {}),
+              ...(endOffset !== undefined ? { end_offset: endOffset } : {}),
+              excerpt: formatExcerpt(lineText),
+            });
+          }
+
+          match = WIKILINK_REGEX.exec(textValue);
+        }
+        return;
+      }
+
+      if (node.children) {
+        for (const child of node.children) {
+          visitNode(child);
+        }
+      }
+    };
+
+    visitNode(root);
+    return occurrences;
+  }
+
+  private computeFallbackLocation(
+    textValue: string,
+    matchIndex: number,
+    pos?: MdastPosition,
+  ): { line: number; column: number } {
+    const baseLine = pos?.start.line ?? 1;
+    const baseCol = pos?.start.column ?? 1;
+    const prefix = textValue.slice(0, matchIndex);
+    const lastNewline = prefix.lastIndexOf("\n");
+    if (lastNewline === -1) {
+      return { line: baseLine, column: baseCol + matchIndex };
+    }
+    const newlineCount = (prefix.match(/\n/g) ?? []).length;
+    return {
+      line: baseLine + newlineCount,
+      column: matchIndex - lastNewline,
+    };
+  }
+
+  discover(input: DiscoverInput): DiscoverOutput {
+    // Build canonical lookup table for valid certified concepts (name takes precedence over alias)
+    const certifiedByNorm = new Map<string, Concept>();
+    for (const concept of input.certifiedConcepts) {
+      if (concept.certification !== "certified" || concept.format_status !== "valid") {
+        continue;
+      }
+      const normName = normalizeTerm(concept.name);
+      if (normName) {
+        certifiedByNorm.set(normName, concept);
+      }
+    }
+    for (const concept of input.certifiedConcepts) {
+      if (concept.certification !== "certified" || concept.format_status !== "valid") {
+        continue;
+      }
+      for (const alias of concept.aliases) {
+        const normAlias = normalizeTerm(alias);
+        if (normAlias && !certifiedByNorm.has(normAlias)) {
+          certifiedByNorm.set(normAlias, concept);
+        }
+      }
+    }
+
+    const documentsResult = new Map<string, DiscoveredDocumentResult>();
+    const pendingByKey = new Map<
+      string,
+      {
+        readonly pending_key: string;
+        readonly name: string;
+        readonly evidence: Evidence[];
+        readonly seenEvidenceKeys: Set<string>;
+      }
+    >();
+
+    for (const docInput of input.documents) {
+      const { document: doc, content_markdown: markdown } = docInput;
+      const wikilinks = this.extractWikilinks(markdown);
+      const mentionedConcepts: DocumentMentionedConcept[] = [];
+      const seenMentions = new Set<string>();
+
+      for (const wl of wikilinks) {
+        const normTarget = normalizeTerm(wl.target);
+        if (!normTarget) {
+          continue;
+        }
+        const locator = `L${wl.line}`;
+        const matchedCertified = certifiedByNorm.get(normTarget);
+
+        if (matchedCertified) {
+          const mentionKey = `certified::${matchedCertified.id}::${locator}`;
+          if (!seenMentions.has(mentionKey)) {
+            seenMentions.add(mentionKey);
+            mentionedConcepts.push({
+              kind: "certified",
+              id: matchedCertified.id,
+              name: matchedCertified.name,
+              locator,
+              excerpt: wl.excerpt,
+            });
+          }
+          continue;
+        }
+
+        // Check permanent rejection fingerprint in decisions.yaml (exact doc_id + content_hash match)
+        if (isRejectedConcept(input.decisions, wl.target, doc.id, doc.content_hash)) {
+          continue;
+        }
+
+        const pendingKey = normTarget;
+        let pendingBucket = pendingByKey.get(pendingKey);
+        if (!pendingBucket) {
+          pendingBucket = {
+            pending_key: pendingKey,
+            name: wl.target,
+            evidence: [],
+            seenEvidenceKeys: new Set<string>(),
+          };
+          pendingByKey.set(pendingKey, pendingBucket);
+        }
+
+        const evidenceKey = `${doc.id}::${locator}::${wl.excerpt}`;
+        if (!pendingBucket.seenEvidenceKeys.has(evidenceKey)) {
+          pendingBucket.seenEvidenceKeys.add(evidenceKey);
+          pendingBucket.evidence.push({
+            document_id: doc.id,
+            relative_path: doc.relative_path,
+            content_hash: doc.content_hash,
+            locator,
+            excerpt: wl.excerpt,
+          });
+        }
+
+        const mentionKey = `pending::${pendingKey}::${locator}`;
+        if (!seenMentions.has(mentionKey)) {
+          seenMentions.add(mentionKey);
+          mentionedConcepts.push({
+            kind: "pending",
+            pending_key: pendingKey,
+            name: pendingBucket.name,
+            locator,
+            excerpt: wl.excerpt,
+          });
+        }
+      }
+
+      documentsResult.set(doc.id, {
+        document_id: doc.id,
+        wikilinks,
+        mentioned_concepts: mentionedConcepts,
+      });
+    }
+
+    const pendingConcepts: PendingConcept[] = [...pendingByKey.values()]
+      .filter((bucket) => bucket.evidence.length > 0)
+      .map((bucket) => ({
+        pending_key: bucket.pending_key,
+        name: bucket.name,
+        certification: "pending" as const,
+        evidence: bucket.evidence,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    return {
+      documents: documentsResult,
+      pendingConcepts,
+    };
+  }
+}
