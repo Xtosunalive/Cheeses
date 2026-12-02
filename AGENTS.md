@@ -16,4 +16,4 @@
 - `pnpm typecheck`（`tsc --noEmit`）
 - `pnpm lint`（`biome check`）
 - `pnpm test`（Vitest 单测 + 接口契约测试）
-- `pnpm test:e2e`（5 条黄金剧本端到端验证）
+- `pnpm test:e2e`（6 条黄金剧本端到端验证：API E2E 8 项 + Playwright 浏览器 E2E 4 项）

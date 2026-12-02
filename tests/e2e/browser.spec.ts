@@ -616,4 +616,190 @@ test.describe("cheeses 0.1 浏览器级红队 E2E（隔离临时库 + 动态空�
       await stack.stop();
     }
   });
+
+  test("4. 剧本 6 浏览器核验：原文标签复用、同文 8 色分色与轻阅读卡、划词侧边浮条新建/关联/另建与原文零改动", async ({
+    page,
+  }) => {
+    const stack: IsolatedFullStackHandle = await startIsolatedFullStack({
+      seedNotes: false,
+      seedInitialConcept: true,
+      seedExcludedNoise: false,
+    });
+
+    try {
+      const noteRel = "notes/scenario6-reading.md";
+      const noteAbs = path.join(stack.vault.dir, noteRel);
+      fs.mkdirSync(path.dirname(noteAbs), { recursive: true });
+      fs.writeFileSync(
+        noteAbs,
+        [
+          "---",
+          "title: 剧本六阅读与划词笔记",
+          "tags:",
+          "  - 架构实践",
+          "  - 中间件",
+          "---",
+          "# 剧本六阅读与划词笔记",
+          "",
+          "核心链路依赖 [[Apache Kafka]] 与别名 [[Kafka]]，同时配合 [[死信队列]] 兜底 #高吞吐 场景。",
+          "",
+          "```ts",
+          "// #代码块假标签 与 [[假双链]] 必须忽略",
+          "```",
+          "",
+          "性能排查聚焦 主分区瓶颈 与 顺序写优化 两个维度。",
+        ].join("\n"),
+        "utf8",
+      );
+      const originalBytes = fs.readFileSync(noteAbs);
+
+      await page.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
+      await clickTopBarScan(page);
+      await navigateToView(page, "文档库");
+      await page.getByText("scenario6-reading.md").first().click();
+
+      const preview = page.getByTestId("document-preview");
+      const sidePanel = page.getByTestId("side-panel");
+      await expect(preview).toBeVisible();
+
+      // 1. AC-R1-03: Source tags rendered cleanly in SidePanel (YAML + inline #tag, skipping code block)
+      const sourceTagsBox = sidePanel.getByTestId("document-source-tags");
+      await expect(sourceTagsBox).toBeVisible();
+      await expect(sourceTagsBox).toContainText("#架构实践");
+      await expect(sourceTagsBox).toContainText("#中间件");
+      await expect(sourceTagsBox).toContainText("#高吞吐");
+      await expect(sourceTagsBox).not.toContainText("代码块假标签");
+
+      // 2. AC-R5-02: Per-concept color coding (alias shares exact color) + inline reading card
+      const kafkaFull = preview
+        .locator('[data-testid="wikilink-highlight"]', { hasText: "[[Apache Kafka]]" })
+        .first();
+      const kafkaAlias = preview
+        .locator('[data-testid="wikilink-highlight"]', { hasText: "[[Kafka]]" })
+        .first();
+      const dlqToken = preview
+        .locator('[data-testid="wikilink-highlight"]', { hasText: "[[死信队列]]" })
+        .first();
+      const kafkaColor = await kafkaFull.getAttribute("data-color-index");
+      expect(kafkaColor).toBeTruthy();
+      expect(await kafkaAlias.getAttribute("data-color-index")).toBe(kafkaColor);
+      expect(await dlqToken.getAttribute("data-color-index")).not.toBe(kafkaColor);
+
+      await kafkaFull.click();
+      await expect(sidePanel.getByTestId("doc-concept-reading-card")).toBeVisible();
+      await expect(sidePanel.getByTestId("reading-card-summary")).toContainText("高吞吐");
+      await expect(sidePanel.getByTestId("btn-reading-card-graph")).toBeVisible();
+      await sidePanel.getByTestId("btn-clear-concept-highlight").click();
+
+      // 3. AC-R3-02: Text selection -> side toolbar -> "关联已有" (zero flash-close + evidence highlight)
+      const selectPhraseOnLine = async (lineNo: number, phrase: string) => {
+        return page.evaluate(
+          ({ targetLine, text }) => {
+            const lineEl = document.querySelector(
+              `[data-testid="document-preview"] [data-line-no="${targetLine}"]`,
+            );
+            if (!lineEl) throw new Error(`Line ${targetLine} not found`);
+            const walker = document.createTreeWalker(lineEl, NodeFilter.SHOW_TEXT);
+            let foundNode: Text | null = null;
+            while (walker.nextNode()) {
+              const cur = walker.currentNode as Text;
+              if (cur.textContent?.includes(text)) {
+                foundNode = cur;
+                break;
+              }
+            }
+            if (!foundNode || !foundNode.textContent) {
+              throw new Error(`Phrase "${text}" not found on line ${targetLine}`);
+            }
+            const start = foundNode.textContent.indexOf(text);
+            const range = document.createRange();
+            range.setStart(foundNode, start);
+            range.setEnd(foundNode, start + text.length);
+            const sel = window.getSelection();
+            sel?.removeAllRanges();
+            sel?.addRange(range);
+            const r = range.getBoundingClientRect();
+            document
+              .querySelector('[data-testid="document-preview"]')
+              ?.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+            return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+          },
+          { targetLine: lineNo, text: phrase },
+        );
+      };
+
+      const phraseRect = await selectPhraseOnLine(15, "主分区瓶颈");
+      const toolbar = page.getByTestId("selection-floating-toolbar");
+      await expect(toolbar).toBeVisible();
+      const tbBox = await toolbar.boundingBox();
+      expect(tbBox).not.toBeNull();
+      expect(
+        tbBox!.x >= phraseRect.right + 4 || tbBox!.x + tbBox!.width <= phraseRect.left - 4,
+      ).toBe(true);
+
+      await page.getByTestId("selection-link-existing-btn").click();
+      await expect(page.getByTestId("selection-link-panel")).toBeVisible();
+      await page.getByTestId("selection-link-concept-select").click();
+      await page.locator(".ant-select-item-option", { hasText: "Apache Kafka" }).first().click();
+      await expect(page.getByTestId("selection-link-panel")).toBeVisible();
+      await page.getByTestId("btn-confirm-link-existing").click();
+      await expect(toolbar).toHaveCount(0);
+      await expect(
+        preview.locator('[data-testid="wikilink-highlight"][data-match-source="evidence"]', {
+          hasText: "主分区瓶颈",
+        }),
+      ).toBeVisible();
+
+      // 4. AC-R3-02 + AC-R1-03: Text selection -> "新建概念" + one-click source tag reuse -> zero source .md write
+      await selectPhraseOnLine(15, "顺序写优化");
+      await expect(page.getByTestId("selection-create-concept-btn")).toBeVisible();
+      await page.getByTestId("selection-create-concept-btn").click();
+      await expect(page.getByTestId("quick-create-concept-form")).toBeVisible();
+
+      const tagSuggestions = page.getByTestId("quick-create-tag-suggestions");
+      await expect(tagSuggestions).toBeVisible();
+      await tagSuggestions.getByRole("button", { name: /架构实践/ }).click();
+      await page
+        .getByTestId("quick-create-summary-input")
+        .fill("通过顺序追加写替代随机写入提升吞吐的核心机制。");
+      await page
+        .getByTestId("quick-keypoint-input-0")
+        .fill("大幅降低磁盘寻道开销，适合日志型消息存储");
+      await page.getByTestId("btn-submit-quick-create-concept").click();
+
+      await expect(page.getByTestId("btn-save-concept")).toBeVisible();
+      await page.locator(".ant-drawer-close").click();
+      await expect(page.getByTestId("doc-concept-drawer")).toHaveCount(0);
+      await page.waitForTimeout(250);
+
+      // 5. AC-R3-03: Real mouse drag across already-highlighted pill -> "另建" -> auto-focused name & suffix hint
+      const seqPill = preview
+        .locator('[data-testid="wikilink-highlight"][data-match-source="evidence"]', {
+          hasText: "顺序写优化",
+        })
+        .first();
+      const seqBox = await seqPill.boundingBox();
+      expect(seqBox).not.toBeNull();
+      await page.mouse.move(seqBox!.x + 3, seqBox!.y + seqBox!.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(seqBox!.x + seqBox!.width - 3, seqBox!.y + seqBox!.height / 2, {
+        steps: 8,
+      });
+      await page.mouse.up();
+
+      await expect(toolbar).toBeVisible();
+      await expect(page.getByTestId("selection-inspect-existing-btn")).toContainText("顺序写优化");
+      await page.getByTestId("selection-create-disambiguated-btn").click();
+      await expect(page.getByTestId("quick-create-disambiguation-hint")).toContainText(
+        "顺序写优化",
+      );
+      await expect(page.getByTestId("quick-create-name-input")).toBeFocused();
+      await page.locator(".ant-drawer-close").click();
+
+      // Original Markdown file MUST remain byte-for-byte untouched throughout the entire Scenario 6 flow
+      expect(Buffer.compare(fs.readFileSync(noteAbs), originalBytes)).toBe(0);
+    } finally {
+      await stack.stop();
+    }
+  });
 });
