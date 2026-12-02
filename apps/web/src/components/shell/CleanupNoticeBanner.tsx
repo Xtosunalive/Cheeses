@@ -1,6 +1,5 @@
-import { Button } from "@/components/ui/Button";
 import type { AutoCleanedRelation, AutoMovedDocument } from "@cheeses/shared";
-import { Info, X } from "lucide-react";
+import { Alert } from "antd";
 
 export interface CleanupNoticeData {
   autoRemovedDocs: string[];
@@ -54,28 +53,17 @@ export function CleanupNoticeBanner({ notice, onDismiss }: CleanupNoticeBannerPr
     removedDocs.length > 0 || removedConcepts.length > 0 || notice.autoCleanedRelations.length > 0;
 
   return (
-    <output
-      className="shrink-0 flex w-full items-center justify-between gap-3 px-4 py-2 border-b-hairline t-12"
-      style={{
-        backgroundColor: isCleanup ? "var(--amber-3)" : "var(--indigo-3)",
-        color: isCleanup ? "var(--amber-11)" : "var(--indigo-11)",
-        borderBottomColor: isCleanup ? "var(--amber-6)" : "var(--indigo-6)",
-      }}
-      data-testid="cleanup-notice-banner"
-    >
-      <div className="flex items-center gap-2 min-w-0">
-        <Info className="h-3.5 w-3.5 shrink-0" />
-        <span className="truncate">{segments.join("；")}</span>
-      </div>
-      <Button
-        variant="ghost"
-        size="icon"
-        onClick={onDismiss}
-        aria-label="关闭提示条"
-        data-testid="btn-dismiss-cleanup-notice"
-      >
-        <X className="h-3.5 w-3.5" />
-      </Button>
-    </output>
+    <div className="shrink-0" data-testid="cleanup-notice-banner">
+      <Alert
+        banner
+        type={isCleanup ? "warning" : "info"}
+        title={segments.join("；")}
+        closable={{
+          closeIcon: true,
+          "aria-label": "关闭提示条",
+        }}
+        onClose={onDismiss}
+      />
+    </div>
   );
 }

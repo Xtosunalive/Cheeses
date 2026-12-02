@@ -17,6 +17,8 @@ import { queryKeys } from "@/lib/query-keys";
 import { type PrimarySection, getPrimarySection, useHashRouter } from "@/lib/router";
 import { useTheme } from "@/lib/theme";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Alert, ConfigProvider, Spin, theme as antdTheme } from "antd";
+import zhCN from "antd/locale/zh_CN";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 export function App() {
@@ -190,8 +192,8 @@ export function App() {
 
     if (statusQuery.isLoading) {
       return (
-        <div className="flex h-full items-center justify-center t-13 text-[var(--text-muted)]">
-          正在加载知识库...
+        <div className="flex h-full items-center justify-center">
+          <Spin description="正在加载知识库..." />
         </div>
       );
     }
@@ -276,6 +278,7 @@ export function App() {
               setActiveConceptTitle("");
               navigate({ view: "concept-pending", pendingKey });
             }}
+            onOpenInGraph={(conceptId) => navigate({ view: "graph", centerId: conceptId })}
             onOpenRegisterDialog={() => setRegisterDocumentOpen(true)}
             onDocumentPathResolved={setActiveDocumentPath}
           />
@@ -305,73 +308,76 @@ export function App() {
   };
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--surface-canvas)] text-[var(--text-primary)]">
-      <AppTopBar
-        libraryName={libraryName || undefined}
-        breadcrumbs={breadcrumbs}
-        onBrandClick={() => navigate({ view: "concepts" })}
-        onScanLibrary={() => scanMutation.mutate()}
-        onRebuildIndex={() => rebuildMutation.mutate()}
-        isScanning={scanMutation.isPending}
-        isRebuilding={rebuildMutation.isPending}
-        themeMode={themeMode}
-        resolvedDark={resolvedDark}
-        onToggleTheme={cycleTheme}
-      />
-
-      <CleanupNoticeBanner notice={cleanupNotice} onDismiss={() => setCleanupNotice(null)} />
-
-      {actionErrorBanner ? (
-        <div
-          className="shrink-0 flex items-center justify-between gap-3 px-4 py-2 border-b-hairline t-12"
-          style={{
-            backgroundColor: "var(--red-3)",
-            color: "var(--red-11)",
-            borderBottomColor: "var(--red-6)",
-          }}
-          role="alert"
-          data-testid="global-error-banner"
-        >
-          <span>{actionErrorBanner}</span>
-          <button
-            type="button"
-            onClick={() => setActionErrorBanner(null)}
-            className="underline cursor-pointer"
-          >
-            关闭
-          </button>
-        </div>
-      ) : null}
-
-      <div className="flex flex-1 min-h-0 overflow-hidden">
-        <NavRail
-          activeSection={activeSection}
-          onSelect={handleSelectSection}
-          pendingCount={counts?.pending_concepts ?? 0}
-          driftedCount={counts?.drifted_docs ?? 0}
+    <ConfigProvider
+      locale={zhCN}
+      theme={{
+        algorithm: resolvedDark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
+        token: {
+          colorPrimary: "#3e63dd",
+          borderRadius: 6,
+          fontSize: 13,
+        },
+      }}
+    >
+      <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--surface-canvas)] text-[var(--text-primary)]">
+        <AppTopBar
+          libraryName={libraryName || undefined}
+          breadcrumbs={breadcrumbs}
+          onBrandClick={() => navigate({ view: "concepts" })}
+          onScanLibrary={() => scanMutation.mutate()}
+          onRebuildIndex={() => rebuildMutation.mutate()}
+          isScanning={scanMutation.isPending}
+          isRebuilding={rebuildMutation.isPending}
+          themeMode={themeMode}
+          resolvedDark={resolvedDark}
+          onToggleTheme={cycleTheme}
         />
-        <main className="flex-1 min-w-0 min-h-0 overflow-hidden">{renderMainContent()}</main>
+
+        <CleanupNoticeBanner notice={cleanupNotice} onDismiss={() => setCleanupNotice(null)} />
+
+        {actionErrorBanner ? (
+          <div className="shrink-0" data-testid="global-error-banner">
+            <Alert
+              banner
+              type="error"
+              showIcon
+              closable
+              title={actionErrorBanner}
+              onClose={() => setActionErrorBanner(null)}
+            />
+          </div>
+        ) : null}
+
+        <div className="flex flex-1 min-h-0 overflow-hidden">
+          <NavRail
+            activeSection={activeSection}
+            onSelect={handleSelectSection}
+            pendingCount={counts?.pending_concepts ?? 0}
+            driftedCount={counts?.drifted_docs ?? 0}
+          />
+          <main className="flex-1 min-w-0 min-h-0 overflow-hidden">{renderMainContent()}</main>
+        </div>
+
+        <CreateConceptDialog
+          open={createConceptOpen}
+          onClose={() => setCreateConceptOpen(false)}
+          onCreated={(conceptId) => {
+            setCreateConceptOpen(false);
+            setActiveConceptTitle("");
+            navigate({ view: "concept-detail", conceptId });
+          }}
+        />
+
+        <RegisterDocumentDialog
+          open={registerDocumentOpen}
+          onClose={() => setRegisterDocumentOpen(false)}
+          onRegistered={(documentId) => {
+            setRegisterDocumentOpen(false);
+            setActiveDocumentPath("");
+            navigate({ view: "document-detail", documentId });
+          }}
+        />
       </div>
-
-      <CreateConceptDialog
-        open={createConceptOpen}
-        onClose={() => setCreateConceptOpen(false)}
-        onCreated={(conceptId) => {
-          setCreateConceptOpen(false);
-          setActiveConceptTitle("");
-          navigate({ view: "concept-detail", conceptId });
-        }}
-      />
-
-      <RegisterDocumentDialog
-        open={registerDocumentOpen}
-        onClose={() => setRegisterDocumentOpen(false)}
-        onRegistered={(documentId) => {
-          setRegisterDocumentOpen(false);
-          setActiveDocumentPath("");
-          navigate({ view: "document-detail", documentId });
-        }}
-      />
-    </div>
+    </ConfigProvider>
   );
 }

@@ -2,6 +2,7 @@ import { App } from "@/App";
 import { ActiveExpansionCard } from "@/components/shell/ActiveExpansionCard";
 import { CleanupNoticeBanner } from "@/components/shell/CleanupNoticeBanner";
 import { CertifiedConceptDetail } from "@/features/concepts/CertifiedConceptDetail";
+import { ConceptsOverview } from "@/features/concepts/ConceptsOverview";
 import { PendingConceptDetail } from "@/features/concepts/PendingConceptDetail";
 import { DocumentDetailView } from "@/features/documents/DocumentDetailView";
 import { GraphCanvas } from "@/features/graph/GraphCanvas";
@@ -11,6 +12,7 @@ import type {
   DocumentDetailResponse,
   GraphEdge,
   GraphNode,
+  ListConceptsResponse,
   PendingConceptDetailResponse,
   SystemStatusResponse,
 } from "@cheeses/shared";
@@ -251,6 +253,7 @@ describe("SPEC ui-contract.test.tsx (button mutual exclusion, anti-fake-zero loa
         libraryName="demo-vault"
         onOpenCertifiedConcept={() => undefined}
         onOpenPendingConcept={() => undefined}
+        onOpenInGraph={() => undefined}
         onBackToOverview={() => undefined}
       />,
     );
@@ -405,5 +408,124 @@ describe("SPEC ui-contract.test.tsx (button mutual exclusion, anti-fake-zero loa
     expect(html).toContain(
       'data-node-id="n3" data-node-name="独立孤立概念" data-is-center="false" data-dimmed="true"',
     );
+  });
+
+  it("ConceptsOverview renders auto-ontology 4-column structured metrics cards without middle-dot separators (0.1.4)", () => {
+    const client = createStaticQueryClient();
+    const listRes: ListConceptsResponse = {
+      items: [
+        {
+          id: "c-kafka",
+          name: "Apache Kafka",
+          aliases: ["Kafka"],
+          summary: "高吞吐分布式消息系统。",
+          key_points_preview: ["顺序写盘", "零拷贝", "分区并发"],
+          tags: ["消息队列", "分布式"],
+          certification: "certified",
+          format_status: "valid",
+          properties_count: 2,
+          relations_count: 1,
+          evidence_count: 2,
+          has_drifted_source: false,
+          note_path: "concepts/Apache-Kafka.md",
+        },
+      ],
+      counts: {
+        all: 1,
+        certified: 1,
+        pending: 0,
+        invalid: 0,
+      },
+      tags: ["消息队列", "分布式"],
+    };
+    client.setQueryData(
+      queryKeys.concepts({ status: "all", tag: undefined, q: undefined }),
+      listRes,
+    );
+
+    const html = renderWithQueryClient(
+      client,
+      <ConceptsOverview
+        onOpenCertified={() => undefined}
+        onOpenPending={() => undefined}
+        onOpenCreateConcept={() => undefined}
+      />,
+    );
+
+    expect(html).toContain('data-testid="concept-card"');
+    expect(html).toContain("Apache Kafka");
+    expect(html).toContain("核心要点");
+    expect(html).toContain("自由属性");
+    expect(html).toContain("关联关系");
+    expect(html).toContain("来源出处");
+    expect(html).not.toContain("·");
+  });
+
+  it("drawer mode in PendingConceptDetail and CertifiedConceptDetail preserves strict button mutual exclusion (0.1.4)", () => {
+    const client = createStaticQueryClient();
+    const pendingKey = "死信队列";
+    client.setQueryData(queryKeys.pendingConceptDetail(pendingKey), {
+      pending_key: pendingKey,
+      name: "死信队列",
+      certification: "pending",
+      evidence: [],
+    } satisfies PendingConceptDetailResponse);
+
+    const pendingDrawerHtml = renderWithQueryClient(
+      client,
+      <PendingConceptDetail
+        mode="drawer"
+        pendingKey={pendingKey}
+        onConfirmed={() => undefined}
+        onRejected={() => undefined}
+        onOpenDocument={() => undefined}
+      />,
+    );
+    expect(pendingDrawerHtml).toContain('data-testid="btn-confirm-concept"');
+    expect(pendingDrawerHtml).toContain('data-testid="btn-reject-concept"');
+    expect(pendingDrawerHtml).not.toContain('data-testid="btn-save-concept"');
+    expect(pendingDrawerHtml).not.toContain('data-testid="side-panel"');
+
+    const conceptId = "c0000001-0000-4000-8000-000000000001";
+    client.setQueryData(queryKeys.conceptDetail(conceptId), {
+      concept: {
+        id: conceptId,
+        domain_ids: ["d0000001-0000-4000-8000-000000000001"],
+        name: "Apache Kafka",
+        aliases: ["Kafka"],
+        summary: "高吞吐分布式消息系统。",
+        key_points: ["顺序写盘与零拷贝"],
+        properties: { 通信协议: "TCP" },
+        tags: ["消息队列"],
+        evidence: [],
+        certification: "certified",
+        format_status: "valid",
+        note_path: "concepts/Apache-Kafka.md",
+        lifecycle: "active",
+        ontology_version: 2,
+      },
+      file_sha256: "sha256:deadbeef",
+      free_body_markdown: "",
+      relations: [],
+      evidence: [],
+      all_sources_removed: false,
+    } satisfies ConceptDetailResponse);
+
+    const certifiedDrawerHtml = renderWithQueryClient(
+      client,
+      <CertifiedConceptDetail
+        mode="drawer"
+        conceptId={conceptId}
+        libraryName="demo-vault"
+        onOpenConcept={() => undefined}
+        onOpenDocument={() => undefined}
+        onOpenInGraph={() => undefined}
+        onBackToList={() => undefined}
+      />,
+    );
+    expect(certifiedDrawerHtml).toContain('data-testid="btn-save-concept"');
+    expect(certifiedDrawerHtml).not.toContain('data-testid="btn-confirm-concept"');
+    expect(certifiedDrawerHtml).not.toContain('data-testid="btn-reject-concept"');
+    expect(certifiedDrawerHtml).not.toContain('data-testid="side-panel"');
   });
 });

@@ -1,42 +1,53 @@
-import { cn } from "@/lib/cn";
-import { type VariantProps, cva } from "class-variance-authority";
-import type { ButtonHTMLAttributes } from "react";
+import { Button as AntButton } from "antd";
+import type { ButtonHTMLAttributes, ReactNode } from "react";
 
-const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-1.5 rounded-[6px] font-medium transition-colors duration-150 ease-out focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--indigo-8)] disabled:pointer-events-none disabled:opacity-45 cursor-pointer select-none whitespace-nowrap",
-  {
-    variants: {
-      variant: {
-        primary:
-          "bg-[var(--accent-solid)] text-white hover:bg-[var(--accent-solid-hover)] border-[0.5px] border-transparent",
-        secondary:
-          "bg-[var(--surface-elevated)] text-[var(--text-primary)] border-[0.5px] border-[var(--border-hairline)] hover:bg-[var(--surface-subtle)] hover:border-[var(--border-strong)]",
-        ghost:
-          "bg-transparent text-[var(--text-secondary)] border-[0.5px] border-transparent hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)]",
-        danger:
-          "bg-[var(--red-3)] text-[var(--red-11)] border-[0.5px] border-[var(--red-6)] hover:bg-[var(--red-4)]",
-        dangerSolid:
-          "bg-[var(--red-9)] text-white border-[0.5px] border-transparent hover:bg-[var(--red-10)]",
-      },
-      size: {
-        sm: "h-7 px-2.5 t-12",
-        md: "h-8 px-3 t-13",
-        icon: "h-7 w-7 p-0 t-12",
-      },
-    },
-    defaultVariants: {
-      variant: "secondary",
-      size: "md",
-    },
-  },
-);
+export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "color"> {
+  variant?: "primary" | "secondary" | "ghost" | "danger" | "dangerSolid";
+  size?: "sm" | "md" | "icon";
+  loading?: boolean;
+  icon?: ReactNode;
+}
 
-export interface ButtonProps
-  extends ButtonHTMLAttributes<HTMLButtonElement>,
-    VariantProps<typeof buttonVariants> {}
+export function Button({
+  variant = "secondary",
+  size = "md",
+  type = "button",
+  className,
+  loading,
+  icon,
+  children,
+  ...rest
+}: ButtonProps) {
+  const antType =
+    variant === "primary" || variant === "dangerSolid"
+      ? "primary"
+      : variant === "ghost"
+        ? "text"
+        : "default";
+  const danger = variant === "danger" || variant === "dangerSolid";
+  const antSize = size === "md" ? "middle" : "small";
 
-export function Button({ className, variant, size, type = "button", ...props }: ButtonProps) {
+  const renderedIcon =
+    icon && children ? (
+      <span aria-hidden="true" className="inline-flex items-center">
+        {icon}
+      </span>
+    ) : (
+      icon
+    );
+
   return (
-    <button type={type} className={cn(buttonVariants({ variant, size }), className)} {...props} />
+    <AntButton
+      type={antType}
+      danger={danger}
+      size={antSize}
+      htmlType={type}
+      loading={loading}
+      icon={renderedIcon}
+      className={className}
+      {...rest}
+    >
+      {children}
+    </AntButton>
   );
 }

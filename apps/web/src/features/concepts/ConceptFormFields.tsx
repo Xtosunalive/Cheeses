@@ -152,11 +152,13 @@ export function KeyPointsEditor({
   items,
   onChange,
   disabled,
+  hideLabel = false,
   testIdPrefix = "keypoint",
 }: {
   items: string[];
   onChange: (next: string[]) => void;
   disabled?: boolean;
+  hideLabel?: boolean;
   testIdPrefix?: string;
 }) {
   const slotIdsRef = useRef<string[]>([]);
@@ -171,29 +173,31 @@ export function KeyPointsEditor({
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <div className="t-12 font-medium text-[var(--text-secondary)]">
-          核心要点<span style={{ color: "var(--red-10)" }}> *</span>
-          <span className="ml-2 font-normal text-[var(--text-muted)] tabular-nums">
-            （{MIN_KEY_POINTS}–{MAX_KEY_POINTS} 条）
-          </span>
+      {!hideLabel ? (
+        <div className="flex items-center justify-between gap-2">
+          <div className="t-12 font-medium text-[var(--text-secondary)]">
+            核心要点<span style={{ color: "var(--red-10)" }}> *</span>
+            <span className="ml-2 font-normal text-[var(--text-muted)] tabular-nums">
+              （{MIN_KEY_POINTS}–{MAX_KEY_POINTS} 条）
+            </span>
+          </div>
+          {!disabled ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                slotIdsRef.current.push(nextRowId("kp"));
+                onChange([...items, ""]);
+              }}
+              disabled={!canAdd}
+              data-testid={`btn-add-${testIdPrefix}`}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>要点</span>
+            </Button>
+          ) : null}
         </div>
-        {!disabled ? (
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => {
-              slotIdsRef.current.push(nextRowId("kp"));
-              onChange([...items, ""]);
-            }}
-            disabled={!canAdd}
-            data-testid={`btn-add-${testIdPrefix}`}
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>要点</span>
-          </Button>
-        ) : null}
-      </div>
+      ) : null}
 
       <div className="space-y-2">
         {items.map((point, index) => {
@@ -330,32 +334,36 @@ export function PropertiesEditor({
   rows,
   onChange,
   disabled,
+  hideLabel = false,
   testIdPrefix = "property",
 }: {
   rows: PropertyRow[];
   onChange: (next: PropertyRow[]) => void;
   disabled?: boolean;
+  hideLabel?: boolean;
   testIdPrefix?: string;
 }) {
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <div className="t-12 font-medium text-[var(--text-secondary)]">
-          自由属性
-          <span className="ml-2 font-normal text-[var(--text-muted)]">（选填，属性名唯一）</span>
+      {!hideLabel ? (
+        <div className="flex items-center justify-between gap-2">
+          <div className="t-12 font-medium text-[var(--text-secondary)]">
+            自由属性
+            <span className="ml-2 font-normal text-[var(--text-muted)]">（选填，属性名唯一）</span>
+          </div>
+          {!disabled ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => onChange([...rows, { id: nextRowId("prop"), key: "", value: "" }])}
+              data-testid={`btn-add-${testIdPrefix}`}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>添加属性</span>
+            </Button>
+          ) : null}
         </div>
-        {!disabled ? (
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => onChange([...rows, { id: nextRowId("prop"), key: "", value: "" }])}
-            data-testid={`btn-add-${testIdPrefix}`}
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>添加属性</span>
-          </Button>
-        ) : null}
-      </div>
+      ) : null}
 
       {rows.length === 0 ? (
         <div className="rounded-[6px] border-hairline bg-[var(--surface-panel)] px-3 py-2.5 t-12 text-[var(--text-muted)]">

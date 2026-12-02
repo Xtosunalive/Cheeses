@@ -14,6 +14,7 @@ export interface DocumentsViewProps {
   onBackToOverview: () => void;
   onOpenCertifiedConcept: (conceptId: string) => void;
   onOpenPendingConcept: (pendingKey: string) => void;
+  onOpenInGraph: (conceptId: string) => void;
   onOpenRegisterDialog: () => void;
   onDocumentPathResolved?: (relativePath: string) => void;
 }
@@ -25,6 +26,7 @@ export function DocumentsView({
   onBackToOverview,
   onOpenCertifiedConcept,
   onOpenPendingConcept,
+  onOpenInGraph,
   onOpenRegisterDialog,
   onDocumentPathResolved,
 }: DocumentsViewProps) {
@@ -60,10 +62,13 @@ export function DocumentsView({
     >
       {selectedDocumentId ? (
         <DocumentDetailView
+          key={selectedDocumentId}
           documentId={selectedDocumentId}
           libraryName={libraryName}
+          onSelectDocument={onSelectDocument}
           onOpenCertifiedConcept={onOpenCertifiedConcept}
           onOpenPendingConcept={onOpenPendingConcept}
+          onOpenInGraph={onOpenInGraph}
           onBackToOverview={onBackToOverview}
           onTitleResolved={onDocumentPathResolved}
         />

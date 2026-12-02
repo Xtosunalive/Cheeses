@@ -1,7 +1,15 @@
+import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
+import {
+  DownOutlined,
+  FileTextOutlined,
+  FolderOutlined,
+  PlusOutlined,
+  RightOutlined,
+} from "@ant-design/icons";
 import type { DocumentTreeNode } from "@cheeses/shared";
-import { ChevronDown, ChevronRight, FileText, Folder, Plus } from "lucide-react";
+import { Checkbox } from "antd";
 import { useState } from "react";
 
 export interface DocumentTreeSidebarProps {
@@ -52,11 +60,11 @@ function TreeNodeItem({
           )}
         >
           {expanded ? (
-            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+            <DownOutlined className="text-[10px] shrink-0 text-[var(--text-muted)]" />
           ) : (
-            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+            <RightOutlined className="text-[10px] shrink-0 text-[var(--text-muted)]" />
           )}
-          <Folder className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+          <FolderOutlined className="shrink-0 text-[var(--text-muted)]" />
           <span className="truncate">{node.name}</span>
         </button>
 
@@ -101,23 +109,10 @@ function TreeNodeItem({
       )}
     >
       <span className="flex items-center gap-1.5 min-w-0">
-        <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+        <FileTextOutlined className="shrink-0 text-[var(--text-muted)]" />
         <span className="truncate">{node.name}</span>
       </span>
-      {isDrifted ? (
-        <span
-          className="shrink-0 rounded-[4px] px-1 py-0.2 t-12 font-medium"
-          style={{
-            backgroundColor: "var(--amber-3)",
-            borderWidth: "0.5px",
-            borderStyle: "solid",
-            borderColor: "var(--amber-6)",
-            color: "var(--amber-11)",
-          }}
-        >
-          改
-        </span>
-      ) : null}
+      {isDrifted ? <Badge tone="amber">改</Badge> : null}
     </button>
   );
 }
@@ -143,21 +138,22 @@ export function DocumentTreeSidebar({
           onClick={onOpenRegisterDialog}
           data-testid="btn-register-document"
         >
-          <Plus className="h-3.5 w-3.5" />
+          <PlusOutlined />
           <span>导入笔记</span>
         </Button>
 
-        <label className="flex items-center gap-2 px-1 py-1 rounded-[6px] hover:bg-[var(--surface-subtle)] cursor-pointer select-none t-12 text-[var(--text-secondary)]">
-          <input
-            type="checkbox"
+        <div className="px-1 py-0.5">
+          <Checkbox
             checked={driftedOnly}
             onChange={(e) => onToggleDriftedOnly(e.target.checked)}
-            className="h-3.5 w-3.5 rounded accent-[var(--indigo-9)] cursor-pointer"
             data-testid="filter-drifted-only"
-          />
-          <span>仅看有改动</span>
-          <span className="tabular-nums text-[var(--text-muted)]">({driftedCount})</span>
-        </label>
+          >
+            <span className="t-12 text-[var(--text-secondary)]">
+              仅看有改动{" "}
+              <span className="tabular-nums text-[var(--text-muted)]">({driftedCount})</span>
+            </span>
+          </Checkbox>
+        </div>
 
         <div className="border-t-hairline pt-2 flex-1 min-h-0 overflow-y-auto space-y-0.5">
           <button

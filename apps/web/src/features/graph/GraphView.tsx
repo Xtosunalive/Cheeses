@@ -8,6 +8,7 @@ import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { RELATION_TYPES, RELATION_TYPE_DISPLAY_NAMES, type RelationType } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
+import { Card, Empty, Spin } from "antd";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { GraphCanvas } from "./GraphCanvas";
 
@@ -137,8 +138,8 @@ export function GraphView({
 
   if (certifiedListQuery.isLoading && !graphQuery.data) {
     return (
-      <div className="flex h-full items-center justify-center t-13 text-[var(--text-muted)]">
-        正在加载关系图谱...
+      <div className="flex h-full items-center justify-center">
+        <Spin description="正在加载关系图谱..." />
       </div>
     );
   }
@@ -149,15 +150,25 @@ export function GraphView({
         className="flex h-full items-center justify-center p-6 bg-[var(--surface-canvas)]"
         data-testid="graph-empty-state"
       >
-        <div className="rounded-[10px] border-hairline bg-[var(--surface-elevated)] p-6 text-center space-y-3 max-w-[420px]">
-          <h2 className="t-16 font-semibold text-[var(--text-primary)]">暂无已确认概念图谱</h2>
-          <p className="t-13 text-[var(--text-secondary)]">
-            图谱仅展示已确认概念与人工建立的显式关系。请先确认或新建概念后再回来浏览。
-          </p>
-          <Button variant="primary" size="md" onClick={onGoToConcepts}>
-            前往概念库
-          </Button>
-        </div>
+        <Card className="max-w-[440px] w-full text-center">
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description={
+              <div className="space-y-1">
+                <div className="t-16 font-semibold text-[var(--text-primary)]">
+                  暂无已确认概念图谱
+                </div>
+                <p className="t-13 text-[var(--text-secondary)]">
+                  图谱仅展示已确认概念与人工建立的显式关系。请先确认或新建概念后再回来浏览。
+                </p>
+              </div>
+            }
+          >
+            <Button variant="primary" size="md" onClick={onGoToConcepts}>
+              前往概念库
+            </Button>
+          </Empty>
+        </Card>
       </div>
     );
   }

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 
 const WIKILINK_REGEX = /\[\[([^[\]\r\n]+?)\]\]/g;
 
@@ -44,7 +44,25 @@ function renderHighlightedLine(line: string, lineIndex: number): ReactNode[] {
   return parts.length > 0 ? parts : ["\u00A0"];
 }
 
-export function WikilinkMarkdownPreview({ content }: { content: string }) {
+export function WikilinkMarkdownPreview({
+  content,
+  highlightedLine,
+}: {
+  content: string;
+  highlightedLine?: number | null;
+}) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!highlightedLine || highlightedLine < 1) return;
+    const target = containerRef.current?.querySelector<HTMLElement>(
+      `[data-line-no="${highlightedLine}"]`,
+    );
+    if (target && typeof target.scrollIntoView === "function") {
+      target.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
+  }, [highlightedLine]);
+
   const rawLines = content.replace(/\r\n/g, "\n").split("\n");
   let activeFence: string | null = null;
 
@@ -73,30 +91,51 @@ export function WikilinkMarkdownPreview({ content }: { content: string }) {
     };
   });
 
-  const renderedLines = entries.map((entry) => (
-    <div
-      key={`line-${entry.lineNo}`}
-      className="grid grid-cols-[40px_1fr] gap-3 px-3 py-0.5 hover:bg-[var(--surface-subtle)]/50"
-    >
-      <span className="select-none text-right t-12 tabular-nums text-[var(--text-muted)]">
-        {entry.lineNo}
-      </span>
-      <span
+  const renderedLines = entries.map((entry) => {
+    const isHighlighted = Boolean(highlightedLine && entry.lineNo === highlightedLine);
+    return (
+      <div
+        key={`line-${entry.lineNo}`}
+        data-line-no={entry.lineNo}
+        data-highlighted={isHighlighted ? "true" : undefined}
         className={
-          entry.isCodeLine
-            ? "t-12 font-mono text-[var(--text-muted)] whitespace-pre-wrap break-words"
-            : "t-13 text-[var(--text-primary)] whitespace-pre-wrap break-words"
+          isHighlighted
+            ? "grid grid-cols-[40px_1fr] gap-3 px-3 py-1 transition-colors duration-200"
+            : "grid grid-cols-[40px_1fr] gap-3 px-3 py-0.5 hover:bg-[var(--surface-subtle)]/50 transition-colors duration-150"
+        }
+        style={
+          isHighlighted
+            ? {
+                backgroundColor: "var(--amber-3)",
+                boxShadow: "inset 2px 0 0 var(--amber-9)",
+              }
+            : undefined
         }
       >
-        {entry.isCodeLine
-          ? entry.text || "\u00A0"
-          : renderHighlightedLine(entry.text, entry.lineNo)}
-      </span>
-    </div>
-  ));
+        <span
+          className="select-none text-right t-12 tabular-nums"
+          style={{ color: isHighlighted ? "var(--amber-11)" : "var(--text-muted)" }}
+        >
+          {entry.lineNo}
+        </span>
+        <span
+          className={
+            entry.isCodeLine
+              ? "t-12 font-mono text-[var(--text-muted)] whitespace-pre-wrap break-words"
+              : "t-13 text-[var(--text-primary)] whitespace-pre-wrap break-words"
+          }
+        >
+          {entry.isCodeLine
+            ? entry.text || "\u00A0"
+            : renderHighlightedLine(entry.text, entry.lineNo)}
+        </span>
+      </div>
+    );
+  });
 
   return (
     <div
+      ref={containerRef}
       className="rounded-[10px] border-hairline bg-[var(--surface-elevated)] py-2.5 overflow-x-auto"
       data-testid="document-preview"
     >

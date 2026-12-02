@@ -133,7 +133,7 @@ test.describe("cheeses 0.1 浏览器级红队 E2E（隔离临时库 + 动态空�
       await expect(page.getByText(/draft\.md/).first()).toBeVisible();
       await expect(page.getByText("Apache-Kafka.md")).toHaveCount(0);
 
-      // Open notes/kafka.md detail preview and check highlighted wikilinks + mentioned concepts in right SidePanel (0.1.1)
+      // Open notes/kafka.md detail preview and check highlighted wikilinks + mentioned concepts in right SidePanel (0.1.1 / 0.1.4)
       await page
         .getByText(/kafka\.md/)
         .first()
@@ -147,30 +147,32 @@ test.describe("cheeses 0.1 浏览器级红队 E2E（隔离临时库 + 动态空�
         page.getByTestId("document-detail-view").getByTestId("document-mentioned-concepts"),
       ).toHaveCount(0);
 
-      // Step 3: Switch to "概念库" -> "待确认" tab -> open "死信队列" (State A: pending)
-      await navigateToView(page, "概念库");
-      const pendingTab = page
-        .getByRole("tab", { name: /待确认/ })
-        .or(page.getByRole("button", { name: /待确认/ }))
-        .first();
-      await expect(pendingTab).toBeVisible();
-      await pendingTab.click();
+      // Step 3 (0.1.4): Click "去确认" on "死信队列" in Document SidePanel -> opens non-blocking right Drawer
+      // so the user can reference the highlighted source line on the left while confirming & polishing on the right!
+      const dlqRow = docSidePanel.locator(
+        '[data-testid="mentioned-concept-row"][data-concept-name="死信队列"]',
+      );
+      await dlqRow.getByTestId("btn-confirm-mentioned-concept").click();
 
-      await expect(page.getByText("死信队列").first()).toBeVisible();
-      await expect(page.getByText("假代码块双链")).toHaveCount(0);
-      await page.getByText("死信队列").first().click();
+      const conceptDrawer = page.getByTestId("doc-concept-drawer");
+      await expect(conceptDrawer).toBeVisible();
+      // Left original Markdown remains visible with the concept's source line highlighted
+      await expect(page.getByTestId("document-preview")).toBeVisible();
+      await expect(
+        page.locator('[data-testid="document-preview"] [data-highlighted="true"]'),
+      ).toContainText("[[死信队列]]");
 
-      // Strict button mutual exclusion for pending state (State A):
+      // Strict button mutual exclusion for pending state (State A) inside Drawer:
       // MUST show "确认并落盘" and "忽略", MUST HIDE "保存"
-      const confirmBtn = page.getByRole("button", { name: /确认并落盘/ });
-      const rejectBtn = page.getByRole("button", { name: /^忽略$/ });
-      const saveBtn = page.getByRole("button", { name: /^保存$/ });
+      const confirmBtn = page.getByTestId("btn-confirm-concept");
+      const rejectBtn = page.getByTestId("btn-reject-concept");
+      const saveBtn = page.getByTestId("btn-save-concept");
 
       await expect(confirmBtn).toBeVisible();
       await expect(rejectBtn).toBeVisible();
       await expect(saveBtn).toHaveCount(0);
 
-      // Fill summary + key point -> confirm & persist to concepts/
+      // Fill summary + key point while referencing left Markdown -> confirm & persist to concepts/
       const dlqSummary = "消费失败且超过重试上限后转入的隔离存储队列，避免阻塞主分区消费。";
       const dlqKeyPoint = "重试达上限后自动路由至独立死信主题便于排障与重放";
 
@@ -179,26 +181,20 @@ test.describe("cheeses 0.1 浏览器级红队 E2E（隔离临时库 + 动态空�
       await fillFirstKeyPoint(page, dlqKeyPoint);
       await confirmBtn.click();
 
-      // Ensure we are inspecting the certified detail view (State B) of 死信队列
-      // Whether UI stays on detail or returns to list, verify certified State B strictly
-      await expect(saveBtn.or(page.getByText("已确认").first()).first()).toBeVisible();
-      if ((await saveBtn.count()) === 0) {
-        const certifiedTab = page
-          .getByRole("tab", { name: /已确认/ })
-          .or(page.getByRole("button", { name: /已确认/ }))
-          .first();
-        await certifiedTab.click();
-        await page.getByText("死信队列").first().click();
-      }
-
-      // Strict button mutual exclusion for certified state (State B):
-      // MUST show "保存", MUST HIDE "确认并落盘", "忽略", and MUST NOT have "删除概念"
+      // Drawer smoothly transitions to certified State B while staying on notes/kafka.md
       await expect(saveBtn).toBeVisible();
       await expect(confirmBtn).toHaveCount(0);
       await expect(rejectBtn).toHaveCount(0);
       await expect(page.getByRole("button", { name: /删除概念/ })).toHaveCount(0);
       // Confirming a concept MUST auto-dismiss the previous stale scan banner (0.1.1)
       await expect(page.getByTestId("cleanup-notice-banner")).toHaveCount(0);
+
+      // Click "全屏打开概念页" in Drawer header -> opens full-page certified Concept Detail
+      await page.getByTestId("btn-drawer-open-full-concept").click();
+      await expect(page.getByTestId("certified-concept-detail")).toBeVisible();
+      await expect(saveBtn).toBeVisible();
+      await expect(confirmBtn).toHaveCount(0);
+      await expect(rejectBtn).toHaveCount(0);
 
       // Re-scan to bring back scan summary banner, then edit & click 保存 -> stale scan banner MUST disappear!
       await clickTopBarScan(page);
@@ -208,13 +204,25 @@ test.describe("cheeses 0.1 浏览器级红队 E2E（隔离临时库 + 动态空�
       await expect(page.getByTestId("save-success-indicator")).toBeVisible();
       await expect(page.getByTestId("cleanup-notice-banner")).toHaveCount(0);
 
-      // Also reject "测试噪音词" from pending list
+      // Also verify Concepts Overview 4-column structured cards and full-page pending rejection of "测试噪音词"
       await navigateToView(page, "概念库");
+      await expect(page.getByText("核心要点").first()).toBeVisible();
+      await expect(page.getByText("自由属性").first()).toBeVisible();
+      await expect(page.getByText("关联关系").first()).toBeVisible();
+      await expect(page.getByText("来源出处").first()).toBeVisible();
+      const pendingTab = page
+        .getByRole("tab", { name: /待确认/ })
+        .or(page.getByRole("button", { name: /待确认/ }))
+        .first();
+      await expect(pendingTab).toBeVisible();
       await pendingTab.click();
+      await expect(page.getByText("假代码块双链")).toHaveCount(0);
       await expect(page.getByText("测试噪音词").first()).toBeVisible();
       await page.getByText("测试噪音词").first().click();
-      await expect(page.getByRole("button", { name: /^忽略$/ })).toBeVisible();
-      await page.getByRole("button", { name: /^忽略$/ }).click();
+      await expect(page.getByTestId("btn-confirm-concept")).toBeVisible();
+      await expect(page.getByTestId("btn-reject-concept")).toBeVisible();
+      await expect(page.getByTestId("btn-save-concept")).toHaveCount(0);
+      await page.getByTestId("btn-reject-concept").click();
       await expect(page.getByText("测试噪音词")).toHaveCount(0);
 
       // Step 4: Switch to "图谱" -> defaults to full-graph overview showing ALL certified concepts (0.1.2)
