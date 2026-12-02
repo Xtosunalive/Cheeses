@@ -1,0 +1,674 @@
+import { type ChildProcess, spawn } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import http from "node:http";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { API_PATHS, DEFAULT_DOMAIN_ID, SPEC_VERSION } from "../../packages/shared/src/constants.js";
+
+export const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
+export const SERVER_ENTRY = path.resolve(REPO_ROOT, "apps/server/src/index.ts");
+export const WEB_DIR = path.resolve(REPO_ROOT, "apps/web");
+
+export const INITIAL_KAFKA_CONCEPT_ID = "c0000001-0000-4000-8000-000000000001";
+export const INITIAL_KAFKA_NOTE_PATH = "concepts/Apache-Kafka.md";
+
+/**
+ * Rich free-body section inside concepts/Apache-Kafka.md containing:
+ * - plain prose
+ * - a Markdown table
+ * - a fenced code block with a fake `## 要点` heading
+ * Used by Scenario 5 to verify block-patcher preserves every single byte.
+ */
+export const INITIAL_KAFKA_FREE_BODY = [
+  "## 说明与思考",
+  "Apache Kafka 通过顺序磁盘写与零拷贝机制维持稳定吞吐，定位故障时优先核查消费延迟与副本同步状态。",
+  "",
+  "| 排查维度 | 典型症状 | 优先检查项 |",
+  "| :--- | :--- | :--- |",
+  "| 生产端 | 发送超时或丢消息 | `acks` 与重试次数配置 |",
+  "| 消费端 | 吞吐骤降或重复消费 | 分区再平衡与提交偏移量 |",
+  "",
+  "```markdown",
+  "## 要点",
+  "- 这是围栏代码块里的假要点标题，block-patcher 必须原样保留它",
+  "```",
+  "",
+  "自由正文末尾标记：KEEP_FREE_BODY_EXACT_BYTES_2026",
+].join("\n");
+
+export const INITIAL_KAFKA_CONCEPT_CONTENT = [
+  "---",
+  `spec_version: "${SPEC_VERSION}"`,
+  `id: "${INITIAL_KAFKA_CONCEPT_ID}"`,
+  "domain_ids:",
+  `  - "${DEFAULT_DOMAIN_ID}"`,
+  'name: "Apache Kafka"',
+  "aliases:",
+  '  - "Kafka"',
+  'summary: "基于顺序日志与分区消费组的高吞吐分布式消息系统，适合事件流与削峰填谷。"',
+  "tags:",
+  '  - "消息队列"',
+  'certification: "certified"',
+  "ontology_version: 1",
+  "properties:",
+  '  通信协议: "TCP"',
+  '  保留期: "7 天"',
+  "evidence: []",
+  "---",
+  "",
+  "# Apache Kafka",
+  "",
+  "## 要点",
+  "- 高吞吐依赖磁盘顺序写与零拷贝传输，而非全靠内存缓冲",
+  "- 消费者组并发上限受分区数约束，扩缩容会触发分区再平衡",
+  "",
+  INITIAL_KAFKA_FREE_BODY,
+  "",
+].join("\n");
+
+export const SAMPLE_NOTES: Readonly<Record<string, string>> = {
+  "notes/kafka.md": [
+    "# Kafka 实践笔记",
+    "",
+    "生产环境采用 [[Apache Kafka]] 搭配 [[死信队列]] 隔离消费失败的消息，同时通过 [[Kafka]] 别名验证已收录概念不会重复进入待确认。",
+    "",
+    "排查吞吐瓶颈时，需区分 Broker 顺序写压力与下游消费者处理耗时。",
+    "",
+    "```ts",
+    "// 围栏代码块里的假双链，remark AST 解析必须跳过",
+    'const ignored = "[[假代码块双链]]";',
+    "```",
+    "",
+  ].join("\n"),
+  "notes/redis.md": [
+    "# Redis 缓存实践",
+    "",
+    "高并发读写场景常用 [[Redis 缓存]] 配合 [[Apache Kafka]] 做异步削峰，并重点防范 [[缓存穿透]] 问题。",
+    "",
+    "本文顺带记录一个待忽略的候选词 [[测试噪音词]]，用于验证永久驳回与改文哈希变化后的重新提示。",
+    "",
+  ].join("\n"),
+  "notes/draft.md": [
+    "# 临时架构草稿",
+    "",
+    "这是一份短期草稿笔记，仅在此处提到 [[临时草稿概念]]，用于验证删除原始文档后概念保留且出处标为已移除。",
+    "",
+  ].join("\n"),
+};
+
+export interface IsolatedVault {
+  readonly dir: string;
+  readonly realDir: string;
+  readonly name: string;
+  cleanup: () => void;
+}
+
+export interface CreateVaultOptions {
+  readonly seedNotes?: boolean;
+  readonly seedInitialConcept?: boolean;
+  readonly seedExcludedNoise?: boolean;
+}
+
+const activeTempDirs = new Set<string>();
+const activeCleanups = new Set<() => Promise<void> | void>();
+
+let signalHandlersInstalled = false;
+
+function installProcessCleanupHandlers(): void {
+  if (signalHandlersInstalled) {
+    return;
+  }
+  signalHandlersInstalled = true;
+
+  const emergencyCleanup = (): void => {
+    for (const fn of [...activeCleanups]) {
+      try {
+        void fn();
+      } catch {
+        // best-effort on signal exit
+      }
+    }
+    for (const dir of [...activeTempDirs]) {
+      try {
+        fs.rmSync(dir, { recursive: true, force: true });
+      } catch {
+        // best-effort on signal exit
+      }
+    }
+  };
+
+  process.once("SIGINT", () => {
+    emergencyCleanup();
+    process.exit(130);
+  });
+  process.once("SIGTERM", () => {
+    emergencyCleanup();
+    process.exit(143);
+  });
+}
+
+export function writeTextFile(baseDir: string, relPath: string, content: string): string {
+  const fullPath = path.join(baseDir, relPath);
+  fs.mkdirSync(path.dirname(fullPath), { recursive: true });
+  fs.writeFileSync(fullPath, content, "utf8");
+  return fullPath;
+}
+
+export function sha256File(absPath: string): string {
+  const bytes = fs.readFileSync(absPath);
+  return `sha256:${crypto.createHash("sha256").update(bytes).digest("hex")}`;
+}
+
+export function snapshotFiles(
+  vaultDir: string,
+  relPaths: readonly string[],
+): Map<string, { sha256: string; bytes: Buffer }> {
+  const map = new Map<string, { sha256: string; bytes: Buffer }>();
+  for (const relPath of relPaths) {
+    const absPath = path.join(vaultDir, relPath);
+    const bytes = fs.readFileSync(absPath);
+    const sha256 = `sha256:${crypto.createHash("sha256").update(bytes).digest("hex")}`;
+    map.set(relPath, { sha256, bytes });
+  }
+  return map;
+}
+
+export function seedSampleNotes(vaultDir: string): void {
+  for (const [relPath, content] of Object.entries(SAMPLE_NOTES)) {
+    writeTextFile(vaultDir, relPath, content);
+  }
+}
+
+export function seedInitialConcept(vaultDir: string): void {
+  writeTextFile(vaultDir, INITIAL_KAFKA_NOTE_PATH, INITIAL_KAFKA_CONCEPT_CONTENT);
+}
+
+export function seedExcludedNoiseFiles(vaultDir: string): void {
+  writeTextFile(vaultDir, ".obsidian/workspace.md", "# Obsidian\n[[隐藏目录假概念]]\n");
+  writeTextFile(vaultDir, ".git/commit-notes.md", "# Git\n[[Git目录假概念]]\n");
+  writeTextFile(vaultDir, "ontology/readme.md", "# Ontology\n[[本体目录假概念]]\n");
+  writeTextFile(vaultDir, "notes/raw-log.txt", "非 markdown 文件 [[非MD假概念]]\n");
+}
+
+/**
+ * Creates an isolated temporary vault strictly under os.tmpdir().
+ * Never touches any real user note directory.
+ */
+export function createIsolatedVault(options: CreateVaultOptions = {}): IsolatedVault {
+  installProcessCleanupHandlers();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cheeses-e2e-"));
+  const realDir = fs.realpathSync(dir);
+  activeTempDirs.add(dir);
+
+  if (options.seedNotes) {
+    seedSampleNotes(dir);
+  }
+  if (options.seedInitialConcept) {
+    seedInitialConcept(dir);
+  }
+  if (options.seedExcludedNoise) {
+    seedExcludedNoiseFiles(dir);
+  }
+
+  let cleaned = false;
+  const cleanup = (): void => {
+    if (cleaned) {
+      return;
+    }
+    cleaned = true;
+    activeTempDirs.delete(dir);
+    fs.rmSync(dir, { recursive: true, force: true });
+  };
+
+  return {
+    dir,
+    realDir,
+    name: path.basename(realDir),
+    cleanup,
+  };
+}
+
+/**
+ * Dynamically allocates an ephemeral free TCP port on 127.0.0.1.
+ */
+export function allocateFreePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.unref();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const addr = server.address();
+      if (!addr || typeof addr === "string") {
+        server.close(() => reject(new Error("无法分配本地空闲端口")));
+        return;
+      }
+      const { port } = addr;
+      server.close((closeErr) => {
+        if (closeErr) {
+          reject(closeErr);
+        } else {
+          resolve(port);
+        }
+      });
+    });
+  });
+}
+
+async function killProcessTree(child: ChildProcess, timeoutMs = 4000): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) {
+    return;
+  }
+
+  const exitPromise = new Promise<void>((resolve) => {
+    child.once("exit", () => resolve());
+  });
+
+  const killGroupOrPid = (signal: NodeJS.Signals): void => {
+    if (child.pid === undefined) {
+      return;
+    }
+    try {
+      process.kill(-child.pid, signal);
+    } catch {
+      try {
+        child.kill(signal);
+      } catch {
+        // already dead
+      }
+    }
+  };
+
+  killGroupOrPid("SIGTERM");
+
+  const timedOut = await Promise.race([
+    exitPromise.then(() => false),
+    new Promise<boolean>((resolve) => setTimeout(() => resolve(true), timeoutMs)),
+  ]);
+
+  if (timedOut && child.exitCode === null && child.signalCode === null) {
+    killGroupOrPid("SIGKILL");
+    await Promise.race([exitPromise, new Promise<void>((resolve) => setTimeout(resolve, 1500))]);
+  }
+}
+
+function resolveBin(name: string, searchDirs: readonly string[]): string {
+  for (const base of searchDirs) {
+    const candidate = path.join(base, "node_modules", ".bin", name);
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return name;
+}
+
+async function waitForHttpReady(
+  url: string,
+  child: ChildProcess,
+  getLogs: () => string,
+  timeoutMs = 20_000,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  let lastErr = "未收到响应";
+
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      throw new Error(
+        `子进程在就绪前提前退出 (code=${String(child.exitCode)}, signal=${String(child.signalCode)})。\n输出日志:\n${getLogs()}`,
+      );
+    }
+
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(1500) });
+      if (res.ok) {
+        return;
+      }
+      lastErr = `HTTP ${res.status}`;
+    } catch (err) {
+      lastErr = err instanceof Error ? err.message : String(err);
+    }
+
+    await new Promise<void>((resolve) => setTimeout(resolve, 150));
+  }
+
+  throw new Error(
+    `等待 ${url} 就绪超时 (${timeoutMs}ms)，最后错误: ${lastErr}\n输出日志:\n${getLogs()}`,
+  );
+}
+
+export interface IsolatedServerHandle {
+  readonly port: number;
+  readonly baseUrl: string;
+  readonly vaultDir: string;
+  readonly child: ChildProcess;
+  getLogs: () => string;
+  stop: () => Promise<void>;
+}
+
+/**
+ * Spawns apps/server/src/index.ts in complete isolation against a temp vault and ephemeral port.
+ */
+export async function startIsolatedServer(options: {
+  readonly vaultDir: string;
+  readonly port?: number;
+  readonly readyTimeoutMs?: number;
+}): Promise<IsolatedServerHandle> {
+  installProcessCleanupHandlers();
+  if (!fs.existsSync(SERVER_ENTRY)) {
+    throw new Error(`后端入口文件不存在: ${SERVER_ENTRY}`);
+  }
+
+  const port = options.port ?? (await allocateFreePort());
+  const tsxBin = resolveBin("tsx", [REPO_ROOT, path.join(REPO_ROOT, "apps/server")]);
+
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    CHEESES_LIBRARY_DIR: options.vaultDir,
+    HOST: "127.0.0.1",
+    PORT: String(port),
+  };
+
+  const child = spawn(tsxBin, [SERVER_ENTRY], {
+    cwd: REPO_ROOT,
+    env,
+    detached: true,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+
+  const logChunks: string[] = [];
+  const appendLog = (prefix: string, data: Buffer): void => {
+    logChunks.push(`[${prefix}] ${data.toString("utf8")}`);
+    if (logChunks.length > 200) {
+      logChunks.shift();
+    }
+  };
+  child.stdout?.on("data", (buf: Buffer) => appendLog("server:out", buf));
+  child.stderr?.on("data", (buf: Buffer) => appendLog("server:err", buf));
+
+  const getLogs = (): string => logChunks.join("");
+
+  let stopped = false;
+  const stop = async (): Promise<void> => {
+    if (stopped) {
+      return;
+    }
+    stopped = true;
+    activeCleanups.delete(stop);
+    await killProcessTree(child);
+  };
+  activeCleanups.add(stop);
+
+  const baseUrl = `http://127.0.0.1:${port}`;
+  try {
+    await waitForHttpReady(
+      `${baseUrl}${API_PATHS.SYSTEM_STATUS}`,
+      child,
+      getLogs,
+      options.readyTimeoutMs ?? 20_000,
+    );
+  } catch (err) {
+    await stop();
+    throw err;
+  }
+
+  return {
+    port,
+    baseUrl,
+    vaultDir: options.vaultDir,
+    child,
+    getLogs,
+    stop,
+  };
+}
+
+/**
+ * Spawns apps/server/src/index.ts with arbitrary env overrides and waits for process exit.
+ * Used to verify fail-closed boot when CHEESES_LIBRARY_DIR is missing or invalid (AC-R7-02).
+ */
+export async function runServerExpectExit(
+  envOverrides: Record<string, string | undefined>,
+  timeoutMs = 10_000,
+): Promise<{
+  exitCode: number | null;
+  signal: NodeJS.Signals | null;
+  stdout: string;
+  stderr: string;
+}> {
+  if (!fs.existsSync(SERVER_ENTRY)) {
+    throw new Error(`后端入口文件不存在: ${SERVER_ENTRY}`);
+  }
+
+  const tsxBin = resolveBin("tsx", [REPO_ROOT, path.join(REPO_ROOT, "apps/server")]);
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  for (const [key, value] of Object.entries(envOverrides)) {
+    if (value === undefined) {
+      delete env[key];
+    } else {
+      env[key] = value;
+    }
+  }
+
+  const child = spawn(tsxBin, [SERVER_ENTRY], {
+    cwd: REPO_ROOT,
+    env,
+    detached: true,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+
+  let stdout = "";
+  let stderr = "";
+  child.stdout?.on("data", (buf: Buffer) => {
+    stdout += buf.toString("utf8");
+  });
+  child.stderr?.on("data", (buf: Buffer) => {
+    stderr += buf.toString("utf8");
+  });
+
+  const exited = await Promise.race([
+    new Promise<{ timedOut: false; exitCode: number | null; signal: NodeJS.Signals | null }>(
+      (resolve) => {
+        child.once("exit", (exitCode, signal) => resolve({ timedOut: false, exitCode, signal }));
+      },
+    ),
+    new Promise<{ timedOut: true }>((resolve) =>
+      setTimeout(() => resolve({ timedOut: true }), timeoutMs),
+    ),
+  ]);
+
+  if (exited.timedOut) {
+    await killProcessTree(child);
+    throw new Error(
+      `预期进程非零退出，但 ${timeoutMs}ms 后仍在运行。\nstdout: ${stdout}\nstderr: ${stderr}`,
+    );
+  }
+
+  return {
+    exitCode: exited.exitCode,
+    signal: exited.signal,
+    stdout,
+    stderr,
+  };
+}
+
+function startLocalGatewayProxy(options: {
+  readonly gatewayPort: number;
+  readonly apiPort: number;
+  readonly vitePort: number;
+}): Promise<http.Server> {
+  return new Promise((resolve, reject) => {
+    const server = http.createServer((req, res) => {
+      const reqUrl = req.url ?? "/";
+      const isApi = reqUrl === "/api" || reqUrl.startsWith("/api/") || reqUrl.startsWith("/api?");
+      const targetPort = isApi ? options.apiPort : options.vitePort;
+
+      const proxyReq = http.request(
+        {
+          hostname: "127.0.0.1",
+          port: targetPort,
+          path: reqUrl,
+          method: req.method,
+          headers: {
+            ...req.headers,
+            host: `127.0.0.1:${targetPort}`,
+          },
+        },
+        (proxyRes) => {
+          res.writeHead(proxyRes.statusCode ?? 502, proxyRes.headers);
+          proxyRes.pipe(res, { end: true });
+        },
+      );
+
+      proxyReq.on("error", (err) => {
+        if (!res.headersSent) {
+          res.writeHead(502, { "content-type": "text/plain; charset=utf-8" });
+        }
+        res.end(`E2E gateway proxy error: ${err.message}`);
+      });
+
+      req.pipe(proxyReq, { end: true });
+    });
+
+    server.once("error", reject);
+    server.listen(options.gatewayPort, "127.0.0.1", () => resolve(server));
+  });
+}
+
+export interface IsolatedFullStackHandle {
+  readonly vault: IsolatedVault;
+  readonly apiPort: number;
+  readonly vitePort: number;
+  readonly gatewayPort: number;
+  readonly apiBaseUrl: string;
+  readonly webBaseUrl: string;
+  readonly server: IsolatedServerHandle;
+  getViteLogs: () => string;
+  stop: () => Promise<void>;
+}
+
+/**
+ * Spins up an isolated temp vault + backend server (ephemeral apiPort) +
+ * Vite web dev server (ephemeral vitePort) + same-origin local gateway proxy (ephemeral gatewayPort)
+ * so /api/* always routes to the isolated backend regardless of Vite proxy defaults.
+ */
+export async function startIsolatedFullStack(
+  options: CreateVaultOptions = {},
+): Promise<IsolatedFullStackHandle> {
+  installProcessCleanupHandlers();
+  const vault = createIsolatedVault(options);
+
+  let server: IsolatedServerHandle | undefined;
+  let viteChild: ChildProcess | undefined;
+  let gatewayServer: http.Server | undefined;
+
+  try {
+    const [apiPort, vitePort, gatewayPort] = await Promise.all([
+      allocateFreePort(),
+      allocateFreePort(),
+      allocateFreePort(),
+    ]);
+
+    server = await startIsolatedServer({ vaultDir: vault.dir, port: apiPort });
+
+    const viteBin = resolveBin("vite", [WEB_DIR, REPO_ROOT]);
+    const viteLogs: string[] = [];
+    viteChild = spawn(
+      viteBin,
+      ["--host", "127.0.0.1", "--port", String(vitePort), "--strictPort"],
+      {
+        cwd: WEB_DIR,
+        env: {
+          ...process.env,
+          CHEESES_API_TARGET: `http://127.0.0.1:${apiPort}`,
+          VITE_API_TARGET: `http://127.0.0.1:${apiPort}`,
+        },
+        detached: true,
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+
+    const appendViteLog = (prefix: string, buf: Buffer): void => {
+      viteLogs.push(`[${prefix}] ${buf.toString("utf8")}`);
+      if (viteLogs.length > 200) {
+        viteLogs.shift();
+      }
+    };
+    viteChild.stdout?.on("data", (buf: Buffer) => appendViteLog("vite:out", buf));
+    viteChild.stderr?.on("data", (buf: Buffer) => appendViteLog("vite:err", buf));
+
+    const getViteLogs = (): string => viteLogs.join("");
+
+    await waitForHttpReady(`http://127.0.0.1:${vitePort}/`, viteChild, getViteLogs, 25_000);
+
+    gatewayServer = await startLocalGatewayProxy({ gatewayPort, apiPort, vitePort });
+
+    let stopped = false;
+    const stop = async (): Promise<void> => {
+      if (stopped) {
+        return;
+      }
+      stopped = true;
+      activeCleanups.delete(stop);
+
+      if (gatewayServer) {
+        gatewayServer.closeAllConnections?.();
+        await new Promise<void>((resolve) => gatewayServer?.close(() => resolve()));
+      }
+      if (viteChild) {
+        await killProcessTree(viteChild);
+      }
+      if (server) {
+        await server.stop();
+      }
+      vault.cleanup();
+    };
+    activeCleanups.add(stop);
+
+    return {
+      vault,
+      apiPort,
+      vitePort,
+      gatewayPort,
+      apiBaseUrl: `http://127.0.0.1:${apiPort}`,
+      webBaseUrl: `http://127.0.0.1:${gatewayPort}`,
+      server,
+      getViteLogs,
+      stop,
+    };
+  } catch (err) {
+    if (gatewayServer) {
+      await new Promise<void>((resolve) => gatewayServer?.close(() => resolve()));
+    }
+    if (viteChild) {
+      await killProcessTree(viteChild);
+    }
+    if (server) {
+      await server.stop();
+    }
+    vault.cleanup();
+    throw err;
+  }
+}
+
+/**
+ * Red-team assertion: API responses MUST NEVER leak host temporary or absolute vault paths
+ * (docs/04 §三, docs/03 §7.1.2).
+ */
+export function assertNoPathLeakage(
+  payload: unknown,
+  vault: Pick<IsolatedVault, "dir" | "realDir">,
+  context: string,
+): void {
+  const serialized = typeof payload === "string" ? payload : JSON.stringify(payload);
+  const forbiddenSubstrings = Array.from(
+    new Set([vault.dir, vault.realDir, "/var/folders", "/private/var/folders", "/tmp/"]),
+  ).filter((s) => s.length > 0);
+
+  for (const needle of forbiddenSubstrings) {
+    if (serialized.includes(needle)) {
+      throw new Error(
+        `[路径泄露红线失败] ${context} 响应体泄露了绝对路径片段 "${needle}"。\n响应摘要: ${serialized.slice(0, 500)}`,
+      );
+    }
+  }
+}

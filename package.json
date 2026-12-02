@@ -17,7 +17,7 @@
     "lint:fix": "biome check --write .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test"
+    "test:e2e": "tsx tests/e2e/api-e2e.ts && playwright test --config tests/e2e/playwright.config.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",

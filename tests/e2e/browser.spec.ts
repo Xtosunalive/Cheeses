@@ -1,0 +1,331 @@
+import fs from "node:fs";
+import path from "node:path";
+import { type Locator, type Page, expect, test } from "@playwright/test";
+import {
+  INITIAL_KAFKA_NOTE_PATH,
+  type IsolatedFullStackHandle,
+  assertNoPathLeakage,
+  seedExcludedNoiseFiles,
+  seedInitialConcept,
+  seedSampleNotes,
+  startIsolatedFullStack,
+} from "./fixtures.js";
+
+function navContainer(page: Page): Locator {
+  return page.getByRole("navigation", { name: "主导航" });
+}
+
+async function navigateToView(page: Page, viewName: "概念库" | "图谱" | "文档库"): Promise<void> {
+  const nav = navContainer(page);
+  await nav.hover();
+  const candidate = nav.getByRole("button", { name: viewName }).first();
+  await expect(candidate).toBeVisible();
+  await candidate.click();
+  await page.mouse.move(640, 120);
+}
+
+function summaryInput(page: Page): Locator {
+  return page.getByLabel(/简介/).or(page.getByPlaceholder(/简介/)).first();
+}
+
+async function fillFirstKeyPoint(page: Page, value: string): Promise<void> {
+  const pointField = page.getByLabel(/要点/).or(page.getByPlaceholder(/要点/)).first();
+
+  if ((await pointField.count()) === 0) {
+    const addPointBtn = page.getByRole("button", { name: /\+?\s*(添加)?要点/ }).first();
+    await expect(addPointBtn).toBeVisible();
+    await addPointBtn.click();
+  }
+
+  await expect(pointField).toBeVisible();
+  await pointField.fill(value);
+}
+
+async function clickTopBarScan(page: Page): Promise<void> {
+  const scanBtn = page.getByRole("button", { name: /扫描目录/ }).first();
+  await expect(scanBtn).toBeVisible();
+  await scanBtn.click();
+}
+
+test.describe("cheeses 0.1 浏览器级红队 E2E（隔离临时库 + 动态空闲端口）", () => {
+  test("1. 空库双引导与 0.1 三视图外壳边界（无 0.2 偷跑入口）", async ({ page }) => {
+    const stack: IsolatedFullStackHandle = await startIsolatedFullStack({
+      seedNotes: false,
+      seedInitialConcept: false,
+      seedExcludedNoise: false,
+    });
+
+    try {
+      await page.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
+
+      // Top bar global actions
+      await expect(page.getByRole("button", { name: /扫描目录/ })).toBeVisible();
+      await expect(page.getByRole("button", { name: /重建索引/ })).toBeVisible();
+
+      // 0.1 NavRail has strictly 3 views: 概念库 / 图谱 / 文档库 (hover expands 48px rail to reveal labels)
+      const nav = navContainer(page);
+      await nav.hover();
+      await expect(nav.getByRole("button", { name: "概念库" })).toBeVisible();
+      await expect(nav.getByRole("button", { name: "图谱" })).toBeVisible();
+      await expect(nav.getByRole("button", { name: "文档库" })).toBeVisible();
+      await expect(nav.getByText("概念库")).toBeVisible();
+      await expect(nav.getByText("图谱")).toBeVisible();
+      await expect(nav.getByText("文档库")).toBeVisible();
+
+      // 0.2 views MUST NOT appear in 0.1
+      await expect(page.getByRole("button", { name: /筛选与规则/ })).toHaveCount(0);
+      await expect(page.getByRole("link", { name: /筛选与规则/ })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: /^设置$/ })).toHaveCount(0);
+      await expect(page.getByRole("link", { name: /^设置$/ })).toHaveCount(0);
+
+      // Empty vault dual guidance (AC-R7-01 / docs/05 §2.0)
+      const importAction = page
+        .getByRole("button", { name: /导入.*笔记/ })
+        .or(page.getByText(/导入.*笔记/))
+        .first();
+      const createAction = page
+        .getByRole("button", { name: /新建概念/ })
+        .or(page.getByText(/手动新建概念/))
+        .first();
+      await expect(importAction).toBeVisible();
+      await expect(createAction).toBeVisible();
+
+      // Zero host path leakage in rendered DOM
+      const bodyText = await page.locator("body").innerText();
+      assertNoPathLeakage(bodyText, stack.vault, "空库首页 DOM");
+    } finally {
+      await stack.stop();
+    }
+  });
+
+  test("2. 黄金闭环：空库放笔记扫描 → 文档库高亮双链 → 概念库 pending/certified 按钮严格互斥 → 确认落盘/忽略 → 图谱浮卡直显简介与要点 → 改文源漂移与更新基线", async ({
+    page,
+  }) => {
+    const stack: IsolatedFullStackHandle = await startIsolatedFullStack({
+      seedNotes: false,
+      seedInitialConcept: false,
+      seedExcludedNoise: false,
+    });
+
+    try {
+      // Open empty vault first to verify real empty -> seeded transition
+      await page.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
+      await expect(page.getByRole("button", { name: /导入.*笔记/ }).first()).toBeVisible();
+
+      // Drop 3 pure MD notes + existing concept + excluded noise into isolated vault
+      seedSampleNotes(stack.vault.dir);
+      seedInitialConcept(stack.vault.dir);
+      seedExcludedNoiseFiles(stack.vault.dir);
+
+      // Step 1: Click top bar "扫描目录"
+      await clickTopBarScan(page);
+
+      // Step 2: Switch to "文档库" and verify 3 synced notes + wikilink preview
+      await navigateToView(page, "文档库");
+      await expect(page.getByText(/kafka\.md/).first()).toBeVisible();
+      await expect(page.getByText(/redis\.md/).first()).toBeVisible();
+      await expect(page.getByText(/draft\.md/).first()).toBeVisible();
+      await expect(page.getByText("Apache-Kafka.md")).toHaveCount(0);
+
+      // Open notes/kafka.md detail preview and check highlighted wikilinks
+      await page
+        .getByText(/kafka\.md/)
+        .first()
+        .click();
+      await expect(page.getByText(/已同步/).first()).toBeVisible();
+      await expect(page.getByText(/死信队列/).first()).toBeVisible();
+      await expect(page.getByText(/Apache Kafka/).first()).toBeVisible();
+
+      // Step 3: Switch to "概念库" -> "待确认" tab -> open "死信队列" (State A: pending)
+      await navigateToView(page, "概念库");
+      const pendingTab = page
+        .getByRole("tab", { name: /待确认/ })
+        .or(page.getByRole("button", { name: /待确认/ }))
+        .first();
+      await expect(pendingTab).toBeVisible();
+      await pendingTab.click();
+
+      await expect(page.getByText("死信队列").first()).toBeVisible();
+      await expect(page.getByText("假代码块双链")).toHaveCount(0);
+      await page.getByText("死信队列").first().click();
+
+      // Strict button mutual exclusion for pending state (State A):
+      // MUST show "确认并落盘" and "忽略", MUST HIDE "保存"
+      const confirmBtn = page.getByRole("button", { name: /确认并落盘/ });
+      const rejectBtn = page.getByRole("button", { name: /^忽略$/ });
+      const saveBtn = page.getByRole("button", { name: /^保存$/ });
+
+      await expect(confirmBtn).toBeVisible();
+      await expect(rejectBtn).toBeVisible();
+      await expect(saveBtn).toHaveCount(0);
+
+      // Fill summary + key point -> confirm & persist to concepts/
+      const dlqSummary = "消费失败且超过重试上限后转入的隔离存储队列，避免阻塞主分区消费。";
+      const dlqKeyPoint = "重试达上限后自动路由至独立死信主题便于排障与重放";
+
+      await expect(summaryInput(page)).toBeVisible();
+      await summaryInput(page).fill(dlqSummary);
+      await fillFirstKeyPoint(page, dlqKeyPoint);
+      await confirmBtn.click();
+
+      // Ensure we are inspecting the certified detail view (State B) of 死信队列
+      // Whether UI stays on detail or returns to list, verify certified State B strictly
+      await expect(saveBtn.or(page.getByText("已确认").first()).first()).toBeVisible();
+      if ((await saveBtn.count()) === 0) {
+        const certifiedTab = page
+          .getByRole("tab", { name: /已确认/ })
+          .or(page.getByRole("button", { name: /已确认/ }))
+          .first();
+        await certifiedTab.click();
+        await page.getByText("死信队列").first().click();
+      }
+
+      // Strict button mutual exclusion for certified state (State B):
+      // MUST show "保存", MUST HIDE "确认并落盘", "忽略", and MUST NOT have "删除概念"
+      await expect(saveBtn).toBeVisible();
+      await expect(confirmBtn).toHaveCount(0);
+      await expect(rejectBtn).toHaveCount(0);
+      await expect(page.getByRole("button", { name: /删除概念/ })).toHaveCount(0);
+
+      // Also reject "测试噪音词" from pending list
+      await navigateToView(page, "概念库");
+      await pendingTab.click();
+      await expect(page.getByText("测试噪音词").first()).toBeVisible();
+      await page.getByText("测试噪音词").first().click();
+      await expect(page.getByRole("button", { name: /^忽略$/ })).toBeVisible();
+      await page.getByRole("button", { name: /^忽略$/ }).click();
+      await expect(page.getByText("测试噪音词")).toHaveCount(0);
+
+      // Step 4: Switch to "图谱" -> select "死信队列" as center -> click node -> verify ActiveExpansionCard shows summary & key_point directly
+      await navigateToView(page, "图谱");
+      const centerSelect = page.getByTestId("graph-center-select");
+      await expect(centerSelect).toBeVisible();
+      await centerSelect.selectOption({ label: "死信队列" });
+      const dlqGraphNode = page
+        .locator("svg")
+        .getByText("死信队列", { exact: true })
+        .or(page.getByRole("button", { name: /死信队列/ }))
+        .first();
+      await expect(dlqGraphNode).toBeVisible();
+      await dlqGraphNode.click();
+
+      await expect(page.getByText(dlqSummary)).toBeVisible();
+      await expect(page.getByText(dlqKeyPoint)).toBeVisible();
+
+      // Step 5: Modify notes/kafka.md on disk -> click "扫描目录" -> verify drift -> "已核对，更新基线" -> rescan clean
+      const kafkaAbsPath = path.join(stack.vault.dir, "notes/kafka.md");
+      fs.appendFileSync(kafkaAbsPath, "\n浏览器 E2E 源漂移验证追加段落。\n", "utf8");
+      await clickTopBarScan(page);
+
+      await navigateToView(page, "文档库");
+      const driftedFilter = page
+        .getByLabel(/仅看有改动/)
+        .or(page.getByRole("checkbox", { name: /仅看有改动/ }))
+        .or(page.getByText(/仅看有改动/))
+        .first();
+      await expect(driftedFilter).toBeVisible();
+      await driftedFilter.click();
+
+      await expect(page.getByText(/原文有改动/).first()).toBeVisible();
+      await expect(page.getByText(/kafka\.md/).first()).toBeVisible();
+      await page
+        .getByText(/kafka\.md/)
+        .first()
+        .click();
+
+      const ackBtn = page.getByRole("button", { name: /已核对，更新基线/ });
+      await expect(ackBtn).toBeVisible();
+      await ackBtn.click();
+
+      await expect(page.getByText(/已同步/).first()).toBeVisible();
+
+      // Re-scan should NOT re-flag kafka.md as drifted
+      await clickTopBarScan(page);
+      await expect(page.getByRole("button", { name: /已核对，更新基线/ })).toHaveCount(0);
+
+      // Red-team UI visual/copy hygiene audit (docs/05 §7.2):
+      // Zero path leakage, zero forbidden internal jargon, zero middle-dot separator
+      const visibleText = await page.locator("body").innerText();
+      assertNoPathLeakage(visibleText, stack.vault, "工作台主界面 DOM");
+      expect(visibleText).not.toContain("decisions.yaml");
+      expect(visibleText).not.toContain("ReadModel");
+      expect(visibleText).not.toContain("VAL-05");
+      expect(visibleText).not.toContain("·");
+    } finally {
+      await stack.stop();
+    }
+  });
+
+  test("3. 剧本 5 浏览器核验：损坏 YAML 格式异常隔离定位与并发手改 409 硬拦截弹窗", async ({
+    page,
+  }) => {
+    const stack: IsolatedFullStackHandle = await startIsolatedFullStack({
+      seedNotes: true,
+      seedInitialConcept: true,
+      seedExcludedNoise: false,
+    });
+
+    try {
+      await page.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
+      await clickTopBarScan(page);
+
+      // Part A: Inject duplicate YAML key in concepts/Apache-Kafka.md -> scan -> check "格式异常"
+      const kafkaConceptAbs = path.join(stack.vault.dir, INITIAL_KAFKA_NOTE_PATH);
+      const validBackup = fs.readFileSync(kafkaConceptAbs, "utf8");
+      const lines = validBackup.split("\n");
+      const summaryIdx = lines.findIndex((l) => l.startsWith("summary:"));
+      const injectedLine = summaryIdx + 2;
+      const corrupted = [
+        ...lines.slice(0, summaryIdx + 1),
+        'summary: "浏览器 E2E 故意注入的重复键"',
+        ...lines.slice(summaryIdx + 1),
+      ].join("\n");
+      fs.writeFileSync(kafkaConceptAbs, corrupted, "utf8");
+
+      await clickTopBarScan(page);
+      await navigateToView(page, "概念库");
+      const invalidTab = page
+        .getByRole("tab", { name: /格式异常/ })
+        .or(page.getByRole("button", { name: /格式异常/ }))
+        .first();
+      await expect(invalidTab).toBeVisible();
+      await invalidTab.click();
+
+      await expect(page.getByText(/Apache-Kafka\.md/).first()).toBeVisible();
+      await expect(page.getByText(new RegExp(String(injectedLine))).first()).toBeVisible();
+
+      // Restore valid concept page & re-scan
+      fs.writeFileSync(kafkaConceptAbs, validBackup, "utf8");
+      await clickTopBarScan(page);
+
+      // Part B: Open certified Apache Kafka, edit on disk concurrently, click "保存" -> 409 dialog & zero overwrite
+      const certifiedTab = page
+        .getByRole("tab", { name: /已确认/ })
+        .or(page.getByRole("button", { name: /已确认/ }))
+        .first();
+      await certifiedTab.click();
+      await page.getByText("Apache Kafka").first().click();
+      await expect(page.getByRole("button", { name: /^保存$/ })).toBeVisible();
+
+      const manualLine = "\nObsidian 并发手改保护标记：BROWSER_409_KEEP_ME\n";
+      fs.appendFileSync(kafkaConceptAbs, manualLine, "utf8");
+      const diskBytesBeforeSave = fs.readFileSync(kafkaConceptAbs);
+
+      await summaryInput(page).fill("浏览器端未察觉磁盘并发修改而提交的简介。");
+      await page.getByRole("button", { name: /^保存$/ }).click();
+
+      // Must present 409 conflict interception modal/prompt with reload option
+      const reloadDiskAction = page
+        .getByRole("button", { name: /重新加载磁盘最新/ })
+        .or(page.getByText(/重新加载磁盘最新/))
+        .first();
+      await expect(reloadDiskAction).toBeVisible();
+
+      // Verify zero bytes of manual edit on disk were overwritten
+      const diskBytesAfterSave = fs.readFileSync(kafkaConceptAbs);
+      expect(Buffer.compare(diskBytesAfterSave, diskBytesBeforeSave)).toBe(0);
+    } finally {
+      await stack.stop();
+    }
+  });
+});
