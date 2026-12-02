@@ -35,7 +35,13 @@ type DocumentConceptDrawerTarget =
       name: string;
       lineNo: number | null;
     }
-  | { kind: "create"; selectedText: string; lineNo: number; excerpt: string };
+  | {
+      kind: "create";
+      selectedText: string;
+      lineNo: number;
+      excerpt: string;
+      existingConflictName?: string;
+    };
 
 function parseLocatorLine(locator?: string | null): number | null {
   if (!locator) return null;
@@ -631,13 +637,14 @@ export function DocumentDetailView({
               activeEntityKey={activeEntityKey}
               focusedLine={focusedLine}
               onSelectConcept={handleSelectConceptEntity}
-              onCreateFromSelection={({ text, lineNo, excerpt }) => {
+              onCreateFromSelection={({ text, lineNo, excerpt, existingConflictName }) => {
                 setActiveEntityKey(null);
                 setDrawerTarget({
                   kind: "create",
                   selectedText: text,
                   lineNo,
                   excerpt,
+                  existingConflictName,
                 });
               }}
               onInspectExistingFromSelection={(conceptId, lineNo) => {
@@ -728,8 +735,9 @@ export function DocumentDetailView({
         <div data-testid="doc-concept-drawer">
           {drawerTarget?.kind === "create" ? (
             <QuickCreateConceptForm
-              key={`${drawerTarget.selectedText}-${drawerTarget.lineNo}`}
+              key={`${drawerTarget.selectedText}-${drawerTarget.lineNo}-${drawerTarget.existingConflictName ?? ""}`}
               initialName={drawerTarget.selectedText}
+              existingConflictName={drawerTarget.existingConflictName}
               documentId={doc.id}
               relativePath={doc.relative_path}
               contentHash={doc.content_hash}

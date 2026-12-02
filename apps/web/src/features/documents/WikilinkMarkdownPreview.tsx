@@ -32,12 +32,22 @@ export interface TextSelectionCreatePayload {
   text: string;
   lineNo: number;
   excerpt: string;
+  existingConflictName?: string;
 }
 
 function extractWikilinkTarget(rawInner: string): string {
   const withoutAlias = rawInner.split("|")[0] ?? rawInner;
   const withoutHeading = withoutAlias.split("#")[0] ?? withoutAlias;
   return withoutHeading.trim();
+}
+
+function normalizeSelectedTerm(raw: string): string {
+  const trimmed = raw.trim();
+  const fullWikilink = /^\[\[([^[\]\r\n]+?)\]\]$/.exec(trimmed);
+  if (fullWikilink?.[1]) {
+    return extractWikilinkTarget(fullWikilink[1]);
+  }
+  return trimmed.replace(/^\[+/, "").replace(/\]+$/, "").trim();
 }
 
 function escapeRegExp(str: string): string {
@@ -169,21 +179,18 @@ export function WikilinkMarkdownPreview({
       return;
     }
 
-    const selectedText = sel.toString().trim();
-    if (
-      selectedText.length < 1 ||
-      selectedText.length > 40 ||
-      /[\r\n]/.test(selectedText) ||
-      selectedText.includes("[[") ||
-      selectedText.includes("]]")
-    ) {
+    const rawSelected = sel.toString().trim();
+    if (!rawSelected || /[\r\n]/.test(rawSelected)) {
       setSelectionAnchor(null);
       return;
     }
 
+    const selectedText = normalizeSelectedTerm(rawSelected);
     if (
-      findEnclosingElement(sel.anchorNode, '[data-testid="wikilink-highlight"]') ||
-      findEnclosingElement(sel.focusNode, '[data-testid="wikilink-highlight"]')
+      selectedText.length < 1 ||
+      selectedText.length > 40 ||
+      selectedText.includes("[[") ||
+      selectedText.includes("]]")
     ) {
       setSelectionAnchor(null);
       return;
@@ -261,12 +268,18 @@ export function WikilinkMarkdownPreview({
         isActive,
         colorIndex,
         node: (
-          <button
+          // biome-ignore lint/a11y/useKeyWithClickEvents: keyboard access lives in SidePanel concept rows; focusable button/tabindex breaks native drag-to-select inside inline highlights in Chromium
+          <span
             key={key}
-            type="button"
-            onClick={() => onSelectConcept(info.entityKey, lineNo)}
-            title={`${info.name}（点击高亮全文位置并查看概念卡）`}
-            className="inline-flex items-center rounded-[4px] px-1.5 py-0 font-medium transition-all duration-150 cursor-pointer align-baseline"
+            onClick={() => {
+              const sel = window.getSelection();
+              if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) {
+                return;
+              }
+              onSelectConcept(info.entityKey, lineNo);
+            }}
+            title={`${info.name}（点击高亮查看要点；划选可复用或另建概念）`}
+            className="inline rounded-[4px] px-1.5 py-0 font-medium transition-all duration-150 cursor-pointer align-baseline select-text"
             style={commonStyle}
             data-testid="wikilink-highlight"
             data-match-source={matchSource}
@@ -275,7 +288,7 @@ export function WikilinkMarkdownPreview({
             data-active={isActive ? "true" : undefined}
           >
             {label}
-          </button>
+          </span>
         ),
       };
     }
@@ -286,7 +299,7 @@ export function WikilinkMarkdownPreview({
       node: (
         <span
           key={key}
-          className="inline-block rounded-[4px] px-1.5 py-0 font-medium transition-opacity duration-150"
+          className="inline rounded-[4px] px-1.5 py-0 font-medium transition-opacity duration-150 select-text"
           style={commonStyle}
           data-testid="wikilink-highlight"
           data-match-source={matchSource}

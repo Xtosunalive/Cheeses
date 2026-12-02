@@ -17,6 +17,7 @@ import { useState } from "react";
 
 export interface QuickCreateConceptFormProps {
   initialName: string;
+  existingConflictName?: string;
   documentId: string;
   relativePath: string;
   contentHash: string;
@@ -29,6 +30,7 @@ export interface QuickCreateConceptFormProps {
 
 export function QuickCreateConceptForm({
   initialName,
+  existingConflictName,
   documentId,
   relativePath,
   contentHash,
@@ -115,6 +117,15 @@ export function QuickCreateConceptForm({
               onChange={(e) => setName(e.target.value)}
               data-testid="quick-create-name-input"
             />
+            {existingConflictName ? (
+              <p
+                className="t-12 text-[var(--text-muted)] m-0"
+                data-testid="quick-create-disambiguation-hint"
+              >
+                已有同名概念「{existingConflictName}」，建议补充区分后缀（例如「
+                {existingConflictName}（领域或视角）」）。
+              </p>
+            ) : null}
           </div>
 
           <SummaryField value={summary} onChange={setSummary} testId="quick-create-summary-input" />

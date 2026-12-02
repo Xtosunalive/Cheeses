@@ -152,7 +152,7 @@ export function SelectionToolbar({
 
   // Side-aligned placement (right side by default, flips to left side if right space is insufficient)
   // Avoids occupying the top-of-selection slot commonly used by desktop AI assistants (PopClip / Doubao / etc.)
-  const estimatedWidth = linkPanelOpen ? 340 : matchedExisting ? 330 : 284;
+  const estimatedWidth = linkPanelOpen ? 340 : matchedExisting ? 360 : 284;
   const estimatedHeight = linkPanelOpen ? 230 : 44;
   const horizontalGap = 12;
 
@@ -188,11 +188,12 @@ export function SelectionToolbar({
     }
   };
 
-  const openCreateDrawer = () => {
+  const openCreateDrawer = (existingConflictName?: string) => {
     const payload: TextSelectionCreatePayload = {
       text: anchor.text,
       lineNo: anchor.lineNo,
       excerpt: anchor.excerpt,
+      ...(existingConflictName ? { existingConflictName } : {}),
     };
     window.getSelection()?.removeAllRanges();
     onClose();
@@ -321,7 +322,7 @@ export function SelectionToolbar({
                       <PlusOutlined />
                     </span>
                   }
-                  onClick={openCreateDrawer}
+                  onClick={() => openCreateDrawer(matchedExisting.name)}
                   data-testid="selection-create-disambiguated-btn"
                 >
                   另建
@@ -338,7 +339,7 @@ export function SelectionToolbar({
                     <PlusOutlined />
                   </span>
                 }
-                onClick={openCreateDrawer}
+                onClick={() => openCreateDrawer()}
                 data-testid="selection-create-concept-btn"
               >
                 新建概念

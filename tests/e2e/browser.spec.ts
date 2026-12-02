@@ -303,7 +303,63 @@ test.describe("cheeses 0.1 浏览器级红队 E2E（隔离临时库 + 动态空�
         }),
       ).toBeVisible();
       await page.locator(".ant-drawer-close").click();
+      await expect(page.getByTestId("doc-concept-drawer")).toHaveCount(0);
       await expect(docSidePanel.getByText("顺序写压力")).toBeVisible();
+      await page.waitForTimeout(250); // let SinglePageView right-inset transition settle before reading boundingBox
+
+      // Part C (0.1.11): Real mouse drag-selection directly across BOTH an evidence-highlighted pill ("顺序写压力")
+      // and a wikilink-highlighted pill ("[[Apache Kafka]]") MUST select text, pop up toolbar with 查看 / 关联此句 / 另建,
+      // and clicking "另建" opens QuickCreateConceptForm with disambiguation guidance!
+      const highlightedPill = preview
+        .locator('[data-testid="wikilink-highlight"][data-match-source="evidence"]', {
+          hasText: "顺序写压力",
+        })
+        .first();
+      const pillBox = await highlightedPill.boundingBox();
+      expect(pillBox).not.toBeNull();
+      await page.mouse.move(pillBox!.x + 3, pillBox!.y + pillBox!.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(pillBox!.x + pillBox!.width - 3, pillBox!.y + pillBox!.height / 2, {
+        steps: 8,
+      });
+      await page.mouse.up();
+
+      await expect(floatingToolbar).toBeVisible();
+      await expect(page.getByTestId("selection-inspect-existing-btn")).toContainText("顺序写压力");
+      await expect(page.getByTestId("selection-quick-link-existing-btn")).toBeVisible();
+      await expect(page.getByTestId("selection-create-disambiguated-btn")).toBeVisible();
+
+      await page.getByTestId("selection-create-disambiguated-btn").click();
+      await expect(page.getByTestId("quick-create-concept-form")).toBeVisible();
+      await expect(page.getByTestId("quick-create-name-input")).toHaveValue("顺序写压力");
+      await expect(page.getByTestId("quick-create-disambiguation-hint")).toContainText(
+        "顺序写压力",
+      );
+      await page.locator(".ant-drawer-close").click();
+      await expect(page.getByTestId("doc-concept-drawer")).toHaveCount(0);
+      await page.waitForTimeout(250);
+
+      // Also verify real mouse drag directly across a [[Apache Kafka]] wikilink pill!
+      const kafkaPill = preview
+        .locator('[data-testid="wikilink-highlight"][data-match-source="wikilink"]', {
+          hasText: "[[Apache Kafka]]",
+        })
+        .first();
+      const kafkaBox = await kafkaPill.boundingBox();
+      expect(kafkaBox).not.toBeNull();
+      await page.mouse.move(kafkaBox!.x + 3, kafkaBox!.y + kafkaBox!.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(kafkaBox!.x + kafkaBox!.width - 3, kafkaBox!.y + kafkaBox!.height / 2, {
+        steps: 8,
+      });
+      await page.mouse.up();
+      await expect(floatingToolbar).toBeVisible();
+      await expect(page.getByTestId("selection-inspect-existing-btn")).toContainText(
+        "Apache Kafka",
+      );
+      await expect(page.getByTestId("selection-create-disambiguated-btn")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(floatingToolbar).toHaveCount(0);
 
       // Step 3 (0.1.4): Click "去确认" on "死信队列" in Document SidePanel -> opens non-blocking right Drawer
       // so the user can reference the highlighted source line on the left while confirming & polishing on the right!
