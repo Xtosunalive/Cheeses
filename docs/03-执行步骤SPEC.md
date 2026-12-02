@@ -687,7 +687,7 @@ evidence:
 | :--- | :--- | :---: |
 | **M4：持久化索引与全文检索** | `SqliteFtsReadModelStore`（`drizzle-orm` + `better-sqlite3` + FTS5 + 反向唤醒旧文档），原地替换 `MemoryReadModelStore` | M3 |
 | **M5：实时监听、自动 Git 与多文件回滚** | `chokidar` 目录监听与改名追踪、`simple-git` 异步防风暴提交与版本回退 UI、多文件 `.tmp` 事务回滚与 `audit.jsonl`、`jsdiff` 双栏冲突合并器 | M4 |
-| **M6：自动规则、5 入口与 `Sigma.js v3` 双层图谱** | 左轨亮出「筛选与规则（`Rule`）」与「设置（多域/标签色板/规则/监听/版本）」；图谱画布原地换 `Sigma.js v3 + d3-force` + BFS 影响分析；`partial / retired` 细分态 | M5 |
+| **M6：自动规则、5 入口与 `Sigma.js v3` 双层图谱** | 左轨亮出「筛选与规则（`Rule`）」与「设置（多域/标签色板/规则/监听/版本）」；图谱画布原地换 `Sigma.js v3 + d3-force` + BFS 影响分析；`partial / retired` 细分态；**同域别名冲突拦截与概念合并流（`retired + replaced_by` 自动汇总别名与证据）** | M5 |
 | **M7：大规模性能与工程哨兵收口** | 1,000 篇性能压测（漂移 `≤ 2s`、重建 `≤ 30s`）；按需启用 `knip / doppel-ts / jscpd / dependency-cruiser` | M6 |
 
 ---

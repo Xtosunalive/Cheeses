@@ -9,7 +9,7 @@
 2. **目录隔离与纯内存读模型**：扫描严格排除 `concepts/`、`ontology/` 与隐藏目录；原始文档只读不复制；`0.1` 派生索引采用纯内存 `ReadModelStore`，人工驳回指纹落盘 `ontology/decisions.yaml`。
 3. **SSOT 与防覆盖双防线**：上下位唯一存 `relations.yaml`（`BROADER`）；证据唯一内嵌对象 `evidence[]`；保存概念禁传自由正文，`block-patcher` 只替换 `## 要点` 块且先验 `file_sha256`（失配报 `409`）。
 4. **0.1 轻量化红线**：零 AI SDK、零外网请求、零 SQLite / chokidar / simple-git / Sigma 提前引入；未上线零兼容层。
-5. **前端空间与视觉纪律**：全站仅 3 视图（概念库 / 图谱 / 文档库），壳组件复用 `components/shell/` 6 基元，按钮按 `pending / certified` 严格互斥，遵循 Radix 12 阶、12/13/16px、0.5px 边框、0 中点、0 左侧彩条。
+5. **前端空间与视觉纪律**：全站仅 3 视图（概念库 / 图谱 / 文档库），`components/shell/` 复用 6 个空间布局基元 + 2 个壳层状态组件（共 8 文件），按钮按 `pending / certified` 严格互斥，遵循 Radix 12 阶、12/13/16px、0.5px 边框、0 中点、0 左侧彩条。
 6. **脱敏与真机验收**：测试强制钉入 `os.tmpdir()`，零绝对路径/真实笔记泄漏；前端与 E2E 交付须启动隔离实例真机截图核验并列出未验项。
 
 ## 3. 提交前必跑
