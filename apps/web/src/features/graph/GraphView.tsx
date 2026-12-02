@@ -1,0 +1,243 @@
+import {
+  ActiveExpansionCard,
+  type GraphExpansionTarget,
+} from "@/components/shell/ActiveExpansionCard";
+import { Button } from "@/components/ui/Button";
+import { Select } from "@/components/ui/Field";
+import { apiClient } from "@/lib/api-client";
+import { queryKeys } from "@/lib/query-keys";
+import { RELATION_TYPES, RELATION_TYPE_DISPLAY_NAMES, type RelationType } from "@cheeses/shared";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { GraphCanvas } from "./GraphCanvas";
+
+export interface GraphViewProps {
+  centerId?: string;
+  relationType?: RelationType;
+  libraryName: string;
+  onUpdateGraphRoute: (params: { centerId?: string; relationType?: RelationType }) => void;
+  onOpenConcept: (conceptId: string) => void;
+  onGoToConcepts: () => void;
+}
+
+export function GraphView({
+  centerId,
+  relationType,
+  libraryName,
+  onUpdateGraphRoute,
+  onOpenConcept,
+  onGoToConcepts,
+}: GraphViewProps) {
+  const [selection, setSelection] = useState<
+    { kind: "node"; id: string } | { kind: "edge"; id: string } | null
+  >(null);
+
+  const certifiedListQuery = useQuery({
+    queryKey: queryKeys.concepts({ status: "certified" }),
+    queryFn: () => apiClient.listConcepts({ status: "certified" }),
+  });
+
+  const certifiedOptions = useMemo(() => {
+    return (certifiedListQuery.data?.items ?? []).filter(
+      (item) => item.certification === "certified" && item.format_status === "valid",
+    );
+  }, [certifiedListQuery.data]);
+
+  const effectiveCenterId = centerId ?? certifiedOptions[0]?.id;
+
+  const graphQuery = useQuery({
+    queryKey: queryKeys.graph({
+      center_id: effectiveCenterId,
+      relation_type: relationType,
+    }),
+    queryFn: () =>
+      apiClient.getGraph({
+        center_id: effectiveCenterId,
+        relation_type: relationType,
+      }),
+    enabled: Boolean(effectiveCenterId) || !certifiedListQuery.isLoading,
+  });
+
+  const nodes = graphQuery.data?.nodes ?? [];
+  const edges = graphQuery.data?.edges ?? [];
+  const resolvedCenterId = graphQuery.data?.center_id ?? effectiveCenterId ?? null;
+
+  useEffect(() => {
+    if (!resolvedCenterId) {
+      setSelection(null);
+      return;
+    }
+    setSelection((prev) => {
+      if (!prev) {
+        return { kind: "node", id: resolvedCenterId };
+      }
+      if (prev.kind === "node" && nodes.some((n) => n.id === prev.id)) {
+        return prev;
+      }
+      if (prev.kind === "edge" && edges.some((e) => e.id === prev.id)) {
+        return prev;
+      }
+      return { kind: "node", id: resolvedCenterId };
+    });
+  }, [resolvedCenterId, nodes, edges]);
+
+  const expansionTarget: GraphExpansionTarget | null = useMemo(() => {
+    if (!selection) return null;
+    if (selection.kind === "node") {
+      const node = nodes.find((n) => n.id === selection.id);
+      return node ? { kind: "node", node } : null;
+    }
+    const edge = edges.find((e) => e.id === selection.id);
+    if (!edge) return null;
+    const sourceNode = nodes.find((n) => n.id === edge.source_id);
+    const targetNode = nodes.find((n) => n.id === edge.target_id);
+    return {
+      kind: "edge",
+      edge,
+      sourceName: sourceNode?.name ?? edge.source_id,
+      targetName: targetNode?.name ?? edge.target_id,
+    };
+  }, [selection, nodes, edges]);
+
+  const handleFocusNode = (nodeId: string) => {
+    onUpdateGraphRoute({ centerId: nodeId, relationType });
+    setSelection({ kind: "node", id: nodeId });
+  };
+
+  if (certifiedListQuery.isLoading && !graphQuery.data) {
+    return (
+      <div className="flex h-full items-center justify-center t-13 text-[var(--text-muted)]">
+        正在加载关系图谱...
+      </div>
+    );
+  }
+
+  if (certifiedOptions.length === 0 && nodes.length === 0) {
+    return (
+      <div
+        className="flex h-full items-center justify-center p-6 bg-[var(--surface-canvas)]"
+        data-testid="graph-empty-state"
+      >
+        <div className="rounded-[10px] border-hairline bg-[var(--surface-elevated)] p-6 text-center space-y-3 max-w-[420px]">
+          <h2 className="t-16 font-semibold text-[var(--text-primary)]">暂无已确认概念图谱</h2>
+          <p className="t-13 text-[var(--text-secondary)]">
+            图谱仅展示已确认概念与人工建立的显式关系。请先确认或新建概念后再回来浏览。
+          </p>
+          <Button variant="primary" size="md" onClick={onGoToConcepts}>
+            前往概念库
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="relative h-full w-full overflow-hidden bg-[var(--surface-canvas)]"
+      data-testid="graph-view"
+    >
+      <div
+        className="absolute top-4 left-4 z-20 flex flex-wrap items-center gap-2.5 rounded-[10px] border-hairline bg-[var(--surface-elevated)]/95 px-3 py-2 shadow-xs"
+        data-testid="graph-filter-bar"
+      >
+        <div className="flex items-center gap-2">
+          <label
+            htmlFor="graph-center-select"
+            className="t-12 font-medium text-[var(--text-muted)] shrink-0"
+          >
+            中心概念
+          </label>
+          <Select
+            id="graph-center-select"
+            value={resolvedCenterId ?? ""}
+            onChange={(e) => {
+              const nextId = e.target.value || undefined;
+              onUpdateGraphRoute({ centerId: nextId, relationType });
+              if (nextId) {
+                setSelection({ kind: "node", id: nextId });
+              }
+            }}
+            className="w-[180px] h-7 t-12"
+            data-testid="graph-center-select"
+          >
+            {certifiedOptions.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </Select>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <label
+            htmlFor="graph-relation-filter"
+            className="t-12 font-medium text-[var(--text-muted)] shrink-0"
+          >
+            关系类型
+          </label>
+          <Select
+            id="graph-relation-filter"
+            value={relationType ?? ""}
+            onChange={(e) => {
+              const nextRel = (e.target.value || undefined) as RelationType | undefined;
+              onUpdateGraphRoute({
+                centerId: resolvedCenterId ?? undefined,
+                relationType: nextRel,
+              });
+            }}
+            className="w-[140px] h-7 t-12"
+            data-testid="graph-relation-filter"
+          >
+            <option value="">全部</option>
+            {RELATION_TYPES.map((typeKey) => (
+              <option key={typeKey} value={typeKey}>
+                {RELATION_TYPE_DISPLAY_NAMES[typeKey]}
+              </option>
+            ))}
+          </Select>
+        </div>
+      </div>
+
+      <div className="h-full w-full">
+        <GraphCanvas
+          centerId={resolvedCenterId}
+          nodes={nodes}
+          edges={edges}
+          selectedNodeId={selection?.kind === "node" ? selection.id : null}
+          selectedEdgeId={selection?.kind === "edge" ? selection.id : null}
+          onSelectNode={(node) => {
+            if (node.id !== resolvedCenterId) {
+              onUpdateGraphRoute({ centerId: node.id, relationType });
+            }
+            setSelection({ kind: "node", id: node.id });
+          }}
+          onSelectEdge={(edge) => {
+            setSelection({ kind: "edge", id: edge.id });
+          }}
+          onBackgroundClick={() => setSelection(null)}
+        />
+      </div>
+
+      {edges.length === 0 && nodes.length > 0 ? (
+        <div
+          className="pointer-events-none absolute bottom-5 left-4 z-10 rounded-[8px] border-hairline bg-[var(--surface-elevated)]/95 px-3 py-1.5 t-12 text-[var(--text-muted)]"
+          data-testid="graph-no-edges-hint"
+        >
+          当前筛选下暂无显式关联关系，点击节点可查看简介与要点
+        </div>
+      ) : null}
+
+      {expansionTarget ? (
+        <div className="absolute top-4 right-4 z-20">
+          <ActiveExpansionCard
+            target={expansionTarget}
+            libraryName={libraryName}
+            onClose={() => setSelection(null)}
+            onOpenConcept={onOpenConcept}
+            onFocusNode={handleFocusNode}
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+}

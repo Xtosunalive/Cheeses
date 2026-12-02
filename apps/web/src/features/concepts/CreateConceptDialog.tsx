@@ -1,0 +1,170 @@
+import { Button } from "@/components/ui/Button";
+import { Dialog } from "@/components/ui/Dialog";
+import { Input } from "@/components/ui/Field";
+import { ApiClientError, apiClient } from "@/lib/api-client";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import {
+  ChipListEditor,
+  KeyPointsEditor,
+  PropertiesEditor,
+  type PropertyRow,
+  SummaryField,
+  validateAndBuildConceptInput,
+} from "./ConceptFormFields";
+
+export interface CreateConceptDialogProps {
+  open: boolean;
+  onClose: () => void;
+  onCreated: (conceptId: string) => void;
+}
+
+export function CreateConceptDialog({ open, onClose, onCreated }: CreateConceptDialogProps) {
+  const queryClient = useQueryClient();
+  const [name, setName] = useState("");
+  const [summary, setSummary] = useState("");
+  const [keyPoints, setKeyPoints] = useState<string[]>([""]);
+  const [aliases, setAliases] = useState<string[]>([]);
+  const [tags, setTags] = useState<string[]>([]);
+  const [propertyRows, setPropertyRows] = useState<PropertyRow[]>([]);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const resetForm = () => {
+    setName("");
+    setSummary("");
+    setKeyPoints([""]);
+    setAliases([]);
+    setTags([]);
+    setPropertyRows([]);
+    setFormError(null);
+  };
+
+  const handleClose = () => {
+    resetForm();
+    onClose();
+  };
+
+  const createMutation = useMutation({
+    mutationFn: apiClient.createConcept,
+    onSuccess: async (res) => {
+      await queryClient.invalidateQueries();
+      resetForm();
+      onCreated(res.concept.id);
+    },
+    onError: (err) => {
+      if (err instanceof ApiClientError) {
+        setFormError(err.message);
+      } else {
+        setFormError("创建概念失败，请重试。");
+      }
+    },
+  });
+
+  const handleSubmit = () => {
+    const validated = validateAndBuildConceptInput({
+      name,
+      summary,
+      keyPoints,
+      aliases,
+      tags,
+      propertyRows,
+    });
+    if (!validated.ok) {
+      setFormError(validated.error);
+      return;
+    }
+    setFormError(null);
+    createMutation.mutate(validated.data);
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onClose={handleClose}
+      title="新建概念"
+      description="填写概念名称、简介与至少 1 条核心要点后，将直接生成已确认概念页。"
+      maxWidthClass="max-w-[580px]"
+      testId="create-concept-dialog"
+      footer={
+        <>
+          <Button variant="secondary" size="md" onClick={handleClose}>
+            取消
+          </Button>
+          <Button
+            variant="primary"
+            size="md"
+            onClick={handleSubmit}
+            disabled={createMutation.isPending}
+            data-testid="btn-submit-create-concept"
+          >
+            {createMutation.isPending ? "创建中..." : "创建并落盘"}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {formError ? (
+          <div
+            className="rounded-[6px] px-3 py-2 t-12"
+            style={{
+              backgroundColor: "var(--red-3)",
+              borderWidth: "0.5px",
+              borderStyle: "solid",
+              borderColor: "var(--red-6)",
+              color: "var(--red-11)",
+            }}
+            data-testid="create-concept-error"
+          >
+            {formError}
+          </div>
+        ) : null}
+
+        <div className="space-y-1.5">
+          <label
+            htmlFor="create-concept-name-input"
+            className="t-12 font-medium text-[var(--text-secondary)]"
+          >
+            概念名称<span style={{ color: "var(--red-10)" }}> *</span>
+          </label>
+          <Input
+            id="create-concept-name-input"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="例如：Apache Kafka"
+            data-testid="create-concept-name-input"
+          />
+        </div>
+
+        <SummaryField value={summary} onChange={setSummary} testId="create-concept-summary-input" />
+
+        <KeyPointsEditor items={keyPoints} onChange={setKeyPoints} testIdPrefix="create-keypoint" />
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+          <ChipListEditor
+            label="别名"
+            items={aliases}
+            onChange={setAliases}
+            placeholder="输入别名后回车"
+            addButtonLabel="别名"
+            testIdPrefix="create-alias"
+          />
+
+          <ChipListEditor
+            label="标签"
+            items={tags}
+            onChange={setTags}
+            placeholder="输入标签后回车"
+            addButtonLabel="标签"
+            testIdPrefix="create-tag"
+          />
+        </div>
+
+        <PropertiesEditor
+          rows={propertyRows}
+          onChange={setPropertyRows}
+          testIdPrefix="create-property"
+        />
+      </div>
+    </Dialog>
+  );
+}

@@ -1,0 +1,107 @@
+@import "@radix-ui/colors/slate.css";
+@import "@radix-ui/colors/slate-dark.css";
+@import "@radix-ui/colors/indigo.css";
+@import "@radix-ui/colors/indigo-dark.css";
+@import "@radix-ui/colors/grass.css";
+@import "@radix-ui/colors/grass-dark.css";
+@import "@radix-ui/colors/amber.css";
+@import "@radix-ui/colors/amber-dark.css";
+@import "@radix-ui/colors/red.css";
+@import "@radix-ui/colors/red-dark.css";
+
+:root {
+  color-scheme: light;
+  --surface-canvas: var(--slate-1);
+  --surface-panel: var(--slate-2);
+  --surface-subtle: var(--slate-3);
+  --surface-hover: var(--slate-4);
+  --surface-elevated: #ffffff;
+  --border-hairline: var(--slate-6);
+  --border-strong: var(--slate-7);
+  --text-primary: var(--slate-12);
+  --text-secondary: var(--slate-11);
+  --text-muted: var(--slate-10);
+  --accent-solid: var(--indigo-9);
+  --accent-solid-hover: var(--indigo-10);
+  --accent-soft: var(--indigo-3);
+  --accent-border: var(--indigo-7);
+  --accent-text: var(--indigo-11);
+}
+
+.dark {
+  color-scheme: dark;
+  --surface-canvas: var(--slate-1);
+  --surface-panel: var(--slate-2);
+  --surface-subtle: var(--slate-3);
+  --surface-hover: var(--slate-4);
+  --surface-elevated: var(--slate-2);
+  --border-hairline: var(--slate-6);
+  --border-strong: var(--slate-7);
+  --text-primary: var(--slate-12);
+  --text-secondary: var(--slate-11);
+  --text-muted: var(--slate-10);
+  --accent-solid: var(--indigo-9);
+  --accent-solid-hover: var(--indigo-10);
+  --accent-soft: var(--indigo-3);
+  --accent-border: var(--indigo-7);
+  --accent-text: var(--indigo-11);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  border-color: var(--border-hairline);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--surface-canvas);
+  color: var(--text-primary);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  font-size: 13px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+.border-hairline {
+  border-width: 0.5px;
+  border-style: solid;
+  border-color: var(--border-hairline);
+}
+
+.border-b-hairline {
+  border-bottom: 0.5px solid var(--border-hairline);
+}
+
+.border-t-hairline {
+  border-top: 0.5px solid var(--border-hairline);
+}
+
+.border-r-hairline {
+  border-right: 0.5px solid var(--border-hairline);
+}
+
+.border-l-hairline {
+  border-left: 0.5px solid var(--border-hairline);
+}
+
+.t-12 {
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.t-13 {
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.t-16 {
+  font-size: 16px;
+  line-height: 1.4;
+}
