@@ -1,0 +1,237 @@
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { CheesesError, normalizeTerm } from "@cheeses/shared";
+import { describe, expect, it } from "vitest";
+import { createTempVault } from "../../../../vitest.setup.js";
+import { loadServerConfig } from "../../src/boot/config.js";
+import { CommandService } from "../../src/core/command.js";
+import { loadOntologyFile, loadRelationsFile, sha256Hex } from "../../src/core/loader.js";
+import { MemoryReadModelStore } from "../../src/core/memory-store.js";
+
+const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
+const SERVER_ENTRY = path.resolve(REPO_ROOT, "apps/server/src/index.ts");
+const TSX_BIN = path.resolve(
+  REPO_ROOT,
+  "node_modules/.bin",
+  process.platform === "win32" ? "tsx.cmd" : "tsx",
+);
+
+async function spawnServerExpectExit(
+  envOverrides: Record<string, string | undefined>,
+): Promise<{ exitCode: number | null; output: string }> {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  for (const [key, value] of Object.entries(envOverrides)) {
+    if (value === undefined) {
+      delete env[key];
+    } else {
+      env[key] = value;
+    }
+  }
+
+  return new Promise((resolve, reject) => {
+    const child = spawn(TSX_BIN, [SERVER_ENTRY], {
+      cwd: REPO_ROOT,
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let output = "";
+    child.stdout.on("data", (chunk: Buffer) => {
+      output += chunk.toString("utf8");
+    });
+    child.stderr.on("data", (chunk: Buffer) => {
+      output += chunk.toString("utf8");
+    });
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      reject(new Error(`Server process did not exit within 10s. Output:\n${output}`));
+    }, 10_000);
+    child.on("error", (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+    child.on("exit", (code) => {
+      clearTimeout(timer);
+      resolve({ exitCode: code, output });
+    });
+  });
+}
+
+describe("SPEC version-boot.test.ts (ontology_version rules, power-loss max self-healing, fail-closed boot)", () => {
+  it("increments ontology_version ONLY on the 4 knowledge mutations and NOT on register/acknowledge/reject/removeMissing/rebuild", async () => {
+    const vault = createTempVault();
+    const store = new MemoryReadModelStore(vault.realDir);
+    const command = new CommandService(vault.realDir, store);
+    await command.rebuildIndex();
+    expect(store.getMeta().currentOntologyVersion).toBe(1);
+
+    // Non-incrementing operations: register, acknowledge, reject, rebuild
+    fs.mkdirSync(path.join(vault.realDir, "notes"), { recursive: true });
+    const noteBody = "# 版本测试\n提及 [[候选概念]] 与 [[噪音词]]。\n";
+    fs.writeFileSync(path.join(vault.realDir, "notes/ver.md"), noteBody, "utf8");
+    const hash = sha256Hex(noteBody);
+    const now = new Date().toISOString();
+
+    await command.upsertSourceDocument(
+      {
+        id: "doc-ver-1",
+        relative_path: "notes/ver.md",
+        title: "版本测试",
+        acknowledged_hash: hash,
+        ingested_at: now,
+        acknowledged_at: now,
+      },
+      { content_hash: hash, status: "synced", content_markdown: noteBody },
+    );
+    expect(store.getMeta().currentOntologyVersion).toBe(1);
+
+    await command.acknowledgeSourceDocument("doc-ver-1", hash);
+    expect(store.getMeta().currentOntologyVersion).toBe(1);
+
+    store.upsertPendingConcept({
+      pending_key: normalizeTerm("噪音词"),
+      name: "噪音词",
+      certification: "pending",
+      evidence: [
+        {
+          document_id: "doc-ver-1",
+          relative_path: "notes/ver.md",
+          content_hash: hash,
+          locator: "L2",
+          excerpt: "[[噪音词]]",
+        },
+      ],
+    });
+    await command.rejectPendingConcept(normalizeTerm("噪音词"));
+    expect(store.getMeta().currentOntologyVersion).toBe(1);
+
+    await command.rebuildIndex();
+    expect(store.getMeta().currentOntologyVersion).toBe(1);
+
+    // 1) Manual createConcept -> v2
+    const c1 = await command.createConcept({
+      name: "概念一",
+      summary: "概念一简介",
+      key_points: ["要点一"],
+      aliases: [],
+      tags: [],
+      properties: {},
+    });
+    expect(c1.ontology_version).toBe(2);
+
+    // 2) confirmConcept -> v3
+    store.upsertPendingConcept({
+      pending_key: normalizeTerm("候选概念"),
+      name: "候选概念",
+      certification: "pending",
+      evidence: [
+        {
+          document_id: "doc-ver-1",
+          relative_path: "notes/ver.md",
+          content_hash: hash,
+          locator: "L2",
+          excerpt: "[[候选概念]]",
+        },
+      ],
+    });
+    const c2 = await command.confirmConcept({
+      pending_key: normalizeTerm("候选概念"),
+      name: "候选概念",
+      summary: "候选概念简介",
+      key_points: ["要点二"],
+      aliases: [],
+      tags: [],
+      properties: {},
+    });
+    expect(c2.ontology_version).toBe(3);
+
+    // 3) updateConcept -> v4
+    const c1Updated = await command.updateConcept(c1.concept.id, {
+      name: "概念一",
+      summary: "更新后的简介",
+      key_points: ["要点一", "要点一补充"],
+      expected_file_sha256: c1.file_sha256,
+    });
+    expect(c1Updated.ontology_version).toBe(4);
+
+    // 4a) createRelation -> v5
+    const rel = await command.createRelation({
+      source_id: c1.concept.id,
+      target_id: c2.concept.id,
+      relation_type: "DEPENDS_ON",
+      rationale: "概念一依赖候选概念",
+      evidence: [],
+    });
+    expect(rel.ontology_version).toBe(5);
+
+    // 4b) deleteRelation -> v6
+    const delRel = await command.deleteRelation(rel.relation.id);
+    expect(delRel.ontology_version).toBe(6);
+
+    // Non-incrementing: removeMissingSourceDocuments stays at v6
+    await command.removeMissingSourceDocuments(["doc-ver-1"]);
+    expect(store.getMeta().currentOntologyVersion).toBe(6);
+    expect(loadOntologyFile(vault.realDir).file.ontology_version).toBe(6);
+  });
+
+  it("self-heals ontology_version to max(ontology.yaml, relations.yaml, concepts/*.md) after simulated power loss", async () => {
+    const vault = createTempVault();
+    const store = new MemoryReadModelStore(vault.realDir);
+    const command = new CommandService(vault.realDir, store);
+    await command.rebuildIndex();
+
+    const c1 = await command.createConcept({
+      name: "断电恢复概念",
+      summary: "验证断电版本号自愈",
+      key_points: ["概念页版本领先于 ontology.yaml"],
+      aliases: [],
+      tags: [],
+      properties: {},
+    });
+    expect(c1.ontology_version).toBe(2);
+
+    // Case A: concept page wrote version 11, then power failed before ontology.yaml updated
+    const conceptAbs = path.join(vault.realDir, c1.concept.note_path);
+    const boostedConcept = fs
+      .readFileSync(conceptAbs, "utf8")
+      .replace("ontology_version: 2", "ontology_version: 11");
+    fs.writeFileSync(conceptAbs, boostedConcept, "utf8");
+
+    const rebuiltA = await command.rebuildIndex();
+    expect(rebuiltA.ontology_version).toBe(11);
+    expect(store.getMeta().currentOntologyVersion).toBe(11);
+
+    // Case B: relations.yaml wrote version 17 ahead of both ontology.yaml (2) and concept page (11)
+    const relationsPath = path.join(vault.realDir, "ontology/relations.yaml");
+    fs.writeFileSync(
+      relationsPath,
+      'spec_version: "1.0"\nontology_version: 17\nrelations: []\n',
+      "utf8",
+    );
+    expect(loadRelationsFile(vault.realDir).file.ontology_version).toBe(17);
+
+    const rebuiltB = await command.rebuildIndex();
+    expect(rebuiltB.ontology_version).toBe(17);
+    expect(store.getMeta().currentOntologyVersion).toBe(17);
+  });
+
+  it("fails closed both in loadServerConfig and in real server process when CHEESES_LIBRARY_DIR is missing or invalid", async () => {
+    // Direct unit check
+    expect(() => loadServerConfig({})).toThrowError(CheesesError);
+    expect(() => loadServerConfig({ CHEESES_LIBRARY_DIR: "" })).toThrowError(CheesesError);
+    expect(() =>
+      loadServerConfig({ CHEESES_LIBRARY_DIR: path.join(os.tmpdir(), "no-such-cheeses-dir-xyz") }),
+    ).toThrowError(CheesesError);
+
+    // Real process boot fail-closed check (AC-R7-02)
+    const missingEnvExit = await spawnServerExpectExit({ CHEESES_LIBRARY_DIR: undefined });
+    expect(missingEnvExit.exitCode).not.toBe(0);
+    expect(missingEnvExit.output).toContain("CHEESES_LIBRARY_DIR");
+
+    const invalidDirExit = await spawnServerExpectExit({
+      CHEESES_LIBRARY_DIR: path.join(os.tmpdir(), `cheeses-nonexistent-${Date.now()}`),
+    });
+    expect(invalidDirExit.exitCode).not.toBe(0);
+  });
+});

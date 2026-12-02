@@ -936,6 +936,16 @@ export async function runApiE2E(): Promise<{
           API_PATHS.LIBRARY_SCAN,
           ScanLibraryResponseSchema,
         );
+        assert.deepEqual(
+          scanAfterConceptDel.auto_removed_concepts,
+          [conceptDNotePath],
+          "删除概念页后 auto_removed_concepts 必须准确记录被删除的概念文档路径",
+        );
+        assert.deepEqual(
+          scanAfterConceptDel.auto_removed_docs,
+          [],
+          "删除概念页不得混入 auto_removed_docs 普通文档列表",
+        );
         assert.ok(
           scanAfterConceptDel.auto_cleaned_relations.some((r) => r.id === relationKafkaToDId),
           `删除概念 D 后 scan 必须自动级联清理悬空关系 ${relationKafkaToDId}`,

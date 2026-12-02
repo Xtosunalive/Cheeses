@@ -44,7 +44,13 @@ async function fillFirstKeyPoint(page: Page, value: string): Promise<void> {
 async function clickTopBarScan(page: Page): Promise<void> {
   const scanBtn = page.getByRole("button", { name: /扫描目录/ }).first();
   await expect(scanBtn).toBeVisible();
-  await scanBtn.click();
+  await expect(scanBtn).toBeEnabled();
+  await Promise.all([
+    page.waitForResponse(
+      (res) => res.url().includes("/api/library/scan") && res.request().method() === "POST",
+    ),
+    scanBtn.click(),
+  ]);
 }
 
 test.describe("cheeses 0.1 浏览器级红队 E2E（隔离临时库 + 动态空闲端口）", () => {
@@ -242,6 +248,26 @@ test.describe("cheeses 0.1 浏览器级红队 E2E（隔离临时库 + 动态空�
       // Re-scan should NOT re-flag kafka.md as drifted
       await clickTopBarScan(page);
       await expect(page.getByRole("button", { name: /已核对，更新基线/ })).toHaveCount(0);
+
+      // Step 6: Move unchanged notes/redis.md into subfolder -> scan preserves rejected 测试噪音词 (no re-confirmation)
+      const redisOldAbs = path.join(stack.vault.dir, "notes/redis.md");
+      const redisNewAbs = path.join(stack.vault.dir, "软件工程管理/redis.md");
+      fs.mkdirSync(path.dirname(redisNewAbs), { recursive: true });
+      fs.renameSync(redisOldAbs, redisNewAbs);
+      await clickTopBarScan(page);
+      await expect(page.getByTestId("cleanup-notice-banner")).toContainText(
+        "已同步更新 1 篇移动的普通文档路径",
+      );
+      await navigateToView(page, "概念库");
+      await pendingTab.click();
+      await expect(page.getByText("测试噪音词")).toHaveCount(0);
+
+      // Step 7: Delete concept page in Obsidian -> top banner explicitly reports 概念文档 (not 普通文档)
+      fs.unlinkSync(path.join(stack.vault.dir, "concepts/死信队列.md"));
+      await clickTopBarScan(page);
+      const conceptDelBanner = page.getByTestId("cleanup-notice-banner");
+      await expect(conceptDelBanner).toContainText("已同步移除 1 份概念文档");
+      await expect(conceptDelBanner).not.toContainText("普通文档");
 
       // Red-team UI visual/copy hygiene audit (docs/05 §7.2):
       // Zero path leakage, zero forbidden internal jargon, zero middle-dot separator

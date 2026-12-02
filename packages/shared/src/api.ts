@@ -40,6 +40,14 @@ export const AutoCleanedRelationSchema = z
   .strict();
 export type AutoCleanedRelation = z.infer<typeof AutoCleanedRelationSchema>;
 
+export const AutoMovedDocumentSchema = z
+  .object({
+    from_path: z.string(),
+    to_path: z.string(),
+  })
+  .strict();
+export type AutoMovedDocument = z.infer<typeof AutoMovedDocumentSchema>;
+
 export const InvalidConceptSummarySchema = z
   .object({
     id: z.string().optional(),
@@ -88,6 +96,8 @@ export const ScanLibraryResponseSchema = z
     scanned_docs: z.number().int().min(0),
     drifted_count: z.number().int().min(0),
     auto_removed_docs: z.array(z.string()),
+    auto_removed_concepts: z.array(z.string()),
+    auto_moved_docs: z.array(AutoMovedDocumentSchema),
     auto_cleaned_relations: z.array(AutoCleanedRelationSchema),
     invalid_concepts: z.array(InvalidConceptSummarySchema),
     pending_count: z.number().int().min(0),
@@ -101,6 +111,7 @@ export const RebuildIndexResponseSchema = z
     concepts_count: z.number().int().min(0),
     relations_count: z.number().int().min(0),
     documents_count: z.number().int().min(0),
+    auto_removed_concepts: z.array(z.string()),
     auto_cleaned_relations: z.array(AutoCleanedRelationSchema),
     ontology_version: z.number().int().min(1),
   })

@@ -174,6 +174,7 @@ export class CommandService {
         concepts_count: result.concepts_count,
         relations_count: result.relations_count,
         documents_count: result.documents_count,
+        auto_removed_concepts: result.auto_removed_concepts,
         auto_cleaned_relations: result.auto_cleaned_relations,
         ontology_version: result.ontology_version,
       };

@@ -190,6 +190,11 @@ export class MemoryReadModelStore implements ReadModelStore {
    * - Records `meta.loadError` on unreadable disk / broken truth YAML (anti-fake-zero).
    */
   async rebuildFromDisk(options?: RebuildFromDiskOptions): Promise<RebuildFromDiskResult> {
+    const previousConcepts = [...this.conceptsById.values()].map((rec) => ({
+      id: rec.concept.id,
+      note_path: rec.concept.note_path,
+    }));
+
     this.documentsById.clear();
     this.conceptsById.clear();
     this.pendingConcepts.clear();
@@ -228,6 +233,16 @@ export class MemoryReadModelStore implements ReadModelStore {
         ...ontologyFile,
         ontology_version: maxVersion,
       };
+
+      const currentConceptPaths = new Set(
+        [...this.conceptsById.values()].map((rec) => rec.concept.note_path),
+      );
+      const autoRemovedConcepts = previousConcepts
+        .filter(
+          (prev) => !this.conceptsById.has(prev.id) && !currentConceptPaths.has(prev.note_path),
+        )
+        .map((prev) => prev.note_path)
+        .sort((a, b) => a.localeCompare(b));
 
       // Load active documents and compute synced/drifted status against current disk bytes
       for (const entry of sourcesFile.documents) {
@@ -283,6 +298,7 @@ export class MemoryReadModelStore implements ReadModelStore {
         concepts_count: this.conceptsById.size,
         relations_count: this.relationsById.size,
         documents_count: this.documentsById.size,
+        auto_removed_concepts: autoRemovedConcepts,
         auto_cleaned_relations: autoCleanedRelations,
         ontology_version: this.meta.currentOntologyVersion,
         missing_document_ids: missingDocumentIds,
@@ -295,6 +311,7 @@ export class MemoryReadModelStore implements ReadModelStore {
         concepts_count: 0,
         relations_count: 0,
         documents_count: 0,
+        auto_removed_concepts: [],
         auto_cleaned_relations: [],
         ontology_version: this.meta.currentOntologyVersion,
         missing_document_ids: [],
@@ -456,7 +473,9 @@ export class MemoryReadModelStore implements ReadModelStore {
         ...(c.evidence[0]
           ? {
               first_evidence_excerpt: c.evidence[0].excerpt,
-              first_evidence_path: c.evidence[0].relative_path,
+              first_evidence_path:
+                this.documentsById.get(c.evidence[0].document_id)?.document.relative_path ??
+                c.evidence[0].relative_path,
             }
           : {}),
         has_drifted_source: hasDriftedSource,

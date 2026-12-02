@@ -38,6 +38,7 @@ export class OntologyService {
       const runtimeDoc = this.store.getDocumentById(ev.document_id);
       return {
         ...ev,
+        ...(runtimeDoc ? { relative_path: runtimeDoc.document.relative_path } : {}),
         source_exists: runtimeDoc !== undefined,
         ...(runtimeDoc ? { source_status: runtimeDoc.document.status } : {}),
       };

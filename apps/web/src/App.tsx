@@ -40,16 +40,25 @@ export function App() {
     mutationFn: apiClient.scanLibrary,
     onSuccess: async (res) => {
       setActionErrorBanner(null);
-      if (res.auto_removed_docs.length > 0 || res.auto_cleaned_relations.length > 0) {
+      if (
+        res.auto_removed_docs.length > 0 ||
+        res.auto_removed_concepts.length > 0 ||
+        res.auto_moved_docs.length > 0 ||
+        res.auto_cleaned_relations.length > 0
+      ) {
         setCleanupNotice({
           autoRemovedDocs: res.auto_removed_docs,
+          autoRemovedConcepts: res.auto_removed_concepts,
+          autoMovedDocs: res.auto_moved_docs,
           autoCleanedRelations: res.auto_cleaned_relations,
         });
       } else {
         setCleanupNotice({
           autoRemovedDocs: [],
+          autoRemovedConcepts: [],
+          autoMovedDocs: [],
           autoCleanedRelations: [],
-          summaryText: `扫描完成：检查 ${res.scanned_docs} 篇文档，待确认概念 ${res.pending_count} 项`,
+          summaryText: `扫描完成：检查 ${res.scanned_docs} 篇普通文档，待确认概念 ${res.pending_count} 项`,
         });
       }
       await queryClient.invalidateQueries();
@@ -63,16 +72,18 @@ export function App() {
     mutationFn: apiClient.rebuildIndex,
     onSuccess: async (res) => {
       setActionErrorBanner(null);
-      if (res.auto_cleaned_relations.length > 0) {
+      if (res.auto_removed_concepts.length > 0 || res.auto_cleaned_relations.length > 0) {
         setCleanupNotice({
           autoRemovedDocs: [],
+          autoRemovedConcepts: res.auto_removed_concepts,
           autoCleanedRelations: res.auto_cleaned_relations,
         });
       } else {
         setCleanupNotice({
           autoRemovedDocs: [],
+          autoRemovedConcepts: [],
           autoCleanedRelations: [],
-          summaryText: `索引重建完成：已加载 ${res.concepts_count} 个概念、${res.relations_count} 条关系、${res.documents_count} 篇文档`,
+          summaryText: `索引重建完成：已加载 ${res.concepts_count} 个概念、${res.relations_count} 条关系、${res.documents_count} 篇普通文档`,
         });
       }
       await queryClient.invalidateQueries();

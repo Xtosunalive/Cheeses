@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   type AcknowledgeDocumentResponse,
+  type AutoMovedDocument,
   CheesesError,
   type Concept,
   type DocumentDetailResponse,
@@ -25,7 +26,7 @@ import {
 } from "../../boot/sandbox.js";
 import { splitMarkdownFrontmatter } from "../../core/block-patcher.js";
 import type { CommandService } from "../../core/command.js";
-import { sha256Hex } from "../../core/loader.js";
+import { loadSourcesFile, sha256Hex } from "../../core/loader.js";
 import type { ReadModelStore, RuntimeDocument } from "../../core/memory-store.js";
 import type { DiscovererPort } from "../discovery/types.js";
 
@@ -264,16 +265,30 @@ export class DocumentService {
         last_scanned_at: now,
       };
     } else {
-      status = "synced";
-      entry = {
-        id: crypto.randomUUID(),
-        relative_path: relPath,
-        title,
-        acknowledged_hash: contentHash,
-        ingested_at: now,
-        acknowledged_at: now,
-        last_scanned_at: now,
-      };
+      const movedSourceEntry = this.findMissingSourceByContentHash(contentHash, relPath);
+      if (movedSourceEntry) {
+        status = contentHash === movedSourceEntry.acknowledged_hash ? "synced" : "drifted";
+        entry = {
+          id: movedSourceEntry.id,
+          relative_path: relPath,
+          title,
+          acknowledged_hash: movedSourceEntry.acknowledged_hash,
+          ingested_at: movedSourceEntry.ingested_at,
+          acknowledged_at: movedSourceEntry.acknowledged_at,
+          last_scanned_at: now,
+        };
+      } else {
+        status = "synced";
+        entry = {
+          id: crypto.randomUUID(),
+          relative_path: relPath,
+          title,
+          acknowledged_hash: contentHash,
+          ingested_at: now,
+          acknowledged_at: now,
+          last_scanned_at: now,
+        };
+      }
     }
 
     return this.command.upsertSourceDocument(entry, {
@@ -282,6 +297,51 @@ export class DocumentService {
       content_markdown: rawMarkdown,
       wikilinks: [],
     });
+  }
+
+  /**
+   * Finds a missing entry in `sources.yaml` (whose recorded path no longer exists on disk)
+   * matching an identical content hash, preferring an exact basename match when moving folders.
+   */
+  private findMissingSourceByContentHash(
+    contentHash: string,
+    newRelPath: string,
+  ): SourceDocumentEntry | undefined {
+    const loaded = loadSourcesFile(this.libraryRealDir);
+    if (!loaded.exists) {
+      return undefined;
+    }
+
+    const candidates: SourceDocumentEntry[] = [];
+    for (const doc of loaded.file.documents) {
+      if (doc.relative_path === newRelPath) {
+        continue;
+      }
+      let oldAbs: string;
+      try {
+        oldAbs = assertPathInSandbox(this.libraryRealDir, doc.relative_path);
+      } catch {
+        continue;
+      }
+      if (fs.existsSync(oldAbs)) {
+        continue;
+      }
+      const inMemoryDoc = this.store.getDocumentById(doc.id);
+      if (
+        doc.acknowledged_hash === contentHash ||
+        inMemoryDoc?.document.content_hash === contentHash
+      ) {
+        candidates.push(doc);
+      }
+    }
+
+    if (candidates.length === 0) {
+      return undefined;
+    }
+
+    const targetBase = path.basename(newRelPath);
+    const sameBase = candidates.find((c) => path.basename(c.relative_path) === targetBase);
+    return sameBase ?? candidates[0];
   }
 
   /**
@@ -398,6 +458,11 @@ export class DocumentService {
    * 4) Refreshes AST wikilink discovery for all active documents (filtering `decisions.yaml`)
    */
   async scanLibrary(): Promise<ScanLibraryResponse> {
+    const previousDocHashes = new Map<string, string>();
+    for (const [id, runtimeDoc] of this.store.documentsById) {
+      previousDocHashes.set(id, runtimeDoc.document.content_hash);
+    }
+
     const rebuildResult = await this.store.rebuildFromDisk({
       cleanDanglingRelations: (danglingIds) => this.command.cleanDanglingRelations(danglingIds),
     });
@@ -406,15 +471,127 @@ export class DocumentService {
       throw new CheesesError(422, "VALIDATION_ERROR", rebuildResult.load_error);
     }
 
-    const autoRemovedDocs =
-      rebuildResult.missing_document_ids.length > 0
-        ? await this.command.removeMissingSourceDocuments(rebuildResult.missing_document_ids)
+    const { eligibleRelPaths } = this.walkEligibleSourceFiles();
+    const handledRelPaths = new Set<string>();
+    const autoMovedDocs: AutoMovedDocument[] = [];
+    let remainingMissingIds = [...rebuildResult.missing_document_ids];
+
+    // Before evicting missing documents, detect moved/renamed files with identical content hash
+    // so document UUID, decisions.yaml rejections, and certified concept evidence stay intact.
+    if (remainingMissingIds.length > 0) {
+      const sourcesLoaded = loadSourcesFile(this.libraryRealDir);
+      const missingIdSet = new Set(remainingMissingIds);
+      const missingEntries = sourcesLoaded.exists
+        ? sourcesLoaded.file.documents.filter((entry) => missingIdSet.has(entry.id))
         : [];
 
-    const { eligibleRelPaths } = this.walkEligibleSourceFiles();
-    const scannedRelPathSet = new Set<string>();
+      const unregisteredDiskFiles: Array<{
+        readonly relPath: string;
+        readonly rawMarkdown: string;
+        readonly contentHash: string;
+      }> = [];
+      for (const relPath of eligibleRelPaths) {
+        if (this.store.getDocumentByRelPath(relPath)) {
+          continue;
+        }
+        const absPath = assertPathInSandbox(this.libraryRealDir, relPath);
+        const rawMarkdown = fs.readFileSync(absPath, "utf8");
+        unregisteredDiskFiles.push({
+          relPath,
+          rawMarkdown,
+          contentHash: sha256Hex(rawMarkdown),
+        });
+      }
+
+      const claimedDiskPaths = new Set<string>();
+      const matchedPairs = new Map<
+        string,
+        {
+          readonly entry: SourceDocumentEntry;
+          readonly diskFile: (typeof unregisteredDiskFiles)[number];
+        }
+      >();
+
+      const matchesHash = (entry: SourceDocumentEntry, diskHash: string): boolean => {
+        if (diskHash === entry.acknowledged_hash) {
+          return true;
+        }
+        const prevHash = previousDocHashes.get(entry.id);
+        return prevHash !== undefined && diskHash === prevHash;
+      };
+
+      // Pass 1: exact basename + content hash match (moving file to another directory)
+      for (const entry of missingEntries) {
+        const oldBase = path.basename(entry.relative_path);
+        const found = unregisteredDiskFiles.find(
+          (f) =>
+            !claimedDiskPaths.has(f.relPath) &&
+            path.basename(f.relPath) === oldBase &&
+            matchesHash(entry, f.contentHash),
+        );
+        if (found) {
+          claimedDiskPaths.add(found.relPath);
+          matchedPairs.set(entry.id, { entry, diskFile: found });
+        }
+      }
+
+      // Pass 2: content hash match regardless of filename (file renamed with unchanged content)
+      for (const entry of missingEntries) {
+        if (matchedPairs.has(entry.id)) {
+          continue;
+        }
+        const found = unregisteredDiskFiles.find(
+          (f) => !claimedDiskPaths.has(f.relPath) && matchesHash(entry, f.contentHash),
+        );
+        if (found) {
+          claimedDiskPaths.add(found.relPath);
+          matchedPairs.set(entry.id, { entry, diskFile: found });
+        }
+      }
+
+      if (matchedPairs.size > 0) {
+        const moveNow = new Date().toISOString();
+        for (const { entry, diskFile } of matchedPairs.values()) {
+          const status = diskFile.contentHash === entry.acknowledged_hash ? "synced" : "drifted";
+          const title = extractDocumentTitle(diskFile.rawMarkdown, diskFile.relPath);
+          await this.command.upsertSourceDocument(
+            {
+              id: entry.id,
+              relative_path: diskFile.relPath,
+              title,
+              acknowledged_hash: entry.acknowledged_hash,
+              ingested_at: entry.ingested_at,
+              acknowledged_at: entry.acknowledged_at,
+              last_scanned_at: moveNow,
+            },
+            {
+              content_hash: diskFile.contentHash,
+              status,
+              content_markdown: diskFile.rawMarkdown,
+              wikilinks: [],
+            },
+          );
+          autoMovedDocs.push({
+            from_path: entry.relative_path,
+            to_path: diskFile.relPath,
+          });
+          handledRelPaths.add(diskFile.relPath);
+        }
+        remainingMissingIds = remainingMissingIds.filter((id) => !matchedPairs.has(id));
+      }
+    }
+
+    const autoRemovedDocs =
+      remainingMissingIds.length > 0
+        ? await this.command.removeMissingSourceDocuments(remainingMissingIds)
+        : [];
+
+    const scannedRelPathSet = new Set<string>(handledRelPaths);
 
     for (const relPath of eligibleRelPaths) {
+      if (handledRelPaths.has(relPath)) {
+        continue;
+      }
       await this.upsertSingleSourceDocument(relPath);
       scannedRelPathSet.add(relPath);
     }
@@ -444,6 +621,8 @@ export class DocumentService {
       scanned_docs: scannedRelPathSet.size,
       drifted_count: driftedCount,
       auto_removed_docs: autoRemovedDocs,
+      auto_removed_concepts: rebuildResult.auto_removed_concepts,
+      auto_moved_docs: autoMovedDocs,
       auto_cleaned_relations: rebuildResult.auto_cleaned_relations,
       invalid_concepts: invalidConcepts,
       pending_count: this.store.pendingConcepts.size,
