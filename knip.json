@@ -1,10 +1,6 @@
 {
   "$schema": "./node_modules/knip/schema.json",
-  "ignoreExportsUsedInFile": true,
-  "ignoreIssues": {
-    "apps/server/src/domains/discovery/types.ts": ["types"],
-    "tests/e2e/fixtures.ts": ["exports"]
-  },
+  "ignoreIssues": {},
   "workspaces": {
     ".": {
       "entry": ["tests/e2e/**/*.{ts,tsx}"]

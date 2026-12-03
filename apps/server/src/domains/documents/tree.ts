@@ -5,7 +5,7 @@ import type {
   ListDocumentsResponse,
 } from "@cheeses/shared";
 import type { ReadModelStore, RuntimeDocument } from "../../core/read-model.js";
-import type { DiscovererPort } from "../discovery/types.js";
+import type { DiscovererPort } from "../discovery/index.js";
 import { listValidCertifiedConcepts } from "./scanner.js";
 
 /**
@@ -13,7 +13,7 @@ import { listValidCertifiedConcepts } from "./scanner.js";
  * (contract 07 §2.2) and the per-document summary list with certified/pending counts.
  */
 
-export function buildDocumentTree(docs: readonly RuntimeDocument[]): DocumentTreeNode[] {
+function buildDocumentTree(docs: readonly RuntimeDocument[]): DocumentTreeNode[] {
   interface MutableDirNode {
     name: string;
     path: string;

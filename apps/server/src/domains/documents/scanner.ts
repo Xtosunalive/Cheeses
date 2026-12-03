@@ -18,7 +18,7 @@ import { splitMarkdownFrontmatter } from "../../core/block-patcher.js";
 import type { CommandService } from "../../core/command.js";
 import { loadSourcesFile, sha256Hex } from "../../core/loader-truth.js";
 import type { ReadModelStore } from "../../core/read-model.js";
-import type { DiscovererPort } from "../discovery/types.js";
+import type { DiscovererPort } from "../discovery/index.js";
 
 /**
  * Scanning kernel of the documents domain: single-file upsert, eligible-file walk,
@@ -229,7 +229,7 @@ export async function upsertSingleSourceDocument(
  * Finds a missing entry in `sources.yaml` (whose recorded path no longer exists on disk)
  * matching an identical content hash, preferring an exact basename match when moving folders.
  */
-export function findMissingSourceByContentHash(
+function findMissingSourceByContentHash(
   libraryRealDir: string,
   store: ReadModelStore,
   contentHash: string,

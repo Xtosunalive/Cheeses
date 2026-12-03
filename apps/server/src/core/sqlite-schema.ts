@@ -255,8 +255,8 @@ export const SCHEMA_DDL_STATEMENTS: readonly string[] = [
 )`,
 ];
 
-export const FTS_DOCUMENTS_TABLE = "fts_documents";
-export const FTS_CONCEPTS_TABLE = "fts_concepts";
+const FTS_DOCUMENTS_TABLE = "fts_documents";
+const FTS_CONCEPTS_TABLE = "fts_concepts";
 
 /** Tables (including the two FTS5 virtual tables) fully cleared during a rebuild. */
 export const ALL_TABLES_FOR_REBUILD = [

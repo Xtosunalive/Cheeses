@@ -6,7 +6,7 @@ import {
 } from "@cheeses/shared";
 import { assertPathInSandbox } from "../../boot/sandbox.js";
 import type { ReadModelStore } from "../../core/read-model.js";
-import type { DiscovererPort } from "../discovery/types.js";
+import type { DiscovererPort } from "../discovery/index.js";
 import { listValidCertifiedConcepts } from "./scanner.js";
 import { extractSourceTags } from "./source-tags.js";
 

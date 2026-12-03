@@ -1,6 +1,6 @@
 import { ConceptStatusBadge } from "@/components/shell/StatusBadge";
-import { CertifiedConceptDetail } from "@/features/concepts/CertifiedConceptDetail";
-import { PendingConceptDetail } from "@/features/concepts/PendingConceptDetail";
+import { CertifiedConceptDetail } from "@/features/concepts";
+import { PendingConceptDetail } from "@/features/concepts";
 import { ExpandOutlined } from "@ant-design/icons";
 import { Button, Drawer, Space, Tag } from "antd";
 import { QuickCreateConceptForm } from "./QuickCreateConceptForm";

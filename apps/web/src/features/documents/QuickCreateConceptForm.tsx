@@ -1,4 +1,4 @@
-import { useDetailTileStyle } from "@/features/concepts/CertifiedDetailSections";
+import { useDetailTileStyle } from "@/features/concepts";
 import {
   ChipListEditor,
   KeyPointsEditor,
@@ -6,7 +6,7 @@ import {
   type PropertyRow,
   SummaryField,
   validateAndBuildConceptInput,
-} from "@/features/concepts/ConceptFormFields";
+} from "@/features/concepts";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { formatLocatorLabel } from "@/lib/obsidian";
 import { toast } from "@/lib/toast";

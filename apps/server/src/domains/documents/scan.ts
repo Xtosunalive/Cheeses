@@ -12,7 +12,7 @@ import { assertPathInSandbox, assertSourceFilePath } from "../../boot/sandbox.js
 import type { CommandService, SourceDocumentBatchUpsert } from "../../core/command.js";
 import { loadSourcesFile, sha256Hex } from "../../core/loader-truth.js";
 import type { ReadModelStore } from "../../core/read-model.js";
-import type { DiscovererPort } from "../discovery/types.js";
+import type { DiscovererPort } from "../discovery/index.js";
 import {
   extractDocumentTitle,
   refreshDiscoveryForAllActiveDocuments,

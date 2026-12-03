@@ -37,7 +37,7 @@ import {
 /**
  * Generates a cross-platform safe filename inside `concepts/<slug>.md` with collision avoidance.
  */
-export function generateSafeConceptNotePath(libraryRealDir: string, conceptName: string): string {
+function generateSafeConceptNotePath(libraryRealDir: string, conceptName: string): string {
   const conceptsDir = assertPathInSandbox(libraryRealDir, "concepts");
   const existingLower = new Set<string>();
   if (fs.existsSync(conceptsDir)) {

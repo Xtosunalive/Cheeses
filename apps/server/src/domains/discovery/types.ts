@@ -7,7 +7,7 @@ import type {
   WikilinkOccurrence,
 } from "@cheeses/shared";
 
-export interface DiscoverDocumentInput {
+interface DiscoverDocumentInput {
   readonly document: SourceDocument;
   readonly content_markdown: string;
 }

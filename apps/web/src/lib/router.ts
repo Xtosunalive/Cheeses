@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 export type PrimarySection = "concepts" | "graph" | "documents";
 
 /** Concept list filter state carried in the hash query (AC-R5-04 origin memory). */
-export interface ConceptsRouteFilters {
+interface ConceptsRouteFilters {
   status?: ConceptStatusFilter;
   tag?: string;
   q?: string;

@@ -17,7 +17,7 @@ import { documentsTable, pendingConceptsTable, relationsTable } from "./sqlite-s
  * `replaced_by`, `source_tags_json`) are written with their contract defaults.
  */
 
-export function parentDirPath(relativePath: string): string {
+function parentDirPath(relativePath: string): string {
   const idx = relativePath.lastIndexOf("/");
   return idx === -1 ? "" : relativePath.slice(0, idx);
 }

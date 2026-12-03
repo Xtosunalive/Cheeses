@@ -1,0 +1,15 @@
+/**
+ * 概念库 feature 公共门面（红线 5b：跨 feature 只允许经本入口导入，禁深导私有文件）。
+ * 仅导出被其他 feature 消费的符号；组合根（App.tsx）不受此约束。
+ */
+export { CertifiedConceptDetail } from "./CertifiedConceptDetail";
+export { PendingConceptDetail } from "./PendingConceptDetail";
+export { useDetailTileStyle } from "./CertifiedDetailSections";
+export {
+  ChipListEditor,
+  KeyPointsEditor,
+  PropertiesEditor,
+  SummaryField,
+  validateAndBuildConceptInput,
+  type PropertyRow,
+} from "./ConceptFormFields";
