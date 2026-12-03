@@ -56,7 +56,7 @@ export function SelectionLinkPanel({
         className="w-full"
         size="middle"
         showSearch
-        optionFilterProp="label"
+        optionFilterProp="searchText"
         placeholder="选择目标已确认概念"
         value={effectiveConceptId || undefined}
         onChange={(val) => onSelectConcept(val)}
@@ -64,7 +64,21 @@ export function SelectionLinkPanel({
         options={existingConcepts.map((c) => ({
           value: c.id,
           label: c.name,
+          summary: c.summary,
+          searchText: `${c.name} ${c.summary} ${c.aliases.join(" ")}`,
         }))}
+        optionRender={(option) => (
+          <div className="min-w-0 py-0.5">
+            <div className="truncate font-medium" style={{ color: token.colorText }}>
+              {option.data.label}
+            </div>
+            {option.data.summary ? (
+              <div className="truncate" style={{ color: token.colorTextTertiary }}>
+                {option.data.summary}
+              </div>
+            ) : null}
+          </div>
+        )}
         data-testid="selection-link-concept-select"
       />
 

@@ -207,7 +207,7 @@ describe("SPEC global ⌘K search modal (AC-R5-03)", () => {
     expect(items[0]?.getAttribute("aria-selected")).toBe("false");
 
     await user.keyboard("{Enter}");
-    await waitFor(() => expect(window.location.hash).toBe("#/documents/doc-9"));
+    await waitFor(() => expect(window.location.hash).toBe("#/documents/doc-9?line=12"));
     flushModalMotion();
     await waitFor(() => expect(screen.queryByTestId("global-search-modal")).toBeNull());
 

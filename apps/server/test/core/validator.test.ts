@@ -19,14 +19,15 @@ import {
   validateRelationEndpoints,
 } from "../../src/core/validator-relations.js";
 import {
+  findDuplicateConceptMatches,
   isBlacklistedRelPath,
   matchesIgnorePath,
   normalizeIgnorePathPrefix,
   validateConceptKnowledgeGranularity,
+  validateConceptNameNotEmpty,
   validateIgnorePathEntry,
   validateProperties,
   validateRelationRationale,
-  validateUniqueConceptNameInDomain,
 } from "../../src/core/validator.js";
 
 function makeCertifiedConcept(id: string, name: string, domainIds = [DEFAULT_DOMAIN_ID]): Concept {
@@ -152,17 +153,22 @@ describe("SPEC validator.test.ts (VAL-01 ~ VAL-05)", () => {
     ApiErrorEnvelopeSchema.parse(patchEmptyPoints.json);
   });
 
-  it("VAL-01 & VAL-05: rejects duplicate domain names, duplicate YAML property keys (with exact line), invalid spec_version, and hijacked reserved keys with 422/invalid", () => {
+  it("VAL-01 & VAL-05: rejects empty name with 422, returns soft duplicate warning for homonyms (M6), and rejects duplicate YAML keys / invalid spec_version / hijacked reserved keys", () => {
     const existing = new Map<string, Concept>([["c1", makeCertifiedConcept("c1", "Apache Kafka")]]);
 
-    // VAL-01: case/whitespace-insensitive duplicate name in same domain -> 422
-    try {
-      validateUniqueConceptNameInDomain("  apache kafka ", [DEFAULT_DOMAIN_ID], existing.values());
-      expect.unreachable("Expected duplicate concept name 422");
-    } catch (err) {
-      expect(err).toBeInstanceOf(CheesesError);
-      expect((err as CheesesError).status).toBe(422);
-    }
+    // VAL-01: empty name -> 422
+    expect(() => validateConceptNameNotEmpty("   ")).toThrowError(CheesesError);
+    // VAL-01 (M6 ADR-038): case/whitespace-insensitive duplicate name -> soft warning (no throw)
+    const warn = findDuplicateConceptMatches({
+      name: "  apache kafka ",
+      domainIds: [DEFAULT_DOMAIN_ID],
+      existingConcepts: existing.values(),
+    });
+    expect(warn?.existing_concepts[0]).toMatchObject({
+      id: "c1",
+      name: "Apache Kafka",
+      match_type: "name",
+    });
 
     // VAL-05: reserved keys hijacked in properties -> 422
     for (const reservedKey of [

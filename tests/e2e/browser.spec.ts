@@ -310,9 +310,7 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
       await page.getByTestId("selection-create-disambiguated-btn").click();
       await expect(page.getByTestId("quick-create-concept-form")).toBeVisible();
       await expect(page.getByTestId("quick-create-name-input")).toHaveValue("顺序写压力");
-      await expect(page.getByTestId("quick-create-disambiguation-hint")).toContainText(
-        "顺序写压力",
-      );
+      await expect(page.getByTestId("duplicate-concept-warning")).toContainText("顺序写压力");
       await page.locator(".ant-drawer-close").click();
       await expect(page.getByTestId("doc-concept-drawer")).toHaveCount(0);
       await page.waitForTimeout(250);
@@ -777,9 +775,7 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
       await expect(toolbar).toBeVisible();
       await expect(page.getByTestId("selection-inspect-existing-btn")).toContainText("顺序写优化");
       await page.getByTestId("selection-create-disambiguated-btn").click();
-      await expect(page.getByTestId("quick-create-disambiguation-hint")).toContainText(
-        "顺序写优化",
-      );
+      await expect(page.getByTestId("duplicate-concept-warning")).toContainText("顺序写优化");
       await expect(page.getByTestId("quick-create-name-input")).toBeFocused();
       await page.locator(".ant-drawer-close").click();
 

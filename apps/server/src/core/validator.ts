@@ -2,6 +2,8 @@ import {
   CheesesError,
   type Concept,
   type ConceptProperties,
+  type DuplicateConceptNotice,
+  type DuplicateWarning,
   type Evidence,
   MAX_KEY_POINTS,
   MAX_SUMMARY_LENGTH,
@@ -45,54 +47,99 @@ export function validateSpecVersion(version: unknown, file?: string): void {
 }
 
 /**
- * VAL-01: Certified concept names must be unique within the same domain
- * (ignoring leading/trailing spaces and canonical casing/NFKC).
+ * VAL-01 (hard gate): Concept name must be non-empty.
  */
-export function validateUniqueConceptNameInDomain(
-  candidateName: string,
-  domainIds: readonly string[],
-  existingConcepts: Iterable<Concept>,
-  excludeConceptId?: string,
-): void {
+export function validateConceptNameNotEmpty(candidateName: string): void {
   const normalizedCandidate = normalizeTerm(candidateName);
   if (!normalizedCandidate) {
     throw new CheesesError(422, "VALIDATION_ERROR", "概念名称不能为空。", {
       details: [{ rule: "VAL-01", field: "name", message: "概念名称不能为空" }],
     });
   }
+}
 
-  const targetDomains = new Set(domainIds);
-  for (const existing of existingConcepts) {
-    if (excludeConceptId && existing.id === excludeConceptId) {
+/**
+ * VAL-01 (M6 soft warning, ADR-038): Duplicate concept names and same-domain alias
+ * collisions are NO LONGER hard-blocked with 422. Instead, returns a structured soft
+ * warning listing existing active certified concepts so callers can surface disambiguation
+ * hints while allowing homonymous concepts (e.g. `token` 词元 vs 令牌) to coexist cleanly.
+ */
+export function findDuplicateConceptMatches(input: {
+  readonly name: string;
+  readonly aliases?: readonly string[];
+  readonly domainIds: readonly string[];
+  readonly existingConcepts: Iterable<Concept>;
+  readonly excludeConceptId?: string;
+}): DuplicateWarning | undefined {
+  const normalizedName = normalizeTerm(input.name);
+  if (!normalizedName) {
+    return undefined;
+  }
+
+  const candidateAliasNorms = new Set(
+    (input.aliases ?? []).map((alias) => normalizeTerm(alias)).filter((norm) => norm.length > 0),
+  );
+  const targetDomains = new Set(input.domainIds);
+  const matches: DuplicateConceptNotice[] = [];
+
+  for (const existing of input.existingConcepts) {
+    if (input.excludeConceptId && existing.id === input.excludeConceptId) {
       continue;
     }
-    if (existing.certification !== "certified" || existing.format_status !== "valid") {
+    if (
+      existing.certification !== "certified" ||
+      existing.format_status !== "valid" ||
+      existing.lifecycle !== "active"
+    ) {
       continue;
     }
+
+    const existingNameNorm = normalizeTerm(existing.name);
+    if (existingNameNorm === normalizedName) {
+      matches.push({
+        id: existing.id,
+        name: existing.name,
+        summary: existing.summary,
+        match_type: "name",
+      });
+      continue;
+    }
+
     const sharesDomain = existing.domain_ids.some((did) => targetDomains.has(did));
     if (!sharesDomain) {
       continue;
     }
-    if (normalizeTerm(existing.name) === normalizedCandidate) {
-      throw new CheesesError(
-        422,
-        "VALIDATION_ERROR",
-        `已存在同名已确认概念「${existing.name}」，请修改名称补充区分后缀，或直接关联已有概念。`,
-        {
-          details: [
-            {
-              rule: "VAL-01",
-              field: "name",
-              file: existing.note_path,
-              message: `概念名「${candidateName.trim()}」与既有概念冲突`,
-            },
-          ],
-          remediation:
-            "请为新概念补充区分后缀（例如「概念名（领域或视角）」），或直接编辑/关联已有概念。",
-        },
-      );
+
+    const existingAliasNorms = existing.aliases
+      .map((alias) => normalizeTerm(alias))
+      .filter((norm) => norm.length > 0);
+    const aliasCollision =
+      existingAliasNorms.includes(normalizedName) ||
+      candidateAliasNorms.has(existingNameNorm) ||
+      existingAliasNorms.some((norm) => candidateAliasNorms.has(norm));
+
+    if (aliasCollision) {
+      matches.push({
+        id: existing.id,
+        name: existing.name,
+        summary: existing.summary,
+        match_type: "alias",
+      });
     }
   }
+
+  if (matches.length === 0) {
+    return undefined;
+  }
+
+  matches.sort((a, b) => {
+    if (a.match_type !== b.match_type) {
+      return a.match_type === "name" ? -1 : 1;
+    }
+    return a.name.localeCompare(b.name);
+  });
+
+  return { existing_concepts: matches };
 }
 
 /**

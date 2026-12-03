@@ -2,19 +2,13 @@ import { SidePanel, SidePanelSection } from "@/components/shell/SidePanel";
 import { SinglePageView } from "@/components/shell/SinglePageView";
 import { ConceptStatusBadge } from "@/components/shell/StatusBadge";
 import { ApiClientError, apiClient } from "@/lib/api-client";
-import { formatLocatorLabel } from "@/lib/obsidian";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
-import {
-  ArrowLeftOutlined,
-  CheckOutlined,
-  EyeInvisibleOutlined,
-  FileTextOutlined,
-} from "@ant-design/icons";
+import { ArrowLeftOutlined, CheckOutlined, EyeInvisibleOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Card, Spin, Tag, Typography, theme } from "antd";
 import { useEffect, useState } from "react";
-import { useDetailTileStyle } from "./CertifiedDetailSections";
+import { EvidenceSection } from "./CertifiedDetailSections";
 import { ConceptBasicsCard } from "./ConceptBasicsCard";
 import { KeyPointsCard, PropertiesCard } from "./ConceptEditorCards";
 import {
@@ -22,6 +16,7 @@ import {
   type PropertyRow,
   validateAndBuildConceptInput,
 } from "./ConceptFormFields";
+import { DuplicateNameAlert } from "./DuplicateNameAlert";
 
 export interface PendingConceptDetailProps {
   pendingKey: string;
@@ -30,7 +25,7 @@ export interface PendingConceptDetailProps {
   onConfirmed: (conceptId: string) => void;
   onRejected: () => void;
   onBackToOrigin?: () => void;
-  onOpenDocument: (documentId: string) => void;
+  onOpenDocument: (documentId: string, lineNo?: number) => void;
   onTitleResolved?: (title: string) => void;
 }
 
@@ -46,7 +41,6 @@ export function PendingConceptDetail({
 }: PendingConceptDetailProps) {
   const queryClient = useQueryClient();
   const { token } = theme.useToken();
-  const tileStyle = useDetailTileStyle();
   const detailQuery = useQuery({
     queryKey: queryKeys.pendingConceptDetail(pendingKey),
     queryFn: () => apiClient.getPendingConceptDetail(pendingKey),
@@ -210,6 +204,8 @@ export function PendingConceptDetail({
         </div>
       ) : null}
 
+      <DuplicateNameAlert candidateName={name} candidateAliases={aliases} />
+
       <ConceptBasicsCard
         nameInputId="pending-name-input"
         name={name}
@@ -233,44 +229,13 @@ export function PendingConceptDetail({
 
       <PropertiesCard rows={propertyRows} onChange={setPropertyRows} addTestId="btn-add-property" />
 
-      <Card
-        size="small"
-        title="来源证据"
-        extra={<span style={{ color: token.colorTextTertiary }}>确认后随概念页内嵌落盘</span>}
-      >
-        <div className="space-y-2">
-          {data.evidence.map((ev, index) => (
-            <div
-              key={`${ev.document_id}-${ev.locator}-${index}`}
-              className="space-y-1.5 p-3"
-              style={tileStyle}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div
-                  className="flex items-center gap-2"
-                  style={{ color: token.colorTextSecondary }}
-                >
-                  <FileTextOutlined style={{ color: token.colorTextTertiary }} />
-                  <span>{ev.relative_path}</span>
-                  <span style={{ color: token.colorTextTertiary }}>
-                    {formatLocatorLabel(ev.locator)}
-                  </span>
-                </div>
-                {ev.source_exists && mode === "page" ? (
-                  <Button type="text" size="small" onClick={() => onOpenDocument(ev.document_id)}>
-                    查看原文文档
-                  </Button>
-                ) : !ev.source_exists ? (
-                  <Tag style={{ marginInlineEnd: 0 }}>原文件已移除</Tag>
-                ) : null}
-              </div>
-              <p className="m-0" style={{ color: token.colorText }}>
-                {ev.excerpt}
-              </p>
-            </div>
-          ))}
-        </div>
-      </Card>
+      <EvidenceSection
+        evidence={data.evidence}
+        evidenceByDocument={data.evidence_by_document}
+        allSourcesRemoved={false}
+        onOpenDocument={mode === "page" ? onOpenDocument : undefined}
+        titleExtra={<span style={{ color: token.colorTextTertiary }}>确认后随概念页内嵌落盘</span>}
+      />
 
       {mode === "drawer" ? (
         <div

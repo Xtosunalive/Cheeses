@@ -84,7 +84,8 @@ export function buildLineEntries(rawLines: readonly string[]): MarkdownLineEntry
 
 export interface PlainTextMatcher {
   regex: RegExp;
-  byNorm: Map<string, PlainTextConceptTarget>;
+  /** Multiple homonymous concepts may share a normalized term on different lines (M6). */
+  byNorm: Map<string, PlainTextConceptTarget[]>;
 }
 
 /** Build the longest-term-first matcher for evidence-linked plain-text concepts. */
@@ -92,21 +93,32 @@ export function buildPlainTextMatcher(
   plainTextConcepts: readonly PlainTextConceptTarget[] | undefined,
 ): PlainTextMatcher | null {
   if (!plainTextConcepts || plainTextConcepts.length === 0) return null;
-  const termPairs: Array<{ term: string; norm: string; info: PlainTextConceptTarget }> = [];
-  const seenTerm = new Set<string>();
+  const uniqueTerms: string[] = [];
+  const seenPatternNorm = new Set<string>();
+  const byNorm = new Map<string, PlainTextConceptTarget[]>();
+
   for (const item of plainTextConcepts) {
     for (const rawTerm of item.terms) {
       const trimmed = rawTerm.trim();
       const norm = normalizeTerm(trimmed);
-      if (!trimmed || !norm || seenTerm.has(norm)) continue;
-      seenTerm.add(norm);
-      termPairs.push({ term: trimmed, norm, info: item });
+      if (!trimmed || !norm) continue;
+      if (!seenPatternNorm.has(norm)) {
+        seenPatternNorm.add(norm);
+        uniqueTerms.push(trimmed);
+      }
+      let list = byNorm.get(norm);
+      if (!list) {
+        list = [];
+        byNorm.set(norm, list);
+      }
+      if (!list.some((existing) => existing.entityKey === item.entityKey)) {
+        list.push(item);
+      }
     }
   }
-  if (termPairs.length === 0) return null;
-  termPairs.sort((a, b) => b.term.length - a.term.length);
-  const pattern = termPairs.map((p) => escapeRegExp(p.term)).join("|");
-  const byNorm = new Map(termPairs.map((p) => [p.norm, p.info]));
+  if (uniqueTerms.length === 0) return null;
+  uniqueTerms.sort((a, b) => b.length - a.length);
+  const pattern = uniqueTerms.map((t) => escapeRegExp(t)).join("|");
   return {
     regex: new RegExp(`(${pattern})`, "gi"),
     byNorm,

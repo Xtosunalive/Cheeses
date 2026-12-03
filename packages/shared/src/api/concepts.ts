@@ -32,6 +32,34 @@ export const EvidenceWithStatusSchema = EvidenceSchema.extend({
 }).strict();
 export type EvidenceWithStatus = z.infer<typeof EvidenceWithStatusSchema>;
 
+const EvidenceDocumentGroupSchema = z
+  .object({
+    document_id: z.string().min(1),
+    relative_path: z.string().min(1),
+    source_exists: z.boolean(),
+    source_status: DocumentSyncStatusSchema.optional(),
+    items: z.array(EvidenceWithStatusSchema),
+  })
+  .strict();
+export type EvidenceDocumentGroup = z.infer<typeof EvidenceDocumentGroupSchema>;
+
+const DuplicateConceptNoticeSchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    summary: z.string(),
+    match_type: z.enum(["name", "alias"]),
+  })
+  .strict();
+export type DuplicateConceptNotice = z.infer<typeof DuplicateConceptNoticeSchema>;
+
+const DuplicateWarningSchema = z
+  .object({
+    existing_concepts: z.array(DuplicateConceptNoticeSchema).min(1),
+  })
+  .strict();
+export type DuplicateWarning = z.infer<typeof DuplicateWarningSchema>;
+
 export const ConceptRelationViewSchema = RelationSchema.extend({
   direction: z.enum(["outgoing", "incoming"]),
   peer_id: z.string(),
@@ -53,6 +81,7 @@ export const ConfirmConceptRequestSchema = z
     tags: z.array(z.string().trim().min(1)).optional().default([]),
     properties: PropertiesSchema.optional().default({}),
     domain_ids: z.array(z.string().min(1)).min(1).optional(),
+    allow_duplicate_name: z.boolean().optional(),
   })
   .strict();
 export type ConfirmConceptRequest = z.infer<typeof ConfirmConceptRequestSchema>;
@@ -83,6 +112,7 @@ export const CreateConceptRequestSchema = z
     properties: PropertiesSchema.optional().default({}),
     evidence: z.array(EvidenceSchema).optional(),
     domain_ids: z.array(z.string().min(1)).min(1).optional(),
+    allow_duplicate_name: z.boolean().optional(),
   })
   .strict();
 export type CreateConceptRequest = z.infer<typeof CreateConceptRequestSchema>;
@@ -99,6 +129,7 @@ export const UpdateConceptRequestSchema = z
     properties: PropertiesSchema.optional(),
     append_evidence: EvidenceSchema.optional(),
     expected_file_sha256: z.string().min(1),
+    allow_duplicate_name: z.boolean().optional(),
   })
   .strict();
 export type UpdateConceptRequest = z.infer<typeof UpdateConceptRequestSchema>;
@@ -108,6 +139,7 @@ export const ConceptWriteResponseSchema = z
     concept: ConceptSchema,
     file_sha256: z.string().min(1),
     ontology_version: z.number().int().min(1),
+    duplicate_warning: DuplicateWarningSchema.optional(),
   })
   .strict();
 export type ConceptWriteResponse = z.infer<typeof ConceptWriteResponseSchema>;
@@ -118,10 +150,15 @@ export type ConceptWriteResponse = z.infer<typeof ConceptWriteResponseSchema>;
 export const ConceptStatusFilterSchema = z.enum(["all", "pending", "certified", "invalid"]);
 export type ConceptStatusFilter = z.infer<typeof ConceptStatusFilterSchema>;
 
+const ConceptGroupBySchema = z.enum(["flat", "domain", "dir", "file"]);
+export type ConceptGroupBy = z.infer<typeof ConceptGroupBySchema>;
+
 export const ListConceptsQuerySchema = z
   .object({
     status: ConceptStatusFilterSchema.optional().default("all"),
     tag: z.string().optional(),
+    domain_id: z.string().optional(),
+    group_by: ConceptGroupBySchema.optional().default("flat"),
     q: z.string().optional(),
   })
   .strict();
@@ -131,6 +168,7 @@ export const ConceptCardSchema = z
   .object({
     id: z.string(),
     pending_key: z.string().optional(),
+    domain_ids: z.array(z.string()).optional(),
     name: z.string(),
     aliases: z.array(z.string()),
     summary: z.string(),
@@ -143,6 +181,7 @@ export const ConceptCardSchema = z
     properties_count: z.number().int().min(0),
     relations_count: z.number().int().min(0),
     evidence_count: z.number().int().min(0),
+    evidence_doc_count: z.number().int().min(0).optional(),
     first_evidence_excerpt: z.string().optional(),
     first_evidence_path: z.string().optional(),
     has_drifted_source: z.boolean().optional(),
@@ -150,9 +189,20 @@ export const ConceptCardSchema = z
   .strict();
 export type ConceptCard = z.infer<typeof ConceptCardSchema>;
 
+const ConceptGroupSchema = z
+  .object({
+    key: z.string(),
+    label: z.string(),
+    count: z.number().int().min(0),
+    items: z.array(ConceptCardSchema),
+  })
+  .strict();
+export type ConceptGroup = z.infer<typeof ConceptGroupSchema>;
+
 export const ListConceptsResponseSchema = z
   .object({
     items: z.array(ConceptCardSchema),
+    groups: z.array(ConceptGroupSchema).optional(),
     counts: z
       .object({
         all: z.number().int().min(0),
@@ -176,6 +226,7 @@ export const ConceptDetailResponseSchema = z
     free_body_markdown: z.string(),
     relations: z.array(ConceptRelationViewSchema),
     evidence: z.array(EvidenceWithStatusSchema),
+    evidence_by_document: z.array(EvidenceDocumentGroupSchema).optional(),
     format_error: FormatErrorSchema.optional(),
     all_sources_removed: z.boolean(),
   })
@@ -189,6 +240,7 @@ export const PendingConceptDetailResponseSchema = z
     name: z.string(),
     certification: z.literal("pending"),
     evidence: z.array(EvidenceWithStatusSchema),
+    evidence_by_document: z.array(EvidenceDocumentGroupSchema).optional(),
   })
   .strict();
 export type PendingConceptDetailResponse = z.infer<typeof PendingConceptDetailResponseSchema>;

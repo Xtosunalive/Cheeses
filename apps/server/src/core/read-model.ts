@@ -1,6 +1,7 @@
 import type {
   AutoCleanedRelation,
   Concept,
+  ConceptGroupBy,
   ConceptStatusFilter,
   ConceptWakeupResponse,
   DecisionEntry,
@@ -98,6 +99,8 @@ export interface ReadModelStore {
   listConcepts(filter?: {
     status?: ConceptStatusFilter;
     tag?: string;
+    domain_id?: string;
+    group_by?: ConceptGroupBy;
     q?: string;
   }): ListConceptsResponse;
   getConceptById(id: string): RuntimeConcept | undefined;

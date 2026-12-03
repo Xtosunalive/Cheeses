@@ -1,6 +1,7 @@
 import type {
   Concept,
   DecisionEntry,
+  DocumentAmbiguousWikilink,
   DocumentMentionedConcept,
   PendingConcept,
   SourceDocument,
@@ -22,6 +23,7 @@ export interface DiscoveredDocumentResult {
   readonly document_id: string;
   readonly wikilinks: WikilinkOccurrence[];
   readonly mentioned_concepts: DocumentMentionedConcept[];
+  readonly ambiguous_wikilinks: DocumentAmbiguousWikilink[];
 }
 
 export interface DiscoverOutput {

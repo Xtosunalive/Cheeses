@@ -2,10 +2,10 @@ import { SidePanel } from "@/components/shell/SidePanel";
 import { SinglePageView } from "@/components/shell/SinglePageView";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
-import { CheckCircleOutlined } from "@ant-design/icons";
+import { ArrowLeftOutlined, CheckCircleOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, Spin, Typography, theme } from "antd";
-import { useEffect, useMemo, useState } from "react";
+import { Alert, Button, Typography, theme } from "antd";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   DocumentConceptDrawerHost,
   type DocumentConceptDrawerTarget,
@@ -13,14 +13,11 @@ import {
 import { DocumentDetailLoadError, DocumentDetailLoading } from "./DocumentDetailStates";
 import { DocumentMentionedConceptsPanel } from "./DocumentMentionedConceptsPanel";
 import type { ExistingConceptOption } from "./SelectionToolbar";
-import {
-  type DocumentConceptTokenInfo,
-  type PlainTextConceptTarget,
-  WikilinkMarkdownPreview,
-} from "./WikilinkMarkdownPreview";
+import { type PlainTextConceptTarget, WikilinkMarkdownPreview } from "./WikilinkMarkdownPreview";
 import {
   computeDocCertifiedEntityById,
   computeEnrichedMentions,
+  computeLineBindingMap,
   computePlainTextConcepts,
   computeTargetConceptMap,
 } from "./document-mentions";
@@ -28,6 +25,9 @@ import { useLinkExistingConcept } from "./useLinkExistingConcept";
 
 export interface DocumentDetailViewProps {
   documentId: string;
+  initialLine?: number;
+  fromConceptId?: string;
+  fromConceptName?: string;
   libraryName: string;
   onSelectDocument?: (documentId: string) => void;
   onOpenCertifiedConcept: (conceptId: string) => void;
@@ -39,6 +39,9 @@ export interface DocumentDetailViewProps {
 
 export function DocumentDetailView({
   documentId,
+  initialLine,
+  fromConceptId,
+  fromConceptName,
   libraryName,
   onSelectDocument,
   onOpenCertifiedConcept,
@@ -52,7 +55,9 @@ export function DocumentDetailView({
   const [actionError, setActionError] = useState<string | null>(null);
   const [activeEntityKey, setActiveEntityKey] = useState<string | null>(null);
   const [activeLineIndex, setActiveLineIndex] = useState(0);
+  const [jumpLine, setJumpLine] = useState<number | null>(initialLine ?? null);
   const [drawerTarget, setDrawerTarget] = useState<DocumentConceptDrawerTarget | null>(null);
+  const appliedInitialJumpRef = useRef<string>("");
 
   const detailQuery = useQuery({
     queryKey: queryKeys.documentDetail(documentId),
@@ -63,16 +68,6 @@ export function DocumentDetailView({
     queryKey: queryKeys.concepts({ status: "certified" }),
     queryFn: () => apiClient.listConcepts({ status: "certified" }),
   });
-
-  const existingConceptOptions = useMemo<ExistingConceptOption[]>(() => {
-    return (certifiedListQuery.data?.items ?? [])
-      .filter((item) => item.certification === "certified" && item.format_status === "valid")
-      .map((item) => ({
-        id: item.id,
-        name: item.name,
-        aliases: item.aliases,
-      }));
-  }, [certifiedListQuery.data]);
 
   const { mutation: linkExistingMutation, linkExistingError } = useLinkExistingConcept(
     detailQuery.data?.document,
@@ -117,6 +112,7 @@ export function DocumentDetailView({
 
   const mentionedConcepts = detailQuery.data?.mentioned_concepts ?? [];
   const sourceTags = detailQuery.data?.source_tags ?? [];
+  const ambiguousWikilinks = detailQuery.data?.ambiguous_wikilinks ?? [];
 
   const enrichedMentions = useMemo(
     () => computeEnrichedMentions(mentionedConcepts),
@@ -134,6 +130,10 @@ export function DocumentDetailView({
     () => computeTargetConceptMap(enrichedMentions),
     [enrichedMentions],
   );
+  const lineBindingByLine = useMemo(
+    () => computeLineBindingMap(detailQuery.data?.line_bindings, enrichedMentions),
+    [detailQuery.data?.line_bindings, enrichedMentions],
+  );
   const plainTextConcepts = useMemo<PlainTextConceptTarget[]>(
     () => computePlainTextConcepts(enrichedMentions),
     [enrichedMentions],
@@ -142,6 +142,41 @@ export function DocumentDetailView({
     () => computeDocCertifiedEntityById(enrichedMentions),
     [enrichedMentions],
   );
+
+  const existingConceptOptions = useMemo<ExistingConceptOption[]>(() => {
+    return (certifiedListQuery.data?.items ?? [])
+      .filter((item) => item.certification === "certified" && item.format_status === "valid")
+      .map((item) => ({
+        id: item.id,
+        name: item.name,
+        aliases: item.aliases,
+        summary: item.summary,
+        colorIndex: docCertifiedEntityById.get(item.id)?.colorIndex,
+      }));
+  }, [certifiedListQuery.data, docCertifiedEntityById]);
+
+  // 4A：从概念详情直跳行号时，自动激活对应概念高亮并定位到目标行（无匹配概念则聚焦琥珀行）。
+  useEffect(() => {
+    const jumpKey = `${documentId}:${initialLine ?? ""}:${fromConceptId ?? ""}`;
+    if (!detailQuery.data || appliedInitialJumpRef.current === jumpKey) return;
+    appliedInitialJumpRef.current = jumpKey;
+
+    setJumpLine(initialLine ?? null);
+    if (fromConceptId) {
+      const entityKey = `certified::${fromConceptId}`;
+      const matched = enrichedMentions.find((e) => e.entityKey === entityKey);
+      if (matched) {
+        setActiveEntityKey(entityKey);
+        const lineIdx = initialLine ? matched.lines.indexOf(initialLine) : -1;
+        setActiveLineIndex(lineIdx >= 0 ? lineIdx : 0);
+        return;
+      }
+    }
+    if (initialLine) {
+      setActiveEntityKey(null);
+      setActiveLineIndex(0);
+    }
+  }, [documentId, initialLine, fromConceptId, detailQuery.data, enrichedMentions]);
 
   const activeEntry = useMemo(
     () => enrichedMentions.find((e) => e.entityKey === activeEntityKey) ?? null,
@@ -153,8 +188,11 @@ export function DocumentDetailView({
       const clampedIdx = Math.min(activeLineIndex, activeEntry.lines.length - 1);
       return activeEntry.lines[clampedIdx] ?? activeEntry.lines[0] ?? null;
     }
-    return drawerTarget?.lineNo ?? null;
-  }, [activeEntry, activeLineIndex, drawerTarget]);
+    if (drawerTarget?.lineNo) {
+      return drawerTarget.lineNo;
+    }
+    return jumpLine;
+  }, [activeEntry, activeLineIndex, drawerTarget, jumpLine]);
 
   const handleSelectConceptEntity = (entityKey: string, clickedLineNo?: number) => {
     const entry = enrichedMentions.find((e) => e.entityKey === entityKey);
@@ -163,6 +201,7 @@ export function DocumentDetailView({
     if (activeEntityKey === entityKey && clickedLineNo === undefined) {
       setActiveEntityKey(null);
       setActiveLineIndex(0);
+      setJumpLine(null);
       return;
     }
 
@@ -216,6 +255,7 @@ export function DocumentDetailView({
               onClearHighlight={() => {
                 setActiveEntityKey(null);
                 setActiveLineIndex(0);
+                setJumpLine(null);
               }}
               onRejectPending={(pendingKey) => rejectMutation.mutate(pendingKey)}
               isRejecting={rejectMutation.isPending}
@@ -265,10 +305,25 @@ export function DocumentDetailView({
             />
           ) : null}
 
-          <div className="pb-2" style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
-            <Typography.Title level={4} className="truncate">
-              {doc.title}
-            </Typography.Title>
+          <div
+            className="flex items-center justify-between gap-3 pb-2"
+            style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}
+          >
+            <div className="flex min-w-0 items-center gap-2.5">
+              {fromConceptId ? (
+                <Button
+                  size="small"
+                  icon={<ArrowLeftOutlined />}
+                  onClick={() => onOpenCertifiedConcept(fromConceptId)}
+                  data-testid="btn-back-to-source-concept"
+                >
+                  {fromConceptName ? `返回概念「${fromConceptName}」` : "返回原概念"}
+                </Button>
+              ) : null}
+              <Typography.Title level={4} className="truncate">
+                {doc.title}
+              </Typography.Title>
+            </div>
           </div>
 
           <section className="space-y-2">
@@ -285,6 +340,8 @@ export function DocumentDetailView({
             <WikilinkMarkdownPreview
               content={content_markdown}
               targetConceptMap={targetConceptMap}
+              lineBindingByLine={lineBindingByLine}
+              ambiguousWikilinks={ambiguousWikilinks}
               plainTextConcepts={plainTextConcepts}
               existingConcepts={existingConceptOptions}
               isLinkingExisting={linkExistingMutation.isPending}

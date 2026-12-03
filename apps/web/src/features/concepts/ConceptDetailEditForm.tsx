@@ -3,6 +3,7 @@ import { MAX_KEY_POINTS, MAX_SUMMARY_LENGTH } from "@cheeses/shared";
 import { AutoComplete, Button, Card, Form, Input, Select, theme } from "antd";
 import type { FormInstance } from "antd";
 import { useState } from "react";
+import { DuplicateNameAlert } from "./DuplicateNameAlert";
 import { useMutedStyle } from "./conceptFieldShared";
 
 export interface ConceptEditFormValues {
@@ -26,6 +27,7 @@ export function conceptEditFormValuesToRows(
 
 export interface ConceptDetailEditFormProps {
   form: FormInstance<ConceptEditFormValues>;
+  conceptId: string;
   knownPropertyKeys: string[];
   disabled?: boolean;
   onValuesChange: () => void;
@@ -38,12 +40,15 @@ export interface ConceptDetailEditFormProps {
  */
 export function ConceptDetailEditForm({
   form,
+  conceptId,
   knownPropertyKeys,
   disabled = false,
   onValuesChange,
 }: ConceptDetailEditFormProps) {
   const { token } = theme.useToken();
   const mutedStyle = useMutedStyle();
+  const watchedName = Form.useWatch("name", form) ?? "";
+  const watchedAliases = Form.useWatch("aliases", form) ?? [];
   // AC-R2-01 草稿兜底：tags 模式 + open=false 时，未回车的输入停留在搜索框里，
   // 直接点保存会丢字——用受控 searchValue 在 onBlur 时并入表单字段值。
   const [aliasSearch, setAliasSearch] = useState("");
@@ -66,6 +71,12 @@ export function ConceptDetailEditForm({
         <Form.Item label="概念名" name="name" required style={{ marginBottom: 16 }}>
           <Input placeholder="概念名" data-testid="edit-name-input" />
         </Form.Item>
+        <DuplicateNameAlert
+          className="mb-4"
+          candidateName={watchedName}
+          candidateAliases={watchedAliases}
+          excludeConceptId={conceptId}
+        />
         <Form.Item
           label="简介"
           name="summary"

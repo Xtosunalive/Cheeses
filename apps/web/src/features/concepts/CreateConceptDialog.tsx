@@ -10,6 +10,7 @@ import {
   SummaryField,
   validateAndBuildConceptInput,
 } from "./ConceptFormFields";
+import { DuplicateNameAlert } from "./DuplicateNameAlert";
 
 export interface CreateConceptDialogProps {
   open: boolean;
@@ -127,6 +128,7 @@ export function CreateConceptDialog({ open, onClose, onCreated }: CreateConceptD
             placeholder="例如：Apache Kafka"
             data-testid="create-concept-name-input"
           />
+          <DuplicateNameAlert candidateName={name} candidateAliases={aliases} enabled={open} />
         </div>
 
         <SummaryField value={summary} onChange={setSummary} testId="create-concept-summary-input" />

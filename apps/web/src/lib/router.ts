@@ -1,4 +1,4 @@
-import type { ConceptStatusFilter, RelationType } from "@cheeses/shared";
+import type { ConceptGroupBy, ConceptStatusFilter, RelationType } from "@cheeses/shared";
 import { RELATION_TYPES } from "@cheeses/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -8,6 +8,7 @@ export type PrimarySection = "concepts" | "graph" | "documents";
 interface ConceptsRouteFilters {
   status?: ConceptStatusFilter;
   tag?: string;
+  groupBy?: ConceptGroupBy;
   q?: string;
 }
 
@@ -16,7 +17,13 @@ export type AppRoute =
   | { view: "concept-detail"; conceptId: string }
   | { view: "concept-pending"; pendingKey: string }
   | { view: "documents" }
-  | { view: "document-detail"; documentId: string }
+  | {
+      view: "document-detail";
+      documentId: string;
+      line?: number;
+      fromConceptId?: string;
+      fromConceptName?: string;
+    }
   | { view: "graph"; centerId?: string; relationType?: RelationType };
 
 const RELATION_TYPE_SET: ReadonlySet<string> = new Set<string>(RELATION_TYPES);
@@ -25,6 +32,12 @@ const CONCEPT_STATUS_SET: ReadonlySet<string> = new Set<string>([
   "pending",
   "certified",
   "invalid",
+]);
+const CONCEPT_GROUP_BY_SET: ReadonlySet<string> = new Set<string>([
+  "flat",
+  "domain",
+  "dir",
+  "file",
 ]);
 
 function safeDecode(raw: string): string {
@@ -44,12 +57,17 @@ export function parseHashRoute(rawHash: string): AppRoute {
     const params = new URLSearchParams(queryPart);
     const statusRaw = params.get("status") || undefined;
     const tag = params.get("tag") || undefined;
+    const groupByRaw = params.get("group_by") || undefined;
     const q = params.get("q") || undefined;
     const status =
       statusRaw && CONCEPT_STATUS_SET.has(statusRaw)
         ? (statusRaw as ConceptStatusFilter)
         : undefined;
-    return { view: "concepts", status, tag, q };
+    const groupBy =
+      groupByRaw && CONCEPT_GROUP_BY_SET.has(groupByRaw)
+        ? (groupByRaw as ConceptGroupBy)
+        : undefined;
+    return { view: "concepts", status, tag, groupBy, q };
   }
 
   if (pathPart.startsWith("/concepts/pending/")) {
@@ -75,7 +93,19 @@ export function parseHashRoute(rawHash: string): AppRoute {
   if (pathPart.startsWith("/documents/")) {
     const id = safeDecode(pathPart.slice("/documents/".length));
     if (id) {
-      return { view: "document-detail", documentId: id };
+      const params = new URLSearchParams(queryPart);
+      const rawLine = params.get("line");
+      const parsedLine = rawLine ? Number.parseInt(rawLine, 10) : Number.NaN;
+      const line = Number.isFinite(parsedLine) && parsedLine > 0 ? parsedLine : undefined;
+      const fromConceptId = params.get("from_concept") || undefined;
+      const fromConceptName = params.get("from_name") || undefined;
+      return {
+        view: "document-detail",
+        documentId: id,
+        ...(line ? { line } : {}),
+        ...(fromConceptId ? { fromConceptId } : {}),
+        ...(fromConceptName ? { fromConceptName } : {}),
+      };
     }
     return { view: "documents" };
   }
@@ -98,6 +128,7 @@ export function serializeRoute(route: AppRoute): string {
       const params = new URLSearchParams();
       if (route.status && route.status !== "all") params.set("status", route.status);
       if (route.tag) params.set("tag", route.tag);
+      if (route.groupBy && route.groupBy !== "flat") params.set("group_by", route.groupBy);
       if (route.q) params.set("q", route.q);
       const qs = params.toString();
       return qs ? `#/concepts?${qs}` : "#/concepts";
@@ -108,8 +139,15 @@ export function serializeRoute(route: AppRoute): string {
       return `#/concepts/${encodeURIComponent(route.conceptId)}`;
     case "documents":
       return "#/documents";
-    case "document-detail":
-      return `#/documents/${encodeURIComponent(route.documentId)}`;
+    case "document-detail": {
+      const params = new URLSearchParams();
+      if (route.line && route.line > 0) params.set("line", String(route.line));
+      if (route.fromConceptId) params.set("from_concept", route.fromConceptId);
+      if (route.fromConceptName) params.set("from_name", route.fromConceptName);
+      const qs = params.toString();
+      const base = `#/documents/${encodeURIComponent(route.documentId)}`;
+      return qs ? `${base}?${qs}` : base;
+    }
     case "graph": {
       const params = new URLSearchParams();
       if (route.centerId) params.set("center", route.centerId);

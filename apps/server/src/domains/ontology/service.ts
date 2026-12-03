@@ -9,6 +9,7 @@ import {
   type CreateRelationResponse,
   type DeleteRelationResponse,
   type Evidence,
+  type EvidenceDocumentGroup,
   type EvidenceWithStatus,
   type GetSettingsResponse,
   type GraphQuery,
@@ -52,6 +53,36 @@ export class OntologyService {
     });
   }
 
+  private groupEvidenceByDocument(
+    evidence: readonly EvidenceWithStatus[],
+  ): EvidenceDocumentGroup[] {
+    const parseLine = (locator: string): number => {
+      const match = /^L?(\d+)$/i.exec(locator.trim());
+      return match?.[1] ? Number.parseInt(match[1], 10) : Number.MAX_SAFE_INTEGER;
+    };
+    const byDoc = new Map<string, EvidenceDocumentGroup>();
+    for (const ev of evidence) {
+      let group = byDoc.get(ev.document_id);
+      if (!group) {
+        group = {
+          document_id: ev.document_id,
+          relative_path: ev.relative_path,
+          source_exists: ev.source_exists,
+          ...(ev.source_status ? { source_status: ev.source_status } : {}),
+          items: [],
+        };
+        byDoc.set(ev.document_id, group);
+      }
+      group.items.push(ev);
+    }
+    const groups = [...byDoc.values()];
+    for (const group of groups) {
+      group.items.sort((a, b) => parseLine(a.locator) - parseLine(b.locator));
+    }
+    groups.sort((a, b) => a.relative_path.localeCompare(b.relative_path, "zh-CN"));
+    return groups;
+  }
+
   private pruneMatchingPendingConcepts(name: string, aliases: readonly string[]): void {
     const keysToPrune = [name, ...aliases].map(normalizeTerm).filter((k) => k.length > 0);
     for (const key of keysToPrune) {
@@ -76,6 +107,8 @@ export class OntologyService {
     const response = this.store.listConcepts({
       status: query?.status,
       tag: query?.tag,
+      domain_id: query?.domain_id,
+      group_by: query?.group_by,
       q: query?.q,
     });
 
@@ -125,6 +158,7 @@ export class OntologyService {
       free_body_markdown: runtime.free_body_markdown,
       relations,
       evidence: enrichedEvidence,
+      evidence_by_document: this.groupEvidenceByDocument(enrichedEvidence),
       ...(runtime.format_error ? { format_error: runtime.format_error } : {}),
       all_sources_removed: allSourcesRemoved,
     };
@@ -137,11 +171,13 @@ export class OntologyService {
       throw new CheesesError(404, "NOT_FOUND", "未找到待确认概念候选，请刷新后重试。");
     }
 
+    const enrichedEvidence = this.enrichEvidence(pending.evidence);
     return {
       pending_key: pending.pending_key,
       name: pending.name,
       certification: "pending",
-      evidence: this.enrichEvidence(pending.evidence),
+      evidence: enrichedEvidence,
+      evidence_by_document: this.groupEvidenceByDocument(enrichedEvidence),
     };
   }
 

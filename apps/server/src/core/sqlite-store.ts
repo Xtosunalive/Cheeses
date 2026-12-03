@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   type AutoCleanedRelation,
+  type ConceptGroupBy,
   type ConceptStatusFilter,
   type ConceptWakeupResponse,
   type DecisionEntry,
@@ -270,6 +271,8 @@ export class SqliteFtsReadModelStore implements ReadModelStore {
   listConcepts(filter?: {
     status?: ConceptStatusFilter;
     tag?: string;
+    domain_id?: string;
+    group_by?: ConceptGroupBy;
     q?: string;
   }): ListConceptsResponse {
     return listConceptsProjection(this, filter);

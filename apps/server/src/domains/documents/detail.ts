@@ -2,6 +2,7 @@ import fs from "node:fs";
 import {
   CheesesError,
   type DocumentDetailResponse,
+  type DocumentLineBinding,
   type DocumentMentionedConcept,
 } from "@cheeses/shared";
 import { assertPathInSandbox } from "../../boot/sandbox.js";
@@ -10,11 +11,17 @@ import type { DiscovererPort } from "../discovery/index.js";
 import { listValidCertifiedConcepts } from "./scanner.js";
 import { extractSourceTags } from "./source-tags.js";
 
+function parseLocatorLine(locator: string): number | null {
+  const m = /^L?(\d+)$/i.exec(locator.trim());
+  if (!m?.[1]) return null;
+  const parsed = Number.parseInt(m[1], 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
 /**
- * `GET /api/documents/:id` read projection (contract 07 §2.2): original markdown,
- * `source_tags[]`, `wikilinks[]`, and `mentioned_concepts[]` — wikilink mentions merged
- * with certified concepts bound via explicit `evidence[]` (e.g. created via text
- * selection without modifying the source `.md` file).
+ * `GET /api/documents/:id` read projection (contract 07 §2.2 / M6 ADR-038):
+ * original markdown, `source_tags[]`, `wikilinks[]`, `mentioned_concepts[]`,
+ * `line_bindings` (per-line exact disambiguation map) and `ambiguous_wikilinks`.
  */
 export function getDocumentDetailCore(
   libraryRealDir: string,
@@ -64,8 +71,37 @@ export function getDocumentDetailCore(
     }
   }
 
-  // Also include certified concepts linked to this document via explicit evidence[]
-  // (e.g. created via text selection in Document View without modifying the source .md file)
+  const lineBindings: Record<string, DocumentLineBinding[]> = {};
+  const addLineBinding = (lineNo: number, binding: DocumentLineBinding) => {
+    const key = `L${lineNo}`;
+    let list = lineBindings[key];
+    if (!list) {
+      list = [];
+      lineBindings[key] = list;
+    }
+    const entityId =
+      binding.kind === "certified"
+        ? `certified::${binding.concept_id ?? ""}`
+        : `pending::${binding.pending_key ?? ""}`;
+    const existing = list.find((item) => {
+      const itemId =
+        item.kind === "certified"
+          ? `certified::${item.concept_id ?? ""}`
+          : `pending::${item.pending_key ?? ""}`;
+      return itemId === entityId;
+    });
+    if (existing) {
+      const mergedTerms = new Set([...existing.matched_terms, ...binding.matched_terms]);
+      existing.matched_terms = [...mergedTerms];
+      if (binding.match_source === "evidence") {
+        existing.match_source = "evidence";
+      }
+      return;
+    }
+    list.push(binding);
+  };
+
+  // 1) Explicit evidence[] bindings (highest precedence: disambiguates homonyms per line).
   for (const concept of certifiedConcepts) {
     const matchingEvidences = concept.evidence.filter(
       (ev) => ev.document_id === runtimeDoc.document.id,
@@ -73,11 +109,20 @@ export function getDocumentDetailCore(
     if (matchingEvidences.length === 0) continue;
 
     const parsedLines = matchingEvidences
-      .map((ev) => {
-        const m = /^L?(\d+)$/i.exec(ev.locator.trim());
-        return m?.[1] ? Number.parseInt(m[1], 10) : null;
-      })
-      .filter((n): n is number => typeof n === "number" && Number.isFinite(n) && n > 0);
+      .map((ev) => parseLocatorLine(ev.locator))
+      .filter((n): n is number => n !== null);
+    const targets = [...new Set([concept.name, ...concept.aliases].filter(Boolean))];
+
+    for (const lineNo of parsedLines) {
+      addLineBinding(lineNo, {
+        kind: "certified",
+        concept_id: concept.id,
+        name: concept.name,
+        summary: concept.summary,
+        match_source: "evidence",
+        matched_terms: targets,
+      });
+    }
 
     const existing = certifiedMentionById.get(concept.id);
     if (existing) {
@@ -85,26 +130,49 @@ export function getDocumentDetailCore(
       existing.lines = [...lineSet].sort((a, b) => a - b);
       const evLineSet = new Set<number>([...(existing.evidence_lines ?? []), ...parsedLines]);
       existing.evidence_lines = [...evLineSet].sort((a, b) => a - b);
-      const targetSet = new Set<string>([
-        ...(existing.matched_targets ?? []),
-        concept.name,
-        ...concept.aliases,
-      ]);
+      const targetSet = new Set<string>([...(existing.matched_targets ?? []), ...targets]);
       existing.matched_targets = [...targetSet];
+      if (!existing.summary) {
+        existing.summary = concept.summary;
+      }
     } else {
       const firstEv = matchingEvidences[0]!;
       const sortedLines = [...new Set(parsedLines)].sort((a, b) => a - b);
-      const targets = [...new Set([concept.name, ...concept.aliases].filter(Boolean))];
-      mergedMentions.push({
+      const added: DocumentMentionedConcept = {
         kind: "certified",
         id: concept.id,
         name: concept.name,
+        summary: concept.summary,
         locator: firstEv.locator,
         excerpt: firstEv.excerpt,
         lines: sortedLines.length > 0 ? sortedLines : undefined,
         matched_targets: targets,
         match_source: "evidence",
         evidence_lines: sortedLines.length > 0 ? sortedLines : undefined,
+      };
+      mergedMentions.push(added);
+      certifiedMentionById.set(concept.id, added);
+    }
+  }
+
+  // 2) Wikilink-matched mentions also populate line_bindings for deterministic per-line lookup.
+  for (const mention of discovered?.mentioned_concepts ?? []) {
+    const lines = mention.lines ?? [];
+    const fallbackLine = parseLocatorLine(mention.locator);
+    const allLines = lines.length > 0 ? lines : fallbackLine ? [fallbackLine] : [];
+    const terms =
+      mention.matched_targets && mention.matched_targets.length > 0
+        ? mention.matched_targets
+        : [mention.name];
+    for (const lineNo of allLines) {
+      addLineBinding(lineNo, {
+        kind: mention.kind,
+        ...(mention.id ? { concept_id: mention.id } : {}),
+        ...(mention.pending_key ? { pending_key: mention.pending_key } : {}),
+        name: mention.name,
+        ...(mention.summary ? { summary: mention.summary } : {}),
+        match_source: "wikilink",
+        matched_terms: terms,
       });
     }
   }
@@ -114,6 +182,8 @@ export function getDocumentDetailCore(
     content_markdown: contentMarkdown,
     wikilinks: isBlacklisted ? [] : (discovered?.wikilinks ?? runtimeDoc.wikilinks),
     mentioned_concepts: mergedMentions,
+    line_bindings: lineBindings,
+    ambiguous_wikilinks: isBlacklisted ? [] : (discovered?.ambiguous_wikilinks ?? []),
     source_tags: extractSourceTags(contentMarkdown),
   };
 }

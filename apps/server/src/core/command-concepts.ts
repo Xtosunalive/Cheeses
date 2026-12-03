@@ -23,21 +23,28 @@ import { createDefaultDecisionsFile, loadDecisionsFile, sha256Hex } from "./load
 import { serializeYamlFile } from "./loader-yaml.js";
 import { buildRejectionDecision } from "./normalize.js";
 import {
+  findDuplicateConceptMatches,
   validateConceptKnowledgeGranularity,
+  validateConceptNameNotEmpty,
   validateProperties,
-  validateUniqueConceptNameInDomain,
 } from "./validator.js";
 
 /**
- * Concept write implementations (M4 write path inside the Command serial queue).
+ * Concept write implementations (M4/M6 write path inside the Command serial queue).
  * Each function runs UNLOCKED inside `enqueue` and executes the 4 write gates:
  * sandbox -> VAL validation -> pre-write sha256 (409) -> atomic write + store refresh.
  */
 
 /**
- * Generates a cross-platform safe filename inside `concepts/<slug>.md` with collision avoidance.
+ * Generates a cross-platform safe filename inside `concepts/<slug>[-<shortId>].md`
+ * (contract 06 §2.4 / EC-06): first concept uses `<slug>.md`; if a file with the same
+ * case-insensitive name already exists on disk, appends the first 8 hex chars of its UUID.
  */
-function generateSafeConceptNotePath(libraryRealDir: string, conceptName: string): string {
+function generateSafeConceptNotePath(
+  libraryRealDir: string,
+  conceptName: string,
+  conceptId: string,
+): string {
   const conceptsDir = assertPathInSandbox(libraryRealDir, "concepts");
   const existingLower = new Set<string>();
   if (fs.existsSync(conceptsDir)) {
@@ -64,18 +71,29 @@ function generateSafeConceptNotePath(libraryRealDir: string, conceptName: string
   if (!base) {
     base = "concept";
   }
-  // Keep filename reasonably bounded
+  // Keep filename reasonably bounded (leaving room for `-<8hex>.md`)
   if (base.length > 80) {
     base = base.slice(0, 80).replace(/-+$/, "");
   }
 
-  let candidate = `${base}.md`;
-  let suffix = 2;
-  while (existingLower.has(candidate.toLowerCase())) {
-    candidate = `${base}-${suffix}.md`;
-    suffix++;
+  const primary = `${base}.md`;
+  if (!existingLower.has(primary.toLowerCase())) {
+    return `concepts/${primary}`;
   }
-  return `concepts/${candidate}`;
+
+  const compactId = conceptId.replace(/-/g, "").toLowerCase();
+  const shortId = compactId.slice(0, 8) || "id";
+  const shortCandidate = `${base}-${shortId}.md`;
+  if (!existingLower.has(shortCandidate.toLowerCase())) {
+    return `concepts/${shortCandidate}`;
+  }
+
+  const extendedCandidate = `${base}-${compactId.slice(0, 12)}.md`;
+  if (!existingLower.has(extendedCandidate.toLowerCase())) {
+    return `concepts/${extendedCandidate}`;
+  }
+
+  return `concepts/${base}-${compactId}.md`;
 }
 
 export async function createConceptImpl(
@@ -85,7 +103,13 @@ export async function createConceptImpl(
   const domainIds = input.domain_ids?.length ? input.domain_ids : [DEFAULT_DOMAIN_ID];
   const existingConcepts = kernel.getCurrentConcepts();
 
-  validateUniqueConceptNameInDomain(input.name, domainIds, existingConcepts.values());
+  validateConceptNameNotEmpty(input.name);
+  const duplicateWarning = findDuplicateConceptMatches({
+    name: input.name,
+    aliases: input.aliases,
+    domainIds,
+    existingConcepts: existingConcepts.values(),
+  });
   validateConceptKnowledgeGranularity({
     summary: input.summary,
     key_points: input.key_points,
@@ -95,7 +119,7 @@ export async function createConceptImpl(
 
   const nextVersion = kernel.store.getMeta().currentOntologyVersion + 1;
   const id = crypto.randomUUID();
-  const notePath = generateSafeConceptNotePath(kernel.libraryRealDir, input.name);
+  const notePath = generateSafeConceptNotePath(kernel.libraryRealDir, input.name, id);
 
   const frontmatter: ConceptFrontmatter = {
     spec_version: SPEC_VERSION,
@@ -126,6 +150,7 @@ export async function createConceptImpl(
     concept: parsed.concept,
     file_sha256: fileSha256,
     ontology_version: nextVersion,
+    ...(duplicateWarning ? { duplicate_warning: duplicateWarning } : {}),
   };
 }
 
@@ -144,7 +169,13 @@ export async function confirmConceptImpl(
   const domainIds = input.domain_ids?.length ? input.domain_ids : [DEFAULT_DOMAIN_ID];
   const existingConcepts = kernel.getCurrentConcepts();
 
-  validateUniqueConceptNameInDomain(input.name, domainIds, existingConcepts.values());
+  validateConceptNameNotEmpty(input.name);
+  const duplicateWarning = findDuplicateConceptMatches({
+    name: input.name,
+    aliases: input.aliases,
+    domainIds,
+    existingConcepts: existingConcepts.values(),
+  });
   validateConceptKnowledgeGranularity({
     summary: input.summary,
     key_points: input.key_points,
@@ -155,7 +186,7 @@ export async function confirmConceptImpl(
 
   const nextVersion = kernel.store.getMeta().currentOntologyVersion + 1;
   const id = crypto.randomUUID();
-  const notePath = generateSafeConceptNotePath(kernel.libraryRealDir, input.name);
+  const notePath = generateSafeConceptNotePath(kernel.libraryRealDir, input.name, id);
 
   const frontmatter: ConceptFrontmatter = {
     spec_version: SPEC_VERSION,
@@ -186,6 +217,7 @@ export async function confirmConceptImpl(
     concept: parsed.concept,
     file_sha256: fileSha256,
     ontology_version: nextVersion,
+    ...(duplicateWarning ? { duplicate_warning: duplicateWarning } : {}),
   };
 }
 
@@ -227,12 +259,18 @@ export async function updateConceptImpl(
 
   // Prepare proposed patched markdown for conflict comparison (ours) or atomic write
   const existingConcepts = kernel.getCurrentConcepts();
-  validateUniqueConceptNameInDomain(
-    input.name,
-    runtime.concept.domain_ids,
-    existingConcepts.values(),
-    id,
-  );
+  validateConceptNameNotEmpty(input.name);
+  const nextAliases =
+    input.aliases !== undefined
+      ? input.aliases.map((a) => a.trim()).filter(Boolean)
+      : runtime.concept.aliases;
+  const duplicateWarning = findDuplicateConceptMatches({
+    name: input.name,
+    aliases: nextAliases,
+    domainIds: runtime.concept.domain_ids,
+    existingConcepts: existingConcepts.values(),
+    excludeConceptId: id,
+  });
   validateConceptKnowledgeGranularity({
     summary: input.summary,
     key_points: input.key_points,
@@ -261,10 +299,7 @@ export async function updateConceptImpl(
     id: runtime.concept.id,
     domain_ids: runtime.concept.domain_ids,
     name: input.name.trim(),
-    aliases:
-      input.aliases !== undefined
-        ? input.aliases.map((a) => a.trim()).filter(Boolean)
-        : runtime.concept.aliases,
+    aliases: nextAliases,
     summary: input.summary.trim(),
     tags:
       input.tags !== undefined
@@ -308,6 +343,7 @@ export async function updateConceptImpl(
     concept: reparsed.concept,
     file_sha256: newSha256,
     ontology_version: nextVersion,
+    ...(duplicateWarning ? { duplicate_warning: duplicateWarning } : {}),
   };
 }
 

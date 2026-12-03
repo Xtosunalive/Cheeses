@@ -166,12 +166,18 @@ export function App() {
       case "concepts":
         return (
           <ConceptsOverview
-            initialFilters={{ status: route.status, tag: route.tag, q: route.q }}
+            initialFilters={{
+              status: route.status,
+              tag: route.tag,
+              groupBy: route.groupBy,
+              q: route.q,
+            }}
             onFiltersChange={(filters) =>
               navigate({
                 view: "concepts",
                 status: filters.status,
                 tag: filters.tag || undefined,
+                groupBy: filters.groupBy !== "flat" ? filters.groupBy : undefined,
                 q: filters.q.trim() || undefined,
               })
             }
@@ -197,9 +203,9 @@ export function App() {
             }}
             onRejected={() => navigate(originRoute)}
             onBackToOrigin={() => navigate(originRoute)}
-            onOpenDocument={(documentId) => {
+            onOpenDocument={(documentId, lineNo) => {
               setActiveDocumentPath("");
-              navigate({ view: "document-detail", documentId });
+              navigate({ view: "document-detail", documentId, line: lineNo });
             }}
             onTitleResolved={setActiveConceptTitle}
           />
@@ -214,9 +220,15 @@ export function App() {
               setActiveConceptTitle("");
               navigate({ view: "concept-detail", conceptId });
             }}
-            onOpenDocument={(documentId) => {
+            onOpenDocument={(documentId, lineNo, fromConcept) => {
               setActiveDocumentPath("");
-              navigate({ view: "document-detail", documentId });
+              navigate({
+                view: "document-detail",
+                documentId,
+                line: lineNo,
+                fromConceptId: fromConcept?.id,
+                fromConceptName: fromConcept?.name,
+              });
             }}
             onOpenInGraph={(conceptId) => navigate({ view: "graph", centerId: conceptId })}
             onBackToOrigin={() => navigate(originRoute)}
@@ -229,6 +241,9 @@ export function App() {
         return (
           <DocumentsView
             selectedDocumentId={route.view === "document-detail" ? route.documentId : undefined}
+            selectedDocumentLine={route.view === "document-detail" ? route.line : undefined}
+            fromConceptId={route.view === "document-detail" ? route.fromConceptId : undefined}
+            fromConceptName={route.view === "document-detail" ? route.fromConceptName : undefined}
             libraryName={libraryName}
             onSelectDocument={(documentId) => {
               setActiveDocumentPath("");
@@ -261,9 +276,15 @@ export function App() {
               setActiveConceptTitle("");
               navigate({ view: "concept-detail", conceptId });
             }}
-            onOpenDocument={(documentId) => {
+            onOpenDocument={(documentId, lineNo, fromConcept) => {
               setActiveDocumentPath("");
-              navigate({ view: "document-detail", documentId });
+              navigate({
+                view: "document-detail",
+                documentId,
+                line: lineNo,
+                fromConceptId: fromConcept?.id,
+                fromConceptName: fromConcept?.name,
+              });
             }}
             onGoToConcepts={() => navigate({ view: "concepts" })}
           />

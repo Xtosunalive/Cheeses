@@ -36,10 +36,10 @@ function conceptHitFromRecord(record: RuntimeConcept, rawQuery: string): SearchC
   const contains = (value: string): boolean => value.toLowerCase().includes(q);
 
   let matchField: SearchConceptHit["match_field"] = "name";
-  let snippet = c.name;
+  let snippet = c.summary.trim() || c.name;
   if (contains(c.name)) {
     matchField = "name";
-    snippet = c.name;
+    snippet = c.summary.trim() || c.name;
   } else if (c.aliases.some(contains)) {
     matchField = "alias";
     snippet = c.aliases.find(contains) ?? c.name;

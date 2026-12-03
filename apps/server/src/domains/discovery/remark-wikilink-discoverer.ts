@@ -1,5 +1,6 @@
 import type {
   Concept,
+  DocumentAmbiguousWikilink,
   DocumentMentionedConcept,
   Evidence,
   PendingConcept,
@@ -201,28 +202,60 @@ export class RemarkWikilinkDiscoverer implements DiscovererPort {
   }
 
   discover(input: DiscoverInput): DiscoverOutput {
-    // Build canonical lookup table for valid certified concepts (name takes precedence over alias)
-    const certifiedByNorm = new Map<string, Concept>();
-    for (const concept of input.certifiedConcepts) {
-      if (concept.certification !== "certified" || concept.format_status !== "valid") {
-        continue;
+    // M6 (ADR-038 / AC-R3-01): Build multi-concept lookup tables so homonymous active
+    // certified concepts (e.g. two `token` concepts) never overwrite each other.
+    const validCertified = input.certifiedConcepts.filter(
+      (c) =>
+        c.certification === "certified" && c.format_status === "valid" && c.lifecycle === "active",
+    );
+
+    const certifiedByNameNorm = new Map<string, Concept[]>();
+    const certifiedByAliasNorm = new Map<string, Concept[]>();
+    const evidenceByDocLine = new Map<string, Concept[]>();
+    const conceptNormTerms = new Map<string, Set<string>>();
+
+    const pushUnique = (map: Map<string, Concept[]>, key: string, concept: Concept) => {
+      let bucket = map.get(key);
+      if (!bucket) {
+        bucket = [];
+        map.set(key, bucket);
       }
+      if (!bucket.some((existing) => existing.id === concept.id)) {
+        bucket.push(concept);
+      }
+    };
+
+    for (const concept of validCertified) {
+      const terms = new Set<string>();
       const normName = normalizeTerm(concept.name);
       if (normName) {
-        certifiedByNorm.set(normName, concept);
-      }
-    }
-    for (const concept of input.certifiedConcepts) {
-      if (concept.certification !== "certified" || concept.format_status !== "valid") {
-        continue;
+        terms.add(normName);
+        pushUnique(certifiedByNameNorm, normName, concept);
       }
       for (const alias of concept.aliases) {
         const normAlias = normalizeTerm(alias);
-        if (normAlias && !certifiedByNorm.has(normAlias)) {
-          certifiedByNorm.set(normAlias, concept);
+        if (normAlias) {
+          terms.add(normAlias);
+          pushUnique(certifiedByAliasNorm, normAlias, concept);
         }
       }
+      conceptNormTerms.set(concept.id, terms);
+
+      for (const ev of concept.evidence) {
+        const lineMatch = /^L?(\d+)$/i.exec(ev.locator.trim());
+        if (!lineMatch?.[1]) continue;
+        const normalizedLocator = `L${Number.parseInt(lineMatch[1], 10)}`;
+        pushUnique(evidenceByDocLine, `${ev.document_id}::${normalizedLocator}`, concept);
+      }
     }
+
+    const resolveCandidates = (normTarget: string): Concept[] => {
+      const byName = certifiedByNameNorm.get(normTarget);
+      if (byName && byName.length > 0) {
+        return byName;
+      }
+      return certifiedByAliasNorm.get(normTarget) ?? [];
+    };
 
     const documentsResult = new Map<string, DiscoveredDocumentResult>();
     const pendingByKey = new Map<
@@ -238,6 +271,8 @@ export class RemarkWikilinkDiscoverer implements DiscovererPort {
     for (const docInput of input.documents) {
       const { document: doc, content_markdown: markdown } = docInput;
       const wikilinks = this.extractWikilinks(markdown);
+      const ambiguousWikilinks: DocumentAmbiguousWikilink[] = [];
+      const seenAmbiguous = new Set<string>();
       const mentionsByEntity = new Map<
         string,
         {
@@ -272,15 +307,41 @@ export class RemarkWikilinkDiscoverer implements DiscovererPort {
           continue;
         }
         const locator = `L${wl.line}`;
-        const matchedCertified = certifiedByNorm.get(normTarget);
 
-        if (matchedCertified) {
+        // 1) Line-level exact binding via evidence[].locator takes highest precedence.
+        const boundOnLine = (evidenceByDocLine.get(`${doc.id}::${locator}`) ?? []).filter((c) =>
+          conceptNormTerms.get(c.id)?.has(normTarget),
+        );
+        if (boundOnLine.length > 0) {
+          for (const boundConcept of boundOnLine) {
+            recordMention(
+              `certified::${boundConcept.id}`,
+              {
+                kind: "certified",
+                id: boundConcept.id,
+                name: boundConcept.name,
+                summary: boundConcept.summary,
+                locator,
+                excerpt: wl.excerpt,
+              },
+              wl.line,
+              wl.target,
+            );
+          }
+          continue;
+        }
+
+        // 2) Active certified concept match(es): skip pending generation to prevent duplicate pending.
+        const candidates = resolveCandidates(normTarget);
+        if (candidates.length === 1) {
+          const matchedCertified = candidates[0]!;
           recordMention(
             `certified::${matchedCertified.id}`,
             {
               kind: "certified",
               id: matchedCertified.id,
               name: matchedCertified.name,
+              summary: matchedCertified.summary,
               locator,
               excerpt: wl.excerpt,
             },
@@ -289,8 +350,24 @@ export class RemarkWikilinkDiscoverer implements DiscovererPort {
           );
           continue;
         }
+        if (candidates.length >= 2) {
+          const ambKey = `${wl.line}::${normTarget}`;
+          if (!seenAmbiguous.has(ambKey)) {
+            seenAmbiguous.add(ambKey);
+            ambiguousWikilinks.push({
+              line: wl.line,
+              target: wl.target,
+              candidates: candidates.map((c) => ({
+                id: c.id,
+                name: c.name,
+                summary: c.summary,
+              })),
+            });
+          }
+          continue;
+        }
 
-        // Check permanent rejection fingerprint in decisions.yaml (exact doc_id + content_hash match)
+        // 3) Check permanent rejection fingerprint in decisions.yaml (exact doc_id + content_hash match)
         if (isRejectedConcept(input.decisions, wl.target, doc.id, doc.content_hash)) {
           continue;
         }
@@ -345,6 +422,7 @@ export class RemarkWikilinkDiscoverer implements DiscovererPort {
         document_id: doc.id,
         wikilinks,
         mentioned_concepts: mentionedConcepts,
+        ambiguous_wikilinks: ambiguousWikilinks,
       });
     }
 

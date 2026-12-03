@@ -24,8 +24,8 @@ export async function runGoldenScenario2(runCase: CaseRunner, ctx: GoldenContext
         key_points: [],
       });
       await api.expectError("POST", API_PATHS.CONCEPTS, 422, {
-        name: "Apache Kafka",
-        summary: "同域重名应报 422",
+        name: "   ",
+        summary: "空白概念名应报 422",
         key_points: ["要点"],
       });
 

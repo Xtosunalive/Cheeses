@@ -2,14 +2,16 @@ import { ConceptStatusBadge } from "@/components/shell/StatusBadge";
 import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { BookOutlined, PlusOutlined, SearchOutlined, TagOutlined } from "@ant-design/icons";
-import type { ConceptCard, ConceptStatusFilter } from "@cheeses/shared";
+import type { ConceptCard, ConceptGroupBy, ConceptStatusFilter } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
 import {
   Alert,
   Button,
   Card,
+  Collapse,
   Empty,
   Input,
+  Segmented,
   Select,
   Spin,
   Tabs,
@@ -25,10 +27,27 @@ export interface ConceptsOverviewProps {
   onOpenPending: (pendingKey: string) => void;
   onOpenCreateConcept: () => void;
   /** Initial list filters restored from the hash query (AC-R5-04 origin memory). */
-  initialFilters?: { status?: ConceptStatusFilter; tag?: string; q?: string };
+  initialFilters?: {
+    status?: ConceptStatusFilter;
+    tag?: string;
+    groupBy?: ConceptGroupBy;
+    q?: string;
+  };
   /** Writes filter changes back so they persist in the hash query. */
-  onFiltersChange?: (filters: { status: ConceptStatusFilter; tag: string; q: string }) => void;
+  onFiltersChange?: (filters: {
+    status: ConceptStatusFilter;
+    tag: string;
+    groupBy: ConceptGroupBy;
+    q: string;
+  }) => void;
 }
+
+const GROUP_BY_OPTIONS: Array<{ label: string; value: ConceptGroupBy }> = [
+  { label: "平铺", value: "flat" },
+  { label: "知识域", value: "domain" },
+  { label: "目录", value: "dir" },
+  { label: "文件", value: "file" },
+];
 
 const STATUS_TABS: ReadonlyArray<{
   key: ConceptStatusFilter;
@@ -45,9 +64,11 @@ const CARD_TAG_LIMIT = 3;
 
 function ConceptCardItem({
   card,
+  showCrossDocBadge = false,
   onClick,
 }: {
   card: ConceptCard;
+  showCrossDocBadge?: boolean;
   onClick: () => void;
 }) {
   const { token } = theme.useToken();
@@ -125,6 +146,9 @@ function ConceptCardItem({
                   </span>
                 ) : null}
               </span>
+            ) : null}
+            {showCrossDocBadge && (card.evidence_doc_count ?? 0) > 1 ? (
+              <Tag style={{ marginInlineEnd: 0 }}>跨 {card.evidence_doc_count} 篇</Tag>
             ) : null}
             {card.has_drifted_source ? (
               <Tag color="warning" style={{ marginInlineEnd: 0 }}>
@@ -230,11 +254,13 @@ export function ConceptsOverview({
   const { token } = theme.useToken();
   const [status, setStatus] = useState<ConceptStatusFilter>(initialFilters?.status ?? "all");
   const [selectedTag, setSelectedTag] = useState(initialFilters?.tag ?? "");
+  const [groupBy, setGroupBy] = useState<ConceptGroupBy>(initialFilters?.groupBy ?? "flat");
   const [searchText, setSearchText] = useState(initialFilters?.q ?? "");
 
   const pushFilters = (next: {
     status: ConceptStatusFilter;
     tag: string;
+    groupBy: ConceptGroupBy;
     q: string;
   }) => {
     onFiltersChange?.(next);
@@ -242,29 +268,35 @@ export function ConceptsOverview({
 
   const changeStatus = (next: ConceptStatusFilter) => {
     setStatus(next);
-    pushFilters({ status: next, tag: selectedTag, q: searchText });
+    pushFilters({ status: next, tag: selectedTag, groupBy, q: searchText });
   };
 
   const changeTag = (next: string) => {
     setSelectedTag(next);
-    pushFilters({ status, tag: next, q: searchText });
+    pushFilters({ status, tag: next, groupBy, q: searchText });
+  };
+
+  const changeGroupBy = (next: ConceptGroupBy) => {
+    setGroupBy(next);
+    pushFilters({ status, tag: selectedTag, groupBy: next, q: searchText });
   };
 
   const changeSearchText = (next: string) => {
     setSearchText(next);
-    pushFilters({ status, tag: selectedTag, q: next });
+    pushFilters({ status, tag: selectedTag, groupBy, q: next });
   };
 
   const resetFilters = () => {
     setStatus("all");
     setSelectedTag("");
     setSearchText("");
-    pushFilters({ status: "all", tag: "", q: "" });
+    pushFilters({ status: "all", tag: "", groupBy, q: "" });
   };
 
   const queryParams = {
     status,
     tag: selectedTag || undefined,
+    ...(groupBy !== "flat" ? { group_by: groupBy } : {}),
     q: searchText.trim() || undefined,
   };
 
@@ -276,6 +308,18 @@ export function ConceptsOverview({
   const counts = listQuery.data?.counts ?? { all: 0, pending: 0, certified: 0, invalid: 0 };
   const tags = listQuery.data?.tags ?? [];
   const items = listQuery.data?.items ?? [];
+  const groups = listQuery.data?.groups ?? [];
+  const showCrossDocBadge = groupBy === "dir" || groupBy === "file";
+  const defaultExpandedGroupKeys =
+    groups.length <= 8 ? groups.map((g) => g.key) : groups.slice(0, 3).map((g) => g.key);
+
+  const openCard = (card: ConceptCard) => {
+    if (card.certification === "pending") {
+      onOpenPending(card.pending_key ?? card.id);
+    } else {
+      onOpenCertified(card.id);
+    }
+  };
 
   return (
     <div
@@ -336,6 +380,18 @@ export function ConceptsOverview({
             activeKey={status}
             onChange={(key) => changeStatus(key as ConceptStatusFilter)}
             tabBarStyle={{ marginBottom: 0 }}
+            tabBarExtraContent={{
+              right: (
+                <div className="pb-1.5" data-testid="concept-group-segmented">
+                  <Segmented<ConceptGroupBy>
+                    size="small"
+                    value={groupBy}
+                    onChange={(val) => changeGroupBy(val)}
+                    options={GROUP_BY_OPTIONS}
+                  />
+                </div>
+              ),
+            }}
             items={STATUS_TABS.map((tab) => ({
               key: tab.key,
               label: (
@@ -369,6 +425,47 @@ export function ConceptsOverview({
                 ) : null}
               </Empty>
             </Card>
+          ) : groupBy !== "flat" && groups.length > 0 ? (
+            <div data-testid="concept-groups-collapse" data-group-by={groupBy}>
+              <Collapse
+                key={`${groupBy}-${groups.map((g) => g.key).join("|")}`}
+                ghost
+                defaultActiveKey={defaultExpandedGroupKeys}
+                items={groups.map((group) => ({
+                  key: group.key,
+                  label: (
+                    <div
+                      className="flex min-w-0 items-center gap-2"
+                      data-testid="concept-group-header"
+                      data-group-key={group.key}
+                    >
+                      <span className="truncate font-semibold" style={{ color: token.colorText }}>
+                        {group.label}
+                      </span>
+                      <Tag className="tabular-nums" style={{ marginInlineEnd: 0 }}>
+                        {group.count}
+                      </Tag>
+                    </div>
+                  ),
+                  children: (
+                    <div className="space-y-3">
+                      {group.items.map((card) => (
+                        <ConceptCardItem
+                          key={`${group.key}-${
+                            card.certification === "pending"
+                              ? `pending-${card.pending_key ?? card.id}`
+                              : card.id
+                          }`}
+                          card={card}
+                          showCrossDocBadge={showCrossDocBadge}
+                          onClick={() => openCard(card)}
+                        />
+                      ))}
+                    </div>
+                  ),
+                }))}
+              />
+            </div>
           ) : (
             items.map((card) => (
               <ConceptCardItem
@@ -378,13 +475,7 @@ export function ConceptsOverview({
                     : card.id
                 }
                 card={card}
-                onClick={() => {
-                  if (card.certification === "pending") {
-                    onOpenPending(card.pending_key ?? card.id);
-                  } else {
-                    onOpenCertified(card.id);
-                  }
-                }}
+                onClick={() => openCard(card)}
               />
             ))
           )}

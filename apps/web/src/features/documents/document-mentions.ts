@@ -1,4 +1,8 @@
-import { type DocumentMentionedConcept, normalizeTerm } from "@cheeses/shared";
+import {
+  type DocumentLineBinding,
+  type DocumentMentionedConcept,
+  normalizeTerm,
+} from "@cheeses/shared";
 import type { DocumentConceptTokenInfo, PlainTextConceptTarget } from "./wikilink-utils";
 
 export interface DocumentMentionEntry {
@@ -62,11 +66,27 @@ export function computeEnrichedMentions(
 /**
  * Map normalized wikilink target -> concept identity & assigned palette color.
  * Ensures canonical name and aliases (e.g. [[Apache Kafka]] & [[Kafka]]) share the EXACT same color.
+ * When multiple concepts in the same document share a normalized term (homonyms), that term is
+ * intentionally omitted from the global fallback map so per-line `line_bindings` stay authoritative.
  */
 export function computeTargetConceptMap(
   enrichedMentions: readonly DocumentMentionEntry[],
 ): Map<string, DocumentConceptTokenInfo> {
   const map = new Map<string, DocumentConceptTokenInfo>();
+  const ambiguousTerms = new Set<string>();
+
+  const register = (norm: string, info: DocumentConceptTokenInfo) => {
+    if (!norm) return;
+    if (ambiguousTerms.has(norm)) return;
+    const existing = map.get(norm);
+    if (existing && existing.entityKey !== info.entityKey) {
+      map.delete(norm);
+      ambiguousTerms.add(norm);
+      return;
+    }
+    map.set(norm, info);
+  };
+
   for (const entry of enrichedMentions) {
     const info: DocumentConceptTokenInfo = {
       entityKey: entry.entityKey,
@@ -74,17 +94,64 @@ export function computeTargetConceptMap(
       colorIndex: entry.colorIndex,
       kind: entry.item.kind,
     };
-    const nameNorm = normalizeTerm(entry.item.name);
-    if (nameNorm) map.set(nameNorm, info);
+    register(normalizeTerm(entry.item.name), info);
     if (entry.item.pending_key) {
-      map.set(normalizeTerm(entry.item.pending_key), info);
+      register(normalizeTerm(entry.item.pending_key), info);
     }
     for (const rawTarget of entry.item.matched_targets ?? []) {
-      const norm = normalizeTerm(rawTarget);
-      if (norm) map.set(norm, info);
+      register(normalizeTerm(rawTarget), info);
     }
   }
   return map;
+}
+
+/**
+ * Per-line exact concept binding lookup (`lineNo -> normTerm -> DocumentConceptTokenInfo`),
+ * built from backend `line_bindings` so homonymous concepts on L5 vs L20 get distinct colors
+ * and reading cards without cross-contamination (ADR-038 / AC-R3-03).
+ */
+export function computeLineBindingMap(
+  lineBindings: Record<string, DocumentLineBinding[]> | undefined,
+  enrichedMentions: readonly DocumentMentionEntry[],
+): Map<number, Map<string, DocumentConceptTokenInfo>> {
+  const result = new Map<number, Map<string, DocumentConceptTokenInfo>>();
+  if (!lineBindings) return result;
+
+  const entryByEntityKey = new Map<string, DocumentMentionEntry>();
+  for (const entry of enrichedMentions) {
+    entryByEntityKey.set(entry.entityKey, entry);
+  }
+
+  for (const [locator, bindings] of Object.entries(lineBindings)) {
+    const lineNo = parseLocatorLine(locator);
+    if (!lineNo) continue;
+    let termMap = result.get(lineNo);
+    if (!termMap) {
+      termMap = new Map<string, DocumentConceptTokenInfo>();
+      result.set(lineNo, termMap);
+    }
+    for (const binding of bindings) {
+      const entityKey =
+        binding.kind === "certified" && binding.concept_id
+          ? `certified::${binding.concept_id}`
+          : `pending::${binding.pending_key ?? normalizeTerm(binding.name)}`;
+      const entry = entryByEntityKey.get(entityKey);
+      const info: DocumentConceptTokenInfo = {
+        entityKey,
+        name: binding.name,
+        colorIndex: entry?.colorIndex ?? 0,
+        kind: binding.kind,
+      };
+      const terms = [binding.name, ...binding.matched_terms];
+      for (const rawTerm of terms) {
+        const norm = normalizeTerm(rawTerm);
+        if (norm && !termMap.has(norm)) {
+          termMap.set(norm, info);
+        }
+      }
+    }
+  }
+  return result;
 }
 
 export function computePlainTextConcepts(

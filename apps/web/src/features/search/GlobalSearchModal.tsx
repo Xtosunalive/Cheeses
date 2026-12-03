@@ -29,18 +29,30 @@ function conceptRow(hit: SearchConceptHit): SearchRow {
   const route: AppRoute = hit.pending_key
     ? { view: "concept-pending", pendingKey: hit.pending_key }
     : { view: "concept-detail", conceptId: hit.id };
+  const detailLine =
+    hit.aliases.length > 0
+      ? `别名：${hit.aliases.join("、")}`
+      : hit.match_field !== "name" && hit.summary
+        ? hit.summary
+        : hit.certification === "pending"
+          ? "待确认候选"
+          : "";
+  const snippet =
+    hit.match_field === "name" && hit.summary.trim() ? hit.summary.trim() : hit.snippet;
   return {
     key: `concept-${hit.pending_key ?? hit.id}`,
     kind: "concept",
     id: hit.pending_key ?? hit.id,
     title: hit.name,
-    detailLine: hit.aliases.length > 0 ? `别名：${hit.aliases.join("、")}` : hit.note_path,
-    snippet: hit.snippet,
+    detailLine,
+    snippet,
     route,
   };
 }
 
 function documentRow(hit: SearchDocumentHit): SearchRow {
+  const lineMatch = hit.locator ? /^L(\d+)$/i.exec(hit.locator) : null;
+  const parsedLine = lineMatch?.[1] ? Number.parseInt(lineMatch[1], 10) : undefined;
   return {
     key: `document-${hit.id}`,
     kind: "document",
@@ -48,7 +60,11 @@ function documentRow(hit: SearchDocumentHit): SearchRow {
     title: hit.title || hit.relative_path,
     detailLine: hit.locator ? `${hit.relative_path}（${hit.locator}）` : hit.relative_path,
     snippet: hit.snippet,
-    route: { view: "document-detail", documentId: hit.id },
+    route: {
+      view: "document-detail",
+      documentId: hit.id,
+      ...(parsedLine ? { line: parsedLine } : {}),
+    },
   };
 }
 

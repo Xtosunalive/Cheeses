@@ -1,10 +1,11 @@
-import { useDetailTileStyle } from "@/features/concepts";
 import {
   ChipListEditor,
+  DuplicateNameAlert,
   KeyPointsEditor,
   PropertiesEditor,
   type PropertyRow,
   SummaryField,
+  useDetailTileStyle,
   validateAndBuildConceptInput,
 } from "@/features/concepts";
 import { ApiClientError, apiClient } from "@/lib/api-client";
@@ -122,16 +123,7 @@ export function QuickCreateConceptForm({
               autoFocus={Boolean(existingConflictName)}
               data-testid="quick-create-name-input"
             />
-            {existingConflictName ? (
-              <p
-                className="m-0"
-                style={{ color: token.colorTextTertiary }}
-                data-testid="quick-create-disambiguation-hint"
-              >
-                已有同名概念「{existingConflictName}」，建议补充区分后缀（例如「
-                {existingConflictName}（领域或视角）」）。
-              </p>
-            ) : null}
+            <DuplicateNameAlert candidateName={name} candidateAliases={aliases} />
           </div>
 
           <SummaryField value={summary} onChange={setSummary} testId="quick-create-summary-input" />

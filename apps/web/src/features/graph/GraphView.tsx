@@ -17,7 +17,11 @@ export interface GraphViewProps {
   libraryName: string;
   onUpdateGraphRoute: (params: { centerId?: string; relationType?: RelationType }) => void;
   onOpenConcept: (conceptId: string) => void;
-  onOpenDocument: (documentId: string) => void;
+  onOpenDocument: (
+    documentId: string,
+    lineNo?: number,
+    fromConcept?: { id: string; name: string },
+  ) => void;
   onGoToConcepts: () => void;
 }
 
@@ -196,7 +200,7 @@ export function GraphView({
               <Select<string>
                 size="middle"
                 showSearch
-                optionFilterProp="label"
+                optionFilterProp="searchText"
                 value={resolvedCenterId ?? ""}
                 onChange={(val) => {
                   const nextId = val || undefined;
@@ -205,12 +209,31 @@ export function GraphView({
                 }}
                 className="w-[196px]"
                 options={[
-                  { value: "", label: "全部概念（全局）" },
+                  {
+                    value: "",
+                    label: "全部概念（全局）",
+                    summary: "",
+                    searchText: "全部概念 全局",
+                  },
                   ...certifiedOptions.map((item) => ({
                     value: item.id,
                     label: item.name,
+                    summary: item.summary,
+                    searchText: `${item.name} ${item.summary}`,
                   })),
                 ]}
+                optionRender={(option) => (
+                  <div className="min-w-0 py-0.5">
+                    <div className="truncate font-medium" style={{ color: token.colorText }}>
+                      {option.data.label}
+                    </div>
+                    {option.data.summary ? (
+                      <div className="truncate" style={{ color: token.colorTextTertiary }}>
+                        {option.data.summary}
+                      </div>
+                    ) : null}
+                  </div>
+                )}
                 data-testid="graph-center-select"
                 data-selected-value={resolvedCenterId ?? ""}
               />

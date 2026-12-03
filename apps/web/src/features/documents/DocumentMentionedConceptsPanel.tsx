@@ -3,7 +3,9 @@ import { ConceptStatusBadge, DocumentStatusBadge } from "@/components/shell/Stat
 import { getConceptPaletteVars } from "@/lib/concept-palette";
 import { formatLocatorLabel } from "@/lib/obsidian";
 import { DownOutlined, RightOutlined } from "@ant-design/icons";
-import { Button, Tag, theme } from "antd";
+import { normalizeTerm } from "@cheeses/shared";
+import { Button, Tag, Typography, theme } from "antd";
+import { useMemo } from "react";
 import type { DocumentConceptDrawerTarget } from "./DocumentConceptDrawerHost";
 import { DocumentConceptReadingCard } from "./DocumentConceptReadingCard";
 import type { DocumentMentionEntry } from "./document-mentions";
@@ -51,10 +53,27 @@ export function DocumentMentionedConceptsPanel({
 }: DocumentMentionedConceptsPanelProps) {
   const { token } = theme.useToken();
 
+  // 1A：仅当本文出现同名概念时在折叠行展示截断简介，无重名保持单行清爽。
+  const duplicateNameSet = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const entry of enrichedMentions) {
+      const norm = normalizeTerm(entry.item.name);
+      if (!norm) continue;
+      counts.set(norm, (counts.get(norm) ?? 0) + 1);
+    }
+    const dups = new Set<string>();
+    for (const [norm, count] of counts) {
+      if (count >= 2) dups.add(norm);
+    }
+    return dups;
+  }, [enrichedMentions]);
+
   const renderMentionRow = (entry: DocumentMentionEntry) => {
     const { item, entityKey, colorIndex, lines } = entry;
     const palette = getConceptPaletteVars(colorIndex);
     const isExpanded = activeEntityKey === entityKey;
+    const showDisambiguationSummary =
+      !isExpanded && Boolean(item.summary) && duplicateNameSet.has(normalizeTerm(item.name));
     const firstLineNo = lines[0] ?? null;
     const locatorText =
       lines.length > 1
@@ -129,6 +148,17 @@ export function DocumentMentionedConceptsPanel({
             )}
           </span>
         </button>
+
+        {showDisambiguationSummary && item.summary ? (
+          <Typography.Text
+            type="secondary"
+            ellipsis={{ tooltip: item.summary }}
+            className="mt-0.5 block pl-[18px]"
+            data-testid="mentioned-concept-disambiguation-summary"
+          >
+            {item.summary}
+          </Typography.Text>
+        ) : null}
 
         {!isExpanded && item.kind === "pending" && item.pending_key ? (
           <div className="mt-2 flex items-center justify-end gap-1.5">

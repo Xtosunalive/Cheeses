@@ -3,6 +3,7 @@
  * 仅导出被其他 feature 消费的符号；组合根（App.tsx）不受此约束。
  */
 export { CertifiedConceptDetail } from "./CertifiedConceptDetail";
+export { DuplicateNameAlert } from "./DuplicateNameAlert";
 export { PendingConceptDetail } from "./PendingConceptDetail";
 export { useDetailTileStyle } from "./CertifiedDetailSections";
 export {

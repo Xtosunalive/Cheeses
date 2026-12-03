@@ -31,6 +31,9 @@ function isDocUnderExcludedPrefixes(relPath: string, prefixes: readonly string[]
 
 export interface DocumentsViewProps {
   selectedDocumentId?: string;
+  selectedDocumentLine?: number;
+  fromConceptId?: string;
+  fromConceptName?: string;
   libraryName: string;
   onSelectDocument: (documentId: string) => void;
   onBackToOverview: () => void;
@@ -49,6 +52,9 @@ export interface DocumentsViewProps {
  */
 export function DocumentsView({
   selectedDocumentId,
+  selectedDocumentLine,
+  fromConceptId,
+  fromConceptName,
   libraryName,
   onSelectDocument,
   onBackToOverview,
@@ -106,6 +112,9 @@ export function DocumentsView({
     <DocumentDetailView
       key={selectedDocumentId}
       documentId={selectedDocumentId}
+      initialLine={selectedDocumentLine}
+      fromConceptId={fromConceptId}
+      fromConceptName={fromConceptName}
       libraryName={libraryName}
       onSelectDocument={onSelectDocument}
       onOpenCertifiedConcept={onOpenCertifiedConcept}

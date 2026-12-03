@@ -244,14 +244,27 @@ export async function runIncrementalContractSuite(
       assert.equal(createdFromSelection.concept.evidence.length, 1);
       assert.equal(createdFromSelection.concept.evidence[0]?.locator, "L9");
 
-      // Duplicate name 422 message MUST be clear single-domain suffix guidance (ADR-029)
-      const dupErr = await api.expectError("POST", API_PATHS.CONCEPTS, 422, {
-        name: "顺序写优化",
-        summary: "同名碰撞验证",
-        key_points: ["验证清晰提示文案"],
-      });
-      assert.ok(dupErr.error.message.includes("区分后缀"));
-      assert.ok(!dupErr.error.message.includes("同知识域"));
+      // M6 (ADR-038): Duplicate name MUST NOT hard-block with 422; instead succeeds with short-ID
+      // filename and returns structured duplicate_warning listing existing homonyms.
+      const dupCreated = await api.expectSuccess(
+        "POST",
+        API_PATHS.CONCEPTS,
+        ConceptWriteResponseSchema,
+        {
+          name: "顺序写优化",
+          summary: "同名碰撞验证（M6 软提醒放行）",
+          key_points: ["验证短 ID 防撞与软提醒返回"],
+        },
+      );
+      const dupShortId = dupCreated.concept.id.replace(/-/g, "").slice(0, 8);
+      assert.ok(
+        dupCreated.concept.note_path.endsWith(`-${dupShortId}.md`),
+        `同名概念应使用 8 位短 ID 防撞文件名，实际为 ${dupCreated.concept.note_path}`,
+      );
+      assert.ok(
+        dupCreated.duplicate_warning?.existing_concepts.some((c) => c.id === createdId),
+        "同名放行响应应包含 duplicate_warning 列出既有同名概念",
+      );
 
       // 3. PATCH /api/concepts/:id with append_evidence + idempotent deduplication (AC-R3-02)
       const appendPayload = {

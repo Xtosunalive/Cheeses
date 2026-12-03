@@ -5,8 +5,13 @@ import {
   FileTextOutlined,
   PlusOutlined,
 } from "@ant-design/icons";
-import type { ConceptRelationView, EvidenceWithStatus, FormatError } from "@cheeses/shared";
-import { Alert, Button, Card, Tag, theme } from "antd";
+import type {
+  ConceptRelationView,
+  EvidenceDocumentGroup,
+  EvidenceWithStatus,
+  FormatError,
+} from "@cheeses/shared";
+import { Alert, Button, Card, Collapse, Tag, theme } from "antd";
 import type { CSSProperties, ReactNode } from "react";
 
 /** Shared inset tile styling for empty/detail boxes (independent rounded frame rule, ADR-037). */
@@ -176,25 +181,88 @@ export function RelationsSection({
   );
 }
 
+function parseEvidenceLineNo(locator: string): number | undefined {
+  const match = /^L?(\d+)$/i.exec(locator.trim());
+  if (!match?.[1]) return undefined;
+  const parsed = Number.parseInt(match[1], 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+function buildFallbackEvidenceGroups(
+  evidence: readonly EvidenceWithStatus[],
+): EvidenceDocumentGroup[] {
+  const byDoc = new Map<string, EvidenceDocumentGroup>();
+  for (const ev of evidence) {
+    let group = byDoc.get(ev.document_id);
+    if (!group) {
+      group = {
+        document_id: ev.document_id,
+        relative_path: ev.relative_path,
+        source_exists: ev.source_exists,
+        ...(ev.source_status ? { source_status: ev.source_status } : {}),
+        items: [],
+      };
+      byDoc.set(ev.document_id, group);
+    }
+    group.items.push(ev);
+  }
+  const groups = [...byDoc.values()];
+  for (const group of groups) {
+    group.items.sort(
+      (a, b) =>
+        (parseEvidenceLineNo(a.locator) ?? Number.MAX_SAFE_INTEGER) -
+        (parseEvidenceLineNo(b.locator) ?? Number.MAX_SAFE_INTEGER),
+    );
+  }
+  return groups;
+}
+
 export function EvidenceSection({
   evidence,
+  evidenceByDocument,
   allSourcesRemoved,
   onOpenDocument,
   extraContent,
+  titleExtra,
 }: {
   evidence: EvidenceWithStatus[];
+  evidenceByDocument?: EvidenceDocumentGroup[];
   allSourcesRemoved: boolean;
-  onOpenDocument?: (documentId: string) => void;
+  onOpenDocument?: (documentId: string, lineNo?: number) => void;
   /** Renders below the evidence list inside the same frame (FTS5 wakeup panel). */
   extraContent?: ReactNode;
+  titleExtra?: ReactNode;
 }) {
   const { token } = theme.useToken();
   const tileStyle = useDetailTileStyle();
   const mutedStyle = { color: token.colorTextTertiary };
+  const groups =
+    evidenceByDocument && evidenceByDocument.length > 0
+      ? evidenceByDocument
+      : buildFallbackEvidenceGroups(evidence);
+
+  // 4A：文档数 ≤ 3 默认全部展开，> 3 默认展开前 2 篇，避免出处跨多文时页面过长。
+  const defaultActiveKeys =
+    groups.length <= 3
+      ? groups.map((g) => g.document_id)
+      : groups.slice(0, 2).map((g) => g.document_id);
 
   return (
     <div data-testid="concept-evidence-section">
-      <Card size="small" title="来源证据">
+      <Card
+        size="small"
+        title={
+          <span className="inline-flex items-center gap-1.5">
+            <span>来源证据</span>
+            {groups.length > 0 ? (
+              <span className="font-normal tabular-nums" style={mutedStyle}>
+                （{groups.length} 篇，共 {evidence.length} 处）
+              </span>
+            ) : null}
+          </span>
+        }
+        extra={titleExtra}
+      >
         <div className="space-y-2.5">
           {allSourcesRemoved && evidence.length > 0 ? (
             <div data-testid="all-sources-removed-notice">
@@ -202,53 +270,121 @@ export function EvidenceSection({
             </div>
           ) : null}
 
-          {evidence.length === 0 ? (
+          {groups.length === 0 ? (
             <div className="px-3 py-2.5" style={{ ...tileStyle, color: token.colorTextTertiary }}>
               暂无关联来源文档（手动新建概念）
             </div>
           ) : (
-            <div className="space-y-2">
-              {evidence.map((ev, index) => (
-                <div
-                  key={`${ev.document_id}-${ev.locator}-${index}`}
-                  className="space-y-1.5 p-3"
-                  style={tileStyle}
-                  data-testid="concept-evidence-item"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+            <div data-testid="evidence-document-groups">
+              <Collapse
+                key={groups.map((g) => g.document_id).join("|")}
+                size="small"
+                defaultActiveKey={defaultActiveKeys}
+                items={groups.map((group) => ({
+                  key: group.document_id,
+                  label: (
                     <div
-                      className="flex flex-wrap items-center gap-2"
-                      style={{ color: token.colorTextSecondary }}
+                      className="flex min-w-0 flex-wrap items-center gap-2"
+                      data-testid="evidence-document-group"
+                      data-document-path={group.relative_path}
                     >
-                      <FileTextOutlined style={mutedStyle} />
-                      <span>{ev.relative_path}</span>
-                      <span style={mutedStyle}>{formatLocatorLabel(ev.locator)}</span>
-                      {!ev.source_exists ? (
+                      <FileTextOutlined className="shrink-0" style={mutedStyle} />
+                      <span
+                        className="min-w-0 truncate font-medium"
+                        style={{ color: token.colorText }}
+                      >
+                        {group.relative_path}
+                      </span>
+                      <span className="shrink-0 tabular-nums" style={mutedStyle}>
+                        {group.items.length} 处
+                      </span>
+                      {!group.source_exists ? (
                         <Tag data-testid="evidence-source-removed" style={{ marginInlineEnd: 0 }}>
                           原文件已移除
                         </Tag>
-                      ) : ev.source_status === "drifted" ? (
+                      ) : group.source_status === "drifted" ? (
                         <Tag color="warning" style={{ marginInlineEnd: 0 }}>
                           原文有改动
                         </Tag>
                       ) : null}
                     </div>
-
-                    {ev.source_exists && onOpenDocument ? (
+                  ),
+                  extra:
+                    group.source_exists && onOpenDocument ? (
                       <Button
-                        type="text"
+                        type="link"
                         size="small"
-                        onClick={() => onOpenDocument(ev.document_id)}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          const firstLine = group.items[0]
+                            ? parseEvidenceLineNo(group.items[0].locator)
+                            : undefined;
+                          onOpenDocument(group.document_id, firstLine);
+                        }}
+                        data-testid="btn-open-evidence-document"
                       >
-                        查看原文文档
+                        打开文档
                       </Button>
-                    ) : null}
-                  </div>
-                  <p className="m-0" style={{ color: token.colorText }}>
-                    {ev.excerpt}
-                  </p>
-                </div>
-              ))}
+                    ) : null,
+                  children: (
+                    <div className="space-y-1.5">
+                      {group.items.map((ev, index) => {
+                        const lineNo = parseEvidenceLineNo(ev.locator);
+                        const clickable = group.source_exists && Boolean(onOpenDocument);
+                        return clickable ? (
+                          <button
+                            key={`${ev.document_id}-${ev.locator}-${index}`}
+                            type="button"
+                            onClick={() => onOpenDocument?.(group.document_id, lineNo)}
+                            className="flex w-full cursor-pointer items-start gap-2.5 rounded-[6px] border-0 px-2.5 py-2 text-left transition-colors"
+                            style={{
+                              background: token.colorFillQuaternary,
+                              border: `1px solid ${token.colorBorderSecondary}`,
+                            }}
+                            data-testid="concept-evidence-item"
+                            data-locator={ev.locator}
+                          >
+                            <Tag
+                              color="processing"
+                              className="shrink-0 font-mono tabular-nums"
+                              style={{ marginInlineEnd: 0 }}
+                            >
+                              {formatLocatorLabel(ev.locator)}
+                            </Tag>
+                            <span
+                              className="min-w-0 flex-1 break-words"
+                              style={{ color: token.colorText }}
+                            >
+                              {ev.excerpt}
+                            </span>
+                          </button>
+                        ) : (
+                          <div
+                            key={`${ev.document_id}-${ev.locator}-${index}`}
+                            className="flex items-start gap-2.5 rounded-[6px] px-2.5 py-2"
+                            style={tileStyle}
+                            data-testid="concept-evidence-item"
+                            data-locator={ev.locator}
+                          >
+                            <Tag
+                              className="shrink-0 font-mono tabular-nums"
+                              style={{ marginInlineEnd: 0 }}
+                            >
+                              {formatLocatorLabel(ev.locator)}
+                            </Tag>
+                            <span
+                              className="min-w-0 flex-1 break-words"
+                              style={{ color: token.colorText }}
+                            >
+                              {ev.excerpt}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ),
+                }))}
+              />
             </div>
           )}
 

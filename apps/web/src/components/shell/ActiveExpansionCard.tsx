@@ -29,7 +29,11 @@ export interface ActiveExpansionCardProps {
   isFocusedCenter?: boolean;
   onClose: () => void;
   onOpenConcept: (conceptId: string) => void;
-  onOpenDocument?: (documentId: string) => void;
+  onOpenDocument?: (
+    documentId: string,
+    lineNo?: number,
+    fromConcept?: { id: string; name: string },
+  ) => void;
   onFocusNode: (conceptId: string) => void;
 }
 
@@ -230,7 +234,16 @@ export function ActiveExpansionCard({
                 {target.node.first_evidence.source_exists && onOpenDocument ? (
                   <button
                     type="button"
-                    onClick={() => onOpenDocument(target.node.first_evidence!.document_id)}
+                    onClick={() => {
+                      const lineMatch = /^L?(\d+)$/i.exec(
+                        target.node.first_evidence!.locator.trim(),
+                      );
+                      const lineNo = lineMatch?.[1] ? Number.parseInt(lineMatch[1], 10) : undefined;
+                      onOpenDocument(target.node.first_evidence!.document_id, lineNo, {
+                        id: target.node.id,
+                        name: target.node.name,
+                      });
+                    }}
                     className="flex w-full cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left hover:underline"
                     style={{ color: token.colorTextSecondary }}
                     data-testid="expansion-open-source-doc"

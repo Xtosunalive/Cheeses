@@ -18,6 +18,7 @@ import { runM4IndexSelfHealSuite } from "./api-sections/m4-index-selfheal.js";
 import { runM4SearchSuite } from "./api-sections/m4-search.js";
 import { runM4WakeupSuite } from "./api-sections/m4-wakeup.js";
 import { runM5SyncBlacklistSuite } from "./api-sections/m5-sync-blacklist.js";
+import { runM6HomonymGroupingSmokeSuite } from "./api-sections/m6-homonym-grouping-smoke.js";
 import {
   runIncrementalContractSuite,
   runSecurityBoundarySuite,
@@ -102,7 +103,7 @@ export async function runApiE2E(): Promise<{
     }
   };
 
-  console.log("=== cheeses 0.2 M4+M5 Red-Team API E2E Suite ===");
+  console.log("=== cheeses 0.2 M4+M5+M6 Red-Team API E2E Suite ===");
 
   await runBootFailClosedCase(runCase);
 
@@ -157,6 +158,12 @@ export async function runApiE2E(): Promise<{
   // 手动校准与重建兜底（各自独立隔离库，默认监听开启）
   // -------------------------------------------------------------------------
   await runM5SyncBlacklistSuite(runCase);
+
+  // -------------------------------------------------------------------------
+  // M6新增段（剧本 9 / GitHub #9）：同文按行号消歧同名概念、4 维分组、出处聚合
+  // 与 200 篇脱敏笔记轻量冒烟验证（漂移 ≤ 2s、⌘K ≤ 200ms）
+  // -------------------------------------------------------------------------
+  await runM6HomonymGroupingSmokeSuite(runCase);
 
   const passed = results.filter((r) => r.passed).length;
   const failed = results.length - passed;

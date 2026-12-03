@@ -135,6 +135,8 @@ export const apiClient = {
     const url = withQuery(API_PATHS.CONCEPTS, {
       status: query?.status,
       tag: query?.tag,
+      domain_id: query?.domain_id,
+      group_by: query?.group_by && query.group_by !== "flat" ? query.group_by : undefined,
       q: query?.q,
     });
     return requestJson<ListConceptsResponse>(url);

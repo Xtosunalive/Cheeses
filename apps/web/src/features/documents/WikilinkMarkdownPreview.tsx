@@ -1,4 +1,5 @@
 import { getConceptPaletteVars } from "@/lib/concept-palette";
+import { type DocumentAmbiguousWikilink, normalizeTerm } from "@cheeses/shared";
 import { theme } from "antd";
 import { type MouseEvent as ReactMouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -17,7 +18,6 @@ import type { DocumentConceptTokenInfo, PlainTextConceptTarget } from "./wikilin
 import type { TextSelectionCreatePayload } from "./wikilink-utils";
 
 export type {
-  DocumentConceptTokenInfo,
   PlainTextConceptTarget,
   TextSelectionCreatePayload,
 } from "./wikilink-utils";
@@ -25,6 +25,8 @@ export type {
 export interface WikilinkMarkdownPreviewProps {
   content: string;
   targetConceptMap?: Map<string, DocumentConceptTokenInfo>;
+  lineBindingByLine?: Map<number, Map<string, DocumentConceptTokenInfo>>;
+  ambiguousWikilinks?: DocumentAmbiguousWikilink[];
   plainTextConcepts?: PlainTextConceptTarget[];
   existingConcepts?: ExistingConceptOption[];
   isLinkingExisting?: boolean;
@@ -46,6 +48,8 @@ export interface WikilinkMarkdownPreviewProps {
 export function WikilinkMarkdownPreview({
   content,
   targetConceptMap,
+  lineBindingByLine,
+  ambiguousWikilinks = [],
   plainTextConcepts,
   existingConcepts = [],
   isLinkingExisting = false,
@@ -155,7 +159,46 @@ export function WikilinkMarkdownPreview({
     });
   };
 
-  const pillDeps = { activeEntityKey, onSelectConcept };
+  const ambiguousByLineTarget = useMemo(() => {
+    const map = new Map<string, DocumentAmbiguousWikilink>();
+    for (const item of ambiguousWikilinks) {
+      const norm = normalizeTerm(item.target);
+      if (norm) {
+        map.set(`${item.line}::${norm}`, item);
+      }
+    }
+    return map;
+  }, [ambiguousWikilinks]);
+
+  const handleSelectAmbiguousWikilink = (item: DocumentAmbiguousWikilink, element: HTMLElement) => {
+    if (!containerRef.current) return;
+    const domRect = element.getBoundingClientRect();
+    const containerRect = containerRef.current.getBoundingClientRect();
+    const excerpt = (rawLines[item.line - 1] ?? item.target).trim();
+    setSelectionAnchor({
+      text: item.target,
+      lineNo: item.line,
+      excerpt,
+      rect: {
+        left: domRect.left,
+        top: domRect.top,
+        right: domRect.right,
+        bottom: domRect.bottom,
+        width: domRect.width,
+        height: domRect.height,
+      },
+      containerLeft: containerRect.left,
+      containerRight: containerRect.right,
+    });
+  };
+
+  const pillDeps = {
+    activeEntityKey,
+    onSelectConcept,
+    lineBindingByLine,
+    ambiguousByLineTarget,
+    onSelectAmbiguousWikilink: handleSelectAmbiguousWikilink,
+  };
 
   const renderedLines = entries.map((entry) => {
     const tokenResult = entry.isCodeLine

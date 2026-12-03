@@ -168,13 +168,27 @@ export function CreateRelationDialog({
             <Select<string>
               className="w-full"
               showSearch
-              optionFilterProp="label"
+              optionFilterProp="searchText"
               value={effectiveTargetId}
               onChange={(val) => setTargetId(val)}
               options={targetOptions.map((item) => ({
                 value: item.id,
                 label: item.name,
+                summary: item.summary,
+                searchText: `${item.name} ${item.summary} ${item.aliases.join(" ")}`,
               }))}
+              optionRender={(option) => (
+                <div className="min-w-0 py-0.5">
+                  <div className="truncate font-medium" style={{ color: token.colorText }}>
+                    {option.data.label}
+                  </div>
+                  {option.data.summary ? (
+                    <div className="truncate" style={{ color: token.colorTextTertiary }}>
+                      {option.data.summary}
+                    </div>
+                  ) : null}
+                </div>
+              )}
               data-testid="relation-target-select"
             />
           )}

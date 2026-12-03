@@ -172,8 +172,8 @@ export async function runGoldenScenario1(runCase: CaseRunner, ctx: GoldenContext
       });
       await api.expectError("POST", API_PATHS.CONCEPTS_CONFIRM, 422, {
         pending_key: dlqCard.pending_key,
-        name: "Apache Kafka",
-        summary: "同域重名碰撞测试",
+        name: "   ",
+        summary: "空白名称应报 422",
         key_points: ["要点 1"],
       });
 

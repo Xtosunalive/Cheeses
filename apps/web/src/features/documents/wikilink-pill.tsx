@@ -1,5 +1,5 @@
 import { getConceptPaletteVars } from "@/lib/concept-palette";
-import { normalizeTerm } from "@cheeses/shared";
+import { type DocumentAmbiguousWikilink, normalizeTerm } from "@cheeses/shared";
 import type { ReactNode } from "react";
 import {
   type DocumentConceptTokenInfo,
@@ -11,6 +11,9 @@ import {
 export interface RenderConceptPillDeps {
   activeEntityKey?: string | null;
   onSelectConcept?: (entityKey: string, lineNo: number) => void;
+  lineBindingByLine?: Map<number, Map<string, DocumentConceptTokenInfo>>;
+  ambiguousByLineTarget?: Map<string, DocumentAmbiguousWikilink>;
+  onSelectAmbiguousWikilink?: (item: DocumentAmbiguousWikilink, element: HTMLElement) => void;
 }
 
 interface PillResult {
@@ -93,6 +96,42 @@ function renderConceptPill(
   };
 }
 
+function renderAmbiguousWikilinkPill(
+  key: string,
+  label: string,
+  ambiguous: DocumentAmbiguousWikilink,
+  deps: RenderConceptPillDeps,
+): ReactNode {
+  const palette = getConceptPaletteVars(0);
+  return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: inline select-text span preserves Chromium drag-to-select inside highlights
+    <span
+      key={key}
+      onClick={(event) => {
+        const sel = window.getSelection();
+        if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) {
+          return;
+        }
+        deps.onSelectAmbiguousWikilink?.(ambiguous, event.currentTarget);
+      }}
+      title={`「${ambiguous.target}」匹配 ${ambiguous.candidates.length} 个同名概念（点击选择查看或关联此行）`}
+      className="inline cursor-pointer rounded-[4px] px-1.5 py-0 font-medium align-baseline transition-all duration-150 select-text"
+      style={{
+        backgroundColor: palette.bg,
+        borderWidth: "1px",
+        borderStyle: "dashed",
+        borderColor: palette.border,
+        color: palette.text,
+      }}
+      data-testid="ambiguous-wikilink-highlight"
+      data-ambiguous-target={ambiguous.target}
+      data-ambiguous-line={ambiguous.line}
+    >
+      {label}
+    </span>
+  );
+}
+
 function renderPlainSegment(
   segment: string,
   lineNo: number,
@@ -107,6 +146,7 @@ function renderPlainSegment(
   let last = 0;
   matcher.regex.lastIndex = 0;
   let m: RegExpExecArray | null = null;
+  const lineMap = deps.lineBindingByLine?.get(lineNo);
 
   while (true) {
     m = matcher.regex.exec(segment);
@@ -115,17 +155,23 @@ function renderPlainSegment(
       out.push(segment.slice(last, m.index));
     }
     const matchedText = m[0];
-    const info = matcher.byNorm.get(normalizeTerm(matchedText));
-    const allowedOnLine =
-      info &&
-      (!info.evidenceLines ||
-        info.evidenceLines.length === 0 ||
-        info.evidenceLines.includes(lineNo));
-    if (info && allowedOnLine) {
+    const norm = normalizeTerm(matchedText);
+    const lineExact = norm ? lineMap?.get(norm) : undefined;
+    const candidates = norm ? (matcher.byNorm.get(norm) ?? []) : [];
+    const matchedCandidate =
+      lineExact ??
+      candidates.find(
+        (info) =>
+          !info.evidenceLines ||
+          info.evidenceLines.length === 0 ||
+          info.evidenceLines.includes(lineNo),
+      );
+
+    if (matchedCandidate) {
       const pill = renderConceptPill(
         `ev-${lineNo}-${segOffset}-${m.index}`,
         matchedText,
-        info,
+        matchedCandidate,
         lineNo,
         "evidence",
         deps,
@@ -163,6 +209,7 @@ export function renderLineTokens(
   let lastIndex = 0;
   let match: RegExpExecArray | null = null;
   WIKILINK_REGEX.lastIndex = 0;
+  const lineMap = deps.lineBindingByLine?.get(lineNo);
 
   const trackActive = (colorIdx: number) => {
     matchedActiveColorIndex = colorIdx;
@@ -181,19 +228,31 @@ export function renderLineTokens(
     const rawInner = match[1] ?? "";
     const targetName = extractWikilinkTarget(rawInner);
     const normKey = normalizeTerm(targetName);
-    const info = normKey ? targetConceptMap?.get(normKey) : undefined;
-    const pill = renderConceptPill(
-      `wl-${lineNo}-${match.index}`,
-      fullToken,
-      info,
-      lineNo,
-      "wikilink",
-      deps,
-    );
-    if (pill.isActive) {
-      matchedActiveColorIndex = pill.colorIndex;
+    const lineExactInfo = normKey ? lineMap?.get(normKey) : undefined;
+    const ambiguousItem =
+      !lineExactInfo && normKey
+        ? deps.ambiguousByLineTarget?.get(`${lineNo}::${normKey}`)
+        : undefined;
+
+    if (ambiguousItem) {
+      parts.push(
+        renderAmbiguousWikilinkPill(`amb-${lineNo}-${match.index}`, fullToken, ambiguousItem, deps),
+      );
+    } else {
+      const info = lineExactInfo ?? (normKey ? targetConceptMap?.get(normKey) : undefined);
+      const pill = renderConceptPill(
+        `wl-${lineNo}-${match.index}`,
+        fullToken,
+        info,
+        lineNo,
+        "wikilink",
+        deps,
+      );
+      if (pill.isActive) {
+        matchedActiveColorIndex = pill.colorIndex;
+      }
+      parts.push(pill.node);
     }
-    parts.push(pill.node);
 
     lastIndex = match.index + fullToken.length;
   }

@@ -30,7 +30,11 @@ export interface CertifiedConceptDetailProps {
   libraryName: string;
   mode?: "page" | "drawer";
   onOpenConcept: (conceptId: string) => void;
-  onOpenDocument: (documentId: string) => void;
+  onOpenDocument: (
+    documentId: string,
+    lineNo?: number,
+    fromConcept?: { id: string; name: string },
+  ) => void;
   onOpenInGraph: (conceptId: string) => void;
   onBackToOrigin: () => void;
   onTitleResolved?: (title: string) => void;
@@ -298,6 +302,7 @@ export function CertifiedConceptDetail({
       {editMode ? (
         <ConceptDetailEditForm
           form={form}
+          conceptId={data.concept.id}
           knownPropertyKeys={knownKeysQuery.data?.known_property_keys ?? []}
           onValuesChange={syncDirty}
         />
@@ -322,8 +327,11 @@ export function CertifiedConceptDetail({
         <>
           <EvidenceSection
             evidence={data.evidence}
+            evidenceByDocument={data.evidence_by_document}
             allSourcesRemoved={data.all_sources_removed}
-            onOpenDocument={onOpenDocument}
+            onOpenDocument={(docId, lineNo) =>
+              onOpenDocument(docId, lineNo, { id: data.concept.id, name: data.concept.name })
+            }
             extraContent={
               <WakeupPanel
                 conceptId={data.concept.id}

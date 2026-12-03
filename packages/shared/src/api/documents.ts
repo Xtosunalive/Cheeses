@@ -77,6 +77,7 @@ export const DocumentMentionedConceptSchema = z
     id: z.string().optional(),
     pending_key: z.string().optional(),
     name: z.string(),
+    summary: z.string().optional(),
     locator: z.string(),
     excerpt: z.string(),
     lines: z.array(z.number().int().positive()).optional(),
@@ -87,12 +88,44 @@ export const DocumentMentionedConceptSchema = z
   .strict();
 export type DocumentMentionedConcept = z.infer<typeof DocumentMentionedConceptSchema>;
 
+const DocumentLineBindingSchema = z
+  .object({
+    kind: z.enum(["certified", "pending"]),
+    concept_id: z.string().optional(),
+    pending_key: z.string().optional(),
+    name: z.string(),
+    summary: z.string().optional(),
+    match_source: z.enum(["wikilink", "evidence"]),
+    matched_terms: z.array(z.string()),
+  })
+  .strict();
+export type DocumentLineBinding = z.infer<typeof DocumentLineBindingSchema>;
+
+const DocumentAmbiguousCandidateSchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    summary: z.string(),
+  })
+  .strict();
+
+const DocumentAmbiguousWikilinkSchema = z
+  .object({
+    line: z.number().int().positive(),
+    target: z.string().min(1),
+    candidates: z.array(DocumentAmbiguousCandidateSchema).min(2),
+  })
+  .strict();
+export type DocumentAmbiguousWikilink = z.infer<typeof DocumentAmbiguousWikilinkSchema>;
+
 export const DocumentDetailResponseSchema = z
   .object({
     document: SourceDocumentSchema,
     content_markdown: z.string(),
     wikilinks: z.array(WikilinkOccurrenceSchema),
     mentioned_concepts: z.array(DocumentMentionedConceptSchema),
+    line_bindings: z.record(z.string(), z.array(DocumentLineBindingSchema)).optional(),
+    ambiguous_wikilinks: z.array(DocumentAmbiguousWikilinkSchema).optional(),
     source_tags: z.array(z.string()).optional(),
   })
   .strict();

@@ -1,3 +1,4 @@
+import { getConceptPaletteVars } from "@/lib/concept-palette";
 import { copyTextToClipboard } from "@/lib/obsidian";
 import {
   BookOutlined,
@@ -7,7 +8,7 @@ import {
   PlusOutlined,
 } from "@ant-design/icons";
 import { normalizeTerm } from "@cheeses/shared";
-import { Button, Tooltip, theme } from "antd";
+import { Alert, Button, Tooltip, Typography, theme } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { SelectionLinkPanel } from "./SelectionLinkPanel";
@@ -36,6 +37,9 @@ export interface ExistingConceptOption {
   id: string;
   name: string;
   aliases: string[];
+  summary: string;
+  /** Assigned palette color index when this concept is already mentioned in the active doc. */
+  colorIndex?: number;
 }
 
 export interface SelectionToolbarProps {
@@ -93,9 +97,28 @@ export function SelectionToolbar({
     setCopied(false);
   }, [anchorKey, anchor?.text.length, existingConcepts]);
 
+  const matchedConcepts = useMemo<ExistingConceptOption[]>(() => {
+    if (!anchor) return [];
+    const norm = normalizeTerm(anchor.text);
+    if (!norm) return [];
+    const byName: ExistingConceptOption[] = [];
+    const byAlias: ExistingConceptOption[] = [];
+    for (const c of existingConcepts) {
+      if (normalizeTerm(c.name) === norm) {
+        byName.push(c);
+      } else if (c.aliases.some((a) => normalizeTerm(a) === norm)) {
+        byAlias.push(c);
+      }
+    }
+    return [...byName, ...byAlias];
+  }, [anchor, existingConcepts]);
+
+  const matchedExisting = matchedConcepts.length === 1 ? matchedConcepts[0]! : null;
+  const hasMultipleMatches = matchedConcepts.length >= 2;
+
   // Dismiss on Escape or click genuinely outside the toolbar and Ant Design Select dropdown.
-  // While linkPanelOpen is true, do NOT auto-close on scroll events (opening Ant Design Select
-  // triggers internal virtual-list / focus micro-scrolls that previously caused the flash-close bug).
+  // While linkPanelOpen or multi-candidate card is open, do NOT auto-close on residual scroll
+  // events (e.g. smooth scrollIntoView or Select virtual-list micro-scrolls) to prevent flash-close.
   useEffect(() => {
     if (!anchor) return;
 
@@ -114,7 +137,7 @@ export function SelectionToolbar({
     };
 
     const handleScroll = (event: Event) => {
-      if (linkPanelOpen) return;
+      if (linkPanelOpen || hasMultipleMatches) return;
       const target = event.target;
       if (target instanceof HTMLElement) {
         if (target.closest(".ant-select-dropdown")) return;
@@ -133,25 +156,24 @@ export function SelectionToolbar({
       window.removeEventListener("scroll", handleScroll, true);
       window.removeEventListener("resize", onClose);
     };
-  }, [anchor, linkPanelOpen, onClose]);
-
-  const matchedExisting = useMemo(() => {
-    if (!anchor) return null;
-    const norm = normalizeTerm(anchor.text);
-    if (!norm) return null;
-    return (
-      existingConcepts.find(
-        (c) => normalizeTerm(c.name) === norm || c.aliases.some((a) => normalizeTerm(a) === norm),
-      ) ?? null
-    );
-  }, [anchor, existingConcepts]);
+  }, [anchor, linkPanelOpen, hasMultipleMatches, onClose]);
 
   if (!anchor || typeof document === "undefined") {
     return null;
   }
 
-  const estimatedWidth = linkPanelOpen ? 340 : matchedExisting ? 360 : 284;
-  const estimatedHeight = linkPanelOpen ? 230 : 44;
+  const estimatedWidth = hasMultipleMatches
+    ? 404
+    : linkPanelOpen
+      ? 340
+      : matchedExisting
+        ? 360
+        : 284;
+  const estimatedHeight = hasMultipleMatches
+    ? 48 + Math.min(matchedConcepts.length, 4) * 58
+    : linkPanelOpen
+      ? 230
+      : 44;
   const {
     placement,
     left: rawLeft,
@@ -160,7 +182,7 @@ export function SelectionToolbar({
   } = computeToolbarPlacement(
     anchor,
     estimatedWidth,
-    linkPanelOpen ? 24 : estimatedHeight / 2,
+    hasMultipleMatches || linkPanelOpen ? 24 : estimatedHeight / 2,
     estimatedHeight,
   );
 
@@ -270,7 +292,28 @@ export function SelectionToolbar({
             aria-hidden="true"
           />
 
-          {matchedExisting ? (
+          {hasMultipleMatches ? (
+            <>
+              <span className="min-w-0 flex-1 truncate" style={{ color: token.colorTextSecondary }}>
+                匹配 {matchedConcepts.length} 个同名概念
+              </span>
+              <Tooltip title="语义不同？用原名另建一个独立概念">
+                <Button
+                  type="text"
+                  size="small"
+                  icon={
+                    <span aria-hidden="true">
+                      <PlusOutlined />
+                    </span>
+                  }
+                  onClick={() => openCreateDrawer(matchedConcepts[0]?.name)}
+                  data-testid="selection-create-disambiguated-btn"
+                >
+                  另建
+                </Button>
+              </Tooltip>
+            </>
+          ) : matchedExisting ? (
             <>
               <Button
                 type="primary"
@@ -312,7 +355,7 @@ export function SelectionToolbar({
                 关联此句
               </Button>
 
-              <Tooltip title="语义不同？另建一个带区分后缀的新概念">
+              <Tooltip title="语义不同？用原名另建一个独立概念">
                 <Button
                   type="text"
                   size="small"
@@ -362,8 +405,104 @@ export function SelectionToolbar({
           )}
         </div>
 
+        {/* Error banner for single-match quick-link failures (P1 fix) */}
+        {linkError && matchedExisting && !hasMultipleMatches ? (
+          <div
+            className="px-2.5 py-2"
+            style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}
+            data-testid="selection-link-error"
+          >
+            <Alert type="error" showIcon title={linkError} />
+          </div>
+        ) : null}
+
+        {/* Multi-candidate list when selection or unbound wikilink matches >= 2 homonyms (2A / AC-R3-04) */}
+        {hasMultipleMatches ? (
+          <div
+            className="max-h-[232px] w-[404px] space-y-1.5 overflow-y-auto px-2.5 py-2"
+            style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}
+            data-testid="selection-multi-candidate-list"
+          >
+            {linkError ? (
+              <div data-testid="selection-link-error">
+                <Alert type="error" showIcon title={linkError} />
+              </div>
+            ) : null}
+            {matchedConcepts.map((candidate) => {
+              const dotColor =
+                candidate.colorIndex !== undefined
+                  ? getConceptPaletteVars(candidate.colorIndex).dot
+                  : token.colorTextTertiary;
+              return (
+                <div
+                  key={candidate.id}
+                  className="flex items-center justify-between gap-2 rounded-[6px] px-2 py-1.5"
+                  style={{
+                    background: token.colorFillQuaternary,
+                    border: `1px solid ${token.colorBorderSecondary}`,
+                  }}
+                  data-testid="selection-multi-candidate-item"
+                  data-concept-id={candidate.id}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span
+                        className="h-2 w-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: dotColor }}
+                        aria-hidden="true"
+                      />
+                      <span className="truncate font-medium" style={{ color: token.colorText }}>
+                        {candidate.name}
+                      </span>
+                    </div>
+                    <Typography.Text
+                      type="secondary"
+                      ellipsis={{ tooltip: candidate.summary }}
+                      className="block pl-3.5"
+                    >
+                      {candidate.summary || "暂无简介"}
+                    </Typography.Text>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Button
+                      size="small"
+                      type="text"
+                      onClick={() => {
+                        window.getSelection()?.removeAllRanges();
+                        onInspectExistingConcept(candidate.id, anchor.lineNo);
+                        onClose();
+                      }}
+                      data-testid="selection-candidate-inspect-btn"
+                    >
+                      查看
+                    </Button>
+                    <Button
+                      size="small"
+                      type="primary"
+                      loading={isLinking}
+                      onClick={() => {
+                        onLinkExistingConcept({
+                          conceptId: candidate.id,
+                          addAsAlias: false,
+                          selectedText: anchor.text,
+                          lineNo: anchor.lineNo,
+                          excerpt: anchor.excerpt,
+                        });
+                      }}
+                      data-testid="selection-candidate-link-btn"
+                    >
+                      关联此句
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
+
         {/* Inline compact sub-panel for linking selection to an existing concept (zero source .md write) */}
-        {linkPanelOpen && !matchedExisting ? (
+        {linkPanelOpen && !matchedExisting && !hasMultipleMatches ? (
           <SelectionLinkPanel
             anchor={anchor}
             existingConcepts={existingConcepts}

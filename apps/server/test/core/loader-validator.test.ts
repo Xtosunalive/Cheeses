@@ -14,10 +14,11 @@ import {
   validateRelationEndpoints,
 } from "../../src/core/validator-relations.js";
 import {
+  findDuplicateConceptMatches,
   validateConceptKnowledgeGranularity,
+  validateConceptNameNotEmpty,
   validateProperties,
   validateRelationRationale,
-  validateUniqueConceptNameInDomain,
 } from "../../src/core/validator.js";
 
 function makeCertifiedConcept(id: string, name: string, domainIds = [DEFAULT_DOMAIN_ID]): Concept {
@@ -197,7 +198,7 @@ describe("core/loader & validator & boot/sandbox", () => {
     ).not.toThrow();
   });
 
-  it("VAL-01 / VAL-03 / VAL-04 / VAL-05: rejects duplicate domain names, empty summary/key_points, pending endpoints, and reserved property keys with 422", () => {
+  it("VAL-01 / VAL-03 / VAL-04 / VAL-05: rejects empty name, empty summary/key_points, pending endpoints, and reserved keys with 422 while returning soft warning for duplicate names (M6)", () => {
     const c1 = makeCertifiedConcept("c1", "Apache Kafka");
     const c2 = makeCertifiedConcept("c2", "死信队列");
     const map = new Map<string, Concept>([
@@ -205,10 +206,16 @@ describe("core/loader & validator & boot/sandbox", () => {
       [c2.id, c2],
     ]);
 
-    // VAL-01: duplicate name in same domain
-    expect(() =>
-      validateUniqueConceptNameInDomain("  apache kafka ", [DEFAULT_DOMAIN_ID], map.values()),
-    ).toThrowError(CheesesError);
+    // VAL-01: empty name still 422; duplicate name returns soft warning instead of 422 (ADR-038)
+    expect(() => validateConceptNameNotEmpty("   ")).toThrowError(CheesesError);
+    const dupWarn = findDuplicateConceptMatches({
+      name: "  apache kafka ",
+      domainIds: [DEFAULT_DOMAIN_ID],
+      existingConcepts: map.values(),
+    });
+    expect(dupWarn?.existing_concepts).toHaveLength(1);
+    expect(dupWarn?.existing_concepts[0]?.id).toBe("c1");
+    expect(dupWarn?.existing_concepts[0]?.match_type).toBe("name");
 
     // VAL-03: missing summary / over 140 chars / empty key_points / empty rationale
     expect(() =>
