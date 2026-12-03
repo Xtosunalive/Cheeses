@@ -1,6 +1,3 @@
-import { Badge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
-import { cn } from "@/lib/cn";
 import {
   DownOutlined,
   FileTextOutlined,
@@ -9,8 +6,9 @@ import {
   RightOutlined,
 } from "@ant-design/icons";
 import type { DocumentTreeNode } from "@cheeses/shared";
-import { Checkbox } from "antd";
+import { Badge, Button, Checkbox, theme } from "antd";
 import { useState } from "react";
+import type { CSSProperties } from "react";
 
 export interface DocumentTreeSidebarProps {
   tree: DocumentTreeNode[];
@@ -31,6 +29,9 @@ function TreeNodeItem({
   selectedDirPath,
   onSelectDocument,
   onSelectDir,
+  selectedStyle,
+  defaultStyle,
+  mutedStyle,
 }: {
   node: DocumentTreeNode;
   depth: number;
@@ -38,6 +39,9 @@ function TreeNodeItem({
   selectedDirPath: string | null;
   onSelectDocument: (documentId: string) => void;
   onSelectDir: (dirPath: string | null) => void;
+  selectedStyle: CSSProperties;
+  defaultStyle: CSSProperties;
+  mutedStyle: CSSProperties;
 }) {
   const [expanded, setExpanded] = useState(true);
 
@@ -51,25 +55,23 @@ function TreeNodeItem({
             setExpanded((prev) => !prev);
             onSelectDir(node.path);
           }}
-          style={{ paddingLeft: `${depth * 14 + 8}px` }}
-          className={cn(
-            "flex w-full items-center gap-1.5 rounded-[6px] py-1.5 pr-2 t-13 transition-colors duration-150 ease-out cursor-pointer text-left border-0 bg-transparent",
-            isDirSelected
-              ? "bg-[var(--accent-soft)] text-[var(--accent-text)] font-medium"
-              : "text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)]",
-          )}
+          style={{
+            paddingLeft: `${depth * 14 + 8}px`,
+            ...(isDirSelected ? selectedStyle : defaultStyle),
+          }}
+          className="t-12 flex w-full cursor-pointer items-center gap-1.5 rounded-[6px] py-1.5 pr-2 text-left"
         >
           {expanded ? (
-            <DownOutlined className="text-[10px] shrink-0 text-[var(--text-muted)]" />
+            <DownOutlined className="shrink-0 text-[10px]" style={mutedStyle} aria-hidden="true" />
           ) : (
-            <RightOutlined className="text-[10px] shrink-0 text-[var(--text-muted)]" />
+            <RightOutlined className="shrink-0 text-[10px]" style={mutedStyle} aria-hidden="true" />
           )}
-          <FolderOutlined className="shrink-0 text-[var(--text-muted)]" />
+          <FolderOutlined className="shrink-0" style={mutedStyle} aria-hidden="true" />
           <span className="truncate">{node.name}</span>
         </button>
 
         {expanded && node.children && node.children.length > 0 ? (
-          <div className="space-y-0.5 mt-0.5">
+          <div className="mt-0.5 space-y-0.5">
             {node.children.map((child) => (
               <TreeNodeItem
                 key={child.path}
@@ -79,6 +81,9 @@ function TreeNodeItem({
                 selectedDirPath={selectedDirPath}
                 onSelectDocument={onSelectDocument}
                 onSelectDir={onSelectDir}
+                selectedStyle={selectedStyle}
+                defaultStyle={defaultStyle}
+                mutedStyle={mutedStyle}
               />
             ))}
           </div>
@@ -98,21 +103,19 @@ function TreeNodeItem({
           onSelectDocument(node.document_id);
         }
       }}
-      style={{ paddingLeft: `${depth * 14 + 22}px` }}
+      style={{
+        paddingLeft: `${depth * 14 + 22}px`,
+        ...(isSelected ? selectedStyle : defaultStyle),
+      }}
+      className="t-12 flex w-full cursor-pointer items-center justify-between gap-2 rounded-[6px] py-1.5 pr-2 text-left"
       data-testid="doc-tree-file"
       data-doc-path={node.path}
-      className={cn(
-        "flex w-full items-center justify-between gap-2 rounded-[6px] py-1.5 pr-2 t-13 transition-colors duration-150 ease-out cursor-pointer text-left border-0 bg-transparent",
-        isSelected
-          ? "bg-[var(--accent-soft)] text-[var(--accent-text)] font-medium"
-          : "text-[var(--text-primary)] hover:bg-[var(--surface-subtle)]",
-      )}
     >
-      <span className="flex items-center gap-1.5 min-w-0">
-        <FileTextOutlined className="shrink-0 text-[var(--text-muted)]" />
+      <span className="flex min-w-0 items-center gap-1.5">
+        <FileTextOutlined className="shrink-0" style={mutedStyle} aria-hidden="true" />
         <span className="truncate">{node.name}</span>
       </span>
-      {isDrifted ? <Badge tone="amber">改</Badge> : null}
+      {isDrifted ? <Badge count="改" size="small" style={{ fontFamily: "inherit" }} /> : null}
     </button>
   );
 }
@@ -128,12 +131,24 @@ export function DocumentTreeSidebar({
   onSelectDir,
   onOpenRegisterDialog,
 }: DocumentTreeSidebarProps) {
+  const { token } = theme.useToken();
+
+  const selectedStyle: CSSProperties = {
+    background: token.colorPrimaryBg,
+    color: token.colorPrimary,
+    fontWeight: 500,
+  };
+  const defaultStyle: CSSProperties = {
+    background: "transparent",
+    color: token.colorTextSecondary,
+  };
+  const mutedStyle: CSSProperties = { color: token.colorTextTertiary };
+
   return (
-    <div className="flex h-full flex-col justify-between p-3 gap-3">
-      <div className="space-y-3 min-h-0 flex-1 flex flex-col">
+    <div className="flex h-full flex-col justify-between gap-3 p-3">
+      <div className="flex min-h-0 flex-1 flex-col space-y-3">
         <Button
-          variant="primary"
-          size="md"
+          type="primary"
           icon={<PlusOutlined />}
           className="w-full"
           onClick={onOpenRegisterDialog}
@@ -148,30 +163,37 @@ export function DocumentTreeSidebar({
             onChange={(e) => onToggleDriftedOnly(e.target.checked)}
             data-testid="filter-drifted-only"
           >
-            <span className="t-13 text-[var(--text-secondary)]">
+            <span className="t-14" style={{ color: token.colorTextSecondary }}>
               仅看有改动
-              <span className="tabular-nums text-[var(--text-muted)]">（{driftedCount}）</span>
+              <span className="tabular-nums" style={mutedStyle}>
+                （{driftedCount}）
+              </span>
             </span>
           </Checkbox>
         </div>
 
-        <div className="border-t-hairline pt-2 flex-1 min-h-0 overflow-y-auto space-y-0.5">
+        <div
+          className="flex min-h-0 flex-1 flex-col space-y-0.5 overflow-y-auto pt-2"
+          style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}
+        >
           <button
             type="button"
             onClick={() => onSelectDir(null)}
-            className={cn(
-              "flex w-full items-center gap-1.5 rounded-[6px] px-2 py-1.5 t-13 transition-colors duration-150 ease-out cursor-pointer text-left border-0 bg-transparent",
+            style={
               !selectedDocumentId && selectedDirPath === null
-                ? "bg-[var(--accent-soft)] text-[var(--accent-text)] font-medium"
-                : "text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)]",
-            )}
+                ? { ...selectedStyle, paddingLeft: 8 }
+                : { ...defaultStyle, paddingLeft: 8 }
+            }
+            className="t-12 flex w-full cursor-pointer items-center gap-1.5 rounded-[6px] py-1.5 pr-2 text-left"
             data-testid="doc-tree-all"
           >
             <span>全部活跃文档</span>
           </button>
 
           {tree.length === 0 ? (
-            <p className="px-2 py-3 t-12 text-[var(--text-muted)]">暂无文档</p>
+            <p className="t-12 px-2 py-3" style={mutedStyle}>
+              暂无文档
+            </p>
           ) : (
             tree.map((node) => (
               <TreeNodeItem
@@ -182,13 +204,22 @@ export function DocumentTreeSidebar({
                 selectedDirPath={selectedDirPath}
                 onSelectDocument={onSelectDocument}
                 onSelectDir={onSelectDir}
+                selectedStyle={selectedStyle}
+                defaultStyle={defaultStyle}
+                mutedStyle={mutedStyle}
               />
             ))
           )}
         </div>
       </div>
 
-      <div className="border-t-hairline pt-2.5 px-1 t-12 text-[var(--text-muted)]">
+      <div
+        className="t-12 px-1 pt-2.5"
+        style={{
+          color: token.colorTextTertiary,
+          borderTop: `1px solid ${token.colorBorderSecondary}`,
+        }}
+      >
         已自动排除概念与系统结构目录
       </div>
     </div>

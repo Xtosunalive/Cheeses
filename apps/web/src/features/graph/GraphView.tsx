@@ -2,13 +2,13 @@ import {
   ActiveExpansionCard,
   type GraphExpansionTarget,
 } from "@/components/shell/ActiveExpansionCard";
-import { Button } from "@/components/ui/Button";
 import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { RELATION_TYPES, RELATION_TYPE_DISPLAY_NAMES, type RelationType } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Card, Empty, Select, Spin } from "antd";
+import { Button, Card, Empty, Select, Spin, theme } from "antd";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import type { CSSProperties } from "react";
 import { GraphCanvas } from "./GraphCanvas";
 
 export interface GraphViewProps {
@@ -30,6 +30,7 @@ export function GraphView({
   onOpenDocument,
   onGoToConcepts,
 }: GraphViewProps) {
+  const { token } = theme.useToken();
   const [selection, setSelection] = useState<
     { kind: "node"; id: string } | { kind: "edge"; id: string } | null
   >(null);
@@ -135,10 +136,16 @@ export function GraphView({
     setSelection({ kind: "node", id: nodeId });
   };
 
+  const hintStyle: CSSProperties = {
+    background: token.colorBgContainer,
+    border: `1px solid ${token.colorBorderSecondary}`,
+    color: token.colorTextTertiary,
+  };
+
   if (certifiedListQuery.isLoading && !graphQuery.data) {
     return (
       <div className="flex h-full items-center justify-center">
-        <Spin description="正在加载关系图谱..." />
+        <Spin />
       </div>
     );
   }
@@ -146,26 +153,29 @@ export function GraphView({
   if (certifiedOptions.length === 0 && nodes.length === 0) {
     return (
       <div
-        className="flex h-full items-center justify-center p-6 bg-[var(--surface-canvas)]"
+        className="flex h-full items-center justify-center p-6"
+        style={{ background: token.colorBgLayout }}
         data-testid="graph-empty-state"
       >
-        <Card className="max-w-[440px] w-full text-center">
+        <Card className="w-full max-w-[440px] text-center">
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
             description={
               <div className="space-y-1">
-                <div className="t-16 font-semibold text-[var(--text-primary)]">
+                <div className="t-18 font-semibold" style={{ color: token.colorText }}>
                   暂无已确认概念图谱
                 </div>
-                <p className="t-13 text-[var(--text-secondary)]">
+                <p className="t-14" style={{ color: token.colorTextSecondary }}>
                   图谱仅展示已确认概念与人工建立的显式关系。请先确认或新建概念后再回来浏览。
                 </p>
               </div>
             }
           >
-            <Button variant="primary" size="md" onClick={onGoToConcepts}>
-              前往概念库
-            </Button>
+            <div className="pb-2">
+              <Button type="primary" onClick={onGoToConcepts}>
+                前往概念库
+              </Button>
+            </div>
           </Empty>
         </Card>
       </div>
@@ -174,14 +184,20 @@ export function GraphView({
 
   return (
     <div
-      className="relative h-full w-full overflow-hidden bg-[var(--surface-canvas)]"
+      className="relative h-full w-full overflow-hidden"
+      style={{ background: token.colorBgLayout }}
       data-testid="graph-view"
     >
       <div className="absolute top-4 left-4 z-20" data-testid="graph-filter-bar">
-        <Card size="small" styles={{ body: { padding: "8px 12px" } }} className="shadow-xs">
+        <Card size="small" styles={{ body: { padding: "8px 12px" } }}>
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-2">
-              <span className="t-12 font-medium text-[var(--text-muted)] shrink-0">中心概念</span>
+              <span
+                className="t-12 shrink-0 font-medium"
+                style={{ color: token.colorTextTertiary }}
+              >
+                中心概念
+              </span>
               <Select<string>
                 size="middle"
                 showSearch
@@ -206,7 +222,12 @@ export function GraphView({
             </div>
 
             <div className="flex items-center gap-2">
-              <span className="t-12 font-medium text-[var(--text-muted)] shrink-0">关系类型</span>
+              <span
+                className="t-12 shrink-0 font-medium"
+                style={{ color: token.colorTextTertiary }}
+              >
+                关系类型
+              </span>
               <Select<string>
                 size="middle"
                 value={relationType ?? ""}
@@ -251,14 +272,16 @@ export function GraphView({
 
       {resolvedCenterId ? (
         <div
-          className="pointer-events-none absolute bottom-5 left-4 z-10 rounded-[8px] border-hairline bg-[var(--surface-elevated)]/95 px-3 py-1.5 t-12 text-[var(--text-muted)]"
+          className="pointer-events-none absolute bottom-5 left-4 z-10 rounded-[8px] px-3 py-1.5 t-12"
+          style={hintStyle}
           data-testid="graph-focus-hint"
         >
           当前聚焦 1 跳邻域，点击空白处返回全图
         </div>
       ) : edges.length === 0 && nodes.length > 0 ? (
         <div
-          className="pointer-events-none absolute bottom-5 left-4 z-10 rounded-[8px] border-hairline bg-[var(--surface-elevated)]/95 px-3 py-1.5 t-12 text-[var(--text-muted)]"
+          className="pointer-events-none absolute bottom-5 left-4 z-10 rounded-[8px] px-3 py-1.5 t-12"
+          style={hintStyle}
           data-testid="graph-no-edges-hint"
         >
           暂无显式关联关系，点击节点可查看简介与要点

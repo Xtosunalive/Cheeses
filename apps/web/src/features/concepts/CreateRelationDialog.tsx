@@ -1,12 +1,10 @@
-import { Button } from "@/components/ui/Button";
-import { Dialog } from "@/components/ui/Dialog";
-import { Textarea } from "@/components/ui/Field";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { RELATION_TYPES, RELATION_TYPE_DISPLAY_NAMES, type RelationType } from "@cheeses/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Select } from "antd";
+import { Alert, Button, Input, Modal, Select, theme } from "antd";
 import { useMemo, useState } from "react";
+import type { CSSProperties } from "react";
 
 export interface CreateRelationDialogProps {
   open: boolean;
@@ -22,6 +20,7 @@ export function CreateRelationDialog({
   onClose,
 }: CreateRelationDialogProps) {
   const queryClient = useQueryClient();
+  const { token } = theme.useToken();
   const [targetId, setTargetId] = useState("");
   const [relationType, setRelationType] = useState<RelationType>("DEPENDS_ON");
   const [rationale, setRationale] = useState("");
@@ -91,22 +90,32 @@ export function CreateRelationDialog({
     });
   };
 
+  const tileStyle: CSSProperties = {
+    background: token.colorFillQuaternary,
+    border: `1px solid ${token.colorBorderSecondary}`,
+    borderRadius: 6,
+  };
+
   return (
-    <Dialog
+    <Modal
       open={open}
-      onClose={handleClose}
-      title="新建关联关系"
-      description="仅允许在已确认概念之间建立显式关系。"
-      maxWidthClass="max-w-[480px]"
-      testId="create-relation-dialog"
+      onCancel={handleClose}
+      title={
+        <div>
+          <div className="t-18 font-semibold">新建关联关系</div>
+          <div className="t-12 mt-1 font-normal" style={{ color: token.colorTextSecondary }}>
+            仅允许在已确认概念之间建立显式关系。
+          </div>
+        </div>
+      }
+      width={480}
+      destroyOnHidden
+      modalRender={(node) => <div data-testid="create-relation-dialog">{node}</div>}
       footer={
         <>
-          <Button variant="secondary" size="md" onClick={handleClose}>
-            取消
-          </Button>
+          <Button onClick={handleClose}>取消</Button>
           <Button
-            variant="primary"
-            size="md"
+            type="primary"
             onClick={handleSubmit}
             loading={mutation.isPending}
             disabled={targetOptions.length === 0}
@@ -117,21 +126,25 @@ export function CreateRelationDialog({
         </>
       }
     >
-      <div className="space-y-4">
+      <div className="space-y-4 pt-2">
         {errorMsg ? (
           <div data-testid="create-relation-error">
             <Alert type="error" showIcon title={errorMsg} />
           </div>
         ) : null}
 
-        <div className="rounded-[6px] border-hairline bg-[var(--surface-panel)] px-3 py-2 t-13">
-          <span className="t-12 text-[var(--text-muted)]">起点概念：</span>
-          <span className="font-medium text-[var(--text-primary)]">{sourceConceptName}</span>
+        <div className="t-14 px-3 py-2" style={tileStyle}>
+          <span className="t-12" style={{ color: token.colorTextTertiary }}>
+            起点概念：
+          </span>
+          <span className="font-medium" style={{ color: token.colorText }}>
+            {sourceConceptName}
+          </span>
         </div>
 
         <div className="space-y-1.5">
-          <div className="t-12 font-medium text-[var(--text-secondary)]">
-            关系类型<span style={{ color: "var(--red-10)" }}> *</span>
+          <div className="t-12 font-medium" style={{ color: token.colorTextSecondary }}>
+            关系类型<span style={{ color: token.colorError }}> *</span>
           </div>
           <Select<RelationType>
             className="w-full"
@@ -146,11 +159,14 @@ export function CreateRelationDialog({
         </div>
 
         <div className="space-y-1.5">
-          <div className="t-12 font-medium text-[var(--text-secondary)]">
-            终点概念<span style={{ color: "var(--red-10)" }}> *</span>
+          <div className="t-12 font-medium" style={{ color: token.colorTextSecondary }}>
+            终点概念<span style={{ color: token.colorError }}> *</span>
           </div>
           {targetOptions.length === 0 ? (
-            <div className="rounded-[6px] border-hairline bg-[var(--surface-panel)] px-3 py-2 t-12 text-[var(--text-muted)]">
+            <div
+              className="t-12 px-3 py-2"
+              style={{ ...tileStyle, color: token.colorTextTertiary }}
+            >
               暂无其他已确认概念可供关联，请先确认或新建另一个概念。
             </div>
           ) : (
@@ -172,11 +188,12 @@ export function CreateRelationDialog({
         <div className="space-y-1.5">
           <label
             htmlFor="relation-rationale-input"
-            className="t-12 font-medium text-[var(--text-secondary)] block"
+            className="t-12 block font-medium"
+            style={{ color: token.colorTextSecondary }}
           >
-            成立依据<span style={{ color: "var(--red-10)" }}> *</span>
+            成立依据<span style={{ color: token.colorError }}> *</span>
           </label>
-          <Textarea
+          <Input.TextArea
             id="relation-rationale-input"
             value={rationale}
             onChange={(e) => setRationale(e.target.value)}
@@ -186,6 +203,6 @@ export function CreateRelationDialog({
           />
         </div>
       </div>
-    </Dialog>
+    </Modal>
   );
 }

@@ -1,9 +1,7 @@
-import { Button } from "@/components/ui/Button";
-import { Dialog } from "@/components/ui/Dialog";
-import { Input } from "@/components/ui/Field";
 import { ApiClientError, apiClient } from "@/lib/api-client";
+import { toast } from "@/lib/toast";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Alert } from "antd";
+import { Alert, Button, Input, Modal, theme } from "antd";
 import { useState } from "react";
 
 export interface RegisterDocumentDialogProps {
@@ -18,6 +16,7 @@ export function RegisterDocumentDialog({
   onRegistered,
 }: RegisterDocumentDialogProps) {
   const queryClient = useQueryClient();
+  const { token } = theme.useToken();
   const [relativePath, setRelativePath] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -33,6 +32,7 @@ export function RegisterDocumentDialog({
       await queryClient.invalidateQueries();
       setRelativePath("");
       setErrorMsg(null);
+      toast.success("笔记已登记入池");
       onRegistered(res.document.id);
     },
     onError: (err) => {
@@ -51,21 +51,25 @@ export function RegisterDocumentDialog({
   };
 
   return (
-    <Dialog
+    <Modal
       open={open}
-      onClose={handleClose}
-      title="导入笔记"
-      description="仅登记库内已有笔记，不复制原文，也不会改动原始文件内容。"
-      maxWidthClass="max-w-[460px]"
-      testId="register-document-dialog"
+      onCancel={handleClose}
+      title={
+        <div>
+          <div className="t-18 font-semibold">导入笔记</div>
+          <div className="t-12 mt-1 font-normal" style={{ color: token.colorTextSecondary }}>
+            仅登记库内已有笔记，不复制原文，也不会改动原始文件内容。
+          </div>
+        </div>
+      }
+      width={460}
+      destroyOnHidden
+      modalRender={(node) => <div data-testid="register-document-dialog">{node}</div>}
       footer={
         <>
-          <Button variant="secondary" size="md" onClick={handleClose}>
-            取消
-          </Button>
+          <Button onClick={handleClose}>取消</Button>
           <Button
-            variant="primary"
-            size="md"
+            type="primary"
             onClick={handleSubmit}
             disabled={mutation.isPending}
             data-testid="btn-submit-register-document"
@@ -75,7 +79,7 @@ export function RegisterDocumentDialog({
         </>
       }
     >
-      <div className="space-y-3">
+      <div className="space-y-3 pt-2">
         {errorMsg ? (
           <div data-testid="register-document-error">
             <Alert type="error" showIcon title={errorMsg} />
@@ -85,9 +89,10 @@ export function RegisterDocumentDialog({
         <div className="space-y-1.5">
           <label
             htmlFor="register-relative-path"
-            className="t-12 font-medium text-[var(--text-secondary)]"
+            className="t-12 font-medium"
+            style={{ color: token.colorTextSecondary }}
           >
-            库内相对路径<span style={{ color: "var(--red-10)" }}> *</span>
+            库内相对路径<span style={{ color: token.colorError }}> *</span>
           </label>
           <Input
             id="register-relative-path"
@@ -102,11 +107,11 @@ export function RegisterDocumentDialog({
             placeholder="例如：notes/kafka.md"
             data-testid="register-document-path-input"
           />
-          <p className="t-12 text-[var(--text-muted)]">
+          <p className="t-12" style={{ color: token.colorTextTertiary }}>
             请填写相对于当前知识库根目录的路径（系统会自动跳过概念目录与隐藏目录）。
           </p>
         </div>
       </div>
-    </Dialog>
+    </Modal>
   );
 }
