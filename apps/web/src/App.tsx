@@ -1,10 +1,6 @@
+import { AppSideNav } from "@/components/shell/AppSideNav";
 import { AppTopBar, type BreadcrumbItem } from "@/components/shell/AppTopBar";
-import {
-  CleanupNoticeBanner,
-  type CleanupNoticeData,
-} from "@/components/shell/CleanupNoticeBanner";
 import { EmptyLibraryState, LoadErrorState } from "@/components/shell/LibraryStateOverlay";
-import { NavRail } from "@/components/shell/NavRail";
 import { CertifiedConceptDetail } from "@/features/concepts/CertifiedConceptDetail";
 import { ConceptsOverview } from "@/features/concepts/ConceptsOverview";
 import { CreateConceptDialog } from "@/features/concepts/CreateConceptDialog";
@@ -16,9 +12,11 @@ import { buildAppTheme } from "@/lib/antd-theme";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { type PrimarySection, getPrimarySection, useHashRouter } from "@/lib/router";
+import { summarizeRebuild, summarizeScanCleanup } from "@/lib/scan-summary";
 import { useTheme } from "@/lib/theme";
+import { ToastApiBinding, toast } from "@/lib/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App as AntApp, ConfigProvider, Spin } from "antd";
+import { Alert, App as AntApp, ConfigProvider, Layout, Spin } from "antd";
 import zhCN from "antd/locale/zh_CN";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -27,7 +25,6 @@ export function App() {
   const { mode: themeMode, resolvedDark, cycleTheme } = useTheme();
   const { route, navigate } = useHashRouter();
 
-  const [cleanupNotice, setCleanupNotice] = useState<CleanupNoticeData | null>(null);
   const [actionErrorBanner, setActionErrorBanner] = useState<string | null>(null);
   const [createConceptOpen, setCreateConceptOpen] = useState(false);
   const [registerDocumentOpen, setRegisterDocumentOpen] = useState(false);
@@ -39,45 +36,16 @@ export function App() {
     queryFn: apiClient.getSystemStatus,
   });
 
-  // Auto-dismiss stale scan/rebuild banners as soon as any subsequent business write succeeds
-  // (e.g. saving, confirming, rejecting, creating concepts/relations, or acknowledging documents).
-  useEffect(() => {
-    const unsubscribe = queryClient.getMutationCache().subscribe((event) => {
-      if (event.type === "updated" && event.action.type === "success") {
-        const rootKey = event.mutation.options.mutationKey?.[0];
-        if (rootKey !== "library") {
-          setCleanupNotice(null);
-        }
-      }
-    });
-    return unsubscribe;
-  }, [queryClient]);
-
   const scanMutation = useMutation({
     mutationKey: ["library", "scan"],
     mutationFn: apiClient.scanLibrary,
     onSuccess: async (res) => {
       setActionErrorBanner(null);
-      if (
-        res.auto_removed_docs.length > 0 ||
-        res.auto_removed_concepts.length > 0 ||
-        res.auto_moved_docs.length > 0 ||
-        res.auto_cleaned_relations.length > 0
-      ) {
-        setCleanupNotice({
-          autoRemovedDocs: res.auto_removed_docs,
-          autoRemovedConcepts: res.auto_removed_concepts,
-          autoMovedDocs: res.auto_moved_docs,
-          autoCleanedRelations: res.auto_cleaned_relations,
-        });
+      const summary = summarizeScanCleanup(res);
+      if (summary.level === "warning") {
+        toast.warning(summary.text);
       } else {
-        setCleanupNotice({
-          autoRemovedDocs: [],
-          autoRemovedConcepts: [],
-          autoMovedDocs: [],
-          autoCleanedRelations: [],
-          summaryText: `扫描完成：检查 ${res.scanned_docs} 篇普通文档，待确认概念 ${res.pending_count} 项`,
-        });
+        toast.info(summary.text);
       }
       await queryClient.invalidateQueries();
     },
@@ -91,19 +59,11 @@ export function App() {
     mutationFn: apiClient.rebuildIndex,
     onSuccess: async (res) => {
       setActionErrorBanner(null);
-      if (res.auto_removed_concepts.length > 0 || res.auto_cleaned_relations.length > 0) {
-        setCleanupNotice({
-          autoRemovedDocs: [],
-          autoRemovedConcepts: res.auto_removed_concepts,
-          autoCleanedRelations: res.auto_cleaned_relations,
-        });
+      const summary = summarizeRebuild(res);
+      if (summary.level === "warning") {
+        toast.warning(summary.text);
       } else {
-        setCleanupNotice({
-          autoRemovedDocs: [],
-          autoRemovedConcepts: [],
-          autoCleanedRelations: [],
-          summaryText: `索引重建完成：已加载 ${res.concepts_count} 个概念、${res.relations_count} 条关系、${res.documents_count} 篇普通文档`,
-        });
+        toast.info(summary.text);
       }
       await queryClient.invalidateQueries();
     },
@@ -194,7 +154,7 @@ export function App() {
     if (statusQuery.isLoading) {
       return (
         <div className="flex h-full items-center justify-center">
-          <Spin description="正在加载知识库..." />
+          <Spin />
         </div>
       );
     }
@@ -313,11 +273,16 @@ export function App() {
   return (
     <ConfigProvider locale={zhCN} theme={appTheme}>
       <AntApp className="h-full w-full">
-        <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--surface-canvas)] text-[var(--text-primary)]">
+        {/* Toast facade binding (ADR-037): themed top-right auto-dismiss notifications */}
+        <ToastApiBinding />
+        <Layout className="h-screen w-screen overflow-hidden">
           <AppTopBar
             libraryName={libraryName || undefined}
             breadcrumbs={breadcrumbs}
             onBrandClick={() => navigate({ view: "concepts" })}
+            onOpenGlobalSearch={() => {
+              // The floating ⌘K aggregated search Modal ships in a later milestone (M4 scope: trigger only).
+            }}
             onScanLibrary={() => scanMutation.mutate()}
             onRebuildIndex={() => rebuildMutation.mutate()}
             isScanning={scanMutation.isPending}
@@ -326,8 +291,6 @@ export function App() {
             resolvedDark={resolvedDark}
             onToggleTheme={cycleTheme}
           />
-
-          <CleanupNoticeBanner notice={cleanupNotice} onDismiss={() => setCleanupNotice(null)} />
 
           {actionErrorBanner ? (
             <div className="shrink-0" data-testid="global-error-banner">
@@ -342,15 +305,17 @@ export function App() {
             </div>
           ) : null}
 
-          <div className="flex flex-1 min-h-0 overflow-hidden">
-            <NavRail
+          <Layout className="min-h-0 flex-1 overflow-hidden">
+            <AppSideNav
               activeSection={activeSection}
               onSelect={handleSelectSection}
               pendingCount={counts?.pending_concepts ?? 0}
               driftedCount={counts?.drifted_docs ?? 0}
             />
-            <main className="flex-1 min-w-0 min-h-0 overflow-hidden">{renderMainContent()}</main>
-          </div>
+            <Layout.Content className="min-h-0 min-w-0 overflow-hidden">
+              {renderMainContent()}
+            </Layout.Content>
+          </Layout>
 
           <CreateConceptDialog
             open={createConceptOpen}
@@ -371,7 +336,7 @@ export function App() {
               navigate({ view: "document-detail", documentId });
             }}
           />
-        </div>
+        </Layout>
       </AntApp>
     </ConfigProvider>
   );
