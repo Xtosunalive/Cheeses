@@ -1,5 +1,6 @@
 import type { RebuildIndexResponse, SystemStatusResponse } from "@cheeses/shared";
 import type { CommandService } from "../../core/command.js";
+import { isBlacklistedRelPath } from "../../core/ignore-paths.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import { SYNC_LOGS_DEFAULT_LIMIT } from "../../core/sqlite-schema.js";
 // Cross-domain consumption goes through the documents facade barrel (ARCHITECTURE §3.2).
@@ -50,8 +51,14 @@ export class SystemService {
     const meta = this.store.getMeta();
     const conceptsSummary = this.store.listConcepts();
     const allDocs = this.store.listDocuments();
-    // 拉黑冻结期不参与计数（ADR-039 三维正交，AC-R1-05）：与文档树 total/drifted 口径一致。
-    const managedDocs = allDocs.filter((d) => !d.document.excluded_by_blacklist);
+    const ignorePaths = this.store.getOntology().ignore_paths;
+    // 拉黑冻结期不参与计数（ADR-039 三维正交，AC-R1-05）：与文档树 total/drifted 口径一致，
+    // 实时叠加 ignore_paths 判定防止并发查询窗口闪现。
+    const managedDocs = allDocs.filter(
+      (d) =>
+        !d.document.excluded_by_blacklist &&
+        !isBlacklistedRelPath(d.document.relative_path, ignorePaths),
+    );
 
     return {
       library_name: meta.libraryDirName,

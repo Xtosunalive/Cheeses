@@ -5,7 +5,7 @@ import {
   type DocumentsTreeResponse,
   normalizeTerm,
 } from "@cheeses/shared";
-import { findMatchingIgnorePathPrefix } from "../../core/ignore-paths.js";
+import { findMatchingIgnorePathPrefix, isBlacklistedRelPath } from "../../core/ignore-paths.js";
 import type { ReadModelStore, RuntimeDocument } from "../../core/read-model.js";
 import type { DiscovererPort } from "../discovery/index.js";
 import { listValidCertifiedConcepts } from "./scanner.js";
@@ -125,8 +125,13 @@ export function documentsTreeProjection(
   const ignorePaths = store.getOntology().ignore_paths;
   const allDocs = store.listDocuments();
 
-  // 口径红线（AC-R1-05）：拉黑冻结期文档不参与 total / drifted_count 计数。
-  const activeDocs = allDocs.filter((d) => !d.document.excluded_by_blacklist);
+  // 口径红线（AC-R1-05）：拉黑冻结期文档不参与 total / drifted_count 计数，
+  // 且实时叠加 ignore_paths 前缀判定，杜绝 addIgnorePath 与 rebuildFromDisk 窗口期内的闪现。
+  const activeDocs = allDocs.filter(
+    (d) =>
+      !d.document.excluded_by_blacklist &&
+      !isBlacklistedRelPath(d.document.relative_path, ignorePaths),
+  );
   const total = activeDocs.length;
   const driftedCount = activeDocs.filter((d) => d.document.status === "drifted").length;
 

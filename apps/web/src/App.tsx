@@ -100,15 +100,14 @@ export function App() {
         return [{ label: "文档库" }];
       case "document-detail": {
         const segments = activeDocumentPath ? activeDocumentPath.split("/").filter(Boolean) : [];
-        if (segments.length === 0) {
-          return [
-            { label: "文档库", onClick: () => navigate({ view: "documents" }) },
-            { label: "文档详情" },
-          ];
+        // 顶栏面包屑仅展示文件所在目录层级，不重复显示文件名称（正文标题已直显）
+        const dirSegments = segments.length > 1 ? segments.slice(0, -1) : [];
+        if (dirSegments.length === 0) {
+          return [{ label: "文档库", onClick: () => navigate({ view: "documents" }) }];
         }
         return [
           { label: "文档库", onClick: () => navigate({ view: "documents" }) },
-          ...segments.map((seg) => ({ label: seg })),
+          ...dirSegments.map((seg) => ({ label: seg })),
         ];
       }
       case "graph":

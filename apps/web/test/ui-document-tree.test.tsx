@@ -105,13 +105,30 @@ describe("SPEC document tree & bottom excluded dirs collapse (ADR-043 / ADR-044 
     flushModalMotion();
   });
 
-  it("keeps excluded dirs collapsed by default under the active DirectoryTree and hides legacy blacklist column", () => {
+  it("prunes stale excluded directories from tree/table (zero flash) and hides redundant 目录 column", () => {
     const client = createStaticQueryClient();
+    const staleTreeWithExcluded: DocumentTreeNode[] = [
+      ...ACTIVE_TREE,
+      {
+        name: "archive",
+        path: "archive",
+        kind: "dir",
+        children: [
+          {
+            name: "old.md",
+            path: "archive/old.md",
+            kind: "file",
+            document_id: "doc-old",
+            status: "synced",
+          },
+        ],
+      },
+    ];
     client.setQueryData(
       queryKeys.documentsTree({ dir_path: null, drifted_only: false }),
       buildDocumentsTree({
-        tree: ACTIVE_TREE,
-        items: [docItem("doc-1", "notes/kafka.md")],
+        tree: staleTreeWithExcluded,
+        items: [docItem("doc-1", "notes/kafka.md"), docItem("doc-old", "archive/old.md")],
       }),
     );
     client.setQueryData(queryKeys.settings, buildSettings({ ignorePaths: EXCLUDED_PATHS }));
@@ -131,11 +148,15 @@ describe("SPEC document tree & bottom excluded dirs collapse (ADR-043 / ADR-044 
     expect(html).toContain("ant-splitter");
     expect(html).toContain("cheeses-doc-tree");
     expect(html).toContain('data-doc-path="notes/kafka.md"');
+    // 即使缓存里短暂残留 archive，前端防御性剪枝也不允许它在活跃树或活跃表中闪现
+    expect(html).not.toContain('data-dir-path="archive"');
+    expect(html).not.toContain('data-doc-path="archive/old.md"');
     // 底部默认收起：标题带计数，未展开时不出现「取消排除」面板
     expect(html).toContain("已排除目录（1）");
     expect(html).not.toContain('data-testid="excluded-dirs-panel"');
-    // 活跃汇总表不再混入黑名单列
+    // 活跃汇总表不再显示「黑名单」列或冗余「目录」列
     expect(html).not.toContain("已拉黑");
+    expect(html).not.toContain('data-testid="document-row-dir"');
   });
 
   it("supports excluding a directory via Dropdown menu and restoring via expanded bottom Collapse", async () => {
@@ -238,7 +259,7 @@ describe("SPEC document tree & bottom excluded dirs collapse (ADR-043 / ADR-044 
     });
   });
 
-  it("supports collapsing/expanding the tree panel, table 目录列 sync, and subtle amber drift dot", async () => {
+  it("supports collapsing/expanding the tree panel, tree dir selection, and subtle amber drift dot", async () => {
     const user = userEvent.setup();
     const client = createInteractiveQueryClient();
     client.setQueryData(
@@ -266,8 +287,8 @@ describe("SPEC document tree & bottom excluded dirs collapse (ADR-043 / ADR-044 
     await user.click(await screen.findByTestId("doc-tree-expand-btn"));
     expect(await screen.findByTestId("cheeses-doc-tree")).not.toBeNull();
 
-    const dirCell = await screen.findByTestId("document-row-dir");
-    await user.click(dirCell);
+    // 树选中目录 → 右侧筛选标签同步显示
+    await user.click(await screen.findByTestId("doc-tree-dir"));
     await waitFor(() => {
       expect(screen.getByTestId("dir-filter-tag").textContent).toContain("目录：notes");
     });

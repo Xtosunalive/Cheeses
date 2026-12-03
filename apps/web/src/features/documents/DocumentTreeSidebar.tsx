@@ -1,10 +1,11 @@
 import { ApiClientError, apiClient } from "@/lib/api-client";
+import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
 import { MenuFoldOutlined } from "@ant-design/icons";
-import type { DocumentTreeNode, IgnorePathEntry } from "@cheeses/shared";
+import type { DocumentTreeNode, GetSettingsResponse, IgnorePathEntry } from "@cheeses/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button, Checkbox, Empty, Tooltip, Typography, theme } from "antd";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { DocumentTreeRows } from "./DocumentTreeRows";
 import { ExcludedDirsCollapse } from "./ExcludedDirsCollapse";
 
@@ -46,6 +47,45 @@ function findAncestorDirPaths(
   return null;
 }
 
+function normalizePrefix(raw: string): string {
+  return raw
+    .normalize("NFC")
+    .replace(/\\/g, "/")
+    .trim()
+    .replace(/^(\.\/)+/, "")
+    .replace(/^\/+/, "")
+    .replace(/\/+$/, "");
+}
+
+function matchesPrefix(relPath: string, prefix: string): boolean {
+  const cleanRel = normalizePrefix(relPath);
+  const cleanPrefix = normalizePrefix(prefix);
+  if (!cleanRel || !cleanPrefix) return false;
+  return cleanRel === cleanPrefix || cleanRel.startsWith(`${cleanPrefix}/`);
+}
+
+function pruneTreeByPrefixes(
+  nodes: readonly DocumentTreeNode[],
+  prefixes: readonly string[],
+): DocumentTreeNode[] {
+  if (prefixes.length === 0) return [...nodes];
+  const out: DocumentTreeNode[] = [];
+  for (const node of nodes) {
+    if (prefixes.some((prefix) => matchesPrefix(node.path, prefix))) {
+      continue;
+    }
+    if (node.kind === "dir" && node.children) {
+      const nextChildren = pruneTreeByPrefixes(node.children, prefixes);
+      if (nextChildren.length > 0) {
+        out.push({ ...node, children: nextChildren });
+      }
+    } else {
+      out.push(node);
+    }
+  }
+  return out;
+}
+
 export interface DocumentTreeSidebarProps {
   tree: DocumentTreeNode[];
   excludedPaths: IgnorePathEntry[];
@@ -83,7 +123,18 @@ export function DocumentTreeSidebar({
   const queryClient = useQueryClient();
   const [openDirs, setOpenDirs] = useState<Record<string, boolean>>(() => readOpenDirs());
   const [draggingDirPath, setDraggingDirPath] = useState<string | null>(null);
+  const [pendingExcludePrefixes, setPendingExcludePrefixes] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const draggingDirPathRef = useRef<string | null>(null);
+
+  const visibleTree = useMemo(() => {
+    const prefixes = [
+      ...excludedPaths.map((e) => e.path_prefix),
+      ...Array.from(pendingExcludePrefixes),
+    ];
+    return pruneTreeByPrefixes(tree, prefixes);
+  }, [tree, excludedPaths, pendingExcludePrefixes]);
 
   // 选中嵌套目录或文档（如表格目录列反选 / URL 直达）时自动展开其祖先路径
   useEffect(() => {
@@ -113,13 +164,35 @@ export function DocumentTreeSidebar({
     mutationKey: ["settings", "ignore-paths", "add"],
     mutationFn: (pathPrefix: string) =>
       apiClient.addIgnorePath({ source_root: "default", path_prefix: pathPrefix }),
-    onSuccess: async (_res, pathPrefix) => {
+    onMutate: async (pathPrefix) => {
+      // 取消在途旧树请求 + 乐观隐藏，杜绝排除前后窗口与陈旧缓存闪现
+      await queryClient.cancelQueries({ queryKey: ["documents-tree"] });
+      setPendingExcludePrefixes((prev) => {
+        const next = new Set(prev);
+        next.add(pathPrefix);
+        return next;
+      });
+    },
+    onSuccess: async (res, pathPrefix) => {
       onDirExcluded?.(pathPrefix);
+      // 同步写入最新 settings.ignore_paths 并清除所有非活跃的旧 documents-tree 缓存，
+      // 避免切换「全部文档」或其它目录时 React Query stale-while-revalidate 闪现已排除目录
+      queryClient.setQueryData<GetSettingsResponse>(queryKeys.settings, (prev) =>
+        prev ? { ...prev, ignore_paths: res.ignore_paths } : prev,
+      );
+      queryClient.removeQueries({ queryKey: ["documents-tree"], type: "inactive" });
       toast.success(`已排除目录：${pathPrefix}`);
       await queryClient.invalidateQueries();
     },
     onError: (err) => {
       toast.error(err instanceof ApiClientError ? err.message : "排除目录失败，请重试。");
+    },
+    onSettled: (_data, _error, pathPrefix) => {
+      setPendingExcludePrefixes((prev) => {
+        const next = new Set(prev);
+        next.delete(pathPrefix);
+        return next;
+      });
     },
   });
 
@@ -211,14 +284,14 @@ export function DocumentTreeSidebar({
         data-testid="cheeses-doc-tree"
         className="cheeses-doc-tree min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-2 py-2"
       >
-        {tree.length === 0 ? (
+        {visibleTree.length === 0 ? (
           <div className="py-8">
             <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无活跃文档" />
           </div>
         ) : (
           <div role="tree" aria-label="文档目录树">
             <DocumentTreeRows
-              nodes={tree}
+              nodes={visibleTree}
               selectedDocumentId={selectedDocumentId}
               selectedDirPath={selectedDirPath}
               openDirs={openDirs}

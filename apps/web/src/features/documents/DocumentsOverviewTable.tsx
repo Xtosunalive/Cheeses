@@ -1,14 +1,9 @@
 import { getDocumentStatusSpec } from "@/lib/status-display";
-import { FileTextOutlined, FolderOpenOutlined } from "@ant-design/icons";
+import { FileTextOutlined } from "@ant-design/icons";
 import type { DocumentListItem } from "@cheeses/shared";
 import { Button, Card, Empty, Table, Tag, Tooltip, Typography, theme } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import type { HTMLAttributes } from "react";
-
-function parentDirOf(relativePath: string): string {
-  const index = relativePath.lastIndexOf("/");
-  return index > 0 ? relativePath.slice(0, index) : "";
-}
 
 export interface DocumentsOverviewTableProps {
   items: DocumentListItem[];
@@ -17,10 +12,12 @@ export interface DocumentsOverviewTableProps {
   isLoading: boolean;
   onClearDirFilter: () => void;
   onSelectDocument: (documentId: string) => void;
-  /** 表内目录列点击 → 反向选中树节点（双向同步）。 */
-  onSelectDir: (dirPath: string | null) => void;
 }
 
+/**
+ * 活跃原始文档汇总表（ADR-045）：
+ * 左侧已常驻 300px 文档目录树，本表不再重复显示「目录」列，仅聚焦文档名、状态与关联概念。
+ */
 export function DocumentsOverviewTable({
   items,
   selectedDirPath,
@@ -28,7 +25,6 @@ export function DocumentsOverviewTable({
   isLoading,
   onClearDirFilter,
   onSelectDocument,
-  onSelectDir,
 }: DocumentsOverviewTableProps) {
   const { token } = theme.useToken();
 
@@ -37,7 +33,6 @@ export function DocumentsOverviewTable({
       title: "文档名",
       dataIndex: "title",
       key: "title",
-      width: "34%",
       ellipsis: { showTitle: false },
       render: (_value, doc) => (
         <Tooltip title={doc.title}>
@@ -56,45 +51,10 @@ export function DocumentsOverviewTable({
       ),
     },
     {
-      title: "目录",
-      dataIndex: "relative_path",
-      key: "relative_path",
-      width: "30%",
-      ellipsis: { showTitle: false },
-      render: (_value, doc) => {
-        const dir = parentDirOf(doc.relative_path);
-        if (!dir) {
-          return (
-            <Typography.Text type="secondary" className="block truncate">
-              根目录
-            </Typography.Text>
-          );
-        }
-        return (
-          <Tooltip title={`选中目录：${dir}`}>
-            <Button
-              type="link"
-              size="small"
-              icon={<FolderOpenOutlined aria-hidden="true" />}
-              onClick={(event) => {
-                event.stopPropagation();
-                onSelectDir(dir);
-              }}
-              className="h-auto! max-w-full px-0!"
-              style={{ color: token.colorTextSecondary }}
-              data-testid="document-row-dir"
-            >
-              <span className="truncate">{dir}</span>
-            </Button>
-          </Tooltip>
-        );
-      },
-    },
-    {
       title: "状态",
       dataIndex: "status",
       key: "status",
-      width: 112,
+      width: 120,
       render: (_value, doc) => {
         const spec = getDocumentStatusSpec(doc.status);
         return doc.status === "drifted" ? (
@@ -117,7 +77,7 @@ export function DocumentsOverviewTable({
       dataIndex: "concepts_count",
       key: "concepts_count",
       align: "right",
-      width: 156,
+      width: 168,
       render: (_value, doc) => (
         <div className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap tabular-nums">
           <Typography.Text strong>{doc.concepts_count}</Typography.Text>
@@ -160,7 +120,7 @@ export function DocumentsOverviewTable({
             rowKey="id"
             size="middle"
             tableLayout="fixed"
-            scroll={{ x: 640 }}
+            scroll={{ x: 520 }}
             loading={isLoading}
             pagination={false}
             columns={columns}

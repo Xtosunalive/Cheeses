@@ -1,7 +1,8 @@
 import { ApiClientError, apiClient } from "@/lib/api-client";
+import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
 import { FolderOutlined, InboxOutlined } from "@ant-design/icons";
-import type { IgnorePathEntry } from "@cheeses/shared";
+import type { GetSettingsResponse, IgnorePathEntry } from "@cheeses/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button, Collapse, Typography, theme } from "antd";
 import { type DragEvent, type RefObject, useState } from "react";
@@ -42,7 +43,8 @@ export function ExcludedDirsCollapse({
         source_root: entry.source_root,
         path_prefix: entry.path_prefix,
       }),
-    onMutate: (entry) => {
+    onMutate: async (entry) => {
+      await queryClient.cancelQueries({ queryKey: ["documents-tree"] });
       const key = `${entry.source_root}::${entry.path_prefix}`;
       setRestoringKeys((prev) => {
         const next = new Set(prev);
@@ -51,6 +53,10 @@ export function ExcludedDirsCollapse({
       });
     },
     onSuccess: async (res, entry) => {
+      queryClient.setQueryData<GetSettingsResponse>(queryKeys.settings, (prev) =>
+        prev ? { ...prev, ignore_paths: res.ignore_paths } : prev,
+      );
+      queryClient.removeQueries({ queryKey: ["documents-tree"], type: "inactive" });
       if (res.restored_docs_count && res.restored_docs_count > 0) {
         toast.success(`已取消排除 ${entry.path_prefix}，恢复 ${res.restored_docs_count} 篇文档`);
       } else {

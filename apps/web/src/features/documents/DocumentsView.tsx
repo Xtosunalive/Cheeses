@@ -4,9 +4,30 @@ import { queryKeys } from "@/lib/query-keys";
 import { MenuUnfoldOutlined } from "@ant-design/icons";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Splitter, Tooltip, theme } from "antd";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { DocumentTreeSidebar } from "./DocumentTreeSidebar";
 import { DocumentsOverviewTable } from "./DocumentsOverviewTable";
+
+function normalizeDocPrefix(raw: string): string {
+  return raw
+    .normalize("NFC")
+    .replace(/\\/g, "/")
+    .trim()
+    .replace(/^(\.\/)+/, "")
+    .replace(/^\/+/, "")
+    .replace(/\/+$/, "");
+}
+
+function isDocUnderExcludedPrefixes(relPath: string, prefixes: readonly string[]): boolean {
+  if (prefixes.length === 0) return false;
+  const cleanRel = normalizeDocPrefix(relPath);
+  return prefixes.some((prefix) => {
+    const cleanPrefix = normalizeDocPrefix(prefix);
+    return (
+      cleanPrefix.length > 0 && (cleanRel === cleanPrefix || cleanRel.startsWith(`${cleanPrefix}/`))
+    );
+  });
+}
 
 export interface DocumentsViewProps {
   selectedDocumentId?: string;
@@ -74,6 +95,13 @@ export function DocumentsView({
     }
   };
 
+  const excludedPaths = settingsQuery.data?.ignore_paths ?? [];
+  const visibleItems = useMemo(() => {
+    const rawItems = treeQuery.data?.items ?? [];
+    const prefixes = excludedPaths.map((e) => e.path_prefix);
+    return rawItems.filter((doc) => !isDocUnderExcludedPrefixes(doc.relative_path, prefixes));
+  }, [treeQuery.data?.items, excludedPaths]);
+
   const rightWorkspace = selectedDocumentId ? (
     <DocumentDetailView
       key={selectedDocumentId}
@@ -88,13 +116,12 @@ export function DocumentsView({
     />
   ) : (
     <DocumentsOverviewTable
-      items={treeQuery.data?.items ?? []}
+      items={visibleItems}
       selectedDirPath={selectedDirPath}
       driftedOnly={driftedOnly}
       isLoading={treeQuery.isLoading}
       onClearDirFilter={() => setSelectedDirPath(null)}
       onSelectDocument={onSelectDocument}
-      onSelectDir={handleSelectDir}
     />
   );
 
@@ -131,7 +158,7 @@ export function DocumentsView({
         <Splitter.Panel defaultSize={300} min={240} max={480}>
           <DocumentTreeSidebar
             tree={treeQuery.data?.tree ?? []}
-            excludedPaths={settingsQuery.data?.ignore_paths ?? []}
+            excludedPaths={excludedPaths}
             selectedDocumentId={selectedDocumentId}
             selectedDirPath={selectedDirPath}
             driftedOnly={driftedOnly}

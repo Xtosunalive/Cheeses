@@ -149,10 +149,20 @@ test.describe("cheeses 0.2 M5 浏览器级 E2E（剧本 8：实时同步胶囊 /
       await dirTag.locator(".anticon-close").click();
       await expect(dirTag).toHaveCount(0);
 
-      // 表内目录列点击 → 反向选中树节点
-      await rowOf("notes/nested/tree-b.md").getByTestId("document-row-dir").click();
-      await expect(page.getByTestId("dir-filter-tag")).toContainText("notes/nested");
-      await expect(rowOf("notes/tree-a.md")).toHaveCount(0);
+      // 活跃原始文档表格不显示冗余「目录」列（左侧已有 300px 文档树）
+      await expect(
+        page.getByTestId("documents-table").locator("th", { hasText: "目录" }),
+      ).toHaveCount(0);
+
+      // 打开嵌套文件：顶栏面包屑仅显示所属目录层级，不重复显示文件名称
+      await page
+        .locator('[data-testid="doc-tree-file"][data-doc-path="notes/nested/tree-b.md"]')
+        .click();
+      const breadcrumbs = page.getByTestId("breadcrumbs");
+      await expect(breadcrumbs).toContainText("文档库");
+      await expect(breadcrumbs).toContainText("notes");
+      await expect(breadcrumbs).toContainText("nested");
+      await expect(breadcrumbs).not.toContainText("tree-b.md");
       await page.getByTestId("doc-tree-all").click();
       await expect(page.getByTestId("dir-filter-tag")).toHaveCount(0);
 
