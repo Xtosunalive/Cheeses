@@ -22,6 +22,8 @@ import { isBlacklistedRelPath } from "../../core/ignore-paths.js";
 
 /** 事件防抖窗口（新事件重置计时）。 */
 const WATCHER_DEBOUNCE_MS = 300;
+/** 删除/移出事件（unlink / unlinkDir）的快速防抖窗口，缩短移入排除目录后的收口延迟。 */
+const WATCHER_UNLINK_DEBOUNCE_MS = 100;
 /** EC-11 自写抑制窗口：Command 落盘后该时长内的事件轮次整轮丢弃。 */
 const SELF_WRITE_SUPPRESSION_MS = 1500;
 /** 补偿轮在抑制窗关闭后追加的余量（确保触发时窗口必然已关闭）。 */
@@ -190,8 +192,8 @@ export class LibraryWatcher implements WatcherControl {
     watcher.on("add", () => this.scheduleSync());
     watcher.on("addDir", () => this.scheduleSync());
     watcher.on("change", () => this.scheduleSync());
-    watcher.on("unlink", () => this.scheduleSync());
-    watcher.on("unlinkDir", () => this.scheduleSync());
+    watcher.on("unlink", () => this.scheduleSync(WATCHER_UNLINK_DEBOUNCE_MS));
+    watcher.on("unlinkDir", () => this.scheduleSync(WATCHER_UNLINK_DEBOUNCE_MS));
     watcher.on("error", () => {
       // 单次监听错误不阻断服务（下一轮文件事件会重新触发同步）
     });
@@ -261,7 +263,7 @@ export class LibraryWatcher implements WatcherControl {
    * Event fan-in: every event resets the 300ms debounce window (new events restart it).
    * 只负责排时；是否真正同步由 {@link fireSync} 在触发时统一裁决（抑制/在途/补偿）。
    */
-  private scheduleSync(): void {
+  private scheduleSync(delayMs: number = WATCHER_DEBOUNCE_MS): void {
     if (this.closed || !this.enabled || !this.watching) {
       return;
     }
@@ -269,7 +271,7 @@ export class LibraryWatcher implements WatcherControl {
     this.debounceTimer = setTimeout(() => {
       this.debounceTimer = null;
       void this.fireSync();
-    }, WATCHER_DEBOUNCE_MS);
+    }, delayMs);
   }
 
   /**

@@ -2,7 +2,7 @@ import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { summarizeRebuild, summarizeScanCleanup } from "@/lib/scan-summary";
 import { toast } from "@/lib/toast";
-import { CalendarOutlined, ClearOutlined } from "@ant-design/icons";
+import { ClearOutlined, SyncOutlined } from "@ant-design/icons";
 import type { SyncLogEntry } from "@cheeses/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Badge, Button, List, Popconfirm, Popover, Space, Tooltip, Typography, theme } from "antd";
@@ -25,30 +25,17 @@ function formatClock(iso: string): string {
   return `${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`;
 }
 
-function formatDateTime(iso: string | null): string {
-  if (!iso) return "尚未同步";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  const y = date.getFullYear();
-  const m = pad2(date.getMonth() + 1);
-  const d = pad2(date.getDate());
-  return `${y}-${m}-${d} ${formatClock(iso)}`;
-}
-
 function SyncLogItem({ entry }: { entry: SyncLogEntry }) {
   return (
     <List.Item className="px-0! py-1.5!" data-testid="sync-log-item">
       <div className="min-w-0 flex-1 space-y-0.5">
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 items-center justify-between gap-2">
           <Badge
             status={entry.status === "ok" ? "success" : "error"}
             text={TRIGGER_LABELS[entry.trigger]}
           />
           <Typography.Text type="secondary" className="tabular-nums">
             {formatClock(entry.started_at)}
-          </Typography.Text>
-          <Typography.Text type="secondary" className="tabular-nums">
-            {entry.duration_ms} ms
           </Typography.Text>
         </div>
         <Typography.Paragraph
@@ -64,9 +51,9 @@ function SyncLogItem({ entry }: { entry: SyncLogEntry }) {
 }
 
 /**
- * 顶栏自动同步胶囊（ADR-037 / ADR-044 / 剧本 8 ③）：Badge 状态点 + 监听状态文案触发器，
- * Popover 展开同步流水（sync_logs 最近事件）与维护操作（立即校准 / 重建搜索索引）。
- * 排除目录入口已收口至文档库文档树底部「已排除目录」折叠区。
+ * 顶栏极简同步状态图标与维护浮层（ADR-037 / ADR-045 方案 A）：
+ * - 顶栏仅保留紧凑同步图标 + 极细状态点（与主题切换图标视觉齐平，无冗余文字介绍）；
+ * - 浮层去除顶部状态说明与右上角日期时间，仅保留最近同步流水 + 底部「立即校准 / 重建搜索索引」。
  */
 export function SyncStatusCapsule() {
   const { token } = theme.useToken();
@@ -119,32 +106,23 @@ export function SyncStatusCapsule() {
     },
   });
 
-  const triggerLabel = watcherEnabled ? "自动同步中" : "监听已暂停";
+  const statusTooltip = lastFailed
+    ? "同步异常，点击查看记录"
+    : watcherEnabled
+      ? "自动同步正常"
+      : "自动同步已暂停";
+
+  const dotColor = lastFailed
+    ? token.colorError
+    : watcherEnabled
+      ? token.colorSuccess
+      : token.colorTextQuaternary;
+
+  const isSpinning = calibrateMutation.isPending || rebuildMutation.isPending;
 
   const popoverContent = (
-    <div className="w-[360px] space-y-3" data-testid="sync-capsule">
-      <div className="flex items-center justify-between gap-2">
-        <Space size={6}>
-          <Badge
-            status={watcherEnabled ? "processing" : "default"}
-            text={
-              <Typography.Text strong>
-                {watcherEnabled ? "实时监听已开启" : "实时监听已暂停"}
-              </Typography.Text>
-            }
-          />
-        </Space>
-        <Tooltip title="最近一次同步入库时间">
-          <Typography.Text type="secondary" className="tabular-nums">
-            <CalendarOutlined aria-hidden="true" /> {formatDateTime(status?.last_synced_at ?? null)}
-          </Typography.Text>
-        </Tooltip>
-      </div>
-
-      <div
-        className="max-h-[264px] overflow-y-auto"
-        style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}
-      >
+    <div className="w-[320px] space-y-2.5" data-testid="sync-capsule">
+      <div className="max-h-[240px] overflow-y-auto">
         {(status?.recent_sync_events?.length ?? 0) === 0 ? (
           <div className="py-4 text-center">
             <Typography.Text type="secondary">暂无同步记录</Typography.Text>
@@ -160,37 +138,41 @@ export function SyncStatusCapsule() {
         )}
       </div>
 
-      <Space wrap separator={<span style={{ color: token.colorBorder }}>|</span>} size={4}>
-        <Button
-          type="link"
-          size="small"
-          icon={<ClearOutlined aria-hidden="true" />}
-          loading={calibrateMutation.isPending}
-          onClick={() => calibrateMutation.mutate()}
-          data-testid="action-calibrate"
-        >
-          立即校准
-        </Button>
-        <Popconfirm
-          title="确认重建本地搜索索引？"
-          description="将重建概念、关系与文档的全文检索索引，原文不会被改动。"
-          okText="重建"
-          cancelText="取消"
-          open={popconfirmOpen}
-          onOpenChange={setPopconfirmOpen}
-          okButtonProps={{ loading: rebuildMutation.isPending }}
-          onConfirm={() => rebuildMutation.mutate()}
-        >
+      <div className="pt-2" style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}>
+        <Space wrap separator={<span style={{ color: token.colorBorder }}>|</span>} size={4}>
           <Button
             type="link"
             size="small"
-            loading={rebuildMutation.isPending}
-            data-testid="action-rebuild-index"
+            className="px-1!"
+            icon={<ClearOutlined aria-hidden="true" />}
+            loading={calibrateMutation.isPending}
+            onClick={() => calibrateMutation.mutate()}
+            data-testid="action-calibrate"
           >
-            重建搜索索引
+            立即校准
           </Button>
-        </Popconfirm>
-      </Space>
+          <Popconfirm
+            title="确认重建本地搜索索引？"
+            description="将重建概念、关系与文档的全文检索索引，原文不会被改动。"
+            okText="重建"
+            cancelText="取消"
+            open={popconfirmOpen}
+            onOpenChange={setPopconfirmOpen}
+            okButtonProps={{ loading: rebuildMutation.isPending }}
+            onConfirm={() => rebuildMutation.mutate()}
+          >
+            <Button
+              type="link"
+              size="small"
+              className="px-1!"
+              loading={rebuildMutation.isPending}
+              data-testid="action-rebuild-index"
+            >
+              重建搜索索引
+            </Button>
+          </Popconfirm>
+        </Space>
+      </div>
     </div>
   );
 
@@ -207,22 +189,25 @@ export function SyncStatusCapsule() {
         }
       }}
     >
-      <Button
-        type="text"
-        size="small"
-        className="px-2!"
-        data-testid="sync-capsule-trigger"
-        aria-label={`同步状态：${triggerLabel}`}
-      >
-        <Badge
-          status={lastFailed ? "error" : watcherEnabled ? "processing" : "default"}
-          text={
-            <span className="whitespace-nowrap" style={{ color: token.colorTextSecondary }}>
-              {triggerLabel}
+      <Tooltip title={open ? undefined : statusTooltip}>
+        <Button
+          type="text"
+          size="middle"
+          data-testid="sync-capsule-trigger"
+          data-sync-state={lastFailed ? "error" : watcherEnabled ? "active" : "paused"}
+          aria-label={statusTooltip}
+          icon={
+            <span className="relative inline-flex items-center justify-center leading-none">
+              <SyncOutlined spin={isSpinning} aria-hidden="true" />
+              <span
+                aria-hidden="true"
+                className="absolute -top-0.5 -right-0.5 h-1.5 w-1.5 rounded-full"
+                style={{ background: dotColor }}
+              />
             </span>
           }
         />
-      </Button>
+      </Tooltip>
     </Popover>
   );
 }

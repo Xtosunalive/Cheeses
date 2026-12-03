@@ -96,26 +96,23 @@ describe("SPEC sync status capsule (剧本 8 ③：顶栏同步胶囊)", () => {
     flushModalMotion();
   });
 
-  it("trigger shows watcher status copy, expands sync logs, and omits retired blacklist modal entry (ADR-044)", async () => {
+  it("uses minimal icon+dot trigger without verbose text, omits redundant header/date in popover, and keeps logs + actions (ADR-045)", async () => {
     const user = userEvent.setup();
     render(<CapsuleHarness />);
 
     const trigger = await screen.findByTestId("sync-capsule-trigger");
-    await waitFor(() => expect(trigger.textContent).toContain("自动同步中"));
+    await waitFor(() => expect(trigger.getAttribute("data-sync-state")).toBe("active"));
+    // 顶栏精简为纯图标+状态点，不再出现冗余「自动同步中」文字
+    expect(trigger.textContent?.trim()).toBe("");
+    expect(trigger.getAttribute("aria-label")).toContain("自动同步正常");
 
     await user.click(trigger);
 
     const capsule = await screen.findByTestId("sync-capsule");
     expect(capsule).not.toBeNull();
-    expect(capsule.textContent).toContain("实时监听已开启");
-    const lastDate = new Date(STATUS_OK.last_synced_at ?? "2026-12-03T10:00:00Z");
-    const pad = (n: number) => String(n).padStart(2, "0");
-    expect(capsule.textContent).toContain(
-      `${lastDate.getFullYear()}-${pad(lastDate.getMonth() + 1)}-${pad(lastDate.getDate())}`,
-    );
-    const clock = `${pad(lastDate.getHours())}:${pad(lastDate.getMinutes())}:${pad(lastDate.getSeconds())}`;
-    expect(capsule.textContent).toContain(clock);
-    expect(capsule.textContent).toContain("420 ms");
+    // 浮层不再展示冗余顶部「实时监听已开启」与右上角日期时间
+    expect(capsule.textContent).not.toContain("实时监听已开启");
+    expect(capsule.textContent).not.toContain("2026-12-03");
 
     const logItems = screen.getAllByTestId("sync-log-item");
     expect(logItems.length).toBe(2);
@@ -126,18 +123,18 @@ describe("SPEC sync status capsule (剧本 8 ③：顶栏同步胶囊)", () => {
 
     expect(screen.getByTestId("action-calibrate")).not.toBeNull();
     expect(screen.getByTestId("action-rebuild-index")).not.toBeNull();
-    // 排除目录入口已收口至文档树底部「已排除目录」折叠区，不再挂于右上角同步胶囊
     expect(screen.queryByTestId("action-open-blacklist")).toBeNull();
   });
 
-  it("立即校准 posts /api/library/scan; paused watcher flips the copy to 监听已暂停", async () => {
+  it("立即校准 posts /api/library/scan; paused watcher flips trigger state to paused", async () => {
     const user = userEvent.setup();
     const paused = { ...STATUS_OK, watcher_enabled: false };
     vi.mocked(apiClient.getSystemStatus).mockResolvedValue(paused);
     render(<CapsuleHarness />);
 
     const trigger = await screen.findByTestId("sync-capsule-trigger");
-    expect(trigger.textContent).toContain("监听已暂停");
+    await waitFor(() => expect(trigger.getAttribute("data-sync-state")).toBe("paused"));
+    expect(trigger.getAttribute("aria-label")).toContain("自动同步已暂停");
 
     await user.click(trigger);
     await user.click(await screen.findByTestId("action-calibrate"));

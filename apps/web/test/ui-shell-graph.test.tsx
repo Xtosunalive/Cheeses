@@ -312,10 +312,10 @@ describe("SPEC shell, graph and toast-era notification contracts", () => {
     expect(sameNameBar).toContain('data-testid="action-toggle-theme"');
     expect(sameNameBar).not.toContain("·");
 
-    // 剧本 8 ③：手动扫描/重建按钮撤除，顶栏出现自动同步胶囊触发器
+    // 剧本 8 ③ / ADR-045：手动扫描/重建按钮撤除，顶栏仅保留极简同步图标触发器（无冗余「自动同步中」文字）
     expect(sameNameBar).not.toContain('data-testid="action-scan-library"');
     expect(sameNameBar).not.toContain('data-testid="action-rebuild-index"');
     expect(sameNameBar).toContain('data-testid="sync-capsule-trigger"');
-    expect(sameNameBar).toContain("自动同步中");
+    expect(sameNameBar).not.toContain("自动同步中");
   });
 });

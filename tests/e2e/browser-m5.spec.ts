@@ -320,13 +320,11 @@ test.describe("cheeses 0.2 M5 浏览器级 E2E（剧本 8：实时同步胶囊 /
       const capsuleTrigger = page.getByTestId("sync-capsule-trigger");
       await expect(capsuleTrigger).toBeVisible();
       await capsuleTrigger.click();
-      await expect(page.getByTestId("sync-capsule")).toBeVisible();
-      await expect(
-        page
-          .getByTestId("sync-capsule")
-          .getByText(/实时监听已开启|实时监听已暂停/)
-          .first(),
-      ).toBeVisible();
+      const darkCapsule = page.getByTestId("sync-capsule");
+      await expect(darkCapsule).toBeVisible();
+      await expect(darkCapsule.getByTestId("action-calibrate")).toBeVisible();
+      await expect(darkCapsule.getByTestId("action-rebuild-index")).toBeVisible();
+      await expect(darkCapsule).not.toContainText("实时监听已开启");
     } finally {
       await stack.stop();
     }

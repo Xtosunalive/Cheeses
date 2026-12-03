@@ -36,16 +36,49 @@ const SYNC_TRIGGER_SUMMARY_PREFIX: Record<SyncLogTrigger, string> = {
   blacklist_change: "排除目录变更",
 };
 
-/** 中文紧凑同步摘要（sync_logs，契约 06 §五.7）：如「自动同步完成：扫描 3 篇，漂移 1 篇…」。 */
+/** 中文紧凑同步摘要（sync_logs，契约 06 §五.7）：仅输出扫描基数与非零变化项，去零值噪声。 */
 function formatSyncSummary(trigger: SyncLogTrigger, result: ScanLibraryResponse): string {
   const prefix = SYNC_TRIGGER_SUMMARY_PREFIX[trigger];
-  return [
-    `${prefix}完成：扫描 ${result.scanned_docs} 篇`,
-    `漂移 ${result.drifted_count} 篇`,
-    `移动 ${result.auto_moved_docs.length} 篇`,
-    `清理关系 ${result.auto_cleaned_relations.length} 条`,
-    `待确认 ${result.pending_count} 项`,
-  ].join("，");
+  const parts: string[] = [`扫描 ${result.scanned_docs} 篇`];
+  if (result.drifted_count > 0) {
+    parts.push(`漂移 ${result.drifted_count} 篇`);
+  }
+  if (result.auto_moved_docs.length > 0) {
+    parts.push(`移动 ${result.auto_moved_docs.length} 篇`);
+  }
+  if (result.auto_removed_docs.length > 0) {
+    parts.push(`移除 ${result.auto_removed_docs.length} 篇`);
+  }
+  if (result.auto_cleaned_relations.length > 0) {
+    parts.push(`清理关系 ${result.auto_cleaned_relations.length} 条`);
+  }
+  if (result.pending_count > 0) {
+    parts.push(`待确认 ${result.pending_count} 项`);
+  }
+  return `${prefix}完成：${parts.join("，")}`;
+}
+
+/** 轻量状态指纹：用于识别 watcher 补跑轮是否真有状态变动，避免单次文件操作刷出两条冗余流水。 */
+function computeSyncStateFingerprint(store: ReadModelStore): string {
+  const docs = store
+    .listDocuments()
+    .map(
+      (d) =>
+        `${d.document.id}|${d.document.relative_path}|${d.document.content_hash}|${d.document.status}|${d.document.excluded_by_blacklist ? 1 : 0}`,
+    )
+    .sort()
+    .join(";");
+  const concepts = [...store.conceptsById.values()]
+    .map((c) => `${c.concept.id}|${c.file_sha256}|${c.concept.format_status}`)
+    .sort()
+    .join(";");
+  const relations = store
+    .listRelations()
+    .map((r) => r.id)
+    .sort()
+    .join(",");
+  const pending = [...store.pendingConcepts.keys()].sort().join(",");
+  return `${docs}#${concepts}#${relations}#${pending}`;
 }
 
 export class DocumentService {
@@ -91,15 +124,25 @@ export class DocumentService {
   async runSyncedScan(trigger: SyncLogTrigger): Promise<ScanLibraryResponse> {
     const startedAt = new Date().toISOString();
     const startMs = Date.now();
+    const beforeFingerprint = trigger === "watcher" ? computeSyncStateFingerprint(this.store) : "";
     try {
       const result = await this.scanLibrary();
-      this.store.appendSyncLog({
-        trigger,
-        started_at: startedAt,
-        duration_ms: Date.now() - startMs,
-        status: "ok",
-        summary: formatSyncSummary(trigger, result),
-      });
+      const hasEffectiveChange =
+        trigger !== "watcher" ||
+        result.auto_moved_docs.length > 0 ||
+        result.auto_removed_docs.length > 0 ||
+        result.auto_removed_concepts.length > 0 ||
+        result.auto_cleaned_relations.length > 0 ||
+        computeSyncStateFingerprint(this.store) !== beforeFingerprint;
+      if (hasEffectiveChange) {
+        this.store.appendSyncLog({
+          trigger,
+          started_at: startedAt,
+          duration_ms: Date.now() - startMs,
+          status: "ok",
+          summary: formatSyncSummary(trigger, result),
+        });
+      }
       this.store.setLastSyncedAt(startedAt);
       return result;
     } catch (err) {
