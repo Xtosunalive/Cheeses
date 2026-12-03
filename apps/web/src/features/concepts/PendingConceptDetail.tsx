@@ -255,7 +255,7 @@ export function PendingConceptDetail({
                   style={{ color: token.colorTextSecondary }}
                 >
                   <FileTextOutlined style={{ color: token.colorTextTertiary }} />
-                  <span className="font-mono">{ev.relative_path}</span>
+                  <span>{ev.relative_path}</span>
                   <span style={{ color: token.colorTextTertiary }}>
                     {formatLocatorLabel(ev.locator)}
                   </span>

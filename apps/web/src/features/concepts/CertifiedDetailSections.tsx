@@ -34,9 +34,7 @@ export function FormatErrorBanner({ formatError }: { formatError: FormatError })
             <div className="t-12 grid grid-cols-1 gap-2 sm:grid-cols-3">
               <div>
                 <span style={mutedStyle}>文件：</span>
-                <span className="font-mono" data-testid="format-error-file">
-                  {formatError.file}
-                </span>
+                <span data-testid="format-error-file">{formatError.file}</span>
               </div>
               {formatError.line ? (
                 <div>
@@ -234,7 +232,7 @@ export function EvidenceSection({
                       style={{ color: token.colorTextSecondary }}
                     >
                       <FileTextOutlined style={mutedStyle} />
-                      <span className="font-mono">{ev.relative_path}</span>
+                      <span>{ev.relative_path}</span>
                       <span style={mutedStyle}>{formatLocatorLabel(ev.locator)}</span>
                       {!ev.source_exists ? (
                         <Tag data-testid="evidence-source-removed" style={{ marginInlineEnd: 0 }}>

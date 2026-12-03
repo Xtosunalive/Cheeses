@@ -1,4 +1,4 @@
-import { DocumentStatusBadge } from "@/components/shell/StatusBadge";
+import { getDocumentStatusSpec } from "@/lib/status-display";
 import { FileTextOutlined } from "@ant-design/icons";
 import type { DocumentListItem } from "@cheeses/shared";
 import { Button, Card, Empty, Table, Tag, Tooltip, theme } from "antd";
@@ -62,10 +62,7 @@ export function DocumentsOverviewTable({
       ellipsis: { showTitle: false },
       render: (value: string) => (
         <Tooltip title={value}>
-          <span
-            className="t-12 block truncate font-mono"
-            style={{ color: token.colorTextSecondary }}
-          >
+          <span className="t-12 block truncate" style={{ color: token.colorTextSecondary }}>
             {value}
           </span>
         </Tooltip>
@@ -76,9 +73,27 @@ export function DocumentsOverviewTable({
       dataIndex: "status",
       key: "status",
       width: 112,
-      render: (_value, doc) => (
-        <DocumentStatusBadge status={doc.status} testId="document-row-status" />
-      ),
+      render: (_value, doc) => {
+        const spec = getDocumentStatusSpec(doc.status);
+        // 主次降噪：仅「原文有改动」保留彩色标签，已同步用普通辅助文字
+        return doc.status === "drifted" ? (
+          <Tag
+            color={spec.tagColor}
+            style={{ marginInlineEnd: 0 }}
+            data-testid="document-row-status"
+          >
+            {spec.label}
+          </Tag>
+        ) : (
+          <span
+            className="t-12"
+            style={{ color: token.colorTextSecondary }}
+            data-testid="document-row-status"
+          >
+            {spec.label}
+          </span>
+        );
+      },
     },
     {
       title: "关联概念",

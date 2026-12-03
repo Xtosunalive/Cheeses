@@ -86,7 +86,7 @@ export function WakeupPanel({ conceptId, detail, onConflict }: WakeupPanelProps)
             <span className="t-12 truncate font-medium" style={{ color: token.colorText }}>
               {suggestion.title || suggestion.relative_path}
             </span>
-            <span className="t-12 font-mono truncate">{suggestion.relative_path}</span>
+            <span className="t-12 truncate">{suggestion.relative_path}</span>
             <Tag color="processing" style={{ marginInlineEnd: 0 }}>
               {formatLocatorLabel(suggestion.locator)}
             </Tag>

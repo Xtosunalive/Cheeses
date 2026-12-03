@@ -237,7 +237,7 @@ export function QuickCreateConceptForm({
         <div className="space-y-1.5 p-3" style={tileStyle}>
           <div className="t-12 flex items-center gap-2" style={{ color: token.colorTextSecondary }}>
             <FileTextOutlined style={{ color: token.colorTextTertiary }} />
-            <span className="font-mono">{relativePath}</span>
+            <span>{relativePath}</span>
             <span style={{ color: token.colorTextTertiary }}>{formatLocatorLabel(locator)}</span>
           </div>
           <p className="t-14 m-0" style={{ color: token.colorText }}>
