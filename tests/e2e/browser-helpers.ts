@@ -4,10 +4,12 @@ import { type IsolatedFullStackHandle, startIsolatedFullStack } from "./fixtures
 
 export type PrimaryViewName = "概念库" | "图谱" | "文档库";
 
+/** 离开导航栏后的指针停靠点（视口中部），与各用例既有的移开鼠标坐标一致 */
+const POINTER_REST = { x: 720, y: 400 } as const;
+
 /**
- * M4 外壳接缝（AntD 6）：主导航是 `<nav aria-label="主导航">` 内的 AntD Menu，
- * 入口为 role="menuitem"（旧版是 button role）。inline 菜单通常无需 hover 即可见，
- * 若实现为需展开则先 hover 导航再断言。
+ * 外壳接缝（ADR-045 NavRail）：主导航是 `<nav aria-label="主导航" data-testid="nav-rail">`，
+ * 入口为 role="menuitem"；默认 48px 收起态入口常显（仅图标），悬停/键盘聚焦时浮层展开至 180px。
  */
 export function navContainer(page: Page): Locator {
   return page.getByRole("navigation", { name: "主导航" });
@@ -21,6 +23,10 @@ export async function navigateToView(page: Page, viewName: PrimaryViewName): Pro
   }
   await expect(candidate).toBeVisible();
   await candidate.click();
+  // 点击后指针若停在栏内，浮层会保持展开并遮住内容区左侧控件（如「仅看有改动」）；
+  // 模拟用户移开鼠标离开导航栏，并等浮层收起后再交还用例
+  await page.mouse.move(POINTER_REST.x, POINTER_REST.y);
+  await expect(nav).toHaveAttribute("data-collapsed", "true");
 }
 
 /**
