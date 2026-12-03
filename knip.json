@@ -1,0 +1,37 @@
+{
+  "$schema": "./node_modules/knip/schema.json",
+  "ignoreExportsUsedInFile": true,
+  "ignoreIssues": {
+    "apps/server/src/core/command.ts": ["exports"],
+    "apps/server/src/domains/discovery/types.ts": ["types"],
+    "apps/web/src/features/concepts/ConceptFormFields.tsx": ["exports"],
+    "apps/web/src/lib/antd-theme.ts": ["exports"],
+    "apps/web/src/lib/concept-palette.ts": ["exports"],
+    "apps/web/src/lib/router.ts": ["exports"],
+    "apps/web/src/lib/status-display.ts": ["exports", "types"],
+    "tests/e2e/fixtures.ts": ["exports"]
+  },
+  "workspaces": {
+    ".": {
+      "entry": ["tests/e2e/**/*.{ts,tsx}"]
+    },
+    "packages/shared": {
+      "entry": ["test/**/*.test.ts"]
+    },
+    "apps/server": {
+      "entry": ["test/**/*.test.ts"],
+      "ignore": [
+        "src/core/index.ts",
+        "src/domains/discovery/index.ts",
+        "src/domains/documents/index.ts",
+        "src/domains/ontology/index.ts",
+        "src/domains/system/index.ts",
+        "src/routes/index.ts"
+      ]
+    },
+    "apps/web": {
+      "entry": ["src/App.tsx", "test/**/*.test.tsx"],
+      "ignoreDependencies": ["class-variance-authority", "hono"]
+    }
+  }
+}

@@ -66,8 +66,8 @@ export const EXCLUDED_SOURCE_TOP_DIRS = [
 ] as const;
 
 /**
- * Single source of truth for all HTTP API paths in cheeses 0.1 (aligned with docs/03 §7.1).
- * Shared by A1 (server routes), A2 (web client), and A3 (E2E tests) to prevent route drift.
+ * Single source of truth for all HTTP API paths (0.1 baseline + 0.2 M4 search & wakeup).
+ * Shared by server routes, web client, and E2E tests to prevent route drift.
  */
 export const API_PATHS = {
   SYSTEM_STATUS: "/api/system/status",
@@ -84,11 +84,14 @@ export const API_PATHS = {
   CONCEPT_PENDING_BY_KEY: "/api/concepts/pending/:pending_key",
   CONCEPTS_CONFIRM: "/api/concepts/confirm",
   CONCEPTS_REJECT: "/api/concepts/reject",
+  CONCEPT_WAKEUP: "/api/concepts/:id/wakeup",
 
   RELATIONS: "/api/relations",
   RELATION_BY_ID: "/api/relations/:id",
 
   GRAPH: "/api/graph",
+
+  SEARCH: "/api/search",
 } as const;
 
 export const apiPathHelpers = {
@@ -98,5 +101,6 @@ export const apiPathHelpers = {
   conceptById: (id: string): string => `/api/concepts/${encodeURIComponent(id)}`,
   conceptPendingByKey: (pendingKey: string): string =>
     `/api/concepts/pending/${encodeURIComponent(pendingKey)}`,
+  conceptWakeupById: (id: string): string => `/api/concepts/${encodeURIComponent(id)}/wakeup`,
   relationById: (id: string): string => `/api/relations/${encodeURIComponent(id)}`,
 } as const;

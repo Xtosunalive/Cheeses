@@ -1,0 +1,4 @@
+#!/bin/sh
+# cheeses pre-commit hook: fast subset of the verify gate (M4 governance).
+# Activated locally via: git config core.hooksPath .githooks
+pnpm lint && pnpm typecheck && pnpm check:deadcode

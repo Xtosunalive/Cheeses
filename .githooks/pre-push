@@ -1,0 +1,4 @@
+#!/bin/sh
+# cheeses pre-push hook: full one-shot verification gate (M4 governance).
+# Activated locally via: git config core.hooksPath .githooks
+pnpm verify
