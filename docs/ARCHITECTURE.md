@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — cheeses 单仓架构与技术栈总览（`0.2 治理增强`）
 
-> **定位与更新节奏**：本文件让**只打开 `cheeses` 单仓的新 AI 会话（如 `zcode` 或多 Agent 子代理）**无需读取外部控台仓 `D`，即可完整掌握系统定位、核心对象与状态机、物理目录模块化约束、6 条自动化守卫红线与 `0.2` 技术栈。
+> **定位与更新节奏**：本文件让**只打开 `cheeses` 单仓的新 AI 会话（如 `zcode` 或多 Agent 子代理）**无需读取外部控台仓 `D`，即可完整掌握系统定位、核心对象与状态机、物理目录模块化约束、7 条自动化守卫红线与 `0.2` 技术栈。
 > **单源纪律**：本文件**仅在大版本换版时更新一次**；高频易变的需求剧本、存储 DDL、接口动作、AntD 6 组件铁律与 ADR 细节一律以 [`docs/contracts/`](./contracts/) 4 份活契约与当期版本单 [`docs/releases/v0.2.md`](./releases/v0.2.md) 为唯一真身。
 
 ---
@@ -10,7 +10,7 @@
 - **定位**：单人本机离线运行（硬锁回环 `127.0.0.1`）的个人可信知识本体工作台——本地纯文本文件（YAML + Markdown）为唯一权威真身，本机 `SQLite + FTS5`（`better-sqlite3`，`ADR-041` 选 B，`1.1+` 评估 `node:sqlite`）派生索引随时自愈重建；**`0.2` 严守零 AI SDK、零联网、零数据出域**。
 - **双端分工**：
   - **Obsidian**：撰写/修改原始 `.md`、书写 `[[双链]]`、编辑概念页自由正文（`## 说明与思考`）、删除已落盘概念页、自控本地 Git。
-  - **`cheeses` Web 3 主视图工作台（按 `ADR-042 / ADR-043` 瘦身聚焦）**：**概念库（4 维分组 + 独立分框阅读/编辑态 + 出处按文档聚合 + FTS5 反向唤醒）/ 图谱（轻量 SVG 无假边）/ 文档库（`Tree.DirectoryTree + Splitter` 钻取 + 按行号消歧高亮 + 划词多候选 + 黑名单）**，统一经 `components/shell/Typography.tsx`（`PageTitle / SectionTitle / BodyText / CaptionText / FieldLabel`）与 `SurfaceCard / MetricTile` 收口排版层级，配顶栏全局悬浮 `⌘K` 与自动同步状态胶囊。**严禁改写或复制任何原始 `.md`。**
+  - **`cheeses` Web 3 主视图工作台（按 `ADR-042 / ADR-043` 瘦身聚焦）**：**概念库（4 维分组 + 独立分框阅读/编辑态 + 出处按文档聚合 + FTS5 反向唤醒）/ 图谱（轻量 SVG 无假边）/ 文档库（`Tree.DirectoryTree + Splitter + Dropdown` 钻取 + 按行号消歧高亮 + 划词多候选 + 黑名单）**；**不手造排版/卡片薄壳**，直接复用 AntD 6 原生 `Typography / Card / Descriptions`，把 `auto-ontology` 4 阶文字对比色与组件默认参数锁死在 `apps/web/src/lib/antd-theme.ts`，并由 `Rule 7` 守卫自动拦截散装字号样式，配顶栏全局悬浮 `⌘K` 与自动同步状态胶囊。**严禁改写或复制任何原始 `.md`。**
   - **路线与后移池（`ADR-042` 路线 1）**：`0.2`（`M4–M6`）收官后**直接进入 `1.0（AI + MCP）`**；外部只读源挂载、`simple-git` 自动提交与回退 UI、多文件 `.tmp` 回滚、`jsdiff` 双栏合并、`Sigma.js v3` + BFS、「筛选与规则」与「设置」大页、`partial/retired` 合并流、1,000 篇独立压测、`node:sqlite` 驱动迁移统一后移至 **`1.1+（按需扩展池）`**。
 
 ---
@@ -65,13 +65,14 @@ cheeses/
 
 - **单文件可 Review 上限**：单个业务文件/前端组件原则 **≤ 400 行**（薄路由 ≤ 200 行）。
 
-### 3.3 六条自动化守卫红线（`architecture-boundaries.test.ts` + `knip` 每次 CI 强制拦截）
+### 3.3 七条自动化守卫红线（`architecture-boundaries.test.ts` + `knip` 每次 CI 强制拦截）
 1. `core/*` 严禁反向导入 `domains/*`；
 2. `domains/*` 严禁绕过 `core/command`（含 `tx-writer`）写磁盘；
 3. `domains/discovery` 严禁导入 `core/command`（物理保证发现/预览/唤醒零写权）；
 4. `apps/web` 严禁导入 `apps/server` 非 `type` 运行时代码；
 5. **物理模块封装红线**：`domains/<A>` 禁深导 `domains/<B>/*` 私有文件，`features/<A>` 禁深导 `features/<B>/*` 私有组件，`routes/*` 禁直引 `fs / better-sqlite3 / simple-git`；
-6. **前端单源样式与死代码红线**：`apps/web/src` 禁出现 `.t-13 / .t-16` 与 `bg-[var(--` / `text-[var(--` 双套漂移写法，`knip` 要求 0 死依赖、0 死导出。
+6. **前端单源样式与死代码红线**：`apps/web/src` 禁出现 `.t-13 / .t-16` 与 `bg-[var(--` / `text-[var(--` 双套漂移写法，`knip` 要求 0 死依赖、0 死导出；
+7. **前端排版防漂移红线（`M5` 起强制生效，`ADR-043`）**：`apps/web/src` 清零并禁止 `.t-12 / .t-14 / .t-18` 及业务组件硬编码 `fontSize:` / `text-[...px]`（白名单仅放行 `GraphCanvas.tsx` SVG 与 `antd-theme.ts`），统一走 AntD 6 原生 `Typography` + `antd-theme.ts` 全局主题。
 
 ---
 
@@ -79,6 +80,6 @@ cheeses/
 
 - **后端**：`Node.js 22 LTS` + `Hono` + `Zod (.strict())` + `better-sqlite3` + `drizzle-orm` + `SQLite FTS5` + `chokidar` + `simple-git` + `eemeli/yaml` + `write-file-atomic` + `unified / remark` + `graphology / graphology-dag` + `diff (jsdiff)`。
 - **前端（Ant Design 6 全栈原生复用铁律）**：`React 19` + `Vite` + **`Ant Design 6（antd + @ant-design/icons）`**（原生 `Layout/Menu/Badge/Tree.DirectoryTree/Splitter/Dropdown/Form/Form.List/Select(tags)/AutoComplete/Modal/Drawer/Popover/App.useApp()/Segmented/Collapse/Card/Descriptions/Tabs/Table/Switch/Timeline/Popconfirm`）+ AntD 原生 `cssVar` / `useToken()` + `Tailwind CSS v4`（严格仅布局间距）+ `@tanstack/react-query` + `Sigma.js v3 + @sigma/node-border + d3-force`。
-- **质量门禁**：`Biome` + `tsc` + `knip` + `Vitest`（含 6 条红线、路由巡检、错误码查重）+ `Playwright` + 一键 `pnpm verify` + `.github/workflows/ci.yml`（分级 3 Job）。
+- **质量门禁**：`Biome` + `tsc` + `knip` + `Vitest`（含 7 条红线、路由巡检、错误码查重）+ `Playwright` + 一键 `pnpm verify` + `.github/workflows/ci.yml`（分级 3 Job）。
 - **明确延后至 `1.0`（`0.2` 严禁提前安装）**：LLM SDK、`term_families` 语义归族、LLM Wiki 编译、多人权限认证、MCP Server、整包备份恢复与 Apache Ossie 导出。
 - **永久禁止**：Postgres / pgvector / Redis / Neo4j / Docker 多容器 / 双语言后端 / 重型 Agent 框架 / `cmdk` 与手搓 UI 轮子。
