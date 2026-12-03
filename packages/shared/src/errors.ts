@@ -30,12 +30,28 @@ export const ErrorDetailSchema = z
 
 export type ErrorDetail = z.infer<typeof ErrorDetailSchema>;
 
+/**
+ * 409 并发冲突载荷（契约 07 §2.1/§2.3）：`ours` 为服务端拟写入的完整新内容、
+ * `theirs` 为磁盘当前字节、`latest_file_sha256` 为磁盘最新指纹——M5 jsdiff 双栏
+ * 合并抽屉消费的最小三元组。
+ */
+export const ConflictPayloadSchema = z
+  .object({
+    ours: z.string(),
+    theirs: z.string(),
+    latest_file_sha256: z.string().min(1),
+  })
+  .strict();
+
+export type ConflictPayload = z.infer<typeof ConflictPayloadSchema>;
+
 export const ApiErrorBodySchema = z
   .object({
     code: ErrorCodeSchema,
     message: z.string(),
     details: z.array(ErrorDetailSchema).optional(),
     remediation: z.string().optional(),
+    conflict: ConflictPayloadSchema.optional(),
   })
   .strict();
 
@@ -56,6 +72,7 @@ export function createErrorEnvelope(
   options?: {
     details?: ErrorDetail[];
     remediation?: string;
+    conflict?: ConflictPayload;
   },
 ): ApiErrorEnvelope {
   return {
@@ -65,6 +82,7 @@ export function createErrorEnvelope(
       message,
       ...(options?.details && options.details.length > 0 ? { details: options.details } : {}),
       ...(options?.remediation ? { remediation: options.remediation } : {}),
+      ...(options?.conflict ? { conflict: options.conflict } : {}),
     },
   };
 }
@@ -74,6 +92,7 @@ export class CheesesError extends Error {
   readonly code: ErrorCode;
   readonly details?: ErrorDetail[];
   readonly remediation?: string;
+  readonly conflict?: ConflictPayload;
 
   constructor(
     status: number,
@@ -82,6 +101,7 @@ export class CheesesError extends Error {
     options?: {
       details?: ErrorDetail[];
       remediation?: string;
+      conflict?: ConflictPayload;
       cause?: unknown;
     },
   ) {
@@ -91,12 +111,14 @@ export class CheesesError extends Error {
     this.code = code;
     this.details = options?.details;
     this.remediation = options?.remediation;
+    this.conflict = options?.conflict;
   }
 
   toEnvelope(): ApiErrorEnvelope {
     return createErrorEnvelope(this.code, this.message, {
       details: this.details,
       remediation: this.remediation,
+      conflict: this.conflict,
     });
   }
 }

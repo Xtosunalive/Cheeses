@@ -63,10 +63,10 @@ describe("core/command & sqlite-store & boot/config", () => {
       const ce = err as CheesesError;
       expect(ce.status).toBe(409);
       expect(ce.code).toBe("CONFLICT_DISK_MODIFIED");
-      expect(ce.details?.[0]?.expected_sha256).toBe(created.file_sha256);
-      expect(ce.details?.[0]?.actual_sha256).toBe(sha256Hex(obsidianEdited));
-      expect(ce.details?.[0]?.theirs).toBe(obsidianEdited);
-      expect(ce.details?.[0]?.ours).toContain("- 新要点");
+      expect(ce.conflict?.latest_file_sha256).toBe(sha256Hex(obsidianEdited));
+      expect(ce.conflict?.theirs).toBe(obsidianEdited);
+      expect(ce.conflict?.ours).toContain("- 新要点");
+      expect(ce.details?.[0]?.file).toContain("concepts/");
     }
 
     // Verify disk content was NEVER overwritten

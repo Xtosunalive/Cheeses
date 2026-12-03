@@ -180,7 +180,7 @@ export class CommandService implements CommandKernel {
    * Saves edits to an existing `certified` concept (`PATCH /api/concepts/:id`).
    * - Gate 1: Sandbox check
    * - Gate 2: VAL-01, VAL-03, VAL-05 validation
-   * - Gate 3: Pre-write `expected_file_sha256` verification -> 409 CONFLICT_DISK_MODIFIED with { ours, theirs }
+   * - Gate 3: Pre-write `expected_file_sha256` verification -> 409 CONFLICT_DISK_MODIFIED with conflict { ours, theirs, latest_file_sha256 }
    * - Gate 4: Block-level `## 要点` patching (preserving ALL free body bytes) + atomic write + `ontology_version + 1`
    */
   updateConcept(id: string, input: UpdateConceptRequest): Promise<ConceptWriteResponse> {

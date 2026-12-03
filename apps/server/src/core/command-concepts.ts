@@ -287,15 +287,12 @@ export async function updateConceptImpl(
       "CONFLICT_DISK_MODIFIED",
       "概念页在磁盘上已被外部修改，已拦截保存以防覆盖手改内容。",
       {
-        details: [
-          {
-            file: runtime.concept.note_path,
-            expected_sha256: input.expected_file_sha256,
-            actual_sha256: actualSha256,
-            ours: proposedMarkdown,
-            theirs: diskRaw,
-          },
-        ],
+        details: [{ file: runtime.concept.note_path }],
+        conflict: {
+          ours: proposedMarkdown,
+          theirs: diskRaw,
+          latest_file_sha256: actualSha256,
+        },
         remediation: "请重新加载磁盘最新版本后重试。",
       },
     );

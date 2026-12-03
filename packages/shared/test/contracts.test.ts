@@ -93,13 +93,16 @@ describe("packages/shared contracts", () => {
 
   it("serializes CheesesError into strict ApiErrorEnvelope and exposes consistent API paths", () => {
     const err = new CheesesError(409, "CONFLICT_DISK_MODIFIED", "磁盘冲突", {
-      details: [{ file: "concepts/Kafka.md", expected_sha256: "a", actual_sha256: "b" }],
+      details: [{ file: "concepts/Kafka.md" }],
+      conflict: { ours: "拟写入", theirs: "磁盘字节", latest_file_sha256: "b" },
       remediation: "请重载",
     });
     const env = err.toEnvelope();
     expect(ApiErrorEnvelopeSchema.safeParse(env).success).toBe(true);
     expect(env.ok).toBe(false);
     expect(env.error.code).toBe("CONFLICT_DISK_MODIFIED");
+    expect(env.error.conflict?.theirs).toBe("磁盘字节");
+    expect(env.error.conflict?.latest_file_sha256).toBe("b");
 
     expect(API_PATHS.SYSTEM_STATUS).toBe("/api/system/status");
     expect(API_PATHS.LIBRARY_SCAN).toBe("/api/library/scan");

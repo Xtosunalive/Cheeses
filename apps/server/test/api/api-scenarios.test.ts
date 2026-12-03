@@ -439,8 +439,9 @@ describe("HTTP API contract & 5 Golden Scenarios (zero-port app.request)", () =>
     expect(conflictRes.status).toBe(409);
     const conflictEnv = ApiErrorEnvelopeSchema.parse(conflictRes.json);
     expect(conflictEnv.error.code).toBe("CONFLICT_DISK_MODIFIED");
-    expect(conflictEnv.error.details?.[0]?.ours).toContain("- 新要点");
-    expect(conflictEnv.error.details?.[0]?.theirs).toBe(diskBeforeConflict);
+    expect(conflictEnv.error.conflict?.ours).toContain("- 新要点");
+    expect(conflictEnv.error.conflict?.theirs).toBe(diskBeforeConflict);
+    expect(conflictEnv.error.conflict?.latest_file_sha256).toBeTypeOf("string");
     expect(fs.readFileSync(conceptAbs, "utf8")).toBe(diskBeforeConflict);
 
     // 2. PATCH attempting to send forbidden `free_body_markdown` -> 422 VALIDATION_ERROR
