@@ -146,7 +146,7 @@ describe("SPEC sync status capsule (剧本 8 ③：顶栏同步胶囊)", () => {
   });
 });
 
-describe("SPEC AppSideNav auto-expand/collapse (ADR-044)", () => {
+describe("SPEC AppSideNav auto-expand/collapse (ADR-045 auto-ontology NavRail)", () => {
   beforeEach(() => {
     setupDomShims();
   });
@@ -155,27 +155,21 @@ describe("SPEC AppSideNav auto-expand/collapse (ADR-044)", () => {
     cleanup();
   });
 
-  it("defaults to collapsed icon rail and expands on mouse enter / collapses on mouse leave", async () => {
+  it("defaults to 48px collapsed rail without badges, expands on mouse enter and collapses on mouse leave", async () => {
     const { container } = render(
-      <AppSideNav
-        activeSection="documents"
-        onSelect={() => undefined}
-        pendingCount={2}
-        driftedCount={1}
-      />,
+      <AppSideNav activeSection="documents" onSelect={() => undefined} />,
     );
 
-    const sider = container.querySelector(".ant-layout-sider");
-    expect(sider).not.toBeNull();
-    expect(sider?.getAttribute("data-collapsed")).toBe("true");
-    expect(sider?.className).toContain("ant-layout-sider-collapsed");
+    const nav = screen.getByTestId("nav-rail");
+    const hoverSurface = nav.firstElementChild as HTMLElement;
+    expect(nav.getAttribute("data-collapsed")).toBe("true");
+    // 彻底移除导航角标（ADR-045）
+    expect(container.querySelector(".ant-badge")).toBeNull();
 
-    fireEvent.mouseEnter(sider!);
-    expect(sider?.getAttribute("data-collapsed")).toBe("false");
-    expect(sider?.className).not.toContain("ant-layout-sider-collapsed");
+    fireEvent.mouseEnter(hoverSurface);
+    expect(nav.getAttribute("data-collapsed")).toBe("false");
 
-    fireEvent.mouseLeave(sider!);
-    await waitFor(() => expect(sider?.getAttribute("data-collapsed")).toBe("true"));
-    expect(sider?.className).toContain("ant-layout-sider-collapsed");
+    fireEvent.mouseLeave(hoverSurface);
+    await waitFor(() => expect(nav.getAttribute("data-collapsed")).toBe("true"));
   });
 });

@@ -303,17 +303,12 @@ export function App() {
             </div>
           ) : null}
 
-          <Layout className="min-h-0 flex-1 overflow-hidden">
-            <AppSideNav
-              activeSection={activeSection}
-              onSelect={handleSelectSection}
-              pendingCount={counts?.pending_concepts ?? 0}
-              driftedCount={counts?.drifted_docs ?? 0}
-            />
-            <Layout.Content className="min-h-0 min-w-0 overflow-hidden">
+          <div className="flex min-h-0 flex-1 overflow-hidden">
+            <AppSideNav activeSection={activeSection} onSelect={handleSelectSection} />
+            <Layout.Content className="min-h-0 min-w-0 flex-1 overflow-hidden">
               {renderMainContent()}
             </Layout.Content>
-          </Layout>
+          </div>
 
           <CreateConceptDialog
             open={createConceptOpen}

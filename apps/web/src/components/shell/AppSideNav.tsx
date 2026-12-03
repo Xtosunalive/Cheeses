@@ -1,13 +1,11 @@
 import type { PrimarySection } from "@/lib/router";
 import { ApartmentOutlined, BookOutlined, FileTextOutlined } from "@ant-design/icons";
-import { Badge, Layout, Menu, theme } from "antd";
-import { type FocusEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { theme } from "antd";
+import { type FocusEvent, type ReactNode, useState } from "react";
 
 export interface AppSideNavProps {
   activeSection: PrimarySection;
   onSelect: (section: PrimarySection) => void;
-  pendingCount?: number;
-  driftedCount?: number;
 }
 
 const NAV_ITEMS: ReadonlyArray<{
@@ -21,92 +19,25 @@ const NAV_ITEMS: ReadonlyArray<{
   { id: "documents", label: "文档库", testId: "nav-documents", icon: <FileTextOutlined /> },
 ];
 
-const LEAVE_COLLAPSE_DELAY_MS = 100;
-
 /**
- * 左侧主导航栏（ADR-036 / ADR-044）：100% 复用 AntD 6 原生 Layout.Sider + Menu + Badge。
- * - 外层固定 56px 占位，Sider 经 inline `position: absolute` 覆盖展开至 160px（避免 AntD
- *   未分层 `.ant-layout-sider { position: relative }` 覆写 Tailwind utility，零挤动）；
- * - 分离 hovered 与 focusWithin 状态：悬停或键盘聚焦均自动展开，离开延迟 100ms 收起，
- *   点击导航项立即收起避免遮挡文档树。
+ * 左侧主导航栏（ADR-045）：1:1 复刻 auto-ontology `NavRail` 结构与动效。
+ * - 外层固定 48px（w-12）占位，悬停/键盘聚焦时 200ms 平滑浮层展开至 180px（零挤动）；
+ * - 图标固定 16px 与恒定左锚点（14px），收起与展开零大小跳变、零位移抖动；
+ * - 彻底移除导航角标，全部色板严格取自 AntD 6 `theme.useToken()`。
  */
-export function AppSideNav({
-  activeSection,
-  onSelect,
-  pendingCount = 0,
-  driftedCount = 0,
-}: AppSideNavProps) {
+export function AppSideNav({ activeSection, onSelect }: AppSideNavProps) {
   const { token } = theme.useToken();
   const [hovered, setHovered] = useState(false);
   const [focusWithin, setFocusWithin] = useState(false);
-  const leaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [hoveredItemId, setHoveredItemId] = useState<PrimarySection | null>(null);
 
-  const collapsed = !hovered && !focusWithin;
+  const isExpanded = hovered || focusWithin;
 
-  const clearLeaveTimer = () => {
-    if (leaveTimerRef.current !== null) {
-      clearTimeout(leaveTimerRef.current);
-      leaveTimerRef.current = null;
+  const handleFocus = (event: FocusEvent<HTMLElement>) => {
+    // 仅键盘 Tab 聚焦（:focus-visible）展开，避免鼠标点击导航项后因按钮保留 focus 卡死展开态遮挡文档树
+    if (event.target instanceof HTMLElement && event.target.matches(":focus-visible")) {
+      setFocusWithin(true);
     }
-  };
-
-  useEffect(
-    () => () => {
-      if (leaveTimerRef.current !== null) {
-        clearTimeout(leaveTimerRef.current);
-      }
-    },
-    [],
-  );
-
-  const items = NAV_ITEMS.map((item) => {
-    const badgeCount =
-      item.id === "concepts" ? pendingCount : item.id === "documents" ? driftedCount : 0;
-
-    return {
-      key: item.id,
-      icon: (
-        <span className="inline-flex items-center">
-          <Badge
-            dot={collapsed && badgeCount > 0}
-            color={token.colorWarning}
-            size="small"
-            style={{ lineHeight: 1 }}
-          >
-            {item.icon}
-          </Badge>
-        </span>
-      ),
-      label: (
-        <span
-          className="inline-flex w-full items-center justify-between gap-2"
-          data-testid={item.testId}
-        >
-          <span>{item.label}</span>
-          {badgeCount > 0 ? (
-            <Badge
-              count={badgeCount}
-              size="small"
-              color={token.colorWarning}
-              style={{ fontFamily: "inherit" }}
-            />
-          ) : null}
-        </span>
-      ),
-    };
-  });
-
-  const handleMouseEnter = () => {
-    clearLeaveTimer();
-    setHovered(true);
-  };
-
-  const handleMouseLeave = () => {
-    clearLeaveTimer();
-    leaveTimerRef.current = setTimeout(() => {
-      leaveTimerRef.current = null;
-      setHovered(false);
-    }, LEAVE_COLLAPSE_DELAY_MS);
   };
 
   const handleBlur = (event: FocusEvent<HTMLElement>) => {
@@ -115,46 +46,85 @@ export function AppSideNav({
     }
   };
 
-  const handleSelect = (section: PrimarySection) => {
-    clearLeaveTimer();
-    setHovered(false);
-    setFocusWithin(false);
-    onSelect(section);
-  };
-
   return (
-    <div className="relative w-[56px] shrink-0">
-      <Layout.Sider
-        collapsible
-        collapsed={collapsed}
-        collapsedWidth={56}
-        width={160}
-        trigger={null}
-        onMouseEnter={handleMouseEnter}
-        onMouseLeave={handleMouseLeave}
-        onFocus={() => setFocusWithin(true)}
+    <nav
+      aria-label="主导航"
+      data-testid="nav-rail"
+      data-collapsed={isExpanded ? "false" : "true"}
+      className="relative h-full w-12 shrink-0 select-none"
+      style={{
+        background: token.colorBgContainer,
+        borderRight: `1px solid ${token.colorBorderSecondary}`,
+      }}
+    >
+      <div
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => {
+          setHovered(false);
+          setHoveredItemId(null);
+        }}
+        onFocus={handleFocus}
         onBlur={handleBlur}
-        data-collapsed={collapsed ? "true" : "false"}
-        className="z-30 h-full overflow-hidden"
+        className={`absolute inset-y-0 left-0 flex flex-col overflow-hidden py-3 transition-[width] duration-200 ease-out ${
+          isExpanded ? "z-30 w-[180px]" : "w-full"
+        }`}
         style={{
-          position: "absolute",
-          insetBlock: 0,
-          left: 0,
-          background: token.colorBgLayout,
-          borderRight: `1px solid ${token.colorBorderSecondary}`,
-          boxShadow: collapsed ? "none" : token.boxShadowSecondary,
+          background: token.colorBgContainer,
+          borderRight: isExpanded ? `1px solid ${token.colorBorderSecondary}` : "none",
+          boxShadow: isExpanded ? token.boxShadowSecondary : "none",
         }}
       >
-        <nav aria-label="主导航" data-testid="nav-rail" className="h-full py-2">
-          <Menu
-            mode="inline"
-            selectedKeys={[activeSection]}
-            onClick={({ key }) => handleSelect(key as PrimarySection)}
-            items={items}
-            style={{ background: "transparent", borderInlineEnd: 0 }}
-          />
-        </nav>
-      </Layout.Sider>
-    </div>
+        <div role="menu" className="flex flex-1 flex-col gap-1.5 px-1.5">
+          {NAV_ITEMS.map((item) => {
+            const isActive = activeSection === item.id;
+            const isItemHover = hoveredItemId === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="menuitem"
+                aria-current={isActive ? "page" : undefined}
+                aria-label={item.label}
+                title={isExpanded ? undefined : item.label}
+                data-testid={item.testId}
+                onMouseEnter={() => setHoveredItemId(item.id)}
+                onMouseLeave={() => setHoveredItemId((prev) => (prev === item.id ? null : prev))}
+                onClick={(event) => {
+                  event.currentTarget.blur();
+                  onSelect(item.id);
+                }}
+                className="flex h-9 w-full shrink-0 cursor-pointer items-center gap-3 overflow-hidden rounded-lg border-0 px-2 text-left transition-colors duration-150"
+                style={{
+                  background: isActive
+                    ? token.colorPrimaryBg
+                    : isItemHover
+                      ? token.colorFillTertiary
+                      : "transparent",
+                  color: isActive
+                    ? token.colorPrimary
+                    : isItemHover
+                      ? token.colorText
+                      : token.colorTextSecondary,
+                }}
+              >
+                <span
+                  aria-hidden="true"
+                  className="flex h-5 w-5 shrink-0 items-center justify-center text-base leading-none"
+                >
+                  {item.icon}
+                </span>
+                <span
+                  className={`truncate text-sm font-medium whitespace-nowrap transition-opacity duration-150 ${
+                    isExpanded ? "opacity-100" : "pointer-events-none opacity-0"
+                  }`}
+                >
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </nav>
   );
 }

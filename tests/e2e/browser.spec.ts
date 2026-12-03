@@ -39,9 +39,9 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
       await expect(topBar.getByRole("button", { name: /扫描目录/ })).toHaveCount(0);
       await expect(topBar.getByRole("button", { name: /重建索引/ })).toHaveCount(0);
 
-      // M4 外壳接缝：主导航为 AntD Menu，3 入口为 role="menuitem"（inline 无需 hover 即可见，必要时 hover 展开）
+      // ADR-045 外壳接缝：主导航为 48px 悬停展开 NavRail，默认仅显图标，悬停展开后验证 3 入口文案
       const nav = navContainer(page);
-      if (!(await nav.getByRole("menuitem", { name: "概念库" }).first().isVisible())) {
+      if (!(await nav.getByText("概念库").first().isVisible())) {
         await nav.hover();
       }
       await expect(nav.getByRole("menuitem", { name: "概念库" })).toBeVisible();
@@ -50,6 +50,7 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
       await expect(nav.getByText("概念库")).toBeVisible();
       await expect(nav.getByText("图谱")).toBeVisible();
       await expect(nav.getByText("文档库")).toBeVisible();
+      await page.mouse.move(720, 400);
 
       // 0.2 views MUST NOT appear in 0.1（button 与 menuitem 双角色反偷跑断言）
       await expect(page.getByRole("button", { name: /筛选与规则/ })).toHaveCount(0);

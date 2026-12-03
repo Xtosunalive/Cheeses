@@ -5,7 +5,7 @@ import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import type { DocumentTreeNode, IgnorePathEntry } from "@cheeses/shared";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -184,7 +184,7 @@ describe("SPEC document tree & bottom excluded dirs collapse (ADR-043 / ADR-044 
     });
   });
 
-  it("supports dropping a dragged directory onto the bottom excluded-dirs dropzone", async () => {
+  it("supports native HTML5 dragStart -> dragOver -> drop from directory row onto excluded-dirs dropzone", async () => {
     const client = createInteractiveQueryClient();
     render(
       <QueryClientProvider client={client}>
@@ -201,14 +201,35 @@ describe("SPEC document tree & bottom excluded dirs collapse (ADR-043 / ADR-044 
       </QueryClientProvider>,
     );
 
+    const dirRow = screen.getByTestId("doc-tree-dir");
     const dropzone = screen.getByTestId("excluded-dirs-dropzone");
+    const store = new Map<string, string>();
     const dataTransfer = {
-      types: ["application/x-cheeses-dir"],
-      dropEffect: "move",
-      getData: (mime: string) => (mime === "application/x-cheeses-dir" ? "notes" : ""),
+      effectAllowed: "uninitialized",
+      dropEffect: "none",
+      types: [] as string[],
+      setData: (mime: string, value: string) => {
+        store.set(mime, value);
+        if (!dataTransfer.types.includes(mime)) dataTransfer.types.push(mime);
+      },
+      getData: (mime: string) => store.get(mime) ?? "",
     };
-    fireEvent.dragOver(dropzone, { dataTransfer });
-    fireEvent.drop(dropzone, { dataTransfer });
+
+    const dragStartEv = createEvent.dragStart(dirRow);
+    Object.defineProperty(dragStartEv, "dataTransfer", { value: dataTransfer });
+    fireEvent(dirRow, dragStartEv);
+    expect(dataTransfer.effectAllowed).toBe("move");
+    expect(store.get("application/x-cheeses-dir")).toBe("notes");
+    expect(store.get("text/plain")).toBe("notes");
+
+    const dragOverEv = createEvent.dragOver(dropzone);
+    Object.defineProperty(dragOverEv, "dataTransfer", { value: dataTransfer });
+    fireEvent(dropzone, dragOverEv);
+    expect(dataTransfer.dropEffect).toBe("move");
+
+    const dropEv = createEvent.drop(dropzone);
+    Object.defineProperty(dropEv, "dataTransfer", { value: dataTransfer });
+    fireEvent(dropzone, dropEv);
 
     await waitFor(() => expect(apiClient.addIgnorePath).toHaveBeenCalledTimes(1));
     expect(vi.mocked(apiClient.addIgnorePath).mock.calls[0]?.[0]).toEqual({
@@ -217,7 +238,7 @@ describe("SPEC document tree & bottom excluded dirs collapse (ADR-043 / ADR-044 
     });
   });
 
-  it("table 目录列 click selects the dir in the tree and file selection highlights the leaf node", async () => {
+  it("supports collapsing/expanding the tree panel, table 目录列 sync, and subtle amber drift dot", async () => {
     const user = userEvent.setup();
     const client = createInteractiveQueryClient();
     client.setQueryData(
@@ -238,6 +259,12 @@ describe("SPEC document tree & bottom excluded dirs collapse (ADR-043 / ADR-044 
         />
       </QueryClientProvider>,
     );
+
+    // 面板支持一键折叠为 32px 窄条并展开
+    await user.click(await screen.findByTestId("doc-tree-collapse-btn"));
+    expect(screen.queryByTestId("cheeses-doc-tree")).toBeNull();
+    await user.click(await screen.findByTestId("doc-tree-expand-btn"));
+    expect(await screen.findByTestId("cheeses-doc-tree")).not.toBeNull();
 
     const dirCell = await screen.findByTestId("document-row-dir");
     await user.click(dirCell);
@@ -267,8 +294,8 @@ describe("SPEC document tree & bottom excluded dirs collapse (ADR-043 / ADR-044 
       '[data-testid="doc-tree-file"][data-doc-path="notes/kafka.md"]',
     );
     expect(fileNode).not.toBeNull();
-    const treeNodeWrapper = fileNode?.closest(".ant-tree-treenode");
-    expect(treeNodeWrapper?.className).toContain("ant-tree-treenode-selected");
-    expect(treeNodeWrapper?.querySelector(".anticon-file")).not.toBeNull();
+    expect(fileNode?.getAttribute("data-selected")).toBe("true");
+    expect(fileNode?.querySelector('[data-testid="doc-tree-drifted-dot"]')).not.toBeNull();
+    expect(fileNode?.querySelector(".ant-badge")).toBeNull();
   });
 });

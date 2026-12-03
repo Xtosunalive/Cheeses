@@ -1,0 +1,253 @@
+import {
+  CaretDownOutlined,
+  CaretRightOutlined,
+  FileTextOutlined,
+  FolderOpenOutlined,
+  FolderOutlined,
+  MoreOutlined,
+  StopOutlined,
+} from "@ant-design/icons";
+import type { DocumentTreeNode } from "@cheeses/shared";
+import { Button, Dropdown, Tooltip, Typography, theme } from "antd";
+import { type DragEvent, type KeyboardEvent, useState } from "react";
+import { DRAG_DIR_MIME } from "./ExcludedDirsCollapse";
+
+export interface DocumentTreeRowsProps {
+  nodes: readonly DocumentTreeNode[];
+  depth?: number;
+  selectedDocumentId?: string;
+  selectedDirPath: string | null;
+  openDirs: Readonly<Record<string, boolean>>;
+  isExcluding: boolean;
+  onToggleDir: (dirPath: string) => void;
+  onSelectDir: (dirPath: string) => void;
+  onSelectDocument: (documentId: string) => void;
+  onExcludeDir: (dirPath: string) => void;
+  onDirDragStart: (dirPath: string) => void;
+  onDirDragEnd: () => void;
+}
+
+/**
+ * 1:1 复刻 auto-ontology `DataTree` 行规格（ADR-045）：
+ * - 行高 min-h-9 (36px)、圆角 rounded-lg、紧凑缩进 `10 + depth * 12` px；
+ * - 行尾零常驻占位：目录操作按钮仅在 hover/focus 浮层覆盖，完整释放标题阅读宽度；
+ * - 有改动文件采用 8px 柔和琥珀点（Tooltip「原文有改动」），彻底去除刺眼大红角标；
+ * - 原生 HTML5 `draggable` 显式写入 `effectAllowed="move"` + `DRAG_DIR_MIME` + `text/plain`，
+ *   根治真机浏览器中 rc-tree 吞 drop 导致拖拽排除不发请求的问题。
+ */
+export function DocumentTreeRows({
+  nodes,
+  depth = 0,
+  selectedDocumentId,
+  selectedDirPath,
+  openDirs,
+  isExcluding,
+  onToggleDir,
+  onSelectDir,
+  onSelectDocument,
+  onExcludeDir,
+  onDirDragStart,
+  onDirDragEnd,
+}: DocumentTreeRowsProps) {
+  const { token } = theme.useToken();
+  const [hoveredPath, setHoveredPath] = useState<string | null>(null);
+
+  const buildDirMenu = (dirPath: string) => ({
+    items: [
+      {
+        key: "exclude-dir",
+        disabled: isExcluding,
+        label: <span data-testid="menu-exclude-dir">排除此目录</span>,
+        icon: <StopOutlined aria-hidden="true" />,
+      },
+    ],
+    onClick: ({ domEvent }: { domEvent: { stopPropagation: () => void } }) => {
+      domEvent.stopPropagation();
+      onExcludeDir(dirPath);
+    },
+  });
+
+  const handleDirDragStart = (event: DragEvent<HTMLDivElement>, dirPath: string) => {
+    if (isExcluding) {
+      event.preventDefault();
+      return;
+    }
+    event.stopPropagation();
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData(DRAG_DIR_MIME, dirPath);
+    event.dataTransfer.setData("text/plain", dirPath);
+    onDirDragStart(dirPath);
+  };
+
+  return (
+    <div className="flex flex-col gap-0.5">
+      {nodes.map((node) => {
+        const isDir = node.kind === "dir";
+        const isOpen = isDir ? (openDirs[node.path] ?? depth <= 1) : false;
+        const isSelected = isDir
+          ? !selectedDocumentId && selectedDirPath === node.path
+          : Boolean(selectedDocumentId && node.document_id === selectedDocumentId);
+        const isHovered = hoveredPath === node.path;
+        const paddingLeft = 10 + depth * 12;
+
+        const rowStyle = {
+          paddingLeft,
+          paddingRight: 10,
+          background: isSelected
+            ? token.colorPrimaryBg
+            : isHovered
+              ? token.colorFillTertiary
+              : "transparent",
+          color: isSelected ? token.colorPrimary : token.colorText,
+        };
+
+        if (isDir) {
+          const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              onSelectDir(node.path);
+            } else if (event.key === "ArrowRight" && !isOpen) {
+              event.preventDefault();
+              onToggleDir(node.path);
+            } else if (event.key === "ArrowLeft" && isOpen) {
+              event.preventDefault();
+              onToggleDir(node.path);
+            }
+          };
+
+          return (
+            <div key={node.path} className="flex flex-col gap-0.5">
+              <Dropdown trigger={["contextMenu"]} menu={buildDirMenu(node.path)}>
+                <div
+                  role="treeitem"
+                  aria-expanded={isOpen}
+                  aria-selected={isSelected}
+                  draggable={!isExcluding}
+                  data-testid="doc-tree-dir"
+                  data-dir-path={node.path}
+                  data-selected={isSelected ? "true" : "false"}
+                  onMouseEnter={() => setHoveredPath(node.path)}
+                  onMouseLeave={() => setHoveredPath((prev) => (prev === node.path ? null : prev))}
+                  onClick={() => onSelectDir(node.path)}
+                  onKeyDown={handleKeyDown}
+                  onDragStart={(event) => handleDirDragStart(event, node.path)}
+                  onDragEnd={onDirDragEnd}
+                  className="group relative flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg transition-colors duration-150 select-none"
+                  style={rowStyle}
+                >
+                  <button
+                    type="button"
+                    aria-label={isOpen ? `收起目录 ${node.name}` : `展开目录 ${node.name}`}
+                    data-testid={`dir-toggle-${node.path}`}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onToggleDir(node.path);
+                    }}
+                    className="flex h-5 w-4 shrink-0 cursor-pointer items-center justify-center rounded border-0 bg-transparent p-0 text-xs"
+                    style={{ color: isSelected ? token.colorPrimary : token.colorTextTertiary }}
+                  >
+                    {isOpen ? (
+                      <CaretDownOutlined aria-hidden="true" />
+                    ) : (
+                      <CaretRightOutlined aria-hidden="true" />
+                    )}
+                  </button>
+
+                  <span
+                    aria-hidden="true"
+                    className="inline-flex shrink-0"
+                    style={{ color: isSelected ? token.colorPrimary : token.colorTextTertiary }}
+                  >
+                    {isOpen ? <FolderOpenOutlined /> : <FolderOutlined />}
+                  </span>
+
+                  <Typography.Text
+                    className="min-w-0 flex-1"
+                    ellipsis={{ tooltip: node.name }}
+                    style={{ color: "inherit", fontWeight: isSelected ? 500 : undefined }}
+                  >
+                    {node.name}
+                  </Typography.Text>
+
+                  <Dropdown trigger={["click"]} menu={buildDirMenu(node.path)}>
+                    <Button
+                      type="text"
+                      size="small"
+                      icon={<MoreOutlined aria-hidden="true" />}
+                      aria-label={`目录操作：${node.name}`}
+                      data-testid={`dir-menu-${node.path}`}
+                      className="absolute! top-1/2 right-1.5 h-6! w-6! -translate-y-1/2 p-0! opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100"
+                      style={{
+                        background: isSelected ? token.colorPrimaryBg : token.colorBgContainer,
+                      }}
+                      onClick={(event) => event.stopPropagation()}
+                    />
+                  </Dropdown>
+                </div>
+              </Dropdown>
+
+              {isOpen && node.children && node.children.length > 0 ? (
+                <DocumentTreeRows
+                  nodes={node.children}
+                  depth={depth + 1}
+                  selectedDocumentId={selectedDocumentId}
+                  selectedDirPath={selectedDirPath}
+                  openDirs={openDirs}
+                  isExcluding={isExcluding}
+                  onToggleDir={onToggleDir}
+                  onSelectDir={onSelectDir}
+                  onSelectDocument={onSelectDocument}
+                  onExcludeDir={onExcludeDir}
+                  onDirDragStart={onDirDragStart}
+                  onDirDragEnd={onDirDragEnd}
+                />
+              ) : null}
+            </div>
+          );
+        }
+
+        return (
+          <button
+            key={node.path}
+            type="button"
+            aria-current={isSelected ? "page" : undefined}
+            data-testid="doc-tree-file"
+            data-doc-path={node.path}
+            data-selected={isSelected ? "true" : "false"}
+            onMouseEnter={() => setHoveredPath(node.path)}
+            onMouseLeave={() => setHoveredPath((prev) => (prev === node.path ? null : prev))}
+            onClick={() => {
+              if (node.document_id) onSelectDocument(node.document_id);
+            }}
+            className="flex min-h-9 w-full cursor-pointer items-center gap-1.5 rounded-lg border-0 text-left transition-colors duration-150 select-none"
+            style={rowStyle}
+          >
+            <span className="w-4 shrink-0" aria-hidden="true" />
+            <FileTextOutlined
+              aria-hidden="true"
+              className="shrink-0"
+              style={{ color: isSelected ? token.colorPrimary : token.colorTextTertiary }}
+            />
+            <Typography.Text
+              className="min-w-0 flex-1"
+              ellipsis={{ tooltip: node.name }}
+              style={{ color: "inherit", fontWeight: isSelected ? 500 : undefined }}
+            >
+              {node.name}
+            </Typography.Text>
+            {node.status === "drifted" ? (
+              <Tooltip title="原文有改动">
+                <span
+                  data-testid="doc-tree-drifted-dot"
+                  aria-label="原文有改动"
+                  className="h-2 w-2 shrink-0 rounded-full"
+                  style={{ background: token.colorWarning }}
+                />
+              </Tooltip>
+            ) : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+}

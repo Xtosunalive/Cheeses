@@ -1,8 +1,9 @@
 import { DocumentDetailView } from "@/features/documents/DocumentDetailView";
 import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
+import { MenuUnfoldOutlined } from "@ant-design/icons";
 import { useQuery } from "@tanstack/react-query";
-import { Splitter } from "antd";
+import { Button, Splitter, Tooltip, theme } from "antd";
 import { useState } from "react";
 import { DocumentTreeSidebar } from "./DocumentTreeSidebar";
 import { DocumentsOverviewTable } from "./DocumentsOverviewTable";
@@ -19,10 +20,11 @@ export interface DocumentsViewProps {
 }
 
 /**
- * 文档库视图（ADR-043 / ADR-044 / 剧本 8 ②）：
+ * 文档库视图（ADR-043 / ADR-045 / 剧本 8 ②）：
+ * - 1:1 对齐 auto-ontology `BackPanelLayout + DataTree`：左侧文档目录默认 300px（Splitter
+ *   支持 240–480px 拖拽调宽），支持一键收起为 32px 窄条释放阅读空间；
  * - 活跃文档树与右侧同构汇总表默认不含已排除目录（排除后立即从上方树移出）；
- * - 人工排除目录统一收口在文档树底部默认收起的 AntD Collapse「已排除目录」折叠区；
- * - 树选目录 → 右侧汇总表按 dir_path 过滤；表内目录列点击反向选中树节点。
+ * - 人工排除目录统一收口在文档树底部默认收起的 AntD Collapse「已排除目录」折叠区。
  */
 export function DocumentsView({
   selectedDocumentId,
@@ -34,8 +36,10 @@ export function DocumentsView({
   onOpenInGraph,
   onDocumentPathResolved,
 }: DocumentsViewProps) {
+  const { token } = theme.useToken();
   const [driftedOnly, setDriftedOnly] = useState(false);
   const [selectedDirPath, setSelectedDirPath] = useState<string | null>(null);
+  const [treeCollapsed, setTreeCollapsed] = useState(false);
 
   const treeQuery = useQuery({
     queryKey: queryKeys.documentsTree({
@@ -70,10 +74,61 @@ export function DocumentsView({
     }
   };
 
+  const rightWorkspace = selectedDocumentId ? (
+    <DocumentDetailView
+      key={selectedDocumentId}
+      documentId={selectedDocumentId}
+      libraryName={libraryName}
+      onSelectDocument={onSelectDocument}
+      onOpenCertifiedConcept={onOpenCertifiedConcept}
+      onOpenPendingConcept={onOpenPendingConcept}
+      onOpenInGraph={onOpenInGraph}
+      onBackToOverview={onBackToOverview}
+      onTitleResolved={onDocumentPathResolved}
+    />
+  ) : (
+    <DocumentsOverviewTable
+      items={treeQuery.data?.items ?? []}
+      selectedDirPath={selectedDirPath}
+      driftedOnly={driftedOnly}
+      isLoading={treeQuery.isLoading}
+      onClearDirFilter={() => setSelectedDirPath(null)}
+      onSelectDocument={onSelectDocument}
+      onSelectDir={handleSelectDir}
+    />
+  );
+
+  if (treeCollapsed) {
+    return (
+      <div className="flex h-full min-h-0 flex-1 overflow-hidden" data-testid="documents-view">
+        <aside
+          aria-label="文档目录已收起"
+          className="flex h-full w-8 shrink-0 flex-col items-center pt-2"
+          style={{
+            background: token.colorBgContainer,
+            borderRight: `1px solid ${token.colorBorderSecondary}`,
+          }}
+        >
+          <Tooltip title="展开文档目录" placement="right">
+            <Button
+              type="text"
+              size="small"
+              icon={<MenuUnfoldOutlined aria-hidden="true" />}
+              aria-label="展开文档目录"
+              data-testid="doc-tree-expand-btn"
+              onClick={() => setTreeCollapsed(false)}
+            />
+          </Tooltip>
+        </aside>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">{rightWorkspace}</div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex h-full min-h-0 flex-1 overflow-hidden" data-testid="documents-view">
       <Splitter className="h-full w-full">
-        <Splitter.Panel defaultSize="24%" min="220px" max="42%">
+        <Splitter.Panel defaultSize={300} min={240} max={480}>
           <DocumentTreeSidebar
             tree={treeQuery.data?.tree ?? []}
             excludedPaths={settingsQuery.data?.ignore_paths ?? []}
@@ -85,33 +140,10 @@ export function DocumentsView({
             onSelectDocument={onSelectDocument}
             onSelectDir={handleSelectDir}
             onDirExcluded={handleDirExcluded}
+            onCollapsePanel={() => setTreeCollapsed(true)}
           />
         </Splitter.Panel>
-        <Splitter.Panel min="50%">
-          {selectedDocumentId ? (
-            <DocumentDetailView
-              key={selectedDocumentId}
-              documentId={selectedDocumentId}
-              libraryName={libraryName}
-              onSelectDocument={onSelectDocument}
-              onOpenCertifiedConcept={onOpenCertifiedConcept}
-              onOpenPendingConcept={onOpenPendingConcept}
-              onOpenInGraph={onOpenInGraph}
-              onBackToOverview={onBackToOverview}
-              onTitleResolved={onDocumentPathResolved}
-            />
-          ) : (
-            <DocumentsOverviewTable
-              items={treeQuery.data?.items ?? []}
-              selectedDirPath={selectedDirPath}
-              driftedOnly={driftedOnly}
-              isLoading={treeQuery.isLoading}
-              onClearDirFilter={() => setSelectedDirPath(null)}
-              onSelectDocument={onSelectDocument}
-              onSelectDir={handleSelectDir}
-            />
-          )}
-        </Splitter.Panel>
+        <Splitter.Panel min="45%">{rightWorkspace}</Splitter.Panel>
       </Splitter>
     </div>
   );

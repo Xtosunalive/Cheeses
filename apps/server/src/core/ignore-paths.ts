@@ -23,7 +23,7 @@ const SYSTEM_HARD_EXCLUDED_TOP_DIRS: ReadonlySet<string> = new Set([
  * Any `..` segment is rejected fail-closed (VAL-06 穿越禁令) with a 422 CheesesError.
  */
 export function normalizeIgnorePathPrefix(raw: string): string {
-  const unified = raw.replace(/\\/g, "/").trim();
+  const unified = raw.normalize("NFC").replace(/\\/g, "/").trim();
   const stripped = unified
     .replace(/^(\.\/)+/, "")
     .replace(/^\/+/, "")
@@ -51,6 +51,7 @@ export function normalizeIgnorePathPrefix(raw: string): string {
  */
 export function stripIgnorePathSlashes(raw: string): string {
   return raw
+    .normalize("NFC")
     .replace(/\\/g, "/")
     .trim()
     .replace(/^(\.\/)+/, "")

@@ -17,13 +17,6 @@ function writeNote(vaultDir: string, relPath: string, content: string): void {
   fs.writeFileSync(abs, content, "utf8");
 }
 
-async function readNavBadgeCount(page: Page, navTestId: string): Promise<number> {
-  const badge = page.locator(`[data-testid="${navTestId}"] .ant-badge-count`);
-  const text = await badge.textContent().catch(() => null);
-  const parsed = Number.parseInt(text ?? "", 10);
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-
 async function toggleUntilDark(page: Page): Promise<void> {
   for (let i = 0; i < 3; i++) {
     const isDark = await page.evaluate(() => document.documentElement.classList.contains("dark"));
@@ -45,13 +38,25 @@ test.describe("cheeses 0.2 M5 浏览器级 E2E（剧本 8：实时同步胶囊 /
     try {
       await page.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
 
-      // 左侧导航栏默认收起，鼠标悬停展开，移开自动收起（ADR-044）
-      const sider = page.locator(".ant-layout-sider");
-      await expect(sider).toHaveAttribute("data-collapsed", "true");
-      await sider.hover();
-      await expect(sider).toHaveAttribute("data-collapsed", "false");
+      // 左侧导航栏 1:1 对齐 auto-ontology NavRail：默认 48px 收起、无角标、悬停展开且图标尺寸与左坐标零跳变（ADR-045）
+      const navRail = page.getByTestId("nav-rail");
+      await expect(navRail).toHaveAttribute("data-collapsed", "true");
+      await expect(navRail.locator(".ant-badge")).toHaveCount(0);
+      const firstIcon = page.getByTestId("nav-concepts").locator(".anticon").first();
+      const collapsedBox = await firstIcon.boundingBox();
+      expect(collapsedBox).not.toBeNull();
+
+      await navRail.hover();
+      await expect(navRail).toHaveAttribute("data-collapsed", "false");
+      await page.waitForTimeout(240);
+      const expandedBox = await firstIcon.boundingBox();
+      expect(expandedBox).not.toBeNull();
+      expect(Math.abs(expandedBox!.width - collapsedBox!.width)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(expandedBox!.height - collapsedBox!.height)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(expandedBox!.x - collapsedBox!.x)).toBeLessThanOrEqual(0.5);
+
       await page.mouse.move(720, 400);
-      await expect(sider).toHaveAttribute("data-collapsed", "true");
+      await expect(navRail).toHaveAttribute("data-collapsed", "true");
 
       await navigateToView(page, "文档库");
       await page.mouse.move(720, 400);
@@ -151,23 +156,32 @@ test.describe("cheeses 0.2 M5 浏览器级 E2E（剧本 8：实时同步胶囊 /
       await page.getByTestId("doc-tree-all").click();
       await expect(page.getByTestId("dir-filter-tag")).toHaveCount(0);
 
+      // 面板支持一键折叠为 32px 窄条并展开（ADR-045 BackPanelLayout）
+      await page.getByTestId("doc-tree-collapse-btn").click();
+      await expect(page.getByTestId("cheeses-doc-tree")).toHaveCount(0);
+      await page.getByTestId("doc-tree-expand-btn").click();
+      await expect(page.getByTestId("cheeses-doc-tree")).toBeVisible();
+
       // 底部「已排除目录」默认收起
       await expect(page.getByTestId("excluded-dirs-panel")).toHaveCount(0);
 
-      // 方式 1：将 archive 目录拖拽至底部「已排除目录」放置区 → 立即从上方文档树与汇总表移出！
-      const archiveTreeNode = page
-        .locator('[data-testid="doc-tree-dir"][data-dir-path="archive"]')
-        .locator("xpath=ancestor::div[contains(@class,'ant-tree-treenode')]")
-        .first();
-      await archiveTreeNode.dragTo(page.getByTestId("excluded-dirs-dropzone"));
+      // 方式 1：将 archive 目录直接拖拽至底部「已排除目录」放置区 → 真实发 POST /api/settings/ignore-paths 并立即移出活跃树！
+      const archiveTreeNode = page.locator('[data-testid="doc-tree-dir"][data-dir-path="archive"]');
+      await Promise.all([
+        page.waitForResponse(
+          (res) =>
+            res.url().includes("/api/settings/ignore-paths") &&
+            res.request().method() === "POST" &&
+            res.status() === 200,
+        ),
+        archiveTreeNode.dragTo(page.getByTestId("excluded-dirs-dropzone")),
+      ]);
       await expect(appToast(page)).toBeVisible();
-      await expect(
-        page.locator('[data-testid="doc-tree-dir"][data-dir-path="archive"]'),
-      ).toHaveCount(0);
+      await expect(archiveTreeNode).toHaveCount(0);
       await expect(rowOf("archive/old-note.md")).toHaveCount(0);
       await expect(page.getByTestId("excluded-dirs-header")).toContainText("已排除目录（1）");
 
-      // 已排除目录放入含 [[新双链]] 笔记 → 不入池、pending 徽标不增
+      // 已排除目录放入含 [[新双链]] 笔记 → 不入池、pending 数不增
       const pendingBefore = (await getSystemStatusViaApi(stack.apiBaseUrl, stack.vault)).counts
         .pending_concepts;
       writeNote(
@@ -191,7 +205,6 @@ test.describe("cheeses 0.2 M5 浏览器级 E2E（剧本 8：实时同步胶囊 /
       await navigateToView(page, "文档库");
       await page.mouse.move(720, 400);
       await expect(rowOf("archive/new-linked.md")).toHaveCount(0);
-      expect(await readNavBadgeCount(page, "nav-concepts")).toBe(pendingBefore);
 
       // 方式 2：改文触发 drifted → 经目录菜单排除 notes → 展开底部「已排除目录」点「取消排除」→ 准确恢复 drifted 不吞漂移
       const statusBeforeCycle = await getSystemStatusViaApi(stack.apiBaseUrl, stack.vault);
@@ -228,12 +241,12 @@ test.describe("cheeses 0.2 M5 浏览器级 E2E（剧本 8：实时同步胶囊 /
       await excludedPanel.getByTestId("restore-excluded-notes").click();
       await expect(appToast(page)).toBeVisible();
 
-      // 恢复后 notes/tree-a.md 重回活跃树并保留 drifted 徽标（绝不吞漂移）
+      // 恢复后 notes/tree-a.md 重回活跃树并保留柔和琥珀改动点（绝不吞漂移、去大红「改」徽标）
       const treeFileNode = page.locator(
         '[data-testid="doc-tree-file"][data-doc-path="notes/tree-a.md"]',
       );
       await expect(treeFileNode).toBeVisible();
-      await expect(treeFileNode).toContainText("改");
+      await expect(treeFileNode.getByTestId("doc-tree-drifted-dot")).toBeVisible();
       await expect(rowOf("notes/tree-a.md").getByTestId("document-row-status")).toContainText(
         /改动|drifted|漂移/,
       );
