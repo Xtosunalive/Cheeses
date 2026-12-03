@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { PendingConcept } from "@cheeses/shared";
 import Database from "better-sqlite3";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { type BetterSQLite3Database, drizzle } from "drizzle-orm/better-sqlite3";
 import type { RuntimeConcept, RuntimeDocument, RuntimeRelation } from "./read-model.js";
 import { segmentTextForFts } from "./sqlite-fts.js";
@@ -59,6 +59,8 @@ export class SqliteIndexEngine {
     }
     const db = new Database(indexPath);
     db.pragma("journal_mode = WAL");
+    db.pragma("synchronous = NORMAL");
+    db.pragma("busy_timeout = 5000");
     db.pragma("foreign_keys = ON");
     for (const ddl of SCHEMA_DDL_STATEMENTS) {
       db.exec(ddl);
@@ -144,9 +146,15 @@ export class SqliteIndexEngine {
     const row = documentRowValues(doc);
     this.tx(() => {
       this.ddb.delete(documentsTable).where(eq(documentsTable.id, row.id)).run();
+      // 唯一键是 (source_root, relative_path)：M5 多外部源下同相对路径互不覆盖
       this.ddb
         .delete(documentsTable)
-        .where(eq(documentsTable.relativePath, row.relativePath))
+        .where(
+          and(
+            eq(documentsTable.sourceRoot, row.sourceRoot),
+            eq(documentsTable.relativePath, row.relativePath),
+          ),
+        )
         .run();
       this.ddb.insert(documentsTable).values(row).run();
       this.db.prepare("DELETE FROM fts_documents WHERE document_id = ?").run(row.id);

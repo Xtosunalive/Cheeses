@@ -1,4 +1,4 @@
-import { App as AntApp } from "antd";
+import { App as AntApp, theme } from "antd";
 import { type ReactNode, useEffect } from "react";
 
 const SUCCESS_DURATION_SECONDS = 3.5;
@@ -45,40 +45,29 @@ export const toast = {
  */
 export function ToastApiBinding(): null {
   const { notification } = AntApp.useApp();
+  const { token } = theme.useToken();
 
   useEffect(() => {
     if (!notification) {
       return undefined;
     }
+    // AntD 6：notification.message 已废弃改 title；实心 colorBgElevated 背景消除浅色半透明透字
+    const emitToast = (level: ToastLevel, duration: number) => (content: ReactNode) =>
+      notification[level]({
+        title: content,
+        placement: "topRight",
+        duration,
+        style: { backgroundColor: token.colorBgElevated },
+      });
     const api: ToastApi = {
-      success: (content) =>
-        notification.success({
-          message: content,
-          placement: "topRight",
-          duration: SUCCESS_DURATION_SECONDS,
-        }),
-      error: (content) =>
-        notification.error({
-          message: content,
-          placement: "topRight",
-          duration: ERROR_DURATION_SECONDS,
-        }),
-      info: (content) =>
-        notification.info({
-          message: content,
-          placement: "topRight",
-          duration: INFO_DURATION_SECONDS,
-        }),
-      warning: (content) =>
-        notification.warning({
-          message: content,
-          placement: "topRight",
-          duration: WARNING_DURATION_SECONDS,
-        }),
+      success: emitToast("success", SUCCESS_DURATION_SECONDS),
+      error: emitToast("error", ERROR_DURATION_SECONDS),
+      info: emitToast("info", INFO_DURATION_SECONDS),
+      warning: emitToast("warning", WARNING_DURATION_SECONDS),
     };
     bindToastApi(api);
     return () => bindToastApi(null);
-  }, [notification]);
+  }, [notification, token]);
 
   return null;
 }

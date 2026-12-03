@@ -2,6 +2,7 @@ import { DeleteOutlined, PlusOutlined } from "@ant-design/icons";
 import { MAX_KEY_POINTS, MAX_SUMMARY_LENGTH } from "@cheeses/shared";
 import { AutoComplete, Button, Card, Form, Input, Select, theme } from "antd";
 import type { FormInstance } from "antd";
+import { useState } from "react";
 import { useMutedStyle } from "./conceptFieldShared";
 
 export interface ConceptEditFormValues {
@@ -43,6 +44,21 @@ export function ConceptDetailEditForm({
 }: ConceptDetailEditFormProps) {
   const { token } = theme.useToken();
   const mutedStyle = useMutedStyle();
+  // AC-R2-01 草稿兜底：tags 模式 + open=false 时，未回车的输入停留在搜索框里，
+  // 直接点保存会丢字——用受控 searchValue 在 onBlur 时并入表单字段值。
+  const [aliasSearch, setAliasSearch] = useState("");
+  const [tagSearch, setTagSearch] = useState("");
+  const commitDraftToField = (field: "aliases" | "tags", draft: string) => {
+    const value = draft.trim();
+    if (!value) {
+      return;
+    }
+    const current: string[] = form.getFieldValue(field) ?? [];
+    if (!current.includes(value)) {
+      form.setFieldValue(field, [...current, value]);
+      onValuesChange();
+    }
+  };
 
   return (
     <Form form={form} layout="vertical" onValuesChange={onValuesChange} disabled={disabled}>
@@ -143,7 +159,13 @@ export function ConceptDetailEditForm({
             mode="tags"
             open={false}
             tokenSeparators={[","]}
-            placeholder="输入别名后回车"
+            placeholder="输入别名后回车（未回车的草稿词保存时自动纳管）"
+            searchValue={aliasSearch}
+            onSearch={setAliasSearch}
+            onBlur={() => {
+              commitDraftToField("aliases", aliasSearch);
+              setAliasSearch("");
+            }}
             data-testid="edit-alias-select"
           />
         </Form.Item>
@@ -161,7 +183,13 @@ export function ConceptDetailEditForm({
             mode="tags"
             open={false}
             tokenSeparators={[","]}
-            placeholder="输入标签后回车"
+            placeholder="输入标签后回车（未回车的草稿词保存时自动纳管）"
+            searchValue={tagSearch}
+            onSearch={setTagSearch}
+            onBlur={() => {
+              commitDraftToField("tags", tagSearch);
+              setTagSearch("");
+            }}
             data-testid="edit-tag-select"
           />
         </Form.Item>

@@ -197,10 +197,6 @@ describe("Architecture 0.2 physical modularization red lines (AGENTS §3.4/§3.5
         violations.push(`${path.relative(REPO_ROOT, file)} 含 -[var(--] 双套 Token 绑定`);
       }
     }
-    const cssDir = path.join(WEB_SRC, "styles");
-    for (const file of fs.existsSync(cssDir) ? collectTsFiles(cssDir) : []) {
-      // styles 目录下仅 .css 会被上面漏掉，这里补扫 css 文件
-    }
     const cssFiles: string[] = [];
     const walkCss = (dir: string): void => {
       if (!fs.existsSync(dir)) return;
@@ -215,6 +211,9 @@ describe("Architecture 0.2 physical modularization red lines (AGENTS §3.4/§3.5
       const source = fs.readFileSync(file, "utf8");
       if (legacyClassPattern.test(source)) {
         violations.push(`${path.relative(REPO_ROOT, file)} 含废弃字号类 .t-13/.t-16`);
+      }
+      if (tokenBindingPattern.test(source)) {
+        violations.push(`${path.relative(REPO_ROOT, file)} 含 -[var(--] 双套 Token 绑定`);
       }
     }
     expect(violations).toEqual([]);

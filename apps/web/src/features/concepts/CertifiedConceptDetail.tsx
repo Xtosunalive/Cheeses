@@ -4,7 +4,7 @@ import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
 import type { Concept } from "@cheeses/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, Form, Modal, Spin, theme } from "antd";
+import { Alert, App as AntApp, Button, Card, Form, Spin, theme } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   EvidenceSection,
@@ -82,6 +82,7 @@ export function CertifiedConceptDetail({
 }: CertifiedConceptDetailProps) {
   const queryClient = useQueryClient();
   const { token } = theme.useToken();
+  const { modal } = AntApp.useApp();
   const [form] = Form.useForm<ConceptEditFormValues>();
 
   const detailQuery = useQuery({
@@ -199,7 +200,8 @@ export function CertifiedConceptDetail({
   };
 
   const confirmDiscardThen = (action: () => void) => {
-    Modal.confirm({
+    // 走 AntApp 上下文的 modal（跟随深浅主题），静态 Modal.confirm 在深色下会亮白闪烁
+    modal.confirm({
       title: "放弃未保存的修改？",
       content: "当前概念存在尚未保存的改动，继续操作将丢失这些修改。",
       okText: "放弃修改",

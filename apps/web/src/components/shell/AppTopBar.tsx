@@ -79,7 +79,7 @@ export function AppTopBar({
       style={{
         background: token.colorBgContainer,
         borderBottom: `1px solid ${token.colorBorderSecondary}`,
-        padding: 0,
+        padding: "0 12px",
       }}
       data-testid="app-top-bar"
     >
@@ -116,25 +116,44 @@ export function AppTopBar({
         </nav>
       </div>
 
-      <div className="flex shrink-0 items-center gap-2">
-        {/* Global search trigger — the floating ⌘K Modal lands in a later milestone; trigger wiring stays intentionally inert. */}
-        <Input
-          readOnly
-          size="middle"
-          className="w-[220px] cursor-pointer"
-          placeholder="搜索概念、属性、文档…"
-          prefix={
-            <SearchOutlined style={{ color: token.colorTextQuaternary }} aria-hidden="true" />
-          }
-          suffix={
-            <span className="t-12" style={{ color: token.colorTextQuaternary }} aria-hidden="true">
-              ⌘K
-            </span>
-          }
+      <div className="flex min-w-0 items-center gap-2">
+        <div
+          className="min-w-0 cursor-pointer"
           onClick={onOpenGlobalSearch}
-          aria-label="全局搜索"
-          data-testid="global-search-trigger"
-        />
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              onOpenGlobalSearch();
+            }
+          }}
+          data-testid="global-search-trigger-box"
+        >
+          <Input
+            readOnly
+            size="middle"
+            className="w-[220px] min-w-0"
+            placeholder="搜索概念、属性、文档…"
+            prefix={
+              <SearchOutlined style={{ color: token.colorTextQuaternary }} aria-hidden="true" />
+            }
+            suffix={
+              <span
+                className="t-12"
+                style={{ color: token.colorTextQuaternary }}
+                aria-hidden="true"
+              >
+                ⌘K
+              </span>
+            }
+            onClick={onOpenGlobalSearch}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                onOpenGlobalSearch();
+              }
+            }}
+            aria-label="全局搜索"
+            data-testid="global-search-trigger"
+          />
+        </div>
 
         <Button
           size="middle"
