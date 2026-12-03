@@ -5,7 +5,20 @@ import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { API_PATHS, DEFAULT_DOMAIN_ID, SPEC_VERSION } from "../../packages/shared/src/constants.js";
+import {
+  API_PATHS,
+  type ConceptDetailResponse,
+  ConceptDetailResponseSchema,
+  ConceptWakeupResponseSchema,
+  type ConceptWriteResponse,
+  ConceptWriteResponseSchema,
+  DEFAULT_DOMAIN_ID,
+  ListDocumentsResponseSchema,
+  SPEC_VERSION,
+  type ScanLibraryResponse,
+  ScanLibraryResponseSchema,
+  apiPathHelpers,
+} from "../../packages/shared/src/index.js";
 
 export const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 export const SERVER_ENTRY = path.resolve(REPO_ROOT, "apps/server/src/index.ts");
@@ -190,6 +203,104 @@ export function seedExcludedNoiseFiles(vaultDir: string): void {
   writeTextFile(vaultDir, ".git/commit-notes.md", "# Git\n[[Git目录假概念]]\n");
   writeTextFile(vaultDir, "ontology/readme.md", "# Ontology\n[[本体目录假概念]]\n");
   writeTextFile(vaultDir, "notes/raw-log.txt", "非 markdown 文件 [[非MD假概念]]\n");
+}
+
+/**
+ * M4 seeds: a history note that plain-mentions a term (never wikilinked), used by the
+ * reverse-wakeup browser scenario; and an RFC-7519-flavored note body for ⌘K property search.
+ */
+export function seedPlainMentionNote(vaultDir: string, term: string): string {
+  const relPath = "notes/wakeup-history.md";
+  writeTextFile(
+    vaultDir,
+    relPath,
+    ["# 历史唤醒草稿", "", `早期架构草稿里已经讨论过 ${term} 的雏形与降级策略。`, ""].join("\n"),
+  );
+  return relPath;
+}
+
+/**
+ * M4 API seeding helpers (browser scenarios create certified concepts through the same
+ * Command endpoints the UI uses, so no business source code is ever written by QA).
+ */
+async function postJsonExpectOk<T>(
+  apiBaseUrl: string,
+  routePath: string,
+  body: unknown,
+  parse: (raw: unknown) => T,
+): Promise<T> {
+  const res = await fetch(`${apiBaseUrl}${routePath}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) {
+    throw new Error(`seed ${routePath} 失败: HTTP ${res.status}: ${await res.text()}`);
+  }
+  return parse(await res.json());
+}
+
+export async function scanLibraryViaApi(apiBaseUrl: string): Promise<ScanLibraryResponse> {
+  return postJsonExpectOk(apiBaseUrl, API_PATHS.LIBRARY_SCAN, {}, (raw) =>
+    ScanLibraryResponseSchema.parse(raw),
+  );
+}
+
+export async function createConceptViaApi(
+  apiBaseUrl: string,
+  body: {
+    name: string;
+    aliases?: string[];
+    summary: string;
+    key_points: string[];
+    tags?: string[];
+    properties?: Record<string, string | number | boolean>;
+    evidence?: Array<{
+      document_id: string;
+      relative_path: string;
+      content_hash: string;
+      locator: string;
+      excerpt: string;
+    }>;
+  },
+): Promise<ConceptWriteResponse> {
+  return postJsonExpectOk(apiBaseUrl, API_PATHS.CONCEPTS, body, (raw) =>
+    ConceptWriteResponseSchema.parse(raw),
+  );
+}
+
+export async function listDocumentsViaApi(apiBaseUrl: string) {
+  const res = await fetch(`${apiBaseUrl}${API_PATHS.DOCUMENTS}`, {
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) {
+    throw new Error(`GET ${API_PATHS.DOCUMENTS} 失败: HTTP ${res.status}`);
+  }
+  return ListDocumentsResponseSchema.parse(await res.json());
+}
+
+export async function fetchConceptWakeupViaApi(apiBaseUrl: string, conceptId: string) {
+  const res = await fetch(`${apiBaseUrl}${apiPathHelpers.conceptWakeupById(conceptId)}`, {
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) {
+    throw new Error(`GET wakeup 失败: HTTP ${res.status}`);
+  }
+  return ConceptWakeupResponseSchema.parse(await res.json());
+}
+
+export async function fetchConceptDetailViaApi(
+  apiBaseUrl: string,
+  conceptId: string,
+): Promise<ConceptDetailResponse> {
+  const res = await fetch(`${apiBaseUrl}${apiPathHelpers.conceptById(conceptId)}`, {
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) {
+    throw new Error(`GET 概念详情失败: HTTP ${res.status}`);
+  }
+  return ConceptDetailResponseSchema.parse(await res.json());
 }
 
 /**
