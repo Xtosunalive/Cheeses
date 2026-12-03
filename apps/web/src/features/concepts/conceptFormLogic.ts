@@ -18,14 +18,6 @@ export function nextRowId(prefix: string): string {
   return `${prefix}-${rowCounter}`;
 }
 
-export function propertiesToRows(properties: ConceptProperties): PropertyRow[] {
-  return Object.entries(properties).map(([key, value]) => ({
-    id: nextRowId("prop"),
-    key,
-    value: String(value),
-  }));
-}
-
 export function validateAndBuildConceptInput(input: {
   name: string;
   summary: string;

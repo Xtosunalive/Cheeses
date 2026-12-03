@@ -5,11 +5,7 @@ import { useId, useRef, useState } from "react";
 import { RequiredMark, useFieldLabelStyle, useMutedStyle } from "./conceptFieldShared";
 import { type PropertyRow, nextRowId } from "./conceptFormLogic";
 
-export {
-  type PropertyRow,
-  propertiesToRows,
-  validateAndBuildConceptInput,
-} from "./conceptFormLogic";
+export { type PropertyRow, validateAndBuildConceptInput } from "./conceptFormLogic";
 
 export function SummaryField({
   value,

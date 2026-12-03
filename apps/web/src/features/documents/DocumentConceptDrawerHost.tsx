@@ -163,7 +163,7 @@ export function DocumentConceptDrawerHost({
               onClose();
               onOpenInGraph(targetConceptId);
             }}
-            onBackToList={onClose}
+            onBackToOrigin={onClose}
             onTitleResolved={onDrawerNameResolved}
           />
         ) : null}

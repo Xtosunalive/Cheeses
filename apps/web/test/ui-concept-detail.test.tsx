@@ -53,7 +53,7 @@ describe("SPEC concept detail contracts (button mutual exclusion, anti-fake-zero
     expect(html).not.toContain("·");
   });
 
-  it("certified detail view shows 保存 and hides 确认并落盘, 忽略, 删除概念 and the retired inline save indicator", () => {
+  it("certified detail defaults to the read frame: 编辑 shown, 保存 hidden, and 确认并落盘/忽略/删除概念 all absent", () => {
     const client = createStaticQueryClient();
     client.setQueryData(queryKeys.conceptDetail(KAFKA_CONCEPT_ID), buildKafkaConceptDetail());
 
@@ -65,12 +65,17 @@ describe("SPEC concept detail contracts (button mutual exclusion, anti-fake-zero
         onOpenConcept={() => undefined}
         onOpenDocument={() => undefined}
         onOpenInGraph={() => undefined}
-        onBackToList={() => undefined}
+        onBackToOrigin={() => undefined}
       />,
     );
 
-    expect(html).toContain('data-testid="btn-save-concept"');
-    expect(html).toContain("保存");
+    // ADR-037 read/edit separation: read mode is the default and exposes only 编辑
+    expect(html).toContain('data-mode="read"');
+    expect(html).toContain('data-testid="btn-edit-concept"');
+    expect(html).toContain("编辑");
+    expect(html).toContain('data-testid="btn-back-to-origin"');
+    expect(html).not.toContain('data-testid="btn-save-concept"');
+    expect(html).not.toContain('data-testid="btn-cancel-edit-concept"');
     expect(html).not.toContain('data-testid="btn-confirm-concept"');
     expect(html).not.toContain('data-testid="btn-reject-concept"');
     expect(html).not.toContain("确认并落盘");
@@ -120,10 +125,13 @@ describe("SPEC concept detail contracts (button mutual exclusion, anti-fake-zero
         onOpenConcept={() => undefined}
         onOpenDocument={() => undefined}
         onOpenInGraph={() => undefined}
-        onBackToList={() => undefined}
+        onBackToOrigin={() => undefined}
       />,
     );
-    expect(certifiedDrawerHtml).toContain('data-testid="btn-save-concept"');
+    // Drawer quick view defaults to the read frame too: 编辑 only, save hidden
+    expect(certifiedDrawerHtml).toContain('data-mode="read"');
+    expect(certifiedDrawerHtml).toContain('data-testid="btn-edit-concept"');
+    expect(certifiedDrawerHtml).not.toContain('data-testid="btn-save-concept"');
     expect(certifiedDrawerHtml).not.toContain('data-testid="btn-confirm-concept"');
     expect(certifiedDrawerHtml).not.toContain('data-testid="btn-reject-concept"');
     expect(certifiedDrawerHtml).not.toContain('data-testid="side-panel"');

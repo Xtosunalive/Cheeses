@@ -23,8 +23,7 @@
       ]
     },
     "apps/web": {
-      "entry": ["src/App.tsx", "test/**/*.test.tsx"],
-      "ignoreDependencies": ["@testing-library/react", "@testing-library/user-event", "happy-dom"]
+      "entry": ["src/App.tsx", "test/**/*.test.tsx"]
     }
   }
 }

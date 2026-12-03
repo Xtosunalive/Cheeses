@@ -1,10 +1,18 @@
-import { RELATION_TYPES, type RelationType } from "@cheeses/shared";
-import { useCallback, useEffect, useState } from "react";
+import type { ConceptStatusFilter, RelationType } from "@cheeses/shared";
+import { RELATION_TYPES } from "@cheeses/shared";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 export type PrimarySection = "concepts" | "graph" | "documents";
 
+/** Concept list filter state carried in the hash query (AC-R5-04 origin memory). */
+export interface ConceptsRouteFilters {
+  status?: ConceptStatusFilter;
+  tag?: string;
+  q?: string;
+}
+
 export type AppRoute =
-  | { view: "concepts" }
+  | ({ view: "concepts" } & ConceptsRouteFilters)
   | { view: "concept-detail"; conceptId: string }
   | { view: "concept-pending"; pendingKey: string }
   | { view: "documents" }
@@ -12,6 +20,12 @@ export type AppRoute =
   | { view: "graph"; centerId?: string; relationType?: RelationType };
 
 const RELATION_TYPE_SET: ReadonlySet<string> = new Set<string>(RELATION_TYPES);
+const CONCEPT_STATUS_SET: ReadonlySet<string> = new Set<string>([
+  "all",
+  "pending",
+  "certified",
+  "invalid",
+]);
 
 function safeDecode(raw: string): string {
   try {
@@ -21,13 +35,21 @@ function safeDecode(raw: string): string {
   }
 }
 
-function parseHashRoute(rawHash: string): AppRoute {
+export function parseHashRoute(rawHash: string): AppRoute {
   const cleaned = rawHash.replace(/^#/, "");
   const [pathPartRaw, queryPart = ""] = cleaned.split("?");
   const pathPart = (pathPartRaw ?? "").replace(/\/+$/, "");
 
   if (pathPart === "" || pathPart === "/" || pathPart === "/concepts") {
-    return { view: "concepts" };
+    const params = new URLSearchParams(queryPart);
+    const statusRaw = params.get("status") || undefined;
+    const tag = params.get("tag") || undefined;
+    const q = params.get("q") || undefined;
+    const status =
+      statusRaw && CONCEPT_STATUS_SET.has(statusRaw)
+        ? (statusRaw as ConceptStatusFilter)
+        : undefined;
+    return { view: "concepts", status, tag, q };
   }
 
   if (pathPart.startsWith("/concepts/pending/")) {
@@ -70,10 +92,16 @@ function parseHashRoute(rawHash: string): AppRoute {
   return { view: "concepts" };
 }
 
-function serializeRoute(route: AppRoute): string {
+export function serializeRoute(route: AppRoute): string {
   switch (route.view) {
-    case "concepts":
-      return "#/concepts";
+    case "concepts": {
+      const params = new URLSearchParams();
+      if (route.status && route.status !== "all") params.set("status", route.status);
+      if (route.tag) params.set("tag", route.tag);
+      if (route.q) params.set("q", route.q);
+      const qs = params.toString();
+      return qs ? `#/concepts?${qs}` : "#/concepts";
+    }
     case "concept-pending":
       return `#/concepts/pending/${encodeURIComponent(route.pendingKey)}`;
     case "concept-detail":
@@ -128,4 +156,27 @@ export function useHashRouter(): {
   }, []);
 
   return { route, navigate };
+}
+
+const DETAIL_VIEW_SET: ReadonlySet<AppRoute["view"]> = new Set([
+  "concept-detail",
+  "concept-pending",
+]);
+
+/**
+ * Remembers the last non-detail route while a concept detail page is open, so
+ * `← 返回上一页` can restore the origin page with its original filter state
+ * (list tab / document detail / focused graph). Falls back to the concept list
+ * when the detail page was opened directly from a URL (AC-R5-04).
+ */
+export function useOriginRoute(route: AppRoute): AppRoute {
+  const originRef = useRef<AppRoute>({ view: "concepts" });
+
+  useEffect(() => {
+    if (!DETAIL_VIEW_SET.has(route.view)) {
+      originRef.current = route;
+    }
+  }, [route]);
+
+  return originRef.current;
 }

@@ -4,6 +4,7 @@ export const queryKeys = {
   systemStatus: ["system-status"] as const,
   concepts: (query?: Partial<ListConceptsQuery>) => ["concepts", query ?? {}] as const,
   conceptDetail: (id: string) => ["concept-detail", id] as const,
+  conceptWakeup: (id: string) => ["concept-wakeup", id] as const,
   pendingConceptDetail: (pendingKey: string) => ["pending-concept-detail", pendingKey] as const,
   documents: (query?: { drifted_only?: boolean; q?: string }) =>
     ["documents", query ?? {}] as const,

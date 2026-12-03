@@ -22,6 +22,69 @@ export function createStaticQueryClient(): QueryClient {
   });
 }
 
+export function createInteractiveQueryClient(): QueryClient {
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+      },
+    },
+  });
+}
+
+/**
+ * Per-file compatibility shims for AntD 6 widgets under happy-dom (matchMedia,
+ * ResizeObserver, scrollIntoView). Called from beforeAll inside the declaring
+ * test file only; no global vitest config is touched.
+ */
+export function setupDomShims(): void {
+  if (typeof window === "undefined") return;
+  if (typeof window.matchMedia !== "function") {
+    Object.defineProperty(window, "matchMedia", {
+      writable: true,
+      value: (query: string): MediaQueryList =>
+        ({
+          matches: false,
+          media: query,
+          onchange: null,
+          addListener: () => undefined,
+          removeListener: () => undefined,
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+          dispatchEvent: () => false,
+        }) as MediaQueryList,
+    });
+  }
+  if (typeof window.ResizeObserver !== "function") {
+    class ResizeObserverStub {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+    Object.defineProperty(window, "ResizeObserver", {
+      writable: true,
+      value: ResizeObserverStub,
+    });
+  }
+  if (typeof Element.prototype.scrollIntoView !== "function") {
+    Object.defineProperty(Element.prototype, "scrollIntoView", {
+      writable: true,
+      value: () => undefined,
+    });
+  }
+}
+
+/**
+ * happy-dom never fires real CSS transition events, so rc-motion leave transitions
+ * of AntD Modals/Collapse would hang forever. Dispatching a synthetic
+ * `transitionend` on the motion nodes completes them (same file scope only).
+ */
+export function flushModalMotion(): void {
+  for (const node of document.querySelectorAll(".ant-modal")) {
+    node.dispatchEvent(new Event("transitionend"));
+  }
+}
+
 export const KAFKA_CONCEPT_ID = "c0000001-0000-4000-8000-000000000001";
 
 export function buildKafkaConceptDetail(overrides?: {

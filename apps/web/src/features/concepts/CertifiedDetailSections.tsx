@@ -7,7 +7,7 @@ import {
 } from "@ant-design/icons";
 import type { ConceptRelationView, EvidenceWithStatus, FormatError } from "@cheeses/shared";
 import { Alert, Button, Card, Tag, theme } from "antd";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 /** Shared inset tile styling for empty/detail boxes (independent rounded frame rule, ADR-037). */
 export function useDetailTileStyle(): CSSProperties {
@@ -190,10 +190,13 @@ export function EvidenceSection({
   evidence,
   allSourcesRemoved,
   onOpenDocument,
+  extraContent,
 }: {
   evidence: EvidenceWithStatus[];
   allSourcesRemoved: boolean;
   onOpenDocument?: (documentId: string) => void;
+  /** Renders below the evidence list inside the same frame (FTS5 wakeup panel). */
+  extraContent?: ReactNode;
 }) {
   const { token } = theme.useToken();
   const tileStyle = useDetailTileStyle();
@@ -210,7 +213,10 @@ export function EvidenceSection({
           ) : null}
 
           {evidence.length === 0 ? (
-            <div className="t-12 px-3 py-2.5" style={{ ...tileStyle, ...mutedStyle }}>
+            <div
+              className="t-12 px-3 py-2.5"
+              style={{ ...tileStyle, color: token.colorTextTertiary }}
+            >
               暂无关联来源文档（手动新建概念）
             </div>
           ) : (
@@ -258,6 +264,8 @@ export function EvidenceSection({
               ))}
             </div>
           )}
+
+          {extraContent}
         </div>
       </Card>
     </div>

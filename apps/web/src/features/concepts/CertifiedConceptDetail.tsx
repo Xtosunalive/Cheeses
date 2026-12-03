@@ -1,30 +1,29 @@
-import { ObsidianFileActions, SidePanel, SidePanelSection } from "@/components/shell/SidePanel";
 import { SinglePageView } from "@/components/shell/SinglePageView";
-import { ConceptStatusBadge } from "@/components/shell/StatusBadge";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
-import { ApartmentOutlined, SaveOutlined } from "@ant-design/icons";
+import type { Concept } from "@cheeses/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, Spin, theme } from "antd";
+import { Alert, Button, Card, Form, Modal, Spin, theme } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   EvidenceSection,
   FormatErrorBanner,
   FreeBodySection,
   RelationsSection,
-  useDetailTileStyle,
 } from "./CertifiedDetailSections";
-import { ConceptBasicsCard } from "./ConceptBasicsCard";
-import { KeyPointsCard, PropertiesCard } from "./ConceptEditorCards";
 import {
-  ChipListEditor,
-  type PropertyRow,
-  propertiesToRows,
-  validateAndBuildConceptInput,
-} from "./ConceptFormFields";
+  ConceptDetailEditForm,
+  type ConceptEditFormValues,
+  conceptEditFormValuesToRows,
+} from "./ConceptDetailEditForm";
+import { ConceptDetailHeaderBar } from "./ConceptDetailHeaderBar";
+import { KeyPointsBox, PropertyTilesBox, SummaryBox } from "./ConceptDetailReadSections";
+import { ConceptDetailSidePanel } from "./ConceptDetailSidePanel";
 import { ConflictDialog } from "./ConflictDialog";
 import { CreateRelationDialog } from "./CreateRelationDialog";
+import { WakeupPanel } from "./WakeupPanel";
+import { validateAndBuildConceptInput } from "./conceptFormLogic";
 
 export interface CertifiedConceptDetailProps {
   conceptId: string;
@@ -33,8 +32,42 @@ export interface CertifiedConceptDetailProps {
   onOpenConcept: (conceptId: string) => void;
   onOpenDocument: (documentId: string) => void;
   onOpenInGraph: (conceptId: string) => void;
-  onBackToList: () => void;
+  onBackToOrigin: () => void;
   onTitleResolved?: (title: string) => void;
+}
+
+function buildInitialFormValues(concept: Concept): ConceptEditFormValues {
+  return {
+    name: concept.name,
+    summary: concept.summary,
+    keyPoints: concept.key_points.length > 0 ? concept.key_points : [""],
+    aliases: concept.aliases,
+    tags: concept.tags,
+    propertyRows: Object.entries(concept.properties).map(([key, value]) => ({
+      key,
+      value: String(value),
+    })),
+  };
+}
+
+/**
+ * Canonical serialization of form values for the dirty snapshot compare. Key order
+ * and Form.List registration timing must not affect the result, so every field is
+ * normalized explicitly instead of comparing raw `getFieldsValue()` JSON.
+ */
+function serializeFormValues(values: Partial<ConceptEditFormValues> | undefined): string {
+  const v = values ?? {};
+  return JSON.stringify({
+    name: v.name ?? "",
+    summary: v.summary ?? "",
+    keyPoints: (v.keyPoints ?? []).map((point) => point ?? ""),
+    aliases: (v.aliases ?? []).filter((alias) => Boolean(alias)),
+    tags: (v.tags ?? []).filter((tag) => Boolean(tag)),
+    propertyRows: (v.propertyRows ?? []).map((row) => ({
+      key: row?.key ?? "",
+      value: row?.value ?? "",
+    })),
+  });
 }
 
 export function CertifiedConceptDetail({
@@ -44,63 +77,85 @@ export function CertifiedConceptDetail({
   onOpenConcept,
   onOpenDocument,
   onOpenInGraph,
-  onBackToList,
+  onBackToOrigin,
   onTitleResolved,
 }: CertifiedConceptDetailProps) {
   const queryClient = useQueryClient();
   const { token } = theme.useToken();
+  const [form] = Form.useForm<ConceptEditFormValues>();
 
   const detailQuery = useQuery({
     queryKey: queryKeys.conceptDetail(conceptId),
     queryFn: () => apiClient.getConceptDetail(conceptId),
   });
 
-  const [name, setName] = useState("");
-  const [summary, setSummary] = useState("");
-  const [keyPoints, setKeyPoints] = useState<string[]>([""]);
-  const [aliases, setAliases] = useState<string[]>([]);
-  const [tags, setTags] = useState<string[]>([]);
-  const [propertyRows, setPropertyRows] = useState<PropertyRow[]>([]);
-  const [expectedFileSha, setExpectedFileSha] = useState("");
+  // Read/edit separation (ADR-037): the read frames render straight from the query
+  // truth; editable form state only exists inside an explicit edit session.
+  const [editMode, setEditMode] = useState(false);
+  const [dirty, setDirty] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [conflictOpen, setConflictOpen] = useState(false);
   const [relationDialogOpen, setRelationDialogOpen] = useState(false);
 
-  const lastHydratedKeyRef = useRef<string | null>(null);
+  const editInitRef = useRef<ConceptEditFormValues | null>(null);
+  const snapshotRef = useRef("");
 
-  const hydrateFromDetail = useCallback(
-    (data: NonNullable<typeof detailQuery.data>) => {
-      setName(data.concept.name);
-      setSummary(data.concept.summary);
-      setKeyPoints(data.concept.key_points.length > 0 ? data.concept.key_points : [""]);
-      setAliases(data.concept.aliases);
-      setTags(data.concept.tags);
-      setPropertyRows(propertiesToRows(data.concept.properties));
-      setExpectedFileSha(data.file_sha256);
-      setFormError(null);
-      onTitleResolved?.(data.concept.name);
-    },
-    [onTitleResolved],
-  );
+  const data = detailQuery.data;
+  const isInvalid = data?.concept.format_status === "invalid";
+
+  const knownKeysQuery = useQuery({
+    queryKey: queryKeys.concepts({ status: "all" }),
+    queryFn: () => apiClient.listConcepts({ status: "all" }),
+    enabled: editMode,
+  });
 
   useEffect(() => {
-    const currentData = detailQuery.data;
-    if (!currentData) return;
-    const versionKey = `${currentData.concept.id}:${currentData.file_sha256}`;
-    if (lastHydratedKeyRef.current !== versionKey) {
-      lastHydratedKeyRef.current = versionKey;
-      hydrateFromDetail(currentData);
+    if (detailQuery.data) {
+      onTitleResolved?.(detailQuery.data.concept.name);
     }
-  }, [detailQuery.data, hydrateFromDetail]);
+  }, [detailQuery.data, onTitleResolved]);
+
+  // The Form mounts in the same commit that flips editMode on, so the initial
+  // snapshot is applied here where the form instance is already connected.
+  useEffect(() => {
+    if (editMode && editInitRef.current) {
+      form.setFieldsValue(editInitRef.current);
+      setDirty(false);
+    }
+  }, [editMode, form]);
+
+  const exitEditMode = useCallback(() => {
+    setEditMode(false);
+    setDirty(false);
+    setFormError(null);
+    snapshotRef.current = "";
+    editInitRef.current = null;
+    form.resetFields();
+  }, [form]);
+
+  const enterEditMode = useCallback(() => {
+    if (!data) return;
+    setFormError(null);
+    editInitRef.current = buildInitialFormValues(data.concept);
+    snapshotRef.current = serializeFormValues(editInitRef.current);
+    setEditMode(true);
+  }, [data]);
+
+  // Dirty = the live form values differ from the entry snapshot (value compare is
+  // stricter and more portable than isFieldsTouched, which stays false under some
+  // AntD v6 programmatic input paths). Touched-but-reverted values disable saving.
+  const syncDirty = useCallback(() => {
+    setDirty(serializeFormValues(form.getFieldsValue()) !== snapshotRef.current);
+  }, [form]);
 
   const saveMutation = useMutation({
     mutationFn: (payload: Parameters<typeof apiClient.updateConcept>[1]) =>
       apiClient.updateConcept(conceptId, payload),
-    onSuccess: async (res) => {
-      setExpectedFileSha(res.file_sha256);
+    onSuccess: async () => {
       setFormError(null);
       toast.success("已保存");
       await queryClient.invalidateQueries();
+      exitEditMode();
     },
     onError: (err) => {
       if (err instanceof ApiClientError && err.status === 409) {
@@ -122,13 +177,15 @@ export function CertifiedConceptDetail({
   });
 
   const handleSave = () => {
+    if (!data) return;
+    const values = form.getFieldsValue();
     const validated = validateAndBuildConceptInput({
-      name,
-      summary,
-      keyPoints,
-      aliases,
-      tags,
-      propertyRows,
+      name: values.name ?? "",
+      summary: values.summary ?? "",
+      keyPoints: values.keyPoints ?? [],
+      aliases: values.aliases ?? [],
+      tags: values.tags ?? [],
+      propertyRows: conceptEditFormValuesToRows(values.propertyRows),
     });
     if (!validated.ok) {
       setFormError(validated.error);
@@ -137,16 +194,46 @@ export function CertifiedConceptDetail({
     setFormError(null);
     saveMutation.mutate({
       ...validated.data,
-      expected_file_sha256: expectedFileSha,
+      expected_file_sha256: data.file_sha256,
     });
   };
 
+  const confirmDiscardThen = (action: () => void) => {
+    Modal.confirm({
+      title: "放弃未保存的修改？",
+      content: "当前概念存在尚未保存的改动，继续操作将丢失这些修改。",
+      okText: "放弃修改",
+      okType: "danger",
+      cancelText: "继续编辑",
+      onOk: action,
+    });
+  };
+
+  const handleCancelEdit = () => {
+    if (dirty) {
+      confirmDiscardThen(exitEditMode);
+      return;
+    }
+    exitEditMode();
+  };
+
+  const handleBackToOrigin = () => {
+    if (editMode && dirty) {
+      confirmDiscardThen(onBackToOrigin);
+      return;
+    }
+    if (editMode) exitEditMode();
+    onBackToOrigin();
+  };
+
   const handleConflictReload = async () => {
-    lastHydratedKeyRef.current = null;
     const refetched = await detailQuery.refetch();
-    if (refetched.data) {
-      lastHydratedKeyRef.current = `${refetched.data.concept.id}:${refetched.data.file_sha256}`;
-      hydrateFromDetail(refetched.data);
+    if (refetched.data && editMode) {
+      const next = buildInitialFormValues(refetched.data.concept);
+      editInitRef.current = next;
+      snapshotRef.current = serializeFormValues(next);
+      form.setFieldsValue(next);
+      setDirty(false);
     }
     setConflictOpen(false);
   };
@@ -159,66 +246,46 @@ export function CertifiedConceptDetail({
     );
   }
 
-  if (detailQuery.isError || !detailQuery.data) {
+  if (detailQuery.isError || !data) {
     return (
       <div className="flex h-full items-center justify-center p-6">
         <Card className="max-w-[420px] text-center">
           <p className="t-14 mb-3" style={{ color: token.colorText }}>
             未找到该概念，可能已在本地目录中被移除。
           </p>
-          <Button size="small" onClick={onBackToList}>
-            {mode === "drawer" ? "关闭" : "返回概念库"}
+          <Button size="small" onClick={onBackToOrigin}>
+            {mode === "drawer" ? "关闭" : "返回上一页"}
           </Button>
         </Card>
       </div>
     );
   }
 
-  const data = detailQuery.data;
-  const isInvalid = data.concept.format_status === "invalid";
-
-  const saveActionCluster = (
-    <div className="flex shrink-0 items-center gap-2">
-      <Button
-        type="primary"
-        icon={<SaveOutlined />}
-        onClick={handleSave}
-        loading={saveMutation.isPending}
-        disabled={isInvalid}
-        data-testid="btn-save-concept"
-      >
-        {saveMutation.isPending ? "保存中..." : "保存"}
-      </Button>
-    </div>
-  );
-
   const mainSections = (
-    <div className="space-y-4" data-testid="certified-concept-detail">
+    <div
+      className="space-y-4"
+      data-testid="certified-concept-detail"
+      data-mode={editMode ? "edit" : "read"}
+    >
       {isInvalid && data.format_error ? (
         <FormatErrorBanner formatError={data.format_error} />
       ) : null}
 
-      {mode === "page" ? (
-        <div
-          className="flex items-center justify-between gap-3 pb-3"
-          style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}
-        >
-          <h1 className="t-18 m-0 truncate font-semibold" style={{ color: token.colorText }}>
-            {name || data.concept.name}
-          </h1>
-          {saveActionCluster}
-        </div>
-      ) : (
-        <div
-          className="flex items-center justify-between gap-2 pb-2"
-          style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}
-        >
-          <span className="t-12" style={{ color: token.colorTextTertiary }}>
-            保存后同步概念页，自由正文区原样保留
-          </span>
-          {saveActionCluster}
-        </div>
-      )}
+      <ConceptDetailHeaderBar
+        variant={mode}
+        editMode={editMode}
+        conceptName={data.concept.name}
+        certification={data.concept.certification}
+        formatStatus={data.concept.format_status}
+        editDisabled={isInvalid}
+        saveDisabled={!dirty || isInvalid}
+        saveLoading={saveMutation.isPending}
+        cancelDisabled={saveMutation.isPending}
+        onBackToOrigin={handleBackToOrigin}
+        onEnterEdit={enterEditMode}
+        onSave={handleSave}
+        onCancelEdit={handleCancelEdit}
+      />
 
       {formError ? (
         <div data-testid="certified-form-error">
@@ -226,37 +293,19 @@ export function CertifiedConceptDetail({
         </div>
       ) : null}
 
-      <ConceptBasicsCard
-        nameInputId="certified-name-input"
-        name={name}
-        onNameChange={setName}
-        nameTestId="certified-name-input"
-        summary={summary}
-        onSummaryChange={setSummary}
-        summaryTestId="certified-summary-input"
-        aliases={aliases}
-        onAliasesChange={setAliases}
-        aliasTestIdPrefix="certified-alias"
-        showTagEditor={mode === "drawer"}
-        tags={tags}
-        onTagsChange={setTags}
-        tagTestIdPrefix="certified-tag"
-        disabled={isInvalid}
-      />
-
-      <KeyPointsCard
-        items={keyPoints}
-        onChange={setKeyPoints}
-        disabled={isInvalid}
-        addTestId="btn-add-keypoint"
-      />
-
-      <PropertiesCard
-        rows={propertyRows}
-        onChange={setPropertyRows}
-        disabled={isInvalid}
-        addTestId="btn-add-property"
-      />
+      {editMode ? (
+        <ConceptDetailEditForm
+          form={form}
+          knownPropertyKeys={knownKeysQuery.data?.known_property_keys ?? []}
+          onValuesChange={syncDirty}
+        />
+      ) : (
+        <>
+          <SummaryBox summary={data.concept.summary} />
+          <KeyPointsBox keyPoints={data.concept.key_points} />
+          <PropertyTilesBox properties={data.concept.properties} />
+        </>
+      )}
 
       <RelationsSection
         relations={data.relations}
@@ -273,6 +322,13 @@ export function CertifiedConceptDetail({
             evidence={data.evidence}
             allSourcesRemoved={data.all_sources_removed}
             onOpenDocument={onOpenDocument}
+            extraContent={
+              <WakeupPanel
+                conceptId={data.concept.id}
+                detail={data}
+                onConflict={() => setConflictOpen(true)}
+              />
+            }
           />
           <FreeBodySection markdown={data.free_body_markdown} />
         </>
@@ -287,46 +343,11 @@ export function CertifiedConceptDetail({
       ) : (
         <SinglePageView
           sidePanel={
-            <SidePanel title="状态与信息">
-              <SidePanelSection title="当前状态">
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <ConceptStatusBadge
-                      certification={data.concept.certification}
-                      formatStatus={data.concept.format_status}
-                      testId="detail-status-badge"
-                    />
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {!isInvalid ? (
-                      <Button
-                        size="small"
-                        icon={<ApartmentOutlined />}
-                        onClick={() => onOpenInGraph(data.concept.id)}
-                        data-testid="btn-open-in-graph"
-                      >
-                        图谱
-                      </Button>
-                    ) : null}
-                    <ObsidianFileActions
-                      libraryName={libraryName}
-                      relativePath={data.concept.note_path}
-                    />
-                  </div>
-                </div>
-              </SidePanelSection>
-
-              <SidePanelSection title="标签">
-                <ChipListEditor
-                  items={tags}
-                  onChange={setTags}
-                  placeholder="输入标签后回车"
-                  addButtonLabel="标签"
-                  disabled={isInvalid}
-                  testIdPrefix="certified-tag"
-                />
-              </SidePanelSection>
-            </SidePanel>
+            <ConceptDetailSidePanel
+              data={data}
+              libraryName={libraryName}
+              onOpenInGraph={onOpenInGraph}
+            />
           }
         >
           {mainSections}
@@ -335,7 +356,7 @@ export function CertifiedConceptDetail({
 
       <ConflictDialog
         open={conflictOpen}
-        conceptName={name || data.concept.name}
+        conceptName={data.concept.name}
         onReloadDisk={handleConflictReload}
         onCancel={() => setConflictOpen(false)}
         isReloading={detailQuery.isFetching}

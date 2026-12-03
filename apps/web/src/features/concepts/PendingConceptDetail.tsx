@@ -5,7 +5,12 @@ import { ApiClientError, apiClient } from "@/lib/api-client";
 import { formatLocatorLabel } from "@/lib/obsidian";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
-import { CheckOutlined, EyeInvisibleOutlined, FileTextOutlined } from "@ant-design/icons";
+import {
+  ArrowLeftOutlined,
+  CheckOutlined,
+  EyeInvisibleOutlined,
+  FileTextOutlined,
+} from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Card, Spin, Tag, theme } from "antd";
 import { useEffect, useState } from "react";
@@ -24,6 +29,7 @@ export interface PendingConceptDetailProps {
   suggestedTags?: string[];
   onConfirmed: (conceptId: string) => void;
   onRejected: () => void;
+  onBackToOrigin?: () => void;
   onOpenDocument: (documentId: string) => void;
   onTitleResolved?: (title: string) => void;
 }
@@ -34,6 +40,7 @@ export function PendingConceptDetail({
   suggestedTags,
   onConfirmed,
   onRejected,
+  onBackToOrigin,
   onOpenDocument,
   onTitleResolved,
 }: PendingConceptDetailProps) {
@@ -173,6 +180,16 @@ export function PendingConceptDetail({
           style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}
         >
           <div className="flex min-w-0 items-center gap-2.5">
+            {onBackToOrigin ? (
+              <Button
+                size="small"
+                icon={<ArrowLeftOutlined />}
+                onClick={onBackToOrigin}
+                data-testid="btn-back-to-origin"
+              >
+                返回上一页
+              </Button>
+            ) : null}
             <h1 className="t-18 m-0 truncate font-semibold" style={{ color: token.colorText }}>
               {name || data.name}
             </h1>

@@ -8,10 +8,16 @@ import { PendingConceptDetail } from "@/features/concepts/PendingConceptDetail";
 import { DocumentsView } from "@/features/documents/DocumentsView";
 import { RegisterDocumentDialog } from "@/features/documents/RegisterDocumentDialog";
 import { GraphView } from "@/features/graph/GraphView";
+import { GlobalSearchModal, useGlobalSearchHotkey } from "@/features/search/GlobalSearchModal";
 import { buildAppTheme } from "@/lib/antd-theme";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
-import { type PrimarySection, getPrimarySection, useHashRouter } from "@/lib/router";
+import {
+  type PrimarySection,
+  getPrimarySection,
+  useHashRouter,
+  useOriginRoute,
+} from "@/lib/router";
 import { summarizeRebuild, summarizeScanCleanup } from "@/lib/scan-summary";
 import { useTheme } from "@/lib/theme";
 import { ToastApiBinding, toast } from "@/lib/toast";
@@ -28,8 +34,16 @@ export function App() {
   const [actionErrorBanner, setActionErrorBanner] = useState<string | null>(null);
   const [createConceptOpen, setCreateConceptOpen] = useState(false);
   const [registerDocumentOpen, setRegisterDocumentOpen] = useState(false);
+  const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
   const [activeConceptTitle, setActiveConceptTitle] = useState<string>("");
   const [activeDocumentPath, setActiveDocumentPath] = useState<string>("");
+
+  // ⌘K / Ctrl+K opens the floating aggregated search from any view (AC-R5-03).
+  useGlobalSearchHotkey(useCallback(() => setGlobalSearchOpen(true), []));
+
+  // Origin memory for `← 返回上一页` (AC-R5-04): the last non-detail route,
+  // so back navigation restores the original list filters / document / focused graph.
+  const originRoute = useOriginRoute(route);
 
   const statusQuery = useQuery({
     queryKey: queryKeys.systemStatus,
@@ -172,6 +186,15 @@ export function App() {
       case "concepts":
         return (
           <ConceptsOverview
+            initialFilters={{ status: route.status, tag: route.tag, q: route.q }}
+            onFiltersChange={(filters) =>
+              navigate({
+                view: "concepts",
+                status: filters.status,
+                tag: filters.tag || undefined,
+                q: filters.q.trim() || undefined,
+              })
+            }
             onOpenCertified={(conceptId) => {
               setActiveConceptTitle("");
               navigate({ view: "concept-detail", conceptId });
@@ -192,7 +215,8 @@ export function App() {
               setActiveConceptTitle("");
               navigate({ view: "concept-detail", conceptId });
             }}
-            onRejected={() => navigate({ view: "concepts" })}
+            onRejected={() => navigate(originRoute)}
+            onBackToOrigin={() => navigate(originRoute)}
             onOpenDocument={(documentId) => {
               setActiveDocumentPath("");
               navigate({ view: "document-detail", documentId });
@@ -215,7 +239,7 @@ export function App() {
               navigate({ view: "document-detail", documentId });
             }}
             onOpenInGraph={(conceptId) => navigate({ view: "graph", centerId: conceptId })}
-            onBackToList={() => navigate({ view: "concepts" })}
+            onBackToOrigin={() => navigate(originRoute)}
             onTitleResolved={setActiveConceptTitle}
           />
         );
@@ -280,9 +304,7 @@ export function App() {
             libraryName={libraryName || undefined}
             breadcrumbs={breadcrumbs}
             onBrandClick={() => navigate({ view: "concepts" })}
-            onOpenGlobalSearch={() => {
-              // The floating ⌘K aggregated search Modal ships in a later milestone (M4 scope: trigger only).
-            }}
+            onOpenGlobalSearch={() => setGlobalSearchOpen(true)}
             onScanLibrary={() => scanMutation.mutate()}
             onRebuildIndex={() => rebuildMutation.mutate()}
             isScanning={scanMutation.isPending}
@@ -335,6 +357,12 @@ export function App() {
               setActiveDocumentPath("");
               navigate({ view: "document-detail", documentId });
             }}
+          />
+
+          <GlobalSearchModal
+            open={globalSearchOpen}
+            onClose={() => setGlobalSearchOpen(false)}
+            onNavigate={navigate}
           />
         </Layout>
       </AntApp>

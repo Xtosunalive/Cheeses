@@ -12,6 +12,10 @@ export interface ConceptsOverviewProps {
   onOpenCertified: (conceptId: string) => void;
   onOpenPending: (pendingKey: string) => void;
   onOpenCreateConcept: () => void;
+  /** Initial list filters restored from the hash query (AC-R5-04 origin memory). */
+  initialFilters?: { status?: ConceptStatusFilter; tag?: string; q?: string };
+  /** Writes filter changes back so they persist in the hash query. */
+  onFiltersChange?: (filters: { status: ConceptStatusFilter; tag: string; q: string }) => void;
 }
 
 const STATUS_TABS: ReadonlyArray<{
@@ -211,11 +215,43 @@ export function ConceptsOverview({
   onOpenCertified,
   onOpenPending,
   onOpenCreateConcept,
+  initialFilters,
+  onFiltersChange,
 }: ConceptsOverviewProps) {
   const { token } = theme.useToken();
-  const [status, setStatus] = useState<ConceptStatusFilter>("all");
-  const [selectedTag, setSelectedTag] = useState("");
-  const [searchText, setSearchText] = useState("");
+  const [status, setStatus] = useState<ConceptStatusFilter>(initialFilters?.status ?? "all");
+  const [selectedTag, setSelectedTag] = useState(initialFilters?.tag ?? "");
+  const [searchText, setSearchText] = useState(initialFilters?.q ?? "");
+
+  const pushFilters = (next: {
+    status: ConceptStatusFilter;
+    tag: string;
+    q: string;
+  }) => {
+    onFiltersChange?.(next);
+  };
+
+  const changeStatus = (next: ConceptStatusFilter) => {
+    setStatus(next);
+    pushFilters({ status: next, tag: selectedTag, q: searchText });
+  };
+
+  const changeTag = (next: string) => {
+    setSelectedTag(next);
+    pushFilters({ status, tag: next, q: searchText });
+  };
+
+  const changeSearchText = (next: string) => {
+    setSearchText(next);
+    pushFilters({ status, tag: selectedTag, q: next });
+  };
+
+  const resetFilters = () => {
+    setStatus("all");
+    setSelectedTag("");
+    setSearchText("");
+    pushFilters({ status: "all", tag: "", q: "" });
+  };
 
   const queryParams = {
     status,
@@ -250,7 +286,7 @@ export function ConceptsOverview({
             <div className="min-w-[220px] flex-1">
               <Input
                 value={searchText}
-                onChange={(e) => setSearchText(e.target.value)}
+                onChange={(e) => changeSearchText(e.target.value)}
                 placeholder="搜索概念或别名"
                 prefix={
                   <SearchOutlined style={{ color: token.colorTextTertiary }} aria-hidden="true" />
@@ -262,7 +298,7 @@ export function ConceptsOverview({
 
             <Select<string>
               value={selectedTag}
-              onChange={(val) => setSelectedTag(val ?? "")}
+              onChange={(val) => changeTag(val ?? "")}
               className="w-[168px]"
               placeholder="全部标签"
               options={[
@@ -289,7 +325,7 @@ export function ConceptsOverview({
           <Tabs
             size="small"
             activeKey={status}
-            onChange={(key) => setStatus(key as ConceptStatusFilter)}
+            onChange={(key) => changeStatus(key as ConceptStatusFilter)}
             tabBarStyle={{ marginBottom: 0 }}
             items={STATUS_TABS.map((tab) => ({
               key: tab.key,
@@ -318,14 +354,7 @@ export function ConceptsOverview({
             <Card className="py-8">
               <Empty description="没有符合当前筛选条件的概念">
                 {status !== "all" || selectedTag || searchText ? (
-                  <Button
-                    size="small"
-                    onClick={() => {
-                      setStatus("all");
-                      setSelectedTag("");
-                      setSearchText("");
-                    }}
-                  >
+                  <Button size="small" onClick={resetFilters}>
                     重置筛选
                   </Button>
                 ) : null}

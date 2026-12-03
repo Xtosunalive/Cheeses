@@ -1,0 +1,237 @@
+import { DeleteOutlined, PlusOutlined } from "@ant-design/icons";
+import { MAX_KEY_POINTS, MAX_SUMMARY_LENGTH } from "@cheeses/shared";
+import { AutoComplete, Button, Card, Form, Input, Select, theme } from "antd";
+import type { FormInstance } from "antd";
+import { useMutedStyle } from "./conceptFieldShared";
+
+export interface ConceptEditFormValues {
+  name: string;
+  summary: string;
+  keyPoints: string[];
+  aliases: string[];
+  tags: string[];
+  propertyRows: { key: string; value: string }[];
+}
+
+export function conceptEditFormValuesToRows(
+  rows: ConceptEditFormValues["propertyRows"] | undefined,
+): { id: string; key: string; value: string }[] {
+  return (rows ?? []).map((row, index) => ({
+    id: `prop-edit-${index}`,
+    key: row?.key ?? "",
+    value: row?.value ?? "",
+  }));
+}
+
+export interface ConceptDetailEditFormProps {
+  form: FormInstance<ConceptEditFormValues>;
+  knownPropertyKeys: string[];
+  disabled?: boolean;
+  onValuesChange: () => void;
+}
+
+/**
+ * Edit-mode AntD Form of the concept detail page (ADR-037). Field-level errors are
+ * intentionally delegated to `validateAndBuildConceptInput` at save time so the
+ * validation truth stays in `conceptFormLogic.ts` (single source, no double rules).
+ */
+export function ConceptDetailEditForm({
+  form,
+  knownPropertyKeys,
+  disabled = false,
+  onValuesChange,
+}: ConceptDetailEditFormProps) {
+  const { token } = theme.useToken();
+  const mutedStyle = useMutedStyle();
+
+  return (
+    <Form form={form} layout="vertical" onValuesChange={onValuesChange} disabled={disabled}>
+      <Card size="small" title="名称与简介">
+        <Form.Item label="概念名" name="name" required style={{ marginBottom: 16 }}>
+          <Input placeholder="概念名" data-testid="edit-name-input" />
+        </Form.Item>
+        <Form.Item
+          label="简介"
+          name="summary"
+          required
+          extra={
+            <span className="t-12" style={mutedStyle}>
+              用一句话说明该概念的定义、核心机制或适用场景
+            </span>
+          }
+          style={{ marginBottom: 0 }}
+        >
+          <Input.TextArea
+            rows={2}
+            showCount
+            maxLength={MAX_SUMMARY_LENGTH}
+            placeholder="用一句话说明该概念的定义、核心机制或适用场景"
+            data-testid="edit-summary-input"
+          />
+        </Form.Item>
+      </Card>
+
+      <Card
+        size="small"
+        title={
+          <span>
+            核心要点
+            <span className="t-12 ml-2 font-normal tabular-nums" style={mutedStyle}>
+              （1–{MAX_KEY_POINTS} 条）
+            </span>
+          </span>
+        }
+      >
+        <Form.List name="keyPoints">
+          {(fields, { add, remove }) => (
+            <div className="space-y-2">
+              {fields.map((field) => (
+                <div key={field.key} className="flex items-center gap-2">
+                  <span
+                    className="t-12 w-5 shrink-0 text-right tabular-nums"
+                    style={mutedStyle}
+                    aria-hidden="true"
+                  >
+                    {field.name + 1}.
+                  </span>
+                  <Form.Item
+                    name={field.name}
+                    className="min-w-0 flex-1"
+                    style={{ marginBottom: 0 }}
+                  >
+                    <Input
+                      placeholder="输入一条简明的核心结论或实践要点"
+                      data-testid={`edit-keypoint-input-${field.name}`}
+                    />
+                  </Form.Item>
+                  <Button
+                    type="text"
+                    size="small"
+                    icon={<DeleteOutlined />}
+                    disabled={fields.length <= 1}
+                    onClick={() => remove(field.name)}
+                    aria-label={`删除第 ${field.name + 1} 条要点`}
+                    data-testid={`btn-remove-edit-keypoint-${field.name}`}
+                  />
+                </div>
+              ))}
+              <Button
+                size="small"
+                icon={<PlusOutlined />}
+                disabled={fields.length >= MAX_KEY_POINTS}
+                onClick={() => add("")}
+                data-testid="btn-add-edit-keypoint"
+              >
+                要点
+              </Button>
+            </div>
+          )}
+        </Form.List>
+      </Card>
+
+      <Card size="small" title="别名与标签">
+        <Form.Item
+          label="别名"
+          name="aliases"
+          extra={
+            <span className="t-12" style={mutedStyle}>
+              直接输入新别名即可，草稿词保存时自动纳管
+            </span>
+          }
+        >
+          <Select
+            mode="tags"
+            open={false}
+            tokenSeparators={[","]}
+            placeholder="输入别名后回车"
+            data-testid="edit-alias-select"
+          />
+        </Form.Item>
+        <Form.Item
+          label="标签"
+          name="tags"
+          extra={
+            <span className="t-12" style={mutedStyle}>
+              未登记的草稿标签会在保存时自动纳管进标签色板
+            </span>
+          }
+          style={{ marginBottom: 0 }}
+        >
+          <Select
+            mode="tags"
+            open={false}
+            tokenSeparators={[","]}
+            placeholder="输入标签后回车"
+            data-testid="edit-tag-select"
+          />
+        </Form.Item>
+      </Card>
+
+      <Card
+        size="small"
+        title={
+          <span>
+            自由属性
+            <span className="t-12 ml-2 font-normal" style={mutedStyle}>
+              （选填，属性名唯一）
+            </span>
+          </span>
+        }
+      >
+        <Form.List name="propertyRows">
+          {(fields, { add, remove }) => (
+            <div className="space-y-2">
+              {fields.length === 0 ? (
+                <div
+                  className="t-12 rounded-[6px] px-3 py-2.5"
+                  style={{
+                    color: token.colorTextTertiary,
+                    background: token.colorFillQuaternary,
+                    border: `1px solid ${token.colorBorderSecondary}`,
+                  }}
+                  data-testid="edit-property-empty"
+                >
+                  暂无自由属性，示例：通信协议 = TCP
+                </div>
+              ) : null}
+              {fields.map((field) => (
+                <div key={field.key} className="grid grid-cols-[1fr_1.4fr_auto] items-center gap-2">
+                  <Form.Item name={[field.name, "key"]} noStyle>
+                    <AutoComplete
+                      options={knownPropertyKeys.map((key) => ({ value: key }))}
+                      filterOption
+                      placeholder="属性名，如：通信协议"
+                      data-testid={`edit-property-key-${field.name}`}
+                    />
+                  </Form.Item>
+                  <Form.Item name={[field.name, "value"]} noStyle>
+                    <Input
+                      placeholder="属性值，如：TCP"
+                      data-testid={`edit-property-value-${field.name}`}
+                    />
+                  </Form.Item>
+                  <Button
+                    type="text"
+                    size="small"
+                    icon={<DeleteOutlined />}
+                    onClick={() => remove(field.name)}
+                    aria-label="删除属性"
+                    data-testid={`btn-remove-edit-property-${field.name}`}
+                  />
+                </div>
+              ))}
+              <Button
+                size="small"
+                icon={<PlusOutlined />}
+                onClick={() => add({ key: "", value: "" })}
+                data-testid="btn-add-edit-property"
+              >
+                添加属性
+              </Button>
+            </div>
+          )}
+        </Form.List>
+      </Card>
+    </Form>
+  );
+}

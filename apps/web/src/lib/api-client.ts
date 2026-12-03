@@ -3,6 +3,7 @@ import {
   type AcknowledgeDocumentResponse,
   ApiErrorEnvelopeSchema,
   type ConceptDetailResponse,
+  type ConceptWakeupResponse,
   type ConceptWriteResponse,
   type ConfirmConceptRequest,
   type CreateConceptRequest,
@@ -24,6 +25,7 @@ import {
   type RejectConceptResponse,
   type RelationType,
   type ScanLibraryResponse,
+  type SearchResponse,
   type SystemStatusResponse,
   type UpdateConceptRequest,
   apiPathHelpers,
@@ -142,6 +144,17 @@ export const apiClient = {
     return requestJson<PendingConceptDetailResponse>(
       apiPathHelpers.conceptPendingByKey(pendingKey),
     );
+  },
+
+  /** Global floating ⌘K aggregate search (GET /api/search, FTS5 read model). */
+  search(q: string, limit = 20, init?: RequestInit): Promise<SearchResponse> {
+    const url = withQuery(API_PATHS.SEARCH, { q, limit: String(limit) });
+    return requestJson<SearchResponse>(url, init);
+  },
+
+  /** FTS5 reverse wakeup suggestions of unlinked historical fragments (read-only). */
+  wakeup(id: string, init?: RequestInit): Promise<ConceptWakeupResponse> {
+    return requestJson<ConceptWakeupResponse>(apiPathHelpers.conceptWakeupById(id), init);
   },
 
   createConcept(payload: CreateConceptRequest): Promise<ConceptWriteResponse> {
