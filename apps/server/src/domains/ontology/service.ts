@@ -22,7 +22,7 @@ import {
   normalizeTerm,
 } from "@cheeses/shared";
 import type { CommandService } from "../../core/command.js";
-import type { ReadModelStore } from "../../core/memory-store.js";
+import type { ReadModelStore } from "../../core/read-model.js";
 
 export class OntologyService {
   private readonly store: ReadModelStore;

@@ -1,0 +1,133 @@
+import type {
+  Concept,
+  ConceptProperties,
+  Evidence,
+  PendingConcept,
+  SourceDocument,
+} from "@cheeses/shared";
+import { normalizeTerm } from "@cheeses/shared";
+import type { RuntimeConcept, RuntimeDocument, RuntimeRelation } from "./read-model.js";
+import { segmentTextForFts } from "./sqlite-fts.js";
+import { documentsTable, pendingConceptsTable, relationsTable } from "./sqlite-schema.js";
+
+/**
+ * Mapping between runtime projections (hot in-process mirror of the truth) and the
+ * `.cheeses/index.sqlite` derived rows (contract 06 §五). M5/M6-only columns
+ * (`source_root` beyond "default", `mount_status`, `excluded_by_blacklist`,
+ * `replaced_by`, `source_tags_json`) are written with their contract defaults.
+ */
+
+export function parentDirPath(relativePath: string): string {
+  const idx = relativePath.lastIndexOf("/");
+  return idx === -1 ? "" : relativePath.slice(0, idx);
+}
+
+export function documentRowValues(doc: RuntimeDocument) {
+  const d: SourceDocument = doc.document;
+  return {
+    id: d.id,
+    sourceRoot: "default",
+    relativePath: d.relative_path,
+    dirPath: parentDirPath(d.relative_path),
+    title: d.title,
+    contentHash: d.content_hash,
+    acknowledgedHash: d.acknowledged_hash,
+    syncStatus: d.status,
+    mountStatus: "mounted",
+    excludedByBlacklist: 0,
+    sourceTagsJson: "[]",
+    wikilinksJson: JSON.stringify(doc.wikilinks),
+    lastScannedAt: d.last_scanned_at ?? d.acknowledged_at,
+  };
+}
+
+export function conceptRowValues(record: RuntimeConcept) {
+  const c: Concept = record.concept;
+  return {
+    id: c.id,
+    name: c.name,
+    normalizedName: normalizeTerm(c.name),
+    summary: c.summary,
+    keyPointsJson: JSON.stringify(c.key_points),
+    aliasesJson: JSON.stringify(c.aliases),
+    tagsJson: JSON.stringify(c.tags),
+    domainIdsJson: JSON.stringify(c.domain_ids),
+    propertiesJson: JSON.stringify(c.properties),
+    certification: c.certification,
+    lifecycle: c.lifecycle,
+    replacedBy: null,
+    formatStatus: c.format_status,
+    formatErrorJson: record.format_error ? JSON.stringify(record.format_error) : null,
+    notePath: c.note_path,
+    fileSha256: record.file_sha256,
+    ontologyVersion: c.ontology_version,
+    freeBodyReadonly: record.free_body_markdown,
+  };
+}
+
+export function conceptChildRows(record: RuntimeConcept) {
+  const c = record.concept;
+  const domainRows = c.domain_ids.map((domainId) => ({ conceptId: c.id, domainId }));
+  const propertyRows = Object.entries(c.properties as ConceptProperties).map(([key, value]) => ({
+    conceptId: c.id,
+    propKey: key,
+    propValue: String(value),
+  }));
+  const evidenceRows = c.evidence.map((ev: Evidence) => ({
+    conceptId: c.id,
+    documentId: ev.document_id,
+    sourceRoot: "default",
+    relativePath: ev.relative_path,
+    dirPath: parentDirPath(ev.relative_path),
+    locator: ev.locator,
+    excerpt: ev.excerpt,
+    contentHash: ev.content_hash,
+  }));
+  return { domainRows, propertyRows, evidenceRows };
+}
+
+/**
+ * FTS content values for one concept. CJK runs are per-character segmented at write
+ * time (contract tokenizer `unicode61` cannot split CJK); raw originals are never lost
+ * because the authoritative fields live in `concepts` and the hot runtime mirror.
+ */
+export function conceptFtsValues(record: RuntimeConcept) {
+  const c = record.concept;
+  const propertiesText = Object.entries(c.properties as ConceptProperties)
+    .map(([key, value]) => `${key}:${String(value)}`)
+    .join(" ");
+  return {
+    conceptId: c.id,
+    name: segmentTextForFts(c.name),
+    aliasesText: segmentTextForFts(c.aliases.join(" ")),
+    summary: segmentTextForFts(c.summary),
+    keyPointsText: segmentTextForFts(c.key_points.join(" ")),
+    tagsText: segmentTextForFts(c.tags.join(" ")),
+    propertiesText: segmentTextForFts(propertiesText),
+  };
+}
+
+export function pendingRowValues(item: PendingConcept, discoveredAt: string) {
+  return {
+    pendingKey: item.pending_key,
+    name: item.name,
+    normalizedName: normalizeTerm(item.name),
+    evidenceJson: JSON.stringify(item.evidence),
+    discoveredAt,
+  };
+}
+
+export function relationRowValues(rel: RuntimeRelation) {
+  const r = rel;
+  return {
+    id: r.id,
+    sourceId: r.source_id,
+    targetId: r.target_id,
+    relationType: r.relation_type,
+    rationale: r.rationale,
+    evidenceJson: JSON.stringify(r.evidence),
+    lifecycle: r.lifecycle,
+    ontologyVersion: r.ontology_version ?? 1,
+    createdAt: r.created_at ?? new Date(0).toISOString(),
+  };
+}

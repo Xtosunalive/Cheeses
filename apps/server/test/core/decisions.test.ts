@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { createTempVault } from "../../../../vitest.setup.js";
 import { CommandService } from "../../src/core/command.js";
-import { loadDecisionsFile } from "../../src/core/loader.js";
-import { MemoryReadModelStore } from "../../src/core/memory-store.js";
+import { loadDecisionsFile } from "../../src/core/loader-truth.js";
 import {
   buildRejectionDecision,
   conceptFingerprint,
   isRejectedConcept,
   normalizeTerm,
 } from "../../src/core/normalize.js";
+import { SqliteFtsReadModelStore } from "../../src/core/sqlite-store.js";
 
 describe("core/normalize & decisions.yaml suppression", () => {
   it("normalizes case, surrounding/internal spaces, and full-width/half-width characters to the same fingerprint", () => {
@@ -44,7 +44,7 @@ describe("core/normalize & decisions.yaml suppression", () => {
 
   it("persists rejection fingerprint to decisions.yaml without bumping ontology_version and survives rebuildIndex", async () => {
     const vault = createTempVault();
-    const store = new MemoryReadModelStore(vault.realDir);
+    const store = new SqliteFtsReadModelStore(vault.realDir);
     const command = new CommandService(vault.realDir, store);
     await command.rebuildIndex();
 

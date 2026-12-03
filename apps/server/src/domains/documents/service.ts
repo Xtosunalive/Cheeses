@@ -27,8 +27,8 @@ import {
 } from "../../boot/sandbox.js";
 import { splitMarkdownFrontmatter } from "../../core/block-patcher.js";
 import type { CommandService, SourceDocumentBatchUpsert } from "../../core/command.js";
-import { loadSourcesFile, sha256Hex } from "../../core/loader.js";
-import type { ReadModelStore, RuntimeDocument } from "../../core/memory-store.js";
+import { loadSourcesFile, sha256Hex } from "../../core/loader-truth.js";
+import type { ReadModelStore, RuntimeDocument } from "../../core/read-model.js";
 import type { DiscovererPort } from "../discovery/types.js";
 import { extractSourceTags } from "./source-tags.js";
 

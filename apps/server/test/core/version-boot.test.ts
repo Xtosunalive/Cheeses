@@ -7,8 +7,8 @@ import { describe, expect, it } from "vitest";
 import { createTempVault } from "../../../../vitest.setup.js";
 import { loadServerConfig } from "../../src/boot/config.js";
 import { CommandService } from "../../src/core/command.js";
-import { loadOntologyFile, loadRelationsFile, sha256Hex } from "../../src/core/loader.js";
-import { MemoryReadModelStore } from "../../src/core/memory-store.js";
+import { loadOntologyFile, loadRelationsFile, sha256Hex } from "../../src/core/loader-truth.js";
+import { SqliteFtsReadModelStore } from "../../src/core/sqlite-store.js";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
 const SERVER_ENTRY = path.resolve(REPO_ROOT, "apps/server/src/index.ts");
@@ -61,7 +61,7 @@ async function spawnServerExpectExit(
 describe("SPEC version-boot.test.ts (ontology_version rules, power-loss max self-healing, fail-closed boot)", () => {
   it("increments ontology_version ONLY on the 4 knowledge mutations and NOT on register/acknowledge/reject/removeMissing/rebuild", async () => {
     const vault = createTempVault();
-    const store = new MemoryReadModelStore(vault.realDir);
+    const store = new SqliteFtsReadModelStore(vault.realDir);
     const command = new CommandService(vault.realDir, store);
     await command.rebuildIndex();
     expect(store.getMeta().currentOntologyVersion).toBe(1);
@@ -177,7 +177,7 @@ describe("SPEC version-boot.test.ts (ontology_version rules, power-loss max self
 
   it("self-heals ontology_version to max(ontology.yaml, relations.yaml, concepts/*.md) after simulated power loss", async () => {
     const vault = createTempVault();
-    const store = new MemoryReadModelStore(vault.realDir);
+    const store = new SqliteFtsReadModelStore(vault.realDir);
     const command = new CommandService(vault.realDir, store);
     await command.rebuildIndex();
 

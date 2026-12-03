@@ -15,15 +15,18 @@
     "typecheck": "pnpm -r typecheck",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
+    "check:deadcode": "knip",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "tsx tests/e2e/api-e2e.ts && playwright test --config tests/e2e/playwright.config.ts"
+    "test:e2e": "tsx tests/e2e/api-e2e.ts && playwright test --config tests/e2e/playwright.config.ts",
+    "verify": "pnpm lint && pnpm typecheck && pnpm check:deadcode && pnpm test && pnpm build"
   },
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",
     "@playwright/test": "^1.51.0",
     "@types/node": "^22.13.0",
     "concurrently": "^9.1.2",
+    "knip": "^6.50.0",
     "tsx": "^4.19.3",
     "typescript": "^5.8.2",
     "vitest": "^3.0.9"

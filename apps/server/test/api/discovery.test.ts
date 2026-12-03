@@ -6,7 +6,7 @@ import {
   normalizeTerm,
 } from "@cheeses/shared";
 import { describe, expect, it } from "vitest";
-import { sha256Hex } from "../../src/core/loader.js";
+import { sha256Hex } from "../../src/core/loader-truth.js";
 import { buildRejectionDecision } from "../../src/core/normalize.js";
 import { RemarkWikilinkDiscoverer } from "../../src/domains/discovery/remark-wikilink-discoverer.js";
 

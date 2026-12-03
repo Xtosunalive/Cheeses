@@ -1,0 +1,141 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import {
+  CheesesError,
+  DEFAULT_DOMAIN_DESCRIPTION,
+  DEFAULT_DOMAIN_ID,
+  DEFAULT_DOMAIN_NAME,
+  DEFAULT_RELATION_TYPE_DEFS,
+  type DecisionsFile,
+  DecisionsFileSchema,
+  type OntologyFile,
+  OntologyFileSchema,
+  type RelationsFile,
+  RelationsFileSchema,
+  SPEC_VERSION,
+  type SourcesFile,
+  SourcesFileSchema,
+} from "@cheeses/shared";
+import type { z } from "zod";
+import { assertPathInSandbox } from "../boot/sandbox.js";
+import { parseStrictYaml } from "./loader-yaml.js";
+
+export function sha256Hex(content: string | Buffer): string {
+  return `sha256:${crypto.createHash("sha256").update(content).digest("hex")}`;
+}
+
+export function createDefaultOntologyFile(): OntologyFile {
+  return {
+    spec_version: SPEC_VERSION,
+    ontology_version: 1,
+    domains: [
+      {
+        id: DEFAULT_DOMAIN_ID,
+        name: DEFAULT_DOMAIN_NAME,
+        description: DEFAULT_DOMAIN_DESCRIPTION,
+        ai_accessible: false,
+      },
+    ],
+    rules: [],
+    relation_types: DEFAULT_RELATION_TYPE_DEFS.map((d) => ({ ...d })),
+  };
+}
+
+function createDefaultRelationsFile(): RelationsFile {
+  return {
+    spec_version: SPEC_VERSION,
+    ontology_version: 1,
+    relations: [],
+  };
+}
+
+function createDefaultSourcesFile(): SourcesFile {
+  return {
+    spec_version: SPEC_VERSION,
+    documents: [],
+  };
+}
+
+export function createDefaultDecisionsFile(): DecisionsFile {
+  return {
+    spec_version: SPEC_VERSION,
+    decisions: [],
+  };
+}
+
+function loadOptionalTruthYaml<T>(
+  libraryRealDir: string,
+  relPath: string,
+  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
+  defaultFactory: () => T,
+): { file: T; exists: boolean } {
+  const absPath = assertPathInSandbox(libraryRealDir, relPath);
+  if (!fs.existsSync(absPath)) {
+    return { file: defaultFactory(), exists: false };
+  }
+
+  const rawText = fs.readFileSync(absPath, "utf8");
+  const result = parseStrictYaml(rawText, schema, relPath, 0);
+  if (!result.ok) {
+    throw new CheesesError(
+      422,
+      result.code,
+      `加载真身文件 ${relPath} 失败：${result.error.message}`,
+      {
+        details: [
+          {
+            file: result.error.file,
+            line: result.error.line,
+            column: result.error.column,
+            field: result.error.field,
+            message: result.error.message,
+          },
+        ],
+        remediation: `请检查并修复 ${relPath} 中的格式错误后重试。`,
+      },
+    );
+  }
+  return { file: result.data, exists: true };
+}
+
+export function loadOntologyFile(libraryRealDir: string): { file: OntologyFile; exists: boolean } {
+  return loadOptionalTruthYaml(
+    libraryRealDir,
+    "ontology/ontology.yaml",
+    OntologyFileSchema,
+    createDefaultOntologyFile,
+  );
+}
+
+export function loadRelationsFile(libraryRealDir: string): {
+  file: RelationsFile;
+  exists: boolean;
+} {
+  return loadOptionalTruthYaml(
+    libraryRealDir,
+    "ontology/relations.yaml",
+    RelationsFileSchema,
+    createDefaultRelationsFile,
+  );
+}
+
+export function loadSourcesFile(libraryRealDir: string): { file: SourcesFile; exists: boolean } {
+  return loadOptionalTruthYaml(
+    libraryRealDir,
+    "ontology/sources.yaml",
+    SourcesFileSchema,
+    createDefaultSourcesFile,
+  );
+}
+
+export function loadDecisionsFile(libraryRealDir: string): {
+  file: DecisionsFile;
+  exists: boolean;
+} {
+  return loadOptionalTruthYaml(
+    libraryRealDir,
+    "ontology/decisions.yaml",
+    DecisionsFileSchema,
+    createDefaultDecisionsFile,
+  );
+}

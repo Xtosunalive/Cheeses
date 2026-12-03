@@ -1,3 +1,7 @@
 packages:
   - "packages/*"
   - "apps/*"
+# pnpm 10 blocks lifecycle scripts by default; better-sqlite3 is a native module whose
+# prebuild install script MUST run or the driver crashes at first `require` (contract 06 §五).
+onlyBuiltDependencies:
+  - better-sqlite3

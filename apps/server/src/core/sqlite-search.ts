@@ -1,0 +1,231 @@
+import {
+  CheesesError,
+  type ConceptWakeupResponse,
+  type PendingConcept,
+  type SearchConceptHit,
+  type SearchDocumentHit,
+  type SearchQuery,
+  type SearchResponse,
+  type WakeupSuggestion,
+  normalizeTerm,
+} from "@cheeses/shared";
+import type { RuntimeConcept, RuntimeDocument } from "./read-model.js";
+import type { SqliteIndexEngine } from "./sqlite-engine.js";
+import { buildFtsMatchExpression, locateInOriginalText, tokenizeQuery } from "./sqlite-fts.js";
+
+/**
+ * ⌘K aggregate search (contract 07 §2.2) and FTS5 reverse wakeup (AC-R4-05), both
+ * read-only over the derived index. FTS5 only RECALLS candidate ids; snippets, excerpts
+ * and `L{n}` locators are always recomputed from the ORIGINAL text/fields by line scan —
+ * never from the segmented FTS content columns.
+ */
+
+const WAKEUP_MAX_SUGGESTIONS = 10;
+const WAKEUP_FTS_RECALL_LIMIT = 50;
+
+/** Minimal read surface the search/wakeup algorithms need from the store. */
+export interface SearchableStore {
+  readonly documentsById: Map<string, RuntimeDocument>;
+  readonly conceptsById: Map<string, RuntimeConcept>;
+  readonly pendingConcepts: Map<string, PendingConcept>;
+}
+
+function conceptHitFromRecord(record: RuntimeConcept, rawQuery: string): SearchConceptHit {
+  const c = record.concept;
+  const q = rawQuery.trim().toLowerCase();
+  const contains = (value: string): boolean => value.toLowerCase().includes(q);
+
+  let matchField: SearchConceptHit["match_field"] = "name";
+  let snippet = c.name;
+  if (contains(c.name)) {
+    matchField = "name";
+    snippet = c.name;
+  } else if (c.aliases.some(contains)) {
+    matchField = "alias";
+    snippet = c.aliases.find(contains) ?? c.name;
+  } else if (contains(c.summary)) {
+    matchField = "summary";
+    snippet = c.summary;
+  } else if (c.key_points.some(contains)) {
+    matchField = "key_points";
+    snippet = c.key_points.find(contains) ?? c.name;
+  } else if (c.tags.some(contains)) {
+    matchField = "tag";
+    snippet = c.tags.find(contains) ?? c.name;
+  } else {
+    const hitEntry = Object.entries(c.properties).find(
+      ([key, value]) => contains(key) || contains(String(value)),
+    );
+    if (hitEntry) {
+      matchField = "property";
+      snippet = `${hitEntry[0]}: ${String(hitEntry[1])}`;
+    }
+  }
+
+  return {
+    id: c.id,
+    name: c.name,
+    aliases: c.aliases,
+    certification: c.certification,
+    summary: c.summary,
+    snippet,
+    match_field: matchField,
+    note_path: c.note_path,
+  };
+}
+
+export function searchReadModel(
+  source: SearchableStore,
+  engine: SqliteIndexEngine,
+  query: SearchQuery,
+): SearchResponse {
+  const matchExpr = buildFtsMatchExpression(query.q);
+  if (!matchExpr) {
+    return { concepts: [], documents: [] };
+  }
+  const tokens = tokenizeQuery(query.q);
+  const limit = query.limit;
+
+  // 1) Disk concepts via FTS5 recall (default invariant: lifecycle='active' only).
+  const concepts: SearchConceptHit[] = [];
+  const seenConceptIds = new Set<string>();
+  for (const conceptId of engine.matchConceptIds(matchExpr, limit)) {
+    if (concepts.length >= limit) {
+      break;
+    }
+    if (seenConceptIds.has(conceptId)) {
+      continue;
+    }
+    const record = source.conceptsById.get(conceptId);
+    if (!record || record.concept.lifecycle !== "active") {
+      continue;
+    }
+    seenConceptIds.add(conceptId);
+    concepts.push(conceptHitFromRecord(record, query.q));
+  }
+
+  // 2) Pending candidates (in-memory derived buffer) join by name; merged with disk hits.
+  const queryLower = query.q.trim().toLowerCase();
+  for (const pending of source.pendingConcepts.values()) {
+    if (concepts.length >= limit) {
+      break;
+    }
+    if (!pending.name.toLowerCase().includes(queryLower)) {
+      continue;
+    }
+    concepts.push({
+      id: pending.pending_key,
+      pending_key: pending.pending_key,
+      name: pending.name,
+      aliases: [],
+      certification: "pending",
+      summary: "",
+      snippet: pending.name,
+      match_field: "name",
+      note_path: "",
+    });
+  }
+
+  // 3) Documents via FTS5 recall (fts_documents only holds mounted & non-blacklisted rows).
+  const documents: SearchDocumentHit[] = [];
+  for (const row of engine.matchDocuments(matchExpr, limit)) {
+    if (documents.length >= limit) {
+      break;
+    }
+    const runtimeDoc = source.documentsById.get(row.document_id);
+    const originalText = runtimeDoc?.content_markdown ?? "";
+    const hit = originalText ? locateInOriginalText(originalText, query.q, tokens) : undefined;
+    documents.push({
+      id: row.document_id,
+      source_root: row.source_root,
+      relative_path: row.relative_path,
+      title: row.title,
+      snippet: hit?.snippet ?? runtimeDoc?.document.title ?? row.title,
+      ...(hit ? { locator: `L${hit.line}` } : {}),
+    });
+  }
+
+  return {
+    concepts: concepts.slice(0, limit),
+    documents: documents.slice(0, limit),
+  };
+}
+
+export function wakeupConcept(
+  source: SearchableStore,
+  engine: SqliteIndexEngine,
+  conceptId: string,
+): ConceptWakeupResponse {
+  const record = source.conceptsById.get(conceptId);
+  if (!record) {
+    throw new CheesesError(404, "NOT_FOUND", `未找到概念 "${conceptId}"。`, {
+      remediation: "请刷新概念列表后重试，或先确认该概念存在。",
+    });
+  }
+  const concept = record.concept;
+
+  // Exclude documents already bound via evidence[] ...
+  const boundDocumentIds = new Set(concept.evidence.map((ev) => ev.document_id));
+  // ... and documents whose wikilinks already point at the concept name/aliases.
+  // M4 deterministic approximation of 「未建双链」: a document linking [[name]] or an
+  // alias is treated as already associated and never suggested again (M6 adds the
+  // per-line evidence-level refinement).
+  const linkedTerms = new Set(
+    [concept.name, ...concept.aliases]
+      .map((term) => normalizeTerm(term))
+      .filter((term) => term.length > 0),
+  );
+
+  const suggestions: WakeupSuggestion[] = [];
+  const seenDocumentIds = new Set<string>();
+  const terms = [concept.name, ...concept.aliases].filter((term) => term.trim().length > 0);
+
+  for (const term of terms) {
+    if (suggestions.length >= WAKEUP_MAX_SUGGESTIONS) {
+      break;
+    }
+    const matchExpr = buildFtsMatchExpression(term);
+    if (!matchExpr) {
+      continue;
+    }
+    const tokens = tokenizeQuery(term);
+    for (const row of engine.matchDocuments(matchExpr, WAKEUP_FTS_RECALL_LIMIT)) {
+      if (suggestions.length >= WAKEUP_MAX_SUGGESTIONS) {
+        break;
+      }
+      if (seenDocumentIds.has(row.document_id) || boundDocumentIds.has(row.document_id)) {
+        continue;
+      }
+      const runtimeDoc = source.documentsById.get(row.document_id);
+      if (!runtimeDoc) {
+        continue;
+      }
+      const alreadyLinked = runtimeDoc.wikilinks.some((wl) =>
+        linkedTerms.has(normalizeTerm(wl.target)),
+      );
+      if (alreadyLinked) {
+        continue;
+      }
+      const markdown = runtimeDoc.content_markdown ?? "";
+      const hit = locateInOriginalText(markdown, term, tokens);
+      if (!hit) {
+        continue;
+      }
+      seenDocumentIds.add(row.document_id);
+      suggestions.push({
+        document_id: row.document_id,
+        source_root: row.source_root,
+        relative_path: row.relative_path,
+        title: row.title,
+        locator: `L${hit.line}`,
+        excerpt: hit.snippet,
+      });
+    }
+  }
+
+  return {
+    concept_id: concept.id,
+    name: concept.name,
+    suggestions,
+  };
+}

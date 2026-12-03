@@ -1,0 +1,272 @@
+import { index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
+
+/**
+ * `.cheeses/index.sqlite` derived read-model schema (contract 06 §五, sole authority).
+ * - Plain tables are mirrored by drizzle `sqlite-core` definitions below for typed queries;
+ *   the AUTHORITATIVE DDL lives in `SCHEMA_DDL_STATEMENTS` and matches the contract field by
+ *   field (including inline `UNIQUE(source_root, relative_path)` and every index column).
+ * - FTS5 virtual tables cannot be expressed by drizzle and are created via the raw DDL too.
+ * - Every table is a non-authoritative derived cache: startup validates `PRAGMA quick_check`
+ *   and `schema_meta.schema_version`, and any anomaly rebuilds from the YAML/Markdown truth.
+ */
+
+export const SCHEMA_VERSION = "1";
+
+export const SCHEMA_META_KEYS = {
+  schemaVersion: "schema_version",
+  ontologyVersion: "ontology_version",
+  lastSyncedAt: "last_synced_at",
+} as const;
+
+// --- drizzle sqlite-core table definitions (typed query layer) ---
+
+export const schemaMeta = sqliteTable("schema_meta", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+});
+
+export const documentsTable = sqliteTable(
+  "documents",
+  {
+    id: text("id").primaryKey(),
+    sourceRoot: text("source_root").notNull().default("default"),
+    relativePath: text("relative_path").notNull(),
+    dirPath: text("dir_path").notNull(),
+    title: text("title").notNull(),
+    contentHash: text("content_hash"),
+    acknowledgedHash: text("acknowledged_hash").notNull(),
+    syncStatus: text("sync_status").notNull(),
+    mountStatus: text("mount_status").notNull(),
+    excludedByBlacklist: integer("excluded_by_blacklist").notNull().default(0),
+    sourceTagsJson: text("source_tags_json").notNull().default("[]"),
+    wikilinksJson: text("wikilinks_json").notNull().default("[]"),
+    lastScannedAt: text("last_scanned_at").notNull(),
+  },
+  (t) => [index("idx_documents_root_dir").on(t.sourceRoot, t.dirPath)],
+);
+
+export const conceptsTable = sqliteTable(
+  "concepts",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    normalizedName: text("normalized_name").notNull(),
+    summary: text("summary").notNull(),
+    keyPointsJson: text("key_points_json").notNull(),
+    aliasesJson: text("aliases_json").notNull(),
+    tagsJson: text("tags_json").notNull(),
+    domainIdsJson: text("domain_ids_json").notNull(),
+    propertiesJson: text("properties_json").notNull(),
+    certification: text("certification").notNull(),
+    lifecycle: text("lifecycle").notNull().default("active"),
+    replacedBy: text("replaced_by"),
+    formatStatus: text("format_status").notNull(),
+    formatErrorJson: text("format_error_json"),
+    notePath: text("note_path").notNull(),
+    fileSha256: text("file_sha256").notNull(),
+    ontologyVersion: integer("ontology_version").notNull(),
+    freeBodyReadonly: text("free_body_readonly").notNull().default(""),
+  },
+  (t) => [
+    index("idx_concepts_norm_name").on(t.normalizedName),
+    index("idx_concepts_lifecycle_cert").on(t.lifecycle, t.certification),
+  ],
+);
+
+export const conceptDomainsTable = sqliteTable(
+  "concept_domains",
+  {
+    conceptId: text("concept_id")
+      .notNull()
+      .references(() => conceptsTable.id, { onDelete: "cascade" }),
+    domainId: text("domain_id").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.conceptId, t.domainId] })],
+);
+
+export const conceptPropertiesTable = sqliteTable(
+  "concept_properties",
+  {
+    conceptId: text("concept_id")
+      .notNull()
+      .references(() => conceptsTable.id, { onDelete: "cascade" }),
+    propKey: text("prop_key").notNull(),
+    propValue: text("prop_value").notNull(),
+  },
+  (t) => [index("idx_concept_props_kv").on(t.propKey, t.propValue)],
+);
+
+export const conceptEvidenceTable = sqliteTable(
+  "concept_evidence",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    conceptId: text("concept_id")
+      .notNull()
+      .references(() => conceptsTable.id, { onDelete: "cascade" }),
+    documentId: text("document_id").notNull(),
+    sourceRoot: text("source_root").notNull().default("default"),
+    relativePath: text("relative_path").notNull(),
+    dirPath: text("dir_path").notNull(),
+    locator: text("locator").notNull(),
+    excerpt: text("excerpt").notNull(),
+    contentHash: text("content_hash").notNull(),
+  },
+  (t) => [
+    index("idx_evidence_doc_locator").on(t.documentId, t.locator),
+    index("idx_evidence_dir").on(t.sourceRoot, t.dirPath),
+  ],
+);
+
+export const relationsTable = sqliteTable(
+  "relations",
+  {
+    id: text("id").primaryKey(),
+    sourceId: text("source_id").notNull(),
+    targetId: text("target_id").notNull(),
+    relationType: text("relation_type").notNull(),
+    rationale: text("rationale").notNull(),
+    evidenceJson: text("evidence_json").notNull().default("[]"),
+    lifecycle: text("lifecycle").notNull().default("active"),
+    ontologyVersion: integer("ontology_version").notNull(),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [
+    index("idx_relations_source").on(t.sourceId),
+    index("idx_relations_target").on(t.targetId),
+  ],
+);
+
+export const pendingConceptsTable = sqliteTable("pending_concepts", {
+  pendingKey: text("pending_key").primaryKey(),
+  name: text("name").notNull(),
+  normalizedName: text("normalized_name").notNull(),
+  evidenceJson: text("evidence_json").notNull(),
+  discoveredAt: text("discovered_at").notNull(),
+});
+
+// --- Authoritative raw DDL (contract 06 §五, verbatim) ---
+
+export const SCHEMA_DDL_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS schema_meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+)`,
+  `CREATE TABLE IF NOT EXISTS documents (
+  id TEXT PRIMARY KEY,
+  source_root TEXT NOT NULL DEFAULT 'default',
+  relative_path TEXT NOT NULL,
+  dir_path TEXT NOT NULL,
+  title TEXT NOT NULL,
+  content_hash TEXT,
+  acknowledged_hash TEXT NOT NULL,
+  sync_status TEXT NOT NULL,
+  mount_status TEXT NOT NULL,
+  excluded_by_blacklist INTEGER NOT NULL DEFAULT 0,
+  source_tags_json TEXT NOT NULL DEFAULT '[]',
+  wikilinks_json TEXT NOT NULL DEFAULT '[]',
+  last_scanned_at TEXT NOT NULL,
+  UNIQUE(source_root, relative_path)
+)`,
+  "CREATE INDEX IF NOT EXISTS idx_documents_root_dir ON documents(source_root, dir_path)",
+  `CREATE TABLE IF NOT EXISTS concepts (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  normalized_name TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  key_points_json TEXT NOT NULL,
+  aliases_json TEXT NOT NULL,
+  tags_json TEXT NOT NULL,
+  domain_ids_json TEXT NOT NULL,
+  properties_json TEXT NOT NULL,
+  certification TEXT NOT NULL,
+  lifecycle TEXT NOT NULL DEFAULT 'active',
+  replaced_by TEXT,
+  format_status TEXT NOT NULL,
+  format_error_json TEXT,
+  note_path TEXT NOT NULL,
+  file_sha256 TEXT NOT NULL,
+  ontology_version INTEGER NOT NULL,
+  free_body_readonly TEXT NOT NULL DEFAULT ''
+)`,
+  "CREATE INDEX IF NOT EXISTS idx_concepts_norm_name ON concepts(normalized_name)",
+  "CREATE INDEX IF NOT EXISTS idx_concepts_lifecycle_cert ON concepts(lifecycle, certification)",
+  `CREATE TABLE IF NOT EXISTS concept_domains (
+  concept_id TEXT NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
+  domain_id TEXT NOT NULL,
+  PRIMARY KEY (concept_id, domain_id)
+)`,
+  `CREATE TABLE IF NOT EXISTS concept_properties (
+  concept_id TEXT NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
+  prop_key TEXT NOT NULL,
+  prop_value TEXT NOT NULL,
+  PRIMARY KEY (concept_id, prop_key)
+)`,
+  "CREATE INDEX IF NOT EXISTS idx_concept_props_kv ON concept_properties(prop_key, prop_value)",
+  `CREATE TABLE IF NOT EXISTS concept_evidence (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  concept_id TEXT NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
+  document_id TEXT NOT NULL,
+  source_root TEXT NOT NULL DEFAULT 'default',
+  relative_path TEXT NOT NULL,
+  dir_path TEXT NOT NULL,
+  locator TEXT NOT NULL,
+  excerpt TEXT NOT NULL,
+  content_hash TEXT NOT NULL
+)`,
+  "CREATE INDEX IF NOT EXISTS idx_evidence_doc_locator ON concept_evidence(document_id, locator)",
+  "CREATE INDEX IF NOT EXISTS idx_evidence_dir ON concept_evidence(source_root, dir_path)",
+  `CREATE TABLE IF NOT EXISTS relations (
+  id TEXT PRIMARY KEY,
+  source_id TEXT NOT NULL,
+  target_id TEXT NOT NULL,
+  relation_type TEXT NOT NULL,
+  rationale TEXT NOT NULL,
+  evidence_json TEXT NOT NULL DEFAULT '[]',
+  lifecycle TEXT NOT NULL DEFAULT 'active',
+  ontology_version INTEGER NOT NULL,
+  created_at TEXT NOT NULL
+)`,
+  "CREATE INDEX IF NOT EXISTS idx_relations_source ON relations(source_id)",
+  "CREATE INDEX IF NOT EXISTS idx_relations_target ON relations(target_id)",
+  `CREATE TABLE IF NOT EXISTS pending_concepts (
+  pending_key TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  normalized_name TEXT NOT NULL,
+  evidence_json TEXT NOT NULL,
+  discovered_at TEXT NOT NULL
+)`,
+  `CREATE VIRTUAL TABLE IF NOT EXISTS fts_concepts USING fts5(
+  concept_id UNINDEXED,
+  name,
+  aliases_text,
+  summary,
+  key_points_text,
+  tags_text,
+  properties_text,
+  tokenize = 'unicode61'
+)`,
+  `CREATE VIRTUAL TABLE IF NOT EXISTS fts_documents USING fts5(
+  document_id UNINDEXED,
+  source_root UNINDEXED,
+  relative_path,
+  title,
+  body_text,
+  tokenize = 'unicode61'
+)`,
+];
+
+export const FTS_DOCUMENTS_TABLE = "fts_documents";
+export const FTS_CONCEPTS_TABLE = "fts_concepts";
+
+/** Tables (including the two FTS5 virtual tables) fully cleared during a rebuild. */
+export const ALL_TABLES_FOR_REBUILD = [
+  "concept_domains",
+  "concept_properties",
+  "concept_evidence",
+  "concepts",
+  "documents",
+  "relations",
+  "pending_concepts",
+  FTS_CONCEPTS_TABLE,
+  FTS_DOCUMENTS_TABLE,
+] as const;

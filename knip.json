@@ -1,0 +1,30 @@
+{
+  "$schema": "./node_modules/knip/schema.json",
+  "ignoreExportsUsedInFile": true,
+  "ignoreIssues": {
+    "apps/server/src/domains/discovery/types.ts": ["types"],
+    "tests/e2e/fixtures.ts": ["exports"]
+  },
+  "workspaces": {
+    ".": {
+      "entry": ["tests/e2e/**/*.{ts,tsx}"]
+    },
+    "packages/shared": {
+      "entry": ["test/**/*.test.ts"]
+    },
+    "apps/server": {
+      "entry": ["test/**/*.test.ts"],
+      "ignore": [
+        "src/domains/discovery/index.ts",
+        "src/domains/documents/index.ts",
+        "src/domains/ontology/index.ts",
+        "src/domains/system/index.ts",
+        "src/routes/index.ts"
+      ]
+    },
+    "apps/web": {
+      "entry": ["src/App.tsx", "test/**/*.test.tsx"],
+      "ignoreDependencies": ["@testing-library/react", "@testing-library/user-event", "happy-dom"]
+    }
+  }
+}
