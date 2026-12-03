@@ -1,7 +1,8 @@
 import type { RebuildIndexResponse, SystemStatusResponse } from "@cheeses/shared";
 import type { CommandService } from "../../core/command.js";
 import type { ReadModelStore } from "../../core/read-model.js";
-import type { DocumentService } from "../documents/service.js";
+// Cross-domain consumption goes through the documents facade barrel (ARCHITECTURE §3.2).
+import type { DocumentService } from "../documents/index.js";
 
 export class SystemService {
   private readonly store: ReadModelStore;

@@ -1,1 +1,1 @@
-export * from "./service.js";
+export { SystemService } from "./service.js";

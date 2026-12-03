@@ -18,14 +18,7 @@
       "entry": ["test/**/*.test.ts"]
     },
     "apps/server": {
-      "entry": ["test/**/*.test.ts"],
-      "ignore": [
-        "src/domains/discovery/index.ts",
-        "src/domains/documents/index.ts",
-        "src/domains/ontology/index.ts",
-        "src/domains/system/index.ts",
-        "src/routes/index.ts"
-      ]
+      "entry": ["test/**/*.test.ts"]
     },
     "apps/web": {
       "entry": ["src/App.tsx", "test/**/*.test.tsx"],

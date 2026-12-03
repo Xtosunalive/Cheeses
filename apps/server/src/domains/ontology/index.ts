@@ -1,1 +1,1 @@
-export * from "./service.js";
+export { OntologyService } from "./service.js";

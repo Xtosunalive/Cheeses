@@ -11,16 +11,19 @@ import { ZodError } from "zod";
 import { CommandService } from "./core/command.js";
 import type { ReadModelStore } from "./core/read-model.js";
 import { SqliteFtsReadModelStore } from "./core/sqlite-store.js";
-import { RemarkWikilinkDiscoverer } from "./domains/discovery/remark-wikilink-discoverer.js";
-import type { DiscovererPort } from "./domains/discovery/types.js";
-import { DocumentService } from "./domains/documents/service.js";
-import { OntologyService } from "./domains/ontology/service.js";
-import { SystemService } from "./domains/system/service.js";
+// Composition root ONLY consumes domains through their index.ts facades
+// (ARCHITECTURE §3.2: every domain exposes its public surface via the barrel alone).
+import { type DiscovererPort, RemarkWikilinkDiscoverer } from "./domains/discovery/index.js";
+import { DocumentService } from "./domains/documents/index.js";
+import { OntologyService } from "./domains/ontology/index.js";
+import { SearchService } from "./domains/search/index.js";
+import { SystemService } from "./domains/system/index.js";
 import { createConceptRoutes } from "./routes/concepts.js";
 import { createDocumentRoutes } from "./routes/documents.js";
 import { createGraphRoutes } from "./routes/graph.js";
 import type { AppEnv } from "./routes/helpers.js";
 import { createRelationRoutes } from "./routes/relations.js";
+import { createSearchRoutes } from "./routes/search.js";
 import { createSystemRoutes } from "./routes/system.js";
 
 export interface CreateAppOptions {
@@ -36,6 +39,7 @@ export interface ServerServices {
   readonly documents: DocumentService;
   readonly ontology: OntologyService;
   readonly system: SystemService;
+  readonly search: SearchService;
 }
 
 function formatZodIssues(err: ZodError): ErrorDetail[] {
@@ -98,9 +102,10 @@ function buildHonoApp(services: ServerServices) {
   const app = base
     .route("/", createSystemRoutes(services.system, services.documents))
     .route("/", createDocumentRoutes(services.documents))
-    .route("/", createConceptRoutes(services.ontology))
+    .route("/", createConceptRoutes(services.ontology, services.search))
     .route("/", createRelationRoutes(services.ontology))
-    .route("/", createGraphRoutes(services.ontology));
+    .route("/", createGraphRoutes(services.ontology))
+    .route("/", createSearchRoutes(services.search));
 
   return app;
 }
@@ -113,6 +118,7 @@ export function createApp(options: CreateAppOptions) {
   const documents = new DocumentService(libraryRealDir, store, command, discoverer);
   const ontology = new OntologyService(store, command);
   const system = new SystemService(store, command, documents);
+  const search = new SearchService(store);
 
   const services: ServerServices = {
     store,
@@ -121,6 +127,7 @@ export function createApp(options: CreateAppOptions) {
     documents,
     ontology,
     system,
+    search,
   };
 
   const app = buildHonoApp(services);

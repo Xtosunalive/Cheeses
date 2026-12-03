@@ -66,11 +66,27 @@ export class OntologyService {
   }
 
   listConcepts(query?: ListConceptsQuery): ListConceptsResponse {
-    return this.store.listConcepts({
+    const response = this.store.listConcepts({
       status: query?.status,
       tag: query?.tag,
       q: query?.q,
     });
+
+    // known_property_keys: union of free-property keys across all valid concepts,
+    // deduplicated and sorted, for the AutoComplete property-name completion
+    // (contract 07 §2.2 / AC-R2-06). Pending candidates carry no properties.
+    const propertyKeySet = new Set<string>();
+    for (const record of this.store.conceptsById.values()) {
+      if (record.concept.format_status !== "valid") {
+        continue;
+      }
+      for (const key of Object.keys(record.concept.properties)) {
+        propertyKeySet.add(key);
+      }
+    }
+    const known_property_keys = [...propertyKeySet].sort((a, b) => a.localeCompare(b));
+
+    return { ...response, known_property_keys };
   }
 
   getConceptDetail(id: string): ConceptDetailResponse {

@@ -12,10 +12,9 @@ const ROUTES_DIR = path.resolve(import.meta.dirname, "../../src/routes");
  * 1. Route files MUST reference HTTP paths exclusively via the shared API_PATHS
  *    constants — raw "/api/..." string literals are forbidden (prevents route drift).
  * 2. The same method + path MUST NOT be mounted twice.
- * 3. The expected mounted set (all 0.1 endpoints; DOCUMENTS_REGISTER stays until M5,
- *    ADR-039) MUST be a subset of the actually mounted routes. The two M4 read-only
- *    routes (search / wakeup) are registered in API_PATHS now but stay in a TEMP
- *    pending set until Agent-Server wires them in stage 2.
+ * 3. The expected mounted set (all 0.1 endpoints plus the two M4 read-only GET routes
+ *    /api/search & /api/concepts/:id/wakeup; DOCUMENTS_REGISTER stays until M5,
+ *    ADR-039) MUST be a subset of the actually mounted routes.
  */
 
 function collectRouteFiles(dir: string): string[] {
@@ -56,14 +55,12 @@ function mountAuditedApp(): { app: AppType; routes: MountedRoute[] } {
   return { app, routes };
 }
 
-// TEMP-M4: search & wakeup contracts ship in M4 stage A (shared side); Agent-Server
-// mounts them in stage 2, and this pending set (together with the constant) must be
-// folded into the expected set and deleted when stage 3 closes M4.
-const TEMP_M4_PENDING_ROUTES = [API_PATHS.SEARCH, API_PATHS.CONCEPT_WAKEUP] as const;
+// M4 stage 3 promotion: search & wakeup are mounted as read-only GET routes,
+// so their API_PATHS entries joined the expected mounted set below (sentinel removed).
+const EXPECTED_GET_PATHS = [API_PATHS.SEARCH, API_PATHS.CONCEPT_WAKEUP] as const;
 
 function expectedMountedPaths(): string[] {
-  const pending = new Set<string>(TEMP_M4_PENDING_ROUTES);
-  return Object.values(API_PATHS).filter((pathValue) => !pending.has(pathValue));
+  return Object.values(API_PATHS);
 }
 
 describe("routes audit (API_PATHS single source & duplicate mount guard)", () => {
@@ -95,7 +92,7 @@ describe("routes audit (API_PATHS single source & duplicate mount guard)", () =>
     const { routes } = mountAuditedApp();
     const actualPaths = new Set(routes.map((route) => route.path));
 
-    // Expected ⊆ actual: every 0.1 endpoint path is mounted.
+    // Expected ⊆ actual: every endpoint declared in API_PATHS is mounted.
     const missing = expectedMountedPaths().filter((pathValue) => !actualPaths.has(pathValue));
     expect(missing).toEqual([]);
 
@@ -105,13 +102,13 @@ describe("routes audit (API_PATHS single source & duplicate mount guard)", () =>
     expect(undeclared).toEqual([]);
   });
 
-  it("keeps M4 search & wakeup paths declared but still pending until Agent-Server stage 2", () => {
-    // TEMP-M4 guard: flips red as a reminder when stage 2 mounts the routes,
-    // at which point the pending set must be folded into the expected set above.
+  it("mounts the M4 read-only queries (search & wakeup) with the GET method", () => {
     const { routes } = mountAuditedApp();
-    const actualPaths = new Set(routes.map((route) => route.path));
-    for (const pendingPath of TEMP_M4_PENDING_ROUTES) {
-      expect(actualPaths.has(pendingPath)).toBe(false);
+    for (const expectedGetPath of EXPECTED_GET_PATHS) {
+      const methods = routes
+        .filter((route) => route.path === expectedGetPath)
+        .map((route) => route.method);
+      expect(methods).toContain("GET");
     }
   });
 });
