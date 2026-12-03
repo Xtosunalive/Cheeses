@@ -21,7 +21,7 @@ function safeDecode(raw: string): string {
   }
 }
 
-export function parseHashRoute(rawHash: string): AppRoute {
+function parseHashRoute(rawHash: string): AppRoute {
   const cleaned = rawHash.replace(/^#/, "");
   const [pathPartRaw, queryPart = ""] = cleaned.split("?");
   const pathPart = (pathPartRaw ?? "").replace(/\/+$/, "");
@@ -70,7 +70,7 @@ export function parseHashRoute(rawHash: string): AppRoute {
   return { view: "concepts" };
 }
 
-export function serializeRoute(route: AppRoute): string {
+function serializeRoute(route: AppRoute): string {
   switch (route.view) {
     case "concepts":
       return "#/concepts";

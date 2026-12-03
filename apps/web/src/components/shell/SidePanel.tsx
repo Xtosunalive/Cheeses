@@ -1,7 +1,6 @@
-import { Button } from "@/components/ui/Button";
 import { buildObsidianOpenUrl, copyTextToClipboard } from "@/lib/obsidian";
 import { CheckOutlined, CopyOutlined, ExportOutlined } from "@ant-design/icons";
-import { Button as AntButton, Tooltip } from "antd";
+import { Button, Tooltip, theme } from "antd";
 import { type ReactNode, useState } from "react";
 
 export interface SidePanelProps {
@@ -11,15 +10,23 @@ export interface SidePanelProps {
 }
 
 export function SidePanel({ title, widthClass = "w-[268px]", children }: SidePanelProps) {
+  const { token } = theme.useToken();
+
   return (
     <aside
-      className={`${widthClass} shrink-0 border-l-hairline bg-[var(--surface-panel)] overflow-y-auto`}
+      className={`${widthClass} shrink-0 overflow-y-auto p-3`}
+      style={{
+        background: token.colorBgLayout,
+        borderLeft: `1px solid ${token.colorBorderSecondary}`,
+      }}
       data-testid="side-panel"
     >
-      <div className="h-11 shrink-0 flex items-center px-4 border-b-hairline">
-        <h2 className="t-13 font-semibold text-[var(--text-primary)] m-0">{title}</h2>
+      <div className="flex h-9 shrink-0 items-center px-1 pb-1.5">
+        <h2 className="t-14 m-0 font-semibold" style={{ color: token.colorText }}>
+          {title}
+        </h2>
       </div>
-      <div className="divide-y divide-[var(--border-hairline)]">{children}</div>
+      <div className="space-y-2.5">{children}</div>
     </aside>
   );
 }
@@ -33,12 +40,22 @@ export function SidePanelSection({
   extra?: ReactNode;
   children: ReactNode;
 }) {
+  const { token } = theme.useToken();
+
   return (
-    <section className="px-4 py-3.5 space-y-2.5">
+    <section
+      className="space-y-2.5 rounded-[8px] p-3"
+      style={{
+        background: token.colorBgContainer,
+        border: `1px solid ${token.colorBorderSecondary}`,
+      }}
+    >
       {title || extra ? (
         <div className="flex items-center justify-between gap-2">
           {title ? (
-            <h3 className="t-12 font-medium text-[var(--text-muted)] m-0">{title}</h3>
+            <h3 className="t-12 m-0 font-medium" style={{ color: token.colorTextTertiary }}>
+              {title}
+            </h3>
           ) : null}
           {extra}
         </div>
@@ -69,9 +86,9 @@ export function ObsidianFileActions({
   };
 
   return (
-    <div className="inline-flex items-center gap-1 shrink-0" data-testid="obsidian-file-actions">
+    <div className="inline-flex shrink-0 items-center gap-1" data-testid="obsidian-file-actions">
       <Tooltip title={`在 Obsidian 打开：${relativePath}`}>
-        <AntButton
+        <Button
           size="small"
           href={obsidianUrl}
           icon={
@@ -82,13 +99,13 @@ export function ObsidianFileActions({
           data-testid="btn-open-obsidian"
         >
           Obsidian
-        </AntButton>
+        </Button>
       </Tooltip>
       {showCopyPath ? (
         <Tooltip title={copied ? "已复制路径" : `复制路径：${relativePath}`}>
           <Button
-            variant="ghost"
-            size="icon"
+            type="text"
+            size="small"
             icon={copied ? <CheckOutlined /> : <CopyOutlined />}
             onClick={handleCopy}
             aria-label={copied ? "已复制路径" : "复制路径"}

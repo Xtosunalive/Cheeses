@@ -1,6 +1,6 @@
 import { getConceptStatusSpec, getDocumentStatusSpec } from "@/lib/status-display";
 import type { Certification, DocumentSyncStatus, FormatStatus } from "@cheeses/shared";
-import { Badge } from "./Badge";
+import { Tag } from "antd";
 
 export function ConceptStatusBadge({
   certification,
@@ -13,9 +13,9 @@ export function ConceptStatusBadge({
 }) {
   const spec = getConceptStatusSpec(certification, formatStatus);
   return (
-    <Badge tone={spec.tone} data-testid={testId}>
+    <Tag color={spec.tagColor} style={{ marginInlineEnd: 0 }} data-testid={testId}>
       {spec.label}
-    </Badge>
+    </Tag>
   );
 }
 
@@ -28,8 +28,8 @@ export function DocumentStatusBadge({
 }) {
   const spec = getDocumentStatusSpec(status);
   return (
-    <Badge tone={spec.tone} data-testid={testId}>
+    <Tag color={spec.tagColor} style={{ marginInlineEnd: 0 }} data-testid={testId}>
       {spec.label}
-    </Badge>
+    </Tag>
   );
 }

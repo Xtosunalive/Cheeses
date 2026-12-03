@@ -1,45 +1,72 @@
-@import "@radix-ui/colors/slate.css";
-@import "@radix-ui/colors/slate-dark.css";
-@import "@radix-ui/colors/indigo.css";
-@import "@radix-ui/colors/indigo-dark.css";
-@import "@radix-ui/colors/grass.css";
-@import "@radix-ui/colors/grass-dark.css";
-@import "@radix-ui/colors/amber.css";
-@import "@radix-ui/colors/amber-dark.css";
-@import "@radix-ui/colors/red.css";
-@import "@radix-ui/colors/red-dark.css";
-
 /*
- * Global surface, border, text, and typography tokens — 1:1 aligned with
- * apps/web/src/lib/antd-theme.ts.
+ * Minimal global stylesheet — ADR-036 single token source.
  *
- * IMPORTANT: Base resets live inside @layer base and NEVER set global
- * `*, *::before, *::after { border-color }` so Ant Design 6's `:where(...)`
- * component borders (buttons, inputs, selects, tags, alerts, cards) stay intact.
+ * The ONLY allowed content here:
+ * 1. 8-tone concept highlight palette (project-owned colors, light + dark).
+ * 2. Required Markdown/body base typography (fonts, resets, line heights).
+ * 3. Real-name 3-step typography scale classes `.t-12 / .t-14 / .t-18`
+ *    (12px / 14px / 18px, aligned with AntD token fontSize).
+ *
+ * All surface/border/text/accent colors live exclusively in
+ * apps/web/src/lib/antd-theme.ts (AntD cssVar + theme.useToken()).
  */
+
+@layer base {
+  html,
+  body,
+  #root,
+  .ant-app {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+  }
+
+  html {
+    color-scheme: light;
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+      "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+    font-size: 14px;
+    line-height: 1.57;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, monospace;
+  }
+}
+
+/* Real-name 3-step typography scale across the entire app: 12px / 14px / 18px */
+.t-12 {
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.t-14 {
+  font-size: 14px;
+  line-height: 1.57;
+}
+
+.t-18 {
+  font-size: 18px;
+  line-height: 1.4;
+}
+
+/* ---------------------------------------------------------------------------
+ * 8-tone harmonious per-concept reading palette (project-owned constants).
+ * Consumed only via lib/concept-palette.ts inline styles for per-line concept
+ * disambiguation highlighting (AC-R5-02, 8-color rule). Dark values are keyed
+ * by the `.dark` root class toggled in lib/theme.ts.
+ * ------------------------------------------------------------------------- */
 :root {
-  color-scheme: light;
-  --app-font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
-    "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
-  --app-font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, monospace;
-
-  --surface-canvas: #f7f8fa;
-  --surface-panel: #f3f4f6;
-  --surface-subtle: #ebedf2;
-  --surface-hover: #e4e7ee;
-  --surface-elevated: #ffffff;
-  --border-hairline: #e6e8ee;
-  --border-strong: #d0d5dd;
-  --text-primary: #1f2328;
-  --text-secondary: #57606a;
-  --text-muted: #7d8590;
-  --accent-solid: #3e63dd;
-  --accent-solid-hover: #3358d4;
-  --accent-soft: #eef2ff;
-  --accent-border: #c7d2fe;
-  --accent-text: #3451b2;
-
-  /* 8-tone harmonious per-concept reading palette (light) */
   --concept-c0-bg: #eef2ff;
   --concept-c0-active-bg: #dbe4ff;
   --concept-c0-border: #a5b4fc;
@@ -98,24 +125,6 @@
 }
 
 .dark {
-  color-scheme: dark;
-  --surface-canvas: #111113;
-  --surface-panel: #16171a;
-  --surface-subtle: #1e2025;
-  --surface-hover: #262930;
-  --surface-elevated: #18191b;
-  --border-hairline: #27292e;
-  --border-strong: #363940;
-  --text-primary: #edeef0;
-  --text-secondary: #b0b4ba;
-  --text-muted: #838890;
-  --accent-solid: #3e63dd;
-  --accent-solid-hover: #5474e5;
-  --accent-soft: #1d2642;
-  --accent-border: #32447a;
-  --accent-text: #9eb1ff;
-
-  /* 8-tone harmonious per-concept reading palette (dark) */
   --concept-c0-bg: rgba(99, 130, 246, 0.18);
   --concept-c0-active-bg: rgba(99, 130, 246, 0.34);
   --concept-c0-border: rgba(129, 156, 255, 0.5);
@@ -171,65 +180,4 @@
   --concept-c7-text: #fdba74;
   --concept-c7-dot: #fb923c;
   --concept-c7-line: rgba(251, 146, 60, 0.14);
-}
-
-@layer base {
-  html,
-  body,
-  #root,
-  .ant-app {
-    height: 100%;
-    margin: 0;
-    padding: 0;
-    background-color: var(--surface-canvas);
-    color: var(--text-primary);
-    font-family: var(--app-font-sans);
-    font-size: 14px;
-    line-height: 1.57;
-    -webkit-font-smoothing: antialiased;
-  }
-
-  code,
-  pre,
-  .font-mono {
-    font-family: var(--app-font-mono);
-  }
-}
-
-.border-hairline {
-  border-width: 1px;
-  border-style: solid;
-  border-color: var(--border-hairline);
-}
-
-.border-b-hairline {
-  border-bottom: 1px solid var(--border-hairline);
-}
-
-.border-t-hairline {
-  border-top: 1px solid var(--border-hairline);
-}
-
-.border-r-hairline {
-  border-right: 1px solid var(--border-hairline);
-}
-
-.border-l-hairline {
-  border-left: 1px solid var(--border-hairline);
-}
-
-/* Unified 3-step typography scale across the entire app: 12px / 14px / 18px */
-.t-12 {
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.t-13 {
-  font-size: 14px;
-  line-height: 1.57;
-}
-
-.t-16 {
-  font-size: 18px;
-  line-height: 1.4;
 }

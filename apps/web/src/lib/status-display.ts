@@ -1,41 +1,42 @@
 import type { Certification, DocumentSyncStatus, FormatStatus } from "@cheeses/shared";
 
-export type SemanticTone = "slate" | "indigo" | "grass" | "amber" | "red";
+/** AntD preset Tag/Badge colors used for status display (ADR-037). */
+type StatusTagColor = "success" | "warning" | "error" | "processing" | "default";
 
 export interface StatusDisplaySpec {
   label: string;
-  tone: SemanticTone;
+  tagColor: StatusTagColor;
 }
 
-export type ConceptDisplayStatus = "certified" | "pending" | "invalid";
+type ConceptDisplayStatus = "certified" | "pending" | "invalid";
 
-export const CONCEPT_STATUS_DISPLAY: Record<ConceptDisplayStatus, StatusDisplaySpec> = {
+const CONCEPT_STATUS_DISPLAY: Record<ConceptDisplayStatus, StatusDisplaySpec> = {
   certified: {
     label: "已确认",
-    tone: "grass",
+    tagColor: "success",
   },
   pending: {
     label: "待确认",
-    tone: "amber",
+    tagColor: "warning",
   },
   invalid: {
     label: "格式异常",
-    tone: "red",
+    tagColor: "error",
   },
 };
 
-export const DOCUMENT_STATUS_DISPLAY: Record<DocumentSyncStatus, StatusDisplaySpec> = {
+const DOCUMENT_STATUS_DISPLAY: Record<DocumentSyncStatus, StatusDisplaySpec> = {
   synced: {
     label: "已同步",
-    tone: "grass",
+    tagColor: "success",
   },
   drifted: {
     label: "原文有改动",
-    tone: "amber",
+    tagColor: "warning",
   },
 };
 
-export function resolveConceptDisplayStatus(
+function resolveConceptDisplayStatus(
   certification: Certification,
   formatStatus: FormatStatus,
 ): ConceptDisplayStatus {
@@ -55,38 +56,3 @@ export function getConceptStatusSpec(
 export function getDocumentStatusSpec(status: DocumentSyncStatus): StatusDisplaySpec {
   return DOCUMENT_STATUS_DISPLAY[status];
 }
-
-export const TONE_STYLE_VARS: Record<
-  SemanticTone,
-  {
-    bg: string;
-    border: string;
-    text: string;
-  }
-> = {
-  slate: {
-    bg: "var(--slate-3)",
-    border: "var(--slate-6)",
-    text: "var(--slate-11)",
-  },
-  indigo: {
-    bg: "var(--indigo-3)",
-    border: "var(--indigo-6)",
-    text: "var(--indigo-11)",
-  },
-  grass: {
-    bg: "var(--grass-3)",
-    border: "var(--grass-6)",
-    text: "var(--grass-11)",
-  },
-  amber: {
-    bg: "var(--amber-3)",
-    border: "var(--amber-6)",
-    text: "var(--amber-11)",
-  },
-  red: {
-    bg: "var(--red-3)",
-    border: "var(--red-6)",
-    text: "var(--red-11)",
-  },
-};
