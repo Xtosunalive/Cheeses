@@ -10,7 +10,7 @@
 - **定位**：单人本机离线运行（硬锁回环 `127.0.0.1`）的个人可信知识本体工作台——本地纯文本文件（YAML + Markdown）为唯一权威真身，本机 `SQLite + FTS5`（`better-sqlite3`，`ADR-041` 选 B，`1.1+` 评估 `node:sqlite`）派生索引随时自愈重建；**`0.2` 严守零 AI SDK、零联网、零数据出域**。
 - **双端分工**：
   - **Obsidian**：撰写/修改原始 `.md`、书写 `[[双链]]`、编辑概念页自由正文（`## 说明与思考`）、删除已落盘概念页、自控本地 Git。
-  - **`cheeses` Web 3 主视图工作台（按 `ADR-042 / ADR-043` 瘦身聚焦）**：**概念库（4 维分组 + 独立分框阅读/编辑态 + 出处按文档聚合 + FTS5 反向唤醒）/ 图谱（轻量 SVG 无假边）/ 文档库（`Tree.DirectoryTree + Splitter + Dropdown` 钻取 + 按行号消歧高亮 + 划词多候选 + 黑名单）**；**不手造排版/卡片薄壳**，直接复用 AntD 6 原生 `Typography / Card / Descriptions`，把 `auto-ontology` 4 阶文字对比色与组件默认参数锁死在 `apps/web/src/lib/antd-theme.ts`，并由 `Rule 7` 守卫自动拦截散装字号样式，配顶栏全局悬浮 `⌘K` 与自动同步状态胶囊。**严禁改写或复制任何原始 `.md`。**
+  - **`cheeses` Web 3 主视图工作台（按 `ADR-042~046` 瘦身定型）**：**左侧 1:1 `auto-ontology` `NavRail`（`48px → 180px` 悬停展开、零角标）+ 概念库（4 维分组 + 独立分框阅读/编辑态 + 出处按文档聚合 + FTS5 反向唤醒）/ 图谱（轻量 SVG 无假边）/ 文档库（1:1 `auto-ontology` `BackPanelLayout + DataTree` `300px` 可折叠目录树 + 底部默认收起「已排除目录」原生拖拽排除 + 3 列精简活跃表 + 打开文件顶栏仅显目录 + 按行号消歧高亮与划词多候选）**；**不手造排版/卡片薄壳**，直接复用 AntD 6 原生 `Typography / Card / Descriptions`，把 `auto-ontology` 4 阶文字对比色与组件默认参数锁死在 `apps/web/src/lib/antd-theme.ts`，并由 `Rule 7` 守卫自动拦截散装字号样式，配顶栏全局悬浮 `⌘K` 与极简同步状态图标（方案 A）。**严禁改写或复制任何原始 `.md`。**
   - **路线与后移池（`ADR-042` 路线 1）**：`0.2`（`M4–M6`）收官后**直接进入 `1.0（AI + MCP）`**；外部只读源挂载、`simple-git` 自动提交与回退 UI、多文件 `.tmp` 回滚、`jsdiff` 双栏合并、`Sigma.js v3` + BFS、「筛选与规则」与「设置」大页、`partial/retired` 合并流、1,000 篇独立压测、`node:sqlite` 驱动迁移统一后移至 **`1.1+（按需扩展池）`**。
 
 ---
@@ -25,7 +25,7 @@
      - 状态机：`pending`（派生缓冲，可确认落盘 `certified` / `partial`，或「忽略」写 `decisions.yaml`）→ `certified / partial` → `retired`（**纯停用 `replaced_by: null` 可「重新启用」回 `active`**；**合并停用 `replaced_by: target_id` 不可逆留史，整库反悔走 Git 回退**）；坏 YAML 独立标 `invalid` 精准报行号只读保护。
   3. **`Relation`**（唯一真身 `ontology/relations.yaml`）：仅允许在 `active` 已确认/部分确认概念间人工建立，拒连 `retired` 引导 `replaced_by`；`BROADER` 严格 DAG 无环（`VAL-02`）；严禁共现/同标签假边；删概念页自动级联清悬空边。
   4. **治理扩展对象**：多知识域 `domains[]`、标签色板 `tags[]`、逻辑外部只读源 `source_roots[]`、目录黑名单 `ignore_paths[]`（均在 `ontology/ontology.yaml`，**零本机绝对路径**）；自动归类规则与 Delta Undo 批次（`ontology/rules.yaml`）。
-- **主流程闭环**：`chokidar` 多根实时监听（防抖 + 自写抑制 + 黑名单过滤）→ 自动漂移/改名追踪/清退/级联清理 → 只读 AST 双链（跳过已有活跃概念与已绑定行）/ 规则预览 / FTS5 反向唤醒 → `SQLite + FTS5` 自动同步与损坏自愈 → 5 入口独立分框工作台 → `Command` 6 道安全落盘关卡（多根白名单沙箱 → `VAL-01~06` → `409 jsdiff` 双栏裁决 → 多文件 `.tmp` 事务回滚 → SQLite 单事务刷新 → `simple-git` 防风暴提交 + `audit.jsonl`）。
+- **主流程闭环（`0.2` 精干交付）**：`chokidar` 实时监听（防抖 + `unlink 100ms` + 自写抑制 + 无变化补跑去重 + 排除目录过滤）→ 自动漂移/改名追踪/清退/级联清理 → 只读 AST 双链（跳过已有活跃概念与已绑定行）/ FTS5 反向唤醒 → `SQLite + FTS5` 自动同步与损坏自愈 → 3 入口独立分框工作台 → `Command` 串行安全落盘关卡（沙箱 → `VAL-01~06` → `409` 防覆盖 → 原子落盘 → SQLite 单事务刷新）。（多根外部源、`jsdiff` 双栏合并、多文件 `.tmp` 回滚、`simple-git` 自动提交与规则引擎已按 `ADR-042` 移入 `1.1+` 按需扩展池。）
 
 ---
 
@@ -58,9 +58,9 @@ cheeses/
 ├── apps/web/src/
 │   ├── styles/                      # 仅保留 8 色概念高亮色板与极简排版（废除双套手抄主题色与 .t-13/.t-16）
 │   ├── lib/                         # antd-theme.ts（原生 cssVar 单源）、api-client、status-display
-│   ├── components/shell/            # 薄外壳（Layout+Menu+Badge / 悬浮 ⌘K Modal / 同步胶囊 Popover / ObsidianFileActions）
-│   └── features/                    # 5 入口特征切片（严禁互相深导）：concepts / documents / graph / rules / settings
-└── tests/                           # e2e/（Playwright 11 剧本 + api-e2e）+ perf/（1,000 篇压测）
+│   ├── components/shell/            # 薄外壳（auto-ontology NavRail / 悬浮 ⌘K Modal / 极简同步图标 Popover / ObsidianFileActions）
+│   └── features/                    # 3 入口特征切片（严禁互相深导）：concepts / documents / graph / search
+└── tests/                           # e2e/（Playwright 黄金剧本 + api-e2e）
 ```
 
 - **单文件可 Review 上限**：单个业务文件/前端组件原则 **≤ 400 行**（薄路由 ≤ 200 行）。
@@ -78,8 +78,8 @@ cheeses/
 
 ## 四、`0.2` 技术栈与分期红线（`05`）
 
-- **后端**：`Node.js 22 LTS` + `Hono` + `Zod (.strict())` + `better-sqlite3` + `drizzle-orm` + `SQLite FTS5` + `chokidar` + `simple-git` + `eemeli/yaml` + `write-file-atomic` + `unified / remark` + `graphology / graphology-dag` + `diff (jsdiff)`。
-- **前端（Ant Design 6 全栈原生复用铁律）**：`React 19` + `Vite` + **`Ant Design 6（antd + @ant-design/icons）`**（原生 `Layout/Menu/Badge/Tree.DirectoryTree/Splitter/Dropdown/Form/Form.List/Select(tags)/AutoComplete/Modal/Drawer/Popover/App.useApp()/Segmented/Collapse/Card/Descriptions/Tabs/Table/Switch/Timeline/Popconfirm`）+ AntD 原生 `cssVar` / `useToken()` + `Tailwind CSS v4`（严格仅布局间距）+ `@tanstack/react-query` + `Sigma.js v3 + @sigma/node-border + d3-force`。
+- **后端（`0.2` 精干实装）**：`Node.js 22 LTS` + `Hono` + `Zod (.strict())` + `better-sqlite3` + `drizzle-orm` + `SQLite FTS5` + `chokidar` + `eemeli/yaml` + `write-file-atomic` + `unified / remark` + `graphology / graphology-dag`（`simple-git` 与 `jsdiff` 归 `1.1+` 按需扩展池）。
+- **前端（Ant Design 6 + `auto-ontology` 空间骨架）**：`React 19` + `Vite` + **`Ant Design 6（antd + @ant-design/icons）`**（原生 `Layout/Splitter/Dropdown/Collapse/Form/Form.List/Select(tags)/AutoComplete/Modal/Drawer/Popover/App.useApp()/Segmented/Card/Descriptions/Tabs/Table/Popconfirm/Typography/Tooltip`）+ 1:1 `auto-ontology` `NavRail` 与 `BackPanelLayout + DataTree` + AntD 原生 `cssVar` / `useToken()` + `Tailwind CSS v4`（严格仅布局间距）+ `@tanstack/react-query`（`Sigma.js v3 + d3-force` 归 `1.1+` 按需扩展池）。
 - **质量门禁**：`Biome` + `tsc` + `knip` + `Vitest`（含 7 条红线、路由巡检、错误码查重）+ `Playwright` + 一键 `pnpm verify` + `.github/workflows/ci.yml`（分级 3 Job）。
 - **明确延后至 `1.0`（`0.2` 严禁提前安装）**：LLM SDK、`term_families` 语义归族、LLM Wiki 编译、多人权限认证、MCP Server、整包备份恢复与 Apache Ossie 导出。
 - **永久禁止**：Postgres / pgvector / Redis / Neo4j / Docker 多容器 / 双语言后端 / 重型 Agent 框架 / `cmdk` 与手搓 UI 轮子。
