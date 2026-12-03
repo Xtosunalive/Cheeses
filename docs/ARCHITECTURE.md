@@ -1,84 +1,83 @@
-# ARCHITECTURE.md — cheeses 单仓架构与技术栈总览
+# ARCHITECTURE.md — cheeses 单仓架构与技术栈总览（`0.2 治理增强`）
 
-> **定位与更新节奏**：本文件让**只打开 `cheeses` 单仓的新 AI 会话**无需读取外部控台仓 `D`，即可完整掌握系统定位、核心对象与状态机、分层架构、4 条依赖红线与分期技术栈。  
-> **单源纪律**：本文件**仅在大版本换版（`0.1 → 0.2 → 1.0`）时更新一次**；高频易变的需求剧本、存储字段、接口动作与决策细节一律以 [`docs/contracts/`](./contracts/) 4 份活契约与当前版本单 [`docs/releases/v0.1.md`](./releases/v0.1.md) 为唯一真身，本页绝不复抄易变清单或数量。
+> **定位与更新节奏**：本文件让**只打开 `cheeses` 单仓的新 AI 会话（如 `zcode` 或多 Agent 子代理）**无需读取外部控台仓 `D`，即可完整掌握系统定位、核心对象与状态机、物理目录模块化约束、6 条自动化守卫红线与 `0.2` 技术栈。
+> **单源纪律**：本文件**仅在大版本换版时更新一次**；高频易变的需求剧本、存储 DDL、接口动作、AntD 6 组件铁律与 ADR 细节一律以 [`docs/contracts/`](./contracts/) 4 份活契约与当期版本单 [`docs/releases/v0.2.md`](./releases/v0.2.md) 为唯一真身。
 
 ---
 
 ## 一、产品定位与双端分工（`00`）
 
-- **定位**：单人本机运行（默认回环 `127.0.0.1`）的个人可信知识本体工作台——本地纯文本文件（YAML + Markdown）为唯一权威真身，派生索引随时可清空重建。
+- **定位**：单人本机离线运行（硬锁回环 `127.0.0.1`）的个人可信知识本体工作台——本地纯文本文件（YAML + Markdown）为唯一权威真身，本机 `SQLite + FTS5` 派生索引随时可自愈重建；**`0.2` 严守零 AI SDK、零联网、零数据出域**。
 - **双端分工**：
-  - **Obsidian**：撰写/修改原始 `.md`、书写 `[[双链]]`、编辑概念页自由正文（`## 说明与思考`）、删除已落盘概念页、自控本地 Git。
-  - **`cheeses` Web 工作台**：只读纳管原文目录、双链发现与划词建卡、结构化提炼（`summary` / `## 要点` / 自由属性 / 标签）、人工建立显式关系、只读图谱浏览与源漂移基线核对。**严禁改写或复制原始 `.md`，且不提供删除概念页按钮。**
+  - **Obsidian**：撰写/修改原始 `.md`、书写 `[[双链]]`、编辑概念页自由正文（`## 说明与思考`）、删除已落盘概念页。
+  - **`cheeses` Web 5 入口工作台**：**概念库 / 图谱 / 文档库 / 筛选与规则 / 设置**。自动监听主库与外部只读源、划词按行消歧建卡、独立分框阅读/编辑提炼、人工显式建关系、WebGL 大图谱 BFS 影响分析、规则自动打标与 Delta Undo、自动防风暴 Git 版本回退。**严禁改写或复制任何原始 `.md`。**
 
 ---
 
-## 二、核心领域对象与状态机（`02 / 03`）
+## 二、核心领域对象与正交状态机（`02 / 03`）
 
-- **核心 3 对象 + 内嵌证据（零独立 Provenance 表）**：
-  1. **`SourceDocument`**（活跃基线在 `ontology/sources.yaml`）：只读纳管非产物 `.md`。
-     - 状态机：`synced`（与磁盘 `sha256` 一致） ↔ `drifted`（原文修改，核对更新基线回 `synced`）；磁盘缺失时扫盘自动清退且保留概念，同哈希移动自动保 UUID。
-  2. **`Concept`**（真身在 `concepts/<slug>.md`）：含 `summary`、`## 要点`、自由属性、标签与内嵌 `evidence[]`。
-     - 状态机：内存态 `pending`（`[[双链]]` 发现，可「确认并落盘」→ `certified`，或「忽略」写入 `ontology/decisions.yaml` 永久驳回指纹）；已落盘手改坏 YAML 隔离标为 `invalid`（精确报文件/行号/键名，禁盲覆写）。
-  3. **`Relation`**（唯一真身在 `ontology/relations.yaml`）：仅允许在 `certified` 概念间由人工显式建立（含 `BROADER` 上下位与语义关系），严禁同标签/共现假边；删概念页自动级联清悬空边。
-- **主流程闭环**：登记/扫盘比对 `sha256` → AST 提取 `[[双链]]` 过滤驳回指纹产内存 `pending` → 人工确认/划词建卡经 `Command` 4 关原子落盘 → 人工建立显式关系 → 只读图谱与检索消费 → 随时一键重建派生索引。
+- **核心 3 对象 + 治理扩展 + 内嵌证据（零独立 Provenance 表，100% 兼容 `0.1` 真身）**：
+  1. **`SourceDocument`**（基线在 `ontology/sources.yaml`，新增可选 `source_root` 默认 `"default"`）：
+     - **三维正交状态（绝不互覆）**：`excluded_by_blacklist`（黑名单位）× `mount_status`（`mounted | unmounted` 外部源挂载位）× `sync_status`（`synced | drifted`）；移出黑名单或重新挂载后按最新磁盘哈希精确重算，绝不吞掉未核对漂移；同哈希改名保 UUID，真正删除自动清退且保留概念。
+  2. **`Concept`**（真身在 `concepts/<slug>[-<shortId>].md`）：
+     - 主键永远是不可变 UUID；`0.2` 取消同域同名 `422` 硬拦截改软提醒放行并短 ID 防撞文件名，文档内按 `evidence[].locator` 行号精确消歧；
+     - 状态机：`pending`（派生缓冲，可确认落盘 `certified` / `partial`，或「忽略」写 `decisions.yaml`）→ `certified / partial` → `retired`（**纯停用 `replaced_by: null` 可「重新启用」回 `active`**；**合并停用 `replaced_by: target_id` 不可逆留史，整库反悔走 Git 回退**）；坏 YAML 独立标 `invalid` 精准报行号只读保护。
+  3. **`Relation`**（唯一真身 `ontology/relations.yaml`）：仅允许在 `active` 已确认/部分确认概念间人工建立，拒连 `retired` 引导 `replaced_by`；`BROADER` 严格 DAG 无环（`VAL-02`）；严禁共现/同标签假边；删概念页自动级联清悬空边。
+  4. **治理扩展对象**：多知识域 `domains[]`、标签色板 `tags[]`、逻辑外部只读源 `source_roots[]`、目录黑名单 `ignore_paths[]`（均在 `ontology/ontology.yaml`，**零本机绝对路径**）；自动归类规则与 Delta Undo 批次（`ontology/rules.yaml`）。
+- **主流程闭环**：`chokidar` 多根实时监听（防抖 + 自写抑制 + 黑名单过滤）→ 自动漂移/改名追踪/清退/级联清理 → 只读 AST 双链（跳过已有活跃概念与已绑定行）/ 规则预览 / FTS5 反向唤醒 → `SQLite + FTS5` 自动同步与损坏自愈 → 5 入口独立分框工作台 → `Command` 6 道安全落盘关卡（多根白名单沙箱 → `VAL-01~06` → `409 jsdiff` 双栏裁决 → 多文件 `.tmp` 事务回滚 → SQLite 单事务刷新 → `simple-git` 防风暴提交 + `audit.jsonl`）。
 
 ---
 
-## 三、分层系统架构与四条单向依赖红线（`04`）
+## 三、分层架构、物理路径模块化约束与 6 条自动化守卫（`04`）
 
-### 3.1 逻辑分层与四个唯一入口
+### 3.1 四层本地存储分区与四个唯一入口
+- **四个唯一入口**：`Loader`（严格解析与行号报错）/ `Identity`（UUID 与短 ID 防撞）/ `Command`（6 关串行队列唯一写盘）/ `Query`（默认不变量过滤与 FTS5/WebGL 投影）。
+- **四层物理存储**：
+  1. 主库与外部只读原始文档区（多根白名单 `realpath` 沙箱，外部源严禁写，`403` 硬拦截）；
+  2. 主库结构真身区 `ontology/{ontology,rules,relations,sources,decisions}.yaml`（入 Git，零本机绝对路径）；
+  3. 主库概念内容真身区 `concepts/*.md`（入 Git，含 `## 要点` 区块级替换保护自由正文）；
+  4. 本机私有运行层 `.cheeses/{index.sqlite,local-mounts.yaml,audit.jsonl}`（**强制 `.gitignore`，绝不入 Git**）。
 
-```text
-1. 客户端层     Obsidian（原文/概念自由正文） + Web 三视图（概念库 / 图谱 / 文档库）
-        │
-2. 接入与安全   启动期 fail-closed 配置自检 → Hono 本地 HTTP 网关（127.0.0.1）→ realpath 路径沙箱
-        │
-3. 核心服务层   四个唯一入口：
-                - Loader  （严格 YAML/MD 解析、行号定位、## 要点 解析）
-                - Identity（UUID 铸造与概念文件名防撞）
-                - Command （4 关单文件原子写、写前 sha256 409 防覆盖、级联清理）
-                - Query   （默认不变量过滤、检索与 1 跳图投影）
-                编排服务：Validator（VAL-01~05 + BROADER 判环） / Scan / ReadModelStore
-        │
-4. 可替换发现器 DiscovererPort（零真身写权）→ 0.1 内置 remark AST 双链（0.2 规则 / 1.0 LLM 接缝）
-        │
-5. 本地存储分区 区 1：原始文档区（排除 concepts/、ontology/、隐藏目录，只读）
-                区 2：正式真身区（ontology/*.yaml + concepts/*.md）
-```
-
-### 3.2 代码库切片与四条单向依赖红线（`architecture-boundaries.test.ts` 自动守门）
+### 3.2 物理路径模块化约束（便于多 Agent 并行与 PR Review）
 
 ```text
 cheeses/
-├── AGENTS.md                        # AI 施工宪章与提交前必跑门禁
+├── AGENTS.md                        # AI 施工宪章（优先级最高）
 ├── docs/
-│   ├── ARCHITECTURE.md              # 本文件（单仓架构与技术栈总览，大版本换版更新）
-│   ├── releases/v0.1.md             # 当期范围与人工验收单（开 0.2 新建 v0.2.md）
-│   ├── contracts/{01,06,07,12}.md   # 4 份高频活契约（随功能 PR 同仓原子同步）
-│   └── archive/                     # 0.1 初期旧 3+2 拼接底稿（永久只读）
-├── packages/shared/src/             # 共享类型与 Zod 契约（零 I/O）
-├── apps/server/src/                 # boot / core / domains（documents, discovery, ontology, system）/ routes
-└── apps/web/src/                    # styles / lib / components（ui, shell）/ features（concepts, documents, graph）
+│   ├── ARCHITECTURE.md              # 本文件（0.2 单仓架构与技术栈总览）
+│   ├── releases/v0.2.md             # 0.2 范围、多 Agent 任务书与人工验收单（v0.1.md 冻结只读）
+│   ├── contracts/{01,06,07,12}.md   # 4 份单源活契约（唯一可写真身）
+│   └── archive/                     # 0.1 初期旧 3+2 归档（只读）
+├── packages/shared/src/             # 共享类型、错误码注册表与 Zod 契约（零 I/O）
+├── apps/server/src/
+│   ├── boot/                        # fail-closed 自检 + 多根白名单沙箱 + local-mounts 加载
+│   ├── core/                        # 底座原子：loader / block-patcher / validator / tx-writer / git-history / audit-log / command / sqlite-store / normalize
+│   ├── domains/                     # 垂直域切片（每域仅经 index.ts 暴露门面）：documents / discovery / ontology / rules / system
+│   └── routes/                      # 薄 Hono 路由（与域 1:1，单文件 ≤ 200 行，禁直引底层库）
+├── apps/web/src/
+│   ├── styles/                      # 仅保留 8 色概念高亮色板与极简排版（废除双套手抄主题色与 .t-13/.t-16）
+│   ├── lib/                         # antd-theme.ts（原生 cssVar 单源）、api-client、status-display
+│   ├── components/shell/            # 薄外壳（Layout+Menu+Badge / 悬浮 ⌘K Modal / 同步胶囊 Popover / ObsidianFileActions）
+│   └── features/                    # 5 入口特征切片（严禁互相深导）：concepts / documents / graph / rules / settings
+└── tests/                           # e2e/（Playwright 11 剧本 + api-e2e）+ perf/（1,000 篇压测）
 ```
 
+- **单文件可 Review 上限**：单个业务文件/前端组件原则 **≤ 400 行**（薄路由 ≤ 200 行）。
+
+### 3.3 六条自动化守卫红线（`architecture-boundaries.test.ts` + `knip` 每次 CI 强制拦截）
 1. `core/*` 严禁反向导入 `domains/*`；
-2. `domains/*` 严禁绕过 `core/command` 写磁盘；
-3. `domains/discovery` 严禁导入 `core/command`（物理保证发现器零写权）；
-4. `apps/web` 严禁导入 `apps/server` 非 `type` 运行时代码。
+2. `domains/*` 严禁绕过 `core/command`（含 `tx-writer`）写磁盘；
+3. `domains/discovery` 严禁导入 `core/command`（物理保证发现/预览/唤醒零写权）；
+4. `apps/web` 严禁导入 `apps/server` 非 `type` 运行时代码；
+5. **物理模块封装红线**：`domains/<A>` 禁深导 `domains/<B>/*` 私有文件，`features/<A>` 禁深导 `features/<B>/*` 私有组件，`routes/*` 禁直引 `fs / better-sqlite3 / simple-git`；
+6. **前端单源样式与死代码红线**：`apps/web/src` 禁出现 `.t-13 / .t-16` 与 `bg-[var(--` / `text-[var(--` 双套漂移写法，`knip` 要求 0 死依赖、0 死导出。
 
 ---
 
-## 四、技术栈与分期演进边界（`05`）
+## 四、`0.2` 技术栈与分期红线（`05`）
 
-### 4.1 当前版本（`0.1`）选定技术栈
-- **工程与运行时**：`pnpm` Monorepo + `Node.js 22 LTS` + `TypeScript`（单进程启动 `pnpm dev`）
-- **后端**：`Hono` + `Zod (.strict())` + `eemeli/yaml`（`uniqueKeys: true`）+ `write-file-atomic` + `unified / remark` AST + `graphology / graphology-dag` + **进程内纯内存 `ReadModelStore`**
-- **前端**：`React 19` + `Vite` + **`Ant Design 6（antd + @ant-design/icons）`**（单源主题 `antd-theme.ts`）+ `Tailwind CSS`（仅布局间距）+ `@tanstack/react-query` + 轻量 SVG 全图/1 跳画布
-- **质量与 CI**：`Biome` + `Vitest` + `Playwright` + `.github/workflows/ci.yml`
-
-### 4.2 后续大版本演进接缝（未入当期版本严禁提前安装）
-- **`0.2`（治理增强，`M4–M7`）**：原地替换 `ReadModelStore` 为 `better-sqlite3 + drizzle-orm + FTS5`；引入 `chokidar` 实时监听、`simple-git` 自动账本、`Sigma.js v3` 大图画布、多知识域同名共存（`ADR-029`）、规则/版本历史视图与 `knip/doppel-ts/jscpd`。
-- **`1.0`（开放生态与 AI，`M8–M11`）**：激活 `AuthContext` 与 `Domain.ai_accessible` 出域边界，引入两阶段受控 LLM 抽取（候选仍须人工审核）、MCP Server、整包备份恢复与 Apache Ossie 互操作。
-- **永久不引入**：外置重型数据库/Docker 多容器（Postgres/Neo4j/Redis）、双语言后端（Python+FastAPI）、重型 Agent 框架。
+- **后端**：`Node.js 22 LTS` + `Hono` + `Zod (.strict())` + `better-sqlite3` + `drizzle-orm` + `SQLite FTS5` + `chokidar` + `simple-git` + `eemeli/yaml` + `write-file-atomic` + `unified / remark` + `graphology / graphology-dag` + `diff (jsdiff)`。
+- **前端（Ant Design 6 全栈原生复用铁律）**：`React 19` + `Vite` + **`Ant Design 6（antd + @ant-design/icons）`**（原生 `Layout/Menu/Badge/Tree.DirectoryTree/Splitter/Dropdown/Form/Form.List/Select(tags)/AutoComplete/Modal/Drawer/Popover/App.useApp()/Segmented/Collapse/Card/Descriptions/Tabs/Table/Switch/Timeline/Popconfirm`）+ AntD 原生 `cssVar` / `useToken()` + `Tailwind CSS v4`（严格仅布局间距）+ `@tanstack/react-query` + `Sigma.js v3 + @sigma/node-border + d3-force`。
+- **质量门禁**：`Biome` + `tsc` + `knip` + `Vitest`（含 6 条红线、路由巡检、错误码查重）+ `Playwright` + 一键 `pnpm verify` + `.github/workflows/ci.yml`（分级 3 Job）。
+- **明确延后至 `1.0`（`0.2` 严禁提前安装）**：LLM SDK、`term_families` 语义归族、LLM Wiki 编译、多人权限认证、MCP Server、整包备份恢复与 Apache Ossie 导出。
+- **永久禁止**：Postgres / pgvector / Redis / Neo4j / Docker 多容器 / 双语言后端 / 重型 Agent 框架 / `cmdk` 与手搓 UI 轮子。

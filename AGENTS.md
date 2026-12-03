@@ -1,55 +1,41 @@
-# AGENTS.md — cheeses 施工宪章
+# AGENTS.md — cheeses 施工宪章（`0.2 治理增强`）
 
-> **优先级**：本文件 > 仓内其他说明性文档。原则从简，不引入重型治理脚本或工作包合同机器。
+> **优先级**：本文件 > 仓内其他说明性文档。任何在本仓施工的 Agent（包括 `zcode` 与并行子代理）开工前必须先读本文件、`docs/ARCHITECTURE.md`、`docs/releases/v0.2.md` 与 `docs/contracts/` 4 份活契约。
 
-## 1. 读前必看与文档目录路由（物理单源结构）
-- 开工前只读本仓 `docs/` 下的现行契约与当前版本单，冲突时以 `docs/contracts/` 活契约为准；发现规格矛盾或代码偏离已签收 ADR，**立即冻结相关改动并汇报**，严禁以「测试已绿」掩盖偏离。
-- **本仓文档物理结构（单仓自洽，无需外挂 `D` 仓即可独立施工）**：
-  - `docs/ARCHITECTURE.md`：**单仓架构与技术栈总览**（承接 `00 / 02 / 03 / 04 / 05` 精炼基线：定位、对象与状态机、分层架构、4 条依赖红线与分期技术栈；**仅在大版本换版时更新一次**，平时不动）。
-  - `docs/releases/v0.x.md`：**当前版本范围与人工测试验收单**（只含当期已实现/必测项，零未来版噪声；现已有 `v0.1.md`，开 `0.2` 新建 `v0.2.md`）。
-  - `docs/contracts/`：**4 份活契约（唯一可写真身，随功能 PR 同步，严禁在 `D` 仓双边手抄）**：
-    - `docs/contracts/01-需求与黄金剧本.md`（功能范围、黄金剧本、AC/EC）
-    - `docs/contracts/06-数据结构与存储.md`（真身 YAML/MD、Schema 与索引边界）
-    - `docs/contracts/07-交互动作与接口视觉.md`（视图动作表、HTTP API 与视觉铁律）
-    - `docs/contracts/12-决策台账ADR.md`（按版本分段追加 ADR，不篡改历史）
-  - `docs/archive/`：`0.1` 初期旧 3+2 拼接底稿归档（只读历史快照，禁止修改）。
-- **什么时候改 `D`，什么时候改 `cheeses`（与 `D/00-项目管理体系/` 阶段 `01`～`08` 严格 1:1 对应）**：
-  | 你的场景 | 对应 `D` 阶段与规范 | 改哪一处（唯一真身） | 绝不碰 |
-  | :--- | :--- | :--- | :--- |
-  | 改代码、修 bug、加当前版小需求/接口/字段/视觉/ADR | 阶段 6（`A开发体系流程` 阶段 06 + `活契约规范`） | 只改 **`cheeses/docs/contracts/`** 对应活契约 + `releases/v0.x.md` | 不去 `D` 仓重复抄写细节 |
-  | 亲手测试当前版本验收 | 阶段 7（`07-测试验收与部署运维/` + `版本切片规范`） | 只看 **`cheeses/docs/releases/v0.x.md`** 与 `contracts/01-需求与黄金剧本.md` | 不看含未来版噪声的跨期总表 |
-  | 冒出跨版大需求（如多域、AI、MCP） | 阶段 8（`08-试运行、决策与版本迭代/` + `小版本与需求分流规范`） | 只记入 **`D` 仓** 下一大版规划（`开发阶段拆分.md` / 标准表） | 不写进 `cheeses/docs/contracts/` |
-  | 切大版本 / 记录小版本演进账 / 版本收官 | 阶段 8（`小版本与需求分流规范`） | 更新 **`D/设计进度控制塔.md`**（切 `目标版本`、记小版本账；按需刷里程碑快照） | 平时日常施工不刷里程碑快照 |
-- **文档级 SSOT**：易变清单与数量只写在对应活契约中（剧本只在 `01`、动作与接口只在 `07`、存储只在 `06`），其余文档一律写引用、**严禁跨文件复抄数字**。
+## 1. 单仓文档路由（单源真身，无需外挂 `D` 仓即可独立施工）
+- **`docs/ARCHITECTURE.md`**：`0.2` 单仓架构、物理目录模块化约束、6 条红线与技术栈总览（大版本换版刷新一次）。
+- **`docs/releases/v0.2.md`**：`0.2` 当期范围、`M4–M7` 多 Agent 并行任务书与人工验收对照单（`v0.1.md` 已冻结只读）。
+- **`docs/contracts/`（4 份唯一可写活契约，随功能 PR 原子同步，严禁回抄 `D` 仓旧稿）**：
+  - `docs/contracts/01-需求与黄金剧本.md`（`R1–R7`、`剧本 1–11`、`AC-R1~R7`、`EC-01~11`）
+  - `docs/contracts/06-数据结构与存储.md`（四层存储、真身 Schema、`VAL-01~06`、多文件 `.tmp` 回滚、`SQLite + FTS5` DDL）
+  - `docs/contracts/07-交互动作与接口视觉.md`（5 入口核心动作表、全部 HTTP API、AntD 6 全栈复用与独立分框视觉铁律）
+  - `docs/contracts/12-决策台账ADR.md`（`ADR-001`–`ADR-040+`，只追加不篡改历史）
+- **`docs/archive/`**：`0.1` 初期旧 `3+2` 拼接底稿（永久只读，禁止修改或回引）。
+- **文档级 SSOT**：易变清单与数量只写在对应活契约中，严禁跨文件复抄数字；发现代码或任务要求与活契约/已签收 ADR 冲突，**立即停手汇报**，先裁决改契约再改代码。
 
-## 2. 分工、裁决边界与测试期版本控制
-- **技术实现由 Agent 全权闭环**（路径、库 API、错误处理、并发、幂等、测试、拆模块），不把技术选择题反抛给用户；用户已裁定的原则同类场景直接沿用。
-- **以下改动必须停手请示用户裁决**：改变产品语义、责任边界、业务取舍、阶段范围或已签收 ADR 目标；未经许可不擅自换库、扩范围或引入下一版重依赖。
-- **测试期与换版期的新需求分桶（严禁默默塞进当前小版）**：
-  1. **破坏既有验收标准的 bug** → 归当前小版（`0.x.n`），直接修并补回归；
-  2. **经用户拍板增补的当期轻量需求** → 升小版本号（`0.x.n`），**先在 `01` 补剧本与 `AC` 再写代码**，同步刷新受影响活契约与控台小版本演进账；
-  3. **单人本机离线治理增强**（SQLite/FTS5、监听、自动 Git、规则、多域、大图、合并）→ 归 **`0.2`（`M4–M7`）**；
-  4. **AI / 多人权限 / MCP / 整包恢复 / Ossie** → 归 **`1.0`（`M8–M11`）**；更远期想法在 GitHub 贴 `后续` 标签。
-- **大版本换版 4 步（如 `0.1 → 0.2`）**：① 确认上版 GitHub 验收 Issue 与 Milestone 已由人签收关闭；② 在 `D` 控台切 `目标版本` 并定稿蓝图（`03/04/05/09/10/11`），在本仓 `docs/contracts/` 定稿 `01/06/07/12`；③ 一次性刷新 `docs/ARCHITECTURE.md`、新建 `docs/releases/v0.2.md`（冻结 `v0.1.md`）；④ 在 GitHub 对应 Milestone 下建齐当期工作包与验收动作 Issue 后再写代码。
-- **GitHub 看板协作纪律（`Xtosunalive/Cheeses`）**：
-  - 统一使用已建标签：类型（`工作包`/`验收动作`/`问题`/`后续`）、分包（`M0`–`M11`）、5 状态（`状态:候选`～`状态:待验收`）、优先级（`P0`–`P3`）。
-  - **关闭签收权只归用户**：AI 可用 `gh` 登记问题、更新状态标签与附实测证据评论，**严禁执行 `gh issue close`、严禁关闭 Milestone、严禁在 commit message 中写 `fixes #N` / `closes #N` / `resolves #N`**（只写 `#N`）。
-  - **按公开标准脱敏**：GitHub Issue、评论与 commit message 严禁出现本机绝对路径、密钥或真实个人笔记内容。
+## 2. 分工、裁决边界与多 Agent 并行写锁
+- **技术实现由 Agent 全权闭环**（路径、库 API、错误处理、并发、幂等、测试、拆模块），不把技术选择题反抛给用户。
+- **以下改动必须停手请示用户裁决**：改变产品语义、责任边界、业务取舍、阶段范围或已签收 ADR 目标；未经许可不得提前引入 `1.0` AI SDK / `term_families` / MCP 或新增非规划第三方 UI 库。
+- **多 Agent 零冲突写锁纪律**（详见 `docs/releases/v0.2.md`）：
+  - `Agent-Contract` 先锁定 `packages/shared/`、`boot/`、`core/`、`test/core/` 并跑绿底座；
+  - 随后 3 路严格按物理目录隔离并行：`Agent-Server`（只写 `domains/ + routes/ + test/api/`）、`Agent-Web`（只写 `apps/web/`）、`Agent-QA`（只写 `tests/e2e/ + tests/perf/`，严禁改业务源码）；
+  - 合入后必须由**全新只读上下文审查子代理**复核 `git diff` 输出《独立复核卡》，严禁写码会话自审自签。
+- **GitHub 看板纪律（`Xtosunalive/Cheeses`）**：
+  - AI 可贴状态标签与写实测证据评论，**严禁执行 `gh issue close`、严禁关闭 Milestone、严禁在 commit message 写 `fixes #N` / `closes #N` / `resolves #N`**（只写 `#N`）。
+  - **公开脱敏红线**：Issue、评论、代码、夹具与 commit message 严禁出现本机绝对路径、密钥或真实个人笔记内容。
 
-## 3. 沟通、汇报与完成分级
-- **结论先行、说人话**；禁止虚假共情、居高临下与八股套话；发现前提错误直接指出。
-- **日常推进只报三件事**：① 刚才改了什么；② 改到哪了；③ 需要用户拍板什么（技术细节等追问再给）。
-- **完成声明严格分级**：单测/Mock 绿仅称「单测通过」，真实依赖跑通方可称「集成/端到端通过」，禁止把 Mock/单测跨级宣称「全绿 / 签收就绪」。
-- **实测举证与收官未验清单**：说「已验证 / 不影响 / 无需修改」必附实测输出；阶段收官报告必须显式列出 **「本次未验什么」**，且验收除满配夹具外须覆盖**空数据态**。
+## 3. 不可突破的 7 条 `0.2` 代码铁律
+1. **四个唯一入口与 6 关串行写路径**：读走 `Loader`、身份走 `Identity`、一切正式写走 `Command`（多根白名单沙箱 → `VAL-01~06` → `file_sha256` 409/`jsdiff` 载荷 → 自写抑制 + 多文件 `.tmp` 事务回滚 → SQLite 单事务刷新 → 异步防风暴 `simple-git` + `audit.jsonl`）、查走 `Query`。
+2. **多根只读与 Git 零本机绝对路径**：外部只读源严禁任何写操作（越界返 `403`）；所有写入 `ontology/` 与 `concepts/` 的路径仅允许 `source_root` 逻辑别名 + 相对路径，本机绝对路径映射独存 `.gitignore` 忽略的 `.cheeses/local-mounts.yaml`；Git 版本回退**严格只恢复 `ontology/ + concepts/`**，绝不碰用户原始 `.md`。
+3. **SSOT、按行消歧与保护自由正文**：上下位唯一存 `relations.yaml`（`BROADER`）；证据唯一内嵌 `evidence[]`；概念唯一身份是 UUID，同名短 ID 防撞且按 `evidence[].locator` 行号精确消歧；保存概念禁传自由正文，`block-patcher` 只替换 `## 要点` 块；规则撤销采用 Delta Undo 绝不误抹后续手改。
+4. **物理目录模块化与 6 条自动化守卫**：单业务文件/前端组件原则 **≤ 400 行**（薄路由 ≤ 200 行）；后端 `domains/<A>` 禁深导 `domains/<B>/*` 私有文件，前端 `features/<A>` 禁深导 `features/<B>/*` 私有组件，路由禁直引 `fs / better-sqlite3 / simple-git`，由 `architecture-boundaries.test.ts` 与 `knip` 强制守门。
+5. **Ant Design 6 全栈原生复用与单源 `cssVar`（`ADR-036 / ADR-037`）**：
+   - 外壳/导航/目录树/表单/Toast/`⌘K` 搜索/设置页一律采用 AntD 6 原生组件（`Layout/Menu/Badge/Tree.DirectoryTree/Splitter/Form/Form.List/Select(tags)/AutoComplete/App.useApp()/Popover/Modal/Segmented/Collapse/Tabs/Table/Switch/Timeline/Popconfirm`），**严禁手造轮子、严禁引入 `cmdk`**；
+   - 以 `antd-theme.ts`（开启 `cssVar: true`）+ `theme.useToken()` 为唯一 Token 真身，**禁止双套 `theme.css` 手抄色值与 `bg/text-[var(--` 写法**，Tailwind 严格仅写布局与间距；
+   - 严守 `12/14/18px` 实名三档字阶（禁 `.t-13/.t-16`）、独立分框阅读/编辑态分离、统一紧凑 `[↗ Obsidian]`、0 中点、0 左侧彩条、0 底层黑话。
+6. **0.x 零兼容层与分期红线**：废弃旧接口（如 `POST /api/documents/register`）、旧样式与死依赖整链删净；`0.2` 严禁安装任何 AI SDK 或引入 `term_families` / MCP。
+7. **测试隔离与实证分级**：全部测试强制运行在 `os.tmpdir()`；严禁把单测/Mock 绿跨级宣称「端到端/签收就绪」；前端交付须附隔离实例浅/深双主题真机截图并显式列出「本次未验什么」。
 
-## 4. 不可突破的 6 条代码铁律
-1. **四个唯一入口与 4 关写路径**：读走 `Loader`、身份走 `Identity`、一切正式写（含 `sources.yaml` 自动清退、`relations.yaml` 悬空级联清理、`decisions.yaml`）走 `Command` 4 关单文件原子写、查走 `Query`。
-2. **目录隔离与原文只读**：扫描严格排除 `concepts/`、`ontology/` 与隐藏目录；原始 `.md` 严禁改写或复制；人工驳回指纹落盘 `ontology/decisions.yaml`。
-3. **SSOT 与防覆盖双防线**：上下位唯一存 `relations.yaml`（`BROADER`）；证据唯一内嵌对象 `evidence[]`；保存概念禁传自由正文，`block-patcher` 只替换 `## 要点` 块且先验 `file_sha256`（失配报 `409`）。
-4. **分期轻量化红线**：未进入对应版本规划前，严禁提前引入 AI SDK、外网请求或下一版重依赖；未上线零兼容层。
-5. **前端空间与视觉纪律**：基于 Ant Design 6（`antd` + `@ant-design/icons`）全局单源主题（`antd-theme.ts`），`components/shell/` 复用统一空间布局基元，按钮按 `pending / certified` 严格互斥，遵循 `12/14/18px` 三档字号、统一 `[↗ Obsidian]` 跳转、0 中点、0 左侧彩条。
-6. **脱敏与真机验收**：测试强制钉入 `os.tmpdir()`，零本机绝对路径或真实笔记泄漏；前端与 E2E 交付须启动隔离实例真机截图核验。
-
-## 5. 代码评审分级与提交前必跑
-- **评审红线**：`P1` 只给运行时错误行为（用户可见破坏、丢数据、越权、迁移失败、密钥泄漏）；文档/注释偏差至多 `P2`；纯风格命名不报；只报本次变更引入或暴露的问题。
-- **提交前必跑**：`pnpm typecheck`、`pnpm lint`、`pnpm test`、`pnpm test:e2e`（全部黄金剧本：API E2E + Playwright 浏览器 E2E）。
+## 4. 提交前与阶段签收必跑门禁
+- **一键本地总验**：`pnpm verify`（顺序执行 `pnpm lint` → `pnpm typecheck` → `pnpm check:deadcode`（`knip`）→ `pnpm test`（含 6 条架构红线、路由巡检、错误码查重与全量单测）→ `pnpm build`）。
+- **端到端验证**：`pnpm test:e2e`（全量 API E2E + Playwright 黄金剧本连续两遍 0 失败）；`M7` 额外执行 `tests/perf/scale-1000.test.ts` 千篇压测。
