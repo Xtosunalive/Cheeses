@@ -30,6 +30,7 @@ test.describe("cheeses 0.2 M4 浏览器级 E2E（⌘K 搜索 / 反向唤醒 / �
     });
 
     try {
+      fs.mkdirSync(path.join(stack.vault.dir, "notes"), { recursive: true });
       fs.writeFileSync(
         path.join(stack.vault.dir, "notes/rfc-search-note.md"),
         ["# 规范检索笔记", "", "本文记录令牌鉴权规范的检索锚点。", ""].join("\n"),
@@ -105,6 +106,7 @@ test.describe("cheeses 0.2 M4 浏览器级 E2E（⌘K 搜索 / 反向唤醒 / �
     });
 
     try {
+      fs.mkdirSync(path.join(stack.vault.dir, "notes"), { recursive: true });
       // A：双链文档（将作为初始证据绑定）；B：纯文本提及（唯一应被建议的历史文档）；C：仅双链文档
       const noteRelA = "notes/wakeup-bound.md";
       const noteRelC = "notes/wakeup-linked.md";

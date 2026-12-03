@@ -259,8 +259,9 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
         .fill("排查 Broker 吞吐下降时需与下游消费延迟区分定位");
       await page.getByTestId("btn-submit-quick-create-concept").click();
 
-      // Drawer smoothly transitions to certified state (ready to link relations) while source .md stays byte-for-byte untouched!
-      await expect(page.getByTestId("btn-save-concept")).toBeVisible();
+      // Drawer smoothly transitions to certified state (ADR-037 独立分框：默认只读阅读态) while source .md stays byte-for-byte untouched!
+      await expect(page.getByTestId("btn-edit-concept")).toBeVisible();
+      await expect(page.getByTestId("btn-save-concept")).toHaveCount(0);
       await expect(page.getByTestId("btn-open-create-relation")).toBeVisible();
       const kafkaDiskAfterQuickCreate = fs.readFileSync(
         path.join(stack.vault.dir, "notes/kafka.md"),
@@ -571,14 +572,14 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
       await expect(page.locator('[data-mode="read"]').first()).toBeVisible();
       await page.getByTestId("btn-edit-concept").click();
       await expect(page.locator('[data-mode="edit"]').first()).toBeVisible();
-      await expect(page.getByRole("button", { name: /^保存$/ })).toBeVisible();
+      await expect(page.getByTestId("btn-save-concept")).toBeVisible();
 
       const manualLine = "\nObsidian 并发手改保护标记：BROWSER_409_KEEP_ME\n";
       fs.appendFileSync(kafkaConceptAbs, manualLine, "utf8");
       const diskBytesBeforeSave = fs.readFileSync(kafkaConceptAbs);
 
       await summaryInput(page).fill("浏览器端未察觉磁盘并发修改而提交的简介。");
-      await page.getByRole("button", { name: /^保存$/ }).click();
+      await page.getByTestId("btn-save-concept").click();
 
       // Must present 409 conflict interception modal/prompt with reload option
       const reloadDiskAction = page
@@ -745,7 +746,9 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
         .fill("大幅降低磁盘寻道开销，适合日志型消息存储");
       await page.getByTestId("btn-submit-quick-create-concept").click();
 
-      await expect(page.getByTestId("btn-save-concept")).toBeVisible();
+      // ADR-037：确认落盘后进入默认只读阅读态（仅显「编辑」，无「保存」）
+      await expect(page.getByTestId("btn-edit-concept")).toBeVisible();
+      await expect(page.getByTestId("btn-save-concept")).toHaveCount(0);
       await page.locator(".ant-drawer-close").click();
       await expect(page.getByTestId("doc-concept-drawer")).toHaveCount(0);
       await page.waitForTimeout(250);

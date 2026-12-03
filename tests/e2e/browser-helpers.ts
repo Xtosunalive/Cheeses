@@ -58,6 +58,9 @@ export async function clickTopBarScan(page: Page): Promise<void> {
     ),
     scanBtn.click(),
   ]);
+  // 扫描 Toast 从右上角弹出，若虚拟鼠标恰好停在按钮位（即 Toast 容器上），AntD v6 通知
+  // pauseOnHover 会令其永不消隐并持续拦截按钮点击——主动移开鼠标解除悬停。
+  await page.mouse.move(640, 400);
 }
 
 export { expect, test, type IsolatedFullStackHandle, startIsolatedFullStack };
