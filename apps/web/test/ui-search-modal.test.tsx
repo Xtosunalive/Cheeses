@@ -4,11 +4,16 @@ import { GlobalSearchModal, useGlobalSearchHotkey } from "@/features/search/Glob
 import { apiClient } from "@/lib/api-client";
 import { useHashRouter } from "@/lib/router";
 import type { SearchResponse } from "@cheeses/shared";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useCallback, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { flushModalMotion, setupDomShims } from "./helpers/ui-test-utils";
+import {
+  createInteractiveQueryClient,
+  flushModalMotion,
+  setupDomShims,
+} from "./helpers/ui-test-utils";
 
 vi.mock("@/lib/api-client", () => ({
   ApiClientError: class ApiClientError extends Error {
@@ -23,6 +28,13 @@ vi.mock("@/lib/api-client", () => ({
   apiClient: {
     search: vi.fn(),
     wakeup: vi.fn(),
+    getSystemStatus: vi.fn(),
+    scanLibrary: vi.fn(),
+    rebuildIndex: vi.fn(),
+    getSettings: vi.fn(),
+    addIgnorePath: vi.fn(),
+    removeIgnorePath: vi.fn(),
+    updateWatcherEnabled: vi.fn(),
   },
 }));
 
@@ -56,22 +68,18 @@ function SearchHarness() {
   const { navigate } = useHashRouter();
   useGlobalSearchHotkey(useCallback(() => setOpen(true), []));
   return (
-    <>
+    <QueryClientProvider client={createInteractiveQueryClient()}>
       <AppTopBar
         libraryName="demo-vault"
         breadcrumbs={[{ label: "概念库" }]}
         onBrandClick={() => undefined}
         onOpenGlobalSearch={() => setOpen(true)}
-        onScanLibrary={() => undefined}
-        onRebuildIndex={() => undefined}
-        isScanning={false}
-        isRebuilding={false}
         themeMode="system"
         resolvedDark={false}
         onToggleTheme={() => undefined}
       />
       <GlobalSearchModal open={open} onClose={() => setOpen(false)} onNavigate={navigate} />
-    </>
+    </QueryClientProvider>
   );
 }
 
@@ -90,6 +98,23 @@ describe("SPEC global ⌘K search modal (AC-R5-03)", () => {
     window.location.hash = "";
     vi.mocked(apiClient.search).mockReset();
     vi.mocked(apiClient.search).mockResolvedValue(SEARCH_RESPONSE);
+    vi.mocked(apiClient.getSystemStatus).mockResolvedValue({
+      library_name: "demo-vault",
+      ontology_version: 1,
+      last_synced_at: null,
+      watcher_enabled: false,
+      git_available: false,
+      counts: {
+        docs: 1,
+        drifted_docs: 0,
+        concepts: 1,
+        pending_concepts: 0,
+        invalid_concepts: 0,
+        relations: 0,
+      },
+      recent_sync_events: [],
+      load_error: null,
+    });
   });
 
   it("opens via Meta/Ctrl+K hotkey from any view and preventDefaults the browser default", async () => {

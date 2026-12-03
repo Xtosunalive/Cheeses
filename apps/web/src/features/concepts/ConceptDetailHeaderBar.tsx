@@ -1,7 +1,7 @@
 import { ConceptStatusBadge } from "@/components/shell/StatusBadge";
 import { ArrowLeftOutlined, SaveOutlined } from "@ant-design/icons";
 import type { Certification, FormatStatus } from "@cheeses/shared";
-import { Button, theme } from "antd";
+import { Button, Typography, theme } from "antd";
 import type { ReactNode } from "react";
 
 export interface ConceptDetailHeaderBarProps {
@@ -78,7 +78,7 @@ export function ConceptDetailHeaderBar({
         className="flex items-center justify-between gap-2 pb-2"
         style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}
       >
-        <span className="t-12" style={{ color: token.colorTextTertiary }}>
+        <span style={{ color: token.colorTextTertiary }}>
           {editMode
             ? "保存后同步概念页，自由正文区原样保留"
             : "独立分框只读态，点「编辑」进入表单态"}
@@ -102,9 +102,9 @@ export function ConceptDetailHeaderBar({
         >
           返回上一页
         </Button>
-        <h1 className="t-18 m-0 truncate font-semibold" style={{ color: token.colorText }}>
+        <Typography.Title level={4} className="truncate">
           {conceptName}
-        </h1>
+        </Typography.Title>
         <ConceptStatusBadge
           certification={certification}
           formatStatus={formatStatus}

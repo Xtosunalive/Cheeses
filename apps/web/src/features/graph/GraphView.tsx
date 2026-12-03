@@ -6,7 +6,7 @@ import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { RELATION_TYPES, RELATION_TYPE_DISPLAY_NAMES, type RelationType } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Card, Empty, Select, Spin, theme } from "antd";
+import { Button, Card, Empty, Select, Spin, Typography, theme } from "antd";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { CSSProperties } from "react";
 import { GraphCanvas } from "./GraphCanvas";
@@ -162,10 +162,8 @@ export function GraphView({
             image={Empty.PRESENTED_IMAGE_SIMPLE}
             description={
               <div className="space-y-1">
-                <div className="t-18 font-semibold" style={{ color: token.colorText }}>
-                  暂无已确认概念图谱
-                </div>
-                <p className="t-14" style={{ color: token.colorTextSecondary }}>
+                <Typography.Title level={4}>暂无已确认概念图谱</Typography.Title>
+                <p style={{ color: token.colorTextSecondary }}>
                   图谱仅展示已确认概念与人工建立的显式关系。请先确认或新建概念后再回来浏览。
                 </p>
               </div>
@@ -192,10 +190,7 @@ export function GraphView({
         <Card size="small" styles={{ body: { padding: "8px 12px" } }}>
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-2">
-              <span
-                className="t-12 shrink-0 font-medium"
-                style={{ color: token.colorTextTertiary }}
-              >
+              <span className="shrink-0 font-medium" style={{ color: token.colorTextTertiary }}>
                 中心概念
               </span>
               <Select<string>
@@ -222,10 +217,7 @@ export function GraphView({
             </div>
 
             <div className="flex items-center gap-2">
-              <span
-                className="t-12 shrink-0 font-medium"
-                style={{ color: token.colorTextTertiary }}
-              >
+              <span className="shrink-0 font-medium" style={{ color: token.colorTextTertiary }}>
                 关系类型
               </span>
               <Select<string>
@@ -272,7 +264,7 @@ export function GraphView({
 
       {resolvedCenterId ? (
         <div
-          className="pointer-events-none absolute bottom-5 left-4 z-10 rounded-[8px] px-3 py-1.5 t-12"
+          className="pointer-events-none absolute bottom-5 left-4 z-10 rounded-[8px] px-3 py-1.5"
           style={hintStyle}
           data-testid="graph-focus-hint"
         >
@@ -280,7 +272,7 @@ export function GraphView({
         </div>
       ) : edges.length === 0 && nodes.length > 0 ? (
         <div
-          className="pointer-events-none absolute bottom-5 left-4 z-10 rounded-[8px] px-3 py-1.5 t-12"
+          className="pointer-events-none absolute bottom-5 left-4 z-10 rounded-[8px] px-3 py-1.5"
           style={hintStyle}
           data-testid="graph-no-edges-hint"
         >

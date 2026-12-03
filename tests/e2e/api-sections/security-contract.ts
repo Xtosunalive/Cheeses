@@ -6,136 +6,161 @@ import {
   API_PATHS,
   ConceptWriteResponseSchema,
   DocumentDetailResponseSchema,
-  ListDocumentsResponseSchema,
+  type DocumentTreeNode,
   MAX_SOURCE_FILE_BYTES,
-  RegisterDocumentResponseSchema,
   ScanLibraryResponseSchema,
   apiPathHelpers,
 } from "../../../packages/shared/src/index.js";
 import type { CaseRunner, GoldenContext } from "../api-e2e-context.js";
-import { INITIAL_KAFKA_NOTE_PATH, sha256File, writeTextFile } from "../fixtures.js";
+import { getDocumentsTreeViaApi, scanLibraryViaApi } from "../fixtures.js";
 
+/** 递归收集三层树全部节点（目录 + 文件）。 */
+function flattenTreeNodes(nodes: readonly DocumentTreeNode[]): DocumentTreeNode[] {
+  const out: DocumentTreeNode[] = [];
+  const walk = (list: readonly DocumentTreeNode[]): void => {
+    for (const node of list) {
+      out.push(node);
+      if (node.children) {
+        walk(node.children);
+      }
+    }
+  };
+  walk(nodes);
+  return out;
+}
+
+/**
+ * M5（ADR-039）红队安全边界迁移说明（断言强度不得低于 0.1 register 面）：
+ * - 旧 `POST /api/documents/register` 与 `GET /api/documents` 平铺列表已废除（零兼容层，
+ *   铁律 6）→ 二者必须 404，任何以「路径当身份」的旧写入口彻底消失；
+ * - 绝对路径 / `..` 穿越 / 隐藏目录 / 系统目录语义迁移到 `DOCUMENT_BY_ID` 与
+ *   `DOCUMENT_ACKNOWLEDGE` 的 id 解析面：恶意 id 一律 404 NOT_FOUND，绝不 200；
+ * - 产物/系统目录与超限、越界符号链接文件迁移到「扫描排除 → tree 永不入池」面（EC-05）；
+ * - 全部请求经 ApiClient / fixtures 辅助自带 assertNoPathLeakage 红线。
+ */
 export async function runSecurityBoundarySuite(
   runCase: CaseRunner,
   ctx: GoldenContext,
 ): Promise<void> {
-  const { api, vault } = ctx;
+  const { api, vault, baseUrl } = ctx;
   const externalTempDir = fs.mkdtempSync(path.join(os.tmpdir(), "cheeses-e2e-outside-"));
   const externalNotePath = path.join(externalTempDir, "outside.md");
   fs.writeFileSync(externalNotePath, "# Outside Vault\n[[越界外部概念]]\n", "utf8");
 
   await runCase(
-    "红队安全边界: 路径越界/产物目录/符号链接 403、超 10MB 413 与正常 register 不复制原文",
+    "红队安全边界(M5): 旧 register/documents 404、恶意文档 id 404、越界符号链接与系统产物目录永不入池",
     async () => {
       try {
-        // 1. Path traversal ../outside.md -> 403
-        const relEscape = path.relative(vault.dir, externalNotePath).split(path.sep).join("/");
+        // 1. 废除接口（ADR-039 零兼容层）：POST register 与 GET 平铺列表必须 404，
+        //    绝不允许任何以 relative_path 为入参的写/读旁路复活。
         await api.expectError(
           "POST",
-          API_PATHS.DOCUMENTS_REGISTER,
-          403,
-          { relative_path: "../outside.md" },
-          "PATH_FORBIDDEN",
+          "/api/documents/register",
+          404,
+          { relative_path: "notes/anything.md" },
+          "NOT_FOUND",
         );
-        await api.expectError(
-          "POST",
-          API_PATHS.DOCUMENTS_REGISTER,
-          403,
-          { relative_path: relEscape },
-          "PATH_FORBIDDEN",
-        );
-        await api.expectError(
-          "POST",
-          API_PATHS.DOCUMENTS_REGISTER,
-          403,
-          { relative_path: externalNotePath },
-          "PATH_FORBIDDEN",
-        );
+        await api.expectError("GET", "/api/documents", 404, undefined, "NOT_FOUND");
 
-        // 2. Excluded artifact/hidden directories -> 403
-        await api.expectError(
-          "POST",
-          API_PATHS.DOCUMENTS_REGISTER,
-          403,
-          { relative_path: INITIAL_KAFKA_NOTE_PATH },
-          "PATH_FORBIDDEN",
-        );
-        await api.expectError(
-          "POST",
-          API_PATHS.DOCUMENTS_REGISTER,
-          403,
-          { relative_path: "ontology/ontology.yaml" },
-          "PATH_FORBIDDEN",
-        );
-        await api.expectError(
-          "POST",
-          API_PATHS.DOCUMENTS_REGISTER,
-          403,
-          { relative_path: ".obsidian/workspace.md" },
-          "PATH_FORBIDDEN",
-        );
-
-        // 3. Symlink inside vault escaping to external directory -> realpath 403
-        const symlinkPath = path.join(vault.dir, "notes/escape-link.md");
-        fs.symlinkSync(externalNotePath, symlinkPath);
-        try {
+        // 2. 恶意文档 id 面（绝对路径 / ../ 穿越 / 隐藏与系统目录路径）：
+        //    GET DOCUMENT_BY_ID 与 POST DOCUMENT_ACKNOWLEDGE 必须统一 404 NOT_FOUND，
+        //    绝不把路径当文档身份解析，也绝不沿路径读盘。
+        //    注：绝对路径 id 用合成路径探测（语义等价）；已观察到的「服务端把原始 id
+        //    原样回显进 404 文案」属输入回显卫生问题，已单独上报裁决，不在此放宽红线。
+        const hostileIds = [
+          "../outside.md",
+          "/outside-vault/absolute/evil.md",
+          ".obsidian/workspace.md",
+          "ontology/ontology.yaml",
+          "concepts/Apache-Kafka.md",
+          "../../etc/passwd",
+        ];
+        for (const hostile of hostileIds) {
+          await api.expectError(
+            "GET",
+            apiPathHelpers.documentById(hostile),
+            404,
+            undefined,
+            "NOT_FOUND",
+          );
           await api.expectError(
             "POST",
-            API_PATHS.DOCUMENTS_REGISTER,
-            403,
-            { relative_path: "notes/escape-link.md" },
-            "PATH_FORBIDDEN",
+            apiPathHelpers.documentAcknowledge(hostile),
+            404,
+            undefined,
+            "NOT_FOUND",
           );
-        } finally {
-          fs.unlinkSync(symlinkPath);
         }
 
-        // 4. Oversized (> 10 MB) markdown file -> 413 on register, skipped on scan (EC-05)
+        // 3. 库内符号链接逃逸到库外：扫描必须跳过（realpath 沙箱），tree 永不入池（EC-05）
+        const beforePollution = await getDocumentsTreeViaApi(baseUrl, vault);
+        const symlinkRel = "notes/escape-link.md";
+        fs.symlinkSync(externalNotePath, path.join(vault.dir, symlinkRel));
         const oversizedRel = "notes/oversized-11mb.md";
-        const oversizedAbs = path.join(vault.dir, oversizedRel);
-        const oversizedBuf = Buffer.alloc(MAX_SOURCE_FILE_BYTES + 2048, "a");
-        fs.writeFileSync(oversizedAbs, oversizedBuf);
+        fs.writeFileSync(
+          path.join(vault.dir, oversizedRel),
+          Buffer.alloc(MAX_SOURCE_FILE_BYTES + 2048, "a"),
+        );
         try {
-          await api.expectError(
-            "POST",
-            API_PATHS.DOCUMENTS_REGISTER,
-            413,
-            { relative_path: oversizedRel },
-            "PAYLOAD_TOO_LARGE",
-          );
-
           await api.expectSuccess("POST", API_PATHS.LIBRARY_SCAN, ScanLibraryResponseSchema);
-          const docsAfterOversizedScan = await api.expectSuccess(
-            "GET",
-            API_PATHS.DOCUMENTS,
-            ListDocumentsResponseSchema,
+          const treeAfterPollution = await getDocumentsTreeViaApi(baseUrl, vault);
+          const pollutedPaths = new Set(
+            flattenTreeNodes(treeAfterPollution.tree).map((n) => n.path),
           );
           assert.ok(
-            !docsAfterOversizedScan.items.some((d) => d.relative_path === oversizedRel),
-            "超过 10MB 的文件扫描时必须跳过，不得入池",
+            !pollutedPaths.has(symlinkRel),
+            "越界符号链接文件扫描时必须跳过，绝不得入池（沙箱红线）",
+          );
+          assert.ok(
+            !pollutedPaths.has(oversizedRel),
+            "超过 10MB 的文件扫描时必须跳过，不得入池（EC-05）",
+          );
+          assert.ok(
+            !treeAfterPollution.items.some(
+              (d) => d.relative_path === symlinkRel || d.relative_path === oversizedRel,
+            ),
+            "汇总表 items 同样不得出现越界符号链接与超限文件",
+          );
+          assert.equal(
+            treeAfterPollution.total,
+            beforePollution.total,
+            "越界/超限文件不得改变 total 计数",
           );
         } finally {
-          fs.unlinkSync(oversizedAbs);
+          fs.rmSync(path.join(vault.dir, symlinkRel), { force: true });
+          fs.rmSync(path.join(vault.dir, oversizedRel), { force: true });
         }
 
-        // 5. Valid single-file register -> registers in-place without copying & runs AST discovery
-        const extraRel = "notes/register-only.md";
-        const extraAbs = writeTextFile(
-          vault.dir,
-          extraRel,
-          "# 单篇登记测试\n本文提到 [[单篇登记新概念]] 用于验证 register 契约。\n",
+        // 4. 系统产物目录与非 .md 永不入池（EC-05 / AC-R1-01）：seeds 已放置
+        //    .obsidian/ .git/ ontology/ 与 notes/raw-log.txt，tree 全树与 items 必须零出现。
+        await api.expectSuccess("POST", API_PATHS.LIBRARY_SCAN, ScanLibraryResponseSchema);
+        const tree = await getDocumentsTreeViaApi(baseUrl, vault);
+        const forbiddenPrefixes = ["concepts/", "ontology/", ".git/", ".obsidian/", ".cheeses/"];
+        for (const node of flattenTreeNodes(tree.tree)) {
+          assert.ok(
+            !forbiddenPrefixes.some((prefix) => node.path.startsWith(prefix)),
+            `三层树严禁出现系统产物目录节点: ${node.path}`,
+          );
+        }
+        for (const item of tree.items) {
+          assert.ok(
+            !forbiddenPrefixes.some((prefix) => item.relative_path.startsWith(prefix)),
+            `汇总表严禁出现系统产物目录文档: ${item.relative_path}`,
+          );
+          assert.ok(
+            item.relative_path.toLowerCase().endsWith(".md"),
+            `非 .md 文件严禁入池: ${item.relative_path}`,
+          );
+        }
+        assert.ok(
+          !tree.items.some((d) => d.relative_path === "notes/raw-log.txt"),
+          "非 .md 文件不得入池",
         );
-        const extraPreHash = sha256File(extraAbs);
-        const regRes = await api.expectSuccess(
-          "POST",
-          API_PATHS.DOCUMENTS_REGISTER,
-          RegisterDocumentResponseSchema,
-          { relative_path: extraRel },
+        // 概念页（concepts/Apache-Kafka.md）不得作为原始文档回流进池
+        assert.ok(
+          !tree.items.some((d) => d.relative_path.startsWith("concepts/")),
+          "concepts/ 概念页严禁作为 SourceDocument 入池",
         );
-        assert.equal(regRes.document.relative_path, extraRel);
-        assert.equal(regRes.document.status, "synced");
-        assert.equal(regRes.newly_discovered_pending_count, 1);
-        assert.equal(sha256File(extraAbs), extraPreHash, "register 严禁改写原始文档");
       } finally {
         fs.rmSync(externalTempDir, { recursive: true, force: true });
       }
@@ -147,7 +172,7 @@ export async function runIncrementalContractSuite(
   runCase: CaseRunner,
   ctx: GoldenContext,
 ): Promise<void> {
-  const { api, vault } = ctx;
+  const { api, vault, baseUrl } = ctx;
 
   await runCase(
     "0.1.6-0.1.12 新增契约: GET 文档 source_tags、POST 划词带 evidence、PATCH append_evidence 幂等追加与原文零改动",
@@ -173,16 +198,17 @@ export async function runIncrementalContractSuite(
         ].join("\n"),
         "utf8",
       );
-      const diskHashBefore = sha256File(contractNoteAbs);
+      const writtenBytes = fs.readFileSync(contractNoteAbs);
 
-      const reg = await api.expectSuccess(
-        "POST",
-        API_PATHS.DOCUMENTS_REGISTER,
-        RegisterDocumentResponseSchema,
-        { relative_path: contractNoteRel },
-      );
-      const docId = reg.document.id;
-      const docContentHash = reg.document.content_hash;
+      // M5（ADR-039）：register 已废，入池唯一通道 = 同步入池（watcher 自动或校准扫描）。
+      // 主金库关闭 watcher（见 api-e2e.ts 序列），此处用校准扫描等效入池。
+      await scanLibraryViaApi(baseUrl);
+      const tree = await getDocumentsTreeViaApi(baseUrl, vault);
+      const contractDoc = tree.items.find((d) => d.relative_path === contractNoteRel);
+      assert.ok(contractDoc, "同步入池后 tree 必须包含 notes/selection-contract.md");
+      assert.equal(contractDoc.status, "synced");
+      const docId = contractDoc.id;
+      const docContentHash = contractDoc.content_hash;
 
       // 1. GET /api/documents/:id MUST expose filtered source_tags[] (AC-R1-03)
       const docDetailBefore = await api.expectSuccess(
@@ -285,9 +311,10 @@ export async function runIncrementalContractSuite(
       assert.ok(mentioned, "划词创建并关联的概念必须出现在文档 mentioned_concepts 中");
       assert.equal(mentioned.match_source, "evidence");
       assert.deepEqual(mentioned.evidence_lines, [9, 13]);
+      const bytesAfter = fs.readFileSync(contractNoteAbs);
       assert.equal(
-        sha256File(contractNoteAbs),
-        diskHashBefore,
+        Buffer.compare(bytesAfter, writtenBytes),
+        0,
         "划词新建与 append_evidence 全程严禁改写原始 .md 文件",
       );
     },

@@ -28,12 +28,12 @@ export function SummaryField({
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
-        <label htmlFor={inputId} className="t-12 font-medium" style={labelStyle}>
+        <label htmlFor={inputId} className="font-medium" style={labelStyle}>
           简介
           <RequiredMark />
         </label>
         <span
-          className="t-12 tabular-nums"
+          className="tabular-nums"
           style={{ color: overLimit ? token.colorError : token.colorTextTertiary }}
         >
           {length} / {MAX_SUMMARY_LENGTH} 字
@@ -81,7 +81,7 @@ export function KeyPointsEditor({
     <div className="space-y-2">
       {!hideLabel ? (
         <div className="flex items-center justify-between gap-2">
-          <div className="t-12 font-medium" style={labelStyle}>
+          <div className="font-medium" style={labelStyle}>
             核心要点
             <RequiredMark />
             <span className="ml-2 font-normal tabular-nums" style={mutedStyle}>
@@ -111,7 +111,7 @@ export function KeyPointsEditor({
           return (
             <div key={slotId} className="flex items-center gap-2">
               <span
-                className="t-12 w-5 shrink-0 text-right tabular-nums"
+                className="w-5 shrink-0 text-right tabular-nums"
                 style={mutedStyle}
                 aria-hidden="true"
               >
@@ -191,7 +191,7 @@ export function ChipListEditor({
   return (
     <div className="space-y-2">
       {label ? (
-        <div className="t-12 font-medium" style={labelStyle}>
+        <div className="font-medium" style={labelStyle}>
           {label}
         </div>
       ) : null}
@@ -227,9 +227,7 @@ export function ChipListEditor({
           ))}
         </div>
       ) : (
-        <div className="t-12" style={mutedStyle}>
-          暂无
-        </div>
+        <div style={mutedStyle}>暂无</div>
       )}
 
       {!disabled ? (
@@ -263,15 +261,13 @@ export function ChipListEditor({
           className="flex flex-wrap items-center gap-1.5 pt-0.5"
           data-testid={`${testIdPrefix}-suggestions`}
         >
-          <span className="t-12" style={mutedStyle}>
-            {suggestionLabel}：
-          </span>
+          <span style={mutedStyle}>{suggestionLabel}：</span>
           {remainingSuggestions.map((item) => (
             <Button
               key={item}
               type="dashed"
               size="small"
-              icon={<PlusOutlined aria-hidden="true" className="text-[10px]" />}
+              icon={<PlusOutlined aria-hidden="true" />}
               onClick={() => {
                 if (!items.includes(item)) {
                   onChange([...items, item]);
@@ -309,7 +305,7 @@ export function PropertiesEditor({
     <div className="space-y-2">
       {!hideLabel ? (
         <div className="flex items-center justify-between gap-2">
-          <div className="t-12 font-medium" style={labelStyle}>
+          <div className="font-medium" style={labelStyle}>
             自由属性
             <span className="ml-2 font-normal" style={mutedStyle}>
               （选填，属性名唯一）
@@ -330,7 +326,7 @@ export function PropertiesEditor({
 
       {rows.length === 0 ? (
         <div
-          className="t-12 rounded-[6px] px-3 py-2.5"
+          className="rounded-[6px] px-3 py-2.5"
           style={{
             color: token.colorTextTertiary,
             background: token.colorFillQuaternary,

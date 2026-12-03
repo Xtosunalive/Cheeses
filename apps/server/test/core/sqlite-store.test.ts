@@ -6,13 +6,16 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createTempVault } from "../../../../vitest.setup.js";
 import { CommandService } from "../../src/core/command.js";
 import { parseConceptFile, serializeConceptMarkdown } from "../../src/core/loader-concepts.js";
+import { sha256Hex } from "../../src/core/loader-truth.js";
 import type { RuntimeConcept, RuntimeDocument } from "../../src/core/read-model.js";
+import { SCHEMA_VERSION } from "../../src/core/sqlite-schema.js";
 import { SqliteFtsReadModelStore } from "../../src/core/sqlite-store.js";
 
 /**
- * M4 contract 06 §五 gates: startup self-heal (3 corruption states), write-through
- * consistency, ⌘K search (CJK substring / property / alias / body / limit / invariants),
- * and FTS5 reverse wakeup exclusion rules. All indexes run isolated under os.tmpdir().
+ * M4/M5 contract 06 §五 gates: startup self-heal (corruption states + SCHEMA_VERSION=2
+ * promotion), write-through consistency, ⌘K search invariants, M5 sync_logs ledger
+ * (append/list DESC/prune 200/survive rebuild), and blacklist projection behavior.
+ * All indexes run isolated under os.tmpdir().
  */
 
 const openVaults: string[] = [];
@@ -55,6 +58,9 @@ function makeRuntimeDocument(
     content_hash: `sha256:${id}`,
     acknowledged_hash: `sha256:${id}`,
     status: "synced",
+    source_root: "default",
+    mount_status: "mounted",
+    excluded_by_blacklist: false,
     ingested_at: now,
     acknowledged_at: now,
   };
@@ -194,7 +200,7 @@ describe("core/sqlite-store (index.sqlite derived read model, contract 06 §五)
           value: string;
         }
       ).value,
-    ).toBe("1");
+    ).toBe(SCHEMA_VERSION);
     check.close();
 
     // 契约铁律：自愈重建绝不触碰真身（concept 页与 decisions.yaml 零丢失）
@@ -258,6 +264,7 @@ describe("core/sqlite-store (index.sqlite derived read model, contract 06 §五)
     });
     store.setOntologyVersion(7);
     store.setLastScannedAt("2026-12-03T00:00:00.000Z");
+    store.setLastSyncedAt("2026-12-03T00:00:00.000Z");
 
     // Direct SQL assertions: every plain table + both FTS5 tables received the write-through rows
     const db = openRawDb(realDir);
@@ -290,6 +297,8 @@ describe("core/sqlite-store (index.sqlite derived read model, contract 06 §五)
         }
       ).value,
     ).toBe("2026-12-03T00:00:00.000Z");
+    // M5：同步胶囊「最后同步时间」跨进程镜像（内存 meta + schema_meta 双落点）
+    expect(store.getMeta().lastSyncedAt).toBe("2026-12-03T00:00:00.000Z");
     // 契约默认不变量列按默认值落库
     const docRow = db
       .prepare(
@@ -518,5 +527,307 @@ describe("core/sqlite-store (index.sqlite derived read model, contract 06 §五)
 
     // 未知概念 -> 404 语义（CheesesError NOT_FOUND）
     expect(() => store.wakeup("c-missing")).toThrowError(/未找到概念/);
+  });
+});
+
+describe("core/sqlite-store M5 (sync_logs 流水 + SCHEMA_VERSION=2 自愈, contract 06 §五.7)", () => {
+  it("appends sync logs, lists them started_at DESC, prunes to 200, and survives rebuildFromDisk", async () => {
+    const { realDir } = makeVault();
+    const store = trackedStore(realDir);
+    await store.rebuildFromDisk();
+
+    const bootLog = store.appendSyncLog({
+      trigger: "boot",
+      started_at: "2026-12-03T10:00:00.000Z",
+      duration_ms: 12,
+      status: "ok",
+      summary: "启动全量校准完成",
+    });
+    expect(bootLog.id).toBeGreaterThan(0);
+    store.appendSyncLog({
+      trigger: "watcher",
+      started_at: "2026-12-03T10:05:00.000Z",
+      duration_ms: 5,
+      status: "ok",
+      summary: "自动同步 1 篇变动，新增待确认 1 项",
+    });
+    store.appendSyncLog({
+      trigger: "manual_calibrate",
+      started_at: "2026-12-03T09:55:00.000Z",
+      duration_ms: 40,
+      status: "error",
+      summary: "手动校准失败：真身 YAML 损坏",
+    });
+
+    // started_at DESC（同刻按 id DESC 兜底）
+    const logs = store.listRecentSyncLogs();
+    expect(logs.map((l) => l.started_at)).toEqual([
+      "2026-12-03T10:05:00.000Z",
+      "2026-12-03T10:00:00.000Z",
+      "2026-12-03T09:55:00.000Z",
+    ]);
+    expect(logs[0]?.trigger).toBe("watcher");
+    expect(logs[2]?.status).toBe("error");
+    expect(store.listRecentSyncLogs(1)).toHaveLength(1);
+
+    // 正常 rebuildFromDisk 清空真身投影表但绝不丢同步流水（运行流水非真身投影）
+    await store.rebuildFromDisk();
+    expect(store.listRecentSyncLogs(50)).toHaveLength(3);
+
+    // 修剪只保留最新 200 条
+    for (let i = 0; i < 205; i++) {
+      store.appendSyncLog({
+        trigger: "blacklist_change",
+        started_at: new Date(Date.UTC(2026, 10, 1, 0, 0, i)).toISOString(),
+        duration_ms: 1,
+        status: "ok",
+        summary: `黑名单变更流水 ${i}`,
+      });
+    }
+    const pruned = store.listRecentSyncLogs(1000);
+    expect(pruned).toHaveLength(200);
+    // 最新一条仍是 12-03 的 watcher 流水；最早一批 12-01 流水被裁剪
+    expect(pruned[0]?.started_at).toBe("2026-12-03T10:05:00.000Z");
+    expect(pruned.some((l) => l.summary === "黑名单变更流水 0")).toBe(false);
+    expect(pruned.some((l) => l.summary === "黑名单变更流水 204")).toBe(true);
+  });
+
+  it("self-heals a hand-crafted SCHEMA_VERSION=1 legacy library by discarding and rebuilding as v2", async () => {
+    const { realDir } = makeVault();
+    fs.mkdirSync(path.join(realDir, "notes"), { recursive: true });
+    const noteBody = "# v1 旧库笔记\n词元是分词的基本单位。\n";
+    fs.writeFileSync(path.join(realDir, "notes/legacy.md"), noteBody, "utf8");
+
+    // 手工伪造 v1 旧库文件：schema_version=1 + 旧投影残留（v1 从未有过 sync_logs）
+    fs.mkdirSync(path.join(realDir, ".cheeses"), { recursive: true });
+    const legacy = new Database(path.join(realDir, ".cheeses/index.sqlite"));
+    legacy.exec("CREATE TABLE schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+    legacy.prepare("INSERT INTO schema_meta (key, value) VALUES ('schema_version', '1')").run();
+    legacy.exec("CREATE TABLE documents (id TEXT PRIMARY KEY)");
+    legacy.prepare("INSERT INTO documents (id) VALUES ('stale-v1-doc')").run();
+    legacy.close();
+
+    // v2 引擎打开时健康检查发现版本失配 -> 整文件丢弃重建 -> 真身回填
+    const store = trackedStore(realDir);
+    const rebuilt = await store.rebuildFromDisk();
+    expect(rebuilt.load_error).toBeNull();
+    expect(SCHEMA_VERSION).toBe("2");
+    const check = new Database(path.join(realDir, ".cheeses/index.sqlite"), { readonly: true });
+    expect(
+      (
+        check.prepare("SELECT value FROM schema_meta WHERE key = 'schema_version'").get() as {
+          value: string;
+        }
+      ).value,
+    ).toBe("2");
+    expect((check.prepare("SELECT COUNT(*) n FROM documents").get() as { n: number }).n).toBe(0);
+    // v1 从未有 sync_logs，v2 建表后流水从零开始
+    expect((check.prepare("SELECT COUNT(*) n FROM sync_logs").get() as { n: number }).n).toBe(0);
+    check.close();
+    store.appendSyncLog({
+      trigger: "boot",
+      started_at: "2026-12-03T10:00:00.000Z",
+      duration_ms: 3,
+      status: "ok",
+      summary: "v1 旧库升级重建完成",
+    });
+    expect(store.listRecentSyncLogs()).toHaveLength(1);
+  });
+
+  it("projects blacklist documents as excluded_by_blacklist=1 outside fts_documents and restores them after un-blacklisting rebuild", async () => {
+    const { realDir } = makeVault();
+    fs.mkdirSync(path.join(realDir, "notes"), { recursive: true });
+    fs.mkdirSync(path.join(realDir, "archive"), { recursive: true });
+    fs.mkdirSync(path.join(realDir, "ontology"), { recursive: true });
+    const liveBody = "# 活跃笔记\n频繁出现的普通词组飞艇。\n";
+    const archivedBody = "# 归档旧笔记\n独一词组琥珀匣只应出现在黑名单外检索。\n";
+    fs.writeFileSync(path.join(realDir, "notes/live.md"), liveBody, "utf8");
+    fs.writeFileSync(path.join(realDir, "archive/old.md"), archivedBody, "utf8");
+
+    const ontologyYaml = (withBlacklist: boolean) =>
+      [
+        'spec_version: "1.0"',
+        "ontology_version: 1",
+        "domains:",
+        `  - id: "${DEFAULT_DOMAIN_ID}"`,
+        '    name: "默认知识域"',
+        '    description: "0.1 默认个人知识空间"',
+        "    ai_accessible: false",
+        "rules: []",
+        "tags: []",
+        "source_roots: []",
+        ...(withBlacklist
+          ? ["ignore_paths:", '  - source_root: "default"', '    path_prefix: "archive"']
+          : ["ignore_paths: []"]),
+        "relation_types:",
+        '  - key: "BROADER"',
+        '    display_name: "属于"',
+        '  - key: "DEPENDS_ON"',
+        '    display_name: "依赖"',
+        '  - key: "PAIRS_WITH"',
+        '    display_name: "配合使用"',
+        '  - key: "CONTRASTS_WITH"',
+        '    display_name: "对比"',
+        '  - key: "RELATED_TO"',
+        '    display_name: "一般相关"',
+      ].join("\n");
+    const sourcesYaml = (hashOf: (body: string) => string) =>
+      [
+        'spec_version: "1.0"',
+        "documents:",
+        '  - id: "doc-live-1"',
+        '    relative_path: "notes/live.md"',
+        '    title: "活跃笔记"',
+        `    acknowledged_hash: ${hashOf(liveBody)}`,
+        '    ingested_at: "2026-12-03T00:00:00.000Z"',
+        '    acknowledged_at: "2026-12-03T00:00:00.000Z"',
+        '  - id: "doc-arch-1"',
+        '    relative_path: "archive/old.md"',
+        '    title: "归档旧笔记"',
+        `    acknowledged_hash: ${hashOf(archivedBody)}`,
+        '    ingested_at: "2026-12-03T00:00:00.000Z"',
+        '    acknowledged_at: "2026-12-03T00:00:00.000Z"',
+      ].join("\n");
+
+    // 1) 拉黑 archive/ 后全量投影：archive 文档 excluded_by_blacklist=1 且不入 fts_documents
+    fs.writeFileSync(path.join(realDir, "ontology/ontology.yaml"), ontologyYaml(true), "utf8");
+    fs.writeFileSync(
+      path.join(realDir, "ontology/sources.yaml"),
+      sourcesYaml((body) => sha256Hex(body)),
+      "utf8",
+    );
+    const store = trackedStore(realDir);
+    const rebuilt = await store.rebuildFromDisk();
+    expect(rebuilt.load_error).toBeNull();
+    expect(rebuilt.documents_count).toBe(2);
+
+    const db = openRawDb(realDir);
+    const archRow = db
+      .prepare(
+        "SELECT excluded_by_blacklist b, mount_status m, source_root r FROM documents WHERE id = 'doc-arch-1'",
+      )
+      .get() as { b: number; m: string; r: string };
+    const liveRow = db
+      .prepare("SELECT excluded_by_blacklist b FROM documents WHERE id = 'doc-live-1'")
+      .get() as { b: number };
+    const archFts = db
+      .prepare("SELECT COUNT(*) n FROM fts_documents WHERE document_id = 'doc-arch-1'")
+      .get() as { n: number };
+    const liveFts = db
+      .prepare("SELECT COUNT(*) n FROM fts_documents WHERE document_id = 'doc-live-1'")
+      .get() as { n: number };
+    db.close();
+    expect(archRow).toEqual({ b: 1, m: "mounted", r: "default" });
+    expect(liveRow.b).toBe(0);
+    expect(archFts.n).toBe(0);
+    expect(liveFts.n).toBe(1);
+
+    // 黑名单正文绝不召回；白名单正文正常召回
+    const blackHit = store.search({ q: "琥珀匣", limit: 20 });
+    expect(blackHit.documents).toHaveLength(0);
+    const liveHit = store.search({ q: "飞艇", limit: 20 });
+    expect(liveHit.documents.map((d) => d.id)).toEqual(["doc-live-1"]);
+
+    // 2) 移出黑名单（改 ontology.yaml 后 rebuild）：恢复 excluded_by_blacklist=0 并重新入 FTS
+    fs.writeFileSync(path.join(realDir, "ontology/ontology.yaml"), ontologyYaml(false), "utf8");
+    const rebuiltAgain = await store.rebuildFromDisk();
+    expect(rebuiltAgain.load_error).toBeNull();
+    const db2 = openRawDb(realDir);
+    const restoredRow = db2
+      .prepare("SELECT excluded_by_blacklist b FROM documents WHERE id = 'doc-arch-1'")
+      .get() as { b: number };
+    const restoredFts = db2
+      .prepare("SELECT COUNT(*) n FROM fts_documents WHERE document_id = 'doc-arch-1'")
+      .get() as { n: number };
+    db2.close();
+    expect(restoredRow.b).toBe(0);
+    expect(restoredFts.n).toBe(1);
+    const restoredHit = store.search({ q: "琥珀匣", limit: 20 });
+    expect(restoredHit.documents.map((d) => d.id)).toEqual(["doc-arch-1"]);
+    // 拉黑期间冻结保留的基线（acknowledged_hash）未丢失，恢复后仍为 synced
+    const restoredDoc = store.getDocumentById("doc-arch-1");
+    expect(restoredDoc?.document.status).toBe("synced");
+  });
+
+  it("flags needs_rebuild and auto-heals when reading corrupt sync_logs rows or broken FTS tables (ADR-041)", async () => {
+    const { realDir } = makeVault();
+    fs.mkdirSync(path.join(realDir, "notes"), { recursive: true });
+    const noteBody = "# 坏行自愈\n大模型词元切分。\n";
+    fs.writeFileSync(path.join(realDir, "notes/corrupt.md"), noteBody, "utf8");
+
+    const store = trackedStore(realDir);
+    await store.rebuildFromDisk();
+    const command = new CommandService(realDir, store);
+    await command.createConcept({
+      name: "坏行自愈概念",
+      summary: "验证读索引遇坏行自动标记并触发自愈重建",
+      key_points: ["遇坏行不崩溃且自动重建"],
+      aliases: [],
+      tags: [],
+      properties: {},
+    });
+
+    // 1) 向 sync_logs 注入一条非法坏行（非法 trigger + status）
+    const tamper = new Database(path.join(realDir, ".cheeses/index.sqlite"));
+    tamper
+      .prepare(
+        "INSERT INTO sync_logs (trigger, started_at, duration_ms, status, summary) VALUES ('broken_trigger', '2026-12-03T12:00:00Z', -5, 'corrupt', '坏行')",
+      )
+      .run();
+    tamper.close();
+
+    // 读 sync_logs 不崩溃、过滤坏行、立刻标记 needs_rebuild 并调度自愈重建
+    const logsDuringCorrupt = store.listRecentSyncLogs();
+    expect(logsDuringCorrupt).toEqual([]);
+    expect(store.isRebuildRequired()).toBe(true);
+
+    await store.waitForSelfHeal();
+    expect(store.isRebuildRequired()).toBe(false);
+    const dbAfterLogHeal = openRawDb(realDir);
+    expect(
+      (
+        dbAfterLogHeal
+          .prepare("SELECT value FROM schema_meta WHERE key = 'needs_rebuild'")
+          .get() as { value: string }
+      ).value,
+    ).toBe("0");
+    expect(
+      (dbAfterLogHeal.prepare("SELECT COUNT(*) n FROM sync_logs").get() as { n: number }).n,
+    ).toBe(0);
+    dbAfterLogHeal.close();
+    expect(store.search({ q: "坏行自愈概念", limit: 10 }).concepts).toHaveLength(1);
+
+    // 2) 运行期破坏 fts_concepts 表 -> search() 不崩溃、标记并自动整库重建恢复命中
+    const tamperFts = new Database(path.join(realDir, ".cheeses/index.sqlite"));
+    tamperFts.exec("DROP TABLE fts_concepts");
+    tamperFts.close();
+
+    const duringFtsCorrupt = store.search({ q: "坏行自愈概念", limit: 10 });
+    expect(duringFtsCorrupt.concepts).toEqual([]);
+    expect(store.isRebuildRequired()).toBe(true);
+
+    await store.waitForSelfHeal();
+    expect(store.isRebuildRequired()).toBe(false);
+    expect(store.search({ q: "坏行自愈概念", limit: 10 }).concepts).toHaveLength(1);
+
+    // 3) 若磁盘落有 needs_rebuild='1' 标记后重启 -> existingIndexIsHealthy 判不健康并丢弃重建
+    store.close();
+    const markFlag = new Database(path.join(realDir, ".cheeses/index.sqlite"));
+    markFlag.prepare("UPDATE schema_meta SET value = '1' WHERE key = 'needs_rebuild'").run();
+    markFlag.close();
+
+    const reopened = trackedStore(realDir);
+    const rebuiltOnBoot = await reopened.rebuildFromDisk();
+    expect(rebuiltOnBoot.load_error).toBeNull();
+    expect(rebuiltOnBoot.concepts_count).toBe(1);
+    const dbReopened = openRawDb(realDir);
+    expect(
+      (
+        dbReopened.prepare("SELECT value FROM schema_meta WHERE key = 'needs_rebuild'").get() as {
+          value: string;
+        }
+      ).value,
+    ).toBe("0");
+    dbReopened.close();
   });
 });

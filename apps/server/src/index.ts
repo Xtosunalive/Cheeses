@@ -2,11 +2,15 @@ import { CheesesError } from "@cheeses/shared";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
 import { loadServerConfig } from "./boot/config.js";
+import { loadLocalMounts } from "./boot/local-mounts.js";
 
 async function main(): Promise<void> {
   let config: ReturnType<typeof loadServerConfig>;
+  let mounts: ReturnType<typeof loadLocalMounts>;
   try {
     config = loadServerConfig();
+    // M5：监听偏好存于 .cheeses/local-mounts.yaml（本机私有，不入 Git）
+    mounts = loadLocalMounts(config.libraryRealDir);
   } catch (err) {
     if (err instanceof CheesesError) {
       process.stderr.write(`[cheeses] 启动失败（${err.code}）：${err.message}\n`);
@@ -20,12 +24,20 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const { app, services } = createApp({ libraryRealDir: config.libraryRealDir });
+  const { app, services } = createApp({
+    libraryRealDir: config.libraryRealDir,
+    watcherEnabled: mounts.watcherEnabled,
+  });
   await services.system.initializeOnBoot();
 
   const status = services.system.getStatus();
   if (status.load_error) {
     process.stderr.write(`[cheeses] 警告：知识库加载异常：${status.load_error}\n`);
+  }
+
+  // AC-R1-04：boot 同步完成后再启动 chokidar 实时监听（等待首轮 ready），避免竞态。
+  if (services.watcher.isEnabled()) {
+    await services.watcher.start();
   }
 
   const server = serve(
@@ -35,16 +47,19 @@ async function main(): Promise<void> {
       port: config.port,
     },
     (info) => {
+      const watcherNote = services.watcher.isEnabled() ? "实时监听：开" : "实时监听：关";
       process.stdout.write(
-        `[cheeses] 本地工作台服务端已启动：http://${info.address}:${info.port}（知识库：${config.libraryName}，版本 v${status.ontology_version}）\n`,
+        `[cheeses] 本地工作台服务端已启动：http://${info.address}:${info.port}（知识库：${config.libraryName}，版本 v${status.ontology_version}，${watcherNote}）\n`,
       );
     },
   );
 
   const shutdown = (signal: string): void => {
     process.stdout.write(`[cheeses] 收到 ${signal}，正在关闭服务端...\n`);
-    server.close(() => {
-      process.exit(0);
+    void services.watcher.close().finally(() => {
+      server.close(() => {
+        process.exit(0);
+      });
     });
   };
 

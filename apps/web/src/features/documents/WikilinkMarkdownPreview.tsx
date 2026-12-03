@@ -186,7 +186,7 @@ export function WikilinkMarkdownPreview({
         }
       >
         <span
-          className="t-12 select-none text-right tabular-nums"
+          className="select-none text-right tabular-nums"
           style={{
             color: hasActiveConcept
               ? activePalette.text
@@ -201,8 +201,8 @@ export function WikilinkMarkdownPreview({
         <span
           className={
             entry.isCodeLine
-              ? "t-12 whitespace-pre-wrap break-words font-mono"
-              : "t-14 whitespace-pre-wrap break-words leading-relaxed"
+              ? "whitespace-pre-wrap break-words font-mono"
+              : "whitespace-pre-wrap break-words leading-relaxed"
           }
           style={{
             color: entry.isCodeLine ? token.colorTextTertiary : token.colorText,

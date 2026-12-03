@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { FormatErrorSchema, RelationTypeSchema } from "../entities.js";
+import { SyncLogEntrySchema } from "./settings.js";
 
 // --- Shared sub-schemas for library scan & rebuild responses ---
 
@@ -73,12 +74,18 @@ export const SystemStatusCountsSchema = z
   .strict();
 export type SystemStatusCounts = z.infer<typeof SystemStatusCountsSchema>;
 
+// M5（contract 07 §2.2）：`last_scanned_at` 移除，改用 `last_synced_at`（同步胶囊语义）；
+// `git_available` 在 0.2 恒为 false，为 1.1+ simple-git 异步防风暴提交预留接缝；
+// `recent_sync_events` 复用 sync_logs 最近流水（单源落点：api/settings.ts）。
 export const SystemStatusResponseSchema = z
   .object({
     library_name: z.string(),
-    ontology_version: z.number().int().min(0),
-    last_scanned_at: z.string().nullable(),
+    ontology_version: z.number().int().min(1),
+    last_synced_at: z.string().nullable(),
+    watcher_enabled: z.boolean(),
+    git_available: z.boolean(),
     counts: SystemStatusCountsSchema,
+    recent_sync_events: z.array(SyncLogEntrySchema),
     load_error: z.string().nullable(),
   })
   .strict();

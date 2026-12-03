@@ -177,7 +177,7 @@ export function GlobalSearchModal({ open, onClose, onNavigate }: GlobalSearchMod
           <div className="flex min-w-0 items-center gap-2">
             {row.kind === "concept" ? (
               <span
-                className="t-12 shrink-0 rounded-[4px] px-1.5 py-0.5 font-medium"
+                className="shrink-0 rounded-[4px] px-1.5 py-0.5 font-medium"
                 style={{ background: token.colorPrimaryBg, color: token.colorPrimary }}
               >
                 概念
@@ -189,15 +189,15 @@ export function GlobalSearchModal({ open, onClose, onNavigate }: GlobalSearchMod
                 aria-hidden="true"
               />
             )}
-            <span className="t-14 truncate font-medium" style={{ color: token.colorText }}>
+            <span className="truncate font-medium" style={{ color: token.colorText }}>
               {row.title}
             </span>
-            <span className="t-12 truncate" style={{ color: token.colorTextTertiary }}>
+            <span className="truncate" style={{ color: token.colorTextTertiary }}>
               {row.detailLine}
             </span>
           </div>
           {row.snippet ? (
-            <div className="t-12 truncate" style={{ color: token.colorTextSecondary }}>
+            <div className="truncate" style={{ color: token.colorTextSecondary }}>
               {row.snippet}
             </div>
           ) : null}
@@ -235,7 +235,7 @@ export function GlobalSearchModal({ open, onClose, onNavigate }: GlobalSearchMod
           </div>
         ) : errorText ? (
           <div
-            className="t-14 px-3 py-6 text-center"
+            className="px-3 py-6 text-center"
             style={{ color: token.colorTextSecondary }}
             data-testid="global-search-error"
           >
@@ -243,7 +243,7 @@ export function GlobalSearchModal({ open, onClose, onNavigate }: GlobalSearchMod
           </div>
         ) : rows.length === 0 ? (
           <div
-            className="t-14 px-3 py-6 text-center"
+            className="px-3 py-6 text-center"
             style={{ color: token.colorTextTertiary }}
             data-testid="global-search-empty"
           >
@@ -255,7 +255,7 @@ export function GlobalSearchModal({ open, onClose, onNavigate }: GlobalSearchMod
           <div className="max-h-[420px] overflow-y-auto">
             {conceptCount > 0 ? (
               <>
-                <div className="t-12 px-3 pt-1 pb-1 font-medium" style={groupHeaderStyle}>
+                <div className="px-3 pt-1 pb-1 font-medium" style={groupHeaderStyle}>
                   概念（{conceptCount}）
                 </div>
                 <List
@@ -267,7 +267,7 @@ export function GlobalSearchModal({ open, onClose, onNavigate }: GlobalSearchMod
             ) : null}
             {documentRows.length > 0 ? (
               <>
-                <div className="t-12 px-3 pt-2 pb-1 font-medium" style={groupHeaderStyle}>
+                <div className="px-3 pt-2 pb-1 font-medium" style={groupHeaderStyle}>
                   文档（{documentRows.length}）
                 </div>
                 <List
@@ -282,7 +282,7 @@ export function GlobalSearchModal({ open, onClose, onNavigate }: GlobalSearchMod
       </div>
 
       <div
-        className="t-12 mt-2 flex items-center gap-3"
+        className="mt-2 flex items-center gap-3"
         style={{ color: token.colorTextQuaternary }}
         data-testid="global-search-footer-hint"
       >

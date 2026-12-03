@@ -1,9 +1,14 @@
 import { getDocumentStatusSpec } from "@/lib/status-display";
-import { FileTextOutlined } from "@ant-design/icons";
+import { FileTextOutlined, FolderOpenOutlined } from "@ant-design/icons";
 import type { DocumentListItem } from "@cheeses/shared";
-import { Button, Card, Empty, Table, Tag, Tooltip, theme } from "antd";
+import { Button, Card, Empty, Table, Tag, Tooltip, Typography, theme } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import type { HTMLAttributes } from "react";
+
+function parentDirOf(relativePath: string): string {
+  const index = relativePath.lastIndexOf("/");
+  return index > 0 ? relativePath.slice(0, index) : "";
+}
 
 export interface DocumentsOverviewTableProps {
   items: DocumentListItem[];
@@ -12,6 +17,8 @@ export interface DocumentsOverviewTableProps {
   isLoading: boolean;
   onClearDirFilter: () => void;
   onSelectDocument: (documentId: string) => void;
+  /** 表内目录列点击 → 反向选中树节点（双向同步）。 */
+  onSelectDir: (dirPath: string | null) => void;
 }
 
 export function DocumentsOverviewTable({
@@ -21,22 +28,16 @@ export function DocumentsOverviewTable({
   isLoading,
   onClearDirFilter,
   onSelectDocument,
+  onSelectDir,
 }: DocumentsOverviewTableProps) {
   const { token } = theme.useToken();
-  const filteredItems = selectedDirPath
-    ? items.filter(
-        (doc) =>
-          doc.relative_path === selectedDirPath ||
-          doc.relative_path.startsWith(`${selectedDirPath}/`),
-      )
-    : items;
 
   const columns: ColumnsType<DocumentListItem> = [
     {
       title: "文档名",
       dataIndex: "title",
       key: "title",
-      width: "32%",
+      width: "30%",
       ellipsis: { showTitle: false },
       render: (_value, doc) => (
         <Tooltip title={doc.title}>
@@ -55,43 +56,81 @@ export function DocumentsOverviewTable({
       ),
     },
     {
-      title: "相对路径",
+      title: "目录",
       dataIndex: "relative_path",
       key: "relative_path",
-      width: "36%",
+      width: "26%",
       ellipsis: { showTitle: false },
-      render: (value: string) => (
-        <Tooltip title={value}>
-          <span className="t-12 block truncate" style={{ color: token.colorTextSecondary }}>
-            {value}
-          </span>
-        </Tooltip>
-      ),
+      render: (_value, doc) => {
+        const dir = parentDirOf(doc.relative_path);
+        if (!dir) {
+          return (
+            <span className="block truncate" style={{ color: token.colorTextQuaternary }}>
+              根目录
+            </span>
+          );
+        }
+        return (
+          <Tooltip title={`选中目录：${dir}`}>
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onSelectDir(dir);
+              }}
+              className="flex min-w-0 cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-left hover:underline"
+              style={{ color: token.colorTextSecondary }}
+              data-testid="document-row-dir"
+            >
+              <FolderOpenOutlined className="shrink-0" aria-hidden="true" />
+              <span className="truncate">{dir}</span>
+            </button>
+          </Tooltip>
+        );
+      },
     },
     {
       title: "状态",
       dataIndex: "status",
       key: "status",
-      width: 112,
+      width: 104,
       render: (_value, doc) => {
         const spec = getDocumentStatusSpec(doc.status);
         // 主次降噪：仅「原文有改动」保留彩色标签，已同步用普通辅助文字
         return doc.status === "drifted" ? (
-          <Tag
-            color={spec.tagColor}
-            style={{ marginInlineEnd: 0 }}
-            data-testid="document-row-status"
-          >
+          <Tag color={spec.tagColor} data-testid="document-row-status">
             {spec.label}
           </Tag>
         ) : (
-          <span
-            className="t-12"
-            style={{ color: token.colorTextSecondary }}
+          <Typography.Text
+            type="secondary"
+            style={{ color: token.colorTextTertiary }}
             data-testid="document-row-status"
           >
             {spec.label}
-          </span>
+          </Typography.Text>
+        );
+      },
+    },
+    {
+      title: "黑名单",
+      dataIndex: "excluded_by_blacklist",
+      key: "excluded_by_blacklist",
+      width: 92,
+      render: (_value, doc) => {
+        if (doc.mount_status === "unmounted") {
+          return (
+            <Tag style={{ color: token.colorTextTertiary }} data-testid="document-row-mount">
+              未挂载
+            </Tag>
+          );
+        }
+        return doc.excluded_by_blacklist ? (
+          <Tag style={{ color: token.colorTextTertiary }} data-testid="document-row-blacklist">
+            已拉黑
+          </Tag>
+        ) : (
+          <span style={{ color: token.colorTextQuaternary }}>—</span>
         );
       },
     },
@@ -100,17 +139,13 @@ export function DocumentsOverviewTable({
       dataIndex: "concepts_count",
       key: "concepts_count",
       align: "right",
-      width: 164,
+      width: 150,
       render: (_value, doc) => (
-        <div className="t-12 inline-flex items-center justify-end gap-1.5 whitespace-nowrap tabular-nums">
+        <div className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap tabular-nums">
           <span className="font-medium" style={{ color: token.colorText }}>
             {doc.concepts_count}
           </span>
-          {doc.pending_count > 0 ? (
-            <Tag color="warning" style={{ marginInlineEnd: 0 }}>
-              待确认 {doc.pending_count}
-            </Tag>
-          ) : null}
+          {doc.pending_count > 0 ? <Tag color="warning">待确认 {doc.pending_count}</Tag> : null}
         </div>
       ),
     },
@@ -121,17 +156,22 @@ export function DocumentsOverviewTable({
       <div className="mx-auto max-w-[1040px] space-y-4">
         <div className="flex items-center justify-between gap-3">
           <div className="space-y-0.5">
-            <h1 className="t-18 m-0 font-semibold" style={{ color: token.colorText }}>
+            <Typography.Title level={4}>
               {selectedDirPath ? `目录：${selectedDirPath}` : "活跃原始文档"}
-            </h1>
-            <p className="t-12 m-0 tabular-nums" style={{ color: token.colorTextTertiary }}>
-              共 {filteredItems.length} 篇文档
-            </p>
+            </Typography.Title>
+            <Typography.Text type="secondary" className="block tabular-nums">
+              共 {items.length} 篇文档
+            </Typography.Text>
           </div>
           {selectedDirPath ? (
-            <Button type="text" size="small" onClick={onClearDirFilter}>
-              查看全部目录
-            </Button>
+            <div className="flex items-center gap-2">
+              <Tag closable onClose={onClearDirFilter} data-testid="dir-filter-tag">
+                目录：{selectedDirPath}
+              </Tag>
+              <Button type="text" size="small" onClick={onClearDirFilter}>
+                查看全部目录
+              </Button>
+            </div>
           ) : null}
         </div>
 
@@ -144,11 +184,11 @@ export function DocumentsOverviewTable({
             rowKey="id"
             size="middle"
             tableLayout="fixed"
-            scroll={{ x: 680 }}
+            scroll={{ x: 720 }}
             loading={isLoading}
             pagination={false}
             columns={columns}
-            dataSource={filteredItems}
+            dataSource={items}
             locale={{
               emptyText: (
                 <Empty

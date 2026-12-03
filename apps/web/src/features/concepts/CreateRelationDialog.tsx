@@ -2,7 +2,7 @@ import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { RELATION_TYPES, RELATION_TYPE_DISPLAY_NAMES, type RelationType } from "@cheeses/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Input, Modal, Select, theme } from "antd";
+import { Alert, Button, Input, Modal, Select, Typography, theme } from "antd";
 import { useMemo, useState } from "react";
 import type { CSSProperties } from "react";
 
@@ -102,8 +102,8 @@ export function CreateRelationDialog({
       onCancel={handleClose}
       title={
         <div>
-          <div className="t-18 font-semibold">新建关联关系</div>
-          <div className="t-12 mt-1 font-normal" style={{ color: token.colorTextSecondary }}>
+          <Typography.Title level={4}>新建关联关系</Typography.Title>
+          <div className="mt-1 font-normal" style={{ color: token.colorTextSecondary }}>
             仅允许在已确认概念之间建立显式关系。
           </div>
         </div>
@@ -133,17 +133,15 @@ export function CreateRelationDialog({
           </div>
         ) : null}
 
-        <div className="t-14 px-3 py-2" style={tileStyle}>
-          <span className="t-12" style={{ color: token.colorTextTertiary }}>
-            起点概念：
-          </span>
+        <div className="px-3 py-2" style={tileStyle}>
+          <span style={{ color: token.colorTextTertiary }}>起点概念：</span>
           <span className="font-medium" style={{ color: token.colorText }}>
             {sourceConceptName}
           </span>
         </div>
 
         <div className="space-y-1.5">
-          <div className="t-12 font-medium" style={{ color: token.colorTextSecondary }}>
+          <div className="font-medium" style={{ color: token.colorTextSecondary }}>
             关系类型<span style={{ color: token.colorError }}> *</span>
           </div>
           <Select<RelationType>
@@ -159,14 +157,11 @@ export function CreateRelationDialog({
         </div>
 
         <div className="space-y-1.5">
-          <div className="t-12 font-medium" style={{ color: token.colorTextSecondary }}>
+          <div className="font-medium" style={{ color: token.colorTextSecondary }}>
             终点概念<span style={{ color: token.colorError }}> *</span>
           </div>
           {targetOptions.length === 0 ? (
-            <div
-              className="t-12 px-3 py-2"
-              style={{ ...tileStyle, color: token.colorTextTertiary }}
-            >
+            <div className="px-3 py-2" style={{ ...tileStyle, color: token.colorTextTertiary }}>
               暂无其他已确认概念可供关联，请先确认或新建另一个概念。
             </div>
           ) : (
@@ -188,7 +183,7 @@ export function CreateRelationDialog({
         <div className="space-y-1.5">
           <label
             htmlFor="relation-rationale-input"
-            className="t-12 block font-medium"
+            className="block font-medium"
             style={{ color: token.colorTextSecondary }}
           >
             成立依据<span style={{ color: token.colorError }}> *</span>

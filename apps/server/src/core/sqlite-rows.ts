@@ -12,9 +12,10 @@ import { documentsTable, pendingConceptsTable, relationsTable } from "./sqlite-s
 
 /**
  * Mapping between runtime projections (hot in-process mirror of the truth) and the
- * `.cheeses/index.sqlite` derived rows (contract 06 §五). M5/M6-only columns
- * (`source_root` beyond "default", `mount_status`, `excluded_by_blacklist`,
- * `replaced_by`, `source_tags_json`) are written with their contract defaults.
+ * `.cheeses/index.sqlite` derived rows (contract 06 §五). M5 三维正交状态
+ * （`source_root` / `mount_status` / `excluded_by_blacklist`）由上游 Command/rebuild
+ * 依据 `ontology.yaml#ignore_paths` 计算后写入；fts_documents 仅索引 mounted 且
+ * 未拉黑文档正文（见 sqlite-engine.writeDocument 不变量过滤）。
  */
 
 function parentDirPath(relativePath: string): string {
@@ -26,15 +27,15 @@ export function documentRowValues(doc: RuntimeDocument) {
   const d: SourceDocument = doc.document;
   return {
     id: d.id,
-    sourceRoot: "default",
+    sourceRoot: d.source_root,
     relativePath: d.relative_path,
     dirPath: parentDirPath(d.relative_path),
     title: d.title,
     contentHash: d.content_hash,
     acknowledgedHash: d.acknowledged_hash,
     syncStatus: d.status,
-    mountStatus: "mounted",
-    excludedByBlacklist: 0,
+    mountStatus: d.mount_status,
+    excludedByBlacklist: d.excluded_by_blacklist ? 1 : 0,
     sourceTagsJson: "[]",
     wikilinksJson: JSON.stringify(doc.wikilinks),
     lastScannedAt: d.last_scanned_at ?? d.acknowledged_at,

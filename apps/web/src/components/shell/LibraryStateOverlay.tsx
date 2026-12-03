@@ -1,5 +1,5 @@
-import { BookOutlined, FileAddOutlined, ReloadOutlined, SyncOutlined } from "@ant-design/icons";
-import { Alert, Button, Card, Empty, Space, theme } from "antd";
+import { BookOutlined, FolderOpenOutlined, ReloadOutlined, SyncOutlined } from "@ant-design/icons";
+import { Alert, Button, Card, Empty, Space, Typography, theme } from "antd";
 
 export function LoadErrorState({
   message,
@@ -24,13 +24,13 @@ export function LoadErrorState({
         <Alert
           type="error"
           showIcon
-          title={<span className="t-18 font-semibold">知识库读取异常</span>}
+          title={<Typography.Title level={4}>知识库读取异常</Typography.Title>}
           description={
             <div className="space-y-3 pt-1">
-              <p className="t-14 m-0 break-words">{message}</p>
-              <p className="t-12 m-0" style={{ color: token.colorTextSecondary }}>
+              <Typography.Paragraph className="mb-0! break-words">{message}</Typography.Paragraph>
+              <Typography.Text type="secondary">
                 当前无法确认库内文档与概念状态，请先排查目录可读性或尝试重建索引。
-              </p>
+              </Typography.Text>
               <Space>
                 <Button icon={<SyncOutlined />} onClick={onRetry} data-testid="btn-retry-load">
                   重试
@@ -53,12 +53,15 @@ export function LoadErrorState({
   );
 }
 
+/**
+ * 空库引导态（剧本 8：旧 register 导入入口已废除，实时监听取代手动登记）。
+ */
 export function EmptyLibraryState({
-  onImportDocument,
   onCreateConcept,
+  onViewDocuments,
 }: {
-  onImportDocument: () => void;
   onCreateConcept: () => void;
+  onViewDocuments: () => void;
 }) {
   const { token } = theme.useToken();
 
@@ -72,30 +75,28 @@ export function EmptyLibraryState({
         <Empty
           description={
             <div className="space-y-1.5">
-              <div className="t-18 font-semibold" style={{ color: token.colorText }}>
-                开始构建个人知识本体
-              </div>
-              <div className="t-14" style={{ color: token.colorTextSecondary }}>
-                当前知识库还没有登记文档或概念。可以先导入库内已有笔记，或直接手动新建第一个概念。
-              </div>
+              <Typography.Title level={4}>开始构建个人知识本体</Typography.Title>
+              <Typography.Paragraph type="secondary" className="mb-0!">
+                将 .md 笔记放入知识库目录后将自动同步入库（实时监听）；也可直接手动新建第一个概念。
+              </Typography.Paragraph>
             </div>
           }
         >
           <Space wrap>
             <Button
               type="primary"
-              icon={<FileAddOutlined />}
-              onClick={onImportDocument}
-              data-testid="empty-import-doc"
-            >
-              导入第一篇笔记
-            </Button>
-            <Button
               icon={<BookOutlined />}
               onClick={onCreateConcept}
               data-testid="empty-create-concept"
             >
-              手动新建概念
+              新建概念
+            </Button>
+            <Button
+              icon={<FolderOpenOutlined />}
+              onClick={onViewDocuments}
+              data-testid="empty-view-documents"
+            >
+              查看文档库
             </Button>
           </Space>
         </Empty>

@@ -1,6 +1,7 @@
 import {
   API_PATHS,
   type AcknowledgeDocumentResponse,
+  type AddIgnorePathRequest,
   ApiErrorEnvelopeSchema,
   type ConceptDetailResponse,
   type ConceptWakeupResponse,
@@ -11,23 +12,26 @@ import {
   type CreateRelationResponse,
   type DeleteRelationResponse,
   type DocumentDetailResponse,
+  type DocumentsTreeQuery,
+  type DocumentsTreeResponse,
   type ErrorCode,
   type ErrorDetail,
+  type GetSettingsResponse,
   type GraphResponse,
+  type IgnorePathsResponse,
   type ListConceptsQuery,
   type ListConceptsResponse,
-  type ListDocumentsResponse,
   type PendingConceptDetailResponse,
   type RebuildIndexResponse,
-  type RegisterDocumentRequest,
-  type RegisterDocumentResponse,
   type RejectConceptRequest,
   type RejectConceptResponse,
   type RelationType,
+  type RemoveIgnorePathRequest,
   type ScanLibraryResponse,
   type SearchResponse,
   type SystemStatusResponse,
   type UpdateConceptRequest,
+  type UpdateWatcherResponse,
   apiPathHelpers,
 } from "@cheeses/shared";
 
@@ -210,22 +214,48 @@ export const apiClient = {
     });
   },
 
-  listDocuments(query?: { drifted_only?: boolean; q?: string }): Promise<ListDocumentsResponse> {
-    const url = withQuery(API_PATHS.DOCUMENTS, {
-      drifted_only: query?.drifted_only ? "true" : undefined,
+  /** GET /api/documents/tree — 文档源 → 目录 → .md 三层钻取树与同构汇总表。 */
+  getDocumentsTree(query?: DocumentsTreeQuery): Promise<DocumentsTreeResponse> {
+    const url = withQuery(API_PATHS.DOCUMENTS_TREE, {
+      source_root: query?.source_root,
+      dir_path: query?.dir_path,
+      drifted_only: query?.drifted_only === true ? "true" : undefined,
+      include_blacklisted: query?.include_blacklisted === true ? "true" : undefined,
       q: query?.q,
     });
-    return requestJson<ListDocumentsResponse>(url);
+    return requestJson<DocumentsTreeResponse>(url);
   },
 
   getDocumentDetail(id: string): Promise<DocumentDetailResponse> {
     return requestJson<DocumentDetailResponse>(apiPathHelpers.documentById(id));
   },
 
-  registerDocument(payload: RegisterDocumentRequest): Promise<RegisterDocumentResponse> {
-    return requestJson<RegisterDocumentResponse>(API_PATHS.DOCUMENTS_REGISTER, {
+  /** GET /api/settings — 治理配置总览（黑名单、监听开关）。 */
+  getSettings(): Promise<GetSettingsResponse> {
+    return requestJson<GetSettingsResponse>(API_PATHS.SETTINGS);
+  },
+
+  /** POST /api/settings/ignore-paths — 目录黑名单加入（VAL-06 校验失败 422 直出文案）。 */
+  addIgnorePath(payload: AddIgnorePathRequest): Promise<IgnorePathsResponse> {
+    return requestJson<IgnorePathsResponse>(API_PATHS.SETTINGS_IGNORE_PATHS, {
       method: "POST",
       body: JSON.stringify(payload),
+    });
+  },
+
+  /** DELETE /api/settings/ignore-paths — 移出黑名单并自动重扫恢复。 */
+  removeIgnorePath(payload: RemoveIgnorePathRequest): Promise<IgnorePathsResponse> {
+    return requestJson<IgnorePathsResponse>(API_PATHS.SETTINGS_IGNORE_PATHS, {
+      method: "DELETE",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  /** PATCH /api/settings/watcher — 启停 chokidar 实时监听。 */
+  updateWatcherEnabled(enabled: boolean): Promise<UpdateWatcherResponse> {
+    return requestJson<UpdateWatcherResponse>(API_PATHS.SETTINGS_WATCHER, {
+      method: "PATCH",
+      body: JSON.stringify({ enabled }),
     });
   },
 

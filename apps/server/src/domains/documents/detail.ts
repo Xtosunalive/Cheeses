@@ -24,7 +24,7 @@ export function getDocumentDetailCore(
 ): DocumentDetailResponse {
   const runtimeDoc = store.getDocumentById(id);
   if (!runtimeDoc) {
-    throw new CheesesError(404, "NOT_FOUND", `未找到原始文档 "${id}"。`);
+    throw new CheesesError(404, "NOT_FOUND", "未找到对应的原始文档。");
   }
 
   let contentMarkdown = runtimeDoc.content_markdown;
@@ -38,13 +38,18 @@ export function getDocumentDetailCore(
   }
 
   const certifiedConcepts = listValidCertifiedConcepts(store);
-  const discovered = discoverer
-    .discover({
-      documents: [{ document: runtimeDoc.document, content_markdown: contentMarkdown }],
-      certifiedConcepts,
-      decisions: store.getDecisions(),
-    })
-    .documents.get(runtimeDoc.document.id);
+  // ADR-039（AC-R1-05）：黑名单文档详情保持只读可访问（带 excluded_by_blacklist 投影），
+  // 但 mentioned/pending 计算沿用「跳过黑名单」的发现结果——不做单篇发现、不产候选。
+  const isBlacklisted = runtimeDoc.document.excluded_by_blacklist;
+  const discovered = isBlacklisted
+    ? undefined
+    : discoverer
+        .discover({
+          documents: [{ document: runtimeDoc.document, content_markdown: contentMarkdown }],
+          certifiedConcepts,
+          decisions: store.getDecisions(),
+        })
+        .documents.get(runtimeDoc.document.id);
 
   const mergedMentions: DocumentMentionedConcept[] = (discovered?.mentioned_concepts ?? []).map(
     (item) => ({
@@ -107,7 +112,7 @@ export function getDocumentDetailCore(
   return {
     document: runtimeDoc.document,
     content_markdown: contentMarkdown,
-    wikilinks: discovered?.wikilinks ?? runtimeDoc.wikilinks,
+    wikilinks: isBlacklisted ? [] : (discovered?.wikilinks ?? runtimeDoc.wikilinks),
     mentioned_concepts: mergedMentions,
     source_tags: extractSourceTags(contentMarkdown),
   };

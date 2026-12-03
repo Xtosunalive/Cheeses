@@ -5,22 +5,6 @@ import {
   WikilinkOccurrenceSchema,
 } from "../entities.js";
 
-// POST /api/documents/register (legacy 0.1 entry, deprecated at M5 per ADR-039)
-export const RegisterDocumentRequestSchema = z
-  .object({
-    relative_path: z.string().trim().min(1, "相对路径不能为空"),
-  })
-  .strict();
-export type RegisterDocumentRequest = z.infer<typeof RegisterDocumentRequestSchema>;
-
-export const RegisterDocumentResponseSchema = z
-  .object({
-    document: SourceDocumentSchema,
-    newly_discovered_pending_count: z.number().int().min(0),
-  })
-  .strict();
-export type RegisterDocumentResponse = z.infer<typeof RegisterDocumentResponseSchema>;
-
 // POST /api/documents/:id/acknowledge
 export const AcknowledgeDocumentResponseSchema = z
   .object({
@@ -29,14 +13,19 @@ export const AcknowledgeDocumentResponseSchema = z
   .strict();
 export type AcknowledgeDocumentResponse = z.infer<typeof AcknowledgeDocumentResponseSchema>;
 
-// GET /api/documents & GET /api/documents/:id
-export const ListDocumentsQuerySchema = z
+// GET /api/documents/tree (contract 07 §2.2: 文档源 → 目录 → .md 三层钻取树)
+// ADR-039：旧 GET /api/documents 平铺列表接口与 POST /api/documents/register 已于 M5 废除，
+// 由本 tree 接口与实时监听取代（零兼容层，铁律 6）。
+export const DocumentsTreeQuerySchema = z
   .object({
+    source_root: z.string().optional(),
+    dir_path: z.string().optional(),
     drifted_only: z.union([z.boolean(), z.enum(["true", "false"])]).optional(),
+    include_blacklisted: z.union([z.boolean(), z.enum(["true", "false"])]).optional(),
     q: z.string().optional(),
   })
   .strict();
-export type ListDocumentsQuery = z.infer<typeof ListDocumentsQuerySchema>;
+export type DocumentsTreeQuery = z.infer<typeof DocumentsTreeQuerySchema>;
 
 export interface DocumentTreeNode {
   name: string;
@@ -44,6 +33,10 @@ export interface DocumentTreeNode {
   kind: "dir" | "file";
   document_id?: string;
   status?: "synced" | "drifted";
+  /** 是否命中目录黑名单（ontology.yaml#ignore_paths），供前端 Dropdown 态与图标。 */
+  blacklisted?: boolean;
+  /** 实际命中的黑名单规则前缀（嵌套子目录继承父目录规则时用于精确移除，避免 404）。 */
+  blacklist_rule_prefix?: string;
   children?: DocumentTreeNode[];
 }
 
@@ -55,6 +48,8 @@ export const DocumentTreeNodeSchema: z.ZodType<DocumentTreeNode> = z.lazy(() =>
       kind: z.enum(["dir", "file"]),
       document_id: z.string().optional(),
       status: DocumentSyncStatusSchema.optional(),
+      blacklisted: z.boolean().optional(),
+      blacklist_rule_prefix: z.string().optional(),
       children: z.array(DocumentTreeNodeSchema).optional(),
     })
     .strict(),
@@ -66,15 +61,15 @@ export const DocumentListItemSchema = SourceDocumentSchema.extend({
 }).strict();
 export type DocumentListItem = z.infer<typeof DocumentListItemSchema>;
 
-export const ListDocumentsResponseSchema = z
+export const DocumentsTreeResponseSchema = z
   .object({
-    items: z.array(DocumentListItemSchema),
     tree: z.array(DocumentTreeNodeSchema),
+    items: z.array(DocumentListItemSchema),
     total: z.number().int().min(0),
     drifted_count: z.number().int().min(0),
   })
   .strict();
-export type ListDocumentsResponse = z.infer<typeof ListDocumentsResponseSchema>;
+export type DocumentsTreeResponse = z.infer<typeof DocumentsTreeResponseSchema>;
 
 export const DocumentMentionedConceptSchema = z
   .object({

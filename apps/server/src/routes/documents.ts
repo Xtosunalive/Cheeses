@@ -1,22 +1,18 @@
-import {
-  API_PATHS,
-  ListDocumentsQuerySchema,
-  RegisterDocumentRequestSchema,
-} from "@cheeses/shared";
+import { API_PATHS, DocumentsTreeQuerySchema } from "@cheeses/shared";
 import { Hono } from "hono";
 import type { DocumentService } from "../domains/documents/service.js";
-import { type AppEnv, parseJsonBody, parseQuery } from "./helpers.js";
+import { type AppEnv, parseQuery } from "./helpers.js";
 
+/**
+ * Documents routes (ADR-039, M5): the legacy flat document list and the manual register
+ * endpoint are REMOVED (zero compatibility layer, replaced by the documents tree query +
+ * watcher auto sync). Only the tree query, per-document detail, and acknowledge remain.
+ */
 export function createDocumentRoutes(documents: DocumentService) {
   return new Hono<AppEnv>()
-    .get(API_PATHS.DOCUMENTS, (c) => {
-      const query = parseQuery(c, ListDocumentsQuerySchema);
-      const result = documents.listDocuments(query);
-      return c.json(result, 200);
-    })
-    .post(API_PATHS.DOCUMENTS_REGISTER, async (c) => {
-      const body = await parseJsonBody(c, RegisterDocumentRequestSchema);
-      const result = await documents.registerAndScanDocument(body.relative_path);
+    .get(API_PATHS.DOCUMENTS_TREE, (c) => {
+      const query = parseQuery(c, DocumentsTreeQuerySchema);
+      const result = documents.documentsTree(query);
       return c.json(result, 200);
     })
     .get(API_PATHS.DOCUMENT_BY_ID, (c) => {

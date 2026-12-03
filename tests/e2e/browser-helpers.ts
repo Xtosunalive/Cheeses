@@ -48,19 +48,26 @@ export async function fillFirstKeyPoint(page: Page, value: string): Promise<void
   await pointField.fill(value);
 }
 
-export async function clickTopBarScan(page: Page): Promise<void> {
-  const scanBtn = page.getByRole("button", { name: /扫描目录/ }).first();
-  await expect(scanBtn).toBeVisible();
-  await expect(scanBtn).toBeEnabled();
+/**
+ * M5（剧本 8 / ADR-037）：顶栏手动 [扫描目录]/[重建索引] 按钮已撤除，手动校准入口
+ * 唯一收敛到顶栏同步胶囊 Popover 内的 [立即校准]（action-calibrate，POST /api/library/scan）。
+ */
+export async function clickCapsuleCalibrate(page: Page): Promise<void> {
+  const trigger = page.getByTestId("sync-capsule-trigger");
+  await expect(trigger).toBeVisible();
+  await trigger.click();
+  const calibrateBtn = page.getByTestId("action-calibrate");
+  await expect(calibrateBtn).toBeVisible();
   await Promise.all([
     page.waitForResponse(
       (res) => res.url().includes("/api/library/scan") && res.request().method() === "POST",
     ),
-    scanBtn.click(),
+    calibrateBtn.click(),
   ]);
-  // 扫描 Toast 从右上角弹出，若虚拟鼠标恰好停在按钮位（即 Toast 容器上），AntD v6 通知
-  // pauseOnHover 会令其永不消隐并持续拦截按钮点击——主动移开鼠标解除悬停。
+  // 校准 Toast 从右上角弹出，若虚拟鼠标恰好停在按钮位（即 Toast 容器上），AntD v6 通知
+  // pauseOnHover 会令其永不消隐并持续拦截按钮点击——主动移开鼠标解除悬停并收起胶囊。
   await page.mouse.move(640, 400);
+  await page.keyboard.press("Escape");
 }
 
 export { expect, test, type IsolatedFullStackHandle, startIsolatedFullStack };

@@ -12,7 +12,7 @@ import {
   FileTextOutlined,
 } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, Spin, Tag, theme } from "antd";
+import { Alert, Button, Card, Spin, Tag, Typography, theme } from "antd";
 import { useEffect, useState } from "react";
 import { useDetailTileStyle } from "./CertifiedDetailSections";
 import { ConceptBasicsCard } from "./ConceptBasicsCard";
@@ -133,7 +133,7 @@ export function PendingConceptDetail({
     return (
       <div className="flex h-full items-center justify-center p-6">
         <Card className="max-w-[420px] text-center">
-          <p className="t-14 mb-3" style={{ color: token.colorText }}>
+          <p className="mb-3" style={{ color: token.colorText }}>
             该待确认概念不存在或已被处理。
           </p>
           <Button size="small" onClick={onRejected}>
@@ -190,16 +190,16 @@ export function PendingConceptDetail({
                 返回上一页
               </Button>
             ) : null}
-            <h1 className="t-18 m-0 truncate font-semibold" style={{ color: token.colorText }}>
+            <Typography.Title level={4} className="truncate">
               {name || data.name}
-            </h1>
+            </Typography.Title>
             <Tag color="warning" style={{ marginInlineEnd: 0 }}>
               提炼与确认
             </Tag>
           </div>
         </div>
       ) : (
-        <div className="t-12" style={{ color: token.colorTextTertiary }}>
+        <div style={{ color: token.colorTextTertiary }}>
           对照左侧原文补齐简介与要点，确认后落盘至概念库。
         </div>
       )}
@@ -236,11 +236,7 @@ export function PendingConceptDetail({
       <Card
         size="small"
         title="来源证据"
-        extra={
-          <span className="t-12" style={{ color: token.colorTextTertiary }}>
-            确认后随概念页内嵌落盘
-          </span>
-        }
+        extra={<span style={{ color: token.colorTextTertiary }}>确认后随概念页内嵌落盘</span>}
       >
         <div className="space-y-2">
           {data.evidence.map((ev, index) => (
@@ -251,7 +247,7 @@ export function PendingConceptDetail({
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div
-                  className="t-12 flex items-center gap-2"
+                  className="flex items-center gap-2"
                   style={{ color: token.colorTextSecondary }}
                 >
                   <FileTextOutlined style={{ color: token.colorTextTertiary }} />
@@ -268,7 +264,7 @@ export function PendingConceptDetail({
                   <Tag style={{ marginInlineEnd: 0 }}>原文件已移除</Tag>
                 ) : null}
               </div>
-              <p className="t-14 m-0" style={{ color: token.colorText }}>
+              <p className="m-0" style={{ color: token.colorText }}>
                 {ev.excerpt}
               </p>
             </div>
@@ -305,9 +301,7 @@ export function PendingConceptDetail({
                 formatStatus="valid"
                 testId="detail-status-badge"
               />
-              <span className="t-12" style={{ color: token.colorTextTertiary }}>
-                尚未落盘
-              </span>
+              <span style={{ color: token.colorTextTertiary }}>尚未落盘</span>
             </div>
             {actionButtons}
           </SidePanelSection>
@@ -323,7 +317,7 @@ export function PendingConceptDetail({
           </SidePanelSection>
 
           <SidePanelSection>
-            <p className="t-12 m-0" style={{ color: token.colorTextTertiary }}>
+            <p className="m-0" style={{ color: token.colorTextTertiary }}>
               未落盘前暂不生成本地文件，也无法建立关联关系。补齐简介与核心要点后点「确认并落盘」即可正式收录。
             </p>
           </SidePanelSection>

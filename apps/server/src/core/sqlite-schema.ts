@@ -10,12 +10,19 @@ import { index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlit
  *   and `schema_meta.schema_version`, and any anomaly rebuilds from the YAML/Markdown truth.
  */
 
-export const SCHEMA_VERSION = "1";
+/**
+ * M5 升位 "1" -> "2"（契约 06 §五.7 新增 sync_logs 同步流水表）：
+ * 旧 v1 库文件经启动健康检查发现版本失配即整文件丢弃重建（v1 从未有过 sync_logs，
+ * 流水零损失）；v2 起正常 rebuildFromDisk 清空真身投影表时绝不清空 sync_logs。
+ */
+export const SCHEMA_VERSION = "2";
 
 export const SCHEMA_META_KEYS = {
   schemaVersion: "schema_version",
   ontologyVersion: "ontology_version",
   lastSyncedAt: "last_synced_at",
+  /** ADR-041：运行时读索引遇坏数据行/坏表时写 "1"，触发自动整库重建并阻断下次启动复用坏文件。 */
+  needsRebuild: "needs_rebuild",
 } as const;
 
 // --- drizzle sqlite-core table definitions (typed query layer) ---
@@ -144,6 +151,19 @@ export const pendingConceptsTable = sqliteTable("pending_concepts", {
   discoveredAt: text("discovered_at").notNull(),
 });
 
+export const syncLogsTable = sqliteTable(
+  "sync_logs",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    trigger: text("trigger").notNull(),
+    startedAt: text("started_at").notNull(),
+    durationMs: integer("duration_ms").notNull(),
+    status: text("status").notNull(),
+    summary: text("summary").notNull(),
+  },
+  (t) => [index("idx_sync_logs_started_at").on(t.startedAt)],
+);
+
 // --- Authoritative raw DDL (contract 06 §五, verbatim) ---
 
 export const SCHEMA_DDL_STATEMENTS: readonly string[] = [
@@ -235,6 +255,16 @@ export const SCHEMA_DDL_STATEMENTS: readonly string[] = [
   evidence_json TEXT NOT NULL,
   discovered_at TEXT NOT NULL
 )`,
+  // 契约 06 §五.7 逐字 DDL：M5 同步历史流水表（顶栏状态胶囊展开回看最近同步结果）
+  `CREATE TABLE IF NOT EXISTS sync_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  trigger TEXT NOT NULL,
+  started_at TEXT NOT NULL,
+  duration_ms INTEGER NOT NULL,
+  status TEXT NOT NULL,
+  summary TEXT NOT NULL
+)`,
+  "CREATE INDEX IF NOT EXISTS idx_sync_logs_started_at ON sync_logs(started_at DESC)",
   `CREATE VIRTUAL TABLE IF NOT EXISTS fts_concepts USING fts5(
   concept_id UNINDEXED,
   name,
@@ -258,7 +288,13 @@ export const SCHEMA_DDL_STATEMENTS: readonly string[] = [
 const FTS_DOCUMENTS_TABLE = "fts_documents";
 const FTS_CONCEPTS_TABLE = "fts_concepts";
 
-/** Tables (including the two FTS5 virtual tables) fully cleared during a rebuild. */
+/**
+ * Tables (including the two FTS5 virtual tables) fully cleared during a rebuild.
+ * `sync_logs` is deliberately NOT listed: it is a runtime operational ledger (运行流水)
+ * rather than a truth projection, so normal `rebuildFromDisk` cycles MUST preserve it
+ * (contract 06 §五.7). Only a full-file discard (quick_check failure / schema_version
+ * mismatch at engine open) may lose the ledger, because the whole file is recreated.
+ */
 export const ALL_TABLES_FOR_REBUILD = [
   "concept_domains",
   "concept_properties",
@@ -270,3 +306,8 @@ export const ALL_TABLES_FOR_REBUILD = [
   FTS_CONCEPTS_TABLE,
   FTS_DOCUMENTS_TABLE,
 ] as const;
+
+/** Hard cap of retained sync log rows (newest kept, older pruned after each append). */
+export const SYNC_LOGS_RETENTION = 200;
+/** Default number of recent sync events returned by `listRecentSyncLogs`. */
+export const SYNC_LOGS_DEFAULT_LIMIT = 20;

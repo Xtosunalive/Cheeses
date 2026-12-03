@@ -3,7 +3,7 @@ import path from "node:path";
 import {
   type IsolatedFullStackHandle,
   appToast,
-  clickTopBarScan,
+  clickCapsuleCalibrate,
   expect,
   fillFirstKeyPoint,
   navContainer,
@@ -31,9 +31,13 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
     try {
       await page.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
 
-      // Top bar global actions
-      await expect(page.getByRole("button", { name: /扫描目录/ })).toBeVisible();
-      await expect(page.getByRole("button", { name: /重建索引/ })).toBeVisible();
+      // M5（剧本 8）：顶栏撤除手动 [扫描目录]/[重建索引] 按钮，唯一同步入口是顶栏同步胶囊
+      await expect(page.getByTestId("sync-capsule-trigger")).toBeVisible();
+      const topBar = page.getByTestId("app-top-bar");
+      await expect(topBar.getByTestId("action-scan-library")).toHaveCount(0);
+      await expect(topBar.getByTestId("action-rebuild-index")).toHaveCount(0);
+      await expect(topBar.getByRole("button", { name: /扫描目录/ })).toHaveCount(0);
+      await expect(topBar.getByRole("button", { name: /重建索引/ })).toHaveCount(0);
 
       // M4 外壳接缝：主导航为 AntD Menu，3 入口为 role="menuitem"（inline 无需 hover 即可见，必要时 hover 展开）
       const nav = navContainer(page);
@@ -55,17 +59,18 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
       await expect(nav.getByRole("menuitem", { name: /^设置$/ })).toHaveCount(0);
       await expect(page.getByRole("link", { name: /^设置$/ })).toHaveCount(0);
 
-      // Empty vault dual guidance (AC-R7-01 / docs/05 §2.0)
+      // Empty vault dual guidance (AC-R7-01 / 剧本 8：register 导入入口已废除，实时监听取代)
+      await expect(page.getByTestId("empty-library-state")).toBeVisible();
       const importAction = page
         .getByRole("button", { name: /导入.*笔记/ })
-        .or(page.getByText(/导入.*笔记/))
-        .first();
+        .or(page.getByText(/导入.*笔记/));
+      await expect(importAction).toHaveCount(0);
       const createAction = page
         .getByRole("button", { name: /新建概念/ })
         .or(page.getByText(/手动新建概念/))
         .first();
-      await expect(importAction).toBeVisible();
       await expect(createAction).toBeVisible();
+      await expect(page.getByTestId("empty-view-documents")).toBeVisible();
 
       // Zero host path leakage in rendered DOM
       const bodyText = await page.locator("body").innerText();
@@ -87,15 +92,15 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
     try {
       // Open empty vault first to verify real empty -> seeded transition
       await page.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
-      await expect(page.getByRole("button", { name: /导入.*笔记/ }).first()).toBeVisible();
+      await expect(page.getByTestId("empty-library-state")).toBeVisible();
 
       // Drop 3 pure MD notes + existing concept + excluded noise into isolated vault
       seedSampleNotes(stack.vault.dir);
       seedInitialConcept(stack.vault.dir);
       seedExcludedNoiseFiles(stack.vault.dir);
 
-      // Step 1: Click top bar "扫描目录"
-      await clickTopBarScan(page);
+      // Step 1: 顶栏同步胶囊 [立即校准]（M5 已撤顶栏扫描按钮）
+      await clickCapsuleCalibrate(page);
 
       // Step 2: Switch to "文档库" and verify 3 synced notes + wikilink preview
       await navigateToView(page, "文档库");
@@ -455,10 +460,10 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
       await expect(centerSelect).toHaveAttribute("data-selected-value", "");
       await expect(page.getByTestId("graph-expansion-card")).toHaveCount(0);
 
-      // Step 5: Modify notes/kafka.md on disk -> click "扫描目录" -> verify drift -> "已核对，更新基线" -> rescan clean
+      // Step 5: Modify notes/kafka.md on disk -> 胶囊校准 -> verify drift -> "已核对，更新基线" -> rescan clean
       const kafkaAbsPath = path.join(stack.vault.dir, "notes/kafka.md");
       fs.appendFileSync(kafkaAbsPath, "\n浏览器 E2E 源漂移验证追加段落。\n", "utf8");
-      await clickTopBarScan(page);
+      await clickCapsuleCalibrate(page);
 
       await navigateToView(page, "文档库");
       const driftedFilter = page
@@ -483,7 +488,7 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
       await expect(page.getByText(/已同步/).first()).toBeVisible();
 
       // Re-scan should NOT re-flag kafka.md as drifted
-      await clickTopBarScan(page);
+      await clickCapsuleCalibrate(page);
       await expect(page.getByRole("button", { name: /已核对，更新基线/ })).toHaveCount(0);
 
       // Step 6: Move unchanged notes/redis.md into subfolder -> scan preserves rejected 测试噪音词 (no re-confirmation)
@@ -491,7 +496,7 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
       const redisNewAbs = path.join(stack.vault.dir, "软件工程管理/redis.md");
       fs.mkdirSync(path.dirname(redisNewAbs), { recursive: true });
       fs.renameSync(redisOldAbs, redisNewAbs);
-      await clickTopBarScan(page);
+      await clickCapsuleCalibrate(page);
       // 0.2 分级轻通知：移动反馈走自动消隐 Toast（出现即可，不断言持久；移动后噪音词不复活见下断言）
       await expect(appToast(page)).toBeVisible();
       await navigateToView(page, "概念库");
@@ -500,7 +505,7 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
 
       // Step 7: Delete concept page in Obsidian -> Toast explicitly reports 概念文档 (not 普通文档)
       fs.unlinkSync(path.join(stack.vault.dir, "concepts/死信队列.md"));
-      await clickTopBarScan(page);
+      await clickCapsuleCalibrate(page);
       const conceptDelToast = appToast(page);
       await expect(conceptDelToast).toBeVisible();
       await expect(conceptDelToast).toContainText(/概念文档/);
@@ -530,7 +535,7 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
 
     try {
       await page.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
-      await clickTopBarScan(page);
+      await clickCapsuleCalibrate(page);
 
       // Part A: Inject duplicate YAML key in concepts/Apache-Kafka.md -> scan -> check "格式异常"
       const kafkaConceptAbs = path.join(stack.vault.dir, INITIAL_KAFKA_NOTE_PATH);
@@ -545,7 +550,7 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
       ].join("\n");
       fs.writeFileSync(kafkaConceptAbs, corrupted, "utf8");
 
-      await clickTopBarScan(page);
+      await clickCapsuleCalibrate(page);
       await navigateToView(page, "概念库");
       const invalidTab = page
         .getByRole("tab", { name: /格式异常/ })
@@ -559,7 +564,7 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
 
       // Restore valid concept page & re-scan
       fs.writeFileSync(kafkaConceptAbs, validBackup, "utf8");
-      await clickTopBarScan(page);
+      await clickCapsuleCalibrate(page);
 
       // Part B: Open certified Apache Kafka, edit on disk concurrently, click "保存" -> 409 dialog & zero overwrite
       // （0.2 独立分框：已确认概念默认只读态，须先点「编辑」进入表单态才能保存）
@@ -633,7 +638,7 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
       const originalBytes = fs.readFileSync(noteAbs);
 
       await page.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
-      await clickTopBarScan(page);
+      await clickCapsuleCalibrate(page);
       await navigateToView(page, "文档库");
       await page.getByText("scenario6-reading.md").first().click();
 

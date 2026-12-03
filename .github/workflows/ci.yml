@@ -81,5 +81,5 @@ jobs:
       - name: Install Playwright Chromium
         run: pnpm exec playwright install --with-deps chromium
 
-      - name: Full E2E suite (API 13 + Playwright 7)
+      - name: Full E2E suite (API 24 + Playwright 10)
         run: pnpm test:e2e

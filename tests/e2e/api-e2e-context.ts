@@ -4,8 +4,16 @@ import path from "node:path";
 import { type ApiErrorEnvelope, ApiErrorEnvelopeSchema } from "../../packages/shared/src/index.js";
 import { type IsolatedVault, assertNoPathLeakage, snapshotFiles } from "./fixtures.js";
 
-/** M4 `.cheeses/` 白名单：派生索引本体与 SQLite WAL 伴生文件（contract 06 §五）。 */
-const ALLOWED_INDEX_FILES = new Set(["index.sqlite", "index.sqlite-wal", "index.sqlite-shm"]);
+/**
+ * `.cheeses/` 白名单：派生索引本体、SQLite WAL 伴生文件（contract 06 §五）
+ * 与 M5 监听偏好 `local-mounts.yaml`（本机私有不入 Git，contract 06 §2.5）。
+ */
+const ALLOWED_INDEX_FILES = new Set([
+  "index.sqlite",
+  "index.sqlite-wal",
+  "index.sqlite-shm",
+  "local-mounts.yaml",
+]);
 
 export interface FileSnapshot {
   readonly sha256: string;
@@ -218,6 +226,8 @@ export function createGoldenScenarioState(): GoldenScenarioState {
 
 export interface GoldenContext {
   readonly api: ApiClient;
+  /** 隔离服务基址（供 fixtures 里带 assertNoPathLeakage 的 M5 辅助直接使用）。 */
+  readonly baseUrl: string;
   readonly vault: IsolatedVault;
   readonly state: GoldenScenarioState;
   readonly preScanSnapshots: Map<string, FileSnapshot>;

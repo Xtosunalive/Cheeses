@@ -26,6 +26,13 @@ export type Lifecycle = z.infer<typeof LifecycleSchema>;
 export const DocumentSyncStatusSchema = z.enum(["synced", "drifted"]);
 export type DocumentSyncStatus = z.infer<typeof DocumentSyncStatusSchema>;
 
+/**
+ * ADR-039 三维正交文档状态：`excluded_by_blacklist`（黑名单位）× `mount_status`（挂载位）
+ * × `status`（同步态 synced|drifted）。移出黑名单或重新挂载绝不丢漂移。
+ */
+export const DocumentMountStatusSchema = z.enum(["mounted", "unmounted"]);
+export type DocumentMountStatus = z.infer<typeof DocumentMountStatusSchema>;
+
 export const PropertyScalarSchema = z.union([z.string(), z.number(), z.boolean()]);
 export type PropertyScalar = z.infer<typeof PropertyScalarSchema>;
 
@@ -88,6 +95,9 @@ export const SourceDocumentEntrySchema = z
     ingested_at: z.string().min(1),
     acknowledged_at: z.string().min(1),
     last_scanned_at: z.string().min(1).optional(),
+    // ADR-039：sources.yaml 真身可选逻辑文档源（缺省按 "default" 解析，
+    // 不注入默认值序列化，保持 0.1 真身字节兼容）。
+    source_root: z.string().min(1).optional(),
   })
   .strict();
 
@@ -101,6 +111,11 @@ export const SourceDocumentSchema = z
     content_hash: z.string().min(1),
     acknowledged_hash: z.string().min(1),
     status: DocumentSyncStatusSchema,
+    // ADR-039 三维正交投影字段：黑名单位 × 挂载位 × 同步态（status 保持不变）。
+    // 带默认值：读取 0.1 投影数据时自动补齐，绝不丢漂移。
+    source_root: z.string().min(1).default("default"),
+    mount_status: DocumentMountStatusSchema.default("mounted"),
+    excluded_by_blacklist: z.boolean().default(false),
     ingested_at: z.string().min(1),
     acknowledged_at: z.string().min(1),
     last_scanned_at: z.string().min(1).optional(),
@@ -217,6 +232,45 @@ export const RelationTypeDefSchema = z
 
 export type RelationTypeDef = z.infer<typeof RelationTypeDefSchema>;
 
+// --- ontology.yaml governance config entries (ADR-039 / contract 06 §2.1) ---
+
+/** 标签色板条目（`ontology.yaml#tags`）。`0.2` 仅解析兼容，行为落地归 `M6`。 */
+export const TagDefSchema = z
+  .object({
+    name: z.string().min(1),
+    color: z.string().optional(),
+    description: z.string().optional(),
+  })
+  .strict();
+export type TagDef = z.infer<typeof TagDefSchema>;
+
+/**
+ * 外部只读文档源定义（`ontology.yaml#source_roots`）。真身与 Git 仅存逻辑别名，
+ * 本机绝对路径独存 `.gitignore` 的 `.cheeses/local-mounts.yaml`（ADR-039）。
+ * `0.2` 仅解析兼容，外部挂载行为归 `1.1+`；`read_only` 恒为 `true`。
+ */
+export const SourceRootDefSchema = z
+  .object({
+    id: z.string().min(1),
+    display_name: z.string().min(1),
+    read_only: z.literal(true).optional().default(true),
+  })
+  .strict();
+export type SourceRootDef = z.infer<typeof SourceRootDefSchema>;
+
+/**
+ * 目录黑名单条目（`ontology.yaml#ignore_paths`）。`0.2` 唯一落地行为的治理配置：
+ * 系统硬排除叠加用户配置（EC-05），`VAL-06` 禁 `..` 穿越与覆盖系统硬排除目录。
+ */
+export const IgnorePathEntrySchema = z
+  .object({
+    source_root: z.string().min(1).default("default"),
+    path_prefix: z.string().min(1),
+    added_at: z.string().optional(),
+  })
+  .strict();
+export type IgnorePathEntry = z.infer<typeof IgnorePathEntrySchema>;
+
 // --- Four Truth YAML File Schemas ---
 
 export const OntologyFileSchema = z
@@ -225,6 +279,11 @@ export const OntologyFileSchema = z
     ontology_version: z.number().int().min(1),
     domains: z.array(DomainSchema).min(1),
     rules: z.array(RuleSchema).default([]),
+    // ADR-039 治理配置（兼容解析，缺省 []）：0.2 仅实现 ignore_paths 行为；
+    // tags 行为归 M6，source_roots（外部只读源挂载）归 1.1+。
+    tags: z.array(TagDefSchema).default([]),
+    source_roots: z.array(SourceRootDefSchema).default([]),
+    ignore_paths: z.array(IgnorePathEntrySchema).default([]),
     relation_types: z.array(RelationTypeDefSchema).min(1),
   })
   .strict();

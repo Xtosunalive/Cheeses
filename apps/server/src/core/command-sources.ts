@@ -8,6 +8,7 @@ import {
 } from "@cheeses/shared";
 import { assertSourceFilePath } from "../boot/sandbox.js";
 import type { CommandKernel } from "./command.js";
+import { isBlacklistedRelPath } from "./ignore-paths.js";
 import { loadSourcesFile } from "./loader-truth.js";
 import { serializeYamlFile } from "./loader-yaml.js";
 
@@ -18,6 +19,31 @@ export interface SourceDocumentBatchUpsert {
     readonly status: DocumentSyncStatus;
     readonly content_markdown?: string;
     readonly wikilinks?: WikilinkOccurrence[];
+  };
+}
+
+/**
+ * ADR-039 三维正交投影装配：sources.yaml 条目 → 运行时 SourceDocument。
+ * - `source_root` 缺省按 "default" 解析（真身序列化不注入默认值）；
+ * - `0.2` 全部文档位于已挂载主库根（mount_status 恒 "mounted"，外部源归 1.1+）；
+ * - `excluded_by_blacklist` 依据 store 内 `ontology.yaml#ignore_paths` 现算（EC-05 叠加）。
+ */
+function toRuntimeSourceDocument(
+  kernel: CommandKernel,
+  entry: SourceDocumentEntry,
+  contentHash: string,
+  status: DocumentSyncStatus,
+): SourceDocument {
+  return {
+    ...entry,
+    source_root: entry.source_root ?? "default",
+    mount_status: "mounted",
+    excluded_by_blacklist: isBlacklistedRelPath(
+      entry.relative_path,
+      kernel.store.getOntology().ignore_paths,
+    ),
+    content_hash: contentHash,
+    status,
   };
 }
 
@@ -80,11 +106,12 @@ export async function syncSourcesBatchImpl(
   }
 
   for (const item of upserts) {
-    const sourceDoc: SourceDocument = {
-      ...item.entry,
-      content_hash: item.runtimeInfo.content_hash,
-      status: item.runtimeInfo.status,
-    };
+    const sourceDoc = toRuntimeSourceDocument(
+      kernel,
+      item.entry,
+      item.runtimeInfo.content_hash,
+      item.runtimeInfo.status,
+    );
     kernel.store.setRuntimeDocument({
       document: sourceDoc,
       content_markdown: item.runtimeInfo.content_markdown,
@@ -125,11 +152,12 @@ export async function upsertSourceDocumentImpl(
   };
   await kernel.atomicWriteRel("ontology/sources.yaml", serializeYamlFile(updatedFile));
 
-  const sourceDoc: SourceDocument = {
-    ...entry,
-    content_hash: runtimeInfo.content_hash,
-    status: runtimeInfo.status,
-  };
+  const sourceDoc = toRuntimeSourceDocument(
+    kernel,
+    entry,
+    runtimeInfo.content_hash,
+    runtimeInfo.status,
+  );
   kernel.store.setRuntimeDocument({
     document: sourceDoc,
     content_markdown: runtimeInfo.content_markdown,
@@ -145,7 +173,7 @@ export async function acknowledgeSourceDocumentImpl(
 ): Promise<SourceDocument> {
   const runtimeDoc = kernel.store.getDocumentById(id);
   if (!runtimeDoc) {
-    throw new CheesesError(404, "NOT_FOUND", `未找到原始文档 "${id}"。`);
+    throw new CheesesError(404, "NOT_FOUND", "未找到对应的原始文档。");
   }
 
   const now = new Date().toISOString();
@@ -153,7 +181,7 @@ export async function acknowledgeSourceDocumentImpl(
   const docs = loaded.exists ? [...loaded.file.documents] : [];
   const idx = docs.findIndex((d) => d.id === id);
   if (idx === -1) {
-    throw new CheesesError(404, "NOT_FOUND", `sources.yaml 中未找到原始文档 "${id}"。`);
+    throw new CheesesError(404, "NOT_FOUND", "sources.yaml 基线表中未找到对应的文档记录。");
   }
 
   const updatedEntry: SourceDocumentEntry = {
@@ -172,11 +200,8 @@ export async function acknowledgeSourceDocumentImpl(
     }),
   );
 
-  const updatedSourceDoc: SourceDocument = {
-    ...updatedEntry,
-    content_hash: currentDiskHash,
-    status: "synced",
-  };
+  // 基线更新（drifted → synced）后按当前黑名单现算三维投影：移出黑名单不丢同步态
+  const updatedSourceDoc = toRuntimeSourceDocument(kernel, updatedEntry, currentDiskHash, "synced");
   kernel.store.setRuntimeDocument({
     document: updatedSourceDoc,
     content_markdown: runtimeDoc.content_markdown,

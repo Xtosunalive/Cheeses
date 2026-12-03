@@ -1,6 +1,8 @@
 import type {
   ConceptDetailResponse,
   DocumentDetailResponse,
+  DocumentsTreeResponse,
+  GetSettingsResponse,
   SystemStatusResponse,
 } from "@cheeses/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -135,6 +137,9 @@ export function buildDocumentDetail(overrides?: {
       acknowledged_hash: "sha256:111",
       content_hash: "sha256:111",
       status: overrides?.status ?? "synced",
+      source_root: "default",
+      mount_status: "mounted",
+      excluded_by_blacklist: false,
       ingested_at: "2026-12-02T00:00:00Z",
       acknowledged_at: "2026-12-02T00:00:00Z",
     },
@@ -149,7 +154,9 @@ export function buildErrorStatus(loadError: string): SystemStatusResponse {
   return {
     library_name: "broken-vault",
     ontology_version: 1,
-    last_scanned_at: null,
+    last_synced_at: null,
+    watcher_enabled: true,
+    git_available: false,
     counts: {
       docs: 0,
       drifted_docs: 0,
@@ -158,6 +165,33 @@ export function buildErrorStatus(loadError: string): SystemStatusResponse {
       invalid_concepts: 0,
       relations: 0,
     },
+    recent_sync_events: [],
     load_error: loadError,
+  };
+}
+
+/** GET /api/documents/tree fixture（M5 文档库三层树 + 同构汇总表）。 */
+export function buildDocumentsTree(overrides?: {
+  tree?: DocumentsTreeResponse["tree"];
+  items?: DocumentsTreeResponse["items"];
+  driftedCount?: number;
+}): DocumentsTreeResponse {
+  return {
+    tree: overrides?.tree ?? [],
+    items: overrides?.items ?? [],
+    total: overrides?.items?.length ?? 0,
+    drifted_count: overrides?.driftedCount ?? 0,
+  };
+}
+
+/** GET /api/settings fixture（M5 治理配置总览）。 */
+export function buildSettings(overrides?: {
+  ignorePaths?: GetSettingsResponse["ignore_paths"];
+  watcherEnabled?: boolean;
+}): GetSettingsResponse {
+  return {
+    ontology_version: 2,
+    ignore_paths: overrides?.ignorePaths ?? [],
+    watcher_enabled: overrides?.watcherEnabled ?? true,
   };
 }

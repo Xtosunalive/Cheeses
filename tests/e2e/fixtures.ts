@@ -13,10 +13,19 @@ import {
   type ConceptWriteResponse,
   ConceptWriteResponseSchema,
   DEFAULT_DOMAIN_ID,
-  ListDocumentsResponseSchema,
+  type DocumentsTreeResponse,
+  DocumentsTreeResponseSchema,
+  type GetSettingsResponse,
+  GetSettingsResponseSchema,
+  type IgnorePathsResponse,
+  IgnorePathsResponseSchema,
   SPEC_VERSION,
   type ScanLibraryResponse,
   ScanLibraryResponseSchema,
+  type SystemStatusResponse,
+  SystemStatusResponseSchema,
+  type UpdateWatcherResponse,
+  UpdateWatcherResponseSchema,
   apiPathHelpers,
 } from "../../packages/shared/src/index.js";
 
@@ -188,6 +197,20 @@ export function snapshotFiles(
   return map;
 }
 
+/**
+ * M5（AC-R1-04）sources.yaml 语义冻结量尺：每次同步（boot/watcher/校准/黑名单变更）
+ * 都会整批重写 `ontology/sources.yaml` 并刷新每条目的 `last_scanned_at` 扫描戳
+ * （契约 06 §三：扫描元数据，非内容基线）。真身不变量因此为「除扫描戳外逐字节冻结」
+ * —— 条目集合 / relative_path / acknowledged_hash / ingested_at 任何变化都会在此比较中暴露。
+ */
+export function stripScanStamps(text: string): string {
+  return text.replace(/^(\s*)last_scanned_at:.*$/gm, "$1last_scanned_at: <scan-stamp>");
+}
+
+export function stripScanStampsBytes(bytes: Buffer): string {
+  return stripScanStamps(bytes.toString("utf8"));
+}
+
 export function seedSampleNotes(vaultDir: string): void {
   for (const [relPath, content] of Object.entries(SAMPLE_NOTES)) {
     writeTextFile(vaultDir, relPath, content);
@@ -270,14 +293,147 @@ export async function createConceptViaApi(
   );
 }
 
-export async function listDocumentsViaApi(apiBaseUrl: string) {
-  const res = await fetch(`${apiBaseUrl}${API_PATHS.DOCUMENTS}`, {
+/**
+ * M5 API 辅助（ADR-039）：旧 `GET /api/documents` 平铺列表与 `POST /api/documents/register`
+ * 已废除，统一走 `GET /api/documents/tree` 与 settings/watcher 接缝。
+ * 全部辅助自带 assertNoPathLeakage 红线钩子 + Zod 契约 parse。
+ */
+type LeakageCheckTarget = Pick<IsolatedVault, "dir" | "realDir">;
+
+async function requestJsonViaApi<T>(
+  apiBaseUrl: string,
+  routePath: string,
+  method: "GET" | "POST" | "PATCH" | "DELETE",
+  vault: LeakageCheckTarget,
+  parse: (raw: unknown) => T,
+  body?: unknown,
+): Promise<T> {
+  const headers: Record<string, string> = {};
+  let serializedBody: string | undefined;
+  if (body !== undefined) {
+    headers["content-type"] = "application/json";
+    serializedBody = JSON.stringify(body);
+  }
+  const res = await fetch(`${apiBaseUrl}${routePath}`, {
+    method,
+    headers,
+    body: serializedBody,
     signal: AbortSignal.timeout(15_000),
   });
+  const rawText = await res.text();
+  assertNoPathLeakage(rawText, vault, `${method} ${routePath} (HTTP ${res.status})`);
   if (!res.ok) {
-    throw new Error(`GET ${API_PATHS.DOCUMENTS} 失败: HTTP ${res.status}`);
+    throw new Error(`${method} ${routePath} 失败: HTTP ${res.status}: ${rawText.slice(0, 300)}`);
   }
-  return ListDocumentsResponseSchema.parse(await res.json());
+  let parsed: unknown;
+  try {
+    parsed = rawText.length > 0 ? JSON.parse(rawText) : null;
+  } catch (err) {
+    throw new Error(`${method} ${routePath} 返回了非 JSON 响应: ${rawText.slice(0, 300)}`, {
+      cause: err,
+    });
+  }
+  return parse(parsed);
+}
+
+export interface DocumentsTreeQueryInput {
+  readonly source_root?: string;
+  readonly dir_path?: string;
+  readonly drifted_only?: boolean;
+  readonly include_blacklisted?: boolean;
+  readonly q?: string;
+}
+
+/** GET /api/documents/tree（三层钻取树 + 同构汇总表，默认排除黑名单文档）。 */
+export async function getDocumentsTreeViaApi(
+  apiBaseUrl: string,
+  vault: LeakageCheckTarget,
+  query: DocumentsTreeQueryInput = {},
+): Promise<DocumentsTreeResponse> {
+  const params = new URLSearchParams();
+  if (query.source_root !== undefined) params.set("source_root", query.source_root);
+  if (query.dir_path !== undefined) params.set("dir_path", query.dir_path);
+  if (query.drifted_only !== undefined) params.set("drifted_only", String(query.drifted_only));
+  if (query.include_blacklisted !== undefined) {
+    params.set("include_blacklisted", String(query.include_blacklisted));
+  }
+  if (query.q !== undefined) params.set("q", query.q);
+  const qs = params.toString();
+  return requestJsonViaApi(
+    apiBaseUrl,
+    `${API_PATHS.DOCUMENTS_TREE}${qs ? `?${qs}` : ""}`,
+    "GET",
+    vault,
+    (raw) => DocumentsTreeResponseSchema.parse(raw),
+  );
+}
+
+/** GET /api/system/status（M5 精确 8 字段 + recent_sync_events 同步流水）。 */
+export async function getSystemStatusViaApi(
+  apiBaseUrl: string,
+  vault: LeakageCheckTarget,
+): Promise<SystemStatusResponse> {
+  return requestJsonViaApi(apiBaseUrl, API_PATHS.SYSTEM_STATUS, "GET", vault, (raw) =>
+    SystemStatusResponseSchema.parse(raw),
+  );
+}
+
+/** GET /api/settings（治理配置总览：ontology_version / ignore_paths / watcher_enabled）。 */
+export async function getSettingsViaApi(
+  apiBaseUrl: string,
+  vault: LeakageCheckTarget,
+): Promise<GetSettingsResponse> {
+  return requestJsonViaApi(apiBaseUrl, API_PATHS.SETTINGS, "GET", vault, (raw) =>
+    GetSettingsResponseSchema.parse(raw),
+  );
+}
+
+/** POST /api/settings/ignore-paths（加入目录黑名单，VAL-06 校验失败会抛非 2xx）。 */
+export async function addIgnorePathViaApi(
+  apiBaseUrl: string,
+  vault: LeakageCheckTarget,
+  body: { source_root?: string; path_prefix: string },
+): Promise<IgnorePathsResponse> {
+  return requestJsonViaApi(
+    apiBaseUrl,
+    API_PATHS.SETTINGS_IGNORE_PATHS,
+    "POST",
+    vault,
+    (raw) => IgnorePathsResponseSchema.parse(raw),
+    body,
+  );
+}
+
+/** DELETE /api/settings/ignore-paths（移出黑名单自动重扫，返回 restored_docs_count）。 */
+export async function removeIgnorePathViaApi(
+  apiBaseUrl: string,
+  vault: LeakageCheckTarget,
+  body: { source_root?: string; path_prefix: string },
+): Promise<IgnorePathsResponse> {
+  return requestJsonViaApi(
+    apiBaseUrl,
+    API_PATHS.SETTINGS_IGNORE_PATHS,
+    "DELETE",
+    vault,
+    (raw) => IgnorePathsResponseSchema.parse(raw),
+    body,
+  );
+}
+
+/** PATCH /api/settings/watcher（启停实时监听并持久化 .cheeses/local-mounts.yaml）。 */
+export async function patchWatcherViaApi(
+  apiBaseUrl: string,
+  vault: LeakageCheckTarget,
+  enabled: boolean,
+): Promise<UpdateWatcherResponse> {
+  return requestJsonViaApi(
+    apiBaseUrl,
+    API_PATHS.SETTINGS_WATCHER,
+    "PATCH",
+    vault,
+    (raw) => UpdateWatcherResponseSchema.parse(raw),
+    { enabled },
+  );
 }
 
 export async function fetchConceptWakeupViaApi(apiBaseUrl: string, conceptId: string) {

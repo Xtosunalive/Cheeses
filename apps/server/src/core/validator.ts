@@ -12,6 +12,17 @@ import {
 } from "@cheeses/shared";
 
 /**
+ * VAL-06 目录黑名单校验面（M5，契约 06 §三）：纯校验函数实现在 `ignore-paths.ts`
+ * （零 I/O），此处并入 validator 统一校验面供后续 domains 调用；写盘仍必须走 Command。
+ */
+export {
+  isBlacklistedRelPath,
+  matchesIgnorePath,
+  normalizeIgnorePathPrefix,
+  validateIgnorePathEntry,
+} from "./ignore-paths.js";
+
+/**
  * Validates `spec_version === "1.0"`.
  */
 export function validateSpecVersion(version: unknown, file?: string): void {

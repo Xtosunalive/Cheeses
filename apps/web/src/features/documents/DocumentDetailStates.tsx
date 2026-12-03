@@ -15,9 +15,7 @@ export function DocumentDetailLoadError({ onBackToOverview }: { onBackToOverview
     <div className="flex h-full items-center justify-center p-6">
       <Card className="w-full max-w-[420px] text-center">
         <div className="space-y-3">
-          <p className="t-14" style={{ color: token.colorText }}>
-            该文档不存在或已被自动移出文档库。
-          </p>
+          <p style={{ color: token.colorText }}>该文档不存在或已被自动移出文档库。</p>
           <Button size="small" onClick={onBackToOverview}>
             返回文档总览
           </Button>

@@ -31,7 +31,7 @@ export function FormatErrorBanner({ formatError }: { formatError: FormatError })
         title="概念页格式异常（已切换为只读保护）"
         description={
           <div className="space-y-1.5 pt-1">
-            <div className="t-12 grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               <div>
                 <span style={mutedStyle}>文件：</span>
                 <span data-testid="format-error-file">{formatError.file}</span>
@@ -53,11 +53,11 @@ export function FormatErrorBanner({ formatError }: { formatError: FormatError })
                 </div>
               ) : null}
             </div>
-            <p className="t-12 m-0" data-testid="format-error-message">
+            <p className="m-0" data-testid="format-error-message">
               {formatError.message}
             </p>
-            <p className="t-12 m-0" style={{ color: token.colorTextSecondary }}>
-              请在 Obsidian 中修复上述错误后，点击顶栏「扫描目录」重新加载。
+            <p className="m-0" style={{ color: token.colorTextSecondary }}>
+              请在 Obsidian 中修复上述错误后，通过同步胶囊「立即校准」重新加载。
             </p>
           </div>
         }
@@ -106,7 +106,7 @@ export function RelationsSection({
         }
       >
         {relations.length === 0 ? (
-          <div className="t-12 px-3 py-2.5" style={{ ...tileStyle, ...mutedStyle }}>
+          <div className="px-3 py-2.5" style={{ ...tileStyle, ...mutedStyle }}>
             暂无关联关系（仅在已确认概念之间人工建立）
           </div>
         ) : (
@@ -119,17 +119,13 @@ export function RelationsSection({
                 data-testid="concept-relation-item"
               >
                 <div className="min-w-0 space-y-1">
-                  <div className="t-12 flex flex-wrap items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {rel.direction === "outgoing" ? (
                       <>
                         <Tag color="processing" style={{ marginInlineEnd: 0 }}>
                           {rel.relation_display_name}
                         </Tag>
-                        <ArrowRightOutlined
-                          className="text-[11px]"
-                          style={mutedStyle}
-                          aria-hidden="true"
-                        />
+                        <ArrowRightOutlined style={mutedStyle} aria-hidden="true" />
                         <button
                           type="button"
                           onClick={() => onOpenConcept(rel.peer_id)}
@@ -150,16 +146,12 @@ export function RelationsSection({
                           {rel.peer_name}
                         </button>
                         <Tag style={{ marginInlineEnd: 0 }}>{rel.relation_display_name}</Tag>
-                        <ArrowRightOutlined
-                          className="text-[11px]"
-                          style={mutedStyle}
-                          aria-hidden="true"
-                        />
+                        <ArrowRightOutlined style={mutedStyle} aria-hidden="true" />
                         <span style={{ color: token.colorTextSecondary }}>当前概念</span>
                       </>
                     )}
                   </div>
-                  <p className="t-12 m-0" style={{ color: token.colorTextSecondary }}>
+                  <p className="m-0" style={{ color: token.colorTextSecondary }}>
                     依据：{rel.rationale}
                   </p>
                 </div>
@@ -211,10 +203,7 @@ export function EvidenceSection({
           ) : null}
 
           {evidence.length === 0 ? (
-            <div
-              className="t-12 px-3 py-2.5"
-              style={{ ...tileStyle, color: token.colorTextTertiary }}
-            >
+            <div className="px-3 py-2.5" style={{ ...tileStyle, color: token.colorTextTertiary }}>
               暂无关联来源文档（手动新建概念）
             </div>
           ) : (
@@ -228,7 +217,7 @@ export function EvidenceSection({
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div
-                      className="t-12 flex flex-wrap items-center gap-2"
+                      className="flex flex-wrap items-center gap-2"
                       style={{ color: token.colorTextSecondary }}
                     >
                       <FileTextOutlined style={mutedStyle} />
@@ -255,7 +244,7 @@ export function EvidenceSection({
                       </Button>
                     ) : null}
                   </div>
-                  <p className="t-14 m-0" style={{ color: token.colorText }}>
+                  <p className="m-0" style={{ color: token.colorText }}>
                     {ev.excerpt}
                   </p>
                 </div>
@@ -280,23 +269,20 @@ export function FreeBodySection({ markdown }: { markdown: string }) {
         size="small"
         title="自由正文区"
         extra={
-          <span className="t-12" style={{ color: token.colorTextTertiary }}>
+          <span style={{ color: token.colorTextTertiary }}>
             只读预览，长文请点右侧前往 Obsidian 编辑
           </span>
         }
       >
         {markdown.trim() ? (
           <pre
-            className="t-14 m-0 whitespace-pre-wrap break-words p-3.5 font-sans"
+            className="m-0 whitespace-pre-wrap break-words p-3.5 font-sans"
             style={{ ...tileStyle, color: token.colorTextSecondary }}
           >
             {markdown}
           </pre>
         ) : (
-          <div
-            className="t-12 px-3 py-2.5"
-            style={{ ...tileStyle, color: token.colorTextTertiary }}
-          >
+          <div className="px-3 py-2.5" style={{ ...tileStyle, color: token.colorTextTertiary }}>
             暂无自由正文内容
           </div>
         )}

@@ -1,6 +1,6 @@
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Input, Modal, theme } from "antd";
+import { Alert, Button, Input, Modal, Typography, theme } from "antd";
 import { useState } from "react";
 import {
   ChipListEditor,
@@ -82,8 +82,8 @@ export function CreateConceptDialog({ open, onClose, onCreated }: CreateConceptD
       onCancel={handleClose}
       title={
         <div>
-          <div className="t-18 font-semibold">新建概念</div>
-          <div className="t-12 mt-1 font-normal" style={{ color: token.colorTextSecondary }}>
+          <Typography.Title level={4}>新建概念</Typography.Title>
+          <div className="mt-1 font-normal" style={{ color: token.colorTextSecondary }}>
             填写概念名称、简介与至少 1 条核心要点后，将直接生成已确认概念页。
           </div>
         </div>
@@ -115,7 +115,7 @@ export function CreateConceptDialog({ open, onClose, onCreated }: CreateConceptD
         <div className="space-y-1.5">
           <label
             htmlFor="create-concept-name-input"
-            className="t-12 font-medium"
+            className="font-medium"
             style={{ color: token.colorTextSecondary }}
           >
             概念名称<span style={{ color: token.colorError }}> *</span>

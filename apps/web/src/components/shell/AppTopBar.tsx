@@ -1,13 +1,7 @@
+import { SyncStatusCapsule } from "@/components/shell/SyncStatusCapsule";
 import type { ThemeMode } from "@/lib/theme";
-import {
-  AppstoreOutlined,
-  MoonOutlined,
-  ReloadOutlined,
-  SearchOutlined,
-  SunOutlined,
-  SyncOutlined,
-} from "@ant-design/icons";
-import { Breadcrumb, Button, Input, Layout, Tag, Tooltip, theme } from "antd";
+import { AppstoreOutlined, MoonOutlined, SearchOutlined, SunOutlined } from "@ant-design/icons";
+import { Breadcrumb, Button, Input, Layout, Tag, Tooltip, Typography, theme } from "antd";
 
 export interface BreadcrumbItem {
   label: string;
@@ -19,24 +13,20 @@ export interface AppTopBarProps {
   breadcrumbs: BreadcrumbItem[];
   onBrandClick: () => void;
   onOpenGlobalSearch: () => void;
-  onScanLibrary: () => void;
-  onRebuildIndex: () => void;
-  isScanning: boolean;
-  isRebuilding: boolean;
   themeMode: ThemeMode;
   resolvedDark: boolean;
   onToggleTheme: () => void;
 }
 
+/**
+ * 顶栏（ADR-037）：品牌 + 面包屑 + 全局搜索 + 自动同步胶囊 + 主题切换。
+ * 旧手动「扫描目录 / 重建索引」按钮已撤除（维护操作收口同步胶囊）。
+ */
 export function AppTopBar({
   libraryName,
   breadcrumbs,
   onBrandClick,
   onOpenGlobalSearch,
-  onScanLibrary,
-  onRebuildIndex,
-  isScanning,
-  isRebuilding,
   themeMode,
   resolvedDark,
   onToggleTheme,
@@ -52,23 +42,24 @@ export function AppTopBar({
       key: `${crumb.label}-${index}`,
       title:
         crumb.onClick && !isLast ? (
-          <button
-            type="button"
-            onClick={crumb.onClick}
-            className="t-12 cursor-pointer border-0 bg-transparent p-0 hover:underline"
+          <Typography.Text
+            className="cursor-pointer"
+            ellipsis={{ tooltip: crumb.label }}
             style={{ color: token.colorTextSecondary }}
+            onClick={crumb.onClick}
             data-testid={`breadcrumb-${index}`}
           >
             {crumb.label}
-          </button>
+          </Typography.Text>
         ) : (
-          <span
-            className="t-12 font-medium"
+          <Typography.Text
+            className="font-medium"
+            ellipsis={{ tooltip: crumb.label }}
             style={{ color: token.colorText }}
             data-testid={`breadcrumb-${index}`}
           >
             {crumb.label}
-          </span>
+          </Typography.Text>
         ),
     };
   });
@@ -98,17 +89,15 @@ export function AppTopBar({
               border: `0.5px solid ${token.colorPrimaryBorder}`,
             }}
           >
-            <AppstoreOutlined className="text-[13px]" />
+            <AppstoreOutlined aria-hidden="true" />
           </span>
-          <span className="t-14 font-semibold tracking-tight" style={{ color: token.colorText }}>
+          <Typography.Text strong className="tracking-tight">
             cheeses
-          </span>
+          </Typography.Text>
         </button>
 
         {libraryName && libraryName.trim().toLowerCase() !== "cheeses" ? (
-          <Tag className="hidden sm:inline-flex" style={{ marginInlineEnd: 0 }}>
-            {libraryName}
-          </Tag>
+          <Tag className="hidden sm:inline-flex">{libraryName}</Tag>
         ) : null}
 
         <nav aria-label="面包屑导航" className="min-w-0 overflow-hidden" data-testid="breadcrumbs">
@@ -136,13 +125,9 @@ export function AppTopBar({
               <SearchOutlined style={{ color: token.colorTextQuaternary }} aria-hidden="true" />
             }
             suffix={
-              <span
-                className="t-12"
-                style={{ color: token.colorTextQuaternary }}
-                aria-hidden="true"
-              >
+              <Typography.Text style={{ color: token.colorTextQuaternary }} aria-hidden="true">
                 ⌘K
-              </span>
+              </Typography.Text>
             }
             onClick={onOpenGlobalSearch}
             onKeyDown={(event) => {
@@ -155,33 +140,7 @@ export function AppTopBar({
           />
         </div>
 
-        <Button
-          size="middle"
-          icon={
-            <span aria-hidden="true">
-              <SyncOutlined spin={isScanning} />
-            </span>
-          }
-          onClick={onScanLibrary}
-          disabled={isScanning || isRebuilding}
-          data-testid="action-scan-library"
-        >
-          {isScanning ? "扫描中..." : "扫描目录"}
-        </Button>
-
-        <Button
-          size="middle"
-          icon={
-            <span aria-hidden="true">
-              <ReloadOutlined spin={isRebuilding} />
-            </span>
-          }
-          onClick={onRebuildIndex}
-          disabled={isScanning || isRebuilding}
-          data-testid="action-rebuild-index"
-        >
-          {isRebuilding ? "重建中..." : "重建索引"}
-        </Button>
+        <SyncStatusCapsule />
 
         <Tooltip title={themeLabel}>
           <Button

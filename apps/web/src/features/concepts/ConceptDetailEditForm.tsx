@@ -70,11 +70,7 @@ export function ConceptDetailEditForm({
           label="简介"
           name="summary"
           required
-          extra={
-            <span className="t-12" style={mutedStyle}>
-              用一句话说明该概念的定义、核心机制或适用场景
-            </span>
-          }
+          extra={<span style={mutedStyle}>用一句话说明该概念的定义、核心机制或适用场景</span>}
           style={{ marginBottom: 0 }}
         >
           <Input.TextArea
@@ -92,7 +88,7 @@ export function ConceptDetailEditForm({
         title={
           <span>
             核心要点
-            <span className="t-12 ml-2 font-normal tabular-nums" style={mutedStyle}>
+            <span className="ml-2 font-normal tabular-nums" style={mutedStyle}>
               （1–{MAX_KEY_POINTS} 条）
             </span>
           </span>
@@ -104,7 +100,7 @@ export function ConceptDetailEditForm({
               {fields.map((field) => (
                 <div key={field.key} className="flex items-center gap-2">
                   <span
-                    className="t-12 w-5 shrink-0 text-right tabular-nums"
+                    className="w-5 shrink-0 text-right tabular-nums"
                     style={mutedStyle}
                     aria-hidden="true"
                   >
@@ -149,11 +145,7 @@ export function ConceptDetailEditForm({
         <Form.Item
           label="别名"
           name="aliases"
-          extra={
-            <span className="t-12" style={mutedStyle}>
-              直接输入新别名即可，草稿词保存时自动纳管
-            </span>
-          }
+          extra={<span style={mutedStyle}>直接输入新别名即可，草稿词保存时自动纳管</span>}
         >
           <Select
             mode="tags"
@@ -172,11 +164,7 @@ export function ConceptDetailEditForm({
         <Form.Item
           label="标签"
           name="tags"
-          extra={
-            <span className="t-12" style={mutedStyle}>
-              未登记的草稿标签会在保存时自动纳管进标签色板
-            </span>
-          }
+          extra={<span style={mutedStyle}>未登记的草稿标签会在保存时自动纳管进标签色板</span>}
           style={{ marginBottom: 0 }}
         >
           <Select
@@ -200,7 +188,7 @@ export function ConceptDetailEditForm({
         title={
           <span>
             自由属性
-            <span className="t-12 ml-2 font-normal" style={mutedStyle}>
+            <span className="ml-2 font-normal" style={mutedStyle}>
               （选填，属性名唯一）
             </span>
           </span>
@@ -211,7 +199,7 @@ export function ConceptDetailEditForm({
             <div className="space-y-2">
               {fields.length === 0 ? (
                 <div
-                  className="t-12 rounded-[6px] px-3 py-2.5"
+                  className="rounded-[6px] px-3 py-2.5"
                   style={{
                     color: token.colorTextTertiary,
                     background: token.colorFillQuaternary,

@@ -53,9 +53,7 @@ export function ConceptDetailSidePanel({
       <SidePanelSection title="标签">
         <div className="flex flex-wrap items-center gap-1.5">
           {data.concept.tags.length === 0 ? (
-            <span className="t-12" style={{ color: token.colorTextTertiary }}>
-              暂无
-            </span>
+            <span style={{ color: token.colorTextTertiary }}>暂无</span>
           ) : (
             data.concept.tags.map((tag) => (
               <Tag key={tag} style={{ marginInlineEnd: 0 }}>

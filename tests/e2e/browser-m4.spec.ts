@@ -3,7 +3,7 @@ import path from "node:path";
 import {
   type IsolatedFullStackHandle,
   appToast,
-  clickTopBarScan,
+  clickCapsuleCalibrate,
   expect,
   navigateToView,
   startIsolatedFullStack,
@@ -14,7 +14,7 @@ import {
   createConceptViaApi,
   fetchConceptDetailViaApi,
   fetchConceptWakeupViaApi,
-  listDocumentsViaApi,
+  getDocumentsTreeViaApi,
   scanLibraryViaApi,
   seedPlainMentionNote,
 } from "./fixtures.js";
@@ -129,7 +129,7 @@ test.describe("cheeses 0.2 M4 浏览器级 E2E（⌘K 搜索 / 反向唤醒 / �
       );
 
       await scanLibraryViaApi(stack.apiBaseUrl);
-      const docs = await listDocumentsViaApi(stack.apiBaseUrl);
+      const docs = await getDocumentsTreeViaApi(stack.apiBaseUrl, stack.vault);
       const docA = docs.items.find((d) => d.relative_path === noteRelA);
       expect(docA).toBeTruthy();
 
@@ -215,7 +215,7 @@ test.describe("cheeses 0.2 M4 浏览器级 E2E（⌘K 搜索 / 反向唤醒 / �
 
     try {
       await page.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
-      await clickTopBarScan(page);
+      await clickCapsuleCalibrate(page);
 
       // 概念库「已确认」进详情（来路 = 概念库 + 已确认页签）
       await navigateToView(page, "概念库");

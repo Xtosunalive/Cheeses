@@ -3,32 +3,57 @@ import {
   type AcknowledgeDocumentResponse,
   CheesesError,
   type DocumentDetailResponse,
-  type ListDocumentsQuery,
-  type ListDocumentsResponse,
+  type DocumentsTreeQuery,
+  type DocumentsTreeResponse,
   MAX_SOURCE_FILE_BYTES,
-  type RegisterDocumentResponse,
   type ScanLibraryResponse,
+  type SyncLogTrigger,
+  type UpdateWatcherResponse,
 } from "@cheeses/shared";
+import { saveWatcherEnabled } from "../../boot/local-mounts.js";
 import { assertPathInSandbox } from "../../boot/sandbox.js";
 import type { CommandService } from "../../core/command.js";
 import { sha256Hex } from "../../core/loader-truth.js";
 import type { ReadModelStore } from "../../core/read-model.js";
+import { matchesIgnorePath, normalizeIgnorePathPrefix } from "../../core/validator.js";
 import type { DiscovererPort } from "../discovery/index.js";
 import { getDocumentDetailCore } from "./detail.js";
 import { scanLibraryCore } from "./scan.js";
-import { refreshDiscoveryForAllActiveDocuments, upsertSingleSourceDocument } from "./scanner.js";
-import { listDocumentsProjection } from "./tree.js";
+import { refreshDiscoveryForAllActiveDocuments } from "./scanner.js";
+import { documentsTreeProjection } from "./tree.js";
+import type { WatcherControl } from "./watcher.js";
 
 /**
  * Documents domain facade (Query side + scan orchestration). Public method signatures are
  * the domain contract; the heavy kernels live in the sibling modules (`scanner` / `scan` /
- * `tree` / `detail`) and all truth writes go exclusively through `CommandService`.
+ * `tree` / `detail` / `watcher`) and all truth writes go exclusively through `CommandService`.
  */
+
+const SYNC_TRIGGER_SUMMARY_PREFIX: Record<SyncLogTrigger, string> = {
+  boot: "启动同步",
+  watcher: "自动同步",
+  manual_calibrate: "手动校准",
+  blacklist_change: "黑名单变更",
+};
+
+/** 中文紧凑同步摘要（sync_logs，契约 06 §五.7）：如「自动同步完成：扫描 3 篇，漂移 1 篇…」。 */
+function formatSyncSummary(trigger: SyncLogTrigger, result: ScanLibraryResponse): string {
+  const prefix = SYNC_TRIGGER_SUMMARY_PREFIX[trigger];
+  return [
+    `${prefix}完成：扫描 ${result.scanned_docs} 篇`,
+    `漂移 ${result.drifted_count} 篇`,
+    `移动 ${result.auto_moved_docs.length} 篇`,
+    `清理关系 ${result.auto_cleaned_relations.length} 条`,
+    `待确认 ${result.pending_count} 项`,
+  ].join("，");
+}
+
 export class DocumentService {
   private readonly libraryRealDir: string;
   private readonly store: ReadModelStore;
   private readonly command: CommandService;
   private readonly discoverer: DiscovererPort;
+  private watcherControl: WatcherControl | null = null;
 
   constructor(
     libraryRealDir: string,
@@ -42,42 +67,52 @@ export class DocumentService {
     this.discoverer = discoverer;
   }
 
+  /** Composition root wires the LibraryWatcher control after construction (no service cycle). */
+  setWatcherControl(control: WatcherControl): void {
+    this.watcherControl = control;
+  }
+
   refreshDiscoveryForAllActiveDocuments(): void {
     refreshDiscoveryForAllActiveDocuments(this.libraryRealDir, this.store, this.discoverer);
   }
 
   /**
-   * Registers a single existing `.md` source file in place (zero copy) and refreshes AST discovery.
-   */
-  async registerAndScanDocument(relativePath: string): Promise<RegisterDocumentResponse> {
-    const previousPendingKeys = new Set(this.store.pendingConcepts.keys());
-
-    const document = await upsertSingleSourceDocument(
-      this.libraryRealDir,
-      this.store,
-      this.command,
-      relativePath,
-    );
-    this.refreshDiscoveryForAllActiveDocuments();
-
-    let newlyDiscoveredPendingCount = 0;
-    for (const key of this.store.pendingConcepts.keys()) {
-      if (!previousPendingKeys.has(key)) {
-        newlyDiscoveredPendingCount++;
-      }
-    }
-
-    return {
-      document,
-      newly_discovered_pending_count: newlyDiscoveredPendingCount,
-    };
-  }
-
-  /**
-   * Full library scan (`POST /api/library/scan`); kernel in `scan.ts`.
+   * Full library scan kernel (kept as the raw `runExclusive` primitive for internal reuse);
+   * every HTTP route / watcher / boot entry goes through {@link runSyncedScan} instead.
    */
   async scanLibrary(): Promise<ScanLibraryResponse> {
     return scanLibraryCore(this.libraryRealDir, this.store, this.command, this.discoverer);
+  }
+
+  /**
+   * M5 同步入口（契约 06 §五.7 sync_logs）：记录 started_at / 耗时，成功写 `ok` 流水并刷新
+   * `last_synced_at`，失败写 `error` 流水（summary 为中文错误消息）后重抛。
+   */
+  async runSyncedScan(trigger: SyncLogTrigger): Promise<ScanLibraryResponse> {
+    const startedAt = new Date().toISOString();
+    const startMs = Date.now();
+    try {
+      const result = await this.scanLibrary();
+      this.store.appendSyncLog({
+        trigger,
+        started_at: startedAt,
+        duration_ms: Date.now() - startMs,
+        status: "ok",
+        summary: formatSyncSummary(trigger, result),
+      });
+      this.store.setLastSyncedAt(startedAt);
+      return result;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.store.appendSyncLog({
+        trigger,
+        started_at: startedAt,
+        duration_ms: Date.now() - startMs,
+        status: "error",
+        summary: message,
+      });
+      throw err;
+    }
   }
 
   /**
@@ -87,7 +122,7 @@ export class DocumentService {
   async acknowledgeDocument(id: string): Promise<AcknowledgeDocumentResponse> {
     const runtimeDoc = this.store.getDocumentById(id);
     if (!runtimeDoc) {
-      throw new CheesesError(404, "NOT_FOUND", `未找到原始文档 "${id}"。`);
+      throw new CheesesError(404, "NOT_FOUND", "未找到对应的原始文档。");
     }
 
     const absPath = assertPathInSandbox(this.libraryRealDir, runtimeDoc.document.relative_path);
@@ -97,7 +132,7 @@ export class DocumentService {
         "NOT_FOUND",
         `原始文档 "${runtimeDoc.document.relative_path}" 已在磁盘上不存在。`,
         {
-          remediation: "请点击「扫描目录」自动清退已缺失文档。",
+          remediation: "等待下一次自动同步即可自动清退已缺失文档。",
         },
       );
     }
@@ -125,11 +160,37 @@ export class DocumentService {
     return { document: updatedDoc };
   }
 
-  listDocuments(query?: ListDocumentsQuery): ListDocumentsResponse {
-    return listDocumentsProjection(this.store, this.discoverer, query);
+  /** `GET /api/documents/tree`（契约 07 §2.2 三层钻取树 + 同构汇总表）。 */
+  documentsTree(query?: DocumentsTreeQuery): DocumentsTreeResponse {
+    return documentsTreeProjection(this.store, this.discoverer, query);
   }
 
   getDocumentDetail(id: string): DocumentDetailResponse {
     return getDocumentDetailCore(this.libraryRealDir, this.store, this.discoverer, id);
+  }
+
+  /**
+   * 统计某黑名单前缀下移出后重新纳管的文档数（restored_docs_count 口径：
+   * 该前缀下已登记且当前未拉黑的文档数）。
+   */
+  countRestoredDocsUnderPrefix(rawPrefix: string): number {
+    const prefix = normalizeIgnorePathPrefix(rawPrefix);
+    return this.store
+      .listDocuments()
+      .filter(
+        (runtimeDoc) =>
+          matchesIgnorePath(runtimeDoc.document.relative_path, prefix) &&
+          !runtimeDoc.document.excluded_by_blacklist,
+      ).length;
+  }
+
+  /**
+   * `PATCH /api/settings/watcher`：写 `.cheeses/local-mounts.yaml` 偏好并实时启停 chokidar
+   * （开启时等待 chokidar 首轮 ready，保证开关返回后事件不再被首轮吞掉）。
+   */
+  async setWatcherEnabled(enabled: boolean): Promise<UpdateWatcherResponse> {
+    saveWatcherEnabled(this.libraryRealDir, enabled);
+    await this.watcherControl?.setEnabled(enabled);
+    return { watcher_enabled: this.watcherControl?.isEnabled() ?? enabled };
   }
 }

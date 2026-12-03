@@ -135,7 +135,7 @@ export async function confirmConceptImpl(
 ): Promise<ConceptWriteResponse> {
   const pending = kernel.store.getPendingConcept(input.pending_key);
   if (!pending) {
-    throw new CheesesError(404, "NOT_FOUND", `未找到待确认概念候选 "${input.pending_key}"。`, {
+    throw new CheesesError(404, "NOT_FOUND", "未找到待确认概念候选，请刷新后重试。", {
       details: [{ field: "pending_key", message: "待确认项不存在或已处理" }],
       remediation: "请先刷新页面或重新扫描目录。",
     });
@@ -196,7 +196,7 @@ export async function updateConceptImpl(
 ): Promise<ConceptWriteResponse> {
   const runtime = kernel.store.getConceptById(id);
   if (!runtime) {
-    throw new CheesesError(404, "NOT_FOUND", `未找到概念 "${id}"。`);
+    throw new CheesesError(404, "NOT_FOUND", "未找到概念，请刷新后重试。");
   }
   if (runtime.concept.format_status === "invalid") {
     throw new CheesesError(
@@ -317,7 +317,7 @@ export async function rejectPendingConceptImpl(
 ): Promise<{ rejected: true; entries: DecisionEntry[] }> {
   const pending = kernel.store.getPendingConcept(pendingKey);
   if (!pending) {
-    throw new CheesesError(404, "NOT_FOUND", `未找到待确认概念候选 "${pendingKey}"。`);
+    throw new CheesesError(404, "NOT_FOUND", "未找到待确认概念候选，请刷新后重试。");
   }
 
   const loaded = loadDecisionsFile(kernel.libraryRealDir);

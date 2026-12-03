@@ -37,6 +37,10 @@ export function createDefaultOntologyFile(): OntologyFile {
       },
     ],
     rules: [],
+    // ADR-039 治理配置缺省空集（0.2 仅 ignore_paths 落行为；tags 归 M6、source_roots 归 1.1+）
+    tags: [],
+    source_roots: [],
+    ignore_paths: [],
     relation_types: DEFAULT_RELATION_TYPE_DEFS.map((d) => ({ ...d })),
   };
 }

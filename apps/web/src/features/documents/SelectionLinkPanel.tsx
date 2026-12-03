@@ -37,7 +37,7 @@ export function SelectionLinkPanel({
       data-testid="selection-link-panel"
     >
       <div
-        className="t-12 flex items-center justify-between gap-2"
+        className="flex items-center justify-between gap-2"
         style={{ color: token.colorTextTertiary }}
       >
         <span className="truncate">
@@ -73,7 +73,7 @@ export function SelectionLinkPanel({
         onChange={(e) => onAddAsAliasChange(e.target.checked)}
         data-testid="selection-link-as-alias"
       >
-        <span className="t-12" style={{ color: token.colorTextSecondary }}>
+        <span style={{ color: token.colorTextSecondary }}>
           同时将「{anchor.text}」记为别名（不改原文）
         </span>
       </Checkbox>

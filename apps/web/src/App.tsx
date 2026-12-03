@@ -6,7 +6,6 @@ import { ConceptsOverview } from "@/features/concepts/ConceptsOverview";
 import { CreateConceptDialog } from "@/features/concepts/CreateConceptDialog";
 import { PendingConceptDetail } from "@/features/concepts/PendingConceptDetail";
 import { DocumentsView } from "@/features/documents/DocumentsView";
-import { RegisterDocumentDialog } from "@/features/documents/RegisterDocumentDialog";
 import { GraphView } from "@/features/graph/GraphView";
 import { GlobalSearchModal, useGlobalSearchHotkey } from "@/features/search/GlobalSearchModal";
 import { buildAppTheme } from "@/lib/antd-theme";
@@ -18,7 +17,7 @@ import {
   useHashRouter,
   useOriginRoute,
 } from "@/lib/router";
-import { summarizeRebuild, summarizeScanCleanup } from "@/lib/scan-summary";
+import { summarizeRebuild } from "@/lib/scan-summary";
 import { useTheme } from "@/lib/theme";
 import { ToastApiBinding, toast } from "@/lib/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -33,7 +32,6 @@ export function App() {
 
   const [actionErrorBanner, setActionErrorBanner] = useState<string | null>(null);
   const [createConceptOpen, setCreateConceptOpen] = useState(false);
-  const [registerDocumentOpen, setRegisterDocumentOpen] = useState(false);
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
   const [activeConceptTitle, setActiveConceptTitle] = useState<string>("");
   const [activeDocumentPath, setActiveDocumentPath] = useState<string>("");
@@ -50,24 +48,7 @@ export function App() {
     queryFn: apiClient.getSystemStatus,
   });
 
-  const scanMutation = useMutation({
-    mutationKey: ["library", "scan"],
-    mutationFn: apiClient.scanLibrary,
-    onSuccess: async (res) => {
-      setActionErrorBanner(null);
-      const summary = summarizeScanCleanup(res);
-      if (summary.level === "warning") {
-        toast.warning(summary.text);
-      } else {
-        toast.info(summary.text);
-      }
-      await queryClient.invalidateQueries();
-    },
-    onError: (err) => {
-      setActionErrorBanner(err instanceof ApiClientError ? err.message : "扫描目录失败，请重试。");
-    },
-  });
-
+  // 手动扫盘已收口进顶栏同步胶囊（ADR-037）；App 仅保留 rebuild 供 LoadErrorState 兜底。
   const rebuildMutation = useMutation({
     mutationKey: ["library", "rebuild"],
     mutationFn: apiClient.rebuildIndex,
@@ -176,8 +157,8 @@ export function App() {
     if (isEmptyLibrary && route.view === "concepts") {
       return (
         <EmptyLibraryState
-          onImportDocument={() => setRegisterDocumentOpen(true)}
           onCreateConcept={() => setCreateConceptOpen(true)}
+          onViewDocuments={() => navigate({ view: "documents" })}
         />
       );
     }
@@ -264,7 +245,6 @@ export function App() {
               navigate({ view: "concept-pending", pendingKey });
             }}
             onOpenInGraph={(conceptId) => navigate({ view: "graph", centerId: conceptId })}
-            onOpenRegisterDialog={() => setRegisterDocumentOpen(true)}
             onDocumentPathResolved={setActiveDocumentPath}
           />
         );
@@ -305,10 +285,6 @@ export function App() {
             breadcrumbs={breadcrumbs}
             onBrandClick={() => navigate({ view: "concepts" })}
             onOpenGlobalSearch={() => setGlobalSearchOpen(true)}
-            onScanLibrary={() => scanMutation.mutate()}
-            onRebuildIndex={() => rebuildMutation.mutate()}
-            isScanning={scanMutation.isPending}
-            isRebuilding={rebuildMutation.isPending}
             themeMode={themeMode}
             resolvedDark={resolvedDark}
             onToggleTheme={cycleTheme}
@@ -346,16 +322,6 @@ export function App() {
               setCreateConceptOpen(false);
               setActiveConceptTitle("");
               navigate({ view: "concept-detail", conceptId });
-            }}
-          />
-
-          <RegisterDocumentDialog
-            open={registerDocumentOpen}
-            onClose={() => setRegisterDocumentOpen(false)}
-            onRegistered={(documentId) => {
-              setRegisterDocumentOpen(false);
-              setActiveDocumentPath("");
-              navigate({ view: "document-detail", documentId });
             }}
           />
 

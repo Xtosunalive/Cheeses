@@ -9,13 +9,13 @@ import {
   DocumentDetailResponseSchema,
   GraphResponseSchema,
   ListConceptsResponseSchema,
-  ListDocumentsResponseSchema,
   RebuildIndexResponseSchema,
   ScanLibraryResponseSchema,
   SystemStatusResponseSchema,
   apiPathHelpers,
 } from "../../../packages/shared/src/index.js";
 import type { CaseRunner, GoldenContext } from "../api-e2e-context.js";
+import { getDocumentsTreeViaApi } from "../fixtures.js";
 
 export async function runGoldenScenarios34(runCase: CaseRunner, ctx: GoldenContext): Promise<void> {
   await runGoldenScenario3(runCase, ctx);
@@ -23,7 +23,7 @@ export async function runGoldenScenarios34(runCase: CaseRunner, ctx: GoldenConte
 }
 
 async function runGoldenScenario3(runCase: CaseRunner, ctx: GoldenContext): Promise<void> {
-  const { api, vault, state } = ctx;
+  const { api, baseUrl, vault, state } = ctx;
 
   await runCase(
     "剧本 3: 修改 notes/kafka.md 触发 drifted → acknowledge 回 synced → 重扫零误报 → 再改文再漂移",
@@ -42,11 +42,7 @@ async function runGoldenScenario3(runCase: CaseRunner, ctx: GoldenContext): Prom
       );
       assert.equal(scanDrifted.drifted_count, 1, "修改 notes/kafka.md 后应检出 1 篇 drifted");
 
-      const driftedDocs = await api.expectSuccess(
-        "GET",
-        `${API_PATHS.DOCUMENTS}?drifted_only=true`,
-        ListDocumentsResponseSchema,
-      );
+      const driftedDocs = await getDocumentsTreeViaApi(baseUrl, vault, { drifted_only: true });
       assert.equal(driftedDocs.items.length, 1);
       assert.equal(driftedDocs.items[0]?.id, state.kafkaDocId);
       assert.equal(driftedDocs.items[0]?.status, "drifted");
@@ -118,7 +114,7 @@ async function runGoldenScenario3(runCase: CaseRunner, ctx: GoldenContext): Prom
 }
 
 async function runGoldenScenario4(runCase: CaseRunner, ctx: GoldenContext): Promise<void> {
-  const { api, vault, state } = ctx;
+  const { api, baseUrl, vault, state } = ctx;
 
   await runCase(
     "剧本 4: 删除 notes/draft.md 自动清退且保概念 → 删除概念页级联清悬空边 → 重建不复活 + 改哈希允许重提示",
@@ -156,14 +152,10 @@ async function runGoldenScenario4(runCase: CaseRunner, ctx: GoldenContext): Prom
         `auto_removed_docs 必须包含 notes/draft.md，实际: ${JSON.stringify(scanAfterDocDel.auto_removed_docs)}`,
       );
 
-      const docsAfterDel = await api.expectSuccess(
-        "GET",
-        API_PATHS.DOCUMENTS,
-        ListDocumentsResponseSchema,
-      );
+      const docsAfterDel = await getDocumentsTreeViaApi(baseUrl, vault);
       assert.ok(
         !docsAfterDel.items.some((d) => d.relative_path === "notes/draft.md"),
-        "GET /api/documents 不得再包含已删文档 notes/draft.md",
+        "文档树汇总表不得再包含已删文档 notes/draft.md",
       );
 
       const draftConceptDetail = await api.expectSuccess(

@@ -65,7 +65,7 @@ export function DocumentConceptReadingCard({
       {/* Occurrence navigator */}
       {lines.length > 0 ? (
         <div
-          className="t-12 flex items-center justify-between gap-2 rounded-[6px] px-2 py-1.5"
+          className="flex items-center justify-between gap-2 rounded-[6px] px-2 py-1.5"
           style={{ background: token.colorFillQuaternary }}
         >
           <span className="truncate tabular-nums" style={{ color: token.colorTextSecondary }}>
@@ -106,7 +106,7 @@ export function DocumentConceptReadingCard({
 
       {kind === "pending" ? (
         <div className="space-y-2">
-          <p className="t-12 m-0 leading-relaxed" style={{ color: token.colorTextSecondary }}>
+          <p className="m-0 leading-relaxed" style={{ color: token.colorTextSecondary }}>
             该概念尚未确认落盘。左侧正文已高亮其出现位置，可点击「去确认」在右侧滑出抽屉对照原文补齐简介与核心要点。
           </p>
           <div className="flex items-center gap-1.5">
@@ -141,9 +141,7 @@ export function DocumentConceptReadingCard({
           <Spin size="small" />
         </div>
       ) : detailQuery.isError || !detailQuery.data ? (
-        <div className="t-12" style={mutedStyle}>
-          无法加载概念详情
-        </div>
+        <div style={mutedStyle}>无法加载概念详情</div>
       ) : (
         (() => {
           const { concept, relations } = detailQuery.data;
@@ -156,11 +154,11 @@ export function DocumentConceptReadingCard({
               {/* Summary */}
               {concept.summary ? (
                 <div className="space-y-0.5">
-                  <div className="t-12 font-medium" style={mutedStyle}>
+                  <div className="font-medium" style={mutedStyle}>
                     简介
                   </div>
                   <p
-                    className="t-12 m-0 leading-relaxed"
+                    className="m-0 leading-relaxed"
                     style={{ color: token.colorText }}
                     data-testid="reading-card-summary"
                   >
@@ -172,14 +170,14 @@ export function DocumentConceptReadingCard({
               {/* Key points */}
               {concept.key_points.length > 0 ? (
                 <div className="space-y-1">
-                  <div className="t-12 font-medium" style={mutedStyle}>
+                  <div className="font-medium" style={mutedStyle}>
                     核心要点
                   </div>
                   <ul className="m-0 list-none space-y-1 pl-0" data-testid="reading-card-keypoints">
                     {concept.key_points.slice(0, 3).map((point, idx) => (
                       <li
                         key={`${concept.id}-kp-${idx}`}
-                        className="t-12 flex items-start gap-1.5"
+                        className="flex items-start gap-1.5"
                         style={{ color: token.colorTextSecondary }}
                       >
                         <span
@@ -205,7 +203,7 @@ export function DocumentConceptReadingCard({
                   {propertyEntries.map(([key, value], idx) => (
                     <div
                       key={key}
-                      className="t-12 flex items-baseline justify-between gap-2 px-2 py-1"
+                      className="flex items-baseline justify-between gap-2 px-2 py-1"
                       style={
                         idx > 0
                           ? { borderTop: `1px solid ${token.colorBorderSecondary}` }
@@ -226,7 +224,7 @@ export function DocumentConceptReadingCard({
               {/* In-document explicit relations */}
               {inDocRelations.length > 0 ? (
                 <div className="space-y-1" data-testid="reading-card-indoc-relations">
-                  <div className="t-12 font-medium" style={mutedStyle}>
+                  <div className="font-medium" style={mutedStyle}>
                     与本文其他概念的关系（{inDocRelations.length}）
                   </div>
                   <div className="space-y-1">
@@ -243,7 +241,7 @@ export function DocumentConceptReadingCard({
                               onSelectPeerConcept(peerInfo.entityKey);
                             }
                           }}
-                          className="t-12 flex w-full cursor-pointer items-center gap-1.5 rounded-[6px] px-2 py-1.5 text-left transition-colors"
+                          className="flex w-full cursor-pointer items-center gap-1.5 rounded-[6px] px-2 py-1.5 text-left transition-colors"
                           style={{
                             background: token.colorFillQuaternary,
                             border: `1px solid ${token.colorBorderSecondary}`,
@@ -253,13 +251,13 @@ export function DocumentConceptReadingCard({
                         >
                           {rel.direction === "outgoing" ? (
                             <ArrowRightOutlined
-                              className="shrink-0 text-[10px]"
+                              className="shrink-0"
                               style={mutedStyle}
                               aria-hidden="true"
                             />
                           ) : (
                             <ArrowLeftOutlined
-                              className="shrink-0 text-[10px]"
+                              className="shrink-0"
                               style={mutedStyle}
                               aria-hidden="true"
                             />
@@ -282,7 +280,7 @@ export function DocumentConceptReadingCard({
               {/* Cross-document relations banner + Graph jump */}
               {crossDocRelationsCount > 0 ? (
                 <div
-                  className="t-12 flex items-center justify-between gap-2 rounded-[6px] px-2.5 py-1.5"
+                  className="flex items-center justify-between gap-2 rounded-[6px] px-2.5 py-1.5"
                   style={{
                     background: token.colorFillQuaternary,
                     border: `1px solid ${token.colorBorderSecondary}`,

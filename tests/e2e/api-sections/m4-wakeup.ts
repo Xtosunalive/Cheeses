@@ -6,7 +6,6 @@ import {
   ConceptDetailResponseSchema,
   ConceptWakeupResponseSchema,
   ConceptWriteResponseSchema,
-  ListDocumentsResponseSchema,
   ScanLibraryResponseSchema,
   apiPathHelpers,
 } from "../../../packages/shared/src/index.js";
@@ -14,6 +13,7 @@ import { ApiClient, type CaseRunner } from "../api-e2e-context.js";
 import {
   type IsolatedServerHandle,
   createIsolatedVault,
+  getDocumentsTreeViaApi,
   sha256File,
   startIsolatedServer,
   writeTextFile,
@@ -58,11 +58,7 @@ export async function runM4WakeupSuite(runCase: CaseRunner): Promise<void> {
 
         await api.expectSuccess("POST", API_PATHS.LIBRARY_SCAN, ScanLibraryResponseSchema);
 
-        const docs = await api.expectSuccess(
-          "GET",
-          API_PATHS.DOCUMENTS,
-          ListDocumentsResponseSchema,
-        );
+        const docs = await getDocumentsTreeViaApi(server.baseUrl, vault);
         const docIdsByRel = new Map(docs.items.map((d) => [d.relative_path, d.id]));
         const docAId = docIdsByRel.get(noteRelA);
         const docAHash = docs.items.find((d) => d.relative_path === noteRelA)?.content_hash;

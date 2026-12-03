@@ -4,7 +4,19 @@ import { queryKeys } from "@/lib/query-keys";
 import { BookOutlined, PlusOutlined, SearchOutlined, TagOutlined } from "@ant-design/icons";
 import type { ConceptCard, ConceptStatusFilter } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Alert, Button, Card, Empty, Input, Select, Spin, Tabs, Tag, theme } from "antd";
+import {
+  Alert,
+  Button,
+  Card,
+  Empty,
+  Input,
+  Select,
+  Spin,
+  Tabs,
+  Tag,
+  Typography,
+  theme,
+} from "antd";
 import { useState } from "react";
 import type { CSSProperties } from "react";
 
@@ -87,12 +99,12 @@ function ConceptCardItem({
                 style={{ color: token.colorTextTertiary }}
                 aria-hidden="true"
               />
-              <h3 className="t-18 m-0 truncate font-semibold" style={{ color: token.colorText }}>
+              <Typography.Title level={4} className="truncate">
                 {card.name}
-              </h3>
+              </Typography.Title>
             </div>
             {card.aliases.length > 0 ? (
-              <div className="t-12 truncate pl-5" style={{ color: token.colorTextTertiary }}>
+              <div className="truncate pl-5" style={{ color: token.colorTextTertiary }}>
                 别名：{card.aliases.join("、")}
               </div>
             ) : null}
@@ -101,17 +113,14 @@ function ConceptCardItem({
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
             {shownTags.length > 0 ? (
               <span className="mr-0.5 inline-flex items-center gap-1">
-                <TagOutlined
-                  style={{ color: token.colorTextTertiary, fontSize: 12 }}
-                  aria-hidden="true"
-                />
+                <TagOutlined style={{ color: token.colorTextTertiary }} aria-hidden="true" />
                 {shownTags.map((tag) => (
                   <Tag key={tag} style={{ marginInlineEnd: 0 }}>
                     {tag}
                   </Tag>
                 ))}
                 {hiddenTagCount > 0 ? (
-                  <span className="t-12 tabular-nums" style={{ color: token.colorTextTertiary }}>
+                  <span className="tabular-nums" style={{ color: token.colorTextTertiary }}>
                     +{hiddenTagCount}
                   </span>
                 ) : null}
@@ -136,7 +145,7 @@ function ConceptCardItem({
             type="error"
             showIcon
             title={
-              <span className="t-12 break-words">
+              <span className="break-words">
                 {card.format_error.file}
                 {card.format_error.line ? ` L${card.format_error.line}` : ""}
                 {card.format_error.field ? `（字段：${card.format_error.field}）` : ""}：
@@ -145,7 +154,7 @@ function ConceptCardItem({
             }
           />
         ) : isPending ? (
-          <p className="t-12 m-0 line-clamp-2" style={{ color: token.colorTextSecondary }}>
+          <p className="m-0 line-clamp-2" style={{ color: token.colorTextSecondary }}>
             {card.first_evidence_path ? `出自 ${card.first_evidence_path} 摘录：` : "来源摘录："}
             {card.first_evidence_excerpt
               ? `「${card.first_evidence_excerpt}」`
@@ -154,7 +163,7 @@ function ConceptCardItem({
         ) : (
           <div className="space-y-1.5">
             {card.summary ? (
-              <p className="t-14 m-0" style={{ color: token.colorText }}>
+              <p className="m-0" style={{ color: token.colorText }}>
                 {card.summary}
               </p>
             ) : null}
@@ -163,7 +172,7 @@ function ConceptCardItem({
                 {card.key_points_preview.slice(0, 3).map((point, idx) => (
                   <li
                     key={`${card.id}-preview-${idx}`}
-                    className="t-12 flex items-start gap-2"
+                    className="flex items-start gap-2"
                     style={{ color: token.colorTextSecondary }}
                   >
                     <span
@@ -189,7 +198,7 @@ function ConceptCardItem({
           {metrics.map((metric, idx) => (
             <div key={metric.label} style={metricCellBorders(idx)}>
               <div
-                className="t-12 px-3 py-1.5"
+                className="px-3 py-1.5"
                 style={{
                   color: token.colorTextTertiary,
                   borderBottom: `1px solid ${token.colorBorderSecondary}`,
@@ -197,7 +206,7 @@ function ConceptCardItem({
               >
                 {metric.label}
               </div>
-              <div className="t-12 flex items-center justify-between px-3 py-2">
+              <div className="flex items-center justify-between px-3 py-2">
                 <span style={{ color: token.colorTextSecondary }}>{metric.caption}</span>
                 <span className="font-semibold tabular-nums" style={{ color: token.colorText }}>
                   {metric.value}
@@ -332,7 +341,7 @@ export function ConceptsOverview({
               label: (
                 <span data-testid={tab.testId} className="inline-flex items-center gap-1.5">
                   <span>{tab.label}</span>
-                  <span className="t-12 tabular-nums" style={{ color: token.colorTextTertiary }}>
+                  <span className="tabular-nums" style={{ color: token.colorTextTertiary }}>
                     {counts[tab.key]}
                   </span>
                 </span>

@@ -10,8 +10,11 @@ import {
   type DeleteRelationResponse,
   type Evidence,
   type EvidenceWithStatus,
+  type GetSettingsResponse,
   type GraphQuery,
   type GraphResponse,
+  type IgnorePathEntry,
+  type IgnorePathsResponse,
   type ListConceptsQuery,
   type ListConceptsResponse,
   type PendingConceptDetailResponse,
@@ -22,7 +25,11 @@ import {
   normalizeTerm,
 } from "@cheeses/shared";
 import type { CommandService } from "../../core/command.js";
+import { stripIgnorePathSlashes } from "../../core/ignore-paths.js";
+import { loadOntologyFile } from "../../core/loader-truth.js";
+import { serializeYamlFile } from "../../core/loader-yaml.js";
 import type { ReadModelStore } from "../../core/read-model.js";
+import { normalizeIgnorePathPrefix, validateIgnorePathEntry } from "../../core/validator.js";
 
 export class OntologyService {
   private readonly store: ReadModelStore;
@@ -92,7 +99,7 @@ export class OntologyService {
   getConceptDetail(id: string): ConceptDetailResponse {
     const runtime = this.store.getConceptById(id);
     if (!runtime) {
-      throw new CheesesError(404, "NOT_FOUND", `未找到概念 "${id}"。`);
+      throw new CheesesError(404, "NOT_FOUND", "未找到概念，请刷新后重试。");
     }
 
     const relations: ConceptRelationView[] = this.store.getRelationsForConcept(id).map((rel) => {
@@ -127,7 +134,7 @@ export class OntologyService {
     const resolvedKey = this.resolvePendingKey(pendingKey);
     const pending = this.store.getPendingConcept(resolvedKey);
     if (!pending) {
-      throw new CheesesError(404, "NOT_FOUND", `未找到待确认概念候选 "${pendingKey}"。`);
+      throw new CheesesError(404, "NOT_FOUND", "未找到待确认概念候选，请刷新后重试。");
     }
 
     return {
@@ -179,5 +186,112 @@ export class OntologyService {
       center_id: query?.center_id,
       relation_type: query?.relation_type,
     });
+  }
+
+  /**
+   * `GET /api/settings`（契约 07 §2.2）：治理配置总览（黑名单条目 + 监听偏好 +
+   * 当前 ontology_version）。黑名单/监听变更不递增 ontology_version（契约 06 §四）。
+   */
+  getSettingsOverview(watcherEnabled: boolean): GetSettingsResponse {
+    return {
+      ontology_version: this.store.getMeta().currentOntologyVersion,
+      ignore_paths: this.store.getOntology().ignore_paths,
+      watcher_enabled: watcherEnabled,
+    };
+  }
+
+  /**
+   * `POST /api/settings/ignore-paths`：新增目录黑名单条目（VAL-06 校验 + 查重 422）。
+   * 经 `command.enqueue + atomicWriteRel` 原子写 `ontology/ontology.yaml`，**不递增
+   * ontology_version**（契约 06 §四：修改黑名单不触发 +1）。
+   */
+  async addIgnorePath(input: {
+    readonly source_root: string;
+    readonly path_prefix: string;
+  }): Promise<IgnorePathsResponse> {
+    const sourceRoot = input.source_root || "default";
+    const normalizedPrefix = normalizeIgnorePathPrefix(input.path_prefix);
+    validateIgnorePathEntry(
+      { source_root: sourceRoot, path_prefix: normalizedPrefix },
+      this.store.getOntology().source_roots,
+    );
+
+    const entry: IgnorePathEntry = {
+      source_root: sourceRoot,
+      path_prefix: normalizedPrefix,
+      added_at: new Date().toISOString(),
+    };
+
+    const updated = await this.command.enqueue(async () => {
+      const loaded = loadOntologyFile(this.command.libraryRealDir);
+      const current = loaded.exists ? loaded.file : this.store.getOntology();
+      const duplicate = current.ignore_paths.some(
+        (existing) =>
+          (existing.source_root ?? "default") === sourceRoot &&
+          stripIgnorePathSlashes(existing.path_prefix) === normalizedPrefix,
+      );
+      if (duplicate) {
+        throw new CheesesError(
+          422,
+          "VALIDATION_ERROR",
+          `黑名单已存在相同条目「${normalizedPrefix}」，无需重复添加。`,
+          {
+            details: [{ rule: "VAL-06", field: "path_prefix", message: "ignore_paths 条目重复" }],
+            remediation: "请直接使用既有黑名单条目，或先移除后重新添加。",
+          },
+        );
+      }
+      const next: typeof current = {
+        ...current,
+        ignore_paths: [...current.ignore_paths, entry],
+      };
+      await this.command.atomicWriteRel("ontology/ontology.yaml", serializeYamlFile(next));
+      this.store.setOntology(next);
+      return next;
+    });
+
+    return { ignore_paths: updated.ignore_paths };
+  }
+
+  /**
+   * `DELETE /api/settings/ignore-paths`：移除目录黑名单条目（不存在返 404）。
+   * 同样不递增 ontology_version；已冻结文档的 sources.yaml 条目由扫描内核保留，
+   * 移出后的漂移重算由调用方触发的 `blacklist_change` 同步完成。
+   */
+  async removeIgnorePath(input: {
+    readonly source_root: string;
+    readonly path_prefix: string;
+  }): Promise<IgnorePathsResponse> {
+    const sourceRoot = input.source_root || "default";
+    const normalizedPrefix = normalizeIgnorePathPrefix(input.path_prefix);
+
+    const updated = await this.command.enqueue(async () => {
+      const loaded = loadOntologyFile(this.command.libraryRealDir);
+      const current = loaded.exists ? loaded.file : this.store.getOntology();
+      const remaining = current.ignore_paths.filter(
+        (existing) =>
+          !(
+            (existing.source_root ?? "default") === sourceRoot &&
+            stripIgnorePathSlashes(existing.path_prefix) === normalizedPrefix
+          ),
+      );
+      if (remaining.length === current.ignore_paths.length) {
+        throw new CheesesError(
+          404,
+          "NOT_FOUND",
+          `黑名单中不存在条目「${normalizedPrefix}」，无法移除。`,
+          {
+            details: [{ field: "path_prefix", message: "ignore_paths 条目不存在" }],
+            remediation: "请通过 GET /api/settings 查看当前黑名单条目。",
+          },
+        );
+      }
+      const next: typeof current = { ...current, ignore_paths: remaining };
+      await this.command.atomicWriteRel("ontology/ontology.yaml", serializeYamlFile(next));
+      this.store.setOntology(next);
+      return next;
+    });
+
+    return { ignore_paths: updated.ignore_paths };
   }
 }

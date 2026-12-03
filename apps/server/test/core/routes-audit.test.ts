@@ -8,13 +8,16 @@ import { type AppType, createApp } from "../../src/app.js";
 const ROUTES_DIR = path.resolve(import.meta.dirname, "../../src/routes");
 
 /**
- * Routes audit gate (M4 governance, contract 07 §二):
+ * Routes audit gate (M4 governance, contract 07 §二; M5 updated per ADR-039):
  * 1. Route files MUST reference HTTP paths exclusively via the shared API_PATHS
  *    constants — raw "/api/..." string literals are forbidden (prevents route drift).
  * 2. The same method + path MUST NOT be mounted twice.
- * 3. The expected mounted set (all 0.1 endpoints plus the two M4 read-only GET routes
- *    /api/search & /api/concepts/:id/wakeup; DOCUMENTS_REGISTER stays until M5,
- *    ADR-039) MUST be a subset of the actually mounted routes.
+ * 3. The expected mounted set is auto-derived from API_PATHS (single source). M5:
+ *    DOCUMENTS / DOCUMENTS_REGISTER 已移除（POST /api/documents/register 废除、旧
+ *    GET /api/documents 平铺列表由 GET /api/documents/tree 取代），新增 DOCUMENTS_TREE
+ *    与 SETTINGS / SETTINGS_IGNORE_PATHS / SETTINGS_WATCHER 期望项——期望集随 API_PATHS
+ *    自动推导，本测试逻辑不变；Agent-Server 完成路由迁移（删 register/平铺列表挂载、
+ *    挂载新 tree 与 settings 路由）后转绿。
  */
 
 function collectRouteFiles(dir: string): string[] {

@@ -274,17 +274,33 @@ describe("SPEC shell, graph and toast-era notification contracts", () => {
     expect(html).not.toContain("·");
   });
 
-  it("AppTopBar omits redundant library Tag when libraryName === cheeses and keeps the global search trigger", () => {
-    const sameNameBar = renderToStatic(
+  it("AppTopBar omits redundant library Tag when libraryName === cheeses, keeps the global search trigger, and replaces manual scan/rebuild buttons with the sync capsule", () => {
+    const client = createStaticQueryClient();
+    client.setQueryData(queryKeys.systemStatus, {
+      library_name: "cheeses",
+      ontology_version: 1,
+      last_synced_at: "2026-12-03T09:30:00Z",
+      watcher_enabled: true,
+      git_available: false,
+      counts: {
+        docs: 3,
+        drifted_docs: 0,
+        concepts: 2,
+        pending_concepts: 0,
+        invalid_concepts: 0,
+        relations: 1,
+      },
+      recent_sync_events: [],
+      load_error: null,
+    });
+
+    const sameNameBar = renderWithQueryClient(
+      client,
       <AppTopBar
         libraryName="cheeses"
         breadcrumbs={[{ label: "文档库" }, { label: "kafka.md" }]}
         onBrandClick={() => undefined}
         onOpenGlobalSearch={() => undefined}
-        onScanLibrary={() => undefined}
-        onRebuildIndex={() => undefined}
-        isScanning={false}
-        isRebuilding={false}
         themeMode="system"
         resolvedDark={false}
         onToggleTheme={() => undefined}
@@ -293,9 +309,13 @@ describe("SPEC shell, graph and toast-era notification contracts", () => {
     expect(sameNameBar.match(/cheeses/g)?.length).toBe(1);
     expect(sameNameBar).toContain('data-testid="global-search-trigger"');
     expect(sameNameBar).toContain("搜索概念、属性、文档…");
-    expect(sameNameBar).toContain('data-testid="action-scan-library"');
-    expect(sameNameBar).toContain('data-testid="action-rebuild-index"');
     expect(sameNameBar).toContain('data-testid="action-toggle-theme"');
     expect(sameNameBar).not.toContain("·");
+
+    // 剧本 8 ③：手动扫描/重建按钮撤除，顶栏出现自动同步胶囊触发器
+    expect(sameNameBar).not.toContain('data-testid="action-scan-library"');
+    expect(sameNameBar).not.toContain('data-testid="action-rebuild-index"');
+    expect(sameNameBar).toContain('data-testid="sync-capsule-trigger"');
+    expect(sameNameBar).toContain("自动同步中");
   });
 });

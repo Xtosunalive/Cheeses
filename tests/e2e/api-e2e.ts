@@ -17,6 +17,7 @@ import { runGoldenScenarios34 } from "./api-sections/golden-scenarios-3-4.js";
 import { runM4IndexSelfHealSuite } from "./api-sections/m4-index-selfheal.js";
 import { runM4SearchSuite } from "./api-sections/m4-search.js";
 import { runM4WakeupSuite } from "./api-sections/m4-wakeup.js";
+import { runM5SyncBlacklistSuite } from "./api-sections/m5-sync-blacklist.js";
 import {
   runIncrementalContractSuite,
   runSecurityBoundarySuite,
@@ -25,6 +26,7 @@ import {
   type IsolatedServerHandle,
   SAMPLE_NOTES,
   createIsolatedVault,
+  patchWatcherViaApi,
   runServerExpectExit,
   startIsolatedServer,
 } from "./fixtures.js";
@@ -100,7 +102,7 @@ export async function runApiE2E(): Promise<{
     }
   };
 
-  console.log("=== cheeses 0.2 M4 Red-Team API E2E Suite ===");
+  console.log("=== cheeses 0.2 M4+M5 Red-Team API E2E Suite ===");
 
   await runBootFailClosedCase(runCase);
 
@@ -119,9 +121,14 @@ export async function runApiE2E(): Promise<{
     const preScanSnapshots = snapshotVaultFiles(vault.dir, Object.keys(SAMPLE_NOTES));
 
     server = await startIsolatedServer({ vaultDir: vault.dir });
+    // 剧本 1–5 / 红队段按「显式改盘 + 手动校准」的确定性顺序推进，M5 起服务端默认开启
+    // 实时监听会与本序列竞态（如删文先被 watcher 清退导致 auto_removed_docs 断言落空），
+    // 因此主金库显式关闭监听；watcher 语义由 M5 独立隔离金库专项覆盖。
+    await patchWatcherViaApi(server.baseUrl, vault, false);
     const api = new ApiClient(server.baseUrl, vault);
     const ctx: GoldenContext = {
       api,
+      baseUrl: server.baseUrl,
       vault,
       state: createGoldenScenarioState(),
       preScanSnapshots,
@@ -144,6 +151,12 @@ export async function runApiE2E(): Promise<{
   await runM4SearchSuite(runCase);
   await runM4WakeupSuite(runCase);
   await runM4IndexSelfHealSuite(runCase);
+
+  // -------------------------------------------------------------------------
+  // M5新增段（剧本 8 / GitHub #8）：实时同步、目录黑名单、tree 矩阵、watcher 开关、
+  // 手动校准与重建兜底（各自独立隔离库，默认监听开启）
+  // -------------------------------------------------------------------------
+  await runM5SyncBlacklistSuite(runCase);
 
   const passed = results.filter((r) => r.passed).length;
   const failed = results.length - passed;

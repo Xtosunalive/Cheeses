@@ -7,7 +7,7 @@ import {
   ConceptWakeupResponseSchema,
   ConceptWriteResponseSchema,
   DocumentDetailResponseSchema,
-  ListDocumentsResponseSchema,
+  DocumentsTreeResponseSchema,
   ScanLibraryResponseSchema,
   apiPathHelpers,
   normalizeTerm,
@@ -85,8 +85,8 @@ describe("SPEC wakeup.test.ts (GET /api/concepts/:id/wakeup FTS5 反向唤醒，
     expect(suggestionB.excerpt).toContain("别名甲");
 
     // 2. Adopt doc B via PATCH append_evidence (人工确认收录，绝不改原文)
-    const docs = ListDocumentsResponseSchema.parse(
-      (await jsonRequest(app, "GET", API_PATHS.DOCUMENTS)).json,
+    const docs = DocumentsTreeResponseSchema.parse(
+      (await jsonRequest(app, "GET", API_PATHS.DOCUMENTS_TREE)).json,
     );
     const docBListItem = docs.items.find((item) => item.relative_path === "notes/doc-b.md");
     expect(docBListItem).toBeDefined();

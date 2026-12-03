@@ -6,7 +6,6 @@ import {
   ConceptWriteResponseSchema,
   GraphResponseSchema,
   ListConceptsResponseSchema,
-  ListDocumentsResponseSchema,
   PendingConceptDetailResponseSchema,
   RejectConceptResponseSchema,
   ScanLibraryResponseSchema,
@@ -20,10 +19,10 @@ import {
   assertCheesesIndexOnly,
   assertNoByteIdenticalNoteCopies,
 } from "../api-e2e-context.js";
-import { sha256File } from "../fixtures.js";
+import { getDocumentsTreeViaApi, sha256File } from "../fixtures.js";
 
 export async function runGoldenScenario1(runCase: CaseRunner, ctx: GoldenContext): Promise<void> {
-  const { api, vault, state, preScanSnapshots } = ctx;
+  const { api, baseUrl, vault, state, preScanSnapshots } = ctx;
 
   await runCase(
     "剧本 1: 扫盘目录隔离、原文零变动、AST 跳过代码块、知识粒度 422、确认落盘、驳回与图谱直显要点",
@@ -38,8 +37,8 @@ export async function runGoldenScenario1(runCase: CaseRunner, ctx: GoldenContext
       assert.equal(scan1.auto_removed_docs.length, 0);
       assert.equal(scan1.invalid_concepts.length, 0);
 
-      // Verify documents list excludes concepts/, ontology/, .obsidian/, .git/, and non-.md (AC-R1-01, EC-05)
-      const docs = await api.expectSuccess("GET", API_PATHS.DOCUMENTS, ListDocumentsResponseSchema);
+      // Verify documents tree excludes concepts/, ontology/, .obsidian/, .git/, and non-.md (AC-R1-01, EC-05)
+      const docs = await getDocumentsTreeViaApi(baseUrl, vault);
       assert.equal(docs.total, 3);
       assert.equal(docs.drifted_count, 0);
       const docPaths = docs.items.map((d) => d.relative_path).sort();
@@ -61,11 +60,7 @@ export async function runGoldenScenario1(runCase: CaseRunner, ctx: GoldenContext
       );
       assert.equal(scan2.scanned_docs, 3);
       assert.equal(scan2.drifted_count, 0);
-      const docsAfterRescan = await api.expectSuccess(
-        "GET",
-        API_PATHS.DOCUMENTS,
-        ListDocumentsResponseSchema,
-      );
+      const docsAfterRescan = await getDocumentsTreeViaApi(baseUrl, vault);
       assert.equal(docsAfterRescan.total, 3);
       assert.equal(
         docsAfterRescan.items.find((d) => d.relative_path === "notes/kafka.md")?.id,

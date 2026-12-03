@@ -20,11 +20,14 @@ import {
 } from "./scanner.js";
 
 /**
- * Full library scan kernel (`POST /api/library/scan`):
+ * Full library scan kernel (`POST /api/library/scan` + watcher/boot/blacklist 自动同步内核):
  * 1) Reloads all truth files & concepts (including `invalid`), cascade-cleaning dangling relations via Command
- * 2) Evicts missing documents from `ontology/sources.yaml` via Command
- * 3) Scans all non-product `.md` files (reusing `upsertSingleSourceDocument`), skipping non-md & >10MB
- * 4) Refreshes AST wikilink discovery for all active documents (filtering `decisions.yaml`)
+ * 2) Evicts missing documents from `ontology/sources.yaml` via Command (ADR-039：黑名单原地
+ *    冻结文档文件仍在盘，绝不进入 missing 集合，sources.yaml 条目与 acknowledged_hash 冻结保留)
+ * 3) Scans all non-product & non-blacklisted `.md` files, skipping non-md & >10MB；同哈希
+ *    改名/移动（含移入黑名单目录）保 UUID——移入黑名单的条目按新路径冻结重挂
+ * 4) Refreshes AST wikilink discovery for all active documents (filtering `decisions.yaml`,
+ *    黑名单文档整份跳过——不产 wikilinks / pending)
  *
  * Executes end-to-end inside `CommandService.runExclusive(...)` serial queue so scans never
  * interleave with concept/relation writes or concurrent scans, and commits all source changes
@@ -154,7 +157,11 @@ export async function scanLibraryCore(
       throw new CheesesError(422, "VALIDATION_ERROR", rebuildResult.load_error);
     }
 
-    const { eligibleRelPaths } = walkEligibleSourceFiles(libraryRealDir);
+    const ignorePaths = store.getOntology().ignore_paths;
+    const { eligibleRelPaths, blacklistedRelPaths, skipped } = walkEligibleSourceFiles(
+      libraryRealDir,
+      ignorePaths,
+    );
     const handledRelPaths = new Set<string>();
     const autoMovedDocs: AutoMovedDocument[] = [];
     const batchUpserts: SourceDocumentBatchUpsert[] = [];
@@ -168,22 +175,29 @@ export async function scanLibraryCore(
         ? sourcesLoaded.file.documents.filter((entry) => missingIdSet.has(entry.id))
         : [];
 
+      // ADR-039：同哈希移动候选同时覆盖「未登记的普通文件」与「位于黑名单目录下的文件」
+      // （后者已登记条目冻结在 sources.yaml，此处仅用于把移入黑名单的条目按新路径冻结重挂，
+      // 保持 UUID 与 acknowledged_hash 不丢，绝不误清退）。
       const unregisteredDiskFiles: Array<{
         readonly relPath: string;
         readonly rawMarkdown: string;
         readonly contentHash: string;
       }> = [];
-      for (const relPath of eligibleRelPaths) {
+      for (const relPath of [...eligibleRelPaths, ...blacklistedRelPaths]) {
         if (store.getDocumentByRelPath(relPath)) {
           continue;
         }
-        const absPath = assertPathInSandbox(libraryRealDir, relPath);
-        const rawMarkdown = fs.readFileSync(absPath, "utf8");
-        unregisteredDiskFiles.push({
-          relPath,
-          rawMarkdown,
-          contentHash: sha256Hex(rawMarkdown),
-        });
+        try {
+          const absPath = assertPathInSandbox(libraryRealDir, relPath);
+          const rawMarkdown = fs.readFileSync(absPath, "utf8");
+          unregisteredDiskFiles.push({
+            relPath,
+            rawMarkdown,
+            contentHash: sha256Hex(rawMarkdown),
+          });
+        } catch {
+          // 防御性跳过越界符号链接或并发消失的候选文件，避免单文件异常阻断整库扫描。
+        }
       }
 
       const moved = detectMovedDocuments(
@@ -266,7 +280,10 @@ export async function scanLibraryCore(
     store.setLastScannedAt(scanNow);
 
     const activeDocs = store.listDocuments();
-    const driftedCount = activeDocs.filter((d) => d.document.status === "drifted").length;
+    // 拉黑冻结期不参与计数（ADR-039 三维正交）：drifted_count 只统计未拉黑文档。
+    const driftedCount = activeDocs.filter(
+      (d) => !d.document.excluded_by_blacklist && d.document.status === "drifted",
+    ).length;
 
     const invalidConcepts: InvalidConceptSummary[] = [];
     for (const rec of store.conceptsById.values()) {
@@ -280,6 +297,17 @@ export async function scanLibraryCore(
       }
     }
     invalidConcepts.sort((a, b) => a.note_path.localeCompare(b.note_path));
+
+    // EC-05「超 10 MB 跳过并记日志」：扫描末尾对跳过清单汇总一条紧凑 stderr 日志
+    //（不改变任何 API 响应形状；零跳过时静默，避免每轮同步刷屏）。
+    if (skipped.length > 0) {
+      const tooLarge = skipped.filter((item) => item.reason === "too_large").length;
+      const blacklisted = skipped.filter((item) => item.reason === "blacklisted").length;
+      const others = skipped.length - tooLarge - blacklisted;
+      process.stderr.write(
+        `[cheeses] 本次扫描跳过 ${skipped.length} 个文件（超大 ${tooLarge}、黑名单 ${blacklisted}、其他 ${others}）\n`,
+      );
+    }
 
     return {
       scanned_docs: scannedRelPathSet.size,

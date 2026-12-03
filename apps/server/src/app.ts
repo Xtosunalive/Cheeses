@@ -14,7 +14,7 @@ import { SqliteFtsReadModelStore } from "./core/sqlite-store.js";
 // Composition root ONLY consumes domains through their index.ts facades
 // (ARCHITECTURE §3.2: every domain exposes its public surface via the barrel alone).
 import { type DiscovererPort, RemarkWikilinkDiscoverer } from "./domains/discovery/index.js";
-import { DocumentService } from "./domains/documents/index.js";
+import { DocumentService, LibraryWatcher } from "./domains/documents/index.js";
 import { OntologyService } from "./domains/ontology/index.js";
 import { SearchService } from "./domains/search/index.js";
 import { SystemService } from "./domains/system/index.js";
@@ -24,12 +24,15 @@ import { createGraphRoutes } from "./routes/graph.js";
 import type { AppEnv } from "./routes/helpers.js";
 import { createRelationRoutes } from "./routes/relations.js";
 import { createSearchRoutes } from "./routes/search.js";
+import { createSettingsRoutes } from "./routes/settings.js";
 import { createSystemRoutes } from "./routes/system.js";
 
 export interface CreateAppOptions {
   readonly libraryRealDir: string;
   readonly store?: ReadModelStore;
   readonly discoverer?: DiscovererPort;
+  /** 初始实时监听偏好（来自 `.cheeses/local-mounts.yaml`，默认 true；start 由组合根在 boot 同步后调用）。 */
+  readonly watcherEnabled?: boolean;
 }
 
 export interface ServerServices {
@@ -40,6 +43,7 @@ export interface ServerServices {
   readonly ontology: OntologyService;
   readonly system: SystemService;
   readonly search: SearchService;
+  readonly watcher: LibraryWatcher;
 }
 
 function formatZodIssues(err: ZodError): ErrorDetail[] {
@@ -92,8 +96,9 @@ function buildHonoApp(services: ServerServices) {
   });
 
   base.notFound((c) => {
+    // 反红线：不回显客户端可控的请求路径（仅描述性文案，状态码/错误码不变）。
     return c.json(
-      createErrorEnvelope("NOT_FOUND", `未找到接口路由：${c.req.method} ${c.req.path}`),
+      createErrorEnvelope("NOT_FOUND", "未找到接口路由，请检查请求方法与路径是否正确。"),
       404,
     );
   });
@@ -102,6 +107,7 @@ function buildHonoApp(services: ServerServices) {
   const app = base
     .route("/", createSystemRoutes(services.system, services.documents))
     .route("/", createDocumentRoutes(services.documents))
+    .route("/", createSettingsRoutes(services.ontology, services.documents, services.watcher))
     .route("/", createConceptRoutes(services.ontology, services.search))
     .route("/", createRelationRoutes(services.ontology))
     .route("/", createGraphRoutes(services.ontology))
@@ -117,7 +123,20 @@ export function createApp(options: CreateAppOptions) {
   const discoverer = options.discoverer ?? new RemarkWikilinkDiscoverer();
   const documents = new DocumentService(libraryRealDir, store, command, discoverer);
   const ontology = new OntologyService(store, command);
-  const system = new SystemService(store, command, documents);
+  const watcher = new LibraryWatcher({
+    libraryRealDir,
+    command,
+    getIgnorePaths: () => store.getOntology().ignore_paths,
+    runSync: (trigger) => documents.runSyncedScan(trigger),
+    enabled: options.watcherEnabled ?? true,
+  });
+  documents.setWatcherControl(watcher);
+  const system = new SystemService(store, command, documents, () => watcher.isEnabled());
+  if (store instanceof SqliteFtsReadModelStore) {
+    store.setSelfHealHandler(async () => {
+      await system.runSyncedRebuild();
+    });
+  }
   const search = new SearchService(store);
 
   const services: ServerServices = {
@@ -128,6 +147,7 @@ export function createApp(options: CreateAppOptions) {
     ontology,
     system,
     search,
+    watcher,
   };
 
   const app = buildHonoApp(services);

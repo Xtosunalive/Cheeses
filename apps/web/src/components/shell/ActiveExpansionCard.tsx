@@ -82,10 +82,10 @@ export function ActiveExpansionCard({
         size="small"
         title={
           <div className="min-w-0 py-0.5">
-            <div className="t-12 font-normal" style={{ color: token.colorTextTertiary }}>
+            <div style={{ color: token.colorTextTertiary }}>
               {target.kind === "node" ? "概念详情" : "显式关系"}
             </div>
-            <div className="t-14 truncate font-semibold" style={{ color: token.colorText }}>
+            <div className="truncate font-semibold" style={{ color: token.colorText }}>
               {target.kind === "node" ? target.node.name : target.edge.relation_display_name}
             </div>
           </div>
@@ -112,7 +112,7 @@ export function ActiveExpansionCard({
             {target.node.aliases.length > 0 || target.node.tags.length > 0 ? (
               <div className="space-y-1.5">
                 {target.node.aliases.length > 0 ? (
-                  <div className="t-12" style={{ color: token.colorTextTertiary }}>
+                  <div style={{ color: token.colorTextTertiary }}>
                     别名：{target.node.aliases.join("、")}
                   </div>
                 ) : null}
@@ -129,11 +129,9 @@ export function ActiveExpansionCard({
             ) : null}
 
             <div className="space-y-1">
-              <div className="t-12 font-medium" style={{ color: token.colorTextTertiary }}>
-                简介
-              </div>
+              <div style={{ color: token.colorTextTertiary }}>简介</div>
               <p
-                className="t-14 m-0"
+                className="m-0"
                 style={{ color: token.colorText }}
                 data-testid="expansion-node-summary"
               >
@@ -142,14 +140,12 @@ export function ActiveExpansionCard({
             </div>
 
             <div className="space-y-1.5">
-              <div className="t-12 font-medium" style={{ color: token.colorTextTertiary }}>
-                核心要点
-              </div>
+              <div style={{ color: token.colorTextTertiary }}>核心要点</div>
               <ul className="m-0 list-none space-y-1.5 pl-0" data-testid="expansion-node-keypoints">
                 {target.node.key_points.slice(0, 3).map((point, index) => (
                   <li
                     key={`${target.node.id}-kp-${index}`}
-                    className="t-14 flex items-start gap-2"
+                    className="flex items-start gap-2"
                     style={{ color: token.colorTextSecondary }}
                   >
                     <span
@@ -170,7 +166,7 @@ export function ActiveExpansionCard({
               >
                 <div className="flex items-center justify-between gap-2">
                   <span
-                    className="t-12 font-medium tabular-nums"
+                    className="font-medium tabular-nums"
                     style={{ color: token.colorTextTertiary }}
                   >
                     属性（{propertyEntries.length}）
@@ -185,14 +181,14 @@ export function ActiveExpansionCard({
                       {propertiesExpanded ? (
                         <span className="inline-flex items-center gap-1">
                           <span>收起</span>
-                          <UpOutlined className="text-[10px]" aria-hidden="true" />
+                          <UpOutlined aria-hidden="true" />
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1">
                           <span>
                             展开其余 {propertyEntries.length - DEFAULT_VISIBLE_PROPERTIES} 项
                           </span>
-                          <DownOutlined className="text-[10px]" aria-hidden="true" />
+                          <DownOutlined aria-hidden="true" />
                         </span>
                       )}
                     </Button>
@@ -202,7 +198,7 @@ export function ActiveExpansionCard({
                   {visiblePropertyEntries.map(([key, value], index) => (
                     <div
                       key={key}
-                      className="t-12 flex items-baseline justify-between gap-3 px-2.5 py-1.5"
+                      className="flex items-baseline justify-between gap-3 px-2.5 py-1.5"
                       style={
                         index > 0
                           ? { borderTop: `1px solid ${token.colorBorderSecondary}` }
@@ -235,7 +231,7 @@ export function ActiveExpansionCard({
                   <button
                     type="button"
                     onClick={() => onOpenDocument(target.node.first_evidence!.document_id)}
-                    className="t-12 flex w-full cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left hover:underline"
+                    className="flex w-full cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left hover:underline"
                     style={{ color: token.colorTextSecondary }}
                     data-testid="expansion-open-source-doc"
                   >
@@ -253,7 +249,7 @@ export function ActiveExpansionCard({
                   </button>
                 ) : (
                   <div
-                    className="t-12 flex items-center gap-1.5"
+                    className="flex items-center gap-1.5"
                     style={{ color: token.colorTextTertiary }}
                   >
                     <FileTextOutlined className="shrink-0" />
@@ -300,12 +296,12 @@ export function ActiveExpansionCard({
           </div>
         ) : (
           <div className="space-y-3">
-            <div className="t-14 flex flex-wrap items-center gap-1.5 px-2.5 py-2" style={tileStyle}>
+            <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-2" style={tileStyle}>
               <span className="font-medium" style={{ color: token.colorText }}>
                 {target.sourceName}
               </span>
               <ArrowRightOutlined
-                className="text-[11px] shrink-0"
+                className="shrink-0"
                 style={{ color: token.colorTextTertiary }}
                 aria-hidden="true"
               />
@@ -313,7 +309,7 @@ export function ActiveExpansionCard({
                 {target.edge.relation_display_name}
               </Tag>
               <ArrowRightOutlined
-                className="text-[11px] shrink-0"
+                className="shrink-0"
                 style={{ color: token.colorTextTertiary }}
                 aria-hidden="true"
               />
@@ -323,11 +319,9 @@ export function ActiveExpansionCard({
             </div>
 
             <div className="space-y-1">
-              <div className="t-12 font-medium" style={{ color: token.colorTextTertiary }}>
-                成立依据
-              </div>
+              <div style={{ color: token.colorTextTertiary }}>成立依据</div>
               <p
-                className="t-14 m-0"
+                className="m-0"
                 style={{ color: token.colorText }}
                 data-testid="expansion-edge-rationale"
               >

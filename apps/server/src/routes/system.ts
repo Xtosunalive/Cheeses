@@ -11,11 +11,12 @@ export function createSystemRoutes(system: SystemService, documents: DocumentSer
       return c.json(status, 200);
     })
     .post(API_PATHS.LIBRARY_SCAN, async (c) => {
-      const result = await documents.scanLibrary();
+      // M5：顶栏「立即校准」手动触发走统一同步入口（sync_logs 记 manual_calibrate 流水）。
+      const result = await documents.runSyncedScan("manual_calibrate");
       return c.json(result, 200);
     })
     .post(API_PATHS.LIBRARY_REBUILD_INDEX, async (c) => {
-      const result = await system.rebuildIndex();
+      const result = await system.runSyncedRebuild();
       return c.json(result, 200);
     });
 }

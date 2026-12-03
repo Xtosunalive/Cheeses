@@ -252,7 +252,7 @@ export function CertifiedConceptDetail({
     return (
       <div className="flex h-full items-center justify-center p-6">
         <Card className="max-w-[420px] text-center">
-          <p className="t-14 mb-3" style={{ color: token.colorText }}>
+          <p className="mb-3" style={{ color: token.colorText }}>
             未找到该概念，可能已在本地目录中被移除。
           </p>
           <Button size="small" onClick={onBackToOrigin}>

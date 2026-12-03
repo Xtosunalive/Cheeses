@@ -43,8 +43,11 @@ vi.mock("@/lib/api-client", () => ({
     getDocumentDetail: vi.fn(),
     createRelation: vi.fn(),
     deleteRelation: vi.fn(),
-    listDocuments: vi.fn(),
-    getDocumentTree: vi.fn(),
+    getDocumentsTree: vi.fn(),
+    getSettings: vi.fn(),
+    addIgnorePath: vi.fn(),
+    removeIgnorePath: vi.fn(),
+    updateWatcherEnabled: vi.fn(),
   },
 }));
 

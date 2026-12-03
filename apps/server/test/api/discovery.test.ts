@@ -20,6 +20,9 @@ function makeDoc(id: string, relativePath: string, content: string): SourceDocum
     content_hash: hash,
     acknowledged_hash: hash,
     status: "synced",
+    source_root: "default",
+    mount_status: "mounted",
+    excluded_by_blacklist: false,
     ingested_at: now,
     acknowledged_at: now,
   };

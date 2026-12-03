@@ -15,6 +15,7 @@ import type {
   SearchQuery,
   SearchResponse,
   SourceDocument,
+  SyncLogEntry,
   WikilinkOccurrence,
 } from "@cheeses/shared";
 
@@ -37,6 +38,9 @@ export type RuntimeRelation = Relation;
 export interface ReadModelMeta {
   libraryDirName: string;
   currentOntologyVersion: number;
+  /** 最后一次同步（校准/监听同步/重建镜像）完成时间；system/status 的 `last_synced_at` 真身。 */
+  lastSyncedAt: string | null;
+  /** 内部扫盘时间戳（保留供 domains 内部使用；对外接口一律改用 lastSyncedAt）。 */
   lastScannedAt: string | null;
   loadError: string | null;
 }
@@ -79,7 +83,17 @@ export interface ReadModelStore {
 
   setOntologyVersion(version: number): void;
   setLastScannedAt(iso: string): void;
+  /** M5：同步胶囊语义的「最后同步时间」落库（schema_meta.last_synced_at）+ 内存镜像。 */
+  setLastSyncedAt(iso: string): void;
   setLoadError(message: string | null): void;
+
+  /**
+   * M5 同步流水（契约 06 §五.7 sync_logs）：追加一条同步记录（自动修剪只保留最新
+   * 200 条），返回含自增 id 的完整流水条目。
+   */
+  appendSyncLog(entry: Omit<SyncLogEntry, "id">): SyncLogEntry;
+  /** 按 started_at DESC 返回最近同步流水（默认 20 条）。 */
+  listRecentSyncLogs(limit?: number): SyncLogEntry[];
 
   listConcepts(filter?: {
     status?: ConceptStatusFilter;

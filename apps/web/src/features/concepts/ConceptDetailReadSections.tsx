@@ -15,11 +15,11 @@ export function SummaryBox({ summary }: { summary: string }) {
   return (
     <Card size="small" title="简介">
       {summary.trim() ? (
-        <p className="t-14 m-0 px-1" style={{ color: token.colorText }}>
+        <p className="m-0 px-1" style={{ color: token.colorText }}>
           {summary}
         </p>
       ) : (
-        <div className="t-12 px-3 py-2.5" style={{ ...tileStyle, color: token.colorTextTertiary }}>
+        <div className="px-3 py-2.5" style={{ ...tileStyle, color: token.colorTextTertiary }}>
           暂无简介
         </div>
       )}
@@ -36,13 +36,13 @@ export function KeyPointsBox({ keyPoints }: { keyPoints: string[] }) {
       size="small"
       title="核心要点"
       extra={
-        <span className="t-12 tabular-nums" style={{ color: token.colorTextTertiary }}>
+        <span className="tabular-nums" style={{ color: token.colorTextTertiary }}>
           {keyPoints.length} 条
         </span>
       }
     >
       {keyPoints.length === 0 ? (
-        <div className="t-12 px-3 py-2.5" style={{ ...tileStyle, color: token.colorTextTertiary }}>
+        <div className="px-3 py-2.5" style={{ ...tileStyle, color: token.colorTextTertiary }}>
           暂无核心要点
         </div>
       ) : (
@@ -50,11 +50,11 @@ export function KeyPointsBox({ keyPoints }: { keyPoints: string[] }) {
           {keyPoints.map((point, index) => (
             <li
               key={`${index}-${point}`}
-              className="t-14 flex list-none items-start gap-2"
+              className="flex list-none items-start gap-2"
               style={{ color: token.colorText }}
             >
               <span
-                className="t-12 mt-0.5 w-5 shrink-0 text-right tabular-nums"
+                className="mt-0.5 w-5 shrink-0 text-right tabular-nums"
                 style={{ color: token.colorTextTertiary }}
                 aria-hidden="true"
               >
@@ -79,7 +79,7 @@ export function PropertyTilesBox({ properties }: { properties: ConceptProperties
   return (
     <Card size="small" title="自由属性">
       {entries.length === 0 ? (
-        <div className="t-12 px-3 py-2.5" style={{ ...tileStyle, color: token.colorTextTertiary }}>
+        <div className="px-3 py-2.5" style={{ ...tileStyle, color: token.colorTextTertiary }}>
           暂无自由属性
         </div>
       ) : (
@@ -95,10 +95,8 @@ export function PropertyTilesBox({ properties }: { properties: ConceptProperties
               data-testid="read-property-tile"
               data-property-key={key}
             >
-              <div className="t-12" style={keyStyle}>
-                {key}
-              </div>
-              <div className="t-14 mt-1 break-words font-medium" style={valueStyle}>
+              <div style={keyStyle}>{key}</div>
+              <div className="mt-1 break-words font-medium" style={valueStyle}>
                 {String(value)}
               </div>
             </div>

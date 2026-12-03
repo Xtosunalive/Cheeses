@@ -4,7 +4,7 @@ import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { CheckCircleOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, Spin, theme } from "antd";
+import { Alert, Button, Card, Spin, Typography, theme } from "antd";
 import { useEffect, useMemo, useState } from "react";
 import {
   DocumentConceptDrawerHost,
@@ -266,17 +266,17 @@ export function DocumentDetailView({
           ) : null}
 
           <div className="pb-2" style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
-            <h1 className="t-18 m-0 font-semibold" style={{ color: token.colorText }}>
+            <Typography.Title level={4} className="truncate">
               {doc.title}
-            </h1>
+            </Typography.Title>
           </div>
 
           <section className="space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="t-14 m-0 font-semibold" style={{ color: token.colorText }}>
+              <h2 className="m-0 font-semibold" style={{ color: token.colorText }}>
                 原文预览
               </h2>
-              <span className="t-12" style={{ color: token.colorTextTertiary }}>
+              <span style={{ color: token.colorTextTertiary }}>
                 {activeEntry
                   ? `已高亮「${activeEntry.item.name}」（共 ${activeEntry.lines.length} 处）`
                   : "划词新建概念，点击高亮词查看要点"}

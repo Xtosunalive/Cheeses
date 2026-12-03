@@ -81,7 +81,7 @@ export async function deleteRelationImpl(
 ): Promise<DeleteRelationResponse> {
   const existing = kernel.store.getRelationById(id);
   if (!existing) {
-    throw new CheesesError(404, "NOT_FOUND", `未找到关系 "${id}"。`);
+    throw new CheesesError(404, "NOT_FOUND", "未找到对应的关系。");
   }
 
   const nextVersion = kernel.store.getMeta().currentOntologyVersion + 1;

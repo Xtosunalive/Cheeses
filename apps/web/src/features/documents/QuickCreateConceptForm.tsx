@@ -95,7 +95,7 @@ export function QuickCreateConceptForm({
 
   return (
     <div className="space-y-4" data-testid="quick-create-concept-form">
-      <div className="t-12" style={{ color: token.colorTextTertiary }}>
+      <div style={{ color: token.colorTextTertiary }}>
         绑定当前行出处，不修改原始文档；创建后可立即建立关系。
       </div>
 
@@ -110,7 +110,7 @@ export function QuickCreateConceptForm({
           <div className="space-y-1.5">
             <label
               htmlFor="quick-create-name-input"
-              className="t-12 block font-medium"
+              className="block font-medium"
               style={{ color: token.colorTextSecondary }}
             >
               概念名称<span style={{ color: token.colorError }}> *</span>
@@ -124,7 +124,7 @@ export function QuickCreateConceptForm({
             />
             {existingConflictName ? (
               <p
-                className="t-12 m-0"
+                className="m-0"
                 style={{ color: token.colorTextTertiary }}
                 data-testid="quick-create-disambiguation-hint"
               >
@@ -164,7 +164,7 @@ export function QuickCreateConceptForm({
           <span>
             核心要点<span style={{ color: token.colorError }}> *</span>
             <span
-              className="t-12 ml-2 font-normal tabular-nums"
+              className="ml-2 font-normal tabular-nums"
               style={{ color: token.colorTextTertiary }}
             >
               （1–5 条）
@@ -196,7 +196,7 @@ export function QuickCreateConceptForm({
         title={
           <span>
             自由属性
-            <span className="t-12 ml-2 font-normal" style={{ color: token.colorTextTertiary }}>
+            <span className="ml-2 font-normal" style={{ color: token.colorTextTertiary }}>
               （选填，属性名唯一）
             </span>
           </span>
@@ -228,19 +228,15 @@ export function QuickCreateConceptForm({
       <Card
         size="small"
         title="自动绑定出处"
-        extra={
-          <span className="t-12" style={{ color: token.colorTextTertiary }}>
-            只读溯源，不改原文
-          </span>
-        }
+        extra={<span style={{ color: token.colorTextTertiary }}>只读溯源，不改原文</span>}
       >
         <div className="space-y-1.5 p-3" style={tileStyle}>
-          <div className="t-12 flex items-center gap-2" style={{ color: token.colorTextSecondary }}>
+          <div className="flex items-center gap-2" style={{ color: token.colorTextSecondary }}>
             <FileTextOutlined style={{ color: token.colorTextTertiary }} />
             <span>{relativePath}</span>
             <span style={{ color: token.colorTextTertiary }}>{formatLocatorLabel(locator)}</span>
           </div>
-          <p className="t-14 m-0" style={{ color: token.colorText }}>
+          <p className="m-0" style={{ color: token.colorText }}>
             {excerpt}
           </p>
         </div>

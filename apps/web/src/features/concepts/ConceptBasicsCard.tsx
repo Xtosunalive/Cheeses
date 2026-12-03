@@ -49,7 +49,7 @@ export function ConceptBasicsCard({
     <Card size="small" title="基本信息与简介">
       <div className="space-y-4">
         <div className="space-y-1.5">
-          <label htmlFor={nameInputId} className="t-12 block font-medium" style={labelStyle}>
+          <label htmlFor={nameInputId} className="block font-medium" style={labelStyle}>
             概念名称
             <RequiredMark />
           </label>

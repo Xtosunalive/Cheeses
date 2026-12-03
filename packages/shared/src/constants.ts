@@ -66,18 +66,25 @@ export const EXCLUDED_SOURCE_TOP_DIRS = [
 ] as const;
 
 /**
- * Single source of truth for all HTTP API paths (0.1 baseline + 0.2 M4 search & wakeup).
+ * Single source of truth for all HTTP API paths (0.1 baseline + 0.2 M4 search/wakeup + M5).
  * Shared by server routes, web client, and E2E tests to prevent route drift.
+ * M5 起（ADR-039）：`POST /api/documents/register` 库内手动登记废除（实时监听取代），
+ * 旧 `GET /api/documents` 平铺列表由 `GET /api/documents/tree` 三层钻取树取代；
+ * 新增 `/api/settings`（总览）、`/api/settings/ignore-paths`（目录黑名单）、
+ * `/api/settings/watcher`（实时监听开关）。
  */
 export const API_PATHS = {
   SYSTEM_STATUS: "/api/system/status",
   LIBRARY_SCAN: "/api/library/scan",
   LIBRARY_REBUILD_INDEX: "/api/library/rebuild-index",
 
-  DOCUMENTS: "/api/documents",
-  DOCUMENTS_REGISTER: "/api/documents/register",
+  DOCUMENTS_TREE: "/api/documents/tree",
   DOCUMENT_BY_ID: "/api/documents/:id",
   DOCUMENT_ACKNOWLEDGE: "/api/documents/:id/acknowledge",
+
+  SETTINGS: "/api/settings",
+  SETTINGS_IGNORE_PATHS: "/api/settings/ignore-paths",
+  SETTINGS_WATCHER: "/api/settings/watcher",
 
   CONCEPTS: "/api/concepts",
   CONCEPT_BY_ID: "/api/concepts/:id",

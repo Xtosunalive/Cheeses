@@ -24,7 +24,7 @@ export function KeyPointsCard({
         <span>
           核心要点
           <RequiredMark />
-          <span className="t-12 ml-2 font-normal tabular-nums" style={mutedStyle}>
+          <span className="ml-2 font-normal tabular-nums" style={mutedStyle}>
             （1–5 条）
           </span>
         </span>
@@ -74,7 +74,7 @@ export function PropertiesCard({
       title={
         <span>
           自由属性
-          <span className="t-12 ml-2 font-normal" style={mutedStyle}>
+          <span className="ml-2 font-normal" style={mutedStyle}>
             （选填，属性名唯一）
           </span>
         </span>

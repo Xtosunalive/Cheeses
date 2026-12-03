@@ -219,3 +219,115 @@ describe("Architecture 0.2 physical modularization red lines (AGENTS §3.4/§3.5
     expect(violations).toEqual([]);
   });
 });
+
+/**
+ * Rule 7 视觉排版守卫（ADR-043 / M5，contract 07 §三.2）：
+ * - a) 清零并彻底删除散写字号类 `.t-12 / .t-13 / .t-14 / .t-16 / .t-18`（含 css 选择器与
+ *      tsx className；覆盖 Rule 6 已有的 t-13/t-16 并扩展至 t-12/t-14/t-18，Rule 6 保留不动）；
+ * - b) 业务组件严禁硬编码 `fontSize:` 与 Tailwind 任意字号 `text-[...px]`，Tailwind 严格
+ *      仅写布局与间距，字阶唯一收口 `antd-theme.ts`；
+ * - 白名单（相对 apps/web/src 后缀匹配）仅放行 `features/graph/GraphCanvas.tsx`（SVG 文字）
+ *      与 `lib/antd-theme.ts`（主题唯一真身）豁免 b)；a) 全查不豁免。
+ * 注：M5 交接期 apps/web 仍存量大违规属预期（Agent-Web 正在清零），本规则上线即红、
+ * 清零后转绿；本测试只拦 apps/web，禁止为转绿而削弱规则或改动白名单外业务文件。
+ */
+describe("Architecture Rule 7 visual typography guard (ADR-043 / M5)", () => {
+  /** Whitelisted files (suffix match, posix, relative to apps/web/src) skip the b) checks only. */
+  const RULE7_FONT_WHITELIST_SUFFIXES = [
+    "features/graph/GraphCanvas.tsx",
+    "lib/antd-theme.ts",
+  ] as const;
+
+  interface Rule7Violation {
+    readonly file: string;
+    readonly line: number;
+    readonly reason: string;
+  }
+
+  function collectWebSourceFiles(): string[] {
+    const results: string[] = [];
+    const walk = (dir: string): void => {
+      if (!fs.existsSync(dir)) return;
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const abs = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(abs);
+        } else if (entry.isFile() && /\.(ts|tsx|css)$/.test(entry.name)) {
+          results.push(abs);
+        }
+      }
+    };
+    walk(WEB_SRC);
+    return results.sort();
+  }
+
+  function scanRule7Violations(): Rule7Violation[] {
+    const violations: Rule7Violation[] = [];
+    const legacyClassPattern = /\bt-1[23468]\b/;
+    const hardcodedFontSizePattern = /fontSize\s*:/;
+    const tailwindArbitraryFontSizePattern = /text-\[\d+(?:\.\d+)?px\]/;
+    for (const file of collectWebSourceFiles()) {
+      const relToWeb = path.relative(WEB_SRC, file).split(path.sep).join("/");
+      const skipFontChecks = RULE7_FONT_WHITELIST_SUFFIXES.some((suffix) =>
+        relToWeb.endsWith(suffix),
+      );
+      const relToRepo = path.relative(REPO_ROOT, file);
+      const lines = fs.readFileSync(file, "utf8").split(/\r?\n/);
+      lines.forEach((line, index) => {
+        const lineNo = index + 1;
+        if (legacyClassPattern.test(line)) {
+          violations.push({
+            file: relToRepo,
+            line: lineNo,
+            reason:
+              "含废弃散写字号类 .t-12/.t-13/.t-14/.t-16/.t-18（应迁原生 Typography + 主题字阶）",
+          });
+        }
+        if (skipFontChecks) {
+          return;
+        }
+        if (hardcodedFontSizePattern.test(line)) {
+          violations.push({
+            file: relToRepo,
+            line: lineNo,
+            reason: "业务组件硬编码 fontSize:（字阶唯一收口 antd-theme.ts，ADR-043）",
+          });
+        }
+        if (tailwindArbitraryFontSizePattern.test(line)) {
+          violations.push({
+            file: relToRepo,
+            line: lineNo,
+            reason: "Tailwind 任意字号 text-[...px]（Tailwind 仅限布局与间距）",
+          });
+        }
+      });
+    }
+    return violations;
+  }
+
+  it("flags every typography violation as 文件:行号 with zero whitelisted-file escapes for legacy classes", () => {
+    const violations = scanRule7Violations();
+    // 交接期必然红：apps/web 清零完成前允许非空，但输出必须是精确的「文件:行号」清单，
+    // 且白名单文件（GraphCanvas.tsx / antd-theme.ts）绝不允许出现 legacy class 违规。
+    for (const violation of violations) {
+      expect(violation.file).toMatch(/\.(ts|tsx|css)$/);
+      expect(violation.line).toBeGreaterThan(0);
+      expect(violation.reason.length).toBeGreaterThan(0);
+      const isWhitelisted = RULE7_FONT_WHITELIST_SUFFIXES.some((suffix) =>
+        violation.file.endsWith(`apps/web/src/${suffix}`),
+      );
+      if (isWhitelisted) {
+        expect(violation.reason).not.toContain("fontSize:");
+        expect(violation.reason).not.toContain("text-[");
+      }
+    }
+  });
+
+  it("keeps the M5 clearance gate red until Agent-Web zeroes all violations", () => {
+    // M5 收口断言：清零完成后此断言转绿（违规清单必须为空）。
+    // 交接期按 ADR-043 预期红——并行 Agent-Web 正在清零 .t-1x / fontSize: / text-[..px]。
+    const violations = scanRule7Violations();
+    const rendered = violations.map((v) => `${v.file}:${v.line} ${v.reason}`);
+    expect(rendered).toEqual([]);
+  });
+});

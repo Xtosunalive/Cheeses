@@ -22,7 +22,7 @@ export function SidePanel({ title, widthClass = "w-[268px]", children }: SidePan
       data-testid="side-panel"
     >
       <div className="flex h-9 shrink-0 items-center px-1 pb-1.5">
-        <h2 className="t-14 m-0 font-semibold" style={{ color: token.colorText }}>
+        <h2 className="m-0 font-semibold" style={{ color: token.colorText }}>
           {title}
         </h2>
       </div>
@@ -53,7 +53,7 @@ export function SidePanelSection({
       {title || extra ? (
         <div className="flex items-center justify-between gap-2">
           {title ? (
-            <h3 className="t-12 m-0 font-medium" style={{ color: token.colorTextTertiary }}>
+            <h3 className="m-0 font-medium" style={{ color: token.colorTextTertiary }}>
               {title}
             </h3>
           ) : null}

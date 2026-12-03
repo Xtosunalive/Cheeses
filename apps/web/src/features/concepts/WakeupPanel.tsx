@@ -80,13 +80,13 @@ export function WakeupPanel({ conceptId, detail, onConflict }: WakeupPanelProps)
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div
-            className="t-12 flex min-w-0 flex-wrap items-center gap-2"
+            className="flex min-w-0 flex-wrap items-center gap-2"
             style={{ color: token.colorTextSecondary }}
           >
-            <span className="t-12 truncate font-medium" style={{ color: token.colorText }}>
+            <span className="truncate font-medium" style={{ color: token.colorText }}>
               {suggestion.title || suggestion.relative_path}
             </span>
-            <span className="t-12 truncate">{suggestion.relative_path}</span>
+            <span className="truncate">{suggestion.relative_path}</span>
             <Tag color="processing" style={{ marginInlineEnd: 0 }}>
               {formatLocatorLabel(suggestion.locator)}
             </Tag>
@@ -103,7 +103,7 @@ export function WakeupPanel({ conceptId, detail, onConflict }: WakeupPanelProps)
             收录此出处
           </Button>
         </div>
-        <p className="t-14 m-0" style={{ color: token.colorText }}>
+        <p className="m-0" style={{ color: token.colorText }}>
           {suggestion.excerpt}
         </p>
       </div>
@@ -119,10 +119,7 @@ export function WakeupPanel({ conceptId, detail, onConflict }: WakeupPanelProps)
         {
           key: "wakeup",
           label: (
-            <span
-              className="t-14 inline-flex items-center gap-2"
-              style={{ color: token.colorText }}
-            >
+            <span className="inline-flex items-center gap-2" style={{ color: token.colorText }}>
               <HistoryOutlined aria-hidden="true" style={{ color: token.colorTextTertiary }} />
               发现历史相关文档（FTS5 反向唤醒）
             </span>
@@ -131,7 +128,7 @@ export function WakeupPanel({ conceptId, detail, onConflict }: WakeupPanelProps)
             <Skeleton active paragraph={{ rows: 2 }} title={false} />
           ) : wakeupQuery.isError ? (
             <div
-              className="t-12 px-3 py-2.5"
+              className="px-3 py-2.5"
               style={{ ...tileStyle, color: token.colorTextSecondary }}
               data-testid="wakeup-error"
             >
@@ -139,7 +136,7 @@ export function WakeupPanel({ conceptId, detail, onConflict }: WakeupPanelProps)
             </div>
           ) : suggestions.length === 0 ? (
             <div
-              className="t-12 px-3 py-2.5"
+              className="px-3 py-2.5"
               style={{ ...tileStyle, color: token.colorTextTertiary }}
               data-testid="wakeup-empty"
             >
@@ -147,7 +144,7 @@ export function WakeupPanel({ conceptId, detail, onConflict }: WakeupPanelProps)
             </div>
           ) : (
             <div className="space-y-2">
-              <p className="t-12 m-0" style={{ color: token.colorTextTertiary }}>
+              <p className="m-0" style={{ color: token.colorTextTertiary }}>
                 以下为库内尚未建立关联的历史句段，点「收录此出处」确认后方写入来源证据（原文零改动）
               </p>
               {suggestions.map(renderSuggestion)}

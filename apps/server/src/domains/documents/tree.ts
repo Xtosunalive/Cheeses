@@ -1,19 +1,44 @@
-import type {
-  DocumentListItem,
-  DocumentTreeNode,
-  ListDocumentsQuery,
-  ListDocumentsResponse,
+import {
+  type DocumentListItem,
+  type DocumentTreeNode,
+  type DocumentsTreeQuery,
+  type DocumentsTreeResponse,
+  normalizeTerm,
 } from "@cheeses/shared";
+import { findMatchingIgnorePathPrefix } from "../../core/ignore-paths.js";
 import type { ReadModelStore, RuntimeDocument } from "../../core/read-model.js";
 import type { DiscovererPort } from "../discovery/index.js";
 import { listValidCertifiedConcepts } from "./scanner.js";
 
 /**
- * Read-only document library projections: the `文档源 → 目录 → .md` three-layer tree
- * (contract 07 §2.2) and the per-document summary list with certified/pending counts.
+ * `GET /api/documents/tree` read projection（契约 07 §2.2，M5 ADR-039）：
+ * - `文档源 → 目录 → .md` 三层钻取树保持全库结构（随 `include_blacklisted` 纳入/排除黑名单子树）；
+ * - `items` 同构汇总表承接 `dir_path`（仅该目录直接下层文档）、`drifted_only`、`q` 过滤；
+ * - 默认排除黑名单文档；`include_blacklisted=true` 时纳入并带黑名单标记
+ *   （目录节点 `blacklisted` = 目录前缀命中任一 ignore_path，文件节点按文档投影标记）；
+ * - `total` / `drifted_count` 只统计未拉黑文档（拉黑冻结期不参与计数，AC-R1-05）。
  */
 
-function buildDocumentTree(docs: readonly RuntimeDocument[]): DocumentTreeNode[] {
+function isTrueFlag(
+  value: DocumentsTreeQuery["drifted_only"] | DocumentsTreeQuery["include_blacklisted"],
+): boolean {
+  return value === true || value === "true";
+}
+
+/** Normalizes a `dir_path` query value into clean POSIX form without leading/trailing slashes. */
+function normalizeDirPath(raw: string): string {
+  return raw
+    .replace(/\\/g, "/")
+    .trim()
+    .replace(/^(\.\/)+/, "")
+    .replace(/^\/+/, "")
+    .replace(/\/+$/, "");
+}
+
+function buildDocumentTree(
+  docs: readonly RuntimeDocument[],
+  ignorePaths: readonly { source_root?: string; path_prefix: string }[],
+): DocumentTreeNode[] {
   interface MutableDirNode {
     name: string;
     path: string;
@@ -59,18 +84,26 @@ function buildDocumentTree(docs: readonly RuntimeDocument[]): DocumentTreeNode[]
       kind: "file",
       document_id: doc.id,
       status: doc.status,
+      ...(doc.excluded_by_blacklist ? { blacklisted: true } : {}),
     });
   }
 
   const finalize = (dir: MutableDirNode): DocumentTreeNode[] => {
     const dirNodes: DocumentTreeNode[] = [...dir.dirs.values()]
       .sort((a, b) => a.name.localeCompare(b.name))
-      .map((sub) => ({
-        name: sub.name,
-        path: sub.path,
-        kind: "dir" as const,
-        children: finalize(sub),
-      }));
+      .map((sub) => {
+        // 目录节点黑名单标记：返回实际命中的规则前缀（支持嵌套子目录精准移出，避免 404）。
+        const matchedRulePrefix = findMatchingIgnorePathPrefix(`${sub.path}/x`, ignorePaths);
+        return {
+          name: sub.name,
+          path: sub.path,
+          kind: "dir" as const,
+          ...(matchedRulePrefix
+            ? { blacklisted: true, blacklist_rule_prefix: matchedRulePrefix }
+            : {}),
+          children: finalize(sub),
+        };
+      });
 
     const fileNodes = [...dir.files].sort((a, b) => a.name.localeCompare(b.name));
     return [...dirNodes, ...fileNodes];
@@ -79,18 +112,47 @@ function buildDocumentTree(docs: readonly RuntimeDocument[]): DocumentTreeNode[]
   return finalize(root);
 }
 
-export function listDocumentsProjection(
+export function documentsTreeProjection(
   store: ReadModelStore,
   discoverer: DiscovererPort,
-  query?: ListDocumentsQuery,
-): ListDocumentsResponse {
-  const driftedOnly = query?.drifted_only === true || query?.drifted_only === "true";
-  const allDocs = store.listDocuments();
-  const driftedCount = allDocs.filter((d) => d.document.status === "drifted").length;
+  query?: DocumentsTreeQuery,
+): DocumentsTreeResponse {
+  const driftedOnly = isTrueFlag(query?.drifted_only);
+  const includeBlacklisted = isTrueFlag(query?.include_blacklisted);
+  const dirPath = query?.dir_path ? normalizeDirPath(query.dir_path) : undefined;
+  const qTerm = query?.q ? normalizeTerm(query.q) : "";
 
-  const filteredDocs = store.listDocuments({
-    drifted_only: driftedOnly,
-    q: query?.q,
+  const ignorePaths = store.getOntology().ignore_paths;
+  const allDocs = store.listDocuments();
+
+  // 口径红线（AC-R1-05）：拉黑冻结期文档不参与 total / drifted_count 计数。
+  const activeDocs = allDocs.filter((d) => !d.document.excluded_by_blacklist);
+  const total = activeDocs.length;
+  const driftedCount = activeDocs.filter((d) => d.document.status === "drifted").length;
+
+  const visibleDocs = includeBlacklisted ? allDocs : activeDocs;
+
+  const filteredDocs = visibleDocs.filter((runtimeDoc) => {
+    if (driftedOnly && runtimeDoc.document.status !== "drifted") {
+      return false;
+    }
+    if (dirPath !== undefined) {
+      const lastSlash = runtimeDoc.document.relative_path.lastIndexOf("/");
+      const parentDir =
+        lastSlash === -1 ? "" : runtimeDoc.document.relative_path.slice(0, lastSlash);
+      if (parentDir !== dirPath) {
+        return false;
+      }
+    }
+    if (qTerm) {
+      const hay = normalizeTerm(
+        `${runtimeDoc.document.title} ${runtimeDoc.document.relative_path}`,
+      );
+      if (!hay.includes(qTerm)) {
+        return false;
+      }
+    }
+    return true;
   });
 
   // Build per-document certified concept & pending concept sets
@@ -155,12 +217,14 @@ export function listDocumentsProjection(
     };
   });
 
-  const tree = buildDocumentTree(filteredDocs);
+  // 三层树始终呈现全库导航结构（仅随 include_blacklisted 纳入/排除黑名单子树），
+  // dir_path / drifted_only / q 只作用于右侧同构汇总表 items。
+  const tree = buildDocumentTree(visibleDocs, ignorePaths);
 
   return {
-    items,
     tree,
-    total: allDocs.length,
+    items,
+    total,
     drifted_count: driftedCount,
   };
 }

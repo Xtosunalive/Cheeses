@@ -6,8 +6,8 @@ import type {
   ConceptDetailResponse,
   ConceptStatusFilter,
   DocumentDetailResponse,
+  DocumentsTreeResponse,
   ListConceptsResponse,
-  ListDocumentsResponse,
   SystemStatusResponse,
 } from "@cheeses/shared";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -45,7 +45,11 @@ vi.mock("@/lib/api-client", () => ({
     createRelation: vi.fn(),
     wakeup: vi.fn(),
     search: vi.fn(),
-    listDocuments: vi.fn(),
+    getDocumentsTree: vi.fn(),
+    getSettings: vi.fn(),
+    addIgnorePath: vi.fn(),
+    removeIgnorePath: vi.fn(),
+    updateWatcherEnabled: vi.fn(),
     getDocumentDetail: vi.fn(),
   },
 }));
@@ -53,7 +57,9 @@ vi.mock("@/lib/api-client", () => ({
 const STATUS: SystemStatusResponse = {
   library_name: "demo-vault",
   ontology_version: 1,
-  last_scanned_at: null,
+  last_synced_at: "2026-12-03T09:00:00Z",
+  watcher_enabled: true,
+  git_available: false,
   counts: {
     docs: 2,
     drifted_docs: 0,
@@ -62,6 +68,7 @@ const STATUS: SystemStatusResponse = {
     invalid_concepts: 0,
     relations: 0,
   },
+  recent_sync_events: [],
   load_error: null,
 };
 
@@ -89,9 +96,9 @@ const CERTIFIED_LIST: ListConceptsResponse = {
 
 const DETAIL: ConceptDetailResponse = buildKafkaConceptDetail();
 
-const DOC_LIST: ListDocumentsResponse = {
-  items: [],
+const DOC_TREE: DocumentsTreeResponse = {
   tree: [],
+  items: [],
   total: 0,
   drifted_count: 0,
 };
@@ -129,8 +136,8 @@ describe("SPEC back-to-origin navigation with hash filter memory (AC-R5-04)", ()
     });
     vi.mocked(apiClient.getConceptDetail).mockReset();
     vi.mocked(apiClient.getConceptDetail).mockResolvedValue(DETAIL);
-    vi.mocked(apiClient.listDocuments).mockReset();
-    vi.mocked(apiClient.listDocuments).mockResolvedValue(DOC_LIST);
+    vi.mocked(apiClient.getDocumentsTree).mockReset();
+    vi.mocked(apiClient.getDocumentsTree).mockResolvedValue(DOC_TREE);
     vi.mocked(apiClient.getDocumentDetail).mockReset();
     vi.mocked(apiClient.getDocumentDetail).mockResolvedValue(DOC_DETAIL);
     window.location.hash = "#/concepts";

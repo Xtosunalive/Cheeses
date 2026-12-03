@@ -9,13 +9,12 @@ import {
   CreateRelationResponseSchema,
   DeleteRelationResponseSchema,
   DocumentDetailResponseSchema,
+  DocumentsTreeResponseSchema,
   GraphResponseSchema,
   ListConceptsResponseSchema,
-  ListDocumentsResponseSchema,
   MAX_SOURCE_FILE_BYTES,
   PendingConceptDetailResponseSchema,
   RebuildIndexResponseSchema,
-  RegisterDocumentResponseSchema,
   RejectConceptResponseSchema,
   ScanLibraryResponseSchema,
   SystemStatusResponseSchema,
@@ -85,16 +84,19 @@ describe("HTTP API contract & 5 Golden Scenarios (zero-port app.request)", () =>
     const { app, services } = createApp({ libraryRealDir: vault.realDir });
     await services.system.initializeOnBoot();
 
-    // 1. Initial system status (basename only, never leaks absolute path)
+    // 1. Initial system status (basename only, never leaks absolute path).
+    // M5：boot 自动同步（runSyncedScan("boot")）在 initializeOnBoot 内完成，
+    // 3 篇笔记已在启动时入池，counts.docs 反映纳管文档数（不再为 0）。
     const status0 = await jsonRequest(app, "GET", API_PATHS.SYSTEM_STATUS);
     expect(status0.status).toBe(200);
     const parsedStatus0 = SystemStatusResponseSchema.parse(status0.json);
     expect(parsedStatus0.library_name).toBe(path.basename(vault.realDir));
     expect(parsedStatus0.library_name).not.toContain(path.sep);
     expect(parsedStatus0.load_error).toBeNull();
-    expect(parsedStatus0.counts.docs).toBe(0);
+    expect(parsedStatus0.counts.docs).toBe(3);
+    expect(parsedStatus0.last_synced_at).not.toBeNull();
 
-    // 2. Scenario 1: Scan library
+    // 2. Scenario 1: Manual calibrate scan (顶栏「立即校准」语义)
     const scan1 = await jsonRequest(app, "POST", API_PATHS.LIBRARY_SCAN);
     expect(scan1.status).toBe(200);
     const parsedScan1 = ScanLibraryResponseSchema.parse(scan1.json);
@@ -291,10 +293,10 @@ describe("HTTP API contract & 5 Golden Scenarios (zero-port app.request)", () =>
     const driftedDocsRes = await jsonRequest(
       app,
       "GET",
-      `${API_PATHS.DOCUMENTS}?drifted_only=true`,
+      `${API_PATHS.DOCUMENTS_TREE}?drifted_only=true`,
     );
     expect(driftedDocsRes.status).toBe(200);
-    const driftedDocs = ListDocumentsResponseSchema.parse(driftedDocsRes.json);
+    const driftedDocs = DocumentsTreeResponseSchema.parse(driftedDocsRes.json);
     expect(driftedDocs.items).toHaveLength(1);
     expect(driftedDocs.drifted_count).toBe(1);
     expect(driftedDocs.total).toBe(3);
@@ -525,7 +527,7 @@ describe("HTTP API contract & 5 Golden Scenarios (zero-port app.request)", () =>
     expect(status.counts.invalid_concepts).toBe(1);
   });
 
-  it("enforces POST /api/documents/register sandbox (403), size limit (413), extension (422), missing (404), idempotency, and zero copy", async () => {
+  it("serves GET /api/documents/tree as the register replacement (ADR-039): boot auto-sync ingestion, EC-05 skip semantics, zero-copy, and sandbox-safe projections", async () => {
     const vault = createTempVault();
     const noteContent = "# 单篇导入\n文中提及 [[单篇新词]]。\n";
     writeVaultFile(vault.realDir, "notes/single.md", noteContent);
@@ -541,76 +543,84 @@ describe("HTTP API contract & 5 Golden Scenarios (zero-port app.request)", () =>
     const { app, services } = createApp({ libraryRealDir: vault.realDir });
     await services.system.initializeOnBoot();
 
-    // Register valid file -> 200, discovers 1 pending concept, zero copy
-    const reg1 = await jsonRequest(app, "POST", API_PATHS.DOCUMENTS_REGISTER, {
-      relative_path: "notes/single.md",
-    });
-    expect(reg1.status).toBe(200);
-    const parsedReg1 = RegisterDocumentResponseSchema.parse(reg1.json);
-    expect(parsedReg1.document.relative_path).toBe("notes/single.md");
-    expect(parsedReg1.document.status).toBe("synced");
-    expect(parsedReg1.newly_discovered_pending_count).toBe(1);
+    // Boot auto-sync (replaces the removed manual register): ONLY the eligible note is ingested
+    const tree1 = DocumentsTreeResponseSchema.parse(
+      (await jsonRequest(app, "GET", API_PATHS.DOCUMENTS_TREE)).json,
+    );
+    expect(tree1.items.map((item) => item.relative_path)).toEqual(["notes/single.md"]);
+    expect(tree1.total).toBe(1);
+    expect(tree1.drifted_count).toBe(0);
+    expect(tree1.items[0]?.status).toBe("synced");
+    expect(tree1.items[0]?.pending_count).toBe(1);
     expect(fs.readFileSync(path.join(vault.realDir, "notes/single.md"), "utf8")).toBe(noteContent);
 
-    // Idempotent second register -> same document ID, 0 newly discovered
-    const reg2 = await jsonRequest(app, "POST", API_PATHS.DOCUMENTS_REGISTER, {
-      relative_path: "notes/single.md",
-    });
-    expect(reg2.status).toBe(200);
-    const parsedReg2 = RegisterDocumentResponseSchema.parse(reg2.json);
-    expect(parsedReg2.document.id).toBe(parsedReg1.document.id);
-    expect(parsedReg2.newly_discovered_pending_count).toBe(0);
-
-    // 403 for concepts/, ontology/, hidden dir, traversal, and absolute path
-    for (const forbiddenPath of [
-      "concepts/existing.md",
-      "ontology/sources.yaml",
-      ".hidden/secret.md",
-      "../escape.md",
-      path.join(vault.realDir, "notes/single.md"),
-    ]) {
-      const res = await jsonRequest(app, "POST", API_PATHS.DOCUMENTS_REGISTER, {
-        relative_path: forbiddenPath,
-      });
-      expect(res.status).toBe(403);
-      const env = ApiErrorEnvelopeSchema.parse(res.json);
-      expect(env.error.code).toBe("PATH_FORBIDDEN");
+    // EC-05：树与汇总表绝不出现产物目录 / 隐藏目录 / 超 10MB / 非 .md 路径（沙箱过滤面迁移）
+    const treeJson = JSON.stringify(tree1);
+    expect(treeJson).not.toContain("concepts/existing.md");
+    expect(treeJson).not.toContain("ontology/sources.yaml");
+    expect(treeJson).not.toContain(".hidden");
+    expect(treeJson).not.toContain("notes/huge.md");
+    expect(treeJson).not.toContain("notes/plain.txt");
+    for (const item of tree1.items) {
+      expect(item.relative_path.startsWith("/")).toBe(false);
     }
 
-    // 413 for > 10 MB file
-    const hugeRes = await jsonRequest(app, "POST", API_PATHS.DOCUMENTS_REGISTER, {
-      relative_path: "notes/huge.md",
-    });
-    expect(hugeRes.status).toBe(413);
-    expect(ApiErrorEnvelopeSchema.parse(hugeRes.json).error.code).toBe("PAYLOAD_TOO_LARGE");
+    // AC-R1-02：.cheeses/ 内仅允许派生索引（零 .md 副本、零与原文同字节文件）
+    const cheesesDir = path.join(vault.realDir, ".cheeses");
+    expect(fs.existsSync(cheesesDir)).toBe(true);
+    const cheesesEntries = fs.readdirSync(cheesesDir);
+    const allowedIndexFiles = new Set(["index.sqlite", "index.sqlite-wal", "index.sqlite-shm"]);
+    for (const name of cheesesEntries) {
+      expect(allowedIndexFiles.has(name), `.cheeses/ 内出现非法文件：${name}`).toBe(true);
+    }
+    expect(cheesesEntries.filter((name) => name.toLowerCase().endsWith(".md"))).toEqual([]);
+    const originalBytes = fs.readFileSync(path.join(vault.realDir, "notes/single.md"));
+    for (const name of cheesesEntries) {
+      const derivedBytes = fs.readFileSync(path.join(cheesesDir, name));
+      expect(derivedBytes.equals(originalBytes), `派生文件 ${name} 与原文同字节`).toBe(false);
+    }
 
-    // 422 for non-.md file
-    const txtRes = await jsonRequest(app, "POST", API_PATHS.DOCUMENTS_REGISTER, {
-      relative_path: "notes/plain.txt",
-    });
-    expect(txtRes.status).toBe(422);
-    ApiErrorEnvelopeSchema.parse(txtRes.json);
+    // Drift flow on the tree surface: modify file -> drifted_only filter -> acknowledge -> synced
+    writeVaultFile(
+      vault.realDir,
+      "notes/single.md",
+      `${noteContent}\n新增一行用于触发文档漂移。\n`,
+    );
+    await jsonRequest(app, "POST", API_PATHS.LIBRARY_SCAN);
+    const driftedTree = DocumentsTreeResponseSchema.parse(
+      (await jsonRequest(app, "GET", `${API_PATHS.DOCUMENTS_TREE}?drifted_only=true`)).json,
+    );
+    expect(driftedTree.items).toHaveLength(1);
+    const driftedId = driftedTree.items[0]!.id;
+    expect(driftedTree.items[0]?.status).toBe("drifted");
 
-    // 404 for nonexistent .md file
-    const missingRes = await jsonRequest(app, "POST", API_PATHS.DOCUMENTS_REGISTER, {
-      relative_path: "notes/does-not-exist.md",
-    });
-    expect(missingRes.status).toBe(404);
-    expect(ApiErrorEnvelopeSchema.parse(missingRes.json).error.code).toBe("NOT_FOUND");
+    const ackRes = await jsonRequest(app, "POST", apiPathHelpers.documentAcknowledge(driftedId));
+    expect(ackRes.status).toBe(200);
+    const acked = AcknowledgeDocumentResponseSchema.parse(ackRes.json);
+    expect(acked.document.status).toBe("synced");
 
-    // Scan skips > 10 MB & non-.md & hidden dirs without failing
-    const scanRes = await jsonRequest(app, "POST", API_PATHS.LIBRARY_SCAN);
-    expect(scanRes.status).toBe(200);
-    const scanParsed = ScanLibraryResponseSchema.parse(scanRes.json);
-    expect(scanParsed.scanned_docs).toBe(1);
+    const syncedTree = DocumentsTreeResponseSchema.parse(
+      (await jsonRequest(app, "GET", `${API_PATHS.DOCUMENTS_TREE}?drifted_only=true`)).json,
+    );
+    expect(syncedTree.items).toHaveLength(0);
+    expect(syncedTree.drifted_count).toBe(0);
+
+    // GET /api/documents/:id -> 404 NOT_FOUND envelope for unknown id
+    const missingDocRes = await jsonRequest(
+      app,
+      "GET",
+      apiPathHelpers.documentById("00000000-0000-4000-8000-000000000000"),
+    );
+    expect(missingDocRes.status).toBe(404);
+    expect(ApiErrorEnvelopeSchema.parse(missingDocRes.json).error.code).toBe("NOT_FOUND");
 
     // Unknown route -> 404 ApiErrorEnvelope
     const notFoundRes = await jsonRequest(app, "GET", "/api/does-not-exist");
     expect(notFoundRes.status).toBe(404);
     ApiErrorEnvelopeSchema.parse(notFoundRes.json);
 
-    // Malformed JSON -> 422 ApiErrorEnvelope
-    const badJsonRes = await app.request(API_PATHS.DOCUMENTS_REGISTER, {
+    // Malformed JSON -> 422 ApiErrorEnvelope (write surface migrated to settings)
+    const badJsonRes = await app.request(API_PATHS.SETTINGS_IGNORE_PATHS, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: "{bad-json",

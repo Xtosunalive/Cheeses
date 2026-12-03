@@ -9,22 +9,13 @@ import {
   type ListConceptsResponse,
   type OntologyFile,
   type PendingConcept,
-  type Relation,
   type RelationType,
   type SearchQuery,
   type SearchResponse,
+  type SyncLogEntry,
   normalizeTerm,
 } from "@cheeses/shared";
-import { assertPathInSandbox } from "../boot/sandbox.js";
-import { loadAllConcepts } from "./loader-concepts.js";
-import {
-  createDefaultOntologyFile,
-  loadDecisionsFile,
-  loadOntologyFile,
-  loadRelationsFile,
-  loadSourcesFile,
-  sha256Hex,
-} from "./loader-truth.js";
+import { createDefaultOntologyFile } from "./loader-truth.js";
 import { graphProjection, listConceptsProjection } from "./read-model-projections.js";
 import type {
   ReadModelMeta,
@@ -36,15 +27,16 @@ import type {
   RuntimeRelation,
 } from "./read-model.js";
 import { SqliteIndexEngine } from "./sqlite-engine.js";
-import { SCHEMA_META_KEYS } from "./sqlite-schema.js";
+import { SCHEMA_META_KEYS, SYNC_LOGS_DEFAULT_LIMIT } from "./sqlite-schema.js";
 import { searchReadModel, wakeupConcept } from "./sqlite-search.js";
+import { loadDiskTruthSnapshot } from "./sqlite-truth-loader.js";
 
 /**
- * 0.2 derived read model (ADR-003 swap-in, contract 06 §五):
- * - The four in-process Maps stay the hot read path (domains stay zero-aware); every
- *   mutating method writes through to `.cheeses/index.sqlite` in the same call.
- * - Startup self-heal lives in `SqliteIndexEngine.open`; the truth re-fill runs through
- *   the existing `initializeOnBoot` → `rebuildFromDisk` flow with zero behavior change.
+ * 0.2 derived read model (ADR-003 / ADR-041, contract 06 §五):
+ * - In-process Maps remain the hot read path; every mutation writes through to
+ *   `.cheeses/index.sqlite` in one transaction.
+ * - Startup self-heal lives in `sqlite-health`; runtime corrupt-row detection triggers
+ *   `needs_rebuild="1"` and schedules one deduplicated full rebuild from disk truth.
  */
 export class SqliteFtsReadModelStore implements ReadModelStore {
   readonly documentsById = new Map<string, RuntimeDocument>();
@@ -57,20 +49,67 @@ export class SqliteFtsReadModelStore implements ReadModelStore {
   private readonly engine: SqliteIndexEngine;
   private ontology: OntologyFile = createDefaultOntologyFile();
   private decisions: DecisionEntry[] = [];
+  private closed = false;
+  private selfHealHandler: (() => Promise<void>) | null = null;
+  private pendingSelfHeal: Promise<void> | null = null;
 
   constructor(libraryRealDir: string) {
     this.libraryRealDir = fs.realpathSync(libraryRealDir);
     this.meta = {
       libraryDirName: path.basename(this.libraryRealDir),
       currentOntologyVersion: 1,
+      lastSyncedAt: null,
       lastScannedAt: null,
       loadError: null,
     };
-    this.engine = SqliteIndexEngine.open(this.libraryRealDir);
+    this.engine = SqliteIndexEngine.open(this.libraryRealDir, () => {
+      this.scheduleSelfHeal();
+    });
+    this.meta.lastSyncedAt = this.engine.getMetaValue(SCHEMA_META_KEYS.lastSyncedAt);
+  }
+
+  /** Composition root injects serialized rebuild + discovery refresh so runtime self-heal runs through Command. */
+  setSelfHealHandler(handler: () => Promise<void>): void {
+    this.selfHealHandler = handler;
+  }
+
+  /** Whether runtime index reads have flagged corruption pending full rebuild (ADR-041). */
+  isRebuildRequired(): boolean {
+    return this.engine.isRebuildRequired();
+  }
+
+  /** Awaits any in-flight runtime self-heal rebuild (used by tests and graceful shutdown). */
+  async waitForSelfHeal(): Promise<void> {
+    if (this.pendingSelfHeal) {
+      await this.pendingSelfHeal;
+    }
+  }
+
+  private scheduleSelfHeal(): void {
+    if (this.closed || this.pendingSelfHeal) {
+      return;
+    }
+    const runHeal = async (): Promise<void> => {
+      if (this.closed) {
+        return;
+      }
+      if (this.selfHealHandler) {
+        await this.selfHealHandler();
+      } else {
+        await this.rebuildFromDisk();
+      }
+    };
+    this.pendingSelfHeal = Promise.resolve()
+      .then(runHeal)
+      .catch(() => undefined)
+      .finally(() => {
+        this.pendingSelfHeal = null;
+      });
   }
 
   /** Releases the SQLite handle (used by tests; the server process owns it for its lifetime). */
   close(): void {
+    this.closed = true;
     this.engine.close();
   }
 
@@ -79,51 +118,45 @@ export class SqliteFtsReadModelStore implements ReadModelStore {
   getMeta(): ReadModelMeta {
     return { ...this.meta };
   }
-
   getOntology(): OntologyFile {
     return this.ontology;
   }
-
   setOntology(ontology: OntologyFile): void {
     this.ontology = ontology;
     if (ontology.ontology_version > this.meta.currentOntologyVersion) {
       this.meta.currentOntologyVersion = ontology.ontology_version;
     }
   }
-
   getDecisions(): DecisionEntry[] {
     return [...this.decisions];
   }
-
   setDecisions(decisions: DecisionEntry[]): void {
     this.decisions = [...decisions];
   }
-
   setOntologyVersion(version: number): void {
     this.meta.currentOntologyVersion = version;
     this.ontology = { ...this.ontology, ontology_version: version };
     this.engine.setMetaValue(SCHEMA_META_KEYS.ontologyVersion, String(version));
   }
-
   setLastScannedAt(iso: string): void {
     this.meta.lastScannedAt = iso;
+  }
+  setLastSyncedAt(iso: string): void {
+    this.meta.lastSyncedAt = iso;
     this.engine.setMetaValue(SCHEMA_META_KEYS.lastSyncedAt, iso);
   }
-
   setLoadError(message: string | null): void {
     this.meta.loadError = message;
+  }
+  appendSyncLog(entry: Omit<SyncLogEntry, "id">): SyncLogEntry {
+    return this.engine.appendSyncLog(entry);
+  }
+  listRecentSyncLogs(limit: number = SYNC_LOGS_DEFAULT_LIMIT): SyncLogEntry[] {
+    return this.engine.listRecentSyncLogs(limit);
   }
 
   // --- Rebuild from disk truth ---
 
-  /**
-   * Clears all in-memory projections and rebuilds completely from disk truth files.
-   * - Self-heals `ontology_version` to `max(ontology.yaml, relations.yaml, concepts/*.md)`.
-   * - Detects dangling relations pointing to deleted concepts and delegates atomic cleanup
-   *   via `options.cleanDanglingRelations` (Command).
-   * - Records `meta.loadError` on unreadable disk / broken truth YAML (anti-fake-zero).
-   * - Mirrors the full snapshot into `.cheeses/index.sqlite` in one transaction.
-   */
   async rebuildFromDisk(options?: RebuildFromDiskOptions): Promise<RebuildFromDiskResult> {
     const previousConcepts = [...this.conceptsById.values()].map((rec) => ({
       id: rec.concept.id,
@@ -137,33 +170,21 @@ export class SqliteFtsReadModelStore implements ReadModelStore {
     this.decisions = [];
     this.meta.loadError = null;
 
-    const missingDocumentIds: string[] = [];
-
     try {
-      const rootStat = fs.statSync(this.libraryRealDir);
-      if (!rootStat.isDirectory()) {
-        throw new Error("知识库根目录不可用或不是目录。");
-      }
+      const snapshot = loadDiskTruthSnapshot(this.libraryRealDir);
+      this.ontology = snapshot.ontology;
+      this.decisions = snapshot.decisions;
+      this.meta.currentOntologyVersion = snapshot.maxVersion;
 
-      const { file: ontologyFile } = loadOntologyFile(this.libraryRealDir);
-      const { file: relationsFile } = loadRelationsFile(this.libraryRealDir);
-      const { file: sourcesFile } = loadSourcesFile(this.libraryRealDir);
-      const { file: decisionsFile } = loadDecisionsFile(this.libraryRealDir);
-      const loadedConcepts = loadAllConcepts(this.libraryRealDir);
-
-      this.ontology = ontologyFile;
-      this.decisions = decisionsFile.decisions;
-
-      // Self-heal ontology_version to max across ontology.yaml, relations.yaml, and all valid concept pages
-      let maxVersion = Math.max(ontologyFile.ontology_version, relationsFile.ontology_version);
-      for (const rec of loadedConcepts) {
+      for (const rec of snapshot.concepts) {
         this.conceptsById.set(rec.concept.id, rec);
-        if (rec.concept.format_status === "valid" && rec.concept.ontology_version > maxVersion) {
-          maxVersion = rec.concept.ontology_version;
-        }
       }
-      this.meta.currentOntologyVersion = maxVersion;
-      this.ontology = { ...ontologyFile, ontology_version: maxVersion };
+      for (const runtimeDoc of snapshot.documents) {
+        this.documentsById.set(runtimeDoc.document.id, runtimeDoc);
+      }
+      for (const rel of snapshot.activeRelations) {
+        this.relationsById.set(rel.id, rel);
+      }
 
       const currentConceptPaths = new Set(
         [...this.conceptsById.values()].map((rec) => rec.concept.note_path),
@@ -175,43 +196,14 @@ export class SqliteFtsReadModelStore implements ReadModelStore {
         .map((prev) => prev.note_path)
         .sort((a, b) => a.localeCompare(b));
 
-      // Load active documents and compute synced/drifted status against current disk bytes
-      for (const entry of sourcesFile.documents) {
-        const absPath = assertPathInSandbox(this.libraryRealDir, entry.relative_path);
-        if (!fs.existsSync(absPath)) {
-          missingDocumentIds.push(entry.id);
-          continue;
-        }
-        const raw = fs.readFileSync(absPath, "utf8");
-        const contentHash = sha256Hex(raw);
-        const status = contentHash === entry.acknowledged_hash ? "synced" : "drifted";
-        this.documentsById.set(entry.id, {
-          document: { ...entry, content_hash: contentHash, status },
-          content_markdown: raw,
-          wikilinks: [],
-        });
-      }
-
-      // Load relations and detect any dangling edges (endpoint concept deleted in Obsidian)
-      const danglingRelations: Relation[] = [];
-      for (const rel of relationsFile.relations) {
-        const hasSource = this.conceptsById.has(rel.source_id);
-        const hasTarget = this.conceptsById.has(rel.target_id);
-        if (!hasSource || !hasTarget) {
-          danglingRelations.push(rel);
-        } else {
-          this.relationsById.set(rel.id, rel);
-        }
-      }
-
       let autoCleanedRelations: AutoCleanedRelation[] = [];
-      if (danglingRelations.length > 0) {
+      if (snapshot.danglingRelations.length > 0) {
         if (options?.cleanDanglingRelations) {
           autoCleanedRelations = await options.cleanDanglingRelations(
-            danglingRelations.map((r) => r.id),
+            snapshot.danglingRelations.map((r) => r.id),
           );
         } else {
-          autoCleanedRelations = danglingRelations.map((r) => ({
+          autoCleanedRelations = snapshot.danglingRelations.map((r) => ({
             id: r.id,
             source_id: r.source_id,
             target_id: r.target_id,
@@ -221,15 +213,17 @@ export class SqliteFtsReadModelStore implements ReadModelStore {
         }
       }
 
+      const syncedAtIso = new Date().toISOString();
       this.engine.clearAndMirror(
         this.documentsById.values(),
         this.conceptsById.values(),
         this.relationsById.values(),
         {
           ontologyVersion: String(this.meta.currentOntologyVersion),
-          lastSyncedAt: new Date().toISOString(),
+          lastSyncedAt: syncedAtIso,
         },
       );
+      this.meta.lastSyncedAt = syncedAtIso;
 
       return {
         concepts_count: this.conceptsById.size,
@@ -238,7 +232,7 @@ export class SqliteFtsReadModelStore implements ReadModelStore {
         auto_removed_concepts: autoRemovedConcepts,
         auto_cleaned_relations: autoCleanedRelations,
         ontology_version: this.meta.currentOntologyVersion,
-        missing_document_ids: missingDocumentIds,
+        missing_document_ids: snapshot.missingDocumentIds,
         load_error: null,
       };
     } catch (err) {

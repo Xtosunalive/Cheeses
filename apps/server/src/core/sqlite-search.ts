@@ -158,7 +158,7 @@ export function wakeupConcept(
 ): ConceptWakeupResponse {
   const record = source.conceptsById.get(conceptId);
   if (!record) {
-    throw new CheesesError(404, "NOT_FOUND", `未找到概念 "${conceptId}"。`, {
+    throw new CheesesError(404, "NOT_FOUND", "未找到概念，请刷新后重试。", {
       remediation: "请刷新概念列表后重试，或先确认该概念存在。",
     });
   }

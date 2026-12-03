@@ -19,7 +19,11 @@ import {
   validateRelationEndpoints,
 } from "../../src/core/validator-relations.js";
 import {
+  isBlacklistedRelPath,
+  matchesIgnorePath,
+  normalizeIgnorePathPrefix,
   validateConceptKnowledgeGranularity,
+  validateIgnorePathEntry,
   validateProperties,
   validateRelationRationale,
   validateUniqueConceptNameInDomain,
@@ -291,5 +295,119 @@ describe("SPEC validator.test.ts (VAL-01 ~ VAL-05)", () => {
         expect((err as CheesesError).status).toBe(422);
       }
     }
+  });
+
+  it("VAL-06: rejects .. traversal, system hard-excluded dirs, and hidden segments in ignore_paths; accepts normal & nested prefixes", () => {
+    // `..` 穿越（含首段、中段、posix 反斜杠变体）-> 422
+    for (const traversal of [
+      "../escape",
+      "notes/../secrets",
+      "..\\win-traversal",
+      "a/b/../../../c",
+    ]) {
+      try {
+        validateIgnorePathEntry({ source_root: "default", path_prefix: traversal });
+        expect.unreachable(`Expected .. traversal 422 for "${traversal}"`);
+      } catch (err) {
+        expect(err).toBeInstanceOf(CheesesError);
+        expect((err as CheesesError).status).toBe(422);
+        expect((err as CheesesError).code).toBe("VALIDATION_ERROR");
+      }
+    }
+
+    // 覆盖系统硬排除目录（concepts / ontology / .git / .obsidian / .cheeses）-> 422
+    for (const systemDir of [
+      "ontology",
+      "ontology/sub",
+      "concepts",
+      ".git",
+      ".obsidian",
+      ".cheeses",
+    ]) {
+      try {
+        validateIgnorePathEntry({ source_root: "default", path_prefix: systemDir });
+        expect.unreachable(`Expected system dir 422 for "${systemDir}"`);
+      } catch (err) {
+        expect(err).toBeInstanceOf(CheesesError);
+        expect((err as CheesesError).status).toBe(422);
+      }
+    }
+
+    // 任意 `.` 开头段（含中段隐藏目录）-> 422
+    try {
+      validateIgnorePathEntry({ source_root: "default", path_prefix: "notes/.hidden" });
+      expect.unreachable("Expected hidden segment 422");
+    } catch (err) {
+      expect(err).toBeInstanceOf(CheesesError);
+      expect((err as CheesesError).status).toBe(422);
+    }
+
+    // 规范化后为空 -> 422
+    try {
+      validateIgnorePathEntry({ source_root: "default", path_prefix: "  /  " });
+      expect.unreachable("Expected empty prefix 422");
+    } catch (err) {
+      expect(err).toBeInstanceOf(CheesesError);
+      expect((err as CheesesError).status).toBe(422);
+    }
+
+    // 引用未知文档源（default 之外且未在 sourceRoots 定义）-> 422
+    try {
+      validateIgnorePathEntry({ source_root: "ext-notes", path_prefix: "drafts" }, [
+        { id: "other-root" },
+      ]);
+      expect.unreachable("Expected unknown source_root 422");
+    } catch (err) {
+      expect(err).toBeInstanceOf(CheesesError);
+      expect((err as CheesesError).status).toBe(422);
+    }
+
+    // 正常前缀：单段 archive（含尾斜杠自动规范）与嵌套 a/b/ 均通过；已定义外部源通过
+    expect(() =>
+      validateIgnorePathEntry({ source_root: "default", path_prefix: "archive/" }),
+    ).not.toThrow();
+    expect(() =>
+      validateIgnorePathEntry({ source_root: "default", path_prefix: "a/b/" }),
+    ).not.toThrow();
+    expect(() =>
+      validateIgnorePathEntry({ source_root: "ext-notes", path_prefix: "drafts" }, [
+        { id: "ext-notes" },
+      ]),
+    ).not.toThrow();
+
+    // 纯函数直验：posix 规范化与精确边界前缀匹配
+    expect(normalizeIgnorePathPrefix(" archive/ ")).toBe("archive");
+    expect(normalizeIgnorePathPrefix("./notes/tmp/")).toBe("notes/tmp");
+    expect(normalizeIgnorePathPrefix("a\\b\\c")).toBe("a/b/c");
+    expect(normalizeIgnorePathPrefix("/lead/")).toBe("lead");
+    try {
+      normalizeIgnorePathPrefix("notes/../top");
+      expect.unreachable("Expected .. traversal 422 in normalize");
+    } catch (err) {
+      expect((err as CheesesError).status).toBe(422);
+    }
+
+    expect(matchesIgnorePath("archive", "archive")).toBe(true);
+    expect(matchesIgnorePath("archive/old.md", "archive")).toBe(true);
+    expect(matchesIgnorePath("archive/deep/x.md", "archive")).toBe(true);
+    expect(matchesIgnorePath("archives/a.md", "archive")).toBe(false);
+    expect(matchesIgnorePath("archive/old-copy.md", "archive/old")).toBe(false);
+    expect(matchesIgnorePath("notes/a.md", "archive")).toBe(false);
+    expect(matchesIgnorePath("a.md", "")).toBe(false);
+
+    // isBlacklistedRelPath：default 源条目命中；非 default 源条目对主库文档不生效
+    expect(
+      isBlacklistedRelPath("archive/old.md", [
+        { source_root: "default", path_prefix: "archive" },
+        { source_root: "ext-notes", path_prefix: "notes" },
+      ]),
+    ).toBe(true);
+    expect(
+      isBlacklistedRelPath("notes/live.md", [
+        { source_root: "default", path_prefix: "archive" },
+        { source_root: "ext-notes", path_prefix: "notes" },
+      ]),
+    ).toBe(false);
+    expect(isBlacklistedRelPath("archive/old.md", [])).toBe(false);
   });
 });

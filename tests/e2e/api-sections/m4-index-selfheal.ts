@@ -17,6 +17,7 @@ import {
   REPO_ROOT,
   createIsolatedVault,
   startIsolatedServer,
+  stripScanStamps,
 } from "../fixtures.js";
 
 interface MinimalSqliteDatabase {
@@ -102,6 +103,22 @@ async function assertSelfHealedRestart(
     );
     await assertSearchWorks(api);
     for (const [rel, bytes] of truthBefore.entries()) {
+      // M5（AC-R1-04）：启动即跑一次 boot 同步，整批刷新 sources.yaml 每条目的
+      // last_scanned_at 扫描戳（契约 06 §三，非内容基线）；该文件按「除扫描戳外
+      // 逐字节冻结」比较，其余真身（原始 .md / concepts / ontology.yaml / relations /
+      // decisions）仍必须逐字节零改动。
+      if (rel === "ontology/sources.yaml") {
+        const beforeText = stripScanStamps(bytes.toString("utf8"));
+        const afterText = stripScanStamps(
+          fs.readFileSync(path.join(vault.dir, rel)).toString("utf8"),
+        );
+        assert.equal(
+          afterText,
+          beforeText,
+          `${label}: 真身文件 ${rel} 在索引自愈重建后除 last_scanned_at 扫描戳外必须逐字节零改动（条目集合/哈希/路径冻结）`,
+        );
+        continue;
+      }
       assert.equal(
         Buffer.compare(fs.readFileSync(path.join(vault.dir, rel)), bytes),
         0,

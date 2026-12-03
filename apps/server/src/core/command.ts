@@ -78,10 +78,21 @@ export class CommandService implements CommandKernel {
   readonly libraryRealDir: string;
   readonly store: ReadModelStore;
   private writeQueue: Promise<unknown> = Promise.resolve();
+  /**
+   * EC-11 自写抑制窗口支撑：记录最近一次 Command 落盘完成时刻（ms）。
+   * 初始 0 表示尚无任何写入。M5 watcher/scan 在比对磁盘变动时据此跳过
+   * 1500ms 抑制窗口内由本服务自己写入的文件，防止自动同步风暴。
+   */
+  private lastWriteAtMs = 0;
 
   constructor(libraryRealDir: string, store: ReadModelStore) {
     this.libraryRealDir = libraryRealDir;
     this.store = store;
+  }
+
+  /** 最近一次 Command 原子落盘完成的 Unix 毫秒时间戳（初始 0），供 1500ms 自写抑制窗口判断。 */
+  getLastWriteAtMs(): number {
+    return this.lastWriteAtMs;
   }
 
   enqueue<T>(task: () => Promise<T>): Promise<T> {
@@ -112,6 +123,8 @@ export class CommandService implements CommandKernel {
     const absPath = assertPathInSandbox(this.libraryRealDir, relPath);
     fs.mkdirSync(path.dirname(absPath), { recursive: true });
     await writeFileAtomic(absPath, content, { encoding: "utf8" });
+    // EC-11：成功落盘即刷新自写抑制时刻（在串行队列内执行，天然无竞争）
+    this.lastWriteAtMs = Date.now();
     return sha256Hex(content);
   }
 

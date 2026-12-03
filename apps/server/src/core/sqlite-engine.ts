@@ -1,11 +1,17 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { PendingConcept } from "@cheeses/shared";
-import Database from "better-sqlite3";
+import { type PendingConcept, type SyncLogEntry, SyncLogEntrySchema } from "@cheeses/shared";
+import type Database from "better-sqlite3";
 import { and, eq } from "drizzle-orm";
 import { type BetterSQLite3Database, drizzle } from "drizzle-orm/better-sqlite3";
 import type { RuntimeConcept, RuntimeDocument, RuntimeRelation } from "./read-model.js";
 import { segmentTextForFts } from "./sqlite-fts.js";
+import {
+  existingIndexIsHealthy,
+  indexFilePath,
+  openInitializedDb,
+  removeIndexFiles,
+} from "./sqlite-health.js";
 import {
   conceptChildRows,
   conceptFtsValues,
@@ -16,9 +22,9 @@ import {
 } from "./sqlite-rows.js";
 import {
   ALL_TABLES_FOR_REBUILD,
-  SCHEMA_DDL_STATEMENTS,
   SCHEMA_META_KEYS,
-  SCHEMA_VERSION,
+  SYNC_LOGS_DEFAULT_LIMIT,
+  SYNC_LOGS_RETENTION,
   conceptDomainsTable,
   conceptEvidenceTable,
   conceptPropertiesTable,
@@ -26,105 +32,139 @@ import {
   documentsTable,
   relationsTable,
   schemaMeta,
+  syncLogsTable,
 } from "./sqlite-schema.js";
 
-const INDEX_DIR_NAME = ".cheeses";
-const INDEX_FILE_NAME = "index.sqlite";
+interface FtsDocumentMatchRow {
+  document_id: string;
+  source_root: string;
+  relative_path: string;
+  title: string;
+}
 
 /**
- * Physical `.cheeses/index.sqlite` access layer (contract 06 §五):
- * - Opens the WAL + foreign_keys connection and self-heals at startup (AC-R6-01):
- *   `PRAGMA quick_check` + `schema_meta.schema_version` decide whether the existing file
- *   survives; a missing/corrupt/version-mismatched file (including -wal/-shm) is discarded
- *   and recreated empty — the truth re-fill happens via `rebuildFromDisk`.
+ * Physical `.cheeses/index.sqlite` access layer (contract 06 §五 / ADR-041):
+ * - Opens via `sqlite-health` (WAL + synchronous=NORMAL + busy_timeout=5000 + startup self-heal).
+ * - Runtime read paths validate rows / catch SQLite corruption, mark `needs_rebuild="1"`, and
+ *   invoke `onCorruptionDetected` so the store triggers a full rebuild from disk truth.
  * - Every write-through primitive is transaction-wrapped (nested calls become savepoints).
  */
 export class SqliteIndexEngine {
-  private readonly db: Database.Database;
-  private readonly ddb: BetterSQLite3Database;
+  private readonly libraryRealDir: string;
+  private readonly onCorruptionDetected?: () => void;
+  private db: Database.Database;
+  private ddb: BetterSQLite3Database;
+  private needsRebuild = false;
 
-  private constructor(db: Database.Database) {
+  private constructor(
+    libraryRealDir: string,
+    db: Database.Database,
+    onCorruptionDetected?: () => void,
+  ) {
+    this.libraryRealDir = libraryRealDir;
     this.db = db;
     this.ddb = drizzle(db);
+    this.onCorruptionDetected = onCorruptionDetected;
   }
 
-  static open(libraryRealDir: string): SqliteIndexEngine {
-    const indexDir = path.join(libraryRealDir, INDEX_DIR_NAME);
-    const indexPath = path.join(indexDir, INDEX_FILE_NAME);
-    fs.mkdirSync(indexDir, { recursive: true });
-    if (fs.existsSync(indexPath) && !SqliteIndexEngine.existingIndexIsHealthy(indexPath)) {
-      for (const suffix of ["", "-wal", "-shm"]) {
-        fs.rmSync(`${indexPath}${suffix}`, { force: true });
-      }
+  static open(libraryRealDir: string, onCorruptionDetected?: () => void): SqliteIndexEngine {
+    const indexPath = indexFilePath(libraryRealDir);
+    fs.mkdirSync(path.dirname(indexPath), { recursive: true });
+    if (fs.existsSync(indexPath) && !existingIndexIsHealthy(indexPath)) {
+      removeIndexFiles(indexPath);
     }
-    const db = new Database(indexPath);
-    db.pragma("journal_mode = WAL");
-    db.pragma("synchronous = NORMAL");
-    db.pragma("busy_timeout = 5000");
-    db.pragma("foreign_keys = ON");
-    for (const ddl of SCHEMA_DDL_STATEMENTS) {
-      db.exec(ddl);
-    }
-    const seed = db.prepare("INSERT OR IGNORE INTO schema_meta (key, value) VALUES (?, ?)");
-    seed.run(SCHEMA_META_KEYS.schemaVersion, SCHEMA_VERSION);
-    seed.run(SCHEMA_META_KEYS.ontologyVersion, "1");
-    seed.run(SCHEMA_META_KEYS.lastSyncedAt, "");
-    return new SqliteIndexEngine(db);
+    return new SqliteIndexEngine(
+      libraryRealDir,
+      openInitializedDb(indexPath),
+      onCorruptionDetected,
+    );
   }
 
-  private static existingIndexIsHealthy(indexPath: string): boolean {
-    let probe: Database.Database | undefined;
+  isRebuildRequired(): boolean {
+    return this.needsRebuild;
+  }
+
+  /**
+   * ADR-041：运行时读索引遇坏数据行/SQLite 读异常时标记待重建（落盘 schema_meta.needs_rebuild="1"
+   * + 内存置位），不崩掉当前查询并通知上层自动触发全量自愈重建。
+   */
+  markNeedsRebuild(reason: string): void {
+    const alreadyMarked = this.needsRebuild;
+    this.needsRebuild = true;
     try {
-      probe = new Database(indexPath, { readonly: true });
-      const quickCheck = probe.pragma("quick_check", { simple: true }) as unknown;
-      if (quickCheck !== "ok") {
-        return false;
-      }
-      const row = probe
-        .prepare("SELECT value FROM schema_meta WHERE key = ?")
-        .get(SCHEMA_META_KEYS.schemaVersion) as { value: string } | undefined;
-      return row?.value === SCHEMA_VERSION;
+      this.setMetaValue(SCHEMA_META_KEYS.needsRebuild, "1");
     } catch {
-      return false;
-    } finally {
-      probe?.close();
+      // 底层库已物理损坏时仍保留内存标记并通知重建
     }
+    if (!alreadyMarked) {
+      process.stderr.write(`[cheeses] 读索引遇坏数据行/异常，已自动标记重建：${reason}\n`);
+      this.onCorruptionDetected?.();
+    }
+  }
+
+  /** 遇坏行/损坏标记后整库丢弃重开，彻底清理物理坏页与非法数据行。 */
+  private recreateCleanDatabase(): void {
+    const indexPath = indexFilePath(this.libraryRealDir);
+    try {
+      this.db.close();
+    } catch {
+      // 损坏连接关闭失败不阻断重建
+    }
+    removeIndexFiles(indexPath);
+    this.db = openInitializedDb(indexPath);
+    this.ddb = drizzle(this.db);
+    this.needsRebuild = false;
   }
 
   close(): void {
     this.db.close();
   }
 
-  /** FTS5 recall for concepts: ranked concept ids matching the (already segmented) expression. */
   matchConceptIds(matchExpr: string, limit: number): string[] {
-    const rows = this.db
-      .prepare(
-        "SELECT concept_id FROM fts_concepts WHERE fts_concepts MATCH ? ORDER BY rank LIMIT ?",
-      )
-      .all(matchExpr, limit) as Array<{ concept_id: string }>;
-    return rows.map((row) => row.concept_id);
+    try {
+      const rows = this.db
+        .prepare(
+          "SELECT concept_id FROM fts_concepts WHERE fts_concepts MATCH ? ORDER BY rank LIMIT ?",
+        )
+        .all(matchExpr, limit) as Array<{ concept_id: unknown }>;
+      const validIds = rows
+        .map((row) => row?.concept_id)
+        .filter((id): id is string => typeof id === "string" && id.length > 0);
+      if (validIds.length !== rows.length) {
+        this.markNeedsRebuild("fts_concepts 返回空或非法 concept_id 坏行");
+      }
+      return validIds;
+    } catch (err) {
+      this.markNeedsRebuild(err instanceof Error ? err.message : String(err));
+      return [];
+    }
   }
 
-  /** FTS5 recall for documents: ranked rows matching the (already segmented) expression. */
-  matchDocuments(
-    matchExpr: string,
-    limit: number,
-  ): Array<{
-    document_id: string;
-    source_root: string;
-    relative_path: string;
-    title: string;
-  }> {
-    return this.db
-      .prepare(
-        "SELECT document_id, source_root, relative_path, title FROM fts_documents WHERE fts_documents MATCH ? ORDER BY rank LIMIT ?",
-      )
-      .all(matchExpr, limit) as Array<{
-      document_id: string;
-      source_root: string;
-      relative_path: string;
-      title: string;
-    }>;
+  matchDocuments(matchExpr: string, limit: number): FtsDocumentMatchRow[] {
+    try {
+      const rows = this.db
+        .prepare(
+          "SELECT document_id, source_root, relative_path, title FROM fts_documents WHERE fts_documents MATCH ? ORDER BY rank LIMIT ?",
+        )
+        .all(matchExpr, limit) as Array<Record<string, unknown>>;
+      const valid: FtsDocumentMatchRow[] = [];
+      for (const row of rows) {
+        if (
+          typeof row?.document_id === "string" &&
+          row.document_id.length > 0 &&
+          typeof row.source_root === "string" &&
+          typeof row.relative_path === "string" &&
+          typeof row.title === "string"
+        ) {
+          valid.push(row as unknown as FtsDocumentMatchRow);
+        }
+      }
+      if (valid.length !== rows.length) this.markNeedsRebuild("fts_documents 返回非法坏行");
+      return valid;
+    } catch (err) {
+      this.markNeedsRebuild(err instanceof Error ? err.message : String(err));
+      return [];
+    }
   }
 
   setMetaValue(key: string, value: string): void {
@@ -135,7 +175,62 @@ export class SqliteIndexEngine {
       .run();
   }
 
-  /** Runs fn inside an atomic transaction (nested calls become savepoints). */
+  /** Reads one schema_meta value (null when absent or persisted as empty string). */
+  getMetaValue(key: string): string | null {
+    const row = this.db.prepare("SELECT value FROM schema_meta WHERE key = ?").get(key) as
+      | { value: string }
+      | undefined;
+    const value = row?.value ?? "";
+    return value.length > 0 ? value : null;
+  }
+
+  // --- M5 sync_logs (contract 06 §五.7): 运行流水，跨 rebuild 保留 ---
+
+  appendSyncLog(entry: Omit<SyncLogEntry, "id">): SyncLogEntry {
+    return this.tx(() => {
+      const inserted = this.ddb
+        .insert(syncLogsTable)
+        .values({
+          trigger: entry.trigger,
+          startedAt: entry.started_at,
+          durationMs: entry.duration_ms,
+          status: entry.status,
+          summary: entry.summary,
+        })
+        .returning({ id: syncLogsTable.id })
+        .get();
+      this.db
+        .prepare(
+          "DELETE FROM sync_logs WHERE id NOT IN (SELECT id FROM sync_logs ORDER BY started_at DESC, id DESC LIMIT ?)",
+        )
+        .run(SYNC_LOGS_RETENTION);
+      return { id: inserted.id, ...entry };
+    });
+  }
+
+  /** Recent sync ledger rows ordered `started_at DESC`, skipping & flagging corrupt rows (ADR-041). */
+  listRecentSyncLogs(limit: number = SYNC_LOGS_DEFAULT_LIMIT): SyncLogEntry[] {
+    try {
+      const rows = this.db
+        .prepare(
+          "SELECT id, trigger, started_at, duration_ms, status, summary FROM sync_logs ORDER BY started_at DESC, id DESC LIMIT ?",
+        )
+        .all(limit) as Array<Record<string, unknown>>;
+      const entries: SyncLogEntry[] = [];
+      let corruptFound = false;
+      for (const row of rows) {
+        const parsed = SyncLogEntrySchema.safeParse(row);
+        if (parsed.success) entries.push(parsed.data);
+        else corruptFound = true;
+      }
+      if (corruptFound) this.markNeedsRebuild("sync_logs 存在 schema 非法坏行");
+      return entries;
+    } catch (err) {
+      this.markNeedsRebuild(err instanceof Error ? err.message : String(err));
+      return [];
+    }
+  }
+
   private tx<T>(fn: () => T): T {
     return this.db.transaction(fn)();
   }
@@ -146,7 +241,6 @@ export class SqliteIndexEngine {
     const row = documentRowValues(doc);
     this.tx(() => {
       this.ddb.delete(documentsTable).where(eq(documentsTable.id, row.id)).run();
-      // 唯一键是 (source_root, relative_path)：M5 多外部源下同相对路径互不覆盖
       this.ddb
         .delete(documentsTable)
         .where(
@@ -158,7 +252,6 @@ export class SqliteIndexEngine {
         .run();
       this.ddb.insert(documentsTable).values(row).run();
       this.db.prepare("DELETE FROM fts_documents WHERE document_id = ?").run(row.id);
-      // 契约默认不变量：仅 mounted 且未被黑名单排除的文档进入 FTS 正文索引
       if (row.mountStatus === "mounted" && row.excludedByBlacklist === 0) {
         this.db
           .prepare(
@@ -266,8 +359,8 @@ export class SqliteIndexEngine {
   }
 
   /**
-   * Full rebuild: wipes every table (including both FTS5 virtual tables) and re-inserts
-   * the complete snapshot in ONE transaction, then refreshes schema_meta in the same tx.
+   * Full rebuild: wipes truth-projection tables (preserving `sync_logs` on healthy cycles);
+   * if runtime corruption was flagged (`needsRebuild`), discards and recreates the SQLite file first.
    */
   clearAndMirror(
     documents: Iterable<RuntimeDocument>,
@@ -275,6 +368,9 @@ export class SqliteIndexEngine {
     relations: Iterable<RuntimeRelation>,
     meta?: { readonly ontologyVersion: string; readonly lastSyncedAt: string },
   ): void {
+    if (this.needsRebuild) {
+      this.recreateCleanDatabase();
+    }
     this.tx(() => {
       for (const table of ALL_TABLES_FOR_REBUILD) {
         this.db.prepare(`DELETE FROM "${table}"`).run();
@@ -292,6 +388,8 @@ export class SqliteIndexEngine {
         this.setMetaValue(SCHEMA_META_KEYS.ontologyVersion, meta.ontologyVersion);
         this.setMetaValue(SCHEMA_META_KEYS.lastSyncedAt, meta.lastSyncedAt);
       }
+      this.setMetaValue(SCHEMA_META_KEYS.needsRebuild, "0");
+      this.needsRebuild = false;
     });
   }
 }

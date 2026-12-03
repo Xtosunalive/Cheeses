@@ -1,18 +1,30 @@
 import {
   API_PATHS,
+  AddIgnorePathRequestSchema,
   ApiErrorEnvelopeSchema,
   CheesesError,
   ConceptFrontmatterSchema,
   ConceptWakeupResponseSchema,
   DEFAULT_DOMAIN_ID,
+  DocumentsTreeQuerySchema,
+  DocumentsTreeResponseSchema,
   ERROR_REGISTRY,
   ErrorCodeSchema,
+  GetSettingsResponseSchema,
+  IgnorePathEntrySchema,
+  IgnorePathsResponseSchema,
   ListConceptsResponseSchema,
+  OntologyFileSchema,
+  RemoveIgnorePathRequestSchema,
   SPEC_VERSION,
   SearchQuerySchema,
   SearchResponseSchema,
   SourceDocumentSchema,
+  SyncLogEntrySchema,
+  SystemStatusResponseSchema,
+  TagDefSchema,
   UpdateConceptRequestSchema,
+  UpdateWatcherRequestSchema,
   WakeupSuggestionSchema,
   apiPathHelpers,
   conceptFingerprint,
@@ -253,5 +265,269 @@ describe("packages/shared contracts", () => {
     expect(
       ListConceptsResponseSchema.safeParse({ ...base, known_property_keys: [42] }).success,
     ).toBe(false);
+  });
+
+  // --- M5 (ADR-039) contracts: three-dimensional document state, governance config, tree & settings APIs ---
+
+  it("parses SourceDocumentSchema with the ADR-039 orthogonal projection fields defaulted for 0.1 data", () => {
+    const legacy = {
+      id: "doc-1",
+      relative_path: "notes/kafka.md",
+      title: "Kafka",
+      content_hash: "sha256:aaa",
+      acknowledged_hash: "sha256:aaa",
+      status: "synced",
+      ingested_at: "2026-12-02T12:00:00Z",
+      acknowledged_at: "2026-12-02T12:00:00Z",
+    };
+    const parsed = SourceDocumentSchema.parse(legacy);
+    expect(parsed.source_root).toBe("default");
+    expect(parsed.mount_status).toBe("mounted");
+    expect(parsed.excluded_by_blacklist).toBe(false);
+
+    const full = SourceDocumentSchema.parse({
+      ...legacy,
+      source_root: "ext-notes",
+      mount_status: "unmounted",
+      excluded_by_blacklist: true,
+    });
+    expect(full.source_root).toBe("ext-notes");
+    expect(full.mount_status).toBe("unmounted");
+    expect(full.excluded_by_blacklist).toBe(true);
+
+    // 三维正交：黑名单位/挂载位与同步态（status）相互独立
+    expect(SourceDocumentSchema.safeParse({ ...legacy, mount_status: "detached" }).success).toBe(
+      false,
+    );
+    expect(SourceDocumentSchema.safeParse({ ...legacy, excluded_by_blacklist: 1 }).success).toBe(
+      false,
+    );
+    expect(SourceDocumentSchema.safeParse({ ...legacy, source_root: "" }).success).toBe(false);
+    expect(SourceDocumentSchema.safeParse({ ...legacy, extra: true }).success).toBe(false);
+  });
+
+  it("parses ontology.yaml with tags / source_roots / ignore_paths governance config (defaults to empty)", () => {
+    const base = {
+      spec_version: SPEC_VERSION,
+      ontology_version: 12,
+      domains: [
+        {
+          id: DEFAULT_DOMAIN_ID,
+          name: "默认知识域",
+          description: "日常个人知识空间",
+          ai_accessible: false,
+        },
+      ],
+      relation_types: [{ key: "BROADER", display_name: "属于" }],
+    };
+    const minimal = OntologyFileSchema.parse(base);
+    expect(minimal.tags).toEqual([]);
+    expect(minimal.source_roots).toEqual([]);
+    expect(minimal.ignore_paths).toEqual([]);
+
+    const full = OntologyFileSchema.parse({
+      ...base,
+      tags: [{ name: "鉴权", color: "cyan", description: "认证与授权相关概念" }],
+      source_roots: [{ id: "ext-notes", display_name: "外部架构笔记仓", read_only: true }],
+      ignore_paths: [
+        {
+          source_root: "default",
+          path_prefix: "archive/",
+          added_at: "2026-12-03T11:30:00Z",
+        },
+      ],
+    });
+    expect(full.tags).toEqual([{ name: "鉴权", color: "cyan", description: "认证与授权相关概念" }]);
+    expect(full.source_roots).toEqual([
+      { id: "ext-notes", display_name: "外部架构笔记仓", read_only: true },
+    ]);
+    expect(full.ignore_paths).toEqual([
+      { source_root: "default", path_prefix: "archive/", added_at: "2026-12-03T11:30:00Z" },
+    ]);
+
+    // VAL-01 / VAL-06 基础约束
+    expect(TagDefSchema.safeParse({ name: "" }).success).toBe(false);
+    expect(
+      IgnorePathEntrySchema.safeParse({ source_root: "default", path_prefix: "" }).success,
+    ).toBe(false);
+    expect(IgnorePathEntrySchema.parse({ path_prefix: "archive" }).source_root).toBe("default");
+    expect(TagDefSchema.safeParse({ name: "鉴权", unknown: 1 }).success).toBe(false);
+    // source_roots 缺省 read_only 兜底为 true（外部源恒只读，ADR-039）
+    expect(
+      OntologyFileSchema.parse({ ...base, source_roots: [{ id: "r", display_name: "外部源" }] })
+        .source_roots[0]?.read_only,
+    ).toBe(true);
+  });
+
+  it("returns the exact M5 SystemStatusResponse shape (last_synced_at + watcher + git_available + recent_sync_events)", () => {
+    const status = {
+      library_name: "my-vault",
+      ontology_version: 3,
+      last_synced_at: "2026-12-03T11:35:00Z",
+      watcher_enabled: true,
+      git_available: false,
+      counts: {
+        docs: 2,
+        drifted_docs: 1,
+        concepts: 4,
+        pending_concepts: 1,
+        invalid_concepts: 0,
+        relations: 5,
+      },
+      recent_sync_events: [
+        {
+          id: 1,
+          trigger: "watcher",
+          started_at: "2026-12-03T11:35:00Z",
+          duration_ms: 42,
+          status: "ok",
+          summary: "自动同步 1 篇变动，新增待确认 1 项",
+        },
+      ],
+      load_error: null,
+    };
+    expect(SystemStatusResponseSchema.parse(status)).toEqual(status);
+    expect(
+      SystemStatusResponseSchema.safeParse({
+        ...status,
+        recent_sync_events: [{ ...status.recent_sync_events[0], trigger: "cron" }],
+      }).success,
+    ).toBe(false);
+    expect(
+      SystemStatusResponseSchema.safeParse({
+        ...status,
+        recent_sync_events: [{ ...status.recent_sync_events[0], duration_ms: -1 }],
+      }).success,
+    ).toBe(false);
+    expect(SystemStatusResponseSchema.safeParse({ ...status, git_available: "no" }).success).toBe(
+      false,
+    );
+    // last_scanned_at 已于 M5 移除（strict 拒绝旧字段）
+    expect(
+      SystemStatusResponseSchema.safeParse({ ...status, last_scanned_at: "2026-01-01T00:00:00Z" })
+        .success,
+    ).toBe(false);
+  });
+
+  it("registers the M5 tree & settings API paths without route drift", () => {
+    expect(API_PATHS.DOCUMENTS_TREE).toBe("/api/documents/tree");
+    expect(API_PATHS.SETTINGS).toBe("/api/settings");
+    expect(API_PATHS.SETTINGS_IGNORE_PATHS).toBe("/api/settings/ignore-paths");
+    expect(API_PATHS.SETTINGS_WATCHER).toBe("/api/settings/watcher");
+  });
+
+  it("parses the M5 documents tree query/response contract with blacklisted node flags", () => {
+    const query = DocumentsTreeQuerySchema.parse({
+      source_root: "default",
+      dir_path: "notes",
+      drifted_only: "true",
+      include_blacklisted: false,
+      q: "kafka",
+    });
+    expect(query.drifted_only).toBe("true");
+    expect(DocumentsTreeQuerySchema.safeParse({ drifted_only: "yes" }).success).toBe(false);
+    expect(DocumentsTreeQuerySchema.safeParse({ extra: 1 }).success).toBe(false);
+
+    const response = {
+      tree: [
+        {
+          name: "archive",
+          path: "archive",
+          kind: "dir",
+          blacklisted: true,
+          children: [
+            {
+              name: "old.md",
+              path: "archive/old.md",
+              kind: "file",
+              document_id: "doc-1",
+              status: "synced",
+              blacklisted: true,
+            },
+          ],
+        },
+      ],
+      items: [
+        {
+          id: "doc-1",
+          relative_path: "archive/old.md",
+          title: "旧档",
+          content_hash: "sha256:old",
+          acknowledged_hash: "sha256:old",
+          status: "synced",
+          source_root: "default",
+          mount_status: "mounted",
+          excluded_by_blacklist: true,
+          ingested_at: "2026-12-03T00:00:00Z",
+          acknowledged_at: "2026-12-03T00:00:00Z",
+          concepts_count: 0,
+          pending_count: 0,
+        },
+      ],
+      total: 1,
+      drifted_count: 0,
+    };
+    expect(DocumentsTreeResponseSchema.parse(response)).toEqual(response);
+    expect(DocumentsTreeResponseSchema.safeParse({ ...response, total: -1 }).success).toBe(false);
+    expect(DocumentsTreeResponseSchema.safeParse({ ...response, drifted_count: 1.5 }).success).toBe(
+      false,
+    );
+    expect(
+      DocumentsTreeResponseSchema.safeParse({
+        ...response,
+        tree: [{ ...response.tree[0], kind: "symlink" }],
+      }).success,
+    ).toBe(false);
+    expect(DocumentsTreeResponseSchema.safeParse({ ...response, extra: true }).success).toBe(false);
+  });
+
+  it("parses the M5 settings contracts (sync log, ignore paths, watcher)", () => {
+    const log = {
+      id: 7,
+      trigger: "manual_calibrate",
+      started_at: "2026-12-03T11:35:00Z",
+      duration_ms: 120,
+      status: "error",
+      summary: "手动校准失败：真身 YAML 损坏",
+    };
+    expect(SyncLogEntrySchema.parse(log)).toEqual(log);
+    expect(SyncLogEntrySchema.safeParse({ ...log, trigger: "timer" }).success).toBe(false);
+    expect(SyncLogEntrySchema.safeParse({ ...log, id: 1.5 }).success).toBe(false);
+    expect(SyncLogEntrySchema.safeParse({ ...log, status: "warn" }).success).toBe(false);
+
+    expect(AddIgnorePathRequestSchema.parse({ path_prefix: "  archive/  " })).toEqual({
+      source_root: "default",
+      path_prefix: "archive/",
+    });
+    expect(RemoveIgnorePathRequestSchema.parse({ path_prefix: "archive" })).toEqual({
+      source_root: "default",
+      path_prefix: "archive",
+    });
+    expect(AddIgnorePathRequestSchema.safeParse({ path_prefix: "   " }).success).toBe(false);
+    expect(AddIgnorePathRequestSchema.safeParse({ path_prefix: "a", extra: 1 }).success).toBe(
+      false,
+    );
+
+    const paths = { ignore_paths: [{ source_root: "default", path_prefix: "archive" }] };
+    expect(IgnorePathsResponseSchema.parse(paths)).toEqual(paths);
+    expect(IgnorePathsResponseSchema.safeParse({ ...paths, restored_docs_count: 3 }).success).toBe(
+      true,
+    );
+    expect(IgnorePathsResponseSchema.safeParse({ ...paths, restored_docs_count: -1 }).success).toBe(
+      false,
+    );
+    const settings = {
+      ontology_version: 9,
+      ignore_paths: paths.ignore_paths,
+      watcher_enabled: false,
+    };
+    expect(GetSettingsResponseSchema.parse(settings)).toEqual(settings);
+    expect(GetSettingsResponseSchema.safeParse({ ...settings, ontology_version: 0 }).success).toBe(
+      false,
+    );
+
+    expect(UpdateWatcherRequestSchema.parse({ enabled: true })).toEqual({ enabled: true });
+    expect(UpdateWatcherRequestSchema.safeParse({ enabled: "true" }).success).toBe(false);
+    expect(UpdateWatcherRequestSchema.safeParse({}).success).toBe(false);
   });
 });

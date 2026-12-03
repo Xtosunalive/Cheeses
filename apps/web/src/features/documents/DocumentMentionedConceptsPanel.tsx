@@ -114,29 +114,18 @@ export function DocumentMentionedConceptsPanel({
               style={{ backgroundColor: palette.dot }}
               aria-hidden="true"
             />
-            <span className="t-14 truncate font-medium" style={{ color: token.colorText }}>
+            <span className="truncate font-medium" style={{ color: token.colorText }}>
               {item.name}
             </span>
           </span>
           <span className="flex shrink-0 items-center gap-1.5">
-            <span
-              className="t-12 font-mono tabular-nums"
-              style={{ color: token.colorTextTertiary }}
-            >
+            <span className="font-mono tabular-nums" style={{ color: token.colorTextTertiary }}>
               {locatorText}
             </span>
             {isExpanded ? (
-              <DownOutlined
-                className="text-[10px]"
-                style={{ color: token.colorTextTertiary }}
-                aria-hidden="true"
-              />
+              <DownOutlined style={{ color: token.colorTextTertiary }} aria-hidden="true" />
             ) : (
-              <RightOutlined
-                className="text-[10px]"
-                style={{ color: token.colorTextTertiary }}
-                aria-hidden="true"
-              />
+              <RightOutlined style={{ color: token.colorTextTertiary }} aria-hidden="true" />
             )}
           </span>
         </button>
@@ -195,9 +184,7 @@ export function DocumentMentionedConceptsPanel({
         </div>
         {sourceTags.length > 0 ? (
           <div className="space-y-1.5 pt-1">
-            <div className="t-12" style={{ color: token.colorTextTertiary }}>
-              原文标签（{sourceTags.length}）
-            </div>
+            <div style={{ color: token.colorTextTertiary }}>原文标签（{sourceTags.length}）</div>
             <div className="flex flex-wrap gap-1.5" data-testid="document-source-tags">
               {sourceTags.map((tag) => (
                 <Tag key={tag} style={{ marginInlineEnd: 0 }}>
@@ -217,7 +204,7 @@ export function DocumentMentionedConceptsPanel({
             <button
               type="button"
               onClick={onClearHighlight}
-              className="t-12 cursor-pointer border-0 bg-transparent p-0 hover:underline"
+              className="cursor-pointer border-0 bg-transparent p-0 hover:underline"
               style={{ color: token.colorPrimary }}
               data-testid="btn-clear-concept-highlight"
             >
@@ -229,7 +216,7 @@ export function DocumentMentionedConceptsPanel({
         <div data-testid="document-mentioned-concepts" className="space-y-3">
           {enrichedMentions.length === 0 ? (
             <div
-              className="t-12 rounded-[6px] px-2.5 py-2"
+              className="rounded-[6px] px-2.5 py-2"
               style={{
                 background: token.colorBgContainer,
                 border: `1px solid ${token.colorBorderSecondary}`,
@@ -245,16 +232,11 @@ export function DocumentMentionedConceptsPanel({
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5">
                       <ConceptStatusBadge certification="pending" formatStatus="valid" />
-                      <span
-                        className="t-12 tabular-nums"
-                        style={{ color: token.colorTextTertiary }}
-                      >
+                      <span className="tabular-nums" style={{ color: token.colorTextTertiary }}>
                         （{pendingMentions.length}）
                       </span>
                     </span>
-                    <span className="t-12" style={{ color: token.colorTextTertiary }}>
-                      按行号排序
-                    </span>
+                    <span style={{ color: token.colorTextTertiary }}>按行号排序</span>
                   </div>
                   <div className="space-y-1.5">{pendingMentions.map(renderMentionRow)}</div>
                 </div>
@@ -265,17 +247,12 @@ export function DocumentMentionedConceptsPanel({
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5">
                       <ConceptStatusBadge certification="certified" formatStatus="valid" />
-                      <span
-                        className="t-12 tabular-nums"
-                        style={{ color: token.colorTextTertiary }}
-                      >
+                      <span className="tabular-nums" style={{ color: token.colorTextTertiary }}>
                         （{certifiedMentions.length}）
                       </span>
                     </span>
                     {pendingMentions.length === 0 ? (
-                      <span className="t-12" style={{ color: token.colorTextTertiary }}>
-                        按行号排序
-                      </span>
+                      <span style={{ color: token.colorTextTertiary }}>按行号排序</span>
                     ) : null}
                   </div>
                   <div className="space-y-1.5">{certifiedMentions.map(renderMentionRow)}</div>
