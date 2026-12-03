@@ -29,8 +29,9 @@
 2. **多根只读与 Git 零本机绝对路径**：外部只读源严禁任何写操作（越界返 `403`）；所有写入 `ontology/` 与 `concepts/` 的路径仅允许 `source_root` 逻辑别名 + 相对路径，本机绝对路径映射独存 `.gitignore` 忽略的 `.cheeses/local-mounts.yaml`；Git 版本回退**严格只恢复 `ontology/ + concepts/`**，绝不碰用户原始 `.md`。
 3. **SSOT、按行消歧与保护自由正文**：上下位唯一存 `relations.yaml`（`BROADER`）；证据唯一内嵌 `evidence[]`；概念唯一身份是 UUID，同名短 ID 防撞且按 `evidence[].locator` 行号精确消歧；保存概念禁传自由正文，`block-patcher` 只替换 `## 要点` 块；规则撤销采用 Delta Undo 绝不误抹后续手改。
 4. **物理目录模块化与 6 条自动化守卫**：单业务文件/前端组件原则 **≤ 400 行**（薄路由 ≤ 200 行）；后端 `domains/<A>` 禁深导 `domains/<B>/*` 私有文件，前端 `features/<A>` 禁深导 `features/<B>/*` 私有组件，路由禁直引 `fs / better-sqlite3 / simple-git`，由 `architecture-boundaries.test.ts` 与 `knip` 强制守门。
-5. **Ant Design 6 全栈原生复用与单源 `cssVar`（`ADR-036 / ADR-037`）**：
-   - 外壳/导航/目录树/表单/Toast/`⌘K` 搜索/设置页一律采用 AntD 6 原生组件（`Layout/Menu/Badge/Tree.DirectoryTree/Splitter/Form/Form.List/Select(tags)/AutoComplete/App.useApp()/Popover/Modal/Segmented/Collapse/Tabs/Table/Switch/Timeline/Popconfirm`），**严禁手造轮子、严禁引入 `cmdk`**；
+5. **Ant Design 6 全栈原生复用、语义排版原语与单源 `cssVar`（`ADR-036 / ADR-037 / ADR-043`）**：
+   - 外壳/导航/目录树/表单/Toast/`⌘K` 搜索一律采用 AntD 6 原生组件（`Layout/Menu/Badge/Tree.DirectoryTree/Splitter/Dropdown/Form/Form.List/Select(tags)/AutoComplete/App.useApp()/Popover/Modal/Segmented/Collapse`），**严禁手造轮子、严禁引入 `cmdk`**；
+   - **语义排版原语收口（`ADR-043`）**：统一通过 `components/shell/Typography.tsx`（`PageTitle / SectionTitle / BodyText / CaptionText / FieldLabel`）与 `SurfaceCard / MetricTile` 控制文字与分框层级，**禁止在各业务组件里零散手写 `t-12 + font-medium + colorTextTertiary` 拼接导致“默认控件拼装感”**；
    - 以 `antd-theme.ts`（开启 `cssVar: true`）+ `theme.useToken()` 为唯一 Token 真身，**禁止双套 `theme.css` 手抄色值与 `bg/text-[var(--` 写法**，Tailwind 严格仅写布局与间距；
    - 严守 `12/14/18px` 实名三档字阶（禁 `.t-13/.t-16`）、独立分框阅读/编辑态分离、统一紧凑 `[↗ Obsidian]`、0 中点、0 左侧彩条、0 底层黑话。
 6. **0.x 零兼容层与分期红线**：废弃旧接口（如 `POST /api/documents/register`）、旧样式与死依赖整链删净；`0.2` 严禁安装任何 AI SDK 或引入 `term_families` / MCP。

@@ -7,11 +7,11 @@
 
 ## 一、产品定位与双端分工（`00`）
 
-- **定位**：单人本机离线运行（硬锁回环 `127.0.0.1`）的个人可信知识本体工作台——本地纯文本文件（YAML + Markdown）为唯一权威真身，本机 `SQLite + FTS5`（`better-sqlite3`，`ADR-041` 选 B，`0.3` 评估 `node:sqlite`）派生索引随时自愈重建；**`0.2` 严守零 AI SDK、零联网、零数据出域**。
+- **定位**：单人本机离线运行（硬锁回环 `127.0.0.1`）的个人可信知识本体工作台——本地纯文本文件（YAML + Markdown）为唯一权威真身，本机 `SQLite + FTS5`（`better-sqlite3`，`ADR-041` 选 B，`1.1+` 评估 `node:sqlite`）派生索引随时自愈重建；**`0.2` 严守零 AI SDK、零联网、零数据出域**。
 - **双端分工**：
   - **Obsidian**：撰写/修改原始 `.md`、书写 `[[双链]]`、编辑概念页自由正文（`## 说明与思考`）、删除已落盘概念页、自控本地 Git。
-  - **`cheeses` Web 3 主视图工作台（按 `ADR-042` 瘦身聚焦）**：**概念库（4 维分组 + 独立分框阅读/编辑态 + 出处按文档聚合 + FTS5 反向唤醒）/ 图谱（轻量 SVG 无假边）/ 文档库（`Tree.DirectoryTree + Splitter` 钻取 + 按行号消歧高亮 + 划词多候选 + 黑名单）**，配顶栏全局悬浮 `⌘K` 与自动同步状态胶囊（含 `sync_logs` 流水、目录黑名单与重建索引兜底）。**严禁改写或复制任何原始 `.md`。**
-  - **后移至 `0.3`（重治理与扩展）**：外部只读源挂载、`simple-git` 自动提交与回退 UI、多文件 `.tmp` 回滚、`jsdiff` 双栏合并、`Sigma.js v3` + BFS、「筛选与规则」与「设置」大页、`partial/retired` 合并流、1,000 篇独立压测、`node:sqlite` 驱动迁移。
+  - **`cheeses` Web 3 主视图工作台（按 `ADR-042 / ADR-043` 瘦身聚焦）**：**概念库（4 维分组 + 独立分框阅读/编辑态 + 出处按文档聚合 + FTS5 反向唤醒）/ 图谱（轻量 SVG 无假边）/ 文档库（`Tree.DirectoryTree + Splitter` 钻取 + 按行号消歧高亮 + 划词多候选 + 黑名单）**，统一经 `components/shell/Typography.tsx`（`PageTitle / SectionTitle / BodyText / CaptionText / FieldLabel`）与 `SurfaceCard / MetricTile` 收口排版层级，配顶栏全局悬浮 `⌘K` 与自动同步状态胶囊。**严禁改写或复制任何原始 `.md`。**
+  - **路线与后移池（`ADR-042` 路线 1）**：`0.2`（`M4–M6`）收官后**直接进入 `1.0（AI + MCP）`**；外部只读源挂载、`simple-git` 自动提交与回退 UI、多文件 `.tmp` 回滚、`jsdiff` 双栏合并、`Sigma.js v3` + BFS、「筛选与规则」与「设置」大页、`partial/retired` 合并流、1,000 篇独立压测、`node:sqlite` 驱动迁移统一后移至 **`1.1+（按需扩展池）`**。
 
 ---
 
