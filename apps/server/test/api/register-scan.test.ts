@@ -73,7 +73,22 @@ describe("SPEC register-scan.test.ts (register zero-copy, sandbox 403, size 413,
     expect(parsedReg.document.relative_path).toBe("notes/lock.md");
     expect(parsedReg.newly_discovered_pending_count).toBe(1);
     expect(fs.readFileSync(path.join(vault.realDir, "notes/lock.md"), "utf8")).toBe(noteContent);
-    expect(fs.existsSync(path.join(vault.realDir, ".cheeses"))).toBe(false);
+
+    // 0.2 M4：.cheeses/ 内仅允许持久派生索引 index.sqlite（及 WAL/SHM 瞬态文件），
+    // 绝不允许出现任何 .md 副本或与原文同字节的文件（AC-R1-02 原文零副本）。
+    const cheesesDir = path.join(vault.realDir, ".cheeses");
+    expect(fs.existsSync(cheesesDir)).toBe(true);
+    const cheesesEntries = fs.readdirSync(cheesesDir);
+    const allowedIndexFiles = new Set(["index.sqlite", "index.sqlite-wal", "index.sqlite-shm"]);
+    for (const name of cheesesEntries) {
+      expect(allowedIndexFiles.has(name), `.cheeses/ 内出现非法文件：${name}`).toBe(true);
+    }
+    expect(cheesesEntries.filter((name) => name.toLowerCase().endsWith(".md"))).toEqual([]);
+    const originalBytes = fs.readFileSync(path.join(vault.realDir, "notes/lock.md"));
+    for (const name of cheesesEntries) {
+      const derivedBytes = fs.readFileSync(path.join(cheesesDir, name));
+      expect(derivedBytes.equals(originalBytes), `派生文件 ${name} 与原文同字节`).toBe(false);
+    }
 
     // 2. 403 for traversal, symlink escape, concepts/, ontology/, hidden dir
     for (const forbidden of [

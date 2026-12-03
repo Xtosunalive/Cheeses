@@ -2,7 +2,6 @@
   "$schema": "./node_modules/knip/schema.json",
   "ignoreExportsUsedInFile": true,
   "ignoreIssues": {
-    "apps/server/src/core/command.ts": ["exports"],
     "apps/server/src/domains/discovery/types.ts": ["types"],
     "apps/web/src/features/concepts/ConceptFormFields.tsx": ["exports"],
     "apps/web/src/lib/antd-theme.ts": ["exports"],
@@ -21,7 +20,6 @@
     "apps/server": {
       "entry": ["test/**/*.test.ts"],
       "ignore": [
-        "src/core/index.ts",
         "src/domains/discovery/index.ts",
         "src/domains/documents/index.ts",
         "src/domains/ontology/index.ts",

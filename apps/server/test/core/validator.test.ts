@@ -13,12 +13,14 @@ import {
 import { describe, expect, it } from "vitest";
 import { createTempVault } from "../../../../vitest.setup.js";
 import { createApp } from "../../src/app.js";
-import { parseConceptFile } from "../../src/core/loader.js";
+import { parseConceptFile } from "../../src/core/loader-concepts.js";
 import {
   validateBroaderAcyclic,
+  validateRelationEndpoints,
+} from "../../src/core/validator-relations.js";
+import {
   validateConceptKnowledgeGranularity,
   validateProperties,
-  validateRelationEndpoints,
   validateRelationRationale,
   validateUniqueConceptNameInDomain,
 } from "../../src/core/validator.js";

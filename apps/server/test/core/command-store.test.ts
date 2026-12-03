@@ -5,10 +5,10 @@ import { describe, expect, it } from "vitest";
 import { createTempVault } from "../../../../vitest.setup.js";
 import { loadServerConfig } from "../../src/boot/config.js";
 import { CommandService } from "../../src/core/command.js";
-import { loadOntologyFile, loadRelationsFile, sha256Hex } from "../../src/core/loader.js";
-import { MemoryReadModelStore } from "../../src/core/memory-store.js";
+import { loadOntologyFile, loadRelationsFile, sha256Hex } from "../../src/core/loader-truth.js";
+import { SqliteFtsReadModelStore } from "../../src/core/sqlite-store.js";
 
-describe("core/command & memory-store & boot/config", () => {
+describe("core/command & sqlite-store & boot/config", () => {
   it("fails closed when CHEESES_LIBRARY_DIR is missing, non-existent, or not a directory", () => {
     expect(() => loadServerConfig({})).toThrowError(CheesesError);
     expect(() => loadServerConfig({ CHEESES_LIBRARY_DIR: "   " })).toThrowError(CheesesError);
@@ -29,7 +29,7 @@ describe("core/command & memory-store & boot/config", () => {
 
   it("blocks concurrent external edits with 409 CONFLICT_DISK_MODIFIED (with ours/theirs) and leaves disk untouched", async () => {
     const vault = createTempVault();
-    const store = new MemoryReadModelStore(vault.realDir);
+    const store = new SqliteFtsReadModelStore(vault.realDir);
     const command = new CommandService(vault.realDir, store);
     await command.rebuildIndex();
 
@@ -88,7 +88,7 @@ describe("core/command & memory-store & boot/config", () => {
 
   it("bumps ontology_version ONLY on the 4 official knowledge writes and NOT on source/decision operations", async () => {
     const vault = createTempVault();
-    const store = new MemoryReadModelStore(vault.realDir);
+    const store = new SqliteFtsReadModelStore(vault.realDir);
     const command = new CommandService(vault.realDir, store);
     await command.rebuildIndex();
     expect(store.getMeta().currentOntologyVersion).toBe(1);
@@ -202,7 +202,7 @@ describe("core/command & memory-store & boot/config", () => {
 
   it("self-heals ontology_version via max(...) on rebuild when a concept file is ahead of ontology.yaml (crash simulation)", async () => {
     const vault = createTempVault();
-    const store = new MemoryReadModelStore(vault.realDir);
+    const store = new SqliteFtsReadModelStore(vault.realDir);
     const command = new CommandService(vault.realDir, store);
     await command.rebuildIndex();
 
@@ -230,7 +230,7 @@ describe("core/command & memory-store & boot/config", () => {
 
   it("auto-cleans dangling relations atomically on rebuild when a concept page is deleted on disk, and enforces no-fake-edges in getGraph", async () => {
     const vault = createTempVault();
-    const store = new MemoryReadModelStore(vault.realDir);
+    const store = new SqliteFtsReadModelStore(vault.realDir);
     const command = new CommandService(vault.realDir, store);
     await command.rebuildIndex();
 
@@ -302,7 +302,7 @@ describe("core/command & memory-store & boot/config", () => {
       "utf8",
     );
 
-    const store = new MemoryReadModelStore(vault.realDir);
+    const store = new SqliteFtsReadModelStore(vault.realDir);
     const result = await store.rebuildFromDisk();
     expect(result.load_error).toBeTruthy();
     expect(store.getMeta().loadError).toContain("spec_version");

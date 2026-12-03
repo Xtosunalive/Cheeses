@@ -7,7 +7,7 @@ const EXCLUDED_TOP_DIR_SET = new Set<string>(EXCLUDED_SOURCE_TOP_DIRS);
 /**
  * Normalizes a relative path into clean POSIX format without leading "./" or trailing "/".
  */
-export function normalizeRelPath(rawRelPath: string): string {
+function normalizeRelPath(rawRelPath: string): string {
   if (rawRelPath.includes("\0")) {
     throw new CheesesError(403, "PATH_FORBIDDEN", "路径包含非法空字节。", {
       remediation: "请提供合法的知识库内相对路径。",

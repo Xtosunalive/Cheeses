@@ -9,7 +9,8 @@ import { Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { ZodError } from "zod";
 import { CommandService } from "./core/command.js";
-import { MemoryReadModelStore, type ReadModelStore } from "./core/memory-store.js";
+import type { ReadModelStore } from "./core/read-model.js";
+import { SqliteFtsReadModelStore } from "./core/sqlite-store.js";
 import { RemarkWikilinkDiscoverer } from "./domains/discovery/remark-wikilink-discoverer.js";
 import type { DiscovererPort } from "./domains/discovery/types.js";
 import { DocumentService } from "./domains/documents/service.js";
@@ -106,7 +107,7 @@ function buildHonoApp(services: ServerServices) {
 
 export function createApp(options: CreateAppOptions) {
   const libraryRealDir = fs.realpathSync(options.libraryRealDir);
-  const store = options.store ?? new MemoryReadModelStore(libraryRealDir);
+  const store = options.store ?? new SqliteFtsReadModelStore(libraryRealDir);
   const command = new CommandService(libraryRealDir, store);
   const discoverer = options.discoverer ?? new RemarkWikilinkDiscoverer();
   const documents = new DocumentService(libraryRealDir, store, command, discoverer);

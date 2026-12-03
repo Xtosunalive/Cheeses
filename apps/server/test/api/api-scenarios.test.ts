@@ -25,7 +25,11 @@ import {
 import { describe, expect, it } from "vitest";
 import { createTempVault } from "../../../../vitest.setup.js";
 import { createApp } from "../../src/app.js";
-import { loadDecisionsFile, loadRelationsFile, loadSourcesFile } from "../../src/core/loader.js";
+import {
+  loadDecisionsFile,
+  loadRelationsFile,
+  loadSourcesFile,
+} from "../../src/core/loader-truth.js";
 
 function writeVaultFile(vaultDir: string, relPath: string, content: string): void {
   const abs = path.join(vaultDir, relPath);
