@@ -1,60 +1,27 @@
 import fs from "node:fs";
 import path from "node:path";
-import { type Locator, type Page, expect, test } from "@playwright/test";
+import {
+  type IsolatedFullStackHandle,
+  appToast,
+  clickTopBarScan,
+  expect,
+  fillFirstKeyPoint,
+  navContainer,
+  navigateToView,
+  startIsolatedFullStack,
+  summaryInput,
+  test,
+} from "./browser-helpers.js";
 import {
   INITIAL_KAFKA_NOTE_PATH,
-  type IsolatedFullStackHandle,
   assertNoPathLeakage,
   seedExcludedNoiseFiles,
   seedInitialConcept,
   seedSampleNotes,
-  startIsolatedFullStack,
 } from "./fixtures.js";
 
-function navContainer(page: Page): Locator {
-  return page.getByRole("navigation", { name: "主导航" });
-}
-
-async function navigateToView(page: Page, viewName: "概念库" | "图谱" | "文档库"): Promise<void> {
-  const nav = navContainer(page);
-  await nav.hover();
-  const candidate = nav.getByRole("button", { name: viewName }).first();
-  await expect(candidate).toBeVisible();
-  await candidate.click();
-  await page.mouse.move(640, 120);
-}
-
-function summaryInput(page: Page): Locator {
-  return page.getByLabel(/简介/).or(page.getByPlaceholder(/简介/)).first();
-}
-
-async function fillFirstKeyPoint(page: Page, value: string): Promise<void> {
-  const pointField = page.getByLabel(/要点/).or(page.getByPlaceholder(/要点/)).first();
-
-  if ((await pointField.count()) === 0) {
-    const addPointBtn = page.getByRole("button", { name: /\+?\s*(添加)?要点/ }).first();
-    await expect(addPointBtn).toBeVisible();
-    await addPointBtn.click();
-  }
-
-  await expect(pointField).toBeVisible();
-  await pointField.fill(value);
-}
-
-async function clickTopBarScan(page: Page): Promise<void> {
-  const scanBtn = page.getByRole("button", { name: /扫描目录/ }).first();
-  await expect(scanBtn).toBeVisible();
-  await expect(scanBtn).toBeEnabled();
-  await Promise.all([
-    page.waitForResponse(
-      (res) => res.url().includes("/api/library/scan") && res.request().method() === "POST",
-    ),
-    scanBtn.click(),
-  ]);
-}
-
-test.describe("cheeses 0.1 浏览器级红队 E2E（隔离临时库 + 动态空闲端口）", () => {
-  test("1. 空库双引导与 0.1 三视图外壳边界（无 0.2 偷跑入口）", async ({ page }) => {
+test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动态空闲端口）", () => {
+  test("1. 空库双引导与 3 入口外壳边界（无 M6 筛选与规则/设置偷跑入口）", async ({ page }) => {
     const stack: IsolatedFullStackHandle = await startIsolatedFullStack({
       seedNotes: false,
       seedInitialConcept: false,
@@ -68,20 +35,24 @@ test.describe("cheeses 0.1 浏览器级红队 E2E（隔离临时库 + 动态空�
       await expect(page.getByRole("button", { name: /扫描目录/ })).toBeVisible();
       await expect(page.getByRole("button", { name: /重建索引/ })).toBeVisible();
 
-      // 0.1 NavRail has strictly 3 views: 概念库 / 图谱 / 文档库 (hover expands 48px rail to reveal labels)
+      // M4 外壳接缝：主导航为 AntD Menu，3 入口为 role="menuitem"（inline 无需 hover 即可见，必要时 hover 展开）
       const nav = navContainer(page);
-      await nav.hover();
-      await expect(nav.getByRole("button", { name: "概念库" })).toBeVisible();
-      await expect(nav.getByRole("button", { name: "图谱" })).toBeVisible();
-      await expect(nav.getByRole("button", { name: "文档库" })).toBeVisible();
+      if (!(await nav.getByRole("menuitem", { name: "概念库" }).first().isVisible())) {
+        await nav.hover();
+      }
+      await expect(nav.getByRole("menuitem", { name: "概念库" })).toBeVisible();
+      await expect(nav.getByRole("menuitem", { name: "图谱" })).toBeVisible();
+      await expect(nav.getByRole("menuitem", { name: "文档库" })).toBeVisible();
       await expect(nav.getByText("概念库")).toBeVisible();
       await expect(nav.getByText("图谱")).toBeVisible();
       await expect(nav.getByText("文档库")).toBeVisible();
 
-      // 0.2 views MUST NOT appear in 0.1
+      // 0.2 views MUST NOT appear in 0.1（button 与 menuitem 双角色反偷跑断言）
       await expect(page.getByRole("button", { name: /筛选与规则/ })).toHaveCount(0);
+      await expect(nav.getByRole("menuitem", { name: /筛选与规则/ })).toHaveCount(0);
       await expect(page.getByRole("link", { name: /筛选与规则/ })).toHaveCount(0);
       await expect(page.getByRole("button", { name: /^设置$/ })).toHaveCount(0);
+      await expect(nav.getByRole("menuitem", { name: /^设置$/ })).toHaveCount(0);
       await expect(page.getByRole("link", { name: /^设置$/ })).toHaveCount(0);
 
       // Empty vault dual guidance (AC-R7-01 / docs/05 §2.0)
@@ -395,28 +366,31 @@ test.describe("cheeses 0.1 浏览器级红队 E2E（隔离临时库 + 动态空�
       await fillFirstKeyPoint(page, dlqKeyPoint);
       await confirmBtn.click();
 
-      // Drawer smoothly transitions to certified State B while staying on notes/kafka.md
-      await expect(saveBtn).toBeVisible();
+      // 剧本 1（0.2 独立分框）：确认落盘后不再亮起待点「保存」，并弹自动消隐成功 Toast（替代 0.1 全宽横幅）
+      await expect(saveBtn).toHaveCount(0);
       await expect(confirmBtn).toHaveCount(0);
       await expect(rejectBtn).toHaveCount(0);
       await expect(page.getByRole("button", { name: /删除概念/ })).toHaveCount(0);
-      // Confirming a concept MUST auto-dismiss the previous stale scan banner (0.1.1)
-      await expect(page.getByTestId("cleanup-notice-banner")).toHaveCount(0);
+      await expect(appToast(page)).toBeVisible();
 
-      // Click "全屏打开概念页" in Drawer header -> opens full-page certified Concept Detail
+      // Click "全屏打开概念页" in Drawer header -> opens full-page certified Concept Detail (默认阅读态)
       await page.getByTestId("btn-drawer-open-full-concept").click();
       await expect(page.getByTestId("certified-concept-detail")).toBeVisible();
-      await expect(saveBtn).toBeVisible();
+      await expect(page.locator('[data-mode="read"]').first()).toBeVisible();
+      await expect(page.getByTestId("btn-edit-concept")).toBeVisible();
+      await expect(saveBtn).toHaveCount(0);
       await expect(confirmBtn).toHaveCount(0);
       await expect(rejectBtn).toHaveCount(0);
 
-      // Re-scan to bring back scan summary banner, then edit & click 保存 -> stale scan banner MUST disappear!
-      await clickTopBarScan(page);
-      await expect(page.getByTestId("cleanup-notice-banner")).toContainText("扫描完成");
-      await summaryInput(page).fill(`${dlqSummary}`);
+      // 0.2 阅读/编辑态分离：点「编辑」切表单态 → 改简介（脏态）→ 保存 → Toast + 回只读态
+      await page.getByTestId("btn-edit-concept").click();
+      await expect(page.locator('[data-mode="edit"]').first()).toBeVisible();
+      await expect(page.getByTestId("btn-cancel-edit-concept")).toBeVisible();
+      await summaryInput(page).fill(`${dlqSummary}（浏览器端编辑回写校验）`);
       await saveBtn.click();
-      await expect(page.getByTestId("save-success-indicator")).toBeVisible();
-      await expect(page.getByTestId("cleanup-notice-banner")).toHaveCount(0);
+      await expect(appToast(page)).toBeVisible();
+      await expect(page.locator('[data-mode="read"]').first()).toBeVisible();
+      await expect(page.locator('[data-mode="edit"]')).toHaveCount(0);
 
       // Also verify Concepts Overview 4-column structured cards and full-page pending rejection of "测试噪音词"
       await navigateToView(page, "概念库");
@@ -517,19 +491,19 @@ test.describe("cheeses 0.1 浏览器级红队 E2E（隔离临时库 + 动态空�
       fs.mkdirSync(path.dirname(redisNewAbs), { recursive: true });
       fs.renameSync(redisOldAbs, redisNewAbs);
       await clickTopBarScan(page);
-      await expect(page.getByTestId("cleanup-notice-banner")).toContainText(
-        "已同步更新 1 篇移动的普通文档路径",
-      );
+      // 0.2 分级轻通知：移动反馈走自动消隐 Toast（出现即可，不断言持久；移动后噪音词不复活见下断言）
+      await expect(appToast(page)).toBeVisible();
       await navigateToView(page, "概念库");
       await pendingTab.click();
       await expect(page.getByText("测试噪音词")).toHaveCount(0);
 
-      // Step 7: Delete concept page in Obsidian -> top banner explicitly reports 概念文档 (not 普通文档)
+      // Step 7: Delete concept page in Obsidian -> Toast explicitly reports 概念文档 (not 普通文档)
       fs.unlinkSync(path.join(stack.vault.dir, "concepts/死信队列.md"));
       await clickTopBarScan(page);
-      const conceptDelBanner = page.getByTestId("cleanup-notice-banner");
-      await expect(conceptDelBanner).toContainText("已同步移除 1 份概念文档");
-      await expect(conceptDelBanner).not.toContainText("普通文档");
+      const conceptDelToast = appToast(page);
+      await expect(conceptDelToast).toBeVisible();
+      await expect(conceptDelToast).toContainText(/概念文档/);
+      await expect(conceptDelToast).not.toContainText("普通文档");
 
       // Red-team UI visual/copy hygiene audit (docs/05 §7.2):
       // Zero path leakage, zero forbidden internal jargon, zero middle-dot separator
@@ -587,12 +561,16 @@ test.describe("cheeses 0.1 浏览器级红队 E2E（隔离临时库 + 动态空�
       await clickTopBarScan(page);
 
       // Part B: Open certified Apache Kafka, edit on disk concurrently, click "保存" -> 409 dialog & zero overwrite
+      // （0.2 独立分框：已确认概念默认只读态，须先点「编辑」进入表单态才能保存）
       const certifiedTab = page
         .getByRole("tab", { name: /已确认/ })
         .or(page.getByRole("button", { name: /已确认/ }))
         .first();
       await certifiedTab.click();
       await page.getByText("Apache Kafka").first().click();
+      await expect(page.locator('[data-mode="read"]').first()).toBeVisible();
+      await page.getByTestId("btn-edit-concept").click();
+      await expect(page.locator('[data-mode="edit"]').first()).toBeVisible();
       await expect(page.getByRole("button", { name: /^保存$/ })).toBeVisible();
 
       const manualLine = "\nObsidian 并发手改保护标记：BROWSER_409_KEEP_ME\n";
