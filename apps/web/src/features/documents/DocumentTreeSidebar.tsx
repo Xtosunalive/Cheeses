@@ -49,7 +49,15 @@ function collectDirKeys(nodes: readonly DocTreeDataNode[], acc: string[]): strin
   return acc;
 }
 
-const NODE_TEXT_STYLE = { fontSize: 14, fontWeight: 500, lineHeight: "36px" } as const;
+// 目录树正文：14px / 500 / colorText，行高 36px（inline-flex 不与 antd 行内图标断行）
+const NODE_TEXT_STYLE = {
+  fontSize: 14,
+  fontWeight: 500,
+  display: "inline-flex",
+  alignItems: "center",
+  verticalAlign: "middle",
+  height: 36,
+} as const;
 
 export function DocumentTreeSidebar({
   tree,
@@ -75,7 +83,7 @@ export function DocumentTreeSidebar({
         <span
           data-testid="doc-tree-file"
           data-doc-path={node.docPath}
-          className="flex min-w-0 items-center gap-1.5"
+          className="min-w-0 items-center gap-1.5"
           style={{ ...NODE_TEXT_STYLE, color: token.colorText }}
         >
           <span className="truncate">{label}</span>
@@ -149,10 +157,9 @@ export function DocumentTreeSidebar({
                 ? { background: token.colorPrimaryBg, color: token.colorPrimary }
                 : { background: "transparent", color: token.colorText }),
               ...NODE_TEXT_STYLE,
-              paddingLeft: 8,
-              paddingRight: 8,
+              padding: "8px 8px",
             }}
-            className="flex w-full cursor-pointer items-center rounded-[6px] py-1 text-left"
+            className="w-full cursor-pointer rounded-[6px] text-left"
             data-testid="doc-tree-all"
           >
             全部活跃文档
