@@ -1,5 +1,3 @@
-import { Badge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
 import { apiClient } from "@/lib/api-client";
 import { getConceptPaletteVars } from "@/lib/concept-palette";
 import { queryKeys } from "@/lib/query-keys";
@@ -13,7 +11,8 @@ import {
   UpOutlined,
 } from "@ant-design/icons";
 import { useQuery } from "@tanstack/react-query";
-import { Spin } from "antd";
+import { Button, Spin, Tag, theme } from "antd";
+import type { CSSProperties } from "react";
 
 export interface DocumentConceptReadingCardProps {
   kind: "certified" | "pending";
@@ -45,6 +44,7 @@ export function DocumentConceptReadingCard({
   onRejectPending,
   isRejecting = false,
 }: DocumentConceptReadingCardProps) {
+  const { token } = theme.useToken();
   const detailQuery = useQuery({
     queryKey: conceptId ? queryKeys.conceptDetail(conceptId) : ["concept-detail-disabled"],
     queryFn: () => apiClient.getConceptDetail(conceptId!),
@@ -54,21 +54,30 @@ export function DocumentConceptReadingCard({
   const hasMultipleLines = lines.length > 1;
   const currentLineNo = lines[activeLineIndex] ?? lines[0] ?? null;
 
+  const mutedStyle = { color: token.colorTextTertiary } as CSSProperties;
+
   return (
-    <div className="mt-2 pt-2 border-t-hairline space-y-2.5" data-testid="doc-concept-reading-card">
+    <div
+      className="mt-2 space-y-2.5 pt-2"
+      style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}
+      data-testid="doc-concept-reading-card"
+    >
       {/* Occurrence navigator */}
       {lines.length > 0 ? (
-        <div className="flex items-center justify-between gap-2 rounded-[6px] bg-[var(--surface-panel)] px-2 py-1.5 t-12">
-          <span className="text-[var(--text-secondary)] tabular-nums truncate">
+        <div
+          className="t-12 flex items-center justify-between gap-2 rounded-[6px] px-2 py-1.5"
+          style={{ background: token.colorFillQuaternary }}
+        >
+          <span className="truncate tabular-nums" style={{ color: token.colorTextSecondary }}>
             {hasMultipleLines
               ? `全文出现 ${lines.length} 处（当前 L${currentLineNo}）`
               : `位置 L${currentLineNo}`}
           </span>
           {hasMultipleLines ? (
-            <div className="flex items-center gap-0.5 shrink-0">
+            <div className="flex shrink-0 items-center gap-0.5">
               <Button
-                variant="ghost"
-                size="icon"
+                type="text"
+                size="small"
                 icon={<UpOutlined />}
                 aria-label="上一处出现位置"
                 onClick={(e) => {
@@ -79,8 +88,8 @@ export function DocumentConceptReadingCard({
                 data-testid="btn-prev-occurrence"
               />
               <Button
-                variant="ghost"
-                size="icon"
+                type="text"
+                size="small"
                 icon={<DownOutlined />}
                 aria-label="下一处出现位置"
                 onClick={(e) => {
@@ -97,13 +106,13 @@ export function DocumentConceptReadingCard({
 
       {kind === "pending" ? (
         <div className="space-y-2">
-          <p className="t-12 text-[var(--text-secondary)] m-0 leading-relaxed">
+          <p className="t-12 m-0 leading-relaxed" style={{ color: token.colorTextSecondary }}>
             该概念尚未确认落盘。左侧正文已高亮其出现位置，可点击「去确认」在右侧滑出抽屉对照原文补齐简介与核心要点。
           </p>
           <div className="flex items-center gap-1.5">
             <Button
-              variant="primary"
-              size="sm"
+              type="primary"
+              size="small"
               className="flex-1"
               onClick={(e) => {
                 e.stopPropagation();
@@ -115,8 +124,7 @@ export function DocumentConceptReadingCard({
             </Button>
             {onRejectPending ? (
               <Button
-                variant="secondary"
-                size="sm"
+                size="small"
                 loading={isRejecting}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -129,11 +137,13 @@ export function DocumentConceptReadingCard({
           </div>
         </div>
       ) : detailQuery.isLoading ? (
-        <div className="py-3 flex justify-center">
+        <div className="flex justify-center py-3">
           <Spin size="small" />
         </div>
       ) : detailQuery.isError || !detailQuery.data ? (
-        <div className="t-12 text-[var(--text-muted)]">无法加载概念详情</div>
+        <div className="t-12" style={mutedStyle}>
+          无法加载概念详情
+        </div>
       ) : (
         (() => {
           const { concept, relations } = detailQuery.data;
@@ -146,9 +156,12 @@ export function DocumentConceptReadingCard({
               {/* Summary */}
               {concept.summary ? (
                 <div className="space-y-0.5">
-                  <div className="t-12 font-medium text-[var(--text-muted)]">简介</div>
+                  <div className="t-12 font-medium" style={mutedStyle}>
+                    简介
+                  </div>
                   <p
-                    className="t-12 text-[var(--text-primary)] m-0 leading-relaxed"
+                    className="t-12 m-0 leading-relaxed"
+                    style={{ color: token.colorText }}
                     data-testid="reading-card-summary"
                   >
                     {concept.summary}
@@ -159,14 +172,20 @@ export function DocumentConceptReadingCard({
               {/* Key points */}
               {concept.key_points.length > 0 ? (
                 <div className="space-y-1">
-                  <div className="t-12 font-medium text-[var(--text-muted)]">核心要点</div>
-                  <ul className="space-y-1 m-0 pl-0 list-none" data-testid="reading-card-keypoints">
+                  <div className="t-12 font-medium" style={mutedStyle}>
+                    核心要点
+                  </div>
+                  <ul className="m-0 list-none space-y-1 pl-0" data-testid="reading-card-keypoints">
                     {concept.key_points.slice(0, 3).map((point, idx) => (
                       <li
                         key={`${concept.id}-kp-${idx}`}
-                        className="flex items-start gap-1.5 t-12 text-[var(--text-secondary)]"
+                        className="t-12 flex items-start gap-1.5"
+                        style={{ color: token.colorTextSecondary }}
                       >
-                        <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent-solid)]" />
+                        <span
+                          className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full"
+                          style={{ background: token.colorPrimary }}
+                        />
                         <span>{point}</span>
                       </li>
                     ))}
@@ -176,14 +195,27 @@ export function DocumentConceptReadingCard({
 
               {/* Compact properties */}
               {propertyEntries.length > 0 ? (
-                <dl className="m-0 rounded-[6px] border-hairline bg-[var(--surface-panel)] divide-y divide-[var(--border-hairline)]">
-                  {propertyEntries.map(([key, value]) => (
+                <dl
+                  className="m-0 overflow-hidden rounded-[6px]"
+                  style={{
+                    background: token.colorFillQuaternary,
+                    border: `1px solid ${token.colorBorderSecondary}`,
+                  }}
+                >
+                  {propertyEntries.map(([key, value], idx) => (
                     <div
                       key={key}
-                      className="flex items-baseline justify-between gap-2 px-2 py-1 t-12"
+                      className="t-12 flex items-baseline justify-between gap-2 px-2 py-1"
+                      style={
+                        idx > 0
+                          ? { borderTop: `1px solid ${token.colorBorderSecondary}` }
+                          : undefined
+                      }
                     >
-                      <dt className="text-[var(--text-muted)] shrink-0">{key}</dt>
-                      <dd className="m-0 text-[var(--text-primary)] text-right truncate">
+                      <dt className="shrink-0" style={mutedStyle}>
+                        {key}
+                      </dt>
+                      <dd className="m-0 truncate text-right" style={{ color: token.colorText }}>
                         {String(value)}
                       </dd>
                     </div>
@@ -194,7 +226,7 @@ export function DocumentConceptReadingCard({
               {/* In-document explicit relations */}
               {inDocRelations.length > 0 ? (
                 <div className="space-y-1" data-testid="reading-card-indoc-relations">
-                  <div className="t-12 font-medium text-[var(--text-muted)]">
+                  <div className="t-12 font-medium" style={mutedStyle}>
                     与本文其他概念的关系（{inDocRelations.length}）
                   </div>
                   <div className="space-y-1">
@@ -211,28 +243,35 @@ export function DocumentConceptReadingCard({
                               onSelectPeerConcept(peerInfo.entityKey);
                             }
                           }}
-                          className="flex w-full items-center gap-1.5 rounded-[6px] border-hairline bg-[var(--surface-panel)] hover:bg-[var(--surface-subtle)] px-2 py-1.5 text-left t-12 transition-colors cursor-pointer"
+                          className="t-12 flex w-full cursor-pointer items-center gap-1.5 rounded-[6px] px-2 py-1.5 text-left transition-colors"
+                          style={{
+                            background: token.colorFillQuaternary,
+                            border: `1px solid ${token.colorBorderSecondary}`,
+                            color: token.colorText,
+                          }}
                           data-testid="reading-card-indoc-relation-item"
                         >
                           {rel.direction === "outgoing" ? (
                             <ArrowRightOutlined
-                              className="text-[10px] text-[var(--text-muted)] shrink-0"
+                              className="shrink-0 text-[10px]"
+                              style={mutedStyle}
                               aria-hidden="true"
                             />
                           ) : (
                             <ArrowLeftOutlined
-                              className="text-[10px] text-[var(--text-muted)] shrink-0"
+                              className="shrink-0 text-[10px]"
+                              style={mutedStyle}
                               aria-hidden="true"
                             />
                           )}
-                          <Badge tone="indigo">{rel.relation_display_name}</Badge>
+                          <Tag color="processing" style={{ marginInlineEnd: 0 }}>
+                            {rel.relation_display_name}
+                          </Tag>
                           <span
-                            className="h-2 w-2 rounded-full shrink-0"
+                            className="h-2 w-2 shrink-0 rounded-full"
                             style={{ backgroundColor: peerPalette.dot }}
                           />
-                          <span className="font-medium text-[var(--text-primary)] truncate">
-                            {rel.peer_name}
-                          </span>
+                          <span className="truncate font-medium">{rel.peer_name}</span>
                         </button>
                       );
                     })}
@@ -243,15 +282,19 @@ export function DocumentConceptReadingCard({
               {/* Cross-document relations banner + Graph jump */}
               {crossDocRelationsCount > 0 ? (
                 <div
-                  className="flex items-center justify-between gap-2 rounded-[6px] border-hairline bg-[var(--surface-panel)] px-2.5 py-1.5 t-12"
+                  className="t-12 flex items-center justify-between gap-2 rounded-[6px] px-2.5 py-1.5"
+                  style={{
+                    background: token.colorFillQuaternary,
+                    border: `1px solid ${token.colorBorderSecondary}`,
+                  }}
                   data-testid="reading-card-crossdoc-relations"
                 >
-                  <span className="text-[var(--text-secondary)] tabular-nums">
+                  <span className="tabular-nums" style={{ color: token.colorTextSecondary }}>
                     另有 {crossDocRelationsCount} 条跨文档关系
                   </span>
                   <Button
-                    variant="ghost"
-                    size="sm"
+                    type="text"
+                    size="small"
                     icon={<ApartmentOutlined />}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -267,8 +310,8 @@ export function DocumentConceptReadingCard({
               {/* Action bar */}
               <div className="flex items-center gap-1.5 pt-1">
                 <Button
-                  variant="primary"
-                  size="sm"
+                  type="primary"
+                  size="small"
                   icon={<EditOutlined />}
                   className="flex-1"
                   onClick={(e) => {
@@ -280,8 +323,7 @@ export function DocumentConceptReadingCard({
                   编辑
                 </Button>
                 <Button
-                  variant="secondary"
-                  size="sm"
+                  size="small"
                   icon={<ApartmentOutlined />}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -292,8 +334,8 @@ export function DocumentConceptReadingCard({
                   图谱
                 </Button>
                 <Button
-                  variant="ghost"
-                  size="sm"
+                  type="text"
+                  size="small"
                   icon={<ExpandOutlined />}
                   aria-label="打开完整概念页"
                   title="打开完整概念页"

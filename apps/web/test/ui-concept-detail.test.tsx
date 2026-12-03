@@ -1,0 +1,166 @@
+import { App } from "@/App";
+import { CertifiedConceptDetail } from "@/features/concepts/CertifiedConceptDetail";
+import { PendingConceptDetail } from "@/features/concepts/PendingConceptDetail";
+import { queryKeys } from "@/lib/query-keys";
+import type { PendingConceptDetailResponse } from "@cheeses/shared";
+import { describe, expect, it } from "vitest";
+import {
+  KAFKA_CONCEPT_ID,
+  buildErrorStatus,
+  buildKafkaConceptDetail,
+  createStaticQueryClient,
+  renderWithQueryClient,
+} from "./helpers/ui-test-utils";
+
+describe("SPEC concept detail contracts (button mutual exclusion, anti-fake-zero load_error)", () => {
+  it("pending detail view hides 保存 and renders only 确认并落盘 + 忽略", () => {
+    const client = createStaticQueryClient();
+    const pendingKey = "死信队列";
+    const pendingDetail: PendingConceptDetailResponse = {
+      pending_key: pendingKey,
+      name: "死信队列",
+      certification: "pending",
+      evidence: [
+        {
+          document_id: "doc-1",
+          relative_path: "notes/kafka.md",
+          content_hash: "sha256:abc",
+          locator: "L12",
+          excerpt: "生产环境搭配 [[死信队列]] 隔离消费失败消息。",
+          source_exists: true,
+          source_status: "synced",
+        },
+      ],
+    };
+    client.setQueryData(queryKeys.pendingConceptDetail(pendingKey), pendingDetail);
+
+    const html = renderWithQueryClient(
+      client,
+      <PendingConceptDetail
+        pendingKey={pendingKey}
+        onConfirmed={() => undefined}
+        onRejected={() => undefined}
+        onOpenDocument={() => undefined}
+      />,
+    );
+
+    expect(html).toContain('data-testid="btn-confirm-concept"');
+    expect(html).toContain("确认并落盘");
+    expect(html).toContain('data-testid="btn-reject-concept"');
+    expect(html).toContain("忽略");
+    expect(html).not.toContain('data-testid="btn-save-concept"');
+    expect(html).not.toContain("删除概念");
+    expect(html).not.toContain("·");
+  });
+
+  it("certified detail defaults to the read frame: 编辑 shown, 保存 hidden, and 确认并落盘/忽略/删除概念 all absent", () => {
+    const client = createStaticQueryClient();
+    client.setQueryData(queryKeys.conceptDetail(KAFKA_CONCEPT_ID), buildKafkaConceptDetail());
+
+    const html = renderWithQueryClient(
+      client,
+      <CertifiedConceptDetail
+        conceptId={KAFKA_CONCEPT_ID}
+        libraryName="demo-vault"
+        onOpenConcept={() => undefined}
+        onOpenDocument={() => undefined}
+        onOpenInGraph={() => undefined}
+        onBackToOrigin={() => undefined}
+      />,
+    );
+
+    // ADR-037 read/edit separation: read mode is the default and exposes only 编辑
+    expect(html).toContain('data-mode="read"');
+    expect(html).toContain('data-testid="btn-edit-concept"');
+    expect(html).toContain("编辑");
+    expect(html).toContain('data-testid="btn-back-to-origin"');
+    expect(html).not.toContain('data-testid="btn-save-concept"');
+    expect(html).not.toContain('data-testid="btn-cancel-edit-concept"');
+    expect(html).not.toContain('data-testid="btn-confirm-concept"');
+    expect(html).not.toContain('data-testid="btn-reject-concept"');
+    expect(html).not.toContain("确认并落盘");
+    expect(html).not.toContain("删除概念");
+    // save success moved to auto-dismiss Toast (ADR-037): no inline indicator element
+    expect(html).not.toContain('data-testid="save-success-indicator"');
+    expect(html).not.toContain("已保存");
+    expect(html).not.toContain("·");
+  });
+
+  it("drawer mode in PendingConceptDetail and CertifiedConceptDetail preserves strict button mutual exclusion", () => {
+    const client = createStaticQueryClient();
+    const pendingKey = "死信队列";
+    client.setQueryData(queryKeys.pendingConceptDetail(pendingKey), {
+      pending_key: pendingKey,
+      name: "死信队列",
+      certification: "pending",
+      evidence: [],
+    } satisfies PendingConceptDetailResponse);
+
+    const pendingDrawerHtml = renderWithQueryClient(
+      client,
+      <PendingConceptDetail
+        mode="drawer"
+        pendingKey={pendingKey}
+        onConfirmed={() => undefined}
+        onRejected={() => undefined}
+        onOpenDocument={() => undefined}
+      />,
+    );
+    expect(pendingDrawerHtml).toContain('data-testid="btn-confirm-concept"');
+    expect(pendingDrawerHtml).toContain('data-testid="btn-reject-concept"');
+    expect(pendingDrawerHtml).not.toContain('data-testid="btn-save-concept"');
+    expect(pendingDrawerHtml).not.toContain('data-testid="side-panel"');
+
+    client.setQueryData(
+      queryKeys.conceptDetail(KAFKA_CONCEPT_ID),
+      buildKafkaConceptDetail({ freeBodyMarkdown: "## 说明与思考\n自由正文只读预览。" }),
+    );
+
+    const certifiedDrawerHtml = renderWithQueryClient(
+      client,
+      <CertifiedConceptDetail
+        mode="drawer"
+        conceptId={KAFKA_CONCEPT_ID}
+        libraryName="demo-vault"
+        onOpenConcept={() => undefined}
+        onOpenDocument={() => undefined}
+        onOpenInGraph={() => undefined}
+        onBackToOrigin={() => undefined}
+      />,
+    );
+    // Drawer quick view defaults to the read frame too: 编辑 only, save hidden
+    expect(certifiedDrawerHtml).toContain('data-mode="read"');
+    expect(certifiedDrawerHtml).toContain('data-testid="btn-edit-concept"');
+    expect(certifiedDrawerHtml).not.toContain('data-testid="btn-save-concept"');
+    expect(certifiedDrawerHtml).not.toContain('data-testid="btn-confirm-concept"');
+    expect(certifiedDrawerHtml).not.toContain('data-testid="btn-reject-concept"');
+    expect(certifiedDrawerHtml).not.toContain('data-testid="side-panel"');
+  });
+
+  it("never masquerades as an empty 0-item library when system status reports a non-empty load_error (AC-R7-01)", () => {
+    const client = createStaticQueryClient();
+    client.setQueryData(
+      queryKeys.systemStatus,
+      buildErrorStatus("ontology.yaml 规范版本不受支持（仅支持 1.0）。"),
+    );
+
+    const errorHtml = renderWithQueryClient(client, <App />);
+    expect(errorHtml).toContain('data-testid="load-error-state"');
+    expect(errorHtml).toContain("知识库读取异常");
+    expect(errorHtml).toContain("ontology.yaml 规范版本不受支持");
+    expect(errorHtml).not.toContain('data-testid="empty-library-state"');
+    expect(errorHtml).not.toContain("开始构建个人知识本体");
+    // Full-width scan banners are retired (ADR-037); persistent error banner testid remains for blocking errors only
+    expect(errorHtml).not.toContain('data-testid="cleanup-notice-banner"');
+
+    // Contrast: when load_error is null and all counts are 0, render EmptyLibraryState cleanly
+    const emptyClient = createStaticQueryClient();
+    emptyClient.setQueryData(queryKeys.systemStatus, {
+      ...buildErrorStatus("ontology.yaml 规范版本不受支持（仅支持 1.0）。"),
+      load_error: null,
+    });
+    const emptyHtml = renderWithQueryClient(emptyClient, <App />);
+    expect(emptyHtml).toContain('data-testid="empty-library-state"');
+    expect(emptyHtml).not.toContain('data-testid="load-error-state"');
+  });
+});

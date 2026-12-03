@@ -1,0 +1,301 @@
+import { ActiveExpansionCard } from "@/components/shell/ActiveExpansionCard";
+import { AppTopBar } from "@/components/shell/AppTopBar";
+import { ConceptsOverview } from "@/features/concepts/ConceptsOverview";
+import { GraphCanvas } from "@/features/graph/GraphCanvas";
+import { queryKeys } from "@/lib/query-keys";
+import { summarizeRebuild, summarizeScanCleanup } from "@/lib/scan-summary";
+import type { GraphEdge, GraphNode, ListConceptsResponse } from "@cheeses/shared";
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { createStaticQueryClient, renderWithQueryClient } from "./helpers/ui-test-utils";
+
+function renderToStatic(node: ReactNode): string {
+  return renderToStaticMarkup(node);
+}
+
+describe("SPEC shell, graph and toast-era notification contracts", () => {
+  it("retired scan banners are replaced by Toast summaries that still distinguish ordinary docs, concept docs, moved docs and dangling relations", () => {
+    const combined = summarizeScanCleanup({
+      scanned_docs: 3,
+      pending_count: 1,
+      auto_removed_docs: ["notes/removed.md"],
+      auto_removed_concepts: ["concepts/死信队列.md"],
+      auto_moved_docs: [
+        {
+          from_path: "原语卡.md",
+          to_path: "软件工程管理/原语卡.md",
+        },
+      ],
+      auto_cleaned_relations: [
+        {
+          id: "r1",
+          source_id: "c1",
+          target_id: "c2",
+          relation_type: "DEPENDS_ON",
+          reason: "关联概念页已删除",
+        },
+      ],
+    });
+
+    expect(combined.level).toBe("warning");
+    expect(combined.text).toContain("已自动移除 1 篇普通文档（notes/removed.md）");
+    expect(combined.text).toContain("已同步移除 1 份概念文档（concepts/死信队列.md）");
+    expect(combined.text).toContain(
+      "已同步更新 1 篇移动的普通文档路径（原语卡.md → 软件工程管理/原语卡.md）",
+    );
+    expect(combined.text).toContain("已自动清理 1 条悬空关系");
+    expect(combined.text).not.toContain("·");
+
+    // Concept-only deletion notice still displays clearly even with 0 ordinary docs & 0 relations
+    const conceptOnly = summarizeScanCleanup({
+      scanned_docs: 0,
+      pending_count: 0,
+      auto_removed_docs: [],
+      auto_removed_concepts: ["concepts/Apache-Kafka.md"],
+      auto_moved_docs: [],
+      auto_cleaned_relations: [],
+    });
+    expect(conceptOnly.text).toContain("已同步移除 1 份概念文档（concepts/Apache-Kafka.md）");
+    expect(conceptOnly.text).not.toContain("普通文档");
+
+    // Clean scan keeps the info-level summary
+    const clean = summarizeScanCleanup({
+      scanned_docs: 5,
+      pending_count: 2,
+      auto_removed_docs: [],
+      auto_removed_concepts: [],
+      auto_moved_docs: [],
+      auto_cleaned_relations: [],
+    });
+    expect(clean.level).toBe("info");
+    expect(clean.text).toBe("扫描完成：检查 5 篇普通文档，待确认概念 2 项");
+
+    // Rebuild summaries follow the same rule
+    const rebuild = summarizeRebuild({
+      concepts_count: 12,
+      relations_count: 7,
+      documents_count: 30,
+      auto_removed_concepts: [],
+      auto_cleaned_relations: [],
+    });
+    expect(rebuild.level).toBe("info");
+    expect(rebuild.text).toBe("索引重建完成：已加载 12 个概念、7 条关系、30 篇普通文档");
+  });
+
+  it("ActiveExpansionCard shows tiered properties (hide on 0, fold >3), single-line evidence, and omits redundant certified badge", () => {
+    const baseNode: GraphNode = {
+      id: "c-kafka",
+      name: "Apache Kafka",
+      aliases: ["Kafka"],
+      summary: "高吞吐分布式消息系统。",
+      key_points: ["顺序写盘", "分区并发"],
+      properties: {},
+      tags: ["消息队列"],
+      note_path: "concepts/Apache-Kafka.md",
+      evidence_count: 0,
+    };
+
+    // 0 properties & 0 evidence -> both blocks omitted cleanly
+    const minimalHtml = renderToStatic(
+      <ActiveExpansionCard
+        target={{ kind: "node", node: baseNode }}
+        libraryName="demo-vault"
+        onClose={() => undefined}
+        onOpenConcept={() => undefined}
+        onOpenDocument={() => undefined}
+        onFocusNode={() => undefined}
+      />,
+    );
+    expect(minimalHtml).not.toContain('data-testid="expansion-node-properties"');
+    expect(minimalHtml).not.toContain('data-testid="expansion-node-evidence"');
+    expect(minimalHtml).not.toContain("已确认");
+    expect(minimalHtml).not.toContain("·");
+
+    // 4 properties + 2 evidences -> first 3 properties shown, overflow toggle shown, single-line source link shown
+    const richHtml = renderToStatic(
+      <ActiveExpansionCard
+        target={{
+          kind: "node",
+          node: {
+            ...baseNode,
+            properties: {
+              通信协议: "TCP",
+              保留期: "7 天",
+              副本数: 3,
+              压缩方式: "LZ4",
+            },
+            evidence_count: 2,
+            first_evidence: {
+              document_id: "doc-1",
+              relative_path: "notes/kafka.md",
+              locator: "L12",
+              source_exists: true,
+            },
+          },
+        }}
+        libraryName="demo-vault"
+        onClose={() => undefined}
+        onOpenConcept={() => undefined}
+        onOpenDocument={() => undefined}
+        onFocusNode={() => undefined}
+      />,
+    );
+    expect(richHtml).toContain('data-testid="expansion-node-properties"');
+    expect(richHtml).toContain("属性（4）");
+    expect(richHtml).toContain("通信协议");
+    expect(richHtml).toContain("TCP");
+    expect(richHtml).toContain("展开其余 1 项");
+    expect(richHtml).not.toContain("压缩方式");
+    expect(richHtml).toContain('data-testid="expansion-open-source-doc"');
+    expect(richHtml).toContain("notes/kafka.md");
+    expect(richHtml).toContain("共 2 处");
+    expect(richHtml).toContain('data-testid="graph-focus-node"');
+    expect(richHtml).not.toContain("·");
+
+    // When already focused on center node, hide 聚焦 1 跳 button
+    const focusedCardHtml = renderToStatic(
+      <ActiveExpansionCard
+        target={{ kind: "node", node: baseNode }}
+        libraryName="demo-vault"
+        isFocusedCenter
+        onClose={() => undefined}
+        onOpenConcept={() => undefined}
+        onOpenDocument={() => undefined}
+        onFocusNode={() => undefined}
+      />,
+    );
+    expect(focusedCardHtml).not.toContain('data-testid="graph-focus-node"');
+  });
+
+  it("GraphCanvas full-graph mode renders all nodes/edges and softly dims unrelated nodes on selection", () => {
+    const makeNode = (id: string, name: string): GraphNode => ({
+      id,
+      name,
+      aliases: [],
+      summary: `${name} 简介`,
+      key_points: ["要点 1"],
+      properties: {},
+      tags: [],
+      note_path: `concepts/${id}.md`,
+      evidence_count: 0,
+    });
+
+    const nodes = [
+      makeNode("n1", "Apache Kafka"),
+      makeNode("n2", "死信队列"),
+      makeNode("n3", "独立孤立概念"),
+    ];
+    const edges: GraphEdge[] = [
+      {
+        id: "e1",
+        source_id: "n1",
+        target_id: "n2",
+        relation_type: "DEPENDS_ON",
+        relation_display_name: "依赖",
+        rationale: "失败消息转入死信队列",
+      },
+    ];
+
+    // Full graph with n1 selected -> n1 & n2 stay highlighted (data-dimmed="false"), isolated n3 dims ("true")
+    const html = renderToStatic(
+      <GraphCanvas
+        centerId={null}
+        nodes={nodes}
+        edges={edges}
+        selectedNodeId="n1"
+        selectedEdgeId={null}
+        onSelectNode={() => undefined}
+        onSelectEdge={() => undefined}
+        onBackgroundClick={() => undefined}
+      />,
+    );
+    expect(html).toContain('data-graph-mode="full"');
+    expect(html).toContain("暂无显式关系的概念");
+    expect(html).toContain(
+      'data-node-id="n1" data-node-name="Apache Kafka" data-is-center="false" data-dimmed="false"',
+    );
+    expect(html).toContain(
+      'data-node-id="n2" data-node-name="死信队列" data-is-center="false" data-dimmed="false"',
+    );
+    expect(html).toContain(
+      'data-node-id="n3" data-node-name="独立孤立概念" data-is-center="false" data-dimmed="true"',
+    );
+  });
+
+  it("ConceptsOverview renders auto-ontology 4-column structured metrics cards without middle-dot separators", () => {
+    const client = createStaticQueryClient();
+    const listRes: ListConceptsResponse = {
+      items: [
+        {
+          id: "c-kafka",
+          name: "Apache Kafka",
+          aliases: ["Kafka"],
+          summary: "高吞吐分布式消息系统。",
+          key_points_preview: ["顺序写盘", "零拷贝", "分区并发"],
+          tags: ["消息队列", "分布式"],
+          certification: "certified",
+          format_status: "valid",
+          properties_count: 2,
+          relations_count: 1,
+          evidence_count: 2,
+          has_drifted_source: false,
+          note_path: "concepts/Apache-Kafka.md",
+        },
+      ],
+      counts: {
+        all: 1,
+        certified: 1,
+        pending: 0,
+        invalid: 0,
+      },
+      tags: ["消息队列", "分布式"],
+    };
+    client.setQueryData(
+      queryKeys.concepts({ status: "all", tag: undefined, q: undefined }),
+      listRes,
+    );
+
+    const html = renderWithQueryClient(
+      client,
+      <ConceptsOverview
+        onOpenCertified={() => undefined}
+        onOpenPending={() => undefined}
+        onOpenCreateConcept={() => undefined}
+      />,
+    );
+
+    expect(html).toContain('data-testid="concept-card"');
+    expect(html).toContain("Apache Kafka");
+    expect(html).toContain("核心要点");
+    expect(html).toContain("自由属性");
+    expect(html).toContain("关联关系");
+    expect(html).toContain("来源出处");
+    expect(html).not.toContain("·");
+  });
+
+  it("AppTopBar omits redundant library Tag when libraryName === cheeses and keeps the global search trigger", () => {
+    const sameNameBar = renderToStatic(
+      <AppTopBar
+        libraryName="cheeses"
+        breadcrumbs={[{ label: "文档库" }, { label: "kafka.md" }]}
+        onBrandClick={() => undefined}
+        onOpenGlobalSearch={() => undefined}
+        onScanLibrary={() => undefined}
+        onRebuildIndex={() => undefined}
+        isScanning={false}
+        isRebuilding={false}
+        themeMode="system"
+        resolvedDark={false}
+        onToggleTheme={() => undefined}
+      />,
+    );
+    expect(sameNameBar.match(/cheeses/g)?.length).toBe(1);
+    expect(sameNameBar).toContain('data-testid="global-search-trigger"');
+    expect(sameNameBar).toContain("搜索概念、属性、文档…");
+    expect(sameNameBar).toContain('data-testid="action-scan-library"');
+    expect(sameNameBar).toContain('data-testid="action-rebuild-index"');
+    expect(sameNameBar).toContain('data-testid="action-toggle-theme"');
+    expect(sameNameBar).not.toContain("·");
+  });
+});

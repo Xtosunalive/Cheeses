@@ -1,14 +1,19 @@
 import { type ThemeConfig, theme as antdTheme } from "antd";
 
-export const APP_FONT_FAMILY =
+const APP_FONT_FAMILY =
   '-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif';
 
-export const APP_MONO_FONT_FAMILY =
+const APP_MONO_FONT_FAMILY =
   'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, monospace';
 
 /**
  * Single global Ant Design 6 theme source of truth shared across all views, panels,
  * modals, drawers, tables, cards, tabs, buttons, inputs, selects, tags, and typography.
+ *
+ * CSS variable mode (ADR-036 single source of truth): AntD 6 enables `cssVar`
+ * by default; the `cssVar.key` here pins one stable variable scope so light/dark
+ * algorithm switches refresh the same `--ant-*` variables in place. All colors,
+ * radii and borders must come from `theme.useToken()` — never hand-copied CSS.
  *
  * Unified 3-step typography scale:
  * - Page H1: 18px (fontSizeHeading4)
@@ -17,6 +22,7 @@ export const APP_MONO_FONT_FAMILY =
  */
 export function buildAppTheme(isDark: boolean): ThemeConfig {
   return {
+    cssVar: { key: "cheeses" },
     algorithm: isDark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
     token: {
       fontFamily: APP_FONT_FAMILY,
@@ -33,16 +39,15 @@ export function buildAppTheme(isDark: boolean): ThemeConfig {
       borderRadiusLG: 10,
       controlHeight: 32,
       controlHeightSM: 28,
-      colorBgLayout: isDark ? "#111113" : "#f7f8fa",
-      colorBgContainer: isDark ? "#18191b" : "#ffffff",
-      colorBgElevated: isDark ? "#1f2124" : "#ffffff",
-      colorBorder: isDark ? "#313338" : "#d9dce3",
-      colorBorderSecondary: isDark ? "#27292e" : "#e6e8ee",
-      colorText: isDark ? "#edeef0" : "#1f2328",
-      colorTextSecondary: isDark ? "#b0b4ba" : "#57606a",
-      colorTextTertiary: isDark ? "#838890" : "#7d8590",
     },
     components: {
+      Layout: {
+        headerBg: "transparent",
+        headerHeight: 48,
+        headerPadding: "0 12px",
+        bodyBg: "transparent",
+        siderBg: "transparent",
+      },
       Card: {
         headerFontSize: 14,
         headerFontSizeSM: 14,
@@ -55,9 +60,7 @@ export function buildAppTheme(isDark: boolean): ThemeConfig {
         titleFontSizeSM: 14,
       },
       Table: {
-        headerBg: isDark ? "#1c1e22" : "#f7f8fa",
-        headerSplitColor: isDark ? "#27292e" : "#e6e8ee",
-        rowHoverBg: isDark ? "#22242a" : "#f5f7fb",
+        headerSplitColor: "transparent",
         cellPaddingBlockMD: 11,
         cellPaddingInlineMD: 16,
       },

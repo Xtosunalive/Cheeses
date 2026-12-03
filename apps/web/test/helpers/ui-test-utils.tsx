@@ -1,0 +1,163 @@
+import type {
+  ConceptDetailResponse,
+  DocumentDetailResponse,
+  SystemStatusResponse,
+} from "@cheeses/shared";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+export function renderWithQueryClient(client: QueryClient, node: ReactNode): string {
+  return renderToStaticMarkup(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
+}
+
+export function createStaticQueryClient(): QueryClient {
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+        staleTime: Number.POSITIVE_INFINITY,
+      },
+    },
+  });
+}
+
+export function createInteractiveQueryClient(): QueryClient {
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+      },
+    },
+  });
+}
+
+/**
+ * Per-file compatibility shims for AntD 6 widgets under happy-dom (matchMedia,
+ * ResizeObserver, scrollIntoView). Called from beforeAll inside the declaring
+ * test file only; no global vitest config is touched.
+ */
+export function setupDomShims(): void {
+  if (typeof window === "undefined") return;
+  if (typeof window.matchMedia !== "function") {
+    Object.defineProperty(window, "matchMedia", {
+      writable: true,
+      value: (query: string): MediaQueryList =>
+        ({
+          matches: false,
+          media: query,
+          onchange: null,
+          addListener: () => undefined,
+          removeListener: () => undefined,
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+          dispatchEvent: () => false,
+        }) as MediaQueryList,
+    });
+  }
+  if (typeof window.ResizeObserver !== "function") {
+    class ResizeObserverStub {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+    Object.defineProperty(window, "ResizeObserver", {
+      writable: true,
+      value: ResizeObserverStub,
+    });
+  }
+  if (typeof Element.prototype.scrollIntoView !== "function") {
+    Object.defineProperty(Element.prototype, "scrollIntoView", {
+      writable: true,
+      value: () => undefined,
+    });
+  }
+}
+
+/**
+ * happy-dom never fires real CSS transition events, so rc-motion leave transitions
+ * of AntD Modals/Collapse would hang forever. Dispatching a synthetic
+ * `transitionend` on the motion nodes completes them (same file scope only).
+ */
+export function flushModalMotion(): void {
+  for (const node of document.querySelectorAll(".ant-modal")) {
+    node.dispatchEvent(new Event("transitionend"));
+  }
+}
+
+export const KAFKA_CONCEPT_ID = "c0000001-0000-4000-8000-000000000001";
+
+export function buildKafkaConceptDetail(overrides?: {
+  summary?: string;
+  keyPoints?: string[];
+  properties?: Record<string, string | number | boolean>;
+  freeBodyMarkdown?: string;
+  relations?: ConceptDetailResponse["relations"];
+}): ConceptDetailResponse {
+  return {
+    concept: {
+      id: KAFKA_CONCEPT_ID,
+      domain_ids: ["d0000001-0000-4000-8000-000000000001"],
+      name: "Apache Kafka",
+      aliases: ["Kafka"],
+      summary: overrides?.summary ?? "高吞吐分布式消息系统。",
+      key_points: overrides?.keyPoints ?? ["顺序写盘与零拷贝"],
+      properties: overrides?.properties ?? { 通信协议: "TCP" },
+      tags: ["消息队列"],
+      evidence: [],
+      certification: "certified",
+      format_status: "valid",
+      note_path: "concepts/Apache-Kafka.md",
+      lifecycle: "active",
+      ontology_version: 2,
+    },
+    file_sha256: "sha256:deadbeef",
+    free_body_markdown: overrides?.freeBodyMarkdown ?? "",
+    relations: overrides?.relations ?? [],
+    evidence: [],
+    all_sources_removed: false,
+  };
+}
+
+export function buildDocumentDetail(overrides?: {
+  documentId?: string;
+  contentMarkdown?: string;
+  mentionedConcepts?: DocumentDetailResponse["mentioned_concepts"];
+  sourceTags?: string[];
+  status?: "synced" | "drifted";
+  relativePath?: string;
+}): DocumentDetailResponse {
+  return {
+    document: {
+      id: overrides?.documentId ?? "doc-1",
+      relative_path: overrides?.relativePath ?? "notes/kafka.md",
+      title: "Kafka 实践笔记",
+      acknowledged_hash: "sha256:111",
+      content_hash: "sha256:111",
+      status: overrides?.status ?? "synced",
+      ingested_at: "2026-12-02T00:00:00Z",
+      acknowledged_at: "2026-12-02T00:00:00Z",
+    },
+    content_markdown: overrides?.contentMarkdown ?? "",
+    wikilinks: [],
+    mentioned_concepts: overrides?.mentionedConcepts ?? [],
+    ...(overrides?.sourceTags ? { source_tags: overrides.sourceTags } : {}),
+  } as DocumentDetailResponse;
+}
+
+export function buildErrorStatus(loadError: string): SystemStatusResponse {
+  return {
+    library_name: "broken-vault",
+    ontology_version: 1,
+    last_scanned_at: null,
+    counts: {
+      docs: 0,
+      drifted_docs: 0,
+      concepts: 0,
+      pending_concepts: 0,
+      invalid_concepts: 0,
+      relations: 0,
+    },
+    load_error: loadError,
+  };
+}

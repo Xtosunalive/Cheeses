@@ -1,9 +1,6 @@
-import { Button } from "@/components/ui/Button";
-import { Dialog } from "@/components/ui/Dialog";
-import { Input } from "@/components/ui/Field";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Alert } from "antd";
+import { Alert, Button, Input, Modal, theme } from "antd";
 import { useState } from "react";
 import {
   ChipListEditor,
@@ -22,6 +19,7 @@ export interface CreateConceptDialogProps {
 
 export function CreateConceptDialog({ open, onClose, onCreated }: CreateConceptDialogProps) {
   const queryClient = useQueryClient();
+  const { token } = theme.useToken();
   const [name, setName] = useState("");
   const [summary, setSummary] = useState("");
   const [keyPoints, setKeyPoints] = useState<string[]>([""]);
@@ -79,21 +77,25 @@ export function CreateConceptDialog({ open, onClose, onCreated }: CreateConceptD
   };
 
   return (
-    <Dialog
+    <Modal
       open={open}
-      onClose={handleClose}
-      title="新建概念"
-      description="填写概念名称、简介与至少 1 条核心要点后，将直接生成已确认概念页。"
-      maxWidthClass="max-w-[580px]"
-      testId="create-concept-dialog"
+      onCancel={handleClose}
+      title={
+        <div>
+          <div className="t-18 font-semibold">新建概念</div>
+          <div className="t-12 mt-1 font-normal" style={{ color: token.colorTextSecondary }}>
+            填写概念名称、简介与至少 1 条核心要点后，将直接生成已确认概念页。
+          </div>
+        </div>
+      }
+      width={580}
+      destroyOnHidden
+      modalRender={(node) => <div data-testid="create-concept-dialog">{node}</div>}
       footer={
         <>
-          <Button variant="secondary" size="md" onClick={handleClose}>
-            取消
-          </Button>
+          <Button onClick={handleClose}>取消</Button>
           <Button
-            variant="primary"
-            size="md"
+            type="primary"
             onClick={handleSubmit}
             disabled={createMutation.isPending}
             data-testid="btn-submit-create-concept"
@@ -103,7 +105,7 @@ export function CreateConceptDialog({ open, onClose, onCreated }: CreateConceptD
         </>
       }
     >
-      <div className="space-y-4">
+      <div className="space-y-4 pt-2">
         {formError ? (
           <div data-testid="create-concept-error">
             <Alert type="error" showIcon title={formError} />
@@ -113,9 +115,10 @@ export function CreateConceptDialog({ open, onClose, onCreated }: CreateConceptD
         <div className="space-y-1.5">
           <label
             htmlFor="create-concept-name-input"
-            className="t-12 font-medium text-[var(--text-secondary)]"
+            className="t-12 font-medium"
+            style={{ color: token.colorTextSecondary }}
           >
-            概念名称<span style={{ color: "var(--red-10)" }}> *</span>
+            概念名称<span style={{ color: token.colorError }}> *</span>
           </label>
           <Input
             id="create-concept-name-input"
@@ -130,7 +133,7 @@ export function CreateConceptDialog({ open, onClose, onCreated }: CreateConceptD
 
         <KeyPointsEditor items={keyPoints} onChange={setKeyPoints} testIdPrefix="create-keypoint" />
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+        <div className="grid grid-cols-1 gap-4 pt-1 sm:grid-cols-2">
           <ChipListEditor
             label="别名"
             items={aliases}
@@ -156,6 +159,6 @@ export function CreateConceptDialog({ open, onClose, onCreated }: CreateConceptD
           testIdPrefix="create-property"
         />
       </div>
-    </Dialog>
+    </Modal>
   );
 }

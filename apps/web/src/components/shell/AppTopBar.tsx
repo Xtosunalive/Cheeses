@@ -3,10 +3,11 @@ import {
   AppstoreOutlined,
   MoonOutlined,
   ReloadOutlined,
+  SearchOutlined,
   SunOutlined,
   SyncOutlined,
 } from "@ant-design/icons";
-import { Breadcrumb, Button, Tag, Tooltip } from "antd";
+import { Breadcrumb, Button, Input, Layout, Tag, Tooltip, theme } from "antd";
 
 export interface BreadcrumbItem {
   label: string;
@@ -17,6 +18,7 @@ export interface AppTopBarProps {
   libraryName?: string;
   breadcrumbs: BreadcrumbItem[];
   onBrandClick: () => void;
+  onOpenGlobalSearch: () => void;
   onScanLibrary: () => void;
   onRebuildIndex: () => void;
   isScanning: boolean;
@@ -30,6 +32,7 @@ export function AppTopBar({
   libraryName,
   breadcrumbs,
   onBrandClick,
+  onOpenGlobalSearch,
   onScanLibrary,
   onRebuildIndex,
   isScanning,
@@ -38,6 +41,8 @@ export function AppTopBar({
   resolvedDark,
   onToggleTheme,
 }: AppTopBarProps) {
+  const { token } = theme.useToken();
+
   const themeLabel =
     themeMode === "system" ? "跟随系统主题" : themeMode === "dark" ? "深色主题" : "浅色主题";
 
@@ -50,14 +55,16 @@ export function AppTopBar({
           <button
             type="button"
             onClick={crumb.onClick}
-            className="t-13 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer bg-transparent border-0 p-0"
+            className="t-12 cursor-pointer border-0 bg-transparent p-0 hover:underline"
+            style={{ color: token.colorTextSecondary }}
             data-testid={`breadcrumb-${index}`}
           >
             {crumb.label}
           </button>
         ) : (
           <span
-            className="t-13 font-medium text-[var(--text-primary)]"
+            className="t-12 font-medium"
+            style={{ color: token.colorText }}
             data-testid={`breadcrumb-${index}`}
           >
             {crumb.label}
@@ -67,21 +74,33 @@ export function AppTopBar({
   });
 
   return (
-    <header
-      className="h-12 shrink-0 flex items-center justify-between gap-4 px-3 border-b-hairline bg-[var(--surface-panel)] select-none"
+    <Layout.Header
+      className="flex shrink-0 items-center justify-between gap-4 select-none"
+      style={{
+        background: token.colorBgContainer,
+        borderBottom: `1px solid ${token.colorBorderSecondary}`,
+        padding: 0,
+      }}
       data-testid="app-top-bar"
     >
-      <div className="flex items-center gap-2.5 min-w-0">
+      <div className="flex min-w-0 items-center gap-2.5">
         <button
           type="button"
           onClick={onBrandClick}
-          className="flex items-center gap-2 px-1.5 py-1 rounded-[6px] hover:bg-[var(--surface-subtle)] transition-colors duration-150 ease-out cursor-pointer shrink-0 bg-transparent border-0"
+          className="flex shrink-0 cursor-pointer items-center gap-2 rounded-[6px] border-0 bg-transparent px-1.5 py-1 transition-colors duration-150 ease-out hover:opacity-80"
           data-testid="brand-home"
         >
-          <span className="flex h-6 w-6 items-center justify-center rounded-[6px] bg-[var(--accent-soft)] text-[var(--accent-text)] border-[0.5px] border-[var(--accent-border)]">
+          <span
+            className="flex h-6 w-6 items-center justify-center rounded-[6px]"
+            style={{
+              background: token.colorPrimaryBg,
+              color: token.colorPrimary,
+              border: `0.5px solid ${token.colorPrimaryBorder}`,
+            }}
+          >
             <AppstoreOutlined className="text-[13px]" />
           </span>
-          <span className="t-13 font-semibold tracking-tight text-[var(--text-primary)]">
+          <span className="t-14 font-semibold tracking-tight" style={{ color: token.colorText }}>
             cheeses
           </span>
         </button>
@@ -97,7 +116,26 @@ export function AppTopBar({
         </nav>
       </div>
 
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex shrink-0 items-center gap-2">
+        {/* Global search trigger — the floating ⌘K Modal lands in a later milestone; trigger wiring stays intentionally inert. */}
+        <Input
+          readOnly
+          size="middle"
+          className="w-[220px] cursor-pointer"
+          placeholder="搜索概念、属性、文档…"
+          prefix={
+            <SearchOutlined style={{ color: token.colorTextQuaternary }} aria-hidden="true" />
+          }
+          suffix={
+            <span className="t-12" style={{ color: token.colorTextQuaternary }} aria-hidden="true">
+              ⌘K
+            </span>
+          }
+          onClick={onOpenGlobalSearch}
+          aria-label="全局搜索"
+          data-testid="global-search-trigger"
+        />
+
         <Button
           size="middle"
           icon={
@@ -137,6 +175,6 @@ export function AppTopBar({
           />
         </Tooltip>
       </div>
-    </header>
+    </Layout.Header>
   );
 }

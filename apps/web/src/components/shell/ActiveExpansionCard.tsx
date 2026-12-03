@@ -1,6 +1,4 @@
 import { ObsidianFileActions } from "@/components/shell/SidePanel";
-import { Badge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
 import { formatLocatorLabel } from "@/lib/obsidian";
 import {
   AimOutlined,
@@ -11,7 +9,7 @@ import {
   UpOutlined,
 } from "@ant-design/icons";
 import type { GraphEdge, GraphNode } from "@cheeses/shared";
-import { Card } from "antd";
+import { Button, Card, Tag, theme } from "antd";
 import { useEffect, useState } from "react";
 
 const DEFAULT_VISIBLE_PROPERTIES = 3;
@@ -45,6 +43,7 @@ export function ActiveExpansionCard({
   onFocusNode,
 }: ActiveExpansionCardProps) {
   const [propertiesExpanded, setPropertiesExpanded] = useState(false);
+  const { token } = theme.useToken();
 
   const activeTargetKey =
     target?.kind === "node"
@@ -68,27 +67,33 @@ export function ActiveExpansionCard({
     ? propertyEntries
     : propertyEntries.slice(0, DEFAULT_VISIBLE_PROPERTIES);
 
+  const tileStyle: React.CSSProperties = {
+    background: token.colorFillQuaternary,
+    border: `1px solid ${token.colorBorderSecondary}`,
+    borderRadius: 6,
+  };
+
   return (
     <aside
-      className="w-[324px] max-w-[calc(100vw-32px)] max-h-[calc(100vh-112px)] flex flex-col shadow-md rounded-[10px]"
+      className="flex max-h-[calc(100vh-112px)] w-[324px] max-w-[calc(100vw-32px)] flex-col shadow-md rounded-[10px]"
       data-testid="graph-expansion-card"
     >
       <Card
         size="small"
         title={
           <div className="min-w-0 py-0.5">
-            <div className="t-12 font-normal text-[var(--text-muted)]">
+            <div className="t-12 font-normal" style={{ color: token.colorTextTertiary }}>
               {target.kind === "node" ? "概念详情" : "显式关系"}
             </div>
-            <div className="t-15 font-semibold text-[var(--text-primary)] truncate">
+            <div className="t-14 truncate font-semibold" style={{ color: token.colorText }}>
               {target.kind === "node" ? target.node.name : target.edge.relation_display_name}
             </div>
           </div>
         }
         extra={
           <Button
-            variant="ghost"
-            size="icon"
+            type="text"
+            size="small"
             icon={<CloseOutlined />}
             onClick={onClose}
             aria-label="关闭信息卡"
@@ -107,16 +112,16 @@ export function ActiveExpansionCard({
             {target.node.aliases.length > 0 || target.node.tags.length > 0 ? (
               <div className="space-y-1.5">
                 {target.node.aliases.length > 0 ? (
-                  <div className="t-12 text-[var(--text-muted)]">
+                  <div className="t-12" style={{ color: token.colorTextTertiary }}>
                     别名：{target.node.aliases.join("、")}
                   </div>
                 ) : null}
                 {target.node.tags.length > 0 ? (
                   <div className="flex flex-wrap gap-1.5">
                     {target.node.tags.map((tag) => (
-                      <Badge key={tag} tone="slate">
+                      <Tag key={tag} style={{ marginInlineEnd: 0 }}>
                         {tag}
-                      </Badge>
+                      </Tag>
                     ))}
                   </div>
                 ) : null}
@@ -124,9 +129,12 @@ export function ActiveExpansionCard({
             ) : null}
 
             <div className="space-y-1">
-              <div className="t-12 font-medium text-[var(--text-muted)]">简介</div>
+              <div className="t-12 font-medium" style={{ color: token.colorTextTertiary }}>
+                简介
+              </div>
               <p
-                className="t-13 text-[var(--text-primary)] m-0"
+                className="t-14 m-0"
+                style={{ color: token.colorText }}
                 data-testid="expansion-node-summary"
               >
                 {target.node.summary}
@@ -134,14 +142,20 @@ export function ActiveExpansionCard({
             </div>
 
             <div className="space-y-1.5">
-              <div className="t-12 font-medium text-[var(--text-muted)]">核心要点</div>
-              <ul className="space-y-1.5 m-0 pl-0 list-none" data-testid="expansion-node-keypoints">
+              <div className="t-12 font-medium" style={{ color: token.colorTextTertiary }}>
+                核心要点
+              </div>
+              <ul className="m-0 list-none space-y-1.5 pl-0" data-testid="expansion-node-keypoints">
                 {target.node.key_points.slice(0, 3).map((point, index) => (
                   <li
                     key={`${target.node.id}-kp-${index}`}
-                    className="flex items-start gap-2 t-13 text-[var(--text-secondary)]"
+                    className="t-14 flex items-start gap-2"
+                    style={{ color: token.colorTextSecondary }}
                   >
-                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent-solid)]" />
+                    <span
+                      className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full"
+                      style={{ background: token.colorPrimary }}
+                    />
                     <span>{point}</span>
                   </li>
                 ))}
@@ -150,17 +164,21 @@ export function ActiveExpansionCard({
 
             {propertyEntries.length > 0 ? (
               <div
-                className="space-y-1.5 pt-2 border-t-hairline"
+                className="space-y-1.5 pt-2"
+                style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}
                 data-testid="expansion-node-properties"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="t-12 font-medium text-[var(--text-muted)] tabular-nums">
+                  <span
+                    className="t-12 font-medium tabular-nums"
+                    style={{ color: token.colorTextTertiary }}
+                  >
                     属性（{propertyEntries.length}）
                   </span>
                   {hasOverflowProperties ? (
                     <Button
-                      variant="ghost"
-                      size="sm"
+                      type="text"
+                      size="small"
                       onClick={() => setPropertiesExpanded((prev) => !prev)}
                       data-testid="btn-toggle-expansion-properties"
                     >
@@ -180,15 +198,25 @@ export function ActiveExpansionCard({
                     </Button>
                   ) : null}
                 </div>
-                <dl className="m-0 rounded-[6px] border-hairline bg-[var(--surface-panel)] divide-y divide-[var(--border-hairline)]">
-                  {visiblePropertyEntries.map(([key, value]) => (
+                <dl className="m-0" style={{ ...tileStyle, overflow: "hidden" }}>
+                  {visiblePropertyEntries.map(([key, value], index) => (
                     <div
                       key={key}
-                      className="flex items-baseline justify-between gap-3 px-2.5 py-1.5 t-12"
+                      className="t-12 flex items-baseline justify-between gap-3 px-2.5 py-1.5"
+                      style={
+                        index > 0
+                          ? { borderTop: `1px solid ${token.colorBorderSecondary}` }
+                          : undefined
+                      }
                       data-testid="expansion-property-row"
                     >
-                      <dt className="text-[var(--text-muted)] shrink-0">{key}</dt>
-                      <dd className="m-0 text-[var(--text-primary)] text-right break-words min-w-0">
+                      <dt className="shrink-0" style={{ color: token.colorTextTertiary }}>
+                        {key}
+                      </dt>
+                      <dd
+                        className="m-0 min-w-0 break-words text-right"
+                        style={{ color: token.colorText }}
+                      >
                         {String(value)}
                       </dd>
                     </div>
@@ -198,15 +226,23 @@ export function ActiveExpansionCard({
             ) : null}
 
             {target.node.first_evidence ? (
-              <div className="pt-2 border-t-hairline" data-testid="expansion-node-evidence">
+              <div
+                className="pt-2"
+                style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}
+                data-testid="expansion-node-evidence"
+              >
                 {target.node.first_evidence.source_exists && onOpenDocument ? (
                   <button
                     type="button"
                     onClick={() => onOpenDocument(target.node.first_evidence!.document_id)}
-                    className="flex w-full items-center gap-1.5 text-left t-12 text-[var(--text-secondary)] hover:text-[var(--accent-text)] cursor-pointer bg-transparent border-0 p-0"
+                    className="t-12 flex w-full cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left hover:underline"
+                    style={{ color: token.colorTextSecondary }}
                     data-testid="expansion-open-source-doc"
                   >
-                    <FileTextOutlined className="shrink-0 text-[var(--text-muted)]" />
+                    <FileTextOutlined
+                      className="shrink-0"
+                      style={{ color: token.colorTextTertiary }}
+                    />
                     <span className="truncate">
                       出处：{target.node.first_evidence.relative_path}{" "}
                       {formatLocatorLabel(target.node.first_evidence.locator)}
@@ -216,7 +252,10 @@ export function ActiveExpansionCard({
                     </span>
                   </button>
                 ) : (
-                  <div className="flex items-center gap-1.5 t-12 text-[var(--text-muted)]">
+                  <div
+                    className="t-12 flex items-center gap-1.5"
+                    style={{ color: token.colorTextTertiary }}
+                  >
                     <FileTextOutlined className="shrink-0" />
                     <span className="truncate">
                       出处：{target.node.first_evidence.relative_path}
@@ -227,10 +266,13 @@ export function ActiveExpansionCard({
               </div>
             ) : null}
 
-            <div className="flex items-center gap-2 pt-2 border-t-hairline">
+            <div
+              className="flex items-center gap-2 pt-2"
+              style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}
+            >
               <Button
-                variant="primary"
-                size="sm"
+                type="primary"
+                size="small"
                 className="flex-1"
                 onClick={() => onOpenConcept(target.node.id)}
                 data-testid="graph-open-concept"
@@ -239,8 +281,7 @@ export function ActiveExpansionCard({
               </Button>
               {!isFocusedCenter ? (
                 <Button
-                  variant="secondary"
-                  size="sm"
+                  size="small"
                   icon={<AimOutlined />}
                   onClick={() => onFocusNode(target.node.id)}
                   data-testid="graph-focus-node"
@@ -259,28 +300,47 @@ export function ActiveExpansionCard({
           </div>
         ) : (
           <div className="space-y-3">
-            <div className="flex items-center gap-1.5 flex-wrap rounded-[6px] border-hairline bg-[var(--surface-panel)] px-2.5 py-2 t-13">
-              <span className="font-medium text-[var(--text-primary)]">{target.sourceName}</span>
-              <ArrowRightOutlined className="text-[11px] text-[var(--text-muted)] shrink-0" />
-              <Badge tone="indigo">{target.edge.relation_display_name}</Badge>
-              <ArrowRightOutlined className="text-[11px] text-[var(--text-muted)] shrink-0" />
-              <span className="font-medium text-[var(--text-primary)]">{target.targetName}</span>
+            <div className="t-14 flex flex-wrap items-center gap-1.5 px-2.5 py-2" style={tileStyle}>
+              <span className="font-medium" style={{ color: token.colorText }}>
+                {target.sourceName}
+              </span>
+              <ArrowRightOutlined
+                className="text-[11px] shrink-0"
+                style={{ color: token.colorTextTertiary }}
+                aria-hidden="true"
+              />
+              <Tag color="processing" style={{ marginInlineEnd: 0 }}>
+                {target.edge.relation_display_name}
+              </Tag>
+              <ArrowRightOutlined
+                className="text-[11px] shrink-0"
+                style={{ color: token.colorTextTertiary }}
+                aria-hidden="true"
+              />
+              <span className="font-medium" style={{ color: token.colorText }}>
+                {target.targetName}
+              </span>
             </div>
 
             <div className="space-y-1">
-              <div className="t-12 font-medium text-[var(--text-muted)]">成立依据</div>
+              <div className="t-12 font-medium" style={{ color: token.colorTextTertiary }}>
+                成立依据
+              </div>
               <p
-                className="t-13 text-[var(--text-primary)] m-0"
+                className="t-14 m-0"
+                style={{ color: token.colorText }}
                 data-testid="expansion-edge-rationale"
               >
                 {target.edge.rationale}
               </p>
             </div>
 
-            <div className="flex items-center gap-2 pt-2 border-t-hairline">
+            <div
+              className="flex items-center gap-2 pt-2"
+              style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}
+            >
               <Button
-                variant="secondary"
-                size="sm"
+                size="small"
                 className="flex-1"
                 onClick={() => onFocusNode(target.edge.source_id)}
                 data-testid="graph-focus-source"
@@ -288,8 +348,7 @@ export function ActiveExpansionCard({
                 查看起点
               </Button>
               <Button
-                variant="secondary"
-                size="sm"
+                size="small"
                 className="flex-1"
                 onClick={() => onFocusNode(target.edge.target_id)}
                 data-testid="graph-focus-target"

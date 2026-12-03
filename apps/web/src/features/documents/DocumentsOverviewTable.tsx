@@ -1,9 +1,7 @@
-import { Badge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
-import { DocumentStatusBadge } from "@/components/ui/StatusBadge";
+import { DocumentStatusBadge } from "@/components/shell/StatusBadge";
 import { FileTextOutlined } from "@ant-design/icons";
 import type { DocumentListItem } from "@cheeses/shared";
-import { Card, Empty, Table, Tooltip } from "antd";
+import { Button, Card, Empty, Table, Tag, Tooltip, theme } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import type { HTMLAttributes } from "react";
 
@@ -24,6 +22,7 @@ export function DocumentsOverviewTable({
   onClearDirFilter,
   onSelectDocument,
 }: DocumentsOverviewTableProps) {
+  const { token } = theme.useToken();
   const filteredItems = selectedDirPath
     ? items.filter(
         (doc) =>
@@ -41,8 +40,15 @@ export function DocumentsOverviewTable({
       ellipsis: { showTitle: false },
       render: (_value, doc) => (
         <Tooltip title={doc.title}>
-          <div className="flex items-center gap-2 min-w-0 font-medium text-[var(--text-primary)]">
-            <FileTextOutlined className="shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+          <div
+            className="flex min-w-0 items-center gap-2 font-medium"
+            style={{ color: token.colorText }}
+          >
+            <FileTextOutlined
+              className="shrink-0"
+              style={{ color: token.colorTextTertiary }}
+              aria-hidden="true"
+            />
             <span className="truncate">{doc.title}</span>
           </div>
         </Tooltip>
@@ -56,7 +62,10 @@ export function DocumentsOverviewTable({
       ellipsis: { showTitle: false },
       render: (value: string) => (
         <Tooltip title={value}>
-          <span className="block truncate t-12 font-mono text-[var(--text-secondary)]">
+          <span
+            className="t-12 block truncate font-mono"
+            style={{ color: token.colorTextSecondary }}
+          >
             {value}
           </span>
         </Tooltip>
@@ -78,28 +87,34 @@ export function DocumentsOverviewTable({
       align: "right",
       width: 164,
       render: (_value, doc) => (
-        <div className="inline-flex items-center justify-end gap-1.5 t-12 tabular-nums whitespace-nowrap">
-          <span className="text-[var(--text-primary)] font-medium">{doc.concepts_count}</span>
-          {doc.pending_count > 0 ? <Badge tone="amber">待确认 {doc.pending_count}</Badge> : null}
+        <div className="t-12 inline-flex items-center justify-end gap-1.5 whitespace-nowrap tabular-nums">
+          <span className="font-medium" style={{ color: token.colorText }}>
+            {doc.concepts_count}
+          </span>
+          {doc.pending_count > 0 ? (
+            <Tag color="warning" style={{ marginInlineEnd: 0 }}>
+              待确认 {doc.pending_count}
+            </Tag>
+          ) : null}
         </div>
       ),
     },
   ];
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto bg-[var(--surface-canvas)] p-6">
+    <div className="min-h-0 flex-1 overflow-y-auto p-6" style={{ background: token.colorBgLayout }}>
       <div className="mx-auto max-w-[1040px] space-y-4">
         <div className="flex items-center justify-between gap-3">
           <div className="space-y-0.5">
-            <h1 className="t-16 font-semibold text-[var(--text-primary)] m-0">
+            <h1 className="t-18 m-0 font-semibold" style={{ color: token.colorText }}>
               {selectedDirPath ? `目录：${selectedDirPath}` : "活跃原始文档"}
             </h1>
-            <p className="t-12 text-[var(--text-muted)] tabular-nums m-0">
+            <p className="t-12 m-0 tabular-nums" style={{ color: token.colorTextTertiary }}>
               共 {filteredItems.length} 篇文档
             </p>
           </div>
           {selectedDirPath ? (
-            <Button variant="ghost" size="sm" onClick={onClearDirFilter}>
+            <Button type="text" size="small" onClick={onClearDirFilter}>
               查看全部目录
             </Button>
           ) : null}

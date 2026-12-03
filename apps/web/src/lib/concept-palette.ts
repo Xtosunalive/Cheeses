@@ -1,4 +1,4 @@
-export const CONCEPT_PALETTE_SIZE = 8;
+const CONCEPT_PALETTE_SIZE = 8;
 
 export interface ConceptPaletteVars {
   bg: string;

@@ -7,10 +7,12 @@ import {
   PlusOutlined,
 } from "@ant-design/icons";
 import { normalizeTerm } from "@cheeses/shared";
-import { Alert, Button as AntButton, Checkbox, Select, Tooltip } from "antd";
+import { Button, Tooltip, theme } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { SelectionLinkPanel } from "./SelectionLinkPanel";
 import type { TextSelectionCreatePayload } from "./WikilinkMarkdownPreview";
+import { computeToolbarPlacement } from "./selection-placement";
 
 export interface SelectionAnchor {
   text: string;
@@ -69,6 +71,7 @@ export function SelectionToolbar({
   const [linkPanelOpen, setLinkPanelOpen] = useState(false);
   const [selectedConceptId, setSelectedConceptId] = useState<string>("");
   const [addAsAlias, setAddAsAlias] = useState(true);
+  const { token } = theme.useToken();
 
   const anchorKey = anchor ? `${anchor.lineNo}:${anchor.text}` : "";
 
@@ -147,33 +150,19 @@ export function SelectionToolbar({
     return null;
   }
 
-  const viewportWidth = typeof window !== "undefined" ? window.innerWidth : 1440;
-  const viewportHeight = typeof window !== "undefined" ? window.innerHeight : 900;
-
-  // Side-aligned placement (right side by default, flips to left side if right space is insufficient)
-  // Avoids occupying the top-of-selection slot commonly used by desktop AI assistants (PopClip / Doubao / etc.)
   const estimatedWidth = linkPanelOpen ? 340 : matchedExisting ? 360 : 284;
   const estimatedHeight = linkPanelOpen ? 230 : 44;
-  const horizontalGap = 12;
-
-  const rightSpace = viewportWidth - 12 - (anchor.rect.right + horizontalGap);
-  const leftSpace = anchor.rect.left - horizontalGap - 12;
-
-  const placement: "right" | "left" =
-    rightSpace >= estimatedWidth || rightSpace >= leftSpace ? "right" : "left";
-
-  const rawLeft =
-    placement === "right"
-      ? Math.min(anchor.rect.right + horizontalGap, viewportWidth - estimatedWidth - 12)
-      : Math.max(12, anchor.rect.left - horizontalGap - estimatedWidth);
-
-  const selectionCenterY = anchor.rect.top + Math.max(anchor.rect.height, 20) / 2;
-  const rawTop = selectionCenterY - (linkPanelOpen ? 24 : estimatedHeight / 2);
-  const clampedTop = Math.max(
-    60,
-    Math.min(Math.max(60, viewportHeight - estimatedHeight - 16), rawTop),
+  const {
+    placement,
+    left: rawLeft,
+    top: clampedTop,
+    caretOffsetY,
+  } = computeToolbarPlacement(
+    anchor,
+    estimatedWidth,
+    linkPanelOpen ? 24 : estimatedHeight / 2,
+    estimatedHeight,
   );
-  const caretOffsetY = Math.max(14, Math.min(estimatedHeight - 14, selectionCenterY - clampedTop));
 
   const effectiveConceptId = selectedConceptId || existingConcepts[0]?.id || "";
 
@@ -199,6 +188,23 @@ export function SelectionToolbar({
     onClose();
     onCreateConcept(payload);
   };
+
+  const caretStyle =
+    placement === "right"
+      ? {
+          left: -5,
+          top: caretOffsetY,
+          transform: "translateY(-50%) rotate(45deg)",
+          borderLeft: `1px solid ${token.colorBorder}`,
+          borderBottom: `1px solid ${token.colorBorder}`,
+        }
+      : {
+          right: -5,
+          top: caretOffsetY,
+          transform: "translateY(-50%) rotate(45deg)",
+          borderRight: `1px solid ${token.colorBorder}`,
+          borderTop: `1px solid ${token.colorBorder}`,
+        };
 
   const content = (
     <div
@@ -227,38 +233,27 @@ export function SelectionToolbar({
       }}
     >
       <div
-        className="relative rounded-[8px] border border-[var(--border-strong)] bg-[var(--surface-elevated)] shadow-lg"
+        className="relative rounded-[8px]"
         style={{
+          background: token.colorBgContainer,
+          border: `1px solid ${token.colorBorder}`,
           boxShadow: "0 8px 24px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.08)",
         }}
       >
         {/* Side pointer caret pointing horizontally toward the selected text */}
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute h-2.5 w-2.5 bg-[var(--surface-elevated)]"
-          style={
-            placement === "right"
-              ? {
-                  left: -5,
-                  top: caretOffsetY,
-                  transform: "translateY(-50%) rotate(45deg)",
-                  borderLeft: "1px solid var(--border-strong)",
-                  borderBottom: "1px solid var(--border-strong)",
-                }
-              : {
-                  right: -5,
-                  top: caretOffsetY,
-                  transform: "translateY(-50%) rotate(45deg)",
-                  borderRight: "1px solid var(--border-strong)",
-                  borderTop: "1px solid var(--border-strong)",
-                }
-          }
+          className="pointer-events-none absolute h-2.5 w-2.5"
+          style={{
+            ...caretStyle,
+            background: token.colorBgContainer,
+          }}
         />
 
         {/* Primary floating toolbar row */}
-        <div className="flex items-center gap-1 px-2 py-1.5 whitespace-nowrap">
+        <div className="flex items-center gap-1 whitespace-nowrap px-2 py-1.5">
           <Tooltip title={copied ? "已复制" : "复制选中文本"}>
-            <AntButton
+            <Button
               type="text"
               size="small"
               icon={<span aria-hidden="true">{copied ? <CheckOutlined /> : <CopyOutlined />}</span>}
@@ -266,14 +261,18 @@ export function SelectionToolbar({
               data-testid="selection-copy-btn"
             >
               {copied ? "已复制" : "复制"}
-            </AntButton>
+            </Button>
           </Tooltip>
 
-          <span className="h-4 w-px bg-[var(--border-hairline)] mx-0.5" aria-hidden="true" />
+          <span
+            className="mx-0.5 h-4 w-px"
+            style={{ background: token.colorBorderSecondary }}
+            aria-hidden="true"
+          />
 
           {matchedExisting ? (
             <>
-              <AntButton
+              <Button
                 type="primary"
                 size="small"
                 icon={
@@ -289,9 +288,9 @@ export function SelectionToolbar({
                 data-testid="selection-inspect-existing-btn"
               >
                 查看「{matchedExisting.name}」
-              </AntButton>
+              </Button>
 
-              <AntButton
+              <Button
                 size="small"
                 icon={
                   <span aria-hidden="true">
@@ -311,10 +310,10 @@ export function SelectionToolbar({
                 data-testid="selection-quick-link-existing-btn"
               >
                 关联此句
-              </AntButton>
+              </Button>
 
               <Tooltip title="语义不同？另建一个带区分后缀的新概念">
-                <AntButton
+                <Button
                   type="text"
                   size="small"
                   icon={
@@ -326,12 +325,12 @@ export function SelectionToolbar({
                   data-testid="selection-create-disambiguated-btn"
                 >
                   另建
-                </AntButton>
+                </Button>
               </Tooltip>
             </>
           ) : (
             <>
-              <AntButton
+              <Button
                 type="primary"
                 size="small"
                 icon={
@@ -343,9 +342,9 @@ export function SelectionToolbar({
                 data-testid="selection-create-concept-btn"
               >
                 新建概念
-              </AntButton>
+              </Button>
 
-              <AntButton
+              <Button
                 size="small"
                 type={linkPanelOpen ? "default" : "text"}
                 disabled={existingConcepts.length === 0}
@@ -358,77 +357,33 @@ export function SelectionToolbar({
                 data-testid="selection-link-existing-btn"
               >
                 关联已有
-              </AntButton>
+              </Button>
             </>
           )}
         </div>
 
         {/* Inline compact sub-panel for linking selection to an existing concept (zero source .md write) */}
         {linkPanelOpen && !matchedExisting ? (
-          <div
-            className="w-[340px] border-t-hairline px-3 py-2.5 space-y-2.5"
-            data-testid="selection-link-panel"
-          >
-            <div className="flex items-center justify-between gap-2 t-12 text-[var(--text-muted)]">
-              <span className="truncate">
-                将「<span className="font-medium text-[var(--text-primary)]">{anchor.text}</span>
-                」关联到已有概念
-              </span>
-              <span className="font-mono shrink-0">L{anchor.lineNo}</span>
-            </div>
-
-            {linkError ? <Alert type="error" showIcon title={linkError} /> : null}
-
-            <Select<string>
-              className="w-full"
-              size="middle"
-              showSearch
-              optionFilterProp="label"
-              placeholder="选择目标已确认概念"
-              value={effectiveConceptId || undefined}
-              onChange={(val) => setSelectedConceptId(val)}
-              getPopupContainer={(trigger) => trigger.parentElement ?? document.body}
-              options={existingConcepts.map((c) => ({
-                value: c.id,
-                label: c.name,
-              }))}
-              data-testid="selection-link-concept-select"
-            />
-
-            <Checkbox
-              checked={addAsAlias}
-              onChange={(e) => setAddAsAlias(e.target.checked)}
-              data-testid="selection-link-as-alias"
-            >
-              <span className="t-12 text-[var(--text-secondary)]">
-                同时将「{anchor.text}」记为别名（不改原文）
-              </span>
-            </Checkbox>
-
-            <div className="flex items-center justify-end gap-1.5 pt-0.5">
-              <AntButton size="small" onClick={() => setLinkPanelOpen(false)} disabled={isLinking}>
-                取消
-              </AntButton>
-              <AntButton
-                type="primary"
-                size="small"
-                loading={isLinking}
-                disabled={!effectiveConceptId}
-                onClick={() => {
-                  onLinkExistingConcept({
-                    conceptId: effectiveConceptId,
-                    addAsAlias,
-                    selectedText: anchor.text,
-                    lineNo: anchor.lineNo,
-                    excerpt: anchor.excerpt,
-                  });
-                }}
-                data-testid="btn-confirm-link-existing"
-              >
-                确认关联
-              </AntButton>
-            </div>
-          </div>
+          <SelectionLinkPanel
+            anchor={anchor}
+            existingConcepts={existingConcepts}
+            isLinking={isLinking}
+            linkError={linkError}
+            effectiveConceptId={effectiveConceptId}
+            onSelectConcept={setSelectedConceptId}
+            addAsAlias={addAsAlias}
+            onAddAsAliasChange={setAddAsAlias}
+            onCancel={() => setLinkPanelOpen(false)}
+            onConfirm={() => {
+              onLinkExistingConcept({
+                conceptId: effectiveConceptId,
+                addAsAlias,
+                selectedText: anchor.text,
+                lineNo: anchor.lineNo,
+                excerpt: anchor.excerpt,
+              });
+            }}
+          />
         ) : null}
       </div>
     </div>

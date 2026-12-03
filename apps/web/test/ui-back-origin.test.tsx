@@ -1,0 +1,214 @@
+// @vitest-environment happy-dom
+import { App } from "@/App";
+import { apiClient } from "@/lib/api-client";
+import { parseHashRoute, serializeRoute } from "@/lib/router";
+import type {
+  ConceptDetailResponse,
+  ConceptStatusFilter,
+  DocumentDetailResponse,
+  ListConceptsResponse,
+  ListDocumentsResponse,
+  SystemStatusResponse,
+} from "@cheeses/shared";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  buildDocumentDetail,
+  buildKafkaConceptDetail,
+  createInteractiveQueryClient,
+  flushModalMotion,
+  setupDomShims,
+} from "./helpers/ui-test-utils";
+
+vi.mock("@/lib/api-client", () => ({
+  ApiClientError: class ApiClientError extends Error {
+    constructor(
+      public status: number,
+      public code: string,
+      message: string,
+    ) {
+      super(message);
+    }
+  },
+  apiClient: {
+    getSystemStatus: vi.fn(),
+    scanLibrary: vi.fn(),
+    rebuildIndex: vi.fn(),
+    listConcepts: vi.fn(),
+    getConceptDetail: vi.fn(),
+    getPendingConceptDetail: vi.fn(),
+    updateConcept: vi.fn(),
+    deleteRelation: vi.fn(),
+    createRelation: vi.fn(),
+    wakeup: vi.fn(),
+    search: vi.fn(),
+    listDocuments: vi.fn(),
+    getDocumentDetail: vi.fn(),
+  },
+}));
+
+const STATUS: SystemStatusResponse = {
+  library_name: "demo-vault",
+  ontology_version: 1,
+  last_scanned_at: null,
+  counts: {
+    docs: 2,
+    drifted_docs: 0,
+    concepts: 1,
+    pending_concepts: 0,
+    invalid_concepts: 0,
+    relations: 0,
+  },
+  load_error: null,
+};
+
+const CERTIFIED_LIST: ListConceptsResponse = {
+  items: [
+    {
+      id: "c-kafka",
+      name: "Apache Kafka",
+      aliases: ["Kafka"],
+      summary: "高吞吐分布式消息系统。",
+      key_points_preview: ["顺序写盘"],
+      tags: [],
+      certification: "certified",
+      format_status: "valid",
+      properties_count: 1,
+      relations_count: 0,
+      evidence_count: 1,
+      has_drifted_source: false,
+      note_path: "concepts/Apache-Kafka.md",
+    },
+  ],
+  counts: { all: 1, pending: 0, certified: 1, invalid: 0 },
+  tags: [],
+};
+
+const DETAIL: ConceptDetailResponse = buildKafkaConceptDetail();
+
+const DOC_LIST: ListDocumentsResponse = {
+  items: [],
+  tree: [],
+  total: 0,
+  drifted_count: 0,
+};
+
+const DOC_DETAIL: DocumentDetailResponse = buildDocumentDetail({
+  documentId: "doc-1",
+  relativePath: "notes/kafka.md",
+  contentMarkdown: "# Kafka 实践笔记\n正文。",
+});
+
+function renderApp(): ReactNode {
+  return (
+    <QueryClientProvider client={createInteractiveQueryClient()}>
+      <App />
+    </QueryClientProvider>
+  );
+}
+
+describe("SPEC back-to-origin navigation with hash filter memory (AC-R5-04)", () => {
+  beforeEach(() => {
+    setupDomShims();
+    vi.mocked(apiClient.getSystemStatus).mockReset();
+    vi.mocked(apiClient.getSystemStatus).mockResolvedValue(STATUS);
+    vi.mocked(apiClient.listConcepts).mockReset();
+    vi.mocked(apiClient.listConcepts).mockImplementation(async (query) => {
+      const status: ConceptStatusFilter = query?.status ?? "all";
+      if (status === "all" || status === "certified") {
+        return CERTIFIED_LIST;
+      }
+      return {
+        ...CERTIFIED_LIST,
+        items: [],
+        counts: { all: 0, pending: 0, certified: 0, invalid: 0 },
+      };
+    });
+    vi.mocked(apiClient.getConceptDetail).mockReset();
+    vi.mocked(apiClient.getConceptDetail).mockResolvedValue(DETAIL);
+    vi.mocked(apiClient.listDocuments).mockReset();
+    vi.mocked(apiClient.listDocuments).mockResolvedValue(DOC_LIST);
+    vi.mocked(apiClient.getDocumentDetail).mockReset();
+    vi.mocked(apiClient.getDocumentDetail).mockResolvedValue(DOC_DETAIL);
+    window.location.hash = "#/concepts";
+  });
+
+  afterEach(() => {
+    cleanup();
+    flushModalMotion();
+    window.location.hash = "#/concepts";
+  });
+
+  it("round-trips the concepts hash query filters through parse/serialize", () => {
+    const route = parseHashRoute("#/concepts?status=certified&tag=%E6%9E%B6%E6%9E%84&q=kafka");
+    expect(route).toEqual({
+      view: "concepts",
+      status: "certified",
+      tag: "架构",
+      q: "kafka",
+    });
+    expect(serializeRoute(route)).toBe(
+      "#/concepts?status=certified&tag=%E6%9E%B6%E6%9E%84&q=kafka",
+    );
+    // invalid status falls back to default without carrying garbage in the hash
+    expect(parseHashRoute("#/concepts?status=retired")).toEqual({
+      view: "concepts",
+      status: undefined,
+      tag: undefined,
+      q: undefined,
+    });
+    expect(serializeRoute({ view: "concepts", status: "all", tag: undefined, q: undefined })).toBe(
+      "#/concepts",
+    );
+  });
+
+  it("list with certified hash tab opens detail and 返回上一页 restores the original filtered hash", async () => {
+    const user = userEvent.setup();
+    window.location.hash = "#/concepts?status=certified";
+    render(renderApp());
+
+    const card = await screen.findByTestId("concept-card");
+    await waitFor(() =>
+      expect(apiClient.listConcepts).toHaveBeenCalledWith(
+        expect.objectContaining({ status: "certified" }),
+      ),
+    );
+
+    await user.click(card);
+    await waitFor(() => expect(window.location.hash).toBe("#/concepts/c-kafka"));
+    await screen.findByTestId("certified-concept-detail");
+
+    await user.click(screen.getByTestId("btn-back-to-origin"));
+    await waitFor(() => expect(window.location.hash).toBe("#/concepts?status=certified"));
+
+    // the list is restored with the certified filter still applied
+    const restoredCard = await screen.findByTestId("concept-card");
+    expect(restoredCard.getAttribute("data-certification")).toBe("certified");
+    expect(vi.mocked(apiClient.listConcepts).mock.calls.at(-1)?.[0]?.status).toBe("certified");
+  });
+
+  it("document detail opens a concept page and 返回上一页 goes back to the document", async () => {
+    const user = userEvent.setup();
+    window.location.hash = "#/documents/doc-1";
+    render(renderApp());
+    await waitFor(() => expect(apiClient.getDocumentDetail).toHaveBeenCalledWith("doc-1"));
+
+    // entering the concept detail from the document keeps the document as origin
+    window.location.hash = "#/concepts/c-kafka";
+    await screen.findByTestId("certified-concept-detail");
+    await user.click(screen.getByTestId("btn-back-to-origin"));
+    await waitFor(() => expect(window.location.hash).toBe("#/documents/doc-1"));
+  });
+
+  it("falls back to the concept list when the detail page was opened directly from a URL", async () => {
+    const user = userEvent.setup();
+    window.location.hash = "#/concepts/c-kafka";
+    render(renderApp());
+    await screen.findByTestId("certified-concept-detail");
+    await user.click(screen.getByTestId("btn-back-to-origin"));
+    await waitFor(() => expect(window.location.hash).toBe("#/concepts"));
+  });
+});

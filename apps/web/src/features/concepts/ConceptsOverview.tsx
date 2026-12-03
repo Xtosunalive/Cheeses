@@ -1,17 +1,21 @@
-import { Badge } from "@/components/ui/Badge";
-import { ConceptStatusBadge } from "@/components/ui/StatusBadge";
+import { ConceptStatusBadge } from "@/components/shell/StatusBadge";
 import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { BookOutlined, PlusOutlined, SearchOutlined, TagOutlined } from "@ant-design/icons";
 import type { ConceptCard, ConceptStatusFilter } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Alert, Button, Card, Empty, Input, Select, Spin, Tabs, Tag } from "antd";
+import { Alert, Button, Card, Empty, Input, Select, Spin, Tabs, Tag, theme } from "antd";
 import { useState } from "react";
+import type { CSSProperties } from "react";
 
 export interface ConceptsOverviewProps {
   onOpenCertified: (conceptId: string) => void;
   onOpenPending: (pendingKey: string) => void;
   onOpenCreateConcept: () => void;
+  /** Initial list filters restored from the hash query (AC-R5-04 origin memory). */
+  initialFilters?: { status?: ConceptStatusFilter; tag?: string; q?: string };
+  /** Writes filter changes back so they persist in the hash query. */
+  onFiltersChange?: (filters: { status: ConceptStatusFilter; tag: string; q: string }) => void;
 }
 
 const STATUS_TABS: ReadonlyArray<{
@@ -34,10 +38,25 @@ function ConceptCardItem({
   card: ConceptCard;
   onClick: () => void;
 }) {
+  const { token } = theme.useToken();
   const isInvalid = card.format_status === "invalid";
   const isPending = card.certification === "pending";
   const shownTags = card.tags.slice(0, CARD_TAG_LIMIT);
   const hiddenTagCount = Math.max(0, card.tags.length - shownTags.length);
+
+  const metricCellBorders = (index: number): CSSProperties =>
+    index < 3
+      ? {
+          borderRight: `1px solid ${token.colorBorderSecondary}`,
+        }
+      : {};
+
+  const metrics = [
+    { label: "核心要点", caption: "要点", value: card.key_points_preview.length },
+    { label: "自由属性", caption: "属性", value: card.properties_count },
+    { label: "关联关系", caption: "关系", value: card.relations_count },
+    { label: "来源出处", caption: "出处", value: card.evidence_count },
+  ];
 
   return (
     <Card
@@ -62,36 +81,47 @@ function ConceptCardItem({
         {/* Card header: aligned to auto-ontology TermCard */}
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 space-y-0.5">
-            <div className="flex items-center gap-2 min-w-0">
-              <BookOutlined className="text-[14px] text-[var(--text-muted)] shrink-0" />
-              <h3 className="t-16 font-semibold text-[var(--text-primary)] truncate m-0">
+            <div className="flex min-w-0 items-center gap-2">
+              <BookOutlined
+                className="shrink-0"
+                style={{ color: token.colorTextTertiary }}
+                aria-hidden="true"
+              />
+              <h3 className="t-18 m-0 truncate font-semibold" style={{ color: token.colorText }}>
                 {card.name}
               </h3>
             </div>
             {card.aliases.length > 0 ? (
-              <div className="t-12 text-[var(--text-muted)] truncate pl-5">
+              <div className="t-12 truncate pl-5" style={{ color: token.colorTextTertiary }}>
                 别名：{card.aliases.join("、")}
               </div>
             ) : null}
           </div>
 
-          <div className="shrink-0 flex flex-wrap items-center justify-end gap-1.5">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
             {shownTags.length > 0 ? (
-              <span className="inline-flex items-center gap-1 mr-0.5">
-                <TagOutlined className="text-[12px] text-[var(--text-muted)]" />
+              <span className="mr-0.5 inline-flex items-center gap-1">
+                <TagOutlined
+                  style={{ color: token.colorTextTertiary, fontSize: 12 }}
+                  aria-hidden="true"
+                />
                 {shownTags.map((tag) => (
                   <Tag key={tag} style={{ marginInlineEnd: 0 }}>
                     {tag}
                   </Tag>
                 ))}
                 {hiddenTagCount > 0 ? (
-                  <span className="t-12 text-[var(--text-muted)] tabular-nums">
+                  <span className="t-12 tabular-nums" style={{ color: token.colorTextTertiary }}>
                     +{hiddenTagCount}
                   </span>
                 ) : null}
               </span>
             ) : null}
-            {card.has_drifted_source ? <Badge tone="amber">来源有改动</Badge> : null}
+            {card.has_drifted_source ? (
+              <Tag color="warning" style={{ marginInlineEnd: 0 }}>
+                来源有改动
+              </Tag>
+            ) : null}
             <ConceptStatusBadge
               certification={card.certification}
               formatStatus={card.format_status}
@@ -115,7 +145,7 @@ function ConceptCardItem({
             }
           />
         ) : isPending ? (
-          <p className="t-13 text-[var(--text-secondary)] line-clamp-2 m-0">
+          <p className="t-12 m-0 line-clamp-2" style={{ color: token.colorTextSecondary }}>
             {card.first_evidence_path ? `出自 ${card.first_evidence_path} 摘录：` : "来源摘录："}
             {card.first_evidence_excerpt
               ? `「${card.first_evidence_excerpt}」`
@@ -124,16 +154,22 @@ function ConceptCardItem({
         ) : (
           <div className="space-y-1.5">
             {card.summary ? (
-              <p className="t-13 text-[var(--text-primary)] m-0 leading-relaxed">{card.summary}</p>
+              <p className="t-14 m-0" style={{ color: token.colorText }}>
+                {card.summary}
+              </p>
             ) : null}
             {card.key_points_preview.length > 0 ? (
-              <ul className="space-y-1 m-0 pl-0 list-none">
+              <ul className="m-0 list-none space-y-1 pl-0">
                 {card.key_points_preview.slice(0, 3).map((point, idx) => (
                   <li
                     key={`${card.id}-preview-${idx}`}
-                    className="flex items-start gap-2 t-12 text-[var(--text-secondary)]"
+                    className="t-12 flex items-start gap-2"
+                    style={{ color: token.colorTextSecondary }}
                   >
-                    <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-[var(--indigo-9)] shrink-0" />
+                    <span
+                      className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full"
+                      style={{ background: token.colorPrimary }}
+                    />
                     <span className="truncate">{point}</span>
                   </li>
                 ))}
@@ -143,54 +179,32 @@ function ConceptCardItem({
         )}
 
         {/* Bottom 4-column structured metrics strip (aligned to auto-ontology TermCard) */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 overflow-hidden rounded-[8px] border-hairline bg-[var(--surface-panel)]">
-          <div className="border-r border-b sm:border-b-0 border-[var(--border-hairline)]">
-            <div className="border-b-hairline px-3 py-1.5 t-12 text-[var(--text-muted)]">
-              核心要点
+        <div
+          className="grid grid-cols-2 overflow-hidden rounded-[8px] sm:grid-cols-4"
+          style={{
+            border: `1px solid ${token.colorBorderSecondary}`,
+            background: token.colorFillQuaternary,
+          }}
+        >
+          {metrics.map((metric, idx) => (
+            <div key={metric.label} style={metricCellBorders(idx)}>
+              <div
+                className="t-12 px-3 py-1.5"
+                style={{
+                  color: token.colorTextTertiary,
+                  borderBottom: `1px solid ${token.colorBorderSecondary}`,
+                }}
+              >
+                {metric.label}
+              </div>
+              <div className="t-12 flex items-center justify-between px-3 py-2">
+                <span style={{ color: token.colorTextSecondary }}>{metric.caption}</span>
+                <span className="font-semibold tabular-nums" style={{ color: token.colorText }}>
+                  {metric.value}
+                </span>
+              </div>
             </div>
-            <div className="flex items-center justify-between px-3 py-2 t-12">
-              <span className="text-[var(--text-secondary)]">要点</span>
-              <span className="font-semibold tabular-nums text-[var(--text-primary)]">
-                {card.key_points_preview.length}
-              </span>
-            </div>
-          </div>
-
-          <div className="sm:border-r border-b sm:border-b-0 border-[var(--border-hairline)]">
-            <div className="border-b-hairline px-3 py-1.5 t-12 text-[var(--text-muted)]">
-              自由属性
-            </div>
-            <div className="flex items-center justify-between px-3 py-2 t-12">
-              <span className="text-[var(--text-secondary)]">属性</span>
-              <span className="font-semibold tabular-nums text-[var(--text-primary)]">
-                {card.properties_count}
-              </span>
-            </div>
-          </div>
-
-          <div className="border-r border-[var(--border-hairline)]">
-            <div className="border-b-hairline px-3 py-1.5 t-12 text-[var(--text-muted)]">
-              关联关系
-            </div>
-            <div className="flex items-center justify-between px-3 py-2 t-12">
-              <span className="text-[var(--text-secondary)]">关系</span>
-              <span className="font-semibold tabular-nums text-[var(--text-primary)]">
-                {card.relations_count}
-              </span>
-            </div>
-          </div>
-
-          <div>
-            <div className="border-b-hairline px-3 py-1.5 t-12 text-[var(--text-muted)]">
-              来源出处
-            </div>
-            <div className="flex items-center justify-between px-3 py-2 t-12">
-              <span className="text-[var(--text-secondary)]">出处</span>
-              <span className="font-semibold tabular-nums text-[var(--text-primary)]">
-                {card.evidence_count}
-              </span>
-            </div>
-          </div>
+          ))}
         </div>
       </div>
     </Card>
@@ -201,10 +215,43 @@ export function ConceptsOverview({
   onOpenCertified,
   onOpenPending,
   onOpenCreateConcept,
+  initialFilters,
+  onFiltersChange,
 }: ConceptsOverviewProps) {
-  const [status, setStatus] = useState<ConceptStatusFilter>("all");
-  const [selectedTag, setSelectedTag] = useState("");
-  const [searchText, setSearchText] = useState("");
+  const { token } = theme.useToken();
+  const [status, setStatus] = useState<ConceptStatusFilter>(initialFilters?.status ?? "all");
+  const [selectedTag, setSelectedTag] = useState(initialFilters?.tag ?? "");
+  const [searchText, setSearchText] = useState(initialFilters?.q ?? "");
+
+  const pushFilters = (next: {
+    status: ConceptStatusFilter;
+    tag: string;
+    q: string;
+  }) => {
+    onFiltersChange?.(next);
+  };
+
+  const changeStatus = (next: ConceptStatusFilter) => {
+    setStatus(next);
+    pushFilters({ status: next, tag: selectedTag, q: searchText });
+  };
+
+  const changeTag = (next: string) => {
+    setSelectedTag(next);
+    pushFilters({ status, tag: next, q: searchText });
+  };
+
+  const changeSearchText = (next: string) => {
+    setSearchText(next);
+    pushFilters({ status, tag: selectedTag, q: next });
+  };
+
+  const resetFilters = () => {
+    setStatus("all");
+    setSelectedTag("");
+    setSearchText("");
+    pushFilters({ status: "all", tag: "", q: "" });
+  };
 
   const queryParams = {
     status,
@@ -223,18 +270,27 @@ export function ConceptsOverview({
 
   return (
     <div
-      className="flex h-full min-h-0 flex-col bg-[var(--surface-canvas)]"
+      className="flex h-full min-h-0 flex-col"
+      style={{ background: token.colorBgLayout }}
       data-testid="concepts-overview"
     >
-      <div className="shrink-0 border-b-hairline bg-[var(--surface-elevated)] px-6 pt-3">
+      <div
+        className="shrink-0 px-6 pt-3"
+        style={{
+          background: token.colorBgContainer,
+          borderBottom: `1px solid ${token.colorBorderSecondary}`,
+        }}
+      >
         <div className="mx-auto max-w-[960px] space-y-2">
           <div className="flex flex-wrap items-center gap-2.5">
-            <div className="flex-1 min-w-[220px]">
+            <div className="min-w-[220px] flex-1">
               <Input
                 value={searchText}
-                onChange={(e) => setSearchText(e.target.value)}
+                onChange={(e) => changeSearchText(e.target.value)}
                 placeholder="搜索概念或别名"
-                prefix={<SearchOutlined className="text-[var(--text-muted)]" />}
+                prefix={
+                  <SearchOutlined style={{ color: token.colorTextTertiary }} aria-hidden="true" />
+                }
                 allowClear
                 data-testid="concept-search-input"
               />
@@ -242,7 +298,7 @@ export function ConceptsOverview({
 
             <Select<string>
               value={selectedTag}
-              onChange={(val) => setSelectedTag(val ?? "")}
+              onChange={(val) => changeTag(val ?? "")}
               className="w-[168px]"
               placeholder="全部标签"
               options={[
@@ -269,14 +325,14 @@ export function ConceptsOverview({
           <Tabs
             size="small"
             activeKey={status}
-            onChange={(key) => setStatus(key as ConceptStatusFilter)}
+            onChange={(key) => changeStatus(key as ConceptStatusFilter)}
             tabBarStyle={{ marginBottom: 0 }}
             items={STATUS_TABS.map((tab) => ({
               key: tab.key,
               label: (
                 <span data-testid={tab.testId} className="inline-flex items-center gap-1.5">
                   <span>{tab.label}</span>
-                  <span className="tabular-nums text-[var(--text-muted)] t-12">
+                  <span className="t-12 tabular-nums" style={{ color: token.colorTextTertiary }}>
                     {counts[tab.key]}
                   </span>
                 </span>
@@ -286,10 +342,10 @@ export function ConceptsOverview({
         </div>
       </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4">
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
         <div className="mx-auto max-w-[960px] space-y-3">
           {listQuery.isLoading ? (
-            <div className="py-12 flex justify-center">
+            <div className="flex justify-center py-12">
               <Spin />
             </div>
           ) : listQuery.isError ? (
@@ -298,14 +354,7 @@ export function ConceptsOverview({
             <Card className="py-8">
               <Empty description="没有符合当前筛选条件的概念">
                 {status !== "all" || selectedTag || searchText ? (
-                  <Button
-                    size="small"
-                    onClick={() => {
-                      setStatus("all");
-                      setSelectedTag("");
-                      setSearchText("");
-                    }}
-                  >
+                  <Button size="small" onClick={resetFilters}>
                     重置筛选
                   </Button>
                 ) : null}

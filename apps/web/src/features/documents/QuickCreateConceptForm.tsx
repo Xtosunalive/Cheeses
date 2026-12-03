@@ -1,5 +1,4 @@
-import { Button } from "@/components/ui/Button";
-import { Input } from "@/components/ui/Field";
+import { useDetailTileStyle } from "@/features/concepts/CertifiedDetailSections";
 import {
   ChipListEditor,
   KeyPointsEditor,
@@ -10,9 +9,10 @@ import {
 } from "@/features/concepts/ConceptFormFields";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { formatLocatorLabel } from "@/lib/obsidian";
+import { toast } from "@/lib/toast";
 import { CheckOutlined, FileTextOutlined, PlusOutlined } from "@ant-design/icons";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Alert, Card } from "antd";
+import { Alert, Button, Card, Input, theme } from "antd";
 import { useState } from "react";
 
 export interface QuickCreateConceptFormProps {
@@ -41,6 +41,8 @@ export function QuickCreateConceptForm({
   onCancel,
 }: QuickCreateConceptFormProps) {
   const queryClient = useQueryClient();
+  const { token } = theme.useToken();
+  const tileStyle = useDetailTileStyle();
   const [name, setName] = useState(initialName);
   const [summary, setSummary] = useState("");
   const [keyPoints, setKeyPoints] = useState<string[]>([""]);
@@ -55,6 +57,7 @@ export function QuickCreateConceptForm({
     mutationFn: apiClient.createConcept,
     onSuccess: async (res) => {
       await queryClient.invalidateQueries();
+      toast.success("概念已创建并绑定出处");
       onCreated(res.concept.id, res.concept.name);
     },
     onError: (err) => {
@@ -92,7 +95,7 @@ export function QuickCreateConceptForm({
 
   return (
     <div className="space-y-4" data-testid="quick-create-concept-form">
-      <div className="t-12 text-[var(--text-muted)]">
+      <div className="t-12" style={{ color: token.colorTextTertiary }}>
         绑定当前行出处，不修改原始文档；创建后可立即建立关系。
       </div>
 
@@ -107,9 +110,10 @@ export function QuickCreateConceptForm({
           <div className="space-y-1.5">
             <label
               htmlFor="quick-create-name-input"
-              className="t-12 font-medium text-[var(--text-secondary)] block"
+              className="t-12 block font-medium"
+              style={{ color: token.colorTextSecondary }}
             >
-              概念名称<span style={{ color: "var(--red-10)" }}> *</span>
+              概念名称<span style={{ color: token.colorError }}> *</span>
             </label>
             <Input
               id="quick-create-name-input"
@@ -120,7 +124,8 @@ export function QuickCreateConceptForm({
             />
             {existingConflictName ? (
               <p
-                className="t-12 text-[var(--text-muted)] m-0"
+                className="t-12 m-0"
+                style={{ color: token.colorTextTertiary }}
                 data-testid="quick-create-disambiguation-hint"
               >
                 已有同名概念「{existingConflictName}」，建议补充区分后缀（例如「
@@ -157,16 +162,18 @@ export function QuickCreateConceptForm({
         size="small"
         title={
           <span>
-            核心要点<span style={{ color: "var(--red-10)" }}> *</span>
-            <span className="ml-2 t-12 font-normal text-[var(--text-muted)] tabular-nums">
+            核心要点<span style={{ color: token.colorError }}> *</span>
+            <span
+              className="t-12 ml-2 font-normal tabular-nums"
+              style={{ color: token.colorTextTertiary }}
+            >
               （1–5 条）
             </span>
           </span>
         }
         extra={
           <Button
-            variant="secondary"
-            size="sm"
+            size="small"
             icon={<PlusOutlined />}
             onClick={() => setKeyPoints((prev) => [...prev, ""])}
             disabled={keyPoints.length >= 5}
@@ -189,15 +196,14 @@ export function QuickCreateConceptForm({
         title={
           <span>
             自由属性
-            <span className="ml-2 t-12 font-normal text-[var(--text-muted)]">
+            <span className="t-12 ml-2 font-normal" style={{ color: token.colorTextTertiary }}>
               （选填，属性名唯一）
             </span>
           </span>
         }
         extra={
           <Button
-            variant="secondary"
-            size="sm"
+            size="small"
             icon={<PlusOutlined />}
             onClick={() =>
               setPropertyRows((prev) => [
@@ -222,22 +228,33 @@ export function QuickCreateConceptForm({
       <Card
         size="small"
         title="自动绑定出处"
-        extra={<span className="t-12 text-[var(--text-muted)]">只读溯源，不改原文</span>}
+        extra={
+          <span className="t-12" style={{ color: token.colorTextTertiary }}>
+            只读溯源，不改原文
+          </span>
+        }
       >
-        <div className="rounded-[6px] border-hairline bg-[var(--surface-panel)] p-3 space-y-1.5">
-          <div className="flex items-center gap-2 t-12 text-[var(--text-secondary)]">
-            <FileTextOutlined className="text-[var(--text-muted)]" />
+        <div className="space-y-1.5 p-3" style={tileStyle}>
+          <div className="t-12 flex items-center gap-2" style={{ color: token.colorTextSecondary }}>
+            <FileTextOutlined style={{ color: token.colorTextTertiary }} />
             <span className="font-mono">{relativePath}</span>
-            <span className="text-[var(--text-muted)]">{formatLocatorLabel(locator)}</span>
+            <span style={{ color: token.colorTextTertiary }}>{formatLocatorLabel(locator)}</span>
           </div>
-          <p className="t-13 text-[var(--text-primary)] m-0">{excerpt}</p>
+          <p className="t-14 m-0" style={{ color: token.colorText }}>
+            {excerpt}
+          </p>
         </div>
       </Card>
 
-      <div className="sticky bottom-0 pt-3 pb-1 bg-[var(--surface-elevated)] border-t-hairline flex items-center gap-2">
+      <div
+        className="sticky bottom-0 flex items-center gap-2 pt-3 pb-1"
+        style={{
+          background: token.colorBgContainer,
+          borderTop: `1px solid ${token.colorBorderSecondary}`,
+        }}
+      >
         <Button
-          variant="primary"
-          size="md"
+          type="primary"
           className="flex-1"
           icon={<CheckOutlined />}
           onClick={handleSubmit}
@@ -246,12 +263,7 @@ export function QuickCreateConceptForm({
         >
           {createMutation.isPending ? "创建中..." : "创建并落盘"}
         </Button>
-        <Button
-          variant="secondary"
-          size="md"
-          onClick={onCancel}
-          disabled={createMutation.isPending}
-        >
+        <Button onClick={onCancel} disabled={createMutation.isPending}>
           取消
         </Button>
       </div>

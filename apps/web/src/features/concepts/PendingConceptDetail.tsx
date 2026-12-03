@@ -1,27 +1,25 @@
 import { SidePanel, SidePanelSection } from "@/components/shell/SidePanel";
 import { SinglePageView } from "@/components/shell/SinglePageView";
-import { Badge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
-import { Input } from "@/components/ui/Field";
-import { ConceptStatusBadge } from "@/components/ui/StatusBadge";
+import { ConceptStatusBadge } from "@/components/shell/StatusBadge";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { formatLocatorLabel } from "@/lib/obsidian";
 import { queryKeys } from "@/lib/query-keys";
+import { toast } from "@/lib/toast";
 import {
+  ArrowLeftOutlined,
   CheckOutlined,
   EyeInvisibleOutlined,
   FileTextOutlined,
-  PlusOutlined,
 } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Card, Spin } from "antd";
+import { Alert, Button, Card, Spin, Tag, theme } from "antd";
 import { useEffect, useState } from "react";
+import { useDetailTileStyle } from "./CertifiedDetailSections";
+import { ConceptBasicsCard } from "./ConceptBasicsCard";
+import { KeyPointsCard, PropertiesCard } from "./ConceptEditorCards";
 import {
   ChipListEditor,
-  KeyPointsEditor,
-  PropertiesEditor,
   type PropertyRow,
-  SummaryField,
   validateAndBuildConceptInput,
 } from "./ConceptFormFields";
 
@@ -31,6 +29,7 @@ export interface PendingConceptDetailProps {
   suggestedTags?: string[];
   onConfirmed: (conceptId: string) => void;
   onRejected: () => void;
+  onBackToOrigin?: () => void;
   onOpenDocument: (documentId: string) => void;
   onTitleResolved?: (title: string) => void;
 }
@@ -41,10 +40,13 @@ export function PendingConceptDetail({
   suggestedTags,
   onConfirmed,
   onRejected,
+  onBackToOrigin,
   onOpenDocument,
   onTitleResolved,
 }: PendingConceptDetailProps) {
   const queryClient = useQueryClient();
+  const { token } = theme.useToken();
+  const tileStyle = useDetailTileStyle();
   const detailQuery = useQuery({
     queryKey: queryKeys.pendingConceptDetail(pendingKey),
     queryFn: () => apiClient.getPendingConceptDetail(pendingKey),
@@ -74,6 +76,7 @@ export function PendingConceptDetail({
     mutationFn: apiClient.confirmConcept,
     onSuccess: async (res) => {
       await queryClient.invalidateQueries();
+      toast.success("概念已确认并落盘");
       onConfirmed(res.concept.id);
     },
     onError: (err) => {
@@ -85,6 +88,7 @@ export function PendingConceptDetail({
     mutationFn: apiClient.rejectConcept,
     onSuccess: async () => {
       await queryClient.invalidateQueries();
+      toast.info("已忽略该待确认概念");
       onRejected();
     },
     onError: (err) => {
@@ -128,9 +132,11 @@ export function PendingConceptDetail({
   if (detailQuery.isError || !detailQuery.data) {
     return (
       <div className="flex h-full items-center justify-center p-6">
-        <Card className="text-center max-w-[420px]">
-          <p className="t-13 text-[var(--text-primary)] mb-3">该待确认概念不存在或已被处理。</p>
-          <Button variant="secondary" size="sm" onClick={onRejected}>
+        <Card className="max-w-[420px] text-center">
+          <p className="t-14 mb-3" style={{ color: token.colorText }}>
+            该待确认概念不存在或已被处理。
+          </p>
+          <Button size="small" onClick={onRejected}>
             {mode === "drawer" ? "关闭" : "返回概念库"}
           </Button>
         </Card>
@@ -143,8 +149,7 @@ export function PendingConceptDetail({
   const actionButtons = (
     <div className={mode === "drawer" ? "flex items-center gap-2" : "flex flex-col gap-2 pt-1.5"}>
       <Button
-        variant="primary"
-        size="md"
+        type="primary"
         className={mode === "drawer" ? "flex-1" : "w-full"}
         icon={<CheckOutlined />}
         onClick={handleConfirm}
@@ -155,8 +160,6 @@ export function PendingConceptDetail({
         {confirmMutation.isPending ? "落盘中..." : "确认并落盘"}
       </Button>
       <Button
-        variant="secondary"
-        size="md"
         className={mode === "drawer" ? "" : "w-full"}
         icon={<EyeInvisibleOutlined />}
         onClick={handleReject}
@@ -172,16 +175,31 @@ export function PendingConceptDetail({
   const editorSections = (
     <div className="space-y-4" data-testid="pending-concept-detail">
       {mode === "page" ? (
-        <div className="flex items-center justify-between gap-3 pb-3 border-b-hairline">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <h1 className="t-16 font-semibold text-[var(--text-primary)] truncate m-0">
+        <div
+          className="flex items-center justify-between gap-3 pb-3"
+          style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}
+        >
+          <div className="flex min-w-0 items-center gap-2.5">
+            {onBackToOrigin ? (
+              <Button
+                size="small"
+                icon={<ArrowLeftOutlined />}
+                onClick={onBackToOrigin}
+                data-testid="btn-back-to-origin"
+              >
+                返回上一页
+              </Button>
+            ) : null}
+            <h1 className="t-18 m-0 truncate font-semibold" style={{ color: token.colorText }}>
               {name || data.name}
             </h1>
-            <Badge tone="amber">提炼与确认</Badge>
+            <Tag color="warning" style={{ marginInlineEnd: 0 }}>
+              提炼与确认
+            </Tag>
           </div>
         </div>
       ) : (
-        <div className="t-12 text-[var(--text-muted)]">
+        <div className="t-12" style={{ color: token.colorTextTertiary }}>
           对照左侧原文补齐简介与要点，确认后落盘至概念库。
         </div>
       )}
@@ -192,148 +210,80 @@ export function PendingConceptDetail({
         </div>
       ) : null}
 
-      <Card size="small" title="基本信息与简介">
-        <div className="space-y-4">
-          <div className="space-y-1.5">
-            <label
-              htmlFor="pending-name-input"
-              className="t-12 font-medium text-[var(--text-secondary)] block"
-            >
-              概念名称<span style={{ color: "var(--red-10)" }}> *</span>
-            </label>
-            <Input
-              id="pending-name-input"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              data-testid="pending-name-input"
-            />
-          </div>
+      <ConceptBasicsCard
+        nameInputId="pending-name-input"
+        name={name}
+        onNameChange={setName}
+        nameTestId="pending-name-input"
+        summary={summary}
+        onSummaryChange={setSummary}
+        summaryTestId="pending-summary-input"
+        aliases={aliases}
+        onAliasesChange={setAliases}
+        aliasTestIdPrefix="pending-alias"
+        showTagEditor={mode === "drawer"}
+        tags={tags}
+        onTagsChange={setTags}
+        tagTestIdPrefix="pending-tag"
+        suggestedTags={suggestedTags}
+        tagSuggestionLabel="来自原文标签"
+      />
 
-          <SummaryField value={summary} onChange={setSummary} testId="pending-summary-input" />
+      <KeyPointsCard items={keyPoints} onChange={setKeyPoints} addTestId="btn-add-keypoint" />
 
-          <ChipListEditor
-            label="别名"
-            items={aliases}
-            onChange={setAliases}
-            placeholder="输入别名后回车"
-            addButtonLabel="别名"
-            testIdPrefix="pending-alias"
-          />
-
-          {mode === "drawer" ? (
-            <ChipListEditor
-              label="标签"
-              items={tags}
-              onChange={setTags}
-              placeholder="输入标签后回车"
-              addButtonLabel="标签"
-              suggestedItems={suggestedTags}
-              suggestionLabel="来自原文标签"
-              testIdPrefix="pending-tag"
-            />
-          ) : null}
-        </div>
-      </Card>
-
-      <Card
-        size="small"
-        title={
-          <span>
-            核心要点<span style={{ color: "var(--red-10)" }}> *</span>
-            <span className="ml-2 t-12 font-normal text-[var(--text-muted)] tabular-nums">
-              （1–5 条）
-            </span>
-          </span>
-        }
-        extra={
-          <Button
-            variant="secondary"
-            size="sm"
-            icon={<PlusOutlined />}
-            onClick={() => setKeyPoints((prev) => [...prev, ""])}
-            disabled={keyPoints.length >= 5}
-            data-testid="btn-add-keypoint"
-          >
-            要点
-          </Button>
-        }
-      >
-        <KeyPointsEditor
-          items={keyPoints}
-          onChange={setKeyPoints}
-          hideLabel
-          testIdPrefix="keypoint"
-        />
-      </Card>
-
-      <Card
-        size="small"
-        title={
-          <span>
-            自由属性
-            <span className="ml-2 t-12 font-normal text-[var(--text-muted)]">
-              （选填，属性名唯一）
-            </span>
-          </span>
-        }
-        extra={
-          <Button
-            variant="secondary"
-            size="sm"
-            icon={<PlusOutlined />}
-            onClick={() =>
-              setPropertyRows((prev) => [
-                ...prev,
-                { id: `prop-${Date.now()}-${prev.length}`, key: "", value: "" },
-              ])
-            }
-            data-testid="btn-add-property"
-          >
-            添加属性
-          </Button>
-        }
-      >
-        <PropertiesEditor
-          rows={propertyRows}
-          onChange={setPropertyRows}
-          hideLabel
-          testIdPrefix="property"
-        />
-      </Card>
+      <PropertiesCard rows={propertyRows} onChange={setPropertyRows} addTestId="btn-add-property" />
 
       <Card
         size="small"
         title="来源证据"
-        extra={<span className="t-12 text-[var(--text-muted)]">确认后随概念页内嵌落盘</span>}
+        extra={
+          <span className="t-12" style={{ color: token.colorTextTertiary }}>
+            确认后随概念页内嵌落盘
+          </span>
+        }
       >
         <div className="space-y-2">
           {data.evidence.map((ev, index) => (
             <div
               key={`${ev.document_id}-${ev.locator}-${index}`}
-              className="rounded-[6px] border-hairline bg-[var(--surface-panel)] p-3 space-y-1.5"
+              className="space-y-1.5 p-3"
+              style={tileStyle}
             >
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-2 t-12 text-[var(--text-secondary)]">
-                  <FileTextOutlined className="text-[var(--text-muted)]" />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div
+                  className="t-12 flex items-center gap-2"
+                  style={{ color: token.colorTextSecondary }}
+                >
+                  <FileTextOutlined style={{ color: token.colorTextTertiary }} />
                   <span className="font-mono">{ev.relative_path}</span>
-                  <span className="text-[var(--text-muted)]">{formatLocatorLabel(ev.locator)}</span>
+                  <span style={{ color: token.colorTextTertiary }}>
+                    {formatLocatorLabel(ev.locator)}
+                  </span>
                 </div>
                 {ev.source_exists && mode === "page" ? (
-                  <Button variant="ghost" size="sm" onClick={() => onOpenDocument(ev.document_id)}>
+                  <Button type="text" size="small" onClick={() => onOpenDocument(ev.document_id)}>
                     查看原文文档
                   </Button>
                 ) : !ev.source_exists ? (
-                  <Badge tone="slate">原文件已移除</Badge>
+                  <Tag style={{ marginInlineEnd: 0 }}>原文件已移除</Tag>
                 ) : null}
               </div>
-              <p className="t-13 text-[var(--text-primary)] m-0">{ev.excerpt}</p>
+              <p className="t-14 m-0" style={{ color: token.colorText }}>
+                {ev.excerpt}
+              </p>
             </div>
           ))}
         </div>
       </Card>
 
       {mode === "drawer" ? (
-        <div className="sticky bottom-0 pt-3 pb-1 bg-[var(--surface-elevated)] border-t-hairline">
+        <div
+          className="sticky bottom-0 pt-3 pb-1"
+          style={{
+            background: token.colorBgContainer,
+            borderTop: `1px solid ${token.colorBorderSecondary}`,
+          }}
+        >
           {actionButtons}
         </div>
       ) : null}
@@ -355,7 +305,9 @@ export function PendingConceptDetail({
                 formatStatus="valid"
                 testId="detail-status-badge"
               />
-              <span className="t-12 text-[var(--text-muted)]">尚未落盘</span>
+              <span className="t-12" style={{ color: token.colorTextTertiary }}>
+                尚未落盘
+              </span>
             </div>
             {actionButtons}
           </SidePanelSection>
@@ -371,7 +323,7 @@ export function PendingConceptDetail({
           </SidePanelSection>
 
           <SidePanelSection>
-            <p className="t-12 text-[var(--text-muted)] m-0">
+            <p className="t-12 m-0" style={{ color: token.colorTextTertiary }}>
               未落盘前暂不生成本地文件，也无法建立关联关系。补齐简介与核心要点后点「确认并落盘」即可正式收录。
             </p>
           </SidePanelSection>

@@ -1,0 +1,210 @@
+import { getConceptPaletteVars } from "@/lib/concept-palette";
+import { normalizeTerm } from "@cheeses/shared";
+import type { ReactNode } from "react";
+import {
+  type DocumentConceptTokenInfo,
+  type PlainTextMatcher,
+  WIKILINK_REGEX,
+  extractWikilinkTarget,
+} from "./wikilink-utils";
+
+export interface RenderConceptPillDeps {
+  activeEntityKey?: string | null;
+  onSelectConcept?: (entityKey: string, lineNo: number) => void;
+}
+
+interface PillResult {
+  node: ReactNode;
+  isActive: boolean;
+  colorIndex: number;
+}
+
+function renderConceptPill(
+  key: string,
+  label: string,
+  info: DocumentConceptTokenInfo | undefined,
+  lineNo: number,
+  matchSource: "wikilink" | "evidence",
+  deps: RenderConceptPillDeps,
+): PillResult {
+  const { activeEntityKey, onSelectConcept } = deps;
+  const colorIndex = info?.colorIndex ?? 0;
+  const palette = getConceptPaletteVars(colorIndex);
+  const isActive = Boolean(activeEntityKey && info?.entityKey === activeEntityKey);
+  const isDimmed = Boolean(activeEntityKey && !isActive);
+
+  const commonStyle = {
+    backgroundColor: isActive ? palette.activeBg : palette.bg,
+    borderWidth: "1px",
+    borderStyle: matchSource === "evidence" ? ("dashed" as const) : ("solid" as const),
+    borderColor: isActive ? palette.dot : palette.border,
+    color: palette.text,
+    opacity: isDimmed ? 0.38 : 1,
+    boxShadow: isActive ? `0 0 0 2px ${palette.line}` : undefined,
+  };
+
+  if (info && onSelectConcept) {
+    return {
+      isActive,
+      colorIndex,
+      node: (
+        // biome-ignore lint/a11y/useKeyWithClickEvents: keyboard access lives in SidePanel concept rows; focusable button/tabindex breaks native drag-to-select inside inline highlights in Chromium
+        <span
+          key={key}
+          onClick={() => {
+            const sel = window.getSelection();
+            if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) {
+              return;
+            }
+            onSelectConcept(info.entityKey, lineNo);
+          }}
+          title={`${info.name}（点击高亮查看要点；划选可复用或另建概念）`}
+          className="inline cursor-pointer rounded-[4px] px-1.5 py-0 font-medium align-baseline transition-all duration-150 select-text"
+          style={commonStyle}
+          data-testid="wikilink-highlight"
+          data-match-source={matchSource}
+          data-concept-key={info.entityKey}
+          data-color-index={colorIndex}
+          data-active={isActive ? "true" : undefined}
+        >
+          {label}
+        </span>
+      ),
+    };
+  }
+
+  return {
+    isActive,
+    colorIndex,
+    node: (
+      <span
+        key={key}
+        className="inline rounded-[4px] px-1.5 py-0 font-medium transition-opacity duration-150 select-text"
+        style={commonStyle}
+        data-testid="wikilink-highlight"
+        data-match-source={matchSource}
+        data-concept-key={info?.entityKey}
+        data-color-index={colorIndex}
+        data-active={isActive ? "true" : undefined}
+      >
+        {label}
+      </span>
+    ),
+  };
+}
+
+function renderPlainSegment(
+  segment: string,
+  lineNo: number,
+  segOffset: number,
+  matcher: PlainTextMatcher | null,
+  deps: RenderConceptPillDeps,
+  onMatchedActive: (colorIdx: number) => void,
+): ReactNode[] {
+  if (!matcher || !segment) return [segment];
+
+  const out: ReactNode[] = [];
+  let last = 0;
+  matcher.regex.lastIndex = 0;
+  let m: RegExpExecArray | null = null;
+
+  while (true) {
+    m = matcher.regex.exec(segment);
+    if (!m) break;
+    if (m.index > last) {
+      out.push(segment.slice(last, m.index));
+    }
+    const matchedText = m[0];
+    const info = matcher.byNorm.get(normalizeTerm(matchedText));
+    const allowedOnLine =
+      info &&
+      (!info.evidenceLines ||
+        info.evidenceLines.length === 0 ||
+        info.evidenceLines.includes(lineNo));
+    if (info && allowedOnLine) {
+      const pill = renderConceptPill(
+        `ev-${lineNo}-${segOffset}-${m.index}`,
+        matchedText,
+        info,
+        lineNo,
+        "evidence",
+        deps,
+      );
+      if (pill.isActive) {
+        onMatchedActive(pill.colorIndex);
+      }
+      out.push(pill.node);
+    } else {
+      out.push(matchedText);
+    }
+    last = m.index + matchedText.length;
+  }
+
+  if (last < segment.length) {
+    out.push(segment.slice(last));
+  }
+  return out;
+}
+
+export interface RenderLineResult {
+  nodes: ReactNode[];
+  matchedActiveColorIndex: number | null;
+}
+
+export function renderLineTokens(
+  line: string,
+  lineNo: number,
+  targetConceptMap: Map<string, DocumentConceptTokenInfo> | undefined,
+  matcher: PlainTextMatcher | null,
+  deps: RenderConceptPillDeps,
+): RenderLineResult {
+  const parts: ReactNode[] = [];
+  let matchedActiveColorIndex: number | null = null;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null = null;
+  WIKILINK_REGEX.lastIndex = 0;
+
+  const trackActive = (colorIdx: number) => {
+    matchedActiveColorIndex = colorIdx;
+  };
+
+  while (true) {
+    match = WIKILINK_REGEX.exec(line);
+    if (!match) break;
+
+    if (match.index > lastIndex) {
+      const plainChunk = line.slice(lastIndex, match.index);
+      parts.push(...renderPlainSegment(plainChunk, lineNo, lastIndex, matcher, deps, trackActive));
+    }
+
+    const fullToken = match[0];
+    const rawInner = match[1] ?? "";
+    const targetName = extractWikilinkTarget(rawInner);
+    const normKey = normalizeTerm(targetName);
+    const info = normKey ? targetConceptMap?.get(normKey) : undefined;
+    const pill = renderConceptPill(
+      `wl-${lineNo}-${match.index}`,
+      fullToken,
+      info,
+      lineNo,
+      "wikilink",
+      deps,
+    );
+    if (pill.isActive) {
+      matchedActiveColorIndex = pill.colorIndex;
+    }
+    parts.push(pill.node);
+
+    lastIndex = match.index + fullToken.length;
+  }
+
+  if (lastIndex < line.length) {
+    const trailingChunk = line.slice(lastIndex);
+    parts.push(...renderPlainSegment(trailingChunk, lineNo, lastIndex, matcher, deps, trackActive));
+  }
+
+  return {
+    nodes: parts.length > 0 ? parts : ["\u00A0"],
+    matchedActiveColorIndex,
+  };
+}

@@ -3,11 +3,6 @@
   "ignoreExportsUsedInFile": true,
   "ignoreIssues": {
     "apps/server/src/domains/discovery/types.ts": ["types"],
-    "apps/web/src/features/concepts/ConceptFormFields.tsx": ["exports"],
-    "apps/web/src/lib/antd-theme.ts": ["exports"],
-    "apps/web/src/lib/concept-palette.ts": ["exports"],
-    "apps/web/src/lib/router.ts": ["exports"],
-    "apps/web/src/lib/status-display.ts": ["exports", "types"],
     "tests/e2e/fixtures.ts": ["exports"]
   },
   "workspaces": {
@@ -21,8 +16,7 @@
       "entry": ["test/**/*.test.ts"]
     },
     "apps/web": {
-      "entry": ["src/App.tsx", "test/**/*.test.tsx"],
-      "ignoreDependencies": ["class-variance-authority", "hono"]
+      "entry": ["src/App.tsx", "test/**/*.test.tsx"]
     }
   }
 }
