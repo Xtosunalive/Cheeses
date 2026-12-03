@@ -234,10 +234,10 @@ export class OntologyService {
         throw new CheesesError(
           422,
           "VALIDATION_ERROR",
-          `黑名单已存在相同条目「${normalizedPrefix}」，无需重复添加。`,
+          `排除目录中已存在相同条目「${normalizedPrefix}」，无需重复添加。`,
           {
             details: [{ rule: "VAL-06", field: "path_prefix", message: "ignore_paths 条目重复" }],
-            remediation: "请直接使用既有黑名单条目，或先移除后重新添加。",
+            remediation: "请直接使用既有排除目录条目，或先取消排除后重新添加。",
           },
         );
       }
@@ -279,10 +279,10 @@ export class OntologyService {
         throw new CheesesError(
           404,
           "NOT_FOUND",
-          `黑名单中不存在条目「${normalizedPrefix}」，无法移除。`,
+          `排除目录中不存在条目「${normalizedPrefix}」，无法取消排除。`,
           {
             details: [{ field: "path_prefix", message: "ignore_paths 条目不存在" }],
-            remediation: "请通过 GET /api/settings 查看当前黑名单条目。",
+            remediation: "请刷新文档树底部的「已排除目录」列表后重试。",
           },
         );
       }

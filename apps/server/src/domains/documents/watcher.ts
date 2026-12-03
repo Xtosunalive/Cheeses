@@ -57,6 +57,7 @@ export class LibraryWatcher implements WatcherControl {
   private inFlightSync: Promise<void> | null = null;
   /** chokidar 首轮扫描完成（ready）门闩：ready 前落盘的文件只会被首轮吞掉而不发事件。 */
   private readyHandle: { promise: Promise<void>; resolve: () => void } | null = null;
+  private readySettleTimer: ReturnType<typeof setTimeout> | null = null;
   /** 被抑制丢弃的轮次是否有待补偿（补偿轮只排一个，真正同步时清零）。 */
   private dropsPending = false;
   private compensationTimer: ReturnType<typeof setTimeout> | null = null;
@@ -110,6 +111,7 @@ export class LibraryWatcher implements WatcherControl {
     this.closed = true;
     this.clearDebounceTimer();
     this.clearCompensationTimer();
+    this.clearReadySettleTimer();
     this.dropsPending = false;
     const watcher = this.fsWatcher;
     this.fsWatcher = null;
@@ -172,9 +174,21 @@ export class LibraryWatcher implements WatcherControl {
     };
 
     watcher.on("ready", () => {
-      this.readyHandle?.resolve();
+      // macOS FSEvents 在高并发负载下 ready 触发后内核流注册存在数十毫秒窗口，
+      // 留 150ms 稳态余量后再放行 ready 门闩，杜绝起服瞬间首条文件变更漏接。
+      const settleMs = process.platform === "darwin" ? 150 : 0;
+      if (settleMs === 0) {
+        this.readyHandle?.resolve();
+        return;
+      }
+      this.clearReadySettleTimer();
+      this.readySettleTimer = setTimeout(() => {
+        this.readySettleTimer = null;
+        this.readyHandle?.resolve();
+      }, settleMs);
     });
     watcher.on("add", () => this.scheduleSync());
+    watcher.on("addDir", () => this.scheduleSync());
     watcher.on("change", () => this.scheduleSync());
     watcher.on("unlink", () => this.scheduleSync());
     watcher.on("unlinkDir", () => this.scheduleSync());
@@ -189,6 +203,7 @@ export class LibraryWatcher implements WatcherControl {
   private async stopWatching(): Promise<void> {
     this.clearDebounceTimer();
     this.clearCompensationTimer();
+    this.clearReadySettleTimer();
     this.dropsPending = false;
     const watcher = this.fsWatcher;
     this.fsWatcher = null;
@@ -232,6 +247,13 @@ export class LibraryWatcher implements WatcherControl {
     if (this.compensationTimer !== null) {
       clearTimeout(this.compensationTimer);
       this.compensationTimer = null;
+    }
+  }
+
+  private clearReadySettleTimer(): void {
+    if (this.readySettleTimer !== null) {
+      clearTimeout(this.readySettleTimer);
+      this.readySettleTimer = null;
     }
   }
 

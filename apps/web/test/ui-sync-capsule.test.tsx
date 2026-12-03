@@ -1,14 +1,13 @@
-import { SyncStatusCapsule } from "@/components/shell/SyncStatusCapsule";
 // @vitest-environment happy-dom
-import { BlacklistManageModal } from "@/features/documents/BlacklistManageModal";
+import { AppSideNav } from "@/components/shell/AppSideNav";
+import { SyncStatusCapsule } from "@/components/shell/SyncStatusCapsule";
 import { apiClient } from "@/lib/api-client";
 import type { SystemStatusResponse } from "@cheeses/shared";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  buildSettings,
   createInteractiveQueryClient,
   flushModalMotion,
   setupDomShims,
@@ -28,10 +27,6 @@ vi.mock("@/lib/api-client", () => ({
     getSystemStatus: vi.fn(),
     scanLibrary: vi.fn(),
     rebuildIndex: vi.fn(),
-    getSettings: vi.fn(),
-    addIgnorePath: vi.fn(),
-    removeIgnorePath: vi.fn(),
-    updateWatcherEnabled: vi.fn(),
   },
 }));
 
@@ -101,7 +96,7 @@ describe("SPEC sync status capsule (剧本 8 ③：顶栏同步胶囊)", () => {
     flushModalMotion();
   });
 
-  it("trigger shows watcher status copy and expands the sync log with trigger/time/duration/status badges", async () => {
+  it("trigger shows watcher status copy, expands sync logs, and omits retired blacklist modal entry (ADR-044)", async () => {
     const user = userEvent.setup();
     render(<CapsuleHarness />);
 
@@ -113,7 +108,6 @@ describe("SPEC sync status capsule (剧本 8 ③：顶栏同步胶囊)", () => {
     const capsule = await screen.findByTestId("sync-capsule");
     expect(capsule).not.toBeNull();
     expect(capsule.textContent).toContain("实时监听已开启");
-    // 概览行展示 last_synced_at（本地时区渲染，断言用同一转换）
     const lastDate = new Date(STATUS_OK.last_synced_at ?? "2026-12-03T10:00:00Z");
     const pad = (n: number) => String(n).padStart(2, "0");
     expect(capsule.textContent).toContain(
@@ -123,7 +117,6 @@ describe("SPEC sync status capsule (剧本 8 ③：顶栏同步胶囊)", () => {
     expect(capsule.textContent).toContain(clock);
     expect(capsule.textContent).toContain("420 ms");
 
-    // trigger 中文映射：boot=启动同步、watcher=自动同步；status 徽标（成功/失败并存）
     const logItems = screen.getAllByTestId("sync-log-item");
     expect(logItems.length).toBe(2);
     expect(logItems[0]!.textContent).toContain("自动同步");
@@ -131,10 +124,10 @@ describe("SPEC sync status capsule (剧本 8 ③：顶栏同步胶囊)", () => {
     expect(logItems[1]!.textContent).toContain("启动同步");
     expect(logItems[1]!.textContent).toContain("启动同步失败");
 
-    // 维护操作入口齐备（撤除顶栏手动按钮后收口于此）
     expect(screen.getByTestId("action-calibrate")).not.toBeNull();
-    expect(screen.getByTestId("action-open-blacklist")).not.toBeNull();
     expect(screen.getByTestId("action-rebuild-index")).not.toBeNull();
+    // 排除目录入口已收口至文档树底部「已排除目录」折叠区，不再挂于右上角同步胶囊
+    expect(screen.queryByTestId("action-open-blacklist")).toBeNull();
   });
 
   it("立即校准 posts /api/library/scan; paused watcher flips the copy to 监听已暂停", async () => {
@@ -153,76 +146,36 @@ describe("SPEC sync status capsule (剧本 8 ③：顶栏同步胶囊)", () => {
   });
 });
 
-describe("SPEC directory blacklist manage modal (剧本 8 ②：目录黑名单管理)", () => {
+describe("SPEC AppSideNav auto-expand/collapse (ADR-044)", () => {
   beforeEach(() => {
     setupDomShims();
-    vi.mocked(apiClient.getSettings).mockReset();
-    vi.mocked(apiClient.getSettings).mockResolvedValue(
-      buildSettings({
-        ignorePaths: [
-          { source_root: "default", path_prefix: "archive/", added_at: "2026-12-03T08:00:00Z" },
-        ],
-      }),
-    );
-    vi.mocked(apiClient.addIgnorePath).mockReset();
-    vi.mocked(apiClient.addIgnorePath).mockResolvedValue({
-      ignore_paths: [{ source_root: "default", path_prefix: "archive/" }],
-    });
-    vi.mocked(apiClient.removeIgnorePath).mockReset();
-    vi.mocked(apiClient.removeIgnorePath).mockResolvedValue({
-      ignore_paths: [],
-      restored_docs_count: 3,
-    });
   });
 
   afterEach(() => {
     cleanup();
-    flushModalMotion();
   });
 
-  it("lists ignore_paths with 移出 row actions and adds a new prefix via the disabled default source_root", async () => {
-    const user = userEvent.setup();
-    render(
-      <QueryClientProvider client={createInteractiveQueryClient()}>
-        <BlacklistManageModal open onClose={() => undefined} />
-      </QueryClientProvider>,
+  it("defaults to collapsed icon rail and expands on mouse enter / collapses on mouse leave", async () => {
+    const { container } = render(
+      <AppSideNav
+        activeSection="documents"
+        onSelect={() => undefined}
+        pendingCount={2}
+        driftedCount={1}
+      />,
     );
 
-    expect(await screen.findByTestId("blacklist-modal")).not.toBeNull();
+    const sider = container.querySelector(".ant-layout-sider");
+    expect(sider).not.toBeNull();
+    expect(sider?.getAttribute("data-collapsed")).toBe("true");
+    expect(sider?.className).toContain("ant-layout-sider-collapsed");
 
-    const removeBtn = await screen.findByTestId("blacklist-remove-archive/");
-    expect(removeBtn).not.toBeNull();
+    fireEvent.mouseEnter(sider!);
+    expect(sider?.getAttribute("data-collapsed")).toBe("false");
+    expect(sider?.className).not.toContain("ant-layout-sider-collapsed");
 
-    const input = screen.getByTestId("blacklist-input");
-    await user.type(input, "drafts/");
-    await user.click(screen.getByTestId("blacklist-add"));
-
-    await waitFor(() => expect(apiClient.addIgnorePath).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(apiClient.addIgnorePath).mock.calls[0]?.[0]).toEqual({
-      source_root: "default",
-      path_prefix: "drafts/",
-    });
-
-    // source_root 固定 default（Select 禁用）
-    const rootSelect = screen.getByTestId("blacklist-source-root");
-    expect(rootSelect.className).toContain("ant-select-disabled");
-  });
-
-  it("移出 posts DELETE and reports restored docs count semantics through the response", async () => {
-    const user = userEvent.setup();
-    render(
-      <QueryClientProvider client={createInteractiveQueryClient()}>
-        <BlacklistManageModal open onClose={() => undefined} />
-      </QueryClientProvider>,
-    );
-
-    const removeBtn = await screen.findByTestId("blacklist-remove-archive/");
-    await user.click(removeBtn);
-
-    await waitFor(() => expect(apiClient.removeIgnorePath).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(apiClient.removeIgnorePath).mock.calls[0]?.[0]).toEqual({
-      source_root: "default",
-      path_prefix: "archive/",
-    });
+    fireEvent.mouseLeave(sider!);
+    await waitFor(() => expect(sider?.getAttribute("data-collapsed")).toBe("true"));
+    expect(sider?.className).toContain("ant-layout-sider-collapsed");
   });
 });

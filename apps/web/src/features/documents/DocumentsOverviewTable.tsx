@@ -37,7 +37,7 @@ export function DocumentsOverviewTable({
       title: "文档名",
       dataIndex: "title",
       key: "title",
-      width: "30%",
+      width: "34%",
       ellipsis: { showTitle: false },
       render: (_value, doc) => (
         <Tooltip title={doc.title}>
@@ -59,32 +59,33 @@ export function DocumentsOverviewTable({
       title: "目录",
       dataIndex: "relative_path",
       key: "relative_path",
-      width: "26%",
+      width: "30%",
       ellipsis: { showTitle: false },
       render: (_value, doc) => {
         const dir = parentDirOf(doc.relative_path);
         if (!dir) {
           return (
-            <span className="block truncate" style={{ color: token.colorTextQuaternary }}>
+            <Typography.Text type="secondary" className="block truncate">
               根目录
-            </span>
+            </Typography.Text>
           );
         }
         return (
           <Tooltip title={`选中目录：${dir}`}>
-            <button
-              type="button"
+            <Button
+              type="link"
+              size="small"
+              icon={<FolderOpenOutlined aria-hidden="true" />}
               onClick={(event) => {
                 event.stopPropagation();
                 onSelectDir(dir);
               }}
-              className="flex min-w-0 cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-left hover:underline"
+              className="h-auto! max-w-full px-0!"
               style={{ color: token.colorTextSecondary }}
               data-testid="document-row-dir"
             >
-              <FolderOpenOutlined className="shrink-0" aria-hidden="true" />
               <span className="truncate">{dir}</span>
-            </button>
+            </Button>
           </Tooltip>
         );
       },
@@ -93,10 +94,9 @@ export function DocumentsOverviewTable({
       title: "状态",
       dataIndex: "status",
       key: "status",
-      width: 104,
+      width: 112,
       render: (_value, doc) => {
         const spec = getDocumentStatusSpec(doc.status);
-        // 主次降噪：仅「原文有改动」保留彩色标签，已同步用普通辅助文字
         return doc.status === "drifted" ? (
           <Tag color={spec.tagColor} data-testid="document-row-status">
             {spec.label}
@@ -113,38 +113,14 @@ export function DocumentsOverviewTable({
       },
     },
     {
-      title: "黑名单",
-      dataIndex: "excluded_by_blacklist",
-      key: "excluded_by_blacklist",
-      width: 92,
-      render: (_value, doc) => {
-        if (doc.mount_status === "unmounted") {
-          return (
-            <Tag style={{ color: token.colorTextTertiary }} data-testid="document-row-mount">
-              未挂载
-            </Tag>
-          );
-        }
-        return doc.excluded_by_blacklist ? (
-          <Tag style={{ color: token.colorTextTertiary }} data-testid="document-row-blacklist">
-            已拉黑
-          </Tag>
-        ) : (
-          <span style={{ color: token.colorTextQuaternary }}>—</span>
-        );
-      },
-    },
-    {
       title: "关联概念",
       dataIndex: "concepts_count",
       key: "concepts_count",
       align: "right",
-      width: 150,
+      width: 156,
       render: (_value, doc) => (
         <div className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap tabular-nums">
-          <span className="font-medium" style={{ color: token.colorText }}>
-            {doc.concepts_count}
-          </span>
+          <Typography.Text strong>{doc.concepts_count}</Typography.Text>
           {doc.pending_count > 0 ? <Tag color="warning">待确认 {doc.pending_count}</Tag> : null}
         </div>
       ),
@@ -184,7 +160,7 @@ export function DocumentsOverviewTable({
             rowKey="id"
             size="middle"
             tableLayout="fixed"
-            scroll={{ x: 720 }}
+            scroll={{ x: 640 }}
             loading={isLoading}
             pagination={false}
             columns={columns}
@@ -193,9 +169,7 @@ export function DocumentsOverviewTable({
               emptyText: (
                 <Empty
                   image={Empty.PRESENTED_IMAGE_SIMPLE}
-                  description={
-                    driftedOnly ? "当前没有原文有改动的文档" : "当前目录下暂无已登记文档"
-                  }
+                  description={driftedOnly ? "当前没有原文有改动的文档" : "当前目录下暂无活跃文档"}
                 />
               ),
             }}

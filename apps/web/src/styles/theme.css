@@ -43,6 +43,25 @@
   }
 }
 
+/* AntD Tree.DirectoryTree single-line ellipsis layout guard (pure layout, zero color/fontSize) */
+.cheeses-doc-tree .ant-tree-treenode {
+  max-width: 100%;
+  align-items: center;
+}
+
+.cheeses-doc-tree .ant-tree-node-content-wrapper {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.cheeses-doc-tree .ant-tree-title {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+}
+
 /* ---------------------------------------------------------------------------
  * 8-tone harmonious per-concept reading palette (project-owned constants).
  * Consumed only via lib/concept-palette.ts inline styles for per-line concept

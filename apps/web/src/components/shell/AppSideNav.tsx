@@ -1,7 +1,7 @@
 import type { PrimarySection } from "@/lib/router";
 import { ApartmentOutlined, BookOutlined, FileTextOutlined } from "@ant-design/icons";
 import { Badge, Layout, Menu, theme } from "antd";
-import type { ReactNode } from "react";
+import { type FocusEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
 export interface AppSideNavProps {
   activeSection: PrimarySection;
@@ -21,6 +21,15 @@ const NAV_ITEMS: ReadonlyArray<{
   { id: "documents", label: "文档库", testId: "nav-documents", icon: <FileTextOutlined /> },
 ];
 
+const LEAVE_COLLAPSE_DELAY_MS = 100;
+
+/**
+ * 左侧主导航栏（ADR-036 / ADR-044）：100% 复用 AntD 6 原生 Layout.Sider + Menu + Badge。
+ * - 外层固定 56px 占位，Sider 经 inline `position: absolute` 覆盖展开至 160px（避免 AntD
+ *   未分层 `.ant-layout-sider { position: relative }` 覆写 Tailwind utility，零挤动）；
+ * - 分离 hovered 与 focusWithin 状态：悬停或键盘聚焦均自动展开，离开延迟 100ms 收起，
+ *   点击导航项立即收起避免遮挡文档树。
+ */
 export function AppSideNav({
   activeSection,
   onSelect,
@@ -28,6 +37,27 @@ export function AppSideNav({
   driftedCount = 0,
 }: AppSideNavProps) {
   const { token } = theme.useToken();
+  const [hovered, setHovered] = useState(false);
+  const [focusWithin, setFocusWithin] = useState(false);
+  const leaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const collapsed = !hovered && !focusWithin;
+
+  const clearLeaveTimer = () => {
+    if (leaveTimerRef.current !== null) {
+      clearTimeout(leaveTimerRef.current);
+      leaveTimerRef.current = null;
+    }
+  };
+
+  useEffect(
+    () => () => {
+      if (leaveTimerRef.current !== null) {
+        clearTimeout(leaveTimerRef.current);
+      }
+    },
+    [],
+  );
 
   const items = NAV_ITEMS.map((item) => {
     const badgeCount =
@@ -35,9 +65,23 @@ export function AppSideNav({
 
     return {
       key: item.id,
-      icon: item.icon,
+      icon: (
+        <span className="inline-flex items-center">
+          <Badge
+            dot={collapsed && badgeCount > 0}
+            color={token.colorWarning}
+            size="small"
+            style={{ lineHeight: 1 }}
+          >
+            {item.icon}
+          </Badge>
+        </span>
+      ),
       label: (
-        <span className="inline-flex items-center gap-1.5" data-testid={item.testId}>
+        <span
+          className="inline-flex w-full items-center justify-between gap-2"
+          data-testid={item.testId}
+        >
           <span>{item.label}</span>
           {badgeCount > 0 ? (
             <Badge
@@ -52,25 +96,65 @@ export function AppSideNav({
     };
   });
 
+  const handleMouseEnter = () => {
+    clearLeaveTimer();
+    setHovered(true);
+  };
+
+  const handleMouseLeave = () => {
+    clearLeaveTimer();
+    leaveTimerRef.current = setTimeout(() => {
+      leaveTimerRef.current = null;
+      setHovered(false);
+    }, LEAVE_COLLAPSE_DELAY_MS);
+  };
+
+  const handleBlur = (event: FocusEvent<HTMLElement>) => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+      setFocusWithin(false);
+    }
+  };
+
+  const handleSelect = (section: PrimarySection) => {
+    clearLeaveTimer();
+    setHovered(false);
+    setFocusWithin(false);
+    onSelect(section);
+  };
+
   return (
-    <Layout.Sider
-      width={148}
-      className="shrink-0"
-      style={{
-        background: token.colorBgLayout,
-        borderRight: `1px solid ${token.colorBorderSecondary}`,
-      }}
-    >
-      <nav aria-label="主导航" data-testid="nav-rail" className="h-full px-1.5 py-2">
-        <Menu
-          mode="inline"
-          inlineCollapsed={false}
-          selectedKeys={[activeSection]}
-          onClick={({ key }) => onSelect(key as PrimarySection)}
-          items={items}
-          style={{ background: "transparent", borderInlineEnd: 0 }}
-        />
-      </nav>
-    </Layout.Sider>
+    <div className="relative w-[56px] shrink-0">
+      <Layout.Sider
+        collapsible
+        collapsed={collapsed}
+        collapsedWidth={56}
+        width={160}
+        trigger={null}
+        onMouseEnter={handleMouseEnter}
+        onMouseLeave={handleMouseLeave}
+        onFocus={() => setFocusWithin(true)}
+        onBlur={handleBlur}
+        data-collapsed={collapsed ? "true" : "false"}
+        className="z-30 h-full overflow-hidden"
+        style={{
+          position: "absolute",
+          insetBlock: 0,
+          left: 0,
+          background: token.colorBgLayout,
+          borderRight: `1px solid ${token.colorBorderSecondary}`,
+          boxShadow: collapsed ? "none" : token.boxShadowSecondary,
+        }}
+      >
+        <nav aria-label="主导航" data-testid="nav-rail" className="h-full py-2">
+          <Menu
+            mode="inline"
+            selectedKeys={[activeSection]}
+            onClick={({ key }) => handleSelect(key as PrimarySection)}
+            items={items}
+            style={{ background: "transparent", borderInlineEnd: 0 }}
+          />
+        </nav>
+      </Layout.Sider>
+    </div>
   );
 }

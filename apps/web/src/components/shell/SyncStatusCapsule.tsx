@@ -1,9 +1,8 @@
-import { BlacklistManageModal } from "@/features/documents/BlacklistManageModal";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { summarizeRebuild, summarizeScanCleanup } from "@/lib/scan-summary";
 import { toast } from "@/lib/toast";
-import { CalendarOutlined, ClearOutlined, StopOutlined } from "@ant-design/icons";
+import { CalendarOutlined, ClearOutlined } from "@ant-design/icons";
 import type { SyncLogEntry } from "@cheeses/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Badge, Button, List, Popconfirm, Popover, Space, Tooltip, Typography, theme } from "antd";
@@ -13,7 +12,7 @@ const TRIGGER_LABELS: Record<SyncLogEntry["trigger"], string> = {
   boot: "启动同步",
   watcher: "自动同步",
   manual_calibrate: "手动校准",
-  blacklist_change: "黑名单变更",
+  blacklist_change: "排除目录变更",
 };
 
 function pad2(value: number): string {
@@ -65,15 +64,14 @@ function SyncLogItem({ entry }: { entry: SyncLogEntry }) {
 }
 
 /**
- * 顶栏自动同步胶囊（ADR-037 / 剧本 8 ③）：Badge 状态点 + 监听状态文案触发器，
- * Popover 展开同步流水（sync_logs 最近事件）与兜底维护操作
- * （立即校准 / 目录黑名单 / 重建搜索索引）。撤除旧顶栏手动扫描/重建按钮。
+ * 顶栏自动同步胶囊（ADR-037 / ADR-044 / 剧本 8 ③）：Badge 状态点 + 监听状态文案触发器，
+ * Popover 展开同步流水（sync_logs 最近事件）与维护操作（立即校准 / 重建搜索索引）。
+ * 排除目录入口已收口至文档库文档树底部「已排除目录」折叠区。
  */
 export function SyncStatusCapsule() {
   const { token } = theme.useToken();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [blacklistOpen, setBlacklistOpen] = useState(false);
   const [popconfirmOpen, setPopconfirmOpen] = useState(false);
 
   const statusQuery = useQuery({
@@ -149,7 +147,7 @@ export function SyncStatusCapsule() {
       >
         {(status?.recent_sync_events?.length ?? 0) === 0 ? (
           <div className="py-4 text-center">
-            <span style={{ color: token.colorTextTertiary }}>暂无同步记录</span>
+            <Typography.Text type="secondary">暂无同步记录</Typography.Text>
           </div>
         ) : (
           <List
@@ -173,18 +171,6 @@ export function SyncStatusCapsule() {
         >
           立即校准
         </Button>
-        <Button
-          type="link"
-          size="small"
-          icon={<StopOutlined aria-hidden="true" />}
-          onClick={() => {
-            setOpen(false);
-            setBlacklistOpen(true);
-          }}
-          data-testid="action-open-blacklist"
-        >
-          目录黑名单…
-        </Button>
         <Popconfirm
           title="确认重建本地搜索索引？"
           description="将重建概念、关系与文档的全文检索索引，原文不会被改动。"
@@ -198,7 +184,6 @@ export function SyncStatusCapsule() {
           <Button
             type="link"
             size="small"
-            danger={false}
             loading={rebuildMutation.isPending}
             data-testid="action-rebuild-index"
           >
@@ -210,38 +195,34 @@ export function SyncStatusCapsule() {
   );
 
   return (
-    <>
-      <Popover
-        content={popoverContent}
-        trigger="click"
-        placement="bottomRight"
-        open={open}
-        onOpenChange={(next) => {
-          setOpen(next);
-          if (next) {
-            void statusQuery.refetch();
-          }
-        }}
+    <Popover
+      content={popoverContent}
+      trigger="click"
+      placement="bottomRight"
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) {
+          void statusQuery.refetch();
+        }
+      }}
+    >
+      <Button
+        type="text"
+        size="small"
+        className="px-2!"
+        data-testid="sync-capsule-trigger"
+        aria-label={`同步状态：${triggerLabel}`}
       >
-        <Button
-          type="text"
-          size="small"
-          className="px-2!"
-          data-testid="sync-capsule-trigger"
-          aria-label={`同步状态：${triggerLabel}`}
-        >
-          <Badge
-            status={lastFailed ? "error" : watcherEnabled ? "processing" : "default"}
-            text={
-              <span className="whitespace-nowrap" style={{ color: token.colorTextSecondary }}>
-                {triggerLabel}
-              </span>
-            }
-          />
-        </Button>
-      </Popover>
-
-      <BlacklistManageModal open={blacklistOpen} onClose={() => setBlacklistOpen(false)} />
-    </>
+        <Badge
+          status={lastFailed ? "error" : watcherEnabled ? "processing" : "default"}
+          text={
+            <span className="whitespace-nowrap" style={{ color: token.colorTextSecondary }}>
+              {triggerLabel}
+            </span>
+          }
+        />
+      </Button>
+    </Popover>
   );
 }

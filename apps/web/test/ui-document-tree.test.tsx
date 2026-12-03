@@ -3,13 +3,14 @@ import { DocumentTreeSidebar } from "@/features/documents/DocumentTreeSidebar";
 import { DocumentsView } from "@/features/documents/DocumentsView";
 import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
-import type { DocumentTreeNode } from "@cheeses/shared";
+import type { DocumentTreeNode, IgnorePathEntry } from "@cheeses/shared";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildDocumentsTree,
+  buildSettings,
   createInteractiveQueryClient,
   createStaticQueryClient,
   flushModalMotion,
@@ -41,23 +42,7 @@ vi.mock("@/lib/api-client", () => ({
   },
 }));
 
-const TREE: DocumentTreeNode[] = [
-  {
-    name: "archive",
-    path: "archive",
-    kind: "dir",
-    blacklisted: true,
-    children: [
-      {
-        name: "旧笔记.md",
-        path: "archive/旧笔记.md",
-        kind: "file",
-        document_id: "doc-arch",
-        status: "synced",
-        blacklisted: true,
-      },
-    ],
-  },
+const ACTIVE_TREE: DocumentTreeNode[] = [
   {
     name: "notes",
     path: "notes",
@@ -74,7 +59,11 @@ const TREE: DocumentTreeNode[] = [
   },
 ];
 
-function docItem(id: string, relativePath: string, overrides?: { excluded?: boolean }) {
+const EXCLUDED_PATHS: IgnorePathEntry[] = [
+  { source_root: "default", path_prefix: "archive", added_at: "2026-12-03T08:00:00Z" },
+];
+
+function docItem(id: string, relativePath: string) {
   return {
     id,
     relative_path: relativePath,
@@ -84,7 +73,7 @@ function docItem(id: string, relativePath: string, overrides?: { excluded?: bool
     status: "synced" as const,
     source_root: "default",
     mount_status: "mounted" as const,
-    excluded_by_blacklist: overrides?.excluded ?? false,
+    excluded_by_blacklist: false,
     ingested_at: "2026-12-02T00:00:00Z",
     acknowledged_at: "2026-12-02T00:00:00Z",
     concepts_count: 1,
@@ -92,15 +81,22 @@ function docItem(id: string, relativePath: string, overrides?: { excluded?: bool
   };
 }
 
-describe("SPEC document tree with blacklisted dirs (剧本 8 ②：三层树 + 黑名单置灰)", () => {
+describe("SPEC document tree & bottom excluded dirs collapse (ADR-043 / ADR-044 / 剧本 8 ②)", () => {
   beforeEach(() => {
     setupDomShims();
     vi.mocked(apiClient.getDocumentsTree).mockReset();
+    vi.mocked(apiClient.getSettings).mockReset();
     vi.mocked(apiClient.addIgnorePath).mockReset();
     vi.mocked(apiClient.removeIgnorePath).mockReset();
+    vi.mocked(apiClient.getSettings).mockResolvedValue(
+      buildSettings({ ignorePaths: EXCLUDED_PATHS }),
+    );
+    vi.mocked(apiClient.addIgnorePath).mockResolvedValue({
+      ignore_paths: [...EXCLUDED_PATHS, { source_root: "default", path_prefix: "notes" }],
+    });
     vi.mocked(apiClient.removeIgnorePath).mockResolvedValue({
       ignore_paths: [],
-      restored_docs_count: 2,
+      restored_docs_count: 1,
     });
   });
 
@@ -109,47 +105,16 @@ describe("SPEC document tree with blacklisted dirs (剧本 8 ②：三层树 + �
     flushModalMotion();
   });
 
-  it("static render keeps blacklisted dirs visible (greyed + strikethrough) with per-dir Dropdown affordance and drifted badge", () => {
-    const client = createStaticQueryClient();
-    client.setQueryData(queryKeys.documentsTree({}), buildDocumentsTree({ tree: TREE }));
-
-    const html = renderWithQueryClient(
-      client,
-      <DocumentTreeSidebar
-        tree={TREE}
-        selectedDirPath={null}
-        driftedOnly={false}
-        driftedCount={1}
-        onToggleDriftedOnly={() => undefined}
-        onSelectDocument={() => undefined}
-        onSelectDir={() => undefined}
-      />,
-    );
-
-    // 常驻 include_blacklisted：拉黑目录仍在树中且置灰（删除线 + 4 阶对比色投影）
-    expect(html).toContain('data-dir-path="archive"');
-    expect(html).toContain("<del>archive</del>");
-    expect(html).toContain("<del>旧笔记.md</del>");
-    // 目录 Dropdown 触发器（悬停 … 按钮）与右键菜单都挂载
-    expect(html).toContain('data-testid="dir-menu-archive"');
-    expect(html).toContain("dir-menu-notes");
-    // drifted 徽标保留
-    expect(html).toContain('data-doc-path="notes/kafka.md"');
-    expect(html).toContain("改");
-  });
-
-  it("DocumentsView renders Splitter layout and consumes the tree endpoint items, exposing blacklist column tags", () => {
+  it("keeps excluded dirs collapsed by default under the active DirectoryTree and hides legacy blacklist column", () => {
     const client = createStaticQueryClient();
     client.setQueryData(
-      queryKeys.documentsTree({ dir_path: null, drifted_only: false, include_blacklisted: true }),
+      queryKeys.documentsTree({ dir_path: null, drifted_only: false }),
       buildDocumentsTree({
-        tree: TREE,
-        items: [
-          docItem("doc-arch", "archive/旧笔记.md", { excluded: true }),
-          docItem("doc-1", "notes/kafka.md"),
-        ],
+        tree: ACTIVE_TREE,
+        items: [docItem("doc-1", "notes/kafka.md")],
       }),
     );
+    client.setQueryData(queryKeys.settings, buildSettings({ ignorePaths: EXCLUDED_PATHS }));
 
     const html = renderWithQueryClient(
       client,
@@ -163,22 +128,25 @@ describe("SPEC document tree with blacklisted dirs (剧本 8 ②：三层树 + �
       />,
     );
 
-    // Splitter 取代文档视图的 BackPanelLayout
     expect(html).toContain("ant-splitter");
-    expect(html).not.toContain('data-testid="back-panel-collapse"');
-    // 汇总表消费 tree.items：黑名单列投影 + 目录列
-    expect(html).toContain("已拉黑");
-    expect(html).toContain('data-testid="document-row-dir"');
-    expect(html).toContain("notes");
+    expect(html).toContain("cheeses-doc-tree");
+    expect(html).toContain('data-doc-path="notes/kafka.md"');
+    // 底部默认收起：标题带计数，未展开时不出现「取消排除」面板
+    expect(html).toContain("已排除目录（1）");
+    expect(html).not.toContain('data-testid="excluded-dirs-panel"');
+    // 活跃汇总表不再混入黑名单列
+    expect(html).not.toContain("已拉黑");
   });
 
-  it("dir Dropdown menu triggers 移出黑名单 and invalidates queries; add path posts the prefix", async () => {
+  it("supports excluding a directory via Dropdown menu and restoring via expanded bottom Collapse", async () => {
     const user = userEvent.setup();
     const client = createInteractiveQueryClient();
     client.setQueryData(
-      queryKeys.documentsTree({ dir_path: null, drifted_only: false, include_blacklisted: true }),
-      buildDocumentsTree({ tree: TREE }),
+      queryKeys.documentsTree({ dir_path: null, drifted_only: false }),
+      buildDocumentsTree({ tree: ACTIVE_TREE, items: [docItem("doc-1", "notes/kafka.md")] }),
     );
+    client.setQueryData(queryKeys.settings, buildSettings({ ignorePaths: EXCLUDED_PATHS }));
+
     render(
       <QueryClientProvider client={client}>
         <DocumentsView
@@ -192,66 +160,55 @@ describe("SPEC document tree with blacklisted dirs (剧本 8 ②：三层树 + �
       </QueryClientProvider>,
     );
 
-    const dirMenuButton = await screen.findByTestId("dir-menu-archive");
-    await user.click(dirMenuButton);
+    // 1. 菜单「排除此目录」触发 addIgnorePath
+    await user.click(await screen.findByTestId("dir-menu-notes"));
+    await user.click(await screen.findByTestId("menu-exclude-dir"));
 
-    // 拉黑目录菜单显示互斥项「移出黑名单」
-    const removeItem = await screen.findByTestId("menu-remove-blacklist");
-    await user.click(removeItem);
+    await waitFor(() => expect(apiClient.addIgnorePath).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(apiClient.addIgnorePath).mock.calls[0]?.[0]).toEqual({
+      source_root: "default",
+      path_prefix: "notes",
+    });
 
+    // 2. 展开底部「已排除目录」折叠区 → 看到系统自动排除说明 + 人工排除项「取消排除」
+    await user.click(await screen.findByTestId("excluded-dirs-header"));
+    const panel = await screen.findByTestId("excluded-dirs-panel");
+    expect(panel.textContent).toContain("archive");
+    expect(panel.textContent).toContain("已自动排除概念与系统结构目录");
+
+    await user.click(await screen.findByTestId("restore-excluded-archive"));
     await waitFor(() => expect(apiClient.removeIgnorePath).toHaveBeenCalledTimes(1));
     expect(vi.mocked(apiClient.removeIgnorePath).mock.calls[0]?.[0]).toEqual({
       source_root: "default",
       path_prefix: "archive",
     });
-
-    // 查询被失效：documents 树查询进入 refetch
-    await waitFor(() => {
-      expect(apiClient.getDocumentsTree).toHaveBeenCalled();
-    });
   });
 
-  it("un-blacklisted dir menu shows 加入黑名单 and posts the dir prefix", async () => {
-    const user = userEvent.setup();
+  it("supports dropping a dragged directory onto the bottom excluded-dirs dropzone", async () => {
     const client = createInteractiveQueryClient();
-    const plainTree: DocumentTreeNode[] = [
-      {
-        name: "notes",
-        path: "notes",
-        kind: "dir",
-        children: [
-          {
-            name: "kafka.md",
-            path: "notes/kafka.md",
-            kind: "file",
-            document_id: "doc-1",
-            status: "synced",
-          },
-        ],
-      },
-    ];
-    client.setQueryData(
-      queryKeys.documentsTree({ dir_path: null, drifted_only: false, include_blacklisted: true }),
-      buildDocumentsTree({ tree: plainTree }),
-    );
-    vi.mocked(apiClient.addIgnorePath).mockResolvedValue({
-      ignore_paths: [{ source_root: "default", path_prefix: "notes" }],
-    });
     render(
       <QueryClientProvider client={client}>
-        <DocumentsView
-          libraryName="demo-vault"
+        <DocumentTreeSidebar
+          tree={ACTIVE_TREE}
+          excludedPaths={[]}
+          selectedDirPath={null}
+          driftedOnly={false}
+          driftedCount={1}
+          onToggleDriftedOnly={() => undefined}
           onSelectDocument={() => undefined}
-          onBackToOverview={() => undefined}
-          onOpenCertifiedConcept={() => undefined}
-          onOpenPendingConcept={() => undefined}
-          onOpenInGraph={() => undefined}
+          onSelectDir={() => undefined}
         />
       </QueryClientProvider>,
     );
 
-    await user.click(await screen.findByTestId("dir-menu-notes"));
-    await user.click(await screen.findByTestId("menu-add-blacklist"));
+    const dropzone = screen.getByTestId("excluded-dirs-dropzone");
+    const dataTransfer = {
+      types: ["application/x-cheeses-dir"],
+      dropEffect: "move",
+      getData: (mime: string) => (mime === "application/x-cheeses-dir" ? "notes" : ""),
+    };
+    fireEvent.dragOver(dropzone, { dataTransfer });
+    fireEvent.drop(dropzone, { dataTransfer });
 
     await waitFor(() => expect(apiClient.addIgnorePath).toHaveBeenCalledTimes(1));
     expect(vi.mocked(apiClient.addIgnorePath).mock.calls[0]?.[0]).toEqual({
@@ -260,16 +217,15 @@ describe("SPEC document tree with blacklisted dirs (剧本 8 ②：三层树 + �
     });
   });
 
-  it("table 目录列 click selects the dir in the tree (双向同步)", async () => {
+  it("table 目录列 click selects the dir in the tree and file selection highlights the leaf node", async () => {
     const user = userEvent.setup();
     const client = createInteractiveQueryClient();
     client.setQueryData(
-      queryKeys.documentsTree({ dir_path: null, drifted_only: false, include_blacklisted: true }),
-      buildDocumentsTree({
-        tree: TREE,
-        items: [docItem("doc-1", "notes/kafka.md")],
-      }),
+      queryKeys.documentsTree({ dir_path: null, drifted_only: false }),
+      buildDocumentsTree({ tree: ACTIVE_TREE, items: [docItem("doc-1", "notes/kafka.md")] }),
     );
+    client.setQueryData(queryKeys.settings, buildSettings({ ignorePaths: [] }));
+
     render(
       <QueryClientProvider client={client}>
         <DocumentsView
@@ -285,19 +241,17 @@ describe("SPEC document tree with blacklisted dirs (剧本 8 ②：三层树 + �
 
     const dirCell = await screen.findByTestId("document-row-dir");
     await user.click(dirCell);
-
-    // 点击目录列后出现可清除的目录筛选条
     await waitFor(() => {
       expect(screen.getByTestId("dir-filter-tag").textContent).toContain("目录：notes");
     });
-  });
 
-  it("highlights the matching file node in Tree.DirectoryTree when selectedDocumentId is provided", () => {
-    const client = createStaticQueryClient();
+    cleanup();
+
     const { container } = render(
-      <QueryClientProvider client={client}>
+      <QueryClientProvider client={createStaticQueryClient()}>
         <DocumentTreeSidebar
-          tree={TREE}
+          tree={ACTIVE_TREE}
+          excludedPaths={[]}
           selectedDocumentId="doc-1"
           selectedDirPath={null}
           driftedOnly={false}
@@ -315,67 +269,6 @@ describe("SPEC document tree with blacklisted dirs (剧本 8 ②：三层树 + �
     expect(fileNode).not.toBeNull();
     const treeNodeWrapper = fileNode?.closest(".ant-tree-treenode");
     expect(treeNodeWrapper?.className).toContain("ant-tree-treenode-selected");
-    // 文件节点必须声明 isLeaf: true，以渲染原生文件图标而非文件夹图标
     expect(treeNodeWrapper?.querySelector(".anticon-file")).not.toBeNull();
-  });
-
-  it("removes the parent blacklist_rule_prefix instead of nested child path to avoid 404 (P1 #4)", async () => {
-    const user = userEvent.setup();
-    const client = createInteractiveQueryClient();
-    const nestedTree: DocumentTreeNode[] = [
-      {
-        name: "archive",
-        path: "archive",
-        kind: "dir",
-        blacklisted: true,
-        blacklist_rule_prefix: "archive",
-        children: [
-          {
-            name: "sub",
-            path: "archive/sub",
-            kind: "dir",
-            blacklisted: true,
-            blacklist_rule_prefix: "archive",
-            children: [
-              {
-                name: "deep.md",
-                path: "archive/sub/deep.md",
-                kind: "file",
-                document_id: "doc-deep",
-                status: "synced",
-                blacklisted: true,
-              },
-            ],
-          },
-        ],
-      },
-    ];
-    client.setQueryData(
-      queryKeys.documentsTree({ dir_path: null, drifted_only: false, include_blacklisted: true }),
-      buildDocumentsTree({ tree: nestedTree }),
-    );
-    render(
-      <QueryClientProvider client={client}>
-        <DocumentsView
-          libraryName="demo-vault"
-          onSelectDocument={() => undefined}
-          onBackToOverview={() => undefined}
-          onOpenCertifiedConcept={() => undefined}
-          onOpenPendingConcept={() => undefined}
-          onOpenInGraph={() => undefined}
-        />
-      </QueryClientProvider>,
-    );
-
-    await user.click(await screen.findByTestId("dir-menu-archive/sub"));
-    const removeItem = await screen.findByTestId("menu-remove-blacklist");
-    expect(removeItem.textContent).toContain("archive");
-    await user.click(removeItem);
-
-    await waitFor(() => expect(apiClient.removeIgnorePath).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(apiClient.removeIgnorePath).mock.calls[0]?.[0]).toEqual({
-      source_root: "default",
-      path_prefix: "archive",
-    });
   });
 });

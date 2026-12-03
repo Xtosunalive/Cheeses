@@ -30,7 +30,7 @@ export function normalizeIgnorePathPrefix(raw: string): string {
     .replace(/\/+$/, "");
   for (const segment of stripped.split("/")) {
     if (segment === "..") {
-      throw new CheesesError(422, "VALIDATION_ERROR", "黑名单路径严禁包含 .. 穿越段，已拦截。", {
+      throw new CheesesError(422, "VALIDATION_ERROR", "排除目录路径严禁包含 .. 穿越段，已拦截。", {
         details: [
           {
             rule: "VAL-06",
@@ -118,7 +118,7 @@ export function validateIgnorePathEntry(
   const normalized = normalizeIgnorePathPrefix(entry.path_prefix);
 
   if (normalized.length === 0) {
-    throw new CheesesError(422, "VALIDATION_ERROR", "黑名单路径前缀不能为空。", {
+    throw new CheesesError(422, "VALIDATION_ERROR", "排除目录路径前缀不能为空。", {
       details: [
         {
           rule: "VAL-06",
@@ -133,7 +133,7 @@ export function validateIgnorePathEntry(
   const segments = normalized.split("/");
   for (const segment of segments) {
     if (segment.length === 0) {
-      throw new CheesesError(422, "VALIDATION_ERROR", "黑名单路径包含空段，已拦截。", {
+      throw new CheesesError(422, "VALIDATION_ERROR", "排除目录路径包含空段，已拦截。", {
         details: [
           {
             rule: "VAL-06",
@@ -148,7 +148,7 @@ export function validateIgnorePathEntry(
       throw new CheesesError(
         422,
         "VALIDATION_ERROR",
-        "黑名单严禁覆盖系统硬排除目录或隐藏目录（`.` 开头段），这些目录已被系统始终排除。",
+        "排除目录严禁覆盖系统硬排除目录或隐藏目录（`.` 开头段），这些目录已被系统始终排除。",
         {
           details: [
             {
@@ -157,7 +157,7 @@ export function validateIgnorePathEntry(
               message: `"${normalized}" 命中隐藏/系统段 "${segment}"`,
             },
           ],
-          remediation: "隐藏目录与系统目录本就不会纳入管护，无需加入黑名单。",
+          remediation: "隐藏目录与系统目录本就不会纳入管护，无需重复排除。",
         },
       );
     }
@@ -168,7 +168,7 @@ export function validateIgnorePathEntry(
     throw new CheesesError(
       422,
       "VALIDATION_ERROR",
-      `黑名单严禁覆盖系统硬排除目录 "${first}/"，该目录已被系统始终排除。`,
+      `排除目录严禁覆盖系统硬排除目录 "${first}/"，该目录已被系统始终排除。`,
       {
         details: [
           {
@@ -177,7 +177,7 @@ export function validateIgnorePathEntry(
             message: `"${normalized}" 首段命中系统硬排除目录`,
           },
         ],
-        remediation: "concepts/、ontology/ 等系统目录本就不在管护范围，无需加入黑名单。",
+        remediation: "concepts/、ontology/ 等系统目录本就不在管护范围，无需重复排除。",
       },
     );
   }
@@ -187,7 +187,7 @@ export function validateIgnorePathEntry(
     sourceRoot !== "default" &&
     !sourceRoots.some((root) => root.id === sourceRoot)
   ) {
-    throw new CheesesError(422, "VALIDATION_ERROR", `黑名单引用了未知文档源 "${sourceRoot}"。`, {
+    throw new CheesesError(422, "VALIDATION_ERROR", `排除目录引用了未知文档源 "${sourceRoot}"。`, {
       details: [
         {
           rule: "VAL-06",
@@ -195,7 +195,7 @@ export function validateIgnorePathEntry(
           message: `"${sourceRoot}" 不在已定义的文档源中`,
         },
       ],
-      remediation: "请先在设置中定义该文档源，或使用主库根（default）。",
+      remediation: "请先定义该文档源，或使用默认主库。",
     });
   }
 }

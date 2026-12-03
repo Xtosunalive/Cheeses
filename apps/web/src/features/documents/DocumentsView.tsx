@@ -19,9 +19,10 @@ export interface DocumentsViewProps {
 }
 
 /**
- * 文档库视图（ADR-043 / 剧本 8 ②）：`Tree.DirectoryTree + Splitter` 左树右表，
- * 树端点常驻 `include_blacklisted=true`（拉黑目录仍可见、置灰、可右键移出）。
- * 树选目录 → 右侧汇总表按 dir_path 过滤；表内目录列点击反向选中树节点。
+ * 文档库视图（ADR-043 / ADR-044 / 剧本 8 ②）：
+ * - 活跃文档树与右侧同构汇总表默认不含已排除目录（排除后立即从上方树移出）；
+ * - 人工排除目录统一收口在文档树底部默认收起的 AntD Collapse「已排除目录」折叠区；
+ * - 树选目录 → 右侧汇总表按 dir_path 过滤；表内目录列点击反向选中树节点。
  */
 export function DocumentsView({
   selectedDocumentId,
@@ -40,14 +41,17 @@ export function DocumentsView({
     queryKey: queryKeys.documentsTree({
       dir_path: selectedDirPath,
       drifted_only: driftedOnly,
-      include_blacklisted: true,
     }),
     queryFn: () =>
       apiClient.getDocumentsTree({
         dir_path: selectedDirPath ?? undefined,
         drifted_only: driftedOnly || undefined,
-        include_blacklisted: true,
       }),
+  });
+
+  const settingsQuery = useQuery({
+    queryKey: queryKeys.settings,
+    queryFn: apiClient.getSettings,
   });
 
   const handleSelectDir = (dirPath: string | null) => {
@@ -57,12 +61,22 @@ export function DocumentsView({
     }
   };
 
+  const handleDirExcluded = (excludedPrefix: string) => {
+    if (
+      selectedDirPath &&
+      (selectedDirPath === excludedPrefix || selectedDirPath.startsWith(`${excludedPrefix}/`))
+    ) {
+      setSelectedDirPath(null);
+    }
+  };
+
   return (
     <div className="flex h-full min-h-0 flex-1 overflow-hidden" data-testid="documents-view">
       <Splitter className="h-full w-full">
-        <Splitter.Panel defaultSize="22%" min="16%" max="40%">
+        <Splitter.Panel defaultSize="24%" min="220px" max="42%">
           <DocumentTreeSidebar
             tree={treeQuery.data?.tree ?? []}
+            excludedPaths={settingsQuery.data?.ignore_paths ?? []}
             selectedDocumentId={selectedDocumentId}
             selectedDirPath={selectedDirPath}
             driftedOnly={driftedOnly}
@@ -70,6 +84,7 @@ export function DocumentsView({
             onToggleDriftedOnly={setDriftedOnly}
             onSelectDocument={onSelectDocument}
             onSelectDir={handleSelectDir}
+            onDirExcluded={handleDirExcluded}
           />
         </Splitter.Panel>
         <Splitter.Panel min="50%">

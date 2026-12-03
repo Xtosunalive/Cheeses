@@ -33,7 +33,7 @@ const SYNC_TRIGGER_SUMMARY_PREFIX: Record<SyncLogTrigger, string> = {
   boot: "启动同步",
   watcher: "自动同步",
   manual_calibrate: "手动校准",
-  blacklist_change: "黑名单变更",
+  blacklist_change: "排除目录变更",
 };
 
 /** 中文紧凑同步摘要（sync_logs，契约 06 §五.7）：如「自动同步完成：扫描 3 篇，漂移 1 篇…」。 */
