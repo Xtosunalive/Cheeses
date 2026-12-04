@@ -146,6 +146,37 @@ function extractChoiceContent(payload: ChatCompletionPayload): string | null {
   return null;
 }
 
+/**
+ * 组装 Chat Completions 请求体。结构化抽取任务（`response_format: json_object`）在
+ * 智谱 `bigmodel.cn` 端点显式关闭深度思考（`thinking: {"type":"disabled"}`）：
+ * GLM 推理模型（如 GLM-5.3-Flash）对密集长文的思考链实测可达 135s+ 且会被其网关
+ * 切断非流式请求（2026-12-05 M10 验收期实证：同负载关闭后 135s→10s 且 JSON 合法）。
+ * 该字段仅对智谱域名注入（其全系模型宽容接受，glm-4-flash / glm-4.5-flash 实测 200），
+ * 其他 OpenAI 兼容端点零影响；综述等非结构化任务保持默认思考行为不变。
+ */
+export function buildChatCompletionBody(options: {
+  readonly model: string;
+  readonly messages: readonly LlmChatMessage[];
+  readonly responseFormat?: { readonly type: "json_object" };
+  readonly baseUrl: string;
+}): Record<string, unknown> {
+  const body: Record<string, unknown> = {
+    model: options.model,
+    messages: options.messages,
+    ...(options.responseFormat ? { response_format: options.responseFormat } : {}),
+  };
+  if (options.responseFormat) {
+    try {
+      if (/(^|\.)bigmodel\.cn$/i.test(new URL(options.baseUrl).hostname)) {
+        body.thinking = { type: "disabled" };
+      }
+    } catch {
+      // base_url 非 URL（理论不可达：配置层已强校验 http(s) URL）时保持默认请求体
+    }
+  }
+  return body;
+}
+
 function configKeyHints(slot: AiModelSlot): string[] {
   return [`base_url=${slot.base_url.length > 0 ? "(已配)" : "(空)"}`, `model=${slot.model}`];
 }
@@ -184,11 +215,14 @@ export async function callChatCompletion(options: LlmCallOptions): Promise<LlmCa
         "content-type": "application/json",
         ...(apiKey.length > 0 ? { authorization: `Bearer ${apiKey}` } : {}),
       },
-      body: JSON.stringify({
-        model: slot.model,
-        messages,
-        ...(options.responseFormat ? { response_format: options.responseFormat } : {}),
-      }),
+      body: JSON.stringify(
+        buildChatCompletionBody({
+          model: slot.model,
+          messages,
+          responseFormat: options.responseFormat,
+          baseUrl: slot.base_url,
+        }),
+      ),
     });
     httpStatus = response.status;
 

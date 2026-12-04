@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { CheesesError } from "@cheeses/shared";
 import type { AiModelSlot } from "@cheeses/shared";
 import { afterEach, describe, expect, it } from "vitest";
-import { callChatCompletion } from "../../../src/domains/ai/llm-client.js";
+import { buildChatCompletionBody, callChatCompletion } from "../../../src/domains/ai/llm-client.js";
 
 /**
  * 极薄 OpenAI-Compatible 客户端镜像单测（ADR-051）：node:http 起本机回环 ephemeral
@@ -278,5 +278,55 @@ describe("callChatCompletion（原生 fetch 极薄客户端）", () => {
       status: 502,
       message: expect.stringContaining("model quota exceeded"),
     });
+  });
+});
+
+describe("buildChatCompletionBody（智谱推理模型结构化任务 thinking 适配，2026-12-05 M10 验收期实证）", () => {
+  it("bigmodel.cn 端点 + 结构化任务 → 注入 thinking disabled（规避 GLM 推理模型超长思考链）", () => {
+    const body = buildChatCompletionBody({
+      model: "GLM-5.3-Flash",
+      messages: [{ role: "user", content: "抽取概念" }],
+      responseFormat: { type: "json_object" },
+      baseUrl: "https://open.bigmodel.cn/api/coding/paas/v4",
+    });
+    expect(body.thinking).toEqual({ type: "disabled" });
+    expect(body.response_format).toEqual({ type: "json_object" });
+  });
+
+  it("bigmodel.cn 端点 + 非结构化任务（如综述起草）→ 不注入，保持默认思考行为", () => {
+    const body = buildChatCompletionBody({
+      model: "GLM-5.3-Flash",
+      messages: [{ role: "user", content: "起草综述" }],
+      baseUrl: "https://open.bigmodel.cn/api/paas/v4",
+    });
+    expect(body.thinking).toBeUndefined();
+    expect(body.response_format).toBeUndefined();
+  });
+
+  it("其他 OpenAI 兼容端点 + 结构化任务 → 不注入（零影响，防未知字段被严拒）", () => {
+    for (const baseUrl of [
+      "https://api.openai.com/v1",
+      "https://api.deepseek.com/v1",
+      "http://127.0.0.1:11434/v1",
+    ]) {
+      const body = buildChatCompletionBody({
+        model: "any-model",
+        messages: [{ role: "user", content: "抽取概念" }],
+        responseFormat: { type: "json_object" },
+        baseUrl,
+      });
+      expect(body.thinking).toBeUndefined();
+      expect(body.response_format).toEqual({ type: "json_object" });
+    }
+  });
+
+  it("127.0.0.1 本地端点（本地小模型）→ 不注入", () => {
+    const body = buildChatCompletionBody({
+      model: "qwen3",
+      messages: [{ role: "user", content: "抽取概念" }],
+      responseFormat: { type: "json_object" },
+      baseUrl: "http://127.0.0.1:8000/v1",
+    });
+    expect(body.thinking).toBeUndefined();
   });
 });
