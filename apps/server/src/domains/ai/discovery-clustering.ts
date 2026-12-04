@@ -13,9 +13,10 @@ import {
 } from "./prompt-fence.js";
 
 /**
- * 阶段 2（跨篇同义归并，契约 01 R9 阶段 2 / ADR-052）：块级发现结束后，对本 run
- * 在 ≥2 篇文档中累积抽取的 pending 候选做一次独立归并调用——块级调用只见单篇上下文，
- * 跨篇同义词对（如 A 篇「JWT」/ B 篇「JSON Web Token」）只有在此处才能被识别。
+ * 阶段 2（跨篇同义归并，契约 01 R9 阶段 2 / ADR-052）：块级发现结束后，当本次扫描
+ * 覆盖 ≥2 篇文档时，对全部 LLM 发现 pending 候选做一次独立归并调用——块级调用只见
+ * 单篇上下文，跨篇同义词对（如 A 篇「JWT」/ B 篇「JSON Web Token」）只有在此处才能
+ * 被识别；素材取全量候选池（同名重复扫描不更换归属 run，只看本次新增将永远无法归并）。
  * 产出复用 gateAndStoreClusters（merge_pending / attach_certified 判定与去重签名），
  * 阶段失败仅记审计并返回 0，绝不致整跑失败、绝不写真身。
  */
@@ -40,12 +41,13 @@ export async function runCrossDocSynonymClustering(deps: CrossDocClusteringDeps)
   if (deps.documentCount < 2) {
     return 0;
   }
-  const runPendings = deps.persistDeps.store
+  // 归并素材 = 本库全部 LLM 发现候选（契约 R9 阶段 2「对 pending 候选识别同义归并组」；
+  // 同名重复扫描不会更换候选归属 run，若只看本次新增，重复扫描将永远无法跨篇归并）
+  const candidates = deps.persistDeps.store
     .listPendingConcepts()
-    .filter((p) => p.run_id === deps.runId && p.origin === "llm_discovery");
+    .filter((p) => p.origin === "llm_discovery");
   // 触发条件：≥2 个候选可互归并；或新候选可并入库内已有已确认概念（attach_certified）
-  const canMerge =
-    runPendings.length >= 2 || (runPendings.length >= 1 && deps.certified.length > 0);
+  const canMerge = candidates.length >= 2 || (candidates.length >= 1 && deps.certified.length > 0);
   if (!canMerge) {
     return 0;
   }
@@ -58,7 +60,7 @@ export async function runCrossDocSynonymClustering(deps: CrossDocClusteringDeps)
     {
       role: "user",
       content: buildClusteringUserMessage({
-        pendingLines: runPendings.map((p) => {
+        pendingLines: candidates.map((p) => {
           const summary = p.draft_summary ?? "";
           return summary.length > 0 ? `- ${p.name}：${summary.slice(0, 80)}` : `- ${p.name}`;
         }),
@@ -102,9 +104,9 @@ export async function runCrossDocSynonymClustering(deps: CrossDocClusteringDeps)
       return 0;
     }
 
-    const runNames = runPendings.map((p) => p.name);
+    const runNames = candidates.map((p) => p.name);
     const runPendingKeyByName = new Map(
-      runPendings.map((p) => [normalizeTerm(p.name), p.pending_key] as const),
+      candidates.map((p) => [normalizeTerm(p.name), p.pending_key] as const),
     );
     const added = gateAndStoreClusters(
       parsed.value.clusters,
@@ -120,7 +122,7 @@ export async function runCrossDocSynonymClustering(deps: CrossDocClusteringDeps)
     deps.auditor.appendClusteringAudit(
       result,
       "ok",
-      `跨篇同义归并建议 ${added} 组（候选 ${runPendings.length} 个，文档 ${deps.documentCount} 篇）`,
+      `跨篇同义归并建议 ${added} 组（候选 ${candidates.length} 个，文档 ${deps.documentCount} 篇）`,
     );
     return added;
   } catch (err) {
