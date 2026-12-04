@@ -62,7 +62,8 @@ function mountAuditedApp(): { app: AppType; routes: MountedRoute[] } {
 // so their API_PATHS entries joined the expected mounted set below (sentinel removed).
 const EXPECTED_GET_PATHS = [API_PATHS.SEARCH, API_PATHS.CONCEPT_WAKEUP] as const;
 
-// M8 收口：全部 API_PATHS 声明均已挂载，恢复全量「声明即必挂」（零过渡豁免）。
+// 「声明即必挂」基线（M8 收口恢复全量）。唯一例外是 M10 过渡期豁免，见下方用例内
+// `M10_TRANSITION_PENDING`：自收紧设计（`routes/mcp.ts` 落地即自动失效），非永久豁免。
 
 /** Scans route files for `API_PATHS.<KEY>` constant references (single-source consumption). */
 function collectApiPathKeysReferencedByRouteFiles(): Set<string> {
@@ -126,7 +127,28 @@ describe("routes audit (API_PATHS single source & duplicate mount guard)", () =>
     const referenced = collectApiPathKeysReferencedByRouteFiles();
     const declaredKeys = Object.keys(API_PATHS);
     const unreferenced = declaredKeys.filter((key) => !referenced.has(key));
-    expect(unreferenced).toEqual([]);
+
+    /**
+     * M10 自收紧过渡豁免（ADR-053 / contract 07 §2.2/§2.3，M10 收口语义）：
+     * - 过渡期语义：Agent-Contract 先行把 4 个 MCP 路径键声明进 API_PATHS（契约
+     *   「声明即必挂」），而 `routes/mcp.ts` 属 Agent-Server 写锁范围、当时尚未落地；
+     * - 豁免条件 = 显式 `M10_TRANSITION_PENDING` 键集 ∩ 「`routes/mcp.ts` 文件尚不存在」；
+     *   `routes/mcp.ts` 落地后文件存在性翻转，豁免自动失效并恢复全量「声明即必挂」——
+     *   零手工清理、零残留假绿（文件存在但漏挂键时本用例立即转红）。
+     * - 当前状态：M10 收口时 `routes/mcp.ts` 已落地，本豁免处于自动失效态（`excused`
+     *   恒为空集），代码保留仅作自收紧机制文档；后续如需新增过渡声明必须复用同一
+     *   「文件存在性翻转」模式，禁止引入无条件豁免。
+     */
+    const M10_TRANSITION_PENDING: readonly (keyof typeof API_PATHS)[] = [
+      "MCP_HTTP_ENDPOINT",
+      "MCP_CONNECTION_INFO",
+      "MCP_TOKEN_ROTATE",
+      "MCP_CHECK_ANSWERABLE",
+    ];
+    const mcpRouteFileExists = fs.existsSync(path.join(ROUTES_DIR, "mcp.ts"));
+    const excused = new Set<string>(mcpRouteFileExists ? [] : M10_TRANSITION_PENDING);
+    const blocking = unreferenced.filter((key) => !excused.has(key));
+    expect(blocking).toEqual([]);
   });
 
   it("mounts the M4 read-only queries (search & wakeup) with the GET method", () => {

@@ -3,13 +3,13 @@
   "ignoreIssues": {},
   "workspaces": {
     ".": {
-      "entry": ["tests/{e2e,eval}/**/*.{ts,tsx}"]
+      "entry": ["tests/{e2e,eval}/**/*.{ts,tsx}", "scripts/**/*.ts"]
     },
     "packages/shared": {
       "entry": ["test/**/*.test.ts"]
     },
     "apps/server": {
-      "entry": ["test/**/*.test.ts"]
+      "entry": ["test/**/*.test.ts", "src/mcp-stdio.ts"]
     },
     "apps/web": {
       "entry": ["src/App.tsx", "test/**/*.test.tsx"]

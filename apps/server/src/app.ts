@@ -12,6 +12,7 @@ import { SqliteFtsReadModelStore } from "./core/sqlite-store.js";
 import { AiService, DiscoveryPipeline, WikiDrafter } from "./domains/ai/index.js";
 import { type DiscovererPort, RemarkWikilinkDiscoverer } from "./domains/discovery/index.js";
 import { DocumentService, LibraryWatcher } from "./domains/documents/index.js";
+import { McpService } from "./domains/mcp/index.js";
 import {
   DomainService,
   OntologyService,
@@ -26,6 +27,7 @@ import { createDocumentRoutes } from "./routes/documents.js";
 import { createDomainRoutes } from "./routes/domains.js";
 import { createGraphRoutes } from "./routes/graph.js";
 import type { AppEnv } from "./routes/helpers.js";
+import { createMcpRoutes } from "./routes/mcp.js";
 import { enforceLocalOwnerWriteGate, injectLocalOwner } from "./routes/middleware/auth.js";
 import { createRelationRoutes } from "./routes/relations.js";
 import { createSearchRoutes } from "./routes/search.js";
@@ -56,6 +58,7 @@ export interface ServerServices {
   readonly search: SearchService;
   readonly watcher: LibraryWatcher;
   readonly localSecurity: LocalSecurityManager;
+  readonly mcp: McpService;
 }
 
 function formatZodIssues(err: ZodError): ErrorDetail[] {
@@ -76,7 +79,9 @@ function buildHonoApp(services: ServerServices) {
   const base = new Hono<AppEnv>();
 
   // 1.0 网关门 / API 门（ADR-050）：Web 回环统一注入 LocalOwner；全部非 GET 写路由
-  // 必过 LocalOwner 写门（403 ROLE_FORBIDDEN 严拒不降级；AIConsumer 注入是 M10 /mcp 事）。
+  // 必过 LocalOwner 写门（403 ROLE_FORBIDDEN 严拒不降级）。M10 起 `POST /mcp` 数据门
+  // 由 MCP 网关门（routes/mcp.ts）全权接管 Origin/Host + Bearer 双校验并注入
+  // AIConsumer，本全局门对该路径跳过（见 routes/middleware/auth.ts）。
   base.use("*", injectLocalOwner);
   base.use("*", enforceLocalOwnerWriteGate);
 
@@ -132,7 +137,8 @@ function buildHonoApp(services: ServerServices) {
     .route("/", createConceptRoutes(services.ontology, services.search, services.proposals))
     .route("/", createRelationRoutes(services.ontology, services.proposals))
     .route("/", createGraphRoutes(services.ontology))
-    .route("/", createSearchRoutes(services.search));
+    .route("/", createSearchRoutes(services.search))
+    .route("/", createMcpRoutes(services.mcp));
 
   return app;
 }
@@ -190,6 +196,8 @@ export function createApp(options: CreateAppOptions) {
     });
   }
   const search = new SearchService(store);
+  // M10 本机 MCP（ADR-053）：只读工具层 + 双传输门面（POST /mcp 数据门 + stdio 独立入口）。
+  const mcp = new McpService({ store, libraryRealDir, localSecurity });
 
   const services: ServerServices = {
     store,
@@ -207,6 +215,7 @@ export function createApp(options: CreateAppOptions) {
     search,
     watcher,
     localSecurity,
+    mcp,
   };
 
   const app = buildHonoApp(services);

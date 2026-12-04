@@ -1,0 +1,187 @@
+import { type ChildProcess, spawn } from "node:child_process";
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { createTempVault } from "../../../../../vitest.setup.js";
+
+/**
+ * M10 stdio 独立入口真机冒烟（契约 07 §2.3 / AC-R10-01 / 复核切片 C P1-2 回归）：
+ * - P1-2：外部注入 `CHEESES_LOG_LEVEL=debug`（shell/.env 传递形态）绝不能击穿
+ *   stdout 零噪声——stdout 必须恰为 JSON-RPC 协议帧（initialize 握手 + tools/list
+ *   恰 7 只读工具），日志行一律不得出现（入口无条件锁静默，pino 默认出口是 stdout）；
+ * - fail-closed：`CHEESES_MCP_BEARER_TOKEN` 与安全文件令牌不一致 → 非零码退出且
+ *   stdout 0 字节。
+ * 全程 os.tmpdir() 隔离一次性库，绝不触碰真实笔记库；子进程显式回收防僵尸
+ * （stdin 保持打开会让入口长驻，断言前必须先 kill 再等 exit）。
+ */
+
+const SERVER_DIR = fileURLToPath(new URL("../../../", import.meta.url));
+const STUDIO_ENTRY = path.join(SERVER_DIR, "src", "mcp-stdio.ts");
+const TSX_CLI = createRequire(import.meta.url).resolve("tsx/cli");
+
+const FRAME_TIMEOUT_MS = 45_000;
+
+interface StdioChild {
+  readonly child: ChildProcess;
+  /** 自 spawn 起累计的 stdout/stderr 文本（监听器即挂即收，与退出无关）。 */
+  stdoutText: string;
+  stderrText: string;
+}
+
+function spawnStdio(vaultRealDir: string, extraEnv: Record<string, string>): StdioChild {
+  // 先剥离继承的令牌值，再由 extraEnv 显式决定是否注入
+  const env: Record<string, string | undefined> = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => key !== "CHEESES_MCP_BEARER_TOKEN"),
+  );
+  Object.assign(env, extraEnv);
+  const child = spawn(process.execPath, [TSX_CLI, STUDIO_ENTRY], {
+    cwd: SERVER_DIR,
+    env,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  const handle: StdioChild = { child, stdoutText: "", stderrText: "" };
+  child.stdout?.on("data", (chunk: Buffer) => {
+    handle.stdoutText += chunk.toString("utf8");
+  });
+  child.stderr?.on("data", (chunk: Buffer) => {
+    handle.stderrText += chunk.toString("utf8");
+  });
+  return handle;
+}
+
+/** 等待 stdout 出现指定数量的非空行（超时或进程早退即失败）。 */
+function waitForStdoutLines(handle: StdioChild, minLines: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const check = () => {
+      const nonEmpty = handle.stdoutText.split("\n").filter((line) => line.trim().length > 0);
+      return nonEmpty.length >= minLines ? nonEmpty.join("\n") : null;
+    };
+    const ready = check();
+    if (ready !== null) {
+      resolve(ready);
+      return;
+    }
+    const onData = () => {
+      const result = check();
+      if (result !== null) {
+        handle.child.stdout?.off("data", onData);
+        clearTimeout(timer);
+        resolve(result);
+      }
+    };
+    const timer = setTimeout(() => {
+      handle.child.stdout?.off("data", onData);
+      reject(new Error(`等待 stdout 协议帧超时；已收集=${handle.stdoutText}`));
+    }, FRAME_TIMEOUT_MS);
+    handle.child.stdout?.on("data", onData);
+    handle.child.once("exit", () => {
+      clearTimeout(timer);
+      const result = check();
+      if (result === null) {
+        reject(new Error(`stdio 进程提前退出；stdout=${handle.stdoutText}`));
+      }
+    });
+  });
+}
+
+/** 等待子进程自退；超时仍存活才 SIGTERM（避免误杀尚在引导的 fail-closed 自退）。 */
+async function waitForExit(handle: StdioChild, timeoutMs: number): Promise<void> {
+  const { child } = handle;
+  if (child.exitCode !== null || child.signalCode !== null) {
+    return;
+  }
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(() => {
+      child.kill();
+      resolve();
+    }, timeoutMs);
+    child.once("exit", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
+/** 立即终止仍存活的子进程并等待退出（长驻会话回收用）。 */
+async function killChild(handle: StdioChild): Promise<void> {
+  const { child } = handle;
+  if (child.exitCode !== null || child.signalCode !== null) {
+    return;
+  }
+  child.kill();
+  await new Promise<void>((resolve) => child.once("exit", () => resolve()));
+}
+
+describe("mcp-stdio 独立入口真机冒烟（P1-2 回归 + fail-closed）", () => {
+  it("外部注入 CHEESES_LOG_LEVEL=debug 时 stdout 仍恰为 JSON-RPC 帧（initialize + tools/list 7 工具）", async () => {
+    const vault = createTempVault("cheeses-stdio-debug-");
+    fs.mkdirSync(path.join(vault.realDir, "notes"), { recursive: true });
+    fs.writeFileSync(path.join(vault.realDir, "notes/a.md"), "第一行\n正文第二行\n", "utf8");
+
+    const handle = spawnStdio(vault.realDir, {
+      CHEESES_LIBRARY_DIR: vault.realDir,
+      // 对抗注入：模拟用户 shell/.env 导出的调试日志级别（pino 默认出口 stdout）
+      CHEESES_LOG_LEVEL: "debug",
+    });
+    try {
+      handle.child.stdin?.write(
+        `${JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-11-25",
+            capabilities: {},
+            clientInfo: { name: "vitest-stdio", version: "0.0.0" },
+          },
+        })}\n`,
+      );
+      handle.child.stdin?.write(
+        `${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" })}\n`,
+      );
+      const stdout = await waitForStdoutLines(handle, 2);
+
+      const frames = stdout
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0);
+      expect(frames).toHaveLength(2);
+      const initialized = JSON.parse(frames[0]!) as {
+        id: number;
+        result: { serverInfo: { name: string } };
+      };
+      expect(initialized.id).toBe(1);
+      expect(initialized.result.serverInfo.name).toBe("cheeses-mcp");
+      const tools = JSON.parse(frames[1]!) as { result: { tools: Array<{ name: string }> } };
+      expect(tools.result.tools).toHaveLength(7);
+      // 先杀子进程（stdin 不关则入口长驻），再断言诊断全在 stderr
+      await killChild(handle);
+      expect(handle.stderrText).toContain("cheeses-mcp");
+      expect(handle.stderrText).toContain("未设置 CHEESES_MCP_BEARER_TOKEN");
+    } finally {
+      handle.child.stdin?.end();
+      await killChild(handle);
+    }
+  }, 60_000);
+
+  it("CHEESES_MCP_BEARER_TOKEN 与安全文件令牌不一致：非零码退出且 stdout 0 字节", async () => {
+    const vault = createTempVault("cheeses-stdio-mismatch-");
+    fs.mkdirSync(path.join(vault.realDir, "notes"), { recursive: true });
+    fs.writeFileSync(path.join(vault.realDir, "notes/a.md"), "第一行\n正文第二行\n", "utf8");
+
+    const handle = spawnStdio(vault.realDir, {
+      CHEESES_LIBRARY_DIR: vault.realDir,
+      CHEESES_MCP_BEARER_TOKEN: "deadbeef", // 长度/取值均与 64 位 hex 文件令牌不符
+    });
+    await waitForExit(handle, FRAME_TIMEOUT_MS);
+    expect(handle.child.exitCode).toBe(2);
+    expect(handle.stdoutText).toBe(""); // fail-closed 前零协议输出
+    expect(handle.stderrText).toContain("与本机安全文件中的令牌不一致");
+    // 首次 load 已生成安全文件（错配比对依据真实存在）
+    expect(
+      fs.readFileSync(path.join(vault.realDir, ".cheeses/local-security.json"), "utf8"),
+    ).toMatch(/"mcp_bearer_token"/);
+  }, 60_000);
+});

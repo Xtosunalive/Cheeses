@@ -1,0 +1,279 @@
+import fs from "node:fs";
+import path from "node:path";
+import {
+  type ConceptWriteResponse,
+  ConceptWriteResponseSchema,
+  MCP_TOOL_NAMES,
+  MCP_TOOL_NAME_SET,
+} from "@cheeses/shared";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { afterEach, describe, expect, it } from "vitest";
+import { createTempVault } from "../../../../../vitest.setup.js";
+import { createApp } from "../../../src/app.js";
+import { SqliteFtsReadModelStore } from "../../../src/core/sqlite-store.js";
+
+/**
+ * MCP 工具层 SDK 对拍单测（契约 07 §2.3 / Rule 8 / AC-R10-01~04）：
+ * 经官方 SDK `InMemoryTransport` 以真实 JSON-RPC 全链路调用 7 个只读工具
+ * （stdio 与 Streamable HTTP 共用同一工具层，协议语义一致），断言：
+ * 白名单外 0 注册（结构性 0 写工具、无 ask_question）、读侧门禁先滤再计数、
+ * 越权概念统一伪装 NOT_FOUND、get_source_excerpt 真实证据链路与审计落库。
+ * 全程 os.tmpdir() 隔离 + 零端口（InMemory 传输）。
+ */
+
+function writeVaultFile(vaultDir: string, relPath: string, content: string): void {
+  const abs = path.join(vaultDir, relPath);
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  fs.writeFileSync(abs, content, "utf8");
+}
+
+const openClosers: Array<() => void> = [];
+
+afterEach(() => {
+  for (const close of openClosers.splice(0)) {
+    close();
+  }
+});
+
+async function jsonRequest(
+  app: ReturnType<typeof createApp>["app"],
+  method: string,
+  urlPath: string,
+  body?: unknown,
+): Promise<{ status: number; json: unknown }> {
+  const init: RequestInit = { method };
+  if (body !== undefined) {
+    init.headers = { "content-type": "application/json" };
+    init.body = JSON.stringify(body);
+  }
+  const res = await app.request(urlPath, init);
+  return { status: res.status, json: await res.json() };
+}
+
+interface ToolHarness {
+  client: Client;
+  conceptId: string;
+  documentId: string;
+  listAuditLogs: () => ReturnType<
+    ReturnType<typeof createApp>["services"]["store"]["listRecentAuditLogs"]
+  >;
+  close: () => Promise<void>;
+}
+
+/** 真实组合根 + 开放域授权链路：1 开放概念（含真实证据）+ 1 默认域未授权概念。 */
+async function setupAuthorizedHarness(prefix: string): Promise<ToolHarness> {
+  const vault = createTempVault(prefix);
+  writeVaultFile(vault.realDir, "notes/note-a.md", "第一行\n开放概念正文第二行\n");
+  const { app, services } = createApp({ libraryRealDir: vault.realDir, watcherEnabled: false });
+  await services.system.initializeOnBoot();
+  openClosers.push(() => {
+    if (services.store instanceof SqliteFtsReadModelStore) {
+      services.store.close();
+    }
+  });
+
+  const doc = services.store.getDocumentByRelPath("notes/note-a.md");
+  if (!doc) {
+    throw new Error("boot 未登记笔记文档");
+  }
+
+  const openCreated = ConceptWriteResponseSchema.parse(
+    (
+      await jsonRequest(app, "POST", "/api/concepts", {
+        name: "开放概念",
+        summary: "开放概念镜像单测简介。",
+        key_points: ["要点一"],
+        evidence: [
+          {
+            document_id: doc.document.id,
+            relative_path: "notes/note-a.md",
+            content_hash: doc.document.content_hash,
+            locator: "L2",
+            excerpt: "开放概念正文第二行",
+          },
+        ],
+      })
+    ).json,
+  ) as ConceptWriteResponse;
+  const privateCreated = ConceptWriteResponseSchema.parse(
+    (
+      await jsonRequest(app, "POST", "/api/concepts", {
+        name: "私有概念",
+        summary: "私有概念镜像单测简介。",
+        key_points: ["要点一"],
+      })
+    ).json,
+  ) as ConceptWriteResponse;
+
+  const openConceptId = openCreated.concept.id;
+  const privateConceptId = privateCreated.concept.id;
+
+  // 开放域接管开放概念（自定义域接管默认兜底态概念时移除默认域归属），同事务重算授权投影
+  const domainRes = await jsonRequest(app, "POST", "/api/domains", {
+    name: "开放域",
+    ai_accessible: true,
+    linked_concept_ids: [openConceptId],
+  });
+  expect(domainRes.status).toBe(200);
+  expect(services.store.getConceptById(openConceptId)?.ai_accessible_all).toBe(1);
+  expect(services.store.getConceptById(privateConceptId)?.ai_accessible_all ?? 0).toBe(0);
+
+  const server = services.mcp.buildToolServer("mcp_stdio");
+  const client = new Client({ name: "vitest-mcp-client", version: "0.0.0" });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  await client.connect(clientTransport);
+
+  return {
+    client,
+    conceptId: openConceptId,
+    documentId: doc.document.id,
+    listAuditLogs: () => services.store.listRecentAuditLogs(100),
+    close: () => client.close().then(() => server.close()),
+  };
+}
+
+async function structuredOf(call: Promise<{ structuredContent?: unknown }>): Promise<unknown> {
+  const result = await call;
+  return result.structuredContent;
+}
+
+describe("MCP 工具层 SDK 对拍（InMemoryTransport 全链路，AC-R10-01）", () => {
+  it("listTools 严格 7 项且全部在只读白名单内（白名单外 0 注册、无 ask_question）", async () => {
+    const harness = await setupAuthorizedHarness("cheeses-mcp-tools-list-");
+    const tools = await harness.client.listTools();
+    expect(tools.tools).toHaveLength(MCP_TOOL_NAMES.length);
+    expect(tools.tools.map((tool) => tool.name).sort()).toEqual([...MCP_TOOL_NAME_SET].sort());
+    for (const tool of tools.tools) {
+      expect(MCP_TOOL_NAME_SET.has(tool.name)).toBe(true);
+      expect(tool.annotations?.readOnlyHint).toBe(true);
+    }
+    expect(JSON.stringify(tools)).not.toContain("ask_question");
+    await harness.close();
+  });
+
+  it("7 工具全链路：握手 → 可答性 → 搜索先滤后计 → 详情 → 关系 → 证据 → 沙箱原文", async () => {
+    const harness = await setupAuthorizedHarness("cheeses-mcp-tools-full-");
+    const call = (tool: string, args: Record<string, unknown>) =>
+      harness.client.callTool({ name: tool, arguments: args }) as Promise<{
+        structuredContent?: unknown;
+      }>;
+
+    // L0 check_readiness
+    const readiness = (await structuredOf(call("check_readiness", {}))) as {
+      ready: boolean;
+      authorized_domains_count: number;
+      authorized_concepts_count: number;
+    };
+    expect(readiness.ready).toBe(true);
+    expect(readiness.authorized_domains_count).toBeGreaterThanOrEqual(1);
+    expect(readiness.authorized_concepts_count).toBe(1);
+
+    // L0 check_answerable（确定性三态，同 HTTP 试测框同一函数）
+    const answerable = (await structuredOf(call("check_answerable", { question: "开放概念" }))) as {
+      status: string;
+      matched_concepts: Array<{ id: string }>;
+    };
+    expect(answerable.status).toBe("covered");
+    expect(answerable.matched_concepts[0]?.id).toBe(harness.conceptId);
+
+    // L0 search_concepts：两个概念都含「概念」词根，过滤后仅 1 个授权
+    const search = (await structuredOf(call("search_concepts", { query: "概念" }))) as {
+      total: number;
+      concepts: Array<{ id: string }>;
+    };
+    expect(search.total).toBe(1);
+    expect(search.concepts[0]?.id).toBe(harness.conceptId);
+
+    // L1 get_concept：FOUND 摘要（无 note_path / 无权限字段）
+    const found = (await structuredOf(call("get_concept", { concept_id: harness.conceptId }))) as {
+      status: string;
+      concept: { id: string; evidence_count: number };
+    };
+    expect(found.status).toBe("FOUND");
+    expect(found.concept.evidence_count).toBe(1);
+    expect(JSON.stringify(found)).not.toContain("note_path");
+
+    // L1 get_concept_relations / get_concept_evidence
+    const relations = (await structuredOf(
+      call("get_concept_relations", { concept_id: harness.conceptId }),
+    )) as { status: string; relations: unknown[] };
+    expect(relations.status).toBe("FOUND");
+    expect(relations.relations).toEqual([]);
+    const evidence = (await structuredOf(
+      call("get_concept_evidence", { concept_id: harness.conceptId }),
+    )) as { status: string; evidence: Array<{ locator: string }> };
+    expect(evidence.status).toBe("FOUND");
+    expect(evidence.evidence[0]?.locator).toBe("L2");
+
+    // L2 get_source_excerpt：真实证据行 + drifted=false
+    const excerpt = (await structuredOf(
+      call("get_source_excerpt", {
+        concept_id: harness.conceptId,
+        document_id: harness.documentId,
+        locator: "L2",
+      }),
+    )) as { status: string; excerpt: string; line: number; drifted: boolean };
+    expect(excerpt.status).toBe("FOUND");
+    expect(excerpt.excerpt).toBe("开放概念正文第二行");
+    expect(excerpt.line).toBe(2);
+    expect(excerpt.drifted).toBe(false);
+    await harness.close();
+  });
+
+  it("越权伪装 NOT_FOUND：未授权概念=真不存在逐字节同形；伪造定位同样 NOT_FOUND", async () => {
+    const harness = await setupAuthorizedHarness("cheeses-mcp-tools-notfound-");
+    const call = (tool: string, args: Record<string, unknown>) =>
+      harness.client.callTool({ name: tool, arguments: args }) as Promise<{
+        structuredContent?: unknown;
+      }>;
+    const unauthorized = JSON.stringify(
+      await structuredOf(call("get_concept", { concept_id: "c-private-ghost" })),
+    );
+    expect(unauthorized).toBe(
+      JSON.stringify({ status: "NOT_FOUND", message: "目标内容不存在或当前不可访问。" }),
+    );
+    const forgedExcerpt = JSON.stringify(
+      await structuredOf(
+        call("get_source_excerpt", {
+          concept_id: harness.conceptId,
+          document_id: harness.documentId,
+          locator: "L999",
+        }),
+      ),
+    );
+    expect(forgedExcerpt).toBe(unauthorized);
+    // 工具层每次调用落 mcp_query 审计（AIConsumer / mcp_stdio）
+    const logs = harness.listAuditLogs().filter((log) => log.category === "mcp_query");
+    expect(logs.length).toBeGreaterThan(0);
+    expect(logs.every((log) => log.actor === "AIConsumer" && log.provider === "mcp_stdio")).toBe(
+      true,
+    );
+    await harness.close();
+  });
+
+  it("非白名单输入由 SDK 契约层拒绝（isError 结果，不进工具层），0 写工具不可达", async () => {
+    const harness = await setupAuthorizedHarness("cheeses-mcp-tools-invalid-");
+    const badQuery = await harness.client.callTool({
+      name: "search_concepts",
+      arguments: { query: "" },
+    });
+    expect(badQuery.isError).toBe(true);
+    expect(JSON.stringify(badQuery.content)).toContain("搜索词不能为空");
+
+    const badLocator = await harness.client.callTool({
+      name: "get_source_excerpt",
+      arguments: { concept_id: "c", document_id: "d", locator: "第5行" },
+    });
+    expect(badLocator.isError).toBe(true);
+
+    const unknownTool = await harness.client.callTool({
+      name: "write_concept",
+      arguments: {},
+    });
+    expect(unknownTool.isError).toBe(true);
+    expect(JSON.stringify(unknownTool.content)).toContain("not found");
+    await harness.close();
+  });
+});

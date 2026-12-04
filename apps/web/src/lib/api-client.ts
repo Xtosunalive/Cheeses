@@ -46,6 +46,7 @@ import {
 } from "@cheeses/shared";
 import { aiApiClient } from "./api-client-ai";
 import { requestJson, withQuery } from "./api-client-core";
+import { mcpApiClient } from "./api-client-mcp";
 
 // 唯一 HTTP 错误类型仍从本模块出口，既有 `import { ApiClientError, apiClient }` 调用方零改动。
 export { ApiClientError } from "./api-client-core";
@@ -53,6 +54,8 @@ export { ApiClientError } from "./api-client-core";
 export const apiClient = {
   // AI 域方法（发现 / 综述 / 归并建议 / 候选关系）拆分维护于 api-client-ai.ts，此处原样并入。
   ...aiApiClient,
+  // MCP 域方法（连接信息 / 令牌重置 / 可答性预检试测）拆分维护于 api-client-mcp.ts，此处原样并入。
+  ...mcpApiClient,
 
   getSystemStatus(): Promise<SystemStatusResponse> {
     return requestJson<SystemStatusResponse>(API_PATHS.SYSTEM_STATUS);

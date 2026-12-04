@@ -4,6 +4,7 @@ import { Button, Menu, Tooltip, theme } from "antd";
 import { useState } from "react";
 import { AiDiscoveryPanel } from "./AiDiscoveryPanel";
 import { LogsPanel } from "./LogsPanel";
+import { McpPanel } from "./McpPanel";
 import { ModelsPanel } from "./ModelsPanel";
 import { PrivacyPanel } from "./PrivacyPanel";
 import { ZoneDetailPage } from "./ZoneDetailPage";
@@ -35,6 +36,11 @@ const PANEL_META: ReadonlyArray<{
     testId: "settings-menu-ai-discovery",
   },
   {
+    key: "mcp",
+    label: "MCP",
+    testId: "settings-menu-mcp",
+  },
+  {
     key: "logs",
     label: "运行日志",
     testId: "settings-menu-logs",
@@ -57,8 +63,8 @@ export interface SettingsLayoutProps {
 
 /**
  * 「设置」二级布局（ADR-054② / ADR-056）：
- * M9 形态单职责五项：`知识域 / 隐私保护 / 模型 / AI 发现与编译 / 运行日志`；
- * `AI 发现与编译` 已随 M9 挂出；`MCP` 仍归 M10，本期严禁渲染空壳占位入口。
+ * M10 形态单职责六项：`知识域 / 隐私保护 / 模型 / 语义编译 / MCP / 运行日志`；
+ * `语义编译` 已随 M9 挂出；`MCP` 已随 M10 挂出（零未上线空壳占位入口）。
  */
 export function SettingsLayout({
   panel,
@@ -96,6 +102,8 @@ export function SettingsLayout({
         return <ModelsPanel />;
       case "ai-discovery":
         return <AiDiscoveryPanel onNavigatePanel={onPanelChange} />;
+      case "mcp":
+        return <McpPanel />;
       case "logs":
         return <LogsPanel />;
     }

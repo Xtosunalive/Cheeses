@@ -1,0 +1,180 @@
+import crypto from "node:crypto";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+import {
+  type CheckAnswerableResponse,
+  MCP_TOOL_NAMES,
+  type McpConnectionInfoResponse,
+  type McpToolName,
+} from "@cheeses/shared";
+import type { LocalSecurityManager } from "../../core/local-security.js";
+import type { ReadModelStore } from "../../core/read-model.js";
+import { McpAnswerabilityService } from "./answerability.js";
+import type { McpProvider } from "./gate-shared.js";
+import { McpAuditWriter } from "./gate-shared.js";
+import { McpReadGate } from "./read-gate.js";
+import { createMcpToolServer } from "./tool-registry.js";
+import { connectMcpStdio, createMcpHttpHandler } from "./transport.js";
+
+/**
+ * MCP 域门面（M10 / ADR-053 / 契约 07 §2.2-§2.3）：组合根只经本门面消费 MCP 能力。
+ * - 只读工具层：7 工具白名单（`MCP_TOOL_NAMES`），读侧单点门禁先滤再计数；
+ * - 双传输：`handleHttpRequest`（POST /mcp 无状态 Streamable HTTP）与 `connectStdio`
+ *   （独立只读入口）共用同一工具层，审计 provider 分别记 `mcp_http` / `mcp_stdio`；
+ * - 管理/试测端点数据源：`getConnectionInfo`（复制即可用配置，内嵌真实令牌——运行时
+ *   API 载荷，严禁落真身文件与日志）、`rotateToken`（旧令牌立即失效）、
+ *   `checkAnswerableForWeb`（与 MCP 工具共用同一确定性三态函数）。
+ */
+
+export interface McpServiceDeps {
+  readonly store: ReadModelStore;
+  /** 库根 realpath（realpath 沙箱边界 + stdio 配置 CHEESES_LIBRARY_DIR 载荷）。 */
+  readonly libraryRealDir: string;
+  readonly localSecurity: LocalSecurityManager;
+}
+
+export class McpService {
+  private readonly gate: McpReadGate;
+  private readonly answerability: McpAnswerabilityService;
+  private readonly auditWriter: McpAuditWriter;
+  private readonly deps: McpServiceDeps;
+
+  constructor(deps: McpServiceDeps) {
+    this.deps = deps;
+    const resolveRetentionDays = () => deps.localSecurity.getAuditRetentionDays();
+    this.auditWriter = new McpAuditWriter(deps.store, resolveRetentionDays);
+    this.gate = new McpReadGate({
+      store: deps.store,
+      libraryRealDir: deps.libraryRealDir,
+      resolveRetentionDays,
+    });
+    this.answerability = new McpAnswerabilityService({
+      gate: this.gate,
+      auditWriter: this.auditWriter,
+    });
+  }
+
+  // --- 数据门（POST /mcp 网关门放行后进入 SDK transport） ---
+
+  handleHttpRequest(incoming: IncomingMessage, outgoing: ServerResponse): Promise<void> {
+    return createMcpHttpHandler(this.toolContext("mcp_http"))(incoming, outgoing);
+  }
+
+  /** stdio 独立只读入口（阻塞至客户端断开）。 */
+  connectStdio(): Promise<void> {
+    return connectMcpStdio(this.toolContext("mcp_stdio"));
+  }
+
+  /** 构建装载 7 只读工具的 MCP 服务端实例（stdio 会话/镜像单测共用同一工具层）。 */
+  buildToolServer(provider: McpProvider) {
+    return createMcpToolServer(this.toolContext(provider));
+  }
+
+  private toolContext(provider: McpProvider) {
+    // stdio 与 HTTP MCP 传输统一绑定 AIConsumer 只读身份（ADR-050/053）。
+    return {
+      gate: this.gate,
+      answerability: this.answerability,
+      identity: { provider, actor: "AIConsumer" as const },
+    };
+  }
+
+  // --- 管理 / 试测端点数据源（仅 LocalOwner 回环，契约 07 §2.2） ---
+
+  getConnectionInfo(): McpConnectionInfoResponse {
+    const token = this.deps.localSecurity.getSecurityFile().mcp_bearer_token;
+    return {
+      token_masked: this.deps.localSecurity.maskToken(),
+      stdio_config: {
+        type: "stdio",
+        command: process.execPath,
+        args: [resolveTxCliEntry(), resolveStdioEntryPath()],
+        env: {
+          CHEESES_LIBRARY_DIR: this.deps.libraryRealDir,
+          CHEESES_MCP_BEARER_TOKEN: token,
+        },
+      },
+      http_config: {
+        type: "streamable_http",
+        url: `http://127.0.0.1:${resolveMcpHttpPort()}${MCP_HTTP_ENDPOINT_PATH}`,
+        headers: { Authorization: `Bearer ${token}` },
+      },
+      authorized_domains_count: this.gate.countAuthorizedDomains(),
+      authorized_concepts_count: this.gate.countAuthorizedConcepts(),
+      tools: [...MCP_TOOL_NAMES] satisfies McpToolName[],
+    };
+  }
+
+  /** 重置本机随机 Bearer 令牌并返回含新令牌的完整复制用配置（旧令牌立即失效）。 */
+  rotateToken(): McpConnectionInfoResponse {
+    this.deps.localSecurity.rotateToken();
+    return this.getConnectionInfo();
+  }
+
+  /** 设置页单行试测框入口（LocalOwner 身份；与 MCP 工具共用同一确定性函数）。 */
+  checkAnswerableForWeb(question: string): Promise<CheckAnswerableResponse> {
+    return this.answerability.checkAnswerable(
+      { provider: "mcp_http", actor: "LocalOwner" },
+      question,
+    );
+  }
+
+  // --- 网关门辅助（routes/mcp.ts 薄路由消费，防存在性/令牌语义泄漏进路由） ---
+
+  /**
+   * 校验 Bearer 明文令牌与 `.cheeses/local-security.json` 现值一致（重置后旧值立即
+   * false）。常数时间比较（P2 加固）：`timingSafeEqual` 要求等长，长度不等先短路
+   * （合法令牌恒为 64 位 hex，长度本身不构成可利用信息）；回环威胁模型下的廉价加固。
+   */
+  isBearerTokenValid(token: string): boolean {
+    if (token.length === 0) {
+      return false;
+    }
+    const expected = this.deps.localSecurity.getSecurityFile().mcp_bearer_token;
+    const provided = Buffer.from(token, "utf8");
+    const reference = Buffer.from(expected, "utf8");
+    if (provided.length !== reference.length) {
+      return false;
+    }
+    return crypto.timingSafeEqual(provided, reference);
+  }
+
+  /** 网关门 403/401 拦截审计（EC-15：非法 Origin/Host 与缺失/错误令牌全部记账）。 */
+  auditGatewayBlock(kind: "origin" | "auth"): void {
+    this.auditWriter.write(
+      { provider: "mcp_http", actor: "AIConsumer" },
+      kind === "origin" ? "http_gate_origin" : "http_gate_auth",
+      Date.now(),
+      "blocked",
+      [],
+      kind === "origin"
+        ? "非法 Origin/Host 请求已被网关拦截（403）"
+        : "Bearer 令牌缺失或无效，请求已被严拒不降级（401）",
+    );
+  }
+}
+
+// --- 模块级解析 helpers ---
+
+const MCP_HTTP_ENDPOINT_PATH = "/mcp";
+
+/**
+ * 本机 HTTP 端口读取（连接信息 `http_config.url` 用）：与 boot/config 同一缺省形态。
+ * 不做二次合法性防御（P2 消除双源漂移）——全部到达本函数的路径（Web 服务端与 stdio
+ * 入口）都已先经 `loadServerConfig()` fail-closed 校验：PORT 缺省即 3100，或为已验证
+ * 的 1-65535 整数，不存在「非法 PORT 走到这里」的分支。
+ */
+function resolveMcpHttpPort(): number {
+  return Number(process.env.PORT?.trim() || "3100");
+}
+
+/** mcp-stdio.ts 入口绝对路径（本模块位于 src/domains/mcp/，入口在 src/ 根）。 */
+function resolveStdioEntryPath(): string {
+  return fileURLToPath(new URL("../../mcp-stdio.ts", import.meta.url));
+}
+
+/** tsx CLI 真身绝对路径（不经 PATH/CWD 假设，spawn 环境无关）。 */
+function resolveTxCliEntry(): string {
+  return createRequire(import.meta.url).resolve("tsx/cli");
+}

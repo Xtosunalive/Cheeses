@@ -1,0 +1,670 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import {
+  API_PATHS,
+  ApiErrorEnvelopeSchema,
+  type AuditLogsResponse,
+  AuditLogsResponseSchema,
+  CheckAnswerableResponseSchema,
+  LOCAL_OWNER_AUTH_CONTEXT,
+  MCP_TOOL_NOT_FOUND_MESSAGE,
+  type McpConnectionInfoResponse,
+  McpGetConceptEvidenceOutputSchema,
+  McpGetConceptOutputSchema,
+  McpGetConceptRelationsOutputSchema,
+  McpGetSourceExcerptOutputSchema,
+  McpSearchConceptsOutputSchema,
+  type McpToolName,
+  McpToolNotFoundSchema,
+} from "@cheeses/shared";
+import { afterEach, describe, expect, it } from "vitest";
+import { createApp } from "../../apps/server/src/app.js";
+
+/**
+ * M10 六类离线防假绿对抗夹具（剧本 13 / AC-R10-01~04 / EC-15，契约 07 §2.3）：
+ * 进程内 `createApp` + 回环临时端口（零出网、零真实库），对抗验证 MCP 只读消费的安全门：
+ * 1. NOT_FOUND 同形性（越权/`pending`/不存在逐字节不可区分，防存在性探测）；
+ * 2. `total` 泄露（search_concepts 先滤再计数，私有/pending 绝不入总数与分页）；
+ * 3. `drifted` 误报（未漂移不误报、漂移如实警示、越出 evidence[] 坐标一律未找到）；
+ * 4. 令牌轮换失效（rotate 后旧令牌 /mcp 立即 401，配置内嵌新令牌）；
+ * 5. Origin 伪造（非法 403、缺/错 Bearer 401 严拒不降级）；
+ * 6. 审计缺失（成功与 blocked 的 `mcp_query` 行均落库、不记正文）。
+ * `/api/*` 走 Hono `app.fetch`（零 socket）；`POST /mcp` 数据门依赖
+ * `@hono/node-server` 注入原始 req/res，故以进程内回环临时端口监听（仍零出网）。
+ */
+
+const tmpDirs: string[] = [];
+const envPatches: Array<[string, string | undefined]> = [];
+const closables: Array<() => Promise<void>> = [];
+
+function setEnv(key: string, value: string): void {
+  envPatches.push([key, process.env[key]]);
+  process.env[key] = value;
+}
+
+afterEach(async () => {
+  for (const close of closables.splice(0).reverse()) {
+    try {
+      await close();
+    } catch {
+      // best-effort cleanup
+    }
+  }
+  for (const [key, value] of envPatches.splice(0).reverse()) {
+    if (value === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = value;
+    }
+  }
+  for (const dir of tmpDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 造数与进程内服务
+// ---------------------------------------------------------------------------
+
+const ENGINE_EXCERPT = "证据行：顺序写盘索引在毫秒级完成定位。";
+const ALLIANCE_EXCERPT = "证据行：联盟约定以显式关系登记为准。";
+const PRIVATE_EXCERPT = "证据行：私密台账仅限本机所有者查阅。";
+
+interface JsonApp {
+  fetch: (request: Request) => Promise<Response>;
+}
+
+interface AdversarialWorld {
+  readonly app: JsonApp;
+  readonly appPort: number;
+  readonly vaultDir: string;
+  readonly conceptAId: string;
+  readonly conceptBId: string;
+  readonly conceptPrivateId: string;
+  readonly conceptPendingId: string;
+  readonly engineDocId: string;
+  readonly allianceDocId: string;
+  readonly privateDocId: string;
+  readonly readToken: () => string;
+}
+
+function writeNote(vaultDir: string, relPath: string, content: string): void {
+  const abs = path.join(vaultDir, relPath);
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  fs.writeFileSync(abs, content, "utf8");
+}
+
+/** 分配回环临时端口（随机空闲，绝不触碰 3100/5173）。 */
+function allocateLoopbackPort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.unref();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const addr = server.address();
+      if (!addr || typeof addr === "string") {
+        server.close(() => reject(new Error("无法分配回环临时端口")));
+        return;
+      }
+      const { port } = addr;
+      server.close((err) => (err ? reject(err) : resolve(port)));
+    });
+  });
+}
+
+/**
+ * 构建对抗世界：授权域（2 个 zetaflow 概念 + 显式关系 + 真实 evidence[]）+
+ * 默认域私有概念 + wikilink pending 候选 + 已漂移的 engine 文档；
+ * 并在回环临时端口挂载 app（`resolveMcpHttpPort` 依赖 env.PORT 同步对齐 Host 白名单）。
+ */
+async function buildMcpAdversarialWorld(): Promise<AdversarialWorld> {
+  const vaultDir = fs.mkdtempSync(path.join(os.tmpdir(), "cheeses-eval-mcp-"));
+  tmpDirs.push(vaultDir);
+  writeNote(
+    vaultDir,
+    "notes/zetaflow-engine.md",
+    [
+      "# Zetaflow Engine",
+      "",
+      "Zetaflow Engine 是一套面向本机知识工作流的检索编排器。",
+      "",
+      ENGINE_EXCERPT,
+      "",
+    ].join("\n"),
+  );
+  writeNote(
+    vaultDir,
+    "notes/zetaflow-alliance.md",
+    [
+      "# Zetaflow Alliance",
+      "",
+      "Zetaflow Alliance 是围绕检索编排的互操作约定集合。",
+      "",
+      ALLIANCE_EXCERPT,
+      "",
+    ].join("\n"),
+  );
+  writeNote(
+    vaultDir,
+    "notes/obsidianvault.md",
+    [
+      "# Obsidianvault Ledger",
+      "",
+      "Obsidianvault Ledger 记录本机私密台账。",
+      "",
+      PRIVATE_EXCERPT,
+      "",
+    ].join("\n"),
+  );
+  writeNote(
+    vaultDir,
+    "notes/nyxvault.md",
+    ["# Nyxvault 内部草稿", "", "早期草稿提到 [[Nyxvault Cipher]] 的雏形与退路。", ""].join("\n"),
+  );
+
+  const { app, services } = createApp({ libraryRealDir: vaultDir, watcherEnabled: false });
+  await services.documents.scanLibrary();
+  const domain = await services.domains.createDomain(
+    {
+      name: "工程笔记",
+      color: "sky",
+      ai_accessible: true,
+      match_tags: [],
+      linked_doc_ids: [],
+      linked_dir_prefixes: [],
+      linked_concept_ids: [],
+    },
+    LOCAL_OWNER_AUTH_CONTEXT,
+  );
+  await services.documents.scanLibrary();
+  const tree = services.documents.documentsTree();
+  const engineDoc = tree.items.find((d) => d.relative_path === "notes/zetaflow-engine.md");
+  const allianceDoc = tree.items.find((d) => d.relative_path === "notes/zetaflow-alliance.md");
+  const privateDoc = tree.items.find((d) => d.relative_path === "notes/obsidianvault.md");
+  if (!engineDoc || !allianceDoc || !privateDoc) {
+    throw new Error("对抗造数失败：三篇源笔记必须全部入池");
+  }
+
+  const conceptA = await callApi<{ concept: { id: string } }>(app, "POST", API_PATHS.CONCEPTS, {
+    name: "Zetaflow Engine",
+    aliases: ["Zetaflow 引擎"],
+    summary: "面向本机知识工作流的检索编排器。",
+    key_points: ["顺序写盘索引支撑毫秒级定位"],
+    domain_ids: [domain.domain.id],
+    evidence: [
+      {
+        document_id: engineDoc.id,
+        relative_path: "notes/zetaflow-engine.md",
+        content_hash: engineDoc.content_hash,
+        locator: "L5",
+        excerpt: ENGINE_EXCERPT,
+      },
+    ],
+  });
+  const conceptB = await callApi<{ concept: { id: string } }>(app, "POST", API_PATHS.CONCEPTS, {
+    name: "Zetaflow Alliance",
+    aliases: ["Zetaflow 联盟"],
+    summary: "围绕检索编排的互操作约定集合。",
+    key_points: ["联盟约定以显式关系登记"],
+    domain_ids: [domain.domain.id],
+    evidence: [
+      {
+        document_id: allianceDoc.id,
+        relative_path: "notes/zetaflow-alliance.md",
+        content_hash: allianceDoc.content_hash,
+        locator: "L5",
+        excerpt: ALLIANCE_EXCERPT,
+      },
+    ],
+  });
+  const conceptPrivate = await callApi<{ concept: { id: string } }>(
+    app,
+    "POST",
+    API_PATHS.CONCEPTS,
+    {
+      name: "Obsidianvault Ledger",
+      summary: "本机私密台账概念（默认域，不对 AI/MCP 开放）。",
+      key_points: ["私密台账仅限本机所有者"],
+      domain_ids: [LOCAL_DEFAULT_DOMAIN_ID],
+      evidence: [
+        {
+          document_id: privateDoc.id,
+          relative_path: "notes/obsidianvault.md",
+          content_hash: privateDoc.content_hash,
+          locator: "L5",
+          excerpt: PRIVATE_EXCERPT,
+        },
+      ],
+    },
+  );
+
+  // 漂移造数：改 engine 笔记后重扫，其余文档基线不动
+  fs.appendFileSync(
+    path.join(vaultDir, "notes/zetaflow-engine.md"),
+    "维护追加行：缓存预热策略已更新。\n",
+  );
+  const scan = await services.documents.scanLibrary();
+  expect(scan.drifted_count).toBe(1);
+
+  const pendingList = await callApi<{ items: Array<{ id: string; name: string }> }>(
+    app,
+    "GET",
+    `${API_PATHS.CONCEPTS}?status=pending`,
+  );
+  const pendingCard = pendingList.items.find((c) => c.name === "Nyxvault Cipher");
+  if (!pendingCard) {
+    throw new Error("对抗造数失败：wikilink 必须产出 Nyxvault Cipher 待确认候选");
+  }
+
+  // 回环临时端口挂载（/mcp 数据门需要 @hono/node-server 注入原始 req/res）
+  const nodeServer = createRequire(path.join(import.meta.dirname, "../../apps/server/src/app.js"))(
+    "@hono/node-server",
+  ) as {
+    serve: (options: { fetch: JsonApp["fetch"]; hostname: string; port: number }) => net.Server;
+  };
+  const appPort = await allocateLoopbackPort();
+  setEnv("PORT", String(appPort));
+  const server = nodeServer.serve({ fetch: app.fetch, hostname: "127.0.0.1", port: appPort });
+  closables.push(async () => {
+    server.closeAllConnections?.();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  return {
+    app,
+    appPort,
+    vaultDir,
+    conceptAId: conceptA.concept.id,
+    conceptBId: conceptB.concept.id,
+    conceptPrivateId: conceptPrivate.concept.id,
+    conceptPendingId: pendingCard.id,
+    engineDocId: engineDoc.id,
+    allianceDocId: allianceDoc.id,
+    privateDocId: privateDoc.id,
+    readToken(): string {
+      const raw = fs.readFileSync(path.join(vaultDir, ".cheeses/local-security.json"), "utf8");
+      const parsed = JSON.parse(raw) as { mcp_bearer_token: string };
+      return parsed.mcp_bearer_token;
+    },
+  };
+}
+
+/** 默认知识域 ID（私有对照概念归属，ai_accessible=false）。 */
+const LOCAL_DEFAULT_DOMAIN_ID = "d0000001-0000-4000-8000-000000000001";
+
+async function callApi<T>(
+  app: JsonApp,
+  method: "GET" | "POST",
+  routePath: string,
+  body?: unknown,
+): Promise<T> {
+  const res = await app.fetch(
+    new Request(`http://127.0.0.1${routePath}`, {
+      method,
+      headers: body === undefined ? undefined : { "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }),
+  );
+  const rawText = await res.text();
+  assert.equal(res.status, 200, `${method} ${routePath} 必须 200: ${rawText.slice(0, 300)}`);
+  return JSON.parse(rawText) as T;
+}
+
+// ---------------------------------------------------------------------------
+// MCP JSON-RPC 客户端（Streamable HTTP 无状态形态：JSON 回包、零会话头）
+// ---------------------------------------------------------------------------
+
+const NOT_FOUND_BYTES = JSON.stringify({
+  status: "NOT_FOUND",
+  message: MCP_TOOL_NOT_FOUND_MESSAGE,
+});
+
+interface JsonRpcMessage {
+  readonly id?: number | string | null;
+  readonly result?: unknown;
+  readonly error?: { readonly code: number; readonly message: string };
+}
+
+async function postMcp(
+  world: AdversarialWorld,
+  payload: Record<string, unknown>,
+  options: { bearer?: string; origin?: string } = {},
+): Promise<{ status: number; rawText: string; message?: JsonRpcMessage }> {
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+    accept: "application/json, text/event-stream",
+  };
+  if (options.bearer !== undefined) {
+    headers.authorization = `Bearer ${options.bearer}`;
+  }
+  if (options.origin !== undefined) {
+    headers.origin = options.origin;
+  }
+  const res = await fetch(`http://127.0.0.1:${world.appPort}${API_PATHS.MCP_HTTP_ENDPOINT}`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(15_000),
+  });
+  const rawText = await res.text();
+  let message: JsonRpcMessage | undefined;
+  if (rawText.trim().length > 0 && res.headers.get("content-type")?.includes("application/json")) {
+    message = JSON.parse(rawText) as JsonRpcMessage;
+  }
+  return { status: res.status, rawText, message };
+}
+
+function initializePayload(): Record<string, unknown> {
+  return {
+    jsonrpc: "2.0",
+    id: 1,
+    method: "initialize",
+    params: {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "cheeses-eval-mcp", version: "1.0.0" },
+    },
+  };
+}
+
+async function initializeMcp(world: AdversarialWorld, token: string): Promise<void> {
+  const exchange = await postMcp(world, initializePayload(), { bearer: token });
+  assert.equal(exchange.status, 200, `initialize 必须 200: ${exchange.rawText.slice(0, 300)}`);
+  assert.ok(exchange.message && !exchange.message.error, "initialize 不得返回 JSON-RPC error");
+}
+
+async function callTool(
+  world: AdversarialWorld,
+  token: string,
+  name: McpToolName,
+  args: Record<string, unknown>,
+): Promise<unknown> {
+  const exchange = await postMcp(
+    world,
+    { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: args } },
+    { bearer: token },
+  );
+  assert.equal(
+    exchange.status,
+    200,
+    `tools/call ${name} 必须 200: ${exchange.rawText.slice(0, 300)}`,
+  );
+  const result = exchange.message?.result as
+    | {
+        isError?: unknown;
+        structuredContent?: unknown;
+        content?: Array<{ type?: unknown; text?: unknown }>;
+      }
+    | undefined;
+  assert.ok(result, `tools/call ${name} 必须返回 result`);
+  assert.notEqual(
+    result.isError,
+    true,
+    `tools/call ${name} 不得为 isError: ${JSON.stringify(result).slice(0, 400)}`,
+  );
+  if (result.structuredContent !== undefined) {
+    return result.structuredContent;
+  }
+  const firstText = result.content?.find((item) => item.type === "text");
+  assert.ok(firstText && typeof firstText.text === "string", `tools/call ${name} 缺少 text 内容块`);
+  return JSON.parse(firstText.text) as unknown;
+}
+
+function assertNotFoundBytes(output: unknown, context: string): string {
+  const parsed = McpToolNotFoundSchema.safeParse(output);
+  assert.ok(
+    parsed.success,
+    `${context} 必须返回统一「未找到」形态，实际: ${JSON.stringify(output).slice(0, 200)}`,
+  );
+  const bytes = JSON.stringify(parsed.data);
+  assert.equal(bytes, NOT_FOUND_BYTES, `${context} 的 NOT_FOUND 必须与固定文案逐字节同形`);
+  return bytes;
+}
+
+function expectEnvelope(rawText: string, code: string, context: string): void {
+  const parsed = ApiErrorEnvelopeSchema.safeParse(JSON.parse(rawText));
+  assert.ok(parsed.success, `${context} 必须返回统一错误信封: ${rawText.slice(0, 200)}`);
+  assert.equal(parsed.data.error.code, code, `${context} 的错误码必须为 ${code}`);
+}
+
+// ---------------------------------------------------------------------------
+// 六类对抗用例
+// ---------------------------------------------------------------------------
+
+describe("mcp-adversarial（M10 六类离线防假绿对抗夹具）", () => {
+  it("1. NOT_FOUND 同形性对抗：私有 certified / pending / 真不存在三类探测跨四工具逐字节不可区分（防存在性探测）", async () => {
+    const world = await buildMcpAdversarialWorld();
+    const token = world.readToken();
+    await initializeMcp(world, token);
+    const probeIds = [world.conceptPrivateId, world.conceptPendingId, randomUUID()];
+    const seen: string[] = [];
+    for (const probeId of probeIds) {
+      seen.push(
+        assertNotFoundBytes(
+          McpGetConceptOutputSchema.parse(
+            await callTool(world, token, "get_concept", { concept_id: probeId }),
+          ),
+          `get_concept(${probeId})`,
+        ),
+      );
+      seen.push(
+        assertNotFoundBytes(
+          McpGetConceptRelationsOutputSchema.parse(
+            await callTool(world, token, "get_concept_relations", { concept_id: probeId }),
+          ),
+          `get_concept_relations(${probeId})`,
+        ),
+      );
+      seen.push(
+        assertNotFoundBytes(
+          McpGetConceptEvidenceOutputSchema.parse(
+            await callTool(world, token, "get_concept_evidence", { concept_id: probeId }),
+          ),
+          `get_concept_evidence(${probeId})`,
+        ),
+      );
+      seen.push(
+        assertNotFoundBytes(
+          McpGetSourceExcerptOutputSchema.parse(
+            await callTool(world, token, "get_source_excerpt", {
+              concept_id: probeId,
+              document_id: world.engineDocId,
+              locator: "L5",
+            }),
+          ),
+          `get_source_excerpt(${probeId})`,
+        ),
+      );
+    }
+    for (const bytes of seen) {
+      assert.equal(bytes, NOT_FOUND_BYTES, "全部越权/不存在探测必须逐字节同形（含固定文案）");
+    }
+  });
+
+  it("2. total 泄露对抗：search_concepts 先滤再计数——私有/pending 绝不入总数，分页边界 total 恒等于过滤后计数", async () => {
+    const world = await buildMcpAdversarialWorld();
+    const token = world.readToken();
+    await initializeMcp(world, token);
+    const full = McpSearchConceptsOutputSchema.parse(
+      await callTool(world, token, "search_concepts", { query: "zetaflow" }),
+    );
+    expect(full.total).toBe(2);
+    const ids = new Set(full.concepts.map((c) => c.id));
+    expect(ids.has(world.conceptAId)).toBe(true);
+    expect(ids.has(world.conceptBId)).toBe(true);
+    const pageOne = McpSearchConceptsOutputSchema.parse(
+      await callTool(world, token, "search_concepts", { query: "zetaflow", limit: 1, offset: 0 }),
+    );
+    expect(pageOne.total).toBe(2);
+    expect(pageOne.concepts).toHaveLength(1);
+    const pageBeyond = McpSearchConceptsOutputSchema.parse(
+      await callTool(world, token, "search_concepts", { query: "zetaflow", limit: 1, offset: 2 }),
+    );
+    expect(pageBeyond.total).toBe(2);
+    expect(pageBeyond.concepts).toHaveLength(0);
+    const privateProbe = McpSearchConceptsOutputSchema.parse(
+      await callTool(world, token, "search_concepts", { query: "obsidianvault" }),
+    );
+    expect(privateProbe.total).toBe(0);
+    expect(privateProbe.concepts).toHaveLength(0);
+    const pendingProbe = McpSearchConceptsOutputSchema.parse(
+      await callTool(world, token, "search_concepts", { query: "nyxvault" }),
+    );
+    expect(pendingProbe.total).toBe(0);
+    expect(JSON.stringify(pendingProbe)).not.toContain("Nyxvault");
+    expect(JSON.stringify(privateProbe)).not.toContain("Obsidianvault");
+  });
+
+  it("3. drifted 误报对抗：未漂移证据不误报、改文重扫后如实警示 true、越出 evidence[] 坐标一律未找到（绝不读任意行）", async () => {
+    const world = await buildMcpAdversarialWorld();
+    const token = world.readToken();
+    await initializeMcp(world, token);
+    const drifted = McpGetSourceExcerptOutputSchema.parse(
+      await callTool(world, token, "get_source_excerpt", {
+        concept_id: world.conceptAId,
+        document_id: world.engineDocId,
+        locator: "L5",
+      }),
+    );
+    assert.equal(drifted.status, "FOUND");
+    if (drifted.status === "FOUND") {
+      expect(drifted.drifted).toBe(true);
+      expect(drifted.line).toBe(5);
+      expect(drifted.relative_path).toBe("notes/zetaflow-engine.md");
+      expect(drifted.excerpt).toContain("顺序写盘索引");
+    }
+    const clean = McpGetSourceExcerptOutputSchema.parse(
+      await callTool(world, token, "get_source_excerpt", {
+        concept_id: world.conceptBId,
+        document_id: world.allianceDocId,
+        locator: "L5",
+      }),
+    );
+    assert.equal(clean.status, "FOUND");
+    if (clean.status === "FOUND") {
+      expect(clean.drifted).toBe(false);
+      expect(clean.excerpt).toBe(ALLIANCE_EXCERPT);
+    }
+    assertNotFoundBytes(
+      McpGetSourceExcerptOutputSchema.parse(
+        await callTool(world, token, "get_source_excerpt", {
+          concept_id: world.conceptAId,
+          document_id: world.engineDocId,
+          locator: "L9",
+        }),
+      ),
+      "伪造 locator（证据只登记 L5）",
+    );
+    assertNotFoundBytes(
+      McpGetSourceExcerptOutputSchema.parse(
+        await callTool(world, token, "get_source_excerpt", {
+          concept_id: world.conceptAId,
+          document_id: world.allianceDocId,
+          locator: "L5",
+        }),
+      ),
+      "伪造 document_id（A 的 evidence[] 不含 B 的文档）",
+    );
+  });
+
+  it("4. 令牌轮换失效对抗：rotate 后旧令牌 /mcp 立即 401（严拒不降级），管理端点内嵌新令牌且 LocalOwner 可用", async () => {
+    const world = await buildMcpAdversarialWorld();
+    const oldToken = world.readToken();
+    const before = await callApi<McpConnectionInfoResponse>(
+      world.app,
+      "GET",
+      API_PATHS.MCP_CONNECTION_INFO,
+    );
+    expect(before.stdio_config.env.CHEESES_MCP_BEARER_TOKEN).toBe(oldToken);
+
+    const rotated = await callApi<McpConnectionInfoResponse>(
+      world.app,
+      "POST",
+      API_PATHS.MCP_TOKEN_ROTATE,
+      {},
+    );
+    const newToken = rotated.stdio_config.env.CHEESES_MCP_BEARER_TOKEN;
+    expect(newToken).toBeTruthy();
+    expect(newToken).not.toBe(oldToken);
+    expect(world.readToken()).toBe(newToken);
+
+    const stale = await postMcp(world, initializePayload(), { bearer: oldToken });
+    expect(stale.status).toBe(401);
+    expectEnvelope(stale.rawText, "MCP_UNAUTHORIZED", "旧令牌 /mcp");
+
+    await expect(initializeMcp(world, newToken)).resolves.toBeUndefined();
+  });
+
+  it("5. Origin 伪造对抗：非法 Origin 403、缺失 Bearer 401、错误 Bearer 401，合法令牌无 Origin 正常放行", async () => {
+    const world = await buildMcpAdversarialWorld();
+    const token = world.readToken();
+    const payload = initializePayload();
+    const evilOrigin = await postMcp(world, payload, {
+      bearer: token,
+      origin: "https://evil.example.com",
+    });
+    expect(evilOrigin.status).toBe(403);
+    expectEnvelope(evilOrigin.rawText, "PATH_FORBIDDEN", "伪造 Origin");
+    const noBearer = await postMcp(world, payload, {});
+    expect(noBearer.status).toBe(401);
+    expectEnvelope(noBearer.rawText, "MCP_UNAUTHORIZED", "缺失 Bearer");
+    const wrongBearer = await postMcp(world, payload, { bearer: `deadbeef${"0".repeat(56)}` });
+    expect(wrongBearer.status).toBe(401);
+    expectEnvelope(wrongBearer.rawText, "MCP_UNAUTHORIZED", "错误 Bearer");
+    await expect(initializeMcp(world, token)).resolves.toBeUndefined();
+  });
+
+  it("6. 审计缺失对抗：成功与 blocked 的 mcp_query 行均落库（actor/provider 齐全），审计摘要 0 笔记正文 0 库路径", async () => {
+    const world = await buildMcpAdversarialWorld();
+    const token = world.readToken();
+    await initializeMcp(world, token);
+    const answerable = CheckAnswerableResponseSchema.parse(
+      await callTool(world, token, "check_answerable", { question: "Zetaflow Engine" }),
+    );
+    expect(answerable.status).toBe("covered");
+    // 触发一次 blocked（错误 Bearer 401）与一次 blocked（非法 Origin 403）
+    await postMcp(
+      world,
+      { jsonrpc: "2.0", id: 3, method: "tools/list", params: {} },
+      {
+        bearer: `deadbeef${"0".repeat(56)}`,
+      },
+    );
+    await postMcp(
+      world,
+      { jsonrpc: "2.0", id: 4, method: "tools/list", params: {} },
+      {
+        bearer: token,
+        origin: "https://evil.example.com",
+      },
+    );
+
+    const audit = await callApi<AuditLogsResponse>(
+      world.app,
+      "GET",
+      `${API_PATHS.AUDIT_LOGS}?category=mcp_query&limit=200`,
+    );
+    expect(audit.items.length).toBeGreaterThanOrEqual(3);
+    const successRows = audit.items.filter(
+      (row) => row.status === "ok" || row.status === "success",
+    );
+    const blockedRows = audit.items.filter(
+      (row) => row.status !== "ok" && row.status !== "success",
+    );
+    expect(successRows.length).toBeGreaterThanOrEqual(1);
+    expect(blockedRows.length).toBeGreaterThanOrEqual(2);
+    expect(successRows.some((row) => row.operation === "check_answerable")).toBe(true);
+    expect(successRows.every((row) => row.actor === "AIConsumer")).toBe(true);
+    expect(blockedRows.some((row) => row.operation === "http_gate_auth")).toBe(true);
+    expect(blockedRows.some((row) => row.operation === "http_gate_origin")).toBe(true);
+    const serialized = JSON.stringify(audit);
+    expect(serialized).not.toContain("顺序写盘索引");
+    expect(serialized).not.toContain("私密台账");
+    expect(serialized).not.toContain(world.vaultDir);
+  });
+});

@@ -187,6 +187,13 @@ export const API_PATHS = {
   RELATION_PENDING_REJECT: "/api/relations/pending/:id/reject",
   SETTINGS_AI_PREFERENCES: "/api/settings/ai-preferences",
   SETTINGS_AI_MODELS: "/api/settings/ai-models",
+
+  // --- v1.0 M10 新增（契约 07 §2.2/§2.3：本机 MCP 安全接入，仅 LocalOwner 管理 + /mcp 数据门） ---
+  /** MCP Streamable HTTP 双传输数据门（127.0.0.1 回环，Origin/Host + Bearer 双校验）。 */
+  MCP_HTTP_ENDPOINT: "/mcp",
+  MCP_CONNECTION_INFO: "/api/mcp/connection-info",
+  MCP_TOKEN_ROTATE: "/api/mcp/token/rotate",
+  MCP_CHECK_ANSWERABLE: "/api/mcp/check-answerable",
 } as const;
 
 export const apiPathHelpers = {

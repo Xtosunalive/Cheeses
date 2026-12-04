@@ -1,0 +1,448 @@
+import fs from "node:fs";
+import path from "node:path";
+import { type Concept, MCP_TOOL_NOT_FOUND_MESSAGE } from "@cheeses/shared";
+import { describe, expect, it } from "vitest";
+import { createTempVault } from "../../../../../vitest.setup.js";
+import { parseConceptFile, serializeConceptMarkdown } from "../../../src/core/loader-concepts.js";
+import type { RuntimeConcept, RuntimeDocument } from "../../../src/core/read-model.js";
+import { SqliteFtsReadModelStore } from "../../../src/core/sqlite-store.js";
+import { McpAnswerabilityService } from "../../../src/domains/mcp/answerability.js";
+import {
+  type McpAuditIdentity,
+  McpAuditWriter,
+  passesReadGate,
+} from "../../../src/domains/mcp/gate-shared.js";
+import { McpReadGate } from "../../../src/domains/mcp/read-gate.js";
+
+/**
+ * MCP 读侧门禁镜像单测（契约 06 §5.4 / R10 / AC-R10-02~04 / EC-15）：
+ * 唯一谓词先滤再计数、NOT_FOUND 四态同形、借边隐藏、drifted 警示、realpath 沙箱、
+ * 审计落库（含 blocked）与确定性三态可答性（≤200ms / 0 Token / 同问同果）。
+ * 全部数据驻留 os.tmpdir() 一次性镜像（绝不触碰真实笔记库），零端口。
+ */
+
+const STDIO_IDENTITY: McpAuditIdentity = { provider: "mcp_stdio", actor: "AIConsumer" };
+
+function makeVault() {
+  const { realDir, cleanup } = createTempVault("cheeses-mcp-gate-");
+  const store = new SqliteFtsReadModelStore(realDir);
+  const gate = new McpReadGate({
+    store,
+    libraryRealDir: realDir,
+    resolveRetentionDays: () => 90,
+  });
+  const auditWriter = new McpAuditWriter(store, () => 90);
+  const answerability = new McpAnswerabilityService({ gate, auditWriter });
+  return { realDir, cleanup, store, gate, answerability };
+}
+
+function makeRuntimeDocument(
+  id: string,
+  relativePath: string,
+  markdown: string,
+  status: "synced" | "drifted" = "synced",
+): RuntimeDocument {
+  const now = new Date().toISOString();
+  return {
+    document: {
+      id,
+      relative_path: relativePath,
+      title: path.basename(relativePath, ".md"),
+      content_hash: `sha256:${id}`,
+      acknowledged_hash: `sha256:${id}`,
+      status,
+      source_root: "default",
+      mount_status: "mounted",
+      excluded_by_blacklist: false,
+      ingested_at: now,
+      acknowledged_at: now,
+    },
+    content_markdown: markdown,
+    wikilinks: [],
+  };
+}
+
+/** 以真实序列化→解析链路构造 RuntimeConcept（format_status=valid），可覆写门禁投影字段。 */
+function makeRuntimeConcept(input: {
+  id: string;
+  name: string;
+  aliases?: string[];
+  tags?: string[];
+  certification?: "certified" | "pending";
+  evidence?: Concept["evidence"];
+  aiAccessibleAll?: 0 | 1;
+  lifecycle?: "active" | "retired";
+}): RuntimeConcept {
+  const frontmatter = {
+    spec_version: "1.0" as const,
+    id: input.id,
+    domain_ids: ["d0000001-0000-4000-8000-000000000001"],
+    name: input.name,
+    aliases: input.aliases ?? [],
+    summary: `${input.name}简介（镜像单测种子）。`,
+    tags: input.tags ?? [],
+    certification: input.certification ?? ("certified" as const),
+    ontology_version: 1,
+    properties: {},
+    evidence: input.evidence ?? [],
+    lifecycle: input.lifecycle ?? ("active" as const),
+  };
+  const body = `\n# ${input.name}\n\n## 要点\n- ${input.name}要点\n`;
+  const parsed = parseConceptFile(
+    serializeConceptMarkdown(frontmatter, body),
+    `concepts/${input.id}.md`,
+  );
+  return { ...parsed, ai_accessible_all: input.aiAccessibleAll ?? 1 };
+}
+
+/** 种一整套覆盖谓词各失败维度的概念群 + 证据文档。 */
+async function seedStandardVault() {
+  const ctx = makeVault();
+  await ctx.store.rebuildFromDisk();
+  fs.mkdirSync(path.join(ctx.realDir, "notes"), { recursive: true });
+  fs.writeFileSync(
+    path.join(ctx.realDir, "notes/doc-1.md"),
+    "第一行\n开放概念正文第二行\n",
+    "utf8",
+  );
+  fs.writeFileSync(
+    path.join(ctx.realDir, "notes/doc-2.md"),
+    "漂移文档第一行\n漂移文档正文第二行\n",
+    "utf8",
+  );
+  const evidenceOk = [
+    {
+      document_id: "doc-1",
+      relative_path: "notes/doc-1.md",
+      content_hash: "sha256:doc-1",
+      locator: "L2",
+      excerpt: "开放概念正文第二行",
+    },
+    {
+      document_id: "doc-2",
+      relative_path: "notes/doc-2.md",
+      content_hash: "sha256:doc-2",
+      locator: "L2",
+      excerpt: "漂移文档正文第二行",
+    },
+  ];
+  ctx.store.setRuntimeDocument(
+    makeRuntimeDocument("doc-1", "notes/doc-1.md", "第一行\n开放概念正文第二行\n"),
+  );
+  ctx.store.setRuntimeDocument(
+    makeRuntimeDocument(
+      "doc-2",
+      "notes/doc-2.md",
+      "漂移文档第一行\n漂移文档正文第二行\n",
+      "drifted",
+    ),
+  );
+  ctx.store.setRuntimeConcept(
+    makeRuntimeConcept({
+      id: "c-ok",
+      name: "开放概念",
+      aliases: ["OpenConcept"],
+      tags: ["标签A"],
+      evidence: evidenceOk,
+    }),
+  );
+  ctx.store.setRuntimeConcept(makeRuntimeConcept({ id: "c-ok-2", name: "开放概念二" }));
+  ctx.store.setRuntimeConcept(
+    makeRuntimeConcept({ id: "c-private", name: "私有概念", aiAccessibleAll: 0 }),
+  );
+  ctx.store.setRuntimeConcept(
+    makeRuntimeConcept({ id: "c-pending", name: "待确认概念", certification: "pending" }),
+  );
+  ctx.store.setRuntimeConcept(
+    makeRuntimeConcept({ id: "c-retired", name: "停用概念", lifecycle: "retired" }),
+  );
+  // 真实无效概念：缺 frontmatter 的概念页（解析链路产生 format_status=invalid）
+  const invalidParsed = parseConceptFile(
+    "# 无结构概念\n没有 frontmatter。\n",
+    "concepts/c-invalid.md",
+  );
+  ctx.store.setRuntimeConcept({ ...invalidParsed, ai_accessible_all: 1 });
+  ctx.store.setRuntimeRelation({
+    id: "rel-ok",
+    source_id: "c-ok",
+    target_id: "c-ok-2",
+    relation_type: "RELATED_TO",
+    rationale: "授权对端显式边",
+    evidence: [],
+    assertion_origin: "explicit_human",
+    certification: "certified",
+    lifecycle: "active",
+    ontology_version: 2,
+    created_at: new Date().toISOString(),
+  });
+  ctx.store.setRuntimeRelation({
+    id: "rel-private",
+    source_id: "c-ok",
+    target_id: "c-private",
+    relation_type: "RELATED_TO",
+    rationale: "对端未授权边（应整条隐藏）",
+    evidence: [],
+    assertion_origin: "explicit_human",
+    certification: "certified",
+    lifecycle: "active",
+    ontology_version: 2,
+    created_at: new Date().toISOString(),
+  });
+  return { ...ctx, invalidConceptId: invalidParsed.concept.id };
+}
+
+describe("MCP 读侧门禁谓词与先滤再计数（契约 06 §5.4，AC-R10-03）", () => {
+  it("谓词逐维生效：仅 active+certified+valid+ai_accessible_all=1 通过", async () => {
+    const ctx = await seedStandardVault();
+    const authorizedIds = ctx.gate.listAuthorizedConcepts().map((record) => record.concept.id);
+    expect(authorizedIds.sort()).toEqual(["c-ok", "c-ok-2"]);
+    expect(passesReadGate(makeRuntimeConcept({ id: "x", name: "x", aiAccessibleAll: 0 }))).toBe(
+      false,
+    );
+    ctx.store.close();
+    ctx.cleanup();
+  });
+
+  it("search_concepts 先滤后计：total 绝不计入未授权/pending/invalid/retired", async () => {
+    const ctx = await seedStandardVault();
+    // 「概念」能命中全部 5 个种子概念名，但过滤后仅 2 个授权
+    const result = await ctx.gate.searchConcepts(STDIO_IDENTITY, {
+      query: "概念",
+      limit: 50,
+      offset: 0,
+    });
+    expect(result.total).toBe(2);
+    expect(result.concepts.map((concept) => concept.id).sort()).toEqual(["c-ok", "c-ok-2"]);
+    // LIMIT/OFFSET 在过滤后应用：offset=1 只回剩余 1 条且 total 不变
+    const paged = await ctx.gate.searchConcepts(STDIO_IDENTITY, {
+      query: "概念",
+      limit: 1,
+      offset: 1,
+    });
+    expect(paged.total).toBe(2);
+    expect(paged.concepts).toHaveLength(1);
+    ctx.store.close();
+    ctx.cleanup();
+  });
+
+  it("NOT_FOUND 四态逐字节同形：未授权=pending=invalid=真不存在", async () => {
+    const ctx = await seedStandardVault();
+    const expected = JSON.stringify({ status: "NOT_FOUND", message: MCP_TOOL_NOT_FOUND_MESSAGE });
+    for (const ghostId of [
+      "c-private",
+      "c-pending",
+      ctx.invalidConceptId,
+      "c-retired",
+      "c-ghost",
+    ]) {
+      const byId = await ctx.gate.getConcept(STDIO_IDENTITY, ghostId);
+      expect(JSON.stringify(byId)).toBe(expected);
+      const relations = await ctx.gate.getConceptRelations(STDIO_IDENTITY, ghostId);
+      expect(JSON.stringify(relations)).toBe(expected);
+      const evidence = await ctx.gate.getConceptEvidence(STDIO_IDENTITY, ghostId);
+      expect(JSON.stringify(evidence)).toBe(expected);
+    }
+    ctx.store.close();
+    ctx.cleanup();
+  });
+
+  it("借边隐藏：对端未授权整条隐藏，防借边探测存在性", async () => {
+    const ctx = await seedStandardVault();
+    const result = await ctx.gate.getConceptRelations(STDIO_IDENTITY, "c-ok");
+    if (result.status !== "FOUND") {
+      throw new Error("expected FOUND");
+    }
+    expect(result.relations).toHaveLength(1);
+    expect(result.relations[0]?.peer_id).toBe("c-ok-2");
+    expect(result.relations[0]?.direction).toBe("outgoing");
+    expect(result.relations[0]?.peer_name).toBe("开放概念二");
+    ctx.store.close();
+    ctx.cleanup();
+  });
+
+  it("get_source_excerpt 精确回证据行并附 drifted 警示；伪造定位统一 NOT_FOUND+blocked", async () => {
+    const ctx = await seedStandardVault();
+    const ok = await ctx.gate.getSourceExcerpt(STDIO_IDENTITY, {
+      concept_id: "c-ok",
+      document_id: "doc-1",
+      locator: "L2",
+    });
+    if (ok.status !== "FOUND") {
+      throw new Error("expected FOUND");
+    }
+    expect(ok.excerpt).toBe("开放概念正文第二行");
+    expect(ok.relative_path).toBe("notes/doc-1.md");
+    expect(ok.line).toBe(2);
+    expect(ok.drifted).toBe(false);
+
+    const drifted = await ctx.gate.getSourceExcerpt(STDIO_IDENTITY, {
+      concept_id: "c-ok",
+      document_id: "doc-2",
+      locator: "L2",
+    });
+    if (drifted.status !== "FOUND") {
+      throw new Error("expected FOUND");
+    }
+    expect(drifted.excerpt).toBe("漂移文档正文第二行");
+    expect(drifted.drifted).toBe(true);
+
+    // 伪造定位（不对应任何真实证据条目）→ NOT_FOUND + 审计 blocked
+    const forged = await ctx.gate.getSourceExcerpt(STDIO_IDENTITY, {
+      concept_id: "c-ok",
+      document_id: "doc-1",
+      locator: "L999",
+    });
+    expect(JSON.stringify(forged)).toBe(
+      JSON.stringify({ status: "NOT_FOUND", message: MCP_TOOL_NOT_FOUND_MESSAGE }),
+    );
+    // 越权概念的定位同样 NOT_FOUND（伪造感与未授权不可区分）
+    const unauthorized = await ctx.gate.getSourceExcerpt(STDIO_IDENTITY, {
+      concept_id: "c-private",
+      document_id: "doc-1",
+      locator: "L2",
+    });
+    expect(JSON.stringify(unauthorized)).toBe(JSON.stringify(forged));
+
+    const blocked = ctx.store
+      .listRecentAuditLogs(50)
+      .find((log) => log.operation === "get_source_excerpt" && log.status === "blocked");
+    expect(blocked).toBeDefined();
+    expect(JSON.stringify(ctx.store.listRecentAuditLogs(50))).not.toContain("开放概念正文第二行");
+    ctx.store.close();
+    ctx.cleanup();
+  });
+
+  it("realpath 沙箱：symlink 越界与登记不一致一律 NOT_FOUND 并记 blocked", async () => {
+    const ctx = await seedStandardVault();
+    // 库内 symlink 指向库外真身（realpath 穿透后越出库根，沙箱必须拒绝）
+    const outsideTarget = path.join(
+      path.dirname(ctx.realDir),
+      `cheeses-mcp-escape-${Date.now()}-${process.pid}.md`,
+    );
+    fs.writeFileSync(outsideTarget, "库外机密行\n", "utf8");
+    fs.mkdirSync(path.join(ctx.realDir, "notes"), { recursive: true });
+    fs.symlinkSync(outsideTarget, path.join(ctx.realDir, "notes/escape-link.md"));
+    try {
+      ctx.store.setRuntimeDocument(
+        makeRuntimeDocument("doc-out", "notes/escape-link.md", "库外机密行\n"),
+      );
+      ctx.store.setRuntimeConcept(
+        makeRuntimeConcept({
+          id: "c-escape",
+          name: "逃逸概念",
+          evidence: [
+            {
+              document_id: "doc-out",
+              relative_path: "notes/escape-link.md",
+              content_hash: "sha256:doc-out",
+              locator: "L1",
+              excerpt: "库外机密行",
+            },
+          ],
+        }),
+      );
+      const escaped = await ctx.gate.getSourceExcerpt(STDIO_IDENTITY, {
+        concept_id: "c-escape",
+        document_id: "doc-out",
+        locator: "L1",
+      });
+      expect(JSON.stringify(escaped)).toBe(
+        JSON.stringify({ status: "NOT_FOUND", message: MCP_TOOL_NOT_FOUND_MESSAGE }),
+      );
+      const sandboxBlocked = ctx.store
+        .listRecentAuditLogs(50)
+        .find((log) => log.operation === "get_source_excerpt" && log.status === "blocked");
+      expect(sandboxBlocked?.detail_summary).toContain("沙箱拒绝");
+      expect(JSON.stringify(ctx.store.listRecentAuditLogs(50))).not.toContain("库外机密行");
+    } finally {
+      fs.rmSync(outsideTarget, { force: true });
+      ctx.store.close();
+      ctx.cleanup();
+    }
+  });
+
+  it("每次工具调用落审计：ok/blocked 分类、ref_ids 仅 ID、绝不写正文", async () => {
+    const ctx = await seedStandardVault();
+    await ctx.gate.getConcept(STDIO_IDENTITY, "c-ok");
+    await ctx.gate.getConcept(STDIO_IDENTITY, "c-private"); // 库内存在但未过谓词 → blocked
+    await ctx.gate.getConcept(STDIO_IDENTITY, "c-ghost"); // 真不存在 → ok
+    const logs = ctx.store.listRecentAuditLogs(50).filter((log) => log.operation === "get_concept");
+    expect(logs).toHaveLength(3);
+    expect(logs.every((log) => log.category === "mcp_query" && log.actor === "AIConsumer")).toBe(
+      true,
+    );
+    expect(logs.every((log) => log.provider === "mcp_stdio")).toBe(true);
+    expect(logs.find((log) => log.ref_ids[0] === "c-private")?.status).toBe("blocked");
+    expect(logs.find((log) => log.ref_ids[0] === "c-ghost")?.status).toBe("ok");
+    expect(logs.find((log) => log.ref_ids[0] === "c-ok")?.status).toBe("ok");
+    ctx.store.close();
+    ctx.cleanup();
+  });
+});
+
+describe("确定性三态可答性（AC-R10-02，与 HTTP 试测框共用同一函数）", () => {
+  it("covered / partial / uncovered 三态 + 缺口词 + 确定性建议", async () => {
+    const ctx = await seedStandardVault();
+    const covered = await ctx.answerability.checkAnswerable(STDIO_IDENTITY, "帮我看看开放概念");
+    expect(covered.status).toBe("covered");
+    expect(covered.matched_concepts).toEqual([{ id: "c-ok", name: "开放概念" }]);
+    expect(covered.missing_terms).toEqual([]);
+    expect(covered.suggestions).toEqual([]);
+
+    const partial = await ctx.answerability.checkAnswerable(STDIO_IDENTITY, "开放概念 和 量子纠缠");
+    expect(partial.status).toBe("partial");
+    expect(partial.matched_concepts.map((concept) => concept.id)).toEqual(["c-ok"]);
+    expect(partial.missing_terms).toEqual(["量子纠缠"]);
+    expect(partial.suggestions.length).toBeGreaterThan(0);
+    expect(JSON.stringify(partial.suggestions)).toContain("量子纠缠");
+
+    const uncovered = await ctx.answerability.checkAnswerable(STDIO_IDENTITY, "量子纠缠的碎碎念");
+    expect(uncovered.status).toBe("uncovered");
+    expect(uncovered.matched_concepts).toEqual([]);
+    expect(uncovered.missing_terms.length).toBeGreaterThan(0);
+    expect(uncovered.suggestions.length).toBeGreaterThan(0);
+    // 未授权概念绝不进 matched_concepts（先滤再判定）
+    const privateProbe = await ctx.answerability.checkAnswerable(
+      STDIO_IDENTITY,
+      "私有概念全都知道",
+    );
+    expect(privateProbe.matched_concepts).toEqual([]);
+    expect(privateProbe.status).toBe("uncovered");
+    ctx.store.close();
+    ctx.cleanup();
+  });
+
+  it("同问两次同结果（确定性）且 ≤200ms、零 LLM Token（无 llm_call 审计）", async () => {
+    const ctx = await seedStandardVault();
+    const started = performance.now();
+    const first = await ctx.answerability.checkAnswerable(
+      STDIO_IDENTITY,
+      "开放概念 与 标签A 是什么",
+    );
+    const elapsed = performance.now() - started;
+    const second = await ctx.answerability.checkAnswerable(
+      STDIO_IDENTITY,
+      "开放概念 与 标签A 是什么",
+    );
+    expect(JSON.stringify(first)).toBe(JSON.stringify(second));
+    expect(elapsed).toBeLessThan(200);
+    expect(ctx.store.listRecentAuditLogs(100).every((log) => log.category === "mcp_query")).toBe(
+      true,
+    );
+    ctx.store.close();
+    ctx.cleanup();
+  });
+
+  it("可答性预检同样落 mcp_query 审计", async () => {
+    const ctx = await seedStandardVault();
+    await ctx.answerability.checkAnswerable(STDIO_IDENTITY, "开放概念");
+    const log = ctx.store
+      .listRecentAuditLogs(20)
+      .find((item) => item.operation === "check_answerable");
+    expect(log?.category).toBe("mcp_query");
+    expect(log?.provider).toBe("mcp_stdio");
+    expect(log?.detail_summary).toContain("三态=covered");
+    ctx.store.close();
+    ctx.cleanup();
+  });
+});

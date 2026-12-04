@@ -3,6 +3,8 @@ export * from "./concepts.js";
 export * from "./documents.js";
 export * from "./domains.js";
 export * from "./graph.js";
+export * from "./mcp.js";
+export * from "./mcp-tools.js";
 export * from "./relations.js";
 export * from "./search.js";
 export * from "./security.js";
