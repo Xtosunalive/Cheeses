@@ -11,3 +11,6 @@ test-results/
 .env
 .env.local
 .env.*.local
+
+# 评审截图证据含真实笔记内容，按脱敏红线仅本地留存不入仓
+docs/reviews/**/*.png
