@@ -1,8 +1,6 @@
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import type { SettingsPanel } from "@/lib/router";
-import { ApiOutlined, SafetyCertificateOutlined, SettingOutlined } from "@ant-design/icons";
-import { Button, Menu, Tooltip, Typography, theme } from "antd";
-import type { ReactNode } from "react";
+import { Button, Menu, Tooltip, theme } from "antd";
 import { useState } from "react";
 import { ModelsMcpPanel } from "./ModelsMcpPanel";
 import { PiiPanel } from "./PiiPanel";
@@ -12,25 +10,21 @@ const PANEL_META: ReadonlyArray<{
   key: SettingsPanel;
   label: string;
   testId: string;
-  icon: ReactNode;
 }> = [
   {
     key: "zones",
     label: "知识域",
     testId: "settings-menu-zones",
-    icon: <ApiOutlined aria-hidden="true" />,
   },
   {
     key: "pii",
     label: "敏感信息保护（PII）",
     testId: "settings-menu-pii",
-    icon: <SafetyCertificateOutlined aria-hidden="true" />,
   },
   {
     key: "models",
     label: "模型、MCP 与日志",
     testId: "settings-menu-models",
-    icon: <SettingOutlined aria-hidden="true" />,
   },
 ];
 
@@ -93,11 +87,6 @@ export function SettingsLayout({ panel, onPanelChange }: SettingsLayoutProps) {
               {collapsed ? "»" : "«"}
             </Button>
           </Tooltip>
-          {!collapsed ? (
-            <Typography.Text strong className="truncate">
-              设置
-            </Typography.Text>
-          ) : null}
         </div>
 
         <Menu
@@ -108,7 +97,6 @@ export function SettingsLayout({ panel, onPanelChange }: SettingsLayoutProps) {
           style={{ borderInlineEnd: "none" }}
           items={PANEL_META.map((meta) => ({
             key: meta.key,
-            icon: meta.icon,
             label: (
               <span data-testid={meta.testId} className={collapsed ? "sr-only" : undefined}>
                 {meta.label}
@@ -125,7 +113,8 @@ export function SettingsLayout({ panel, onPanelChange }: SettingsLayoutProps) {
         style={{ background: token.colorBgLayout }}
       >
         <div className="mx-auto max-w-[860px] space-y-4">
-          <SemanticPageTitle visible title={`设置 / ${activeMeta.label}`} />
+          {/* 可见路径唯一由顶栏面包屑承担（契约 07 §三.3）：此处仅保留读屏语义 h1 */}
+          <SemanticPageTitle title={`设置 / ${activeMeta.label}`} />
           {renderPanel()}
         </div>
       </section>

@@ -230,10 +230,7 @@ export function ZonesPanel() {
 
   return (
     <div className="space-y-3" data-testid="settings-zones-panel">
-      <div className="flex items-center justify-between gap-2">
-        <Typography.Text type="secondary">
-          生长型逻辑知识域：按标签、概念归属与可选文档/目录多维关联（命中多个知识域时须全部授权方可访问）
-        </Typography.Text>
+      <div className="flex items-center justify-end gap-2">
         <Button
           type="primary"
           icon={<PlusOutlined aria-hidden="true" />}

@@ -141,9 +141,6 @@ export function PiiPanel() {
         }
         data-testid="pii-master-card"
       >
-        <Typography.Paragraph className="mb-2!" type="secondary">
-          本机回环模型不受拦截；命中云端处置策略：
-        </Typography.Paragraph>
         <Radio.Group
           value={pii.mode}
           disabled={!pii.enabled_for_cloud}
@@ -294,7 +291,7 @@ export function PiiPanel() {
       </Card>
 
       {/* 卡 3：误报白名单 */}
-      <Card size="small" title="误报白名单（仅存本机不入 Git）" data-testid="pii-allowlist-card">
+      <Card size="small" title="误报白名单" data-testid="pii-allowlist-card">
         <div className="flex flex-wrap items-center gap-1.5 pb-1">
           {pii.allowlist.length === 0 ? (
             <Typography.Text type="secondary">暂无白名单条目</Typography.Text>

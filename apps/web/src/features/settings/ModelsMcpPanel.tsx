@@ -188,12 +188,8 @@ export function ModelsMcpPanel() {
 
   return (
     <div className="space-y-4" data-testid="settings-models-panel">
-      {/* 卡 1：AI 模型配置（按任务分配，读取 .env，0 明文密钥） */}
-      <Card
-        size="small"
-        title="AI 模型配置（按任务分配，读取环境变量，零明文密钥）"
-        data-testid="ai-models-card"
-      >
+      {/* 卡 1：AI 模型配置（按任务分配，读取 .env，0 明文密钥——语义注释，页面不展示） */}
+      <Card size="small" title="AI 模型配置" data-testid="ai-models-card">
         {aiStatusQuery.isLoading ? (
           <div className="flex justify-center py-6">
             <Spin />
@@ -215,10 +211,10 @@ export function ModelsMcpPanel() {
 
       {/* 卡 2「本机 MCP 只读接入与可答性预检试测」归 M10（ADR-054 / v1.0 §2.3），本期不渲染 */}
 
-      {/* 卡 3：统一运行与审计流水（文件同步 + AI/PII/MCP 合一，不记正文） */}
+      {/* 卡 3：统一运行与审计流水（文件同步 + AI/PII/MCP 合一，不记正文——语义注释，页面不展示） */}
       <Card
         size="small"
-        title="运行与审计流水（文件同步 + AI / PII / MCP 统一查询，不记录正文）"
+        title="运行与审计流水"
         data-testid="audit-logs-panel"
         extra={
           <Space size={4} wrap>
