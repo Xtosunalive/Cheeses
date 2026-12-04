@@ -11,8 +11,8 @@ import { AiPromptConfigCard } from "./AiPromptConfigCard";
 
 /**
  * 设置 → 语义编译（ADR-058，对齐 auto-ontology SemanticCompilation + 成熟 Agent 提示词心智）：
- * 1. 编译状态卡：上次编译时间、按增量水位统计的待扫描已授权笔记数与「立即扫描」按钮；
- * 2. 编译策略卡：每项开关附直白效果与查看位置说明（同义词归并建议 / 候选关系抽取）；
+ * 1. 状态卡（无主卡标题，页名由导航+面包屑承担）：单行「上次编译：时间 · 状态」+ 待扫描水位 +「立即扫描」；
+ * 2. 策略卡：每项开关附直白效果说明（同义词归并建议 / 候选关系抽取）；
  * 3. 自定义系统提示词卡（AiPromptConfigCard）：概念提炼与概念综述两块，配示例与只读内置规则。
  */
 
@@ -107,23 +107,15 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
 
   return (
     <div className="space-y-4" data-testid="settings-ai-discovery-panel">
-      <Typography.Text type="secondary" className="block">
-        按需扫描已授权知识域的笔记，自动提炼待确认概念与关系（绝不自动修改原笔记；概念综述在各概念详情页按需起草）。
-      </Typography.Text>
-
-      <Card size="small" data-testid="ai-status-card" title="编译状态">
+      <Card size="small" data-testid="ai-status-card">
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="space-y-0.5">
-              <Typography.Text strong className="block">
-                {lastRun ? lastRunHeadline(lastRun.status) : "尚未运行过语义编译"}
-              </Typography.Text>
-              <Typography.Text type="secondary" className="block" data-testid="ai-status-last-run">
-                {lastRun
-                  ? `上次编译时间：${formatTime(lastRun.started_at)}（${lastRunStatusText(lastRun.status)}）`
-                  : "尚未运行（不会在后台自动偷跑，点击右侧按需启动）"}
-              </Typography.Text>
-            </div>
+            {/* 状态只说一次：时间 + 状态词合并单行，不再另设重复的状态标题行 */}
+            <Typography.Text type="secondary" className="block" data-testid="ai-status-last-run">
+              {lastRun
+                ? `上次编译：${formatTime(lastRun.started_at)} · ${lastRunStatusText(lastRun.status)}`
+                : "尚未运行，点「立即扫描」按需启动"}
+            </Typography.Text>
             <Button
               type={pendingDelta > 0 ? "primary" : "default"}
               size="small"
@@ -142,14 +134,14 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
           >
             <div className="space-y-0.5">
               <span data-testid="ai-status-pending-delta" className="tabular-nums">
-                待扫描已授权笔记：{pendingDelta} 篇
+                待扫描：{pendingDelta} 篇
               </span>
               <Typography.Text type="secondary" className="block">
                 {authorizedCount === 0
-                  ? "当前还没有已授权给 AI 的笔记，请先为知识域开启「允许 AI / MCP 访问」"
+                  ? "尚无已授权笔记，请先为知识域开启「允许 AI / MCP 访问」"
                   : pendingDelta === 0
-                    ? `共 ${authorizedCount ?? 0} 篇已授权笔记，内容均已是最新，无需重复扫描`
-                    : "仅扫描新增或改动过的已授权笔记，提炼结果进入「概念库 → 待确认」供你审核"}
+                    ? `已授权 ${authorizedCount ?? 0} 篇均为最新`
+                    : "仅扫描新增或改动的笔记，结果进入待确认"}
               </Typography.Text>
             </div>
             {authorizedCount === 0 && onNavigatePanel ? (
@@ -175,7 +167,7 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
               data-testid="ai-discovery-slot-disabled-hint"
             >
               <Typography.Text type="secondary">
-                发现模型未配置，请先前往「模型」页填写接口地址与密钥后即可运行。
+                发现模型未配置，请先在「模型」页填写。
               </Typography.Text>
               {onNavigatePanel ? (
                 <Button
@@ -193,7 +185,7 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
         </div>
       </Card>
 
-      <Card size="small" data-testid="ai-preferences-card" title="编译策略">
+      <Card size="small" data-testid="ai-preferences-card">
         <div className="flex flex-col gap-3">
           <div className="flex items-start justify-between gap-4">
             <div className="space-y-0.5">
@@ -201,8 +193,7 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
                 同义词归并建议
               </Typography.Text>
               <Typography.Text type="secondary" className="block">
-                自动识别不同笔记中同一概念的近义写法（如 JWT 与 JSON Web Token），在「概念库 →
-                待确认」顶部折叠提示合并；关闭则各自独立列出。
+                识别不同笔记中的近义写法（如 JWT 与 JSON Web Token），在待确认页签顶部提示合并。
               </Typography.Text>
             </div>
             <Switch
@@ -223,7 +214,7 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
                 候选关系抽取
               </Typography.Text>
               <Typography.Text type="secondary" className="block">
-                扫描时一并识别概念间的显式关联，仅挂在对应「概念详情页」待确认，确认落盘前绝不进入图谱；关闭则只提炼概念。
+                扫描时一并识别概念间关联，挂在概念详情页待确认，确认落盘后才进入图谱。
               </Typography.Text>
             </div>
             <Switch
@@ -250,21 +241,6 @@ function formatTime(iso: string): string {
   if (Number.isNaN(date.getTime())) return iso;
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-function lastRunHeadline(status: string): string {
-  switch (status) {
-    case "running":
-      return "语义编译运行中";
-    case "completed":
-      return "语义编译已完成";
-    case "failed":
-      return "上次语义编译未完成";
-    case "skipped_pii":
-      return "上次扫描因隐私保护策略跳过";
-    default:
-      return "语义编译状态";
-  }
 }
 
 function lastRunStatusText(status: string): string {

@@ -74,15 +74,11 @@ export function AiPromptConfigCard({ preferences, builtinPrompts }: AiPromptConf
   });
 
   return (
-    <Card size="small" data-testid="ai-prompt-prefix-card" title="自定义系统提示词">
+    <Card size="small" data-testid="ai-prompt-prefix-card">
       <div className="space-y-3">
-        <Typography.Text type="secondary" className="block">
-          作为补充指令注入系统提示词，控制提取侧重与综述风格（底层防幻觉与原文逐字核验规则保持锁定）。
-        </Typography.Text>
-
         <div className="space-y-1">
           <Typography.Text strong className="block">
-            概念提炼指令（语义编译扫描笔记时生效）
+            概念提炼指令
           </Typography.Text>
           <Input.TextArea
             value={prefixDraft.discovery}
@@ -97,7 +93,7 @@ export function AiPromptConfigCard({ preferences, builtinPrompts }: AiPromptConf
 
         <div className="space-y-1">
           <Typography.Text strong className="block">
-            概念综述指令（在概念详情页点「AI 起草综述」时生效）
+            概念综述指令
           </Typography.Text>
           <Input.TextArea
             value={prefixDraft.wiki}
@@ -131,7 +127,7 @@ export function AiPromptConfigCard({ preferences, builtinPrompts }: AiPromptConf
             items={[
               {
                 key: "builtin",
-                label: "查看内置系统规则（只读）",
+                label: "内置系统规则",
                 children: (
                   <div className="space-y-3">
                     <div className="space-y-1">

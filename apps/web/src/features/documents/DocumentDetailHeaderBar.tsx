@@ -1,4 +1,3 @@
-import { ArrowLeftOutlined, CheckCircleOutlined } from "@ant-design/icons";
 import { Alert, Button, Tag, Tooltip, Typography, theme } from "antd";
 
 /**
@@ -34,7 +33,6 @@ export function DocumentDetailHeaderBar(props: {
             <Button
               type="primary"
               size="small"
-              icon={<CheckCircleOutlined />}
               onClick={props.onAcknowledge}
               loading={props.isAcknowledging}
               data-testid="btn-acknowledge-document"
@@ -63,7 +61,6 @@ export function DocumentDetailHeaderBar(props: {
           {props.fromConceptId ? (
             <Button
               size="small"
-              icon={<ArrowLeftOutlined />}
               onClick={() => props.onOpenCertifiedConcept(props.fromConceptId!)}
               data-testid="btn-back-to-source-concept"
             >

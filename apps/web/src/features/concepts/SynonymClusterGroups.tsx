@@ -2,7 +2,7 @@ import { ApiClientError, apiClient } from "@/lib/api-client";
 import { toast } from "@/lib/toast";
 import type { ConceptCard, SynonymCluster } from "@cheeses/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Button, Card, Popconfirm, Tag, Typography, theme } from "antd";
+import { Button, Card, Popconfirm, Typography, theme } from "antd";
 import { useEffect, useRef, useState } from "react";
 import { useDetailTileStyle } from "./evidence-line";
 
@@ -177,9 +177,7 @@ export function SynonymClusterGroups({
                     {primaryName}
                   </span>
                 )}
-                <Tag style={{ marginInlineEnd: 0 }} data-testid="synonym-cluster-mode-tag">
-                  {cluster.target_mode === "merge_pending" ? "归并建议" : "并入已有概念"}
-                </Tag>
+                {/* 模式由底部主按钮唯一表达，不再另挂同义 Tag */}
               </span>
             }
           >
@@ -201,6 +199,7 @@ export function SynonymClusterGroups({
                       data-testid="synonym-cluster-member"
                     >
                       <div className="min-w-0">
+                        {/* 成员名即入口，不再另设同动作「查看」按钮 */}
                         <Button
                           type="link"
                           size="small"
@@ -214,14 +213,6 @@ export function SynonymClusterGroups({
                           {excerpt ? `摘录：「${excerpt}」` : "暂无来源摘录"}
                         </Typography.Text>
                       </div>
-                      <Button
-                        type="link"
-                        size="small"
-                        className="shrink-0 px-0!"
-                        onClick={() => onOpenPending(memberKey)}
-                      >
-                        查看
-                      </Button>
                     </div>
                   );
                 })}

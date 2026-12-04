@@ -24,23 +24,23 @@ import {
 import { useState } from "react";
 
 /**
- * 设置 → MCP（ADR-056 单职责独立子页，v1.0 M10 上线挂出）：
- * - 接入概览：开放知识域数、开放已确认概念数与 7 只读工具清单（中文注释性文案，零黑话）；
- * - 令牌与客户端配置：脱敏展示、复制令牌明文、复制 stdio/HTTP 两份复制即可用配置、
+ * 设置 → MCP（ADR-056 单职责独立子页，v1.0 M10 上线挂出；无主卡标题，页名由导航+面包屑承担）：
+ * - 概览卡：开放知识域数、开放已确认概念数与 7 只读工具中文短名清单（零黑话）；
+ * - 令牌卡：脱敏展示、复制令牌明文、复制 stdio/HTTP 两份复制即可用配置、
  *   重置令牌（Popconfirm 明写「已复制的旧配置将立即失效」后果，rotate 响应即整页刷新）；
- * - 可答性预检试测：单行框直调确定性三态预检，绝不造聊天对话流（ADR-053）。
+ * - 预检卡：单行框直调确定性三态预检，绝不造聊天对话流（ADR-053）。
  * 响应体内嵌真实令牌仅驻留内存用于复制，严禁落库真身文件或写日志（契约 07 §2.2）。
  */
 
-/** 7 只读工具的中文名称与用途说明（与 MCP_TOOL_NAMES 顺序一一对应，零底层黑话）。 */
+/** 7 只读工具的中文短名（与 MCP_TOOL_NAMES 顺序一一对应；名称即语义，不再括号复述用途）。 */
 const TOOL_LABELS: Record<McpToolName, string> = {
-  check_readiness: "连接就绪探测（确认服务在线与开放规模）",
-  check_answerable: "可答性预检（判断问题能否由现有开放知识回答）",
-  search_concepts: "概念搜索（按关键词检索开放概念）",
-  get_concept: "概念详情（读取名称、摘要与要点）",
-  get_concept_relations: "概念关系（读取已确认的显式关联）",
-  get_concept_evidence: "出处证据（读取概念的依据清单）",
-  get_source_excerpt: "原文片段（按证据行号定位原文）",
+  check_readiness: "连接就绪探测",
+  check_answerable: "可答性预检",
+  search_concepts: "概念搜索",
+  get_concept: "概念详情",
+  get_concept_relations: "概念关系",
+  get_concept_evidence: "出处证据",
+  get_source_excerpt: "原文片段",
 };
 
 /** 预检三态标签（AC-R10-02）：covered 已覆盖 / partial 部分覆盖 / uncovered 未覆盖。 */
@@ -107,6 +107,9 @@ export function McpPanel() {
     queryKey: queryKeys.mcpAnswerableCheck(submittedQuestion),
     queryFn: () => apiClient.checkAnswerable({ question: submittedQuestion }),
     enabled: submittedQuestion !== "",
+    // 试测动作必须实时反映知识域授权或概念变更，避免命中旧缓存
+    staleTime: 0,
+    gcTime: 0,
   });
 
   if (infoQuery.isPending) {
@@ -159,6 +162,10 @@ export function McpPanel() {
   const handleRunCheck = (rawValue: string) => {
     const question = rawValue.trim();
     if (!question) return;
+    if (question === submittedQuestion) {
+      void checkQuery.refetch();
+      return;
+    }
     setSubmittedQuestion(question);
   };
 
@@ -166,7 +173,7 @@ export function McpPanel() {
     if (submittedQuestion === "") {
       return (
         <Typography.Text type="secondary" data-testid="mcp-check-idle">
-          输入问题后点击试测，即时判断现有开放知识能否回答。
+          输入问题后点击试测。
         </Typography.Text>
       );
     }
@@ -198,7 +205,7 @@ export function McpPanel() {
           </Tag>
           {result.matched_concepts.length > 0 ? (
             <Typography.Text type="secondary">
-              命中概念（{result.matched_concepts.length} 个）
+              命中概念 {result.matched_concepts.length}
             </Typography.Text>
           ) : (
             <Typography.Text type="secondary">未命中任何开放概念</Typography.Text>
@@ -215,7 +222,7 @@ export function McpPanel() {
         ) : null}
         {result.missing_terms.length > 0 ? (
           <div className="space-y-1" data-testid="mcp-check-missing">
-            <Typography.Text type="secondary">缺失词（未命中的关键词）</Typography.Text>
+            <Typography.Text type="secondary">缺失词</Typography.Text>
             <Space size={6} wrap>
               {result.missing_terms.map((term) => (
                 <Tag key={term} style={{ marginInlineEnd: 0 }}>
@@ -246,7 +253,7 @@ export function McpPanel() {
 
   return (
     <div className="space-y-4" data-testid="settings-mcp-panel">
-      <Card size="small" title="接入概览" data-testid="mcp-overview-card">
+      <Card size="small" data-testid="mcp-overview-card">
         <div className="space-y-3">
           <Space size={40} wrap data-testid="mcp-overview-stats">
             <Statistic
@@ -264,13 +271,11 @@ export function McpPanel() {
           </Space>
           {isEmptyScope ? (
             <Typography.Text type="secondary" className="block" data-testid="mcp-empty-scope">
-              当前开放范围为空，本机客户端可以连接但检索不到概念，可在知识域页调整授权范围。
+              开放范围为空，客户端可连接但检索不到概念，可在知识域页调整授权。
             </Typography.Text>
           ) : null}
           <div className="space-y-1">
-            <Typography.Text type="secondary">
-              开放给本机客户端的只读工具（共 7 项，仅读取不改写）
-            </Typography.Text>
+            <Typography.Text type="secondary">只读工具</Typography.Text>
             <List
               size="small"
               split
@@ -290,18 +295,15 @@ export function McpPanel() {
         </div>
       </Card>
 
-      <Card size="small" title="令牌与客户端配置" data-testid="mcp-token-card">
+      <Card size="small" data-testid="mcp-token-card">
         <div className="space-y-3">
           <div className="space-y-1">
-            <Typography.Text type="secondary">本机访问令牌（脱敏展示）</Typography.Text>
+            <Typography.Text type="secondary">本机访问令牌</Typography.Text>
             <div>
               <Typography.Text code data-testid="mcp-token-masked">
                 {info.token_masked}
               </Typography.Text>
             </div>
-            <Typography.Text type="secondary" className="block">
-              令牌仅保存在本机安全文件，页面不展示完整内容；复制与粘贴请确认本机环境受信任。
-            </Typography.Text>
           </div>
           <Space size={8} wrap>
             <Button
@@ -329,13 +331,12 @@ export function McpPanel() {
             </Popconfirm>
           </Space>
           <Typography.Text type="secondary" className="block">
-            「复制配置」包含 stdio 与 HTTP 两份客户端 JSON（内嵌当前令牌），可直接粘贴给 Claude
-            Desktop 等桌面客户端或本机网络调用。
+            配置含 stdio 与 HTTP 两份 JSON，内嵌当前令牌。
           </Typography.Text>
         </div>
       </Card>
 
-      <Card size="small" title="可答性预检试测" data-testid="mcp-check-card">
+      <Card size="small" data-testid="mcp-check-card">
         <div className="space-y-3">
           <Input.Search
             value={checkInput}

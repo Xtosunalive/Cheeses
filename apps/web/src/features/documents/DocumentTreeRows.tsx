@@ -1,9 +1,4 @@
-import {
-  CaretDownOutlined,
-  CaretRightOutlined,
-  MoreOutlined,
-  StopOutlined,
-} from "@ant-design/icons";
+import { CaretDownOutlined, CaretRightOutlined, MoreOutlined } from "@ant-design/icons";
 import type { DocumentTreeNode } from "@cheeses/shared";
 import { Button, Dropdown, Tag, Tooltip, Typography, theme } from "antd";
 import { type DragEvent, type KeyboardEvent, useState } from "react";
@@ -58,7 +53,6 @@ export function DocumentTreeRows({
         key: "exclude-dir",
         disabled: isExcluding,
         label: <span data-testid="menu-exclude-dir">排除此目录</span>,
-        icon: <StopOutlined aria-hidden="true" />,
       },
       {
         key: "ai-discover-dir",

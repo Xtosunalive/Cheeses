@@ -295,10 +295,11 @@ export function PendingConceptDetail({
 
   return (
     <SinglePageView
-      // P-01: no visual panel title (semantic name for AT only); "当前状态" h3 kept inside.
+      // P-01: no visual panel title (semantic name for AT only); badge is self-explanatory,
+      // no "当前状态" heading wrapping a single status row.
       sidePanel={
         <SidePanel ariaLabel="状态与操作">
-          <SidePanelSection title="当前状态">
+          <SidePanelSection>
             <div className="flex items-center justify-between">
               <ConceptStatusBadge
                 certification="pending"
@@ -322,7 +323,7 @@ export function PendingConceptDetail({
 
           <SidePanelSection>
             <p className="m-0" style={{ color: token.colorTextTertiary }}>
-              未落盘前暂不生成本地文件，也无法建立关联关系。补齐简介与核心要点后点「确认并落盘」即可正式收录。
+              落盘后才生成本地文件并支持关联关系。
             </p>
           </SidePanelSection>
         </SidePanel>

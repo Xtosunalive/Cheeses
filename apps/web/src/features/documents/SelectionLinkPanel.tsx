@@ -88,7 +88,8 @@ export function SelectionLinkPanel({
         data-testid="selection-link-as-alias"
       >
         <span style={{ color: token.colorTextSecondary }}>
-          同时将「{anchor.text}」记为别名（不改原文）
+          {/* 划选文字已在面板标题引述，此处不再重复 */}
+          同时记为别名
         </span>
       </Checkbox>
 

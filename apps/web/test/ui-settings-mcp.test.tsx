@@ -242,7 +242,7 @@ describe("SPEC settings → MCP panel (v1.0 M10 / ADR-053 / ADR-056 / 契约 07 
     );
 
     const hint = await screen.findByTestId("mcp-empty-scope");
-    expect(hint.textContent).toContain("当前开放范围为空");
+    expect(hint.textContent).toContain("开放范围为空");
     expect(hint.textContent).toContain("知识域");
     // 真空态是「数据为零」而非「无数据」：计数 Statistic 与工具清单仍如实渲染
     expect(screen.getByTestId("mcp-domains-count").textContent).toContain("0");

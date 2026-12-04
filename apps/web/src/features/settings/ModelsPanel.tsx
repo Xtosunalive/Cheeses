@@ -11,10 +11,9 @@ import { AiModelRow } from "./AiModelRow";
 
 /**
  * 设置 → 模型（ADR-056 / ADR-058）：
- * - 卡 1「统一默认模型」：填写一次即可供概念提炼、同义归并与综述起草共用，
- *   原子保存至本机 0600 私有安全文件（永不入 Git，接口 0 明文密钥回显）；
- * - 卡 2「各任务生效状态与连通测试」：支持查看当前生效端点（兼容环境变量）、
- *   按需单独覆盖某一任务模型，并原地一键「测试连通」。
+ * - 卡 1（无主卡标题，页名由导航+面包屑承担）：统一默认模型填写一次即可供概念提炼、
+ *   同义归并与综述起草共用，原子保存至本机 0600 私有安全文件（永不入 Git，接口 0 明文密钥回显）；
+ * - 卡 2：按任务查看生效来源，按需单独覆盖某一任务模型，并原地一键「测试连通」。
  */
 
 const AI_STATUS_STALE_TIME_MS = 15_000;
@@ -107,16 +106,11 @@ export function ModelsPanel() {
 
   return (
     <div className="space-y-4" data-testid="settings-models-panel">
-      <Card size="small" title="统一默认模型" data-testid="ai-default-model-card">
+      <Card size="small" data-testid="ai-default-model-card">
         <div className="space-y-3">
-          <Typography.Text type="secondary" className="block">
-            支持任意 OpenAI 兼容接口（如 OpenAI、DeepSeek、硅基流动或本机
-            Ollama）。配置仅保存在本机私密目录，绝不随知识库同步。
-          </Typography.Text>
-
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1">
-              <Typography.Text type="secondary">接口地址（Base URL）</Typography.Text>
+              <Typography.Text type="secondary">接口地址</Typography.Text>
               <Input
                 value={baseUrl}
                 onChange={(e) => setBaseUrl(e.target.value)}
@@ -126,7 +120,7 @@ export function ModelsPanel() {
               />
             </div>
             <div className="space-y-1">
-              <Typography.Text type="secondary">模型名称（Model）</Typography.Text>
+              <Typography.Text type="secondary">模型名称</Typography.Text>
               <Input
                 value={model}
                 onChange={(e) => setModel(e.target.value)}
@@ -177,7 +171,7 @@ export function ModelsPanel() {
         </div>
       </Card>
 
-      <Card size="small" title="各任务生效状态与连通测试" data-testid="ai-models-card">
+      <Card size="small" data-testid="ai-models-card">
         <div className="space-y-2">
           {models.map((slot) => (
             <AiModelRow key={slot.task} slot={slot} overrideEntry={overrides[slot.task]} />

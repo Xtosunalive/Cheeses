@@ -38,7 +38,7 @@ async function sha256Hex(text: string): Promise<string> {
  * 已确认概念页的「AI 起草综述」区（M9 契约 07 §2.2，VAL-08 双指纹 CAS / ADR-058）：
  * - 单一可编辑预览区（消除预览与编辑上下重复两份正文）；
  * - 提交前按 `.trim()` 后文本计算 `draft_sha256`，避免首尾空白误触 409；
- * - 已有手写自由正文时自动选中并锁定「追加到现有正文末尾」，防止覆盖手写内容。
+ * - 已有手写自由正文时自动选中并锁定「追加到末尾」，防止覆盖手写内容。
  */
 export function WikiDraftSection({
   conceptId,
@@ -161,21 +161,21 @@ export function WikiDraftSection({
       >
         {draft === null ? (
           <Typography.Text type="secondary">
-            基于要点与出处生成综述草稿，落盘前不会修改本地文件。
+            基于要点与出处生成草稿，应用前不改本地文件。
           </Typography.Text>
         ) : (
           <div className="space-y-3">
             {draftStale ? (
               <div>
                 <Tag color="warning" data-testid="wiki-draft-stale-tag">
-                  概念页已有更新，应用前请重新起草
+                  概念页已更新，请重新起草
                 </Tag>
               </div>
             ) : null}
 
             <div className="space-y-1" data-testid="wiki-draft-preview">
               <Typography.Text type="secondary" className="block">
-                综述草稿（可直接微调后再应用至下方自由正文区）
+                综述草稿
               </Typography.Text>
               <Input.TextArea
                 value={editorValue}
@@ -200,7 +200,7 @@ export function WikiDraftSection({
                   </Radio>
                 </Tooltip>
                 <Radio value="append" data-testid="wiki-mode-radio-append">
-                  追加到现有正文末尾
+                  追加到末尾
                 </Radio>
               </Radio.Group>
 
@@ -229,7 +229,8 @@ export function WikiDraftSection({
                   onClick={() => applyMutation.mutate()}
                   data-testid="btn-apply-wiki"
                 >
-                  {mode === "fill" ? "填充正文" : "追加到现有正文末尾"}
+                  {/* 模式已由左侧 Radio 表达，按钮不再复述所选模式文案 */}
+                  应用
                 </Button>
               </div>
             </div>

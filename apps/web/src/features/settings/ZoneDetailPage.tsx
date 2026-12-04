@@ -4,7 +4,6 @@ import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
 import { clearDirtySession, useDirtySessionRegistration } from "@/lib/unsaved-guard";
-import { ArrowLeftOutlined, DeleteOutlined, SaveOutlined } from "@ant-design/icons";
 import { DEFAULT_DOMAIN_ID, type ListDomainsResponse } from "@cheeses/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -261,12 +260,7 @@ export function ZoneDetailPage({
         style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}
       >
         <div className="flex min-w-0 items-center gap-2.5">
-          <Button
-            size="small"
-            icon={<ArrowLeftOutlined aria-hidden="true" />}
-            onClick={onBack}
-            data-testid="btn-back-to-zones"
-          >
+          <Button size="small" onClick={onBack} data-testid="btn-back-to-zones">
             返回知识域
           </Button>
           <span
@@ -304,19 +298,13 @@ export function ZoneDetailPage({
               okButtonProps={{ danger: true, loading: deleteMutation.isPending }}
               onConfirm={() => deleteMutation.mutate()}
             >
-              <Button
-                size="small"
-                danger
-                icon={<DeleteOutlined aria-hidden="true" />}
-                data-testid="btn-delete-zone"
-              >
+              <Button size="small" danger data-testid="btn-delete-zone">
                 删除
               </Button>
             </Popconfirm>
           ) : null}
           <Button
             type="primary"
-            icon={<SaveOutlined aria-hidden="true" />}
             disabled={!dirty}
             loading={saveMutation.isPending}
             onClick={handleSave}

@@ -1,5 +1,4 @@
 import { ConceptStatusBadge } from "@/components/shell/StatusBadge";
-import { BookOutlined, TagOutlined } from "@ant-design/icons";
 import type { ConceptCard } from "@cheeses/shared";
 import { Alert, Card, Tag, Tooltip, Typography, theme } from "antd";
 import type { CSSProperties } from "react";
@@ -67,17 +66,12 @@ export function ConceptCardItem({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 space-y-0.5">
             <div className="flex min-w-0 items-center gap-2">
-              <BookOutlined
-                className="shrink-0"
-                style={{ color: token.colorTextTertiary }}
-                aria-hidden="true"
-              />
               <Typography.Title level={4} className="truncate">
                 {card.name}
               </Typography.Title>
             </div>
             {card.aliases.length > 0 ? (
-              <div className="truncate pl-5" style={{ color: token.colorTextTertiary }}>
+              <div className="truncate" style={{ color: token.colorTextTertiary }}>
                 别名：{card.aliases.join("、")}
               </div>
             ) : null}
@@ -86,7 +80,6 @@ export function ConceptCardItem({
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
             {shownTags.length > 0 ? (
               <span className="mr-0.5 inline-flex items-center gap-1">
-                <TagOutlined style={{ color: token.colorTextTertiary }} aria-hidden="true" />
                 {shownTags.map((tag) => (
                   <Tag key={tag} style={{ marginInlineEnd: 0 }}>
                     {tag}

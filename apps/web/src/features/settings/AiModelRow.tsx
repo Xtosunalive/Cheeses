@@ -32,7 +32,8 @@ export interface AiModelRowProps {
 
 /**
  * 单任务模型行（ADR-058）：
- * - 展示生效来源、端点/模型名与脱敏密钥态（0 明文密钥）；
+ * - 展示生效来源；独立覆盖 / 环境变量来源才展示端点与脱敏密钥态，
+ *   跟随统一模型时不重复上方默认模型卡已有的端点与密钥信息（0 明文密钥）；
  * - 支持就地展开「单独覆盖」为该任务独立配置模型，或一键恢复跟随统一模型；
  * - 原地「测试连通」即时返回延迟或清晰错误（纯 .env 模式绝不静默回落）。
  */
@@ -101,15 +102,18 @@ export function AiModelRow({ slot, overrideEntry }: AiModelRowProps) {
     },
   });
 
-  const keyStatus = !slot.enabled
-    ? ""
-    : slot.api_key_configured
-      ? slot.api_key_var
-        ? `密钥已配（\${${slot.api_key_var}}）`
-        : slot.api_key_masked
-          ? `密钥已配（${slot.api_key_masked}）`
-          : "密钥已配"
-      : "未填密钥（仅本机模型免密钥）";
+  // 统一模型时端点与密钥态已在上方默认模型卡表达，行内不再重复（同一信息只出现一次）。
+  const followsDefault = slot.source === "ui_default";
+  const keyStatus =
+    !slot.enabled || followsDefault
+      ? ""
+      : slot.api_key_configured
+        ? slot.api_key_var
+          ? `密钥已配（\${${slot.api_key_var}}）`
+          : slot.api_key_masked
+            ? `密钥已配（${slot.api_key_masked}）`
+            : "密钥已配"
+        : "未填密钥";
 
   const sourceTag = slot.source ? SOURCE_LABELS[slot.source] : slot.enabled ? "已配置" : "未配置";
 
@@ -130,14 +134,16 @@ export function AiModelRow({ slot, overrideEntry }: AiModelRowProps) {
           >
             {sourceTag}
           </Tag>
-          <Typography.Text
-            className="min-w-0 truncate"
-            type={slot.enabled ? undefined : "secondary"}
-          >
-            {slot.enabled
-              ? `${slot.base_url}｜${slot.model}`
-              : "未配置（请先在上方填写统一默认模型，或点右侧指定模型）"}
-          </Typography.Text>
+          {!followsDefault ? (
+            <Typography.Text
+              className="min-w-0 truncate"
+              type={slot.enabled ? undefined : "secondary"}
+            >
+              {slot.enabled
+                ? `${slot.base_url}｜${slot.model}`
+                : "填写统一默认模型，或点「指定模型」"}
+            </Typography.Text>
+          ) : null}
           {keyStatus ? (
             <Typography.Text type={slot.api_key_configured ? "secondary" : "warning"}>
               {keyStatus}

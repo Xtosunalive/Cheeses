@@ -60,6 +60,7 @@ export function PendingRelationsSection({
     const ref = side === "source" ? rel.source_ref : rel.target_ref;
     const name = side === "source" ? rel.source_name : rel.target_name;
     if (kind === "pending") {
+      // 「待确认」语义由区块标题唯一表达，端点仅以警示色 Tag 呈现概念名
       return (
         <Tag
           color="warning"
@@ -67,7 +68,7 @@ export function PendingRelationsSection({
           onClick={() => onOpenPending(ref)}
           data-testid="pending-relation-endpoint-pending"
         >
-          待确认：{name}
+          {name}
         </Tag>
       );
     }
