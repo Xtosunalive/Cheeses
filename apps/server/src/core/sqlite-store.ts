@@ -31,7 +31,7 @@ import type {
   RuntimeRelation,
 } from "./read-model.js";
 import { SqliteIndexEngine } from "./sqlite-engine.js";
-import { runRebuildFromDisk } from "./sqlite-rebuild.js";
+import { loadReadOnlySnapshotIntoHost, runRebuildFromDisk } from "./sqlite-rebuild.js";
 import { SCHEMA_META_KEYS, SYNC_LOGS_DEFAULT_LIMIT } from "./sqlite-schema.js";
 import { searchReadModel, wakeupConcept } from "./sqlite-search.js";
 import { SqliteProposalStoreBase } from "./sqlite-store-proposals.js";
@@ -214,6 +214,25 @@ export class SqliteFtsReadModelStore extends SqliteProposalStoreBase implements 
       },
       options,
     );
+  }
+
+  /** 纯只读磁盘快照刷新内存镜像（零真身写、零 SQLite 重写，供 stdio 只读消费进程使用）。 */
+  loadReadOnlySnapshotFromDisk(): { load_error: string | null } {
+    return loadReadOnlySnapshotIntoHost({
+      libraryRealDir: this.libraryRealDir,
+      engine: this.engine,
+      documentsById: this.documentsById,
+      conceptsById: this.conceptsById,
+      pendingConcepts: this.pendingConcepts,
+      relationsById: this.relationsById,
+      meta: this.meta,
+      setSnapshotState: (ontology, decisions) => {
+        this.ontology = ontology;
+        this.decisions = decisions;
+      },
+      enrichDocument: (doc) => enrichDocument(doc, this.projectionEnricher, this.documentsById),
+      enrichConcept: (rec) => enrichConcept(rec, this.projectionEnricher),
+    });
   }
 
   // --- Concepts ---

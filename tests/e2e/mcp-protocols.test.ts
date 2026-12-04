@@ -148,19 +148,20 @@ async function seedMcpWorld(
   writeTextFile(vault.dir, "notes/nyxvault.md", `${NOTE_NYXVAULT}\n`);
   await scanLibraryViaApi(baseUrl);
 
-  const domain = await api.expectSuccess("POST", API_PATHS.DOMAINS, DomainWriteResponseSchema, {
-    name: "工程笔记",
-    description: "M10 授权域",
-    color: "sky",
-    ai_accessible: true,
-  });
-  const authDomainId = domain.domain.id;
-
   const tree = await getDocumentsTreeViaApi(baseUrl, vault);
   const engineDoc = tree.items.find((d) => d.relative_path === "notes/zetaflow-engine.md");
   const allianceDoc = tree.items.find((d) => d.relative_path === "notes/zetaflow-alliance.md");
   const privateDoc = tree.items.find((d) => d.relative_path === "notes/obsidianvault.md");
   assert.ok(engineDoc && allianceDoc && privateDoc, "三篇源笔记必须全部入池登记");
+
+  const domain = await api.expectSuccess("POST", API_PATHS.DOMAINS, DomainWriteResponseSchema, {
+    name: "工程笔记",
+    description: "M10 授权域",
+    color: "sky",
+    ai_accessible: true,
+    linked_doc_ids: [engineDoc.id, allianceDoc.id],
+  });
+  const authDomainId = domain.domain.id;
 
   const conceptA = await createConceptViaApi(baseUrl, {
     name: "Zetaflow Engine",

@@ -109,11 +109,12 @@ async function setupAuthorizedHarness(prefix: string): Promise<ToolHarness> {
   const openConceptId = openCreated.concept.id;
   const privateConceptId = privateCreated.concept.id;
 
-  // 开放域接管开放概念（自定义域接管默认兜底态概念时移除默认域归属），同事务重算授权投影
+  // 开放域接管开放概念与对应源文档（P0-2：概念与证据来源文档均须通过授权门），同事务重算投影
   const domainRes = await jsonRequest(app, "POST", "/api/domains", {
     name: "开放域",
     ai_accessible: true,
     linked_concept_ids: [openConceptId],
+    linked_doc_ids: [doc.document.id],
   });
   expect(domainRes.status).toBe(200);
   expect(services.store.getConceptById(openConceptId)?.ai_accessible_all).toBe(1);

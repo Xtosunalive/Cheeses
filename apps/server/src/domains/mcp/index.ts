@@ -32,6 +32,8 @@ export interface McpServiceDeps {
   /** 库根 realpath（realpath 沙箱边界 + stdio 配置 CHEESES_LIBRARY_DIR 载荷）。 */
   readonly libraryRealDir: string;
   readonly localSecurity: LocalSecurityManager;
+  /** 可选读前保鲜/令牌复核钩子（stdio 长连接保鲜与撤权用）。 */
+  readonly beforeRead?: () => void;
 }
 
 export class McpService {
@@ -48,6 +50,7 @@ export class McpService {
       store: deps.store,
       libraryRealDir: deps.libraryRealDir,
       resolveRetentionDays,
+      beforeRead: deps.beforeRead,
     });
     this.answerability = new McpAnswerabilityService({
       gate: this.gate,

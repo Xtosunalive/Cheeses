@@ -28,7 +28,7 @@ import { requireLocalOwner } from "./middleware/auth.js";
 /** 本机回环白名单（boot 层已硬锁监听回环；Host 防护核心是回环主机名，端口后缀任意合法值）。 */
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
-/** Host 语义：回环主机名本体或回环主机名 + 任意端口（"127.0.0.1:3100"/"localhost:8080"）。 */
+/** Host 语义：回环主机名本体或回环主机名 + 纯数字端口（"127.0.0.1:3100"/"localhost:8080"）。 */
 function isLoopbackHost(host: string): boolean {
   const normalized = host.trim().toLowerCase();
   if (LOOPBACK_HOSTS.has(normalized)) {
@@ -38,7 +38,9 @@ function isLoopbackHost(host: string): boolean {
   if (colon <= 0) {
     return false;
   }
-  return LOOPBACK_HOSTS.has(normalized.slice(0, colon));
+  const hostPart = normalized.slice(0, colon);
+  const portPart = normalized.slice(colon + 1);
+  return LOOPBACK_HOSTS.has(hostPart) && /^\d+$/.test(portPart);
 }
 
 function isLoopbackOrigin(origin: string): boolean {
@@ -77,15 +79,25 @@ function assertMcpGatewayPassed(c: Context<AppEnv>, mcp: McpService): void {
       "MCP_UNAUTHORIZED",
       "本机访问令牌缺失或无效，请求已被严拒不降级。",
       {
-        remediation: "请在本机设置页「模型与 MCP」复制最新 Bearer 令牌后重试。",
+        remediation: "请在本机设置页「MCP」复制最新 Bearer 令牌后重试。",
       },
     );
   }
   c.set("auth", AI_CONSUMER_AUTH_CONTEXT);
 }
 
-/** 管理端点身份闸前置段：无 Bearer 头放行（环回 Web 工作台）；持有效 Bearer 一律 403。 */
+/** 管理端点来源+身份闸：强拦非法 Origin/Host（防跨站 CSRF 重置令牌）；无 Bearer 放行、持有效 Bearer 403。 */
 function assertManagementCallerAllowed(c: Context<AppEnv>, mcp: McpService): void {
+  const host = c.req.header("Host");
+  const origin = c.req.header("Origin");
+  const hostIllegal = host !== undefined && host !== "" && !isLoopbackHost(host);
+  const originIllegal = origin !== undefined && !isLoopbackOrigin(origin);
+  if (hostIllegal || originIllegal) {
+    mcp.auditGatewayBlock("origin");
+    throw new CheesesError(403, "PATH_FORBIDDEN", "请求来源不在本机回环白名单内，已被拦截。", {
+      remediation: "请从本机回环地址（127.0.0.1/localhost/[::1]）访问本机管理接口。",
+    });
+  }
   const authorization = c.req.header("authorization");
   if (authorization === undefined || authorization === "") {
     return;
@@ -97,7 +109,7 @@ function assertManagementCallerAllowed(c: Context<AppEnv>, mcp: McpService): voi
       "MCP_UNAUTHORIZED",
       "本机访问令牌缺失或无效，请求已被严拒不降级。",
       {
-        remediation: "请在本机设置页「模型与 MCP」复制最新 Bearer 令牌后重试。",
+        remediation: "请在本机设置页「MCP」复制最新 Bearer 令牌后重试。",
       },
     );
   }

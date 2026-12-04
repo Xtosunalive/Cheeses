@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import {
   API_PATHS,
+  ApiErrorEnvelopeSchema,
   CheckAnswerableResponseSchema,
   type McpConnectionInfoResponse,
   McpConnectionInfoResponseSchema,
@@ -275,6 +276,32 @@ describe("MCP 管理端点（仅 LocalOwner，契约 07 §2.2 / AC-R10-01）", (
     });
     expect(fresh.status).not.toBe(401);
     expect(fresh.status).not.toBe(403);
+    harness.close();
+  });
+
+  it("P1-1/P1-2 回归：管理端点拦截非法 Origin/Host（防跨站 CSRF 重置令牌），非法端口拒绝且引导为「MCP」", async () => {
+    const harness = setupGatewayHarness("cheeses-mcp-csrf-");
+    const tokenBefore = harness.token();
+    const csrfRotate = await requestWithHeaders(harness.app, "POST", API_PATHS.MCP_TOKEN_ROTATE, {
+      Origin: "https://evil.example",
+    });
+    expect(csrfRotate.status).toBe(403);
+    expect(ApiErrorEnvelopeSchema.parse(csrfRotate.json).error.code).toBe("PATH_FORBIDDEN");
+    expect(harness.token()).toBe(tokenBefore);
+
+    const badPortHost = await requestWithHeaders(harness.app, "POST", API_PATHS.MCP_HTTP_ENDPOINT, {
+      Host: "127.0.0.1:evil",
+      authorization: `Bearer ${tokenBefore}`,
+    });
+    expect(badPortHost.status).toBe(403);
+
+    const unauth = await requestWithHeaders(harness.app, "POST", API_PATHS.MCP_HTTP_ENDPOINT, {
+      Host: "127.0.0.1",
+    });
+    expect(unauth.status).toBe(401);
+    const remediation = ApiErrorEnvelopeSchema.parse(unauth.json).error.remediation ?? "";
+    expect(remediation).toContain("「MCP」");
+    expect(remediation).not.toContain("模型与 MCP");
     harness.close();
   });
 });

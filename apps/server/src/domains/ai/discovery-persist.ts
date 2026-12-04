@@ -210,7 +210,17 @@ export function gateAndStoreClusters(
   });
   const existing = deps.store.listSynonymClusters();
   let added = 0;
-  for (const candidate of clusters) {
+  for (const rawCandidate of clusters) {
+    const candidate =
+      ctx.restoreMap.length > 0
+        ? {
+            primary_name: deps.piiGuard.restore(rawCandidate.primary_name, ctx.restoreMap),
+            member_names: rawCandidate.member_names.map((member) =>
+              deps.piiGuard.restore(member, ctx.restoreMap),
+            ),
+            rationale: deps.piiGuard.restore(rawCandidate.rationale, ctx.restoreMap),
+          }
+        : rawCandidate;
     const gate = gateClusterCandidate({ candidate, nameIndex });
     if (!gate.ok) {
       continue;
@@ -238,7 +248,7 @@ export function gateAndStoreClusters(
       target_mode: gate.value.target_mode,
       primary_key: gate.value.primary_key,
       member_pending_keys: gate.value.member_pending_keys,
-      rationale: deps.piiGuard.restore(candidate.rationale, ctx.restoreMap),
+      rationale: candidate.rationale,
       created_at: new Date().toISOString(),
     });
     existing.push({

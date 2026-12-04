@@ -41,6 +41,7 @@ function makeRuntimeDocument(
   relativePath: string,
   markdown: string,
   status: "synced" | "drifted" = "synced",
+  options?: { readonly aiAccessibleAll?: 0 | 1; readonly excludedByBlacklist?: boolean },
 ): RuntimeDocument {
   const now = new Date().toISOString();
   return {
@@ -53,12 +54,13 @@ function makeRuntimeDocument(
       status,
       source_root: "default",
       mount_status: "mounted",
-      excluded_by_blacklist: false,
+      excluded_by_blacklist: options?.excludedByBlacklist ?? false,
       ingested_at: now,
       acknowledged_at: now,
     },
     content_markdown: markdown,
     wikilinks: [],
+    ai_accessible_all: options?.aiAccessibleAll ?? 1,
   };
 }
 
@@ -359,6 +361,72 @@ describe("MCP 读侧门禁谓词与先滤再计数（契约 06 §5.4，AC-R10-03
       ctx.store.close();
       ctx.cleanup();
     }
+  });
+
+  it("P0-2 回归：已授权概念引用未授权域文档或拉黑文档时，get_source_excerpt 必须返 NOT_FOUND + blocked", async () => {
+    const ctx = makeVault();
+    await ctx.store.rebuildFromDisk();
+    fs.mkdirSync(path.join(ctx.realDir, "notes"), { recursive: true });
+    fs.writeFileSync(path.join(ctx.realDir, "notes/private.md"), "私有秘密第一行\n", "utf8");
+    fs.writeFileSync(path.join(ctx.realDir, "notes/blacklisted.md"), "拉黑机密第一行\n", "utf8");
+    ctx.store.setRuntimeDocument(
+      makeRuntimeDocument("doc-priv", "notes/private.md", "私有秘密第一行\n", "synced", {
+        aiAccessibleAll: 0,
+      }),
+    );
+    ctx.store.setRuntimeDocument(
+      makeRuntimeDocument("doc-black", "notes/blacklisted.md", "拉黑机密第一行\n", "synced", {
+        aiAccessibleAll: 1,
+        excludedByBlacklist: true,
+      }),
+    );
+    ctx.store.setRuntimeConcept(
+      makeRuntimeConcept({
+        id: "c-auth-cross",
+        name: "开放概念跨引用",
+        aiAccessibleAll: 1,
+        evidence: [
+          {
+            document_id: "doc-priv",
+            relative_path: "notes/private.md",
+            content_hash: "sha256:doc-priv",
+            locator: "L1",
+            excerpt: "私有秘密第一行",
+          },
+          {
+            document_id: "doc-black",
+            relative_path: "notes/blacklisted.md",
+            content_hash: "sha256:doc-black",
+            locator: "L1",
+            excerpt: "拉黑机密第一行",
+          },
+        ],
+      }),
+    );
+    const privRes = await ctx.gate.getSourceExcerpt(STDIO_IDENTITY, {
+      concept_id: "c-auth-cross",
+      document_id: "doc-priv",
+      locator: "L1",
+    });
+    const blackRes = await ctx.gate.getSourceExcerpt(STDIO_IDENTITY, {
+      concept_id: "c-auth-cross",
+      document_id: "doc-black",
+      locator: "L1",
+    });
+    const expectedNotFound = JSON.stringify({
+      status: "NOT_FOUND",
+      message: MCP_TOOL_NOT_FOUND_MESSAGE,
+    });
+    expect(JSON.stringify(privRes)).toBe(expectedNotFound);
+    expect(JSON.stringify(blackRes)).toBe(expectedNotFound);
+    const blockedLogs = ctx.store
+      .listRecentAuditLogs(50)
+      .filter((log) => log.operation === "get_source_excerpt" && log.status === "blocked");
+    expect(blockedLogs).toHaveLength(2);
+    expect(JSON.stringify(blockedLogs)).not.toContain("私有秘密第一行");
+    expect(JSON.stringify(blockedLogs)).not.toContain("拉黑机密第一行");
+    ctx.store.close();
+    ctx.cleanup();
   });
 
   it("每次工具调用落审计：ok/blocked 分类、ref_ids 仅 ID、绝不写正文", async () => {

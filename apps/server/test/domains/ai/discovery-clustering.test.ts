@@ -101,24 +101,37 @@ function makeCaller(contents: readonly string[]): {
 async function buildDeps(input: {
   readonly ontology?: OntologyFile;
   readonly certified?: readonly Concept[];
+  readonly unauthorizedCertified?: readonly Concept[];
   readonly callLlm: DiscoveryLlmCaller;
   readonly documentCount?: number;
   readonly runId?: string;
   readonly pendings?: readonly PendingConcept[];
+  readonly piiMode?: "redact_and_restore" | "skip_document";
+  readonly piiCustomName?: string;
+  readonly slotEnabled?: boolean;
 }): Promise<CrossDocClusteringDeps> {
   const vault = createTempVault();
   const { services } = createApp({ libraryRealDir: vault, watcherEnabled: false });
   const runId = input.runId ?? "run-test-1";
-  for (const pending of input.pendings ?? [
-    pendingFixture("JWT", runId),
-    pendingFixture("JSON Web Token", runId),
-  ]) {
-    services.store.upsertPendingConcept(pending);
-  }
+  const now = new Date().toISOString();
+  // 种入已授权来源文档 doc-0001 与未授权来源文档 doc-private（与运行态投影口径一致）
+  const authDomainId = "d-auth-0001";
   const ontology = services.store.getOntology();
   const prefs = ontology.ai_preferences;
   const effectiveOntology: OntologyFile = input.ontology ?? {
     ...ontology,
+    domains: [
+      ...ontology.domains,
+      {
+        id: authDomainId,
+        name: "工程笔记",
+        color: "sky",
+        ai_accessible: true,
+        match_tags: [],
+        linked_doc_ids: ["doc-0001"],
+        linked_dir_prefixes: [],
+      },
+    ],
     ai_preferences: {
       enable_synonym_clustering: true,
       enable_relation_candidates: prefs?.enable_relation_candidates ?? true,
@@ -126,6 +139,79 @@ async function buildDeps(input: {
       wiki_prompt_prefix: prefs?.wiki_prompt_prefix ?? "",
     },
   };
+  services.store.setOntology(effectiveOntology);
+  services.store.setRuntimeDocument({
+    document: {
+      id: "doc-0001",
+      relative_path: "notes/a.md",
+      title: "a",
+      content_hash: "hash-a",
+      acknowledged_hash: "hash-a",
+      status: "synced",
+      source_root: "default",
+      mount_status: "mounted",
+      excluded_by_blacklist: false,
+      ingested_at: now,
+      acknowledged_at: now,
+    },
+    content_markdown: "授权正文",
+    wikilinks: [],
+  });
+  services.store.setRuntimeDocument({
+    document: {
+      id: "doc-private",
+      relative_path: "notes/private.md",
+      title: "private",
+      content_hash: "hash-priv",
+      acknowledged_hash: "hash-priv",
+      status: "synced",
+      source_root: "default",
+      mount_status: "mounted",
+      excluded_by_blacklist: false,
+      ingested_at: now,
+      acknowledged_at: now,
+    },
+    content_markdown: "私有正文",
+    wikilinks: [],
+  });
+  for (const cert of input.certified ?? []) {
+    const authCert: Concept = { ...cert, domain_ids: [authDomainId] };
+    services.store.setRuntimeConcept({
+      concept: authCert,
+      file_sha256: "sha256:cert",
+      free_body_markdown: "",
+      has_key_points_heading: true,
+    });
+  }
+  for (const priv of input.unauthorizedCertified ?? []) {
+    services.store.setRuntimeConcept({
+      concept: priv,
+      file_sha256: "sha256:priv",
+      free_body_markdown: "",
+      has_key_points_heading: true,
+    });
+  }
+  if (input.piiMode || input.piiCustomName) {
+    services.localSecurity.updatePiiSettings({
+      enabled_for_cloud: true,
+      mode: input.piiMode ?? "redact_and_restore",
+    });
+    if (input.piiCustomName) {
+      services.localSecurity.createPiiItem({
+        name: "真实姓名",
+        match_type: "exact",
+        pattern: input.piiCustomName,
+        placeholder: "[REDACTED_NAME]",
+      });
+    }
+  }
+  for (const pending of input.pendings ?? [
+    pendingFixture("JWT", runId),
+    pendingFixture("JSON Web Token", runId),
+  ]) {
+    services.store.upsertPendingConcept(pending);
+  }
+  const allCertified = [...(input.certified ?? []), ...(input.unauthorizedCertified ?? [])];
   return {
     slot: {
       task: "clustering",
@@ -133,11 +219,11 @@ async function buildDeps(input: {
       model: "mock-model",
       api_key_var: "CHEESES_TEST_FAKE_KEY",
       api_key_configured: true,
-      enabled: true,
+      enabled: input.slotEnabled ?? true,
     },
     apiKey: "k",
     ontology: effectiveOntology,
-    certified: input.certified ?? [],
+    certified: allCertified,
     runId,
     documentCount: input.documentCount ?? 2,
     callLlm: input.callLlm,
@@ -244,5 +330,102 @@ describe("runCrossDocSynonymClustering（阶段 2 跨篇同义归并）", () => 
     expect(userMessage).toContain("【跨篇同义归并候选清单】");
     expect(userMessage).toContain("- JWT");
     expect(userMessage).toContain("[已确认]");
+  });
+
+  it("P0-1 回归：未授权私有域已确认概念与未授权来源文档的 pending 候选严禁发往云端", async () => {
+    const privateCert = certifiedFixture("c-priv-0001", "私密薪资账本");
+    const privatePending: PendingConcept = {
+      ...pendingFixture("内部密级代号", "run-test-1"),
+      draft_summary: "绝不能发往云端的私有摘要",
+      evidence: [
+        {
+          document_id: "doc-private",
+          relative_path: "notes/private.md",
+          content_hash: "hash-priv",
+          locator: "L1",
+          excerpt: "私有正文",
+        },
+      ],
+    };
+    const { caller, lastMessages } = makeCaller([JSON.stringify({ clusters: [] })]);
+    const deps = await buildDeps({
+      unauthorizedCertified: [privateCert],
+      pendings: [
+        pendingFixture("JWT", "run-test-1"),
+        pendingFixture("JSON Web Token", "run-test-1"),
+        privatePending,
+      ],
+      callLlm: caller,
+    });
+    await runCrossDocSynonymClustering(deps);
+    const userMessage = lastMessages().find((m) => m.role === "user")?.content ?? "";
+    expect(userMessage).toContain("JWT");
+    expect(userMessage).not.toContain("私密薪资账本");
+    expect(userMessage).not.toContain("内部密级代号");
+    expect(userMessage).not.toContain("绝不能发往云端的私有摘要");
+  });
+
+  it("P0-1 回归：PiiGuard redact_and_restore 出域脱敏占位符，回包内存还原且 0 占位符落库", async () => {
+    const { caller, lastMessages } = makeCaller([
+      JSON.stringify({
+        clusters: [
+          {
+            primary_name: "[REDACTED_NAME]架构笔记",
+            member_names: ["[REDACTED_NAME]系统设计"],
+            rationale: "均为 [REDACTED_NAME] 的同一主题。",
+          },
+        ],
+      }),
+    ]);
+    const deps = await buildDeps({
+      pendings: [
+        pendingFixture("张三架构笔记", "run-test-1"),
+        pendingFixture("张三系统设计", "run-test-1"),
+      ],
+      piiMode: "redact_and_restore",
+      piiCustomName: "张三",
+      callLlm: caller,
+    });
+    const added = await runCrossDocSynonymClustering(deps);
+    expect(added).toBe(1);
+    const outbound = lastMessages().find((m) => m.role === "user")?.content ?? "";
+    expect(outbound).not.toContain("张三");
+    expect(outbound).toContain("[REDACTED_NAME]");
+    const clusters = deps.persistDeps.store.listSynonymClusters();
+    expect(clusters).toHaveLength(1);
+    expect(clusters[0]?.rationale).toContain("张三");
+    expect(clusters[0]?.rationale).not.toContain("[REDACTED_NAME]");
+    const piiAudits = deps.persistDeps.store
+      .listRecentAuditLogs(10)
+      .filter((row) => row.category === "pii_event");
+    expect(piiAudits.some((row) => row.status === "ok")).toBe(true);
+  });
+
+  it("P0-1 回归：PiiGuard skip_document 命中敏感项时 0 次模型调用并记 skipped 审计", async () => {
+    const { caller, callCount } = makeCaller([JSON.stringify({ clusters: [] })]);
+    const deps = await buildDeps({
+      pendings: [
+        pendingFixture("张三架构笔记", "run-test-1"),
+        pendingFixture("张三系统设计", "run-test-1"),
+      ],
+      piiMode: "skip_document",
+      piiCustomName: "张三",
+      callLlm: caller,
+    });
+    const added = await runCrossDocSynonymClustering(deps);
+    expect(added).toBe(0);
+    expect(callCount()).toBe(0);
+    const piiAudits = deps.persistDeps.store
+      .listRecentAuditLogs(10)
+      .filter((row) => row.category === "pii_event");
+    expect(piiAudits.some((row) => row.status === "skipped")).toBe(true);
+  });
+
+  it("P0-1 回归：独立 clustering 槽位未启用（slot.enabled=false）→ 0 次调用", async () => {
+    const { caller, callCount } = makeCaller([JSON.stringify({ clusters: [] })]);
+    const deps = await buildDeps({ callLlm: caller, slotEnabled: false });
+    const added = await runCrossDocSynonymClustering(deps);
+    expect(added).toBe(0);
+    expect(callCount()).toBe(0);
   });
 });

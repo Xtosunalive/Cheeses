@@ -41,6 +41,15 @@ const AI_OPERATION_LABELS: Record<string, string> = {
   discovery: "语义发现",
   clustering: "同义归并",
   wiki: "综述起草",
+  check_readiness: "MCP 连接探测",
+  check_answerable: "MCP 可答性预检",
+  search_concepts: "MCP 概念搜索",
+  get_concept: "MCP 概念详情",
+  get_concept_relations: "MCP 概念关系",
+  get_concept_evidence: "MCP 出处证据",
+  get_source_excerpt: "MCP 原文片段",
+  http_gate_origin: "MCP 来源拦截",
+  http_gate_auth: "MCP 令牌拦截",
 };
 
 const CATEGORY_FILTER_OPTIONS: Array<{

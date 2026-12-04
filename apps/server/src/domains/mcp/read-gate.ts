@@ -11,6 +11,7 @@ import {
   type McpSearchConceptsOutput,
   SPEC_VERSION,
 } from "@cheeses/shared";
+import { isBlacklistedRelPath } from "../../core/ignore-paths.js";
 import type { ReadModelStore, RuntimeConcept, RuntimeRelation } from "../../core/read-model.js";
 import {
   MCP_NOT_FOUND_RESULT,
@@ -45,21 +46,26 @@ export interface McpReadGateDeps {
   readonly libraryRealDir: string;
   /** 审计保留天数解析（现读 `.cheeses/local-security.json`，绝不缓存）。 */
   readonly resolveRetentionDays: () => number;
+  /** 可选读前保鲜/令牌复核钩子（stdio 独立长连接用，确保跨进程撤权/删改/轮换立即生效）。 */
+  readonly beforeRead?: () => void;
 }
 
 export class McpReadGate {
   private readonly store: ReadModelStore;
   private readonly libraryRealDir: string;
   private readonly auditWriter: McpAuditWriter;
+  private readonly beforeRead?: () => void;
 
   constructor(deps: McpReadGateDeps) {
     this.store = deps.store;
     this.libraryRealDir = deps.libraryRealDir;
     this.auditWriter = new McpAuditWriter(deps.store, deps.resolveRetentionDays);
+    this.beforeRead = deps.beforeRead;
   }
 
   /** 授权概念内存镜像（先过滤：本函数是全部列表/计数类查询的唯一数据源）。 */
   listAuthorizedConcepts(): RuntimeConcept[] {
+    this.beforeRead?.();
     const authorized: RuntimeConcept[] = [];
     for (const record of this.store.conceptsById.values()) {
       if (passesReadGate(record)) {
@@ -71,6 +77,7 @@ export class McpReadGate {
 
   /** 按 ID 门禁判定：库内存在但未过谓词（未授权/pending/invalid）与真不存在同样返回 undefined。 */
   findAuthorizedConcept(conceptId: string): RuntimeConcept | undefined {
+    this.beforeRead?.();
     const record = this.store.getConceptById(conceptId);
     if (!record || !passesReadGate(record)) {
       return undefined;
@@ -80,6 +87,7 @@ export class McpReadGate {
 
   /** 开放知识域计数（`ontology.yaml#domains[]` 中 ai_accessible=true 的域）。 */
   countAuthorizedDomains(): number {
+    this.beforeRead?.();
     return this.store.getOntology().domains.filter((domain) => domain.ai_accessible).length;
   }
 
@@ -321,6 +329,14 @@ export class McpReadGate {
     if (!registered || registered.document.id !== documentId) {
       return { ok: false, reason: "证据相对路径与登记文档不一致（沙箱拒绝）" };
     }
+    const ignorePaths = this.store.getOntology().ignore_paths;
+    if (
+      registered.ai_accessible_all !== 1 ||
+      registered.document.excluded_by_blacklist ||
+      isBlacklistedRelPath(registered.document.relative_path, ignorePaths)
+    ) {
+      return { ok: false, reason: "证据来源文档未授权或已拉黑（数据门拒绝）" };
+    }
     return { ok: true, absolutePath: realFile };
   }
 
@@ -358,28 +374,16 @@ export class McpReadGate {
 
 // --- 模块级纯函数 ---
 
-/** 关系摘要投影（direction 以 concept_id 视角；对端概念名经门禁解析）。 */
-function toRelationSummary(
-  relation: RuntimeRelation,
-  conceptId: string,
-  gate: McpReadGate,
-): {
-  id: string;
-  relation_type: string;
-  direction: "outgoing" | "incoming";
-  peer_id: string;
-  peer_name: string;
-  rationale: string;
-} {
-  const outgoing = relation.source_id === conceptId;
+function toRelationSummary(relation: RuntimeRelation, conceptId: string, gate: McpReadGate) {
   const peerId = peerIdOf(relation, conceptId);
-  const peerRecord = gate.findAuthorizedConcept(peerId);
   return {
     id: relation.id,
     relation_type: relation.relation_type,
-    direction: outgoing ? "outgoing" : "incoming",
+    direction: (relation.source_id === conceptId ? "outgoing" : "incoming") as
+      | "outgoing"
+      | "incoming",
     peer_id: peerId,
-    peer_name: peerRecord?.concept.name ?? "",
+    peer_name: gate.findAuthorizedConcept(peerId)?.concept.name ?? "",
     rationale: relation.rationale,
   };
 }

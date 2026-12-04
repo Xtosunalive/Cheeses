@@ -15,10 +15,7 @@
  * - `CHEESES_EVAL_LIVE_API_KEY_VAR`：承载密钥的 env 变量名（默认
  *   `CHEESES_EVAL_LIVE_API_KEY`；脚本只读该变量的值放进 Authorization 头，
  *   绝不打印密钥）；
- * - `CHEESES_EVAL_LIVE_TIMEOUT_MS`（默认 30000）。
- *
- * 已知收口事项：`scripts/` 不在 knip root entry（root entry 仅 `tests/{e2e,eval}/**`），
- * knip 会报一条未使用文件提示——按 M10 分工约定不修改 knip.json，由总控收口处理。
+ * - `CHEESES_EVAL_LIVE_TIMEOUT_MS`（默认 60000；智谱 bigmodel.cn 自动关深度思考防超时）。
  */
 
 const SAMPLES: ReadonlyArray<{ readonly question: string; readonly expect: readonly string[] }> = [
@@ -76,9 +73,17 @@ function readConfig(): EvalLiveConfig | null {
     );
     process.exit(2);
   }
-  const timeoutRaw = Number(process.env.CHEESES_EVAL_LIVE_TIMEOUT_MS ?? "30000");
-  const timeoutMs = Number.isFinite(timeoutRaw) && timeoutRaw > 0 ? timeoutRaw : 30_000;
+  const timeoutRaw = Number(process.env.CHEESES_EVAL_LIVE_TIMEOUT_MS ?? "60000");
+  const timeoutMs = Number.isFinite(timeoutRaw) && timeoutRaw > 0 ? timeoutRaw : 60_000;
   return { baseUrl, model, apiKey, timeoutMs };
+}
+
+function isZhipuEndpoint(baseUrl: string): boolean {
+  try {
+    return /(^|\.)bigmodel\.cn$/i.test(new URL(baseUrl).hostname);
+  } catch {
+    return false;
+  }
 }
 
 /** 剥掉可能存在的 Markdown 围栏并解析模型回包 JSON（解析失败返回 null，计为全缺）。 */
@@ -108,6 +113,7 @@ async function askConcepts(config: EvalLiveConfig, question: string): Promise<st
     body: JSON.stringify({
       model: config.model,
       temperature: 0,
+      ...(isZhipuEndpoint(config.baseUrl) ? { thinking: { type: "disabled" } } : {}),
       messages: [
         {
           role: "system",

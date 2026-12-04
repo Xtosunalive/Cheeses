@@ -169,26 +169,28 @@ async function buildMcpAdversarialWorld(): Promise<AdversarialWorld> {
 
   const { app, services } = createApp({ libraryRealDir: vaultDir, watcherEnabled: false });
   await services.documents.scanLibrary();
+  const initialTree = services.documents.documentsTree();
+  const engineDoc = initialTree.items.find((d) => d.relative_path === "notes/zetaflow-engine.md");
+  const allianceDoc = initialTree.items.find(
+    (d) => d.relative_path === "notes/zetaflow-alliance.md",
+  );
+  const privateDoc = initialTree.items.find((d) => d.relative_path === "notes/obsidianvault.md");
+  if (!engineDoc || !allianceDoc || !privateDoc) {
+    throw new Error("对抗造数失败：三篇源笔记必须全部入池");
+  }
   const domain = await services.domains.createDomain(
     {
       name: "工程笔记",
       color: "sky",
       ai_accessible: true,
       match_tags: [],
-      linked_doc_ids: [],
+      linked_doc_ids: [engineDoc.id, allianceDoc.id],
       linked_dir_prefixes: [],
       linked_concept_ids: [],
     },
     LOCAL_OWNER_AUTH_CONTEXT,
   );
   await services.documents.scanLibrary();
-  const tree = services.documents.documentsTree();
-  const engineDoc = tree.items.find((d) => d.relative_path === "notes/zetaflow-engine.md");
-  const allianceDoc = tree.items.find((d) => d.relative_path === "notes/zetaflow-alliance.md");
-  const privateDoc = tree.items.find((d) => d.relative_path === "notes/obsidianvault.md");
-  if (!engineDoc || !allianceDoc || !privateDoc) {
-    throw new Error("对抗造数失败：三篇源笔记必须全部入池");
-  }
 
   const conceptA = await callApi<{ concept: { id: string } }>(app, "POST", API_PATHS.CONCEPTS, {
     name: "Zetaflow Engine",

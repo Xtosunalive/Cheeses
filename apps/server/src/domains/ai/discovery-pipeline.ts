@@ -228,19 +228,26 @@ export class DiscoveryPipeline {
       throw err;
     }
 
-    // 5. 阶段 2（跨篇同义归并，契约 01 R9 阶段 2）：≥2 篇文档产出候选时对累积 pending
-    //    做一次跨篇归并；阶段内部兜底失败仅记审计返回 0，绝不致整跑失败。
-    totals.clustersAdded += await runCrossDocSynonymClustering({
-      slot,
-      apiKey,
-      ontology,
-      certified,
-      runId,
-      documentCount: plans.length,
-      callLlm: this.clusteringLlm,
-      auditor: this.auditor,
-      persistDeps: { store: this.store, piiGuard: this.piiGuard, runId },
-    });
+    // 5. 阶段 2（跨篇同义归并，契约 01 R9 阶段 2 / ADR-058）：按独立 clustering 槽位解析
+    //    （页面指定模型 → 统一默认模型 → .env CLUSTERING，纯 .env 留空不回落）；内部强制
+    //    知识域授权硬门与 PiiGuard 双模式，失败仅记审计返回 0，绝不致整跑失败。
+    const clustering = resolveEffectiveModelConfig(
+      "clustering",
+      this.security?.getAiModelsConfig(),
+    );
+    if (clustering.slot.enabled) {
+      totals.clustersAdded += await runCrossDocSynonymClustering({
+        slot: clustering.slot,
+        apiKey: clustering.apiKey,
+        ontology,
+        certified,
+        runId,
+        documentCount: plans.length,
+        callLlm: this.clusteringLlm,
+        auditor: this.auditor,
+        persistDeps: { store: this.store, piiGuard: this.piiGuard, runId },
+      });
+    }
 
     const status: "completed" | "failed" | "skipped_pii" =
       totals.processed === 0 && totals.piiSkipped > 0

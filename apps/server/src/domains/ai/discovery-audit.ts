@@ -1,3 +1,4 @@
+import type { AiModelSlot } from "@cheeses/shared";
 import type { ReadModelStore } from "../../core/read-model.js";
 import type { DiscoveryLlmCaller } from "./discovery-llm-call.js";
 import type { ChunkCallUnit } from "./discovery-run-types.js";
@@ -13,11 +14,12 @@ export interface DiscoveryRunAuditor {
     status: "ok" | "error",
   ): void;
   appendPiiAudit(status: "ok" | "skipped", documentId: string, detailSummary: string): void;
-  /** 跨篇同义归并阶段审计（operation=clustering；result 为 null 时走配置脱敏视图）。 */
+  /** 跨篇同义归并阶段审计（operation=clustering；result 为 null 时用实际生效槽位脱敏视图）。 */
   appendClusteringAudit(
     result: Awaited<ReturnType<DiscoveryLlmCaller>> | null,
     status: "ok" | "error",
     detailSummary: string,
+    slot?: AiModelSlot,
   ): void;
 }
 
@@ -110,8 +112,9 @@ export class DiscoveryRunAuditLog implements DiscoveryRunAuditor {
     result: Awaited<ReturnType<DiscoveryLlmCaller>> | null,
     status: "ok" | "error",
     detailSummary: string,
+    effectiveSlot?: AiModelSlot,
   ): void {
-    const slot = resolveAiModelSlotFromTask("clustering");
+    const slot = effectiveSlot ?? resolveAiModelSlotFromTask("clustering");
     this.store.appendAiAuditLog(
       {
         category: "llm_call",

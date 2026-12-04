@@ -5,6 +5,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { createTempVault } from "../../../../../vitest.setup.js";
+import { createDefaultOntologyFile } from "../../../src/core/loader-truth.js";
+import { serializeYamlFile } from "../../../src/core/loader-yaml.js";
+import { LocalSecurityManager } from "../../../src/core/local-security.js";
 
 /**
  * M10 stdio 独立入口真机冒烟（契约 07 §2.3 / AC-R10-01 / 复核切片 C P1-2 回归）：
@@ -183,5 +186,141 @@ describe("mcp-stdio 独立入口真机冒烟（P1-2 回归 + fail-closed）", ()
     expect(
       fs.readFileSync(path.join(vault.realDir, ".cheeses/local-security.json"), "utf8"),
     ).toMatch(/"mcp_bearer_token"/);
+  }, 60_000);
+
+  it("P0-3 回归：stdio 启动零真身写入，且同一长连接内撤回域授权与轮换令牌立即生效", async () => {
+    const vault = createTempVault("cheeses-stdio-live-sync-");
+    const authDomainId = "d0000002-0000-4000-8000-000000000002";
+    const conceptId = "c0000002-0000-4000-8000-000000000002";
+    const writeOntology = (aiAccessible: boolean) => {
+      const base = createDefaultOntologyFile();
+      fs.mkdirSync(path.join(vault.realDir, "ontology"), { recursive: true });
+      fs.writeFileSync(
+        path.join(vault.realDir, "ontology/ontology.yaml"),
+        serializeYamlFile({
+          ...base,
+          domains: [
+            ...base.domains,
+            {
+              id: authDomainId,
+              name: "开放工程域",
+              color: "sky",
+              ai_accessible: aiAccessible,
+              match_tags: [],
+              linked_doc_ids: [],
+              linked_dir_prefixes: [],
+            },
+          ],
+        }),
+        "utf8",
+      );
+    };
+    writeOntology(true);
+    fs.mkdirSync(path.join(vault.realDir, "concepts"), { recursive: true });
+    fs.writeFileSync(
+      path.join(vault.realDir, "concepts/live-concept.md"),
+      [
+        "---",
+        'spec_version: "1.0"',
+        `id: "${conceptId}"`,
+        "domain_ids:",
+        `  - "${authDomainId}"`,
+        'name: "实时同步概念"',
+        "aliases: []",
+        'summary: "用于验证 stdio 跨进程实时撤权。"',
+        "tags: []",
+        'certification: "certified"',
+        "ontology_version: 1",
+        "properties: {}",
+        "evidence: []",
+        "---",
+        "",
+        "# 实时同步概念",
+        "",
+        "## 要点",
+        "- 要点一",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    const security = new LocalSecurityManager(vault.realDir);
+    const initialToken = security.getSecurityFile().mcp_bearer_token;
+
+    const handle = spawnStdio(vault.realDir, {
+      CHEESES_LIBRARY_DIR: vault.realDir,
+      CHEESES_MCP_BEARER_TOKEN: initialToken,
+    });
+    try {
+      handle.child.stdin?.write(
+        `${JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-11-25",
+            capabilities: {},
+            clientInfo: { name: "vitest-stdio-live", version: "0.0.0" },
+          },
+        })}\n`,
+      );
+      handle.child.stdin?.write(
+        `${JSON.stringify({
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tools/call",
+          params: { name: "check_readiness", arguments: {} },
+        })}\n`,
+      );
+      await waitForStdoutLines(handle, 2);
+      // 1) 物理零真身写：stdio 绝不得创建或改写 ontology/sources.yaml
+      expect(fs.existsSync(path.join(vault.realDir, "ontology/sources.yaml"))).toBe(false);
+      const firstLines = handle.stdoutText.split("\n").filter((l) => l.trim().length > 0);
+      const firstReady = JSON.parse(
+        (JSON.parse(firstLines[1]!) as { result: { content: Array<{ text: string }> } }).result
+          .content[0]!.text,
+      ) as { authorized_concepts_count: number };
+      expect(firstReady.authorized_concepts_count).toBe(1);
+
+      // 2) 外部撤回域授权：同一长连接下一次 tools/call 必须立即归零（零陈旧脏读）
+      await new Promise((r) => setTimeout(r, 30));
+      writeOntology(false);
+      handle.child.stdin?.write(
+        `${JSON.stringify({
+          jsonrpc: "2.0",
+          id: 3,
+          method: "tools/call",
+          params: { name: "check_readiness", arguments: {} },
+        })}\n`,
+      );
+      await waitForStdoutLines(handle, 3);
+      const secondLines = handle.stdoutText.split("\n").filter((l) => l.trim().length > 0);
+      const secondReady = JSON.parse(
+        (JSON.parse(secondLines[2]!) as { result: { content: Array<{ text: string }> } }).result
+          .content[0]!.text,
+      ) as { authorized_concepts_count: number };
+      expect(secondReady.authorized_concepts_count).toBe(0);
+
+      // 3) 外部重置令牌：同一长连接下一次 tools/call 必须立即拒绝
+      await new Promise((r) => setTimeout(r, 30));
+      security.rotateToken();
+      handle.child.stdin?.write(
+        `${JSON.stringify({
+          jsonrpc: "2.0",
+          id: 4,
+          method: "tools/call",
+          params: { name: "check_readiness", arguments: {} },
+        })}\n`,
+      );
+      await waitForStdoutLines(handle, 4);
+      const thirdLines = handle.stdoutText.split("\n").filter((l) => l.trim().length > 0);
+      const thirdFrame = JSON.parse(thirdLines[3]!) as {
+        result?: { isError?: boolean };
+        error?: unknown;
+      };
+      expect(thirdFrame.error !== undefined || thirdFrame.result?.isError === true).toBe(true);
+    } finally {
+      handle.child.stdin?.end();
+      await killChild(handle);
+    }
   }, 60_000);
 });

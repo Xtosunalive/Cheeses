@@ -192,3 +192,36 @@ export async function runRebuildFromDisk(
     };
   }
 }
+
+/**
+ * 纯只读磁盘快照装载（供独立只读进程如 `mcp-stdio.ts` 使用，零真身写、零 SQLite 整表重写）：
+ * 直接从 YAML/Markdown 真身与源笔记刷新内存镜像（含 `ai_accessible_all` 与实时 `drifted`），
+ * 绝不改写 `sources.yaml / relations.yaml`，绝不与主 Web 服务争抢 `clearAndMirror` 写锁。
+ */
+export function loadReadOnlySnapshotIntoHost(host: RebuildStoreHost): {
+  load_error: string | null;
+} {
+  try {
+    const snapshot = loadDiskTruthSnapshot(host.libraryRealDir);
+    host.documentsById.clear();
+    host.conceptsById.clear();
+    host.relationsById.clear();
+    host.meta.loadError = null;
+    host.setSnapshotState(snapshot.ontology, snapshot.decisions);
+    host.meta.currentOntologyVersion = snapshot.maxVersion;
+    for (const rec of snapshot.concepts) {
+      host.conceptsById.set(rec.concept.id, host.enrichConcept(rec));
+    }
+    for (const runtimeDoc of snapshot.documents) {
+      host.documentsById.set(runtimeDoc.document.id, host.enrichDocument(runtimeDoc));
+    }
+    for (const rel of snapshot.activeRelations) {
+      host.relationsById.set(rel.id, rel);
+    }
+    return { load_error: null };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    host.meta.loadError = message;
+    return { load_error: message };
+  }
+}
