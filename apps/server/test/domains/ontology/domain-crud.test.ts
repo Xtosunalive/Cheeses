@@ -173,14 +173,13 @@ describe("DomainService 域 CRUD 全链（VAL-07 + 同事务投影重算 + ADR-0
       )
     ).domain;
     const concept = await createConcept(app, { name: "孤儿概念", tags: [] });
-    // 挂入临时域（概念默认已挂默认域，多对多语义为并入）
+    // 挂入临时域：从仅含兜底默认域自动迁移为 [domain.id]，删除该域后孤儿概念回挂默认域
     await services.domains.updateDomain(
       domain.id,
       { linked_concept_ids: [concept.concept.id] },
       LOCAL_OWNER,
     );
     expect(services.store.getConceptById(concept.concept.id)?.concept.domain_ids).toEqual([
-      DEFAULT_DOMAIN_ID,
       domain.id,
     ]);
 
@@ -222,43 +221,68 @@ describe("DomainService 域 CRUD 全链（VAL-07 + 同事务投影重算 + ADR-0
 
     const domain = (
       await services.domains.createDomain(
-        parseCreateInput({ name: "挂载域", match_tags: [], linked_concept_ids: [] }),
+        parseCreateInput({
+          name: "挂载域",
+          ai_accessible: true,
+          match_tags: [],
+          linked_concept_ids: [],
+        }),
+        LOCAL_OWNER,
+      )
+    ).domain;
+    const domainB = (
+      await services.domains.createDomain(
+        parseCreateInput({
+          name: "第二自定义域",
+          ai_accessible: true,
+          match_tags: [],
+          linked_concept_ids: [],
+        }),
         LOCAL_OWNER,
       )
     ).domain;
     const c1 = await createConcept(app, { name: "概念甲", tags: [] });
     const c2 = await createConcept(app, { name: "概念乙", tags: [] });
 
-    // 挂入 c1、c2（概念默认已挂默认域，多对多并入）
+    // 挂入 c1、c2：脱离兜底默认域并进入已授权自定义域，ai_accessible_all 随之置 1
     await services.domains.updateDomain(
       domain.id,
       { linked_concept_ids: [c1.concept.id, c2.concept.id] },
       LOCAL_OWNER,
     );
+    expect(services.store.getConceptById(c1.concept.id)?.concept.domain_ids).toEqual([domain.id]);
+    expect(services.store.getConceptById(c1.concept.id)?.ai_accessible_all).toBe(1);
+    expect(services.store.getConceptById(c2.concept.id)?.concept.domain_ids).toEqual([domain.id]);
+
+    // 多自定义域并存：c1 再并入 domainB → 同时属于两个自定义域
+    await services.domains.updateDomain(
+      domainB.id,
+      { linked_concept_ids: [c1.concept.id] },
+      LOCAL_OWNER,
+    );
     expect(services.store.getConceptById(c1.concept.id)?.concept.domain_ids).toEqual([
-      DEFAULT_DOMAIN_ID,
       domain.id,
-    ]);
-    expect(services.store.getConceptById(c2.concept.id)?.concept.domain_ids).toEqual([
-      DEFAULT_DOMAIN_ID,
-      domain.id,
+      domainB.id,
     ]);
 
-    // 替换集收缩：仅保留 c1 → c2 移除并回挂默认域；再收缩为空 → c1 也移除
+    // 替换集收缩：domain 仅保留 c1 → c2 无剩余自定义域自动回挂默认域；domainB 保留 c1
     await services.domains.updateDomain(
       domain.id,
       { linked_concept_ids: [c1.concept.id] },
       LOCAL_OWNER,
     );
     expect(services.store.getConceptById(c1.concept.id)?.concept.domain_ids).toEqual([
-      DEFAULT_DOMAIN_ID,
       domain.id,
+      domainB.id,
     ]);
     expect(services.store.getConceptById(c2.concept.id)?.concept.domain_ids).toEqual([
       DEFAULT_DOMAIN_ID,
     ]);
 
+    // 从全部自定义域移出 → c1 回挂默认域
     await services.domains.updateDomain(domain.id, { linked_concept_ids: [] }, LOCAL_OWNER);
+    expect(services.store.getConceptById(c1.concept.id)?.concept.domain_ids).toEqual([domainB.id]);
+    await services.domains.updateDomain(domainB.id, { linked_concept_ids: [] }, LOCAL_OWNER);
     expect(services.store.getConceptById(c1.concept.id)?.concept.domain_ids).toEqual([
       DEFAULT_DOMAIN_ID,
     ]);

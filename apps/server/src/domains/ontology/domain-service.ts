@@ -29,17 +29,7 @@ import {
 import { extractSourceTags } from "../documents/index.js";
 import { resolveConceptAiAccessible, resolveDocumentDomains } from "./domain-resolution.js";
 
-/**
- * 生长型逻辑知识域 CRUD（ADR-049，契约 07 §2.1「1.0 新」，VAL-07）：
- * - 全部写动作走 `command.runExclusive(task, auth)` 串行队列（M8 起 LocalOwner 写门
- *   全链传通）：loadOntologyFile → VAL-07 校验 → 改 `domains[]` → 原子落盘
- *   `ontology/ontology.yaml` → `bumpAndPersistOntologyVersionUnlocked`（域变更 +1）→
- *   同事务重算文档/概念的域归属投影（经注册的 projection enricher）；
- * - `linked_concept_ids` 为**全量替换集**语义：列表内已确认概念并入本域，原属本域
- *   但不在列表的概念移除本域（清空回挂默认域），概念页经原子写落盘；
- * - 删除自定义域时孤儿概念经 `reassignOrphanConceptDomains` 自动回挂默认域；
- *   默认域不可删（409 `DEFAULT_DOMAIN_LOCKED`）。
- */
+/** 生长型逻辑知识域 CRUD（ADR-049 / VAL-07）：全写走 `command.runExclusive`，同事务重算投影。 */
 export class DomainService {
   private readonly store: ReadModelStore;
   private readonly command: CommandService;
@@ -249,11 +239,20 @@ export class DomainService {
         continue;
       }
       const remaining = record.concept.domain_ids.filter((id) => id !== domainId);
-      const nextDomainIds = wants
-        ? [...record.concept.domain_ids, domainId]
-        : remaining.length > 0
-          ? remaining
-          : [DEFAULT_DOMAIN_ID];
+      let nextDomainIds: string[];
+      if (wants) {
+        // 自定义域接管仅处于默认兜底态的概念时，移除兜底默认域（与文档域解析一致，
+        // 避免默认域 ai_accessible=false 拖死已授权自定义域，同时保留多自定义域多对多）
+        const base =
+          domainId !== DEFAULT_DOMAIN_ID &&
+          record.concept.domain_ids.length === 1 &&
+          record.concept.domain_ids[0] === DEFAULT_DOMAIN_ID
+            ? []
+            : record.concept.domain_ids;
+        nextDomainIds = [...base, domainId];
+      } else {
+        nextDomainIds = remaining.length > 0 ? remaining : [DEFAULT_DOMAIN_ID];
+      }
       await this.writeConceptDomainIdsUnlocked(record.concept.id, nextDomainIds, nextVersion);
     }
   }

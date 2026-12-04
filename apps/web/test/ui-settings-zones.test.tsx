@@ -257,4 +257,41 @@ describe("SPEC settings → 知识域 panel & detail page (ADR-049 / ADR-056)", 
       linked_dir_prefixes: [],
     });
   });
+
+  it("renders read-only fallback summary instead of an editable concept picker on the default zone", async () => {
+    vi.mocked(apiClient.listConcepts).mockResolvedValue({
+      items: [
+        {
+          id: "c-1",
+          domain_ids: [DEFAULT_DOMAIN.id],
+          name: "兜底概念甲",
+          aliases: [],
+          summary: "摘要",
+          key_points_preview: [],
+          tags: [],
+          certification: "certified",
+          format_status: "valid",
+          note_path: "concepts/c-1.md",
+          properties_count: 0,
+          relations_count: 0,
+          evidence_count: 0,
+        },
+      ],
+      counts: { all: 1, pending: 0, certified: 1, invalid: 0 },
+      tags: [],
+    });
+
+    render(
+      <QueryClientProvider client={createInteractiveQueryClient()}>
+        <AntApp>
+          <ToastApiBinding />
+          <ZoneDetailPage zoneId={DEFAULT_DOMAIN.id} onBack={vi.fn()} onOpenDocument={vi.fn()} />
+        </AntApp>
+      </QueryClientProvider>,
+    );
+
+    const readonlyBox = await screen.findByTestId("default-zone-concepts-readonly");
+    expect(readonlyBox.textContent).toContain("当前共 1 个");
+    expect(screen.queryByTestId("linked-concepts-select")).toBeNull();
+  });
 });

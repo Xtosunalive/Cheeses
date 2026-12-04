@@ -1,7 +1,7 @@
 import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { DOMAIN_COLOR_HEX } from "@/lib/antd-theme";
 import { DOMAIN_COLORS, type DocumentTreeNode, type DomainColor } from "@cheeses/shared";
-import { Card, Collapse, Input, Select, Spin, Typography, theme } from "antd";
+import { Card, Collapse, Input, Select, Spin, Tag, Typography, theme } from "antd";
 import { ZoneDocTreePicker } from "./ZoneDocTreePicker";
 
 export interface ZoneDraft {
@@ -15,9 +15,11 @@ export interface ZoneDraft {
 }
 
 export interface ZoneFormCardsProps {
+  isDefault: boolean;
   draft: ZoneDraft;
   onPatchDraft: (patch: Partial<ZoneDraft>) => void;
   conceptOptions: Array<{ value: string; label: string; searchText: string }>;
+  defaultFallbackConceptNames: readonly string[];
   conceptsLoading: boolean;
   tree: readonly DocumentTreeNode[];
   treeLoading: boolean;
@@ -28,9 +30,11 @@ export interface ZoneFormCardsProps {
 
 /** 知识域详情页表单分区（基本信息卡 + 关联知识范围卡），保持 `ZoneDetailPage.tsx` ≤ 400 行。 */
 export function ZoneFormCards({
+  isDefault,
   draft,
   onPatchDraft,
   conceptOptions,
+  defaultFallbackConceptNames,
   conceptsLoading,
   tree,
   treeLoading,
@@ -110,20 +114,60 @@ export function ZoneFormCards({
             />
           </div>
 
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             <Typography.Text strong>按概念直接归属</Typography.Text>
-            <Select
-              mode="multiple"
-              value={draft.conceptIds}
-              onChange={(values) => onPatchDraft({ conceptIds: values })}
-              placeholder="选择已确认概念"
-              style={{ width: "100%" }}
-              optionFilterProp="searchText"
-              aria-label="关联已确认概念"
-              options={conceptOptions}
-              loading={conceptsLoading}
-              data-testid="linked-concepts-select"
-            />
+            {isDefault ? (
+              <div
+                className="space-y-2 rounded-lg px-3 py-2.5"
+                style={{
+                  background: token.colorFillQuaternary,
+                  border: `1px solid ${token.colorBorderSecondary}`,
+                }}
+                data-testid="default-zone-concepts-readonly"
+              >
+                <Typography.Paragraph className="mb-0!" type="secondary">
+                  默认知识域自动兜底所有未归入其他自定义知识域的概念（当前共{" "}
+                  {defaultFallbackConceptNames.length}{" "}
+                  个）。如需按主题划分归属，请新建自定义知识域并在其中选择概念。
+                </Typography.Paragraph>
+                {defaultFallbackConceptNames.length > 0 ? (
+                  <Collapse
+                    size="small"
+                    ghost
+                    defaultActiveKey={[]}
+                    items={[
+                      {
+                        key: "fallback-concepts",
+                        label: `查看当前兜底概念（${defaultFallbackConceptNames.length}）`,
+                        children: (
+                          <div className="flex max-h-[160px] flex-wrap gap-1.5 overflow-y-auto pt-1">
+                            {defaultFallbackConceptNames.map((name) => (
+                              <Tag key={name} style={{ marginInlineEnd: 0 }}>
+                                {name}
+                              </Tag>
+                            ))}
+                          </div>
+                        ),
+                      },
+                    ]}
+                  />
+                ) : null}
+              </div>
+            ) : (
+              <Select
+                mode="multiple"
+                maxTagCount="responsive"
+                value={draft.conceptIds}
+                onChange={(values) => onPatchDraft({ conceptIds: values })}
+                placeholder="选择已确认概念"
+                style={{ width: "100%" }}
+                optionFilterProp="searchText"
+                aria-label="关联已确认概念"
+                options={conceptOptions}
+                loading={conceptsLoading}
+                data-testid="linked-concepts-select"
+              />
+            )}
           </div>
 
           <Collapse

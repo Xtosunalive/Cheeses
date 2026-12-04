@@ -87,11 +87,20 @@ export function ZoneDetailPage({
       .map((item) => item.id);
   }, [certifiedQuery.data, zoneId]);
 
+  const defaultFallbackConceptNames = useMemo(() => {
+    if (!certifiedQuery.data) return [];
+    return certifiedQuery.data.items
+      .filter((item) => (item.domain_ids ?? []).includes(zoneId))
+      .map((item) => item.name);
+  }, [certifiedQuery.data, zoneId]);
+
   const [draft, setDraft] = useState<ZoneDraft | null>(null);
   const [baseline, setBaseline] = useState<ZoneDraft | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
-  const syncedDomainRef = useRef(false);
-  const syncedConceptsRef = useRef(false);
+  const dirtyRef = useRef(false);
+
+  const dirty = Boolean(draft && baseline && serializeDraft(draft) !== serializeDraft(baseline));
+  dirtyRef.current = dirty;
 
   useEffect(() => {
     if (domain?.name) {
@@ -99,32 +108,23 @@ export function ZoneDetailPage({
     }
   }, [domain?.name, onNameResolved]);
 
+  // 未产生本地脏改动前，始终与服务端最新权威数据（含刚保存后的重取结果）保持同步，
+  // 杜绝旧缓存锁定或二次进入丢选；一旦进入脏态则不再覆盖用户正在编辑的草稿。
   useEffect(() => {
-    if (!domain) return;
-    if (!syncedDomainRef.current) {
-      const initial: ZoneDraft = {
-        name: domain.name,
-        description: domain.description ?? "",
-        color: domain.color,
-        matchTags: [...domain.match_tags],
-        conceptIds: attachedConceptIds ? [...attachedConceptIds] : [],
-        linkedDocIds: [...domain.linked_doc_ids],
-        linkedDirPrefixes: [...domain.linked_dir_prefixes],
-      };
-      syncedDomainRef.current = true;
-      syncedConceptsRef.current = attachedConceptIds !== null;
-      setDraft(initial);
-      setBaseline(initial);
-      return;
-    }
-    if (!syncedConceptsRef.current && attachedConceptIds !== null) {
-      syncedConceptsRef.current = true;
-      setDraft((prev) => (prev ? { ...prev, conceptIds: [...attachedConceptIds] } : prev));
-      setBaseline((prev) => (prev ? { ...prev, conceptIds: [...attachedConceptIds] } : prev));
-    }
+    if (!domain || dirtyRef.current) return;
+    const synced: ZoneDraft = {
+      name: domain.name,
+      description: domain.description ?? "",
+      color: domain.color,
+      matchTags: [...domain.match_tags],
+      conceptIds: attachedConceptIds ? [...attachedConceptIds] : [],
+      linkedDocIds: [...domain.linked_doc_ids],
+      linkedDirPrefixes: [...domain.linked_dir_prefixes],
+    };
+    setDraft(synced);
+    setBaseline(synced);
   }, [domain, attachedConceptIds]);
 
-  const dirty = Boolean(draft && baseline && serializeDraft(draft) !== serializeDraft(baseline));
   useDirtySessionRegistration(sessionKey, dirty, `知识域「${domain?.name ?? zoneId}」的未保存改动`);
 
   const refreshProjections = async () => {
@@ -164,7 +164,7 @@ export function ZoneDetailPage({
         match_tags: currentDraft.matchTags,
         linked_doc_ids: currentDraft.linkedDocIds,
         linked_dir_prefixes: currentDraft.linkedDirPrefixes,
-        linked_concept_ids: currentDraft.conceptIds,
+        ...(zoneId === DEFAULT_DOMAIN_ID ? {} : { linked_concept_ids: currentDraft.conceptIds }),
       }),
     onSuccess: async (res, savedDraft) => {
       setFormError(null);
@@ -177,11 +177,12 @@ export function ZoneDetailPage({
         linkedDocIds: [...res.domain.linked_doc_ids],
         linkedDirPrefixes: [...res.domain.linked_dir_prefixes],
       };
+      dirtyRef.current = false;
       setDraft(committed);
       setBaseline(committed);
       clearDirtySession(sessionKey);
-      toast.success("已保存");
       await refreshProjections();
+      toast.success("已保存");
     },
     onError: (err) => {
       setFormError(err instanceof Error ? err.message : "保存失败，请重试。");
@@ -331,9 +332,11 @@ export function ZoneDetailPage({
       ) : null}
 
       <ZoneFormCards
+        isDefault={isDefault}
         draft={draft}
         onPatchDraft={(patch) => setDraft((prev) => (prev ? { ...prev, ...patch } : prev))}
         conceptOptions={conceptOptions}
+        defaultFallbackConceptNames={defaultFallbackConceptNames}
         conceptsLoading={certifiedQuery.isLoading}
         tree={treeQuery.data?.tree ?? []}
         treeLoading={treeQuery.isLoading}
