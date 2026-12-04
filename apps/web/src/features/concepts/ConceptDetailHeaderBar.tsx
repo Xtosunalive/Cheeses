@@ -1,7 +1,7 @@
 import { ConceptStatusBadge } from "@/components/shell/StatusBadge";
 import { ArrowLeftOutlined, SaveOutlined } from "@ant-design/icons";
 import type { Certification, FormatStatus } from "@cheeses/shared";
-import { Button, Typography, theme } from "antd";
+import { Button, Tag, Tooltip, Typography, theme } from "antd";
 import type { ReactNode } from "react";
 
 export interface ConceptDetailHeaderBarProps {
@@ -10,6 +10,7 @@ export interface ConceptDetailHeaderBarProps {
   conceptName: string;
   certification: Certification;
   formatStatus: FormatStatus;
+  piiTagged?: boolean;
   editDisabled: boolean;
   saveDisabled: boolean;
   saveLoading: boolean;
@@ -30,6 +31,7 @@ export function ConceptDetailHeaderBar({
   conceptName,
   certification,
   formatStatus,
+  piiTagged,
   editDisabled,
   saveDisabled,
   saveLoading,
@@ -110,6 +112,18 @@ export function ConceptDetailHeaderBar({
           formatStatus={formatStatus}
           testId="detail-title-status-badge"
         />
+        {piiTagged ? (
+          <Tooltip title="来源文档含敏感信息（系统只读标记）">
+            <Tag
+              color="warning"
+              className="shrink-0"
+              style={{ marginInlineEnd: 0 }}
+              data-testid="concept-detail-pii-tag"
+            >
+              PII
+            </Tag>
+          </Tooltip>
+        ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-2">{actionCluster}</div>
     </div>

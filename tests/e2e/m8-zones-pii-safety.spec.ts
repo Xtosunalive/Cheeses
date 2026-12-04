@@ -81,14 +81,16 @@ import {
 
 const SETTINGS_MENUS = {
   zones: "settings-menu-zones",
-  pii: "settings-menu-pii",
+  privacy: "settings-menu-privacy",
   models: "settings-menu-models",
+  logs: "settings-menu-logs",
 } as const;
 
 const SETTINGS_PANEL_CONTENT = {
   zones: "settings-zones-panel",
-  pii: "settings-pii-panel",
+  privacy: "settings-privacy-panel",
   models: "settings-models-panel",
+  logs: "settings-logs-panel",
 } as const;
 
 type SettingsPanelName = keyof typeof SETTINGS_MENUS;
@@ -201,35 +203,47 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
 
       // 默认域 ⋮ 菜单不提供「删除」项（VAL-07 默认域不可删，兜底 409 由 API 段实证）
       await defaultCard.getByTestId("zone-card-menu").click();
-      const zoneMenu = page.locator(".ant-dropdown").filter({ hasText: "编辑" });
+      const zoneMenu = page.locator(".ant-dropdown").filter({ hasText: "进入配置" });
       await expect(zoneMenu).toBeVisible();
       await expect(zoneMenu.getByRole("menuitem", { name: /删除/ })).toHaveCount(0);
       await page.keyboard.press("Escape");
 
-      // ③ 两步向导：新建「工程笔记」（选蓝色 sky）→ 下一步 → match_tags #架构 → 保存
+      // ③ 轻量新建弹窗 → 创建后直达知识域详情页配置 match_tags #架构 → 保存 → 返回卡片并复进验证不重置
       await page.getByTestId("btn-create-zone").click();
-      // testid 落在常驻的 .ant-modal-root 上（Playwright 判零尺寸为 hidden），断言以 .ant-modal 面板为准
-      const wizard = page.getByTestId("zone-wizard-modal").locator(".ant-modal");
-      await expect(wizard).toBeVisible();
-      await expect(wizard).toContainText("基本信息");
+      const createModal = page.getByTestId("create-zone-modal").locator(".ant-modal");
+      await expect(createModal).toBeVisible();
 
-      await wizard.getByTestId("name-input").fill("工程笔记");
-      await wizard.getByTestId("color-option-sky").click();
-      await wizard.getByTestId("description-input").fill("软件架构与开发实践逻辑域");
-      await wizard.getByTestId("btn-wizard-next").click();
+      await createModal.getByTestId("name-input").fill("工程笔记");
+      await createModal.getByTestId("color-option-sky").click();
+      await createModal.getByTestId("description-input").fill("软件架构与开发实践逻辑域");
+      await createModal.getByTestId("btn-create-zone-submit").click();
+      await expect(createModal).toBeHidden();
 
-      await expect(wizard).toContainText("关联知识范围");
-      await wizard.getByTestId("match-tags-select").click();
+      const detailPage = page.getByTestId("zone-detail-page");
+      await expect(detailPage).toBeVisible();
+      await detailPage.getByTestId("match-tags-select").click();
       await page.keyboard.type("架构");
       await page.keyboard.press("Enter");
-      await wizard.getByTestId("btn-wizard-save").click();
-      await expect(wizard).toBeHidden();
+      await Promise.all([
+        page.waitForResponse(
+          (res) => res.url().includes("/api/domains/") && res.request().method() === "PATCH",
+        ),
+        detailPage.getByTestId("btn-save-zone").click(),
+      ]);
+      await detailPage.getByTestId("btn-back-to-zones").click();
 
-      // ④ 新域卡片：默认未授权（新域 ai_accessible 默认 false）→ 一键「允许 AI / MCP 访问」
+      // 直接点击新域卡片本体进入详情页，确认已保存的 match_tags 完整回显不重置
       const engineeringCard = page.locator('[data-testid="zone-card"][data-zone-name="工程笔记"]');
       await expect(engineeringCard).toBeVisible();
       await expect(engineeringCard).toHaveAttribute("data-ai-accessible", "false");
-      await expect(engineeringCard).toContainText("标签关联：架构");
+      await expect(engineeringCard).toContainText("标签：架构");
+      await engineeringCard.click();
+      await expect(page.getByTestId("zone-detail-page")).toBeVisible();
+      await expect(page.getByTestId("zone-detail-page")).toContainText("架构");
+      await page.getByTestId("btn-back-to-zones").click();
+
+      // ④ 新域卡片一键「允许 AI / MCP 访问」
+      await expect(engineeringCard).toBeVisible();
       await Promise.all([
         page.waitForResponse(
           (res) => res.url().includes("/api/domains/") && res.request().method() === "PATCH",
@@ -441,10 +455,18 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
     try {
       await page.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
 
-      // ① 设置 → 敏感信息保护（PII）：总开关默认开启，默认模式=自动脱敏并继续
-      await openSettingsPanel(page, "pii");
+      // ① 设置 → 隐私保护：单卡父子结构，总开关默认开启，默认模式=自动隐藏后还原
+      await openSettingsPanel(page, "privacy");
       await expect(page.getByTestId("pii-master-switch")).toHaveAttribute("aria-checked", "true");
       await expect(page.locator('input[type="radio"][value="redact_and_restore"]')).toBeChecked();
+
+      // 展开折叠区：保护内容清单与例外放行白名单
+      await page
+        .getByTestId("pii-advanced-collapse")
+        .getByText("保护内容清单与例外放行白名单")
+        .click();
+      await expect(page.getByTestId("pii-items-section")).toBeVisible();
+      await expect(page.getByTestId("pii-allowlist-section")).toBeVisible();
 
       // ② [+ 新建个人信息项]：精确词 柳知秋 → 占位符 [REDACTED_NAME]（弹窗页脚保存）
       await page.getByTestId("btn-create-pii-item").click();
@@ -464,7 +486,7 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
       await expect(itemRow).toContainText(MOCK_PERSON_NAME);
       await expect(itemRow).toContainText(MOCK_NAME_PLACEHOLDER);
 
-      // ③ 误报白名单：demo@example.com 添加后成 Chip（仅存本机不入 Git）
+      // ③ 例外放行白名单：demo@example.com 添加后成 Chip（仅存本机不入 Git）
       await page.getByTestId("pii-allowlist-input").fill(ALLOWLIST_EMAIL);
       await Promise.all([
         page.waitForResponse(
@@ -489,9 +511,8 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
       ).toBe(true);
       expect(securityAfterUi.pii.allowlist).toContain(ALLOWLIST_EMAIL);
 
-      // ⑤ 双处置模式切换持久化：radio 切「自动跳过」→ PATCH 落盘 → UI 与 API 双核对
+      // ⑤ 双处置模式切换持久化：radio 切「含隐私则跳过」→ PATCH 落盘 → UI 与 API 双核对
       const skipRadio = page.locator('input[type="radio"][value="skip_document"]');
-      // 受控 Radio：用 click 触发（check 的落点校验会被回渲染打断），PATCH 回包写缓存后再断言选中态
       await Promise.all([
         page.waitForResponse(
           (res) => res.url().includes("/api/settings/pii") && res.request().method() === "PATCH",
@@ -506,15 +527,15 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
       );
       expect(securitySkipped.pii.mode).toBe("skip_document");
 
-      // ⑥ 内置规则单条开关（api_key）：关 → PATCH 生效 → 复原
-      const apiKeySwitch = page.getByTestId("pii-builtin-switch-api_key");
+      // ⑥ 内置规则勾选（api_key）：取消勾选 → PATCH 生效 → 复原
+      const apiKeyCheckbox = page.getByTestId("pii-builtin-checkbox-api_key");
       await Promise.all([
         page.waitForResponse(
           (res) => res.url().includes("/api/settings/pii") && res.request().method() === "PATCH",
         ),
-        apiKeySwitch.click(),
+        apiKeyCheckbox.click(),
       ]);
-      await expect(apiKeySwitch).toHaveAttribute("aria-checked", "false");
+      await expect(apiKeyCheckbox).not.toBeChecked();
       const securityBuiltinOff = await fetchIsolatedJson(
         stack,
         "/api/settings/security",
@@ -525,11 +546,11 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
         page.waitForResponse(
           (res) => res.url().includes("/api/settings/pii") && res.request().method() === "PATCH",
         ),
-        apiKeySwitch.click(),
+        apiKeyCheckbox.click(),
       ]);
-      await expect(apiKeySwitch).toHaveAttribute("aria-checked", "true");
+      await expect(apiKeyCheckbox).toBeChecked();
 
-      // ⑦ 切回默认「自动脱敏并继续」（为 15b 解封后的出域实测留默认态）
+      // ⑦ 切回默认「自动隐藏后还原」
       const redactRadio = page.locator('input[type="radio"][value="redact_and_restore"]');
       await Promise.all([
         page.waitForResponse(
@@ -539,15 +560,36 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
       ]);
       await expect(redactRadio).toBeChecked();
 
-      // ⑧ 设置页 0 对抗样本明文（校准注：用户自建项的 pattern「柳知秋」必须在本机设置页
-      // 回显，属合法展示；0 明文红线针对出域载荷与审计，不针对本机配置界面）
-      const panelText = await page.getByTestId("settings-pii-panel").innerText();
+      // ⑧ 设置页 0 对抗样本明文
+      const panelText = await page.getByTestId("settings-privacy-panel").innerText();
       for (const needle of [MOCK_API_KEY, PRIVATE_EMAIL, MOCK_ID_CARD, MOCK_PHONE]) {
         expect(
           panelText.includes(needle),
           `PII 设置面板出现未配置的对抗样本明文 "${needle.slice(0, 12)}…"`,
         ).toBe(false);
       }
+
+      // ⑨ ADR-056 自动只读 PII 标记 + 关闭开关后保留既有标记
+      writeNote(stack.vault.dir, "notes/pii-tagged.md", buildContaminatedNoteContent("架构"));
+      await scanLibraryViaApi(stack.apiBaseUrl);
+      await navigateToView(page, "文档库");
+      const piiRow = page.locator(
+        '[data-testid="document-row"][data-doc-path="notes/pii-tagged.md"]',
+      );
+      await expect(piiRow).toBeVisible();
+      await expect(piiRow.getByTestId("document-row-pii-tag")).toBeVisible();
+
+      // 关闭隐私保护后重新扫描，已有 PII 标记必须保留
+      await openSettingsPanel(page, "privacy");
+      await Promise.all([
+        page.waitForResponse(
+          (res) => res.url().includes("/api/settings/pii") && res.request().method() === "PATCH",
+        ),
+        page.getByTestId("pii-master-switch").click(),
+      ]);
+      await scanLibraryViaApi(stack.apiBaseUrl);
+      await navigateToView(page, "文档库");
+      await expect(piiRow.getByTestId("document-row-pii-tag")).toBeVisible();
     } finally {
       await stack.stop();
       await mock.stop();
@@ -686,7 +728,7 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
       await page.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
       await openSettingsPanel(page, "models");
 
-      // 先制造一条 llm_call：点 discovery「测试连通」
+      // 先制造一条 llm_call：在「模型」页点 discovery「测试连通」
       await Promise.all([
         page.waitForResponse(
           (res) => res.url().includes("/api/ai/models/test") && res.request().method() === "POST",
@@ -694,6 +736,10 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
         page.getByTestId("btn-test-model-discovery").click(),
       ]);
       await expect(page.getByTestId("ai-model-test-ok-discovery")).toBeVisible();
+
+      // 切到独立「运行日志」子页查看统一流水与维护动作（ADR-056）
+      await page.getByTestId("settings-menu-logs").click();
+      await expect(page.getByTestId("settings-logs-panel")).toBeVisible();
 
       // ① 统一流水卡：默认展示 sync + llm_call 合并条目（不记正文）
       const auditPanel = page.getByTestId("audit-logs-panel");

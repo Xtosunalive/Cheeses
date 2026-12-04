@@ -35,6 +35,10 @@ export interface RuntimeDocument {
   readonly ai_accessible_all?: number;
   /** 原文 `source_tags[]`（划词建概念/知识域 match_tags 匹配的数据源）。 */
   readonly source_tags?: readonly string[];
+  /** 系统级只读 PII 标记（ADR-056：隐私保护开启时扫描自动附加，关闭时保留已有标记）。 */
+  readonly pii_tagged?: boolean;
+  /** 命中敏感类别脱敏摘要（仅类别与次数，不含原文）。 */
+  readonly pii_hit_summary?: string;
 }
 
 export interface RuntimeConcept {
@@ -69,11 +73,15 @@ interface ProjectionEnrichment {
   readonly resolved_domain_ids?: readonly string[];
   readonly ai_accessible_all?: number;
   readonly source_tags?: readonly string[];
+  readonly pii_tagged?: boolean;
+  readonly pii_hit_summary?: string;
 }
 
 export type ProjectionEnricher = (input: {
   readonly document?: SourceDocument;
   readonly contentMarkdown?: string;
+  readonly previousPiiTagged?: boolean;
+  readonly previousPiiHitSummary?: string;
   readonly concept?: Concept;
 }) => ProjectionEnrichment;
 
@@ -148,6 +156,8 @@ export interface ReadModelStore {
    * `clearAndMirror` 重建镜像）。
    */
   setProjectionEnricher(enricher: ProjectionEnricher | null): void;
+  /** 注册搜索片段脱敏回调（Rule 1 依赖倒置缝，ADR-056：PII 标记文档在 ⌘K 摘要中脱敏展示）。 */
+  setSnippetSanitizer?(sanitizer: ((text: string) => string) | null): void;
 
   listConcepts(filter?: {
     status?: ConceptStatusFilter;

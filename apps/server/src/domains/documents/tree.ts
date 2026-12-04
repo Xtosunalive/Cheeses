@@ -85,6 +85,10 @@ function buildDocumentTree(
       document_id: doc.id,
       status: doc.status,
       ...(doc.excluded_by_blacklist ? { blacklisted: true } : {}),
+      ...(runtimeDoc.pii_tagged ? { pii_tagged: true } : {}),
+      ...(runtimeDoc.pii_tagged && runtimeDoc.pii_hit_summary
+        ? { pii_hit_summary: runtimeDoc.pii_hit_summary }
+        : {}),
     });
   }
 
@@ -220,6 +224,10 @@ export function documentsTreeProjection(
       // 契约 07 §2.2：附文档逻辑归属域列表（ADR-049 计算态，enricher 未算出时省略）。
       ...(runtimeDoc.resolved_domain_ids !== undefined
         ? { resolved_domain_ids: [...runtimeDoc.resolved_domain_ids] }
+        : {}),
+      ...(runtimeDoc.pii_tagged ? { pii_tagged: true } : {}),
+      ...(runtimeDoc.pii_tagged && runtimeDoc.pii_hit_summary
+        ? { pii_hit_summary: runtimeDoc.pii_hit_summary }
         : {}),
       concepts_count: certifiedSet.size,
       pending_count: pendingSet.size,

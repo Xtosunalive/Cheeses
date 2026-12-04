@@ -18,28 +18,33 @@ import {
   theme,
 } from "antd";
 import { useState } from "react";
-import { ZoneWizardModal } from "./ZoneWizardModal";
+import { CreateZoneModal } from "./CreateZoneModal";
 
 /**
- * 设置 → 知识域（ADR-049 / 契约 07 §1.2）：6 色圆角卡网格 + 一键「允许 AI / MCP 访问」
- * 授权开关 + 两步逻辑关联向导。默认域卡不可删（VAL-07），删除域 Popconfirm 明确提示
- * 关联概念将回挂默认知识域。卡顶 3px 水平 6 色条是全站唯一允许的彩色装饰条。
+ * 设置 → 知识域总览（ADR-049 / ADR-056）：
+ * - 点击知识域卡片直达 `#/settings/zones/:id` 详情页（Switch 与 ⋮ 菜单点击阻止冒泡）；
+ * - `+ 新建知识域` 弹轻量单步窗，创建成功后直达新知识域详情页；
+ * - 默认域不可删除，删除自定义域通过 Popconfirm 二次确认并提示概念回挂默认域。
  */
 
 const DOMAINS_STALE_TIME_MS = 30_000;
+
+export interface ZonesPanelProps {
+  onOpenZone: (zoneId: string) => void;
+}
 
 function ZoneCard({
   domain,
   toggling,
   deleting,
-  onEdit,
+  onOpen,
   onToggleAccessible,
   onDelete,
 }: {
   domain: Domain;
   toggling: boolean;
   deleting: boolean;
-  onEdit: () => void;
+  onOpen: () => void;
   onToggleAccessible: (next: boolean) => void;
   onDelete: () => void;
 }) {
@@ -51,7 +56,7 @@ function ZoneCard({
   const colorHex = DOMAIN_COLOR_HEX[domain.color] ?? token.colorPrimary;
 
   const menuItems = [
-    { key: "edit", label: "编辑" },
+    { key: "edit", label: "进入配置" },
     ...(isDefault ? [] : [{ key: "delete", label: "删除" }]),
   ];
 
@@ -59,9 +64,19 @@ function ZoneCard({
     <Card
       size="small"
       hoverable
-      className="overflow-hidden"
+      className="cursor-pointer overflow-hidden"
       styles={{ body: { padding: 0 } }}
+      onClick={onOpen}
+      tabIndex={0}
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return;
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onOpen();
+        }
+      }}
       data-testid="zone-card"
+      data-zone-id={domain.id}
       data-zone-name={domain.name}
       data-zone-default={isDefault ? "true" : "false"}
       data-ai-accessible={domain.ai_accessible ? "true" : "false"}
@@ -73,40 +88,46 @@ function ZoneCard({
           <Typography.Text strong className="min-w-0 truncate" style={{ color: token.colorText }}>
             {domain.name}
           </Typography.Text>
-          <Popconfirm
-            title="确认删除该知识域？"
-            description="删除后该域关联概念将回挂默认知识域，关联文档/目录与标签关联一并解除。"
-            okText="删除"
-            cancelText="取消"
-            okButtonProps={{ danger: true, loading: deleting }}
-            open={deleteConfirmOpen}
-            onOpenChange={(next) => {
-              if (!isDefault) setDeleteConfirmOpen(next);
-            }}
-            onConfirm={onDelete}
+          <span
+            onClick={(event) => event.stopPropagation()}
+            onKeyDown={(event) => event.stopPropagation()}
           >
-            <Dropdown
-              trigger={["click"]}
-              open={menuOpen && !deleteConfirmOpen}
-              onOpenChange={setMenuOpen}
-              menu={{
-                items: menuItems,
-                onClick: ({ key }) => {
-                  setMenuOpen(false);
-                  if (key === "edit") onEdit();
-                  if (key === "delete") setDeleteConfirmOpen(true);
-                },
+            <Popconfirm
+              title="确认删除该知识域？"
+              description="删除后该域关联概念将回挂默认知识域，关联文档/目录与标签关联一并解除。"
+              okText="删除"
+              cancelText="取消"
+              okButtonProps={{ danger: true, loading: deleting }}
+              open={deleteConfirmOpen}
+              onOpenChange={(next) => {
+                if (!isDefault) setDeleteConfirmOpen(next);
               }}
+              onConfirm={onDelete}
             >
-              <Button
-                type="text"
-                size="small"
-                icon={<MoreOutlined aria-hidden="true" />}
-                aria-label={`${domain.name} 更多操作`}
-                data-testid="zone-card-menu"
-              />
-            </Dropdown>
-          </Popconfirm>
+              <Dropdown
+                trigger={["click"]}
+                open={menuOpen && !deleteConfirmOpen}
+                onOpenChange={setMenuOpen}
+                menu={{
+                  items: menuItems,
+                  onClick: ({ key, domEvent }) => {
+                    domEvent.stopPropagation();
+                    setMenuOpen(false);
+                    if (key === "edit") onOpen();
+                    if (key === "delete") setDeleteConfirmOpen(true);
+                  },
+                }}
+              >
+                <Button
+                  type="text"
+                  size="small"
+                  icon={<MoreOutlined aria-hidden="true" />}
+                  aria-label={`${domain.name} 更多操作`}
+                  data-testid="zone-card-menu"
+                />
+              </Dropdown>
+            </Popconfirm>
+          </span>
         </div>
 
         <Typography.Paragraph
@@ -123,13 +144,17 @@ function ZoneCard({
         <div className="flex items-center justify-between gap-2 pt-0.5">
           {domain.match_tags.length > 0 ? (
             <Typography.Text type="secondary" className="min-w-0 truncate text-xs">
-              标签关联：{domain.match_tags.join("、")}
+              标签：{domain.match_tags.join("、")}
             </Typography.Text>
           ) : (
             <span />
           )}
           <Tooltip title="授权后该域命中的文档与概念才允许被云端 AI / 本机 MCP 读取（命中多个知识域时须全部授权方可访问）">
-            <span className="flex shrink-0 items-center gap-1.5">
+            <span
+              className="flex shrink-0 items-center gap-1.5"
+              onClick={(event) => event.stopPropagation()}
+              onKeyDown={(event) => event.stopPropagation()}
+            >
               <Typography.Text type="secondary" className="text-xs">
                 允许 AI / MCP 访问
               </Typography.Text>
@@ -149,10 +174,9 @@ function ZoneCard({
   );
 }
 
-export function ZonesPanel() {
+export function ZonesPanel({ onOpenZone }: ZonesPanelProps) {
   const queryClient = useQueryClient();
-  const [wizardOpen, setWizardOpen] = useState(false);
-  const [editingDomain, setEditingDomain] = useState<Domain | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
@@ -162,7 +186,6 @@ export function ZonesPanel() {
     staleTime: DOMAINS_STALE_TIME_MS,
   });
 
-  // 知识域写入会同事务重算文档/概念逻辑域归属与 ai_accessible_all 投影，写后精准失效
   const refreshProjections = async () => {
     await queryClient.invalidateQueries({ queryKey: ["concepts"] });
     await queryClient.invalidateQueries({ queryKey: ["documents-tree"] });
@@ -190,7 +213,6 @@ export function ZonesPanel() {
       await refreshProjections();
     },
     onError: () => {
-      // 失败回滚：重取权威数据，UI 开关随缓存回弹（乐观态只存在于请求期）
       void queryClient.invalidateQueries({ queryKey: queryKeys.domains });
     },
     onSettled: () => setTogglingId(null),
@@ -218,23 +240,13 @@ export function ZonesPanel() {
 
   const domains = domainsQuery.data?.domains ?? [];
 
-  const openCreate = () => {
-    setEditingDomain(null);
-    setWizardOpen(true);
-  };
-
-  const openEdit = (domain: Domain) => {
-    setEditingDomain(domain);
-    setWizardOpen(true);
-  };
-
   return (
     <div className="space-y-3" data-testid="settings-zones-panel">
       <div className="flex items-center justify-end gap-2">
         <Button
           type="primary"
           icon={<PlusOutlined aria-hidden="true" />}
-          onClick={openCreate}
+          onClick={() => setCreateOpen(true)}
           data-testid="btn-create-zone"
         >
           新建知识域
@@ -265,7 +277,7 @@ export function ZonesPanel() {
               domain={domain}
               toggling={togglingId === domain.id}
               deleting={deletingId === domain.id}
-              onEdit={() => openEdit(domain)}
+              onOpen={() => onOpenZone(domain.id)}
               onToggleAccessible={(next) =>
                 toggleMutation.mutate({ id: domain.id, aiAccessible: next })
               }
@@ -275,18 +287,14 @@ export function ZonesPanel() {
         </div>
       )}
 
-      <ZoneWizardModal
-        open={wizardOpen}
-        editing={editingDomain}
-        onClose={() => {
-          setWizardOpen(false);
-          setEditingDomain(null);
-        }}
-        onSaved={async () => {
-          setWizardOpen(false);
-          setEditingDomain(null);
+      <CreateZoneModal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onCreated={async (domain) => {
+          setCreateOpen(false);
           await queryClient.invalidateQueries({ queryKey: queryKeys.domains });
           await refreshProjections();
+          onOpenZone(domain.id);
         }}
       />
     </div>

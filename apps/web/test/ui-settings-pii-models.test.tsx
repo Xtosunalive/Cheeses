@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { PiiPanel } from "@/features/settings/PiiPanel";
+import { PrivacyPanel } from "@/features/settings/PrivacyPanel";
 import { apiClient } from "@/lib/api-client";
 import { ToastApiBinding } from "@/lib/toast";
 import type { SecuritySettingsResponse } from "@cheeses/shared";
@@ -30,12 +30,6 @@ vi.mock("@/lib/api-client", () => ({
     createPiiItem: vi.fn(),
     updatePiiItem: vi.fn(),
     deletePiiItem: vi.fn(),
-    updateAuditRetention: vi.fn(),
-    getAiStatus: vi.fn(),
-    testAiModel: vi.fn(),
-    getAuditLogs: vi.fn(),
-    scanLibrary: vi.fn(),
-    rebuildIndex: vi.fn(),
   },
 }));
 
@@ -69,7 +63,7 @@ function Harness({ children }: { children: React.ReactNode }) {
   );
 }
 
-describe("SPEC settings → 敏感信息保护（PII）panel (ADR-051 / 契约 07 §1.2)", () => {
+describe("SPEC settings → 隐私保护 panel (ADR-051 / ADR-056)", () => {
   beforeEach(() => {
     setupDomShims();
     vi.mocked(apiClient.getSecuritySettings).mockReset();
@@ -88,10 +82,11 @@ describe("SPEC settings → 敏感信息保护（PII）panel (ADR-051 / 契约 0
     flushModalMotion();
   });
 
-  it("renders master switch, dual-mode radios, builtin switches, personal item row and allowlist chip (QA selector alignment)", async () => {
+  it("renders unified parent-child card with collapsed scope/allowlist section, builtin checkboxes and custom item row", async () => {
+    const user = userEvent.setup();
     render(
       <Harness>
-        <PiiPanel />
+        <PrivacyPanel />
       </Harness>,
     );
 
@@ -99,28 +94,30 @@ describe("SPEC settings → 敏感信息保护（PII）panel (ADR-051 / 契约 0
     expect(master.getAttribute("aria-checked")).toBe("true");
     expect(screen.getByTestId("pii-mode-radio-redact")).not.toBeNull();
     expect(screen.getByTestId("pii-mode-radio-skip")).not.toBeNull();
-    // 4 项内置各自开关
-    expect(screen.getByTestId("pii-builtin-switch-api_key")).not.toBeNull();
-    expect(screen.getByTestId("pii-builtin-switch-cn_id_card")).not.toBeNull();
-    expect(screen.getByTestId("pii-builtin-switch-cn_phone")).not.toBeNull();
-    expect(screen.getByTestId("pii-builtin-switch-email")).not.toBeNull();
-    // 个人项行：名称｜匹配类型/占位符｜开关
+
+    // 默认折叠：展开折叠区后可见内置 4 项勾选、自定义项与例外放行白名单
+    await user.click(screen.getByText("保护内容清单与例外放行白名单"));
+
+    expect(await screen.findByTestId("pii-builtin-checkbox-api_key")).not.toBeNull();
+    expect(screen.getByTestId("pii-builtin-checkbox-cn_id_card")).not.toBeNull();
+    expect(screen.getByTestId("pii-builtin-checkbox-cn_phone")).not.toBeNull();
+    expect(screen.getByTestId("pii-builtin-checkbox-email")).not.toBeNull();
+
     const row = screen.getByTestId("pii-item-row");
     expect(row.textContent).toContain("真实姓名");
     expect(row.textContent).toContain("精确词");
     expect(row.textContent).toContain("REDACTED_NAME");
-    // 误报白名单 chips
+
+    expect(screen.getByText("例外放行白名单")).not.toBeNull();
     const chip = screen.getByTestId("pii-allowlist-chip");
     expect(chip.getAttribute("data-entry")).toBe("demo@example.com");
-    expect(screen.getByTestId("pii-allowlist-input")).not.toBeNull();
-    expect(screen.getByTestId("btn-add-allowlist")).not.toBeNull();
   });
 
-  it("posts partial updates on master switch and adds/removes allowlist entries", async () => {
+  it("posts partial updates on master switch, builtin checkbox, and allowlist entries", async () => {
     const user = userEvent.setup();
     render(
       <Harness>
-        <PiiPanel />
+        <PrivacyPanel />
       </Harness>,
     );
 
@@ -130,7 +127,8 @@ describe("SPEC settings → 敏感信息保护（PII）panel (ADR-051 / 契约 0
       enabled_for_cloud: false,
     });
 
-    const input = screen.getByTestId("pii-allowlist-input");
+    await user.click(screen.getByText("保护内容清单与例外放行白名单"));
+    const input = await screen.findByTestId("pii-allowlist-input");
     await user.type(input, "张三");
     await user.click(screen.getByTestId("btn-add-allowlist"));
     await waitFor(() => expect(apiClient.updatePiiSettings).toHaveBeenCalledTimes(2));
@@ -138,7 +136,6 @@ describe("SPEC settings → 敏感信息保护（PII）panel (ADR-051 / 契约 0
       allowlist_add: ["张三"],
     });
 
-    // chip 关闭按钮移除白名单
     const chip = screen.getByTestId("pii-allowlist-chip");
     const close = chip.querySelector(".ant-tag-close-icon") as HTMLElement;
     await user.click(close);
@@ -160,17 +157,18 @@ describe("SPEC settings → 敏感信息保护（PII）panel (ADR-051 / 契约 0
 
     render(
       <Harness>
-        <PiiPanel />
+        <PrivacyPanel />
       </Harness>,
     );
 
+    await screen.findByTestId("pii-master-switch");
+    await user.click(screen.getByText("保护内容清单与例外放行白名单"));
     await user.click(await screen.findByTestId("btn-create-pii-item"));
     const form = await screen.findByTestId("pii-item-form");
     expect(form).not.toBeNull();
 
     await user.type(screen.getByTestId("pii-item-name-input"), "公司代号");
     await user.click(screen.getByTestId("pii-item-match-type-select"));
-    // Select 下拉选项（精确词 / 正则）
     await user.click(await screen.findByText("正则"));
     await user.type(screen.getByTestId("pii-item-pattern-input"), "((");
     await user.type(screen.getByTestId("pii-item-placeholder-input"), "REDACTED_CORP");
@@ -178,10 +176,7 @@ describe("SPEC settings → 敏感信息保护（PII）panel (ADR-051 / 契约 0
     await user.click(screen.getByTestId("btn-save-pii-item"));
     const error = await screen.findByTestId("pii-item-form-error");
     expect(error.textContent).toContain("不是合法的正则表达式");
-    // 422 后弹窗保持打开，允许修正
-    expect(screen.getByTestId("pii-item-form")).not.toBeNull();
 
-    // 修正后保存成功
     vi.mocked(apiClient.createPiiItem).mockResolvedValueOnce(SECURITY);
     await user.click(screen.getByTestId("btn-save-pii-item"));
     await waitFor(() => {
@@ -199,16 +194,16 @@ describe("SPEC settings → 敏感信息保护（PII）panel (ADR-051 / 契约 0
     const user = userEvent.setup();
     render(
       <Harness>
-        <PiiPanel />
+        <PrivacyPanel />
       </Harness>,
     );
 
+    await screen.findByTestId("pii-master-switch");
+    await user.click(screen.getByText("保护内容清单与例外放行白名单"));
     await screen.findByTestId("pii-item-row");
     await user.click(screen.getByTestId("pii-item-menu"));
-    // happy-dom 弹层动画不派发 transitionend，弹层内节点用 fireEvent 直点
     fireEvent.click(await screen.findByText("删除"));
     expect(await screen.findByText("确认删除该个人信息项？")).not.toBeNull();
-    // AntD Button 两字自动插空格（「删 除」），用锚定正则匹配可访问名
     fireEvent.click((await screen.findAllByRole("button", { name: /^删\s*除$/ }))[0]!);
     await waitFor(() => expect(apiClient.deletePiiItem).toHaveBeenCalledWith({ id: "item-1" }));
   });

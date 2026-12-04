@@ -151,6 +151,9 @@ export class OntologyService {
     const enrichedEvidence = this.enrichEvidence(runtime.concept.evidence);
     const allSourcesRemoved =
       enrichedEvidence.length > 0 && enrichedEvidence.every((ev) => !ev.source_exists);
+    const piiTagged = runtime.concept.evidence.some(
+      (ev) => this.store.getDocumentById(ev.document_id)?.pii_tagged === true,
+    );
 
     return {
       concept: runtime.concept,
@@ -161,6 +164,7 @@ export class OntologyService {
       evidence_by_document: this.groupEvidenceByDocument(enrichedEvidence),
       ...(runtime.format_error ? { format_error: runtime.format_error } : {}),
       all_sources_removed: allSourcesRemoved,
+      ...(piiTagged ? { pii_tagged: true } : {}),
     };
   }
 
@@ -172,12 +176,16 @@ export class OntologyService {
     }
 
     const enrichedEvidence = this.enrichEvidence(pending.evidence);
+    const piiTagged = pending.evidence.some(
+      (ev) => this.store.getDocumentById(ev.document_id)?.pii_tagged === true,
+    );
     return {
       pending_key: pending.pending_key,
       name: pending.name,
       certification: "pending",
       evidence: enrichedEvidence,
       evidence_by_document: this.groupEvidenceByDocument(enrichedEvidence),
+      ...(piiTagged ? { pii_tagged: true } : {}),
     };
   }
 

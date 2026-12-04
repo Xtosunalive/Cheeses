@@ -74,11 +74,19 @@ export async function runRebuildFromDisk(
     id: rec.concept.id,
     note_path: rec.concept.note_path,
   }));
-  // 按 (document_id, content_hash) 快照已有 wikilinks，消除扫盘中途无锁读竞态
+  // 按 (document_id, content_hash) 快照已有 wikilinks，消除扫盘中途无锁读竞态；
+  // 同步快照已有 PII 标记（内存优先 + SQLite 兜底），确保关闭检测或重启后已有 PII 标记保留。
   const previousWikilinks = new Map<string, WikilinkOccurrence[]>();
+  const previousPiiMarks = host.engine.readDocumentPiiMarks();
   for (const [id, runtimeDoc] of host.documentsById) {
     if (runtimeDoc.wikilinks.length > 0) {
       previousWikilinks.set(`${id}:${runtimeDoc.document.content_hash}`, runtimeDoc.wikilinks);
+    }
+    if (runtimeDoc.pii_tagged) {
+      previousPiiMarks.set(id, {
+        pii_tagged: true,
+        pii_hit_summary: runtimeDoc.pii_hit_summary ?? "",
+      });
     }
   }
 
@@ -100,8 +108,14 @@ export async function runRebuildFromDisk(
       const preserved =
         previousWikilinks.get(`${runtimeDoc.document.id}:${runtimeDoc.document.content_hash}`) ??
         runtimeDoc.wikilinks;
-      const withLinks: RuntimeDocument =
-        preserved === runtimeDoc.wikilinks ? runtimeDoc : { ...runtimeDoc, wikilinks: preserved };
+      const prevPii = previousPiiMarks.get(runtimeDoc.document.id);
+      const withLinks: RuntimeDocument = {
+        ...runtimeDoc,
+        ...(preserved !== runtimeDoc.wikilinks ? { wikilinks: preserved } : {}),
+        ...(prevPii
+          ? { pii_tagged: prevPii.pii_tagged, pii_hit_summary: prevPii.pii_hit_summary }
+          : {}),
+      };
       host.documentsById.set(withLinks.document.id, host.enrichDocument(withLinks));
     }
     for (const rel of snapshot.activeRelations) {

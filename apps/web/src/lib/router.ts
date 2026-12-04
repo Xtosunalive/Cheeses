@@ -4,10 +4,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 export type PrimarySection = "concepts" | "graph" | "documents" | "settings";
 
-/** 设置二级子页（ADR-054② / ADR-055：M8 形态 3 项，`AI 发现与编译` 随 M9 上线）。 */
-export type SettingsPanel = "zones" | "pii" | "models";
+/** 设置二级子页（ADR-056：单职责四拆；`MCP` 随 M10、`AI 发现与编译` 随 M9 上线）。 */
+export type SettingsPanel = "zones" | "privacy" | "models" | "logs";
 
-const SETTINGS_PANEL_SET: ReadonlySet<string> = new Set<SettingsPanel>(["zones", "pii", "models"]);
+const SETTINGS_PANEL_SET: ReadonlySet<string> = new Set<SettingsPanel>([
+  "zones",
+  "privacy",
+  "models",
+  "logs",
+]);
 
 /** Concept list filter state carried in the hash query (AC-R5-04 origin memory). */
 interface ConceptsRouteFilters {
@@ -30,7 +35,7 @@ export type AppRoute =
       fromConceptName?: string;
     }
   | { view: "graph"; centerId?: string; relationType?: RelationType }
-  | { view: "settings"; panel: SettingsPanel };
+  | { view: "settings"; panel: SettingsPanel; zoneId?: string };
 
 const RELATION_TYPE_SET: ReadonlySet<string> = new Set<string>(RELATION_TYPES);
 const CONCEPT_STATUS_SET: ReadonlySet<string> = new Set<string>([
@@ -126,9 +131,15 @@ export function parseHashRoute(rawHash: string): AppRoute {
   }
 
   if (pathPart === "/settings" || pathPart.startsWith("/settings/")) {
-    const rawPanel = pathPart === "/settings" ? "" : pathPart.slice("/settings/".length);
-    const panel =
-      rawPanel && SETTINGS_PANEL_SET.has(rawPanel) ? (rawPanel as SettingsPanel) : "zones";
+    const rest = pathPart === "/settings" ? "" : pathPart.slice("/settings/".length);
+    if (rest.startsWith("zones/")) {
+      const zoneId = safeDecode(rest.slice("zones/".length));
+      if (zoneId) {
+        return { view: "settings", panel: "zones", zoneId };
+      }
+      return { view: "settings", panel: "zones" };
+    }
+    const panel = rest && SETTINGS_PANEL_SET.has(rest) ? (rest as SettingsPanel) : "zones";
     return { view: "settings", panel };
   }
 
@@ -169,6 +180,9 @@ export function serializeRoute(route: AppRoute): string {
       return qs ? `#/graph?${qs}` : "#/graph";
     }
     case "settings":
+      if (route.panel === "zones" && route.zoneId) {
+        return `#/settings/zones/${encodeURIComponent(route.zoneId)}`;
+      }
       return `#/settings/${route.panel}`;
   }
 }
@@ -261,10 +275,18 @@ export function buildRouteBreadcrumbs(input: {
   route: AppRoute;
   activeConceptTitle: string;
   activeDocumentPath: string;
+  activeZoneName?: string;
   settingsPanelLabel: string;
   navigate: (next: AppRoute) => void;
 }): Array<{ label: string; onClick?: () => void }> {
-  const { route, activeConceptTitle, activeDocumentPath, settingsPanelLabel, navigate } = input;
+  const {
+    route,
+    activeConceptTitle,
+    activeDocumentPath,
+    activeZoneName,
+    settingsPanelLabel,
+    navigate,
+  } = input;
   switch (route.view) {
     case "concepts":
       return [{ label: "概念库" }];
@@ -294,6 +316,16 @@ export function buildRouteBreadcrumbs(input: {
     case "graph":
       return [{ label: "图谱" }];
     case "settings":
+      if (route.panel === "zones" && route.zoneId) {
+        return [
+          { label: "设置", onClick: () => navigate({ view: "settings", panel: "zones" }) },
+          {
+            label: settingsPanelLabel,
+            onClick: () => navigate({ view: "settings", panel: "zones" }),
+          },
+          { label: activeZoneName || "知识域详情" },
+        ];
+      }
       return [
         { label: "设置", onClick: () => navigate({ view: "settings", panel: route.panel }) },
         { label: settingsPanelLabel },

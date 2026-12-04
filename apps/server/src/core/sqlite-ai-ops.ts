@@ -255,3 +255,26 @@ export function listRecentAiRunsOp(
     return [];
   }
 }
+
+/** 读取已持久化的文档 PII 系统标记，确保关闭检测或重启重建时保留既有标记（ADR-056）。 */
+export function readDocumentPiiMarksOp(
+  db: Database.Database,
+): Map<string, { readonly pii_tagged: boolean; readonly pii_hit_summary: string }> {
+  const out = new Map<string, { readonly pii_tagged: boolean; readonly pii_hit_summary: string }>();
+  try {
+    const rows = db
+      .prepare("SELECT id, pii_tagged, pii_hit_summary FROM documents WHERE pii_tagged = 1")
+      .all() as Array<{ id: unknown; pii_tagged: unknown; pii_hit_summary: unknown }>;
+    for (const row of rows) {
+      if (typeof row.id === "string" && row.id.length > 0 && Number(row.pii_tagged) === 1) {
+        out.set(row.id, {
+          pii_tagged: true,
+          pii_hit_summary: typeof row.pii_hit_summary === "string" ? row.pii_hit_summary : "",
+        });
+      }
+    }
+  } catch {
+    // 坏表或首次初始化时降级为空映射
+  }
+  return out;
+}

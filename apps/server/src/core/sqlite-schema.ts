@@ -51,9 +51,11 @@ export const documentsTable = sqliteTable(
     excludedByBlacklist: integer("excluded_by_blacklist").notNull().default(0),
     sourceTagsJson: text("source_tags_json").notNull().default("[]"),
     wikilinksJson: text("wikilinks_json").notNull().default("[]"),
-    // 1.0 新增（契约 06 §5.1）：逻辑知识域计算态，由 Agent-Server 的知识域 CRUD 同事务重算。
+    // 1.0 新增（契约 06 §5.1）：逻辑知识域计算态与系统级 PII 标记（ADR-056）。
     resolvedDomainIdsJson: text("resolved_domain_ids_json").notNull().default("[]"),
     aiAccessibleAll: integer("ai_accessible_all").notNull().default(0),
+    piiTagged: integer("pii_tagged").notNull().default(0),
+    piiHitSummary: text("pii_hit_summary").notNull().default(""),
     lastScannedAt: text("last_scanned_at").notNull(),
   },
   (t) => [index("idx_documents_root_dir").on(t.sourceRoot, t.dirPath)],
@@ -211,6 +213,8 @@ export const SCHEMA_DDL_STATEMENTS: readonly string[] = [
   wikilinks_json TEXT NOT NULL DEFAULT '[]',
   resolved_domain_ids_json TEXT NOT NULL DEFAULT '[]',
   ai_accessible_all INTEGER NOT NULL DEFAULT 0,
+  pii_tagged INTEGER NOT NULL DEFAULT 0,
+  pii_hit_summary TEXT NOT NULL DEFAULT '',
   last_scanned_at TEXT NOT NULL,
   UNIQUE(source_root, relative_path)
 )`,

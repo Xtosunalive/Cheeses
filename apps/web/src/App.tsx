@@ -91,6 +91,7 @@ function AppWorkspace({
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
   const [activeConceptTitle, setActiveConceptTitle] = useState<string>("");
   const [activeDocumentPath, setActiveDocumentPath] = useState<string>("");
+  const [activeZoneName, setActiveZoneName] = useState<string>("");
 
   // ⌘K / Ctrl+K opens the floating aggregated search from any view (AC-R5-03).
   useGlobalSearchHotkey(useCallback(() => setGlobalSearchOpen(true), []));
@@ -145,10 +146,11 @@ function AppWorkspace({
         route,
         activeConceptTitle,
         activeDocumentPath,
+        activeZoneName,
         settingsPanelLabel: route.view === "settings" ? settingsPanelTitle(route.panel) : "",
         navigate,
       }),
-    [route, activeConceptTitle, activeDocumentPath, navigate],
+    [route, activeConceptTitle, activeDocumentPath, activeZoneName, navigate],
   );
 
   const statusData = statusQuery.data;
@@ -332,7 +334,24 @@ function AppWorkspace({
         return (
           <SettingsLayout
             panel={route.panel}
-            onPanelChange={(panel) => navigate({ view: "settings", panel })}
+            zoneId={route.zoneId}
+            onPanelChange={(panel) => {
+              setActiveZoneName("");
+              navigate({ view: "settings", panel });
+            }}
+            onOpenZone={(zoneId) => {
+              setActiveZoneName("");
+              navigate({ view: "settings", panel: "zones", zoneId });
+            }}
+            onBackToZones={() => {
+              setActiveZoneName("");
+              navigate({ view: "settings", panel: "zones" });
+            }}
+            onOpenDocument={(documentId) => {
+              setActiveDocumentPath("");
+              navigate({ view: "document-detail", documentId });
+            }}
+            onZoneNameResolved={setActiveZoneName}
           />
         );
     }

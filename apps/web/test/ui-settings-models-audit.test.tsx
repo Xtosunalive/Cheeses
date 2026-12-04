@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { ModelsMcpPanel } from "@/features/settings/ModelsMcpPanel";
+import { LogsPanel } from "@/features/settings/LogsPanel";
+import { ModelsPanel } from "@/features/settings/ModelsPanel";
 import { apiClient } from "@/lib/api-client";
 import { ToastApiBinding } from "@/lib/toast";
 import type {
@@ -110,18 +111,16 @@ const AUDIT_LOGS: AuditLogsResponse = {
   retention_days: 90,
 };
 
-function Harness() {
+function Harness({ children }: { children: React.ReactNode }) {
   return (
     <AntApp>
       <ToastApiBinding />
-      <QueryClientProvider client={createInteractiveQueryClient()}>
-        <ModelsMcpPanel />
-      </QueryClientProvider>
+      <QueryClientProvider client={createInteractiveQueryClient()}>{children}</QueryClientProvider>
     </AntApp>
   );
 }
 
-describe("SPEC settings → 模型、MCP 与日志 panel (ADR-054① / 契约 07 §1.2)", () => {
+describe("SPEC settings → 模型 & 运行日志 independent panels (ADR-054① / ADR-056)", () => {
   beforeEach(() => {
     setupDomShims();
     vi.mocked(apiClient.getAiStatus).mockReset();
@@ -164,9 +163,13 @@ describe("SPEC settings → 模型、MCP 与日志 panel (ADR-054① / 契约 07
     flushModalMotion();
   });
 
-  it("renders per-task model rows with masked key status and tests connectivity with success/error feedback", async () => {
+  it("ModelsPanel renders per-task model rows with masked key status and tests connectivity", async () => {
     const user = userEvent.setup();
-    render(<Harness />);
+    render(
+      <Harness>
+        <ModelsPanel />
+      </Harness>,
+    );
 
     const discoveryRow = await screen.findByTestId("ai-model-row-discovery");
     expect(discoveryRow.textContent).toContain("qwen2.5:14b");
@@ -176,15 +179,12 @@ describe("SPEC settings → 模型、MCP 与日志 panel (ADR-054① / 契约 07
     expect(clusteringRow.getAttribute("data-task-enabled")).toBe("false");
     expect(clusteringRow.textContent).toContain("未配置");
 
-    // MCP 卡 2 归 M10，本期不渲染
-    expect(screen.queryByText("本机 Bearer 令牌")).toBeNull();
+    expect(screen.queryByTestId("audit-logs-panel")).toBeNull();
 
-    // 测试连通成功：就近反馈延迟
     await user.click(screen.getByTestId("btn-test-model-discovery"));
     expect(await screen.findByTestId("ai-model-test-ok-discovery")).not.toBeNull();
     await waitFor(() => expect(apiClient.testAiModel).toHaveBeenCalledWith({ task: "discovery" }));
 
-    // 失败：展示后端错误与出错键位，绝不静默
     vi.mocked(apiClient.testAiModel).mockRejectedValueOnce(
       new (await import("@/lib/api-client")).ApiClientError(
         502,
@@ -198,12 +198,17 @@ describe("SPEC settings → 模型、MCP 与日志 panel (ADR-054① / 契约 07
     expect(errorLine.textContent).toContain("CHEESES_AI_DISCOVERY");
   });
 
-  it("renders the unified audit flow with category filter, retention select and migrated calibrate/rebuild actions", async () => {
+  it("LogsPanel renders unified audit flow, category filter, retention select and calibrate/rebuild actions", async () => {
     const user = userEvent.setup();
-    render(<Harness />);
+    render(
+      <Harness>
+        <LogsPanel />
+      </Harness>,
+    );
 
     const panel = await screen.findByTestId("audit-logs-panel");
     expect(panel).not.toBeNull();
+    expect(screen.queryByTestId("ai-models-card")).toBeNull();
     expect(screen.getByTestId("audit-category-filter")).not.toBeNull();
     expect(screen.getByTestId("audit-retention-select")).not.toBeNull();
 
@@ -211,17 +216,14 @@ describe("SPEC settings → 模型、MCP 与日志 panel (ADR-054① / 契约 07
     expect(items).toHaveLength(2);
     expect(items[0]?.getAttribute("data-category")).toBe("sync");
     expect(items[1]?.getAttribute("data-category")).toBe("llm_call");
-    // 同步条目沿用随迁的触发文案映射
     expect(items[0]?.textContent).toContain("自动同步");
 
-    // 类别筛选：点击「同步」后按 category=sync 重新查询（限定在筛选器内避免命中条目标签）
     await user.click(within(screen.getByTestId("audit-category-filter")).getByText("同步"));
     await waitFor(() => expect(apiClient.getAuditLogs).toHaveBeenCalledTimes(2));
     expect(vi.mocked(apiClient.getAuditLogs).mock.calls[1]?.[0]).toMatchObject({
       category: "sync",
     });
 
-    // 兜底维护入口自顶栏迁入（文案保留）
     expect(screen.getByTestId("action-calibrate").textContent).toContain("立即校准");
     expect(screen.getByTestId("action-rebuild-index").textContent).toContain("重建搜索索引");
     await user.click(screen.getByTestId("action-calibrate"));
@@ -229,7 +231,6 @@ describe("SPEC settings → 模型、MCP 与日志 panel (ADR-054① / 契约 07
 
     await user.click(screen.getByTestId("action-rebuild-index"));
     expect(await screen.findByText("确认重建本地搜索索引？")).not.toBeNull();
-    // AntD Button 两字自动插空格（「重 建」），用锚定正则避免命中触发钮「重建搜索索引」
     fireEvent.click(
       (await screen.findAllByRole("button", { name: /^重\s*建$/, hidden: true }))[0]!,
     );

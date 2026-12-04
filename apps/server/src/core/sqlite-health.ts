@@ -46,7 +46,7 @@ export function openInitializedDb(indexPath: string): Database.Database {
  * 逃过 `schema_version` 核验导致 `openInitializedDb` 建索引崩溃。
  */
 const REQUIRED_TABLE_COLUMNS: ReadonlyArray<readonly [string, readonly string[]]> = [
-  ["documents", ["resolved_domain_ids_json", "ai_accessible_all"]],
+  ["documents", ["resolved_domain_ids_json", "ai_accessible_all", "pii_tagged", "pii_hit_summary"]],
   ["concepts", ["ai_accessible_all"]],
   ["pending_concepts", ["origin", "run_id"]],
   ["ai_runs", ["run_id"]],

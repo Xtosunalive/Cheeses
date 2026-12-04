@@ -22,9 +22,9 @@ async function openAuditPanel(page: Page): Promise<void> {
   await expect(gear).toBeVisible();
   await gear.click();
   await page.mouse.move(720, 400);
-  const modelsMenu = page.getByTestId("settings-menu-models");
-  await expect(modelsMenu).toBeVisible();
-  await modelsMenu.click();
+  const logsMenu = page.getByTestId("settings-menu-logs");
+  await expect(logsMenu).toBeVisible();
+  await logsMenu.click();
   await expect(page.getByTestId("audit-logs-panel")).toBeVisible();
 }
 

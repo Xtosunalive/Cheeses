@@ -268,4 +268,64 @@ export class PiiGuard {
     }
     return output;
   }
+
+  /**
+   * 扫描/导入期自动附加系统级只读 `PII` 标签（ADR-056，对齐 auto-ontology）：
+   * - 开启时（`enabled_for_cloud=true`）按 4 项内置规则 + 自定义保护项 − 例外放行白名单
+   *   检测文档正文并返回 `{ enabled: true, pii_tagged, pii_hit_summary }`；
+   * - 关闭时返回 `{ enabled: false, pii_tagged: false, pii_hit_summary: "" }`，调用方跳过检测
+   *   并原样保留已有 PII 标记。
+   */
+  inspectForTagging(text: string): {
+    readonly enabled: boolean;
+    readonly pii_tagged: boolean;
+    readonly pii_hit_summary: string;
+  } {
+    const config = this.security.getPiiConfig();
+    if (!config.enabled_for_cloud) {
+      return { enabled: false, pii_tagged: false, pii_hit_summary: "" };
+    }
+    const allowlist = new Set(config.allowlist);
+    const findings = [
+      ...collectBuiltinFindings(text, config),
+      ...collectCustomFindings(text, config.custom_items),
+    ].filter((finding) => !allowlist.has(finding.original));
+    if (findings.length === 0) {
+      return { enabled: true, pii_tagged: false, pii_hit_summary: "" };
+    }
+    const categoryCounts = new Map<string, number>();
+    for (const finding of findings) {
+      categoryCounts.set(finding.category, (categoryCounts.get(finding.category) ?? 0) + 1);
+    }
+    const hitSummary = [...categoryCounts.entries()]
+      .map(([category, count]) => `${category}×${count}`)
+      .join("、");
+    return { enabled: true, pii_tagged: true, pii_hit_summary: hitSummary };
+  }
+
+  /**
+   * ⌘K 搜索片段展示脱敏（ADR-056）：对已带 `pii_tagged=true` 标记文档的命中片段，
+   * 始终用占位符隐去敏感值原文（即便总开关后续关闭，既有 PII 标记仍保持摘要遮蔽）。
+   */
+  maskForDisplay(text: string): string {
+    const config = this.security.getPiiConfig();
+    const allowlist = new Set(config.allowlist);
+    const findings = [
+      ...collectBuiltinFindings(text, config),
+      ...collectCustomFindings(text, config.custom_items),
+    ].filter((finding) => !allowlist.has(finding.original));
+    if (findings.length === 0) {
+      return text;
+    }
+    const ordered = [...findings].sort((a, b) => a.start - b.start || b.end - a.end);
+    const pieces: string[] = [];
+    let cursor = 0;
+    for (const finding of ordered) {
+      if (finding.start < cursor) continue;
+      pieces.push(text.slice(cursor, finding.start), finding.placeholder);
+      cursor = finding.end;
+    }
+    pieces.push(text.slice(cursor));
+    return pieces.join("");
+  }
 }

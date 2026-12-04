@@ -68,9 +68,9 @@ export async function clickCapsuleCalibrate(page: Page): Promise<void> {
   await gear.click();
   // 齿轮点击后指针仍停在栏内会保持浮层展开并遮挡设置侧栏——先移开指针再点子面板
   await page.mouse.move(POINTER_REST.x, POINTER_REST.y);
-  const modelsMenu = page.getByTestId("settings-menu-models");
-  await expect(modelsMenu).toBeVisible();
-  await modelsMenu.click();
+  const logsMenu = page.getByTestId("settings-menu-logs");
+  await expect(logsMenu).toBeVisible();
+  await logsMenu.click();
   const calibrateBtn = page.getByTestId("action-calibrate");
   await expect(calibrateBtn).toBeVisible();
   await Promise.all([

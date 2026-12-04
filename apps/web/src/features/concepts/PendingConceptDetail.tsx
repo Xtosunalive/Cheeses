@@ -218,6 +218,15 @@ export function PendingConceptDetail({
             <Tag color="warning" style={{ marginInlineEnd: 0 }}>
               提炼与确认
             </Tag>
+            {data.pii_tagged ? (
+              <Tag
+                color="warning"
+                style={{ marginInlineEnd: 0 }}
+                data-testid="concept-detail-pii-tag"
+              >
+                PII
+              </Tag>
+            ) : null}
           </div>
         </div>
       ) : (

@@ -40,6 +40,8 @@ export function documentRowValues(doc: RuntimeDocument) {
     sourceTagsJson: JSON.stringify(doc.source_tags ?? []),
     resolvedDomainIdsJson: JSON.stringify(doc.resolved_domain_ids ?? []),
     aiAccessibleAll: doc.ai_accessible_all ?? 0,
+    piiTagged: doc.pii_tagged ? 1 : 0,
+    piiHitSummary: doc.pii_hit_summary ?? "",
     wikilinksJson: JSON.stringify(doc.wikilinks),
     lastScannedAt: d.last_scanned_at ?? d.acknowledged_at,
   };

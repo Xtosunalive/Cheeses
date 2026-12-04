@@ -8,7 +8,7 @@ import {
   StopOutlined,
 } from "@ant-design/icons";
 import type { DocumentTreeNode } from "@cheeses/shared";
-import { Button, Dropdown, Tooltip, Typography, theme } from "antd";
+import { Button, Dropdown, Tag, Tooltip, Typography, theme } from "antd";
 import { type DragEvent, type KeyboardEvent, useState } from "react";
 import { DRAG_DIR_MIME } from "./ExcludedDirsCollapse";
 
@@ -235,6 +235,20 @@ export function DocumentTreeRows({
             >
               {node.name}
             </Typography.Text>
+            {node.pii_tagged ? (
+              <Tooltip
+                title={node.pii_hit_summary ? `含敏感信息：${node.pii_hit_summary}` : "含敏感信息"}
+              >
+                <Tag
+                  color="warning"
+                  className="shrink-0"
+                  style={{ marginInlineEnd: 0 }}
+                  data-testid="doc-tree-pii-tag"
+                >
+                  PII
+                </Tag>
+              </Tooltip>
+            ) : null}
             {node.status === "drifted" ? (
               <Tooltip title="原文有改动">
                 <span

@@ -130,10 +130,14 @@ export function createApp(options: CreateAppOptions) {
   const store = options.store ?? new SqliteFtsReadModelStore(libraryRealDir);
   const command = new CommandService(libraryRealDir, store);
   const localSecurity = new LocalSecurityManager(libraryRealDir);
-  // 1.0 逻辑知识域投影 enricher（ADR-049 依赖倒置缝）：闭包现读最新本体补齐
-  // resolved_domain_ids / ai_accessible_all / source_tags 计算态，此后所有
-  // RuntimeDocument / RuntimeConcept 写路径（含重建镜像）统一生效。
-  store.setProjectionEnricher(createOntologyProjectionEnricher(store));
+  const ai = new AiService(store, localSecurity);
+  // 1.0 逻辑知识域与系统级 PII 投影 enricher（ADR-049 / ADR-056 依赖倒置缝）：
+  // 闭包现读最新本体与本机安全配置，补齐 resolved_domain_ids / ai_accessible_all /
+  // source_tags / pii_tagged 计算态；搜索片段脱敏回调同步注入。
+  store.setProjectionEnricher(
+    createOntologyProjectionEnricher(store, (text) => ai.piiGuard.inspectForTagging(text)),
+  );
+  store.setSnippetSanitizer?.((text) => ai.piiGuard.maskForDisplay(text));
   const discoverer = options.discoverer ?? new RemarkWikilinkDiscoverer();
   const documents = new DocumentService(libraryRealDir, store, command, discoverer);
   const ontology = new OntologyService(store, command);
@@ -154,7 +158,6 @@ export function createApp(options: CreateAppOptions) {
     () => localSecurity.getAuditRetentionDays(),
   );
   const security = new SecuritySettingsService(localSecurity, store);
-  const ai = new AiService(store, localSecurity);
   if (store instanceof SqliteFtsReadModelStore) {
     store.setSelfHealHandler(async () => {
       await system.runSyncedRebuild();

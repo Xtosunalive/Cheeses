@@ -2,8 +2,10 @@ import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import type { SettingsPanel } from "@/lib/router";
 import { Button, Menu, Tooltip, theme } from "antd";
 import { useState } from "react";
-import { ModelsMcpPanel } from "./ModelsMcpPanel";
-import { PiiPanel } from "./PiiPanel";
+import { LogsPanel } from "./LogsPanel";
+import { ModelsPanel } from "./ModelsPanel";
+import { PrivacyPanel } from "./PrivacyPanel";
+import { ZoneDetailPage } from "./ZoneDetailPage";
 import { ZonesPanel } from "./ZonesPanel";
 
 const PANEL_META: ReadonlyArray<{
@@ -17,14 +19,19 @@ const PANEL_META: ReadonlyArray<{
     testId: "settings-menu-zones",
   },
   {
-    key: "pii",
-    label: "敏感信息保护（PII）",
-    testId: "settings-menu-pii",
+    key: "privacy",
+    label: "隐私保护",
+    testId: "settings-menu-privacy",
   },
   {
     key: "models",
-    label: "模型、MCP 与日志",
+    label: "模型",
     testId: "settings-menu-models",
+  },
+  {
+    key: "logs",
+    label: "运行日志",
+    testId: "settings-menu-logs",
   },
 ];
 
@@ -34,15 +41,28 @@ export function settingsPanelTitle(panel: SettingsPanel): string {
 
 export interface SettingsLayoutProps {
   panel: SettingsPanel;
+  zoneId?: string;
   onPanelChange: (panel: SettingsPanel) => void;
+  onOpenZone: (zoneId: string) => void;
+  onBackToZones: () => void;
+  onOpenDocument: (documentId: string) => void;
+  onZoneNameResolved?: (name: string) => void;
 }
 
 /**
- * 「设置」二级布局（ADR-054② / 契约 07 §1.2）：可折叠二级侧栏 + 唯一语义 `<h1>`。
- * M8 形态仅 3 个子页；第 4 项「AI 发现与编译」按 ADR-055 随 M9 的 `AiDiscoveryPanel`
- * 一起上线，本期严禁渲染悬空入口。卡片 2「本机 MCP 接入」同理归 M10。
+ * 「设置」二级布局（ADR-054② / ADR-056）：
+ * M8 形态单职责四项：`知识域 / 隐私保护 / 模型 / 运行日志`；
+ * `MCP` 随 M10、`AI 发现与编译` 随 M9 上线，本期严禁渲染空壳占位入口。
  */
-export function SettingsLayout({ panel, onPanelChange }: SettingsLayoutProps) {
+export function SettingsLayout({
+  panel,
+  zoneId,
+  onPanelChange,
+  onOpenZone,
+  onBackToZones,
+  onOpenDocument,
+  onZoneNameResolved,
+}: SettingsLayoutProps) {
   const { token } = theme.useToken();
   const [collapsed, setCollapsed] = useState(false);
   const activeMeta = PANEL_META.find((meta) => meta.key === panel) ?? {
@@ -53,11 +73,23 @@ export function SettingsLayout({ panel, onPanelChange }: SettingsLayoutProps) {
   const renderPanel = () => {
     switch (panel) {
       case "zones":
-        return <ZonesPanel />;
-      case "pii":
-        return <PiiPanel />;
+        return zoneId ? (
+          <ZoneDetailPage
+            key={zoneId}
+            zoneId={zoneId}
+            onBack={onBackToZones}
+            onOpenDocument={onOpenDocument}
+            onNameResolved={onZoneNameResolved}
+          />
+        ) : (
+          <ZonesPanel onOpenZone={onOpenZone} />
+        );
+      case "privacy":
+        return <PrivacyPanel />;
       case "models":
-        return <ModelsMcpPanel />;
+        return <ModelsPanel />;
+      case "logs":
+        return <LogsPanel />;
     }
   };
 

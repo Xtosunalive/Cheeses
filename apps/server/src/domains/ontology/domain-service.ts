@@ -311,13 +311,23 @@ export class DomainService {
   }
 }
 
+type DocumentPiiInspector = (text: string) => {
+  readonly enabled: boolean;
+  readonly pii_tagged: boolean;
+  readonly pii_hit_summary: string;
+};
+
 /**
  * 投影 enricher 工厂（组合根 `createApp` 注册到 `store.setProjectionEnricher`）：
  * 闭包每次现读 `store.getOntology()` 最新本体（绝不缓存快照），对每条
  * document/concept 运行 domain-resolution 补齐
- * `resolved_domain_ids / ai_accessible_all / source_tags` 三字段。
+ * `resolved_domain_ids / ai_accessible_all / source_tags` 三字段，并按 ADR-056
+ * 在隐私保护开启时自动附加系统级只读 `pii_tagged`（关闭时保留已有标记）。
  */
-export function createOntologyProjectionEnricher(store: ReadModelStore): ProjectionEnricher {
+export function createOntologyProjectionEnricher(
+  store: ReadModelStore,
+  piiInspector?: DocumentPiiInspector,
+): ProjectionEnricher {
   const collectConceptTagsForDocument = (docId: string): string[] => {
     const tags = new Set<string>();
     for (const record of store.conceptsById.values()) {
@@ -363,10 +373,23 @@ export function createOntologyProjectionEnricher(store: ReadModelStore): Project
         conceptTags: collectConceptTagsForDocument(doc.id),
         domains,
       });
+
+      let piiTagged = input.previousPiiTagged ?? runtime?.pii_tagged ?? false;
+      let piiHitSummary = input.previousPiiHitSummary ?? runtime?.pii_hit_summary ?? "";
+      if (piiInspector && !doc.excluded_by_blacklist && freshContent !== undefined) {
+        const inspected = piiInspector(freshContent);
+        if (inspected.enabled) {
+          piiTagged = inspected.pii_tagged;
+          piiHitSummary = inspected.pii_hit_summary;
+        }
+      }
+
       return {
         resolved_domain_ids: resolution.resolved_domain_ids,
         ai_accessible_all: resolution.ai_accessible_all,
         source_tags: docTags,
+        pii_tagged: piiTagged,
+        pii_hit_summary: piiHitSummary,
       };
     }
     return {};

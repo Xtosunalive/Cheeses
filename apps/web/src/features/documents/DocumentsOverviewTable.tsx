@@ -47,6 +47,20 @@ export function DocumentsOverviewTable({
               aria-hidden="true"
             />
             <span className="truncate">{doc.title}</span>
+            {doc.pii_tagged ? (
+              <Tooltip
+                title={doc.pii_hit_summary ? `含敏感信息：${doc.pii_hit_summary}` : "含敏感信息"}
+              >
+                <Tag
+                  color="warning"
+                  className="shrink-0"
+                  style={{ marginInlineEnd: 0 }}
+                  data-testid="document-row-pii-tag"
+                >
+                  PII
+                </Tag>
+              </Tooltip>
+            ) : null}
           </div>
         </Tooltip>
       ),

@@ -288,6 +288,7 @@ export function CertifiedConceptDetail({
         conceptName={data.concept.name}
         certification={data.concept.certification}
         formatStatus={data.concept.format_status}
+        piiTagged={data.pii_tagged}
         editDisabled={isInvalid}
         saveDisabled={!dirty || isInvalid}
         saveLoading={saveMutation.isPending}

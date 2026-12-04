@@ -5,7 +5,7 @@ import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { ArrowLeftOutlined, CheckCircleOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Typography, theme } from "antd";
+import { Alert, Button, Tag, Tooltip, Typography, theme } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   DocumentConceptDrawerHost,
@@ -331,6 +331,24 @@ export function DocumentDetailView({
               <Typography.Title level={4} className="truncate">
                 {doc.title}
               </Typography.Title>
+              {detailQuery.data?.pii_tagged ? (
+                <Tooltip
+                  title={
+                    detailQuery.data.pii_hit_summary
+                      ? `含敏感信息：${detailQuery.data.pii_hit_summary}`
+                      : "含敏感信息（系统只读标记）"
+                  }
+                >
+                  <Tag
+                    color="warning"
+                    className="shrink-0"
+                    style={{ marginInlineEnd: 0 }}
+                    data-testid="document-detail-pii-tag"
+                  >
+                    PII
+                  </Tag>
+                </Tooltip>
+              ) : null}
             </div>
           </div>
 

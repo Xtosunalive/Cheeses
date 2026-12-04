@@ -187,6 +187,7 @@ export function listConceptsProjection(
       const doc = source.documentsById.get(ev.document_id);
       return doc?.document.status === "drifted";
     });
+    const piiTagged = c.evidence.some((ev) => source.documentsById.get(ev.document_id)?.pii_tagged);
     const evidencePaths = resolveEvidencePaths(source, c.evidence);
 
     allEntries.push({
@@ -217,6 +218,7 @@ export function listConceptsProjection(
             }
           : {}),
         has_drifted_source: hasDriftedSource,
+        ...(piiTagged ? { pii_tagged: true } : {}),
       },
     });
   }
@@ -226,6 +228,9 @@ export function listConceptsProjection(
       const doc = source.documentsById.get(ev.document_id);
       return doc?.document.status === "drifted";
     });
+    const piiTagged = pending.evidence.some(
+      (ev) => source.documentsById.get(ev.document_id)?.pii_tagged,
+    );
     const evidencePaths = resolveEvidencePaths(source, pending.evidence);
 
     allEntries.push({
@@ -253,6 +258,7 @@ export function listConceptsProjection(
             }
           : {}),
         has_drifted_source: hasDriftedSource,
+        ...(piiTagged ? { pii_tagged: true } : {}),
       },
     });
   }

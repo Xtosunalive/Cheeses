@@ -33,6 +33,10 @@ export interface DocumentTreeNode {
   blacklisted?: boolean;
   /** 实际命中的黑名单规则前缀（嵌套子目录继承父目录规则时用于精确移除，避免 404）。 */
   blacklist_rule_prefix?: string;
+  /** 系统级只读 PII 标记（ADR-056：隐私保护开启时扫描自动附加，关闭时保留已有标记）。 */
+  pii_tagged?: boolean;
+  /** 命中敏感类别脱敏摘要（仅类别与次数，不含原文）。 */
+  pii_hit_summary?: string;
   children?: DocumentTreeNode[];
 }
 
@@ -45,6 +49,8 @@ export const DocumentTreeNodeSchema: z.ZodType<DocumentTreeNode> = z.lazy(() =>
     status: DocumentSyncStatusSchema.optional(),
     blacklisted: z.boolean().optional(),
     blacklist_rule_prefix: z.string().optional(),
+    pii_tagged: z.boolean().optional(),
+    pii_hit_summary: z.string().optional(),
     children: z.array(DocumentTreeNodeSchema).optional(),
   }),
 );
@@ -55,6 +61,8 @@ export const DocumentListItemSchema = SourceDocumentSchema.extend({
   // 契约 07 §2.2：`GET /api/documents/tree` 附文档逻辑归属域列表（ADR-049 计算态）。
   // optional：enricher 未注册/未计算时省略（消费侧按空列表处理）。
   resolved_domain_ids: z.array(z.string()).optional(),
+  pii_tagged: z.boolean().optional(),
+  pii_hit_summary: z.string().optional(),
 });
 export type DocumentListItem = z.infer<typeof DocumentListItemSchema>;
 
@@ -113,5 +121,7 @@ export const DocumentDetailResponseSchema = z.strictObject({
   line_bindings: z.record(z.string(), z.array(DocumentLineBindingSchema)).optional(),
   ambiguous_wikilinks: z.array(DocumentAmbiguousWikilinkSchema).optional(),
   source_tags: z.array(z.string()).optional(),
+  pii_tagged: z.boolean().optional(),
+  pii_hit_summary: z.string().optional(),
 });
 export type DocumentDetailResponse = z.infer<typeof DocumentDetailResponseSchema>;

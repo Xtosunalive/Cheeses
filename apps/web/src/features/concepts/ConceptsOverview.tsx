@@ -18,6 +18,7 @@ import {
   Spin,
   Tabs,
   Tag,
+  Tooltip,
   Typography,
   theme,
 } from "antd";
@@ -151,6 +152,17 @@ function ConceptCardItem({
             ) : null}
             {showCrossDocBadge && (card.evidence_doc_count ?? 0) > 1 ? (
               <Tag style={{ marginInlineEnd: 0 }}>跨 {card.evidence_doc_count} 篇</Tag>
+            ) : null}
+            {card.pii_tagged ? (
+              <Tooltip title="来源文档含敏感信息（系统只读标记）">
+                <Tag
+                  color="warning"
+                  style={{ marginInlineEnd: 0 }}
+                  data-testid="concept-card-pii-tag"
+                >
+                  PII
+                </Tag>
+              </Tooltip>
             ) : null}
             {card.has_drifted_source ? (
               <Tag color="warning" style={{ marginInlineEnd: 0 }}>

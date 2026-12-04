@@ -78,6 +78,7 @@ export function searchReadModel(
   source: SearchableStore,
   engine: SqliteIndexEngine,
   query: SearchQuery,
+  snippetSanitizer?: (text: string) => string,
 ): SearchResponse {
   const matchExpr = buildFtsMatchExpression(query.q);
   if (!matchExpr) {
@@ -135,12 +136,15 @@ export function searchReadModel(
     const runtimeDoc = source.documentsById.get(row.document_id);
     const originalText = runtimeDoc?.content_markdown ?? "";
     const hit = originalText ? locateInOriginalText(originalText, query.q, tokens) : undefined;
+    const rawSnippet = hit?.snippet ?? runtimeDoc?.document.title ?? row.title;
+    const snippet =
+      runtimeDoc?.pii_tagged && snippetSanitizer ? snippetSanitizer(rawSnippet) : rawSnippet;
     documents.push({
       id: row.document_id,
       source_root: row.source_root,
       relative_path: row.relative_path,
       title: row.title,
-      snippet: hit?.snippet ?? runtimeDoc?.document.title ?? row.title,
+      snippet,
       ...(hit ? { locator: `L${hit.line}` } : {}),
     });
   }

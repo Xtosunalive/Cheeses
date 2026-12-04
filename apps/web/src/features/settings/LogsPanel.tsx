@@ -4,7 +4,7 @@ import { queryKeys } from "@/lib/query-keys";
 import { summarizeRebuild, summarizeScanCleanup } from "@/lib/scan-summary";
 import { toast } from "@/lib/toast";
 import { ClearOutlined, ReloadOutlined } from "@ant-design/icons";
-import type { AuditLogCategoryFilter, AuditLogItem, AuditLogsResponse } from "@cheeses/shared";
+import type { AuditLogCategoryFilter, AuditLogItem } from "@cheeses/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Badge,
@@ -21,22 +21,15 @@ import {
   theme,
 } from "antd";
 import { useState } from "react";
-import { AiModelRow } from "./AiModelRow";
 
 /**
- * 设置 → 模型、MCP 与日志（契约 07 §1.2 / ADR-054①）：
- * 卡 1 三任务模型行（`.env` 脱敏状态 + 连通测试，0 明文密钥、绝不静默回落）；
- * 卡 3 统一「运行与审计流水」（文件同步 + AI/PII/MCP 合一查询、保留天数、兜底
- * 「立即校准｜重建搜索索引」——自顶栏退役的同步入口在此收口）。
- * 卡 2「本机 MCP 只读接入」按 ADR-054/v1.0 范围归 M10，本期不渲染。
+ * 设置 → 运行日志（ADR-056 单职责独立子页）：
+ * 统一承载文件同步与 AI/PII/MCP 审计流水、保留天数调整，以及兜底「立即校准｜重建搜索索引」。
  */
 
-const AI_STATUS_STALE_TIME_MS = 15_000;
 const AUDIT_STALE_TIME_MS = 10_000;
-
 const RETENTION_OPTIONS = [1, 7, 30, 90, 180, 365, 730, 1095, 1825, 3650];
 
-/** sync 条目 operation 即触发方式，沿用退役胶囊的触发文案映射（随迁不改语义）。 */
 const TRIGGER_LABELS: Record<string, string> = {
   boot: "启动同步",
   watcher: "自动同步",
@@ -72,7 +65,6 @@ function pad2(value: number): string {
   return String(value).padStart(2, "0");
 }
 
-/** 自退役胶囊随迁的紧凑时钟格式（HH:mm:ss，非法 ISO 原样回显）。 */
 function formatClock(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
@@ -80,7 +72,6 @@ function formatClock(iso: string): string {
 }
 
 function AuditLogRow({ item }: { item: AuditLogItem }) {
-  const { token } = theme.useToken();
   const label =
     item.source === "sync"
       ? (TRIGGER_LABELS[item.operation] ?? item.operation)
@@ -114,17 +105,11 @@ function AuditLogRow({ item }: { item: AuditLogItem }) {
   );
 }
 
-export function ModelsMcpPanel() {
+export function LogsPanel() {
   const queryClient = useQueryClient();
   const { token } = theme.useToken();
   const [category, setCategory] = useState<AuditLogCategoryFilter>("all");
   const [rebuildConfirmOpen, setRebuildConfirmOpen] = useState(false);
-
-  const aiStatusQuery = useQuery({
-    queryKey: queryKeys.aiStatus,
-    queryFn: apiClient.getAiStatus,
-    staleTime: AI_STATUS_STALE_TIME_MS,
-  });
 
   const securityQuery = useQuery({
     queryKey: queryKeys.securitySettings,
@@ -183,35 +168,10 @@ export function ModelsMcpPanel() {
     },
   });
 
-  const models = aiStatusQuery.data?.models ?? [];
   const auditItems = auditQuery.data?.items ?? [];
 
   return (
-    <div className="space-y-4" data-testid="settings-models-panel">
-      {/* 卡 1：AI 模型配置（按任务分配，读取 .env，0 明文密钥——语义注释，页面不展示） */}
-      <Card size="small" title="AI 模型配置" data-testid="ai-models-card">
-        {aiStatusQuery.isLoading ? (
-          <div className="flex justify-center py-6">
-            <Spin />
-          </div>
-        ) : aiStatusQuery.isError ? (
-          <QueryErrorState
-            error={aiStatusQuery.error}
-            onRetry={() => void aiStatusQuery.refetch()}
-            compact
-          />
-        ) : (
-          <div className="space-y-2">
-            {models.map((slot) => (
-              <AiModelRow key={slot.task} slot={slot} />
-            ))}
-          </div>
-        )}
-      </Card>
-
-      {/* 卡 2「本机 MCP 只读接入与可答性预检试测」归 M10（ADR-054 / v1.0 §2.3），本期不渲染 */}
-
-      {/* 卡 3：统一运行与审计流水（文件同步 + AI/PII/MCP 合一，不记正文——语义注释，页面不展示） */}
+    <div className="space-y-4" data-testid="settings-logs-panel">
       <Card
         size="small"
         title="运行与审计流水"

@@ -20,6 +20,7 @@ import {
   listRecentSyncLogsOp,
   pruneExpiredAuditLogsOp,
   pruneSupersededLlmPendingsOp,
+  readDocumentPiiMarksOp,
   replacePendingAllOp,
   upsertPendingOp,
 } from "./sqlite-ai-ops.js";
@@ -343,6 +344,13 @@ export class SqliteIndexEngine {
 
   listRecentAiRuns(limit: number): AiRun[] {
     return listRecentAiRunsOp(this.db, limit, (reason) => this.markNeedsRebuild(reason));
+  }
+
+  readDocumentPiiMarks(): Map<
+    string,
+    { readonly pii_tagged: boolean; readonly pii_hit_summary: string }
+  > {
+    return readDocumentPiiMarksOp(this.db);
   }
 
   /**

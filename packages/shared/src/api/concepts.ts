@@ -164,6 +164,7 @@ export const ConceptCardSchema = z.strictObject({
   first_evidence_excerpt: z.string().optional(),
   first_evidence_path: z.string().optional(),
   has_drifted_source: z.boolean().optional(),
+  pii_tagged: z.boolean().optional(),
 });
 export type ConceptCard = z.infer<typeof ConceptCardSchema>;
 
@@ -200,6 +201,7 @@ export const ConceptDetailResponseSchema = z.strictObject({
   evidence_by_document: z.array(EvidenceDocumentGroupSchema).optional(),
   format_error: FormatErrorSchema.optional(),
   all_sources_removed: z.boolean(),
+  pii_tagged: z.boolean().optional(),
 });
 export type ConceptDetailResponse = z.infer<typeof ConceptDetailResponseSchema>;
 
@@ -210,5 +212,6 @@ export const PendingConceptDetailResponseSchema = z.strictObject({
   certification: z.literal("pending"),
   evidence: z.array(EvidenceWithStatusSchema),
   evidence_by_document: z.array(EvidenceDocumentGroupSchema).optional(),
+  pii_tagged: z.boolean().optional(),
 });
 export type PendingConceptDetailResponse = z.infer<typeof PendingConceptDetailResponseSchema>;

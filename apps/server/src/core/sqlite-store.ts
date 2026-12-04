@@ -55,8 +55,8 @@ export class SqliteFtsReadModelStore implements ReadModelStore {
   private closed = false;
   private selfHealHandler: (() => Promise<void>) | null = null;
   private pendingSelfHeal: Promise<void> | null = null;
-  /** 投影 enrichment 依赖倒置缝（Rule 1）：由组合根注册，未注册直通缺省。 */
   private projectionEnricher: ProjectionEnricher | null = null;
+  private snippetSanitizer: ((text: string) => string) | null = null;
 
   constructor(libraryRealDir: string) {
     this.libraryRealDir = fs.realpathSync(libraryRealDir);
@@ -78,23 +78,24 @@ export class SqliteFtsReadModelStore implements ReadModelStore {
     this.selfHealHandler = handler;
   }
 
-  /**
-   * 注册/注销投影 enrichment 回调（依赖倒置缝，契约 06 §5.1）：注册后所有
-   * RuntimeDocument / RuntimeConcept 写路径（批量 upsert、syncSourcesBatch、概念
-   * create/confirm/update、clearAndMirror 重建镜像）在写行值前经 enricher 补齐
-   * `resolved_domain_ids / ai_accessible_all / source_tags`；传 null 注销（直通缺省）。
-   */
   setProjectionEnricher(enricher: ProjectionEnricher | null): void {
     this.projectionEnricher = enricher;
+  }
+
+  setSnippetSanitizer(sanitizer: ((text: string) => string) | null): void {
+    this.snippetSanitizer = sanitizer;
   }
 
   private enrichDocument(doc: RuntimeDocument): RuntimeDocument {
     if (!this.projectionEnricher) {
       return doc;
     }
+    const existing = this.documentsById.get(doc.document.id);
     const enrichment = this.projectionEnricher({
       document: doc.document,
       contentMarkdown: doc.content_markdown,
+      previousPiiTagged: doc.pii_tagged ?? existing?.pii_tagged,
+      previousPiiHitSummary: doc.pii_hit_summary ?? existing?.pii_hit_summary,
     });
     return {
       ...doc,
@@ -105,6 +106,10 @@ export class SqliteFtsReadModelStore implements ReadModelStore {
         ? { ai_accessible_all: enrichment.ai_accessible_all }
         : {}),
       ...(enrichment.source_tags !== undefined ? { source_tags: [...enrichment.source_tags] } : {}),
+      ...(enrichment.pii_tagged !== undefined ? { pii_tagged: enrichment.pii_tagged } : {}),
+      ...(enrichment.pii_hit_summary !== undefined
+        ? { pii_hit_summary: enrichment.pii_hit_summary }
+        : {}),
     };
   }
 
@@ -385,7 +390,7 @@ export class SqliteFtsReadModelStore implements ReadModelStore {
   // --- Search & wakeup (FTS5) ---
 
   search(query: SearchQuery): SearchResponse {
-    return searchReadModel(this, this.engine, query);
+    return searchReadModel(this, this.engine, query, this.snippetSanitizer ?? undefined);
   }
 
   wakeup(conceptId: string): ConceptWakeupResponse {

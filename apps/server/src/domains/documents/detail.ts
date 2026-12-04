@@ -185,5 +185,9 @@ export function getDocumentDetailCore(
     line_bindings: lineBindings,
     ambiguous_wikilinks: isBlacklisted ? [] : (discovered?.ambiguous_wikilinks ?? []),
     source_tags: extractSourceTags(contentMarkdown),
+    ...(runtimeDoc.pii_tagged ? { pii_tagged: true } : {}),
+    ...(runtimeDoc.pii_tagged && runtimeDoc.pii_hit_summary
+      ? { pii_hit_summary: runtimeDoc.pii_hit_summary }
+      : {}),
   };
 }

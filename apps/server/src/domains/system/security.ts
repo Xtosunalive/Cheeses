@@ -84,25 +84,44 @@ export class SecuritySettingsService {
       }
       this.security.setAllowlist([...merged]);
     }
+    this.refreshDocumentPiiTagsIfEnabled();
     return this.getSecuritySettings();
   }
 
   /** `POST /api/settings/pii/items`：新建个人敏感项（id 服务端生成；非法正则 422）。 */
   createPiiItem(input: CreatePiiItemRequest): SecuritySettingsResponse {
     this.security.createPiiItem(input);
+    this.refreshDocumentPiiTagsIfEnabled();
     return this.getSecuritySettings();
   }
 
   /** `PATCH /api/settings/pii/items`：按 id 局部更新单项（改 pattern 复检正则 422）。 */
   updatePiiItem(input: UpdatePiiItemRequest): SecuritySettingsResponse {
     this.security.updatePiiItem(input);
+    this.refreshDocumentPiiTagsIfEnabled();
     return this.getSecuritySettings();
   }
 
   /** `DELETE /api/settings/pii/items`：删除单项（未命中 404）。 */
   removePiiItem(input: DeletePiiItemRequest): SecuritySettingsResponse {
     this.security.removePiiItem(input.id);
+    this.refreshDocumentPiiTagsIfEnabled();
     return this.getSecuritySettings();
+  }
+
+  /**
+   * ADR-056（对齐 auto-ontology）：仅当隐私保护开启时重扫全库未拉黑文档刷新系统级只读
+   * `pii_tagged`；关闭时直接跳过，已有 PII 标记原样保留。
+   */
+  private refreshDocumentPiiTagsIfEnabled(): void {
+    if (!this.security.getPiiConfig().enabled_for_cloud) {
+      return;
+    }
+    for (const runtimeDoc of [...this.store.documentsById.values()]) {
+      if (!runtimeDoc.document.excluded_by_blacklist) {
+        this.store.setRuntimeDocument(runtimeDoc);
+      }
+    }
   }
 
   /** `PATCH /api/settings/audit-retention`：更新保留天数并立即清理过期审计日志。 */

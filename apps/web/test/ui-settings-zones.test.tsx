@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { ZoneDetailPage } from "@/features/settings/ZoneDetailPage";
 import { ZonesPanel } from "@/features/settings/ZonesPanel";
 import { apiClient } from "@/lib/api-client";
 import { ToastApiBinding } from "@/lib/toast";
@@ -60,16 +61,16 @@ function domainsResponse(domains: ListDomainsResponse["domains"]): ListDomainsRe
   return { domains, ontology_version: 2 };
 }
 
-function PanelHarness() {
+function PanelHarness({ onOpenZone = vi.fn() }: { onOpenZone?: (id: string) => void }) {
   return (
     <AntApp>
       <ToastApiBinding />
-      <ZonesPanel />
+      <ZonesPanel onOpenZone={onOpenZone} />
     </AntApp>
   );
 }
 
-describe("SPEC settings → 知识域 panel (ADR-049 / ADR-054② / 契约 07 §1.2)", () => {
+describe("SPEC settings → 知识域 panel & detail page (ADR-049 / ADR-056)", () => {
   beforeEach(() => {
     setupDomShims();
     vi.mocked(apiClient.listDomains).mockReset();
@@ -104,46 +105,32 @@ describe("SPEC settings → 知识域 panel (ADR-049 / ADR-054② / 契约 07 §
     flushModalMotion();
   });
 
-  it("renders zone cards with the 3px top color strip, AI/MCP switch accessible name and default-domain marker", async () => {
+  it("renders zone cards and navigates directly into detail page on card click (without bubbling switch clicks)", async () => {
+    const user = userEvent.setup();
+    const onOpenZone = vi.fn();
     render(
       <QueryClientProvider client={createInteractiveQueryClient()}>
-        <PanelHarness />
+        <PanelHarness onOpenZone={onOpenZone} />
       </QueryClientProvider>,
     );
 
     const cards = await screen.findAllByTestId("zone-card");
     expect(cards).toHaveLength(2);
+    expect(cards[0]!.getAttribute("data-zone-default")).toBe("true");
+    expect(cards[0]!.textContent).toContain("默认知识域，不可删除");
 
-    // getAllByTestId returns in DOM order: default domain first (server list order)
-    const defaultCard = cards[0]!;
-    expect(defaultCard.getAttribute("data-zone-default")).toBe("true");
-    expect(defaultCard.getAttribute("data-ai-accessible")).toBe("false");
-    expect(defaultCard.textContent).toContain("默认知识域，不可删除");
-
+    // 点击开关不应触发卡片跳转
     const switches = screen.getAllByRole("switch", { name: "允许 AI / MCP 访问" });
-    expect(switches).toHaveLength(2);
-    const customSwitch = switches[1] as HTMLButtonElement;
-    expect(customSwitch.getAttribute("aria-checked")).toBe("true");
-  });
-
-  it("toggles ai_accessible through PATCH /api/domains/:id and updates the switch", async () => {
-    const user = userEvent.setup();
-    render(
-      <QueryClientProvider client={createInteractiveQueryClient()}>
-        <PanelHarness />
-      </QueryClientProvider>,
-    );
-
-    const switches = await screen.findAllByRole("switch", { name: "允许 AI / MCP 访问" });
-    // default domain off -> on
     await user.click(switches[0]!);
-
     await waitFor(() => expect(apiClient.updateDomain).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(apiClient.updateDomain).mock.calls[0]?.[0]).toBe(DEFAULT_DOMAIN.id);
-    expect(vi.mocked(apiClient.updateDomain).mock.calls[0]?.[1]).toEqual({ ai_accessible: true });
+    expect(onOpenZone).not.toHaveBeenCalled();
+
+    // 直接点击卡片本体跳转至详情页
+    await user.click(cards[1]!);
+    expect(onOpenZone).toHaveBeenCalledWith(CUSTOM_DOMAIN.id);
   });
 
-  it("omits the 删除 action for the default domain (VAL-07)", async () => {
+  it("omits the 删除 action for the default domain and confirms deletion for custom domains", async () => {
     const user = userEvent.setup();
     vi.mocked(apiClient.listDomains).mockResolvedValue(domainsResponse([DEFAULT_DOMAIN]));
     render(
@@ -154,12 +141,10 @@ describe("SPEC settings → 知识域 panel (ADR-049 / ADR-054② / 契约 07 §
 
     await screen.findByTestId("zone-card");
     await user.click(screen.getByTestId("zone-card-menu"));
-    expect(await screen.findByText("编辑")).not.toBeNull();
+    expect(await screen.findByText("进入配置")).not.toBeNull();
     expect(screen.queryByText("删除")).toBeNull();
-  });
 
-  it("confirms non-default deletion with the回挂提示 Popconfirm copy", async () => {
-    const user = userEvent.setup();
+    cleanup();
     vi.mocked(apiClient.listDomains).mockResolvedValue(domainsResponse([CUSTOM_DOMAIN]));
     render(
       <QueryClientProvider client={createInteractiveQueryClient()}>
@@ -169,66 +154,53 @@ describe("SPEC settings → 知识域 panel (ADR-049 / ADR-054② / 契约 07 §
 
     await screen.findByTestId("zone-card");
     await user.click(screen.getByTestId("zone-card-menu"));
-    // happy-dom 弹层动画不派发 transitionend（userEvent 会拒绝 display:none 节点），改 fireEvent 直点菜单项
     fireEvent.click(await screen.findByText("删除"));
 
-    const confirmText = await screen.findByText(
-      "删除后该域关联概念将回挂默认知识域，关联文档/目录与标签关联一并解除。",
-    );
-    expect(confirmText).not.toBeNull();
-
-    // AntD Button 会对两字按钮自动插入空格（「删 除」），锚定正则避免误中触发钮
+    expect(
+      await screen.findByText(
+        "删除后该域关联概念将回挂默认知识域，关联文档/目录与标签关联一并解除。",
+      ),
+    ).not.toBeNull();
     const confirmButtons = await screen.findAllByRole("button", { name: /^删\s*除$/ });
     fireEvent.click(confirmButtons[0]!);
-    await waitFor(() => expect(apiClient.deleteDomain).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(apiClient.deleteDomain).mock.calls[0]?.[0]).toBe(CUSTOM_DOMAIN.id);
+    await waitFor(() => expect(apiClient.deleteDomain).toHaveBeenCalledWith(CUSTOM_DOMAIN.id));
   });
 
-  it("runs the two-step wizard: step 1 basic info → step 2 关联知识范围 → 保存 posts CreateDomainRequest", async () => {
+  it("creates a new zone via single-step CreateZoneModal and opens its detail page", async () => {
     const user = userEvent.setup();
+    const onOpenZone = vi.fn();
     vi.mocked(apiClient.createDomain).mockResolvedValue({
-      domain: { ...CUSTOM_DOMAIN, name: "工程笔记", color: "sky" },
+      domain: { ...CUSTOM_DOMAIN, id: "new-zone-1", name: "研究资料", color: "sky" },
       ontology_version: 3,
     });
 
     render(
       <QueryClientProvider client={createInteractiveQueryClient()}>
-        <PanelHarness />
+        <PanelHarness onOpenZone={onOpenZone} />
       </QueryClientProvider>,
     );
 
     await user.click(await screen.findByTestId("btn-create-zone"));
-    const modal = await screen.findByTestId("zone-wizard-modal");
-    expect(modal).not.toBeNull();
-    // 步骤 1：名称 / 6 色选盘 / 简介
-    expect(screen.getByTestId("name-input")).not.toBeNull();
-    expect(screen.getByTestId("color-option-sky")).not.toBeNull();
-    expect(screen.getByTestId("color-option-amber")).not.toBeNull();
-    expect(screen.getByTestId("description-input")).not.toBeNull();
+    expect(await screen.findByTestId("create-zone-modal")).not.toBeNull();
 
-    // 名称必填拦截：空名不允许进入下一步
-    await user.click(screen.getByTestId("btn-wizard-next"));
-    expect(screen.getByTestId("zone-wizard-error").textContent).toContain("名称不能为空");
+    await user.click(screen.getByTestId("btn-create-zone-submit"));
+    expect(screen.getByTestId("create-zone-error").textContent).toContain("名称不能为空");
 
-    await user.type(screen.getByTestId("name-input"), "工程笔记");
+    await user.type(screen.getByTestId("name-input"), "研究资料");
     await user.click(screen.getByTestId("color-option-sky"));
-    await user.type(screen.getByTestId("description-input"), "软件架构与开发实践");
-    await user.click(screen.getByTestId("btn-wizard-next"));
+    await user.type(screen.getByTestId("description-input"), "论文与架构调研");
+    await user.click(screen.getByTestId("btn-create-zone-submit"));
 
-    // 步骤 2：match_tags 标签 Select（QA 选择器对齐）
-    const matchTags = await screen.findByTestId("match-tags-select");
-    expect(matchTags).not.toBeNull();
-    expect(screen.getByTestId("linked-concepts-select")).not.toBeNull();
-
-    await user.click(screen.getByTestId("btn-wizard-save"));
     await waitFor(() => expect(apiClient.createDomain).toHaveBeenCalledTimes(1));
-    const payload = vi.mocked(apiClient.createDomain).mock.calls[0]?.[0];
-    expect(payload?.name).toBe("工程笔记");
-    expect(payload?.color).toBe("sky");
-    expect(payload?.ai_accessible).toBe(false);
+    expect(vi.mocked(apiClient.createDomain).mock.calls[0]?.[0]).toMatchObject({
+      name: "研究资料",
+      color: "sky",
+      ai_accessible: false,
+    });
+    await waitFor(() => expect(onOpenZone).toHaveBeenCalledWith("new-zone-1"));
   });
 
-  it("collects a single checked file under a multi-file directory when parent folder is half-checked", async () => {
+  it("edits zone detail page with compact DataTree checkbox picker and collects single file under multi-file dir", async () => {
     const user = userEvent.setup();
     vi.mocked(apiClient.getDocumentsTree).mockResolvedValue({
       tree: [
@@ -258,32 +230,31 @@ describe("SPEC settings → 知识域 panel (ADR-049 / ADR-054② / 契约 07 §
       total: 2,
       drifted_count: 0,
     });
-    vi.mocked(apiClient.createDomain).mockResolvedValue({
-      domain: { ...CUSTOM_DOMAIN, name: "单文域", linked_doc_ids: ["doc-1"] },
-      ontology_version: 4,
-    });
 
     render(
       <QueryClientProvider client={createInteractiveQueryClient()}>
-        <PanelHarness />
+        <AntApp>
+          <ToastApiBinding />
+          <ZoneDetailPage zoneId={CUSTOM_DOMAIN.id} onBack={vi.fn()} onOpenDocument={vi.fn()} />
+        </AntApp>
       </QueryClientProvider>,
     );
 
-    await user.click(await screen.findByTestId("btn-create-zone"));
-    await user.type(await screen.findByTestId("name-input"), "单文域");
-    await user.click(screen.getByTestId("btn-wizard-next"));
-    await user.click(await screen.findByText("补充关联文档/目录（可选，非物理互斥）"));
+    await screen.findByTestId("zone-detail-page");
+    // 已有 match_tags 与基本信息准确回显，不重置
+    expect((screen.getByTestId("name-input") as HTMLInputElement).value).toBe("工程笔记");
+    expect(screen.getByText("架构")).not.toBeNull();
 
-    const tree = await screen.findByTestId("linked-doc-tree");
-    const checkboxes = tree.querySelectorAll(".ant-tree-checkbox");
-    // checkboxes[0] = notes/, checkboxes[1] = a.md, checkboxes[2] = b.md
-    expect(checkboxes.length).toBeGreaterThanOrEqual(3);
-    fireEvent.click(checkboxes[1]!);
+    await user.click(screen.getByText("关联文档与目录（可选，非物理互斥）"));
+    await screen.findByTestId("linked-doc-tree");
+    await user.click(screen.getByTestId("zone-dir-toggle-notes"));
+    await user.click(screen.getByTestId("zone-file-check-notes/a.md"));
 
-    await user.click(screen.getByTestId("btn-wizard-save"));
-    await waitFor(() => expect(apiClient.createDomain).toHaveBeenCalledTimes(1));
-    const payload = vi.mocked(apiClient.createDomain).mock.calls[0]?.[0];
-    expect(payload?.linked_doc_ids).toEqual(["doc-1"]);
-    expect(payload?.linked_dir_prefixes).toEqual([]);
+    await user.click(screen.getByTestId("btn-save-zone"));
+    await waitFor(() => expect(apiClient.updateDomain).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(apiClient.updateDomain).mock.calls[0]?.[1]).toMatchObject({
+      linked_doc_ids: ["doc-1"],
+      linked_dir_prefixes: [],
+    });
   });
 });
