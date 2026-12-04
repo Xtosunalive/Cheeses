@@ -1,10 +1,12 @@
 import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import { DocumentDetailView } from "@/features/documents/DocumentDetailView";
-import { apiClient } from "@/lib/api-client";
+import { toastDiscoveryResult } from "@/lib/ai-discovery";
+import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
+import { toast } from "@/lib/toast";
 import { MenuUnfoldOutlined } from "@ant-design/icons";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Splitter, Tooltip, theme } from "antd";
 import { useMemo, useState } from "react";
 import { DocumentTreeSidebar } from "./DocumentTreeSidebar";
@@ -66,6 +68,7 @@ export function DocumentsView({
   onDocumentPathResolved,
 }: DocumentsViewProps) {
   const { token } = theme.useToken();
+  const queryClient = useQueryClient();
   const [driftedOnly, setDriftedOnly] = useState(false);
   const [selectedDirPath, setSelectedDirPath] = useState<string | null>(null);
   const [treeCollapsed, setTreeCollapsed] = useState(false);
@@ -102,6 +105,19 @@ export function DocumentsView({
       setSelectedDirPath(null);
     }
   };
+
+  // M9：目录级按需 AI 发现（契约 01：仅目录菜单人工触发，绝不随保存自动运行）。
+  const discoverDirMutation = useMutation({
+    mutationFn: (dirPath: string) =>
+      apiClient.runAiDiscovery({ scope: "directory", dir_path: dirPath }),
+    onSuccess: async (result) => {
+      toastDiscoveryResult(result);
+      await queryClient.invalidateQueries();
+    },
+    onError: (err) => {
+      toast.error(err instanceof ApiClientError ? err.message : "AI 发现失败，请重试。");
+    },
+  });
 
   const excludedPaths = settingsQuery.data?.ignore_paths ?? [];
   const visibleItems = useMemo(() => {
@@ -192,6 +208,7 @@ export function DocumentsView({
                 onSelectDocument={onSelectDocument}
                 onSelectDir={handleSelectDir}
                 onDirExcluded={handleDirExcluded}
+                onDiscoverDir={(dirPath) => discoverDirMutation.mutate(dirPath)}
                 onCollapsePanel={() => setTreeCollapsed(true)}
               />
             </div>

@@ -1,4 +1,3 @@
-import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import { SinglePageView } from "@/components/shell/SinglePageView";
 import { ApiClientError, apiClient } from "@/lib/api-client";
@@ -6,7 +5,7 @@ import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
 import { clearDirtySession, useDirtySessionRegistration } from "@/lib/unsaved-guard";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App as AntApp, Button, Card, Form, Spin, theme } from "antd";
+import { Alert, App as AntApp, Form } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   EvidenceSection,
@@ -24,9 +23,12 @@ import {
 import { ConceptDetailHeaderBar } from "./ConceptDetailHeaderBar";
 import { KeyPointsBox, PropertyTilesBox, SummaryBox } from "./ConceptDetailReadSections";
 import { ConceptDetailSidePanel } from "./ConceptDetailSidePanel";
+import { ConceptDetailErrorCard, ConceptDetailLoading } from "./ConceptDetailStates";
 import { ConflictDialog } from "./ConflictDialog";
 import { CreateRelationDialog } from "./CreateRelationDialog";
+import { PendingRelationsSection } from "./PendingRelationsSection";
 import { WakeupPanel } from "./WakeupPanel";
+import { WikiDraftSection } from "./WikiDraftSection";
 import { validateAndBuildConceptInput } from "./conceptFormLogic";
 
 export interface CertifiedConceptDetailProps {
@@ -34,6 +36,8 @@ export interface CertifiedConceptDetailProps {
   libraryName: string;
   mode?: "page" | "drawer";
   onOpenConcept: (conceptId: string) => void;
+  /** 候选关系待确认端点跳转（M9）：跳待确认概念详情。 */
+  onOpenPendingConcept: (pendingKey: string) => void;
   onOpenDocument: (
     documentId: string,
     lineNo?: number,
@@ -49,13 +53,13 @@ export function CertifiedConceptDetail({
   libraryName,
   mode = "page",
   onOpenConcept,
+  onOpenPendingConcept,
   onOpenDocument,
   onOpenInGraph,
   onBackToOrigin,
   onTitleResolved,
 }: CertifiedConceptDetailProps) {
   const queryClient = useQueryClient();
-  const { token } = theme.useToken();
   const { modal } = AntApp.useApp();
   const [form] = Form.useForm<ConceptEditFormValues>();
 
@@ -234,40 +238,18 @@ export function CertifiedConceptDetail({
   }, [detailQuery.isError, onTitleResolved]);
 
   if (detailQuery.isLoading) {
-    return (
-      <div className="flex h-full min-h-[200px] items-center justify-center">
-        <Spin />
-      </div>
-    );
+    return <ConceptDetailLoading />;
   }
 
   // AC-R7-07 诚实四态：按 ApiClientError.status 分流 404 与网络/服务错误，就近重试
   if (detailQuery.isError || !data) {
-    const isNotFound =
-      detailQuery.error instanceof ApiClientError && detailQuery.error.status === 404;
-    const backLabel = mode === "drawer" ? "关闭" : "返回上一页";
     return (
-      <div className="flex h-full items-center justify-center p-6">
-        <Card className="w-full max-w-[420px] text-center">
-          {isNotFound ? (
-            <>
-              <p className="mb-3" style={{ color: token.colorText }}>
-                未找到该概念，可能已在本地目录中被移除。
-              </p>
-              <Button size="small" onClick={onBackToOrigin}>
-                {backLabel}
-              </Button>
-            </>
-          ) : (
-            <QueryErrorState
-              error={detailQuery.error}
-              onRetry={() => void detailQuery.refetch()}
-              compact
-              extraAction={{ label: backLabel, onClick: onBackToOrigin }}
-            />
-          )}
-        </Card>
-      </div>
+      <ConceptDetailErrorCard
+        error={detailQuery.error}
+        onRetry={() => void detailQuery.refetch()}
+        onBackToOrigin={onBackToOrigin}
+        backLabel={mode === "drawer" ? "关闭" : "返回上一页"}
+      />
     );
   }
 
@@ -329,6 +311,13 @@ export function CertifiedConceptDetail({
         onOpenCreateRelation={() => setRelationDialogOpen(true)}
       />
 
+      {/* M9：AI 待确认候选关系审核区（无候选时不渲染；页面与抽屉两种形态都挂载） */}
+      <PendingRelationsSection
+        pendingRelations={data.pending_relations ?? []}
+        onOpenPending={onOpenPendingConcept}
+        onOpenConcept={onOpenConcept}
+      />
+
       {mode === "page" ? (
         <>
           <EvidenceSection
@@ -349,9 +338,28 @@ export function CertifiedConceptDetail({
               />
             }
           />
+          <WikiDraftSection
+            conceptId={data.concept.id}
+            conceptName={data.concept.name}
+            fileSha256={data.file_sha256}
+            freeBodyMarkdown={data.free_body_markdown}
+            isCertified={true}
+            initialDraft={data.wiki_draft}
+            onConflict={() => setConflictOpen(true)}
+          />
           <FreeBodySection markdown={data.free_body_markdown} />
         </>
-      ) : null}
+      ) : (
+        <WikiDraftSection
+          conceptId={data.concept.id}
+          conceptName={data.concept.name}
+          fileSha256={data.file_sha256}
+          freeBodyMarkdown={data.free_body_markdown}
+          isCertified={true}
+          initialDraft={data.wiki_draft}
+          onConflict={() => setConflictOpen(true)}
+        />
+      )}
     </div>
   );
 

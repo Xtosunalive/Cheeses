@@ -1,29 +1,18 @@
 import fs from "node:fs";
 import path from "node:path";
-import type {
-  AiAuditLog,
-  AiRun,
-  NewAiAuditLog,
-  PendingConcept,
-  SyncLogEntry,
-} from "@cheeses/shared";
+import type { PendingConcept, SyncLogEntry } from "@cheeses/shared";
 import type Database from "better-sqlite3";
 import { and, eq } from "drizzle-orm";
 import { type BetterSQLite3Database, drizzle } from "drizzle-orm/better-sqlite3";
 import { logger } from "./logger.js";
 import type { RuntimeConcept, RuntimeDocument, RuntimeRelation } from "./read-model.js";
 import {
-  appendAiAuditLogOp,
   appendSyncLogOp,
-  listRecentAiRunsOp,
-  listRecentAuditLogsOp,
   listRecentSyncLogsOp,
-  pruneExpiredAuditLogsOp,
-  pruneSupersededLlmPendingsOp,
-  readDocumentPiiMarksOp,
   replacePendingAllOp,
   upsertPendingOp,
 } from "./sqlite-ai-ops.js";
+import { SqliteAiProposalEngine } from "./sqlite-ai-proposal-engine.js";
 import { PRUNE_WIKILINK_PENDING_SQL } from "./sqlite-ai-schema.js";
 import { segmentTextForFts } from "./sqlite-fts.js";
 import {
@@ -65,6 +54,8 @@ interface FtsDocumentMatchRow {
  * - Runtime read paths validate rows / catch SQLite corruption, mark `needs_rebuild="1"`, and
  *   invoke `onCorruptionDetected` so the store triggers a full rebuild from disk truth.
  * - Every write-through primitive is transaction-wrapped (nested calls become savepoints).
+ * - M9 AI 提案与 AI 运行态原语由 `SqliteAiProposalEngine` 组合件提供，经自绑定别名转发
+ *   （公开方法名与行为不变，见 sqlite-ai-proposal-engine.ts）。
  */
 export class SqliteIndexEngine {
   private readonly libraryRealDir: string;
@@ -72,6 +63,11 @@ export class SqliteIndexEngine {
   private db: Database.Database;
   private ddb: BetterSQLite3Database;
   private needsRebuild = false;
+  /** M9 提案/AI 运行态组合件（箭头方法自绑定，惰性取当前连接；须先于下方别名字段声明）。 */
+  private readonly proposals = new SqliteAiProposalEngine(
+    () => this.db,
+    (reason) => this.markNeedsRebuild(reason),
+  );
 
   private constructor(
     libraryRealDir: string,
@@ -317,41 +313,33 @@ export class SqliteIndexEngine {
     this.db.prepare("DELETE FROM pending_concepts WHERE pending_key = ?").run(pendingKey);
   }
 
-  // --- v1.0 AI 提案与审计（契约 06 §5.2/§5.3，原语见 sqlite-ai-ops.ts） ---
+  // --- v1.0 AI 提案与审计 + M9 提案写读原语（自绑定别名转发，方法名与行为不变） ---
 
-  pruneSupersededLlmPendings(
-    certifiedNormalizedNames: ReadonlySet<string>,
-    rejectedConceptNormalizedNames: ReadonlySet<string>,
-  ): number {
-    return pruneSupersededLlmPendingsOp(
-      this.db,
-      certifiedNormalizedNames,
-      rejectedConceptNormalizedNames,
-    );
-  }
-
-  pruneExpiredAuditLogs(retentionDays: number): number {
-    return pruneExpiredAuditLogsOp(this.db, retentionDays);
-  }
-
-  appendAiAuditLog(entry: NewAiAuditLog, retentionDays?: number): AiAuditLog {
-    return this.tx(() => appendAiAuditLogOp(this.db, entry, retentionDays));
-  }
-
-  listRecentAuditLogs(limit: number): AiAuditLog[] {
-    return listRecentAuditLogsOp(this.db, limit, (reason) => this.markNeedsRebuild(reason));
-  }
-
-  listRecentAiRuns(limit: number): AiRun[] {
-    return listRecentAiRunsOp(this.db, limit, (reason) => this.markNeedsRebuild(reason));
-  }
-
-  readDocumentPiiMarks(): Map<
-    string,
-    { readonly pii_tagged: boolean; readonly pii_hit_summary: string }
-  > {
-    return readDocumentPiiMarksOp(this.db);
-  }
+  pruneSupersededLlmPendings = this.proposals.pruneSupersededLlmPendings;
+  pruneExpiredAuditLogs = this.proposals.pruneExpiredAuditLogs;
+  appendAiAuditLog = this.proposals.appendAiAuditLog;
+  listRecentAuditLogs = this.proposals.listRecentAuditLogs;
+  listRecentAiRuns = this.proposals.listRecentAiRuns;
+  readDocumentPiiMarks = this.proposals.readDocumentPiiMarks;
+  listAllPendingRows = this.proposals.listAllPendingRows;
+  insertPendingWithClusterCleanup = this.proposals.insertPendingWithClusterCleanup;
+  removePendingsWithCascade = this.proposals.removePendingsWithCascade;
+  /** P2 归并采纳原子化（单事务），store 层 / command-proposals 经此调用。 */
+  applyClusterMergePending = this.proposals.applyClusterMergePending;
+  insertSynonymCluster = this.proposals.insertSynonymCluster;
+  listSynonymClusters = this.proposals.listSynonymClusters;
+  deleteSynonymCluster = this.proposals.deleteSynonymCluster;
+  insertPendingRelation = this.proposals.insertPendingRelation;
+  listPendingRelations = this.proposals.listPendingRelations;
+  getPendingRelation = this.proposals.getPendingRelation;
+  deletePendingRelation = this.proposals.deletePendingRelation;
+  upsertWikiDraft = this.proposals.upsertWikiDraft;
+  getWikiDraftByConcept = this.proposals.getWikiDraftByConcept;
+  getWikiDraft = this.proposals.getWikiDraft;
+  deleteWikiDraft = this.proposals.deleteWikiDraft;
+  insertAiRun = this.proposals.insertAiRun;
+  getLatestCompletedRun = this.proposals.getLatestCompletedRun;
+  updateAiRunStatus = this.proposals.updateAiRunStatus;
 
   /**
    * Full rebuild: wipes truth-projection tables (preserving `sync_logs` on healthy cycles);

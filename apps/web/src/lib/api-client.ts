@@ -2,8 +2,6 @@ import {
   API_PATHS,
   type AcknowledgeDocumentResponse,
   type AddIgnorePathRequest,
-  type AiStatusResponse,
-  ApiErrorEnvelopeSchema,
   type AuditLogsQuery,
   type AuditLogsResponse,
   type ConceptDetailResponse,
@@ -22,8 +20,6 @@ import {
   type DocumentsTreeQuery,
   type DocumentsTreeResponse,
   type DomainWriteResponse,
-  type ErrorCode,
-  type ErrorDetail,
   type GetSettingsResponse,
   type GraphResponse,
   type IgnorePathsResponse,
@@ -40,8 +36,6 @@ import {
   type SearchResponse,
   type SecuritySettingsResponse,
   type SystemStatusResponse,
-  type TestAiModelRequest,
-  type TestAiModelResponse,
   type UpdateAuditRetentionRequest,
   type UpdateConceptRequest,
   type UpdateDomainRequest,
@@ -50,87 +44,16 @@ import {
   type UpdateWatcherResponse,
   apiPathHelpers,
 } from "@cheeses/shared";
+import { aiApiClient } from "./api-client-ai";
+import { requestJson, withQuery } from "./api-client-core";
 
-export class ApiClientError extends Error {
-  readonly status: number;
-  readonly code: ErrorCode | "NETWORK_ERROR";
-  readonly details?: ErrorDetail[];
-  readonly remediation?: string;
-
-  constructor(
-    status: number,
-    code: ErrorCode | "NETWORK_ERROR",
-    message: string,
-    options?: {
-      details?: ErrorDetail[];
-      remediation?: string;
-    },
-  ) {
-    super(message);
-    this.name = "ApiClientError";
-    this.status = status;
-    this.code = code;
-    this.details = options?.details;
-    this.remediation = options?.remediation;
-  }
-}
-
-async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      ...init,
-      headers: {
-        ...(init?.body ? { "Content-Type": "application/json" } : {}),
-        ...(init?.headers ?? {}),
-      },
-    });
-  } catch {
-    throw new ApiClientError(0, "NETWORK_ERROR", "无法连接本地服务，请确认服务正在运行后重试。", {
-      remediation: "检查本地服务状态后点击重试。",
-    });
-  }
-
-  let payload: unknown = null;
-  const contentType = response.headers.get("content-type") ?? "";
-  if (contentType.includes("application/json")) {
-    try {
-      payload = await response.json();
-    } catch {
-      payload = null;
-    }
-  }
-
-  if (!response.ok) {
-    const parsed = ApiErrorEnvelopeSchema.safeParse(payload);
-    if (parsed.success) {
-      throw new ApiClientError(response.status, parsed.data.error.code, parsed.data.error.message, {
-        details: parsed.data.error.details,
-        remediation: parsed.data.error.remediation,
-      });
-    }
-    throw new ApiClientError(
-      response.status,
-      "INTERNAL_ERROR",
-      `请求失败（状态码 ${response.status}）`,
-    );
-  }
-
-  return payload as T;
-}
-
-function withQuery(path: string, params: Record<string, string | boolean | undefined>): string {
-  const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== "") {
-      search.set(key, String(value));
-    }
-  }
-  const qs = search.toString();
-  return qs ? `${path}?${qs}` : path;
-}
+// 唯一 HTTP 错误类型仍从本模块出口，既有 `import { ApiClientError, apiClient }` 调用方零改动。
+export { ApiClientError } from "./api-client-core";
 
 export const apiClient = {
+  // AI 域方法（发现 / 综述 / 归并建议 / 候选关系）拆分维护于 api-client-ai.ts，此处原样并入。
+  ...aiApiClient,
+
   getSystemStatus(): Promise<SystemStatusResponse> {
     return requestJson<SystemStatusResponse>(API_PATHS.SYSTEM_STATUS);
   },
@@ -314,19 +237,6 @@ export const apiClient = {
   deleteDomain(id: string): Promise<DeleteDomainResponse> {
     return requestJson<DeleteDomainResponse>(apiPathHelpers.domainById(id), {
       method: "DELETE",
-    });
-  },
-
-  // --- v1.0 M8：AI 引擎状态 / 模型连通测试（契约 07 §2.2，0 明文密钥） ---
-
-  getAiStatus(): Promise<AiStatusResponse> {
-    return requestJson<AiStatusResponse>(API_PATHS.AI_STATUS);
-  },
-
-  testAiModel(payload: TestAiModelRequest): Promise<TestAiModelResponse> {
-    return requestJson<TestAiModelResponse>(API_PATHS.AI_MODELS_TEST, {
-      method: "POST",
-      body: JSON.stringify(payload),
     });
   },
 

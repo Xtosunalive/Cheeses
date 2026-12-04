@@ -161,6 +161,12 @@ export async function runRebuildFromDisk(
 
     pruneSupersededLlmPendings(host.engine, host.conceptsById, snapshot.decisions);
 
+    // 契约 06 §5.3：常规重建保留 `llm_discovery` 候选（wikilink 行已清空重扫）——重建后
+    // 从派生层回读全部 pending 行回填内存镜像，M9 LLM 候选跨重建/重启零丢失。
+    for (const pending of host.engine.listAllPendingRows()) {
+      host.pendingConcepts.set(pending.pending_key, pending);
+    }
+
     return {
       concepts_count: host.conceptsById.size,
       relations_count: host.relationsById.size,

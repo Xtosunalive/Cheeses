@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PendingRelationSchema, SynonymClusterSchema } from "../ai-proposals.js";
 import { MAX_KEY_POINTS, MAX_SUMMARY_LENGTH, MIN_KEY_POINTS } from "../constants.js";
 import {
   CertificationSchema,
@@ -7,6 +8,7 @@ import {
   EvidenceSchema,
   FormatErrorSchema,
   FormatStatusSchema,
+  PendingConceptSchema,
   PropertiesSchema,
   RelationSchema,
 } from "../entities.js";
@@ -188,10 +190,65 @@ export const ListConceptsResponseSchema = z.strictObject({
   tags: z.array(z.string()),
   // Existing free-property keys for AutoComplete completion (M4 Agent-Server fills from stage 2).
   known_property_keys: z.array(z.string()).optional(),
+  // M9（契约 07 §2.2）：待确认页签的同义归并建议折叠组（仅 status=pending 且存在建议时非空）。
+  clusters: z.array(SynonymClusterSchema).optional(),
 });
 export type ListConceptsResponse = z.infer<typeof ListConceptsResponseSchema>;
 
-// GET /api/concepts/:id
+// --- M9：LLM Wiki 正文落盘（契约 07 §2.1 `POST /api/concepts/:id/wiki-apply`，VAL-08 双指纹 CAS） ---
+
+export const WikiApplyRequestSchema = z.strictObject({
+  draft_id: z.string().min(1),
+  /** 提交内容的草稿指纹（含用户微调后的最终文本）。 */
+  draft_sha256: z.string().min(1),
+  /** 草稿生成时的概念页磁盘指纹（CAS 基准）。 */
+  base_file_sha256: z.string().min(1),
+  mode: z.enum(["fill", "append"]),
+  /** 用户微调后的最终正文；缺省沿用草稿原文（此时必须与 draft_sha256 一致）。 */
+  edited_markdown: z.string().min(1).optional(),
+});
+export type WikiApplyRequest = z.infer<typeof WikiApplyRequestSchema>;
+
+// --- M9：同义归并组采纳 / 拆开（契约 07 §2.1 `POST /api/concepts/clusters/:cluster_id/accept|split`） ---
+
+export const ClusterAcceptRequestSchema = z.strictObject({
+  mode: z.enum(["merge_pending", "attach_certified"]),
+  /** `merge_pending` 时可显式指定主词 pending_key（缺省用集群登记的主词）。 */
+  primary_key: z.string().min(1).optional(),
+  /** `attach_certified` 时必传：既有概念页磁盘指纹（CAS 防 409）。 */
+  expected_file_sha256: z.string().min(1).optional(),
+});
+export type ClusterAcceptRequest = z.infer<typeof ClusterAcceptRequestSchema>;
+
+/**
+ * 采纳结果：`merge_pending` 返回合并后的 pending 候选（次词并入 `aliases + evidence[]`，
+ * 仅改 SQLite）；`attach_certified` 返回追加别名/出处后的已确认概念 + 新 `file_sha256`
+ * （单文件原子写，`ontology_version +1`）。
+ */
+export const ClusterAcceptResponseSchema = z.strictObject({
+  merged_pending: PendingConceptSchema.optional(),
+  concept: ConceptSchema.optional(),
+  file_sha256: z.string().optional(),
+  ontology_version: z.number().int().min(1).optional(),
+});
+export type ClusterAcceptResponse = z.infer<typeof ClusterAcceptResponseSchema>;
+
+export const ClusterSplitResponseSchema = z.strictObject({
+  split: z.literal(true),
+});
+export type ClusterSplitResponse = z.infer<typeof ClusterSplitResponseSchema>;
+
+// --- M9：AI 待确认候选关系审核（契约 07 §2.1 `POST /api/relations/pending/:id/confirm|reject`） ---
+
+export const PendingRelationConfirmRequestSchema = z.strictObject({
+  /** 缺省沿用候选登记的成立依据；传入时覆盖（VAL-03 非空）。 */
+  rationale: z.string().trim().min(1).optional(),
+  /** 缺省沿用候选登记的关系类型；传入时覆盖（须已注册且 `ai_candidate: true`）。 */
+  relation_type: z.string().min(1).optional(),
+});
+export type PendingRelationConfirmRequest = z.infer<typeof PendingRelationConfirmRequestSchema>;
+
+// GET /api/concepts/:id（M9 契约 07 §2.2：附候选关系待审区与 Wiki 草稿预览）
 export const ConceptDetailResponseSchema = z.strictObject({
   concept: ConceptSchema,
   file_sha256: z.string(),
@@ -202,6 +259,19 @@ export const ConceptDetailResponseSchema = z.strictObject({
   format_error: FormatErrorSchema.optional(),
   all_sources_removed: z.boolean(),
   pii_tagged: z.boolean().optional(),
+  /** M9：挂在本概念上的 AI 待确认候选关系（图谱主画布 0 渲染）。 */
+  pending_relations: z.array(PendingRelationSchema).optional(),
+  /** M9：同一概念仅保留最新一份待审 Wiki 草稿（CAS 双指纹）。 */
+  wiki_draft: z
+    .strictObject({
+      draft_id: z.string().min(1),
+      draft_markdown: z.string().min(1),
+      draft_sha256: z.string().min(1),
+      base_file_sha256: z.string().min(1),
+      suggested_mode: z.enum(["fill", "append"]),
+      created_at: z.string().min(1),
+    })
+    .optional(),
 });
 export type ConceptDetailResponse = z.infer<typeof ConceptDetailResponseSchema>;
 
@@ -213,5 +283,11 @@ export const PendingConceptDetailResponseSchema = z.strictObject({
   evidence: z.array(EvidenceWithStatusSchema),
   evidence_by_document: z.array(EvidenceDocumentGroupSchema).optional(),
   pii_tagged: z.boolean().optional(),
+  /** M9：LLM 候选简介草稿（确认表单预填参考）。 */
+  draft_summary: z.string().optional(),
+  /** M9：同义归并采纳后并入主词的次词别名（确认表单 aliases 预填）。 */
+  suggested_aliases: z.array(z.string()).optional(),
+  /** M9：LLM 候选的自由属性建议草稿。 */
+  draft_properties: PropertiesSchema.optional(),
 });
 export type PendingConceptDetailResponse = z.infer<typeof PendingConceptDetailResponseSchema>;

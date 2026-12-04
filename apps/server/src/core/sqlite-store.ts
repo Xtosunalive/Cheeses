@@ -18,6 +18,7 @@ import {
   normalizeTerm,
 } from "@cheeses/shared";
 import { createDefaultOntologyFile } from "./loader-truth.js";
+import { enrichConcept, enrichDocument } from "./projection-enrich.js";
 import { graphProjection, listConceptsProjection } from "./read-model-projections.js";
 import type {
   ProjectionEnricher,
@@ -33,6 +34,7 @@ import { SqliteIndexEngine } from "./sqlite-engine.js";
 import { runRebuildFromDisk } from "./sqlite-rebuild.js";
 import { SCHEMA_META_KEYS, SYNC_LOGS_DEFAULT_LIMIT } from "./sqlite-schema.js";
 import { searchReadModel, wakeupConcept } from "./sqlite-search.js";
+import { SqliteProposalStoreBase } from "./sqlite-store-proposals.js";
 
 /**
  * 0.2 derived read model (ADR-003 / ADR-041, contract 06 §五):
@@ -40,8 +42,9 @@ import { searchReadModel, wakeupConcept } from "./sqlite-search.js";
  *   `.cheeses/index.sqlite` in one transaction.
  * - Startup self-heal lives in `sqlite-health`; runtime corrupt-row detection triggers
  *   `needs_rebuild="1"` and schedules one deduplicated full rebuild from disk truth.
+ * - M9 AI 提案原语由 `SqliteProposalStoreBase` 基类组合提供（见 sqlite-store-proposals.ts）。
  */
-export class SqliteFtsReadModelStore implements ReadModelStore {
+export class SqliteFtsReadModelStore extends SqliteProposalStoreBase implements ReadModelStore {
   readonly documentsById = new Map<string, RuntimeDocument>();
   readonly conceptsById = new Map<string, RuntimeConcept>();
   readonly pendingConcepts = new Map<string, PendingConcept>();
@@ -49,7 +52,7 @@ export class SqliteFtsReadModelStore implements ReadModelStore {
   readonly meta: ReadModelMeta;
 
   private readonly libraryRealDir: string;
-  private readonly engine: SqliteIndexEngine;
+  protected readonly engine: SqliteIndexEngine;
   private ontology: OntologyFile = createDefaultOntologyFile();
   private decisions: DecisionEntry[] = [];
   private closed = false;
@@ -59,6 +62,7 @@ export class SqliteFtsReadModelStore implements ReadModelStore {
   private snippetSanitizer: ((text: string) => string) | null = null;
 
   constructor(libraryRealDir: string) {
+    super();
     this.libraryRealDir = fs.realpathSync(libraryRealDir);
     this.meta = {
       libraryDirName: path.basename(this.libraryRealDir),
@@ -84,46 +88,6 @@ export class SqliteFtsReadModelStore implements ReadModelStore {
 
   setSnippetSanitizer(sanitizer: ((text: string) => string) | null): void {
     this.snippetSanitizer = sanitizer;
-  }
-
-  private enrichDocument(doc: RuntimeDocument): RuntimeDocument {
-    if (!this.projectionEnricher) {
-      return doc;
-    }
-    const existing = this.documentsById.get(doc.document.id);
-    const enrichment = this.projectionEnricher({
-      document: doc.document,
-      contentMarkdown: doc.content_markdown,
-      previousPiiTagged: doc.pii_tagged ?? existing?.pii_tagged,
-      previousPiiHitSummary: doc.pii_hit_summary ?? existing?.pii_hit_summary,
-    });
-    return {
-      ...doc,
-      ...(enrichment.resolved_domain_ids !== undefined
-        ? { resolved_domain_ids: [...enrichment.resolved_domain_ids] }
-        : {}),
-      ...(enrichment.ai_accessible_all !== undefined
-        ? { ai_accessible_all: enrichment.ai_accessible_all }
-        : {}),
-      ...(enrichment.source_tags !== undefined ? { source_tags: [...enrichment.source_tags] } : {}),
-      ...(enrichment.pii_tagged !== undefined ? { pii_tagged: enrichment.pii_tagged } : {}),
-      ...(enrichment.pii_hit_summary !== undefined
-        ? { pii_hit_summary: enrichment.pii_hit_summary }
-        : {}),
-    };
-  }
-
-  private enrichConcept(record: RuntimeConcept): RuntimeConcept {
-    if (!this.projectionEnricher) {
-      return record;
-    }
-    const enrichment = this.projectionEnricher({ concept: record.concept });
-    return {
-      ...record,
-      ...(enrichment.ai_accessible_all !== undefined
-        ? { ai_accessible_all: enrichment.ai_accessible_all }
-        : {}),
-    };
   }
 
   /** Whether runtime index reads have flagged corruption pending full rebuild (ADR-041). */
@@ -245,8 +209,8 @@ export class SqliteFtsReadModelStore implements ReadModelStore {
           this.ontology = ontology;
           this.decisions = decisions;
         },
-        enrichDocument: (doc) => this.enrichDocument(doc),
-        enrichConcept: (rec) => this.enrichConcept(rec),
+        enrichDocument: (doc) => enrichDocument(doc, this.projectionEnricher, this.documentsById),
+        enrichConcept: (rec) => enrichConcept(rec, this.projectionEnricher),
       },
       options,
     );
@@ -259,7 +223,7 @@ export class SqliteFtsReadModelStore implements ReadModelStore {
   }
 
   setRuntimeConcept(record: RuntimeConcept): void {
-    const enriched = this.enrichConcept(record);
+    const enriched = enrichConcept(record, this.projectionEnricher);
     this.engine.writeConcept(enriched);
     this.conceptsById.set(enriched.concept.id, enriched);
   }
@@ -291,9 +255,12 @@ export class SqliteFtsReadModelStore implements ReadModelStore {
 
   setPendingConcepts(items: readonly PendingConcept[]): void {
     this.engine.replacePendingAll(items);
+    // 内存镜像与派生层对齐：wikilink 候选整表替换（DB 侧仅 PRUNE wikilink 行），
+    // `llm_discovery` 候选自 DB 回读保留——扫描（watcher/校准/黑名单变更）绝不丢失
+    // M9 LLM 候选（否则内存空、DB 留行，读通道呈现「假空列表」）。
     this.pendingConcepts.clear();
-    for (const item of items) {
-      this.pendingConcepts.set(item.pending_key, item);
+    for (const pending of this.engine.listAllPendingRows()) {
+      this.pendingConcepts.set(pending.pending_key, pending);
     }
   }
 
@@ -343,7 +310,7 @@ export class SqliteFtsReadModelStore implements ReadModelStore {
   }
 
   setRuntimeDocument(doc: RuntimeDocument): void {
-    const enriched = this.enrichDocument(doc);
+    const enriched = enrichDocument(doc, this.projectionEnricher, this.documentsById);
     this.engine.writeDocument(enriched);
     this.documentsById.set(enriched.document.id, enriched);
   }

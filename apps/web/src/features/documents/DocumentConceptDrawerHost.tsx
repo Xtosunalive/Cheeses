@@ -166,6 +166,9 @@ export function DocumentConceptDrawerHost({
             conceptId={drawerTarget.conceptId}
             libraryName={libraryName}
             onOpenConcept={(targetId) => confirmLeaveThrough(() => onSwitchDrawerConcept(targetId))}
+            onOpenPendingConcept={(pendingKey) =>
+              confirmLeaveThrough(() => onOpenPendingConcept(pendingKey))
+            }
             onOpenDocument={(targetDocId) => {
               if (targetDocId === documentId) {
                 requestClose();

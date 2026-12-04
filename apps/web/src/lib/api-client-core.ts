@@ -1,0 +1,89 @@
+import { ApiErrorEnvelopeSchema, type ErrorCode, type ErrorDetail } from "@cheeses/shared";
+
+/**
+ * API 客户端共享底座（api-client.ts 拆分）：
+ * 错误类型与请求/查询串工具的唯一真身，供 api-client.ts 与 api-client-ai.ts 共同引用，
+ * 避免两者互相 import 造成循环依赖。调用方仍从 "@/lib/api-client" 导入 ApiClientError。
+ */
+
+export class ApiClientError extends Error {
+  readonly status: number;
+  readonly code: ErrorCode | "NETWORK_ERROR";
+  readonly details?: ErrorDetail[];
+  readonly remediation?: string;
+
+  constructor(
+    status: number,
+    code: ErrorCode | "NETWORK_ERROR",
+    message: string,
+    options?: {
+      details?: ErrorDetail[];
+      remediation?: string;
+    },
+  ) {
+    super(message);
+    this.name = "ApiClientError";
+    this.status = status;
+    this.code = code;
+    this.details = options?.details;
+    this.remediation = options?.remediation;
+  }
+}
+
+export async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...init,
+      headers: {
+        ...(init?.body ? { "Content-Type": "application/json" } : {}),
+        ...(init?.headers ?? {}),
+      },
+    });
+  } catch {
+    throw new ApiClientError(0, "NETWORK_ERROR", "无法连接本地服务，请确认服务正在运行后重试。", {
+      remediation: "检查本地服务状态后点击重试。",
+    });
+  }
+
+  let payload: unknown = null;
+  const contentType = response.headers.get("content-type") ?? "";
+  if (contentType.includes("application/json")) {
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+  }
+
+  if (!response.ok) {
+    const parsed = ApiErrorEnvelopeSchema.safeParse(payload);
+    if (parsed.success) {
+      throw new ApiClientError(response.status, parsed.data.error.code, parsed.data.error.message, {
+        details: parsed.data.error.details,
+        remediation: parsed.data.error.remediation,
+      });
+    }
+    throw new ApiClientError(
+      response.status,
+      "INTERNAL_ERROR",
+      `请求失败（状态码 ${response.status}）`,
+    );
+  }
+
+  return payload as T;
+}
+
+export function withQuery(
+  path: string,
+  params: Record<string, string | boolean | undefined>,
+): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== "") {
+      search.set(key, String(value));
+    }
+  }
+  const qs = search.toString();
+  return qs ? `${path}?${qs}` : path;
+}

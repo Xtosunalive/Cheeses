@@ -13,7 +13,7 @@ import {
   TestAiModelResponseSchema,
   apiPathHelpers,
 } from "../../../packages/shared/src/index.js";
-import { ApiClient, type CaseRunner } from "../api-e2e-context.js";
+import { ApiClient, type CaseRunner, snapshotVaultFiles } from "../api-e2e-context.js";
 import {
   type IsolatedServerHandle,
   type IsolatedVault,
@@ -32,7 +32,7 @@ import {
   MOCK_PERSON_NAME,
   type MockLlmEndpoint,
   buildContaminatedNoteContent,
-  buildMockAiEnv,
+  buildMockAiEnvForTasks,
   buildPlainNoteContent,
   collectForbiddenPlaintexts,
   installPlaceholderRestoreScript,
@@ -53,19 +53,13 @@ import {
  *
  * 【阶段 B 校准记录】
  * - 矛盾①（剧本 10③④ vs M9 排期）已经用户裁决为 ADR-055：M8 验收收敛为
- *   `剧本 1–9 零回归 + 剧本 10①②⑤ + AC-R7-07`，13⑤⑥⑦ 断言体全保留、
- *   以 `DISCOVERY_UNBLOCKED` 开关显式跳过，M9 解封时置 true 即可。
+ *   `剧本 1–9 零回归 + 剧本 10①②⑤ + AC-R7-07`，13⑤⑥⑦ 断言体全保留；
+ *   M9 解封已完成，13⑤⑥⑦ 现无条件执行（`DISCOVERY_UNBLOCKED` 开关已删净）。
  * - 矛盾②（白名单/内置开关写通道）已解：`UpdatePiiSettingsRequestSchema` 扩展
  *   `builtin_categories` + `allowlist_add/allowlist_remove`，13③ 已按新契约断言。
  * - 出域回包脚本仍为 PROVISIONAL-RESPONSE-SHAPE（随 M9 discovery-pipeline 契约校准）。
  */
 const AI_DISCOVERY_RUN = "/api/ai/discovery/run";
-
-/**
- * ADR-055 解封开关：`POST /api/ai/discovery/run` 路由与文档库「AI 发现」入口随 M9
- * 落地后置为 true（或移除本开关直接执行 13⑤⑥⑦）。M8 期打印 [SKIP] 并整段跳过。
- */
-const DISCOVERY_UNBLOCKED = false;
 
 /** 契约 07 §2.2 discovery/run 响应形状（PROVISIONAL：Agent-Server 落地后与共享契约对齐）。 */
 interface DiscoveryRunSummary {
@@ -156,6 +150,8 @@ async function withM8StoryVault(
   runCase: CaseRunner,
   options: {
     readonly seedSecurity?: Parameters<typeof seedLocalSecurityFile>[1];
+    /** "cloud" 时出域槽位指向 mock 非回环端点（PII 守卫对回环端点按 ADR-051 直通不拦）。 */
+    readonly endpoint?: "loopback" | "cloud";
   },
   cases: (ctx: M8StoryContext) => Promise<void>,
 ): Promise<void> {
@@ -166,7 +162,10 @@ async function withM8StoryVault(
   const mock = await startMockLlmEndpoint();
   let server: IsolatedServerHandle | undefined;
   try {
-    server = await startIsolatedServer({ vaultDir: vault.dir, extraEnv: buildMockAiEnv(mock) });
+    server = await startIsolatedServer({
+      vaultDir: vault.dir,
+      extraEnv: buildMockAiEnvForTasks(mock, ["discovery"], { endpoint: options.endpoint }),
+    });
     // 与主金库一致：显式关监听后按「改盘 + 校准」确定性推进，避免 chokidar 竞态
     await patchWatcherViaApi(server.baseUrl, vault, false);
     await cases({ api: new ApiClient(server.baseUrl, vault), vault, server, mock });
@@ -560,228 +559,213 @@ export async function runM8ZonesPiiSecuritySuite(runCase: CaseRunner): Promise<v
 
   // ------------------------------------------------------------------
   // 金库 B：未授权 403 Fail-Closed + PII 双模式（自动跳过 / 自动脱敏还原）
-  // 【ADR-055：M9 解封】13⑤⑥⑦（含前置播种）依赖 M9 的 discovery 出网链路，
-  // M8 期整段显式跳过；断言体全保留，解封时置 DISCOVERY_UNBLOCKED = true 即可。
+  // 【ADR-055：M9 已解封】13⑤⑥⑦（含前置播种）无条件执行（断言体全保留）。
   // ------------------------------------------------------------------
-  if (!DISCOVERY_UNBLOCKED) {
-    console.log(
-      "  [SKIP] M8 段 13⑤⑥⑦（含前置播种）—— ADR-055：剧本 10③④ 随 M9 的 discovery 路由解封",
-    );
-  } else {
-    await withM8StoryVault(
-      runCase,
-      { seedSecurity: { allowlist: [ALLOWLIST_EMAIL] } },
-      async ({ api, vault, server, mock }) => {
-        let authorizedDocId = "";
-        let privateOnlyDocId = "";
-        let bothTagsDocId = "";
+  await withM8StoryVault(
+    runCase,
+    { seedSecurity: { allowlist: [ALLOWLIST_EMAIL] }, endpoint: "cloud" },
+    async ({ api, vault, server, mock }) => {
+      let authorizedDocId = "";
+      let privateOnlyDocId = "";
+      let bothTagsDocId = "";
 
-        await runCase(
-          "M8 段 13⑤ 前置: 授权/私有域与对抗笔记播种（match_tags 逻辑关联 + 校准入池）",
-          async () => {
-            await createDomain(api, {
-              name: "工程笔记",
-              description: "授权域",
-              color: "sky",
-              ai_accessible: true,
-              match_tags: ["架构"],
-            });
-            await createDomain(api, {
-              name: "个人空间",
-              description: "未授权私有域",
-              color: "pink",
-              ai_accessible: false,
-              match_tags: ["私密"],
-            });
-            // 四篇对照：仅 #架构（授权）/ 仅 #私密（私有未授权）/ 双标（Fail-Closed）/ 无标（默认域未授权）
-            writeTextFile(
-              vault.dir,
-              "notes/authorized-pii.md",
-              buildContaminatedNoteContent("架构"),
-            );
-            writeTextFile(vault.dir, "notes/private-only.md", buildPlainNoteContent(["私密"]));
-            writeTextFile(vault.dir, "notes/both-tags.md", buildPlainNoteContent(["架构", "私密"]));
-            writeTextFile(vault.dir, "notes/untagged.md", buildPlainNoteContent([]));
-            await scanLibraryViaApi(server.baseUrl);
-            const tree = await getDocumentsTreeViaApi(server.baseUrl, vault);
-            const byPath = (rel: string): string => {
-              const found = tree.items.find((d) => d.relative_path === rel);
-              assert.ok(found, `播种笔记必须入池: ${rel}`);
-              return found.id;
-            };
-            authorizedDocId = byPath("notes/authorized-pii.md");
-            privateOnlyDocId = byPath("notes/private-only.md");
-            bothTagsDocId = byPath("notes/both-tags.md");
-          },
-        );
+      await runCase(
+        "M8 段 13⑤ 前置: 授权/私有域与对抗笔记播种（match_tags 逻辑关联 + 校准入池）",
+        async () => {
+          await createDomain(api, {
+            name: "工程笔记",
+            description: "授权域",
+            color: "sky",
+            ai_accessible: true,
+            match_tags: ["架构"],
+          });
+          await createDomain(api, {
+            name: "个人空间",
+            description: "未授权私有域",
+            color: "pink",
+            ai_accessible: false,
+            match_tags: ["私密"],
+          });
+          // 自建人名项（13⑦ 脱敏还原与回包占位符还原断言的前提；与 13③ vault A 等价的 API 通道）
+          await api.expectSuccess(
+            "POST",
+            API_PATHS.SETTINGS_PII_ITEMS,
+            SecuritySettingsResponseSchema,
+            {
+              name: "真实姓名",
+              match_type: "exact",
+              pattern: MOCK_PERSON_NAME,
+              placeholder: MOCK_NAME_PLACEHOLDER,
+            },
+          );
+          // 四篇对照：仅 #架构（授权）/ 仅 #私密（私有未授权）/ 双标（Fail-Closed）/ 无标（默认域未授权）
+          writeTextFile(vault.dir, "notes/authorized-pii.md", buildContaminatedNoteContent("架构"));
+          writeTextFile(vault.dir, "notes/private-only.md", buildPlainNoteContent(["私密"]));
+          writeTextFile(vault.dir, "notes/both-tags.md", buildPlainNoteContent(["架构", "私密"]));
+          writeTextFile(vault.dir, "notes/untagged.md", buildPlainNoteContent([]));
+          await scanLibraryViaApi(server.baseUrl);
+          const tree = await getDocumentsTreeViaApi(server.baseUrl, vault);
+          const byPath = (rel: string): string => {
+            const found = tree.items.find((d) => d.relative_path === rel);
+            assert.ok(found, `播种笔记必须入池: ${rel}`);
+            return found.id;
+          };
+          authorizedDocId = byPath("notes/authorized-pii.md");
+          privateOnlyDocId = byPath("notes/private-only.md");
+          bothTagsDocId = byPath("notes/both-tags.md");
+        },
+      );
 
-        await runCase(
-          "M8 段 13⑤: 未授权 Fail-Closed —— 私有域 / 双标文档触发发现一律 403 AI_SCOPE_FORBIDDEN 且云端 0 请求 (剧本 10③ / AC-R9-01 / ADR-049)",
-          async () => {
-            mock.clearRequests();
-            for (const [label, docId] of [
-              ["私有域文档", privateOnlyDocId],
-              ["双标 Fail-Closed 文档", bothTagsDocId],
-            ] as const) {
-              const rejected = await api.expectError(
-                "POST",
-                AI_DISCOVERY_RUN,
-                403,
-                { scope: "document", document_id: docId },
-                "AI_SCOPE_FORBIDDEN",
-              );
-              assert.ok(
-                !rejected.error.message.includes(MOCK_PERSON_NAME),
-                `${label} 403 错误文案严禁泄露敏感样本`,
-              );
-            }
-            assert.equal(mock.requests.length, 0, "未授权拒发必须发生在出网前（云端 0 请求）");
-          },
-        );
-
-        await runCase(
-          "M8 段 13⑥: PII 自动跳过模式 —— 含密钥/人名/邮箱授权文档跳过、摘要标明命中、云端 0 出域 (AC-R8-03 / EC-13)",
-          async () => {
-            await api.expectSuccess(
-              "PATCH",
-              API_PATHS.SETTINGS_PII,
-              SecuritySettingsResponseSchema,
-              {
-                mode: "skip_document",
-              },
-            );
-            mock.clearRequests();
-            const skipped = await api.expectSuccess(
+      await runCase(
+        "M8 段 13⑤: 未授权 Fail-Closed —— 私有域 / 双标文档触发发现一律 403 AI_SCOPE_FORBIDDEN 且云端 0 请求 (剧本 10③ / AC-R9-01 / ADR-049)",
+        async () => {
+          mock.clearRequests();
+          for (const [label, docId] of [
+            ["私有域文档", privateOnlyDocId],
+            ["双标 Fail-Closed 文档", bothTagsDocId],
+          ] as const) {
+            const rejected = await api.expectError(
               "POST",
               AI_DISCOVERY_RUN,
-              DiscoveryRunResponseSchema,
-              { scope: "document", document_id: authorizedDocId },
-            );
-            assert.equal(skipped.status, "skipped_pii", "跳过模式 run 状态必须为 skipped_pii");
-            assert.equal(skipped.pii_skipped_count, 1, "摘要必须标明 1 篇含敏感项被跳过");
-            assert.equal(skipped.processed_docs, 0, "被跳过文档严禁进入模型处理");
-            assert.equal(mock.requests.length, 0, "自动跳过模式严禁任何出网请求（零明文出域）");
-
-            const logs = await api.expectSuccess(
-              "GET",
-              `${API_PATHS.AUDIT_LOGS}?limit=50&category=pii_event`,
-              AuditLogsResponseSchema,
-            );
-            const piiEvent = logs.items.find((i) => i.operation === "discovery");
-            assert.ok(piiEvent, "跳过事件必须记入 pii_event 审计");
-            assert.equal(piiEvent.status, "skipped");
-            const logsSerialized = JSON.stringify(logs);
-            assertNoPlaintextLeakage(logsSerialized, "pii_event 审计");
-            assertNoNoteBodyInLogs(logsSerialized, "pii_event 审计");
-          },
-        );
-
-        await runCase(
-          "M8 段 13⑦: PII 自动脱敏还原模式 —— 出域请求体占位符替换与白名单豁免、回包还原提案 0 残留占位符、真身磁盘零改动 (AC-R8-03 / EC-13 / ADR-051)",
-          async () => {
-            await api.expectSuccess(
-              "PATCH",
-              API_PATHS.SETTINGS_PII,
-              SecuritySettingsResponseSchema,
-              {
-                mode: "redact_and_restore",
-              },
-            );
-
-            // mock 回包脚本（PROVISIONAL-RESPONSE-SHAPE，夹具共用）：返回名为占位符的概念
-            // 提案，服务端必须按当次内存映射还原为原文人名后才允许进入派生提案表。
-            installPlaceholderRestoreScript(mock);
-
-            const ontologyBefore = fs.readFileSync(path.join(vault.dir, "ontology/ontology.yaml"));
-            const relationsBefore = fs.readFileSync(
-              path.join(vault.dir, "ontology/relations.yaml"),
-            );
-
-            mock.clearRequests();
-            const redacted = await api.expectSuccess(
-              "POST",
-              AI_DISCOVERY_RUN,
-              DiscoveryRunResponseSchema,
-              { scope: "document", document_id: authorizedDocId },
-            );
-            assert.ok(redacted.pii_redacted_count >= 1, "摘要必须标明脱敏处数");
-            assert.equal(redacted.pii_skipped_count, 0, "脱敏模式下不得产生跳过计数");
-
-            assert.ok(mock.requests.length >= 1, "脱敏模式必须真实出网到 mock 端点");
-            const outbound = mock.requests.map((r) => r.rawBody).join("\n");
-            assert.ok(outbound.includes(MOCK_NAME_PLACEHOLDER), "出域请求体必须把人名替换为占位符");
-            assert.ok(outbound.includes(ALLOWLIST_EMAIL), "白名单邮箱必须豁免并保持明文出域");
-            for (const needle of collectForbiddenPlaintexts()) {
-              assert.ok(
-                !outbound.includes(needle),
-                `出域请求体严禁明文出现 "${needle.slice(0, 12)}…"（0 明文出域红线）`,
-              );
-            }
-            assert.equal(
-              mock.requests[0]?.authorization,
-              `Bearer ${MOCK_API_KEY}`,
-              "服务端出网必须携带真实密钥（对照组；任何响应/UI 侧均 0 明文）",
-            );
-
-            // 回包还原：派生提案不得残留占位符（PROVISIONAL：随 M9 提案契约校准）
-            const pending = await api.expectSuccess(
-              "GET",
-              `${API_PATHS.CONCEPTS}?status=pending`,
-              ListConceptsResponseSchema,
-            );
-            const pendingSerialized = JSON.stringify(pending);
-            assert.ok(
-              !pendingSerialized.includes(MOCK_NAME_PLACEHOLDER),
-              "派生提案严禁残留占位符（回包必须当次内存还原）",
+              403,
+              { scope: "document", document_id: docId },
+              "AI_SCOPE_FORBIDDEN",
             );
             assert.ok(
-              pending.items.some((c) => c.name.includes(MOCK_PERSON_NAME)),
-              "占位符还原后提案应还原出原人名",
+              !rejected.error.message.includes(MOCK_PERSON_NAME),
+              `${label} 403 错误文案严禁泄露敏感样本`,
             );
+          }
+          assert.equal(mock.requests.length, 0, "未授权拒发必须发生在出网前（云端 0 请求）");
+        },
+      );
 
-            // 真身磁盘零改动：未确认提案仅驻留 .cheeses/index.sqlite（ADR-050）
+      await runCase(
+        "M8 段 13⑥: PII 自动跳过模式 —— 含密钥/人名/邮箱授权文档跳过、摘要标明命中、云端 0 出域 (AC-R8-03 / EC-13)",
+        async () => {
+          await api.expectSuccess("PATCH", API_PATHS.SETTINGS_PII, SecuritySettingsResponseSchema, {
+            mode: "skip_document",
+          });
+          mock.clearRequests();
+          const skipped = await api.expectSuccess(
+            "POST",
+            AI_DISCOVERY_RUN,
+            DiscoveryRunResponseSchema,
+            { scope: "document", document_id: authorizedDocId },
+          );
+          assert.equal(skipped.status, "skipped_pii", "跳过模式 run 状态必须为 skipped_pii");
+          assert.equal(skipped.pii_skipped_count, 1, "摘要必须标明 1 篇含敏感项被跳过");
+          assert.equal(skipped.processed_docs, 0, "被跳过文档严禁进入模型处理");
+          assert.equal(mock.requests.length, 0, "自动跳过模式严禁任何出网请求（零明文出域）");
+
+          const logs = await api.expectSuccess(
+            "GET",
+            `${API_PATHS.AUDIT_LOGS}?limit=50&category=pii_event`,
+            AuditLogsResponseSchema,
+          );
+          const piiEvent = logs.items.find((i) => i.operation === "discovery");
+          assert.ok(piiEvent, "跳过事件必须记入 pii_event 审计");
+          assert.equal(piiEvent.status, "skipped");
+          const logsSerialized = JSON.stringify(logs);
+          assertNoPlaintextLeakage(logsSerialized, "pii_event 审计");
+          assertNoNoteBodyInLogs(logsSerialized, "pii_event 审计");
+        },
+      );
+
+      await runCase(
+        "M8 段 13⑦: PII 自动脱敏还原模式 —— 出域请求体占位符替换与白名单豁免、回包还原提案 0 残留占位符、真身磁盘零改动 (AC-R8-03 / EC-13 / ADR-051)",
+        async () => {
+          await api.expectSuccess("PATCH", API_PATHS.SETTINGS_PII, SecuritySettingsResponseSchema, {
+            mode: "redact_and_restore",
+          });
+
+          // mock 回包脚本（PROVISIONAL-RESPONSE-SHAPE，夹具共用）：返回名为占位符的概念
+          // 提案，服务端必须按当次内存映射还原为原文人名后才允许进入派生提案表。
+          installPlaceholderRestoreScript(mock);
+
+          // 真身快照（存在性容忍：relations.yaml 仅在首条关系落盘后才存在）
+          const truthRelPaths = [
+            "ontology/ontology.yaml",
+            "ontology/relations.yaml",
+            "ontology/decisions.yaml",
+          ].filter((rel) => fs.existsSync(path.join(vault.dir, rel)));
+          const truthBefore = snapshotVaultFiles(vault.dir, truthRelPaths);
+
+          mock.clearRequests();
+          const redacted = await api.expectSuccess(
+            "POST",
+            AI_DISCOVERY_RUN,
+            DiscoveryRunResponseSchema,
+            { scope: "document", document_id: authorizedDocId },
+          );
+          assert.ok(redacted.pii_redacted_count >= 1, "摘要必须标明脱敏处数");
+          assert.equal(redacted.pii_skipped_count, 0, "脱敏模式下不得产生跳过计数");
+
+          assert.ok(mock.requests.length >= 1, "脱敏模式必须真实出网到 mock 端点");
+          const outbound = mock.requests.map((r) => r.rawBody).join("\n");
+          assert.ok(outbound.includes(MOCK_NAME_PLACEHOLDER), "出域请求体必须把人名替换为占位符");
+          assert.ok(outbound.includes(ALLOWLIST_EMAIL), "白名单邮箱必须豁免并保持明文出域");
+          for (const needle of collectForbiddenPlaintexts()) {
+            assert.ok(
+              !outbound.includes(needle),
+              `出域请求体严禁明文出现 "${needle.slice(0, 12)}…"（0 明文出域红线）`,
+            );
+          }
+          assert.equal(
+            mock.requests[0]?.authorization,
+            `Bearer ${MOCK_API_KEY}`,
+            "服务端出网必须携带真实密钥（对照组；任何响应/UI 侧均 0 明文）",
+          );
+
+          // 回包还原：派生提案不得残留占位符（PROVISIONAL：随 M9 提案契约校准）
+          const pending = await api.expectSuccess(
+            "GET",
+            `${API_PATHS.CONCEPTS}?status=pending`,
+            ListConceptsResponseSchema,
+          );
+          const pendingSerialized = JSON.stringify(pending);
+          assert.ok(
+            !pendingSerialized.includes(MOCK_NAME_PLACEHOLDER),
+            "派生提案严禁残留占位符（回包必须当次内存还原）",
+          );
+          assert.ok(
+            pending.items.some((c) => c.name.includes(MOCK_PERSON_NAME)),
+            "占位符还原后提案应还原出原人名",
+          );
+
+          // 真身磁盘零改动：未确认提案仅驻留 .cheeses/index.sqlite（ADR-050）
+          for (const [rel, snapshot] of truthBefore) {
             assert.equal(
-              Buffer.compare(
-                fs.readFileSync(path.join(vault.dir, "ontology/ontology.yaml")),
-                ontologyBefore,
-              ),
+              Buffer.compare(fs.readFileSync(path.join(vault.dir, rel)), snapshot.bytes),
               0,
-              "发现流水严禁改写 ontology.yaml",
+              `发现流水严禁改写 ${rel}`,
             );
-            assert.equal(
-              Buffer.compare(
-                fs.readFileSync(path.join(vault.dir, "ontology/relations.yaml")),
-                relationsBefore,
-              ),
-              0,
-              "发现流水严禁改写 relations.yaml",
-            );
+          }
 
-            // llm_call + pii_event 审计齐备且不含正文与明文
-            const logs = await api.expectSuccess(
-              "GET",
-              `${API_PATHS.AUDIT_LOGS}?limit=100&category=llm_call`,
-              AuditLogsResponseSchema,
-            );
-            assert.ok(
-              logs.items.some((i) => i.operation === "discovery"),
-              "出网必须记 llm_call",
-            );
-            const piiLogs = await api.expectSuccess(
-              "GET",
-              `${API_PATHS.AUDIT_LOGS}?limit=100&category=pii_event`,
-              AuditLogsResponseSchema,
-            );
-            assert.ok(
-              piiLogs.items.some((i) => i.status === "ok"),
-              "脱敏事件必须记入 pii_event（status=ok）",
-            );
-            const logsSerialized = JSON.stringify({ logs: logs.items, piiLogs: piiLogs.items });
-            assertNoPlaintextLeakage(logsSerialized, "脱敏模式审计流水");
-            assertNoNoteBodyInLogs(logsSerialized, "脱敏模式审计流水");
-          },
-        );
-      },
-    );
-  }
+          // llm_call + pii_event 审计齐备且不含正文与明文
+          const logs = await api.expectSuccess(
+            "GET",
+            `${API_PATHS.AUDIT_LOGS}?limit=100&category=llm_call`,
+            AuditLogsResponseSchema,
+          );
+          assert.ok(
+            logs.items.some((i) => i.operation === "discovery"),
+            "出网必须记 llm_call",
+          );
+          const piiLogs = await api.expectSuccess(
+            "GET",
+            `${API_PATHS.AUDIT_LOGS}?limit=100&category=pii_event`,
+            AuditLogsResponseSchema,
+          );
+          assert.ok(
+            piiLogs.items.some((i) => i.status === "ok"),
+            "脱敏事件必须记入 pii_event（status=ok）",
+          );
+          const logsSerialized = JSON.stringify({ logs: logs.items, piiLogs: piiLogs.items });
+          assertNoPlaintextLeakage(logsSerialized, "脱敏模式审计流水");
+          assertNoNoteBodyInLogs(logsSerialized, "脱敏模式审计流水");
+        },
+      );
+    },
+  );
 }

@@ -73,6 +73,7 @@ function DetailHarness({ conceptId }: { conceptId: string }) {
           conceptId={conceptId}
           libraryName="demo-vault"
           onOpenConcept={() => undefined}
+          onOpenPendingConcept={() => undefined}
           onOpenDocument={() => undefined}
           onOpenInGraph={() => undefined}
           onBackToOrigin={() => undefined}

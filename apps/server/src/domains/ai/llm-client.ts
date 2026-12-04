@@ -25,6 +25,8 @@ interface LlmCallOptions {
   readonly messages: readonly LlmChatMessage[];
   /** 超时毫秒；省略时现读 `CHEESES_AI_TIMEOUT_MS`（默认 60000）。 */
   readonly timeoutMs?: number;
+  /** M9：结构化输出开关（`{"type":"json_object"}`，ADR-052）；省略不携带该字段。 */
+  readonly responseFormat?: { readonly type: "json_object" };
 }
 
 interface LlmCallResult {
@@ -86,7 +88,11 @@ export async function callChatCompletion(options: LlmCallOptions): Promise<LlmCa
         "content-type": "application/json",
         ...(apiKey.length > 0 ? { authorization: `Bearer ${apiKey}` } : {}),
       },
-      body: JSON.stringify({ model: slot.model, messages }),
+      body: JSON.stringify({
+        model: slot.model,
+        messages,
+        ...(options.responseFormat ? { response_format: options.responseFormat } : {}),
+      }),
     });
     httpStatus = response.status;
 

@@ -9,12 +9,13 @@ import type { ReadModelStore } from "./core/read-model.js";
 import { SqliteFtsReadModelStore } from "./core/sqlite-store.js";
 // Composition root ONLY consumes domains through their index.ts facades
 // (ARCHITECTURE §3.2: every domain exposes its public surface via the barrel alone).
-import { AiService } from "./domains/ai/index.js";
+import { AiService, DiscoveryPipeline, WikiDrafter } from "./domains/ai/index.js";
 import { type DiscovererPort, RemarkWikilinkDiscoverer } from "./domains/discovery/index.js";
 import { DocumentService, LibraryWatcher } from "./domains/documents/index.js";
 import {
   DomainService,
   OntologyService,
+  ProposalService,
   createOntologyProjectionEnricher,
 } from "./domains/ontology/index.js";
 import { SearchService } from "./domains/search/index.js";
@@ -46,9 +47,12 @@ export interface ServerServices {
   readonly documents: DocumentService;
   readonly ontology: OntologyService;
   readonly domains: DomainService;
+  readonly proposals: ProposalService;
   readonly system: SystemService;
   readonly security: SecuritySettingsService;
   readonly ai: AiService;
+  readonly discoveryPipeline: DiscoveryPipeline;
+  readonly wikiDrafter: WikiDrafter;
   readonly search: SearchService;
   readonly watcher: LibraryWatcher;
   readonly localSecurity: LocalSecurityManager;
@@ -114,11 +118,19 @@ function buildHonoApp(services: ServerServices) {
   const app = base
     .route("/", createSystemRoutes(services.system, services.documents, services.security))
     .route("/", createDocumentRoutes(services.documents))
-    .route("/", createSettingsRoutes(services.ontology, services.documents, services.watcher))
+    .route(
+      "/",
+      createSettingsRoutes(
+        services.ontology,
+        services.documents,
+        services.watcher,
+        services.proposals,
+      ),
+    )
     .route("/", createDomainRoutes(services.domains))
-    .route("/", createAiRoutes(services.ai))
-    .route("/", createConceptRoutes(services.ontology, services.search))
-    .route("/", createRelationRoutes(services.ontology))
+    .route("/", createAiRoutes(services.ai, services.discoveryPipeline, services.wikiDrafter))
+    .route("/", createConceptRoutes(services.ontology, services.search, services.proposals))
+    .route("/", createRelationRoutes(services.ontology, services.proposals))
     .route("/", createGraphRoutes(services.ontology))
     .route("/", createSearchRoutes(services.search));
 
@@ -142,6 +154,12 @@ export function createApp(options: CreateAppOptions) {
   const documents = new DocumentService(libraryRealDir, store, command, discoverer);
   const ontology = new OntologyService(store, command);
   const domains = new DomainService(store, command);
+  // M9 两阶段发现与综述起草（ADR-052：读侧编排零真身写权；LLM 调用绝不占用 Command 串行队列）
+  const discoveryPipeline = new DiscoveryPipeline({ store, piiGuard: ai.piiGuard });
+  discoveryPipeline.setAuditRetentionResolver(() => localSecurity.getAuditRetentionDays());
+  const wikiDrafter = new WikiDrafter({ store, piiGuard: ai.piiGuard });
+  wikiDrafter.setAuditRetentionResolver(() => localSecurity.getAuditRetentionDays());
+  const proposals = new ProposalService(store, command);
   const watcher = new LibraryWatcher({
     libraryRealDir,
     command,
@@ -172,9 +190,12 @@ export function createApp(options: CreateAppOptions) {
     documents,
     ontology,
     domains,
+    proposals,
     system,
     security,
     ai,
+    discoveryPipeline,
+    wikiDrafter,
     search,
     watcher,
     localSecurity,

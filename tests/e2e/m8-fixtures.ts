@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import os from "node:os";
 import path from "node:path";
 import {
   AI_MODEL_ENV_KEYS,
@@ -111,6 +112,12 @@ export interface MockLlmEndpoint {
   readonly port: number;
   /** OpenAI-Compatible base_url（含 /v1 前缀，供 CHEESES_AI_*_BASE_URL 直接使用）。 */
   readonly baseUrl: string;
+  /**
+   * 非回环「云端形态」base_url（本机非内网 IPv4 双绑；供 PII 双模式用例把服务端
+   * 出域槽位指向非回环端点——PII 守卫对回环端点按 ADR-051 直通不拦）。
+   * 本机无非内网 IPv4 时为 null（PII 云端模式用例将显式失败，绝不静默假绿）。
+   */
+  readonly cloudBaseUrl: string | null;
   readonly requests: readonly RecordedLlmRequest[];
   clearRequests(): void;
   /**
@@ -146,78 +153,111 @@ function defaultChatCompletion(): unknown {
 }
 
 /**
- * 启动本机 mock 云端 LLM 端点：仅绑 127.0.0.1 随机空闲端口，接受任意 POST 路径
- * （连通测试与 chat/completions 形态均可），逐条记录请求体供出域断言。
+ * 本机非内网 IPv4（模拟「云端端点」监听形态；全部为夹具假数据，绝无真实出域）。
+ * 无非内网接口时返回 null（隔离容器等场景；PII 云端模式用例将显式失败并说明原因）。
+ */
+function detectCloudListenHost(): string | null {
+  for (const addrs of Object.values(os.networkInterfaces())) {
+    for (const addr of addrs ?? []) {
+      if (addr.family === "IPv4" && !addr.internal) {
+        return addr.address;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * 启动本机 mock 云端 LLM 端点：双绑 127.0.0.1（回环形态）与本机非内网 IPv4
+ * （云端形态，供 PII 双模式用例绕开「回环端点直通」守卫捷径），均只取随机空闲端口、
+ * 共享同一请求记录与响应脚本，接受任意 POST 路径（连通测试与 chat/completions 形态均可）。
  */
 export function startMockLlmEndpoint(): Promise<MockLlmEndpoint> {
   const requests: RecordedLlmRequest[] = [];
   let responseScript: (req: RecordedLlmRequest) => MockLlmScriptResult | undefined = () =>
     undefined;
 
-  const server = http.createServer((req, res) => {
-    const chunks: Buffer[] = [];
-    req.on("data", (chunk: Buffer) => chunks.push(chunk));
-    req.on("end", () => {
-      const rawBody = Buffer.concat(chunks).toString("utf8");
-      let json: unknown = null;
-      try {
-        json = rawBody.length > 0 ? JSON.parse(rawBody) : null;
-      } catch {
-        json = null;
-      }
-      const record: RecordedLlmRequest = {
-        method: req.method ?? "",
-        path: req.url ?? "/",
-        authorization: req.headers.authorization ?? "",
-        rawBody,
-        json,
-        receivedAt: Date.now(),
-      };
+  const createServer = (): http.Server =>
+    http.createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (chunk: Buffer) => chunks.push(chunk));
+      req.on("end", () => {
+        const rawBody = Buffer.concat(chunks).toString("utf8");
+        let json: unknown = null;
+        try {
+          json = rawBody.length > 0 ? JSON.parse(rawBody) : null;
+        } catch {
+          json = null;
+        }
+        const record: RecordedLlmRequest = {
+          method: req.method ?? "",
+          path: req.url ?? "/",
+          authorization: req.headers.authorization ?? "",
+          rawBody,
+          json,
+          receivedAt: Date.now(),
+        };
 
-      if (record.method !== "POST") {
-        res.writeHead(405, { "content-type": "application/json" });
-        res.end(JSON.stringify({ error: "mock endpoint only accepts POST" }));
-        return;
-      }
+        if (record.method !== "POST") {
+          res.writeHead(405, { "content-type": "application/json" });
+          res.end(JSON.stringify({ error: "mock endpoint only accepts POST" }));
+          return;
+        }
 
-      requests.push(record);
-      const scripted = responseScript(record);
-      const status = scripted?.status ?? 200;
-      const body = scripted?.body ?? defaultChatCompletion();
-      res.writeHead(status, { "content-type": "application/json" });
-      res.end(JSON.stringify(body));
+        requests.push(record);
+        const scripted = responseScript(record);
+        const status = scripted?.status ?? 200;
+        const body = scripted?.body ?? defaultChatCompletion();
+        res.writeHead(status, { "content-type": "application/json" });
+        res.end(JSON.stringify(body));
+      });
     });
-  });
 
-  return new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const { port } = server.address() as AddressInfo;
-      let stopped = false;
-      const endpoint: MockLlmEndpoint = {
-        port,
-        baseUrl: `http://127.0.0.1:${port}/v1`,
-        requests,
-        clearRequests(): void {
-          requests.splice(0, requests.length);
-        },
-        setResponseScript(script): void {
-          responseScript = script;
-        },
-        stop(): Promise<void> {
-          if (stopped) {
-            return Promise.resolve();
-          }
-          stopped = true;
-          return new Promise((resolveStop) => {
-            server.closeAllConnections?.();
-            server.close(() => resolveStop());
-          });
-        },
-      };
-      resolve(endpoint);
+  const listenOn = (host: string): Promise<{ server: http.Server; port: number }> =>
+    new Promise((resolve, reject) => {
+      const server = createServer();
+      server.once("error", reject);
+      server.listen(0, host, () => {
+        resolve({ server, port: (server.address() as AddressInfo).port });
+      });
     });
-  });
+
+  return (async () => {
+    const loopback = await listenOn("127.0.0.1");
+    const cloudHost = detectCloudListenHost();
+    const cloud = cloudHost === null ? null : await listenOn(cloudHost);
+    const servers = cloud ? [loopback.server, cloud.server] : [loopback.server];
+    let stopped = false;
+
+    const endpoint: MockLlmEndpoint = {
+      port: loopback.port,
+      baseUrl: `http://127.0.0.1:${loopback.port}/v1`,
+      cloudBaseUrl: cloud && cloudHost ? `http://${cloudHost}:${cloud.port}/v1` : null,
+      requests,
+      clearRequests(): void {
+        requests.splice(0, requests.length);
+      },
+      setResponseScript(script): void {
+        responseScript = script;
+      },
+      stop(): Promise<void> {
+        if (stopped) {
+          return Promise.resolve();
+        }
+        stopped = true;
+        return Promise.all(
+          servers.map(
+            (server) =>
+              new Promise<void>((resolveStop) => {
+                server.closeAllConnections?.();
+                server.close(() => resolveStop());
+              }),
+          ),
+        ).then(() => undefined);
+      },
+    };
+    return endpoint;
+  })();
 }
 
 /** 把 discovery 槽位指向 mock 端点的服务端 env（经 fixtures extraEnv 注入，绝不落盘）。 */
@@ -226,19 +266,30 @@ export function buildMockAiEnv(mock: MockLlmEndpoint): Record<string, string> {
 }
 
 /**
- * 按任务槽位构造 env：默认仅 discovery 指向 mock（clustering/wiki 留空以验证
- * 「单任务留空即关闭 + 连通测试绝不静默回落」）。
+ * 按任务槽位构造 env：默认仅 discovery 指向 mock 回环形态（clustering/wiki 留空以验证
+ * 「单任务留空即关闭 + 连通测试绝不静默回落」）；`endpoint: "cloud"` 时改指非回环
+ * 「云端形态」端点（PII 双模式用例专用——守卫对回环端点按 ADR-051 直通不拦）。
  */
 export function buildMockAiEnvForTasks(
   mock: MockLlmEndpoint,
   tasks: readonly AiTask[],
+  options: { readonly endpoint?: "loopback" | "cloud" } = {},
 ): Record<string, string> {
+  const baseUrl =
+    options.endpoint === "cloud"
+      ? (mock.cloudBaseUrl ??
+        (() => {
+          throw new Error(
+            "本机无非内网 IPv4，无法构造「云端形态」mock 端点；PII 双模式用例要求非回环端点（守卫对回环端点直通不拦）",
+          );
+        })())
+      : mock.baseUrl;
   const env: Record<string, string> = {
     [MOCK_KEY_ENV_VAR]: MOCK_API_KEY,
   };
   for (const task of tasks) {
     const keys = AI_MODEL_ENV_KEYS[task];
-    env[keys.base_url] = mock.baseUrl;
+    env[keys.base_url] = baseUrl;
     env[keys.model] = MOCK_LLM_MODEL;
     env[keys.api_key_var] = MOCK_KEY_ENV_VAR;
   }

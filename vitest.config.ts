@@ -18,6 +18,7 @@ export default defineConfig({
       "packages/shared/test/**/*.test.ts",
       "apps/server/test/**/*.test.ts",
       "apps/web/test/**/*.test.{ts,tsx}",
+      "tests/eval/**/*.test.ts",
     ],
     exclude: ["node_modules", "dist", "tests/e2e/**"],
     clearMocks: true,

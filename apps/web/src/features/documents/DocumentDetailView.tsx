@@ -6,11 +6,12 @@ import { queryKeys } from "@/lib/query-keys";
 import { ArrowLeftOutlined, CheckCircleOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Tag, Tooltip, Typography, theme } from "antd";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   DocumentConceptDrawerHost,
   type DocumentConceptDrawerTarget,
 } from "./DocumentConceptDrawerHost";
+import { DocumentDetailHeaderBar } from "./DocumentDetailHeaderBar";
 import { DocumentDetailLoadError, DocumentDetailLoading } from "./DocumentDetailStates";
 import { DocumentMentionedConceptsPanel } from "./DocumentMentionedConceptsPanel";
 import type { ExistingConceptOption } from "./SelectionToolbar";
@@ -22,6 +23,8 @@ import {
   computePlainTextConcepts,
   computeTargetConceptMap,
 } from "./document-mentions";
+import { useDocumentDetailActions } from "./useDocumentDetailActions";
+import { useInitialConceptJump } from "./useInitialConceptJump";
 import { useLinkExistingConcept } from "./useLinkExistingConcept";
 
 export interface DocumentDetailViewProps {
@@ -53,12 +56,18 @@ export function DocumentDetailView({
 }: DocumentDetailViewProps) {
   const queryClient = useQueryClient();
   const { token } = theme.useToken();
-  const [actionError, setActionError] = useState<string | null>(null);
+  const { actionError, setActionError, acknowledgeMutation, discoverMutation, rejectMutation } =
+    useDocumentDetailActions(documentId, (rejectedPendingKey) => {
+      const rejectedKey = `pending::${rejectedPendingKey}`;
+      setActiveEntityKey((prev) => (prev === rejectedKey ? null : prev));
+      setDrawerTarget((prev) =>
+        prev?.kind === "pending" && prev.pendingKey === rejectedPendingKey ? null : prev,
+      );
+    });
   const [activeEntityKey, setActiveEntityKey] = useState<string | null>(null);
   const [activeLineIndex, setActiveLineIndex] = useState(0);
   const [jumpLine, setJumpLine] = useState<number | null>(initialLine ?? null);
   const [drawerTarget, setDrawerTarget] = useState<DocumentConceptDrawerTarget | null>(null);
-  const appliedInitialJumpRef = useRef<string>("");
 
   const detailQuery = useQuery({
     queryKey: queryKeys.documentDetail(documentId),
@@ -84,33 +93,7 @@ export function DocumentDetailView({
     }
   }, [detailQuery.data?.document.relative_path, onTitleResolved]);
 
-  const acknowledgeMutation = useMutation({
-    mutationFn: () => apiClient.acknowledgeDocument(documentId),
-    onSuccess: async () => {
-      setActionError(null);
-      await queryClient.invalidateQueries();
-    },
-    onError: (err) => {
-      setActionError(err instanceof ApiClientError ? err.message : "更新基线失败，请重试。");
-    },
-  });
-
-  const rejectMutation = useMutation({
-    mutationFn: (pendingKey: string) => apiClient.rejectConcept({ pending_key: pendingKey }),
-    onSuccess: async (_data, rejectedPendingKey) => {
-      setActionError(null);
-      const rejectedKey = `pending::${rejectedPendingKey}`;
-      setActiveEntityKey((prev) => (prev === rejectedKey ? null : prev));
-      setDrawerTarget((prev) =>
-        prev?.kind === "pending" && prev.pendingKey === rejectedPendingKey ? null : prev,
-      );
-      await queryClient.invalidateQueries();
-    },
-    onError: (err) => {
-      setActionError(err instanceof ApiClientError ? err.message : "忽略失败，请重试。");
-    },
-  });
-
+  // M9：单篇文档按需 AI 发现（契约 01：绝不随保存自动触发，仅人工点击）。
   const mentionedConcepts = detailQuery.data?.mentioned_concepts ?? [];
   const sourceTags = detailQuery.data?.source_tags ?? [];
   const ambiguousWikilinks = detailQuery.data?.ambiguous_wikilinks ?? [];
@@ -156,28 +139,16 @@ export function DocumentDetailView({
       }));
   }, [certifiedListQuery.data, docCertifiedEntityById]);
 
-  // 4A：从概念详情直跳行号时，自动激活对应概念高亮并定位到目标行（无匹配概念则聚焦琥珀行）。
-  useEffect(() => {
-    const jumpKey = `${documentId}:${initialLine ?? ""}:${fromConceptId ?? ""}`;
-    if (!detailQuery.data || appliedInitialJumpRef.current === jumpKey) return;
-    appliedInitialJumpRef.current = jumpKey;
-
-    setJumpLine(initialLine ?? null);
-    if (fromConceptId) {
-      const entityKey = `certified::${fromConceptId}`;
-      const matched = enrichedMentions.find((e) => e.entityKey === entityKey);
-      if (matched) {
-        setActiveEntityKey(entityKey);
-        const lineIdx = initialLine ? matched.lines.indexOf(initialLine) : -1;
-        setActiveLineIndex(lineIdx >= 0 ? lineIdx : 0);
-        return;
-      }
-    }
-    if (initialLine) {
-      setActiveEntityKey(null);
-      setActiveLineIndex(0);
-    }
-  }, [documentId, initialLine, fromConceptId, detailQuery.data, enrichedMentions]);
+  useInitialConceptJump({
+    documentId,
+    initialLine,
+    fromConceptId,
+    detailLoaded: Boolean(detailQuery.data),
+    enrichedMentions,
+    setJumpLine,
+    setActiveEntityKey,
+    setActiveLineIndex,
+  });
 
   const activeEntry = useMemo(
     () => enrichedMentions.find((e) => e.entityKey === activeEntityKey) ?? null,
@@ -282,75 +253,21 @@ export function DocumentDetailView({
       >
         <div className="space-y-5" data-testid="document-detail-view">
           <SemanticPageTitle title={doc.title || "文档详情"} />
-          {doc.status === "drifted" ? (
-            <Alert
-              type="warning"
-              showIcon
-              title="检测到原文有改动，核对无误后可更新基线。"
-              data-testid="document-drifted-banner"
-              action={
-                <Button
-                  type="primary"
-                  size="small"
-                  icon={<CheckCircleOutlined />}
-                  onClick={() => acknowledgeMutation.mutate()}
-                  loading={acknowledgeMutation.isPending}
-                  data-testid="btn-acknowledge-document"
-                >
-                  {acknowledgeMutation.isPending ? "更新中..." : "已核对，更新基线"}
-                </Button>
-              }
-            />
-          ) : null}
-
-          {actionError ? (
-            <Alert
-              type="error"
-              showIcon
-              closable
-              title={actionError}
-              onClose={() => setActionError(null)}
-            />
-          ) : null}
-
-          <div
-            className="flex items-center justify-between gap-3 pb-2"
-            style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}
-          >
-            <div className="flex min-w-0 items-center gap-2.5">
-              {fromConceptId ? (
-                <Button
-                  size="small"
-                  icon={<ArrowLeftOutlined />}
-                  onClick={() => onOpenCertifiedConcept(fromConceptId)}
-                  data-testid="btn-back-to-source-concept"
-                >
-                  {fromConceptName ? `返回概念「${fromConceptName}」` : "返回原概念"}
-                </Button>
-              ) : null}
-              <Typography.Title level={4} className="truncate">
-                {doc.title}
-              </Typography.Title>
-              {detailQuery.data?.pii_tagged ? (
-                <Tooltip
-                  title={
-                    detailQuery.data.pii_hit_summary
-                      ? `含敏感信息：${detailQuery.data.pii_hit_summary}`
-                      : "含敏感信息（系统只读标记）"
-                  }
-                >
-                  <Tag
-                    color="warning"
-                    className="shrink-0"
-                    style={{ marginInlineEnd: 0 }}
-                    data-testid="document-detail-pii-tag"
-                  >
-                    PII
-                  </Tag>
-                </Tooltip>
-              ) : null}
-            </div>
-          </div>
+          <DocumentDetailHeaderBar
+            docTitle={doc.title}
+            docStatus={doc.status}
+            piiTagged={detailQuery.data?.pii_tagged}
+            piiHitSummary={detailQuery.data?.pii_hit_summary}
+            fromConceptId={fromConceptId}
+            fromConceptName={fromConceptName}
+            actionError={actionError}
+            onDismissActionError={() => setActionError(null)}
+            onAcknowledge={() => acknowledgeMutation.mutate()}
+            isAcknowledging={acknowledgeMutation.isPending}
+            onRunDiscovery={() => discoverMutation.mutate()}
+            isDiscovering={discoverMutation.isPending}
+            onOpenCertifiedConcept={onOpenCertifiedConcept}
+          />
 
           <section className="space-y-2">
             <div className="flex items-center justify-between gap-2">

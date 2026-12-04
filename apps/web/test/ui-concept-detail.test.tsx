@@ -63,6 +63,7 @@ describe("SPEC concept detail contracts (button mutual exclusion, anti-fake-zero
         conceptId={KAFKA_CONCEPT_ID}
         libraryName="demo-vault"
         onOpenConcept={() => undefined}
+        onOpenPendingConcept={() => undefined}
         onOpenDocument={() => undefined}
         onOpenInGraph={() => undefined}
         onBackToOrigin={() => undefined}
@@ -128,6 +129,7 @@ describe("SPEC concept detail contracts (button mutual exclusion, anti-fake-zero
         conceptId={KAFKA_CONCEPT_ID}
         libraryName="demo-vault"
         onOpenConcept={() => undefined}
+        onOpenPendingConcept={() => undefined}
         onOpenDocument={() => undefined}
         onOpenInGraph={() => undefined}
         onBackToOrigin={() => undefined}

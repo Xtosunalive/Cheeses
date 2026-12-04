@@ -59,7 +59,7 @@ function safeParseJsonObject(raw: unknown): Record<string, string> {
 export function replacePendingAllOp(db: Database.Database, items: readonly PendingConcept[]): void {
   db.prepare(PRUNE_WIKILINK_PENDING_SQL).run();
   const insert = db.prepare(
-    "INSERT INTO pending_concepts (pending_key, origin, name, normalized_name, evidence_json, discovered_at) VALUES (?, ?, ?, ?, ?, ?)",
+    "INSERT INTO pending_concepts (pending_key, origin, run_id, name, normalized_name, draft_summary, draft_properties_json, suggested_domain_id, evidence_json, discovered_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   );
   const now = new Date().toISOString();
   for (const item of items) {
@@ -67,8 +67,12 @@ export function replacePendingAllOp(db: Database.Database, items: readonly Pendi
     insert.run(
       row.pendingKey,
       row.origin,
+      row.runId,
       row.name,
       row.normalizedName,
+      row.draftSummary,
+      row.draftPropertiesJson,
+      row.suggestedDomainId,
       row.evidenceJson,
       row.discoveredAt,
     );
@@ -78,12 +82,16 @@ export function replacePendingAllOp(db: Database.Database, items: readonly Pendi
 export function upsertPendingOp(db: Database.Database, item: PendingConcept): void {
   const row = pendingRowValues(item, new Date().toISOString());
   db.prepare(
-    "INSERT OR REPLACE INTO pending_concepts (pending_key, origin, name, normalized_name, evidence_json, discovered_at) VALUES (?, ?, ?, ?, ?, ?)",
+    "INSERT OR REPLACE INTO pending_concepts (pending_key, origin, run_id, name, normalized_name, draft_summary, draft_properties_json, suggested_domain_id, evidence_json, discovered_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   ).run(
     row.pendingKey,
     row.origin,
+    row.runId,
     row.name,
     row.normalizedName,
+    row.draftSummary,
+    row.draftPropertiesJson,
+    row.suggestedDomainId,
     row.evidenceJson,
     row.discoveredAt,
   );

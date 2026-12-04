@@ -187,6 +187,8 @@ export class AiService {
 
 // 仅导出跨域/组合根真实消费的公共面（knip 0 死导出纪律；pii-guard / llm-client /
 // model-config 的内部工具由本域内部与镜像单测直接消费，不经门面二次转出）。
+export { DiscoveryPipeline } from "./discovery-pipeline.js";
+export { WikiDrafter } from "./wiki-drafter.js";
 export {
   aiProviderDisplay,
   describeSlotConfigGap,

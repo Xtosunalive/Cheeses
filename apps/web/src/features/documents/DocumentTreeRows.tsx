@@ -20,6 +20,8 @@ export interface DocumentTreeRowsProps {
   onSelectDir: (dirPath: string) => void;
   onSelectDocument: (documentId: string) => void;
   onExcludeDir: (dirPath: string) => void;
+  /** 目录右键 / 更多菜单里的「对此目录运行 AI 发现」（M9，人工触发）。 */
+  onDiscoverDir?: (dirPath: string) => void;
   onDirDragStart: (dirPath: string) => void;
   onDirDragEnd: () => void;
 }
@@ -43,6 +45,7 @@ export function DocumentTreeRows({
   onSelectDir,
   onSelectDocument,
   onExcludeDir,
+  onDiscoverDir,
   onDirDragStart,
   onDirDragEnd,
 }: DocumentTreeRowsProps) {
@@ -57,9 +60,17 @@ export function DocumentTreeRows({
         label: <span data-testid="menu-exclude-dir">排除此目录</span>,
         icon: <StopOutlined aria-hidden="true" />,
       },
+      {
+        key: "ai-discover-dir",
+        label: <span data-testid="menu-ai-discover-dir">对此目录运行 AI 发现</span>,
+      },
     ],
-    onClick: ({ domEvent }: { domEvent: { stopPropagation: () => void } }) => {
+    onClick: ({ key, domEvent }: { key: string; domEvent: { stopPropagation: () => void } }) => {
       domEvent.stopPropagation();
+      if (key === "ai-discover-dir") {
+        onDiscoverDir?.(dirPath);
+        return;
+      }
       onExcludeDir(dirPath);
     },
   });
@@ -187,6 +198,7 @@ export function DocumentTreeRows({
                   onSelectDir={onSelectDir}
                   onSelectDocument={onSelectDocument}
                   onExcludeDir={onExcludeDir}
+                  onDiscoverDir={onDiscoverDir}
                   onDirDragStart={onDirDragStart}
                   onDirDragEnd={onDirDragEnd}
                 />

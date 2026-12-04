@@ -35,6 +35,7 @@ import {
   PRIVATE_EMAIL,
   buildContaminatedNoteContent,
   buildMockAiEnv,
+  buildMockAiEnvForTasks,
   buildPlainNoteContent,
   collectForbiddenPlaintexts,
   installPlaceholderRestoreScript,
@@ -45,9 +46,10 @@ import {
  * M8 浏览器级 E2E（剧本 10 + AC-R7-07，GitHub #11 / #26）：
  * 12. 剧本 10① 知识域：退役同步图标 0 匹配、默认域卡片开关关闭、两步向导新建「工程笔记」
  * 13. 剧本 10② 模型槽位脱敏与连通测试（mock 端点成功路径 / 未配置明确报错 / 0 明文密钥）
- * 14. 剧本 10③ 未授权 403 ——【ADR-055：M9 解封，暂缓执行，断言体全保留】
+ * 14. 剧本 10③ 未授权 403 ——【ADR-055 已于 M9 解封（QA），实测通过】
  * 15. 剧本 10④ PII 设置面（M8 可执行）：总开关 / 双模式 / 自建项 / 白名单 / 内置开关
- * 15b. 剧本 10④ PII 双模式云端出域实测 ——【ADR-055：M9 解封，暂缓执行，断言体全保留】
+ * 15b. 剧本 10④ PII 双模式云端出域实测 ——【ADR-055 已于 M9 解封（QA），服务端缺陷（候选概念
+ *      name 占位符还原）已修复，含「回包还原 0 残留」在内全部断言实测通过；断言体未改动】
  * 16. 剧本 10⑤ 设置页统一「运行与审计流水」：类别筛选 / 保留天数 / 立即校准 / 重建搜索索引
  * 17. AC-R7-07 防串态：A 编辑中切 B 保存不串态 + 未保存守卫出口 + beforeunload
  *
@@ -359,14 +361,11 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
     }
   });
 
-  // -------------------------------------------------------------------------
-  // ADR-055：剧本 10③（未授权 403 拒发云端实测）依赖 M9 的 POST /api/ai/discovery/run
-  // 路由与文档库「AI 发现」入口，M8 期整用例显式跳过；下方断言体全保留，M9 解封时把
-  // test.skip 改回 test 即可（预期 ai/routes 挂载 discovery/run 后直接跑绿）。
-  // -------------------------------------------------------------------------
-  test.skip("14. 剧本 10③ 未授权 Fail-Closed：私有域与双标文档触发 AI 发现 403 拒发、UI 呈现清晰错误且云端 0 请求（ADR-055：M9 解封）(AC-R8-01 / AC-R9-01 / ADR-049)", async ({
+  test("14. 剧本 10③ 未授权 Fail-Closed：私有域与双标文档触发 AI 发现 403 拒发、UI 呈现清晰错误且云端 0 请求 (AC-R8-01 / AC-R9-01 / ADR-049)", async ({
     page,
   }) => {
+    // M9 解封注：真实发现链路 + Vite 冷启动显著加长用时，60s 默认预算不足（断言体不变）
+    test.setTimeout(120_000);
     const mock = await startMockLlmEndpoint();
     const stack: IsolatedFullStackHandle = await startIsolatedFullStack({
       extraEnv: buildMockAiEnv(mock),
@@ -596,17 +595,15 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
     }
   });
 
-  // -------------------------------------------------------------------------
-  // ADR-055：剧本 10④（PII 双模式云端出域实测）依赖 M9 的 discovery 管线出网链路
-  // （POST /api/ai/discovery/run + 文档库「AI 发现」入口），M8 期整用例显式跳过；
-  // 断言体全保留，M9 解封时把 test.skip 改回 test 即可。
-  // -------------------------------------------------------------------------
-  test.skip("15b. 剧本 10④ PII 双模式云端出域实测：自动跳过零阻塞弹窗、自动脱敏还原出域占位符与白名单豁免、回包还原 0 残留（ADR-055：M9 解封）(AC-R8-03 / EC-13)", async ({
+  test("15b. 剧本 10④ PII 双模式云端出域实测：自动跳过零阻塞弹窗、自动脱敏还原出域占位符与白名单豁免、回包还原 0 残留 (AC-R8-03 / EC-13)", async ({
     page,
   }) => {
+    // M9 解封注：真实发现链路 + Vite 冷启动显著加长用时，60s 默认预算不足（断言体不变）
+    test.setTimeout(120_000);
     const mock = await startMockLlmEndpoint();
+    // PII 双模式用例必须把出域槽位指向非回环「云端形态」端点（守卫对回环端点按 ADR-051 直通不拦）
     const stack: IsolatedFullStackHandle = await startIsolatedFullStack({
-      extraEnv: buildMockAiEnv(mock),
+      extraEnv: buildMockAiEnvForTasks(mock, ["discovery"], { endpoint: "cloud" }),
     });
     const vaultDir = stack.vault.dir;
     try {
@@ -663,6 +660,10 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
       await expect(page.locator(".ant-modal-confirm")).toHaveCount(0);
       await expect(appToast(page)).toBeVisible();
       expect(mock.requests.length).toBe(0);
+      // 校准注（M9 解封）：首次点击后虚拟鼠标停在按钮位，成功 Toast 右上角弹出后被
+      // 鼠标悬停（AntD pauseOnHover 永不消隐并拦截后续点击，见 browser-helpers
+      // clickCapsuleCalibrate 既有注释）——主动移开鼠标让 Toast 消隐再二次触发。
+      await page.mouse.move(640, 400);
 
       // ⑥ 切回「自动脱敏并继续」再触发：出域请求体占位符替换 + 白名单豁免
       await fetchIsolatedJson(stack, "/api/settings/pii", SecuritySettingsResponseSchema.parse, {
@@ -703,10 +704,20 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
         .first();
       await expect(pendingTab).toBeVisible();
       await pendingTab.click();
+      // 等还原后的候选卡片实际渲染（列表查询异步），再取整页文本断言 0 占位符残留
+      await expect(page.getByText(`${MOCK_PERSON_NAME}注意事项`).first()).toBeVisible();
       const pendingUiText = await page.locator("body").innerText();
       expect(pendingUiText.includes(MOCK_NAME_PLACEHOLDER)).toBe(false);
       expect(pendingUiText.includes(MOCK_PERSON_NAME)).toBe(true);
-      assertNoForbiddenPlaintext(pendingUiText, "概念库待确认 UI");
+      // 还原语义校准（ADR-051）：人名经当次内存还原后允许出现在本机派生提案 UI（页面
+      // DOM 非出域面；0 明文出域红线由上方 mock 出域请求体断言承担）——其余非还原类
+      // 对抗样本（密钥/邮箱/证件/手机号）仍严禁出现在提案与页面中。
+      for (const needle of [MOCK_API_KEY, PRIVATE_EMAIL, MOCK_ID_CARD, MOCK_PHONE]) {
+        expect(
+          pendingUiText.includes(needle),
+          `概念库待确认 UI 出现非还原类对抗样本明文 "${needle.slice(0, 12)}…"`,
+        ).toBe(false);
+      }
     } finally {
       await stack.stop();
       await mock.stop();

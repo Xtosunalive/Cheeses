@@ -76,6 +76,7 @@ function DetailHarness() {
           conceptId={KAFKA_CONCEPT_ID}
           libraryName="demo-vault"
           onOpenConcept={() => undefined}
+          onOpenPendingConcept={() => undefined}
           onOpenDocument={() => undefined}
           onOpenInGraph={() => undefined}
           onBackToOrigin={() => undefined}

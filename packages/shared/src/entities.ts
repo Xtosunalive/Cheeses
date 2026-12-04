@@ -8,7 +8,6 @@ import {
   RELATION_TYPE_KEY_PATTERN,
   SPEC_VERSION,
 } from "./constants.js";
-import { CheesesError } from "./errors.js";
 
 // --- Common scalar & enum schemas ---
 
@@ -26,10 +25,15 @@ export const RelationTypeIdentifierSchema = z
   );
 export type RelationTypeIdentifier = z.infer<typeof RelationTypeIdentifierSchema>;
 
+/**
+ * 关系断言来源（契约 06 §2.2）：`ai_confirmed` 为 `1.0` 新增——AI 候选关系经人工确认
+ * 落盘时登记；省略默认 `explicit_human`（旧库零改动兼容）。
+ */
 export const AssertionOriginSchema = z.enum([
   "explicit_human",
   "explicit_wikilink",
   "machine_inferred",
+  "ai_confirmed",
 ]);
 export type AssertionOrigin = z.infer<typeof AssertionOriginSchema>;
 
@@ -180,13 +184,25 @@ export type PendingConceptOrigin = z.infer<typeof PendingConceptOriginSchema>;
 /**
  * 运行态 pending 候选（AST 双链 / LLM 发现统一承载，契约 06 §5.1）：
  * `origin` 缺省 `"wikilink"`（旧库与既有发现器零改动兼容）；`llm_discovery` 行由 M9
- * 管线显式标注并关联 `ai_runs.run_id`（M9 扩列）。类型取 z.input：构造侧 origin 可省略。
+ * 管线显式标注并关联 `ai_runs.run_id`（M9 扩列：draft_summary / draft_properties /
+ * suggested_domain_id 仅 LLM 候选携带，wikilink 行保持缺省空值）。类型取 z.input：
+ * 构造侧 origin 与 M9 扩列字段均可省略。
  */
 export const PendingConceptSchema = z.strictObject({
   pending_key: z.string().min(1),
   origin: PendingConceptOriginSchema.optional().default("wikilink"),
+  /** LLM 发现时关联 `ai_runs.run_id`；wikilink 候选缺省空串。 */
+  run_id: z.string().optional().default(""),
   name: z.string().min(1),
   certification: z.literal("pending"),
+  /** LLM 候选的简介草稿（确认前仅供参考，不落真身）；wikilink 候选缺省空串。 */
+  draft_summary: z.string().optional().default(""),
+  /** 同义归并采纳时并入主词的次词名（暂存派生层，确认落盘时转为概念 aliases）。 */
+  draft_aliases: z.array(z.string().min(1)).optional().default([]),
+  /** LLM 候选的自由属性建议草稿。 */
+  draft_properties: PropertiesSchema.optional().default({}),
+  /** LLM 候选的归域建议（仅建议，落盘域归属仍由确认动作裁决）。 */
+  suggested_domain_id: z.string().optional().default(""),
   evidence: z.array(EvidenceSchema).min(1),
 });
 
@@ -353,33 +369,11 @@ export const DecisionsFileSchema = z.strictObject({
 
 export type DecisionsFile = z.infer<typeof DecisionsFileSchema>;
 
-// --- 1.0 Auth Context（ADR-050 正式激活双角色：LocalOwner / AIConsumer） ---
+// --- 1.0 Auth Context（ADR-050）：真身定义于 ./auth-context.js，此处向后兼容再导出 ---
 
-export interface AuthContext {
-  readonly role: "local_owner" | "contributor" | "ai_consumer";
-  readonly actorId: string;
-}
-
-export const LOCAL_OWNER_AUTH_CONTEXT: AuthContext = {
-  role: "local_owner",
-  actorId: "local-owner",
-};
-
-/** MCP / stdio 消费端统一注入的 AIConsumer 身份（只读，0 真身写权）。 */
-export const AI_CONSUMER_AUTH_CONTEXT: AuthContext = {
-  role: "ai_consumer",
-  actorId: "ai-consumer",
-};
-
-/**
- * 写门守卫（契约 07 §2.1 API 门）：一切正式写动作必须以 `local_owner` 身份发起；
- * 其余角色（如 `ai_consumer`）一律 403 拒绝。M8 由 `CommandService.runExclusive`
- * 临缝接收，Server 步接线后由 routes/middleware 强制传入。
- */
-export function assertWriteRole(auth: AuthContext): void {
-  if (auth.role !== "local_owner") {
-    throw new CheesesError(403, "ROLE_FORBIDDEN", "仅本机所有者（LocalOwner）可以执行写操作。", {
-      remediation: "请从本机 Web 工作台发起写操作；外部 AI 客户端仅有只读权限。",
-    });
-  }
-}
+export {
+  type AuthContext,
+  AI_CONSUMER_AUTH_CONTEXT,
+  LOCAL_OWNER_AUTH_CONTEXT,
+  assertWriteRole,
+} from "./auth-context.js";

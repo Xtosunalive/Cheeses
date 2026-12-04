@@ -10,7 +10,8 @@ import { AiRunStatusSchema } from "../ai-proposals.js";
 
 /**
  * AI 引擎接口契约（契约 07 §2.2「1.0 新」，仅 LocalOwner；AI/PII 严禁写真身）。
- * M9 的 discovery/run、wiki/draft 路由路径一律不在本期 API_PATHS 注册。
+ * M9：discovery/run、wiki/draft（生成与放弃）、ai-preferences 在本期挂载；
+ * MCP 相关路径一律不在本期注册（M10）。
  */
 
 // --- GET /api/ai/status（.env 脱敏槽位状态 + 上次发现 + 待处理授权变更数 + ai_preferences） ---
@@ -30,6 +31,76 @@ export const AiStatusResponseSchema = z.strictObject({
   ai_preferences: AiPreferencesSchema,
 });
 export type AiStatusResponse = z.infer<typeof AiStatusResponseSchema>;
+
+// --- POST /api/ai/discovery/run（M9 契约 07 §2.2：按需两阶段发现，仅写 .cheeses/index.sqlite） ---
+
+export const DiscoveryRunScopeSchema = z.enum(["document", "directory", "incremental_authorized"]);
+export type DiscoveryRunScope = z.infer<typeof DiscoveryRunScopeSchema>;
+
+export const DiscoveryRunRequestSchema = z.strictObject({
+  scope: DiscoveryRunScopeSchema,
+  /** `scope="document"` 时必填；其余范围忽略。 */
+  document_id: z.string().min(1).optional(),
+  /** `scope="directory"` 时必填（文档相对目录前缀）。 */
+  dir_path: z.string().min(1).optional(),
+  /** true 时忽略 `(document_id, content_hash)` 增量水位，强制全量重跑。 */
+  force: z.boolean().optional(),
+});
+export type DiscoveryRunRequest = z.infer<typeof DiscoveryRunRequestSchema>;
+
+export const DiscoveryRunResponseSchema = z.strictObject({
+  run_id: z.string().min(1),
+  status: AiRunStatusSchema,
+  processed_docs: z.number().int().min(0),
+  pending_concepts_added: z.number().int().min(0),
+  clusters_added: z.number().int().min(0),
+  pending_relations_added: z.number().int().min(0),
+  pii_redacted_count: z.number().int().min(0),
+  pii_skipped_count: z.number().int().min(0),
+  filtered_hallucination_count: z.number().int().min(0),
+});
+export type DiscoveryRunResponse = z.infer<typeof DiscoveryRunResponseSchema>;
+
+// --- POST /api/ai/wiki/draft（M9 契约 07 §2.2：为已确认概念生成只读预览草稿，磁盘零改动） ---
+
+export const WikiDraftRequestSchema = z.strictObject({
+  concept_id: z.string().min(1),
+});
+export type WikiDraftRequest = z.infer<typeof WikiDraftRequestSchema>;
+
+export const WikiDraftResponseSchema = z.strictObject({
+  draft_id: z.string().min(1),
+  draft_markdown: z.string().min(1),
+  draft_sha256: z.string().min(1),
+  base_file_sha256: z.string().min(1),
+  /** 原自由正文为空默认 `fill`，非空默认 `append`。 */
+  suggested_mode: z.enum(["fill", "append"]),
+});
+export type WikiDraftResponse = z.infer<typeof WikiDraftResponseSchema>;
+
+// --- DELETE /api/ai/wiki/draft/:concept_id（放弃并删除未落盘草稿，仅改 SQLite） ---
+
+export const WikiDraftDiscardResponseSchema = z.strictObject({
+  discarded: z.literal(true),
+});
+export type WikiDraftDiscardResponse = z.infer<typeof WikiDraftDiscardResponseSchema>;
+
+// --- PATCH /api/settings/ai-preferences（M9 契约 07 §2.1：原子更新 ontology.yaml#ai_preferences） ---
+
+export const UpdateAiPreferencesRequestSchema = z.strictObject({
+  enable_synonym_clustering: z.boolean().optional(),
+  enable_relation_candidates: z.boolean().optional(),
+  /** 可选自定义发现提示词前缀（覆盖发现偏好；纯文本，最长 500 字）。 */
+  discovery_prompt_prefix: z.string().max(500).optional(),
+  /** 可选自定义 Wiki 综述风格前缀。 */
+  wiki_prompt_prefix: z.string().max(500).optional(),
+});
+export type UpdateAiPreferencesRequest = z.infer<typeof UpdateAiPreferencesRequestSchema>;
+
+export const UpdateAiPreferencesResponseSchema = z.strictObject({
+  ai_preferences: AiPreferencesSchema,
+});
+export type UpdateAiPreferencesResponse = z.infer<typeof UpdateAiPreferencesResponseSchema>;
 
 // --- POST /api/ai/models/test（实测单任务连通性，绝不静默回落） ---
 

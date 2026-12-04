@@ -1,19 +1,28 @@
 import {
   API_PATHS,
+  ClusterAcceptRequestSchema,
   ConfirmConceptRequestSchema,
   CreateConceptRequestSchema,
   ListConceptsQuerySchema,
   RejectConceptRequestSchema,
   UpdateConceptRequestSchema,
+  WikiApplyRequestSchema,
 } from "@cheeses/shared";
 import { Hono } from "hono";
+import type { ProposalService } from "../domains/ontology/proposal-service.js";
 import type { OntologyService } from "../domains/ontology/service.js";
 import type { SearchService } from "../domains/search/service.js";
 import { type AppEnv, parseJsonBody, parseQuery } from "./helpers.js";
+import { requireLocalOwner } from "./middleware/auth.js";
 
-export function createConceptRoutes(ontology: OntologyService, search: SearchService) {
+export function createConceptRoutes(
+  ontology: OntologyService,
+  search: SearchService,
+  proposals: ProposalService,
+) {
   // NOTE: Static / specific routes (`/pending/:pending_key`, `/confirm`, `/reject`,
-  // `/:id/wakeup`) MUST be registered BEFORE `/:id` to prevent route shadowing.
+  // `/:id/wakeup`, `/:id/wiki-apply`) MUST be registered BEFORE `/:id` to prevent
+  // route shadowing.
   return new Hono<AppEnv>()
     .get(API_PATHS.CONCEPTS, (c) => {
       const query = parseQuery(c, ListConceptsQuerySchema);
@@ -38,6 +47,27 @@ export function createConceptRoutes(ontology: OntologyService, search: SearchSer
     .post(API_PATHS.CONCEPTS_REJECT, async (c) => {
       const body = await parseJsonBody(c, RejectConceptRequestSchema);
       const result = await ontology.rejectPendingConcept(body);
+      return c.json(result, 200);
+    })
+    .post(API_PATHS.CONCEPT_CLUSTER_ACCEPT, async (c) => {
+      const clusterId = c.req.param("cluster_id");
+      const body = await parseJsonBody(c, ClusterAcceptRequestSchema);
+      const result = await proposals.acceptCluster(
+        clusterId,
+        body,
+        requireLocalOwner(c.get("auth")),
+      );
+      return c.json(result, 200);
+    })
+    .post(API_PATHS.CONCEPT_CLUSTER_SPLIT, async (c) => {
+      const clusterId = c.req.param("cluster_id");
+      const result = await proposals.splitCluster(clusterId, requireLocalOwner(c.get("auth")));
+      return c.json(result, 200);
+    })
+    .post(API_PATHS.CONCEPT_WIKI_APPLY, async (c) => {
+      const id = c.req.param("id");
+      const body = await parseJsonBody(c, WikiApplyRequestSchema);
+      const result = await ontology.applyWikiDraft(id, body);
       return c.json(result, 200);
     })
     .get(API_PATHS.CONCEPT_WAKEUP, (c) => {

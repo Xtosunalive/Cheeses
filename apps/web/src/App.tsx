@@ -260,6 +260,10 @@ function AppWorkspace({
               setActiveConceptTitle("");
               navigate({ view: "concept-detail", conceptId });
             }}
+            onOpenPendingConcept={(pendingKey) => {
+              setActiveConceptTitle("");
+              navigate({ view: "concept-pending", pendingKey });
+            }}
             onOpenDocument={(documentId, lineNo, fromConcept) => {
               setActiveDocumentPath("");
               navigate({

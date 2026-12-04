@@ -3,7 +3,7 @@
   "ignoreIssues": {},
   "workspaces": {
     ".": {
-      "entry": ["tests/e2e/**/*.{ts,tsx}"]
+      "entry": ["tests/{e2e,eval}/**/*.{ts,tsx}"]
     },
     "packages/shared": {
       "entry": ["test/**/*.test.ts"]

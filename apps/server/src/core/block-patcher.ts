@@ -385,3 +385,16 @@ export function applyWikiToFreeform(
 }
 
 export type WikiFreeformMode = "fill" | "append";
+
+/**
+ * 自由正文「有效为空」判定（M9 Wiki fill/append 建议模式与 fill 落盘门共用）：
+ * 仅含 `## 说明与思考` 区块标题行（新建概念页初始形态）或纯空白视为空。
+ */
+export function isFreeBodyEffectivelyEmpty(freeBody: string): boolean {
+  const withoutHeading = freeBody
+    .split(/\r?\n/)
+    .filter((line) => !FREEFORM_HEADING_RE.test(line))
+    .join("\n")
+    .trim();
+  return withoutHeading.length === 0;
+}

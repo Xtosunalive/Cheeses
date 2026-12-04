@@ -1,0 +1,299 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { ConceptFrontmatterSchema, LOCAL_OWNER_AUTH_CONTEXT } from "@cheeses/shared";
+import { afterEach, describe, expect, it } from "vitest";
+import { createApp } from "../../../src/app.js";
+import {
+  extractKeyPointsAndFreeBody,
+  splitMarkdownFrontmatter,
+} from "../../../src/core/block-patcher.js";
+import { sha256Hex } from "../../../src/core/loader-truth.js";
+import { parseStrictYaml } from "../../../src/core/loader-yaml.js";
+import { WikiDrafter } from "../../../src/domains/ai/wiki-drafter.js";
+import type { WikiLlmCaller } from "../../../src/domains/ai/wiki-drafter.js";
+
+/**
+ * LLM Wiki 综述起草与双指纹 CAS 落盘镜像单测（ADR-052 / AC-R9-05 / 剧本 12）：
+ * 授权 403、fill/append 建议模式、CAS 409 并发拦截、`## 要点` 与 frontmatter 逐字节
+ * 零破坏、fill 拒绝覆盖手写正文、落盘销毁草稿、放弃草稿幂等。
+ */
+
+const tmpDirs: string[] = [];
+const envPatches: Array<[string, string | undefined]> = [];
+
+function setEnv(key: string, value: string): void {
+  envPatches.push([key, process.env[key]]);
+  process.env[key] = value;
+}
+
+afterEach(() => {
+  for (const [key, value] of envPatches.splice(0).reverse()) {
+    if (value === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = value;
+    }
+  }
+  for (const dir of tmpDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function createTempVault(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cheeses-m9-wiki-"));
+  fs.mkdirSync(path.join(dir, "notes"), { recursive: true });
+  tmpDirs.push(dir);
+  return dir;
+}
+
+const DRAFT_BODY = "这是模型起草的综述正文。";
+
+function makeFakeLlm(content: string): {
+  caller: WikiLlmCaller;
+  stats: { calls: number };
+} {
+  const stats = { calls: 0 };
+  const caller: WikiLlmCaller = async () => {
+    stats.calls += 1;
+    return {
+      content: JSON.stringify({ draft_markdown: content }),
+      provider: "api.example.com",
+      request_model: "mock-wiki",
+      response_model: "mock-wiki",
+      input_tokens: 5,
+      output_tokens: 5,
+      finish_reason: "stop",
+      latency_ms: 1,
+    };
+  };
+  return { caller, stats };
+}
+
+async function seedAuthorizedConcept() {
+  const vaultDir = createTempVault();
+  const { services } = createApp({ libraryRealDir: vaultDir, watcherEnabled: false });
+  await services.documents.scanLibrary();
+  const domain = await services.domains.createDomain(
+    {
+      name: "工程笔记",
+      color: "sky",
+      ai_accessible: true,
+      match_tags: [],
+      linked_doc_ids: [],
+      linked_dir_prefixes: [],
+      linked_concept_ids: [],
+    },
+    LOCAL_OWNER_AUTH_CONTEXT,
+  );
+  const created = await services.ontology.createConcept({
+    name: "JWT",
+    aliases: [],
+    summary: "JSON Web Token 的无状态令牌机制。",
+    key_points: ["由三段组成", "依赖签名防篡改"],
+    tags: [],
+    properties: {},
+    domain_ids: [domain.domain.id],
+  });
+  return { services, conceptId: created.concept.id, notePath: created.concept.note_path, vaultDir };
+}
+
+function buildDrafter(services: ReturnType<typeof createApp>["services"], caller: WikiLlmCaller) {
+  return new WikiDrafter({
+    store: services.store,
+    piiGuard: services.ai.piiGuard,
+    callLlm: caller,
+  });
+}
+
+describe("WikiDrafter + applyWikiDraft（双指纹 CAS）", () => {
+  it("未授权概念 403；未配置槽位 422；生成草稿磁盘零改动且空正文默认 fill", async () => {
+    const { services, conceptId, notePath, vaultDir } = await seedAuthorizedConcept();
+    const noteAbs = path.join(vaultDir, notePath);
+    const { caller, stats } = makeFakeLlm(DRAFT_BODY);
+
+    // 未配置槽位 → 422
+    const drafter = buildDrafter(services, caller);
+    await expect(drafter.draftWiki(conceptId)).rejects.toMatchObject({ status: 422 });
+
+    setEnv("CHEESES_AI_WIKI_BASE_URL", "https://cloud.example.com/v1");
+    setEnv("CHEESES_AI_WIKI_MODEL", "mock-wiki");
+    setEnv("CHEESES_AI_WIKI_API_KEY_VAR", "CHEESES_TEST_WIKI_KEY");
+    setEnv("CHEESES_TEST_WIKI_KEY", "k");
+
+    // 未授权默认域概念 → 403（新建一个默认域概念）
+    const defaultConcept = await services.ontology.createConcept({
+      name: "默认域概念",
+      aliases: [],
+      summary: "未授权域中的概念。",
+      key_points: ["要点"],
+      tags: [],
+      properties: {},
+    });
+    await expect(drafter.draftWiki(defaultConcept.concept.id)).rejects.toMatchObject({
+      status: 403,
+      code: "AI_SCOPE_FORBIDDEN",
+    });
+
+    const draft = await drafter.draftWiki(conceptId);
+    expect(draft.suggested_mode).toBe("fill");
+    expect(draft.draft_sha256).toBe(sha256Hex(DRAFT_BODY));
+    expect(stats.calls).toBe(1);
+    // 草稿态磁盘零改动
+    expect(fs.readFileSync(noteAbs, "utf8")).not.toContain(DRAFT_BODY);
+
+    // 概念详情携带 wiki_draft
+    const detail = services.ontology.getConceptDetail(conceptId);
+    expect(detail.wiki_draft?.draft_id).toBe(draft.draft_id);
+    expect(detail.pending_relations).toBeUndefined();
+  });
+
+  it("apply fill：仅写 ## 说明与思考，frontmatter 与 ## 要点 逐字节零破坏；落盘销毁草稿；非空正文拒绝 fill", async () => {
+    const { services, conceptId, notePath, vaultDir } = await seedAuthorizedConcept();
+    setEnv("CHEESES_AI_WIKI_BASE_URL", "https://cloud.example.com/v1");
+    setEnv("CHEESES_AI_WIKI_MODEL", "mock-wiki");
+    setEnv("CHEESES_AI_WIKI_API_KEY_VAR", "CHEESES_TEST_WIKI_KEY");
+    setEnv("CHEESES_TEST_WIKI_KEY", "k");
+    const drafter = buildDrafter(services, makeFakeLlm(DRAFT_BODY).caller);
+    const draft = await drafter.draftWiki(conceptId);
+    const noteAbs = path.join(vaultDir, notePath);
+    const before = fs.readFileSync(noteAbs, "utf8");
+
+    const applied = await services.command.applyWikiDraft(conceptId, {
+      draft_id: draft.draft_id,
+      draft_sha256: draft.draft_sha256,
+      base_file_sha256: draft.base_file_sha256,
+      mode: "fill",
+    });
+    expect(applied.ontology_version).toBeGreaterThan(
+      services.store.getConceptById(conceptId)!.concept.ontology_version - 1,
+    );
+
+    const after = fs.readFileSync(noteAbs, "utf8");
+    // frontmatter：仅 ontology_version 递增，其余字段语义零变化；`## 要点` 逐条零变化
+    const beforeSplit = splitMarkdownFrontmatter(before);
+    const afterSplit = splitMarkdownFrontmatter(after);
+    const beforeFm = parseStrictYaml(
+      beforeSplit.frontmatterRaw,
+      ConceptFrontmatterSchema,
+      "before",
+    );
+    const afterFm = parseStrictYaml(afterSplit.frontmatterRaw, ConceptFrontmatterSchema, "after");
+    expect(beforeFm.ok).toBe(true);
+    expect(afterFm.ok).toBe(true);
+    if (!beforeFm.ok || !afterFm.ok) {
+      throw new Error("frontmatter 解析失败");
+    }
+    const { ontology_version: beforeVersion, ...beforeRest } = beforeFm.data;
+    const { ontology_version: afterVersion, ...afterRest } = afterFm.data;
+    expect(afterVersion).toBe(beforeVersion + 1);
+    expect(afterRest).toEqual(beforeRest);
+    const beforePoints = extractKeyPointsAndFreeBody(beforeSplit.bodyRaw).keyPoints;
+    const afterPoints = extractKeyPointsAndFreeBody(afterSplit.bodyRaw).keyPoints;
+    expect(afterPoints).toEqual(beforePoints);
+    expect(after).toContain(DRAFT_BODY);
+    // 草稿已销毁
+    expect(services.store.getWikiDraftByConcept(conceptId)).toBeNull();
+    expect(services.ontology.getConceptDetail(conceptId).wiki_draft).toBeUndefined();
+
+    // 有手写正文后 fill 拒绝（绝不覆盖人工思考）
+    const draft2 = await drafter.draftWiki(conceptId);
+    expect(draft2.suggested_mode).toBe("append");
+    await expect(
+      services.command.applyWikiDraft(conceptId, {
+        draft_id: draft2.draft_id,
+        draft_sha256: draft2.draft_sha256,
+        base_file_sha256: draft2.base_file_sha256,
+        mode: "fill",
+      }),
+    ).rejects.toMatchObject({ status: 422 });
+  });
+
+  it("apply append：手写心得与综述完整共存；并发改动 CAS 409 硬拦截；放弃草稿幂等", async () => {
+    const { services, conceptId, notePath, vaultDir } = await seedAuthorizedConcept();
+    setEnv("CHEESES_AI_WIKI_BASE_URL", "https://cloud.example.com/v1");
+    setEnv("CHEESES_AI_WIKI_MODEL", "mock-wiki");
+    setEnv("CHEESES_AI_WIKI_API_KEY_VAR", "CHEESES_TEST_WIKI_KEY");
+    setEnv("CHEESES_TEST_WIKI_KEY", "k");
+    const drafter = buildDrafter(services, makeFakeLlm(DRAFT_BODY).caller);
+    // 先填充一轮
+    const draft1 = await drafter.draftWiki(conceptId);
+    await services.command.applyWikiDraft(conceptId, {
+      draft_id: draft1.draft_id,
+      draft_sha256: draft1.draft_sha256,
+      base_file_sha256: draft1.base_file_sha256,
+      mode: "fill",
+    });
+    const noteAbs = path.join(vaultDir, notePath);
+
+    // Obsidian 手写心得（磁盘直改 → 漂移）
+    const handwritten = "\n我的一点手写心得，绝不许被覆盖。";
+    fs.appendFileSync(noteAbs, handwritten, "utf8");
+    await services.documents.scanLibrary();
+
+    const draft2 = await drafter.draftWiki(conceptId);
+    // 并发再改磁盘（草稿 base 指纹过期）
+    fs.appendFileSync(noteAbs, "\n并发第二行改动。", "utf8");
+    await expect(
+      services.command.applyWikiDraft(conceptId, {
+        draft_id: draft2.draft_id,
+        draft_sha256: draft2.draft_sha256,
+        base_file_sha256: draft2.base_file_sha256,
+        mode: "append",
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+
+    // 重新扫描+重起草稿后 append：手写心得与新综述完整共存
+    await services.documents.scanLibrary();
+    const draft3 = await drafter.draftWiki(conceptId);
+    await services.command.applyWikiDraft(conceptId, {
+      draft_id: draft3.draft_id,
+      draft_sha256: draft3.draft_sha256,
+      base_file_sha256: draft3.base_file_sha256,
+      mode: "append",
+    });
+    const after = fs.readFileSync(noteAbs, "utf8");
+    expect(after).toContain("我的一点手写心得，绝不许被覆盖。");
+    expect(after).toContain(DRAFT_BODY);
+    expect(after).toContain("## 要点");
+    expect(after.match(/## 要点/g)).toHaveLength(1);
+
+    // 放弃草稿（幂等）
+    const draft4 = await drafter.draftWiki(conceptId);
+    expect(drafter.discardDraft(conceptId)).toEqual({ discarded: true });
+    expect(drafter.discardDraft(conceptId)).toEqual({ discarded: true });
+    expect(services.store.getWikiDraft(draft4.draft_id)).toBeNull();
+  });
+
+  it("用户微调（edited_markdown）CAS 按微调后指纹校验；草稿指纹失配 409", async () => {
+    const { services, conceptId } = await seedAuthorizedConcept();
+    setEnv("CHEESES_AI_WIKI_BASE_URL", "https://cloud.example.com/v1");
+    setEnv("CHEESES_AI_WIKI_MODEL", "mock-wiki");
+    setEnv("CHEESES_AI_WIKI_API_KEY_VAR", "CHEESES_TEST_WIKI_KEY");
+    setEnv("CHEESES_TEST_WIKI_KEY", "k");
+    const drafter = buildDrafter(services, makeFakeLlm(DRAFT_BODY).caller);
+    const draft = await drafter.draftWiki(conceptId);
+    const edited = `${DRAFT_BODY}\n微调补一句。`;
+
+    // draft_sha256 与提交内容不一致 → 409
+    await expect(
+      services.command.applyWikiDraft(conceptId, {
+        draft_id: draft.draft_id,
+        draft_sha256: draft.draft_sha256,
+        base_file_sha256: draft.base_file_sha256,
+        mode: "fill",
+        edited_markdown: edited,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+
+    // 以微调内容指纹提交 → 成功
+    const applied = await services.command.applyWikiDraft(conceptId, {
+      draft_id: draft.draft_id,
+      draft_sha256: sha256Hex(edited),
+      base_file_sha256: draft.base_file_sha256,
+      mode: "fill",
+      edited_markdown: edited,
+    });
+    expect(applied.concept.id).toBe(conceptId);
+  });
+});

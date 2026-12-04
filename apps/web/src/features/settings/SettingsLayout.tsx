@@ -2,6 +2,7 @@ import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import type { SettingsPanel } from "@/lib/router";
 import { Button, Menu, Tooltip, theme } from "antd";
 import { useState } from "react";
+import { AiDiscoveryPanel } from "./AiDiscoveryPanel";
 import { LogsPanel } from "./LogsPanel";
 import { ModelsPanel } from "./ModelsPanel";
 import { PrivacyPanel } from "./PrivacyPanel";
@@ -29,6 +30,11 @@ const PANEL_META: ReadonlyArray<{
     testId: "settings-menu-models",
   },
   {
+    key: "ai-discovery",
+    label: "AI 发现与编译",
+    testId: "settings-menu-ai-discovery",
+  },
+  {
     key: "logs",
     label: "运行日志",
     testId: "settings-menu-logs",
@@ -51,8 +57,8 @@ export interface SettingsLayoutProps {
 
 /**
  * 「设置」二级布局（ADR-054② / ADR-056）：
- * M8 形态单职责四项：`知识域 / 隐私保护 / 模型 / 运行日志`；
- * `MCP` 随 M10、`AI 发现与编译` 随 M9 上线，本期严禁渲染空壳占位入口。
+ * M9 形态单职责五项：`知识域 / 隐私保护 / 模型 / AI 发现与编译 / 运行日志`；
+ * `AI 发现与编译` 已随 M9 挂出；`MCP` 仍归 M10，本期严禁渲染空壳占位入口。
  */
 export function SettingsLayout({
   panel,
@@ -88,6 +94,8 @@ export function SettingsLayout({
         return <PrivacyPanel />;
       case "models":
         return <ModelsPanel />;
+      case "ai-discovery":
+        return <AiDiscoveryPanel />;
       case "logs":
         return <LogsPanel />;
     }

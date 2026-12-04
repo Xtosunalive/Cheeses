@@ -2,15 +2,19 @@ import {
   API_PATHS,
   AddIgnorePathRequestSchema,
   RemoveIgnorePathRequestSchema,
+  UpdateAiPreferencesRequestSchema,
   UpdateWatcherRequestSchema,
 } from "@cheeses/shared";
 import { Hono } from "hono";
 import type { DocumentService, WatcherControl } from "../domains/documents/index.js";
 import type { OntologyService } from "../domains/ontology/index.js";
+import type { ProposalService } from "../domains/ontology/proposal-service.js";
 import { type AppEnv, parseJsonBody } from "./helpers.js";
+import { requireLocalOwner } from "./middleware/auth.js";
 
 /**
- * Settings routes (contract 07 §2.1/§2.2, M5)：治理配置总览、目录黑名单增删与实时监听开关。
+ * Settings routes (contract 07 §2.1/§2.2, M5 + M9)：治理配置总览、目录黑名单增删、
+ * 实时监听开关与 M9 `ai_preferences` 原子更新（不递增 ontology_version）。
  * - POST/DELETE ignore-paths 后自动触发一次 `blacklist_change` 全量同步（AC-R1-05：
  *   移出黑名单自动扫回纳管且不吞漂移）并通知 watcher 重建目录监视树（兼容 Linux per-dir）；
  *   仅 DELETE 返回 `restored_docs_count`。
@@ -20,6 +24,7 @@ export function createSettingsRoutes(
   ontology: OntologyService,
   documents: DocumentService,
   watcher: WatcherControl,
+  proposals: ProposalService,
 ) {
   return new Hono<AppEnv>()
     .get(API_PATHS.SETTINGS, (c) => {
@@ -49,6 +54,11 @@ export function createSettingsRoutes(
     .patch(API_PATHS.SETTINGS_WATCHER, async (c) => {
       const body = await parseJsonBody(c, UpdateWatcherRequestSchema);
       const result = await documents.setWatcherEnabled(body.enabled);
+      return c.json(result, 200);
+    })
+    .patch(API_PATHS.SETTINGS_AI_PREFERENCES, async (c) => {
+      const body = await parseJsonBody(c, UpdateAiPreferencesRequestSchema);
+      const result = await proposals.updateAiPreferences(body, requireLocalOwner(c.get("auth")));
       return c.json(result, 200);
     });
 }

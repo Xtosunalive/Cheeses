@@ -4,6 +4,8 @@ import {
   type AuthContext,
   type AutoCleanedRelation,
   CheesesError,
+  type ClusterAcceptRequest,
+  type ClusterAcceptResponse,
   type Concept,
   type ConceptWriteResponse,
   type ConfirmConceptRequest,
@@ -14,10 +16,12 @@ import {
   type DeleteRelationResponse,
   type DocumentSyncStatus,
   type OntologyFile,
+  type PendingRelationConfirmRequest,
   type RebuildIndexResponse,
   type SourceDocument,
   type SourceDocumentEntry,
   type UpdateConceptRequest,
+  type WikiApplyRequest,
   type WikilinkOccurrence,
   assertWriteRole,
 } from "@cheeses/shared";
@@ -30,6 +34,11 @@ import {
   updateConceptImpl,
 } from "./command-concepts.js";
 import {
+  acceptClusterImpl,
+  confirmPendingRelationImpl,
+  rejectPendingRelationImpl,
+} from "./command-proposals.js";
+import {
   cleanDanglingRelationsImpl,
   createRelationImpl,
   deleteRelationImpl,
@@ -41,6 +50,7 @@ import {
   syncSourcesBatchImpl,
   upsertSourceDocumentImpl,
 } from "./command-sources.js";
+import { applyWikiDraftImpl } from "./command-wiki.js";
 import { createDefaultOntologyFile, loadOntologyFile, sha256Hex } from "./loader-truth.js";
 import { serializeYamlFile } from "./loader-yaml.js";
 import type { ReadModelStore } from "./read-model.js";
@@ -236,6 +246,40 @@ export class CommandService implements CommandKernel {
    */
   deleteRelation(id: string): Promise<DeleteRelationResponse> {
     return this.enqueue(() => deleteRelationImpl(this, id));
+  }
+
+  /**
+   * M9：采纳同义归并组（`merge_pending` 仅派生层；`attach_certified` 单文件原子写追加
+   * 别名与出处并 `+1`）。经本队列串行执行，防与发现管线/概念写并发互踩。
+   */
+  acceptCluster(clusterId: string, input: ClusterAcceptRequest): Promise<ClusterAcceptResponse> {
+    return this.enqueue(() => acceptClusterImpl(this, clusterId, input));
+  }
+
+  /**
+   * M9：确认 AI 候选关系落盘 `relations.yaml`（VAL-04 + VAL-02 判环，`ai_confirmed`，
+   * `+1`），并清派生候选。
+   */
+  confirmPendingRelation(
+    pendingRelId: string,
+    input: PendingRelationConfirmRequest,
+  ): Promise<CreateRelationResponse> {
+    return this.enqueue(() => confirmPendingRelationImpl(this, pendingRelId, input));
+  }
+
+  /**
+   * M9：忽略 AI 候选关系（写 `decisions.yaml` 关系永久驳回指纹，永不复活，不递增版本）。
+   */
+  rejectPendingRelation(pendingRelId: string): Promise<{ rejected: true }> {
+    return this.enqueue(() => rejectPendingRelationImpl(this, pendingRelId));
+  }
+
+  /**
+   * M9：LLM Wiki 正文落盘（双指纹 CAS 409 硬拦截 + `block-patcher` 仅写
+   * `## 说明与思考`，`+1`，落盘即销毁草稿）。
+   */
+  applyWikiDraft(conceptId: string, input: WikiApplyRequest): Promise<ConceptWriteResponse> {
+    return this.enqueue(() => applyWikiDraftImpl(this, conceptId, input));
   }
 
   /**

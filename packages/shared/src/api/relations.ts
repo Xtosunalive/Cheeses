@@ -24,3 +24,14 @@ export const DeleteRelationResponseSchema = z.strictObject({
   ontology_version: z.number().int().min(1),
 });
 export type DeleteRelationResponse = z.infer<typeof DeleteRelationResponseSchema>;
+
+// --- M9：AI 待确认候选关系审核（契约 07 §2.1，图谱主画布 0 渲染） ---
+
+export { PendingRelationConfirmRequestSchema } from "./concepts.js";
+export type { PendingRelationConfirmRequest } from "./concepts.js";
+
+// POST /api/relations/pending/:id/reject（写关系永久驳回指纹 decisions.yaml 并清派生项）
+export const PendingRelationRejectResponseSchema = z.strictObject({
+  rejected: z.literal(true),
+});
+export type PendingRelationRejectResponse = z.infer<typeof PendingRelationRejectResponseSchema>;

@@ -279,6 +279,8 @@ export async function createConceptViaApi(
     key_points: string[];
     tags?: string[];
     properties?: Record<string, string | number | boolean>;
+    /** M9：指定归属逻辑知识域（缺省落默认知识域）。 */
+    domain_ids?: string[];
     evidence?: Array<{
       document_id: string;
       relative_path: string;

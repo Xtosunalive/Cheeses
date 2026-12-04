@@ -22,6 +22,7 @@ import {
   type RejectConceptRequest,
   type RejectConceptResponse,
   type UpdateConceptRequest,
+  type WikiApplyRequest,
   normalizeTerm,
   relationTypeDisplayName,
 } from "@cheeses/shared";
@@ -126,7 +127,13 @@ export class OntologyService {
     }
     const known_property_keys = [...propertyKeySet].sort((a, b) => a.localeCompare(b));
 
-    return { ...response, known_property_keys };
+    // M9（契约 07 §2.2）：待确认页签的同义归并建议折叠组（有建议才附，零噪声）
+    const clusters = this.store.listSynonymClusters();
+    return {
+      ...response,
+      known_property_keys,
+      ...(clusters.length > 0 ? { clusters } : {}),
+    };
   }
 
   getConceptDetail(id: string): ConceptDetailResponse {
@@ -155,6 +162,16 @@ export class OntologyService {
       (ev) => this.store.getDocumentById(ev.document_id)?.pii_tagged === true,
     );
 
+    // M9（契约 07 §2.2）：候选关系仅挂详情页待审区（图谱主画布 0 渲染）+ 待审 Wiki 草稿
+    const pendingRelations = this.store
+      .listPendingRelations()
+      .filter(
+        (rel) =>
+          (rel.source_ref_kind === "concept" && rel.source_ref === id) ||
+          (rel.target_ref_kind === "concept" && rel.target_ref === id),
+      );
+    const wikiDraft = this.store.getWikiDraftByConcept(id);
+
     return {
       concept: runtime.concept,
       file_sha256: runtime.file_sha256,
@@ -165,6 +182,19 @@ export class OntologyService {
       ...(runtime.format_error ? { format_error: runtime.format_error } : {}),
       all_sources_removed: allSourcesRemoved,
       ...(piiTagged ? { pii_tagged: true } : {}),
+      ...(pendingRelations.length > 0 ? { pending_relations: pendingRelations } : {}),
+      ...(wikiDraft
+        ? {
+            wiki_draft: {
+              draft_id: wikiDraft.draft_id,
+              draft_markdown: wikiDraft.draft_markdown,
+              draft_sha256: wikiDraft.draft_sha256,
+              base_file_sha256: wikiDraft.base_file_sha256,
+              suggested_mode: wikiDraft.suggested_mode,
+              created_at: wikiDraft.created_at,
+            },
+          }
+        : {}),
     };
   }
 
@@ -186,6 +216,19 @@ export class OntologyService {
       evidence: enrichedEvidence,
       evidence_by_document: this.groupEvidenceByDocument(enrichedEvidence),
       ...(piiTagged ? { pii_tagged: true } : {}),
+      // M9：LLM 候选草稿信息（确认表单预填参考；归并采纳后的次词别名经 suggested_aliases 呈现）
+      ...(pending.origin === "llm_discovery" && pending.draft_summary
+        ? { draft_summary: pending.draft_summary }
+        : {}),
+      ...(pending.origin === "llm_discovery" &&
+      Object.keys(pending.draft_properties ?? {}).length > 0
+        ? { draft_properties: pending.draft_properties ?? {} }
+        : {}),
+      ...((pending.origin === "llm_discovery" || pending.origin === "wikilink") &&
+      pending.draft_aliases &&
+      pending.draft_aliases.length > 0
+        ? { suggested_aliases: pending.draft_aliases }
+        : {}),
     };
   }
 
@@ -223,6 +266,14 @@ export class OntologyService {
 
   async deleteRelation(id: string): Promise<DeleteRelationResponse> {
     return this.command.deleteRelation(id);
+  }
+
+  /**
+   * M9：LLM Wiki 正文落盘（契约 07 §2.1 `POST /api/concepts/:id/wiki-apply`）——
+   * 双指纹 CAS（409 硬拦截）+ `block-patcher` 仅写 `## 说明与思考`，Command 串行队列。
+   */
+  async applyWikiDraft(id: string, input: WikiApplyRequest): Promise<ConceptWriteResponse> {
+    return this.command.applyWikiDraft(id, input);
   }
 
   getGraph(query?: GraphQuery): GraphResponse {

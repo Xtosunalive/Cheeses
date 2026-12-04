@@ -1,6 +1,7 @@
 import type {
   AiAuditLog,
   AiRun,
+  AiRunStatus,
   AutoCleanedRelation,
   Concept,
   ConceptGroupBy,
@@ -13,14 +14,19 @@ import type {
   NewAiAuditLog,
   OntologyFile,
   PendingConcept,
+  PendingRelation,
   RebuildIndexResponse,
   Relation,
   SearchQuery,
   SearchResponse,
   SourceDocument,
   SyncLogEntry,
+  SynonymCluster,
+  WikiDraft,
   WikilinkOccurrence,
 } from "@cheeses/shared";
+import type { NewAiRunRow } from "./sqlite-ai-runs-ops.js";
+import type { PendingRelationUpsert } from "./sqlite-proposal-ops.js";
 
 export interface RuntimeDocument {
   readonly document: SourceDocument;
@@ -175,6 +181,39 @@ export interface ReadModelStore {
   setPendingConcepts(items: readonly PendingConcept[]): void;
   upsertPendingConcept(item: PendingConcept): void;
   removePendingConcept(pendingKey: string): void;
+  /** M9：全量 pending 行回读（重建回填内存镜像用，含 `llm_discovery` M9 扩列字段）。 */
+  listAllPendingRows(): PendingConcept[];
+
+  // --- M9 AI 提案原语（契约 06 §5.2：全部仅驻留 .cheeses/index.sqlite，绝不写真身） ---
+
+  /** 批量删除 pending 候选并级联清理引用它们的归并组与候选关系（单事务）。 */
+  removePendingsWithCascade(pendingKeys: readonly string[]): void;
+  insertSynonymCluster(cluster: SynonymCluster): void;
+  listSynonymClusters(): SynonymCluster[];
+  deleteSynonymCluster(clusterId: string): boolean;
+  insertPendingRelation(rel: PendingRelationUpsert): void;
+  listPendingRelations(): PendingRelation[];
+  getPendingRelation(pendingRelId: string): PendingRelation | null;
+  deletePendingRelation(pendingRelId: string): boolean;
+  upsertWikiDraft(draft: WikiDraft): void;
+  getWikiDraftByConcept(conceptId: string): WikiDraft | null;
+  getWikiDraft(draftId: string): WikiDraft | null;
+  deleteWikiDraft(draftId: string): boolean;
+  insertAiRun(run: NewAiRunRow): void;
+  getLatestCompletedRun(taskType: string): AiRun | null;
+  updateAiRunStatus(
+    runId: string,
+    patch: {
+      readonly status: AiRunStatus;
+      readonly scopeDocIds?: readonly string[];
+      readonly docHashes?: Readonly<Record<string, string>>;
+      readonly piiRedactedCount?: number;
+      readonly piiSkippedCount?: number;
+      readonly filteredHallucinationCount?: number;
+      readonly errorMessage?: string | null;
+      readonly finishedAt?: string | null;
+    },
+  ): void;
 
   listDocuments(filter?: { drifted_only?: boolean; q?: string }): RuntimeDocument[];
   getDocumentById(id: string): RuntimeDocument | undefined;

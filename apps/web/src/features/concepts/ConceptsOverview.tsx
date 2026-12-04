@@ -1,13 +1,11 @@
 import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
-import { ConceptStatusBadge } from "@/components/shell/StatusBadge";
 import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
-import { BookOutlined, PlusOutlined, SearchOutlined, TagOutlined } from "@ant-design/icons";
+import { PlusOutlined, SearchOutlined } from "@ant-design/icons";
 import type { ConceptCard, ConceptGroupBy, ConceptStatusFilter } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
 import {
-  Alert,
   Button,
   Card,
   Collapse,
@@ -18,12 +16,12 @@ import {
   Spin,
   Tabs,
   Tag,
-  Tooltip,
   Typography,
   theme,
 } from "antd";
-import { useState } from "react";
-import type { CSSProperties } from "react";
+import { useMemo, useState } from "react";
+import { ConceptCardItem } from "./ConceptCardItem";
+import { SynonymClusterGroups } from "./SynonymClusterGroups";
 
 export interface ConceptsOverviewProps {
   onOpenCertified: (conceptId: string) => void;
@@ -63,196 +61,14 @@ const STATUS_TABS: ReadonlyArray<{
   { key: "invalid", label: "格式异常", testId: "concept-tab-invalid" },
 ];
 
-const CARD_TAG_LIMIT = 3;
-
-function ConceptCardItem({
-  card,
-  showCrossDocBadge = false,
-  onClick,
-}: {
-  card: ConceptCard;
-  showCrossDocBadge?: boolean;
-  onClick: () => void;
-}) {
-  const { token } = theme.useToken();
-  const isInvalid = card.format_status === "invalid";
-  const isPending = card.certification === "pending";
-  const shownTags = card.tags.slice(0, CARD_TAG_LIMIT);
-  const hiddenTagCount = Math.max(0, card.tags.length - shownTags.length);
-
-  const metricCellBorders = (index: number): CSSProperties =>
-    index < 3
-      ? {
-          borderRight: `1px solid ${token.colorBorderSecondary}`,
-        }
-      : {};
-
-  // C-05: one merged metrics layer — full domain term + value, each metric stated exactly once.
-  const metrics = [
-    { label: "核心要点", value: card.key_points_preview.length },
-    { label: "自由属性", value: card.properties_count },
-    { label: "关联关系", value: card.relations_count },
-    { label: "来源出处", value: card.evidence_count },
-  ];
-
-  return (
-    <Card
-      hoverable
-      size="small"
-      onClick={onClick}
-      tabIndex={0}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          onClick();
-        }
-      }}
-      data-testid="concept-card"
-      data-concept-name={card.name}
-      data-certification={card.certification}
-      data-format-status={card.format_status}
-      styles={{ body: { padding: "16px 18px" } }}
-      className="cursor-pointer"
-    >
-      <div className="space-y-3">
-        {/* Card header: aligned to auto-ontology TermCard */}
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0 space-y-0.5">
-            <div className="flex min-w-0 items-center gap-2">
-              <BookOutlined
-                className="shrink-0"
-                style={{ color: token.colorTextTertiary }}
-                aria-hidden="true"
-              />
-              <Typography.Title level={4} className="truncate">
-                {card.name}
-              </Typography.Title>
-            </div>
-            {card.aliases.length > 0 ? (
-              <div className="truncate pl-5" style={{ color: token.colorTextTertiary }}>
-                别名：{card.aliases.join("、")}
-              </div>
-            ) : null}
-          </div>
-
-          <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-            {shownTags.length > 0 ? (
-              <span className="mr-0.5 inline-flex items-center gap-1">
-                <TagOutlined style={{ color: token.colorTextTertiary }} aria-hidden="true" />
-                {shownTags.map((tag) => (
-                  <Tag key={tag} style={{ marginInlineEnd: 0 }}>
-                    {tag}
-                  </Tag>
-                ))}
-                {hiddenTagCount > 0 ? (
-                  <span className="tabular-nums" style={{ color: token.colorTextTertiary }}>
-                    +{hiddenTagCount}
-                  </span>
-                ) : null}
-              </span>
-            ) : null}
-            {showCrossDocBadge && (card.evidence_doc_count ?? 0) > 1 ? (
-              <Tag style={{ marginInlineEnd: 0 }}>跨 {card.evidence_doc_count} 篇</Tag>
-            ) : null}
-            {card.pii_tagged ? (
-              <Tooltip title="来源文档含敏感信息（系统只读标记）">
-                <Tag
-                  color="warning"
-                  style={{ marginInlineEnd: 0 }}
-                  data-testid="concept-card-pii-tag"
-                >
-                  PII
-                </Tag>
-              </Tooltip>
-            ) : null}
-            {card.has_drifted_source ? (
-              <Tag color="warning" style={{ marginInlineEnd: 0 }}>
-                来源有改动
-              </Tag>
-            ) : null}
-            <ConceptStatusBadge
-              certification={card.certification}
-              formatStatus={card.format_status}
-              testId="concept-card-status"
-            />
-          </div>
-        </div>
-
-        {/* Body: format error / pending excerpt / certified summary + key points */}
-        {isInvalid && card.format_error ? (
-          <Alert
-            type="error"
-            showIcon
-            title={
-              <span className="break-words">
-                {card.format_error.file}
-                {card.format_error.line ? ` L${card.format_error.line}` : ""}
-                {card.format_error.field ? `（字段：${card.format_error.field}）` : ""}：
-                {card.format_error.message}
-              </span>
-            }
-          />
-        ) : isPending ? (
-          <p className="m-0 line-clamp-2" style={{ color: token.colorTextSecondary }}>
-            {card.first_evidence_path ? `出自 ${card.first_evidence_path} 摘录：` : "来源摘录："}
-            {card.first_evidence_excerpt
-              ? `「${card.first_evidence_excerpt}」`
-              : "待补齐简介与要点"}
-          </p>
-        ) : (
-          <div className="space-y-1.5">
-            {card.summary ? (
-              <p className="m-0" style={{ color: token.colorText }}>
-                {card.summary}
-              </p>
-            ) : null}
-            {card.key_points_preview.length > 0 ? (
-              <ul className="m-0 list-none space-y-1 pl-0">
-                {card.key_points_preview.slice(0, 3).map((point, idx) => (
-                  <li
-                    key={`${card.id}-preview-${idx}`}
-                    className="flex items-start gap-2"
-                    style={{ color: token.colorTextSecondary }}
-                  >
-                    <span
-                      className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full"
-                      style={{ background: token.colorPrimary }}
-                    />
-                    <span className="truncate">{point}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </div>
-        )}
-
-        {/* Bottom 4-column structured metrics strip (single merged layer: term + value) */}
-        <div
-          className="grid grid-cols-2 overflow-hidden rounded-[8px] sm:grid-cols-4"
-          style={{
-            border: `1px solid ${token.colorBorderSecondary}`,
-            background: token.colorFillQuaternary,
-          }}
-          data-testid="concept-card-metrics"
-        >
-          {metrics.map((metric, idx) => (
-            <div
-              key={metric.label}
-              className="flex items-center justify-between gap-2 px-3 py-2"
-              style={metricCellBorders(idx)}
-            >
-              <span className="truncate" style={{ color: token.colorTextTertiary }}>
-                {metric.label}
-              </span>
-              <span className="font-semibold tabular-nums" style={{ color: token.colorText }}>
-                {metric.value}
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
-    </Card>
-  );
+/** 归并建议已涉及的 pending 卡不在下方列表重复呈现（闭包谓词供平铺与分组两条渲染链复用）。 */
+function isPendingCardIncluded(excludedPendingKeys: ReadonlySet<string>) {
+  return (card: ConceptCard): boolean =>
+    !(
+      card.certification === "pending" &&
+      card.pending_key &&
+      excludedPendingKeys.has(card.pending_key)
+    );
 }
 
 export function ConceptsOverview({
@@ -320,6 +136,24 @@ export function ConceptsOverview({
   const tags = listQuery.data?.tags ?? [];
   const items = listQuery.data?.items ?? [];
   const groups = listQuery.data?.groups ?? [];
+  // M9：待确认页签顶部的同义归并建议组（仅 status=pending 且存在建议时渲染）。
+  const clusters = listQuery.data?.clusters ?? [];
+  const showClusters = status === "pending" && clusters.length > 0;
+  const excludedPendingKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const cluster of clusters) {
+      keys.add(cluster.primary_key);
+      for (const memberKey of cluster.member_pending_keys) {
+        keys.add(memberKey);
+      }
+    }
+    return keys;
+  }, [clusters]);
+  // 已被任一归并建议涉及的 pending 卡不再平铺重复呈现（主词为已确认概念时本就不在列表内）。
+  const visibleItems = useMemo(
+    () => items.filter(isPendingCardIncluded(excludedPendingKeys)),
+    [items, excludedPendingKeys],
+  );
   const showCrossDocBadge = groupBy === "dir" || groupBy === "file";
   const defaultExpandedGroupKeys =
     groups.length <= 8 ? groups.map((g) => g.key) : groups.slice(0, 3).map((g) => g.key);
@@ -434,69 +268,88 @@ export function ConceptsOverview({
                 compact
               />
             </Card>
-          ) : items.length === 0 ? (
-            <Card className="py-8">
-              <Empty description="没有符合当前筛选条件的概念">
-                {status !== "all" || selectedTag || searchText ? (
-                  <Button size="small" onClick={resetFilters}>
-                    重置筛选
-                  </Button>
-                ) : null}
-              </Empty>
-            </Card>
-          ) : groupBy !== "flat" && groups.length > 0 ? (
-            <div data-testid="concept-groups-collapse" data-group-by={groupBy}>
-              <Collapse
-                key={`${groupBy}-${groups.map((g) => g.key).join("|")}`}
-                ghost
-                defaultActiveKey={defaultExpandedGroupKeys}
-                items={groups.map((group) => ({
-                  key: group.key,
-                  label: (
-                    <div
-                      className="flex min-w-0 items-center gap-2"
-                      data-testid="concept-group-header"
-                      data-group-key={group.key}
-                    >
-                      <span className="truncate font-semibold" style={{ color: token.colorText }}>
-                        {group.label}
-                      </span>
-                      <Tag className="tabular-nums" style={{ marginInlineEnd: 0 }}>
-                        {group.count}
-                      </Tag>
-                    </div>
-                  ),
-                  children: (
-                    <div className="space-y-3">
-                      {group.items.map((card) => (
-                        <ConceptCardItem
-                          key={`${group.key}-${
-                            card.certification === "pending"
-                              ? `pending-${card.pending_key ?? card.id}`
-                              : card.id
-                          }`}
-                          card={card}
-                          showCrossDocBadge={showCrossDocBadge}
-                          onClick={() => openCard(card)}
-                        />
-                      ))}
-                    </div>
-                  ),
-                }))}
-              />
-            </div>
           ) : (
-            items.map((card) => (
-              <ConceptCardItem
-                key={
-                  card.certification === "pending"
-                    ? `pending-${card.pending_key ?? card.id}`
-                    : card.id
-                }
-                card={card}
-                onClick={() => openCard(card)}
-              />
-            ))
+            <>
+              {showClusters ? (
+                <SynonymClusterGroups
+                  clusters={clusters}
+                  items={items}
+                  onOpenPending={onOpenPending}
+                  onOpenConcept={onOpenCertified}
+                />
+              ) : null}
+              {visibleItems.length === 0 ? (
+                showClusters ? null : (
+                  <Card className="py-8">
+                    <Empty description="没有符合当前筛选条件的概念">
+                      {status !== "all" || selectedTag || searchText ? (
+                        <Button size="small" onClick={resetFilters}>
+                          重置筛选
+                        </Button>
+                      ) : null}
+                    </Empty>
+                  </Card>
+                )
+              ) : groupBy !== "flat" && groups.length > 0 ? (
+                <div data-testid="concept-groups-collapse" data-group-by={groupBy}>
+                  <Collapse
+                    key={`${groupBy}-${groups.map((g) => g.key).join("|")}`}
+                    ghost
+                    defaultActiveKey={defaultExpandedGroupKeys}
+                    items={groups.map((group) => ({
+                      key: group.key,
+                      label: (
+                        <div
+                          className="flex min-w-0 items-center gap-2"
+                          data-testid="concept-group-header"
+                          data-group-key={group.key}
+                        >
+                          <span
+                            className="truncate font-semibold"
+                            style={{ color: token.colorText }}
+                          >
+                            {group.label}
+                          </span>
+                          <Tag className="tabular-nums" style={{ marginInlineEnd: 0 }}>
+                            {group.count}
+                          </Tag>
+                        </div>
+                      ),
+                      children: (
+                        <div className="space-y-3">
+                          {group.items
+                            .filter(isPendingCardIncluded(excludedPendingKeys))
+                            .map((card) => (
+                              <ConceptCardItem
+                                key={`${group.key}-${
+                                  card.certification === "pending"
+                                    ? `pending-${card.pending_key ?? card.id}`
+                                    : card.id
+                                }`}
+                                card={card}
+                                showCrossDocBadge={showCrossDocBadge}
+                                onClick={() => openCard(card)}
+                              />
+                            ))}
+                        </div>
+                      ),
+                    }))}
+                  />
+                </div>
+              ) : (
+                visibleItems.map((card) => (
+                  <ConceptCardItem
+                    key={
+                      card.certification === "pending"
+                        ? `pending-${card.pending_key ?? card.id}`
+                        : card.id
+                    }
+                    card={card}
+                    onClick={() => openCard(card)}
+                  />
+                ))
+              )}
+            </>
           )}
         </div>
       </div>

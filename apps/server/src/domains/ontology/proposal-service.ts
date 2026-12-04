@@ -1,0 +1,138 @@
+import {
+  type AiPreferences,
+  type AuthContext,
+  CheesesError,
+  type ClusterAcceptRequest,
+  type ClusterAcceptResponse,
+  type ClusterSplitResponse,
+  type CreateRelationResponse,
+  DEFAULT_AI_PREFERENCES,
+  type OntologyFile,
+  type PendingRelationConfirmRequest,
+  type UpdateAiPreferencesRequest,
+  type UpdateAiPreferencesResponse,
+} from "@cheeses/shared";
+import type { CommandService } from "../../core/command.js";
+import { loadOntologyFile } from "../../core/loader-truth.js";
+import { serializeYamlFile } from "../../core/loader-yaml.js";
+import type { ReadModelStore } from "../../core/read-model.js";
+
+/**
+ * M9 提案编排服务（契约 07 §2.1/§2.2；落盘写经 Command 串行队列，派生层操作直走 store）：
+ * - `acceptCluster` / `confirmPendingRelation` / `rejectPendingRelation`：真身写通道
+ *   （`core/command-proposals.ts` 实现），本服务仅做入队转发与权限门；
+ * - `splitCluster`：拆开同义归并组（仅删派生层集群行，恢复独立候选，零真身写入）；
+ * - `updateAiPreferences`：原子更新 `ontology.yaml#ai_preferences`（契约 06 §四：
+ *   修改 AI 偏好**不递增** ontology_version）。
+ */
+export class ProposalService {
+  private readonly store: ReadModelStore;
+  private readonly command: CommandService;
+
+  constructor(store: ReadModelStore, command: CommandService) {
+    this.store = store;
+    this.command = command;
+  }
+
+  /** 采纳同义归并组（merge_pending / attach_certified，真身写经 Command 队列）。 */
+  async acceptCluster(
+    clusterId: string,
+    input: ClusterAcceptRequest,
+    auth: AuthContext,
+  ): Promise<ClusterAcceptResponse> {
+    assertLocalOwner(auth);
+    return this.command.acceptCluster(clusterId, input);
+  }
+
+  /** 拆开同义归并组：仅删派生层集群行（候选恢复独立，0 真身写入）。 */
+  async splitCluster(clusterId: string, auth: AuthContext): Promise<ClusterSplitResponse> {
+    assertLocalOwner(auth);
+    const removed = this.store.deleteSynonymCluster(clusterId);
+    if (!removed) {
+      throw new CheesesError(404, "NOT_FOUND", "未找到对应的同义词归并建议，请刷新后重试。");
+    }
+    return { split: true };
+  }
+
+  /** 确认 AI 候选关系（VAL-04 / VAL-02 后落盘 relations.yaml）。 */
+  async confirmPendingRelation(
+    pendingRelId: string,
+    input: PendingRelationConfirmRequest,
+    auth: AuthContext,
+  ): Promise<CreateRelationResponse> {
+    assertLocalOwner(auth);
+    return this.command.confirmPendingRelation(pendingRelId, input);
+  }
+
+  /** 忽略 AI 候选关系（写 decisions.yaml 永久驳回指纹，永不复活）。 */
+  async rejectPendingRelation(
+    pendingRelId: string,
+    auth: AuthContext,
+  ): Promise<{ rejected: true }> {
+    assertLocalOwner(auth);
+    return this.command.rejectPendingRelation(pendingRelId);
+  }
+
+  /**
+   * `PATCH /api/settings/ai-preferences`：原子更新 `ontology.yaml#ai_preferences`
+   * （不递增 ontology_version，契约 06 §四）。
+   */
+  async updateAiPreferences(
+    input: UpdateAiPreferencesRequest,
+    auth: AuthContext,
+  ): Promise<UpdateAiPreferencesResponse> {
+    assertLocalOwner(auth);
+    const next = await this.command.enqueue(async () => {
+      const loaded = loadOntologyFile(this.command.libraryRealDir);
+      const current: OntologyFile = loaded.exists ? loaded.file : this.store.getOntology();
+      const merged: AiPreferences = {
+        ...DEFAULT_AI_PREFERENCES,
+        ...current.ai_preferences,
+        ...(input.enable_synonym_clustering !== undefined
+          ? { enable_synonym_clustering: input.enable_synonym_clustering }
+          : {}),
+        ...(input.enable_relation_candidates !== undefined
+          ? { enable_relation_candidates: input.enable_relation_candidates }
+          : {}),
+        ...(input.discovery_prompt_prefix !== undefined
+          ? { discovery_prompt_prefix: input.discovery_prompt_prefix }
+          : {}),
+        ...(input.wiki_prompt_prefix !== undefined
+          ? { wiki_prompt_prefix: input.wiki_prompt_prefix }
+          : {}),
+      };
+      const updated: OntologyFile = { ...current, ai_preferences: merged };
+      await this.command.atomicWriteRel("ontology/ontology.yaml", serializeYamlFile(updated));
+      this.store.setOntology(updated);
+      return merged;
+    });
+    return { ai_preferences: next };
+  }
+
+  /** 读通道：同义归并组列表（`GET /api/concepts` clusters 数据源）。 */
+  listClusters() {
+    return this.store.listSynonymClusters();
+  }
+
+  /** 读通道：指定概念的候选关系（概念详情待审区数据源）。 */
+  listPendingRelationsForConcept(conceptId: string) {
+    return this.store
+      .listPendingRelations()
+      .filter(
+        (rel) =>
+          (rel.source_ref_kind === "concept" && rel.source_ref === conceptId) ||
+          (rel.target_ref_kind === "concept" && rel.target_ref === conceptId),
+      );
+  }
+
+  /** 读通道：指定概念的待审 Wiki 草稿（概念详情预览区数据源）。 */
+  getWikiDraftForConcept(conceptId: string) {
+    return this.store.getWikiDraftByConcept(conceptId);
+  }
+}
+
+function assertLocalOwner(auth: AuthContext): void {
+  if (auth.role !== "local_owner") {
+    throw new CheesesError(403, "ROLE_FORBIDDEN", "仅本机所有者（LocalOwner）可以执行写操作。");
+  }
+}

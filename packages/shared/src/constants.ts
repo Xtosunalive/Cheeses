@@ -165,7 +165,7 @@ export const API_PATHS = {
 
   SEARCH: "/api/search",
 
-  // --- v1.0 M8 新增（契约 07 §2.1/§2.2；挂载归 Agent-Server，M9/M10 路径一律不提前注册） ---
+  // --- v1.0 M8 新增（契约 07 §2.1/§2.2） ---
   DOMAINS: "/api/domains",
   DOMAIN_BY_ID: "/api/domains/:id",
   AI_STATUS: "/api/ai/status",
@@ -175,6 +175,17 @@ export const API_PATHS = {
   SETTINGS_PII_ITEMS: "/api/settings/pii/items",
   SETTINGS_AUDIT_RETENTION: "/api/settings/audit-retention",
   AUDIT_LOGS: "/api/audit/logs",
+
+  // --- v1.0 M9 新增（契约 07 §2.1/§2.2：两阶段发现 / Wiki 起草 / 归并与候选关系落盘） ---
+  AI_DISCOVERY_RUN: "/api/ai/discovery/run",
+  AI_WIKI_DRAFT: "/api/ai/wiki/draft",
+  AI_WIKI_DRAFT_BY_CONCEPT: "/api/ai/wiki/draft/:concept_id",
+  CONCEPT_WIKI_APPLY: "/api/concepts/:id/wiki-apply",
+  CONCEPT_CLUSTER_ACCEPT: "/api/concepts/clusters/:cluster_id/accept",
+  CONCEPT_CLUSTER_SPLIT: "/api/concepts/clusters/:cluster_id/split",
+  RELATION_PENDING_CONFIRM: "/api/relations/pending/:id/confirm",
+  RELATION_PENDING_REJECT: "/api/relations/pending/:id/reject",
+  SETTINGS_AI_PREFERENCES: "/api/settings/ai-preferences",
 } as const;
 
 export const apiPathHelpers = {
@@ -182,11 +193,22 @@ export const apiPathHelpers = {
   documentAcknowledge: (id: string): string =>
     `/api/documents/${encodeURIComponent(id)}/acknowledge`,
   conceptById: (id: string): string => `/api/concepts/${encodeURIComponent(id)}`,
+  conceptWikiApply: (id: string): string => `/api/concepts/${encodeURIComponent(id)}/wiki-apply`,
   conceptPendingByKey: (pendingKey: string): string =>
     `/api/concepts/pending/${encodeURIComponent(pendingKey)}`,
   conceptWakeupById: (id: string): string => `/api/concepts/${encodeURIComponent(id)}/wakeup`,
+  clusterAccept: (clusterId: string): string =>
+    `/api/concepts/clusters/${encodeURIComponent(clusterId)}/accept`,
+  clusterSplit: (clusterId: string): string =>
+    `/api/concepts/clusters/${encodeURIComponent(clusterId)}/split`,
   relationById: (id: string): string => `/api/relations/${encodeURIComponent(id)}`,
+  relationPendingConfirm: (pendingRelId: string): string =>
+    `/api/relations/pending/${encodeURIComponent(pendingRelId)}/confirm`,
+  relationPendingReject: (pendingRelId: string): string =>
+    `/api/relations/pending/${encodeURIComponent(pendingRelId)}/reject`,
   domainById: (id: string): string => `/api/domains/${encodeURIComponent(id)}`,
+  aiWikiDraftByConcept: (conceptId: string): string =>
+    `/api/ai/wiki/draft/${encodeURIComponent(conceptId)}`,
 } as const;
 
 /**
