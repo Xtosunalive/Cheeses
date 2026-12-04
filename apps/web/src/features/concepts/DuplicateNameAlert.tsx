@@ -1,8 +1,9 @@
 import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
+import { ExclamationCircleFilled } from "@ant-design/icons";
 import { normalizeTerm } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Alert, Typography, theme } from "antd";
+import { Typography, theme } from "antd";
 import { useMemo } from "react";
 
 export interface DuplicateNameAlertProps {
@@ -21,9 +22,9 @@ interface MatchedDuplicate {
 }
 
 /**
- * M6 soft disambiguation warning (ADR-038 / 1A): live-checks existing active certified
- * concepts as the user types a name/alias and renders a non-blocking inline Alert
- * showing each matching concept's summary so homonyms can be created in one click.
+ * M6 同名/别名重合内联软提醒（ADR-038 / ADR-058）：
+ * 采用紧凑表单级提示条（统一 14px 正文字阶与小号图标，避免 AntD Alert with-description
+ * 24px 巨图标与 16px 大标题压过表单字段标题的视觉割裂），并与输入框保持呼吸间距。
  */
 export function DuplicateNameAlert({
   candidateName,
@@ -88,34 +89,60 @@ export function DuplicateNameAlert({
 
   const hasExactNameMatch = matches.some((m) => m.matchType === "name");
   const title = hasExactNameMatch
-    ? `库内已存在 ${matches.length} 个同名或别名重合概念（语义不同可直接用原名落盘）`
-    : `别名与库内 ${matches.length} 个已有概念重合（语义不同可继续落盘）`;
+    ? `库内已有 ${matches.length} 个同名或别名重合概念，语义不同可直接落盘`
+    : `别名与库内 ${matches.length} 个已有概念重合，语义不同可继续落盘`;
 
   return (
-    <div className={className} data-testid="duplicate-concept-warning">
-      <Alert
-        type="warning"
-        showIcon
-        title={title}
-        description={
-          <ul className="m-0 mt-1 list-none space-y-1 pl-0">
-            {matches.slice(0, 4).map((item) => (
+    <div
+      role="alert"
+      className={className ? `mt-2 ${className}` : "mt-2"}
+      data-testid="duplicate-concept-warning"
+    >
+      <div
+        className="space-y-1.5 rounded-[6px] px-3 py-2"
+        style={{
+          background: token.colorWarningBg,
+          border: `1px solid ${token.colorWarningBorder}`,
+        }}
+      >
+        <div className="flex items-start gap-2">
+          <ExclamationCircleFilled
+            aria-hidden="true"
+            className="mt-1 shrink-0"
+            style={{ color: token.colorWarning }}
+          />
+          <Typography.Text className="min-w-0 flex-1">{title}</Typography.Text>
+        </div>
+
+        <ul className="m-0 list-none space-y-1 pl-5">
+          {matches.slice(0, 4).map((item) => {
+            const trimmedSummary = item.summary.trim();
+            const showSummary =
+              trimmedSummary.length > 0 &&
+              normalizeTerm(trimmedSummary) !== normalizeTerm(item.name);
+            return (
               <li key={item.id} className="flex min-w-0 items-baseline gap-1.5">
-                <span className="shrink-0 font-medium" style={{ color: token.colorText }}>
+                <Typography.Text strong className="shrink-0">
                   「{item.name}」
-                </span>
-                <Typography.Text
-                  type="secondary"
-                  ellipsis={{ tooltip: item.summary }}
-                  className="min-w-0 flex-1"
-                >
-                  {item.summary || "暂无简介"}
                 </Typography.Text>
+                {showSummary ? (
+                  <Typography.Text
+                    type="secondary"
+                    ellipsis={{ tooltip: trimmedSummary }}
+                    className="min-w-0 flex-1"
+                  >
+                    — {trimmedSummary}
+                  </Typography.Text>
+                ) : (
+                  <Typography.Text type="secondary" className="shrink-0">
+                    （已有概念）
+                  </Typography.Text>
+                )}
               </li>
-            ))}
-          </ul>
-        }
-      />
+            );
+          })}
+        </ul>
+      </div>
     </div>
   );
 }

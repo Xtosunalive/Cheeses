@@ -53,20 +53,85 @@ export const AI_MODEL_ENV_KEYS: Record<
 
 export const AI_TIMEOUT_ENV_KEY = "CHEESES_AI_TIMEOUT_MS";
 
+export const AiModelSourceSchema = z.enum(["ui_override", "ui_default", "env", "none"]);
+export type AiModelSource = z.infer<typeof AiModelSourceSchema>;
+
 /** 单个模型槽位的脱敏视图（`GET /api/ai/status` / 连通测试共用；0 明文密钥）。 */
 export const AiModelSlotSchema = z.strictObject({
   task: AiTaskSchema,
   base_url: z.string(),
   model: z.string(),
-  /** 指向实际密钥的环境变量名（非密钥本体），空串表示未配置。 */
+  /** 指向实际密钥的环境变量名（非密钥本体），空串表示未配置或使用页面 0600 密钥。 */
   api_key_var: z.string(),
-  /** 该环境变量当前是否已配置非空密钥。 */
+  /** 当前是否已配置非空密钥。 */
   api_key_configured: z.boolean(),
-  /** base_url + model 均非空才算启用；留空即关闭该任务（绝不静默回落）。 */
+  /** base_url + model 均非空才算启用；留空即关闭该任务（纯 .env 模式绝不静默回落）。 */
   enabled: z.boolean(),
+  /** ADR-058：生效来源（页面按任务覆盖 / 页面统一模型 / .env 环境变量 / 未配置）。 */
+  source: AiModelSourceSchema.optional(),
+  /** ADR-058：密钥脱敏回显（如 `sk-••••1234`，永不回传明文）。 */
+  api_key_masked: z.string().optional(),
 });
 
 export type AiModelSlot = z.infer<typeof AiModelSlotSchema>;
+
+/** 密钥脱敏展示（0 明文泄露）：短密钥全遮蔽，长密钥仅保留前 3 位与后 4 位。 */
+export function maskApiKey(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    return "";
+  }
+  if (trimmed.length <= 8) {
+    return "••••••••";
+  }
+  return `${trimmed.slice(0, 3)}••••••••${trimmed.slice(-4)}`;
+}
+
+/** 页面模型配置表单的脱敏视图（统一默认模型 + 可选按任务覆盖，绝不回传明文 api_key）。 */
+export const AiModelEntryViewSchema = z.strictObject({
+  base_url: z.string(),
+  model: z.string(),
+  api_key_configured: z.boolean(),
+  api_key_masked: z.string(),
+});
+export type AiModelEntryView = z.infer<typeof AiModelEntryViewSchema>;
+
+export const AiModelsConfigViewSchema = z.strictObject({
+  default_model: AiModelEntryViewSchema,
+  overrides: z.strictObject({
+    discovery: AiModelEntryViewSchema.optional(),
+    clustering: AiModelEntryViewSchema.optional(),
+    wiki: AiModelEntryViewSchema.optional(),
+  }),
+});
+export type AiModelsConfigView = z.infer<typeof AiModelsConfigViewSchema>;
+
+/** 单条模型配置更新载荷（`api_key` 省略或空串表示保留原密钥，`clear_api_key: true` 清除）。 */
+export const AiModelEntryPatchSchema = z.strictObject({
+  base_url: z.string().optional(),
+  model: z.string().optional(),
+  api_key: z.string().optional(),
+  clear_api_key: z.boolean().optional(),
+});
+export type AiModelEntryPatch = z.infer<typeof AiModelEntryPatchSchema>;
+
+export const UpdateAiModelsRequestSchema = z.strictObject({
+  default_model: AiModelEntryPatchSchema.optional(),
+  overrides: z
+    .strictObject({
+      discovery: AiModelEntryPatchSchema.nullable().optional(),
+      clustering: AiModelEntryPatchSchema.nullable().optional(),
+      wiki: AiModelEntryPatchSchema.nullable().optional(),
+    })
+    .optional(),
+});
+export type UpdateAiModelsRequest = z.infer<typeof UpdateAiModelsRequestSchema>;
+
+export const UpdateAiModelsResponseSchema = z.strictObject({
+  models: z.array(AiModelSlotSchema),
+  ai_models_config: AiModelsConfigViewSchema,
+});
+export type UpdateAiModelsResponse = z.infer<typeof UpdateAiModelsResponseSchema>;
 
 /**
  * 纯函数：从环境变量记录解析一个任务槽位的脱敏视图（零 I/O，可测试）。

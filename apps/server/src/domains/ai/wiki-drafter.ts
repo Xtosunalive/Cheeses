@@ -1,12 +1,13 @@
 import { type AiModelSlot, CheesesError, type WikiDraftResponse } from "@cheeses/shared";
 import { isFreeBodyEffectivelyEmpty } from "../../core/block-patcher.js";
 import { sha256Hex } from "../../core/loader-truth.js";
+import type { LocalSecurityManager } from "../../core/local-security.js";
 import type { ReadModelStore } from "../../core/read-model.js";
-import type { ChunkGateContext } from "./discovery-gates.js";
 import { callChatCompletion } from "./llm-client.js";
-import { resolveAiModelSlotFromTask, resolveAiTimeoutMs } from "./model-config.js";
+import { resolveAiTimeoutMs, resolveEffectiveModelConfig } from "./model-config.js";
 import type { PiiGuard } from "./pii-guard.js";
 import {
+  type FencedDocumentChunk,
   type LlmWikiDraftOutput,
   LlmWikiDraftOutputSchema,
   WIKI_SYSTEM_PROMPT,
@@ -31,24 +32,21 @@ export type WikiLlmCaller = typeof callChatCompletion;
 export interface WikiDrafterDeps {
   readonly store: ReadModelStore;
   readonly piiGuard: PiiGuard;
+  readonly security?: LocalSecurityManager;
   readonly callLlm?: WikiLlmCaller;
-}
-
-interface WikiSourceUnit {
-  readonly conceptId: string;
-  readonly chunk: ChunkGateContext;
-  readonly restoreMap: ReadonlyArray<{ readonly placeholder: string; readonly original: string }>;
 }
 
 export class WikiDrafter {
   private readonly store: ReadModelStore;
   private readonly piiGuard: PiiGuard;
+  private readonly security: LocalSecurityManager | undefined;
   private readonly callLlm: WikiLlmCaller;
   private auditRetentionResolver: (() => number) | null = null;
 
   constructor(deps: WikiDrafterDeps) {
     this.store = deps.store;
     this.piiGuard = deps.piiGuard;
+    this.security = deps.security;
     this.callLlm = deps.callLlm ?? callChatCompletion;
   }
 
@@ -59,15 +57,18 @@ export class WikiDrafter {
 
   /** 为指定已确认概念生成只读预览草稿（磁盘零改动；同一概念仅保留最新一份）。 */
   async draftWiki(conceptId: string): Promise<WikiDraftResponse> {
-    const slot = resolveAiModelSlotFromTask("wiki");
+    const { slot, apiKey } = resolveEffectiveModelConfig(
+      "wiki",
+      this.security?.getAiModelsConfig(),
+    );
     if (!slot.enabled) {
       throw new CheesesError(
         422,
         "VALIDATION_ERROR",
-        "综述起草模型尚未配置，无法生成 Wiki 草稿（单任务留空即关闭该任务）。",
+        "尚未配置综述起草模型，请先在「设置 → 模型」完成配置后再起草综述。",
         {
           details: [{ field: "CHEESES_AI_WIKI_BASE_URL", message: "综述槽位未配置" }],
-          remediation: "请在「设置 → 模型」或 .env 中配置综述端点与模型后重试。",
+          remediation: "请前往「设置 → 模型」配置统一默认模型或综述起草模型并测试连通。",
         },
       );
     }
@@ -91,50 +92,10 @@ export class WikiDrafter {
       );
     }
 
-    const apiKey = process.env[slot.api_key_var] ?? "";
     const runId = crypto.randomUUID();
     const startedAt = Date.now();
 
-    // 出处摘录围栏（逐条证据一个围栏块；locator 保持原始 L<n> 行号供溯源展示）
-    const sourceUnits: WikiSourceUnit[] = [];
-    let redactedCount = 0;
-    for (const evidence of runtime.concept.evidence) {
-      const doc = this.store.getDocumentById(evidence.document_id);
-      const sourceLabel = doc?.document.title ?? evidence.relative_path;
-      const decision = this.piiGuard.guard(evidence.excerpt, slot.base_url);
-      if (decision.action === "skip") {
-        this.appendPiiAudit(
-          "skipped",
-          conceptId,
-          `出处含敏感项按策略跳过（${decision.hit_summary}）`,
-        );
-        throw new CheesesError(
-          422,
-          "VALIDATION_ERROR",
-          "概念出处按隐私策略跳过出域，本次综述起草已取消（可在「设置 → 隐私保护」调整处置方式）。",
-        );
-      }
-      if (decision.action === "redact") {
-        redactedCount += decision.hit_count;
-      }
-      const fenced = fenceUntrustedDocument({
-        content: decision.text,
-        document_label: `出处《${sourceLabel}》 ${evidence.locator}`,
-        start_line: 1,
-      });
-      sourceUnits.push({
-        conceptId,
-        chunk: {
-          start_line: 1,
-          end_line: decision.text.split(/\r?\n/).length,
-          fed_text: fenced.fenced_text,
-          verify_text: decision.text,
-        },
-        restoreMap: decision.restore_map,
-      });
-    }
-
-    const knowledgeLines = [
+    const rawKnowledgeLines = [
       `概念名：${runtime.concept.name}`,
       runtime.concept.aliases.length > 0 ? `别名：${runtime.concept.aliases.join("、")}` : "",
       `简介：${runtime.concept.summary}`,
@@ -145,27 +106,62 @@ export class WikiDrafter {
       ...runtime.concept.key_points.map((point, idx) => `要点 ${idx + 1}：${point}`),
     ].filter((line) => line.length > 0);
 
+    // P0-2：将概念标题、结构化要点与全部出处摘录合入单次 PII 守卫调用（0 明文泄露 +
+    // 共享单调序号空间绝不撞号串值；skip 模式任一命中即整单 0 出网）。
+    const separator = `\n<<<WIKI_SEG_${crypto.randomUUID().slice(0, 8)}>>>\n`;
+    const segments = [
+      runtime.concept.name,
+      rawKnowledgeLines.join("\n"),
+      ...runtime.concept.evidence.map((ev) => ev.excerpt),
+    ];
+    const piiDecision = this.piiGuard.guard(segments.join(separator), slot.base_url);
+    if (piiDecision.action === "skip") {
+      this.appendPiiAudit(
+        "skipped",
+        conceptId,
+        `概念或出处含敏感项按策略跳过（${piiDecision.hit_summary}）`,
+      );
+      throw new CheesesError(
+        422,
+        "VALIDATION_ERROR",
+        "概念要点或出处按隐私策略跳过出域，本次综述起草已取消（可在「设置 → 隐私保护」调整处置方式）。",
+      );
+    }
+    const guardedSegments = piiDecision.text.split(separator);
+    const guardedConceptLabel = guardedSegments[0] ?? runtime.concept.name;
+    const guardedKnowledgeLines = (guardedSegments[1] ?? "").split("\n").filter(Boolean);
+    const fencedSources: FencedDocumentChunk[] = runtime.concept.evidence.map((evidence, idx) => {
+      const doc = this.store.getDocumentById(evidence.document_id);
+      const sourceLabel = doc?.document.title ?? evidence.relative_path;
+      const guardedExcerpt = guardedSegments[idx + 2] ?? "";
+      return fenceUntrustedDocument({
+        content: guardedExcerpt,
+        document_label: `出处《${sourceLabel}》 ${evidence.locator}`,
+        start_line: 1,
+      });
+    });
+    const redactedCount = piiDecision.action === "redact" ? piiDecision.hit_count : 0;
+
     const preferencePrefix = this.store.getOntology().ai_preferences?.wiki_prompt_prefix ?? "";
     const draft = await this.callWikiChunk(
       {
         conceptId,
         slot,
         apiKey,
-        conceptLabel: runtime.concept.name,
-        knowledgeLines,
+        conceptLabel: guardedConceptLabel,
+        knowledgeLines: guardedKnowledgeLines,
         preferencePrefix,
-        sourceUnits,
+        fencedSources,
       },
       (message) => {
         this.appendLlmAudit(conceptId, slot, "error", message, Date.now() - startedAt);
       },
     );
 
-    // 回包当次内存还原：0 残留占位符（restore_map 仅存于本次调用内存，用完即弃）
-    let draftMarkdown = draft.draft_markdown.trim();
-    for (const unit of sourceUnits) {
-      draftMarkdown = this.piiGuard.restore(draftMarkdown, unit.restoreMap);
-    }
+    // 回包单次统一内存还原（共享唯一序号映射，0 残留 0 串值）
+    const draftMarkdown = this.piiGuard
+      .restore(draft.draft_markdown.trim(), piiDecision.restore_map)
+      .trim();
     if (redactedCount > 0) {
       this.appendPiiAudit("ok", conceptId, `自动脱敏 ${redactedCount} 处后发送（回包当次还原）`);
     }
@@ -213,7 +209,7 @@ export class WikiDrafter {
       readonly conceptLabel: string;
       readonly knowledgeLines: readonly string[];
       readonly preferencePrefix: string;
-      readonly sourceUnits: readonly WikiSourceUnit[];
+      readonly fencedSources: readonly FencedDocumentChunk[];
     },
     onErrorAudit: (message: string) => void,
   ): Promise<LlmWikiDraftOutput> {
@@ -225,11 +221,7 @@ export class WikiDrafter {
           conceptLabel: input.conceptLabel,
           knowledgeLines: input.knowledgeLines,
           preferencePrefix: input.preferencePrefix,
-          fencedSources: input.sourceUnits.map((unit) => ({
-            fenced_text: unit.chunk.fed_text,
-            start_line: unit.chunk.start_line,
-            end_line: unit.chunk.end_line,
-          })),
+          fencedSources: input.fencedSources,
         }),
       },
     ];
@@ -305,7 +297,7 @@ export class WikiDrafter {
       [
         ...baseMessages,
         { role: "assistant" as const, content: first.rawContent },
-        { role: "user" as const, content: buildValidationRetryMessage(first.zodMessage) },
+        { role: "user" as const, content: buildValidationRetryMessage(first.zodMessage, "wiki") },
       ],
       false,
     );

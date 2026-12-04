@@ -12,6 +12,8 @@ import {
   type PendingRelationRejectResponse,
   type TestAiModelRequest,
   type TestAiModelResponse,
+  type UpdateAiModelsRequest,
+  type UpdateAiModelsResponse,
   type UpdateAiPreferencesRequest,
   type UpdateAiPreferencesResponse,
   type WikiApplyRequest,
@@ -96,9 +98,17 @@ export const aiApiClient = {
     );
   },
 
-  /** PATCH /api/settings/ai-preferences（M9：策略开关与可选提示词前缀，原子落盘）。 */
+  /** PATCH /api/settings/ai-preferences（M9：策略开关与自定义系统提示词，原子落盘）。 */
   updateAiPreferences(payload: UpdateAiPreferencesRequest): Promise<UpdateAiPreferencesResponse> {
     return requestJson<UpdateAiPreferencesResponse>(API_PATHS.SETTINGS_AI_PREFERENCES, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  /** PATCH /api/settings/ai-models（ADR-058：页面配置模型，原子写入 0600 local-security.json）。 */
+  updateAiModels(payload: UpdateAiModelsRequest): Promise<UpdateAiModelsResponse> {
+    return requestJson<UpdateAiModelsResponse>(API_PATHS.SETTINGS_AI_MODELS, {
       method: "PATCH",
       body: JSON.stringify(payload),
     });

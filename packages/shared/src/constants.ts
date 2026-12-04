@@ -186,6 +186,7 @@ export const API_PATHS = {
   RELATION_PENDING_CONFIRM: "/api/relations/pending/:id/confirm",
   RELATION_PENDING_REJECT: "/api/relations/pending/:id/reject",
   SETTINGS_AI_PREFERENCES: "/api/settings/ai-preferences",
+  SETTINGS_AI_MODELS: "/api/settings/ai-models",
 } as const;
 
 export const apiPathHelpers = {

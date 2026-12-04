@@ -238,7 +238,7 @@ export function listRecentAiRunsOp(
   try {
     const rows = db
       .prepare(
-        "SELECT run_id, idempotency_key, task_type, status, scope_doc_ids_json, doc_hashes_json, pii_redacted_count, pii_skipped_count, filtered_hallucination_count, error_message, started_at, finished_at FROM ai_runs ORDER BY started_at DESC, run_id DESC LIMIT ?",
+        "SELECT run_id, idempotency_key, task_type, status, scope_doc_ids_json, doc_hashes_json, pii_redacted_count, pii_skipped_count, filtered_hallucination_count, error_message, started_at, finished_at FROM ai_runs ORDER BY started_at DESC, rowid DESC LIMIT ?",
       )
       .all(limit) as Array<Record<string, unknown>>;
     const entries: AiRun[] = [];

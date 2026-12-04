@@ -478,4 +478,77 @@ describe("本机安全设置与统一审计流水（契约 07 §2.2，AC-R8-03/0
     expect(remaining.some((row) => row.detail_summary === "近期流水")).toBe(true);
     closeStore(second.services.store);
   });
+
+  it("ADR-058 页面模型配置：PATCH /api/settings/ai-models 0600 落盘、0 明文回显、按任务覆盖与恢复默认", async () => {
+    const vault = createTempVault("cheeses-api-ai-models-");
+    const { app, services } = createApp({ libraryRealDir: vault.realDir, watcherEnabled: false });
+    await services.system.initializeOnBoot();
+
+    const secretDefault = "sk-default-ui-secret-99887766";
+    const secretWiki = "sk-wiki-override-secret-11223344";
+
+    // 1. 保存统一默认模型 → 全部 3 任务自动生效，且响应与 GET /api/ai/status 均 0 明文密钥
+    const saved = await jsonRequest(app, "PATCH", API_PATHS.SETTINGS_AI_MODELS, {
+      default_model: {
+        base_url: "https://api.openai.com/v1",
+        model: "gpt-4o-mini",
+        api_key: secretDefault,
+      },
+    });
+    expect(saved.status).toBe(200);
+    const savedRaw = JSON.stringify(saved.json);
+    expect(savedRaw).not.toContain(secretDefault);
+    const savedBody = saved.json as {
+      models: Array<{
+        task: string;
+        enabled: boolean;
+        source?: string;
+        api_key_configured: boolean;
+      }>;
+      ai_models_config: { default_model: { api_key_masked: string } };
+    };
+    expect(savedBody.models.every((m) => m.enabled && m.source === "ui_default")).toBe(true);
+    expect(savedBody.ai_models_config.default_model.api_key_masked).toContain("••••");
+
+    // 验证落盘 0600 私有文件
+    const secPath = path.join(vault.realDir, ".cheeses", "local-security.json");
+    expect(fs.statSync(secPath).mode & 0o777).toBe(0o600);
+
+    // 2. 单独覆盖 wiki 任务模型
+    const overridden = await jsonRequest(app, "PATCH", API_PATHS.SETTINGS_AI_MODELS, {
+      overrides: {
+        wiki: {
+          base_url: "https://api.deepseek.com/v1",
+          model: "deepseek-chat",
+          api_key: secretWiki,
+        },
+      },
+    });
+    expect(overridden.status).toBe(200);
+    expect(JSON.stringify(overridden.json)).not.toContain(secretWiki);
+    const overriddenModels = (
+      overridden.json as { models: Array<{ task: string; model: string; source?: string }> }
+    ).models;
+    expect(overriddenModels.find((m) => m.task === "wiki")?.source).toBe("ui_override");
+    expect(overriddenModels.find((m) => m.task === "wiki")?.model).toBe("deepseek-chat");
+    expect(overriddenModels.find((m) => m.task === "discovery")?.source).toBe("ui_default");
+
+    // 3. 清除 wiki 覆盖 → 回退到统一默认模型
+    const cleared = await jsonRequest(app, "PATCH", API_PATHS.SETTINGS_AI_MODELS, {
+      overrides: { wiki: null },
+    });
+    expect(cleared.status).toBe(200);
+    const clearedModels = (
+      cleared.json as { models: Array<{ task: string; model: string; source?: string }> }
+    ).models;
+    expect(clearedModels.find((m) => m.task === "wiki")?.source).toBe("ui_default");
+    expect(clearedModels.find((m) => m.task === "wiki")?.model).toBe("gpt-4o-mini");
+
+    // 4. 非法 URL 返回 422
+    const badUrl = await jsonRequest(app, "PATCH", API_PATHS.SETTINGS_AI_MODELS, {
+      default_model: { base_url: "ftp://invalid.example.com" },
+    });
+    expect(badUrl.status).toBe(422);
+    closeStore(services.store);
+  });
 });

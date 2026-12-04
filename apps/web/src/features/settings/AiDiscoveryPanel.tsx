@@ -2,27 +2,27 @@ import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { toastDiscoveryResult } from "@/lib/ai-discovery";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
+import type { SettingsPanel } from "@/lib/router";
 import { toast } from "@/lib/toast";
-import { useDirtySessionRegistration } from "@/lib/unsaved-guard";
 import type { AiStatusResponse, UpdateAiPreferencesRequest } from "@cheeses/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Card, Empty, Input, Spin, Switch, Typography, theme } from "antd";
-import { useEffect, useRef, useState } from "react";
+import { Button, Card, Empty, Spin, Switch, Typography, theme } from "antd";
+import { AiPromptConfigCard } from "./AiPromptConfigCard";
 
 /**
- * 设置 → AI 发现与编译（M9，ADR-056 单职责独立子页）：
- * 三张卡（发现状态 / 策略开关 / 自定义提示词前缀）；
- * 此页零模型密钥信息（密钥归「模型」页），页名由导航 + 面包屑承担（ADR-056/057 极简纪律）。
+ * 设置 → 语义编译（ADR-058，对齐 auto-ontology SemanticCompilation + 成熟 Agent 提示词心智）：
+ * 1. 编译状态卡：上次编译时间、按增量水位统计的待扫描已授权笔记数与「立即扫描」按钮；
+ * 2. 编译策略卡：每项开关附直白效果与查看位置说明（同义词归并建议 / 候选关系抽取）；
+ * 3. 自定义系统提示词卡（AiPromptConfigCard）：概念提炼与概念综述两块，配示例与只读内置规则。
  */
 
 const AI_STATUS_STALE_TIME_MS = 15_000;
 
-interface PromptPrefixDraft {
-  discovery: string;
-  wiki: string;
+export interface AiDiscoveryPanelProps {
+  onNavigatePanel?: (panel: SettingsPanel) => void;
 }
 
-export function AiDiscoveryPanel() {
+export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
   const { token } = theme.useToken();
   const queryClient = useQueryClient();
   const aiStatusQuery = useQuery({
@@ -38,7 +38,7 @@ export function AiDiscoveryPanel() {
       await queryClient.invalidateQueries();
     },
     onError: (err) => {
-      toast.error(err instanceof Error ? err.message : "增量发现失败，请重试。");
+      toast.error(err instanceof Error ? err.message : "语义编译运行失败，请重试。");
     },
   });
 
@@ -59,53 +59,6 @@ export function AiDiscoveryPanel() {
     onError: async (err) => {
       toast.error(err instanceof ApiClientError ? err.message : "保存失败，请重试。");
       await queryClient.invalidateQueries({ queryKey: queryKeys.aiStatus });
-    },
-  });
-
-  const preferences = aiStatusQuery.data?.ai_preferences ?? null;
-  const [prefixBaseline, setPrefixBaseline] = useState<PromptPrefixDraft>({
-    discovery: "",
-    wiki: "",
-  });
-  const [prefixDraft, setPrefixDraft] = useState<PromptPrefixDraft>({ discovery: "", wiki: "" });
-  const prefixLoadedRef = useRef(false);
-
-  useEffect(() => {
-    if (!preferences || prefixLoadedRef.current) return;
-    prefixLoadedRef.current = true;
-    const baseline = {
-      discovery: preferences.discovery_prompt_prefix,
-      wiki: preferences.wiki_prompt_prefix,
-    };
-    setPrefixBaseline(baseline);
-    setPrefixDraft(baseline);
-  }, [preferences]);
-
-  const prefixDirty =
-    prefixDraft.discovery !== prefixBaseline.discovery || prefixDraft.wiki !== prefixBaseline.wiki;
-
-  // AC-R7-07：提示词草稿为脏时注册全局守卫会话（离开页面前弹确认，防丢稿）。
-  useDirtySessionRegistration(
-    "ai-discovery-prompt-prefix",
-    prefixDirty,
-    "AI 发现与编译的未保存提示词修改",
-  );
-
-  const savePrefixMutation = useMutation({
-    mutationFn: (draft: PromptPrefixDraft) =>
-      apiClient.updateAiPreferences({
-        discovery_prompt_prefix: draft.discovery,
-        wiki_prompt_prefix: draft.wiki,
-      }),
-    onSuccess: (res, draft) => {
-      toast.success("已保存");
-      setPrefixBaseline({ discovery: draft.discovery, wiki: draft.wiki });
-      queryClient.setQueryData<AiStatusResponse>(queryKeys.aiStatus, (prev) =>
-        prev ? { ...prev, ai_preferences: res.ai_preferences } : prev,
-      );
-    },
-    onError: (err) => {
-      toast.error(err instanceof ApiClientError ? err.message : "保存失败，请重试。");
     },
   });
 
@@ -140,7 +93,7 @@ export function AiDiscoveryPanel() {
     return (
       <div className="space-y-4" data-testid="settings-ai-discovery-panel">
         <Card size="small" data-testid="ai-status-card">
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无 AI 引擎状态" />
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无语义编译状态" />
         </Card>
       </div>
     );
@@ -149,49 +102,109 @@ export function AiDiscoveryPanel() {
   const discoverySlot = aiStatus.models.find((slot) => slot.task === "discovery");
   const discoverySlotReady = discoverySlot?.enabled === true;
   const lastRun = aiStatus.last_run;
+  const authorizedCount = aiStatus.authorized_docs_count;
+  const pendingDelta = aiStatus.pending_delta_docs_count;
 
   return (
     <div className="space-y-4" data-testid="settings-ai-discovery-panel">
-      <Card size="small" data-testid="ai-status-card" title="发现状态">
-        <div className="space-y-2.5">
-          <div className="flex items-center justify-between gap-3">
-            <Typography.Text type="secondary">上次发现时间</Typography.Text>
-            <span data-testid="ai-status-last-run" style={{ color: token.colorText }}>
-              {lastRun
-                ? `${formatTime(lastRun.started_at)}（${lastRunStatusText(lastRun.status)}）`
-                : "尚未运行"}
-            </span>
-          </div>
-          <div className="flex items-center justify-between gap-3">
-            <Typography.Text type="secondary">待处理变更授权文档</Typography.Text>
-            <span data-testid="ai-status-pending-delta" className="tabular-nums">
-              {aiStatus.pending_delta_docs_count} 篇
-            </span>
-          </div>
-          <div className="flex items-center gap-2 pt-1">
+      <Typography.Text type="secondary" className="block">
+        按需扫描已授权知识域的笔记，自动提炼待确认概念与关系（绝不自动修改原笔记；概念综述在各概念详情页按需起草）。
+      </Typography.Text>
+
+      <Card size="small" data-testid="ai-status-card" title="编译状态">
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <Typography.Text strong className="block">
+                {lastRun ? lastRunHeadline(lastRun.status) : "尚未运行过语义编译"}
+              </Typography.Text>
+              <Typography.Text type="secondary" className="block" data-testid="ai-status-last-run">
+                {lastRun
+                  ? `上次编译时间：${formatTime(lastRun.started_at)}（${lastRunStatusText(lastRun.status)}）`
+                  : "尚未运行（不会在后台自动偷跑，点击右侧按需启动）"}
+              </Typography.Text>
+            </div>
             <Button
-              type="primary"
+              type={pendingDelta > 0 ? "primary" : "default"}
               size="small"
               onClick={() => discoveryMutation.mutate()}
               loading={discoveryMutation.isPending}
               disabled={!discoverySlotReady}
               data-testid="btn-run-incremental-discovery"
             >
-              对已授权域增量发现
+              立即扫描
             </Button>
-            {!discoverySlotReady ? (
-              <Typography.Text type="secondary" data-testid="ai-discovery-slot-disabled-hint">
-                发现模型未配置，请先在「模型」页检查 .env
+          </div>
+
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] px-3 py-2"
+            style={{ background: token.colorFillQuaternary }}
+          >
+            <div className="space-y-0.5">
+              <span data-testid="ai-status-pending-delta" className="tabular-nums">
+                待扫描已授权笔记：{pendingDelta} 篇
+              </span>
+              <Typography.Text type="secondary" className="block">
+                {authorizedCount === 0
+                  ? "当前还没有已授权给 AI 的笔记，请先为知识域开启「允许 AI / MCP 访问」"
+                  : pendingDelta === 0
+                    ? `共 ${authorizedCount ?? 0} 篇已授权笔记，内容均已是最新，无需重复扫描`
+                    : "仅扫描新增或改动过的已授权笔记，提炼结果进入「概念库 → 待确认」供你审核"}
               </Typography.Text>
+            </div>
+            {authorizedCount === 0 && onNavigatePanel ? (
+              <Button
+                type="link"
+                size="small"
+                className="px-0!"
+                onClick={() => onNavigatePanel("zones")}
+                data-testid="link-goto-zones"
+              >
+                去配置知识域
+              </Button>
             ) : null}
           </div>
+
+          {!discoverySlotReady ? (
+            <div
+              className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] px-3 py-2"
+              style={{
+                background: token.colorWarningBg,
+                border: `1px solid ${token.colorWarningBorder}`,
+              }}
+              data-testid="ai-discovery-slot-disabled-hint"
+            >
+              <Typography.Text type="secondary">
+                发现模型未配置，请先前往「模型」页填写接口地址与密钥后即可运行。
+              </Typography.Text>
+              {onNavigatePanel ? (
+                <Button
+                  type="link"
+                  size="small"
+                  className="px-0!"
+                  onClick={() => onNavigatePanel("models")}
+                  data-testid="link-goto-models"
+                >
+                  去配置模型
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       </Card>
 
-      <Card size="small" data-testid="ai-preferences-card" title="策略开关">
-        <div className="flex flex-col gap-2.5">
-          <div className="flex items-center justify-between gap-3">
-            <Typography.Text>同义词归并建议</Typography.Text>
+      <Card size="small" data-testid="ai-preferences-card" title="编译策略">
+        <div className="flex flex-col gap-3">
+          <div className="flex items-start justify-between gap-4">
+            <div className="space-y-0.5">
+              <Typography.Text strong className="block">
+                同义词归并建议
+              </Typography.Text>
+              <Typography.Text type="secondary" className="block">
+                自动识别不同笔记中同一概念的近义写法（如 JWT 与 JSON Web Token），在「概念库 →
+                待确认」顶部折叠提示合并；关闭则各自独立列出。
+              </Typography.Text>
+            </div>
             <Switch
               checked={aiStatus.ai_preferences.enable_synonym_clustering}
               loading={prefsMutation.isPending}
@@ -200,8 +213,19 @@ export function AiDiscoveryPanel() {
               data-testid="pref-switch-synonym"
             />
           </div>
-          <div className="flex items-center justify-between gap-3">
-            <Typography.Text>候选关系抽取</Typography.Text>
+
+          <div
+            className="flex items-start justify-between gap-4 pt-3"
+            style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}
+          >
+            <div className="space-y-0.5">
+              <Typography.Text strong className="block">
+                候选关系抽取
+              </Typography.Text>
+              <Typography.Text type="secondary" className="block">
+                扫描时一并识别概念间的显式关联，仅挂在对应「概念详情页」待确认，确认落盘前绝不进入图谱；关闭则只提炼概念。
+              </Typography.Text>
+            </div>
             <Switch
               checked={aiStatus.ai_preferences.enable_relation_candidates}
               loading={prefsMutation.isPending}
@@ -213,44 +237,10 @@ export function AiDiscoveryPanel() {
         </div>
       </Card>
 
-      <Card size="small" data-testid="ai-prompt-prefix-card" title="自定义提示词前缀">
-        <div className="space-y-3">
-          <div className="space-y-1">
-            <Typography.Text type="secondary">发现提示词前缀</Typography.Text>
-            <Input.TextArea
-              value={prefixDraft.discovery}
-              onChange={(e) => setPrefixDraft((prev) => ({ ...prev, discovery: e.target.value }))}
-              placeholder="可选：附加到发现提示词开头的自定义要求"
-              autoSize={{ minRows: 2, maxRows: 6 }}
-              maxLength={500}
-              aria-label="发现提示词前缀"
-              data-testid="ai-discovery-prefix-input"
-            />
-          </div>
-          <div className="space-y-1">
-            <Typography.Text type="secondary">综述风格前缀</Typography.Text>
-            <Input.TextArea
-              value={prefixDraft.wiki}
-              onChange={(e) => setPrefixDraft((prev) => ({ ...prev, wiki: e.target.value }))}
-              placeholder="可选：附加到综述起草提示词开头的风格要求"
-              autoSize={{ minRows: 2, maxRows: 6 }}
-              maxLength={500}
-              aria-label="综述风格前缀"
-              data-testid="ai-wiki-prefix-input"
-            />
-          </div>
-          <Button
-            size="small"
-            type="primary"
-            disabled={!prefixDirty}
-            loading={savePrefixMutation.isPending}
-            onClick={() => savePrefixMutation.mutate(prefixDraft)}
-            data-testid="btn-save-ai-preferences"
-          >
-            保存
-          </Button>
-        </div>
-      </Card>
+      <AiPromptConfigCard
+        preferences={aiStatus.ai_preferences}
+        builtinPrompts={aiStatus.builtin_prompts}
+      />
     </div>
   );
 }
@@ -260,6 +250,21 @@ function formatTime(iso: string): string {
   if (Number.isNaN(date.getTime())) return iso;
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function lastRunHeadline(status: string): string {
+  switch (status) {
+    case "running":
+      return "语义编译运行中";
+    case "completed":
+      return "语义编译已完成";
+    case "failed":
+      return "上次语义编译未完成";
+    case "skipped_pii":
+      return "上次扫描因隐私保护策略跳过";
+    default:
+      return "语义编译状态";
+  }
 }
 
 function lastRunStatusText(status: string): string {

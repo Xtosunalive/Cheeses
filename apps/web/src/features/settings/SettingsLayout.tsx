@@ -31,7 +31,7 @@ const PANEL_META: ReadonlyArray<{
   },
   {
     key: "ai-discovery",
-    label: "AI 发现与编译",
+    label: "语义编译",
     testId: "settings-menu-ai-discovery",
   },
   {
@@ -95,7 +95,7 @@ export function SettingsLayout({
       case "models":
         return <ModelsPanel />;
       case "ai-discovery":
-        return <AiDiscoveryPanel />;
+        return <AiDiscoveryPanel onNavigatePanel={onPanelChange} />;
       case "logs":
         return <LogsPanel />;
     }

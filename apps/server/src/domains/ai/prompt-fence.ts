@@ -117,10 +117,7 @@ export function fenceUntrustedDocument(input: FenceDocumentInput): FencedDocumen
   const startLine = input.start_line;
   const endLine = input.start_line + lines.length - 1;
   const numbered = lines
-    .map(
-      (line, idx) =>
-        `L${startLine + idx}|${CONTROL_CHARS_RE.test(line) ? sanitizeNoteText(line) : line}`,
-    )
+    .map((line, idx) => `L${startLine + idx}|${sanitizeNoteText(line)}`)
     .join("\n");
   const fencedText = [
     `${open}`,
@@ -245,11 +242,16 @@ export function buildWikiUserMessage(input: {
   return parts.join("\n\n");
 }
 
-/** 结构化校验失败的回喂报错文本（重试最多 1 次，ADR-052）。 */
-export function buildValidationRetryMessage(zodMessage: string): string {
+/** 结构化校验失败的回喂报错文本（重试最多 1 次，ADR-052；区分 discovery 与 wiki 目标形态）。 */
+export function buildValidationRetryMessage(
+  zodMessage: string,
+  target: "discovery" | "wiki" = "discovery",
+): string {
+  const expectedShape =
+    target === "wiki" ? '{"draft_markdown":"..."}' : '{"concepts":[],"relations":[],"clusters":[]}';
   return [
     "你上一次的输出未通过结构化校验，错误如下：",
     zodMessage,
-    '请严格按 {"concepts":[],"relations":[],"clusters":[]} 的 JSON 形态重新输出完整结果，不要附带任何解释文字。',
+    `请严格按 ${expectedShape} 的 JSON 形态重新输出完整结果，不要附带任何解释文字。`,
   ].join("\n");
 }

@@ -102,7 +102,7 @@ function getAiRunOp(db: Database.Database, runId: string): AiRun | null {
 export function getLatestCompletedRunOp(db: Database.Database, taskType: string): AiRun | null {
   const row = db
     .prepare(
-      "SELECT run_id, idempotency_key, task_type, status, scope_doc_ids_json, doc_hashes_json, pii_redacted_count, pii_skipped_count, filtered_hallucination_count, error_message, started_at, finished_at FROM ai_runs WHERE task_type = ? AND status = 'completed' ORDER BY started_at DESC, run_id DESC LIMIT 1",
+      "SELECT run_id, idempotency_key, task_type, status, scope_doc_ids_json, doc_hashes_json, pii_redacted_count, pii_skipped_count, filtered_hallucination_count, error_message, started_at, finished_at FROM ai_runs WHERE task_type = ? AND status = 'completed' ORDER BY started_at DESC, rowid DESC LIMIT 1",
     )
     .get(taskType) as Record<string, unknown> | undefined;
   return row ? parseAiRunRow(row) : null;

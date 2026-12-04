@@ -123,6 +123,35 @@ function AppWorkspace({
     },
   });
 
+  const openCertifiedConcept = useCallback(
+    (conceptId: string) => {
+      setActiveConceptTitle("");
+      navigate({ view: "concept-detail", conceptId });
+    },
+    [navigate],
+  );
+  const openPendingConcept = useCallback(
+    (pendingKey: string) => {
+      setActiveConceptTitle("");
+      navigate({ view: "concept-pending", pendingKey });
+    },
+    [navigate],
+  );
+  const openDocument = useCallback(
+    (documentId: string, lineNo?: number, fromConcept?: { id: string; name: string }) => {
+      setActiveDocumentPath("");
+      navigate({
+        view: "document-detail",
+        documentId,
+        ...(lineNo !== undefined ? { line: lineNo } : {}),
+        ...(fromConcept
+          ? { fromConceptId: fromConcept.id, fromConceptName: fromConcept.name }
+          : {}),
+      });
+    },
+    [navigate],
+  );
+
   const handleSelectSection = useCallback(
     (section: PrimarySection) => {
       if (section === "concepts") {
@@ -219,14 +248,8 @@ function AppWorkspace({
                 q: filters.q.trim() || undefined,
               })
             }
-            onOpenCertified={(conceptId) => {
-              setActiveConceptTitle("");
-              navigate({ view: "concept-detail", conceptId });
-            }}
-            onOpenPending={(pendingKey) => {
-              setActiveConceptTitle("");
-              navigate({ view: "concept-pending", pendingKey });
-            }}
+            onOpenCertified={openCertifiedConcept}
+            onOpenPending={openPendingConcept}
             onOpenCreateConcept={() => setCreateConceptOpen(true)}
           />
         );
@@ -236,16 +259,10 @@ function AppWorkspace({
           <PendingConceptDetail
             key={route.pendingKey}
             pendingKey={route.pendingKey}
-            onConfirmed={(conceptId) => {
-              setActiveConceptTitle("");
-              navigate({ view: "concept-detail", conceptId });
-            }}
+            onConfirmed={openCertifiedConcept}
             onRejected={() => navigate(originRoute)}
             onBackToOrigin={() => navigate(originRoute)}
-            onOpenDocument={(documentId, lineNo) => {
-              setActiveDocumentPath("");
-              navigate({ view: "document-detail", documentId, line: lineNo });
-            }}
+            onOpenDocument={(documentId, lineNo) => openDocument(documentId, lineNo)}
             onTitleResolved={setActiveConceptTitle}
           />
         );
@@ -256,24 +273,9 @@ function AppWorkspace({
             key={route.conceptId}
             conceptId={route.conceptId}
             libraryName={libraryName}
-            onOpenConcept={(conceptId) => {
-              setActiveConceptTitle("");
-              navigate({ view: "concept-detail", conceptId });
-            }}
-            onOpenPendingConcept={(pendingKey) => {
-              setActiveConceptTitle("");
-              navigate({ view: "concept-pending", pendingKey });
-            }}
-            onOpenDocument={(documentId, lineNo, fromConcept) => {
-              setActiveDocumentPath("");
-              navigate({
-                view: "document-detail",
-                documentId,
-                line: lineNo,
-                fromConceptId: fromConcept?.id,
-                fromConceptName: fromConcept?.name,
-              });
-            }}
+            onOpenConcept={openCertifiedConcept}
+            onOpenPendingConcept={openPendingConcept}
+            onOpenDocument={openDocument}
             onOpenInGraph={(conceptId) => navigate({ view: "graph", centerId: conceptId })}
             onBackToOrigin={() => navigate(originRoute)}
             onTitleResolved={setActiveConceptTitle}
@@ -289,19 +291,10 @@ function AppWorkspace({
             fromConceptId={route.view === "document-detail" ? route.fromConceptId : undefined}
             fromConceptName={route.view === "document-detail" ? route.fromConceptName : undefined}
             libraryName={libraryName}
-            onSelectDocument={(documentId) => {
-              setActiveDocumentPath("");
-              navigate({ view: "document-detail", documentId });
-            }}
+            onSelectDocument={(documentId) => openDocument(documentId)}
             onBackToOverview={() => navigate({ view: "documents" })}
-            onOpenCertifiedConcept={(conceptId) => {
-              setActiveConceptTitle("");
-              navigate({ view: "concept-detail", conceptId });
-            }}
-            onOpenPendingConcept={(pendingKey) => {
-              setActiveConceptTitle("");
-              navigate({ view: "concept-pending", pendingKey });
-            }}
+            onOpenCertifiedConcept={openCertifiedConcept}
+            onOpenPendingConcept={openPendingConcept}
             onOpenInGraph={(conceptId) => navigate({ view: "graph", centerId: conceptId })}
             onDocumentPathResolved={setActiveDocumentPath}
           />
@@ -316,20 +309,8 @@ function AppWorkspace({
             onUpdateGraphRoute={({ centerId, relationType }) =>
               navigate({ view: "graph", centerId, relationType })
             }
-            onOpenConcept={(conceptId) => {
-              setActiveConceptTitle("");
-              navigate({ view: "concept-detail", conceptId });
-            }}
-            onOpenDocument={(documentId, lineNo, fromConcept) => {
-              setActiveDocumentPath("");
-              navigate({
-                view: "document-detail",
-                documentId,
-                line: lineNo,
-                fromConceptId: fromConcept?.id,
-                fromConceptName: fromConcept?.name,
-              });
-            }}
+            onOpenConcept={openCertifiedConcept}
+            onOpenDocument={openDocument}
             onGoToConcepts={() => navigate({ view: "concepts" })}
           />
         );
@@ -351,10 +332,7 @@ function AppWorkspace({
               setActiveZoneName("");
               navigate({ view: "settings", panel: "zones" });
             }}
-            onOpenDocument={(documentId) => {
-              setActiveDocumentPath("");
-              navigate({ view: "document-detail", documentId });
-            }}
+            onOpenDocument={(documentId) => openDocument(documentId)}
             onZoneNameResolved={setActiveZoneName}
           />
         );

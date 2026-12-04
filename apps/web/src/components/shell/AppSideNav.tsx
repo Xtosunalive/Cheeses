@@ -73,6 +73,10 @@ export function AppSideNav({ activeSection, onSelect }: AppSideNavProps) {
         onMouseLeave={() => setHoveredItemId((prev) => (prev === item.id ? null : prev))}
         onClick={(event) => {
           event.currentTarget.blur();
+          // P1-7：点击导航切换路由后立即主动收起悬停展开态，防止遮挡设置页二级导航或文档树
+          setHovered(false);
+          setFocusWithin(false);
+          setHoveredItemId(null);
           onSelect(item.id);
         }}
         className="flex h-9 w-full shrink-0 cursor-pointer items-center gap-3 overflow-hidden rounded-lg border-0 px-2 text-left transition-colors duration-150"

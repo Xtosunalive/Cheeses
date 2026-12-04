@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   AiModelSlotSchema,
+  AiModelsConfigViewSchema,
   type AiPreferences,
   AiPreferencesSchema,
   type AiTask,
@@ -10,11 +11,11 @@ import { AiRunStatusSchema } from "../ai-proposals.js";
 
 /**
  * AI 引擎接口契约（契约 07 §2.2「1.0 新」，仅 LocalOwner；AI/PII 严禁写真身）。
- * M9：discovery/run、wiki/draft（生成与放弃）、ai-preferences 在本期挂载；
+ * M9：discovery/run、wiki/draft（生成与放弃）、ai-preferences、ai-models（ADR-058）在本期挂载；
  * MCP 相关路径一律不在本期注册（M10）。
  */
 
-// --- GET /api/ai/status（.env 脱敏槽位状态 + 上次发现 + 待处理授权变更数 + ai_preferences） ---
+// --- GET /api/ai/status（脱敏槽位状态 + 页面配置视图 + 上次编译 + 待扫描授权笔记数 + ai_preferences） ---
 
 export const AiLastRunSummarySchema = z.strictObject({
   run_id: z.string().min(1),
@@ -26,9 +27,18 @@ export type AiLastRunSummary = z.infer<typeof AiLastRunSummarySchema>;
 
 export const AiStatusResponseSchema = z.strictObject({
   models: z.array(AiModelSlotSchema),
+  ai_models_config: AiModelsConfigViewSchema.optional(),
   last_run: AiLastRunSummarySchema.nullable(),
   pending_delta_docs_count: z.number().int().min(0),
+  authorized_docs_count: z.number().int().min(0).optional(),
   ai_preferences: AiPreferencesSchema,
+  /** 只读内置系统规则（供设置页折叠查看，单源真身来自服务端 prompt-fence）。 */
+  builtin_prompts: z
+    .strictObject({
+      discovery: z.string(),
+      wiki: z.string(),
+    })
+    .optional(),
 });
 export type AiStatusResponse = z.infer<typeof AiStatusResponseSchema>;
 

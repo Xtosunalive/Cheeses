@@ -1,15 +1,14 @@
 import path from "node:path";
 import type { IgnorePathEntry, ScanLibraryResponse, SyncLogTrigger } from "@cheeses/shared";
 import { type FSWatcher, watch } from "chokidar";
-import { isExcludedSourceRelPath } from "../../boot/sandbox.js";
 import type { CommandService } from "../../core/command.js";
 import { isBlacklistedRelPath } from "../../core/ignore-paths.js";
 
 /**
- * chokidar 实时目录监听（AC-R1-04 / EC-11，M5）：
- * - 系统硬排除（concepts/、ontology/、.git/、.obsidian、.cheeses/ 与任意 `.` 开头段，
- *   复用 sandbox 的 isExcludedSourceRelPath 语义）叠加用户黑名单（`refreshIgnorePaths()`
- *   可动态更新，ignored 回调逐事件生效）；
+ * chokidar 实时目录监听（AC-R1-04 / EC-11 / ADR-058）：
+ * - 系统隐藏目录（.git/、.obsidian/、.cheeses/ 与任意 `.` 开头段）与 `ontology/` 系统账本目录
+ *   （`sources.yaml` 每次扫描均刷新 `last_scanned_at`，忽略可杜绝补偿轮自写漂移 EC-11）叠加用户黑名单予以忽略；
+ * - **监听 `concepts/` 目录**：用户在 Obsidian 外部删除或手改概念页 `.md` 时实时触发同步清退（ADR-058）；
  * - add / change / unlink / unlinkDir 事件归集 → `300ms` 防抖（新事件重置计时）；
  * - 触发前检查 `1500ms` 自写抑制窗口（`command.getLastWriteAtMs()`）丢弃由本服务
  *   自己落盘引发的事件轮次，防止监听死循环风暴（EC-11）；
@@ -224,15 +223,24 @@ export class LibraryWatcher implements WatcherControl {
     }
   }
 
-  /** System hard exclusion (sandbox EC-05 semantics) + dynamic user blacklist. */
+  /** 忽略系统隐藏段（.*）、ontology/ 账本目录（防 EC-11 自写循环）与用户黑名单；放开 concepts/ 实时同步（ADR-058）。 */
   private isIgnoredPath(candidateAbsPath: string): boolean {
     const rel = path.relative(this.options.libraryRealDir, candidateAbsPath);
     if (rel.length === 0) {
       return false;
     }
     const relPosix = rel.split(path.sep).join("/");
-    if (isExcludedSourceRelPath(relPosix)) {
+    if (relPosix.includes("\0") || relPosix.startsWith("/")) {
       return true;
+    }
+    const segments = relPosix.split("/").filter((s) => s.length > 0);
+    if (segments[0] === "ontology") {
+      return true;
+    }
+    for (const seg of segments) {
+      if (seg === "." || seg === ".." || seg.startsWith(".")) {
+        return true;
+      }
     }
     this.refreshIgnorePaths();
     return isBlacklistedRelPath(relPosix, this.ignorePaths);

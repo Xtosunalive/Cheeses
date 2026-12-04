@@ -3,13 +3,14 @@ import { logger } from "../../core/logger.js";
 import { aiProviderDisplay } from "./model-config.js";
 
 /**
- * 极薄 OpenAI-Compatible 客户端（ADR-051，契约 06 §2.5）：Node 22 原生 `fetch`
+ * 极薄 OpenAI-Compatible 客户端（ADR-051 / ADR-058，契约 06 §2.5）：Node 22 原生 `fetch`
  * 直打 `<base_url>/chat/completions`，单次请求-响应，零 SDK、零回落：
  * - 强制 `redirect: "error"` 防 SSRF（重定向一律拒绝，绝不跟随）；
  * - 超时经 `AbortSignal.timeout`（毫秒数由 `CHEESES_AI_TIMEOUT_MS` 现读，默认 60000）；
+ * - 自动去重末尾 `/chat/completions`，兼容 HTTP 200 包裹错误对象、content 分片数组与
+ *   推理模型 `reasoning_content` / `reasoning` 回包；
  * - 错误映射：HTTP 非 2xx → 502 `AI_ENDPOINT_ERROR`；连接失败 → 503
- *   `AI_ENDPOINT_UNREACHABLE`；重定向被拒 → 502（端点配置不当）；超时 → 504
- *   `AI_ENDPOINT_TIMEOUT`。响应与错误全文仅经 `core/logger` 出口（pino redact 已内建）。
+ *   `AI_ENDPOINT_UNREACHABLE`；重定向被拒 → 502；超时 → 504 `AI_ENDPOINT_TIMEOUT`。
  */
 
 interface LlmChatMessage {
@@ -42,14 +43,109 @@ interface LlmCallResult {
 
 interface ChatCompletionPayload {
   model?: unknown;
+  error?: unknown;
+  msg?: unknown;
+  message?: unknown;
   choices?: Array<{
-    message?: { content?: unknown };
+    text?: unknown;
+    message?: {
+      content?: unknown;
+      reasoning_content?: unknown;
+      reasoning?: unknown;
+    };
     finish_reason?: unknown;
   }>;
   usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
 }
 
-/** 端点配置排查键位（错误 details 与 models/test 文案共用；仅键名绝无密钥）。 */
+function buildCompletionsEndpoint(baseUrl: string): string {
+  const trimmed = baseUrl.trim().replace(/\/+$/, "");
+  if (/\/chat\/completions$/i.test(trimmed)) {
+    return trimmed;
+  }
+  return `${trimmed}/chat/completions`;
+}
+
+function extractEmbeddedError(payload: ChatCompletionPayload): string | null {
+  if (payload.error !== undefined && payload.error !== null) {
+    if (typeof payload.error === "string" && payload.error.trim().length > 0) {
+      return payload.error.trim().slice(0, 200);
+    }
+    if (typeof payload.error === "object") {
+      const msg =
+        (payload.error as { message?: unknown; msg?: unknown }).message ??
+        (payload.error as { msg?: unknown }).msg;
+      if (typeof msg === "string" && msg.trim().length > 0) {
+        return msg.trim().slice(0, 200);
+      }
+    }
+    return "端点返回了 error 对象";
+  }
+  if (!Array.isArray(payload.choices)) {
+    const rawMsg =
+      typeof payload.msg === "string"
+        ? payload.msg
+        : typeof payload.message === "string"
+          ? payload.message
+          : "";
+    if (rawMsg.trim().length > 0) {
+      return rawMsg.trim().slice(0, 200);
+    }
+  }
+  return null;
+}
+
+function extractTextFromParts(parts: unknown[]): string | null {
+  const segments: string[] = [];
+  for (const part of parts) {
+    if (typeof part === "string") {
+      segments.push(part);
+    } else if (part && typeof part === "object") {
+      const rec = part as { text?: unknown; content?: unknown };
+      if (typeof rec.text === "string") {
+        segments.push(rec.text);
+      } else if (typeof rec.content === "string") {
+        segments.push(rec.content);
+      }
+    }
+  }
+  return segments.length > 0 ? segments.join("") : null;
+}
+
+/** 兼容标准字符串、多模态分片数组、推理模型 reasoning_content 与旧式 choices[0].text。 */
+function extractChoiceContent(payload: ChatCompletionPayload): string | null {
+  const first = payload.choices?.[0];
+  if (!first) return null;
+  const msg = first.message;
+  if (msg) {
+    if (typeof msg.content === "string") {
+      if (msg.content.length > 0) return msg.content;
+      // content 为空串时（部分推理模型仅输出思考段）尝试降级读取 reasoning_content / reasoning
+      if (typeof msg.reasoning_content === "string" && msg.reasoning_content.length > 0) {
+        return msg.reasoning_content;
+      }
+      if (typeof msg.reasoning === "string" && msg.reasoning.length > 0) {
+        return msg.reasoning;
+      }
+      return msg.content;
+    }
+    if (Array.isArray(msg.content)) {
+      const joined = extractTextFromParts(msg.content);
+      if (joined !== null) return joined;
+    }
+    if (typeof msg.reasoning_content === "string" && msg.reasoning_content.length > 0) {
+      return msg.reasoning_content;
+    }
+    if (typeof msg.reasoning === "string" && msg.reasoning.length > 0) {
+      return msg.reasoning;
+    }
+  }
+  if (typeof first.text === "string") {
+    return first.text;
+  }
+  return null;
+}
+
 function configKeyHints(slot: AiModelSlot): string[] {
   return [`base_url=${slot.base_url.length > 0 ? "(已配)" : "(空)"}`, `model=${slot.model}`];
 }
@@ -68,7 +164,7 @@ function throwEndpointError(
         message: detailMessage,
       },
     ],
-    remediation: `请检查 .env 中 ${configKeyHints(slot).join("、")} 等模型配置后重试。`,
+    remediation: `请检查「设置 → 模型」中的接口地址、模型名称与 API Key 配置（${configKeyHints(slot).join("、")}）后重试。`,
   });
 }
 
@@ -80,7 +176,7 @@ export async function callChatCompletion(options: LlmCallOptions): Promise<LlmCa
 
   let httpStatus = 0;
   try {
-    const response = await fetch(`${slot.base_url.replace(/\/+$/, "")}/chat/completions`, {
+    const response = await fetch(buildCompletionsEndpoint(slot.base_url), {
       method: "POST",
       redirect: "error", // 防 SSRF：端点重定向一律拒绝，绝不跟随
       signal: AbortSignal.timeout(timeoutMs),
@@ -97,16 +193,23 @@ export async function callChatCompletion(options: LlmCallOptions): Promise<LlmCa
     httpStatus = response.status;
 
     const rawText = await response.text();
-    // 响应全文经日志出口（redact 兜底脱敏；本机排障可见端点回包形态）
     logger.debug({ provider, task: slot.task, status: httpStatus, body: rawText }, "LLM 响应");
 
     if (httpStatus < 200 || httpStatus >= 300) {
+      let errDetail = `HTTP ${httpStatus}`;
+      try {
+        const errPayload = JSON.parse(rawText) as ChatCompletionPayload;
+        const embedded = extractEmbeddedError(errPayload);
+        if (embedded) errDetail = `HTTP ${httpStatus}：${embedded}`;
+      } catch {
+        // 非 JSON 错误体保持状态码摘要
+      }
       throwEndpointError(
         502,
         "AI_ENDPOINT_ERROR",
-        "模型服务返回了无法使用的响应，已按「绝不静默回落」原则中止本次调用。",
+        `模型服务返回异常（${errDetail}），已中止本次调用。`,
         slot,
-        `HTTP ${httpStatus}`,
+        errDetail,
       );
     }
 
@@ -117,20 +220,33 @@ export async function callChatCompletion(options: LlmCallOptions): Promise<LlmCa
       throwEndpointError(
         502,
         "AI_ENDPOINT_ERROR",
-        "模型服务响应不是合法 JSON，已中止本次调用。",
+        "模型服务响应不是合法 JSON（请确认接口地址指向 OpenAI 兼容端点，例如以 /v1 结尾）。",
         slot,
         "响应体 JSON 解析失败",
       );
     }
 
-    const content = payload.choices?.[0]?.message?.content;
-    if (typeof content !== "string") {
+    const embeddedError = extractEmbeddedError(payload);
+    if (embeddedError) {
       throwEndpointError(
         502,
         "AI_ENDPOINT_ERROR",
-        "模型服务响应缺少有效的 choices[0].message.content，已中止本次调用。",
+        `模型服务返回错误：${embeddedError}`,
         slot,
-        "响应缺少 chat.completion 内容字段",
+        embeddedError,
+      );
+    }
+
+    const content = extractChoiceContent(payload);
+    if (content === null) {
+      const topKeys =
+        payload && typeof payload === "object" ? Object.keys(payload).slice(0, 8).join(", ") : "";
+      throwEndpointError(
+        502,
+        "AI_ENDPOINT_ERROR",
+        `模型服务响应缺少有效的回复内容（返回字段：${topKeys || "空"}），请确认接口地址与模型名称支持 OpenAI Chat Completions 协议。`,
+        slot,
+        `响应缺少回复内容字段（keys: ${topKeys}）`,
       );
     }
 
@@ -158,7 +274,6 @@ export async function callChatCompletion(options: LlmCallOptions): Promise<LlmCa
       throw err;
     }
     const latencyMs = Date.now() - startedAt;
-    // 错误全文经日志出口（redact 兜底脱敏）
     logger.warn(
       { provider, task: slot.task, status: httpStatus, latency_ms: latencyMs, err },
       "LLM 调用失败",
@@ -171,7 +286,7 @@ export async function callChatCompletion(options: LlmCallOptions): Promise<LlmCa
       throwEndpointError(
         504,
         "AI_ENDPOINT_TIMEOUT",
-        "模型服务响应超时，请稍后重试或调大 CHEESES_AI_TIMEOUT_MS。",
+        "模型服务响应超时，请稍后重试或适当调大超时配置。",
         slot,
         `超过 ${timeoutMs}ms 未返回`,
       );
@@ -180,7 +295,7 @@ export async function callChatCompletion(options: LlmCallOptions): Promise<LlmCa
       throwEndpointError(
         502,
         "AI_ENDPOINT_ERROR",
-        "模型端点返回重定向，已按 SSRF 防线拒绝跟随（绝不跟随跳转）。",
+        "模型端点返回重定向，已按 SSRF 防线拒绝跟随（请填写最终直连地址）。",
         slot,
         "重定向被拒绝（redirect: error）",
       );
@@ -188,7 +303,7 @@ export async function callChatCompletion(options: LlmCallOptions): Promise<LlmCa
     throwEndpointError(
       503,
       "AI_ENDPOINT_UNREACHABLE",
-      "暂时无法连接模型服务，请确认端点已启动或网络可用后重试。",
+      "暂时无法连接模型服务，请确认接口地址与网络可用后重试。",
       slot,
       err instanceof Error ? err.message : String(err),
     );

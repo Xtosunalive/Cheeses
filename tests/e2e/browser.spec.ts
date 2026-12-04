@@ -520,13 +520,21 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
       await pendingTab.click();
       await expect(page.getByText("测试噪音词")).toHaveCount(0);
 
-      // Step 7: Delete concept page in Obsidian -> Toast explicitly reports 概念文档 (not 普通文档)
+      // Step 7 (ADR-058 / P0-1): Delete concept page in Obsidian -> watcher auto-evicts concept
+      // within 2s without manual calibrate; certified tab no longer renders the deleted concept.
       fs.unlinkSync(path.join(stack.vault.dir, "concepts/死信队列.md"));
-      await clickCapsuleCalibrate(page);
-      const conceptDelToast = appToast(page);
-      await expect(conceptDelToast).toBeVisible();
-      await expect(conceptDelToast).toContainText(/概念文档/);
-      await expect(conceptDelToast).not.toContainText("普通文档");
+      await expect
+        .poll(
+          async () => {
+            const res = await fetch(`${stack.apiBaseUrl}/api/concepts?status=certified`);
+            const json = (await res.json()) as { items: Array<{ name: string }> };
+            return json.items.some((item) => item.name === "死信队列");
+          },
+          { timeout: 5_000, message: "Obsidian 删除概念 md 后 watcher 必须在 5s 内自动清退" },
+        )
+        .toBe(false);
+      await page.getByTestId("concept-tab-certified").click();
+      await expect(page.getByText("死信队列")).toHaveCount(0);
 
       // Red-team UI visual/copy hygiene audit (docs/05 §7.2):
       // Zero path leakage, zero forbidden internal jargon, zero middle-dot separator

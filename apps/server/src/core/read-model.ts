@@ -188,6 +188,8 @@ export interface ReadModelStore {
 
   /** 批量删除 pending 候选并级联清理引用它们的归并组与候选关系（单事务）。 */
   removePendingsWithCascade(pendingKeys: readonly string[]): void;
+  /** 候选概念确认落盘后将 pending_relations 端点升级为正式概念 ID，并清理关联归并组。 */
+  promotePendingEndpoint?(pendingKey: string, conceptId: string, conceptName: string): void;
   insertSynonymCluster(cluster: SynonymCluster): void;
   listSynonymClusters(): SynonymCluster[];
   deleteSynonymCluster(clusterId: string): boolean;

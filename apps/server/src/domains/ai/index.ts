@@ -6,6 +6,8 @@ import {
   DEFAULT_AI_PREFERENCES,
   type TestAiModelRequest,
   type TestAiModelResponse,
+  type UpdateAiModelsRequest,
+  type UpdateAiModelsResponse,
 } from "@cheeses/shared";
 import { isBlacklistedRelPath } from "../../core/ignore-paths.js";
 import type { LocalSecurityManager } from "../../core/local-security.js";
@@ -14,11 +16,14 @@ import { callChatCompletion } from "./llm-client.js";
 import {
   aiProviderDisplay,
   describeSlotConfigGap,
-  resolveAiModelSlotFromTask,
-  resolveAiModelSlots,
+  isLoopbackBaseUrl,
+  resolveAiModelSlotsWithStorage,
   resolveAiTimeoutMs,
+  resolveEffectiveModelConfig,
+  toAiModelsConfigView,
 } from "./model-config.js";
 import { PiiGuard } from "./pii-guard.js";
+import { DISCOVERY_SYSTEM_PROMPT, WIKI_SYSTEM_PROMPT } from "./prompt-fence.js";
 
 /**
  * AI 引擎域门面（M8：模型槽位状态 + 连通实测；ADR-051 / 契约 07 §2.2）：
@@ -43,7 +48,9 @@ export class AiService {
   }
 
   getStatus(): AiStatusResponse {
-    const models = resolveAiModelSlots(); // 每次现读 env（隔离 E2E 靠进程 env 注入）
+    const storedModels = this.security.getAiModelsConfig();
+    const models = resolveAiModelSlotsWithStorage(storedModels);
+    const ai_models_config = toAiModelsConfigView(storedModels);
     const lastRun = this.store.getLatestAiRun();
     const last_run: AiLastRunSummary | null = lastRun
       ? {
@@ -54,37 +61,60 @@ export class AiService {
         }
       : null;
 
-    // 待处理变更授权文档数：drifted × 已授权（ai_accessible_all=1），拉黑冻结期不计
+    // ADR-058：待扫描已授权笔记数严格对齐 DiscoveryPipeline 的 (document_id, content_hash) 增量水位口径
     const ignorePaths = this.store.getOntology().ignore_paths;
-    const pendingDeltaDocsCount = this.store
+    const latestCompleted = this.store.getLatestCompletedRun("discovery");
+    const processedHashes = latestCompleted?.doc_hashes ?? {};
+    const authorizedDocs = this.store
       .listDocuments()
       .filter(
         (runtimeDoc) =>
-          runtimeDoc.document.status === "drifted" &&
           runtimeDoc.ai_accessible_all === 1 &&
           !runtimeDoc.document.excluded_by_blacklist &&
           !isBlacklistedRelPath(runtimeDoc.document.relative_path, ignorePaths),
-      ).length;
+      );
+    const pendingDeltaDocsCount = authorizedDocs.filter(
+      (runtimeDoc) => processedHashes[runtimeDoc.document.id] !== runtimeDoc.document.content_hash,
+    ).length;
 
     const aiPreferences: AiPreferences =
       this.store.getOntology().ai_preferences ?? DEFAULT_AI_PREFERENCES;
     return {
       models,
+      ai_models_config,
       last_run,
       pending_delta_docs_count: pendingDeltaDocsCount,
+      authorized_docs_count: authorizedDocs.length,
       ai_preferences: aiPreferences,
+      builtin_prompts: {
+        discovery: DISCOVERY_SYSTEM_PROMPT,
+        wiki: WIKI_SYSTEM_PROMPT,
+      },
+    };
+  }
+
+  /** `PATCH /api/settings/ai-models`（ADR-058）：原子保存页面模型配置至 0600 local-security.json。 */
+  updateAiModels(input: UpdateAiModelsRequest): UpdateAiModelsResponse {
+    const stored = this.security.updateAiModels(input);
+    return {
+      models: resolveAiModelSlotsWithStorage(stored),
+      ai_models_config: toAiModelsConfigView(stored),
     };
   }
 
   /** `POST /api/ai/models/test`：单任务连通实测（0 明文密钥；失败在契约形态内报错）。 */
   async testModel(input: TestAiModelRequest): Promise<TestAiModelResponse> {
-    const slot = resolveAiModelSlotFromTask(input.task);
+    const { slot, apiKey } = resolveEffectiveModelConfig(
+      input.task,
+      this.security.getAiModelsConfig(),
+    );
     const startedAt = Date.now();
     const provider = aiProviderDisplay(slot.base_url);
     const latency = () => Math.max(0, Date.now() - startedAt);
 
-    // 未配置/配置不完整：200 { ok:false } 明确报出缺失键位，绝不静默回落其他槽位
-    if (!slot.enabled || !slot.api_key_configured) {
+    // 未配置/配置不完整：200 { ok:false } 明确报出缺失项（本机回环地址允许无密钥）
+    const requiresKey = !isLoopbackBaseUrl(slot.base_url);
+    if (!slot.enabled || (requiresKey && !slot.api_key_configured)) {
       const missing = describeSlotConfigGap(slot);
       const error = `模型任务「${input.task}」未配置：缺少 ${missing.join("、")}（单任务留空即关闭该任务）。`;
       this.appendTestAudit({
@@ -98,7 +128,6 @@ export class AiService {
       return { ok: false, provider, model: slot.model, latency_ms: latency(), error };
     }
 
-    const apiKey = process.env[slot.api_key_var] ?? "";
     try {
       const result = await callChatCompletion({
         slot,

@@ -4,6 +4,8 @@ import path from "node:path";
 import {
   AUDIT_RETENTION_MAX_DAYS,
   AUDIT_RETENTION_MIN_DAYS,
+  type AiModelEntryPatch,
+  type AiTask,
   CheesesError,
   type LocalSecurityFile,
   LocalSecurityFileSchema,
@@ -13,6 +15,9 @@ import {
   type PiiCustomItem,
   type PiiMatchType,
   type PiiMode,
+  type StoredAiModelEntry,
+  type StoredAiModelsConfig,
+  type UpdateAiModelsRequest,
   createDefaultLocalSecurityFile,
   maskBearerToken,
 } from "@cheeses/shared";
@@ -153,6 +158,52 @@ export class LocalSecurityManager {
 
   getAuditRetentionDays(): number {
     return this.load().audit_retention_days;
+  }
+
+  /** 读取页面配置的 AI 模型（0600 私有区；缺省返回空配置，兼容 .env）。 */
+  getAiModelsConfig(): StoredAiModelsConfig {
+    return this.load().ai_models ?? { overrides: {} };
+  }
+
+  /** ADR-058：原子更新页面级 AI 模型配置（统一默认模型 + 可选按任务覆盖，0600 落盘）。 */
+  updateAiModels(patch: UpdateAiModelsRequest): StoredAiModelsConfig {
+    const current = this.load();
+    const prev = current.ai_models ?? { overrides: {} };
+    const nextDefault =
+      patch.default_model !== undefined
+        ? mergeStoredAiModelEntry(prev.default_model, patch.default_model, "default_model")
+        : prev.default_model;
+    const nextOverrides: Partial<Record<AiTask, StoredAiModelEntry>> = { ...prev.overrides };
+    if (patch.overrides) {
+      for (const task of ["discovery", "clustering", "wiki"] as const) {
+        if (!(task in patch.overrides)) continue;
+        const entryPatch = patch.overrides[task];
+        if (entryPatch === null) {
+          delete nextOverrides[task];
+        } else if (entryPatch !== undefined) {
+          const merged = mergeStoredAiModelEntry(
+            prev.overrides[task],
+            entryPatch,
+            `overrides.${task}`,
+          );
+          if (
+            merged.base_url.length === 0 &&
+            merged.model.length === 0 &&
+            merged.api_key.length === 0
+          ) {
+            delete nextOverrides[task];
+          } else {
+            nextOverrides[task] = merged;
+          }
+        }
+      }
+    }
+    const nextAiModels: StoredAiModelsConfig = {
+      ...(nextDefault ? { default_model: nextDefault } : {}),
+      overrides: nextOverrides,
+    };
+    this.persist({ ...current, ai_models: nextAiModels });
+    return nextAiModels;
   }
 
   maskToken(): string {
@@ -306,6 +357,33 @@ export class LocalSecurityManager {
     this.cache = next;
     return next;
   }
+}
+
+function mergeStoredAiModelEntry(
+  prev: StoredAiModelEntry | undefined,
+  patch: AiModelEntryPatch,
+  fieldPrefix: string,
+): StoredAiModelEntry {
+  const baseUrl = (patch.base_url ?? prev?.base_url ?? "").trim();
+  if (baseUrl.length > 0) {
+    let parsed: URL | null = null;
+    try {
+      parsed = new URL(baseUrl);
+    } catch {
+      parsed = null;
+    }
+    if (!parsed || (parsed.protocol !== "http:" && parsed.protocol !== "https:")) {
+      throw new CheesesError(422, "VALIDATION_ERROR", "模型接口地址必须是合法的 http(s) URL。", {
+        details: [{ field: `${fieldPrefix}.base_url`, message: "仅允许合法 http/https URL" }],
+        remediation:
+          "请填写完整地址，例如 https://api.openai.com/v1 或 http://127.0.0.1:11434/v1。",
+      });
+    }
+  }
+  const model = (patch.model ?? prev?.model ?? "").trim();
+  const nextKey = patch.api_key?.trim() ?? "";
+  const apiKey = patch.clear_api_key ? "" : nextKey.length > 0 ? nextKey : (prev?.api_key ?? "");
+  return { base_url: baseUrl, model, api_key: apiKey };
 }
 
 function generateBearerToken(): string {

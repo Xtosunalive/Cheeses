@@ -324,6 +324,7 @@ export class SqliteIndexEngine {
   listAllPendingRows = this.proposals.listAllPendingRows;
   insertPendingWithClusterCleanup = this.proposals.insertPendingWithClusterCleanup;
   removePendingsWithCascade = this.proposals.removePendingsWithCascade;
+  promotePendingEndpoint = this.proposals.promotePendingEndpoint;
   /** P2 归并采纳原子化（单事务），store 层 / command-proposals 经此调用。 */
   applyClusterMergePending = this.proposals.applyClusterMergePending;
   insertSynonymCluster = this.proposals.insertSynonymCluster;

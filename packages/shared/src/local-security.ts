@@ -47,6 +47,26 @@ export const PiiConfigSchema = z.strictObject({
 });
 export type PiiConfig = z.infer<typeof PiiConfigSchema>;
 
+export const StoredAiModelEntrySchema = z.strictObject({
+  base_url: z.string(),
+  model: z.string(),
+  api_key: z.string(),
+});
+export type StoredAiModelEntry = z.infer<typeof StoredAiModelEntrySchema>;
+
+export const StoredAiModelsConfigSchema = z.strictObject({
+  default_model: StoredAiModelEntrySchema.optional(),
+  overrides: z
+    .strictObject({
+      discovery: StoredAiModelEntrySchema.optional(),
+      clustering: StoredAiModelEntrySchema.optional(),
+      wiki: StoredAiModelEntrySchema.optional(),
+    })
+    .optional()
+    .default({}),
+});
+export type StoredAiModelsConfig = z.infer<typeof StoredAiModelsConfigSchema>;
+
 export const LocalSecurityFileSchema = z.strictObject({
   schema_version: z.literal(LOCAL_SECURITY_SCHEMA_VERSION),
   mcp_bearer_token: z
@@ -58,6 +78,8 @@ export const LocalSecurityFileSchema = z.strictObject({
     .int()
     .min(AUDIT_RETENTION_MIN_DAYS)
     .max(AUDIT_RETENTION_MAX_DAYS),
+  /** ADR-058：页面级 AI 模型配置（统一默认模型 + 可选按任务覆盖，0600 私有存储、永不入 Git）。 */
+  ai_models: StoredAiModelsConfigSchema.optional(),
 });
 
 export type LocalSecurityFile = z.infer<typeof LocalSecurityFileSchema>;

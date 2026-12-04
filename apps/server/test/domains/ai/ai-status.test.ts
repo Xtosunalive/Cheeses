@@ -61,7 +61,7 @@ describe("AiService.getStatus（M8 诚实态）", () => {
     }
   });
 
-  it("pending_delta_docs_count 仅计 drifted × ai_accessible_all=1（域授权投影联动）", async () => {
+  it("pending_delta_docs_count 按 (document_id, content_hash) 增量水位统计已授权待扫描笔记（ADR-058）", async () => {
     const vault = createTempVault("cheeses-ai-delta-");
     const store = new SqliteFtsReadModelStore(vault.realDir);
     const security = new LocalSecurityManager(vault.realDir);
@@ -80,6 +80,10 @@ describe("AiService.getStatus（M8 诚实态）", () => {
         store,
       });
       await services.system.initializeOnBoot();
+      // 未授权域前待扫描与已授权笔记数均为 0
+      expect(ai.getStatus().pending_delta_docs_count).toBe(0);
+      expect(ai.getStatus().authorized_docs_count).toBe(0);
+
       await services.domains.createDomain(
         CreateDomainRequestSchema.parse({
           name: "工程域",
@@ -89,12 +93,32 @@ describe("AiService.getStatus（M8 诚实态）", () => {
         { role: "local_owner", actorId: "local-owner" },
       );
       await services.documents.runSyncedScan("manual_calibrate");
-      expect(ai.getStatus().pending_delta_docs_count).toBe(0); // synced 不计
+      // 刚授权且尚未跑过发现：待扫描数应诚实为 1（与 DiscoveryPipeline 增量水位对齐）
+      expect(ai.getStatus().authorized_docs_count).toBe(1);
+      expect(ai.getStatus().pending_delta_docs_count).toBe(1);
 
-      // 改盘制造漂移 → 校准后 drifted × 授权 → 计 1
+      const doc = services.store.getDocumentByRelPath(noteRel)!;
+      services.store.insertAiRun({
+        run_id: "run-completed-1",
+        idempotency_key: "k1",
+        task_type: "discovery",
+        status: "completed",
+        scope_doc_ids: [doc.document.id],
+        doc_hashes: { [doc.document.id]: doc.document.content_hash },
+        pii_redacted_count: 0,
+        pii_skipped_count: 0,
+        filtered_hallucination_count: 0,
+        error_message: null,
+        started_at: new Date().toISOString(),
+        finished_at: new Date().toISOString(),
+      });
+      // 完成扫描并记水位后待扫描归 0
+      expect(ai.getStatus().pending_delta_docs_count).toBe(0);
+
+      // 改盘变更内容哈希 → 待扫描数重新回到 1
       fs.writeFileSync(
         notePath,
-        "---\ntags:\n  - 架构\n---\n\n# 笔记\n\n正文二（漂移）。\n",
+        "---\ntags:\n  - 架构\n---\n\n# 笔记\n\n正文二（已改动）。\n",
         "utf8",
       );
       await services.documents.runSyncedScan("manual_calibrate");

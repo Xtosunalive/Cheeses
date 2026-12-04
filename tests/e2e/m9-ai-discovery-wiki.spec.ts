@@ -294,22 +294,8 @@ test.describe("cheeses v1.0 M9 浏览器级 E2E（剧本 11 + 12：AI 发现全�
         .click();
       await confirmPendingViaUi(page, "用于令牌签名的密钥材料。", "签名密钥的核心要点");
 
-      // ⑥ 改盘 + 校准后复跑发现（UI「AI 发现」按单篇 scope 无 force，须变更内容越过
-      // 增量水位）：双端均已确认 → 产出挂在概念详情待审区的候选关系
-      fs.appendFileSync(path.join(vaultDir, "notes/jwt.md"), "补充行：轮换策略详见团队手册。\n");
-      await fetchIsolatedJson(stack, "/api/library/scan", (raw) => raw, {
-        method: "POST",
-        body: {},
-      });
-      await navigateToView(page, "文档库");
-      await page.locator('[data-testid="document-row"][data-doc-path="notes/jwt.md"]').click();
-      const rerunResponse = page.waitForResponse(
-        (res) => res.url().includes("/api/ai/discovery/run") && res.request().method() === "POST",
-      );
-      await page.getByTestId("action-ai-discover").click();
-      const rerunJson = (await (await rerunResponse).json()) as { processed_docs?: number };
-      expect(rerunJson.processed_docs).toBe(1);
-
+      // ⑥ 剧本 11③ 原生闭环（P0-5）：双端确认落盘后候选关系端点自动升级，无需重跑 AI 发现，
+      // 直接进 JWT 详情页即可看到挂于待审区的候选关系（切图谱确认前 0 边）
       await page.goto(`${stack.webBaseUrl}#/concepts/${jwtConceptId}`, {
         waitUntil: "networkidle",
       });

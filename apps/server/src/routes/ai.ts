@@ -2,6 +2,7 @@ import {
   API_PATHS,
   DiscoveryRunRequestSchema,
   TestAiModelRequestSchema,
+  UpdateAiModelsRequestSchema,
   WikiDraftRequestSchema,
 } from "@cheeses/shared";
 import { Hono } from "hono";
@@ -27,6 +28,12 @@ export function createAiRoutes(ai: AiService, discovery: DiscoveryPipeline, wiki
     .post(API_PATHS.AI_MODELS_TEST, async (c) => {
       const body = await parseJsonBody(c, TestAiModelRequestSchema);
       const result = await ai.testModel(body);
+      return c.json(result, 200);
+    })
+    .patch(API_PATHS.SETTINGS_AI_MODELS, async (c) => {
+      requireLocalOwner(c.get("auth"));
+      const body = await parseJsonBody(c, UpdateAiModelsRequestSchema);
+      const result = ai.updateAiModels(body);
       return c.json(result, 200);
     })
     .post(API_PATHS.AI_DISCOVERY_RUN, async (c) => {

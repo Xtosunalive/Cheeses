@@ -32,27 +32,6 @@ function parseJsonArray(raw: unknown): string[] {
   }
 }
 
-function parseJsonObject(raw: unknown): Record<string, string | number | boolean> {
-  if (typeof raw !== "string" || raw.length === 0) {
-    return {};
-  }
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-      return {};
-    }
-    const out: Record<string, string | number | boolean> = {};
-    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
-      if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-        out[key] = value;
-      }
-    }
-    return out;
-  } catch {
-    return {};
-  }
-}
-
 function parseJsonObjectAny(raw: unknown): Record<string, unknown> {
   if (typeof raw !== "string" || raw.length === 0) {
     return {};
@@ -254,7 +233,7 @@ export function listPendingRelationsOp(db: Database.Database) {
       target_name: row.target_name,
       relation_type: row.relation_type,
       rationale: row.rationale,
-      evidence: parseJsonArray(row.evidence_json),
+      evidence: parseJsonArrayAny(row.evidence_json),
       created_at: row.created_at,
     });
     if (parsed.success) {
@@ -282,7 +261,7 @@ export function getPendingRelationOp(db: Database.Database, pendingRelId: string
       target_name: row.target_name,
       relation_type: row.relation_type,
       rationale: row.rationale,
-      evidence: parseJsonArray(row.evidence_json),
+      evidence: parseJsonArrayAny(row.evidence_json),
       created_at: row.created_at,
     });
     if (parsed.success) {
@@ -305,6 +284,32 @@ export function deletePendingRelationsTouchingRefOp(db: Database.Database, ref: 
     .prepare("DELETE FROM pending_relations WHERE source_ref = ? OR target_ref = ?")
     .run(ref, ref);
   return Number(result.changes);
+}
+
+/**
+ * 候选概念确认落盘为正式概念时（剧本 11③ / ADR-058），将 pending_relations 中指向该
+ * pending_key 的端点升级为 (concept, conceptId, conceptName)，并清理可能产生的自指行。
+ */
+export function promotePendingRelationEndpointOp(
+  db: Database.Database,
+  pendingKey: string,
+  conceptId: string,
+  conceptName: string,
+): number {
+  const r1 = db
+    .prepare(
+      "UPDATE pending_relations SET source_ref_kind = 'concept', source_ref = ?, source_name = ? WHERE source_ref_kind = 'pending' AND source_ref = ?",
+    )
+    .run(conceptId, conceptName, pendingKey);
+  const r2 = db
+    .prepare(
+      "UPDATE pending_relations SET target_ref_kind = 'concept', target_ref = ?, target_name = ? WHERE target_ref_kind = 'pending' AND target_ref = ?",
+    )
+    .run(conceptId, conceptName, pendingKey);
+  db.prepare(
+    "DELETE FROM pending_relations WHERE source_ref_kind = 'concept' AND target_ref_kind = 'concept' AND source_ref = target_ref",
+  ).run();
+  return Number(r1.changes) + Number(r2.changes);
 }
 
 // --- wiki_drafts（LLM Wiki 概念页正文预览草稿，含 CAS 双指纹） ---

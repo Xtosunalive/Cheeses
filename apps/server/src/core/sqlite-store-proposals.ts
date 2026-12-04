@@ -32,6 +32,11 @@ export abstract class SqliteProposalStoreBase {
     }
   }
 
+  /** 候选概念确认落盘后将 pending_relations 中指向它的端点升级为正式概念 ID，并清理关联归并组。 */
+  promotePendingEndpoint(pendingKey: string, conceptId: string, conceptName: string): void {
+    this.engine.promotePendingEndpoint(pendingKey, conceptId, conceptName);
+  }
+
   /**
    * P2（评审项）归并采纳原子化：DB 侧单事务完成「成员级联清理 → 涉及归并组清理 →
    * 合并主词回写 → 本集群删除」，随后同步内存镜像（终态与三步路径一致，仅收紧事务

@@ -396,6 +396,103 @@ describe("M9 回归锁：扫描绝不丢失 llm_discovery 候选（内存镜像�
     expect(services.store.getPendingConcept("jwt")?.draft_aliases).toEqual(["json web token"]);
     expect(list.clusters ?? []).toHaveLength(0);
   });
+
+  it("P0-4/P0-5：候选关系保留完整 evidence[]，且确认 pending 概念后自动升级端点无需重跑发现", async () => {
+    const { app, services } = await seedWorld();
+    const doc = services.store.listDocuments()[0]!;
+    const ev = {
+      document_id: doc.document.id,
+      relative_path: doc.document.relative_path,
+      content_hash: doc.document.content_hash,
+      locator: "L6",
+      excerpt: "JWT 依赖签名密钥。",
+    };
+    services.store.upsertPendingConcept({
+      pending_key: "jwt",
+      origin: "llm_discovery",
+      run_id: "run-p05",
+      name: "JWT",
+      certification: "pending",
+      draft_summary: "无状态令牌。",
+      evidence: [ev],
+    });
+    services.store.upsertPendingConcept({
+      pending_key: "签名密钥",
+      origin: "llm_discovery",
+      run_id: "run-p05",
+      name: "签名密钥",
+      certification: "pending",
+      draft_summary: "用于防篡改签名。",
+      evidence: [ev],
+    });
+    services.store.insertPendingRelation({
+      pending_rel_id: "rel-p05",
+      run_id: "run-p05",
+      source_ref_kind: "pending",
+      source_ref: "jwt",
+      source_name: "JWT",
+      target_ref_kind: "pending",
+      target_ref: "签名密钥",
+      target_name: "签名密钥",
+      relation_type: "DEPENDS_ON",
+      rationale: "JWT 依赖签名密钥防篡改。",
+      evidence: [ev],
+      created_at: new Date().toISOString(),
+    });
+
+    // P0-4：回读必须完整保留 evidence[]
+    const readBack = services.store.getPendingRelation("rel-p05");
+    expect(readBack?.evidence).toHaveLength(1);
+    expect(readBack?.evidence[0]?.locator).toBe("L6");
+
+    // 确认双端 pending 概念（无需重跑发现）
+    const c1Res = await app.request("/api/concepts/confirm", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        pending_key: "jwt",
+        name: "JWT",
+        summary: "无状态令牌。",
+        key_points: ["三段 Base64 组成"],
+      }),
+    });
+    expect(c1Res.status).toBe(200);
+    const c1 = (await c1Res.json()) as { concept: { id: string } };
+
+    const c2Res = await app.request("/api/concepts/confirm", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        pending_key: "签名密钥",
+        name: "签名密钥",
+        summary: "用于防篡改签名。",
+        key_points: ["须定期轮换"],
+      }),
+    });
+    expect(c2Res.status).toBe(200);
+
+    // P0-5：不重跑发现，直接在 JWT 详情即可看到已升级的候选关系，且确认后 relations.yaml 含完整 evidence[]
+    const detailRes = await app.request(`/api/concepts/${c1.concept.id}`);
+    expect(detailRes.status).toBe(200);
+    const detail = (await detailRes.json()) as {
+      pending_relations: Array<{ pending_rel_id: string; evidence: Array<{ locator: string }> }>;
+    };
+    expect(detail.pending_relations).toHaveLength(1);
+    expect(detail.pending_relations[0]?.pending_rel_id).toBe("rel-p05");
+    expect(detail.pending_relations[0]?.evidence).toHaveLength(1);
+
+    const confirmRel = await app.request("/api/relations/pending/rel-p05/confirm", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    expect(confirmRel.status).toBe(200);
+    const relJson = (await confirmRel.json()) as {
+      relation: { evidence: Array<{ locator: string; excerpt: string }> };
+    };
+    expect(relJson.relation.evidence).toHaveLength(1);
+    expect(relJson.relation.evidence[0]?.excerpt).toBe("JWT 依赖签名密钥。");
+  });
 });
 
 function normalizeKey(name: string): string {

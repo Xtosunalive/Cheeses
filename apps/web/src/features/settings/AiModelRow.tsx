@@ -1,25 +1,59 @@
-import { apiClient } from "@/lib/api-client";
+import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
-import { AI_MODEL_ENV_KEYS, type AiModelSlot, type AiTask } from "@cheeses/shared";
+import { toast } from "@/lib/toast";
+import {
+  AI_MODEL_ENV_KEYS,
+  type AiModelEntryView,
+  type AiModelSlot,
+  type AiTask,
+  type UpdateAiModelsRequest,
+} from "@cheeses/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Button, Tag, Typography, theme } from "antd";
+import { Button, Input, Tag, Typography, theme } from "antd";
 import { useState } from "react";
 
 const TASK_LABELS: Record<AiTask, string> = {
-  discovery: "语义发现",
+  discovery: "概念提炼",
   clustering: "同义归并",
   wiki: "综述起草",
 };
 
+const SOURCE_LABELS: Record<NonNullable<AiModelSlot["source"]>, string> = {
+  ui_override: "已指定模型",
+  ui_default: "统一模型",
+  env: "环境变量",
+  none: "未配置",
+};
+
+export interface AiModelRowProps {
+  slot: AiModelSlot;
+  overrideEntry?: AiModelEntryView;
+}
+
 /**
- * 单任务模型行（契约 07 §1.2 卡 1）：端点主机 + 模型名 + `.env` 脱敏密钥状态 +
- * 「测试连通」（成功就近反馈延迟；失败展示后端错误与出错键位，绝不静默回落）。
+ * 单任务模型行（ADR-058）：
+ * - 展示生效来源、端点/模型名与脱敏密钥态（0 明文密钥）；
+ * - 支持就地展开「单独覆盖」为该任务独立配置模型，或一键恢复跟随统一模型；
+ * - 原地「测试连通」即时返回延迟或清晰错误（纯 .env 模式绝不静默回落）。
  */
-export function AiModelRow({ slot }: { slot: AiModelSlot }) {
+export function AiModelRow({ slot, overrideEntry }: AiModelRowProps) {
   const queryClient = useQueryClient();
   const { token } = theme.useToken();
   const [rowError, setRowError] = useState<string | null>(null);
   const [rowOk, setRowOk] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [baseUrl, setBaseUrl] = useState(overrideEntry?.base_url ?? "");
+  const [model, setModel] = useState(overrideEntry?.model ?? "");
+  const [apiKey, setApiKey] = useState("");
+
+  const hasOverride = slot.source === "ui_override" || Boolean(overrideEntry);
+
+  const openEditor = () => {
+    setBaseUrl(overrideEntry?.base_url ?? (slot.source === "ui_override" ? slot.base_url : ""));
+    setModel(overrideEntry?.model ?? (slot.source === "ui_override" ? slot.model : ""));
+    setApiKey("");
+    setEditing(true);
+  };
 
   const testMutation = useMutation({
     mutationFn: () => apiClient.testAiModel({ task: slot.task }),
@@ -35,7 +69,6 @@ export function AiModelRow({ slot }: { slot: AiModelSlot }) {
     },
     onError: (err) => {
       setRowOk(null);
-      // 失败展示后端错误与出错键位，绝不静默
       setRowError(
         err instanceof Error
           ? `${err.message}（涉及键位：${Object.values(AI_MODEL_ENV_KEYS[slot.task]).join(" / ")}）`
@@ -44,29 +77,66 @@ export function AiModelRow({ slot }: { slot: AiModelSlot }) {
     },
   });
 
-  // 任务关闭时正文已表达「未配置（已关闭 / 不回落其他任务模型）」，密钥状态不再重复同一信息
+  const saveOverrideMutation = useMutation({
+    mutationFn: (payload: UpdateAiModelsRequest) => apiClient.updateAiModels(payload),
+    onSuccess: async (res) => {
+      toast.success("已保存模型配置");
+      setEditing(false);
+      setApiKey("");
+      setRowError(null);
+      setRowOk(null);
+      queryClient.setQueryData(queryKeys.aiStatus, (prev: unknown) =>
+        prev && typeof prev === "object"
+          ? {
+              ...(prev as Record<string, unknown>),
+              models: res.models,
+              ai_models_config: res.ai_models_config,
+            }
+          : prev,
+      );
+      await queryClient.invalidateQueries({ queryKey: queryKeys.aiStatus });
+    },
+    onError: (err) => {
+      toast.error(err instanceof ApiClientError ? err.message : "保存失败，请检查配置格式。");
+    },
+  });
+
   const keyStatus = !slot.enabled
     ? ""
     : slot.api_key_configured
-      ? `密钥已配（\${${slot.api_key_var}}）`
-      : "密钥未配置";
+      ? slot.api_key_var
+        ? `密钥已配（\${${slot.api_key_var}}）`
+        : slot.api_key_masked
+          ? `密钥已配（${slot.api_key_masked}）`
+          : "密钥已配"
+      : "未填密钥（仅本机模型免密钥）";
+
+  const sourceTag = slot.source ? SOURCE_LABELS[slot.source] : slot.enabled ? "已配置" : "未配置";
 
   return (
     <div
-      className="space-y-1.5 rounded-[6px] px-3 py-2"
+      className="space-y-2 rounded-[6px] px-3 py-2.5"
       style={{ background: token.colorFillQuaternary }}
       data-testid={`ai-model-row-${slot.task}`}
       data-task-enabled={slot.enabled ? "true" : "false"}
     >
       <div className="flex min-w-0 items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Tag color="default" style={{ marginInlineEnd: 0 }}>
-            {TASK_LABELS[slot.task]}
+          <Typography.Text strong>{TASK_LABELS[slot.task]}</Typography.Text>
+          <Tag
+            color={slot.enabled ? "processing" : "default"}
+            style={{ marginInlineEnd: 0 }}
+            data-testid={`ai-model-source-${slot.task}`}
+          >
+            {sourceTag}
           </Tag>
-          <Typography.Text className="min-w-0 truncate">
+          <Typography.Text
+            className="min-w-0 truncate"
+            type={slot.enabled ? undefined : "secondary"}
+          >
             {slot.enabled
               ? `${slot.base_url}｜${slot.model}`
-              : "未配置（已关闭 / 不回落其他任务模型）"}
+              : "未配置（请先在上方填写统一默认模型，或点右侧指定模型）"}
           </Typography.Text>
           {keyStatus ? (
             <Typography.Text type={slot.api_key_configured ? "secondary" : "warning"}>
@@ -74,16 +144,102 @@ export function AiModelRow({ slot }: { slot: AiModelSlot }) {
             </Typography.Text>
           ) : null}
         </div>
-        <Button
-          size="small"
-          className="shrink-0"
-          loading={testMutation.isPending}
-          onClick={() => testMutation.mutate()}
-          data-testid={`btn-test-model-${slot.task}`}
-        >
-          测试连通
-        </Button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Button
+            size="small"
+            onClick={() => (editing ? setEditing(false) : openEditor())}
+            data-testid={`btn-override-model-${slot.task}`}
+          >
+            {editing ? "收起" : hasOverride ? "修改模型" : "指定模型"}
+          </Button>
+          <Button
+            size="small"
+            loading={testMutation.isPending}
+            onClick={() => testMutation.mutate()}
+            data-testid={`btn-test-model-${slot.task}`}
+          >
+            测试连通
+          </Button>
+        </div>
       </div>
+
+      {editing ? (
+        <div
+          className="space-y-2 rounded-[6px] p-3"
+          style={{
+            background: token.colorBgContainer,
+            border: `1px solid ${token.colorBorderSecondary}`,
+          }}
+          data-testid={`ai-model-override-form-${slot.task}`}
+        >
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <Input
+              size="small"
+              value={baseUrl}
+              onChange={(e) => setBaseUrl(e.target.value)}
+              placeholder="接口地址，如 https://api.openai.com/v1"
+              aria-label={`${TASK_LABELS[slot.task]}接口地址`}
+              data-testid={`override-base-url-${slot.task}`}
+            />
+            <Input
+              size="small"
+              value={model}
+              onChange={(e) => setModel(e.target.value)}
+              placeholder="模型名称，如 gpt-4o-mini"
+              aria-label={`${TASK_LABELS[slot.task]}模型名称`}
+              data-testid={`override-model-${slot.task}`}
+            />
+          </div>
+          <Input.Password
+            size="small"
+            value={apiKey}
+            onChange={(e) => setApiKey(e.target.value)}
+            placeholder={
+              overrideEntry?.api_key_configured
+                ? `已保存（${overrideEntry.api_key_masked}），留空保持不变`
+                : "API Key（本机 Ollama 等无鉴权服务可留空）"
+            }
+            aria-label={`${TASK_LABELS[slot.task]} API Key`}
+            data-testid={`override-api-key-${slot.task}`}
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="small"
+              type="primary"
+              loading={saveOverrideMutation.isPending}
+              onClick={() =>
+                saveOverrideMutation.mutate({
+                  overrides: {
+                    [slot.task]: {
+                      base_url: baseUrl.trim(),
+                      model: model.trim(),
+                      ...(apiKey.trim() ? { api_key: apiKey.trim() } : {}),
+                    },
+                  },
+                })
+              }
+              data-testid={`btn-save-override-${slot.task}`}
+            >
+              保存模型
+            </Button>
+            {hasOverride ? (
+              <Button
+                size="small"
+                loading={saveOverrideMutation.isPending}
+                onClick={() =>
+                  saveOverrideMutation.mutate({
+                    overrides: { [slot.task]: null },
+                  })
+                }
+                data-testid={`btn-clear-override-${slot.task}`}
+              >
+                恢复默认
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
       {rowOk ? (
         <Typography.Text
           type="success"

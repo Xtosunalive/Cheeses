@@ -142,6 +142,12 @@ export function buildAppTheme(isDark: boolean): ThemeConfig {
         primaryShadow: "none",
         dangerShadow: "none",
       },
+      Input: {
+        // 深色模式下显式收口输入框/文本域底色，避免暗底发灰影响对比度
+        colorBgContainer: isDark ? "#141518" : "#ffffff",
+        activeBg: isDark ? "#141518" : "#ffffff",
+        hoverBg: isDark ? "#141518" : "#ffffff",
+      },
       Alert: {
         borderRadiusLG: 8,
       },

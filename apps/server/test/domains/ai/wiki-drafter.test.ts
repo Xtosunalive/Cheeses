@@ -95,7 +95,13 @@ async function seedAuthorizedConcept() {
     properties: {},
     domain_ids: [domain.domain.id],
   });
-  return { services, conceptId: created.concept.id, notePath: created.concept.note_path, vaultDir };
+  return {
+    services,
+    domainId: domain.domain.id,
+    conceptId: created.concept.id,
+    notePath: created.concept.note_path,
+    vaultDir,
+  };
 }
 
 function buildDrafter(services: ReturnType<typeof createApp>["services"], caller: WikiLlmCaller) {
@@ -295,5 +301,104 @@ describe("WikiDrafter + applyWikiDraft（双指纹 CAS）", () => {
       edited_markdown: edited,
     });
     expect(applied.concept.id).toBe(conceptId);
+  });
+
+  it("P0-2/P0-6：概念要点与多条出处统一 PII 脱敏不泄露不串值，且坏 JSON 回喂按 draft_markdown 重试恢复", async () => {
+    const { services, domainId } = await seedAuthorizedConcept();
+    setEnv("CHEESES_AI_WIKI_BASE_URL", "https://cloud.example.com/v1");
+    setEnv("CHEESES_AI_WIKI_MODEL", "mock-wiki");
+    setEnv("CHEESES_AI_WIKI_API_KEY_VAR", "CHEESES_TEST_WIKI_KEY");
+    setEnv("CHEESES_TEST_WIKI_KEY", "k");
+
+    const phone1 = "13800138001";
+    const phone2 = "13900139002";
+    const phoneSummary = "13700137003";
+    const created = await services.ontology.createConcept({
+      name: "隐私综述测试",
+      aliases: [],
+      tags: [],
+      properties: {},
+      domain_ids: [domainId],
+      summary: `概念简介含敏感手机号 ${phoneSummary}。`,
+      key_points: [`要点一含 ${phoneSummary}`],
+      evidence: [
+        {
+          document_id: "doc-1",
+          relative_path: "notes/a.md",
+          content_hash: "h1",
+          locator: "L1",
+          excerpt: `第一出处联系电话 ${phone1}。`,
+        },
+        {
+          document_id: "doc-2",
+          relative_path: "notes/b.md",
+          content_hash: "h2",
+          locator: "L2",
+          excerpt: `第二出处联系电话 ${phone2}。`,
+        },
+      ],
+    });
+
+    // 1. skip 模式：仅 summary/key_points/evidence 命中敏感词即整单跳过 0 出网
+    services.security.updatePiiSettings({ mode: "skip_document" });
+    let skipCalled = 0;
+    const skipDrafter = buildDrafter(services, async () => {
+      skipCalled += 1;
+      throw new Error("should not call");
+    });
+    await expect(skipDrafter.draftWiki(created.concept.id)).rejects.toMatchObject({ status: 422 });
+    expect(skipCalled).toBe(0);
+
+    // 2. redact 模式 + 首轮坏 JSON 回喂重试（必须要求 {"draft_markdown":"..."}）
+    services.security.updatePiiSettings({ mode: "redact_and_restore" });
+    const capturedMessages: Array<ReadonlyArray<{ role: string; content: string }>> = [];
+    const drafter = buildDrafter(services, async (opts) => {
+      capturedMessages.push(opts.messages);
+      const serialized = JSON.stringify(opts.messages);
+      // 0 明文出网：summary + 两条 evidence 手机号全部被替换且各自独立编号
+      expect(serialized).not.toContain(phoneSummary);
+      expect(serialized).not.toContain(phone1);
+      expect(serialized).not.toContain(phone2);
+      const tokens = serialized.match(/\[REDACTED_PHONE_\d+\]/g) ?? [];
+      const uniqueTokens = [...new Set(tokens)];
+      expect(uniqueTokens.length).toBeGreaterThanOrEqual(3);
+
+      if (capturedMessages.length === 1) {
+        return {
+          content: "not-valid-json",
+          provider: "cloud.example.com",
+          request_model: "mock-wiki",
+          response_model: "mock-wiki",
+          input_tokens: 10,
+          output_tokens: 5,
+          finish_reason: "stop",
+          latency_ms: 1,
+        };
+      }
+      // 重试消息必须明确要求 {"draft_markdown":"..."} 而非发现 Schema
+      const retryPrompt = opts.messages[opts.messages.length - 1]!.content;
+      expect(retryPrompt).toContain('{"draft_markdown":"..."}');
+      expect(retryPrompt).not.toContain('"concepts":[]');
+      return {
+        content: JSON.stringify({
+          draft_markdown: `汇总：${uniqueTokens[0]} / ${uniqueTokens[1]} / ${uniqueTokens[2]}。`,
+        }),
+        provider: "cloud.example.com",
+        request_model: "mock-wiki",
+        response_model: "mock-wiki",
+        input_tokens: 10,
+        output_tokens: 10,
+        finish_reason: "stop",
+        latency_ms: 1,
+      };
+    });
+
+    const draft = await drafter.draftWiki(created.concept.id);
+    expect(capturedMessages).toHaveLength(2);
+    // 三个不同手机号精确还原，0 残留 0 串值
+    expect(draft.draft_markdown).not.toContain("[REDACTED_PHONE");
+    expect(draft.draft_markdown).toContain(phoneSummary);
+    expect(draft.draft_markdown).toContain(phone1);
+    expect(draft.draft_markdown).toContain(phone2);
   });
 });

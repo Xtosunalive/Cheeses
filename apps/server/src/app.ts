@@ -155,9 +155,17 @@ export function createApp(options: CreateAppOptions) {
   const ontology = new OntologyService(store, command);
   const domains = new DomainService(store, command);
   // M9 两阶段发现与综述起草（ADR-052：读侧编排零真身写权；LLM 调用绝不占用 Command 串行队列）
-  const discoveryPipeline = new DiscoveryPipeline({ store, piiGuard: ai.piiGuard });
+  const discoveryPipeline = new DiscoveryPipeline({
+    store,
+    piiGuard: ai.piiGuard,
+    security: localSecurity,
+  });
   discoveryPipeline.setAuditRetentionResolver(() => localSecurity.getAuditRetentionDays());
-  const wikiDrafter = new WikiDrafter({ store, piiGuard: ai.piiGuard });
+  const wikiDrafter = new WikiDrafter({
+    store,
+    piiGuard: ai.piiGuard,
+    security: localSecurity,
+  });
   wikiDrafter.setAuditRetentionResolver(() => localSecurity.getAuditRetentionDays());
   const proposals = new ProposalService(store, command);
   const watcher = new LibraryWatcher({

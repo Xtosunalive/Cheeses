@@ -84,6 +84,11 @@ export function gateAndStoreConcept(
       }),
     ),
   );
+  const restoredProperties: Record<string, string | number | boolean> = {};
+  for (const [key, value] of Object.entries(gated.draft_properties)) {
+    restoredProperties[key] =
+      typeof value === "string" ? deps.piiGuard.restore(value, unit.restoreMap) : value;
+  }
   const pending: PendingConcept = {
     pending_key: norm,
     origin: "llm_discovery",
@@ -91,7 +96,7 @@ export function gateAndStoreConcept(
     name: restoredName,
     certification: "pending",
     draft_summary: deps.piiGuard.restore(gated.draft_summary, unit.restoreMap),
-    draft_properties: gated.draft_properties,
+    draft_properties: restoredProperties,
     suggested_domain_id: "",
     evidence: gated.evidence,
   };

@@ -39,6 +39,7 @@ import {
   listAllPendingRowsOp,
   listPendingRelationsOp,
   listSynonymClustersOp,
+  promotePendingRelationEndpointOp,
   upsertWikiDraftOp,
 } from "./sqlite-proposal-ops.js";
 
@@ -119,6 +120,14 @@ export class SqliteAiProposalEngine {
         deletePendingRelationsTouchingRefOp(this.getDb(), key);
       }
       deleteClustersTouchingPendingsOp(this.getDb(), pendingKeys);
+    });
+  };
+
+  /** 候选概念确认落盘后升级 pending_relations 端点为正式概念 ID 并清理涉及的归并组（单事务）。 */
+  promotePendingEndpoint = (pendingKey: string, conceptId: string, conceptName: string): void => {
+    this.tx(() => {
+      promotePendingRelationEndpointOp(this.getDb(), pendingKey, conceptId, conceptName);
+      deleteClustersTouchingPendingsOp(this.getDb(), [pendingKey]);
     });
   };
 

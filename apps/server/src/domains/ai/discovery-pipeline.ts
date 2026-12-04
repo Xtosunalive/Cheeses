@@ -8,9 +8,8 @@ import {
   type OntologyFile,
   normalizeTerm,
 } from "@cheeses/shared";
-import { isBlacklistedRelPath } from "../../core/ignore-paths.js";
+import type { LocalSecurityManager } from "../../core/local-security.js";
 import type { ReadModelStore } from "../../core/read-model.js";
-import { matchesDomainDirPrefix } from "../ontology/index.js";
 import { DiscoveryRunAuditLog, type DiscoveryRunAuditor } from "./discovery-audit.js";
 import { buildContextNameSet } from "./discovery-gates.js";
 import { type DiscoveryLlmCaller, callDiscoveryChunk } from "./discovery-llm-call.js";
@@ -29,18 +28,12 @@ import {
   resolveScopeDocuments,
 } from "./discovery-run-types.js";
 import { callChatCompletion } from "./llm-client.js";
-import { resolveAiModelSlotFromTask } from "./model-config.js";
+import { resolveEffectiveModelConfig } from "./model-config.js";
 import type { PiiGuard } from "./pii-guard.js";
 
 /**
- * 两阶段按需增量 LLM 发现管线编排（ADR-052，契约 07 §2.2 `AI_DISCOVERY_RUN` 路由）：
- * - 授权硬门：document/directory 范围内任一文档 `ai_accessible_all=0` 即 403 全单拒绝
- *   （多域全授权 Fail-Closed，0 出网）；`incremental_authorized` 天然仅处理授权文档；
- * - 增量水位：按 `(document_id, content_hash)` 跨运行合并（空跑/失败/PII 跳过不抹基线）；
- * - 块级执行（并发 2）：计划/调用/校验门/落库分别见 discovery-run-types /
- *   discovery-llm-call / discovery-persist / discovery-audit；
- * - 载体铁律：全部提案仅写 `.cheeses/index.sqlite`，绝不触 `concepts/`、
- *   `relations.yaml` 与 Git；回包占位符经当次内存还原，绝不残留。
+ * 两阶段按需增量 LLM 发现管线（ADR-052 / ADR-058）：授权硬门 403 → 增量水位 →
+ * 块级并发 2（PII / 围栏 / VAL-08）→ 全部提案仅落 `.cheeses/index.sqlite` 绝不触真身。
  */
 
 export type { DiscoveryLlmCaller };
@@ -48,6 +41,7 @@ export type { DiscoveryLlmCaller };
 export interface DiscoveryPipelineDeps {
   readonly store: ReadModelStore;
   readonly piiGuard: PiiGuard;
+  readonly security?: LocalSecurityManager;
   readonly callLlm?: DiscoveryLlmCaller;
 }
 
@@ -56,6 +50,7 @@ const DISCOVERY_CONCURRENCY = 2;
 export class DiscoveryPipeline {
   private readonly store: ReadModelStore;
   private readonly piiGuard: PiiGuard;
+  private readonly security: LocalSecurityManager | undefined;
   private readonly callLlm: DiscoveryLlmCaller;
   private readonly auditor: DiscoveryRunAuditor;
   private currentRunId: string | null = null;
@@ -63,6 +58,7 @@ export class DiscoveryPipeline {
   constructor(deps: DiscoveryPipelineDeps) {
     this.store = deps.store;
     this.piiGuard = deps.piiGuard;
+    this.security = deps.security;
     this.callLlm = deps.callLlm ?? callChatCompletion;
     this.auditor = new DiscoveryRunAuditLog(deps.store);
   }
@@ -82,19 +78,21 @@ export class DiscoveryPipeline {
         { remediation: "可在「设置 → 运行日志」观察运行流水后再试。" },
       );
     }
-    const slot = resolveAiModelSlotFromTask("discovery");
+    const { slot, apiKey } = resolveEffectiveModelConfig(
+      "discovery",
+      this.security?.getAiModelsConfig(),
+    );
     if (!slot.enabled) {
       throw new CheesesError(
         422,
         "VALIDATION_ERROR",
-        "发现模型尚未配置，无法执行 AI 发现（单任务留空即关闭该任务）。",
+        "尚未配置发现模型，请先在「设置 → 模型」完成配置后再运行语义编译。",
         {
-          details: [{ field: "CHEESES_AI_DISCOVERY_BASE_URL", message: "发现槽位未配置" }],
-          remediation: "请在「设置 → 模型」或 .env 中配置发现端点与模型后重试。",
+          details: [{ field: "CHEESES_AI_DISCOVERY_BASE_URL", message: "发现模型未配置" }],
+          remediation: "请前往「设置 → 模型」填写接口地址、模型名称与 API Key 并测试连通。",
         },
       );
     }
-    const apiKey = process.env[slot.api_key_var] ?? "";
 
     // 1. 范围解析 + 授权硬门：document/directory 显式范围 Fail-Closed（任一未授权 →
     //    403 全单拒绝，0 出网）；incremental_authorized 天然仅处理授权文档（未授权静默跳过）
@@ -152,16 +150,13 @@ export class DiscoveryPipeline {
     const totals: RunTotals = emptyRunTotals();
 
     if (candidates.length === 0) {
-      // 空跑不抹基线：水位跨运行合并（否则空闲运行会让下一次增量全量重跑）
       finishDiscoveryRun(
         this.store,
         runId,
         "completed",
         totals,
         documents.map((doc) => doc.document.id),
-        {
-          ...processedHashes,
-        },
+        { ...processedHashes },
       );
       this.currentRunId = null;
       return buildDiscoveryResponse(runId, "completed", totals);
@@ -213,15 +208,13 @@ export class DiscoveryPipeline {
       persistDeps: { store: this.store, piiGuard: this.piiGuard, runId },
     };
     const planQueue = [...plans];
+    const succeededPlanHashes: Record<string, string> = {};
+    let succeededPlansCount = 0;
     const workerCount = Math.min(DISCOVERY_CONCURRENCY, planQueue.length);
     try {
       await Promise.all(
         Array.from({ length: workerCount }, async () => {
-          while (true) {
-            const plan = planQueue.shift();
-            if (!plan) {
-              return;
-            }
+          for (let plan = planQueue.shift(); plan; plan = planQueue.shift()) {
             const result = await this.processDocumentPlan(plan, processCtx);
             totals.processed += 1;
             totals.pendingAdded += result.pendingAdded;
@@ -229,12 +222,15 @@ export class DiscoveryPipeline {
             totals.pendingRelationsAdded += result.pendingRelationsAdded;
             totals.filtered += result.filtered;
             totals.failedBatches += result.failedBatches;
+            if (result.failedBatches === 0) {
+              succeededPlanHashes[plan.documentId] = plan.contentHash;
+              succeededPlansCount += 1;
+            }
           }
         }),
       );
     } catch (err) {
       const message = err instanceof Error ? err.message : "发现管线执行失败";
-      // 端点异常不推进水位：保留基线（失败运行结束后可原样重试）
       finishDiscoveryRun(
         this.store,
         runId,
@@ -251,17 +247,13 @@ export class DiscoveryPipeline {
     const status: "completed" | "failed" | "skipped_pii" =
       totals.processed === 0 && totals.piiSkipped > 0
         ? "skipped_pii"
-        : totals.failedBatches > 0 && totals.processed === totals.failedBatches
+        : totals.failedBatches > 0 && succeededPlansCount === 0
           ? "failed"
           : "completed";
     const processedIds = plans.map((plan) => plan.documentId);
-    // 水位合并：本次处理哈希覆盖基线，未被处理（如 PII 跳过）的文档保留基线水位
-    const processedHash = Object.fromEntries(
-      plans.map((plan) => [plan.documentId, plan.contentHash]),
-    );
     finishDiscoveryRun(this.store, runId, status, totals, processedIds, {
       ...processedHashes,
-      ...processedHash,
+      ...succeededPlanHashes,
     });
     this.currentRunId = null;
     return buildDiscoveryResponse(runId, status, totals);

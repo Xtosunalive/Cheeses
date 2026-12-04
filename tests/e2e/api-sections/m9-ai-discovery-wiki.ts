@@ -486,17 +486,8 @@ export async function runM9AiDiscoveryWikiSuite(runCase: CaseRunner): Promise<vo
         const graphBefore = await api.expectSuccess("GET", API_PATHS.GRAPH, GraphResponseSchema);
         assert.equal(graphBefore.edges.length, 0, "候选关系确认前图谱必须 0 边");
 
-        // ④ 复跑（force）：双端均已确认 → 产出可确认的候选关系（挂在概念详情待审区）
-        mock.setResponseScript(() => ({
-          status: 200,
-          body: buildChatCompletion(buildGoodDiscoveryOutput()),
-        }));
-        const rerun = await runDiscovery(api, {
-          scope: "document",
-          document_id: jwtADocId,
-          force: true,
-        });
-        assert.equal(rerun.pending_relations_added, 1, "复跑必须产出双端已确认的新候选关系");
+        // ④ 剧本 11③ 原生闭环（P0-4 / P0-5）：双端确认落盘后候选关系端点已自动升级为
+        // concept 且保留完整 evidence[]，无需复跑发现即可在概念详情待审区直接看到并确认
         const detail = await api.expectSuccess(
           "GET",
           apiPathHelpers.conceptById(jwtConceptId),
@@ -505,7 +496,11 @@ export async function runM9AiDiscoveryWikiSuite(runCase: CaseRunner): Promise<vo
         assert.equal(
           detail.pending_relations?.length,
           1,
-          "概念详情必须挂候选关系待审区（图谱主画布 0 渲染）",
+          "概念详情必须直接挂出已升级的候选关系待审区（无需重跑发现）",
+        );
+        assert.ok(
+          (detail.pending_relations![0]!.evidence?.length ?? 0) >= 1,
+          "候选关系必须完整保留原文 evidence[]（P0-4）",
         );
         const pendingRelId = detail.pending_relations![0]!.pending_rel_id;
 

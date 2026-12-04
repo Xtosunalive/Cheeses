@@ -208,4 +208,75 @@ describe("callChatCompletion（原生 fetch 极薄客户端）", () => {
     expect((thrown as CheesesError).status).toBe(502);
     expect((thrown as CheesesError).code).toBe("AI_ENDPOINT_ERROR");
   });
+
+  it("兼容分片数组 content、推理模型 reasoning_content、末尾自带 /chat/completions 与 HTTP 200 包裹错误", async () => {
+    // 1. 分片数组 content + base_url 自带 /chat/completions 不重复拼接
+    let capturedPath = "";
+    const partsServer = await startEphemeralServer(async (req) => {
+      capturedPath = req.url ?? "";
+      return {
+        status: 200,
+        body: {
+          model: "gemini-compat",
+          choices: [
+            {
+              index: 0,
+              message: { role: "assistant", content: [{ type: "text", text: "OK" }] },
+              finish_reason: "stop",
+            },
+          ],
+        },
+      };
+    });
+    openServers.push(partsServer);
+    const partsRes = await callChatCompletion({
+      slot: makeSlot(`${partsServer.baseUrl}/chat/completions`),
+      apiKey: "k",
+      messages: [{ role: "user", content: "ping" }],
+      timeoutMs: 5000,
+    });
+    expect(partsRes.content).toBe("OK");
+    expect(capturedPath).toBe("/v1/chat/completions");
+
+    // 2. 推理模型 content=null 且文本在 reasoning_content
+    const reasoningServer = await startEphemeralServer(async () => ({
+      status: 200,
+      body: {
+        model: "deepseek-reasoner",
+        choices: [
+          {
+            index: 0,
+            message: { role: "assistant", content: null, reasoning_content: "OK" },
+            finish_reason: "stop",
+          },
+        ],
+      },
+    }));
+    openServers.push(reasoningServer);
+    const reasoningRes = await callChatCompletion({
+      slot: makeSlot(reasoningServer.baseUrl),
+      apiKey: "k",
+      messages: [{ role: "user", content: "ping" }],
+      timeoutMs: 5000,
+    });
+    expect(reasoningRes.content).toBe("OK");
+
+    // 3. HTTP 200 包裹 error 对象 → 直接透出真实错误消息
+    const wrappedErrServer = await startEphemeralServer(async () => ({
+      status: 200,
+      body: { error: { message: "model quota exceeded" } },
+    }));
+    openServers.push(wrappedErrServer);
+    await expect(
+      callChatCompletion({
+        slot: makeSlot(wrappedErrServer.baseUrl),
+        apiKey: "k",
+        messages: [{ role: "user", content: "ping" }],
+        timeoutMs: 5000,
+      }),
+    ).rejects.toMatchObject({
+      status: 502,
+      message: expect.stringContaining("model quota exceeded"),
+    });
+  });
 });

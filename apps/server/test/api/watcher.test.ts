@@ -382,4 +382,40 @@ describe("chokidar 实时监听 (AC-R1-04 / EC-11)：≤2s 自动同步、同哈
       );
     },
   );
+
+  it(
+    "auto-removes a certified concept from read model within 2s when its concepts/*.md is deleted externally (P0-1 / ADR-058)",
+    { timeout: 15_000 },
+    async () => {
+      const vault = createTempVault();
+      const { app, services } = createApp({ libraryRealDir: vault.realDir, watcherEnabled: true });
+      await services.system.initializeOnBoot();
+      await services.watcher.start();
+      openWatchers.push(services.watcher);
+
+      const created = await jsonRequest(app, "POST", API_PATHS.CONCEPTS, {
+        name: "外部待删概念",
+        summary: "验证 Obsidian 删除概念 md 文件后实时监听自动清退。",
+        key_points: ["删除后前端不应继续看到该概念"],
+      });
+      expect(created.status).toBe(200);
+      const concept = (created.json as { concept: { id: string; note_path: string } }).concept;
+
+      // 等待新建落盘引发的 1500ms 自写抑制窗口结束
+      await waitFor(
+        () => Date.now() - services.command.getLastWriteAtMs() >= 1600,
+        "suppression window after concept creation",
+      );
+
+      fs.unlinkSync(path.join(vault.realDir, concept.note_path));
+      await waitFor(
+        () => services.store.getConceptById(concept.id) === undefined,
+        "deleted concept auto-evicted by watcher",
+      );
+      const list = await jsonRequest(app, "GET", `${API_PATHS.CONCEPTS}?status=certified`);
+      expect(
+        (list.json as { items: Array<{ id: string }> }).items.some((c) => c.id === concept.id),
+      ).toBe(false);
+    },
+  );
 });

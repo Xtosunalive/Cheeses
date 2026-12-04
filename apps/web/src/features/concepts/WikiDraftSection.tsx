@@ -3,10 +3,9 @@ import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
 import { clearDirtySession, useDirtySessionRegistration } from "@/lib/unsaved-guard";
 import type { ConceptDetailResponse, WikiDraftResponse } from "@cheeses/shared";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Card, Input, Popconfirm, Radio, Tag, Typography, theme } from "antd";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Button, Card, Input, Popconfirm, Radio, Tag, Tooltip, Typography } from "antd";
 import { useState } from "react";
-import { useDetailTileStyle } from "./evidence-line";
 
 type WikiDraftState = WikiDraftResponse;
 type DetailWikiDraft = NonNullable<ConceptDetailResponse["wiki_draft"]>;
@@ -36,10 +35,10 @@ async function sha256Hex(text: string): Promise<string> {
 }
 
 /**
- * 已确认概念页的「AI 起草综述」区（M9 契约 07 §2.2，VAL-08 双指纹 CAS）：
- * 起草仅生成只读预览草稿（落盘前磁盘零修改）；支持微调（按最终文本重算指纹提交）、
- * 填充 / 追加两种应用模式与放弃草稿。组件由父级以 key={conceptId} 保证跨概念重建，
- * 内部全部状态初始化自 props / 响应，绝不跨概念缓存。
+ * 已确认概念页的「AI 起草综述」区（M9 契约 07 §2.2，VAL-08 双指纹 CAS / ADR-058）：
+ * - 单一可编辑预览区（消除预览与编辑上下重复两份正文）；
+ * - 提交前按 `.trim()` 后文本计算 `draft_sha256`，避免首尾空白误触 409；
+ * - 已有手写自由正文时自动选中并锁定「追加到现有正文末尾」，防止覆盖手写内容。
  */
 export function WikiDraftSection({
   conceptId,
@@ -50,9 +49,13 @@ export function WikiDraftSection({
   initialDraft,
   onConflict,
 }: WikiDraftSectionProps) {
-  const { token } = theme.useToken();
   const queryClient = useQueryClient();
-  const tileStyle = useDetailTileStyle();
+  const hasFreeBody =
+    freeBodyMarkdown
+      .split(/\r?\n/)
+      .filter((line) => !/^\s*##\s+说明与思考\s*$/.test(line))
+      .join("\n")
+      .trim().length > 0;
 
   const [draft, setDraft] = useState<WikiDraftState | null>(
     initialDraft
@@ -66,10 +69,11 @@ export function WikiDraftSection({
       : null,
   );
   const [editorValue, setEditorValue] = useState(initialDraft?.draft_markdown ?? "");
-  const [mode, setMode] = useState<"fill" | "append">(initialDraft?.suggested_mode ?? "fill");
+  const [mode, setMode] = useState<"fill" | "append">(
+    initialDraft?.suggested_mode ?? (hasFreeBody ? "append" : "fill"),
+  );
 
   const dirty = draft !== null && editorValue !== draft.draft_markdown;
-  // AC-R7-07：微调未应用/未放弃前注册全局脏会话（全出口拦截确认防丢稿）。
   useDirtySessionRegistration(
     `wiki-draft-${conceptId}`,
     dirty,
@@ -82,7 +86,6 @@ export function WikiDraftSection({
       setDraft(res);
       setEditorValue(res.draft_markdown);
       setMode(res.suggested_mode);
-      // 草稿已在服务端持久化，仅同步本概念详情缓存（历史草稿刷新后仍可见）
       await queryClient.invalidateQueries({ queryKey: queryKeys.conceptDetail(conceptId) });
     },
     onError: (err) => {
@@ -93,8 +96,9 @@ export function WikiDraftSection({
   const applyMutation = useMutation({
     mutationFn: async () => {
       if (!draft) throw new Error("当前没有可应用的草稿");
-      const edited = editorValue !== draft.draft_markdown ? editorValue : undefined;
-      // 服务端契约：提交指纹必须等于最终应用文本的指纹（微调时前端异步重算）
+      const trimmedFinal = editorValue.trim();
+      const edited = trimmedFinal !== draft.draft_markdown.trim() ? trimmedFinal : undefined;
+      // P0-7：与服务端 command-wiki 保持同一 `.trim()` 口径算指纹，避免首尾空格/换行误报 409
       const draftSha256 = edited !== undefined ? await sha256Hex(edited) : draft.draft_sha256;
       return apiClient.applyWikiDraft(conceptId, {
         draft_id: draft.draft_id,
@@ -140,10 +144,7 @@ export function WikiDraftSection({
   const draftStale = draft !== null && fileSha256 !== draft.base_file_sha256;
 
   return (
-    <div
-      data-testid="wiki-draft-section"
-      data-has-free-body={freeBodyMarkdown.trim() ? "true" : "false"}
-    >
+    <div data-testid="wiki-draft-section" data-has-free-body={hasFreeBody ? "true" : "false"}>
       <Card
         size="small"
         title="AI 起草综述"
@@ -154,12 +155,14 @@ export function WikiDraftSection({
             loading={draftMutation.isPending}
             data-testid="btn-draft-wiki"
           >
-            {draftMutation.isPending ? "起草中…" : "AI 起草综述"}
+            {draftMutation.isPending ? "起草中…" : draft === null ? "生成综述草稿" : "重新起草"}
           </Button>
         }
       >
         {draft === null ? (
-          <Typography.Text type="secondary">草稿仅预览，落盘前磁盘零修改</Typography.Text>
+          <Typography.Text type="secondary">
+            基于要点与出处生成综述草稿，落盘前不会修改本地文件。
+          </Typography.Text>
         ) : (
           <div className="space-y-3">
             {draftStale ? (
@@ -170,22 +173,10 @@ export function WikiDraftSection({
               </div>
             ) : null}
 
-            <div>
-              <Typography.Text type="secondary" className="mb-1! block">
-                草稿预览
+            <div className="space-y-1" data-testid="wiki-draft-preview">
+              <Typography.Text type="secondary" className="block">
+                综述草稿（可直接微调后再应用至下方自由正文区）
               </Typography.Text>
-              <div data-testid="wiki-draft-preview">
-                <pre
-                  className="m-0 whitespace-pre-wrap break-words p-3.5 font-sans"
-                  style={{ ...tileStyle, color: token.colorTextSecondary }}
-                >
-                  {draft.draft_markdown}
-                </pre>
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <Typography.Text type="secondary">微调草稿（可直接修改后再应用）</Typography.Text>
               <Input.TextArea
                 value={editorValue}
                 onChange={(e) => setEditorValue(e.target.value)}
@@ -201,9 +192,13 @@ export function WikiDraftSection({
                 onChange={(e) => setMode(e.target.value as "fill" | "append")}
                 data-testid="wiki-mode-radio-group"
               >
-                <Radio value="fill" data-testid="wiki-mode-radio-fill">
-                  填充正文
-                </Radio>
+                <Tooltip
+                  title={hasFreeBody ? "已有手写自由正文，为防覆盖请使用追加模式" : undefined}
+                >
+                  <Radio value="fill" disabled={hasFreeBody} data-testid="wiki-mode-radio-fill">
+                    填充正文
+                  </Radio>
+                </Tooltip>
                 <Radio value="append" data-testid="wiki-mode-radio-append">
                   追加到现有正文末尾
                 </Radio>
@@ -230,7 +225,7 @@ export function WikiDraftSection({
                   type="primary"
                   size="small"
                   loading={applyMutation.isPending}
-                  disabled={discardMutation.isPending}
+                  disabled={discardMutation.isPending || editorValue.trim().length === 0}
                   onClick={() => applyMutation.mutate()}
                   data-testid="btn-apply-wiki"
                 >
