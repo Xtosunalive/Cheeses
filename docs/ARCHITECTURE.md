@@ -10,10 +10,10 @@
 - **定位**：单人本机运行（硬锁回环 `127.0.0.1`）的个人可信知识治理与受控 AI / MCP 消费工作台——本地纯文本文件（YAML + Markdown）为唯一权威真身，本机 `SQLite + FTS5`（`better-sqlite3`）派生读模型随时自愈重建；**默认零出域（`ai_accessible: false`）**，按生长型逻辑知识域显式授权后，按需触发两阶段受控 LLM 发现与 LLM Wiki 正文起草，并通过安全加固的标准本机 MCP 只读服务供给外部 AI 客户端消费。
 - **双端与消费分工**：
   - **Obsidian**：撰写/修改原始 `.md`、书写 `[[双链]]`、编辑概念页自由正文（`## 说明与思考`）、删除已落盘概念页、自控本地 Git。
-  - **`cheeses` Web 工作台（3 业务主视图 + 底部 1:1 `auto-ontology` 极简「设置」4 项）**：
+  - **`cheeses` Web 工作台（3 业务主视图 + 底部 1:1 `auto-ontology` 极简单职责「设置」）**：
     - 顶栏**正式退役同步状态图标（`ADR-054`）**，右端仅留全局悬浮 `⌘K`（含 `combobox/listbox` ARIA）与主题切换；
-    - 3 业务主视图：**概念库**（4 维分组 + 独立分框阅读/编辑态 + `key={conceptId}` 防串态 + 原地同义词归并折叠组 / 候选关系待审 / LLM Wiki 草稿预览）、**图谱**（轻量 SVG 无假边，0 渲染未确认边）、**文档库**（1:1 `BackPanelLayout + DataTree` + 底部「已排除目录」拖拽排除 + 按行消歧 8 色高亮与划词多候选 + 单页/目录按需「AI 发现」）；
-    - 左侧 `NavRail` 底部齿轮入口 **「设置」单职责子页（`ADR-056`）**：M8 含 `知识域`（6 色圆角卡 + 一键 `AI / MCP` 授权 + 点卡直进 `#/settings/zones/:id` 详情页）、`隐私保护`（单张父子卡 + 折叠清单与例外放行白名单 + 扫描自动只读 `PII` 标记，关闭保留既有标记）、`模型`（`.env` 脱敏状态与连通测试）、`运行日志`（同步与 AI/PII/MCP 合一流水的类别筛选、保留天数与兜底校准重建）；M9 挂出 `AI 发现与编译`；M10 挂出 `MCP`（令牌与配置复制 + 单行可答性试测）。
+    - 3 业务主视图：**概念库**（4 维分组 + 独立分框阅读/编辑态 + `key={conceptId}` 防串态 + 原地同义词归并折叠组 / 候选关系待审 / LLM Wiki 单编辑草稿框）、**图谱**（轻量 SVG 无假边，0 渲染未确认边）、**文档库**（1:1 `BackPanelLayout + DataTree` + 底部「已排除目录」拖拽排除 + 按行消歧 8 色高亮与划词多候选 + 单页/目录按需「AI 发现」）；
+    - 左侧 `NavRail` 底部齿轮入口 **「设置」单职责子页（`ADR-056 / ADR-058`）**：M8 含 `知识域`（6 色圆角卡 + 一键 `AI / MCP` 授权 + 点卡直进 `#/settings/zones/:id` 详情页）、`隐私保护`（单张父子卡 + 折叠清单与例外放行白名单 + 扫描自动只读 `PII` 标记，关闭保留既有标记）、`模型`（支持页面直接配置统一默认模型与按任务「指定模型」写入 `0600` `local-security.json#ai_models`，兼容 `.env` 并原地测试连通）、`运行日志`（同步与 AI/PII/MCP 合一流水的类别筛选、保留天数与兜底校准重建）；M9 挂出 `语义编译`（对齐 `auto-ontology`：增量水位与立即扫描 / 策略开关 / 自定义系统提示词 + 只读内置规则折叠）；M10 挂出 `MCP`（令牌与配置复制 + 单行可答性试测）。
   - **外部 AI 客户端（Claude / Cursor / Antigravity 等）**：经 `stdio` 或本机回环 `POST /mcp`（强制 `Origin/Host` + 本机随机 Bearer 令牌）仅调用 7 个只读工具（结构性 0 写工具），Web 端不造聊天问答页。
 - **后移分流（`ADR-048`，严禁夹带进 `1.0`）**：
   - **`1.1+`（单人本机按需增强池）**：外部只读源挂载、`simple-git` 自动提交与回退 UI、多文件 `.tmp` 回滚、`jsdiff` 双栏合并、`Sigma.js v3` + BFS、独立「筛选与规则（Delta Undo）」页、独立标签色板页、`partial / retired` 合并流、1,000 篇独立压测、`node:sqlite` 迁移、Apache Ossie 双向交换、Web 聊天问答页、关系类型配置 UI、按域/标签推荐自由属性软模板、Splink 归族、断点引擎、375px 手机端与完整读屏改造；
@@ -34,7 +34,7 @@
   2. **API 门**：所有 HTTP 写路由必过 Zod v4 `.strict()` + `AuthContext === LocalOwner` + `Command` 5 道关卡；物理禁止 `domains/{discovery,ai,mcp}` 导入 `core/command`；
   3. **AI 工具门**：MCP 结构性仅注册 7 个只读工具（0 写工具，移除旧 `ask_question`）；LLM Schema 禁含权限字段、输入过不可信数据围栏、坏 JSON 回喂重试最多 1 次、`VAL-08` 字节级原文与上下文端点硬门、产出必须人工确认落盘；
   4. **数据门**：知识域默认 `ai_accessible: false`；MCP 读侧查前过滤谓词 `lifecycle='active' AND certification='certified' AND format_status='valid' AND ai_accessible_all=1`，先过滤再计数分页，越权与不存在统一返 `NOT_FOUND`；
-  5. **出域与落盘门**：云端发送前走设置页 PII 策略开关（4 项内置 + 结构化个人敏感项 + 白名单；默认单次内存可逆脱敏还原不落占位符 / 严格自动跳过，无阻塞大弹窗），密钥独存 `.env` 经 `pino redact` 出口脱敏；写盘强验 `file_sha256` + `draft_sha256`（CAS）防 `409`。
+  5. **出域与落盘门**：云端发送前走设置页 PII 策略开关（4 项内置 + 结构化个人敏感项 + 白名单；默认单次内存可逆脱敏还原不落占位符 / 严格自动跳过，无阻塞大弹窗），密钥存本机 `0600` `.cheeses/local-security.json#ai_models` 或 `.env` 经 `pino redact` 出口脱敏；写盘强验 `file_sha256` + `draft_sha256`（CAS）防 `409`。
 
 ---
 
@@ -74,7 +74,7 @@ cheeses/
 │   ├── styles/                          # 8 色概念高亮专用色板与极简布局基线
 │   ├── lib/                             # antd-theme.ts（原生 cssVar + WCAG AA 对比度校准）、api-client、status-display、unsaved-guard
 │   ├── components/shell/                # 1:1 NavRail（含底部设置齿轮）、悬浮 ⌘K（ARIA）、四态错误边界（已退役顶栏同步图标）
-│   └── features/                        # concepts（含共享 evidence-line.tsx）/ documents / graph / search / settings（SettingsLayout / ZonesPanel / CreateZoneModal / ZoneDetailPage / ZoneFormCards / ZoneDocTreePicker / PrivacyPanel / ModelsPanel / LogsPanel；M9 增 AiDiscoveryPanel；M10 增 McpPanel）
+│   └── features/                        # concepts（含共享 evidence-line.tsx）/ documents / graph / search / settings（SettingsLayout / ZonesPanel / CreateZoneModal / ZoneDetailPage / ZoneFormCards / ZoneDocTreePicker / PrivacyPanel / PiiItemFormModal / ModelsPanel / AiModelRow / LogsPanel；M9 增 AiDiscoveryPanel / AiPromptConfigCard；M10 增 McpPanel）
 └── tests/                               # e2e/（剧本 1–13 + MCP 双协议 E2E）+ eval/（6 类离线防假绿对抗夹具）
 ```
 
