@@ -8,11 +8,12 @@ import {
   type Relation,
   type RelationsFile,
   SPEC_VERSION,
+  acyclicRelationTypeKeys,
 } from "@cheeses/shared";
 import type { CommandKernel } from "./command.js";
 import { loadRelationsFile } from "./loader-truth.js";
 import { serializeYamlFile } from "./loader-yaml.js";
-import { validateBroaderAcyclic, validateRelationEndpoints } from "./validator-relations.js";
+import { validateAcyclicRelation, validateRelationEndpoints } from "./validator-relations.js";
 import { validateRelationRationale } from "./validator.js";
 
 /**
@@ -35,11 +36,16 @@ export async function createRelationImpl(
     conceptsMap,
     existingRelations,
   );
-  validateBroaderAcyclic(existingRelations, {
-    source_id: input.source_id,
-    target_id: input.target_id,
-    relation_type: input.relation_type,
-  });
+  // VAL-02 泛化：对全部 acyclic:true（BROADER 恒强制）的关系类型判环
+  validateAcyclicRelation(
+    existingRelations,
+    {
+      source_id: input.source_id,
+      target_id: input.target_id,
+      relation_type: input.relation_type,
+    },
+    acyclicRelationTypeKeys(kernel.store.getOntology().relation_types),
+  );
 
   const nextVersion = kernel.store.getMeta().currentOntologyVersion + 1;
   const relation: Relation = {

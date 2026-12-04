@@ -2,18 +2,26 @@ import {
   API_PATHS,
   type AcknowledgeDocumentResponse,
   type AddIgnorePathRequest,
+  type AiStatusResponse,
   ApiErrorEnvelopeSchema,
+  type AuditLogsQuery,
+  type AuditLogsResponse,
   type ConceptDetailResponse,
   type ConceptWakeupResponse,
   type ConceptWriteResponse,
   type ConfirmConceptRequest,
   type CreateConceptRequest,
+  type CreateDomainRequest,
+  type CreatePiiItemRequest,
   type CreateRelationRequest,
   type CreateRelationResponse,
+  type DeleteDomainResponse,
+  type DeletePiiItemRequest,
   type DeleteRelationResponse,
   type DocumentDetailResponse,
   type DocumentsTreeQuery,
   type DocumentsTreeResponse,
+  type DomainWriteResponse,
   type ErrorCode,
   type ErrorDetail,
   type GetSettingsResponse,
@@ -21,6 +29,7 @@ import {
   type IgnorePathsResponse,
   type ListConceptsQuery,
   type ListConceptsResponse,
+  type ListDomainsResponse,
   type PendingConceptDetailResponse,
   type RebuildIndexResponse,
   type RejectConceptRequest,
@@ -29,8 +38,15 @@ import {
   type RemoveIgnorePathRequest,
   type ScanLibraryResponse,
   type SearchResponse,
+  type SecuritySettingsResponse,
   type SystemStatusResponse,
+  type TestAiModelRequest,
+  type TestAiModelResponse,
+  type UpdateAuditRetentionRequest,
   type UpdateConceptRequest,
+  type UpdateDomainRequest,
+  type UpdatePiiItemRequest,
+  type UpdatePiiSettingsRequest,
   type UpdateWatcherResponse,
   apiPathHelpers,
 } from "@cheeses/shared";
@@ -273,5 +289,96 @@ export const apiClient = {
       relation_type: query?.relation_type,
     });
     return requestJson<GraphResponse>(url);
+  },
+
+  // --- v1.0 M8：生长型逻辑知识域 CRUD（契约 07 §2.1，VAL-07 归后端） ---
+
+  listDomains(): Promise<ListDomainsResponse> {
+    return requestJson<ListDomainsResponse>(API_PATHS.DOMAINS);
+  },
+
+  createDomain(payload: CreateDomainRequest): Promise<DomainWriteResponse> {
+    return requestJson<DomainWriteResponse>(API_PATHS.DOMAINS, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updateDomain(id: string, payload: UpdateDomainRequest): Promise<DomainWriteResponse> {
+    return requestJson<DomainWriteResponse>(apiPathHelpers.domainById(id), {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteDomain(id: string): Promise<DeleteDomainResponse> {
+    return requestJson<DeleteDomainResponse>(apiPathHelpers.domainById(id), {
+      method: "DELETE",
+    });
+  },
+
+  // --- v1.0 M8：AI 引擎状态 / 模型连通测试（契约 07 §2.2，0 明文密钥） ---
+
+  getAiStatus(): Promise<AiStatusResponse> {
+    return requestJson<AiStatusResponse>(API_PATHS.AI_STATUS);
+  },
+
+  testAiModel(payload: TestAiModelRequest): Promise<TestAiModelResponse> {
+    return requestJson<TestAiModelResponse>(API_PATHS.AI_MODELS_TEST, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  // --- v1.0 M8：本机安全配置读写（`.cheeses/local-security.json`，0600 不入 Git） ---
+
+  getSecuritySettings(): Promise<SecuritySettingsResponse> {
+    return requestJson<SecuritySettingsResponse>(API_PATHS.SETTINGS_SECURITY);
+  },
+
+  updatePiiSettings(payload: UpdatePiiSettingsRequest): Promise<SecuritySettingsResponse> {
+    return requestJson<SecuritySettingsResponse>(API_PATHS.SETTINGS_PII, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  createPiiItem(payload: CreatePiiItemRequest): Promise<SecuritySettingsResponse> {
+    return requestJson<SecuritySettingsResponse>(API_PATHS.SETTINGS_PII_ITEMS, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updatePiiItem(payload: UpdatePiiItemRequest): Promise<SecuritySettingsResponse> {
+    return requestJson<SecuritySettingsResponse>(API_PATHS.SETTINGS_PII_ITEMS, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deletePiiItem(payload: DeletePiiItemRequest): Promise<SecuritySettingsResponse> {
+    return requestJson<SecuritySettingsResponse>(API_PATHS.SETTINGS_PII_ITEMS, {
+      method: "DELETE",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  /** 更新审计保留天数并立即清理过期日志（后端行为），回显完整安全配置。 */
+  updateAuditRetention(payload: UpdateAuditRetentionRequest): Promise<SecuritySettingsResponse> {
+    return requestJson<SecuritySettingsResponse>(API_PATHS.SETTINGS_AUDIT_RETENTION, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  // --- v1.0 M8：统一「运行与审计流水」（文件同步 + AI/PII/MCP 合一查询，不含正文） ---
+
+  getAuditLogs(query?: Partial<AuditLogsQuery>): Promise<AuditLogsResponse> {
+    const url = withQuery(API_PATHS.AUDIT_LOGS, {
+      limit: query?.limit !== undefined ? String(query.limit) : undefined,
+      category: query?.category && query.category !== "all" ? query.category : undefined,
+    });
+    return requestJson<AuditLogsResponse>(url);
   },
 };

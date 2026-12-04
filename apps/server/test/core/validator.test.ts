@@ -7,6 +7,7 @@ import {
   type Concept,
   DEFAULT_DOMAIN_ID,
   type Relation,
+  acyclicRelationTypeKeys,
   apiPathHelpers,
   normalizeTerm,
 } from "@cheeses/shared";
@@ -15,7 +16,7 @@ import { createTempVault } from "../../../../vitest.setup.js";
 import { createApp } from "../../src/app.js";
 import { parseConceptFile } from "../../src/core/loader-concepts.js";
 import {
-  validateBroaderAcyclic,
+  validateAcyclicRelation,
   validateRelationEndpoints,
 } from "../../src/core/validator-relations.js";
 import {
@@ -270,7 +271,7 @@ describe("SPEC validator.test.ts (VAL-01 ~ VAL-05)", () => {
       { source_id: "C", target_id: "A", relation_type: "BROADER" as const },
     ]) {
       try {
-        validateBroaderAcyclic(existing, cyclicEdge);
+        validateAcyclicRelation(existing, cyclicEdge, acyclicRelationTypeKeys([]));
         expect.unreachable("Expected BROADER cycle 422");
       } catch (err) {
         expect(err).toBeInstanceOf(CheesesError);

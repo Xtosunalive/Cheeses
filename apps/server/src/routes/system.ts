@@ -1,10 +1,31 @@
-import { API_PATHS } from "@cheeses/shared";
+import {
+  API_PATHS,
+  AuditLogsQuerySchema,
+  CreatePiiItemRequestSchema,
+  DeletePiiItemRequestSchema,
+  UpdateAuditRetentionRequestSchema,
+  UpdatePiiItemRequestSchema,
+  UpdatePiiSettingsRequestSchema,
+} from "@cheeses/shared";
 import { Hono } from "hono";
-import type { DocumentService } from "../domains/documents/service.js";
-import type { SystemService } from "../domains/system/service.js";
-import type { AppEnv } from "./helpers.js";
+import type { DocumentService } from "../domains/documents/index.js";
+import type { SecuritySettingsService, SystemService } from "../domains/system/index.js";
+import { type AppEnv, parseJsonBody, parseQuery } from "./helpers.js";
 
-export function createSystemRoutes(system: SystemService, documents: DocumentService) {
+/**
+ * System & 本机安全配置 routes（契约 07 §2.1/§2.2）：
+ * - 既有：系统状态查询、库扫描校准与索引重建；
+ * - 1.0 新（M8，全部写端点过全局 LocalOwner 写门 + zod strict，0600 私有区经
+ *   `SecuritySettingsService` → `LocalSecurityManager` 原子写，不经 Command）：
+ *   安全设置总览、PII 策略部分更新（含内置开关与白名单操作式写通道）、个人敏感项
+ *   CRUD（非法正则 422 `PII_PATTERN_INVALID`）、审计保留天数调整（更新后立即清理
+ *   过期日志）、统一审计流水归并查询（sync + AI/PII/MCP，不含正文）。
+ */
+export function createSystemRoutes(
+  system: SystemService,
+  documents: DocumentService,
+  security: SecuritySettingsService,
+) {
   return new Hono<AppEnv>()
     .get(API_PATHS.SYSTEM_STATUS, (c) => {
       const status = system.getStatus();
@@ -18,5 +39,32 @@ export function createSystemRoutes(system: SystemService, documents: DocumentSer
     .post(API_PATHS.LIBRARY_REBUILD_INDEX, async (c) => {
       const result = await system.runSyncedRebuild();
       return c.json(result, 200);
+    })
+    .get(API_PATHS.SETTINGS_SECURITY, (c) => {
+      return c.json(security.getSecuritySettings(), 200);
+    })
+    .patch(API_PATHS.SETTINGS_PII, async (c) => {
+      const body = await parseJsonBody(c, UpdatePiiSettingsRequestSchema);
+      return c.json(security.updatePiiSettings(body), 200);
+    })
+    .post(API_PATHS.SETTINGS_PII_ITEMS, async (c) => {
+      const body = await parseJsonBody(c, CreatePiiItemRequestSchema);
+      return c.json(security.createPiiItem(body), 200);
+    })
+    .patch(API_PATHS.SETTINGS_PII_ITEMS, async (c) => {
+      const body = await parseJsonBody(c, UpdatePiiItemRequestSchema);
+      return c.json(security.updatePiiItem(body), 200);
+    })
+    .delete(API_PATHS.SETTINGS_PII_ITEMS, async (c) => {
+      const body = await parseJsonBody(c, DeletePiiItemRequestSchema);
+      return c.json(security.removePiiItem(body), 200);
+    })
+    .patch(API_PATHS.SETTINGS_AUDIT_RETENTION, async (c) => {
+      const body = await parseJsonBody(c, UpdateAuditRetentionRequestSchema);
+      return c.json(security.updateAuditRetention(body), 200);
+    })
+    .get(API_PATHS.AUDIT_LOGS, (c) => {
+      const query = parseQuery(c, AuditLogsQuerySchema);
+      return c.json(security.listAuditLogs(query), 200);
     });
 }

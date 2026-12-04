@@ -240,4 +240,51 @@ describe("SPEC global ⌘K search modal (AC-R5-03)", () => {
     flushModalMotion();
     await waitFor(() => expect(screen.queryByTestId("global-search-modal")).toBeNull());
   });
+
+  it("exposes combobox/listbox ARIA semantics with aria-activedescendant tracking the highlighted option (AC-R7-07)", async () => {
+    const user = userEvent.setup();
+    render(<SearchHarness />);
+    await openViaTrigger(user);
+
+    const input = screen.getByTestId("global-search-input");
+    // combobox 语义：输入框挂 role=combobox + aria-controls 指向 listbox 容器
+    expect(input.getAttribute("role")).toBe("combobox");
+    expect(input.getAttribute("aria-controls")).toBe("global-search-listbox");
+
+    await user.type(input, "kafka");
+    const listbox = await screen.findByTestId("global-search-listbox", {}, { timeout: 2000 });
+    expect(listbox.getAttribute("role")).toBe("listbox");
+    expect(listbox.getAttribute("id")).toBe("global-search-listbox");
+    expect(input.getAttribute("aria-expanded")).toBe("true");
+
+    const items = screen.getAllByTestId("global-search-item");
+    expect(items.length).toBeGreaterThan(0);
+    // 选项行携带稳定 id，aria-activedescendant 指向当前高亮项
+    expect(items[0]?.getAttribute("id")).toBe("global-search-option-0");
+    expect(input.getAttribute("aria-activedescendant")).toBe("global-search-option-0");
+
+    await user.keyboard("{ArrowDown}");
+    expect(input.getAttribute("aria-activedescendant")).toBe("global-search-option-1");
+    expect(items[1]?.getAttribute("id")).toBe("global-search-option-1");
+    expect(items[1]?.getAttribute("role")).toBe("option");
+    expect(items[1]?.getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("renders an inline retry state on search failure instead of a fake empty result (AC-R7-07)", async () => {
+    vi.mocked(apiClient.search).mockRejectedValue(new Error("搜索服务暂不可用"));
+    const user = userEvent.setup();
+    render(<SearchHarness />);
+    await openViaTrigger(user);
+
+    const input = screen.getByTestId("global-search-input");
+    await user.type(input, "kafka");
+    const errorState = await screen.findByTestId("global-search-error", {}, { timeout: 2000 });
+    expect(errorState.textContent).toContain("搜索服务暂不可用");
+    expect(screen.queryByTestId("global-search-empty")).toBeNull();
+
+    vi.mocked(apiClient.search).mockResolvedValue(SEARCH_RESPONSE);
+    await user.click(screen.getByTestId("query-error-state-retry"));
+    const items = await screen.findAllByTestId("global-search-item", {}, { timeout: 2000 });
+    expect(items.length).toBe(2);
+  });
 });

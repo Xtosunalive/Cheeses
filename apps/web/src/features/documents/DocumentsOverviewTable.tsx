@@ -1,3 +1,4 @@
+import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import { getDocumentStatusSpec } from "@/lib/status-display";
 import { FileTextOutlined } from "@ant-design/icons";
 import type { DocumentListItem } from "@cheeses/shared";
@@ -90,6 +91,7 @@ export function DocumentsOverviewTable({
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-6" style={{ background: token.colorBgLayout }}>
       <div className="mx-auto max-w-[1040px] space-y-4">
+        <SemanticPageTitle title="文档库" />
         <div className="flex items-center justify-between gap-3">
           <div className="space-y-0.5">
             <Typography.Title level={4}>

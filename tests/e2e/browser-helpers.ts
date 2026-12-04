@@ -55,13 +55,22 @@ export async function fillFirstKeyPoint(page: Page, value: string): Promise<void
 }
 
 /**
- * M5（剧本 8 / ADR-037）：顶栏手动 [扫描目录]/[重建索引] 按钮已撤除，手动校准入口
- * 唯一收敛到顶栏同步胶囊 Popover 内的 [立即校准]（action-calibrate，POST /api/library/scan）。
+ * ADR-054① / ADR-055：顶栏同步状态图标已正式退役删除，手动校准入口唯一收口在
+ * 设置 → 模型、MCP 与日志 → 统一「运行与审计流水」卡的 [立即校准]
+ * （action-calibrate，POST /api/library/scan）。本 helper 保持原签名与「校准后不离开
+ * 当前视图」语义（原顶栏胶囊即原地触发）：先记当前 URL，校准完成后原路返回，
+ * 既有调用点（剧本 1–9 零回归）经此自动迁到设置页新路径。
  */
 export async function clickCapsuleCalibrate(page: Page): Promise<void> {
-  const trigger = page.getByTestId("sync-capsule-trigger");
-  await expect(trigger).toBeVisible();
-  await trigger.click();
+  const originalUrl = page.url();
+  const gear = page.getByTestId("nav-settings");
+  await expect(gear).toBeVisible();
+  await gear.click();
+  // 齿轮点击后指针仍停在栏内会保持浮层展开并遮挡设置侧栏——先移开指针再点子面板
+  await page.mouse.move(POINTER_REST.x, POINTER_REST.y);
+  const modelsMenu = page.getByTestId("settings-menu-models");
+  await expect(modelsMenu).toBeVisible();
+  await modelsMenu.click();
   const calibrateBtn = page.getByTestId("action-calibrate");
   await expect(calibrateBtn).toBeVisible();
   await Promise.all([
@@ -70,10 +79,25 @@ export async function clickCapsuleCalibrate(page: Page): Promise<void> {
     ),
     calibrateBtn.click(),
   ]);
-  // 校准 Toast 从右上角弹出，若虚拟鼠标恰好停在按钮位（即 Toast 容器上），AntD v6 通知
-  // pauseOnHover 会令其永不消隐并持续拦截按钮点击——主动移开鼠标解除悬停并收起胶囊。
+  // 校准 Toast 从右上角弹出，若虚拟鼠标恰好停在 Toast 容器上，AntD v6 通知
+  // pauseOnHover 会令其永不消隐并持续拦截后续点击——主动移开鼠标解除悬停。
   await page.mouse.move(640, 400);
-  await page.keyboard.press("Escape");
+  // 原路返回当前视图（hash 路由同文档跳转，SPA 状态与 Toast 不丢）
+  if (page.url() !== originalUrl) {
+    await page.goto(originalUrl);
+  }
+}
+
+/**
+ * ADR-054①：顶栏同步状态图标正式退役断言（sync-* 挂点全站 0 匹配，仅留 ⌘K 与主题切换）。
+ */
+export async function expectSyncIconRetired(page: Page): Promise<void> {
+  await expect(page.locator('[data-testid^="sync-"]')).toHaveCount(0);
+  await expect(page.getByTestId("sync-capsule-trigger")).toHaveCount(0);
+  const topBar = page.getByTestId("app-top-bar");
+  await expect(topBar).toBeVisible();
+  await expect(topBar.getByTestId("global-search-trigger")).toBeVisible();
+  await expect(topBar.getByTestId("action-toggle-theme")).toBeVisible();
 }
 
 export { expect, test, type IsolatedFullStackHandle, startIsolatedFullStack };

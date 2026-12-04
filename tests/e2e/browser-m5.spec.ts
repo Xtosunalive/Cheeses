@@ -5,11 +5,28 @@ import {
   type IsolatedFullStackHandle,
   appToast,
   expect,
+  expectSyncIconRetired,
   navigateToView,
   startIsolatedFullStack,
   test,
 } from "./browser-helpers.js";
 import { getDocumentsTreeViaApi, getSystemStatusViaApi } from "./fixtures.js";
+
+/**
+ * ADR-054① 迁移辅助：打开 设置 → 模型、MCP 与日志（统一「运行与审计流水」卡）并停留
+ * 在该面板（调用方需要回原文档视图时用 navigateToView 自行返回）。
+ * 原顶栏同步胶囊已退役，sync_logs 流水查看与兜底动作在此收口。
+ */
+async function openAuditPanel(page: Page): Promise<void> {
+  const gear = page.getByTestId("nav-settings");
+  await expect(gear).toBeVisible();
+  await gear.click();
+  await page.mouse.move(720, 400);
+  const modelsMenu = page.getByTestId("settings-menu-models");
+  await expect(modelsMenu).toBeVisible();
+  await modelsMenu.click();
+  await expect(page.getByTestId("audit-logs-panel")).toBeVisible();
+}
 
 function writeNote(vaultDir: string, relPath: string, content: string): void {
   const abs = path.join(vaultDir, relPath);
@@ -61,10 +78,9 @@ test.describe("cheeses 0.2 M5 浏览器级 E2E（剧本 8：实时同步胶囊 /
       await navigateToView(page, "文档库");
       await page.mouse.move(720, 400);
 
-      const topBar = page.getByTestId("app-top-bar");
-      await expect(topBar.getByTestId("sync-capsule-trigger")).toBeVisible();
+      // ADR-054①：顶栏同步图标退役，扫描/重建兜底唯一收口在设置页统一流水卡
+      await expectSyncIconRetired(page);
       await expect(page.getByTestId("action-scan-library")).toHaveCount(0);
-      await expect(page.getByTestId("action-rebuild-index")).toHaveCount(0);
       await expect(page.getByRole("button", { name: /导入.*笔记/ })).toHaveCount(0);
 
       writeNote(
@@ -87,15 +103,18 @@ test.describe("cheeses 0.2 M5 浏览器级 E2E（剧本 8：实时同步胶囊 /
         page.locator('[data-testid="document-row"][data-doc-path="notes/live-sync.md"]'),
       ).toBeVisible();
 
-      // 同步胶囊可见 sync_logs 流水，且不再包含旧黑名单弹窗按钮
-      await page.getByTestId("sync-capsule-trigger").click();
-      const capsule = page.getByTestId("sync-capsule");
-      await expect(capsule).toBeVisible();
-      await expect(capsule.getByTestId("action-open-blacklist")).toHaveCount(0);
-      const logItems = capsule.getByTestId("sync-log-item");
-      await expect(logItems.first()).toBeVisible();
-      await expect(logItems.filter({ hasText: "自动同步" }).first()).toBeVisible();
-      await page.keyboard.press("Escape");
+      // ADR-054①：sync_logs 流水随退役迁至设置页统一「运行与审计流水」，watcher 自动同步条目可见
+      await openAuditPanel(page);
+      const auditItems = page.getByTestId("audit-log-item");
+      await expect(auditItems.first()).toBeVisible();
+      await expect(auditItems.filter({ hasText: "自动同步" }).first()).toBeVisible();
+      const syncCategories = new Set<string>();
+      const itemCount = await auditItems.count();
+      for (let i = 0; i < itemCount; i++) {
+        syncCategories.add((await auditItems.nth(i).getAttribute("data-category")) ?? "");
+      }
+      expect(syncCategories.has("sync")).toBe(true);
+      await expectSyncIconRetired(page);
     } finally {
       await stack.stop();
     }
@@ -296,7 +315,8 @@ test.describe("cheeses 0.2 M5 浏览器级 E2E（剧本 8：实时同步胶囊 /
         page.locator('[data-testid="document-row"][data-doc-path="notes/rebuild-viz.md"]'),
       ).toBeVisible();
 
-      await page.getByTestId("sync-capsule-trigger").click();
+      // ADR-054①：重建搜索索引兜底迁至设置页统一流水卡（Popconfirm 语义随迁不改）
+      await openAuditPanel(page);
       const rebuildBtn = page.getByTestId("action-rebuild-index");
       await expect(rebuildBtn).toBeVisible();
       await rebuildBtn.click();
@@ -308,6 +328,8 @@ test.describe("cheeses 0.2 M5 浏览器级 E2E（剧本 8：实时同步胶囊 /
       await expect(appToast(page)).toBeVisible();
       await page.keyboard.press("Escape");
 
+      // Rule 7 字级与原生 Typography 断言回到文档库业务视图（设置页不承载该视觉量尺）
+      await navigateToView(page, "文档库");
       const forbiddenClassCount = await page.evaluate(
         () => document.body.querySelectorAll(".t-12, .t-14, .t-18").length,
       );
@@ -317,14 +339,14 @@ test.describe("cheeses 0.2 M5 浏览器级 E2E（剧本 8：实时同步胶囊 /
       await toggleUntilDark(page);
       const isDark = await page.evaluate(() => document.documentElement.classList.contains("dark"));
       expect(isDark).toBe(true);
-      const capsuleTrigger = page.getByTestId("sync-capsule-trigger");
-      await expect(capsuleTrigger).toBeVisible();
-      await capsuleTrigger.click();
-      const darkCapsule = page.getByTestId("sync-capsule");
-      await expect(darkCapsule).toBeVisible();
-      await expect(darkCapsule.getByTestId("action-calibrate")).toBeVisible();
-      await expect(darkCapsule.getByTestId("action-rebuild-index")).toBeVisible();
-      await expect(darkCapsule).not.toContainText("实时监听已开启");
+      // ADR-054①：深色主题下统一流水卡与兜底动作可用（原顶栏胶囊已退役）
+      await openAuditPanel(page);
+      const darkAuditPanel = page.getByTestId("audit-logs-panel");
+      await expect(darkAuditPanel).toBeVisible();
+      await expect(darkAuditPanel.getByTestId("action-calibrate")).toBeVisible();
+      await expect(darkAuditPanel.getByTestId("action-rebuild-index")).toBeVisible();
+      await expect(darkAuditPanel).not.toContainText("实时监听已开启");
+      await expectSyncIconRetired(page);
     } finally {
       await stack.stop();
     }

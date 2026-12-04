@@ -12,17 +12,21 @@ export class SystemService {
   private readonly documents: DocumentService;
   /** 监听偏好提供方（组合根注入 `() => watcher.isEnabled()`，避免跨域持有 watcher 实例）。 */
   private readonly watcherEnabledProvider: () => boolean;
+  /** 审计保留天数提供方（契约 06 §5.3：启动时按保留期触发过期清理）。 */
+  private readonly auditRetentionDaysProvider?: () => number;
 
   constructor(
     store: ReadModelStore,
     command: CommandService,
     documents: DocumentService,
     watcherEnabledProvider: () => boolean,
+    auditRetentionDaysProvider?: () => number,
   ) {
     this.store = store;
     this.command = command;
     this.documents = documents;
     this.watcherEnabledProvider = watcherEnabledProvider;
+    this.auditRetentionDaysProvider = auditRetentionDaysProvider;
   }
 
   /**
@@ -39,6 +43,14 @@ export class SystemService {
     } catch {
       // 同步失败已由 runSyncedScan 记入 sync_logs（status:"error"，中文错误摘要）
       // 且 store.meta.loadError 已保留，启动继续（反假零：/api/system/status 照常上报）。
+    }
+    // 契约 06 §5.3：启动时按 local-security.json#audit_retention_days 触发过期审计清理
+    if (this.auditRetentionDaysProvider) {
+      try {
+        this.store.pruneExpiredAuditLogs(this.auditRetentionDaysProvider());
+      } catch {
+        // 私有安全文件损坏或数据库重建期不阻断启动（安全读口仍保持 fail-closed）
+      }
     }
   }
 

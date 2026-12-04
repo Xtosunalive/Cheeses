@@ -2,7 +2,12 @@ import type { ConceptGroupBy, ConceptStatusFilter, RelationType } from "@cheeses
 import { RELATION_TYPES } from "@cheeses/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-export type PrimarySection = "concepts" | "graph" | "documents";
+export type PrimarySection = "concepts" | "graph" | "documents" | "settings";
+
+/** 设置二级子页（ADR-054② / ADR-055：M8 形态 3 项，`AI 发现与编译` 随 M9 上线）。 */
+export type SettingsPanel = "zones" | "pii" | "models";
+
+const SETTINGS_PANEL_SET: ReadonlySet<string> = new Set<SettingsPanel>(["zones", "pii", "models"]);
 
 /** Concept list filter state carried in the hash query (AC-R5-04 origin memory). */
 interface ConceptsRouteFilters {
@@ -24,7 +29,8 @@ export type AppRoute =
       fromConceptId?: string;
       fromConceptName?: string;
     }
-  | { view: "graph"; centerId?: string; relationType?: RelationType };
+  | { view: "graph"; centerId?: string; relationType?: RelationType }
+  | { view: "settings"; panel: SettingsPanel };
 
 const RELATION_TYPE_SET: ReadonlySet<string> = new Set<string>(RELATION_TYPES);
 const CONCEPT_STATUS_SET: ReadonlySet<string> = new Set<string>([
@@ -119,6 +125,13 @@ export function parseHashRoute(rawHash: string): AppRoute {
     return { view: "graph", centerId: center, relationType };
   }
 
+  if (pathPart === "/settings" || pathPart.startsWith("/settings/")) {
+    const rawPanel = pathPart === "/settings" ? "" : pathPart.slice("/settings/".length);
+    const panel =
+      rawPanel && SETTINGS_PANEL_SET.has(rawPanel) ? (rawPanel as SettingsPanel) : "zones";
+    return { view: "settings", panel };
+  }
+
   return { view: "concepts" };
 }
 
@@ -155,6 +168,8 @@ export function serializeRoute(route: AppRoute): string {
       const qs = params.toString();
       return qs ? `#/graph?${qs}` : "#/graph";
     }
+    case "settings":
+      return `#/settings/${route.panel}`;
   }
 }
 
@@ -165,20 +180,64 @@ export function getPrimarySection(route: AppRoute): PrimarySection {
   if (route.view === "graph") {
     return "graph";
   }
+  if (route.view === "settings") {
+    return "settings";
+  }
   return "concepts";
 }
 
-export function useHashRouter(): {
+export interface HashRouterOptions {
+  /**
+   * 外部 hash 变化（浏览器前进/后退）守卫（AC-R7-07）：返回 true 表示本次变更已被
+   * 拦截（路由暂时回退到当前已提交 hash），由调用方在用户确认后调用 `commit()` 放行。
+   */
+  onExternalHashChange?: (nextRoute: AppRoute, commit: () => void) => boolean;
+}
+
+export function useHashRouter(options?: HashRouterOptions): {
   route: AppRoute;
   navigate: (next: AppRoute) => void;
 } {
   const [route, setRoute] = useState<AppRoute>(() =>
     parseHashRoute(typeof window !== "undefined" ? window.location.hash : ""),
   );
+  const committedHashRef = useRef<string>(
+    typeof window !== "undefined" ? window.location.hash || "#/concepts" : "#/concepts",
+  );
+  const bypassHashGuardRef = useRef(false);
+  const onExternalRef = useRef(options?.onExternalHashChange);
+  onExternalRef.current = options?.onExternalHashChange;
 
   useEffect(() => {
     const onHashChange = () => {
-      setRoute(parseHashRoute(window.location.hash));
+      const nextHash = window.location.hash || "#/concepts";
+      if (bypassHashGuardRef.current) {
+        bypassHashGuardRef.current = false;
+        committedHashRef.current = nextHash;
+        setRoute(parseHashRoute(nextHash));
+        return;
+      }
+      const nextRoute = parseHashRoute(nextHash);
+      const prevHash = committedHashRef.current;
+      if (onExternalRef.current && nextHash !== prevHash) {
+        const blocked = onExternalRef.current(nextRoute, () => {
+          bypassHashGuardRef.current = true;
+          committedHashRef.current = nextHash;
+          if (window.location.hash !== nextHash) {
+            window.location.hash = nextHash;
+          } else {
+            bypassHashGuardRef.current = false;
+            setRoute(nextRoute);
+          }
+        });
+        if (blocked) {
+          // 立即无痕复原地址栏为脏会话所在 hash，等待用户确认弹层裁决
+          window.history.replaceState(null, "", prevHash);
+          return;
+        }
+      }
+      committedHashRef.current = nextHash;
+      setRoute(nextRoute);
     };
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
@@ -186,14 +245,60 @@ export function useHashRouter(): {
 
   const navigate = useCallback((next: AppRoute) => {
     const targetHash = serializeRoute(next);
+    committedHashRef.current = targetHash;
     if (window.location.hash === targetHash) {
       setRoute(next);
       return;
     }
+    bypassHashGuardRef.current = true;
     window.location.hash = targetHash;
   }, []);
 
   return { route, navigate };
+}
+
+export function buildRouteBreadcrumbs(input: {
+  route: AppRoute;
+  activeConceptTitle: string;
+  activeDocumentPath: string;
+  settingsPanelLabel: string;
+  navigate: (next: AppRoute) => void;
+}): Array<{ label: string; onClick?: () => void }> {
+  const { route, activeConceptTitle, activeDocumentPath, settingsPanelLabel, navigate } = input;
+  switch (route.view) {
+    case "concepts":
+      return [{ label: "概念库" }];
+    case "concept-detail":
+      return [
+        { label: "概念库", onClick: () => navigate({ view: "concepts" }) },
+        { label: activeConceptTitle || "概念详情" },
+      ];
+    case "concept-pending":
+      return [
+        { label: "概念库", onClick: () => navigate({ view: "concepts" }) },
+        { label: activeConceptTitle || route.pendingKey },
+      ];
+    case "documents":
+      return [{ label: "文档库" }];
+    case "document-detail": {
+      const segments = activeDocumentPath ? activeDocumentPath.split("/").filter(Boolean) : [];
+      const dirSegments = segments.length > 1 ? segments.slice(0, -1) : [];
+      if (dirSegments.length === 0) {
+        return [{ label: "文档库", onClick: () => navigate({ view: "documents" }) }];
+      }
+      return [
+        { label: "文档库", onClick: () => navigate({ view: "documents" }) },
+        ...dirSegments.map((seg) => ({ label: seg })),
+      ];
+    }
+    case "graph":
+      return [{ label: "图谱" }];
+    case "settings":
+      return [
+        { label: "设置", onClick: () => navigate({ view: "settings", panel: route.panel }) },
+        { label: settingsPanelLabel },
+      ];
+  }
 }
 
 const DETAIL_VIEW_SET: ReadonlySet<AppRoute["view"]> = new Set([

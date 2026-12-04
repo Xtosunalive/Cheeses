@@ -1,4 +1,4 @@
-import { CheesesError, type Concept, type Relation, type RelationType } from "@cheeses/shared";
+import { CheesesError, type Concept, type Relation } from "@cheeses/shared";
 import { DirectedGraph } from "graphology";
 import { hasCycle } from "graphology-dag";
 
@@ -7,32 +7,39 @@ import { hasCycle } from "graphology-dag";
  */
 
 /**
- * VAL-02: `BROADER` relations must form a strict DAG (no self-loops and no cycles),
- * validated via `graphology` + `graphology-dag` (`hasCycle`).
+ * VAL-02 泛化（ADR-049 / 契约 06 §三）：对 `ontology.yaml#relation_types` 中全部
+ * `acyclic: true` 的关系类型（`BROADER` 恒强制 true）的子图，用 `graphology-dag`
+ * 判自指与成环；非受控类型不参与判环。
  */
-export function validateBroaderAcyclic(
+export function validateAcyclicRelation(
   existingRelations: Iterable<Relation>,
   candidate: {
     readonly source_id: string;
     readonly target_id: string;
-    readonly relation_type: RelationType;
+    readonly relation_type: string;
   },
+  acyclicTypeKeys: ReadonlySet<string>,
 ): void {
-  if (candidate.relation_type !== "BROADER") {
+  if (!acyclicTypeKeys.has(candidate.relation_type)) {
     return;
   }
 
   if (candidate.source_id === candidate.target_id) {
-    throw new CheesesError(422, "VALIDATION_ERROR", "BROADER 上下位关系不允许概念指向自身。", {
-      details: [
-        {
-          rule: "VAL-02",
-          field: "target_id",
-          message: "BROADER 关系禁止自指",
-        },
-      ],
-      remediation: "请选择不同的上位概念作为目标节点。",
-    });
+    throw new CheesesError(
+      422,
+      "VALIDATION_ERROR",
+      `关系类型 ${candidate.relation_type} 为层级受控类型，不允许概念指向自身。`,
+      {
+        details: [
+          {
+            rule: "VAL-02",
+            field: "target_id",
+            message: `${candidate.relation_type} 关系禁止自指`,
+          },
+        ],
+        remediation: "请选择不同的概念作为目标节点。",
+      },
+    );
   }
 
   const graph = new DirectedGraph();
@@ -49,7 +56,7 @@ export function validateBroaderAcyclic(
   };
 
   for (const rel of existingRelations) {
-    if (rel.relation_type === "BROADER") {
+    if (acyclicTypeKeys.has(rel.relation_type)) {
       ensureEdge(rel.source_id, rel.target_id);
     }
   }
@@ -59,16 +66,16 @@ export function validateBroaderAcyclic(
     throw new CheesesError(
       422,
       "VALIDATION_ERROR",
-      "新建 BROADER 关系会导致上下位层级成环，已拦截。",
+      `新建 ${candidate.relation_type} 关系会导致层级关系成环，已拦截。`,
       {
         details: [
           {
             rule: "VAL-02",
             field: "relation_type",
-            message: `添加 BROADER(${candidate.source_id} -> ${candidate.target_id}) 会构成有向环`,
+            message: `添加 ${candidate.relation_type}(${candidate.source_id} -> ${candidate.target_id}) 会构成有向环`,
           },
         ],
-        remediation: "请检查上下位关系方向，避免形成循环继承。",
+        remediation: "请检查层级关系方向，避免形成循环继承。",
       },
     );
   }
@@ -80,7 +87,7 @@ export function validateBroaderAcyclic(
 export function validateRelationEndpoints(
   sourceId: string,
   targetId: string,
-  relationType: RelationType,
+  relationType: string,
   conceptsById: ReadonlyMap<string, Concept>,
   existingRelations?: Iterable<Relation>,
 ): void {

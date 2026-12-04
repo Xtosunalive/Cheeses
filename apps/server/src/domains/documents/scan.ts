@@ -231,6 +231,8 @@ export async function scanLibraryCore(
       if (existingRuntime) {
         const prev = existingRuntime.document;
         const status = contentHash === prev.acknowledged_hash ? "synced" : "drifted";
+        const preservedWikilinks =
+          contentHash === prev.content_hash ? existingRuntime.wikilinks : [];
         batchUpserts.push({
           entry: {
             id: prev.id,
@@ -245,7 +247,7 @@ export async function scanLibraryCore(
             content_hash: contentHash,
             status,
             content_markdown: rawMarkdown,
-            wikilinks: [],
+            wikilinks: preservedWikilinks,
           },
         });
       } else {

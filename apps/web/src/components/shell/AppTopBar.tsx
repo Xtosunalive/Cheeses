@@ -1,4 +1,3 @@
-import { SyncStatusCapsule } from "@/components/shell/SyncStatusCapsule";
 import type { ThemeMode } from "@/lib/theme";
 import { AppstoreOutlined, MoonOutlined, SearchOutlined, SunOutlined } from "@ant-design/icons";
 import { Breadcrumb, Button, Input, Layout, Tag, Tooltip, Typography, theme } from "antd";
@@ -19,8 +18,9 @@ export interface AppTopBarProps {
 }
 
 /**
- * 顶栏（ADR-037）：品牌 + 面包屑 + 全局搜索 + 自动同步胶囊 + 主题切换。
- * 旧手动「扫描目录 / 重建索引」按钮已撤除（维护操作收口同步胶囊）。
+ * 顶栏（ADR-054① 演进 ADR-037/046）：品牌 + 面包屑 + 全局 ⌘K 搜索 + 主题切换。
+ * 同步状态图标已正式退役删除，同步流水与「立即校准｜重建搜索索引」兜底维护
+ * 收口进「设置 → 模型、MCP 与日志」统一运行与审计流水卡。
  */
 export function AppTopBar({
   libraryName,
@@ -139,8 +139,6 @@ export function AppTopBar({
             data-testid="global-search-trigger"
           />
         </div>
-
-        <SyncStatusCapsule />
 
         <Tooltip title={themeLabel}>
           <Button

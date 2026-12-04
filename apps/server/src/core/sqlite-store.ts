@@ -1,16 +1,17 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
-  type AutoCleanedRelation,
+  type AiAuditLog,
+  type AiRun,
   type ConceptGroupBy,
   type ConceptStatusFilter,
   type ConceptWakeupResponse,
   type DecisionEntry,
   type GraphResponse,
   type ListConceptsResponse,
+  type NewAiAuditLog,
   type OntologyFile,
   type PendingConcept,
-  type RelationType,
   type SearchQuery,
   type SearchResponse,
   type SyncLogEntry,
@@ -19,6 +20,7 @@ import {
 import { createDefaultOntologyFile } from "./loader-truth.js";
 import { graphProjection, listConceptsProjection } from "./read-model-projections.js";
 import type {
+  ProjectionEnricher,
   ReadModelMeta,
   ReadModelStore,
   RebuildFromDiskOptions,
@@ -28,9 +30,9 @@ import type {
   RuntimeRelation,
 } from "./read-model.js";
 import { SqliteIndexEngine } from "./sqlite-engine.js";
+import { runRebuildFromDisk } from "./sqlite-rebuild.js";
 import { SCHEMA_META_KEYS, SYNC_LOGS_DEFAULT_LIMIT } from "./sqlite-schema.js";
 import { searchReadModel, wakeupConcept } from "./sqlite-search.js";
-import { loadDiskTruthSnapshot } from "./sqlite-truth-loader.js";
 
 /**
  * 0.2 derived read model (ADR-003 / ADR-041, contract 06 §五):
@@ -53,6 +55,8 @@ export class SqliteFtsReadModelStore implements ReadModelStore {
   private closed = false;
   private selfHealHandler: (() => Promise<void>) | null = null;
   private pendingSelfHeal: Promise<void> | null = null;
+  /** 投影 enrichment 依赖倒置缝（Rule 1）：由组合根注册，未注册直通缺省。 */
+  private projectionEnricher: ProjectionEnricher | null = null;
 
   constructor(libraryRealDir: string) {
     this.libraryRealDir = fs.realpathSync(libraryRealDir);
@@ -72,6 +76,49 @@ export class SqliteFtsReadModelStore implements ReadModelStore {
   /** Composition root injects serialized rebuild + discovery refresh so runtime self-heal runs through Command. */
   setSelfHealHandler(handler: () => Promise<void>): void {
     this.selfHealHandler = handler;
+  }
+
+  /**
+   * 注册/注销投影 enrichment 回调（依赖倒置缝，契约 06 §5.1）：注册后所有
+   * RuntimeDocument / RuntimeConcept 写路径（批量 upsert、syncSourcesBatch、概念
+   * create/confirm/update、clearAndMirror 重建镜像）在写行值前经 enricher 补齐
+   * `resolved_domain_ids / ai_accessible_all / source_tags`；传 null 注销（直通缺省）。
+   */
+  setProjectionEnricher(enricher: ProjectionEnricher | null): void {
+    this.projectionEnricher = enricher;
+  }
+
+  private enrichDocument(doc: RuntimeDocument): RuntimeDocument {
+    if (!this.projectionEnricher) {
+      return doc;
+    }
+    const enrichment = this.projectionEnricher({
+      document: doc.document,
+      contentMarkdown: doc.content_markdown,
+    });
+    return {
+      ...doc,
+      ...(enrichment.resolved_domain_ids !== undefined
+        ? { resolved_domain_ids: [...enrichment.resolved_domain_ids] }
+        : {}),
+      ...(enrichment.ai_accessible_all !== undefined
+        ? { ai_accessible_all: enrichment.ai_accessible_all }
+        : {}),
+      ...(enrichment.source_tags !== undefined ? { source_tags: [...enrichment.source_tags] } : {}),
+    };
+  }
+
+  private enrichConcept(record: RuntimeConcept): RuntimeConcept {
+    if (!this.projectionEnricher) {
+      return record;
+    }
+    const enrichment = this.projectionEnricher({ concept: record.concept });
+    return {
+      ...record,
+      ...(enrichment.ai_accessible_all !== undefined
+        ? { ai_accessible_all: enrichment.ai_accessible_all }
+        : {}),
+    };
   }
 
   /** Whether runtime index reads have flagged corruption pending full rebuild (ADR-041). */
@@ -156,100 +203,48 @@ export class SqliteFtsReadModelStore implements ReadModelStore {
     return this.engine.listRecentSyncLogs(limit);
   }
 
-  // --- Rebuild from disk truth ---
+  /** 追加 AI/PII/MCP 审计流水（按保留天数抽样触发过期清理，契约 06 §5.3）。 */
+  appendAiAuditLog(entry: NewAiAuditLog, retentionDays?: number): AiAuditLog {
+    return this.engine.appendAiAuditLog(entry, retentionDays);
+  }
+  /** 最近 AI/PII/MCP 审计流水（created_at DESC），统一「运行与审计流水」查询用。 */
+  listRecentAuditLogs(limit: number): AiAuditLog[] {
+    return this.engine.listRecentAuditLogs(limit);
+  }
+  /** 审计过期清理（启动时 / 修改保留天数时调用）；返回删除行数。 */
+  pruneExpiredAuditLogs(retentionDays: number): number {
+    return this.engine.pruneExpiredAuditLogs(retentionDays);
+  }
+
+  /** 最近 AI 运行记录（started_at DESC），`GET /api/ai/status` last_run 数据源。 */
+  listRecentAiRuns(limit: number): AiRun[] {
+    return this.engine.listRecentAiRuns(limit);
+  }
+  getLatestAiRun(): AiRun | null {
+    return this.engine.listRecentAiRuns(1)[0] ?? null;
+  }
+
+  // --- Rebuild from disk truth (核心编排见 sqlite-rebuild.ts) ---
 
   async rebuildFromDisk(options?: RebuildFromDiskOptions): Promise<RebuildFromDiskResult> {
-    const previousConcepts = [...this.conceptsById.values()].map((rec) => ({
-      id: rec.concept.id,
-      note_path: rec.concept.note_path,
-    }));
-
-    this.documentsById.clear();
-    this.conceptsById.clear();
-    this.pendingConcepts.clear();
-    this.relationsById.clear();
-    this.decisions = [];
-    this.meta.loadError = null;
-
-    try {
-      const snapshot = loadDiskTruthSnapshot(this.libraryRealDir);
-      this.ontology = snapshot.ontology;
-      this.decisions = snapshot.decisions;
-      this.meta.currentOntologyVersion = snapshot.maxVersion;
-
-      for (const rec of snapshot.concepts) {
-        this.conceptsById.set(rec.concept.id, rec);
-      }
-      for (const runtimeDoc of snapshot.documents) {
-        this.documentsById.set(runtimeDoc.document.id, runtimeDoc);
-      }
-      for (const rel of snapshot.activeRelations) {
-        this.relationsById.set(rel.id, rel);
-      }
-
-      const currentConceptPaths = new Set(
-        [...this.conceptsById.values()].map((rec) => rec.concept.note_path),
-      );
-      const autoRemovedConcepts = previousConcepts
-        .filter(
-          (prev) => !this.conceptsById.has(prev.id) && !currentConceptPaths.has(prev.note_path),
-        )
-        .map((prev) => prev.note_path)
-        .sort((a, b) => a.localeCompare(b));
-
-      let autoCleanedRelations: AutoCleanedRelation[] = [];
-      if (snapshot.danglingRelations.length > 0) {
-        if (options?.cleanDanglingRelations) {
-          autoCleanedRelations = await options.cleanDanglingRelations(
-            snapshot.danglingRelations.map((r) => r.id),
-          );
-        } else {
-          autoCleanedRelations = snapshot.danglingRelations.map((r) => ({
-            id: r.id,
-            source_id: r.source_id,
-            target_id: r.target_id,
-            relation_type: r.relation_type,
-            reason: "关联概念页已不存在，自动清理悬空关系",
-          }));
-        }
-      }
-
-      const syncedAtIso = new Date().toISOString();
-      this.engine.clearAndMirror(
-        this.documentsById.values(),
-        this.conceptsById.values(),
-        this.relationsById.values(),
-        {
-          ontologyVersion: String(this.meta.currentOntologyVersion),
-          lastSyncedAt: syncedAtIso,
+    return runRebuildFromDisk(
+      {
+        libraryRealDir: this.libraryRealDir,
+        engine: this.engine,
+        documentsById: this.documentsById,
+        conceptsById: this.conceptsById,
+        pendingConcepts: this.pendingConcepts,
+        relationsById: this.relationsById,
+        meta: this.meta,
+        setSnapshotState: (ontology, decisions) => {
+          this.ontology = ontology;
+          this.decisions = decisions;
         },
-      );
-      this.meta.lastSyncedAt = syncedAtIso;
-
-      return {
-        concepts_count: this.conceptsById.size,
-        relations_count: this.relationsById.size,
-        documents_count: this.documentsById.size,
-        auto_removed_concepts: autoRemovedConcepts,
-        auto_cleaned_relations: autoCleanedRelations,
-        ontology_version: this.meta.currentOntologyVersion,
-        missing_document_ids: snapshot.missingDocumentIds,
-        load_error: null,
-      };
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      this.meta.loadError = message;
-      return {
-        concepts_count: 0,
-        relations_count: 0,
-        documents_count: 0,
-        auto_removed_concepts: [],
-        auto_cleaned_relations: [],
-        ontology_version: this.meta.currentOntologyVersion,
-        missing_document_ids: [],
-        load_error: message,
-      };
-    }
+        enrichDocument: (doc) => this.enrichDocument(doc),
+        enrichConcept: (rec) => this.enrichConcept(rec),
+      },
+      options,
+    );
   }
 
   // --- Concepts ---
@@ -259,8 +254,9 @@ export class SqliteFtsReadModelStore implements ReadModelStore {
   }
 
   setRuntimeConcept(record: RuntimeConcept): void {
-    this.engine.writeConcept(record);
-    this.conceptsById.set(record.concept.id, record);
+    const enriched = this.enrichConcept(record);
+    this.engine.writeConcept(enriched);
+    this.conceptsById.set(enriched.concept.id, enriched);
   }
 
   removeRuntimeConcept(id: string): void {
@@ -342,8 +338,9 @@ export class SqliteFtsReadModelStore implements ReadModelStore {
   }
 
   setRuntimeDocument(doc: RuntimeDocument): void {
-    this.engine.writeDocument(doc);
-    this.documentsById.set(doc.document.id, doc);
+    const enriched = this.enrichDocument(doc);
+    this.engine.writeDocument(enriched);
+    this.documentsById.set(enriched.document.id, enriched);
   }
 
   removeRuntimeDocument(id: string): void {
@@ -381,7 +378,7 @@ export class SqliteFtsReadModelStore implements ReadModelStore {
     this.relationsById.delete(id);
   }
 
-  getGraph(options?: { center_id?: string; relation_type?: RelationType }): GraphResponse {
+  getGraph(options?: { center_id?: string; relation_type?: string }): GraphResponse {
     return graphProjection(this, options);
   }
 

@@ -16,6 +16,8 @@ import {
 /**
  * VAL-06 目录黑名单校验面（M5，契约 06 §三）：纯校验函数实现在 `ignore-paths.ts`
  * （零 I/O），此处并入 validator 统一校验面供后续 domains 调用；写盘仍必须走 Command。
+ * （VAL-02 在 `validator-relations.ts`、VAL-07 在 `validator-domain.ts`、VAL-08 在
+ * `validator-ai.ts`：1.0 按域拆分模块，domains 直接按文件引用。）
  */
 export {
   isBlacklistedRelPath,

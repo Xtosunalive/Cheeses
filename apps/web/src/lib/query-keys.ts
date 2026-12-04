@@ -1,4 +1,4 @@
-import type { ListConceptsQuery, RelationType } from "@cheeses/shared";
+import type { AuditLogCategoryFilter, ListConceptsQuery, RelationType } from "@cheeses/shared";
 
 export interface DocumentsTreeQueryKey {
   source_root?: string;
@@ -6,6 +6,11 @@ export interface DocumentsTreeQueryKey {
   drifted_only?: boolean;
   include_blacklisted?: boolean;
   q?: string;
+}
+
+export interface AuditLogsQueryKey {
+  limit?: number;
+  category?: AuditLogCategoryFilter;
 }
 
 export const queryKeys = {
@@ -20,4 +25,9 @@ export const queryKeys = {
   documentDetail: (id: string) => ["document-detail", id] as const,
   graph: (query?: { center_id?: string; relation_type?: RelationType }) =>
     ["graph", query ?? {}] as const,
+  // --- v1.0 M8 设置域（生长型逻辑知识域 / 本机安全配置 / 统一运行与审计流水） ---
+  domains: ["domains"] as const,
+  aiStatus: ["ai-status"] as const,
+  securitySettings: ["security-settings"] as const,
+  auditLogs: (query?: AuditLogsQueryKey) => ["audit-logs", query ?? {}] as const,
 };

@@ -67,12 +67,12 @@ function extractDuplicateKeyField(message: string): string | undefined {
 
 /**
  * Strictly parses a YAML string using eemeli/yaml (`uniqueKeys: true`), rejects anchors/aliases,
- * checks `spec_version === "1.0"`, and validates against the given Zod `.strict()` schema.
+ * checks `spec_version === "1.0"`, and validates against the given Zod v4 strict schema.
  * Always reports exact file path, 1-based line number, field name, and human-readable reason.
  */
 export function parseStrictYaml<T>(
   rawText: string,
-  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
+  schema: z.ZodType<T>,
   relFilePath: string,
   lineOffset = 0,
 ): StrictYamlParseResult<T> {
@@ -193,12 +193,17 @@ export function parseStrictYaml<T>(
   const parsed = schema.safeParse(jsValue);
   if (!parsed.success) {
     const firstIssue = parsed.error.issues[0]!;
-    let lookupPath: (string | number)[] = [...firstIssue.path];
-    let field = firstIssue.path.map(String).join(".");
+    // zod v4: issue.path 为 PropertyKey[]（理论可含 symbol）；真身 YAML 全为字符串键，
+    // 此处仅保留 string/number 段供行号定位。
+    const schemaPath = firstIssue.path.filter(
+      (seg): seg is string | number => typeof seg === "string" || typeof seg === "number",
+    );
+    let lookupPath: (string | number)[] = [...schemaPath];
+    let field = schemaPath.map(String).join(".");
 
     if (firstIssue.code === "unrecognized_keys" && firstIssue.keys.length > 0) {
       const badKey = firstIssue.keys[0]!;
-      lookupPath = [...firstIssue.path, badKey];
+      lookupPath = [...schemaPath, badKey];
       field = field ? `${field}.${badKey}` : badKey;
     }
 

@@ -94,7 +94,7 @@ export function GraphCanvas({
           markerHeight="7"
           orient="auto-start-reverse"
         >
-          <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill={token.colorTextQuaternary} />
+          <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill={token.colorTextTertiary} />
         </marker>
         <marker
           id="graph-arrow-selected"
@@ -183,7 +183,8 @@ export function GraphCanvas({
               <path
                 d={pathD}
                 fill="none"
-                stroke={emphasize ? token.colorPrimary : token.colorTextQuaternary}
+                // 关键图谱连线 ≥3:1（契约 07 §三.2）：quaternary 亮色仅 2.07:1，改用已校准 tertiary
+                stroke={emphasize ? token.colorPrimary : token.colorTextTertiary}
                 strokeWidth={emphasize ? 2 : 1.25}
                 markerEnd={emphasize ? "url(#graph-arrow-selected)" : "url(#graph-arrow-default)"}
               />

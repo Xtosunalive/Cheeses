@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import {
   CheesesError,
+  DEFAULT_AI_PREFERENCES,
   DEFAULT_DOMAIN_DESCRIPTION,
   DEFAULT_DOMAIN_ID,
   DEFAULT_DOMAIN_NAME,
@@ -33,7 +34,11 @@ export function createDefaultOntologyFile(): OntologyFile {
         id: DEFAULT_DOMAIN_ID,
         name: DEFAULT_DOMAIN_NAME,
         description: DEFAULT_DOMAIN_DESCRIPTION,
+        color: "sky",
         ai_accessible: false,
+        match_tags: [],
+        linked_doc_ids: [],
+        linked_dir_prefixes: [],
       },
     ],
     rules: [],
@@ -42,6 +47,8 @@ export function createDefaultOntologyFile(): OntologyFile {
     source_roots: [],
     ignore_paths: [],
     relation_types: DEFAULT_RELATION_TYPE_DEFS.map((d) => ({ ...d })),
+    // 1.0 新增：AI 偏好可选块（省略时全部取默认值，契约 06 §2.1）
+    ai_preferences: { ...DEFAULT_AI_PREFERENCES },
   };
 }
 
@@ -70,7 +77,7 @@ export function createDefaultDecisionsFile(): DecisionsFile {
 function loadOptionalTruthYaml<T>(
   libraryRealDir: string,
   relPath: string,
-  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
+  schema: z.ZodType<T>,
   defaultFactory: () => T,
 ): { file: T; exists: boolean } {
   const absPath = assertPathInSandbox(libraryRealDir, relPath);

@@ -11,7 +11,7 @@ import {
   UpOutlined,
 } from "@ant-design/icons";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Spin, Tag, theme } from "antd";
+import { Button, Popconfirm, Spin, Tag, theme } from "antd";
 import type { CSSProperties } from "react";
 
 export interface DocumentConceptReadingCardProps {
@@ -123,16 +123,24 @@ export function DocumentConceptReadingCard({
               去确认并润色
             </Button>
             {onRejectPending ? (
-              <Button
-                size="small"
-                loading={isRejecting}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onRejectPending();
-                }}
+              <Popconfirm
+                title="确认永久忽略该待确认概念？"
+                description="忽略后写入永久驳回记录，该候选以后不会再出现。"
+                okText="永久忽略"
+                cancelText="取消"
+                okButtonProps={{ danger: true }}
+                onConfirm={onRejectPending}
               >
-                忽略
-              </Button>
+                <Button
+                  size="small"
+                  loading={isRejecting}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                  }}
+                >
+                  忽略
+                </Button>
+              </Popconfirm>
             ) : null}
           </div>
         </div>

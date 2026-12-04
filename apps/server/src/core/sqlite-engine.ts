@@ -1,10 +1,29 @@
 import fs from "node:fs";
 import path from "node:path";
-import { type PendingConcept, type SyncLogEntry, SyncLogEntrySchema } from "@cheeses/shared";
+import type {
+  AiAuditLog,
+  AiRun,
+  NewAiAuditLog,
+  PendingConcept,
+  SyncLogEntry,
+} from "@cheeses/shared";
 import type Database from "better-sqlite3";
 import { and, eq } from "drizzle-orm";
 import { type BetterSQLite3Database, drizzle } from "drizzle-orm/better-sqlite3";
+import { logger } from "./logger.js";
 import type { RuntimeConcept, RuntimeDocument, RuntimeRelation } from "./read-model.js";
+import {
+  appendAiAuditLogOp,
+  appendSyncLogOp,
+  listRecentAiRunsOp,
+  listRecentAuditLogsOp,
+  listRecentSyncLogsOp,
+  pruneExpiredAuditLogsOp,
+  pruneSupersededLlmPendingsOp,
+  replacePendingAllOp,
+  upsertPendingOp,
+} from "./sqlite-ai-ops.js";
+import { PRUNE_WIKILINK_PENDING_SQL } from "./sqlite-ai-schema.js";
 import { segmentTextForFts } from "./sqlite-fts.js";
 import {
   existingIndexIsHealthy,
@@ -17,14 +36,12 @@ import {
   conceptFtsValues,
   conceptRowValues,
   documentRowValues,
-  pendingRowValues,
   relationRowValues,
 } from "./sqlite-rows.js";
 import {
   ALL_TABLES_FOR_REBUILD,
   SCHEMA_META_KEYS,
   SYNC_LOGS_DEFAULT_LIMIT,
-  SYNC_LOGS_RETENTION,
   conceptDomainsTable,
   conceptEvidenceTable,
   conceptPropertiesTable,
@@ -32,7 +49,6 @@ import {
   documentsTable,
   relationsTable,
   schemaMeta,
-  syncLogsTable,
 } from "./sqlite-schema.js";
 
 interface FtsDocumentMatchRow {
@@ -97,7 +113,7 @@ export class SqliteIndexEngine {
       // 底层库已物理损坏时仍保留内存标记并通知重建
     }
     if (!alreadyMarked) {
-      process.stderr.write(`[cheeses] 读索引遇坏数据行/异常，已自动标记重建：${reason}\n`);
+      logger.warn({ reason }, "读索引遇坏数据行/异常，已自动标记重建");
       this.onCorruptionDetected?.();
     }
   }
@@ -187,48 +203,11 @@ export class SqliteIndexEngine {
   // --- M5 sync_logs (contract 06 §五.7): 运行流水，跨 rebuild 保留 ---
 
   appendSyncLog(entry: Omit<SyncLogEntry, "id">): SyncLogEntry {
-    return this.tx(() => {
-      const inserted = this.ddb
-        .insert(syncLogsTable)
-        .values({
-          trigger: entry.trigger,
-          startedAt: entry.started_at,
-          durationMs: entry.duration_ms,
-          status: entry.status,
-          summary: entry.summary,
-        })
-        .returning({ id: syncLogsTable.id })
-        .get();
-      this.db
-        .prepare(
-          "DELETE FROM sync_logs WHERE id NOT IN (SELECT id FROM sync_logs ORDER BY started_at DESC, id DESC LIMIT ?)",
-        )
-        .run(SYNC_LOGS_RETENTION);
-      return { id: inserted.id, ...entry };
-    });
+    return this.tx(() => appendSyncLogOp(this.db, this.ddb, entry));
   }
 
-  /** Recent sync ledger rows ordered `started_at DESC`, skipping & flagging corrupt rows (ADR-041). */
   listRecentSyncLogs(limit: number = SYNC_LOGS_DEFAULT_LIMIT): SyncLogEntry[] {
-    try {
-      const rows = this.db
-        .prepare(
-          "SELECT id, trigger, started_at, duration_ms, status, summary FROM sync_logs ORDER BY started_at DESC, id DESC LIMIT ?",
-        )
-        .all(limit) as Array<Record<string, unknown>>;
-      const entries: SyncLogEntry[] = [];
-      let corruptFound = false;
-      for (const row of rows) {
-        const parsed = SyncLogEntrySchema.safeParse(row);
-        if (parsed.success) entries.push(parsed.data);
-        else corruptFound = true;
-      }
-      if (corruptFound) this.markNeedsRebuild("sync_logs 存在 schema 非法坏行");
-      return entries;
-    } catch (err) {
-      this.markNeedsRebuild(err instanceof Error ? err.message : String(err));
-      return [];
-    }
+    return listRecentSyncLogsOp(this.db, limit, (reason) => this.markNeedsRebuild(reason));
   }
 
   private tx<T>(fn: () => T): T {
@@ -326,36 +305,44 @@ export class SqliteIndexEngine {
   }
 
   replacePendingAll(items: readonly PendingConcept[]): void {
-    this.tx(() => {
-      this.db.prepare("DELETE FROM pending_concepts").run();
-      const insert = this.db.prepare(
-        "INSERT INTO pending_concepts (pending_key, name, normalized_name, evidence_json, discovered_at) VALUES (?, ?, ?, ?, ?)",
-      );
-      const now = new Date().toISOString();
-      for (const item of items) {
-        const row = pendingRowValues(item, now);
-        insert.run(
-          row.pendingKey,
-          row.name,
-          row.normalizedName,
-          row.evidenceJson,
-          row.discoveredAt,
-        );
-      }
-    });
+    this.tx(() => replacePendingAllOp(this.db, items));
   }
 
   upsertPending(item: PendingConcept): void {
-    const row = pendingRowValues(item, new Date().toISOString());
-    this.db
-      .prepare(
-        "INSERT OR REPLACE INTO pending_concepts (pending_key, name, normalized_name, evidence_json, discovered_at) VALUES (?, ?, ?, ?, ?)",
-      )
-      .run(row.pendingKey, row.name, row.normalizedName, row.evidenceJson, row.discoveredAt);
+    upsertPendingOp(this.db, item);
   }
 
   deletePending(pendingKey: string): void {
     this.db.prepare("DELETE FROM pending_concepts WHERE pending_key = ?").run(pendingKey);
+  }
+
+  // --- v1.0 AI 提案与审计（契约 06 §5.2/§5.3，原语见 sqlite-ai-ops.ts） ---
+
+  pruneSupersededLlmPendings(
+    certifiedNormalizedNames: ReadonlySet<string>,
+    rejectedConceptNormalizedNames: ReadonlySet<string>,
+  ): number {
+    return pruneSupersededLlmPendingsOp(
+      this.db,
+      certifiedNormalizedNames,
+      rejectedConceptNormalizedNames,
+    );
+  }
+
+  pruneExpiredAuditLogs(retentionDays: number): number {
+    return pruneExpiredAuditLogsOp(this.db, retentionDays);
+  }
+
+  appendAiAuditLog(entry: NewAiAuditLog, retentionDays?: number): AiAuditLog {
+    return this.tx(() => appendAiAuditLogOp(this.db, entry, retentionDays));
+  }
+
+  listRecentAuditLogs(limit: number): AiAuditLog[] {
+    return listRecentAuditLogsOp(this.db, limit, (reason) => this.markNeedsRebuild(reason));
+  }
+
+  listRecentAiRuns(limit: number): AiRun[] {
+    return listRecentAiRunsOp(this.db, limit, (reason) => this.markNeedsRebuild(reason));
   }
 
   /**
@@ -375,6 +362,9 @@ export class SqliteIndexEngine {
       for (const table of ALL_TABLES_FOR_REBUILD) {
         this.db.prepare(`DELETE FROM "${table}"`).run();
       }
+      // 契约 06 §5.3 重建保留边界：wikilink 候选清空重扫；llm_discovery 与全部运行态表保留
+      //（过期项由 store 层在投影重建后调用 pruneSupersededLlmPendings 剔除）。
+      this.db.prepare(PRUNE_WIKILINK_PENDING_SQL).run();
       for (const doc of documents) {
         this.writeDocument(doc);
       }

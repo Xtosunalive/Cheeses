@@ -565,11 +565,16 @@ describe("HTTP API contract & 5 Golden Scenarios (zero-port app.request)", () =>
       expect(item.relative_path.startsWith("/")).toBe(false);
     }
 
-    // AC-R1-02：.cheeses/ 内仅允许派生索引（零 .md 副本、零与原文同字节文件）
+    // AC-R1-02 / 契约 06 §1：.cheeses/ 内仅允许派生索引与本机私有安全配置（零 .md 副本、零与原文同字节文件）
     const cheesesDir = path.join(vault.realDir, ".cheeses");
     expect(fs.existsSync(cheesesDir)).toBe(true);
     const cheesesEntries = fs.readdirSync(cheesesDir);
-    const allowedIndexFiles = new Set(["index.sqlite", "index.sqlite-wal", "index.sqlite-shm"]);
+    const allowedIndexFiles = new Set([
+      "index.sqlite",
+      "index.sqlite-wal",
+      "index.sqlite-shm",
+      "local-security.json",
+    ]);
     for (const name of cheesesEntries) {
       expect(allowedIndexFiles.has(name), `.cheeses/ 内出现非法文件：${name}`).toBe(true);
     }

@@ -274,7 +274,7 @@ describe("SPEC shell, graph and toast-era notification contracts", () => {
     expect(html).not.toContain("·");
   });
 
-  it("AppTopBar omits redundant library Tag when libraryName === cheeses, keeps the global search trigger, and replaces manual scan/rebuild buttons with the sync capsule", () => {
+  it("AppTopBar retires the sync icon entirely (ADR-054①): only the ⌘K trigger and theme toggle remain", () => {
     const client = createStaticQueryClient();
     client.setQueryData(queryKeys.systemStatus, {
       library_name: "cheeses",
@@ -312,10 +312,12 @@ describe("SPEC shell, graph and toast-era notification contracts", () => {
     expect(sameNameBar).toContain('data-testid="action-toggle-theme"');
     expect(sameNameBar).not.toContain("·");
 
-    // 剧本 8 ③ / ADR-045：手动扫描/重建按钮撤除，顶栏仅保留极简同步图标触发器（无冗余「自动同步中」文字）
+    // ADR-054①：同步图标正式退役删除——0 同步触发器、顶栏 0 同步 testid 前缀残留；
+    // 手动扫描/重建按钮同样不在（兜底维护收口进设置页统一流水卡）
+    expect(sameNameBar).not.toContain('data-testid="sync-capsule-trigger"');
     expect(sameNameBar).not.toContain('data-testid="action-scan-library"');
     expect(sameNameBar).not.toContain('data-testid="action-rebuild-index"');
-    expect(sameNameBar).toContain('data-testid="sync-capsule-trigger"');
     expect(sameNameBar).not.toContain("自动同步中");
+    expect(sameNameBar).not.toMatch(/data-testid="sync-/);
   });
 });

@@ -1,3 +1,4 @@
+import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { apiClient } from "@/lib/api-client";
 import type { AppRoute } from "@/lib/router";
 import { FileTextOutlined, SearchOutlined } from "@ant-design/icons";
@@ -78,6 +79,8 @@ export function GlobalSearchModal({ open, onClose, onNavigate }: GlobalSearchMod
   const [results, setResults] = useState<SearchResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const [searchError, setSearchError] = useState<unknown>(null);
+  const [retryTick, setRetryTick] = useState(0);
   const [activeIndex, setActiveIndex] = useState(0);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -86,10 +89,12 @@ export function GlobalSearchModal({ open, onClose, onNavigate }: GlobalSearchMod
     setQuery("");
     setResults(null);
     setErrorText(null);
+    setSearchError(null);
     setLoading(false);
     setActiveIndex(0);
   }, [open]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: retryTick 仅作重试触发器，不入读取集
   useEffect(() => {
     if (!open) return;
     const trimmed = query.trim();
@@ -97,6 +102,7 @@ export function GlobalSearchModal({ open, onClose, onNavigate }: GlobalSearchMod
       abortRef.current?.abort();
       setResults(null);
       setErrorText(null);
+      setSearchError(null);
       setLoading(false);
       setActiveIndex(0);
       return;
@@ -112,11 +118,13 @@ export function GlobalSearchModal({ open, onClose, onNavigate }: GlobalSearchMod
           if (controller.signal.aborted) return;
           setResults(res);
           setErrorText(null);
+          setSearchError(null);
           setActiveIndex(0);
         })
         .catch((err: unknown) => {
           if (controller.signal.aborted) return;
           setResults(null);
+          setSearchError(err);
           setErrorText(err instanceof Error ? err.message : "搜索失败，请重试。");
         })
         .finally(() => {
@@ -124,7 +132,7 @@ export function GlobalSearchModal({ open, onClose, onNavigate }: GlobalSearchMod
         });
     }, SEARCH_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
-  }, [query, open]);
+  }, [query, open, retryTick]);
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
@@ -168,14 +176,19 @@ export function GlobalSearchModal({ open, onClose, onNavigate }: GlobalSearchMod
     color: token.colorTextTertiary,
   };
 
+  const LISTBOX_ID = "global-search-listbox";
+
   const renderItem = (row: SearchRow, flatIndex: number): ReactNode => {
     const isActive = flatIndex === activeIndex;
     return (
       // AntD List has no semantic option element; the combobox keyboard pattern
-      // (AC-R5-03) requires explicit role="option" rows, hence the a11y override.
+      // (AC-R5-03 / ADR-054③ ARIA) requires explicit role="option" rows with stable
+      // ids for aria-activedescendant, hence the a11y overrides below.
       // biome-ignore lint/a11y/useSemanticElements: listbox option rows rendered by AntD List
+      // biome-ignore lint/a11y/useFocusableInteractive: focus stays on the combobox input
       <List.Item
         role="option"
+        id={`global-search-option-${flatIndex}`}
         aria-selected={isActive}
         tabIndex={0}
         onClick={() => openRow(row)}
@@ -241,6 +254,11 @@ export function GlobalSearchModal({ open, onClose, onNavigate }: GlobalSearchMod
         onKeyDown={handleInputKeyDown}
         placeholder="搜索概念、属性、文档…"
         prefix={<SearchOutlined style={{ color: token.colorTextQuaternary }} aria-hidden="true" />}
+        role="combobox"
+        aria-expanded={rows.length > 0}
+        aria-controls={LISTBOX_ID}
+        aria-activedescendant={rows.length > 0 ? `global-search-option-${activeIndex}` : undefined}
+        aria-label="全局搜索"
         data-testid="global-search-input"
       />
 
@@ -250,12 +268,13 @@ export function GlobalSearchModal({ open, onClose, onNavigate }: GlobalSearchMod
             <Spin />
           </div>
         ) : errorText ? (
-          <div
-            className="px-3 py-6 text-center"
-            style={{ color: token.colorTextSecondary }}
-            data-testid="global-search-error"
-          >
-            {errorText}
+          <div data-testid="global-search-error">
+            {/* AC-R7-07 诚实四态：请求失败就近重试，不伪装空结果 */}
+            <QueryErrorState
+              error={searchError ?? new Error(errorText)}
+              onRetry={() => setRetryTick((tick) => tick + 1)}
+              compact
+            />
           </div>
         ) : rows.length === 0 ? (
           <div
@@ -268,7 +287,15 @@ export function GlobalSearchModal({ open, onClose, onNavigate }: GlobalSearchMod
               : "输入关键词检索概念、别名、要点、自由属性与文档正文"}
           </div>
         ) : (
-          <div className="max-h-[420px] overflow-y-auto">
+          // biome-ignore lint/a11y/useSemanticElements: listbox 容器服务于 combobox ARIA 模式
+          // biome-ignore lint/a11y/useFocusableInteractive: 焦点由 combobox 输入框统一管理
+          <div
+            role="listbox"
+            id={LISTBOX_ID}
+            aria-label="搜索结果"
+            className="max-h-[420px] overflow-y-auto"
+            data-testid="global-search-listbox"
+          >
             {conceptCount > 0 ? (
               <>
                 <div className="px-3 pt-1 pb-1 font-medium" style={groupHeaderStyle}>
@@ -299,7 +326,7 @@ export function GlobalSearchModal({ open, onClose, onNavigate }: GlobalSearchMod
 
       <div
         className="mt-2 flex items-center gap-3"
-        style={{ color: token.colorTextQuaternary }}
+        style={{ color: token.colorTextTertiary }}
         data-testid="global-search-footer-hint"
       >
         <span>↑↓ 选择</span>

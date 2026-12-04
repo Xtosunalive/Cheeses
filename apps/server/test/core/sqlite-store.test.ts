@@ -607,11 +607,11 @@ describe("core/sqlite-store M5 (sync_logs 流水 + SCHEMA_VERSION=2 自愈, cont
     legacy.prepare("INSERT INTO documents (id) VALUES ('stale-v1-doc')").run();
     legacy.close();
 
-    // v2 引擎打开时健康检查发现版本失配 -> 整文件丢弃重建 -> 真身回填
+    // v1.0.0 引擎打开时健康检查发现版本失配 -> 整文件丢弃重建 -> 真身回填（0.2.5 -> 1.0.0 升级走自动重建）
     const store = trackedStore(realDir);
     const rebuilt = await store.rebuildFromDisk();
     expect(rebuilt.load_error).toBeNull();
-    expect(SCHEMA_VERSION).toBe("2");
+    expect(SCHEMA_VERSION).toBe("1.0.0");
     const check = new Database(path.join(realDir, ".cheeses/index.sqlite"), { readonly: true });
     expect(
       (
@@ -619,7 +619,7 @@ describe("core/sqlite-store M5 (sync_logs 流水 + SCHEMA_VERSION=2 自愈, cont
           value: string;
         }
       ).value,
-    ).toBe("2");
+    ).toBe("1.0.0");
     expect((check.prepare("SELECT COUNT(*) n FROM documents").get() as { n: number }).n).toBe(0);
     // v1 从未有 sync_logs，v2 建表后流水从零开始
     expect((check.prepare("SELECT COUNT(*) n FROM sync_logs").get() as { n: number }).n).toBe(0);

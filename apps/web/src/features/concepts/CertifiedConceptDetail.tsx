@@ -1,8 +1,10 @@
+import { QueryErrorState } from "@/components/shell/QueryErrorState";
+import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import { SinglePageView } from "@/components/shell/SinglePageView";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
-import type { Concept } from "@cheeses/shared";
+import { clearDirtySession, useDirtySessionRegistration } from "@/lib/unsaved-guard";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App as AntApp, Button, Card, Form, Spin, theme } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -15,7 +17,9 @@ import {
 import {
   ConceptDetailEditForm,
   type ConceptEditFormValues,
+  buildInitialFormValues,
   conceptEditFormValuesToRows,
+  serializeFormValues,
 } from "./ConceptDetailEditForm";
 import { ConceptDetailHeaderBar } from "./ConceptDetailHeaderBar";
 import { KeyPointsBox, PropertyTilesBox, SummaryBox } from "./ConceptDetailReadSections";
@@ -38,40 +42,6 @@ export interface CertifiedConceptDetailProps {
   onOpenInGraph: (conceptId: string) => void;
   onBackToOrigin: () => void;
   onTitleResolved?: (title: string) => void;
-}
-
-function buildInitialFormValues(concept: Concept): ConceptEditFormValues {
-  return {
-    name: concept.name,
-    summary: concept.summary,
-    keyPoints: concept.key_points.length > 0 ? concept.key_points : [""],
-    aliases: concept.aliases,
-    tags: concept.tags,
-    propertyRows: Object.entries(concept.properties).map(([key, value]) => ({
-      key,
-      value: String(value),
-    })),
-  };
-}
-
-/**
- * Canonical serialization of form values for the dirty snapshot compare. Key order
- * and Form.List registration timing must not affect the result, so every field is
- * normalized explicitly instead of comparing raw `getFieldsValue()` JSON.
- */
-function serializeFormValues(values: Partial<ConceptEditFormValues> | undefined): string {
-  const v = values ?? {};
-  return JSON.stringify({
-    name: v.name ?? "",
-    summary: v.summary ?? "",
-    keyPoints: (v.keyPoints ?? []).map((point) => point ?? ""),
-    aliases: (v.aliases ?? []).filter((alias) => Boolean(alias)),
-    tags: (v.tags ?? []).filter((tag) => Boolean(tag)),
-    propertyRows: (v.propertyRows ?? []).map((row) => ({
-      key: row?.key ?? "",
-      value: row?.value ?? "",
-    })),
-  });
 }
 
 export function CertifiedConceptDetail({
@@ -153,6 +123,14 @@ export function CertifiedConceptDetail({
     setDirty(serializeFormValues(form.getFieldsValue()) !== snapshotRef.current);
   }, [form]);
 
+  // AC-R7-07：编辑态脏会话注册进全局守卫（卸载 / 复原自动注销），
+  // 侧导航 / ⌘K / 面包屑 / 返回 / 抽屉关闭等全出口据此拦截确认。
+  useDirtySessionRegistration(
+    `concept-edit-${conceptId}`,
+    editMode && dirty,
+    `概念「${data?.concept.name ?? conceptId}」的未保存编辑内容`,
+  );
+
   const saveMutation = useMutation({
     mutationFn: (payload: Parameters<typeof apiClient.updateConcept>[1]) =>
       apiClient.updateConcept(conceptId, payload),
@@ -174,10 +152,12 @@ export function CertifiedConceptDetail({
   const deleteRelationMutation = useMutation({
     mutationFn: apiClient.deleteRelation,
     onSuccess: async () => {
+      // AC-R7-07：破坏性操作就近反馈（契约 07 §三.3）
+      toast.success("已删除该关联关系");
       await queryClient.invalidateQueries();
     },
     onError: (err) => {
-      setFormError(err instanceof ApiClientError ? err.message : "删除关系失败，请重试。");
+      toast.error(err instanceof ApiClientError ? err.message : "删除关系失败，请重试。");
     },
   });
 
@@ -211,7 +191,11 @@ export function CertifiedConceptDetail({
       okText: "放弃修改",
       okType: "danger",
       cancelText: "继续编辑",
-      onOk: action,
+      onOk: () => {
+        // 放行前先注销脏会话，避免后续守卫出口二次拦截
+        clearDirtySession(`concept-edit-${conceptId}`);
+        action();
+      },
     });
   };
 
@@ -244,6 +228,11 @@ export function CertifiedConceptDetail({
     setConflictOpen(false);
   };
 
+  // 404/请求失败时重置标题，避免顶栏残留上一概念面包屑
+  useEffect(() => {
+    if (detailQuery.isError) onTitleResolved?.("");
+  }, [detailQuery.isError, onTitleResolved]);
+
   if (detailQuery.isLoading) {
     return (
       <div className="flex h-full min-h-[200px] items-center justify-center">
@@ -252,16 +241,31 @@ export function CertifiedConceptDetail({
     );
   }
 
+  // AC-R7-07 诚实四态：按 ApiClientError.status 分流 404 与网络/服务错误，就近重试
   if (detailQuery.isError || !data) {
+    const isNotFound =
+      detailQuery.error instanceof ApiClientError && detailQuery.error.status === 404;
+    const backLabel = mode === "drawer" ? "关闭" : "返回上一页";
     return (
       <div className="flex h-full items-center justify-center p-6">
-        <Card className="max-w-[420px] text-center">
-          <p className="mb-3" style={{ color: token.colorText }}>
-            未找到该概念，可能已在本地目录中被移除。
-          </p>
-          <Button size="small" onClick={onBackToOrigin}>
-            {mode === "drawer" ? "关闭" : "返回上一页"}
-          </Button>
+        <Card className="w-full max-w-[420px] text-center">
+          {isNotFound ? (
+            <>
+              <p className="mb-3" style={{ color: token.colorText }}>
+                未找到该概念，可能已在本地目录中被移除。
+              </p>
+              <Button size="small" onClick={onBackToOrigin}>
+                {backLabel}
+              </Button>
+            </>
+          ) : (
+            <QueryErrorState
+              error={detailQuery.error}
+              onRetry={() => void detailQuery.refetch()}
+              compact
+              extraAction={{ label: backLabel, onClick: onBackToOrigin }}
+            />
+          )}
         </Card>
       </div>
     );
@@ -273,6 +277,7 @@ export function CertifiedConceptDetail({
       data-testid="certified-concept-detail"
       data-mode={editMode ? "edit" : "read"}
     >
+      {mode === "page" ? <SemanticPageTitle title={data.concept.name} /> : null}
       {isInvalid && data.format_error ? (
         <FormatErrorBanner formatError={data.format_error} />
       ) : null}

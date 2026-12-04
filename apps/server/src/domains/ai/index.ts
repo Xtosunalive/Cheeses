@@ -1,0 +1,196 @@
+import {
+  type AiLastRunSummary,
+  type AiPreferences,
+  type AiStatusResponse,
+  CheesesError,
+  DEFAULT_AI_PREFERENCES,
+  type TestAiModelRequest,
+  type TestAiModelResponse,
+} from "@cheeses/shared";
+import { isBlacklistedRelPath } from "../../core/ignore-paths.js";
+import type { LocalSecurityManager } from "../../core/local-security.js";
+import type { ReadModelStore } from "../../core/read-model.js";
+import { callChatCompletion } from "./llm-client.js";
+import {
+  aiProviderDisplay,
+  describeSlotConfigGap,
+  resolveAiModelSlotFromTask,
+  resolveAiModelSlots,
+  resolveAiTimeoutMs,
+} from "./model-config.js";
+import { PiiGuard } from "./pii-guard.js";
+
+/**
+ * AI 引擎域门面（M8：模型槽位状态 + 连通实测；ADR-051 / 契约 07 §2.2）：
+ * - `GET /api/ai/status`：`.env` 脱敏槽位（每次现读 env）+ `last_run`（M8 期
+ *   发现管线未上线，返回 null 是诚实态）+ `pending_delta_docs_count`
+ *   （`sync_status='drifted' && ai_accessible_all=1` 计数）+ `ai_preferences`；
+ * - `POST /api/ai/models/test`：按任务实测连通，**绝不静默回落**；未配置/端点错误
+ *   均以 200 契约形态 `{ ok:false, error }` 明确报出缺失/出错键位（UI 单形态消费）；
+ *   两次连通测试调用（无论成败）均写 `ai_audit_logs`（category llm_call，不含正文）。
+ * M9 的 discovery 管线 / wiki 起草与 `POST /api/ai/discovery/run` 路由一律不在本期
+ * （ADR-055：M8 严禁提前实现 discovery 守门链路由）。
+ */
+export class AiService {
+  private readonly store: ReadModelStore;
+  private readonly security: LocalSecurityManager;
+  readonly piiGuard: PiiGuard;
+
+  constructor(store: ReadModelStore, security: LocalSecurityManager) {
+    this.store = store;
+    this.security = security;
+    this.piiGuard = new PiiGuard(security);
+  }
+
+  getStatus(): AiStatusResponse {
+    const models = resolveAiModelSlots(); // 每次现读 env（隔离 E2E 靠进程 env 注入）
+    const lastRun = this.store.getLatestAiRun();
+    const last_run: AiLastRunSummary | null = lastRun
+      ? {
+          run_id: lastRun.run_id,
+          task_type: lastRun.task_type,
+          status: lastRun.status,
+          started_at: lastRun.started_at,
+        }
+      : null;
+
+    // 待处理变更授权文档数：drifted × 已授权（ai_accessible_all=1），拉黑冻结期不计
+    const ignorePaths = this.store.getOntology().ignore_paths;
+    const pendingDeltaDocsCount = this.store
+      .listDocuments()
+      .filter(
+        (runtimeDoc) =>
+          runtimeDoc.document.status === "drifted" &&
+          runtimeDoc.ai_accessible_all === 1 &&
+          !runtimeDoc.document.excluded_by_blacklist &&
+          !isBlacklistedRelPath(runtimeDoc.document.relative_path, ignorePaths),
+      ).length;
+
+    const aiPreferences: AiPreferences =
+      this.store.getOntology().ai_preferences ?? DEFAULT_AI_PREFERENCES;
+    return {
+      models,
+      last_run,
+      pending_delta_docs_count: pendingDeltaDocsCount,
+      ai_preferences: aiPreferences,
+    };
+  }
+
+  /** `POST /api/ai/models/test`：单任务连通实测（0 明文密钥；失败在契约形态内报错）。 */
+  async testModel(input: TestAiModelRequest): Promise<TestAiModelResponse> {
+    const slot = resolveAiModelSlotFromTask(input.task);
+    const startedAt = Date.now();
+    const provider = aiProviderDisplay(slot.base_url);
+    const latency = () => Math.max(0, Date.now() - startedAt);
+
+    // 未配置/配置不完整：200 { ok:false } 明确报出缺失键位，绝不静默回落其他槽位
+    if (!slot.enabled || !slot.api_key_configured) {
+      const missing = describeSlotConfigGap(slot);
+      const error = `模型任务「${input.task}」未配置：缺少 ${missing.join("、")}（单任务留空即关闭该任务）。`;
+      this.appendTestAudit({
+        operation: input.task,
+        provider,
+        requestModel: slot.model,
+        status: "error",
+        detailSummary: `连通测试未配置：缺失 ${missing.join("、")}`,
+        durationMs: latency(),
+      });
+      return { ok: false, provider, model: slot.model, latency_ms: latency(), error };
+    }
+
+    const apiKey = process.env[slot.api_key_var] ?? "";
+    try {
+      const result = await callChatCompletion({
+        slot,
+        apiKey,
+        timeoutMs: resolveAiTimeoutMs(),
+        messages: [{ role: "user", content: "连通测试：请原样回复 OK" }],
+      });
+      this.appendTestAudit({
+        operation: input.task,
+        provider: result.provider,
+        requestModel: result.request_model,
+        responseModel: result.response_model,
+        inputTokens: result.input_tokens,
+        outputTokens: result.output_tokens,
+        finishReason: result.finish_reason,
+        status: "ok",
+        detailSummary: "连通测试成功",
+        durationMs: result.latency_ms,
+      });
+      return {
+        ok: true,
+        provider: result.provider,
+        model: result.response_model,
+        latency_ms: result.latency_ms,
+      };
+    } catch (err) {
+      // 端点错误（502/503/504）：同样以 200 契约形态明确报出错键位，绝不回落
+      const message =
+        err instanceof CheesesError
+          ? err.message
+          : "连通测试失败：模型端点返回了未知错误，请检查端点配置。";
+      this.appendTestAudit({
+        operation: input.task,
+        provider,
+        requestModel: slot.model,
+        status: "error",
+        detailSummary: `连通测试失败：${message}`,
+        durationMs: latency(),
+      });
+      return { ok: false, provider, model: slot.model, latency_ms: latency(), error: message };
+    }
+  }
+
+  /** 连通测试审计（category llm_call，仅记脱敏元数据，0 正文 0 密钥）。 */
+  private appendTestAudit(entry: {
+    readonly operation: string;
+    readonly provider: string;
+    readonly requestModel: string;
+    readonly responseModel?: string;
+    readonly inputTokens?: number | null;
+    readonly outputTokens?: number | null;
+    readonly finishReason?: string;
+    readonly status: "ok" | "error";
+    readonly detailSummary: string;
+    readonly durationMs: number;
+  }): void {
+    this.store.appendAiAuditLog(
+      {
+        category: "llm_call",
+        operation: entry.operation,
+        actor: "LocalOwner",
+        provider: entry.provider,
+        request_model: entry.requestModel,
+        response_model: entry.responseModel ?? "",
+        input_tokens: entry.inputTokens ?? null,
+        output_tokens: entry.outputTokens ?? null,
+        finish_reason: entry.finishReason ?? "",
+        status: entry.status,
+        ref_ids: [],
+        detail_summary: entry.detailSummary,
+        duration_ms: entry.durationMs,
+      },
+      this.auditRetentionDays(),
+    );
+  }
+
+  private auditRetentionDays(): number | undefined {
+    // 审计保留天数随安全配置（0600 local-security.json）一并读取；失败不阻断主流程
+    try {
+      return this.security.getAuditRetentionDays();
+    } catch {
+      return undefined;
+    }
+  }
+}
+
+// 仅导出跨域/组合根真实消费的公共面（knip 0 死导出纪律；pii-guard / llm-client /
+// model-config 的内部工具由本域内部与镜像单测直接消费，不经门面二次转出）。
+export {
+  aiProviderDisplay,
+  describeSlotConfigGap,
+  resolveAiModelSlotFromTask,
+  resolveAiModelSlots,
+  resolveAiTimeoutMs,
+} from "./model-config.js";

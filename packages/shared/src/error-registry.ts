@@ -34,6 +34,38 @@ export const ERROR_REGISTRY: Record<ErrorCode, { status: number; userMessage: st
     status: 422,
     userMessage: "该文件的版本格式不受当前应用支持，请升级应用或调整文件版本标记。",
   },
+  MCP_UNAUTHORIZED: {
+    status: 401,
+    userMessage: "本机访问令牌缺失或无效，请求已被严拒（不降级）。请在本机设置页重新复制令牌。",
+  },
+  ROLE_FORBIDDEN: {
+    status: 403,
+    userMessage: "该操作仅限本机所有者执行，当前身份没有写权限。",
+  },
+  AI_SCOPE_FORBIDDEN: {
+    status: 403,
+    userMessage: "目标内容所属知识域未开放云端处理，已按授权边界拦截本次请求。",
+  },
+  DEFAULT_DOMAIN_LOCKED: {
+    status: 409,
+    userMessage: "默认知识域不可删除，仅可编辑其名称与简介。",
+  },
+  PII_PATTERN_INVALID: {
+    status: 422,
+    userMessage: "自定义匹配规则的正则表达式语法有误，请修正后重试。",
+  },
+  AI_ENDPOINT_ERROR: {
+    status: 502,
+    userMessage: "模型服务返回了无法解析的响应，请检查模型端点配置后重试。",
+  },
+  AI_ENDPOINT_UNREACHABLE: {
+    status: 503,
+    userMessage: "暂时无法连接模型服务，请确认服务已启动或网络可用后重试。",
+  },
+  AI_ENDPOINT_TIMEOUT: {
+    status: 504,
+    userMessage: "模型服务响应超时，请稍后重试或在配置中调大超时时间。",
+  },
   CONFIG_ERROR: {
     status: 500,
     userMessage: "本地服务配置有误，无法继续运行，请检查启动配置。",

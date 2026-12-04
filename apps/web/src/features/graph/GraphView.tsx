@@ -2,6 +2,8 @@ import {
   ActiveExpansionCard,
   type GraphExpansionTarget,
 } from "@/components/shell/ActiveExpansionCard";
+import { QueryErrorState } from "@/components/shell/QueryErrorState";
+import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { RELATION_TYPES, RELATION_TYPE_DISPLAY_NAMES, type RelationType } from "@cheeses/shared";
@@ -154,6 +156,26 @@ export function GraphView({
     );
   }
 
+  // AC-R7-07 诚实四态：图谱查询失败必须先于空态分支，绝不伪装「暂无概念图谱」
+  if (graphQuery.isError && !graphQuery.data) {
+    return (
+      <div
+        className="flex h-full items-center justify-center p-6"
+        style={{ background: token.colorBgLayout }}
+        data-testid="graph-error-state"
+      >
+        <Card className="w-full max-w-[440px]">
+          <SemanticPageTitle title="图谱" />
+          <QueryErrorState
+            error={graphQuery.error}
+            onRetry={() => void graphQuery.refetch()}
+            retryLabel="重试"
+          />
+        </Card>
+      </div>
+    );
+  }
+
   if (certifiedOptions.length === 0 && nodes.length === 0) {
     return (
       <div
@@ -162,6 +184,7 @@ export function GraphView({
         data-testid="graph-empty-state"
       >
         <Card className="w-full max-w-[440px] text-center">
+          <SemanticPageTitle title="图谱" />
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
             description={
@@ -190,6 +213,7 @@ export function GraphView({
       style={{ background: token.colorBgLayout }}
       data-testid="graph-view"
     >
+      <SemanticPageTitle title="图谱" />
       <div className="absolute top-4 left-4 z-20" data-testid="graph-filter-bar">
         <Card size="small" styles={{ body: { padding: "8px 12px" } }}>
           <div className="flex flex-wrap items-center gap-3">

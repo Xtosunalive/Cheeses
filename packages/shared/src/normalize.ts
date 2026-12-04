@@ -15,3 +15,15 @@ export function normalizeTerm(raw: string): string {
 export function conceptFingerprint(raw: string): string {
   return `concept:${normalizeTerm(raw)}`;
 }
+
+/**
+ * 关系永久驳回指纹（契约 06 §2.2，1.0 新增）：
+ * Format: "relation:" + normalizeTerm(source) + "|" + relationType + "|" + normalizeTerm(target)
+ */
+export function relationFingerprint(
+  sourceName: string,
+  relationType: string,
+  targetName: string,
+): string {
+  return `relation:${normalizeTerm(sourceName)}|${relationType}|${normalizeTerm(targetName)}`;
+}

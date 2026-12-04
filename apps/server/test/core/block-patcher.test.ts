@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  applyWikiToFreeform,
   extractKeyPointsAndFreeBody,
   patchConceptKeyPoints,
   splitMarkdownFrontmatter,
@@ -145,5 +146,106 @@ describe("core/block-patcher", () => {
     expect(split.frontmatterStartLine).toBe(2);
     expect(split.frontmatterRaw).toBe('spec_version: "1.0"\nname: "Kafka"\n');
     expect(split.bodyRaw).toBe("\n# Kafka\n");
+  });
+
+  // --- 1.0 Wiki 双区保护（契约 06 §2.3 第 2 条 / ADR-052，M9 接线面） ---
+
+  it("applyWikiToFreeform fill: replaces only ## 说明与思考 while keeping frontmatter bytes and ## 要点 byte-identical", () => {
+    const body = [
+      "",
+      "# Apache Kafka",
+      "",
+      "## 要点",
+      "- 顺序写盘",
+      "",
+      "## 说明与思考",
+      "",
+      "旧的手写自由正文。",
+      "",
+    ].join("\n");
+
+    const filled = applyWikiToFreeform(body, "LLM 生成的综述草稿。\n\n- 结论 A\n- 结论 B", "fill");
+    expect(filled).toBe(
+      [
+        "",
+        "# Apache Kafka",
+        "",
+        "## 要点",
+        "- 顺序写盘",
+        "",
+        "## 说明与思考",
+        "",
+        "LLM 生成的综述草稿。",
+        "",
+        "- 结论 A",
+        "- 结论 B",
+        "",
+      ].join("\n"),
+    );
+
+    // 代码块中的假要点字样保持原样（要点区不受影响）
+    expect(filled).toContain("## 要点\n- 顺序写盘");
+  });
+
+  it("applyWikiToFreeform append: preserves every original free-body byte (lists, code fences with fake headings) and appends at the end", () => {
+    const freeSection = [
+      "## 说明与思考",
+      "",
+      "1. 手写列表项一",
+      "2. 手写列表项二",
+      "",
+      "```markdown",
+      "## 要点",
+      "## 说明与思考",
+      "- 代码块里的假标题必须免疫",
+      "```",
+      "",
+      "结尾行。",
+      "",
+    ].join("\n");
+    const body = `\n# 概念\n\n## 要点\n- 要点甲\n\n${freeSection}`;
+
+    const appended = applyWikiToFreeform(body, "AI 追加的综述。", "append");
+    const appendedFree = appended.slice(appended.indexOf("## 说明与思考"));
+    // 原有自由正文逐字节保留（含代码块与假标题），草稿接在内容末尾
+    expect(appendedFree.startsWith(freeSection)).toBe(true);
+    expect(appendedFree).toContain("AI 追加的综述。");
+    expect(appendedFree.indexOf("## 说明与思考")).toBe(0);
+    // 要点区逐字节不变
+    expect(appended).toContain("## 要点\n- 要点甲\n\n");
+  });
+
+  it("applyWikiToFreeform appends after fenced blocks inside the free section without touching them", () => {
+    const body = [
+      "",
+      "# 围栏概念",
+      "",
+      "## 说明与思考",
+      "手写段落。",
+      "",
+      "~~~",
+      "## 说明与思考",
+      "围栏内的假自由正文区（不得二次命中）",
+      "~~~",
+      "",
+      "尾行",
+    ].join("\n");
+
+    const appended = applyWikiToFreeform(body, "草稿尾。", "append");
+    // 只命中围栏外第一个真标题，追加发生在「尾行」之后而非围栏内部
+    expect(appended).toContain("~~~\n## 说明与思考\n围栏内的假自由正文区（不得二次命中）\n~~~");
+    expect(appended.endsWith("草稿尾。\n")).toBe(true);
+    expect(appended).toContain("手写段落。");
+  });
+
+  it("applyWikiToFreeform creates the section at EOF when missing and keeps bytes for CRLF bodies", () => {
+    expect(applyWikiToFreeform("", "草稿", "fill")).toBe("## 说明与思考\n草稿\n");
+    expect(applyWikiToFreeform("\n# 概念\n\n## 要点\n- 甲", "草稿", "append")).toBe(
+      "\n# 概念\n\n## 要点\n- 甲\n\n## 说明与思考\n草稿\n",
+    );
+
+    const crlfBody = "## 说明与思考\r\n手写。\r\n";
+    const crlfFilled = applyWikiToFreeform(crlfBody, "草稿。", "fill");
+    expect(crlfFilled).toBe("## 说明与思考\r\n\r\n草稿。\r\n");
   });
 });

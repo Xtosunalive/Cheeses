@@ -87,7 +87,7 @@ function renderDetail(client = createInteractiveQueryClient()): void {
 }
 
 async function expandWakeupPanel(user: ReturnType<typeof userEvent.setup>): Promise<void> {
-  await user.click(screen.getByText("发现历史相关文档（FTS5 反向唤醒）"));
+  await user.click(screen.getByText("发现历史相关文档（关联推荐）"));
 }
 
 describe("SPEC FTS5 reverse wakeup panel (AC-R4-05)", () => {

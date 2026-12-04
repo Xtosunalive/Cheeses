@@ -1,6 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
-import { CheesesError, type Concept, DEFAULT_DOMAIN_ID, type Relation } from "@cheeses/shared";
+import {
+  CheesesError,
+  type Concept,
+  DEFAULT_DOMAIN_ID,
+  type Relation,
+  acyclicRelationTypeKeys,
+} from "@cheeses/shared";
 import { describe, expect, it } from "vitest";
 import { createTempVault } from "../../../../vitest.setup.js";
 import {
@@ -10,7 +16,7 @@ import {
 } from "../../src/boot/sandbox.js";
 import { parseConceptFile } from "../../src/core/loader-concepts.js";
 import {
-  validateBroaderAcyclic,
+  validateAcyclicRelation,
   validateRelationEndpoints,
 } from "../../src/core/validator-relations.js";
 import {
@@ -20,6 +26,9 @@ import {
   validateProperties,
   validateRelationRationale,
 } from "../../src/core/validator.js";
+
+/** 仅 BROADER 受控的最小关系类型集（模拟旧库缺省 defs，acyclic 缺省行为）。 */
+const BROADER_ACYCLIC = acyclicRelationTypeKeys([]);
 
 function makeCertifiedConcept(id: string, name: string, domainIds = [DEFAULT_DOMAIN_ID]): Concept {
   return {
@@ -121,11 +130,15 @@ describe("core/loader & validator & boot/sandbox", () => {
   it("VAL-02: rejects BROADER self-loop and cycles (A->B->A and A->B->C->A) with 422", () => {
     // Self-loop
     expect(() =>
-      validateBroaderAcyclic([], {
-        source_id: "A",
-        target_id: "A",
-        relation_type: "BROADER",
-      }),
+      validateAcyclicRelation(
+        [],
+        {
+          source_id: "A",
+          target_id: "A",
+          relation_type: "BROADER",
+        },
+        BROADER_ACYCLIC,
+      ),
     ).toThrowError(CheesesError);
 
     const existing: Relation[] = [
@@ -155,11 +168,15 @@ describe("core/loader & validator & boot/sandbox", () => {
 
     // Direct 2-cycle B -> A
     try {
-      validateBroaderAcyclic(existing, {
-        source_id: "B",
-        target_id: "A",
-        relation_type: "BROADER",
-      });
+      validateAcyclicRelation(
+        existing,
+        {
+          source_id: "B",
+          target_id: "A",
+          relation_type: "BROADER",
+        },
+        BROADER_ACYCLIC,
+      );
       expect.unreachable("Should reject 2-cycle");
     } catch (err) {
       expect(err).toBeInstanceOf(CheesesError);
@@ -168,11 +185,15 @@ describe("core/loader & validator & boot/sandbox", () => {
 
     // 3-cycle C -> A
     try {
-      validateBroaderAcyclic(existing, {
-        source_id: "C",
-        target_id: "A",
-        relation_type: "BROADER",
-      });
+      validateAcyclicRelation(
+        existing,
+        {
+          source_id: "C",
+          target_id: "A",
+          relation_type: "BROADER",
+        },
+        BROADER_ACYCLIC,
+      );
       expect.unreachable("Should reject 3-cycle");
     } catch (err) {
       expect(err).toBeInstanceOf(CheesesError);
@@ -181,20 +202,28 @@ describe("core/loader & validator & boot/sandbox", () => {
 
     // Acyclic D -> A is allowed
     expect(() =>
-      validateBroaderAcyclic(existing, {
-        source_id: "D",
-        target_id: "A",
-        relation_type: "BROADER",
-      }),
+      validateAcyclicRelation(
+        existing,
+        {
+          source_id: "D",
+          target_id: "A",
+          relation_type: "BROADER",
+        },
+        BROADER_ACYCLIC,
+      ),
     ).not.toThrow();
 
     // Non-BROADER reverse edge (e.g. CONTRASTS_WITH) is allowed
     expect(() =>
-      validateBroaderAcyclic(existing, {
-        source_id: "B",
-        target_id: "A",
-        relation_type: "CONTRASTS_WITH",
-      }),
+      validateAcyclicRelation(
+        existing,
+        {
+          source_id: "B",
+          target_id: "A",
+          relation_type: "CONTRASTS_WITH",
+        },
+        BROADER_ACYCLIC,
+      ),
     ).not.toThrow();
   });
 

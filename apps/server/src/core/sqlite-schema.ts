@@ -1,4 +1,5 @@
 import { index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { AI_SCHEMA_DDL_STATEMENTS } from "./sqlite-ai-schema.js";
 
 /**
  * `.cheeses/index.sqlite` derived read-model schema (contract 06 §五, sole authority).
@@ -11,11 +12,14 @@ import { index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlit
  */
 
 /**
- * M5 升位 "1" -> "2"（契约 06 §五.7 新增 sync_logs 同步流水表）：
- * 旧 v1 库文件经启动健康检查发现版本失配即整文件丢弃重建（v1 从未有过 sync_logs，
- * 流水零损失）；v2 起正常 rebuildFromDisk 清空真身投影表时绝不清空 sync_logs。
+ * M8 升位 "2" -> "1.0.0"（契约 06 §五）：documents 增 `resolved_domain_ids_json /
+ * ai_accessible_all`，concepts 增 `ai_accessible_all` 与 `idx_concepts_mcp_gate` 门禁索引，
+ * `pending_concepts` 扩为全列统一承载 wikilink 与 llm_discovery 候选，并新增 5 张本机
+ * 运行态表（`ai_runs / synonym_clusters / pending_relations / wiki_drafts / ai_audit_logs`，
+ * DDL 见 `sqlite-ai-schema.ts`）。旧 v2 库文件经启动健康检查发现版本失配即整文件丢弃
+ * 重建（0.2.5 -> 1.0.0 升级走自动重建）。
  */
-export const SCHEMA_VERSION = "2";
+export const SCHEMA_VERSION = "1.0.0";
 
 export const SCHEMA_META_KEYS = {
   schemaVersion: "schema_version",
@@ -47,6 +51,9 @@ export const documentsTable = sqliteTable(
     excludedByBlacklist: integer("excluded_by_blacklist").notNull().default(0),
     sourceTagsJson: text("source_tags_json").notNull().default("[]"),
     wikilinksJson: text("wikilinks_json").notNull().default("[]"),
+    // 1.0 新增（契约 06 §5.1）：逻辑知识域计算态，由 Agent-Server 的知识域 CRUD 同事务重算。
+    resolvedDomainIdsJson: text("resolved_domain_ids_json").notNull().default("[]"),
+    aiAccessibleAll: integer("ai_accessible_all").notNull().default(0),
     lastScannedAt: text("last_scanned_at").notNull(),
   },
   (t) => [index("idx_documents_root_dir").on(t.sourceRoot, t.dirPath)],
@@ -73,10 +80,19 @@ export const conceptsTable = sqliteTable(
     fileSha256: text("file_sha256").notNull(),
     ontologyVersion: integer("ontology_version").notNull(),
     freeBodyReadonly: text("free_body_readonly").notNull().default(""),
+    // 1.0 新增（契约 06 §5.1）：当且仅当概念所有所属知识域均 ai_accessible=true 时置 1。
+    aiAccessibleAll: integer("ai_accessible_all").notNull().default(0),
   },
   (t) => [
     index("idx_concepts_norm_name").on(t.normalizedName),
     index("idx_concepts_lifecycle_cert").on(t.lifecycle, t.certification),
+    // MCP 读侧单点门禁联合索引（数据门：先过滤再计数分页）。
+    index("idx_concepts_mcp_gate").on(
+      t.lifecycle,
+      t.certification,
+      t.formatStatus,
+      t.aiAccessibleAll,
+    ),
   ],
 );
 
@@ -143,13 +159,22 @@ export const relationsTable = sqliteTable(
   ],
 );
 
-export const pendingConceptsTable = sqliteTable("pending_concepts", {
-  pendingKey: text("pending_key").primaryKey(),
-  name: text("name").notNull(),
-  normalizedName: text("normalized_name").notNull(),
-  evidenceJson: text("evidence_json").notNull(),
-  discoveredAt: text("discovered_at").notNull(),
-});
+export const pendingConceptsTable = sqliteTable(
+  "pending_concepts",
+  {
+    pendingKey: text("pending_key").primaryKey(),
+    origin: text("origin").notNull().default("wikilink"),
+    runId: text("run_id"),
+    name: text("name").notNull(),
+    normalizedName: text("normalized_name").notNull(),
+    draftSummary: text("draft_summary").notNull().default(""),
+    draftPropertiesJson: text("draft_properties_json").notNull().default("{}"),
+    suggestedDomainId: text("suggested_domain_id").notNull().default(""),
+    evidenceJson: text("evidence_json").notNull(),
+    discoveredAt: text("discovered_at").notNull(),
+  },
+  (t) => [index("idx_pending_origin").on(t.origin)],
+);
 
 export const syncLogsTable = sqliteTable(
   "sync_logs",
@@ -184,6 +209,8 @@ export const SCHEMA_DDL_STATEMENTS: readonly string[] = [
   excluded_by_blacklist INTEGER NOT NULL DEFAULT 0,
   source_tags_json TEXT NOT NULL DEFAULT '[]',
   wikilinks_json TEXT NOT NULL DEFAULT '[]',
+  resolved_domain_ids_json TEXT NOT NULL DEFAULT '[]',
+  ai_accessible_all INTEGER NOT NULL DEFAULT 0,
   last_scanned_at TEXT NOT NULL,
   UNIQUE(source_root, relative_path)
 )`,
@@ -206,10 +233,12 @@ export const SCHEMA_DDL_STATEMENTS: readonly string[] = [
   note_path TEXT NOT NULL,
   file_sha256 TEXT NOT NULL,
   ontology_version INTEGER NOT NULL,
-  free_body_readonly TEXT NOT NULL DEFAULT ''
+  free_body_readonly TEXT NOT NULL DEFAULT '',
+  ai_accessible_all INTEGER NOT NULL DEFAULT 0
 )`,
   "CREATE INDEX IF NOT EXISTS idx_concepts_norm_name ON concepts(normalized_name)",
   "CREATE INDEX IF NOT EXISTS idx_concepts_lifecycle_cert ON concepts(lifecycle, certification)",
+  "CREATE INDEX IF NOT EXISTS idx_concepts_mcp_gate ON concepts(lifecycle, certification, format_status, ai_accessible_all)",
   `CREATE TABLE IF NOT EXISTS concept_domains (
   concept_id TEXT NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
   domain_id TEXT NOT NULL,
@@ -248,13 +277,20 @@ export const SCHEMA_DDL_STATEMENTS: readonly string[] = [
 )`,
   "CREATE INDEX IF NOT EXISTS idx_relations_source ON relations(source_id)",
   "CREATE INDEX IF NOT EXISTS idx_relations_target ON relations(target_id)",
+  // 契约 06 §5.1 逐字 DDL：pending_concepts 扩为全列，统一承载 AST 双链与 LLM 发现候选
   `CREATE TABLE IF NOT EXISTS pending_concepts (
   pending_key TEXT PRIMARY KEY,
+  origin TEXT NOT NULL DEFAULT 'wikilink',
+  run_id TEXT,
   name TEXT NOT NULL,
   normalized_name TEXT NOT NULL,
+  draft_summary TEXT NOT NULL DEFAULT '',
+  draft_properties_json TEXT NOT NULL DEFAULT '{}',
+  suggested_domain_id TEXT NOT NULL DEFAULT '',
   evidence_json TEXT NOT NULL,
   discovered_at TEXT NOT NULL
 )`,
+  "CREATE INDEX IF NOT EXISTS idx_pending_origin ON pending_concepts(origin)",
   // 契约 06 §五.7 逐字 DDL：M5 同步历史流水表（顶栏状态胶囊展开回看最近同步结果）
   `CREATE TABLE IF NOT EXISTS sync_logs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -283,6 +319,8 @@ export const SCHEMA_DDL_STATEMENTS: readonly string[] = [
   body_text,
   tokenize = 'unicode61'
 )`,
+  // 契约 06 §5.2 逐字 DDL：v1.0 新增 5 张本机派生 AI 提案与可过期审计表（sqlite-ai-schema.ts）
+  ...AI_SCHEMA_DDL_STATEMENTS,
 ];
 
 const FTS_DOCUMENTS_TABLE = "fts_documents";
@@ -290,10 +328,13 @@ const FTS_CONCEPTS_TABLE = "fts_concepts";
 
 /**
  * Tables (including the two FTS5 virtual tables) fully cleared during a rebuild.
- * `sync_logs` is deliberately NOT listed: it is a runtime operational ledger (运行流水)
- * rather than a truth projection, so normal `rebuildFromDisk` cycles MUST preserve it
- * (contract 06 §五.7). Only a full-file discard (quick_check failure / schema_version
- * mismatch at engine open) may lose the ledger, because the whole file is recreated.
+ * `sync_logs` 与 v1.0 新增的 5 张运行态表 is deliberately NOT listed: they are runtime
+ * operational ledgers / AI 提案（运行流水）rather than truth projections, so normal
+ * `rebuildFromDisk` cycles MUST preserve them (contract 06 §5.3). `pending_concepts` 亦
+ * 不整表清空：引擎仅按 `origin = 'wikilink'` 清空重扫（llm_discovery 行保留并剔除过期项，
+ * 见 `PRUNE_WIKILINK_PENDING_SQL` / `PRUNE_SUPERSEDED_LLM_PENDING_SQL`）。
+ * Only a full-file discard (quick_check failure / schema_version mismatch at engine open)
+ * may lose the ledgers, because the whole file is recreated.
  */
 export const ALL_TABLES_FOR_REBUILD = [
   "concept_domains",
@@ -302,7 +343,6 @@ export const ALL_TABLES_FOR_REBUILD = [
   "concepts",
   "documents",
   "relations",
-  "pending_concepts",
   FTS_CONCEPTS_TABLE,
   FTS_DOCUMENTS_TABLE,
 ] as const;

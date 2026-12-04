@@ -1,4 +1,6 @@
 import type {
+  AiAuditLog,
+  AiRun,
   AutoCleanedRelation,
   Concept,
   ConceptGroupBy,
@@ -8,11 +10,11 @@ import type {
   FormatError,
   GraphResponse,
   ListConceptsResponse,
+  NewAiAuditLog,
   OntologyFile,
   PendingConcept,
   RebuildIndexResponse,
   Relation,
-  RelationType,
   SearchQuery,
   SearchResponse,
   SourceDocument,
@@ -24,6 +26,15 @@ export interface RuntimeDocument {
   readonly document: SourceDocument;
   readonly content_markdown?: string;
   readonly wikilinks: WikilinkOccurrence[];
+  /**
+   * 1.0 逻辑知识域计算态（契约 06 §5.1，ADR-049）：由投影 enricher（见
+   * `setProjectionEnricher`）在写行值前补齐；未注册/未计算时缺省——落库取 `[] / 0 / []`。
+   * 领域计算逻辑归 Agent-Server（domains/ontology），core 只负责「有则如实落库」。
+   */
+  readonly resolved_domain_ids?: readonly string[];
+  readonly ai_accessible_all?: number;
+  /** 原文 `source_tags[]`（划词建概念/知识域 match_tags 匹配的数据源）。 */
+  readonly source_tags?: readonly string[];
 }
 
 export interface RuntimeConcept {
@@ -32,6 +43,8 @@ export interface RuntimeConcept {
   readonly free_body_markdown: string;
   readonly format_error?: FormatError;
   readonly has_key_points_heading: boolean;
+  /** 1.0 概念出域门禁计算态：所有所属域均 ai_accessible=true 时为 1；enricher 补齐，缺省 0。 */
+  readonly ai_accessible_all?: number;
 }
 
 export type RuntimeRelation = Relation;
@@ -45,6 +58,24 @@ export interface ReadModelMeta {
   lastScannedAt: string | null;
   loadError: string | null;
 }
+
+/**
+ * 投影 enrichment 依赖倒置缝（Rule 1：core 禁 import domains）：知识域逻辑归属
+ * （`resolved_domain_ids / ai_accessible_all / source_tags`）的计算由 domains/ontology
+ * 提供，经本回调注入 core 写路径；未注册时直通（行值取 `[] / 0 / []` 缺省）。
+ * 接线由 Agent-Server 在组合根（createApp）完成。
+ */
+interface ProjectionEnrichment {
+  readonly resolved_domain_ids?: readonly string[];
+  readonly ai_accessible_all?: number;
+  readonly source_tags?: readonly string[];
+}
+
+export type ProjectionEnricher = (input: {
+  readonly document?: SourceDocument;
+  readonly contentMarkdown?: string;
+  readonly concept?: Concept;
+}) => ProjectionEnrichment;
 
 export interface RebuildFromDiskOptions {
   /**
@@ -96,6 +127,28 @@ export interface ReadModelStore {
   /** 按 started_at DESC 返回最近同步流水（默认 20 条）。 */
   listRecentSyncLogs(limit?: number): SyncLogEntry[];
 
+  /**
+   * v1.0 AI/PII/MCP 审计流水（契约 06 §5.2 ai_audit_logs，OTel GenAI 字段约定，
+   * 默认不记正文）。`retentionDays` 传入时写入后按契约 §5.3 抽样触发过期清理。
+   */
+  appendAiAuditLog(entry: NewAiAuditLog, retentionDays?: number): AiAuditLog;
+  /** 按 created_at DESC 返回最近 AI/PII/MCP 审计流水。 */
+  listRecentAuditLogs(limit: number): AiAuditLog[];
+  /** 审计过期清理（启动时 / 修改保留天数时调用，契约 06 §5.3）；返回删除行数。 */
+  pruneExpiredAuditLogs(retentionDays: number): number;
+
+  /** 最近 AI 运行记录（started_at DESC），`GET /api/ai/status` 的 last_run 数据源。 */
+  listRecentAiRuns(limit: number): AiRun[];
+  /** 最近一次 AI 运行记录（无任何运行时返回 null）。 */
+  getLatestAiRun(): AiRun | null;
+
+  /**
+   * 注册投影 enrichment 回调（依赖倒置缝，见 `ProjectionEnricher`）。传 null 注销。
+   * 注册后对随后所有 RuntimeDocument / RuntimeConcept 写路径生效（含批量 upsert 与
+   * `clearAndMirror` 重建镜像）。
+   */
+  setProjectionEnricher(enricher: ProjectionEnricher | null): void;
+
   listConcepts(filter?: {
     status?: ConceptStatusFilter;
     tag?: string;
@@ -125,7 +178,7 @@ export interface ReadModelStore {
   setRuntimeRelation(rel: RuntimeRelation): void;
   removeRuntimeRelation(id: string): void;
 
-  getGraph(options?: { center_id?: string; relation_type?: RelationType }): GraphResponse;
+  getGraph(options?: { center_id?: string; relation_type?: string }): GraphResponse;
 
   /** ⌘K aggregate search over concepts, aliases, key points, free properties, and document bodies. */
   search(query: SearchQuery): SearchResponse;

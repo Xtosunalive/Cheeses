@@ -1,5 +1,5 @@
 import { DeleteOutlined, PlusOutlined } from "@ant-design/icons";
-import { MAX_KEY_POINTS, MAX_SUMMARY_LENGTH } from "@cheeses/shared";
+import { type Concept, MAX_KEY_POINTS, MAX_SUMMARY_LENGTH } from "@cheeses/shared";
 import { AutoComplete, Button, Card, Form, Input, Select, theme } from "antd";
 import type { FormInstance } from "antd";
 import { useState } from "react";
@@ -23,6 +23,35 @@ export function conceptEditFormValuesToRows(
     key: row?.key ?? "",
     value: row?.value ?? "",
   }));
+}
+
+export function buildInitialFormValues(concept: Concept): ConceptEditFormValues {
+  return {
+    name: concept.name,
+    summary: concept.summary,
+    keyPoints: concept.key_points.length > 0 ? concept.key_points : [""],
+    aliases: concept.aliases,
+    tags: concept.tags,
+    propertyRows: Object.entries(concept.properties).map(([key, value]) => ({
+      key,
+      value: String(value),
+    })),
+  };
+}
+
+export function serializeFormValues(values: Partial<ConceptEditFormValues> | undefined): string {
+  const v = values ?? {};
+  return JSON.stringify({
+    name: v.name ?? "",
+    summary: v.summary ?? "",
+    keyPoints: (v.keyPoints ?? []).map((point) => point ?? ""),
+    aliases: (v.aliases ?? []).filter((alias) => Boolean(alias)),
+    tags: (v.tags ?? []).filter((tag) => Boolean(tag)),
+    propertyRows: (v.propertyRows ?? []).map((row) => ({
+      key: row?.key ?? "",
+      value: row?.value ?? "",
+    })),
+  });
 }
 
 export interface ConceptDetailEditFormProps {

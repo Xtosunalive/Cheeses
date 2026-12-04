@@ -9,24 +9,31 @@ export const ErrorCodeSchema = z.enum([
   "VALIDATION_ERROR",
   "UNSUPPORTED_SPEC_VERSION",
   "INTERNAL_ERROR",
+  // --- v1.0 M8 新增（契约 07 §2.4 状态码语义） ---
+  "MCP_UNAUTHORIZED",
+  "ROLE_FORBIDDEN",
+  "AI_SCOPE_FORBIDDEN",
+  "DEFAULT_DOMAIN_LOCKED",
+  "PII_PATTERN_INVALID",
+  "AI_ENDPOINT_ERROR",
+  "AI_ENDPOINT_UNREACHABLE",
+  "AI_ENDPOINT_TIMEOUT",
 ]);
 
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>;
 
-export const ErrorDetailSchema = z
-  .object({
-    file: z.string().optional(),
-    line: z.number().int().optional(),
-    column: z.number().int().optional(),
-    field: z.string().optional(),
-    rule: z.string().optional(),
-    message: z.string().optional(),
-    expected_sha256: z.string().optional(),
-    actual_sha256: z.string().optional(),
-    ours: z.string().optional(),
-    theirs: z.string().optional(),
-  })
-  .strict();
+export const ErrorDetailSchema = z.strictObject({
+  file: z.string().optional(),
+  line: z.number().int().optional(),
+  column: z.number().int().optional(),
+  field: z.string().optional(),
+  rule: z.string().optional(),
+  message: z.string().optional(),
+  expected_sha256: z.string().optional(),
+  actual_sha256: z.string().optional(),
+  ours: z.string().optional(),
+  theirs: z.string().optional(),
+});
 
 export type ErrorDetail = z.infer<typeof ErrorDetailSchema>;
 
@@ -35,34 +42,28 @@ export type ErrorDetail = z.infer<typeof ErrorDetailSchema>;
  * `theirs` 为磁盘当前字节、`latest_file_sha256` 为磁盘最新指纹——M5 jsdiff 双栏
  * 合并抽屉消费的最小三元组。
  */
-export const ConflictPayloadSchema = z
-  .object({
-    ours: z.string(),
-    theirs: z.string(),
-    latest_file_sha256: z.string().min(1),
-  })
-  .strict();
+export const ConflictPayloadSchema = z.strictObject({
+  ours: z.string(),
+  theirs: z.string(),
+  latest_file_sha256: z.string().min(1),
+});
 
 export type ConflictPayload = z.infer<typeof ConflictPayloadSchema>;
 
-export const ApiErrorBodySchema = z
-  .object({
-    code: ErrorCodeSchema,
-    message: z.string(),
-    details: z.array(ErrorDetailSchema).optional(),
-    remediation: z.string().optional(),
-    conflict: ConflictPayloadSchema.optional(),
-  })
-  .strict();
+export const ApiErrorBodySchema = z.strictObject({
+  code: ErrorCodeSchema,
+  message: z.string(),
+  details: z.array(ErrorDetailSchema).optional(),
+  remediation: z.string().optional(),
+  conflict: ConflictPayloadSchema.optional(),
+});
 
 export type ApiErrorBody = z.infer<typeof ApiErrorBodySchema>;
 
-export const ApiErrorEnvelopeSchema = z
-  .object({
-    ok: z.literal(false),
-    error: ApiErrorBodySchema,
-  })
-  .strict();
+export const ApiErrorEnvelopeSchema = z.strictObject({
+  ok: z.literal(false),
+  error: ApiErrorBodySchema,
+});
 
 export type ApiErrorEnvelope = z.infer<typeof ApiErrorEnvelopeSchema>;
 

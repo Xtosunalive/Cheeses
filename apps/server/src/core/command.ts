@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
+  type AuthContext,
   type AutoCleanedRelation,
   CheesesError,
   type Concept,
@@ -18,6 +19,7 @@ import {
   type SourceDocumentEntry,
   type UpdateConceptRequest,
   type WikilinkOccurrence,
+  assertWriteRole,
 } from "@cheeses/shared";
 import writeFileAtomic from "write-file-atomic";
 import { assertPathInSandbox } from "../boot/sandbox.js";
@@ -109,8 +111,19 @@ export class CommandService implements CommandKernel {
    * Executes a multi-step compound operation (such as full library scan) exclusively inside
    * the serial write queue, providing unlocked atomic batch primitives to prevent races and
    * avoid re-entrant deadlocks.
+   *
+   * 1.0 LocalOwner 写门（ADR-050，契约 07 §2.1 API 门）：可选 `auth` 参数——传入且
+   * `role !== "local_owner"` 时在入队前直接抛 403（`assertWriteRole`）；不传时行为与
+   * 既有调用完全兼容（当前唯一临缝形态：M8 Server 步接线后由 routes/middleware 强制
+   * 传入，本注释届时随临缝移除，不留常驻兼容层）。
    */
-  async runExclusive<T>(task: (ctx: ExclusiveCommandContext) => Promise<T>): Promise<T> {
+  async runExclusive<T>(
+    task: (ctx: ExclusiveCommandContext) => Promise<T>,
+    auth?: AuthContext,
+  ): Promise<T> {
+    if (auth) {
+      assertWriteRole(auth);
+    }
     return this.enqueue(() =>
       task({
         cleanDanglingRelations: (danglingIds) => cleanDanglingRelationsImpl(this, danglingIds),

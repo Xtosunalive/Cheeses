@@ -1,3 +1,5 @@
+import { QueryErrorState } from "@/components/shell/QueryErrorState";
+import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import { DocumentDetailView } from "@/features/documents/DocumentDetailView";
 import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
@@ -108,6 +110,12 @@ export function DocumentsView({
     return rawItems.filter((doc) => !isDocUnderExcludedPrefixes(doc.relative_path, prefixes));
   }, [treeQuery.data?.items, excludedPaths]);
 
+  const treeErrorState = treeQuery.isError ? (
+    <div className="p-3" data-testid="documents-tree-error">
+      <QueryErrorState error={treeQuery.error} onRetry={() => void treeQuery.refetch()} compact />
+    </div>
+  ) : null;
+
   const rightWorkspace = selectedDocumentId ? (
     <DocumentDetailView
       key={selectedDocumentId}
@@ -123,6 +131,12 @@ export function DocumentsView({
       onBackToOverview={onBackToOverview}
       onTitleResolved={onDocumentPathResolved}
     />
+  ) : treeQuery.isError && !treeQuery.data ? (
+    <div className="p-6">
+      <SemanticPageTitle title="文档库" />
+      {/* AC-R7-07 诚实四态：汇总表请求失败就近重试，绝不伪装空表 */}
+      <QueryErrorState error={treeQuery.error} onRetry={() => void treeQuery.refetch()} />
+    </div>
   ) : (
     <DocumentsOverviewTable
       items={visibleItems}
@@ -165,19 +179,24 @@ export function DocumentsView({
     <div className="flex h-full min-h-0 flex-1 overflow-hidden" data-testid="documents-view">
       <Splitter className="h-full w-full">
         <Splitter.Panel defaultSize={300} min={240} max={480}>
-          <DocumentTreeSidebar
-            tree={treeQuery.data?.tree ?? []}
-            excludedPaths={excludedPaths}
-            selectedDocumentId={selectedDocumentId}
-            selectedDirPath={selectedDirPath}
-            driftedOnly={driftedOnly}
-            driftedCount={treeQuery.data?.drifted_count ?? 0}
-            onToggleDriftedOnly={setDriftedOnly}
-            onSelectDocument={onSelectDocument}
-            onSelectDir={handleSelectDir}
-            onDirExcluded={handleDirExcluded}
-            onCollapsePanel={() => setTreeCollapsed(true)}
-          />
+          <div className="flex h-full min-h-0 flex-col overflow-hidden">
+            {treeErrorState}
+            <div className="min-h-0 flex-1">
+              <DocumentTreeSidebar
+                tree={treeQuery.data?.tree ?? []}
+                excludedPaths={excludedPaths}
+                selectedDocumentId={selectedDocumentId}
+                selectedDirPath={selectedDirPath}
+                driftedOnly={driftedOnly}
+                driftedCount={treeQuery.data?.drifted_count ?? 0}
+                onToggleDriftedOnly={setDriftedOnly}
+                onSelectDocument={onSelectDocument}
+                onSelectDir={handleSelectDir}
+                onDirExcluded={handleDirExcluded}
+                onCollapsePanel={() => setTreeCollapsed(true)}
+              />
+            </div>
+          </div>
         </Splitter.Panel>
         <Splitter.Panel min="45%">{rightWorkspace}</Splitter.Panel>
       </Splitter>

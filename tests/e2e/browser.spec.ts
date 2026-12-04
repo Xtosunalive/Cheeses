@@ -5,6 +5,7 @@ import {
   appToast,
   clickCapsuleCalibrate,
   expect,
+  expectSyncIconRetired,
   fillFirstKeyPoint,
   navContainer,
   navigateToView,
@@ -21,7 +22,9 @@ import {
 } from "./fixtures.js";
 
 test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动态空闲端口）", () => {
-  test("1. 空库双引导与 3 入口外壳边界（无 M6 筛选与规则/设置偷跑入口）", async ({ page }) => {
+  test("1. 空库双引导与 3 入口外壳边界（顶栏同步图标退役 + 底部齿轮设置入口 + 无筛选与规则偷跑）", async ({
+    page,
+  }) => {
     const stack: IsolatedFullStackHandle = await startIsolatedFullStack({
       seedNotes: false,
       seedInitialConcept: false,
@@ -31,8 +34,9 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
     try {
       await page.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
 
-      // M5（剧本 8）：顶栏撤除手动 [扫描目录]/[重建索引] 按钮，唯一同步入口是顶栏同步胶囊
-      await expect(page.getByTestId("sync-capsule-trigger")).toBeVisible();
+      // ADR-054①：顶栏同步状态图标正式退役删除（sync-* 挂点 0 匹配），仅留 ⌘K 与主题切换；
+      // M5 撤除的手动 [扫描目录]/[重建索引] 按钮同样不得在顶栏复活
+      await expectSyncIconRetired(page);
       const topBar = page.getByTestId("app-top-bar");
       await expect(topBar.getByTestId("action-scan-library")).toHaveCount(0);
       await expect(topBar.getByTestId("action-rebuild-index")).toHaveCount(0);
@@ -50,14 +54,16 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
       await expect(nav.getByText("概念库")).toBeVisible();
       await expect(nav.getByText("图谱")).toBeVisible();
       await expect(nav.getByText("文档库")).toBeVisible();
+      // ADR-054②：底部齿轮「设置」入口为 v1.0 正式入口（nav-settings），0.2 的反偷跑断言随之翻转
+      await expect(nav.getByRole("menuitem", { name: "设置" })).toBeVisible();
+      await expect(page.getByTestId("nav-settings")).toBeVisible();
       await page.mouse.move(720, 400);
 
-      // 0.2 views MUST NOT appear in 0.1（button 与 menuitem 双角色反偷跑断言）
+      // 0.2 已淘汰视图严禁复活（筛选与规则/独立设置大页按钮形态仍为 0）
       await expect(page.getByRole("button", { name: /筛选与规则/ })).toHaveCount(0);
       await expect(nav.getByRole("menuitem", { name: /筛选与规则/ })).toHaveCount(0);
       await expect(page.getByRole("link", { name: /筛选与规则/ })).toHaveCount(0);
       await expect(page.getByRole("button", { name: /^设置$/ })).toHaveCount(0);
-      await expect(nav.getByRole("menuitem", { name: /^设置$/ })).toHaveCount(0);
       await expect(page.getByRole("link", { name: /^设置$/ })).toHaveCount(0);
 
       // Empty vault dual guidance (AC-R7-01 / 剧本 8：register 导入入口已废除，实时监听取代)
@@ -415,7 +421,14 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
       await expect(page.getByTestId("btn-confirm-concept")).toBeVisible();
       await expect(page.getByTestId("btn-reject-concept")).toBeVisible();
       await expect(page.getByTestId("btn-save-concept")).toHaveCount(0);
+      // AC-R7-07③：永久忽略升级为 Popconfirm（明确提示「以后不会再出现」），确认后才写驳回
       await page.getByTestId("btn-reject-concept").click();
+      const rejectPopconfirm = page
+        .locator(".ant-popover")
+        .filter({ hasText: "确认永久忽略该待确认概念？" });
+      await expect(rejectPopconfirm).toBeVisible();
+      await expect(rejectPopconfirm).toContainText("以后不会再出现");
+      await rejectPopconfirm.getByRole("button", { name: /永久忽略/ }).click();
       await expect(page.getByText("测试噪音词")).toHaveCount(0);
 
       // Step 4: Switch to "图谱" -> defaults to full-graph overview showing ALL certified concepts (0.1.2)

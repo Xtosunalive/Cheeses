@@ -8,10 +8,7 @@ export interface AppEnv {
   };
 }
 
-export async function parseJsonBody<T>(
-  c: Context<AppEnv>,
-  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
-): Promise<T> {
+export async function parseJsonBody<T>(c: Context<AppEnv>, schema: z.ZodType<T>): Promise<T> {
   let raw: unknown;
   try {
     raw = await c.req.json();
@@ -23,7 +20,7 @@ export async function parseJsonBody<T>(
   return schema.parse(raw);
 }
 
-export function parseQuery<T>(c: Context<AppEnv>, schema: z.ZodType<T, z.ZodTypeDef, unknown>): T {
+export function parseQuery<T>(c: Context<AppEnv>, schema: z.ZodType<T>): T {
   const rawQuery = c.req.query();
   const cleaned: Record<string, string> = {};
   for (const [key, value] of Object.entries(rawQuery)) {

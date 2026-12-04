@@ -8,27 +8,83 @@ import { PendingConceptDetail } from "@/features/concepts/PendingConceptDetail";
 import { DocumentsView } from "@/features/documents/DocumentsView";
 import { GraphView } from "@/features/graph/GraphView";
 import { GlobalSearchModal, useGlobalSearchHotkey } from "@/features/search/GlobalSearchModal";
+import { SettingsLayout, settingsPanelTitle } from "@/features/settings/SettingsLayout";
 import { buildAppTheme } from "@/lib/antd-theme";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import {
   type PrimarySection,
+  buildRouteBreadcrumbs,
   getPrimarySection,
   useHashRouter,
   useOriginRoute,
 } from "@/lib/router";
 import { summarizeRebuild } from "@/lib/scan-summary";
-import { useTheme } from "@/lib/theme";
+import { type ThemeMode, useTheme } from "@/lib/theme";
 import { ToastApiBinding, toast } from "@/lib/toast";
+import {
+  hasDirtySessions,
+  installBeforeUnloadGuard,
+  useUnsavedExitGuard,
+} from "@/lib/unsaved-guard";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App as AntApp, ConfigProvider, Layout, Spin } from "antd";
 import zhCN from "antd/locale/zh_CN";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+/**
+ * App 组合根。⚠️ 结构约定（QA P0 回归修复）：`<AntApp>` 由本组件自身渲染且 `main.tsx`
+ * 不包外层，故消费 AntApp 上下文（`AntApp.useApp()`）的 hook 一律下沉到内层
+ * `AppWorkspace`，严禁上移回 `App` 组件体；`useTheme` 为组件内 useState，全树仅此一处。
+ */
 export function App() {
-  const queryClient = useQueryClient();
+  // useTheme 为组件内 useState（非外部 store），主题态经 props 下传 AppWorkspace
   const { mode: themeMode, resolvedDark, cycleTheme } = useTheme();
-  const { route, navigate } = useHashRouter();
+  const appTheme = useMemo(() => buildAppTheme(resolvedDark), [resolvedDark]);
+
+  return (
+    <ConfigProvider locale={zhCN} theme={appTheme}>
+      <AntApp className="h-full w-full">
+        {/* Toast facade binding (ADR-037): themed top-right auto-dismiss notifications */}
+        <ToastApiBinding />
+        <AppWorkspace
+          themeMode={themeMode}
+          resolvedDark={resolvedDark}
+          onToggleTheme={cycleTheme}
+        />
+      </AntApp>
+    </ConfigProvider>
+  );
+}
+
+function AppWorkspace({
+  themeMode,
+  resolvedDark,
+  onToggleTheme,
+}: {
+  themeMode: ThemeMode;
+  resolvedDark: boolean;
+  onToggleTheme: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const { guardRoute, confirmLeaveThrough } = useUnsavedExitGuard();
+  const { route, navigate: rawNavigate } = useHashRouter({
+    onExternalHashChange: (_nextRoute, commit) => {
+      if (!hasDirtySessions()) return false;
+      confirmLeaveThrough(commit);
+      return true;
+    },
+  });
+
+  // AC-R7-07 全出口未保存守卫单点包装（脏会话存在时先确认再放行单次跳转）。
+  const navigate = useCallback(
+    (next: Parameters<ReturnType<typeof useHashRouter>["navigate"]>[0]) =>
+      guardRoute(rawNavigate, next),
+    [guardRoute, rawNavigate],
+  );
+
+  // beforeunload 兜底：脏会话存在时阻止直接关闭 / 刷新丢稿
+  useEffect(() => installBeforeUnloadGuard(), []);
 
   const [actionErrorBanner, setActionErrorBanner] = useState<string | null>(null);
   const [createConceptOpen, setCreateConceptOpen] = useState(false);
@@ -39,8 +95,7 @@ export function App() {
   // ⌘K / Ctrl+K opens the floating aggregated search from any view (AC-R5-03).
   useGlobalSearchHotkey(useCallback(() => setGlobalSearchOpen(true), []));
 
-  // Origin memory for `← 返回上一页` (AC-R5-04): the last non-detail route,
-  // so back navigation restores the original list filters / document / focused graph.
+  // Origin memory for `← 返回上一页` (AC-R5-04)：记忆最近非详情路由以还原筛选态。
   const originRoute = useOriginRoute(route);
 
   const statusQuery = useQuery({
@@ -48,7 +103,7 @@ export function App() {
     queryFn: apiClient.getSystemStatus,
   });
 
-  // 手动扫盘已收口进顶栏同步胶囊（ADR-037）；App 仅保留 rebuild 供 LoadErrorState 兜底。
+  // 手动扫盘已收口进设置页统一流水卡（ADR-054①）；App 仅保留 rebuild 供 LoadErrorState 兜底。
   const rebuildMutation = useMutation({
     mutationKey: ["library", "rebuild"],
     mutationFn: apiClient.rebuildIndex,
@@ -73,6 +128,8 @@ export function App() {
         navigate({ view: "concepts" });
       } else if (section === "documents") {
         navigate({ view: "documents" });
+      } else if (section === "settings") {
+        navigate({ view: "settings", panel: "zones" });
       } else {
         navigate({ view: "graph" });
       }
@@ -82,38 +139,17 @@ export function App() {
 
   const activeSection = getPrimarySection(route);
 
-  const breadcrumbs = useMemo<BreadcrumbItem[]>(() => {
-    switch (route.view) {
-      case "concepts":
-        return [{ label: "概念库" }];
-      case "concept-detail":
-        return [
-          { label: "概念库", onClick: () => navigate({ view: "concepts" }) },
-          { label: activeConceptTitle || "概念详情" },
-        ];
-      case "concept-pending":
-        return [
-          { label: "概念库", onClick: () => navigate({ view: "concepts" }) },
-          { label: activeConceptTitle || route.pendingKey },
-        ];
-      case "documents":
-        return [{ label: "文档库" }];
-      case "document-detail": {
-        const segments = activeDocumentPath ? activeDocumentPath.split("/").filter(Boolean) : [];
-        // 顶栏面包屑仅展示文件所在目录层级，不重复显示文件名称（正文标题已直显）
-        const dirSegments = segments.length > 1 ? segments.slice(0, -1) : [];
-        if (dirSegments.length === 0) {
-          return [{ label: "文档库", onClick: () => navigate({ view: "documents" }) }];
-        }
-        return [
-          { label: "文档库", onClick: () => navigate({ view: "documents" }) },
-          ...dirSegments.map((seg) => ({ label: seg })),
-        ];
-      }
-      case "graph":
-        return [{ label: "图谱" }];
-    }
-  }, [route, activeConceptTitle, activeDocumentPath, navigate]);
+  const breadcrumbs = useMemo<BreadcrumbItem[]>(
+    () =>
+      buildRouteBreadcrumbs({
+        route,
+        activeConceptTitle,
+        activeDocumentPath,
+        settingsPanelLabel: route.view === "settings" ? settingsPanelTitle(route.panel) : "",
+        navigate,
+      }),
+    [route, activeConceptTitle, activeDocumentPath, navigate],
+  );
 
   const statusData = statusQuery.data;
   const libraryName = statusData?.library_name ?? "";
@@ -196,6 +232,7 @@ export function App() {
       case "concept-pending":
         return (
           <PendingConceptDetail
+            key={route.pendingKey}
             pendingKey={route.pendingKey}
             onConfirmed={(conceptId) => {
               setActiveConceptTitle("");
@@ -214,6 +251,7 @@ export function App() {
       case "concept-detail":
         return (
           <CertifiedConceptDetail
+            key={route.conceptId}
             conceptId={route.conceptId}
             libraryName={libraryName}
             onOpenConcept={(conceptId) => {
@@ -289,64 +327,64 @@ export function App() {
             onGoToConcepts={() => navigate({ view: "concepts" })}
           />
         );
+
+      case "settings":
+        return (
+          <SettingsLayout
+            panel={route.panel}
+            onPanelChange={(panel) => navigate({ view: "settings", panel })}
+          />
+        );
     }
   };
 
-  const appTheme = useMemo(() => buildAppTheme(resolvedDark), [resolvedDark]);
-
   return (
-    <ConfigProvider locale={zhCN} theme={appTheme}>
-      <AntApp className="h-full w-full">
-        {/* Toast facade binding (ADR-037): themed top-right auto-dismiss notifications */}
-        <ToastApiBinding />
-        <Layout className="h-screen w-screen overflow-hidden">
-          <AppTopBar
-            libraryName={libraryName || undefined}
-            breadcrumbs={breadcrumbs}
-            onBrandClick={() => navigate({ view: "concepts" })}
-            onOpenGlobalSearch={() => setGlobalSearchOpen(true)}
-            themeMode={themeMode}
-            resolvedDark={resolvedDark}
-            onToggleTheme={cycleTheme}
+    <Layout className="h-screen w-screen overflow-hidden">
+      <AppTopBar
+        libraryName={libraryName || undefined}
+        breadcrumbs={breadcrumbs}
+        onBrandClick={() => navigate({ view: "concepts" })}
+        onOpenGlobalSearch={() => setGlobalSearchOpen(true)}
+        themeMode={themeMode}
+        resolvedDark={resolvedDark}
+        onToggleTheme={onToggleTheme}
+      />
+
+      {actionErrorBanner ? (
+        <div className="shrink-0" data-testid="global-error-banner">
+          <Alert
+            banner
+            type="error"
+            showIcon
+            closable
+            title={actionErrorBanner}
+            onClose={() => setActionErrorBanner(null)}
           />
+        </div>
+      ) : null}
 
-          {actionErrorBanner ? (
-            <div className="shrink-0" data-testid="global-error-banner">
-              <Alert
-                banner
-                type="error"
-                showIcon
-                closable
-                title={actionErrorBanner}
-                onClose={() => setActionErrorBanner(null)}
-              />
-            </div>
-          ) : null}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <AppSideNav activeSection={activeSection} onSelect={handleSelectSection} />
+        <Layout.Content className="min-h-0 min-w-0 flex-1 overflow-hidden">
+          {renderMainContent()}
+        </Layout.Content>
+      </div>
 
-          <div className="flex min-h-0 flex-1 overflow-hidden">
-            <AppSideNav activeSection={activeSection} onSelect={handleSelectSection} />
-            <Layout.Content className="min-h-0 min-w-0 flex-1 overflow-hidden">
-              {renderMainContent()}
-            </Layout.Content>
-          </div>
+      <CreateConceptDialog
+        open={createConceptOpen}
+        onClose={() => setCreateConceptOpen(false)}
+        onCreated={(conceptId) => {
+          setCreateConceptOpen(false);
+          setActiveConceptTitle("");
+          navigate({ view: "concept-detail", conceptId });
+        }}
+      />
 
-          <CreateConceptDialog
-            open={createConceptOpen}
-            onClose={() => setCreateConceptOpen(false)}
-            onCreated={(conceptId) => {
-              setCreateConceptOpen(false);
-              setActiveConceptTitle("");
-              navigate({ view: "concept-detail", conceptId });
-            }}
-          />
-
-          <GlobalSearchModal
-            open={globalSearchOpen}
-            onClose={() => setGlobalSearchOpen(false)}
-            onNavigate={navigate}
-          />
-        </Layout>
-      </AntApp>
-    </ConfigProvider>
+      <GlobalSearchModal
+        open={globalSearchOpen}
+        onClose={() => setGlobalSearchOpen(false)}
+        onNavigate={navigate}
+      />
+    </Layout>
   );
 }

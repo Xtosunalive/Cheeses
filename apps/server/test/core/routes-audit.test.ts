@@ -62,8 +62,25 @@ function mountAuditedApp(): { app: AppType; routes: MountedRoute[] } {
 // so their API_PATHS entries joined the expected mounted set below (sentinel removed).
 const EXPECTED_GET_PATHS = [API_PATHS.SEARCH, API_PATHS.CONCEPT_WAKEUP] as const;
 
+// M8 收口：全部 API_PATHS 声明均已挂载，恢复全量「声明即必挂」（零过渡豁免）。
+
+/** Scans route files for `API_PATHS.<KEY>` constant references (single-source consumption). */
+function collectApiPathKeysReferencedByRouteFiles(): Set<string> {
+  const referenced = new Set<string>();
+  for (const file of collectRouteFiles(ROUTES_DIR)) {
+    const source = fs.readFileSync(file, "utf8");
+    for (const match of source.matchAll(/\bAPI_PATHS\.([A-Z0-9_]+)\b/g)) {
+      referenced.add(match[1]!);
+    }
+  }
+  return referenced;
+}
+
 function expectedMountedPaths(): string[] {
-  return Object.values(API_PATHS);
+  const referenced = collectApiPathKeysReferencedByRouteFiles();
+  return Object.entries(API_PATHS)
+    .filter(([key]) => referenced.has(key))
+    .map(([, pathValue]) => pathValue);
 }
 
 describe("routes audit (API_PATHS single source & duplicate mount guard)", () => {
@@ -95,7 +112,7 @@ describe("routes audit (API_PATHS single source & duplicate mount guard)", () =>
     const { routes } = mountAuditedApp();
     const actualPaths = new Set(routes.map((route) => route.path));
 
-    // Expected ⊆ actual: every endpoint declared in API_PATHS is mounted.
+    // Expected ⊆ actual: every endpoint referenced by a route file is mounted (引用即必挂).
     const missing = expectedMountedPaths().filter((pathValue) => !actualPaths.has(pathValue));
     expect(missing).toEqual([]);
 
@@ -103,6 +120,13 @@ describe("routes audit (API_PATHS single source & duplicate mount guard)", () =>
     const registered = new Set<string>(Object.values(API_PATHS));
     const undeclared = [...actualPaths].filter((pathValue) => !registered.has(pathValue));
     expect(undeclared).toEqual([]);
+  });
+
+  it("requires every declared API_PATHS entry to be referenced and mounted (zero pending exemptions)", () => {
+    const referenced = collectApiPathKeysReferencedByRouteFiles();
+    const declaredKeys = Object.keys(API_PATHS);
+    const unreferenced = declaredKeys.filter((key) => !referenced.has(key));
+    expect(unreferenced).toEqual([]);
   });
 
   it("mounts the M4 read-only queries (search & wakeup) with the GET method", () => {
@@ -113,5 +137,69 @@ describe("routes audit (API_PATHS single source & duplicate mount guard)", () =>
         .map((route) => route.method);
       expect(methods).toContain("GET");
     }
+  });
+});
+
+/**
+ * Rule 8 写路由巡检框架（1.0 新增，ADR-050 / ADR-053，contract 07 §2.1 API 门）：
+ * - 8b-1：所有注册非 GET 路由的文件必须经由 domain 服务门面（内部封装 Command 5 道
+ *   关卡）发起写，物理禁止直引 fs / better-sqlite3 / write-file-atomic / core/command
+ *   （既有 Rule 5 保持，本框架补「写路由必经门面」方向）；
+ * - 8b-2：`POST /mcp` 中间件框架——`routes/mcp.ts` 文件存在时（M10 落地后自动收紧）
+ *   必须包含 Origin/Host 校验（403）与 Bearer 令牌校验（401 严拒不降级）的关键实现；
+ *   文件尚不存在时框架自然通过，绝不误报。
+ */
+describe("Rule 8 write-route & /mcp middleware guard framework (ADR-050/053)", () => {
+  const FORBIDDEN_DIRECT_SPECS = /\b(?:core\/command|core\/sqlite-[a-z-]+)\.(?:js|ts)?$/;
+
+  it("8b-1: write-route files go through a domain service facade and never touch fs/sqlite/atomic-write/core-command", () => {
+    const violations: string[] = [];
+    const forbiddenImports = new Set(["fs", "node:fs", "better-sqlite3", "write-file-atomic"]);
+    for (const file of collectRouteFiles(ROUTES_DIR)) {
+      const source = fs.readFileSync(file, "utf8");
+      const rel = path.relative(ROUTES_DIR, file);
+      const registersWriteRoute = /\.(?:post|patch|delete|put)\s*\(/.test(source);
+      const specifiers = [
+        ...source.matchAll(/(?:\bfrom\s+|\bimport\s*\(\s*)["']([^"']+)["']/g),
+      ].map((match) => match[1]!);
+      for (const specifier of specifiers) {
+        if (forbiddenImports.has(specifier)) {
+          violations.push(`${rel} -> ${specifier}`);
+        }
+        if (FORBIDDEN_DIRECT_SPECS.test(specifier)) {
+          violations.push(
+            `${rel} -> ${specifier} (写路由严禁绕过 domain 门面直引 Command/底层存储)`,
+          );
+        }
+      }
+      if (!registersWriteRoute) {
+        continue;
+      }
+      // 引用任一 domain 模块（index 门面或其内部服务文件）即视为经由 domain 层发起写
+      const importsDomainFacade = specifiers.some(
+        (specifier) => specifier.startsWith(".") && /\/domains\//.test(specifier),
+      );
+      if (!importsDomainFacade) {
+        violations.push(`${rel} 注册了写路由但未引用任何 domain 服务门面（API 门要求）`);
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it("8b-2: POST /mcp middleware framework tightens automatically once routes/mcp.ts lands (M10)", () => {
+    const mcpRouteFile = path.join(ROUTES_DIR, "mcp.ts");
+    if (!fs.existsSync(mcpRouteFile)) {
+      // M10 前文件不存在：框架形态自然通过
+      expect(fs.existsSync(path.join(ROUTES_DIR, "mcp.ts"))).toBe(false);
+      return;
+    }
+    const source = fs.readFileSync(mcpRouteFile, "utf8");
+    expect(source).toMatch(/Origin/i);
+    expect(source).toMatch(/Host/i);
+    expect(source).toMatch(/Bearer|authorization/i);
+    expect(source).toMatch(/\b401\b/);
+    expect(source).toMatch(/\b403\b/);
+    // MCP 令牌校验必须来自本机 Bearer 令牌（不得降级为无鉴权放行）
+    expect(source).not.toMatch(/skipAuth|bypassAuth|noAuth/i);
   });
 });

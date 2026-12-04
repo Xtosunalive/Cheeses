@@ -11,18 +11,16 @@ import { CertificationSchema } from "../entities.js";
 const LocatorSchema = z.string().regex(/^L\d+$/, "行号定位格式应为 L<数字>（如 L5）");
 
 // GET /api/search?q=&limit=
-export const SearchQuerySchema = z
-  .object({
-    q: z.string().trim().min(1, "搜索关键词不能为空"),
-    limit: z.coerce
-      .number()
-      .int()
-      .min(1, "limit 不能小于 1")
-      .max(50, "limit 不能大于 50")
-      .optional()
-      .default(20),
-  })
-  .strict();
+export const SearchQuerySchema = z.strictObject({
+  q: z.string().trim().min(1, "搜索关键词不能为空"),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1, "limit 不能小于 1")
+    .max(50, "limit 不能大于 50")
+    .optional()
+    .default(20),
+});
 export type SearchQuery = z.infer<typeof SearchQuerySchema>;
 
 const SearchMatchFieldSchema = z.enum([
@@ -34,59 +32,49 @@ const SearchMatchFieldSchema = z.enum([
   "property",
 ]);
 
-export const SearchConceptHitSchema = z
-  .object({
-    id: z.string().min(1),
-    pending_key: z.string().min(1).optional(),
-    name: z.string().min(1),
-    aliases: z.array(z.string()),
-    certification: CertificationSchema,
-    summary: z.string(),
-    snippet: z.string(),
-    match_field: SearchMatchFieldSchema,
-    note_path: z.string(),
-  })
-  .strict();
+export const SearchConceptHitSchema = z.strictObject({
+  id: z.string().min(1),
+  pending_key: z.string().min(1).optional(),
+  name: z.string().min(1),
+  aliases: z.array(z.string()),
+  certification: CertificationSchema,
+  summary: z.string(),
+  snippet: z.string(),
+  match_field: SearchMatchFieldSchema,
+  note_path: z.string(),
+});
 export type SearchConceptHit = z.infer<typeof SearchConceptHitSchema>;
 
-export const SearchDocumentHitSchema = z
-  .object({
-    id: z.string().min(1),
-    source_root: z.string().min(1),
-    relative_path: z.string().min(1),
-    title: z.string(),
-    snippet: z.string(),
-    locator: LocatorSchema.optional(),
-  })
-  .strict();
+export const SearchDocumentHitSchema = z.strictObject({
+  id: z.string().min(1),
+  source_root: z.string().min(1),
+  relative_path: z.string().min(1),
+  title: z.string(),
+  snippet: z.string(),
+  locator: LocatorSchema.optional(),
+});
 export type SearchDocumentHit = z.infer<typeof SearchDocumentHitSchema>;
 
-export const SearchResponseSchema = z
-  .object({
-    concepts: z.array(SearchConceptHitSchema),
-    documents: z.array(SearchDocumentHitSchema),
-  })
-  .strict();
+export const SearchResponseSchema = z.strictObject({
+  concepts: z.array(SearchConceptHitSchema),
+  documents: z.array(SearchDocumentHitSchema),
+});
 export type SearchResponse = z.infer<typeof SearchResponseSchema>;
 
 // GET /api/concepts/:id/wakeup
-export const WakeupSuggestionSchema = z
-  .object({
-    document_id: z.string().min(1),
-    source_root: z.string().min(1),
-    relative_path: z.string().min(1),
-    title: z.string(),
-    locator: LocatorSchema,
-    excerpt: z.string(),
-  })
-  .strict();
+export const WakeupSuggestionSchema = z.strictObject({
+  document_id: z.string().min(1),
+  source_root: z.string().min(1),
+  relative_path: z.string().min(1),
+  title: z.string(),
+  locator: LocatorSchema,
+  excerpt: z.string(),
+});
 export type WakeupSuggestion = z.infer<typeof WakeupSuggestionSchema>;
 
-export const ConceptWakeupResponseSchema = z
-  .object({
-    concept_id: z.string().min(1),
-    name: z.string().min(1),
-    suggestions: z.array(WakeupSuggestionSchema),
-  })
-  .strict();
+export const ConceptWakeupResponseSchema = z.strictObject({
+  concept_id: z.string().min(1),
+  name: z.string().min(1),
+  suggestions: z.array(WakeupSuggestionSchema),
+});
 export type ConceptWakeupResponse = z.infer<typeof ConceptWakeupResponseSchema>;

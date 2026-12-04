@@ -1,3 +1,4 @@
+import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import { SidePanel } from "@/components/shell/SidePanel";
 import { SinglePageView } from "@/components/shell/SinglePageView";
 import { ApiClientError, apiClient } from "@/lib/api-client";
@@ -229,7 +230,13 @@ export function DocumentDetailView({
   }
 
   if (detailQuery.isError || !detailQuery.data) {
-    return <DocumentDetailLoadError onBackToOverview={onBackToOverview} />;
+    return (
+      <DocumentDetailLoadError
+        error={detailQuery.error}
+        onRetry={() => void detailQuery.refetch()}
+        onBackToOverview={onBackToOverview}
+      />
+    );
   }
 
   const { document: doc, content_markdown } = detailQuery.data;
@@ -274,6 +281,7 @@ export function DocumentDetailView({
         }
       >
         <div className="space-y-5" data-testid="document-detail-view">
+          <SemanticPageTitle title={doc.title || "文档详情"} />
           {doc.status === "drifted" ? (
             <Alert
               type="warning"

@@ -1,3 +1,5 @@
+import { QueryErrorState } from "@/components/shell/QueryErrorState";
+import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import { ConceptStatusBadge } from "@/components/shell/StatusBadge";
 import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
@@ -327,6 +329,7 @@ export function ConceptsOverview({
       style={{ background: token.colorBgLayout }}
       data-testid="concepts-overview"
     >
+      <SemanticPageTitle title="概念库" />
       <div
         className="shrink-0 px-6 pt-3"
         style={{
@@ -414,7 +417,14 @@ export function ConceptsOverview({
               <Spin />
             </div>
           ) : listQuery.isError ? (
-            <Alert type="error" showIcon title="加载概念列表失败，请点击顶栏重试或重建索引。" />
+            <Card size="small">
+              {/* AC-R7-07 诚实四态：就近重试，绝不伪装空列表、不再误导「点击顶栏重试」 */}
+              <QueryErrorState
+                error={listQuery.error}
+                onRetry={() => void listQuery.refetch()}
+                compact
+              />
+            </Card>
           ) : items.length === 0 ? (
             <Card className="py-8">
               <Empty description="没有符合当前筛选条件的概念">

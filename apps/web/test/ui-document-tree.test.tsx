@@ -85,6 +85,11 @@ describe("SPEC document tree & bottom excluded dirs collapse (ADR-043 / ADR-044 
   beforeEach(() => {
     setupDomShims();
     vi.mocked(apiClient.getDocumentsTree).mockReset();
+    // AC-R7-07 后 DocumentsView 会把 treeQuery 错误态渲染出来（不再静默回退空表），
+    // 测试内未显式 seed 的后台重取必须返回合法载荷
+    vi.mocked(apiClient.getDocumentsTree).mockResolvedValue(
+      buildDocumentsTree({ tree: ACTIVE_TREE, items: [docItem("doc-1", "notes/kafka.md")] }),
+    );
     vi.mocked(apiClient.getSettings).mockReset();
     vi.mocked(apiClient.addIgnorePath).mockReset();
     vi.mocked(apiClient.removeIgnorePath).mockReset();

@@ -19,11 +19,11 @@ import {
   type ListConceptsQuery,
   type ListConceptsResponse,
   type PendingConceptDetailResponse,
-  RELATION_TYPE_DISPLAY_NAMES,
   type RejectConceptRequest,
   type RejectConceptResponse,
   type UpdateConceptRequest,
   normalizeTerm,
+  relationTypeDisplayName,
 } from "@cheeses/shared";
 import type { CommandService } from "../../core/command.js";
 import { stripIgnorePathSlashes } from "../../core/ignore-paths.js";
@@ -144,7 +144,7 @@ export class OntologyService {
         direction: isOutgoing ? "outgoing" : "incoming",
         peer_id: peerId,
         peer_name: peerName,
-        relation_display_name: RELATION_TYPE_DISPLAY_NAMES[rel.relation_type],
+        relation_display_name: relationTypeDisplayName(rel.relation_type),
       };
     });
 

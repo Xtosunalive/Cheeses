@@ -5,14 +5,16 @@ import { type ApiErrorEnvelope, ApiErrorEnvelopeSchema } from "../../packages/sh
 import { type IsolatedVault, assertNoPathLeakage, snapshotFiles } from "./fixtures.js";
 
 /**
- * `.cheeses/` 白名单：派生索引本体、SQLite WAL 伴生文件（contract 06 §五）
- * 与 M5 监听偏好 `local-mounts.yaml`（本机私有不入 Git，contract 06 §2.5）。
+ * `.cheeses/` 白名单：派生索引本体、SQLite WAL 伴生文件（contract 06 §五）、
+ * M5 监听偏好 `local-mounts.yaml`（contract 06 §2.5）
+ * 与 M8 本机私有安全配置 `local-security.json`（0600，contract 06 §2.4 / ADR-050）。
  */
 const ALLOWED_INDEX_FILES = new Set([
   "index.sqlite",
   "index.sqlite-wal",
   "index.sqlite-shm",
   "local-mounts.yaml",
+  "local-security.json",
 ]);
 
 export interface FileSnapshot {

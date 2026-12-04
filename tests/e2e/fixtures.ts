@@ -615,11 +615,14 @@ export interface IsolatedServerHandle {
 
 /**
  * Spawns apps/server/src/index.ts in complete isolation against a temp vault and ephemeral port.
+ * `extraEnv`（M8 起供 PII/AI 对抗夹具注入 mock 端点 env：CHEESES_AI_* / 密钥变量）叠加在
+ * 基础隔离 env 之上，绝不落盘、绝不触碰真实用户环境。
  */
 export async function startIsolatedServer(options: {
   readonly vaultDir: string;
   readonly port?: number;
   readonly readyTimeoutMs?: number;
+  readonly extraEnv?: Readonly<Record<string, string>>;
 }): Promise<IsolatedServerHandle> {
   installProcessCleanupHandlers();
   if (!fs.existsSync(SERVER_ENTRY)) {
@@ -634,6 +637,7 @@ export async function startIsolatedServer(options: {
     CHEESES_LIBRARY_DIR: options.vaultDir,
     HOST: "127.0.0.1",
     PORT: String(port),
+    ...options.extraEnv,
   };
 
   const child = spawn(tsxBin, [SERVER_ENTRY], {
@@ -817,9 +821,10 @@ export interface IsolatedFullStackHandle {
  * Spins up an isolated temp vault + backend server (ephemeral apiPort) +
  * Vite web dev server (ephemeral vitePort) + same-origin local gateway proxy (ephemeral gatewayPort)
  * so /api/* always routes to the isolated backend regardless of Vite proxy defaults.
+ * `extraEnv`（M8 起）原样透传给隔离后端（mock AI 端点 env 注入，见 m8-fixtures.ts）。
  */
 export async function startIsolatedFullStack(
-  options: CreateVaultOptions = {},
+  options: CreateVaultOptions & { readonly extraEnv?: Readonly<Record<string, string>> } = {},
 ): Promise<IsolatedFullStackHandle> {
   installProcessCleanupHandlers();
   const vault = createIsolatedVault(options);
@@ -835,7 +840,11 @@ export async function startIsolatedFullStack(
       allocateFreePort(),
     ]);
 
-    server = await startIsolatedServer({ vaultDir: vault.dir, port: apiPort });
+    server = await startIsolatedServer({
+      vaultDir: vault.dir,
+      port: apiPort,
+      extraEnv: options.extraEnv,
+    });
 
     const viteBin = resolveBin("vite", [WEB_DIR, REPO_ROOT]);
     const viteLogs: string[] = [];

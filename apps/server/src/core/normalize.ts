@@ -1,4 +1,9 @@
-import { type DecisionEntry, conceptFingerprint, normalizeTerm } from "@cheeses/shared";
+import {
+  type DecisionEntry,
+  conceptFingerprint,
+  normalizeTerm,
+  relationFingerprint,
+} from "@cheeses/shared";
 
 export { conceptFingerprint, normalizeTerm };
 
@@ -42,6 +47,33 @@ export function buildRejectionDecision(
     fingerprint: conceptFingerprint(termName),
     document_id: documentId,
     document_hash: documentHash,
+    rejected_at: rejectedAt,
+  };
+}
+
+/** 判断某条候选关系是否被 `decisions.yaml` 永久驳回（不绑定文档，命中即永拒）。 */
+export function isRejectedRelation(
+  decisions: readonly DecisionEntry[],
+  sourceName: string,
+  relationType: string,
+  targetName: string,
+): boolean {
+  const targetFingerprint = relationFingerprint(sourceName, relationType, targetName);
+  return decisions.some(
+    (entry) => entry.kind === "relation" && entry.fingerprint === targetFingerprint,
+  );
+}
+
+/** 构造关系永久驳回 DecisionEntry（`rejected_at` 可注入以便测试确定性）。 */
+export function buildRelationRejectionDecision(
+  sourceName: string,
+  relationType: string,
+  targetName: string,
+  rejectedAt: string = new Date().toISOString(),
+): DecisionEntry {
+  return {
+    kind: "relation",
+    fingerprint: relationFingerprint(sourceName, relationType, targetName),
     rejected_at: rejectedAt,
   };
 }

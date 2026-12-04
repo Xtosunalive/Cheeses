@@ -11,10 +11,9 @@ import {
   type ListConceptsResponse,
   type OntologyFile,
   type PendingConcept,
-  RELATION_TYPE_DISPLAY_NAMES,
   type Relation,
-  type RelationType,
   normalizeTerm,
+  relationTypeDisplayName,
 } from "@cheeses/shared";
 import type { RuntimeConcept, RuntimeDocument, RuntimeRelation } from "./read-model.js";
 
@@ -336,7 +335,7 @@ function relationsForConcept(source: ProjectionSource, conceptId: string): Runti
  */
 export function graphProjection(
   source: ProjectionSource,
-  options?: { center_id?: string; relation_type?: RelationType },
+  options?: { center_id?: string; relation_type?: string },
 ): GraphResponse {
   const validCertified = new Map<string, Concept>();
   for (const rec of source.conceptsById.values()) {
@@ -377,7 +376,7 @@ export function graphProjection(
     source_id: r.source_id,
     target_id: r.target_id,
     relation_type: r.relation_type,
-    relation_display_name: RELATION_TYPE_DISPLAY_NAMES[r.relation_type],
+    relation_display_name: relationTypeDisplayName(r.relation_type),
     rationale: r.rationale,
   });
 

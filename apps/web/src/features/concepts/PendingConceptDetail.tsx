@@ -1,3 +1,5 @@
+import { QueryErrorState } from "@/components/shell/QueryErrorState";
+import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import { SidePanel, SidePanelSection } from "@/components/shell/SidePanel";
 import { SinglePageView } from "@/components/shell/SinglePageView";
 import { ConceptStatusBadge } from "@/components/shell/StatusBadge";
@@ -6,7 +8,7 @@ import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
 import { ArrowLeftOutlined, CheckOutlined, EyeInvisibleOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, Spin, Tag, Typography, theme } from "antd";
+import { Alert, Button, Card, Popconfirm, Spin, Tag, Typography, theme } from "antd";
 import { useEffect, useState } from "react";
 import { EvidenceSection } from "./CertifiedDetailSections";
 import { ConceptBasicsCard } from "./ConceptBasicsCard";
@@ -123,16 +125,33 @@ export function PendingConceptDetail({
     );
   }
 
+  // AC-R7-07 诚实四态：按 ApiClientError.status 分流 404 与网络/服务错误，就近重试
   if (detailQuery.isError || !detailQuery.data) {
+    const isNotFound =
+      detailQuery.error instanceof ApiClientError && detailQuery.error.status === 404;
     return (
       <div className="flex h-full items-center justify-center p-6">
-        <Card className="max-w-[420px] text-center">
-          <p className="mb-3" style={{ color: token.colorText }}>
-            该待确认概念不存在或已被处理。
-          </p>
-          <Button size="small" onClick={onRejected}>
-            {mode === "drawer" ? "关闭" : "返回概念库"}
-          </Button>
+        <Card className="w-full max-w-[420px] text-center">
+          {isNotFound ? (
+            <>
+              <p className="mb-3" style={{ color: token.colorText }}>
+                该待确认概念不存在或已被处理。
+              </p>
+              <Button size="small" onClick={onRejected}>
+                {mode === "drawer" ? "关闭" : "返回概念库"}
+              </Button>
+            </>
+          ) : (
+            <QueryErrorState
+              error={detailQuery.error}
+              onRetry={() => void detailQuery.refetch()}
+              compact
+              extraAction={{
+                label: mode === "drawer" ? "关闭" : "返回概念库",
+                onClick: onRejected,
+              }}
+            />
+          )}
         </Card>
       </div>
     );
@@ -153,21 +172,30 @@ export function PendingConceptDetail({
       >
         {confirmMutation.isPending ? "落盘中..." : "确认并落盘"}
       </Button>
-      <Button
-        className={mode === "drawer" ? "" : "w-full"}
-        icon={<EyeInvisibleOutlined />}
-        onClick={handleReject}
-        loading={rejectMutation.isPending}
-        disabled={confirmMutation.isPending}
-        data-testid="btn-reject-concept"
+      <Popconfirm
+        title="确认永久忽略该待确认概念？"
+        description="忽略后该候选将写入永久驳回记录，以后不会再出现。"
+        okText="永久忽略"
+        cancelText="取消"
+        okButtonProps={{ danger: true, loading: rejectMutation.isPending }}
+        onConfirm={handleReject}
       >
-        {rejectMutation.isPending ? "处理中..." : "忽略"}
-      </Button>
+        <Button
+          className={mode === "drawer" ? "" : "w-full"}
+          icon={<EyeInvisibleOutlined />}
+          loading={rejectMutation.isPending}
+          disabled={confirmMutation.isPending}
+          data-testid="btn-reject-concept"
+        >
+          {rejectMutation.isPending ? "处理中..." : "忽略"}
+        </Button>
+      </Popconfirm>
     </div>
   );
 
   const editorSections = (
     <div className="space-y-4" data-testid="pending-concept-detail">
+      {mode === "page" ? <SemanticPageTitle title={name || data.name} /> : null}
       {mode === "page" ? (
         <div
           className="flex items-center justify-between gap-3 pb-3"

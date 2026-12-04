@@ -85,6 +85,7 @@ function updateFenceState(lineText: string, state: FenceState | null): FenceStat
 }
 
 const KEY_POINTS_HEADING_RE = /^##\s+要点\s*$/;
+const FREEFORM_HEADING_RE = /^##\s+说明与思考\s*$/;
 const LEVEL_1_OR_2_HEADING_RE = /^#{1,2}\s+/;
 const LEVEL_1_HEADING_RE = /^#\s+/;
 
@@ -93,11 +94,18 @@ interface SectionRange {
   endIdx: number;
 }
 
-function findKeyPointsRange(lines: readonly RawLine[]): SectionRange | null {
+/**
+ * 在区块范围内查找指定二级标题（跳过围栏代码块——围栏内的假标题不生效）。
+ */
+function findHeadingRangeOutsideFences(
+  lines: readonly RawLine[],
+  headingRe: RegExp,
+  fromIdx: number,
+): SectionRange | null {
   let fence: FenceState | null = null;
   let startIdx = -1;
 
-  for (let i = 0; i < lines.length; i++) {
+  for (let i = fromIdx; i < lines.length; i++) {
     const lineText = lines[i]!.text;
     const wasInFence = fence !== null;
     fence = updateFenceState(lineText, fence);
@@ -106,7 +114,7 @@ function findKeyPointsRange(lines: readonly RawLine[]): SectionRange | null {
     }
 
     if (startIdx === -1) {
-      if (KEY_POINTS_HEADING_RE.test(lineText)) {
+      if (headingRe.test(lineText)) {
         startIdx = i;
       }
     } else if (LEVEL_1_OR_2_HEADING_RE.test(lineText)) {
@@ -118,6 +126,10 @@ function findKeyPointsRange(lines: readonly RawLine[]): SectionRange | null {
     return { startIdx, endIdx: lines.length };
   }
   return null;
+}
+
+function findKeyPointsRange(lines: readonly RawLine[]): SectionRange | null {
+  return findHeadingRangeOutsideFences(lines, KEY_POINTS_HEADING_RE, 0);
 }
 
 function findFirstH1Index(lines: readonly RawLine[]): number {
@@ -320,3 +332,56 @@ export function buildInitialConceptBody(conceptName: string, keyPoints: readonly
   const bullets = keyPoints.map((pt) => `- ${pt.trim()}`).join("\n");
   return `\n# ${conceptName}\n\n## 要点\n${bullets}\n\n## 说明与思考\n`;
 }
+
+/**
+ * LLM Wiki 正文落盘路径（契约 06 §2.3 双区隔离第 2 条，ADR-052；M9 接线）：
+ * 仅更新 `## 说明与思考` 区块——
+ * - `fill`：原自由正文为空（或区块刚建立）时填充草稿内容；
+ * - `append`：追加到现有自由正文末尾，原有字节逐字节保留（必要时补一个空行分隔）。
+ * frontmatter 与 `## 要点` 区块（以及区块外的任何内容）逐字节不变；围栏代码块内的
+ * 假标题（如代码示例中的 `## 说明与思考`）不生效。区块缺失时在正文末尾新建该区块。
+ */
+export function applyWikiToFreeform(
+  bodyRaw: string,
+  wikiMarkdown: string,
+  mode: WikiFreeformMode,
+): string {
+  const eol = detectEol(bodyRaw);
+  const lines = splitLinesPreservingEndings(bodyRaw);
+  const wiki = wikiMarkdown.trim();
+
+  const range = findHeadingRangeOutsideFences(lines, FREEFORM_HEADING_RE, 0);
+  if (!range) {
+    // 区块缺失：在正文末尾新建 `## 说明与思考` 区块（fill/append 行为一致）
+    if (bodyRaw.trim().length === 0) {
+      return `## 说明与思考${eol}${wiki}${eol}`;
+    }
+    const baseEndsWithNewline = /\r?\n$/.test(bodyRaw);
+    const base = baseEndsWithNewline ? bodyRaw : `${bodyRaw}${eol}`;
+    return `${base}${eol}## 说明与思考${eol}${wiki}${eol}`;
+  }
+
+  const before = joinRawLines(lines.slice(0, range.startIdx + 1)); // 含标题行自身换行
+  const after = joinRawLines(lines.slice(range.endIdx)); // 区块终止标题及其后内容
+
+  // 保留区块末尾紧邻的空行（字节礼貌：与 patchConceptKeyPoints 同纪律）
+  let interiorEnd = range.endIdx;
+  while (interiorEnd > range.startIdx + 1 && lines[interiorEnd - 1]!.text.trim() === "") {
+    interiorEnd--;
+  }
+  const preservedTrailingBlanks = joinRawLines(lines.slice(interiorEnd, range.endIdx));
+  const interiorLines = lines.slice(range.startIdx + 1, interiorEnd);
+  const interiorRaw = joinRawLines(interiorLines);
+
+  if (mode === "fill" || interiorRaw.trim().length === 0) {
+    // fill：整段替换为草稿（空区块的 append 等价于 fill）
+    return `${before}${eol}${wiki}${eol}${preservedTrailingBlanks}${after}`;
+  }
+
+  // append：原有字节逐字节保留，草稿接在内容末尾（无结尾空行时补一个空行分隔）
+  const lastInteriorLine = interiorLines[interiorLines.length - 1]!;
+  const separator = lastInteriorLine.text.trim() === "" ? "" : eol;
+  return `${before}${interiorRaw}${separator}${wiki}${eol}${preservedTrailingBlanks}${after}`;
+}
+
+export type WikiFreeformMode = "fill" | "append";

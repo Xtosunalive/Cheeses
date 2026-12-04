@@ -2,7 +2,7 @@ export const SPEC_VERSION = "1.0" as const;
 
 export const DEFAULT_DOMAIN_ID = "d0000001-0000-4000-8000-000000000001" as const;
 export const DEFAULT_DOMAIN_NAME = "默认知识域" as const;
-export const DEFAULT_DOMAIN_DESCRIPTION = "0.1 默认个人知识空间" as const;
+export const DEFAULT_DOMAIN_DESCRIPTION = "日常个人知识空间" as const;
 
 export const MAX_SOURCE_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
 export const MAX_SUMMARY_LENGTH = 140;
@@ -27,10 +27,75 @@ export const RELATION_TYPE_DISPLAY_NAMES: Record<RelationType, string> = {
   RELATED_TO: "一般相关",
 };
 
+/**
+ * 自定义关系类型 key 约束（契约 06 §2.1 / VAL-07）：大写字母开头，仅大写字母、
+ * 数字与下划线，总长 2–32。`RelationTypeDefSchema.key` 与 `RelationSchema.relation_type`
+ * 共用本模式（动态注册校验归 VAL-04 / VAL-07 写侧）。
+ */
+export const RELATION_TYPE_KEY_PATTERN = /^[A-Z][A-Z0-9_]{1,31}$/;
+
 export const DEFAULT_RELATION_TYPE_DEFS = RELATION_TYPES.map((key) => ({
   key,
   display_name: RELATION_TYPE_DISPLAY_NAMES[key],
+  // 契约 06 §2.1：缺省 acyclic=false，但 BROADER 强制 true（VAL-02 触发）；ai_candidate 缺省 true。
+  acyclic: key === "BROADER",
+  ai_candidate: true,
 }));
+
+/**
+ * 关系类型是否成环受控（VAL-02 泛化，ADR-049）：`BROADER` 恒为 true（即使 YAML 显式写
+ * false 也强制覆盖），其余类型按 `ontology.yaml#relation_types[].acyclic`（缺省 false）。
+ */
+export function isAcyclicRelationType(
+  key: string,
+  defs: readonly { readonly key: string; readonly acyclic?: boolean }[],
+): boolean {
+  if (key === "BROADER") {
+    return true;
+  }
+  return defs.find((def) => def.key === key)?.acyclic === true;
+}
+
+/** 关系类型是否允许 AI 提候选（契约 06 §2.1）：缺省 true，显式 false 才关闭。 */
+export function isAiCandidateRelationType(
+  key: string,
+  defs: readonly { readonly key: string; readonly ai_candidate?: boolean }[],
+): boolean {
+  return defs.find((def) => def.key === key)?.ai_candidate !== false;
+}
+
+/**
+ * 计算受 VAL-02 成环管控的关系类型键集合（VAL-02 泛化，ADR-049）：
+ * `BROADER` 恒纳入（即使定义缺失或显式 false），其余按各自 `acyclic` 开关。
+ */
+export function acyclicRelationTypeKeys(
+  defs: readonly { readonly key: string; readonly acyclic?: boolean }[],
+): ReadonlySet<string> {
+  const keys = new Set<string>(["BROADER"]);
+  for (const def of defs) {
+    if (isAcyclicRelationType(def.key, defs)) {
+      keys.add(def.key);
+    }
+  }
+  return keys;
+}
+
+/** 关系类型显示名：内置类型返回中文文案，自定义类型回退为 key 本身（零黑话兜底）。 */
+export function relationTypeDisplayName(key: string): string {
+  return (RELATION_TYPE_DISPLAY_NAMES as Record<string, string>)[key] ?? key;
+}
+
+/**
+ * 知识域 6 色枚举（契约 06 §2.1）。旧库 `"blue" -> "sky"`、`"purple" -> "violet"`
+ * 在解析期自动映射（本表为唯一映射真身）。
+ */
+export const DOMAIN_COLORS = ["sky", "violet", "pink", "orange", "teal", "amber"] as const;
+export type DomainColor = (typeof DOMAIN_COLORS)[number];
+
+export const LEGACY_DOMAIN_COLOR_MAP: Record<string, DomainColor> = {
+  blue: "sky",
+  purple: "violet",
+};
 
 /**
  * System reserved keys that free properties in concept frontmatter MUST NOT hijack (VAL-05).
@@ -99,6 +164,17 @@ export const API_PATHS = {
   GRAPH: "/api/graph",
 
   SEARCH: "/api/search",
+
+  // --- v1.0 M8 新增（契约 07 §2.1/§2.2；挂载归 Agent-Server，M9/M10 路径一律不提前注册） ---
+  DOMAINS: "/api/domains",
+  DOMAIN_BY_ID: "/api/domains/:id",
+  AI_STATUS: "/api/ai/status",
+  AI_MODELS_TEST: "/api/ai/models/test",
+  SETTINGS_SECURITY: "/api/settings/security",
+  SETTINGS_PII: "/api/settings/pii",
+  SETTINGS_PII_ITEMS: "/api/settings/pii/items",
+  SETTINGS_AUDIT_RETENTION: "/api/settings/audit-retention",
+  AUDIT_LOGS: "/api/audit/logs",
 } as const;
 
 export const apiPathHelpers = {
@@ -110,4 +186,23 @@ export const apiPathHelpers = {
     `/api/concepts/pending/${encodeURIComponent(pendingKey)}`,
   conceptWakeupById: (id: string): string => `/api/concepts/${encodeURIComponent(id)}/wakeup`,
   relationById: (id: string): string => `/api/relations/${encodeURIComponent(id)}`,
+  domainById: (id: string): string => `/api/domains/${encodeURIComponent(id)}`,
 } as const;
+
+/**
+ * MCP 只读工具唯一白名单（契约 07 §2.3 / Rule 8，ADR-053）。`domains/mcp` 与 M10
+ * 共用本常量做结构性注册校验：严格仅注册这 7 个只读工具，0 写工具、无 `ask_question`。
+ */
+export const MCP_TOOL_NAMES = [
+  "check_readiness",
+  "check_answerable",
+  "search_concepts",
+  "get_concept",
+  "get_concept_relations",
+  "get_concept_evidence",
+  "get_source_excerpt",
+] as const;
+
+export type McpToolName = (typeof MCP_TOOL_NAMES)[number];
+
+export const MCP_TOOL_NAME_SET: ReadonlySet<string> = new Set<string>(MCP_TOOL_NAMES);

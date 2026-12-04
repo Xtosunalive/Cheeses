@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { MCP_TOOL_NAME_SET } from "@cheeses/shared";
 import { describe, expect, it } from "vitest";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
@@ -90,14 +91,17 @@ describe("Architecture 4 unidirectional dependency boundaries (docs/04 §四)", 
     expect(violations).toEqual([]);
   });
 
-  it("Rule 3: apps/server/src/domains/discovery/* NEVER imports core/command (zero write authority)", () => {
+  it("Rule 3 (1.0): domains/{discovery,ai,mcp} NEVER import core/command (physical zero write authority)", () => {
+    // 目录尚不存在时断言自然通过（collectTsFiles 返回空集），写法面向「目录出现即生效」。
     const violations: string[] = [];
-    for (const file of collectTsFiles(path.join(SERVER_SRC, "domains/discovery"))) {
-      const source = fs.readFileSync(file, "utf8");
-      for (const imp of extractImports(source)) {
-        const target = resolveRelativeTarget(file, imp.specifier);
-        if (target && /apps\/server\/src\/core\/command(\.js|\.ts)?$/.test(target)) {
-          violations.push(`${path.relative(REPO_ROOT, file)} -> ${imp.specifier}`);
+    for (const domainDir of ["discovery", "ai", "mcp"]) {
+      for (const file of collectTsFiles(path.join(SERVER_SRC, "domains", domainDir))) {
+        const source = fs.readFileSync(file, "utf8");
+        for (const imp of extractImports(source)) {
+          const target = resolveRelativeTarget(file, imp.specifier);
+          if (target && /apps\/server\/src\/core\/command(\.js|\.ts)?$/.test(target)) {
+            violations.push(`${path.relative(REPO_ROOT, file)} -> ${imp.specifier}`);
+          }
         }
       }
     }
@@ -329,5 +333,54 @@ describe("Architecture Rule 7 visual typography guard (ADR-043 / M5)", () => {
     const violations = scanRule7Violations();
     const rendered = violations.map((v) => `${v.file}:${v.line} ${v.reason}`);
     expect(rendered).toEqual([]);
+  });
+});
+
+/**
+ * Rule 8 MCP 白名单与鉴权防漏框架（1.0 新增，ADR-050 / ADR-053，contract 07 §2.3）：
+ * - 8a：`domains/mcp` 静态扫描到的每一个工具名必须严格 ⊆ 7 只读工具白名单常量，
+ *   且 0 写工具、0 旧稿 `ask_question` 残留；
+ * - 框架形态：`domains/mcp` 目录尚不存在（M10 前）时断言自然通过，写法面向
+ *   「目录出现即生效」；`POST /mcp` 中间件与写路由巡检框架见 routes-audit.test.ts。
+ */
+describe("Architecture Rule 8 MCP readonly whitelist guard framework (ADR-050/053)", () => {
+  it("8a: every statically registered MCP tool name stays within the 7-tool readonly whitelist", () => {
+    const violations: string[] = [];
+    const registeredToolNames = new Set<string>();
+    for (const file of collectTsFiles(path.join(SERVER_SRC, "domains/mcp"))) {
+      const source = fs.readFileSync(file, "utf8");
+      if (/\bask_question\b/.test(source)) {
+        violations.push(
+          `${path.relative(REPO_ROOT, file)} references removed legacy tool "ask_question"`,
+        );
+      }
+      // tool-registry 惯用法：`name: "x"` / `name = "x"` / `registerTool("x"`（静态扫描框架）
+      for (const match of source.matchAll(/\bname\s*[:=]\s*["']([A-Za-z0-9_]+)["']/g)) {
+        registeredToolNames.add(match[1]!);
+      }
+      for (const match of source.matchAll(/\bregisterTool\s*\(\s*["']([A-Za-z0-9_]+)["']/g)) {
+        registeredToolNames.add(match[1]!);
+      }
+    }
+    for (const name of registeredToolNames) {
+      if (!MCP_TOOL_NAME_SET.has(name)) {
+        violations.push(`MCP tool "${name}" is outside the 7-tool readonly whitelist`);
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it("8a: the shared whitelist constant is exactly the 7 readonly tools (0 write tools)", () => {
+    expect([...MCP_TOOL_NAME_SET].sort()).toEqual(
+      [
+        "check_readiness",
+        "check_answerable",
+        "search_concepts",
+        "get_concept",
+        "get_concept_relations",
+        "get_concept_evidence",
+        "get_source_excerpt",
+      ].sort(),
+    );
   });
 });

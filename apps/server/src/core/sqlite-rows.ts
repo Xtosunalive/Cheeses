@@ -36,7 +36,10 @@ export function documentRowValues(doc: RuntimeDocument) {
     syncStatus: d.status,
     mountStatus: d.mount_status,
     excludedByBlacklist: d.excluded_by_blacklist ? 1 : 0,
-    sourceTagsJson: "[]",
+    // 1.0 计算态投影（契约 06 §5.1）：enricher 未注册/未计算时落缺省 `[] / 0 / []`
+    sourceTagsJson: JSON.stringify(doc.source_tags ?? []),
+    resolvedDomainIdsJson: JSON.stringify(doc.resolved_domain_ids ?? []),
+    aiAccessibleAll: doc.ai_accessible_all ?? 0,
     wikilinksJson: JSON.stringify(doc.wikilinks),
     lastScannedAt: d.last_scanned_at ?? d.acknowledged_at,
   };
@@ -63,6 +66,8 @@ export function conceptRowValues(record: RuntimeConcept) {
     fileSha256: record.file_sha256,
     ontologyVersion: c.ontology_version,
     freeBodyReadonly: record.free_body_markdown,
+    // 1.0 出域门禁计算态：enricher 未注册/未计算时落缺省 0（默认零出域，Fail-Closed）
+    aiAccessibleAll: record.ai_accessible_all ?? 0,
   };
 }
 
@@ -111,6 +116,8 @@ export function conceptFtsValues(record: RuntimeConcept) {
 export function pendingRowValues(item: PendingConcept, discoveredAt: string) {
   return {
     pendingKey: item.pending_key,
+    // 契约 06 §5.1：origin 缺省 wikilink（AST 双链）；llm_discovery 行由 M9 管线显式标注。
+    origin: item.origin ?? "wikilink",
     name: item.name,
     normalizedName: normalizeTerm(item.name),
     evidenceJson: JSON.stringify(item.evidence),

@@ -1,6 +1,7 @@
 import { ConceptStatusBadge } from "@/components/shell/StatusBadge";
 import { CertifiedConceptDetail } from "@/features/concepts";
 import { PendingConceptDetail } from "@/features/concepts";
+import { useUnsavedExitGuard } from "@/lib/unsaved-guard";
 import { ExpandOutlined } from "@ant-design/icons";
 import { Button, Drawer, Space, Tag } from "antd";
 import { QuickCreateConceptForm } from "./QuickCreateConceptForm";
@@ -58,14 +59,24 @@ export function DocumentConceptDrawerHost({
   onDrawerNameResolved,
   onSwitchDrawerConcept,
 }: DocumentConceptDrawerHostProps) {
+  const { confirmLeaveThrough } = useUnsavedExitGuard();
+
+  // AC-R7-07 抽屉出口确认：Esc / 遮罩 / 关闭按钮经统一守卫桥（脏会话存在时先确认）
+  const requestClose = (afterClose?: () => void) => {
+    confirmLeaveThrough(() => {
+      onClose();
+      afterClose?.();
+    });
+  };
+
   return (
     <Drawer
       open={Boolean(drawerTarget)}
-      onClose={onClose}
+      onClose={() => requestClose()}
       getContainer={false}
       placement="right"
       mask={false}
-      size={480}
+      size="min(480px, 100vw)"
       destroyOnHidden
       rootStyle={{ position: "absolute" }}
       title={
@@ -95,12 +106,13 @@ export function DocumentConceptDrawerHost({
             icon={<ExpandOutlined />}
             onClick={() => {
               const current = drawerTarget;
-              onClose();
-              if (current.kind === "certified") {
-                onOpenCertifiedConcept(current.conceptId);
-              } else {
-                onOpenPendingConcept(current.pendingKey);
-              }
+              requestClose(() => {
+                if (current.kind === "certified") {
+                  onOpenCertifiedConcept(current.conceptId);
+                } else {
+                  onOpenPendingConcept(current.pendingKey);
+                }
+              });
             }}
             data-testid="btn-drawer-open-full-concept"
           >
@@ -127,17 +139,18 @@ export function DocumentConceptDrawerHost({
             onCreated={(conceptId, conceptName) =>
               onQuickCreated(conceptId, conceptName, drawerTarget.lineNo)
             }
-            onCancel={onClose}
+            onCancel={() => requestClose()}
           />
         ) : drawerTarget?.kind === "pending" ? (
           <PendingConceptDetail
+            key={drawerTarget.entityKey}
             mode="drawer"
             pendingKey={drawerTarget.pendingKey}
             suggestedTags={sourceTags}
             onConfirmed={(conceptId) =>
               onPendingConfirmed(conceptId, drawerTarget.name, drawerTarget.lineNo)
             }
-            onRejected={onClose}
+            onRejected={() => requestClose()}
             onOpenDocument={(targetDocId) => {
               if (targetDocId === documentId) {
                 onClose();
@@ -148,22 +161,22 @@ export function DocumentConceptDrawerHost({
           />
         ) : drawerTarget?.kind === "certified" ? (
           <CertifiedConceptDetail
+            key={drawerTarget.entityKey}
             mode="drawer"
             conceptId={drawerTarget.conceptId}
             libraryName={libraryName}
-            onOpenConcept={onSwitchDrawerConcept}
+            onOpenConcept={(targetId) => confirmLeaveThrough(() => onSwitchDrawerConcept(targetId))}
             onOpenDocument={(targetDocId) => {
               if (targetDocId === documentId) {
-                onClose();
+                requestClose();
               } else {
-                onSelectDocument(targetDocId);
+                requestClose(() => onSelectDocument(targetDocId));
               }
             }}
             onOpenInGraph={(targetConceptId) => {
-              onClose();
-              onOpenInGraph(targetConceptId);
+              requestClose(() => onOpenInGraph(targetConceptId));
             }}
-            onBackToOrigin={onClose}
+            onBackToOrigin={() => requestClose()}
             onTitleResolved={onDrawerNameResolved}
           />
         ) : null}

@@ -1,34 +1,74 @@
 import {
+  AI_CONSUMER_AUTH_CONTEXT,
+  AI_MODEL_ENV_KEYS,
   API_PATHS,
   AddIgnorePathRequestSchema,
+  AiAuditLogSchema,
+  AiRunSchema,
+  AiRunStatusSchema,
+  AiStatusResponseSchema,
   ApiErrorEnvelopeSchema,
+  AuditLogsQuerySchema,
   CheesesError,
   ConceptFrontmatterSchema,
   ConceptWakeupResponseSchema,
+  CreateDomainRequestSchema,
+  CreatePiiItemRequestSchema,
+  DEFAULT_AI_TIMEOUT_MS,
   DEFAULT_DOMAIN_ID,
+  DOMAIN_COLORS,
+  DecisionEntrySchema,
+  DeletePiiItemRequestSchema,
   DocumentsTreeQuerySchema,
   DocumentsTreeResponseSchema,
+  DomainSchema,
   ERROR_REGISTRY,
   ErrorCodeSchema,
   GetSettingsResponseSchema,
   IgnorePathEntrySchema,
   IgnorePathsResponseSchema,
+  LOCAL_OWNER_AUTH_CONTEXT,
   ListConceptsResponseSchema,
+  LocalSecurityFileSchema,
+  MCP_TOOL_NAMES,
+  MCP_TOOL_NAME_SET,
   OntologyFileSchema,
+  PendingConceptOriginSchema,
+  PendingRelationSchema,
+  PiiConfigSchema,
+  PiiCustomItemSchema,
+  RelationTypeDefSchema,
   RemoveIgnorePathRequestSchema,
   SPEC_VERSION,
   SearchQuerySchema,
   SearchResponseSchema,
+  SecuritySettingsResponseSchema,
   SourceDocumentSchema,
   SyncLogEntrySchema,
+  SynonymClusterSchema,
   SystemStatusResponseSchema,
   TagDefSchema,
+  TestAiModelRequestSchema,
+  UpdateAuditRetentionRequestSchema,
   UpdateConceptRequestSchema,
+  UpdateDomainRequestSchema,
+  UpdatePiiItemRequestSchema,
+  UpdatePiiSettingsRequestSchema,
   UpdateWatcherRequestSchema,
   WakeupSuggestionSchema,
+  WikiDraftSchema,
+  acyclicRelationTypeKeys,
   apiPathHelpers,
+  assertWriteRole,
   conceptFingerprint,
+  createDefaultLocalSecurityFile,
+  isAcyclicRelationType,
+  isAiCandidateRelationType,
+  maskBearerToken,
   normalizeTerm,
+  readAiTimeoutMs,
+  relationFingerprint,
+  resolveAiModelSlotFromEnv,
 } from "@cheeses/shared";
 import { describe, expect, it } from "vitest";
 
@@ -529,5 +569,315 @@ describe("packages/shared contracts", () => {
     expect(UpdateWatcherRequestSchema.parse({ enabled: true })).toEqual({ enabled: true });
     expect(UpdateWatcherRequestSchema.safeParse({ enabled: "true" }).success).toBe(false);
     expect(UpdateWatcherRequestSchema.safeParse({}).success).toBe(false);
+  });
+
+  // --- v1.0 M8 contracts (ADR-049/050/051): zones, PII, AI proposals, MCP whitelist ---
+
+  it("parses DomainSchema with 6-color enum, legacy blue/purple mapping, and growth fields defaulted", () => {
+    const legacy = DomainSchema.parse({
+      id: "d-legacy",
+      name: "旧域",
+      ai_accessible: true,
+      color: "blue",
+    });
+    expect(legacy.color).toBe("sky");
+    expect(legacy.match_tags).toEqual([]);
+    expect(legacy.linked_doc_ids).toEqual([]);
+    expect(legacy.linked_dir_prefixes).toEqual([]);
+
+    expect(DomainSchema.parse({ id: "d-2", name: "紫域", color: "purple" }).color).toBe("violet");
+    expect(DomainSchema.parse({ id: "d-3", name: "缺省域" }).color).toBe("sky");
+    expect(DomainSchema.safeParse({ id: "d-4", name: "坏色域", color: "cyan" }).success).toBe(
+      false,
+    );
+    expect(DomainSchema.safeParse({ id: "d-5", name: "多余域", unknown: 1 }).success).toBe(false);
+    expect(DOMAIN_COLORS).toEqual(["sky", "violet", "pink", "orange", "teal", "amber"]);
+  });
+
+  it("widens RelationTypeDef.key to the custom key pattern with acyclic/ai_candidate defaults", () => {
+    expect(RelationTypeDefSchema.parse({ key: "CAUSES", display_name: "导致" })).toEqual({
+      key: "CAUSES",
+      display_name: "导致",
+      acyclic: false,
+      ai_candidate: true,
+    });
+    expect(
+      RelationTypeDefSchema.safeParse({ key: "lower_case", display_name: "小写" }).success,
+    ).toBe(false);
+    expect(RelationTypeDefSchema.safeParse({ key: "A", display_name: "过短" }).success).toBe(false);
+    expect(
+      RelationTypeDefSchema.safeParse({ key: "HAS-_dash", display_name: "连字符" }).success,
+    ).toBe(false);
+    // BROADER 恒受控（即使 defs 显式写 false）；ai_candidate 缺省放行
+    expect(isAcyclicRelationType("BROADER", [])).toBe(true);
+    expect(isAcyclicRelationType("BROADER", [{ key: "BROADER", acyclic: false }])).toBe(true);
+    expect(isAcyclicRelationType("CAUSES", [{ key: "CAUSES", acyclic: true }])).toBe(true);
+    expect(isAiCandidateRelationType("CAUSES", [])).toBe(true);
+    expect(isAiCandidateRelationType("LEGACY", [{ key: "LEGACY", ai_candidate: false }])).toBe(
+      false,
+    );
+    expect(acyclicRelationTypeKeys([]).has("BROADER")).toBe(true);
+  });
+
+  it("supports decisions.yaml concept/relation rejection fingerprints (kind omitted defaults to concept)", () => {
+    const conceptEntry = DecisionEntrySchema.parse({
+      fingerprint: "concept:kafka",
+      document_id: "doc-1",
+      document_hash: "sha256:1",
+      rejected_at: "2026-12-01T00:00:00.000Z",
+    });
+    expect(conceptEntry.kind).toBe("concept");
+
+    const relationEntry = DecisionEntrySchema.parse({
+      kind: "relation",
+      fingerprint: "relation:kafka|DEPENDS_ON|死信队列",
+      rejected_at: "2026-12-01T00:00:00.000Z",
+    });
+    expect(relationEntry.kind).toBe("relation");
+    expect(relationEntry.document_id).toBeUndefined();
+
+    expect(relationFingerprint("  Apache   Kafka ", "DEPENDS_ON", "ＤＬＱ")).toBe(
+      `relation:apache kafka|DEPENDS_ON|${normalizeTerm("ＤＬＱ")}`,
+    );
+  });
+
+  it("parses the strict local-security.json schema with first-boot defaults and token masking", () => {
+    const token = "a".repeat(64);
+    const file = createDefaultLocalSecurityFile(token);
+    expect(LocalSecurityFileSchema.parse(file)).toEqual(file);
+    expect(LocalSecurityFileSchema.safeParse({ ...file, audit_retention_days: 0 }).success).toBe(
+      false,
+    );
+    expect(LocalSecurityFileSchema.safeParse({ ...file, audit_retention_days: 3651 }).success).toBe(
+      false,
+    );
+    expect(LocalSecurityFileSchema.safeParse({ ...file, mcp_bearer_token: "short" }).success).toBe(
+      false,
+    );
+    expect(LocalSecurityFileSchema.safeParse({ ...file, extra: true }).success).toBe(false);
+    expect(PiiConfigSchema.safeParse({ ...file.pii, mode: "unknown_mode" }).success).toBe(false);
+    expect(
+      PiiCustomItemSchema.safeParse({
+        id: "pii-item-1",
+        name: "姓名",
+        match_type: "sha256",
+        pattern: "x",
+        placeholder: "[X]",
+        enabled: true,
+      }).success,
+    ).toBe(false);
+    expect(maskBearerToken(token)).toBe(`aaaa••••••••••••${token.slice(-4)}`);
+  });
+
+  it("resolves AI model slots from env records with timeout default 60000 (pure, zero I/O)", () => {
+    const env = {
+      CHEESES_AI_DISCOVERY_BASE_URL: "http://127.0.0.1:11434",
+      CHEESES_AI_DISCOVERY_MODEL: "qwen2.5:14b",
+      CHEESES_AI_DISCOVERY_API_KEY_VAR: "LOCAL_KEY",
+      LOCAL_KEY: "secret-value",
+      CHEESES_AI_WIKI_BASE_URL: "https://api.openai.com/v1",
+      CHEESES_AI_TIMEOUT_MS: "30000",
+    };
+    expect(resolveAiModelSlotFromEnv("discovery", env)).toEqual({
+      task: "discovery",
+      base_url: "http://127.0.0.1:11434",
+      model: "qwen2.5:14b",
+      api_key_var: "LOCAL_KEY",
+      api_key_configured: true,
+      enabled: true,
+    });
+    expect(resolveAiModelSlotFromEnv("clustering", env).enabled).toBe(false);
+    expect(resolveAiModelSlotFromEnv("wiki", env).api_key_configured).toBe(false);
+    expect(readAiTimeoutMs(env)).toBe(30000);
+    expect(readAiTimeoutMs({})).toBe(DEFAULT_AI_TIMEOUT_MS);
+    expect(readAiTimeoutMs({ CHEESES_AI_TIMEOUT_MS: "abc" })).toBe(DEFAULT_AI_TIMEOUT_MS);
+    expect(Object.keys(AI_MODEL_ENV_KEYS.discovery).sort()).toEqual([
+      "api_key_var",
+      "base_url",
+      "model",
+    ]);
+  });
+
+  it("locks the MCP readonly whitelist to exactly the 7 tools (0 write tools, no ask_question)", () => {
+    expect([...MCP_TOOL_NAME_SET]).toHaveLength(7);
+    expect(MCP_TOOL_NAME_SET.has("ask_question")).toBe(false);
+    expect(MCP_TOOL_NAMES).toEqual([
+      "check_readiness",
+      "check_answerable",
+      "search_concepts",
+      "get_concept",
+      "get_concept_relations",
+      "get_concept_evidence",
+      "get_source_excerpt",
+    ]);
+  });
+
+  it("registers the M8 API paths and guards the write gate with assertWriteRole", () => {
+    expect(API_PATHS.DOMAINS).toBe("/api/domains");
+    expect(API_PATHS.DOMAIN_BY_ID).toBe("/api/domains/:id");
+    expect(API_PATHS.AI_STATUS).toBe("/api/ai/status");
+    expect(API_PATHS.AI_MODELS_TEST).toBe("/api/ai/models/test");
+    expect(API_PATHS.SETTINGS_SECURITY).toBe("/api/settings/security");
+    expect(API_PATHS.SETTINGS_PII).toBe("/api/settings/pii");
+    expect(API_PATHS.SETTINGS_PII_ITEMS).toBe("/api/settings/pii/items");
+    expect(API_PATHS.SETTINGS_AUDIT_RETENTION).toBe("/api/settings/audit-retention");
+    expect(API_PATHS.AUDIT_LOGS).toBe("/api/audit/logs");
+    expect(apiPathHelpers.domainById("d 1")).toBe("/api/domains/d%201");
+
+    assertWriteRole(LOCAL_OWNER_AUTH_CONTEXT);
+    expect(() => assertWriteRole(AI_CONSUMER_AUTH_CONTEXT)).toThrowError(CheesesError);
+    expect(AI_CONSUMER_AUTH_CONTEXT.role).toBe("ai_consumer");
+  });
+
+  it("parses the M8 zone CRUD, PII settings, model test and audit log contracts strictly", () => {
+    const domainReq = CreateDomainRequestSchema.parse({
+      name: "  工程笔记 ",
+      match_tags: ["架构"],
+      linked_concept_ids: ["c-1"],
+    });
+    expect(domainReq.name).toBe("工程笔记");
+    expect(domainReq.ai_accessible).toBe(false);
+    expect(domainReq.linked_concept_ids).toEqual(["c-1"]);
+    expect(CreateDomainRequestSchema.safeParse({ name: "" }).success).toBe(false);
+    expect(CreateDomainRequestSchema.safeParse({ name: "域", unknown_field: 1 }).success).toBe(
+      false,
+    );
+    expect(UpdateDomainRequestSchema.safeParse({}).success).toBe(true);
+
+    const piiReq = CreatePiiItemRequestSchema.parse({
+      name: "真实姓名",
+      match_type: "exact",
+      pattern: "示例姓名",
+      placeholder: "[REDACTED_NAME]",
+    });
+    expect(piiReq.enabled).toBe(true);
+    expect(
+      CreatePiiItemRequestSchema.safeParse({
+        name: "x",
+        match_type: "exact",
+        pattern: "",
+        placeholder: "[X]",
+      }).success,
+    ).toBe(false);
+    expect(UpdatePiiItemRequestSchema.safeParse({ id: "pii-item-1" }).success).toBe(true);
+    expect(DeletePiiItemRequestSchema.safeParse({}).success).toBe(false);
+    expect(UpdateAuditRetentionRequestSchema.safeParse({ audit_retention_days: 90 }).success).toBe(
+      true,
+    );
+    expect(
+      UpdateAuditRetentionRequestSchema.safeParse({ audit_retention_days: 4000 }).success,
+    ).toBe(false);
+
+    const piiPatch = UpdatePiiSettingsRequestSchema.parse({
+      enabled_for_cloud: false,
+      builtin_categories: { cn_phone: false },
+      allowlist_add: ["demo@example.com", "demo@example.com"],
+    });
+    expect(piiPatch.builtin_categories).toEqual({ cn_phone: false });
+    expect(piiPatch.allowlist_add).toEqual(["demo@example.com", "demo@example.com"]);
+    // 空白项在 Schema 层即被拒（服务端去重语义归实现）
+    expect(UpdatePiiSettingsRequestSchema.safeParse({ allowlist_remove: ["  "] }).success).toBe(
+      false,
+    );
+    expect(UpdatePiiSettingsRequestSchema.parse({}).enabled_for_cloud).toBeUndefined();
+    expect(
+      UpdatePiiSettingsRequestSchema.safeParse({ builtin_categories: { other: true } }).success,
+    ).toBe(false);
+
+    expect(TestAiModelRequestSchema.safeParse({ task: "discovery" }).success).toBe(true);
+    expect(TestAiModelRequestSchema.safeParse({ task: "translation" }).success).toBe(false);
+    expect(
+      AiStatusResponseSchema.safeParse({
+        models: [],
+        last_run: null,
+        pending_delta_docs_count: 0,
+        ai_preferences: {},
+      }).success,
+    ).toBe(true);
+
+    const auditQuery = AuditLogsQuerySchema.parse({ limit: "25", category: "mcp_query" });
+    expect(auditQuery).toEqual({ limit: 25, category: "mcp_query" });
+    expect(AuditLogsQuerySchema.parse({})).toEqual({ limit: 50, category: "all" });
+    expect(AuditLogsQuerySchema.safeParse({ limit: "0" }).success).toBe(false);
+    expect(AuditLogsQuerySchema.safeParse({ category: "nope" }).success).toBe(false);
+    expect(
+      SecuritySettingsResponseSchema.safeParse({
+        pii: createDefaultLocalSecurityFile("b".repeat(64)).pii,
+        audit_retention_days: 90,
+        mcp_token_masked: "bbbb••••••••••••bbbb",
+      }).success,
+    ).toBe(true);
+  });
+
+  it("types the v1.0 AI proposal entities per contract 06 §5.2 (json columns as parsed forms)", () => {
+    const run = AiRunSchema.parse({
+      run_id: "run-1",
+      idempotency_key: "idem-1",
+      task_type: "discovery",
+      status: "running",
+      started_at: "2026-12-03T00:00:00.000Z",
+    });
+    expect(AiRunSchema.safeParse({ ...run, status: "unknown" }).success).toBe(false);
+    expect(AiRunStatusSchema.options).toEqual([
+      "running",
+      "completed",
+      "failed",
+      "blocked_auth",
+      "skipped_pii",
+    ]);
+
+    const cluster = SynonymClusterSchema.parse({
+      cluster_id: "cl-1",
+      run_id: "run-1",
+      target_mode: "merge_pending",
+      primary_key: "p-1",
+      member_pending_keys: ["p-1"],
+      created_at: "2026-12-03T00:00:00.000Z",
+    });
+    expect(cluster.rationale).toBe("");
+    expect(SynonymClusterSchema.safeParse({ ...cluster, target_mode: "retire" }).success).toBe(
+      false,
+    );
+
+    const relation = PendingRelationSchema.parse({
+      pending_rel_id: "pr-1",
+      run_id: "run-1",
+      source_ref_kind: "concept",
+      source_ref: "c-1",
+      source_name: "Kafka",
+      target_ref_kind: "pending",
+      target_ref: "p-1",
+      target_name: "死信队列",
+      relation_type: "DEPENDS_ON",
+      rationale: "占位",
+      created_at: "2026-12-03T00:00:00.000Z",
+    });
+    expect(relation.evidence).toEqual([]);
+
+    const draft = WikiDraftSchema.parse({
+      draft_id: "wd-1",
+      concept_id: "c-1",
+      run_id: "run-1",
+      draft_markdown: "草稿",
+      draft_sha256: "sha256:d",
+      base_file_sha256: "sha256:b",
+      suggested_mode: "fill",
+      created_at: "2026-12-03T00:00:00.000Z",
+    });
+    expect(WikiDraftSchema.safeParse({ ...draft, suggested_mode: "replace" }).success).toBe(false);
+
+    const audit = AiAuditLogSchema.parse({
+      id: 1,
+      category: "llm_call",
+      operation: "discovery",
+      actor: "LocalOwner",
+      status: "ok",
+      created_at: "2026-12-03T00:00:00.000Z",
+    });
+    expect(audit.provider).toBe("");
+    expect(audit.ref_ids).toEqual([]);
+    expect(audit.input_tokens).toBeNull();
+    expect(AiAuditLogSchema.safeParse({ ...audit, actor: "ai_consumer" }).success).toBe(false);
+    expect(PendingConceptOriginSchema.options).toEqual(["wikilink", "llm_discovery"]);
   });
 });

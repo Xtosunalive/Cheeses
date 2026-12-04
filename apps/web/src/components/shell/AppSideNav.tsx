@@ -1,5 +1,10 @@
 import type { PrimarySection } from "@/lib/router";
-import { ApartmentOutlined, BookOutlined, FileTextOutlined } from "@ant-design/icons";
+import {
+  ApartmentOutlined,
+  BookOutlined,
+  FileTextOutlined,
+  SettingOutlined,
+} from "@ant-design/icons";
 import { theme } from "antd";
 import { type FocusEvent, type ReactNode, useState } from "react";
 
@@ -20,10 +25,11 @@ const NAV_ITEMS: ReadonlyArray<{
 ];
 
 /**
- * 左侧主导航栏（ADR-045）：1:1 复刻 auto-ontology `NavRail` 结构与动效。
+ * 左侧主导航栏（ADR-045 / ADR-054②）：1:1 复刻 auto-ontology `NavRail` 结构与动效。
  * - 外层固定 48px（w-12）占位，悬停/键盘聚焦时 200ms 平滑浮层展开至 180px（零挤动）；
  * - 图标固定 16px 与恒定左锚点（14px），收起与展开零大小跳变、零位移抖动；
- * - 彻底移除导航角标，全部色板严格取自 AntD 6 `theme.useToken()`。
+ * - 彻底移除导航角标，全部色板严格取自 AntD 6 `theme.useToken()`；
+ * - 底部齿轮「设置」入口（mt-auto 分隔），aria-current 跟随设置路由。
  */
 export function AppSideNav({ activeSection, onSelect }: AppSideNavProps) {
   const { token } = theme.useToken();
@@ -44,6 +50,60 @@ export function AppSideNav({ activeSection, onSelect }: AppSideNavProps) {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
       setFocusWithin(false);
     }
+  };
+
+  const renderItem = (item: {
+    id: PrimarySection;
+    label: string;
+    testId: string;
+    icon: ReactNode;
+  }) => {
+    const isActive = activeSection === item.id;
+    const isItemHover = hoveredItemId === item.id;
+    return (
+      <button
+        key={item.id}
+        type="button"
+        role="menuitem"
+        aria-current={isActive ? "page" : undefined}
+        aria-label={item.label}
+        title={isExpanded ? undefined : item.label}
+        data-testid={item.testId}
+        onMouseEnter={() => setHoveredItemId(item.id)}
+        onMouseLeave={() => setHoveredItemId((prev) => (prev === item.id ? null : prev))}
+        onClick={(event) => {
+          event.currentTarget.blur();
+          onSelect(item.id);
+        }}
+        className="flex h-9 w-full shrink-0 cursor-pointer items-center gap-3 overflow-hidden rounded-lg border-0 px-2 text-left transition-colors duration-150"
+        style={{
+          background: isActive
+            ? token.colorPrimaryBg
+            : isItemHover
+              ? token.colorFillTertiary
+              : "transparent",
+          color: isActive
+            ? token.colorPrimary
+            : isItemHover
+              ? token.colorText
+              : token.colorTextSecondary,
+        }}
+      >
+        <span
+          aria-hidden="true"
+          className="flex h-5 w-5 shrink-0 items-center justify-center text-base leading-none"
+        >
+          {item.icon}
+        </span>
+        <span
+          className={`truncate text-sm font-medium whitespace-nowrap transition-opacity duration-150 ${
+            isExpanded ? "opacity-100" : "pointer-events-none opacity-0"
+          }`}
+        >
+          {item.label}
+        </span>
+      </button>
+    );
   };
 
   return (
@@ -74,54 +134,19 @@ export function AppSideNav({ activeSection, onSelect }: AppSideNavProps) {
           boxShadow: isExpanded ? token.boxShadowSecondary : "none",
         }}
       >
-        <div role="menu" className="flex flex-1 flex-col gap-1.5 px-1.5">
-          {NAV_ITEMS.map((item) => {
-            const isActive = activeSection === item.id;
-            const isItemHover = hoveredItemId === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                role="menuitem"
-                aria-current={isActive ? "page" : undefined}
-                aria-label={item.label}
-                title={isExpanded ? undefined : item.label}
-                data-testid={item.testId}
-                onMouseEnter={() => setHoveredItemId(item.id)}
-                onMouseLeave={() => setHoveredItemId((prev) => (prev === item.id ? null : prev))}
-                onClick={(event) => {
-                  event.currentTarget.blur();
-                  onSelect(item.id);
-                }}
-                className="flex h-9 w-full shrink-0 cursor-pointer items-center gap-3 overflow-hidden rounded-lg border-0 px-2 text-left transition-colors duration-150"
-                style={{
-                  background: isActive
-                    ? token.colorPrimaryBg
-                    : isItemHover
-                      ? token.colorFillTertiary
-                      : "transparent",
-                  color: isActive
-                    ? token.colorPrimary
-                    : isItemHover
-                      ? token.colorText
-                      : token.colorTextSecondary,
-                }}
-              >
-                <span
-                  aria-hidden="true"
-                  className="flex h-5 w-5 shrink-0 items-center justify-center text-base leading-none"
-                >
-                  {item.icon}
-                </span>
-                <span
-                  className={`truncate text-sm font-medium whitespace-nowrap transition-opacity duration-150 ${
-                    isExpanded ? "opacity-100" : "pointer-events-none opacity-0"
-                  }`}
-                >
-                  {item.label}
-                </span>
-              </button>
-            );
+        <div role="menu" aria-label="业务主视图" className="flex flex-1 flex-col gap-1.5 px-1.5">
+          {NAV_ITEMS.map(renderItem)}
+        </div>
+        <div
+          role="menu"
+          aria-label="设置入口"
+          className="mt-auto flex flex-col gap-1.5 border-0 px-1.5 pt-1.5"
+        >
+          {renderItem({
+            id: "settings",
+            label: "设置",
+            testId: "nav-settings",
+            icon: <SettingOutlined />,
           })}
         </div>
       </div>

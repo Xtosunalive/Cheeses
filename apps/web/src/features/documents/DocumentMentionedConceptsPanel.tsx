@@ -4,7 +4,7 @@ import { getConceptPaletteVars } from "@/lib/concept-palette";
 import { formatLocatorLabel } from "@/lib/obsidian";
 import { DownOutlined, RightOutlined } from "@ant-design/icons";
 import { normalizeTerm } from "@cheeses/shared";
-import { Button, Tag, Typography, theme } from "antd";
+import { Button, Popconfirm, Tag, Typography, theme } from "antd";
 import { useMemo } from "react";
 import type { DocumentConceptDrawerTarget } from "./DocumentConceptDrawerHost";
 import { DocumentConceptReadingCard } from "./DocumentConceptReadingCard";
@@ -170,14 +170,23 @@ export function DocumentMentionedConceptsPanel({
             >
               去确认
             </Button>
-            <Button
-              size="small"
-              onClick={() => onRejectPending(item.pending_key!)}
-              disabled={isRejecting}
-              data-testid="btn-reject-mentioned-concept"
+            {/* AC-R7-07：永久忽略统一 Popconfirm，明确写清「以后不会再出现」 */}
+            <Popconfirm
+              title="确认永久忽略该待确认概念？"
+              description="忽略后写入永久驳回记录，该候选以后不会再出现。"
+              okText="永久忽略"
+              cancelText="取消"
+              okButtonProps={{ danger: true }}
+              onConfirm={() => onRejectPending(item.pending_key!)}
             >
-              忽略
-            </Button>
+              <Button
+                size="small"
+                disabled={isRejecting}
+                data-testid="btn-reject-mentioned-concept"
+              >
+                忽略
+              </Button>
+            </Popconfirm>
           </div>
         ) : isExpanded ? (
           <DocumentConceptReadingCard

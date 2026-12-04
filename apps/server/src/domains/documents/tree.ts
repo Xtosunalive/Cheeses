@@ -217,6 +217,10 @@ export function documentsTreeProjection(
 
     return {
       ...doc,
+      // 契约 07 §2.2：附文档逻辑归属域列表（ADR-049 计算态，enricher 未算出时省略）。
+      ...(runtimeDoc.resolved_domain_ids !== undefined
+        ? { resolved_domain_ids: [...runtimeDoc.resolved_domain_ids] }
+        : {}),
       concepts_count: certifiedSet.size,
       pending_count: pendingSet.size,
     };

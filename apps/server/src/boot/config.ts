@@ -11,6 +11,37 @@ export interface ServerConfig {
 }
 
 /**
+ * 原生 .env 加载（契约 06 §2.5，ADR-051）：Node 22+ `process.loadEnvFile()`，
+ * 严禁引入 dotenv。
+ * - 缺 `.env` 文件静默忽略（try/catch）——`.env` 是可选密钥层，不是必配项；
+ * - 原生行为即「已有环境变量优先」（loadEnvFile 绝不覆盖已存在的变量）；
+ * - 幂等：同一路径只加载一次（含无参默认 `<cwd>/.env`），与 fail-closed 启动自检
+ *   （loadServerConfig）协调：先载入 `.env` 再校验 `CHEESES_LIBRARY_DIR` 等。
+ */
+const loadedEnvPaths = new Set<string>();
+
+export function loadDotEnv(dotEnvPath?: string): void {
+  const loadKey = dotEnvPath ?? "<cwd>/.env";
+  if (loadedEnvPaths.has(loadKey)) {
+    return;
+  }
+  loadedEnvPaths.add(loadKey);
+  try {
+    if (dotEnvPath) {
+      process.loadEnvFile(dotEnvPath);
+    } else {
+      process.loadEnvFile();
+    }
+  } catch {
+    // 缺 .env 文件（ENOENT）静默忽略；语法错误同样不阻断启动（密钥缺失时各任务槽位
+    // 按「留空即关闭」语义处理，绝不静默回落其他模型）。
+  }
+}
+
+// 模块加载早期执行一次：保证任何 import 本模块的组合根/测试先于 loadServerConfig 拿到 .env。
+loadDotEnv();
+
+/**
  * Fail-closed configuration loader.
  * Requires CHEESES_LIBRARY_DIR to be set and to point to an existing readable directory.
  * Never falls back to a default directory or process.cwd().

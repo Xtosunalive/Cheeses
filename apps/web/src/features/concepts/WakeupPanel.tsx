@@ -1,3 +1,4 @@
+import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { formatLocatorLabel } from "@/lib/obsidian";
 import { queryKeys } from "@/lib/query-keys";
@@ -121,18 +122,20 @@ export function WakeupPanel({ conceptId, detail, onConflict }: WakeupPanelProps)
           label: (
             <span className="inline-flex items-center gap-2" style={{ color: token.colorText }}>
               <HistoryOutlined aria-hidden="true" style={{ color: token.colorTextTertiary }} />
-              发现历史相关文档（FTS5 反向唤醒）
+              发现历史相关文档（关联推荐）
             </span>
           ),
           children: wakeupQuery.isLoading ? (
             <Skeleton active paragraph={{ rows: 2 }} title={false} />
           ) : wakeupQuery.isError ? (
-            <div
-              className="px-3 py-2.5"
-              style={{ ...tileStyle, color: token.colorTextSecondary }}
-              data-testid="wakeup-error"
-            >
-              反向唤醒查询失败，请稍后重新展开重试。
+            <div style={{ ...tileStyle }} data-testid="wakeup-error" className="pt-1">
+              {/* AC-R7-07 诚实四态：就近重试，不再要求「重新展开」 */}
+              <QueryErrorState
+                error={wakeupQuery.error}
+                onRetry={() => void wakeupQuery.refetch()}
+                compact
+                testId="wakeup-error-state"
+              />
             </div>
           ) : suggestions.length === 0 ? (
             <div
