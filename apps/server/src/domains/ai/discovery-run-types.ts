@@ -105,8 +105,13 @@ export function planDocumentChunks(
       };
 }
 
-/** 范围解析（document/directory/incremental_authorized；拉黑冻结与缺失文档剔除）。 */
-export function resolveScopeDocuments(
+/**
+ * 范围解析（document/directory/incremental_authorized；拉黑冻结与缺失文档剔除）+
+ * 授权硬门（契约 01 R9 / AC-R9-01）：document/directory 显式范围 Fail-Closed
+ * （任一未授权 → 403 全单拒绝，0 出网）；incremental_authorized 天然仅处理授权文档
+ * （未授权静默跳过，不存在混入拦截面）。
+ */
+export function resolveAuthorizedScopeDocuments(
   store: Pick<ReadModelStore, "getOntology" | "getDocumentById" | "listDocuments">,
   input: DiscoveryRunRequest,
 ): RuntimeDocument[] {
@@ -116,6 +121,7 @@ export function resolveScopeDocuments(
   }): boolean =>
     !doc.document.excluded_by_blacklist &&
     !isBlacklistedRelPath(doc.document.relative_path, ignorePaths);
+  let documents: RuntimeDocument[];
   if (input.scope === "document") {
     if (!input.document_id) {
       throw new CheesesError(422, "VALIDATION_ERROR", "单篇发现必须指定 document_id。");
@@ -124,17 +130,42 @@ export function resolveScopeDocuments(
     if (!doc || !isActive(doc)) {
       throw new CheesesError(404, "NOT_FOUND", "未找到对应文档，请刷新文档库后重试。");
     }
-    return [doc];
-  }
-  const activeDocs = store.listDocuments().filter(isActive);
-  if (input.scope === "directory") {
-    const prefix = (input.dir_path ?? "").trim();
-    if (prefix.length === 0) {
-      throw new CheesesError(422, "VALIDATION_ERROR", "目录发现必须指定 dir_path。");
+    documents = [doc];
+  } else {
+    const activeDocs = store.listDocuments().filter(isActive);
+    if (input.scope === "directory") {
+      const prefix = (input.dir_path ?? "").trim();
+      if (prefix.length === 0) {
+        throw new CheesesError(422, "VALIDATION_ERROR", "目录发现必须指定 dir_path。");
+      }
+      documents = activeDocs.filter((doc) =>
+        matchesDomainDirPrefix(doc.document.relative_path, prefix),
+      );
+    } else {
+      documents = activeDocs;
     }
-    return activeDocs.filter((doc) => matchesDomainDirPrefix(doc.document.relative_path, prefix));
   }
-  return activeDocs;
+  if (input.scope === "incremental_authorized") {
+    documents = documents.filter((doc) => doc.ai_accessible_all === 1);
+  }
+  const unauthorized = documents.filter((doc) => doc.ai_accessible_all !== 1);
+  if (unauthorized.length > 0) {
+    throw new CheesesError(
+      403,
+      "AI_SCOPE_FORBIDDEN",
+      "目标内容所属知识域未开放云端处理，已按授权边界拦截本次发现（未授权文档不会发往云端）。",
+      {
+        details: [
+          {
+            field: "scope",
+            message: `本次范围含 ${unauthorized.length} 篇未授权文档（多域全授权 Fail-Closed）`,
+          },
+        ],
+        remediation: "请先在「设置 → 知识域」对该文档所属逻辑域开启「允许 AI / MCP 访问」。",
+      },
+    );
+  }
+  return documents;
 }
 
 /** 运行收尾：写 ai_runs 终态（水位合并语义由编排侧决定传入的 doc_hashes）。 */

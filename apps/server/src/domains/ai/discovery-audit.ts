@@ -13,6 +13,12 @@ export interface DiscoveryRunAuditor {
     status: "ok" | "error",
   ): void;
   appendPiiAudit(status: "ok" | "skipped", documentId: string, detailSummary: string): void;
+  /** 跨篇同义归并阶段审计（operation=clustering；result 为 null 时走配置脱敏视图）。 */
+  appendClusteringAudit(
+    result: Awaited<ReturnType<DiscoveryLlmCaller>> | null,
+    status: "ok" | "error",
+    detailSummary: string,
+  ): void;
 }
 
 /**
@@ -95,6 +101,32 @@ export class DiscoveryRunAuditLog implements DiscoveryRunAuditor {
         ref_ids: [documentId],
         detail_summary: detailSummary,
         duration_ms: 0,
+      },
+      this.retentionDays(),
+    );
+  }
+
+  appendClusteringAudit(
+    result: Awaited<ReturnType<DiscoveryLlmCaller>> | null,
+    status: "ok" | "error",
+    detailSummary: string,
+  ): void {
+    const slot = resolveAiModelSlotFromTask("clustering");
+    this.store.appendAiAuditLog(
+      {
+        category: "llm_call",
+        operation: "clustering",
+        actor: "LocalOwner",
+        provider: result?.provider ?? aiProviderDisplay(slot.base_url),
+        request_model: result?.request_model ?? slot.model,
+        response_model: result?.response_model ?? "",
+        input_tokens: result?.input_tokens ?? null,
+        output_tokens: result?.output_tokens ?? null,
+        finish_reason: result?.finish_reason ?? "",
+        status,
+        ref_ids: [],
+        detail_summary: detailSummary,
+        duration_ms: result?.latency_ms ?? 0,
       },
       this.retentionDays(),
     );

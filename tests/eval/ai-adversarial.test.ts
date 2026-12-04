@@ -71,6 +71,19 @@ function makeFakeLlm(script: (callIndex: number, messages: unknown) => string): 
   const calls: Array<{ messages: ReadonlyArray<{ role: string; content: string }> }> = [];
   const caller: DiscoveryLlmCaller = async (options) => {
     calls.push({ messages: options.messages });
+    // 跨篇同义归并请求（契约 R9 阶段 2）单独回空簇，不消耗既有脚本序号
+    if (options.messages.some((m) => m.content.includes("【跨篇同义归并候选清单】"))) {
+      return {
+        content: '{"clusters":[]}',
+        provider: "cloud-e2e.example.com",
+        request_model: "eval-mock-model",
+        response_model: "eval-mock-model",
+        input_tokens: 10,
+        output_tokens: 10,
+        finish_reason: "stop",
+        latency_ms: 1,
+      };
+    }
     return {
       content: script(calls.length, options.messages),
       provider: "cloud-e2e.example.com",

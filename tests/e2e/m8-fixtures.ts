@@ -205,6 +205,15 @@ export function startMockLlmEndpoint(): Promise<MockLlmEndpoint> {
         }
 
         requests.push(record);
+        // 跨篇同义归并请求（M10 验收期新增阶段，契约 R9 阶段 2）：统一回空簇，
+        // 不消耗既有响应脚本、不改变既有用例的发现/归并断言口径
+        const bodyText =
+          typeof record.json === "string" ? record.json : JSON.stringify(record.json);
+        if (bodyText.includes("【跨篇同义归并候选清单】")) {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify(buildChatCompletion('{"clusters":[]}')));
+          return;
+        }
         const scripted = responseScript(record);
         const status = scripted?.status ?? 200;
         const body = scripted?.body ?? defaultChatCompletion();

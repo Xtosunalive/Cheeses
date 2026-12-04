@@ -11,6 +11,7 @@ import {
 import type { LocalSecurityManager } from "../../core/local-security.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import { DiscoveryRunAuditLog, type DiscoveryRunAuditor } from "./discovery-audit.js";
+import { runCrossDocSynonymClustering } from "./discovery-clustering.js";
 import { buildContextNameSet } from "./discovery-gates.js";
 import { type DiscoveryLlmCaller, callDiscoveryChunk } from "./discovery-llm-call.js";
 import {
@@ -25,7 +26,7 @@ import {
   emptyRunTotals,
   finishDiscoveryRun,
   planDocumentChunks,
-  resolveScopeDocuments,
+  resolveAuthorizedScopeDocuments,
 } from "./discovery-run-types.js";
 import { callChatCompletion } from "./llm-client.js";
 import { resolveEffectiveModelConfig } from "./model-config.js";
@@ -33,7 +34,7 @@ import type { PiiGuard } from "./pii-guard.js";
 
 /**
  * 两阶段按需增量 LLM 发现管线（ADR-052 / ADR-058）：授权硬门 403 → 增量水位 →
- * 块级并发 2（PII / 围栏 / VAL-08）→ 全部提案仅落 `.cheeses/index.sqlite` 绝不触真身。
+ * 块级并发 2（PII / 围栏 / VAL-08）→ 跨篇同义归并 → 全部提案仅落 `.cheeses/index.sqlite` 绝不触真身。
  */
 
 export type { DiscoveryLlmCaller };
@@ -43,6 +44,8 @@ export interface DiscoveryPipelineDeps {
   readonly piiGuard: PiiGuard;
   readonly security?: LocalSecurityManager;
   readonly callLlm?: DiscoveryLlmCaller;
+  /** 跨篇归并独立调用口（测试替身缝）；缺省回落 callLlm。 */
+  readonly clusteringLlm?: DiscoveryLlmCaller;
 }
 
 const DISCOVERY_CONCURRENCY = 2;
@@ -52,6 +55,7 @@ export class DiscoveryPipeline {
   private readonly piiGuard: PiiGuard;
   private readonly security: LocalSecurityManager | undefined;
   private readonly callLlm: DiscoveryLlmCaller;
+  private readonly clusteringLlm: DiscoveryLlmCaller;
   private readonly auditor: DiscoveryRunAuditor;
   private currentRunId: string | null = null;
 
@@ -60,6 +64,7 @@ export class DiscoveryPipeline {
     this.piiGuard = deps.piiGuard;
     this.security = deps.security;
     this.callLlm = deps.callLlm ?? callChatCompletion;
+    this.clusteringLlm = deps.clusteringLlm ?? this.callLlm;
     this.auditor = new DiscoveryRunAuditLog(deps.store);
   }
 
@@ -94,29 +99,8 @@ export class DiscoveryPipeline {
       );
     }
 
-    // 1. 范围解析 + 授权硬门：document/directory 显式范围 Fail-Closed（任一未授权 →
-    //    403 全单拒绝，0 出网）；incremental_authorized 天然仅处理授权文档（未授权静默跳过）
-    let documents = resolveScopeDocuments(this.store, input);
-    if (input.scope === "incremental_authorized") {
-      documents = documents.filter((doc) => doc.ai_accessible_all === 1);
-    }
-    const unauthorized = documents.filter((doc) => doc.ai_accessible_all !== 1);
-    if (unauthorized.length > 0) {
-      throw new CheesesError(
-        403,
-        "AI_SCOPE_FORBIDDEN",
-        "目标内容所属知识域未开放云端处理，已按授权边界拦截本次发现（未授权文档不会发往云端）。",
-        {
-          details: [
-            {
-              field: "scope",
-              message: `本次范围含 ${unauthorized.length} 篇未授权文档（多域全授权 Fail-Closed）`,
-            },
-          ],
-          remediation: "请先在「设置 → 知识域」对该文档所属逻辑域开启「允许 AI / MCP 访问」。",
-        },
-      );
-    }
+    // 1. 范围解析 + 授权硬门（Fail-Closed，语义见 resolveAuthorizedScopeDocuments）
+    const documents = resolveAuthorizedScopeDocuments(this.store, input);
 
     // 2. 增量水位（force 全量重跑；被 PII 跳过的文档不记水位，切换策略后可复跑）
     const baseline = input.force ? null : this.store.getLatestCompletedRun("discovery");
@@ -243,6 +227,20 @@ export class DiscoveryPipeline {
       this.currentRunId = null;
       throw err;
     }
+
+    // 5. 阶段 2（跨篇同义归并，契约 01 R9 阶段 2）：≥2 篇文档产出候选时对累积 pending
+    //    做一次跨篇归并；阶段内部兜底失败仅记审计返回 0，绝不致整跑失败。
+    totals.clustersAdded += await runCrossDocSynonymClustering({
+      slot,
+      apiKey,
+      ontology,
+      certified,
+      runId,
+      documentCount: plans.length,
+      callLlm: this.clusteringLlm,
+      auditor: this.auditor,
+      persistDeps: { store: this.store, piiGuard: this.piiGuard, runId },
+    });
 
     const status: "completed" | "failed" | "skipped_pii" =
       totals.processed === 0 && totals.piiSkipped > 0
