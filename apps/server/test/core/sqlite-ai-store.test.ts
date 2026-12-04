@@ -573,4 +573,36 @@ describe("core/sqlite v1.0.0 schema & rebuild boundary (contract 06 §5.1–§5.
     const latest = store.getLatestAiRun();
     expect(latest?.run_id).toBe("run-new");
   });
+
+  it("历史上同为 schema_version='1.0.0' 但缺 v1.0 增量列（ai_accessible_all）的旧索引，启动自动丢弃重建零崩溃", async () => {
+    const vault = createTempVault("cheeses-legacy-100-upgrade-");
+    const indexDir = path.join(vault.realDir, ".cheeses");
+    fs.mkdirSync(indexDir, { recursive: true });
+    const legacyDb = new Database(path.join(indexDir, "index.sqlite"));
+    legacyDb.exec(`
+      CREATE TABLE schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      INSERT INTO schema_meta (key, value) VALUES ('schema_version', '1.0.0');
+      INSERT INTO schema_meta (key, value) VALUES ('needs_rebuild', '0');
+      CREATE TABLE concepts (id TEXT PRIMARY KEY, name TEXT NOT NULL);
+      CREATE TABLE documents (id TEXT PRIMARY KEY, relative_path TEXT NOT NULL);
+    `);
+    legacyDb.close();
+
+    const store = new SqliteFtsReadModelStore(vault.realDir);
+    openStores.push(store);
+    const rebuilt = await store.rebuildFromDisk();
+    expect(rebuilt.load_error).toBeNull();
+
+    const db = openRawDb(vault.realDir);
+    const conceptCols = (db.pragma("table_info(concepts)") as Array<{ name: string }>).map(
+      (c) => c.name,
+    );
+    const docCols = (db.pragma("table_info(documents)") as Array<{ name: string }>).map(
+      (c) => c.name,
+    );
+    expect(conceptCols).toContain("ai_accessible_all");
+    expect(docCols).toContain("resolved_domain_ids_json");
+    expect(docCols).toContain("ai_accessible_all");
+    db.close();
+  });
 });

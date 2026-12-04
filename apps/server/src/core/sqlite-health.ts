@@ -40,6 +40,38 @@ export function openInitializedDb(indexPath: string): Database.Database {
   return db;
 }
 
+/**
+ * v1.0.0 必备表与增量列签名（契约 06 §5.1/§5.2）：防历史上同为 "1.0.0" 的旧版索引
+ * （缺 `ai_accessible_all` / `resolved_domain_ids_json` / `origin` 或 5 张 AI 表）
+ * 逃过 `schema_version` 核验导致 `openInitializedDb` 建索引崩溃。
+ */
+const REQUIRED_TABLE_COLUMNS: ReadonlyArray<readonly [string, readonly string[]]> = [
+  ["documents", ["resolved_domain_ids_json", "ai_accessible_all"]],
+  ["concepts", ["ai_accessible_all"]],
+  ["pending_concepts", ["origin", "run_id"]],
+  ["ai_runs", ["run_id"]],
+  ["synonym_clusters", ["cluster_id"]],
+  ["pending_relations", ["pending_rel_id"]],
+  ["wiki_drafts", ["draft_id"]],
+  ["ai_audit_logs", ["id", "category"]],
+];
+
+function hasRequiredSchemaSignature(db: Database.Database): boolean {
+  for (const [table, requiredCols] of REQUIRED_TABLE_COLUMNS) {
+    const rows = db.pragma(`table_info("${table}")`) as Array<{ name: string }>;
+    if (rows.length === 0) {
+      return false;
+    }
+    const colSet = new Set(rows.map((r) => r.name));
+    for (const col of requiredCols) {
+      if (!colSet.has(col)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 export function existingIndexIsHealthy(indexPath: string): boolean {
   let probe: Database.Database | undefined;
   try {
@@ -57,7 +89,10 @@ export function existingIndexIsHealthy(indexPath: string): boolean {
     const rebuildRow = probe
       .prepare("SELECT value FROM schema_meta WHERE key = ?")
       .get(SCHEMA_META_KEYS.needsRebuild) as { value: string } | undefined;
-    return rebuildRow?.value !== "1";
+    if (rebuildRow?.value === "1") {
+      return false;
+    }
+    return hasRequiredSchemaSignature(probe);
   } catch {
     return false;
   } finally {
