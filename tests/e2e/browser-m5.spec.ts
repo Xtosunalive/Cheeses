@@ -158,15 +158,13 @@ test.describe("cheeses 0.2 M5 浏览器级 E2E（剧本 8：实时同步胶囊 /
       await expect(rowOf("notes/nested/tree-b.md")).toBeVisible();
       await expect(rowOf("archive/old-note.md")).toBeVisible();
 
-      // 树选目录 → 表仅显示该目录直接下层文档 + 可清除筛选条
+      // 树选目录 → 表仅显示该目录直接下层文档，标题唯一表达目录上下文（极简：筛选条已删，清除唯一走「全部文档」）
       await page.locator('[data-testid="doc-tree-dir"][data-dir-path="notes"]').click();
-      const dirTag = page.getByTestId("dir-filter-tag");
-      await expect(dirTag).toBeVisible();
-      await expect(dirTag).toContainText("notes");
+      await expect(page.getByRole("heading", { name: "目录：notes" })).toBeVisible();
       await expect(rowOf("notes/tree-a.md")).toBeVisible();
       await expect(rowOf("notes/nested/tree-b.md")).toHaveCount(0);
-      await dirTag.locator(".anticon-close").click();
-      await expect(dirTag).toHaveCount(0);
+      await page.getByTestId("doc-tree-all").click();
+      await expect(page.getByRole("heading", { name: "活跃原始文档" })).toBeVisible();
 
       // 活跃原始文档表格不显示冗余「目录」列（左侧已有 300px 文档树）
       await expect(
@@ -183,7 +181,7 @@ test.describe("cheeses 0.2 M5 浏览器级 E2E（剧本 8：实时同步胶囊 /
       await expect(breadcrumbs).toContainText("nested");
       await expect(breadcrumbs).not.toContainText("tree-b.md");
       await page.getByTestId("doc-tree-all").click();
-      await expect(page.getByTestId("dir-filter-tag")).toHaveCount(0);
+      await expect(page.getByRole("heading", { name: "活跃原始文档" })).toBeVisible();
 
       // 面板支持一键折叠为 32px 窄条并展开（ADR-045 BackPanelLayout）
       await page.getByTestId("doc-tree-collapse-btn").click();

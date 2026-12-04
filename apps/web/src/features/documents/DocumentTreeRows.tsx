@@ -1,9 +1,6 @@
 import {
   CaretDownOutlined,
   CaretRightOutlined,
-  FileTextOutlined,
-  FolderOpenOutlined,
-  FolderOutlined,
   MoreOutlined,
   StopOutlined,
 } from "@ant-design/icons";
@@ -153,14 +150,6 @@ export function DocumentTreeRows({
                     )}
                   </button>
 
-                  <span
-                    aria-hidden="true"
-                    className="inline-flex shrink-0"
-                    style={{ color: isSelected ? token.colorPrimary : token.colorTextTertiary }}
-                  >
-                    {isOpen ? <FolderOpenOutlined /> : <FolderOutlined />}
-                  </span>
-
                   <Typography.Text
                     className="min-w-0 flex-1"
                     ellipsis={{ tooltip: node.name }}
@@ -223,11 +212,6 @@ export function DocumentTreeRows({
             style={rowStyle}
           >
             <span className="w-4 shrink-0" aria-hidden="true" />
-            <FileTextOutlined
-              aria-hidden="true"
-              className="shrink-0"
-              style={{ color: isSelected ? token.colorPrimary : token.colorTextTertiary }}
-            />
             <Typography.Text
               className="min-w-0 flex-1"
               ellipsis={{ tooltip: node.name }}

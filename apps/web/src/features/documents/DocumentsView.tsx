@@ -143,7 +143,6 @@ export function DocumentsView({
       selectedDirPath={selectedDirPath}
       driftedOnly={driftedOnly}
       isLoading={treeQuery.isLoading}
-      onClearDirFilter={() => setSelectedDirPath(null)}
       onSelectDocument={onSelectDocument}
     />
   );

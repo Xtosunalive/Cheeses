@@ -292,10 +292,10 @@ describe("SPEC document tree & bottom excluded dirs collapse (ADR-043 / ADR-044 
     await user.click(await screen.findByTestId("doc-tree-expand-btn"));
     expect(await screen.findByTestId("cheeses-doc-tree")).not.toBeNull();
 
-    // 树选中目录 → 右侧筛选标签同步显示
+    // 树选中目录 → 右侧标题唯一表达目录上下文（筛选条已按极简口径删除）
     await user.click(await screen.findByTestId("doc-tree-dir"));
     await waitFor(() => {
-      expect(screen.getByTestId("dir-filter-tag").textContent).toContain("目录：notes");
+      expect(screen.getByText("目录：notes")).not.toBeNull();
     });
 
     cleanup();

@@ -1,7 +1,7 @@
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
-import { FolderOutlined, InboxOutlined } from "@ant-design/icons";
+import { InboxOutlined } from "@ant-design/icons";
 import type { GetSettingsResponse, IgnorePathEntry } from "@cheeses/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button, Collapse, Typography, theme } from "antd";
@@ -183,11 +183,6 @@ export function ExcludedDirsCollapse({
                             data-testid={`excluded-dir-item-${entry.path_prefix}`}
                           >
                             <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                              <FolderOutlined
-                                className="shrink-0"
-                                style={{ color: token.colorTextTertiary }}
-                                aria-hidden="true"
-                              />
                               <Typography.Text
                                 className="min-w-0 flex-1"
                                 ellipsis={{ tooltip: entry.path_prefix }}

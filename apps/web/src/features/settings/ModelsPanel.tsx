@@ -23,7 +23,7 @@ export function ModelsPanel() {
 
   return (
     <div className="space-y-4" data-testid="settings-models-panel">
-      <Card size="small" title="AI 模型配置" data-testid="ai-models-card">
+      <Card size="small" data-testid="ai-models-card">
         {aiStatusQuery.isLoading ? (
           <div className="flex justify-center py-6">
             <Spin />

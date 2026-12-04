@@ -1,8 +1,7 @@
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import { DocumentStatusBadge } from "@/components/shell/StatusBadge";
-import { FileTextOutlined } from "@ant-design/icons";
 import type { DocumentListItem } from "@cheeses/shared";
-import { Button, Card, Empty, Table, Tag, Tooltip, Typography, theme } from "antd";
+import { Card, Empty, Table, Tag, Tooltip, Typography, theme } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import type { HTMLAttributes } from "react";
 
@@ -11,20 +10,19 @@ export interface DocumentsOverviewTableProps {
   selectedDirPath: string | null;
   driftedOnly: boolean;
   isLoading: boolean;
-  onClearDirFilter: () => void;
   onSelectDocument: (documentId: string) => void;
 }
 
 /**
  * 活跃原始文档汇总表（ADR-045）：
  * 左侧已常驻 300px 文档目录树，本表不再重复显示「目录」列，仅聚焦文档名、状态与关联概念。
+ * 目录筛选的显示与清除分别唯一收口：标题「目录：<path>」与目录树「全部文档」按钮。
  */
 export function DocumentsOverviewTable({
   items,
   selectedDirPath,
   driftedOnly,
   isLoading,
-  onClearDirFilter,
   onSelectDocument,
 }: DocumentsOverviewTableProps) {
   const { token } = theme.useToken();
@@ -41,11 +39,6 @@ export function DocumentsOverviewTable({
             className="flex min-w-0 items-center gap-2 font-medium"
             style={{ color: token.colorText }}
           >
-            <FileTextOutlined
-              className="shrink-0"
-              style={{ color: token.colorTextTertiary }}
-              aria-hidden="true"
-            />
             <span className="truncate">{doc.title}</span>
             {doc.pii_tagged ? (
               <Tooltip
@@ -94,25 +87,14 @@ export function DocumentsOverviewTable({
     <div className="min-h-0 flex-1 overflow-y-auto p-6" style={{ background: token.colorBgLayout }}>
       <div className="mx-auto max-w-[1040px] space-y-4">
         <SemanticPageTitle title="文档库" />
-        <div className="flex items-center justify-between gap-3">
-          <div className="space-y-0.5">
-            <Typography.Title level={4}>
-              {selectedDirPath ? `目录：${selectedDirPath}` : "活跃原始文档"}
-            </Typography.Title>
-            <Typography.Text type="secondary" className="block tabular-nums">
-              共 {items.length} 篇文档
-            </Typography.Text>
-          </div>
-          {selectedDirPath ? (
-            <div className="flex items-center gap-2">
-              <Tag closable onClose={onClearDirFilter} data-testid="dir-filter-tag">
-                目录：{selectedDirPath}
-              </Tag>
-              <Button type="text" size="small" onClick={onClearDirFilter}>
-                查看全部目录
-              </Button>
-            </div>
-          ) : null}
+        {/* 目录上下文唯一表达 = 下方标题；清除筛选唯一出口 = 目录树「全部文档」按钮 */}
+        <div className="space-y-0.5">
+          <Typography.Title level={4}>
+            {selectedDirPath ? `目录：${selectedDirPath}` : "活跃原始文档"}
+          </Typography.Title>
+          <Typography.Text type="secondary" className="block tabular-nums">
+            共 {items.length} 篇文档
+          </Typography.Text>
         </div>
 
         <Card

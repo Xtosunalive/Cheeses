@@ -44,8 +44,9 @@ export function AiModelRow({ slot }: { slot: AiModelSlot }) {
     },
   });
 
+  // 任务关闭时正文已表达「未配置（已关闭 / 不回落其他任务模型）」，密钥状态不再重复同一信息
   const keyStatus = !slot.enabled
-    ? "未配置（该任务已关闭）"
+    ? ""
     : slot.api_key_configured
       ? `密钥已配（\${${slot.api_key_var}}）`
       : "密钥未配置";
@@ -67,9 +68,11 @@ export function AiModelRow({ slot }: { slot: AiModelSlot }) {
               ? `${slot.base_url}｜${slot.model}`
               : "未配置（已关闭 / 不回落其他任务模型）"}
           </Typography.Text>
-          <Typography.Text type={slot.api_key_configured && slot.enabled ? "secondary" : "warning"}>
-            {keyStatus}
-          </Typography.Text>
+          {keyStatus ? (
+            <Typography.Text type={slot.api_key_configured ? "secondary" : "warning"}>
+              {keyStatus}
+            </Typography.Text>
+          ) : null}
         </div>
         <Button
           size="small"

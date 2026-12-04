@@ -343,6 +343,9 @@ export function CertifiedConceptDetail({
                 conceptId={data.concept.id}
                 detail={data}
                 onConflict={() => setConflictOpen(true)}
+                onOpenDocument={(docId, lineNo) =>
+                  onOpenDocument(docId, lineNo, { id: data.concept.id, name: data.concept.name })
+                }
               />
             }
           />

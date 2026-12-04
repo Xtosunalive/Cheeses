@@ -174,7 +174,6 @@ export function LogsPanel() {
     <div className="space-y-4" data-testid="settings-logs-panel">
       <Card
         size="small"
-        title="运行与审计流水"
         data-testid="audit-logs-panel"
         extra={
           <Space size={4} wrap>

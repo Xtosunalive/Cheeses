@@ -1,11 +1,4 @@
-import {
-  CaretDownOutlined,
-  CaretRightOutlined,
-  ExportOutlined,
-  FileTextOutlined,
-  FolderOpenOutlined,
-  FolderOutlined,
-} from "@ant-design/icons";
+import { CaretDownOutlined, CaretRightOutlined, ExportOutlined } from "@ant-design/icons";
 import type { DocumentTreeNode } from "@cheeses/shared";
 import { Button, Checkbox, Empty, Tag, Tooltip, Typography, theme } from "antd";
 import { useMemo, useState } from "react";
@@ -227,13 +220,6 @@ export function ZoneDocTreePicker({
                   onChange={(e) => handleToggleDir(node, e.target.checked)}
                   data-testid={`zone-dir-check-${node.path}`}
                 />
-                <span
-                  aria-hidden="true"
-                  className="inline-flex shrink-0"
-                  style={{ color: token.colorTextTertiary }}
-                >
-                  {isOpen ? <FolderOpenOutlined /> : <FolderOutlined />}
-                </span>
                 <Typography.Text
                   className="min-w-0 flex-1 cursor-pointer"
                   ellipsis={{ tooltip: node.path }}
@@ -266,11 +252,6 @@ export function ZoneDocTreePicker({
               aria-label={`选择文档 ${node.name}`}
               onChange={(e) => handleToggleFile(node, e.target.checked)}
               data-testid={`zone-file-check-${node.path}`}
-            />
-            <FileTextOutlined
-              aria-hidden="true"
-              className="shrink-0"
-              style={{ color: token.colorTextTertiary }}
             />
             <Typography.Text className="min-w-0 flex-1" ellipsis={{ tooltip: node.path }}>
               {node.name}

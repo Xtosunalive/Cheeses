@@ -1,7 +1,7 @@
 import type { ConceptProperties } from "@cheeses/shared";
 import { Card, theme } from "antd";
 import type { CSSProperties } from "react";
-import { useDetailTileStyle } from "./CertifiedDetailSections";
+import { useDetailTileStyle } from "./evidence-line";
 
 /**
  * Read-mode independent rounded frames of the concept detail page (ADR-037):

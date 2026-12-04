@@ -13,16 +13,7 @@ import type {
 } from "@cheeses/shared";
 import { Alert, Button, Card, Collapse, Tag, theme } from "antd";
 import type { CSSProperties, ReactNode } from "react";
-
-/** Shared inset tile styling for empty/detail boxes (independent rounded frame rule, ADR-037). */
-export function useDetailTileStyle(): CSSProperties {
-  const { token } = theme.useToken();
-  return {
-    background: token.colorFillQuaternary,
-    border: `1px solid ${token.colorBorderSecondary}`,
-    borderRadius: 6,
-  };
-}
+import { EvidenceLineRow, parseEvidenceLineNo, useDetailTileStyle } from "./evidence-line";
 
 export function FormatErrorBanner({ formatError }: { formatError: FormatError }) {
   const { token } = theme.useToken();
@@ -181,13 +172,6 @@ export function RelationsSection({
   );
 }
 
-function parseEvidenceLineNo(locator: string): number | undefined {
-  const match = /^L?(\d+)$/i.exec(locator.trim());
-  if (!match?.[1]) return undefined;
-  const parsed = Number.parseInt(match[1], 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
-}
-
 function buildFallbackEvidenceGroups(
   evidence: readonly EvidenceWithStatus[],
 ): EvidenceDocumentGroup[] {
@@ -309,76 +293,26 @@ export function EvidenceSection({
                       ) : null}
                     </div>
                   ),
-                  extra:
-                    group.source_exists && onOpenDocument ? (
-                      <Button
-                        type="link"
-                        size="small"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          const firstLine = group.items[0]
-                            ? parseEvidenceLineNo(group.items[0].locator)
-                            : undefined;
-                          onOpenDocument(group.document_id, firstLine);
-                        }}
-                        data-testid="btn-open-evidence-document"
-                      >
-                        打开文档
-                      </Button>
-                    ) : null,
                   children: (
                     <div className="space-y-1.5">
                       {group.items.map((ev, index) => {
-                        const lineNo = parseEvidenceLineNo(ev.locator);
                         const clickable = group.source_exists && Boolean(onOpenDocument);
-                        return clickable ? (
-                          <button
+                        return (
+                          <EvidenceLineRow
                             key={`${ev.document_id}-${ev.locator}-${index}`}
-                            type="button"
-                            onClick={() => onOpenDocument?.(group.document_id, lineNo)}
-                            className="flex w-full cursor-pointer items-start gap-2.5 rounded-[6px] border-0 px-2.5 py-2 text-left transition-colors"
-                            style={{
-                              background: token.colorFillQuaternary,
-                              border: `1px solid ${token.colorBorderSecondary}`,
-                            }}
-                            data-testid="concept-evidence-item"
-                            data-locator={ev.locator}
-                          >
-                            <Tag
-                              color="processing"
-                              className="shrink-0 font-mono tabular-nums"
-                              style={{ marginInlineEnd: 0 }}
-                            >
-                              {formatLocatorLabel(ev.locator)}
-                            </Tag>
-                            <span
-                              className="min-w-0 flex-1 break-words"
-                              style={{ color: token.colorText }}
-                            >
-                              {ev.excerpt}
-                            </span>
-                          </button>
-                        ) : (
-                          <div
-                            key={`${ev.document_id}-${ev.locator}-${index}`}
-                            className="flex items-start gap-2.5 rounded-[6px] px-2.5 py-2"
-                            style={tileStyle}
-                            data-testid="concept-evidence-item"
-                            data-locator={ev.locator}
-                          >
-                            <Tag
-                              className="shrink-0 font-mono tabular-nums"
-                              style={{ marginInlineEnd: 0 }}
-                            >
-                              {formatLocatorLabel(ev.locator)}
-                            </Tag>
-                            <span
-                              className="min-w-0 flex-1 break-words"
-                              style={{ color: token.colorText }}
-                            >
-                              {ev.excerpt}
-                            </span>
-                          </div>
+                            locator={ev.locator}
+                            excerpt={ev.excerpt}
+                            onClick={
+                              clickable
+                                ? () =>
+                                    onOpenDocument?.(
+                                      group.document_id,
+                                      parseEvidenceLineNo(ev.locator),
+                                    )
+                                : undefined
+                            }
+                            testId="concept-evidence-item"
+                          />
                         );
                       })}
                     </div>

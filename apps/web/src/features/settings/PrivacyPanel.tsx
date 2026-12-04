@@ -139,7 +139,6 @@ export function PrivacyPanel() {
     <div className="space-y-4" data-testid="settings-privacy-panel">
       <Card
         size="small"
-        title="个人信息保护（PII）"
         extra={
           <Switch
             checked={pii.enabled_for_cloud}
@@ -151,11 +150,6 @@ export function PrivacyPanel() {
         data-testid="pii-master-card"
       >
         <div className="space-y-4">
-          <Typography.Paragraph className="mb-0!" type="secondary">
-            启用后，扫描导入会自动识别敏感信息并附加只读 PII 标签，同时保护云端 AI
-            出域与搜索摘要；关闭则跳过后续检测，已有 PII 标签保留。
-          </Typography.Paragraph>
-
           <div className="space-y-1.5">
             <Typography.Text strong>云端发送处理方式</Typography.Text>
             <div>

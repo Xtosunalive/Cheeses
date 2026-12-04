@@ -62,7 +62,15 @@ const WAKEUP_EMPTY: ConceptWakeupResponse = {
   suggestions: [],
 };
 
-function DetailHarness() {
+function DetailHarness({
+  onOpenDocument = () => undefined,
+}: {
+  onOpenDocument?: (
+    documentId: string,
+    lineNo?: number,
+    origin?: { id: string; name: string },
+  ) => void;
+} = {}) {
   return (
     <AntApp>
       <ToastApiBinding />
@@ -70,7 +78,7 @@ function DetailHarness() {
         conceptId={KAFKA_CONCEPT_ID}
         libraryName="demo-vault"
         onOpenConcept={() => undefined}
-        onOpenDocument={() => undefined}
+        onOpenDocument={onOpenDocument}
         onOpenInGraph={() => undefined}
         onBackToOrigin={() => undefined}
       />
@@ -78,10 +86,17 @@ function DetailHarness() {
   );
 }
 
-function renderDetail(client = createInteractiveQueryClient()): void {
+function renderDetail(
+  client = createInteractiveQueryClient(),
+  onOpenDocument?: (
+    documentId: string,
+    lineNo?: number,
+    origin?: { id: string; name: string },
+  ) => void,
+): void {
   render(
     <QueryClientProvider client={client}>
-      <DetailHarness />
+      <DetailHarness onOpenDocument={onOpenDocument} />
     </QueryClientProvider>,
   );
 }
@@ -150,6 +165,24 @@ describe("SPEC FTS5 reverse wakeup panel (AC-R4-05)", () => {
     expect(screen.getByText("L12")).not.toBeNull();
     expect(screen.getByText("早期笔记中讨论过 [[Apache Kafka]] 的顺序写盘设计。")).not.toBeNull();
     expect(screen.getByTestId("btn-adopt-evidence-doc-9-L12")).not.toBeNull();
+  });
+
+  it("clicking a suggestion evidence line jumps to the document at the locator line (与来源证据同一交互)", async () => {
+    const onOpenDocument = vi.fn();
+    renderDetail(createInteractiveQueryClient(), onOpenDocument);
+    const user = userEvent.setup();
+    await screen.findByTestId("certified-concept-detail");
+    await expandWakeupPanel(user);
+
+    const line = await screen.findByTestId("wakeup-suggestion-line");
+    await user.click(line);
+
+    expect(onOpenDocument).toHaveBeenCalledTimes(1);
+    expect(onOpenDocument).toHaveBeenCalledWith(
+      "doc-9",
+      12,
+      expect.objectContaining({ id: KAFKA_CONCEPT_ID }),
+    );
   });
 
   it("adopting a suggestion PATCHes append_evidence with the document content_hash and required fields", async () => {

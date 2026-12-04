@@ -1,19 +1,20 @@
 import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { ApiClientError, apiClient } from "@/lib/api-client";
-import { formatLocatorLabel } from "@/lib/obsidian";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
 import type { ConceptDetailResponse, WakeupSuggestion } from "@cheeses/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Collapse, Skeleton, Tag, theme } from "antd";
 import { useState } from "react";
-import { useDetailTileStyle } from "./CertifiedDetailSections";
+import { EvidenceLineRow, parseEvidenceLineNo, useDetailTileStyle } from "./evidence-line";
 
 export interface WakeupPanelProps {
   conceptId: string;
   detail: ConceptDetailResponse;
   /** Lifts 409 concurrent-conflict handling to the host page (ConflictDialog). */
   onConflict: () => void;
+  /** 与来源证据一致的「点行跳原文」交互（按建议 locator 行号精确跳转）。 */
+  onOpenDocument?: (documentId: string, lineNo?: number) => void;
 }
 
 /**
@@ -21,7 +22,7 @@ export interface WakeupPanelProps {
  * Read-only suggestions; evidence is appended only after the human clicks
  * 「收录此出处」. The original .md files are never touched.
  */
-export function WakeupPanel({ conceptId, detail, onConflict }: WakeupPanelProps) {
+export function WakeupPanel({ conceptId, detail, onConflict, onOpenDocument }: WakeupPanelProps) {
   const queryClient = useQueryClient();
   const { token } = theme.useToken();
   const tileStyle = useDetailTileStyle();
@@ -87,9 +88,6 @@ export function WakeupPanel({ conceptId, detail, onConflict }: WakeupPanelProps)
               {suggestion.title || suggestion.relative_path}
             </span>
             <span className="truncate">{suggestion.relative_path}</span>
-            <Tag color="processing" style={{ marginInlineEnd: 0 }}>
-              {formatLocatorLabel(suggestion.locator)}
-            </Tag>
           </div>
           <Button
             type="primary"
@@ -103,9 +101,18 @@ export function WakeupPanel({ conceptId, detail, onConflict }: WakeupPanelProps)
             收录此出处
           </Button>
         </div>
-        <p className="m-0" style={{ color: token.colorText }}>
-          {suggestion.excerpt}
-        </p>
+        {/* 与来源证据同一证据行表达：点击摘录行即按行号跳原文 */}
+        <EvidenceLineRow
+          locator={suggestion.locator}
+          excerpt={suggestion.excerpt}
+          onClick={
+            onOpenDocument
+              ? () =>
+                  onOpenDocument(suggestion.document_id, parseEvidenceLineNo(suggestion.locator))
+              : undefined
+          }
+          testId="wakeup-suggestion-line"
+        />
       </div>
     );
   };

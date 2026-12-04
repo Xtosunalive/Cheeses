@@ -5,7 +5,7 @@
 export { CertifiedConceptDetail } from "./CertifiedConceptDetail";
 export { DuplicateNameAlert } from "./DuplicateNameAlert";
 export { PendingConceptDetail } from "./PendingConceptDetail";
-export { useDetailTileStyle } from "./CertifiedDetailSections";
+export { useDetailTileStyle } from "./evidence-line";
 export {
   ChipListEditor,
   KeyPointsEditor,
