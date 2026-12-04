@@ -6,7 +6,7 @@
 
 ## 1. 单仓文档路由（单源真身，无需外挂 `D` 仓即可独立施工）
 - **`docs/ARCHITECTURE.md`**：当前大版本架构、物理目录模块化约束、自动化守卫红线与技术栈总览（仅大版本换版刷新一次）。
-- **`docs/releases/`**：当期纯净版本切片（现行 `v0.2.md`，旧版如 `v0.1.md` 冻结只读），定义当期范围、不做清单、工作包任务书与人工验收单。
+- **`docs/releases/`**：当期纯净版本切片（现行 `v1.0.md`，旧版 `v0.1.md` / `v0.2.md` 冻结只读），定义当期范围、不做清单、工作包任务书与人工验收单。
 - **`docs/contracts/`（4 份唯一可写活契约，随功能 PR 原子同步，严禁回抄 `D` 仓旧稿）**：
   - `docs/contracts/01-需求与黄金剧本.md`（功能范围、黄金剧本、`AC / EC`）
   - `docs/contracts/06-数据结构与存储.md`（存储分区、真身 Schema、硬校验规则与索引 DDL）
@@ -22,7 +22,7 @@
 - **以下改动必须停手请示用户裁决**：改变产品语义、责任边界、业务取舍、阶段范围或已签收 ADR 目标；未经许可不得提前引入未批准的远期能力或非规划第三方 UI/AI 依赖。
 - **多 Agent 零冲突写锁纪律**（详见当期 `docs/releases/vX.Y.md`）：
   - `Agent-Contract` 先锁定 `packages/shared/`、`boot/`、`core/`、`test/core/` 并跑绿底座；
-  - 随后按物理目录 0 交集并行：`Agent-Server`（`domains/ + routes/ + test/api/`）、`Agent-Web`（`apps/web/`）、`Agent-QA`（`tests/e2e/`，严禁改业务源码）；
+  - 随后按物理目录 0 交集并行：`Agent-Server`（`domains/ + routes/ + mcp-stdio.ts + test/domains/ + test/api/`）、`Agent-Web`（`apps/web/`）、`Agent-QA`（`tests/e2e/ + tests/eval/`，严禁改业务源码）；
   - 合入前必须由**全新只读上下文的 `Agent-Reviewer`** 对照第 4 节逐项复核 `git diff` 并输出《独立复核卡》，严禁写码会话自审自签。
 - **GitHub 看板纪律（`Xtosunalive/Cheeses`）**：
   - AI 可贴状态标签与写实测证据评论，**严禁执行 `gh issue close`、严禁关闭 Milestone、严禁在 commit message 写 `fixes #N` / `closes #N` / `resolves #N`**（只写 `#N`）。
