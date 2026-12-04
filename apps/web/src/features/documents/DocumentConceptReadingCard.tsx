@@ -28,6 +28,8 @@ export interface DocumentConceptReadingCardProps {
   onOpenInGraph: (conceptId: string) => void;
   onRejectPending?: () => void;
   isRejecting?: boolean;
+  /** Optional DOM id for the card root, letting an external toggle wire aria-controls. */
+  containerId?: string;
 }
 
 export function DocumentConceptReadingCard({
@@ -43,6 +45,7 @@ export function DocumentConceptReadingCard({
   onOpenInGraph,
   onRejectPending,
   isRejecting = false,
+  containerId,
 }: DocumentConceptReadingCardProps) {
   const { token } = theme.useToken();
   const detailQuery = useQuery({
@@ -58,6 +61,7 @@ export function DocumentConceptReadingCard({
 
   return (
     <div
+      id={containerId}
       className="mt-2 space-y-2.5 pt-2"
       style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}
       data-testid="doc-concept-reading-card"
@@ -257,18 +261,32 @@ export function DocumentConceptReadingCard({
                           }}
                           data-testid="reading-card-indoc-relation-item"
                         >
+                          {/* W-15: the arrow stays decorative; its wrapper exposes the
+                              direction semantics that the visual glyph alone carried. */}
                           {rel.direction === "outgoing" ? (
-                            <ArrowRightOutlined
-                              className="shrink-0"
-                              style={mutedStyle}
-                              aria-hidden="true"
-                            />
+                            <span
+                              className="inline-flex shrink-0"
+                              role="img"
+                              aria-label="当前概念指向对方"
+                            >
+                              <ArrowRightOutlined
+                                className="shrink-0"
+                                style={mutedStyle}
+                                aria-hidden="true"
+                              />
+                            </span>
                           ) : (
-                            <ArrowLeftOutlined
-                              className="shrink-0"
-                              style={mutedStyle}
-                              aria-hidden="true"
-                            />
+                            <span
+                              className="inline-flex shrink-0"
+                              role="img"
+                              aria-label="对方指向当前概念"
+                            >
+                              <ArrowLeftOutlined
+                                className="shrink-0"
+                                style={mutedStyle}
+                                aria-hidden="true"
+                              />
+                            </span>
                           )}
                           <Tag color="processing" style={{ marginInlineEnd: 0 }}>
                             {rel.relation_display_name}

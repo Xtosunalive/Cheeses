@@ -215,9 +215,8 @@ export function PendingConceptDetail({
             <Typography.Title level={4} className="truncate">
               {name || data.name}
             </Typography.Title>
-            <Tag color="warning" style={{ marginInlineEnd: 0 }}>
-              提炼与确认
-            </Tag>
+            {/* P-04: the page-level "提炼与确认" stage tag was removed; pending status stays
+                solely in the right panel badge + "尚未落盘" note. */}
             {data.pii_tagged ? (
               <Tag
                 color="warning"
@@ -294,8 +293,9 @@ export function PendingConceptDetail({
 
   return (
     <SinglePageView
+      // P-01: no visual panel title (semantic name for AT only); "当前状态" h3 kept inside.
       sidePanel={
-        <SidePanel title="状态与操作">
+        <SidePanel ariaLabel="状态与操作">
           <SidePanelSection title="当前状态">
             <div className="flex items-center justify-between">
               <ConceptStatusBadge

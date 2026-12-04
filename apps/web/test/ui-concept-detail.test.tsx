@@ -72,7 +72,12 @@ describe("SPEC concept detail contracts (button mutual exclusion, anti-fake-zero
     // ADR-037 read/edit separation: read mode is the default and exposes only 编辑
     expect(html).toContain('data-mode="read"');
     expect(html).toContain('data-testid="btn-edit-concept"');
-    expect(html).toContain("编辑");
+    // D-01: the accessible name lives inside the button element itself
+    // (aria-hidden icon contributes nothing; the visible "编辑" text is the name).
+    const editButtonHtml =
+      html.match(/<button[^>]*data-testid="btn-edit-concept"[\s\S]*?<\/button>/)?.[0] ?? "";
+    expect(editButtonHtml).not.toBe("");
+    expect(editButtonHtml).toContain("编辑");
     expect(html).toContain('data-testid="btn-back-to-origin"');
     expect(html).not.toContain('data-testid="btn-save-concept"');
     expect(html).not.toContain('data-testid="btn-cancel-edit-concept"');

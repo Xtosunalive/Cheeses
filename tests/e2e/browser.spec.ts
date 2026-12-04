@@ -403,12 +403,17 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
       await expect(page.locator('[data-mode="read"]').first()).toBeVisible();
       await expect(page.locator('[data-mode="edit"]')).toHaveCount(0);
 
-      // Also verify Concepts Overview 4-column structured cards and full-page pending rejection of "测试噪音词"
+      // Also verify Concepts Overview merged metric strip (C-05: full terms + values, one layer)
+      // and full-page pending rejection of "测试噪音词"
       await navigateToView(page, "概念库");
-      await expect(page.getByText("核心要点").first()).toBeVisible();
-      await expect(page.getByText("自由属性").first()).toBeVisible();
-      await expect(page.getByText("关联关系").first()).toBeVisible();
-      await expect(page.getByText("来源出处").first()).toBeVisible();
+      const metricStrip = page
+        .locator('[data-testid="concept-card"]')
+        .first()
+        .getByTestId("concept-card-metrics");
+      await expect(metricStrip.getByText("核心要点")).toBeVisible();
+      await expect(metricStrip.getByText("自由属性")).toBeVisible();
+      await expect(metricStrip.getByText("关联关系")).toBeVisible();
+      await expect(metricStrip.getByText("来源出处")).toBeVisible();
       const pendingTab = page
         .getByRole("tab", { name: /待确认/ })
         .or(page.getByRole("button", { name: /待确认/ }))

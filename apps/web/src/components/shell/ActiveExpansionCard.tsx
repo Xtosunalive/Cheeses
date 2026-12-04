@@ -180,6 +180,8 @@ export function ActiveExpansionCard({
                       type="text"
                       size="small"
                       onClick={() => setPropertiesExpanded((prev) => !prev)}
+                      aria-expanded={propertiesExpanded}
+                      aria-controls="expansion-node-properties-list"
                       data-testid="btn-toggle-expansion-properties"
                     >
                       {propertiesExpanded ? (
@@ -198,7 +200,11 @@ export function ActiveExpansionCard({
                     </Button>
                   ) : null}
                 </div>
-                <dl className="m-0" style={{ ...tileStyle, overflow: "hidden" }}>
+                <dl
+                  id="expansion-node-properties-list"
+                  className="m-0"
+                  style={{ ...tileStyle, overflow: "hidden" }}
+                >
                   {visiblePropertyEntries.map(([key, value], index) => (
                     <div
                       key={key}

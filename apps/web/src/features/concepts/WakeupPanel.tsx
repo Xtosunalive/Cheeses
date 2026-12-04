@@ -3,7 +3,6 @@ import { ApiClientError, apiClient } from "@/lib/api-client";
 import { formatLocatorLabel } from "@/lib/obsidian";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
-import { HistoryOutlined } from "@ant-design/icons";
 import type { ConceptDetailResponse, WakeupSuggestion } from "@cheeses/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Collapse, Skeleton, Tag, theme } from "antd";
@@ -119,12 +118,7 @@ export function WakeupPanel({ conceptId, detail, onConflict }: WakeupPanelProps)
       items={[
         {
           key: "wakeup",
-          label: (
-            <span className="inline-flex items-center gap-2" style={{ color: token.colorText }}>
-              <HistoryOutlined aria-hidden="true" style={{ color: token.colorTextTertiary }} />
-              发现历史相关文档（关联推荐）
-            </span>
-          ),
+          label: <span style={{ color: token.colorText }}>历史关联推荐</span>,
           children: wakeupQuery.isLoading ? (
             <Skeleton active paragraph={{ rows: 2 }} title={false} />
           ) : wakeupQuery.isError ? (

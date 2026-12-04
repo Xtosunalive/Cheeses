@@ -4,12 +4,20 @@ import { Button, Tooltip, theme } from "antd";
 import { type ReactNode, useState } from "react";
 
 export interface SidePanelProps {
-  title: string;
+  /** Visual h2 title. Omit it when the panel heading would duplicate page-level info. */
+  title?: string;
+  /** Accessible name for the aside landmark; falls back to `title` when omitted. */
+  ariaLabel?: string;
   widthClass?: string;
   children: ReactNode;
 }
 
-export function SidePanel({ title, widthClass = "w-[268px]", children }: SidePanelProps) {
+export function SidePanel({
+  title,
+  ariaLabel,
+  widthClass = "w-[268px]",
+  children,
+}: SidePanelProps) {
   const { token } = theme.useToken();
 
   return (
@@ -19,13 +27,16 @@ export function SidePanel({ title, widthClass = "w-[268px]", children }: SidePan
         background: token.colorBgLayout,
         borderLeft: `1px solid ${token.colorBorderSecondary}`,
       }}
+      aria-label={ariaLabel ?? title}
       data-testid="side-panel"
     >
-      <div className="flex h-9 shrink-0 items-center px-1 pb-1.5">
-        <h2 className="m-0 font-semibold" style={{ color: token.colorText }}>
-          {title}
-        </h2>
-      </div>
+      {title ? (
+        <div className="flex h-9 shrink-0 items-center px-1 pb-1.5">
+          <h2 className="m-0 font-semibold" style={{ color: token.colorText }}>
+            {title}
+          </h2>
+        </div>
+      ) : null}
       <div className="space-y-2.5">{children}</div>
     </aside>
   );

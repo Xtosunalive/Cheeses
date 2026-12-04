@@ -87,11 +87,12 @@ function ConceptCardItem({
         }
       : {};
 
+  // C-05: one merged metrics layer — full domain term + value, each metric stated exactly once.
   const metrics = [
-    { label: "核心要点", caption: "要点", value: card.key_points_preview.length },
-    { label: "自由属性", caption: "属性", value: card.properties_count },
-    { label: "关联关系", caption: "关系", value: card.relations_count },
-    { label: "来源出处", caption: "出处", value: card.evidence_count },
+    { label: "核心要点", value: card.key_points_preview.length },
+    { label: "自由属性", value: card.properties_count },
+    { label: "关联关系", value: card.relations_count },
+    { label: "来源出处", value: card.evidence_count },
   ];
 
   return (
@@ -225,31 +226,27 @@ function ConceptCardItem({
           </div>
         )}
 
-        {/* Bottom 4-column structured metrics strip (aligned to auto-ontology TermCard) */}
+        {/* Bottom 4-column structured metrics strip (single merged layer: term + value) */}
         <div
           className="grid grid-cols-2 overflow-hidden rounded-[8px] sm:grid-cols-4"
           style={{
             border: `1px solid ${token.colorBorderSecondary}`,
             background: token.colorFillQuaternary,
           }}
+          data-testid="concept-card-metrics"
         >
           {metrics.map((metric, idx) => (
-            <div key={metric.label} style={metricCellBorders(idx)}>
-              <div
-                className="px-3 py-1.5"
-                style={{
-                  color: token.colorTextTertiary,
-                  borderBottom: `1px solid ${token.colorBorderSecondary}`,
-                }}
-              >
+            <div
+              key={metric.label}
+              className="flex items-center justify-between gap-2 px-3 py-2"
+              style={metricCellBorders(idx)}
+            >
+              <span className="truncate" style={{ color: token.colorTextTertiary }}>
                 {metric.label}
-              </div>
-              <div className="flex items-center justify-between px-3 py-2">
-                <span style={{ color: token.colorTextSecondary }}>{metric.caption}</span>
-                <span className="font-semibold tabular-nums" style={{ color: token.colorText }}>
-                  {metric.value}
-                </span>
-              </div>
+              </span>
+              <span className="font-semibold tabular-nums" style={{ color: token.colorText }}>
+                {metric.value}
+              </span>
             </div>
           ))}
         </div>

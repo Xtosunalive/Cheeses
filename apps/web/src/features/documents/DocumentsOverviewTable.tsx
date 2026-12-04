@@ -1,5 +1,5 @@
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
-import { getDocumentStatusSpec } from "@/lib/status-display";
+import { DocumentStatusBadge } from "@/components/shell/StatusBadge";
 import { FileTextOutlined } from "@ant-design/icons";
 import type { DocumentListItem } from "@cheeses/shared";
 import { Button, Card, Empty, Table, Tag, Tooltip, Typography, theme } from "antd";
@@ -70,22 +70,10 @@ export function DocumentsOverviewTable({
       dataIndex: "status",
       key: "status",
       width: 120,
-      render: (_value, doc) => {
-        const spec = getDocumentStatusSpec(doc.status);
-        return doc.status === "drifted" ? (
-          <Tag color={spec.tagColor} data-testid="document-row-status">
-            {spec.label}
-          </Tag>
-        ) : (
-          <Typography.Text
-            type="secondary"
-            style={{ color: token.colorTextTertiary }}
-            data-testid="document-row-status"
-          >
-            {spec.label}
-          </Typography.Text>
-        );
-      },
+      // W-10: reuse the detail page DocumentStatusBadge so synced/drifted share one Tag form.
+      render: (_value, doc) => (
+        <DocumentStatusBadge status={doc.status} testId="document-row-status" />
+      ),
     },
     {
       title: "关联概念",

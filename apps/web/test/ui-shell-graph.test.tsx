@@ -267,10 +267,17 @@ describe("SPEC shell, graph and toast-era notification contracts", () => {
 
     expect(html).toContain('data-testid="concept-card"');
     expect(html).toContain("Apache Kafka");
-    expect(html).toContain("核心要点");
-    expect(html).toContain("自由属性");
-    expect(html).toContain("关联关系");
-    expect(html).toContain("来源出处");
+    // C-05 merged metrics strip: each full domain term appears exactly once (no synonym
+    // caption layer), with the value rendered in the same cell.
+    expect(html).toContain('data-testid="concept-card-metrics"');
+    for (const label of ["核心要点", "自由属性", "关联关系", "来源出处"]) {
+      expect(html.split(label).length - 1).toBe(1);
+    }
+    expect(html).toMatch(/核心要点<\/span><span[^>]*>3<\/span>/);
+    expect(html).not.toContain(">要点</span>");
+    expect(html).not.toContain(">属性</span>");
+    expect(html).not.toContain(">关系</span>");
+    expect(html).not.toContain(">出处</span>");
     expect(html).not.toContain("·");
   });
 

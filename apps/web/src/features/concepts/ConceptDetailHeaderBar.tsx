@@ -1,5 +1,5 @@
 import { ConceptStatusBadge } from "@/components/shell/StatusBadge";
-import { ArrowLeftOutlined, SaveOutlined } from "@ant-design/icons";
+import { ArrowLeftOutlined, EditOutlined, SaveOutlined } from "@ant-design/icons";
 import type { Certification, FormatStatus } from "@cheeses/shared";
 import { Button, Tag, Tooltip, Typography, theme } from "antd";
 import type { ReactNode } from "react";
@@ -66,6 +66,11 @@ export function ConceptDetailHeaderBar({
   ) : (
     <Button
       type="primary"
+      icon={
+        <span aria-hidden="true">
+          <EditOutlined />
+        </span>
+      }
       onClick={onEnterEdit}
       disabled={editDisabled}
       data-testid="btn-edit-concept"

@@ -1,5 +1,4 @@
 import { ObsidianFileActions, SidePanel, SidePanelSection } from "@/components/shell/SidePanel";
-import { ConceptStatusBadge } from "@/components/shell/StatusBadge";
 import { ApartmentOutlined } from "@ant-design/icons";
 import type { ConceptDetailResponse } from "@cheeses/shared";
 import { Button, Tag, theme } from "antd";
@@ -24,29 +23,22 @@ export function ConceptDetailSidePanel({
   const isInvalid = data.concept.format_status === "invalid";
 
   return (
-    <SidePanel title="状态与信息">
+    // D-05: status is stated once in the page header; the panel keeps only the semantic
+    // "当前状态" section (no visual panel title, no duplicate badge), named for AT.
+    <SidePanel ariaLabel="状态与信息">
       <SidePanelSection title="当前状态">
-        <div className="space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <ConceptStatusBadge
-              certification={data.concept.certification}
-              formatStatus={data.concept.format_status}
-              testId="detail-status-badge"
-            />
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {!isInvalid ? (
-              <Button
-                size="small"
-                icon={<ApartmentOutlined />}
-                onClick={() => onOpenInGraph(data.concept.id)}
-                data-testid="btn-open-in-graph"
-              >
-                图谱
-              </Button>
-            ) : null}
-            <ObsidianFileActions libraryName={libraryName} relativePath={data.concept.note_path} />
-          </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {!isInvalid ? (
+            <Button
+              size="small"
+              icon={<ApartmentOutlined />}
+              onClick={() => onOpenInGraph(data.concept.id)}
+              data-testid="btn-open-in-graph"
+            >
+              图谱
+            </Button>
+          ) : null}
+          <ObsidianFileActions libraryName={libraryName} relativePath={data.concept.note_path} />
         </div>
       </SidePanelSection>
 

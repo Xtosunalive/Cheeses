@@ -124,6 +124,8 @@ export function DocumentMentionedConceptsPanel({
         <button
           type="button"
           onClick={() => onSelectConceptEntity(entityKey)}
+          aria-expanded={isExpanded}
+          aria-controls={isExpanded ? `mentioned-reading-card-${entityKey}` : undefined}
           className="flex w-full cursor-pointer items-center justify-between gap-2 border-0 bg-transparent p-0 text-left"
           data-testid="btn-toggle-mentioned-concept"
         >
@@ -193,6 +195,7 @@ export function DocumentMentionedConceptsPanel({
             kind={item.kind}
             conceptId={item.id}
             pendingKey={item.pending_key}
+            containerId={`mentioned-reading-card-${entityKey}`}
             lines={lines}
             activeLineIndex={activeLineIndex}
             docCertifiedEntityById={docCertifiedEntityById}

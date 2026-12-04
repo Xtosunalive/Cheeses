@@ -170,6 +170,13 @@ describe("SPEC global ⌘K search modal (AC-R5-03)", () => {
     expect(screen.getByText("概念（1）")).not.toBeNull();
     expect(screen.getByText("文档（1）")).not.toBeNull();
     expect(document.body.textContent).not.toContain("·");
+    // S-01: each group is a labelled region tied to its stable header id; the inline
+    // row-level type badge/file icon is gone — type info lives only in the group header.
+    const conceptGroup = screen.getByRole("group", { name: "概念（1）" });
+    expect(conceptGroup.getAttribute("aria-labelledby")).toBe("global-search-group-concepts");
+    const documentGroup = screen.getByRole("group", { name: "文档（1）" });
+    expect(documentGroup.getAttribute("aria-labelledby")).toBe("global-search-group-documents");
+    expect(screen.queryByText("概念")).toBeNull();
   });
 
   it("does not request with an empty query and clears results back to the idle hint", async () => {

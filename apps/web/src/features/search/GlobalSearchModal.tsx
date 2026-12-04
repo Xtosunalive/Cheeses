@@ -1,7 +1,7 @@
 import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { apiClient } from "@/lib/api-client";
 import type { AppRoute } from "@/lib/router";
-import { FileTextOutlined, SearchOutlined } from "@ant-design/icons";
+import { SearchOutlined } from "@ant-design/icons";
 import type { SearchConceptHit, SearchDocumentHit, SearchResponse } from "@cheeses/shared";
 import { Input, List, Modal, Spin, theme } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -177,6 +177,8 @@ export function GlobalSearchModal({ open, onClose, onNavigate }: GlobalSearchMod
   };
 
   const LISTBOX_ID = "global-search-listbox";
+  const CONCEPT_GROUP_ID = "global-search-group-concepts";
+  const DOCUMENT_GROUP_ID = "global-search-group-documents";
 
   const renderItem = (row: SearchRow, flatIndex: number): ReactNode => {
     const isActive = flatIndex === activeIndex;
@@ -203,21 +205,8 @@ export function GlobalSearchModal({ open, onClose, onNavigate }: GlobalSearchMod
         }}
       >
         <div className="min-w-0 flex-1 space-y-0.5">
+          {/* S-01: row type comes solely from the "概念（N）/文档（N）" group headers. */}
           <div className="flex min-w-0 items-center gap-2">
-            {row.kind === "concept" ? (
-              <span
-                className="shrink-0 rounded-[4px] px-1.5 py-0.5 font-medium"
-                style={{ background: token.colorPrimaryBg, color: token.colorPrimary }}
-              >
-                概念
-              </span>
-            ) : (
-              <FileTextOutlined
-                className="shrink-0"
-                style={{ color: token.colorTextTertiary }}
-                aria-hidden="true"
-              />
-            )}
             <span className="truncate font-medium" style={{ color: token.colorText }}>
               {row.title}
             </span>
@@ -297,8 +286,13 @@ export function GlobalSearchModal({ open, onClose, onNavigate }: GlobalSearchMod
             data-testid="global-search-listbox"
           >
             {conceptCount > 0 ? (
-              <>
-                <div className="px-3 pt-1 pb-1 font-medium" style={groupHeaderStyle}>
+              // biome-ignore lint/a11y/useSemanticElements: ARIA group inside the combobox listbox pattern; fieldset would break the option structure
+              <div role="group" aria-labelledby={CONCEPT_GROUP_ID}>
+                <div
+                  id={CONCEPT_GROUP_ID}
+                  className="px-3 pt-1 pb-1 font-medium"
+                  style={groupHeaderStyle}
+                >
                   概念（{conceptCount}）
                 </div>
                 <List
@@ -306,11 +300,16 @@ export function GlobalSearchModal({ open, onClose, onNavigate }: GlobalSearchMod
                   renderItem={(row) => renderItem(row, rows.indexOf(row))}
                   split={false}
                 />
-              </>
+              </div>
             ) : null}
             {documentRows.length > 0 ? (
-              <>
-                <div className="px-3 pt-2 pb-1 font-medium" style={groupHeaderStyle}>
+              // biome-ignore lint/a11y/useSemanticElements: ARIA group inside the combobox listbox pattern; fieldset would break the option structure
+              <div role="group" aria-labelledby={DOCUMENT_GROUP_ID}>
+                <div
+                  id={DOCUMENT_GROUP_ID}
+                  className="px-3 pt-2 pb-1 font-medium"
+                  style={groupHeaderStyle}
+                >
                   文档（{documentRows.length}）
                 </div>
                 <List
@@ -318,7 +317,7 @@ export function GlobalSearchModal({ open, onClose, onNavigate }: GlobalSearchMod
                   renderItem={(row) => renderItem(row, rows.indexOf(row))}
                   split={false}
                 />
-              </>
+              </div>
             ) : null}
           </div>
         )}

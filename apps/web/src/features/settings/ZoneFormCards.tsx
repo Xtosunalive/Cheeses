@@ -138,7 +138,9 @@ export function ZoneFormCards({
                     items={[
                       {
                         key: "fallback-concepts",
-                        label: `查看当前兜底概念（${defaultFallbackConceptNames.length}）`,
+                        // Z-08: the count stays in the description above; the collapse
+                        // header no longer repeats it.
+                        label: "查看当前兜底概念",
                         children: (
                           <div className="flex max-h-[160px] flex-wrap gap-1.5 overflow-y-auto pt-1">
                             {defaultFallbackConceptNames.map((name) => (
