@@ -7,7 +7,7 @@
 
 ## 一、产品定位、双端分工与演进边界（`00 / 01`）
 
-- **定位**：单人本机运行（硬锁回环 `127.0.0.1`）的个人可信知识治理与受控 AI / MCP 消费工作台——本地纯文本文件（YAML + Markdown）为唯一权威真身，本机 `SQLite + FTS5`（`better-sqlite3`）派生读模型随时自愈重建；**默认零出域（`ai_accessible: false`）**，按生长型逻辑知识域显式授权后，按需触发两阶段受控 LLM 发现与 LLM Wiki 正文起草，并通过安全加固的标准本机 MCP 只读服务供给外部 AI 客户端消费。
+- **定位**：单人本机运行（硬锁回环 `127.0.0.1`）的个人可信知识治理与受控 AI / MCP 消费工作台——本地纯文本文件（YAML + Markdown）为唯一权威真身，本机 `SQLite + FTS5`（`better-sqlite3`）派生读模型随时自愈重建；**默认零出域（`v1.3` 起 `access_policy` 全空 Fail-Closed：云端 AI 加工 `ai_processing` 与 MCP 暴露 `mcp_exposure` 正交声明，知识域回归纯语义）**，按需触发两阶段受控 LLM 发现与 LLM Wiki 正文起草，并通过安全加固的标准本机 MCP 只读服务供给外部 AI 客户端消费。
 - **双端与消费分工**：
   - **Obsidian**：撰写/修改原始 `.md`、书写 `[[双链]]`、编辑概念页自由正文（`## 说明与思考`）、删除已落盘概念页、自控本地 Git。
   - **`cheeses` Web 工作台（3 业务主视图 + 底部 1:1 `auto-ontology` 极简单职责「设置」）**：
@@ -75,7 +75,7 @@ cheeses/
 │   ├── lib/                             # antd-theme.ts（原生 cssVar + WCAG AA 对比度校准 + 全局分隔线 token `colorBorderSecondary`）、api-client、status-display、unsaved-guard
 │   ├── components/shell/                # 1:1 NavRail（含底部设置齿轮）、悬浮 ⌘K（ARIA）、四态错误边界（已退役顶栏同步图标）
 │   └── features/                        # concepts（`v1.2` 分组视图：胶囊控制舱 / ConceptGroupCard / ConceptMiniCard 就地展开 / ConceptGroupModal / 紧凑行列表 / 状态灯，含共享 evidence-line.tsx）/ documents / graph / search / settings（SettingsLayout / ZonesPanel / CreateZoneModal / ZoneDetailPage / ZoneFormCards / ZoneDocTreePicker / PrivacyPanel / PiiItemsCard / PiiAllowlistCard / PiiItemFormModal / ModelsPanel / AiModelRow / AiDiscoveryPanel / AiPromptCard / McpPanel / McpScopeCard / McpToolsCard / McpTokenCard / McpCheckCard / LogsPanel；`v1.1` 起一卡一类，`ADR-064`）
-└── tests/                               # e2e/（剧本 1–13 + MCP 双协议 E2E）+ eval/（6 类离线防假绿对抗夹具）
+└── tests/                               # e2e/（剧本 1–15 + MCP 双协议 E2E）+ eval/（6 类离线防假绿对抗夹具）
 ```
 
 ### 3.3 八条自动化守卫红线（`architecture-boundaries.test.ts` + `routes-audit.test.ts` + `knip` CI 强制拦截）
@@ -90,10 +90,10 @@ cheeses/
 
 ---
 
-## 四、`v1.0 / v1.1` 技术栈与红线（`05`）
+## 四、`v1.0 ~ v1.3` 技术栈与红线（`05`）
 
 - **后端**：`Node.js 22.21+ LTS`（原生 `fetch` + 原生 `process.loadEnvFile()`）+ `Hono` + **`zod` v4（原生 `z.toJSONSchema()`）** + `better-sqlite3` + `drizzle-orm` + `SQLite FTS5` + `chokidar` + `eemeli/yaml` + `write-file-atomic` + `unified / remark-parse` + `graphology / graphology-dag` + **`@modelcontextprotocol/sdk`** + **`pino`（`redact` 出口脱敏）** + 纯 TS 精简 PII 引擎（借 MIT `gitleaks` 密钥子集 + 中文规则 + 单次内存可逆映射）。
-- **前端**：`React 19` + `Vite 6` + `Ant Design 6（antd；应用层图标用 `lucide-react`）` + 1:1 `auto-ontology` `NavRail` / `BackPanelLayout + DataTree` / 极简设置 4 项 + AntD 原生 `cssVar` / `useToken()` + `Tailwind CSS v4`（仅布局间距）+ `@tanstack/react-query`。
+- **前端**：`React 19` + `Vite 6` + `Ant Design 6（antd；应用层图标用 `lucide-react`）` + 1:1 `auto-ontology` `NavRail` / `BackPanelLayout + DataTree` / 极简设置 6 子页 + AntD 原生 `cssVar` / `useToken()` + `Tailwind CSS v4`（仅布局间距）+ `@tanstack/react-query`。
 - **`v1.1` 视觉基线（`ADR-062 ~ ADR-064`）**：全局分隔线 token `colorBorderSecondary` 仅在 `antd-theme.ts` 定义；应用层图标唯一来源 `lucide-react`（`ADR-022` 有限例外，`@ant-design/icons` 直接依赖已移除），尺寸与描边由 `styles/theme.css` 单源规定；通用动词按钮纯图标化并带 `aria-label` + `Tooltip`；设置页一卡一类、多卡页面带短卡名。
 - **`v1.2` 概念库分组视图（`ADR-068`）**：`group_by` 收窄 `domain / dir / file`（默认 `domain`，`flat` 退役），`groups[]` 必有并由服务端投影产出可选 `jump`（前端零查表）；前端胶囊控制舱 / 组卡 / 小卡就地展开 / 近全屏弹窗 / 紧凑行列表全部复用 AntD 6 原生组件与 token 单源，状态灯映射单源收口 `status-display.ts`；顶栏搜索入口 `Search` 纯图标按钮；SQLite DDL、MCP 7 工具与错误码零改动。
 - **`v1.3` 治理分层与策略解耦（`ADR-073`）**：`Domain` 剥离 `ai_accessible` 回归纯语义空间，`ontology.yaml` 新增 `access_policy`（`ai_processing / mcp_exposure` 正交分离，旧库启动只读保守迁移、首次写盘原子升级）；`core/policy.ts` 纯函数四元组策略裁决统一承接 AI / MCP（含本机回环模型免云端白名单、前台单篇 `AI_CONSENT_REQUIRED` 单次确认）；SQLite `SCHEMA_VERSION` 升 `"1.3.0"` 自愈重建派生投影（保留运行态表与 `pii_tagged`），派生列收口为 `documents.ai_batch_allowed` 与 `concepts.mcp_accessible`；文档详情右侧 `SidePanel` 增「所属知识域」紧凑节（支持来源展示与原地挂载/移出）。
