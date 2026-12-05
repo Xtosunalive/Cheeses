@@ -83,7 +83,7 @@ export function ActiveExpansionCard({
       data-testid="graph-expansion-card"
     >
       <div
-        className="min-h-0 space-y-3.5 overflow-y-auto"
+        className="min-h-0 space-y-3.5 overflow-y-auto overflow-x-hidden"
         style={{ maxHeight: "calc(100vh - 180px)" }}
       >
         {target.kind === "node" ? (
