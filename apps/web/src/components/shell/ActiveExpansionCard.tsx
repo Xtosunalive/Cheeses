@@ -128,7 +128,7 @@ export function ActiveExpansionCard({
 
             {/* 标题下方正文天然是简介，不再冠「简介」标签 */}
             <p
-              className="m-0 leading-relaxed"
+              className="m-0"
               style={{ color: token.colorTextSecondary }}
               data-testid="expansion-node-summary"
             >
@@ -328,7 +328,7 @@ export function ActiveExpansionCard({
                 成立依据
               </div>
               <p
-                className="m-0 leading-relaxed"
+                className="m-0"
                 style={{ color: token.colorTextSecondary }}
                 data-testid="expansion-edge-rationale"
               >
