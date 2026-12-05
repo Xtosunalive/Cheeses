@@ -315,7 +315,9 @@ describe("SPEC document view contracts (SidePanel placement, 8-color disambiguat
     );
     expect(html).toContain(">L2<");
     expect(html).toContain(">L4<");
-    // Status badge appears ONCE on group header, NOT repeated per card
-    expect(html.match(/已确认/g)?.length).toBe(1);
+    // v1.2 状态灯收敛（ADR-068 ⑧）：状态文字退出列表——分组头仅一枚纯色状态灯，
+    // 文案由 title + aria-label 双通道承载（各 1 次），卡片本体零状态文字/徽标
+    expect(html.match(/aria-label="已确认"/g)?.length).toBe(1);
+    expect(html).not.toContain('data-testid="concept-card-status"');
   });
 });

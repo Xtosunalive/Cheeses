@@ -233,9 +233,13 @@ describe("SPEC global ⌘K search modal (AC-R5-03)", () => {
     vi.mocked(apiClient.search).mockResolvedValue({ concepts: [], documents: [] });
     const user = userEvent.setup();
     render(<SearchHarness />);
-    await openViaTrigger(user);
-
-    const input = screen.getByTestId("global-search-input");
+    // 经 ⌘K 热键打开（窗口级 keydown）：v1.2 顶栏触发按钮带 Tooltip（trigger 含 focus），
+    // happy-dom 不派发真实 transitionend，tooltip 离场 portal 会滞留 rc-portal Esc 栈
+    // 吞掉 Esc（浏览器无此问题，双主题真机由 Agent-QA 覆盖）；热键打开不涉及 tooltip。
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true, cancelable: true }),
+    );
+    const input = await screen.findByTestId("global-search-input");
     await user.type(input, "不存在的词");
     expect(
       await screen

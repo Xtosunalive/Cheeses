@@ -86,6 +86,7 @@ describe("SPEC concept detail read/edit separation (ADR-037)", () => {
     vi.mocked(apiClient.listConcepts).mockReset();
     vi.mocked(apiClient.listConcepts).mockResolvedValue({
       items: [],
+      groups: [],
       counts: { all: 0, pending: 0, certified: 0, invalid: 0 },
       tags: [],
       known_property_keys: ["通信协议", "保留期"],

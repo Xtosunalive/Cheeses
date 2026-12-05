@@ -1,4 +1,9 @@
-import type { ConceptGroupBy, ConceptStatusFilter, RelationType } from "@cheeses/shared";
+import type {
+  ConceptGroupBy,
+  ConceptGroupJump,
+  ConceptStatusFilter,
+  RelationType,
+} from "@cheeses/shared";
 import { RELATION_TYPES } from "@cheeses/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -28,7 +33,8 @@ export type AppRoute =
   | ({ view: "concepts" } & ConceptsRouteFilters)
   | { view: "concept-detail"; conceptId: string }
   | { view: "concept-pending"; pendingKey: string }
-  | { view: "documents" }
+  /** `dir`：组卡头目录直达深链（ADR-068 ⑩）；空串 / 缺省等价于不带参打开文档库。 */
+  | { view: "documents"; dir?: string }
   | {
       view: "document-detail";
       documentId: string;
@@ -46,12 +52,8 @@ const CONCEPT_STATUS_SET: ReadonlySet<string> = new Set<string>([
   "certified",
   "invalid",
 ]);
-const CONCEPT_GROUP_BY_SET: ReadonlySet<string> = new Set<string>([
-  "flat",
-  "domain",
-  "dir",
-  "file",
-]);
+/** `group_by` 仅 3 分组视角（ADR-068 ②：弃平铺，默认 `domain`；旧 `flat` 链接回落默认）。 */
+const CONCEPT_GROUP_BY_SET: ReadonlySet<string> = new Set<string>(["domain", "dir", "file"]);
 
 function safeDecode(raw: string): string {
   try {
@@ -100,7 +102,9 @@ export function parseHashRoute(rawHash: string): AppRoute {
   }
 
   if (pathPart === "/documents") {
-    return { view: "documents" };
+    const params = new URLSearchParams(queryPart);
+    const dir = params.get("dir") || undefined;
+    return { view: "documents", ...(dir ? { dir } : {}) };
   }
 
   if (pathPart.startsWith("/documents/")) {
@@ -148,13 +152,29 @@ export function parseHashRoute(rawHash: string): AppRoute {
   return { view: "concepts" };
 }
 
+/**
+ * 组卡头 `jump` 直达路由映射（ADR-068 ⑩ / AC-R12-04）：目标由服务端投影一次性解析，
+ * 这里仅做 `ConceptGroupJump → AppRoute` 纯映射；根目录组空串前缀等价于不带参打开文档库。
+ */
+export function jumpToRoute(jump: ConceptGroupJump): AppRoute {
+  switch (jump.kind) {
+    case "domain":
+      return { view: "settings", panel: "zones", zoneId: jump.domain_id };
+    case "dir":
+      return { view: "documents", ...(jump.dir_prefix ? { dir: jump.dir_prefix } : {}) };
+    case "file":
+      return { view: "document-detail", documentId: jump.doc_id };
+  }
+}
+
 export function serializeRoute(route: AppRoute): string {
   switch (route.view) {
     case "concepts": {
       const params = new URLSearchParams();
       if (route.status && route.status !== "all") params.set("status", route.status);
       if (route.tag) params.set("tag", route.tag);
-      if (route.groupBy && route.groupBy !== "flat") params.set("group_by", route.groupBy);
+      // `group_by=domain`（默认视角）省略参数；旧 flat 分支已随 ADR-068 整链退役。
+      if (route.groupBy && route.groupBy !== "domain") params.set("group_by", route.groupBy);
       if (route.q) params.set("q", route.q);
       const qs = params.toString();
       return qs ? `#/concepts?${qs}` : "#/concepts";
@@ -163,8 +183,10 @@ export function serializeRoute(route: AppRoute): string {
       return `#/concepts/pending/${encodeURIComponent(route.pendingKey)}`;
     case "concept-detail":
       return `#/concepts/${encodeURIComponent(route.conceptId)}`;
-    case "documents":
+    case "documents": {
+      if (route.dir) return `#/documents?dir=${encodeURIComponent(route.dir)}`;
       return "#/documents";
+    }
     case "document-detail": {
       const params = new URLSearchParams();
       if (route.line && route.line > 0) params.set("line", String(route.line));

@@ -79,11 +79,15 @@ export function setupDomShims(): void {
 
 /**
  * happy-dom never fires real CSS transition events, so rc-motion leave transitions
- * of AntD Modals/Collapse would hang forever. Dispatching a synthetic
+ * of AntD Modals/Tooltips would hang forever. Dispatching a synthetic
  * `transitionend` on the motion nodes completes them (same file scope only).
+ * antd 6 modal zoom-leave transitions live on `.ant-modal` AND its inner
+ * `.ant-modal-container` panel, so both motion nodes get the synthetic event.
+ * Tooltip zoom-leave lives on `.ant-tooltip` — completing it matters because an
+ * unfinished tooltip portal stays on top of the portal stack and swallows Escape.
  */
 export function flushModalMotion(): void {
-  for (const node of document.querySelectorAll(".ant-modal")) {
+  for (const node of document.querySelectorAll(".ant-modal, .ant-modal-container, .ant-tooltip")) {
     node.dispatchEvent(new Event("transitionend"));
   }
 }

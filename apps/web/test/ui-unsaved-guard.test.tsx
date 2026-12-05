@@ -220,6 +220,7 @@ describe("SPEC AC-R7-07 跨概念编辑防串态（key={conceptId} 重建）", (
     vi.mocked(apiClient.listConcepts).mockReset();
     vi.mocked(apiClient.listConcepts).mockResolvedValue({
       items: [],
+      groups: [],
       counts: { all: 0, pending: 0, certified: 0, invalid: 0 },
       tags: [],
       known_property_keys: [],

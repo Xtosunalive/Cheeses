@@ -2,32 +2,29 @@ import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
-import type { ConceptCard, ConceptGroupBy, ConceptStatusFilter } from "@cheeses/shared";
+import type {
+  ConceptCard,
+  ConceptGroup,
+  ConceptGroupBy,
+  ConceptGroupJump,
+  ConceptStatusFilter,
+} from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
-import {
-  Button,
-  Card,
-  Collapse,
-  Empty,
-  Input,
-  Segmented,
-  Select,
-  Spin,
-  Tabs,
-  Tag,
-  Tooltip,
-  Typography,
-  theme,
-} from "antd";
-import { Plus, Search } from "lucide-react";
-import { useMemo, useState } from "react";
-import { ConceptCardItem } from "./ConceptCardItem";
+import { Button, Card, Empty, Spin, Tabs, Typography, theme } from "antd";
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { ConceptCompactList } from "./ConceptCompactList";
+import { ConceptFilterCapsule } from "./ConceptFilterCapsule";
+import { ConceptGroupGrid } from "./ConceptGroupGrid";
+import { ConceptGroupModal } from "./ConceptGroupModal";
 import { SynonymClusterGroups } from "./SynonymClusterGroups";
+import { readConceptViewMemory, writeConceptViewMemory } from "./view-memory";
 
 export interface ConceptsOverviewProps {
   onOpenCertified: (conceptId: string) => void;
   onOpenPending: (pendingKey: string) => void;
   onOpenCreateConcept: () => void;
+  /** 组卡头 `jump` 直达（服务端已解析目标，App 层负责路由）。 */
+  onJumpTarget: (jump: ConceptGroupJump) => void;
   /** Initial list filters restored from the hash query (AC-R5-04 origin memory). */
   initialFilters?: {
     status?: ConceptStatusFilter;
@@ -44,13 +41,6 @@ export interface ConceptsOverviewProps {
   }) => void;
 }
 
-const GROUP_BY_OPTIONS: Array<{ label: string; value: ConceptGroupBy }> = [
-  { label: "平铺", value: "flat" },
-  { label: "知识域", value: "domain" },
-  { label: "目录", value: "dir" },
-  { label: "文件", value: "file" },
-];
-
 const STATUS_TABS: ReadonlyArray<{
   key: ConceptStatusFilter;
   label: string;
@@ -62,7 +52,14 @@ const STATUS_TABS: ReadonlyArray<{
   { key: "invalid", label: "格式异常", testId: "concept-tab-invalid" },
 ];
 
-/** 归并建议已涉及的 pending 卡不在下方列表重复呈现（闭包谓词供平铺与分组两条渲染链复用）。 */
+// 组卡网格视口分页估算（契约 07 §三.8：容器测一次可用宽高算行列，一屏不滚动）。
+const GRID_GAP = 12;
+const GROUP_CARD_UNIT_HEIGHT = 176;
+const TWO_COL_MIN_WIDTH = 640; // 沿用 ZonesPanel 响应式先例（1 → 2 列）
+const PAGE_VERTICAL_PADDING = 32;
+const PAGINATION_RESERVE = 48;
+
+/** 归并建议已涉及的 pending 卡不在下方列表重复呈现。 */
 function isPendingCardIncluded(excludedPendingKeys: ReadonlySet<string>) {
   return (card: ConceptCard): boolean =>
     !(
@@ -72,18 +69,41 @@ function isPendingCardIncluded(excludedPendingKeys: ReadonlySet<string>) {
     );
 }
 
+/** 滚动容器级一次测量（ResizeObserver；未测得前返回 0，由调用方走「展示全部」兜底）。 */
+function useMeasuredSize(): [RefObject<HTMLDivElement | null>, { width: number; height: number }] {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const measure = () => setSize({ width: node.clientWidth, height: node.clientHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, size];
+}
+
 export function ConceptsOverview({
   onOpenCertified,
   onOpenPending,
   onOpenCreateConcept,
+  onJumpTarget,
   initialFilters,
   onFiltersChange,
 }: ConceptsOverviewProps) {
   const { token } = theme.useToken();
   const [status, setStatus] = useState<ConceptStatusFilter>(initialFilters?.status ?? "all");
   const [selectedTag, setSelectedTag] = useState(initialFilters?.tag ?? "");
-  const [groupBy, setGroupBy] = useState<ConceptGroupBy>(initialFilters?.groupBy ?? "flat");
+  const [groupBy, setGroupBy] = useState<ConceptGroupBy>(initialFilters?.groupBy ?? "domain");
   const [searchText, setSearchText] = useState(initialFilters?.q ?? "");
+  // 返回态内存（AC-R12-05）：组卡页码 + 弹窗打开中的组 key + 页码（不入 URL）。
+  const [groupPage, setGroupPage] = useState(() => readConceptViewMemory().groupPage);
+  const [openGroup, setOpenGroup] = useState<{ key: string; page: number } | null>(null);
+  const restoreDoneRef = useRef(false);
+
+  const [viewportRef, viewportSize] = useMeasuredSize();
 
   const pushFilters = (next: {
     status: ConceptStatusFilter;
@@ -94,23 +114,33 @@ export function ConceptsOverview({
     onFiltersChange?.(next);
   };
 
+  // 筛选 / 切视角 / 切页签变更：组卡网格回第 1 页并同步更新内存（契约 07 §三.8）。
+  const resetGroupPage = () => {
+    setGroupPage(1);
+    writeConceptViewMemory({ groupPage: 1 });
+  };
+
   const changeStatus = (next: ConceptStatusFilter) => {
     setStatus(next);
+    resetGroupPage();
     pushFilters({ status: next, tag: selectedTag, groupBy, q: searchText });
   };
 
   const changeTag = (next: string) => {
     setSelectedTag(next);
+    resetGroupPage();
     pushFilters({ status, tag: next, groupBy, q: searchText });
   };
 
   const changeGroupBy = (next: ConceptGroupBy) => {
     setGroupBy(next);
+    resetGroupPage();
     pushFilters({ status, tag: selectedTag, groupBy: next, q: searchText });
   };
 
   const changeSearchText = (next: string) => {
     setSearchText(next);
+    resetGroupPage();
     pushFilters({ status, tag: selectedTag, groupBy, q: next });
   };
 
@@ -118,13 +148,14 @@ export function ConceptsOverview({
     setStatus("all");
     setSelectedTag("");
     setSearchText("");
+    resetGroupPage();
     pushFilters({ status: "all", tag: "", groupBy, q: "" });
   };
 
   const queryParams = {
     status,
     tag: selectedTag || undefined,
-    ...(groupBy !== "flat" ? { group_by: groupBy } : {}),
+    ...(groupBy !== "domain" ? { group_by: groupBy } : {}),
     q: searchText.trim() || undefined,
   };
 
@@ -136,7 +167,7 @@ export function ConceptsOverview({
   const counts = listQuery.data?.counts ?? { all: 0, pending: 0, certified: 0, invalid: 0 };
   const tags = listQuery.data?.tags ?? [];
   const items = listQuery.data?.items ?? [];
-  const groups = listQuery.data?.groups ?? [];
+  const groups: ConceptGroup[] = listQuery.data?.groups ?? [];
   // M9：待确认页签顶部的同义归并建议组（仅 status=pending 且存在建议时渲染）。
   const clusters = listQuery.data?.clusters ?? [];
   const showClusters = status === "pending" && clusters.length > 0;
@@ -150,14 +181,64 @@ export function ConceptsOverview({
     }
     return keys;
   }, [clusters]);
-  // 已被任一归并建议涉及的 pending 卡不再平铺重复呈现（主词为已确认概念时本就不在列表内）。
   const visibleItems = useMemo(
     () => items.filter(isPendingCardIncluded(excludedPendingKeys)),
     [items, excludedPendingKeys],
   );
-  const showCrossDocBadge = groupBy === "dir" || groupBy === "file";
-  const defaultExpandedGroupKeys =
-    groups.length <= 8 ? groups.map((g) => g.key) : groups.slice(0, 3).map((g) => g.key);
+
+  const isGridTab = status === "all" || status === "certified";
+  const cols = Math.min(960, viewportSize.width - 48) >= TWO_COL_MIN_WIDTH ? 2 : 1;
+  const rows =
+    viewportSize.height > 0
+      ? Math.max(
+          1,
+          Math.floor(
+            (viewportSize.height - PAGE_VERTICAL_PADDING - PAGINATION_RESERVE + GRID_GAP) /
+              (GROUP_CARD_UNIT_HEIGHT + GRID_GAP),
+          ),
+        )
+      : Number.POSITIVE_INFINITY;
+  const pageSize = cols * rows;
+  const totalPages = Number.isFinite(pageSize)
+    ? Math.max(1, Math.ceil(groups.length / pageSize))
+    : 1;
+  const displayPage = Math.min(Math.max(1, groupPage), totalPages);
+
+  useEffect(() => {
+    if (groupPage > totalPages) {
+      setGroupPage(totalPages);
+      writeConceptViewMemory({ groupPage: totalPages });
+    }
+  }, [groupPage, totalPages]);
+
+  // 返回态恢复：数据首次就绪时按内存重开弹窗（组不存在则清掉内存，AC-R12-05）。
+  useEffect(() => {
+    if (restoreDoneRef.current || !listQuery.data) return;
+    restoreDoneRef.current = true;
+    const memory = readConceptViewMemory();
+    if (!memory.openGroupKey) return;
+    const exists = groups.some((group) => group.key === memory.openGroupKey);
+    if (exists) {
+      setOpenGroup({ key: memory.openGroupKey, page: memory.openGroupPage });
+    } else {
+      writeConceptViewMemory({ openGroupKey: null, openGroupPage: 1 });
+    }
+  }, [listQuery.data, groups]);
+
+  const handlePageChange = (page: number) => {
+    setGroupPage(page);
+    writeConceptViewMemory({ groupPage: page });
+  };
+
+  const openGroupModal = (group: ConceptGroup) => {
+    setOpenGroup({ key: group.key, page: 1 });
+    writeConceptViewMemory({ openGroupKey: group.key, openGroupPage: 1 });
+  };
+
+  const closeGroupModal = () => {
+    setOpenGroup(null);
+    writeConceptViewMemory({ openGroupKey: null, openGroupPage: 1 });
+  };
 
   const openCard = (card: ConceptCard) => {
     if (card.certification === "pending") {
@@ -166,6 +247,16 @@ export function ConceptsOverview({
       onOpenCertified(card.id);
     }
   };
+
+  // 组卡头直达：离开概念库去往非概念详情页，弹窗内存不再恢复（页码保留）。
+  const handleJumpTarget = (jump: ConceptGroupJump) => {
+    writeConceptViewMemory({ openGroupKey: null, openGroupPage: 1 });
+    onJumpTarget(jump);
+  };
+
+  const openGroupData = openGroup
+    ? (groups.find((group) => group.key === openGroup.key) ?? null)
+    : null;
 
   return (
     <div
@@ -182,58 +273,22 @@ export function ConceptsOverview({
         }}
       >
         <div className="mx-auto max-w-[960px] space-y-2">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="min-w-[220px] flex-1">
-              <Input
-                value={searchText}
-                onChange={(e) => changeSearchText(e.target.value)}
-                placeholder="搜索概念或别名"
-                prefix={<Search style={{ color: token.colorTextTertiary }} aria-hidden="true" />}
-                allowClear
-                data-testid="concept-search-input"
-              />
-            </div>
-
-            <Select<string>
-              value={selectedTag}
-              onChange={(val) => changeTag(val ?? "")}
-              className="w-[168px]"
-              placeholder="全部标签"
-              options={[
-                { value: "", label: "全部标签" },
-                ...tags.map((tag) => ({ value: tag, label: tag })),
-              ]}
-              data-testid="concept-tag-filter"
-            />
-
-            <Tooltip title="新建概念" trigger={["hover", "focus"]}>
-              <Button
-                type="primary"
-                aria-label="新建概念"
-                icon={<Plus />}
-                onClick={onOpenCreateConcept}
-                data-testid="btn-create-concept"
-              />
-            </Tooltip>
-          </div>
+          <ConceptFilterCapsule
+            searchText={searchText}
+            onSearchChange={changeSearchText}
+            tags={tags}
+            selectedTag={selectedTag}
+            onTagChange={changeTag}
+            groupBy={groupBy}
+            onGroupByChange={changeGroupBy}
+            onCreateConcept={onOpenCreateConcept}
+          />
 
           <Tabs
             size="small"
             activeKey={status}
             onChange={(key) => changeStatus(key as ConceptStatusFilter)}
             tabBarStyle={{ marginBottom: 0 }}
-            tabBarExtraContent={{
-              right: (
-                <div className="pb-1.5" data-testid="concept-group-segmented">
-                  <Segmented<ConceptGroupBy>
-                    size="small"
-                    value={groupBy}
-                    onChange={(val) => changeGroupBy(val)}
-                    options={GROUP_BY_OPTIONS}
-                  />
-                </div>
-              ),
-            }}
             items={STATUS_TABS.map((tab) => ({
               key: tab.key,
               label: (
@@ -249,7 +304,7 @@ export function ConceptsOverview({
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+      <div ref={viewportRef} className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
         <div className="mx-auto flex max-w-[960px] flex-col gap-3">
           {listQuery.isLoading ? (
             <div className="flex justify-center py-12">
@@ -257,7 +312,7 @@ export function ConceptsOverview({
             </div>
           ) : listQuery.isError ? (
             <Card size="small">
-              {/* AC-R7-07 诚实四态：就近重试，绝不伪装空列表、不再误导「点击顶栏重试」 */}
+              {/* AC-R7-07 诚实四态：就近重试，绝不伪装空列表 */}
               <QueryErrorState
                 error={listQuery.error}
                 onRetry={() => void listQuery.refetch()}
@@ -286,69 +341,38 @@ export function ConceptsOverview({
                     </Empty>
                   </Card>
                 )
-              ) : groupBy !== "flat" && groups.length > 0 ? (
-                <div data-testid="concept-groups-collapse" data-group-by={groupBy}>
-                  <Collapse
-                    key={`${groupBy}-${groups.map((g) => g.key).join("|")}`}
-                    ghost
-                    defaultActiveKey={defaultExpandedGroupKeys}
-                    items={groups.map((group) => ({
-                      key: group.key,
-                      label: (
-                        <div
-                          className="flex min-w-0 items-center gap-2"
-                          data-testid="concept-group-header"
-                          data-group-key={group.key}
-                        >
-                          <span
-                            className="truncate font-semibold"
-                            style={{ color: token.colorText }}
-                          >
-                            {group.label}
-                          </span>
-                          <Tag className="tabular-nums" style={{ marginInlineEnd: 0 }}>
-                            {group.count}
-                          </Tag>
-                        </div>
-                      ),
-                      children: (
-                        <div className="space-y-3">
-                          {group.items
-                            .filter(isPendingCardIncluded(excludedPendingKeys))
-                            .map((card) => (
-                              <ConceptCardItem
-                                key={`${group.key}-${
-                                  card.certification === "pending"
-                                    ? `pending-${card.pending_key ?? card.id}`
-                                    : card.id
-                                }`}
-                                card={card}
-                                showCrossDocBadge={showCrossDocBadge}
-                                onClick={() => openCard(card)}
-                              />
-                            ))}
-                        </div>
-                      ),
-                    }))}
-                  />
-                </div>
+              ) : isGridTab ? (
+                <ConceptGroupGrid
+                  groups={groups}
+                  groupBy={groupBy}
+                  cols={cols}
+                  pageSize={pageSize}
+                  page={displayPage}
+                  onPageChange={handlePageChange}
+                  onOpenGroup={openGroupModal}
+                  onOpenCard={openCard}
+                  onJump={handleJumpTarget}
+                />
               ) : (
-                visibleItems.map((card) => (
-                  <ConceptCardItem
-                    key={
-                      card.certification === "pending"
-                        ? `pending-${card.pending_key ?? card.id}`
-                        : card.id
-                    }
-                    card={card}
-                    onClick={() => openCard(card)}
-                  />
-                ))
+                <ConceptCompactList
+                  groups={groups}
+                  groupBy={groupBy}
+                  excludedPendingKeys={excludedPendingKeys}
+                  onOpenCard={openCard}
+                />
               )}
             </>
           )}
         </div>
       </div>
+
+      <ConceptGroupModal
+        open={Boolean(openGroup)}
+        group={openGroupData}
+        initialPage={openGroup?.page ?? 1}
+        onClose={closeGroupModal}
+        onOpenCard={openCard}
+      />
     </div>
   );
 }

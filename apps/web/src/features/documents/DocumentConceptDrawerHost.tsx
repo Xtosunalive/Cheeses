@@ -1,4 +1,3 @@
-import { ConceptStatusBadge } from "@/components/shell/StatusBadge";
 import { CertifiedConceptDetail } from "@/features/concepts";
 import { PendingConceptDetail } from "@/features/concepts";
 import { useUnsavedExitGuard } from "@/lib/unsaved-guard";
@@ -88,13 +87,7 @@ export function DocumentConceptDrawerHost({
               </Tag>
             </Space>
           ) : (
-            <Space size={8} className="min-w-0">
-              <span className="truncate font-semibold">{drawerTarget.name}</span>
-              <ConceptStatusBadge
-                certification={drawerTarget.kind === "certified" ? "certified" : "pending"}
-                formatStatus="valid"
-              />
-            </Space>
+            <span className="truncate font-semibold">{drawerTarget.name}</span>
           )
         ) : null
       }

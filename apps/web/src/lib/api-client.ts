@@ -78,7 +78,7 @@ export const apiClient = {
       status: query?.status,
       tag: query?.tag,
       domain_id: query?.domain_id,
-      group_by: query?.group_by && query.group_by !== "flat" ? query.group_by : undefined,
+      group_by: query?.group_by,
       q: query?.q,
     });
     return requestJson<ListConceptsResponse>(url);

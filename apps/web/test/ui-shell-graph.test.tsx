@@ -223,33 +223,70 @@ describe("SPEC shell, graph and toast-era notification contracts", () => {
     );
   });
 
-  it("ConceptsOverview renders auto-ontology 4-column structured metrics cards without middle-dot separators", () => {
+  it("ConceptsOverview v1.2 renders the capsule control bar and group-card grid with mini cards (no metric strips, no status text, no 更多 N 个)", () => {
     const client = createStaticQueryClient();
+    const makeCard = (
+      id: string,
+      name: string,
+      overrides?: Partial<ListConceptsResponse["items"][number]>,
+    ): ListConceptsResponse["items"][number] => ({
+      id,
+      name,
+      aliases: [],
+      summary: `${name} 简介`,
+      key_points_preview: ["要点甲", "要点乙"],
+      tags: ["消息队列"],
+      certification: "certified",
+      format_status: "valid",
+      properties_count: 2,
+      relations_count: 1,
+      evidence_count: 2,
+      has_drifted_source: false,
+      note_path: `concepts/${id}.md`,
+      ...overrides,
+    });
+    const dirCards = [
+      makeCard("c-1", "Apache Kafka"),
+      makeCard("c-2", "死信队列"),
+      makeCard("c-3", "消息幂等"),
+      makeCard("c-4", "顺序写盘"),
+      makeCard("c-5", "零拷贝"),
+    ];
+    const pendingCards = [
+      makeCard("p-1", "数据编织", {
+        certification: "pending" as const,
+        pending_key: "pk-1",
+        first_evidence_excerpt: "摘录内容",
+      }),
+      makeCard("p-2", "数据血缘", {
+        certification: "pending" as const,
+        pending_key: "pk-2",
+      }),
+    ];
     const listRes: ListConceptsResponse = {
-      items: [
+      items: [...dirCards, ...pendingCards],
+      groups: [
         {
-          id: "c-kafka",
-          name: "Apache Kafka",
-          aliases: ["Kafka"],
-          summary: "高吞吐分布式消息系统。",
-          key_points_preview: ["顺序写盘", "零拷贝", "分区并发"],
-          tags: ["消息队列", "分布式"],
-          certification: "certified",
-          format_status: "valid",
-          properties_count: 2,
-          relations_count: 1,
-          evidence_count: 2,
-          has_drifted_source: false,
-          note_path: "concepts/Apache-Kafka.md",
+          key: "notes/安全",
+          label: "notes/安全",
+          count: 5,
+          items: dirCards,
+          jump: { kind: "dir", dir_prefix: "notes/安全" },
+        },
+        {
+          key: "待确认候选（未归域）",
+          label: "待确认候选（未归域）",
+          count: 2,
+          items: pendingCards,
         },
       ],
       counts: {
-        all: 1,
-        certified: 1,
-        pending: 0,
+        all: 7,
+        certified: 5,
+        pending: 2,
         invalid: 0,
       },
-      tags: ["消息队列", "分布式"],
+      tags: ["消息队列"],
     };
     client.setQueryData(
       queryKeys.concepts({ status: "all", tag: undefined, q: undefined }),
@@ -262,26 +299,36 @@ describe("SPEC shell, graph and toast-era notification contracts", () => {
         onOpenCertified={() => undefined}
         onOpenPending={() => undefined}
         onOpenCreateConcept={() => undefined}
+        onJumpTarget={() => undefined}
       />,
     );
 
-    expect(html).toContain('data-testid="concept-card"');
-    expect(html).toContain("Apache Kafka");
-    // C-05 merged metrics strip: each full domain term appears exactly once (no synonym
-    // caption layer), with the value rendered in the same cell.
-    expect(html).toContain('data-testid="concept-card-metrics"');
-    for (const label of ["核心要点", "自由属性", "关联关系", "来源出处"]) {
-      expect(html.split(label).length - 1).toBe(1);
-    }
-    expect(html).toMatch(/核心要点<\/span><span[^>]*>3<\/span>/);
-    expect(html).not.toContain(">要点</span>");
-    expect(html).not.toContain(">属性</span>");
-    expect(html).not.toContain(">关系</span>");
-    expect(html).not.toContain(">出处</span>");
-    expect(html).not.toContain("·");
+    // 吸顶胶囊控制舱：搜索 placeholder 对齐实际匹配面，分组视角下拉显示当前项
+    expect(html).toContain("搜索名称、别名、简介、要点、标签或摘录");
+    expect(html).toContain('data-testid="concept-search-input"');
+    expect(html).toContain('data-testid="concept-tag-filter"');
+    expect(html).toContain('data-testid="concept-group-switcher"');
+    expect(html).toContain("按知识域（默认）");
+
+    // 组卡：组名 + 计数药丸（总量唯一承担者）+ jump 按钮（无 jump 组不渲染）+ ≤3 张小卡
+    expect(html).toContain('data-testid="concept-group-card" data-group-key="notes/安全"');
+    expect(html.match(/data-testid="concept-group-card"/g)?.length).toBe(2);
+    expect(html).toContain('data-testid="concept-group-count"');
+    expect(html).toContain(">5 个</span>");
+    expect(html.match(/data-testid="concept-group-jump"/g)?.length).toBe(1);
+    expect(html).toContain('aria-label="在文档库中打开目录"');
+    expect(html.match(/data-testid="concept-card"/g)?.length).toBe(5);
+    expect(html).not.toContain("更多");
+    expect(html).not.toContain('data-testid="concept-group-segmented"');
+
+    // 旧完整卡四格指标条整链退役；小卡无状态文字（文案仅由状态灯 title/aria 承载）
+    expect(html).not.toContain('data-testid="concept-card-metrics"');
+    expect(html).not.toContain('data-testid="concept-card-status"');
+    expect(html).not.toMatch(/aria-label="已确认"[^>]*>已确认</);
+    expect(html).toContain('title="待确认"');
   });
 
-  it("AppTopBar retires the sync icon entirely (ADR-054①): only the ⌘K trigger and theme toggle remain", () => {
+  it("AppTopBar retires the sync icon and the fake search input (ADR-054① + ADR-068 ⑨): icon-only ⌘K trigger and theme toggle remain", () => {
     const client = createStaticQueryClient();
     client.setQueryData(queryKeys.systemStatus, {
       library_name: "cheeses",
@@ -314,10 +361,13 @@ describe("SPEC shell, graph and toast-era notification contracts", () => {
       />,
     );
     expect(sameNameBar.match(/cheeses/g)?.length).toBe(1);
+    // v1.2：假输入框整块退役，替换为 Search 纯图标按钮（aria-label「搜索」）
     expect(sameNameBar).toContain('data-testid="global-search-trigger"');
-    expect(sameNameBar).toContain("搜索概念、属性、文档…");
+    expect(sameNameBar).toContain('aria-label="搜索"');
+    expect(sameNameBar).toMatch(/lucide-search/);
+    expect(sameNameBar).not.toContain("搜索概念、属性、文档…");
+    expect(sameNameBar).not.toContain('data-testid="global-search-trigger-box"');
     expect(sameNameBar).toContain('data-testid="action-toggle-theme"');
-    expect(sameNameBar).not.toContain("·");
 
     // ADR-054①：同步图标正式退役删除——0 同步触发器、顶栏 0 同步 testid 前缀残留；
     // 手动扫描/重建按钮同样不在（兜底维护收口进设置页统一流水卡）

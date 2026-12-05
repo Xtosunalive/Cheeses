@@ -16,6 +16,7 @@ import {
   type PrimarySection,
   buildRouteBreadcrumbs,
   getPrimarySection,
+  jumpToRoute,
   useHashRouter,
   useOriginRoute,
 } from "@/lib/router";
@@ -244,13 +245,14 @@ function AppWorkspace({
                 view: "concepts",
                 status: filters.status,
                 tag: filters.tag || undefined,
-                groupBy: filters.groupBy !== "flat" ? filters.groupBy : undefined,
+                groupBy: filters.groupBy !== "domain" ? filters.groupBy : undefined,
                 q: filters.q.trim() || undefined,
               })
             }
             onOpenCertified={openCertifiedConcept}
             onOpenPending={openPendingConcept}
             onOpenCreateConcept={() => setCreateConceptOpen(true)}
+            onJumpTarget={(jump) => navigate(jumpToRoute(jump))}
           />
         );
 
@@ -290,6 +292,8 @@ function AppWorkspace({
             selectedDocumentLine={route.view === "document-detail" ? route.line : undefined}
             fromConceptId={route.view === "document-detail" ? route.fromConceptId : undefined}
             fromConceptName={route.view === "document-detail" ? route.fromConceptName : undefined}
+            // 组卡头目录直达深链（ADR-068 ⑩）：无参数时行为零变化。
+            deepLinkDir={route.view === "documents" ? route.dir : undefined}
             libraryName={libraryName}
             onSelectDocument={(documentId) => openDocument(documentId)}
             onBackToOverview={() => navigate({ view: "documents" })}

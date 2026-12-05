@@ -72,22 +72,30 @@ const STATUS: SystemStatusResponse = {
   load_error: null,
 };
 
+const KAFKA_CARD: ListConceptsResponse["items"][number] = {
+  id: "c-kafka",
+  name: "Apache Kafka",
+  aliases: ["Kafka"],
+  summary: "高吞吐分布式消息系统。",
+  key_points_preview: ["顺序写盘"],
+  tags: [],
+  certification: "certified",
+  format_status: "valid",
+  properties_count: 1,
+  relations_count: 0,
+  evidence_count: 1,
+  has_drifted_source: false,
+  note_path: "concepts/Apache-Kafka.md",
+};
+
 const CERTIFIED_LIST: ListConceptsResponse = {
-  items: [
+  items: [KAFKA_CARD],
+  groups: [
     {
-      id: "c-kafka",
-      name: "Apache Kafka",
-      aliases: ["Kafka"],
-      summary: "高吞吐分布式消息系统。",
-      key_points_preview: ["顺序写盘"],
-      tags: [],
-      certification: "certified",
-      format_status: "valid",
-      properties_count: 1,
-      relations_count: 0,
-      evidence_count: 1,
-      has_drifted_source: false,
-      note_path: "concepts/Apache-Kafka.md",
+      key: "默认知识域",
+      label: "默认知识域",
+      count: 1,
+      items: [KAFKA_CARD],
     },
   ],
   counts: { all: 1, pending: 0, certified: 1, invalid: 0 },
@@ -131,6 +139,7 @@ describe("SPEC back-to-origin navigation with hash filter memory (AC-R5-04)", ()
       return {
         ...CERTIFIED_LIST,
         items: [],
+        groups: [],
         counts: { all: 0, pending: 0, certified: 0, invalid: 0 },
       };
     });

@@ -88,6 +88,7 @@ describe("SPEC settings → 知识域 panel & detail page (ADR-049 / ADR-056 / A
     vi.mocked(apiClient.listConcepts).mockReset();
     vi.mocked(apiClient.listConcepts).mockResolvedValue({
       items: [],
+      groups: [],
       counts: { all: 0, pending: 0, certified: 0, invalid: 0 },
       tags: [],
     });
@@ -277,6 +278,7 @@ describe("SPEC settings → 知识域 panel & detail page (ADR-049 / ADR-056 / A
           evidence_count: 0,
         },
       ],
+      groups: [],
       counts: { all: 1, pending: 0, certified: 1, invalid: 0 },
       tags: [],
     });

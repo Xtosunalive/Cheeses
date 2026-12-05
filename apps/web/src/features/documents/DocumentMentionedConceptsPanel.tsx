@@ -1,5 +1,5 @@
 import { ObsidianFileActions, SidePanelSection } from "@/components/shell/SidePanel";
-import { ConceptStatusBadge, DocumentStatusBadge } from "@/components/shell/StatusBadge";
+import { ConceptStatusDot, DocumentStatusBadge } from "@/components/shell/StatusBadge";
 import { getConceptPaletteVars } from "@/lib/concept-palette";
 import { formatLocatorLabel } from "@/lib/obsidian";
 import { normalizeTerm } from "@cheeses/shared";
@@ -272,8 +272,9 @@ export function DocumentMentionedConceptsPanel({
               {pendingMentions.length > 0 ? (
                 <div className="space-y-1.5" data-testid="mentioned-group-pending">
                   <div className="flex items-center justify-between gap-2">
+                    {/* v1.2 状态灯收敛（ADR-068 ⑧）：分组头用纯色状态灯承载文案 */}
                     <span className="inline-flex items-center gap-1.5">
-                      <ConceptStatusBadge certification="pending" formatStatus="valid" />
+                      <ConceptStatusDot certification="pending" formatStatus="valid" />
                       <span className="tabular-nums" style={{ color: token.colorTextTertiary }}>
                         （{pendingMentions.length}）
                       </span>
@@ -288,7 +289,7 @@ export function DocumentMentionedConceptsPanel({
                 <div className="space-y-1.5" data-testid="mentioned-group-certified">
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5">
-                      <ConceptStatusBadge certification="certified" formatStatus="valid" />
+                      <ConceptStatusDot certification="certified" formatStatus="valid" />
                       <span className="tabular-nums" style={{ color: token.colorTextTertiary }}>
                         （{certifiedMentions.length}）
                       </span>

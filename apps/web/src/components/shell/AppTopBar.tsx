@@ -1,5 +1,5 @@
 import type { ThemeMode } from "@/lib/theme";
-import { Breadcrumb, Button, Input, Layout, Tag, Tooltip, Typography, theme } from "antd";
+import { Breadcrumb, Button, Layout, Tag, Tooltip, Typography, theme } from "antd";
 import { LayoutGrid, Moon, Search, Sun } from "lucide-react";
 
 export interface BreadcrumbItem {
@@ -106,37 +106,17 @@ export function AppTopBar({
       </div>
 
       <div className="flex min-w-0 items-center gap-2">
-        <div
-          className="min-w-0 cursor-pointer"
-          onClick={onOpenGlobalSearch}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" || event.key === " ") {
-              onOpenGlobalSearch();
-            }
-          }}
-          data-testid="global-search-trigger-box"
-        >
-          <Input
-            readOnly
+        {/* v1.2（ADR-068 ⑨ / ADR-063）：搜索入口纯图标化，⌘K 热键与全局搜索弹窗零改动 */}
+        <Tooltip title="搜索（⌘K）" trigger={["hover", "focus"]}>
+          <Button
+            type="text"
             size="middle"
-            className="w-[220px] min-w-0"
-            placeholder="搜索概念、属性、文档…"
-            prefix={<Search style={{ color: token.colorTextQuaternary }} aria-hidden="true" />}
-            suffix={
-              <Typography.Text style={{ color: token.colorTextQuaternary }} aria-hidden="true">
-                ⌘K
-              </Typography.Text>
-            }
+            icon={<Search aria-hidden="true" />}
+            aria-label="搜索"
             onClick={onOpenGlobalSearch}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                onOpenGlobalSearch();
-              }
-            }}
-            aria-label="全局搜索"
             data-testid="global-search-trigger"
           />
-        </div>
+        </Tooltip>
 
         <Tooltip title={themeLabel}>
           <Button

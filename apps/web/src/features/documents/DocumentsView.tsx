@@ -8,7 +8,7 @@ import { toast } from "@/lib/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Splitter, Tooltip, theme } from "antd";
 import { PanelLeftOpen } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { DocumentTreeSidebar } from "./DocumentTreeSidebar";
 import { DocumentsOverviewTable } from "./DocumentsOverviewTable";
 
@@ -38,6 +38,8 @@ export interface DocumentsViewProps {
   selectedDocumentLine?: number;
   fromConceptId?: string;
   fromConceptName?: string;
+  /** 组卡头目录直达深链（ADR-068 ⑩）：挂载 / 路由变化时读取并设为选中目录；缺省零变化。 */
+  deepLinkDir?: string;
   libraryName: string;
   onSelectDocument: (documentId: string) => void;
   onBackToOverview: () => void;
@@ -59,6 +61,7 @@ export function DocumentsView({
   selectedDocumentLine,
   fromConceptId,
   fromConceptName,
+  deepLinkDir,
   libraryName,
   onSelectDocument,
   onBackToOverview,
@@ -72,6 +75,16 @@ export function DocumentsView({
   const [driftedOnly, setDriftedOnly] = useState(false);
   const [selectedDirPath, setSelectedDirPath] = useState<string | null>(null);
   const [treeCollapsed, setTreeCollapsed] = useState(false);
+
+  // 目录深链（#/documents?dir=<prefix>）：设为选中目录；祖先目录由目录树的
+  // 既有上溯展开 effect 打开。无参数（undefined）时行为零变化。
+  const lastAppliedDeepLinkRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (deepLinkDir === undefined) return;
+    if (lastAppliedDeepLinkRef.current === deepLinkDir) return;
+    lastAppliedDeepLinkRef.current = deepLinkDir;
+    setSelectedDirPath(deepLinkDir || null);
+  }, [deepLinkDir]);
 
   const treeQuery = useQuery({
     queryKey: queryKeys.documentsTree({

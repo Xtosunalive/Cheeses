@@ -110,6 +110,7 @@ describe("SPEC AC-R7-07 破坏性操作确认与反馈 + WCAG AA 校准锁定", 
     vi.mocked(apiClient.listConcepts).mockReset();
     vi.mocked(apiClient.listConcepts).mockResolvedValue({
       items: [],
+      groups: [],
       counts: { all: 0, pending: 0, certified: 0, invalid: 0 },
       tags: [],
     });
