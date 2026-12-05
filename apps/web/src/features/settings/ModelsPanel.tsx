@@ -108,7 +108,26 @@ export function ModelsPanel() {
 
   return (
     <div className="flex flex-col gap-4" data-testid="settings-models-panel">
-      <Card size="small" title="统一默认模型" data-testid="ai-default-model-card">
+      <Card
+        size="small"
+        title="统一默认模型"
+        data-testid="ai-default-model-card"
+        /* ADR-066：卡片级保存 / 提交类主按钮唯一位置 = 卡头右上 extra */
+        extra={
+          <Tooltip title="保存配置" trigger={["hover", "focus"]}>
+            <Button
+              size="small"
+              type="primary"
+              aria-label="保存配置"
+              icon={<Save />}
+              disabled={!isDirty}
+              loading={saveDefaultMutation.isPending}
+              onClick={() => saveDefaultMutation.mutate(undefined)}
+              data-testid="btn-save-default-model"
+            />
+          </Tooltip>
+        }
+      >
         <div className="space-y-3">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1">
@@ -149,18 +168,6 @@ export function ModelsPanel() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 pt-0.5">
-            <Tooltip title="保存配置" trigger={["hover", "focus"]}>
-              <Button
-                size="small"
-                type="primary"
-                aria-label="保存配置"
-                icon={<Save />}
-                disabled={!isDirty}
-                loading={saveDefaultMutation.isPending}
-                onClick={() => saveDefaultMutation.mutate(undefined)}
-                data-testid="btn-save-default-model"
-              />
-            </Tooltip>
             {defaultConfig?.api_key_configured ? (
               <Button
                 size="small"

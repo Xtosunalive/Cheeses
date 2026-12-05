@@ -45,11 +45,8 @@ export function McpCheckCard() {
 
   const renderCheckBody = () => {
     if (submittedQuestion === "") {
-      return (
-        <Typography.Text type="secondary" data-testid="mcp-check-idle">
-          输入问题后点击试测。
-        </Typography.Text>
-      );
+      // 占位符已说明用法（ADR-066：解释性文字收敛，不重复占一行）
+      return null;
     }
     if (checkQuery.isPending) {
       return (

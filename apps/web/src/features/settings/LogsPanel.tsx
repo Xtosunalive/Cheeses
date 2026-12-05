@@ -23,8 +23,8 @@ import { useState } from "react";
 
 /**
  * 设置 → 运行日志（ADR-056 单职责独立子页；ADR-064 一卡一类拆 2 卡）：
- * - 运行维护卡：兜底「立即校准｜重建搜索索引」与流水保留天数调整；
- * - 运行流水卡：统一承载文件同步与 AI/PII/MCP 审计流水的类别筛选与列表。
+ * - 运行维护卡：兜底「立即校准｜重建搜索索引」（ADR-066：保留天数控制流水列表，随流水卡卡头）；
+ * - 运行流水卡：统一承载文件同步与 AI/PII/MCP 审计流水的类别筛选、保留天数与列表。
  */
 
 const AUDIT_STALE_TIME_MS = 10_000;
@@ -182,7 +182,7 @@ export function LogsPanel() {
   return (
     <div className="flex flex-col gap-4" data-testid="settings-logs-panel">
       <Card size="small" title="运行维护" data-testid="audit-maintenance-card">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Space size={8} wrap>
             <Button
               size="small"
@@ -211,6 +211,15 @@ export function LogsPanel() {
               </Button>
             </Popconfirm>
           </Space>
+        </div>
+      </Card>
+
+      <Card
+        size="small"
+        title="运行流水"
+        data-testid="audit-logs-panel"
+        /* ADR-066：保留天数控制的是下方流水列表，随列表归位到本卡卡头 */
+        extra={
           <Space size={6}>
             <Typography.Text type="secondary">流水保留</Typography.Text>
             <Select
@@ -227,10 +236,8 @@ export function LogsPanel() {
               data-testid="audit-retention-select"
             />
           </Space>
-        </div>
-      </Card>
-
-      <Card size="small" title="运行流水" data-testid="audit-logs-panel">
+        }
+      >
         <div className="pb-2">
           <Segmented<AuditLogCategoryFilter>
             size="small"

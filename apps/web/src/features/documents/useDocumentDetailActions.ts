@@ -34,7 +34,13 @@ export function useDocumentDetailActions(
       await queryClient.invalidateQueries();
     },
     onError: (err) => {
-      setActionError(err instanceof Error ? err.message : "AI 发现失败，请重试。");
+      // ADR-066：发现范围依赖知识域授权，403 时把「去哪配置」直接说清楚
+      const base = err instanceof Error ? err.message : "AI 发现失败，请重试。";
+      const guided =
+        err instanceof ApiClientError && err.status === 403
+          ? `${base}。可先到「设置 → 知识域」为该文档所属知识域开启「允许 AI / MCP 访问」。`
+          : base;
+      setActionError(guided);
     },
   });
 

@@ -1,5 +1,5 @@
 import type { McpConnectionInfoResponse, McpToolName } from "@cheeses/shared";
-import { Card, List, Typography } from "antd";
+import { Card, Collapse, List, Typography } from "antd";
 
 /** 7 只读工具的中文短名（与 MCP_TOOL_NAMES 顺序一一对应；名称即语义，不再括号复述用途）。 */
 const TOOL_LABELS: Record<McpToolName, string> = {
@@ -23,20 +23,39 @@ export interface McpToolsCardProps {
 export function McpToolsCard({ tools }: McpToolsCardProps) {
   return (
     <Card size="small" title="只读工具" data-testid="mcp-tools-card">
-      <List
+      {/* ADR-066：说明型内容默认折叠，不占主视线；forceRender 保持工具项可被测试 / 读屏访问 */}
+      <Collapse
         size="small"
-        split
-        dataSource={tools}
-        renderItem={(toolName) => (
-          <List.Item className="px-0! py-1!" data-testid="mcp-tool-item" data-tool={toolName}>
-            <div className="flex min-w-0 items-center gap-3">
-              <Typography.Text code>{toolName}</Typography.Text>
-              <Typography.Text type="secondary" className="min-w-0 flex-1">
-                {TOOL_LABELS[toolName]}
-              </Typography.Text>
-            </div>
-          </List.Item>
-        )}
+        defaultActiveKey={[]}
+        data-testid="mcp-tools-collapse"
+        items={[
+          {
+            key: "tools",
+            label: `7 项只读工具（${tools.length} 项白名单，0 写工具）`,
+            forceRender: true,
+            children: (
+              <List
+                size="small"
+                split
+                dataSource={tools}
+                renderItem={(toolName) => (
+                  <List.Item
+                    className="px-0! py-1!"
+                    data-testid="mcp-tool-item"
+                    data-tool={toolName}
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <Typography.Text code>{toolName}</Typography.Text>
+                      <Typography.Text type="secondary" className="min-w-0 flex-1">
+                        {TOOL_LABELS[toolName]}
+                      </Typography.Text>
+                    </div>
+                  </List.Item>
+                )}
+              />
+            ),
+          },
+        ]}
       />
     </Card>
   );

@@ -192,13 +192,15 @@ test.describe("cheeses v1.0 M10 浏览器级 E2E（剧本 13：设置 → MCP �
       await expect(page.getByTestId("settings-mcp-panel")).toBeVisible();
       await expect(page.getByTestId("mcp-domains-count")).toContainText("1");
       await expect(page.getByTestId("mcp-concepts-count")).toContainText("2");
+      // ADR-066：工具清单默认折叠（forceRender 渲染 DOM），断言存在性而非可见性
       const toolItems = page.getByTestId("mcp-tool-item");
       await expect(toolItems).toHaveCount(MCP_TOOL_NAMES.length);
       for (const toolName of MCP_TOOL_NAMES) {
         await expect(
           page.locator(`[data-testid="mcp-tool-item"][data-tool="${toolName}"]`),
-        ).toBeVisible();
+        ).toHaveCount(1);
       }
+      await expect(page.getByTestId("mcp-tools-collapse")).toBeVisible();
       await expect(
         page.locator('[data-testid="mcp-tool-item"][data-tool="ask_question"]'),
       ).toHaveCount(0);

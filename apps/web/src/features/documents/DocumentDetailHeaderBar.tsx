@@ -90,14 +90,19 @@ export function DocumentDetailHeaderBar(props: {
           ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <Button
-            size="small"
-            onClick={props.onRunDiscovery}
-            loading={props.isDiscovering}
-            data-testid="action-ai-discover"
+          <Tooltip
+            title="识别本文中的候选概念并进入待确认；需先在「知识域」授权本文所属知识域"
+            trigger={["hover", "focus"]}
           >
-            AI 发现
-          </Button>
+            <Button
+              size="small"
+              onClick={props.onRunDiscovery}
+              loading={props.isDiscovering}
+              data-testid="action-ai-discover"
+            >
+              AI 发现
+            </Button>
+          </Tooltip>
         </div>
       </div>
     </>

@@ -104,9 +104,8 @@ describe("SPEC settings → MCP 可答性预检 card (v1.0 M10 / ADR-053 / ADR-0
     // 预检独占「可答性预检」卡：输入框与结果都只出现在这张卡内
     const checkCard = screen.getByTestId("mcp-check-card");
     expect(within(checkCard).getByTestId("mcp-check-input")).not.toBeNull();
-    expect(within(checkCard).getByTestId("mcp-check-idle").textContent).toContain(
-      "输入问题后点击试测",
-    );
+    // ADR-066：解释性文字收敛，空态不再占一行说明（placeholder 已说明用法）
+    expect(within(checkCard).queryByTestId("mcp-check-idle")).toBeNull();
     expect(
       within(screen.getByTestId("mcp-token-card")).queryByTestId("mcp-check-input"),
     ).toBeNull();

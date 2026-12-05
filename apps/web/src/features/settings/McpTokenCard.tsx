@@ -3,7 +3,7 @@ import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
 import type { McpConnectionInfoResponse } from "@cheeses/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Button, Card, Popconfirm, Space, Typography } from "antd";
+import { Button, Card, Popconfirm, Space, Tooltip, Typography } from "antd";
 
 export interface McpTokenCardProps {
   info: McpConnectionInfoResponse;
@@ -91,9 +91,14 @@ export function McpTokenCard({ info }: McpTokenCardProps) {
           >
             复制令牌明文
           </Button>
-          <Button size="small" onClick={handleCopyConfig} data-testid="mcp-copy-config">
-            复制配置
-          </Button>
+          <Tooltip
+            title="配置含 stdio 与 HTTP 两份 JSON，内嵌当前令牌。"
+            trigger={["hover", "focus"]}
+          >
+            <Button size="small" onClick={handleCopyConfig} data-testid="mcp-copy-config">
+              复制配置
+            </Button>
+          </Tooltip>
           <Popconfirm
             title="确认重置本机令牌？"
             description="已复制的旧配置将立即失效，重置后请重新复制配置给本机客户端。"
@@ -107,9 +112,6 @@ export function McpTokenCard({ info }: McpTokenCardProps) {
             </Button>
           </Popconfirm>
         </Space>
-        <Typography.Text type="secondary" className="block">
-          配置含 stdio 与 HTTP 两份 JSON，内嵌当前令牌。
-        </Typography.Text>
       </div>
     </Card>
   );

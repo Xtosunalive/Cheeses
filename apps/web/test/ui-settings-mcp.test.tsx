@@ -161,12 +161,12 @@ describe("SPEC settings → MCP panel (v1.0 M10 / ADR-053 / ADR-056 / ADR-064 / 
     const panel = screen.getByTestId("settings-mcp-panel");
     // 等连接信息就绪后再核对结构（加载态同样是单卡面板）
     await within(panel).findByTestId("mcp-token-masked");
-    // 一卡一类：开放范围 → 只读工具 → 访问令牌与配置 → 可答性预检，四卡各带卡名
+    // 一卡一类（ADR-066 卡序：主视线优先，说明型靠后折叠）：开放范围 → 访问令牌与配置 → 可答性预检 → 只读工具
     expectSettingsPanelBlocks(panel, [
       ["mcp-scope-card", "开放范围"],
-      ["mcp-tools-card", "只读工具"],
       ["mcp-token-card", "访问令牌与配置"],
       ["mcp-check-card", "可答性预检"],
+      ["mcp-tools-card", "只读工具"],
     ]);
 
     // 两项统计只归「开放范围」卡

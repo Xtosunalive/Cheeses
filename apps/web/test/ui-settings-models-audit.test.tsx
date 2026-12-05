@@ -231,16 +231,17 @@ describe("SPEC settings → 模型 & 运行日志 independent panels (ADR-054①
       ["audit-maintenance-card", "运行维护"],
       ["audit-logs-panel", "运行流水"],
     ]);
-    // 维护动作与保留天数只归「运行维护」卡；类别筛选与流水只归「运行流水」卡
+    // ADR-066：维护动作归「运行维护」卡；保留天数控制流水列表，随「运行流水」卡卡头
     const maintenanceCard = within(logsPanel).getByTestId("audit-maintenance-card");
+    const flowCard = within(logsPanel).getByTestId("audit-logs-panel");
     const calibrateButton = within(maintenanceCard).getByTestId("action-calibrate");
     const rebuildButton = within(maintenanceCard).getByTestId("action-rebuild-index");
-    expect(within(maintenanceCard).getByTestId("audit-retention-select")).not.toBeNull();
+    expect(within(flowCard).getByTestId("audit-retention-select")).not.toBeNull();
+    expect(within(maintenanceCard).queryByTestId("audit-retention-select")).toBeNull();
     expect(within(maintenanceCard).queryByTestId("audit-category-filter")).toBeNull();
-    expect(within(panel).getByTestId("audit-category-filter")).not.toBeNull();
+    expect(within(flowCard).getByTestId("audit-category-filter")).not.toBeNull();
     expect(within(panel).queryByTestId("action-calibrate")).toBeNull();
     expect(within(panel).queryByTestId("action-rebuild-index")).toBeNull();
-    expect(within(panel).queryByTestId("audit-retention-select")).toBeNull();
 
     // ADR-063 删除优先：两个维护按钮上的陪衬图标已删，只保留文字
     expect(within(calibrateButton).queryByRole("img")).toBeNull();

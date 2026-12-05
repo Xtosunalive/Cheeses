@@ -10,10 +10,11 @@ import { McpToolsCard } from "./McpToolsCard";
 
 /**
  * 设置 → MCP（ADR-056 单职责独立子页，v1.0 M10 上线挂出；ADR-064 一卡一类拆 4 卡）：
+ * 卡序（ADR-066：主视线优先，说明型内容靠后折叠）：开放范围 → 访问令牌与配置 → 可答性预检 → 只读工具（默认折叠）：
  * - 开放范围（McpScopeCard）：开放知识域数、开放已确认概念数与空范围引导；
- * - 只读工具（McpToolsCard）：7 只读工具中文短名清单（零黑话）；
  * - 访问令牌与配置（McpTokenCard）：脱敏展示、复制令牌明文、复制两份配置、重置令牌；
- * - 可答性预检（McpCheckCard）：单行框直调确定性三态预检，绝不造聊天对话流（ADR-053）。
+ * - 可答性预检（McpCheckCard）：单行框直调确定性三态预检，绝不造聊天对话流（ADR-053）；
+ * - 只读工具（McpToolsCard）：7 只读工具中文短名清单（零黑话，默认折叠）。
  * 连接信息加载 / 失败时以「开放范围」单卡承载 Spin / 就近重试，绝不伪装空数据。
  * 响应体内嵌真实令牌仅驻留内存用于复制，严禁落库真身文件或写日志（契约 07 §2.2）。
  */
@@ -55,9 +56,9 @@ export function McpPanel() {
   return (
     <div className="flex flex-col gap-4" data-testid="settings-mcp-panel">
       <McpScopeCard info={info} />
-      <McpToolsCard tools={info.tools} />
       <McpTokenCard info={info} />
       <McpCheckCard />
+      <McpToolsCard tools={info.tools} />
     </div>
   );
 }
