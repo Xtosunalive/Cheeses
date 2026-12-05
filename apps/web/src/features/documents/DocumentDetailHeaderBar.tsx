@@ -65,7 +65,7 @@ export function DocumentDetailHeaderBar(props: {
               {props.fromConceptName ? `返回概念「${props.fromConceptName}」` : "返回原概念"}
             </Button>
           ) : null}
-          <Typography.Title level={4} className="truncate">
+          <Typography.Title level={3} className="truncate">
             {props.docTitle}
           </Typography.Title>
           {props.piiTagged ? (

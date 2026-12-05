@@ -80,7 +80,9 @@ export function buildAppTheme(isDark: boolean): ThemeConfig {
       colorLinkHover: isDark ? "#adc0fc" : "#2f4ec4",
       // v1.4 视觉基线（契约 07 §三.10）：功能色柔和化，状态灯圆点等 token 消费方自动跟随
       // （antd Tag 预设色徽标不吃 token、维持默认）；琥珀与知识域 6 色板 DOMAIN_COLOR_HEX.amber
-      // 同源；亮暗同值（中明度种子，暗色算法派生仍可读）。
+      // 同源；绿为柔和绿（ADR-078 圆点全站唯一语义 = 确认状态）；亮暗同值（中明度种子，
+      // 暗色算法派生仍可读）。
+      colorSuccess: "#43a047",
       colorWarning: "#d9a53f",
       colorError: "#e5484d",
       borderRadius: 6,

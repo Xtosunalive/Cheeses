@@ -259,7 +259,7 @@ export function DocumentDetailView({
           </SidePanel>
         }
       >
-        <div className="flex flex-col gap-5" data-testid="document-detail-view">
+        <div className="flex flex-col gap-7" data-testid="document-detail-view">
           <SemanticPageTitle title={doc.title || "文档详情"} />
           <DocumentDetailHeaderBar
             docTitle={doc.title}

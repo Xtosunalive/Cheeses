@@ -1,5 +1,4 @@
 import { SidePanelSection } from "@/components/shell/SidePanel";
-import { DOMAIN_COLOR_HEX } from "@/lib/antd-theme";
 import type { DocumentDomainReason, DocumentResolvedDomain, Domain } from "@cheeses/shared";
 import { Button, Checkbox, Popover, Tooltip, Typography, theme } from "antd";
 import { Plus, X } from "lucide-react";
@@ -134,7 +133,6 @@ export function DocumentDomainsSection({
       ) : (
         <div className="flex flex-col gap-0.5">
           {resolvedDomains.map((entry) => {
-            const colorHex = DOMAIN_COLOR_HEX[entry.color] ?? token.colorPrimary;
             const linkedDomain = customDomains.find((domain) => domain.id === entry.id);
             const manual = isManuallyLinked(resolvedDomains, entry.id);
             return (
@@ -144,11 +142,6 @@ export function DocumentDomainsSection({
                 data-testid="document-domain-row"
                 data-domain-id={entry.id}
               >
-                <span
-                  aria-hidden="true"
-                  className="h-2 w-2 shrink-0 rounded-full"
-                  style={{ background: colorHex }}
-                />
                 <Tooltip title={`打开知识域「${entry.name}」`} trigger={["hover", "focus"]}>
                   <button
                     type="button"
@@ -159,8 +152,15 @@ export function DocumentDomainsSection({
                     {entry.name}
                   </button>
                 </Tooltip>
+                {/* ADR-078 圆点语义收敛：域色点移除，来源短词改 12px 极浅灰圆角徽章 */}
                 <Tooltip title={buildReasonsTooltip(entry)} trigger={["hover", "focus"]}>
-                  <span className="shrink-0" style={{ color: token.colorTextTertiary }}>
+                  <span
+                    className="shrink-0 rounded-full px-1.5 text-xs leading-4"
+                    style={{
+                      background: token.colorFillQuaternary,
+                      color: token.colorTextTertiary,
+                    }}
+                  >
                     {REASON_SHORT_LABEL[entry.reasons[0]!.kind]}
                   </span>
                 </Tooltip>

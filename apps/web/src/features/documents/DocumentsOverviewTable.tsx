@@ -1,5 +1,6 @@
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import { DocumentStatusBadge } from "@/components/shell/StatusBadge";
+import { displayFileName } from "@/lib/file-name";
 import type { DocumentListItem } from "@cheeses/shared";
 import { Empty, Table, Tag, Tooltip, Typography, theme } from "antd";
 import type { ColumnsType } from "antd/es/table";
@@ -35,12 +36,12 @@ export function DocumentsOverviewTable({
       key: "title",
       ellipsis: { showTitle: false },
       render: (_value, doc) => (
-        <Tooltip title={doc.title}>
+        <Tooltip title={displayFileName(doc.title)}>
           <div
             className="flex min-w-0 items-center gap-2 font-medium"
             style={{ color: token.colorText }}
           >
-            <span className="truncate">{doc.title}</span>
+            <span className="truncate">{displayFileName(doc.title)}</span>
             {doc.pii_tagged ? (
               <Tooltip
                 title={doc.pii_hit_summary ? `含敏感信息：${doc.pii_hit_summary}` : "含敏感信息"}

@@ -714,7 +714,7 @@ test.describe("cheeses v1.3 M13 浏览器级 E2E（剧本 15：治理分层与�
       ).toBeVisible();
       // 收起挂载浮层（AntD Popover 不响应 Escape，改点文档标题空白处关闭），避免浮层
       // 遮挡后续行内移出钮点击
-      await page.getByRole("heading", { name: "架构复盘", level: 4 }).click();
+      await page.getByRole("heading", { name: "架构复盘", level: 3 }).click();
       await expect(
         page.getByTestId(`mount-domain-checkbox-${interviewDomain.domain.id}`),
       ).toBeHidden();

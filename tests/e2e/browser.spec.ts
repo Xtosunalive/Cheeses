@@ -110,17 +110,15 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
       await clickCapsuleCalibrate(page);
 
       // Step 2: Switch to "文档库" and verify 3 synced notes + wikilink preview
+      // （ADR-077：树/列表展示层隐藏 .md 后缀，断言按无后缀显示名）
       await navigateToView(page, "文档库");
-      await expect(page.getByText(/kafka\.md/).first()).toBeVisible();
-      await expect(page.getByText(/redis\.md/).first()).toBeVisible();
-      await expect(page.getByText(/draft\.md/).first()).toBeVisible();
-      await expect(page.getByText("Apache-Kafka.md")).toHaveCount(0);
+      await expect(page.getByText(/kafka/).first()).toBeVisible();
+      await expect(page.getByText(/redis/).first()).toBeVisible();
+      await expect(page.getByText(/draft/).first()).toBeVisible();
+      await expect(page.getByText("Apache-Kafka")).toHaveCount(0);
 
       // Open notes/kafka.md detail preview and verify per-concept color coding + alias color sharing + bidirectional click reading card (0.1.5)
-      await page
-        .getByText(/kafka\.md/)
-        .first()
-        .click();
+      await page.getByText(/kafka/).first().click();
       await expect(page.getByText(/已同步/).first()).toBeVisible();
       const docSidePanel = page.getByTestId("side-panel");
       await expect(docSidePanel.getByTestId("document-mentioned-concepts")).toBeVisible();
@@ -494,11 +492,8 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
       await driftedFilter.click();
 
       await expect(page.getByText(/原文有改动/).first()).toBeVisible();
-      await expect(page.getByText(/kafka\.md/).first()).toBeVisible();
-      await page
-        .getByText(/kafka\.md/)
-        .first()
-        .click();
+      await expect(page.getByText(/kafka/).first()).toBeVisible();
+      await page.getByText(/kafka/).first().click();
 
       const ackBtn = page.getByRole("button", { name: /已核对，更新基线/ });
       await expect(ackBtn).toBeVisible();
@@ -667,7 +662,7 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
       await page.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
       await clickCapsuleCalibrate(page);
       await navigateToView(page, "文档库");
-      await page.getByText("scenario6-reading.md").first().click();
+      await page.getByText("scenario6-reading").first().click();
 
       const preview = page.getByTestId("document-preview");
       const sidePanel = page.getByTestId("side-panel");

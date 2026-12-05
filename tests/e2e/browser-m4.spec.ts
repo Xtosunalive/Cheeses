@@ -264,10 +264,7 @@ test.describe("cheeses 0.2 M4 浏览器级 E2E（⌘K 搜索 / 反向唤醒 / �
 
       // 再验「文档详情 → 概念 → 返回」：恢复文档来路页
       await navigateToView(page, "文档库");
-      await page
-        .getByText(/kafka\.md/)
-        .first()
-        .click();
+      await page.getByText(/kafka/).first().click();
       const preview = page.getByTestId("document-preview");
       await expect(preview).toBeVisible();
       const documentUrl = page.url();

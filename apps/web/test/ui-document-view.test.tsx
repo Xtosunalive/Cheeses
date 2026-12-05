@@ -109,6 +109,8 @@ describe("SPEC document view contracts (SidePanel placement, 8-color disambiguat
     // Pending 死信队列 gets colorIndex 0, certified Apache Kafka + alias Kafka BOTH get colorIndex 1
     expect(docHtml).toContain('data-concept-key="pending::死信队列" data-color-index="0"');
     expect(docHtml).toContain('data-concept-key="certified::c-kafka" data-color-index="1"');
+    // ADR-078：检查器行圆点 = 确认状态唯一承载（pending 行琥珀点，aria-label 承载文案）
+    expect(docHtml).toContain('aria-label="待确认"');
     const kafkaColorMatches = docHtml.match(
       /data-concept-key="certified::c-kafka" data-color-index="1"/g,
     );
@@ -315,9 +317,10 @@ describe("SPEC document view contracts (SidePanel placement, 8-color disambiguat
     );
     expect(html).toContain(">L2<");
     expect(html).toContain(">L4<");
-    // v1.2 状态灯收敛（ADR-068 ⑧）+ 用户裁决（2026-12-05）：分组头计数与状态灯一并退役，
-    // 待确认行以「去确认 / 忽略」动作自明——侧栏列表零状态文字、零状态灯、零计数重复
-    expect(html).not.toContain('aria-label="已确认"');
+    // v1.2 状态灯收敛（ADR-068 ⑧）→ ADR-078 圆点语义全站收敛（用户裁决）：检查器行圆点
+    // = 确认状态唯一承载（本夹具全部 certified → 柔和绿点；待确认断言见 8 色分色用例）；
+    // 状态文字徽标与计数重复仍禁止
+    expect(html).toContain('aria-label="已确认"');
     expect(html).not.toContain('data-testid="concept-card-status"');
   });
 });

@@ -122,16 +122,12 @@ export function DocumentMentionedConceptsPanel({
       <div
         key={entityKey}
         className="rounded-[8px] px-2.5 py-2 transition-all"
-        style={{
-          background: token.colorBgContainer,
-          border: `1px solid ${token.colorBorderSecondary}`,
-          ...(isExpanded
-            ? {
-                borderColor: palette.dot,
-                boxShadow: `0 0 0 1px ${palette.border}`,
-              }
-            : {}),
-        }}
+        style={
+          // ADR-078 行内去卡：默认态零边框零底色，展开态保留调色环（与正文 8 色高亮同源映射）
+          isExpanded
+            ? { border: `1px solid ${palette.dot}`, boxShadow: `0 0 0 1px ${palette.border}` }
+            : undefined
+        }
         data-testid="mentioned-concept-row"
         data-concept-name={item.name}
         data-concept-kind={item.kind}
@@ -148,10 +144,17 @@ export function DocumentMentionedConceptsPanel({
           data-testid="btn-toggle-mentioned-concept"
         >
           <span className="flex min-w-0 items-center gap-2">
+            {/* ADR-078 圆点全站唯一语义 = 确认状态（已确认柔和绿 / 待确认琥珀），8px 对齐 §三.8；
+            正文高亮的 8 色映射仍由 data-color-index 与展开态调色环承载 */}
             <span
-              className="h-2.5 w-2.5 shrink-0 rounded-full"
-              style={{ backgroundColor: palette.dot }}
-              aria-hidden="true"
+              role="img"
+              title={item.kind === "certified" ? "已确认" : "待确认"}
+              aria-label={item.kind === "certified" ? "已确认" : "待确认"}
+              className="h-2 w-2 shrink-0 rounded-full"
+              style={{
+                backgroundColor:
+                  item.kind === "certified" ? token.colorSuccess : token.colorWarning,
+              }}
             />
             <span className="truncate font-medium" style={{ color: token.colorText }}>
               {item.name}
@@ -300,16 +303,9 @@ export function DocumentMentionedConceptsPanel({
       >
         <div data-testid="document-mentioned-concepts" className="space-y-3">
           {enrichedMentions.length === 0 ? (
-            <div
-              className="rounded-[6px] px-2.5 py-2"
-              style={{
-                background: token.colorBgContainer,
-                border: `1px solid ${token.colorBorderSecondary}`,
-                color: token.colorTextTertiary,
-              }}
-            >
+            <p className="m-0" style={{ color: token.colorTextTertiary }}>
               本文暂未发现关联或待确认概念
-            </div>
+            </p>
           ) : (
             <>
               {pendingMentions.length > 0 ? (

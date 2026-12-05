@@ -1,3 +1,4 @@
+import { displayFileName } from "@/lib/file-name";
 import type { DocumentTreeNode } from "@cheeses/shared";
 import { Button, Dropdown, Tag, Tooltip, Typography, theme } from "antd";
 import { ChevronDown, ChevronRight, Ellipsis } from "lucide-react";
@@ -220,10 +221,10 @@ export function DocumentTreeRows({
             <span className="w-4 shrink-0" aria-hidden="true" />
             <Typography.Text
               className="min-w-0 flex-1"
-              ellipsis={{ tooltip: node.name }}
+              ellipsis={{ tooltip: displayFileName(node.name) }}
               style={{ color: "inherit", fontWeight: isSelected ? 500 : undefined }}
             >
-              {node.name}
+              {displayFileName(node.name)}
             </Typography.Text>
             {node.pii_tagged ? (
               <Tooltip
