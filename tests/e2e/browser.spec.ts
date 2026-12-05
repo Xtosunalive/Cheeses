@@ -403,17 +403,19 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
       await expect(page.locator('[data-mode="read"]').first()).toBeVisible();
       await expect(page.locator('[data-mode="edit"]')).toHaveCount(0);
 
-      // Also verify Concepts Overview merged metric strip (C-05: full terms + values, one layer)
-      // and full-page pending rejection of "测试噪音词"
+      // v1.2（ADR-068）分组视图：概念库为组卡 + 概念小卡，四格指标条随旧完整卡整链退役；
+      // 状态表达收敛为纯色状态灯（title/aria-label 承载文案，状态文字仅概念详情页保留）。
+      // Also verify full-page pending rejection of "测试噪音词"（待确认页签 = 紧凑行列表）
       await navigateToView(page, "概念库");
-      const metricStrip = page
-        .locator('[data-testid="concept-card"]')
-        .first()
-        .getByTestId("concept-card-metrics");
-      await expect(metricStrip.getByText("核心要点")).toBeVisible();
-      await expect(metricStrip.getByText("自由属性")).toBeVisible();
-      await expect(metricStrip.getByText("关联关系")).toBeVisible();
-      await expect(metricStrip.getByText("来源出处")).toBeVisible();
+      const conceptGrid = page.getByTestId("concept-group-grid");
+      await expect(conceptGrid).toBeVisible();
+      const miniCards = conceptGrid.getByTestId("concept-card");
+      await expect(miniCards.first()).toBeVisible();
+      await expect(page.getByTestId("concept-card-metrics")).toHaveCount(0);
+      await expect(miniCards.first().getByTestId("concept-card-status-dot")).toHaveAttribute(
+        "aria-label",
+        "已确认",
+      );
       const pendingTab = page
         .getByRole("tab", { name: /待确认/ })
         .or(page.getByRole("button", { name: /待确认/ }))

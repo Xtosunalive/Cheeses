@@ -5,6 +5,7 @@ import {
   API_PATHS,
   ConceptDetailResponseSchema,
   ConceptWriteResponseSchema,
+  DEFAULT_DOMAIN_ID,
   DocumentDetailResponseSchema,
   DocumentsTreeResponseSchema,
   ListConceptsResponseSchema,
@@ -33,7 +34,7 @@ function writeVaultFile(vaultDir: string, relPath: string, content: string): voi
  */
 export async function runM6HomonymGroupingSmokeSuite(runCase: CaseRunner): Promise<void> {
   await runCase(
-    "M6 段 13①: 剧本 9 API —— 同文 L5/L20 同名短 ID 共存、双链防重复 pending、4 维分组与出处按文档聚合",
+    "M6 段 13①: 剧本 9 API —— 同文 L5/L20 同名短 ID 共存、双链防重复 pending、3 分组视角投影（groups 必有 + jump）与出处按文档聚合",
     async () => {
       const vault = createIsolatedVault();
       let server: IsolatedServerHandle | undefined;
@@ -157,7 +158,7 @@ export async function runM6HomonymGroupingSmokeSuite(runCase: CaseRunner): Promi
         assert.ok(searchRes.concepts.some((c) => c.snippet.includes("词元")));
         assert.ok(searchRes.concepts.some((c) => c.snippet.includes("令牌")));
 
-        // 7) 概念库 4 维分组（平铺 / 知识域 / 目录 / 文件）
+        // 7) 概念库分组投影（v1.2 弃平铺收 3 分组视角，groups 必有 + jump 服务端解析）
         const dirList = await api.expectSuccess(
           "GET",
           `${API_PATHS.CONCEPTS}?group_by=dir`,
@@ -165,25 +166,55 @@ export async function runM6HomonymGroupingSmokeSuite(runCase: CaseRunner): Promi
         );
         assert.equal(dirList.counts.all, 3);
         assert.deepEqual(
-          dirList.groups?.map((g) => g.label),
+          dirList.groups.map((g) => g.label),
           ["根目录", "notes/", "独立概念（无来源文档）"],
         );
+        // jump 存在性（契约 06 §5.5.3）：根目录组产空串前缀、notes/ 产目录前缀、特殊组不产
+        const rootDirGroup = dirList.groups.find((g) => g.label === "根目录");
+        const notesDirGroup = dirList.groups.find((g) => g.label === "notes/");
+        const standaloneDirGroup = dirList.groups.find((g) => g.label === "独立概念（无来源文档）");
+        assert.deepEqual(rootDirGroup?.jump, { kind: "dir", dir_prefix: "" });
+        assert.deepEqual(notesDirGroup?.jump, { kind: "dir", dir_prefix: "notes" });
+        assert.equal(standaloneDirGroup?.jump, undefined);
+
         const fileList = await api.expectSuccess(
           "GET",
           `${API_PATHS.CONCEPTS}?group_by=file`,
           ListConceptsResponseSchema,
         );
         assert.deepEqual(
-          fileList.groups?.map((g) => g.label),
+          fileList.groups.map((g) => g.label),
           ["notes/token-study.md", "root-summary.md", "独立概念（无来源文档）"],
         );
+        // 文件组按组键路径反查活文档产 doc_id；特殊组不产
+        const tokenFileGroup = fileList.groups.find((g) => g.label === "notes/token-study.md");
+        const rootFileGroup = fileList.groups.find((g) => g.label === "root-summary.md");
+        const standaloneFileGroup = fileList.groups.find(
+          (g) => g.label === "独立概念（无来源文档）",
+        );
+        assert.equal(tokenFileGroup?.jump?.kind, "file");
+        assert.equal(
+          tokenFileGroup?.jump?.kind === "file" ? tokenFileGroup.jump.doc_id : "",
+          tokenDoc.id,
+        );
+        assert.equal(
+          rootFileGroup?.jump?.kind === "file" ? rootFileGroup.jump.doc_id : "",
+          rootDoc.id,
+        );
+        assert.equal(standaloneFileGroup?.jump, undefined);
+
         const domainList = await api.expectSuccess(
           "GET",
           `${API_PATHS.CONCEPTS}?group_by=domain`,
           ListConceptsResponseSchema,
         );
-        assert.equal(domainList.groups?.[0]?.label, "默认知识域");
-        assert.equal(domainList.groups?.[0]?.count, 3);
+        assert.equal(domainList.groups[0]?.label, "默认知识域");
+        assert.equal(domainList.groups[0]?.count, 3);
+        // 域组（非特殊组）产 domain_id；特殊组（待确认候选）在本夹具无 pending 不出现
+        assert.deepEqual(domainList.groups[0]?.jump, {
+          kind: "domain",
+          domain_id: DEFAULT_DOMAIN_ID,
+        });
 
         // 8) 概念详情出处按文档聚合 + 行号升序
         await api.expectSuccess(

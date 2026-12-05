@@ -33,7 +33,8 @@ import {
  * - 设置 AI 面板 settings-menu-ai-discovery → settings-ai-discovery-panel（本 spec 走
  *   文档库入口触发发现，设置面板挂点由 AC-R8 既有用例与 API 段覆盖）；
  * - 文档详情 action-ai-discover；概念库 concept-tab-pending / synonym-cluster-groups /
- *   synonym-cluster-card[data-cluster-id][data-target-mode] / btn-merge-cluster；
+ *   synonym-cluster-card[data-cluster-id][data-target-mode] / btn-merge-cluster /
+ *   concept-row（v1.2 待确认页签为紧凑行列表）；
  * - 待确认详情 pending-summary-input / keypoint-input-0 / btn-confirm-concept；
  * - 已确认详情 pending-relations-section / pending-relation-item[data-pending-rel-id] /
  *   btn-confirm-pending-relation / btn-reject-pending-relation（Popconfirm）；
@@ -250,7 +251,7 @@ test.describe("cheeses v1.0 M9 浏览器级 E2E（剧本 11 + 12：AI 发现全�
       ).toBeVisible();
       await expect(
         page
-          .locator('[data-testid="concept-card"]')
+          .locator('[data-testid="concept-row"]')
           .filter({ has: page.getByText("JSON Web Token", { exact: true }) }),
       ).toHaveCount(0);
 
@@ -264,7 +265,7 @@ test.describe("cheeses v1.0 M9 浏览器级 E2E（剧本 11 + 12：AI 发现全�
       );
       expect(pendingList.clusters ?? [], "采纳后归并组必须被消费清空").toHaveLength(0);
       await page
-        .locator('[data-testid="concept-card"]')
+        .locator('[data-testid="concept-row"]')
         .filter({ has: page.getByText("JWT", { exact: true }) })
         .first()
         .click();
@@ -288,7 +289,7 @@ test.describe("cheeses v1.0 M9 浏览器级 E2E（剧本 11 + 12：AI 发现全�
       await navigateToView(page, "概念库");
       await page.getByTestId("concept-tab-pending").click();
       await page
-        .locator('[data-testid="concept-card"]')
+        .locator('[data-testid="concept-row"]')
         .filter({ has: page.getByText("签名密钥", { exact: true }) })
         .first()
         .click();

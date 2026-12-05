@@ -8,7 +8,7 @@ import {
   startIsolatedFullStack,
   test,
 } from "./browser-helpers.js";
-import { getDocumentsTreeViaApi } from "./fixtures.js";
+import { createConceptViaApi, getDocumentsTreeViaApi } from "./fixtures.js";
 
 function writeNote(vaultDir: string, relPath: string, content: string): void {
   const abs = path.join(vaultDir, relPath);
@@ -64,8 +64,8 @@ async function toggleUntilDark(page: Page): Promise<void> {
     .toBe(true);
 }
 
-test.describe("cheeses 0.2 M6 浏览器级 E2E（剧本 9：按行号消歧同名概念 / 多候选浮条 / 概念库 4 维分组 / 出处按文档聚合直跳行号）", () => {
-  test("11. 剧本 9①+② 完整闭环：L5/L20 同名 token 软提醒落盘独立分色、L30 划词多候选浮条关联、⌘K 与下拉消歧、4 维分组与出处聚合直跳行号", async ({
+test.describe("cheeses v1.2 M6 浏览器级 E2E（剧本 9 / 剧本 14：按行号消歧同名概念 / 多候选浮条 / 概念库 3 分组视角 / 出处按文档聚合直跳行号）", () => {
+  test("11. 剧本 9①+② 完整闭环：L5/L20 同名 token 软提醒落盘独立分色、L30 划词多候选浮条关联、⌘K 与下拉消歧、3 分组视角与出处聚合直跳行号", async ({
     page,
   }) => {
     const stack: IsolatedFullStackHandle = await startIsolatedFullStack({
@@ -215,51 +215,195 @@ test.describe("cheeses 0.2 M6 浏览器级 E2E（剧本 9：按行号消歧同�
       await page.keyboard.press("Escape");
       await expect(searchModal).toHaveCount(0);
 
-      // 6) 概念库新建一个无来源独立概念，验证 4 维分组切换（平铺 / 知识域 / 目录 / 文件）
+      // 6) 概念库分组视图（剧本 14，v1.2 弃平铺收 3 分组视角）：胶囊控制舱 + 组卡网格 + 就地展开 + 弹窗 + 组卡头 jump
       await navigateToView(page, "概念库");
       await page.getByTestId("btn-create-concept").click();
       await page.getByTestId("create-concept-name-input").fill("独立架构术语");
       await page.getByTestId("create-concept-summary-input").fill("无原始文档来源的手建术语");
       await page.getByTestId("create-keypoint-input-0").fill("用于验证独立概念分组无漏项");
+      // 建概念时带上「架构」标签，供 6.3 胶囊标签筛选使用
+      await page.getByTestId("create-tag-input").fill("架构");
+      await page.getByTestId("btn-add-create-tag").click();
       await page.getByTestId("btn-submit-create-concept").click();
       await expect(page.getByTestId("certified-concept-detail")).toBeVisible();
+
+      // 服务端播种 22 个已确认概念（缺省落默认知识域），使默认域组达 25 个 → 弹窗翻页可控
+      for (let i = 1; i <= 22; i++) {
+        await createConceptViaApi(stack.apiBaseUrl, {
+          name: `分组填充概念${String(i).padStart(2, "0")}`,
+          summary: `分组视角批量填充简介 ${i}。`,
+          key_points: ["验证组卡计数药丸与弹窗分页"],
+        });
+      }
       await navigateToView(page, "概念库");
 
-      const segmented = page.getByTestId("concept-group-segmented");
-      await expect(segmented).toBeVisible();
+      // —— 6.1 默认知识域视角（group_by=domain 默认态、URL 省略参数）：组卡 = 组名 + 计数药丸 + ≤3 小卡
+      const grid = page.getByTestId("concept-group-grid");
+      await expect(grid).toBeVisible();
+      await expect(grid).toHaveAttribute("data-group-by", "domain");
+      await expect(grid.getByTestId("concept-group-card")).toHaveCount(1);
+      const domainCard = grid
+        .locator('[data-testid="concept-group-card"]')
+        .filter({ hasText: "默认知识域" });
+      await expect(domainCard.getByTestId("concept-group-count")).toHaveText("25");
+      await expect(domainCard.getByTestId("concept-card")).toHaveCount(3);
+      // 组内总量唯一由计数药丸承担：无「更多 N 个…」；旧分段控制器与旧卡指标条整链退役
+      await expect(grid.getByText(/更多 \d+ 个/)).toHaveCount(0);
+      await expect(page.getByTestId("concept-group-segmented")).toHaveCount(0);
+      await expect(page.getByTestId("concept-card-metrics")).toHaveCount(0);
+      // 默认知识域为注册域（非特殊组），服务端投影出 jump
+      await expect(domainCard.getByTestId("concept-group-jump")).toBeVisible();
 
-      // 按知识域分组
-      await segmented.getByText("知识域").click();
-      await expect(page.getByTestId("concept-groups-collapse")).toHaveAttribute(
-        "data-group-by",
-        "domain",
-      );
-      await expect(page.getByTestId("concept-group-header")).toContainText("默认知识域");
+      // —— 6.2 胶囊搜索（q 入 URL）：命中简介含「令牌」的唯一概念，空组结构性剔除
+      const searchInput = page.getByTestId("concept-search-input");
+      await searchInput.fill("令牌");
+      await expect(page).toHaveURL(/[?&]q=/);
+      await expect(grid.getByTestId("concept-group-card")).toHaveCount(1);
+      await expect(domainCard.getByTestId("concept-group-count")).toHaveText("1");
+      const searchedCards = grid.getByTestId("concept-card");
+      await expect(searchedCards).toHaveCount(1);
+      await expect(searchedCards).toHaveAttribute("data-certification", "certified");
+      await searchInput.fill("");
+      await expect(domainCard.getByTestId("concept-group-count")).toHaveText("25");
 
-      // 按目录分组
-      await segmented.getByText("目录").click();
-      await expect(page.getByTestId("concept-groups-collapse")).toHaveAttribute(
-        "data-group-by",
-        "dir",
+      // —— 6.3 胶囊标签筛选（tag 入 URL）：仅剩带「架构」标签的独立架构术语
+      await page.getByTestId("concept-tag-filter").click();
+      await page.locator(".ant-select-item-option", { hasText: "架构" }).first().click();
+      await expect(page).toHaveURL(/[?&]tag=/);
+      await expect(domainCard.getByTestId("concept-group-count")).toHaveText("1");
+      await expect(grid.getByTestId("concept-card")).toHaveAttribute(
+        "data-concept-name",
+        "独立架构术语",
       );
-      await expect(page.getByTestId("concept-groups-collapse")).toContainText("notes/");
-      await expect(page.getByTestId("concept-groups-collapse")).toContainText(
-        "独立概念（无来源文档）",
-      );
+      await page.getByTestId("concept-tag-filter").click();
+      await page.locator(".ant-select-item-option", { hasText: "全部标签" }).first().click();
+      await expect(domainCard.getByTestId("concept-group-count")).toHaveText("25");
 
-      // 按文件分组
-      await segmented.getByText("文件").click();
-      await expect(page.getByTestId("concept-groups-collapse")).toHaveAttribute(
-        "data-group-by",
-        "file",
-      );
-      await expect(page.getByTestId("concept-groups-collapse")).toContainText(tokenNoteRel);
-      await expect(page.getByTestId("concept-groups-collapse")).toContainText(
-        "独立概念（无来源文档）",
-      );
+      // —— 6.4 小卡悬停就地展开（0fr→1fr 原地撑开）+ 键盘聚焦触发展开；无指标条、无状态文字
+      const firstMini = domainCard.getByTestId("concept-card").first();
+      await firstMini.hover();
+      await expect(firstMini).toHaveAttribute("aria-expanded", "true");
+      await expect(firstMini.getByTestId("concept-card-expansion")).not.toBeEmpty();
+      await expect(firstMini.getByTestId("concept-card-metrics")).toHaveCount(0);
+      await expect(firstMini).not.toContainText("已确认");
+      const secondMini = domainCard.getByTestId("concept-card").nth(1);
+      await secondMini.focus();
+      await page.mouse.move(20, 860);
+      await expect(firstMini).toHaveAttribute("aria-expanded", "false");
+      await expect(secondMini).toHaveAttribute("aria-expanded", "true");
+      await page.mouse.move(20, 860);
 
-      // 7) 打开「token（令牌）」概念详情页 → 验证按文档聚合出处（L20、L30 升序）并点击 L20 直跳行号 + 返回原概念
-      await page.getByTestId("concept-card").filter({ hasText: "令牌" }).first().click();
+      // —— 6.5 切「按目录」视角（胶囊 Dropdown）：目录组产 jump，特殊组沉底且无 jump
+      await page.getByTestId("concept-group-switcher").click();
+      await page.getByRole("menuitem", { name: "按目录" }).click();
+      await expect(grid).toHaveAttribute("data-group-by", "dir");
+      const dirCards = grid.getByTestId("concept-group-card");
+      await expect(dirCards).toHaveCount(2);
+      await expect(dirCards.nth(0)).toContainText("notes/");
+      await expect(dirCards.nth(0).getByTestId("concept-group-count")).toHaveText("2");
+      await expect(dirCards.nth(0).getByTestId("concept-group-jump")).toBeVisible();
+      // 特殊组「独立概念（无来源文档）」沉底（22 批量 + 独立架构术语），服务端不产 jump → 无按钮
+      await expect(dirCards.nth(1)).toContainText("独立概念（无来源文档）");
+      await expect(dirCards.nth(1).getByTestId("concept-group-count")).toHaveText("23");
+      await expect(dirCards.nth(1).getByTestId("concept-group-jump")).toHaveCount(0);
+
+      // —— 6.6 切「按文件」视角：文件组 jump 直达 #/documents/<doc_id>
+      await page.getByTestId("concept-group-switcher").click();
+      await page.getByRole("menuitem", { name: "按文件" }).click();
+      await expect(grid).toHaveAttribute("data-group-by", "file");
+      const fileCards = grid.getByTestId("concept-group-card");
+      await expect(fileCards).toHaveCount(2);
+      await expect(fileCards.nth(0)).toContainText(tokenNoteRel);
+      await expect(fileCards.nth(0).getByTestId("concept-group-count")).toHaveText("2");
+      await fileCards.nth(0).getByTestId("concept-group-jump").click();
+      await expect(page).toHaveURL(/#\/documents\/[0-9a-f-]{36}$/);
+      await expect(page.getByTestId("document-detail-view")).toBeVisible();
+
+      // —— 6.7 目录组 jump 直达文档库目录深链 #/documents?dir=notes（目录树选中且树上溯）
+      await navigateToView(page, "概念库");
+      await page.getByTestId("concept-group-switcher").click();
+      await page.getByRole("menuitem", { name: "按目录" }).click();
+      await expect(grid).toHaveAttribute("data-group-by", "dir");
+      await grid.getByTestId("concept-group-card").nth(0).getByTestId("concept-group-jump").click();
+      await expect(page).toHaveURL(/#\/documents\?dir=notes$/);
+      await expect(page.getByTestId("documents-view")).toBeVisible();
+      await expect(
+        page.locator('[data-testid="doc-tree-dir"][data-selected="true"]'),
+      ).toHaveAttribute("data-dir-path", "notes");
+
+      // —— 6.8 知识域组 jump 直达知识域详情 #/settings/zones/<domain_id>
+      await navigateToView(page, "概念库");
+      await grid.getByTestId("concept-group-card").nth(0).getByTestId("concept-group-jump").click();
+      await expect(page).toHaveURL(/#\/settings\/zones\/[0-9a-f-]{36}$/);
+      await expect(page.getByTestId("zone-detail-page")).toBeVisible();
+      await navigateToView(page, "概念库");
+
+      // —— 6.9 近全屏浏览弹窗：默认知识域组 25 个概念 → 底部「第 x / y 页」翻页（页大小 = 列 × 行）
+      await domainCard.getByText("默认知识域").click();
+      // antd v6 把 data-testid 透传到零尺寸 .ant-modal-root（mask/wrap 均 fixed 定位），
+      // 可见性断言须落在有实体尺寸的 .ant-modal 面板上
+      const modal = page.locator('[data-testid="concept-group-modal"] .ant-modal');
+      await expect(modal).toBeVisible();
+      await expect(modal).toContainText("默认知识域");
+      await expect(modal).toContainText("· 25");
+      // 弹窗内不加跳转入口（卡头单入口）；弹窗卡为 ConceptMiniCard modal 变体（与小卡动作一致）
+      await expect(modal.getByTestId("concept-group-jump")).toHaveCount(0);
+      const modalFooter = modal.getByTestId("concept-group-modal-footer");
+      // 页大小 = 列 × 行（1440×900 视口：约 5 列 × 4 行 = 20，25 个概念恰为两页）
+      await expect(modalFooter).toContainText("第 1 / 2 页");
+      await expect(modalFooter.getByRole("button", { name: "上一页" })).toBeDisabled();
+      const modalCards = modal.getByTestId("concept-modal-card");
+      await expect(modalCards).toHaveCount(20);
+      // 弹窗卡与小卡同一就地展开口径（用户裁决 2026-12-05）：悬停展开简介 + 路径
+      await modalCards.first().hover();
+      await expect(modalCards.first()).toHaveAttribute("aria-expanded", "true");
+      await expect(modalCards.first().getByTestId("concept-card-expansion")).not.toBeEmpty();
+      await modalFooter.getByRole("button", { name: "下一页" }).click();
+      await expect(modalFooter).toContainText("第 2 / 2 页");
+      await expect(modalFooter.getByRole("button", { name: "下一页" })).toBeDisabled();
+      await expect(modalFooter.getByRole("button", { name: "上一页" })).toBeEnabled();
+      await expect(modalCards).toHaveCount(5);
+      // 组内按名称排序，两张 token 卡可能落在任一页：不在本页则翻回第 1 页查找
+      const tokenModalCard = modalCards.filter({ hasText: "请求头中用于身份校验" });
+      if ((await tokenModalCard.count()) === 0) {
+        await modalFooter.getByRole("button", { name: "上一页" }).click();
+        await expect(modalFooter).toContainText("第 1 / 2 页");
+        await expect(modalCards).toHaveCount(20);
+      }
+      await tokenModalCard.click();
+      await expect(page.getByTestId("certified-concept-detail")).toBeVisible();
+
+      // —— 7a) 返回态恢复（AC-R12-05）：从详情返回概念库，内存按原组原页重开弹窗（弹窗态不入 URL；
+      // 注意须在旁路文档详情之前验证——文档详情同样会改写「返回上一页」的来源记忆）
+      await page.getByTestId("btn-back-to-origin").click();
+      await expect(page).toHaveURL(/#\/concepts$/);
+      await expect(modal).toBeVisible();
+      await expect(modal).toContainText("默认知识域");
+      await expect(modalFooter).toContainText(/第 [12] \/ 2 页/);
+      await page.keyboard.press("Escape");
+      await expect(modal).not.toBeVisible();
+
+      // —— 7b) 返回态恢复（筛选入 URL）：dir 视角 + q=令牌 进详情再返回，视角与筛选完整还原
+      await page.getByTestId("concept-group-switcher").click();
+      await page.getByRole("menuitem", { name: "按目录" }).click();
+      await expect(grid).toHaveAttribute("data-group-by", "dir");
+      await searchInput.fill("令牌");
+      await expect(page).toHaveURL(/group_by=dir/);
+      const dirTokenCard = grid.getByTestId("concept-card");
+      await expect(dirTokenCard).toHaveCount(1);
+      await dirTokenCard.click();
+      await expect(page.getByTestId("certified-concept-detail")).toBeVisible();
+      await page.getByTestId("btn-back-to-origin").click();
+      await expect(page).toHaveURL(/group_by=dir/);
+      await expect(page).toHaveURL(/[?&]q=/);
+      // status=all 为默认态序列化省略；status/tag/q 白名单仅存合法值
+      await expect(page).not.toHaveURL(/status=/);
+      await expect(grid).toHaveAttribute("data-group-by", "dir");
+      await expect(searchInput).toHaveValue("令牌");
+      await expect(grid.getByTestId("concept-card")).toHaveCount(1);
+
+      // 7)（剧本 9 语义保留）「token（令牌）」概念详情页：按文档聚合出处（L20、L30 升序）与 L20 直跳行号
+      await dirTokenCard.click();
       await expect(page.getByTestId("certified-concept-detail")).toBeVisible();
       await expect(page.getByTestId("evidence-document-group")).toHaveCount(1);
       await expect(page.getByTestId("evidence-document-group")).toContainText(tokenNoteRel);
@@ -279,7 +423,7 @@ test.describe("cheeses 0.2 M6 浏览器级 E2E（剧本 9：按行号消歧同�
       await expect(backBtn).toBeVisible();
       await expect(backBtn).toContainText("token");
 
-      // 点击一键返回概念详情页
+      // 点击一键返回概念详情页（来源记忆指向文档详情，AC-R5-04 链路照旧）
       await backBtn.click();
       await expect(page.getByTestId("certified-concept-detail")).toBeVisible();
 
