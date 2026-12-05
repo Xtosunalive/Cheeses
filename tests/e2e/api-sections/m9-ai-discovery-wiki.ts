@@ -12,6 +12,7 @@ import {
   type DiscoveryRunResponse,
   DiscoveryRunResponseSchema,
   DomainWriteResponseSchema,
+  GetAccessPolicyResponseSchema,
   GetSettingsResponseSchema,
   GraphResponseSchema,
   ListConceptsResponseSchema,
@@ -19,6 +20,7 @@ import {
   RejectConceptResponseSchema,
   ScanLibraryResponseSchema,
   SecuritySettingsResponseSchema,
+  UpdateAccessPolicyResponseSchema,
   UpdateAiPreferencesResponseSchema,
   WikiDraftDiscardResponseSchema,
   WikiDraftResponseSchema,
@@ -229,13 +231,20 @@ async function withM9StoryVault(
     });
     await patchWatcherViaApi(server.baseUrl, vault, false);
     const api = new ApiClient(server.baseUrl, vault);
+    // v1.3（ADR-073）：域回归纯语义空间（无授权字段）；云端 AI 允许范围唯一经
+    // PATCH access_policy.ai_processing 把 notes/ 目录加入白名单（白名单门生效的前提）
     const domain = await api.expectSuccess("POST", API_PATHS.DOMAINS, DomainWriteResponseSchema, {
       name: "工程笔记",
-      description: "M9 授权域",
+      description: "M9 主题域",
       color: "sky",
-      ai_accessible: true,
       match_tags: ["架构"],
     });
+    await api.expectSuccess(
+      "PATCH",
+      API_PATHS.SETTINGS_ACCESS_POLICY,
+      UpdateAccessPolicyResponseSchema,
+      { ai_processing: { allowed_dir_prefixes: ["notes"] } },
+    );
     await cases({ api, vault, server, mock, engineeringDomainId: domain.domain.id });
   } finally {
     await server?.stop();
@@ -290,7 +299,7 @@ export async function runM9AiDiscoveryWikiSuite(runCase: CaseRunner): Promise<vo
     let jwtConceptId = "";
 
     await runCase(
-      "M9 段 14① 前置: 授权域与 jwt/PII 笔记播种（match_tags 逻辑关联 + 校准入池 + ai_accessible_all=1）",
+      "M9 段 14① 前置: 主题域与 jwt/PII 笔记播种（match_tags 逻辑关联 + 校准入池 + ai_processing 白名单直通）",
       async () => {
         writeTextFile(
           vault.dir,
@@ -781,6 +790,13 @@ export async function runM9AiDiscoveryWikiSuite(runCase: CaseRunner): Promise<vo
     await runCase(
       "M9-API ⑥: Wiki 起草与 CAS 落盘（剧本 12 API 段）—— 磁盘零改动起草、fill/append 建议、409 并发冲突、用户微调共存、放弃草稿",
       async () => {
+        // v1.3（ADR-073）：白名单口径按「概念全部出处证据路径」裁决——授权概念必须携带
+        // 指向已白名单目录（notes/）笔记的真实证据，否则零证据概念恒走 confirm 门
+        const currentTree = await getDocumentsTreeViaApi(server.baseUrl, vault);
+        const jwtACurrent = currentTree.items.find(
+          (d) => d.relative_path === "notes/tech/jwt-a.md",
+        );
+        assert.ok(jwtACurrent, "jwt-a 笔记必须仍在池内（证据锚点）");
         const created = await api.expectSuccess(
           "POST",
           API_PATHS.CONCEPTS,
@@ -790,12 +806,22 @@ export async function runM9AiDiscoveryWikiSuite(runCase: CaseRunner): Promise<vo
             summary: "JWT 的访问令牌续期机制。",
             key_points: ["短效访问令牌 + 刷新令牌"],
             domain_ids: [engineeringDomainId],
+            evidence: [
+              {
+                document_id: jwtADocId,
+                relative_path: "notes/tech/jwt-a.md",
+                content_hash: jwtACurrent.content_hash ?? "",
+                locator: "L8",
+                excerpt: EXCERPT_FULL_NAME,
+              },
+            ],
           },
         );
         const wikiConceptId = created.concept.id;
         const noteAbs = path.join(vault.dir, created.concept.note_path);
 
-        // 对照：默认知识域（未开放云端处理）概念 → 403 Fail-Closed
+        // 对照：默认知识域、零出处证据的概念（证据路径集为空 → 云端白名单外）→
+        // v1.3 confirm 语义：未带 one_time_consent 返 403 AI_CONSENT_REQUIRED
         const unauthorized = await api.expectSuccess(
           "POST",
           API_PATHS.CONCEPTS,
@@ -811,7 +837,46 @@ export async function runM9AiDiscoveryWikiSuite(runCase: CaseRunner): Promise<vo
           API_PATHS.AI_WIKI_DRAFT,
           403,
           { concept_id: unauthorized.concept.id },
-          "AI_SCOPE_FORBIDDEN",
+          "AI_CONSENT_REQUIRED",
+        );
+
+        // v1.3 单次确认通道：one_time_consent=true 仅放行当次并记审计（绝不改写策略）
+        mock.setResponseScript(() => ({
+          status: 200,
+          body: buildChatCompletion(buildWikiDraftOutput()),
+        }));
+        const consented = await api.expectSuccess(
+          "POST",
+          API_PATHS.AI_WIKI_DRAFT,
+          WikiDraftResponseSchema,
+          { concept_id: unauthorized.concept.id, one_time_consent: true },
+        );
+        assert.equal(consented.draft_markdown, WIKI_DRAFT_TEXT, "单次确认后综述起草必须跑通");
+        const consentAudits = await api.expectSuccess(
+          "GET",
+          `${API_PATHS.AUDIT_LOGS}?limit=100&category=llm_call`,
+          AuditLogsResponseSchema,
+        );
+        assert.ok(
+          consentAudits.items.some(
+            (row) => row.operation === "wiki" && row.summary.includes("one_time_consent"),
+          ),
+          "综述起草单次确认必须记入 ai_audit_logs（one_time_consent 摘要）",
+        );
+        const policyAfterConsent = await api.expectSuccess(
+          "GET",
+          API_PATHS.SETTINGS_ACCESS_POLICY,
+          GetAccessPolicyResponseSchema,
+        );
+        assert.deepEqual(
+          policyAfterConsent.access_policy.ai_processing.allowed_dir_prefixes,
+          ["notes"],
+          "one_time_consent 仅当次放行，严禁改写 access_policy.ai_processing",
+        );
+        assert.deepEqual(
+          policyAfterConsent.access_policy.ai_processing.allowed_doc_ids,
+          [],
+          "单次确认综述严禁把对照概念塞进单篇白名单",
         );
 
         mock.setResponseScript(() => ({

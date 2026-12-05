@@ -1,5 +1,6 @@
 import { CheesesError, type DiscoveryRunRequest } from "@cheeses/shared";
 import { isBlacklistedRelPath } from "../../core/ignore-paths.js";
+import { type PolicyEgress, evaluatePolicy } from "../../core/policy.js";
 import type { ReadModelStore, RuntimeDocument } from "../../core/read-model.js";
 import { matchesDomainDirPrefix } from "../ontology/index.js";
 import type { PiiGuard } from "./pii-guard.js";
@@ -107,15 +108,20 @@ export function planDocumentChunks(
 
 /**
  * 范围解析（document/directory/incremental_authorized；拉黑冻结与缺失文档剔除）+
- * 授权硬门（契约 01 R9 / AC-R9-01）：document/directory 显式范围 Fail-Closed
- * （任一未授权 → 403 全单拒绝，0 出网）；incremental_authorized 天然仅处理授权文档
- * （未授权静默跳过，不存在混入拦截面）。
+ * 统一策略裁决（v1.3 ADR-073：全部经 `core/policy.evaluatePolicy`）：
+ * - document / directory（前台单篇/目录）：`ai.interactive` 通道——白名单或本机回环直通；
+ *   范围外非黑名单在未带 `one_time_consent` 时抛 `403 AI_CONSENT_REQUIRED`（0 出网），
+ *   带 `true` 放行当次并回传已确认文档清单（供审计落账）；黑名单硬拦截 403；
+ * - incremental_authorized（后台增量）：`ai.batch_compile` 通道——仅 `ai_batch_allowed=1`
+ *   文档参与，范围外静默剔除（后台任务绝不弹确认，不存在混入拦截面）。
  */
 export function resolveAuthorizedScopeDocuments(
   store: Pick<ReadModelStore, "getOntology" | "getDocumentById" | "listDocuments">,
   input: DiscoveryRunRequest,
-): RuntimeDocument[] {
+  options: { readonly egress: PolicyEgress },
+): { readonly documents: RuntimeDocument[]; readonly consentedDocIds: readonly string[] } {
   const ignorePaths = store.getOntology().ignore_paths;
+  const ignorePrefixes = ignorePaths.map((entry) => entry.path_prefix);
   const isActive = (doc: {
     document: { excluded_by_blacklist: boolean; relative_path: string };
   }): boolean =>
@@ -145,27 +151,65 @@ export function resolveAuthorizedScopeDocuments(
       documents = activeDocs;
     }
   }
+
   if (input.scope === "incremental_authorized") {
-    documents = documents.filter((doc) => doc.ai_accessible_all === 1);
+    // 后台语义编译通道：仅白名单直通（ai_batch_allowed 唯一投影自 core/policy），零确认零弹窗
+    return {
+      documents: documents.filter((doc) => doc.ai_batch_allowed === 1),
+      consentedDocIds: [],
+    };
   }
-  const unauthorized = documents.filter((doc) => doc.ai_accessible_all !== 1);
-  if (unauthorized.length > 0) {
+
+  const accessPolicy = store.getOntology().access_policy ?? {
+    ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },
+    mcp_exposure: { allowed_domain_ids: [] },
+  };
+  const facts = { access_policy: accessPolicy, ignore_path_prefixes: ignorePrefixes };
+  const admitted: RuntimeDocument[] = [];
+  const consentedDocIds: string[] = [];
+  for (const doc of documents) {
+    const decision = evaluatePolicy(
+      { kind: "local_owner" },
+      "ai.interactive",
+      {
+        kind: "document",
+        document_id: doc.document.id,
+        relative_path: doc.document.relative_path,
+      },
+      options.egress,
+      facts,
+    );
+    if (decision.decision === "allow") {
+      admitted.push(doc);
+      continue;
+    }
+    if (decision.decision === "confirm") {
+      if (input.one_time_consent === true) {
+        admitted.push(doc);
+        consentedDocIds.push(doc.document.id);
+        continue;
+      }
+      throw new CheesesError(
+        403,
+        "AI_CONSENT_REQUIRED",
+        "目标文档尚未加入「语义编译 → 允许范围」，需要你确认后才能发送至云端模型分析（本次未发出任何内容）。",
+        {
+          details: [{ field: "one_time_consent", message: doc.document.relative_path }],
+          remediation: decision.remediation,
+        },
+      );
+    }
     throw new CheesesError(
       403,
       "AI_SCOPE_FORBIDDEN",
-      "目标内容所属知识域未开放云端处理，已按授权边界拦截本次发现（未授权文档不会发往云端）。",
+      "目标文档位于已排除目录（黑名单），已按安全边界硬拦截本次发现（不会发往云端）。",
       {
-        details: [
-          {
-            field: "scope",
-            message: `本次范围含 ${unauthorized.length} 篇未授权文档（多域全授权 Fail-Closed）`,
-          },
-        ],
-        remediation: "请先在「设置 → 知识域」对该文档所属逻辑域开启「允许 AI / MCP 访问」。",
+        details: [{ field: "scope", message: doc.document.relative_path }],
+        remediation: decision.remediation,
       },
     );
   }
-  return documents;
+  return { documents: admitted, consentedDocIds };
 }
 
 /** 运行收尾：写 ai_runs 终态（水位合并语义由编排侧决定传入的 doc_hashes）。 */

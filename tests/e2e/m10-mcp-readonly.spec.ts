@@ -136,6 +136,8 @@ test.describe("cheeses v1.0 M10 浏览器级 E2E（剧本 13：设置 → MCP �
         ].join("\n"),
       );
       await scanLibraryViaApi(stack.apiBaseUrl);
+      // v1.3（ADR-073）：域纯语义化（无授权字段）；MCP 开放范围改由设置页
+      // 「开放范围」卡原地 Checkbox 勾选（写 access_policy.mcp_exposure）
       const domain = await fetchIsolatedJson(
         stack,
         API_PATHS.DOMAINS,
@@ -144,9 +146,8 @@ test.describe("cheeses v1.0 M10 浏览器级 E2E（剧本 13：设置 → MCP �
           method: "POST",
           body: {
             name: "工程笔记",
-            description: "M10 授权域",
+            description: "M10 主题域",
             color: "sky",
-            ai_accessible: true,
           },
         },
       );
@@ -187,9 +188,24 @@ test.describe("cheeses v1.0 M10 浏览器级 E2E（剧本 13：设置 → MCP �
         "运行日志",
       ]);
 
-      // ② 进入 MCP 子页：接入概览（开放域 1 / 概念 2 / 恰 7 只读工具 / 脱敏令牌）
+      // ② 进入 MCP 子页：v1.3 开放范围默认 Fail-Closed（0 域 0 概念），原地勾选「工程笔记」
+      // 后经 PATCH access_policy 实时刷新为 1 域 / 2 概念；恰 7 只读工具 / 脱敏令牌
       await page.getByTestId("settings-menu-mcp").click();
       await expect(page.getByTestId("settings-mcp-panel")).toBeVisible();
+      await expect(page.getByTestId("mcp-scope-card")).toBeVisible();
+      await expect(page.getByTestId("mcp-domains-count")).toContainText("0");
+      await expect(page.getByTestId("mcp-concepts-count")).toContainText("0");
+      const domainCheckbox = page.getByTestId(`mcp-domain-checkbox-${domain.domain.id}`);
+      await expect(domainCheckbox).toBeVisible();
+      // AntD v6：data-testid 落在 checkbox 的 <input> 本体上，直接断言/点击即可
+      await expect(domainCheckbox).not.toBeChecked();
+      await Promise.all([
+        page.waitForResponse(
+          (res) =>
+            res.url().includes("/api/settings/access-policy") && res.request().method() === "PATCH",
+        ),
+        domainCheckbox.click(),
+      ]);
       await expect(page.getByTestId("mcp-domains-count")).toContainText("1");
       await expect(page.getByTestId("mcp-concepts-count")).toContainText("2");
       // ADR-066：工具清单默认折叠（forceRender 渲染 DOM），断言存在性而非可见性

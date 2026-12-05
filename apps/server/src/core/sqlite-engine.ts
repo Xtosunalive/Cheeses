@@ -16,9 +16,9 @@ import { SqliteAiProposalEngine } from "./sqlite-ai-proposal-engine.js";
 import { PRUNE_WIKILINK_PENDING_SQL } from "./sqlite-ai-schema.js";
 import { segmentTextForFts } from "./sqlite-fts.js";
 import {
-  existingIndexIsHealthy,
   indexFilePath,
   openInitializedDb,
+  prepareIndexForOpen,
   removeIndexFiles,
 } from "./sqlite-health.js";
 import {
@@ -83,7 +83,7 @@ export class SqliteIndexEngine {
   static open(libraryRealDir: string, onCorruptionDetected?: () => void): SqliteIndexEngine {
     const indexPath = indexFilePath(libraryRealDir);
     fs.mkdirSync(path.dirname(indexPath), { recursive: true });
-    if (fs.existsSync(indexPath) && !existingIndexIsHealthy(indexPath)) {
+    if (fs.existsSync(indexPath) && !prepareIndexForOpen(indexPath)) {
       removeIndexFiles(indexPath);
     }
     return new SqliteIndexEngine(

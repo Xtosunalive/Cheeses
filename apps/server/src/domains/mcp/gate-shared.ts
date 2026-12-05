@@ -65,14 +65,14 @@ export class McpAuditWriter {
   }
 }
 
-/** 读侧门禁唯一谓词（契约 06 §5.4：active + certified + valid + 全域授权）。 */
+/** 读侧门禁唯一谓词（契约 06 §5.4：active + certified + valid + MCP 开放域，v1.3 `mcp_accessible`）。 */
 export function passesReadGate(record: RuntimeConcept): boolean {
   const concept = record.concept;
   return (
     concept.lifecycle === "active" &&
     concept.certification === "certified" &&
     concept.format_status === "valid" &&
-    (record.ai_accessible_all ?? 0) === 1
+    (record.mcp_accessible ?? 0) === 1
   );
 }
 

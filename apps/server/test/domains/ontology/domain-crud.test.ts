@@ -21,7 +21,8 @@ import { SqliteFtsReadModelStore } from "../../../src/core/sqlite-store.js";
  * 生长型逻辑知识域 CRUD 全链镜像单测（ADR-049 / VAL-07 / 契约 07 §2.1）：
  * ontology.yaml 落盘、ontology_version +1、同事务投影重算（enricher 现读最新本体）、
  * 删默认域 409、孤儿概念回挂默认域、linked_concept_ids 全量替换集语义、
- * Fail-Closed 双标文档 ai_accessible_all=0、扫描/重建后 enricher 仍生效。
+ * v1.3 纯语义化（无 ai_accessible 字段）+ core/policy 策略门禁列 ai_batch_allowed、
+ * 扫描/重建后 enricher 仍生效。
  */
 
 function writeVaultFile(vaultDir: string, relPath: string, content: string): void {
@@ -60,6 +61,10 @@ async function createConcept(
 
 const LOCAL_OWNER = { role: "local_owner" as const, actorId: "local-owner" };
 
+function ontologyAccessPolicyText(vaultRealDir: string): string {
+  return fs.readFileSync(path.join(vaultRealDir, "ontology/ontology.yaml"), "utf8");
+}
+
 /** 服务层入参统一走 shared 严格 Schema 解析（与 HTTP 路由层同一解析语义）。 */
 function parseCreateInput(body: unknown): CreateDomainRequest {
   return CreateDomainRequestSchema.parse(body);
@@ -84,7 +89,6 @@ describe("DomainService 域 CRUD 全链（VAL-07 + 同事务投影重算 + ADR-0
         name: "工程笔记",
         description: "架构域",
         color: "sky",
-        ai_accessible: true,
         match_tags: ["架构"],
       }),
       LOCAL_OWNER,
@@ -92,7 +96,9 @@ describe("DomainService 域 CRUD 全链（VAL-07 + 同事务投影重算 + ADR-0
     const parsed = DomainWriteResponseSchema.parse(created);
     expect(parsed.ontology_version).toBe(versionBefore + 1);
     expect(parsed.domain.match_tags).toEqual(["架构"]);
-    expect(parsed.domain.ai_accessible).toBe(true);
+    // v1.3（ADR-073）：Domain 回归纯语义空间，写盘/响应不再产出 ai_accessible 字段
+    expect(parsed.domain.ai_accessible).toBeUndefined();
+    expect(ontologyAccessPolicyText(vault.realDir)).toContain("access_policy");
 
     // SSOT：ontology.yaml 真身落盘
     const ontologyText = fs.readFileSync(
@@ -223,7 +229,6 @@ describe("DomainService 域 CRUD 全链（VAL-07 + 同事务投影重算 + ADR-0
       await services.domains.createDomain(
         parseCreateInput({
           name: "挂载域",
-          ai_accessible: true,
           match_tags: [],
           linked_concept_ids: [],
         }),
@@ -234,7 +239,6 @@ describe("DomainService 域 CRUD 全链（VAL-07 + 同事务投影重算 + ADR-0
       await services.domains.createDomain(
         parseCreateInput({
           name: "第二自定义域",
-          ai_accessible: true,
           match_tags: [],
           linked_concept_ids: [],
         }),
@@ -244,14 +248,14 @@ describe("DomainService 域 CRUD 全链（VAL-07 + 同事务投影重算 + ADR-0
     const c1 = await createConcept(app, { name: "概念甲", tags: [] });
     const c2 = await createConcept(app, { name: "概念乙", tags: [] });
 
-    // 挂入 c1、c2：脱离兜底默认域并进入已授权自定义域，ai_accessible_all 随之置 1
+    // 挂入 c1、c2：脱离兜底默认域并进入自定义域；v1.3 概念出域门禁已由 core/policy 接管
     await services.domains.updateDomain(
       domain.id,
       { linked_concept_ids: [c1.concept.id, c2.concept.id] },
       LOCAL_OWNER,
     );
     expect(services.store.getConceptById(c1.concept.id)?.concept.domain_ids).toEqual([domain.id]);
-    expect(services.store.getConceptById(c1.concept.id)?.ai_accessible_all).toBe(1);
+    expect(services.store.getConceptById(c1.concept.id)?.concept.domain_ids).toEqual([domain.id]);
     expect(services.store.getConceptById(c2.concept.id)?.concept.domain_ids).toEqual([domain.id]);
 
     // 多自定义域并存：c1 再并入 domainB → 同时属于两个自定义域
@@ -293,7 +297,7 @@ describe("DomainService 域 CRUD 全链（VAL-07 + 同事务投影重算 + ADR-0
     closeStore(services.store);
   });
 
-  it("同事务投影重算：match_tags 授权域 + 私有域 Fail-Closed 双标文档 ai_accessible_all=0，扫描后仍生效", async () => {
+  it("同事务投影重算：语义域命中 resolved_domain_ids 与策略门禁列 ai_batch_allowed，扫描后仍生效", async () => {
     const vault = createTempVault("cheeses-domain-projection-");
     writeVaultFile(
       vault.realDir,
@@ -309,11 +313,16 @@ describe("DomainService 域 CRUD 全链（VAL-07 + 同事务投影重算 + ADR-0
     await services.system.initializeOnBoot();
 
     await services.domains.createDomain(
-      parseCreateInput({ name: "工程笔记", ai_accessible: true, match_tags: ["架构"] }),
+      parseCreateInput({ name: "工程笔记", match_tags: ["架构"] }),
       LOCAL_OWNER,
     );
     await services.domains.createDomain(
-      parseCreateInput({ name: "个人空间", ai_accessible: false, match_tags: ["私密"] }),
+      parseCreateInput({ name: "个人空间", match_tags: ["私密"] }),
+      LOCAL_OWNER,
+    );
+    // v1.3：云端编译白名单（ai_processing.allowed_dir_prefixes=["notes"]）——策略与语义域正交
+    await services.accessPolicy.updateAccessPolicy(
+      { ai_processing: { allowed_dir_prefixes: ["notes"] } },
       LOCAL_OWNER,
     );
 
@@ -331,11 +340,12 @@ describe("DomainService 域 CRUD 全链（VAL-07 + 同事务投影重算 + ADR-0
         .domains.filter((d) => d.name === "工程笔记")
         .map((d) => d.id),
     ]);
-    expect(authorized?.ai_accessible_all).toBe(1);
+    expect(authorized?.ai_batch_allowed).toBe(1);
 
     const bothTags = docByPath("notes/both-tags.md");
     expect(bothTags?.resolved_domain_ids?.length).toBe(2);
-    expect(bothTags?.ai_accessible_all).toBe(0); // Fail-Closed 双标
+    // 语义域可双标多域，但云端白名单按目录组织：notes/ 下两篇文档均 ai_batch_allowed=1
+    expect(bothTags?.ai_batch_allowed).toBe(1);
 
     // GET /api/documents/tree 附 resolved_domain_ids（契约 07 §2.2）
     const tree = (await jsonRequest(app, "GET", `${API_PATHS.DOCUMENTS_TREE}`)).json as {
@@ -349,13 +359,13 @@ describe("DomainService 域 CRUD 全链（VAL-07 + 同事务投影重算 + ADR-0
     const afterDirectRebuild = docByPath("notes/authorized.md");
     expect(afterDirectRebuild?.source_tags).toEqual(["架构"]);
     expect(afterDirectRebuild?.resolved_domain_ids).toEqual(authorized?.resolved_domain_ids);
-    expect(afterDirectRebuild?.ai_accessible_all).toBe(1);
+    expect(afterDirectRebuild?.ai_batch_allowed).toBe(1);
 
     await services.system.runSyncedRebuild();
     const afterRebuild = docByPath("notes/authorized.md");
     expect(afterRebuild?.source_tags).toEqual(["架构"]);
     expect(afterRebuild?.resolved_domain_ids).toEqual(authorized?.resolved_domain_ids);
-    expect(afterRebuild?.ai_accessible_all).toBe(1);
+    expect(afterRebuild?.ai_batch_allowed).toBe(1);
     closeStore(services.store);
   });
 

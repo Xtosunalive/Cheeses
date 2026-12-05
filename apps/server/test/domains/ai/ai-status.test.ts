@@ -80,16 +80,20 @@ describe("AiService.getStatus（M8 诚实态）", () => {
         store,
       });
       await services.system.initializeOnBoot();
-      // 未授权域前待扫描与已授权笔记数均为 0
+      // 允许范围未配置前（Fail-Closed 全空）待扫描与已授权笔记数均为 0
       expect(ai.getStatus().pending_delta_docs_count).toBe(0);
       expect(ai.getStatus().authorized_docs_count).toBe(0);
 
       await services.domains.createDomain(
         CreateDomainRequestSchema.parse({
           name: "工程域",
-          ai_accessible: true,
           match_tags: ["架构"],
         }),
+        { role: "local_owner", actorId: "local-owner" },
+      );
+      // v1.3（ADR-073）：授权面改由 access_policy.ai_processing 声明（语义域与策略正交）
+      await services.accessPolicy.updateAccessPolicy(
+        { ai_processing: { allowed_dir_prefixes: ["notes"] } },
         { role: "local_owner", actorId: "local-owner" },
       );
       await services.documents.runSyncedScan("manual_calibrate");

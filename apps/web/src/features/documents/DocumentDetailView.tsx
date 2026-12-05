@@ -1,28 +1,22 @@
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import { SidePanel } from "@/components/shell/SidePanel";
 import { SinglePageView } from "@/components/shell/SinglePageView";
-import { ApiClientError, apiClient } from "@/lib/api-client";
+import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Tag, Tooltip, Typography, theme } from "antd";
+import { DEFAULT_DOMAIN_ID, type Domain } from "@cheeses/shared";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { theme } from "antd";
 import { useEffect, useMemo, useState } from "react";
-import {
-  DocumentConceptDrawerHost,
-  type DocumentConceptDrawerTarget,
-} from "./DocumentConceptDrawerHost";
+import { AiConsentModal } from "./AiConsentModal";
+import type { DocumentConceptDrawerTarget } from "./DocumentConceptDrawerHost";
+import { DocumentConceptDrawers } from "./DocumentConceptDrawers";
 import { DocumentDetailHeaderBar } from "./DocumentDetailHeaderBar";
 import { DocumentDetailLoadError, DocumentDetailLoading } from "./DocumentDetailStates";
+import { DocumentDomainsSection } from "./DocumentDomainsSection";
 import { DocumentMentionedConceptsPanel } from "./DocumentMentionedConceptsPanel";
-import type { ExistingConceptOption } from "./SelectionToolbar";
 import { type PlainTextConceptTarget, WikilinkMarkdownPreview } from "./WikilinkMarkdownPreview";
-import {
-  computeDocCertifiedEntityById,
-  computeEnrichedMentions,
-  computeLineBindingMap,
-  computePlainTextConcepts,
-  computeTargetConceptMap,
-} from "./document-mentions";
 import { useDocumentDetailActions } from "./useDocumentDetailActions";
+import { useDocumentMentionModel } from "./useDocumentMentionModel";
 import { useInitialConceptJump } from "./useInitialConceptJump";
 import { useLinkExistingConcept } from "./useLinkExistingConcept";
 
@@ -38,6 +32,8 @@ export interface DocumentDetailViewProps {
   onOpenInGraph: (conceptId: string) => void;
   onBackToOverview: () => void;
   onTitleResolved?: (relativePath: string) => void;
+  /** 「所属知识域」行点击域名直达 `#/settings/zones/:id`（契约 07 §三.9）。 */
+  onOpenZone?: (zoneId: string) => void;
 }
 
 export function DocumentDetailView({
@@ -52,17 +48,27 @@ export function DocumentDetailView({
   onOpenInGraph,
   onBackToOverview,
   onTitleResolved,
+  onOpenZone,
 }: DocumentDetailViewProps) {
   const queryClient = useQueryClient();
   const { token } = theme.useToken();
-  const { actionError, setActionError, acknowledgeMutation, discoverMutation, rejectMutation } =
-    useDocumentDetailActions(documentId, (rejectedPendingKey) => {
-      const rejectedKey = `pending::${rejectedPendingKey}`;
-      setActiveEntityKey((prev) => (prev === rejectedKey ? null : prev));
-      setDrawerTarget((prev) =>
-        prev?.kind === "pending" && prev.pendingKey === rejectedPendingKey ? null : prev,
-      );
-    });
+  const {
+    actionError,
+    setActionError,
+    acknowledgeMutation,
+    discoverMutation,
+    allowScopeMutation,
+    rejectMutation,
+    domainLinkMutation,
+    consentRequired,
+    dismissConsentRequired,
+  } = useDocumentDetailActions(documentId, (rejectedPendingKey) => {
+    const rejectedKey = `pending::${rejectedPendingKey}`;
+    setActiveEntityKey((prev) => (prev === rejectedKey ? null : prev));
+    setDrawerTarget((prev) =>
+      prev?.kind === "pending" && prev.pendingKey === rejectedPendingKey ? null : prev,
+    );
+  });
   const [activeEntityKey, setActiveEntityKey] = useState<string | null>(null);
   const [activeLineIndex, setActiveLineIndex] = useState(0);
   const [jumpLine, setJumpLine] = useState<number | null>(initialLine ?? null);
@@ -78,65 +84,29 @@ export function DocumentDetailView({
     queryFn: () => apiClient.listConcepts({ status: "certified" }),
   });
 
-  const { mutation: linkExistingMutation, linkExistingError } = useLinkExistingConcept(
-    detailQuery.data?.document,
-    (conceptId) => {
-      setActiveEntityKey(`certified::${conceptId}`);
-      setActiveLineIndex(0);
-    },
+  // 「所属知识域」挂载浮层数据源：全部自定义知识域（不含默认域）
+  const domainsQuery = useQuery({
+    queryKey: queryKeys.domains,
+    queryFn: apiClient.listDomains,
+    staleTime: 30_000,
+  });
+  const customDomains = useMemo<Domain[]>(
+    () => (domainsQuery.data?.domains ?? []).filter((domain) => domain.id !== DEFAULT_DOMAIN_ID),
+    [domainsQuery.data],
   );
 
-  useEffect(() => {
-    if (detailQuery.data?.document.relative_path) {
-      onTitleResolved?.(detailQuery.data.document.relative_path);
-    }
-  }, [detailQuery.data?.document.relative_path, onTitleResolved]);
-
-  // M9：单篇文档按需 AI 发现（契约 01：绝不随保存自动触发，仅人工点击）。
-  const mentionedConcepts = detailQuery.data?.mentioned_concepts ?? [];
-  const sourceTags = detailQuery.data?.source_tags ?? [];
-  const ambiguousWikilinks = detailQuery.data?.ambiguous_wikilinks ?? [];
-
-  const enrichedMentions = useMemo(
-    () => computeEnrichedMentions(mentionedConcepts),
-    [mentionedConcepts],
-  );
-  const pendingMentions = useMemo(
-    () => enrichedMentions.filter((e) => e.item.kind === "pending"),
-    [enrichedMentions],
-  );
-  const certifiedMentions = useMemo(
-    () => enrichedMentions.filter((e) => e.item.kind === "certified"),
-    [enrichedMentions],
-  );
-  const targetConceptMap = useMemo(
-    () => computeTargetConceptMap(enrichedMentions),
-    [enrichedMentions],
-  );
-  const lineBindingByLine = useMemo(
-    () => computeLineBindingMap(detailQuery.data?.line_bindings, enrichedMentions),
-    [detailQuery.data?.line_bindings, enrichedMentions],
-  );
-  const plainTextConcepts = useMemo<PlainTextConceptTarget[]>(
-    () => computePlainTextConcepts(enrichedMentions),
-    [enrichedMentions],
-  );
-  const docCertifiedEntityById = useMemo(
-    () => computeDocCertifiedEntityById(enrichedMentions),
-    [enrichedMentions],
-  );
-
-  const existingConceptOptions = useMemo<ExistingConceptOption[]>(() => {
-    return (certifiedListQuery.data?.items ?? [])
-      .filter((item) => item.certification === "certified" && item.format_status === "valid")
-      .map((item) => ({
-        id: item.id,
-        name: item.name,
-        aliases: item.aliases,
-        summary: item.summary,
-        colorIndex: docCertifiedEntityById.get(item.id)?.colorIndex,
-      }));
-  }, [certifiedListQuery.data, docCertifiedEntityById]);
+  const {
+    sourceTags,
+    ambiguousWikilinks,
+    enrichedMentions,
+    pendingMentions,
+    certifiedMentions,
+    targetConceptMap,
+    lineBindingByLine,
+    plainTextConcepts,
+    docCertifiedEntityById,
+    existingConceptOptions,
+  } = useDocumentMentionModel(detailQuery.data, certifiedListQuery.data?.items ?? []);
 
   useInitialConceptJump({
     documentId,
@@ -164,6 +134,20 @@ export function DocumentDetailView({
     }
     return jumpLine;
   }, [activeEntry, activeLineIndex, drawerTarget, jumpLine]);
+
+  const { mutation: linkExistingMutation, linkExistingError } = useLinkExistingConcept(
+    detailQuery.data?.document,
+    (conceptId) => {
+      setActiveEntityKey(`certified::${conceptId}`);
+      setActiveLineIndex(0);
+    },
+  );
+
+  useEffect(() => {
+    if (detailQuery.data?.document.relative_path) {
+      onTitleResolved?.(detailQuery.data.document.relative_path);
+    }
+  }, [detailQuery.data?.document.relative_path, onTitleResolved]);
 
   const handleSelectConceptEntity = (entityKey: string, clickedLineNo?: number) => {
     const entry = enrichedMentions.find((e) => e.entityKey === entityKey);
@@ -209,7 +193,21 @@ export function DocumentDetailView({
     );
   }
 
-  const { document: doc, content_markdown } = detailQuery.data;
+  const {
+    document: doc,
+    content_markdown,
+    resolved_domains,
+    ai_policy_decision,
+  } = detailQuery.data;
+  // 根目录文档（无父目录）确认弹窗次按钮降级为「允许本文参与 AI 分析」
+  const parentDir = doc.relative_path.split("/").slice(0, -1).join("/") || null;
+
+  const handleToggleDocumentDomain = (domain: Domain, nextLinked: boolean) => {
+    const nextIds = nextLinked
+      ? [...domain.linked_doc_ids, doc.id]
+      : domain.linked_doc_ids.filter((id) => id !== doc.id);
+    domainLinkMutation.mutate({ domainId: domain.id, linkedDocIds: nextIds });
+  };
 
   return (
     <div className="relative flex h-full w-full min-h-0 flex-1 overflow-hidden">
@@ -222,6 +220,15 @@ export function DocumentDetailView({
               relativePath={doc.relative_path}
               libraryName={libraryName}
               sourceTags={sourceTags}
+              resolvedDomains={resolved_domains}
+              customDomains={customDomains}
+              domainTogglePendingId={
+                domainLinkMutation.isPending
+                  ? (domainLinkMutation.variables?.domainId ?? null)
+                  : null
+              }
+              onOpenZone={(zoneId) => onOpenZone?.(zoneId)}
+              onToggleDocumentDomain={handleToggleDocumentDomain}
               enrichedMentions={enrichedMentions}
               pendingMentions={pendingMentions}
               certifiedMentions={certifiedMentions}
@@ -328,68 +335,30 @@ export function DocumentDetailView({
         </div>
       </SinglePageView>
 
-      <DocumentConceptDrawerHost
+      <AiConsentModal
+        open={consentRequired}
+        dirPrefix={parentDir}
+        confirming={discoverMutation.isPending}
+        allowingScope={allowScopeMutation.isPending}
+        onConsentOnce={() => discoverMutation.mutate({ oneTimeConsent: true })}
+        onAllowScope={() => allowScopeMutation.mutate(parentDir)}
+        onCancel={dismissConsentRequired}
+      />
+
+      <DocumentConceptDrawers
         drawerTarget={drawerTarget}
-        onClose={() => setDrawerTarget(null)}
+        setActiveEntityKey={setActiveEntityKey}
+        setActiveLineIndex={setActiveLineIndex}
+        setDrawerTarget={setDrawerTarget}
         documentId={doc.id}
         documentRelativePath={doc.relative_path}
         documentContentHash={doc.content_hash}
         libraryName={libraryName}
         sourceTags={sourceTags}
         onSelectDocument={(targetDocId) => onSelectDocument?.(targetDocId)}
-        onOpenCertifiedConcept={(conceptId) => {
-          setDrawerTarget(null);
-          onOpenCertifiedConcept(conceptId);
-        }}
-        onOpenPendingConcept={(pendingKey) => {
-          setDrawerTarget(null);
-          onOpenPendingConcept(pendingKey);
-        }}
+        onOpenCertifiedConcept={onOpenCertifiedConcept}
+        onOpenPendingConcept={onOpenPendingConcept}
         onOpenInGraph={onOpenInGraph}
-        onQuickCreated={(conceptId, conceptName, lineNo) => {
-          const nextEntityKey = `certified::${conceptId}`;
-          setActiveEntityKey(nextEntityKey);
-          setActiveLineIndex(0);
-          setDrawerTarget({
-            kind: "certified",
-            entityKey: nextEntityKey,
-            conceptId,
-            name: conceptName,
-            lineNo,
-          });
-        }}
-        onPendingConfirmed={(conceptId, conceptName, lineNo) => {
-          const nextEntityKey = `certified::${conceptId}`;
-          setActiveEntityKey(nextEntityKey);
-          setDrawerTarget((prev) =>
-            prev && prev.kind !== "create"
-              ? {
-                  kind: "certified",
-                  entityKey: nextEntityKey,
-                  conceptId,
-                  name: prev.name || conceptName,
-                  lineNo: prev.lineNo ?? lineNo,
-                }
-              : null,
-          );
-        }}
-        onDrawerNameResolved={(resolvedName) => {
-          setDrawerTarget((prev) =>
-            prev && prev.kind === "certified" && prev.name !== resolvedName
-              ? { ...prev, name: resolvedName }
-              : prev,
-          );
-        }}
-        onSwitchDrawerConcept={(peerConceptId) => {
-          const peerKey = `certified::${peerConceptId}`;
-          setDrawerTarget({
-            kind: "certified",
-            entityKey: peerKey,
-            conceptId: peerConceptId,
-            name: "概念详情",
-            lineNo: null,
-          });
-        }}
       />
     </div>
   );

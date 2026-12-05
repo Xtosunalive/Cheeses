@@ -27,11 +27,12 @@ import {
 } from "./gate-shared.js";
 
 /**
- * MCP 读侧单点安全门禁（契约 06 §5.4 数据门铁律 / R10 / AC-R10-03 / EC-15）：
+ * MCP 读侧单点安全门禁（契约 06 §5.4 数据门铁律 / R10 / AC-R10-03 / EC-15 / v1.3 ADR-073）：
  * - 全部 MCP 工具查询共用唯一谓词 `lifecycle=active AND certification=certified AND
- *   format_status=valid AND ai_accessible_all=1`，先过滤再计数（`search_concepts` 的
+ *   format_status=valid AND mcp_accessible=1`（门禁列唯一由 core/policy 按
+ *   `access_policy.mcp_exposure` 投影），先过滤再计数（`search_concepts` 的
  *   `total` 严格等于过滤后授权数，LIMIT/OFFSET 在过滤后应用）；
- * - 按 ID 查询未授权域 / `pending` / `invalid` / 真不存在时一律返回同一
+ * - 按 ID 查询未开放域 / `pending` / `invalid` / 真不存在时一律返回同一
  *   `NOT_FOUND` 形态（越权与不存在完全不可区分，防存在性探测）；
  * - `get_concept_relations` 仅返回两端点均过谓词的边（对端未授权整条隐藏，防借边探测）；
  * - `get_source_excerpt` 仅按概念真实内嵌 `evidence[]` 定位，`fs.realpathSync` 沙箱
@@ -85,10 +86,10 @@ export class McpReadGate {
     return record;
   }
 
-  /** 开放知识域计数（`ontology.yaml#domains[]` 中 ai_accessible=true 的域）。 */
+  /** 开放知识域计数（v1.3：`access_policy.mcp_exposure.allowed_domain_ids` 生效清单）。 */
   countAuthorizedDomains(): number {
     this.beforeRead?.();
-    return this.store.getOntology().domains.filter((domain) => domain.ai_accessible).length;
+    return this.store.getAccessPolicyState().access_policy.mcp_exposure.allowed_domain_ids.length;
   }
 
   countAuthorizedConcepts(): number {
@@ -329,13 +330,14 @@ export class McpReadGate {
     if (!registered || registered.document.id !== documentId) {
       return { ok: false, reason: "证据相对路径与登记文档不一致（沙箱拒绝）" };
     }
+    // v1.3（ADR-073）：MCP 暴露门禁收口在概念级 `mcp_accessible` 谓词（与 get_concept_evidence
+    // 同口径）；来源文档侧仍强制黑名单零可见（ignore_paths 对 MCP 完全不可见）。
     const ignorePaths = this.store.getOntology().ignore_paths;
     if (
-      registered.ai_accessible_all !== 1 ||
       registered.document.excluded_by_blacklist ||
       isBlacklistedRelPath(registered.document.relative_path, ignorePaths)
     ) {
-      return { ok: false, reason: "证据来源文档未授权或已拉黑（数据门拒绝）" };
+      return { ok: false, reason: "证据来源文档位于已排除目录（数据门拒绝）" };
     }
     return { ok: true, absolutePath: realFile };
   }

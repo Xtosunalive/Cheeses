@@ -16,7 +16,7 @@ import { McpReadGate } from "../../../src/domains/mcp/read-gate.js";
 
 /**
  * MCP 读侧门禁镜像单测（契约 06 §5.4 / R10 / AC-R10-02~04 / EC-15）：
- * 唯一谓词先滤再计数、NOT_FOUND 四态同形、借边隐藏、drifted 警示、realpath 沙箱、
+ * v1.3 `mcp_accessible` 门禁列（core/policy 唯一投影）先滤再计数、NOT_FOUND 四态同形、借边隐藏、drifted 警示、realpath 沙箱、
  * 审计落库（含 blocked）与确定性三态可答性（≤200ms / 0 Token / 同问同果）。
  * 全部数据驻留 os.tmpdir() 一次性镜像（绝不触碰真实笔记库），零端口。
  */
@@ -41,7 +41,7 @@ function makeRuntimeDocument(
   relativePath: string,
   markdown: string,
   status: "synced" | "drifted" = "synced",
-  options?: { readonly aiAccessibleAll?: 0 | 1; readonly excludedByBlacklist?: boolean },
+  options?: { readonly aiBatchAllowed?: 0 | 1; readonly excludedByBlacklist?: boolean },
 ): RuntimeDocument {
   const now = new Date().toISOString();
   return {
@@ -60,7 +60,7 @@ function makeRuntimeDocument(
     },
     content_markdown: markdown,
     wikilinks: [],
-    ai_accessible_all: options?.aiAccessibleAll ?? 1,
+    ai_batch_allowed: options?.aiBatchAllowed ?? 1,
   };
 }
 
@@ -72,7 +72,7 @@ function makeRuntimeConcept(input: {
   tags?: string[];
   certification?: "certified" | "pending";
   evidence?: Concept["evidence"];
-  aiAccessibleAll?: 0 | 1;
+  mcpAccessible?: 0 | 1;
   lifecycle?: "active" | "retired";
 }): RuntimeConcept {
   const frontmatter = {
@@ -94,7 +94,7 @@ function makeRuntimeConcept(input: {
     serializeConceptMarkdown(frontmatter, body),
     `concepts/${input.id}.md`,
   );
-  return { ...parsed, ai_accessible_all: input.aiAccessibleAll ?? 1 };
+  return { ...parsed, mcp_accessible: input.mcpAccessible ?? 1 };
 }
 
 /** 种一整套覆盖谓词各失败维度的概念群 + 证据文档。 */
@@ -150,7 +150,7 @@ async function seedStandardVault() {
   );
   ctx.store.setRuntimeConcept(makeRuntimeConcept({ id: "c-ok-2", name: "开放概念二" }));
   ctx.store.setRuntimeConcept(
-    makeRuntimeConcept({ id: "c-private", name: "私有概念", aiAccessibleAll: 0 }),
+    makeRuntimeConcept({ id: "c-private", name: "私有概念", mcpAccessible: 0 }),
   );
   ctx.store.setRuntimeConcept(
     makeRuntimeConcept({ id: "c-pending", name: "待确认概念", certification: "pending" }),
@@ -163,7 +163,7 @@ async function seedStandardVault() {
     "# 无结构概念\n没有 frontmatter。\n",
     "concepts/c-invalid.md",
   );
-  ctx.store.setRuntimeConcept({ ...invalidParsed, ai_accessible_all: 1 });
+  ctx.store.setRuntimeConcept({ ...invalidParsed, mcp_accessible: 1 });
   ctx.store.setRuntimeRelation({
     id: "rel-ok",
     source_id: "c-ok",
@@ -194,11 +194,11 @@ async function seedStandardVault() {
 }
 
 describe("MCP 读侧门禁谓词与先滤再计数（契约 06 §5.4，AC-R10-03）", () => {
-  it("谓词逐维生效：仅 active+certified+valid+ai_accessible_all=1 通过", async () => {
+  it("谓词逐维生效：仅 active+certified+valid+mcp_accessible=1 通过", async () => {
     const ctx = await seedStandardVault();
     const authorizedIds = ctx.gate.listAuthorizedConcepts().map((record) => record.concept.id);
     expect(authorizedIds.sort()).toEqual(["c-ok", "c-ok-2"]);
-    expect(passesReadGate(makeRuntimeConcept({ id: "x", name: "x", aiAccessibleAll: 0 }))).toBe(
+    expect(passesReadGate(makeRuntimeConcept({ id: "x", name: "x", mcpAccessible: 0 }))).toBe(
       false,
     );
     ctx.store.close();
@@ -363,7 +363,7 @@ describe("MCP 读侧门禁谓词与先滤再计数（契约 06 §5.4，AC-R10-03
     }
   });
 
-  it("P0-2 回归：已授权概念引用未授权域文档或拉黑文档时，get_source_excerpt 必须返 NOT_FOUND + blocked", async () => {
+  it("P0-2 回归（v1.3）：开放概念证据命中拉黑文档时 get_source_excerpt 返 NOT_FOUND + blocked；非黑名单来源随概念可读", async () => {
     const ctx = makeVault();
     await ctx.store.rebuildFromDisk();
     fs.mkdirSync(path.join(ctx.realDir, "notes"), { recursive: true });
@@ -371,12 +371,11 @@ describe("MCP 读侧门禁谓词与先滤再计数（契约 06 §5.4，AC-R10-03
     fs.writeFileSync(path.join(ctx.realDir, "notes/blacklisted.md"), "拉黑机密第一行\n", "utf8");
     ctx.store.setRuntimeDocument(
       makeRuntimeDocument("doc-priv", "notes/private.md", "私有秘密第一行\n", "synced", {
-        aiAccessibleAll: 0,
+        aiBatchAllowed: 0,
       }),
     );
     ctx.store.setRuntimeDocument(
       makeRuntimeDocument("doc-black", "notes/blacklisted.md", "拉黑机密第一行\n", "synced", {
-        aiAccessibleAll: 1,
         excludedByBlacklist: true,
       }),
     );
@@ -384,7 +383,7 @@ describe("MCP 读侧门禁谓词与先滤再计数（契约 06 §5.4，AC-R10-03
       makeRuntimeConcept({
         id: "c-auth-cross",
         name: "开放概念跨引用",
-        aiAccessibleAll: 1,
+        mcpAccessible: 1,
         evidence: [
           {
             document_id: "doc-priv",
@@ -417,13 +416,17 @@ describe("MCP 读侧门禁谓词与先滤再计数（契约 06 §5.4，AC-R10-03
       status: "NOT_FOUND",
       message: MCP_TOOL_NOT_FOUND_MESSAGE,
     });
-    expect(JSON.stringify(privRes)).toBe(expectedNotFound);
+    // v1.3（ADR-073）：MCP 暴露门禁收口在概念级 mcp_accessible（与 get_concept_evidence 同口径）；
+    // 普通来源文档（非黑名单）随已开放概念可读——云端口径的 ai_batch_allowed 与 MCP 正交，不再连坐。
+    if (privRes.status !== "FOUND") {
+      throw new Error("expected FOUND for non-blacklisted evidence doc");
+    }
+    expect(privRes.excerpt).toBe("私有秘密第一行");
     expect(JSON.stringify(blackRes)).toBe(expectedNotFound);
     const blockedLogs = ctx.store
       .listRecentAuditLogs(50)
       .filter((log) => log.operation === "get_source_excerpt" && log.status === "blocked");
-    expect(blockedLogs).toHaveLength(2);
-    expect(JSON.stringify(blockedLogs)).not.toContain("私有秘密第一行");
+    expect(blockedLogs).toHaveLength(1);
     expect(JSON.stringify(blockedLogs)).not.toContain("拉黑机密第一行");
     ctx.store.close();
     ctx.cleanup();

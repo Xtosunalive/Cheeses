@@ -155,12 +155,16 @@ async function seedAuthorizedWorld() {
     {
       name: "工程笔记",
       color: "sky",
-      ai_accessible: true,
       match_tags: ["架构"],
       linked_doc_ids: [],
       linked_dir_prefixes: [],
       linked_concept_ids: [],
     },
+    LOCAL_OWNER_AUTH_CONTEXT,
+  );
+  // v1.3（ADR-073）：云端白名单与知识域正交——notes/ 加入 ai_processing 允许范围
+  await services.accessPolicy.updateAccessPolicy(
+    { ai_processing: { allowed_dir_prefixes: ["notes"] } },
     LOCAL_OWNER_AUTH_CONTEXT,
   );
   const tree = services.documents.documentsTree();
@@ -180,53 +184,75 @@ function buildPipeline(
 }
 
 describe("DiscoveryPipeline（两阶段按需增量发现）", () => {
-  it("授权硬门：未授权文档 403 AI_SCOPE_FORBIDDEN 且 0 出网；多域 Fail-Closed 双标文档同样 403", async () => {
+  it("策略门禁：范围外未带确认 403 AI_CONSENT_REQUIRED 且 0 出网；one_time_consent=true 单次放行并落审计；ontology.yaml 零改写", async () => {
     const vaultDir = createTempVault();
     fs.writeFileSync(
       path.join(vaultDir, "notes/private.md"),
       ["---", "tags:", "  - 私密", "---", "# 私密笔记", "", "内部内容一行。"].join("\n"),
       "utf8",
     );
+    fs.mkdirSync(path.join(vaultDir, "archive"), { recursive: true });
+    fs.writeFileSync(
+      path.join(vaultDir, "archive/secret.md"),
+      "# 秘密\n\n绝密内容一行。\n",
+      "utf8",
+    );
     const { services } = createApp({ libraryRealDir: vaultDir, watcherEnabled: false });
     await services.documents.scanLibrary();
-    await services.domains.createDomain(
-      {
-        name: "工程笔记",
-        color: "sky",
-        ai_accessible: true,
-        match_tags: ["架构"],
-        linked_doc_ids: [],
-        linked_dir_prefixes: [],
-        linked_concept_ids: [],
-      },
-      LOCAL_OWNER_AUTH_CONTEXT,
-    );
-    await services.domains.createDomain(
-      {
-        name: "个人空间",
-        color: "pink",
-        ai_accessible: false,
-        match_tags: ["私密"],
-        linked_doc_ids: [],
-        linked_dir_prefixes: [],
-        linked_concept_ids: [],
-      },
+    // 允许范围仅含 面试/（Fail-Closed：notes/ 之外一律范围外）
+    await services.accessPolicy.updateAccessPolicy(
+      { ai_processing: { allowed_dir_prefixes: ["面试"] } },
       LOCAL_OWNER_AUTH_CONTEXT,
     );
     await services.documents.scanLibrary();
     const doc = services.documents
       .documentsTree()
       .items.find((d) => d.relative_path === "notes/private.md")!;
+    const ontologyAbs = path.join(vaultDir, "ontology/ontology.yaml");
+    const ontologyBefore = fs.readFileSync(ontologyAbs, "utf8");
     const { caller, calls } = makeFakeLlm(() => GOOD_OUTPUT);
     setEnv("CHEESES_AI_DISCOVERY_BASE_URL", "https://api.example.com/v1");
     setEnv("CHEESES_AI_DISCOVERY_MODEL", "mock-model");
     setEnv("CHEESES_AI_DISCOVERY_API_KEY_VAR", "CHEESES_TEST_FAKE_KEY");
     setEnv("CHEESES_TEST_FAKE_KEY", "k");
     const pipeline = buildPipeline(services, caller);
+
+    // 范围外未带确认：403 AI_CONSENT_REQUIRED，0 出网
     await expect(
       pipeline.runDiscovery({ scope: "document", document_id: doc.id }),
-    ).rejects.toMatchObject({ status: 403, code: "AI_SCOPE_FORBIDDEN" });
+    ).rejects.toMatchObject({ status: 403, code: "AI_CONSENT_REQUIRED" });
     expect(calls.length).toBe(0);
+    expect(fs.readFileSync(ontologyAbs, "utf8")).toBe(ontologyBefore);
+
+    // one_time_consent=true：单次放行执行 + 审计落账 + 策略真身零改写
+    const result = await pipeline.runDiscovery({
+      scope: "document",
+      document_id: doc.id,
+      one_time_consent: true,
+    });
+    expect(result.status).toBe("completed");
+    expect(result.processed_docs).toBe(1);
+    const consentAudit = services.store
+      .listRecentAuditLogs(50)
+      .find((log) => log.detail_summary.includes("单次确认"));
+    expect(consentAudit?.ref_ids).toContain(doc.id);
+    expect(fs.readFileSync(ontologyAbs, "utf8")).toBe(ontologyBefore);
+
+    // 已排除目录（黑名单）文档按存在性伪装 404，且即便被加入白名单也绝不进入出域集合
+    await services.ontology.addIgnorePath({ source_root: "default", path_prefix: "archive" });
+    // 与路由层同语义：黑名单变更后触发一次 blacklist_change 全量同步（冻结投影刷新）
+    await services.documents.runSyncedScan("blacklist_change");
+    await services.accessPolicy.updateAccessPolicy(
+      { ai_processing: { allowed_dir_prefixes: ["archive"] } },
+      LOCAL_OWNER_AUTH_CONTEXT,
+    );
+    const secretDoc = services.documents
+      .documentsTree({ include_blacklisted: true })
+      .items.find((d) => d.relative_path === "archive/secret.md")!;
+    expect(secretDoc.excluded_by_blacklist).toBe(true);
+    await expect(
+      pipeline.runDiscovery({ scope: "document", document_id: secretDoc.id }),
+    ).rejects.toMatchObject({ status: 404, code: "NOT_FOUND" });
   });
 
   it("多块长文档：第 2 块起的围栏 L 前缀即绝对行号，候选跨块正常采纳（不误滤）", async () => {
@@ -302,35 +328,17 @@ describe("DiscoveryPipeline（两阶段按需增量发现）", () => {
       ["---", "tags:", "  - 架构", "---", "# 授权笔记", "", "授权内容一行。"].join("\n"),
       "utf8",
     );
+    fs.mkdirSync(path.join(vaultDir, "private"), { recursive: true });
     fs.writeFileSync(
-      path.join(vaultDir, "notes/secret.md"),
+      path.join(vaultDir, "private/secret.md"),
       ["---", "tags:", "  - 私密", "---", "# 私密笔记", "", "私密内容一行。"].join("\n"),
       "utf8",
     );
     const { services } = createApp({ libraryRealDir: vaultDir, watcherEnabled: false });
     await services.documents.scanLibrary();
-    await services.domains.createDomain(
-      {
-        name: "工程笔记",
-        color: "sky",
-        ai_accessible: true,
-        match_tags: ["架构"],
-        linked_doc_ids: [],
-        linked_dir_prefixes: [],
-        linked_concept_ids: [],
-      },
-      LOCAL_OWNER_AUTH_CONTEXT,
-    );
-    await services.domains.createDomain(
-      {
-        name: "个人空间",
-        color: "pink",
-        ai_accessible: false,
-        match_tags: ["私密"],
-        linked_doc_ids: [],
-        linked_dir_prefixes: [],
-        linked_concept_ids: [],
-      },
+    // v1.3：incremental_authorized 仅取 ai_batch_allowed=1（notes/ 白名单），范围外静默剔除
+    await services.accessPolicy.updateAccessPolicy(
+      { ai_processing: { allowed_dir_prefixes: ["notes"] } },
       LOCAL_OWNER_AUTH_CONTEXT,
     );
     await services.documents.scanLibrary();
@@ -513,16 +521,8 @@ describe("DiscoveryPipeline（两阶段按需增量发现）", () => {
     fs.writeFileSync(path.join(vaultDir, "notes/pii.md"), `${contaminated}\n`, "utf8");
     const { services } = createApp({ libraryRealDir: vaultDir, watcherEnabled: false });
     await services.documents.scanLibrary();
-    await services.domains.createDomain(
-      {
-        name: "工程笔记",
-        color: "sky",
-        ai_accessible: true,
-        match_tags: ["架构"],
-        linked_doc_ids: [],
-        linked_dir_prefixes: [],
-        linked_concept_ids: [],
-      },
+    await services.accessPolicy.updateAccessPolicy(
+      { ai_processing: { allowed_dir_prefixes: ["notes"] } },
       LOCAL_OWNER_AUTH_CONTEXT,
     );
     await services.documents.scanLibrary();

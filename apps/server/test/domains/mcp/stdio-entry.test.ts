@@ -188,11 +188,13 @@ describe("mcp-stdio 独立入口真机冒烟（P1-2 回归 + fail-closed）", ()
     ).toMatch(/"mcp_bearer_token"/);
   }, 60_000);
 
-  it("P0-3 回归：stdio 启动零真身写入，且同一长连接内撤回域授权与轮换令牌立即生效", async () => {
+  it("P0-3 回归：stdio 启动零真身写入，且同一长连接内撤回 MCP 开放域与轮换令牌立即生效", async () => {
     const vault = createTempVault("cheeses-stdio-live-sync-");
     const authDomainId = "d0000002-0000-4000-8000-000000000002";
     const conceptId = "c0000002-0000-4000-8000-000000000002";
-    const writeOntology = (aiAccessible: boolean) => {
+    // v1.3（ADR-073）：MCP 开放边界唯一由 access_policy.mcp_exposure 声明（外部直改
+    // ontology.yaml 后同一长连接内立即生效的保鲜语义不变）。
+    const writeOntology = (mcpOpen: boolean) => {
       const base = createDefaultOntologyFile();
       fs.mkdirSync(path.join(vault.realDir, "ontology"), { recursive: true });
       fs.writeFileSync(
@@ -205,12 +207,15 @@ describe("mcp-stdio 独立入口真机冒烟（P1-2 回归 + fail-closed）", ()
               id: authDomainId,
               name: "开放工程域",
               color: "sky",
-              ai_accessible: aiAccessible,
               match_tags: [],
               linked_doc_ids: [],
               linked_dir_prefixes: [],
             },
           ],
+          access_policy: {
+            ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },
+            mcp_exposure: { allowed_domain_ids: mcpOpen ? [authDomainId] : [] },
+          },
         }),
         "utf8",
       );
@@ -281,7 +286,7 @@ describe("mcp-stdio 独立入口真机冒烟（P1-2 回归 + fail-closed）", ()
       ) as { authorized_concepts_count: number };
       expect(firstReady.authorized_concepts_count).toBe(1);
 
-      // 2) 外部撤回域授权：同一长连接下一次 tools/call 必须立即归零（零陈旧脏读）
+      // 2) 外部撤回 MCP 开放域：同一长连接下一次 tools/call 必须立即归零（零陈旧脏读）
       await new Promise((r) => setTimeout(r, 30));
       writeOntology(false);
       handle.child.stdin?.write(

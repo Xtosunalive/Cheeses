@@ -1,4 +1,5 @@
 import type {
+  AccessPolicy,
   AiAuditLog,
   AiRun,
   AiRunStatus,
@@ -38,7 +39,11 @@ export interface RuntimeDocument {
    * 领域计算逻辑归 Agent-Server（domains/ontology），core 只负责「有则如实落库」。
    */
   readonly resolved_domain_ids?: readonly string[];
-  readonly ai_accessible_all?: number;
+  /**
+   * v1.3 云端后台语义编译门禁列（ADR-073，契约 06 §5.1）：唯一由 core/policy.ts 按
+   * `access_policy.ai_processing` ∩ 非黑名单投影（替代旧 `ai_accessible_all`）。
+   */
+  readonly ai_batch_allowed?: number;
   /** 原文 `source_tags[]`（划词建概念/知识域 match_tags 匹配的数据源）。 */
   readonly source_tags?: readonly string[];
   /** 系统级只读 PII 标记（ADR-056：隐私保护开启时扫描自动附加，关闭时保留已有标记）。 */
@@ -53,8 +58,12 @@ export interface RuntimeConcept {
   readonly free_body_markdown: string;
   readonly format_error?: FormatError;
   readonly has_key_points_heading: boolean;
-  /** 1.0 概念出域门禁计算态：所有所属域均 ai_accessible=true 时为 1；enricher 补齐，缺省 0。 */
-  readonly ai_accessible_all?: number;
+  /**
+   * v1.3 MCP 暴露门禁列（ADR-073，契约 06 §5.1）：当且仅当概念所有所属域均在
+   * `access_policy.mcp_exposure.allowed_domain_ids` 内且非默认域时为 1
+   * （唯一由 core/policy.ts 投影，替代旧 `ai_accessible_all`）；缺省 0（Fail-Closed）。
+   */
+  readonly mcp_accessible?: number;
 }
 
 export type RuntimeRelation = Relation;
@@ -71,13 +80,14 @@ export interface ReadModelMeta {
 
 /**
  * 投影 enrichment 依赖倒置缝（Rule 1：core 禁 import domains）：知识域逻辑归属
- * （`resolved_domain_ids / ai_accessible_all / source_tags`）的计算由 domains/ontology
- * 提供，经本回调注入 core 写路径；未注册时直通（行值取 `[] / 0 / []` 缺省）。
- * 接线由 Agent-Server 在组合根（createApp）完成。
+ * （`resolved_domain_ids / ai_batch_allowed / mcp_accessible / source_tags`）与策略
+ * 门禁列的计算由 domains/ontology 提供，经本回调注入 core 写路径；未注册时直通
+ * （行值取 `[] / 0 / []` 缺省）。接线由 Agent-Server 在组合根（createApp）完成。
  */
 interface ProjectionEnrichment {
   readonly resolved_domain_ids?: readonly string[];
-  readonly ai_accessible_all?: number;
+  readonly ai_batch_allowed?: number;
+  readonly mcp_accessible?: number;
   readonly source_tags?: readonly string[];
   readonly pii_tagged?: boolean;
   readonly pii_hit_summary?: string;
@@ -124,6 +134,16 @@ export interface ReadModelStore {
   getMeta(): ReadModelMeta;
   getOntology(): OntologyFile;
   setOntology(ontology: OntologyFile): void;
+  /**
+   * v1.3（ADR-073）：生效态访问策略与旧库内存派生标记（`GET /api/settings/access-policy`
+   * 数据源）。`setOntology` 在装载时统一经 `withEffectiveAccessPolicy` 派生——本方法返回的
+   * `access_policy` 恒有值，`migrated_from_legacy=true` 表示当前生效态来自旧库内存派生、
+   * 尚未写盘固化。
+   */
+  getAccessPolicyState(): {
+    readonly access_policy: AccessPolicy;
+    readonly migrated_from_legacy: boolean;
+  };
   getDecisions(): DecisionEntry[];
   setDecisions(decisions: DecisionEntry[]): void;
 

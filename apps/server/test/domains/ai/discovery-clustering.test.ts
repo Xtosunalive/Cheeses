@@ -54,7 +54,12 @@ function pendingFixture(name: string, runId: string): PendingConcept {
   };
 }
 
-function certifiedFixture(id: string, name: string): Concept {
+function certifiedFixture(
+  id: string,
+  name: string,
+  evidenceDocId = "doc-0001",
+  evidencePath = "notes/a.md",
+): Concept {
   return {
     id,
     domain_ids: ["d0000001-0000-4000-8000-000000000001"],
@@ -64,7 +69,15 @@ function certifiedFixture(id: string, name: string): Concept {
     key_points: [],
     properties: {},
     tags: [],
-    evidence: [],
+    evidence: [
+      {
+        document_id: evidenceDocId,
+        relative_path: evidencePath,
+        content_hash: `hash-${evidenceDocId}`,
+        locator: "L1",
+        excerpt: "原文一行",
+      },
+    ],
     certification: "certified",
     format_status: "valid",
     note_path: `concepts/${name}.md`,
@@ -114,24 +127,16 @@ async function buildDeps(input: {
   const { services } = createApp({ libraryRealDir: vault, watcherEnabled: false });
   const runId = input.runId ?? "run-test-1";
   const now = new Date().toISOString();
-  // 种入已授权来源文档 doc-0001 与未授权来源文档 doc-private（与运行态投影口径一致）
-  const authDomainId = "d-auth-0001";
+  // 种入已授权来源文档 doc-0001 与范围外来源文档 doc-private（v1.3 core/policy 口径：
+  // 授权面唯一来自 access_policy.ai_processing.allowed_doc_ids，语义域不再承担安全职责）
   const ontology = services.store.getOntology();
   const prefs = ontology.ai_preferences;
   const effectiveOntology: OntologyFile = input.ontology ?? {
     ...ontology,
-    domains: [
-      ...ontology.domains,
-      {
-        id: authDomainId,
-        name: "工程笔记",
-        color: "sky",
-        ai_accessible: true,
-        match_tags: [],
-        linked_doc_ids: ["doc-0001"],
-        linked_dir_prefixes: [],
-      },
-    ],
+    access_policy: {
+      ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: ["doc-0001"] },
+      mcp_exposure: { allowed_domain_ids: [] },
+    },
     ai_preferences: {
       enable_synonym_clustering: true,
       enable_relation_candidates: prefs?.enable_relation_candidates ?? true,
@@ -175,9 +180,8 @@ async function buildDeps(input: {
     wikilinks: [],
   });
   for (const cert of input.certified ?? []) {
-    const authCert: Concept = { ...cert, domain_ids: [authDomainId] };
     services.store.setRuntimeConcept({
-      concept: authCert,
+      concept: cert,
       file_sha256: "sha256:cert",
       free_body_markdown: "",
       has_key_points_heading: true,
@@ -333,7 +337,12 @@ describe("runCrossDocSynonymClustering（阶段 2 跨篇同义归并）", () => 
   });
 
   it("P0-1 回归：未授权私有域已确认概念与未授权来源文档的 pending 候选严禁发往云端", async () => {
-    const privateCert = certifiedFixture("c-priv-0001", "私密薪资账本");
+    const privateCert = certifiedFixture(
+      "c-priv-0001",
+      "私密薪资账本",
+      "doc-private",
+      "notes/private.md",
+    );
     const privatePending: PendingConcept = {
       ...pendingFixture("内部密级代号", "run-test-1"),
       draft_summary: "绝不能发往云端的私有摘要",

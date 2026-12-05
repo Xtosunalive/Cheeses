@@ -20,6 +20,7 @@ import {
   type DocumentsTreeQuery,
   type DocumentsTreeResponse,
   type DomainWriteResponse,
+  type GetAccessPolicyResponse,
   type GetSettingsResponse,
   type GraphResponse,
   type IgnorePathsResponse,
@@ -36,6 +37,8 @@ import {
   type SearchResponse,
   type SecuritySettingsResponse,
   type SystemStatusResponse,
+  type UpdateAccessPolicyRequest,
+  type UpdateAccessPolicyResponse,
   type UpdateAuditRetentionRequest,
   type UpdateConceptRequest,
   type UpdateDomainRequest,
@@ -200,6 +203,24 @@ export const apiClient = {
     return requestJson<UpdateWatcherResponse>(API_PATHS.SETTINGS_WATCHER, {
       method: "PATCH",
       body: JSON.stringify({ enabled }),
+    });
+  },
+
+  // --- v1.3（ADR-073）：独立访问策略（ai_processing / mcp_exposure 正交解耦） ---
+
+  /** GET /api/settings/access-policy — 生效态访问策略与旧库保守派生标记。 */
+  getAccessPolicy(): Promise<GetAccessPolicyResponse> {
+    return requestJson<GetAccessPolicyResponse>(API_PATHS.SETTINGS_ACCESS_POLICY);
+  },
+
+  /**
+   * PATCH /api/settings/access-policy — 部分更新（提供的子块整块替换，未提供的保持不变）。
+   * `AI_CONSENT_REQUIRED` 之外的策略改写唯一通道；错误信封（含 403 同名码）原样透传调用侧。
+   */
+  updateAccessPolicy(payload: UpdateAccessPolicyRequest): Promise<UpdateAccessPolicyResponse> {
+    return requestJson<UpdateAccessPolicyResponse>(API_PATHS.SETTINGS_ACCESS_POLICY, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
     });
   },
 

@@ -18,6 +18,8 @@ export const ErrorCodeSchema = z.enum([
   "AI_ENDPOINT_ERROR",
   "AI_ENDPOINT_UNREACHABLE",
   "AI_ENDPOINT_TIMEOUT",
+  // --- v1.3 新增（ADR-073：前台单篇 ai.interactive 范围外未带单次确认，契约 07 §2.4） ---
+  "AI_CONSENT_REQUIRED",
 ]);
 
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>;

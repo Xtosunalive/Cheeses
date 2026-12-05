@@ -22,7 +22,7 @@ import { loadDiskTruthSnapshot } from "./sqlite-truth-loader.js";
  * - 重建前快照同 `content_hash` 文档的 `wikilinks`，消除扫盘/监听窗口期无锁读（如 wakeup）
  *   短暂读到 `wikilinks: []` 的竞态回归；
  * - 概念先入池再补全文档投影（enricher 直收 `content_markdown`），确保 `rebuild-index`
- *   完整保留基于 `match_tags` 的逻辑知识域与 `ai_accessible_all` 计算态；
+ *   完整保留基于 `match_tags` 的逻辑知识域与策略门禁列（`ai_batch_allowed / mcp_accessible`）投影；
  * - 收尾按契约 06 §5.3 剔除已被确认/驳回的过期 `llm_discovery` 候选。
  */
 
@@ -195,7 +195,7 @@ export async function runRebuildFromDisk(
 
 /**
  * 纯只读磁盘快照装载（供独立只读进程如 `mcp-stdio.ts` 使用，零真身写、零 SQLite 整表重写）：
- * 直接从 YAML/Markdown 真身与源笔记刷新内存镜像（含 `ai_accessible_all` 与实时 `drifted`），
+ * 直接从 YAML/Markdown 真身与源笔记刷新内存镜像（含策略门禁列投影与实时 `drifted`），
  * 绝不改写 `sources.yaml / relations.yaml`，绝不与主 Web 服务争抢 `clearAndMirror` 写锁。
  */
 export function loadReadOnlySnapshotIntoHost(host: RebuildStoreHost): {

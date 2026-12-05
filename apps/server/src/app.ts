@@ -14,6 +14,7 @@ import { type DiscovererPort, RemarkWikilinkDiscoverer } from "./domains/discove
 import { DocumentService, LibraryWatcher } from "./domains/documents/index.js";
 import { McpService } from "./domains/mcp/index.js";
 import {
+  AccessPolicyService,
   DomainService,
   OntologyService,
   ProposalService,
@@ -49,6 +50,7 @@ export interface ServerServices {
   readonly documents: DocumentService;
   readonly ontology: OntologyService;
   readonly domains: DomainService;
+  readonly accessPolicy: AccessPolicyService;
   readonly proposals: ProposalService;
   readonly system: SystemService;
   readonly security: SecuritySettingsService;
@@ -130,6 +132,7 @@ function buildHonoApp(services: ServerServices) {
         services.documents,
         services.watcher,
         services.proposals,
+        services.accessPolicy,
       ),
     )
     .route("/", createDomainRoutes(services.domains))
@@ -149,9 +152,9 @@ export function createApp(options: CreateAppOptions) {
   const command = new CommandService(libraryRealDir, store);
   const localSecurity = new LocalSecurityManager(libraryRealDir);
   const ai = new AiService(store, localSecurity);
-  // 1.0 逻辑知识域与系统级 PII 投影 enricher（ADR-049 / ADR-056 依赖倒置缝）：
-  // 闭包现读最新本体与本机安全配置，补齐 resolved_domain_ids / ai_accessible_all /
-  // source_tags / pii_tagged 计算态；搜索片段脱敏回调同步注入。
+  // 1.0 逻辑知识域 + v1.3 策略门禁列投影 enricher（ADR-049 / ADR-056 / ADR-073 依赖倒置缝）：
+  // 闭包现读最新本体、生效态访问策略与本机安全配置，补齐 resolved_domain_ids /
+  // ai_batch_allowed / mcp_accessible / source_tags / pii_tagged 计算态；搜索片段脱敏回调同步注入。
   store.setProjectionEnricher(
     createOntologyProjectionEnricher(store, (text) => ai.piiGuard.inspectForTagging(text)),
   );
@@ -160,6 +163,8 @@ export function createApp(options: CreateAppOptions) {
   const documents = new DocumentService(libraryRealDir, store, command, discoverer);
   const ontology = new OntologyService(store, command);
   const domains = new DomainService(store, command);
+  // v1.3 独立访问策略（ADR-073）：GET 生效态 + PATCH VAL-07 原子升级写盘与派生门禁列重算
+  const accessPolicy = new AccessPolicyService(store, command);
   // M9 两阶段发现与综述起草（ADR-052：读侧编排零真身写权；LLM 调用绝不占用 Command 串行队列）
   const discoveryPipeline = new DiscoveryPipeline({
     store,
@@ -206,6 +211,7 @@ export function createApp(options: CreateAppOptions) {
     documents,
     ontology,
     domains,
+    accessPolicy,
     proposals,
     system,
     security,

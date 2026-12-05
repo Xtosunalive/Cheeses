@@ -1,4 +1,5 @@
 import type { AiModelSlot } from "@cheeses/shared";
+import type { PolicyEgress } from "../../core/policy.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import type { DiscoveryLlmCaller } from "./discovery-llm-call.js";
 import type { ChunkCallUnit } from "./discovery-run-types.js";
@@ -21,6 +22,11 @@ export interface DiscoveryRunAuditor {
     detailSummary: string,
     slot?: AiModelSlot,
   ): void;
+  /**
+   * v1.3（ADR-073 / AC-R13-06）：前台单篇 `one_time_consent` 单次确认摘要落账——
+   * 仅放行当次执行，绝不改写 `ontology.yaml#access_policy`（0 正文，仅文档 ID 引用）。
+   */
+  appendConsentAudit(documentIds: readonly string[], egress: PolicyEgress): void;
 }
 
 /**
@@ -130,6 +136,29 @@ export class DiscoveryRunAuditLog implements DiscoveryRunAuditor {
         ref_ids: [],
         detail_summary: detailSummary,
         duration_ms: result?.latency_ms ?? 0,
+      },
+      this.retentionDays(),
+    );
+  }
+
+  appendConsentAudit(documentIds: readonly string[], egress: PolicyEgress): void {
+    this.store.appendAiAuditLog(
+      {
+        category: "llm_call",
+        operation: "discovery",
+        actor: "LocalOwner",
+        provider: "",
+        request_model: "",
+        response_model: "",
+        input_tokens: null,
+        output_tokens: null,
+        finish_reason: "",
+        status: "ok",
+        ref_ids: [...documentIds],
+        detail_summary: `单次确认放行 ${documentIds.length} 篇范围外文档（one_time_consent，${
+          egress === "local_loopback" ? "本机回环" : "云端模型"
+        }，未改写允许范围策略）`,
+        duration_ms: 0,
       },
       this.retentionDays(),
     );

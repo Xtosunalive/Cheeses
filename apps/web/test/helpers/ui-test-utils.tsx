@@ -5,6 +5,7 @@ import type {
   GetSettingsResponse,
   SystemStatusResponse,
 } from "@cheeses/shared";
+import type { DocumentResolvedDomain } from "@cheeses/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -82,12 +83,16 @@ export function setupDomShims(): void {
  * of AntD Modals/Tooltips would hang forever. Dispatching a synthetic
  * `transitionend` on the motion nodes completes them (same file scope only).
  * antd 6 modal zoom-leave transitions live on `.ant-modal` AND its inner
- * `.ant-modal-container` panel, so both motion nodes get the synthetic event.
+ * `.ant-modal-container` panel, so both motion nodes get the synthetic event;
+ * the mask fade-leave lives on `.ant-modal-mask` and equally must be completed
+ * for the `ant-modal-root` (testid carrier) to fully unmount.
  * Tooltip zoom-leave lives on `.ant-tooltip` — completing it matters because an
  * unfinished tooltip portal stays on top of the portal stack and swallows Escape.
  */
 export function flushModalMotion(): void {
-  for (const node of document.querySelectorAll(".ant-modal, .ant-modal-container, .ant-tooltip")) {
+  for (const node of document.querySelectorAll(
+    ".ant-modal, .ant-modal-container, .ant-modal-mask, .ant-tooltip",
+  )) {
     node.dispatchEvent(new Event("transitionend"));
   }
 }
@@ -133,6 +138,10 @@ export function buildDocumentDetail(overrides?: {
   sourceTags?: string[];
   status?: "synced" | "drifted";
   relativePath?: string;
+  /** v1.3：逐域命中来源明细（缺省空数组 = 显「未归类」）。 */
+  resolvedDomains?: DocumentResolvedDomain[];
+  /** v1.3：统一策略裁决投影（缺省 allow = 免确认直通）。 */
+  aiPolicyDecision?: DocumentDetailResponse["ai_policy_decision"];
 }): DocumentDetailResponse {
   return {
     document: {
@@ -151,8 +160,10 @@ export function buildDocumentDetail(overrides?: {
     content_markdown: overrides?.contentMarkdown ?? "",
     wikilinks: [],
     mentioned_concepts: overrides?.mentionedConcepts ?? [],
+    resolved_domains: overrides?.resolvedDomains ?? [],
+    ai_policy_decision: overrides?.aiPolicyDecision ?? { decision: "allow", reasons: [] },
     ...(overrides?.sourceTags ? { source_tags: overrides.sourceTags } : {}),
-  } as DocumentDetailResponse;
+  };
 }
 
 export function buildErrorStatus(loadError: string): SystemStatusResponse {

@@ -12,7 +12,7 @@ import { SqliteFtsReadModelStore } from "../../src/core/sqlite-store.js";
 
 /**
  * v1.0 SQLite 门禁（契约 06 §5.1–§5.3，SCHEMA_VERSION = "1.0.0"）：
- * - 新列（documents.resolved_domain_ids_json / ai_accessible_all、concepts.ai_accessible_all）
+ * - 新列（documents.resolved_domain_ids_json / ai_batch_allowed、concepts.mcp_accessible）
  *   与 MCP 门禁联合索引 `idx_concepts_mcp_gate`、`idx_pending_origin` 存在；
  * - 新增 5 张运行态表（ai_runs / synonym_clusters / pending_relations / wiki_drafts /
  *   ai_audit_logs）建表；
@@ -101,17 +101,19 @@ function seedDecisions(realDir: string, rejectedTerm: string): void {
   );
 }
 
-describe("core/sqlite v1.0.0 schema & rebuild boundary (contract 06 §5.1–§5.3)", () => {
+describe("core/sqlite v1.3.0 schema & rebuild boundary (contract 06 §5.1–§5.3)", () => {
   it("creates the 1.0.0 columns, mcp_gate index, and all five AI runtime tables", () => {
     const { realDir } = makeVault();
     const store = trackedStore(realDir);
 
-    expect(SCHEMA_VERSION).toBe("1.0.0");
+    expect(SCHEMA_VERSION).toBe("1.3.0");
     const db = openRawDb(realDir);
     try {
       expect(tableColumns(db, "documents")).toContain("resolved_domain_ids_json");
-      expect(tableColumns(db, "documents")).toContain("ai_accessible_all");
-      expect(tableColumns(db, "concepts")).toContain("ai_accessible_all");
+      expect(tableColumns(db, "documents")).toContain("ai_batch_allowed");
+      expect(tableColumns(db, "concepts")).toContain("mcp_accessible");
+      expect(tableColumns(db, "documents")).not.toContain("ai_accessible_all");
+      expect(tableColumns(db, "concepts")).not.toContain("ai_accessible_all");
       expect(tableColumns(db, "pending_concepts")).toEqual(
         expect.arrayContaining([
           "pending_key",
@@ -373,7 +375,7 @@ describe("core/sqlite v1.0.0 schema & rebuild boundary (contract 06 §5.1–§5.
     expect(afterAppend.some((log) => log.detail_summary === "刚过期")).toBe(false);
   });
 
-  it("auto-rebuilds a legacy v0.2.5 (schema_version=2) library file into 1.0.0 with runtime ledgers restarted", async () => {
+  it("auto-rebuilds a legacy v0.2.5 (schema_version=2) library file into 1.3.0 with runtime ledgers restarted", async () => {
     const { realDir } = makeVault();
     fs.mkdirSync(path.join(realDir, ".cheeses"), { recursive: true });
     const legacy = new Database(path.join(realDir, ".cheeses/index.sqlite"));
@@ -395,7 +397,7 @@ describe("core/sqlite v1.0.0 schema & rebuild boundary (contract 06 §5.1–§5.
             value: string;
           }
         ).value,
-      ).toBe("1.0.0");
+      ).toBe("1.3.0");
       expect((check.prepare("SELECT COUNT(*) n FROM documents").get() as { n: number }).n).toBe(0);
       // 升级是整文件重建（契约 §5.3 唯一允许全清的场景），5 张运行态表已重建为空
       expect((check.prepare("SELECT COUNT(*) n FROM ai_runs").get() as { n: number }).n).toBe(0);
@@ -434,15 +436,15 @@ describe("core/sqlite v1.0.0 schema & rebuild boundary (contract 06 §5.1–§5.
     let db = openRawDb(realDir);
     let row = db
       .prepare(
-        "SELECT resolved_domain_ids_json, ai_accessible_all, source_tags_json FROM documents WHERE id = 'doc-enrich-1'",
+        "SELECT resolved_domain_ids_json, ai_batch_allowed, source_tags_json FROM documents WHERE id = 'doc-enrich-1'",
       )
       .get() as {
       resolved_domain_ids_json: string;
-      ai_accessible_all: number;
+      ai_batch_allowed: number;
       source_tags_json: string;
     };
     expect(JSON.parse(row.resolved_domain_ids_json)).toEqual([]);
-    expect(row.ai_accessible_all).toBe(0);
+    expect(row.ai_batch_allowed).toBe(0);
     expect(JSON.parse(row.source_tags_json)).toEqual([]);
     db.close();
 
@@ -451,26 +453,26 @@ describe("core/sqlite v1.0.0 schema & rebuild boundary (contract 06 §5.1–§5.
       if (document) {
         return {
           resolved_domain_ids: [DEFAULT_DOMAIN_ID],
-          ai_accessible_all: 1,
+          ai_batch_allowed: 1,
           source_tags: ["架构", "读书笔记"],
         };
       }
-      return { ai_accessible_all: concept?.domain_ids.length === 1 ? 1 : 0 };
+      return { mcp_accessible: concept?.domain_ids.length === 1 ? 1 : 0 };
     });
 
     store.setRuntimeDocument(rawDoc);
     db = openRawDb(realDir);
     row = db
       .prepare(
-        "SELECT resolved_domain_ids_json, ai_accessible_all, source_tags_json FROM documents WHERE id = 'doc-enrich-1'",
+        "SELECT resolved_domain_ids_json, ai_batch_allowed, source_tags_json FROM documents WHERE id = 'doc-enrich-1'",
       )
       .get() as {
       resolved_domain_ids_json: string;
-      ai_accessible_all: number;
+      ai_batch_allowed: number;
       source_tags_json: string;
     };
     expect(JSON.parse(row.resolved_domain_ids_json)).toEqual([DEFAULT_DOMAIN_ID]);
-    expect(row.ai_accessible_all).toBe(1);
+    expect(row.ai_batch_allowed).toBe(1);
     expect(JSON.parse(row.source_tags_json)).toEqual(["架构", "读书笔记"]);
 
     // 概念写路径同样经过 enricher（此处直接构造最小 RuntimeConcept 走引擎写通道）
@@ -497,9 +499,9 @@ describe("core/sqlite v1.0.0 schema & rebuild boundary (contract 06 §5.1–§5.
       has_key_points_heading: true,
     });
     const conceptRow = db
-      .prepare("SELECT ai_accessible_all FROM concepts WHERE id = 'c-enrich-1'")
-      .get() as { ai_accessible_all: number };
-    expect(conceptRow.ai_accessible_all).toBe(1);
+      .prepare("SELECT mcp_accessible FROM concepts WHERE id = 'c-enrich-1'")
+      .get() as { mcp_accessible: number };
+    expect(conceptRow.mcp_accessible).toBe(1);
     db.close();
 
     // 重建镜像路径同样经 enricher（磁盘真身快照 → enrich → 落库）：
@@ -508,9 +510,9 @@ describe("core/sqlite v1.0.0 schema & rebuild boundary (contract 06 §5.1–§5.
     await store.rebuildFromDisk();
     db = openRawDb(realDir);
     const rebuiltConcept = db
-      .prepare("SELECT ai_accessible_all FROM concepts WHERE name = '镜像概念'")
-      .get() as { ai_accessible_all: number } | undefined;
-    expect(rebuiltConcept?.ai_accessible_all).toBe(1);
+      .prepare("SELECT mcp_accessible FROM concepts WHERE name = '镜像概念'")
+      .get() as { mcp_accessible: number } | undefined;
+    expect(rebuiltConcept?.mcp_accessible).toBe(1);
     db.close();
 
     // 注销：恢复直通缺省
@@ -518,9 +520,9 @@ describe("core/sqlite v1.0.0 schema & rebuild boundary (contract 06 §5.1–§5.
     store.setRuntimeDocument(rawDoc);
     db = openRawDb(realDir);
     const rowAfterUnregister = db
-      .prepare("SELECT ai_accessible_all FROM documents WHERE id = 'doc-enrich-1'")
-      .get() as { ai_accessible_all: number };
-    expect(rowAfterUnregister.ai_accessible_all).toBe(0);
+      .prepare("SELECT ai_batch_allowed FROM documents WHERE id = 'doc-enrich-1'")
+      .get() as { ai_batch_allowed: number };
+    expect(rowAfterUnregister.ai_batch_allowed).toBe(0);
     db.close();
   });
 
@@ -574,7 +576,7 @@ describe("core/sqlite v1.0.0 schema & rebuild boundary (contract 06 §5.1–§5.
     expect(latest?.run_id).toBe("run-new");
   });
 
-  it("历史上同为 schema_version='1.0.0' 但缺 v1.0 增量列（ai_accessible_all）的旧索引，启动自动丢弃重建零崩溃", async () => {
+  it("历史上 schema_version='1.0.0' 但缺关键列的畸形旧索引，启动安全丢弃重建零崩溃（不误走原地升版）", async () => {
     const vault = createTempVault("cheeses-legacy-100-upgrade-");
     const indexDir = path.join(vault.realDir, ".cheeses");
     fs.mkdirSync(indexDir, { recursive: true });
@@ -600,9 +602,11 @@ describe("core/sqlite v1.0.0 schema & rebuild boundary (contract 06 §5.1–§5.
     const docCols = (db.pragma("table_info(documents)") as Array<{ name: string }>).map(
       (c) => c.name,
     );
-    expect(conceptCols).toContain("ai_accessible_all");
+    expect(conceptCols).toContain("mcp_accessible");
     expect(docCols).toContain("resolved_domain_ids_json");
-    expect(docCols).toContain("ai_accessible_all");
+    expect(docCols).toContain("ai_batch_allowed");
+    expect(conceptCols).not.toContain("ai_accessible_all");
+    expect(docCols).not.toContain("ai_accessible_all");
     db.close();
   });
 });

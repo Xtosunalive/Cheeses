@@ -12,14 +12,21 @@ import { AI_SCHEMA_DDL_STATEMENTS } from "./sqlite-ai-schema.js";
  */
 
 /**
- * M8 升位 "2" -> "1.0.0"（契约 06 §五）：documents 增 `resolved_domain_ids_json /
- * ai_accessible_all`，concepts 增 `ai_accessible_all` 与 `idx_concepts_mcp_gate` 门禁索引，
+ * M8 升位 "2" -> "1.0.0"（契约 06 §五）：documents 增 `resolved_domain_ids_json`，
  * `pending_concepts` 扩为全列统一承载 wikilink 与 llm_discovery 候选，并新增 5 张本机
  * 运行态表（`ai_runs / synonym_clusters / pending_relations / wiki_drafts / ai_audit_logs`，
  * DDL 见 `sqlite-ai-schema.ts`）。旧 v2 库文件经启动健康检查发现版本失配即整文件丢弃
  * 重建（0.2.5 -> 1.0.0 升级走自动重建）。
+ *
+ * M13 升位 "1.0.0" -> "1.3.0"（ADR-073，契约 06 §5.1）：派生门禁列收口为
+ * `documents.ai_batch_allowed` 与 `concepts.mcp_accessible`（含 `idx_concepts_mcp_gate`
+ * 联合索引，替代旧 `ai_accessible_all`）；1.0.0 旧库经 `sqlite-health` 原地升版
+ * （ALTER TABLE 增删列 + 重建门禁索引），运行态表与 `pii_tagged` 完整保留。
  */
-export const SCHEMA_VERSION = "1.0.0";
+export const SCHEMA_VERSION = "1.3.0";
+
+/** 允许原地升版的历史 schema_version（其余未知旧版仍整文件丢弃重建）。 */
+export const UPGRADABLE_SCHEMA_VERSIONS: readonly string[] = ["1.0.0"];
 
 export const SCHEMA_META_KEYS = {
   schemaVersion: "schema_version",
@@ -53,7 +60,8 @@ export const documentsTable = sqliteTable(
     wikilinksJson: text("wikilinks_json").notNull().default("[]"),
     // 1.0 新增（契约 06 §5.1）：逻辑知识域计算态与系统级 PII 标记（ADR-056）。
     resolvedDomainIdsJson: text("resolved_domain_ids_json").notNull().default("[]"),
-    aiAccessibleAll: integer("ai_accessible_all").notNull().default(0),
+    // v1.3 收口（ADR-073）：云端后台语义编译门禁列（唯一由 core/policy 投影）。
+    aiBatchAllowed: integer("ai_batch_allowed").notNull().default(0),
     piiTagged: integer("pii_tagged").notNull().default(0),
     piiHitSummary: text("pii_hit_summary").notNull().default(""),
     lastScannedAt: text("last_scanned_at").notNull(),
@@ -82,18 +90,18 @@ export const conceptsTable = sqliteTable(
     fileSha256: text("file_sha256").notNull(),
     ontologyVersion: integer("ontology_version").notNull(),
     freeBodyReadonly: text("free_body_readonly").notNull().default(""),
-    // 1.0 新增（契约 06 §5.1）：当且仅当概念所有所属知识域均 ai_accessible=true 时置 1。
-    aiAccessibleAll: integer("ai_accessible_all").notNull().default(0),
+    // v1.3 收口（ADR-073）：当且仅当概念所有所属域均在 mcp_exposure 开放清单内且非默认域时置 1。
+    mcpAccessible: integer("mcp_accessible").notNull().default(0),
   },
   (t) => [
     index("idx_concepts_norm_name").on(t.normalizedName),
     index("idx_concepts_lifecycle_cert").on(t.lifecycle, t.certification),
-    // MCP 读侧单点门禁联合索引（数据门：先过滤再计数分页）。
+    // MCP 读侧单点门禁联合索引（数据门：先过滤再计数分页；v1.3 换 mcp_accessible 列）。
     index("idx_concepts_mcp_gate").on(
       t.lifecycle,
       t.certification,
       t.formatStatus,
-      t.aiAccessibleAll,
+      t.mcpAccessible,
     ),
   ],
 );
@@ -212,7 +220,7 @@ export const SCHEMA_DDL_STATEMENTS: readonly string[] = [
   source_tags_json TEXT NOT NULL DEFAULT '[]',
   wikilinks_json TEXT NOT NULL DEFAULT '[]',
   resolved_domain_ids_json TEXT NOT NULL DEFAULT '[]',
-  ai_accessible_all INTEGER NOT NULL DEFAULT 0,
+  ai_batch_allowed INTEGER NOT NULL DEFAULT 0,
   pii_tagged INTEGER NOT NULL DEFAULT 0,
   pii_hit_summary TEXT NOT NULL DEFAULT '',
   last_scanned_at TEXT NOT NULL,
@@ -238,11 +246,11 @@ export const SCHEMA_DDL_STATEMENTS: readonly string[] = [
   file_sha256 TEXT NOT NULL,
   ontology_version INTEGER NOT NULL,
   free_body_readonly TEXT NOT NULL DEFAULT '',
-  ai_accessible_all INTEGER NOT NULL DEFAULT 0
+  mcp_accessible INTEGER NOT NULL DEFAULT 0
 )`,
   "CREATE INDEX IF NOT EXISTS idx_concepts_norm_name ON concepts(normalized_name)",
   "CREATE INDEX IF NOT EXISTS idx_concepts_lifecycle_cert ON concepts(lifecycle, certification)",
-  "CREATE INDEX IF NOT EXISTS idx_concepts_mcp_gate ON concepts(lifecycle, certification, format_status, ai_accessible_all)",
+  "CREATE INDEX IF NOT EXISTS idx_concepts_mcp_gate ON concepts(lifecycle, certification, format_status, mcp_accessible)",
   `CREATE TABLE IF NOT EXISTS concept_domains (
   concept_id TEXT NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
   domain_id TEXT NOT NULL,

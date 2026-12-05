@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
+  type AccessPolicy,
   type AiAuditLog,
   type AiRun,
   type ConceptGroupBy,
@@ -18,6 +19,7 @@ import {
   normalizeTerm,
 } from "@cheeses/shared";
 import { createDefaultOntologyFile } from "./loader-truth.js";
+import { withEffectiveAccessPolicy } from "./policy-migration.js";
 import { enrichConcept, enrichDocument } from "./projection-enrich.js";
 import { graphProjection, listConceptsProjection } from "./read-model-projections.js";
 import type {
@@ -37,12 +39,10 @@ import { searchReadModel, wakeupConcept } from "./sqlite-search.js";
 import { SqliteProposalStoreBase } from "./sqlite-store-proposals.js";
 
 /**
- * 0.2 derived read model (ADR-003 / ADR-041, contract 06 §五):
- * - In-process Maps remain the hot read path; every mutation writes through to
- *   `.cheeses/index.sqlite` in one transaction.
- * - Startup self-heal lives in `sqlite-health`; runtime corrupt-row detection triggers
- *   `needs_rebuild="1"` and schedules one deduplicated full rebuild from disk truth.
- * - M9 AI 提案原语由 `SqliteProposalStoreBase` 基类组合提供（见 sqlite-store-proposals.ts）。
+ * 0.2 derived read model (ADR-003 / ADR-041, contract 06 §五): in-process Maps are the hot
+ * read path; every mutation writes through to `.cheeses/index.sqlite` in one transaction.
+ * Startup self-heal lives in `sqlite-health`; runtime corrupt-row detection schedules one
+ * full rebuild. M9 AI 提案原语由 `SqliteProposalStoreBase` 基类组合提供。
  */
 export class SqliteFtsReadModelStore extends SqliteProposalStoreBase implements ReadModelStore {
   readonly documentsById = new Map<string, RuntimeDocument>();
@@ -54,6 +54,8 @@ export class SqliteFtsReadModelStore extends SqliteProposalStoreBase implements 
   private readonly libraryRealDir: string;
   protected readonly engine: SqliteIndexEngine;
   private ontology: OntologyFile = createDefaultOntologyFile();
+  /** v1.3（ADR-073）：当前生效态 access_policy 是否来自旧库内存保守派生（尚未写盘固化）。 */
+  private accessPolicyMigratedFromLegacy = false;
   private decisions: DecisionEntry[] = [];
   private closed = false;
   private selfHealHandler: (() => Promise<void>) | null = null;
@@ -95,7 +97,7 @@ export class SqliteFtsReadModelStore extends SqliteProposalStoreBase implements 
     return this.engine.isRebuildRequired();
   }
 
-  /** Awaits any in-flight runtime self-heal rebuild (used by tests and graceful shutdown). */
+  /** Awaits any in-flight runtime self-heal rebuild (tests and graceful shutdown). */
   async waitForSelfHeal(): Promise<void> {
     if (this.pendingSelfHeal) {
       await this.pendingSelfHeal;
@@ -138,11 +140,23 @@ export class SqliteFtsReadModelStore extends SqliteProposalStoreBase implements 
   getOntology(): OntologyFile {
     return this.ontology;
   }
+  /** 装载本体并统一派生 v1.3 生效态（ADR-073）：旧库缺 access_policy 仅内存补齐（零写盘）。 */
   setOntology(ontology: OntologyFile): void {
-    this.ontology = ontology;
-    if (ontology.ontology_version > this.meta.currentOntologyVersion) {
-      this.meta.currentOntologyVersion = ontology.ontology_version;
+    const effective = withEffectiveAccessPolicy(ontology);
+    this.ontology = effective.ontology;
+    this.accessPolicyMigratedFromLegacy = effective.migrated_from_legacy;
+    if (effective.ontology.ontology_version > this.meta.currentOntologyVersion) {
+      this.meta.currentOntologyVersion = effective.ontology.ontology_version;
     }
+  }
+  getAccessPolicyState(): {
+    readonly access_policy: AccessPolicy;
+    readonly migrated_from_legacy: boolean;
+  } {
+    return {
+      access_policy: this.ontology.access_policy ?? createDefaultOntologyFile().access_policy!,
+      migrated_from_legacy: this.accessPolicyMigratedFromLegacy,
+    };
   }
   getDecisions(): DecisionEntry[] {
     return [...this.decisions];
@@ -205,8 +219,9 @@ export class SqliteFtsReadModelStore extends SqliteProposalStoreBase implements 
         pendingConcepts: this.pendingConcepts,
         relationsById: this.relationsById,
         meta: this.meta,
+        // 统一经 setOntology 装载（v1.3 旧库内存派生 access_policy + migrated 标记随装载置位）
         setSnapshotState: (ontology, decisions) => {
-          this.ontology = ontology;
+          this.setOntology(ontology);
           this.decisions = decisions;
         },
         enrichDocument: (doc) => enrichDocument(doc, this.projectionEnricher, this.documentsById),
@@ -226,8 +241,9 @@ export class SqliteFtsReadModelStore extends SqliteProposalStoreBase implements 
       pendingConcepts: this.pendingConcepts,
       relationsById: this.relationsById,
       meta: this.meta,
+      // 统一经 setOntology 装载（与 rebuild 同一派生口径，stdio 长连接保鲜零漂移）
       setSnapshotState: (ontology, decisions) => {
-        this.ontology = ontology;
+        this.setOntology(ontology);
         this.decisions = decisions;
       },
       enrichDocument: (doc) => enrichDocument(doc, this.projectionEnricher, this.documentsById),
@@ -274,9 +290,8 @@ export class SqliteFtsReadModelStore extends SqliteProposalStoreBase implements 
 
   setPendingConcepts(items: readonly PendingConcept[]): void {
     this.engine.replacePendingAll(items);
-    // 内存镜像与派生层对齐：wikilink 候选整表替换（DB 侧仅 PRUNE wikilink 行），
-    // `llm_discovery` 候选自 DB 回读保留——扫描（watcher/校准/黑名单变更）绝不丢失
-    // M9 LLM 候选（否则内存空、DB 留行，读通道呈现「假空列表」）。
+    // 内存镜像与派生层对齐：wikilink 行整表替换（DB 仅 PRUNE wikilink），llm_discovery
+    // 行自 DB 回读保留——扫描/监听绝不丢 M9 LLM 候选（防读通道「假空列表」）。
     this.pendingConcepts.clear();
     for (const pending of this.engine.listAllPendingRows()) {
       this.pendingConcepts.set(pending.pending_key, pending);

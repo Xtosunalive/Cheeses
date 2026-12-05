@@ -826,10 +826,18 @@ export interface IsolatedFullStackHandle {
  * `extraEnv`（M8 起）原样透传给隔离后端（mock AI 端点 env 注入，见 m8-fixtures.ts）。
  */
 export async function startIsolatedFullStack(
-  options: CreateVaultOptions & { readonly extraEnv?: Readonly<Record<string, string>> } = {},
+  options: CreateVaultOptions & {
+    readonly extraEnv?: Readonly<Record<string, string>>;
+    /**
+     * 在隔离库启动前写入自定义播种内容（如旧版 `ontology/ontology.yaml`、笔记预热）。
+     * 仅 tests 夹具使用；回调严格局限在该临时库目录内（os.tmpdir() 隔离不变）。
+     */
+    readonly prepareVault?: (vaultDir: string) => void;
+  } = {},
 ): Promise<IsolatedFullStackHandle> {
   installProcessCleanupHandlers();
   const vault = createIsolatedVault(options);
+  options.prepareVault?.(vault.dir);
 
   let server: IsolatedServerHandle | undefined;
   let viteChild: ChildProcess | undefined;

@@ -53,6 +53,7 @@ import {
 import { applyWikiDraftImpl } from "./command-wiki.js";
 import { createDefaultOntologyFile, loadOntologyFile, sha256Hex } from "./loader-truth.js";
 import { serializeYamlFile } from "./loader-yaml.js";
+import { upgradeOntologyForWrite } from "./policy-migration.js";
 import type { ReadModelStore } from "./read-model.js";
 
 export interface ExclusiveCommandContext {
@@ -118,6 +119,19 @@ export class CommandService implements CommandKernel {
   }
 
   /**
+   * `ontology/ontology.yaml` 唯一正式落盘原语（v1.3 ADR-073 旧库保守迁移写侧收口）：
+   * 任何经 Command 对 ontology.yaml 的正式写盘必须经此原语——在同一原子写内升级为
+   * v1.3 新格式（补写生效态 `access_policy` + 剔除全部 `domains[].ai_accessible` 废弃
+   * 字段），随后刷新内存生效态。版本 bump 语义由调用方自行决定。
+   */
+  async persistOntologyUnlocked(next: OntologyFile): Promise<OntologyFile> {
+    const upgraded = upgradeOntologyForWrite(next);
+    await this.atomicWriteRel("ontology/ontology.yaml", serializeYamlFile(upgraded));
+    this.store.setOntology(upgraded);
+    return upgraded;
+  }
+
+  /**
    * Executes a multi-step compound operation (such as full library scan) exclusively inside
    * the serial write queue, providing unlocked atomic batch primitives to prevent races and
    * avoid re-entrant deadlocks.
@@ -167,8 +181,7 @@ export class CommandService implements CommandKernel {
       ...ontologyFile,
       ontology_version: nextVersion,
     };
-    await this.atomicWriteRel("ontology/ontology.yaml", serializeYamlFile(updated));
-    this.store.setOntology(updated);
+    await this.persistOntologyUnlocked(updated);
     this.store.setOntologyVersion(nextVersion);
   }
 
@@ -331,10 +344,7 @@ export class CommandService implements CommandKernel {
       if (loaded.exists) {
         return loaded.file;
       }
-      const def = createDefaultOntologyFile();
-      await this.atomicWriteRel("ontology/ontology.yaml", serializeYamlFile(def));
-      this.store.setOntology(def);
-      return def;
+      return this.persistOntologyUnlocked(createDefaultOntologyFile());
     });
   }
 }

@@ -8,14 +8,13 @@ import type { AiStatusResponse, UpdateAiPreferencesRequest } from "@cheeses/shar
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Card, Empty, Spin, Switch, Typography, theme } from "antd";
 import { AiPromptCard } from "./AiPromptCard";
+import { AiScopeCard } from "./AiScopeCard";
 
 /**
- * 设置 → 语义编译（ADR-058，对齐 auto-ontology SemanticCompilation + 成熟 Agent 提示词心智）：
- * 页顶警示条（不占卡）：发现模型未配置时引导直跳「模型」页；
- * 1. 编译状态卡：单行「上次编译：时间 · 状态」+ 待扫描水位 +「立即扫描」；
- * 2. 策略开关卡：每项开关附直白效果说明（同义词归并建议 / 候选关系抽取）；
- * 3. 概念提炼指令卡、4. 概念综述指令卡（同一 AiPromptCard 渲染两次，各自独立保存与内置规则折叠）。
- * 卡序与卡名见 ADR-064（一卡一类）。
+ * 设置 → 语义编译（ADR-058 / v1.3 ADR-073，卡序见 ADR-064 + 契约 07 §三.6）：
+ * 页顶警示条（不占卡）：发现模型未配置时引导直跳「模型」页；旧库授权配置保守迁移时
+ * 引导核对「允许范围」并保存一次（`migrated_from_legacy`）；
+ * 卡序（一卡一类，ADR-064）：编译状态 → 允许范围（v1.3 新增）→ 策略开关 → 概念提炼指令 → 概念综述指令。
  */
 
 const AI_STATUS_STALE_TIME_MS = 15_000;
@@ -31,6 +30,10 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
     queryKey: queryKeys.aiStatus,
     queryFn: apiClient.getAiStatus,
     staleTime: AI_STATUS_STALE_TIME_MS,
+  });
+  const policyQuery = useQuery({
+    queryKey: queryKeys.accessPolicy,
+    queryFn: apiClient.getAccessPolicy,
   });
 
   const discoveryMutation = useMutation({
@@ -131,6 +134,17 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
         />
       ) : null}
 
+      {/* 页顶信息条（可关闭，不占卡）：旧库授权配置保守迁移后引导核对并保存一次（AC-R13-02） */}
+      {policyQuery.data?.migrated_from_legacy ? (
+        <Alert
+          type="info"
+          showIcon
+          closable
+          title="检测到旧版授权配置已保守迁移，请核对下方「允许范围」并保存一次。"
+          data-testid="ai-scope-migrated-hint"
+        />
+      ) : null}
+
       <Card size="small" title="编译状态" data-testid="ai-status-card">
         <div className="space-y-3">
           {/* ADR-066 行式布局对齐 auto-ontology：内容行一律「带边框圆角条 + 左标签说明竖排 + 右动作」 */}
@@ -170,26 +184,17 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
               </span>
               <Typography.Text type="secondary" className="block">
                 {authorizedCount === 0
-                  ? "尚无已授权笔记，请先为知识域开启「允许 AI / MCP 访问」"
+                  ? "尚无允许云端加工的笔记，可在下方「允许范围」卡勾选目录或文档"
                   : pendingDelta === 0
                     ? `已授权 ${authorizedCount ?? 0} 篇均为最新`
                     : "仅扫描新增或改动的笔记，结果进入待确认"}
               </Typography.Text>
             </div>
-            {authorizedCount === 0 && onNavigatePanel ? (
-              <Button
-                type="link"
-                size="small"
-                className="px-0!"
-                onClick={() => onNavigatePanel("zones")}
-                data-testid="link-goto-zones"
-              >
-                去配置知识域
-              </Button>
-            ) : null}
           </div>
         </div>
       </Card>
+
+      <AiScopeCard />
 
       <Card size="small" title="策略开关" data-testid="ai-preferences-card">
         <div className="flex flex-col gap-3">

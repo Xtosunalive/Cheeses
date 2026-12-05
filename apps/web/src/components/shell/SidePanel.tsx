@@ -45,10 +45,13 @@ export function SidePanel({
 export function SidePanelSection({
   title,
   extra,
+  testId,
   children,
 }: {
   title?: string;
   extra?: ReactNode;
+  /** 组件测试锚点（契约 07 §三.9：如 document-resolved-domains）。 */
+  testId?: string;
   children: ReactNode;
 }) {
   const { token } = theme.useToken();
@@ -60,6 +63,7 @@ export function SidePanelSection({
         background: token.colorBgContainer,
         border: `1px solid ${token.colorBorderSecondary}`,
       }}
+      data-testid={testId}
     >
       {title || extra ? (
         <div className="flex items-center justify-between gap-2">

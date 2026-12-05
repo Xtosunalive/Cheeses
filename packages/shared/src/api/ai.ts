@@ -55,6 +55,11 @@ export const DiscoveryRunRequestSchema = z.strictObject({
   dir_path: z.string().min(1).optional(),
   /** true 时忽略 `(document_id, content_hash)` 增量水位，强制全量重跑。 */
   force: z.boolean().optional(),
+  /**
+   * v1.3（ADR-073）：云端模型命中 `ai_processing` 范围外时的就地单次确认——仅放行当次
+   * 执行并记入 `ai_audit_logs`，绝不改写 `ontology.yaml#access_policy`（AC-R13-06）。
+   */
+  one_time_consent: z.boolean().optional(),
 });
 export type DiscoveryRunRequest = z.infer<typeof DiscoveryRunRequestSchema>;
 
@@ -75,6 +80,11 @@ export type DiscoveryRunResponse = z.infer<typeof DiscoveryRunResponseSchema>;
 
 export const WikiDraftRequestSchema = z.strictObject({
   concept_id: z.string().min(1),
+  /**
+   * v1.3（ADR-073）：云端模型范围外的就地单次确认（`ai.interactive` 门禁）——仅放行当次
+   * 起草并记审计，绝不改写 `ontology.yaml#access_policy`（AC-R13-06）。
+   */
+  one_time_consent: z.boolean().optional(),
 });
 export type WikiDraftRequest = z.infer<typeof WikiDraftRequestSchema>;
 

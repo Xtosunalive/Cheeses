@@ -10,6 +10,7 @@ import {
 } from "@cheeses/shared";
 import { assertPathInSandbox, assertSourceFilePath } from "../../boot/sandbox.js";
 import type { CommandService, SourceDocumentBatchUpsert } from "../../core/command.js";
+import { isPendingEvidenceQuarantined } from "../../core/ignore-paths.js";
 import { loadSourcesFile, sha256Hex } from "../../core/loader-truth.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import type { DiscovererPort } from "../discovery/index.js";
@@ -319,7 +320,21 @@ export async function scanLibraryCore(
       auto_moved_docs: autoMovedDocs,
       auto_cleaned_relations: rebuildResult.auto_cleaned_relations,
       invalid_concepts: invalidConcepts,
-      pending_count: store.pendingConcepts.size,
+      // v1.2.3 红队观察项收口：扫描摘要 pending_count 与文档列表/详情同口径——
+      // 证据命中 ignore_paths 的持久化候选按隔离谓词整条剔除（取消排除即恢复）。
+      pending_count: countVisiblePendingConcepts(store),
     };
   });
+}
+
+/** 可见待确认候选计数（ADR-071 ② 隔离口径；与 tree.ts / detail.ts 同谓词零缓存）。 */
+function countVisiblePendingConcepts(store: ReadModelStore): number {
+  const ignorePaths = store.getOntology().ignore_paths;
+  let count = 0;
+  for (const pending of store.pendingConcepts.values()) {
+    if (!isPendingEvidenceQuarantined(pending.evidence, ignorePaths)) {
+      count += 1;
+    }
+  }
+  return count;
 }

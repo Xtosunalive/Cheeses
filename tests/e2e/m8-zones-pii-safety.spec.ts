@@ -151,7 +151,6 @@ async function createDomainViaApi(
     name: string;
     description?: string;
     color?: "sky" | "pink";
-    ai_accessible?: boolean;
     match_tags?: string[];
   },
 ): Promise<DomainWriteResponse> {
@@ -168,7 +167,7 @@ function writeNote(vaultDir: string, relPath: string, content: string): void {
 }
 
 test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型连通 / PII / 统一流水 + AC-R7-07 防串态）", () => {
-  test("12. 剧本 10① 知识域：顶栏同步图标退役 0 匹配、默认域卡片开关关闭、两步向导新建「工程笔记」(#架构) 并一键授权 (AC-R8-01 / ADR-054 / ADR-049)", async ({
+  test("12. 剧本 10① 知识域（v1.3 纯语义化）：顶栏同步图标退役 0 匹配、全页无 ai_accessible 授权开关、两步向导新建「工程笔记」(#架构) (AC-R8-01 / AC-R13-01 / ADR-054 / ADR-049)", async ({
     page,
   }) => {
     const stack: IsolatedFullStackHandle = await startIsolatedFullStack({});
@@ -196,13 +195,14 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
       // ① ADR-054：顶栏仅留 ⌘K 与主题切换，同步图标全站 0 匹配
       await expectSyncIconRetired(page);
 
-      // ② 齿轮 → 设置 → 知识域；默认域卡片存在且开关关闭
+      // ② 齿轮 → 设置 → 知识域；默认域卡片存在；v1.3 全页零授权开关（域回归纯语义空间）
       await openSettingsPanel(page, "zones");
       const defaultCard = page.locator('[data-testid="zone-card"][data-zone-default="true"]');
       await expect(defaultCard).toBeVisible();
       await expect(defaultCard).toContainText("默认知识域");
-      await expect(defaultCard).toHaveAttribute("data-ai-accessible", "false");
-      await expect(defaultCard.locator(".ant-switch")).toHaveAttribute("aria-checked", "false");
+      await expect(defaultCard).not.toHaveAttribute("data-ai-accessible");
+      await expect(defaultCard.locator(".ant-switch")).toHaveCount(0);
+      await expect(page.getByRole("switch", { name: "允许 AI / MCP 访问" })).toHaveCount(0);
 
       // 默认域 ⋮ 菜单不提供「删除」项（VAL-07 默认域不可删，兜底 409 由 API 段实证）
       await defaultCard.getByTestId("zone-card-menu").click();
@@ -238,25 +238,19 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
       // 直接点击新域卡片本体进入详情页，确认已保存的 match_tags 完整回显不重置
       const engineeringCard = page.locator('[data-testid="zone-card"][data-zone-name="工程笔记"]');
       await expect(engineeringCard).toBeVisible();
-      await expect(engineeringCard).toHaveAttribute("data-ai-accessible", "false");
+      await expect(engineeringCard).not.toHaveAttribute("data-ai-accessible");
       await expect(engineeringCard).toContainText("标签：架构");
       await engineeringCard.click();
       await expect(page.getByTestId("zone-detail-page")).toBeVisible();
       await expect(page.getByTestId("zone-detail-page")).toContainText("架构");
       await page.getByTestId("btn-back-to-zones").click();
 
-      // ④ 新域卡片一键「允许 AI / MCP 访问」
-      await expect(engineeringCard).toBeVisible();
-      await Promise.all([
-        page.waitForResponse(
-          (res) => res.url().includes("/api/domains/") && res.request().method() === "PATCH",
-        ),
-        engineeringCard.getByRole("switch", { name: "允许 AI / MCP 访问" }).click(),
-      ]);
-      await expect(engineeringCard).toHaveAttribute("data-ai-accessible", "true");
-      await expect(engineeringCard.locator(".ant-switch")).toHaveAttribute("aria-checked", "true");
+      // ④ v1.3（ADR-073）：知识域卡片与详情页零「允许 AI / MCP 访问」授权开关（防回潮）；
+      // 访问边界唯一由「语义编译允许范围 / MCP 开放范围」两卡承载
+      await expect(page.getByRole("switch", { name: "允许 AI / MCP 访问" })).toHaveCount(0);
+      await expect(page.getByTestId("settings-zones-panel").locator(".ant-switch")).toHaveCount(0);
 
-      // ⑤ API + 真身磁盘双核对：域写入 ontology.yaml#domains[] 且授权态回读一致
+      // ⑤ API + 真身磁盘双核对：域写入 ontology.yaml#domains[]；响应与磁盘均零 ai_accessible
       const domains = await fetchIsolatedJson(
         stack,
         "/api/domains",
@@ -265,14 +259,16 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
       const engineering = domains.domains.find((d) => d.name === "工程笔记");
       assertNoPathLeakage(JSON.stringify(domains), stack.vault, "GET /api/domains");
       expect(engineering, "新建域必须出现在 domains 列表").toBeTruthy();
-      expect(engineering!.ai_accessible).toBe(true);
+      expect("ai_accessible" in engineering!).toBe(false);
       expect(engineering!.match_tags.some((t) => t.replace(/^#/, "") === "架构")).toBe(true);
       const defaultDomain = domains.domains.find((d) => d.name === "默认知识域");
-      expect(defaultDomain?.ai_accessible).toBe(false);
+      expect(defaultDomain).toBeTruthy();
+      expect("ai_accessible" in defaultDomain!).toBe(false);
 
       const ontologyText = fs.readFileSync(path.join(vaultDir, "ontology/ontology.yaml"), "utf8");
       expect(ontologyText.includes("工程笔记")).toBe(true);
       expect(ontologyText.includes("match_tags")).toBe(true);
+      expect(ontologyText.includes("ai_accessible")).toBe(false);
 
       await expectSyncIconRetired(page);
     } finally {
@@ -362,39 +358,41 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
     }
   });
 
-  test("14. 剧本 10③ 未授权 Fail-Closed：私有域与双标文档触发 AI 发现 403 拒发、UI 呈现清晰错误且云端 0 请求 (AC-R8-01 / AC-R9-01 / ADR-049)", async ({
+  test("14. 剧本 10③（v1.3 策略门）范围外 Fail-Closed：白名单外文档点「AI 发现」403 AI_CONSENT_REQUIRED → 前台就地弹单次确认框、云端 0 请求 (AC-R13-06 / AC-R8-01)", async ({
     page,
   }) => {
     // M9 解封注：真实发现链路 + Vite 冷启动显著加长用时，60s 默认预算不足（断言体不变）
     test.setTimeout(120_000);
     const mock = await startMockLlmEndpoint();
+    // v1.3 单次确认只在云端模型通道触发（本机回环模型免白名单直通），故出域槽位指向
+    // 非回环「云端形态」端点
     const stack: IsolatedFullStackHandle = await startIsolatedFullStack({
-      extraEnv: buildMockAiEnv(mock),
+      extraEnv: buildMockAiEnvForTasks(mock, ["discovery"], { endpoint: "cloud" }),
     });
     const vaultDir = stack.vault.dir;
     try {
       writeNote(vaultDir, "notes/private-only.md", buildPlainNoteContent(["私密"]));
       writeNote(vaultDir, "notes/both-tags.md", buildPlainNoteContent(["架构", "私密"]));
       await scanLibraryViaApi(stack.apiBaseUrl);
+      // v1.3：域纯语义化（无授权字段）——即便文档按标签落入主题域，云端 AI 白名单
+      // （access_policy.ai_processing）保持全空 Fail-Closed，发现必须就地单次确认
       await createDomainViaApi(stack, {
         name: "工程笔记",
-        description: "授权域",
+        description: "主题域（对照：域归属不等于云端 AI 授权）",
         color: "sky",
-        ai_accessible: true,
         match_tags: ["架构"],
       });
       await createDomainViaApi(stack, {
         name: "个人空间",
-        description: "未授权私有域",
+        description: "私有主题域",
         color: "pink",
-        ai_accessible: false,
         match_tags: ["私密"],
       });
 
       await page.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
       await navigateToView(page, "文档库");
 
-      // ① 私有域文档：点「AI 发现」→ 403 拒发 + UI 清晰错误（非静默）
+      // ① 私有主题域文档：点「AI 发现」→ 403 AI_CONSENT_REQUIRED → 就地弹单次确认框（非死胡同 403）
       await page
         .locator('[data-testid="document-row"][data-doc-path="notes/private-only.md"]')
         .click();
@@ -405,11 +403,19 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
       const rejected = await discoverResponse403;
       expect(rejected.status()).toBe(403);
 
-      // 错误文案取自 ERROR_REGISTRY（AI_SCOPE_FORBIDDEN 用户文案，零底层黑话）
-      await expect(page.getByText(/未开放云端处理/).first()).toBeVisible();
+      // AntD Modal 的 data-testid 落在零尺寸 .ant-modal-root 上：可见性改用 dialog 角色定位
+      const consentDialog = page.getByRole("dialog", { name: "允许本次发往云端分析？" });
+      await expect(consentDialog).toBeVisible();
+      await expect(page.getByTestId("btn-ai-consent-once")).toBeVisible();
+      await expect(page.getByTestId("btn-ai-consent-allow-scope")).toContainText(
+        "允许「notes/」目录",
+      );
       expect(mock.requests.length).toBe(0);
+      // 取消确认：弹窗就地收起，不发生任何出网
+      await page.getByTestId("btn-ai-consent-cancel").click();
+      await expect(consentDialog).toBeHidden();
 
-      // ② 双标文档（授权域 × 私有域）：多域全授权 Fail-Closed，同样 403
+      // ② 双标文档（#架构 × #私密）：v1.3 域归属不再决定授权，同样范围外就地确认
       await navigateToView(page, "文档库");
       await page
         .locator('[data-testid="document-row"][data-doc-path="notes/both-tags.md"]')
@@ -419,9 +425,10 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
       );
       await page.getByTestId("action-ai-discover").click();
       expect((await discoverResponse403b).status()).toBe(403);
+      await expect(page.getByRole("dialog", { name: "允许本次发往云端分析？" })).toBeVisible();
       expect(mock.requests.length).toBe(0);
 
-      // ③ API 交叉核对：403 错误信封错误码为 AI_SCOPE_FORBIDDEN
+      // ③ API 交叉核对：403 错误信封错误码为 AI_CONSENT_REQUIRED（未带 one_time_consent）
       const treeDocs = (
         await fetchIsolatedJson(
           stack,
@@ -438,7 +445,7 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
       });
       expect(direct.status).toBe(403);
       const envelope = (await direct.json()) as { error?: { code?: string } };
-      expect(envelope.error?.code).toBe("AI_SCOPE_FORBIDDEN");
+      expect(envelope.error?.code).toBe("AI_CONSENT_REQUIRED");
     } finally {
       await stack.stop();
       await mock.stop();
@@ -610,11 +617,22 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
       await scanLibraryViaApi(stack.apiBaseUrl);
       await createDomainViaApi(stack, {
         name: "工程笔记",
-        description: "授权域",
+        description: "主题域",
         color: "sky",
-        ai_accessible: true,
         match_tags: ["架构"],
       });
+      // v1.3（ADR-073）：云端白名单经 access-policy 生效——notes/ 目录加入 ai_processing
+      // （出域槽位为非回环「云端形态」，白名单门必须真实放行本篇）
+      await fetchIsolatedJson(
+        stack,
+        "/api/settings/access-policy",
+        (raw: unknown) =>
+          raw as { access_policy: { ai_processing: { allowed_dir_prefixes: string[] } } },
+        {
+          method: "PATCH",
+          body: { ai_processing: { allowed_dir_prefixes: ["notes"] } },
+        },
+      );
 
       await page.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
 

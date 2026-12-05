@@ -1,33 +1,33 @@
-import { type AiModelSlot, CheesesError, type WikiDraftResponse } from "@cheeses/shared";
+import { CheesesError, type WikiDraftResponse } from "@cheeses/shared";
 import { isFreeBodyEffectivelyEmpty } from "../../core/block-patcher.js";
 import { sha256Hex } from "../../core/loader-truth.js";
 import type { LocalSecurityManager } from "../../core/local-security.js";
+import { classifyEgress, evaluatePolicy } from "../../core/policy.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import { callChatCompletion } from "./llm-client.js";
-import { resolveAiTimeoutMs, resolveEffectiveModelConfig } from "./model-config.js";
+import { resolveEffectiveModelConfig } from "./model-config.js";
 import type { PiiGuard } from "./pii-guard.js";
+import { type FencedDocumentChunk, fenceUntrustedDocument } from "./prompt-fence.js";
 import {
-  type FencedDocumentChunk,
-  type LlmWikiDraftOutput,
-  LlmWikiDraftOutputSchema,
-  WIKI_SYSTEM_PROMPT,
-  buildValidationRetryMessage,
-  buildWikiUserMessage,
-  fenceUntrustedDocument,
-} from "./prompt-fence.js";
+  type WikiChunkCallInput,
+  WikiDraftAuditWriter,
+  type WikiLlmCaller,
+  callWikiChunk,
+} from "./wiki-drafter-support.js";
+
+export type { WikiLlmCaller };
 
 /**
- * LLM Wiki 综述起草（ADR-052，契约 07 §2.2 `POST /api/ai/wiki/draft`）：
- * - 仅为已确认概念起草：`format_status=valid` + 全所属域授权（`ai_accessible_all=1`，
- *   未授权 403 Fail-Closed）；生成前磁盘零改动，草稿仅写 `wiki_drafts` 表；
- * - 出域链路复用发现管线同一纪律：出处摘录过 PII 策略守卫（skip → 403? 不——wiki 起草
- *   命中 skip 策略时同样拒绝出网并报错）→ 占位符围栏 → `json_object` + 回喂重试 1 次
- *   → 回包当次内存还原（0 残留占位符）；
+ * LLM Wiki 综述起草（ADR-052，契约 07 §2.2 `POST /api/ai/wiki/draft`；v1.3 ADR-073）：
+ * - 仅为已确认概念起草：`format_status=valid` + `core/policy` 的 `ai.interactive` 门禁
+ *   （白名单/本机回环直通；范围外 `403 AI_CONSENT_REQUIRED` 支持 `one_time_consent`
+ *   单次确认并记审计；黑名单硬拦截 403 不可被确认越过）；生成前磁盘零改动，
+ *   草稿仅写 `wiki_drafts` 表（审计与 LLM 调用支撑件见 wiki-drafter-support.ts）；
+ * - 出域链路复用发现管线同一纪律：出处摘录过 PII 策略守卫（skip → 拒绝出网并报错）→
+ *   占位符围栏 → `json_object` + 回喂重试 1 次 → 回包当次内存还原（0 残留占位符）；
  * - 双指纹 CAS：`draft_sha256 = sha256(draft_markdown)` + `base_file_sha256 =`
  *   草稿生成时概念页磁盘指纹；落盘校验归 Command（`wiki-apply`，VAL-08 verifyWikiDraftCas）。
  */
-
-export type WikiLlmCaller = typeof callChatCompletion;
 
 export interface WikiDrafterDeps {
   readonly store: ReadModelStore;
@@ -41,22 +41,35 @@ export class WikiDrafter {
   private readonly piiGuard: PiiGuard;
   private readonly security: LocalSecurityManager | undefined;
   private readonly callLlm: WikiLlmCaller;
-  private auditRetentionResolver: (() => number) | null = null;
+  private readonly audit: WikiDraftAuditWriter;
 
   constructor(deps: WikiDrafterDeps) {
     this.store = deps.store;
     this.piiGuard = deps.piiGuard;
     this.security = deps.security;
+    // 缺省回落真实出网通道（与 DiscoveryPipeline 同款缺省；测试经 deps.callLlm 注入替身），
+    // 组合根漏注入绝不允许静默降级为恒 502 stub。
     this.callLlm = deps.callLlm ?? callChatCompletion;
+    this.audit = new WikiDraftAuditWriter(deps.store);
   }
 
   /** 组合根注入审计保留天数读取器。 */
   setAuditRetentionResolver(resolver: (() => number) | null): void {
-    this.auditRetentionResolver = resolver;
+    this.audit.setRetentionResolver(resolver);
   }
 
-  /** 为指定已确认概念生成只读预览草稿（磁盘零改动；同一概念仅保留最新一份）。 */
-  async draftWiki(conceptId: string): Promise<WikiDraftResponse> {
+  /**
+   * 为指定已确认概念生成只读预览草稿（磁盘零改动；同一概念仅保留最新一份）。
+   * v1.3（ADR-073）：统一经 `core/policy.evaluatePolicy` 的 `ai.interactive` 门禁——
+   * 白名单或本机回环直通；范围外未带 `oneTimeConsent` 抛 `403 AI_CONSENT_REQUIRED`，
+   * 带 `true` 仅放行当次并写 `ai_audit_logs` 单次确认摘要（绝不改写 ontology.yaml）；
+   * 黑名单（证据命中 ignore_paths）硬拦截 403，不可被单次确认越过。
+   */
+  async draftWiki(input: {
+    readonly conceptId: string;
+    readonly oneTimeConsent?: boolean;
+  }): Promise<WikiDraftResponse> {
+    const conceptId = input.conceptId;
     const { slot, apiKey } = resolveEffectiveModelConfig(
       "wiki",
       this.security?.getAiModelsConfig(),
@@ -81,16 +94,13 @@ export class WikiDrafter {
     ) {
       throw new CheesesError(404, "NOT_FOUND", "未找到对应的已确认概念，请刷新后重试。");
     }
-    if (runtime.ai_accessible_all !== 1) {
-      throw new CheesesError(
-        403,
-        "AI_SCOPE_FORBIDDEN",
-        "该概念所属知识域未开放云端处理，已按授权边界拦截本次综述起草。",
-        {
-          remediation: "请先在「设置 → 知识域」为概念所属逻辑域开启「允许 AI / MCP 访问」。",
-        },
-      );
-    }
+    this.enforceInteractivePolicy(
+      conceptId,
+      runtime.concept.domain_ids,
+      runtime.concept.evidence.map((ev) => ev.relative_path),
+      slot.base_url,
+      input.oneTimeConsent === true,
+    );
 
     const runId = crypto.randomUUID();
     const startedAt = Date.now();
@@ -116,7 +126,7 @@ export class WikiDrafter {
     ];
     const piiDecision = this.piiGuard.guard(segments.join(separator), slot.base_url);
     if (piiDecision.action === "skip") {
-      this.appendPiiAudit(
+      this.audit.appendPii(
         "skipped",
         conceptId,
         `概念或出处含敏感项按策略跳过（${piiDecision.hit_summary}）`,
@@ -142,20 +152,17 @@ export class WikiDrafter {
     });
     const redactedCount = piiDecision.action === "redact" ? piiDecision.hit_count : 0;
 
-    const preferencePrefix = this.store.getOntology().ai_preferences?.wiki_prompt_prefix ?? "";
-    const draft = await this.callWikiChunk(
-      {
-        conceptId,
-        slot,
-        apiKey,
-        conceptLabel: guardedConceptLabel,
-        knowledgeLines: guardedKnowledgeLines,
-        preferencePrefix,
-        fencedSources,
-      },
-      (message) => {
-        this.appendLlmAudit(conceptId, slot, "error", message, Date.now() - startedAt);
-      },
+    const chunkInput: WikiChunkCallInput = {
+      conceptId,
+      slot,
+      apiKey,
+      conceptLabel: guardedConceptLabel,
+      knowledgeLines: guardedKnowledgeLines,
+      preferencePrefix: this.store.getOntology().ai_preferences?.wiki_prompt_prefix ?? "",
+      fencedSources,
+    };
+    const draft = await callWikiChunk(chunkInput, this.callLlm, this.audit, (message) =>
+      this.audit.appendLlm(conceptId, slot, "error", message, Date.now() - startedAt),
     );
 
     // 回包单次统一内存还原（共享唯一序号映射，0 残留 0 串值）
@@ -163,7 +170,7 @@ export class WikiDrafter {
       .restore(draft.draft_markdown.trim(), piiDecision.restore_map)
       .trim();
     if (redactedCount > 0) {
-      this.appendPiiAudit("ok", conceptId, `自动脱敏 ${redactedCount} 处后发送（回包当次还原）`);
+      this.audit.appendPii("ok", conceptId, `自动脱敏 ${redactedCount} 处后发送（回包当次还原）`);
     }
 
     const draftId = crypto.randomUUID();
@@ -181,7 +188,7 @@ export class WikiDrafter {
       suggested_mode: suggestedMode,
       created_at: new Date().toISOString(),
     });
-    this.appendLlmAudit(conceptId, slot, "ok", "综述草稿生成完成", Date.now() - startedAt);
+    this.audit.appendLlm(conceptId, slot, "ok", "综述草稿生成完成", Date.now() - startedAt);
 
     return {
       draft_id: draftId,
@@ -201,180 +208,56 @@ export class WikiDrafter {
     return { discarded: true };
   }
 
-  private async callWikiChunk(
-    input: {
-      readonly conceptId: string;
-      readonly slot: AiModelSlot;
-      readonly apiKey: string;
-      readonly conceptLabel: string;
-      readonly knowledgeLines: readonly string[];
-      readonly preferencePrefix: string;
-      readonly fencedSources: readonly FencedDocumentChunk[];
-    },
-    onErrorAudit: (message: string) => void,
-  ): Promise<LlmWikiDraftOutput> {
-    const baseMessages = [
-      { role: "system" as const, content: WIKI_SYSTEM_PROMPT },
-      {
-        role: "user" as const,
-        content: buildWikiUserMessage({
-          conceptLabel: input.conceptLabel,
-          knowledgeLines: input.knowledgeLines,
-          preferencePrefix: input.preferencePrefix,
-          fencedSources: input.fencedSources,
-        }),
-      },
-    ];
-    const callArgs = {
-      slot: input.slot,
-      apiKey: input.apiKey,
-      timeoutMs: resolveAiTimeoutMs(),
-      responseFormat: { type: "json_object" as const },
-    };
-
-    const attempt = async (
-      messages: ReadonlyArray<{ role: "system" | "user" | "assistant"; content: string }>,
-      canRetry: boolean,
-    ): Promise<
-      | { ok: true; value: LlmWikiDraftOutput }
-      | { ok: false; canRetry: true; rawContent: string; zodMessage: string }
-      | { ok: false; canRetry: false }
-    > => {
-      let result: Awaited<ReturnType<WikiLlmCaller>>;
-      try {
-        result = await this.callLlm({ ...callArgs, messages });
-      } catch (err) {
-        onErrorAudit(`模型端点调用失败：${err instanceof Error ? err.message : String(err)}`);
-        throw err;
-      }
-      this.appendLlmAudit(input.conceptId, input.slot, "ok", "综述块调用完成", result.latency_ms, {
-        provider: result.provider,
-        requestModel: result.request_model,
-        responseModel: result.response_model,
-        inputTokens: result.input_tokens,
-        outputTokens: result.output_tokens,
-        finishReason: result.finish_reason,
-      });
-      let value: unknown;
-      try {
-        value = JSON.parse(result.content);
-      } catch {
-        return canRetry
-          ? {
-              ok: false,
-              canRetry: true,
-              rawContent: result.content,
-              zodMessage: "输出不是合法 JSON",
-            }
-          : { ok: false, canRetry: false };
-      }
-      const parsed = LlmWikiDraftOutputSchema.safeParse(value);
-      if (parsed.success) {
-        return { ok: true, value: parsed.data };
-      }
-      return canRetry
-        ? {
-            ok: false,
-            canRetry: true,
-            rawContent: result.content,
-            zodMessage: parsed.error.issues[0]?.message ?? "输出不符合 Schema",
-          }
-        : { ok: false, canRetry: false };
-    };
-
-    const first = await attempt(baseMessages, true);
-    if (first.ok) {
-      return first.value;
-    }
-    if (!first.canRetry) {
-      throw new CheesesError(
-        502,
-        "AI_ENDPOINT_ERROR",
-        "模型综述输出连续 2 次非法，本次起草已取消，请重试。",
-      );
-    }
-    const second = await attempt(
-      [
-        ...baseMessages,
-        { role: "assistant" as const, content: first.rawContent },
-        { role: "user" as const, content: buildValidationRetryMessage(first.zodMessage, "wiki") },
-      ],
-      false,
-    );
-    if (second.ok) {
-      return second.value;
-    }
-    throw new CheesesError(
-      502,
-      "AI_ENDPOINT_ERROR",
-      "模型综述输出连续 2 次非法，本次起草已取消，请重试。",
-    );
-  }
-
-  // 出场校验门预留：出处摘录已按「原文实存证据」读取（evidence[] 来自真身 frontmatter，
-  // 字节级可信）；LLM 回包不再回写证据，故此处无需二次核验。
-
-  private appendLlmAudit(
+  /**
+   * `ai.interactive` 统一策略门禁（事实全部现取，零缓存）：allow 直通；confirm 视
+   * `oneTimeConsent` 落「单次确认审计」或抛 403 AI_CONSENT_REQUIRED；deny 硬拦截 403。
+   */
+  private enforceInteractivePolicy(
     conceptId: string,
-    slot: AiModelSlot,
-    status: "ok" | "error",
-    detailSummary: string,
-    durationMs: number,
-    result?: {
-      readonly provider: string;
-      readonly requestModel: string;
-      readonly responseModel: string;
-      readonly inputTokens: number | null;
-      readonly outputTokens: number | null;
-      readonly finishReason: string;
-    },
+    domainIds: readonly string[],
+    evidenceRelPaths: readonly string[],
+    endpointBaseUrl: string,
+    oneTimeConsent: boolean,
   ): void {
-    this.store.appendAiAuditLog(
+    const ontology = this.store.getOntology();
+    const { access_policy } = this.store.getAccessPolicyState();
+    const decision = evaluatePolicy(
+      { kind: "local_owner" },
+      "ai.interactive",
       {
-        category: "llm_call",
-        operation: "wiki",
-        actor: "LocalOwner",
-        provider: result?.provider ?? "",
-        request_model: result?.requestModel ?? slot.model,
-        response_model: result?.responseModel ?? "",
-        input_tokens: result?.inputTokens ?? null,
-        output_tokens: result?.outputTokens ?? null,
-        finish_reason: result?.finishReason ?? "",
-        status,
-        ref_ids: [conceptId],
-        detail_summary: detailSummary,
-        duration_ms: durationMs,
+        kind: "concept",
+        concept_id: conceptId,
+        domain_ids: domainIds,
+        evidence_rel_paths: evidenceRelPaths,
       },
-      this.auditRetentionDays(),
-    );
-  }
-
-  private appendPiiAudit(status: "ok" | "skipped", conceptId: string, detailSummary: string): void {
-    this.store.appendAiAuditLog(
+      classifyEgress(endpointBaseUrl),
       {
-        category: "pii_event",
-        operation: "wiki",
-        actor: "LocalOwner",
-        provider: "",
-        request_model: "",
-        response_model: "",
-        input_tokens: null,
-        output_tokens: null,
-        finish_reason: "",
-        status,
-        ref_ids: [conceptId],
-        detail_summary: detailSummary,
-        duration_ms: 0,
+        access_policy,
+        ignore_path_prefixes: ontology.ignore_paths.map((entry) => entry.path_prefix),
       },
-      this.auditRetentionDays(),
     );
-  }
-
-  private auditRetentionDays(): number | undefined {
-    try {
-      return this.auditRetentionResolver?.();
-    } catch {
-      return undefined;
+    if (decision.decision === "confirm") {
+      if (!oneTimeConsent) {
+        throw new CheesesError(
+          403,
+          "AI_CONSENT_REQUIRED",
+          "该概念的出处证据尚未全部加入「语义编译 → 允许范围」，需要你确认后才能发送至云端模型起草（本次未发出任何内容）。",
+          { remediation: decision.remediation },
+        );
+      }
+      this.audit.appendConsent(conceptId, decision.reasons);
+      return;
+    }
+    if (decision.decision === "deny") {
+      throw new CheesesError(
+        403,
+        "AI_SCOPE_FORBIDDEN",
+        "该概念的出处证据位于已排除目录（黑名单），已按安全边界硬拦截本次综述起草。",
+        { remediation: decision.remediation },
+      );
     }
   }
 }
+
+// 出场校验门预留：出处摘录已按「原文实存证据」读取（evidence[] 来自真身 frontmatter，
+// 字节级可信）；LLM 回包不再回写证据，故此处无需二次核验。

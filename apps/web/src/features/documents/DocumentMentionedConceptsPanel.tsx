@@ -2,12 +2,14 @@ import { ObsidianFileActions, SidePanelSection } from "@/components/shell/SidePa
 import { DocumentStatusBadge } from "@/components/shell/StatusBadge";
 import { getConceptPaletteVars } from "@/lib/concept-palette";
 import { formatLocatorLabel } from "@/lib/obsidian";
+import type { DocumentResolvedDomain, Domain } from "@cheeses/shared";
 import { normalizeTerm } from "@cheeses/shared";
 import { Button, Popconfirm, Tag, Tooltip, Typography, theme } from "antd";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useMemo } from "react";
 import type { DocumentConceptDrawerTarget } from "./DocumentConceptDrawerHost";
 import { DocumentConceptReadingCard } from "./DocumentConceptReadingCard";
+import { DocumentDomainsSection } from "./DocumentDomainsSection";
 import type { DocumentMentionEntry } from "./document-mentions";
 
 export interface DocumentMentionedConceptsPanelProps {
@@ -15,6 +17,12 @@ export interface DocumentMentionedConceptsPanelProps {
   relativePath: string;
   libraryName: string;
   sourceTags: string[];
+  /** v1.3「所属知识域」节：逐域命中来源明细（恒在节，零命中显「未归类」）。 */
+  resolvedDomains: DocumentResolvedDomain[];
+  customDomains: Domain[];
+  domainTogglePendingId: string | null;
+  onOpenZone: (zoneId: string) => void;
+  onToggleDocumentDomain: (domain: Domain, nextLinked: boolean) => void;
   enrichedMentions: DocumentMentionEntry[];
   pendingMentions: DocumentMentionEntry[];
   certifiedMentions: DocumentMentionEntry[];
@@ -39,6 +47,11 @@ export function DocumentMentionedConceptsPanel({
   relativePath,
   libraryName,
   sourceTags,
+  resolvedDomains,
+  customDomains,
+  domainTogglePendingId,
+  onOpenZone,
+  onToggleDocumentDomain,
   enrichedMentions,
   pendingMentions,
   certifiedMentions,
@@ -231,6 +244,15 @@ export function DocumentMentionedConceptsPanel({
         </div>
       </SidePanelSection>
 
+      {/* v1.3「所属知识域」恒在节：节序固定为 同步状态 → 所属知识域 → 原文标签（无则隐藏）→ 本文概念 */}
+      <DocumentDomainsSection
+        resolvedDomains={resolvedDomains}
+        customDomains={customDomains}
+        domainTogglePendingId={domainTogglePendingId}
+        onOpenZone={onOpenZone}
+        onToggleDocumentDomain={onToggleDocumentDomain}
+      />
+
       {/* 原文标签独立元素单独成节（用户裁决 2026-12-05，对齐 ADR-064 一卡一类） */}
       {sourceTags.length > 0 ? (
         <SidePanelSection title={`原文标签（${sourceTags.length}）`}>
@@ -250,7 +272,7 @@ export function DocumentMentionedConceptsPanel({
         extra={
           <div className="flex items-center gap-2">
             <Tooltip
-              title="识别本文中的候选概念并进入待确认；需先在「知识域」授权本文所属知识域"
+              title="识别本文中的候选概念并进入待确认；不在「语义编译 → 允许范围」内时将就地请求单次确认"
               trigger={["hover", "focus"]}
             >
               <Button

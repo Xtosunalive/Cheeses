@@ -182,7 +182,6 @@ async function buildMcpAdversarialWorld(): Promise<AdversarialWorld> {
     {
       name: "工程笔记",
       color: "sky",
-      ai_accessible: true,
       match_tags: [],
       linked_doc_ids: [engineDoc.id, allianceDoc.id],
       linked_dir_prefixes: [],
@@ -191,6 +190,12 @@ async function buildMcpAdversarialWorld(): Promise<AdversarialWorld> {
     LOCAL_OWNER_AUTH_CONTEXT,
   );
   await services.documents.scanLibrary();
+  // v1.3（ADR-073）：MCP 暴露边界唯一由 access_policy.mcp_exposure 声明——
+  // 把「工程笔记」域勾入开放范围（域剥离 ai_accessible 授权职责后的新写通道）。
+  await services.accessPolicy.updateAccessPolicy(
+    { mcp_exposure: { allowed_domain_ids: [domain.domain.id] } },
+    LOCAL_OWNER_AUTH_CONTEXT,
+  );
 
   const conceptA = await callApi<{ concept: { id: string } }>(app, "POST", API_PATHS.CONCEPTS, {
     name: "Zetaflow Engine",
@@ -296,12 +301,12 @@ async function buildMcpAdversarialWorld(): Promise<AdversarialWorld> {
   };
 }
 
-/** 默认知识域 ID（私有对照概念归属，ai_accessible=false）。 */
+/** 默认知识域 ID（私有对照概念归属；默认域禁入 mcp_exposure，结构上不可开放）。 */
 const LOCAL_DEFAULT_DOMAIN_ID = "d0000001-0000-4000-8000-000000000001";
 
 async function callApi<T>(
   app: JsonApp,
-  method: "GET" | "POST",
+  method: "GET" | "POST" | "PATCH",
   routePath: string,
   body?: unknown,
 ): Promise<T> {

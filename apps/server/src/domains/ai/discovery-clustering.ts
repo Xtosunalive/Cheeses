@@ -19,11 +19,11 @@ import {
 } from "./prompt-fence.js";
 
 /**
- * 阶段 2（跨篇同义归并，契约 01 R9 阶段 2 / ADR-052 / ADR-058）：块级发现结束后，当本次扫描
- * 覆盖 ≥2 篇文档且独立 `clustering` 槽位已启用时，对通过知识域授权硬门的全量 LLM 发现
- * pending 候选与已授权已确认概念做一次独立归并调用：
- * - 知识域 Fail-Closed：候选来源文档须全部 `ai_accessible_all=1` 且未拉黑，已确认概念须
- *   `ai_accessible_all=1`，私有/撤权/拉黑条目 0 出域；
+ * 阶段 2（跨篇同义归并，契约 01 R9 阶段 2 / ADR-052 / ADR-058 / v1.3 ADR-073）：块级发现
+ * 结束后，当本次扫描覆盖 ≥2 篇文档且独立 `clustering` 槽位已启用时，对通过云端白名单
+ * 硬门的全量 LLM 发现 pending 候选与已授权已确认概念做一次独立归并调用：
+ * - 云端 Fail-Closed（core/policy 唯一口径）：候选与已确认概念的全部证据来源文档须
+ *   `ai_batch_allowed=1`（云端白名单 ∩ 非黑名单唯一投影），范围外/撤权/拉黑条目 0 出域；
  * - PII 双模式守卫：发往云端前强制过 `piiGuard.guard()`（skip 整阶段跳过 0 出网并记审计；
  *   redact 占位符出域并在回包落库前当次内存还原，0 占位符落库）；
  * - 产出复用 gateAndStoreClusters（merge_pending / attach_certified 判定与去重签名），
@@ -42,32 +42,28 @@ export interface CrossDocClusteringDeps {
   readonly persistDeps: DiscoveryPersistDeps;
 }
 
-/** 候选出域授权硬门（Fail-Closed）：证据非空且每条来源文档均已授权且未拉黑。 */
-function isPendingAuthorizedForClustering(
-  pending: PendingConcept,
-  store: ReadModelStore,
-  ignorePaths: OntologyFile["ignore_paths"],
-): boolean {
+/** 候选出域授权硬门（Fail-Closed，v1.3 core/policy 口径）：证据非空且每条来源文档均
+ * 在云端编译白名单内（`ai_batch_allowed=1`，唯一由 core/policy 投影，已含非黑名单）。 */
+function isPendingAuthorizedForClustering(pending: PendingConcept, store: ReadModelStore): boolean {
   if (pending.evidence.length === 0) {
     return false;
   }
   return pending.evidence.every((ev) => {
     const doc = store.getDocumentById(ev.document_id);
-    if (!doc) {
-      return false;
-    }
-    return (
-      doc.ai_accessible_all === 1 &&
-      !doc.document.excluded_by_blacklist &&
-      !isBlacklistedRelPath(doc.document.relative_path, ignorePaths)
-    );
+    return doc !== undefined && doc.ai_batch_allowed === 1;
   });
 }
 
-/** 已确认概念出域授权硬门（Fail-Closed）：仅允许 `ai_accessible_all=1` 概念出域参与归并。 */
+/** 已确认概念出域授权硬门（Fail-Closed，v1.3 core/policy 口径）：概念全部证据来源文档
+ * 均在云端编译白名单内才参与归并（无证据概念 0 出域，零静默扩权）。 */
 function isCertifiedAuthorizedForClustering(concept: Concept, store: ReadModelStore): boolean {
-  const runtime = store.getConceptById(concept.id);
-  return runtime !== undefined && runtime.ai_accessible_all === 1;
+  if (concept.evidence.length === 0) {
+    return false;
+  }
+  return concept.evidence.every((ev) => {
+    const doc = store.getDocumentById(ev.document_id);
+    return doc !== undefined && doc.ai_batch_allowed === 1;
+  });
 }
 
 export async function runCrossDocSynonymClustering(deps: CrossDocClusteringDeps): Promise<number> {
@@ -82,14 +78,10 @@ export async function runCrossDocSynonymClustering(deps: CrossDocClusteringDeps)
     return 0;
   }
   const { store, piiGuard } = deps.persistDeps;
-  const ignorePaths = deps.ontology.ignore_paths;
-  // 归并素材 = 本库全部通过授权门的 LLM 发现候选（同名重复扫描不更换归属 run，且私有/撤权/拉黑 0 出域）
+  // 归并素材 = 本库全部通过授权门的 LLM 发现候选（同名重复扫描不更换归属 run，且范围外/拉黑 0 出域）
   const candidates = store
     .listPendingConcepts()
-    .filter(
-      (p) =>
-        p.origin === "llm_discovery" && isPendingAuthorizedForClustering(p, store, ignorePaths),
-    );
+    .filter((p) => p.origin === "llm_discovery" && isPendingAuthorizedForClustering(p, store));
   const authorizedCertified = deps.certified.filter((c) =>
     isCertifiedAuthorizedForClustering(c, store),
   );

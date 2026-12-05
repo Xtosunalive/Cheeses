@@ -188,6 +188,9 @@ export const API_PATHS = {
   SETTINGS_AI_PREFERENCES: "/api/settings/ai-preferences",
   SETTINGS_AI_MODELS: "/api/settings/ai-models",
 
+  // --- v1.3 新增（ADR-073 / 契约 07 §2.1：独立访问策略 ai_processing 与 mcp_exposure） ---
+  SETTINGS_ACCESS_POLICY: "/api/settings/access-policy",
+
   // --- v1.0 M10 新增（契约 07 §2.2/§2.3：本机 MCP 安全接入，仅 LocalOwner 管理 + /mcp 数据门） ---
   /** MCP Streamable HTTP 双传输数据门（127.0.0.1 回环，Origin/Host + Bearer 双校验）。 */
   MCP_HTTP_ENDPOINT: "/mcp",

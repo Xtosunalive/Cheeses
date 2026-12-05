@@ -35,12 +35,12 @@ vi.mock("@/lib/api-client", () => ({
   },
 }));
 
+// v1.3（ADR-073）：知识域回归纯语义空间，夹具零 `ai_accessible` 字段
 const DEFAULT_DOMAIN: ListDomainsResponse["domains"][number] = {
   id: "d0000001-0000-4000-8000-000000000001",
   name: "默认知识域",
   description: "日常个人知识空间",
   color: "sky",
-  ai_accessible: false,
   match_tags: [],
   linked_doc_ids: [],
   linked_dir_prefixes: [],
@@ -51,7 +51,6 @@ const CUSTOM_DOMAIN: ListDomainsResponse["domains"][number] = {
   name: "工程笔记",
   description: "软件架构与开发实践",
   color: "violet",
-  ai_accessible: true,
   match_tags: ["架构"],
   linked_doc_ids: [],
   linked_dir_prefixes: [],
@@ -70,7 +69,7 @@ function PanelHarness({ onOpenZone = vi.fn() }: { onOpenZone?: (id: string) => v
   );
 }
 
-describe("SPEC settings → 知识域 panel & detail page (ADR-049 / ADR-056 / ADR-064)", () => {
+describe("SPEC settings → 知识域 panel & detail page (ADR-049 / ADR-056 / ADR-064 / ADR-073)", () => {
   beforeEach(() => {
     setupDomShims();
     vi.mocked(apiClient.listDomains).mockReset();
@@ -106,7 +105,7 @@ describe("SPEC settings → 知识域 panel & detail page (ADR-049 / ADR-056 / A
     flushModalMotion();
   });
 
-  it("renders zone cards and navigates directly into detail page on card click (without bubbling switch clicks)", async () => {
+  it("renders pure-semantic zone cards with zero authorization switches and navigates on card click", async () => {
     const user = userEvent.setup();
     const onOpenZone = vi.fn();
     render(
@@ -120,11 +119,10 @@ describe("SPEC settings → 知识域 panel & detail page (ADR-049 / ADR-056 / A
     expect(cards[0]!.getAttribute("data-zone-default")).toBe("true");
     expect(cards[0]!.textContent).toContain("默认知识域，不可删除");
 
-    // 点击开关不应触发卡片跳转
-    const switches = screen.getAllByRole("switch", { name: "允许 AI / MCP 访问" });
-    await user.click(switches[0]!);
-    await waitFor(() => expect(apiClient.updateDomain).toHaveBeenCalledTimes(1));
-    expect(onOpenZone).not.toHaveBeenCalled();
+    // AC-R13-01 防回潮：卡片与详情页零 `允许 AI / MCP 访问` 开关与文案（访问边界唯一归 access_policy）
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.queryByText("允许 AI / MCP 访问")).toBeNull();
+    expect(document.body.textContent).not.toContain("ai_accessible");
 
     // 直接点击卡片本体跳转至详情页
     await user.click(cards[1]!);
@@ -167,7 +165,7 @@ describe("SPEC settings → 知识域 panel & detail page (ADR-049 / ADR-056 / A
     await waitFor(() => expect(apiClient.deleteDomain).toHaveBeenCalledWith(CUSTOM_DOMAIN.id));
   });
 
-  it("creates a new zone via single-step CreateZoneModal and opens its detail page", async () => {
+  it("creates a new zone via single-step CreateZoneModal without any authorization fields", async () => {
     const user = userEvent.setup();
     const onOpenZone = vi.fn();
     vi.mocked(apiClient.createDomain).mockResolvedValue({
@@ -193,11 +191,10 @@ describe("SPEC settings → 知识域 panel & detail page (ADR-049 / ADR-056 / A
     await user.click(screen.getByTestId("btn-create-zone-submit"));
 
     await waitFor(() => expect(apiClient.createDomain).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(apiClient.createDomain).mock.calls[0]?.[0]).toMatchObject({
-      name: "研究资料",
-      color: "sky",
-      ai_accessible: false,
-    });
+    const payload = vi.mocked(apiClient.createDomain).mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(payload).toMatchObject({ name: "研究资料", color: "sky" });
+    // 零兼容层：写请求绝不携带已废除的 `ai_accessible`（服务端 .strict() 传即 422）
+    expect(payload).not.toHaveProperty("ai_accessible");
     await waitFor(() => expect(onOpenZone).toHaveBeenCalledWith("new-zone-1"));
   });
 
@@ -245,6 +242,9 @@ describe("SPEC settings → 知识域 panel & detail page (ADR-049 / ADR-056 / A
     // 已有 match_tags 与基本信息准确回显，不重置
     expect((screen.getByTestId("name-input") as HTMLInputElement).value).toBe("工程笔记");
     expect(screen.getByText("架构")).not.toBeNull();
+    // AC-R13-01 防回潮：详情页头零授权开关
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.queryByText("允许 AI / MCP 访问")).toBeNull();
 
     await user.click(screen.getByText("关联文档与目录（可选，非物理互斥）"));
     await screen.findByTestId("linked-doc-tree");
@@ -257,6 +257,11 @@ describe("SPEC settings → 知识域 panel & detail page (ADR-049 / ADR-056 / A
       linked_doc_ids: ["doc-1"],
       linked_dir_prefixes: [],
     });
+    const patchPayload = vi.mocked(apiClient.updateDomain).mock.calls[0]?.[1] as Record<
+      string,
+      unknown
+    >;
+    expect(patchPayload).not.toHaveProperty("ai_accessible");
   });
 
   it("renders read-only fallback summary instead of an editable concept picker on the default zone", async () => {

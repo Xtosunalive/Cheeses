@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   DocumentSyncStatusSchema,
+  DomainColorSchema,
   SourceDocumentSchema,
   WikilinkOccurrenceSchema,
 } from "../entities.js";
@@ -113,6 +114,38 @@ const DocumentAmbiguousWikilinkSchema = z.strictObject({
 });
 export type DocumentAmbiguousWikilink = z.infer<typeof DocumentAmbiguousWikilinkSchema>;
 
+// --- v1.3（ADR-073）：文档详情逐域命中来源明细与 AI 策略裁决投影 ---
+
+/**
+ * 逐域命中来源明细（`domain-resolution.ts` 剥离授权裁决后返回）：`detail` 为可读依据
+ * （如 `#架构`、`软件工程管理/`、挂载来源概念名），前端收进 Tooltip（契约 07 §三.9）。
+ */
+export const DocumentDomainReasonSchema = z.strictObject({
+  kind: z.enum(["linked_doc", "linked_dir", "source_tag", "concept_ref"]),
+  detail: z.string(),
+});
+export type DocumentDomainReason = z.infer<typeof DocumentDomainReasonSchema>;
+
+/** 文档纯主题归属的逐域条目（`GET /api/documents/:id` 新增，默认域兜底也如实返回）。 */
+export const DocumentResolvedDomainSchema = z.strictObject({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  color: DomainColorSchema,
+  is_default: z.boolean(),
+  reasons: z.array(DocumentDomainReasonSchema).min(1),
+});
+export type DocumentResolvedDomain = z.infer<typeof DocumentResolvedDomainSchema>;
+
+/**
+ * 该文档在 `ai.interactive`（云端模型口径）下的统一策略裁决投影：前端据此预告
+ * 「AI 发现」直通 / 就地单次确认（confirm）/ 黑名单硬拦截（deny），零过期缓存。
+ */
+export const AiPolicyDecisionSchema = z.strictObject({
+  decision: z.enum(["allow", "confirm", "deny"]),
+  reasons: z.array(z.string()),
+});
+export type AiPolicyDecision = z.infer<typeof AiPolicyDecisionSchema>;
+
 export const DocumentDetailResponseSchema = z.strictObject({
   document: SourceDocumentSchema,
   content_markdown: z.string(),
@@ -123,5 +156,8 @@ export const DocumentDetailResponseSchema = z.strictObject({
   source_tags: z.array(z.string()).optional(),
   pii_tagged: z.boolean().optional(),
   pii_hit_summary: z.string().optional(),
+  // v1.3 新增（ADR-073）：逐域来源明细 + 统一策略裁决，必须反映最新本体与策略（零缓存）。
+  resolved_domains: z.array(DocumentResolvedDomainSchema),
+  ai_policy_decision: AiPolicyDecisionSchema,
 });
 export type DocumentDetailResponse = z.infer<typeof DocumentDetailResponseSchema>;

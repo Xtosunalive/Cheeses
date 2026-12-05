@@ -6,6 +6,7 @@ import { ConceptsOverview } from "@/features/concepts/ConceptsOverview";
 import { CreateConceptDialog } from "@/features/concepts/CreateConceptDialog";
 import { PendingConceptDetail } from "@/features/concepts/PendingConceptDetail";
 import { DocumentsView } from "@/features/documents/DocumentsView";
+import { useLibraryRebuild } from "@/features/documents/useLibraryRebuild";
 import { GraphView } from "@/features/graph/GraphView";
 import { GlobalSearchModal, useGlobalSearchHotkey } from "@/features/search/GlobalSearchModal";
 import { SettingsLayout, settingsPanelTitle } from "@/features/settings/SettingsLayout";
@@ -14,21 +15,21 @@ import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import {
   type PrimarySection,
+  type SettingsPanel,
   buildRouteBreadcrumbs,
   getPrimarySection,
   jumpToRoute,
   useHashRouter,
   useOriginRoute,
 } from "@/lib/router";
-import { summarizeRebuild } from "@/lib/scan-summary";
 import { type ThemeMode, useTheme } from "@/lib/theme";
-import { ToastApiBinding, toast } from "@/lib/toast";
+import { ToastApiBinding } from "@/lib/toast";
 import {
   hasDirtySessions,
   installBeforeUnloadGuard,
   useUnsavedExitGuard,
 } from "@/lib/unsaved-guard";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App as AntApp, ConfigProvider, Layout, Spin } from "antd";
 import zhCN from "antd/locale/zh_CN";
 import { MotionConfig } from "motion/react";
@@ -109,23 +110,7 @@ function AppWorkspace({
   });
 
   // 手动扫盘已收口进设置页统一流水卡（ADR-054①）；App 仅保留 rebuild 供 LoadErrorState 兜底。
-  const rebuildMutation = useMutation({
-    mutationKey: ["library", "rebuild"],
-    mutationFn: apiClient.rebuildIndex,
-    onSuccess: async (res) => {
-      setActionErrorBanner(null);
-      const summary = summarizeRebuild(res);
-      if (summary.level === "warning") {
-        toast.warning(summary.text);
-      } else {
-        toast.info(summary.text);
-      }
-      await queryClient.invalidateQueries();
-    },
-    onError: (err) => {
-      setActionErrorBanner(err instanceof ApiClientError ? err.message : "重建索引失败，请重试。");
-    },
-  });
+  const rebuildMutation = useLibraryRebuild(setActionErrorBanner);
 
   const openCertifiedConcept = useCallback(
     (conceptId: string) => {
@@ -152,6 +137,21 @@ function AppWorkspace({
           ? { fromConceptId: fromConcept.id, fromConceptName: fromConcept.name }
           : {}),
       });
+    },
+    [navigate],
+  );
+  // 知识域详情直达（设置页卡片 / 文档侧栏「所属知识域」行共用，v1.3 契约 07 §三.9）
+  const openZone = useCallback(
+    (zoneId: string) => {
+      setActiveZoneName("");
+      navigate({ view: "settings", panel: "zones", zoneId });
+    },
+    [navigate],
+  );
+  const goZonesPanel = useCallback(
+    (panel: SettingsPanel) => {
+      setActiveZoneName("");
+      navigate({ view: "settings", panel });
     },
     [navigate],
   );
@@ -304,6 +304,7 @@ function AppWorkspace({
             onOpenPendingConcept={openPendingConcept}
             onOpenInGraph={(conceptId) => navigate({ view: "graph", centerId: conceptId })}
             onDocumentPathResolved={setActiveDocumentPath}
+            onOpenZone={openZone}
           />
         );
 
@@ -327,18 +328,9 @@ function AppWorkspace({
           <SettingsLayout
             panel={route.panel}
             zoneId={route.zoneId}
-            onPanelChange={(panel) => {
-              setActiveZoneName("");
-              navigate({ view: "settings", panel });
-            }}
-            onOpenZone={(zoneId) => {
-              setActiveZoneName("");
-              navigate({ view: "settings", panel: "zones", zoneId });
-            }}
-            onBackToZones={() => {
-              setActiveZoneName("");
-              navigate({ view: "settings", panel: "zones" });
-            }}
+            onPanelChange={goZonesPanel}
+            onOpenZone={openZone}
+            onBackToZones={() => goZonesPanel("zones")}
             onOpenDocument={(documentId) => openDocument(documentId)}
             onZoneNameResolved={setActiveZoneName}
           />
@@ -383,8 +375,7 @@ function AppWorkspace({
         onClose={() => setCreateConceptOpen(false)}
         onCreated={(conceptId) => {
           setCreateConceptOpen(false);
-          setActiveConceptTitle("");
-          navigate({ view: "concept-detail", conceptId });
+          openCertifiedConcept(conceptId);
         }}
       />
 

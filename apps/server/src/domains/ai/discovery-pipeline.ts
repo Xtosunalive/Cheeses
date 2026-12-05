@@ -9,6 +9,7 @@ import {
   normalizeTerm,
 } from "@cheeses/shared";
 import type { LocalSecurityManager } from "../../core/local-security.js";
+import { classifyEgress } from "../../core/policy.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import { DiscoveryRunAuditLog, type DiscoveryRunAuditor } from "./discovery-audit.js";
 import { runCrossDocSynonymClustering } from "./discovery-clustering.js";
@@ -33,8 +34,9 @@ import { resolveEffectiveModelConfig } from "./model-config.js";
 import type { PiiGuard } from "./pii-guard.js";
 
 /**
- * 两阶段按需增量 LLM 发现管线（ADR-052 / ADR-058）：授权硬门 403 → 增量水位 →
- * 块级并发 2（PII / 围栏 / VAL-08）→ 跨篇同义归并 → 全部提案仅落 `.cheeses/index.sqlite` 绝不触真身。
+ * 两阶段按需增量 LLM 发现管线（ADR-052 / ADR-058 / v1.3 ADR-073）：core/policy 策略门 →
+ * 增量水位 → 块级并发 2（PII / 围栏 / VAL-08）→ 跨篇同义归并 → 全部提案仅落
+ * `.cheeses/index.sqlite` 绝不触真身。
  */
 
 export type { DiscoveryLlmCaller };
@@ -80,7 +82,9 @@ export class DiscoveryPipeline {
         422,
         "VALIDATION_ERROR",
         "已有一次 AI 发现正在运行，请等待其完成后再触发。",
-        { remediation: "可在「设置 → 运行日志」观察运行流水后再试。" },
+        {
+          remediation: "可在「设置 → 运行日志」观察运行流水后再试。",
+        },
       );
     }
     const { slot, apiKey } = resolveEffectiveModelConfig(
@@ -99,8 +103,14 @@ export class DiscoveryPipeline {
       );
     }
 
-    // 1. 范围解析 + 授权硬门（Fail-Closed，语义见 resolveAuthorizedScopeDocuments）
-    const documents = resolveAuthorizedScopeDocuments(this.store, input);
+    // 1. 范围解析 + 统一策略裁决（v1.3：core/policy 唯一裁决 + 单次确认审计落账）
+    const egress = classifyEgress(slot.base_url);
+    const { documents, consentedDocIds } = resolveAuthorizedScopeDocuments(this.store, input, {
+      egress,
+    });
+    if (consentedDocIds.length > 0) {
+      this.auditor.appendConsentAudit(consentedDocIds, egress);
+    }
 
     // 2. 增量水位（force 全量重跑；被 PII 跳过的文档不记水位，切换策略后可复跑）
     const baseline = input.force ? null : this.store.getLatestCompletedRun("discovery");
@@ -228,9 +238,8 @@ export class DiscoveryPipeline {
       throw err;
     }
 
-    // 5. 阶段 2（跨篇同义归并，契约 01 R9 阶段 2 / ADR-058）：按独立 clustering 槽位解析
-    //    （页面指定模型 → 统一默认模型 → .env CLUSTERING，纯 .env 留空不回落）；内部强制
-    //    知识域授权硬门与 PiiGuard 双模式，失败仅记审计返回 0，绝不致整跑失败。
+    // 5. 阶段 2 跨篇同义归并（ADR-058）：独立 clustering 槽位解析（页面覆盖 → 统一默认 →
+    //    .env，留空不回落）；内部强制云端白名单硬门与 PiiGuard，失败仅记审计返回 0。
     const clustering = resolveEffectiveModelConfig(
       "clustering",
       this.security?.getAiModelsConfig(),
@@ -265,7 +274,6 @@ export class DiscoveryPipeline {
   }
 
   // --- 内部原语 ---
-
   private async processDocumentPlan(
     plan: DocumentProcessPlan,
     ctx: {

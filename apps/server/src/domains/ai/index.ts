@@ -29,7 +29,7 @@ import { DISCOVERY_SYSTEM_PROMPT, WIKI_SYSTEM_PROMPT } from "./prompt-fence.js";
  * AI 引擎域门面（M8：模型槽位状态 + 连通实测；ADR-051 / 契约 07 §2.2）：
  * - `GET /api/ai/status`：`.env` 脱敏槽位（每次现读 env）+ `last_run`（M8 期
  *   发现管线未上线，返回 null 是诚实态）+ `pending_delta_docs_count`
- *   （`sync_status='drifted' && ai_accessible_all=1` 计数）+ `ai_preferences`；
+ *   （`sync_status='drifted' && ai_batch_allowed=1` 计数）+ `ai_preferences`；
  * - `POST /api/ai/models/test`：按任务实测连通，**绝不静默回落**；未配置/端点错误
  *   均以 200 契约形态 `{ ok:false, error }` 明确报出缺失/出错键位（UI 单形态消费）；
  *   两次连通测试调用（无论成败）均写 `ai_audit_logs`（category llm_call，不含正文）。
@@ -61,7 +61,9 @@ export class AiService {
         }
       : null;
 
-    // ADR-058：待扫描已授权笔记数严格对齐 DiscoveryPipeline 的 (document_id, content_hash) 增量水位口径
+    // ADR-058 + v1.3（ADR-073）：待扫描已授权笔记数严格对齐 DiscoveryPipeline 的
+    // (document_id, content_hash) 增量水位口径；授权面唯一来自 core/policy 投影的
+    // `ai_batch_allowed`（云端白名单 ∩ 非黑名单）。
     const ignorePaths = this.store.getOntology().ignore_paths;
     const latestCompleted = this.store.getLatestCompletedRun("discovery");
     const processedHashes = latestCompleted?.doc_hashes ?? {};
@@ -69,7 +71,7 @@ export class AiService {
       .listDocuments()
       .filter(
         (runtimeDoc) =>
-          runtimeDoc.ai_accessible_all === 1 &&
+          runtimeDoc.ai_batch_allowed === 1 &&
           !runtimeDoc.document.excluded_by_blacklist &&
           !isBlacklistedRelPath(runtimeDoc.document.relative_path, ignorePaths),
       );

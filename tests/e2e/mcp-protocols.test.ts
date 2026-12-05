@@ -28,6 +28,7 @@ import {
   type McpToolName,
   McpToolNotFoundSchema,
   SPEC_VERSION,
+  UpdateAccessPolicyResponseSchema,
   maskBearerToken,
 } from "../../packages/shared/src/index.js";
 import { ApiClient } from "./api-e2e-context.js";
@@ -86,7 +87,7 @@ function assertMcpBusinessSurfaceReady(vault: IsolatedVault): void {
 const ENGINE_EXCERPT = "证据行：顺序写盘索引在毫秒级完成定位。";
 /** 授权概念 B 的证据行（L5，永不改文对照）。 */
 const ALLIANCE_EXCERPT = "证据行：联盟约定以显式关系登记为准。";
-/** 私有域概念（默认域 ai_accessible=false）的证据行（L5）。 */
+/** 私有域概念（默认域归属；默认域禁入 mcp_exposure）的证据行（L5）。 */
 const PRIVATE_EXCERPT = "证据行：私密台账仅限本机所有者查阅。";
 
 const NOTE_ENGINE = [
@@ -156,12 +157,19 @@ async function seedMcpWorld(
 
   const domain = await api.expectSuccess("POST", API_PATHS.DOMAINS, DomainWriteResponseSchema, {
     name: "工程笔记",
-    description: "M10 授权域",
+    description: "M10 主题域",
     color: "sky",
-    ai_accessible: true,
     linked_doc_ids: [engineDoc.id, allianceDoc.id],
   });
   const authDomainId = domain.domain.id;
+  // v1.3（ADR-073）：MCP 暴露边界唯一经 access_policy.mcp_exposure 配置——
+  // 把「工程笔记」域勾入开放范围（域剥离 ai_accessible 后的新授权写通道）
+  await api.expectSuccess(
+    "PATCH",
+    API_PATHS.SETTINGS_ACCESS_POLICY,
+    UpdateAccessPolicyResponseSchema,
+    { mcp_exposure: { allowed_domain_ids: [authDomainId] } },
+  );
 
   const conceptA = await createConceptViaApi(baseUrl, {
     name: "Zetaflow Engine",
@@ -725,8 +733,12 @@ async function assertToolChain(
   const readiness = McpCheckReadinessOutputSchema.parse(await callTool("check_readiness", {}));
   assert.equal(readiness.ready, true);
   assert.equal(readiness.spec_version, SPEC_VERSION);
-  assert.equal(readiness.authorized_domains_count, 1, "授权域数必须恰为 1（默认域不对 AI 开放）");
-  assert.equal(readiness.authorized_concepts_count, 2, "授权概念数必须恰为 2");
+  assert.equal(
+    readiness.authorized_domains_count,
+    1,
+    "开放域数必须恰为 1（默认域禁入 mcp_exposure）",
+  );
+  assert.equal(readiness.authorized_concepts_count, 2, "开放概念数必须恰为 2");
   outputs.push({ tool: "check_readiness", output: readiness });
 
   // ② check_answerable：已授权主题 → covered

@@ -2,8 +2,11 @@ import {
   AI_CONSUMER_AUTH_CONTEXT,
   AI_MODEL_ENV_KEYS,
   API_PATHS,
+  AccessPolicySchema,
   AddIgnorePathRequestSchema,
   AiAuditLogSchema,
+  AiPolicyDecisionSchema,
+  AiProcessingPolicySchema,
   AiRunSchema,
   AiRunStatusSchema,
   AiStatusResponseSchema,
@@ -20,11 +23,15 @@ import {
   DOMAIN_COLORS,
   DecisionEntrySchema,
   DeletePiiItemRequestSchema,
+  DiscoveryRunRequestSchema,
+  DocumentDetailResponseSchema,
+  DocumentResolvedDomainSchema,
   DocumentsTreeQuerySchema,
   DocumentsTreeResponseSchema,
   DomainSchema,
   ERROR_REGISTRY,
   ErrorCodeSchema,
+  GetAccessPolicyResponseSchema,
   GetSettingsResponseSchema,
   IgnorePathEntrySchema,
   IgnorePathsResponseSchema,
@@ -51,6 +58,8 @@ import {
   SystemStatusResponseSchema,
   TagDefSchema,
   TestAiModelRequestSchema,
+  UpdateAccessPolicyRequestSchema,
+  UpdateAccessPolicyResponseSchema,
   UpdateAuditRetentionRequestSchema,
   UpdateConceptRequestSchema,
   UpdateDomainRequestSchema,
@@ -58,6 +67,7 @@ import {
   UpdatePiiSettingsRequestSchema,
   UpdateWatcherRequestSchema,
   WakeupSuggestionSchema,
+  WikiDraftRequestSchema,
   WikiDraftSchema,
   acyclicRelationTypeKeys,
   apiPathHelpers,
@@ -793,7 +803,6 @@ describe("packages/shared contracts", () => {
       linked_concept_ids: ["c-1"],
     });
     expect(domainReq.name).toBe("工程笔记");
-    expect(domainReq.ai_accessible).toBe(false);
     expect(domainReq.linked_concept_ids).toEqual(["c-1"]);
     expect(CreateDomainRequestSchema.safeParse({ name: "" }).success).toBe(false);
     expect(CreateDomainRequestSchema.safeParse({ name: "域", unknown_field: 1 }).success).toBe(
@@ -936,5 +945,215 @@ describe("packages/shared contracts", () => {
     expect(audit.input_tokens).toBeNull();
     expect(AiAuditLogSchema.safeParse({ ...audit, actor: "ai_consumer" }).success).toBe(false);
     expect(PendingConceptOriginSchema.options).toEqual(["wikilink", "llm_discovery"]);
+  });
+
+  // --- v1.3（ADR-073）契约：独立访问策略、Domain 纯语义化、文档域明细与单次确认 ---
+
+  it("parses AccessPolicySchema with Fail-Closed empty defaults and strict sub-blocks (v1.3)", () => {
+    // 全空缺省：Fail-Closed 默认值由内层 schema 补齐。
+    expect(AccessPolicySchema.parse({})).toEqual({
+      ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },
+      mcp_exposure: { allowed_domain_ids: [] },
+    });
+    const full = AccessPolicySchema.parse({
+      ai_processing: { allowed_dir_prefixes: ["面试/"], allowed_doc_ids: ["doc-1"] },
+      mcp_exposure: { allowed_domain_ids: ["d-custom-1"] },
+    });
+    expect(full.ai_processing.allowed_dir_prefixes).toEqual(["面试/"]);
+    expect(full.mcp_exposure.allowed_domain_ids).toEqual(["d-custom-1"]);
+    // strict：多余字段 / 非法子块一律拒。
+    expect(AccessPolicySchema.safeParse({ extra: 1 }).success).toBe(false);
+    expect(
+      AccessPolicySchema.safeParse({ ai_processing: { allowed_dir_prefixes: [""] } }).success,
+    ).toBe(false);
+    expect(AiProcessingPolicySchema.safeParse({ allowed_doc_ids: [42] }).success).toBe(false);
+    expect(
+      AccessPolicySchema.safeParse({ mcp_exposure: { allowed_domain_ids: [1] } }).success,
+    ).toBe(false);
+  });
+
+  it("keeps OntologyFileSchema.access_policy optional so legacy files stay a migration signal (v1.3)", () => {
+    const legacyBase = {
+      spec_version: SPEC_VERSION,
+      ontology_version: 18,
+      domains: [
+        {
+          id: DEFAULT_DOMAIN_ID,
+          name: "默认知识域",
+          // 旧库遗留 ai_accessible：只读兼容解析，不再注入默认值。
+          ai_accessible: true,
+          color: "sky",
+        },
+      ],
+      relation_types: [{ key: "BROADER", display_name: "属于" }],
+    };
+    // 旧库无 access_policy：解析成功且 access_policy 保持 undefined（迁移信号不丢失）。
+    const legacy = OntologyFileSchema.parse(legacyBase);
+    expect(legacy.access_policy).toBeUndefined();
+    // 旧库遗留 ai_accessible 完整透传（服务端据此保守派生，绝不放大默认域/标签域）。
+    expect(legacy.domains[0]?.ai_accessible).toBe(true);
+    // 新版带 access_policy：解析成功且子块缺省补齐 Fail-Closed 空值。
+    const modern = OntologyFileSchema.parse({
+      ...legacyBase,
+      domains: [{ id: DEFAULT_DOMAIN_ID, name: "默认知识域", color: "sky" }],
+      access_policy: {
+        ai_processing: { allowed_dir_prefixes: ["工程/"], allowed_doc_ids: [] },
+        mcp_exposure: { allowed_domain_ids: ["d-custom-1"] },
+      },
+    });
+    expect(modern.access_policy?.ai_processing.allowed_dir_prefixes).toEqual(["工程/"]);
+    expect(modern.access_policy?.mcp_exposure.allowed_domain_ids).toEqual(["d-custom-1"]);
+    // 新域解析不再产出 ai_accessible 默认值。
+    expect("ai_accessible" in (modern.domains[0] ?? {})).toBe(false);
+    expect(DomainSchema.safeParse({ ...legacyBase.domains[0], ai_accessible: "yes" }).success).toBe(
+      false,
+    );
+  });
+
+  it("rejects ai_accessible on domain write requests after v1.3 decoupling (zero compat layer)", () => {
+    expect(
+      CreateDomainRequestSchema.safeParse({ name: "工程笔记", ai_accessible: true }).success,
+    ).toBe(false);
+    expect(UpdateDomainRequestSchema.safeParse({ ai_accessible: false }).success).toBe(false);
+    // 纯语义字段照常可写。
+    expect(UpdateDomainRequestSchema.safeParse({ match_tags: ["架构"] }).success).toBe(true);
+  });
+
+  it("extends DocumentDetailResponseSchema with resolved_domains[] and ai_policy_decision (v1.3)", () => {
+    const resolvedDomain = {
+      id: "d-custom-1",
+      name: "工程笔记",
+      color: "sky",
+      is_default: false,
+      reasons: [
+        { kind: "linked_doc", detail: "手工挂载" },
+        { kind: "source_tag", detail: "#架构" },
+      ],
+    };
+    const policyDecision = {
+      decision: "confirm",
+      reasons: ["文档不在语义编译允许范围内"],
+    };
+    const detail = {
+      document: {
+        id: "doc-1",
+        relative_path: "工程/kafka.md",
+        title: "Kafka",
+        content_hash: "sha256:a",
+        acknowledged_hash: "sha256:a",
+        status: "synced",
+        source_root: "default",
+        mount_status: "mounted",
+        excluded_by_blacklist: false,
+        ingested_at: "2026-12-05T00:00:00Z",
+        acknowledged_at: "2026-12-05T00:00:00Z",
+      },
+      content_markdown: "# Kafka",
+      wikilinks: [],
+      mentioned_concepts: [],
+      resolved_domains: [resolvedDomain],
+      ai_policy_decision: policyDecision,
+    };
+    expect(DocumentDetailResponseSchema.parse(detail)).toEqual(detail);
+    // 默认域兜底条目同样合法（reasons 至少 1 条）。
+    expect(
+      DocumentResolvedDomainSchema.safeParse({
+        id: DEFAULT_DOMAIN_ID,
+        name: "默认知识域",
+        color: "sky",
+        is_default: true,
+        reasons: [{ kind: "concept_ref", detail: "限界上下文" }],
+      }).success,
+    ).toBe(true);
+    // 非法 kind / 空 reasons / 非法 decision 一律拒。
+    expect(
+      DocumentResolvedDomainSchema.safeParse({
+        ...resolvedDomain,
+        reasons: [{ kind: "guess", detail: "x" }],
+      }).success,
+    ).toBe(false);
+    expect(DocumentResolvedDomainSchema.safeParse({ ...resolvedDomain, reasons: [] }).success).toBe(
+      false,
+    );
+    expect(AiPolicyDecisionSchema.safeParse({ decision: "maybe", reasons: [] }).success).toBe(
+      false,
+    );
+    // v1.3 前字段必填：缺 resolved_domains / ai_policy_decision 即拒。
+    expect(
+      DocumentDetailResponseSchema.safeParse({
+        ...detail,
+        resolved_domains: undefined,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("registers GET/PATCH /api/settings/access-policy contracts and the API path (v1.3)", () => {
+    expect(API_PATHS.SETTINGS_ACCESS_POLICY).toBe("/api/settings/access-policy");
+
+    const getStatus = {
+      access_policy: {
+        ai_processing: { allowed_dir_prefixes: ["面试/"], allowed_doc_ids: [] },
+        mcp_exposure: { allowed_domain_ids: ["d-custom-1"] },
+      },
+      migrated_from_legacy: true,
+      ontology_version: 18,
+    };
+    expect(GetAccessPolicyResponseSchema.parse(getStatus)).toEqual(getStatus);
+    expect(
+      GetAccessPolicyResponseSchema.safeParse({ ...getStatus, migrated_from_legacy: "yes" })
+        .success,
+    ).toBe(false);
+
+    // PATCH 部分更新：两个子块均可独立缺省；条目 trim 由 schema 完成。
+    const patch = UpdateAccessPolicyRequestSchema.parse({
+      ai_processing: { allowed_dir_prefixes: ["  工程/  "] },
+    });
+    expect(patch.ai_processing?.allowed_dir_prefixes).toEqual(["工程/"]);
+    expect(patch.mcp_exposure).toBeUndefined();
+    expect(UpdateAccessPolicyRequestSchema.safeParse({}).success).toBe(true);
+    expect(
+      UpdateAccessPolicyRequestSchema.safeParse({ ai_processing: { allowed_doc_ids: [""] } })
+        .success,
+    ).toBe(false);
+    expect(UpdateAccessPolicyRequestSchema.safeParse({ unknown_block: {} }).success).toBe(false);
+
+    const patchResp = {
+      access_policy: AccessPolicySchema.parse({
+        ai_processing: { allowed_dir_prefixes: ["工程/"], allowed_doc_ids: [] },
+        mcp_exposure: { allowed_domain_ids: [] },
+      }),
+      ontology_version: 19,
+    };
+    expect(UpdateAccessPolicyResponseSchema.parse(patchResp)).toEqual(patchResp);
+  });
+
+  it("adds one_time_consent to discovery/wiki requests and AI_CONSENT_REQUIRED to the error registry (v1.3)", () => {
+    const discovery = DiscoveryRunRequestSchema.parse({
+      scope: "document",
+      document_id: "doc-1",
+      one_time_consent: true,
+    });
+    expect(discovery.one_time_consent).toBe(true);
+    // 缺省合法（白名单内直通不需要确认）。
+    expect(
+      DiscoveryRunRequestSchema.parse({ scope: "incremental_authorized" }).one_time_consent,
+    ).toBeUndefined();
+    expect(
+      DiscoveryRunRequestSchema.safeParse({ scope: "document", one_time_consent: "yes" }).success,
+    ).toBe(false);
+
+    const wiki = WikiDraftRequestSchema.parse({ concept_id: "c-1", one_time_consent: true });
+    expect(wiki.one_time_consent).toBe(true);
+    expect(WikiDraftRequestSchema.parse({ concept_id: "c-1" }).one_time_consent).toBeUndefined();
+    expect(
+      WikiDraftRequestSchema.safeParse({ concept_id: "c-1", one_time_consent: 1 }).success,
+    ).toBe(false);
+
+    // 错误码全量覆盖：新增 AI_CONSENT_REQUIRED（403）后注册表仍与枚举严格对齐。
+    expect(ErrorCodeSchema.options).toContain("AI_CONSENT_REQUIRED");
+    expect(Object.keys(ERROR_REGISTRY).sort()).toEqual([...ErrorCodeSchema.options].sort());
+    expect(ERROR_REGISTRY.AI_CONSENT_REQUIRED?.status).toBe(403);
+    expect(ERROR_REGISTRY.AI_CONSENT_REQUIRED?.userMessage).not.toContain("access_policy");
+    expect(ERROR_REGISTRY.AI_SCOPE_FORBIDDEN?.status).toBe(403);
   });
 });

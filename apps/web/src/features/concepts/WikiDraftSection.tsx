@@ -6,6 +6,7 @@ import type { ConceptDetailResponse, WikiDraftResponse } from "@cheeses/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button, Card, Input, Popconfirm, Radio, Tag, Tooltip, Typography } from "antd";
 import { useState } from "react";
+import { WikiDraftConsentModal } from "./WikiDraftConsentModal";
 
 type WikiDraftState = WikiDraftResponse;
 type DetailWikiDraft = NonNullable<ConceptDetailResponse["wiki_draft"]>;
@@ -72,6 +73,8 @@ export function WikiDraftSection({
   const [mode, setMode] = useState<"fill" | "append">(
     initialDraft?.suggested_mode ?? (hasFreeBody ? "append" : "fill"),
   );
+  // v1.3（AC-R13-06）：范围外概念起草命中 403 AI_CONSENT_REQUIRED 时就地弹单次确认窗
+  const [consentRequired, setConsentRequired] = useState(false);
 
   const dirty = draft !== null && editorValue !== draft.draft_markdown;
   useDirtySessionRegistration(
@@ -81,14 +84,27 @@ export function WikiDraftSection({
   );
 
   const draftMutation = useMutation({
-    mutationFn: () => apiClient.draftWiki({ concept_id: conceptId }),
+    mutationFn: (opts?: { oneTimeConsent?: boolean }) =>
+      apiClient.draftWiki({
+        concept_id: conceptId,
+        ...(opts?.oneTimeConsent ? { one_time_consent: true } : {}),
+      }),
     onSuccess: async (res) => {
+      setConsentRequired(false);
       setDraft(res);
       setEditorValue(res.draft_markdown);
       setMode(res.suggested_mode);
       await queryClient.invalidateQueries({ queryKey: queryKeys.conceptDetail(conceptId) });
     },
     onError: (err) => {
+      if (
+        err instanceof ApiClientError &&
+        err.status === 403 &&
+        err.code === "AI_CONSENT_REQUIRED"
+      ) {
+        setConsentRequired(true);
+        return;
+      }
       toast.error(err instanceof ApiClientError ? err.message : "起草失败，请重试。");
     },
   });
@@ -145,6 +161,13 @@ export function WikiDraftSection({
 
   return (
     <div data-testid="wiki-draft-section" data-has-free-body={hasFreeBody ? "true" : "false"}>
+      <WikiDraftConsentModal
+        open={consentRequired}
+        conceptName={conceptName}
+        confirming={draftMutation.isPending}
+        onConsentOnce={() => draftMutation.mutate({ oneTimeConsent: true })}
+        onCancel={() => setConsentRequired(false)}
+      />
       <Card
         size="small"
         title="AI 起草综述"

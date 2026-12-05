@@ -6,7 +6,7 @@ import type { ProjectionEnricher, RuntimeConcept, RuntimeDocument } from "./read
  * store 单文件 ≤400 行；行为与原私有方法逐一相同（未注册 enricher 时直通）。
  */
 
-/** 合并文档投影 enrichment（领域解析 / AI 可见性 / source_tags / PII 系统标记）。 */
+/** 合并文档投影 enrichment（领域解析 / 云端编译门禁 / source_tags / PII 系统标记）。 */
 export function enrichDocument(
   doc: RuntimeDocument,
   enricher: ProjectionEnricher | null,
@@ -27,8 +27,8 @@ export function enrichDocument(
     ...(enrichment.resolved_domain_ids !== undefined
       ? { resolved_domain_ids: [...enrichment.resolved_domain_ids] }
       : {}),
-    ...(enrichment.ai_accessible_all !== undefined
-      ? { ai_accessible_all: enrichment.ai_accessible_all }
+    ...(enrichment.ai_batch_allowed !== undefined
+      ? { ai_batch_allowed: enrichment.ai_batch_allowed }
       : {}),
     ...(enrichment.source_tags !== undefined ? { source_tags: [...enrichment.source_tags] } : {}),
     ...(enrichment.pii_tagged !== undefined ? { pii_tagged: enrichment.pii_tagged } : {}),
@@ -38,7 +38,7 @@ export function enrichDocument(
   };
 }
 
-/** 合并概念投影 enrichment（概念出域门禁 ai_accessible_all）。 */
+/** 合并概念投影 enrichment（MCP 暴露门禁 mcp_accessible）。 */
 export function enrichConcept(
   record: RuntimeConcept,
   enricher: ProjectionEnricher | null,
@@ -49,8 +49,8 @@ export function enrichConcept(
   const enrichment = enricher({ concept: record.concept });
   return {
     ...record,
-    ...(enrichment.ai_accessible_all !== undefined
-      ? { ai_accessible_all: enrichment.ai_accessible_all }
+    ...(enrichment.mcp_accessible !== undefined
+      ? { mcp_accessible: enrichment.mcp_accessible }
       : {}),
   };
 }

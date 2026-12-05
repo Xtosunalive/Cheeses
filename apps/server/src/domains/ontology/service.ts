@@ -27,11 +27,11 @@ import {
   relationTypeDisplayName,
 } from "@cheeses/shared";
 import type { CommandService } from "../../core/command.js";
-import { isPendingEvidenceQuarantined, stripIgnorePathSlashes } from "../../core/ignore-paths.js";
+import { stripIgnorePathSlashes } from "../../core/ignore-paths.js";
 import { loadOntologyFile } from "../../core/loader-truth.js";
-import { serializeYamlFile } from "../../core/loader-yaml.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import { normalizeIgnorePathPrefix, validateIgnorePathEntry } from "../../core/validator.js";
+import { listVisibleSynonymClusters } from "./synonym-cluster-visibility.js";
 
 export class OntologyService {
   private readonly store: ReadModelStore;
@@ -128,16 +128,8 @@ export class OntologyService {
     const known_property_keys = [...propertyKeySet].sort((a, b) => a.localeCompare(b));
 
     // M9（契约 07 §2.2）：待确认页签的同义归并建议折叠组（有建议才附，零噪声）。
-    // ADR-071 ②：归并组 Fail-Closed 跟随成员隔离——任一成员命中 ignore_paths 即整组
-    // 隐藏（避免归并预览泄漏已排除目录的候选名）；取消排除后随成员一并恢复。
-    const ignorePaths = this.store.getOntology().ignore_paths;
-    const clusters = this.store.listSynonymClusters().filter(
-      (cluster) =>
-        !cluster.member_pending_keys.some((key) => {
-          const member = this.store.getPendingConcept(key);
-          return member !== undefined && isPendingEvidenceQuarantined(member.evidence, ignorePaths);
-        }),
-    );
+    // ADR-071 ②：归并组 Fail-Closed 跟随成员隔离（独立 helper，见 synonym-cluster-visibility）。
+    const clusters = listVisibleSynonymClusters(this.store);
     return {
       ...response,
       known_property_keys,
@@ -306,8 +298,9 @@ export class OntologyService {
 
   /**
    * `POST /api/settings/ignore-paths`：新增目录黑名单条目（VAL-06 校验 + 查重 422）。
-   * 经 `command.enqueue + atomicWriteRel` 原子写 `ontology/ontology.yaml`，**不递增
-   * ontology_version**（契约 06 §四：修改黑名单不触发 +1）。
+   * 经 `command.enqueue + persistOntologyUnlocked` 原子写 `ontology/ontology.yaml`（v1.3
+   * 起该原语同时完成 access_policy 升级与旧字段清理），**不递增 ontology_version**
+   * （契约 06 §四：修改黑名单不触发 +1）。
    */
   async addIgnorePath(input: {
     readonly source_root: string;
@@ -349,9 +342,8 @@ export class OntologyService {
         ...current,
         ignore_paths: [...current.ignore_paths, entry],
       };
-      await this.command.atomicWriteRel("ontology/ontology.yaml", serializeYamlFile(next));
-      this.store.setOntology(next);
-      return next;
+      // 经 Command 升级原语落盘：旧库缺 access_policy 时在同一原子写内完成 v1.3 升级
+      return this.command.persistOntologyUnlocked(next);
     });
 
     return { ignore_paths: updated.ignore_paths };
@@ -391,9 +383,8 @@ export class OntologyService {
         );
       }
       const next: typeof current = { ...current, ignore_paths: remaining };
-      await this.command.atomicWriteRel("ontology/ontology.yaml", serializeYamlFile(next));
-      this.store.setOntology(next);
-      return next;
+      // 经 Command 升级原语落盘：旧库缺 access_policy 时在同一原子写内完成 v1.3 升级
+      return this.command.persistOntologyUnlocked(next);
     });
 
     return { ignore_paths: updated.ignore_paths };

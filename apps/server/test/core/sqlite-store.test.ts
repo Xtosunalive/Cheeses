@@ -530,7 +530,7 @@ describe("core/sqlite-store (index.sqlite derived read model, contract 06 §五)
   });
 });
 
-describe("core/sqlite-store M5 (sync_logs 流水 + SCHEMA_VERSION=2 自愈, contract 06 §五.7)", () => {
+describe("core/sqlite-store M5 (sync_logs 流水 + SCHEMA_VERSION 自愈, contract 06 §五.7)", () => {
   it("appends sync logs, lists them started_at DESC, prunes to 200, and survives rebuildFromDisk", async () => {
     const { realDir } = makeVault();
     const store = trackedStore(realDir);
@@ -592,7 +592,7 @@ describe("core/sqlite-store M5 (sync_logs 流水 + SCHEMA_VERSION=2 自愈, cont
     expect(pruned.some((l) => l.summary === "黑名单变更流水 204")).toBe(true);
   });
 
-  it("self-heals a hand-crafted SCHEMA_VERSION=1 legacy library by discarding and rebuilding as v2", async () => {
+  it("self-heals a hand-crafted SCHEMA_VERSION=1 legacy library by discarding and rebuilding to current version", async () => {
     const { realDir } = makeVault();
     fs.mkdirSync(path.join(realDir, "notes"), { recursive: true });
     const noteBody = "# v1 旧库笔记\n词元是分词的基本单位。\n";
@@ -611,7 +611,7 @@ describe("core/sqlite-store M5 (sync_logs 流水 + SCHEMA_VERSION=2 自愈, cont
     const store = trackedStore(realDir);
     const rebuilt = await store.rebuildFromDisk();
     expect(rebuilt.load_error).toBeNull();
-    expect(SCHEMA_VERSION).toBe("1.0.0");
+    expect(SCHEMA_VERSION).toBe("1.3.0");
     const check = new Database(path.join(realDir, ".cheeses/index.sqlite"), { readonly: true });
     expect(
       (
@@ -619,7 +619,7 @@ describe("core/sqlite-store M5 (sync_logs 流水 + SCHEMA_VERSION=2 自愈, cont
           value: string;
         }
       ).value,
-    ).toBe("1.0.0");
+    ).toBe("1.3.0");
     expect((check.prepare("SELECT COUNT(*) n FROM documents").get() as { n: number }).n).toBe(0);
     // v1 从未有 sync_logs，v2 建表后流水从零开始
     expect((check.prepare("SELECT COUNT(*) n FROM sync_logs").get() as { n: number }).n).toBe(0);

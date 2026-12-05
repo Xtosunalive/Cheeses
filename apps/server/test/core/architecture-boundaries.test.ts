@@ -384,3 +384,57 @@ describe("Architecture Rule 8 MCP readonly whitelist guard framework (ADR-050/05
     );
   });
 });
+
+/**
+ * v1.3 统一策略底座守卫（ADR-073，v1.3.md §3.1 L1 守卫 / AC-R13-03）：
+ * - `core/policy.ts` 与 `core/policy-migration.ts` 零反向导 `domains/*`（Rule 1 强化点检）
+ *   且零 I/O 零写盘（不 import fs / better-sqlite3 / write-file-atomic，不调用任何
+ *   `*Sync` / `writeFile` 形态的磁盘原语）——四元组纯函数是两张派生门禁列的唯一投影来源；
+ * - `domains/ontology/service.ts` 单文件 ≤ 400 行（v1.2.3 红队观察项收口守卫，
+ *   AGENTS §3 物理目录模块化红线）。
+ */
+describe("Architecture v1.3 policy foundation guards (ADR-073 / AC-R13-03)", () => {
+  const POLICY_PURE_FILES = [
+    path.join(SERVER_SRC, "core/policy.ts"),
+    path.join(SERVER_SRC, "core/policy-migration.ts"),
+  ];
+  const FORBIDDEN_POLICY_IMPORTS = new Set([
+    "fs",
+    "node:fs",
+    "node:fs/promises",
+    "path",
+    "node:path",
+    "better-sqlite3",
+    "write-file-atomic",
+  ]);
+  const DISK_PRIMITIVE_PATTERN =
+    /\b(readFileSync|writeFileSync|appendFileSync|renameSync|rmSync|unlinkSync|mkdirSync|readdirSync|statSync|writeFile|appendFile|rename|unlink|openSync|existsSync)\s*\(/g;
+
+  it("core/policy* never imports domains/* and stays pure zero-I/O (no fs/sqlite/atomic-write)", () => {
+    const violations: string[] = [];
+    for (const file of POLICY_PURE_FILES) {
+      expect(fs.existsSync(file), `${file} must exist (v1.3 policy foundation)`).toBe(true);
+      const source = fs.readFileSync(file, "utf8");
+      for (const imp of extractImports(source)) {
+        const target = resolveRelativeTarget(file, imp.specifier);
+        if (target?.startsWith("apps/server/src/domains/")) {
+          violations.push(`${path.relative(REPO_ROOT, file)} -> ${imp.specifier} (反向导 domains)`);
+        }
+        if (FORBIDDEN_POLICY_IMPORTS.has(imp.specifier)) {
+          violations.push(`${path.relative(REPO_ROOT, file)} -> ${imp.specifier} (零 I/O 红线)`);
+        }
+      }
+      const diskCalls = source.match(DISK_PRIMITIVE_PATTERN);
+      if (diskCalls && diskCalls.length > 0) {
+        violations.push(`${path.relative(REPO_ROOT, file)} 调用磁盘原语 ${diskCalls.join(", ")}`);
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it("keeps domains/ontology/service.ts within the 400-line single-file red line", () => {
+    const serviceFile = path.join(SERVER_SRC, "domains/ontology/service.ts");
+    const lineCount = fs.readFileSync(serviceFile, "utf8").split(/\r?\n/).length;
+    expect(lineCount).toBeLessThanOrEqual(400);
+  });
+});

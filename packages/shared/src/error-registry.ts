@@ -66,6 +66,10 @@ export const ERROR_REGISTRY: Record<ErrorCode, { status: number; userMessage: st
     status: 504,
     userMessage: "模型服务响应超时，请稍后重试或在配置中调大超时时间。",
   },
+  AI_CONSENT_REQUIRED: {
+    status: 403,
+    userMessage: "本文档尚未加入「语义编译 → 允许范围」，需要你确认后才能发送至云端模型分析。",
+  },
   CONFIG_ERROR: {
     status: 500,
     userMessage: "本地服务配置有误，无法继续运行，请检查启动配置。",

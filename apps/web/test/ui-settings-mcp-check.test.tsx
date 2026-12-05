@@ -25,6 +25,8 @@ vi.mock("@/lib/api-client", () => ({
     getConnectionInfo: vi.fn(),
     rotateToken: vi.fn(),
     checkAnswerable: vi.fn(),
+    listDomains: vi.fn(),
+    getAccessPolicy: vi.fn(),
   },
 }));
 
@@ -86,6 +88,30 @@ describe("SPEC settings → MCP 可答性预检 card (v1.0 M10 / ADR-053 / ADR-0
     vi.mocked(apiClient.getConnectionInfo).mockResolvedValue(CONNECTION_INFO);
     vi.mocked(apiClient.checkAnswerable).mockReset();
     vi.mocked(apiClient.checkAnswerable).mockResolvedValue(COVERED);
+    // v1.3 开放范围卡自查询：给最小夹具让面板正常渡过加载态（本文件不验证该卡）
+    vi.mocked(apiClient.listDomains).mockReset();
+    vi.mocked(apiClient.listDomains).mockResolvedValue({
+      domains: [
+        {
+          id: "d0000002-0000-4000-8000-000000000002",
+          name: "工程笔记",
+          color: "violet",
+          match_tags: [],
+          linked_doc_ids: [],
+          linked_dir_prefixes: [],
+        },
+      ],
+      ontology_version: 2,
+    });
+    vi.mocked(apiClient.getAccessPolicy).mockReset();
+    vi.mocked(apiClient.getAccessPolicy).mockResolvedValue({
+      access_policy: {
+        ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },
+        mcp_exposure: { allowed_domain_ids: [] },
+      },
+      migrated_from_legacy: false,
+      ontology_version: 2,
+    });
   });
 
   afterEach(() => {

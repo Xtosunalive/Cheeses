@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import {
+  API_PATHS,
   type DomainWriteResponse,
   DomainWriteResponseSchema,
   ListConceptsResponseSchema,
@@ -160,9 +161,8 @@ async function createDomainViaApi(stack: IsolatedFullStackHandle): Promise<Domai
     method: "POST",
     body: {
       name: "工程笔记",
-      description: "M9 授权域",
+      description: "M9 主题域",
       color: "sky",
-      ai_accessible: true,
       match_tags: ["架构"],
     },
   });

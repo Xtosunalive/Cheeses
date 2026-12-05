@@ -2,9 +2,11 @@ import { z } from "zod";
 import { DomainColorSchema, DomainSchema } from "../entities.js";
 
 /**
- * 生长型逻辑知识域 CRUD 契约（契约 07 §2.1「1.0 新」行，ADR-049）：
- - 维护 `ontology.yaml#domains[]`（VAL-07），同事务重算文档/概念的逻辑域归属与
-   `ai_accessible_all`（归 Agent-Server 的 domains/ontology 编排）。
+ * 生长型逻辑知识域 CRUD 契约（契约 07 §2.1「1.0 新」行，ADR-049；`v1.3` 按 ADR-073 纯语义化）：
+ - 维护 `ontology.yaml#domains[]`（VAL-07），同事务重算文档纯主题归属与概念
+   `mcp_accessible`（归 Agent-Server 的 domains/ontology 编排）；
+ - 写请求已剔除 `ai_accessible`（零兼容层：`.strict()` 下旧客户端传该字段直接 `422`），
+   云端 AI 加工与 MCP 暴露边界一律走 `PATCH /api/settings/access-policy`。
  */
 
 // POST /api/domains
@@ -12,7 +14,6 @@ export const CreateDomainRequestSchema = z.strictObject({
   name: z.string().trim().min(1, "知识域名称不能为空"),
   description: z.string().optional(),
   color: DomainColorSchema.optional(),
-  ai_accessible: z.boolean().optional().default(false),
   match_tags: z.array(z.string().trim().min(1)).optional().default([]),
   linked_doc_ids: z.array(z.string().min(1)).optional().default([]),
   linked_dir_prefixes: z.array(z.string().trim().min(1)).optional().default([]),
@@ -26,7 +27,6 @@ export const UpdateDomainRequestSchema = z.strictObject({
   name: z.string().trim().min(1).optional(),
   description: z.string().optional(),
   color: DomainColorSchema.optional(),
-  ai_accessible: z.boolean().optional(),
   match_tags: z.array(z.string().trim().min(1)).optional(),
   linked_doc_ids: z.array(z.string().min(1)).optional(),
   linked_dir_prefixes: z.array(z.string().trim().min(1)).optional(),

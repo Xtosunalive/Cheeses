@@ -131,6 +131,8 @@ describe("SPEC FTS5 reverse wakeup panel (AC-R4-05)", () => {
       content_markdown: "",
       wikilinks: [],
       mentioned_concepts: [],
+      resolved_domains: [],
+      ai_policy_decision: { decision: "allow", reasons: [] },
     });
     vi.mocked(apiClient.updateConcept).mockReset();
     vi.mocked(apiClient.updateConcept).mockResolvedValue({

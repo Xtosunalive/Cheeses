@@ -32,9 +32,10 @@ export const CheckAnswerableMatchedConceptSchema = z.strictObject({
 export type CheckAnswerableMatchedConcept = z.infer<typeof CheckAnswerableMatchedConceptSchema>;
 
 /**
- * 可答性预检响应（契约 07 §2.2 / AC-R10-02）：`matched_concepts` 只含已通过读侧门禁
- * （active + certified + ai_accessible）的概念；`missing_terms` 为未命中的关键词；
- * `suggestions` 为确定性生成的澄清建议（uncovered/partial 时非空）。
+ * 可答性预检响应（契约 07 §2.2 / AC-R10-02；`v1.3` 门禁列收口为 `mcp_accessible`）：
+ * `matched_concepts` 只含已通过读侧门禁（active + certified + valid + mcp_accessible，
+ * 即全部所属域均在 `access_policy.mcp_exposure.allowed_domain_ids` 内且非默认域）的概念；
+ * `missing_terms` 为未命中的关键词；`suggestions` 为确定性生成的澄清建议（uncovered/partial 时非空）。
  */
 export const CheckAnswerableResponseSchema = z.strictObject({
   status: CheckAnswerableStatusSchema,

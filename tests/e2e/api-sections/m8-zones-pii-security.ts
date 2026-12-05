@@ -7,10 +7,12 @@ import {
   AuditLogsResponseSchema,
   DEFAULT_DOMAIN_ID,
   DomainWriteResponseSchema,
+  GetAccessPolicyResponseSchema,
   ListConceptsResponseSchema,
   ListDomainsResponseSchema,
   SecuritySettingsResponseSchema,
   TestAiModelResponseSchema,
+  UpdateAccessPolicyResponseSchema,
   apiPathHelpers,
 } from "../../../packages/shared/src/index.js";
 import { ApiClient, type CaseRunner, snapshotVaultFiles } from "../api-e2e-context.js";
@@ -118,7 +120,6 @@ interface CreateDomainBody {
   readonly name: string;
   readonly description?: string;
   readonly color?: "sky" | "violet" | "pink" | "orange" | "teal" | "amber";
-  readonly ai_accessible?: boolean;
   readonly match_tags?: readonly string[];
 }
 
@@ -204,7 +205,11 @@ export async function runM8ZonesPiiSecuritySuite(runCase: CaseRunner): Promise<v
         );
         const defaultDomain = initial.domains.find((d) => d.id === DEFAULT_DOMAIN_ID);
         assert.ok(defaultDomain, "默认知识域必须在 domains 列表中");
-        assert.equal(defaultDomain.ai_accessible, false, "默认域必须 ai_accessible=false");
+        // v1.3（ADR-073）：`domain.ai_accessible` 废弃——知识域 CRUD 响应不得再携带该字段
+        assert.ok(
+          !("ai_accessible" in defaultDomain),
+          "知识域 CRUD 响应严禁再携带已废弃的 ai_accessible 字段",
+        );
 
         const versionBefore = initial.ontology_version;
         const engineeringId = await createDomain(api, {
@@ -221,7 +226,10 @@ export async function runM8ZonesPiiSecuritySuite(runCase: CaseRunner): Promise<v
         );
         const engineering = afterCreate.domains.find((d) => d.name === "工程笔记");
         assert.ok(engineering, "新建知识域必须可查");
-        assert.equal(engineering.ai_accessible, false, "新域默认必须 ai_accessible=false");
+        assert.ok(
+          !("ai_accessible" in engineering),
+          "新建知识域响应同样严禁携带 ai_accessible（域回归纯语义空间）",
+        );
         assert.deepEqual(engineering.match_tags, ["架构"]);
         assert.ok(
           afterCreate.ontology_version > versionBefore,
@@ -259,6 +267,20 @@ export async function runM8ZonesPiiSecuritySuite(runCase: CaseRunner): Promise<v
           name: "坏色域",
           color: "red",
         });
+
+        // v1.3（ADR-073）：授权唯一真身 = access_policy（默认全空 Fail-Closed），
+        // 新库（非旧库迁移）必须 migrated_from_legacy=false
+        const policy = await api.expectSuccess(
+          "GET",
+          API_PATHS.SETTINGS_ACCESS_POLICY,
+          GetAccessPolicyResponseSchema,
+        );
+        assert.deepEqual(policy.access_policy.ai_processing, {
+          allowed_dir_prefixes: [],
+          allowed_doc_ids: [],
+        });
+        assert.deepEqual(policy.access_policy.mcp_exposure, { allowed_domain_ids: [] });
+        assert.equal(policy.migrated_from_legacy, false, "新建库严禁误报旧库迁移态");
       },
     );
 
@@ -570,20 +592,19 @@ export async function runM8ZonesPiiSecuritySuite(runCase: CaseRunner): Promise<v
       let bothTagsDocId = "";
 
       await runCase(
-        "M8 段 13⑤ 前置: 授权/私有域与对抗笔记播种（match_tags 逻辑关联 + 校准入池）",
+        "M8 段 13⑤ 前置: 知识域与对抗笔记播种（域纯语义化 + 授权改经 access-policy 白名单生效）",
         async () => {
+          // v1.3（ADR-073）：域仅承担主题组织（match_tags 逻辑关联），不再有授权开关
           await createDomain(api, {
             name: "工程笔记",
-            description: "授权域",
+            description: "主题域（对照：域归属不等于 AI 授权）",
             color: "sky",
-            ai_accessible: true,
             match_tags: ["架构"],
           });
           await createDomain(api, {
             name: "个人空间",
-            description: "未授权私有域",
+            description: "私有主题域",
             color: "pink",
-            ai_accessible: false,
             match_tags: ["私密"],
           });
           // 自建人名项（13⑦ 脱敏还原与回包占位符还原断言的前提；与 13③ vault A 等价的 API 通道）
@@ -598,7 +619,7 @@ export async function runM8ZonesPiiSecuritySuite(runCase: CaseRunner): Promise<v
               placeholder: MOCK_NAME_PLACEHOLDER,
             },
           );
-          // 四篇对照：仅 #架构（授权）/ 仅 #私密（私有未授权）/ 双标（Fail-Closed）/ 无标（默认域未授权）
+          // 四篇对照：仅 #架构（白名单单篇授权）/ 仅 #私密 / 双标 / 无标（全部范围外 Fail-Closed）
           writeTextFile(vault.dir, "notes/authorized-pii.md", buildContaminatedNoteContent("架构"));
           writeTextFile(vault.dir, "notes/private-only.md", buildPlainNoteContent(["私密"]));
           writeTextFile(vault.dir, "notes/both-tags.md", buildPlainNoteContent(["架构", "私密"]));
@@ -613,30 +634,69 @@ export async function runM8ZonesPiiSecuritySuite(runCase: CaseRunner): Promise<v
           authorizedDocId = byPath("notes/authorized-pii.md");
           privateOnlyDocId = byPath("notes/private-only.md");
           bothTagsDocId = byPath("notes/both-tags.md");
+          // v1.3：授权唯一写通道 = PATCH access_policy——仅把授权篇显式加入
+          // ai_processing.allowed_doc_ids（云端口径白名单；其余三篇保持范围外）
+          const patched = await api.expectSuccess(
+            "PATCH",
+            API_PATHS.SETTINGS_ACCESS_POLICY,
+            UpdateAccessPolicyResponseSchema,
+            { ai_processing: { allowed_doc_ids: [authorizedDocId] } },
+          );
+          assert.deepEqual(patched.access_policy.ai_processing.allowed_doc_ids, [authorizedDocId]);
         },
       );
 
       await runCase(
-        "M8 段 13⑤: 未授权 Fail-Closed —— 私有域 / 双标文档触发发现一律 403 AI_SCOPE_FORBIDDEN 且云端 0 请求 (剧本 10③ / AC-R9-01 / ADR-049)",
+        "M8 段 13⑤: 范围外 Fail-Closed —— 白名单外文档未带 one_time_consent 一律 403 AI_CONSENT_REQUIRED 且云端 0 请求；带单次确认可放行并记审计 (剧本 10③ v1.3 语义 / AC-R13-06)",
         async () => {
           mock.clearRequests();
           for (const [label, docId] of [
-            ["私有域文档", privateOnlyDocId],
-            ["双标 Fail-Closed 文档", bothTagsDocId],
+            ["私有主题域文档", privateOnlyDocId],
+            ["双标范围外文档", bothTagsDocId],
           ] as const) {
             const rejected = await api.expectError(
               "POST",
               AI_DISCOVERY_RUN,
               403,
               { scope: "document", document_id: docId },
-              "AI_SCOPE_FORBIDDEN",
+              "AI_CONSENT_REQUIRED",
             );
             assert.ok(
               !rejected.error.message.includes(MOCK_PERSON_NAME),
               `${label} 403 错误文案严禁泄露敏感样本`,
             );
           }
-          assert.equal(mock.requests.length, 0, "未授权拒发必须发生在出网前（云端 0 请求）");
+          assert.equal(mock.requests.length, 0, "范围外拒发必须发生在出网前（云端 0 请求）");
+
+          // v1.3 单次确认通道：范围外文档带 one_time_consent=true 仅放行当次并记审计
+          mock.setResponseScript(() => undefined);
+          const consented = await api.expectSuccess(
+            "POST",
+            AI_DISCOVERY_RUN,
+            DiscoveryRunResponseSchema,
+            { scope: "document", document_id: privateOnlyDocId, one_time_consent: true },
+          );
+          assert.equal(consented.status, "completed", "单次确认后范围外文档必须跑通发现");
+          const audits = await api.expectSuccess(
+            "GET",
+            `${API_PATHS.AUDIT_LOGS}?limit=100&category=llm_call`,
+            AuditLogsResponseSchema,
+          );
+          const consentRow = audits.items.find((row) => row.summary.includes("one_time_consent"));
+          assert.ok(consentRow, "单次确认放行必须记入 ai_audit_logs（one_time_consent 摘要）");
+          assert.equal(consentRow.operation, "discovery", "单次确认审计必须挂在 discovery 操作上");
+
+          // 单次确认绝不改写策略真身：白名单仍只含授权篇
+          const policyAfter = await api.expectSuccess(
+            "GET",
+            API_PATHS.SETTINGS_ACCESS_POLICY,
+            GetAccessPolicyResponseSchema,
+          );
+          assert.deepEqual(
+            policyAfter.access_policy.ai_processing.allowed_doc_ids,
+            [authorizedDocId],
+            "one_time_consent 仅当次放行，严禁改写 access_policy.ai_processing",
+          );
         },
       );
 

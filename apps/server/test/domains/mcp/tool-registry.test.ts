@@ -61,7 +61,7 @@ interface ToolHarness {
   close: () => Promise<void>;
 }
 
-/** 真实组合根 + 开放域授权链路：1 开放概念（含真实证据）+ 1 默认域未授权概念。 */
+/** 真实组合根 + v1.3 MCP 开放范围链路：1 开放概念（含真实证据）+ 1 未开放概念。 */
 async function setupAuthorizedHarness(prefix: string): Promise<ToolHarness> {
   const vault = createTempVault(prefix);
   writeVaultFile(vault.realDir, "notes/note-a.md", "第一行\n开放概念正文第二行\n");
@@ -109,16 +109,21 @@ async function setupAuthorizedHarness(prefix: string): Promise<ToolHarness> {
   const openConceptId = openCreated.concept.id;
   const privateConceptId = privateCreated.concept.id;
 
-  // 开放域接管开放概念与对应源文档（P0-2：概念与证据来源文档均须通过授权门），同事务重算投影
+  // v1.3（ADR-073）：MCP 开放域走 access_policy.mcp_exposure（概念级 mcp_accessible 门禁列，
+  // core/policy 唯一投影），同事务重算——开放概念可读、私有概念 Fail-Closed
   const domainRes = await jsonRequest(app, "POST", "/api/domains", {
     name: "开放域",
-    ai_accessible: true,
     linked_concept_ids: [openConceptId],
     linked_doc_ids: [doc.document.id],
   });
   expect(domainRes.status).toBe(200);
-  expect(services.store.getConceptById(openConceptId)?.ai_accessible_all).toBe(1);
-  expect(services.store.getConceptById(privateConceptId)?.ai_accessible_all ?? 0).toBe(0);
+  const openDomainId = (domainRes.json as { domain: { id: string } }).domain.id;
+  const policyRes = await jsonRequest(app, "PATCH", "/api/settings/access-policy", {
+    mcp_exposure: { allowed_domain_ids: [openDomainId] },
+  });
+  expect(policyRes.status).toBe(200);
+  expect(services.store.getConceptById(openConceptId)?.mcp_accessible).toBe(1);
+  expect(services.store.getConceptById(privateConceptId)?.mcp_accessible ?? 0).toBe(0);
 
   const server = services.mcp.buildToolServer("mcp_stdio");
   const client = new Client({ name: "vitest-mcp-client", version: "0.0.0" });

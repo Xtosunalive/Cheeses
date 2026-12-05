@@ -6,6 +6,8 @@ import { type SettingsPanel, parseHashRoute, serializeRoute } from "@/lib/router
 import { ToastApiBinding } from "@/lib/toast";
 import type {
   AuditLogsResponse,
+  GetAccessPolicyResponse,
+  ListDomainsResponse,
   McpConnectionInfoResponse,
   SecuritySettingsResponse,
 } from "@cheeses/shared";
@@ -38,11 +40,61 @@ vi.mock("@/lib/api-client", () => ({
     checkAnswerable: vi.fn(),
     getSecuritySettings: vi.fn(),
     getAuditLogs: vi.fn(),
+    listDomains: vi.fn(),
+    getAccessPolicy: vi.fn(),
+    updateAccessPolicy: vi.fn(),
   },
 }));
 
 const PLAIN_TOKEN = "chs_live_secret_token_1234";
 const ROTATED_TOKEN = "chs_live_secret_token_ffff";
+
+const DEFAULT_DOMAIN_ID = "d0000001-0000-4000-8000-000000000001";
+const ENGINEERING_DOMAIN_ID = "d0000002-0000-4000-8000-000000000002";
+const INTERVIEW_DOMAIN_ID = "d0000003-0000-4000-8000-000000000003";
+
+const DOMAINS: ListDomainsResponse = {
+  domains: [
+    {
+      id: DEFAULT_DOMAIN_ID,
+      name: "默认知识域",
+      color: "sky",
+      match_tags: [],
+      linked_doc_ids: [],
+      linked_dir_prefixes: [],
+    },
+    {
+      id: ENGINEERING_DOMAIN_ID,
+      name: "工程笔记",
+      color: "violet",
+      match_tags: ["架构"],
+      linked_doc_ids: [],
+      linked_dir_prefixes: [],
+    },
+    {
+      id: INTERVIEW_DOMAIN_ID,
+      name: "面试",
+      color: "amber",
+      match_tags: [],
+      linked_doc_ids: [],
+      linked_dir_prefixes: [],
+    },
+  ],
+  ontology_version: 2,
+};
+
+/** v1.3 生效态策略夹具：默认仅「工程笔记」对 MCP 开放（ADR-073 Fail-Closed）。 */
+function accessPolicyResponse(allowedDomainIds: string[] = [ENGINEERING_DOMAIN_ID]) {
+  const response: GetAccessPolicyResponse = {
+    access_policy: {
+      ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },
+      mcp_exposure: { allowed_domain_ids: [...allowedDomainIds] },
+    },
+    migrated_from_legacy: false,
+    ontology_version: 2,
+  };
+  return response;
+}
 
 const CONNECTION_INFO: McpConnectionInfoResponse = {
   token_masked: "chs_••••••••••••1234",
@@ -57,8 +109,8 @@ const CONNECTION_INFO: McpConnectionInfoResponse = {
     url: "http://127.0.0.1:3100/mcp",
     headers: { Authorization: `Bearer ${PLAIN_TOKEN}` },
   },
-  authorized_domains_count: 3,
-  authorized_concepts_count: 42,
+  authorized_domains_count: 1,
+  authorized_concepts_count: 7,
   tools: [...MCP_TOOL_NAMES],
 };
 
@@ -75,8 +127,15 @@ const ROTATED_INFO: McpConnectionInfoResponse = {
   },
 };
 
-/** 双计数为 0 的真空态连接信息（tools 恒 7 项，契约形态不变）。 */
-const EMPTY_SCOPE_INFO: McpConnectionInfoResponse = {
+/** 勾选「面试」域后服务端重算的连接信息（实时计数 2 域 / 42 概念）。 */
+const CONNECTION_INFO_AFTER_CHECK: McpConnectionInfoResponse = {
+  ...CONNECTION_INFO,
+  authorized_domains_count: 2,
+  authorized_concepts_count: 42,
+};
+
+/** 取消全部开放域后的连接信息（实时计数归零）。 */
+const CONNECTION_INFO_AFTER_UNCHECK: McpConnectionInfoResponse = {
   ...CONNECTION_INFO,
   authorized_domains_count: 0,
   authorized_concepts_count: 0,
@@ -134,7 +193,7 @@ function installClipboardSpy(rejects = false): ReturnType<typeof vi.fn> {
   return writeText;
 }
 
-describe("SPEC settings → MCP panel (v1.0 M10 / ADR-053 / ADR-056 / ADR-064 / 契约 07 §2.2)", () => {
+describe("SPEC settings → MCP panel (v1.0 M10 / v1.3 ADR-073 / ADR-053 / ADR-064 / 契约 07 §2.2)", () => {
   beforeEach(() => {
     setupDomShims();
     vi.mocked(apiClient.getConnectionInfo).mockReset();
@@ -145,13 +204,25 @@ describe("SPEC settings → MCP panel (v1.0 M10 / ADR-053 / ADR-056 / ADR-064 / 
     vi.mocked(apiClient.getSecuritySettings).mockResolvedValue(SECURITY);
     vi.mocked(apiClient.getAuditLogs).mockReset();
     vi.mocked(apiClient.getAuditLogs).mockResolvedValue(AUDIT_LOGS);
+    vi.mocked(apiClient.listDomains).mockReset();
+    vi.mocked(apiClient.listDomains).mockResolvedValue(DOMAINS);
+    vi.mocked(apiClient.getAccessPolicy).mockReset();
+    vi.mocked(apiClient.getAccessPolicy).mockResolvedValue(accessPolicyResponse());
+    vi.mocked(apiClient.updateAccessPolicy).mockReset();
+    vi.mocked(apiClient.updateAccessPolicy).mockImplementation(async (payload) => {
+      const merged = accessPolicyResponse(
+        payload.mcp_exposure?.allowed_domain_ids ??
+          accessPolicyResponse().access_policy.mcp_exposure.allowed_domain_ids,
+      );
+      return { access_policy: merged.access_policy, ontology_version: 3 };
+    });
   });
 
   afterEach(() => {
     cleanup();
   });
 
-  it("renders the four ADR-064 cards in order with titles: scope counts, read-only tools and masked token", async () => {
+  it("renders the four ADR-064 cards in order with titles: checkbox scope checklist, token, check and tools", async () => {
     render(
       <Harness>
         <McpPanel />
@@ -159,39 +230,98 @@ describe("SPEC settings → MCP panel (v1.0 M10 / ADR-053 / ADR-056 / ADR-064 / 
     );
 
     const panel = screen.getByTestId("settings-mcp-panel");
-    // 等连接信息就绪后再核对结构（加载态同样是单卡面板）
-    await within(panel).findByTestId("mcp-token-masked");
-    // 一卡一类（ADR-066 卡序：主视线优先，说明型靠后折叠）：开放范围 → 访问令牌与配置 → 可答性预检 → 只读工具
+    // 等连接信息与开放范围清单就绪后再核对结构（加载态同样是单卡面板）
+    await within(panel).findByTestId(`mcp-domain-checkbox-${INTERVIEW_DOMAIN_ID}`);
+    // 一卡一类（ADR-066 卡序：主视线优先，说明型靠后折叠）：开放范围 → 访问令牌与配置 → 命中测试 → 只读工具
     expectSettingsPanelBlocks(panel, [
       ["mcp-scope-card", "开放范围"],
       ["mcp-token-card", "访问令牌与配置"],
       ["mcp-check-card", "命中测试"],
       ["mcp-tools-card", "只读工具"],
     ]);
+  });
 
-    // 两项统计只归「开放范围」卡
-    const scopeCard = within(panel).getByTestId("mcp-scope-card");
-    expect(within(scopeCard).getByTestId("mcp-domains-count").textContent).toContain("3");
-    expect(within(scopeCard).getByTestId("mcp-concepts-count").textContent).toContain("42");
-    expect(scopeCard.textContent).not.toContain("开放范围为空");
-
-    // 7 项只读工具只归「只读工具」卡（不再与统计混装同一张概览卡）
-    const toolsCard = within(panel).getByTestId("mcp-tools-card");
-    const toolItems = await within(toolsCard).findAllByTestId("mcp-tool-item");
-    expect(within(scopeCard).queryByTestId("mcp-tool-item")).toBeNull();
-    expect(toolItems).toHaveLength(7);
-    expect(toolItems[0]?.getAttribute("data-tool")).toBe("check_readiness");
-    expect(toolItems[0]?.textContent).toContain("连接就绪探测");
-    expect(toolItems[6]?.getAttribute("data-tool")).toBe("get_source_excerpt");
-    expect(toolItems[6]?.textContent).toContain("原文片段");
-
-    // 预检卡自带输入框；脱敏令牌只出现在令牌卡
-    expect(within(panel).getByTestId("mcp-check-input")).not.toBeNull();
-    const tokenCard = within(panel).getByTestId("mcp-token-card");
-    expect(within(tokenCard).getByTestId("mcp-token-masked").textContent).toBe(
-      "chs_••••••••••••1234",
+  it("lists custom domains as a Checkbox multi-select checklist (never Switch) with live counts", async () => {
+    const user = userEvent.setup();
+    vi.mocked(apiClient.getConnectionInfo)
+      .mockResolvedValueOnce(CONNECTION_INFO)
+      .mockResolvedValue(CONNECTION_INFO_AFTER_CHECK);
+    render(
+      <Harness>
+        <McpPanel />
+      </Harness>,
     );
-    expect(apiClient.getConnectionInfo).toHaveBeenCalledTimes(1);
+
+    // 先等清单就绪再取卡片：加载占位卡会被真实「开放范围」卡整树替换，直接等卡片会拿到游离节点
+    await screen.findByTestId(`mcp-domain-checkbox-${INTERVIEW_DOMAIN_ID}`);
+    const scopeCard = screen.getByTestId("mcp-scope-card");
+
+    // ADR-065 控件语义防回潮：多选清单必须 Checkbox，绝不允许 Switch 回潮
+    const checkboxes = within(scopeCard).getAllByRole("checkbox");
+    expect(checkboxes).toHaveLength(2);
+    expect(within(scopeCard).queryByRole("switch")).toBeNull();
+    // 默认域绝不出现在开放范围清单
+    expect(scopeCard.textContent).toContain("工程笔记");
+    expect(scopeCard.textContent).toContain("面试");
+    expect(screen.queryByTestId(`mcp-domain-checkbox-${DEFAULT_DOMAIN_ID}`)).toBeNull();
+
+    // 初始回显：仅「工程笔记」开放，计数 1 域 / 7 概念
+    expect(
+      (
+        within(scopeCard).getByTestId(
+          `mcp-domain-checkbox-${ENGINEERING_DOMAIN_ID}`,
+        ) as HTMLInputElement
+      ).checked,
+    ).toBe(true);
+    expect(
+      (
+        within(scopeCard).getByTestId(
+          `mcp-domain-checkbox-${INTERVIEW_DOMAIN_ID}`,
+        ) as HTMLInputElement
+      ).checked,
+    ).toBe(false);
+    expect(within(scopeCard).getByTestId("mcp-domains-count").textContent).toContain("1");
+    expect(within(scopeCard).getByTestId("mcp-concepts-count").textContent).toContain("7");
+
+    // 勾选即刻 PATCH 保存并刷新实时计数（开放已确认概念 42 个）
+    await user.click(within(scopeCard).getByTestId(`mcp-domain-checkbox-${INTERVIEW_DOMAIN_ID}`));
+    await waitFor(() => expect(apiClient.updateAccessPolicy).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(apiClient.updateAccessPolicy).mock.calls[0]?.[0]).toEqual({
+      mcp_exposure: { allowed_domain_ids: [ENGINEERING_DOMAIN_ID, INTERVIEW_DOMAIN_ID] },
+    });
+    await waitFor(() =>
+      expect(within(scopeCard).getByTestId("mcp-concepts-count").textContent).toContain("42"),
+    );
+    expect(within(scopeCard).getByTestId("mcp-domains-count").textContent).toContain("2");
+  });
+
+  it("unchecking a domain PATCHes the remaining allowlist and refreshes counts to zero", async () => {
+    const user = userEvent.setup();
+    vi.mocked(apiClient.getConnectionInfo)
+      .mockResolvedValueOnce(CONNECTION_INFO)
+      .mockResolvedValue(CONNECTION_INFO_AFTER_UNCHECK);
+    render(
+      <Harness>
+        <McpPanel />
+      </Harness>,
+    );
+
+    // 先等清单就绪再取卡片（同上：加载占位卡会被整树替换）
+    const engineeringBox = await screen.findByTestId(
+      `mcp-domain-checkbox-${ENGINEERING_DOMAIN_ID}`,
+    );
+    expect((engineeringBox as HTMLInputElement).checked).toBe(true);
+    const scopeCard = screen.getByTestId("mcp-scope-card");
+
+    await user.click(engineeringBox);
+    await waitFor(() => expect(apiClient.updateAccessPolicy).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(apiClient.updateAccessPolicy).mock.calls[0]?.[0]).toEqual({
+      mcp_exposure: { allowed_domain_ids: [] },
+    });
+    await waitFor(() =>
+      expect(within(scopeCard).getByTestId("mcp-domains-count").textContent).toContain("0"),
+    );
+    expect(within(scopeCard).getByTestId("mcp-concepts-count").textContent).toContain("0");
   });
 
   it("renders the panel-level loading spinner without faking empty data while connection info is pending", async () => {
@@ -237,8 +367,11 @@ describe("SPEC settings → MCP panel (v1.0 M10 / ADR-053 / ADR-056 / ADR-064 / 
     expect(apiClient.getConnectionInfo).toHaveBeenCalledTimes(2);
   });
 
-  it("shows the true-empty scope hint with zone guidance when both authorized counts are zero", async () => {
-    vi.mocked(apiClient.getConnectionInfo).mockResolvedValueOnce(EMPTY_SCOPE_INFO);
+  it("shows an honest empty state guiding to zone creation when no custom domains exist", async () => {
+    vi.mocked(apiClient.listDomains).mockResolvedValue({
+      domains: [DOMAINS.domains[0]!],
+      ontology_version: 2,
+    });
     render(
       <Harness>
         <McpPanel />
@@ -246,12 +379,11 @@ describe("SPEC settings → MCP panel (v1.0 M10 / ADR-053 / ADR-056 / ADR-064 / 
     );
 
     const hint = await screen.findByTestId("mcp-empty-scope");
-    expect(hint.textContent).toContain("开放范围为空");
-    expect(hint.textContent).toContain("知识域");
-    // 空范围提示归「开放范围」卡；真空态是「数据为零」而非「无数据」：计数与工具清单仍如实渲染
-    expect(within(screen.getByTestId("mcp-scope-card")).getByTestId("mcp-empty-scope")).toBe(hint);
-    expect(screen.getByTestId("mcp-domains-count").textContent).toContain("0");
-    expect(screen.getAllByTestId("mcp-tool-item")).toHaveLength(7);
+    expect(hint.textContent).toContain("尚无自定义知识域");
+    const link = within(hint).getByRole("link", { name: "前往知识域新建" });
+    expect(link.getAttribute("href")).toBe("#/settings/zones");
+    // 空态不渲染假清单
+    expect(screen.queryByTestId("mcp-domain-checklist")).toBeNull();
   });
 
   it("copies the plaintext token and both client configs with the embedded token to clipboard", async () => {

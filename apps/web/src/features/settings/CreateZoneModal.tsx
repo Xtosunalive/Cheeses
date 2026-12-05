@@ -37,7 +37,6 @@ export function CreateZoneModal({ open, onClose, onCreated }: CreateZoneModalPro
         name: name.trim(),
         description: description.trim(),
         color,
-        ai_accessible: false,
         match_tags: [],
         linked_doc_ids: [],
         linked_dir_prefixes: [],

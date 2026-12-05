@@ -148,12 +148,16 @@ export function assertCandidateRelationInContext(input: CandidateRelationCheckIn
   }
 }
 
-/** LLM Schema 禁含的权限/授权字段（ADR-052：权限与知识域字段严禁进 LLM Schema）。 */
-export const LLM_SCHEMA_FORBIDDEN_FIELDS = ["domain_ids", "ai_accessible"] as const;
+/** LLM Schema 禁含的权限/授权字段（v1.3 VAL-08：`domain_ids / ai_accessible / access_policy`）。 */
+export const LLM_SCHEMA_FORBIDDEN_FIELDS = [
+  "domain_ids",
+  "ai_accessible",
+  "access_policy",
+] as const;
 
 /**
  * VAL-08：断言 LLM 输出 Schema（JSON Schema 形态）不含任何权限字段
- * （`domain_ids / ai_accessible`，递归检查 properties）。违规 422。
+ * （`domain_ids / ai_accessible / access_policy`，递归检查 properties）。违规 422。
  */
 export function assertLlmSchemaForbiddenFields(schema: unknown): void {
   const violations: string[] = [];

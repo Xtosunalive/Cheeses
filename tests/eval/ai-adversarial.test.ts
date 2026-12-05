@@ -147,7 +147,12 @@ interface SeededWorld {
   readonly services: ReturnType<typeof createApp>["services"];
 }
 
-/** 播种授权世界：带 #架构 标签的 JWT 笔记 + ai_accessible 授权域（可选预写 ontology.yaml）。 */
+/**
+ * 播种授权世界（v1.3 ADR-073 access_policy 语义）：带 #架构 标签的 JWT 笔记 +
+ * 「工程笔记」纯语义域（仅主题组织，零授权职责），云端 AI 允许范围经
+ * `PATCH access_policy.ai_processing` 把 `notes/` 目录加入白名单（本套件出域端点为
+ * 非回环云端形态，白名单门生效）。
+ */
 async function seedAuthorizedWorld(
   options: {
     preWriteOntologyYaml?: string;
@@ -176,12 +181,16 @@ async function seedAuthorizedWorld(
     {
       name: "工程笔记",
       color: "sky",
-      ai_accessible: true,
       match_tags: ["架构"],
       linked_doc_ids: [],
       linked_dir_prefixes: [],
       linked_concept_ids: [],
     },
+    LOCAL_OWNER_AUTH_CONTEXT,
+  );
+  // v1.3：云端 AI 加工边界唯一由 access_policy.ai_processing 声明（域剥离授权职责）
+  await services.accessPolicy.updateAccessPolicy(
+    { ai_processing: { allowed_dir_prefixes: ["notes"] } },
     LOCAL_OWNER_AUTH_CONTEXT,
   );
   await services.documents.scanLibrary();

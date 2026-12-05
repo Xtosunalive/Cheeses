@@ -1,7 +1,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { ConceptFrontmatterSchema, LOCAL_OWNER_AUTH_CONTEXT } from "@cheeses/shared";
+import {
+  ConceptFrontmatterSchema,
+  DEFAULT_DOMAIN_ID,
+  LOCAL_OWNER_AUTH_CONTEXT,
+} from "@cheeses/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { createApp } from "../../../src/app.js";
 import {
@@ -14,8 +18,9 @@ import { WikiDrafter } from "../../../src/domains/ai/wiki-drafter.js";
 import type { WikiLlmCaller } from "../../../src/domains/ai/wiki-drafter.js";
 
 /**
- * LLM Wiki 综述起草与双指纹 CAS 落盘镜像单测（ADR-052 / AC-R9-05 / 剧本 12）：
- * 授权 403、fill/append 建议模式、CAS 409 并发拦截、`## 要点` 与 frontmatter 逐字节
+ * LLM Wiki 综述起草与双指纹 CAS 落盘镜像单测（ADR-052 / AC-R9-05 / 剧本 12 / v1.3 ADR-073）：
+ * ai.interactive 门禁（范围外 403 AI_CONSENT_REQUIRED + one_time_consent 单次确认 + 黑名单
+ * 硬拦截）、fill/append 建议模式、CAS 409 并发拦截、`## 要点` 与 frontmatter 逐字节
  * 零破坏、fill 拒绝覆盖手写正文、落盘销毁草稿、放弃草稿幂等。
  */
 
@@ -78,12 +83,16 @@ async function seedAuthorizedConcept() {
     {
       name: "工程笔记",
       color: "sky",
-      ai_accessible: true,
       match_tags: [],
       linked_doc_ids: [],
       linked_dir_prefixes: [],
       linked_concept_ids: [],
     },
+    LOCAL_OWNER_AUTH_CONTEXT,
+  );
+  // v1.3（ADR-073）：云端编译白名单与知识域正交——notes/ 目录加入允许范围
+  await services.accessPolicy.updateAccessPolicy(
+    { ai_processing: { allowed_dir_prefixes: ["notes"] } },
     LOCAL_OWNER_AUTH_CONTEXT,
   );
   const created = await services.ontology.createConcept({
@@ -104,6 +113,13 @@ async function seedAuthorizedConcept() {
   };
 }
 
+function domainIdOf(services: ReturnType<typeof createApp>["services"]): string {
+  const nonDefault = services.store
+    .getOntology()
+    .domains.find((domain) => domain.id !== DEFAULT_DOMAIN_ID);
+  return nonDefault?.id ?? DEFAULT_DOMAIN_ID;
+}
+
 function buildDrafter(services: ReturnType<typeof createApp>["services"], caller: WikiLlmCaller) {
   return new WikiDrafter({
     store: services.store,
@@ -113,38 +129,81 @@ function buildDrafter(services: ReturnType<typeof createApp>["services"], caller
 }
 
 describe("WikiDrafter + applyWikiDraft（双指纹 CAS）", () => {
-  it("未授权概念 403；未配置槽位 422；生成草稿磁盘零改动且空正文默认 fill", async () => {
+  it("ai.interactive 门禁：范围外 403 AI_CONSENT_REQUIRED；one_time_consent 单次放行 + 审计落账 + ontology.yaml 零改写；黑名单硬拦截；未配置槽位 422；空正文默认 fill", async () => {
     const { services, conceptId, notePath, vaultDir } = await seedAuthorizedConcept();
     const noteAbs = path.join(vaultDir, notePath);
+    const ontologyAbs = path.join(vaultDir, "ontology/ontology.yaml");
     const { caller, stats } = makeFakeLlm(DRAFT_BODY);
 
     // 未配置槽位 → 422
     const drafter = buildDrafter(services, caller);
-    await expect(drafter.draftWiki(conceptId)).rejects.toMatchObject({ status: 422 });
+    await expect(drafter.draftWiki({ conceptId })).rejects.toMatchObject({ status: 422 });
 
     setEnv("CHEESES_AI_WIKI_BASE_URL", "https://cloud.example.com/v1");
     setEnv("CHEESES_AI_WIKI_MODEL", "mock-wiki");
     setEnv("CHEESES_AI_WIKI_API_KEY_VAR", "CHEESES_TEST_WIKI_KEY");
     setEnv("CHEESES_TEST_WIKI_KEY", "k");
 
-    // 未授权默认域概念 → 403（新建一个默认域概念）
-    const defaultConcept = await services.ontology.createConcept({
-      name: "默认域概念",
-      aliases: [],
-      summary: "未授权域中的概念。",
-      key_points: ["要点"],
-      tags: [],
-      properties: {},
-    });
-    await expect(drafter.draftWiki(defaultConcept.concept.id)).rejects.toMatchObject({
+    // 收窄允许范围：范围外概念未带确认 → 403 AI_CONSENT_REQUIRED（0 出网、0 落盘）
+    await services.accessPolicy.updateAccessPolicy(
+      { ai_processing: { allowed_dir_prefixes: ["面试"] } },
+      LOCAL_OWNER_AUTH_CONTEXT,
+    );
+    await expect(drafter.draftWiki({ conceptId })).rejects.toMatchObject({
       status: 403,
-      code: "AI_SCOPE_FORBIDDEN",
+      code: "AI_CONSENT_REQUIRED",
     });
+    expect(stats.calls).toBe(0);
 
-    const draft = await drafter.draftWiki(conceptId);
+    // 黑名单（证据命中 ignore_paths）→ 硬拦截 403，且 one_time_consent 不可越过
+    await services.ontology.addIgnorePath({ source_root: "default", path_prefix: "archive" });
+    services.store.setRuntimeConcept({
+      concept: {
+        id: "concept-quarantined",
+        domain_ids: [domainIdOf(services)],
+        name: "隔离概念",
+        aliases: [],
+        summary: "证据在已排除目录的概念。",
+        key_points: ["要点"],
+        tags: [],
+        properties: {},
+        certification: "certified",
+        format_status: "valid",
+        note_path: "concepts/quarantined.md",
+        lifecycle: "active",
+        ontology_version: 1,
+        evidence: [
+          {
+            document_id: "doc-archive",
+            relative_path: "archive/secret.md",
+            content_hash: "sha256:h-archive",
+            locator: "L1",
+            excerpt: "已排除目录摘录。",
+          },
+        ],
+      },
+      file_sha256: "sha256:h-quarantined",
+      free_body_markdown: "",
+      has_key_points_heading: true,
+    });
+    await expect(
+      drafter.draftWiki({ conceptId: "concept-quarantined", oneTimeConsent: true }),
+    ).rejects.toMatchObject({ status: 403, code: "AI_SCOPE_FORBIDDEN" });
+    expect(stats.calls).toBe(0);
+
+    // 范围外概念带 one_time_consent 单次放行：执行成功 + 审计落账 + 策略真身零改写
+    const ontologyBefore = fs.readFileSync(ontologyAbs, "utf8");
+    const draft = await drafter.draftWiki({ conceptId, oneTimeConsent: true });
     expect(draft.suggested_mode).toBe("fill");
     expect(draft.draft_sha256).toBe(sha256Hex(DRAFT_BODY));
     expect(stats.calls).toBe(1);
+    // 单次确认审计摘要已落账（category llm_call / operation wiki / ref 指向概念）
+    const consentAudit = services.store
+      .listRecentAuditLogs(50)
+      .find((log) => log.detail_summary.includes("单次确认") && log.operation === "wiki");
+    expect(consentAudit?.ref_ids).toContain(conceptId);
+    // 策略真身零改写：one_time_consent 绝不改 ontology.yaml#access_policy
+    expect(fs.readFileSync(ontologyAbs, "utf8")).toBe(ontologyBefore);
     // 草稿态磁盘零改动
     expect(fs.readFileSync(noteAbs, "utf8")).not.toContain(DRAFT_BODY);
 
@@ -161,7 +220,7 @@ describe("WikiDrafter + applyWikiDraft（双指纹 CAS）", () => {
     setEnv("CHEESES_AI_WIKI_API_KEY_VAR", "CHEESES_TEST_WIKI_KEY");
     setEnv("CHEESES_TEST_WIKI_KEY", "k");
     const drafter = buildDrafter(services, makeFakeLlm(DRAFT_BODY).caller);
-    const draft = await drafter.draftWiki(conceptId);
+    const draft = await drafter.draftWiki({ conceptId, oneTimeConsent: true });
     const noteAbs = path.join(vaultDir, notePath);
     const before = fs.readFileSync(noteAbs, "utf8");
 
@@ -203,7 +262,7 @@ describe("WikiDrafter + applyWikiDraft（双指纹 CAS）", () => {
     expect(services.ontology.getConceptDetail(conceptId).wiki_draft).toBeUndefined();
 
     // 有手写正文后 fill 拒绝（绝不覆盖人工思考）
-    const draft2 = await drafter.draftWiki(conceptId);
+    const draft2 = await drafter.draftWiki({ conceptId, oneTimeConsent: true });
     expect(draft2.suggested_mode).toBe("append");
     await expect(
       services.command.applyWikiDraft(conceptId, {
@@ -223,7 +282,7 @@ describe("WikiDrafter + applyWikiDraft（双指纹 CAS）", () => {
     setEnv("CHEESES_TEST_WIKI_KEY", "k");
     const drafter = buildDrafter(services, makeFakeLlm(DRAFT_BODY).caller);
     // 先填充一轮
-    const draft1 = await drafter.draftWiki(conceptId);
+    const draft1 = await drafter.draftWiki({ conceptId, oneTimeConsent: true });
     await services.command.applyWikiDraft(conceptId, {
       draft_id: draft1.draft_id,
       draft_sha256: draft1.draft_sha256,
@@ -237,7 +296,7 @@ describe("WikiDrafter + applyWikiDraft（双指纹 CAS）", () => {
     fs.appendFileSync(noteAbs, handwritten, "utf8");
     await services.documents.scanLibrary();
 
-    const draft2 = await drafter.draftWiki(conceptId);
+    const draft2 = await drafter.draftWiki({ conceptId, oneTimeConsent: true });
     // 并发再改磁盘（草稿 base 指纹过期）
     fs.appendFileSync(noteAbs, "\n并发第二行改动。", "utf8");
     await expect(
@@ -251,7 +310,7 @@ describe("WikiDrafter + applyWikiDraft（双指纹 CAS）", () => {
 
     // 重新扫描+重起草稿后 append：手写心得与新综述完整共存
     await services.documents.scanLibrary();
-    const draft3 = await drafter.draftWiki(conceptId);
+    const draft3 = await drafter.draftWiki({ conceptId, oneTimeConsent: true });
     await services.command.applyWikiDraft(conceptId, {
       draft_id: draft3.draft_id,
       draft_sha256: draft3.draft_sha256,
@@ -265,7 +324,7 @@ describe("WikiDrafter + applyWikiDraft（双指纹 CAS）", () => {
     expect(after.match(/## 要点/g)).toHaveLength(1);
 
     // 放弃草稿（幂等）
-    const draft4 = await drafter.draftWiki(conceptId);
+    const draft4 = await drafter.draftWiki({ conceptId, oneTimeConsent: true });
     expect(drafter.discardDraft(conceptId)).toEqual({ discarded: true });
     expect(drafter.discardDraft(conceptId)).toEqual({ discarded: true });
     expect(services.store.getWikiDraft(draft4.draft_id)).toBeNull();
@@ -278,7 +337,7 @@ describe("WikiDrafter + applyWikiDraft（双指纹 CAS）", () => {
     setEnv("CHEESES_AI_WIKI_API_KEY_VAR", "CHEESES_TEST_WIKI_KEY");
     setEnv("CHEESES_TEST_WIKI_KEY", "k");
     const drafter = buildDrafter(services, makeFakeLlm(DRAFT_BODY).caller);
-    const draft = await drafter.draftWiki(conceptId);
+    const draft = await drafter.draftWiki({ conceptId, oneTimeConsent: true });
     const edited = `${DRAFT_BODY}\n微调补一句。`;
 
     // draft_sha256 与提交内容不一致 → 409
@@ -346,7 +405,9 @@ describe("WikiDrafter + applyWikiDraft（双指纹 CAS）", () => {
       skipCalled += 1;
       throw new Error("should not call");
     });
-    await expect(skipDrafter.draftWiki(created.concept.id)).rejects.toMatchObject({ status: 422 });
+    await expect(skipDrafter.draftWiki({ conceptId: created.concept.id })).rejects.toMatchObject({
+      status: 422,
+    });
     expect(skipCalled).toBe(0);
 
     // 2. redact 模式 + 首轮坏 JSON 回喂重试（必须要求 {"draft_markdown":"..."}）
@@ -393,7 +454,7 @@ describe("WikiDrafter + applyWikiDraft（双指纹 CAS）", () => {
       };
     });
 
-    const draft = await drafter.draftWiki(created.concept.id);
+    const draft = await drafter.draftWiki({ conceptId: created.concept.id, oneTimeConsent: true });
     expect(capturedMessages).toHaveLength(2);
     // 三个不同手机号精确还原，0 残留 0 串值
     expect(draft.draft_markdown).not.toContain("[REDACTED_PHONE");

@@ -3,7 +3,11 @@ import { AiDiscoveryPanel } from "@/features/settings/AiDiscoveryPanel";
 import { apiClient } from "@/lib/api-client";
 import { ToastApiBinding } from "@/lib/toast";
 import { useUnsavedExitGuard } from "@/lib/unsaved-guard";
-import type { AiStatusResponse } from "@cheeses/shared";
+import type {
+  AiStatusResponse,
+  DocumentsTreeResponse,
+  GetAccessPolicyResponse,
+} from "@cheeses/shared";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -30,6 +34,9 @@ vi.mock("@/lib/api-client", () => ({
     getAiStatus: vi.fn(),
     runAiDiscovery: vi.fn(),
     updateAiPreferences: vi.fn(),
+    getAccessPolicy: vi.fn(),
+    updateAccessPolicy: vi.fn(),
+    getDocumentsTree: vi.fn(),
   },
 }));
 
@@ -93,6 +100,49 @@ const DISCOVERY_RESULT = {
   filtered_hallucination_count: 0,
 } as const;
 
+/** v1.3 生效态访问策略夹具（ADR-073；migrated_from_legacy 按用例覆盖）。 */
+function accessPolicyResponse(
+  overrides?: Partial<Pick<GetAccessPolicyResponse, "migrated_from_legacy">> & {
+    allowedDirPrefixes?: string[];
+    allowedDocIds?: string[];
+    allowedDomainIds?: string[];
+  },
+): GetAccessPolicyResponse {
+  return {
+    access_policy: {
+      ai_processing: {
+        allowed_dir_prefixes: overrides?.allowedDirPrefixes ?? [],
+        allowed_doc_ids: overrides?.allowedDocIds ?? [],
+      },
+      mcp_exposure: { allowed_domain_ids: overrides?.allowedDomainIds ?? [] },
+    },
+    migrated_from_legacy: overrides?.migrated_from_legacy ?? false,
+    ontology_version: 2,
+  };
+}
+
+const DOC_TREE: DocumentsTreeResponse = {
+  tree: [
+    {
+      kind: "dir",
+      name: "interviews",
+      path: "interviews",
+      children: [
+        {
+          kind: "file",
+          name: "a.md",
+          path: "interviews/a.md",
+          document_id: "doc-1",
+          status: "synced",
+        },
+      ],
+    },
+  ],
+  items: [],
+  total: 1,
+  drifted_count: 0,
+};
+
 function Harness({ children }: { children: React.ReactNode }) {
   return (
     <AntApp>
@@ -117,7 +167,7 @@ function LeaveProbe() {
   );
 }
 
-describe("SPEC settings → 语义编译 panel (M9 / ADR-058 / ADR-064 / 契约 07 §2.2)", () => {
+describe("SPEC settings → 语义编译 panel (M9 / ADR-058 / ADR-064 / ADR-073 / 契约 07 §2.2)", () => {
   beforeEach(() => {
     setupDomShims();
     vi.mocked(apiClient.getAiStatus).mockReset();
@@ -128,6 +178,15 @@ describe("SPEC settings → 语义编译 panel (M9 / ADR-058 / ADR-064 / 契约 
     vi.mocked(apiClient.updateAiPreferences).mockImplementation(async (patch) => ({
       ai_preferences: { ...AI_STATUS_READY.ai_preferences, ...patch },
     }));
+    vi.mocked(apiClient.getAccessPolicy).mockReset();
+    vi.mocked(apiClient.getAccessPolicy).mockResolvedValue(accessPolicyResponse());
+    vi.mocked(apiClient.updateAccessPolicy).mockReset();
+    vi.mocked(apiClient.updateAccessPolicy).mockImplementation(async () => ({
+      access_policy: accessPolicyResponse().access_policy,
+      ontology_version: 3,
+    }));
+    vi.mocked(apiClient.getDocumentsTree).mockReset();
+    vi.mocked(apiClient.getDocumentsTree).mockResolvedValue(DOC_TREE);
   });
 
   afterEach(() => {
@@ -135,21 +194,23 @@ describe("SPEC settings → 语义编译 panel (M9 / ADR-058 / ADR-064 / 契约 
     flushModalMotion();
   });
 
-  it("renders the four ADR-064 cards in order with titles and no page-top hint when the discovery model is ready", async () => {
+  it("renders the five ADR-064 cards in order with titles and no page-top hint when the discovery model is ready", async () => {
     mount(<AiDiscoveryPanel />);
 
     const panel = screen.getByTestId("settings-ai-discovery-panel");
     // 等状态数据就绪后再核对结构（加载态同样是单卡面板）
     await within(panel).findByTestId("btn-run-incremental-discovery");
-    // 一卡一类：编译状态 → 策略开关 → 概念提炼指令 → 概念综述指令，四卡各带卡名
+    // 一卡一类（v1.3 ADR-073 五卡序）：编译状态 → 允许范围 → 策略开关 → 概念提炼指令 → 概念综述指令
     expectSettingsPanelBlocks(panel, [
       ["ai-status-card", "编译状态"],
+      ["ai-scope-card", "允许范围"],
       ["ai-preferences-card", "策略开关"],
       ["ai-prompt-card-discovery", "概念提炼指令"],
       ["ai-prompt-card-wiki", "概念综述指令"],
     ]);
-    // 发现模型就绪时页顶不出现警示条
+    // 发现模型就绪且非旧库迁移时页顶不出现任何警示/信息条
     expect(screen.queryByTestId("ai-discovery-slot-disabled-hint")).toBeNull();
+    expect(screen.queryByTestId("ai-scope-migrated-hint")).toBeNull();
     // 0 明文密钥：本页不出现任何模型密钥信息（密钥归「模型」页）
     expect(screen.queryByTestId("ai-models-card")).toBeNull();
 
@@ -194,11 +255,12 @@ describe("SPEC settings → 语义编译 panel (M9 / ADR-058 / ADR-064 / 契约 
     const button = await screen.findByTestId("btn-run-incremental-discovery");
     expect(button.getAttribute("disabled")).not.toBeNull();
 
-    // 页顶警示条不占卡：排在首张卡之前，四张卡的卡序与卡名不受影响
+    // 页顶警示条不占卡：排在首张卡之前，五张卡的卡序与卡名不受影响（v1.3 契约 07 §三.6）
     const panel = screen.getByTestId("settings-ai-discovery-panel");
     expectSettingsPanelBlocks(panel, [
       ["ai-discovery-slot-disabled-hint", "发现模型未配置"],
       ["ai-status-card", "编译状态"],
+      ["ai-scope-card", "允许范围"],
       ["ai-preferences-card", "策略开关"],
       ["ai-prompt-card-discovery", "概念提炼指令"],
       ["ai-prompt-card-wiki", "概念综述指令"],
@@ -211,6 +273,79 @@ describe("SPEC settings → 语义编译 panel (M9 / ADR-058 / ADR-064 / 契约 
 
     await user.click(button);
     expect(apiClient.runAiDiscovery).not.toHaveBeenCalled();
+  });
+
+  it("shows a closable migrated hint above the cards when GET access-policy reports migrated_from_legacy", async () => {
+    vi.mocked(apiClient.getAccessPolicy).mockResolvedValue(
+      accessPolicyResponse({ migrated_from_legacy: true }),
+    );
+    const user = userEvent.setup();
+    mount(<AiDiscoveryPanel />);
+
+    // 旧库保守迁移提示条：页顶、可关闭、不占卡，引导核对「允许范围」并保存一次
+    const hint = await screen.findByTestId("ai-scope-migrated-hint");
+    expect(hint.textContent).toContain("保守迁移");
+    expect(hint.textContent).toContain("允许范围");
+    expect(within(hint).getByRole("button")).not.toBeNull();
+
+    await user.click(within(hint).getByRole("button"));
+    // happy-dom 不派发真实 CSS 过渡事件：每轮轮询补发 transitionend 让 rc-motion 完成
+    // 离场（高负载下离场定时器可能被推迟，单次补发 + 默认 1s 会偶发超时，故放宽至 3s）
+    flushModalMotion();
+    await waitFor(
+      () => {
+        for (const node of document.querySelectorAll(".ant-alert, [data-show]")) {
+          node.dispatchEvent(new Event("transitionend"));
+        }
+        expect(screen.queryByTestId("ai-scope-migrated-hint")).toBeNull();
+      },
+      { timeout: 3000 },
+    );
+  });
+
+  it("btn-save-ai-scope stays clean-state disabled and PATCHes the whole ai_processing block with checked dirs", async () => {
+    const user = userEvent.setup();
+    mount(<AiDiscoveryPanel />);
+
+    const saveButton = await screen.findByTestId("btn-save-ai-scope");
+    expect(saveButton.getAttribute("disabled")).not.toBeNull();
+
+    // 允许范围卡复用 ZoneDocTreePicker：勾选目录 → 脏态启用保存 → 整块提交 ai_processing
+    await user.click(screen.getByTestId("zone-dir-check-interviews"));
+    expect(saveButton.getAttribute("disabled")).toBeNull();
+
+    await user.click(saveButton);
+    await waitFor(() => expect(apiClient.updateAccessPolicy).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(apiClient.updateAccessPolicy).mock.calls[0]?.[0]).toEqual({
+      ai_processing: { allowed_dir_prefixes: ["interviews"], allowed_doc_ids: [] },
+    });
+    expect(await screen.findByTestId("app-toast").then((node) => node.textContent)).toContain(
+      "已保存",
+    );
+    // 保存成功后基线更新：保存钮回到不可点
+    await waitFor(() => expect(saveButton.getAttribute("disabled")).not.toBeNull());
+    // 绝不夹带 mcp_exposure 子块
+    const payload = vi.mocked(apiClient.updateAccessPolicy).mock.calls[0]?.[0] as Record<
+      string,
+      unknown
+    >;
+    expect(payload).not.toHaveProperty("mcp_exposure");
+  });
+
+  it("collecting a single file via the picker submits allowed_doc_ids and keeps dir prefixes empty", async () => {
+    const user = userEvent.setup();
+    mount(<AiDiscoveryPanel />);
+
+    await screen.findByTestId("btn-save-ai-scope");
+    await user.click(screen.getByTestId("zone-dir-toggle-interviews"));
+    // 勾选已允许目录下的单文件：拆包展开后目录退场、仅保留单文档
+    await user.click(screen.getByTestId("zone-file-check-interviews/a.md"));
+
+    await user.click(screen.getByTestId("btn-save-ai-scope"));
+    await waitFor(() => expect(apiClient.updateAccessPolicy).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(apiClient.updateAccessPolicy).mock.calls[0]?.[0]).toEqual({
+      ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: ["doc-1"] },
+    });
   });
 
   it("pref-switch-synonym sends a single-field patch { enable_synonym_clustering: false } on toggle", async () => {

@@ -14,7 +14,6 @@ import {
 } from "@cheeses/shared";
 import type { CommandService } from "../../core/command.js";
 import { loadOntologyFile } from "../../core/loader-truth.js";
-import { serializeYamlFile } from "../../core/loader-yaml.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 
 /**
@@ -102,8 +101,8 @@ export class ProposalService {
           : {}),
       };
       const updated: OntologyFile = { ...current, ai_preferences: merged };
-      await this.command.atomicWriteRel("ontology/ontology.yaml", serializeYamlFile(updated));
-      this.store.setOntology(updated);
+      // 经 Command 升级原语落盘：旧库缺 access_policy 时在同一原子写内完成 v1.3 升级
+      await this.command.persistOntologyUnlocked(updated);
       return merged;
     });
     return { ai_preferences: next };

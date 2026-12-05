@@ -27,6 +27,8 @@ export const queryKeys = {
     ["graph", query ?? {}] as const,
   // --- v1.0 M8 设置域（生长型逻辑知识域 / 本机安全配置 / 统一运行与审计流水） ---
   domains: ["domains"] as const,
+  /** v1.3（ADR-073）：GET/PATCH /api/settings/access-policy 生效态访问策略。 */
+  accessPolicy: ["access-policy"] as const,
   aiStatus: ["ai-status"] as const,
   securitySettings: ["security-settings"] as const,
   auditLogs: (query?: AuditLogsQueryKey) => ["audit-logs", query ?? {}] as const,

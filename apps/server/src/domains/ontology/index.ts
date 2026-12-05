@@ -1,7 +1,9 @@
-export { DomainService, createOntologyProjectionEnricher } from "./domain-service.js";
+export { AccessPolicyService } from "./access-policy-service.js";
+export { DomainService } from "./domain-service.js";
+export { createOntologyProjectionEnricher } from "./domain-projection.js";
 export {
+  listDocumentLinkedConcepts,
   matchesDomainDirPrefix,
-  resolveConceptAiAccessible,
   resolveDocumentDomains,
 } from "./domain-resolution.js";
 export { ProposalService } from "./proposal-service.js";

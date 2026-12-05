@@ -36,10 +36,11 @@ export function documentRowValues(doc: RuntimeDocument) {
     syncStatus: d.status,
     mountStatus: d.mount_status,
     excludedByBlacklist: d.excluded_by_blacklist ? 1 : 0,
-    // 1.0 计算态投影（契约 06 §5.1）：enricher 未注册/未计算时落缺省 `[] / 0 / []`
+    // 1.0 计算态投影（契约 06 §5.1）：enricher 未注册/未计算时落缺省 `[] / 0 / 0 / []`
     sourceTagsJson: JSON.stringify(doc.source_tags ?? []),
     resolvedDomainIdsJson: JSON.stringify(doc.resolved_domain_ids ?? []),
-    aiAccessibleAll: doc.ai_accessible_all ?? 0,
+    // v1.3 门禁列（ADR-073）：云端后台语义编译投影（唯一由 core/policy 计算）。
+    aiBatchAllowed: doc.ai_batch_allowed ?? 0,
     piiTagged: doc.pii_tagged ? 1 : 0,
     piiHitSummary: doc.pii_hit_summary ?? "",
     wikilinksJson: JSON.stringify(doc.wikilinks),
@@ -68,8 +69,8 @@ export function conceptRowValues(record: RuntimeConcept) {
     fileSha256: record.file_sha256,
     ontologyVersion: c.ontology_version,
     freeBodyReadonly: record.free_body_markdown,
-    // 1.0 出域门禁计算态：enricher 未注册/未计算时落缺省 0（默认零出域，Fail-Closed）
-    aiAccessibleAll: record.ai_accessible_all ?? 0,
+    // v1.3 MCP 暴露门禁列（ADR-073）：enricher 未注册/未计算时落缺省 0（Fail-Closed）
+    mcpAccessible: record.mcp_accessible ?? 0,
   };
 }
 

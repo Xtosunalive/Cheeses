@@ -45,7 +45,10 @@ export function createAiRoutes(ai: AiService, discovery: DiscoveryPipeline, wiki
     .post(API_PATHS.AI_WIKI_DRAFT, async (c) => {
       requireLocalOwner(c.get("auth"));
       const body = await parseJsonBody(c, WikiDraftRequestSchema);
-      const result = await wiki.draftWiki(body.concept_id);
+      const result = await wiki.draftWiki({
+        conceptId: body.concept_id,
+        oneTimeConsent: body.one_time_consent,
+      });
       return c.json(result, 200);
     })
     .delete(API_PATHS.AI_WIKI_DRAFT_BY_CONCEPT, async (c) => {

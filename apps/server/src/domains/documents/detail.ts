@@ -1,14 +1,22 @@
 import fs from "node:fs";
 import {
   CheesesError,
+  DEFAULT_DOMAIN_ID,
   type DocumentDetailResponse,
   type DocumentLineBinding,
   type DocumentMentionedConcept,
+  type DocumentResolvedDomain,
 } from "@cheeses/shared";
 import { assertPathInSandbox } from "../../boot/sandbox.js";
-import { isBlacklistedRelPath, isPendingEvidenceQuarantined } from "../../core/ignore-paths.js";
+import {
+  isBlacklistedRelPath,
+  isPendingEvidenceQuarantined,
+  stripIgnorePathSlashes,
+} from "../../core/ignore-paths.js";
+import { evaluatePolicy } from "../../core/policy.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import type { DiscovererPort } from "../discovery/index.js";
+import { listDocumentLinkedConcepts, resolveDocumentDomains } from "../ontology/index.js";
 import { listValidCertifiedConcepts } from "./scanner.js";
 import { extractSourceTags } from "./source-tags.js";
 
@@ -250,6 +258,56 @@ export function getDocumentDetailCore(
     }
   }
 
+  // v1.3（ADR-073）：「所属知识域」节与前台 AI 策略预告——每次请求现读最新本体/概念/策略
+  //（零缓存零过期：本函数不走任何派生列缓存，直接以当前 store 快照实时解析）。
+  const ontology = store.getOntology();
+  const { access_policy } = store.getAccessPolicyState();
+  const linkedConcepts = listDocumentLinkedConcepts(
+    [...store.conceptsById.values()].map((record) => record.concept),
+    runtimeDoc.document.id,
+  );
+  const resolution = resolveDocumentDomains({
+    document: runtimeDoc.document,
+    docTags: extractSourceTags(contentMarkdown),
+    conceptTags: collectDocumentConceptTags(store, runtimeDoc.document.id),
+    linkedConcepts,
+    domains: ontology.domains,
+  });
+  const domainById = new Map(ontology.domains.map((domain) => [domain.id, domain]));
+  const resolvedDomains: DocumentResolvedDomain[] = resolution.domain_hits.flatMap((hit) => {
+    const domain = domainById.get(hit.domain_id);
+    if (!domain) {
+      return [];
+    }
+    return [
+      {
+        id: domain.id,
+        name: domain.name,
+        color: domain.color,
+        is_default: domain.id === DEFAULT_DOMAIN_ID,
+        reasons: hit.reasons.map((reason) => ({ ...reason })),
+      },
+    ];
+  });
+  // 前台单篇「AI 发现」策略预告统一取云端口径（ai.interactive × cloud_api）：
+  // 本机回环模型在真实触发时会经 evaluatePolicy 免白名单直通，此处按最保守口径预告。
+  const aiPolicy = evaluatePolicy(
+    { kind: "local_owner" },
+    "ai.interactive",
+    {
+      kind: "document",
+      document_id: runtimeDoc.document.id,
+      relative_path: runtimeDoc.document.relative_path,
+    },
+    "cloud_api",
+    {
+      access_policy,
+      ignore_path_prefixes: ontology.ignore_paths.map((entry) =>
+        stripIgnorePathSlashes(entry.path_prefix),
+      ),
+    },
+  );
+
   return {
     document: runtimeDoc.document,
     content_markdown: contentMarkdown,
@@ -262,5 +320,28 @@ export function getDocumentDetailCore(
     ...(runtimeDoc.pii_tagged && runtimeDoc.pii_hit_summary
       ? { pii_hit_summary: runtimeDoc.pii_hit_summary }
       : {}),
+    resolved_domains: resolvedDomains,
+    ai_policy_decision: { decision: aiPolicy.decision, reasons: aiPolicy.reasons },
   };
+}
+
+/** 该文关联（active + valid）概念 tags 并集（match_tags 命中数据源，零缓存现取）。 */
+function collectDocumentConceptTags(store: ReadModelStore, docId: string): string[] {
+  const tags = new Set<string>();
+  for (const record of store.conceptsById.values()) {
+    if (
+      record.concept.lifecycle !== "active" ||
+      record.concept.format_status !== "valid" ||
+      !record.concept.evidence.some((ev) => ev.document_id === docId)
+    ) {
+      continue;
+    }
+    for (const tag of record.concept.tags) {
+      const cleaned = tag.trim();
+      if (cleaned.length > 0) {
+        tags.add(cleaned);
+      }
+    }
+  }
+  return [...tags];
 }

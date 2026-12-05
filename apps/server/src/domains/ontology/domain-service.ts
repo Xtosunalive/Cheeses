@@ -19,15 +19,14 @@ import { splitMarkdownFrontmatter } from "../../core/block-patcher.js";
 import type { CommandService } from "../../core/command.js";
 import { parseConceptFile, serializeConceptMarkdown } from "../../core/loader-concepts.js";
 import { loadOntologyFile } from "../../core/loader-truth.js";
-import { parseStrictYaml, serializeYamlFile } from "../../core/loader-yaml.js";
-import type { ProjectionEnricher, ReadModelStore } from "../../core/read-model.js";
+import { parseStrictYaml } from "../../core/loader-yaml.js";
+import type { ReadModelStore } from "../../core/read-model.js";
 import {
   assertDefaultDomainNotDeleted,
   reassignOrphanConceptDomains,
   validateDomainWrite,
 } from "../../core/validator-domain.js";
-import { extractSourceTags } from "../documents/index.js";
-import { resolveConceptAiAccessible, resolveDocumentDomains } from "./domain-resolution.js";
+import { createOntologyProjectionEnricher } from "./domain-projection.js";
 
 /** 生长型逻辑知识域 CRUD（ADR-049 / VAL-07）：全写走 `command.runExclusive`，同事务重算投影。 */
 export class DomainService {
@@ -56,7 +55,6 @@ export class DomainService {
         name: input.name,
         ...(input.description !== undefined ? { description: input.description } : {}),
         color: input.color ?? "sky",
-        ai_accessible: input.ai_accessible,
         match_tags: input.match_tags,
         linked_doc_ids: input.linked_doc_ids,
         linked_dir_prefixes: input.linked_dir_prefixes,
@@ -92,7 +90,6 @@ export class DomainService {
         name: input.name ?? existing.name,
         ...(input.description !== undefined ? { description: input.description } : {}),
         color: input.color ?? existing.color,
-        ai_accessible: input.ai_accessible ?? existing.ai_accessible,
         match_tags: input.match_tags ?? existing.match_tags,
         linked_doc_ids: input.linked_doc_ids ?? existing.linked_doc_ids,
         linked_dir_prefixes: input.linked_dir_prefixes ?? existing.linked_dir_prefixes,
@@ -114,7 +111,8 @@ export class DomainService {
 
   /**
    * `DELETE /api/domains/:id`：删除自定义域（默认域 409；孤儿概念自动回挂默认域）。
-   * 版本 +1 并同事务重算投影。
+   * 版本 +1 并同事务重算投影；VAL-07：被删域 ID 同步从 `access_policy.mcp_exposure.
+   * allowed_domain_ids` 清理（ai_processing 目录/文档白名单不按域组织，零连坐）。
    */
   async deleteDomain(id: string, auth: AuthContext): Promise<DeleteDomainResponse> {
     return this.command.runExclusive(async () => {
@@ -134,10 +132,20 @@ export class DomainService {
         await this.writeConceptDomainIdsUnlocked(update.id, update.domain_ids, nextVersion);
       }
 
-      await this.persistOntologyDomainsUnlocked(
-        { ...current, domains: current.domains.filter((domain) => domain.id !== id) },
-        nextVersion,
-      );
+      const effectivePolicy = this.store.getAccessPolicyState().access_policy;
+      const nextOntology: OntologyFile = {
+        ...current,
+        domains: current.domains.filter((domain) => domain.id !== id),
+        access_policy: {
+          ai_processing: effectivePolicy.ai_processing,
+          mcp_exposure: {
+            allowed_domain_ids: effectivePolicy.mcp_exposure.allowed_domain_ids.filter(
+              (domainId) => domainId !== id,
+            ),
+          },
+        },
+      };
+      await this.persistOntologyDomainsUnlocked(nextOntology, nextVersion);
       this.recomputeProjectionsUnlocked();
       return { deleted: true, ontology_version: nextVersion };
     }, auth);
@@ -207,12 +215,12 @@ export class DomainService {
     }
   }
 
-  /** 原子落盘 domains[] 并 bump ontology_version（域变更 +1，契约 06 §四）。 */
+  /** 原子落盘 domains[]（经 Command 升级原语，旧库同写升级 v1.3 格式）并 bump 版本。 */
   private async persistOntologyDomainsUnlocked(
     next: OntologyFile,
     nextVersion: number,
   ): Promise<void> {
-    await this.command.atomicWriteRel("ontology/ontology.yaml", serializeYamlFile(next));
+    await this.command.persistOntologyUnlocked(next);
     await this.command.bumpAndPersistOntologyVersionUnlocked(nextVersion);
   }
 
@@ -308,89 +316,4 @@ export class DomainService {
       this.store.setRuntimeDocument(runtimeDoc);
     }
   }
-}
-
-type DocumentPiiInspector = (text: string) => {
-  readonly enabled: boolean;
-  readonly pii_tagged: boolean;
-  readonly pii_hit_summary: string;
-};
-
-/**
- * 投影 enricher 工厂（组合根 `createApp` 注册到 `store.setProjectionEnricher`）：
- * 闭包每次现读 `store.getOntology()` 最新本体（绝不缓存快照），对每条
- * document/concept 运行 domain-resolution 补齐
- * `resolved_domain_ids / ai_accessible_all / source_tags` 三字段，并按 ADR-056
- * 在隐私保护开启时自动附加系统级只读 `pii_tagged`（关闭时保留已有标记）。
- */
-export function createOntologyProjectionEnricher(
-  store: ReadModelStore,
-  piiInspector?: DocumentPiiInspector,
-): ProjectionEnricher {
-  const collectConceptTagsForDocument = (docId: string): string[] => {
-    const tags = new Set<string>();
-    for (const record of store.conceptsById.values()) {
-      if (
-        record.concept.lifecycle !== "active" ||
-        record.concept.format_status !== "valid" ||
-        !record.concept.evidence.some((ev) => ev.document_id === docId)
-      ) {
-        continue;
-      }
-      for (const tag of record.concept.tags) {
-        const cleaned = tag.trim();
-        if (cleaned.length > 0) {
-          tags.add(cleaned);
-        }
-      }
-    }
-    return [...tags];
-  };
-
-  return (input) => {
-    // 每次调用现读最新本体（域 CRUD 同事务内 bump 后即为新快照）
-    const domains = store.getOntology().domains;
-    if (input.concept) {
-      return { ai_accessible_all: resolveConceptAiAccessible(input.concept, domains) };
-    }
-    if (input.document) {
-      const doc = input.document;
-      // 优先使用本次写路径直接传入的 contentMarkdown（重建清空 documentsById / 首次扫盘
-      // 均可一次算出准确 source_tags 与 match_tags 域归属，避免 rebuild-index 丢授权投影）。
-      const runtime = store.documentsById.get(doc.id);
-      const freshContent =
-        input.contentMarkdown !== undefined
-          ? input.contentMarkdown
-          : runtime && runtime.document.content_hash === doc.content_hash
-            ? runtime.content_markdown
-            : undefined;
-      const docTags =
-        freshContent !== undefined ? extractSourceTags(freshContent) : (runtime?.source_tags ?? []);
-      const resolution = resolveDocumentDomains({
-        document: doc,
-        docTags,
-        conceptTags: collectConceptTagsForDocument(doc.id),
-        domains,
-      });
-
-      let piiTagged = input.previousPiiTagged ?? runtime?.pii_tagged ?? false;
-      let piiHitSummary = input.previousPiiHitSummary ?? runtime?.pii_hit_summary ?? "";
-      if (piiInspector && !doc.excluded_by_blacklist && freshContent !== undefined) {
-        const inspected = piiInspector(freshContent);
-        if (inspected.enabled) {
-          piiTagged = inspected.pii_tagged;
-          piiHitSummary = inspected.pii_hit_summary;
-        }
-      }
-
-      return {
-        resolved_domain_ids: resolution.resolved_domain_ids,
-        ai_accessible_all: resolution.ai_accessible_all,
-        source_tags: docTags,
-        pii_tagged: piiTagged,
-        pii_hit_summary: piiHitSummary,
-      };
-    }
-    return {};
-  };
 }

@@ -35,7 +35,6 @@ export function createDefaultOntologyFile(): OntologyFile {
         name: DEFAULT_DOMAIN_NAME,
         description: DEFAULT_DOMAIN_DESCRIPTION,
         color: "sky",
-        ai_accessible: false,
         match_tags: [],
         linked_doc_ids: [],
         linked_dir_prefixes: [],
@@ -49,6 +48,11 @@ export function createDefaultOntologyFile(): OntologyFile {
     relation_types: DEFAULT_RELATION_TYPE_DEFS.map((d) => ({ ...d })),
     // 1.0 新增：AI 偏好可选块（省略时全部取默认值，契约 06 §2.1）
     ai_preferences: { ...DEFAULT_AI_PREFERENCES },
+    // v1.3 新增（ADR-073）：独立访问策略块，新库默认全空 Fail-Closed
+    access_policy: {
+      ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },
+      mcp_exposure: { allowed_domain_ids: [] },
+    },
   };
 }
 

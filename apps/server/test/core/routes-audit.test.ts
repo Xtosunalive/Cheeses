@@ -225,3 +225,28 @@ describe("Rule 8 write-route & /mcp middleware guard framework (ADR-050/053)", (
     expect(source).not.toMatch(/skipAuth|bypassAuth|noAuth/i);
   });
 });
+
+/**
+ * v1.3 访问策略路由门禁（ADR-073，v1.3.md §3.1 L1 守卫 / AC-R13-03）：
+ * `PATCH /api/settings/access-policy` 是 ontology.yaml 真身的正式写通道，必须同时满足：
+ * - LocalOwner 写门（路由级 `requireLocalOwner` 显式调用）；
+ * - `.strict()` 载荷校验（经 shared `UpdateAccessPolicyRequestSchema` 单源解析）；
+ * - 经 domain 门面发起 Command 写（Rule 8b-1 既有框架对本文件写路由已强制 domains 引用，
+ *   此处补策略路由的显式点检，防未来新增 handler 绕过门面）。
+ */
+describe("Rule 8 v1.3 access-policy route gate (ADR-073)", () => {
+  it("PATCH SETTINGS_ACCESS_POLICY enforces LocalOwner + strict schema + domain facade wiring", () => {
+    const settingsRouteFile = path.join(ROUTES_DIR, "settings.ts");
+    const source = fs.readFileSync(settingsRouteFile, "utf8");
+    expect(source).toContain("API_PATHS.SETTINGS_ACCESS_POLICY");
+    expect(source).toMatch(/\.patch\s*\(\s*API_PATHS\.SETTINGS_ACCESS_POLICY/);
+    // LocalOwner 写门：PATCH handler 内显式 requireLocalOwner
+    const patchBlock = source.slice(source.indexOf("API_PATHS.SETTINGS_ACCESS_POLICY"));
+    expect(patchBlock).toMatch(/requireLocalOwner\s*\(/);
+    // .strict() 单源校验：shared UpdateAccessPolicyRequestSchema 经 parseJsonBody 解析
+    expect(patchBlock).toMatch(/UpdateAccessPolicyRequestSchema/);
+    expect(patchBlock).toMatch(/parseJsonBody\s*\(/);
+    // 写动作经 AccessPolicyService（domain 门面 → Command 5 道关卡）发起
+    expect(patchBlock).toMatch(/accessPolicy\.updateAccessPolicy\s*\(/);
+  });
+});

@@ -241,22 +241,59 @@ export const DomainColorSchema = z.preprocess((raw) => {
 }, z.enum(DOMAIN_COLORS).optional().default("sky"));
 
 /**
- * 生长型逻辑知识域（ADR-049，契约 06 §2.1）：废除物理目录互斥，按
- * `match_tags[]`（匹配概念 tags 与原文 source_tags[]）+ 概念归属 + 可选
- * `linked_doc_ids / linked_dir_prefixes` 多维多对多关联；新域 `ai_accessible` 默认 false。
+ * 生长型逻辑知识域（ADR-049，契约 06 §2.1；`v1.3` 起按 ADR-073 回归纯语义主题空间）：
+ * 废除物理目录互斥，按 `match_tags[]`（匹配概念 tags 与原文 source_tags[]）+ 概念归属 +
+ * 可选 `linked_doc_ids / linked_dir_prefixes` 多维多对多关联；零安全职责——云端 AI 加工
+ * 与 MCP 暴露边界唯一由 `ontology.yaml#access_policy` 声明。
+ * `ai_accessible` 已于 `v1.3` 废弃：仅保留旧库只读兼容解析（读取 1.2 及更早真身不报错），
+ * 新写盘不再产出该字段（首次经 `Command` 写盘时由服务端原子清理）。
  */
 export const DomainSchema = z.strictObject({
   id: z.string().min(1),
   name: z.string().min(1),
   description: z.string().optional(),
   color: DomainColorSchema,
-  ai_accessible: z.boolean().default(false),
+  /** v1.3 废弃（ADR-073）：旧库只读兼容可选字段，写盘不再产出。 */
+  ai_accessible: z.boolean().optional(),
   match_tags: z.array(z.string().min(1)).default([]),
   linked_doc_ids: z.array(z.string().min(1)).default([]),
   linked_dir_prefixes: z.array(z.string().min(1)).default([]),
 });
 
 export type Domain = z.infer<typeof DomainSchema>;
+
+// --- v1.3 独立访问策略（ADR-073，契约 06 §2.1：默认全空 Fail-Closed，与知识域正交解耦） ---
+
+/**
+ * 云端 AI 加工白名单（`access_policy.ai_processing`）：允许云端后台语义编译与前台免确认
+ * AI 发现的目录前缀 / 显式单文档清单。默认全空 Fail-Closed。
+ */
+export const AiProcessingPolicySchema = z.strictObject({
+  allowed_dir_prefixes: z.array(z.string().min(1)).default([]),
+  allowed_doc_ids: z.array(z.string().min(1)).default([]),
+});
+export type AiProcessingPolicy = z.infer<typeof AiProcessingPolicySchema>;
+
+/**
+ * MCP 暴露白名单（`access_policy.mcp_exposure`）：允许本机 MCP 暴露已确认概念的
+ * 非默认自定义知识域 ID 列表。默认全空 Fail-Closed。
+ */
+export const McpExposurePolicySchema = z.strictObject({
+  allowed_domain_ids: z.array(z.string().min(1)).default([]),
+});
+export type McpExposurePolicy = z.infer<typeof McpExposurePolicySchema>;
+
+/**
+ * `ontology.yaml#access_policy`（v1.3 新增独立顶级块，ADR-073）：云端 AI 加工边界
+ * （`ai_processing`）与 MCP 概念暴露边界（`mcp_exposure`）正交分离。
+ * 在 `OntologyFileSchema` 上保持 optional：缺省即「旧库待保守迁移」信号，
+ * 是否经内存派生兼容态由服务端 `Loader`（Agent-Server）裁决，共享层不擅自补默认值。
+ */
+export const AccessPolicySchema = z.strictObject({
+  ai_processing: AiProcessingPolicySchema.prefault({}),
+  mcp_exposure: McpExposurePolicySchema.prefault({}),
+});
+export type AccessPolicy = z.infer<typeof AccessPolicySchema>;
 
 export const RuleSchema = z.strictObject({
   id: z.string().min(1),
@@ -328,6 +365,9 @@ export const OntologyFileSchema = z.strictObject({
   relation_types: z.array(RelationTypeDefSchema).min(1),
   // 1.0 新增可选块（契约 06 §2.1）：省略时全部取默认值（prefault 经内层 schema 解析补齐）。
   ai_preferences: AiPreferencesSchema.optional().prefault({}),
+  // v1.3 新增独立访问策略块（ADR-073，契约 06 §2.1）：保持 optional——缺省即旧库
+  // 「待保守迁移」信号，服务端 Loader 仅内存派生兼容态，绝不静默补写磁盘真身。
+  access_policy: AccessPolicySchema.optional(),
 });
 
 export type OntologyFile = z.infer<typeof OntologyFileSchema>;

@@ -47,6 +47,8 @@ export interface DocumentsViewProps {
   onOpenPendingConcept: (pendingKey: string) => void;
   onOpenInGraph: (conceptId: string) => void;
   onDocumentPathResolved?: (relativePath: string) => void;
+  /** 文档侧栏「所属知识域」行直达知识域详情（v1.3 契约 07 §三.9）。 */
+  onOpenZone?: (zoneId: string) => void;
 }
 
 /**
@@ -69,6 +71,7 @@ export function DocumentsView({
   onOpenPendingConcept,
   onOpenInGraph,
   onDocumentPathResolved,
+  onOpenZone,
 }: DocumentsViewProps) {
   const { token } = theme.useToken();
   const queryClient = useQueryClient();
@@ -128,11 +131,11 @@ export function DocumentsView({
       await queryClient.invalidateQueries();
     },
     onError: (err) => {
-      // ADR-066：发现范围依赖知识域授权，403 时把「去哪配置」直接说清楚
+      // ADR-066：发现范围由「语义编译 → 允许范围」决定，拦截时把「去哪配置」直接说清楚
       const base = err instanceof ApiClientError ? err.message : "AI 发现失败，请重试。";
       const guided =
         err instanceof ApiClientError && err.status === 403
-          ? `${base}。可先到「设置 → 知识域」为该目录所属知识域开启「允许 AI / MCP 访问」。`
+          ? `${base}。可到「设置 → 语义编译 → 允许范围」勾选该目录后再试。`
           : base;
       toast.error(guided);
     },
@@ -165,6 +168,7 @@ export function DocumentsView({
       onOpenInGraph={onOpenInGraph}
       onBackToOverview={onBackToOverview}
       onTitleResolved={onDocumentPathResolved}
+      onOpenZone={onOpenZone}
     />
   ) : treeQuery.isError && !treeQuery.data ? (
     <div className="p-6">
