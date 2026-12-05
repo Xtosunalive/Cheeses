@@ -133,13 +133,21 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
 
       <Card size="small" title="编译状态" data-testid="ai-status-card">
         <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            {/* 状态只说一次：时间 + 状态词合并单行，不再另设重复的状态标题行 */}
-            <Typography.Text type="secondary" className="block" data-testid="ai-status-last-run">
-              {lastRun
-                ? `上次编译：${formatTime(lastRun.started_at)} · ${lastRunStatusText(lastRun.status)}`
-                : "尚未运行，点「立即扫描」按需启动"}
-            </Typography.Text>
+          {/* ADR-066 行式布局对齐 auto-ontology：内容行一律「带边框圆角条 + 左标签说明竖排 + 右动作」 */}
+          <div
+            className="flex flex-wrap items-center justify-between gap-3 rounded-[6px] px-3 py-2.5"
+            style={{ border: `1px solid ${token.colorBorderSecondary}` }}
+          >
+            <div className="space-y-0.5">
+              <Typography.Text strong className="block">
+                上次编译
+              </Typography.Text>
+              <Typography.Text type="secondary" className="block" data-testid="ai-status-last-run">
+                {lastRun
+                  ? `${formatTime(lastRun.started_at)} · ${lastRunStatusText(lastRun.status)}`
+                  : "尚未运行"}
+              </Typography.Text>
+            </div>
             <Button
               type={pendingDelta > 0 ? "primary" : "default"}
               size="small"
@@ -153,11 +161,11 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
           </div>
 
           <div
-            className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] px-3 py-2"
-            style={{ background: token.colorFillQuaternary }}
+            className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] px-3 py-2.5"
+            style={{ border: `1px solid ${token.colorBorderSecondary}` }}
           >
-            <div className="space-y-0.5">
-              <span data-testid="ai-status-pending-delta" className="tabular-nums">
+            <div className="space-y-0.5 pr-3">
+              <span data-testid="ai-status-pending-delta" className="font-medium tabular-nums">
                 待扫描：{pendingDelta} 篇
               </span>
               <Typography.Text type="secondary" className="block">

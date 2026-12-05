@@ -39,10 +39,6 @@
   }
   .crumb { color: var(--text-3); font-size: 12px; }
   .topbar-right { display: flex; align-items: center; gap: 12px; }
-  .ksearch {
-    border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px;
-    color: var(--text-4); font-size: 12px; background: var(--card);
-  }
   .iconbtn {
     width: 28px; height: 28px; border-radius: 6px; display: inline-flex;
     align-items: center; justify-content: center; color: var(--text-2); font-size: 16px;
@@ -139,9 +135,14 @@
   .gcard-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; gap: 8px; }
   .gcard-title { font-size: 14px; font-weight: 600; }
   .gcard-sunk .gcard-title { color: var(--text-2); font-weight: 500; }
+  .jumpbtn {
+    margin-left: auto; width: 24px; height: 24px; border-radius: 6px;
+    display: inline-flex; align-items: center; justify-content: center; color: var(--text-3);
+  }
+  .jumpbtn:hover { color: var(--primary); background: var(--hover); }
   .countpill {
     font-size: 12px; color: var(--text-3); background: var(--seg-bg);
-    padding: 1px 10px; border-radius: 999px; flex: none;
+    padding: 1px 10px; border-radius: 999px; flex: none; margin-left: 6px;
   }
   .cellbox { display: flex; flex-direction: column; gap: 6px; }
 
@@ -288,7 +289,9 @@
 <div class="topbar">
   <div class="crumb">概念库</div>
   <div class="topbar-right">
-    <div class="ksearch">搜索概念、属性、文档… ⌘K</div>
+    <button class="iconbtn" title="搜索（⌘K）" aria-label="搜索">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+    </button>
     <button class="iconbtn" onclick="toggleTheme()" title="切换主题">◑</button>
   </div>
 </div>
@@ -450,7 +453,9 @@ function groupItems(list, d) {
   }).map(key => {
     const its = map.get(key);
     its.sort((x, y) => (x.status === "invalid" ? 0 : 1) - (y.status === "invalid" ? 0 : 1) || x.name.localeCompare(y.name, "zh-CN") || (x.id > y.id ? 1 : -1));
-    return { key, label: key, items: its, sunk: sinks.includes(key) };
+    const sunk = sinks.includes(key);
+    const jump = sunk ? null : (d === "domain" ? { kind: "domain" } : d === "dir" ? { kind: "dir" } : { kind: "file" });
+    return { key, label: key, items: its, sunk, jump };
   });
 }
 const sortForCards = list => [...list].sort((x, y) =>
@@ -501,6 +506,10 @@ function emptyHTML() {
 }
 
 /* ── 渲染：主内容区 ── */
+/* 组卡头路由直达（示意：真机由 groups[].jump 携带服务端算好的目标） */
+const JUMP_LABEL = { domain: "打开知识域详情", dir: "在文档库中打开目录", file: "打开文档" };
+const JUMP_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7h10v10"></path><path d="M7 17 17 7"></path></svg>`;
+
 function renderContent() {
   const list = filtered();
   document.getElementById("c-all").textContent = list.length;
@@ -518,7 +527,7 @@ function renderContent() {
     el.innerHTML = `<div class="grid">` + groups.map((g, gi) => {
       const its = sortForCards(g.items);
       return `<div class="gcard ${g.sunk ? "gcard-sunk" : ""}" data-g="${gi}" onclick="openModal(${gi})">
-        <div class="gcard-head"><span class="gcard-title">${g.label}</span><span class="countpill">${its.length} 个</span></div>
+        <div class="gcard-head"><span class="gcard-title">${g.label}</span>${g.jump ? `<button class="jumpbtn" title="${JUMP_LABEL[g.jump.kind]}（示意）" aria-label="${JUMP_LABEL[g.jump.kind]}" onclick="event.stopPropagation()">${JUMP_SVG}</button>` : ""}<span class="countpill">${its.length} 个</span></div>
         <div class="cellbox">
           ${its.slice(0, 3).map(it => cellHTML(it, false)).join("")}
         </div></div>`;
