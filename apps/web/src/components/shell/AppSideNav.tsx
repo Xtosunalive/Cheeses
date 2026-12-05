@@ -14,13 +14,14 @@ const NAV_ITEMS: ReadonlyArray<{
   testId: string;
   icon: ReactNode;
 }> = [
+  { id: "documents", label: "文档库", testId: "nav-documents", icon: <FileText /> },
   { id: "concepts", label: "概念库", testId: "nav-concepts", icon: <BookOpen /> },
   { id: "graph", label: "图谱", testId: "nav-graph", icon: <Network /> },
-  { id: "documents", label: "文档库", testId: "nav-documents", icon: <FileText /> },
 ];
 
 /**
  * 左侧主导航栏（ADR-045 / ADR-054②）：1:1 复刻 auto-ontology `NavRail` 结构与动效。
+ * - 业务项顺序：文档库 → 概念库 → 图谱（用户裁决 2026-12-05，`ADR-071`）；
  * - 外层固定 48px（w-12）占位，悬停/键盘聚焦时 200ms 平滑浮层展开至 180px（零挤动）；
  * - 图标固定 16px 与恒定左锚点（14px），收起与展开零大小跳变、零位移抖动；
  * - 彻底移除导航角标，全部色板严格取自 AntD 6 `theme.useToken()`；

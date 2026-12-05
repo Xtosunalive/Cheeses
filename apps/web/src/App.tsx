@@ -31,6 +31,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App as AntApp, ConfigProvider, Layout, Spin } from "antd";
 import zhCN from "antd/locale/zh_CN";
+import { MotionConfig } from "motion/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 /**
@@ -45,15 +46,17 @@ export function App() {
 
   return (
     <ConfigProvider locale={zhCN} theme={appTheme}>
-      <AntApp className="h-full w-full">
-        {/* Toast facade binding (ADR-037): themed top-right auto-dismiss notifications */}
-        <ToastApiBinding />
-        <AppWorkspace
-          themeMode={themeMode}
-          resolvedDark={resolvedDark}
-          onToggleTheme={cycleTheme}
-        />
-      </AntApp>
+      <MotionConfig reducedMotion="user">
+        <AntApp className="h-full w-full">
+          {/* Toast facade binding (ADR-037): themed top-right auto-dismiss notifications */}
+          <ToastApiBinding />
+          <AppWorkspace
+            themeMode={themeMode}
+            resolvedDark={resolvedDark}
+            onToggleTheme={cycleTheme}
+          />
+        </AntApp>
+      </MotionConfig>
     </ConfigProvider>
   );
 }

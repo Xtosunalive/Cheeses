@@ -27,7 +27,7 @@ import {
   relationTypeDisplayName,
 } from "@cheeses/shared";
 import type { CommandService } from "../../core/command.js";
-import { stripIgnorePathSlashes } from "../../core/ignore-paths.js";
+import { isPendingEvidenceQuarantined, stripIgnorePathSlashes } from "../../core/ignore-paths.js";
 import { loadOntologyFile } from "../../core/loader-truth.js";
 import { serializeYamlFile } from "../../core/loader-yaml.js";
 import type { ReadModelStore } from "../../core/read-model.js";
@@ -127,8 +127,17 @@ export class OntologyService {
     }
     const known_property_keys = [...propertyKeySet].sort((a, b) => a.localeCompare(b));
 
-    // M9（契约 07 §2.2）：待确认页签的同义归并建议折叠组（有建议才附，零噪声）
-    const clusters = this.store.listSynonymClusters();
+    // M9（契约 07 §2.2）：待确认页签的同义归并建议折叠组（有建议才附，零噪声）。
+    // ADR-071 ②：归并组 Fail-Closed 跟随成员隔离——任一成员命中 ignore_paths 即整组
+    // 隐藏（避免归并预览泄漏已排除目录的候选名）；取消排除后随成员一并恢复。
+    const ignorePaths = this.store.getOntology().ignore_paths;
+    const clusters = this.store.listSynonymClusters().filter(
+      (cluster) =>
+        !cluster.member_pending_keys.some((key) => {
+          const member = this.store.getPendingConcept(key);
+          return member !== undefined && isPendingEvidenceQuarantined(member.evidence, ignorePaths);
+        }),
+    );
     return {
       ...response,
       known_property_keys,

@@ -6,6 +6,7 @@ import {
   type DocumentMentionedConcept,
 } from "@cheeses/shared";
 import { assertPathInSandbox } from "../../boot/sandbox.js";
+import { isBlacklistedRelPath, isPendingEvidenceQuarantined } from "../../core/ignore-paths.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import type { DiscovererPort } from "../discovery/index.js";
 import { listValidCertifiedConcepts } from "./scanner.js";
@@ -47,7 +48,12 @@ export function getDocumentDetailCore(
   const certifiedConcepts = listValidCertifiedConcepts(store);
   // ADR-039（AC-R1-05）：黑名单文档详情保持只读可访问（带 excluded_by_blacklist 投影），
   // 但 mentioned/pending 计算沿用「跳过黑名单」的发现结果——不做单篇发现、不产候选。
-  const isBlacklisted = runtimeDoc.document.excluded_by_blacklist;
+  // ADR-071 ②：用户排除目录（ignore_paths）与系统黑名单同口径——AI/发现层对已排除
+  // 目录零可见（不跑发现器、不产候选、不并持久化 pending），文档本体仍只读可访问。
+  const ignorePaths = store.getOntology().ignore_paths;
+  const isBlacklisted =
+    runtimeDoc.document.excluded_by_blacklist ||
+    isBlacklistedRelPath(runtimeDoc.document.relative_path, ignorePaths);
   const discovered = isBlacklisted
     ? undefined
     : discoverer
@@ -173,6 +179,73 @@ export function getDocumentDetailCore(
         ...(mention.summary ? { summary: mention.summary } : {}),
         match_source: "wikilink",
         matched_terms: terms,
+      });
+    }
+  }
+
+  // 3) Persisted pending candidates (AST 双链 / LLM 发现统一承载，契约 06 §5.1)：证据指向本文的
+  //    `pendingConcepts` 与文档列表 `pending_count`（tree.ts）保持同口径，按 `pending_key` 与
+  //    wikilink 在途候选去重合并——否则列表报「待确认 N」而详情侧栏为空（`ADR-071` 验收反馈修复）。
+  const pendingMentionByKey = new Map<string, DocumentMentionedConcept>();
+  for (const mention of mergedMentions) {
+    if (mention.kind === "pending" && mention.pending_key) {
+      pendingMentionByKey.set(mention.pending_key, mention);
+    }
+  }
+  for (const pending of store.listPendingConcepts()) {
+    // ADR-071 ②：证据任一条命中 ignore_paths 的持久化候选整条隔离（含混排证据，Fail-Closed）。
+    if (isPendingEvidenceQuarantined(pending.evidence, ignorePaths)) {
+      continue;
+    }
+    const matchingEvidences = pending.evidence.filter(
+      (ev) => ev.document_id === runtimeDoc.document.id,
+    );
+    if (matchingEvidences.length === 0) continue;
+
+    const parsedLines = matchingEvidences
+      .map((ev) => parseLocatorLine(ev.locator))
+      .filter((n): n is number => n !== null);
+    const targets = [...new Set([pending.name, ...(pending.draft_aliases ?? [])].filter(Boolean))];
+
+    const existing = pendingMentionByKey.get(pending.pending_key);
+    if (existing) {
+      const lineSet = new Set<number>([...(existing.lines ?? []), ...parsedLines]);
+      existing.lines = [...lineSet].sort((a, b) => a - b);
+      const evLineSet = new Set<number>([...(existing.evidence_lines ?? []), ...parsedLines]);
+      existing.evidence_lines = [...evLineSet].sort((a, b) => a - b);
+      const targetSet = new Set<string>([...(existing.matched_targets ?? []), ...targets]);
+      existing.matched_targets = [...targetSet];
+      if (!existing.summary && pending.draft_summary) {
+        existing.summary = pending.draft_summary;
+      }
+      continue;
+    }
+
+    const firstEv = matchingEvidences[0]!;
+    const sortedLines = [...new Set(parsedLines)].sort((a, b) => a - b);
+    const added: DocumentMentionedConcept = {
+      kind: "pending",
+      pending_key: pending.pending_key,
+      name: pending.name,
+      ...(pending.draft_summary ? { summary: pending.draft_summary } : {}),
+      locator: firstEv.locator,
+      excerpt: firstEv.excerpt,
+      lines: sortedLines.length > 0 ? sortedLines : undefined,
+      matched_targets: targets,
+      match_source: "evidence",
+      evidence_lines: sortedLines.length > 0 ? sortedLines : undefined,
+    };
+    mergedMentions.push(added);
+    pendingMentionByKey.set(pending.pending_key, added);
+
+    for (const lineNo of sortedLines) {
+      addLineBinding(lineNo, {
+        kind: "pending",
+        pending_key: pending.pending_key,
+        name: pending.name,
+        ...(pending.draft_summary ? { summary: pending.draft_summary } : {}),
+        match_source: "evidence",
+        matched_terms: targets,
       });
     }
   }

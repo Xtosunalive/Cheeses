@@ -1,7 +1,7 @@
 import { ConceptMiniCard } from "@/features/concepts/ConceptMiniCard";
 import { resolveConceptCardKey } from "@/features/concepts/concept-card-content";
+import { markPointerMove } from "@/features/concepts/pointer-tracker";
 import type { ConceptCard, ConceptGroup, ConceptGroupBy } from "@cheeses/shared";
-import { useAutoAnimate } from "@formkit/auto-animate/react";
 import { Button, Empty, Modal, Typography, theme } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -13,6 +13,9 @@ export interface ConceptGroupModalProps {
   /** 打开（或返回态恢复重开）时的初始页码（1 起）。 */
   initialPage?: number;
   onClose: () => void;
+  /** 容器级受控悬停键（提升至 ConceptsOverview，motion layout 补位的重渲染信号）。 */
+  hoveredCardKey: string | null;
+  onHoverCardKeyChange: (key: string | null) => void;
   onOpenCard: (card: ConceptCard) => void;
 }
 
@@ -51,10 +54,11 @@ export function ConceptGroupModal({
   groupBy,
   initialPage = 1,
   onClose,
+  hoveredCardKey,
+  onHoverCardKeyChange,
   onOpenCard,
 }: ConceptGroupModalProps) {
   const { token } = theme.useToken();
-  const [autoAnimateBodyRef] = useAutoAnimate();
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const observerRef = useRef<ResizeObserver | null>(null);
   const [pageSize, setPageSize] = useState<number>(Number.POSITIVE_INFINITY);
@@ -84,6 +88,14 @@ export function ConceptGroupModal({
     const next = computeModalPageSize(node.clientWidth, node.clientHeight);
     if (Number.isFinite(next)) setPageSize(next);
   }, []);
+
+  // 自愈补测：RO 偶发暂态（开窗动画 / 滚动条出现瞬间）可能把 pageSize 锁存在错值上，
+  // 而错值渲染后外层盒子不变、RO 不再触发——每次 pageSize 提交后补测一次，暂态即被
+  // 正确值覆盖；测量已稳定时 setState 同值 React 直接跳过，无循环。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: measureBody 只读 ref（deps 恒 []），pageSize / group?.key / open 是刻意的补测触发信号，删掉即失去自愈语义
+  useEffect(() => {
+    measureBody();
+  }, [measureBody, pageSize, group?.key, open]);
 
   const attachBodyRef = useCallback(
     (node: HTMLDivElement | null) => {
@@ -155,12 +167,16 @@ export function ConceptGroupModal({
       }}
       data-testid="concept-group-modal"
     >
-      {/* 外层：定高滚动 + 测量容器（页大小按其可用宽高算）；内层：高度自适应的网格——
-      卡片展开使内层长高，auto-animate 才能感知尺寸变化并 FLIP 补位
-      （定高父容器尺寸不变时库的观察器不会触发，E2E/用户实测发现后拆层修复） */}
-      <div ref={attachBodyRef} className="h-full" style={{ overflowY: "auto" }}>
+      {/* 外层：定高滚动 + 测量容器（页大小按其可用宽高算）；内层：高度自适应网格。
+      补位动画由卡片自身的 motion layout="position" 位移投影承担（ADR-070 ⑦ 的
+      auto-animate 触发模型不覆盖兄弟卡位移，用户第二次拍板换装，`ADR-072` 收口） */}
+      <div
+        ref={attachBodyRef}
+        className="h-full"
+        style={{ overflowY: "auto" }}
+        onMouseMove={(event) => markPointerMove(event.clientX, event.clientY)}
+      >
         <div
-          ref={autoAnimateBodyRef}
           style={{
             display: "grid",
             gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))",
@@ -169,18 +185,40 @@ export function ConceptGroupModal({
             // 按卡膨胀（用户裁决 2026-12-05）：悬停展开只撑自身卡，不拉伸同一网格行的其它卡
             alignItems: "start",
           }}
+          onMouseLeave={(event) => {
+            // 清除双守卫：① 悬停卡被卸载时浏览器会对祖先补发 mouseleave（坐标仍在容器内）——
+            // 按指针坐标判定真离开才清；② 键盘焦点仍持卡时不清（焦点优先）
+            const grid = event.currentTarget;
+            const rect = grid.getBoundingClientRect();
+            const pointerInside =
+              event.clientX >= rect.left &&
+              event.clientX <= rect.right &&
+              event.clientY >= rect.top &&
+              event.clientY <= rect.bottom;
+            const focusHeld =
+              document.activeElement instanceof HTMLElement &&
+              grid.contains(document.activeElement);
+            if (!pointerInside && !focusHeld) {
+              onHoverCardKeyChange(null);
+            }
+          }}
         >
           {visibleItems.length > 0 ? (
-            visibleItems.map((card) => (
-              <ConceptMiniCard
-                key={resolveConceptCardKey(card)}
-                card={card}
-                groupBy={groupBy}
-                variant="modal"
-                testId="concept-modal-card"
-                onOpen={() => onOpenCard(card)}
-              />
-            ))
+            visibleItems.map((card) => {
+              const cardKey = resolveConceptCardKey(card);
+              return (
+                <ConceptMiniCard
+                  key={cardKey}
+                  card={card}
+                  groupBy={groupBy}
+                  variant="modal"
+                  testId="concept-modal-card"
+                  expanded={hoveredCardKey === cardKey}
+                  onHoverChange={(hovered) => onHoverCardKeyChange(hovered ? cardKey : null)}
+                  onOpen={() => onOpenCard(card)}
+                />
+              );
+            })
           ) : (
             <div className="col-span-full flex items-center justify-center py-10">
               <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="该组暂无概念" />

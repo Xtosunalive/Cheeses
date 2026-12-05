@@ -363,13 +363,15 @@ test.describe("cheeses v1.2 M6 浏览器级 E2E（剧本 9 / 剧本 14：按行�
       await expect(modalFooter.getByRole("button", { name: "下一页" })).toBeDisabled();
       await expect(modalFooter.getByRole("button", { name: "上一页" })).toBeEnabled();
       await expect(modalCards).toHaveCount(5);
-      // 组内按名称排序，两张 token 卡可能落在任一页：不在本页则翻回第 1 页查找
-      const tokenModalCard = modalCards.filter({ hasText: "请求头中用于身份校验" });
+      // 组内按名称排序，两张 token 卡固定在 page 1 前列；按名称过滤（不依赖展开态文本——
+      // 指针静止时 Chromium 会对翻页后出现在指针下的卡补发 mouseenter，展开态随指针位置而定）
+      const tokenModalCard = modalCards.filter({ hasText: "token" }).first();
       if ((await tokenModalCard.count()) === 0) {
         await modalFooter.getByRole("button", { name: "上一页" }).click();
         await expect(modalFooter).toContainText("第 1 / 2 页");
         await expect(modalCards).toHaveCount(20);
       }
+      await expect(tokenModalCard).toBeVisible();
       await tokenModalCard.click();
       await expect(page.getByTestId("certified-concept-detail")).toBeVisible();
 

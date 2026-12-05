@@ -17,3 +17,7 @@ docs/reviews/**/*.png
 
 # 本地 AI 会话工具记忆，防误提交
 .workbuddy/
+
+# 本地 AI 会话配置与记忆，不入仓（用户裁决 2026-12-05）
+.claude/
+CLAUDE.md

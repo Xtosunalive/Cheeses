@@ -5,7 +5,11 @@ import {
   type DocumentsTreeResponse,
   normalizeTerm,
 } from "@cheeses/shared";
-import { findMatchingIgnorePathPrefix, isBlacklistedRelPath } from "../../core/ignore-paths.js";
+import {
+  findMatchingIgnorePathPrefix,
+  isBlacklistedRelPath,
+  isPendingEvidenceQuarantined,
+} from "../../core/ignore-paths.js";
 import type { ReadModelStore, RuntimeDocument } from "../../core/read-model.js";
 import type { DiscovererPort } from "../discovery/index.js";
 import { listValidCertifiedConcepts } from "./scanner.js";
@@ -182,6 +186,10 @@ export function documentsTreeProjection(
 
   const pendingByDocId = new Map<string, Set<string>>();
   for (const pending of store.pendingConcepts.values()) {
+    // ADR-071 ②：已排除目录候选与列表 pending_count 同口径隔离（取消排除即恢复）。
+    if (isPendingEvidenceQuarantined(pending.evidence, ignorePaths)) {
+      continue;
+    }
     for (const ev of pending.evidence) {
       let set = pendingByDocId.get(ev.document_id);
       if (!set) {

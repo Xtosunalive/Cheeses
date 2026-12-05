@@ -72,16 +72,23 @@ export function listValidCertifiedConcepts(store: ReadModelStore): Concept[] {
  *
  * ADR-039 三维正交（AC-R1-05）：黑名单文档被完全跳过——不进发现输入、不产 wikilinks、
  * 不产 pending（防止拉黑目录里的新 `[[双链]]` 产生待确认），运行时记录原样保留。
+ * ADR-071 ②：用户排除目录（`ontology.yaml#ignore_paths`）与系统黑名单同口径——发现输入
+ * 实时叠加前缀判定（对齐 tree.ts AC-R1-05 窗口期红线），已排除目录的 `[[双链]]` 不再
+ * 生成待确认候选（存量 wikilink 行由 `setPendingConcepts` 的 PRUNE 语义随之清退）。
  */
 export function refreshDiscoveryForAllActiveDocuments(
   libraryRealDir: string,
   store: ReadModelStore,
   discoverer: DiscovererPort,
 ): void {
+  const ignorePaths = store.getOntology().ignore_paths;
   const activeDocs = store.listDocuments();
   const discoverInputs: Array<{ runtimeDoc: (typeof activeDocs)[number]; markdown: string }> = [];
   for (const runtimeDoc of activeDocs) {
-    if (runtimeDoc.document.excluded_by_blacklist) {
+    if (
+      runtimeDoc.document.excluded_by_blacklist ||
+      isBlacklistedRelPath(runtimeDoc.document.relative_path, ignorePaths)
+    ) {
       continue;
     }
     let markdown = runtimeDoc.content_markdown;

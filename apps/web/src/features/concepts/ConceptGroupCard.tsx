@@ -1,14 +1,17 @@
 import { ConceptMiniCard } from "@/features/concepts/ConceptMiniCard";
 import { resolveConceptCardKey } from "@/features/concepts/concept-card-content";
 import type { ConceptCard, ConceptGroup, ConceptGroupBy, ConceptGroupJump } from "@cheeses/shared";
-import { useAutoAnimate } from "@formkit/auto-animate/react";
 import { Button, Tooltip, Typography, theme } from "antd";
 import { ArrowUpRight } from "lucide-react";
+import { motion } from "motion/react";
 import { type KeyboardEvent, type MouseEvent, useState } from "react";
 
 export interface ConceptGroupCardProps {
   group: ConceptGroup;
   groupBy: ConceptGroupBy;
+  /** 容器级受控悬停键（提升至 ConceptsOverview：悬停变化让全部兄弟卡重渲染，motion layout 才能补位）。 */
+  hoveredCardKey: string | null;
+  onHoverCardKeyChange: (key: string | null) => void;
   onOpenGroup: () => void;
   onOpenCard: (card: ConceptCard) => void;
   onJump: (jump: ConceptGroupJump) => void;
@@ -29,14 +32,14 @@ const JUMP_ACCESSIBLE_LABEL: Record<ConceptGroupJump["kind"], string> = {
 export function ConceptGroupCard({
   group,
   groupBy,
+  hoveredCardKey,
+  onHoverCardKeyChange,
   onOpenGroup,
   onOpenCard,
   onJump,
 }: ConceptGroupCardProps) {
   const { token } = theme.useToken();
   const [hovered, setHovered] = useState(false);
-  // 组内小卡展开变高时，同卡下方小卡与同列其它组卡由 auto-animate FLIP 平滑补位（用户裁决方案 ②）
-  const [animateCardsRef] = useAutoAnimate();
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget) return;
@@ -52,7 +55,11 @@ export function ConceptGroupCard({
   };
 
   return (
-    <div
+    <motion.div
+      // layout="position"：仅对位移做补位投影（本卡内容增高的尺寸变化即时生效、顶边零动画，
+      // 同列其它组卡被推动时平滑走位）——与组内小卡同一 FLIP 平移模型
+      layout="position"
+      transition={{ layout: { duration: 0.28, ease: [0.2, 0.8, 0.2, 1] } }}
       // biome-ignore lint/a11y/useSemanticElements: 组卡整卡为可点击面且内嵌跳转按钮与小卡，语义 button 嵌套交互元素不合法
       role="button"
       tabIndex={0}
@@ -97,16 +104,40 @@ export function ConceptGroupCard({
         </span>
       </div>
 
-      <div ref={animateCardsRef} className="space-y-1.5">
-        {group.items.slice(0, 3).map((card) => (
-          <ConceptMiniCard
-            key={resolveConceptCardKey(card)}
-            card={card}
-            groupBy={groupBy}
-            onOpen={() => onOpenCard(card)}
-          />
-        ))}
+      <div
+        className="space-y-1.5"
+        onMouseLeave={(event) => {
+          // 清除双守卫：① 悬停卡被卸载时浏览器会对祖先补发 mouseleave（坐标仍在容器内）——
+          // 按指针坐标判定真离开才清；② 键盘焦点仍持卡时不清（焦点优先）
+          const cellbox = event.currentTarget;
+          const rect = cellbox.getBoundingClientRect();
+          const pointerInside =
+            event.clientX >= rect.left &&
+            event.clientX <= rect.right &&
+            event.clientY >= rect.top &&
+            event.clientY <= rect.bottom;
+          const focusHeld =
+            document.activeElement instanceof HTMLElement &&
+            cellbox.contains(document.activeElement);
+          if (!pointerInside && !focusHeld) {
+            onHoverCardKeyChange(null);
+          }
+        }}
+      >
+        {group.items.slice(0, 3).map((card) => {
+          const cardKey = resolveConceptCardKey(card);
+          return (
+            <ConceptMiniCard
+              key={cardKey}
+              card={card}
+              groupBy={groupBy}
+              expanded={hoveredCardKey === cardKey}
+              onHoverChange={(hovered) => onHoverCardKeyChange(hovered ? cardKey : null)}
+              onOpen={() => onOpenCard(card)}
+            />
+          );
+        })}
       </div>
-    </div>
+    </motion.div>
   );
 }

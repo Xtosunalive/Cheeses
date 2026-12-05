@@ -222,15 +222,18 @@ describe("SPEC concept group view (v1.2 M12 / 契约 07 §三.8)", () => {
     );
     expect(within(mini).getByTestId("concept-card-pii-tag")).toBeTruthy();
 
-    // 鼠标扫过就地展开（grid-template-rows 0fr → 1fr，不用浮层）；默认行已含别名，
-    // 展开区给「简介 + 路径」（用户裁决 2026-12-05：不放要点 / 标签 / 跨篇与漂移提示）
+    // 鼠标扫过就地展开（motion AnimatePresence 高度过渡；兄弟卡补位由 layout 投影承担）；
+    // 默认行已含别名，展开区给「简介 + 路径」（用户裁决 2026-12-05：不放要点 / 标签 / 跨篇与漂移提示）
     expect(within(mini).getByText("别名甲")).toBeTruthy();
     fireEvent.mouseEnter(mini);
     expect(mini.getAttribute("aria-expanded")).toBe("true");
-    expect(within(mini).getByTestId("concept-card-expansion").style.gridTemplateRows).toBe("1fr");
+    expect(within(mini).getByTestId("concept-card-expansion")).toBeTruthy();
     expect(within(mini).getByText(/简介/)).toBeTruthy();
-    fireEvent.mouseLeave(mini);
+    // 悬停清除收口在组卡小卡列表容器级（卡片级 mouseleave 会在兄弟卡 layout 动画时幽灵误清）；
+    // jsdom 的 getBoundingClientRect 全零，须显式出界坐标才命中容器「真离开」判定
+    fireEvent.mouseLeave(mini.parentElement!, { clientX: -100, clientY: -100 });
     expect(mini.getAttribute("aria-expanded")).toBe("false");
+    await waitFor(() => expect(within(mini).queryByTestId("concept-card-expansion")).toBeNull());
 
     // 键盘 Enter 直进详情
     fireEvent.keyDown(mini, { key: "Enter" });

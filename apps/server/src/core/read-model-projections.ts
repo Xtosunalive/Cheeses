@@ -13,6 +13,7 @@ import {
   normalizeTerm,
   relationTypeDisplayName,
 } from "@cheeses/shared";
+import { isPendingEvidenceQuarantined } from "./ignore-paths.js";
 import {
   type CardWithMeta,
   type ProjectionSource,
@@ -46,7 +47,9 @@ export function listConceptsProjection(
 
   let certifiedCount = 0;
   let invalidCount = 0;
-  const pendingCount = source.pendingConcepts.size;
+  // ADR-071 ②：已排除目录（ignore_paths）的待确认候选整条隔离，不进默认投影与计数。
+  const ignorePaths = source.getOntology().ignore_paths;
+  let pendingCount = 0;
   const tagSet = new Set<string>();
 
   const allEntries: CardWithMeta[] = [];
@@ -106,6 +109,10 @@ export function listConceptsProjection(
   }
 
   for (const pending of source.pendingConcepts.values()) {
+    if (isPendingEvidenceQuarantined(pending.evidence, ignorePaths)) {
+      continue;
+    }
+    pendingCount++;
     const hasDriftedSource = pending.evidence.some((ev) => {
       const doc = source.documentsById.get(ev.document_id);
       return doc?.document.status === "drifted";

@@ -101,6 +101,8 @@ export function ConceptsOverview({
   // 返回态内存（AC-R12-05）：组卡页码 + 弹窗打开中的组 key + 页码（不入 URL）。
   const [groupPage, setGroupPage] = useState(() => readConceptViewMemory().groupPage);
   const [openGroup, setOpenGroup] = useState<{ key: string; page: number } | null>(null);
+  // 容器级受控悬停键：悬停变化让全部兄弟卡重渲染，motion layout 投影才能对被推动的卡平滑补位
+  const [hoveredCardKey, setHoveredCardKey] = useState<string | null>(null);
   const restoreDoneRef = useRef(false);
 
   const [viewportRef, viewportSize] = useMeasuredSize();
@@ -349,6 +351,8 @@ export function ConceptsOverview({
                   pageSize={pageSize}
                   page={displayPage}
                   onPageChange={handlePageChange}
+                  hoveredCardKey={hoveredCardKey}
+                  onHoverCardKeyChange={setHoveredCardKey}
                   onOpenGroup={openGroupModal}
                   onOpenCard={openCard}
                   onJump={handleJumpTarget}
@@ -372,6 +376,8 @@ export function ConceptsOverview({
         groupBy={groupBy}
         initialPage={openGroup?.page ?? 1}
         onClose={closeGroupModal}
+        hoveredCardKey={hoveredCardKey}
+        onHoverCardKeyChange={setHoveredCardKey}
         onOpenCard={openCard}
       />
     </div>

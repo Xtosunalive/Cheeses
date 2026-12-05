@@ -103,6 +103,19 @@ export function isBlacklistedRelPath(
 }
 
 /**
+ * 待确认候选隔离谓词（ADR-071 ②，契约 06 §5.1 口径补充）：证据任一条命中
+ * `ontology.yaml#ignore_paths` 即整条隔离——已排除目录对 AI 不可见，其未确认候选
+ * （双链即时行与 LLM 存量行统一承载）不进任何默认待确认投影与计数；取消排除即
+ * 随下一次投影恢复（零删除、可逆，不吞用户已产生的提案数据）。
+ */
+export function isPendingEvidenceQuarantined(
+  evidence: readonly { relative_path: string }[],
+  ignorePaths: readonly { source_root?: string; path_prefix: string }[],
+): boolean {
+  return evidence.some((ev) => isBlacklistedRelPath(ev.relative_path, ignorePaths));
+}
+
+/**
  * VAL-06 single-entry validation for an `ontology.yaml#ignore_paths` candidate
  * (`{ source_root, path_prefix }`). Pure check — no disk I/O, no dedup (caller dedups).
  * - `..` traversal -> 422
