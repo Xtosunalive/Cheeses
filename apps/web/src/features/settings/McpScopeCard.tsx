@@ -63,7 +63,8 @@ export function McpScopeCard({ info }: McpScopeCardProps) {
     },
     onSuccess: async (res) => {
       queryClient.setQueryData<GetAccessPolicyResponse>(queryKeys.accessPolicy, (prev) =>
-        prev ? { ...prev, access_policy: res.access_policy } : prev,
+        // 保存成功即已写盘固化：同步收敛旧库迁移标记，避免提示条滞留到切页
+        prev ? { ...prev, access_policy: res.access_policy, migrated_from_legacy: false } : prev,
       );
       // 开放已确认概念计数由服务端重算：刷新连接信息（含 authorized_*_count）
       await queryClient.invalidateQueries({ queryKey: queryKeys.mcpConnectionInfo });

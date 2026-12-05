@@ -303,6 +303,21 @@ describe("SPEC settings → 语义编译 panel (M9 / ADR-058 / ADR-064 / ADR-073
     );
   });
 
+  it("migrated hint disappears in place after saving the ai scope (cache flips migrated_from_legacy)", async () => {
+    vi.mocked(apiClient.getAccessPolicy).mockResolvedValue(
+      accessPolicyResponse({ migrated_from_legacy: true }),
+    );
+    const user = userEvent.setup();
+    mount(<AiDiscoveryPanel />);
+
+    await screen.findByTestId("ai-scope-migrated-hint");
+    // 勾选目录并保存：PATCH 成功即写盘固化，迁移标记随缓存就地收敛
+    await user.click(screen.getByTestId("zone-dir-check-interviews"));
+    await user.click(screen.getByTestId("btn-save-ai-scope"));
+    await waitFor(() => expect(apiClient.updateAccessPolicy).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByTestId("ai-scope-migrated-hint")).toBeNull());
+  });
+
   it("btn-save-ai-scope stays clean-state disabled and PATCHes the whole ai_processing block with checked dirs", async () => {
     const user = userEvent.setup();
     mount(<AiDiscoveryPanel />);

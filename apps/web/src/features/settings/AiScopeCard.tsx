@@ -66,7 +66,8 @@ export function AiScopeCard() {
       toast.success("已保存");
       setDraft(null);
       queryClient.setQueryData<GetAccessPolicyResponse>(queryKeys.accessPolicy, (prev) =>
-        prev ? { ...prev, access_policy: res.access_policy } : prev,
+        // 保存成功即已写盘固化：同步收敛旧库迁移标记，页顶提示条就地消失
+        prev ? { ...prev, access_policy: res.access_policy, migrated_from_legacy: false } : prev,
       );
       // ai_batch_allowed / 前台免确认范围随写盘重算，联动缓存全部失效
       void queryClient.invalidateQueries({ queryKey: ["documents-tree"] });
