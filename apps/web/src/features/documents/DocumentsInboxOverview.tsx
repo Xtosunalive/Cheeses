@@ -161,18 +161,12 @@ export function DocumentsInboxOverview({
     >
       <div className="mx-auto w-full max-w-[960px] px-6 py-6">
         <SemanticPageTitle title="文档库" />
-        <div className="space-y-1.5">
-          <Typography.Title level={3} className="m-0">
-            文档收件箱
-          </Typography.Title>
-          <Typography.Text type="secondary" className="block">
-            聚焦需要同步或提炼概念的文档；点左侧目录树任意文档直接进入阅读
-          </Typography.Text>
-        </div>
+        {/* 用户裁决（2026-12-06）：可见标题与操作说明属使用说明书，高级工具不写在主界面——
+        页名唯一由导航 + 面包屑承担，读屏 h1 由 SemanticPageTitle 保留 */}
 
         {/* 极简三指标条（方案 B）：上下发丝线 + 24px tabular-nums 大数字 + 竖分隔 */}
         <div
-          className="mt-6 grid grid-cols-3 py-4"
+          className="grid grid-cols-3 py-4"
           style={{
             borderTop: `1px solid ${token.colorBorderSecondary}`,
             borderBottom: `1px solid ${token.colorBorderSecondary}`,
@@ -356,6 +350,7 @@ function RecentDocCard({
   onSelectDocument: (documentId: string) => void;
 }) {
   const { token } = theme.useToken();
+  const [hovered, setHovered] = useState(false);
   const detailQuery = useQuery({
     queryKey: queryKeys.documentDetail(documentId),
     queryFn: () => apiClient.getDocumentDetail(documentId),
@@ -377,26 +372,32 @@ function RecentDocCard({
           onSelectDocument(documentId);
         }
       }}
-      className="cursor-pointer rounded-[10px] p-4"
-      style={{ border: `1px solid ${token.colorBorderSecondary}` }}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocus={() => setHovered(true)}
+      onBlur={() => setHovered(false)}
+      className="cursor-pointer rounded-[10px] p-4 transition-colors"
+      // ADR-081：零边框，悬停/聚焦浅灰底（用户裁决）
+      style={{ background: hovered ? token.colorFillQuaternary : undefined }}
       data-testid="recent-doc-card"
       data-doc-path={item.relative_path}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="flex min-w-0 items-center gap-2">
-          <span className="truncate font-medium" style={{ color: token.colorText }}>
-            {displayFileName(item.title)}
-          </span>
+        <span className="truncate font-medium" style={{ color: token.colorText }}>
+          {displayFileName(item.title)}
+        </span>
+        <span className="flex shrink-0 items-center gap-2">
+          {/* 路径降为行尾淡灰 12px（用户裁决） */}
           <span className="truncate font-mono text-xs" style={{ color: token.colorTextTertiary }}>
             {displayFileName(item.relative_path)}
           </span>
+          <DocumentStatusBadge status={item.status} />
         </span>
-        <DocumentStatusBadge status={item.status} />
       </div>
       {snippet ? (
         <p
           className="m-0 mt-2 line-clamp-2 text-xs leading-relaxed"
-          style={{ color: token.colorTextSecondary }}
+          style={{ color: token.colorTextTertiary }}
         >
           {snippet}
         </p>
