@@ -108,7 +108,7 @@ export function ConceptDetailHeaderBar({
             data-testid="btn-back-to-origin"
           />
         </Tooltip>
-        <Typography.Title level={4} className="truncate">
+        <Typography.Title level={3} className="truncate">
           {conceptName}
         </Typography.Title>
         <ConceptStatusBadge

@@ -162,7 +162,7 @@ describe("SPEC AC-R7-07 破坏性操作确认与反馈 + WCAG AA 校准锁定", 
     const light = buildAppTheme(false).token!;
     expect(light.colorTextTertiary).toBe("#5c6166");
     expect(light.colorTextQuaternary).toBe("#b3b4b7");
-    expect(light.colorBgLayout).toBe("#f6f7f9");
+    expect(light.colorBgLayout).toBe("#F7F8FA");
 
     const dark = buildAppTheme(true).token!;
     expect(dark.colorTextTertiary).toBe("#a1a1aa");

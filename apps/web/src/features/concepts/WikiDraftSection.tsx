@@ -4,8 +4,10 @@ import { toast } from "@/lib/toast";
 import { clearDirtySession, useDirtySessionRegistration } from "@/lib/unsaved-guard";
 import type { ConceptDetailResponse, WikiDraftResponse } from "@cheeses/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Button, Card, Input, Popconfirm, Radio, Tag, Tooltip, Typography } from "antd";
+import { Button, Input, Popconfirm, Radio, Tag, Tooltip, Typography, theme } from "antd";
+import { Sparkles } from "lucide-react";
 import { useState } from "react";
+import { DetailSectionLabel } from "./ConceptDetailReadSections";
 import { WikiDraftConsentModal } from "./WikiDraftConsentModal";
 
 type WikiDraftState = WikiDraftResponse;
@@ -22,6 +24,13 @@ export interface WikiDraftSectionProps {
   initialDraft?: DetailWikiDraft;
   /** 应用草稿遇到 409（概念页已被外部修改）时交由父级弹出冲突弹层。 */
   onConflict?: () => void;
+  /**
+   * v1.4（ADR-075）：页面态并入「说明与思考」文档流节——只读正文 + 节头起草工具栏
+   * + 空正文内联引导条；抽屉态（缺省 false）保持纯「AI 起草综述」节。草稿 CAS 写通道零改动。
+   */
+  showFreeBody?: boolean;
+  /** 空正文引导条文案的来源证据处数（页面态传入实数，绝不夸大）。 */
+  evidenceCount?: number;
 }
 
 /** 浏览器原生 SHA-256（异步）；测试环境无 crypto.subtle 时抛错，由调用方提示用户。 */
@@ -49,8 +58,11 @@ export function WikiDraftSection({
   isCertified,
   initialDraft,
   onConflict,
+  showFreeBody,
+  evidenceCount,
 }: WikiDraftSectionProps) {
   const queryClient = useQueryClient();
+  const { token } = theme.useToken();
   const hasFreeBody =
     freeBodyMarkdown
       .split(/\r?\n/)
@@ -158,6 +170,10 @@ export function WikiDraftSection({
   if (!isCertified) return null;
 
   const draftStale = draft !== null && fileSha256 !== draft.base_file_sha256;
+  const showBody = showFreeBody === true;
+  const hasBodyMarkdown = freeBodyMarkdown.trim().length > 0;
+  // btn-draft-wiki 全节单实例：正文非空时由节头工具栏承担，正文空白时由内联引导条承担
+  const headerDraftButton = !showBody || draft !== null || hasBodyMarkdown;
 
   return (
     <div data-testid="wiki-draft-section" data-has-free-body={hasFreeBody ? "true" : "false"}>
@@ -168,25 +184,50 @@ export function WikiDraftSection({
         onConsentOnce={() => draftMutation.mutate({ oneTimeConsent: true })}
         onCancel={() => setConsentRequired(false)}
       />
-      <Card
-        size="small"
-        title="AI 起草综述"
-        extra={
-          <Button
-            size="small"
-            onClick={() => draftMutation.mutate()}
-            loading={draftMutation.isPending}
-            data-testid="btn-draft-wiki"
-          >
-            {draftMutation.isPending ? "起草中…" : draft === null ? "生成综述草稿" : "重新起草"}
-          </Button>
-        }
-      >
-        {draft === null ? (
+      <section className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <DetailSectionLabel label={showBody ? "说明与思考" : "AI 起草综述"} />
+          {headerDraftButton ? (
+            <Button
+              size="small"
+              onClick={() => draftMutation.mutate()}
+              loading={draftMutation.isPending}
+              data-testid="btn-draft-wiki"
+            >
+              {draftMutation.isPending ? "起草中…" : draft === null ? "生成综述草稿" : "重新起草"}
+            </Button>
+          ) : null}
+        </div>
+
+        {showBody ? (
+          hasBodyMarkdown ? (
+            <pre
+              className="m-0 whitespace-pre-wrap break-words"
+              style={{ color: token.colorText }}
+              data-testid="free-body-readonly"
+            >
+              {freeBodyMarkdown}
+            </pre>
+          ) : draft === null ? (
+            <Button
+              size="small"
+              icon={<Sparkles aria-hidden="true" />}
+              onClick={() => draftMutation.mutate()}
+              loading={draftMutation.isPending}
+              data-testid="btn-draft-wiki"
+            >
+              {evidenceCount !== undefined && evidenceCount > 0
+                ? `基于 ${evidenceCount} 处来源证据生成综述草稿`
+                : "基于要点生成综述草稿"}
+            </Button>
+          ) : null
+        ) : draft === null ? (
           <Typography.Text type="secondary">
             基于要点与出处生成草稿，应用前不改本地文件。
           </Typography.Text>
-        ) : (
+        ) : null}
+
+        {draft !== null ? (
           <div className="space-y-3">
             {draftStale ? (
               <div>
@@ -258,8 +299,8 @@ export function WikiDraftSection({
               </div>
             </div>
           </div>
-        )}
-      </Card>
+        ) : null}
+      </section>
     </div>
   );
 }

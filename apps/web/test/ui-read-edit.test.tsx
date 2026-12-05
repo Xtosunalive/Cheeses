@@ -104,7 +104,7 @@ describe("SPEC concept detail read/edit separation (ADR-037)", () => {
     flushModalMotion();
   });
 
-  it("read mode shows the framed summary/key-points/property boxes and only the 编辑 action", async () => {
+  it("read mode shows the flat document-flow sections (ADR-075) and only the 编辑 action", async () => {
     renderDetail();
     const root = await screen.findByTestId("certified-concept-detail");
     expect(root.getAttribute("data-mode")).toBe("read");

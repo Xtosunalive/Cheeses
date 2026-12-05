@@ -1,7 +1,7 @@
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import { DocumentStatusBadge } from "@/components/shell/StatusBadge";
 import type { DocumentListItem } from "@cheeses/shared";
-import { Card, Empty, Table, Tag, Tooltip, Typography, theme } from "antd";
+import { Empty, Table, Tag, Tooltip, Typography, theme } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import type { HTMLAttributes } from "react";
 
@@ -17,6 +17,7 @@ export interface DocumentsOverviewTableProps {
  * 活跃原始文档汇总表（ADR-045）：
  * 左侧已常驻 300px 文档目录树，本表不再重复显示「目录」列，仅聚焦文档名、状态与关联概念。
  * 目录筛选的显示与清除分别唯一收口：标题「目录：<path>」与目录树「全部文档」按钮。
+ * v1.4 视觉基线（契约 07 §三.10）：主区无框列表——表格不再包圆角白卡，定宽 960px 居中。
  */
 export function DocumentsOverviewTable({
   items,
@@ -84,8 +85,11 @@ export function DocumentsOverviewTable({
   ];
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto p-6" style={{ background: token.colorBgLayout }}>
-      <div className="mx-auto flex max-w-[1040px] flex-col gap-4">
+    <div
+      className="min-h-0 flex-1 overflow-y-auto p-6"
+      style={{ background: token.colorBgContainer }}
+    >
+      <div className="mx-auto flex max-w-[960px] flex-col gap-4">
         <SemanticPageTitle title="文档库" />
         {/* 目录上下文唯一表达 = 下方标题；清除筛选唯一出口 = 目录树「全部文档」按钮 */}
         <div className="space-y-0.5">
@@ -97,11 +101,8 @@ export function DocumentsOverviewTable({
           </Typography.Text>
         </div>
 
-        <Card
-          className="overflow-hidden"
-          styles={{ body: { padding: 0 } }}
-          data-testid="documents-table"
-        >
+        {/* 无框列表：测试锚点 documents-table 保持不变（组件测试与 e2e 依赖） */}
+        <div data-testid="documents-table">
           <Table<DocumentListItem>
             rowKey="id"
             size="middle"
@@ -136,7 +137,7 @@ export function DocumentsOverviewTable({
               }) as HTMLAttributes<HTMLTableRowElement> & Record<string, unknown>
             }
           />
-        </Card>
+        </div>
       </div>
     </div>
   );

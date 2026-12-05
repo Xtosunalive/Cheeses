@@ -1,29 +1,34 @@
 import { ObsidianFileActions, SidePanel, SidePanelSection } from "@/components/shell/SidePanel";
 import type { ConceptDetailResponse } from "@cheeses/shared";
 import { Button, Tag, theme } from "antd";
+import { Plus } from "lucide-react";
 import type { ReactNode } from "react";
+import { PropertyList } from "./ConceptDetailReadSections";
 
 export interface ConceptDetailSidePanelProps {
   data: ConceptDetailResponse;
   libraryName: string;
   onOpenInGraph: (conceptId: string) => void;
+  /** 「+ 添加属性」空态触发器 → 进入编辑态（ADR-075 检查器空态一行灰字触发）。 */
+  onAddProperty?: () => void;
   /** Extra sections appended under the status block (e.g. quick tag editing). */
   children?: ReactNode;
 }
 
-/** Right-hand SidePanel of the concept detail page: one independent rounded frame per box. */
+/** Right-hand inspector of the concept detail page (ADR-075): actions / tags / properties. */
 export function ConceptDetailSidePanel({
   data,
   libraryName,
   onOpenInGraph,
+  onAddProperty,
   children,
 }: ConceptDetailSidePanelProps) {
   const { token } = theme.useToken();
   const isInvalid = data.concept.format_status === "invalid";
+  const hasProperties = Object.keys(data.concept.properties).length > 0;
 
   return (
-    // D-05: status is stated once in the page header; this panel holds actions and tags only.
-    // 小节不再冠「当前状态」标题（其下已无状态内容），语义名仅供读屏。
+    // D-05: status is stated once in the page header; this panel holds actions, tags and properties.
     <SidePanel ariaLabel="操作与标签">
       <SidePanelSection>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -52,6 +57,26 @@ export function ConceptDetailSidePanel({
             ))
           )}
         </div>
+      </SidePanelSection>
+
+      <SidePanelSection title="自由属性">
+        {hasProperties ? (
+          <PropertyList properties={data.concept.properties} />
+        ) : onAddProperty && !isInvalid ? (
+          <Button
+            type="text"
+            size="small"
+            className="px-0!"
+            icon={<Plus />}
+            onClick={onAddProperty}
+            aria-label="添加属性"
+            data-testid="btn-add-property-empty"
+          >
+            添加属性
+          </Button>
+        ) : (
+          <span style={{ color: token.colorTextTertiary }}>暂无</span>
+        )}
       </SidePanelSection>
 
       {children}

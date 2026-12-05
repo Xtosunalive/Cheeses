@@ -5,9 +5,10 @@ import type {
   EvidenceWithStatus,
   FormatError,
 } from "@cheeses/shared";
-import { Alert, Button, Card, Collapse, Tag, Tooltip, theme } from "antd";
+import { Alert, Button, Collapse, Tag, Tooltip, theme } from "antd";
 import { ArrowRight, Plus, Trash2 } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
+import { DetailSectionLabel } from "./ConceptDetailReadSections";
 import { EvidenceLineRow, parseEvidenceLineNo, useDetailTileStyle } from "./evidence-line";
 
 export function FormatErrorBanner({ formatError }: { formatError: FormatError }) {
@@ -80,27 +81,34 @@ export function RelationsSection({
   } as CSSProperties;
 
   return (
-    <div data-testid="concept-relations-section">
-      <Card
-        size="small"
-        title="关联关系"
-        extra={
-          <Tooltip title="新建关系" trigger={["hover", "focus"]}>
-            <Button
-              size="small"
-              aria-label="新建关系"
-              icon={<Plus />}
-              onClick={onOpenCreateRelation}
-              disabled={disabled}
-              data-testid="btn-open-create-relation"
-            />
-          </Tooltip>
-        }
-      >
+    <section data-testid="concept-relations-section" className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <DetailSectionLabel label="关联关系" />
+        <Tooltip title="新建关系" trigger={["hover", "focus"]}>
+          <Button
+            size="small"
+            aria-label="新建关系"
+            icon={<Plus />}
+            onClick={onOpenCreateRelation}
+            disabled={disabled}
+            data-testid="btn-open-create-relation"
+          />
+        </Tooltip>
+      </div>
+      <div>
         {relations.length === 0 ? (
-          <div className="px-3 py-2.5" style={{ ...tileStyle, ...mutedStyle }}>
-            暂无关联关系（仅在已确认概念之间人工建立）
-          </div>
+          <Button
+            type="text"
+            size="small"
+            className="px-0!"
+            icon={<Plus />}
+            onClick={onOpenCreateRelation}
+            disabled={disabled}
+            aria-label="建立关联"
+            data-testid="btn-create-relation-empty"
+          >
+            建立关联
+          </Button>
         ) : (
           <div className="space-y-2">
             {relations.map((rel) => (
@@ -163,8 +171,8 @@ export function RelationsSection({
             ))}
           </div>
         )}
-      </Card>
-    </div>
+      </div>
+    </section>
   );
 }
 
@@ -214,7 +222,6 @@ export function EvidenceSection({
   titleExtra?: ReactNode;
 }) {
   const { token } = theme.useToken();
-  const tileStyle = useDetailTileStyle();
   const mutedStyle = { color: token.colorTextTertiary };
   const groups =
     evidenceByDocument && evidenceByDocument.length > 0
@@ -228,21 +235,21 @@ export function EvidenceSection({
       : groups.slice(0, 2).map((g) => g.document_id);
 
   return (
-    <div data-testid="concept-evidence-section">
-      <Card
-        size="small"
-        title={
-          <span className="inline-flex items-center gap-1.5">
-            <span>来源证据</span>
-            {groups.length > 0 ? (
-              <span className="font-normal tabular-nums" style={mutedStyle}>
-                （{groups.length} 篇，共 {evidence.length} 处）
-              </span>
-            ) : null}
+    <section className="space-y-2.5" data-testid="concept-evidence-section">
+      <div className="flex items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="font-medium" style={{ color: token.colorTextSecondary }}>
+            来源证据
           </span>
-        }
-        extra={titleExtra}
-      >
+          {groups.length > 0 ? (
+            <span className="font-normal tabular-nums" style={mutedStyle}>
+              （{groups.length} 篇，共 {evidence.length} 处）
+            </span>
+          ) : null}
+        </span>
+        {titleExtra}
+      </div>
+      <div>
         <div className="space-y-2.5">
           {allSourcesRemoved && evidence.length > 0 ? (
             <div data-testid="all-sources-removed-notice">
@@ -251,9 +258,9 @@ export function EvidenceSection({
           ) : null}
 
           {groups.length === 0 ? (
-            <div className="px-3 py-2.5" style={{ ...tileStyle, color: token.colorTextTertiary }}>
+            <p className="m-0" style={{ color: token.colorTextTertiary }}>
               暂无关联来源文档（手动新建概念）
-            </div>
+            </p>
           ) : (
             <div data-testid="evidence-document-groups">
               <Collapse
@@ -319,39 +326,7 @@ export function EvidenceSection({
 
           {extraContent}
         </div>
-      </Card>
-    </div>
-  );
-}
-
-export function FreeBodySection({ markdown }: { markdown: string }) {
-  const { token } = theme.useToken();
-  const tileStyle = useDetailTileStyle();
-
-  return (
-    <div data-testid="free-body-readonly">
-      <Card
-        size="small"
-        title="自由正文区"
-        extra={
-          <span style={{ color: token.colorTextTertiary }}>
-            只读预览，长文请点右侧前往 Obsidian 编辑
-          </span>
-        }
-      >
-        {markdown.trim() ? (
-          <pre
-            className="m-0 whitespace-pre-wrap break-words p-3.5 font-sans"
-            style={{ ...tileStyle, color: token.colorTextSecondary }}
-          >
-            {markdown}
-          </pre>
-        ) : (
-          <div className="px-3 py-2.5" style={{ ...tileStyle, color: token.colorTextTertiary }}>
-            暂无自由正文内容
-          </div>
-        )}
-      </Card>
-    </div>
+      </div>
+    </section>
   );
 }

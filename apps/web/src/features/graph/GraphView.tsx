@@ -161,7 +161,7 @@ export function GraphView({
     return (
       <div
         className="flex h-full items-center justify-center p-6"
-        style={{ background: token.colorBgLayout }}
+        style={{ background: token.colorBgContainer }}
         data-testid="graph-error-state"
       >
         <Card className="w-full max-w-[440px]">
@@ -180,7 +180,7 @@ export function GraphView({
     return (
       <div
         className="flex h-full items-center justify-center p-6"
-        style={{ background: token.colorBgLayout }}
+        style={{ background: token.colorBgContainer }}
         data-testid="graph-empty-state"
       >
         <Card className="w-full max-w-[440px] text-center">
@@ -210,12 +210,21 @@ export function GraphView({
   return (
     <div
       className="relative h-full w-full overflow-hidden"
-      style={{ background: token.colorBgLayout }}
+      style={{ background: token.colorBgContainer }}
       data-testid="graph-view"
     >
       <SemanticPageTitle title="图谱" />
       <div className="absolute top-4 left-4 z-20" data-testid="graph-filter-bar">
-        <Card size="small" styles={{ body: { padding: "8px 12px" } }}>
+        {/* v1.4 视觉基线（契约 07 §三.10）：浮层玻璃化，底色走 theme.css 图谱表面常量、阴影走 token */}
+        <Card
+          size="small"
+          style={{
+            background: "var(--graph-glass-bg)",
+            backdropFilter: "blur(8px)",
+            boxShadow: token.boxShadowSecondary,
+          }}
+          styles={{ body: { padding: "8px 12px" } }}
+        >
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-2">
               <span className="shrink-0 font-medium" style={{ color: token.colorTextTertiary }}>

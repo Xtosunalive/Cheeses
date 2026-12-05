@@ -10,7 +10,7 @@ import {
   renderWithQueryClient,
 } from "./helpers/ui-test-utils";
 
-describe("ADR-043 灰底白框：Layout 根背景回落 colorBgLayout（不透黑）", () => {
+describe("ADR-074 画布反转：Layout 根背景回落 colorBgLayout（侧栏与次级区灰、不透黑）", () => {
   it("theme no longer overrides Layout.bodyBg; headerBg/siderBg stay transparent", () => {
     for (const isDark of [false, true]) {
       const theme = buildAppTheme(isDark);
@@ -19,13 +19,13 @@ describe("ADR-043 灰底白框：Layout 根背景回落 colorBgLayout（不透�
       expect(layout.bodyBg).toBeUndefined();
       expect(layout.headerBg).toBe("transparent");
       expect(layout.siderBg).toBe("transparent");
-      // 灰底层级仍锁定：亮 #f6f7f9 / 暗 #111214
-      expect(theme.token!.colorBgLayout).toBe(isDark ? "#111214" : "#f6f7f9");
+      // 侧栏与次级区灰仍锁定（ADR-074）：亮 #F7F8FA / 暗 #111214；主区画布白
+      expect(theme.token!.colorBgLayout).toBe(isDark ? "#111214" : "#F7F8FA");
       expect(theme.token!.colorBgContainer).toBe(isDark ? "#18191c" : "#ffffff");
     }
   });
 
-  it("App root .ant-layout carries no inline transparent background and the header keeps its own container bg (white frame on gray)", () => {
+  it("App root .ant-layout carries no inline transparent background and the header keeps its own container bg (white canvas)", () => {
     const client = createStaticQueryClient();
     client.setQueryData(queryKeys.systemStatus, { ...buildErrorStatus("x"), load_error: null });
     const html = renderWithQueryClient(

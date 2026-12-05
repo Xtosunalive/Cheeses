@@ -6,6 +6,9 @@
  * 2. Required Markdown/body base typography (fonts, resets, line heights).
  * 3. Application icon metrics (ADR-063): every app-layer icon is a Lucide SVG
  *    and inherits one size + stroke; call sites never pass size / strokeWidth.
+ * 4. Graph surface constants (v1.4 visual baseline, contract 07 §三.10):
+ *    dot-grid color + overlay glass background for features/graph, keyed by
+ *    the `.dark` root class.
  *
  * 排版层级全部由原生 AntD Typography 与 antd-theme.ts 全局参数承担
  * （Rule 7：旧散写字号类已于 M5 清零删除，业务组件禁止任何字阶散写）。
@@ -35,7 +38,7 @@
     font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
       "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
     font-size: 14px;
-    line-height: 1.57;
+    line-height: 1.65;
   }
 
   code,
@@ -217,4 +220,21 @@
   --concept-c7-text: #fdba74;
   --concept-c7-dot: #fb923c;
   --concept-c7-line: rgba(251, 146, 60, 0.14);
+}
+
+/* ---------------------------------------------------------------------------
+ * Graph surface constants (v1.4 visual baseline, contract 07 §三.10).
+ * Dot-grid color for the graph canvas background and the translucent glass
+ * background of the graph overlay cards. Keyed by the `.dark` root class
+ * toggled in lib/theme.ts (same model as the 8-tone concept palette above).
+ * Consumed only by features/graph via var(); call sites carry no raw hex.
+ * ------------------------------------------------------------------------- */
+:root {
+  --graph-dot-color: rgba(0, 0, 0, 0.06);
+  --graph-glass-bg: rgba(255, 255, 255, 0.72);
+}
+
+.dark {
+  --graph-dot-color: rgba(255, 255, 255, 0.08);
+  --graph-glass-bg: rgba(24, 25, 28, 0.72);
 }
