@@ -245,7 +245,7 @@ export function WikilinkMarkdownPreview({
           className={
             entry.isCodeLine
               ? "whitespace-pre-wrap break-words font-mono"
-              : "whitespace-pre-wrap break-words leading-relaxed"
+              : "whitespace-pre-wrap break-words"
           }
           style={{
             color: entry.isCodeLine ? token.colorTextTertiary : token.colorText,

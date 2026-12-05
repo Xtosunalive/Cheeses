@@ -155,7 +155,7 @@ export function DocumentDomainsSection({
                 {/* ADR-078 圆点语义收敛：域色点移除，来源短词改 12px 极浅灰圆角徽章 */}
                 <Tooltip title={buildReasonsTooltip(entry)} trigger={["hover", "focus"]}>
                   <span
-                    className="shrink-0 rounded-full px-1.5 text-xs leading-4"
+                    className="shrink-0 rounded-full px-1.5 micro leading-4"
                     style={{
                       background: token.colorFillQuaternary,
                       color: token.colorTextTertiary,

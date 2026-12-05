@@ -235,7 +235,7 @@ describe("Architecture 0.2 physical modularization red lines (AGENTS §3.4/§3.5
  * 注：M5 交接期 apps/web 仍存量大违规属预期（Agent-Web 正在清零），本规则上线即红、
  * 清零后转绿；本测试只拦 apps/web，禁止为转绿而削弱规则或改动白名单外业务文件。
  */
-describe("Architecture Rule 7 visual typography guard (ADR-043 / M5)", () => {
+describe("Architecture Rule 7 visual typography guard (ADR-043 / M5 / ADR-084)", () => {
   /** Whitelisted files (suffix match, posix, relative to apps/web/src) skip the b) checks only. */
   const RULE7_FONT_WHITELIST_SUFFIXES = [
     "features/graph/GraphCanvas.tsx",
@@ -270,6 +270,9 @@ describe("Architecture Rule 7 visual typography guard (ADR-043 / M5)", () => {
     const legacyClassPattern = /\bt-1[23468]\b/;
     const hardcodedFontSizePattern = /fontSize\s*:/;
     const tailwindArbitraryFontSizePattern = /text-\[\d+(?:\.\d+)?px\]/;
+    // ADR-084：标准 Tailwind 字号类（text-xs/sm/base/lg/xl）一并封口——字阶唯一收口
+    // antd-theme token + theme.css 排版/作用域类（.micro / .lead / graph-card-* 家族）。
+    const tailwindStandardFontSizePattern = /\btext-(?:xs|sm|base|lg|xl)\b/;
     for (const file of collectWebSourceFiles()) {
       const relToWeb = path.relative(WEB_SRC, file).split(path.sep).join("/");
       const skipFontChecks = RULE7_FONT_WHITELIST_SUFFIXES.some((suffix) =>
@@ -302,6 +305,14 @@ describe("Architecture Rule 7 visual typography guard (ADR-043 / M5)", () => {
             file: relToRepo,
             line: lineNo,
             reason: "Tailwind 任意字号 text-[...px]（Tailwind 仅限布局与间距）",
+          });
+        }
+        if (tailwindStandardFontSizePattern.test(line)) {
+          violations.push({
+            file: relToRepo,
+            line: lineNo,
+            reason:
+              "Tailwind 标准字号类 text-xs/sm/base/lg/xl 回潮（字阶唯一收口 antd-theme token + theme.css 作用域类，ADR-084）",
           });
         }
       });

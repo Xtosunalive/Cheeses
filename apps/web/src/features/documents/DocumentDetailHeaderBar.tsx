@@ -78,7 +78,7 @@ export function DocumentDetailHeaderBar(props: {
             >
               {/* ADR-080 零彩底：琥珀点 + 中性小徽章替代黄底 Tag */}
               <span
-                className="inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 text-xs"
+                className="inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 micro"
                 style={{
                   background: token.colorFillQuaternary,
                   color: token.colorTextSecondary,
