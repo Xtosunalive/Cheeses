@@ -246,6 +246,8 @@ export function DocumentDetailView({
                 }
               }}
               onOpenInGraph={onOpenInGraph}
+              onRunDiscovery={() => discoverMutation.mutate()}
+              isDiscovering={discoverMutation.isPending}
             />
           </SidePanel>
         }
@@ -263,16 +265,13 @@ export function DocumentDetailView({
             onDismissActionError={() => setActionError(null)}
             onAcknowledge={() => acknowledgeMutation.mutate()}
             isAcknowledging={acknowledgeMutation.isPending}
-            onRunDiscovery={() => discoverMutation.mutate()}
-            isDiscovering={discoverMutation.isPending}
             onOpenCertifiedConcept={onOpenCertifiedConcept}
           />
 
           <section className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="m-0 font-semibold" style={{ color: token.colorText }}>
-                原文预览
-              </h2>
+            {/* 「原文预览」节标题退役（用户裁决 2026-12-05）：页面主体即原文预览、页名已表达，
+            仅保留划词 / 高亮状态的功能性提示行 */}
+            <div className="flex items-center justify-end gap-2">
               <span style={{ color: token.colorTextTertiary }}>
                 {activeEntry
                   ? `已高亮「${activeEntry.item.name}」（共 ${activeEntry.lines.length} 处）`

@@ -314,7 +314,8 @@ describe("SPEC shell, graph and toast-era notification contracts", () => {
     expect(html).toContain('data-testid="concept-group-card" data-group-key="notes/安全"');
     expect(html.match(/data-testid="concept-group-card"/g)?.length).toBe(2);
     expect(html).toContain('data-testid="concept-group-count"');
-    expect(html).toContain(">5 个</span>");
+    // 计数药丸一律裸数字（用户裁决 2026-12-05）
+    expect(html).toContain(">5</span>");
     expect(html.match(/data-testid="concept-group-jump"/g)?.length).toBe(1);
     expect(html).toContain('aria-label="在文档库中打开目录"');
     expect(html.match(/data-testid="concept-card"/g)?.length).toBe(5);

@@ -1,9 +1,9 @@
 import { ObsidianFileActions, SidePanelSection } from "@/components/shell/SidePanel";
-import { ConceptStatusDot, DocumentStatusBadge } from "@/components/shell/StatusBadge";
+import { DocumentStatusBadge } from "@/components/shell/StatusBadge";
 import { getConceptPaletteVars } from "@/lib/concept-palette";
 import { formatLocatorLabel } from "@/lib/obsidian";
 import { normalizeTerm } from "@cheeses/shared";
-import { Button, Popconfirm, Tag, Typography, theme } from "antd";
+import { Button, Popconfirm, Tag, Tooltip, Typography, theme } from "antd";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useMemo } from "react";
 import type { DocumentConceptDrawerTarget } from "./DocumentConceptDrawerHost";
@@ -29,6 +29,9 @@ export interface DocumentMentionedConceptsPanelProps {
   onJumpLineIndex: (nextIndex: number) => void;
   onOpenFullConcept: (entry: DocumentMentionEntry) => void;
   onOpenInGraph: (conceptId: string) => void;
+  /** 「AI 发现」收进「本文概念」卡头右上（状态与触发动作同卡，对齐「编译状态 + 立即扫描」先例）。 */
+  onRunDiscovery: () => void;
+  isDiscovering: boolean;
 }
 
 export function DocumentMentionedConceptsPanel({
@@ -50,6 +53,8 @@ export function DocumentMentionedConceptsPanel({
   onJumpLineIndex,
   onOpenFullConcept,
   onOpenInGraph,
+  onRunDiscovery,
+  isDiscovering,
 }: DocumentMentionedConceptsPanelProps) {
   const { token } = theme.useToken();
 
@@ -218,41 +223,57 @@ export function DocumentMentionedConceptsPanel({
 
   return (
     <>
-      {/* Basic metadata pinned first: sync status + unified Obsidian jump + source tags */}
+      {/* Basic metadata pinned first: sync status + unified Obsidian jump（一卡一类，ADR-064） */}
       <SidePanelSection>
         <div className="flex items-center justify-between gap-2">
           <DocumentStatusBadge status={status} testId="doc-detail-status-badge" />
           <ObsidianFileActions libraryName={libraryName} relativePath={relativePath} />
         </div>
-        {sourceTags.length > 0 ? (
-          <div className="space-y-1.5 pt-1">
-            <div style={{ color: token.colorTextTertiary }}>原文标签（{sourceTags.length}）</div>
-            <div className="flex flex-wrap gap-1.5" data-testid="document-source-tags">
-              {sourceTags.map((tag) => (
-                <Tag key={tag} style={{ marginInlineEnd: 0 }}>
-                  #{tag}
-                </Tag>
-              ))}
-            </div>
-          </div>
-        ) : null}
       </SidePanelSection>
+
+      {/* 原文标签独立元素单独成节（用户裁决 2026-12-05，对齐 ADR-064 一卡一类） */}
+      {sourceTags.length > 0 ? (
+        <SidePanelSection title={`原文标签（${sourceTags.length}）`}>
+          <div className="flex flex-wrap gap-1.5" data-testid="document-source-tags">
+            {sourceTags.map((tag) => (
+              <Tag key={tag} style={{ marginInlineEnd: 0 }}>
+                #{tag}
+              </Tag>
+            ))}
+          </div>
+        </SidePanelSection>
+      ) : null}
 
       {/* Concepts section: grouped by status, sorted ascending by line number */}
       <SidePanelSection
         title={`本文概念（${enrichedMentions.length}）`}
         extra={
-          activeEntityKey ? (
-            <button
-              type="button"
-              onClick={onClearHighlight}
-              className="cursor-pointer border-0 bg-transparent p-0 hover:underline"
-              style={{ color: token.colorPrimary }}
-              data-testid="btn-clear-concept-highlight"
+          <div className="flex items-center gap-2">
+            <Tooltip
+              title="识别本文中的候选概念并进入待确认；需先在「知识域」授权本文所属知识域"
+              trigger={["hover", "focus"]}
             >
-              清除高亮
-            </button>
-          ) : null
+              <Button
+                size="small"
+                onClick={onRunDiscovery}
+                loading={isDiscovering}
+                data-testid="action-ai-discover"
+              >
+                AI 发现
+              </Button>
+            </Tooltip>
+            {activeEntityKey ? (
+              <button
+                type="button"
+                onClick={onClearHighlight}
+                className="cursor-pointer border-0 bg-transparent p-0 hover:underline"
+                style={{ color: token.colorPrimary }}
+                data-testid="btn-clear-concept-highlight"
+              >
+                清除高亮
+              </button>
+            ) : null}
+          </div>
         }
       >
         <div data-testid="document-mentioned-concepts" className="space-y-3">
@@ -271,33 +292,14 @@ export function DocumentMentionedConceptsPanel({
             <>
               {pendingMentions.length > 0 ? (
                 <div className="space-y-1.5" data-testid="mentioned-group-pending">
-                  <div className="flex items-center justify-between gap-2">
-                    {/* v1.2 状态灯收敛（ADR-068 ⑧）：分组头用纯色状态灯承载文案 */}
-                    <span className="inline-flex items-center gap-1.5">
-                      <ConceptStatusDot certification="pending" formatStatus="valid" />
-                      <span className="tabular-nums" style={{ color: token.colorTextTertiary }}>
-                        （{pendingMentions.length}）
-                      </span>
-                    </span>
-                    <span style={{ color: token.colorTextTertiary }}>按行号排序</span>
-                  </div>
+                  {/* 用户裁决（2026-12-05）：分组头计数与状态灯一并退役——总量由节标题
+                  「本文概念（N）」唯一承担，待确认行以「去确认 / 忽略」动作自明 */}
                   <div className="space-y-1.5">{pendingMentions.map(renderMentionRow)}</div>
                 </div>
               ) : null}
 
               {certifiedMentions.length > 0 ? (
                 <div className="space-y-1.5" data-testid="mentioned-group-certified">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5">
-                      <ConceptStatusDot certification="certified" formatStatus="valid" />
-                      <span className="tabular-nums" style={{ color: token.colorTextTertiary }}>
-                        （{certifiedMentions.length}）
-                      </span>
-                    </span>
-                    {pendingMentions.length === 0 ? (
-                      <span style={{ color: token.colorTextTertiary }}>按行号排序</span>
-                    ) : null}
-                  </div>
                   <div className="space-y-1.5">{certifiedMentions.map(renderMentionRow)}</div>
                 </div>
               ) : null}

@@ -369,6 +369,7 @@ export function ConceptsOverview({
       <ConceptGroupModal
         open={Boolean(openGroup)}
         group={openGroupData}
+        groupBy={groupBy}
         initialPage={openGroup?.page ?? 1}
         onClose={closeGroupModal}
         onOpenCard={openCard}

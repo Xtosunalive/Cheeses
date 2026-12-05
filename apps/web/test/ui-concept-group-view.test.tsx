@@ -187,8 +187,8 @@ describe("SPEC concept group view (v1.2 M12 / 契约 07 §三.8)", () => {
     const groupCard = (await screen.findAllByTestId("concept-group-card")).find(
       (node) => node.getAttribute("data-group-key") === "d-default",
     )!;
-    expect(within(groupCard).getByTestId("concept-group-count").textContent).toBe("5 个");
-    expect(within(groupCard).getByTestId("concept-group-count").textContent).toBe("5 个");
+    // 计数药丸一律裸数字（用户裁决 2026-12-05：不写「N 个」）
+    expect(within(groupCard).getByTestId("concept-group-count").textContent).toBe("5");
     // ≤3 张小卡：组内总量由计数药丸唯一承担，无「更多 N 个…」
     expect(within(groupCard).getAllByTestId("concept-card").length).toBe(3);
     expect(screen.queryByText(/更多/)).toBeNull();
@@ -222,15 +222,13 @@ describe("SPEC concept group view (v1.2 M12 / 契约 07 §三.8)", () => {
     );
     expect(within(mini).getByTestId("concept-card-pii-tag")).toBeTruthy();
 
-    // 鼠标扫过就地展开（grid-template-rows 0fr → 1fr，不用浮层）
+    // 鼠标扫过就地展开（grid-template-rows 0fr → 1fr，不用浮层）；默认行已含别名，
+    // 展开区给「简介 + 路径」（用户裁决 2026-12-05：不放要点 / 标签 / 跨篇与漂移提示）
+    expect(within(mini).getByText("别名甲")).toBeTruthy();
     fireEvent.mouseEnter(mini);
     expect(mini.getAttribute("aria-expanded")).toBe("true");
     expect(within(mini).getByTestId("concept-card-expansion").style.gridTemplateRows).toBe("1fr");
-    expect(within(mini).getByText("别名甲")).toBeTruthy();
-    // 跨 N 篇与来源有改动提示（概念丙的展开区）
-    fireEvent.mouseEnter(within(groupCard).getAllByTestId("concept-card")[2]!);
-    expect(within(groupCard).getByText(/跨 2 篇/)).toBeTruthy();
-    expect(within(groupCard).getByText(/来源有改动/)).toBeTruthy();
+    expect(within(mini).getByText(/简介/)).toBeTruthy();
     fireEvent.mouseLeave(mini);
     expect(mini.getAttribute("aria-expanded")).toBe("false");
 
@@ -262,9 +260,9 @@ describe("SPEC concept group view (v1.2 M12 / 契约 07 §三.8)", () => {
     await user.click(sunkCard);
 
     const modal = await screen.findByTestId("concept-group-modal");
-    expect(within(modal).getByText("· 2 个概念")).toBeTruthy();
-    // happy-dom 容器未测得尺寸 → 单页兜底展示全部，页脚显示「共 N 个」
-    expect(within(modal).getByText("共 2 个")).toBeTruthy();
+    expect(within(modal).getByText("· 2")).toBeTruthy();
+    // happy-dom 容器未测得尺寸 → 单页兜底展示全部，页脚显示「共 N」（裸数字）
+    expect(within(modal).getByText("共 2")).toBeTruthy();
     const modalCards = within(modal).getAllByTestId("concept-modal-card");
     expect(modalCards.length).toBe(2);
     expect(within(modal).queryByTestId("concept-group-jump")).toBeNull();
@@ -310,7 +308,7 @@ describe("SPEC concept group view (v1.2 M12 / 契约 07 §三.8)", () => {
     // 从概念详情返回：全新挂载应按内存自动重开弹窗（原组原页）
     renderOverview();
     const modal = await screen.findByTestId("concept-group-modal");
-    expect(within(modal).getByText("· 5 个概念")).toBeTruthy();
+    expect(within(modal).getByText("· 5")).toBeTruthy();
     expect(
       within(modal).getAllByTestId("concept-modal-card")[0]!.getAttribute("data-concept-name"),
     ).toBe("概念甲");
@@ -349,9 +347,9 @@ describe("SPEC concept group view (v1.2 M12 / 契约 07 §三.8)", () => {
   it("modal page size = cols × rows with rows clamped to 2–4 (pure helper contract)", () => {
     // 未测得尺寸（测试 / SSR）→ 单页兜底
     expect(computeModalPageSize(0, 0)).toBe(Number.POSITIVE_INFINITY);
-    // 1352×658：5 列 × 行 clamp(floor((658+12)/106)=6 → 4) = 20
+    // 1352×658：5 列 × 行 clamp(floor((658+12)/64)=10 → 4) = 20（收起态卡单位高度 64）
     expect(computeModalPageSize(1352, 658)).toBe(20);
-    // 窄窗 1 列，行至少 2
-    expect(computeModalPageSize(300, 200)).toBe(2);
+    // 窄窗 1 列，行 clamp(floor((200+12)/64)=3) = 3
+    expect(computeModalPageSize(300, 200)).toBe(3);
   });
 });

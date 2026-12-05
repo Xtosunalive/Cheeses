@@ -1,9 +1,9 @@
 import { Alert, Button, Tag, Tooltip, Typography, theme } from "antd";
 
 /**
- * 文档详情页头横幅与标题动作条（从 DocumentDetailView 拆出保持单组件 ≤400 行）：
- * 漂移核对横幅（已核对更新基线）、动作错误就地呈现（绝不弹窗）、返回原概念、
- * PII 系统只读标记与按需「AI 发现」入口（绝不随保存自动触发）。
+ * 文档详情页头横幅与标题条（从 DocumentDetailView 拆出保持单组件 ≤400 行）：
+ * 漂移核对横幅（已核对更新基线）、动作错误就地呈现（绝不弹窗）、返回原概念与
+ * PII 系统只读标记；「AI 发现」入口收进侧栏「本文概念」卡头（状态与触发动作同卡）。
  */
 export function DocumentDetailHeaderBar(props: {
   readonly docTitle: string;
@@ -16,8 +16,6 @@ export function DocumentDetailHeaderBar(props: {
   readonly onDismissActionError: () => void;
   readonly onAcknowledge: () => void;
   readonly isAcknowledging: boolean;
-  readonly onRunDiscovery: () => void;
-  readonly isDiscovering: boolean;
   readonly onOpenCertifiedConcept: (conceptId: string) => void;
 }) {
   const { token } = theme.useToken();
@@ -88,21 +86,6 @@ export function DocumentDetailHeaderBar(props: {
               </Tag>
             </Tooltip>
           ) : null}
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <Tooltip
-            title="识别本文中的候选概念并进入待确认；需先在「知识域」授权本文所属知识域"
-            trigger={["hover", "focus"]}
-          >
-            <Button
-              size="small"
-              onClick={props.onRunDiscovery}
-              loading={props.isDiscovering}
-              data-testid="action-ai-discover"
-            >
-              AI 发现
-            </Button>
-          </Tooltip>
         </div>
       </div>
     </>

@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@cheeses/shared": "workspace:*",
+    "@formkit/auto-animate": "^0.11.0",
     "@tanstack/react-query": "^5.67.2",
     "antd": "^6.7.2",
     "lucide-react": "^1.87.0",

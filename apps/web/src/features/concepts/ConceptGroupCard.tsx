@@ -1,6 +1,7 @@
 import { ConceptMiniCard } from "@/features/concepts/ConceptMiniCard";
 import { resolveConceptCardKey } from "@/features/concepts/concept-card-content";
 import type { ConceptCard, ConceptGroup, ConceptGroupBy, ConceptGroupJump } from "@cheeses/shared";
+import { useAutoAnimate } from "@formkit/auto-animate/react";
 import { Button, Tooltip, Typography, theme } from "antd";
 import { ArrowUpRight } from "lucide-react";
 import { type KeyboardEvent, type MouseEvent, useState } from "react";
@@ -34,6 +35,8 @@ export function ConceptGroupCard({
 }: ConceptGroupCardProps) {
   const { token } = theme.useToken();
   const [hovered, setHovered] = useState(false);
+  // 组内小卡展开变高时，同卡下方小卡与同列其它组卡由 auto-animate FLIP 平滑补位（用户裁决方案 ②）
+  const [animateCardsRef] = useAutoAnimate();
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget) return;
@@ -89,12 +92,12 @@ export function ConceptGroupCard({
             style={{ background: token.colorFillQuaternary, color: token.colorTextTertiary }}
             data-testid="concept-group-count"
           >
-            {group.count} 个
+            {group.count}
           </span>
         </span>
       </div>
 
-      <div className="space-y-1.5">
+      <div ref={animateCardsRef} className="space-y-1.5">
         {group.items.slice(0, 3).map((card) => (
           <ConceptMiniCard
             key={resolveConceptCardKey(card)}
