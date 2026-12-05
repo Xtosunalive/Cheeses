@@ -103,7 +103,7 @@ test.describe("cheeses v1.2 M6 浏览器级 E2E（剧本 9 / 剧本 14：按行�
       await navigateToView(page, "文档库");
 
       // 打开 notes/token-guide.md
-      await page.locator(`[data-testid="document-row"][data-doc-path="${tokenNoteRel}"]`).click();
+      await page.locator(`[data-testid="doc-tree-file"][data-doc-path="${tokenNoteRel}"]`).click();
       const preview = page.getByTestId("document-preview");
       await expect(preview).toBeVisible();
 

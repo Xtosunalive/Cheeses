@@ -394,7 +394,7 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
 
       // ① 私有主题域文档：点「AI 发现」→ 403 AI_CONSENT_REQUIRED → 就地弹单次确认框（非死胡同 403）
       await page
-        .locator('[data-testid="document-row"][data-doc-path="notes/private-only.md"]')
+        .locator('[data-testid="doc-tree-file"][data-doc-path="notes/private-only.md"]')
         .click();
       const discoverResponse403 = page.waitForResponse(
         (res) => res.url().includes("/api/ai/discovery/run") && res.request().method() === "POST",
@@ -418,7 +418,7 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
       // ② 双标文档（#架构 × #私密）：v1.3 域归属不再决定授权，同样范围外就地确认
       await navigateToView(page, "文档库");
       await page
-        .locator('[data-testid="document-row"][data-doc-path="notes/both-tags.md"]')
+        .locator('[data-testid="doc-tree-file"][data-doc-path="notes/both-tags.md"]')
         .click();
       const discoverResponse403b = page.waitForResponse(
         (res) => res.url().includes("/api/ai/discovery/run") && res.request().method() === "POST",
@@ -579,10 +579,10 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
       await scanLibraryViaApi(stack.apiBaseUrl);
       await navigateToView(page, "文档库");
       const piiRow = page.locator(
-        '[data-testid="document-row"][data-doc-path="notes/pii-tagged.md"]',
+        '[data-testid="doc-tree-file"][data-doc-path="notes/pii-tagged.md"]',
       );
       await expect(piiRow).toBeVisible();
-      await expect(piiRow.getByTestId("document-row-pii-tag")).toBeVisible();
+      await expect(piiRow.getByTestId("doc-tree-pii-tag")).toBeVisible();
 
       // 关闭隐私保护后重新扫描，已有 PII 标记必须保留
       await openSettingsPanel(page, "privacy");
@@ -594,7 +594,7 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
       ]);
       await scanLibraryViaApi(stack.apiBaseUrl);
       await navigateToView(page, "文档库");
-      await expect(piiRow.getByTestId("document-row-pii-tag")).toBeVisible();
+      await expect(piiRow.getByTestId("doc-tree-pii-tag")).toBeVisible();
     } finally {
       await stack.stop();
       await mock.stop();
@@ -664,7 +664,7 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
       // ⑤ 自动跳过模式：授权对抗笔记触发发现 → 零阻塞弹窗跳过、摘要标明命中、云端 0 出域
       await navigateToView(page, "文档库");
       await page
-        .locator('[data-testid="document-row"][data-doc-path="notes/authorized-pii.md"]')
+        .locator('[data-testid="doc-tree-file"][data-doc-path="notes/authorized-pii.md"]')
         .click();
       mock.clearRequests();
       const skipResponse = page.waitForResponse(

@@ -130,7 +130,7 @@ describe("SPEC document tree & bottom excluded dirs collapse (ADR-043 / ADR-044 
       },
     ];
     client.setQueryData(
-      queryKeys.documentsTree({ dir_path: null, drifted_only: false }),
+      queryKeys.documentsTree({ dir_path: null }),
       buildDocumentsTree({
         tree: staleTreeWithExcluded,
         items: [docItem("doc-1", "notes/kafka.md"), docItem("doc-old", "archive/old.md")],
@@ -168,7 +168,7 @@ describe("SPEC document tree & bottom excluded dirs collapse (ADR-043 / ADR-044 
     const user = userEvent.setup();
     const client = createInteractiveQueryClient();
     client.setQueryData(
-      queryKeys.documentsTree({ dir_path: null, drifted_only: false }),
+      queryKeys.documentsTree({ dir_path: null }),
       buildDocumentsTree({ tree: ACTIVE_TREE, items: [docItem("doc-1", "notes/kafka.md")] }),
     );
     client.setQueryData(queryKeys.settings, buildSettings({ ignorePaths: EXCLUDED_PATHS }));
@@ -218,9 +218,6 @@ describe("SPEC document tree & bottom excluded dirs collapse (ADR-043 / ADR-044 
           tree={ACTIVE_TREE}
           excludedPaths={[]}
           selectedDirPath={null}
-          driftedOnly={false}
-          driftedCount={1}
-          onToggleDriftedOnly={() => undefined}
           onSelectDocument={() => undefined}
           onSelectDir={() => undefined}
         />
@@ -268,7 +265,7 @@ describe("SPEC document tree & bottom excluded dirs collapse (ADR-043 / ADR-044 
     const user = userEvent.setup();
     const client = createInteractiveQueryClient();
     client.setQueryData(
-      queryKeys.documentsTree({ dir_path: null, drifted_only: false }),
+      queryKeys.documentsTree({ dir_path: null }),
       buildDocumentsTree({ tree: ACTIVE_TREE, items: [docItem("doc-1", "notes/kafka.md")] }),
     );
     client.setQueryData(queryKeys.settings, buildSettings({ ignorePaths: [] }));
@@ -292,11 +289,12 @@ describe("SPEC document tree & bottom excluded dirs collapse (ADR-043 / ADR-044 
     await user.click(await screen.findByTestId("doc-tree-expand-btn"));
     expect(await screen.findByTestId("cheeses-doc-tree")).not.toBeNull();
 
-    // 树选中目录 → 右侧标题唯一表达目录上下文（筛选条已按极简口径删除）
+    // 树选中目录 → 树行高亮选中态；总览收件箱保持全库口径（不做目录过滤，ADR-079）
     await user.click(await screen.findByTestId("doc-tree-dir"));
     await waitFor(() => {
-      expect(screen.getByText("目录：notes")).not.toBeNull();
+      expect(screen.getByTestId("doc-tree-dir").getAttribute("data-selected")).toBe("true");
     });
+    expect(screen.getByTestId("documents-inbox")).not.toBeNull();
 
     cleanup();
 
@@ -307,9 +305,6 @@ describe("SPEC document tree & bottom excluded dirs collapse (ADR-043 / ADR-044 
           excludedPaths={[]}
           selectedDocumentId="doc-1"
           selectedDirPath={null}
-          driftedOnly={false}
-          driftedCount={1}
-          onToggleDriftedOnly={() => undefined}
           onSelectDocument={() => undefined}
           onSelectDir={() => undefined}
         />

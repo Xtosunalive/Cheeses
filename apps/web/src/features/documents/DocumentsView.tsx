@@ -4,13 +4,14 @@ import { DocumentDetailView } from "@/features/documents/DocumentDetailView";
 import { toastDiscoveryResult } from "@/lib/ai-discovery";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
+import { rememberRecentDoc } from "@/lib/recent-docs";
 import { toast } from "@/lib/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Splitter, Tooltip, theme } from "antd";
 import { PanelLeftOpen } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DocumentTreeSidebar } from "./DocumentTreeSidebar";
-import { DocumentsOverviewTable } from "./DocumentsOverviewTable";
+import { DocumentsInboxOverview } from "./DocumentsInboxOverview";
 
 function normalizeDocPrefix(raw: string): string {
   return raw
@@ -52,10 +53,11 @@ export interface DocumentsViewProps {
 }
 
 /**
- * 文档库视图（ADR-043 / ADR-045 / 剧本 8 ②）：
+ * 文档库视图（ADR-043 / ADR-045 / 剧本 8 ② / ADR-079 收件箱总览）：
  * - 1:1 对齐 auto-ontology `BackPanelLayout + DataTree`：左侧文档目录默认 300px（Splitter
  *   支持 240–480px 拖拽调宽），支持一键收起为 32px 窄条释放阅读空间；
- * - 活跃文档树与右侧同构汇总表默认不含已排除目录（排除后立即从上方树移出）；
+ * - 未选中文档时主区 = 收件箱总览（指标条 + 待处理队列 + 最近阅读，替代原静态汇总表），
+ *   选中文档后进阅读详情；活跃树默认不含已排除目录（排除后立即从树上移出）；
  * - 人工排除目录统一收口在文档树底部默认收起的 AntD Collapse「已排除目录」折叠区。
  */
 export function DocumentsView({
@@ -75,9 +77,13 @@ export function DocumentsView({
 }: DocumentsViewProps) {
   const { token } = theme.useToken();
   const queryClient = useQueryClient();
-  const [driftedOnly, setDriftedOnly] = useState(false);
   const [selectedDirPath, setSelectedDirPath] = useState<string | null>(null);
   const [treeCollapsed, setTreeCollapsed] = useState(false);
+
+  // ADR-079「最近阅读」：会话内存记录最近打开的文档（收件箱快捷入口数据源）
+  useEffect(() => {
+    if (selectedDocumentId) rememberRecentDoc(selectedDocumentId);
+  }, [selectedDocumentId]);
 
   // 目录深链（#/documents?dir=<prefix>）：设为选中目录；祖先目录由目录树的
   // 既有上溯展开 effect 打开。无参数（undefined）时行为零变化。
@@ -92,12 +98,10 @@ export function DocumentsView({
   const treeQuery = useQuery({
     queryKey: queryKeys.documentsTree({
       dir_path: selectedDirPath,
-      drifted_only: driftedOnly,
     }),
     queryFn: () =>
       apiClient.getDocumentsTree({
         dir_path: selectedDirPath ?? undefined,
-        drifted_only: driftedOnly || undefined,
       }),
   });
 
@@ -173,14 +177,13 @@ export function DocumentsView({
   ) : treeQuery.isError && !treeQuery.data ? (
     <div className="p-6">
       <SemanticPageTitle title="文档库" />
-      {/* AC-R7-07 诚实四态：汇总表请求失败就近重试，绝不伪装空表 */}
+      {/* AC-R7-07 诚实四态：收件箱请求失败就近重试，绝不伪装空态 */}
       <QueryErrorState error={treeQuery.error} onRetry={() => void treeQuery.refetch()} />
     </div>
   ) : (
-    <DocumentsOverviewTable
+    <DocumentsInboxOverview
       items={visibleItems}
-      selectedDirPath={selectedDirPath}
-      driftedOnly={driftedOnly}
+      total={treeQuery.data?.total ?? 0}
       isLoading={treeQuery.isLoading}
       onSelectDocument={onSelectDocument}
     />
@@ -225,9 +228,6 @@ export function DocumentsView({
                 excludedPaths={excludedPaths}
                 selectedDocumentId={selectedDocumentId}
                 selectedDirPath={selectedDirPath}
-                driftedOnly={driftedOnly}
-                driftedCount={treeQuery.data?.drifted_count ?? 0}
-                onToggleDriftedOnly={setDriftedOnly}
                 onSelectDocument={onSelectDocument}
                 onSelectDir={handleSelectDir}
                 onDirExcluded={handleDirExcluded}

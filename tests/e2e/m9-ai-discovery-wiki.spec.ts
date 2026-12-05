@@ -219,7 +219,7 @@ test.describe("cheeses v1.0 M9 浏览器级 E2E（剧本 11 + 12：AI 发现全�
 
       // ① 文档详情「AI 发现」→ 200（幻觉/上下文外端点在服务端门内拦截，UI 只见成功摘要）
       await navigateToView(page, "文档库");
-      await page.locator('[data-testid="document-row"][data-doc-path="notes/jwt.md"]').click();
+      await page.locator('[data-testid="doc-tree-file"][data-doc-path="notes/jwt.md"]').click();
       const discoveryResponse = page.waitForResponse(
         (res) => res.url().includes("/api/ai/discovery/run") && res.request().method() === "POST",
       );

@@ -100,7 +100,7 @@ test.describe("cheeses 0.2 M5 浏览器级 E2E（剧本 8：实时同步胶囊 /
       await page.reload({ waitUntil: "networkidle" });
       await navigateToView(page, "文档库");
       await expect(
-        page.locator('[data-testid="document-row"][data-doc-path="notes/live-sync.md"]'),
+        page.locator('[data-testid="doc-tree-file"][data-doc-path="notes/live-sync.md"]'),
       ).toBeVisible();
 
       // ADR-054① + ADR-067：sync_logs 流水迁设置页且按通用语义拆「文件同步」卡，watcher 自动同步条目可见
@@ -153,23 +153,21 @@ test.describe("cheeses 0.2 M5 浏览器级 E2E（剧本 8：实时同步胶囊 /
       await page.mouse.move(720, 400);
 
       const rowOf = (docPath: string) =>
-        page.locator(`[data-testid="document-row"][data-doc-path="${docPath}"]`);
+        page.locator(`[data-testid="doc-tree-file"][data-doc-path="${docPath}"]`);
       await expect(rowOf("notes/tree-a.md")).toBeVisible();
       await expect(rowOf("notes/nested/tree-b.md")).toBeVisible();
       await expect(rowOf("archive/old-note.md")).toBeVisible();
 
-      // 树选目录 → 表仅显示该目录直接下层文档，标题唯一表达目录上下文（极简：筛选条已删，清除唯一走「全部文档」）
+      // 树选目录 → 树行高亮选中态；收件箱总览保持全库口径（不做目录过滤，ADR-079）
       await page.locator('[data-testid="doc-tree-dir"][data-dir-path="notes"]').click();
-      await expect(page.getByRole("heading", { name: "目录：notes" })).toBeVisible();
-      await expect(rowOf("notes/tree-a.md")).toBeVisible();
-      await expect(rowOf("notes/nested/tree-b.md")).toHaveCount(0);
-      await page.getByTestId("doc-tree-all").click();
-      await expect(page.getByRole("heading", { name: "活跃原始文档" })).toBeVisible();
-
-      // 活跃原始文档表格不显示冗余「目录」列（左侧已有 300px 文档树）
       await expect(
-        page.getByTestId("documents-table").locator("th", { hasText: "目录" }),
-      ).toHaveCount(0);
+        page.locator('[data-testid="doc-tree-dir"][data-dir-path="notes"]'),
+      ).toHaveAttribute("data-selected", "true");
+      await expect(page.getByTestId("documents-inbox")).toBeVisible();
+      await page.getByTestId("doc-tree-all").click();
+      await expect(
+        page.locator('[data-testid="doc-tree-dir"][data-dir-path="notes"]'),
+      ).toHaveAttribute("data-selected", "false");
 
       // 打开嵌套文件：顶栏面包屑仅显示所属目录层级，不重复显示文件名称
       await page
@@ -181,7 +179,6 @@ test.describe("cheeses 0.2 M5 浏览器级 E2E（剧本 8：实时同步胶囊 /
       await expect(breadcrumbs).toContainText("nested");
       await expect(breadcrumbs).not.toContainText("tree-b.md");
       await page.getByTestId("doc-tree-all").click();
-      await expect(page.getByRole("heading", { name: "活跃原始文档" })).toBeVisible();
 
       // 面板支持一键折叠为 32px 窄条并展开（ADR-045 BackPanelLayout）
       await page.getByTestId("doc-tree-collapse-btn").click();
@@ -274,9 +271,6 @@ test.describe("cheeses 0.2 M5 浏览器级 E2E（剧本 8：实时同步胶囊 /
       );
       await expect(treeFileNode).toBeVisible();
       await expect(treeFileNode.getByTestId("doc-tree-drifted-dot")).toBeVisible();
-      await expect(rowOf("notes/tree-a.md").getByTestId("document-row-status")).toContainText(
-        /改动|drifted|漂移/,
-      );
       const statusAfterCycle = await getSystemStatusViaApi(stack.apiBaseUrl, stack.vault);
       expect(statusAfterCycle.counts.concepts).toBe(statusBeforeCycle.counts.concepts);
       expect(statusAfterCycle.counts.pending_concepts).toBe(
@@ -310,7 +304,7 @@ test.describe("cheeses 0.2 M5 浏览器级 E2E（剧本 8：实时同步胶囊 /
       await navigateToView(page, "文档库");
       await page.mouse.move(720, 400);
       await expect(
-        page.locator('[data-testid="document-row"][data-doc-path="notes/rebuild-viz.md"]'),
+        page.locator('[data-testid="doc-tree-file"][data-doc-path="notes/rebuild-viz.md"]'),
       ).toBeVisible();
 
       // ADR-054①：重建搜索索引兜底迁至设置页统一流水卡（Popconfirm 语义随迁不改）
@@ -332,7 +326,7 @@ test.describe("cheeses 0.2 M5 浏览器级 E2E（剧本 8：实时同步胶囊 /
         () => document.body.querySelectorAll(".t-12, .t-14, .t-18").length,
       );
       expect(forbiddenClassCount).toBe(0);
-      await expect(page.locator("h4.ant-typography").first()).toBeVisible();
+      await expect(page.locator("h3.ant-typography").first()).toBeVisible();
 
       await toggleUntilDark(page);
       const isDark = await page.evaluate(() => document.documentElement.classList.contains("dark"));

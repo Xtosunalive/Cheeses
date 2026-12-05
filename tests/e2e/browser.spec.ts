@@ -483,17 +483,13 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
       await clickCapsuleCalibrate(page);
 
       await navigateToView(page, "文档库");
-      const driftedFilter = page
-        .getByLabel(/仅看有改动/)
-        .or(page.getByRole("checkbox", { name: /仅看有改动/ }))
-        .or(page.getByText(/仅看有改动/))
-        .first();
-      await expect(driftedFilter).toBeVisible();
-      await driftedFilter.click();
-
-      await expect(page.getByText(/原文有改动/).first()).toBeVisible();
-      await expect(page.getByText(/kafka/).first()).toBeVisible();
-      await page.getByText(/kafka/).first().click();
+      // ADR-079 收件箱总览：漂移文档进「待处理队列」，点行打开详情走「已核对，更新基线」
+      const kafkaInboxRow = page.locator(
+        '[data-testid="inbox-row"][data-doc-path="notes/kafka.md"]',
+      );
+      await expect(kafkaInboxRow).toBeVisible();
+      await expect(kafkaInboxRow).toContainText("原文有改动，待重新同步");
+      await kafkaInboxRow.click();
 
       const ackBtn = page.getByRole("button", { name: /已核对，更新基线/ });
       await expect(ackBtn).toBeVisible();

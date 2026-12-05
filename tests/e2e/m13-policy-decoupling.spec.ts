@@ -569,7 +569,7 @@ test.describe("cheeses v1.3 M13 浏览器级 E2E（剧本 15：治理分层与�
       // --- 剧本 15③：门 A 直通 × 门 B 独立拦截（正交） ---
       await page.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
       await navigateToView(page, "文档库");
-      await page.locator('[data-testid="document-row"][data-doc-path="面试/算法.md"]').click();
+      await page.locator('[data-testid="doc-tree-file"][data-doc-path="面试/算法.md"]').click();
       const directRun = page.waitForResponse(
         (res) => res.url().includes("/api/ai/discovery/run") && res.request().method() === "POST",
       );
@@ -663,7 +663,9 @@ test.describe("cheeses v1.3 M13 浏览器级 E2E（剧本 15：治理分层与�
 
       // --- 剧本 15④：文档页所属知识域节 + 原地挂载/移出 + 单次确认 + 黑名单 ---
       await navigateToView(page, "文档库");
-      await page.locator('[data-testid="document-row"][data-doc-path="notes/复盘架构.md"]').click();
+      await page
+        .locator('[data-testid="doc-tree-file"][data-doc-path="notes/复盘架构.md"]')
+        .click();
 
       // ④-1 节序断言：同步状态 → 所属知识域 → 原文标签 → 本文概念
       const statusBadge = page.getByTestId("doc-detail-status-badge");

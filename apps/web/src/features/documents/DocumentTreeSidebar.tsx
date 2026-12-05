@@ -91,9 +91,6 @@ export interface DocumentTreeSidebarProps {
   excludedPaths: IgnorePathEntry[];
   selectedDocumentId?: string;
   selectedDirPath: string | null;
-  driftedOnly: boolean;
-  driftedCount: number;
-  onToggleDriftedOnly: (next: boolean) => void;
   onSelectDocument: (documentId: string) => void;
   onSelectDir: (dirPath: string | null) => void;
   onDirExcluded?: (excludedPrefix: string) => void;
@@ -104,7 +101,8 @@ export interface DocumentTreeSidebarProps {
 
 /**
  * 文档库左侧目录树面板（ADR-045）：1:1 复刻 auto-ontology `BackPanelLayout + DataTree`。
- * - 顶栏清爽三元：全部文档 + 仅看有改动筛选 + 右上角面板折叠按钮；
+ * - 顶栏二元：「全部文档」归位 + 右上角面板折叠按钮（仅看有改动筛选随静态汇总表退役，
+ *   待处理统一走收件箱总览待处理队列，ADR-079）；
  * - 树体紧凑缩进（12px/层）、展开态 localStorage 记忆、目录原生 HTML5 拖拽至底部排除；
  * - 底部挂载默认收起的 AntD Collapse「已排除目录」折叠区。
  */
@@ -113,9 +111,6 @@ export function DocumentTreeSidebar({
   excludedPaths,
   selectedDocumentId,
   selectedDirPath,
-  driftedOnly,
-  driftedCount,
-  onToggleDriftedOnly,
   onSelectDocument,
   onSelectDir,
   onDirExcluded,
@@ -259,14 +254,6 @@ export function DocumentTreeSidebar({
         </Button>
 
         <div className="flex shrink-0 items-center gap-1">
-          <Checkbox
-            checked={driftedOnly}
-            onChange={(e) => onToggleDriftedOnly(e.target.checked)}
-            data-testid="filter-drifted-only"
-          >
-            <Typography.Text type="secondary">仅看有改动（{driftedCount}）</Typography.Text>
-          </Checkbox>
-
           {onCollapsePanel ? (
             <Tooltip title="收起文档目录">
               <Button
