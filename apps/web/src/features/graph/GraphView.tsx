@@ -161,7 +161,7 @@ export function GraphView({
     return (
       <div
         className="flex h-full items-center justify-center p-6"
-        style={{ background: token.colorBgLayout }}
+        style={{ background: token.colorBgContainer }}
         data-testid="graph-error-state"
       >
         <Card className="w-full max-w-[440px]">
@@ -180,7 +180,7 @@ export function GraphView({
     return (
       <div
         className="flex h-full items-center justify-center p-6"
-        style={{ background: token.colorBgLayout }}
+        style={{ background: token.colorBgContainer }}
         data-testid="graph-empty-state"
       >
         <Card className="w-full max-w-[440px] text-center">
@@ -210,7 +210,7 @@ export function GraphView({
   return (
     <div
       className="relative h-full w-full overflow-hidden"
-      style={{ background: token.colorBgLayout }}
+      style={{ background: token.colorBgContainer }}
       data-testid="graph-view"
     >
       <SemanticPageTitle title="图谱" />

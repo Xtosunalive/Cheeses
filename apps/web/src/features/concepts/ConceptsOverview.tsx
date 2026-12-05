@@ -268,7 +268,7 @@ export function ConceptsOverview({
   return (
     <div
       className="flex h-full min-h-0 flex-col"
-      style={{ background: token.colorBgLayout }}
+      style={{ background: token.colorBgContainer }}
       data-testid="concepts-overview"
     >
       <SemanticPageTitle title="概念库" />

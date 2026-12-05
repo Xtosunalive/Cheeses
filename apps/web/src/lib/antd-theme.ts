@@ -37,7 +37,7 @@ export const DOMAIN_COLOR_HEX: Record<DomainColor, string> = {
  *
  * WCAG AA 对比度校准（AC-R7-07 / 契约 07 §三.2，实测 WCAG 2.1 亮度比）：
  * - 亮色 colorTextTertiary #85878a（白底 3.60:1 / 灰底 3.36:1，不达标）→ #5c6166
- *   （白底 6.26:1 / 灰底 colorBgLayout #f6f7f9 5.84:1，≥4.5 达标）；
+ *   （白底 6.26:1 / 灰底 colorBgLayout #F7F8FA 约 5.8:1，≥4.5 达标）；
  * - 亮色 colorTextQuaternary #b3b4b7（2.07:1）保持，严格仅用于禁用态 / 占位符 / 纯装饰线；
  * - 暗色 colorTextTertiary #a1a1aa（暗底 6.86:1 / #111214 7.31:1）保持；
  * - 暗色 colorTextQuaternary #71717a（3.64:1，可读辅助文字不达标）→ #8e8e99
@@ -65,13 +65,15 @@ export function buildAppTheme(isDark: boolean): ThemeConfig {
       // （antd 默认算法把 colorTextDescription 派生自 Tertiary，会让 -secondary 过灰）
       colorTextHeading: isDark ? "#f4f4f5" : "#252a30",
       colorTextDescription: isDark ? "#d4d4d8" : "#4c5054",
-      // 灰底白框层级：页面灰底 + 卡片白框
-      colorBgLayout: isDark ? "#111214" : "#f6f7f9",
+      // v1.4 画布反转（ADR-074，替代 ADR-043 灰底白框层级）：主内容画布与卡面白 =
+      // colorBgContainer；侧栏与次级区域灰 = colorBgLayout（NavRail / 文档树 / 设置导航 /
+      // SidePanel 等透明面或显式引用承担）；主区显式底色一律引用 colorBgContainer。
+      colorBgLayout: isDark ? "#111214" : "#F7F8FA",
       colorBgContainer: isDark ? "#18191c" : "#ffffff",
-      // 全局分隔线灰度真身（ADR-062）：次级边框对齐 Radix gray-a6，antd 由其派生 colorSplit，
+      // 全局分隔线灰度真身（ADR-062，值经 ADR-074 修订）：antd 由其派生 colorSplit，
       // 卡片 / 表格 / 页签 / 下拉 / 弹窗 / 描述列表 / 目录树等内置分隔面一并跟随；
       // 输入框 / 选择框描边走 colorBorder，不随本 token 变。
-      colorBorderSecondary: isDark ? "rgba(255, 255, 255, 0.17)" : "rgba(0, 0, 0, 0.15)",
+      colorBorderSecondary: isDark ? "rgba(255, 255, 255, 0.17)" : "#EAECEF",
       // 暗色下同色相提亮主色与链接色，保证对比度（#3e63dd 在暗底仅约 3.4:1）
       colorPrimary: isDark ? "#6a84e8" : "#3e63dd",
       colorLink: isDark ? "#8aa4f8" : "#3e63dd",
@@ -93,8 +95,8 @@ export function buildAppTheme(isDark: boolean): ThemeConfig {
         headerHeight: 48,
         headerPadding: "0 12px",
         siderBg: "transparent",
-        // bodyBg 不覆写：Layout 根回落 antd 默认 = colorBgLayout（亮 #f6f7f9 / 暗
-        // #111214），保证灰底不透明、Splitter/留空区域不透黑（ADR-043 灰底白框层级）。
+        // bodyBg 不覆写：Layout 根回落 antd 默认 = colorBgLayout（亮 #F7F8FA / 暗
+        // #111214），侧栏与留空区域保持灰底不透明、Splitter 不透黑（ADR-074 画布反转）。
       },
       Typography: {
         titleMarginTop: 0,

@@ -117,7 +117,8 @@ export function SettingsLayout({
         className="flex h-full shrink-0 flex-col overflow-hidden"
         style={{
           width: collapsed ? 48 : 216,
-          background: token.colorBgContainer,
+          // ADR-074 画布反转：设置二级导航属侧栏次级区域，灰底承担
+          background: token.colorBgLayout,
           borderRight: `1px solid ${token.colorBorderSecondary}`,
           transition: "width 200ms ease-out",
         }}
@@ -158,7 +159,7 @@ export function SettingsLayout({
       <section
         aria-label="设置内容区"
         className="min-h-0 min-w-0 flex-1 overflow-y-auto px-6 py-4"
-        style={{ background: token.colorBgLayout }}
+        style={{ background: token.colorBgContainer }}
       >
         <div className="mx-auto max-w-[860px] space-y-4">
           {/* 可见路径唯一由顶栏面包屑承担（契约 07 §三.3）：此处仅保留读屏语义 h1 */}

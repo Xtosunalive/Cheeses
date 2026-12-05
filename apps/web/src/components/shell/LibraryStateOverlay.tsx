@@ -16,7 +16,7 @@ export function LoadErrorState({
   return (
     <div
       className="flex h-full items-center justify-center p-6"
-      style={{ background: token.colorBgLayout }}
+      style={{ background: token.colorBgContainer }}
       data-testid="load-error-state"
     >
       <div className="w-full max-w-[540px]">
@@ -66,7 +66,7 @@ export function EmptyLibraryState({
   return (
     <div
       className="flex h-full items-center justify-center p-6"
-      style={{ background: token.colorBgLayout }}
+      style={{ background: token.colorBgContainer }}
       data-testid="empty-library-state"
     >
       <Card className="w-full max-w-[480px] text-center">
