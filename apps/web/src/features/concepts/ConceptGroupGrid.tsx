@@ -1,5 +1,4 @@
 import { ConceptGroupCard } from "@/features/concepts/ConceptGroupCard";
-import { markPointerMove } from "@/features/concepts/pointer-tracker";
 import type { ConceptCard, ConceptGroup, ConceptGroupBy, ConceptGroupJump } from "@cheeses/shared";
 import { Pagination, theme } from "antd";
 
@@ -50,8 +49,7 @@ export function ConceptGroupGrid({
     <div>
       <div
         className="grid grid-cols-1 items-start gap-3"
-        style={cols > 1 ? { gridTemplateColumns: "1fr 1fr" } : undefined}
-        onMouseMove={(event) => markPointerMove(event.clientX, event.clientY)}
+        style={cols > 1 ? { gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)" } : undefined}
         data-testid="concept-group-grid"
         data-group-by={groupBy}
       >

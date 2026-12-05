@@ -67,7 +67,7 @@ export function ConceptGroupCard({
       onKeyDown={handleKeyDown}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      className="cursor-pointer rounded-[8px] p-3.5 transition-all duration-200 ease-out"
+      className="min-w-0 cursor-pointer rounded-[8px] p-3.5 transition-all duration-200 ease-out"
       style={{
         background: token.colorBgContainer,
         border: `1px solid ${token.colorBorderSecondary}`,

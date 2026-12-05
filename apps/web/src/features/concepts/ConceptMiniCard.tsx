@@ -85,7 +85,7 @@ export function ConceptMiniCard({
       }}
       onFocus={() => onHoverChange(true)}
       aria-expanded={expanded}
-      className={`cursor-pointer overflow-hidden rounded-[8px] transition-colors duration-150 ease-out ${
+      className={`min-w-0 cursor-pointer overflow-hidden rounded-[8px] transition-colors duration-150 ease-out ${
         isModal ? "px-3 py-2.5" : "px-2.5 py-1.5"
       }`}
       style={{

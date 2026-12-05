@@ -17,6 +17,7 @@ import { ConceptFilterCapsule } from "./ConceptFilterCapsule";
 import { ConceptGroupGrid } from "./ConceptGroupGrid";
 import { ConceptGroupModal } from "./ConceptGroupModal";
 import { SynonymClusterGroups } from "./SynonymClusterGroups";
+import { installPointerTracker } from "./pointer-tracker";
 import { readConceptViewMemory, writeConceptViewMemory } from "./view-memory";
 
 export interface ConceptsOverviewProps {
@@ -103,6 +104,10 @@ export function ConceptsOverview({
   const [openGroup, setOpenGroup] = useState<{ key: string; page: number } | null>(null);
   // 容器级受控悬停键：悬停变化让全部兄弟卡重渲染，motion layout 投影才能对被推动的卡平滑补位
   const [hoveredCardKey, setHoveredCardKey] = useState<string | null>(null);
+  // window 级指针坐标追踪（幂等）：真实移入判定的数据源
+  useEffect(() => {
+    installPointerTracker();
+  }, []);
   const restoreDoneRef = useRef(false);
 
   const [viewportRef, viewportSize] = useMeasuredSize();

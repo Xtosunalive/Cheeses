@@ -1,6 +1,5 @@
 import { ConceptMiniCard } from "@/features/concepts/ConceptMiniCard";
 import { resolveConceptCardKey } from "@/features/concepts/concept-card-content";
-import { markPointerMove } from "@/features/concepts/pointer-tracker";
 import type { ConceptCard, ConceptGroup, ConceptGroupBy } from "@cheeses/shared";
 import { Button, Empty, Modal, Typography, theme } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -170,12 +169,7 @@ export function ConceptGroupModal({
       {/* 外层：定高滚动 + 测量容器（页大小按其可用宽高算）；内层：高度自适应网格。
       补位动画由卡片自身的 motion layout="position" 位移投影承担（ADR-070 ⑦ 的
       auto-animate 触发模型不覆盖兄弟卡位移，用户第二次拍板换装，`ADR-072` 收口） */}
-      <div
-        ref={attachBodyRef}
-        className="h-full"
-        style={{ overflowY: "auto" }}
-        onMouseMove={(event) => markPointerMove(event.clientX, event.clientY)}
-      >
+      <div ref={attachBodyRef} className="h-full" style={{ overflowY: "auto" }}>
         <div
           style={{
             display: "grid",
