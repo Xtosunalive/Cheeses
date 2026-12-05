@@ -232,9 +232,13 @@
 :root {
   --graph-dot-color: rgba(0, 0, 0, 0.06);
   --graph-glass-bg: rgba(255, 255, 255, 0.72);
+  --graph-card-border: rgba(17, 24, 39, 0.06);
+  --graph-card-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.08);
 }
 
 .dark {
   --graph-dot-color: rgba(255, 255, 255, 0.08);
   --graph-glass-bg: rgba(24, 25, 28, 0.72);
+  --graph-card-border: rgba(255, 255, 255, 0.08);
+  --graph-card-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.4);
 }

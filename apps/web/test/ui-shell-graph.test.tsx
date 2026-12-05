@@ -149,9 +149,10 @@ describe("SPEC shell, graph and toast-era notification contracts", () => {
     expect(richHtml).not.toContain("压缩方式");
     expect(richHtml).toContain('data-testid="expansion-open-source-doc"');
     expect(richHtml).toContain("notes/kafka.md");
-    expect(richHtml).toContain("共 2 处");
+    // ADR-082：出处收单行元信息（等宽 L 行号 · N处），旧「共 N 处」与全卡禁「·」口径退役
+    expect(richHtml).toContain("L12 · 2处");
     expect(richHtml).toContain('data-testid="graph-focus-node"');
-    expect(richHtml).not.toContain("·");
+    expect(richHtml).not.toContain("共 2 处");
 
     // When already focused on center node, hide 聚焦 1 跳 button
     const focusedCardHtml = renderToStatic(

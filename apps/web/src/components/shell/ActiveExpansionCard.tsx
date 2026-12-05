@@ -1,8 +1,8 @@
 import { ObsidianFileActions } from "@/components/shell/SidePanel";
 import { formatLocatorLabel } from "@/lib/obsidian";
 import type { GraphEdge, GraphNode } from "@cheeses/shared";
-import { Button, Card, Tag, theme } from "antd";
-import { ArrowRight, X } from "lucide-react";
+import { Button, Tag, Tooltip, theme } from "antd";
+import { ArrowRight, Crosshair, FileText, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
 const DEFAULT_VISIBLE_PROPERTIES = 3;
@@ -30,6 +30,13 @@ export interface ActiveExpansionCardProps {
   onFocusNode: (conceptId: string) => void;
 }
 
+/**
+ * 图谱浮卡（ADR-082 轻量化重构）：零「概念详情 / 简介」废标题——首行即名称 + 标签 + 关闭；
+ * 正文紧随其后；出处收成单行轻量元信息（左侧路径、右侧等宽 `L 行号 · N处`）；
+ * 底部主次分明：唯一主按钮「打开概念页」+「聚焦 1 跳 / Obsidian」降级 32×32 图标钮
+ * （`ADR-063` 保留文字清单经本裁决同步移除）；材质 = 玻璃底 + 弥散投影 + 极细描边
+ * （theme.css 图谱表面常量）。
+ */
 export function ActiveExpansionCard({
   target,
   libraryName,
@@ -64,106 +71,103 @@ export function ActiveExpansionCard({
     ? propertyEntries
     : propertyEntries.slice(0, DEFAULT_VISIBLE_PROPERTIES);
 
-  const tileStyle: React.CSSProperties = {
-    background: token.colorFillQuaternary,
-    border: `1px solid ${token.colorBorderSecondary}`,
-    borderRadius: 6,
-  };
-
   return (
     <aside
-      className="flex max-h-[calc(100vh-112px)] w-[324px] max-w-[calc(100vw-32px)] flex-col rounded-[10px]"
-      style={{ boxShadow: token.boxShadowSecondary }}
+      className="flex max-h-[calc(100vh-112px)] w-[324px] max-w-[calc(100vw-32px)] flex-col rounded-[10px] p-4"
+      style={{
+        background: "var(--graph-glass-bg)",
+        backdropFilter: "blur(8px)",
+        border: "1px solid var(--graph-card-border)",
+        boxShadow: "var(--graph-card-shadow)",
+      }}
       data-testid="graph-expansion-card"
     >
-      <Card
-        size="small"
-        style={{
-          // v1.4 视觉基线（契约 07 §三.10）：浮层玻璃化，底色走 theme.css 图谱表面常量
-          background: "var(--graph-glass-bg)",
-          backdropFilter: "blur(8px)",
-        }}
-        title={
-          <div className="min-w-0 py-0.5">
-            <div style={{ color: token.colorTextTertiary }}>
-              {target.kind === "node" ? "概念详情" : "显式关系"}
-            </div>
-            <div className="truncate font-semibold" style={{ color: token.colorText }}>
-              {target.kind === "node" ? target.node.name : target.edge.relation_display_name}
-            </div>
-          </div>
-        }
-        extra={
-          <Button type="text" size="small" icon={<X />} onClick={onClose} aria-label="关闭信息卡" />
-        }
-        styles={{
-          body: {
-            padding: 14,
-            maxHeight: "calc(100vh - 180px)",
-            overflowY: "auto",
-          },
-        }}
+      <div
+        className="min-h-0 space-y-3.5 overflow-y-auto"
+        style={{ maxHeight: "calc(100vh - 180px)" }}
       >
         {target.kind === "node" ? (
-          <div className="space-y-3">
-            {target.node.aliases.length > 0 || target.node.tags.length > 0 ? (
-              <div className="space-y-1.5">
-                {target.node.aliases.length > 0 ? (
-                  <div style={{ color: token.colorTextTertiary }}>
-                    别名：{target.node.aliases.join("、")}
-                  </div>
-                ) : null}
-                {target.node.tags.length > 0 ? (
-                  <div className="flex flex-wrap gap-1.5">
-                    {target.node.tags.map((tag) => (
-                      <Tag key={tag} style={{ marginInlineEnd: 0 }}>
-                        {tag}
-                      </Tag>
-                    ))}
-                  </div>
-                ) : null}
+          <>
+            {/* 首行：名称 + 标签紧随 + 关闭（零废标题、零分割线） */}
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <h3
+                  className="m-0 truncate text-base font-semibold leading-snug"
+                  style={{ color: token.colorText }}
+                >
+                  {target.node.name}
+                </h3>
+                {target.node.tags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="shrink-0 rounded px-1.5 py-0.5 text-xs"
+                    style={{
+                      background: token.colorFillQuaternary,
+                      color: token.colorTextTertiary,
+                    }}
+                  >
+                    {tag}
+                  </span>
+                ))}
+              </div>
+              <Button
+                type="text"
+                size="small"
+                icon={<X aria-hidden="true" />}
+                onClick={onClose}
+                aria-label="关闭信息卡"
+                className="-mt-1! -mr-1! shrink-0"
+              />
+            </div>
+
+            {target.node.aliases.length > 0 ? (
+              <div className="text-xs" style={{ color: token.colorTextTertiary }}>
+                别名：{target.node.aliases.join("、")}
               </div>
             ) : null}
 
-            <div className="space-y-1">
-              <div style={{ color: token.colorTextTertiary }}>简介</div>
-              <p
-                className="m-0"
-                style={{ color: token.colorText }}
-                data-testid="expansion-node-summary"
-              >
-                {target.node.summary}
-              </p>
-            </div>
+            {/* 标题下方正文天然是简介，不再冠「简介」标签 */}
+            <p
+              className="m-0 leading-relaxed"
+              style={{ color: token.colorTextSecondary }}
+              data-testid="expansion-node-summary"
+            >
+              {target.node.summary}
+            </p>
 
-            <div className="space-y-1.5">
-              <div style={{ color: token.colorTextTertiary }}>核心要点</div>
-              <ul className="m-0 list-none space-y-1.5 pl-0" data-testid="expansion-node-keypoints">
-                {target.node.key_points.slice(0, 3).map((point, index) => (
-                  <li
-                    key={`${target.node.id}-kp-${index}`}
-                    className="flex items-start gap-2"
-                    style={{ color: token.colorTextSecondary }}
-                  >
-                    <span
-                      className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full"
-                      style={{ background: token.colorPrimary }}
-                    />
-                    <span>{point}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
+            {target.node.key_points.length > 0 ? (
+              <div className="space-y-1.5">
+                <div className="text-xs font-medium" style={{ color: token.colorTextTertiary }}>
+                  核心要点
+                </div>
+                <ul
+                  className="m-0 list-none space-y-1.5 pl-0"
+                  data-testid="expansion-node-keypoints"
+                >
+                  {target.node.key_points.slice(0, 3).map((point, index) => (
+                    <li
+                      key={`${target.node.id}-kp-${index}`}
+                      className="flex items-start gap-2"
+                      style={{ color: token.colorText }}
+                    >
+                      {/* ADR-082：4px 浅灰点替代亮蓝点，视线停在文字本身 */}
+                      <span
+                        aria-hidden="true"
+                        className="mt-[7px] h-1 w-1 shrink-0 rounded-full"
+                        style={{ background: token.colorTextQuaternary }}
+                      />
+                      <span className="min-w-0 break-words">{point}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
 
             {propertyEntries.length > 0 ? (
-              <div
-                className="space-y-1.5 pt-2"
-                style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}
-                data-testid="expansion-node-properties"
-              >
+              <div className="space-y-1.5" data-testid="expansion-node-properties">
                 <div className="flex items-center justify-between gap-2">
                   <span
-                    className="font-medium tabular-nums"
+                    className="text-xs font-medium tabular-nums"
                     style={{ color: token.colorTextTertiary }}
                   >
                     属性（{propertyEntries.length}）
@@ -183,15 +187,11 @@ export function ActiveExpansionCard({
                     </Button>
                   ) : null}
                 </div>
-                <dl
-                  id="expansion-node-properties-list"
-                  className="m-0"
-                  style={{ ...tileStyle, overflow: "hidden" }}
-                >
+                <dl id="expansion-node-properties-list" className="m-0">
                   {visiblePropertyEntries.map(([key, value], index) => (
                     <div
                       key={key}
-                      className="flex items-baseline justify-between gap-3 px-2.5 py-1.5"
+                      className="flex items-baseline justify-between gap-3 py-1.5"
                       style={
                         index > 0
                           ? { borderTop: `1px solid ${token.colorBorderSecondary}` }
@@ -214,10 +214,10 @@ export function ActiveExpansionCard({
               </div>
             ) : null}
 
+            {/* 出处单行元信息：左路径可点、右等宽行号 · 处数（零三明治横线） */}
             {target.node.first_evidence ? (
               <div
-                className="pt-2"
-                style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}
+                className="flex items-center justify-between gap-2 text-xs"
                 data-testid="expansion-node-evidence"
               >
                 {target.node.first_evidence.source_exists && onOpenDocument ? (
@@ -233,36 +233,41 @@ export function ActiveExpansionCard({
                         name: target.node.name,
                       });
                     }}
-                    className="flex w-full cursor-pointer items-center border-0 bg-transparent p-0 text-left hover:underline"
-                    style={{ color: token.colorTextSecondary }}
+                    className="flex min-w-0 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left hover:underline"
+                    style={{ color: token.colorTextTertiary }}
                     data-testid="expansion-open-source-doc"
                   >
-                    <span className="truncate">
-                      出处：{target.node.first_evidence.relative_path}{" "}
-                      {formatLocatorLabel(target.node.first_evidence.locator)}
-                      {target.node.evidence_count > 1
-                        ? `（共 ${target.node.evidence_count} 处）`
-                        : ""}
+                    <FileText aria-hidden="true" className="shrink-0 opacity-70" />
+                    <span className="truncate font-mono">
+                      {target.node.first_evidence.relative_path}
                     </span>
                   </button>
                 ) : (
-                  <div className="flex items-center" style={{ color: token.colorTextTertiary }}>
-                    <span className="truncate">
-                      出处：{target.node.first_evidence.relative_path}
+                  <span
+                    className="flex min-w-0 items-center gap-1.5"
+                    style={{ color: token.colorTextTertiary }}
+                  >
+                    <FileText aria-hidden="true" className="shrink-0 opacity-70" />
+                    <span className="truncate font-mono">
+                      {target.node.first_evidence.relative_path}
                       {!target.node.first_evidence.source_exists ? "（原文件已移除）" : ""}
                     </span>
-                  </div>
+                  </span>
                 )}
+                <span
+                  className="shrink-0 font-mono tabular-nums"
+                  style={{ color: token.colorTextTertiary }}
+                >
+                  {formatLocatorLabel(target.node.first_evidence.locator)} ·{" "}
+                  {target.node.evidence_count}处
+                </span>
               </div>
             ) : null}
 
-            <div
-              className="flex items-center gap-2 pt-2"
-              style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}
-            >
+            {/* 底部主次分明：唯一主按钮 + 右侧 32×32 图标钮（ADR-063 清单经 ADR-082 同步移除） */}
+            <div className="flex items-center gap-2">
               <Button
                 type="primary"
-                size="small"
                 className="flex-1"
                 onClick={() => onOpenConcept(target.node.id)}
                 data-testid="graph-open-concept"
@@ -270,27 +275,33 @@ export function ActiveExpansionCard({
                 打开概念页
               </Button>
               {!isFocusedCenter ? (
-                <Button
-                  size="small"
-                  onClick={() => onFocusNode(target.node.id)}
-                  data-testid="graph-focus-node"
-                >
-                  聚焦 1 跳
-                </Button>
+                <Tooltip title="聚焦 1 跳关联节点" trigger={["hover", "focus"]}>
+                  <Button
+                    type="text"
+                    aria-label="聚焦 1 跳"
+                    icon={<Crosshair aria-hidden="true" />}
+                    onClick={() => onFocusNode(target.node.id)}
+                    className="h-8! w-8! p-0!"
+                    style={{ background: token.colorFillQuaternary }}
+                    data-testid="graph-focus-node"
+                  />
+                </Tooltip>
               ) : null}
               {target.node.note_path ? (
                 <ObsidianFileActions
                   libraryName={libraryName}
                   relativePath={target.node.note_path}
                   showCopyPath={false}
+                  iconOnly={true}
                   tooltipPlacement="left"
                 />
               ) : null}
             </div>
-          </div>
+          </>
         ) : (
           <div className="space-y-3">
-            <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-2" style={tileStyle}>
+            {/* 关系行：起点 → 类型 → 终点（零「显式关系」废标题、零瓦片底） */}
+            <div className="flex flex-wrap items-center gap-1.5">
               <span className="font-medium" style={{ color: token.colorText }}>
                 {target.sourceName}
               </span>
@@ -313,20 +324,19 @@ export function ActiveExpansionCard({
             </div>
 
             <div className="space-y-1">
-              <div style={{ color: token.colorTextTertiary }}>成立依据</div>
+              <div className="text-xs font-medium" style={{ color: token.colorTextTertiary }}>
+                成立依据
+              </div>
               <p
-                className="m-0"
-                style={{ color: token.colorText }}
+                className="m-0 leading-relaxed"
+                style={{ color: token.colorTextSecondary }}
                 data-testid="expansion-edge-rationale"
               >
                 {target.edge.rationale}
               </p>
             </div>
 
-            <div
-              className="flex items-center gap-2 pt-2"
-              style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}
-            >
+            <div className="flex items-center gap-2">
               <Button
                 size="small"
                 className="flex-1"
@@ -346,7 +356,7 @@ export function ActiveExpansionCard({
             </div>
           </div>
         )}
-      </Card>
+      </div>
     </aside>
   );
 }

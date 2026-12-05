@@ -85,13 +85,17 @@ export function ObsidianFileActions({
   relativePath,
   showCopyPath = true,
   tooltipPlacement,
+  iconOnly = false,
 }: {
   libraryName: string;
   relativePath: string;
   showCopyPath?: boolean;
   /** 浮层内使用时向左弹出，避免遮挡卡片正文；默认保持 antd top。 */
   tooltipPlacement?: "top" | "left";
+  /** 图谱浮卡等紧凑面使用：仅渲染 32×32 图标钮，文案由 Tooltip / aria-label 承载（ADR-082）。 */
+  iconOnly?: boolean;
 }) {
+  const { token } = theme.useToken();
   const [copied, setCopied] = useState(false);
   const obsidianUrl = buildObsidianOpenUrl(libraryName, relativePath);
 
@@ -103,22 +107,34 @@ export function ObsidianFileActions({
     }
   };
 
+  const openButton = (
+    <Tooltip title={`在 Obsidian 打开：${relativePath}`} placement={tooltipPlacement}>
+      <Button
+        size={iconOnly ? "middle" : "small"}
+        href={obsidianUrl}
+        icon={
+          <span aria-hidden="true" className="inline-flex items-center">
+            <ExternalLink />
+          </span>
+        }
+        aria-label={iconOnly ? `在 Obsidian 打开：${relativePath}` : undefined}
+        className={iconOnly ? "h-8! w-8! p-0!" : undefined}
+        style={iconOnly ? { background: token.colorFillQuaternary } : undefined}
+        data-testid="btn-open-obsidian"
+      >
+        {iconOnly ? null : "Obsidian"}
+      </Button>
+    </Tooltip>
+  );
+
+  if (iconOnly) {
+    // 紧凑面：仅外链图标钮（复制路径不进入浮卡，保持底部透气）
+    return openButton;
+  }
+
   return (
     <div className="inline-flex shrink-0 items-center gap-1" data-testid="obsidian-file-actions">
-      <Tooltip title={`在 Obsidian 打开：${relativePath}`} placement={tooltipPlacement}>
-        <Button
-          size="small"
-          href={obsidianUrl}
-          icon={
-            <span aria-hidden="true" className="inline-flex items-center">
-              <ExternalLink />
-            </span>
-          }
-          data-testid="btn-open-obsidian"
-        >
-          Obsidian
-        </Button>
-      </Tooltip>
+      {openButton}
       {showCopyPath ? (
         <Tooltip
           title={copied ? "已复制路径" : `复制路径：${relativePath}`}
