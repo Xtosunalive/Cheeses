@@ -11,6 +11,7 @@ import {
   AuditLogsQuerySchema,
   CheesesError,
   ConceptFrontmatterSchema,
+  ConceptGroupSchema,
   ConceptWakeupResponseSchema,
   CreateDomainRequestSchema,
   CreatePiiItemRequestSchema,
@@ -28,6 +29,7 @@ import {
   IgnorePathEntrySchema,
   IgnorePathsResponseSchema,
   LOCAL_OWNER_AUTH_CONTEXT,
+  ListConceptsQuerySchema,
   ListConceptsResponseSchema,
   LocalSecurityFileSchema,
   MCP_TOOL_NAMES,
@@ -293,6 +295,7 @@ describe("packages/shared contracts", () => {
   it("carries optional known_property_keys on ListConceptsResponseSchema for AutoComplete", () => {
     const base = {
       items: [],
+      groups: [],
       counts: { all: 0, pending: 0, certified: 0, invalid: 0 },
       tags: [],
     };
@@ -304,6 +307,60 @@ describe("packages/shared contracts", () => {
     expect(withKeys.known_property_keys).toEqual(["协议", "传递位置"]);
     expect(
       ListConceptsResponseSchema.safeParse({ ...base, known_property_keys: [42] }).success,
+    ).toBe(false);
+  });
+
+  // --- M12（ADR-068 ②⑩）契约：groups 必有（3 分组视角，flat 退役）+ 组可选 jump 判别联合 ---
+
+  it("requires groups on ListConceptsResponseSchema and rejects retired group_by=flat (M12)", () => {
+    const base = {
+      items: [],
+      counts: { all: 0, pending: 0, certified: 0, invalid: 0 },
+      tags: [],
+    };
+    // groups 必有：缺省即拒。
+    expect(ListConceptsResponseSchema.safeParse(base).success).toBe(false);
+    expect(ListConceptsResponseSchema.safeParse({ ...base, groups: [] }).success).toBe(true);
+    // flat 退役：查询枚举只收 3 分组视角，缺省回落 domain。
+    expect(ListConceptsQuerySchema.safeParse({}).success).toBe(true);
+    expect(ListConceptsQuerySchema.parse({}).group_by).toBe("domain");
+    expect(ListConceptsQuerySchema.safeParse({ group_by: "flat" }).success).toBe(false);
+    expect(ListConceptsQuerySchema.safeParse({ group_by: "dir" }).success).toBe(true);
+  });
+
+  it("parses optional ConceptGroupJump discriminated union on ConceptGroupSchema (M12)", () => {
+    const groupBase = { key: "g", label: "组", count: 1, items: [] };
+    // 无 jump：特殊组（未归域 / 独立概念）与解析失败场景的字段缺省形态。
+    expect(ConceptGroupSchema.safeParse(groupBase).success).toBe(true);
+    // 三类合法 jump。
+    expect(
+      ConceptGroupSchema.safeParse({
+        ...groupBase,
+        jump: { kind: "domain", domain_id: "d-1" },
+      }).success,
+    ).toBe(true);
+    expect(
+      ConceptGroupSchema.safeParse({ ...groupBase, jump: { kind: "dir", dir_prefix: "" } }).success,
+    ).toBe(true);
+    expect(
+      ConceptGroupSchema.safeParse({
+        ...groupBase,
+        jump: { kind: "file", doc_id: "doc-1" },
+      }).success,
+    ).toBe(true);
+    // 非法 kind / 多余字段 / 空 domain_id 一律拒。
+    expect(ConceptGroupSchema.safeParse({ ...groupBase, jump: { kind: "flat" } }).success).toBe(
+      false,
+    );
+    expect(
+      ConceptGroupSchema.safeParse({
+        ...groupBase,
+        jump: { kind: "domain", domain_id: "d-1", extra: 1 },
+      }).success,
+    ).toBe(false);
+    expect(
+      ConceptGroupSchema.safeParse({ ...groupBase, jump: { kind: "domain", domain_id: "" } })
+        .success,
     ).toBe(false);
   });
 

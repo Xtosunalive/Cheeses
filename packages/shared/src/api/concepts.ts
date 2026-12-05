@@ -134,14 +134,26 @@ export type ConceptWriteResponse = z.infer<typeof ConceptWriteResponseSchema>;
 export const ConceptStatusFilterSchema = z.enum(["all", "pending", "certified", "invalid"]);
 export type ConceptStatusFilter = z.infer<typeof ConceptStatusFilterSchema>;
 
-const ConceptGroupBySchema = z.enum(["flat", "domain", "dir", "file"]);
+const ConceptGroupBySchema = z.enum(["domain", "dir", "file"]);
 export type ConceptGroupBy = z.infer<typeof ConceptGroupBySchema>;
+
+/**
+ * M12（契约 06 §5.5 / ADR-068 ⑩）：组卡头路由直达目标，由服务端投影一次性解析，
+ * 前端零查表零猜测。特殊组（待确认候选（未归域）/ 独立概念（无来源文档））与
+ * 解析失败（文档已删 / 改名）不产 `jump`（字段缺省）。
+ */
+export const ConceptGroupJumpSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("domain"), domain_id: z.string().min(1) }),
+  z.strictObject({ kind: z.literal("dir"), dir_prefix: z.string() }),
+  z.strictObject({ kind: z.literal("file"), doc_id: z.string().min(1) }),
+]);
+export type ConceptGroupJump = z.infer<typeof ConceptGroupJumpSchema>;
 
 export const ListConceptsQuerySchema = z.strictObject({
   status: ConceptStatusFilterSchema.optional().default("all"),
   tag: z.string().optional(),
   domain_id: z.string().optional(),
-  group_by: ConceptGroupBySchema.optional().default("flat"),
+  group_by: ConceptGroupBySchema.optional().default("domain"),
   q: z.string().optional(),
 });
 export type ListConceptsQuery = z.infer<typeof ListConceptsQuerySchema>;
@@ -163,6 +175,8 @@ export const ConceptCardSchema = z.strictObject({
   relations_count: z.number().int().min(0),
   evidence_count: z.number().int().min(0),
   evidence_doc_count: z.number().int().min(0).optional(),
+  // M12（契约 06 §5.5）：去重后的来源证据路径（活路径优先），供小卡就地展开的路径行。
+  evidence_paths: z.array(z.string()).optional(),
   first_evidence_excerpt: z.string().optional(),
   first_evidence_path: z.string().optional(),
   has_drifted_source: z.boolean().optional(),
@@ -170,17 +184,19 @@ export const ConceptCardSchema = z.strictObject({
 });
 export type ConceptCard = z.infer<typeof ConceptCardSchema>;
 
-const ConceptGroupSchema = z.strictObject({
+export const ConceptGroupSchema = z.strictObject({
   key: z.string(),
   label: z.string(),
   count: z.number().int().min(0),
   items: z.array(ConceptCardSchema),
+  jump: ConceptGroupJumpSchema.optional(),
 });
 export type ConceptGroup = z.infer<typeof ConceptGroupSchema>;
 
 export const ListConceptsResponseSchema = z.strictObject({
   items: z.array(ConceptCardSchema),
-  groups: z.array(ConceptGroupSchema).optional(),
+  // M12（ADR-068 ②）：groups 必有（弃平铺收 3 分组视角，默认 domain）。
+  groups: z.array(ConceptGroupSchema),
   counts: z.strictObject({
     all: z.number().int().min(0),
     pending: z.number().int().min(0),
