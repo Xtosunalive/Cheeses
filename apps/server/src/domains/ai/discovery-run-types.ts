@@ -112,11 +112,15 @@ export function planDocumentChunks(
  * - document / directory（前台单篇/目录）：`ai.interactive` 通道——白名单或本机回环直通；
  *   范围外非黑名单在未带 `one_time_consent` 时抛 `403 AI_CONSENT_REQUIRED`（0 出网），
  *   带 `true` 放行当次并回传已确认文档清单（供审计落账）；黑名单硬拦截 403；
- * - incremental_authorized（后台增量）：`ai.batch_compile` 通道——仅 `ai_batch_allowed=1`
- *   文档参与，范围外静默剔除（后台任务绝不弹确认，不存在混入拦截面）。
+ * - incremental_authorized（后台增量）：`ai.batch_compile` 通道——经 `core/policy`
+ *   按当前模型出网口径（`cloud_api` 严守白名单 / `local_loopback` 免云端白名单仅守黑名单）
+ *   裁决 allow 才参与，范围外静默剔除（后台任务绝不弹确认，不存在混入拦截面）。
  */
 export function resolveAuthorizedScopeDocuments(
-  store: Pick<ReadModelStore, "getOntology" | "getDocumentById" | "listDocuments">,
+  store: Pick<
+    ReadModelStore,
+    "getOntology" | "getAccessPolicyState" | "getDocumentById" | "listDocuments"
+  >,
   input: DiscoveryRunRequest,
   options: { readonly egress: PolicyEgress },
 ): { readonly documents: RuntimeDocument[]; readonly consentedDocIds: readonly string[] } {
@@ -152,19 +156,30 @@ export function resolveAuthorizedScopeDocuments(
     }
   }
 
+  const { access_policy: accessPolicy } = store.getAccessPolicyState();
+  const facts = { access_policy: accessPolicy, ignore_path_prefixes: ignorePrefixes };
+
   if (input.scope === "incremental_authorized") {
-    // 后台语义编译通道：仅白名单直通（ai_batch_allowed 唯一投影自 core/policy），零确认零弹窗
+    // 后台语义编译通道：统一走 core/policy 的 ai.batch_compile（云端严守白名单，本机回环免白名单仅守黑名单），零确认零弹窗
     return {
-      documents: documents.filter((doc) => doc.ai_batch_allowed === 1),
+      documents: documents.filter(
+        (doc) =>
+          evaluatePolicy(
+            { kind: "local_owner" },
+            "ai.batch_compile",
+            {
+              kind: "document",
+              document_id: doc.document.id,
+              relative_path: doc.document.relative_path,
+            },
+            options.egress,
+            facts,
+          ).decision === "allow",
+      ),
       consentedDocIds: [],
     };
   }
 
-  const accessPolicy = store.getOntology().access_policy ?? {
-    ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },
-    mcp_exposure: { allowed_domain_ids: [] },
-  };
-  const facts = { access_policy: accessPolicy, ignore_path_prefixes: ignorePrefixes };
   const admitted: RuntimeDocument[] = [];
   const consentedDocIds: string[] = [];
   for (const doc of documents) {

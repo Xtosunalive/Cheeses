@@ -131,4 +131,47 @@ describe("AiService.getStatus（M8 诚实态）", () => {
       store.close();
     }
   });
+
+  it("本机回环发现模型下 authorized_docs_count 与 pending_delta_docs_count 免云端白名单、仍守黑名单", async () => {
+    const vault = createTempVault("cheeses-ai-loopback-status-");
+    const store = new SqliteFtsReadModelStore(vault.realDir);
+    const security = new LocalSecurityManager(vault.realDir);
+    const ai = new AiService(store, security);
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const env = makeSlotEnv({
+      CHEESES_AI_DISCOVERY_BASE_URL: "http://127.0.0.1:11434/v1",
+      CHEESES_AI_DISCOVERY_MODEL: "local-qwen",
+    });
+    try {
+      fs.mkdirSync(path.join(vault.realDir, "notes"), { recursive: true });
+      fs.mkdirSync(path.join(vault.realDir, "blocked"), { recursive: true });
+      fs.writeFileSync(path.join(vault.realDir, "notes/free.md"), "# 自由笔记\n\n内容。\n", "utf8");
+      fs.writeFileSync(
+        path.join(vault.realDir, "blocked/secret.md"),
+        "# 黑名单\n\n禁扫。\n",
+        "utf8",
+      );
+      const { createApp } = await import("../../../src/app.js");
+      const { services } = createApp({
+        libraryRealDir: vault.realDir,
+        watcherEnabled: false,
+        store,
+      });
+      await services.system.initializeOnBoot();
+      await services.ontology.addIgnorePath({ source_root: "default", path_prefix: "blocked" });
+
+      // 云端白名单全空：未配模型前按云端口径为 0
+      expect(ai.getStatus().authorized_docs_count).toBe(0);
+      expect(ai.getStatus().pending_delta_docs_count).toBe(0);
+
+      // 配置本机回环模型后：与 incremental_authorized 口径对齐，仅计入非黑名单文档
+      applyEnv(env);
+      expect(ai.getStatus().authorized_docs_count).toBe(1);
+      expect(ai.getStatus().pending_delta_docs_count).toBe(1);
+    } finally {
+      clearEnv(env);
+      store.close();
+    }
+  });
 });

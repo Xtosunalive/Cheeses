@@ -462,4 +462,64 @@ describe("WikiDrafter + applyWikiDraft（双指纹 CAS）", () => {
     expect(draft.draft_markdown).toContain(phone1);
     expect(draft.draft_markdown).toContain(phone2);
   });
+
+  it("v1.3 回归：根目录单篇白名单（allowed_doc_ids）对概念综述起草生效，免弹 AI_CONSENT_REQUIRED", async () => {
+    const vaultDir = createTempVault();
+    fs.writeFileSync(
+      path.join(vaultDir, "root-note.md"),
+      "# 根目录笔记\n\n单篇白名单正文。\n",
+      "utf8",
+    );
+    const { services } = createApp({ libraryRealDir: vaultDir, watcherEnabled: false });
+    await services.documents.scanLibrary();
+    const rootDoc = services.store.getDocumentByRelPath("root-note.md")!;
+
+    const created = await services.ontology.createConcept({
+      name: "根目录概念",
+      aliases: [],
+      tags: [],
+      properties: {},
+      summary: "来自根目录单篇文档的概念。",
+      key_points: ["核心要点一"],
+      evidence: [
+        {
+          document_id: rootDoc.document.id,
+          relative_path: rootDoc.document.relative_path,
+          content_hash: rootDoc.document.content_hash,
+          locator: "L3",
+          excerpt: "单篇白名单正文。",
+        },
+      ],
+    });
+
+    setEnv("CHEESES_AI_WIKI_BASE_URL", "https://cloud.example.com/v1");
+    setEnv("CHEESES_AI_WIKI_MODEL", "mock-wiki");
+    setEnv("CHEESES_AI_WIKI_API_KEY_VAR", "CHEESES_TEST_WIKI_KEY");
+    setEnv("CHEESES_TEST_WIKI_KEY", "k");
+
+    const drafter = buildDrafter(services, async () => ({
+      content: JSON.stringify({ draft_markdown: "已按根目录单篇白名单直通生成综述。" }),
+      provider: "cloud.example.com",
+      request_model: "mock-wiki",
+      response_model: "mock-wiki",
+      input_tokens: 10,
+      output_tokens: 10,
+      finish_reason: "stop",
+      latency_ms: 1,
+    }));
+
+    // 未加白名单前：必须 403 AI_CONSENT_REQUIRED
+    await expect(drafter.draftWiki({ conceptId: created.concept.id })).rejects.toMatchObject({
+      status: 403,
+      code: "AI_CONSENT_REQUIRED",
+    });
+
+    // 仅将根目录单篇加入 allowed_doc_ids（不加任何目录前缀）→ 概念综述无需 oneTimeConsent 直通
+    await services.accessPolicy.updateAccessPolicy(
+      { ai_processing: { allowed_doc_ids: [rootDoc.document.id] } },
+      LOCAL_OWNER_AUTH_CONTEXT,
+    );
+    const draft = await drafter.draftWiki({ conceptId: created.concept.id });
+    expect(draft.draft_markdown).toContain("单篇白名单直通");
+  });
 });

@@ -11,6 +11,7 @@ import {
 } from "@cheeses/shared";
 import { isBlacklistedRelPath } from "../../core/ignore-paths.js";
 import type { LocalSecurityManager } from "../../core/local-security.js";
+import { classifyEgress, evaluatePolicy } from "../../core/policy.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import { callChatCompletion } from "./llm-client.js";
 import {
@@ -62,19 +63,35 @@ export class AiService {
       : null;
 
     // ADR-058 + v1.3（ADR-073）：待扫描已授权笔记数严格对齐 DiscoveryPipeline 的
-    // (document_id, content_hash) 增量水位口径；授权面唯一来自 core/policy 投影的
-    // `ai_batch_allowed`（云端白名单 ∩ 非黑名单）。
+    // (document_id, content_hash) 增量水位与 core/policy `ai.batch_compile` 口径
+    // （云端模型或未配置时严守白名单 ∩ 非黑名单；本机回环模型免云端白名单、仅守黑名单）。
     const ignorePaths = this.store.getOntology().ignore_paths;
+    const { access_policy } = this.store.getAccessPolicyState();
+    const discoverySlot = models.find((slot) => slot.task === "discovery");
+    const discoveryEgress =
+      discoverySlot?.enabled === true ? classifyEgress(discoverySlot.base_url) : "cloud_api";
+    const policyFacts = {
+      access_policy,
+      ignore_path_prefixes: ignorePaths.map((entry) => entry.path_prefix),
+    };
     const latestCompleted = this.store.getLatestCompletedRun("discovery");
     const processedHashes = latestCompleted?.doc_hashes ?? {};
-    const authorizedDocs = this.store
-      .listDocuments()
-      .filter(
-        (runtimeDoc) =>
-          runtimeDoc.ai_batch_allowed === 1 &&
-          !runtimeDoc.document.excluded_by_blacklist &&
-          !isBlacklistedRelPath(runtimeDoc.document.relative_path, ignorePaths),
-      );
+    const authorizedDocs = this.store.listDocuments().filter(
+      (runtimeDoc) =>
+        !runtimeDoc.document.excluded_by_blacklist &&
+        !isBlacklistedRelPath(runtimeDoc.document.relative_path, ignorePaths) &&
+        evaluatePolicy(
+          { kind: "local_owner" },
+          "ai.batch_compile",
+          {
+            kind: "document",
+            document_id: runtimeDoc.document.id,
+            relative_path: runtimeDoc.document.relative_path,
+          },
+          discoveryEgress,
+          policyFacts,
+        ).decision === "allow",
+    );
     const pendingDeltaDocsCount = authorizedDocs.filter(
       (runtimeDoc) => processedHashes[runtimeDoc.document.id] !== runtimeDoc.document.content_hash,
     ).length;

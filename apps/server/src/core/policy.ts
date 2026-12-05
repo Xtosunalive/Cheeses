@@ -57,8 +57,11 @@ export type PolicyTarget =
       readonly kind: "concept";
       readonly concept_id: string;
       readonly domain_ids: readonly string[];
-      /** 概念证据的文档相对路径集（ai 通道黑名单与云端白名单的事实来源）。 */
-      readonly evidence_rel_paths: readonly string[];
+      /** 概念证据文档引用集（含可选 document_id 与 relative_path，供 ai 通道核对黑名单与目录/单文档白名单）。 */
+      readonly evidence_docs: ReadonlyArray<{
+        readonly document_id?: string;
+        readonly relative_path: string;
+      }>;
     };
 
 /** 裁决事实袋（纯入参携带，零读盘）：生效态策略 + 黑名单前缀集（default 源规范化前缀）。 */
@@ -161,11 +164,15 @@ export function evaluatePolicy(
     return pass ? ALLOW : DENY_NOT_IN_MCP_SCOPE;
   }
 
-  // ai 双通道：客体收敛为「文档路径 + 文档 ID」事实（概念取其全部证据路径）。
+  // ai 双通道：客体收敛为「文档路径 + 文档 ID」事实（概念取其全部证据文档引用，
+  // 同时识别目录前缀白名单与根目录单篇 allowed_doc_ids 白名单）。
   const docFacts: ReadonlyArray<{ relPath: string; docId: string | undefined }> =
     target.kind === "document"
       ? [{ relPath: target.relative_path, docId: target.document_id }]
-      : target.evidence_rel_paths.map((relPath) => ({ relPath, docId: undefined }));
+      : target.evidence_docs.map((ev) => ({
+          relPath: ev.relative_path,
+          docId: ev.document_id,
+        }));
 
   // 黑名单命中恒 deny（本机回环也不例外；概念证据任一命中即整概念硬拦截）。
   if (docFacts.some((doc) => isPathBlacklisted(doc.relPath, facts))) {
@@ -240,7 +247,7 @@ export function projectConceptMcpAccessible(input: {
       kind: "concept",
       concept_id: input.conceptId,
       domain_ids: input.domainIds,
-      evidence_rel_paths: [],
+      evidence_docs: [],
     },
     "local_loopback",
     { access_policy: input.accessPolicy, ignore_path_prefixes: [] },

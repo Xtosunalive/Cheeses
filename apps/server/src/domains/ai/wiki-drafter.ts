@@ -97,7 +97,10 @@ export class WikiDrafter {
     this.enforceInteractivePolicy(
       conceptId,
       runtime.concept.domain_ids,
-      runtime.concept.evidence.map((ev) => ev.relative_path),
+      runtime.concept.evidence.map((ev) => ({
+        document_id: ev.document_id,
+        relative_path: ev.relative_path,
+      })),
       slot.base_url,
       input.oneTimeConsent === true,
     );
@@ -215,7 +218,10 @@ export class WikiDrafter {
   private enforceInteractivePolicy(
     conceptId: string,
     domainIds: readonly string[],
-    evidenceRelPaths: readonly string[],
+    evidenceDocs: ReadonlyArray<{
+      readonly document_id: string;
+      readonly relative_path: string;
+    }>,
     endpointBaseUrl: string,
     oneTimeConsent: boolean,
   ): void {
@@ -228,7 +234,7 @@ export class WikiDrafter {
         kind: "concept",
         concept_id: conceptId,
         domain_ids: domainIds,
-        evidence_rel_paths: evidenceRelPaths,
+        evidence_docs: evidenceDocs,
       },
       classifyEgress(endpointBaseUrl),
       {

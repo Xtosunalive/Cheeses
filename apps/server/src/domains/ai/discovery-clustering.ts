@@ -5,7 +5,12 @@ import {
   type PendingConcept,
   normalizeTerm,
 } from "@cheeses/shared";
-import { isBlacklistedRelPath } from "../../core/ignore-paths.js";
+import {
+  type PolicyEgress,
+  type PolicyFacts,
+  classifyEgress,
+  evaluatePolicy,
+} from "../../core/policy.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import type { DiscoveryRunAuditor } from "./discovery-audit.js";
 import type { DiscoveryLlmCaller } from "./discovery-llm-call.js";
@@ -42,28 +47,63 @@ export interface CrossDocClusteringDeps {
   readonly persistDeps: DiscoveryPersistDeps;
 }
 
-/** 候选出域授权硬门（Fail-Closed，v1.3 core/policy 口径）：证据非空且每条来源文档均
- * 在云端编译白名单内（`ai_batch_allowed=1`，唯一由 core/policy 投影，已含非黑名单）。 */
-function isPendingAuthorizedForClustering(pending: PendingConcept, store: ReadModelStore): boolean {
+/** 单条证据来源文档是否通过跨篇归并策略硬门（Fail-Closed，v1.3 core/policy 口径）：
+ * 文档须存在且未拉黑，按当前归并槽位出网口径过 `ai.batch_compile` 裁决（云端严守白名单、
+ * 本机回环免云端白名单仅守黑名单）。 */
+function isEvidenceDocAllowedForClustering(
+  docId: string,
+  store: ReadModelStore,
+  egress: PolicyEgress,
+  facts: PolicyFacts,
+): boolean {
+  const doc = store.getDocumentById(docId);
+  if (!doc || doc.document.excluded_by_blacklist) {
+    return false;
+  }
+  return (
+    evaluatePolicy(
+      { kind: "local_owner" },
+      "ai.batch_compile",
+      {
+        kind: "document",
+        document_id: doc.document.id,
+        relative_path: doc.document.relative_path,
+      },
+      egress,
+      facts,
+    ).decision === "allow"
+  );
+}
+
+/** 候选出域授权硬门（Fail-Closed，v1.3 core/policy 口径）：证据非空且每条来源文档均通过策略门。 */
+function isPendingAuthorizedForClustering(
+  pending: PendingConcept,
+  store: ReadModelStore,
+  egress: PolicyEgress,
+  facts: PolicyFacts,
+): boolean {
   if (pending.evidence.length === 0) {
     return false;
   }
-  return pending.evidence.every((ev) => {
-    const doc = store.getDocumentById(ev.document_id);
-    return doc !== undefined && doc.ai_batch_allowed === 1;
-  });
+  return pending.evidence.every((ev) =>
+    isEvidenceDocAllowedForClustering(ev.document_id, store, egress, facts),
+  );
 }
 
 /** 已确认概念出域授权硬门（Fail-Closed，v1.3 core/policy 口径）：概念全部证据来源文档
- * 均在云端编译白名单内才参与归并（无证据概念 0 出域，零静默扩权）。 */
-function isCertifiedAuthorizedForClustering(concept: Concept, store: ReadModelStore): boolean {
+ * 均通过策略门才参与归并（无证据概念 0 出域，零静默扩权）。 */
+function isCertifiedAuthorizedForClustering(
+  concept: Concept,
+  store: ReadModelStore,
+  egress: PolicyEgress,
+  facts: PolicyFacts,
+): boolean {
   if (concept.evidence.length === 0) {
     return false;
   }
-  return concept.evidence.every((ev) => {
-    const doc = store.getDocumentById(ev.document_id);
-    return doc !== undefined && doc.ai_batch_allowed === 1;
-  });
+  return concept.evidence.every((ev) =>
+    isEvidenceDocAllowedForClustering(ev.document_id, store, egress, facts),
+  );
 }
 
 export async function runCrossDocSynonymClustering(deps: CrossDocClusteringDeps): Promise<number> {
@@ -78,12 +118,21 @@ export async function runCrossDocSynonymClustering(deps: CrossDocClusteringDeps)
     return 0;
   }
   const { store, piiGuard } = deps.persistDeps;
+  const clusteringEgress = classifyEgress(deps.slot.base_url);
+  const clusteringFacts: PolicyFacts = {
+    access_policy: store.getAccessPolicyState().access_policy,
+    ignore_path_prefixes: deps.ontology.ignore_paths.map((entry) => entry.path_prefix),
+  };
   // 归并素材 = 本库全部通过授权门的 LLM 发现候选（同名重复扫描不更换归属 run，且范围外/拉黑 0 出域）
   const candidates = store
     .listPendingConcepts()
-    .filter((p) => p.origin === "llm_discovery" && isPendingAuthorizedForClustering(p, store));
+    .filter(
+      (p) =>
+        p.origin === "llm_discovery" &&
+        isPendingAuthorizedForClustering(p, store, clusteringEgress, clusteringFacts),
+    );
   const authorizedCertified = deps.certified.filter((c) =>
-    isCertifiedAuthorizedForClustering(c, store),
+    isCertifiedAuthorizedForClustering(c, store, clusteringEgress, clusteringFacts),
   );
   // 触发条件：≥2 个候选可互归并；或新候选可并入库内已有已授权已确认概念（attach_certified）
   const canMerge =

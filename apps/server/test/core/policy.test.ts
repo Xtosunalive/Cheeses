@@ -196,21 +196,65 @@ describe("ai.interactive（前台单篇：白名单 allow / 范围外 confirm / 
     ).toBe("deny");
   });
 
-  it("概念客体：全部证据路径在白名单才 allow；混合范围外 confirm；证据命中黑名单 deny", () => {
+  it("概念客体：全部证据在目录或单文档白名单才 allow；混合范围外 confirm；证据命中黑名单 deny", () => {
     const inScope = {
       kind: "concept",
       concept_id: "c-1",
       domain_ids: [OPEN_DOMAIN_A],
-      evidence_rel_paths: ["面试/a.md", "面试/b.md"],
+      evidence_docs: [{ relative_path: "面试/a.md" }, { relative_path: "面试/b.md" }],
     } as const;
     expect(
       evaluatePolicy(LOCAL_ACTOR, "ai.interactive", inScope, "cloud_api", facts).decision,
     ).toBe("allow");
+    const rootDocFacts = makeFacts({
+      accessPolicy: makePolicy({
+        ai_processing: { allowed_dir_prefixes: ["面试"], allowed_doc_ids: ["doc-root"] },
+      }),
+      ignorePrefixes: ["私密"],
+    });
+    const allowedByRootDocId = {
+      kind: "concept",
+      concept_id: "c-root",
+      domain_ids: [OPEN_DOMAIN_A],
+      evidence_docs: [{ document_id: "doc-root", relative_path: "根目录笔记.md" }],
+    } as const;
+    expect(
+      evaluatePolicy(LOCAL_ACTOR, "ai.interactive", allowedByRootDocId, "cloud_api", rootDocFacts)
+        .decision,
+    ).toBe("allow");
+    const mixedWithRootDocId = {
+      kind: "concept",
+      concept_id: "c-root-mixed",
+      domain_ids: [OPEN_DOMAIN_A],
+      evidence_docs: [
+        { document_id: "doc-root", relative_path: "根目录笔记.md" },
+        { document_id: "doc-other", relative_path: "其他/c.md" },
+      ],
+    } as const;
+    expect(
+      evaluatePolicy(LOCAL_ACTOR, "ai.interactive", mixedWithRootDocId, "cloud_api", rootDocFacts)
+        .decision,
+    ).toBe("confirm");
+    const blacklistedDespiteDocId = {
+      kind: "concept",
+      concept_id: "c-black-id",
+      domain_ids: [OPEN_DOMAIN_A],
+      evidence_docs: [{ document_id: "doc-root", relative_path: "私密/工资单.md" }],
+    } as const;
+    expect(
+      evaluatePolicy(
+        LOCAL_ACTOR,
+        "ai.interactive",
+        blacklistedDespiteDocId,
+        "cloud_api",
+        rootDocFacts,
+      ).decision,
+    ).toBe("deny");
     const mixed = {
       kind: "concept",
       concept_id: "c-2",
       domain_ids: [OPEN_DOMAIN_A],
-      evidence_rel_paths: ["面试/a.md", "其他/c.md"],
+      evidence_docs: [{ relative_path: "面试/a.md" }, { relative_path: "其他/c.md" }],
     } as const;
     expect(evaluatePolicy(LOCAL_ACTOR, "ai.interactive", mixed, "cloud_api", facts).decision).toBe(
       "confirm",
@@ -219,7 +263,7 @@ describe("ai.interactive（前台单篇：白名单 allow / 范围外 confirm / 
       kind: "concept",
       concept_id: "c-3",
       domain_ids: [OPEN_DOMAIN_A],
-      evidence_rel_paths: ["面试/a.md", "私密/工资单.md"],
+      evidence_docs: [{ relative_path: "面试/a.md" }, { relative_path: "私密/工资单.md" }],
     } as const;
     expect(
       evaluatePolicy(LOCAL_ACTOR, "ai.interactive", quarantined, "cloud_api", facts).decision,
@@ -252,7 +296,7 @@ describe("mcp.read（概念级：全所属域开放且非默认域才 allow，�
           kind: "concept",
           concept_id: "c-open",
           domain_ids: [OPEN_DOMAIN_A],
-          evidence_rel_paths: [],
+          evidence_docs: [],
         },
         "local_loopback",
         facts,
@@ -266,7 +310,7 @@ describe("mcp.read（概念级：全所属域开放且非默认域才 allow，�
           kind: "concept",
           concept_id: "c-multi",
           domain_ids: [OPEN_DOMAIN_A, OPEN_DOMAIN_B],
-          evidence_rel_paths: [],
+          evidence_docs: [],
         },
         "cloud_api",
         facts,
@@ -282,7 +326,7 @@ describe("mcp.read（概念级：全所属域开放且非默认域才 allow，�
       kind: "concept",
       concept_id: "c-cross",
       domain_ids: [OPEN_DOMAIN_A, CLOSED_DOMAIN_C],
-      evidence_rel_paths: [],
+      evidence_docs: [],
     } as const;
     expect(
       evaluatePolicy({ kind: "ai_consumer" }, "mcp.read", crossDomain, "local_loopback", facts)
@@ -292,7 +336,7 @@ describe("mcp.read（概念级：全所属域开放且非默认域才 allow，�
       kind: "concept",
       concept_id: "c-default",
       domain_ids: [OPEN_DOMAIN_A, DEFAULT_DOMAIN_ID_SEED],
-      evidence_rel_paths: [],
+      evidence_docs: [],
     } as const;
     expect(
       evaluatePolicy({ kind: "ai_consumer" }, "mcp.read", withDefault, "local_loopback", facts)
@@ -302,7 +346,7 @@ describe("mcp.read（概念级：全所属域开放且非默认域才 allow，�
       kind: "concept",
       concept_id: "c-lone-default",
       domain_ids: [DEFAULT_DOMAIN_ID_SEED],
-      evidence_rel_paths: [],
+      evidence_docs: [],
     } as const;
     expect(
       evaluatePolicy({ kind: "ai_consumer" }, "mcp.read", loneDefault, "local_loopback", facts)
@@ -312,7 +356,7 @@ describe("mcp.read（概念级：全所属域开放且非默认域才 allow，�
       kind: "concept",
       concept_id: "c-empty",
       domain_ids: [],
-      evidence_rel_paths: [],
+      evidence_docs: [],
     } as const;
     expect(
       evaluatePolicy({ kind: "ai_consumer" }, "mcp.read", noDomain, "local_loopback", facts)

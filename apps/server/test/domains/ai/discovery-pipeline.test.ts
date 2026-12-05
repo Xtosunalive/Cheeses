@@ -361,6 +361,39 @@ describe("DiscoveryPipeline（两阶段按需增量发现）", () => {
     expect(sent).not.toContain("私密内容一行。");
   });
 
+  it("incremental_authorized 遇本机回环模型：免云端目录白名单、仍严守黑名单", async () => {
+    const vaultDir = createTempVault();
+    fs.writeFileSync(
+      path.join(vaultDir, "notes/normal.md"),
+      ["# 普通笔记", "", "本机模型可扫描内容。"].join("\n"),
+      "utf8",
+    );
+    fs.mkdirSync(path.join(vaultDir, "blocked"), { recursive: true });
+    fs.writeFileSync(
+      path.join(vaultDir, "blocked/secret.md"),
+      ["# 黑名单笔记", "", "黑名单绝不可扫描。"].join("\n"),
+      "utf8",
+    );
+    const { services } = createApp({ libraryRealDir: vaultDir, watcherEnabled: false });
+    await services.documents.scanLibrary();
+    // 云端白名单保持全空，仅把 blocked/ 加入黑名单
+    await services.ontology.addIgnorePath({ source_root: "default", path_prefix: "blocked" });
+
+    setEnv("CHEESES_AI_DISCOVERY_BASE_URL", "http://127.0.0.1:11434/v1");
+    setEnv("CHEESES_AI_DISCOVERY_MODEL", "local-qwen");
+    const { caller, calls } = makeFakeLlm(() =>
+      JSON.stringify({ concepts: [], relations: [], clusters: [] }),
+    );
+    const pipeline = buildPipeline(services, caller);
+    const result = await pipeline.runDiscovery({ scope: "incremental_authorized" });
+    expect(result.status).toBe("completed");
+    expect(result.processed_docs).toBe(1);
+    expect(calls.length).toBe(1);
+    const sent = JSON.stringify(calls[0]!.messages);
+    expect(sent).toContain("本机模型可扫描内容。");
+    expect(sent).not.toContain("黑名单绝不可扫描。");
+  });
+
   it("发现模型未配置时 422 明确报错（单任务留空即关闭）", async () => {
     const { services, docId } = await seedAuthorizedWorld();
     const { caller } = makeFakeLlm(() => GOOD_OUTPUT);
