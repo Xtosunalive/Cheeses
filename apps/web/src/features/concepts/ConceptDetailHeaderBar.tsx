@@ -1,6 +1,6 @@
 import { ConceptStatusBadge } from "@/components/shell/StatusBadge";
 import type { Certification, FormatStatus } from "@cheeses/shared";
-import { Button, Tag, Tooltip, Typography, theme } from "antd";
+import { Button, Tooltip, Typography, theme } from "antd";
 import { ArrowLeft, Pencil, Save } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -118,14 +118,22 @@ export function ConceptDetailHeaderBar({
         />
         {piiTagged ? (
           <Tooltip title="来源文档含敏感信息（系统只读标记）">
-            <Tag
-              color="warning"
-              className="shrink-0"
-              style={{ marginInlineEnd: 0 }}
+            {/* ADR-080 零彩底：琥珀点 + 中性小徽章替代黄底 Tag */}
+            <span
+              className="inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 text-xs"
+              style={{
+                background: token.colorFillQuaternary,
+                color: token.colorTextSecondary,
+              }}
               data-testid="concept-detail-pii-tag"
             >
+              <span
+                aria-hidden="true"
+                className="h-1.5 w-1.5 rounded-full"
+                style={{ background: token.colorWarning }}
+              />
               PII
-            </Tag>
+            </span>
           </Tooltip>
         ) : null}
       </div>

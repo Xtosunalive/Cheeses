@@ -1,6 +1,6 @@
 import { displayFileName } from "@/lib/file-name";
 import type { DocumentTreeNode } from "@cheeses/shared";
-import { Button, Dropdown, Tag, Tooltip, Typography, theme } from "antd";
+import { Button, Dropdown, Tooltip, Typography, theme } from "antd";
 import { ChevronDown, ChevronRight, Ellipsis } from "lucide-react";
 import { type DragEvent, type KeyboardEvent, useState } from "react";
 import { DRAG_DIR_MIME } from "./ExcludedDirsCollapse";
@@ -230,14 +230,22 @@ export function DocumentTreeRows({
               <Tooltip
                 title={node.pii_hit_summary ? `含敏感信息：${node.pii_hit_summary}` : "含敏感信息"}
               >
-                <Tag
-                  color="warning"
-                  className="shrink-0"
-                  style={{ marginInlineEnd: 0 }}
+                {/* ADR-080 零彩底：琥珀点 + 中性小徽章替代黄底 Tag */}
+                <span
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 text-xs"
+                  style={{
+                    background: token.colorFillQuaternary,
+                    color: token.colorTextSecondary,
+                  }}
                   data-testid="doc-tree-pii-tag"
                 >
+                  <span
+                    aria-hidden="true"
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{ background: token.colorWarning }}
+                  />
                   PII
-                </Tag>
+                </span>
               </Tooltip>
             ) : null}
             {node.status === "drifted" ? (

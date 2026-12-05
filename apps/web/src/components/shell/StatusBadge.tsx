@@ -4,7 +4,45 @@ import {
   getDocumentStatusSpec,
 } from "@/lib/status-display";
 import type { Certification, DocumentSyncStatus, FormatStatus } from "@cheeses/shared";
-import { Tag, theme } from "antd";
+import { theme } from "antd";
+import type { ReactNode } from "react";
+
+type StatusDotToken = "colorSuccess" | "colorWarning" | "colorError";
+type StatusTextTone = "secondary" | "primary" | "error";
+
+/**
+ * ADR-080 零彩底状态徽章唯一形态：6px 柔和功能色点 + 语义文字（常态次级灰 /
+ * 待操作主文字 / 异常派生深红），无底色无边框——正常行安静退到背景，仅靠点做呼吸点缀。
+ */
+function StatusLight({
+  dotToken,
+  textTone,
+  label,
+  testId,
+}: {
+  dotToken: StatusDotToken;
+  textTone: StatusTextTone;
+  label: string;
+  testId?: string;
+}): ReactNode {
+  const { token } = theme.useToken();
+  const textColor =
+    textTone === "secondary"
+      ? token.colorTextSecondary
+      : textTone === "error"
+        ? token.colorErrorText
+        : token.colorText;
+  return (
+    <span className="inline-flex items-center gap-1.5" data-testid={testId}>
+      <span
+        aria-hidden="true"
+        className="h-1.5 w-1.5 shrink-0 rounded-full"
+        style={{ backgroundColor: token[dotToken] }}
+      />
+      <span style={{ color: textColor }}>{label}</span>
+    </span>
+  );
+}
 
 export function ConceptStatusBadge({
   certification,
@@ -17,9 +55,12 @@ export function ConceptStatusBadge({
 }) {
   const spec = getConceptStatusSpec(certification, formatStatus);
   return (
-    <Tag color={spec.tagColor} style={{ marginInlineEnd: 0 }} data-testid={testId}>
-      {spec.label}
-    </Tag>
+    <StatusLight
+      dotToken={spec.dotToken}
+      textTone={spec.textTone}
+      label={spec.label}
+      testId={testId}
+    />
   );
 }
 
@@ -59,8 +100,11 @@ export function DocumentStatusBadge({
 }) {
   const spec = getDocumentStatusSpec(status);
   return (
-    <Tag color={spec.tagColor} style={{ marginInlineEnd: 0 }} data-testid={testId}>
-      {spec.label}
-    </Tag>
+    <StatusLight
+      dotToken={spec.dotToken}
+      textTone={spec.textTone}
+      label={spec.label}
+      testId={testId}
+    />
   );
 }

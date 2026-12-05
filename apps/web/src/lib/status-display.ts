@@ -1,11 +1,10 @@
 import type { Certification, DocumentSyncStatus, FormatStatus } from "@cheeses/shared";
 
-/** AntD preset Tag/Badge colors used for status display (ADR-037). */
-type StatusTagColor = "success" | "warning" | "error" | "processing" | "default";
-
 export interface StatusDisplaySpec {
   label: string;
-  tagColor: StatusTagColor;
+  dotToken: ConceptStatusDotToken;
+  /** ADR-080 零彩底文字档：常态次级灰 / 待操作主文字 / 异常派生深红（对比度由派生 token 保证）。 */
+  textTone: "secondary" | "primary" | "error";
 }
 
 /**
@@ -40,26 +39,31 @@ const CONCEPT_STATUS_LIGHT: Record<ConceptDisplayStatus, ConceptStatusLightSpec>
 const CONCEPT_STATUS_DISPLAY: Record<ConceptDisplayStatus, StatusDisplaySpec> = {
   certified: {
     label: "已确认",
-    tagColor: "success",
+    dotToken: "colorSuccess",
+    textTone: "secondary",
   },
   pending: {
     label: "待确认",
-    tagColor: "warning",
+    dotToken: "colorWarning",
+    textTone: "primary",
   },
   invalid: {
     label: "格式异常",
-    tagColor: "error",
+    dotToken: "colorError",
+    textTone: "error",
   },
 };
 
 const DOCUMENT_STATUS_DISPLAY: Record<DocumentSyncStatus, StatusDisplaySpec> = {
   synced: {
     label: "已同步",
-    tagColor: "success",
+    dotToken: "colorSuccess",
+    textTone: "secondary",
   },
   drifted: {
     label: "原文有改动",
-    tagColor: "warning",
+    dotToken: "colorWarning",
+    textTone: "primary",
   },
 };
 

@@ -1,4 +1,4 @@
-import { Alert, Button, Tag, Tooltip, Typography, theme } from "antd";
+import { Alert, Button, Tooltip, Typography, theme } from "antd";
 
 /**
  * 文档详情页头横幅与标题条（从 DocumentDetailView 拆出保持单组件 ≤400 行）：
@@ -76,14 +76,22 @@ export function DocumentDetailHeaderBar(props: {
                   : "含敏感信息（系统只读标记）"
               }
             >
-              <Tag
-                color="warning"
-                className="shrink-0"
-                style={{ marginInlineEnd: 0 }}
+              {/* ADR-080 零彩底：琥珀点 + 中性小徽章替代黄底 Tag */}
+              <span
+                className="inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 text-xs"
+                style={{
+                  background: token.colorFillQuaternary,
+                  color: token.colorTextSecondary,
+                }}
                 data-testid="document-detail-pii-tag"
               >
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 rounded-full"
+                  style={{ background: token.colorWarning }}
+                />
                 PII
-              </Tag>
+              </span>
             </Tooltip>
           ) : null}
         </div>

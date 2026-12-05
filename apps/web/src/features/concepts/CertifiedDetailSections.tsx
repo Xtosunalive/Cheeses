@@ -289,9 +289,18 @@ export function EvidenceSection({
                           原文件已移除
                         </Tag>
                       ) : group.source_status === "drifted" ? (
-                        <Tag color="warning" style={{ marginInlineEnd: 0 }}>
+                        // ADR-080 零彩底：琥珀点 + 主文字替代黄底 Tag
+                        <span
+                          className="inline-flex shrink-0 items-center gap-1.5 text-xs"
+                          style={{ color: token.colorText }}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="h-1.5 w-1.5 rounded-full"
+                            style={{ background: token.colorWarning }}
+                          />
                           原文有改动
-                        </Tag>
+                        </span>
                       ) : null}
                     </div>
                   ),
