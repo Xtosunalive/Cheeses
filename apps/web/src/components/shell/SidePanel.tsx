@@ -119,8 +119,16 @@ export function ObsidianFileActions({
           </span>
         }
         aria-label={iconOnly ? `在 Obsidian 打开：${relativePath}` : undefined}
-        className={iconOnly ? "h-8! w-8! p-0!" : undefined}
-        style={iconOnly ? { background: token.colorFillQuaternary } : undefined}
+        style={
+          iconOnly
+            ? {
+                width: token.controlHeight,
+                height: token.controlHeight,
+                padding: 0,
+                background: token.colorFillQuaternary,
+              }
+            : undefined
+        }
         data-testid="btn-open-obsidian"
       >
         {iconOnly ? null : "Obsidian"}

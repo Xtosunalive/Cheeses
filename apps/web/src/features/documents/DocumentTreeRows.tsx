@@ -146,7 +146,7 @@ export function DocumentTreeRows({
                       event.stopPropagation();
                       onToggleDir(node.path);
                     }}
-                    className="flex h-5 w-4 shrink-0 cursor-pointer items-center justify-center rounded border-0 bg-transparent p-0 text-xs"
+                    className="flex h-5 w-4 shrink-0 cursor-pointer items-center justify-center rounded border-0 bg-transparent p-0 micro"
                     style={{ color: isSelected ? token.colorPrimary : token.colorTextTertiary }}
                   >
                     {isOpen ? (
@@ -232,7 +232,7 @@ export function DocumentTreeRows({
               >
                 {/* ADR-080 零彩底：琥珀点 + 中性小徽章替代黄底 Tag */}
                 <span
-                  className="inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 text-xs"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 micro"
                   style={{
                     background: token.colorFillQuaternary,
                     color: token.colorTextSecondary,

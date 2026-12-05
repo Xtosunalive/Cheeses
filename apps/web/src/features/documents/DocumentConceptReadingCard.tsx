@@ -102,7 +102,7 @@ export function DocumentConceptReadingCard({
 
       {kind === "pending" ? (
         <div className="space-y-2">
-          <p className="m-0 leading-relaxed" style={{ color: token.colorTextSecondary }}>
+          <p className="m-0" style={{ color: token.colorTextSecondary }}>
             该概念尚未确认落盘。左侧正文已高亮其出现位置，可点击「去确认」在右侧滑出抽屉对照原文补齐简介与核心要点。
           </p>
           <div className="flex items-center gap-1.5">
@@ -162,7 +162,7 @@ export function DocumentConceptReadingCard({
                     简介
                   </div>
                   <p
-                    className="m-0 leading-relaxed"
+                    className="m-0"
                     style={{ color: token.colorText }}
                     data-testid="reading-card-summary"
                   >

@@ -291,7 +291,7 @@ export function EvidenceSection({
                       ) : group.source_status === "drifted" ? (
                         // ADR-080 零彩底：琥珀点 + 主文字替代黄底 Tag
                         <span
-                          className="inline-flex shrink-0 items-center gap-1.5 text-xs"
+                          className="inline-flex shrink-0 items-center gap-1.5 micro"
                           style={{ color: token.colorText }}
                         >
                           <span

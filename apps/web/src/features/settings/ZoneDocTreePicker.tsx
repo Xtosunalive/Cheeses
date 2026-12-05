@@ -203,7 +203,7 @@ export function ZoneDocTreePicker({
                   type="button"
                   aria-label={isOpen ? `收起目录 ${node.name}` : `展开目录 ${node.name}`}
                   onClick={() => toggleDirOpen(node.path)}
-                  className="flex h-5 w-4 shrink-0 cursor-pointer items-center justify-center rounded border-0 bg-transparent p-0 text-xs"
+                  className="flex h-5 w-4 shrink-0 cursor-pointer items-center justify-center rounded border-0 bg-transparent p-0 micro"
                   style={{ color: token.colorTextTertiary }}
                   data-testid={`zone-dir-toggle-${node.path}`}
                 >

@@ -21,10 +21,7 @@ export function SemanticPageTitle({ title, visible = false }: SemanticPageTitleP
     return <h1 className="sr-only">{title}</h1>;
   }
   return (
-    <h1
-      className="m-0 truncate text-base leading-relaxed font-medium"
-      style={{ color: token.colorText }}
-    >
+    <h1 className="m-0 truncate lead font-medium" style={{ color: token.colorText }}>
       {title}
     </h1>
   );

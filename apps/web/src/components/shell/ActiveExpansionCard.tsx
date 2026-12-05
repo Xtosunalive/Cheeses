@@ -92,7 +92,7 @@ export function ActiveExpansionCard({
             <div className="flex items-start justify-between gap-2">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <h3
-                  className="m-0 truncate text-base font-semibold leading-snug"
+                  className="m-0 truncate graph-card-title leading-snug"
                   style={{ color: token.colorText }}
                 >
                   {target.node.name}
@@ -100,7 +100,7 @@ export function ActiveExpansionCard({
                 {target.node.tags.map((tag) => (
                   <span
                     key={tag}
-                    className="shrink-0 rounded px-1.5 py-0.5 text-xs"
+                    className="shrink-0 rounded px-1.5 py-0.5 micro"
                     style={{
                       background: token.colorFillQuaternary,
                       color: token.colorTextTertiary,
@@ -116,12 +116,13 @@ export function ActiveExpansionCard({
                 icon={<X aria-hidden="true" />}
                 onClick={onClose}
                 aria-label="关闭信息卡"
-                className="-mt-1! -mr-1! shrink-0"
+                style={{ marginTop: -4, marginRight: -4 }}
+                className="shrink-0"
               />
             </div>
 
             {target.node.aliases.length > 0 ? (
-              <div className="text-xs" style={{ color: token.colorTextTertiary }}>
+              <div className="micro" style={{ color: token.colorTextTertiary }}>
                 别名：{target.node.aliases.join("、")}
               </div>
             ) : null}
@@ -285,8 +286,12 @@ export function ActiveExpansionCard({
                     aria-label="聚焦 1 跳"
                     icon={<Crosshair aria-hidden="true" />}
                     onClick={() => onFocusNode(target.node.id)}
-                    className="h-8! w-8! p-0!"
-                    style={{ background: token.colorFillQuaternary }}
+                    style={{
+                      width: token.controlHeight,
+                      height: token.controlHeight,
+                      padding: 0,
+                      background: token.colorFillQuaternary,
+                    }}
                     data-testid="graph-focus-node"
                   />
                 </Tooltip>

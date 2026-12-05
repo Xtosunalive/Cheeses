@@ -130,7 +130,7 @@ function ZoneCard({
 
         {domain.match_tags.length > 0 ? (
           <div className="pt-0.5">
-            <Typography.Text type="secondary" className="min-w-0 truncate text-xs">
+            <Typography.Text type="secondary" className="min-w-0 truncate micro">
               标签：{domain.match_tags.join("、")}
             </Typography.Text>
           </div>

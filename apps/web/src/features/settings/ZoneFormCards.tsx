@@ -181,7 +181,7 @@ export function ZoneFormCards({
                 label: "关联文档与目录（可选，非物理互斥）",
                 extra:
                   draft.linkedDocIds.length + draft.linkedDirPrefixes.length > 0 ? (
-                    <Typography.Text type="secondary" className="text-xs">
+                    <Typography.Text type="secondary" className="micro">
                       已选 {draft.linkedDirPrefixes.length} 个目录、{draft.linkedDocIds.length}{" "}
                       篇文档
                     </Typography.Text>

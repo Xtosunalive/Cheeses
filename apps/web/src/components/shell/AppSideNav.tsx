@@ -91,12 +91,12 @@ export function AppSideNav({ activeSection, onSelect }: AppSideNavProps) {
       >
         <span
           aria-hidden="true"
-          className="flex h-5 w-5 shrink-0 items-center justify-center text-base leading-none"
+          className="flex h-5 w-5 shrink-0 items-center justify-center lead leading-none"
         >
           {item.icon}
         </span>
         <span
-          className={`truncate text-sm font-medium whitespace-nowrap transition-opacity duration-150 ${
+          className={`truncate font-medium whitespace-nowrap transition-opacity duration-150 ${
             isExpanded ? "opacity-100" : "pointer-events-none opacity-0"
           }`}
         >

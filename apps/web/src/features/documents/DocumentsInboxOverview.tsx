@@ -180,7 +180,7 @@ export function DocumentsInboxOverview({
                 index > 0 ? { borderLeft: `1px solid ${token.colorBorderSecondary}` } : undefined
               }
             >
-              <div className="text-xs" style={{ color: token.colorTextTertiary }}>
+              <div className="micro" style={{ color: token.colorTextTertiary }}>
                 {metric.label}
               </div>
               <Typography.Title
@@ -218,7 +218,7 @@ export function DocumentsInboxOverview({
                 <div className="font-medium" style={{ color: token.colorText }}>
                   所有文档已同步并完成概念提炼
                 </div>
-                <p className="m-0 text-xs" style={{ color: token.colorTextTertiary }}>
+                <p className="m-0 micro" style={{ color: token.colorTextTertiary }}>
                   在 Obsidian 中修改或新增笔记后，待处理项会自动出现在这里
                 </p>
               </div>
@@ -260,7 +260,7 @@ export function DocumentsInboxOverview({
                             {displayFileName(task.doc.title)}
                           </div>
                           <div
-                            className="truncate text-xs"
+                            className="truncate micro"
                             style={{ color: token.colorTextTertiary }}
                           >
                             {displayFileName(task.doc.relative_path)} ·{" "}
@@ -388,17 +388,14 @@ function RecentDocCard({
         </span>
         <span className="flex shrink-0 items-center gap-2">
           {/* 路径降为行尾淡灰 12px（用户裁决） */}
-          <span className="truncate font-mono text-xs" style={{ color: token.colorTextTertiary }}>
+          <span className="truncate font-mono micro" style={{ color: token.colorTextTertiary }}>
             {displayFileName(item.relative_path)}
           </span>
           <DocumentStatusBadge status={item.status} />
         </span>
       </div>
       {snippet ? (
-        <p
-          className="m-0 mt-2 line-clamp-2 text-xs leading-relaxed"
-          style={{ color: token.colorTextTertiary }}
-        >
+        <p className="m-0 mt-2 line-clamp-2 micro" style={{ color: token.colorTextTertiary }}>
           {snippet}
         </p>
       ) : null}
@@ -409,7 +406,7 @@ function RecentDocCard({
             return (
               <span
                 key={pillKey ?? concept.name}
-                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs"
+                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 micro"
                 style={{
                   background: token.colorFillQuaternary,
                   color: token.colorTextSecondary,
@@ -417,7 +414,7 @@ function RecentDocCard({
               >
                 <span
                   aria-hidden="true"
-                  className="h-1.5 w-1.5 rounded-full"
+                  className="h-2 w-2 rounded-full"
                   style={{
                     background:
                       concept.kind === "certified" ? token.colorSuccess : token.colorWarning,
