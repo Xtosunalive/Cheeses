@@ -1,10 +1,8 @@
 import {
   type Concept,
   type ConceptCard,
-  type ConceptGroup,
   type ConceptGroupBy,
   type ConceptStatusFilter,
-  type Evidence,
   type GraphEdge,
   type GraphNode,
   type GraphResponse,
@@ -15,137 +13,20 @@ import {
   normalizeTerm,
   relationTypeDisplayName,
 } from "@cheeses/shared";
-import type { RuntimeConcept, RuntimeDocument, RuntimeRelation } from "./read-model.js";
+import {
+  type CardWithMeta,
+  type ProjectionSource,
+  buildConceptGroups,
+  resolveEvidencePaths,
+} from "./projection-groups.js";
+import type { RuntimeConcept, RuntimeRelation } from "./read-model.js";
 
 /**
- * Pure in-memory projections of the hot read model (concept cards list, 4-way grouping & 1-hop graph).
+ * Pure in-memory projections of the hot read model (concept cards list, 3-way grouping & 1-hop graph).
  * Kept independent of the storage engine so both the maps-mirror and any future
  * read path stay byte-for-byte identical in behavior (ADR-003 swap boundary).
+ * Grouping + `jump` resolution live in `projection-groups.ts` (M12, contract 06 §5.5).
  */
-
-export interface ProjectionSource {
-  readonly documentsById: Map<string, RuntimeDocument>;
-  readonly conceptsById: Map<string, RuntimeConcept>;
-  readonly pendingConcepts: Map<string, PendingConcept>;
-  readonly relationsById: Map<string, RuntimeRelation>;
-  getOntology(): OntologyFile;
-}
-
-const STANDALONE_GROUP_KEY = "__standalone__";
-const STANDALONE_GROUP_LABEL = "独立概念（无来源文档）";
-const ROOT_DIR_KEY = "__root__";
-const ROOT_DIR_LABEL = "根目录";
-const PENDING_DOMAIN_KEY = "__pending_domain__";
-const PENDING_DOMAIN_LABEL = "待确认候选（未归域）";
-
-function parentDirOf(relativePath: string): string {
-  const normalized = relativePath.replace(/\\/g, "/").replace(/^\/+/, "");
-  const idx = normalized.lastIndexOf("/");
-  return idx === -1 ? "" : normalized.slice(0, idx);
-}
-
-interface CardWithMeta {
-  readonly card: ConceptCard;
-  readonly domainIds: readonly string[];
-  readonly evidencePaths: readonly string[];
-}
-
-function resolveEvidencePaths(source: ProjectionSource, evidence: readonly Evidence[]): string[] {
-  const seen = new Set<string>();
-  const paths: string[] = [];
-  for (const ev of evidence) {
-    const livePath = source.documentsById.get(ev.document_id)?.document.relative_path;
-    const relPath = (livePath ?? ev.relative_path).replace(/\\/g, "/").replace(/^\/+/, "");
-    if (!relPath || seen.has(relPath)) continue;
-    seen.add(relPath);
-    paths.push(relPath);
-  }
-  return paths;
-}
-
-function buildConceptGroups(
-  source: ProjectionSource,
-  entries: readonly CardWithMeta[],
-  groupBy: Exclude<ConceptGroupBy, "flat">,
-): ConceptGroup[] {
-  if (entries.length === 0) {
-    return [];
-  }
-
-  const buckets = new Map<string, { label: string; items: ConceptCard[]; order: number }>();
-
-  const pushToBucket = (key: string, label: string, card: ConceptCard, order = 0) => {
-    let bucket = buckets.get(key);
-    if (!bucket) {
-      bucket = { label, items: [], order };
-      buckets.set(key, bucket);
-    }
-    bucket.items.push(card);
-  };
-
-  if (groupBy === "domain") {
-    const domains = source.getOntology().domains;
-    const domainMeta = new Map<string, { name: string; order: number }>();
-    domains.forEach((dom, index) => {
-      domainMeta.set(dom.id, { name: dom.name, order: index });
-    });
-
-    for (const entry of entries) {
-      if (entry.card.certification === "pending") {
-        pushToBucket(PENDING_DOMAIN_KEY, PENDING_DOMAIN_LABEL, entry.card, 10_000);
-        continue;
-      }
-      const domIds = entry.domainIds.length > 0 ? entry.domainIds : [domains[0]?.id ?? "default"];
-      const seenDom = new Set<string>();
-      for (const did of domIds) {
-        if (seenDom.has(did)) continue;
-        seenDom.add(did);
-        const meta = domainMeta.get(did);
-        pushToBucket(did, meta?.name ?? did, entry.card, meta?.order ?? 5_000);
-      }
-    }
-  } else if (groupBy === "dir") {
-    for (const entry of entries) {
-      if (entry.evidencePaths.length === 0) {
-        pushToBucket(STANDALONE_GROUP_KEY, STANDALONE_GROUP_LABEL, entry.card, 10_000);
-        continue;
-      }
-      const seenDir = new Set<string>();
-      for (const relPath of entry.evidencePaths) {
-        const dir = parentDirOf(relPath);
-        const key = dir === "" ? ROOT_DIR_KEY : dir;
-        if (seenDir.has(key)) continue;
-        seenDir.add(key);
-        pushToBucket(key, dir === "" ? ROOT_DIR_LABEL : `${dir}/`, entry.card, dir === "" ? -1 : 0);
-      }
-    }
-  } else {
-    // groupBy === "file"
-    for (const entry of entries) {
-      if (entry.evidencePaths.length === 0) {
-        pushToBucket(STANDALONE_GROUP_KEY, STANDALONE_GROUP_LABEL, entry.card, 10_000);
-        continue;
-      }
-      for (const relPath of entry.evidencePaths) {
-        pushToBucket(relPath, relPath, entry.card, 0);
-      }
-    }
-  }
-
-  return [...buckets.entries()]
-    .sort(([keyA, a], [keyB, b]) => {
-      if (a.order !== b.order) {
-        return a.order - b.order;
-      }
-      return a.label.localeCompare(b.label, "zh-CN") || keyA.localeCompare(keyB);
-    })
-    .map(([key, bucket]) => ({
-      key,
-      label: bucket.label,
-      count: bucket.items.length,
-      items: bucket.items,
-    }));
-}
 
 export function listConceptsProjection(
   source: ProjectionSource,
@@ -160,7 +41,7 @@ export function listConceptsProjection(
   const status = filter?.status ?? "all";
   const tagFilter = filter?.tag?.trim() || "";
   const domainFilter = filter?.domain_id?.trim() || "";
-  const groupBy = filter?.group_by ?? "flat";
+  const groupBy = filter?.group_by ?? "domain";
   const query = filter?.q ? normalizeTerm(filter.q) : "";
 
   let certifiedCount = 0;
@@ -209,6 +90,7 @@ export function listConceptsProjection(
         relations_count: relCount,
         evidence_count: c.evidence.length,
         evidence_doc_count: evidencePaths.length,
+        evidence_paths: evidencePaths,
         ...(c.evidence[0]
           ? {
               first_evidence_excerpt: c.evidence[0].excerpt,
@@ -251,6 +133,7 @@ export function listConceptsProjection(
         relations_count: 0,
         evidence_count: pending.evidence.length,
         evidence_doc_count: evidencePaths.length,
+        evidence_paths: evidencePaths,
         ...(pending.evidence[0]
           ? {
               first_evidence_excerpt: pending.evidence[0].excerpt,
@@ -309,11 +192,10 @@ export function listConceptsProjection(
   });
 
   const items = filtered.map((entry) => entry.card);
-  const groups = groupBy === "flat" ? undefined : buildConceptGroups(source, filtered, groupBy);
 
   return {
     items,
-    ...(groups ? { groups } : {}),
+    groups: buildConceptGroups(source, filtered, groupBy),
     counts: {
       all: certifiedCount + pendingCount + invalidCount,
       pending: pendingCount,

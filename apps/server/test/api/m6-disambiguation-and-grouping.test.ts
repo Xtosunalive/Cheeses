@@ -4,6 +4,7 @@ import {
   API_PATHS,
   type ConceptDetailResponse,
   type ConceptWriteResponse,
+  DEFAULT_DOMAIN_ID,
   type DocumentDetailResponse,
   type ListConceptsResponse,
   type SearchResponse,
@@ -35,7 +36,7 @@ async function jsonRequest(
   return { status: res.status, json: text ? JSON.parse(text) : null };
 }
 
-describe("M6 homonym line disambiguation, 4-way grouping, and evidence aggregation", () => {
+describe("M6 homonym line disambiguation, 3-perspective grouping, and evidence aggregation", () => {
   it("allows homonymous concepts with short-ID filenames, binds L5/L20 separately, skips duplicate pending, and exposes ambiguous wikilinks", async () => {
     const { dir } = createTempVault();
 
@@ -138,15 +139,16 @@ describe("M6 homonym line disambiguation, 4-way grouping, and evidence aggregati
     expect(listData.items.map((i) => i.id)).toEqual([firstData.concept.id]);
   });
 
-  it("groups concepts across 4 dimensions (flat/domain/dir/file) and aggregates concept evidence by document sorted by line", async () => {
+  it("groups concepts across 3 perspectives (domain/dir/file), resolves group jumps, and aggregates concept evidence by document sorted by line", async () => {
     const { dir } = createTempVault();
 
     writeVaultFile(dir, "root-note.md", "# 根文档\n说明 A\n");
     writeVaultFile(
       dir,
       "arch/kafka.md",
-      "# Kafka\nL2\nL3\nL4\nL5 摘录\nL6\nL7\nL8\nL9\nL10 摘录\n",
+      "# Kafka\nL2\nL3\nL4\nL5 摘录\nL6\nL7\nL8\nL9\nL10 摘录\nL11 [[候选术语]] 待确认候选来源行。\n",
     );
+    writeVaultFile(dir, "notes/gone.md", "# 逝档\n用于反查失败用例的来源行。\n");
 
     const { app, services } = createApp({ libraryRealDir: dir });
     await services.system.initializeOnBoot();
@@ -157,6 +159,7 @@ describe("M6 homonym line disambiguation, 4-way grouping, and evidence aggregati
     ).items;
     const rootDoc = docs.find((d) => d.relative_path === "root-note.md")!;
     const kafkaDoc = docs.find((d) => d.relative_path === "arch/kafka.md")!;
+    const goneDoc = docs.find((d) => d.relative_path === "notes/gone.md")!;
 
     // Concept A spans 2 documents AND 2 lines in arch/kafka.md (inserted out of order: L10 then L5)
     const cARes = await jsonRequest(app, "POST", API_PATHS.CONCEPTS, {
@@ -198,6 +201,28 @@ describe("M6 homonym line disambiguation, 4-way grouping, and evidence aggregati
     });
     expect(cBRes.status).toBe(200);
 
+    // Concept C binds notes/gone.md, whose file is deleted afterwards (evidence path fallback)
+    const cCRes = await jsonRequest(app, "POST", API_PATHS.CONCEPTS, {
+      name: "逝档概念",
+      summary: "来源文档随后被删除的概念",
+      key_points: ["来源已消失"],
+      evidence: [
+        {
+          document_id: goneDoc.id,
+          relative_path: goneDoc.relative_path,
+          content_hash: goneDoc.content_hash,
+          locator: "L2",
+          excerpt: "用于反查失败用例的来源行。",
+        },
+      ],
+    });
+    expect(cCRes.status).toBe(200);
+
+    // Delete notes/gone.md on disk, then rebuild: pending candidate from [[候选术语]] survives
+    fs.unlinkSync(path.join(dir, "notes/gone.md"));
+    const rebuildRes = await jsonRequest(app, "POST", API_PATHS.LIBRARY_REBUILD_INDEX);
+    expect(rebuildRes.status).toBe(200);
+
     // 1) Concept detail aggregates evidence_by_document with ascending line order
     const detailRes = await jsonRequest(app, "GET", apiPathHelpers.conceptById(conceptA.id));
     expect(detailRes.status).toBe(200);
@@ -206,36 +231,74 @@ describe("M6 homonym line disambiguation, 4-way grouping, and evidence aggregati
     const kafkaGroup = detail.evidence_by_document?.find((g) => g.document_id === kafkaDoc.id);
     expect(kafkaGroup?.items.map((ev) => ev.locator)).toEqual(["L5", "L10"]);
 
-    // 2) 4-way grouping on GET /api/concepts
+    // 2) 3-perspective grouping on GET /api/concepts.
+    //    Fixture state: Kafka + 独立术语 + 逝档概念 (certified), 候选术语 (pending from wikilink).
+    //    `flat` 已退役（契约 06 §5.5）：显式 group_by=flat 由 .strict() 校验拒绝 422。
     const flatRes = await jsonRequest(app, "GET", `${API_PATHS.CONCEPTS}?group_by=flat`);
-    expect((flatRes.json as ListConceptsResponse).groups).toBeUndefined();
-    expect((flatRes.json as ListConceptsResponse).counts.all).toBe(2);
+    expect(flatRes.status).toBe(422);
+    const flatEnvelope = flatRes.json as { error: { code: string } };
+    expect(flatEnvelope.error.code).toBe("VALIDATION_ERROR");
 
     const domainRes = await jsonRequest(app, "GET", `${API_PATHS.CONCEPTS}?group_by=domain`);
     const domainData = domainRes.json as ListConceptsResponse;
-    expect(domainData.groups).toHaveLength(1);
+    expect(domainData.groups).toBeDefined();
+    expect(domainData.counts.all).toBe(4);
+    expect(domainData.groups).toHaveLength(2);
     expect(domainData.groups?.[0]?.label).toBe("默认知识域");
-    expect(domainData.groups?.[0]?.count).toBe(2);
+    expect(domainData.groups?.[0]?.count).toBe(3);
+    expect(domainData.groups?.[0]?.items).toHaveLength(3);
+    expect(domainData.groups?.[0]?.jump).toEqual({ kind: "domain", domain_id: DEFAULT_DOMAIN_ID });
+    // 待确认候选（未归域）特殊组沉底，不产 jump
+    expect(domainData.groups?.[1]?.label).toBe("待确认候选（未归域）");
+    expect(domainData.groups?.[1]?.items.map((i) => i.name)).toEqual(["候选术语"]);
+    expect(domainData.groups?.[1]?.jump).toBeUndefined();
 
     const dirRes = await jsonRequest(app, "GET", `${API_PATHS.CONCEPTS}?group_by=dir`);
     const dirData = dirRes.json as ListConceptsResponse;
-    expect(dirData.counts.all).toBe(2);
+    expect(dirData.groups).toBeDefined();
+    expect(dirData.counts.all).toBe(4);
     expect(dirData.groups?.map((g) => g.label)).toEqual([
       "根目录",
       "arch/",
+      "notes/",
       "独立概念（无来源文档）",
     ]);
-    // Kafka spans both root-note.md (根目录) and arch/kafka.md (arch/)
+    // 根目录组产空串 dir_prefix；Kafka 同时落在根目录与 arch/（跨组重复计数）
     expect(dirData.groups?.[0]?.items.map((i) => i.name)).toEqual(["Kafka"]);
-    expect(dirData.groups?.[1]?.items.map((i) => i.name)).toEqual(["Kafka"]);
-    expect(dirData.groups?.[2]?.items.map((i) => i.name)).toEqual(["独立术语"]);
+    expect(dirData.groups?.[0]?.jump).toEqual({ kind: "dir", dir_prefix: "" });
+    // 待确认候选按来源路径与正式概念同组归堆
+    expect(dirData.groups?.[1]?.items).toHaveLength(2);
+    expect(dirData.groups?.[1]?.items.map((i) => i.name)).toEqual(
+      expect.arrayContaining(["Kafka", "候选术语"]),
+    );
+    expect(dirData.groups?.[1]?.jump).toEqual({ kind: "dir", dir_prefix: "arch" });
+    // 来源文档已删：按登记路径回退归堆，目录 jump 照常解析
+    expect(dirData.groups?.[2]?.items.map((i) => i.name)).toEqual(["逝档概念"]);
+    expect(dirData.groups?.[2]?.jump).toEqual({ kind: "dir", dir_prefix: "notes" });
+    // 独立概念特殊组不产 jump
+    expect(dirData.groups?.[3]?.items.map((i) => i.name)).toEqual(["独立术语"]);
+    expect(dirData.groups?.[3]?.jump).toBeUndefined();
 
     const fileRes = await jsonRequest(app, "GET", `${API_PATHS.CONCEPTS}?group_by=file`);
     const fileData = fileRes.json as ListConceptsResponse;
+    expect(fileData.groups).toBeDefined();
     expect(fileData.groups?.map((g) => g.label)).toEqual([
       "arch/kafka.md",
+      "notes/gone.md",
       "root-note.md",
       "独立概念（无来源文档）",
     ]);
+    const kafkaFileGroup = fileData.groups?.find((g) => g.key === "arch/kafka.md");
+    expect(kafkaFileGroup?.items).toHaveLength(2);
+    expect(kafkaFileGroup?.jump).toEqual({ kind: "file", doc_id: kafkaDoc.id });
+    // 文档已删 / 改名：按组键路径反查不到活文档，不产 jump
+    const goneFileGroup = fileData.groups?.find((g) => g.key === "notes/gone.md");
+    expect(goneFileGroup?.items.map((i) => i.name)).toEqual(["逝档概念"]);
+    expect(goneFileGroup?.jump).toBeUndefined();
+    const rootFileGroup = fileData.groups?.find((g) => g.key === "root-note.md");
+    expect(rootFileGroup?.jump).toEqual({ kind: "file", doc_id: rootDoc.id });
+    const standaloneFileGroup = fileData.groups?.find((g) => g.label === "独立概念（无来源文档）");
+    expect(standaloneFileGroup?.items.map((i) => i.name)).toEqual(["独立术语"]);
+    expect(standaloneFileGroup?.jump).toBeUndefined();
   });
 });

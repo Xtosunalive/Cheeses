@@ -56,7 +56,7 @@ describe("ADR-056 auto-ontology 对齐：隐私保护自动附加只读 PII 标�
       // 2) 引用该文档的待确认与已确认概念均继承只读 pii_tagged
       const listBeforeConfirm = first.services.ontology.listConcepts({
         status: "all",
-        group_by: "flat",
+        group_by: "domain",
       });
       const pendingCard = listBeforeConfirm.items.find((c) => c.name === "张三档案");
       expect(pendingCard?.pii_tagged).toBe(true);

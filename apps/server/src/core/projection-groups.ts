@@ -1,0 +1,176 @@
+import type {
+  ConceptCard,
+  ConceptGroup,
+  ConceptGroupBy,
+  ConceptGroupJump,
+  Evidence,
+  OntologyFile,
+  PendingConcept,
+} from "@cheeses/shared";
+import type { RuntimeConcept, RuntimeDocument, RuntimeRelation } from "./read-model.js";
+
+/**
+ * M12（契约 06 §5.5 / ADR-068 ②⑩）：概念列表投影的归堆与组卡 `jump` 解析。
+ * 纯只读函数，供 `read-model-projections.ts` 消费；`flat` 已退役（显式传参由
+ * `ListConceptsQuerySchema.strict()` 在 API 门拒绝 422，投影层只收 3 分组视角）。
+ */
+
+export interface ProjectionSource {
+  readonly documentsById: Map<string, RuntimeDocument>;
+  readonly conceptsById: Map<string, RuntimeConcept>;
+  readonly pendingConcepts: Map<string, PendingConcept>;
+  readonly relationsById: Map<string, RuntimeRelation>;
+  getOntology(): OntologyFile;
+}
+
+const STANDALONE_GROUP_KEY = "__standalone__";
+const STANDALONE_GROUP_LABEL = "独立概念（无来源文档）";
+const ROOT_DIR_KEY = "__root__";
+const ROOT_DIR_LABEL = "根目录";
+const PENDING_DOMAIN_KEY = "__pending_domain__";
+const PENDING_DOMAIN_LABEL = "待确认候选（未归域）";
+
+function parentDirOf(relativePath: string): string {
+  const normalized = relativePath.replace(/\\/g, "/").replace(/^\/+/, "");
+  const idx = normalized.lastIndexOf("/");
+  return idx === -1 ? "" : normalized.slice(0, idx);
+}
+
+export interface CardWithMeta {
+  readonly card: ConceptCard;
+  readonly domainIds: readonly string[];
+  readonly evidencePaths: readonly string[];
+}
+
+export function resolveEvidencePaths(
+  source: ProjectionSource,
+  evidence: readonly Evidence[],
+): string[] {
+  const seen = new Set<string>();
+  const paths: string[] = [];
+  for (const ev of evidence) {
+    const livePath = source.documentsById.get(ev.document_id)?.document.relative_path;
+    const relPath = (livePath ?? ev.relative_path).replace(/\\/g, "/").replace(/^\/+/, "");
+    if (!relPath || seen.has(relPath)) continue;
+    seen.add(relPath);
+    paths.push(relPath);
+  }
+  return paths;
+}
+
+/**
+ * 契约 06 §5.5.3：`jump` 服务端一次性解析（前端零查表零猜测）。
+ * domain 组取组键 `domain_id`；dir 组取目录前缀（根目录组产空串）；file 组按组键
+ * 路径反查活文档 `doc_id`。两类特殊组与解析失败（文档已删 / 改名）不产 `jump`。
+ */
+function resolveGroupJump(
+  source: ProjectionSource,
+  groupBy: ConceptGroupBy,
+  key: string,
+): ConceptGroupJump | undefined {
+  if (groupBy === "domain") {
+    if (key === PENDING_DOMAIN_KEY) {
+      return undefined;
+    }
+    return { kind: "domain", domain_id: key };
+  }
+  if (key === STANDALONE_GROUP_KEY) {
+    return undefined;
+  }
+  if (groupBy === "dir") {
+    return { kind: "dir", dir_prefix: key === ROOT_DIR_KEY ? "" : key };
+  }
+  // groupBy === "file"
+  for (const doc of source.documentsById.values()) {
+    const relPath = doc.document.relative_path.replace(/\\/g, "/").replace(/^\/+/, "");
+    if (relPath === key) {
+      return { kind: "file", doc_id: doc.document.id };
+    }
+  }
+  return undefined;
+}
+
+export function buildConceptGroups(
+  source: ProjectionSource,
+  entries: readonly CardWithMeta[],
+  groupBy: ConceptGroupBy,
+): ConceptGroup[] {
+  if (entries.length === 0) {
+    return [];
+  }
+
+  const buckets = new Map<string, { label: string; items: ConceptCard[]; order: number }>();
+
+  const pushToBucket = (key: string, label: string, card: ConceptCard, order = 0) => {
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = { label, items: [], order };
+      buckets.set(key, bucket);
+    }
+    bucket.items.push(card);
+  };
+
+  if (groupBy === "domain") {
+    const domains = source.getOntology().domains;
+    const domainMeta = new Map<string, { name: string; order: number }>();
+    domains.forEach((dom, index) => {
+      domainMeta.set(dom.id, { name: dom.name, order: index });
+    });
+
+    for (const entry of entries) {
+      if (entry.card.certification === "pending") {
+        pushToBucket(PENDING_DOMAIN_KEY, PENDING_DOMAIN_LABEL, entry.card, 10_000);
+        continue;
+      }
+      const domIds = entry.domainIds.length > 0 ? entry.domainIds : [domains[0]?.id ?? "default"];
+      const seenDom = new Set<string>();
+      for (const did of domIds) {
+        if (seenDom.has(did)) continue;
+        seenDom.add(did);
+        const meta = domainMeta.get(did);
+        pushToBucket(did, meta?.name ?? did, entry.card, meta?.order ?? 5_000);
+      }
+    }
+  } else if (groupBy === "dir") {
+    for (const entry of entries) {
+      if (entry.evidencePaths.length === 0) {
+        pushToBucket(STANDALONE_GROUP_KEY, STANDALONE_GROUP_LABEL, entry.card, 10_000);
+        continue;
+      }
+      const seenDir = new Set<string>();
+      for (const relPath of entry.evidencePaths) {
+        const dir = parentDirOf(relPath);
+        const key = dir === "" ? ROOT_DIR_KEY : dir;
+        if (seenDir.has(key)) continue;
+        seenDir.add(key);
+        pushToBucket(key, dir === "" ? ROOT_DIR_LABEL : `${dir}/`, entry.card, dir === "" ? -1 : 0);
+      }
+    }
+  } else {
+    // groupBy === "file"
+    for (const entry of entries) {
+      if (entry.evidencePaths.length === 0) {
+        pushToBucket(STANDALONE_GROUP_KEY, STANDALONE_GROUP_LABEL, entry.card, 10_000);
+        continue;
+      }
+      for (const relPath of entry.evidencePaths) {
+        pushToBucket(relPath, relPath, entry.card, 0);
+      }
+    }
+  }
+
+  return [...buckets.entries()]
+    .sort(([keyA, a], [keyB, b]) => {
+      if (a.order !== b.order) {
+        return a.order - b.order;
+      }
+      return a.label.localeCompare(b.label, "zh-CN") || keyA.localeCompare(keyB);
+    })
+    .map(([key, bucket]) => ({
+      key,
+      label: bucket.label,
+      count: bucket.items.length,
+      items: bucket.items,
+      jump: resolveGroupJump(source, groupBy, key),
+    }));
+}
