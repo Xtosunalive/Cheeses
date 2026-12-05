@@ -154,7 +154,11 @@ export function DocumentsInboxOverview({
   ];
 
   return (
-    <div className="h-full overflow-y-auto" data-testid="documents-inbox">
+    <div
+      className="h-full overflow-y-auto"
+      style={{ background: token.colorBgContainer }}
+      data-testid="documents-inbox"
+    >
       <div className="mx-auto w-full max-w-[960px] px-6 py-6">
         <SemanticPageTitle title="文档库" />
         <div className="space-y-1.5">
