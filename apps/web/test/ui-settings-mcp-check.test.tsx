@@ -60,14 +60,14 @@ const PARTIAL: CheckAnswerableResponse = {
   status: "partial",
   matched_concepts: [MATCHED_CONCEPT],
   missing_terms: ["零拷贝"],
-  suggestions: ["先确认与「零拷贝」相关的概念已提炼并开放，再重新试测。"],
+  suggestions: ["先确认与「零拷贝」相关的概念已提炼并开放，再重新测试。"],
 };
 
 const UNCOVERED: CheckAnswerableResponse = {
   status: "uncovered",
   matched_concepts: [],
   missing_terms: ["量子纠缠"],
-  suggestions: ["先在知识域中开放与「量子纠缠」相关的概念，再重新试测。"],
+  suggestions: ["先在知识域中开放与「量子纠缠」相关的概念，再重新测试。"],
 };
 
 function Harness({ children }: { children: React.ReactNode }) {
@@ -110,7 +110,7 @@ describe("SPEC settings → MCP 可答性预检 card (v1.0 M10 / ADR-053 / ADR-0
       within(screen.getByTestId("mcp-token-card")).queryByTestId("mcp-check-input"),
     ).toBeNull();
 
-    const input = screen.getByRole("searchbox", { name: "可答性预检问题输入" });
+    const input = screen.getByRole("searchbox", { name: "命中测试问题输入" });
     await user.type(input, "Kafka 的顺序写盘是什么？{enter}");
     await waitFor(() =>
       expect(apiClient.checkAnswerable).toHaveBeenCalledWith({
@@ -120,7 +120,7 @@ describe("SPEC settings → MCP 可答性预检 card (v1.0 M10 / ADR-053 / ADR-0
 
     const status = await within(checkCard).findByTestId("mcp-check-status");
     expect(status.getAttribute("data-status")).toBe("covered");
-    expect(status.textContent).toContain("已覆盖");
+    expect(status.textContent).toContain("命中");
     expect(within(checkCard).getByTestId("mcp-check-matched").textContent).toContain(
       "Apache Kafka",
     );
@@ -144,15 +144,15 @@ describe("SPEC settings → MCP 可答性预检 card (v1.0 M10 / ADR-053 / ADR-0
     await screen.findByTestId("mcp-token-masked");
     const checkCard = screen.getByTestId("mcp-check-card");
 
-    const input = screen.getByRole("searchbox", { name: "可答性预检问题输入" });
+    const input = screen.getByRole("searchbox", { name: "命中测试问题输入" });
     await user.type(input, "量子纠缠{enter}");
     const status = await within(checkCard).findByTestId("mcp-check-status");
     expect(status.getAttribute("data-status")).toBe("uncovered");
-    expect(status.textContent).toContain("未覆盖");
+    expect(status.textContent).toContain("未命中");
     expect(within(checkCard).getByText("未命中任何开放概念")).not.toBeNull();
     expect(within(checkCard).getByTestId("mcp-check-missing").textContent).toContain("量子纠缠");
     expect(within(checkCard).getByTestId("mcp-check-suggestions").textContent).toContain(
-      "再重新试测",
+      "再重新测试",
     );
 
     // 换一个新问题再次提交触发请求失败：就近「重试」按钮绝不伪装空数据
@@ -176,7 +176,7 @@ describe("SPEC settings → MCP 可答性预检 card (v1.0 M10 / ADR-053 / ADR-0
     await screen.findByTestId("mcp-token-masked");
     const checkCard = screen.getByTestId("mcp-check-card");
 
-    const input = screen.getByRole("searchbox", { name: "可答性预检问题输入" });
+    const input = screen.getByRole("searchbox", { name: "命中测试问题输入" });
     await user.type(input, "Kafka 的零拷贝{enter}");
     await waitFor(() =>
       expect(apiClient.checkAnswerable).toHaveBeenCalledWith({ question: "Kafka 的零拷贝" }),
@@ -184,7 +184,7 @@ describe("SPEC settings → MCP 可答性预检 card (v1.0 M10 / ADR-053 / ADR-0
 
     const status = await within(checkCard).findByTestId("mcp-check-status");
     expect(status.getAttribute("data-status")).toBe("partial");
-    expect(status.textContent).toContain("部分覆盖");
+    expect(status.textContent).toContain("部分命中");
     // partial 三段齐渲染：命中概念 + 缺失词 + 补充建议（契约 07 §2.2 三态全量实证）
     expect(within(checkCard).getByTestId("mcp-check-matched").textContent).toContain(
       "Apache Kafka",
@@ -194,7 +194,7 @@ describe("SPEC settings → MCP 可答性预检 card (v1.0 M10 / ADR-053 / ADR-0
       "补充建议",
     );
     expect(within(checkCard).getByTestId("mcp-check-suggestions").textContent).toContain(
-      "再重新试测",
+      "再重新测试",
     );
   });
 });

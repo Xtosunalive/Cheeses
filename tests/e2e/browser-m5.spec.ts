@@ -103,15 +103,15 @@ test.describe("cheeses 0.2 M5 浏览器级 E2E（剧本 8：实时同步胶囊 /
         page.locator('[data-testid="document-row"][data-doc-path="notes/live-sync.md"]'),
       ).toBeVisible();
 
-      // ADR-054①：sync_logs 流水随退役迁至设置页统一「运行与审计流水」，watcher 自动同步条目可见
+      // ADR-054① + ADR-067：sync_logs 流水迁设置页且按通用语义拆「文件同步」卡，watcher 自动同步条目可见
       await openAuditPanel(page);
-      const auditItems = page.getByTestId("audit-log-item");
-      await expect(auditItems.first()).toBeVisible();
-      await expect(auditItems.filter({ hasText: "自动同步" }).first()).toBeVisible();
+      const syncItems = page.getByTestId("audit-sync-card").getByTestId("audit-log-item");
+      await expect(syncItems.first()).toBeVisible();
+      await expect(syncItems.filter({ hasText: "自动同步" }).first()).toBeVisible();
       const syncCategories = new Set<string>();
-      const itemCount = await auditItems.count();
+      const itemCount = await syncItems.count();
       for (let i = 0; i < itemCount; i++) {
-        syncCategories.add((await auditItems.nth(i).getAttribute("data-category")) ?? "");
+        syncCategories.add((await syncItems.nth(i).getAttribute("data-category")) ?? "");
       }
       expect(syncCategories.has("sync")).toBe(true);
       await expectSyncIconRetired(page);

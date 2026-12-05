@@ -11,9 +11,10 @@ const CHECK_STATUS_META: Record<
   CheckAnswerableStatus,
   { label: string; color: "success" | "warning" | "error" }
 > = {
-  covered: { label: "已覆盖", color: "success" },
-  partial: { label: "部分覆盖", color: "warning" },
-  uncovered: { label: "未覆盖", color: "error" },
+  // ADR-067：按行业通用命名（Dify「召回测试」/ 百炼、Coze「命中测试」），协议枚举值不变
+  covered: { label: "命中", color: "success" },
+  partial: { label: "部分命中", color: "warning" },
+  uncovered: { label: "未命中", color: "error" },
 };
 
 /**
@@ -28,7 +29,7 @@ export function McpCheckCard() {
     queryKey: queryKeys.mcpAnswerableCheck(submittedQuestion),
     queryFn: () => apiClient.checkAnswerable({ question: submittedQuestion }),
     enabled: submittedQuestion !== "",
-    // 试测动作必须实时反映知识域授权或概念变更，避免命中旧缓存
+    // 测试动作必须实时反映知识域授权或概念变更，避免命中旧缓存
     staleTime: 0,
     gcTime: 0,
   });
@@ -123,16 +124,16 @@ export function McpCheckCard() {
   };
 
   return (
-    <Card size="small" title="可答性预检" data-testid="mcp-check-card">
+    <Card size="small" title="命中测试" data-testid="mcp-check-card">
       <div className="space-y-3">
         <Input.Search
           value={checkInput}
           onChange={(e) => setCheckInput(e.target.value)}
-          placeholder="输入一个问题试测，例如：Kafka 的顺序写盘是什么？"
-          enterButton="试测"
+          placeholder="输入一个问题测试，例如：Kafka 的顺序写盘是什么？"
+          enterButton="测试"
           loading={submittedQuestion !== "" && checkQuery.isFetching}
           onSearch={handleRunCheck}
-          aria-label="可答性预检问题输入"
+          aria-label="命中测试问题输入"
           data-testid="mcp-check-input"
         />
         {renderCheckBody()}

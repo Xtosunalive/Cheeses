@@ -165,7 +165,7 @@ describe("SPEC settings → MCP panel (v1.0 M10 / ADR-053 / ADR-056 / ADR-064 / 
     expectSettingsPanelBlocks(panel, [
       ["mcp-scope-card", "开放范围"],
       ["mcp-token-card", "访问令牌与配置"],
-      ["mcp-check-card", "可答性预检"],
+      ["mcp-check-card", "命中测试"],
       ["mcp-tools-card", "只读工具"],
     ]);
 

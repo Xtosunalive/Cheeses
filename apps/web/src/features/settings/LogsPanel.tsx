@@ -22,9 +22,10 @@ import {
 import { useState } from "react";
 
 /**
- * 设置 → 运行日志（ADR-056 单职责独立子页；ADR-064 一卡一类拆 2 卡）：
- * - 运行维护卡：兜底「立即校准｜重建搜索索引」（ADR-066：保留天数控制流水列表，随流水卡卡头）；
- * - 运行流水卡：统一承载文件同步与 AI/PII/MCP 审计流水的类别筛选、保留天数与列表。
+ * 设置 → 运行日志（ADR-056 单职责独立子页；ADR-066 一卡一类 + ADR-067 按通用语义拆卡）：
+ * - 运行维护卡：兜底「立即校准｜重建搜索索引」；
+ * - 文件同步卡：sync_logs 流水列表；
+ * - AI 审计卡：AI/PII/MCP 审计流水的子类筛选、保留天数（随列表）与列表。
  */
 
 const AUDIT_STALE_TIME_MS = 10_000;
@@ -52,22 +53,22 @@ const AI_OPERATION_LABELS: Record<string, string> = {
   http_gate_auth: "MCP 令牌拦截",
 };
 
-const CATEGORY_FILTER_OPTIONS: Array<{
+// ADR-067：审计子类筛选（文件同步已拆独立卡，不再出现在此枚举）
+const AUDIT_FILTER_OPTIONS: Array<{
   label: string;
   value: AuditLogCategoryFilter;
 }> = [
   { label: "全部", value: "all" },
-  { label: "同步", value: "sync" },
-  { label: "AI", value: "llm_call" },
-  { label: "PII", value: "pii_event" },
-  { label: "MCP", value: "mcp_query" },
+  { label: "AI 调用", value: "llm_call" },
+  { label: "隐私处理", value: "pii_event" },
+  { label: "MCP 访问", value: "mcp_query" },
 ];
 
 const CATEGORY_LABELS: Record<AuditLogItem["category"], string> = {
-  sync: "同步",
-  llm_call: "AI",
-  pii_event: "PII",
-  mcp_query: "MCP",
+  sync: "文件同步",
+  llm_call: "AI 调用",
+  pii_event: "隐私处理",
+  mcp_query: "MCP 访问",
 };
 
 function pad2(value: number): string {
@@ -117,7 +118,7 @@ function AuditLogRow({ item }: { item: AuditLogItem }) {
 export function LogsPanel() {
   const queryClient = useQueryClient();
   const { token } = theme.useToken();
-  const [category, setCategory] = useState<AuditLogCategoryFilter>("all");
+  const [auditFilter, setAuditFilter] = useState<AuditLogCategoryFilter>("all");
   const [rebuildConfirmOpen, setRebuildConfirmOpen] = useState(false);
 
   const securityQuery = useQuery({
@@ -127,8 +128,8 @@ export function LogsPanel() {
   });
 
   const auditQuery = useQuery({
-    queryKey: queryKeys.auditLogs({ category, limit: 50 }),
-    queryFn: () => apiClient.getAuditLogs({ category, limit: 50 }),
+    queryKey: queryKeys.auditLogs({ category: "all", limit: 50 }),
+    queryFn: () => apiClient.getAuditLogs({ category: "all", limit: 50 }),
     staleTime: AUDIT_STALE_TIME_MS,
   });
 
@@ -178,6 +179,11 @@ export function LogsPanel() {
   });
 
   const auditItems = auditQuery.data?.items ?? [];
+  // ADR-067：文件同步与 AI 审计是两类通用流水，拆卡分别呈现（API 仍单端点合并返回）
+  const syncItems = auditItems.filter((item) => item.category === "sync");
+  const aiItems = auditItems.filter((item) => item.category !== "sync");
+  const filteredAiItems =
+    auditFilter === "all" ? aiItems : aiItems.filter((item) => item.category === auditFilter);
 
   return (
     <div className="flex flex-col gap-4" data-testid="settings-logs-panel">
@@ -214,14 +220,46 @@ export function LogsPanel() {
         </div>
       </Card>
 
+      <Card size="small" title="文件同步" data-testid="audit-sync-card">
+        {auditQuery.isLoading ? (
+          <div className="flex justify-center py-6">
+            <Spin />
+          </div>
+        ) : auditQuery.isError ? (
+          <QueryErrorState
+            error={auditQuery.error}
+            onRetry={() => void auditQuery.refetch()}
+            compact
+          />
+        ) : syncItems.length === 0 ? (
+          <div
+            className="rounded-[6px] px-3 py-5 text-center"
+            style={{ background: token.colorFillQuaternary, color: token.colorTextTertiary }}
+            data-testid="audit-sync-empty"
+          >
+            暂无文件同步记录
+          </div>
+        ) : (
+          <div className="max-h-[320px] overflow-y-auto" data-testid="audit-sync-list">
+            <List
+              size="small"
+              split
+              dataSource={syncItems}
+              rowKey={(item) => `${item.source}-${item.id}`}
+              renderItem={(item) => <AuditLogRow item={item} />}
+            />
+          </div>
+        )}
+      </Card>
+
       <Card
         size="small"
-        title="运行流水"
+        title="AI 审计"
         data-testid="audit-logs-panel"
-        /* ADR-066：保留天数控制的是下方流水列表，随列表归位到本卡卡头 */
+        /* ADR-066：保留天数控制的是下方审计列表，随列表归位到本卡卡头 */
         extra={
           <Space size={6}>
-            <Typography.Text type="secondary">流水保留</Typography.Text>
+            <Typography.Text type="secondary">审计保留</Typography.Text>
             <Select
               size="small"
               value={securityQuery.data?.audit_retention_days ?? 90}
@@ -241,9 +279,9 @@ export function LogsPanel() {
         <div className="pb-2">
           <Segmented<AuditLogCategoryFilter>
             size="small"
-            value={category}
-            onChange={(value) => setCategory(value)}
-            options={CATEGORY_FILTER_OPTIONS}
+            value={auditFilter}
+            onChange={(value) => setAuditFilter(value)}
+            options={AUDIT_FILTER_OPTIONS}
             data-testid="audit-category-filter"
           />
         </div>
@@ -258,23 +296,20 @@ export function LogsPanel() {
             onRetry={() => void auditQuery.refetch()}
             compact
           />
-        ) : auditItems.length === 0 ? (
+        ) : filteredAiItems.length === 0 ? (
           <div
             className="rounded-[6px] px-3 py-5 text-center"
-            style={{
-              background: token.colorFillQuaternary,
-              color: token.colorTextTertiary,
-            }}
+            style={{ background: token.colorFillQuaternary, color: token.colorTextTertiary }}
             data-testid="audit-logs-empty"
           >
-            暂无运行记录
+            暂无 AI 审计记录
           </div>
         ) : (
-          <div className="max-h-[420px] overflow-y-auto" data-testid="audit-logs-list">
+          <div className="max-h-[320px] overflow-y-auto" data-testid="audit-logs-list">
             <List
               size="small"
               split
-              dataSource={auditItems}
+              dataSource={filteredAiItems}
               rowKey={(item) => `${item.source}-${item.id}`}
               renderItem={(item) => <AuditLogRow item={item} />}
             />

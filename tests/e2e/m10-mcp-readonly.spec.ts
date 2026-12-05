@@ -24,7 +24,7 @@ import { assertNoPathLeakage, createConceptViaApi, scanLibraryViaApi } from "./f
  * 设置 →「MCP」子页挂出（侧栏顺序：知识域/隐私保护/模型/语义编译/MCP/运行日志）→
  * 接入概览（开放域数/概念数/7 只读工具清单/脱敏令牌）→ 复制配置（剪贴板内嵌真实令牌，
  * 复制即可用）→ 重置令牌 Popconfirm（旧配置立即失效实测）→ 单行可答性预检试测三态展示
- * （covered / partial / uncovered，私有域主题未覆盖且不泄露）→ 切「运行日志」按 MCP
+ * （covered / partial / uncovered，私有域主题未命中且不泄露）→ 切「运行日志」按 MCP
  * 类别筛选可见记账行。
  *
  * Web 挂点（Agent-Web M10 实际产出，实测对齐）：
@@ -109,9 +109,9 @@ async function runPrecheck(
   expectedStatus: "covered" | "partial" | "uncovered",
 ): Promise<void> {
   // AntD Input.Search 的 data-testid 落在外层容器，实际输入框为内层 <input>；
-  // AntD 对双字按钮文案自动插空格（「试测」渲染为「试 测」），按正则匹配
+  // AntD 对双字按钮文案自动插空格（「测试」渲染为「测 试」），按正则匹配
   await page.getByTestId("mcp-check-input").locator("input").fill(question);
-  await page.getByRole("button", { name: /试\s*测/ }).click();
+  await page.getByRole("button", { name: /测\s*试/ }).click();
   const status = page.getByTestId("mcp-check-status");
   await expect(status).toBeVisible();
   await expect(status).toHaveAttribute("data-status", expectedStatus);
@@ -231,7 +231,7 @@ test.describe("cheeses v1.0 M10 浏览器级 E2E（剧本 13：设置 → MCP �
       expect(copiedConfig.http_config.url).toContain("/mcp");
       expect(copiedConfig.http_config.headers.Authorization).toBe(`Bearer ${plainTokenBefore}`);
 
-      // ④ 单行可答性预检三态：covered / partial / uncovered（私有域主题未覆盖不泄露）
+      // ④ 单行命中测试三态：covered / partial / uncovered（私有域主题未命中不泄露）
       await runPrecheck(page, QUESTION_COVERED, "covered");
       await expect(page.getByTestId("mcp-check-matched")).toContainText("Zetaflow Engine");
       await runPrecheck(page, QUESTION_PARTIAL, "partial");
@@ -281,7 +281,10 @@ test.describe("cheeses v1.0 M10 浏览器级 E2E（剧本 13：设置 → MCP �
       // ⑥ 切「运行日志」按 MCP 类别筛选：可见 mcp_query 记账行（预检与 401 尝试均记账）
       await page.getByTestId("settings-menu-logs").click();
       await expect(page.getByTestId("audit-category-filter")).toBeVisible();
-      await page.getByTestId("audit-category-filter").getByText("MCP", { exact: true }).click();
+      await page
+        .getByTestId("audit-category-filter")
+        .getByText("MCP 访问", { exact: true })
+        .click();
       const mcpRows = page.locator('[data-testid="audit-log-item"][data-category="mcp_query"]');
       await expect(mcpRows.first()).toBeVisible();
       expect(await mcpRows.count()).toBeGreaterThanOrEqual(1);

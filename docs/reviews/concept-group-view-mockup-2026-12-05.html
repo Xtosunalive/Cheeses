@@ -1,0 +1,669 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>概念库分组视图 · 示意原型（M12 打磨稿 v2）</title>
+<style>
+  :root {
+    --bg: #f5f5f5; --card: #ffffff; --hover: rgba(0,0,0,0.04);
+    --text: #252a30; --text-2: #4c5054; --text-3: #5c6166; --text-4: #b3b4b7;
+    --border: rgba(0,0,0,0.15); --border-weak: rgba(0,0,0,0.06);
+    --primary: #1677ff; --primary-weak: rgba(22,119,255,0.1);
+    --ok: #52c41a; --warn: #faad14; --err: #ff4d4f; --pii: #eb2f96;
+    --mask: rgba(0,0,0,0.4); --seg-bg: rgba(0,0,0,0.04);
+    --shadow: 0 6px 16px rgba(0,0,0,0.08), 0 3px 6px rgba(0,0,0,0.06);
+    --shadow-lg: 0 24px 64px rgba(0,0,0,0.2);
+  }
+  body[data-theme="dark"] {
+    --bg: #141414; --card: #1f1f1f; --hover: rgba(255,255,255,0.06);
+    --text: rgba(255,255,255,0.9); --text-2: rgba(255,255,255,0.72); --text-3: rgba(255,255,255,0.55); --text-4: rgba(255,255,255,0.3);
+    --border: rgba(255,255,255,0.17); --border-weak: rgba(255,255,255,0.08);
+    --primary: #1668dc; --primary-weak: rgba(22,104,220,0.25);
+    --mask: rgba(0,0,0,0.6); --seg-bg: rgba(255,255,255,0.08);
+    --shadow: 0 6px 16px rgba(0,0,0,0.45), 0 3px 6px rgba(0,0,0,0.35);
+    --shadow-lg: 0 24px 64px rgba(0,0,0,0.6);
+  }
+  * { box-sizing: border-box; margin: 0; }
+  [hidden] { display: none !important; }
+  body {
+    font-family: -apple-system, "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.5;
+  }
+  button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+
+  /* ── 顶栏 + 左侧导航（示意） ─────────────────────────── */
+  .topbar {
+    height: 48px; background: var(--card); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; padding: 0 16px;
+  }
+  .crumb { color: var(--text-3); font-size: 12px; }
+  .topbar-right { display: flex; align-items: center; gap: 12px; }
+  .ksearch {
+    border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px;
+    color: var(--text-4); font-size: 12px; background: var(--card);
+  }
+  .iconbtn {
+    width: 28px; height: 28px; border-radius: 6px; display: inline-flex;
+    align-items: center; justify-content: center; color: var(--text-2); font-size: 16px;
+  }
+  .iconbtn:hover { background: var(--hover); }
+
+  .shell { display: flex; min-height: calc(100vh - 49px); }
+  .navrail {
+    width: 48px; padding: 12px 0; display: flex; flex-direction: column;
+    align-items: center; gap: 6px;
+  }
+  .navicon {
+    width: 32px; height: 32px; border-radius: 6px; display: flex; align-items: center;
+    justify-content: center; color: var(--text-3); font-size: 15px;
+  }
+  .navicon.active { color: var(--primary); background: var(--hover); }
+  .navrail .spacer { flex: 1; }
+
+  /* ── 页面主体：960px 容器 ───────────────────────────── */
+  .page { width: 960px; max-width: calc(100vw - 64px); margin: 0 auto; padding: 16px 0 48px; }
+
+  /* ── 胶囊控制舱：搜索 + 标签 + 分组视角下拉（吸顶） ── */
+  .controls { position: sticky; top: 12px; z-index: 30; display: flex; gap: 12px; margin-bottom: 12px; }
+  .pill {
+    flex: 1; display: flex; align-items: center; background: var(--card);
+    border: 1px solid var(--border); border-radius: 999px; padding: 4px 6px 4px 14px;
+    box-shadow: var(--shadow); transition: box-shadow 0.2s, border-color 0.2s;
+  }
+  .pill:focus-within { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-weak), var(--shadow); }
+  .pill .icon { color: var(--text-3); width: 18px; flex: none; }
+  .pill input {
+    border: none; background: transparent; outline: none; width: 100%;
+    font-size: 14px; color: var(--text); padding: 6px 10px; font-family: inherit;
+  }
+  .pill input::placeholder { color: var(--text-4); }
+  .pdiv { width: 1px; height: 20px; background: var(--border); margin: 0 6px; flex: none; }
+  .pill select {
+    border: none; background: transparent; outline: none; cursor: pointer;
+    font-size: 12px; color: var(--text-2); padding: 6px 20px 6px 8px; font-family: inherit;
+    appearance: none; -webkit-appearance: none;
+    background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235c6166' stroke-width='2' stroke-linecap='round'%3e%3cpolyline points='6 9 12 15 18 9'/%3e%3c/svg%3e");
+    background-repeat: no-repeat; background-position: right 2px center; background-size: 12px;
+  }
+  .gwrap { position: relative; flex: none; }
+  .gbtn {
+    display: flex; align-items: center; gap: 6px; background: var(--seg-bg);
+    padding: 7px 12px; border-radius: 999px; font-size: 12px; color: var(--text);
+    white-space: nowrap;
+  }
+  .gbtn:hover { background: var(--hover); }
+  .gbtn svg { width: 12px; height: 12px; color: var(--text-3); transition: transform 0.2s; }
+  .gwrap.open .gbtn svg { transform: rotate(180deg); }
+  .gmenu {
+    position: absolute; top: calc(100% + 8px); right: 0; min-width: 150px;
+    background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+    box-shadow: var(--shadow-lg); padding: 4px; z-index: 40;
+    opacity: 0; visibility: hidden; transform: translateY(-6px);
+    transition: all 0.18s ease;
+  }
+  .gwrap.open .gmenu { opacity: 1; visibility: visible; transform: none; }
+  .gitem {
+    display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    padding: 8px 12px; border-radius: 6px; font-size: 12px; cursor: pointer; color: var(--text);
+  }
+  .gitem:hover { background: var(--hover); }
+  .gitem.active { color: var(--primary); background: var(--primary-weak); font-weight: 600; }
+  .gitem .ck { visibility: hidden; }
+  .gitem.active .ck { visibility: visible; }
+  .create-btn {
+    flex: none; width: 38px; height: 38px; border-radius: 999px; background: var(--primary);
+    color: #fff; font-size: 18px; display: flex; align-items: center; justify-content: center;
+    box-shadow: var(--shadow);
+  }
+  .create-btn:hover { opacity: 0.88; }
+
+  /* ── 状态页签（分组视角已移入控制舱） ───────────────── */
+  .tabbar { border-bottom: 1px solid var(--border); display: flex; align-items: flex-end; gap: 4px; }
+  .tab {
+    padding: 8px 12px 6px; color: var(--text-2); font-size: 14px; cursor: pointer;
+    border-bottom: 2px solid transparent; display: flex; align-items: center; gap: 4px;
+  }
+  .tab .cnt { font-size: 12px; color: var(--text-3); }
+  .tab.active { color: var(--primary); border-bottom-color: var(--primary); }
+
+  /* ── 分组大卡片网格（沿用知识域卡片先例：1 列 → 2 列） ── */
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; align-items: start; }
+  @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+  .gcard {
+    background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+    padding: 14px 16px; cursor: pointer;
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+  }
+  .gcard:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
+  .gcard-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; gap: 8px; }
+  .gcard-title { font-size: 14px; font-weight: 600; }
+  .gcard-sunk .gcard-title { color: var(--text-2); font-weight: 500; }
+  .countpill {
+    font-size: 12px; color: var(--text-3); background: var(--seg-bg);
+    padding: 1px 10px; border-radius: 999px; flex: none;
+  }
+  .cellbox { display: flex; flex-direction: column; gap: 6px; }
+
+  /* ── 概念小卡：默认最小单行，鼠标扫过就地展开 ───────── */
+  .cell {
+    border: 1px solid var(--border-weak); border-radius: 8px; cursor: pointer;
+    background: transparent; transition: background 0.18s, box-shadow 0.18s, border-color 0.18s;
+  }
+  .cell:hover {
+    background: var(--card); border-color: var(--border);
+    box-shadow: var(--shadow); position: relative; z-index: 2;
+  }
+  .cell-line { display: flex; align-items: center; gap: 8px; padding: 6px 10px; min-width: 0; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.err { background: var(--err); }
+  .dot.pii { width: 6px; height: 6px; background: var(--pii); }
+  .cname { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ctags { display: flex; gap: 4px; flex: none; margin-left: auto; }
+  .tag {
+    font-size: 12px; color: var(--text-3); background: var(--hover);
+    border-radius: 4px; padding: 0 5px; line-height: 18px;
+  }
+  .cell-details { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.22s ease; }
+  .cell:hover .cell-details { grid-template-rows: 1fr; }
+  .cell-details > div { overflow: hidden; min-height: 0; }
+  .d-body { padding: 2px 10px 10px; border-top: 1px dashed var(--border-weak); margin: 0 0; padding-top: 8px; }
+  .d-alias { font-size: 12px; color: var(--text-3); }
+  .d-status { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-3); margin-top: 4px; }
+  .d-path { color: var(--text-4); margin-top: 2px; }
+
+  /* ── 概念详情（示意） ── */
+  .backbtn {
+    border: 1px solid var(--border); border-radius: 6px; padding: 4px 12px;
+    font-size: 12px; color: var(--text-2); background: var(--card);
+  }
+  .backbtn:hover { color: var(--primary); border-color: var(--primary); }
+  .dcard { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 20px; margin-top: 12px; }
+  .dtitle { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 600; }
+  .dline { font-size: 12px; color: var(--text-3); margin-top: 6px; }
+  .dsec { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border-weak); }
+  .dsec h3 { font-size: 12px; color: var(--text-3); font-weight: 600; margin-bottom: 6px; }
+  .dsec p { font-size: 12px; color: var(--text-2); }
+  .dsec ul { margin: 0; padding-left: 16px; font-size: 12px; color: var(--text-2); }
+  .dsec li { margin: 3px 0; }
+  .badge {
+    margin-left: auto; font-size: 12px; padding: 0 8px; border-radius: 4px; line-height: 20px;
+    background: var(--seg-bg); color: var(--text-2);
+  }
+  .badge.ok { background: rgba(82,196,26,0.12); color: #1d7a3e; }
+  .badge.warn { background: rgba(250,173,20,0.15); color: #ad6800; }
+  .badge.err { background: rgba(255,77,79,0.12); color: #cf1322; }
+  .d-sum { font-size: 12px; color: var(--text-2); margin-top: 8px; }
+  .d-points { margin: 6px 0 0; padding-left: 16px; font-size: 12px; color: var(--text-3); }
+  .d-points li { margin: 2px 0; }
+  .d-meta { margin-top: 8px; font-size: 12px; color: var(--text-3); }
+  .d-meta .pii-t { color: var(--pii); }
+  .more { display: none; }
+
+  /* ── 待确认 / 格式异常：紧凑行列表（按当前视角分节） ── */
+  .section-title { font-size: 12px; color: var(--text-3); margin: 16px 0 4px; }
+  .listbox { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 4px; }
+  .listrow {
+    display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px;
+    border-radius: 6px; cursor: pointer;
+  }
+  .listrow:hover { background: var(--hover); }
+  .listrow .alias2 { color: var(--text-3); font-size: 12px; }
+  .listrow .tail {
+    color: var(--text-3); font-size: 12px; flex: 1; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; text-align: right;
+  }
+  .listrow .tail.err-t { color: var(--err); }
+  .cluster {
+    background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px 12px; margin: 12px 0 0; display: flex; align-items: center; gap: 10px;
+    font-size: 12px; color: var(--text-2);
+  }
+  .cluster .grow { flex: 1; }
+  .minibtn {
+    border: 1px solid var(--border); border-radius: 6px; padding: 3px 10px;
+    font-size: 12px; color: var(--text-2); background: var(--card);
+  }
+  .minibtn:hover { color: var(--primary); border-color: var(--primary); }
+
+  /* ── 近全屏浏览弹窗：毛玻璃 + 缩放浮现 + 分页 ───────── */
+  .mask {
+    position: fixed; inset: 0; background: var(--mask); backdrop-filter: blur(4px);
+    display: flex; align-items: center; justify-content: center; padding: 24px; z-index: 100;
+    opacity: 0; visibility: hidden; transition: all 0.25s ease;
+  }
+  .mask.show { opacity: 1; visibility: visible; }
+  .modal {
+    background: var(--card); border-radius: 12px; box-shadow: var(--shadow-lg);
+    width: min(1400px, 100vw - 48px); height: min(90vh, 100vh - 48px); min-height: 420px;
+    display: flex; flex-direction: column; overflow: hidden;
+    transform: scale(0.96) translateY(8px); transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .mask.show .modal { transform: none; }
+  .modal-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 16px 24px; border-bottom: 1px solid var(--border);
+  }
+  .modal-title { font-size: 18px; font-weight: 600; }
+  .modal-title small { font-size: 12px; color: var(--text-3); font-weight: 400; margin-left: 8px; }
+  .modal-body {
+    flex: 1; padding: 20px 24px; overflow: hidden;
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+    gap: 12px; align-content: flex-start;
+  }
+  .mcard {
+    border: 1px solid var(--border-weak); border-radius: 8px; padding: 10px 12px;
+    cursor: pointer; transition: background 0.15s, border-color 0.15s;
+  }
+  .mcard:hover { background: var(--hover); border-color: var(--border); }
+  .mcard .mline1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .mcard .mline2 { display: flex; align-items: center; gap: 8px; margin-top: 6px; min-width: 0; }
+  .mcard .malias { font-size: 12px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mcard .mtail {
+    margin-top: 8px; font-size: 12px; color: var(--text-3); white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis;
+  }
+  .mcard .mtail.err-t { color: var(--err); }
+  .modal-foot {
+    border-top: 1px solid var(--border); padding: 12px; display: flex;
+    justify-content: center; align-items: center; gap: 14px; font-size: 12px; color: var(--text-2);
+  }
+  .pagebtn {
+    border: 1px solid var(--border); border-radius: 6px; padding: 4px 14px;
+    font-size: 12px; color: var(--text-2); background: var(--card);
+  }
+  .pagebtn:hover:not(:disabled) { color: var(--primary); border-color: var(--primary); }
+  .pagebtn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  /* ── 空状态 ── */
+  .empty { text-align: center; padding: 72px 20px; color: var(--text-3); }
+  .empty .big { font-size: 18px; margin-bottom: 6px; }
+  .empty p { font-size: 12px; color: var(--text-4); }
+
+  .pagenote { margin-top: 16px; font-size: 12px; color: var(--text-4); }
+</style>
+</head>
+<body data-theme="light">
+
+<div class="topbar">
+  <div class="crumb">概念库</div>
+  <div class="topbar-right">
+    <div class="ksearch">搜索概念、属性、文档… ⌘K</div>
+    <button class="iconbtn" onclick="toggleTheme()" title="切换主题">◑</button>
+  </div>
+</div>
+
+<div class="shell">
+  <nav class="navrail">
+    <div class="navicon active" title="概念库">◇</div>
+    <div class="navicon" title="图谱">⬡</div>
+    <div class="navicon" title="文档库">▤</div>
+    <div class="spacer"></div>
+    <div class="navicon" title="设置">⚙</div>
+  </nav>
+
+  <main>
+    <div class="page">
+
+      <div id="listwrap">
+      <!-- 胶囊控制舱：搜索 + 标签 + 分组视角（吸顶） -->
+      <div class="controls">
+        <div class="pill">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+          <input id="q" type="text" placeholder="搜索概念或别名…" oninput="onFilterChange()">
+          <div class="pdiv"></div>
+          <select id="tagSel" onchange="onFilterChange()">
+            <option value="">全部标签</option>
+          </select>
+          <div class="pdiv"></div>
+          <div class="gwrap" id="gwrap">
+            <button class="gbtn" onclick="toggleGroupMenu(event)"><span id="gLabel">按知识域</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </button>
+            <div class="gmenu" id="gmenu">
+              <div class="gitem active" data-dim="domain" onclick="setDim('domain', this)">按知识域 <span class="ck">✓</span></div>
+              <div class="gitem" data-dim="dir" onclick="setDim('dir', this)">按目录 <span class="ck">✓</span></div>
+              <div class="gitem" data-dim="file" onclick="setDim('file', this)">按文件 <span class="ck">✓</span></div>
+            </div>
+          </div>
+        </div>
+        <button class="create-btn" title="新建概念">＋</button>
+      </div>
+
+      <!-- 状态页签 -->
+      <div class="tabbar">
+        <div class="tab active" data-tab="all" onclick="switchTab('all')">全部 <span class="cnt" id="c-all">0</span></div>
+        <div class="tab" data-tab="pending" onclick="switchTab('pending')">待确认 <span class="cnt" id="c-pending">0</span></div>
+        <div class="tab" data-tab="certified" onclick="switchTab('certified')">已确认 <span class="cnt" id="c-certified">0</span></div>
+        <div class="tab" data-tab="invalid" onclick="switchTab('invalid')">格式异常 <span class="cnt" id="c-invalid">0</span></div>
+      </div>
+
+      <section id="content"></section>
+      </div>
+
+      <section id="detailview" hidden>
+        <button class="backbtn" onclick="closeDetail()">← 返回</button>
+        <div class="dcard" id="detail-body"></div>
+      </section>
+
+      <div class="pagenote">示意原型 v2 · 胶囊控制舱 + 组卡（小卡扫过就地展开）+ 近全屏弹窗 · 数据为演示用假数据 · 右上 ◑ 切深色主题</div>
+    </div>
+  </main>
+</div>
+
+<!-- 近全屏浏览弹窗 -->
+<div class="mask" id="mask">
+  <div class="modal" role="dialog" aria-label="分组浏览弹窗">
+    <div class="modal-head">
+      <div class="modal-title" id="modal-title">组名 <small>· N 个概念</small></div>
+      <button class="iconbtn" onclick="closeModal()" title="关闭">✕</button>
+    </div>
+    <div class="modal-body" id="modal-body"></div>
+    <div class="modal-foot" id="modal-foot"></div>
+  </div>
+</div>
+
+<script>
+/* ── 演示数据 ──
+   状态灯：绿=已确认 黄=待确认 红=格式异常；品红小点=来源命中隐私（PII）
+   指标条已退役：任何视图都不再出现「要点/属性/关系/出处」统计格 */
+const STATUS_TEXT = { certified: "已确认", pending: "待确认", invalid: "格式异常" };
+const DOT = { certified: "ok", pending: "warn", invalid: "err" };
+const BADGE = { certified: "ok", pending: "warn", invalid: "err" };
+
+const SEC = ["JWT","OAuth","mTLS","SSO","RBAC","ABAC","AES","RSA","SHA-256","HMAC","TLS 握手","证书链","CRL","OCSP","OIDC","SAML","Kerberos","TOTP","FIDO2","WebAuthn","PBKDF2","bcrypt","Argon2","盐值","初始向量 IV"];
+const ALIAS = { "JWT":"JSON Web Token","mTLS":"双向 TLS","SSO":"单点登录","AES":"高级加密标准","SHA-256":"安全散列算法 2","TLS 握手":"Handshake","OIDC":"OpenID Connect","TOTP":"时间一次性密码","初始向量 IV":"Initialization Vector" };
+const slug = n => { const s = n.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""); return s || "c" + Math.abs(hash(n)); };
+function hash(s){ let h=0; for (const c of s) h=(h*31+c.charCodeAt(0))|0; return h; }
+
+const items = [];
+SEC.forEach((n, i) => items.push({
+  name: n, alias: ALIAS[n] || "", tags: n === "JWT" ? ["认证","安全"] : (i % 3 === 0 ? ["加密"] : i % 3 === 1 ? ["协议"] : ["密钥"]),
+  status: "certified", domains: ["工程笔记"], dirs: ["notes/安全"], files: ["notes/安全/" + slug(n) + ".md"],
+  summary: n + "（" + (ALIAS[n] || "安全领域核心概念") + "）：用于" + (i % 2 ? "身份认证与授权" : "数据加密与完整性校验") + "的标准机制。",
+  points: ["解决的核心问题：在不安全信道上建立可信凭据", "工程落地时注意密钥轮换与最小权限", "常见误用：把传输安全当成存储安全"]
+}));
+items[0].cross = 3; items[0].drift = true;            // JWT：跨 3 篇 · 来源有改动
+items[2].pii = true;                                   // mTLS：来源命中隐私
+
+[
+  { name:"零信任", alias:"Zero Trust", tags:["安全"], summary:"零信任（Zero Trust）：默认不信任任何内外网络位置，持续验证的安全架构。", points:["永不默认信任，持续验证","与 VPN 边界模型对比"], dirs:["notes/安全","notes/方法"], files:["notes/安全/zero-trust.md","notes/方法/zero-trust.md"], cross:2, domains:["日常空间","工程笔记"] },
+  { name:"个人知识管理", alias:"PKM", tags:["方法"], summary:"个人知识管理（PKM）：对个人信息进行采集、组织与复用的实践。", points:["采集 → 组织 → 复用闭环"], pii:true },
+  { name:"本地优先", alias:"Local-first", tags:["理念"], summary:"本地优先（Local-first）：软件默认把数据与计算放在本地，网络只作同步。", points:["本地数据所有权","同步冲突处理是难点"] },
+  { name:"双链笔记", alias:"", tags:["方法"], summary:"双链笔记：通过双向链接把知识片段织成网络而非目录树。", points:["链接即语义","反链面板暴露知识入口"] },
+  { name:"卡片盒笔记法", alias:"Zettelkasten", tags:["方法"], summary:"卡片盒笔记法：以原子化卡片与链接逐步生长出个人知识网络。", points:["一卡一念","链接优于分类"] }
+].forEach(o => items.push(Object.assign({ status:"certified", domains:["日常空间"], dirs:["notes/方法"], files:["notes/方法/" + slug(o.name) + ".md"] }, o)));
+
+[
+  { name:"Obsidian", alias:"", summary:"Obsidian：基于本地 Markdown 文件的个人知识管理工具。", points:["本地 .md 为真身","插件生态丰富"] },
+  { name:"Markdown", alias:"", summary:"Markdown：轻量标记语言，用纯文本表达结构。", points:["纯文本可版本化","语法子集即可满足写作"] },
+  { name:"YAML", alias:"", summary:"YAML：面向配置的可读序列化格式。", points:["缩进即结构","重复键是常见事故源"] },
+  { name:"frontmatter", alias:"", summary:"frontmatter：文件顶部 YAML 元数据块，承载结构化字段。", points:["元数据与正文分离"] },
+  { name:"Git", alias:"", summary:"Git：分布式版本控制，本地知识库的时间线。", points:["提交即快照","回退记为新版本"] },
+  { name:"Vault", alias:"仓库", summary:"Vault：Obsidian 对一个知识库目录的称呼。", points:["一库一宇宙"] }
+].forEach(o => items.push(Object.assign({ status:"certified", tags:["工具"], domains:["默认知识域"], dirs:["notes/工具"], files:["notes/工具/" + slug(o.name) + ".md"] }, o)));
+
+/* 格式异常：无来源证据 → 目录/文件视角落「独立概念（无来源文档）」，知识域视角落默认域 */
+items.push({ name:"损坏页示例", alias:"", tags:[], status:"invalid", domains:["默认知识域"], dirs:[], files:[],
+  summary:"", error:"frontmatter 解析失败：第 3 行「domian_ids」未知字段（VAL-06）" });
+
+/* 待确认：未归域（知识域视角沉底的独立组），但有来源目录/文件 */
+[
+  { name:"数据编织", alias:"Data Fabric", tags:["方法"], excerpt:"…原文第 12 行摘录：「数据编织 是一种面向领域数据环境的分布式架构思路…」" },
+  { name:"数据血缘", alias:"Data Lineage", tags:["治理"], excerpt:"…原文第 8 行摘录：「数据血缘 记录字段级加工链路，支撑影响分析…」" },
+  { name:"语义层", alias:"Semantic Layer", tags:["治理"], excerpt:"…原文第 21 行摘录：「语义层 把物理表映射为业务可读的指标口径…」" }
+].forEach(o => items.push(Object.assign({ status:"pending", domains:[], dirs:["notes/治理"], files:["notes/治理/" + slug(o.name) + ".md"],
+  summary:o.name + "（" + o.alias + "）：待确认候选。", points:[] }, o)));
+
+/* ── 状态 ── */
+let dim = "domain", tab = "all", q = "", tag = "";
+let modalGroup = null, modalPage = 0;
+
+/* ── 过滤 ── */
+function matchFilters(it) {
+  const mq = !q || it.name.toLowerCase().includes(q) || (it.alias || "").toLowerCase().includes(q);
+  const mt = !tag || it.tags.includes(tag);
+  return mq && mt;
+}
+const filtered = () => items.filter(matchFilters);
+
+/* ── 分组（知识域 / 目录 / 文件；独立概念、未归域沉底） ── */
+const SINKS = { domain: "待确认候选（未归域）", standalone: "独立概念（无来源文档）" };
+function groupItems(list, d) {
+  const map = new Map();
+  const push = (key, it) => { if (!map.has(key)) map.set(key, []); map.get(key).push(it); };
+  for (const it of list) {
+    if (d === "domain") {
+      const doms = it.domains && it.domains.length ? it.domains : [SINKS.domain];
+      doms.forEach(k => push(k, it));
+    } else {
+      const arr = d === "dir" ? it.dirs : it.files;
+      if (!arr || !arr.length) push(SINKS.standalone, it);
+      else arr.forEach(k => push(k, it));
+    }
+  }
+  const sinks = [SINKS.domain, SINKS.standalone];
+  return [...map.keys()].sort((a, b) => {
+    const sa = sinks.indexOf(a), sb = sinks.indexOf(b);
+    if (sa !== sb) return (sa === -1 ? 0 : 1) - (sb === -1 ? 0 : 1);
+    return a.localeCompare(b, "zh-CN");
+  }).map(key => {
+    const its = map.get(key);
+    its.sort((x, y) => (x.status === "invalid" ? 0 : 1) - (y.status === "invalid" ? 0 : 1) || x.name.localeCompare(y.name, "zh-CN") || (x.id > y.id ? 1 : -1));
+    return { key, label: key, items: its, sunk: sinks.includes(key) };
+  });
+}
+const sortForCards = list => [...list].sort((x, y) =>
+  (x.status === "invalid" ? 0 : 1) - (y.status === "invalid" ? 0 : 1) || x.name.localeCompare(y.name, "zh-CN"));
+
+/* ── 渲染：概念小卡（默认最小单行，扫过就地展开） ── */
+function cellHTML(it, inModal) {
+  if (inModal) {
+    const tail = it.status === "invalid" ? `<div class="mtail err-t">${it.error}</div>`
+      : it.status === "pending" ? `<div class="mtail">${it.excerpt}</div>`
+      : `<div class="mtail">${it.summary}</div>`;
+    return `<div class="mcard" data-item='${JSON.stringify(it).replace(/'/g, "&#39;")}' title="点击进概念详情（示意）" onclick="openDetailEl(this)">
+      <div class="mline1"><div class="dot ${DOT[it.status]}" title="${STATUS_TEXT[it.status]}"></div>
+        <span class="cname">${it.name}</span>
+        ${it.pii ? `<span class="dot pii" title="含隐私内容（已标记 PII）"></span>` : ""}</div>
+      <div class="mline2"><span class="malias">${it.alias || "—"}</span></div>
+      ${tail}</div>`;
+  }
+  const detailBody = it.status === "invalid" ? `<div class="d-sum" style="color:var(--err)">${it.error}</div>`
+    : it.status === "pending" ? `<div class="d-sum">${it.excerpt}</div>`
+    : `<div class="d-sum">${it.summary}</div>
+       <ul class="d-points">${(it.points || []).slice(0, 2).map(p => `<li>${p}</li>`).join("")}</ul>`;
+  const pathTxt = dim === "domain" ? (it.dirs || []).join(" · ")
+    : dim === "dir" ? (it.files || []).join(" · ")
+    : (it.dirs || []).join(" · ");
+  const metas = [];
+  if (it.cross) metas.push(`跨 ${it.cross} 篇文档`);
+  if (it.drift) metas.push("来源有改动");
+  if (it.pii) metas.push(`<span class="pii-t">含隐私标记</span>`);
+  return `<div class="cell" title="点击进概念详情（示意）" onclick="event.stopPropagation();openDetailEl(this)">
+    <div class="cell-line">
+      <div class="dot ${DOT[it.status]}" title="${STATUS_TEXT[it.status]}"></div>
+      <span class="cname">${it.name}</span>
+      <span class="ctags">${it.tags.slice(0, 2).map(t => `<span class="tag">${t}</span>`).join("")}</span>
+      ${it.pii ? `<span class="dot pii" title="含隐私内容（已标记 PII）"></span>` : ""}
+    </div>
+    <div class="cell-details"><div><div class="d-body">
+      ${it.alias ? `<div class="d-alias">${it.alias}</div>` : ""}
+      ${pathTxt ? `<div class="d-path">${pathTxt}</div>` : ""}
+      ${detailBody}
+      ${metas.length ? `<div class="d-meta">${metas.join(" · ")}</div>` : ""}
+    </div></div></div>
+  </div>`;
+}
+
+function emptyHTML() {
+  return `<div class="empty"><div class="big">没有找到匹配的概念或分组</div><p>换个搜索词或标签再试试</p></div>`;
+}
+
+/* ── 渲染：主内容区 ── */
+function renderContent() {
+  const list = filtered();
+  document.getElementById("c-all").textContent = list.length;
+  document.getElementById("c-pending").textContent = list.filter(i => i.status === "pending").length;
+  document.getElementById("c-certified").textContent = list.filter(i => i.status === "certified").length;
+  document.getElementById("c-invalid").textContent = list.filter(i => i.status === "invalid").length;
+
+  const el = document.getElementById("content");
+  if (!list.length) { el.innerHTML = emptyHTML(); return; }
+
+  if (tab === "all" || tab === "certified") {
+    const base = tab === "all" ? list : list.filter(i => i.status === "certified");
+    if (!base.length) { el.innerHTML = emptyHTML(); return; }
+    const groups = groupItems(base, dim);
+    el.innerHTML = `<div class="grid">` + groups.map((g, gi) => {
+      const its = sortForCards(g.items);
+      return `<div class="gcard ${g.sunk ? "gcard-sunk" : ""}" data-g="${gi}" onclick="openModal(${gi})">
+        <div class="gcard-head"><span class="gcard-title">${g.label}</span><span class="countpill">${its.length} 个</span></div>
+        <div class="cellbox">
+          ${its.slice(0, 3).map(it => cellHTML(it, false)).join("")}
+        </div></div>`;
+    }).join("") + `</div>`;
+  } else {
+    const base = tab === "pending"
+      ? list.filter(i => i.status === "pending")
+      : list.filter(i => i.status === "invalid");
+    if (!base.length) { el.innerHTML = emptyHTML(); return; }
+    const groups = groupItems(base, dim);
+    const cluster = tab === "pending"
+      ? `<div class="cluster"><span>归并建议：<b>数据编织</b> ≈ <b>Data Fabric</b></span><span class="grow"></span>
+         <button class="minibtn">合并为同一概念</button><button class="minibtn">拆开独立</button></div>`
+      : "";
+    el.innerHTML = cluster + groups.map(g => {
+      const its = sortForCards(g.items);
+      return `<div class="section-title">${g.label}</div>
+        <div class="listbox">` + its.map(it => `
+          <div class="listrow" title="点击进概念详情（示意）" onclick="openDetailEl(this)">
+            <div class="dot ${DOT[it.status]}" title="${STATUS_TEXT[it.status]}"></div>
+            <span class="cname">${it.name}</span>
+            <span class="alias2">${it.alias || ""}</span>
+            <span class="tail ${it.status === "invalid" ? "err-t" : ""}">${it.status === "invalid" ? it.error : it.excerpt}</span>
+            ${it.pii ? `<span class="dot pii" title="含隐私内容（已标记 PII）"></span>` : ""}
+          </div>`).join("") + `</div>`;
+    }).join("");
+  }
+}
+
+/* ── 近全屏弹窗（毛玻璃 + 缩放浮现；页大小 = 列数 × 行数，行数夹 2–4） ── */
+let cardGroups = [];
+function openModal(gi) {
+  const list = filtered();
+  const base = tab === "certified" ? list.filter(i => i.status === "certified") : list;
+  cardGroups = groupItems(base, dim);
+  modalGroup = gi; modalPage = 0;
+  renderModal();
+  document.getElementById("mask").classList.add("show");
+}
+function closeModal() { document.getElementById("mask").classList.remove("show"); }
+function perPage() {
+  const body = document.getElementById("modal-body");
+  const cols = getComputedStyle(body).gridTemplateColumns.split(" ").length;
+  const rows = Math.max(2, Math.min(4, Math.floor((body.clientHeight - 20) / 96)));
+  return Math.max(1, cols * rows);
+}
+function renderModal() {
+  const g = cardGroups[modalGroup];
+  if (!g) return;
+  const its = sortForCards(g.items);
+  const size = perPage();
+  const pages = Math.max(1, Math.ceil(its.length / size));
+  modalPage = Math.min(modalPage, pages - 1);
+  document.getElementById("modal-title").innerHTML = `${g.label} <small>· ${its.length} 个概念</small>`;
+  document.getElementById("modal-body").innerHTML =
+    its.slice(modalPage * size, (modalPage + 1) * size).map(it => cellHTML(it, true)).join("");
+  document.getElementById("modal-foot").innerHTML = pages > 1 ? `
+    <button class="pagebtn" ${modalPage === 0 ? "disabled" : ""} onclick="pageTo(${modalPage - 1})">‹ 上一页</button>
+    <span>第 ${modalPage + 1} / ${pages} 页</span>
+    <button class="pagebtn" ${modalPage === pages - 1 ? "disabled" : ""} onclick="pageTo(${modalPage + 1})">下一页 ›</button>`
+    : `<span style="color:var(--text-4)">共 ${its.length} 个</span>`;
+}
+function pageTo(p) { modalPage = p; renderModal(); }
+document.getElementById("mask").addEventListener("click", e => { if (e.target.id === "mask") closeModal(); });
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") {
+    if (!document.getElementById("detailview").hidden) closeDetail();
+    else closeModal();
+    document.getElementById("gwrap").classList.remove("open");
+  }
+});
+
+/* ── 概念详情（示意）：点小卡 / 弹窗卡 / 行直进详情，返回恢复原视角与弹窗组页 ── */
+let detailCtx = null;
+function openDetailEl(el) { openDetail(JSON.parse(el.dataset.item)); }
+function openDetail(it) {
+  const mask = document.getElementById("mask");
+  detailCtx = { modal: mask.classList.contains("show") ? { g: modalGroup, p: modalPage } : null };
+  if (detailCtx.modal) mask.classList.remove("show");
+  const paths = [...(it.dirs || []), ...(it.files || [])];
+  const metas = [];
+  if (it.cross) metas.push(`跨 ${it.cross} 篇文档`);
+  if (it.drift) metas.push("来源有改动");
+  if (it.pii) metas.push(`<span style="color:var(--pii)">含隐私标记</span>`);
+  const main = it.status === "invalid" ? `<p>${it.error}</p>`
+    : it.status === "pending" ? `<p>${it.excerpt}</p>`
+    : `<p>${it.summary}</p>` + (it.points && it.points.length ? `<ul>${it.points.map(p => `<li>${p}</li>`).join("")}</ul>` : "");
+  document.getElementById("detail-body").innerHTML = `
+    <div class="dtitle"><div class="dot ${DOT[it.status]}" title="${STATUS_TEXT[it.status]}"></div>${it.name}
+      ${it.pii ? `<span class="dot pii" title="含隐私内容（已标记 PII）"></span>` : ""}</div>
+    ${it.alias ? `<div class="dline">${it.alias}</div>` : ""}
+    <div class="dline">状态：${STATUS_TEXT[it.status]}</div>
+    ${it.tags.length ? `<div class="dline">${it.tags.map(t => `<span class="tag">${t}</span>`).join(" ")}</div>` : ""}
+    <div class="dsec"><h3>${it.status === "invalid" ? "异常信息" : it.status === "pending" ? "来源摘录" : "简介与要点"}</h3>${main}</div>
+    ${paths.length ? `<div class="dsec"><h3>来源位置</h3><p>${paths.join(" · ")}</p></div>` : ""}
+    ${metas.length ? `<div class="dsec"><h3>提示</h3><p>${metas.join(" · ")}</p></div>` : ""}`;
+  document.getElementById("listwrap").hidden = true;
+  document.getElementById("detailview").hidden = false;
+  window.scrollTo(0, 0);
+}
+function closeDetail() {
+  document.getElementById("detailview").hidden = true;
+  document.getElementById("listwrap").hidden = false;
+  if (detailCtx && detailCtx.modal) {
+    modalGroup = detailCtx.modal.g; modalPage = detailCtx.modal.p;
+    renderModal();
+    document.getElementById("mask").classList.add("show");
+  }
+  detailCtx = null;
+}
+
+/* ── 交互：页签 / 下拉 / 过滤 ── */
+function switchTab(t) {
+  tab = t;
+  document.querySelectorAll(".tab").forEach(x => x.classList.toggle("active", x.dataset.tab === t));
+  renderContent();
+}
+function toggleGroupMenu(e) { e.stopPropagation(); document.getElementById("gwrap").classList.toggle("open"); }
+function setDim(d, el) {
+  dim = d;
+  document.getElementById("gLabel").textContent = { domain: "按知识域", dir: "按目录", file: "按文件" }[d];
+  document.querySelectorAll(".gitem").forEach(x => x.classList.toggle("active", x.dataset.dim === d));
+  document.getElementById("gwrap").classList.remove("open");
+  renderContent();
+}
+function onFilterChange() {
+  q = document.getElementById("q").value.trim().toLowerCase();
+  tag = document.getElementById("tagSel").value;
+  renderContent();
+}
+document.addEventListener("click", () => document.getElementById("gwrap").classList.remove("open"));
+
+/* 标签下拉选项 */
+(() => {
+  const tags = [...new Set(items.flatMap(i => i.tags))].sort((a, b) => a.localeCompare(b, "zh-CN"));
+  const sel = document.getElementById("tagSel");
+  tags.forEach(t => { const o = document.createElement("option"); o.value = t; o.textContent = t; sel.appendChild(o); });
+})();
+
+function toggleTheme() {
+  const b = document.body;
+  b.dataset.theme = b.dataset.theme === "dark" ? "light" : "dark";
+}
+
+renderContent();
+</script>
+</body>
+</html>

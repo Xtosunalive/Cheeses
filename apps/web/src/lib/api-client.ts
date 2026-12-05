@@ -54,7 +54,7 @@ export { ApiClientError } from "./api-client-core";
 export const apiClient = {
   // AI 域方法（发现 / 综述 / 归并建议 / 候选关系）拆分维护于 api-client-ai.ts，此处原样并入。
   ...aiApiClient,
-  // MCP 域方法（连接信息 / 令牌重置 / 可答性预检试测）拆分维护于 api-client-mcp.ts，此处原样并入。
+  // MCP 域方法（连接信息 / 令牌重置 / 命中测试）拆分维护于 api-client-mcp.ts，此处原样并入。
   ...mcpApiClient,
 
   getSystemStatus(): Promise<SystemStatusResponse> {

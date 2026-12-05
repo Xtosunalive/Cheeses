@@ -4,7 +4,7 @@ import { Card, Collapse, List, Typography } from "antd";
 /** 7 只读工具的中文短名（与 MCP_TOOL_NAMES 顺序一一对应；名称即语义，不再括号复述用途）。 */
 const TOOL_LABELS: Record<McpToolName, string> = {
   check_readiness: "连接就绪探测",
-  check_answerable: "可答性预检",
+  check_answerable: "命中测试",
   search_concepts: "概念搜索",
   get_concept: "概念详情",
   get_concept_relations: "概念关系",

@@ -72,11 +72,11 @@ import {
  *   pii-builtin-switch-{api_key|cn_id_card|cn_phone|email} / 白名单 pii-allowlist-input +
  *   btn-add-allowlist + pii-allowlist-chip；写通道为 PATCH /api/settings/pii 的
  *   allowlist_add/allowlist_remove/builtin_categories（Contract 已扩展，矛盾②已解）；
- * - v1.1 分卡（ADR-064）：「运行维护」卡 audit-maintenance-card（action-calibrate /
- *   action-rebuild-index，Popconfirm「确认重建本地搜索索引？」沿用 + audit-retention-select
- *   选项 [1,7,30,90,180,365,730,1095,1825,3650] 天，M8 无 60）+「运行流水」卡 audit-logs-panel
- *   （audit-category-filter：Segmented 全部|同步|AI|PII|MCP + audit-log-item
- *   data-category=sync|llm_call|pii_event|mcp_query）；
+ * - v1.1 分卡（ADR-064）+ ADR-067 拆卡：「运行维护」卡 audit-maintenance-card（action-calibrate /
+ *   action-rebuild-index，Popconfirm「确认重建本地搜索索引？」沿用）+「文件同步」卡 audit-sync-card
+ *   （sync 条目）+「AI 审计」卡 audit-logs-panel（audit-retention-select 选项
+ *   [1,7,30,90,180,365,730,1095,1825,3650] 天，M8 无 60 + audit-category-filter Segmented
+ *   全部|AI 调用|隐私处理|MCP 访问 过滤 data-category=llm_call|pii_event|mcp_query）；
  * - AC-R7-07 守卫（lib/unsaved-guard.ts）：AntApp modal.confirm → .ant-modal-confirm，
  *   标题「存在未保存的修改」、okText「放弃修改并离开」、cancelText「留在本页继续编辑」；
  *   beforeunload 经 window 级监听（脏会话存在时 preventDefault）。
@@ -751,15 +751,21 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
       await page.getByTestId("settings-menu-logs").click();
       await expect(page.getByTestId("settings-logs-panel")).toBeVisible();
 
-      // ① 统一流水卡：默认展示 sync + llm_call 合并条目（不记正文）
+      // ① ADR-067：文件同步与 AI 审计拆卡分别呈现（API 仍单端点合并返回，不含正文）
+      const syncCard = page.getByTestId("audit-sync-card");
       const auditPanel = page.getByTestId("audit-logs-panel");
+      await expect(syncCard).toBeVisible();
       await expect(auditPanel).toBeVisible();
+      await expect(syncCard.getByTestId("audit-log-item").first()).toBeVisible();
+      const syncCardText = await syncCard.innerText();
+      assertNoForbiddenPlaintext(syncCardText, "文件同步面板");
+      assertNoPathLeakage(syncCardText, stack.vault, "文件同步面板");
       await expect(auditPanel.getByTestId("audit-log-item").first()).toBeVisible();
       const auditPanelText = await auditPanel.innerText();
-      assertNoForbiddenPlaintext(auditPanelText, "统一流水面板");
-      assertNoPathLeakage(auditPanelText, stack.vault, "统一流水面板");
+      assertNoForbiddenPlaintext(auditPanelText, "AI 审计面板");
+      assertNoPathLeakage(auditPanelText, stack.vault, "AI 审计面板");
 
-      // ② 类别筛选（Segmented 全部|同步|AI|PII|MCP）：同步 → 仅 sync；AI → 仅 llm_call
+      // ② AI 审计卡子类筛选（Segmented 全部|AI 调用|隐私处理|MCP 访问）：AI 调用 → 仅 llm_call
       const categoryFilter = page.getByTestId("audit-category-filter");
       const collectCategories = async (): Promise<string[]> => {
         const items = auditPanel.getByTestId("audit-log-item");
@@ -770,11 +776,10 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
         }
         return [...categories];
       };
-      await categoryFilter.getByText("同步", { exact: true }).click();
-      await expect.poll(collectCategories, { timeout: 5_000 }).toEqual(["sync"]);
-
-      await categoryFilter.getByText("AI", { exact: true }).click();
+      await categoryFilter.getByText("AI 调用", { exact: true }).click();
       await expect.poll(collectCategories, { timeout: 5_000 }).toEqual(["llm_call"]);
+
+      await categoryFilter.getByText("全部", { exact: true }).click();
 
       // ③ 调整保留天数生效（选项含 180 天；等待 PATCH 落盘后再回读 API）
       const retentionSelect = page.getByTestId("audit-retention-select");

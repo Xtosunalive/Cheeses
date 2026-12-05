@@ -225,11 +225,12 @@ describe("SPEC settings → 模型 & 运行日志 independent panels (ADR-054①
     expect(panel).not.toBeNull();
     expect(screen.queryByTestId("ai-models-card")).toBeNull();
 
-    // ADR-064 一卡一类：运行维护 → 运行流水，两卡各带卡名
+    // ADR-064 + ADR-067：运行维护 → 文件同步 → AI 审计，三卡各带卡名
     const logsPanel = screen.getByTestId("settings-logs-panel");
     expectSettingsPanelBlocks(logsPanel, [
       ["audit-maintenance-card", "运行维护"],
-      ["audit-logs-panel", "运行流水"],
+      ["audit-sync-card", "文件同步"],
+      ["audit-logs-panel", "AI 审计"],
     ]);
     // ADR-066：维护动作归「运行维护」卡；保留天数控制流水列表，随「运行流水」卡卡头
     const maintenanceCard = within(logsPanel).getByTestId("audit-maintenance-card");
@@ -252,17 +253,19 @@ describe("SPEC settings → 模型 & 运行日志 independent panels (ADR-054①
     expect(screen.getByTestId("audit-category-filter")).not.toBeNull();
     expect(screen.getByTestId("audit-retention-select")).not.toBeNull();
 
-    const items = await screen.findAllByTestId("audit-log-item");
-    expect(items).toHaveLength(2);
-    expect(items[0]?.getAttribute("data-category")).toBe("sync");
-    expect(items[1]?.getAttribute("data-category")).toBe("llm_call");
-    expect(items[0]?.textContent).toContain("自动同步");
+    // ADR-067：sync 条目只归「文件同步」卡，AI 条目只归「AI 审计」卡
+    const syncCard = within(logsPanel).getByTestId("audit-sync-card");
+    const syncItems = await within(syncCard).findAllByTestId("audit-log-item");
+    expect(syncItems).toHaveLength(1);
+    expect(syncItems[0]?.getAttribute("data-category")).toBe("sync");
+    expect(syncItems[0]?.textContent).toContain("自动同步");
+    const aiItems = await within(flowCard).findAllByTestId("audit-log-item");
+    expect(aiItems).toHaveLength(1);
+    expect(aiItems[0]?.getAttribute("data-category")).toBe("llm_call");
 
-    await user.click(within(screen.getByTestId("audit-category-filter")).getByText("同步"));
-    await waitFor(() => expect(apiClient.getAuditLogs).toHaveBeenCalledTimes(2));
-    expect(vi.mocked(apiClient.getAuditLogs).mock.calls[1]?.[0]).toMatchObject({
-      category: "sync",
-    });
+    // 子类筛选为客户端过滤：点击不再触发额外 API 请求
+    await user.click(within(screen.getByTestId("audit-category-filter")).getByText("AI 调用"));
+    await waitFor(() => expect(apiClient.getAuditLogs).toHaveBeenCalledTimes(1));
 
     await user.click(screen.getByTestId("action-calibrate"));
     await waitFor(() => expect(apiClient.scanLibrary).toHaveBeenCalledTimes(1));
