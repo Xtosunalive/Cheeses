@@ -128,7 +128,7 @@ export function ActiveExpansionCard({
 
             {/* 标题下方正文天然是简介，不再冠「简介」标签 */}
             <p
-              className="m-0"
+              className="graph-card-summary m-0"
               style={{ color: token.colorTextSecondary }}
               data-testid="expansion-node-summary"
             >
@@ -136,8 +136,11 @@ export function ActiveExpansionCard({
             </p>
 
             {target.node.key_points.length > 0 ? (
-              <div className="space-y-1.5">
-                <div className="text-xs font-medium" style={{ color: token.colorTextTertiary }}>
+              <div className="space-y-1.5" style={{ marginTop: 16 }}>
+                <div
+                  className="graph-card-label"
+                  style={{ color: "var(--graph-card-muted)", marginBottom: 6 }}
+                >
                   核心要点
                 </div>
                 <ul
@@ -150,13 +153,13 @@ export function ActiveExpansionCard({
                       className="flex items-start gap-2"
                       style={{ color: token.colorText }}
                     >
-                      {/* ADR-082：4px 浅灰点替代亮蓝点，视线停在文字本身 */}
+                      {/* ADR-083：4px 浅灰点 margin-top 9px 严格对齐首行文字垂直中线 */}
                       <span
                         aria-hidden="true"
-                        className="mt-[7px] h-1 w-1 shrink-0 rounded-full"
-                        style={{ background: token.colorTextQuaternary }}
+                        className="mt-[9px] h-1 w-1 shrink-0 rounded-full"
+                        style={{ background: "var(--graph-card-muted)" }}
                       />
-                      <span className="min-w-0 break-words">{point}</span>
+                      <span className="graph-card-bullet-text min-w-0 break-words">{point}</span>
                     </li>
                   ))}
                 </ul>
@@ -167,8 +170,8 @@ export function ActiveExpansionCard({
               <div className="space-y-1.5" data-testid="expansion-node-properties">
                 <div className="flex items-center justify-between gap-2">
                   <span
-                    className="text-xs font-medium tabular-nums"
-                    style={{ color: token.colorTextTertiary }}
+                    className="graph-card-label tabular-nums"
+                    style={{ color: "var(--graph-card-muted)" }}
                   >
                     属性（{propertyEntries.length}）
                   </span>
@@ -217,7 +220,8 @@ export function ActiveExpansionCard({
             {/* 出处单行元信息：左路径可点、右等宽行号 · 处数（零三明治横线） */}
             {target.node.first_evidence ? (
               <div
-                className="flex items-center justify-between gap-2 text-xs"
+                className="graph-card-meta flex items-center justify-between gap-2"
+                style={{ color: "var(--graph-card-muted)" }}
                 data-testid="expansion-node-evidence"
               >
                 {target.node.first_evidence.source_exists && onOpenDocument ? (
@@ -254,12 +258,12 @@ export function ActiveExpansionCard({
                     </span>
                   </span>
                 )}
-                <span
-                  className="shrink-0 font-mono tabular-nums"
-                  style={{ color: token.colorTextTertiary }}
-                >
-                  {formatLocatorLabel(target.node.first_evidence.locator)} ·{" "}
-                  {target.node.evidence_count}处
+                <span className="flex shrink-0 items-center gap-1 font-mono tabular-nums">
+                  <span aria-hidden="true">
+                    {formatLocatorLabel(target.node.first_evidence.locator)}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>{target.node.evidence_count}处</span>
                 </span>
               </div>
             ) : null}
@@ -324,7 +328,7 @@ export function ActiveExpansionCard({
             </div>
 
             <div className="space-y-1">
-              <div className="text-xs font-medium" style={{ color: token.colorTextTertiary }}>
+              <div className="graph-card-label" style={{ color: "var(--graph-card-muted)" }}>
                 成立依据
               </div>
               <p
