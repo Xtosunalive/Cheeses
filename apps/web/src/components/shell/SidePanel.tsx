@@ -111,6 +111,7 @@ export function ObsidianFileActions({
     <Tooltip title={`在 Obsidian 打开：${relativePath}`} placement={tooltipPlacement}>
       <Button
         size={iconOnly ? "middle" : "small"}
+        type={iconOnly ? "text" : "default"}
         href={obsidianUrl}
         icon={
           <span aria-hidden="true" className="inline-flex items-center">
