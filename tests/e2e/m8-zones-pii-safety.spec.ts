@@ -526,7 +526,7 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
       expect(securitySkipped.pii.mode).toBe("skip_document");
 
       // ⑥ 内置规则勾选（api_key）：取消勾选 → PATCH 生效 → 复原
-      const apiKeyCheckbox = page.getByTestId("pii-builtin-checkbox-api_key");
+      const apiKeyCheckbox = page.getByTestId("pii-builtin-switch-api_key");
       await Promise.all([
         page.waitForResponse(
           (res) => res.url().includes("/api/settings/pii") && res.request().method() === "PATCH",

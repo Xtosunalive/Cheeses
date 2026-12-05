@@ -5,7 +5,6 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Button,
   Card,
-  Checkbox,
   Dropdown,
   Popconfirm,
   Space,
@@ -108,18 +107,21 @@ export function PiiItemsCard({ pii }: PiiItemsCardProps) {
             style={{ background: token.colorFillQuaternary }}
           >
             {builtinKeys.map((key) => (
-              <Checkbox
-                key={key}
-                checked={pii.builtin_categories[key]}
-                onChange={(e) =>
-                  toggleBuiltinMutation.mutate({
-                    builtin_categories: { [key]: e.target.checked },
-                  })
-                }
-                data-testid={`pii-builtin-checkbox-${key}`}
-              >
-                {BUILTIN_LABELS[key]}
-              </Checkbox>
+              <span key={key} className="inline-flex items-center gap-1.5">
+                {/* ADR-065：启用语义统一用开关（行内小号），不用勾选 */}
+                <Switch
+                  size="small"
+                  checked={pii.builtin_categories[key]}
+                  aria-label={`启用内置保护项：${BUILTIN_LABELS[key]}`}
+                  onChange={(next) =>
+                    toggleBuiltinMutation.mutate({
+                      builtin_categories: { [key]: next },
+                    })
+                  }
+                  data-testid={`pii-builtin-switch-${key}`}
+                />
+                <Typography.Text>{BUILTIN_LABELS[key]}</Typography.Text>
+              </span>
             ))}
           </div>
 

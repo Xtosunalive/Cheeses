@@ -115,10 +115,10 @@ describe("SPEC settings → 隐私保护 panel (ADR-051 / ADR-056 / ADR-064)", (
 
     // 内置 4 项勾选、自定义项与「新建」入口平铺在第二张卡（无需展开即可见）
     const itemsSection = within(itemsCard).getByTestId("pii-items-section");
-    expect(within(itemsSection).getByTestId("pii-builtin-checkbox-api_key")).not.toBeNull();
-    expect(within(itemsSection).getByTestId("pii-builtin-checkbox-cn_id_card")).not.toBeNull();
-    expect(within(itemsSection).getByTestId("pii-builtin-checkbox-cn_phone")).not.toBeNull();
-    expect(within(itemsSection).getByTestId("pii-builtin-checkbox-email")).not.toBeNull();
+    expect(within(itemsSection).getByTestId("pii-builtin-switch-api_key")).not.toBeNull();
+    expect(within(itemsSection).getByTestId("pii-builtin-switch-cn_id_card")).not.toBeNull();
+    expect(within(itemsSection).getByTestId("pii-builtin-switch-cn_phone")).not.toBeNull();
+    expect(within(itemsSection).getByTestId("pii-builtin-switch-email")).not.toBeNull();
     const row = within(itemsSection).getByTestId("pii-item-row");
     expect(row.textContent).toContain("真实姓名");
     expect(row.textContent).toContain("精确词");
@@ -154,7 +154,7 @@ describe("SPEC settings → 隐私保护 panel (ADR-051 / ADR-056 / ADR-064)", (
     expect(updateCalls[0]?.[0]).toEqual({ enabled_for_cloud: false });
 
     // 第二张卡：内置保护类型勾选（清单卡自带的写通道）
-    await user.click(screen.getByTestId("pii-builtin-checkbox-email"));
+    await user.click(screen.getByTestId("pii-builtin-switch-email"));
     await waitFor(() => expect(apiClient.updatePiiSettings).toHaveBeenCalledTimes(2));
     expect(updateCalls[1]?.[0]).toEqual({ builtin_categories: { email: true } });
 
