@@ -107,6 +107,10 @@ export function GraphCanvas({
         >
           <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill={token.colorPrimary} />
         </marker>
+        {/* v1.4 视觉基线（契约 07 §三.10）：20px 点阵画布底纹，色值走 theme.css 图谱表面常量（亮暗随 .dark 切换） */}
+        <pattern id="graph-dot-grid" width="20" height="20" patternUnits="userSpaceOnUse">
+          <circle cx={1} cy={1} r={1} style={{ fill: "var(--graph-dot-color)" }} />
+        </pattern>
       </defs>
 
       <rect
@@ -114,7 +118,7 @@ export function GraphCanvas({
         y={0}
         width={layout.viewWidth}
         height={layout.viewHeight}
-        fill="transparent"
+        fill="url(#graph-dot-grid)"
         data-testid="graph-canvas-bg"
         onClick={onBackgroundClick}
         onKeyDown={(event) => {

@@ -55,7 +55,7 @@ export function buildAppTheme(isDark: boolean): ThemeConfig {
       fontSizeLG: 16,
       fontSizeHeading4: 18,
       fontSizeHeading5: 14,
-      lineHeight: 1.57,
+      lineHeight: 1.65,
       // auto-ontology 4 阶文字对比色（亮色直抄，暗色高对比 zinc 阶；WCAG AA 校准见文件头）
       colorText: isDark ? "#f4f4f5" : "#252a30",
       colorTextSecondary: isDark ? "#d4d4d8" : "#4c5054",
@@ -76,6 +76,11 @@ export function buildAppTheme(isDark: boolean): ThemeConfig {
       colorPrimary: isDark ? "#6a84e8" : "#3e63dd",
       colorLink: isDark ? "#8aa4f8" : "#3e63dd",
       colorLinkHover: isDark ? "#adc0fc" : "#2f4ec4",
+      // v1.4 视觉基线（契约 07 §三.10）：功能色柔和化，状态灯圆点等 token 消费方自动跟随
+      // （antd Tag 预设色徽标不吃 token、维持默认）；琥珀与知识域 6 色板 DOMAIN_COLOR_HEX.amber
+      // 同源；亮暗同值（中明度种子，暗色算法派生仍可读）。
+      colorWarning: "#d9a53f",
+      colorError: "#e5484d",
       borderRadius: 6,
       borderRadiusSM: 4,
       borderRadiusLG: 10,

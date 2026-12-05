@@ -84,10 +84,13 @@ export function ObsidianFileActions({
   libraryName,
   relativePath,
   showCopyPath = true,
+  tooltipPlacement,
 }: {
   libraryName: string;
   relativePath: string;
   showCopyPath?: boolean;
+  /** 浮层内使用时向左弹出，避免遮挡卡片正文；默认保持 antd top。 */
+  tooltipPlacement?: "top" | "left";
 }) {
   const [copied, setCopied] = useState(false);
   const obsidianUrl = buildObsidianOpenUrl(libraryName, relativePath);
@@ -102,7 +105,7 @@ export function ObsidianFileActions({
 
   return (
     <div className="inline-flex shrink-0 items-center gap-1" data-testid="obsidian-file-actions">
-      <Tooltip title={`在 Obsidian 打开：${relativePath}`}>
+      <Tooltip title={`在 Obsidian 打开：${relativePath}`} placement={tooltipPlacement}>
         <Button
           size="small"
           href={obsidianUrl}
@@ -117,7 +120,10 @@ export function ObsidianFileActions({
         </Button>
       </Tooltip>
       {showCopyPath ? (
-        <Tooltip title={copied ? "已复制路径" : `复制路径：${relativePath}`}>
+        <Tooltip
+          title={copied ? "已复制路径" : `复制路径：${relativePath}`}
+          placement={tooltipPlacement}
+        >
           <Button
             type="text"
             size="small"

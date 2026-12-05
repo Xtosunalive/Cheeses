@@ -72,11 +72,17 @@ export function ActiveExpansionCard({
 
   return (
     <aside
-      className="flex max-h-[calc(100vh-112px)] w-[324px] max-w-[calc(100vw-32px)] flex-col shadow-md rounded-[10px]"
+      className="flex max-h-[calc(100vh-112px)] w-[324px] max-w-[calc(100vw-32px)] flex-col rounded-[10px]"
+      style={{ boxShadow: token.boxShadowSecondary }}
       data-testid="graph-expansion-card"
     >
       <Card
         size="small"
+        style={{
+          // v1.4 视觉基线（契约 07 §三.10）：浮层玻璃化，底色走 theme.css 图谱表面常量
+          background: "var(--graph-glass-bg)",
+          backdropFilter: "blur(8px)",
+        }}
         title={
           <div className="min-w-0 py-0.5">
             <div style={{ color: token.colorTextTertiary }}>
@@ -277,6 +283,7 @@ export function ActiveExpansionCard({
                   libraryName={libraryName}
                   relativePath={target.node.note_path}
                   showCopyPath={false}
+                  tooltipPlacement="left"
                 />
               ) : null}
             </div>

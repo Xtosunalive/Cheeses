@@ -84,9 +84,10 @@ export function AppTopBar({
           <span
             className="flex h-6 w-6 items-center justify-center rounded-[6px]"
             style={{
-              background: token.colorPrimaryBg,
-              color: token.colorPrimary,
-              border: `0.5px solid ${token.colorPrimaryBorder}`,
+              // v1.4 视觉基线（契约 07 §三.10）：品牌蓝只留给主操作与激活态，品牌标识改中性色
+              background: token.colorFillQuaternary,
+              color: token.colorTextSecondary,
+              border: `0.5px solid ${token.colorBorderSecondary}`,
             }}
           >
             <LayoutGrid aria-hidden="true" />
