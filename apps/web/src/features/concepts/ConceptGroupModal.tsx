@@ -100,16 +100,6 @@ export function ConceptGroupModal({
     [measureBody],
   );
 
-  // 弹窗体同一节点同时承担测量（ref callback）与 FLIP 补位（auto-animate）；
-  // 用稳定 useCallback 合并，避免行内闭包每渲染重挂观察器
-  const modalBodyRef = useCallback(
-    (node: HTMLDivElement | null) => {
-      autoAnimateBodyRef(node);
-      attachBodyRef(node);
-    },
-    [autoAnimateBodyRef, attachBodyRef],
-  );
-
   const safePage = clampPage(page, pages);
   const start = singlePage ? 0 : (safePage - 1) * pageSize;
   const visibleItems = singlePage ? items : items.slice(start, start + pageSize);
@@ -165,35 +155,38 @@ export function ConceptGroupModal({
       }}
       data-testid="concept-group-modal"
     >
-      <div
-        ref={modalBodyRef}
-        className="h-full"
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))",
-          gap: GRID_GAP,
-          alignContent: "start",
-          // 按卡膨胀（用户裁决 2026-12-05）：悬停展开只撑自身卡，不拉伸同一网格行的其它卡
-          alignItems: "start",
-          overflowY: "auto",
-        }}
-      >
-        {visibleItems.length > 0 ? (
-          visibleItems.map((card) => (
-            <ConceptMiniCard
-              key={resolveConceptCardKey(card)}
-              card={card}
-              groupBy={groupBy}
-              variant="modal"
-              testId="concept-modal-card"
-              onOpen={() => onOpenCard(card)}
-            />
-          ))
-        ) : (
-          <div className="col-span-full flex items-center justify-center py-10">
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="该组暂无概念" />
-          </div>
-        )}
+      {/* 外层：定高滚动 + 测量容器（页大小按其可用宽高算）；内层：高度自适应的网格——
+      卡片展开使内层长高，auto-animate 才能感知尺寸变化并 FLIP 补位
+      （定高父容器尺寸不变时库的观察器不会触发，E2E/用户实测发现后拆层修复） */}
+      <div ref={attachBodyRef} className="h-full" style={{ overflowY: "auto" }}>
+        <div
+          ref={autoAnimateBodyRef}
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))",
+            gap: GRID_GAP,
+            alignContent: "start",
+            // 按卡膨胀（用户裁决 2026-12-05）：悬停展开只撑自身卡，不拉伸同一网格行的其它卡
+            alignItems: "start",
+          }}
+        >
+          {visibleItems.length > 0 ? (
+            visibleItems.map((card) => (
+              <ConceptMiniCard
+                key={resolveConceptCardKey(card)}
+                card={card}
+                groupBy={groupBy}
+                variant="modal"
+                testId="concept-modal-card"
+                onOpen={() => onOpenCard(card)}
+              />
+            ))
+          ) : (
+            <div className="col-span-full flex items-center justify-center py-10">
+              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="该组暂无概念" />
+            </div>
+          )}
+        </div>
       </div>
     </Modal>
   );
