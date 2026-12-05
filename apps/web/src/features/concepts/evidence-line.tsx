@@ -1,9 +1,11 @@
 import { formatLocatorLabel } from "@/lib/obsidian";
-import { Tag, theme } from "antd";
+import { theme } from "antd";
 import type { CSSProperties } from "react";
 
 /**
- * 概念详情瓦片底样式（来源证据 / 历史关联推荐 / 读区共用的唯一表达）。
+ * 概念详情瓦片底样式（历史关联推荐 / 候选关系审核行共用的唯一表达）。
+ * v1.4（ADR-075）起来源证据与关联推荐行升级为引用块形态，瓦片底仅保留给
+ * 需要操作按钮的复合行（候选关系确认 / 忽略、反向唤醒采纳）。
  */
 export function useDetailTileStyle(): CSSProperties {
   const { token } = theme.useToken();
@@ -31,7 +33,8 @@ export interface EvidenceLineRowProps {
 }
 
 /**
- * 证据行共享组件：`L<n>` 行号徽标 + 摘录。来源证据与历史关联推荐复用同一交互与视觉，
+ * 证据行共享组件（v1.4 引用块形态，ADR-075）：左侧 2px 竖线（可点击行取主色淡描边）
+ * + 等宽行号 `L<n>` + 纯文本摘录。来源证据与历史关联推荐复用同一交互与视觉，
  * 点击整行即按行号跳转原文（严禁改写原 `.md`）。
  */
 export function EvidenceLineRow({
@@ -41,16 +44,14 @@ export function EvidenceLineRow({
   testId = "evidence-line-row",
 }: EvidenceLineRowProps) {
   const { token } = theme.useToken();
-  const tileStyle = useDetailTileStyle();
+  const quoteStyle: CSSProperties = {
+    borderLeft: `2px solid ${onClick ? token.colorPrimaryBorder : token.colorBorderSecondary}`,
+  };
   const inner = (
     <>
-      <Tag
-        color={onClick ? "processing" : "default"}
-        className="shrink-0 font-mono tabular-nums"
-        style={{ marginInlineEnd: 0 }}
-      >
+      <span className="shrink-0 font-mono tabular-nums" style={{ color: token.colorTextTertiary }}>
         {formatLocatorLabel(locator)}
-      </Tag>
+      </span>
       <span className="min-w-0 flex-1 break-words" style={{ color: token.colorText }}>
         {excerpt}
       </span>
@@ -61,8 +62,8 @@ export function EvidenceLineRow({
       <button
         type="button"
         onClick={onClick}
-        className="flex w-full cursor-pointer items-start gap-2.5 rounded-[6px] border-0 px-2.5 py-2 text-left transition-colors"
-        style={tileStyle}
+        className="flex w-full cursor-pointer items-start gap-2.5 border-0 bg-transparent py-1.5 pl-3 pr-1 text-left"
+        style={quoteStyle}
         data-testid={testId}
         data-locator={locator}
       >
@@ -72,8 +73,8 @@ export function EvidenceLineRow({
   }
   return (
     <div
-      className="flex items-start gap-2.5 rounded-[6px] px-2.5 py-2"
-      style={tileStyle}
+      className="flex items-start gap-2.5 py-1.5 pl-3 pr-1"
+      style={quoteStyle}
       data-testid={testId}
       data-locator={locator}
     >

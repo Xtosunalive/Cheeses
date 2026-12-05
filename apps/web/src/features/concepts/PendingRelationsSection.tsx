@@ -3,9 +3,10 @@ import { toast } from "@/lib/toast";
 import { relationTypeDisplayName } from "@cheeses/shared";
 import type { PendingRelation } from "@cheeses/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Button, Card, Popconfirm, Tag, theme } from "antd";
+import { Button, Popconfirm, Tag, theme } from "antd";
 import { ArrowRight } from "lucide-react";
 import type { CSSProperties } from "react";
+import { DetailSectionLabel } from "./ConceptDetailReadSections";
 import { useDetailTileStyle } from "./evidence-line";
 
 export interface PendingRelationsSectionProps {
@@ -87,65 +88,64 @@ export function PendingRelationsSection({
   };
 
   return (
-    <div data-testid="pending-relations-section">
-      <Card size="small" title="待确认候选关系">
-        <div className="space-y-2">
-          {pendingRelations.map((rel) => (
-            <div
-              key={rel.pending_rel_id}
-              className="flex items-start justify-between gap-3 px-3 py-2.5"
-              style={tileStyle}
-              data-testid="pending-relation-item"
-              data-pending-rel-id={rel.pending_rel_id}
-            >
-              <div className="min-w-0 space-y-1">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {renderEndpoint(rel, "source")}
-                  <Tag color="processing" style={{ marginInlineEnd: 0 }}>
-                    {relationTypeDisplayName(rel.relation_type)}
-                  </Tag>
-                  <ArrowRight style={mutedStyle} aria-hidden="true" />
-                  {renderEndpoint(rel, "target")}
-                </div>
-                <p className="m-0" style={{ color: token.colorTextSecondary }}>
-                  依据：{rel.rationale}
-                </p>
+    <section className="space-y-2" data-testid="pending-relations-section">
+      <DetailSectionLabel label="待确认候选关系" meta={String(pendingRelations.length)} />
+      <div className="space-y-2">
+        {pendingRelations.map((rel) => (
+          <div
+            key={rel.pending_rel_id}
+            className="flex items-start justify-between gap-3 px-3 py-2.5"
+            style={tileStyle}
+            data-testid="pending-relation-item"
+            data-pending-rel-id={rel.pending_rel_id}
+          >
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {renderEndpoint(rel, "source")}
+                <Tag color="processing" style={{ marginInlineEnd: 0 }}>
+                  {relationTypeDisplayName(rel.relation_type)}
+                </Tag>
+                <ArrowRight style={mutedStyle} aria-hidden="true" />
+                {renderEndpoint(rel, "target")}
               </div>
+              <p className="m-0" style={{ color: token.colorTextSecondary }}>
+                依据：{rel.rationale}
+              </p>
+            </div>
 
-              <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Button
+                type="primary"
+                size="small"
+                loading={
+                  confirmMutation.isPending && confirmMutation.variables === rel.pending_rel_id
+                }
+                onClick={() => confirmMutation.mutate(rel.pending_rel_id)}
+                data-testid="btn-confirm-pending-relation"
+              >
+                确认落盘
+              </Button>
+              <Popconfirm
+                title="确认永久忽略该候选关系？以后不会再出现。"
+                okText="永久忽略"
+                okButtonProps={{ danger: true }}
+                cancelText="取消"
+                onConfirm={() => rejectMutation.mutate(rel.pending_rel_id)}
+              >
                 <Button
-                  type="primary"
                   size="small"
                   loading={
-                    confirmMutation.isPending && confirmMutation.variables === rel.pending_rel_id
+                    rejectMutation.isPending && rejectMutation.variables === rel.pending_rel_id
                   }
-                  onClick={() => confirmMutation.mutate(rel.pending_rel_id)}
-                  data-testid="btn-confirm-pending-relation"
+                  data-testid="btn-reject-pending-relation"
                 >
-                  确认落盘
+                  忽略
                 </Button>
-                <Popconfirm
-                  title="确认永久忽略该候选关系？以后不会再出现。"
-                  okText="永久忽略"
-                  okButtonProps={{ danger: true }}
-                  cancelText="取消"
-                  onConfirm={() => rejectMutation.mutate(rel.pending_rel_id)}
-                >
-                  <Button
-                    size="small"
-                    loading={
-                      rejectMutation.isPending && rejectMutation.variables === rel.pending_rel_id
-                    }
-                    data-testid="btn-reject-pending-relation"
-                  >
-                    忽略
-                  </Button>
-                </Popconfirm>
-              </div>
+              </Popconfirm>
             </div>
-          ))}
-        </div>
-      </Card>
-    </div>
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }

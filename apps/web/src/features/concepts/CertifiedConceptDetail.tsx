@@ -7,12 +7,7 @@ import { clearDirtySession, useDirtySessionRegistration } from "@/lib/unsaved-gu
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App as AntApp, Form } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  EvidenceSection,
-  FormatErrorBanner,
-  FreeBodySection,
-  RelationsSection,
-} from "./CertifiedDetailSections";
+import { EvidenceSection, FormatErrorBanner, RelationsSection } from "./CertifiedDetailSections";
 import {
   ConceptDetailEditForm,
   type ConceptEditFormValues,
@@ -21,7 +16,12 @@ import {
   serializeFormValues,
 } from "./ConceptDetailEditForm";
 import { ConceptDetailHeaderBar } from "./ConceptDetailHeaderBar";
-import { KeyPointsBox, PropertyTilesBox, SummaryBox } from "./ConceptDetailReadSections";
+import {
+  DetailSectionLabel,
+  KeyPointsBox,
+  PropertyList,
+  SummaryBox,
+} from "./ConceptDetailReadSections";
 import { ConceptDetailSidePanel } from "./ConceptDetailSidePanel";
 import { ConceptDetailErrorCard, ConceptDetailLoading } from "./ConceptDetailStates";
 import { ConflictDialog } from "./ConflictDialog";
@@ -255,7 +255,7 @@ export function CertifiedConceptDetail({
 
   const mainSections = (
     <div
-      className="flex flex-col gap-4"
+      className="flex flex-col gap-7"
       data-testid="certified-concept-detail"
       data-mode={editMode ? "edit" : "read"}
     >
@@ -298,7 +298,12 @@ export function CertifiedConceptDetail({
         <>
           <SummaryBox summary={data.concept.summary} />
           <KeyPointsBox keyPoints={data.concept.key_points} />
-          <PropertyTilesBox properties={data.concept.properties} />
+          {mode === "drawer" ? (
+            <section className="space-y-2">
+              <DetailSectionLabel label="自由属性" />
+              <PropertyList properties={data.concept.properties} emptyText="暂无自由属性" />
+            </section>
+          ) : null}
         </>
       )}
 
@@ -346,8 +351,9 @@ export function CertifiedConceptDetail({
             isCertified={true}
             initialDraft={data.wiki_draft}
             onConflict={() => setConflictOpen(true)}
+            showFreeBody={true}
+            evidenceCount={data.evidence.length}
           />
-          <FreeBodySection markdown={data.free_body_markdown} />
         </>
       ) : (
         <WikiDraftSection
@@ -374,6 +380,7 @@ export function CertifiedConceptDetail({
               data={data}
               libraryName={libraryName}
               onOpenInGraph={onOpenInGraph}
+              onAddProperty={enterEditMode}
             />
           }
         >
