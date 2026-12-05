@@ -4,12 +4,13 @@ import { apiClient } from "@/lib/api-client";
 import { ToastApiBinding } from "@/lib/toast";
 import type { SecuritySettingsResponse } from "@cheeses/shared";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App as AntApp } from "antd";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createInteractiveQueryClient,
+  expectSettingsPanelBlocks,
   flushModalMotion,
   setupDomShims,
 } from "./helpers/ui-test-utils";
@@ -63,7 +64,7 @@ function Harness({ children }: { children: React.ReactNode }) {
   );
 }
 
-describe("SPEC settings → 隐私保护 panel (ADR-051 / ADR-056)", () => {
+describe("SPEC settings → 隐私保护 panel (ADR-051 / ADR-056 / ADR-064)", () => {
   beforeEach(() => {
     setupDomShims();
     vi.mocked(apiClient.getSecuritySettings).mockReset();
@@ -82,67 +83,93 @@ describe("SPEC settings → 隐私保护 panel (ADR-051 / ADR-056)", () => {
     flushModalMotion();
   });
 
-  it("renders unified parent-child card with collapsed scope/allowlist section, builtin checkboxes and custom item row", async () => {
-    const user = userEvent.setup();
+  it("renders three flat cards in order with titles: master switch, protection items and allowlist", async () => {
     render(
       <Harness>
         <PrivacyPanel />
       </Harness>,
     );
 
-    const master = await screen.findByTestId("pii-master-switch");
-    expect(master.getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByTestId("pii-mode-radio-redact")).not.toBeNull();
-    expect(screen.getByTestId("pii-mode-radio-skip")).not.toBeNull();
+    // 等安全配置就绪后再核对结构（加载态只有 Spin，尚无面板根节点）
+    await screen.findByTestId("pii-master-switch");
+    const panel = screen.getByTestId("settings-privacy-panel");
 
-    // 默认折叠：展开折叠区后可见内置 4 项勾选、自定义项与例外放行白名单
-    await user.click(screen.getByText("保护内容清单与例外放行白名单"));
+    // ADR-064 一卡一类、不再折叠：保护开关与处理方式 → 保护内容清单 → 例外放行白名单
+    expectSettingsPanelBlocks(panel, [
+      ["pii-master-card", "保护开关与处理方式"],
+      ["pii-items-card", "保护内容清单"],
+      ["pii-allowlist-card", "例外放行白名单"],
+    ]);
+    expect(screen.queryByTestId("pii-advanced-collapse")).toBeNull();
 
-    expect(await screen.findByTestId("pii-builtin-checkbox-api_key")).not.toBeNull();
-    expect(screen.getByTestId("pii-builtin-checkbox-cn_id_card")).not.toBeNull();
-    expect(screen.getByTestId("pii-builtin-checkbox-cn_phone")).not.toBeNull();
-    expect(screen.getByTestId("pii-builtin-checkbox-email")).not.toBeNull();
+    const masterCard = within(panel).getByTestId("pii-master-card");
+    const itemsCard = within(panel).getByTestId("pii-items-card");
+    const allowlistCard = within(panel).getByTestId("pii-allowlist-card");
 
-    const row = screen.getByTestId("pii-item-row");
+    // 主开关与处置方式只归第一张卡
+    expect(within(masterCard).getByTestId("pii-master-switch").getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    expect(within(masterCard).getByTestId("pii-mode-radio-redact")).not.toBeNull();
+    expect(within(masterCard).getByTestId("pii-mode-radio-skip")).not.toBeNull();
+
+    // 内置 4 项勾选、自定义项与「新建」入口平铺在第二张卡（无需展开即可见）
+    const itemsSection = within(itemsCard).getByTestId("pii-items-section");
+    expect(within(itemsSection).getByTestId("pii-builtin-checkbox-api_key")).not.toBeNull();
+    expect(within(itemsSection).getByTestId("pii-builtin-checkbox-cn_id_card")).not.toBeNull();
+    expect(within(itemsSection).getByTestId("pii-builtin-checkbox-cn_phone")).not.toBeNull();
+    expect(within(itemsSection).getByTestId("pii-builtin-checkbox-email")).not.toBeNull();
+    const row = within(itemsSection).getByTestId("pii-item-row");
     expect(row.textContent).toContain("真实姓名");
     expect(row.textContent).toContain("精确词");
     expect(row.textContent).toContain("REDACTED_NAME");
+    expect(within(itemsCard).getByTestId("btn-create-pii-item")).not.toBeNull();
 
-    expect(screen.getByText("例外放行白名单")).not.toBeNull();
-    const chip = screen.getByTestId("pii-allowlist-chip");
+    // 例外放行白名单（chips + 输入 + 添加）只归第三张卡
+    const allowlistSection = within(allowlistCard).getByTestId("pii-allowlist-section");
+    const chip = within(allowlistSection).getByTestId("pii-allowlist-chip");
     expect(chip.getAttribute("data-entry")).toBe("demo@example.com");
+    expect(within(allowlistSection).getByTestId("pii-allowlist-input")).not.toBeNull();
+    expect(within(allowlistSection).getByTestId("btn-add-allowlist")).not.toBeNull();
+
+    // 三卡互不混装
+    expect(within(itemsCard).queryByTestId("pii-master-switch")).toBeNull();
+    expect(within(masterCard).queryByTestId("pii-items-section")).toBeNull();
+    expect(within(allowlistCard).queryByTestId("pii-items-section")).toBeNull();
+    expect(within(itemsCard).queryByTestId("pii-allowlist-section")).toBeNull();
   });
 
-  it("posts partial updates on master switch, builtin checkbox, and allowlist entries", async () => {
+  it("posts partial updates from each card: master switch, builtin checkbox, allowlist add and remove", async () => {
     const user = userEvent.setup();
     render(
       <Harness>
         <PrivacyPanel />
       </Harness>,
     );
+    const updateCalls = vi.mocked(apiClient.updatePiiSettings).mock.calls;
 
+    // 第一张卡：总开关
     await user.click(await screen.findByTestId("pii-master-switch"));
     await waitFor(() => expect(apiClient.updatePiiSettings).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(apiClient.updatePiiSettings).mock.calls[0]?.[0]).toEqual({
-      enabled_for_cloud: false,
-    });
+    expect(updateCalls[0]?.[0]).toEqual({ enabled_for_cloud: false });
 
-    await user.click(screen.getByText("保护内容清单与例外放行白名单"));
-    const input = await screen.findByTestId("pii-allowlist-input");
+    // 第二张卡：内置保护类型勾选（清单卡自带的写通道）
+    await user.click(screen.getByTestId("pii-builtin-checkbox-email"));
+    await waitFor(() => expect(apiClient.updatePiiSettings).toHaveBeenCalledTimes(2));
+    expect(updateCalls[1]?.[0]).toEqual({ builtin_categories: { email: true } });
+
+    // 第三张卡：白名单添加与移除（白名单卡自带的写通道）
+    const input = screen.getByTestId("pii-allowlist-input");
     await user.type(input, "张三");
     await user.click(screen.getByTestId("btn-add-allowlist"));
-    await waitFor(() => expect(apiClient.updatePiiSettings).toHaveBeenCalledTimes(2));
-    expect(vi.mocked(apiClient.updatePiiSettings).mock.calls[1]?.[0]).toEqual({
-      allowlist_add: ["张三"],
-    });
+    await waitFor(() => expect(apiClient.updatePiiSettings).toHaveBeenCalledTimes(3));
+    expect(updateCalls[2]?.[0]).toEqual({ allowlist_add: ["张三"] });
 
     const chip = screen.getByTestId("pii-allowlist-chip");
     const close = chip.querySelector(".ant-tag-close-icon") as HTMLElement;
     await user.click(close);
-    await waitFor(() => expect(apiClient.updatePiiSettings).toHaveBeenCalledTimes(3));
-    expect(vi.mocked(apiClient.updatePiiSettings).mock.calls[2]?.[0]).toEqual({
-      allowlist_remove: ["demo@example.com"],
-    });
+    await waitFor(() => expect(apiClient.updatePiiSettings).toHaveBeenCalledTimes(4));
+    expect(updateCalls[3]?.[0]).toEqual({ allowlist_remove: ["demo@example.com"] });
   });
 
   it("creates a personal PII item through the modal form and surfaces 422 errors inline", async () => {
@@ -162,8 +189,7 @@ describe("SPEC settings → 隐私保护 panel (ADR-051 / ADR-056)", () => {
     );
 
     await screen.findByTestId("pii-master-switch");
-    await user.click(screen.getByText("保护内容清单与例外放行白名单"));
-    await user.click(await screen.findByTestId("btn-create-pii-item"));
+    await user.click(screen.getByTestId("btn-create-pii-item"));
     const form = await screen.findByTestId("pii-item-form");
     expect(form).not.toBeNull();
 
@@ -199,7 +225,6 @@ describe("SPEC settings → 隐私保护 panel (ADR-051 / ADR-056)", () => {
     );
 
     await screen.findByTestId("pii-master-switch");
-    await user.click(screen.getByText("保护内容清单与例外放行白名单"));
     await screen.findByTestId("pii-item-row");
     await user.click(screen.getByTestId("pii-item-menu"));
     fireEvent.click(await screen.findByText("删除"));

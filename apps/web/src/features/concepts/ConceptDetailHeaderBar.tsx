@@ -1,7 +1,7 @@
 import { ConceptStatusBadge } from "@/components/shell/StatusBadge";
-import { ArrowLeftOutlined, EditOutlined, SaveOutlined } from "@ant-design/icons";
 import type { Certification, FormatStatus } from "@cheeses/shared";
 import { Button, Tag, Tooltip, Typography, theme } from "antd";
+import { ArrowLeft, Pencil, Save } from "lucide-react";
 import type { ReactNode } from "react";
 
 export interface ConceptDetailHeaderBarProps {
@@ -45,16 +45,17 @@ export function ConceptDetailHeaderBar({
 
   const actionCluster = editMode ? (
     <>
-      <Button
-        type="primary"
-        icon={<SaveOutlined />}
-        onClick={onSave}
-        loading={saveLoading}
-        disabled={saveDisabled}
-        data-testid="btn-save-concept"
-      >
-        {saveLoading ? "保存中..." : "保存"}
-      </Button>
+      <Tooltip title="保存" trigger={["hover", "focus"]}>
+        <Button
+          type="primary"
+          aria-label="保存"
+          icon={<Save />}
+          onClick={onSave}
+          loading={saveLoading}
+          disabled={saveDisabled}
+          data-testid="btn-save-concept"
+        />
+      </Tooltip>
       <Button
         onClick={onCancelEdit}
         disabled={cancelDisabled}
@@ -64,19 +65,16 @@ export function ConceptDetailHeaderBar({
       </Button>
     </>
   ) : (
-    <Button
-      type="primary"
-      icon={
-        <span aria-hidden="true">
-          <EditOutlined />
-        </span>
-      }
-      onClick={onEnterEdit}
-      disabled={editDisabled}
-      data-testid="btn-edit-concept"
-    >
-      编辑
-    </Button>
+    <Tooltip title="编辑" trigger={["hover", "focus"]}>
+      <Button
+        type="primary"
+        aria-label="编辑"
+        icon={<Pencil />}
+        onClick={onEnterEdit}
+        disabled={editDisabled}
+        data-testid="btn-edit-concept"
+      />
+    </Tooltip>
   );
 
   if (variant === "drawer") {
@@ -101,14 +99,15 @@ export function ConceptDetailHeaderBar({
       style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}
     >
       <div className="flex min-w-0 items-center gap-2.5">
-        <Button
-          size="small"
-          icon={<ArrowLeftOutlined />}
-          onClick={onBackToOrigin}
-          data-testid="btn-back-to-origin"
-        >
-          返回上一页
-        </Button>
+        <Tooltip title="返回上一页" trigger={["hover", "focus"]}>
+          <Button
+            size="small"
+            aria-label="返回上一页"
+            icon={<ArrowLeft />}
+            onClick={onBackToOrigin}
+            data-testid="btn-back-to-origin"
+          />
+        </Tooltip>
         <Typography.Title level={4} className="truncate">
           {conceptName}
         </Typography.Title>

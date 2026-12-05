@@ -70,7 +70,7 @@ function PanelHarness({ onOpenZone = vi.fn() }: { onOpenZone?: (id: string) => v
   );
 }
 
-describe("SPEC settings → 知识域 panel & detail page (ADR-049 / ADR-056)", () => {
+describe("SPEC settings → 知识域 panel & detail page (ADR-049 / ADR-056 / ADR-064)", () => {
   beforeEach(() => {
     setupDomShims();
     vi.mocked(apiClient.listDomains).mockReset();
@@ -293,5 +293,34 @@ describe("SPEC settings → 知识域 panel & detail page (ADR-049 / ADR-056)", 
     const readonlyBox = await screen.findByTestId("default-zone-concepts-readonly");
     expect(readonlyBox.textContent).toContain("当前共 1 个");
     expect(screen.queryByTestId("linked-concepts-select")).toBeNull();
+  });
+
+  it("keeps the zone detail page as two titled cards in order: 基本信息 → 关联知识范围", async () => {
+    render(
+      <QueryClientProvider client={createInteractiveQueryClient()}>
+        <AntApp>
+          <ToastApiBinding />
+          <ZoneDetailPage zoneId={CUSTOM_DOMAIN.id} onBack={vi.fn()} onOpenDocument={vi.fn()} />
+        </AntApp>
+      </QueryClientProvider>,
+    );
+
+    await screen.findByTestId("zone-detail-page");
+
+    // 卡结构不变（ADR-064 不拆同类元素）：恰为两张带标题卡，按「基本信息 → 关联知识范围」排列
+    const follows = (first: Element, second: Element): boolean =>
+      Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const basicTitle = screen.getByText("基本信息");
+    const scopeTitle = screen.getByText("关联知识范围");
+    expect(follows(basicTitle, scopeTitle)).toBe(true);
+
+    // 两卡内容不混装：基本资料表单位于「基本信息」卡内，标签 / 概念 / 文档勾选位于「关联知识范围」卡内
+    const nameInput = screen.getByTestId("name-input");
+    const descriptionInput = screen.getByTestId("description-input");
+    const matchTagsSelect = screen.getByTestId("match-tags-select");
+    expect(follows(basicTitle, nameInput)).toBe(true);
+    expect(follows(basicTitle, descriptionInput)).toBe(true);
+    expect(follows(descriptionInput, scopeTitle)).toBe(true);
+    expect(follows(scopeTitle, matchTagsSelect)).toBe(true);
   });
 });

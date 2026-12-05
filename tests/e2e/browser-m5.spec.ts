@@ -59,7 +59,7 @@ test.describe("cheeses 0.2 M5 浏览器级 E2E（剧本 8：实时同步胶囊 /
       const navRail = page.getByTestId("nav-rail");
       await expect(navRail).toHaveAttribute("data-collapsed", "true");
       await expect(navRail.locator(".ant-badge")).toHaveCount(0);
-      const firstIcon = page.getByTestId("nav-concepts").locator(".anticon").first();
+      const firstIcon = page.getByTestId("nav-concepts").locator("svg").first();
       const collapsedBox = await firstIcon.boundingBox();
       expect(collapsedBox).not.toBeNull();
 
@@ -341,8 +341,9 @@ test.describe("cheeses 0.2 M5 浏览器级 E2E（剧本 8：实时同步胶囊 /
       await openAuditPanel(page);
       const darkAuditPanel = page.getByTestId("audit-logs-panel");
       await expect(darkAuditPanel).toBeVisible();
-      await expect(darkAuditPanel.getByTestId("action-calibrate")).toBeVisible();
-      await expect(darkAuditPanel.getByTestId("action-rebuild-index")).toBeVisible();
+      await expect(page.getByTestId("action-calibrate")).toBeVisible();
+      await expect(page.getByTestId("action-rebuild-index")).toBeVisible();
+      await expect(page.getByTestId("audit-maintenance-card")).toBeVisible();
       await expect(darkAuditPanel).not.toContainText("实时监听已开启");
       await expectSyncIconRetired(page);
     } finally {

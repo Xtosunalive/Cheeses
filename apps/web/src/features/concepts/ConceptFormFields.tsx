@@ -1,6 +1,6 @@
-import { CloseOutlined, DeleteOutlined, PlusOutlined } from "@ant-design/icons";
 import { MAX_KEY_POINTS, MAX_SUMMARY_LENGTH, MIN_KEY_POINTS } from "@cheeses/shared";
-import { Button, Input, Tag, theme } from "antd";
+import { Button, Input, Tag, Tooltip, theme } from "antd";
+import { Plus, Trash2, X } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { RequiredMark, useFieldLabelStyle, useMutedStyle } from "./conceptFieldShared";
 import { type PropertyRow, nextRowId } from "./conceptFormLogic";
@@ -89,18 +89,19 @@ export function KeyPointsEditor({
             </span>
           </div>
           {!disabled ? (
-            <Button
-              size="small"
-              icon={<PlusOutlined />}
-              onClick={() => {
-                slotIdsRef.current.push(nextRowId("kp"));
-                onChange([...items, ""]);
-              }}
-              disabled={!canAdd}
-              data-testid={`btn-add-${testIdPrefix}`}
-            >
-              要点
-            </Button>
+            <Tooltip title="添加要点" trigger={["hover", "focus"]}>
+              <Button
+                size="small"
+                aria-label="添加要点"
+                icon={<Plus />}
+                onClick={() => {
+                  slotIdsRef.current.push(nextRowId("kp"));
+                  onChange([...items, ""]);
+                }}
+                disabled={!canAdd}
+                data-testid={`btn-add-${testIdPrefix}`}
+              />
+            </Tooltip>
           ) : null}
         </div>
       ) : null}
@@ -132,7 +133,7 @@ export function KeyPointsEditor({
                 <Button
                   type="text"
                   size="small"
-                  icon={<DeleteOutlined />}
+                  icon={<Trash2 />}
                   onClick={() => {
                     if (items.length <= 1) {
                       onChange([""]);
@@ -217,7 +218,7 @@ export function ChipListEditor({
                   }}
                   className="cursor-pointer border-0 bg-transparent p-0"
                 >
-                  <CloseOutlined aria-hidden="true" />
+                  <X aria-hidden="true" />
                 </button>
               }
               style={{ marginInlineEnd: 0 }}
@@ -244,15 +245,16 @@ export function ChipListEditor({
             placeholder={placeholder}
             data-testid={`${testIdPrefix}-input`}
           />
-          <Button
-            size="small"
-            icon={<PlusOutlined />}
-            onClick={addItem}
-            disabled={!draft.trim()}
-            data-testid={`btn-add-${testIdPrefix}`}
-          >
-            {addButtonLabel}
-          </Button>
+          <Tooltip title={addButtonLabel} trigger={["hover", "focus"]}>
+            <Button
+              size="small"
+              aria-label={addButtonLabel}
+              icon={<Plus />}
+              onClick={addItem}
+              disabled={!draft.trim()}
+              data-testid={`btn-add-${testIdPrefix}`}
+            />
+          </Tooltip>
         </div>
       ) : null}
 
@@ -267,7 +269,6 @@ export function ChipListEditor({
               key={item}
               type="dashed"
               size="small"
-              icon={<PlusOutlined aria-hidden="true" />}
               onClick={() => {
                 if (!items.includes(item)) {
                   onChange([...items, item]);
@@ -312,14 +313,15 @@ export function PropertiesEditor({
             </span>
           </div>
           {!disabled ? (
-            <Button
-              size="small"
-              icon={<PlusOutlined />}
-              onClick={() => onChange([...rows, { id: nextRowId("prop"), key: "", value: "" }])}
-              data-testid={`btn-add-${testIdPrefix}`}
-            >
-              添加属性
-            </Button>
+            <Tooltip title="添加属性" trigger={["hover", "focus"]}>
+              <Button
+                size="small"
+                aria-label="添加属性"
+                icon={<Plus />}
+                onClick={() => onChange([...rows, { id: nextRowId("prop"), key: "", value: "" }])}
+                data-testid={`btn-add-${testIdPrefix}`}
+              />
+            </Tooltip>
           ) : null}
         </div>
       ) : null}
@@ -365,7 +367,7 @@ export function PropertiesEditor({
                 <Button
                   type="text"
                   size="small"
-                  icon={<DeleteOutlined />}
+                  icon={<Trash2 />}
                   onClick={() => onChange(rows.filter((r) => r.id !== row.id))}
                   aria-label="删除属性"
                   data-testid={`btn-remove-${testIdPrefix}-${index}`}

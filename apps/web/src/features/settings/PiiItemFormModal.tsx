@@ -1,7 +1,8 @@
 import { apiClient } from "@/lib/api-client";
 import type { PiiConfig, PiiMatchType, SecuritySettingsResponse } from "@cheeses/shared";
 import { useMutation } from "@tanstack/react-query";
-import { Alert, Button, Input, Modal, Select, Switch, Typography } from "antd";
+import { Alert, Button, Input, Modal, Select, Switch, Tooltip, Typography } from "antd";
+import { Save } from "lucide-react";
 import { useState } from "react";
 
 /**
@@ -100,14 +101,16 @@ export function PiiItemFormModal({ open, editing, onClose, onSaved }: PiiItemFor
           >
             取消
           </Button>
-          <Button
-            type="primary"
-            loading={saveMutation.isPending}
-            onClick={() => saveMutation.mutate()}
-            data-testid="btn-save-pii-item"
-          >
-            保存
-          </Button>
+          <Tooltip title="保存" trigger={["hover", "focus"]}>
+            <Button
+              type="primary"
+              aria-label="保存"
+              icon={<Save />}
+              loading={saveMutation.isPending}
+              onClick={() => saveMutation.mutate()}
+              data-testid="btn-save-pii-item"
+            />
+          </Tooltip>
         </div>
       }
     >

@@ -1,4 +1,3 @@
-import { BookOutlined, FolderOpenOutlined, ReloadOutlined, SyncOutlined } from "@ant-design/icons";
 import { Alert, Button, Card, Empty, Space, Typography, theme } from "antd";
 
 export function LoadErrorState({
@@ -32,12 +31,11 @@ export function LoadErrorState({
                 当前无法确认库内文档与概念状态，请先排查目录可读性或尝试重建索引。
               </Typography.Text>
               <Space>
-                <Button icon={<SyncOutlined />} onClick={onRetry} data-testid="btn-retry-load">
+                <Button onClick={onRetry} data-testid="btn-retry-load">
                   重试
                 </Button>
                 <Button
                   type="primary"
-                  icon={<ReloadOutlined />}
                   onClick={onRebuildIndex}
                   loading={isRebuilding}
                   data-testid="btn-error-rebuild"
@@ -83,19 +81,10 @@ export function EmptyLibraryState({
           }
         >
           <Space wrap>
-            <Button
-              type="primary"
-              icon={<BookOutlined />}
-              onClick={onCreateConcept}
-              data-testid="empty-create-concept"
-            >
+            <Button type="primary" onClick={onCreateConcept} data-testid="empty-create-concept">
               新建概念
             </Button>
-            <Button
-              icon={<FolderOpenOutlined />}
-              onClick={onViewDocuments}
-              data-testid="empty-view-documents"
-            >
+            <Button onClick={onViewDocuments} data-testid="empty-view-documents">
               查看文档库
             </Button>
           </Space>

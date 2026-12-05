@@ -1,5 +1,5 @@
-import { PlusOutlined } from "@ant-design/icons";
-import { Button, Card } from "antd";
+import { Button, Card, Tooltip } from "antd";
+import { Plus } from "lucide-react";
 import { KeyPointsEditor, PropertiesEditor, type PropertyRow } from "./ConceptFormFields";
 import { RequiredMark, useMutedStyle } from "./conceptFieldShared";
 
@@ -31,15 +31,16 @@ export function KeyPointsCard({
       }
       extra={
         !disabled ? (
-          <Button
-            size="small"
-            icon={<PlusOutlined />}
-            onClick={() => onChange([...items, ""])}
-            disabled={items.length >= 5}
-            data-testid={addTestId}
-          >
-            要点
-          </Button>
+          <Tooltip title="添加要点" trigger={["hover", "focus"]}>
+            <Button
+              size="small"
+              aria-label="添加要点"
+              icon={<Plus />}
+              onClick={() => onChange([...items, ""])}
+              disabled={items.length >= 5}
+              data-testid={addTestId}
+            />
+          </Tooltip>
         ) : null
       }
     >
@@ -81,16 +82,17 @@ export function PropertiesCard({
       }
       extra={
         !disabled ? (
-          <Button
-            size="small"
-            icon={<PlusOutlined />}
-            onClick={() =>
-              onChange([...rows, { id: `prop-${Date.now()}-${rows.length}`, key: "", value: "" }])
-            }
-            data-testid={addTestId}
-          >
-            添加属性
-          </Button>
+          <Tooltip title="添加属性" trigger={["hover", "focus"]}>
+            <Button
+              size="small"
+              aria-label="添加属性"
+              icon={<Plus />}
+              onClick={() =>
+                onChange([...rows, { id: `prop-${Date.now()}-${rows.length}`, key: "", value: "" }])
+              }
+              data-testid={addTestId}
+            />
+          </Tooltip>
         ) : null
       }
     >

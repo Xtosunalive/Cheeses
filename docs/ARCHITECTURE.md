@@ -1,7 +1,7 @@
-# ARCHITECTURE.md — cheeses 单仓架构与技术栈总览（`v1.0 第一版交付`）
+# ARCHITECTURE.md — cheeses 单仓架构与技术栈总览（`v1.0 第一版交付` + `v1.1 视觉基线收口`）
 
-> **定位与更新节奏**：本文件让**只打开 `cheeses` 单仓的新 AI 会话（如多 Agent 子代理）**无需读取外部控台仓 `D`，即可完整掌握系统定位、核心对象与状态机、4+1 权限隔离门、文件级物理目录模块化约束、8 条自动化守卫红线与 `v1.0` 技术栈。
-> **单源纪律**：本文件**仅在大版本换版时更新一次**；高频易变的需求剧本、存储 DDL、接口动作、AntD 6 视觉细则与 ADR 台账一律以 [`docs/contracts/`](./contracts/) 4 份活契约与当期版本单 [`docs/releases/v1.0.md`](./releases/v1.0.md) 为唯一真身。
+> **定位与更新节奏**：本文件让**只打开 `cheeses` 单仓的新 AI 会话（如多 Agent 子代理）**无需读取外部控台仓 `D`，即可完整掌握系统定位、核心对象与状态机、4+1 权限隔离门、文件级物理目录模块化约束、8 条自动化守卫红线与 `v1.0 / v1.1` 技术栈。
+> **单源纪律**：本文件**仅在大版本换版时更新一次**；高频易变的需求剧本、存储 DDL、接口动作、AntD 6 视觉细则与 ADR 台账一律以 [`docs/contracts/`](./contracts/) 4 份活契约与当期版本单 [`docs/releases/v1.1.md`](./releases/v1.1.md) 为唯一真身。
 
 ---
 
@@ -13,7 +13,7 @@
   - **`cheeses` Web 工作台（3 业务主视图 + 底部 1:1 `auto-ontology` 极简单职责「设置」）**：
     - 顶栏**正式退役同步状态图标（`ADR-054`）**，右端仅留全局悬浮 `⌘K`（含 `combobox/listbox` ARIA）与主题切换；
     - 3 业务主视图：**概念库**（4 维分组 + 独立分框阅读/编辑态 + `key={conceptId}` 防串态 + 原地同义词归并折叠组 / 候选关系待审 / LLM Wiki 单编辑草稿框）、**图谱**（轻量 SVG 无假边，0 渲染未确认边）、**文档库**（1:1 `BackPanelLayout + DataTree` + 底部「已排除目录」拖拽排除 + 按行消歧 8 色高亮与划词多候选 + 单页/目录按需「AI 发现」）；
-    - 左侧 `NavRail` 底部齿轮入口 **「设置」单职责子页（`ADR-056 / ADR-058`）**：M8 含 `知识域`（6 色圆角卡 + 一键 `AI / MCP` 授权 + 点卡直进 `#/settings/zones/:id` 详情页）、`隐私保护`（单张父子卡 + 折叠清单与例外放行白名单 + 扫描自动只读 `PII` 标记，关闭保留既有标记）、`模型`（支持页面直接配置统一默认模型与按任务「指定模型」写入 `0600` `local-security.json#ai_models`，兼容 `.env` 并原地测试连通）、`运行日志`（同步与 AI/PII/MCP 合一流水的类别筛选、保留天数与兜底校准重建）；M9 挂出 `语义编译`（对齐 `auto-ontology`：增量水位与立即扫描 / 策略开关 / 自定义系统提示词 + 只读内置规则折叠）；M10 挂出 `MCP`（令牌与配置复制 + 单行可答性试测）。
+    - 左侧 `NavRail` 底部齿轮入口 **「设置」单职责子页（`ADR-056 / ADR-058 / ADR-064`）**：M8 含 `知识域`（6 色圆角卡 + 一键 `AI / MCP` 授权 + 点卡直进 `#/settings/zones/:id` 详情页）、`隐私保护`（保护开关与处理方式 / 保护内容清单 / 例外放行白名单 3 卡 + 扫描自动只读 `PII` 标记，关闭保留既有标记）、`模型`（支持页面直接配置统一默认模型与按任务「指定模型」写入 `0600` `local-security.json#ai_models`，兼容 `.env` 并原地测试连通）、`运行日志`（运行维护 + 运行流水 2 卡：同步与 AI/PII/MCP 合一流水的类别筛选、保留天数与兜底校准重建）；M9 挂出 `语义编译`（编译状态 / 策略开关 / 概念提炼指令 / 概念综述指令 4 卡，各带内置规则折叠）；M10 挂出 `MCP`（开放范围 / 只读工具 / 访问令牌与配置 / 可答性预检 4 卡）；`v1.1` 起设置页一卡一类、多卡页面带短卡名（`ADR-064`）。
   - **外部 AI 客户端（Claude / Cursor / Antigravity 等）**：经 `stdio` 或本机回环 `POST /mcp`（强制 `Origin/Host` + 本机随机 Bearer 令牌）仅调用 7 个只读工具（结构性 0 写工具），Web 端不造聊天问答页。
 - **后移分流（`ADR-048`，严禁夹带进 `1.0`）**：
   - **`1.1+`（单人本机按需增强池）**：外部只读源挂载、`simple-git` 自动提交与回退 UI、多文件 `.tmp` 回滚、`jsdiff` 双栏合并、`Sigma.js v3` + BFS、独立「筛选与规则（Delta Undo）」页、独立标签色板页、`partial / retired` 合并流、1,000 篇独立压测、`node:sqlite` 迁移、Apache Ossie 双向交换、Web 聊天问答页、关系类型配置 UI、按域/标签推荐自由属性软模板、Splink 归族、断点引擎、375px 手机端与完整读屏改造；
@@ -51,8 +51,8 @@
 cheeses/
 ├── AGENTS.md                            # AI 施工宪章（优先级最高）
 ├── docs/
-│   ├── ARCHITECTURE.md                  # 本文件（v1.0 单仓架构与技术栈总览）
-│   ├── releases/v1.0.md                 # v1.0 范围、多 Agent 任务书与验收单（v0.1/v0.2 冻结只读）
+│   ├── ARCHITECTURE.md                  # 本文件（v1.0 / v1.1 单仓架构与技术栈总览）
+│   ├── releases/v1.1.md                 # v1.1 范围、多 Agent 任务书与验收单（v0.1/v0.2/v1.0 冻结只读）
 │   ├── contracts/{01,06,07,12}.md       # 4 份单源活契约（唯一可写真身）
 │   └── archive/                         # 历史归档（只读）
 ├── packages/shared/src/                 # Zod v4 共享契约（原生 z.toJSONSchema()，零 I/O）
@@ -71,10 +71,10 @@ cheeses/
 │   ├── app.ts / index.ts                # HTTP 服务主入口（含 POST /mcp）
 │   └── mcp-stdio.ts                     # 本机 MCP stdio 独立只读入口
 ├── apps/web/src/
-│   ├── styles/                          # 8 色概念高亮专用色板与极简布局基线
-│   ├── lib/                             # antd-theme.ts（原生 cssVar + WCAG AA 对比度校准）、api-client、status-display、unsaved-guard
+│   ├── styles/                          # 8 色概念高亮专用色板、极简布局基线与 Lucide 应用图标规格（1em / 描边 1.75）
+│   ├── lib/                             # antd-theme.ts（原生 cssVar + WCAG AA 对比度校准 + 全局分隔线 token `colorBorderSecondary`）、api-client、status-display、unsaved-guard
 │   ├── components/shell/                # 1:1 NavRail（含底部设置齿轮）、悬浮 ⌘K（ARIA）、四态错误边界（已退役顶栏同步图标）
-│   └── features/                        # concepts（含共享 evidence-line.tsx）/ documents / graph / search / settings（SettingsLayout / ZonesPanel / CreateZoneModal / ZoneDetailPage / ZoneFormCards / ZoneDocTreePicker / PrivacyPanel / PiiItemFormModal / ModelsPanel / AiModelRow / LogsPanel；M9 增 AiDiscoveryPanel / AiPromptConfigCard；M10 增 McpPanel）
+│   └── features/                        # concepts（含共享 evidence-line.tsx）/ documents / graph / search / settings（SettingsLayout / ZonesPanel / CreateZoneModal / ZoneDetailPage / ZoneFormCards / ZoneDocTreePicker / PrivacyPanel / PiiItemsCard / PiiAllowlistCard / PiiItemFormModal / ModelsPanel / AiModelRow / AiDiscoveryPanel / AiPromptCard / McpPanel / McpScopeCard / McpToolsCard / McpTokenCard / McpCheckCard / LogsPanel；`v1.1` 起一卡一类，`ADR-064`）
 └── tests/                               # e2e/（剧本 1–13 + MCP 双协议 E2E）+ eval/（6 类离线防假绿对抗夹具）
 ```
 
@@ -90,9 +90,10 @@ cheeses/
 
 ---
 
-## 四、`v1.0` 技术栈与红线（`05`）
+## 四、`v1.0 / v1.1` 技术栈与红线（`05`）
 
 - **后端**：`Node.js 22.21+ LTS`（原生 `fetch` + 原生 `process.loadEnvFile()`）+ `Hono` + **`zod` v4（原生 `z.toJSONSchema()`）** + `better-sqlite3` + `drizzle-orm` + `SQLite FTS5` + `chokidar` + `eemeli/yaml` + `write-file-atomic` + `unified / remark-parse` + `graphology / graphology-dag` + **`@modelcontextprotocol/sdk`** + **`pino`（`redact` 出口脱敏）** + 纯 TS 精简 PII 引擎（借 MIT `gitleaks` 密钥子集 + 中文规则 + 单次内存可逆映射）。
-- **前端**：`React 19` + `Vite 6` + `Ant Design 6（antd + @ant-design/icons）` + 1:1 `auto-ontology` `NavRail` / `BackPanelLayout + DataTree` / 极简设置 4 项 + AntD 原生 `cssVar` / `useToken()` + `Tailwind CSS v4`（仅布局间距）+ `@tanstack/react-query`。
+- **前端**：`React 19` + `Vite 6` + `Ant Design 6（antd；应用层图标用 `lucide-react`）` + 1:1 `auto-ontology` `NavRail` / `BackPanelLayout + DataTree` / 极简设置 4 项 + AntD 原生 `cssVar` / `useToken()` + `Tailwind CSS v4`（仅布局间距）+ `@tanstack/react-query`。
+- **`v1.1` 视觉基线（`ADR-062 ~ ADR-064`）**：全局分隔线 token `colorBorderSecondary` 仅在 `antd-theme.ts` 定义；应用层图标唯一来源 `lucide-react`（`ADR-022` 有限例外，`@ant-design/icons` 直接依赖已移除），尺寸与描边由 `styles/theme.css` 单源规定；通用动词按钮纯图标化并带 `aria-label` + `Tooltip`；设置页一卡一类、多卡页面带短卡名。
 - **质量门禁**：`Biome` + `tsc` + `knip` + `Vitest`（含 8 条守卫、路由巡检、错误码查重与 6 类离线对抗夹具）+ `Playwright` + MCP 双协议 E2E + `pnpm verify` + `.github/workflows/ci.yml`。
 - **永久禁止**：Postgres / pgvector / Redis / Neo4j / Docker 多容器 / 多厂商专有 AI SDK 堆叠 / LangChain 等重型 Agent 框架 / Python 跨语言服务 / `ts-rest` / `dotenv` / `cmdk` / 重型企业元模型（`node_types` & `screen_contracts`）。

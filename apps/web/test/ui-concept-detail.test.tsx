@@ -47,7 +47,8 @@ describe("SPEC concept detail contracts (button mutual exclusion, anti-fake-zero
     expect(html).toContain('data-testid="btn-confirm-concept"');
     expect(html).toContain("确认并落盘");
     expect(html).toContain('data-testid="btn-reject-concept"');
-    expect(html).toContain("忽略");
+    // 去掉陪衬图标后走 antd 原生双汉字按钮规则（「忽 略」），按空白容忍匹配
+    expect(html).toMatch(/忽\s*略/);
     expect(html).not.toContain('data-testid="btn-save-concept"');
     expect(html).not.toContain("删除概念");
     expect(html).not.toContain("·");

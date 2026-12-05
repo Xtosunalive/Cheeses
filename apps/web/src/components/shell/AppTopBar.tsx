@@ -1,6 +1,6 @@
 import type { ThemeMode } from "@/lib/theme";
-import { AppstoreOutlined, MoonOutlined, SearchOutlined, SunOutlined } from "@ant-design/icons";
 import { Breadcrumb, Button, Input, Layout, Tag, Tooltip, Typography, theme } from "antd";
+import { LayoutGrid, Moon, Search, Sun } from "lucide-react";
 
 export interface BreadcrumbItem {
   label: string;
@@ -89,7 +89,7 @@ export function AppTopBar({
               border: `0.5px solid ${token.colorPrimaryBorder}`,
             }}
           >
-            <AppstoreOutlined aria-hidden="true" />
+            <LayoutGrid aria-hidden="true" />
           </span>
           <Typography.Text strong className="tracking-tight">
             cheeses
@@ -121,9 +121,7 @@ export function AppTopBar({
             size="middle"
             className="w-[220px] min-w-0"
             placeholder="搜索概念、属性、文档…"
-            prefix={
-              <SearchOutlined style={{ color: token.colorTextQuaternary }} aria-hidden="true" />
-            }
+            prefix={<Search style={{ color: token.colorTextQuaternary }} aria-hidden="true" />}
             suffix={
               <Typography.Text style={{ color: token.colorTextQuaternary }} aria-hidden="true">
                 ⌘K
@@ -144,7 +142,7 @@ export function AppTopBar({
           <Button
             type="text"
             size="middle"
-            icon={resolvedDark ? <SunOutlined /> : <MoonOutlined />}
+            icon={resolvedDark ? <Sun /> : <Moon />}
             onClick={onToggleTheme}
             aria-label={themeLabel}
             data-testid="action-toggle-theme"

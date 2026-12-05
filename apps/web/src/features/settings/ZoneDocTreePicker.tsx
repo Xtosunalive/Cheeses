@@ -1,6 +1,6 @@
-import { CaretDownOutlined, CaretRightOutlined, ExportOutlined } from "@ant-design/icons";
 import type { DocumentTreeNode } from "@cheeses/shared";
 import { Button, Checkbox, Empty, Tag, Tooltip, Typography, theme } from "antd";
+import { ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
 import { useMemo, useState } from "react";
 
 /**
@@ -207,11 +207,7 @@ export function ZoneDocTreePicker({
                   style={{ color: token.colorTextTertiary }}
                   data-testid={`zone-dir-toggle-${node.path}`}
                 >
-                  {isOpen ? (
-                    <CaretDownOutlined aria-hidden="true" />
-                  ) : (
-                    <CaretRightOutlined aria-hidden="true" />
-                  )}
+                  {isOpen ? <ChevronDown /> : <ChevronRight />}
                 </button>
                 <Checkbox
                   checked={checked}
@@ -270,7 +266,7 @@ export function ZoneDocTreePicker({
                 <Button
                   type="text"
                   size="small"
-                  icon={<ExportOutlined aria-hidden="true" />}
+                  icon={<ExternalLink />}
                   aria-label={`查看文档 ${node.name}`}
                   className="opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100"
                   onClick={() => onOpenDocument(node.document_id!)}

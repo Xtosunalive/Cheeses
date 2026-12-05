@@ -1,9 +1,9 @@
 import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
-import { ExclamationCircleFilled } from "@ant-design/icons";
 import { normalizeTerm } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Typography, theme } from "antd";
+import { CircleAlert } from "lucide-react";
 import { useMemo } from "react";
 
 export interface DuplicateNameAlertProps {
@@ -106,7 +106,7 @@ export function DuplicateNameAlert({
         }}
       >
         <div className="flex items-start gap-2">
-          <ExclamationCircleFilled
+          <CircleAlert
             aria-hidden="true"
             className="mt-1 shrink-0"
             style={{ color: token.colorWarning }}

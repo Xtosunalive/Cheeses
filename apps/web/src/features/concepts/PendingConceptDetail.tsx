@@ -6,9 +6,9 @@ import { ConceptStatusBadge } from "@/components/shell/StatusBadge";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
-import { ArrowLeftOutlined, CheckOutlined, EyeInvisibleOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, Popconfirm, Spin, Tag, Typography, theme } from "antd";
+import { Alert, Button, Card, Popconfirm, Spin, Tag, Tooltip, Typography, theme } from "antd";
+import { ArrowLeft } from "lucide-react";
 import { useEffect, useState } from "react";
 import { EvidenceSection } from "./CertifiedDetailSections";
 import { ConceptBasicsCard } from "./ConceptBasicsCard";
@@ -166,7 +166,6 @@ export function PendingConceptDetail({
       <Button
         type="primary"
         className={mode === "drawer" ? "flex-1" : "w-full"}
-        icon={<CheckOutlined />}
         onClick={handleConfirm}
         loading={confirmMutation.isPending}
         disabled={rejectMutation.isPending}
@@ -184,7 +183,6 @@ export function PendingConceptDetail({
       >
         <Button
           className={mode === "drawer" ? "" : "w-full"}
-          icon={<EyeInvisibleOutlined />}
           loading={rejectMutation.isPending}
           disabled={confirmMutation.isPending}
           data-testid="btn-reject-concept"
@@ -196,7 +194,7 @@ export function PendingConceptDetail({
   );
 
   const editorSections = (
-    <div className="space-y-4" data-testid="pending-concept-detail">
+    <div className="flex flex-col gap-4" data-testid="pending-concept-detail">
       {mode === "page" ? <SemanticPageTitle title={name || data.name} /> : null}
       {mode === "page" ? (
         <div
@@ -205,14 +203,15 @@ export function PendingConceptDetail({
         >
           <div className="flex min-w-0 items-center gap-2.5">
             {onBackToOrigin ? (
-              <Button
-                size="small"
-                icon={<ArrowLeftOutlined />}
-                onClick={onBackToOrigin}
-                data-testid="btn-back-to-origin"
-              >
-                返回上一页
-              </Button>
+              <Tooltip title="返回上一页" trigger={["hover", "focus"]}>
+                <Button
+                  size="small"
+                  aria-label="返回上一页"
+                  icon={<ArrowLeft />}
+                  onClick={onBackToOrigin}
+                  data-testid="btn-back-to-origin"
+                />
+              </Tooltip>
             ) : null}
             <Typography.Title level={4} className="truncate">
               {name || data.name}

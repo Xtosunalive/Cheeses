@@ -4,6 +4,8 @@
  * The ONLY allowed content here:
  * 1. 8-tone concept highlight palette (project-owned colors, light + dark).
  * 2. Required Markdown/body base typography (fonts, resets, line heights).
+ * 3. Application icon metrics (ADR-063): every app-layer icon is a Lucide SVG
+ *    and inherits one size + stroke; call sites never pass size / strokeWidth.
  *
  * 排版层级全部由原生 AntD Typography 与 antd-theme.ts 全局参数承担
  * （Rule 7：旧散写字号类已于 M5 清零删除，业务组件禁止任何字阶散写）。
@@ -41,6 +43,22 @@
   .font-mono {
     font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, monospace;
   }
+}
+
+/* ---------------------------------------------------------------------------
+ * Application icons (ADR-063): the single source for icon size and stroke.
+ * `1em` keeps the footprint of the previous AntD icons (the icon scales with
+ * its surrounding font size); stroke 1.75 draws about 1px on a 14px icon,
+ * matching the previous line weight. Unlayered on purpose so it wins over the
+ * Tailwind preflight `svg { display: block }` reset.
+ * ------------------------------------------------------------------------- */
+.lucide {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.125em;
+  stroke-width: 1.75;
 }
 
 /* ---------------------------------------------------------------------------

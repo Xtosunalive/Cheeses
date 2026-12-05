@@ -2,7 +2,6 @@ import { ConceptStatusBadge } from "@/components/shell/StatusBadge";
 import { CertifiedConceptDetail } from "@/features/concepts";
 import { PendingConceptDetail } from "@/features/concepts";
 import { useUnsavedExitGuard } from "@/lib/unsaved-guard";
-import { ExpandOutlined } from "@ant-design/icons";
 import { Button, Drawer, Space, Tag } from "antd";
 import { QuickCreateConceptForm } from "./QuickCreateConceptForm";
 
@@ -103,7 +102,6 @@ export function DocumentConceptDrawerHost({
         drawerTarget && drawerTarget.kind !== "create" ? (
           <Button
             size="small"
-            icon={<ExpandOutlined />}
             onClick={() => {
               const current = drawerTarget;
               requestClose(() => {

@@ -85,7 +85,7 @@ export function DocumentsOverviewTable({
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-6" style={{ background: token.colorBgLayout }}>
-      <div className="mx-auto max-w-[1040px] space-y-4">
+      <div className="mx-auto flex max-w-[1040px] flex-col gap-4">
         <SemanticPageTitle title="文档库" />
         {/* 目录上下文唯一表达 = 下方标题；清除筛选唯一出口 = 目录树「全部文档」按钮 */}
         <div className="space-y-0.5">

@@ -1,6 +1,7 @@
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import type { SettingsPanel } from "@/lib/router";
 import { Button, Menu, Tooltip, theme } from "antd";
+import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useState } from "react";
 import { AiDiscoveryPanel } from "./AiDiscoveryPanel";
 import { LogsPanel } from "./LogsPanel";
@@ -128,12 +129,11 @@ export function SettingsLayout({
             <Button
               type="text"
               size="small"
+              icon={collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
               onClick={() => setCollapsed((prev) => !prev)}
               aria-label={collapsed ? "展开设置导航" : "收起设置导航"}
               data-testid="settings-sider-toggle"
-            >
-              {collapsed ? "»" : "«"}
-            </Button>
+            />
           </Tooltip>
         </div>
 

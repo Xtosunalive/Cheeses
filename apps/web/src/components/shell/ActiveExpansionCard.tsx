@@ -1,15 +1,8 @@
 import { ObsidianFileActions } from "@/components/shell/SidePanel";
 import { formatLocatorLabel } from "@/lib/obsidian";
-import {
-  AimOutlined,
-  ArrowRightOutlined,
-  CloseOutlined,
-  DownOutlined,
-  FileTextOutlined,
-  UpOutlined,
-} from "@ant-design/icons";
 import type { GraphEdge, GraphNode } from "@cheeses/shared";
 import { Button, Card, Tag, theme } from "antd";
+import { ArrowRight, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
 const DEFAULT_VISIBLE_PROPERTIES = 3;
@@ -95,13 +88,7 @@ export function ActiveExpansionCard({
           </div>
         }
         extra={
-          <Button
-            type="text"
-            size="small"
-            icon={<CloseOutlined />}
-            onClick={onClose}
-            aria-label="关闭信息卡"
-          />
+          <Button type="text" size="small" icon={<X />} onClick={onClose} aria-label="关闭信息卡" />
         }
         styles={{
           body: {
@@ -184,19 +171,9 @@ export function ActiveExpansionCard({
                       aria-controls="expansion-node-properties-list"
                       data-testid="btn-toggle-expansion-properties"
                     >
-                      {propertiesExpanded ? (
-                        <span className="inline-flex items-center gap-1">
-                          <span>收起</span>
-                          <UpOutlined aria-hidden="true" />
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1">
-                          <span>
-                            展开其余 {propertyEntries.length - DEFAULT_VISIBLE_PROPERTIES} 项
-                          </span>
-                          <DownOutlined aria-hidden="true" />
-                        </span>
-                      )}
+                      {propertiesExpanded
+                        ? "收起"
+                        : `展开其余 ${propertyEntries.length - DEFAULT_VISIBLE_PROPERTIES} 项`}
                     </Button>
                   ) : null}
                 </div>
@@ -250,14 +227,10 @@ export function ActiveExpansionCard({
                         name: target.node.name,
                       });
                     }}
-                    className="flex w-full cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left hover:underline"
+                    className="flex w-full cursor-pointer items-center border-0 bg-transparent p-0 text-left hover:underline"
                     style={{ color: token.colorTextSecondary }}
                     data-testid="expansion-open-source-doc"
                   >
-                    <FileTextOutlined
-                      className="shrink-0"
-                      style={{ color: token.colorTextTertiary }}
-                    />
                     <span className="truncate">
                       出处：{target.node.first_evidence.relative_path}{" "}
                       {formatLocatorLabel(target.node.first_evidence.locator)}
@@ -267,11 +240,7 @@ export function ActiveExpansionCard({
                     </span>
                   </button>
                 ) : (
-                  <div
-                    className="flex items-center gap-1.5"
-                    style={{ color: token.colorTextTertiary }}
-                  >
-                    <FileTextOutlined className="shrink-0" />
+                  <div className="flex items-center" style={{ color: token.colorTextTertiary }}>
                     <span className="truncate">
                       出处：{target.node.first_evidence.relative_path}
                       {!target.node.first_evidence.source_exists ? "（原文件已移除）" : ""}
@@ -297,7 +266,6 @@ export function ActiveExpansionCard({
               {!isFocusedCenter ? (
                 <Button
                   size="small"
-                  icon={<AimOutlined />}
                   onClick={() => onFocusNode(target.node.id)}
                   data-testid="graph-focus-node"
                 >
@@ -319,7 +287,7 @@ export function ActiveExpansionCard({
               <span className="font-medium" style={{ color: token.colorText }}>
                 {target.sourceName}
               </span>
-              <ArrowRightOutlined
+              <ArrowRight
                 className="shrink-0"
                 style={{ color: token.colorTextTertiary }}
                 aria-hidden="true"
@@ -327,7 +295,7 @@ export function ActiveExpansionCard({
               <Tag color="processing" style={{ marginInlineEnd: 0 }}>
                 {target.edge.relation_display_name}
               </Tag>
-              <ArrowRightOutlined
+              <ArrowRight
                 className="shrink-0"
                 style={{ color: token.colorTextTertiary }}
                 aria-hidden="true"

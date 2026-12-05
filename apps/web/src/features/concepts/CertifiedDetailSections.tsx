@@ -1,17 +1,12 @@
 import { formatLocatorLabel } from "@/lib/obsidian";
-import {
-  ArrowRightOutlined,
-  DeleteOutlined,
-  FileTextOutlined,
-  PlusOutlined,
-} from "@ant-design/icons";
 import type {
   ConceptRelationView,
   EvidenceDocumentGroup,
   EvidenceWithStatus,
   FormatError,
 } from "@cheeses/shared";
-import { Alert, Button, Card, Collapse, Tag, theme } from "antd";
+import { Alert, Button, Card, Collapse, Tag, Tooltip, theme } from "antd";
+import { ArrowRight, Plus, Trash2 } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 import { EvidenceLineRow, parseEvidenceLineNo, useDetailTileStyle } from "./evidence-line";
 
@@ -90,15 +85,16 @@ export function RelationsSection({
         size="small"
         title="关联关系"
         extra={
-          <Button
-            size="small"
-            icon={<PlusOutlined />}
-            onClick={onOpenCreateRelation}
-            disabled={disabled}
-            data-testid="btn-open-create-relation"
-          >
-            新建关系
-          </Button>
+          <Tooltip title="新建关系" trigger={["hover", "focus"]}>
+            <Button
+              size="small"
+              aria-label="新建关系"
+              icon={<Plus />}
+              onClick={onOpenCreateRelation}
+              disabled={disabled}
+              data-testid="btn-open-create-relation"
+            />
+          </Tooltip>
         }
       >
         {relations.length === 0 ? (
@@ -121,7 +117,7 @@ export function RelationsSection({
                         <Tag color="processing" style={{ marginInlineEnd: 0 }}>
                           {rel.relation_display_name}
                         </Tag>
-                        <ArrowRightOutlined style={mutedStyle} aria-hidden="true" />
+                        <ArrowRight style={mutedStyle} aria-hidden="true" />
                         <button
                           type="button"
                           onClick={() => onOpenConcept(rel.peer_id)}
@@ -142,7 +138,7 @@ export function RelationsSection({
                           {rel.peer_name}
                         </button>
                         <Tag style={{ marginInlineEnd: 0 }}>{rel.relation_display_name}</Tag>
-                        <ArrowRightOutlined style={mutedStyle} aria-hidden="true" />
+                        <ArrowRight style={mutedStyle} aria-hidden="true" />
                         <span style={{ color: token.colorTextSecondary }}>当前概念</span>
                       </>
                     )}
@@ -152,17 +148,17 @@ export function RelationsSection({
                   </p>
                 </div>
 
-                <Button
-                  type="text"
-                  size="small"
-                  icon={<DeleteOutlined />}
-                  onClick={() => onDeleteRelation(rel.id)}
-                  disabled={disabled || deletePending}
-                  aria-label="删除关系"
-                  data-testid="btn-delete-relation"
-                >
-                  删
-                </Button>
+                <Tooltip title="删除关系" trigger={["hover", "focus"]}>
+                  <Button
+                    type="text"
+                    size="small"
+                    icon={<Trash2 />}
+                    onClick={() => onDeleteRelation(rel.id)}
+                    disabled={disabled || deletePending}
+                    aria-label="删除关系"
+                    data-testid="btn-delete-relation"
+                  />
+                </Tooltip>
               </div>
             ))}
           </div>
@@ -272,7 +268,6 @@ export function EvidenceSection({
                       data-testid="evidence-document-group"
                       data-document-path={group.relative_path}
                     >
-                      <FileTextOutlined className="shrink-0" style={mutedStyle} />
                       <span
                         className="min-w-0 truncate font-medium"
                         style={{ color: token.colorText }}

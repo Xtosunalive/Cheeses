@@ -2,7 +2,6 @@ import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
-import { PlusOutlined, SearchOutlined } from "@ant-design/icons";
 import type { ConceptCard, ConceptGroupBy, ConceptStatusFilter } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -16,9 +15,11 @@ import {
   Spin,
   Tabs,
   Tag,
+  Tooltip,
   Typography,
   theme,
 } from "antd";
+import { Plus, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { ConceptCardItem } from "./ConceptCardItem";
 import { SynonymClusterGroups } from "./SynonymClusterGroups";
@@ -187,9 +188,7 @@ export function ConceptsOverview({
                 value={searchText}
                 onChange={(e) => changeSearchText(e.target.value)}
                 placeholder="搜索概念或别名"
-                prefix={
-                  <SearchOutlined style={{ color: token.colorTextTertiary }} aria-hidden="true" />
-                }
+                prefix={<Search style={{ color: token.colorTextTertiary }} aria-hidden="true" />}
                 allowClear
                 data-testid="concept-search-input"
               />
@@ -207,18 +206,15 @@ export function ConceptsOverview({
               data-testid="concept-tag-filter"
             />
 
-            <Button
-              type="primary"
-              icon={
-                <span aria-hidden="true">
-                  <PlusOutlined />
-                </span>
-              }
-              onClick={onOpenCreateConcept}
-              data-testid="btn-create-concept"
-            >
-              新建概念
-            </Button>
+            <Tooltip title="新建概念" trigger={["hover", "focus"]}>
+              <Button
+                type="primary"
+                aria-label="新建概念"
+                icon={<Plus />}
+                onClick={onOpenCreateConcept}
+                data-testid="btn-create-concept"
+              />
+            </Tooltip>
           </div>
 
           <Tabs
@@ -254,7 +250,7 @@ export function ConceptsOverview({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
-        <div className="mx-auto max-w-[960px] space-y-3">
+        <div className="mx-auto flex max-w-[960px] flex-col gap-3">
           {listQuery.isLoading ? (
             <div className="flex justify-center py-12">
               <Spin />

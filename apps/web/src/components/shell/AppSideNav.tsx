@@ -1,11 +1,6 @@
 import type { PrimarySection } from "@/lib/router";
-import {
-  ApartmentOutlined,
-  BookOutlined,
-  FileTextOutlined,
-  SettingOutlined,
-} from "@ant-design/icons";
 import { theme } from "antd";
+import { BookOpen, FileText, Network, Settings } from "lucide-react";
 import { type FocusEvent, type ReactNode, useState } from "react";
 
 export interface AppSideNavProps {
@@ -19,9 +14,9 @@ const NAV_ITEMS: ReadonlyArray<{
   testId: string;
   icon: ReactNode;
 }> = [
-  { id: "concepts", label: "概念库", testId: "nav-concepts", icon: <BookOutlined /> },
-  { id: "graph", label: "图谱", testId: "nav-graph", icon: <ApartmentOutlined /> },
-  { id: "documents", label: "文档库", testId: "nav-documents", icon: <FileTextOutlined /> },
+  { id: "concepts", label: "概念库", testId: "nav-concepts", icon: <BookOpen /> },
+  { id: "graph", label: "图谱", testId: "nav-graph", icon: <Network /> },
+  { id: "documents", label: "文档库", testId: "nav-documents", icon: <FileText /> },
 ];
 
 /**
@@ -150,7 +145,7 @@ export function AppSideNav({ activeSection, onSelect }: AppSideNavProps) {
             id: "settings",
             label: "设置",
             testId: "nav-settings",
-            icon: <SettingOutlined />,
+            icon: <Settings />,
           })}
         </div>
       </div>

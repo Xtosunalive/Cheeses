@@ -1,17 +1,9 @@
 import { apiClient } from "@/lib/api-client";
 import { getConceptPaletteVars } from "@/lib/concept-palette";
 import { queryKeys } from "@/lib/query-keys";
-import {
-  ApartmentOutlined,
-  ArrowLeftOutlined,
-  ArrowRightOutlined,
-  DownOutlined,
-  EditOutlined,
-  ExpandOutlined,
-  UpOutlined,
-} from "@ant-design/icons";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Popconfirm, Spin, Tag, theme } from "antd";
+import { Button, Popconfirm, Spin, Tag, Tooltip, theme } from "antd";
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Expand, Pencil } from "lucide-react";
 import type { CSSProperties } from "react";
 
 export interface DocumentConceptReadingCardProps {
@@ -82,7 +74,7 @@ export function DocumentConceptReadingCard({
               <Button
                 type="text"
                 size="small"
-                icon={<UpOutlined />}
+                icon={<ChevronUp />}
                 aria-label="上一处出现位置"
                 onClick={(e) => {
                   e.stopPropagation();
@@ -94,7 +86,7 @@ export function DocumentConceptReadingCard({
               <Button
                 type="text"
                 size="small"
-                icon={<DownOutlined />}
+                icon={<ChevronDown />}
                 aria-label="下一处出现位置"
                 onClick={(e) => {
                   e.stopPropagation();
@@ -269,7 +261,7 @@ export function DocumentConceptReadingCard({
                               role="img"
                               aria-label="当前概念指向对方"
                             >
-                              <ArrowRightOutlined
+                              <ArrowRight
                                 className="shrink-0"
                                 style={mutedStyle}
                                 aria-hidden="true"
@@ -281,7 +273,7 @@ export function DocumentConceptReadingCard({
                               role="img"
                               aria-label="对方指向当前概念"
                             >
-                              <ArrowLeftOutlined
+                              <ArrowLeft
                                 className="shrink-0"
                                 style={mutedStyle}
                                 aria-hidden="true"
@@ -319,7 +311,6 @@ export function DocumentConceptReadingCard({
                   <Button
                     type="text"
                     size="small"
-                    icon={<ApartmentOutlined />}
                     onClick={(e) => {
                       e.stopPropagation();
                       onOpenInGraph(concept.id);
@@ -333,22 +324,22 @@ export function DocumentConceptReadingCard({
 
               {/* Action bar */}
               <div className="flex items-center gap-1.5 pt-1">
+                <Tooltip title="编辑" trigger={["hover", "focus"]}>
+                  <Button
+                    type="primary"
+                    size="small"
+                    aria-label="编辑"
+                    icon={<Pencil />}
+                    className="flex-1"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenEditDrawer();
+                    }}
+                    data-testid="btn-reading-card-edit"
+                  />
+                </Tooltip>
                 <Button
-                  type="primary"
                   size="small"
-                  icon={<EditOutlined />}
-                  className="flex-1"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onOpenEditDrawer();
-                  }}
-                  data-testid="btn-reading-card-edit"
-                >
-                  编辑
-                </Button>
-                <Button
-                  size="small"
-                  icon={<ApartmentOutlined />}
                   onClick={(e) => {
                     e.stopPropagation();
                     onOpenInGraph(concept.id);
@@ -360,7 +351,7 @@ export function DocumentConceptReadingCard({
                 <Button
                   type="text"
                   size="small"
-                  icon={<ExpandOutlined />}
+                  icon={<Expand />}
                   aria-label="打开完整概念页"
                   title="打开完整概念页"
                   onClick={(e) => {

@@ -1,14 +1,8 @@
 import { getConceptPaletteVars } from "@/lib/concept-palette";
 import { copyTextToClipboard } from "@/lib/obsidian";
-import {
-  BookOutlined,
-  CheckOutlined,
-  CopyOutlined,
-  LinkOutlined,
-  PlusOutlined,
-} from "@ant-design/icons";
 import { normalizeTerm } from "@cheeses/shared";
 import { Alert, Button, Tooltip, Typography, theme } from "antd";
+import { Plus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { SelectionLinkPanel } from "./SelectionLinkPanel";
@@ -162,13 +156,14 @@ export function SelectionToolbar({
     return null;
   }
 
+  // 宽度估算跟随主行按钮的实际内容（每个前置图标连同 8px 间距按 22px 计），只参与右缘钳位与左右翻折判断
   const estimatedWidth = hasMultipleMatches
-    ? 404
+    ? 382
     : linkPanelOpen
-      ? 340
+      ? 318
       : matchedExisting
-        ? 360
-        : 284;
+        ? 250
+        : 196;
   const estimatedHeight = hasMultipleMatches
     ? 48 + Math.min(matchedConcepts.length, 4) * 58
     : linkPanelOpen
@@ -275,13 +270,7 @@ export function SelectionToolbar({
         {/* Primary floating toolbar row */}
         <div className="flex items-center gap-1 whitespace-nowrap px-2 py-1.5">
           <Tooltip title={copied ? "已复制" : "复制选中文本"}>
-            <Button
-              type="text"
-              size="small"
-              icon={<span aria-hidden="true">{copied ? <CheckOutlined /> : <CopyOutlined />}</span>}
-              onClick={handleCopy}
-              data-testid="selection-copy-btn"
-            >
+            <Button type="text" size="small" onClick={handleCopy} data-testid="selection-copy-btn">
               {copied ? "已复制" : "复制"}
             </Button>
           </Tooltip>
@@ -301,11 +290,6 @@ export function SelectionToolbar({
                 <Button
                   type="text"
                   size="small"
-                  icon={
-                    <span aria-hidden="true">
-                      <PlusOutlined />
-                    </span>
-                  }
                   onClick={() => openCreateDrawer(matchedConcepts[0]?.name)}
                   data-testid="selection-create-disambiguated-btn"
                 >
@@ -318,11 +302,6 @@ export function SelectionToolbar({
               <Button
                 type="primary"
                 size="small"
-                icon={
-                  <span aria-hidden="true">
-                    <BookOutlined />
-                  </span>
-                }
                 onClick={() => {
                   window.getSelection()?.removeAllRanges();
                   onInspectExistingConcept(matchedExisting.id, anchor.lineNo);
@@ -335,11 +314,6 @@ export function SelectionToolbar({
 
               <Button
                 size="small"
-                icon={
-                  <span aria-hidden="true">
-                    <LinkOutlined />
-                  </span>
-                }
                 loading={isLinking}
                 onClick={() => {
                   onLinkExistingConcept({
@@ -359,11 +333,6 @@ export function SelectionToolbar({
                 <Button
                   type="text"
                   size="small"
-                  icon={
-                    <span aria-hidden="true">
-                      <PlusOutlined />
-                    </span>
-                  }
                   onClick={() => openCreateDrawer(matchedExisting.name)}
                   data-testid="selection-create-disambiguated-btn"
                 >
@@ -376,26 +345,16 @@ export function SelectionToolbar({
               <Button
                 type="primary"
                 size="small"
-                icon={
-                  <span aria-hidden="true">
-                    <PlusOutlined />
-                  </span>
-                }
+                aria-label="新建概念"
+                icon={<Plus />}
                 onClick={() => openCreateDrawer()}
                 data-testid="selection-create-concept-btn"
-              >
-                新建概念
-              </Button>
+              />
 
               <Button
                 size="small"
                 type={linkPanelOpen ? "default" : "text"}
                 disabled={existingConcepts.length === 0}
-                icon={
-                  <span aria-hidden="true">
-                    <LinkOutlined />
-                  </span>
-                }
                 onClick={() => setLinkPanelOpen((prev) => !prev)}
                 data-testid="selection-link-existing-btn"
               >

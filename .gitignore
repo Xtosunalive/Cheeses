@@ -14,3 +14,6 @@ test-results/
 
 # 评审截图证据含真实笔记内容，按脱敏红线仅本地留存不入仓
 docs/reviews/**/*.png
+
+# 本地 AI 会话工具记忆，防误提交
+.workbuddy/

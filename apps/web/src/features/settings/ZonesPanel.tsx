@@ -2,7 +2,6 @@ import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { DOMAIN_COLOR_HEX } from "@/lib/antd-theme";
 import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
-import { MoreOutlined, PlusOutlined } from "@ant-design/icons";
 import { DEFAULT_DOMAIN_ID, type Domain, type ListDomainsResponse } from "@cheeses/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -17,13 +16,15 @@ import {
   Typography,
   theme,
 } from "antd";
+import { Ellipsis, Plus } from "lucide-react";
 import { useState } from "react";
 import { CreateZoneModal } from "./CreateZoneModal";
 
 /**
  * 设置 → 知识域总览（ADR-049 / ADR-056）：
  * - 点击知识域卡片直达 `#/settings/zones/:id` 详情页（Switch 与 ⋮ 菜单点击阻止冒泡）；
- * - `+ 新建知识域` 弹轻量单步窗，创建成功后直达新知识域详情页；
+ * - 「新建知识域」为纯图标按钮（Plus，aria-label 同名，ADR-063），弹轻量单步窗，
+ *   创建成功后直达新知识域详情页；
  * - 默认域不可删除，删除自定义域通过 Popconfirm 二次确认并提示概念回挂默认域。
  */
 
@@ -121,7 +122,7 @@ function ZoneCard({
                 <Button
                   type="text"
                   size="small"
-                  icon={<MoreOutlined aria-hidden="true" />}
+                  icon={<Ellipsis />}
                   aria-label={`${domain.name} 更多操作`}
                   data-testid="zone-card-menu"
                 />
@@ -241,16 +242,17 @@ export function ZonesPanel({ onOpenZone }: ZonesPanelProps) {
   const domains = domainsQuery.data?.domains ?? [];
 
   return (
-    <div className="space-y-3" data-testid="settings-zones-panel">
+    <div className="flex flex-col gap-3" data-testid="settings-zones-panel">
       <div className="flex items-center justify-end gap-2">
-        <Button
-          type="primary"
-          icon={<PlusOutlined aria-hidden="true" />}
-          onClick={() => setCreateOpen(true)}
-          data-testid="btn-create-zone"
-        >
-          新建知识域
-        </Button>
+        <Tooltip title="新建知识域" trigger={["hover", "focus"]}>
+          <Button
+            type="primary"
+            aria-label="新建知识域"
+            icon={<Plus />}
+            onClick={() => setCreateOpen(true)}
+            data-testid="btn-create-zone"
+          />
+        </Tooltip>
       </div>
 
       {domainsQuery.isLoading ? (

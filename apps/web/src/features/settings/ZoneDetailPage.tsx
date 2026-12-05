@@ -18,6 +18,7 @@ import {
   Typography,
   theme,
 } from "antd";
+import { ArrowLeft, Save, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type ZoneDraft, ZoneFormCards } from "./ZoneFormCards";
 
@@ -25,6 +26,7 @@ import { type ZoneDraft, ZoneFormCards } from "./ZoneFormCards";
  * 设置 → 知识域详情编辑页（`#/settings/zones/:id`，ADR-056）：
  * - 点击知识域卡片直达本页，以 `key={zoneId}` 隔离会话，彻底根治弹窗第二步缓存重置；
  * - 顶栏内联 `允许 AI / MCP 访问` 开关（即时落盘）+ 未保存离开守卫（`useDirtySessionRegistration`）；
+ *   页头「返回知识域 / 删除 / 保存」为纯图标按钮（aria-label 同名，ADR-063）；
  * - 关联文档/目录复用文档库紧凑 `DataTree` 复选框视图，默认折叠、独立滚动、支持直跳文档库。
  */
 
@@ -96,6 +98,8 @@ export function ZoneDetailPage({
   const [draft, setDraft] = useState<ZoneDraft | null>(null);
   const [baseline, setBaseline] = useState<ZoneDraft | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  // 仅镜像删除确认气泡的开关态：气泡打开期间强制收起「删除」的名称提示，避免两层浮层叠放。
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const dirtyRef = useRef(false);
 
   const dirty = Boolean(draft && baseline && serializeDraft(draft) !== serializeDraft(baseline));
@@ -254,15 +258,21 @@ export function ZoneDetailPage({
   };
 
   return (
-    <div className="space-y-4" data-testid="zone-detail-page" data-zone-id={domain.id}>
+    <div className="flex flex-col gap-4" data-testid="zone-detail-page" data-zone-id={domain.id}>
       <div
         className="flex flex-wrap items-center justify-between gap-3 pb-3"
         style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}
       >
         <div className="flex min-w-0 items-center gap-2.5">
-          <Button size="small" onClick={onBack} data-testid="btn-back-to-zones">
-            返回知识域
-          </Button>
+          <Tooltip title="返回知识域" trigger={["hover", "focus"]}>
+            <Button
+              size="small"
+              aria-label="返回知识域"
+              icon={<ArrowLeft />}
+              onClick={onBack}
+              data-testid="btn-back-to-zones"
+            />
+          </Tooltip>
           <span
             aria-hidden="true"
             className="h-2.5 w-2.5 shrink-0 rounded-full"
@@ -296,22 +306,35 @@ export function ZoneDetailPage({
               okText="删除"
               cancelText="取消"
               okButtonProps={{ danger: true, loading: deleteMutation.isPending }}
+              onOpenChange={setDeleteConfirmOpen}
               onConfirm={() => deleteMutation.mutate()}
             >
-              <Button size="small" danger data-testid="btn-delete-zone">
-                删除
-              </Button>
+              <Tooltip
+                title="删除"
+                trigger={["hover", "focus"]}
+                open={deleteConfirmOpen ? false : undefined}
+              >
+                <Button
+                  size="small"
+                  danger
+                  aria-label="删除"
+                  icon={<Trash2 />}
+                  data-testid="btn-delete-zone"
+                />
+              </Tooltip>
             </Popconfirm>
           ) : null}
-          <Button
-            type="primary"
-            disabled={!dirty}
-            loading={saveMutation.isPending}
-            onClick={handleSave}
-            data-testid="btn-save-zone"
-          >
-            保存
-          </Button>
+          <Tooltip title="保存" trigger={["hover", "focus"]}>
+            <Button
+              type="primary"
+              aria-label="保存"
+              icon={<Save />}
+              disabled={!dirty}
+              loading={saveMutation.isPending}
+              onClick={handleSave}
+              data-testid="btn-save-zone"
+            />
+          </Tooltip>
         </div>
       </div>
 

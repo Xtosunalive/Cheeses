@@ -1,6 +1,6 @@
 import { buildObsidianOpenUrl, copyTextToClipboard } from "@/lib/obsidian";
-import { CheckOutlined, CopyOutlined, ExportOutlined } from "@ant-design/icons";
 import { Button, Tooltip, theme } from "antd";
+import { Check, Copy, ExternalLink } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 export interface SidePanelProps {
@@ -104,7 +104,7 @@ export function ObsidianFileActions({
           href={obsidianUrl}
           icon={
             <span aria-hidden="true" className="inline-flex items-center">
-              <ExportOutlined />
+              <ExternalLink />
             </span>
           }
           data-testid="btn-open-obsidian"
@@ -117,7 +117,7 @@ export function ObsidianFileActions({
           <Button
             type="text"
             size="small"
-            icon={copied ? <CheckOutlined /> : <CopyOutlined />}
+            icon={copied ? <Check /> : <Copy />}
             onClick={handleCopy}
             aria-label={copied ? "已复制路径" : "复制路径"}
             data-testid="btn-copy-relative-path"

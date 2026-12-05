@@ -3,7 +3,6 @@ import { SidePanel } from "@/components/shell/SidePanel";
 import { SinglePageView } from "@/components/shell/SinglePageView";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
-import { ArrowLeftOutlined, CheckCircleOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Tag, Tooltip, Typography, theme } from "antd";
 import { useEffect, useMemo, useState } from "react";
@@ -251,7 +250,7 @@ export function DocumentDetailView({
           </SidePanel>
         }
       >
-        <div className="space-y-5" data-testid="document-detail-view">
+        <div className="flex flex-col gap-5" data-testid="document-detail-view">
           <SemanticPageTitle title={doc.title || "文档详情"} />
           <DocumentDetailHeaderBar
             docTitle={doc.title}

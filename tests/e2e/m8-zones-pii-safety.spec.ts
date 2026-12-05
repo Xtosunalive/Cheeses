@@ -72,10 +72,11 @@ import {
  *   pii-builtin-switch-{api_key|cn_id_card|cn_phone|email} / 白名单 pii-allowlist-input +
  *   btn-add-allowlist + pii-allowlist-chip；写通道为 PATCH /api/settings/pii 的
  *   allowlist_add/allowlist_remove/builtin_categories（Contract 已扩展，矛盾②已解）；
- * - 统一流水卡：audit-logs-panel + audit-category-filter（Segmented 全部|同步|AI|PII|MCP）+
- *   audit-log-item(data-category=sync|llm_call|pii_event|mcp_query) + audit-retention-select
- *   （选项 [1,7,30,90,180,365,730,1095,1825,3650] 天，M8 无 60）+ action-calibrate /
- *   action-rebuild-index（Popconfirm「确认重建本地搜索索引？」沿用）；
+ * - v1.1 分卡（ADR-064）：「运行维护」卡 audit-maintenance-card（action-calibrate /
+ *   action-rebuild-index，Popconfirm「确认重建本地搜索索引？」沿用 + audit-retention-select
+ *   选项 [1,7,30,90,180,365,730,1095,1825,3650] 天，M8 无 60）+「运行流水」卡 audit-logs-panel
+ *   （audit-category-filter：Segmented 全部|同步|AI|PII|MCP + audit-log-item
+ *   data-category=sync|llm_call|pii_event|mcp_query）；
  * - AC-R7-07 守卫（lib/unsaved-guard.ts）：AntApp modal.confirm → .ant-modal-confirm，
  *   标题「存在未保存的修改」、okText「放弃修改并离开」、cancelText「留在本页继续编辑」；
  *   beforeunload 经 window 级监听（脏会话存在时 preventDefault）。
@@ -459,11 +460,9 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
       await expect(page.getByTestId("pii-master-switch")).toHaveAttribute("aria-checked", "true");
       await expect(page.locator('input[type="radio"][value="redact_and_restore"]')).toBeChecked();
 
-      // 展开折叠区：保护内容清单与例外放行白名单
-      await page
-        .getByTestId("pii-advanced-collapse")
-        .getByText("保护内容清单与例外放行白名单")
-        .click();
+      // v1.1 分卡（ADR-064）：保护开关 / 清单 / 白名单三卡平铺，不再折叠
+      await expect(page.getByTestId("pii-items-card")).toBeVisible();
+      await expect(page.getByTestId("pii-allowlist-card")).toBeVisible();
       await expect(page.getByTestId("pii-items-section")).toBeVisible();
       await expect(page.getByTestId("pii-allowlist-section")).toBeVisible();
 
@@ -800,13 +799,13 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
         page.waitForResponse(
           (res) => res.url().includes("/api/library/scan") && res.request().method() === "POST",
         ),
-        auditPanel.getByTestId("action-calibrate").click(),
+        page.getByTestId("action-calibrate").click(),
       ]);
       await expect(appToast(page)).toBeVisible();
       await page.mouse.move(640, 400);
 
       // ⑤ 兜底「重建搜索索引」（Popconfirm 语义沿用）成功反馈
-      await auditPanel.getByTestId("action-rebuild-index").click();
+      await page.getByTestId("action-rebuild-index").click();
       const rebuildPopconfirm = page.locator(".ant-popover").filter({
         hasText: "确认重建本地搜索索引？",
       });

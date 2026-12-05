@@ -255,7 +255,7 @@ export function CertifiedConceptDetail({
 
   const mainSections = (
     <div
-      className="space-y-4"
+      className="flex flex-col gap-4"
       data-testid="certified-concept-detail"
       data-mode={editMode ? "edit" : "read"}
     >

@@ -68,6 +68,10 @@ export function buildAppTheme(isDark: boolean): ThemeConfig {
       // 灰底白框层级：页面灰底 + 卡片白框
       colorBgLayout: isDark ? "#111214" : "#f6f7f9",
       colorBgContainer: isDark ? "#18191c" : "#ffffff",
+      // 全局分隔线灰度真身（ADR-062）：次级边框对齐 Radix gray-a6，antd 由其派生 colorSplit，
+      // 卡片 / 表格 / 页签 / 下拉 / 弹窗 / 描述列表 / 目录树等内置分隔面一并跟随；
+      // 输入框 / 选择框描边走 colorBorder，不随本 token 变。
+      colorBorderSecondary: isDark ? "rgba(255, 255, 255, 0.17)" : "rgba(0, 0, 0, 0.15)",
       // 暗色下同色相提亮主色与链接色，保证对比度（#3e63dd 在暗底仅约 3.4:1）
       colorPrimary: isDark ? "#6a84e8" : "#3e63dd",
       colorLink: isDark ? "#8aa4f8" : "#3e63dd",

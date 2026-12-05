@@ -1,10 +1,10 @@
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { toast } from "@/lib/toast";
-import { ArrowRightOutlined } from "@ant-design/icons";
 import { relationTypeDisplayName } from "@cheeses/shared";
 import type { PendingRelation } from "@cheeses/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button, Card, Popconfirm, Tag, theme } from "antd";
+import { ArrowRight } from "lucide-react";
 import type { CSSProperties } from "react";
 import { useDetailTileStyle } from "./evidence-line";
 
@@ -104,7 +104,7 @@ export function PendingRelationsSection({
                   <Tag color="processing" style={{ marginInlineEnd: 0 }}>
                     {relationTypeDisplayName(rel.relation_type)}
                   </Tag>
-                  <ArrowRightOutlined style={mutedStyle} aria-hidden="true" />
+                  <ArrowRight style={mutedStyle} aria-hidden="true" />
                   {renderEndpoint(rel, "target")}
                 </div>
                 <p className="m-0" style={{ color: token.colorTextSecondary }}>

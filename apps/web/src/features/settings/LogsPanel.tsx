@@ -3,7 +3,6 @@ import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { summarizeRebuild, summarizeScanCleanup } from "@/lib/scan-summary";
 import { toast } from "@/lib/toast";
-import { ClearOutlined, ReloadOutlined } from "@ant-design/icons";
 import type { AuditLogCategoryFilter, AuditLogItem } from "@cheeses/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -23,8 +22,9 @@ import {
 import { useState } from "react";
 
 /**
- * 设置 → 运行日志（ADR-056 单职责独立子页）：
- * 统一承载文件同步与 AI/PII/MCP 审计流水、保留天数调整，以及兜底「立即校准｜重建搜索索引」。
+ * 设置 → 运行日志（ADR-056 单职责独立子页；ADR-064 一卡一类拆 2 卡）：
+ * - 运行维护卡：兜底「立即校准｜重建搜索索引」与流水保留天数调整；
+ * - 运行流水卡：统一承载文件同步与 AI/PII/MCP 审计流水的类别筛选与列表。
  */
 
 const AUDIT_STALE_TIME_MS = 10_000;
@@ -180,17 +180,12 @@ export function LogsPanel() {
   const auditItems = auditQuery.data?.items ?? [];
 
   return (
-    <div className="space-y-4" data-testid="settings-logs-panel">
-      <Card
-        size="small"
-        data-testid="audit-logs-panel"
-        extra={
-          <Space size={4} wrap>
+    <div className="flex flex-col gap-4" data-testid="settings-logs-panel">
+      <Card size="small" title="运行维护" data-testid="audit-maintenance-card">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Space size={8} wrap>
             <Button
-              type="link"
               size="small"
-              className="px-1!"
-              icon={<ClearOutlined aria-hidden="true" />}
               loading={calibrateMutation.isPending}
               onClick={() => calibrateMutation.mutate()}
               data-testid="action-calibrate"
@@ -208,10 +203,7 @@ export function LogsPanel() {
               onConfirm={() => rebuildMutation.mutate()}
             >
               <Button
-                type="link"
                 size="small"
-                className="px-1!"
-                icon={<ReloadOutlined aria-hidden="true" />}
                 loading={rebuildMutation.isPending}
                 data-testid="action-rebuild-index"
               >
@@ -219,18 +211,8 @@ export function LogsPanel() {
               </Button>
             </Popconfirm>
           </Space>
-        }
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
-          <Segmented<AuditLogCategoryFilter>
-            size="small"
-            value={category}
-            onChange={(value) => setCategory(value)}
-            options={CATEGORY_FILTER_OPTIONS}
-            data-testid="audit-category-filter"
-          />
           <Space size={6}>
-            <Typography.Text type="secondary">保留</Typography.Text>
+            <Typography.Text type="secondary">流水保留</Typography.Text>
             <Select
               size="small"
               value={securityQuery.data?.audit_retention_days ?? 90}
@@ -245,6 +227,18 @@ export function LogsPanel() {
               data-testid="audit-retention-select"
             />
           </Space>
+        </div>
+      </Card>
+
+      <Card size="small" title="运行流水" data-testid="audit-logs-panel">
+        <div className="pb-2">
+          <Segmented<AuditLogCategoryFilter>
+            size="small"
+            value={category}
+            onChange={(value) => setCategory(value)}
+            options={CATEGORY_FILTER_OPTIONS}
+            data-testid="audit-category-filter"
+          />
         </div>
 
         {auditQuery.isLoading ? (

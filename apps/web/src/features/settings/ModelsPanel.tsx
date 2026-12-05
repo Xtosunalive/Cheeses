@@ -5,15 +5,17 @@ import { toast } from "@/lib/toast";
 import { useDirtySessionRegistration } from "@/lib/unsaved-guard";
 import type { AiStatusResponse } from "@cheeses/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Card, Input, Spin, Typography } from "antd";
+import { Button, Card, Input, Spin, Tooltip, Typography } from "antd";
+import { Save } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AiModelRow } from "./AiModelRow";
 
 /**
- * 设置 → 模型（ADR-056 / ADR-058）：
- * - 卡 1（无主卡标题，页名由导航+面包屑承担）：统一默认模型填写一次即可供概念提炼、
- *   同义归并与综述起草共用，原子保存至本机 0600 私有安全文件（永不入 Git，接口 0 明文密钥回显）；
- * - 卡 2：按任务查看生效来源，按需单独覆盖某一任务模型，并原地一键「测试连通」。
+ * 设置 → 模型（ADR-056 / ADR-058；ADR-064 一卡一类）：
+ * - 卡 1「统一默认模型」：填写一次即可供概念提炼、同义归并与综述起草共用，
+ *   原子保存至本机 0600 私有安全文件（永不入 Git，接口 0 明文密钥回显）；
+ * - 卡 2「各任务模型」：按任务查看生效来源，按需单独覆盖某一任务模型，并原地一键「测试连通」。
+ * 加载 / 失败态为单卡，不设卡标题（页名由导航+面包屑承担）。
  */
 
 const AI_STATUS_STALE_TIME_MS = 15_000;
@@ -77,7 +79,7 @@ export function ModelsPanel() {
 
   if (aiStatusQuery.isLoading) {
     return (
-      <div className="space-y-4" data-testid="settings-models-panel">
+      <div className="flex flex-col gap-4" data-testid="settings-models-panel">
         <Card size="small" data-testid="ai-models-card">
           <div className="flex justify-center py-6">
             <Spin />
@@ -89,7 +91,7 @@ export function ModelsPanel() {
 
   if (aiStatusQuery.isError) {
     return (
-      <div className="space-y-4" data-testid="settings-models-panel">
+      <div className="flex flex-col gap-4" data-testid="settings-models-panel">
         <Card size="small" data-testid="ai-models-card">
           <QueryErrorState
             error={aiStatusQuery.error}
@@ -105,8 +107,8 @@ export function ModelsPanel() {
   const overrides = aiStatusQuery.data?.ai_models_config?.overrides ?? {};
 
   return (
-    <div className="space-y-4" data-testid="settings-models-panel">
-      <Card size="small" data-testid="ai-default-model-card">
+    <div className="flex flex-col gap-4" data-testid="settings-models-panel">
+      <Card size="small" title="统一默认模型" data-testid="ai-default-model-card">
         <div className="space-y-3">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1">
@@ -147,16 +149,18 @@ export function ModelsPanel() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 pt-0.5">
-            <Button
-              size="small"
-              type="primary"
-              disabled={!isDirty}
-              loading={saveDefaultMutation.isPending}
-              onClick={() => saveDefaultMutation.mutate(undefined)}
-              data-testid="btn-save-default-model"
-            >
-              保存配置
-            </Button>
+            <Tooltip title="保存配置" trigger={["hover", "focus"]}>
+              <Button
+                size="small"
+                type="primary"
+                aria-label="保存配置"
+                icon={<Save />}
+                disabled={!isDirty}
+                loading={saveDefaultMutation.isPending}
+                onClick={() => saveDefaultMutation.mutate(undefined)}
+                data-testid="btn-save-default-model"
+              />
+            </Tooltip>
             {defaultConfig?.api_key_configured ? (
               <Button
                 size="small"
@@ -171,7 +175,7 @@ export function ModelsPanel() {
         </div>
       </Card>
 
-      <Card size="small" data-testid="ai-models-card">
+      <Card size="small" title="各任务模型" data-testid="ai-models-card">
         <div className="space-y-2">
           {models.map((slot) => (
             <AiModelRow key={slot.task} slot={slot} overrideEntry={overrides[slot.task]} />

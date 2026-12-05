@@ -42,7 +42,13 @@ export function summaryInput(page: Page): Locator {
 }
 
 export async function fillFirstKeyPoint(page: Page, value: string): Promise<void> {
-  const pointField = page.getByLabel(/要点/).or(page.getByPlaceholder(/要点/)).first();
+  // 纯图标动词按钮（ADR-063）的 aria-label「添加要点」也会命中 getByLabel(/要点/)，
+  // 这里把匹配面与 input/textarea 求交，保证 fill 落在文本框上而不是按钮上。
+  const pointField = page
+    .getByLabel(/要点/)
+    .or(page.getByPlaceholder(/要点/))
+    .and(page.locator("input, textarea"))
+    .first();
 
   if ((await pointField.count()) === 0) {
     const addPointBtn = page.getByRole("button", { name: /\+?\s*(添加)?要点/ }).first();

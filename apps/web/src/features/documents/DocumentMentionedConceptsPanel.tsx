@@ -2,9 +2,9 @@ import { ObsidianFileActions, SidePanelSection } from "@/components/shell/SidePa
 import { ConceptStatusBadge, DocumentStatusBadge } from "@/components/shell/StatusBadge";
 import { getConceptPaletteVars } from "@/lib/concept-palette";
 import { formatLocatorLabel } from "@/lib/obsidian";
-import { DownOutlined, RightOutlined } from "@ant-design/icons";
 import { normalizeTerm } from "@cheeses/shared";
 import { Button, Popconfirm, Tag, Typography, theme } from "antd";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { useMemo } from "react";
 import type { DocumentConceptDrawerTarget } from "./DocumentConceptDrawerHost";
 import { DocumentConceptReadingCard } from "./DocumentConceptReadingCard";
@@ -144,9 +144,9 @@ export function DocumentMentionedConceptsPanel({
               {locatorText}
             </span>
             {isExpanded ? (
-              <DownOutlined style={{ color: token.colorTextTertiary }} aria-hidden="true" />
+              <ChevronDown style={{ color: token.colorTextTertiary }} aria-hidden="true" />
             ) : (
-              <RightOutlined style={{ color: token.colorTextTertiary }} aria-hidden="true" />
+              <ChevronRight style={{ color: token.colorTextTertiary }} aria-hidden="true" />
             )}
           </span>
         </button>

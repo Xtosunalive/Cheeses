@@ -10,10 +10,10 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@ant-design/icons": "^6.3.4",
     "@cheeses/shared": "workspace:*",
     "@tanstack/react-query": "^5.67.2",
     "antd": "^6.7.2",
+    "lucide-react": "^1.87.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

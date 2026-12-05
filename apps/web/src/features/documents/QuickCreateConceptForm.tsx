@@ -11,9 +11,9 @@ import {
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { formatLocatorLabel } from "@/lib/obsidian";
 import { toast } from "@/lib/toast";
-import { CheckOutlined, FileTextOutlined, PlusOutlined } from "@ant-design/icons";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, Input, theme } from "antd";
+import { Alert, Button, Card, Input, Tooltip, theme } from "antd";
+import { Plus } from "lucide-react";
 import { useState } from "react";
 
 export interface QuickCreateConceptFormProps {
@@ -95,7 +95,7 @@ export function QuickCreateConceptForm({
   };
 
   return (
-    <div className="space-y-4" data-testid="quick-create-concept-form">
+    <div className="flex flex-col gap-4" data-testid="quick-create-concept-form">
       <div style={{ color: token.colorTextTertiary }}>
         绑定当前行出处，不修改原始文档；创建后可立即建立关系。
       </div>
@@ -164,15 +164,16 @@ export function QuickCreateConceptForm({
           </span>
         }
         extra={
-          <Button
-            size="small"
-            icon={<PlusOutlined />}
-            onClick={() => setKeyPoints((prev) => [...prev, ""])}
-            disabled={keyPoints.length >= 5}
-            data-testid="btn-add-quick-keypoint"
-          >
-            要点
-          </Button>
+          <Tooltip title="添加要点" trigger={["hover", "focus"]}>
+            <Button
+              size="small"
+              aria-label="添加要点"
+              icon={<Plus />}
+              onClick={() => setKeyPoints((prev) => [...prev, ""])}
+              disabled={keyPoints.length >= 5}
+              data-testid="btn-add-quick-keypoint"
+            />
+          </Tooltip>
         }
       >
         <KeyPointsEditor
@@ -194,19 +195,20 @@ export function QuickCreateConceptForm({
           </span>
         }
         extra={
-          <Button
-            size="small"
-            icon={<PlusOutlined />}
-            onClick={() =>
-              setPropertyRows((prev) => [
-                ...prev,
-                { id: `prop-${Date.now()}-${prev.length}`, key: "", value: "" },
-              ])
-            }
-            data-testid="btn-add-quick-property"
-          >
-            添加属性
-          </Button>
+          <Tooltip title="添加属性" trigger={["hover", "focus"]}>
+            <Button
+              size="small"
+              aria-label="添加属性"
+              icon={<Plus />}
+              onClick={() =>
+                setPropertyRows((prev) => [
+                  ...prev,
+                  { id: `prop-${Date.now()}-${prev.length}`, key: "", value: "" },
+                ])
+              }
+              data-testid="btn-add-quick-property"
+            />
+          </Tooltip>
         }
       >
         <PropertiesEditor
@@ -224,7 +226,6 @@ export function QuickCreateConceptForm({
       >
         <div className="space-y-1.5 p-3" style={tileStyle}>
           <div className="flex items-center gap-2" style={{ color: token.colorTextSecondary }}>
-            <FileTextOutlined style={{ color: token.colorTextTertiary }} />
             <span>{relativePath}</span>
             <span style={{ color: token.colorTextTertiary }}>{formatLocatorLabel(locator)}</span>
           </div>
@@ -244,7 +245,6 @@ export function QuickCreateConceptForm({
         <Button
           type="primary"
           className="flex-1"
-          icon={<CheckOutlined />}
           onClick={handleSubmit}
           loading={createMutation.isPending}
           data-testid="btn-submit-quick-create-concept"

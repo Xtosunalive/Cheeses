@@ -8,6 +8,7 @@ import type {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { expect } from "vitest";
 
 export function renderWithQueryClient(client: QueryClient, node: ReactNode): string {
   return renderToStaticMarkup(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
@@ -194,4 +195,23 @@ export function buildSettings(overrides?: {
     ignore_paths: overrides?.ignorePaths ?? [],
     watcher_enabled: overrides?.watcherEnabled ?? true,
   };
+}
+
+/**
+ * 设置页「一卡一类」卡序卡名守卫（ADR-064）：面板根节点的直接子节点应恰为给定序列
+ * （页顶警示条等非卡节点一并列出），且每个节点的开头文本等于给定卡名——
+ * antd Card 的头部先于正文渲染，故卡文本以卡名开头；不依赖 antd 类名。
+ */
+export function expectSettingsPanelBlocks(
+  panel: HTMLElement,
+  expected: ReadonlyArray<readonly [testId: string, leadingText: string]>,
+): void {
+  const blocks = Array.from(panel.children);
+  expect(blocks.map((node) => node.getAttribute("data-testid"))).toEqual(
+    expected.map(([testId]) => testId),
+  );
+  blocks.forEach((node, index) => {
+    const leadingText = expected[index]![1];
+    expect(node.textContent?.slice(0, leadingText.length)).toBe(leadingText);
+  });
 }

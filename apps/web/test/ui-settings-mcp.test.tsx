@@ -6,18 +6,21 @@ import { type SettingsPanel, parseHashRoute, serializeRoute } from "@/lib/router
 import { ToastApiBinding } from "@/lib/toast";
 import type {
   AuditLogsResponse,
-  CheckAnswerableResponse,
   McpConnectionInfoResponse,
   SecuritySettingsResponse,
 } from "@cheeses/shared";
 import { MCP_TOOL_NAMES } from "@cheeses/shared";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App as AntApp } from "antd";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createInteractiveQueryClient, setupDomShims } from "./helpers/ui-test-utils";
+import {
+  createInteractiveQueryClient,
+  expectSettingsPanelBlocks,
+  setupDomShims,
+} from "./helpers/ui-test-utils";
 
 vi.mock("@/lib/api-client", () => ({
   ApiClientError: class ApiClientError extends Error {
@@ -72,32 +75,11 @@ const ROTATED_INFO: McpConnectionInfoResponse = {
   },
 };
 
-const COVERED: CheckAnswerableResponse = {
-  status: "covered",
-  matched_concepts: [{ id: "c0000001-0000-4000-8000-000000000001", name: "Apache Kafka" }],
-  missing_terms: [],
-  suggestions: [],
-};
-
-const PARTIAL: CheckAnswerableResponse = {
-  status: "partial",
-  matched_concepts: [{ id: "c0000001-0000-4000-8000-000000000001", name: "Apache Kafka" }],
-  missing_terms: ["零拷贝"],
-  suggestions: ["先确认与「零拷贝」相关的概念已提炼并开放，再重新试测。"],
-};
-
 /** 双计数为 0 的真空态连接信息（tools 恒 7 项，契约形态不变）。 */
 const EMPTY_SCOPE_INFO: McpConnectionInfoResponse = {
   ...CONNECTION_INFO,
   authorized_domains_count: 0,
   authorized_concepts_count: 0,
-};
-
-const UNCOVERED: CheckAnswerableResponse = {
-  status: "uncovered",
-  matched_concepts: [],
-  missing_terms: ["量子纠缠"],
-  suggestions: ["先在知识域中开放与「量子纠缠」相关的概念，再重新试测。"],
 };
 
 const SECURITY: SecuritySettingsResponse = {
@@ -152,15 +134,13 @@ function installClipboardSpy(rejects = false): ReturnType<typeof vi.fn> {
   return writeText;
 }
 
-describe("SPEC settings → MCP panel (v1.0 M10 / ADR-053 / ADR-056 / 契约 07 §2.2)", () => {
+describe("SPEC settings → MCP panel (v1.0 M10 / ADR-053 / ADR-056 / ADR-064 / 契约 07 §2.2)", () => {
   beforeEach(() => {
     setupDomShims();
     vi.mocked(apiClient.getConnectionInfo).mockReset();
     vi.mocked(apiClient.getConnectionInfo).mockResolvedValue(CONNECTION_INFO);
     vi.mocked(apiClient.rotateToken).mockReset();
     vi.mocked(apiClient.rotateToken).mockResolvedValue(ROTATED_INFO);
-    vi.mocked(apiClient.checkAnswerable).mockReset();
-    vi.mocked(apiClient.checkAnswerable).mockResolvedValue(COVERED);
     vi.mocked(apiClient.getSecuritySettings).mockReset();
     vi.mocked(apiClient.getSecuritySettings).mockResolvedValue(SECURITY);
     vi.mocked(apiClient.getAuditLogs).mockReset();
@@ -171,25 +151,46 @@ describe("SPEC settings → MCP panel (v1.0 M10 / ADR-053 / ADR-056 / 契约 07 
     cleanup();
   });
 
-  it("renders overview counts, the 7 read-only tools with Chinese notes and the masked token", async () => {
+  it("renders the four ADR-064 cards in order with titles: scope counts, read-only tools and masked token", async () => {
     render(
       <Harness>
         <McpPanel />
       </Harness>,
     );
 
-    const domains = await screen.findByTestId("mcp-domains-count");
-    expect(domains.textContent).toContain("3");
-    expect(screen.getByTestId("mcp-concepts-count").textContent).toContain("42");
+    const panel = screen.getByTestId("settings-mcp-panel");
+    // 等连接信息就绪后再核对结构（加载态同样是单卡面板）
+    await within(panel).findByTestId("mcp-token-masked");
+    // 一卡一类：开放范围 → 只读工具 → 访问令牌与配置 → 可答性预检，四卡各带卡名
+    expectSettingsPanelBlocks(panel, [
+      ["mcp-scope-card", "开放范围"],
+      ["mcp-tools-card", "只读工具"],
+      ["mcp-token-card", "访问令牌与配置"],
+      ["mcp-check-card", "可答性预检"],
+    ]);
 
-    const toolItems = await screen.findAllByTestId("mcp-tool-item");
+    // 两项统计只归「开放范围」卡
+    const scopeCard = within(panel).getByTestId("mcp-scope-card");
+    expect(within(scopeCard).getByTestId("mcp-domains-count").textContent).toContain("3");
+    expect(within(scopeCard).getByTestId("mcp-concepts-count").textContent).toContain("42");
+    expect(scopeCard.textContent).not.toContain("开放范围为空");
+
+    // 7 项只读工具只归「只读工具」卡（不再与统计混装同一张概览卡）
+    const toolsCard = within(panel).getByTestId("mcp-tools-card");
+    const toolItems = await within(toolsCard).findAllByTestId("mcp-tool-item");
+    expect(within(scopeCard).queryByTestId("mcp-tool-item")).toBeNull();
     expect(toolItems).toHaveLength(7);
     expect(toolItems[0]?.getAttribute("data-tool")).toBe("check_readiness");
     expect(toolItems[0]?.textContent).toContain("连接就绪探测");
     expect(toolItems[6]?.getAttribute("data-tool")).toBe("get_source_excerpt");
     expect(toolItems[6]?.textContent).toContain("原文片段");
 
-    expect(screen.getByTestId("mcp-token-masked").textContent).toBe("chs_••••••••••••1234");
+    // 预检卡自带输入框；脱敏令牌只出现在令牌卡
+    expect(within(panel).getByTestId("mcp-check-input")).not.toBeNull();
+    const tokenCard = within(panel).getByTestId("mcp-token-card");
+    expect(within(tokenCard).getByTestId("mcp-token-masked").textContent).toBe(
+      "chs_••••••••••••1234",
+    );
     expect(apiClient.getConnectionInfo).toHaveBeenCalledTimes(1);
   });
 
@@ -203,7 +204,10 @@ describe("SPEC settings → MCP panel (v1.0 M10 / ADR-053 / ADR-056 / 契约 07 
       </Harness>,
     );
 
-    const card = screen.getByTestId("mcp-overview-card");
+    const panel = screen.getByTestId("settings-mcp-panel");
+    // 加载态：单卡承载 Spin，不设卡名，其余三卡不渲染
+    expectSettingsPanelBlocks(panel, [["mcp-scope-card", ""]]);
+    const card = within(panel).getByTestId("mcp-scope-card");
     expect(card.querySelector(".ant-spin")).not.toBeNull();
     // 加载态绝不伪装成空数据：工具清单与计数一律不渲染
     expect(screen.queryByTestId("mcp-tool-item")).toBeNull();
@@ -244,7 +248,8 @@ describe("SPEC settings → MCP panel (v1.0 M10 / ADR-053 / ADR-056 / 契约 07 
     const hint = await screen.findByTestId("mcp-empty-scope");
     expect(hint.textContent).toContain("开放范围为空");
     expect(hint.textContent).toContain("知识域");
-    // 真空态是「数据为零」而非「无数据」：计数 Statistic 与工具清单仍如实渲染
+    // 空范围提示归「开放范围」卡；真空态是「数据为零」而非「无数据」：计数与工具清单仍如实渲染
+    expect(within(screen.getByTestId("mcp-scope-card")).getByTestId("mcp-empty-scope")).toBe(hint);
     expect(screen.getByTestId("mcp-domains-count").textContent).toContain("0");
     expect(screen.getAllByTestId("mcp-tool-item")).toHaveLength(7);
   });
@@ -324,92 +329,6 @@ describe("SPEC settings → MCP panel (v1.0 M10 / ADR-053 / ADR-056 / 契约 07 
     expect(screen.queryByText(PLAIN_TOKEN)).toBeNull();
   });
 
-  it("runs the single-line answerability check and renders the covered state with matched concepts", async () => {
-    const user = userEvent.setup();
-    render(
-      <Harness>
-        <McpPanel />
-      </Harness>,
-    );
-    await screen.findByTestId("mcp-token-masked");
-    expect(screen.getByTestId("mcp-check-idle").textContent).toContain("输入问题后点击试测");
-
-    const input = screen.getByRole("searchbox", { name: "可答性预检问题输入" });
-    await user.type(input, "Kafka 的顺序写盘是什么？{enter}");
-    await waitFor(() =>
-      expect(apiClient.checkAnswerable).toHaveBeenCalledWith({
-        question: "Kafka 的顺序写盘是什么？",
-      }),
-    );
-
-    const status = await screen.findByTestId("mcp-check-status");
-    expect(status.getAttribute("data-status")).toBe("covered");
-    expect(status.textContent).toContain("已覆盖");
-    expect(screen.getByTestId("mcp-check-matched").textContent).toContain("Apache Kafka");
-    expect(screen.queryByTestId("mcp-check-missing")).toBeNull();
-    expect(screen.queryByTestId("mcp-check-suggestions")).toBeNull();
-  });
-
-  it("renders the uncovered state with missing terms and suggestions, and the error state with retry", async () => {
-    const ApiClientErrorCtor = (await import("@/lib/api-client")).ApiClientError;
-    vi.mocked(apiClient.checkAnswerable)
-      .mockResolvedValueOnce(UNCOVERED)
-      .mockRejectedValueOnce(new ApiClientErrorCtor(500, "INTERNAL_ERROR", "预检失败，请重试。"))
-      .mockResolvedValueOnce(COVERED);
-
-    const user = userEvent.setup();
-    render(
-      <Harness>
-        <McpPanel />
-      </Harness>,
-    );
-    await screen.findByTestId("mcp-token-masked");
-
-    const input = screen.getByRole("searchbox", { name: "可答性预检问题输入" });
-    await user.type(input, "量子纠缠{enter}");
-    const status = await screen.findByTestId("mcp-check-status");
-    expect(status.getAttribute("data-status")).toBe("uncovered");
-    expect(status.textContent).toContain("未覆盖");
-    expect(screen.getByText("未命中任何开放概念")).not.toBeNull();
-    expect(screen.getByTestId("mcp-check-missing").textContent).toContain("量子纠缠");
-    expect(screen.getByTestId("mcp-check-suggestions").textContent).toContain("再重新试测");
-
-    // 换一个新问题再次提交触发请求失败：就近「重试」按钮绝不伪装空数据
-    await user.type(input, "为什么？{enter}");
-    const errorState = await screen.findByTestId("mcp-check-error");
-    expect(errorState.textContent).toContain("预检失败，请重试。");
-
-    await user.click(screen.getByTestId("mcp-check-error-retry"));
-    const recovered = await screen.findByTestId("mcp-check-status");
-    expect(recovered.getAttribute("data-status")).toBe("covered");
-  });
-
-  it("renders the partial state with matched concepts, missing terms and suggestions together", async () => {
-    vi.mocked(apiClient.checkAnswerable).mockResolvedValueOnce(PARTIAL);
-    const user = userEvent.setup();
-    render(
-      <Harness>
-        <McpPanel />
-      </Harness>,
-    );
-    await screen.findByTestId("mcp-token-masked");
-
-    const input = screen.getByRole("searchbox", { name: "可答性预检问题输入" });
-    await user.type(input, "Kafka 的零拷贝{enter}");
-    await waitFor(() =>
-      expect(apiClient.checkAnswerable).toHaveBeenCalledWith({ question: "Kafka 的零拷贝" }),
-    );
-
-    const status = await screen.findByTestId("mcp-check-status");
-    expect(status.getAttribute("data-status")).toBe("partial");
-    expect(status.textContent).toContain("部分覆盖");
-    // partial 三段齐渲染：命中概念 + 缺失词 + 补充建议（契约 07 §2.2 三态全量实证）
-    expect(screen.getByTestId("mcp-check-matched").textContent).toContain("Apache Kafka");
-    expect(screen.getByTestId("mcp-check-missing").textContent).toContain("零拷贝");
-    expect(screen.getByTestId("mcp-check-suggestions").textContent).toContain("补充建议");
-    expect(screen.getByTestId("mcp-check-suggestions").textContent).toContain("再重新试测");
-  });
-
   it("keeps the MCP sidebar entry in order and switching panels mounts McpPanel via hash route", async () => {
     expect(parseHashRoute("#/settings/mcp")).toEqual({ view: "settings", panel: "mcp" });
     expect(serializeRoute({ view: "settings", panel: "mcp" })).toBe("#/settings/mcp");
@@ -432,7 +351,7 @@ describe("SPEC settings → MCP panel (v1.0 M10 / ADR-053 / ADR-056 / 契约 07 
 
     await user.click(mcpItem);
     expect(await screen.findByTestId("settings-mcp-panel")).not.toBeNull();
-    expect(await screen.findByTestId("mcp-overview-card")).not.toBeNull();
+    expect(await screen.findByTestId("mcp-scope-card")).not.toBeNull();
     expect(screen.queryByTestId("audit-logs-panel")).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
-import { CaretDownOutlined, CaretRightOutlined, MoreOutlined } from "@ant-design/icons";
 import type { DocumentTreeNode } from "@cheeses/shared";
 import { Button, Dropdown, Tag, Tooltip, Typography, theme } from "antd";
+import { ChevronDown, ChevronRight, Ellipsis } from "lucide-react";
 import { type DragEvent, type KeyboardEvent, useState } from "react";
 import { DRAG_DIR_MIME } from "./ExcludedDirsCollapse";
 
@@ -149,9 +149,9 @@ export function DocumentTreeRows({
                     style={{ color: isSelected ? token.colorPrimary : token.colorTextTertiary }}
                   >
                     {isOpen ? (
-                      <CaretDownOutlined aria-hidden="true" />
+                      <ChevronDown aria-hidden="true" />
                     ) : (
-                      <CaretRightOutlined aria-hidden="true" />
+                      <ChevronRight aria-hidden="true" />
                     )}
                   </button>
 
@@ -167,7 +167,7 @@ export function DocumentTreeRows({
                     <Button
                       type="text"
                       size="small"
-                      icon={<MoreOutlined aria-hidden="true" />}
+                      icon={<Ellipsis aria-hidden="true" />}
                       aria-label={`目录操作：${node.name}`}
                       data-testid={`dir-menu-${node.path}`}
                       className="absolute! top-1/2 right-1.5 h-6! w-6! -translate-y-1/2 p-0! opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100"

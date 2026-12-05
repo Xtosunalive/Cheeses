@@ -1,7 +1,6 @@
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
-import { InboxOutlined } from "@ant-design/icons";
 import type { GetSettingsResponse, IgnorePathEntry } from "@cheeses/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button, Collapse, Typography, theme } from "antd";
@@ -137,10 +136,9 @@ export function ExcludedDirsCollapse({
     >
       {draggingDirPath ? (
         <div
-          className="pointer-events-none flex min-h-[44px] items-center justify-center gap-2 px-3 py-2.5"
+          className="pointer-events-none flex min-h-[44px] items-center justify-center px-3 py-2.5"
           data-testid="excluded-dirs-header"
         >
-          <InboxOutlined style={{ color: token.colorPrimary }} aria-hidden="true" />
           <Typography.Text
             style={{ color: token.colorPrimary, fontWeight: 500 }}
             ellipsis={{ tooltip: draggingDirPath }}

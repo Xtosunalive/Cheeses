@@ -5,9 +5,9 @@ import { toastDiscoveryResult } from "@/lib/ai-discovery";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
-import { MenuUnfoldOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Splitter, Tooltip, theme } from "antd";
+import { PanelLeftOpen } from "lucide-react";
 import { useMemo, useState } from "react";
 import { DocumentTreeSidebar } from "./DocumentTreeSidebar";
 import { DocumentsOverviewTable } from "./DocumentsOverviewTable";
@@ -178,7 +178,7 @@ export function DocumentsView({
             <Button
               type="text"
               size="small"
-              icon={<MenuUnfoldOutlined aria-hidden="true" />}
+              icon={<PanelLeftOpen aria-hidden="true" />}
               aria-label="展开文档目录"
               data-testid="doc-tree-expand-btn"
               onClick={() => setTreeCollapsed(false)}

@@ -15,6 +15,7 @@ import { App as AntApp } from "antd";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createInteractiveQueryClient,
+  expectSettingsPanelBlocks,
   flushModalMotion,
   setupDomShims,
 } from "./helpers/ui-test-utils";
@@ -120,7 +121,7 @@ function Harness({ children }: { children: React.ReactNode }) {
   );
 }
 
-describe("SPEC settings → 模型 & 运行日志 independent panels (ADR-054① / ADR-056)", () => {
+describe("SPEC settings → 模型 & 运行日志 independent panels (ADR-054① / ADR-056 / ADR-064)", () => {
   beforeEach(() => {
     setupDomShims();
     vi.mocked(apiClient.getAiStatus).mockReset();
@@ -175,6 +176,20 @@ describe("SPEC settings → 模型 & 运行日志 independent panels (ADR-054①
     expect(discoveryRow.textContent).toContain("qwen2.5:14b");
     expect(discoveryRow.textContent).toContain("密钥已配");
 
+    // ADR-064 一卡一类：统一默认模型 → 各任务模型，两卡各带卡名
+    const modelsPanel = screen.getByTestId("settings-models-panel");
+    expectSettingsPanelBlocks(modelsPanel, [
+      ["ai-default-model-card", "统一默认模型"],
+      ["ai-models-card", "各任务模型"],
+    ]);
+    // 默认模型表单只归第一张卡，任务行只归第二张卡
+    const defaultModelCard = within(modelsPanel).getByTestId("ai-default-model-card");
+    const taskModelsCard = within(modelsPanel).getByTestId("ai-models-card");
+    expect(within(defaultModelCard).getByTestId("default-model-name")).not.toBeNull();
+    expect(within(defaultModelCard).queryByTestId("ai-model-row-discovery")).toBeNull();
+    expect(within(taskModelsCard).getByTestId("ai-model-row-discovery")).toBe(discoveryRow);
+    expect(within(taskModelsCard).queryByTestId("default-model-name")).toBeNull();
+
     const clusteringRow = screen.getByTestId("ai-model-row-clustering");
     expect(clusteringRow.getAttribute("data-task-enabled")).toBe("false");
     expect(clusteringRow.textContent).toContain("未配置");
@@ -209,6 +224,30 @@ describe("SPEC settings → 模型 & 运行日志 independent panels (ADR-054①
     const panel = await screen.findByTestId("audit-logs-panel");
     expect(panel).not.toBeNull();
     expect(screen.queryByTestId("ai-models-card")).toBeNull();
+
+    // ADR-064 一卡一类：运行维护 → 运行流水，两卡各带卡名
+    const logsPanel = screen.getByTestId("settings-logs-panel");
+    expectSettingsPanelBlocks(logsPanel, [
+      ["audit-maintenance-card", "运行维护"],
+      ["audit-logs-panel", "运行流水"],
+    ]);
+    // 维护动作与保留天数只归「运行维护」卡；类别筛选与流水只归「运行流水」卡
+    const maintenanceCard = within(logsPanel).getByTestId("audit-maintenance-card");
+    const calibrateButton = within(maintenanceCard).getByTestId("action-calibrate");
+    const rebuildButton = within(maintenanceCard).getByTestId("action-rebuild-index");
+    expect(within(maintenanceCard).getByTestId("audit-retention-select")).not.toBeNull();
+    expect(within(maintenanceCard).queryByTestId("audit-category-filter")).toBeNull();
+    expect(within(panel).getByTestId("audit-category-filter")).not.toBeNull();
+    expect(within(panel).queryByTestId("action-calibrate")).toBeNull();
+    expect(within(panel).queryByTestId("action-rebuild-index")).toBeNull();
+    expect(within(panel).queryByTestId("audit-retention-select")).toBeNull();
+
+    // ADR-063 删除优先：两个维护按钮上的陪衬图标已删，只保留文字
+    expect(within(calibrateButton).queryByRole("img")).toBeNull();
+    expect(within(rebuildButton).queryByRole("img")).toBeNull();
+    expect(calibrateButton.textContent).toContain("立即校准");
+    expect(rebuildButton.textContent).toContain("重建搜索索引");
+
     expect(screen.getByTestId("audit-category-filter")).not.toBeNull();
     expect(screen.getByTestId("audit-retention-select")).not.toBeNull();
 
@@ -224,8 +263,6 @@ describe("SPEC settings → 模型 & 运行日志 independent panels (ADR-054①
       category: "sync",
     });
 
-    expect(screen.getByTestId("action-calibrate").textContent).toContain("立即校准");
-    expect(screen.getByTestId("action-rebuild-index").textContent).toContain("重建搜索索引");
     await user.click(screen.getByTestId("action-calibrate"));
     await waitFor(() => expect(apiClient.scanLibrary).toHaveBeenCalledTimes(1));
 

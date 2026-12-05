@@ -1,10 +1,10 @@
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
-import { MenuFoldOutlined } from "@ant-design/icons";
 import type { DocumentTreeNode, GetSettingsResponse, IgnorePathEntry } from "@cheeses/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button, Checkbox, Empty, Tooltip, Typography, theme } from "antd";
+import { PanelLeftClose } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DocumentTreeRows } from "./DocumentTreeRows";
 import { ExcludedDirsCollapse } from "./ExcludedDirsCollapse";
@@ -272,7 +272,7 @@ export function DocumentTreeSidebar({
               <Button
                 type="text"
                 size="small"
-                icon={<MenuFoldOutlined aria-hidden="true" />}
+                icon={<PanelLeftClose aria-hidden="true" />}
                 aria-label="收起文档目录"
                 data-testid="doc-tree-collapse-btn"
                 onClick={onCollapsePanel}

@@ -9,7 +9,8 @@ import {
   type UpdateAiModelsRequest,
 } from "@cheeses/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Button, Input, Tag, Typography, theme } from "antd";
+import { Button, Input, Tag, Tooltip, Typography, theme } from "antd";
+import { Save } from "lucide-react";
 import { useState } from "react";
 
 const TASK_LABELS: Record<AiTask, string> = {
@@ -209,25 +210,27 @@ export function AiModelRow({ slot, overrideEntry }: AiModelRowProps) {
             data-testid={`override-api-key-${slot.task}`}
           />
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="small"
-              type="primary"
-              loading={saveOverrideMutation.isPending}
-              onClick={() =>
-                saveOverrideMutation.mutate({
-                  overrides: {
-                    [slot.task]: {
-                      base_url: baseUrl.trim(),
-                      model: model.trim(),
-                      ...(apiKey.trim() ? { api_key: apiKey.trim() } : {}),
+            <Tooltip title="保存模型" trigger={["hover", "focus"]}>
+              <Button
+                size="small"
+                type="primary"
+                aria-label="保存模型"
+                icon={<Save />}
+                loading={saveOverrideMutation.isPending}
+                onClick={() =>
+                  saveOverrideMutation.mutate({
+                    overrides: {
+                      [slot.task]: {
+                        base_url: baseUrl.trim(),
+                        model: model.trim(),
+                        ...(apiKey.trim() ? { api_key: apiKey.trim() } : {}),
+                      },
                     },
-                  },
-                })
-              }
-              data-testid={`btn-save-override-${slot.task}`}
-            >
-              保存模型
-            </Button>
+                  })
+                }
+                data-testid={`btn-save-override-${slot.task}`}
+              />
+            </Tooltip>
             {hasOverride ? (
               <Button
                 size="small"

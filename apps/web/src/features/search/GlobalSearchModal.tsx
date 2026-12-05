@@ -1,9 +1,9 @@
 import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { apiClient } from "@/lib/api-client";
 import type { AppRoute } from "@/lib/router";
-import { SearchOutlined } from "@ant-design/icons";
 import type { SearchConceptHit, SearchDocumentHit, SearchResponse } from "@cheeses/shared";
 import { Input, List, Modal, Spin, theme } from "antd";
+import { Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 
@@ -242,7 +242,7 @@ export function GlobalSearchModal({ open, onClose, onNavigate }: GlobalSearchMod
         onChange={(event) => setQuery(event.target.value)}
         onKeyDown={handleInputKeyDown}
         placeholder="搜索概念、属性、文档…"
-        prefix={<SearchOutlined style={{ color: token.colorTextQuaternary }} aria-hidden="true" />}
+        prefix={<Search style={{ color: token.colorTextQuaternary }} aria-hidden="true" />}
         role="combobox"
         aria-expanded={rows.length > 0}
         aria-controls={LISTBOX_ID}

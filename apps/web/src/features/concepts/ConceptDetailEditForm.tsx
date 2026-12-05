@@ -1,7 +1,7 @@
-import { DeleteOutlined, PlusOutlined } from "@ant-design/icons";
 import { type Concept, MAX_KEY_POINTS, MAX_SUMMARY_LENGTH } from "@cheeses/shared";
-import { AutoComplete, Button, Card, Form, Input, Select, theme } from "antd";
+import { AutoComplete, Button, Card, Form, Input, Select, Tooltip, theme } from "antd";
 import type { FormInstance } from "antd";
+import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { DuplicateNameAlert } from "./DuplicateNameAlert";
 import { useMutedStyle } from "./conceptFieldShared";
@@ -95,7 +95,13 @@ export function ConceptDetailEditForm({
   };
 
   return (
-    <Form form={form} layout="vertical" onValuesChange={onValuesChange} disabled={disabled}>
+    <Form
+      form={form}
+      layout="vertical"
+      onValuesChange={onValuesChange}
+      disabled={disabled}
+      className="flex flex-col gap-4"
+    >
       <Card size="small" title="名称与简介">
         <Form.Item label="概念名" name="name" required style={{ marginBottom: 16 }}>
           <Input placeholder="概念名" data-testid="edit-name-input" />
@@ -159,7 +165,7 @@ export function ConceptDetailEditForm({
                   <Button
                     type="text"
                     size="small"
-                    icon={<DeleteOutlined />}
+                    icon={<Trash2 />}
                     disabled={fields.length <= 1}
                     onClick={() => remove(field.name)}
                     aria-label={`删除第 ${field.name + 1} 条要点`}
@@ -167,15 +173,16 @@ export function ConceptDetailEditForm({
                   />
                 </div>
               ))}
-              <Button
-                size="small"
-                icon={<PlusOutlined />}
-                disabled={fields.length >= MAX_KEY_POINTS}
-                onClick={() => add("")}
-                data-testid="btn-add-edit-keypoint"
-              >
-                要点
-              </Button>
+              <Tooltip title="添加要点" trigger={["hover", "focus"]}>
+                <Button
+                  size="small"
+                  aria-label="添加要点"
+                  icon={<Plus />}
+                  disabled={fields.length >= MAX_KEY_POINTS}
+                  onClick={() => add("")}
+                  data-testid="btn-add-edit-keypoint"
+                />
+              </Tooltip>
             </div>
           )}
         </Form.List>
@@ -269,21 +276,22 @@ export function ConceptDetailEditForm({
                   <Button
                     type="text"
                     size="small"
-                    icon={<DeleteOutlined />}
+                    icon={<Trash2 />}
                     onClick={() => remove(field.name)}
                     aria-label="删除属性"
                     data-testid={`btn-remove-edit-property-${field.name}`}
                   />
                 </div>
               ))}
-              <Button
-                size="small"
-                icon={<PlusOutlined />}
-                onClick={() => add({ key: "", value: "" })}
-                data-testid="btn-add-edit-property"
-              >
-                添加属性
-              </Button>
+              <Tooltip title="添加属性" trigger={["hover", "focus"]}>
+                <Button
+                  size="small"
+                  aria-label="添加属性"
+                  icon={<Plus />}
+                  onClick={() => add({ key: "", value: "" })}
+                  data-testid="btn-add-edit-property"
+                />
+              </Tooltip>
             </div>
           )}
         </Form.List>

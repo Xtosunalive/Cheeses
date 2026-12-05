@@ -6,14 +6,16 @@ import type { SettingsPanel } from "@/lib/router";
 import { toast } from "@/lib/toast";
 import type { AiStatusResponse, UpdateAiPreferencesRequest } from "@cheeses/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Card, Empty, Spin, Switch, Typography, theme } from "antd";
-import { AiPromptConfigCard } from "./AiPromptConfigCard";
+import { Alert, Button, Card, Empty, Spin, Switch, Typography, theme } from "antd";
+import { AiPromptCard } from "./AiPromptCard";
 
 /**
  * 设置 → 语义编译（ADR-058，对齐 auto-ontology SemanticCompilation + 成熟 Agent 提示词心智）：
- * 1. 状态卡（无主卡标题，页名由导航+面包屑承担）：单行「上次编译：时间 · 状态」+ 待扫描水位 +「立即扫描」；
- * 2. 策略卡：每项开关附直白效果说明（同义词归并建议 / 候选关系抽取）；
- * 3. 自定义系统提示词卡（AiPromptConfigCard）：概念提炼与概念综述两块，配示例与只读内置规则。
+ * 页顶警示条（不占卡）：发现模型未配置时引导直跳「模型」页；
+ * 1. 编译状态卡：单行「上次编译：时间 · 状态」+ 待扫描水位 +「立即扫描」；
+ * 2. 策略开关卡：每项开关附直白效果说明（同义词归并建议 / 候选关系抽取）；
+ * 3. 概念提炼指令卡、4. 概念综述指令卡（同一 AiPromptCard 渲染两次，各自独立保存与内置规则折叠）。
+ * 卡序与卡名见 ADR-064（一卡一类）。
  */
 
 const AI_STATUS_STALE_TIME_MS = 15_000;
@@ -64,7 +66,7 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
 
   if (aiStatusQuery.isLoading) {
     return (
-      <div className="space-y-4" data-testid="settings-ai-discovery-panel">
+      <div className="flex flex-col gap-4" data-testid="settings-ai-discovery-panel">
         <Card size="small" data-testid="ai-status-card">
           <div className="flex justify-center py-6">
             <Spin />
@@ -76,7 +78,7 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
 
   if (aiStatusQuery.isError) {
     return (
-      <div className="space-y-4" data-testid="settings-ai-discovery-panel">
+      <div className="flex flex-col gap-4" data-testid="settings-ai-discovery-panel">
         <Card size="small" data-testid="ai-status-card">
           <QueryErrorState
             error={aiStatusQuery.error}
@@ -91,7 +93,7 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
   const aiStatus = aiStatusQuery.data;
   if (!aiStatus) {
     return (
-      <div className="space-y-4" data-testid="settings-ai-discovery-panel">
+      <div className="flex flex-col gap-4" data-testid="settings-ai-discovery-panel">
         <Card size="small" data-testid="ai-status-card">
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无语义编译状态" />
         </Card>
@@ -106,8 +108,30 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
   const pendingDelta = aiStatus.pending_delta_docs_count;
 
   return (
-    <div className="space-y-4" data-testid="settings-ai-discovery-panel">
-      <Card size="small" data-testid="ai-status-card">
+    <div className="flex flex-col gap-4" data-testid="settings-ai-discovery-panel">
+      {/* 页顶警示条：发现模型未配置时唯一提示位，不占卡、不在状态卡内重复 */}
+      {!discoverySlotReady ? (
+        <Alert
+          type="warning"
+          showIcon
+          title="发现模型未配置，请先在「模型」页填写。"
+          action={
+            onNavigatePanel ? (
+              <Button
+                type="link"
+                size="small"
+                onClick={() => onNavigatePanel("models")}
+                data-testid="link-goto-models"
+              >
+                去配置模型
+              </Button>
+            ) : undefined
+          }
+          data-testid="ai-discovery-slot-disabled-hint"
+        />
+      ) : null}
+
+      <Card size="small" title="编译状态" data-testid="ai-status-card">
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             {/* 状态只说一次：时间 + 状态词合并单行，不再另设重复的状态标题行 */}
@@ -156,36 +180,10 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
               </Button>
             ) : null}
           </div>
-
-          {!discoverySlotReady ? (
-            <div
-              className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] px-3 py-2"
-              style={{
-                background: token.colorWarningBg,
-                border: `1px solid ${token.colorWarningBorder}`,
-              }}
-              data-testid="ai-discovery-slot-disabled-hint"
-            >
-              <Typography.Text type="secondary">
-                发现模型未配置，请先在「模型」页填写。
-              </Typography.Text>
-              {onNavigatePanel ? (
-                <Button
-                  type="link"
-                  size="small"
-                  className="px-0!"
-                  onClick={() => onNavigatePanel("models")}
-                  data-testid="link-goto-models"
-                >
-                  去配置模型
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
         </div>
       </Card>
 
-      <Card size="small" data-testid="ai-preferences-card">
+      <Card size="small" title="策略开关" data-testid="ai-preferences-card">
         <div className="flex flex-col gap-3">
           <div className="flex items-start justify-between gap-4">
             <div className="space-y-0.5">
@@ -228,9 +226,15 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
         </div>
       </Card>
 
-      <AiPromptConfigCard
+      <AiPromptCard
+        kind="discovery"
         preferences={aiStatus.ai_preferences}
-        builtinPrompts={aiStatus.builtin_prompts}
+        builtinPrompt={aiStatus.builtin_prompts?.discovery}
+      />
+      <AiPromptCard
+        kind="wiki"
+        preferences={aiStatus.ai_preferences}
+        builtinPrompt={aiStatus.builtin_prompts?.wiki}
       />
     </div>
   );
