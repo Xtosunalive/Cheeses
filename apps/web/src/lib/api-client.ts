@@ -4,6 +4,9 @@ import {
   type AddIgnorePathRequest,
   type AuditLogsQuery,
   type AuditLogsResponse,
+  type BatchConfirmConceptsResponse,
+  type BatchPendingKeysRequest,
+  type BatchRejectConceptsResponse,
   type ConceptDetailResponse,
   type ConceptWakeupResponse,
   type ConceptWriteResponse,
@@ -134,6 +137,22 @@ export const apiClient = {
   /** POST /api/concepts/pending（v1.4 M14b：划词 1 击暂存 / 速收模式，仅写 SQLite）。 */
   stashPendingConcept(payload: StashPendingConceptRequest): Promise<StashPendingConceptResponse> {
     return requestJson<StashPendingConceptResponse>(API_PATHS.CONCEPTS_PENDING, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  /** POST /api/concepts/batch-confirm（v1.4 M14c：批量确认带完整草稿的待确认概念）。 */
+  batchConfirmConcepts(payload: BatchPendingKeysRequest): Promise<BatchConfirmConceptsResponse> {
+    return requestJson<BatchConfirmConceptsResponse>(API_PATHS.CONCEPTS_BATCH_CONFIRM, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  /** POST /api/concepts/batch-reject（v1.4 M14c：单次原子写 decisions.yaml 批量忽略）。 */
+  batchRejectConcepts(payload: BatchPendingKeysRequest): Promise<BatchRejectConceptsResponse> {
+    return requestJson<BatchRejectConceptsResponse>(API_PATHS.CONCEPTS_BATCH_REJECT, {
       method: "POST",
       body: JSON.stringify(payload),
     });

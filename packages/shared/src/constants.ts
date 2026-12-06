@@ -157,6 +157,8 @@ export const API_PATHS = {
   CONCEPT_PENDING_BY_KEY: "/api/concepts/pending/:pending_key",
   CONCEPTS_CONFIRM: "/api/concepts/confirm",
   CONCEPTS_REJECT: "/api/concepts/reject",
+  CONCEPTS_BATCH_CONFIRM: "/api/concepts/batch-confirm",
+  CONCEPTS_BATCH_REJECT: "/api/concepts/batch-reject",
   CONCEPT_WAKEUP: "/api/concepts/:id/wakeup",
 
   RELATIONS: "/api/relations",

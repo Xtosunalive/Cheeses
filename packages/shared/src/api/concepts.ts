@@ -102,6 +102,39 @@ export const StashPendingConceptResponseSchema = z.strictObject({
 });
 export type StashPendingConceptResponse = z.infer<typeof StashPendingConceptResponseSchema>;
 
+// POST /api/concepts/batch-confirm & POST /api/concepts/batch-reject（v1.4 M14c 准确率门禁后解锁）
+export const BatchPendingKeysRequestSchema = z.strictObject({
+  pending_keys: z
+    .array(z.string().trim().min(1))
+    .min(1, "至少选择 1 个待确认概念")
+    .max(50, "单次批量处理最多 50 个待确认概念"),
+});
+export type BatchPendingKeysRequest = z.infer<typeof BatchPendingKeysRequestSchema>;
+
+const BatchSkippedItemSchema = z.strictObject({
+  pending_key: z.string().min(1),
+  reason: z.string().min(1),
+});
+
+export const BatchConfirmConceptsResponseSchema = z.strictObject({
+  confirmed: z.array(
+    z.strictObject({
+      pending_key: z.string().min(1),
+      concept_id: z.string().min(1),
+      name: z.string().min(1),
+    }),
+  ),
+  skipped: z.array(BatchSkippedItemSchema),
+  ontology_version: z.number().int().min(1),
+});
+export type BatchConfirmConceptsResponse = z.infer<typeof BatchConfirmConceptsResponseSchema>;
+
+export const BatchRejectConceptsResponseSchema = z.strictObject({
+  rejected_keys: z.array(z.string().min(1)),
+  skipped: z.array(BatchSkippedItemSchema),
+});
+export type BatchRejectConceptsResponse = z.infer<typeof BatchRejectConceptsResponseSchema>;
+
 // POST /api/concepts/reject
 export const RejectConceptRequestSchema = z.strictObject({
   pending_key: z.string().trim().min(1),
@@ -204,6 +237,8 @@ export const ConceptCardSchema = z.strictObject({
   first_evidence_path: z.string().optional(),
   has_drifted_source: z.boolean().optional(),
   pii_tagged: z.boolean().optional(),
+  /** v1.4（ADR-085 / M14c）：待确认候选草稿是否已满足 VAL-03，供列表多选禁选直判。 */
+  ready_to_confirm: z.boolean().optional(),
 });
 export type ConceptCard = z.infer<typeof ConceptCardSchema>;
 

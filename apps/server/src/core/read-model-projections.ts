@@ -13,6 +13,7 @@ import {
   normalizeTerm,
   relationTypeDisplayName,
 } from "@cheeses/shared";
+import { isPendingDraftReadyToConfirm } from "./command-pending.js";
 import { isPendingEvidenceQuarantined } from "./ignore-paths.js";
 import {
   type CardWithMeta,
@@ -149,6 +150,7 @@ export function listConceptsProjection(
           : {}),
         has_drifted_source: hasDriftedSource,
         ...(piiTagged ? { pii_tagged: true } : {}),
+        ready_to_confirm: isPendingDraftReadyToConfirm(pending),
       },
     });
   }

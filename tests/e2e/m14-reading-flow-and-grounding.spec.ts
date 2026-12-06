@@ -362,4 +362,140 @@ test.describe("cheeses v1.4 M14b 浏览器级 E2E（剧本 16①–⑤：低点�
       await mockLlm.stop();
     }
   });
+
+  test("剧本 16⑥ 批量确认与批量忽略闭环（缺要点项置灰禁选、完整草稿一键落盘与原子驳回）", async ({
+    page,
+  }) => {
+    const consoleErrors: string[] = [];
+    const pageErrors: string[] = [];
+    page.on("console", (msg) => {
+      if (msg.type() === "error" && !msg.text().startsWith("Warning: [antd:")) {
+        consoleErrors.push(msg.text());
+      }
+    });
+    page.on("pageerror", (err) => {
+      pageErrors.push(err.message);
+    });
+
+    const mockLlm: MockLlmEndpoint = await startMockLlmEndpoint();
+    mockLlm.setResponseScript(() => ({
+      body: buildChatCompletion(
+        JSON.stringify({
+          concepts: [
+            {
+              name: "布隆过滤器",
+              summary: "低内存拦截不存在键的概率型数据结构。",
+              key_points: ["前置拦截缓存穿透"],
+              properties: {},
+              evidence: [{ locator: "L3", excerpt: "架构采用布隆过滤器、滑动窗口与零拷贝。" }],
+            },
+            {
+              name: "滑动窗口",
+              summary: "按细粒度时间片统计请求率的限流算法。",
+              key_points: ["平滑固定窗口边界毛刺"],
+              properties: {},
+              evidence: [{ locator: "L3", excerpt: "架构采用布隆过滤器、滑动窗口与零拷贝。" }],
+            },
+            {
+              name: "零拷贝",
+              summary: "跳过用户态拷贝提升吞吐的内核传输机制。",
+              key_points: ["降低上下文切换开销"],
+              properties: {},
+              evidence: [{ locator: "L3", excerpt: "架构采用布隆过滤器、滑动窗口与零拷贝。" }],
+            },
+          ],
+          relations: [],
+          clusters: [],
+        }),
+      ),
+    }));
+
+    const stack: IsolatedFullStackHandle = await startIsolatedFullStack({
+      seedNotes: false,
+      seedInitialConcept: false,
+      seedExcludedNoise: false,
+      extraEnv: buildMockAiEnvForTasks(mockLlm, ["discovery"]),
+    });
+
+    try {
+      const noteRel = "notes/batch-review.md";
+      const lines = [
+        "# 批量审阅笔记",
+        "",
+        "架构采用布隆过滤器、滑动窗口与零拷贝。",
+        "另附手工词。",
+        "",
+      ];
+      writeNote(stack.vault.dir, noteRel, lines.join("\n"));
+
+      await scanLibraryViaApi(stack.apiBaseUrl, stack.vault);
+      const tree = await getDocumentsTreeViaApi(stack.apiBaseUrl, stack.vault);
+      const doc = tree.items.find((d) => d.relative_path === noteRel)!;
+
+      // 产出 3 个带完整草稿（ready_to_confirm=true）的 LLM 候选
+      const discRes = await fetch(`${stack.apiBaseUrl}${API_PATHS.AI_DISCOVERY_RUN}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ scope: "document", document_id: doc.id }),
+      });
+      expect(discRes.status).toBe(200);
+
+      // 手动暂存 1 个未补全草稿（ready_to_confirm=false）的候选
+      const stashRes = await fetch(`${stack.apiBaseUrl}${API_PATHS.CONCEPTS_PENDING}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: "手工词",
+          evidence: {
+            document_id: doc.id,
+            relative_path: doc.relative_path,
+            content_hash: doc.content_hash,
+            locator: "L4",
+            excerpt: "另附手工词。",
+          },
+        }),
+      });
+      expect(stashRes.status).toBe(200);
+
+      await page.goto(`${stack.webBaseUrl}/#/concepts?status=pending`);
+      await expect(page.getByTestId("pending-batch-toolbar")).toBeVisible();
+
+      // 未补全的「手工词」置灰禁选
+      const disabledCheckboxes = page.getByTestId("pending-batch-checkbox-disabled");
+      await expect(disabledCheckboxes).toHaveCount(1);
+      await expect(disabledCheckboxes.first()).toBeDisabled();
+
+      // 勾选「布隆过滤器」与「滑动窗口」→ 一键批量确认 (2)
+      await page.getByRole("checkbox", { name: "选择 布隆过滤器" }).click();
+      await page.getByRole("checkbox", { name: "选择 滑动窗口" }).click();
+      await expect(page.getByTestId("btn-batch-confirm-concepts")).toContainText("批量确认 (2)");
+      await page.getByTestId("btn-batch-confirm-concepts").click();
+
+      await expect(page.locator('[data-concept-name="布隆过滤器"]')).toHaveCount(0);
+      await expect(page.locator('[data-concept-name="滑动窗口"]')).toHaveCount(0);
+
+      // 勾选「零拷贝」→ 批量忽略 (1) + Popconfirm
+      await page.getByRole("checkbox", { name: "选择 零拷贝" }).click();
+      await page.getByTestId("btn-batch-reject-concepts").click();
+      await page.locator(".ant-popconfirm-buttons .ant-btn-primary").click();
+      await expect(page.locator('[data-concept-name="零拷贝"]')).toHaveCount(0);
+
+      // 验证真身落盘与永久驳回记录
+      const conceptsDir = path.join(stack.vault.dir, "concepts");
+      const conceptFiles = fs.readdirSync(conceptsDir);
+      expect(conceptFiles.some((f) => f.includes("布隆过滤器"))).toBe(true);
+      expect(conceptFiles.some((f) => f.includes("滑动窗口"))).toBe(true);
+      const decisionsYaml = fs.readFileSync(
+        path.join(stack.vault.dir, "ontology/decisions.yaml"),
+        "utf8",
+      );
+      expect(decisionsYaml).toContain("concept:零拷贝");
+
+      expect(consoleErrors).toEqual([]);
+      expect(pageErrors).toEqual([]);
+    } finally {
+      await stack.stop();
+      await mockLlm.stop();
+    }
+  });
 });

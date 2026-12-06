@@ -1,5 +1,6 @@
 import {
   API_PATHS,
+  BatchPendingKeysRequestSchema,
   ClusterAcceptRequestSchema,
   ConfirmConceptRequestSchema,
   CreateConceptRequestSchema,
@@ -53,6 +54,22 @@ export function createConceptRoutes(
     .post(API_PATHS.CONCEPTS_REJECT, async (c) => {
       const body = await parseJsonBody(c, RejectConceptRequestSchema);
       const result = await ontology.rejectPendingConcept(body);
+      return c.json(result, 200);
+    })
+    .post(API_PATHS.CONCEPTS_BATCH_CONFIRM, async (c) => {
+      const body = await parseJsonBody(c, BatchPendingKeysRequestSchema);
+      const result = await proposals.batchConfirmPendingConcepts(
+        body,
+        requireLocalOwner(c.get("auth")),
+      );
+      return c.json(result, 200);
+    })
+    .post(API_PATHS.CONCEPTS_BATCH_REJECT, async (c) => {
+      const body = await parseJsonBody(c, BatchPendingKeysRequestSchema);
+      const result = await proposals.batchRejectPendingConcepts(
+        body,
+        requireLocalOwner(c.get("auth")),
+      );
       return c.json(result, 200);
     })
     .post(API_PATHS.CONCEPT_CLUSTER_ACCEPT, async (c) => {

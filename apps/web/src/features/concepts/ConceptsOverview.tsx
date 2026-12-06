@@ -373,6 +373,7 @@ export function ConceptsOverview({
                   groups={groups}
                   groupBy={groupBy}
                   excludedPendingKeys={excludedPendingKeys}
+                  enablePendingBatchActions={status === "pending"}
                   onOpenCard={openCard}
                 />
               )}

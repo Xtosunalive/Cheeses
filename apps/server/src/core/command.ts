@@ -3,6 +3,9 @@ import path from "node:path";
 import {
   type AuthContext,
   type AutoCleanedRelation,
+  type BatchConfirmConceptsResponse,
+  type BatchPendingKeysRequest,
+  type BatchRejectConceptsResponse,
   CheesesError,
   type ClusterAcceptRequest,
   type ClusterAcceptResponse,
@@ -30,6 +33,10 @@ import {
 } from "@cheeses/shared";
 import writeFileAtomic from "write-file-atomic";
 import { assertPathInSandbox } from "../boot/sandbox.js";
+import {
+  batchConfirmPendingConceptsImpl,
+  batchRejectPendingConceptsImpl,
+} from "./command-batch-pending.js";
 import {
   confirmConceptImpl,
   createConceptImpl,
@@ -255,6 +262,18 @@ export class CommandService implements CommandKernel {
    */
   stashPendingConcept(input: StashPendingConceptRequest): Promise<StashPendingConceptResponse> {
     return this.enqueue(() => stashPendingConceptImpl(this, input));
+  }
+
+  /** v1.4 M14c：串行批量确认带完整草稿的待确认概念（未达 VAL-03 记入 skipped）。 */
+  batchConfirmPendingConcepts(
+    input: BatchPendingKeysRequest,
+  ): Promise<BatchConfirmConceptsResponse> {
+    return this.enqueue(() => batchConfirmPendingConceptsImpl(this, input));
+  }
+
+  /** v1.4 M14c：单次原子写 `decisions.yaml` 批量忽略并级联清派生项（不递增版本）。 */
+  batchRejectPendingConcepts(input: BatchPendingKeysRequest): Promise<BatchRejectConceptsResponse> {
+    return this.enqueue(() => batchRejectPendingConceptsImpl(this, input));
   }
 
   /**

@@ -1,6 +1,9 @@
 import {
   type AiPreferences,
   type AuthContext,
+  type BatchConfirmConceptsResponse,
+  type BatchPendingKeysRequest,
+  type BatchRejectConceptsResponse,
   CheesesError,
   type ClusterAcceptRequest,
   type ClusterAcceptResponse,
@@ -46,6 +49,24 @@ export class ProposalService {
   ): Promise<StashPendingConceptResponse> {
     assertLocalOwner(auth);
     return this.command.stashPendingConcept(input);
+  }
+
+  /** 批量确认待确认概念（v1.4 M14c：Command 串行队列内逐条校验 VAL-03 落盘）。 */
+  async batchConfirmPendingConcepts(
+    input: BatchPendingKeysRequest,
+    auth: AuthContext,
+  ): Promise<BatchConfirmConceptsResponse> {
+    assertLocalOwner(auth);
+    return this.command.batchConfirmPendingConcepts(input);
+  }
+
+  /** 批量忽略待确认概念（v1.4 M14c：单次原子写 decisions.yaml 并级联清派生项）。 */
+  async batchRejectPendingConcepts(
+    input: BatchPendingKeysRequest,
+    auth: AuthContext,
+  ): Promise<BatchRejectConceptsResponse> {
+    assertLocalOwner(auth);
+    return this.command.batchRejectPendingConcepts(input);
   }
 
   /** 采纳同义归并组（merge_pending / attach_certified，真身写经 Command 队列）。 */
