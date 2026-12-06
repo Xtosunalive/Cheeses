@@ -72,9 +72,13 @@ export function ConceptHoverCard({
       });
     },
     onSuccess: async () => {
-      toast.success("概念已确认并落盘");
-      await queryClient.invalidateQueries();
+      const key = pendingQuery.data?.pending_key;
       onClose();
+      toast.success("概念已确认并落盘");
+      if (key) {
+        queryClient.removeQueries({ queryKey: queryKeys.pendingConceptDetail(key) });
+      }
+      await queryClient.invalidateQueries();
     },
     onError: (err) => {
       toast.error(err instanceof ApiClientError ? err.message : "确认落盘失败，请重试。");
@@ -83,10 +87,11 @@ export function ConceptHoverCard({
 
   const rejectPendingMutation = useMutation({
     mutationFn: (pendingKey: string) => apiClient.rejectConcept({ pending_key: pendingKey }),
-    onSuccess: async () => {
-      toast.info("已忽略该待确认概念");
-      await queryClient.invalidateQueries();
+    onSuccess: async (_data, rejectedKey) => {
       onClose();
+      toast.info("已忽略该待确认概念");
+      queryClient.removeQueries({ queryKey: queryKeys.pendingConceptDetail(rejectedKey) });
+      await queryClient.invalidateQueries();
     },
     onError: (err) => {
       toast.error(err instanceof ApiClientError ? err.message : "忽略失败，请重试。");
@@ -120,9 +125,9 @@ export function ConceptHoverCard({
       });
     },
     onSuccess: async () => {
+      onClose();
       toast.success("已移除此行出处绑定");
       await queryClient.invalidateQueries();
-      onClose();
     },
     onError: (err) => {
       toast.error(err instanceof ApiClientError ? err.message : "移除出处失败，请刷新后重试。");
@@ -190,6 +195,10 @@ export function ConceptHoverCard({
       }}
       className="space-y-2.5 p-3"
       onMouseEnter={onMouseEnter}
+      onMouseMove={(e) => {
+        e.stopPropagation();
+        onMouseEnter();
+      }}
       onMouseLeave={onMouseLeave}
       onMouseDown={(e) => e.stopPropagation()}
       onMouseUp={(e) => e.stopPropagation()}

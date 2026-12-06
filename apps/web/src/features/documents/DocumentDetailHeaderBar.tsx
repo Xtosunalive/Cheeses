@@ -83,21 +83,28 @@ export function DocumentDetailHeaderBar(props: {
               testId="document-detail-pii-tag"
             />
           ) : null}
-        </div>
-        {props.onQuickStashModeChange ? (
-          <Tooltip title="速收模式：划词松手即暂存为待确认概念，不弹工具条（仅本次阅读生效）">
-            <span className="inline-flex shrink-0 items-center gap-1.5 select-none">
-              <Switch
-                size="small"
-                checked={props.quickStashMode === true}
-                onChange={props.onQuickStashModeChange}
-                aria-label="速收模式"
-                data-testid="toggle-quick-stash-mode"
+          {props.onQuickStashModeChange ? (
+            <>
+              <span
+                className="mx-0.5 h-3.5 w-px shrink-0"
+                style={{ background: token.colorBorderSecondary }}
+                aria-hidden="true"
               />
-              <span style={{ color: token.colorTextSecondary }}>速收</span>
-            </span>
-          </Tooltip>
-        ) : null}
+              <Tooltip title="速收模式：划词松手即暂存为待确认概念，不弹工具条（仅本次阅读生效）">
+                <span className="inline-flex shrink-0 items-center gap-1.5 select-none">
+                  <Switch
+                    size="small"
+                    checked={props.quickStashMode === true}
+                    onChange={props.onQuickStashModeChange}
+                    aria-label="速收模式"
+                    data-testid="toggle-quick-stash-mode"
+                  />
+                  <span style={{ color: token.colorTextSecondary }}>速收</span>
+                </span>
+              </Tooltip>
+            </>
+          ) : null}
+        </div>
       </div>
     </>
   );

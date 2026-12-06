@@ -77,7 +77,10 @@ export function useSelectionToolbarDismiss(params: {
   useEffect(() => {
     if (!active) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") {
+        window.getSelection()?.removeAllRanges();
+        onClose();
+      }
     };
     const handleMouseDown = (event: MouseEvent) => {
       const target = event.target as HTMLElement | null;

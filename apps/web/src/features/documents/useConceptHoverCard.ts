@@ -176,6 +176,13 @@ export function useConceptHoverCard(options: {
         clearOpenTimer();
         return;
       }
+      if (
+        event.target instanceof HTMLElement &&
+        event.target.closest('[data-testid="concept-hover-card"]')
+      ) {
+        cancelHoverClose();
+        return;
+      }
       const next = readPillTarget(event.target);
       if (!next) {
         clearOpenTimer();
