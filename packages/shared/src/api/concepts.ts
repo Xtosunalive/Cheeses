@@ -66,6 +66,13 @@ export type ConceptRelationView = z.infer<typeof ConceptRelationViewSchema>;
 
 // --- Write requests / responses ---
 
+const EvidenceRefSchema = z.strictObject({
+  document_id: z.string().min(1),
+  locator: z.string().min(1),
+  excerpt: z.string().min(1),
+});
+export type EvidenceRef = z.infer<typeof EvidenceRefSchema>;
+
 // POST /api/concepts/confirm
 export const ConfirmConceptRequestSchema = z.strictObject({
   pending_key: z.string().trim().min(1),
@@ -75,6 +82,7 @@ export const ConfirmConceptRequestSchema = z.strictObject({
   key_points: KeyPointsInputSchema,
   tags: z.array(z.string().trim().min(1)).optional().default([]),
   properties: PropertiesSchema.optional().default({}),
+  evidence: z.array(EvidenceSchema).min(1, "确认概念至少需要保留一条来源证据").optional(),
   domain_ids: z.array(z.string().min(1)).min(1).optional(),
   allow_duplicate_name: z.boolean().optional(),
 });
@@ -115,6 +123,7 @@ export const UpdateConceptRequestSchema = z.strictObject({
   tags: z.array(z.string().trim().min(1)).optional(),
   properties: PropertiesSchema.optional(),
   append_evidence: EvidenceSchema.optional(),
+  remove_evidence: z.array(EvidenceRefSchema).min(1).optional(),
   expected_file_sha256: z.string().min(1),
   allow_duplicate_name: z.boolean().optional(),
 });

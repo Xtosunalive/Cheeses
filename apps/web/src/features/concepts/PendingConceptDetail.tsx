@@ -19,6 +19,7 @@ import {
   validateAndBuildConceptInput,
 } from "./ConceptFormFields";
 import { DuplicateNameAlert } from "./DuplicateNameAlert";
+import { evidenceKey } from "./evidence-line";
 
 export interface PendingConceptDetailProps {
   pendingKey: string;
@@ -54,6 +55,7 @@ export function PendingConceptDetail({
   const [aliases, setAliases] = useState<string[]>([]);
   const [tags, setTags] = useState<string[]>([]);
   const [propertyRows, setPropertyRows] = useState<PropertyRow[]>([]);
+  const [removedEvidenceKeys, setRemovedEvidenceKeys] = useState<string[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -66,6 +68,7 @@ export function PendingConceptDetail({
     setAliases(detailQuery.data.suggested_aliases ?? []);
     setTags([]);
     setPropertyRows([]);
+    setRemovedEvidenceKeys([]);
     setErrorMsg(null);
     onTitleResolved?.(detailQuery.data.name);
   }, [detailQuery.data, onTitleResolved]);
@@ -108,9 +111,23 @@ export function PendingConceptDetail({
       return;
     }
     setErrorMsg(null);
+    const removedSet = new Set(removedEvidenceKeys);
+    const selectedEvidence =
+      removedSet.size > 0 && detailQuery.data
+        ? detailQuery.data.evidence
+            .filter((ev) => !removedSet.has(evidenceKey(ev)))
+            .map(({ document_id, relative_path, content_hash, locator, excerpt }) => ({
+              document_id,
+              relative_path,
+              content_hash,
+              locator,
+              excerpt,
+            }))
+        : undefined;
     confirmMutation.mutate({
       pending_key: pendingKey,
       ...validated.data,
+      ...(selectedEvidence ? { evidence: selectedEvidence } : {}),
     });
   };
 
@@ -160,6 +177,11 @@ export function PendingConceptDetail({
   }
 
   const data = detailQuery.data;
+  const removedSet = new Set(removedEvidenceKeys);
+  const visibleEvidence =
+    removedSet.size > 0
+      ? data.evidence.filter((ev) => !removedSet.has(evidenceKey(ev)))
+      : data.evidence;
 
   const actionButtons = (
     <div className="flex shrink-0 items-center gap-2">
@@ -272,11 +294,29 @@ export function PendingConceptDetail({
       <PropertiesCard rows={propertyRows} onChange={setPropertyRows} addTestId="btn-add-property" />
 
       <EvidenceSection
-        evidence={data.evidence}
-        evidenceByDocument={data.evidence_by_document}
+        evidence={visibleEvidence}
+        evidenceByDocument={removedSet.size > 0 ? undefined : data.evidence_by_document}
         allSourcesRemoved={false}
         onOpenDocument={mode === "page" ? onOpenDocument : undefined}
-        titleExtra={<span style={{ color: token.colorTextTertiary }}>确认后随概念页内嵌落盘</span>}
+        onRemoveEvidence={(ev) => setRemovedEvidenceKeys((prev) => [...prev, evidenceKey(ev)])}
+        minEvidenceCount={1}
+        removeDisabled={confirmMutation.isPending || rejectMutation.isPending}
+        titleExtra={
+          <span className="inline-flex items-center gap-2">
+            {removedSet.size > 0 ? (
+              <Button
+                type="link"
+                size="small"
+                className="h-auto! px-0! py-0!"
+                onClick={() => setRemovedEvidenceKeys([])}
+                data-testid="btn-restore-pending-evidence"
+              >
+                恢复已移除（{removedSet.size}）
+              </Button>
+            ) : null}
+            <span style={{ color: token.colorTextTertiary }}>确认后随概念页内嵌落盘</span>
+          </span>
+        }
       />
 
       {mode === "drawer" ? (

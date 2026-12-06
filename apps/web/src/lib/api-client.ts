@@ -140,6 +140,9 @@ export const apiClient = {
       ...(payload.append_evidence !== undefined
         ? { append_evidence: payload.append_evidence }
         : {}),
+      ...(payload.remove_evidence !== undefined
+        ? { remove_evidence: payload.remove_evidence }
+        : {}),
       expected_file_sha256: payload.expected_file_sha256,
     };
     return requestJson<ConceptWriteResponse>(apiPathHelpers.conceptById(id), {

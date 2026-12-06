@@ -211,6 +211,10 @@ export function EvidenceSection({
   evidenceByDocument,
   allSourcesRemoved,
   onOpenDocument,
+  onRemoveEvidence,
+  minEvidenceCount = 0,
+  removeDisabled = false,
+  emptyText = "暂无关联来源文档（手动新建概念）",
   extraContent,
   titleExtra,
 }: {
@@ -218,6 +222,12 @@ export function EvidenceSection({
   evidenceByDocument?: EvidenceDocumentGroup[];
   allSourcesRemoved: boolean;
   onOpenDocument?: (documentId: string, lineNo?: number) => void;
+  /** AC-R4-06：提供时在每条证据右侧渲染移除按钮（待确认转正与已确认编辑态共用）。 */
+  onRemoveEvidence?: (ev: EvidenceWithStatus) => void;
+  /** 最少保留条数（转正页为 1、编辑页为 0）；达到下限时禁用删除并给出原因提示。 */
+  minEvidenceCount?: number;
+  removeDisabled?: boolean;
+  emptyText?: string;
   /** Renders below the evidence list inside the same frame (FTS5 wakeup panel). */
   extraContent?: ReactNode;
   titleExtra?: ReactNode;
@@ -228,6 +238,7 @@ export function EvidenceSection({
     evidenceByDocument && evidenceByDocument.length > 0
       ? evidenceByDocument
       : buildFallbackEvidenceGroups(evidence);
+  const reachedMinEvidence = minEvidenceCount > 0 && evidence.length <= minEvidenceCount;
 
   // 4A：文档数 ≤ 3 默认全部展开，> 3 默认展开前 2 篇，避免出处跨多文时页面过长。
   const defaultActiveKeys =
@@ -260,7 +271,7 @@ export function EvidenceSection({
 
           {groups.length === 0 ? (
             <p className="m-0" style={{ color: token.colorTextTertiary }}>
-              暂无关联来源文档（手动新建概念）
+              {emptyText}
             </p>
           ) : (
             <div data-testid="evidence-document-groups">
@@ -309,6 +320,27 @@ export function EvidenceSection({
                     <div className="space-y-1.5">
                       {group.items.map((ev, index) => {
                         const clickable = group.source_exists && Boolean(onOpenDocument);
+                        const removeAction = onRemoveEvidence ? (
+                          <Tooltip
+                            title={
+                              reachedMinEvidence
+                                ? `至少保留 ${minEvidenceCount} 条来源证据`
+                                : "移除此出处"
+                            }
+                            trigger={["hover", "focus"]}
+                          >
+                            <Button
+                              type="text"
+                              size="small"
+                              icon={<Trash2 />}
+                              disabled={removeDisabled || reachedMinEvidence}
+                              onClick={() => onRemoveEvidence(ev)}
+                              aria-label={`移除出处 ${formatLocatorLabel(ev.locator)}`}
+                              data-testid="btn-remove-evidence"
+                              data-locator={ev.locator}
+                            />
+                          </Tooltip>
+                        ) : undefined;
                         return (
                           <EvidenceLineRow
                             key={`${ev.document_id}-${ev.locator}-${index}`}
@@ -323,6 +355,7 @@ export function EvidenceSection({
                                     )
                                 : undefined
                             }
+                            action={removeAction}
                             testId="concept-evidence-item"
                           />
                         );

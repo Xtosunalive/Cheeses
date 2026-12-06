@@ -23,7 +23,9 @@ import { createDefaultDecisionsFile, loadDecisionsFile, sha256Hex } from "./load
 import { serializeYamlFile } from "./loader-yaml.js";
 import { buildRejectionDecision } from "./normalize.js";
 import {
+  evidenceIdentityKey,
   findDuplicateConceptMatches,
+  resolveConfirmedEvidence,
   validateConceptKnowledgeGranularity,
   validateConceptNameNotEmpty,
   validateProperties,
@@ -176,11 +178,12 @@ export async function confirmConceptImpl(
     domainIds,
     existingConcepts: existingConcepts.values(),
   });
+  const confirmedEvidence = resolveConfirmedEvidence(pending.evidence, input.evidence);
   validateConceptKnowledgeGranularity({
     summary: input.summary,
     key_points: input.key_points,
     requireEvidence: true,
-    evidence: pending.evidence,
+    evidence: confirmedEvidence,
   });
   validateProperties(input.properties ?? {});
 
@@ -199,7 +202,7 @@ export async function confirmConceptImpl(
     certification: "certified",
     ontology_version: nextVersion,
     properties: input.properties ?? {},
-    evidence: pending.evidence,
+    evidence: confirmedEvidence,
     lifecycle: "active",
   };
 
@@ -280,16 +283,15 @@ export async function updateConceptImpl(
   const nextProperties = input.properties ?? runtime.concept.properties;
   validateProperties(nextProperties, runtime.concept.note_path);
 
-  const nextEvidence = [...runtime.concept.evidence];
+  const removeKeys = new Set((input.remove_evidence ?? []).map(evidenceIdentityKey));
+  const nextEvidence =
+    removeKeys.size > 0
+      ? runtime.concept.evidence.filter((ev) => !removeKeys.has(evidenceIdentityKey(ev)))
+      : [...runtime.concept.evidence];
   if (input.append_evidence) {
     const candidate = input.append_evidence;
-    const alreadyExists = nextEvidence.some(
-      (ev) =>
-        ev.document_id === candidate.document_id &&
-        ev.locator === candidate.locator &&
-        ev.excerpt === candidate.excerpt,
-    );
-    if (!alreadyExists) {
+    const candidateKey = evidenceIdentityKey(candidate);
+    if (!nextEvidence.some((ev) => evidenceIdentityKey(ev) === candidateKey)) {
       nextEvidence.push(candidate);
     }
   }

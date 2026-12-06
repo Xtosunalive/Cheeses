@@ -1,6 +1,7 @@
 import { formatLocatorLabel } from "@/lib/obsidian";
+import type { EvidenceRef } from "@cheeses/shared";
 import { theme } from "antd";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 /**
  * 概念详情瓦片底样式（历史关联推荐 / 候选关系审核行共用的唯一表达）。
@@ -16,6 +17,11 @@ export function useDetailTileStyle(): CSSProperties {
   };
 }
 
+/** 来源证据稳定标识键（document_id + locator + excerpt，与服务端对齐）。 */
+export function evidenceKey(ev: EvidenceRef): string {
+  return `${ev.document_id}::${ev.locator}::${ev.excerpt}`;
+}
+
 /** 从 `L<n>` 形态 locator 解析行号（无法解析时回退 undefined）。 */
 export function parseEvidenceLineNo(locator: string): number | undefined {
   const match = /^L?(\d+)$/i.exec(locator.trim());
@@ -29,6 +35,8 @@ export interface EvidenceLineRowProps {
   excerpt: string;
   /** 提供即渲染为可点击行（与来源证据一致的「点行跳原文」交互）；缺省为只读行。 */
   onClick?: () => void;
+  /** 可选行尾动作（如编辑/待确认转正时的移除出处按钮），与主点击区物理隔离避免嵌套 button。 */
+  action?: ReactNode;
   testId?: string;
 }
 
@@ -41,6 +49,7 @@ export function EvidenceLineRow({
   locator,
   excerpt,
   onClick,
+  action,
   testId = "evidence-line-row",
 }: EvidenceLineRowProps) {
   const { token } = theme.useToken();
@@ -57,6 +66,29 @@ export function EvidenceLineRow({
       </span>
     </>
   );
+  if (action) {
+    return (
+      <div
+        className="flex items-start gap-2 py-1.5 pl-3 pr-1"
+        style={quoteStyle}
+        data-testid={testId}
+        data-locator={locator}
+      >
+        {onClick ? (
+          <button
+            type="button"
+            onClick={onClick}
+            className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 border-0 bg-transparent p-0 text-left"
+          >
+            {inner}
+          </button>
+        ) : (
+          <div className="flex min-w-0 flex-1 items-start gap-2.5">{inner}</div>
+        )}
+        <div className="shrink-0">{action}</div>
+      </div>
+    );
+  }
   if (onClick) {
     return (
       <button

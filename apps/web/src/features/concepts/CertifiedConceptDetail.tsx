@@ -5,7 +5,7 @@ import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
 import { clearDirtySession, useDirtySessionRegistration } from "@/lib/unsaved-guard";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App as AntApp, Form } from "antd";
+import { Alert, App as AntApp, Button, Form } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { EvidenceSection, FormatErrorBanner, RelationsSection } from "./CertifiedDetailSections";
 import {
@@ -30,6 +30,7 @@ import { PendingRelationsSection } from "./PendingRelationsSection";
 import { WakeupPanel } from "./WakeupPanel";
 import { WikiDraftSection } from "./WikiDraftSection";
 import { validateAndBuildConceptInput } from "./conceptFormLogic";
+import { evidenceKey } from "./evidence-line";
 
 export interface CertifiedConceptDetailProps {
   conceptId: string;
@@ -73,10 +74,12 @@ export function CertifiedConceptDetail({
   // Read/edit separation (ADR-037): the read frames render straight from the query
   // truth; editable form state only exists inside an explicit edit session.
   const [editMode, setEditMode] = useState(false);
-  const [dirty, setDirty] = useState(false);
+  const [formDirty, setFormDirty] = useState(false);
+  const [removedEvidenceKeys, setRemovedEvidenceKeys] = useState<string[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
   const [conflictOpen, setConflictOpen] = useState(false);
   const [relationDialogOpen, setRelationDialogOpen] = useState(false);
+  const dirty = formDirty || removedEvidenceKeys.length > 0;
 
   const editInitRef = useRef<ConceptEditFormValues | null>(null);
   const snapshotRef = useRef("");
@@ -101,13 +104,14 @@ export function CertifiedConceptDetail({
   useEffect(() => {
     if (editMode && editInitRef.current) {
       form.setFieldsValue(editInitRef.current);
-      setDirty(false);
+      setFormDirty(false);
     }
   }, [editMode, form]);
 
   const exitEditMode = useCallback(() => {
     setEditMode(false);
-    setDirty(false);
+    setFormDirty(false);
+    setRemovedEvidenceKeys([]);
     setFormError(null);
     snapshotRef.current = "";
     editInitRef.current = null;
@@ -117,6 +121,7 @@ export function CertifiedConceptDetail({
   const enterEditMode = useCallback(() => {
     if (!data) return;
     setFormError(null);
+    setRemovedEvidenceKeys([]);
     editInitRef.current = buildInitialFormValues(data.concept);
     snapshotRef.current = serializeFormValues(editInitRef.current);
     setEditMode(true);
@@ -126,7 +131,7 @@ export function CertifiedConceptDetail({
   // stricter and more portable than isFieldsTouched, which stays false under some
   // AntD v6 programmatic input paths). Touched-but-reverted values disable saving.
   const syncDirty = useCallback(() => {
-    setDirty(serializeFormValues(form.getFieldsValue()) !== snapshotRef.current);
+    setFormDirty(serializeFormValues(form.getFieldsValue()) !== snapshotRef.current);
   }, [form]);
 
   // AC-R7-07：编辑态脏会话注册进全局守卫（卸载 / 复原自动注销），
@@ -183,8 +188,16 @@ export function CertifiedConceptDetail({
       return;
     }
     setFormError(null);
+    const removedSet = new Set(removedEvidenceKeys);
+    const removeEvidence =
+      removedSet.size > 0
+        ? data.evidence
+            .filter((ev) => removedSet.has(evidenceKey(ev)))
+            .map(({ document_id, locator, excerpt }) => ({ document_id, locator, excerpt }))
+        : [];
     saveMutation.mutate({
       ...validated.data,
+      ...(removeEvidence.length > 0 ? { remove_evidence: removeEvidence } : {}),
       expected_file_sha256: data.file_sha256,
     });
   };
@@ -229,7 +242,8 @@ export function CertifiedConceptDetail({
       editInitRef.current = next;
       snapshotRef.current = serializeFormValues(next);
       form.setFieldsValue(next);
-      setDirty(false);
+      setFormDirty(false);
+      setRemovedEvidenceKeys([]);
     }
     setConflictOpen(false);
   };
@@ -328,11 +342,41 @@ export function CertifiedConceptDetail({
       {mode === "page" ? (
         <>
           <EvidenceSection
-            evidence={data.evidence}
-            evidenceByDocument={data.evidence_by_document}
+            evidence={
+              editMode && removedEvidenceKeys.length > 0
+                ? data.evidence.filter((ev) => !removedEvidenceKeys.includes(evidenceKey(ev)))
+                : data.evidence
+            }
+            evidenceByDocument={
+              editMode && removedEvidenceKeys.length > 0 ? undefined : data.evidence_by_document
+            }
             allSourcesRemoved={data.all_sources_removed}
             onOpenDocument={(docId, lineNo) =>
               onOpenDocument(docId, lineNo, { id: data.concept.id, name: data.concept.name })
+            }
+            onRemoveEvidence={
+              editMode
+                ? (ev) => setRemovedEvidenceKeys((prev) => [...prev, evidenceKey(ev)])
+                : undefined
+            }
+            removeDisabled={saveMutation.isPending}
+            emptyText={
+              editMode && removedEvidenceKeys.length > 0
+                ? "已移除全部来源证据（保存后将保留为独立概念）"
+                : undefined
+            }
+            titleExtra={
+              editMode && removedEvidenceKeys.length > 0 ? (
+                <Button
+                  type="link"
+                  size="small"
+                  className="h-auto! px-0! py-0!"
+                  onClick={() => setRemovedEvidenceKeys([])}
+                  data-testid="btn-restore-edit-evidence"
+                >
+                  恢复已移除（{removedEvidenceKeys.length}）
+                </Button>
+              ) : undefined
             }
             extraContent={
               <WakeupPanel

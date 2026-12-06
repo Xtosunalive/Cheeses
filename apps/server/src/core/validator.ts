@@ -231,6 +231,56 @@ export function validateConceptKnowledgeGranularity(input: {
   }
 }
 
+/** 构造单条来源证据的稳定标识键（document_id + locator + excerpt）。 */
+export function evidenceIdentityKey(ev: {
+  readonly document_id: string;
+  readonly locator: string;
+  readonly excerpt: string;
+}): string {
+  return `${ev.document_id}::${ev.locator}::${ev.excerpt}`;
+}
+
+/**
+ * AC-R4-06：待确认概念转正时校验并解析保留的来源证据。
+ * - 未传 `selected` 时沿用全部 `pendingEvidence`（向下兼容）；
+ * - 传入 `selected` 时必须为 `pendingEvidence` 的真实子集并回取权威条目，杜绝伪造出处。
+ */
+export function resolveConfirmedEvidence(
+  pendingEvidence: readonly Evidence[],
+  selected?: readonly Evidence[],
+): Evidence[] {
+  if (!selected) {
+    return [...pendingEvidence];
+  }
+  const byKey = new Map<string, Evidence>();
+  for (const ev of pendingEvidence) {
+    byKey.set(evidenceIdentityKey(ev), ev);
+  }
+  const resolved: Evidence[] = [];
+  const seen = new Set<string>();
+  for (const item of selected) {
+    const key = evidenceIdentityKey(item);
+    const canonical = byKey.get(key);
+    if (!canonical) {
+      throw new CheesesError(
+        422,
+        "VALIDATION_ERROR",
+        "所选来源证据不在原待确认候选清单内，已拦截以防伪造出处。",
+        {
+          details: [
+            { rule: "VAL-03", field: "evidence", message: "evidence 必须为原待确认候选的子集" },
+          ],
+        },
+      );
+    }
+    if (!seen.has(key)) {
+      seen.add(key);
+      resolved.push(canonical);
+    }
+  }
+  return resolved;
+}
+
 /**
  * VAL-03 (Relation): `rationale` is mandatory for every explicit relation.
  */
