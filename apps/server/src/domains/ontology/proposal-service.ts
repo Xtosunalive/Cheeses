@@ -5,14 +5,20 @@ import {
   type ClusterAcceptRequest,
   type ClusterAcceptResponse,
   type ClusterSplitResponse,
-  type CreateRelationResponse,
   DEFAULT_AI_PREFERENCES,
+  type ListPendingRelationsResponse,
   type OntologyFile,
   type PendingRelationConfirmRequest,
+  type PendingRelationConfirmResponse,
+  type PendingRelationReviewItem,
+  type StashPendingConceptRequest,
+  type StashPendingConceptResponse,
   type UpdateAiPreferencesRequest,
   type UpdateAiPreferencesResponse,
 } from "@cheeses/shared";
+import { isPendingDraftReadyToConfirm } from "../../core/command-pending.js";
 import type { CommandService } from "../../core/command.js";
+import { isPendingEvidenceQuarantined } from "../../core/ignore-paths.js";
 import { loadOntologyFile } from "../../core/loader-truth.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 
@@ -31,6 +37,15 @@ export class ProposalService {
   constructor(store: ReadModelStore, command: CommandService) {
     this.store = store;
     this.command = command;
+  }
+
+  /** 划词 1 击暂存 / 速收模式（v1.4 ADR-086：仅写 SQLite，不写真身概念页）。 */
+  async stashPendingConcept(
+    input: StashPendingConceptRequest,
+    auth: AuthContext,
+  ): Promise<StashPendingConceptResponse> {
+    assertLocalOwner(auth);
+    return this.command.stashPendingConcept(input);
   }
 
   /** 采纳同义归并组（merge_pending / attach_certified，真身写经 Command 队列）。 */
@@ -53,12 +68,12 @@ export class ProposalService {
     return { split: true };
   }
 
-  /** 确认 AI 候选关系（VAL-04 / VAL-02 后落盘 relations.yaml）。 */
+  /** 确认 AI 候选关系（VAL-04 / VAL-02 后落盘 relations.yaml；支持端点联动确认）。 */
   async confirmPendingRelation(
     pendingRelId: string,
     input: PendingRelationConfirmRequest,
     auth: AuthContext,
-  ): Promise<CreateRelationResponse> {
+  ): Promise<PendingRelationConfirmResponse> {
     assertLocalOwner(auth);
     return this.command.confirmPendingRelation(pendingRelId, input);
   }
@@ -111,6 +126,43 @@ export class ProposalService {
   /** 读通道：同义归并组列表（`GET /api/concepts` clusters 数据源）。 */
   listClusters() {
     return this.store.listSynonymClusters();
+  }
+
+  /**
+   * 读通道：全局待确认候选关系集中审阅列表（v1.4 ADR-087，`GET /api/relations/pending`）。
+   * 自动剔除命中黑名单隔离的候选关系，并一次性补齐双端 `*_ready_to_confirm` 状态。
+   */
+  listPendingRelations(): ListPendingRelationsResponse {
+    const ignorePaths = this.store.getOntology().ignore_paths;
+    const items: PendingRelationReviewItem[] = [];
+    for (const rel of this.store.listPendingRelations()) {
+      if (isPendingEvidenceQuarantined(rel.evidence, ignorePaths)) {
+        continue;
+      }
+      const sourceExists =
+        rel.source_ref_kind === "concept"
+          ? Boolean(this.store.getConceptById(rel.source_ref))
+          : Boolean(this.store.getPendingConcept(rel.source_ref));
+      const targetExists =
+        rel.target_ref_kind === "concept"
+          ? Boolean(this.store.getConceptById(rel.target_ref))
+          : Boolean(this.store.getPendingConcept(rel.target_ref));
+      if (!sourceExists || !targetExists) {
+        continue;
+      }
+      const sourceReady =
+        rel.source_ref_kind === "concept" ||
+        isPendingDraftReadyToConfirm(this.store.getPendingConcept(rel.source_ref));
+      const targetReady =
+        rel.target_ref_kind === "concept" ||
+        isPendingDraftReadyToConfirm(this.store.getPendingConcept(rel.target_ref));
+      items.push({
+        ...rel,
+        source_ready_to_confirm: sourceReady,
+        target_ready_to_confirm: targetReady,
+      });
+    }
+    return { items, total: items.length };
   }
 
   /** 读通道：指定概念的候选关系（概念详情待审区数据源）。 */

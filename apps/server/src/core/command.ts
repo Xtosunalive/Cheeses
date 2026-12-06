@@ -17,9 +17,12 @@ import {
   type DocumentSyncStatus,
   type OntologyFile,
   type PendingRelationConfirmRequest,
+  type PendingRelationConfirmResponse,
   type RebuildIndexResponse,
   type SourceDocument,
   type SourceDocumentEntry,
+  type StashPendingConceptRequest,
+  type StashPendingConceptResponse,
   type UpdateConceptRequest,
   type WikiApplyRequest,
   type WikilinkOccurrence,
@@ -33,6 +36,7 @@ import {
   rejectPendingConceptImpl,
   updateConceptImpl,
 } from "./command-concepts.js";
+import { stashPendingConceptImpl } from "./command-pending.js";
 import {
   acceptClusterImpl,
   confirmPendingRelationImpl,
@@ -246,6 +250,14 @@ export class CommandService implements CommandKernel {
   }
 
   /**
+   * v1.4（ADR-086）：划词 1 击暂存 / 速收模式——仅写 SQLite `pending_concepts`
+   * （`origin="manual_selection"`），绝不写真身概念页或用户原 `.md`。
+   */
+  stashPendingConcept(input: StashPendingConceptRequest): Promise<StashPendingConceptResponse> {
+    return this.enqueue(() => stashPendingConceptImpl(this, input));
+  }
+
+  /**
    * Creates an explicit `certified` relation between two existing `certified` concepts.
    * Enforces VAL-02 (`BROADER` DAG acyclic), VAL-03 (`rationale` required), VAL-04 (valid endpoints).
    * Bumps `ontology_version + 1`.
@@ -276,7 +288,7 @@ export class CommandService implements CommandKernel {
   confirmPendingRelation(
     pendingRelId: string,
     input: PendingRelationConfirmRequest,
-  ): Promise<CreateRelationResponse> {
+  ): Promise<PendingRelationConfirmResponse> {
     return this.enqueue(() => confirmPendingRelationImpl(this, pendingRelId, input));
   }
 

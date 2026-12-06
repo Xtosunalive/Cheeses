@@ -2,11 +2,13 @@ import { getConceptPaletteVars } from "@/lib/concept-palette";
 import { type DocumentAmbiguousWikilink, normalizeTerm } from "@cheeses/shared";
 import { theme } from "antd";
 import { type MouseEvent as ReactMouseEvent, useEffect, useMemo, useRef, useState } from "react";
+import { ConceptHoverCard } from "./ConceptHoverCard";
 import {
   type ExistingConceptOption,
   type SelectionAnchor,
   SelectionToolbar,
 } from "./SelectionToolbar";
+import { useConceptHoverCard } from "./useConceptHoverCard";
 import { renderLineTokens } from "./wikilink-pill";
 import {
   buildLineEntries,
@@ -23,6 +25,7 @@ export type {
 } from "./wikilink-utils";
 
 export interface WikilinkMarkdownPreviewProps {
+  documentId?: string;
   content: string;
   targetConceptMap?: Map<string, DocumentConceptTokenInfo>;
   lineBindingByLine?: Map<number, Map<string, DocumentConceptTokenInfo>>;
@@ -30,10 +33,13 @@ export interface WikilinkMarkdownPreviewProps {
   plainTextConcepts?: PlainTextConceptTarget[];
   existingConcepts?: ExistingConceptOption[];
   isLinkingExisting?: boolean;
+  isStashingPending?: boolean;
   linkExistingError?: string | null;
+  quickStashMode?: boolean;
   activeEntityKey?: string | null;
   focusedLine?: number | null;
   onSelectConcept?: (entityKey: string, lineNo: number) => void;
+  onStashFromSelection?: (payload: TextSelectionCreatePayload) => void;
   onCreateFromSelection?: (payload: TextSelectionCreatePayload) => void;
   onInspectExistingFromSelection?: (conceptId: string, lineNo: number) => void;
   onLinkExistingFromSelection?: (params: {
@@ -43,9 +49,13 @@ export interface WikilinkMarkdownPreviewProps {
     lineNo: number;
     excerpt: string;
   }) => Promise<boolean>;
+  onOpenCertifiedDrawer?: (conceptId: string, name: string, lineNo: number) => void;
+  onOpenPendingDrawer?: (pendingKey: string, name: string, lineNo: number) => void;
+  onOpenInGraph?: (conceptId: string) => void;
 }
 
 export function WikilinkMarkdownPreview({
+  documentId,
   content,
   targetConceptMap,
   lineBindingByLine,
@@ -53,17 +63,38 @@ export function WikilinkMarkdownPreview({
   plainTextConcepts,
   existingConcepts = [],
   isLinkingExisting = false,
+  isStashingPending = false,
   linkExistingError = null,
+  quickStashMode = false,
   activeEntityKey,
   focusedLine,
   onSelectConcept,
+  onStashFromSelection,
   onCreateFromSelection,
   onInspectExistingFromSelection,
   onLinkExistingFromSelection,
+  onOpenCertifiedDrawer,
+  onOpenPendingDrawer,
+  onOpenInGraph,
 }: WikilinkMarkdownPreviewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [selectionAnchor, setSelectionAnchor] = useState<SelectionAnchor | null>(null);
   const { token } = theme.useToken();
+  const hoverCardEnabled = Boolean(
+    documentId && onOpenCertifiedDrawer && onOpenPendingDrawer && onOpenInGraph,
+  );
+  const {
+    hoverTarget,
+    closeCard,
+    cancelHoverClose,
+    scheduleHoverClose,
+    handleContainerMouseMove,
+    handleContainerMouseLeave,
+    pinConceptFromClick,
+  } = useConceptHoverCard({
+    enabled: hoverCardEnabled,
+    hasSelectionAnchor: selectionAnchor !== null,
+  });
 
   useEffect(() => {
     if (!focusedLine || focusedLine < 1) return;
@@ -134,6 +165,26 @@ export function WikilinkMarkdownPreview({
     }
 
     const excerpt = (rawLines[lineNo - 1] ?? selectedText).trim();
+    // v1.4（ADR-086，直抄 read-frog 标注模式无浮条分支）：开启速收模式时，未命中已有已确认概念的
+    // 选词松手即暂存待确认概念，绝不弹工具条；若命中同名已确认概念，仍走工具条提示「关联此句 / 另建」。
+    if (quickStashMode && onStashFromSelection) {
+      const norm = normalizeTerm(selectedText);
+      const matchesCertified =
+        norm.length > 0 &&
+        existingConcepts.some(
+          (c) =>
+            normalizeTerm(c.name) === norm ||
+            c.aliases.some((alias) => normalizeTerm(alias) === norm),
+        );
+      if (!matchesCertified) {
+        sel.removeAllRanges();
+        setSelectionAnchor(null);
+        closeCard();
+        onStashFromSelection({ text: selectedText, lineNo, excerpt });
+        return;
+      }
+    }
+
     const range = sel.getRangeAt(0);
     const domRect = range.getBoundingClientRect();
     if (domRect.width === 0 && domRect.height === 0) {
@@ -258,9 +309,13 @@ export function WikilinkMarkdownPreview({
   });
 
   return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: 事件委托仅用于鼠标点击行内标注词固定浮卡，键盘焦点保留于侧栏列表防破坏选区
     <div
       ref={containerRef}
       onMouseUp={handleMouseUp}
+      onMouseMove={handleContainerMouseMove}
+      onMouseLeave={handleContainerMouseLeave}
+      onClick={pinConceptFromClick}
       className="overflow-x-auto rounded-[10px] py-2.5"
       style={{
         background: token.colorBgContainer,
@@ -275,8 +330,10 @@ export function WikilinkMarkdownPreview({
           anchor={selectionAnchor}
           existingConcepts={existingConcepts}
           isLinking={isLinkingExisting}
+          isStashing={isStashingPending}
           linkError={linkExistingError}
           onClose={() => setSelectionAnchor(null)}
+          onStashSelection={onStashFromSelection}
           onCreateConcept={onCreateFromSelection}
           onInspectExistingConcept={(conceptId, lineNo) => {
             onInspectExistingFromSelection?.(conceptId, lineNo);
@@ -288,6 +345,23 @@ export function WikilinkMarkdownPreview({
               setSelectionAnchor(null);
             }
           }}
+        />
+      ) : null}
+
+      {hoverCardEnabled &&
+      documentId &&
+      onOpenCertifiedDrawer &&
+      onOpenPendingDrawer &&
+      onOpenInGraph ? (
+        <ConceptHoverCard
+          target={hoverTarget}
+          documentId={documentId}
+          onMouseEnter={cancelHoverClose}
+          onMouseLeave={scheduleHoverClose}
+          onClose={closeCard}
+          onOpenCertifiedDrawer={onOpenCertifiedDrawer}
+          onOpenPendingDrawer={onOpenPendingDrawer}
+          onOpenInGraph={onOpenInGraph}
         />
       ) : null}
     </div>

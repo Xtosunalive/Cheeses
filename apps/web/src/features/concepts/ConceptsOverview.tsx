@@ -16,6 +16,7 @@ import { ConceptCompactList } from "./ConceptCompactList";
 import { ConceptFilterCapsule } from "./ConceptFilterCapsule";
 import { ConceptGroupGrid } from "./ConceptGroupGrid";
 import { ConceptGroupModal } from "./ConceptGroupModal";
+import { CentralPendingRelationsPanel } from "./PendingRelationsSection";
 import { SynonymClusterGroups } from "./SynonymClusterGroups";
 import { installPointerTracker } from "./pointer-tracker";
 import { readConceptViewMemory, writeConceptViewMemory } from "./view-memory";
@@ -336,6 +337,11 @@ export function ConceptsOverview({
                   onOpenConcept={onOpenCertified}
                 />
               ) : null}
+              <CentralPendingRelationsPanel
+                enabled={status === "pending"}
+                onOpenPending={onOpenPending}
+                onOpenConcept={onOpenCertified}
+              />
               {visibleItems.length === 0 ? (
                 showClusters ? null : (
                   <Card className="py-8">

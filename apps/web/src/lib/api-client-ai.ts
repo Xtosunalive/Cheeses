@@ -5,10 +5,11 @@ import {
   type ClusterAcceptResponse,
   type ClusterSplitResponse,
   type ConceptWriteResponse,
-  type CreateRelationResponse,
   type DiscoveryRunRequest,
   type DiscoveryRunResponse,
+  type ListPendingRelationsResponse,
   type PendingRelationConfirmRequest,
+  type PendingRelationConfirmResponse,
   type PendingRelationRejectResponse,
   type TestAiModelRequest,
   type TestAiModelResponse,
@@ -81,11 +82,16 @@ export const aiApiClient = {
     });
   },
 
+  /** GET /api/relations/pending（v1.4 ADR-087：概念库集中待确认候选关系列表）。 */
+  listPendingRelations(): Promise<ListPendingRelationsResponse> {
+    return requestJson<ListPendingRelationsResponse>(API_PATHS.RELATIONS_PENDING);
+  },
+
   confirmPendingRelation(
     pendingRelId: string,
     payload: PendingRelationConfirmRequest,
-  ): Promise<CreateRelationResponse> {
-    return requestJson<CreateRelationResponse>(
+  ): Promise<PendingRelationConfirmResponse> {
+    return requestJson<PendingRelationConfirmResponse>(
       apiPathHelpers.relationPendingConfirm(pendingRelId),
       { method: "POST", body: JSON.stringify(payload) },
     );

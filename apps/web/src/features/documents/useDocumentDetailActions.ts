@@ -6,6 +6,7 @@ import {
 } from "@/lib/ai-discovery";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
+import { toast } from "@/lib/toast";
 import type { DocumentDetailResponse } from "@cheeses/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -107,6 +108,41 @@ export function useDocumentDetailActions(
     },
   });
 
+  /** v1.4（ADR-086）：划词 1 击暂存 / 速收模式（仅写 SQLite，绝不改原文或落盘 concepts/*.md）。 */
+  const stashPendingMutation = useMutation({
+    mutationFn: (payload: {
+      readonly name: string;
+      readonly relativePath: string;
+      readonly contentHash: string;
+      readonly lineNo: number;
+      readonly excerpt: string;
+    }) =>
+      apiClient.stashPendingConcept({
+        name: payload.name,
+        evidence: {
+          document_id: documentId,
+          relative_path: payload.relativePath,
+          content_hash: payload.contentHash,
+          locator: `L${payload.lineNo}`,
+          excerpt: payload.excerpt,
+        },
+      }),
+    onSuccess: async (res, vars) => {
+      setActionError(null);
+      if (res.status === "created") {
+        toast.success(`已暂存待确认概念「${vars.name}」`);
+      } else if (res.status === "appended") {
+        toast.success(`已为「${vars.name}」追加此行出处`);
+      } else {
+        toast.info(`「${vars.name}」已有同名已确认概念，请通过划词工具条选择关联或另建`);
+      }
+      await queryClient.invalidateQueries();
+    },
+    onError: (err) => {
+      toast.error(err instanceof ApiClientError ? err.message : "暂存待确认概念失败，请重试。");
+    },
+  });
+
   return {
     actionError,
     setActionError,
@@ -115,6 +151,7 @@ export function useDocumentDetailActions(
     triggerDiscover,
     rejectMutation,
     domainLinkMutation,
+    stashPendingMutation,
     /** true 表示命中范围外单次确认待裁决（调用侧据此弹 `ai-consent-modal`）。 */
     consentRequired,
     dismissConsentRequired: () => setConsentRequired(false),

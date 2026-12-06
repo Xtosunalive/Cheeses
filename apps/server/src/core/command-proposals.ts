@@ -3,16 +3,18 @@ import {
   CheesesError,
   type ClusterAcceptRequest,
   type ClusterAcceptResponse,
+  type Concept,
   type ConceptFrontmatter,
-  type CreateRelationResponse,
   type DecisionEntry,
   type PendingConcept,
   type PendingRelationConfirmRequest,
+  type PendingRelationConfirmResponse,
   SPEC_VERSION,
   acyclicRelationTypeKeys,
 } from "@cheeses/shared";
 import { assertPathInSandbox } from "../boot/sandbox.js";
 import { splitMarkdownFrontmatter } from "./block-patcher.js";
+import { cascadeConfirmRelationEndpointsImpl } from "./command-pending.js";
 import type { CommandKernel } from "./command.js";
 import { parseConceptFile, serializeConceptMarkdown } from "./loader-concepts.js";
 import { loadDecisionsFile, loadRelationsFile, sha256Hex } from "./loader-truth.js";
@@ -258,16 +260,19 @@ export async function confirmPendingRelationImpl(
   kernel: CommandKernel,
   pendingRelId: string,
   input: PendingRelationConfirmRequest,
-): Promise<CreateRelationResponse> {
+): Promise<PendingRelationConfirmResponse> {
   const pendingRel = kernel.store.getPendingRelation(pendingRelId);
   if (!pendingRel) {
     throw new CheesesError(404, "NOT_FOUND", "未找到对应的候选关系，请刷新后重试。");
   }
-  // VAL-04：双端必须均已确认为 active + certified 概念（候选端尚未落盘时禁止确认）
+  const relationType = input.relation_type ?? pendingRel.relation_type;
+  const rationale = input.rationale ?? pendingRel.rationale;
+  const hasPendingEndpoint =
+    pendingRel.source_ref_kind === "pending" || pendingRel.target_ref_kind === "pending";
+
+  // VAL-04：未开启联动确认时，双端必须均已确认为 active + certified 概念
   const resolveEndpoint = (kind: string, ref: string, name: string): string => {
-    if (kind === "concept") {
-      return ref;
-    }
+    if (kind === "concept") return ref;
     throw new CheesesError(
       422,
       "VALIDATION_ERROR",
@@ -279,18 +284,31 @@ export async function confirmPendingRelationImpl(
       },
     );
   };
-  const sourceId = resolveEndpoint(
-    pendingRel.source_ref_kind,
-    pendingRel.source_ref,
-    pendingRel.source_name,
-  );
-  const targetId = resolveEndpoint(
-    pendingRel.target_ref_kind,
-    pendingRel.target_ref,
-    pendingRel.target_name,
-  );
-  const relationType = input.relation_type ?? pendingRel.relation_type;
-  const rationale = input.rationale ?? pendingRel.rationale;
+  let sourceId: string;
+  let targetId: string;
+  let confirmedConcepts: Concept[] = [];
+  if (hasPendingEndpoint && input.cascade_confirm_endpoints === true) {
+    const cascaded = await cascadeConfirmRelationEndpointsImpl(
+      kernel,
+      pendingRel,
+      relationType,
+      rationale,
+    );
+    sourceId = cascaded.sourceId;
+    targetId = cascaded.targetId;
+    confirmedConcepts = cascaded.confirmedConcepts;
+  } else {
+    sourceId = resolveEndpoint(
+      pendingRel.source_ref_kind,
+      pendingRel.source_ref,
+      pendingRel.source_name,
+    );
+    targetId = resolveEndpoint(
+      pendingRel.target_ref_kind,
+      pendingRel.target_ref,
+      pendingRel.target_name,
+    );
+  }
 
   const conceptsMap = kernel.getCurrentConcepts();
   const existingRelations = kernel.store.listRelations();
@@ -328,7 +346,8 @@ export async function confirmPendingRelationImpl(
   kernel.store.setRuntimeRelation(relation);
   kernel.store.deletePendingRelation(pendingRelId);
   return {
-    relation: relation as CreateRelationResponse["relation"],
+    relation: relation as PendingRelationConfirmResponse["relation"],
+    ...(confirmedConcepts.length > 0 ? { confirmed_concepts: confirmedConcepts } : {}),
     ontology_version: nextVersion,
   };
 }

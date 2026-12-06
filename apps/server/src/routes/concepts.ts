@@ -5,6 +5,7 @@ import {
   CreateConceptRequestSchema,
   ListConceptsQuerySchema,
   RejectConceptRequestSchema,
+  StashPendingConceptRequestSchema,
   UpdateConceptRequestSchema,
   WikiApplyRequestSchema,
 } from "@cheeses/shared";
@@ -32,6 +33,11 @@ export function createConceptRoutes(
     .post(API_PATHS.CONCEPTS, async (c) => {
       const body = await parseJsonBody(c, CreateConceptRequestSchema);
       const result = await ontology.createConcept(body);
+      return c.json(result, 200);
+    })
+    .post(API_PATHS.CONCEPTS_PENDING, async (c) => {
+      const body = await parseJsonBody(c, StashPendingConceptRequestSchema);
+      const result = await proposals.stashPendingConcept(body, requireLocalOwner(c.get("auth")));
       return c.json(result, 200);
     })
     .get(API_PATHS.CONCEPT_PENDING_BY_KEY, (c) => {

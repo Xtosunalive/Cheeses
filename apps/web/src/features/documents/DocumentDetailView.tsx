@@ -58,6 +58,7 @@ export function DocumentDetailView({
     triggerDiscover,
     rejectMutation,
     domainLinkMutation,
+    stashPendingMutation,
     consentRequired,
     dismissConsentRequired,
   } = useDocumentDetailActions(documentId, (rejectedPendingKey) => {
@@ -71,6 +72,12 @@ export function DocumentDetailView({
   const [activeLineIndex, setActiveLineIndex] = useState(0);
   const [jumpLine, setJumpLine] = useState<number | null>(initialLine ?? null);
   const [drawerTarget, setDrawerTarget] = useState<DocumentConceptDrawerTarget | null>(null);
+  // v1.4（ADR-086）：速收模式仅当前阅读会话生效、默认关，切文档自动复位防误触
+  const [quickStashState, setQuickStashState] = useState<{ docId: string; enabled: boolean }>({
+    docId: documentId,
+    enabled: false,
+  });
+  const quickStashMode = quickStashState.docId === documentId && quickStashState.enabled;
 
   const detailQuery = useQuery({
     queryKey: queryKeys.documentDetail(documentId),
@@ -269,10 +276,13 @@ export function DocumentDetailView({
             onAcknowledge={() => acknowledgeMutation.mutate()}
             isAcknowledging={acknowledgeMutation.isPending}
             onOpenCertifiedConcept={onOpenCertifiedConcept}
+            quickStashMode={quickStashMode}
+            onQuickStashModeChange={(enabled) => setQuickStashState({ docId: documentId, enabled })}
           />
 
           <section>
             <WikilinkMarkdownPreview
+              documentId={doc.id}
               content={content_markdown}
               targetConceptMap={targetConceptMap}
               lineBindingByLine={lineBindingByLine}
@@ -280,10 +290,21 @@ export function DocumentDetailView({
               plainTextConcepts={plainTextConcepts}
               existingConcepts={existingConceptOptions}
               isLinkingExisting={linkExistingMutation.isPending}
+              isStashingPending={stashPendingMutation.isPending}
               linkExistingError={linkExistingError}
+              quickStashMode={quickStashMode}
               activeEntityKey={activeEntityKey}
               focusedLine={focusedLine}
               onSelectConcept={handleSelectConceptEntity}
+              onStashFromSelection={({ text, lineNo, excerpt }) => {
+                stashPendingMutation.mutate({
+                  name: text,
+                  relativePath: doc.relative_path,
+                  contentHash: doc.content_hash,
+                  lineNo,
+                  excerpt,
+                });
+              }}
               onCreateFromSelection={({ text, lineNo, excerpt, existingConflictName }) => {
                 setActiveEntityKey(null);
                 setDrawerTarget({
@@ -294,6 +315,25 @@ export function DocumentDetailView({
                   existingConflictName,
                 });
               }}
+              onOpenCertifiedDrawer={(conceptId, name, lineNo) => {
+                openMentionEditDrawer({
+                  kind: "certified",
+                  entityKey: `certified::${conceptId}`,
+                  conceptId,
+                  name,
+                  lineNo,
+                });
+              }}
+              onOpenPendingDrawer={(pendingKey, name, lineNo) => {
+                openMentionEditDrawer({
+                  kind: "pending",
+                  entityKey: `pending::${pendingKey}`,
+                  pendingKey,
+                  name,
+                  lineNo,
+                });
+              }}
+              onOpenInGraph={onOpenInGraph}
               onInspectExistingFromSelection={(conceptId, lineNo) => {
                 const entityKey = `certified::${conceptId}`;
                 if (docCertifiedEntityById.has(conceptId)) {

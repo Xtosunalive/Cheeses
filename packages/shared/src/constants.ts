@@ -152,6 +152,7 @@ export const API_PATHS = {
   SETTINGS_WATCHER: "/api/settings/watcher",
 
   CONCEPTS: "/api/concepts",
+  CONCEPTS_PENDING: "/api/concepts/pending",
   CONCEPT_BY_ID: "/api/concepts/:id",
   CONCEPT_PENDING_BY_KEY: "/api/concepts/pending/:pending_key",
   CONCEPTS_CONFIRM: "/api/concepts/confirm",
@@ -159,6 +160,7 @@ export const API_PATHS = {
   CONCEPT_WAKEUP: "/api/concepts/:id/wakeup",
 
   RELATIONS: "/api/relations",
+  RELATIONS_PENDING: "/api/relations/pending",
   RELATION_BY_ID: "/api/relations/:id",
 
   GRAPH: "/api/graph",

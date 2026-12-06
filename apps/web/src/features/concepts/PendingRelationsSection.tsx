@@ -1,29 +1,40 @@
 import { ApiClientError, apiClient } from "@/lib/api-client";
+import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
 import { relationTypeDisplayName } from "@cheeses/shared";
-import type { PendingRelation } from "@cheeses/shared";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Button, Popconfirm, Tag, theme } from "antd";
+import type { PendingRelation, PendingRelationReviewItem } from "@cheeses/shared";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Button, Popconfirm, Tag, Tooltip, theme } from "antd";
 import { ArrowRight } from "lucide-react";
 import type { CSSProperties } from "react";
 import { DetailSectionLabel } from "./ConceptDetailReadSections";
 import { useDetailTileStyle } from "./evidence-line";
 
+type PendingRelationDisplayItem = PendingRelation | PendingRelationReviewItem;
+
 export interface PendingRelationsSectionProps {
-  pendingRelations: PendingRelation[];
+  pendingRelations: PendingRelationDisplayItem[];
   onOpenPending: (pendingKey: string) => void;
   onOpenConcept: (conceptId: string) => void;
+  testId?: string;
+}
+
+function hasReadinessFlags(rel: PendingRelationDisplayItem): rel is PendingRelationReviewItem {
+  return "source_ready_to_confirm" in rel && "target_ready_to_confirm" in rel;
 }
 
 /**
- * 已确认概念页的「待确认候选关系」审核区（M9 契约 07 §2.2，图谱主画布 0 渲染）：
- * 每条候选展示双端（待确认端可跳候选详情）+ 依据，确认后经唯一写通道落盘正式关系；
- * 无候选时整块不渲染（避免空壳占位）。
+ * 「待确认候选关系」审核区（M9 概念详情待审区 + v1.4 ADR-087 概念库集中审阅共用）：
+ * - 双端均已确认 → 主按钮「确认落盘」；
+ * - 含 pending 端点且草稿均满足 VAL-03 → 主按钮「联动确认」（Popconfirm 提示将顺带落盘的概念）；
+ * - 含未补全草稿的 pending 端点 → 置灰提示并引导点击端点芯片直达补全；
+ * - 无候选时整块不渲染（零空壳占位）。
  */
 export function PendingRelationsSection({
   pendingRelations,
   onOpenPending,
   onOpenConcept,
+  testId = "pending-relations-section",
 }: PendingRelationsSectionProps) {
   const { token } = theme.useToken();
   const queryClient = useQueryClient();
@@ -32,13 +43,19 @@ export function PendingRelationsSection({
   const linkStyle = { color: token.colorText } as CSSProperties;
 
   const confirmMutation = useMutation({
-    mutationFn: (pendingRelId: string) => apiClient.confirmPendingRelation(pendingRelId, {}),
-    onSuccess: async () => {
-      toast.success("候选关系已确认落盘");
+    mutationFn: ({ pendingRelId, cascade }: { pendingRelId: string; cascade: boolean }) =>
+      apiClient.confirmPendingRelation(
+        pendingRelId,
+        cascade ? { cascade_confirm_endpoints: true } : {},
+      ),
+    onSuccess: async (res) => {
+      const cascadedCount = res.confirmed_concepts?.length ?? 0;
+      toast.success(
+        cascadedCount > 0 ? `已顺带确认 ${cascadedCount} 个概念并落盘关系` : "候选关系已确认落盘",
+      );
       await queryClient.invalidateQueries();
     },
     onError: (err) => {
-      // 422：候选端点尚未确认落盘时服务端返回的用户文案，原样展示
       toast.error(err instanceof ApiClientError ? err.message : "确认失败，请重试。");
     },
   });
@@ -56,12 +73,11 @@ export function PendingRelationsSection({
 
   if (pendingRelations.length === 0) return null;
 
-  const renderEndpoint = (rel: PendingRelation, side: "source" | "target") => {
+  const renderEndpoint = (rel: PendingRelationDisplayItem, side: "source" | "target") => {
     const kind = side === "source" ? rel.source_ref_kind : rel.target_ref_kind;
     const ref = side === "source" ? rel.source_ref : rel.target_ref;
     const name = side === "source" ? rel.source_name : rel.target_name;
     if (kind === "pending") {
-      // ADR-080 / ADR-084 零彩底：待确认端点用 6px 琥珀点 + 中性极浅灰胶囊替代黄底 Tag
       return (
         <button
           type="button"
@@ -96,8 +112,66 @@ export function PendingRelationsSection({
     );
   };
 
+  const renderConfirmAction = (rel: PendingRelationDisplayItem) => {
+    const isConfirming =
+      confirmMutation.isPending && confirmMutation.variables?.pendingRelId === rel.pending_rel_id;
+    const pendingNames: string[] = [];
+    if (rel.source_ref_kind === "pending") pendingNames.push(rel.source_name);
+    if (rel.target_ref_kind === "pending" && rel.target_ref !== rel.source_ref) {
+      pendingNames.push(rel.target_name);
+    }
+
+    if (pendingNames.length === 0 || !hasReadinessFlags(rel)) {
+      return (
+        <Button
+          type="primary"
+          size="small"
+          loading={isConfirming}
+          onClick={() =>
+            confirmMutation.mutate({ pendingRelId: rel.pending_rel_id, cascade: false })
+          }
+          data-testid="btn-confirm-pending-relation"
+        >
+          确认落盘
+        </Button>
+      );
+    }
+
+    const bothReady = rel.source_ready_to_confirm && rel.target_ready_to_confirm;
+    if (bothReady) {
+      return (
+        <Popconfirm
+          title={`将顺带确认概念「${pendingNames.join("」「")}」并建立关系？`}
+          description="确认后将依次落盘待确认概念页与显式关系。"
+          okText="联动确认"
+          cancelText="取消"
+          onConfirm={() =>
+            confirmMutation.mutate({ pendingRelId: rel.pending_rel_id, cascade: true })
+          }
+        >
+          <Button
+            type="primary"
+            size="small"
+            loading={isConfirming}
+            data-testid="btn-cascade-confirm-pending-relation"
+          >
+            联动确认
+          </Button>
+        </Popconfirm>
+      );
+    }
+
+    return (
+      <Tooltip title="存在尚未补全简介或要点的待确认端点，请先点击端点词补齐草稿">
+        <Button size="small" disabled data-testid="btn-pending-relation-incomplete">
+          需先补全端点
+        </Button>
+      </Tooltip>
+    );
+  };
+
   return (
-    <section className="space-y-2" data-testid="pending-relations-section">
+    <section className="space-y-2" data-testid={testId}>
       <DetailSectionLabel label="待确认候选关系" meta={String(pendingRelations.length)} />
       <div className="space-y-2">
         {pendingRelations.map((rel) => (
@@ -123,17 +197,7 @@ export function PendingRelationsSection({
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5">
-              <Button
-                type="primary"
-                size="small"
-                loading={
-                  confirmMutation.isPending && confirmMutation.variables === rel.pending_rel_id
-                }
-                onClick={() => confirmMutation.mutate(rel.pending_rel_id)}
-                data-testid="btn-confirm-pending-relation"
-              >
-                确认落盘
-              </Button>
+              {renderConfirmAction(rel)}
               <Popconfirm
                 title="确认永久忽略该候选关系？以后不会再出现。"
                 okText="永久忽略"
@@ -156,5 +220,32 @@ export function PendingRelationsSection({
         ))}
       </div>
     </section>
+  );
+}
+
+/**
+ * 概念库「待确认」页签内嵌的集中待确认关系审阅区（v1.4 ADR-087）：
+ * 按需拉取 `GET /api/relations/pending`，0 条时整块隐藏不占空壳。
+ */
+export function CentralPendingRelationsPanel(props: {
+  readonly enabled: boolean;
+  readonly onOpenPending: (pendingKey: string) => void;
+  readonly onOpenConcept: (conceptId: string) => void;
+}) {
+  const query = useQuery({
+    queryKey: queryKeys.pendingRelations,
+    queryFn: apiClient.listPendingRelations,
+    enabled: props.enabled,
+  });
+  if (!props.enabled || !query.data || query.data.items.length === 0) {
+    return null;
+  }
+  return (
+    <PendingRelationsSection
+      pendingRelations={query.data.items}
+      onOpenPending={props.onOpenPending}
+      onOpenConcept={props.onOpenConcept}
+      testId="central-pending-relations-section"
+    />
   );
 }

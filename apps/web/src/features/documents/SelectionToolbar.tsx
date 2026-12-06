@@ -1,13 +1,16 @@
-import { getConceptPaletteVars } from "@/lib/concept-palette";
 import { copyTextToClipboard } from "@/lib/obsidian";
-import { normalizeTerm } from "@cheeses/shared";
-import { Alert, Button, Tooltip, Typography, theme } from "antd";
-import { Plus } from "lucide-react";
+import { Alert, Button, Tooltip, theme } from "antd";
+import { BookmarkPlus, Plus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { SelectionLinkPanel } from "./SelectionLinkPanel";
+import { SelectionMultiMatchList } from "./SelectionMultiMatchList";
 import type { TextSelectionCreatePayload } from "./WikilinkMarkdownPreview";
-import { computeToolbarPlacement } from "./selection-placement";
+import {
+  computeToolbarPlacement,
+  findMatchedExistingConcepts,
+  useSelectionToolbarDismiss,
+} from "./selection-placement";
 
 export interface SelectionAnchor {
   text: string;
@@ -40,8 +43,10 @@ export interface SelectionToolbarProps {
   anchor: SelectionAnchor | null;
   existingConcepts: ExistingConceptOption[];
   isLinking?: boolean;
+  isStashing?: boolean;
   linkError?: string | null;
   onClose: () => void;
+  onStashSelection?: (payload: TextSelectionCreatePayload) => void;
   onCreateConcept: (payload: TextSelectionCreatePayload) => void;
   onInspectExistingConcept: (conceptId: string, lineNo: number) => void;
   onLinkExistingConcept: (params: {
@@ -57,8 +62,10 @@ export function SelectionToolbar({
   anchor,
   existingConcepts,
   isLinking = false,
+  isStashing = false,
   linkError = null,
   onClose,
+  onStashSelection,
   onCreateConcept,
   onInspectExistingConcept,
   onLinkExistingConcept,
@@ -91,79 +98,35 @@ export function SelectionToolbar({
     setCopied(false);
   }, [anchorKey, anchor?.text.length, existingConcepts]);
 
-  const matchedConcepts = useMemo<ExistingConceptOption[]>(() => {
-    if (!anchor) return [];
-    const norm = normalizeTerm(anchor.text);
-    if (!norm) return [];
-    const byName: ExistingConceptOption[] = [];
-    const byAlias: ExistingConceptOption[] = [];
-    for (const c of existingConcepts) {
-      if (normalizeTerm(c.name) === norm) {
-        byName.push(c);
-      } else if (c.aliases.some((a) => normalizeTerm(a) === norm)) {
-        byAlias.push(c);
-      }
-    }
-    return [...byName, ...byAlias];
-  }, [anchor, existingConcepts]);
+  const matchedConcepts = useMemo<ExistingConceptOption[]>(
+    () => (anchor ? findMatchedExistingConcepts(anchor.text, existingConcepts) : []),
+    [anchor, existingConcepts],
+  );
 
   const matchedExisting = matchedConcepts.length === 1 ? matchedConcepts[0]! : null;
   const hasMultipleMatches = matchedConcepts.length >= 2;
 
-  // Dismiss on Escape or click genuinely outside the toolbar and Ant Design Select dropdown.
-  // While linkPanelOpen or multi-candidate card is open, do NOT auto-close on residual scroll
-  // events (e.g. smooth scrollIntoView or Select virtual-list micro-scrolls) to prevent flash-close.
-  useEffect(() => {
-    if (!anchor) return;
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        onClose();
-      }
-    };
-
-    const handleMouseDown = (event: MouseEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (!target) return;
-      if (toolbarRef.current?.contains(target)) return;
-      if (target.closest(".ant-select-dropdown")) return;
-      onClose();
-    };
-
-    const handleScroll = (event: Event) => {
-      if (linkPanelOpen || hasMultipleMatches) return;
-      const target = event.target;
-      if (target instanceof HTMLElement) {
-        if (target.closest(".ant-select-dropdown")) return;
-        if (toolbarRef.current?.contains(target)) return;
-      }
-      onClose();
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    window.addEventListener("mousedown", handleMouseDown, true);
-    window.addEventListener("scroll", handleScroll, true);
-    window.addEventListener("resize", onClose);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-      window.removeEventListener("mousedown", handleMouseDown, true);
-      window.removeEventListener("scroll", handleScroll, true);
-      window.removeEventListener("resize", onClose);
-    };
-  }, [anchor, linkPanelOpen, hasMultipleMatches, onClose]);
+  useSelectionToolbarDismiss({
+    active: Boolean(anchor),
+    lockScroll: linkPanelOpen || hasMultipleMatches,
+    toolbarRef,
+    onClose,
+  });
 
   if (!anchor || typeof document === "undefined") {
     return null;
   }
 
-  // 宽度估算跟随主行按钮的实际内容（每个前置图标连同 8px 间距按 22px 计），只参与右缘钳位与左右翻折判断
+  // 宽度估算跟随主行按钮的实际内容，只参与右缘钳位与左右翻折判断
   const estimatedWidth = hasMultipleMatches
     ? 382
     : linkPanelOpen
       ? 318
       : matchedExisting
         ? 250
-        : 196;
+        : onStashSelection
+          ? 304
+          : 196;
   const estimatedHeight = hasMultipleMatches
     ? 48 + Math.min(matchedConcepts.length, 4) * 58
     : linkPanelOpen
@@ -342,14 +305,42 @@ export function SelectionToolbar({
             </>
           ) : (
             <>
-              <Button
-                type="primary"
-                size="small"
-                aria-label="新建概念"
-                icon={<Plus />}
-                onClick={() => openCreateDrawer()}
-                data-testid="selection-create-concept-btn"
-              />
+              {onStashSelection ? (
+                <Tooltip title="暂存为待确认概念（不改原文，稍后悬停即可补全或 1 击确认）">
+                  <Button
+                    type="primary"
+                    size="small"
+                    icon={<BookmarkPlus />}
+                    loading={isStashing}
+                    onClick={() => {
+                      const payload: TextSelectionCreatePayload = {
+                        text: anchor.text,
+                        lineNo: anchor.lineNo,
+                        excerpt: anchor.excerpt,
+                      };
+                      window.getSelection()?.removeAllRanges();
+                      onClose();
+                      onStashSelection(payload);
+                    }}
+                    data-testid="selection-stash-pending-btn"
+                  >
+                    暂存概念
+                  </Button>
+                </Tooltip>
+              ) : null}
+
+              <Tooltip title="立即打开抽屉填写完整概念卡">
+                <Button
+                  type={onStashSelection ? "default" : "primary"}
+                  size="small"
+                  aria-label="新建概念"
+                  icon={<Plus />}
+                  onClick={() => openCreateDrawer()}
+                  data-testid="selection-create-concept-btn"
+                >
+                  {onStashSelection ? "立即建卡" : null}
+                </Button>
+              </Tooltip>
 
               <Button
                 size="small"
@@ -377,87 +368,15 @@ export function SelectionToolbar({
 
         {/* Multi-candidate list when selection or unbound wikilink matches >= 2 homonyms (2A / AC-R3-04) */}
         {hasMultipleMatches ? (
-          <div
-            className="max-h-[232px] w-[404px] space-y-1.5 overflow-y-auto px-2.5 py-2"
-            style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}
-            data-testid="selection-multi-candidate-list"
-          >
-            {linkError ? (
-              <div data-testid="selection-link-error">
-                <Alert type="error" showIcon title={linkError} />
-              </div>
-            ) : null}
-            {matchedConcepts.map((candidate) => {
-              const dotColor =
-                candidate.colorIndex !== undefined
-                  ? getConceptPaletteVars(candidate.colorIndex).dot
-                  : token.colorTextTertiary;
-              return (
-                <div
-                  key={candidate.id}
-                  className="flex items-center justify-between gap-2 rounded-[6px] px-2 py-1.5"
-                  style={{
-                    background: token.colorFillQuaternary,
-                    border: `1px solid ${token.colorBorderSecondary}`,
-                  }}
-                  data-testid="selection-multi-candidate-item"
-                  data-concept-id={candidate.id}
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex min-w-0 items-center gap-1.5">
-                      <span
-                        className="h-2 w-2 shrink-0 rounded-full"
-                        style={{ backgroundColor: dotColor }}
-                        aria-hidden="true"
-                      />
-                      <span className="truncate font-medium" style={{ color: token.colorText }}>
-                        {candidate.name}
-                      </span>
-                    </div>
-                    <Typography.Text
-                      type="secondary"
-                      ellipsis={{ tooltip: candidate.summary }}
-                      className="block pl-3.5"
-                    >
-                      {candidate.summary || "暂无简介"}
-                    </Typography.Text>
-                  </div>
-
-                  <div className="flex shrink-0 items-center gap-1">
-                    <Button
-                      size="small"
-                      type="text"
-                      onClick={() => {
-                        window.getSelection()?.removeAllRanges();
-                        onInspectExistingConcept(candidate.id, anchor.lineNo);
-                        onClose();
-                      }}
-                      data-testid="selection-candidate-inspect-btn"
-                    >
-                      查看
-                    </Button>
-                    <Button
-                      size="small"
-                      type="primary"
-                      loading={isLinking}
-                      onClick={() => {
-                        onLinkExistingConcept({
-                          conceptId: candidate.id,
-                          addAsAlias: false,
-                          selectedText: anchor.text,
-                          lineNo: anchor.lineNo,
-                          excerpt: anchor.excerpt,
-                        });
-                      }}
-                      data-testid="selection-candidate-link-btn"
-                    >
-                      关联此句
-                    </Button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          <SelectionMultiMatchList
+            anchor={anchor}
+            matchedConcepts={matchedConcepts}
+            isLinking={isLinking}
+            linkError={linkError}
+            onClose={onClose}
+            onInspectExistingConcept={onInspectExistingConcept}
+            onLinkExistingConcept={onLinkExistingConcept}
+          />
         ) : null}
 
         {/* Inline compact sub-panel for linking selection to an existing concept (zero source .md write) */}

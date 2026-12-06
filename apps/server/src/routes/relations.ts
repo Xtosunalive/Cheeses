@@ -12,6 +12,10 @@ import { requireLocalOwner } from "./middleware/auth.js";
 export function createRelationRoutes(ontology: OntologyService, proposals: ProposalService) {
   return (
     new Hono<AppEnv>()
+      .get(API_PATHS.RELATIONS_PENDING, (c) => {
+        const result = proposals.listPendingRelations();
+        return c.json(result, 200);
+      })
       .post(API_PATHS.RELATIONS, async (c) => {
         const body = await parseJsonBody(c, CreateRelationRequestSchema);
         const result = await ontology.createRelation(body);

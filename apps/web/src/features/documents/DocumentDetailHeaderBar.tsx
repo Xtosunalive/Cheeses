@@ -1,5 +1,5 @@
 import { DocumentStatusBadge, PiiBadge } from "@/components/shell/StatusBadge";
-import { Alert, Button, Typography, theme } from "antd";
+import { Alert, Button, Switch, Tooltip, Typography, theme } from "antd";
 
 /**
  * 文档详情页头横幅与标题条（从 DocumentDetailView 拆出保持单组件 ≤400 行）：
@@ -18,6 +18,9 @@ export function DocumentDetailHeaderBar(props: {
   readonly onAcknowledge: () => void;
   readonly isAcknowledging: boolean;
   readonly onOpenCertifiedConcept: (conceptId: string) => void;
+  /** v1.4（ADR-086）：速收模式（会话级，默认关；开启后划词松手即暂存待确认概念，不弹工具条）。 */
+  readonly quickStashMode?: boolean;
+  readonly onQuickStashModeChange?: (next: boolean) => void;
 }) {
   const { token } = theme.useToken();
   return (
@@ -81,6 +84,20 @@ export function DocumentDetailHeaderBar(props: {
             />
           ) : null}
         </div>
+        {props.onQuickStashModeChange ? (
+          <Tooltip title="速收模式：划词松手即暂存为待确认概念，不弹工具条（仅本次阅读生效）">
+            <span className="inline-flex shrink-0 items-center gap-1.5 select-none">
+              <Switch
+                size="small"
+                checked={props.quickStashMode === true}
+                onChange={props.onQuickStashModeChange}
+                aria-label="速收模式"
+                data-testid="toggle-quick-stash-mode"
+              />
+              <span style={{ color: token.colorTextSecondary }}>速收</span>
+            </span>
+          </Tooltip>
+        ) : null}
       </div>
     </>
   );

@@ -1,4 +1,6 @@
-import type { SelectionAnchor } from "./SelectionToolbar";
+import { normalizeTerm } from "@cheeses/shared";
+import { type RefObject, useEffect } from "react";
+import type { ExistingConceptOption, SelectionAnchor } from "./SelectionToolbar";
 
 export interface ToolbarPlacement {
   /** Side of the selection the toolbar docks to */
@@ -43,4 +45,65 @@ export function computeToolbarPlacement(
   const caretOffsetY = Math.max(14, Math.min(estimatedHeight - 14, selectionCenterY - clampedTop));
 
   return { placement, left: rawLeft, top: clampedTop, caretOffsetY };
+}
+
+/** 按主词优先、别名其次匹配已确认概念，供划词工具条消歧与分流。 */
+export function findMatchedExistingConcepts(
+  selectedText: string,
+  existingConcepts: readonly ExistingConceptOption[],
+): ExistingConceptOption[] {
+  const norm = normalizeTerm(selectedText);
+  if (!norm) return [];
+  const byName: ExistingConceptOption[] = [];
+  const byAlias: ExistingConceptOption[] = [];
+  for (const concept of existingConcepts) {
+    if (normalizeTerm(concept.name) === norm) {
+      byName.push(concept);
+    } else if (concept.aliases.some((alias) => normalizeTerm(alias) === norm)) {
+      byAlias.push(concept);
+    }
+  }
+  return [...byName, ...byAlias];
+}
+
+/** Esc / 外部点击 / 滚动 / 视口缩放关闭划词工具条（展开联选面板或消歧列表时豁免滚动）。 */
+export function useSelectionToolbarDismiss(params: {
+  readonly active: boolean;
+  readonly lockScroll: boolean;
+  readonly toolbarRef: RefObject<HTMLDivElement | null>;
+  readonly onClose: () => void;
+}) {
+  const { active, lockScroll, toolbarRef, onClose } = params;
+  useEffect(() => {
+    if (!active) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    const handleMouseDown = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target) return;
+      if (toolbarRef.current?.contains(target)) return;
+      if (target.closest(".ant-select-dropdown")) return;
+      onClose();
+    };
+    const handleScroll = (event: Event) => {
+      if (lockScroll) return;
+      const target = event.target;
+      if (target instanceof HTMLElement) {
+        if (target.closest(".ant-select-dropdown")) return;
+        if (toolbarRef.current?.contains(target)) return;
+      }
+      onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("mousedown", handleMouseDown, true);
+    window.addEventListener("scroll", handleScroll, true);
+    window.addEventListener("resize", onClose);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("mousedown", handleMouseDown, true);
+      window.removeEventListener("scroll", handleScroll, true);
+      window.removeEventListener("resize", onClose);
+    };
+  }, [active, lockScroll, toolbarRef, onClose]);
 }

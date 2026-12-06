@@ -36,6 +36,8 @@ import {
   type ScanLibraryResponse,
   type SearchResponse,
   type SecuritySettingsResponse,
+  type StashPendingConceptRequest,
+  type StashPendingConceptResponse,
   type SystemStatusResponse,
   type UpdateAccessPolicyRequest,
   type UpdateAccessPolicyResponse,
@@ -124,6 +126,14 @@ export const apiClient = {
 
   rejectConcept(payload: RejectConceptRequest): Promise<RejectConceptResponse> {
     return requestJson<RejectConceptResponse>(API_PATHS.CONCEPTS_REJECT, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  /** POST /api/concepts/pending（v1.4 M14b：划词 1 击暂存 / 速收模式，仅写 SQLite）。 */
+  stashPendingConcept(payload: StashPendingConceptRequest): Promise<StashPendingConceptResponse> {
+    return requestJson<StashPendingConceptResponse>(API_PATHS.CONCEPTS_PENDING, {
       method: "POST",
       body: JSON.stringify(payload),
     });

@@ -88,6 +88,20 @@ export const ConfirmConceptRequestSchema = z.strictObject({
 });
 export type ConfirmConceptRequest = z.infer<typeof ConfirmConceptRequestSchema>;
 
+// POST /api/concepts/pending（v1.4 M14b：划词 1 击暂存 / 速收模式，仅写 SQLite）
+export const StashPendingConceptRequestSchema = z.strictObject({
+  name: z.string().trim().min(1, "概念名称不能为空").max(80, "概念名称不能超过 80 字"),
+  evidence: EvidenceSchema,
+});
+export type StashPendingConceptRequest = z.infer<typeof StashPendingConceptRequestSchema>;
+
+export const StashPendingConceptResponseSchema = z.strictObject({
+  status: z.enum(["created", "appended", "matched_certified"]),
+  pending: PendingConceptSchema.optional(),
+  matched_concepts: z.array(DuplicateConceptNoticeSchema).optional(),
+});
+export type StashPendingConceptResponse = z.infer<typeof StashPendingConceptResponseSchema>;
+
 // POST /api/concepts/reject
 export const RejectConceptRequestSchema = z.strictObject({
   pending_key: z.string().trim().min(1),
@@ -270,6 +284,8 @@ export const PendingRelationConfirmRequestSchema = z.strictObject({
   rationale: z.string().trim().min(1).optional(),
   /** 缺省沿用候选登记的关系类型；传入时覆盖（须已注册且 `ai_candidate: true`）。 */
   relation_type: z.string().min(1).optional(),
+  /** v1.4（ADR-087）：为 true 时在单次 Command 队列任务内先预校验并联动确认缺失的 pending 端点。 */
+  cascade_confirm_endpoints: z.boolean().optional(),
 });
 export type PendingRelationConfirmRequest = z.infer<typeof PendingRelationConfirmRequestSchema>;
 
