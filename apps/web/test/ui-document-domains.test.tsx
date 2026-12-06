@@ -370,7 +370,7 @@ describe("SPEC document detail 所属知识域 section & one-time AI consent (v1
     expect(link.getAttribute("href")).toBe("#/settings/zones");
   });
 
-  it("opens the one-time consent modal on 403 AI_CONSENT_REQUIRED with the parent-dir secondary action and runs discovery after allowing", async () => {
+  it("opens pure-atomic one-time consent modal on 403 AI_CONSENT_REQUIRED with no scope-mutating button (ADR-083)", async () => {
     const ApiClientErrorCtor = (await import("@/lib/api-client")).ApiClientError;
     vi.mocked(apiClient.getDocumentDetail).mockResolvedValue(
       detailResponse({ documentId: "doc-dir-1", decision: "confirm" }),
@@ -383,16 +383,14 @@ describe("SPEC document detail 所属知识域 section & one-time AI consent (v1
 
     await user.click(await screen.findByTestId("action-ai-discover"));
     const modal = await screen.findByTestId("ai-consent-modal");
-    // 主按钮：仅本次分析本文（one_time_consent，不改策略）
+    // 纯原子单次确认：仅「取消」+「仅本次分析本文」+ 轻链接，零改策略按钮
     expect(within(modal).getByTestId("btn-ai-consent-once").textContent).toContain(
       "仅本次分析本文",
     );
-    // 有父目录：次按钮为「允许「interviews/」目录参与 AI 分析」
-    expect(within(modal).getByTestId("btn-ai-consent-allow-scope").textContent).toContain(
-      "允许「interviews/」目录参与 AI 分析",
-    );
+    expect(within(modal).queryByTestId("btn-ai-consent-allow-scope")).toBeNull();
+    const link = within(modal).getByRole("link", { name: "去语义编译配置允许范围" });
+    expect(link.getAttribute("href")).toBe("#/settings/ai-discovery");
 
-    // 仅本次：重发带 one_time_consent: true，绝不改写策略
     await user.click(within(modal).getByTestId("btn-ai-consent-once"));
     await waitFor(() =>
       expect(apiClient.runAiDiscovery).toHaveBeenCalledWith({
@@ -402,75 +400,32 @@ describe("SPEC document detail 所属知识域 section & one-time AI consent (v1
       }),
     );
     expect(apiClient.updateAccessPolicy).not.toHaveBeenCalled();
-    // happy-dom 不派发真实 CSS 过渡事件：手动补 transitionend 让 Modal 完成离场
     flushModalMotion();
     await waitFor(() => expect(screen.queryByTestId("ai-consent-modal")).toBeNull());
   });
 
-  it("allowing the scope patches access-policy with the parent dir then auto-triggers discovery", async () => {
+  it("keeps AI discovery button clickable and shows unified 1B model-setup guidance toast on 422 unconfigured model (ADR-083)", async () => {
     const ApiClientErrorCtor = (await import("@/lib/api-client")).ApiClientError;
     vi.mocked(apiClient.getDocumentDetail).mockResolvedValue(
-      detailResponse({ documentId: "doc-dir-1", decision: "confirm" }),
+      detailResponse({ documentId: "doc-dir-1", decision: "allow" }),
     );
     vi.mocked(apiClient.runAiDiscovery).mockRejectedValueOnce(
-      new ApiClientErrorCtor(403, "AI_CONSENT_REQUIRED", "本文档尚未加入「语义编译 → 允许范围」。"),
+      new ApiClientErrorCtor(
+        422,
+        "VALIDATION_ERROR",
+        "尚未配置发现模型，请先在「设置 → 模型」完成配置后再运行语义编译。",
+      ),
     );
-    vi.mocked(apiClient.getAccessPolicy).mockResolvedValue({
-      access_policy: {
-        ai_processing: { allowed_dir_prefixes: ["notes"], allowed_doc_ids: [] },
-        mcp_exposure: { allowed_domain_ids: [] },
-      },
-      migrated_from_legacy: false,
-      ontology_version: 2,
-    });
     const user = userEvent.setup();
     render(<DetailHarness documentId="doc-dir-1" />);
 
-    await user.click(await screen.findByTestId("action-ai-discover"));
-    const modal = await screen.findByTestId("ai-consent-modal");
-    await user.click(within(modal).getByTestId("btn-ai-consent-allow-scope"));
-
-    // 增量追加目录前缀（保留既有 notes），成功后自动触发发现
-    await waitFor(() => expect(apiClient.updateAccessPolicy).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(apiClient.updateAccessPolicy).mock.calls[0]?.[0]).toEqual({
-      ai_processing: { allowed_dir_prefixes: ["notes", "interviews"] },
-    });
-    await waitFor(() =>
-      expect(apiClient.runAiDiscovery).toHaveBeenCalledWith({
-        scope: "document",
-        document_id: "doc-dir-1",
-      }),
-    );
-    flushModalMotion();
-    await waitFor(() => expect(screen.queryByTestId("ai-consent-modal")).toBeNull());
-  });
-
-  it("degrades the secondary action to 允许本文参与 AI 分析 for root-level documents", async () => {
-    const ApiClientErrorCtor = (await import("@/lib/api-client")).ApiClientError;
-    vi.mocked(apiClient.getDocumentDetail).mockResolvedValue(
-      detailResponse({
-        documentId: "doc-root-1",
-        relativePath: "kafka-root.md",
-        decision: "confirm",
-      }),
-    );
-    vi.mocked(apiClient.runAiDiscovery).mockRejectedValueOnce(
-      new ApiClientErrorCtor(403, "AI_CONSENT_REQUIRED", "本文档尚未加入「语义编译 → 允许范围」。"),
-    );
-    const user = userEvent.setup();
-    render(<DetailHarness documentId="doc-root-1" />);
-
-    await user.click(await screen.findByTestId("action-ai-discover"));
-    const modal = await screen.findByTestId("ai-consent-modal");
-    // 根目录文档（无父目录）：绝不放行全库根，次按钮降级为「允许本文参与 AI 分析」
-    const allowButton = within(modal).getByTestId("btn-ai-consent-allow-scope");
-    expect(allowButton.textContent).toBe("允许本文参与 AI 分析");
-
-    await user.click(allowButton);
-    await waitFor(() => expect(apiClient.updateAccessPolicy).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(apiClient.updateAccessPolicy).mock.calls[0]?.[0]).toEqual({
-      ai_processing: { allowed_doc_ids: ["doc-root-1"] },
-    });
+    const btn = await screen.findByTestId("action-ai-discover");
+    expect(btn.getAttribute("disabled")).toBeNull();
+    await user.click(btn);
+    const toast = await screen.findByTestId("toast-model-unconfigured");
+    expect(toast.textContent).toContain("尚未配置发现模型");
+    const gotoLink = within(toast).getByTestId("toast-goto-models");
+    expect(gotoLink.getAttribute("href")).toBe("#/settings/models");
   });
 
   it("never opens the consent modal for deny decisions or other error codes and keeps the hard-block error state", async () => {

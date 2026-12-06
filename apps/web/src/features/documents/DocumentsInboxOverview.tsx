@@ -1,7 +1,12 @@
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import { DocumentStatusBadge } from "@/components/shell/StatusBadge";
 import { DetailSectionLabel } from "@/features/concepts";
-import { toastDiscoveryResult } from "@/lib/ai-discovery";
+import {
+  isCachedSlotDisabled,
+  isModelNotConfiguredError,
+  notifyModelNotConfigured,
+  toastDiscoveryResult,
+} from "@/lib/ai-discovery";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { displayFileName } from "@/lib/file-name";
 import { queryKeys } from "@/lib/query-keys";
@@ -26,10 +31,6 @@ export interface DocumentsInboxOverviewProps {
 interface InboxTask {
   doc: DocumentListItem;
   kind: "drifted" | "unextracted";
-}
-
-function parentDirOf(relativePath: string): string | null {
-  return relativePath.split("/").slice(0, -1).join("/") || null;
 }
 
 /** 正文首两行非空非标题行（方案 B「最近阅读」卡摘要；无缓存时不伪造）。 */
@@ -102,42 +103,21 @@ export function DocumentsInboxOverview({
         setConsentDocId(docId);
         return;
       }
+      if (isModelNotConfiguredError(err)) {
+        notifyModelNotConfigured("discovery");
+        return;
+      }
       toast.error(err instanceof Error ? err.message : "AI 发现失败，请重试。");
     },
   });
 
-  /** 镜像 useDocumentDetailActions.allowScopeMutation：增量追加白名单后自动触发发现。 */
-  const allowScopeMutation = useMutation({
-    mutationFn: async (target: { id: string; dirPrefix: string | null }) => {
-      const current = await apiClient.getAccessPolicy();
-      if (target.dirPrefix) {
-        const existing = current.access_policy.ai_processing.allowed_dir_prefixes;
-        if (!existing.includes(target.dirPrefix)) {
-          await apiClient.updateAccessPolicy({
-            ai_processing: { allowed_dir_prefixes: [...existing, target.dirPrefix] },
-          });
-        }
-      } else {
-        const existing = current.access_policy.ai_processing.allowed_doc_ids;
-        if (!existing.includes(target.id)) {
-          await apiClient.updateAccessPolicy({
-            ai_processing: { allowed_doc_ids: [...existing, target.id] },
-          });
-        }
-      }
-    },
-    onSuccess: async (_data, target) => {
-      setConsentDocId(null);
-      await queryClient.invalidateQueries({ queryKey: queryKeys.accessPolicy });
-      await queryClient.invalidateQueries({ queryKey: ["documents-tree"] });
-      await queryClient.invalidateQueries({ queryKey: queryKeys.aiStatus });
-      discoverMutation.mutate({ id: target.id });
-    },
-    onError: (err) => {
-      setConsentDocId(null);
-      toast.error(err instanceof ApiClientError ? err.message : "更新允许范围失败，请重试。");
-    },
-  });
+  const triggerInboxDiscover = (task: { id: string; oneTimeConsent?: boolean }) => {
+    if (isCachedSlotDisabled(queryClient, "discovery")) {
+      notifyModelNotConfigured("discovery");
+      return;
+    }
+    discoverMutation.mutate(task);
+  };
 
   if (isLoading) {
     return (
@@ -283,7 +263,7 @@ export function DocumentsInboxOverview({
                           if (isDrifted) {
                             acknowledgeMutation.mutate(task.doc.id);
                           } else {
-                            discoverMutation.mutate({ id: task.doc.id });
+                            triggerInboxDiscover({ id: task.doc.id });
                           }
                         }}
                         data-testid={`inbox-action-${task.kind}-${task.doc.id}`}
@@ -316,21 +296,9 @@ export function DocumentsInboxOverview({
 
         <AiConsentModal
           open={consentDoc !== null}
-          dirPrefix={consentDoc ? parentDirOf(consentDoc.relative_path) : null}
           confirming={discoverMutation.isPending && discoverMutation.variables?.id === consentDocId}
-          allowingScope={
-            allowScopeMutation.isPending && allowScopeMutation.variables?.id === consentDocId
-          }
           onConsentOnce={() => {
-            if (consentDocId) discoverMutation.mutate({ id: consentDocId, oneTimeConsent: true });
-          }}
-          onAllowScope={() => {
-            if (consentDocId) {
-              allowScopeMutation.mutate({
-                id: consentDocId,
-                dirPrefix: consentDoc ? parentDirOf(consentDoc.relative_path) : null,
-              });
-            }
+            if (consentDocId) triggerInboxDiscover({ id: consentDocId, oneTimeConsent: true });
           }}
           onCancel={() => setConsentDocId(null)}
         />

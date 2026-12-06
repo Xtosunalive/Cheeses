@@ -27,6 +27,7 @@ vi.mock("@/lib/api-client", () => ({
   },
   apiClient: {
     getSecuritySettings: vi.fn(),
+    getAiStatus: vi.fn(),
     updatePiiSettings: vi.fn(),
     createPiiItem: vi.fn(),
     updatePiiItem: vi.fn(),
@@ -69,6 +70,19 @@ describe("SPEC settings → 隐私保护 panel (ADR-051 / ADR-056 / ADR-064)", (
     setupDomShims();
     vi.mocked(apiClient.getSecuritySettings).mockReset();
     vi.mocked(apiClient.getSecuritySettings).mockResolvedValue(SECURITY);
+    vi.mocked(apiClient.getAiStatus).mockReset();
+    vi.mocked(apiClient.getAiStatus).mockResolvedValue({
+      models: [],
+      last_run: null,
+      pending_delta_docs_count: 0,
+      discovery_egress: "cloud_api",
+      ai_preferences: {
+        enable_synonym_clustering: true,
+        enable_relation_candidates: true,
+        discovery_prompt_prefix: "",
+        wiki_prompt_prefix: "",
+      },
+    });
     vi.mocked(apiClient.updatePiiSettings).mockReset();
     vi.mocked(apiClient.updatePiiSettings).mockResolvedValue(SECURITY);
     vi.mocked(apiClient.createPiiItem).mockReset();
@@ -231,5 +245,28 @@ describe("SPEC settings → 隐私保护 panel (ADR-051 / ADR-056 / ADR-064)", (
     expect(await screen.findByText("确认删除该个人信息项？")).not.toBeNull();
     fireEvent.click((await screen.findAllByRole("button", { name: /^删\s*除$/ }))[0]!);
     await waitFor(() => expect(apiClient.deletePiiItem).toHaveBeenCalledWith({ id: "item-1" }));
+  });
+
+  it("hides cloud processing mode radio group structurally when discovery_egress is local_loopback (ADR-083)", async () => {
+    vi.mocked(apiClient.getAiStatus).mockResolvedValue({
+      models: [],
+      last_run: null,
+      pending_delta_docs_count: 0,
+      discovery_egress: "local_loopback",
+      ai_preferences: {
+        enable_synonym_clustering: true,
+        enable_relation_candidates: true,
+        discovery_prompt_prefix: "",
+        wiki_prompt_prefix: "",
+      },
+    });
+    render(
+      <Harness>
+        <PrivacyPanel />
+      </Harness>,
+    );
+    await screen.findByTestId("pii-master-switch");
+    expect(await screen.findByTestId("pii-loopback-hint")).not.toBeNull();
+    expect(screen.queryByTestId("pii-mode-radio-group")).toBeNull();
   });
 });

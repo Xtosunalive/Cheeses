@@ -169,6 +169,87 @@ describe("AiService.getStatus（M8 诚实态）", () => {
       applyEnv(env);
       expect(ai.getStatus().authorized_docs_count).toBe(1);
       expect(ai.getStatus().pending_delta_docs_count).toBe(1);
+      expect(ai.getStatus().discovery_egress).toBe("local_loopback");
+    } finally {
+      clearEnv(env);
+      store.close();
+    }
+  });
+
+  it("ADR-083 三态水位：skip_document 跳过后待扫描归 0 且记 pii_skipped_docs_count，改策略后自动回流待扫描", async () => {
+    const vault = createTempVault("cheeses-ai-tristate-");
+    const store = new SqliteFtsReadModelStore(vault.realDir);
+    const security = new LocalSecurityManager(vault.realDir);
+    const ai = new AiService(store, security);
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const env = makeSlotEnv({
+      CHEESES_AI_DISCOVERY_BASE_URL: "https://cloud.example.com/v1",
+      CHEESES_AI_DISCOVERY_MODEL: "cloud-model",
+    });
+    try {
+      fs.mkdirSync(path.join(vault.realDir, "notes"), { recursive: true });
+      fs.writeFileSync(
+        path.join(vault.realDir, "notes/pii.md"),
+        "# 隐私文档\n\n联系人手机号 13800138000。\n",
+        "utf8",
+      );
+      const { createApp } = await import("../../../src/app.js");
+      const { DiscoveryPipeline } = await import("../../../src/domains/ai/discovery-pipeline.js");
+      const { services } = createApp({
+        libraryRealDir: vault.realDir,
+        watcherEnabled: false,
+        store,
+      });
+      await services.system.initializeOnBoot();
+      await services.accessPolicy.updateAccessPolicy(
+        { ai_processing: { allowed_dir_prefixes: ["notes"] } },
+        { role: "local_owner", actorId: "local-owner" },
+      );
+      security.updatePiiSettings({ enabled_for_cloud: true, mode: "skip_document" });
+      applyEnv(env);
+
+      expect(ai.getStatus().pending_delta_docs_count).toBe(1);
+      expect(ai.getStatus().pii_skipped_docs_count).toBe(0);
+      expect(ai.getStatus().discovery_egress).toBe("cloud_api");
+
+      let llmCalls = 0;
+      const pipeline = new DiscoveryPipeline({
+        store,
+        piiGuard: ai.piiGuard,
+        security,
+        callLlm: async () => {
+          llmCalls += 1;
+          return {
+            content: JSON.stringify({ concepts: [], relations: [], clusters: [] }),
+            provider: "cloud.example.com",
+            request_model: "cloud-model",
+            response_model: "cloud-model",
+            input_tokens: 1,
+            output_tokens: 1,
+            finish_reason: "stop",
+            latency_ms: 1,
+          };
+        },
+      });
+      const firstRun = await pipeline.runDiscovery({ scope: "incremental_authorized" });
+      expect(firstRun.status).toBe("skipped_pii");
+      expect(firstRun.pii_skipped_count).toBe(1);
+      expect(llmCalls).toBe(0);
+
+      // 扫完后待扫描归 0，跳过篇目进入独立 pii_skipped_docs_count
+      expect(ai.getStatus().pending_delta_docs_count).toBe(0);
+      expect(ai.getStatus().pii_skipped_docs_count).toBe(1);
+
+      // 策略不变再次扫描：0 重复处理
+      const idleRun = await pipeline.runDiscovery({ scope: "incremental_authorized" });
+      expect(idleRun.processed_docs).toBe(0);
+      expect(idleRun.pii_skipped_count).toBe(0);
+
+      // 切换隐私策略（redact_and_restore）：自动回流待扫描并可正常处理
+      security.updatePiiSettings({ mode: "redact_and_restore" });
+      expect(ai.getStatus().pending_delta_docs_count).toBe(1);
+      expect(ai.getStatus().pii_skipped_docs_count).toBe(0);
     } finally {
       clearEnv(env);
       store.close();

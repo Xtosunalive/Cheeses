@@ -1,12 +1,10 @@
 import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import { DocumentDetailView } from "@/features/documents/DocumentDetailView";
-import { toastDiscoveryResult } from "@/lib/ai-discovery";
-import { ApiClientError, apiClient } from "@/lib/api-client";
+import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { rememberRecentDoc } from "@/lib/recent-docs";
-import { toast } from "@/lib/toast";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Button, Splitter, Tooltip, theme } from "antd";
 import { PanelLeftOpen } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -76,7 +74,6 @@ export function DocumentsView({
   onOpenZone,
 }: DocumentsViewProps) {
   const { token } = theme.useToken();
-  const queryClient = useQueryClient();
   const [selectedDirPath, setSelectedDirPath] = useState<string | null>(null);
   const [treeCollapsed, setTreeCollapsed] = useState(false);
 
@@ -125,25 +122,6 @@ export function DocumentsView({
       setSelectedDirPath(null);
     }
   };
-
-  // M9：目录级按需 AI 发现（契约 01：仅目录菜单人工触发，绝不随保存自动运行）。
-  const discoverDirMutation = useMutation({
-    mutationFn: (dirPath: string) =>
-      apiClient.runAiDiscovery({ scope: "directory", dir_path: dirPath }),
-    onSuccess: async (result) => {
-      toastDiscoveryResult(result);
-      await queryClient.invalidateQueries();
-    },
-    onError: (err) => {
-      // ADR-066：发现范围由「语义编译 → 允许范围」决定，拦截时把「去哪配置」直接说清楚
-      const base = err instanceof ApiClientError ? err.message : "AI 发现失败，请重试。";
-      const guided =
-        err instanceof ApiClientError && err.status === 403
-          ? `${base}。可到「设置 → 语义编译 → 允许范围」勾选该目录后再试。`
-          : base;
-      toast.error(guided);
-    },
-  });
 
   const excludedPaths = settingsQuery.data?.ignore_paths ?? [];
   const visibleItems = useMemo(() => {
@@ -231,7 +209,6 @@ export function DocumentsView({
                 onSelectDocument={onSelectDocument}
                 onSelectDir={handleSelectDir}
                 onDirExcluded={handleDirExcluded}
-                onDiscoverDir={(dirPath) => discoverDirMutation.mutate(dirPath)}
                 onCollapsePanel={() => setTreeCollapsed(true)}
               />
             </div>

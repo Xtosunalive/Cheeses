@@ -26,6 +26,11 @@ export function PrivacyPanel() {
     queryFn: apiClient.getSecuritySettings,
     staleTime: SECURITY_STALE_TIME_MS,
   });
+  const aiStatusQuery = useQuery({
+    queryKey: queryKeys.aiStatus,
+    queryFn: apiClient.getAiStatus,
+    staleTime: SECURITY_STALE_TIME_MS,
+  });
 
   const piiMutation = useMutation({
     mutationFn: (payload: Parameters<typeof apiClient.updatePiiSettings>[0]) =>
@@ -59,6 +64,8 @@ export function PrivacyPanel() {
   const security = securityQuery.data;
   if (!security) return null;
   const pii = security.pii;
+  // ADR-083：发现模型为本机回环时数据不出本机，结构性隐藏「云端发送处理方式」单选块
+  const isLocalLoopback = aiStatusQuery.data?.discovery_egress === "local_loopback";
 
   return (
     <div className="flex flex-col gap-4" data-testid="settings-privacy-panel">
@@ -75,27 +82,33 @@ export function PrivacyPanel() {
         }
         data-testid="pii-master-card"
       >
-        <div className="space-y-1.5">
-          <Typography.Text strong>云端发送处理方式</Typography.Text>
-          <div>
-            <Radio.Group
-              value={pii.mode}
-              disabled={!pii.enabled_for_cloud}
-              onChange={(event) => piiMutation.mutate({ mode: event.target.value })}
-              aria-label="云端发送处理方式"
-              data-testid="pii-mode-radio-group"
-            >
-              <Space direction="vertical" size={4}>
-                <Radio value="redact_and_restore" data-testid="pii-mode-radio-redact">
-                  自动隐藏后还原（云端发占位符，返回后在内存还原）
-                </Radio>
-                <Radio value="skip_document" data-testid="pii-mode-radio-skip">
-                  含隐私则跳过（不发送至云端）
-                </Radio>
-              </Space>
-            </Radio.Group>
+        {isLocalLoopback ? (
+          <Typography.Text type="secondary" data-testid="pii-loopback-hint">
+            本地扫描自动标记敏感信息
+          </Typography.Text>
+        ) : (
+          <div className="space-y-1.5">
+            <Typography.Text strong>云端发送处理方式</Typography.Text>
+            <div>
+              <Radio.Group
+                value={pii.mode}
+                disabled={!pii.enabled_for_cloud}
+                onChange={(event) => piiMutation.mutate({ mode: event.target.value })}
+                aria-label="云端发送处理方式"
+                data-testid="pii-mode-radio-group"
+              >
+                <Space direction="vertical" size={4}>
+                  <Radio value="redact_and_restore" data-testid="pii-mode-radio-redact">
+                    自动隐藏后还原（云端发占位符，返回后在内存还原）
+                  </Radio>
+                  <Radio value="skip_document" data-testid="pii-mode-radio-skip">
+                    含隐私则跳过（不发送至云端）
+                  </Radio>
+                </Space>
+              </Radio.Group>
+            </div>
           </div>
-        </div>
+        )}
       </Card>
 
       <PiiItemsCard pii={pii} />

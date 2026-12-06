@@ -1,8 +1,8 @@
-import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { DOMAIN_COLOR_HEX } from "@/lib/antd-theme";
-import { DOMAIN_COLORS, type DocumentTreeNode, type DomainColor } from "@cheeses/shared";
-import { Card, Collapse, Input, Select, Spin, Tag, Typography, theme } from "antd";
-import { ZoneDocTreePicker } from "./ZoneDocTreePicker";
+import { displayFileName } from "@/lib/file-name";
+import { DOMAIN_COLORS, type DocumentListItem, type DomainColor } from "@cheeses/shared";
+import { Button, Card, Collapse, Input, Select, Tag, Tooltip, Typography, theme } from "antd";
+import { X } from "lucide-react";
 
 export interface ZoneDraft {
   name: string;
@@ -21,10 +21,8 @@ export interface ZoneFormCardsProps {
   conceptOptions: Array<{ value: string; label: string; searchText: string }>;
   defaultFallbackConceptNames: readonly string[];
   conceptsLoading: boolean;
-  tree: readonly DocumentTreeNode[];
-  treeLoading: boolean;
-  treeError: unknown;
-  onRetryTree: () => void;
+  /** 用于反查已挂载文档的标题与路径（ADR-083：撤除全库目录勾选树，仅展示已挂载轻量列表）。 */
+  documentsById: ReadonlyMap<string, DocumentListItem>;
   onOpenDocument: (documentId: string) => void;
 }
 
@@ -36,10 +34,7 @@ export function ZoneFormCards({
   conceptOptions,
   defaultFallbackConceptNames,
   conceptsLoading,
-  tree,
-  treeLoading,
-  treeError,
-  onRetryTree,
+  documentsById,
   onOpenDocument,
 }: ZoneFormCardsProps) {
   const { token } = theme.useToken();
@@ -172,40 +167,80 @@ export function ZoneFormCards({
             )}
           </div>
 
-          <Collapse
-            size="small"
-            defaultActiveKey={[]}
-            items={[
-              {
-                key: "linked-tree",
-                label: "关联文档与目录（可选，非物理互斥）",
-                extra:
-                  draft.linkedDocIds.length + draft.linkedDirPrefixes.length > 0 ? (
-                    <Typography.Text type="secondary" className="micro">
-                      已选 {draft.linkedDirPrefixes.length} 个目录、{draft.linkedDocIds.length}{" "}
-                      篇文档
-                    </Typography.Text>
-                  ) : undefined,
-                children: treeLoading ? (
-                  <div className="flex justify-center py-6">
-                    <Spin size="small" />
+          {/* ADR-083：撤除全库目录勾选树（全系统唯一勾选树归云端语义编译允许范围），
+              知识域仅展示已挂载文档/目录轻量列表，单篇挂载从文档详情侧栏 `+` 发起 */}
+          <div className="space-y-1.5" data-testid="zone-linked-items">
+            <Typography.Text strong className="block">
+              已挂载文档与目录
+            </Typography.Text>
+            {draft.linkedDirPrefixes.length === 0 && draft.linkedDocIds.length === 0 ? (
+              <Typography.Text type="secondary" data-testid="zone-linked-items-empty">
+                在文档侧栏可挂载文档
+              </Typography.Text>
+            ) : (
+              <div className="flex flex-col gap-1">
+                {draft.linkedDirPrefixes.map((prefix) => (
+                  <div
+                    key={`dir:${prefix}`}
+                    className="flex min-h-7 items-center justify-between gap-2 rounded px-2 py-1"
+                    style={{ background: token.colorFillQuaternary }}
+                    data-testid={`zone-linked-dir-${prefix}`}
+                  >
+                    <Typography.Text className="min-w-0 truncate">{prefix}/</Typography.Text>
+                    <Tooltip title="移出" trigger={["hover", "focus"]}>
+                      <Button
+                        type="text"
+                        size="small"
+                        icon={<X />}
+                        aria-label={`移出目录 ${prefix}`}
+                        onClick={() =>
+                          onPatchDraft({
+                            linkedDirPrefixes: draft.linkedDirPrefixes.filter((p) => p !== prefix),
+                          })
+                        }
+                        data-testid={`btn-remove-zone-dir-${prefix}`}
+                      />
+                    </Tooltip>
                   </div>
-                ) : treeError ? (
-                  <QueryErrorState error={treeError} onRetry={onRetryTree} compact />
-                ) : (
-                  <ZoneDocTreePicker
-                    tree={tree}
-                    linkedDocIds={draft.linkedDocIds}
-                    linkedDirPrefixes={draft.linkedDirPrefixes}
-                    onChange={({ linkedDocIds, linkedDirPrefixes }) =>
-                      onPatchDraft({ linkedDocIds, linkedDirPrefixes })
-                    }
-                    onOpenDocument={onOpenDocument}
-                  />
-                ),
-              },
-            ]}
-          />
+                ))}
+                {draft.linkedDocIds.map((docId) => {
+                  const doc = documentsById.get(docId);
+                  const label = doc ? displayFileName(doc.title) : docId;
+                  return (
+                    <div
+                      key={`doc:${docId}`}
+                      className="flex min-h-7 items-center justify-between gap-2 rounded px-2 py-1"
+                      style={{ background: token.colorFillQuaternary }}
+                      data-testid={`zone-linked-doc-${docId}`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onOpenDocument(docId)}
+                        className="min-w-0 flex-1 cursor-pointer truncate border-0 bg-transparent p-0 text-left hover:underline"
+                        style={{ color: token.colorText }}
+                      >
+                        {label}
+                      </button>
+                      <Tooltip title="移出" trigger={["hover", "focus"]}>
+                        <Button
+                          type="text"
+                          size="small"
+                          icon={<X />}
+                          aria-label={`移出文档 ${label}`}
+                          onClick={() =>
+                            onPatchDraft({
+                              linkedDocIds: draft.linkedDocIds.filter((id) => id !== docId),
+                            })
+                          }
+                          data-testid={`btn-remove-zone-doc-${docId}`}
+                        />
+                      </Tooltip>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
       </Card>
     </>

@@ -185,6 +185,11 @@ export function ZoneDetailPage({
     [certifiedQuery.data],
   );
 
+  const documentsById = useMemo(
+    () => new Map((treeQuery.data?.items ?? []).map((item) => [item.id, item] as const)),
+    [treeQuery.data?.items],
+  );
+
   if (domainsQuery.isLoading) {
     return (
       <div className="flex justify-center py-12">
@@ -304,10 +309,7 @@ export function ZoneDetailPage({
         conceptOptions={conceptOptions}
         defaultFallbackConceptNames={defaultFallbackConceptNames}
         conceptsLoading={certifiedQuery.isLoading}
-        tree={treeQuery.data?.tree ?? []}
-        treeLoading={treeQuery.isLoading}
-        treeError={treeQuery.isError ? treeQuery.error : null}
-        onRetryTree={() => void treeQuery.refetch()}
+        documentsById={documentsById}
         onOpenDocument={onOpenDocument}
       />
     </div>

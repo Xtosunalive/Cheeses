@@ -1,3 +1,8 @@
+import {
+  isCachedSlotDisabled,
+  isModelNotConfiguredError,
+  notifyModelNotConfigured,
+} from "@/lib/ai-discovery";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
@@ -117,9 +122,21 @@ export function WikiDraftSection({
         setConsentRequired(true);
         return;
       }
+      if (isModelNotConfiguredError(err)) {
+        notifyModelNotConfigured("wiki");
+        return;
+      }
       toast.error(err instanceof ApiClientError ? err.message : "起草失败，请重试。");
     },
   });
+
+  const triggerDraft = (opts?: { oneTimeConsent?: boolean }) => {
+    if (isCachedSlotDisabled(queryClient, "wiki")) {
+      notifyModelNotConfigured("wiki");
+      return;
+    }
+    draftMutation.mutate(opts);
+  };
 
   const applyMutation = useMutation({
     mutationFn: async () => {
@@ -181,7 +198,7 @@ export function WikiDraftSection({
         open={consentRequired}
         conceptName={conceptName}
         confirming={draftMutation.isPending}
-        onConsentOnce={() => draftMutation.mutate({ oneTimeConsent: true })}
+        onConsentOnce={() => triggerDraft({ oneTimeConsent: true })}
         onCancel={() => setConsentRequired(false)}
       />
       <section className="space-y-2.5">
@@ -190,7 +207,7 @@ export function WikiDraftSection({
           {headerDraftButton ? (
             <Button
               size="small"
-              onClick={() => draftMutation.mutate()}
+              onClick={() => triggerDraft()}
               loading={draftMutation.isPending}
               data-testid="btn-draft-wiki"
             >
@@ -212,7 +229,7 @@ export function WikiDraftSection({
             <Button
               size="small"
               icon={<Sparkles aria-hidden="true" />}
-              onClick={() => draftMutation.mutate()}
+              onClick={() => triggerDraft()}
               loading={draftMutation.isPending}
               data-testid="btn-draft-wiki"
             >

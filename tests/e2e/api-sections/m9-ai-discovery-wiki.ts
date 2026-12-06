@@ -705,48 +705,44 @@ export async function runM9AiDiscoveryWikiSuite(runCase: CaseRunner): Promise<vo
     );
 
     await runCase(
-      "M9-API ⑤: 目录范围与增量水位 —— 目录 scope 精确过滤、未变更复跑 0 处理（增量水位）、改盘后复跑恰好 1 篇",
+      "M9-API ⑤: 增量水位与退役目录 scope 拒收 (ADR-083) —— scope=directory 422、未变更复跑 0 处理、改盘后复跑恰好 1 篇",
       async () => {
         mock.setResponseScript(() => ({
           status: 200,
           body: buildChatCompletion(buildGoodDiscoveryOutput()),
         }));
-        // 步骤 1：新文档入池后，目录 scope（force 跑齐）精确过滤——
-        // notes/tech 全部 3 篇处理；notes/authorized-pii.md 不在目录内不入范围。
+        // 步骤 1（ADR-083 零兼容层）：退役的 scope="directory" 与 dir_path 必须 422 拒收
+        await api.expectError("POST", API_PATHS.AI_DISCOVERY_RUN, 422, {
+          scope: "directory",
+          dir_path: "notes/tech",
+        });
+
+        // 步骤 2：新文档入池后，incremental_authorized force 跑齐全部授权文档（a/b/c/PII）
         writeTextFile(
           vault.dir,
           "notes/tech/jwt-c.md",
           buildJwtNote("JWT 架构笔记 C", "JWT 补充笔记", "上下文行：令牌轮换细节见 jwt-b。"),
         );
         await scanLibraryViaApi(server.baseUrl);
-        const dirRun = await runDiscovery(api, {
-          scope: "directory",
-          dir_path: "notes/tech",
+        const baselineRun = await runDiscovery(api, {
+          scope: "incremental_authorized",
           force: true,
         });
-        assert.equal(dirRun.processed_docs, 3, "目录范围必须精确覆盖 notes/tech 全部 3 篇");
+        assert.equal(
+          baselineRun.processed_docs,
+          4,
+          "全量 force 必须覆盖 a/b/c/PII 全部 4 篇授权文档",
+        );
         // 校准注：decisions.yaml 概念指纹绑定 (name, document_id, document_hash)——
         // 「已驳回旧概念」的驳回只对 jwt-a 生效；同名候选在 jwt-b/c 属新 (文档, 哈希)
         // 组合，按契约允许重新进入待确认（仅 1 条：jwt-c 处理时按 pending_key 去重）。
         assert.equal(
-          dirRun.pending_concepts_added,
+          baselineRun.pending_concepts_added,
           1,
           "仅「已驳回旧概念」在新文档组合下重入待确认",
         );
 
-        // 步骤 2：同目录空闲复跑必须 0 处理（水位跨运行合并：force 已写满 a/b/c）
-        const idleDir = await runDiscovery(api, { scope: "directory", dir_path: "notes/tech" });
-        assert.equal(idleDir.processed_docs, 0, "同目录未变更复跑必须 0 处理（增量水位）");
-
-        // 步骤 3：notes 全目录 force 跑齐 → 合并水位覆盖全部授权文档（a/b/c/PII）
-        const baselineRun = await runDiscovery(api, {
-          scope: "directory",
-          dir_path: "notes",
-          force: true,
-        });
-        assert.equal(baselineRun.processed_docs, 4, "全目录 force 必须覆盖 a/b/c/PII 全部 4 篇");
-
-        // 步骤 4：内容未变更的增量发现必须 0 处理（合并水位跨运行保留）
+        // 步骤 3：内容未变更的增量发现必须 0 处理（合并水位跨运行保留）
         const incrementalIdle = await runDiscovery(api, { scope: "incremental_authorized" });
         // 自诊断：极偶发出现 1 篇重处理时，补跑一次并附带两次完整结果定位漂移文档窗口
         let incrementalIdleSecond: DiscoveryRunResponse | null = null;

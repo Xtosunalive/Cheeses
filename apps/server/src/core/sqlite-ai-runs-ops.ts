@@ -98,11 +98,11 @@ function getAiRunOp(db: Database.Database, runId: string): AiRun | null {
   return row ? parseAiRunRow(row) : null;
 }
 
-/** 最近一次完成态 discovery 运行（增量判定的 `(document_id, content_hash)` 水位）。 */
+/** 最近一次有效水位 discovery 运行（含 completed 与 skipped_pii，支撑 ADR-083 三态水位判定）。 */
 export function getLatestCompletedRunOp(db: Database.Database, taskType: string): AiRun | null {
   const row = db
     .prepare(
-      "SELECT run_id, idempotency_key, task_type, status, scope_doc_ids_json, doc_hashes_json, pii_redacted_count, pii_skipped_count, filtered_hallucination_count, error_message, started_at, finished_at FROM ai_runs WHERE task_type = ? AND status = 'completed' ORDER BY started_at DESC, rowid DESC LIMIT 1",
+      "SELECT run_id, idempotency_key, task_type, status, scope_doc_ids_json, doc_hashes_json, pii_redacted_count, pii_skipped_count, filtered_hallucination_count, error_message, started_at, finished_at FROM ai_runs WHERE task_type = ? AND status IN ('completed', 'skipped_pii') ORDER BY started_at DESC, rowid DESC LIMIT 1",
     )
     .get(taskType) as Record<string, unknown> | undefined;
   return row ? parseAiRunRow(row) : null;

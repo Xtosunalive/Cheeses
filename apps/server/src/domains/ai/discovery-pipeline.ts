@@ -32,6 +32,11 @@ import {
 import { callChatCompletion } from "./llm-client.js";
 import { resolveEffectiveModelConfig } from "./model-config.js";
 import type { PiiGuard } from "./pii-guard.js";
+import {
+  classifyDocCompileState,
+  computePiiPolicyHash,
+  encodePiiSkippedWatermark,
+} from "./watermark.js";
 
 /**
  * 两阶段按需增量 LLM 发现管线（ADR-052 / ADR-058 / v1.3 ADR-073）：core/policy 策略门 →
@@ -112,13 +117,21 @@ export class DiscoveryPipeline {
       this.auditor.appendConsentAudit(consentedDocIds, egress);
     }
 
-    // 2. 增量水位（force 全量重跑；被 PII 跳过的文档不记水位，切换策略后可复跑）
+    // 2. 三态增量水位（ADR-083：force 全量重跑；隐私跳过记录 (content_hash, pii_policy_hash)
+    //    独立态，扫完待扫描归 0，仅原文或隐私策略改动后自动回流待扫描）
+    const piiPolicyHash = this.security ? computePiiPolicyHash(this.security.getPiiConfig()) : "";
     const baseline = input.force ? null : this.store.getLatestCompletedRun("discovery");
     const processedHashes = baseline?.doc_hashes ?? {};
     const candidates = documents.filter(
       (doc) =>
         doc.content_markdown !== undefined &&
-        processedHashes[doc.document.id] !== doc.document.content_hash,
+        (input.force === true ||
+          classifyDocCompileState(
+            doc.document.id,
+            doc.document.content_hash,
+            processedHashes,
+            piiPolicyHash,
+          ) === "pending"),
     );
 
     const runId = crypto.randomUUID();
@@ -164,10 +177,17 @@ export class DiscoveryPipeline {
       (def) => `- ${def.key}（${def.display_name}）`,
     );
     const plans: DocumentProcessPlan[] = [];
+    const skippedPlanHashes: Record<string, string> = {};
     for (const runtime of candidates) {
       const plan = planDocumentChunks(runtime, slot.base_url, this.piiGuard);
       if (plan.skipped) {
         totals.piiSkipped += 1;
+        if (piiPolicyHash.length > 0) {
+          skippedPlanHashes[runtime.document.id] = encodePiiSkippedWatermark(
+            runtime.document.content_hash,
+            piiPolicyHash,
+          );
+        }
         this.auditor.appendPiiAudit(
           "skipped",
           runtime.document.id,
@@ -267,6 +287,7 @@ export class DiscoveryPipeline {
     const processedIds = plans.map((plan) => plan.documentId);
     finishDiscoveryRun(this.store, runId, status, totals, processedIds, {
       ...processedHashes,
+      ...skippedPlanHashes,
       ...succeededPlanHashes,
     });
     this.currentRunId = null;

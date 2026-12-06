@@ -176,14 +176,14 @@ test.describe("cheeses v1.0 M10 浏览器级 E2E（剧本 13：设置 → MCP �
 
       await page.goto(`${stack.webBaseUrl}#/settings`, { waitUntil: "networkidle" });
 
-      // ① 设置侧栏顺序：知识域 / 隐私保护 / 模型 / 语义编译 / MCP / 运行日志（M10 挂出 MCP）
+      // ① 设置侧栏顺序（ADR-083 依赖时序）：模型 / 隐私保护 / 语义编译 / 知识域 / MCP / 运行日志
       const menu = page.getByTestId("settings-menu");
       await expect(menu).toBeVisible();
       await expect(menu.locator('[data-testid^="settings-menu-"]')).toHaveText([
-        "知识域",
-        "隐私保护",
         "模型",
+        "隐私保护",
         "语义编译",
+        "知识域",
         "MCP",
         "运行日志",
       ]);

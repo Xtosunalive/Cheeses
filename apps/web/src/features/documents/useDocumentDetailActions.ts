@@ -1,4 +1,9 @@
-import { toastDiscoveryResult } from "@/lib/ai-discovery";
+import {
+  isCachedSlotDisabled,
+  isModelNotConfiguredError,
+  notifyModelNotConfigured,
+  toastDiscoveryResult,
+} from "@/lib/ai-discovery";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import type { DocumentDetailResponse } from "@cheeses/shared";
@@ -58,46 +63,24 @@ export function useDocumentDetailActions(
         setConsentRequired(true);
         return;
       }
+      if (isModelNotConfiguredError(err)) {
+        setActionError(null);
+        notifyModelNotConfigured("discovery");
+        return;
+      }
       setActionError(err instanceof Error ? err.message : "AI 发现失败，请重试。");
     },
   });
 
-  /**
-   * 「允许「<dir>/」目录 / 允许本文」：先读当前策略增量追加 `ai_processing` 白名单
-   * （提供的子块整块替换，绝不覆盖 `mcp_exposure`），成功后自动触发发现。
-   */
-  const allowScopeMutation = useMutation({
-    mutationFn: async (dirPrefix: string | null) => {
-      const current = await apiClient.getAccessPolicy();
-      if (dirPrefix) {
-        const existing = current.access_policy.ai_processing.allowed_dir_prefixes;
-        if (!existing.includes(dirPrefix)) {
-          await apiClient.updateAccessPolicy({
-            ai_processing: { allowed_dir_prefixes: [...existing, dirPrefix] },
-          });
-        }
-      } else {
-        const existing = current.access_policy.ai_processing.allowed_doc_ids;
-        if (!existing.includes(documentId)) {
-          await apiClient.updateAccessPolicy({
-            ai_processing: { allowed_doc_ids: [...existing, documentId] },
-          });
-        }
-      }
-    },
-    onSuccess: async () => {
-      setConsentRequired(false);
-      await queryClient.invalidateQueries({ queryKey: queryKeys.accessPolicy });
-      await queryClient.invalidateQueries({ queryKey: ["documents-tree"] });
-      await queryClient.invalidateQueries({ queryKey: queryKeys.aiStatus });
-      // 白名单就位后自动触发发现（免确认直通）
-      discoverMutation.mutate();
-    },
-    onError: (err) => {
-      setConsentRequired(false);
-      setActionError(err instanceof ApiClientError ? err.message : "更新允许范围失败，请重试。");
-    },
-  });
+  /** 触发单篇发现（ADR-083 1B：按钮不置灰，若缓存已明确发现模型未配置则直出引导提示）。 */
+  const triggerDiscover = (opts?: { oneTimeConsent?: boolean }) => {
+    if (isCachedSlotDisabled(queryClient, "discovery")) {
+      setActionError(null);
+      notifyModelNotConfigured("discovery");
+      return;
+    }
+    discoverMutation.mutate(opts);
+  };
 
   const rejectMutation = useMutation({
     mutationFn: (pendingKey: string) => apiClient.rejectConcept({ pending_key: pendingKey }),
@@ -129,7 +112,7 @@ export function useDocumentDetailActions(
     setActionError,
     acknowledgeMutation,
     discoverMutation,
-    allowScopeMutation,
+    triggerDiscover,
     rejectMutation,
     domainLinkMutation,
     /** true 表示命中范围外单次确认待裁决（调用侧据此弹 `ai-consent-modal`）。 */

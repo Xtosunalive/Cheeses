@@ -475,11 +475,16 @@ describe("SPEC settings → MCP panel (v1.0 M10 / v1.3 ADR-073 / ADR-053 / ADR-0
     const mcpItem = await screen.findByTestId("settings-menu-mcp");
     expect(mcpItem.textContent).toBe("MCP");
 
-    // 侧栏最终顺序：知识域 / 隐私保护 / 模型 / 语义编译 / MCP / 运行日志
-    const menuKeys = ["zones", "privacy", "models", "ai-discovery", "mcp", "logs"];
-    const menuTestIds = menuKeys.map((key) => screen.getByTestId(`settings-menu-${key}`));
-    const labels = menuTestIds.map((node) => node.textContent);
-    expect(labels).toEqual(["知识域", "隐私保护", "模型", "语义编译", "MCP", "运行日志"]);
+    // ADR-083 上游 → 下游依赖序：模型 → 隐私保护 → 语义编译 → 知识域 → MCP → 运行日志
+    const menuItems = Array.from(document.querySelectorAll('[data-testid^="settings-menu-"]'));
+    expect(menuItems.map((node) => node.textContent)).toEqual([
+      "模型",
+      "隐私保护",
+      "语义编译",
+      "知识域",
+      "MCP",
+      "运行日志",
+    ]);
 
     await user.click(mcpItem);
     expect(await screen.findByTestId("settings-mcp-panel")).not.toBeNull();

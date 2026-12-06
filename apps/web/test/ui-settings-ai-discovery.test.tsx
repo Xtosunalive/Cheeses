@@ -194,38 +194,55 @@ describe("SPEC settings → 语义编译 panel (M9 / ADR-058 / ADR-064 / ADR-073
     flushModalMotion();
   });
 
-  it("renders the five ADR-064 cards in order with titles and no page-top hint when the discovery model is ready", async () => {
+  it("renders the five ADR-083 cards in dependency order (allowlist → prefs → prompts → status) when cloud discovery model is ready", async () => {
     mount(<AiDiscoveryPanel />);
 
     const panel = screen.getByTestId("settings-ai-discovery-panel");
-    // 等状态数据就绪后再核对结构（加载态同样是单卡面板）
     await within(panel).findByTestId("btn-run-incremental-discovery");
-    // 一卡一类（v1.3 ADR-073 五卡序）：编译状态 → 允许范围 → 策略开关 → 概念提炼指令 → 概念综述指令
+    // ADR-083 上游 → 下游依赖序：允许范围 → 策略开关 → 概念提炼指令 → 概念综述指令 → 编译状态
     expectSettingsPanelBlocks(panel, [
-      ["ai-status-card", "编译状态"],
       ["ai-scope-card", "允许范围"],
       ["ai-preferences-card", "策略开关"],
       ["ai-prompt-card-discovery", "概念提炼指令"],
       ["ai-prompt-card-wiki", "概念综述指令"],
+      ["ai-status-card", "编译状态"],
     ]);
-    // 发现模型就绪且非旧库迁移时页顶不出现任何警示/信息条
     expect(screen.queryByTestId("ai-discovery-slot-disabled-hint")).toBeNull();
     expect(screen.queryByTestId("ai-scope-migrated-hint")).toBeNull();
-    // 0 明文密钥：本页不出现任何模型密钥信息（密钥归「模型」页）
     expect(screen.queryByTestId("ai-models-card")).toBeNull();
 
-    // 编译状态卡保留「上次编译单行 + 立即扫描 + 待扫描水位」
     const statusCard = within(panel).getByTestId("ai-status-card");
     expect(within(statusCard).getByTestId("ai-status-last-run").textContent).toContain("尚未运行");
     expect(within(statusCard).getByTestId("btn-run-incremental-discovery").textContent).toBe(
       "立即扫描",
     );
     expect(within(statusCard).getByTestId("ai-status-pending-delta").textContent).toContain("3 篇");
-    // 策略开关卡保留两项开关
     expect(within(panel).getByTestId("ai-preferences-card").textContent).toContain(
       "同义词归并建议",
     );
     expect(within(panel).getByTestId("ai-preferences-card").textContent).toContain("候选关系抽取");
+  });
+
+  it("hides ai-scope-card structurally for local_loopback model and shows pii_skipped_docs_count when > 0 (ADR-083)", async () => {
+    vi.mocked(apiClient.getAiStatus).mockResolvedValue({
+      ...AI_STATUS_READY,
+      pending_delta_docs_count: 0,
+      pii_skipped_docs_count: 2,
+      discovery_egress: "local_loopback",
+    });
+    mount(<AiDiscoveryPanel />);
+
+    const panel = screen.getByTestId("settings-ai-discovery-panel");
+    await within(panel).findByTestId("btn-run-incremental-discovery");
+    expect(within(panel).queryByTestId("ai-scope-card")).toBeNull();
+    expectSettingsPanelBlocks(panel, [
+      ["ai-preferences-card", "策略开关"],
+      ["ai-prompt-card-discovery", "概念提炼指令"],
+      ["ai-prompt-card-wiki", "概念综述指令"],
+      ["ai-status-card", "编译状态"],
+    ]);
+    expect(within(panel).getByTestId("ai-status-pending-delta").textContent).toContain("0 篇");
+    expect(within(panel).getByTestId("ai-status-pii-skipped").textContent).toContain("2 篇");
   });
 
   it("btn-run-incremental-discovery calls runAiDiscovery with incremental scope and toasts the result counts", async () => {
@@ -246,32 +263,24 @@ describe("SPEC settings → 语义编译 panel (M9 / ADR-058 / ADR-064 / ADR-073
     expect(toast.textContent).toContain("候选关系 2 条");
   });
 
-  it("shows the page-top warning above all cards and disables scanning when the discovery model is not configured", async () => {
+  it("hides all downstream cards and shows only the model-setup guidance when the discovery model is not configured (ADR-083)", async () => {
     vi.mocked(apiClient.getAiStatus).mockResolvedValue(AI_STATUS_SLOT_DISABLED);
     const onNavigatePanel = vi.fn();
     const user = userEvent.setup();
     mount(<AiDiscoveryPanel onNavigatePanel={onNavigatePanel} />);
 
-    const button = await screen.findByTestId("btn-run-incremental-discovery");
-    expect(button.getAttribute("disabled")).not.toBeNull();
-
-    // 页顶警示条不占卡：排在首张卡之前，五张卡的卡序与卡名不受影响（v1.3 契约 07 §三.6）
+    const hint = await screen.findByTestId("ai-discovery-slot-disabled-hint");
+    expect(hint.textContent).toContain("发现模型未配置");
     const panel = screen.getByTestId("settings-ai-discovery-panel");
-    expectSettingsPanelBlocks(panel, [
-      ["ai-discovery-slot-disabled-hint", "发现模型未配置"],
-      ["ai-status-card", "编译状态"],
-      ["ai-scope-card", "允许范围"],
-      ["ai-preferences-card", "策略开关"],
-      ["ai-prompt-card-discovery", "概念提炼指令"],
-      ["ai-prompt-card-wiki", "概念综述指令"],
-    ]);
-    // 提示只在页顶说一次：编译状态卡内不再重复
-    expect(within(panel).getByTestId("ai-status-card").textContent).not.toContain("发现模型未配置");
+    // 对齐 auto-ontology SemanticCompilationForm：上游未配模型时隐藏下游全部卡片
+    expect(within(panel).queryByTestId("ai-scope-card")).toBeNull();
+    expect(within(panel).queryByTestId("ai-status-card")).toBeNull();
+    expect(within(panel).queryByTestId("ai-preferences-card")).toBeNull();
+    expect(within(panel).queryByTestId("ai-prompt-card-discovery")).toBeNull();
+    expect(within(panel).queryByTestId("ai-prompt-card-wiki")).toBeNull();
 
     await user.click(within(panel).getByTestId("link-goto-models"));
     expect(onNavigatePanel).toHaveBeenCalledWith("models");
-
-    await user.click(button);
     expect(apiClient.runAiDiscovery).not.toHaveBeenCalled();
   });
 

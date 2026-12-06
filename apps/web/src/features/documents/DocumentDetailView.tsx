@@ -57,7 +57,7 @@ export function DocumentDetailView({
     setActionError,
     acknowledgeMutation,
     discoverMutation,
-    allowScopeMutation,
+    triggerDiscover,
     rejectMutation,
     domainLinkMutation,
     consentRequired,
@@ -200,7 +200,6 @@ export function DocumentDetailView({
     ai_policy_decision,
   } = detailQuery.data;
   // 根目录文档（无父目录）确认弹窗次按钮降级为「允许本文参与 AI 分析」
-  const parentDir = doc.relative_path.split("/").slice(0, -1).join("/") || null;
 
   const handleToggleDocumentDomain = (domain: Domain, nextLinked: boolean) => {
     const nextIds = nextLinked
@@ -253,7 +252,7 @@ export function DocumentDetailView({
                 }
               }}
               onOpenInGraph={onOpenInGraph}
-              onRunDiscovery={() => discoverMutation.mutate()}
+              onRunDiscovery={() => triggerDiscover()}
               isDiscovering={discoverMutation.isPending}
             />
           </SidePanel>
@@ -337,11 +336,8 @@ export function DocumentDetailView({
 
       <AiConsentModal
         open={consentRequired}
-        dirPrefix={parentDir}
         confirming={discoverMutation.isPending}
-        allowingScope={allowScopeMutation.isPending}
-        onConsentOnce={() => discoverMutation.mutate({ oneTimeConsent: true })}
-        onAllowScope={() => allowScopeMutation.mutate(parentDir)}
+        onConsentOnce={() => triggerDiscover({ oneTimeConsent: true })}
         onCancel={dismissConsentRequired}
       />
 

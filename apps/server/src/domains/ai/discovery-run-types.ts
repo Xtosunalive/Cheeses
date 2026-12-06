@@ -2,7 +2,6 @@ import { CheesesError, type DiscoveryRunRequest } from "@cheeses/shared";
 import { isBlacklistedRelPath } from "../../core/ignore-paths.js";
 import { type PolicyEgress, evaluatePolicy } from "../../core/policy.js";
 import type { ReadModelStore, RuntimeDocument } from "../../core/read-model.js";
-import { matchesDomainDirPrefix } from "../ontology/index.js";
 import type { PiiGuard } from "./pii-guard.js";
 import { chunkMarkdownByHeadings, fenceUntrustedDocument } from "./prompt-fence.js";
 
@@ -142,18 +141,7 @@ export function resolveAuthorizedScopeDocuments(
     }
     documents = [doc];
   } else {
-    const activeDocs = store.listDocuments().filter(isActive);
-    if (input.scope === "directory") {
-      const prefix = (input.dir_path ?? "").trim();
-      if (prefix.length === 0) {
-        throw new CheesesError(422, "VALIDATION_ERROR", "目录发现必须指定 dir_path。");
-      }
-      documents = activeDocs.filter((doc) =>
-        matchesDomainDirPrefix(doc.document.relative_path, prefix),
-      );
-    } else {
-      documents = activeDocs;
-    }
+    documents = store.listDocuments().filter(isActive);
   }
 
   const { access_policy: accessPolicy } = store.getAccessPolicyState();

@@ -145,7 +145,7 @@ export function parseHashRoute(rawHash: string): AppRoute {
       }
       return { view: "settings", panel: "zones" };
     }
-    const panel = rest && SETTINGS_PANEL_SET.has(rest) ? (rest as SettingsPanel) : "zones";
+    const panel = rest && SETTINGS_PANEL_SET.has(rest) ? (rest as SettingsPanel) : "models";
     return { view: "settings", panel };
   }
 
@@ -342,7 +342,7 @@ export function buildRouteBreadcrumbs(input: {
     case "settings":
       if (route.panel === "zones" && route.zoneId) {
         return [
-          { label: "设置", onClick: () => navigate({ view: "settings", panel: "zones" }) },
+          { label: "设置", onClick: () => navigate({ view: "settings", panel: "models" }) },
           {
             label: settingsPanelLabel,
             onClick: () => navigate({ view: "settings", panel: "zones" }),

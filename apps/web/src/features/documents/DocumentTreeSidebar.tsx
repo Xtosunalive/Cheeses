@@ -94,8 +94,6 @@ export interface DocumentTreeSidebarProps {
   onSelectDocument: (documentId: string) => void;
   onSelectDir: (dirPath: string | null) => void;
   onDirExcluded?: (excludedPrefix: string) => void;
-  /** 目录菜单「对此目录运行 AI 发现」（M9）：实现归 DocumentsView（toast + 失效缓存）。 */
-  onDiscoverDir?: (dirPath: string) => void;
   onCollapsePanel?: () => void;
 }
 
@@ -114,7 +112,6 @@ export function DocumentTreeSidebar({
   onSelectDocument,
   onSelectDir,
   onDirExcluded,
-  onDiscoverDir,
   onCollapsePanel,
 }: DocumentTreeSidebarProps) {
   const { token } = theme.useToken();
@@ -290,7 +287,6 @@ export function DocumentTreeSidebar({
               onSelectDir={handleSelectDir}
               onSelectDocument={onSelectDocument}
               onExcludeDir={triggerExclude}
-              onDiscoverDir={onDiscoverDir}
               onDirDragStart={handleDirDragStart}
               onDirDragEnd={handleDirDragReset}
             />

@@ -163,7 +163,7 @@ function AppWorkspace({
       } else if (section === "documents") {
         navigate({ view: "documents" });
       } else if (section === "settings") {
-        navigate({ view: "settings", panel: "zones" });
+        navigate({ view: "settings", panel: "models" });
       } else {
         navigate({ view: "graph" });
       }

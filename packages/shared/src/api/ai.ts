@@ -30,7 +30,11 @@ export const AiStatusResponseSchema = z.strictObject({
   ai_models_config: AiModelsConfigViewSchema.optional(),
   last_run: AiLastRunSummarySchema.nullable(),
   pending_delta_docs_count: z.number().int().min(0),
+  /** ADR-083：三态水位中因 PII 策略 `skip_document` 跳过且当前策略未变的文档数（不占待扫描计数）。 */
+  pii_skipped_docs_count: z.number().int().min(0).optional(),
   authorized_docs_count: z.number().int().min(0).optional(),
+  /** ADR-083：当前发现模型槽位的实际出网通道分类（唯一由服务端 core/policy 产出，前端零重复判定）。 */
+  discovery_egress: z.enum(["local_loopback", "cloud_api"]).optional(),
   ai_preferences: AiPreferencesSchema,
   /** 只读内置系统规则（供设置页折叠查看，单源真身来自服务端 prompt-fence）。 */
   builtin_prompts: z
@@ -44,16 +48,14 @@ export type AiStatusResponse = z.infer<typeof AiStatusResponseSchema>;
 
 // --- POST /api/ai/discovery/run（M9 契约 07 §2.2：按需两阶段发现，仅写 .cheeses/index.sqlite） ---
 
-export const DiscoveryRunScopeSchema = z.enum(["document", "directory", "incremental_authorized"]);
+export const DiscoveryRunScopeSchema = z.enum(["document", "incremental_authorized"]);
 export type DiscoveryRunScope = z.infer<typeof DiscoveryRunScopeSchema>;
 
 export const DiscoveryRunRequestSchema = z.strictObject({
   scope: DiscoveryRunScopeSchema,
   /** `scope="document"` 时必填；其余范围忽略。 */
   document_id: z.string().min(1).optional(),
-  /** `scope="directory"` 时必填（文档相对目录前缀）。 */
-  dir_path: z.string().min(1).optional(),
-  /** true 时忽略 `(document_id, content_hash)` 增量水位，强制全量重跑。 */
+  /** true 时忽略 `(document_id, content_hash, pii_policy_hash)` 增量水位，强制全量重跑。 */
   force: z.boolean().optional(),
   /**
    * v1.3（ADR-073）：云端模型命中 `ai_processing` 范围外时的就地单次确认——仅放行当次

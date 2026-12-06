@@ -106,14 +106,16 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
 
   const discoverySlot = aiStatus.models.find((slot) => slot.task === "discovery");
   const discoverySlotReady = discoverySlot?.enabled === true;
+  const isLocalLoopback = aiStatus.discovery_egress === "local_loopback";
   const lastRun = aiStatus.last_run;
   const authorizedCount = aiStatus.authorized_docs_count;
   const pendingDelta = aiStatus.pending_delta_docs_count;
+  const piiSkippedCount = aiStatus.pii_skipped_docs_count ?? 0;
 
-  return (
-    <div className="flex flex-col gap-4" data-testid="settings-ai-discovery-panel">
-      {/* 页顶警示条：发现模型未配置时唯一提示位，不占卡、不在状态卡内重复 */}
-      {!discoverySlotReady ? (
+  // ADR-083（对齐 auto-ontology SemanticCompilationForm）：上游发现模型未配置时隐藏下游全部卡片
+  if (!discoverySlotReady) {
+    return (
+      <div className="flex flex-col gap-4" data-testid="settings-ai-discovery-panel">
         <Alert
           type="warning"
           showIcon
@@ -132,10 +134,14 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
           }
           data-testid="ai-discovery-slot-disabled-hint"
         />
-      ) : null}
+      </div>
+    );
+  }
 
-      {/* 页顶信息条（可关闭，不占卡）：旧库授权配置保守迁移后引导核对并保存一次（AC-R13-02） */}
-      {policyQuery.data?.migrated_from_legacy ? (
+  return (
+    <div className="flex flex-col gap-4" data-testid="settings-ai-discovery-panel">
+      {/* 页顶信息条（可关闭，不占卡）：云端旧库授权配置保守迁移后引导核对并保存一次（AC-R13-02） */}
+      {!isLocalLoopback && policyQuery.data?.migrated_from_legacy ? (
         <Alert
           type="info"
           showIcon
@@ -145,56 +151,8 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
         />
       ) : null}
 
-      <Card size="small" title="编译状态" data-testid="ai-status-card">
-        <div className="space-y-3">
-          {/* ADR-066 行式布局对齐 auto-ontology：内容行一律「带边框圆角条 + 左标签说明竖排 + 右动作」 */}
-          <div
-            className="flex flex-wrap items-center justify-between gap-3 rounded-[6px] px-3 py-2.5"
-            style={{ border: `1px solid ${token.colorBorderSecondary}` }}
-          >
-            <div className="space-y-0.5">
-              <Typography.Text strong className="block">
-                上次编译
-              </Typography.Text>
-              <Typography.Text type="secondary" className="block" data-testid="ai-status-last-run">
-                {lastRun
-                  ? `${formatTime(lastRun.started_at)} · ${lastRunStatusText(lastRun.status)}`
-                  : "尚未运行"}
-              </Typography.Text>
-            </div>
-            <Button
-              type={pendingDelta > 0 ? "primary" : "default"}
-              size="small"
-              onClick={() => discoveryMutation.mutate()}
-              loading={discoveryMutation.isPending}
-              disabled={!discoverySlotReady}
-              data-testid="btn-run-incremental-discovery"
-            >
-              立即扫描
-            </Button>
-          </div>
-
-          <div
-            className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] px-3 py-2.5"
-            style={{ border: `1px solid ${token.colorBorderSecondary}` }}
-          >
-            <div className="space-y-0.5 pr-3">
-              <span data-testid="ai-status-pending-delta" className="font-medium tabular-nums">
-                待扫描：{pendingDelta} 篇
-              </span>
-              <Typography.Text type="secondary" className="block">
-                {authorizedCount === 0
-                  ? "尚无允许云端加工的笔记，可在下方「允许范围」卡勾选目录或文档"
-                  : pendingDelta === 0
-                    ? `已授权 ${authorizedCount ?? 0} 篇均为最新`
-                    : "仅扫描新增或改动的笔记，结果进入待确认"}
-              </Typography.Text>
-            </div>
-          </div>
-        </div>
-      </Card>
-
-      <AiScopeCard />
+      {/* 上游 → 下游依赖序（ADR-083）：本机回环模型免云端白名单，结构性隐藏允许范围树 */}
+      {!isLocalLoopback ? <AiScopeCard /> : null}
 
       <Card size="small" title="策略开关" data-testid="ai-preferences-card">
         <div className="flex flex-col gap-3">
@@ -249,6 +207,64 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
         preferences={aiStatus.ai_preferences}
         builtinPrompt={aiStatus.builtin_prompts?.wiki}
       />
+
+      <Card size="small" title="编译状态" data-testid="ai-status-card">
+        <div className="space-y-3">
+          <div
+            className="flex flex-wrap items-center justify-between gap-3 rounded-[6px] px-3 py-2.5"
+            style={{ border: `1px solid ${token.colorBorderSecondary}` }}
+          >
+            <div className="space-y-0.5">
+              <Typography.Text strong className="block">
+                上次编译
+              </Typography.Text>
+              <Typography.Text type="secondary" className="block" data-testid="ai-status-last-run">
+                {lastRun
+                  ? `${formatTime(lastRun.started_at)} · ${lastRunStatusText(lastRun.status)}`
+                  : "尚未运行"}
+              </Typography.Text>
+            </div>
+            <Button
+              type={pendingDelta > 0 ? "primary" : "default"}
+              size="small"
+              onClick={() => discoveryMutation.mutate()}
+              loading={discoveryMutation.isPending}
+              data-testid="btn-run-incremental-discovery"
+            >
+              立即扫描
+            </Button>
+          </div>
+
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] px-3 py-2.5"
+            style={{ border: `1px solid ${token.colorBorderSecondary}` }}
+          >
+            <div className="space-y-0.5 pr-3">
+              <span data-testid="ai-status-pending-delta" className="font-medium tabular-nums">
+                待扫描：{pendingDelta} 篇
+              </span>
+              <Typography.Text type="secondary" className="block">
+                {authorizedCount === 0
+                  ? isLocalLoopback
+                    ? "暂无可扫描的非黑名单笔记"
+                    : "尚无允许云端加工的笔记，可在上方「允许范围」卡勾选目录或文档"
+                  : pendingDelta === 0
+                    ? `覆盖 ${authorizedCount ?? 0} 篇均为最新`
+                    : "仅扫描新增或改动的笔记，结果进入待确认"}
+              </Typography.Text>
+              {piiSkippedCount > 0 ? (
+                <Typography.Text
+                  type="secondary"
+                  className="block tabular-nums"
+                  data-testid="ai-status-pii-skipped"
+                >
+                  隐私跳过：{piiSkippedCount} 篇
+                </Typography.Text>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      </Card>
     </div>
   );
 }

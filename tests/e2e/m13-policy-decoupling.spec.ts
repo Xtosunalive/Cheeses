@@ -301,7 +301,30 @@ test.describe("cheeses v1.3 M13 浏览器级 E2E（剧本 15：治理分层与�
       await expect(page.getByRole("switch", { name: "允许 AI / MCP 访问" })).toHaveCount(0);
       await expect(page.getByTestId("settings-zones-panel").locator(".ant-switch")).toHaveCount(0);
 
-      // ②-2 语义编译：迁移提示条在列；「允许范围」卡勾「面试/」目录并保存
+      // ②-2 语义编译（ADR-083 依赖时序）：未配置发现模型前只显示前置提示条、隐藏下游卡片；
+      // 配置云端发现模型后渲染迁移提示条与「允许范围」卡，勾选「面试/」目录并保存
+      await openSettingsPanel(page, "settings-menu-ai-discovery", "settings-ai-discovery-panel");
+      await expect(page.getByTestId("ai-discovery-slot-disabled-hint")).toBeVisible();
+      await expect(page.getByTestId("ai-scope-card")).toHaveCount(0);
+
+      await fetchStackJson(
+        stack,
+        API_PATHS.SETTINGS_AI_MODELS,
+        (raw: unknown) => raw as { models: Array<{ task: string; enabled: boolean }> },
+        {
+          method: "PATCH",
+          body: {
+            overrides: {
+              discovery: {
+                base_url: "https://cloud-mock.invalid/v1",
+                model: MOCK_LLM_MODEL,
+                api_key: MOCK_API_KEY,
+              },
+            },
+          },
+        },
+      );
+      await page.reload({ waitUntil: "networkidle" });
       await openSettingsPanel(page, "settings-menu-ai-discovery", "settings-ai-discovery-panel");
       await expect(page.getByTestId("ai-scope-migrated-hint")).toBeVisible();
       await expect(page.getByTestId("ai-scope-card")).toBeVisible();
@@ -762,11 +785,14 @@ test.describe("cheeses v1.3 M13 浏览器级 E2E（剧本 15：治理分层与�
       await page.getByTestId("action-ai-discover").click();
       expect((await consentRejected).status()).toBe(403);
       // AntD Modal 的 data-testid 落在零尺寸 .ant-modal-root 上：可见性改用 dialog 角色定位
+      // ADR-083：纯原子单次确认窗，无跨职责「允许目录」按钮，仅提供设置深链
       const consentDialog = page.getByRole("dialog", { name: "允许本次发往云端分析？" });
       await expect(consentDialog).toBeVisible();
       await expect(page.getByTestId("btn-ai-consent-once")).toBeVisible();
-      await expect(page.getByTestId("btn-ai-consent-allow-scope")).toContainText(
-        "允许「notes/」目录",
+      await expect(page.getByTestId("btn-ai-consent-allow-scope")).toHaveCount(0);
+      await expect(page.getByTestId("link-ai-consent-goto-scope")).toHaveAttribute(
+        "href",
+        "#/settings/ai-discovery",
       );
       expect(mock.requests.length, "确认前严禁任何出网").toBe(0);
       const consentRun = page.waitForResponse(

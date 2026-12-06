@@ -25,6 +25,7 @@ import {
 } from "./model-config.js";
 import { PiiGuard } from "./pii-guard.js";
 import { DISCOVERY_SYSTEM_PROMPT, WIKI_SYSTEM_PROMPT } from "./prompt-fence.js";
+import { classifyDocCompileState, computePiiPolicyHash } from "./watermark.js";
 
 /**
  * AI 引擎域门面（M8：模型槽位状态 + 连通实测；ADR-051 / 契约 07 §2.2）：
@@ -74,6 +75,7 @@ export class AiService {
       access_policy,
       ignore_path_prefixes: ignorePaths.map((entry) => entry.path_prefix),
     };
+    const piiPolicyHash = computePiiPolicyHash(this.security.getPiiConfig());
     const latestCompleted = this.store.getLatestCompletedRun("discovery");
     const processedHashes = latestCompleted?.doc_hashes ?? {};
     const authorizedDocs = this.store.listDocuments().filter(
@@ -92,9 +94,21 @@ export class AiService {
           policyFacts,
         ).decision === "allow",
     );
-    const pendingDeltaDocsCount = authorizedDocs.filter(
-      (runtimeDoc) => processedHashes[runtimeDoc.document.id] !== runtimeDoc.document.content_hash,
-    ).length;
+    let pendingDeltaDocsCount = 0;
+    let piiSkippedDocsCount = 0;
+    for (const runtimeDoc of authorizedDocs) {
+      const state = classifyDocCompileState(
+        runtimeDoc.document.id,
+        runtimeDoc.document.content_hash,
+        processedHashes,
+        piiPolicyHash,
+      );
+      if (state === "pending") {
+        pendingDeltaDocsCount += 1;
+      } else if (state === "pii_skipped") {
+        piiSkippedDocsCount += 1;
+      }
+    }
 
     const aiPreferences: AiPreferences =
       this.store.getOntology().ai_preferences ?? DEFAULT_AI_PREFERENCES;
@@ -103,7 +117,9 @@ export class AiService {
       ai_models_config,
       last_run,
       pending_delta_docs_count: pendingDeltaDocsCount,
+      pii_skipped_docs_count: piiSkippedDocsCount,
       authorized_docs_count: authorizedDocs.length,
+      discovery_egress: discoveryEgress,
       ai_preferences: aiPreferences,
       builtin_prompts: {
         discovery: DISCOVERY_SYSTEM_PROMPT,

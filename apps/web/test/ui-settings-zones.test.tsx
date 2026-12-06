@@ -198,34 +198,39 @@ describe("SPEC settings → 知识域 panel & detail page (ADR-049 / ADR-056 / A
     await waitFor(() => expect(onOpenZone).toHaveBeenCalledWith("new-zone-1"));
   });
 
-  it("edits zone detail page with compact DataTree checkbox picker and collects single file under multi-file dir", async () => {
+  it("edits zone detail page with lightweight linked items list (no full checkbox tree, ADR-083)", async () => {
     const user = userEvent.setup();
-    vi.mocked(apiClient.getDocumentsTree).mockResolvedValue({
-      tree: [
+    const onOpenDocument = vi.fn();
+    vi.mocked(apiClient.listDomains).mockResolvedValue(
+      domainsResponse([
+        DEFAULT_DOMAIN,
         {
-          kind: "dir",
-          name: "notes",
-          path: "notes",
-          children: [
-            {
-              kind: "file",
-              name: "a.md",
-              path: "notes/a.md",
-              document_id: "doc-1",
-              status: "synced",
-            },
-            {
-              kind: "file",
-              name: "b.md",
-              path: "notes/b.md",
-              document_id: "doc-2",
-              status: "synced",
-            },
-          ],
+          ...CUSTOM_DOMAIN,
+          linked_doc_ids: ["doc-1"],
+          linked_dir_prefixes: ["notes"],
+        },
+      ]),
+    );
+    vi.mocked(apiClient.getDocumentsTree).mockResolvedValue({
+      tree: [],
+      items: [
+        {
+          id: "doc-1",
+          relative_path: "notes/a.md",
+          title: "a.md",
+          content_hash: "sha256:aaa",
+          acknowledged_hash: "sha256:aaa",
+          status: "synced",
+          source_root: "default",
+          mount_status: "mounted",
+          excluded_by_blacklist: false,
+          ingested_at: "2026-04-12T00:00:00Z",
+          acknowledged_at: "2026-04-12T00:00:00Z",
+          concepts_count: 0,
+          pending_count: 0,
         },
       ],
-      items: [],
-      total: 2,
+      total: 1,
       drifted_count: 0,
     });
 
@@ -233,7 +238,11 @@ describe("SPEC settings → 知识域 panel & detail page (ADR-049 / ADR-056 / A
       <QueryClientProvider client={createInteractiveQueryClient()}>
         <AntApp>
           <ToastApiBinding />
-          <ZoneDetailPage zoneId={CUSTOM_DOMAIN.id} onBack={vi.fn()} onOpenDocument={vi.fn()} />
+          <ZoneDetailPage
+            zoneId={CUSTOM_DOMAIN.id}
+            onBack={vi.fn()}
+            onOpenDocument={onOpenDocument}
+          />
         </AntApp>
       </QueryClientProvider>,
     );
@@ -245,11 +254,19 @@ describe("SPEC settings → 知识域 panel & detail page (ADR-049 / ADR-056 / A
     // AC-R13-01 防回潮：详情页头零授权开关
     expect(screen.queryByRole("switch")).toBeNull();
     expect(screen.queryByText("允许 AI / MCP 访问")).toBeNull();
+    // ADR-083：知识域页撤除全库目录勾选树，改为已挂载文档/目录轻量列表
+    expect(screen.queryByTestId("linked-doc-tree")).toBeNull();
+    expect(screen.getByTestId("zone-linked-items")).not.toBeNull();
+    expect(screen.getByTestId("zone-linked-dir-notes")).not.toBeNull();
+    expect(screen.getByTestId("zone-linked-doc-doc-1")).not.toBeNull();
 
-    await user.click(screen.getByText("关联文档与目录（可选，非物理互斥）"));
-    await screen.findByTestId("linked-doc-tree");
-    await user.click(screen.getByTestId("zone-dir-toggle-notes"));
-    await user.click(screen.getByTestId("zone-file-check-notes/a.md"));
+    // 点击已挂载文档名打开文档
+    await user.click(screen.getByRole("button", { name: "a" }));
+    expect(onOpenDocument).toHaveBeenCalledWith("doc-1");
+
+    // 移出已挂载目录并保存
+    await user.click(screen.getByTestId("btn-remove-zone-dir-notes"));
+    expect(screen.queryByTestId("zone-linked-dir-notes")).toBeNull();
 
     await user.click(screen.getByTestId("btn-save-zone"));
     await waitFor(() => expect(apiClient.updateDomain).toHaveBeenCalledTimes(1));

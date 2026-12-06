@@ -11,15 +11,19 @@ import { PrivacyPanel } from "./PrivacyPanel";
 import { ZoneDetailPage } from "./ZoneDetailPage";
 import { ZonesPanel } from "./ZonesPanel";
 
+/**
+ * 设置二级导航按上游 → 下游物理依赖时序排列（ADR-083，对齐 auto-ontology SettingsNav）：
+ * 模型 → 隐私保护 → 语义编译（AI 链）→ 知识域（纯语义主题词典）→ MCP（按域对外开放）→ 运行日志。
+ */
 const PANEL_META: ReadonlyArray<{
   key: SettingsPanel;
   label: string;
   testId: string;
 }> = [
   {
-    key: "zones",
-    label: "知识域",
-    testId: "settings-menu-zones",
+    key: "models",
+    label: "模型",
+    testId: "settings-menu-models",
   },
   {
     key: "privacy",
@@ -27,14 +31,14 @@ const PANEL_META: ReadonlyArray<{
     testId: "settings-menu-privacy",
   },
   {
-    key: "models",
-    label: "模型",
-    testId: "settings-menu-models",
-  },
-  {
     key: "ai-discovery",
     label: "语义编译",
     testId: "settings-menu-ai-discovery",
+  },
+  {
+    key: "zones",
+    label: "知识域",
+    testId: "settings-menu-zones",
   },
   {
     key: "mcp",

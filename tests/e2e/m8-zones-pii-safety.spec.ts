@@ -404,11 +404,14 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
       expect(rejected.status()).toBe(403);
 
       // AntD Modal 的 data-testid 落在零尺寸 .ant-modal-root 上：可见性改用 dialog 角色定位
+      // ADR-083：纯原子单次确认窗，只做「仅本次分析本文」并附设置深链，零跨职责「允许目录」按钮
       const consentDialog = page.getByRole("dialog", { name: "允许本次发往云端分析？" });
       await expect(consentDialog).toBeVisible();
       await expect(page.getByTestId("btn-ai-consent-once")).toBeVisible();
-      await expect(page.getByTestId("btn-ai-consent-allow-scope")).toContainText(
-        "允许「notes/」目录",
+      await expect(page.getByTestId("btn-ai-consent-allow-scope")).toHaveCount(0);
+      await expect(page.getByTestId("link-ai-consent-goto-scope")).toHaveAttribute(
+        "href",
+        "#/settings/ai-discovery",
       );
       expect(mock.requests.length).toBe(0);
       // 取消确认：弹窗就地收起，不发生任何出网
@@ -456,8 +459,9 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
     page,
   }) => {
     const mock = await startMockLlmEndpoint();
+    // ADR-083：云端处置模式 radio 仅在云端模型下渲染（本机回环直通时结构隐藏），本用例测云端 PII 设置面
     const stack: IsolatedFullStackHandle = await startIsolatedFullStack({
-      extraEnv: buildMockAiEnv(mock),
+      extraEnv: buildMockAiEnvForTasks(mock, ["discovery"], { endpoint: "cloud" }),
     });
     try {
       await page.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
