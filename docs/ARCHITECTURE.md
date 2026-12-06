@@ -1,7 +1,7 @@
-# ARCHITECTURE.md — cheeses 单仓架构与技术栈总览（`v1.0`～`v1.3 治理分层与策略解耦`）
+# ARCHITECTURE.md — cheeses 单仓架构与技术栈总览（`v1.0`～`v1.4 低摩擦阅读流与本机补料发现`）
 
-> **定位与更新节奏**：本文件让**只打开 `cheeses` 单仓的新 AI 会话（如多 Agent 子代理）**无需读取外部控台仓 `D`，即可完整掌握系统定位、核心对象与状态机、4+1 权限隔离门与 `core/policy` 策略底座、文件级物理目录模块化约束、8 条自动化守卫红线与 `v1.0 ~ v1.3` 技术栈。
-> **单源纪律**：本文件**仅在大版本换版时更新一次**；高频易变的需求剧本、存储 DDL、接口动作、AntD 6 视觉细则与 ADR 台账一律以 [`docs/contracts/`](./contracts/) 4 份活契约与当期版本单 [`docs/releases/v1.3.md`](./releases/v1.3.md) 为唯一真身。
+> **定位与更新节奏**：本文件让**只打开 `cheeses` 单仓的新 AI 会话（如多 Agent 子代理）**无需读取外部控台仓 `D`，即可完整掌握系统定位、核心对象与状态机、4+1 权限隔离门与 `core/policy` 策略底座、文件级物理目录模块化约束、8 条自动化守卫红线与 `v1.0 ~ v1.4` 技术栈。
+> **单源纪律**：本文件**仅在大版本换版时更新一次**；高频易变的需求剧本、存储 DDL、接口动作、AntD 6 视觉细则与 ADR 台账一律以 [`docs/contracts/`](./contracts/) 4 份活契约与当期版本单 [`docs/releases/v1.4.md`](./releases/v1.4.md) 为唯一真身。
 
 ---
 
@@ -15,9 +15,9 @@
     - 3 业务主视图（`ADR-071` 导航序：**文档库 → 概念库 → 图谱**）：**文档库**（1:1 `BackPanelLayout + DataTree` + 底部「已排除目录」拖拽排除 + 右侧 `300px` 无顶标题 `SidePanel`「外部动作〔Obsidian〕→ 所属知识域〔`v1.3` 支持来源展示与原地挂载/移出〕→ 原文标签 → 本文概念」+ 同步状态与 PII 徽章收进页头 + 按行消歧 8 色高亮与划词多候选 + 单篇按需「AI 发现」纯原子就地单次确认〔`ADR-083` 退役目录级发现〕+ `#/documents?dir=` 目录深链）、**概念库**（`v1.2` 分组视图：吸顶胶囊控制舱 + 组卡网格 + 概念小卡就地展开〔`motion/framer-motion` `layout="position"`，复用共享 `PiiBadge`〕+ 近全屏浏览弹窗 + 待确认 / 格式异常紧凑行列表 + 状态灯全站收敛；`ADR-084` 已确认/待确认/编辑态全站文档流去卡化、统一页头 `Title level={3}` + 状态/PII 徽章 + 页级主动作与统一 `300px` 检查器「外部动作 → 所属知识域 → 标签 → 自由属性」+ 原地同义词归并 / 候选关系待审 / LLM Wiki 单编辑草稿框）、**图谱**（轻量 SVG 无假边，0 渲染未确认边）；
     - 左侧 `NavRail` 底部齿轮入口 **「设置」单职责子页（`ADR-056 / ADR-058 / ADR-064 / ADR-073 / ADR-083` 按依赖时序排列，默认落点 `模型`）**：`模型`（2 卡写 `0600` `local-security.json#ai_models` 兼容 `.env`）、`隐私保护`（3 卡 + 扫描自动只读 `PII` 标记；本机回环模型结构性隐藏云端处置模式）、`语义编译`（未配置发现模型时隐藏全部下游卡片；已配置云端模型为 5 卡「允许范围〔全站唯一文档勾选树 `ZoneDocTreePicker`〕→ 策略开关 → 概念提炼指令 → 概念综述指令 → 编译状态」，本机回环模型隐藏「允许范围」为 4 卡）、`知识域`（纯语义 6 色圆角卡 + `#/settings/zones/:id`，无授权开关、无全库勾选树，仅轻量展示已挂载文档/目录）、`MCP`（4 卡：`v1.3`「开放范围」卡原地勾选 `mcp_exposure.allowed_domain_ids`）、`运行日志`（运行维护 / 文件同步 / AI 审计 3 卡）。
   - **外部 AI 客户端（Claude / Cursor / Antigravity 等）**：经 `stdio` 或本机回环 `POST /mcp`（强制 `Origin/Host` + 本机随机 Bearer 令牌）仅调用 7 个只读工具（结构性 0 写工具），Web 端不造聊天问答页。
-- **后移分流（`ADR-048`，严禁夹带进 `1.0`）**：
-  - **`1.1+`（单人本机按需增强池）**：外部只读源挂载、`simple-git` 自动提交与回退 UI、多文件 `.tmp` 回滚、`jsdiff` 双栏合并、`Sigma.js v3` + BFS、独立「筛选与规则（Delta Undo）」页、独立标签色板页、`partial / retired` 合并流、1,000 篇独立压测、`node:sqlite` 迁移、Apache Ossie 双向交换、Web 聊天问答页、关系类型配置 UI、按域/标签推荐自由属性软模板、Splink 归族、断点引擎、375px 手机端与完整读屏改造；
-  - **`2.0`（多人协作、服务化与整包容灾）**：多人投递与三角色（`Contributor`）、服务化部署、动态动作风险策略、防篡改哈希审计链、整包 `sha256` 备份恢复（集合等价校验、`check/run` 两段式、`.partial` 重命名）。
+- **后移分流（`ADR-048 / ADR-087`）**：
+  - **`2.0`（多人协作正式架构、账号与人员主数据底座、服务化与整包容灾）**：账号与组织主数据一源四用（权限审计 / 派单路由 / 结构化 PII 词源 / 部门+角色同名消歧，零人工填表）、作者自理 + 域维护者分片审阅流、字段级低风险自动合并 + 高风险提案审批、跨人同义词拉齐与关系生长、服务化部署、防篡改哈希审计链、整包 `sha256` 备份恢复；
+  - **`3.0`（远期按需池，原 `1.1+` 非核心项统一推迟至此）**：外部只读源挂载、`simple-git` 自动提交与回退 UI、多文件 `.tmp` 回滚、`jsdiff` 双栏合并、`Sigma.js v3` + BFS、独立「筛选与规则（Delta Undo）」页、独立标签色板页、`partial / retired` 合并流、1,000 篇独立压测、`node:sqlite` 迁移、Apache Ossie 双向交换、Web 聊天问答页、关系类型配置 UI、Splink 归族、断点引擎、375px 手机端与完整读屏改造（人物软模板已取消）。
 
 ---
 
@@ -51,8 +51,8 @@
 cheeses/
 ├── AGENTS.md                            # AI 施工宪章（优先级最高）
 ├── docs/
-│   ├── ARCHITECTURE.md                  # 本文件（v1.0 ~ v1.3 单仓架构与技术栈总览）
-│   ├── releases/v1.3.md                 # v1.3 范围、多 Agent 任务书与验收单（v0.1 ~ v1.2 冻结只读）
+│   ├── ARCHITECTURE.md                  # 本文件（v1.0 ~ v1.4 单仓架构与技术栈总览）
+│   ├── releases/v1.4.md                 # v1.4 范围、多 Agent 任务书与验收单（v0.1 ~ v1.3 冻结只读）
 │   ├── contracts/{01,06,07,12}.md       # 4 份单源活契约（唯一可写真身）
 │   └── archive/                         # 历史归档（只读）
 ├── packages/shared/src/                 # Zod v4 共享契约（原生 z.toJSONSchema()，零 I/O）
@@ -65,7 +65,7 @@ cheeses/
 │   │   ├── ontology/                    # 概念/关系/知识域 CRUD、分组视角投影（3 口径 + jump）、按行消歧、归并/候选关系/Wiki 落盘编排
 │   │   ├── search/                      # ⌘K 聚合搜索、FTS5 反向唤醒
 │   │   ├── system/                      # 统一运行与审计流水、索引重建、PII 策略与白名单接口
-│   │   ├── ai/                          # 【只读禁写】model-config / llm-client / pii-guard / prompt-fence / watermark / discovery-pipeline / wiki-drafter / index
+│   │   ├── ai/                          # 【只读禁写】model-config / llm-client / pii-guard / prompt-fence / grounding-retriever(v1.4) / watermark / discovery-pipeline / wiki-drafter / index
 │   │   └── mcp/                         # 【只读禁写】read-gate / answerability / tool-registry / transport / index
 │   ├── routes/                          # 薄 Hono 路由 + middleware/auth.ts（LocalOwner / AIConsumer）
 │   ├── app.ts / index.ts                # HTTP 服务主入口（含 POST /mcp）
