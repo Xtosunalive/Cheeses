@@ -178,7 +178,7 @@ export const ConceptSchema = z.strictObject({
 
 export type Concept = z.infer<typeof ConceptSchema>;
 
-export const PendingConceptOriginSchema = z.enum(["wikilink", "llm_discovery"]);
+export const PendingConceptOriginSchema = z.enum(["wikilink", "llm_discovery", "manual_selection"]);
 export type PendingConceptOrigin = z.infer<typeof PendingConceptOriginSchema>;
 
 /**
@@ -197,6 +197,8 @@ export const PendingConceptSchema = z.strictObject({
   certification: z.literal("pending"),
   /** LLM 候选的简介草稿（确认前仅供参考，不落真身）；wikilink 候选缺省空串。 */
   draft_summary: z.string().optional().default(""),
+  /** v1.4（ADR-085）：LLM 阶段 1 产出的核心要点草稿（1–5 条，确认页与浮卡预填）。 */
+  draft_key_points: z.array(z.string().min(1)).optional().default([]),
   /** 同义归并采纳时并入主词的次词名（暂存派生层，确认落盘时转为概念 aliases）。 */
   draft_aliases: z.array(z.string().min(1)).optional().default([]),
   /** LLM 候选的自由属性建议草稿。 */

@@ -29,6 +29,7 @@ import {
   planDocumentChunks,
   resolveAuthorizedScopeDocuments,
 } from "./discovery-run-types.js";
+import { retrieveGroundingConcepts } from "./grounding-retriever.js";
 import { callChatCompletion } from "./llm-client.js";
 import { resolveEffectiveModelConfig } from "./model-config.js";
 import type { PiiGuard } from "./pii-guard.js";
@@ -178,8 +179,22 @@ export class DiscoveryPipeline {
     );
     const plans: DocumentProcessPlan[] = [];
     const skippedPlanHashes: Record<string, string> = {};
+    const piiConfig = this.security?.getPiiConfig();
+    const piiSkipForCloud = Boolean(
+      piiConfig?.enabled_for_cloud && piiConfig.mode === "skip_document",
+    );
     for (const runtime of candidates) {
-      const plan = planDocumentChunks(runtime, slot.base_url, this.piiGuard);
+      const plan = planDocumentChunks(runtime, slot.base_url, this.piiGuard, {
+        resolveForChunk: (chunkText) =>
+          retrieveGroundingConcepts({
+            store: this.store,
+            certified,
+            docRuntime: runtime,
+            chunkText,
+            egress,
+            piiSkipForCloud,
+          }).referenceBlock,
+      });
       if (plan.skipped) {
         totals.piiSkipped += 1;
         if (piiPolicyHash.length > 0) {
@@ -373,7 +388,9 @@ export class DiscoveryPipeline {
       }
 
       const contextNames = buildContextNameSet({
-        fedText: unit.chunk.fed_text,
+        fedText: unit.groundingReferenceBlock
+          ? `${unit.groundingReferenceBlock}\n\n${unit.chunk.fed_text}`
+          : unit.chunk.fed_text,
         runCandidateNames: runNames,
         certifiedConcepts: ctx.certified,
         pendingConcepts: this.store.listPendingConcepts(),

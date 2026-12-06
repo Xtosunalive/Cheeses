@@ -944,7 +944,11 @@ describe("packages/shared contracts", () => {
     expect(audit.ref_ids).toEqual([]);
     expect(audit.input_tokens).toBeNull();
     expect(AiAuditLogSchema.safeParse({ ...audit, actor: "ai_consumer" }).success).toBe(false);
-    expect(PendingConceptOriginSchema.options).toEqual(["wikilink", "llm_discovery"]);
+    expect(PendingConceptOriginSchema.options).toEqual([
+      "wikilink",
+      "llm_discovery",
+      "manual_selection",
+    ]);
   });
 
   // --- v1.3（ADR-073）契约：独立访问策略、Domain 纯语义化、文档域明细与单次确认 ---

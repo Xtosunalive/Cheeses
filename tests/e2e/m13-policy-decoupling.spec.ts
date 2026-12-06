@@ -256,12 +256,12 @@ test.describe("cheeses v1.3 M13 浏览器级 E2E（剧本 15：治理分层与�
       expect(piiDoc, "PII 样本必须入池").toBeTruthy();
       expect(piiDoc!.pii_tagged, "PII 保护默认开启：密钥样本扫描后必须带 pii_tagged").toBe(true);
 
-      // SQLite 运行态直读：schema 1.3.0 结构 + 门禁索引 + pii_tagged 基线
+      // SQLite 运行态直读：schema 1.4.0 结构 + 门禁索引 + pii_tagged 基线
       const dbBefore = openIndexSqliteReadonly(stack.vault.dir);
       const schemaVersion = dbBefore
         .prepare("SELECT value FROM schema_meta WHERE key = 'schema_version'")
         .get();
-      expect(schemaVersion?.value, "SQLite schema_version 必须为 1.3.0").toBe("1.3.0");
+      expect(schemaVersion?.value, "SQLite schema_version 必须为 1.4.0").toBe("1.4.0");
       const mcpGateIndex = dbBefore
         .prepare(
           "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_concepts_mcp_gate'",

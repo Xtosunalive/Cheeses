@@ -283,6 +283,7 @@ export interface GatedConceptCandidate {
   readonly pending_key: string;
   readonly name: string;
   readonly draft_summary: string;
+  readonly draft_key_points: string[];
   readonly draft_properties: Record<string, string | number | boolean>;
   readonly evidence: Evidence[];
 }
@@ -297,6 +298,10 @@ export function toGatedConcept(
     pending_key: normalizeTerm(name),
     name,
     draft_summary: candidate.summary.trim(),
+    draft_key_points: candidate.key_points
+      .map((point) => point.trim())
+      .filter(Boolean)
+      .slice(0, 5),
     draft_properties: { ...candidate.properties },
     evidence: restoredEvidence,
   };

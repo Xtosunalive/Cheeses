@@ -37,6 +37,7 @@ export async function callDiscoveryChunk(
       content: buildDiscoveryUserMessage({
         relationTypeDefLines: ctx.relationTypeLines,
         preferencePrefix: ctx.preferencePrefix,
+        groundingReferenceBlock: unit.groundingReferenceBlock,
         fencedChunks: [
           {
             fenced_text: unit.chunk.fed_text,

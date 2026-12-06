@@ -65,7 +65,7 @@ function parseJsonArrayAny(raw: unknown): unknown[] {
 export function listAllPendingRowsOp(db: Database.Database): PendingConcept[] {
   const rows = db
     .prepare(
-      "SELECT pending_key, origin, run_id, name, normalized_name, draft_summary, draft_properties_json, suggested_domain_id, evidence_json, discovered_at FROM pending_concepts",
+      "SELECT pending_key, origin, run_id, name, normalized_name, draft_summary, draft_key_points_json, draft_properties_json, suggested_domain_id, evidence_json, discovered_at FROM pending_concepts",
     )
     .all() as Array<Record<string, unknown>>;
   const items: PendingConcept[] = [];
@@ -78,6 +78,9 @@ export function listAllPendingRowsOp(db: Database.Database): PendingConcept[] {
     const draftAliases = Array.isArray(draftAliasesRaw)
       ? draftAliasesRaw.filter((alias): alias is string => typeof alias === "string")
       : [];
+    const draftKeyPoints = parseJsonArrayAny(row.draft_key_points_json).filter(
+      (point): point is string => typeof point === "string" && point.trim().length > 0,
+    );
     const properties: Record<string, string | number | boolean> = {};
     for (const [key, value] of Object.entries(propertiesAny)) {
       if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
@@ -91,6 +94,7 @@ export function listAllPendingRowsOp(db: Database.Database): PendingConcept[] {
       name: row.name,
       normalized_name: row.normalized_name,
       draft_summary: typeof row.draft_summary === "string" ? row.draft_summary : "",
+      draft_key_points: draftKeyPoints,
       draft_properties: properties,
       suggested_domain_id:
         typeof row.suggested_domain_id === "string" ? row.suggested_domain_id : "",
@@ -106,6 +110,7 @@ export function listAllPendingRowsOp(db: Database.Database): PendingConcept[] {
         name: rowValue.name,
         certification: "pending",
         draft_summary: rowValue.draft_summary,
+        draft_key_points: rowValue.draft_key_points,
         draft_aliases: draftAliases,
         draft_properties: rowValue.draft_properties,
         suggested_domain_id: rowValue.suggested_domain_id,

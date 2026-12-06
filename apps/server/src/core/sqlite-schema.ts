@@ -23,10 +23,15 @@ import { AI_SCHEMA_DDL_STATEMENTS } from "./sqlite-ai-schema.js";
  * 联合索引，替代旧 `ai_accessible_all`）；1.0.0 旧库经 `sqlite-health` 原地升版
  * （ALTER TABLE 增删列 + 重建门禁索引），运行态表与 `pii_tagged` 完整保留。
  */
-export const SCHEMA_VERSION = "1.3.0";
+/**
+ * M14 升位 "1.3.0" -> "1.4.0"（ADR-085，契约 06 §5.1）：`pending_concepts` 增
+ * `draft_key_points_json` 持久化 LLM 阶段 1 核心要点草稿；`1.0.0 / 1.3.0` 旧库经
+ * `sqlite-health` 原地升版，全部运行态表与 `pii_tagged` 完整保留。
+ */
+export const SCHEMA_VERSION = "1.4.0";
 
 /** 允许原地升版的历史 schema_version（其余未知旧版仍整文件丢弃重建）。 */
-export const UPGRADABLE_SCHEMA_VERSIONS: readonly string[] = ["1.0.0"];
+export const UPGRADABLE_SCHEMA_VERSIONS: readonly string[] = ["1.0.0", "1.3.0"];
 
 export const SCHEMA_META_KEYS = {
   schemaVersion: "schema_version",
@@ -178,6 +183,7 @@ export const pendingConceptsTable = sqliteTable(
     name: text("name").notNull(),
     normalizedName: text("normalized_name").notNull(),
     draftSummary: text("draft_summary").notNull().default(""),
+    draftKeyPointsJson: text("draft_key_points_json").notNull().default("[]"),
     draftPropertiesJson: text("draft_properties_json").notNull().default("{}"),
     suggestedDomainId: text("suggested_domain_id").notNull().default(""),
     evidenceJson: text("evidence_json").notNull(),
@@ -297,6 +303,7 @@ export const SCHEMA_DDL_STATEMENTS: readonly string[] = [
   name TEXT NOT NULL,
   normalized_name TEXT NOT NULL,
   draft_summary TEXT NOT NULL DEFAULT '',
+  draft_key_points_json TEXT NOT NULL DEFAULT '[]',
   draft_properties_json TEXT NOT NULL DEFAULT '{}',
   suggested_domain_id TEXT NOT NULL DEFAULT '',
   evidence_json TEXT NOT NULL,

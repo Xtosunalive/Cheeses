@@ -101,12 +101,12 @@ function seedDecisions(realDir: string, rejectedTerm: string): void {
   );
 }
 
-describe("core/sqlite v1.3.0 schema & rebuild boundary (contract 06 §5.1–§5.3)", () => {
-  it("creates the 1.0.0 columns, mcp_gate index, and all five AI runtime tables", () => {
+describe("core/sqlite v1.4.0 schema & rebuild boundary (contract 06 §5.1–§5.3)", () => {
+  it("creates the 1.4.0 columns, mcp_gate index, and all five AI runtime tables", () => {
     const { realDir } = makeVault();
     const store = trackedStore(realDir);
 
-    expect(SCHEMA_VERSION).toBe("1.3.0");
+    expect(SCHEMA_VERSION).toBe("1.4.0");
     const db = openRawDb(realDir);
     try {
       expect(tableColumns(db, "documents")).toContain("resolved_domain_ids_json");
@@ -375,7 +375,7 @@ describe("core/sqlite v1.3.0 schema & rebuild boundary (contract 06 §5.1–§5.
     expect(afterAppend.some((log) => log.detail_summary === "刚过期")).toBe(false);
   });
 
-  it("auto-rebuilds a legacy v0.2.5 (schema_version=2) library file into 1.3.0 with runtime ledgers restarted", async () => {
+  it("auto-rebuilds a legacy v0.2.5 (schema_version=2) library file into 1.4.0 with runtime ledgers restarted", async () => {
     const { realDir } = makeVault();
     fs.mkdirSync(path.join(realDir, ".cheeses"), { recursive: true });
     const legacy = new Database(path.join(realDir, ".cheeses/index.sqlite"));
@@ -397,7 +397,7 @@ describe("core/sqlite v1.3.0 schema & rebuild boundary (contract 06 §5.1–§5.
             value: string;
           }
         ).value,
-      ).toBe("1.3.0");
+      ).toBe("1.4.0");
       expect((check.prepare("SELECT COUNT(*) n FROM documents").get() as { n: number }).n).toBe(0);
       // 升级是整文件重建（契约 §5.3 唯一允许全清的场景），5 张运行态表已重建为空
       expect((check.prepare("SELECT COUNT(*) n FROM ai_runs").get() as { n: number }).n).toBe(0);

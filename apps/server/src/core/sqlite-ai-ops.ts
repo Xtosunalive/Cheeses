@@ -59,7 +59,7 @@ function safeParseJsonObject(raw: unknown): Record<string, string> {
 export function replacePendingAllOp(db: Database.Database, items: readonly PendingConcept[]): void {
   db.prepare(PRUNE_WIKILINK_PENDING_SQL).run();
   const insert = db.prepare(
-    "INSERT INTO pending_concepts (pending_key, origin, run_id, name, normalized_name, draft_summary, draft_properties_json, suggested_domain_id, evidence_json, discovered_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO pending_concepts (pending_key, origin, run_id, name, normalized_name, draft_summary, draft_key_points_json, draft_properties_json, suggested_domain_id, evidence_json, discovered_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   );
   const now = new Date().toISOString();
   for (const item of items) {
@@ -71,6 +71,7 @@ export function replacePendingAllOp(db: Database.Database, items: readonly Pendi
       row.name,
       row.normalizedName,
       row.draftSummary,
+      row.draftKeyPointsJson,
       row.draftPropertiesJson,
       row.suggestedDomainId,
       row.evidenceJson,
@@ -82,7 +83,7 @@ export function replacePendingAllOp(db: Database.Database, items: readonly Pendi
 export function upsertPendingOp(db: Database.Database, item: PendingConcept): void {
   const row = pendingRowValues(item, new Date().toISOString());
   db.prepare(
-    "INSERT OR REPLACE INTO pending_concepts (pending_key, origin, run_id, name, normalized_name, draft_summary, draft_properties_json, suggested_domain_id, evidence_json, discovered_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT OR REPLACE INTO pending_concepts (pending_key, origin, run_id, name, normalized_name, draft_summary, draft_key_points_json, draft_properties_json, suggested_domain_id, evidence_json, discovered_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   ).run(
     row.pendingKey,
     row.origin,
@@ -90,6 +91,7 @@ export function upsertPendingOp(db: Database.Database, item: PendingConcept): vo
     row.name,
     row.normalizedName,
     row.draftSummary,
+    row.draftKeyPointsJson,
     row.draftPropertiesJson,
     row.suggestedDomainId,
     row.evidenceJson,

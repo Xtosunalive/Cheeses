@@ -310,9 +310,13 @@ export const PendingConceptDetailResponseSchema = z.strictObject({
   pii_tagged: z.boolean().optional(),
   /** M9：LLM 候选简介草稿（确认表单预填参考）。 */
   draft_summary: z.string().optional(),
-  /** M9：同义归并采纳后并入主词的次词别名（确认表单 aliases 预填）。 */
+  /** v1.4（ADR-085）：LLM 阶段 1 要点草稿（确认表单与浮卡预填）。 */
+  draft_key_points: z.array(z.string()).optional(),
+  /** 同义归并采纳后并入主词的次词别名（确认表单 aliases 预填）。 */
   suggested_aliases: z.array(z.string()).optional(),
   /** M9：LLM 候选的自由属性建议草稿。 */
   draft_properties: PropertiesSchema.optional(),
+  /** v1.4：草稿是否已满足 VAL-03（简介非空、要点 ≥1 条、出处 ≥1 条），供浮卡与批量确认直判。 */
+  ready_to_confirm: z.boolean().optional(),
 });
 export type PendingConceptDetailResponse = z.infer<typeof PendingConceptDetailResponseSchema>;

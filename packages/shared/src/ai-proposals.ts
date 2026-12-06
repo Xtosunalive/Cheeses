@@ -21,6 +21,8 @@ export const PendingConceptRowSchema = z.strictObject({
   name: z.string().min(1),
   normalized_name: z.string().min(1),
   draft_summary: z.string().default(""),
+  /** JSON 列 `draft_key_points_json` 的解析形态（v1.4 ADR-085）。 */
+  draft_key_points: z.array(z.string().min(1)).default([]),
   /** JSON 列 `draft_properties_json` 的解析形态。 */
   draft_properties: z
     .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))

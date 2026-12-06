@@ -123,6 +123,11 @@ function acceptClusterMergePending(
     }
   }
 
+  const mergedKeyPoints =
+    primary.draft_key_points && primary.draft_key_points.length > 0
+      ? primary.draft_key_points
+      : (members.find((member) => (member.draft_key_points?.length ?? 0) > 0)?.draft_key_points ??
+        []);
   const merged = {
     // 全字段显式回填（满足 z.output 形态：ClusterAcceptResponse.merged_pending 直出）
     pending_key: primary.pending_key,
@@ -134,6 +139,7 @@ function acceptClusterMergePending(
       primary.draft_summary ||
       members.map((member) => member.draft_summary ?? "").find((summary) => summary.length > 0) ||
       "",
+    draft_key_points: mergedKeyPoints,
     draft_aliases: mergedDraftAliases,
     draft_properties: primary.draft_properties ?? {},
     suggested_domain_id: primary.suggested_domain_id ?? "",

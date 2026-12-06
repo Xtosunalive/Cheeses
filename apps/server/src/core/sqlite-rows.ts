@@ -125,6 +125,9 @@ export function pendingRowValues(item: PendingConcept, discoveredAt: string) {
     //（wikilink 行保持缺省空值，llm_discovery 行由管线写入）。
     runId: item.run_id ?? "",
     draftSummary: item.draft_summary ?? "",
+    draftKeyPointsJson: JSON.stringify(
+      (item.draft_key_points ?? []).map((p) => p.trim()).filter(Boolean),
+    ),
     // 归并采纳的次词别名（draft_aliases）暂存于 draft_properties_json 保留键 `$aliases`
     //（契约 DDL 不加列；行解析见 sqlite-proposal-ops.listAllPendingRowsOp）。
     draftPropertiesJson: JSON.stringify({

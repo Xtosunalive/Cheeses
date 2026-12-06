@@ -61,13 +61,23 @@ export function PendingConceptDetail({
   useEffect(() => {
     if (!detailQuery.data) return;
     setName(detailQuery.data.name);
-    // M9：LLM 发现候选预填 LLM 简介草稿（wikilink 候选无草稿仍为空串）
+    // M9 / v1.4：LLM 发现候选全量预填简介、要点与自由属性草稿（wikilink/手暂存无草稿回落空白）
     setSummary(detailQuery.data.draft_summary ?? "");
-    setKeyPoints([""]);
+    const prefilledPoints = (detailQuery.data.draft_key_points ?? [])
+      .map((point) => point.trim())
+      .filter(Boolean);
+    setKeyPoints(prefilledPoints.length > 0 ? prefilledPoints : [""]);
     // M9：同义归并采纳后并入主词的次词别名，作为确认表单别名预填
     setAliases(detailQuery.data.suggested_aliases ?? []);
     setTags([]);
-    setPropertyRows([]);
+    const prefilledProperties: PropertyRow[] = Object.entries(
+      detailQuery.data.draft_properties ?? {},
+    ).map(([key, value], idx) => ({
+      id: `pending-prop-${idx}-${key}`,
+      key,
+      value: String(value),
+    }));
+    setPropertyRows(prefilledProperties);
     setRemovedEvidenceKeys([]);
     setErrorMsg(null);
     onTitleResolved?.(detailQuery.data.name);

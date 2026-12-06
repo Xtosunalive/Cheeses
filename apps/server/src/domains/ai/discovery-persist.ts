@@ -89,6 +89,9 @@ export function gateAndStoreConcept(
     restoredProperties[key] =
       typeof value === "string" ? deps.piiGuard.restore(value, unit.restoreMap) : value;
   }
+  const restoredKeyPoints = gated.draft_key_points
+    .map((point) => deps.piiGuard.restore(point, unit.restoreMap).trim())
+    .filter(Boolean);
   const pending: PendingConcept = {
     pending_key: norm,
     origin: "llm_discovery",
@@ -96,6 +99,7 @@ export function gateAndStoreConcept(
     name: restoredName,
     certification: "pending",
     draft_summary: deps.piiGuard.restore(gated.draft_summary, unit.restoreMap),
+    draft_key_points: restoredKeyPoints,
     draft_properties: restoredProperties,
     suggested_domain_id: "",
     evidence: gated.evidence,

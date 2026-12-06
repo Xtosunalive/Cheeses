@@ -57,7 +57,7 @@ export function openInitializedDb(indexPath: string): Database.Database {
 const REQUIRED_TABLE_COLUMNS: ReadonlyArray<readonly [string, readonly string[]]> = [
   ["documents", ["resolved_domain_ids_json", "ai_batch_allowed", "pii_tagged", "pii_hit_summary"]],
   ["concepts", ["mcp_accessible"]],
-  ["pending_concepts", ["origin", "run_id"]],
+  ["pending_concepts", ["origin", "run_id", "draft_key_points_json"]],
   ["ai_runs", ["run_id"]],
   ["synonym_clusters", ["cluster_id"]],
   ["pending_relations", ["pending_rel_id"]],
@@ -125,6 +125,12 @@ function upgradeLegacyIndexInPlace(indexPath: string): void {
       db.exec(
         "CREATE INDEX IF NOT EXISTS idx_concepts_mcp_gate ON concepts(lifecycle, certification, format_status, mcp_accessible)",
       );
+      const pendingCols = tableColumns(db, "pending_concepts");
+      if (!pendingCols.has("draft_key_points_json")) {
+        db.exec(
+          "ALTER TABLE pending_concepts ADD COLUMN draft_key_points_json TEXT NOT NULL DEFAULT '[]'",
+        );
+      }
       db.prepare("UPDATE schema_meta SET value = ? WHERE key = ?").run(
         SCHEMA_VERSION,
         SCHEMA_META_KEYS.schemaVersion,

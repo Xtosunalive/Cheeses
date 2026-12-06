@@ -210,6 +210,12 @@ export class OntologyService {
     const piiTagged = pending.evidence.some(
       (ev) => this.store.getDocumentById(ev.document_id)?.pii_tagged === true,
     );
+    const draftSummary = (pending.draft_summary ?? "").trim();
+    const draftKeyPoints = (pending.draft_key_points ?? [])
+      .map((point) => point.trim())
+      .filter(Boolean);
+    const readyToConfirm =
+      draftSummary.length > 0 && draftKeyPoints.length >= 1 && pending.evidence.length >= 1;
     return {
       pending_key: pending.pending_key,
       name: pending.name,
@@ -217,12 +223,10 @@ export class OntologyService {
       evidence: enrichedEvidence,
       evidence_by_document: this.groupEvidenceByDocument(enrichedEvidence),
       ...(piiTagged ? { pii_tagged: true } : {}),
-      // M9：LLM 候选草稿信息（确认表单预填参考；归并采纳后的次词别名经 suggested_aliases 呈现）
-      ...(pending.origin === "llm_discovery" && pending.draft_summary
-        ? { draft_summary: pending.draft_summary }
-        : {}),
-      ...(pending.origin === "llm_discovery" &&
-      Object.keys(pending.draft_properties ?? {}).length > 0
+      // M9 / v1.4：LLM 候选草稿信息（简介、要点与自由属性全量预填；归并次词别名经 suggested_aliases 呈现）
+      ...(draftSummary.length > 0 ? { draft_summary: pending.draft_summary } : {}),
+      ...(draftKeyPoints.length > 0 ? { draft_key_points: draftKeyPoints } : {}),
+      ...(Object.keys(pending.draft_properties ?? {}).length > 0
         ? { draft_properties: pending.draft_properties ?? {} }
         : {}),
       ...((pending.origin === "llm_discovery" || pending.origin === "wikilink") &&
@@ -230,6 +234,7 @@ export class OntologyService {
       pending.draft_aliases.length > 0
         ? { suggested_aliases: pending.draft_aliases }
         : {}),
+      ready_to_confirm: readyToConfirm,
     };
   }
 

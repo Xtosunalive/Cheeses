@@ -19,6 +19,8 @@ export interface ChunkCallUnit {
     readonly fed_text: string;
     readonly verify_text: string;
   };
+  /** v1.4（ADR-085）：与本块共用同一 PiiGuard 轮次的只读本机概念参考词表（0 命中时为空串）。 */
+  readonly groundingReferenceBlock: string;
   readonly restoreMap: ReadonlyArray<{ readonly placeholder: string; readonly original: string }>;
 }
 
@@ -60,19 +62,72 @@ export function planDocumentChunks(
   },
   endpointBaseUrl: string,
   piiGuard: PiiGuard,
+  grounding?: { readonly resolveForChunk: (chunkText: string) => string },
 ): { skipped: true; piiHitSummary: string } | { skipped: false; plan: DocumentProcessPlan | null } {
   const chunks = chunkMarkdownByHeadings(runtime.content_markdown ?? "");
   const units: ChunkCallUnit[] = [];
   let redactedTotal = 0;
   let hitSummary = "";
   for (const chunk of chunks) {
-    // 围栏前先按策略守卫（skip 命中 → 整篇 0 出网；redact → 占位符替换后出域）
-    const decision = piiGuard.guard(chunk.text, endpointBaseUrl);
-    if (decision.action === "skip") {
-      return { skipped: true, piiHitSummary: decision.hit_summary };
+    // v1.4（ADR-085）：参考概念词表与当前切块合并过同一轮 PiiGuard（共享单调占位符空间，
+    // 绝不撞号串值）；若仅参考词表在 skip_document 模式命中敏感项，剔除参考块而不误杀干净文档。
+    const rawGrounding = grounding ? grounding.resolveForChunk(chunk.text).trim() : "";
+    let guardedGrounding = "";
+    let guardedChunkText: string;
+    let restoreMap: ReadonlyArray<{ readonly placeholder: string; readonly original: string }>;
+    let redactedCount = 0;
+    let chunkHitSummary = "";
+
+    if (rawGrounding.length > 0) {
+      const separator = `\n<<<GROUNDING_SEG_${crypto.randomUUID().slice(0, 8)}>>>\n`;
+      const combinedDecision = piiGuard.guard(
+        `${rawGrounding}${separator}${chunk.text}`,
+        endpointBaseUrl,
+      );
+      if (combinedDecision.action === "skip") {
+        // 核验是否原文自身命中 skip：原文命中则整篇 0 出网，仅参考词表命中则丢弃参考块放行干净原文
+        const chunkOnlyDecision = piiGuard.guard(chunk.text, endpointBaseUrl);
+        if (chunkOnlyDecision.action === "skip") {
+          return { skipped: true, piiHitSummary: chunkOnlyDecision.hit_summary };
+        }
+        guardedGrounding = "";
+        guardedChunkText = chunkOnlyDecision.text;
+        restoreMap = chunkOnlyDecision.restore_map;
+        if (chunkOnlyDecision.action === "redact") {
+          redactedCount = chunkOnlyDecision.hit_count;
+          chunkHitSummary = chunkOnlyDecision.hit_summary;
+        }
+      } else {
+        const splitIdx = combinedDecision.text.indexOf(separator);
+        if (splitIdx !== -1) {
+          guardedGrounding = combinedDecision.text.slice(0, splitIdx);
+          guardedChunkText = combinedDecision.text.slice(splitIdx + separator.length);
+        } else {
+          guardedGrounding = "";
+          guardedChunkText = combinedDecision.text;
+        }
+        restoreMap = combinedDecision.restore_map;
+        if (combinedDecision.action === "redact") {
+          redactedCount = combinedDecision.hit_count;
+          chunkHitSummary = combinedDecision.hit_summary;
+        }
+      }
+    } else {
+      // 围栏前先按策略守卫（skip 命中 → 整篇 0 出网；redact → 占位符替换后出域）
+      const decision = piiGuard.guard(chunk.text, endpointBaseUrl);
+      if (decision.action === "skip") {
+        return { skipped: true, piiHitSummary: decision.hit_summary };
+      }
+      guardedChunkText = decision.text;
+      restoreMap = decision.restore_map;
+      if (decision.action === "redact") {
+        redactedCount = decision.hit_count;
+        chunkHitSummary = decision.hit_summary;
+      }
     }
+
     const fenced = fenceUntrustedDocument({
-      content: decision.text,
+      content: guardedChunkText,
       document_label: `笔记《${runtime.document.title}》`,
       // 块起始绝对行号：多块文档第 2 块起的 L 前缀即真实行号（VAL-08 区间门一致）
       start_line: chunk.start_line,
@@ -83,13 +138,15 @@ export function planDocumentChunks(
         start_line: chunk.start_line,
         end_line: chunk.end_line,
         fed_text: fenced.fenced_text,
-        verify_text: decision.text,
+        // VAL-08 核验基准仅含本块正文（绝不含参考词表），防止模型借参考块伪造来源摘录
+        verify_text: guardedChunkText,
       },
-      restoreMap: decision.restore_map,
+      groundingReferenceBlock: guardedGrounding,
+      restoreMap,
     });
-    if (decision.action === "redact") {
-      redactedTotal += decision.hit_count;
-      hitSummary = decision.hit_summary;
+    if (redactedCount > 0) {
+      redactedTotal += redactedCount;
+      hitSummary = chunkHitSummary;
     }
   }
   return units.length === 0
