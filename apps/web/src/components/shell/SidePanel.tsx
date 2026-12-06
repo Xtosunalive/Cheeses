@@ -15,7 +15,7 @@ export interface SidePanelProps {
 export function SidePanel({
   title,
   ariaLabel,
-  widthClass = "w-[268px]",
+  widthClass = "w-[300px]",
   children,
 }: SidePanelProps) {
   const { token } = theme.useToken();
@@ -44,11 +44,14 @@ export function SidePanel({
 
 export function SidePanelSection({
   title,
+  count,
   extra,
   testId,
   children,
 }: {
   title?: string;
+  /** 节标题右侧裸数字计数（ADR-070 / ADR-084，禁止拼中文括号）。 */
+  count?: number;
   extra?: ReactNode;
   /** 组件测试锚点（契约 07 §三.9：如 document-resolved-domains）。 */
   testId?: string;
@@ -68,9 +71,16 @@ export function SidePanelSection({
       {title || extra ? (
         <div className="flex items-center justify-between gap-2">
           {title ? (
-            <h3 className="m-0 font-medium" style={{ color: token.colorTextTertiary }}>
-              {title}
-            </h3>
+            <div className="flex min-w-0 items-baseline gap-1.5">
+              <h3 className="m-0 font-medium" style={{ color: token.colorTextTertiary }}>
+                {title}
+              </h3>
+              {count !== undefined && count > 0 ? (
+                <span className="tabular-nums" style={{ color: token.colorTextQuaternary }}>
+                  {count}
+                </span>
+              ) : null}
+            </div>
           ) : null}
           {extra}
         </div>

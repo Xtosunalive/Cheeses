@@ -263,7 +263,7 @@ describe("SPEC concept group view (v1.2 M12 / 契约 07 §三.8)", () => {
     await user.click(sunkCard);
 
     const modal = await screen.findByTestId("concept-group-modal");
-    expect(within(modal).getByText("· 2")).toBeTruthy();
+    expect(within(modal).getByTestId("concept-group-modal-count").textContent).toBe("2");
     // happy-dom 容器未测得尺寸 → 单页兜底展示全部，页脚显示「共 N」（裸数字）
     expect(within(modal).getByText("共 2")).toBeTruthy();
     const modalCards = within(modal).getAllByTestId("concept-modal-card");
@@ -311,7 +311,7 @@ describe("SPEC concept group view (v1.2 M12 / 契约 07 §三.8)", () => {
     // 从概念详情返回：全新挂载应按内存自动重开弹窗（原组原页）
     renderOverview();
     const modal = await screen.findByTestId("concept-group-modal");
-    expect(within(modal).getByText("· 5")).toBeTruthy();
+    expect(within(modal).getByTestId("concept-group-modal-count").textContent).toBe("5");
     expect(
       within(modal).getAllByTestId("concept-modal-card")[0]!.getAttribute("data-concept-name"),
     ).toBe("概念甲");

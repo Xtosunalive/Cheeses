@@ -52,6 +52,58 @@ describe("SPEC concept detail contracts (button mutual exclusion, anti-fake-zero
     expect(html).not.toContain('data-testid="btn-save-concept"');
     expect(html).not.toContain("删除概念");
     expect(html).not.toContain("·");
+    // ADR-084：待确认概念页去 Card 化、状态与主动作迁页头、右侧栏去静态说明句
+    expect(html).not.toContain("尚未落盘");
+    expect(html).not.toContain("落盘后才生成本地文件");
+    expect(html).toContain('data-testid="detail-status-badge"');
+    expect(html.indexOf('data-testid="btn-confirm-concept"')).toBeLessThan(
+      html.indexOf('data-testid="side-panel"'),
+    );
+  });
+
+  it("renders unified SidePanel section order on certified concept detail: actions → 所属知识域 → 标签 → 自由属性 (ADR-084)", () => {
+    const client = createStaticQueryClient();
+    const detail = buildKafkaConceptDetail();
+    const domainId = detail.concept.domain_ids[0]!;
+    client.setQueryData(queryKeys.conceptDetail(KAFKA_CONCEPT_ID), detail);
+    client.setQueryData(queryKeys.domains, {
+      domains: [
+        {
+          id: domainId,
+          name: "工程笔记",
+          description: "",
+          color: "sky",
+          match_tags: [],
+          linked_doc_ids: [],
+          linked_dir_prefixes: [],
+        },
+      ],
+      ontology_version: 1,
+    });
+
+    const html = renderWithQueryClient(
+      client,
+      <CertifiedConceptDetail
+        conceptId={KAFKA_CONCEPT_ID}
+        libraryName="demo-vault"
+        onOpenConcept={() => undefined}
+        onOpenPendingConcept={() => undefined}
+        onOpenDocument={() => undefined}
+        onOpenInGraph={() => undefined}
+        onOpenZone={() => undefined}
+        onBackToOrigin={() => undefined}
+      />,
+    );
+
+    const actionsIdx = html.indexOf('data-testid="btn-open-in-graph"');
+    const domainsIdx = html.indexOf('data-testid="concept-resolved-domains"');
+    const tagsIdx = html.indexOf(">标签<");
+    const propsIdx = html.indexOf(">自由属性<");
+    expect(actionsIdx).toBeGreaterThan(-1);
+    expect(domainsIdx).toBeGreaterThan(actionsIdx);
+    expect(tagsIdx).toBeGreaterThan(domainsIdx);
+    expect(propsIdx).toBeGreaterThan(tagsIdx);
+    expect(html).toContain("工程笔记");
   });
 
   it("certified detail defaults to the read frame: 编辑 shown, 保存 hidden, and 确认并落盘/忽略/删除概念 all absent", () => {

@@ -83,7 +83,10 @@ export function RelationsSection({
   return (
     <section data-testid="concept-relations-section" className="space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <DetailSectionLabel label="关联关系" />
+        <DetailSectionLabel
+          label="关联关系"
+          meta={relations.length > 0 ? relations.length : undefined}
+        />
         <Tooltip title="新建关系" trigger={["hover", "focus"]}>
           <Button
             size="small"
@@ -122,9 +125,7 @@ export function RelationsSection({
                   <div className="flex flex-wrap items-center gap-1.5">
                     {rel.direction === "outgoing" ? (
                       <>
-                        <Tag color="processing" style={{ marginInlineEnd: 0 }}>
-                          {rel.relation_display_name}
-                        </Tag>
+                        <Tag style={{ marginInlineEnd: 0 }}>{rel.relation_display_name}</Tag>
                         <ArrowRight style={mutedStyle} aria-hidden="true" />
                         <button
                           type="button"

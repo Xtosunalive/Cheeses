@@ -44,6 +44,7 @@ export interface CertifiedConceptDetailProps {
     fromConcept?: { id: string; name: string },
   ) => void;
   onOpenInGraph: (conceptId: string) => void;
+  onOpenZone?: (zoneId: string) => void;
   onBackToOrigin: () => void;
   onTitleResolved?: (title: string) => void;
 }
@@ -56,6 +57,7 @@ export function CertifiedConceptDetail({
   onOpenPendingConcept,
   onOpenDocument,
   onOpenInGraph,
+  onOpenZone,
   onBackToOrigin,
   onTitleResolved,
 }: CertifiedConceptDetailProps) {
@@ -380,6 +382,7 @@ export function CertifiedConceptDetail({
               data={data}
               libraryName={libraryName}
               onOpenInGraph={onOpenInGraph}
+              onOpenZone={onOpenZone}
               onAddProperty={enterEditMode}
             />
           }

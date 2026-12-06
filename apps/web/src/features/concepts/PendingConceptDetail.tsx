@@ -2,12 +2,12 @@ import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import { SidePanel, SidePanelSection } from "@/components/shell/SidePanel";
 import { SinglePageView } from "@/components/shell/SinglePageView";
-import { ConceptStatusBadge } from "@/components/shell/StatusBadge";
+import { ConceptStatusBadge, PiiBadge } from "@/components/shell/StatusBadge";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, Popconfirm, Spin, Tag, Tooltip, Typography, theme } from "antd";
+import { Alert, Button, Card, Popconfirm, Spin, Tooltip, Typography, theme } from "antd";
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useState } from "react";
 import { EvidenceSection } from "./CertifiedDetailSections";
@@ -162,17 +162,7 @@ export function PendingConceptDetail({
   const data = detailQuery.data;
 
   const actionButtons = (
-    <div className={mode === "drawer" ? "flex items-center gap-2" : "flex flex-col gap-2 pt-1.5"}>
-      <Button
-        type="primary"
-        className={mode === "drawer" ? "flex-1" : "w-full"}
-        onClick={handleConfirm}
-        loading={confirmMutation.isPending}
-        disabled={rejectMutation.isPending}
-        data-testid="btn-confirm-concept"
-      >
-        {confirmMutation.isPending ? "落盘中..." : "确认并落盘"}
-      </Button>
+    <div className="flex shrink-0 items-center gap-2">
       <Popconfirm
         title="确认永久忽略该待确认概念？"
         description="忽略后该候选将写入永久驳回记录，以后不会再出现。"
@@ -182,7 +172,6 @@ export function PendingConceptDetail({
         onConfirm={handleReject}
       >
         <Button
-          className={mode === "drawer" ? "" : "w-full"}
           loading={rejectMutation.isPending}
           disabled={confirmMutation.isPending}
           data-testid="btn-reject-concept"
@@ -190,11 +179,21 @@ export function PendingConceptDetail({
           {rejectMutation.isPending ? "处理中..." : "忽略"}
         </Button>
       </Popconfirm>
+      <Button
+        type="primary"
+        className={mode === "drawer" ? "flex-1" : undefined}
+        onClick={handleConfirm}
+        loading={confirmMutation.isPending}
+        disabled={rejectMutation.isPending}
+        data-testid="btn-confirm-concept"
+      >
+        {confirmMutation.isPending ? "落盘中..." : "确认并落盘"}
+      </Button>
     </div>
   );
 
   const editorSections = (
-    <div className="flex flex-col gap-4" data-testid="pending-concept-detail">
+    <div className="flex flex-col gap-7" data-testid="pending-concept-detail">
       {mode === "page" ? <SemanticPageTitle title={name || data.name} /> : null}
       {mode === "page" ? (
         <div
@@ -213,25 +212,31 @@ export function PendingConceptDetail({
                 />
               </Tooltip>
             ) : null}
-            <Typography.Title level={4} className="truncate">
+            <Typography.Title level={3} className="truncate">
               {name || data.name}
             </Typography.Title>
-            {/* P-04: the page-level "提炼与确认" stage tag was removed; pending status stays
-                solely in the right panel badge + "尚未落盘" note. */}
-            {data.pii_tagged ? (
-              <Tag
-                color="warning"
-                style={{ marginInlineEnd: 0 }}
-                data-testid="concept-detail-pii-tag"
-              >
-                PII
-              </Tag>
-            ) : null}
+            <ConceptStatusBadge
+              certification="pending"
+              formatStatus="valid"
+              testId="detail-status-badge"
+            />
+            {data.pii_tagged ? <PiiBadge testId="concept-detail-pii-tag" /> : null}
           </div>
+          {actionButtons}
         </div>
       ) : (
-        <div style={{ color: token.colorTextTertiary }}>
-          对照左侧原文补齐简介与要点，确认后落盘至概念库。
+        <div
+          className="flex items-center justify-between gap-2 pb-2"
+          style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <ConceptStatusBadge
+              certification="pending"
+              formatStatus="valid"
+              testId="detail-status-badge"
+            />
+            {data.pii_tagged ? <PiiBadge testId="concept-detail-pii-tag" /> : null}
+          </div>
         </div>
       )}
 
@@ -294,23 +299,9 @@ export function PendingConceptDetail({
 
   return (
     <SinglePageView
-      // P-01: no visual panel title (semantic name for AT only); badge is self-explanatory,
-      // no "当前状态" heading wrapping a single status row.
       sidePanel={
-        <SidePanel ariaLabel="状态与操作">
-          <SidePanelSection>
-            <div className="flex items-center justify-between">
-              <ConceptStatusBadge
-                certification="pending"
-                formatStatus="valid"
-                testId="detail-status-badge"
-              />
-              <span style={{ color: token.colorTextTertiary }}>尚未落盘</span>
-            </div>
-            {actionButtons}
-          </SidePanelSection>
-
-          <SidePanelSection title="标签">
+        <SidePanel ariaLabel="标签与属性">
+          <SidePanelSection title="标签" count={tags.length}>
             <ChipListEditor
               items={tags}
               onChange={setTags}
@@ -318,12 +309,6 @@ export function PendingConceptDetail({
               addButtonLabel="标签"
               testIdPrefix="pending-tag"
             />
-          </SidePanelSection>
-
-          <SidePanelSection>
-            <p className="m-0" style={{ color: token.colorTextTertiary }}>
-              落盘后才生成本地文件并支持关联关系。
-            </p>
           </SidePanelSection>
         </SidePanel>
       }

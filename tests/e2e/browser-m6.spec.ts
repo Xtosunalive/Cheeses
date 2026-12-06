@@ -345,7 +345,7 @@ test.describe("cheeses v1.2 M6 浏览器级 E2E（剧本 9 / 剧本 14：按行�
       const modal = page.locator('[data-testid="concept-group-modal"] .ant-modal');
       await expect(modal).toBeVisible();
       await expect(modal).toContainText("默认知识域");
-      await expect(modal).toContainText("· 25");
+      await expect(modal.getByTestId("concept-group-modal-count")).toHaveText("25");
       // 弹窗内不加跳转入口（卡头单入口）；弹窗卡为 ConceptMiniCard modal 变体（与小卡动作一致）
       await expect(modal.getByTestId("concept-group-jump")).toHaveCount(0);
       const modalFooter = modal.getByTestId("concept-group-modal-footer");

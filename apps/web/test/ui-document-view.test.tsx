@@ -182,7 +182,7 @@ describe("SPEC document view contracts (SidePanel placement, 8-color disambiguat
 
     expect(cardHtml).toContain("全文出现 2 处");
     expect(cardHtml).toContain("高吞吐分布式消息系统。");
-    expect(cardHtml).toContain("与本文其他概念的关系（1）");
+    expect(cardHtml).toContain("同文关系");
     expect(cardHtml).toContain("死信队列");
     expect(cardHtml).toContain("另有 1 条跨文档关系");
     expect(cardHtml).toContain('data-testid="btn-reading-card-crossdoc-graph"');

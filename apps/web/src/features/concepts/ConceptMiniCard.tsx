@@ -1,9 +1,9 @@
-import { ConceptStatusDot } from "@/components/shell/StatusBadge";
+import { ConceptStatusDot, PiiBadge } from "@/components/shell/StatusBadge";
 import { pathLineForGroupBy } from "@/features/concepts/concept-card-content";
 import { ConceptCardExpansionBody } from "@/features/concepts/concept-card-expansion";
 import { isRealPointerEnter } from "@/features/concepts/pointer-tracker";
 import type { ConceptCard, ConceptGroupBy } from "@cheeses/shared";
-import { Tooltip, Typography, theme } from "antd";
+import { Typography, theme } from "antd";
 import { motion } from "motion/react";
 import type { KeyboardEvent, MouseEvent } from "react";
 
@@ -122,16 +122,7 @@ export function ConceptMiniCard({
         ) : (
           <span className="min-w-0 flex-1" />
         )}
-        {card.pii_tagged ? (
-          <Tooltip title="来源文档含敏感信息（系统只读标记）">
-            <span
-              aria-label="来源文档含敏感信息（系统只读标记）"
-              className="h-1.5 w-1.5 shrink-0 rounded-full"
-              style={{ backgroundColor: token.magenta }}
-              data-testid="concept-card-pii-tag"
-            />
-          </Tooltip>
-        ) : null}
+        {card.pii_tagged ? <PiiBadge testId="concept-card-pii-tag" /> : null}
       </div>
 
       {/* 就地展开区：单次提交以完整高度挂载（不做逐帧高度动画——增量须一次性出现在

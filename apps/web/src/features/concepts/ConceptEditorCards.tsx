@@ -1,9 +1,9 @@
-import { Button, Card, Tooltip } from "antd";
+import { DetailSectionLabel } from "@/components/shell/DetailPrimitives";
+import { Button, Tooltip } from "antd";
 import { Plus } from "lucide-react";
 import { KeyPointsEditor, PropertiesEditor, type PropertyRow } from "./ConceptFormFields";
-import { RequiredMark, useMutedStyle } from "./conceptFieldShared";
 
-/** 核心要点 Card wrapper shared by concept editors. */
+/** 核心要点文档流表单节（ADR-084 去卡化）。 */
 export function KeyPointsCard({
   items,
   onChange,
@@ -15,22 +15,11 @@ export function KeyPointsCard({
   disabled?: boolean;
   addTestId: string;
 }) {
-  const mutedStyle = useMutedStyle();
-
   return (
-    <Card
-      size="small"
-      title={
-        <span>
-          核心要点
-          <RequiredMark />
-          <span className="ml-2 font-normal tabular-nums" style={mutedStyle}>
-            （1–5 条）
-          </span>
-        </span>
-      }
-      extra={
-        !disabled ? (
+    <section className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <DetailSectionLabel label="核心要点" meta="1–5 条" required />
+        {!disabled ? (
           <Tooltip title="添加要点" trigger={["hover", "focus"]}>
             <Button
               size="small"
@@ -41,9 +30,8 @@ export function KeyPointsCard({
               data-testid={addTestId}
             />
           </Tooltip>
-        ) : null
-      }
-    >
+        ) : null}
+      </div>
       <KeyPointsEditor
         items={items}
         onChange={onChange}
@@ -51,11 +39,11 @@ export function KeyPointsCard({
         hideLabel
         testIdPrefix="keypoint"
       />
-    </Card>
+    </section>
   );
 }
 
-/** 自由属性 Card wrapper shared by concept editors. */
+/** 自由属性文档流表单节（ADR-084 去卡化）。 */
 export function PropertiesCard({
   rows,
   onChange,
@@ -67,21 +55,11 @@ export function PropertiesCard({
   disabled?: boolean;
   addTestId: string;
 }) {
-  const mutedStyle = useMutedStyle();
-
   return (
-    <Card
-      size="small"
-      title={
-        <span>
-          自由属性
-          <span className="ml-2 font-normal" style={mutedStyle}>
-            （选填，属性名唯一）
-          </span>
-        </span>
-      }
-      extra={
-        !disabled ? (
+    <section className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <DetailSectionLabel label="自由属性" meta="选填，属性名唯一" />
+        {!disabled ? (
           <Tooltip title="添加属性" trigger={["hover", "focus"]}>
             <Button
               size="small"
@@ -93,9 +71,8 @@ export function PropertiesCard({
               data-testid={addTestId}
             />
           </Tooltip>
-        ) : null
-      }
-    >
+        ) : null}
+      </div>
       <PropertiesEditor
         rows={rows}
         onChange={onChange}
@@ -103,6 +80,6 @@ export function PropertiesCard({
         hideLabel
         testIdPrefix="property"
       />
-    </Card>
+    </section>
   );
 }

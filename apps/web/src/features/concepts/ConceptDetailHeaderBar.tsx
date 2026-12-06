@@ -1,4 +1,4 @@
-import { ConceptStatusBadge } from "@/components/shell/StatusBadge";
+import { ConceptStatusBadge, PiiBadge } from "@/components/shell/StatusBadge";
 import type { Certification, FormatStatus } from "@cheeses/shared";
 import { Button, Tooltip, Typography, theme } from "antd";
 import { ArrowLeft, Pencil, Save } from "lucide-react";
@@ -83,11 +83,14 @@ export function ConceptDetailHeaderBar({
         className="flex items-center justify-between gap-2 pb-2"
         style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}
       >
-        <span style={{ color: token.colorTextTertiary }}>
-          {editMode
-            ? "保存后同步概念页，自由正文区原样保留"
-            : "独立分框只读态，点「编辑」进入表单态"}
-        </span>
+        <div className="flex min-w-0 items-center gap-2">
+          <ConceptStatusBadge
+            certification={certification}
+            formatStatus={formatStatus}
+            testId="detail-title-status-badge"
+          />
+          {piiTagged ? <PiiBadge testId="concept-detail-pii-tag" /> : null}
+        </div>
         <div className="flex shrink-0 items-center gap-2">{actionCluster}</div>
       </div>
     );
@@ -116,26 +119,7 @@ export function ConceptDetailHeaderBar({
           formatStatus={formatStatus}
           testId="detail-title-status-badge"
         />
-        {piiTagged ? (
-          <Tooltip title="来源文档含敏感信息（系统只读标记）">
-            {/* ADR-080 零彩底：琥珀点 + 中性小徽章替代黄底 Tag */}
-            <span
-              className="inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 micro"
-              style={{
-                background: token.colorFillQuaternary,
-                color: token.colorTextSecondary,
-              }}
-              data-testid="concept-detail-pii-tag"
-            >
-              <span
-                aria-hidden="true"
-                className="h-1.5 w-1.5 rounded-full"
-                style={{ background: token.colorWarning }}
-              />
-              PII
-            </span>
-          </Tooltip>
-        ) : null}
+        {piiTagged ? <PiiBadge testId="concept-detail-pii-tag" /> : null}
       </div>
       <div className="flex shrink-0 items-center gap-2">{actionCluster}</div>
     </div>

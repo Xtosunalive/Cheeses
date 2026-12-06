@@ -1,5 +1,9 @@
+import {
+  DetailSectionLabel,
+  KeyPointsList,
+  PropertyList,
+} from "@/components/shell/DetailPrimitives";
 import { apiClient } from "@/lib/api-client";
-import { getConceptPaletteVars } from "@/lib/concept-palette";
 import { queryKeys } from "@/lib/query-keys";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Popconfirm, Spin, Tag, Tooltip, theme } from "antd";
@@ -157,10 +161,8 @@ export function DocumentConceptReadingCard({
             <div className="space-y-2.5">
               {/* Summary */}
               {concept.summary ? (
-                <div className="space-y-0.5">
-                  <div className="font-medium" style={mutedStyle}>
-                    简介
-                  </div>
+                <div className="space-y-1">
+                  <DetailSectionLabel label="简介" />
                   <p
                     className="m-0"
                     style={{ color: token.colorText }}
@@ -171,70 +173,32 @@ export function DocumentConceptReadingCard({
                 </div>
               ) : null}
 
-              {/* Key points */}
+              {/* Key points（ADR-084 复用有序数字列表，撤除蓝圆点） */}
               {concept.key_points.length > 0 ? (
                 <div className="space-y-1">
-                  <div className="font-medium" style={mutedStyle}>
-                    核心要点
-                  </div>
-                  <ul className="m-0 list-none space-y-1 pl-0" data-testid="reading-card-keypoints">
-                    {concept.key_points.slice(0, 3).map((point, idx) => (
-                      <li
-                        key={`${concept.id}-kp-${idx}`}
-                        className="flex items-start gap-1.5"
-                        style={{ color: token.colorTextSecondary }}
-                      >
-                        <span
-                          className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full"
-                          style={{ background: token.colorPrimary }}
-                        />
-                        <span>{point}</span>
-                      </li>
-                    ))}
-                  </ul>
+                  <DetailSectionLabel label="核心要点" />
+                  <KeyPointsList
+                    keyPoints={concept.key_points.slice(0, 3)}
+                    testId="reading-card-keypoints"
+                  />
                 </div>
               ) : null}
 
-              {/* Compact properties */}
+              {/* Compact properties（ADR-084 复用共享 PropertyList，撤除灰底 <dl> 盒） */}
               {propertyEntries.length > 0 ? (
-                <dl
-                  className="m-0 overflow-hidden rounded-[6px]"
-                  style={{
-                    background: token.colorFillQuaternary,
-                    border: `1px solid ${token.colorBorderSecondary}`,
-                  }}
-                >
-                  {propertyEntries.map(([key, value], idx) => (
-                    <div
-                      key={key}
-                      className="flex items-baseline justify-between gap-2 px-2 py-1"
-                      style={
-                        idx > 0
-                          ? { borderTop: `1px solid ${token.colorBorderSecondary}` }
-                          : undefined
-                      }
-                    >
-                      <dt className="shrink-0" style={mutedStyle}>
-                        {key}
-                      </dt>
-                      <dd className="m-0 truncate text-right" style={{ color: token.colorText }}>
-                        {String(value)}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
+                <div className="space-y-1">
+                  <DetailSectionLabel label="自由属性" />
+                  <PropertyList properties={concept.properties} maxItems={3} />
+                </div>
               ) : null}
 
-              {/* In-document explicit relations */}
+              {/* In-document explicit relations（ADR-078 / ADR-080 / ADR-084：零蓝底 Tag、零 8 色圆点） */}
               {inDocRelations.length > 0 ? (
                 <div className="space-y-1" data-testid="reading-card-indoc-relations">
-                  <div className="font-medium" style={mutedStyle}>
-                    与本文其他概念的关系（{inDocRelations.length}）
-                  </div>
+                  <DetailSectionLabel label="同文关系" meta={inDocRelations.length} />
                   <div className="space-y-1">
                     {inDocRelations.map((rel) => {
                       const peerInfo = docCertifiedEntityById.get(rel.peer_id);
-                      const peerPalette = getConceptPaletteVars(peerInfo?.colorIndex ?? 0);
                       return (
                         <button
                           key={rel.id}
@@ -280,13 +244,7 @@ export function DocumentConceptReadingCard({
                               />
                             </span>
                           )}
-                          <Tag color="processing" style={{ marginInlineEnd: 0 }}>
-                            {rel.relation_display_name}
-                          </Tag>
-                          <span
-                            className="h-2 w-2 shrink-0 rounded-full"
-                            style={{ backgroundColor: peerPalette.dot }}
-                          />
+                          <Tag style={{ marginInlineEnd: 0 }}>{rel.relation_display_name}</Tag>
                           <span className="truncate font-medium">{rel.peer_name}</span>
                         </button>
                       );

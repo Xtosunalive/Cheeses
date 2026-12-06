@@ -121,13 +121,17 @@ export function ConceptGroupModal({
       onCancel={onClose}
       title={
         group ? (
-          <span className="inline-flex min-w-0 items-baseline gap-2">
+          <span className="inline-flex min-w-0 items-center gap-2">
             <Typography.Title level={4} className="mb-0! min-w-0 truncate">
               {group.label}
             </Typography.Title>
-            <Typography.Text type="secondary" className="shrink-0 tabular-nums">
-              · {items.length}
-            </Typography.Text>
+            <span
+              className="shrink-0 rounded-full px-2.5 py-px tabular-nums"
+              style={{ background: token.colorFillQuaternary, color: token.colorTextTertiary }}
+              data-testid="concept-group-modal-count"
+            >
+              {items.length}
+            </span>
           </span>
         ) : null
       }

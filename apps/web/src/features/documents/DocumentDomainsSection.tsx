@@ -100,6 +100,7 @@ export function DocumentDomainsSection({
   return (
     <SidePanelSection
       title="所属知识域"
+      count={resolvedDomains.length}
       testId="document-resolved-domains"
       extra={
         <Popover

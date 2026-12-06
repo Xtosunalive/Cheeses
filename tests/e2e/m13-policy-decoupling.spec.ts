@@ -690,19 +690,21 @@ test.describe("cheeses v1.3 M13 浏览器级 E2E（剧本 15：治理分层与�
         .locator('[data-testid="doc-tree-file"][data-doc-path="notes/复盘架构.md"]')
         .click();
 
-      // ④-1 节序断言：同步状态 → 所属知识域 → 原文标签 → 本文概念
+      // ④-1 ADR-084 统一布局断言：同步状态在页头，右侧 SidePanel 节序为 外部动作(Obsidian) → 所属知识域 → 原文标签 → 本文概念
       const statusBadge = page.getByTestId("doc-detail-status-badge");
+      const obsidianActions = page.getByTestId("obsidian-file-actions");
       const domainsSection = page.getByTestId("document-resolved-domains");
       const sourceTags = page.getByTestId("document-source-tags");
       const mentionedConcepts = page.getByTestId("document-mentioned-concepts");
+      await expect(statusBadge).toBeVisible();
       await expect(domainsSection).toBeVisible();
-      const yStatus = (await statusBadge.boundingBox())?.y ?? 0;
+      const yObsidian = (await obsidianActions.boundingBox())?.y ?? 0;
       const yDomains = (await domainsSection.boundingBox())?.y ?? 0;
       const yTags = (await sourceTags.boundingBox())?.y ?? Number.MAX_SAFE_INTEGER;
       const yMentioned = (await mentionedConcepts.boundingBox())?.y ?? 0;
       expect(
-        yStatus < yDomains && yDomains < yTags && yTags < yMentioned,
-        `SidePanel 节序必须为 同步状态 → 所属知识域 → 原文标签 → 本文概念（实测 ${yStatus} < ${yDomains} < ${yTags} < ${yMentioned}）`,
+        yObsidian < yDomains && yDomains < yTags && yTags < yMentioned,
+        `SidePanel 节序必须为 Obsidian → 所属知识域 → 原文标签 → 本文概念（实测 ${yObsidian} < ${yDomains} < ${yTags} < ${yMentioned}）`,
       ).toBe(true);
 
       // ④-2 规则命中行：工程笔记（来源短词「标签」）且无移出钮（规则命中零假删除钮）

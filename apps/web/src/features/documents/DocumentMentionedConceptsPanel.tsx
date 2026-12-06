@@ -1,5 +1,4 @@
 import { ObsidianFileActions, SidePanelSection } from "@/components/shell/SidePanel";
-import { DocumentStatusBadge } from "@/components/shell/StatusBadge";
 import { getConceptPaletteVars } from "@/lib/concept-palette";
 import { formatLocatorLabel } from "@/lib/obsidian";
 import type { DocumentResolvedDomain, Domain } from "@cheeses/shared";
@@ -13,7 +12,6 @@ import { DocumentDomainsSection } from "./DocumentDomainsSection";
 import type { DocumentMentionEntry } from "./document-mentions";
 
 export interface DocumentMentionedConceptsPanelProps {
-  status: "synced" | "drifted";
   relativePath: string;
   libraryName: string;
   sourceTags: string[];
@@ -43,7 +41,6 @@ export interface DocumentMentionedConceptsPanelProps {
 }
 
 export function DocumentMentionedConceptsPanel({
-  status,
   relativePath,
   libraryName,
   sourceTags,
@@ -239,15 +236,14 @@ export function DocumentMentionedConceptsPanel({
 
   return (
     <>
-      {/* Basic metadata pinned first: sync status + unified Obsidian jump（一卡一类，ADR-064） */}
+      {/* ① 外部动作：与概念详情右侧栏第 1 节对齐（同步状态已收进页头，ADR-084） */}
       <SidePanelSection>
-        <div className="flex items-center justify-between gap-2">
-          <DocumentStatusBadge status={status} testId="doc-detail-status-badge" />
+        <div className="flex flex-wrap items-center gap-1.5">
           <ObsidianFileActions libraryName={libraryName} relativePath={relativePath} />
         </div>
       </SidePanelSection>
 
-      {/* v1.3「所属知识域」恒在节：节序固定为 同步状态 → 所属知识域 → 原文标签（无则隐藏）→ 本文概念 */}
+      {/* ② 所属知识域 */}
       <DocumentDomainsSection
         resolvedDomains={resolvedDomains}
         customDomains={customDomains}
@@ -256,9 +252,9 @@ export function DocumentMentionedConceptsPanel({
         onToggleDocumentDomain={onToggleDocumentDomain}
       />
 
-      {/* 原文标签独立元素单独成节（用户裁决 2026-12-05，对齐 ADR-064 一卡一类） */}
+      {/* ③ 原文标签（裸数字计数，无则隐藏） */}
       {sourceTags.length > 0 ? (
-        <SidePanelSection title={`原文标签（${sourceTags.length}）`}>
+        <SidePanelSection title="原文标签" count={sourceTags.length}>
           <div className="flex flex-wrap gap-1.5" data-testid="document-source-tags">
             {sourceTags.map((tag) => (
               <Tag key={tag} style={{ marginInlineEnd: 0 }}>
@@ -269,9 +265,10 @@ export function DocumentMentionedConceptsPanel({
         </SidePanelSection>
       ) : null}
 
-      {/* Concepts section: grouped by status, sorted ascending by line number */}
+      {/* ④ 本文概念（裸数字计数，按状态分组与行号升序） */}
       <SidePanelSection
-        title={`本文概念（${enrichedMentions.length}）`}
+        title="本文概念"
+        count={enrichedMentions.length}
         extra={
           <div className="flex items-center gap-2">
             <Tooltip

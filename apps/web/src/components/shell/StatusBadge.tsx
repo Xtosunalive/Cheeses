@@ -4,7 +4,7 @@ import {
   getDocumentStatusSpec,
 } from "@/lib/status-display";
 import type { Certification, DocumentSyncStatus, FormatStatus } from "@cheeses/shared";
-import { theme } from "antd";
+import { Tooltip, theme } from "antd";
 import type { ReactNode } from "react";
 
 type StatusDotToken = "colorSuccess" | "colorWarning" | "colorError";
@@ -106,5 +106,39 @@ export function DocumentStatusBadge({
       label={spec.label}
       testId={testId}
     />
+  );
+}
+
+/**
+ * 全站唯一 PII 只读标记（ADR-080 / ADR-084）：6px 琥珀点 + 中性极浅灰胶囊，零彩底；
+ * 统一用于概念详情、待确认概念、文档详情、概念小卡与紧凑行列表，替代旧黄底 Tag 与洋红点。
+ */
+export function PiiBadge({
+  tooltip = "来源文档含敏感信息（系统只读标记）",
+  testId,
+}: {
+  tooltip?: string;
+  testId?: string;
+}) {
+  const { token } = theme.useToken();
+  return (
+    <Tooltip title={tooltip}>
+      <span
+        className="inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 micro"
+        style={{
+          background: token.colorFillQuaternary,
+          color: token.colorTextSecondary,
+        }}
+        aria-label={tooltip}
+        data-testid={testId}
+      >
+        <span
+          aria-hidden="true"
+          className="h-1.5 w-1.5 rounded-full"
+          style={{ background: token.colorWarning }}
+        />
+        PII
+      </span>
+    </Tooltip>
   );
 }

@@ -282,6 +282,7 @@ function AppWorkspace({
             onOpenPendingConcept={openPendingConcept}
             onOpenDocument={openDocument}
             onOpenInGraph={(conceptId) => navigate({ view: "graph", centerId: conceptId })}
+            onOpenZone={openZone}
             onBackToOrigin={() => navigate(originRoute)}
             onTitleResolved={setActiveConceptTitle}
           />

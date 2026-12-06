@@ -1,4 +1,5 @@
-import { Card, Input, theme } from "antd";
+import { DetailSectionLabel } from "@/components/shell/DetailPrimitives";
+import { Input } from "antd";
 import { ChipListEditor, SummaryField } from "./ConceptFormFields";
 import { RequiredMark, useFieldLabelStyle } from "./conceptFieldShared";
 
@@ -22,7 +23,7 @@ export interface ConceptBasicsCardProps {
   disabled?: boolean;
 }
 
-/** 基本信息 Card shared by pending / certified concept editors. */
+/** 名称与简介文档流表单节（ADR-084 去卡化，与概念详情阅读态 / 编辑态同构）。 */
 export function ConceptBasicsCard({
   nameInputId,
   name,
@@ -43,10 +44,10 @@ export function ConceptBasicsCard({
   disabled,
 }: ConceptBasicsCardProps) {
   const labelStyle = useFieldLabelStyle();
-  const { token } = theme.useToken();
 
   return (
-    <Card size="small" title="基本信息与简介">
+    <section className="space-y-4">
+      <DetailSectionLabel label="名称与简介" />
       <div className="space-y-4">
         <div className="space-y-1.5">
           <label htmlFor={nameInputId} className="block font-medium" style={labelStyle}>
@@ -93,6 +94,6 @@ export function ConceptBasicsCard({
           />
         ) : null}
       </div>
-    </Card>
+    </section>
   );
 }

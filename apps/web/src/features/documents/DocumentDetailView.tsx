@@ -5,7 +5,6 @@ import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { DEFAULT_DOMAIN_ID, type Domain } from "@cheeses/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { theme } from "antd";
 import { useEffect, useMemo, useState } from "react";
 import { AiConsentModal } from "./AiConsentModal";
 import type { DocumentConceptDrawerTarget } from "./DocumentConceptDrawerHost";
@@ -51,7 +50,6 @@ export function DocumentDetailView({
   onOpenZone,
 }: DocumentDetailViewProps) {
   const queryClient = useQueryClient();
-  const { token } = theme.useToken();
   const {
     actionError,
     setActionError,
@@ -213,9 +211,8 @@ export function DocumentDetailView({
       <SinglePageView
         rightInsetPx={drawerTarget ? 164 : 0}
         sidePanel={
-          <SidePanel title="文档信息" widthClass="w-[316px]">
+          <SidePanel ariaLabel="文档信息与操作">
             <DocumentMentionedConceptsPanel
-              status={doc.status}
               relativePath={doc.relative_path}
               libraryName={libraryName}
               sourceTags={sourceTags}
@@ -274,16 +271,7 @@ export function DocumentDetailView({
             onOpenCertifiedConcept={onOpenCertifiedConcept}
           />
 
-          <section className="space-y-2">
-            {/* 「原文预览」节标题退役（用户裁决 2026-12-05）：页面主体即原文预览、页名已表达，
-            仅保留划词 / 高亮状态的功能性提示行 */}
-            <div className="flex items-center justify-end gap-2">
-              <span style={{ color: token.colorTextTertiary }}>
-                {activeEntry
-                  ? `已高亮「${activeEntry.item.name}」（共 ${activeEntry.lines.length} 处）`
-                  : "划词新建概念，点击高亮词查看要点"}
-              </span>
-            </div>
+          <section>
             <WikilinkMarkdownPreview
               content={content_markdown}
               targetConceptMap={targetConceptMap}

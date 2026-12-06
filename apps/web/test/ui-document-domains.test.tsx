@@ -254,20 +254,24 @@ describe("SPEC document detail 所属知识域 section & one-time AI consent (v1
     flushModalMotion();
   });
 
-  it("places 所属知识域 between 同步状态 and 原文标签, before 本文概念", () => {
+  it("places status badge in page header and SidePanel order as Obsidian → 所属知识域 → 原文标签 → 本文概念 without hint bar (ADR-084)", () => {
     const html = renderDetailStatic(
       "doc-dir-1",
       detailResponse({ documentId: "doc-dir-1", sourceTags: ["架构"] }),
     );
 
     const statusIdx = html.indexOf('data-testid="doc-detail-status-badge"');
+    const obsidianIdx = html.indexOf('data-testid="obsidian-file-actions"');
     const domainsIdx = html.indexOf('data-testid="document-resolved-domains"');
     const tagsIdx = html.indexOf('data-testid="document-source-tags"');
     const conceptsIdx = html.indexOf('data-testid="document-mentioned-concepts"');
     expect(statusIdx).toBeGreaterThan(-1);
-    expect(domainsIdx).toBeGreaterThan(statusIdx);
+    expect(obsidianIdx).toBeGreaterThan(statusIdx);
+    expect(domainsIdx).toBeGreaterThan(obsidianIdx);
     expect(tagsIdx).toBeGreaterThan(domainsIdx);
     expect(conceptsIdx).toBeGreaterThan(tagsIdx);
+    expect(html).not.toContain(">文档信息<");
+    expect(html).not.toContain("划词新建概念");
   });
 
   it("renders compact domain rows with color dot, name, reason short word; 未归类 when zero hits", () => {

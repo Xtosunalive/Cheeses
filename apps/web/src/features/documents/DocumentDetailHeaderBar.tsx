@@ -1,4 +1,5 @@
-import { Alert, Button, Tooltip, Typography, theme } from "antd";
+import { DocumentStatusBadge, PiiBadge } from "@/components/shell/StatusBadge";
+import { Alert, Button, Typography, theme } from "antd";
 
 /**
  * 文档详情页头横幅与标题条（从 DocumentDetailView 拆出保持单组件 ≤400 行）：
@@ -52,7 +53,7 @@ export function DocumentDetailHeaderBar(props: {
       ) : null}
 
       <div
-        className="flex items-center justify-between gap-3 pb-2"
+        className="flex items-center justify-between gap-3 pb-3"
         style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}
       >
         <div className="flex min-w-0 items-center gap-2.5">
@@ -68,31 +69,16 @@ export function DocumentDetailHeaderBar(props: {
           <Typography.Title level={3} className="truncate">
             {props.docTitle}
           </Typography.Title>
+          <DocumentStatusBadge status={props.docStatus} testId="doc-detail-status-badge" />
           {props.piiTagged ? (
-            <Tooltip
-              title={
+            <PiiBadge
+              tooltip={
                 props.piiHitSummary
                   ? `含敏感信息：${props.piiHitSummary}`
                   : "含敏感信息（系统只读标记）"
               }
-            >
-              {/* ADR-080 零彩底：琥珀点 + 中性小徽章替代黄底 Tag */}
-              <span
-                className="inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 micro"
-                style={{
-                  background: token.colorFillQuaternary,
-                  color: token.colorTextSecondary,
-                }}
-                data-testid="document-detail-pii-tag"
-              >
-                <span
-                  aria-hidden="true"
-                  className="h-1.5 w-1.5 rounded-full"
-                  style={{ background: token.colorWarning }}
-                />
-                PII
-              </span>
-            </Tooltip>
+              testId="document-detail-pii-tag"
+            />
           ) : null}
         </div>
       </div>

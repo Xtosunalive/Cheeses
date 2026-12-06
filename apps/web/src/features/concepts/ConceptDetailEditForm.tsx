@@ -1,5 +1,6 @@
+import { DetailSectionLabel } from "@/components/shell/DetailPrimitives";
 import { type Concept, MAX_KEY_POINTS, MAX_SUMMARY_LENGTH } from "@cheeses/shared";
-import { AutoComplete, Button, Card, Form, Input, Select, Tooltip, theme } from "antd";
+import { AutoComplete, Button, Form, Input, Select, Tooltip, theme } from "antd";
 import type { FormInstance } from "antd";
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
@@ -100,9 +101,10 @@ export function ConceptDetailEditForm({
       layout="vertical"
       onValuesChange={onValuesChange}
       disabled={disabled}
-      className="flex flex-col gap-4"
+      className="flex flex-col gap-7"
     >
-      <Card size="small" title="名称与简介">
+      <section className="space-y-3">
+        <DetailSectionLabel label="名称与简介" />
         <Form.Item label="概念名" name="name" required style={{ marginBottom: 16 }}>
           <Input placeholder="概念名" data-testid="edit-name-input" />
         </Form.Item>
@@ -127,19 +129,10 @@ export function ConceptDetailEditForm({
             data-testid="edit-summary-input"
           />
         </Form.Item>
-      </Card>
+      </section>
 
-      <Card
-        size="small"
-        title={
-          <span>
-            核心要点
-            <span className="ml-2 font-normal tabular-nums" style={mutedStyle}>
-              （1–{MAX_KEY_POINTS} 条）
-            </span>
-          </span>
-        }
-      >
+      <section className="space-y-3">
+        <DetailSectionLabel label="核心要点" meta={`1–${MAX_KEY_POINTS} 条`} required />
         <Form.List name="keyPoints">
           {(fields, { add, remove }) => (
             <div className="space-y-2">
@@ -186,9 +179,10 @@ export function ConceptDetailEditForm({
             </div>
           )}
         </Form.List>
-      </Card>
+      </section>
 
-      <Card size="small" title="别名与标签">
+      <section className="space-y-3">
+        <DetailSectionLabel label="别名与标签" />
         <Form.Item
           label="别名"
           name="aliases"
@@ -228,19 +222,10 @@ export function ConceptDetailEditForm({
             data-testid="edit-tag-select"
           />
         </Form.Item>
-      </Card>
+      </section>
 
-      <Card
-        size="small"
-        title={
-          <span>
-            自由属性
-            <span className="ml-2 font-normal" style={mutedStyle}>
-              （选填，属性名唯一）
-            </span>
-          </span>
-        }
-      >
+      <section className="space-y-3">
+        <DetailSectionLabel label="自由属性" meta="选填，属性名唯一" />
         <Form.List name="propertyRows">
           {(fields, { add, remove }) => (
             <div className="space-y-2">
@@ -295,7 +280,7 @@ export function ConceptDetailEditForm({
             </div>
           )}
         </Form.List>
-      </Card>
+      </section>
     </Form>
   );
 }

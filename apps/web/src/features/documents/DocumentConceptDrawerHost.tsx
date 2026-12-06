@@ -82,9 +82,7 @@ export function DocumentConceptDrawerHost({
           drawerTarget.kind === "create" ? (
             <Space size={8} className="min-w-0">
               <span className="truncate font-semibold">新建概念：{drawerTarget.selectedText}</span>
-              <Tag color="processing" style={{ marginInlineEnd: 0 }}>
-                划词提炼
-              </Tag>
+              <Tag style={{ marginInlineEnd: 0 }}>划词提炼</Tag>
             </Space>
           ) : (
             <span className="truncate font-semibold">{drawerTarget.name}</span>
