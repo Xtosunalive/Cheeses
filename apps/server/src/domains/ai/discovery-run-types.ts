@@ -102,14 +102,24 @@ export function planDocumentChunks(
         if (splitIdx !== -1) {
           guardedGrounding = combinedDecision.text.slice(0, splitIdx);
           guardedChunkText = combinedDecision.text.slice(splitIdx + separator.length);
+          restoreMap = combinedDecision.restore_map;
+          if (combinedDecision.action === "redact") {
+            redactedCount = combinedDecision.hit_count;
+            chunkHitSummary = combinedDecision.hit_summary;
+          }
         } else {
+          // 防御：自定义正则若跨分隔符命中，丢弃参考块并回退仅对正文单独守卫，确保参考块绝不混入 verify_text
+          const fallback = piiGuard.guard(chunk.text, endpointBaseUrl);
+          if (fallback.action === "skip") {
+            return { skipped: true, piiHitSummary: fallback.hit_summary };
+          }
           guardedGrounding = "";
-          guardedChunkText = combinedDecision.text;
-        }
-        restoreMap = combinedDecision.restore_map;
-        if (combinedDecision.action === "redact") {
-          redactedCount = combinedDecision.hit_count;
-          chunkHitSummary = combinedDecision.hit_summary;
+          guardedChunkText = fallback.text;
+          restoreMap = fallback.restore_map;
+          if (fallback.action === "redact") {
+            redactedCount = fallback.hit_count;
+            chunkHitSummary = fallback.hit_summary;
+          }
         }
       }
     } else {

@@ -173,16 +173,22 @@ function isConceptEligibleForGrounding(
     return true;
   }
   const facts = { access_policy: accessPolicy, ignore_path_prefixes: ignorePrefixes };
-  return concept.evidence.some(
-    (ev) =>
+  return concept.evidence.some((ev) => {
+    const liveDoc = input.store.getDocumentById(ev.document_id);
+    return (
       evaluatePolicy(
         { kind: "local_owner" },
         "ai.batch_compile",
-        { kind: "document", document_id: ev.document_id, relative_path: ev.relative_path },
+        {
+          kind: "document",
+          document_id: ev.document_id,
+          relative_path: liveDoc?.document.relative_path ?? ev.relative_path,
+        },
         "cloud_api",
         facts,
-      ).decision === "allow",
-  );
+      ).decision === "allow"
+    );
+  });
 }
 
 /** 从当前切块提取 Markdown 标题短语与高频实词（去停用词），供 Tier 3 FTS5 补召。 */

@@ -7,6 +7,7 @@ import { SelectionLinkPanel } from "./SelectionLinkPanel";
 import { SelectionMultiMatchList } from "./SelectionMultiMatchList";
 import type { TextSelectionCreatePayload } from "./WikilinkMarkdownPreview";
 import {
+  buildToolbarCaretStyle,
   computeToolbarPlacement,
   findMatchedExistingConcepts,
   useSelectionToolbarDismiss,
@@ -169,22 +170,7 @@ export function SelectionToolbar({
     onCreateConcept(payload);
   };
 
-  const caretStyle =
-    placement === "right"
-      ? {
-          left: -5,
-          top: caretOffsetY,
-          transform: "translateY(-50%) rotate(45deg)",
-          borderLeft: `1px solid ${token.colorBorder}`,
-          borderBottom: `1px solid ${token.colorBorder}`,
-        }
-      : {
-          right: -5,
-          top: caretOffsetY,
-          transform: "translateY(-50%) rotate(45deg)",
-          borderRight: `1px solid ${token.colorBorder}`,
-          borderTop: `1px solid ${token.colorBorder}`,
-        };
+  const caretStyle = buildToolbarCaretStyle(placement, caretOffsetY, token.colorBorder);
 
   const content = (
     <div

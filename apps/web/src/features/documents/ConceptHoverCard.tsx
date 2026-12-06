@@ -44,6 +44,7 @@ export function ConceptHoverCard({
     left: target?.rect.left ?? 12,
     top: (target?.rect.bottom ?? 12) + 8,
   });
+  const [rejectConfirmOpen, setRejectConfirmOpen] = useState(false);
 
   const certifiedQuery = useQuery({
     queryKey: queryKeys.conceptDetail(target?.kind === "certified" ? target.ref : "__idle__"),
@@ -199,7 +200,11 @@ export function ConceptHoverCard({
         e.stopPropagation();
         onMouseEnter();
       }}
-      onMouseLeave={onMouseLeave}
+      onMouseLeave={() => {
+        if (!rejectConfirmOpen) {
+          onMouseLeave();
+        }
+      }}
       onMouseDown={(e) => e.stopPropagation()}
       onMouseUp={(e) => e.stopPropagation()}
     >
@@ -356,12 +361,20 @@ export function ConceptHoverCard({
               </Button>
             )}
             <Popconfirm
+              open={rejectConfirmOpen}
+              onOpenChange={(open) => {
+                setRejectConfirmOpen(open);
+                if (open) onMouseEnter();
+              }}
               title="确认永久忽略该待确认概念？"
               description="忽略后写入永久驳回记录，以后不会再出现。"
               okText="永久忽略"
               cancelText="取消"
               okButtonProps={{ danger: true, loading: rejectPendingMutation.isPending }}
-              onConfirm={() => rejectPendingMutation.mutate(pendingDetail.pending_key)}
+              onConfirm={() => {
+                setRejectConfirmOpen(false);
+                rejectPendingMutation.mutate(pendingDetail.pending_key);
+              }}
             >
               <Button
                 size="small"

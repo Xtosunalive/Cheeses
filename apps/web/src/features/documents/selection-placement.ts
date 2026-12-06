@@ -47,6 +47,28 @@ export function computeToolbarPlacement(
   return { placement, left: rawLeft, top: clampedTop, caretOffsetY };
 }
 
+export function buildToolbarCaretStyle(
+  placement: "right" | "left",
+  caretOffsetY: number,
+  borderColor: string,
+) {
+  return placement === "right"
+    ? {
+        left: -5,
+        top: caretOffsetY,
+        transform: "translateY(-50%) rotate(45deg)",
+        borderLeft: `1px solid ${borderColor}`,
+        borderBottom: `1px solid ${borderColor}`,
+      }
+    : {
+        right: -5,
+        top: caretOffsetY,
+        transform: "translateY(-50%) rotate(45deg)",
+        borderRight: `1px solid ${borderColor}`,
+        borderTop: `1px solid ${borderColor}`,
+      };
+}
+
 /** 按主词优先、别名其次匹配已确认概念，供划词工具条消歧与分流。 */
 export function findMatchedExistingConcepts(
   selectedText: string,

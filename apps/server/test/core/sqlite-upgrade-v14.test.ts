@@ -256,12 +256,28 @@ describe("SQLite 1.3.0 → 1.4.0 原地无损升版（ADR-085）", () => {
       ],
     });
 
-    // 重扫双链仅替 wikilink，绝不清空 llm_discovery 与 manual_selection
+    // 重扫双链仅替 wikilink，绝不清空 llm_discovery 与 manual_selection；
+    // 即使新扫出的 wikilink 与既有 manual_selection / llm_discovery 同名，也绝不抛 UNIQUE 约束冲突且保留富行
     store.setPendingConcepts([
       {
         pending_key: "双链词",
         origin: "wikilink",
         name: "双链词",
+        certification: "pending",
+        evidence: [
+          {
+            document_id: "doc-v13-1",
+            relative_path: "notes/v13.md",
+            content_hash: "sha256:v13-ack",
+            locator: "L3",
+            excerpt: "正文含 [[双链词]]。",
+          },
+        ],
+      },
+      {
+        pending_key: "手动暂存词",
+        origin: "wikilink",
+        name: "手动暂存词",
         certification: "pending",
         evidence: [
           {

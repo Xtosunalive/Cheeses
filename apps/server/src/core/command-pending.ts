@@ -4,6 +4,8 @@ import {
   DEFAULT_DOMAIN_ID,
   type DecisionEntry,
   type DuplicateConceptNotice,
+  MAX_KEY_POINTS,
+  MAX_SUMMARY_LENGTH,
   type PendingConcept,
   type PendingRelation,
   SPEC_VERSION,
@@ -163,12 +165,19 @@ export async function stashPendingConceptImpl(
   return { status: "created", pending: created };
 }
 
-/** 判定待确认概念草稿是否已满足 VAL-03（简介非空 + 要点 ≥1 + 出处 ≥1）。 */
+/** 判定待确认概念草稿是否已满足 VAL-03（简介 1–140 字 + 要点 1–5 条 + 出处 ≥1 条）。 */
 export function isPendingDraftReadyToConfirm(pending: PendingConcept | undefined): boolean {
   if (!pending) return false;
   const summary = (pending.draft_summary ?? "").trim();
+  const summaryLen = Array.from(summary).length;
   const points = (pending.draft_key_points ?? []).map((p) => p.trim()).filter(Boolean);
-  return summary.length > 0 && points.length >= 1 && pending.evidence.length >= 1;
+  return (
+    summaryLen > 0 &&
+    summaryLen <= MAX_SUMMARY_LENGTH &&
+    points.length >= 1 &&
+    points.length <= MAX_KEY_POINTS &&
+    pending.evidence.length >= 1
+  );
 }
 
 /**

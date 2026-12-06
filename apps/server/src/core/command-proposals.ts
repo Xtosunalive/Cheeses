@@ -378,10 +378,8 @@ export async function rejectPendingRelationImpl(
   return { rejected: true };
 }
 
-/** 归并组成员的 pending 行形状（CommandKernel.store 读通道）。 */
 type PendingRow = NonNullable<ReturnType<ReadModelStore["getPendingConcept"]>>;
 
-/** 具备 P2 单事务归并原语的 store 形状（SqliteFtsReadModelStore 已实现）。 */
 type AtomicClusterMergeStore = ReadModelStore & {
   applyClusterMergePending(
     merged: PendingConcept,
@@ -390,11 +388,7 @@ type AtomicClusterMergeStore = ReadModelStore & {
   ): void;
 };
 
-/**
- * 结构化能力探测（无类型断言、不改 ReadModelStore 接口）：store 是否提供单事务归并
- * 原语 `applyClusterMergePending`。未跟进该原语的备用 ReadModelStore 实现回落既有
- * 三步非原子路径（终态一致，仅缺事务边界）。
- */
+/** 探测 store 是否提供单事务归并原语 `applyClusterMergePending`。 */
 function supportsAtomicClusterMerge(store: ReadModelStore): store is AtomicClusterMergeStore {
   return (
     "applyClusterMergePending" in store && typeof store.applyClusterMergePending === "function"

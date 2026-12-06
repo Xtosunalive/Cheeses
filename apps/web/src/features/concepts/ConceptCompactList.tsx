@@ -75,8 +75,11 @@ function ConceptCompactRow({
       data-ready-to-confirm={isPending ? (isReady ? "true" : "false") : undefined}
     >
       {selectable && isPending ? (
-        // biome-ignore lint/a11y/useKeyWithClickEvents: 仅阻止勾选框点击事件冒泡触发整行跳转，Checkbox 本身完整支持键盘交互
-        <span className="inline-flex shrink-0 items-center" onClick={(e) => e.stopPropagation()}>
+        <span
+          className="inline-flex shrink-0 items-center"
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
+        >
           {isReady ? (
             <Checkbox
               checked={checked}
@@ -227,9 +230,11 @@ export function ConceptCompactList({
 
   const busy = batchConfirmMutation.isPending || batchRejectMutation.isPending;
   const allReadySelected =
-    readyPendingKeys.length > 0 && validSelectedKeys.length === readyPendingKeys.length;
+    readyPendingKeys.length > 0 &&
+    validSelectedKeys.length === Math.min(readyPendingKeys.length, 50);
   const someReadySelected =
-    validSelectedKeys.length > 0 && validSelectedKeys.length < readyPendingKeys.length;
+    validSelectedKeys.length > 0 &&
+    validSelectedKeys.length < Math.min(readyPendingKeys.length, 50);
 
   const handleToggleOne = (pendingKey: string, nextChecked: boolean) => {
     setSelectedKeys((prev) => {
@@ -259,7 +264,9 @@ export function ConceptCompactList({
               checked={allReadySelected}
               indeterminate={someReadySelected}
               disabled={readyPendingKeys.length === 0 || busy}
-              onChange={(e) => setSelectedKeys(e.target.checked ? [...readyPendingKeys] : [])}
+              onChange={(e) =>
+                setSelectedKeys(e.target.checked ? readyPendingKeys.slice(0, 50) : [])
+              }
               data-testid="pending-batch-select-all"
             >
               全选可确认（{readyPendingKeys.length}）
