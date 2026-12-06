@@ -61,16 +61,25 @@ export function PendingRelationsSection({
     const ref = side === "source" ? rel.source_ref : rel.target_ref;
     const name = side === "source" ? rel.source_name : rel.target_name;
     if (kind === "pending") {
-      // 「待确认」语义由区块标题唯一表达，端点仅以警示色 Tag 呈现概念名
+      // ADR-080 / ADR-084 零彩底：待确认端点用 6px 琥珀点 + 中性极浅灰胶囊替代黄底 Tag
       return (
-        <Tag
-          color="warning"
-          style={{ marginInlineEnd: 0, cursor: "pointer" }}
+        <button
+          type="button"
           onClick={() => onOpenPending(ref)}
+          className="inline-flex cursor-pointer items-center gap-1 rounded-full border-0 px-2 py-0.5 font-medium"
+          style={{
+            background: token.colorFillQuaternary,
+            color: token.colorText,
+          }}
           data-testid="pending-relation-endpoint-pending"
         >
+          <span
+            aria-hidden="true"
+            className="h-1.5 w-1.5 shrink-0 rounded-full"
+            style={{ background: token.colorWarning }}
+          />
           {name}
-        </Tag>
+        </button>
       );
     }
     return (
@@ -102,7 +111,7 @@ export function PendingRelationsSection({
             <div className="min-w-0 space-y-1">
               <div className="flex flex-wrap items-center gap-1.5">
                 {renderEndpoint(rel, "source")}
-                <Tag color="processing" style={{ marginInlineEnd: 0 }}>
+                <Tag style={{ marginInlineEnd: 0 }}>
                   {relationTypeDisplayName(rel.relation_type)}
                 </Tag>
                 <ArrowRight style={mutedStyle} aria-hidden="true" />
