@@ -27,8 +27,8 @@
 
 - **双权威存储分区（`SCHEMA_VERSION = "2.0.0"`）**：
   1. **知识真身权威区（`ontology/*.yaml + concepts/*.md`）**：3 核心对象（`SourceDocument` 增 `author_user_id`、`Concept` 增 `created_by / updated_by`、`Relation` 增双端作者溯源）+ `Domain`（增 `steward_user_ids[]`，零安全开关）+ `access_policy`；
-  2. **协作事务权威区（SQLite 内 9 张持久化表，严禁 `rebuildFromDisk` 清空）**：`org_departments`、`org_users`、`accounts`、`auth_sessions`、`change_proposals`、`activity_events`、`hash_audit_entries`、`mcp_tokens`、`system_change_cursors`；
-  3. **派生索引与 AI 缓冲区（可随时重算）**：`FTS5`、`sync_logs`、`ai_runs / pending_concepts (含 owner_user_id) / synonym_clusters / pending_relations / wiki_drafts / ai_audit_logs`；
+  2. **协作事务权威区（`.cheeses/collab.sqlite` 独立物理文件，10 张持久化表，永不自动删除）**：`org_departments`、`org_users`、`accounts`、`auth_sessions`、`change_proposals`、`activity_events`、`hash_audit_entries`、`mcp_tokens`、`system_change_cursors`、`concept_revisions`（单概念滚动保留 20 个 `Base` 快照支撑严格 3-Way 合并）；
+  3. **派生索引与 AI 缓冲区（`.cheeses/index.sqlite`，随时可丢弃重建）**：`FTS5`、`sync_logs`、`ai_runs / pending_concepts (含 owner_user_id) / synonym_clusters / pending_relations / wiki_drafts / ai_audit_logs`；
   4. **本机/服务端私有安全与密钥层（`.gitignore`）**：`.cheeses/local-security.json`（`0600`，含 `org_directory_items` 只读派生词源）+ `.env`（`CHEESES_SESSION_SECRET / OIDC / AI`）。
 - **4 角色 × TALOS 3 档风险协同模型（`ADR-088 / ADR-091`）**：
   - **4 角色**：`Owner`（系统与策略管理员）、`Domain Steward`（所属知识域分片审阅者）、`Contributor`（普通协作者）、`AIConsumer`（MCP 只读消费端）；
@@ -50,19 +50,19 @@ cheeses/
 ├── AGENTS.md / docs/ARCHITECTURE.md / docs/releases/v2.0.md / docs/contracts/{01,06,07,12}.md
 ├── packages/shared/src/                 # Zod v4 共享契约（auth-context / auth / org / proposals / activity / backup / audit-chain / api/*）
 ├── apps/server/src/
-│   ├── boot/                            # env.ts / sandbox.ts / bootstrap-owner.ts
+│   ├── boot/                            # config.ts / sandbox.ts / local-mounts.ts / bootstrap-owner.ts
 │   ├── core/                            # 【禁导 domains/*（Rule 1）】
 │   │   ├── auth-{principal,password,session,oidc,stack}.ts
-│   │   ├── {policy,policy-migration,risk-policy,action-factory,merge,audit-sanitizer,audit-chain}.ts
+│   │   ├── {policy,policy-migration,risk-policy,action-factory,merge,audit-sanitizer,audit-chain,backup-fs}.ts
 │   │   ├── {loader*,block-patcher,validator*,ignore-paths,local-security,logger,normalize}.ts
-│   │   ├── sqlite-collab-{schema,ops}.ts + sqlite-{schema,ai-schema,rows,engine,fts,health,rebuild,search,store,ai-ops,proposal-ops}.ts
+│   │   ├── collab-sqlite-{schema,ops}.ts + sqlite-{schema,ai-schema,rows,engine,fts,health,rebuild,search,store,ai-ops,proposal-ops}.ts
 │   │   └── command.ts + command-{merge,concepts,pending,batch-pending,proposals,relations,sources,wiki}.ts
 │   ├── domains/
 │   │   ├── org/                         # 【只读禁导 command（Rule 3）】types / csv-json-adapter / webhook-scim-adapter / sync-service / pii-projection / disambiguation / index
 │   │   ├── documents/                   # 【数据源】原有文件 + author-attribution / assets-tree
 │   │   ├── ontology/                    # 【Glossary 后端】原有文件 + steward-service / observability-service
 │   │   ├── proposals/                   # triage-queue / proposal-service / activity-service / index
-│   │   ├── backup/                      # manifest / exporter / restorer / index
+│   │   ├── backup/                      # 【只读清单与编排，磁盘原语统一调 core/backup-fs（守 Rule 2）】manifest / exporter / restorer / index
 │   │   ├── discovery/                   # 【只读禁写】AST 双链
 │   │   ├── ai/                          # 【只读禁写】原有文件 + org-pii-bridge / cross-user-growth
 │   │   ├── search/                      # ⌘K 检索 + FTS5 反向唤醒
