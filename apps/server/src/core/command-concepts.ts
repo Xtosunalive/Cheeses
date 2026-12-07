@@ -22,6 +22,7 @@ import {
   authorFieldsForUpdate,
   generateSafeConceptNotePath,
 } from "./command-audit.js";
+import { mergeAndApplyConceptUpdateImpl } from "./command-merge.js";
 import type { CommandKernel } from "./command.js";
 import { parseConceptFile, serializeConceptMarkdown } from "./loader-concepts.js";
 import { createDefaultDecisionsFile, loadDecisionsFile, sha256Hex } from "./loader-truth.js";
@@ -274,19 +275,14 @@ export async function updateConceptImpl(
   const proposedMarkdown = serializeConceptMarkdown(nextFrontmatter, patchedBody);
 
   if (actualSha256 !== input.expected_file_sha256) {
-    throw new CheesesError(
-      409,
-      "CONFLICT_DISK_MODIFIED",
-      "概念页在磁盘上已被外部修改，已拦截保存以防覆盖手改内容。",
-      {
-        details: [{ file: runtime.concept.note_path }],
-        conflict: {
-          ours: proposedMarkdown,
-          theirs: diskRaw,
-          latest_file_sha256: actualSha256,
-        },
-        remediation: "请重新加载磁盘最新版本后重试。",
-      },
+    return mergeAndApplyConceptUpdateImpl(
+      kernel,
+      runtime,
+      input,
+      diskRaw,
+      actualSha256,
+      proposedMarkdown,
+      actorUserId,
     );
   }
 

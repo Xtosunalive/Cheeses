@@ -80,10 +80,18 @@ export function GlossaryWorkspace({
     staleTime: 30_000,
   });
 
-  // 用于左树「待我处理」角标计数（仅当前登录用户可见的待确认候选数）
+  // 用于左树「待我处理」角标计数（仅当前登录用户可见的待确认候选数 + 协同治理待办数）
   const pendingCountQuery = useQuery({
     queryKey: queryKeys.concepts({ status: "pending" }),
     queryFn: () => apiClient.listConcepts({ status: "pending" }),
+    staleTime: 15_000,
+  });
+
+  const hasGovernanceEndpoint = typeof apiClient.listGovernanceProposals === "function";
+  const governanceCountQuery = useQuery({
+    queryKey: queryKeys.governanceProposals({ scope: "mine" }),
+    queryFn: () => apiClient.listGovernanceProposals({ scope: "mine" }),
+    enabled: hasGovernanceEndpoint,
     staleTime: 15_000,
   });
 
@@ -113,7 +121,10 @@ export function GlossaryWorkspace({
     });
   };
 
-  const pendingCount = pendingCountQuery.data?.counts.pending ?? 0;
+  const governancePendingCount =
+    (governanceCountQuery.data?.pending_mine_count ?? 0) +
+    (governanceCountQuery.data?.pending_steward_count ?? 0);
+  const pendingCount = (pendingCountQuery.data?.counts.pending ?? 0) + governancePendingCount;
 
   const overviewInitialFilters = useMemo(() => {
     if (scope.kind === "pending") {

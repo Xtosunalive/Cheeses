@@ -10,6 +10,7 @@ import {
 } from "@cheeses/shared";
 import writeFileAtomic from "write-file-atomic";
 import { assertPathInSandbox } from "../boot/sandbox.js";
+import { classifyConceptUpdateRisk } from "./action-factory.js";
 import type { AuditChainManager } from "./audit-chain.js";
 import type { CollabSqliteEngine } from "./collab-sqlite-ops.js";
 import {
@@ -65,6 +66,7 @@ export interface ExclusiveCommandContext {
 export interface CommandKernel {
   readonly libraryRealDir: string;
   readonly store: ReadModelStore;
+  readonly collab?: CollabSqliteEngine;
   enqueue<T>(task: () => Promise<T>): Promise<T>;
   atomicWriteRel(relPath: string, content: string): Promise<string>;
   getCurrentConcepts(): Map<string, Shared.Concept>;
@@ -222,9 +224,11 @@ export class CommandService implements CommandKernel {
     input: Shared.UpdateConceptRequest,
     auth?: AuthContext,
   ): Promise<Shared.ConceptWriteResponse> {
+    const existing = this.store.getConceptById(id)?.concept;
+    const riskTier: RiskTier = existing ? classifyConceptUpdateRisk(existing, input) : "L3";
     return this.audited(
       "concept.update",
-      "L3",
+      riskTier,
       id,
       auth,
       (uid) => updateConceptImpl(this, id, input, uid),

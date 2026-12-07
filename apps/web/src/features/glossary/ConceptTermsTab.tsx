@@ -1,4 +1,5 @@
 import { ApiClientError, apiClient } from "@/lib/api-client";
+import { isProposalQueuedResponse } from "@/lib/api-client-m17";
 import { toast } from "@/lib/toast";
 import type { ConceptDetailResponse } from "@cheeses/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -6,12 +7,13 @@ import { Alert, Button, Select, Tag, Typography, theme } from "antd";
 import { ArrowRight, Save } from "lucide-react";
 import { useEffect, useState } from "react";
 import { DetailSectionLabel } from "./ConceptDetailReadSections";
+import { type ConflictProposalContext, extractConflictFields } from "./ConflictDialog";
 
 export interface ConceptTermsTabProps {
   data: ConceptDetailResponse;
   disabled: boolean;
   onOpenConcept: (conceptId: string) => void;
-  onConflict: () => void;
+  onConflict: (ctx?: ConflictProposalContext) => void;
 }
 
 /**
@@ -48,14 +50,30 @@ export function ConceptTermsTab({
         aliases: nextAliases,
         expected_file_sha256: data.file_sha256,
       }),
-    onSuccess: async () => {
+    onSuccess: async (res) => {
       setErrorMsg(null);
-      toast.success("已保存别名");
+      if (isProposalQueuedResponse(res)) {
+        toast.info("已提交别名变更提案，等待域维护者审阅");
+      } else {
+        toast.success("已保存别名");
+      }
       await queryClient.invalidateQueries();
     },
-    onError: (err) => {
+    onError: (err, nextAliases) => {
       if (err instanceof ApiClientError && err.status === 409) {
-        onConflict();
+        onConflict({
+          conceptId: data.concept.id,
+          conflictFields: extractConflictFields(err),
+          baseFileSha256: data.file_sha256,
+          baseSnapshot: { aliases: data.concept.aliases },
+          patchPayload: {
+            name: data.concept.name,
+            summary: data.concept.summary,
+            key_points: data.concept.key_points,
+            aliases: nextAliases,
+            expected_file_sha256: data.file_sha256,
+          },
+        });
         return;
       }
       setErrorMsg(err instanceof ApiClientError ? err.message : "保存别名失败");

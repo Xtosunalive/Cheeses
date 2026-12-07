@@ -1,0 +1,289 @@
+import { ApiClientError, apiClient } from "@/lib/api-client";
+import { toast } from "@/lib/toast";
+import type { ChangeProposal } from "@cheeses/shared";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Alert, Button, Descriptions, Drawer, Input, Space, Tag, Typography, theme } from "antd";
+import { Check, Undo2, X } from "lucide-react";
+import { useState } from "react";
+import {
+  PROPOSAL_STATUS_META,
+  formatActionLabel,
+  formatFieldLabel,
+  formatPatchValuePreview,
+  getProposalTargetTitle,
+} from "./governanceLabels";
+
+export interface ProposalReviewDrawerProps {
+  proposal: ChangeProposal | null;
+  mode: "mine" | "steward";
+  onClose: () => void;
+  onOpenConcept?: (conceptId: string) => void;
+}
+
+/**
+ * v2.0 M17 变更提案审阅抽屉（ADR-088 / ADR-091）：
+ * - 展示目标概念、修改摘要、提交人、基线状态（含 pending / superseded 提示）；
+ * - Steward 模式支持填写审批意见并执行批准 / 驳回；
+ * - 本人提案模式支持撤回待审阅提案。
+ */
+export function ProposalReviewDrawer({
+  proposal,
+  mode,
+  onClose,
+  onOpenConcept,
+}: ProposalReviewDrawerProps) {
+  const { token } = theme.useToken();
+  const queryClient = useQueryClient();
+  const [comment, setComment] = useState("");
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [prevProposalId, setPrevProposalId] = useState<string | undefined>(proposal?.proposal_id);
+
+  if (proposal?.proposal_id !== prevProposalId) {
+    setPrevProposalId(proposal?.proposal_id);
+    setComment("");
+    setActionError(null);
+  }
+
+  const approveMutation = useMutation({
+    mutationFn: (id: string) =>
+      apiClient.approveGovernanceProposal(id, comment.trim() ? { comment: comment.trim() } : {}),
+    onSuccess: async () => {
+      setActionError(null);
+      toast.success("已批准并合并该变更提案");
+      await queryClient.invalidateQueries();
+      onClose();
+    },
+    onError: (err) => {
+      setActionError(err instanceof ApiClientError ? err.message : "批准提案失败，请重试。");
+    },
+  });
+
+  const rejectMutation = useMutation({
+    mutationFn: (id: string) =>
+      apiClient.rejectGovernanceProposal(id, comment.trim() ? { comment: comment.trim() } : {}),
+    onSuccess: async () => {
+      setActionError(null);
+      toast.success("已驳回该变更提案");
+      await queryClient.invalidateQueries();
+      onClose();
+    },
+    onError: (err) => {
+      setActionError(err instanceof ApiClientError ? err.message : "驳回提案失败，请重试。");
+    },
+  });
+
+  const withdrawMutation = useMutation({
+    mutationFn: (id: string) => apiClient.withdrawGovernanceProposal(id),
+    onSuccess: async () => {
+      setActionError(null);
+      toast.success("已撤回该变更提案");
+      await queryClient.invalidateQueries();
+      onClose();
+    },
+    onError: (err) => {
+      setActionError(err instanceof ApiClientError ? err.message : "撤回提案失败，请重试。");
+    },
+  });
+
+  const isBusy =
+    approveMutation.isPending || rejectMutation.isPending || withdrawMutation.isPending;
+
+  const statusMeta = proposal ? PROPOSAL_STATUS_META[proposal.status] : null;
+  const patchEntries = proposal ? Object.entries(proposal.patch_payload ?? {}) : [];
+  const canReview = mode === "steward" && proposal?.status === "pending";
+  const canWithdraw = mode === "mine" && proposal?.status === "pending";
+
+  return (
+    <Drawer
+      open={Boolean(proposal)}
+      onClose={onClose}
+      title={proposal ? `变更提案 · ${getProposalTargetTitle(proposal)}` : "变更提案详情"}
+      width={540}
+      destroyOnHidden
+    >
+      {proposal ? (
+        <div className="space-y-5" data-testid="proposal-review-drawer">
+          {proposal.status === "superseded" ? (
+            <Alert
+              type="warning"
+              showIcon
+              title="基线已过期"
+              description="该提案所基于的内容已被他人更新，已自动标记为过期，无法再直接批准。请基于最新内容重新提交。"
+              data-testid="proposal-superseded-alert"
+            />
+          ) : null}
+
+          <Descriptions
+            column={1}
+            size="small"
+            bordered
+            items={[
+              {
+                key: "target",
+                label: "目标对象",
+                children:
+                  proposal.target_kind === "concept" && onOpenConcept ? (
+                    <Button
+                      type="link"
+                      size="small"
+                      className="h-auto p-0"
+                      onClick={() => onOpenConcept(proposal.target_id)}
+                    >
+                      {getProposalTargetTitle(proposal)}
+                    </Button>
+                  ) : (
+                    getProposalTargetTitle(proposal)
+                  ),
+              },
+              {
+                key: "action",
+                label: "变更类型",
+                children: formatActionLabel(proposal.action_id),
+              },
+              {
+                key: "status",
+                label: "当前状态",
+                children: statusMeta ? (
+                  <Tag color={statusMeta.color} data-testid="proposal-drawer-status">
+                    {statusMeta.label}
+                  </Tag>
+                ) : null,
+              },
+              {
+                key: "submitter",
+                label: "提交人",
+                children: proposal.submitter_name ?? proposal.submitter_user_id,
+              },
+              {
+                key: "created_at",
+                label: "提交时间",
+                children: proposal.created_at,
+              },
+              ...(proposal.reviewer_user_id
+                ? [
+                    {
+                      key: "reviewer",
+                      label: "审阅人",
+                      children: proposal.reviewer_name ?? proposal.reviewer_user_id,
+                    },
+                  ]
+                : []),
+              ...(proposal.review_comment
+                ? [
+                    {
+                      key: "review_comment",
+                      label: "审阅意见",
+                      children: proposal.review_comment,
+                    },
+                  ]
+                : []),
+            ]}
+          />
+
+          {proposal.conflict_fields.length > 0 ? (
+            <div className="space-y-1.5">
+              <Typography.Text type="secondary">涉及冲突字段</Typography.Text>
+              <div>
+                <Space size={[6, 6]} wrap>
+                  {proposal.conflict_fields.map((field) => (
+                    <Tag key={field} color="warning">
+                      {formatFieldLabel(field)}
+                    </Tag>
+                  ))}
+                </Space>
+              </div>
+            </div>
+          ) : null}
+
+          <div className="space-y-2">
+            <Typography.Text type="secondary">拟变更内容摘要</Typography.Text>
+            <div
+              className="space-y-2 rounded-lg p-3"
+              style={{
+                background: token.colorBgLayout,
+                border: `1px solid ${token.colorBorderSecondary}`,
+              }}
+            >
+              {patchEntries.filter(
+                ([field]) => field !== "expected_file_sha256" && field !== "base_file_sha256",
+              ).length === 0 ? (
+                <Typography.Text type="secondary">无字段改动详情</Typography.Text>
+              ) : (
+                patchEntries
+                  .filter(
+                    ([field]) => field !== "expected_file_sha256" && field !== "base_file_sha256",
+                  )
+                  .map(([field, val]) => (
+                    <div key={field} className="space-y-0.5">
+                      <Typography.Text strong>{formatFieldLabel(field)}</Typography.Text>
+                      <Typography.Paragraph className="m-0!" type="secondary">
+                        {formatPatchValuePreview(val)}
+                      </Typography.Paragraph>
+                    </div>
+                  ))
+              )}
+            </div>
+          </div>
+
+          {actionError ? <Alert type="error" showIcon title={actionError} /> : null}
+
+          {canReview ? (
+            <div className="space-y-3 pt-2">
+              <div>
+                <Typography.Text type="secondary" className="mb-1 block">
+                  审批意见（可选）
+                </Typography.Text>
+                <Input.TextArea
+                  rows={3}
+                  maxLength={500}
+                  value={comment}
+                  onChange={(e) => setComment(e.target.value)}
+                  placeholder="填写批准说明或驳回理由"
+                  disabled={isBusy}
+                  data-testid="proposal-review-comment"
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button
+                  danger
+                  icon={<X />}
+                  loading={rejectMutation.isPending}
+                  disabled={isBusy}
+                  onClick={() => rejectMutation.mutate(proposal.proposal_id)}
+                  data-testid="btn-reject-proposal"
+                >
+                  驳回
+                </Button>
+                <Button
+                  type="primary"
+                  icon={<Check />}
+                  loading={approveMutation.isPending}
+                  disabled={isBusy}
+                  onClick={() => approveMutation.mutate(proposal.proposal_id)}
+                  data-testid="btn-approve-proposal"
+                >
+                  批准并合并
+                </Button>
+              </div>
+            </div>
+          ) : null}
+
+          {canWithdraw ? (
+            <div className="flex justify-end pt-2">
+              <Button
+                danger
+                icon={<Undo2 />}
+                loading={withdrawMutation.isPending}
+                disabled={isBusy}
+                onClick={() => withdrawMutation.mutate(proposal.proposal_id)}
+                data-testid="btn-withdraw-proposal"
+              >
+                撤回提案
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </Drawer>
+  );
+}

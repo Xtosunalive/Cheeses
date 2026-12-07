@@ -1,5 +1,6 @@
 import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { ApiClientError, apiClient } from "@/lib/api-client";
+import { isProposalQueuedResponse } from "@/lib/api-client-m17";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
 import type { ConceptDetailResponse, WakeupSuggestion } from "@cheeses/shared";
@@ -53,8 +54,12 @@ export function WakeupPanel({ conceptId, detail, onConflict, onOpenDocument }: W
         expected_file_sha256: detail.file_sha256,
       });
     },
-    onSuccess: async () => {
-      toast.success("已收录此出处到来源证据");
+    onSuccess: async (res) => {
+      if (isProposalQueuedResponse(res)) {
+        toast.info("已提交收录出处提案，等待域维护者审阅");
+      } else {
+        toast.success("已收录此出处到来源证据");
+      }
       await queryClient.invalidateQueries({ queryKey: queryKeys.conceptWakeup(conceptId) });
       await queryClient.invalidateQueries({ queryKey: queryKeys.conceptDetail(conceptId) });
     },

@@ -8,7 +8,7 @@ import { Hono } from "hono";
 import type { DocumentService } from "../domains/documents/index.js";
 import type { DomainService } from "../domains/ontology/index.js";
 import { type AppEnv, parseJsonBody } from "./helpers.js";
-import { requireLocalOwner, requireOwner } from "./middleware/auth.js";
+import { requireOwner } from "./middleware/auth.js";
 
 /**
  * 生长型逻辑知识域 CRUD routes（契约 07 §2.1「1.0 新」，ADR-049 / VAL-07）：
@@ -28,7 +28,7 @@ export function createDomainRoutes(domains: DomainService, documents: DocumentSe
     })
     .post(API_PATHS.DOMAINS, async (c) => {
       const body = await parseJsonBody(c, CreateDomainRequestSchema);
-      const result = await domains.createDomain(body, requireLocalOwner(c.get("auth")));
+      const result = await domains.createDomain(body, requireOwner(c.get("auth")));
       return c.json(result, 200);
     })
     .put(API_PATHS.DOMAIN_STEWARDS, async (c) => {
@@ -45,15 +45,12 @@ export function createDomainRoutes(domains: DomainService, documents: DocumentSe
       const result = await domains.updateDomain(
         c.req.param("id"),
         body,
-        requireLocalOwner(c.get("auth")),
+        requireOwner(c.get("auth")),
       );
       return c.json(result, 200);
     })
     .delete(API_PATHS.DOMAIN_BY_ID, async (c) => {
-      const result = await domains.deleteDomain(
-        c.req.param("id"),
-        requireLocalOwner(c.get("auth")),
-      );
+      const result = await domains.deleteDomain(c.req.param("id"), requireOwner(c.get("auth")));
       return c.json(result, 200);
     });
 }

@@ -6,6 +6,7 @@ import {
 import { Hono } from "hono";
 import type { DocumentService } from "../domains/documents/service.js";
 import { type AppEnv, parseJsonBody, parseQuery } from "./helpers.js";
+import { requireLocalOwner } from "./middleware/auth.js";
 
 /**
  * Documents routes (ADR-039, M5): the legacy flat document list and the manual register
@@ -25,14 +26,16 @@ export function createDocumentRoutes(documents: DocumentService) {
       return c.json(result, 200);
     })
     .patch(API_PATHS.DOCUMENT_AUTHOR, async (c) => {
+      const auth = requireLocalOwner(c.get("auth"));
       const id = c.req.param("id");
       const body = await parseJsonBody(c, PatchDocumentAuthorRequestSchema);
-      const result = await documents.updateDocumentAuthor(id, body, c.get("auth"));
+      const result = await documents.updateDocumentAuthor(id, body, auth);
       return c.json(result, 200);
     })
     .post(API_PATHS.DOCUMENT_ACKNOWLEDGE, async (c) => {
+      const auth = requireLocalOwner(c.get("auth"));
       const id = c.req.param("id");
-      const result = await documents.acknowledgeDocument(id, c.get("auth"));
+      const result = await documents.acknowledgeDocument(id, auth);
       return c.json(result, 200);
     });
 }

@@ -1,7 +1,7 @@
 import { UserMenu } from "@/components/shell/UserMenu";
 import type { ThemeMode } from "@/lib/theme";
-import { Breadcrumb, Button, Layout, Tag, Tooltip, Typography, theme } from "antd";
-import { Moon, Search, Sun } from "lucide-react";
+import { Badge, Breadcrumb, Button, Layout, Tag, Tooltip, Typography, theme } from "antd";
+import { Inbox, Moon, Search, Sun } from "lucide-react";
 
 export interface BreadcrumbItem {
   label: string;
@@ -13,6 +13,8 @@ export interface AppTopBarProps {
   breadcrumbs: BreadcrumbItem[];
   onBrandClick: () => void;
   onOpenGlobalSearch: () => void;
+  governancePendingCount?: number;
+  onOpenGovernance?: () => void;
   themeMode: ThemeMode;
   resolvedDark: boolean;
   onToggleTheme: () => void;
@@ -28,6 +30,8 @@ export function AppTopBar({
   breadcrumbs,
   onBrandClick,
   onOpenGlobalSearch,
+  governancePendingCount = 0,
+  onOpenGovernance,
   themeMode,
   resolvedDark,
   onToggleTheme,
@@ -100,6 +104,21 @@ export function AppTopBar({
       </div>
 
       <div className="flex min-w-0 items-center gap-2">
+        {onOpenGovernance ? (
+          <Tooltip title="治理待办">
+            <Badge count={governancePendingCount} size="small" overflowCount={99}>
+              <Button
+                type="text"
+                size="middle"
+                icon={<Inbox aria-hidden="true" />}
+                aria-label="治理待办"
+                onClick={onOpenGovernance}
+                data-testid="top-governance-badge"
+              />
+            </Badge>
+          </Tooltip>
+        ) : null}
+
         {/* v1.2（ADR-068 ⑨ / ADR-063）：搜索入口纯图标化，⌘K 热键与全局搜索弹窗零改动 */}
         <Tooltip title="搜索（⌘K）" trigger={["hover", "focus"]}>
           <Button

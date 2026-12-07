@@ -17,6 +17,7 @@ import { ConceptGraphTab } from "./ConceptGraphTab";
 import { ConceptObservabilityTab } from "./ConceptObservabilityTab";
 import { ConceptPropertiesTab } from "./ConceptPropertiesTab";
 import { ConceptTermsTab } from "./ConceptTermsTab";
+import type { ConflictProposalContext } from "./ConflictDialog";
 import { PendingRelationsSection } from "./PendingRelationsSection";
 import { WakeupPanel } from "./WakeupPanel";
 import { WikiDraftSection } from "./WikiDraftSection";
@@ -50,7 +51,7 @@ export interface CertifiedDetailMainSectionsProps {
   onOpenCreateRelation: () => void;
   onRemoveEvidenceKey: (key: string) => void;
   onRestoreEvidence: () => void;
-  onConflict: () => void;
+  onConflict: (ctx?: ConflictProposalContext) => void;
   onOpenInGraph?: (conceptId: string) => void;
 }
 

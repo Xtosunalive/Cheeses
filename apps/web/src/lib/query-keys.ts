@@ -45,4 +45,8 @@ export const queryKeys = {
   domainAssetsTree: (domainId: string) => ["domain-assets-tree", domainId] as const,
   conceptObservability: (id: string) => ["concept-observability", id] as const,
   conceptActivity: (id: string) => ["concept-activity", id] as const,
+  // --- v2.0 M17（协同治理提案与增量游标） ---
+  governanceProposals: (query?: { scope?: string; status?: string }) =>
+    ["governance-proposals", query ?? {}] as const,
+  changesSince: (cursor?: number) => ["changes-since", cursor ?? 0] as const,
 };

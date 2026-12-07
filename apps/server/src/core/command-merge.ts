@@ -1,0 +1,164 @@
+import {
+  CheesesError,
+  type Concept,
+  type ConceptFrontmatter,
+  type ConceptWriteResponse,
+  SPEC_VERSION,
+  type UpdateConceptRequest,
+} from "@cheeses/shared";
+import { patchConceptKeyPoints, splitMarkdownFrontmatter } from "./block-patcher.js";
+import { authorFieldsForUpdate } from "./command-audit.js";
+import type { CommandKernel } from "./command.js";
+import { parseConceptFile, serializeConceptMarkdown } from "./loader-concepts.js";
+import { mergeConceptThreeWay } from "./merge.js";
+import {
+  findDuplicateConceptMatches,
+  validateConceptKnowledgeGranularity,
+  validateConceptNameNotEmpty,
+  validateProperties,
+} from "./validator.js";
+
+function parseSnapshotConcept(jsonStr: string): Concept | null {
+  try {
+    const parsed: unknown = JSON.parse(jsonStr);
+    if (typeof parsed === "object" && parsed !== null && "id" in parsed && "name" in parsed) {
+      return parsed as Concept;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function mergeAndApplyConceptUpdateImpl(
+  kernel: CommandKernel,
+  runtime: NonNullable<ReturnType<CommandKernel["store"]["getConceptById"]>>,
+  input: UpdateConceptRequest,
+  diskRaw: string,
+  actualSha256: string,
+  proposedMarkdown: string,
+  actorUserId?: string,
+): Promise<ConceptWriteResponse> {
+  const conflictPayload = {
+    ours: proposedMarkdown,
+    theirs: diskRaw,
+    latest_file_sha256: actualSha256,
+  };
+
+  const currentRevisionJson = kernel.collab?.getConceptRevisionBySha(
+    runtime.concept.id,
+    actualSha256,
+  );
+  if (!currentRevisionJson) {
+    throw new CheesesError(
+      409,
+      "CONFLICT_DISK_MODIFIED",
+      "概念页在磁盘上已被外部修改，已拦截保存以防覆盖手改内容。",
+      {
+        details: [{ file: runtime.concept.note_path }],
+        conflict: conflictPayload,
+        remediation: "请重新加载磁盘最新版本后重试。",
+      },
+    );
+  }
+
+  const baseRevisionJson = kernel.collab?.getConceptRevisionBySha(
+    runtime.concept.id,
+    input.expected_file_sha256,
+  );
+  const baseConcept = baseRevisionJson ? parseSnapshotConcept(baseRevisionJson) : null;
+  if (!baseConcept) {
+    throw new CheesesError(
+      409,
+      "CONFLICT_DISK_MODIFIED",
+      "概念基准版本快照已超出保留窗口或不存在，无法自动合并。",
+      {
+        details: [
+          {
+            file: runtime.concept.note_path,
+            field: "expected_file_sha256",
+            rule: "BASE_SNAPSHOT_MISSING",
+            message: "基线快照缺失或超出 20 版本窗口",
+          },
+        ],
+        conflict: conflictPayload,
+        remediation: "请刷新最新版本，或一键转为变更提案交由维护者审阅。",
+      },
+    );
+  }
+
+  const currentParsed = parseConceptFile(diskRaw, runtime.concept.note_path);
+  const mergeResult = mergeConceptThreeWay(baseConcept, currentParsed.concept, input);
+  if (mergeResult.conflict) {
+    throw new CheesesError(
+      409,
+      "MERGE_CONFLICT",
+      `多人同时修改了字段（${mergeResult.conflict_fields.join("、")}），已拦截保存以防覆盖。`,
+      {
+        details: mergeResult.conflict_fields.map((field) => ({
+          file: runtime.concept.note_path,
+          field,
+          rule: "MERGE_CONFLICT",
+          message: "双方同时修改了该字段",
+        })),
+        conflict: conflictPayload,
+        remediation: "请查看冲突字段，或一键转为变更提案交由域维护者审批。",
+      },
+    );
+  }
+
+  const merged = mergeResult.merged;
+  validateConceptNameNotEmpty(merged.name);
+  validateConceptKnowledgeGranularity({
+    summary: merged.summary,
+    key_points: merged.key_points,
+    requireEvidence: false,
+  });
+  validateProperties(merged.properties, runtime.concept.note_path);
+
+  const duplicateWarning = findDuplicateConceptMatches({
+    name: merged.name,
+    aliases: merged.aliases,
+    domainIds: merged.domain_ids,
+    existingConcepts: kernel.getCurrentConcepts().values(),
+    excludeConceptId: runtime.concept.id,
+  });
+
+  const nextVersion = kernel.store.getMeta().currentOntologyVersion + 1;
+  const nextFrontmatter: ConceptFrontmatter = {
+    spec_version: SPEC_VERSION,
+    id: merged.id,
+    domain_ids: merged.domain_ids,
+    name: merged.name,
+    aliases: merged.aliases,
+    summary: merged.summary,
+    tags: merged.tags,
+    certification: "certified",
+    ontology_version: nextVersion,
+    properties: merged.properties,
+    evidence: merged.evidence,
+    lifecycle: merged.lifecycle,
+    ...authorFieldsForUpdate(
+      currentParsed.concept.created_by_user_id,
+      currentParsed.concept.updated_by_user_id,
+      actorUserId,
+    ),
+  };
+
+  const split = splitMarkdownFrontmatter(diskRaw);
+  const patchedBody = patchConceptKeyPoints(split.bodyRaw, merged.key_points, nextFrontmatter.name);
+  const mergedMarkdown = serializeConceptMarkdown(nextFrontmatter, patchedBody);
+
+  const newSha256 = await kernel.atomicWriteRel(runtime.concept.note_path, mergedMarkdown);
+  await kernel.bumpAndPersistOntologyVersionUnlocked(nextVersion);
+
+  const reparsed = parseConceptFile(mergedMarkdown, runtime.concept.note_path);
+  kernel.store.setRuntimeConcept(reparsed);
+
+  return {
+    concept: reparsed.concept,
+    file_sha256: newSha256,
+    ontology_version: nextVersion,
+    ...(duplicateWarning ? { duplicate_warning: duplicateWarning } : {}),
+  };
+}

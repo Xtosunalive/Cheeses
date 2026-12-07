@@ -225,6 +225,14 @@ export const API_PATHS = {
   DOMAIN_ASSETS_TREE: "/api/domains/:id/assets-tree",
   CONCEPT_OBSERVABILITY: "/api/concepts/:id/observability",
   CONCEPT_ACTIVITY: "/api/concepts/:id/activity",
+
+  // --- v2.0 M17 新增（ADR-088 / ADR-091 / ADR-094：变更提案队列与增量游标轮询） ---
+  GOVERNANCE_PROPOSALS: "/api/governance/proposals",
+  GOVERNANCE_PROPOSAL_BY_ID: "/api/governance/proposals/:id",
+  GOVERNANCE_PROPOSAL_APPROVE: "/api/governance/proposals/:id/approve",
+  GOVERNANCE_PROPOSAL_REJECT: "/api/governance/proposals/:id/reject",
+  GOVERNANCE_PROPOSAL_WITHDRAW: "/api/governance/proposals/:id/withdraw",
+  SYSTEM_CHANGES_SINCE: "/api/system/changes-since",
 } as const;
 
 export const apiPathHelpers = {
@@ -255,6 +263,14 @@ export const apiPathHelpers = {
   conceptObservability: (id: string): string =>
     `/api/concepts/${encodeURIComponent(id)}/observability`,
   conceptActivity: (id: string): string => `/api/concepts/${encodeURIComponent(id)}/activity`,
+  governanceProposalById: (id: string): string =>
+    `/api/governance/proposals/${encodeURIComponent(id)}`,
+  governanceProposalApprove: (id: string): string =>
+    `/api/governance/proposals/${encodeURIComponent(id)}/approve`,
+  governanceProposalReject: (id: string): string =>
+    `/api/governance/proposals/${encodeURIComponent(id)}/reject`,
+  governanceProposalWithdraw: (id: string): string =>
+    `/api/governance/proposals/${encodeURIComponent(id)}/withdraw`,
 } as const;
 
 /**

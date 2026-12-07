@@ -4,6 +4,7 @@ import { API_PATHS } from "@cheeses/shared";
 import { describe, expect, it } from "vitest";
 import { createTempVault } from "../../../../vitest.setup.js";
 import { type AppType, createApp } from "../../src/app.js";
+import { RISK_POLICY_TABLE } from "../../src/core/risk-policy.js";
 
 const ROUTES_DIR = path.resolve(import.meta.dirname, "../../src/routes");
 
@@ -170,12 +171,27 @@ describe("routes audit (API_PATHS single source & duplicate mount guard)", () =>
         routeFile: "audit.ts",
         keys: ["AUDIT_CHAIN_VERIFY"],
       },
+      {
+        routeFile: "governance.ts",
+        keys: [
+          "GOVERNANCE_PROPOSALS",
+          "GOVERNANCE_PROPOSAL_BY_ID",
+          "GOVERNANCE_PROPOSAL_APPROVE",
+          "GOVERNANCE_PROPOSAL_REJECT",
+          "GOVERNANCE_PROPOSAL_WITHDRAW",
+        ],
+      },
     ];
     const excused = new Set<string>(
       TRANSITION_ROUTE_EXEMPTIONS.flatMap(({ routeFile, keys }) =>
         fs.existsSync(path.join(ROUTES_DIR, routeFile)) ? [] : keys,
       ),
     );
+    // M17 Wave 1 过渡豁免：一旦 routes/system.ts 引用 SYSTEM_CHANGES_SINCE 即自动收紧
+    const systemRouteSrc = fs.readFileSync(path.join(ROUTES_DIR, "system.ts"), "utf8");
+    if (!systemRouteSrc.includes("SYSTEM_CHANGES_SINCE")) {
+      excused.add("SYSTEM_CHANGES_SINCE");
+    }
     const blocking = unreferenced.filter((key) => !excused.has(key));
     expect(blocking).toEqual([]);
   });
@@ -359,6 +375,41 @@ describe("Rule 9 service auth & caller audit chain guard (v2.0 M15)", () => {
         src.includes('c.get("auth")') || src.includes("c.get('auth')"),
         `${fileName} must pass c.get("auth") to enforce ADR-094 author isolation`,
       ).toBe(true);
+    }
+  });
+
+  it("validates RISK_POLICY_TABLE covers key write endpoints with valid risk_tier (Rule 9 / M17)", () => {
+    const actionIds = new Set<string>();
+    for (const entry of RISK_POLICY_TABLE) {
+      expect(entry.action_id.length).toBeGreaterThan(0);
+      expect(actionIds.has(entry.action_id), `duplicate action_id: ${entry.action_id}`).toBe(false);
+      actionIds.add(entry.action_id);
+      expect(["L1", "L2", "L3"]).toContain(entry.risk_tier);
+      expect(["POST", "PATCH", "PUT", "DELETE"]).toContain(entry.method);
+      expect(entry.path_pattern.startsWith("/api/")).toBe(true);
+    }
+
+    const coveredPaths = new Set(RISK_POLICY_TABLE.map((e) => e.path_pattern));
+    const requiredWritePaths = [
+      API_PATHS.CONCEPTS,
+      API_PATHS.CONCEPT_BY_ID,
+      API_PATHS.CONCEPTS_CONFIRM,
+      API_PATHS.CONCEPTS_BATCH_CONFIRM,
+      API_PATHS.CONCEPTS_REJECT,
+      API_PATHS.CONCEPTS_BATCH_REJECT,
+      API_PATHS.CONCEPT_WIKI_APPLY,
+      API_PATHS.CONCEPT_CLUSTER_ACCEPT,
+      API_PATHS.RELATIONS,
+      API_PATHS.RELATION_BY_ID,
+      API_PATHS.DOMAINS,
+      API_PATHS.DOMAIN_STEWARDS,
+      API_PATHS.ORG_SYNC,
+      API_PATHS.BACKUP_EXPORT,
+      API_PATHS.GOVERNANCE_PROPOSALS,
+      API_PATHS.GOVERNANCE_PROPOSAL_APPROVE,
+    ];
+    for (const reqPath of requiredWritePaths) {
+      expect(coveredPaths.has(reqPath), `RISK_POLICY_TABLE missing ${reqPath}`).toBe(true);
     }
   });
 });

@@ -9,6 +9,7 @@ import { Hono } from "hono";
 import type { DiscoveryPipeline } from "../domains/ai/discovery-pipeline.js";
 import type { AiService } from "../domains/ai/index.js";
 import type { WikiDrafter } from "../domains/ai/wiki-drafter.js";
+import type { TalosGovernanceGate } from "../domains/governance/index.js";
 import { type AppEnv, parseJsonBody } from "./helpers.js";
 import { requireLocalOwner } from "./middleware/auth.js";
 
@@ -20,7 +21,12 @@ import { requireLocalOwner } from "./middleware/auth.js";
  * - `AI_WIKI_DRAFT`（M9）：生成只读预览草稿（磁盘零改动，CAS 双指纹入库）；
  * - `AI_WIKI_DRAFT_BY_CONCEPT`（M9）：放弃草稿（仅改 SQLite）。
  */
-export function createAiRoutes(ai: AiService, discovery: DiscoveryPipeline, wiki: WikiDrafter) {
+export function createAiRoutes(
+  ai: AiService,
+  discovery: DiscoveryPipeline,
+  wiki: WikiDrafter,
+  talos?: TalosGovernanceGate,
+) {
   return new Hono<AppEnv>()
     .get(API_PATHS.AI_STATUS, (c) => {
       return c.json(ai.getStatus(), 200);
@@ -37,14 +43,16 @@ export function createAiRoutes(ai: AiService, discovery: DiscoveryPipeline, wiki
       return c.json(result, 200);
     })
     .post(API_PATHS.AI_DISCOVERY_RUN, async (c) => {
-      requireLocalOwner(c.get("auth"));
+      const auth = requireLocalOwner(c.get("auth"));
       const body = await parseJsonBody(c, DiscoveryRunRequestSchema);
+      talos?.assertAiDiscoveryAccess(body, auth);
       const result = await discovery.runDiscovery(body);
       return c.json(result, 200);
     })
     .post(API_PATHS.AI_WIKI_DRAFT, async (c) => {
-      requireLocalOwner(c.get("auth"));
+      const auth = requireLocalOwner(c.get("auth"));
       const body = await parseJsonBody(c, WikiDraftRequestSchema);
+      talos?.assertAiWikiDraftAccess(body.concept_id, body.one_time_consent, auth);
       const result = await wiki.draftWiki({
         conceptId: body.concept_id,
         oneTimeConsent: body.one_time_consent,
@@ -52,8 +60,9 @@ export function createAiRoutes(ai: AiService, discovery: DiscoveryPipeline, wiki
       return c.json(result, 200);
     })
     .delete(API_PATHS.AI_WIKI_DRAFT_BY_CONCEPT, async (c) => {
-      requireLocalOwner(c.get("auth"));
+      const auth = requireLocalOwner(c.get("auth"));
       const conceptId = c.req.param("concept_id");
+      talos?.assertAiWikiDraftAccess(conceptId, false, auth);
       return c.json(wiki.discardDraft(conceptId), 200);
     });
 }

@@ -241,3 +241,13 @@ export function listConceptActivityEvents(
     };
   });
 }
+
+export {
+  type InsertChangeProposalInput,
+  getChangeProposalById,
+  getLatestSystemChangeCursor,
+  insertChangeProposal,
+  listChangeProposals,
+  listSystemChangesSince,
+  updateChangeProposalStatus,
+} from "./collab-proposal-ops.js";

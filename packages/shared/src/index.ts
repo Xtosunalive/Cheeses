@@ -9,6 +9,7 @@ export * from "./constants.js";
 export * from "./entities.js";
 export * from "./error-registry.js";
 export * from "./errors.js";
+export * from "./governance.js";
 export * from "./local-security.js";
 export * from "./normalize.js";
 export * from "./org.js";

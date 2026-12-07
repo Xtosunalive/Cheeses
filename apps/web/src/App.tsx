@@ -2,10 +2,12 @@ import { AppSideNav } from "@/components/shell/AppSideNav";
 import { AppTopBar, type BreadcrumbItem } from "@/components/shell/AppTopBar";
 import { AuthGate } from "@/components/shell/AuthGate";
 import { EmptyLibraryState, LoadErrorState } from "@/components/shell/LibraryStateOverlay";
+import { RemoteChangesNotifier } from "@/components/shell/RemoteChangesBanner";
 import { CertifiedConceptDetail } from "@/features/glossary/CertifiedConceptDetail";
 import { CreateConceptDialog } from "@/features/glossary/CreateConceptDialog";
 import { GlossaryWorkspace } from "@/features/glossary/GlossaryWorkspace";
 import { PendingConceptDetail } from "@/features/glossary/PendingConceptDetail";
+import { ProposalsInboxView, useGovernancePendingCount } from "@/features/governance";
 import { GraphView } from "@/features/graph/GraphView";
 import { GlobalSearchModal, useGlobalSearchHotkey } from "@/features/search/GlobalSearchModal";
 import { SettingsLayout, settingsPanelTitle } from "@/features/settings/SettingsLayout";
@@ -20,6 +22,8 @@ import {
   type SettingsPanel,
   buildRouteBreadcrumbs,
   getPrimarySection,
+  glossaryRouteToScope,
+  glossaryScopeToRoute,
   jumpToRoute,
   useHashRouter,
   useOriginRoute,
@@ -114,6 +118,7 @@ function AppWorkspace({
     queryKey: queryKeys.systemStatus,
     queryFn: apiClient.getSystemStatus,
   });
+  const governancePendingCount = useGovernancePendingCount();
 
   // 手动扫盘已收口进设置页统一流水卡（ADR-054①）；App 仅保留 rebuild 供 LoadErrorState 兜底。
   const rebuildMutation = useLibraryRebuild(setActionErrorBanner);
@@ -229,33 +234,14 @@ function AppWorkspace({
       case "glossary":
         return (
           <GlossaryWorkspace
-            initialScope={
-              route.domain
-                ? { kind: "domain", domainId: route.domain }
-                : route.pending
-                  ? { kind: "pending" }
-                  : route.unassigned
-                    ? { kind: "unassigned" }
-                    : { kind: "all" }
-            }
+            initialScope={glossaryRouteToScope(route)}
             initialFilters={{
               status: route.status,
               tag: route.tag,
               groupBy: route.groupBy,
               q: route.q,
             }}
-            onRouteSync={(next) =>
-              navigate({
-                view: "glossary",
-                ...(next.scope.kind === "domain" ? { domain: next.scope.domainId } : {}),
-                ...(next.scope.kind === "pending" ? { pending: true } : {}),
-                ...(next.scope.kind === "unassigned" ? { unassigned: true } : {}),
-                status: next.status,
-                tag: next.tag || undefined,
-                groupBy: next.groupBy !== "domain" ? next.groupBy : undefined,
-                q: next.q.trim() || undefined,
-              })
-            }
+            onRouteSync={(next) => navigate(glossaryScopeToRoute(next))}
             onOpenCertified={openCertifiedConcept}
             onOpenPending={openPendingConcept}
             onOpenCreateConcept={() => setCreateConceptOpen(true)}
@@ -338,6 +324,15 @@ function AppWorkspace({
             onBackToGlossary={() => navigate({ view: "glossary" })}
           />
         );
+
+      case "governance":
+        return (
+          <ProposalsInboxView
+            initialTab={route.tab}
+            onOpenConcept={openCertifiedConcept}
+            onTabChange={(tab) => navigate({ view: "governance", tab })}
+          />
+        );
     }
   };
 
@@ -348,10 +343,14 @@ function AppWorkspace({
         breadcrumbs={breadcrumbs}
         onBrandClick={() => navigate({ view: "glossary" })}
         onOpenGlobalSearch={() => setGlobalSearchOpen(true)}
+        governancePendingCount={governancePendingCount}
+        onOpenGovernance={() => navigate({ view: "governance" })}
         themeMode={themeMode}
         resolvedDark={resolvedDark}
         onToggleTheme={onToggleTheme}
       />
+
+      <RemoteChangesNotifier />
 
       {actionErrorBanner ? (
         <div className="shrink-0" data-testid="global-error-banner">

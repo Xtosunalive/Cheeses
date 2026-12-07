@@ -67,5 +67,7 @@ export function buildRouteBreadcrumbs(input: {
         { label: "设置", onClick: () => navigate({ view: "settings", panel: route.panel }) },
         { label: settingsPanelLabel },
       ];
+    case "governance":
+      return [{ label: "治理待办" }];
   }
 }

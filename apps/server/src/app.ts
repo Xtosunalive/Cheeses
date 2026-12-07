@@ -24,7 +24,12 @@ import { AiService, DiscoveryPipeline, WikiDrafter } from "./domains/ai/index.js
 import { BackupService } from "./domains/backup/index.js";
 import { type DiscovererPort, RemarkWikilinkDiscoverer } from "./domains/discovery/index.js";
 import { DocumentService, LibraryWatcher } from "./domains/documents/index.js";
-import { ActivityService } from "./domains/governance/index.js";
+import {
+  ActivityService,
+  ChangeProposalService,
+  TalosGovernanceGate,
+  TriageQueueService,
+} from "./domains/governance/index.js";
 import { McpService } from "./domains/mcp/index.js";
 import {
   AccessPolicyService,
@@ -37,6 +42,7 @@ import { OrgService } from "./domains/org/index.js";
 import { SearchService } from "./domains/search/index.js";
 import {
   AuditChainService,
+  ChangesCursorService,
   SecuritySettingsService,
   SystemService,
 } from "./domains/system/index.js";
@@ -47,6 +53,7 @@ import { createBackupRoutes } from "./routes/backup.js";
 import { createConceptRoutes } from "./routes/concepts.js";
 import { createDocumentRoutes } from "./routes/documents.js";
 import { createDomainRoutes } from "./routes/domains.js";
+import { createGovernanceRoutes } from "./routes/governance.js";
 import { createGraphRoutes } from "./routes/graph.js";
 import type { AppEnv } from "./routes/helpers.js";
 import { createMcpRoutes } from "./routes/mcp.js";
@@ -84,7 +91,11 @@ export interface ServerServices {
   readonly accessPolicy: AccessPolicyService;
   readonly proposals: ProposalService;
   readonly activity: ActivityService;
+  readonly triageQueue: TriageQueueService;
+  readonly governanceProposals: ChangeProposalService;
+  readonly talosGate: TalosGovernanceGate;
   readonly system: SystemService;
+  readonly changesCursor: ChangesCursorService;
   readonly security: SecuritySettingsService;
   readonly ai: AiService;
   readonly discoveryPipeline: DiscoveryPipeline;
@@ -153,7 +164,15 @@ function buildHonoApp(services: ServerServices) {
 
   // Mount all domain route slices at "/" (each route uses API_PATHS.* directly — zero double "/api/api/")
   const app = base
-    .route("/", createSystemRoutes(services.system, services.documents, services.security))
+    .route(
+      "/",
+      createSystemRoutes(
+        services.system,
+        services.documents,
+        services.security,
+        services.changesCursor,
+      ),
+    )
     .route("/", createDocumentRoutes(services.documents))
     .route(
       "/",
@@ -166,7 +185,15 @@ function buildHonoApp(services: ServerServices) {
       ),
     )
     .route("/", createDomainRoutes(services.domains, services.documents))
-    .route("/", createAiRoutes(services.ai, services.discoveryPipeline, services.wikiDrafter))
+    .route(
+      "/",
+      createAiRoutes(
+        services.ai,
+        services.discoveryPipeline,
+        services.wikiDrafter,
+        services.talosGate,
+      ),
+    )
     .route(
       "/",
       createConceptRoutes(
@@ -174,9 +201,11 @@ function buildHonoApp(services: ServerServices) {
         services.search,
         services.proposals,
         services.activity,
+        services.talosGate,
       ),
     )
-    .route("/", createRelationRoutes(services.ontology, services.proposals))
+    .route("/", createRelationRoutes(services.ontology, services.proposals, services.talosGate))
+    .route("/", createGovernanceRoutes(services.triageQueue, services.governanceProposals))
     .route("/", createGraphRoutes(services.ontology))
     .route("/", createSearchRoutes(services.search))
     .route("/", createMcpRoutes(services.mcp))
@@ -252,6 +281,10 @@ export function createApp(options: CreateAppOptions) {
   wikiDrafter.setAuditRetentionResolver(() => localSecurity.getAuditRetentionDays());
   const proposals = new ProposalService(store, command);
   const activity = new ActivityService(store, collab);
+  const triageQueue = new TriageQueueService(store, collab);
+  const governanceProposals = new ChangeProposalService(store, command, collab, auditChain);
+  const talosGate = new TalosGovernanceGate(store, governanceProposals);
+  const changesCursor = new ChangesCursorService(collab);
   const watcher = new LibraryWatcher({
     libraryRealDir,
     command,
@@ -316,7 +349,11 @@ export function createApp(options: CreateAppOptions) {
     accessPolicy,
     proposals,
     activity,
+    triageQueue,
+    governanceProposals,
+    talosGate,
     system,
+    changesCursor,
     security,
     ai,
     discoveryPipeline,

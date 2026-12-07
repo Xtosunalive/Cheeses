@@ -1,6 +1,8 @@
 import {
   API_PATHS,
   AuditLogsQuerySchema,
+  ChangesSinceQuerySchema,
+  CheesesError,
   CreatePiiItemRequestSchema,
   DeletePiiItemRequestSchema,
   UpdateAuditRetentionRequestSchema,
@@ -9,7 +11,11 @@ import {
 } from "@cheeses/shared";
 import { Hono } from "hono";
 import type { DocumentService } from "../domains/documents/index.js";
-import type { SecuritySettingsService, SystemService } from "../domains/system/index.js";
+import type {
+  ChangesCursorService,
+  SecuritySettingsService,
+  SystemService,
+} from "../domains/system/index.js";
 import { type AppEnv, parseJsonBody, parseQuery } from "./helpers.js";
 
 /**
@@ -25,18 +31,41 @@ export function createSystemRoutes(
   system: SystemService,
   documents: DocumentService,
   security: SecuritySettingsService,
+  changesCursor?: ChangesCursorService,
 ) {
   return new Hono<AppEnv>()
     .get(API_PATHS.SYSTEM_STATUS, (c) => {
       const status = system.getStatus();
       return c.json(status, 200);
     })
+    .get(API_PATHS.SYSTEM_CHANGES_SINCE, (c) => {
+      const query = parseQuery(c, ChangesSinceQuerySchema);
+      const result = changesCursor
+        ? changesCursor.getChangesSince(query)
+        : { cursor: query.cursor, latest_cursor: 0, changes: [] };
+      return c.json(result, 200);
+    })
     .post(API_PATHS.LIBRARY_SCAN, async (c) => {
+      const auth = c.get("auth");
+      const canScan =
+        auth.kind === "user" &&
+        (auth.system_role === "owner" || auth.steward_domain_ids.length > 0);
+      if (!canScan) {
+        throw new CheesesError(
+          403,
+          "ROLE_FORBIDDEN",
+          "仅系统管理员或知识域维护者可执行库扫描校准。",
+        );
+      }
       // M5：顶栏「立即校准」手动触发走统一同步入口（sync_logs 记 manual_calibrate 流水）。
       const result = await documents.runSyncedScan("manual_calibrate");
       return c.json(result, 200);
     })
     .post(API_PATHS.LIBRARY_REBUILD_INDEX, async (c) => {
+      const auth = c.get("auth");
+      if (auth.kind !== "user" || auth.system_role !== "owner") {
+        throw new CheesesError(403, "ROLE_FORBIDDEN", "仅系统管理员可执行索引重建。");
+      }
       const result = await system.runSyncedRebuild();
       return c.json(result, 200);
     })

@@ -1,4 +1,9 @@
-import { ApiErrorEnvelopeSchema, type ErrorCode, type ErrorDetail } from "@cheeses/shared";
+import {
+  ApiErrorEnvelopeSchema,
+  type ConflictPayload,
+  type ErrorCode,
+  type ErrorDetail,
+} from "@cheeses/shared";
 
 /**
  * API 客户端共享底座（api-client.ts 拆分）：
@@ -11,6 +16,7 @@ export class ApiClientError extends Error {
   readonly code: ErrorCode | "NETWORK_ERROR";
   readonly details?: ErrorDetail[];
   readonly remediation?: string;
+  readonly conflict?: ConflictPayload;
 
   constructor(
     status: number,
@@ -19,6 +25,7 @@ export class ApiClientError extends Error {
     options?: {
       details?: ErrorDetail[];
       remediation?: string;
+      conflict?: ConflictPayload;
     },
   ) {
     super(message);
@@ -27,6 +34,7 @@ export class ApiClientError extends Error {
     this.code = code;
     this.details = options?.details;
     this.remediation = options?.remediation;
+    this.conflict = options?.conflict;
   }
 }
 
@@ -63,6 +71,7 @@ export async function requestJson<T>(url: string, init?: RequestInit): Promise<T
       throw new ApiClientError(response.status, parsed.data.error.code, parsed.data.error.message, {
         details: parsed.data.error.details,
         remediation: parsed.data.error.remediation,
+        conflict: parsed.data.error.conflict,
       });
     }
     throw new ApiClientError(

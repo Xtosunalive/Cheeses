@@ -11,7 +11,7 @@ import {
   WikiApplyRequestSchema,
 } from "@cheeses/shared";
 import { Hono } from "hono";
-import type { ActivityService } from "../domains/governance/index.js";
+import type { ActivityService, TalosGovernanceGate } from "../domains/governance/index.js";
 import type { ProposalService } from "../domains/ontology/proposal-service.js";
 import type { OntologyService } from "../domains/ontology/service.js";
 import type { SearchService } from "../domains/search/service.js";
@@ -23,6 +23,7 @@ export function createConceptRoutes(
   search: SearchService,
   proposals: ProposalService,
   activity: ActivityService,
+  talos?: TalosGovernanceGate,
 ) {
   // NOTE: Static / specific routes (`/pending/:pending_key`, `/confirm`, `/reject`,
   // `/:id/wakeup`, `/:id/wiki-apply`, `/:id/observability`, `/:id/activity`) MUST be
@@ -34,8 +35,11 @@ export function createConceptRoutes(
       return c.json(result, 200);
     })
     .post(API_PATHS.CONCEPTS, async (c) => {
+      const auth = requireLocalOwner(c.get("auth"));
       const body = await parseJsonBody(c, CreateConceptRequestSchema);
-      const result = await ontology.createConcept(body, c.get("auth"));
+      const gate = talos?.gateConceptCreate(body, auth);
+      if (gate?.queued) return c.json(gate, 202);
+      const result = await ontology.createConcept(body, auth);
       return c.json(result, 200);
     })
     .post(API_PATHS.CONCEPTS_PENDING, async (c) => {
@@ -75,13 +79,12 @@ export function createConceptRoutes(
       return c.json(result, 200);
     })
     .post(API_PATHS.CONCEPT_CLUSTER_ACCEPT, async (c) => {
+      const auth = requireLocalOwner(c.get("auth"));
       const clusterId = c.req.param("cluster_id");
       const body = await parseJsonBody(c, ClusterAcceptRequestSchema);
-      const result = await proposals.acceptCluster(
-        clusterId,
-        body,
-        requireLocalOwner(c.get("auth")),
-      );
+      const gate = talos?.gateClusterAccept(clusterId, body, auth);
+      if (gate?.queued) return c.json(gate, 202);
+      const result = await proposals.acceptCluster(clusterId, body, auth);
       return c.json(result, 200);
     })
     .post(API_PATHS.CONCEPT_CLUSTER_SPLIT, async (c) => {
@@ -90,9 +93,12 @@ export function createConceptRoutes(
       return c.json(result, 200);
     })
     .post(API_PATHS.CONCEPT_WIKI_APPLY, async (c) => {
+      const auth = requireLocalOwner(c.get("auth"));
       const id = c.req.param("id");
       const body = await parseJsonBody(c, WikiApplyRequestSchema);
-      const result = await ontology.applyWikiDraft(id, body, c.get("auth"));
+      const gate = talos?.gateWikiApply(id, body, auth);
+      if (gate?.queued) return c.json(gate, 202);
+      const result = await ontology.applyWikiDraft(id, body, auth);
       return c.json(result, 200);
     })
     .get(API_PATHS.CONCEPT_WAKEUP, (c) => {
@@ -116,9 +122,12 @@ export function createConceptRoutes(
       return c.json(result, 200);
     })
     .patch(API_PATHS.CONCEPT_BY_ID, async (c) => {
+      const auth = requireLocalOwner(c.get("auth"));
       const id = c.req.param("id");
       const body = await parseJsonBody(c, UpdateConceptRequestSchema);
-      const result = await ontology.updateConcept(id, body, c.get("auth"));
+      const gate = talos?.gateConceptUpdate(id, body, auth);
+      if (gate?.queued) return c.json(gate, 202);
+      const result = await ontology.updateConcept(id, body, auth);
       return c.json(result, 200);
     });
 }

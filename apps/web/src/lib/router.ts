@@ -7,7 +7,7 @@ import type {
 import { RELATION_TYPES } from "@cheeses/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-export type PrimarySection = "sources" | "glossary" | "graph" | "settings";
+export type PrimarySection = "sources" | "glossary" | "graph" | "settings" | "governance";
 
 /** 设置二级子页（ADR-056 / ADR-090：撤除 `zones` 移入 `glossary`，保留 7 项）。 */
 export type SettingsPanel =
@@ -54,7 +54,8 @@ export type AppRoute =
       fromConceptName?: string;
     }
   | { view: "graph"; centerId?: string; relationType?: RelationType }
-  | { view: "settings"; panel: SettingsPanel };
+  | { view: "settings"; panel: SettingsPanel }
+  | { view: "governance"; tab?: "mine" | "steward" };
 
 const RELATION_TYPE_SET: ReadonlySet<string> = new Set<string>(RELATION_TYPES);
 const CONCEPT_STATUS_SET: ReadonlySet<string> = new Set<string>([
@@ -156,6 +157,13 @@ export function parseHashRoute(rawHash: string): AppRoute {
     return { view: "settings", panel };
   }
 
+  if (pathPart === "/governance") {
+    const params = new URLSearchParams(queryPart);
+    const tabRaw = params.get("tab");
+    const tab = tabRaw === "mine" || tabRaw === "steward" ? tabRaw : undefined;
+    return { view: "governance", ...(tab ? { tab } : {}) };
+  }
+
   return { view: "glossary" };
 }
 
@@ -214,7 +222,45 @@ export function serializeRoute(route: AppRoute): string {
     }
     case "settings":
       return `#/settings/${route.panel}`;
+    case "governance":
+      return route.tab ? `#/governance?tab=${route.tab}` : "#/governance";
   }
+}
+
+export function glossaryRouteToScope(
+  route: Extract<AppRoute, { view: "glossary" }>,
+):
+  | { kind: "domain"; domainId: string }
+  | { kind: "pending" }
+  | { kind: "unassigned" }
+  | { kind: "all" } {
+  if (route.domain) return { kind: "domain", domainId: route.domain };
+  if (route.pending) return { kind: "pending" };
+  if (route.unassigned) return { kind: "unassigned" };
+  return { kind: "all" };
+}
+
+export function glossaryScopeToRoute(next: {
+  scope:
+    | { kind: "domain"; domainId: string }
+    | { kind: "pending" }
+    | { kind: "unassigned" }
+    | { kind: "all" };
+  status: ConceptStatusFilter;
+  tag: string;
+  groupBy: ConceptGroupBy;
+  q: string;
+}): AppRoute {
+  return {
+    view: "glossary",
+    ...(next.scope.kind === "domain" ? { domain: next.scope.domainId } : {}),
+    ...(next.scope.kind === "pending" ? { pending: true } : {}),
+    ...(next.scope.kind === "unassigned" ? { unassigned: true } : {}),
+    status: next.status,
+    tag: next.tag || undefined,
+    groupBy: next.groupBy !== "domain" ? next.groupBy : undefined,
+    q: next.q.trim() || undefined,
+  };
 }
 
 export function getPrimarySection(route: AppRoute): PrimarySection {
@@ -226,6 +272,9 @@ export function getPrimarySection(route: AppRoute): PrimarySection {
   }
   if (route.view === "settings") {
     return "settings";
+  }
+  if (route.view === "governance") {
+    return "governance";
   }
   return "glossary";
 }

@@ -31,6 +31,11 @@ export const ErrorCodeSchema = z.enum([
   "AUDIT_CHAIN_BROKEN",
   // --- v2.0 M16 新增（ADR-094：成员私有目录锁定文档作者） ---
   "AUTHOR_LOCKED_BY_MEMBER_DIR",
+  // --- v2.0 M17 新增（ADR-088 / ADR-091：3-Way 合并冲突与变更提案生命周期） ---
+  "MERGE_CONFLICT",
+  "PROPOSAL_SUPERSEDED",
+  "PROPOSAL_NOT_FOUND",
+  "PROPOSAL_INVALID_STATE",
 ]);
 
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>;

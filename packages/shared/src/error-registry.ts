@@ -114,4 +114,20 @@ export const ERROR_REGISTRY: Record<ErrorCode, { status: number; userMessage: st
     status: 409,
     userMessage: "该文档位于成员私有目录下，归属作者已由目录规则锁定，无法手动更改。",
   },
+  MERGE_CONFLICT: {
+    status: 409,
+    userMessage: "多人同时修改了相同字段，已拦截保存以防覆盖，请查看冲突明细或转为变更提案。",
+  },
+  PROPOSAL_SUPERSEDED: {
+    status: 409,
+    userMessage: "该变更提案所基于的内容已被他人更新，已自动标记为过期，请基于最新版本重新提交。",
+  },
+  PROPOSAL_NOT_FOUND: {
+    status: 404,
+    userMessage: "目标变更提案不存在或已被清理。",
+  },
+  PROPOSAL_INVALID_STATE: {
+    status: 409,
+    userMessage: "当前变更提案状态不允许执行该操作，请刷新后重试。",
+  },
 };

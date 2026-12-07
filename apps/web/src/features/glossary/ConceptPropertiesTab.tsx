@@ -1,4 +1,5 @@
 import { ApiClientError, apiClient } from "@/lib/api-client";
+import { isProposalQueuedResponse } from "@/lib/api-client-m17";
 import { toast } from "@/lib/toast";
 import type { ConceptDetailResponse } from "@cheeses/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -6,11 +7,12 @@ import { Alert, Button, Input, Typography } from "antd";
 import { Plus, Save, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { DetailSectionLabel } from "./ConceptDetailReadSections";
+import { type ConflictProposalContext, extractConflictFields } from "./ConflictDialog";
 
 export interface ConceptPropertiesTabProps {
   data: ConceptDetailResponse;
   disabled: boolean;
-  onConflict: () => void;
+  onConflict: (ctx?: ConflictProposalContext) => void;
 }
 
 interface PropRow {
@@ -67,14 +69,30 @@ export function ConceptPropertiesTab({ data, disabled, onConflict }: ConceptProp
         properties: nextProps,
         expected_file_sha256: data.file_sha256,
       }),
-    onSuccess: async () => {
+    onSuccess: async (res) => {
       setErrorMsg(null);
-      toast.success("已保存自定义属性");
+      if (isProposalQueuedResponse(res)) {
+        toast.info("已提交属性变更提案，等待域维护者审阅");
+      } else {
+        toast.success("已保存自定义属性");
+      }
       await queryClient.invalidateQueries();
     },
-    onError: (err) => {
+    onError: (err, nextProps) => {
       if (err instanceof ApiClientError && err.status === 409) {
-        onConflict();
+        onConflict({
+          conceptId: data.concept.id,
+          conflictFields: extractConflictFields(err),
+          baseFileSha256: data.file_sha256,
+          baseSnapshot: { properties: data.concept.properties },
+          patchPayload: {
+            name: data.concept.name,
+            summary: data.concept.summary,
+            key_points: data.concept.key_points,
+            properties: nextProps,
+            expected_file_sha256: data.file_sha256,
+          },
+        });
         return;
       }
       setErrorMsg(err instanceof ApiClientError ? err.message : "保存自定义属性失败");

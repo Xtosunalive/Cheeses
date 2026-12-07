@@ -1,5 +1,6 @@
 import { SinglePageView } from "@/components/shell/SinglePageView";
 import { ApiClientError, apiClient } from "@/lib/api-client";
+import { isProposalQueuedResponse } from "@/lib/api-client-m17";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
 import { clearDirtySession, useDirtySessionRegistration } from "@/lib/unsaved-guard";
@@ -15,7 +16,11 @@ import {
 } from "./ConceptDetailEditForm";
 import { ConceptDetailSidePanel } from "./ConceptDetailSidePanel";
 import { ConceptDetailErrorCard, ConceptDetailLoading } from "./ConceptDetailStates";
-import { ConflictDialog } from "./ConflictDialog";
+import {
+  ConflictDialog,
+  type ConflictProposalContext,
+  extractConflictFields,
+} from "./ConflictDialog";
 import { CreateRelationDialog } from "./CreateRelationDialog";
 import { validateAndBuildConceptInput } from "./conceptFormLogic";
 import { evidenceKey } from "./evidence-line";
@@ -66,6 +71,7 @@ export function CertifiedConceptDetail({
   const [removedEvidenceKeys, setRemovedEvidenceKeys] = useState<string[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
   const [conflictOpen, setConflictOpen] = useState(false);
+  const [conflictContext, setConflictContext] = useState<ConflictProposalContext | null>(null);
   const [relationDialogOpen, setRelationDialogOpen] = useState(false);
   const dirty = formDirty || removedEvidenceKeys.length > 0;
 
@@ -133,14 +139,36 @@ export function CertifiedConceptDetail({
   const saveMutation = useMutation({
     mutationFn: (payload: Parameters<typeof apiClient.updateConcept>[1]) =>
       apiClient.updateConcept(conceptId, payload),
-    onSuccess: async () => {
+    onSuccess: async (res) => {
       setFormError(null);
-      toast.success("已保存");
+      if (isProposalQueuedResponse(res)) {
+        toast.info("已提交变更提案，等待域维护者审阅");
+      } else {
+        toast.success("已保存");
+      }
       await queryClient.invalidateQueries();
       exitEditMode();
     },
-    onError: (err) => {
+    onError: (err, payload) => {
       if (err instanceof ApiClientError && err.status === 409) {
+        setConflictContext(
+          data
+            ? {
+                conceptId: data.concept.id,
+                conflictFields: extractConflictFields(err),
+                baseFileSha256: data.file_sha256,
+                baseSnapshot: {
+                  name: data.concept.name,
+                  summary: data.concept.summary,
+                  key_points: data.concept.key_points,
+                  aliases: data.concept.aliases,
+                  tags: data.concept.tags,
+                  properties: data.concept.properties,
+                },
+                patchPayload: payload as unknown as Record<string, unknown>,
+              }
+            : null,
+        );
         setConflictOpen(true);
         return;
       }
@@ -282,7 +310,10 @@ export function CertifiedConceptDetail({
       onOpenCreateRelation={() => setRelationDialogOpen(true)}
       onRemoveEvidenceKey={(key) => setRemovedEvidenceKeys((prev) => [...prev, key])}
       onRestoreEvidence={() => setRemovedEvidenceKeys([])}
-      onConflict={() => setConflictOpen(true)}
+      onConflict={(ctx) => {
+        setConflictContext(ctx ?? null);
+        setConflictOpen(true);
+      }}
       onOpenInGraph={onOpenInGraph}
     />
   );
@@ -311,8 +342,17 @@ export function CertifiedConceptDetail({
         open={conflictOpen}
         conceptName={data.concept.name}
         onReloadDisk={handleConflictReload}
-        onCancel={() => setConflictOpen(false)}
+        onCancel={() => {
+          setConflictOpen(false);
+          setConflictContext(null);
+        }}
         isReloading={detailQuery.isFetching}
+        conflictContext={conflictContext}
+        onProposalCreated={() => {
+          setConflictOpen(false);
+          setConflictContext(null);
+          if (editMode) exitEditMode();
+        }}
       />
 
       <CreateRelationDialog
