@@ -183,7 +183,7 @@ const CONTENT_RISK_POLICY_TABLE: readonly RiskPolicyEntry[] = [
     "L2",
     "owner_or_steward",
     true,
-    "确认 AI 候选关系",
+    "确认 AI 候选关系（本人文档/pending L1 自理；非本人已确认端点转提案）",
   ),
   p(
     "relation.reject_pending",
@@ -192,7 +192,7 @@ const CONTENT_RISK_POLICY_TABLE: readonly RiskPolicyEntry[] = [
     "L2",
     "owner_or_steward",
     true,
-    "驳回 AI 候选关系",
+    "驳回 AI 候选关系（本人文档/pending L1 自理；非本人已确认端点转提案）",
   ),
   p(
     "ai.discovery_run",

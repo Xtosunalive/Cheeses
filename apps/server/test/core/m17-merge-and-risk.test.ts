@@ -398,6 +398,40 @@ describe("M17 TALOS risk policy & action factory", () => {
     expect(resolveStewardAssignees(["dom-2"], DOMAINS, ["user-owner"])).toEqual(["user-owner"]);
     expect(canAccessPendingCandidate(CONTRIBUTOR_A, "user-a")).toBe(true);
     expect(canAccessPendingCandidate(CONTRIBUTOR_B, "user-a")).toBe(false);
+    // 无主候选仅 Owner 可见与处理（与 M16 隔离口径一致）
+    expect(canAccessPendingCandidate(OWNER_AUTH, null)).toBe(true);
+    expect(canAccessPendingCandidate(OWNER_AUTH, undefined)).toBe(true);
+    expect(canAccessPendingCandidate(CONTRIBUTOR_A, null)).toBe(false);
+    expect(canAccessPendingCandidate(STEWARD_AUTH, undefined)).toBe(false);
+
+    // AI 候选关系：作者本人产出直行，非本人已确认端点对 Contributor 转提案
+    expect(
+      evaluateRiskAction({
+        auth: CONTRIBUTOR_A,
+        actionId: "relation.confirm_pending",
+        targetDomainIds: ["dom-1"],
+        domains: DOMAINS,
+        isSelfOwned: true,
+      }).decision,
+    ).toBe("allow");
+    expect(
+      evaluateRiskAction({
+        auth: CONTRIBUTOR_A,
+        actionId: "relation.reject_pending",
+        targetDomainIds: ["dom-1"],
+        domains: DOMAINS,
+        isSelfOwned: true,
+      }).decision,
+    ).toBe("allow");
+    expect(
+      evaluateRiskAction({
+        auth: CONTRIBUTOR_A,
+        actionId: "relation.confirm_pending",
+        targetDomainIds: ["dom-1"],
+        domains: DOMAINS,
+        isSelfOwned: false,
+      }).decision,
+    ).toBe("create_proposal");
   });
 
   it("supports change_proposals CRUD, system_change_cursors queries, and shared schemas", () => {

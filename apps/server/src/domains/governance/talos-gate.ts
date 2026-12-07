@@ -140,10 +140,22 @@ export class TalosGovernanceGate {
   gateClusterAccept(clusterId: string, input: ClusterAcceptRequest, auth: AuthContext): GateResult {
     const user = this.assertUser(auth);
     const cluster = this.store.listSynonymClusters().find((c) => c.cluster_id === clusterId);
+    if (cluster) {
+      for (const key of cluster.member_pending_keys) {
+        const pending = this.store.getPendingConcept(key);
+        if (pending && !canAccessPendingCandidate(user, pending.owner_user_id)) {
+          throw new CheesesError(
+            403,
+            "ROLE_FORBIDDEN",
+            "仅文档归属作者或系统所有者可处理该待确认同义归并组。",
+          );
+        }
+      }
+    }
     const allPendingOwnedByMe = cluster
       ? cluster.member_pending_keys.every((key) => {
           const pending = this.store.getPendingConcept(key);
-          return !pending || !pending.owner_user_id || pending.owner_user_id === user.user_id;
+          return !pending || pending.owner_user_id === user.user_id;
         })
       : true;
 
@@ -251,10 +263,42 @@ export class TalosGovernanceGate {
     payload: Record<string, unknown>,
     auth: AuthContext,
   ): GateResult {
+    const user = this.assertUser(auth);
     const pending = this.store.getPendingRelation(pendingRelId);
     if (!pending) {
       return { queued: false };
     }
+    if (pending.source_ref_kind === "pending") {
+      const srcPending = this.store.getPendingConcept(pending.source_ref);
+      if (srcPending && !canAccessPendingCandidate(user, srcPending.owner_user_id)) {
+        throw new CheesesError(
+          403,
+          "ROLE_FORBIDDEN",
+          "仅文档归属作者或系统所有者可处理该待确认候选关系。",
+        );
+      }
+    }
+    if (pending.target_ref_kind === "pending") {
+      const tgtPending = this.store.getPendingConcept(pending.target_ref);
+      if (tgtPending && !canAccessPendingCandidate(user, tgtPending.owner_user_id)) {
+        throw new CheesesError(
+          403,
+          "ROLE_FORBIDDEN",
+          "仅文档归属作者或系统所有者可处理该待确认候选关系。",
+        );
+      }
+    }
+    const hasMyPendingEndpoint =
+      pending.source_ref_kind === "pending" || pending.target_ref_kind === "pending";
+    const allEvidenceOwnedByMe =
+      pending.evidence.length > 0 &&
+      pending.evidence.every(
+        (ev) =>
+          this.store.getDocumentById(ev.document_id)?.document.author_user_id === user.user_id,
+      );
+    const isSelfOwned =
+      user.system_role === "owner" || hasMyPendingEndpoint || allEvidenceOwnedByMe;
+
     const srcDomains =
       pending.source_ref_kind === "concept"
         ? (this.store.getConceptById(pending.source_ref)?.concept.domain_ids ?? [])
@@ -265,10 +309,11 @@ export class TalosGovernanceGate {
         : [];
     const targetDomainIds = [...new Set([...srcDomains, ...tgtDomains])];
     const decision = evaluateRiskAction({
-      auth,
+      auth: user,
       actionId,
       targetDomainIds,
       domains: this.store.getOntology().domains,
+      isSelfOwned,
     });
     return this.handleDecision(
       decision,
@@ -281,7 +326,7 @@ export class TalosGovernanceGate {
         patch_payload: payload,
         conflict_fields: [],
       }),
-      auth,
+      user,
     );
   }
 

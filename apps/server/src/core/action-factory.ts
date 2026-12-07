@@ -78,7 +78,7 @@ export function canAccessPendingCandidate(
 ): boolean {
   if (auth.kind !== "user") return false;
   if (auth.system_role === "owner") return true;
-  if (!ownerUserId) return true;
+  if (!ownerUserId) return false;
   return ownerUserId === auth.user_id;
 }
 
@@ -124,6 +124,7 @@ export function evaluateRiskAction(params: {
   readonly domains?: readonly Domain[];
   readonly targetOwnerUserId?: string | null;
   readonly isCrossAuthor?: boolean;
+  readonly isSelfOwned?: boolean;
   readonly fallbackOwnerIds?: readonly string[];
 }): RiskDecision {
   const policy = findRiskPolicyByActionId(params.actionId) ?? {
@@ -189,6 +190,13 @@ export function evaluateRiskAction(params: {
   const domains = params.domains ?? [];
   const targetDomainIds = params.targetDomainIds ?? [];
   if (params.actionId === "cluster.accept" && params.isCrossAuthor === false) {
+    return { decision: "allow", policy };
+  }
+  if (
+    (params.actionId === "relation.confirm_pending" ||
+      params.actionId === "relation.reject_pending") &&
+    params.isSelfOwned === true
+  ) {
     return { decision: "allow", policy };
   }
   if (isStewardForDomains(params.auth, targetDomainIds, domains)) {
