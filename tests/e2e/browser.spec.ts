@@ -606,8 +606,8 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
 
       // Must present 409 conflict interception modal/prompt with reload option
       const reloadDiskAction = page
-        .getByRole("button", { name: /重新加载磁盘最新/ })
-        .or(page.getByText(/重新加载磁盘最新/))
+        .getByRole("button", { name: /刷新/ })
+        .or(page.getByText(/刷新/))
         .first();
       await expect(reloadDiskAction).toBeVisible();
 

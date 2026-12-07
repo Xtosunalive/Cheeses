@@ -472,7 +472,7 @@ test.describe("cheeses v2.0 M17 E2E（剧本 20：双端协同、3-Way 自动合
       // 点击「一键转提案」提交 ChangeProposal
       const createProposalBtn = conflictDialog
         .getByTestId("btn-conflict-create-proposal")
-        .or(conflictDialog.getByRole("button", { name: /一键转提案|转为提案/ }));
+        .or(conflictDialog.getByRole("button", { name: /提交申请|一键转提案|转为提案/ }));
       await expect(createProposalBtn).toBeVisible();
       const [proposalCreateResp] = await Promise.all([
         page.waitForResponse(
@@ -524,7 +524,7 @@ test.describe("cheeses v2.0 M17 E2E（剧本 20：双端协同、3-Way 自动合
       // 所属域 Steward 在界面中打开治理待办 -> 待我审阅队列并批准该提案
       await page.getByTestId("top-governance-badge").click();
       await expect(page.getByTestId("governance-inbox-view")).toBeVisible();
-      await page.getByRole("tab", { name: /待我审阅/ }).click();
+      await page.getByRole("tab", { name: /待我审批/ }).click();
 
       const proposalCard = page.getByTestId(`steward-proposal-item-${l3ProposalId}`);
       await expect(proposalCard).toBeVisible();
@@ -553,7 +553,7 @@ test.describe("cheeses v2.0 M17 E2E（剧本 20：双端协同、3-Way 自动合
         waitUntil: "networkidle",
       });
       await expect(page.getByTestId("certified-concept-detail")).toBeVisible();
-      await page.getByRole("tab", { name: "活动信息流" }).click();
+      await page.getByRole("tab", { name: "动态" }).click();
       await expect(page.getByTestId("concept-activity-tab")).toBeVisible();
 
       const activityData = await ownerApi.expectSuccess(

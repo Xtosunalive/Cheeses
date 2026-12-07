@@ -298,7 +298,7 @@ describe("v1.4 M14b UI: 概念浮卡（悬停防抖 + 点击固定）、1 击暂
     expect((incompleteBtn as HTMLButtonElement).disabled).toBe(true);
 
     await user.click(cascadeBtn);
-    const okBtns = await screen.findAllByRole("button", { name: "联动确认" });
+    const okBtns = await screen.findAllByRole("button", { name: /关\s*联/ });
     await user.click(okBtns[okBtns.length - 1]!);
 
     await waitFor(() => {

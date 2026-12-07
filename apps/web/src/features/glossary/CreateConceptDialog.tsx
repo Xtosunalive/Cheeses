@@ -1,8 +1,9 @@
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { isProposalQueuedResponse } from "@/lib/api-client-m17";
+import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Input, Modal, Typography, theme } from "antd";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Alert, Button, Input, Modal, Select, Typography, theme } from "antd";
 import { useState } from "react";
 import {
   ChipListEditor,
@@ -28,8 +29,16 @@ export function CreateConceptDialog({ open, onClose, onCreated }: CreateConceptD
   const [keyPoints, setKeyPoints] = useState<string[]>([""]);
   const [aliases, setAliases] = useState<string[]>([]);
   const [tags, setTags] = useState<string[]>([]);
+  const [domainIds, setDomainIds] = useState<string[]>([]);
   const [propertyRows, setPropertyRows] = useState<PropertyRow[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
+
+  const domainsQuery = useQuery({
+    queryKey: queryKeys.domains,
+    queryFn: apiClient.listDomains,
+    enabled: open,
+    staleTime: 30_000,
+  });
 
   const resetForm = () => {
     setName("");
@@ -37,6 +46,7 @@ export function CreateConceptDialog({ open, onClose, onCreated }: CreateConceptD
     setKeyPoints([""]);
     setAliases([]);
     setTags([]);
+    setDomainIds([]);
     setPropertyRows([]);
     setFormError(null);
   };
@@ -52,7 +62,7 @@ export function CreateConceptDialog({ open, onClose, onCreated }: CreateConceptD
       await queryClient.invalidateQueries();
       resetForm();
       if (isProposalQueuedResponse(res)) {
-        toast.info("已提交新建概念提案，等待域维护者审阅");
+        toast.info("已提交新建概念申请，等待域维护者审批");
         onClose();
         return;
       }
@@ -81,21 +91,17 @@ export function CreateConceptDialog({ open, onClose, onCreated }: CreateConceptD
       return;
     }
     setFormError(null);
-    createMutation.mutate(validated.data);
+    createMutation.mutate({
+      ...validated.data,
+      ...(domainIds.length > 0 ? { domain_ids: domainIds } : {}),
+    });
   };
 
   return (
     <Modal
       open={open}
       onCancel={handleClose}
-      title={
-        <div>
-          <Typography.Title level={4}>新建概念</Typography.Title>
-          <div className="mt-1 font-normal" style={{ color: token.colorTextSecondary }}>
-            填写概念名称与简介后，即可生成已确认概念页（核心要点选填）。
-          </div>
-        </div>
-      }
+      title={<Typography.Title level={4}>新建概念</Typography.Title>}
       width={580}
       destroyOnHidden
       modalRender={(node) => <div data-testid="create-concept-dialog">{node}</div>}
@@ -108,7 +114,7 @@ export function CreateConceptDialog({ open, onClose, onCreated }: CreateConceptD
             disabled={createMutation.isPending}
             data-testid="btn-submit-create-concept"
           >
-            {createMutation.isPending ? "创建中..." : "创建并落盘"}
+            {createMutation.isPending ? "保存中..." : "保存"}
           </Button>
         </>
       }
@@ -139,6 +145,24 @@ export function CreateConceptDialog({ open, onClose, onCreated }: CreateConceptD
         </div>
 
         <SummaryField value={summary} onChange={setSummary} testId="create-concept-summary-input" />
+
+        <div className="space-y-1.5">
+          <div className="font-medium" style={{ color: token.colorTextSecondary }}>
+            所属知识域
+          </div>
+          <Select
+            mode="multiple"
+            className="w-full"
+            value={domainIds}
+            onChange={setDomainIds}
+            placeholder="选择所属知识域（选填，不选则归入默认域）"
+            options={(domainsQuery.data?.domains ?? []).map((d) => ({
+              value: d.id,
+              label: d.name,
+            }))}
+            data-testid="create-concept-domains-select"
+          />
+        </div>
 
         <KeyPointsEditor items={keyPoints} onChange={setKeyPoints} testIdPrefix="create-keypoint" />
 

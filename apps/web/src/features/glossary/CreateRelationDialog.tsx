@@ -62,7 +62,7 @@ export function CreateRelationDialog({
     mutationFn: apiClient.createRelation,
     onSuccess: async (res) => {
       if (isProposalQueuedResponse(res)) {
-        toast.info("已提交新建关系提案，等待域维护者审阅");
+        toast.info("已提交新建关系申请，等待域维护者审批");
       } else {
         toast.success("已新建关联关系");
       }
@@ -107,14 +107,7 @@ export function CreateRelationDialog({
     <Modal
       open={open}
       onCancel={handleClose}
-      title={
-        <div>
-          <Typography.Title level={4}>新建关联关系</Typography.Title>
-          <div className="mt-1 font-normal" style={{ color: token.colorTextSecondary }}>
-            仅允许在已确认概念之间建立显式关系。
-          </div>
-        </div>
-      }
+      title={<Typography.Title level={4}>新建关联关系</Typography.Title>}
       width={480}
       destroyOnHidden
       modalRender={(node) => <div data-testid="create-relation-dialog">{node}</div>}

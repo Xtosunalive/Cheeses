@@ -35,6 +35,7 @@ export interface CertifiedDetailMainSectionsProps {
   form: FormInstance<ConceptEditFormValues>;
   knownPropertyKeys: string[];
   removedEvidenceKeys: string[];
+  reloadNonce?: number;
   onSyncDirty: () => void;
   onBackToOrigin: () => void;
   onEnterEdit: () => void;
@@ -67,6 +68,7 @@ export function CertifiedDetailMainSections({
   form,
   knownPropertyKeys,
   removedEvidenceKeys,
+  reloadNonce = 0,
   onSyncDirty,
   onBackToOrigin,
   onEnterEdit,
@@ -252,6 +254,7 @@ export function CertifiedDetailMainSections({
                 <ConceptTermsTab
                   data={data}
                   disabled={isInvalid}
+                  reloadNonce={reloadNonce}
                   onOpenConcept={onOpenConcept}
                   onConflict={onConflict}
                 />
@@ -286,14 +289,19 @@ export function CertifiedDetailMainSections({
             },
             {
               key: "activity",
-              label: <span data-testid="concept-tab-activity">活动信息流</span>,
+              label: <span data-testid="concept-tab-activity">动态</span>,
               children: <ConceptActivityTab conceptId={data.concept.id} />,
             },
             {
               key: "properties",
               label: <span data-testid="concept-tab-properties">自定义属性</span>,
               children: (
-                <ConceptPropertiesTab data={data} disabled={isInvalid} onConflict={onConflict} />
+                <ConceptPropertiesTab
+                  data={data}
+                  disabled={isInvalid}
+                  reloadNonce={reloadNonce}
+                  onConflict={onConflict}
+                />
               ),
             },
             {

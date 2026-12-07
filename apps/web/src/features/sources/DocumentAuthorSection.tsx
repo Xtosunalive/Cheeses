@@ -47,12 +47,26 @@ export function DocumentAuthorSection({ documentId, authorUserId }: DocumentAuth
     },
   });
 
+  const ROLE_LABEL: Record<string, string> = {
+    owner: "系统所有者",
+    steward: "知识域维护者",
+    contributor: "协作者",
+  };
   const users = orgUsersQuery.data?.users ?? [];
+  const accounts = orgUsersQuery.data?.accounts ?? [];
   const matchedUser = authorUserId ? users.find((u) => u.user_id === authorUserId) : undefined;
+  const matchedAccount = authorUserId
+    ? accounts.find((a) => a.user_id === authorUserId)
+    : undefined;
+  const roleLabel = matchedAccount
+    ? (ROLE_LABEL[matchedAccount.system_role] ?? matchedAccount.system_role)
+    : matchedUser?.role_title || matchedUser?.department_name || "";
   const authorLabel = authorUserId
     ? matchedUser
-      ? `${matchedUser.name} (${matchedUser.user_id})`
-      : authorUserId
+      ? roleLabel
+        ? `${matchedUser.name}（${roleLabel}）`
+        : matchedUser.name
+      : "已指定作者"
     : "未认领";
 
   return (

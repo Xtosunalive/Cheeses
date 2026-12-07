@@ -1,8 +1,9 @@
 import { ApiClientError, apiClient } from "@/lib/api-client";
+import { formatLocalDateTime } from "@/lib/format-time";
 import { toast } from "@/lib/toast";
 import type { ChangeProposal } from "@cheeses/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Button, Empty, Space, Tag, Typography, theme } from "antd";
+import { Button, Empty, Space, Tag, Tooltip, Typography, theme } from "antd";
 import { Eye, Undo2 } from "lucide-react";
 import {
   PROPOSAL_STATUS_META,
@@ -13,31 +14,36 @@ import {
 
 export interface MyPendingTriageListProps {
   items: ChangeProposal[];
+  conceptNameById?: ReadonlyMap<string, string>;
   onSelectProposal: (proposal: ChangeProposal) => void;
 }
 
 /**
- * 「我的提案」列表（v2.0 M17）：展示本人提交的变更提案与当前状态，支持撤回待审阅提案。
+ * 「我的申请」列表（v2.0 M17）：展示本人提交的申请单与当前状态，支持撤回待审批申请。
  */
-export function MyPendingTriageList({ items, onSelectProposal }: MyPendingTriageListProps) {
+export function MyPendingTriageList({
+  items,
+  conceptNameById,
+  onSelectProposal,
+}: MyPendingTriageListProps) {
   const { token } = theme.useToken();
   const queryClient = useQueryClient();
 
   const withdrawMutation = useMutation({
     mutationFn: (id: string) => apiClient.withdrawGovernanceProposal(id),
     onSuccess: async () => {
-      toast.success("已撤回提案");
+      toast.success("已撤回申请");
       await queryClient.invalidateQueries();
     },
     onError: (err) => {
-      toast.error(err instanceof ApiClientError ? err.message : "撤回提案失败，请重试。");
+      toast.error(err instanceof ApiClientError ? err.message : "撤回申请失败，请重试。");
     },
   });
 
   if (items.length === 0) {
     return (
       <div className="py-10" data-testid="my-proposals-empty">
-        <Empty description="暂无我提交的变更提案" />
+        <Empty description="暂无申请记录" />
       </div>
     );
   }
@@ -58,14 +64,18 @@ export function MyPendingTriageList({ items, onSelectProposal }: MyPendingTriage
           >
             <div className="min-w-0 flex-1 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
-                <Typography.Text strong>{getProposalTargetTitle(proposal)}</Typography.Text>
+                <Typography.Text strong>
+                  {getProposalTargetTitle(proposal, conceptNameById)}
+                </Typography.Text>
                 <Tag color={meta.color}>{meta.label}</Tag>
                 <Typography.Text type="secondary">
                   {formatActionLabel(proposal.action_id)}
                 </Typography.Text>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <Typography.Text type="secondary">提交于 {proposal.created_at}</Typography.Text>
+                <Typography.Text type="secondary">
+                  提交于 {formatLocalDateTime(proposal.created_at)}
+                </Typography.Text>
                 {proposal.conflict_fields.length > 0 ? (
                   <Space size={[4, 4]} wrap>
                     {proposal.conflict_fields.map((field) => (
@@ -79,28 +89,30 @@ export function MyPendingTriageList({ items, onSelectProposal }: MyPendingTriage
             </div>
 
             <div className="flex shrink-0 items-center gap-2">
-              <Button
-                size="small"
-                icon={<Eye />}
-                onClick={() => onSelectProposal(proposal)}
-                data-testid={`btn-view-my-proposal-${proposal.proposal_id}`}
-              >
-                查看
-              </Button>
-              {proposal.status === "pending" ? (
+              <Tooltip title="查看">
                 <Button
                   size="small"
-                  danger
-                  icon={<Undo2 />}
-                  loading={
-                    withdrawMutation.isPending &&
-                    withdrawMutation.variables === proposal.proposal_id
-                  }
-                  onClick={() => withdrawMutation.mutate(proposal.proposal_id)}
-                  data-testid={`btn-withdraw-${proposal.proposal_id}`}
-                >
-                  撤回
-                </Button>
+                  icon={<Eye />}
+                  aria-label="查看"
+                  onClick={() => onSelectProposal(proposal)}
+                  data-testid={`btn-view-my-proposal-${proposal.proposal_id}`}
+                />
+              </Tooltip>
+              {proposal.status === "pending" ? (
+                <Tooltip title="撤回">
+                  <Button
+                    size="small"
+                    danger
+                    icon={<Undo2 />}
+                    aria-label="撤回"
+                    loading={
+                      withdrawMutation.isPending &&
+                      withdrawMutation.variables === proposal.proposal_id
+                    }
+                    onClick={() => withdrawMutation.mutate(proposal.proposal_id)}
+                    data-testid={`btn-withdraw-${proposal.proposal_id}`}
+                  />
+                </Tooltip>
               ) : null}
             </div>
           </div>

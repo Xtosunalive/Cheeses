@@ -4,7 +4,7 @@ import { toast } from "@/lib/toast";
 import { useDirtySessionRegistration } from "@/lib/unsaved-guard";
 import type { ConceptDetailResponse } from "@cheeses/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Input, Typography } from "antd";
+import { Alert, Button, Input, Tooltip, Typography } from "antd";
 import { Plus, Save, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { DetailSectionLabel } from "./ConceptDetailReadSections";
@@ -13,6 +13,7 @@ import { type ConflictProposalContext, extractConflictFields } from "./ConflictD
 export interface ConceptPropertiesTabProps {
   data: ConceptDetailResponse;
   disabled: boolean;
+  reloadNonce?: number;
   onConflict: (ctx?: ConflictProposalContext) => void;
 }
 
@@ -49,11 +50,17 @@ function toRecord(rows: readonly PropRow[]): Record<string, string> {
  * 概念详情 Tab 6「自定义属性」（ADR-090）：
  * 自由键值对局部编辑，仅提交 `properties` + `expected_file_sha256`。
  */
-export function ConceptPropertiesTab({ data, disabled, onConflict }: ConceptPropertiesTabProps) {
+export function ConceptPropertiesTab({
+  data,
+  disabled,
+  reloadNonce = 0,
+  onConflict,
+}: ConceptPropertiesTabProps) {
   const queryClient = useQueryClient();
   const [rows, setRows] = useState<PropRow[]>(() => toRows(data.concept.properties));
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const lastConceptIdRef = useRef(data.concept.id);
+  const lastReloadNonceRef = useRef(reloadNonce);
 
   const isDirty = JSON.stringify(toRecord(rows)) !== JSON.stringify(data.concept.properties);
 
@@ -65,8 +72,10 @@ export function ConceptPropertiesTab({ data, disabled, onConflict }: ConceptProp
 
   useEffect(() => {
     const conceptChanged = lastConceptIdRef.current !== data.concept.id;
-    if (conceptChanged) {
+    const forceReload = lastReloadNonceRef.current !== reloadNonce;
+    if (conceptChanged || forceReload) {
       lastConceptIdRef.current = data.concept.id;
+      lastReloadNonceRef.current = reloadNonce;
       setRows(toRows(data.concept.properties));
       setErrorMsg(null);
       return;
@@ -75,7 +84,7 @@ export function ConceptPropertiesTab({ data, disabled, onConflict }: ConceptProp
       setRows(toRows(data.concept.properties));
       setErrorMsg(null);
     }
-  }, [data.concept.id, data.concept.properties, isDirty]);
+  }, [data.concept.id, data.concept.properties, isDirty, reloadNonce]);
 
   const saveMutation = useMutation({
     mutationFn: (nextProps: Record<string, string>) =>
@@ -89,7 +98,7 @@ export function ConceptPropertiesTab({ data, disabled, onConflict }: ConceptProp
     onSuccess: async (res) => {
       setErrorMsg(null);
       if (isProposalQueuedResponse(res)) {
-        toast.info("已提交属性变更提案，等待域维护者审阅");
+        toast.info("已提交属性变更申请，等待域维护者审批");
       } else {
         toast.success("已保存自定义属性");
       }
@@ -125,26 +134,30 @@ export function ConceptPropertiesTab({ data, disabled, onConflict }: ConceptProp
       <div className="flex items-center justify-between gap-2">
         <DetailSectionLabel label="自定义属性" meta={rows.length} />
         <div className="flex items-center gap-2">
-          <Button
-            size="small"
-            icon={<Plus />}
-            disabled={disabled}
-            onClick={() => setRows((prev) => [...prev, { rowId: nextRowId(), key: "", value: "" }])}
-            data-testid="btn-add-property-row"
-          >
-            添加属性
-          </Button>
-          <Button
-            type="primary"
-            size="small"
-            icon={<Save />}
-            disabled={!isDirty || disabled}
-            loading={saveMutation.isPending}
-            onClick={() => saveMutation.mutate(toRecord(rows))}
-            data-testid="btn-save-properties"
-          >
-            保存属性
-          </Button>
+          <Tooltip title="添加属性">
+            <Button
+              size="small"
+              icon={<Plus />}
+              aria-label="添加属性"
+              disabled={disabled}
+              onClick={() =>
+                setRows((prev) => [...prev, { rowId: nextRowId(), key: "", value: "" }])
+              }
+              data-testid="btn-add-property-row"
+            />
+          </Tooltip>
+          <Tooltip title="保存属性">
+            <Button
+              type="primary"
+              size="small"
+              icon={<Save />}
+              aria-label="保存属性"
+              disabled={!isDirty || disabled}
+              loading={saveMutation.isPending}
+              onClick={() => saveMutation.mutate(toRecord(rows))}
+              data-testid="btn-save-properties"
+            />
+          </Tooltip>
         </div>
       </div>
 

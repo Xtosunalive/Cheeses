@@ -1,4 +1,5 @@
 import { ApiClientError, apiClient } from "@/lib/api-client";
+import { formatLocalDateTime } from "@/lib/format-time";
 import { toast } from "@/lib/toast";
 import type { ChangeProposal } from "@cheeses/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -16,6 +17,7 @@ import {
 export interface ProposalReviewDrawerProps {
   proposal: ChangeProposal | null;
   mode: "mine" | "steward";
+  conceptNameById?: ReadonlyMap<string, string>;
   onClose: () => void;
   onOpenConcept?: (conceptId: string) => void;
 }
@@ -29,6 +31,7 @@ export interface ProposalReviewDrawerProps {
 export function ProposalReviewDrawer({
   proposal,
   mode,
+  conceptNameById,
   onClose,
   onOpenConcept,
 }: ProposalReviewDrawerProps) {
@@ -36,12 +39,14 @@ export function ProposalReviewDrawer({
   const queryClient = useQueryClient();
   const [comment, setComment] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
+  const [localSuperseded, setLocalSuperseded] = useState(false);
   const [prevProposalId, setPrevProposalId] = useState<string | undefined>(proposal?.proposal_id);
 
   if (proposal?.proposal_id !== prevProposalId) {
     setPrevProposalId(proposal?.proposal_id);
     setComment("");
     setActionError(null);
+    setLocalSuperseded(false);
   }
 
   const approveMutation = useMutation({
@@ -49,12 +54,16 @@ export function ProposalReviewDrawer({
       apiClient.approveGovernanceProposal(id, comment.trim() ? { comment: comment.trim() } : {}),
     onSuccess: async () => {
       setActionError(null);
-      toast.success("已批准并合并该变更提案");
+      toast.success("已批准并合并该申请");
       await queryClient.invalidateQueries();
       onClose();
     },
     onError: (err) => {
-      setActionError(err instanceof ApiClientError ? err.message : "批准提案失败，请重试。");
+      if (err instanceof ApiClientError && err.code === "PROPOSAL_SUPERSEDED") {
+        setLocalSuperseded(true);
+        void queryClient.invalidateQueries();
+      }
+      setActionError(err instanceof ApiClientError ? err.message : "批准申请失败，请重试。");
     },
   });
 
@@ -63,12 +72,12 @@ export function ProposalReviewDrawer({
       apiClient.rejectGovernanceProposal(id, comment.trim() ? { comment: comment.trim() } : {}),
     onSuccess: async () => {
       setActionError(null);
-      toast.success("已驳回该变更提案");
+      toast.success("已驳回该变更申请");
       await queryClient.invalidateQueries();
       onClose();
     },
     onError: (err) => {
-      setActionError(err instanceof ApiClientError ? err.message : "驳回提案失败，请重试。");
+      setActionError(err instanceof ApiClientError ? err.message : "驳回申请失败，请重试。");
     },
   });
 
@@ -76,39 +85,41 @@ export function ProposalReviewDrawer({
     mutationFn: (id: string) => apiClient.withdrawGovernanceProposal(id),
     onSuccess: async () => {
       setActionError(null);
-      toast.success("已撤回该变更提案");
+      toast.success("已撤回该变更申请");
       await queryClient.invalidateQueries();
       onClose();
     },
     onError: (err) => {
-      setActionError(err instanceof ApiClientError ? err.message : "撤回提案失败，请重试。");
+      setActionError(err instanceof ApiClientError ? err.message : "撤回申请失败，请重试。");
     },
   });
 
   const isBusy =
     approveMutation.isPending || rejectMutation.isPending || withdrawMutation.isPending;
 
-  const statusMeta = proposal ? PROPOSAL_STATUS_META[proposal.status] : null;
+  const effectiveStatus = localSuperseded ? "superseded" : proposal?.status;
+  const statusMeta = effectiveStatus ? PROPOSAL_STATUS_META[effectiveStatus] : null;
   const patchEntries = proposal ? Object.entries(proposal.patch_payload ?? {}) : [];
-  const canReview = mode === "steward" && proposal?.status === "pending";
-  const canWithdraw = mode === "mine" && proposal?.status === "pending";
+  const canReview = mode === "steward" && effectiveStatus === "pending";
+  const canWithdraw = mode === "mine" && effectiveStatus === "pending";
+  const targetTitle = proposal ? getProposalTargetTitle(proposal, conceptNameById) : "";
 
   return (
     <Drawer
       open={Boolean(proposal)}
       onClose={onClose}
-      title={proposal ? `变更提案 · ${getProposalTargetTitle(proposal)}` : "变更提案详情"}
+      title={proposal ? `申请单 · ${targetTitle}` : "申请单详情"}
       width={540}
       destroyOnHidden
     >
       {proposal ? (
         <div className="space-y-5" data-testid="proposal-review-drawer">
-          {proposal.status === "superseded" ? (
+          {effectiveStatus === "superseded" ? (
             <Alert
               type="warning"
               showIcon
               title="基线已过期"
-              description="该提案所基于的内容已被他人更新，已自动标记为过期，无法再直接批准。请基于最新内容重新提交。"
+              description="该申请所基于的内容已被他人更新，已自动标记为过期，无法再直接批准。请基于最新内容重新提交。"
               data-testid="proposal-superseded-alert"
             />
           ) : null}
@@ -122,22 +133,24 @@ export function ProposalReviewDrawer({
                 key: "target",
                 label: "目标对象",
                 children:
-                  proposal.target_kind === "concept" && onOpenConcept ? (
+                  proposal.target_kind === "concept" &&
+                  proposal.action_id !== "concept.create" &&
+                  onOpenConcept ? (
                     <Button
                       type="link"
                       size="small"
                       className="h-auto p-0"
                       onClick={() => onOpenConcept(proposal.target_id)}
                     >
-                      {getProposalTargetTitle(proposal)}
+                      {targetTitle}
                     </Button>
                   ) : (
-                    getProposalTargetTitle(proposal)
+                    targetTitle
                   ),
               },
               {
                 key: "action",
-                label: "变更类型",
+                label: "申请类型",
                 children: formatActionLabel(proposal.action_id),
               },
               {
@@ -151,19 +164,19 @@ export function ProposalReviewDrawer({
               },
               {
                 key: "submitter",
-                label: "提交人",
+                label: "申请人",
                 children: proposal.submitter_name ?? proposal.submitter_user_id,
               },
               {
                 key: "created_at",
                 label: "提交时间",
-                children: proposal.created_at,
+                children: formatLocalDateTime(proposal.created_at, { withSeconds: true }),
               },
               ...(proposal.reviewer_user_id
                 ? [
                     {
                       key: "reviewer",
-                      label: "审阅人",
+                      label: "审批人",
                       children: proposal.reviewer_name ?? proposal.reviewer_user_id,
                     },
                   ]
@@ -172,7 +185,7 @@ export function ProposalReviewDrawer({
                 ? [
                     {
                       key: "review_comment",
-                      label: "审阅意见",
+                      label: effectiveStatus === "pending" ? "申请说明" : "审批意见",
                       children: proposal.review_comment,
                     },
                   ]
@@ -217,7 +230,7 @@ export function ProposalReviewDrawer({
                     <div key={field} className="space-y-0.5">
                       <Typography.Text strong>{formatFieldLabel(field)}</Typography.Text>
                       <Typography.Paragraph className="m-0!" type="secondary">
-                        {formatPatchValuePreview(val)}
+                        {formatPatchValuePreview(val, field, conceptNameById)}
                       </Typography.Paragraph>
                     </div>
                   ))
@@ -278,7 +291,7 @@ export function ProposalReviewDrawer({
                 onClick={() => withdrawMutation.mutate(proposal.proposal_id)}
                 data-testid="btn-withdraw-proposal"
               >
-                撤回提案
+                撤回申请
               </Button>
             </div>
           ) : null}

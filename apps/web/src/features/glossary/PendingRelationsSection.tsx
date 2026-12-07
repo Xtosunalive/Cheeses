@@ -152,7 +152,7 @@ export function PendingRelationsSection({
         <Popconfirm
           title={`将顺带确认概念「${pendingNames.join("」「")}」并建立关系？`}
           description="确认后将依次落盘待确认概念页与显式关系。"
-          okText="联动确认"
+          okText="关联"
           cancelText="取消"
           onConfirm={() =>
             confirmMutation.mutate({ pendingRelId: rel.pending_rel_id, cascade: true })
@@ -164,7 +164,7 @@ export function PendingRelationsSection({
             loading={isConfirming}
             data-testid="btn-cascade-confirm-pending-relation"
           >
-            联动确认
+            关联
           </Button>
         </Popconfirm>
       );

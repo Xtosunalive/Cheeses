@@ -3,7 +3,7 @@ import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import type { Domain } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Tag, Typography, theme } from "antd";
+import { Button, Tag, Tooltip, Typography, theme } from "antd";
 import { Pencil, UserCheck } from "lucide-react";
 
 export interface GlossaryDomainHeaderProps {
@@ -83,14 +83,15 @@ export function GlossaryDomainHeader({
           >
             指派 Steward
           </Button>
-          <Button
-            size="small"
-            icon={<Pencil />}
-            onClick={onEditDomain}
-            data-testid="btn-edit-domain"
-          >
-            编辑域
-          </Button>
+          <Tooltip title="编辑">
+            <Button
+              size="small"
+              icon={<Pencil />}
+              aria-label="编辑知识域"
+              onClick={onEditDomain}
+              data-testid="btn-edit-domain"
+            />
+          </Tooltip>
         </div>
       ) : null}
     </div>

@@ -51,12 +51,12 @@ export function MergeConflictDiffView({
       }),
     onSuccess: async (res) => {
       setSubmitError(null);
-      toast.success("已转为变更提案，等待域维护者审阅");
+      toast.success("已提交变更申请，等待域维护者审批");
       await queryClient.invalidateQueries();
       onProposalCreated?.(res.proposal);
     },
     onError: (err) => {
-      setSubmitError(err instanceof ApiClientError ? err.message : "提交变更提案失败，请重试。");
+      setSubmitError(err instanceof ApiClientError ? err.message : "提交申请失败，请重试。");
     },
   });
 
@@ -66,7 +66,7 @@ export function MergeConflictDiffView({
         type="warning"
         showIcon
         title={`概念「${conceptName}」存在字段并发修改冲突`}
-        description="多人同时修改了相同字段，为防止覆盖他人成果，本次直接保存已被拦截。你可以一键转为变更提案，交由域维护者审阅合并。"
+        description="多人同时修改了相同字段，为防止覆盖他人成果，本次直接保存已被拦截。你可以提交变更申请，交由域维护者审批合并。"
       />
 
       {conflictFields.length > 0 ? (
@@ -92,7 +92,7 @@ export function MergeConflictDiffView({
 
       <div>
         <Typography.Text type="secondary" className="mb-1 block">
-          提案说明（可选）
+          申请说明（可选）
         </Typography.Text>
         <Input.TextArea
           rows={2}
@@ -114,7 +114,7 @@ export function MergeConflictDiffView({
           onClick={() => createProposalMutation.mutate()}
           data-testid="btn-convert-to-proposal"
         >
-          {createProposalMutation.isPending ? "提交提案中..." : "一键转提案"}
+          {createProposalMutation.isPending ? "提交申请中..." : "提交申请"}
         </Button>
       </div>
     </div>

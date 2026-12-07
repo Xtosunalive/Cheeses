@@ -1,5 +1,6 @@
 import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { apiClient } from "@/lib/api-client";
+import { formatLocalDateTime } from "@/lib/format-time";
 import { queryKeys } from "@/lib/query-keys";
 import { useQuery } from "@tanstack/react-query";
 import { Empty, Space, Spin, Tag, Timeline, Typography } from "antd";
@@ -93,7 +94,11 @@ export function ConceptActivityTab({ conceptId }: ConceptActivityTabProps) {
             label: ev.event_type,
             color: "default" as const,
           };
-          const mergedFields = getStringArray(ev.payload ?? {}, "auto_merged_fields");
+          const mergedFieldsRaw = getStringArray(ev.payload ?? {}, "merged_fields");
+          const mergedFields =
+            mergedFieldsRaw.length > 0
+              ? mergedFieldsRaw
+              : getStringArray(ev.payload ?? {}, "auto_merged_fields");
           const conflictFields = getStringArray(ev.payload ?? {}, "conflict_fields");
           return {
             key: ev.event_id,
@@ -105,7 +110,7 @@ export function ConceptActivityTab({ conceptId }: ConceptActivityTabProps) {
                   </Tag>
                   <Typography.Text strong>{ev.actor_display ?? ev.actor_user_id}</Typography.Text>
                   <Typography.Text type="secondary" className="micro">
-                    {ev.created_at}
+                    {formatLocalDateTime(ev.created_at, { withSeconds: true })}
                   </Typography.Text>
                 </div>
                 <Typography.Paragraph className="m-0!">{ev.summary}</Typography.Paragraph>

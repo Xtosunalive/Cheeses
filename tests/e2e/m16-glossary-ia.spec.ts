@@ -388,7 +388,7 @@ test.describe("cheeses v2.0 M16 E2E（剧本 19：Glossary 顶层换壳、作者
         "术语",
         "资产",
         "关系图谱",
-        "活动信息流",
+        "动态",
         "自定义属性",
         "数据观测",
       ] as const;

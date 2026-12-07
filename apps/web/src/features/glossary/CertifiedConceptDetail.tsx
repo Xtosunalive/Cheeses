@@ -73,6 +73,7 @@ export function CertifiedConceptDetail({
   const [conflictOpen, setConflictOpen] = useState(false);
   const [conflictContext, setConflictContext] = useState<ConflictProposalContext | null>(null);
   const [relationDialogOpen, setRelationDialogOpen] = useState(false);
+  const [reloadNonce, setReloadNonce] = useState(0);
   const dirty = formDirty || removedEvidenceKeys.length > 0;
 
   const editInitRef = useRef<ConceptEditFormValues | null>(null);
@@ -265,6 +266,7 @@ export function CertifiedConceptDetail({
       setFormDirty(false);
       setRemovedEvidenceKeys([]);
     }
+    setReloadNonce((n) => n + 1);
     setConflictOpen(false);
   };
 
@@ -302,6 +304,7 @@ export function CertifiedConceptDetail({
       form={form}
       knownPropertyKeys={knownKeysQuery.data?.known_property_keys ?? []}
       removedEvidenceKeys={removedEvidenceKeys}
+      reloadNonce={reloadNonce}
       onSyncDirty={syncDirty}
       onBackToOrigin={handleBackToOrigin}
       onEnterEdit={enterEditMode}

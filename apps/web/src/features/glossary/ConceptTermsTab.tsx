@@ -4,7 +4,7 @@ import { toast } from "@/lib/toast";
 import { useDirtySessionRegistration } from "@/lib/unsaved-guard";
 import type { ConceptDetailResponse } from "@cheeses/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Select, Tag, Typography, theme } from "antd";
+import { Alert, Button, Select, Tag, Tooltip, Typography, theme } from "antd";
 import { ArrowRight, Save } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { DetailSectionLabel } from "./ConceptDetailReadSections";
@@ -13,6 +13,7 @@ import { type ConflictProposalContext, extractConflictFields } from "./ConflictD
 export interface ConceptTermsTabProps {
   data: ConceptDetailResponse;
   disabled: boolean;
+  reloadNonce?: number;
   onOpenConcept: (conceptId: string) => void;
   onConflict: (ctx?: ConflictProposalContext) => void;
 }
@@ -25,6 +26,7 @@ export interface ConceptTermsTabProps {
 export function ConceptTermsTab({
   data,
   disabled,
+  reloadNonce = 0,
   onOpenConcept,
   onConflict,
 }: ConceptTermsTabProps) {
@@ -33,6 +35,7 @@ export function ConceptTermsTab({
   const [aliases, setAliases] = useState<string[]>(data.concept.aliases);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const lastConceptIdRef = useRef(data.concept.id);
+  const lastReloadNonceRef = useRef(reloadNonce);
 
   const isDirty =
     JSON.stringify(aliases.map((a) => a.trim()).filter(Boolean)) !==
@@ -46,8 +49,10 @@ export function ConceptTermsTab({
 
   useEffect(() => {
     const conceptChanged = lastConceptIdRef.current !== data.concept.id;
-    if (conceptChanged) {
+    const forceReload = lastReloadNonceRef.current !== reloadNonce;
+    if (conceptChanged || forceReload) {
       lastConceptIdRef.current = data.concept.id;
+      lastReloadNonceRef.current = reloadNonce;
       setAliases(data.concept.aliases);
       setErrorMsg(null);
       return;
@@ -56,7 +61,7 @@ export function ConceptTermsTab({
       setAliases(data.concept.aliases);
       setErrorMsg(null);
     }
-  }, [data.concept.id, data.concept.aliases, isDirty]);
+  }, [data.concept.id, data.concept.aliases, isDirty, reloadNonce]);
 
   const saveMutation = useMutation({
     mutationFn: (nextAliases: string[]) =>
@@ -70,7 +75,7 @@ export function ConceptTermsTab({
     onSuccess: async (res) => {
       setErrorMsg(null);
       if (isProposalQueuedResponse(res)) {
-        toast.info("已提交别名变更提案，等待域维护者审阅");
+        toast.info("已提交别名变更申请，等待域维护者审批");
       } else {
         toast.success("已保存别名");
       }
@@ -113,19 +118,22 @@ export function ConceptTermsTab({
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-2">
           <DetailSectionLabel label="同义词 / 别名" meta={aliases.length} />
-          <Button
-            type="primary"
-            size="small"
-            icon={<Save />}
-            disabled={!isDirty || disabled}
-            loading={saveMutation.isPending}
-            onClick={() =>
-              saveMutation.mutate(Array.from(new Set(aliases.map((a) => a.trim()).filter(Boolean))))
-            }
-            data-testid="btn-save-aliases"
-          >
-            保存别名
-          </Button>
+          <Tooltip title="保存别名">
+            <Button
+              type="primary"
+              size="small"
+              icon={<Save />}
+              aria-label="保存别名"
+              disabled={!isDirty || disabled}
+              loading={saveMutation.isPending}
+              onClick={() =>
+                saveMutation.mutate(
+                  Array.from(new Set(aliases.map((a) => a.trim()).filter(Boolean))),
+                )
+              }
+              data-testid="btn-save-aliases"
+            />
+          </Tooltip>
         </div>
 
         {errorMsg ? <Alert type="error" showIcon title={errorMsg} /> : null}
