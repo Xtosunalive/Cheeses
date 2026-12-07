@@ -93,8 +93,8 @@ const ALL_LIST: ListConceptsResponse = {
   groups: [
     DOMAIN_GROUP,
     {
-      key: "待确认候选（未归域）",
-      label: "待确认候选（未归域）",
+      key: "__pending_unassigned__",
+      label: "未归域",
       count: 2,
       items: [PENDING_1, PENDING_2],
     },
@@ -199,7 +199,7 @@ describe("SPEC concept group view (v1.2 M12 / 契约 07 §三.8)", () => {
 
     const sunkCard = screen
       .getAllByTestId("concept-group-card")
-      .find((node) => node.getAttribute("data-group-key") === "待确认候选（未归域）");
+      .find((node) => node.getAttribute("data-group-key") === "__pending_unassigned__");
     expect(sunkCard).toBeTruthy();
     expect(within(sunkCard!).queryByTestId("concept-group-jump")).toBeNull();
   });
@@ -258,7 +258,7 @@ describe("SPEC concept group view (v1.2 M12 / 契约 07 §三.8)", () => {
     const { onOpenCertified, onOpenPending } = renderOverview();
 
     const sunkCard = (await screen.findAllByTestId("concept-group-card")).find(
-      (node) => node.getAttribute("data-group-key") === "待确认候选（未归域）",
+      (node) => node.getAttribute("data-group-key") === "__pending_unassigned__",
     )!;
     await user.click(sunkCard);
 
@@ -328,6 +328,50 @@ describe("SPEC concept group view (v1.2 M12 / 契约 07 §三.8)", () => {
     await waitFor(() => expect(readConceptViewMemory().groupPage).toBe(1));
   });
 
+  it("remembers the modal page while paging and restores that page on remount (AC-R12-05)", async () => {
+    const user = userEvent.setup();
+    // happy-dom 无布局：把元素量成 300×200 → 1 列 × 2 行 = 2/页，默认域 5 个概念分三页
+    const widthSpy = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(300);
+    const heightSpy = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(200);
+    try {
+      renderOverview();
+      const groupCard = (await screen.findAllByTestId("concept-group-card")).find(
+        (node) => node.getAttribute("data-group-key") === "d-default",
+      )!;
+      await user.click(groupCard);
+      const modal = await screen.findByTestId("concept-group-modal");
+      const modalFooterText = () =>
+        within(modal).getByTestId("concept-group-modal-footer").textContent ?? "";
+      await waitFor(() => expect(modalFooterText()).toContain("第 1 / 3 页"));
+
+      await user.click(within(modal).getByRole("button", { name: "下一页" }));
+      await waitFor(() => expect(modalFooterText()).toContain("第 2 / 3 页"));
+      // 翻页实时写入返回态内存（此前弹窗页码从不回写，返回后总回到第 1 页）
+      expect(readConceptViewMemory()).toMatchObject({
+        openGroupKey: "d-default",
+        openGroupPage: 2,
+      });
+
+      cleanup();
+      flushModalMotion();
+
+      // 从概念详情返回：全新挂载按内存重开弹窗并停在第 2 页
+      renderOverview();
+      const reopened = await screen.findByTestId("concept-group-modal");
+      await waitFor(() =>
+        expect(within(reopened).getByTestId("concept-group-modal-footer").textContent).toContain(
+          "第 2 / 3 页",
+        ),
+      );
+      const reopenedCards = within(reopened).getAllByTestId("concept-modal-card");
+      expect(reopenedCards).toHaveLength(2);
+      expect(reopenedCards[0]!.getAttribute("data-concept-name")).toBe("概念丙");
+    } finally {
+      widthSpy.mockRestore();
+      heightSpy.mockRestore();
+    }
+  });
+
   it("pending tab renders the compact row list grouped by current view and rows open pending detail", async () => {
     const user = userEvent.setup();
     const { onOpenPending } = renderOverview({ initialFilters: { status: "pending" } });
@@ -350,9 +394,11 @@ describe("SPEC concept group view (v1.2 M12 / 契约 07 §三.8)", () => {
   it("modal page size = cols × rows adapting to modal height (pure helper contract)", () => {
     // 未测得尺寸（测试 / SSR）→ 单页兜底
     expect(computeModalPageSize(0, 0)).toBe(Number.POSITIVE_INFINITY);
-    // 1352×658：5 列 × floor((658+12)/(64+12))=8 行 = 40
-    expect(computeModalPageSize(1352, 658)).toBe(40);
-    // 窄窗 1 列，行 floor((200+12)/(64+12))=2
+    // 1440×900 视口实测弹窗体 1344×701：5 列 × floor((701+12)/(64+12))=9 行 = 45（行数不设上限）
+    expect(computeModalPageSize(1344, 701)).toBe(45);
+    // 矮视口（高 490）实测 1344×327：5 列 × 4 行 = 20
+    expect(computeModalPageSize(1344, 327)).toBe(20);
+    // 窄窗 1 列，行下限 2
     expect(computeModalPageSize(300, 200)).toBe(2);
   });
 });

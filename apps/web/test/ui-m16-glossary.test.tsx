@@ -6,6 +6,7 @@ import { DocumentAuthorSection } from "@/features/sources/DocumentAuthorSection"
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { AuthProvider } from "@/lib/auth-context";
 import { ToastApiBinding } from "@/lib/toast";
+import { DEFAULT_DOMAIN_ID } from "@cheeses/shared";
 import type {
   ConceptActivityResponse,
   ConceptDetailResponse,
@@ -59,7 +60,7 @@ vi.mock("@/lib/api-client", () => ({
 const DOMAINS: ListDomainsResponse = {
   domains: [
     {
-      id: "default",
+      id: DEFAULT_DOMAIN_ID,
       name: "默认知识域",
       description: "",
       color: "sky",
@@ -415,9 +416,16 @@ describe("SPEC v2.0 M16 Glossary IA, 7 Tabs, Steward & Author Isolation (ADR-090
 
     expect(await screen.findByTestId("glossary-tree-all")).not.toBeNull();
     expect(screen.getByTestId("glossary-tree-pending")).not.toBeNull();
-    expect(screen.getByTestId("glossary-tree-unassigned")).not.toBeNull();
+    // ADR-095：左树撤「未归域」入口（未归域候选并入「待我处理」）
+    expect(screen.queryByTestId("glossary-tree-unassigned")).toBeNull();
 
     const domainBtns = await screen.findAllByTestId("glossary-domain-item");
+    // ADR-095：默认知识域为知识域列表末位节点（对齐契约 07 §4.1 线框），计数含默认域
+    expect(domainBtns.map((el) => el.getAttribute("data-domain-id"))).toEqual([
+      "dom-eng",
+      DEFAULT_DOMAIN_ID,
+    ]);
+    expect(screen.getByText("知识域（2）")).toBeTruthy();
     const engBtn = domainBtns.find((el) => el.getAttribute("data-domain-id") === "dom-eng");
     expect(engBtn).toBeDefined();
     await user.click(engBtn!);
@@ -432,6 +440,16 @@ describe("SPEC v2.0 M16 Glossary IA, 7 Tabs, Steward & Author Isolation (ADR-090
     const assetFile = await screen.findByTestId("glossary-asset-file");
     await user.click(assetFile);
     expect(onOpenDocument).toHaveBeenCalledWith("doc-auth");
+
+    // 默认知识域节点一键直达默认域页面（域头 + 概念 / 关联资产 双 Tab）
+    const defaultBtn = domainBtns.find(
+      (el) => el.getAttribute("data-domain-id") === DEFAULT_DOMAIN_ID,
+    );
+    expect(defaultBtn?.textContent).toContain("默认知识域");
+    await user.click(defaultBtn!);
+    expect(await screen.findByText("暂无知识域描述")).toBeTruthy();
+    expect(screen.getByTestId("glossary-tab-concepts")).toBeTruthy();
+    expect(screen.getByTestId("glossary-tab-assets")).toBeTruthy();
   });
 
   it("renders all 7 Concept Detail tabs with real API data and masks non-owner asset paths (ADR-094)", async () => {

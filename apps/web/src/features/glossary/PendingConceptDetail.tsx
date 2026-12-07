@@ -19,6 +19,7 @@ import {
   validateAndBuildConceptInput,
 } from "./ConceptFormFields";
 import { DuplicateNameAlert } from "./DuplicateNameAlert";
+import { PendingDomainSelect } from "./PendingDomainSelect";
 import { evidenceKey } from "./evidence-line";
 
 export interface PendingConceptDetailProps {
@@ -56,11 +57,14 @@ export function PendingConceptDetail({
   const [tags, setTags] = useState<string[]>([]);
   const [propertyRows, setPropertyRows] = useState<PropertyRow[]>([]);
   const [removedEvidenceKeys, setRemovedEvidenceKeys] = useState<string[]>([]);
+  // v2.0（ADR-095 ④）：所属知识域预填读侧推导的建议域；清空则确认时落默认域
+  const [domainIds, setDomainIds] = useState<string[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (!detailQuery.data) return;
     setName(detailQuery.data.name);
+    setDomainIds(detailQuery.data.suggested_domain_ids ?? []);
     // M9 / v1.4：LLM 发现候选全量预填简介、要点与自由属性草稿（wikilink/手暂存无草稿回落空白）
     setSummary(detailQuery.data.draft_summary ?? "");
     const prefilledPoints = (detailQuery.data.draft_key_points ?? [])
@@ -138,6 +142,7 @@ export function PendingConceptDetail({
       pending_key: pendingKey,
       ...validated.data,
       ...(selectedEvidence ? { evidence: selectedEvidence } : {}),
+      ...(domainIds.length > 0 ? { domain_ids: domainIds } : {}),
     });
   };
 
@@ -306,6 +311,14 @@ export function PendingConceptDetail({
         tagSuggestionLabel="来自原文标签"
       />
 
+      {mode === "drawer" ? (
+        <PendingDomainSelect
+          value={domainIds}
+          onChange={setDomainIds}
+          disabled={confirmMutation.isPending || rejectMutation.isPending}
+        />
+      ) : null}
+
       <KeyPointsCard items={keyPoints} onChange={setKeyPoints} addTestId="btn-add-keypoint" />
 
       <PropertiesCard rows={propertyRows} onChange={setPropertyRows} addTestId="btn-add-property" />
@@ -357,7 +370,15 @@ export function PendingConceptDetail({
   return (
     <SinglePageView
       sidePanel={
-        <SidePanel ariaLabel="标签与属性">
+        <SidePanel ariaLabel="所属知识域与标签">
+          <SidePanelSection title="所属知识域" count={domainIds.length}>
+            <PendingDomainSelect
+              value={domainIds}
+              onChange={setDomainIds}
+              showLabel={false}
+              disabled={confirmMutation.isPending || rejectMutation.isPending}
+            />
+          </SidePanelSection>
           <SidePanelSection title="标签" count={tags.length}>
             <ChipListEditor
               items={tags}

@@ -1,12 +1,11 @@
 import { DOMAIN_COLOR_HEX } from "@/lib/antd-theme";
 import { DEFAULT_DOMAIN_ID, type Domain } from "@cheeses/shared";
 import { Badge, Button, Divider, Typography, theme } from "antd";
-import { BookOpen, Clock, Folder, Inbox, Plus } from "lucide-react";
+import { BookOpen, Clock, Folder, Plus } from "lucide-react";
 
 export type GlossaryScope =
   | { kind: "all" }
   | { kind: "pending" }
-  | { kind: "unassigned" }
   | { kind: "domain"; domainId: string };
 
 export interface GlossaryDomainSidebarProps {
@@ -20,8 +19,9 @@ export interface GlossaryDomainSidebarProps {
 
 /**
  * 概念库左域树（ADR-090）：
- * - 固定视图项：`全部概念` / `待我处理 (N)` / `未归域`
- * - 全部自定义知识域列表（`data-testid="glossary-domain-item"`, `data-domain-id={domain.id}`）
+ * - 固定视图项：`全部概念` / `待我处理 (N)`（`ADR-095`：撤「未归域」入口，未归域候选并入待我处理）
+ * - 知识域列表：自定义知识域按注册序 + 默认知识域恒沉底（`ADR-095`，对齐契约 07 §4.1 线框；
+ *   `data-testid="glossary-domain-item"`, `data-domain-id={domain.id}`）
  * - Owner 可点击「新建域」打开 CreateZoneModal
  */
 export function GlossaryDomainSidebar({
@@ -34,6 +34,8 @@ export function GlossaryDomainSidebar({
 }: GlossaryDomainSidebarProps) {
   const { token } = theme.useToken();
   const customDomains = domains.filter((d) => d.id !== DEFAULT_DOMAIN_ID);
+  const defaultDomain = domains.find((d) => d.id === DEFAULT_DOMAIN_ID);
+  const treeDomains = defaultDomain ? [...customDomains, defaultDomain] : customDomains;
 
   const renderRow = (opts: {
     key: string;
@@ -100,21 +102,13 @@ export function GlossaryDomainSidebar({
             ) : null,
           onClick: () => onSelectScope({ kind: "pending" }),
         })}
-        {renderRow({
-          key: "unassigned",
-          label: "未归域",
-          active: scope.kind === "unassigned",
-          icon: <Inbox />,
-          testId: "glossary-tree-unassigned",
-          onClick: () => onSelectScope({ kind: "unassigned" }),
-        })}
       </div>
 
       <Divider className="my-2.5!" />
 
       <div className="mb-1.5 flex items-center justify-between px-2">
         <Typography.Text type="secondary" className="micro font-medium">
-          知识域（{customDomains.length}）
+          知识域（{treeDomains.length}）
         </Typography.Text>
         {isOwner ? (
           <Button
@@ -129,14 +123,14 @@ export function GlossaryDomainSidebar({
       </div>
 
       <div className="space-y-0.5">
-        {customDomains.length === 0 ? (
+        {treeDomains.length === 0 ? (
           <div className="px-2 py-2">
             <Typography.Text type="secondary" className="micro">
               暂无自定义知识域
             </Typography.Text>
           </div>
         ) : (
-          customDomains.map((domain) =>
+          treeDomains.map((domain) =>
             renderRow({
               key: domain.id,
               label: domain.name,

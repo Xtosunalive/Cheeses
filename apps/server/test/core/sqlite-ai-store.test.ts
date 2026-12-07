@@ -123,11 +123,13 @@ describe("core/sqlite v1.4.0 schema & rebuild boundary (contract 06 §5.1–§5.
           "normalized_name",
           "draft_summary",
           "draft_properties_json",
-          "suggested_domain_id",
           "evidence_json",
           "discovered_at",
         ]),
       );
+      // ADR-095：恒空的 suggested_domain_id 落库列退役（建议域改读取时推导），全新库不再建该列
+      expect(tableColumns(db, "pending_concepts")).not.toContain("suggested_domain_id");
+      expect(tableColumns(db, "pending_concepts")).toContain("owner_user_id");
 
       const indexNames = (
         db.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").all() as Array<{

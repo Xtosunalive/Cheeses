@@ -41,7 +41,6 @@ function pendingFixture(name: string, runId: string): PendingConcept {
     certification: "pending",
     draft_summary: `${name} 的候选简介`,
     draft_properties: {},
-    suggested_domain_id: "",
     evidence: [
       {
         document_id: "doc-0001",

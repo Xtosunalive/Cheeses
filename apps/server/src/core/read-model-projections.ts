@@ -14,8 +14,6 @@ import {
   normalizeTerm,
   relationTypeDisplayName,
 } from "@cheeses/shared";
-import { isPendingDraftReadyToConfirm } from "./command-pending.js";
-import { isPendingEvidenceQuarantined } from "./ignore-paths.js";
 import { type ActorFilter, canActorSeeAuthor } from "./member-source-dirs.js";
 import {
   type CardWithMeta,
@@ -23,21 +21,16 @@ import {
   buildConceptGroups,
   resolveEvidencePaths,
 } from "./projection-groups.js";
+import { buildPendingEntries, hasAnyExistingEvidenceDoc } from "./projection-pending-cards.js";
 import type { RuntimeConcept, RuntimeRelation } from "./read-model.js";
 
 /**
  * Pure in-memory projections of the hot read model (concept cards list, 3-way grouping & 1-hop graph).
  * Kept independent of the storage engine so both the maps-mirror and any future
  * read path stay byte-for-byte identical in behavior (ADR-003 swap boundary).
- * Grouping + `jump` resolution live in `projection-groups.ts` (M12, contract 06 §5.5).
+ * Grouping + `jump` resolution live in `projection-groups.ts` (M12, contract 06 §5.5);
+ * pending candidate cards live in `projection-pending-cards.ts` (M17 addendum, ADR-095).
  */
-
-function hasAnyExistingEvidenceDoc(
-  docs: ProjectionSource["documentsById"],
-  evidence: readonly { document_id: string }[],
-): boolean {
-  return evidence.length === 0 || evidence.some((ev) => docs.has(ev.document_id));
-}
 
 export function listPendingConceptsProjection(
   source: Pick<ProjectionSource, "pendingConcepts" | "documentsById">,
@@ -70,7 +63,6 @@ export function listConceptsProjection(
   const query = filter?.q ? normalizeTerm(filter.q) : "";
 
   const ontology = source.getOntology();
-  const ignorePaths = ontology.ignore_paths;
   const tagSet = new Set<string>();
 
   const allEntries: CardWithMeta[] = [];
@@ -141,56 +133,7 @@ export function listConceptsProjection(
     });
   }
 
-  for (const pending of source.pendingConcepts.values()) {
-    if (isPendingEvidenceQuarantined(pending.evidence, ignorePaths)) {
-      continue;
-    }
-    if (!hasAnyExistingEvidenceDoc(source.documentsById, pending.evidence)) {
-      continue;
-    }
-    if (!canActorSeeAuthor(filter?.actor, pending.owner_user_id)) {
-      continue;
-    }
-    const hasDriftedSource = pending.evidence.some((ev) => {
-      const doc = source.documentsById.get(ev.document_id);
-      return doc?.document.status === "drifted";
-    });
-    const piiTagged = pending.evidence.some(
-      (ev) => source.documentsById.get(ev.document_id)?.pii_tagged,
-    );
-    const evidencePaths = resolveEvidencePaths(source, pending.evidence, filter?.actor);
-
-    allEntries.push({
-      domainIds: [DEFAULT_DOMAIN_ID],
-      evidencePaths,
-      card: {
-        id: pending.pending_key,
-        pending_key: pending.pending_key,
-        name: pending.name,
-        aliases: [],
-        summary: "",
-        key_points_preview: [],
-        tags: [],
-        certification: "pending",
-        format_status: "valid",
-        note_path: "",
-        properties_count: 0,
-        relations_count: 0,
-        evidence_count: pending.evidence.length,
-        evidence_doc_count: evidencePaths.length,
-        evidence_paths: evidencePaths,
-        ...(pending.evidence[0]
-          ? {
-              first_evidence_excerpt: pending.evidence[0].excerpt,
-              first_evidence_path: pending.evidence[0].relative_path,
-            }
-          : {}),
-        has_drifted_source: hasDriftedSource,
-        ...(piiTagged ? { pii_tagged: true } : {}),
-        ready_to_confirm: isPendingDraftReadyToConfirm(pending),
-      },
-    });
-  }
+  allEntries.push(...buildPendingEntries(source, filter?.actor));
 
   let certifiedCount = 0;
   let pendingCount = 0;

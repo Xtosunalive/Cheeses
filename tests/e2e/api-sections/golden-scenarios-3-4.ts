@@ -120,6 +120,7 @@ async function runGoldenScenario4(runCase: CaseRunner, ctx: GoldenContext): Prom
     "剧本 4: 删除 notes/draft.md 自动清退且保概念 → 删除概念页级联清悬空边 → 重建不复活 + 改哈希允许重提示",
     async () => {
       // First confirm 临时草稿概念 (only evidenced in notes/draft.md)
+      //（要点选填 `ADR-096`：确认时不填要点，实证 0 要点候选可直接转正）
       const pendingBeforeDraftDel = await api.expectSuccess(
         "GET",
         `${API_PATHS.CONCEPTS}?status=pending`,
@@ -135,10 +136,15 @@ async function runGoldenScenario4(runCase: CaseRunner, ctx: GoldenContext): Prom
           pending_key: draftCard.pending_key,
           name: "临时草稿概念",
           summary: "仅在 draft.md 中出现的概念，用于验证删文保概念与原文件已移除标识。",
-          key_points: ["来源文档删除后仍保留为独立概念"],
+          key_points: [],
         },
       );
       state.draftConceptId = confirmedDraft.concept.id;
+      assert.deepEqual(
+        confirmedDraft.concept.key_points,
+        [],
+        "确认候选不填要点时 key_points 应为空数组",
+      );
 
       // Part A: Delete notes/draft.md on disk -> scan auto-removes doc while keeping concept
       fs.unlinkSync(path.join(vault.dir, "notes/draft.md"));
@@ -174,6 +180,11 @@ async function runGoldenScenario4(runCase: CaseRunner, ctx: GoldenContext): Prom
       assert.equal(draftConceptDetail.evidence[0]?.source_exists, false);
 
       // Part B: Delete certified concept D file on disk -> scan auto-cleans dangling relation without crashing
+      // 前置护栏：剧本 2 提前中断时 D 的路径为空，直接 unlink 会打到库根目录并以 EPERM 掩盖真实失败
+      assert.ok(
+        state.conceptDNotePath,
+        "前置缺失：概念 D 尚未由剧本 2 创建（见剧本 2 的失败项），无法验证删除概念页级联清悬空边",
+      );
       fs.unlinkSync(path.join(vault.dir, state.conceptDNotePath));
       const scanAfterConceptDel = await api.expectSuccess(
         "POST",

@@ -17,12 +17,7 @@ export async function runGoldenScenario2(runCase: CaseRunner, ctx: GoldenContext
   await runCase(
     "剧本 2: 新建同标签概念 C 无假边、显式建关系、BROADER 自指/成环/未确认端点/缺依据 422 硬拦截",
     async () => {
-      // Validation checks on manual concept creation
-      await api.expectError("POST", API_PATHS.CONCEPTS, 422, {
-        name: "缺少要点概念",
-        summary: "有简介无要点",
-        key_points: [],
-      });
+      // Validation checks on manual concept creation（要点选填：空要点的 422 断言随 ADR-096 撤除）
       await api.expectError("POST", API_PATHS.CONCEPTS, 422, {
         name: "   ",
         summary: "空白概念名应报 422",
@@ -45,6 +40,7 @@ export async function runGoldenScenario2(runCase: CaseRunner, ctx: GoldenContext
       assert.deepEqual(createdC.concept.evidence, []);
 
       // Create certified concept D for BROADER hierarchy & cycle tests
+      //（要点选填 `ADR-096`：D 不填要点，实证手工新建概念 0 要点即可落盘）
       const createdD = await api.expectSuccess(
         "POST",
         API_PATHS.CONCEPTS,
@@ -52,12 +48,17 @@ export async function runGoldenScenario2(runCase: CaseRunner, ctx: GoldenContext
         {
           name: "分布式基础设施",
           summary: "支撑分布式系统通信与容错的底层组件集合。",
-          key_points: ["为业务服务提供解耦与高可用基础能力"],
+          key_points: [],
           tags: ["基础设施"],
         },
       );
       state.conceptDId = createdD.concept.id;
       state.conceptDNotePath = createdD.concept.note_path;
+      assert.deepEqual(
+        createdD.concept.key_points,
+        [],
+        "手工新建概念不填要点时 key_points 应为空数组",
+      );
 
       // Red-team 422 checks for POST /api/relations
       // 1. Missing rationale

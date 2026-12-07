@@ -6,12 +6,15 @@ import { type FocusEvent, useState } from "react";
 export interface ConceptFilterCapsuleProps {
   searchText: string;
   onSearchChange: (next: string) => void;
-  tags: ReadonlyArray<string>;
-  selectedTag: string;
-  onTagChange: (next: string) => void;
-  groupBy: ConceptGroupBy;
-  onGroupByChange: (next: ConceptGroupBy) => void;
-  onCreateConcept: () => void;
+  /** 搜索框占位文案；缺省对齐 `GET /api/concepts?q=` 的完整匹配面。 */
+  searchPlaceholder?: string;
+  /** 以下四项缺省时不渲染对应控件（「待我处理」专属视图只保留搜索框，ADR-095）。 */
+  tags?: ReadonlyArray<string>;
+  selectedTag?: string;
+  onTagChange?: (next: string) => void;
+  groupBy?: ConceptGroupBy;
+  onGroupByChange?: (next: ConceptGroupBy) => void;
+  onCreateConcept?: () => void;
 }
 
 const GROUP_BY_OPTIONS: ReadonlyArray<{ label: string; value: ConceptGroupBy }> = [
@@ -29,6 +32,7 @@ const GROUP_BY_OPTIONS: ReadonlyArray<{ label: string; value: ConceptGroupBy }> 
 export function ConceptFilterCapsule({
   searchText,
   onSearchChange,
+  searchPlaceholder = "搜索名称、别名、简介、要点、标签或摘录",
   tags,
   selectedTag,
   onTagChange,
@@ -38,9 +42,13 @@ export function ConceptFilterCapsule({
 }: ConceptFilterCapsuleProps) {
   const { token } = theme.useToken();
   const [capsuleFocused, setCapsuleFocused] = useState(false);
+  const showTagFilter = onTagChange !== undefined;
+  const showGroupSwitcher = onGroupByChange !== undefined && groupBy !== undefined;
 
+  // 缺省不渲染视角下拉；渲染时以安全值参与比较，避免把 undefined 传给菜单
+  const activeGroupBy: ConceptGroupBy = groupBy ?? "domain";
   const currentGroupByLabel =
-    GROUP_BY_OPTIONS.find((option) => option.value === groupBy)?.label ?? groupBy;
+    GROUP_BY_OPTIONS.find((option) => option.value === activeGroupBy)?.label ?? activeGroupBy;
 
   const handleCapsuleBlur = (event: FocusEvent<HTMLDivElement>) => {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
@@ -68,7 +76,7 @@ export function ConceptFilterCapsule({
           variant="borderless"
           value={searchText}
           onChange={(e) => onSearchChange(e.target.value)}
-          placeholder="搜索名称、别名、简介、要点、标签或摘录"
+          placeholder={searchPlaceholder}
           prefix={<Search style={{ color: token.colorTextTertiary }} aria-hidden="true" />}
           allowClear
           aria-label="搜索概念"
@@ -76,72 +84,82 @@ export function ConceptFilterCapsule({
           style={{ outline: "none", boxShadow: "none" }}
           data-testid="concept-search-input"
         />
-        <span
-          aria-hidden="true"
-          className="h-5 w-px shrink-0"
-          style={{ background: token.colorBorderSecondary }}
-        />
-        <Select<string>
-          variant="borderless"
-          value={selectedTag}
-          onChange={(val) => onTagChange(val ?? "")}
-          className="w-[140px] shrink-0"
-          placeholder="全部标签"
-          popupMatchSelectWidth={false}
-          options={[
-            { value: "", label: "全部标签" },
-            ...tags.map((tag) => ({ value: tag, label: tag })),
-          ]}
-          aria-label="按标签筛选"
-          data-testid="concept-tag-filter"
-        />
-        <span
-          aria-hidden="true"
-          className="h-5 w-px shrink-0"
-          style={{ background: token.colorBorderSecondary }}
-        />
-        <Dropdown
-          trigger={["click"]}
-          menu={{
-            items: GROUP_BY_OPTIONS.map((option) => ({
-              key: option.value,
-              label: (
-                <span className="flex items-center justify-between gap-3">
-                  <span>{option.label}</span>
-                  {groupBy === option.value ? (
-                    <Check aria-hidden="true" />
-                  ) : (
-                    <span aria-hidden="true" className="inline-block w-3.5" />
-                  )}
-                </span>
-              ),
-            })),
-            selectedKeys: [groupBy],
-            onClick: ({ key }) => onGroupByChange(key as ConceptGroupBy),
-          }}
-        >
-          <Button
-            type="text"
-            size="small"
-            icon={<ChevronDown aria-hidden="true" />}
-            iconPlacement="end"
-            aria-label="分组视角"
-            data-testid="concept-group-switcher"
-          >
-            {currentGroupByLabel}
-          </Button>
-        </Dropdown>
+        {showTagFilter ? (
+          <>
+            <span
+              aria-hidden="true"
+              className="h-5 w-px shrink-0"
+              style={{ background: token.colorBorderSecondary }}
+            />
+            <Select<string>
+              variant="borderless"
+              value={selectedTag ?? ""}
+              onChange={(val) => onTagChange?.(val ?? "")}
+              className="w-[140px] shrink-0"
+              placeholder="全部标签"
+              popupMatchSelectWidth={false}
+              options={[
+                { value: "", label: "全部标签" },
+                ...(tags ?? []).map((tag) => ({ value: tag, label: tag })),
+              ]}
+              aria-label="按标签筛选"
+              data-testid="concept-tag-filter"
+            />
+          </>
+        ) : null}
+        {showGroupSwitcher ? (
+          <>
+            <span
+              aria-hidden="true"
+              className="h-5 w-px shrink-0"
+              style={{ background: token.colorBorderSecondary }}
+            />
+            <Dropdown
+              trigger={["click"]}
+              menu={{
+                items: GROUP_BY_OPTIONS.map((option) => ({
+                  key: option.value,
+                  label: (
+                    <span className="flex items-center justify-between gap-3">
+                      <span>{option.label}</span>
+                      {activeGroupBy === option.value ? (
+                        <Check aria-hidden="true" />
+                      ) : (
+                        <span aria-hidden="true" className="inline-block w-3.5" />
+                      )}
+                    </span>
+                  ),
+                })),
+                selectedKeys: [activeGroupBy],
+                onClick: ({ key }) => onGroupByChange?.(key as ConceptGroupBy),
+              }}
+            >
+              <Button
+                type="text"
+                size="small"
+                icon={<ChevronDown aria-hidden="true" />}
+                iconPlacement="end"
+                aria-label="分组视角"
+                data-testid="concept-group-switcher"
+              >
+                {currentGroupByLabel}
+              </Button>
+            </Dropdown>
+          </>
+        ) : null}
       </div>
 
-      <Tooltip title="新建概念" trigger={["hover", "focus"]}>
-        <Button
-          type="primary"
-          aria-label="新建概念"
-          icon={<Plus />}
-          onClick={onCreateConcept}
-          data-testid="btn-create-concept"
-        />
-      </Tooltip>
+      {onCreateConcept ? (
+        <Tooltip title="新建概念" trigger={["hover", "focus"]}>
+          <Button
+            type="primary"
+            aria-label="新建概念"
+            icon={<Plus />}
+            onClick={onCreateConcept}
+            data-testid="btn-create-concept"
+          />
+        </Tooltip>
+      ) : null}
     </div>
   );
 }

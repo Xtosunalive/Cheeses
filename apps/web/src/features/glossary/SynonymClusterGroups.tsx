@@ -282,3 +282,15 @@ export function SynonymClusterGroups({
     </div>
   );
 }
+
+/** 归并建议已涉及的 `pending_key`（主词 + 全部成员）：这些候选不在下方分组行里重复出现。 */
+export function collectClusterPendingKeys(clusters: readonly SynonymCluster[]): Set<string> {
+  const keys = new Set<string>();
+  for (const cluster of clusters) {
+    keys.add(cluster.primary_key);
+    for (const memberKey of cluster.member_pending_keys) {
+      keys.add(memberKey);
+    }
+  }
+  return keys;
+}

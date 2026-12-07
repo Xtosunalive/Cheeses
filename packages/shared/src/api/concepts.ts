@@ -201,7 +201,7 @@ export type ConceptGroupBy = z.infer<typeof ConceptGroupBySchema>;
 
 /**
  * M12（契约 06 §5.5 / ADR-068 ⑩）：组卡头路由直达目标，由服务端投影一次性解析，
- * 前端零查表零猜测。特殊组（待确认候选（未归域）/ 独立概念（无来源文档））与
+ * 前端零查表零猜测。候选组（`建议归入：<域名>` / `未归域`）、「独立概念（无来源文档）」特殊组与
  * 解析失败（文档已删 / 改名）不产 `jump`（字段缺省）。
  */
 export const ConceptGroupJumpSchema = z.discriminatedUnion("kind", [
@@ -245,6 +245,11 @@ export const ConceptCardSchema = z.strictObject({
   pii_tagged: z.boolean().optional(),
   /** v1.4（ADR-085 / M14c）：待确认候选草稿是否已满足 VAL-03，供列表多选禁选直判。 */
   ready_to_confirm: z.boolean().optional(),
+  /**
+   * v2.0（ADR-095）：待确认候选的建议知识域 = 可见来源文档 `resolved_domain_ids` 去默认域、
+   * 按知识域注册序（读取时推导，不落库、不经模型）；空数组即「未归域」。
+   */
+  suggested_domain_ids: z.array(z.string()).optional(),
 });
 export type ConceptCard = z.infer<typeof ConceptCardSchema>;
 
@@ -254,6 +259,8 @@ export const ConceptGroupSchema = z.strictObject({
   count: z.number().int().min(0),
   items: z.array(ConceptCardSchema),
   jump: ConceptGroupJumpSchema.optional(),
+  /** v2.0（ADR-095）：仅「建议归入：<域名>」候选组携带（取组键对应的知识域）。 */
+  suggested_domain_id: z.string().optional(),
 });
 export type ConceptGroup = z.infer<typeof ConceptGroupSchema>;
 
@@ -375,5 +382,7 @@ export const PendingConceptDetailResponseSchema = z.strictObject({
   draft_properties: PropertiesSchema.optional(),
   /** v1.4：草稿是否已满足 VAL-03（简介非空、要点 0–5 条、出处 ≥1 条），供浮卡与批量确认直判。 */
   ready_to_confirm: z.boolean().optional(),
+  /** v2.0（ADR-095）：建议知识域（确认表单「所属知识域」预填；读取时推导，空数组即「未归域」）。 */
+  suggested_domain_ids: z.array(z.string()).optional(),
 });
 export type PendingConceptDetailResponse = z.infer<typeof PendingConceptDetailResponseSchema>;

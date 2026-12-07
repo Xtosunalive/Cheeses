@@ -16,8 +16,9 @@ import { ConceptCompactList } from "./ConceptCompactList";
 import { ConceptFilterCapsule } from "./ConceptFilterCapsule";
 import { ConceptGroupGrid } from "./ConceptGroupGrid";
 import { ConceptGroupModal } from "./ConceptGroupModal";
+import { PendingGroupList } from "./PendingGroupList";
 import { CentralPendingRelationsPanel } from "./PendingRelationsSection";
-import { SynonymClusterGroups } from "./SynonymClusterGroups";
+import { SynonymClusterGroups, collectClusterPendingKeys } from "./SynonymClusterGroups";
 import { installPointerTracker } from "./pointer-tracker";
 import { readConceptViewMemory, writeConceptViewMemory } from "./view-memory";
 
@@ -184,16 +185,7 @@ export function ConceptsOverview({
   // M9：待确认页签顶部的同义归并建议组（仅 status=pending 且存在建议时渲染）。
   const clusters = listQuery.data?.clusters ?? [];
   const showClusters = status === "pending" && clusters.length > 0;
-  const excludedPendingKeys = useMemo(() => {
-    const keys = new Set<string>();
-    for (const cluster of clusters) {
-      keys.add(cluster.primary_key);
-      for (const memberKey of cluster.member_pending_keys) {
-        keys.add(memberKey);
-      }
-    }
-    return keys;
-  }, [clusters]);
+  const excludedPendingKeys = useMemo(() => collectClusterPendingKeys(clusters), [clusters]);
   const visibleItems = useMemo(
     () => items.filter(isPendingCardIncluded(excludedPendingKeys)),
     [items, excludedPendingKeys],
@@ -369,12 +361,18 @@ export function ConceptsOverview({
                   onOpenCard={openCard}
                   onJump={handleJumpTarget}
                 />
+              ) : status === "pending" ? (
+                // ADR-095：待确认候选按分节隔离选择，每个分组头带本组全选与批量操作
+                <PendingGroupList
+                  groups={groups}
+                  excludedPendingKeys={excludedPendingKeys}
+                  onOpenCard={openCard}
+                />
               ) : (
                 <ConceptCompactList
                   groups={groups}
                   groupBy={groupBy}
                   excludedPendingKeys={excludedPendingKeys}
-                  enablePendingBatchActions={status === "pending"}
                   onOpenCard={openCard}
                 />
               )}
@@ -392,6 +390,7 @@ export function ConceptsOverview({
         hoveredCardKey={hoveredCardKey}
         onHoverCardKeyChange={setHoveredCardKey}
         onOpenCard={openCard}
+        onPageChange={(page) => writeConceptViewMemory({ openGroupPage: page })}
       />
     </div>
   );

@@ -30,12 +30,6 @@ export function buildRouteBreadcrumbs(input: {
           { label: "待我处理" },
         ];
       }
-      if (route.unassigned) {
-        return [
-          { label: "概念库", onClick: () => navigate({ view: "glossary" }) },
-          { label: "未归域" },
-        ];
-      }
       return [{ label: "概念库" }];
     case "concept-detail":
       return [

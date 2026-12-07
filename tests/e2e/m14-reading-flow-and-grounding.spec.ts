@@ -364,7 +364,7 @@ test.describe("cheeses v1.4 M14b 浏览器级 E2E（剧本 16①–⑤：低点�
     }
   });
 
-  test("剧本 16⑥ 批量确认与批量忽略闭环（缺要点项置灰禁选、完整草稿一键落盘与原子驳回）", async ({
+  test("剧本 16⑥ 批量确认与批量忽略闭环（缺简介项置灰禁选、完整草稿一键落盘与原子驳回）", async ({
     page,
   }) => {
     const consoleErrors: string[] = [];
@@ -459,13 +459,41 @@ test.describe("cheeses v1.4 M14b 浏览器级 E2E（剧本 16①–⑤：低点�
       });
       expect(stashRes.status).toBe(200);
 
-      await page.goto(`${stack.webBaseUrl}/#/glossary?status=pending`);
-      await expect(page.getByTestId("pending-batch-toolbar")).toBeVisible();
+      // ADR-095：把来源文档挂到一个知识域 → 候选建议域 = 该域，在「待我处理」归入「建议归入：<域名>」组
+      const domainRes = await fetch(`${stack.apiBaseUrl}${API_PATHS.DOMAINS}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "传输与缓存", linked_doc_ids: [doc.id] }),
+      });
+      expect(domainRes.status).toBe(200);
+      const domainId = ((await domainRes.json()) as { domain: { id: string } }).domain.id;
+
+      await page.goto(`${stack.webBaseUrl}/#/glossary?pending=1`);
+      const triage = page.getByTestId("pending-triage-view");
+      await expect(triage).toBeVisible();
+      await expect(page.getByTestId("glossary-tree-unassigned")).toHaveCount(0);
+      const candidateGroup = triage.locator(
+        `[data-testid="pending-group-section"][data-group-key="__pending_suggested__:${domainId}"]`,
+      );
+      await expect(candidateGroup).toContainText("建议归入：传输与缓存");
+      // 未选中时组头不出现批量操作区
+      await expect(candidateGroup.getByTestId("pending-group-actions")).toHaveCount(0);
+      // 两级就绪分段：3 个完整草稿 + 1 个未补全
+      await expect(candidateGroup.locator('[data-readiness="可直接确认"]')).toContainText("3");
+      await expect(candidateGroup.locator('[data-readiness="需先补全"]')).toContainText("1");
 
       // 未补全的「手工词」置灰禁选
       const disabledCheckboxes = page.getByTestId("pending-batch-checkbox-disabled");
       await expect(disabledCheckboxes).toHaveCount(1);
       await expect(disabledCheckboxes.first()).toBeDisabled();
+
+      // 组头「全选本组」只选本组可直接确认的条目（不含置灰项），取消后清空本组选择
+      await candidateGroup.getByTestId("pending-group-select-all").click();
+      await expect(candidateGroup.getByTestId("btn-batch-confirm-concepts")).toContainText(
+        "批量确认 (3)",
+      );
+      await candidateGroup.getByTestId("btn-batch-clear-selection").click();
+      await expect(candidateGroup.getByTestId("pending-group-actions")).toHaveCount(0);
 
       // 勾选「布隆过滤器」与「滑动窗口」→ 一键批量确认 (2)
       await page.getByRole("checkbox", { name: "选择 布隆过滤器" }).click();
@@ -475,6 +503,13 @@ test.describe("cheeses v1.4 M14b 浏览器级 E2E（剧本 16①–⑤：低点�
 
       await expect(page.locator('[data-concept-name="布隆过滤器"]')).toHaveCount(0);
       await expect(page.locator('[data-concept-name="滑动窗口"]')).toHaveCount(0);
+
+      // 批量确认逐条采用建议域：两个概念落在「传输与缓存」域，而不是默认域
+      const engScopedRes = await fetch(
+        `${stack.apiBaseUrl}${API_PATHS.CONCEPTS}?domain_id=${encodeURIComponent(domainId)}`,
+      );
+      const engScoped = (await engScopedRes.json()) as { items: Array<{ name: string }> };
+      expect(engScoped.items.map((i) => i.name).sort()).toEqual(["布隆过滤器", "滑动窗口"].sort());
 
       // 勾选「零拷贝」→ 批量忽略 (1) + Popconfirm
       await page.getByRole("checkbox", { name: "选择 零拷贝" }).click();

@@ -28,8 +28,13 @@ const STANDALONE_GROUP_KEY = "__standalone__";
 const STANDALONE_GROUP_LABEL = "独立概念（无来源文档）";
 const ROOT_DIR_KEY = "__root__";
 const ROOT_DIR_LABEL = "根目录";
-const PENDING_DOMAIN_KEY = "__pending_domain__";
-const PENDING_DOMAIN_LABEL = "待确认候选（未归域）";
+/** 候选组（ADR-095 ②）：`__pending_suggested__:<domain_id>`「建议归入：<域名>」与「未归域」；均不产 `jump`。 */
+const PENDING_SUGGESTED_KEY_PREFIX = "__pending_suggested__:";
+const PENDING_SUGGESTED_LABEL_PREFIX = "建议归入：";
+const PENDING_UNASSIGNED_KEY = "__pending_unassigned__";
+const PENDING_UNASSIGNED_LABEL = "未归域";
+const PENDING_SUGGESTED_ORDER_BASE = 9_000;
+const PENDING_UNASSIGNED_ORDER = 10_000;
 
 function parentDirOf(relativePath: string): string {
   const normalized = relativePath.replace(/\\/g, "/").replace(/^\/+/, "");
@@ -44,7 +49,7 @@ export interface CardWithMeta {
 }
 
 export function resolveEvidencePaths(
-  source: ProjectionSource,
+  source: Pick<ProjectionSource, "documentsById">,
   evidence: readonly Evidence[],
   actor?: ActorFilter,
 ): string[] {
@@ -67,7 +72,8 @@ export function resolveEvidencePaths(
 /**
  * 契约 06 §5.5.3：`jump` 服务端一次性解析（前端零查表零猜测）。
  * domain 组取组键 `domain_id`；dir 组取目录前缀（根目录组产空串）；file 组按组键
- * 路径反查活文档 `doc_id`。两类特殊组与解析失败（文档已删 / 改名）不产 `jump`。
+ * 路径反查活文档 `doc_id`。候选组、「独立概念（无来源文档）」特殊组与解析失败
+ * （文档已删 / 改名）不产 `jump`。
  */
 function resolveGroupJump(
   source: ProjectionSource,
@@ -76,7 +82,7 @@ function resolveGroupJump(
   actor?: ActorFilter,
 ): ConceptGroupJump | undefined {
   if (groupBy === "domain") {
-    if (key === PENDING_DOMAIN_KEY) {
+    if (key === PENDING_UNASSIGNED_KEY || key.startsWith(PENDING_SUGGESTED_KEY_PREFIX)) {
       return undefined;
     }
     return { kind: "domain", domain_id: key };
@@ -110,12 +116,21 @@ export function buildConceptGroups(
     return [];
   }
 
-  const buckets = new Map<string, { label: string; items: ConceptCard[]; order: number }>();
+  const buckets = new Map<
+    string,
+    { label: string; items: ConceptCard[]; order: number; suggestedDomainId?: string }
+  >();
 
-  const pushToBucket = (key: string, label: string, card: ConceptCard, order = 0) => {
+  const pushToBucket = (
+    key: string,
+    label: string,
+    card: ConceptCard,
+    order = 0,
+    suggestedDomainId?: string,
+  ) => {
     let bucket = buckets.get(key);
     if (!bucket) {
-      bucket = { label, items: [], order };
+      bucket = { label, items: [], order, ...(suggestedDomainId ? { suggestedDomainId } : {}) };
       buckets.set(key, bucket);
     }
     bucket.items.push(card);
@@ -130,7 +145,25 @@ export function buildConceptGroups(
 
     for (const entry of entries) {
       if (entry.card.certification === "pending") {
-        pushToBucket(PENDING_DOMAIN_KEY, PENDING_DOMAIN_LABEL, entry.card, 10_000);
+        // ADR-095 ②：候选按首个建议域归「建议归入：<域名>」（沉在已确认组之后），无建议归「未归域」
+        const suggestedId = entry.card.suggested_domain_ids?.[0];
+        const meta = suggestedId ? domainMeta.get(suggestedId) : undefined;
+        if (suggestedId && meta) {
+          pushToBucket(
+            `${PENDING_SUGGESTED_KEY_PREFIX}${suggestedId}`,
+            `${PENDING_SUGGESTED_LABEL_PREFIX}${meta.name}`,
+            entry.card,
+            PENDING_SUGGESTED_ORDER_BASE + meta.order,
+            suggestedId,
+          );
+        } else {
+          pushToBucket(
+            PENDING_UNASSIGNED_KEY,
+            PENDING_UNASSIGNED_LABEL,
+            entry.card,
+            PENDING_UNASSIGNED_ORDER,
+          );
+        }
         continue;
       }
       const domIds = entry.domainIds.length > 0 ? entry.domainIds : [domains[0]?.id ?? "default"];
@@ -182,6 +215,7 @@ export function buildConceptGroups(
       label: bucket.label,
       count: bucket.items.length,
       items: bucket.items,
+      ...(bucket.suggestedDomainId ? { suggested_domain_id: bucket.suggestedDomainId } : {}),
       jump: resolveGroupJump(source, groupBy, key, actor),
     }));
 }

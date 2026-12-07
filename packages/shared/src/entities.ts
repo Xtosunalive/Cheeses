@@ -224,9 +224,9 @@ export type PendingConceptOrigin = z.infer<typeof PendingConceptOriginSchema>;
 /**
  * 运行态 pending 候选（AST 双链 / LLM 发现统一承载，契约 06 §5.1）：
  * `origin` 缺省 `"wikilink"`（旧库与既有发现器零改动兼容）；`llm_discovery` 行由 M9
- * 管线显式标注并关联 `ai_runs.run_id`（M9 扩列：draft_summary / draft_properties /
- * suggested_domain_id 仅 LLM 候选携带，wikilink 行保持缺省空值）。类型取 z.input：
- * 构造侧 origin 与 M9 扩列字段均可省略。
+ * 管线显式标注并关联 `ai_runs.run_id`（M9 扩列：draft_summary / draft_properties）。类型取 z.input：
+ * 构造侧 origin 与 M9 扩列字段均可省略。候选的建议知识域不落库（`ADR-095`：读取时由
+ * 可见来源文档的 `resolved_domain_ids` 推导，见 `ConceptCardSchema.suggested_domain_ids`）。
  */
 export const PendingConceptSchema = z.strictObject({
   pending_key: z.string().min(1),
@@ -243,8 +243,6 @@ export const PendingConceptSchema = z.strictObject({
   draft_aliases: z.array(z.string().min(1)).optional().default([]),
   /** LLM 候选的自由属性建议草稿。 */
   draft_properties: PropertiesSchema.optional().default({}),
-  /** LLM 候选的归域建议（仅建议，落盘域归属仍由确认动作裁决）。 */
-  suggested_domain_id: z.string().optional().default(""),
   /** v2.0（ADR-091）：文档归属作者用户 ID（用于作者自理与 Steward 队列分片）。 */
   owner_user_id: z.string().min(1).nullable().optional(),
   evidence: z.array(EvidenceSchema).min(1),

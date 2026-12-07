@@ -340,7 +340,7 @@ test.describe("cheeses v1.2 M6 浏览器级 E2E（剧本 9 / 剧本 14：按行�
       await expect(page.getByTestId("glossary-domain-header")).toBeVisible();
       await navigateToView(page, "概念库");
 
-      // —— 6.9 近全屏浏览弹窗：默认知识域组 25 个概念 → 底部「第 x / y 页」翻页（页大小 = 列 × 行）
+      // —— 6.9 近全屏浏览弹窗：默认知识域组 25 个概念；页大小 = 列 × 行（行按弹窗可用高度自适应、至少 2 行、不设上限）
       await domainCard.getByText("默认知识域").click();
       // antd v6 把 data-testid 透传到零尺寸 .ant-modal-root（mask/wrap 均 fixed 定位），
       // 可见性断言须落在有实体尺寸的 .ant-modal 面板上
@@ -351,28 +351,37 @@ test.describe("cheeses v1.2 M6 浏览器级 E2E（剧本 9 / 剧本 14：按行�
       // 弹窗内不加跳转入口（卡头单入口）；弹窗卡为 ConceptMiniCard modal 变体（与小卡动作一致）
       await expect(modal.getByTestId("concept-group-jump")).toHaveCount(0);
       const modalFooter = modal.getByTestId("concept-group-modal-footer");
-      // 页大小 = 列 × 行（1440×900 视口：约 5 列 × 4 行 = 20，25 个概念恰为两页）
-      await expect(modalFooter).toContainText("第 1 / 2 页");
-      await expect(modalFooter.getByRole("button", { name: "上一页" })).toBeDisabled();
       const modalCards = modal.getByTestId("concept-modal-card");
-      await expect(modalCards).toHaveCount(20);
+      // 1440×900 视口：弹窗体实测 1344×701（5 列 × 9 行 = 45/页），25 个概念单页放得下
+      // → 脚部只显「共 25」、无翻页钮
+      await expect(modalFooter).toHaveText("共 25");
+      await expect(modalFooter.getByRole("button")).toHaveCount(0);
+      await expect(modalCards).toHaveCount(25);
       // 弹窗卡与小卡同一就地展开口径（用户裁决 2026-12-05）：悬停展开简介 + 路径
       await modalCards.first().hover();
       await expect(modalCards.first()).toHaveAttribute("aria-expanded", "true");
       await expect(modalCards.first().getByTestId("concept-card-expansion")).not.toBeEmpty();
+      await page.mouse.move(20, 880);
+      // 矮视口（实测高 490 → 弹窗体 327px → 4 行 = 20/页）：行数随可用高度自适应减少，
+      // 25 个概念分成两页，脚部切为「上一页 / 第 x / y 页 / 下一页」
+      await page.setViewportSize({ width: 1440, height: 490 });
+      await expect(modalFooter).toContainText("第 1 / 2 页");
+      await expect(modalFooter.getByRole("button", { name: "上一页" })).toBeDisabled();
+      const modalFirstPageSize = await modalCards.count();
+      expect(modalFirstPageSize).toBeGreaterThan(0);
+      expect(modalFirstPageSize).toBeLessThan(25);
       await modalFooter.getByRole("button", { name: "下一页" }).click();
       await expect(modalFooter).toContainText("第 2 / 2 页");
       await expect(modalFooter.getByRole("button", { name: "下一页" })).toBeDisabled();
       await expect(modalFooter.getByRole("button", { name: "上一页" })).toBeEnabled();
-      await expect(modalCards).toHaveCount(5);
-      // 组内按名称排序，两张 token 卡固定在 page 1 前列；按名称过滤（不依赖展开态文本——
-      // 指针静止时 Chromium 会对翻页后出现在指针下的卡补发 mouseenter，展开态随指针位置而定）
+      await expect(modalCards).toHaveCount(25 - modalFirstPageSize);
+      // 视口回到 1440×900：页大小随可用高度回升，页码夹回有效范围 → 回到单页「共 25」
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await expect(modalFooter).toHaveText("共 25");
+      await expect(modalCards).toHaveCount(25);
+      // 组内按名称排序，两张 token 卡固定在前列；按名称过滤（不依赖展开态文本——
+      // 指针静止时 Chromium 会对重排后出现在指针下的卡补发 mouseenter，展开态随指针位置而定）
       const tokenModalCard = modalCards.filter({ hasText: "token" }).first();
-      if ((await tokenModalCard.count()) === 0) {
-        await modalFooter.getByRole("button", { name: "上一页" }).click();
-        await expect(modalFooter).toContainText("第 1 / 2 页");
-        await expect(modalCards).toHaveCount(20);
-      }
       await expect(tokenModalCard).toBeVisible();
       await tokenModalCard.click();
       await expect(page.getByTestId("certified-concept-detail")).toBeVisible();
@@ -383,7 +392,22 @@ test.describe("cheeses v1.2 M6 浏览器级 E2E（剧本 9 / 剧本 14：按行�
       await expect(page).toHaveURL(/#\/glossary$/);
       await expect(modal).toBeVisible();
       await expect(modal).toContainText("默认知识域");
-      await expect(modalFooter).toContainText(/第 [12] \/ 2 页/);
+      await expect(modalFooter).toHaveText("共 25");
+      // 矮视口下翻到第 2 页再进详情：返回后须恢复到第 2 页（页码恢复须有可观测的区分度）
+      await page.setViewportSize({ width: 1440, height: 490 });
+      await expect(modalFooter).toContainText("第 1 / 2 页");
+      await modalFooter.getByRole("button", { name: "下一页" }).click();
+      await expect(modalFooter).toContainText("第 2 / 2 页");
+      await expect(modalCards).toHaveCount(25 - modalFirstPageSize);
+      await modalCards.first().click();
+      await expect(page.getByTestId("certified-concept-detail")).toBeVisible();
+      await page.getByTestId("btn-back-to-origin").click();
+      await expect(page).toHaveURL(/#\/glossary$/);
+      await expect(modal).toBeVisible();
+      await expect(modalFooter).toContainText("第 2 / 2 页");
+      await expect(modalCards).toHaveCount(25 - modalFirstPageSize);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await expect(modalFooter).toHaveText("共 25");
       await page.keyboard.press("Escape");
       await expect(modal).not.toBeVisible();
 

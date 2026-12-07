@@ -186,6 +186,8 @@ describe("SQLite 1.3.0 → 1.4.0 原地无损升版（ADR-085）", () => {
 
       const pendingCols = tableColumns(db, "pending_concepts");
       expect(pendingCols).toContain("draft_key_points_json");
+      // ADR-095：suggested_domain_id 列已退役，旧库原地升版保留残留列（NOT NULL DEFAULT ''）无害
+      expect(pendingCols).toContain("suggested_domain_id");
 
       // 全部运行态表 100% 存活
       expect((db.prepare("SELECT COUNT(*) n FROM sync_logs").get() as { n: number }).n).toBe(1);
@@ -224,7 +226,6 @@ describe("SQLite 1.3.0 → 1.4.0 原地无损升版（ADR-085）", () => {
       draft_summary: "隔离消费失败消息的缓冲队列。",
       draft_key_points: ["自动隔离超过重试阈值的消息", "支持人工审计与定点重放"],
       draft_properties: { 类别: "消息中间件" },
-      suggested_domain_id: "",
       evidence: [
         {
           document_id: "doc-v13-1",
@@ -244,7 +245,6 @@ describe("SQLite 1.3.0 → 1.4.0 原地无损升版（ADR-085）", () => {
       draft_summary: "",
       draft_key_points: [],
       draft_properties: {},
-      suggested_domain_id: "",
       evidence: [
         {
           document_id: "doc-v13-1",
@@ -299,5 +299,17 @@ describe("SQLite 1.3.0 → 1.4.0 原地无损升版（ADR-085）", () => {
       "支持人工审计与定点重放",
     ]);
     expect(manualRow?.origin).toBe("manual_selection");
+
+    // 残留的 suggested_domain_id 列对升版后的新写入行取默认空值，回读不受影响（零兼容层）
+    const residualDb = openRawDb(realDir);
+    try {
+      const residual = residualDb
+        .prepare("SELECT suggested_domain_id FROM pending_concepts WHERE pending_key = ?")
+        .get("死信队列") as { suggested_domain_id: string };
+      expect(residual.suggested_domain_id).toBe("");
+    } finally {
+      residualDb.close();
+    }
+    expect(llmRow).not.toHaveProperty("suggested_domain_id");
   });
 });

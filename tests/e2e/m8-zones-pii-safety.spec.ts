@@ -200,7 +200,8 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
       await expect(page.getByTestId("settings-menu-zones")).toHaveCount(0);
 
       await navigateToView(page, "概念库");
-      await expect(page.getByTestId("glossary-tree-unassigned")).toBeVisible();
+      // ADR-095：左树撤「未归域」入口（未归域候选并入「待我处理」）
+      await expect(page.getByTestId("glossary-tree-unassigned")).toHaveCount(0);
       await expect(page.getByRole("switch", { name: "允许 AI / MCP 访问" })).toHaveCount(0);
 
       // ③ 创建「工程笔记」域并配置 match_tags #架构 → 刷新后验证 Glossary 域树与域头回显
@@ -244,7 +245,11 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
         .filter({ hasText: "工程笔记" });
       await expect(engineeringItem).toBeVisible();
       await engineeringItem.click();
-      await expect(page.getByTestId("glossary-domain-header")).toContainText("工程笔记");
+      // 域头自 ADR-090 起只承载「维护者 + 简介」，域名由页面标题承担
+      const domainHeader = page.getByTestId("glossary-domain-header");
+      await expect(domainHeader).toBeVisible();
+      await expect(domainHeader).toContainText("维护者：");
+      await expect(page.locator("h1")).toContainText("概念库 / 工程笔记");
 
       // ④ v1.3（ADR-073）：域树与域头零「允许 AI / MCP 访问」授权开关（防回潮）；
       // 访问边界唯一由「语义编译允许范围 / MCP 开放范围」两卡承载

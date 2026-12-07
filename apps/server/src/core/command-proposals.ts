@@ -19,6 +19,7 @@ import type { CommandKernel } from "./command.js";
 import { parseConceptFile, serializeConceptMarkdown } from "./loader-concepts.js";
 import { loadDecisionsFile, loadRelationsFile, sha256Hex } from "./loader-truth.js";
 import { serializeYamlFile } from "./loader-yaml.js";
+import type { ActorFilter } from "./member-source-dirs.js";
 import { buildRelationRejectionDecision } from "./normalize.js";
 import type { ReadModelStore } from "./read-model.js";
 import { validateAcyclicRelation, validateRelationEndpoints } from "./validator-relations.js";
@@ -144,7 +145,6 @@ function acceptClusterMergePending(
     draft_key_points: mergedKeyPoints,
     draft_aliases: mergedDraftAliases,
     draft_properties: primary.draft_properties ?? {},
-    suggested_domain_id: primary.suggested_domain_id ?? "",
     evidence: mergedEvidence,
   };
   // 级联清理成员候选（连带清空涉及归并组与悬空候选关系）→ 回写合并后的主词 → 删除本集群。
@@ -260,6 +260,7 @@ export async function confirmPendingRelationImpl(
   kernel: CommandKernel,
   pendingRelId: string,
   input: PendingRelationConfirmRequest,
+  actor?: ActorFilter,
 ): Promise<PendingRelationConfirmResponse> {
   const pendingRel = kernel.store.getPendingRelation(pendingRelId);
   if (!pendingRel) {
@@ -293,6 +294,7 @@ export async function confirmPendingRelationImpl(
       pendingRel,
       relationType,
       rationale,
+      actor,
     );
     sourceId = cascaded.sourceId;
     targetId = cascaded.targetId;

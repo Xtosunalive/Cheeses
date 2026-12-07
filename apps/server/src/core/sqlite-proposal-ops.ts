@@ -65,7 +65,7 @@ function parseJsonArrayAny(raw: unknown): unknown[] {
 export function listAllPendingRowsOp(db: Database.Database): PendingConcept[] {
   const rows = db
     .prepare(
-      "SELECT pending_key, origin, run_id, name, normalized_name, draft_summary, draft_key_points_json, draft_properties_json, suggested_domain_id, owner_user_id, evidence_json, discovered_at FROM pending_concepts",
+      "SELECT pending_key, origin, run_id, name, normalized_name, draft_summary, draft_key_points_json, draft_properties_json, owner_user_id, evidence_json, discovered_at FROM pending_concepts",
     )
     .all() as Array<Record<string, unknown>>;
   const items: PendingConcept[] = [];
@@ -96,8 +96,6 @@ export function listAllPendingRowsOp(db: Database.Database): PendingConcept[] {
       draft_summary: typeof row.draft_summary === "string" ? row.draft_summary : "",
       draft_key_points: draftKeyPoints,
       draft_properties: properties,
-      suggested_domain_id:
-        typeof row.suggested_domain_id === "string" ? row.suggested_domain_id : "",
       owner_user_id: typeof row.owner_user_id === "string" ? row.owner_user_id : null,
       evidence: parseJsonArrayAny(row.evidence_json),
       discovered_at: row.discovered_at,
@@ -114,7 +112,6 @@ export function listAllPendingRowsOp(db: Database.Database): PendingConcept[] {
         draft_key_points: rowValue.draft_key_points,
         draft_aliases: draftAliases,
         draft_properties: rowValue.draft_properties,
-        suggested_domain_id: rowValue.suggested_domain_id,
         owner_user_id: rowValue.owner_user_id ?? null,
         evidence: rowValue.evidence,
       });

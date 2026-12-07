@@ -151,12 +151,7 @@ export async function runGoldenScenario1(runCase: CaseRunner, ctx: GoldenContext
         summary: "超过140字".repeat(40),
         key_points: ["有效要点"],
       });
-      await api.expectError("POST", API_PATHS.CONCEPTS_CONFIRM, 422, {
-        pending_key: dlqCard.pending_key,
-        name: "死信队列",
-        summary: "有效一句话简介",
-        key_points: [],
-      });
+      // 要点选填（ADR-096）：空要点合法，不再断言 422；可空要点的确认落盘由剧本 4 的 临时草稿概念 实证
       await api.expectError("POST", API_PATHS.CONCEPTS_CONFIRM, 422, {
         pending_key: dlqCard.pending_key,
         name: "死信队列",

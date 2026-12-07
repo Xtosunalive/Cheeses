@@ -2,12 +2,7 @@ import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import { apiClient } from "@/lib/api-client";
 import { useOptionalAuth } from "@/lib/auth-context";
 import { queryKeys } from "@/lib/query-keys";
-import {
-  type ConceptGroupBy,
-  type ConceptGroupJump,
-  type ConceptStatusFilter,
-  DEFAULT_DOMAIN_ID,
-} from "@cheeses/shared";
+import type { ConceptGroupBy, ConceptGroupJump, ConceptStatusFilter } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Drawer, Tabs, theme } from "antd";
 import { useEffect, useMemo, useState } from "react";
@@ -16,6 +11,7 @@ import { CreateZoneModal } from "./CreateZoneModal";
 import { GlossaryAssetsTab } from "./GlossaryAssetsTab";
 import { GlossaryDomainHeader } from "./GlossaryDomainHeader";
 import { GlossaryDomainSidebar, type GlossaryScope } from "./GlossaryDomainSidebar";
+import { PendingTriageView } from "./PendingTriageView";
 import { StewardAssignModal } from "./StewardAssignModal";
 import { ZoneDetailPage } from "./ZoneDetailPage";
 
@@ -44,7 +40,8 @@ export interface GlossaryWorkspaceProps {
 
 /**
  * 概念库统一工作区（v2.0 M16 / ADR-090）：
- * 左域树（全部概念 / 待我处理 / 未归域 / 自定义知识域）+ 右侧概念列表/域工作区（域头 + 概念/关联资产双 Tab）。
+ * 左域树（全部概念 / 待我处理 / 自定义知识域）+ 右侧概念列表 / 「待我处理」候选专属视图 /
+ * 域工作区（域头 + 概念/关联资产双 Tab）。
  */
 export function GlossaryWorkspace({
   onOpenCertified,
@@ -115,14 +112,13 @@ export function GlossaryWorkspace({
 
   const pendingCount = pendingCountQuery.data?.counts.pending ?? 0;
 
-  const overviewInitialFilters = useMemo(() => {
-    if (scope.kind === "pending") {
-      return { ...initialFilters, status: "pending" as const };
-    }
-    return initialFilters;
-  }, [scope.kind, initialFilters]);
-
   const scopeKey = scope.kind === "domain" ? `domain:${scope.domainId}` : `scope:${scope.kind}`;
+  const pageTitle =
+    scope.kind === "domain" && activeDomain
+      ? `概念库 / ${activeDomain.name}`
+      : scope.kind === "pending"
+        ? "概念库 / 待我处理"
+        : "概念库";
 
   return (
     <div
@@ -130,7 +126,7 @@ export function GlossaryWorkspace({
       style={{ background: token.colorBgContainer }}
       data-testid="glossary-workspace"
     >
-      <SemanticPageTitle title={activeDomain ? `概念库 / ${activeDomain.name}` : "概念库"} />
+      <SemanticPageTitle title={pageTitle} />
 
       <GlossaryDomainSidebar
         domains={domains}
@@ -177,7 +173,7 @@ export function GlossaryWorkspace({
                 onOpenPending={onOpenPending}
                 onOpenCreateConcept={onOpenCreateConcept}
                 onJumpTarget={onJumpTarget}
-                initialFilters={overviewInitialFilters}
+                initialFilters={initialFilters}
                 onFiltersChange={(filters) => onRouteSync?.({ scope, ...filters })}
               />
             ) : (
@@ -186,16 +182,26 @@ export function GlossaryWorkspace({
               </div>
             )}
           </>
+        ) : scope.kind === "pending" ? (
+          // ADR-095 ③：「待我处理」为候选专属视图（撤「未归域」入口，未归域候选并入本视图）
+          <PendingTriageView
+            key={scopeKey}
+            initialQuery={initialFilters?.q}
+            onSearchChange={(q) =>
+              onRouteSync?.({ scope, status: "pending", tag: "", groupBy: "domain", q })
+            }
+            onOpenPending={onOpenPending}
+            onOpenConcept={onOpenCertified}
+          />
         ) : (
           <ConceptsOverview
             key={scopeKey}
             embedded
-            domainId={scope.kind === "unassigned" ? DEFAULT_DOMAIN_ID : undefined}
             onOpenCertified={onOpenCertified}
             onOpenPending={onOpenPending}
             onOpenCreateConcept={onOpenCreateConcept}
             onJumpTarget={onJumpTarget}
-            initialFilters={overviewInitialFilters}
+            initialFilters={initialFilters}
             onFiltersChange={(filters) => onRouteSync?.({ scope, ...filters })}
           />
         )}

@@ -26,10 +26,12 @@ import {
   relationTypeDisplayName,
 } from "@cheeses/shared";
 import type { CollabSqliteEngine } from "../../core/collab-sqlite-ops.js";
+import { isPendingDraftReadyToConfirm } from "../../core/command-pending.js";
 import type { CommandService } from "../../core/command.js";
 import { stripIgnorePathSlashes } from "../../core/ignore-paths.js";
 import { loadOntologyFile } from "../../core/loader-truth.js";
 import { type ActorFilter, canActorSeeAuthor } from "../../core/member-source-dirs.js";
+import { resolveSuggestedDomainIds } from "../../core/pending-domain-suggestion.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import { normalizeIgnorePathPrefix, validateIgnorePathEntry } from "../../core/validator.js";
 import { enrichConceptEvidence, groupEvidenceByDocument } from "./evidence-enrichment.js";
@@ -182,8 +184,7 @@ export class OntologyService {
     const draftKeyPoints = (pending.draft_key_points ?? [])
       .map((point) => point.trim())
       .filter(Boolean);
-    const readyToConfirm =
-      draftSummary.length > 0 && draftKeyPoints.length >= 1 && pending.evidence.length >= 1;
+    const readyToConfirm = isPendingDraftReadyToConfirm(pending); // 单源就绪判据（ADR-096）
     return {
       pending_key: pending.pending_key,
       name: pending.name,
@@ -203,6 +204,8 @@ export class OntologyService {
         ? { suggested_aliases: pending.draft_aliases }
         : {}),
       ready_to_confirm: readyToConfirm,
+      // v2.0（ADR-095 ④）：确认表单「所属知识域」预填（读取时推导，与列表分组同口径）
+      suggested_domain_ids: resolveSuggestedDomainIds(this.store, pending.evidence, actor),
     };
   }
 

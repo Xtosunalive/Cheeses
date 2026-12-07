@@ -16,6 +16,8 @@ export interface ConceptGroupModalProps {
   hoveredCardKey: string | null;
   onHoverCardKeyChange: (key: string | null) => void;
   onOpenCard: (card: ConceptCard) => void;
+  /** 弹窗内当前页回报（翻页与视口 / 数据变化后的夹页都算），宿主据此记忆返回态页码。 */
+  onPageChange?: (page: number) => void;
 }
 
 /** 弹窗卡列宽下限（契约：列数由 `minmax(250px, 1fr)` 网格按可用宽度自然产生）。 */
@@ -45,6 +47,7 @@ export function computeModalPageSize(width: number, height: number): number {
  * 弹窗卡直接复用 `ConceptMiniCard`（`modal` 变体）——与小卡同一「默认名称 + 别名、
  * 悬停 / 键盘聚焦就地展开简介 + 路径」口径，弹窗体内部滚动兜底展开推动；
  * 页大小 = 列 × 行（按弹窗可用高度自适应，至少 2 行），视口 / 数据变化页码夹到有效范围；
+ * 当前页实时回报宿主（返回态恢复弹窗组与页码）；
  * 底部「上一页 / 第 x / y 页 / 下一页」（单页显「共 N」，计数一律裸数字）；弹窗内无跳转入口。
  */
 export function ConceptGroupModal({
@@ -56,27 +59,38 @@ export function ConceptGroupModal({
   hoveredCardKey,
   onHoverCardKeyChange,
   onOpenCard,
+  onPageChange,
 }: ConceptGroupModalProps) {
   const { token } = theme.useToken();
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const observerRef = useRef<ResizeObserver | null>(null);
   const [pageSize, setPageSize] = useState<number>(Number.POSITIVE_INFINITY);
   const [page, setPage] = useState(initialPage);
+  // 回调走最新值 ref：回报 effect 只随 open / page 变化，不因宿主内联回调每次渲染重跑
+  const onPageChangeRef = useRef(onPageChange);
+  onPageChangeRef.current = onPageChange;
 
   const items = group?.items ?? [];
   const pages = Number.isFinite(pageSize) ? Math.max(1, Math.ceil(items.length / pageSize)) : 1;
   const singlePage = pages <= 1;
 
-  // 打开 / 切组时回到初始页码（用户点开 = 1，返回态恢复 = 记忆页码）。
-  // biome-ignore lint/correctness/useExhaustiveDependencies: pages 由下方夹页 effect 单独收敛，此处若依赖 pages 会在测量落定后把页码错误重置回 initialPage；group?.key 为「切组回初始页」的重置信号
+  // 打开 / 切组时回到初始页码（用户点开 = 1，返回态恢复 = 记忆页码）。此处不按 pages 夹：
+  // 开窗首帧弹窗体尚未测得（pages 恒为 1），夹了会把记忆页码压回第 1 页；页码有效性由下方
+  // 夹页 effect 在测量落定后收敛，展示侧另经 safePage 兜底。group?.key 为「切组回初始页」的重置信号。
   useEffect(() => {
-    if (open) setPage(clampPage(initialPage, pages));
+    if (open) setPage(group?.key ? initialPage : 1);
   }, [open, group?.key, initialPage]);
 
   // 视口或数据变化：页码夹到有效范围。
   useEffect(() => {
     setPage((prev) => clampPage(prev, pages));
   }, [pages]);
+
+  // 返回态记忆同步（契约 01 R12 ③ / AC-R12-05）：打开期间当前页每次变化都回报宿主；
+  // 关闭态不回报，关窗时由宿主清记忆。
+  useEffect(() => {
+    if (open) onPageChangeRef.current?.(page);
+  }, [open, page]);
 
   // 容器级测量（弹窗体可用宽高 → 列 × 行；未测得前展示全部，测试与 SSR 确定性）。
   // 挂载即测必须走 ref callback：antd v6 弹窗体经 rc-motion 门控，测量 effect 首跑时

@@ -124,7 +124,7 @@ export function pendingRowValues(item: PendingConcept, discoveredAt: string) {
     pendingKey: item.pending_key,
     // 契约 06 §5.1：origin 缺省 wikilink（AST 双链）；llm_discovery 行由 M9 管线显式标注。
     origin: item.origin ?? "wikilink",
-    // M9 扩列：run_id / draft_summary / draft_properties / suggested_domain_id
+    // M9 扩列：run_id / draft_summary / draft_properties
     //（wikilink 行保持缺省空值，llm_discovery 行由管线写入）。
     runId: item.run_id ?? "",
     draftSummary: item.draft_summary ?? "",
@@ -139,7 +139,6 @@ export function pendingRowValues(item: PendingConcept, discoveredAt: string) {
         ? { $aliases: item.draft_aliases }
         : {}),
     }),
-    suggestedDomainId: item.suggested_domain_id ?? "",
     ownerUserId: item.owner_user_id ?? null,
     name: item.name,
     normalizedName: normalizeTerm(item.name),

@@ -24,6 +24,7 @@ vi.mock("@/lib/api-client", () => ({
     getPendingConceptDetail: vi.fn(),
     confirmConcept: vi.fn(),
     rejectConcept: vi.fn(),
+    listDomains: vi.fn(),
   },
 }));
 

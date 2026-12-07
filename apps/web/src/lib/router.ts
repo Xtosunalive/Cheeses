@@ -29,11 +29,10 @@ const SETTINGS_PANEL_SET: ReadonlySet<string> = new Set<SettingsPanel>([
   "logs",
 ]);
 
-/** Glossary list filter state carried in the hash query (AC-R5-04 + ADR-090). */
+/** Glossary list filter state carried in the hash query (AC-R5-04 + ADR-090)。`ADR-095` 撤 `unassigned`：旧链接回落「全部概念」。 */
 interface GlossaryRouteFilters {
   domain?: string;
   pending?: boolean;
-  unassigned?: boolean;
   status?: ConceptStatusFilter;
   tag?: string;
   groupBy?: ConceptGroupBy;
@@ -84,7 +83,6 @@ export function parseHashRoute(rawHash: string): AppRoute {
     const params = new URLSearchParams(queryPart);
     const domain = params.get("domain") || undefined;
     const pending = params.get("pending") === "1" ? true : undefined;
-    const unassigned = params.get("unassigned") === "1" ? true : undefined;
     const statusRaw = params.get("status") || undefined;
     const tag = params.get("tag") || undefined;
     const groupByRaw = params.get("group_by") || undefined;
@@ -97,7 +95,7 @@ export function parseHashRoute(rawHash: string): AppRoute {
       groupByRaw && CONCEPT_GROUP_BY_SET.has(groupByRaw)
         ? (groupByRaw as ConceptGroupBy)
         : undefined;
-    return { view: "glossary", domain, pending, unassigned, status, tag, groupBy, q };
+    return { view: "glossary", domain, pending, status, tag, groupBy, q };
   }
 
   if (pathPart.startsWith("/glossary/pending/")) {
@@ -188,7 +186,6 @@ export function serializeRoute(route: AppRoute): string {
       const params = new URLSearchParams();
       if (route.domain) params.set("domain", route.domain);
       if (route.pending) params.set("pending", "1");
-      if (route.unassigned) params.set("unassigned", "1");
       if (route.status && route.status !== "all") params.set("status", route.status);
       if (route.tag) params.set("tag", route.tag);
       if (route.groupBy && route.groupBy !== "domain") params.set("group_by", route.groupBy);
@@ -229,23 +226,14 @@ export function serializeRoute(route: AppRoute): string {
 
 export function glossaryRouteToScope(
   route: Extract<AppRoute, { view: "glossary" }>,
-):
-  | { kind: "domain"; domainId: string }
-  | { kind: "pending" }
-  | { kind: "unassigned" }
-  | { kind: "all" } {
+): { kind: "domain"; domainId: string } | { kind: "pending" } | { kind: "all" } {
   if (route.domain) return { kind: "domain", domainId: route.domain };
   if (route.pending) return { kind: "pending" };
-  if (route.unassigned) return { kind: "unassigned" };
   return { kind: "all" };
 }
 
 export function glossaryScopeToRoute(next: {
-  scope:
-    | { kind: "domain"; domainId: string }
-    | { kind: "pending" }
-    | { kind: "unassigned" }
-    | { kind: "all" };
+  scope: { kind: "domain"; domainId: string } | { kind: "pending" } | { kind: "all" };
   status: ConceptStatusFilter;
   tag: string;
   groupBy: ConceptGroupBy;
@@ -255,7 +243,6 @@ export function glossaryScopeToRoute(next: {
     view: "glossary",
     ...(next.scope.kind === "domain" ? { domain: next.scope.domainId } : {}),
     ...(next.scope.kind === "pending" ? { pending: true } : {}),
-    ...(next.scope.kind === "unassigned" ? { unassigned: true } : {}),
     status: next.status,
     tag: next.tag || undefined,
     groupBy: next.groupBy !== "domain" ? next.groupBy : undefined,

@@ -266,7 +266,7 @@ export class CommandService implements CommandKernel {
       "L1",
       `${input.pending_keys.length} items`,
       auth,
-      (uid) => batchConfirmPendingConceptsImpl(this, input, uid),
+      (uid) => batchConfirmPendingConceptsImpl(this, input, uid, auth),
       undefined,
       batchConfirmActivityEvents,
     );
@@ -326,7 +326,7 @@ export class CommandService implements CommandKernel {
     auth?: AuthContext,
   ): Promise<Shared.PendingRelationConfirmResponse> {
     return this.audited("relation.confirm_pending", "L2", pendingRelId, auth, () =>
-      confirmPendingRelationImpl(this, pendingRelId, input),
+      confirmPendingRelationImpl(this, pendingRelId, input, auth),
     );
   }
 

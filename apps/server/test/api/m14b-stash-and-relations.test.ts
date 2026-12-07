@@ -11,7 +11,7 @@ import { createApp } from "../../src/app.js";
  *    多行幂等追加、撞已确认同名概念返回 matched_certified 不重复建 pending、人工显式覆写
  *    清除旧驳回指纹、VAL-08 拦截伪造摘录；
  * 2. `GET /api/relations/pending` & `POST /api/relations/pending/:id/confirm`
- *    (`cascade_confirm_endpoints: true`)：集中查询带双端 ready 标志、缺要点 422 零落盘、
+ *    (`cascade_confirm_endpoints: true`)：集中查询带双端 ready 标志、端点缺简介 422 零落盘、
  *    完整草稿单次 Command 队列原子联动落盘概念页 + 关系。
  */
 
@@ -248,7 +248,7 @@ describe("v1.4 M14b API: 划词暂存（POST /api/concepts/pending）与候选�
         evidence: [ev],
       });
 
-      // 两个 pending 概念：一个草稿完整（健康检查），一个缺要点（降级策略）
+      // 两个 pending 概念：一个草稿完整（健康检查），一个缺简介（降级策略；要点选填，空要点不算未就绪）
       services.store.upsertPendingConcept({
         pending_key: "健康检查",
         origin: "llm_discovery",
@@ -258,7 +258,6 @@ describe("v1.4 M14b API: 划词暂存（POST /api/concepts/pending）与候选�
         draft_summary: "周期探测下游节点存活状态的探针机制。",
         draft_key_points: ["为熔断器半开探测提供依据"],
         draft_properties: {},
-        suggested_domain_id: "",
         evidence: [ev],
       });
       services.store.upsertPendingConcept({
@@ -270,7 +269,6 @@ describe("v1.4 M14b API: 划词暂存（POST /api/concepts/pending）与候选�
         draft_summary: "",
         draft_key_points: [],
         draft_properties: {},
-        suggested_domain_id: "",
         evidence: [ev],
       });
 
@@ -321,7 +319,7 @@ describe("v1.4 M14b API: 划词暂存（POST /api/concepts/pending）与候选�
       expect(readyItem?.target_ready_to_confirm).toBe(true);
       expect(incompleteItem?.target_ready_to_confirm).toBe(false);
 
-      // 2. 缺要点的端点走 cascade_confirm_endpoints=true → 422 中止且 0 文件落盘
+      // 2. 端点缺简介时走 cascade_confirm_endpoints=true → 422 中止且 0 文件落盘
       const conceptsDir = path.join(dir, "concepts");
       const filesBefore = fs.readdirSync(conceptsDir);
       const badCascade = await app.request(apiPathHelpers.relationPendingConfirm("pr-incomplete"), {

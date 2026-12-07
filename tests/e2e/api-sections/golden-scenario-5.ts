@@ -101,13 +101,34 @@ export async function runGoldenScenario5(runCase: CaseRunner, ctx: GoldenContext
         free_body_markdown: "企图通过 PATCH 覆写自由正文区",
       });
 
-      // Also reject empty key_points on PATCH -> 422
-      await api.expectError("PATCH", apiPathHelpers.conceptById(INITIAL_KAFKA_CONCEPT_ID), 422, {
-        name: "Apache Kafka",
-        summary: kafkaDetail.concept.summary,
-        key_points: [],
-        expected_file_sha256: state.kafkaCurrentFileSha,
-      });
+      // Part B': 要点选填（ADR-096）—— PATCH 清空要点合法：`## 要点` 标题保留、原要点行移除，
+      // `## 说明与思考` 仍逐字节不变（空要点同样走区块级替换）
+      const cleared = await api.expectSuccess(
+        "PATCH",
+        apiPathHelpers.conceptById(INITIAL_KAFKA_CONCEPT_ID),
+        ConceptWriteResponseSchema,
+        {
+          name: "Apache Kafka",
+          summary: kafkaDetail.concept.summary,
+          key_points: [],
+          expected_file_sha256: state.kafkaCurrentFileSha,
+        },
+      );
+      assert.deepEqual(cleared.concept.key_points, [], "PATCH 清空要点后 key_points 应为空数组");
+      assert.notEqual(cleared.file_sha256, state.kafkaCurrentFileSha);
+      state.kafkaCurrentFileSha = cleared.file_sha256;
+      const diskAfterClear = fs.readFileSync(kafkaConceptAbs, "utf8");
+      assert.ok(diskAfterClear.includes("## 要点"), "清空要点后磁盘仍保留 ## 要点 标题");
+      for (const kp of kafkaDetail.concept.key_points) {
+        assert.ok(!diskAfterClear.includes(`- ${kp}`), `原要点 "${kp}" 必须从磁盘移除`);
+      }
+      const freeBodyIndexAfterClear = diskAfterClear.indexOf("## 说明与思考");
+      assert.ok(freeBodyIndexAfterClear >= 0, "清空要点后磁盘必须保留 ## 说明与思考 标题");
+      assert.equal(
+        diskAfterClear.slice(freeBodyIndexAfterClear).replace(/\n+$/, ""),
+        INITIAL_KAFKA_FREE_BODY,
+        "清空要点后，## 说明与思考 必须逐字节完全不变",
+      );
 
       // Part C: Normal PATCH updates key_points while preserving ## 说明与思考 byte-for-byte
       const updatedKeyPoints = [

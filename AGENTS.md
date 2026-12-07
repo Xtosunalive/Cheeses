@@ -20,6 +20,7 @@
 ## 2. 分工、裁决边界与多 Agent 并行写锁
 - **技术实现由 Agent 全权闭环**（路径、库 API、错误处理、并发、幂等、测试、拆模块），不把技术选择题反抛给用户。
 - **以下改动必须停手请示用户裁决**：改变产品语义、责任边界、业务取舍、阶段范围或已签收 ADR 目标；未经许可不得提前引入未批准的远期能力或非规划第三方 UI/AI 依赖。
+- **当期增补先定版后施工**：凡在当前大版内增补功能 / 交互或变更既有口径，须先走控台仓开发稿——控制塔三步定版、契约 `01` 补剧本与 `AC`、升小版本号并记小版本演进账——再改代码，**严禁先写代码后补账**；施工仍按第 1 节单仓闭环，活契约只写 `docs/contracts/`、不回抄开发稿旧稿。
 - **多 Agent 零冲突写锁纪律**（详见当期 `docs/releases/vX.Y.md`）：
   - `Agent-Contract` 先锁定 `packages/shared/`、`boot/`、`core/`、`test/core/` 并跑绿底座；
   - 随后按物理目录 0 交集并行：`Agent-Server`（`domains/ + routes/ + mcp-stdio.ts + test/domains/ + test/api/`）、`Agent-Web`（`apps/web/`）、`Agent-QA`（`tests/e2e/ + tests/eval/`，严禁改业务源码）；

@@ -12,12 +12,16 @@ import { isPendingDraftReadyToConfirm } from "./command-pending.js";
 import type { CommandKernel } from "./command.js";
 import { createDefaultDecisionsFile, loadDecisionsFile } from "./loader-truth.js";
 import { serializeYamlFile } from "./loader-yaml.js";
+import type { ActorFilter } from "./member-source-dirs.js";
 import { buildRejectionDecision } from "./normalize.js";
+import { suggestedDomainIdsForConfirm } from "./pending-domain-suggestion.js";
 
 /**
  * v1.4 M14c 批量确认与批量忽略原语（ADR-085，经准确率门禁签字后解锁；在 Command 串行队列内执行）：
  * - `batchConfirmPendingConceptsImpl`：逐条校验 VAL-03（未满足或已不存在记入 `skipped[]`
- *   而不中断其余合法条目），合法条目复用 `confirmConceptImpl` 依次落盘概念页；
+ *   而不中断其余合法条目），合法条目复用 `confirmConceptImpl` 依次落盘概念页；知识域逐条
+ *   采用各自首个建议域（无建议落默认域，`ADR-095` ④；域已失效由 `confirmConceptImpl`
+ *   的 `validateDomainIdsExist` 兜底记入 `skipped[]`）；
  * - `batchRejectPendingConceptsImpl`：在单次 Command 任务内汇总全部合法候选的永久驳回指纹，
  *   **单次原子写 `ontology/decisions.yaml`**（不递增 ontology_version），随后单事务级联清理
  *   `pending_concepts / synonym_clusters / pending_relations`。
@@ -41,6 +45,7 @@ export async function batchConfirmPendingConceptsImpl(
   kernel: CommandKernel,
   input: BatchPendingKeysRequest,
   actorUserId?: string,
+  actor?: ActorFilter,
 ): Promise<BatchConfirmConceptsResponse> {
   const keys = dedupePendingKeys(input.pending_keys);
   const confirmed: BatchConfirmConceptsResponse["confirmed"] = [];
@@ -62,6 +67,7 @@ export async function batchConfirmPendingConceptsImpl(
       continue;
     }
     try {
+      // ADR-095 ④：未显式指定知识域时逐条采用各自首个建议域（与读侧「建议归入」组头同口径）
       const res = await confirmConceptImpl(
         kernel,
         {
@@ -73,6 +79,7 @@ export async function batchConfirmPendingConceptsImpl(
           tags: [],
           properties: pending.draft_properties ?? {},
           evidence: pending.evidence,
+          domain_ids: suggestedDomainIdsForConfirm(kernel.store, pending.evidence, actor),
         },
         actorUserId,
       );

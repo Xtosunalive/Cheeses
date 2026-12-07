@@ -33,6 +33,10 @@ import { AI_SCHEMA_DDL_STATEMENTS } from "./sqlite-ai-schema.js";
  * `documents` 增 `author_user_id`、`concepts` 增 `created_by_user_id / updated_by_user_id`、
  * `pending_concepts` 增 `owner_user_id`；`1.0.0 / 1.3.0 / 1.4.0` 原地升版零丢表，
  * 协作权威表物理隔离至 `.cheeses/collab.sqlite`。
+ *
+ * M17 增补（ADR-095）：`pending_concepts.suggested_domain_id` 退役（自 M9 起恒空；候选
+ * 建议域改由来源文档读取时推导）。不升 `SCHEMA_VERSION`——旧索引库残留该列无害，
+ * 健康检查按必备列子集校验（`sqlite-health.ts`）。
  */
 export const SCHEMA_VERSION = "2.0.0";
 
@@ -194,7 +198,6 @@ export const pendingConceptsTable = sqliteTable(
     draftSummary: text("draft_summary").notNull().default(""),
     draftKeyPointsJson: text("draft_key_points_json").notNull().default("[]"),
     draftPropertiesJson: text("draft_properties_json").notNull().default("{}"),
-    suggestedDomainId: text("suggested_domain_id").notNull().default(""),
     ownerUserId: text("owner_user_id"),
     evidenceJson: text("evidence_json").notNull(),
     discoveredAt: text("discovered_at").notNull(),
@@ -318,7 +321,6 @@ export const SCHEMA_DDL_STATEMENTS: readonly string[] = [
   draft_summary TEXT NOT NULL DEFAULT '',
   draft_key_points_json TEXT NOT NULL DEFAULT '[]',
   draft_properties_json TEXT NOT NULL DEFAULT '{}',
-  suggested_domain_id TEXT NOT NULL DEFAULT '',
   owner_user_id TEXT,
   evidence_json TEXT NOT NULL,
   discovered_at TEXT NOT NULL

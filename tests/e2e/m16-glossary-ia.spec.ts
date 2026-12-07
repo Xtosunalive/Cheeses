@@ -6,6 +6,7 @@ import {
   ConceptActivityResponseSchema,
   ConceptObservabilityResponseSchema,
   ConceptWriteResponseSchema,
+  DEFAULT_DOMAIN_ID,
   DocumentsTreeResponseSchema,
   ListDomainsResponseSchema,
   ListOrgUsersResponseSchema,
@@ -83,6 +84,12 @@ test.describe("cheeses v2.0 M16 E2E（剧本 19：Glossary 顶层换壳、作者
             "本文讨论 [[Alice概念]] 与 [[共享架构概念]] 的本地实践。",
             "",
           ].join("\n"),
+        );
+        // 无知识域标签的文档：其候选在「待我处理」落「未归域」组（ADR-095）
+        writeTextFile(
+          vaultDir,
+          "members/alice/alice-plain-note.md",
+          ["# Alice 普通笔记", "", "本文提到 [[Alice未归域概念]] 的日常用法。", ""].join("\n"),
         );
         writeTextFile(
           vaultDir,
@@ -263,7 +270,11 @@ test.describe("cheeses v2.0 M16 E2E（剧本 19：Glossary 顶层换壳、作者
       );
       await expect(engDomainItem).toBeVisible();
       await engDomainItem.click();
-      await expect(page.getByTestId("glossary-domain-header")).toContainText("工程笔记");
+      // 域头只承载「维护者」与域描述（主内容区已撤重复域名大标题）；域名由左树选中行与页面语义标题承载
+      const domainHeader = page.getByTestId("glossary-domain-header");
+      await expect(domainHeader).toBeVisible();
+      await expect(domainHeader).toContainText("工程架构与系统设计域");
+      await expect(page.locator("h1")).toContainText("概念库 / 工程笔记");
 
       const assignBtn = page.getByTestId("btn-assign-stewards");
       await expect(assignBtn).toBeVisible();
@@ -422,8 +433,65 @@ test.describe("cheeses v2.0 M16 E2E（剧本 19：Glossary 顶层换壳、作者
 
       // 确认待处理概念（Alice 自己的「Alice概念」）时提示「出处摘录将对团队可见」
       await navigateToView(page, "概念库");
+
+      // ⑤ ADR-095：「待我处理」为候选专属视图——候选按「建议归入：<域名> / 未归域」分组，
+      //    左树撤「未归域」入口、知识域列表末位补「默认知识域」节点；
+      //    不带状态页签 / 分组视角 / 新建入口；他人候选不可见
+      await expect(page.getByTestId("glossary-tree-unassigned")).toHaveCount(0);
+      // 左树「默认知识域」节点：一键直达默认域页面（域头 + 概念 / 关联资产 双 Tab）
+      await expect(page.getByTestId("glossary-domain-item").last()).toHaveAttribute(
+        "data-domain-id",
+        DEFAULT_DOMAIN_ID,
+      );
+      await page
+        .locator(`[data-testid="glossary-domain-item"][data-domain-id="${DEFAULT_DOMAIN_ID}"]`)
+        .click();
+      await expect(page).toHaveURL(new RegExp(`[?&]domain=${DEFAULT_DOMAIN_ID}`));
+      await expect(page.getByTestId("glossary-domain-header")).toBeVisible();
+      await expect(page.getByTestId("glossary-tab-assets")).toBeVisible();
       await page.getByTestId("glossary-tree-pending").click();
-      await page.getByText("Alice概念").first().click();
+      const triage = page.getByTestId("pending-triage-view");
+      await expect(triage).toBeVisible();
+      await expect(triage.getByTestId("pending-triage-title")).toContainText("待我处理");
+      for (const anchor of [
+        "concept-tab-all",
+        "concept-tab-pending",
+        "concept-tab-certified",
+        "concept-tab-invalid",
+        "concept-group-switcher",
+        "concept-tag-filter",
+        "btn-create-concept",
+      ]) {
+        await expect(triage.getByTestId(anchor)).toHaveCount(0);
+      }
+      const suggestedGroup = triage.locator(
+        `[data-testid="pending-group-section"][data-group-key="__pending_suggested__:${engDomain!.id}"]`,
+      );
+      const unassignedGroup = triage.locator(
+        '[data-testid="pending-group-section"][data-group-key="__pending_unassigned__"]',
+      );
+      // 来源文档带 #架构 → 建议归入「工程笔记」；无标签文档 → 未归域
+      await expect(suggestedGroup).toContainText("建议归入：工程笔记");
+      await expect(suggestedGroup.locator('[data-concept-name="Alice概念"]')).toHaveCount(1);
+      await expect(unassignedGroup).toContainText("未归域");
+      await expect(unassignedGroup.locator('[data-concept-name="Alice未归域概念"]')).toHaveCount(1);
+      await expect(triage.locator('[data-concept-name="Bob私有概念"]')).toHaveCount(0);
+      // 双链候选缺简介：每个分组内再分「可直接确认 / 需先补全」
+      await expect(suggestedGroup.locator('[data-readiness="需先补全"]')).toContainText("1");
+      await expect(suggestedGroup.locator('[data-readiness="可直接确认"]')).toHaveCount(0);
+
+      // 搜索只留命中的分组，q 同步进 URL
+      await triage.getByTestId("concept-search-input").fill("未归域概念");
+      await expect(unassignedGroup).toBeVisible();
+      await expect(suggestedGroup).toHaveCount(0);
+      await expect(page).toHaveURL(/pending=1/);
+      await expect(page).toHaveURL(/[?&]q=/);
+      await triage.getByTestId("concept-search-input").fill("");
+      await expect(suggestedGroup).toBeVisible();
+
+      await page.locator('[data-concept-name="Alice概念"]').click();
+      // 确认表单「所属知识域」预填建议域
+      await expect(page.locator('.ant-select-selection-item[title="工程笔记"]')).toBeVisible();
       await expect(page.getByText("出处摘录将对团队可见").first()).toBeVisible();
     } finally {
       await stack.stop();

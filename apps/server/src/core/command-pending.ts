@@ -1,7 +1,6 @@
 import {
   CheesesError,
   type Concept,
-  DEFAULT_DOMAIN_ID,
   type DecisionEntry,
   type DuplicateConceptNotice,
   MAX_KEY_POINTS,
@@ -20,7 +19,10 @@ import type { CommandKernel } from "./command.js";
 import { isBlacklistedRelPath } from "./ignore-paths.js";
 import { loadDecisionsFile } from "./loader-truth.js";
 import { serializeYamlFile } from "./loader-yaml.js";
+import type { ActorFilter } from "./member-source-dirs.js";
+import { suggestedDomainIdsForConfirm } from "./pending-domain-suggestion.js";
 import { verifyEvidenceByteLevel } from "./validator-ai.js";
+import { validateDomainIdsExist } from "./validator-concept-inputs.js";
 import { validateAcyclicRelation, validateRelationEndpoints } from "./validator-relations.js";
 import {
   validateConceptKnowledgeGranularity,
@@ -142,7 +144,6 @@ export async function stashPendingConceptImpl(
       draft_key_points: existing.draft_key_points ?? [],
       draft_aliases: existing.draft_aliases ?? [],
       draft_properties: existing.draft_properties ?? {},
-      suggested_domain_id: existing.suggested_domain_id ?? "",
       owner_user_id: existing.owner_user_id ?? doc.document.author_user_id ?? actorUserId ?? null,
       evidence: alreadyHasEvidence ? existing.evidence : [...existing.evidence, canonicalEvidence],
     };
@@ -160,7 +161,6 @@ export async function stashPendingConceptImpl(
     draft_key_points: [] as string[],
     draft_aliases: [] as string[],
     draft_properties: {},
-    suggested_domain_id: "",
     owner_user_id: doc.document.author_user_id ?? actorUserId ?? null,
     evidence: [canonicalEvidence],
   };
@@ -191,6 +191,7 @@ export async function cascadeConfirmRelationEndpointsImpl(
   pendingRel: PendingRelation,
   relationType: string,
   rationale: string,
+  actor?: ActorFilter,
 ): Promise<{
   readonly sourceId: string;
   readonly targetId: string;
@@ -244,6 +245,9 @@ export async function cascadeConfirmRelationEndpointsImpl(
       evidence: row.evidence,
     });
     validateProperties(row.draft_properties ?? {});
+    // ADR-095 ④：联动确认同样采用各自首个建议域（无建议落默认域），与读侧「建议归入」组头同口径
+    const domainIds = suggestedDomainIdsForConfirm(kernel.store, row.evidence, actor);
+    validateDomainIdsExist(domainIds, ontology.domains);
     pendingRowsToConfirm.push(row);
 
     const simId = `sim-pending:${key}`;
@@ -254,7 +258,7 @@ export async function cascadeConfirmRelationEndpointsImpl(
       summary,
       key_points: keyPoints,
       tags: [],
-      domain_ids: [DEFAULT_DOMAIN_ID],
+      domain_ids: domainIds,
       properties: row.draft_properties ?? {},
       certification: "certified",
       lifecycle: "active",
@@ -294,6 +298,7 @@ export async function cascadeConfirmRelationEndpointsImpl(
       tags: [],
       properties: row.draft_properties ?? {},
       evidence: row.evidence,
+      domain_ids: suggestedDomainIdsForConfirm(kernel.store, row.evidence, actor),
     });
     confirmedByKey.set(row.pending_key, res.concept);
     confirmedConcepts.push(res.concept);

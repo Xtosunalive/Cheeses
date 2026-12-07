@@ -276,8 +276,8 @@ describe("SPEC shell, graph and toast-era notification contracts", () => {
           jump: { kind: "dir", dir_prefix: "notes/安全" },
         },
         {
-          key: "待确认候选（未归域）",
-          label: "待确认候选（未归域）",
+          key: "未归域",
+          label: "未归域",
           count: 2,
           items: pendingCards,
         },

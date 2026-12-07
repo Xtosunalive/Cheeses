@@ -248,9 +248,11 @@ describe("M6 homonym line disambiguation, 3-perspective grouping, and evidence a
     expect(domainData.groups?.[0]?.count).toBe(3);
     expect(domainData.groups?.[0]?.items).toHaveLength(3);
     expect(domainData.groups?.[0]?.jump).toEqual({ kind: "domain", domain_id: DEFAULT_DOMAIN_ID });
-    // 待确认候选（未归域）特殊组沉底，不产 jump
-    expect(domainData.groups?.[1]?.label).toBe("待确认候选（未归域）");
+    // 「未归域」候选组沉底（ADR-095：来源文档零域命中），不产 jump
+    expect(domainData.groups?.[1]?.label).toBe("未归域");
+    expect(domainData.groups?.[1]?.key).toBe("__pending_unassigned__");
     expect(domainData.groups?.[1]?.items.map((i) => i.name)).toEqual(["候选术语"]);
+    expect(domainData.groups?.[1]?.items[0]?.suggested_domain_ids).toEqual([]);
     expect(domainData.groups?.[1]?.jump).toBeUndefined();
 
     const dirRes = await jsonRequest(app, "GET", `${API_PATHS.CONCEPTS}?group_by=dir`);

@@ -1,13 +1,13 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { API_PATHS } from "@cheeses/shared";
+import { API_PATHS, apiPathHelpers } from "@cheeses/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { createApp } from "../../src/app.js";
 
 /**
  * v1.4 M14c 批量确认与批量忽略 API 集成测试（ADR-085 / 契约 07 §2.1）：
- * - `POST /api/concepts/batch-confirm`：完整草稿逐条转正落盘，缺要点/不存在项记入 `skipped[]`
+ * - `POST /api/concepts/batch-confirm`：完整草稿逐条转正落盘，草稿未就绪（缺简介——要点选填 `ADR-096`）/不存在项记入 `skipped[]`
  *   而不中断其余合法条目；
  * - `POST /api/concepts/batch-reject`：单次原子写 `ontology/decisions.yaml`（不递增版本）
  *   并级联清理 `pending_concepts / synonym_clusters / pending_relations`；
@@ -71,7 +71,6 @@ describe("v1.4 M14c API: 批量确认与批量忽略（POST /api/concepts/batch-
         draft_summary: "低内存拦截不存在键的概率型数据结构。",
         draft_key_points: ["绝不漏判不存在", "常用于缓存穿透前置拦截"],
         draft_properties: { 类别: "数据结构" },
-        suggested_domain_id: "",
         evidence: [ev],
       });
       services.store.upsertPendingConcept({
@@ -83,7 +82,6 @@ describe("v1.4 M14c API: 批量确认与批量忽略（POST /api/concepts/batch-
         draft_summary: "按细粒度时间片统计并发请求率的限流算法。",
         draft_key_points: ["消除固定窗口边界突发毛刺"],
         draft_properties: {},
-        suggested_domain_id: "",
         evidence: [ev],
       });
       services.store.upsertPendingConcept({
@@ -95,7 +93,6 @@ describe("v1.4 M14c API: 批量确认与批量忽略（POST /api/concepts/batch-
         draft_summary: "减少内核态到用户态内存拷贝的高吞吐机制。",
         draft_key_points: ["依赖 sendfile 或 mmap"],
         draft_properties: {},
-        suggested_domain_id: "",
         evidence: [ev],
       });
       services.store.upsertPendingConcept({
@@ -107,7 +104,18 @@ describe("v1.4 M14c API: 批量确认与批量忽略（POST /api/concepts/batch-
         draft_summary: "",
         draft_key_points: [],
         draft_properties: {},
-        suggested_domain_id: "",
+        evidence: [ev],
+      });
+      // 要点选填（ADR-096）：有简介、无要点的候选同样就绪——列表与详情同一判据
+      services.store.upsertPendingConcept({
+        pending_key: "仅简介词",
+        origin: "llm_discovery",
+        run_id: "run-1",
+        name: "仅简介词",
+        certification: "pending",
+        draft_summary: "只有简介、不填要点的候选。",
+        draft_key_points: [],
+        draft_properties: {},
         evidence: [ev],
       });
 
@@ -133,9 +141,21 @@ describe("v1.4 M14c API: 批量确认与批量忽略（POST /api/concepts/batch-
         items: Array<{ name: string; ready_to_confirm?: boolean }>;
       };
       expect(listBody.items.find((i) => i.name === "布隆过滤器")?.ready_to_confirm).toBe(true);
+      expect(listBody.items.find((i) => i.name === "仅简介词")?.ready_to_confirm).toBe(true);
       expect(listBody.items.find((i) => i.name === "待补全词")?.ready_to_confirm).toBe(false);
+      // 详情接口的就绪位与列表同一判据（修前详情仍按「要点必填」计算，与列表不一致）
+      for (const [name, expected] of [
+        ["仅简介词", true],
+        ["布隆过滤器", true],
+        ["待补全词", false],
+      ] as const) {
+        const detailRes = await app.request(apiPathHelpers.conceptPendingByKey(name));
+        expect(detailRes.status).toBe(200);
+        const detailBody = (await detailRes.json()) as { ready_to_confirm: boolean };
+        expect(detailBody.ready_to_confirm, name).toBe(expected);
+      }
 
-      // 2. 批量确认：2 条合法 + 1 条缺要点 + 1 条不存在
+      // 2. 批量确认：2 条合法 + 1 条缺简介（要点选填，空要点不影响就绪） + 1 条不存在
       const confirmRes = await app.request(API_PATHS.CONCEPTS_BATCH_CONFIRM, {
         method: "POST",
         headers: { "content-type": "application/json" },

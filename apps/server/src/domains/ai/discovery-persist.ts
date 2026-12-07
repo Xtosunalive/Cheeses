@@ -101,7 +101,6 @@ export function gateAndStoreConcept(
     draft_summary: deps.piiGuard.restore(gated.draft_summary, unit.restoreMap),
     draft_key_points: restoredKeyPoints,
     draft_properties: restoredProperties,
-    suggested_domain_id: "",
     evidence: gated.evidence,
   };
   deps.store.upsertPendingConcept(pending);
