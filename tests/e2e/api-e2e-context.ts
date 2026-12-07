@@ -13,6 +13,10 @@ const ALLOWED_INDEX_FILES = new Set([
   "index.sqlite",
   "index.sqlite-wal",
   "index.sqlite-shm",
+  "collab.sqlite",
+  "collab.sqlite-wal",
+  "collab.sqlite-shm",
+  "audit-chain-head.json",
   "local-mounts.yaml",
   "local-security.json",
 ]);

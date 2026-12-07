@@ -1,25 +1,16 @@
 import {
-  type AiModelSlot,
   CheesesError,
   type Concept,
-  type DecisionEntry,
   type DiscoveryRunRequest,
   type DiscoveryRunResponse,
-  type OntologyFile,
-  normalizeTerm,
 } from "@cheeses/shared";
 import type { LocalSecurityManager } from "../../core/local-security.js";
 import { classifyEgress } from "../../core/policy.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import { DiscoveryRunAuditLog, type DiscoveryRunAuditor } from "./discovery-audit.js";
 import { runCrossDocSynonymClustering } from "./discovery-clustering.js";
-import { buildContextNameSet } from "./discovery-gates.js";
-import { type DiscoveryLlmCaller, callDiscoveryChunk } from "./discovery-llm-call.js";
-import {
-  gateAndStoreClusters,
-  gateAndStoreConcept,
-  gateAndStoreRelations,
-} from "./discovery-persist.js";
+import { executeDocumentPlan } from "./discovery-document-plan.js";
+import type { DiscoveryLlmCaller } from "./discovery-llm-call.js";
 import {
   type DocumentProcessPlan,
   type RunTotals,
@@ -244,7 +235,7 @@ export class DiscoveryPipeline {
       await Promise.all(
         Array.from({ length: workerCount }, async () => {
           for (let plan = planQueue.shift(); plan; plan = planQueue.shift()) {
-            const result = await this.processDocumentPlan(plan, processCtx);
+            const result = await executeDocumentPlan(plan, { ...processCtx, store: this.store });
             totals.processed += 1;
             totals.pendingAdded += result.pendingAdded;
             totals.clustersAdded += result.clustersAdded;
@@ -307,128 +298,6 @@ export class DiscoveryPipeline {
     });
     this.currentRunId = null;
     return buildDiscoveryResponse(runId, status, totals);
-  }
-
-  // --- 内部原语 ---
-  private async processDocumentPlan(
-    plan: DocumentProcessPlan,
-    ctx: {
-      readonly slot: AiModelSlot;
-      readonly apiKey: string;
-      readonly ontology: OntologyFile;
-      readonly decisions: readonly DecisionEntry[];
-      readonly certified: readonly Concept[];
-      readonly relationTypeLines: readonly string[];
-      readonly preferencePrefix: string;
-      readonly runId: string;
-      readonly llm: { readonly callLlm: DiscoveryLlmCaller; readonly auditor: DiscoveryRunAuditor };
-      readonly persistDeps: {
-        readonly store: ReadModelStore;
-        readonly piiGuard: PiiGuard;
-        readonly runId: string;
-      };
-    },
-  ): Promise<{
-    pendingAdded: number;
-    clustersAdded: number;
-    pendingRelationsAdded: number;
-    filtered: number;
-    failedBatches: number;
-  }> {
-    const docRuntime = this.store.getDocumentById(plan.documentId);
-    const result = {
-      pendingAdded: 0,
-      clustersAdded: 0,
-      pendingRelationsAdded: 0,
-      filtered: 0,
-      failedBatches: 0,
-    };
-    if (!docRuntime?.content_markdown) {
-      return result;
-    }
-    const prefs = ctx.ontology.ai_preferences;
-    const runPendingKeyByName = new Map<string, string>();
-
-    for (const unit of plan.units) {
-      const parsed = await callDiscoveryChunk(
-        unit,
-        {
-          slot: ctx.slot,
-          apiKey: ctx.apiKey,
-          relationTypeLines: ctx.relationTypeLines,
-          preferencePrefix: ctx.preferencePrefix,
-        },
-        ctx.llm,
-      );
-      if (!parsed) {
-        result.failedBatches += 1;
-        continue;
-      }
-      const runNames: string[] = [];
-      for (const concept of parsed.concepts) {
-        const gate = gateAndStoreConcept(
-          concept,
-          unit,
-          plan,
-          docRuntime,
-          ctx.decisions,
-          ctx.persistDeps,
-          ctx.certified,
-        );
-        if (gate.outcome === "added") {
-          result.pendingAdded += 1;
-        } else if (gate.outcome === "filtered") {
-          result.filtered += 1;
-          continue;
-        }
-        runNames.push(gate.name);
-        if (gate.pendingKey) {
-          runPendingKeyByName.set(normalizeTerm(gate.name), gate.pendingKey);
-        }
-      }
-
-      const contextNames = buildContextNameSet({
-        fedText: unit.groundingReferenceBlock
-          ? `${unit.groundingReferenceBlock}\n\n${unit.chunk.fed_text}`
-          : unit.chunk.fed_text,
-        runCandidateNames: runNames,
-        certifiedConcepts: ctx.certified,
-        pendingConcepts: this.store.listPendingConcepts(),
-      });
-
-      if (prefs?.enable_relation_candidates !== false && parsed.relations.length > 0) {
-        result.pendingRelationsAdded += gateAndStoreRelations(
-          parsed.relations,
-          {
-            chunk: unit.chunk,
-            contextNames,
-            ontology: ctx.ontology,
-            decisions: ctx.decisions,
-            certified: ctx.certified,
-            runNames,
-            runPendingKeyByName,
-            plan,
-            docRuntime,
-            restoreMap: unit.restoreMap,
-          },
-          ctx.persistDeps,
-        );
-      }
-      if (prefs?.enable_synonym_clustering !== false && parsed.clusters.length > 0) {
-        result.clustersAdded += gateAndStoreClusters(
-          parsed.clusters,
-          {
-            certified: ctx.certified,
-            pendings: this.store.listPendingConcepts(),
-            runNames,
-            runPendingKeyByName,
-            restoreMap: unit.restoreMap,
-          },
-          ctx.persistDeps,
-        );
-      }
-    }
-    return result;
   }
 
   private listCertifiedConcepts(): Concept[] {

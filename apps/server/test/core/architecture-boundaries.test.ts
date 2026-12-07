@@ -91,15 +91,15 @@ describe("Architecture 4 unidirectional dependency boundaries (docs/04 §四)", 
     expect(violations).toEqual([]);
   });
 
-  it("Rule 3 (1.0): domains/{discovery,ai,mcp} NEVER import core/command (physical zero write authority)", () => {
+  it("Rule 3 (1.0/2.0): domains/{discovery,ai,mcp,org} NEVER import core/command* (physical zero write authority)", () => {
     // 目录尚不存在时断言自然通过（collectTsFiles 返回空集），写法面向「目录出现即生效」。
     const violations: string[] = [];
-    for (const domainDir of ["discovery", "ai", "mcp"]) {
+    for (const domainDir of ["discovery", "ai", "mcp", "org"]) {
       for (const file of collectTsFiles(path.join(SERVER_SRC, "domains", domainDir))) {
         const source = fs.readFileSync(file, "utf8");
         for (const imp of extractImports(source)) {
           const target = resolveRelativeTarget(file, imp.specifier);
-          if (target && /apps\/server\/src\/core\/command(\.js|\.ts)?$/.test(target)) {
+          if (target && /apps\/server\/src\/core\/command([a-z-]*)?(\.js|\.ts)?$/.test(target)) {
             violations.push(`${path.relative(REPO_ROOT, file)} -> ${imp.specifier}`);
           }
         }
@@ -443,9 +443,23 @@ describe("Architecture v1.3 policy foundation guards (ADR-073 / AC-R13-03)", () 
     expect(violations).toEqual([]);
   });
 
-  it("keeps domains/ontology/service.ts within the 400-line single-file red line", () => {
-    const serviceFile = path.join(SERVER_SRC, "domains/ontology/service.ts");
-    const lineCount = fs.readFileSync(serviceFile, "utf8").split(/\r?\n/).length;
-    expect(lineCount).toBeLessThanOrEqual(400);
+  it("enforces global single-file line limits across server and web (<=400 lines, thin routes <=200 lines)", () => {
+    const violations: string[] = [];
+    for (const file of [...collectTsFiles(SERVER_SRC), ...collectTsFiles(WEB_SRC)]) {
+      const rel = path.relative(REPO_ROOT, file).split(path.sep).join("/");
+      const isThinRoute =
+        rel.startsWith("apps/server/src/routes/") &&
+        !rel.startsWith("apps/server/src/routes/middleware/") &&
+        path.basename(file) !== "helpers.ts";
+      const limit = isThinRoute ? 200 : 400;
+      const lineCount = fs
+        .readFileSync(file, "utf8")
+        .replace(/\r?\n$/, "")
+        .split(/\r?\n/).length;
+      if (lineCount > limit) {
+        violations.push(`${rel}: ${lineCount} lines > ${limit}`);
+      }
+    }
+    expect(violations).toEqual([]);
   });
 });

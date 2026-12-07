@@ -129,24 +129,30 @@ describe("routes audit (API_PATHS single source & duplicate mount guard)", () =>
     const unreferenced = declaredKeys.filter((key) => !referenced.has(key));
 
     /**
-     * M10 自收紧过渡豁免（ADR-053 / contract 07 §2.2/§2.3，M10 收口语义）：
-     * - 过渡期语义：Agent-Contract 先行把 4 个 MCP 路径键声明进 API_PATHS（契约
-     *   「声明即必挂」），而 `routes/mcp.ts` 属 Agent-Server 写锁范围、当时尚未落地；
-     * - 豁免条件 = 显式 `M10_TRANSITION_PENDING` 键集 ∩ 「`routes/mcp.ts` 文件尚不存在」；
-     *   `routes/mcp.ts` 落地后文件存在性翻转，豁免自动失效并恢复全量「声明即必挂」——
-     *   零手工清理、零残留假绿（文件存在但漏挂键时本用例立即转红）。
-     * - 当前状态：M10 收口时 `routes/mcp.ts` 已落地，本豁免处于自动失效态（`excused`
-     *   恒为空集），代码保留仅作自收紧机制文档；后续如需新增过渡声明必须复用同一
-     *   「文件存在性翻转」模式，禁止引入无条件豁免。
+     * 自收紧过渡豁免模式（ADR-053 / ADR-092）：
+     * - Wave 1（Agent-Contract）先行声明新 API_PATHS 键、Wave 2（Agent-Server）落路由文件时，
+     *   按 `{ routeFile, keys }` 登记；一旦 `routes/<routeFile>` 文件存在，对应键自动取消豁免并
+     *   恢复全量「声明即必挂」（零手工清理、零残留假绿，禁止无条件豁免）。
      */
-    const M10_TRANSITION_PENDING: readonly (keyof typeof API_PATHS)[] = [
-      "MCP_HTTP_ENDPOINT",
-      "MCP_CONNECTION_INFO",
-      "MCP_TOKEN_ROTATE",
-      "MCP_CHECK_ANSWERABLE",
+    const TRANSITION_ROUTE_EXEMPTIONS: ReadonlyArray<{
+      readonly routeFile: string;
+      readonly keys: readonly (keyof typeof API_PATHS)[];
+    }> = [
+      {
+        routeFile: "mcp.ts",
+        keys: [
+          "MCP_HTTP_ENDPOINT",
+          "MCP_CONNECTION_INFO",
+          "MCP_TOKEN_ROTATE",
+          "MCP_CHECK_ANSWERABLE",
+        ],
+      },
     ];
-    const mcpRouteFileExists = fs.existsSync(path.join(ROUTES_DIR, "mcp.ts"));
-    const excused = new Set<string>(mcpRouteFileExists ? [] : M10_TRANSITION_PENDING);
+    const excused = new Set<string>(
+      TRANSITION_ROUTE_EXEMPTIONS.flatMap(({ routeFile, keys }) =>
+        fs.existsSync(path.join(ROUTES_DIR, routeFile)) ? [] : keys,
+      ),
+    );
     const blocking = unreferenced.filter((key) => !excused.has(key));
     expect(blocking).toEqual([]);
   });
@@ -172,7 +178,8 @@ describe("routes audit (API_PATHS single source & duplicate mount guard)", () =>
  *   文件尚不存在时框架自然通过，绝不误报。
  */
 describe("Rule 8 write-route & /mcp middleware guard framework (ADR-050/053)", () => {
-  const FORBIDDEN_DIRECT_SPECS = /\b(?:core\/command|core\/sqlite-[a-z-]+)\.(?:js|ts)?$/;
+  const FORBIDDEN_DIRECT_SPECS =
+    /\b(?:core\/command[a-z-]*|core\/sqlite-[a-z-]+|core\/collab-sqlite-[a-z-]+|core\/backup-fs|core\/audit-chain|core\/auth-[a-z-]+)\.(?:js|ts)?$/;
 
   it("8b-1: write-route files go through a domain service facade and never touch fs/sqlite/atomic-write/core-command", () => {
     const violations: string[] = [];
