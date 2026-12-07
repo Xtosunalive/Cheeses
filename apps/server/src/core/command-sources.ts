@@ -40,6 +40,7 @@ function toRuntimeSourceDocument(
     entry.relative_path,
     ontology.member_source_dirs,
     entry.author_user_id,
+    kernel.collab?.getPrimaryOwnerUserId() ?? null,
   );
   return {
     ...entry,

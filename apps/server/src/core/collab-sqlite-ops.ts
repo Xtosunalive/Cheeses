@@ -102,6 +102,18 @@ export class CollabSqliteEngine {
     return row.count;
   }
 
+  getPrimaryOwnerUserId(): string | null {
+    const row = this.db
+      .prepare(
+        `SELECT a.user_id FROM accounts a
+         JOIN org_users u ON u.user_id = a.user_id
+         WHERE a.system_role = 'owner' AND a.status = 'active' AND u.status = 'active'
+         ORDER BY a.created_at ASC LIMIT 1`,
+      )
+      .get() as { user_id: string } | undefined;
+    return row?.user_id ?? null;
+  }
+
   recordConceptRevision(input: CollabRevisionInput): void {
     this.db
       .prepare(

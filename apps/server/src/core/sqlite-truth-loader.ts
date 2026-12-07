@@ -29,7 +29,10 @@ export interface DiskTruthSnapshot {
  * (contract 06 §五): computes ADR-039 orthogonal document flags and detects missing files /
  * dangling relations without performing any disk writes.
  */
-export function loadDiskTruthSnapshot(libraryRealDir: string): DiskTruthSnapshot {
+export function loadDiskTruthSnapshot(
+  libraryRealDir: string,
+  defaultOwnerUserId?: string | null,
+): DiskTruthSnapshot {
   const rootStat = fs.statSync(libraryRealDir);
   if (!rootStat.isDirectory()) {
     throw new Error("知识库根目录不可用或不是目录。");
@@ -65,6 +68,7 @@ export function loadDiskTruthSnapshot(libraryRealDir: string): DiskTruthSnapshot
       entry.relative_path,
       ontologyFile.member_source_dirs,
       entry.author_user_id,
+      defaultOwnerUserId,
     );
     const document: SourceDocument = {
       ...entry,

@@ -150,6 +150,7 @@ export function resolveDocumentAuthorFromDirs(
   relPath: string,
   memberSourceDirs: readonly MemberSourceDir[] | undefined,
   fallbackAuthorUserId?: string | null,
+  defaultOwnerUserId?: string | null,
 ): { readonly author_user_id: string | null; readonly author_locked: boolean } {
   const cleanRel = relPath
     .normalize("NFC")
@@ -172,5 +173,9 @@ export function resolveDocumentAuthorFromDirs(
   if (bestMatch) {
     return { author_user_id: bestMatch.userId, author_locked: true };
   }
-  return { author_user_id: fallbackAuthorUserId ?? null, author_locked: false };
+  return {
+    author_user_id:
+      fallbackAuthorUserId === undefined ? (defaultOwnerUserId ?? null) : fallbackAuthorUserId,
+    author_locked: false,
+  };
 }

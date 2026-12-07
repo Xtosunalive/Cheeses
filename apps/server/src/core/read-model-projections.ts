@@ -286,8 +286,12 @@ export function graphProjection(
               relative_path: firstEvVisible
                 ? (runtimeFirstDoc?.document.relative_path ?? firstEv.relative_path)
                 : "",
+              ...(runtimeFirstDoc?.document.title
+                ? { document_title: runtimeFirstDoc.document.title }
+                : {}),
+              can_open_source: firstEvVisible,
               locator: firstEv.locator,
-              source_exists: firstEvVisible && runtimeFirstDoc !== undefined,
+              source_exists: runtimeFirstDoc !== undefined,
             },
           }
         : {}),

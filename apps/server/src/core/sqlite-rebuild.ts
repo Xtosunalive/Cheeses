@@ -28,6 +28,7 @@ import { loadDiskTruthSnapshot } from "./sqlite-truth-loader.js";
 
 export interface RebuildStoreHost {
   readonly libraryRealDir: string;
+  readonly getDefaultOwnerUserId?: () => string | null;
   readonly engine: SqliteIndexEngine;
   readonly documentsById: Map<string, RuntimeDocument>;
   readonly conceptsById: Map<string, RuntimeConcept>;
@@ -97,7 +98,10 @@ export async function runRebuildFromDisk(
   host.meta.loadError = null;
 
   try {
-    const snapshot = loadDiskTruthSnapshot(host.libraryRealDir);
+    const snapshot = loadDiskTruthSnapshot(
+      host.libraryRealDir,
+      host.getDefaultOwnerUserId?.() ?? null,
+    );
     host.setSnapshotState(snapshot.ontology, snapshot.decisions);
     host.meta.currentOntologyVersion = snapshot.maxVersion;
 
@@ -202,7 +206,10 @@ export function loadReadOnlySnapshotIntoHost(host: RebuildStoreHost): {
   load_error: string | null;
 } {
   try {
-    const snapshot = loadDiskTruthSnapshot(host.libraryRealDir);
+    const snapshot = loadDiskTruthSnapshot(
+      host.libraryRealDir,
+      host.getDefaultOwnerUserId?.() ?? null,
+    );
     host.documentsById.clear();
     host.conceptsById.clear();
     host.relationsById.clear();

@@ -232,7 +232,11 @@ export function createApp(options: CreateAppOptions) {
   const bootstrapOwner = new BootstrapOwnerManager(
     options.bootstrapToken ?? process.env.CHEESES_BOOTSTRAP_TOKEN,
   );
-  const store = options.store ?? new SqliteFtsReadModelStore(libraryRealDir);
+  const store =
+    options.store ??
+    new SqliteFtsReadModelStore(libraryRealDir, {
+      getDefaultOwnerUserId: () => collab.getPrimaryOwnerUserId(),
+    });
   const authStack = new AuthStack({
     config,
     collab,

@@ -63,9 +63,14 @@ export class SqliteFtsReadModelStore extends SqliteProposalStoreBase implements 
   private pendingSelfHeal: Promise<void> | null = null;
   private projectionEnricher: ProjectionEnricher | null = null;
   private snippetSanitizer: ((text: string) => string) | null = null;
+  readonly getDefaultOwnerUserId?: () => string | null;
 
-  constructor(libraryRealDir: string) {
+  constructor(
+    libraryRealDir: string,
+    options?: { readonly getDefaultOwnerUserId?: () => string | null },
+  ) {
     super();
+    this.getDefaultOwnerUserId = options?.getDefaultOwnerUserId;
     this.libraryRealDir = fs.realpathSync(libraryRealDir);
     this.meta = {
       libraryDirName: path.basename(this.libraryRealDir),
@@ -359,13 +364,9 @@ export class SqliteFtsReadModelStore extends SqliteProposalStoreBase implements 
   }
 
   getRelationsForConcept(conceptId: string): RuntimeRelation[] {
-    const out: RuntimeRelation[] = [];
-    for (const rel of this.relationsById.values()) {
-      if (rel.source_id === conceptId || rel.target_id === conceptId) {
-        out.push(rel);
-      }
-    }
-    return out;
+    return [...this.relationsById.values()].filter(
+      (rel) => rel.source_id === conceptId || rel.target_id === conceptId,
+    );
   }
 
   setRuntimeRelation(rel: RuntimeRelation): void {

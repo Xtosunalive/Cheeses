@@ -15,6 +15,8 @@ export type GraphQuery = z.infer<typeof GraphQuerySchema>;
 export const GraphNodeEvidencePreviewSchema = z.strictObject({
   document_id: z.string(),
   relative_path: z.string(),
+  document_title: z.string().optional(),
+  can_open_source: z.boolean().optional(),
   locator: z.string(),
   source_exists: z.boolean(),
 });

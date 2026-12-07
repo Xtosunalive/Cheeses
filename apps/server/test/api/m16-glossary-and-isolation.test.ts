@@ -88,6 +88,7 @@ describe("v2.0 M16: Author Isolation (ADR-094) & Glossary Endpoints (ADR-090)", 
       const orgUsersJson = (await orgUsersRes.json()) as {
         users: Array<{ user_id: string; name: string }>;
       };
+      const ownerUserId = services.collab.getPrimaryOwnerUserId()!;
       const bobUserId = orgUsersJson.users.find((u) => u.name === "Bob Contributor")!.user_id;
       const carolUserId = orgUsersJson.users.find((u) => u.name === "Carol Contributor")!.user_id;
 
@@ -160,7 +161,7 @@ describe("v2.0 M16: Author Isolation (ADR-094) & Glossary Endpoints (ADR-090)", 
       expect(bobDoc.author_locked).toBe(true);
       expect(carolDoc.author_user_id).toBe(carolUserId);
       expect(carolDoc.author_locked).toBe(true);
-      expect(sharedDoc.author_user_id ?? null).toBeNull();
+      expect(sharedDoc.author_user_id).toBe(ownerUserId);
       expect(sharedDoc.author_locked).toBe(false);
 
       // 4. Author isolation in GET /api/documents/tree
@@ -239,7 +240,13 @@ describe("v2.0 M16: Author Isolation (ADR-094) & Glossary Endpoints (ADR-090)", 
       const lockedBody = (await lockedPatchRes.json()) as { error: { code: string } };
       expect(lockedBody.error.code).toBe("AUTHOR_LOCKED_BY_MEMBER_DIR");
 
-      // Bob claims unowned shared doc
+      // Owner unassigns shared doc, then Bob claims unowned shared doc
+      const unassignRes = await app.request(apiPathHelpers.documentAuthor(sharedDoc.id), {
+        method: "PATCH",
+        headers: { "content-type": "application/json", cookie: ownerCookie },
+        body: JSON.stringify({ author_user_id: null }),
+      });
+      expect(unassignRes.status).toBe(200);
       const claimRes = await app.request(apiPathHelpers.documentAuthor(sharedDoc.id), {
         method: "PATCH",
         headers: { "content-type": "application/json", cookie: bobCookie },
@@ -509,7 +516,7 @@ describe("v2.0 M16: Author Isolation (ADR-094) & Glossary Endpoints (ADR-090)", 
       };
       const unownedDoc = ownerAllDocs.items.find((d) => d.relative_path === "unowned-public.md");
       expect(unownedDoc).toBeDefined();
-      expect(unownedDoc?.author_user_id ?? null).toBeNull();
+      expect(unownedDoc?.author_user_id).toBe(ownerUserId);
 
       const bobTreeBeforeClaim = await app.request(API_PATHS.DOCUMENTS_TREE, {
         headers: { cookie: bobCookie },

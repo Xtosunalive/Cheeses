@@ -2,7 +2,7 @@ import { ObsidianFileActions } from "@/components/shell/SidePanel";
 import { formatLocatorLabel } from "@/lib/obsidian";
 import type { GraphEdge, GraphNode } from "@cheeses/shared";
 import { Button, Tag, Tooltip, theme } from "antd";
-import { ArrowRight, Crosshair, FileText, X } from "lucide-react";
+import { ArrowRight, Crosshair, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
 const DEFAULT_VISIBLE_PROPERTIES = 3;
@@ -225,7 +225,9 @@ export function ActiveExpansionCard({
                 style={{ color: "var(--graph-card-muted)" }}
                 data-testid="expansion-node-evidence"
               >
-                {target.node.first_evidence.source_exists && onOpenDocument ? (
+                {target.node.first_evidence.can_open_source !== false &&
+                target.node.first_evidence.source_exists &&
+                onOpenDocument ? (
                   <button
                     type="button"
                     onClick={() => {
@@ -238,24 +240,23 @@ export function ActiveExpansionCard({
                         name: target.node.name,
                       });
                     }}
-                    className="flex min-w-0 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left hover:underline"
+                    className="flex min-w-0 cursor-pointer items-center border-0 bg-transparent p-0 text-left hover:underline"
                     style={{ color: token.colorTextTertiary }}
                     data-testid="expansion-open-source-doc"
                   >
-                    <FileText aria-hidden="true" className="shrink-0 opacity-70" />
                     <span className="truncate font-mono">
                       {target.node.first_evidence.relative_path}
                     </span>
                   </button>
                 ) : (
                   <span
-                    className="flex min-w-0 items-center gap-1.5"
+                    className="flex min-w-0 items-center"
                     style={{ color: token.colorTextTertiary }}
                   >
-                    <FileText aria-hidden="true" className="shrink-0 opacity-70" />
-                    <span className="truncate font-mono">
-                      {target.node.first_evidence.relative_path}
-                      {!target.node.first_evidence.source_exists ? "（原文件已移除）" : ""}
+                    <span className="truncate">
+                      {target.node.first_evidence.source_exists
+                        ? `${target.node.first_evidence.document_title || "他人文档"}（他人材料）`
+                        : `${target.node.first_evidence.relative_path}（原文件已移除）`}
                     </span>
                   </span>
                 )}
