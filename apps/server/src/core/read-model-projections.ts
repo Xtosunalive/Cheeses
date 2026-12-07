@@ -125,6 +125,12 @@ export function listConceptsProjection(
     if (isPendingEvidenceQuarantined(pending.evidence, ignorePaths)) {
       continue;
     }
+    if (
+      pending.evidence.length > 0 &&
+      pending.evidence.every((ev) => !source.documentsById.has(ev.document_id))
+    ) {
+      continue;
+    }
     if (!canActorSeeAuthor(filter?.actor, pending.owner_user_id)) {
       continue;
     }

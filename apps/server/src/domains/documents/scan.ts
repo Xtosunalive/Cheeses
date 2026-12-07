@@ -332,9 +332,14 @@ function countVisiblePendingConcepts(store: ReadModelStore): number {
   const ignorePaths = store.getOntology().ignore_paths;
   let count = 0;
   for (const pending of store.pendingConcepts.values()) {
-    if (!isPendingEvidenceQuarantined(pending.evidence, ignorePaths)) {
-      count += 1;
+    if (isPendingEvidenceQuarantined(pending.evidence, ignorePaths)) continue;
+    if (
+      pending.evidence.length > 0 &&
+      pending.evidence.every((ev) => !store.getDocumentById(ev.document_id))
+    ) {
+      continue;
     }
+    count += 1;
   }
   return count;
 }

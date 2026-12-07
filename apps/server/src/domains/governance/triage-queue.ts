@@ -94,7 +94,12 @@ export class TriageQueueService {
     const user = this.assertUserAuth(auth);
     return this.store
       .listPendingConcepts(user)
-      .filter((pending) => canAccessPendingCandidate(user, pending.owner_user_id));
+      .filter(
+        (pending) =>
+          canAccessPendingCandidate(user, pending.owner_user_id) &&
+          (pending.evidence.length === 0 ||
+            pending.evidence.some((ev) => Boolean(this.store.getDocumentById(ev.document_id)))),
+      );
   }
 
   getTriageSummary(auth: AuthContext) {

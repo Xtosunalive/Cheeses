@@ -347,12 +347,12 @@ describe("SPEC concept group view (v1.2 M12 / 契约 07 §三.8)", () => {
     await waitFor(() => expect(onOpenPending).toHaveBeenCalledWith("pk-2"));
   });
 
-  it("modal page size = cols × rows with rows clamped to 2–4 (pure helper contract)", () => {
+  it("modal page size = cols × rows adapting to modal height (pure helper contract)", () => {
     // 未测得尺寸（测试 / SSR）→ 单页兜底
     expect(computeModalPageSize(0, 0)).toBe(Number.POSITIVE_INFINITY);
-    // 1352×658：5 列 × 行 clamp(floor((658+12)/64)=10 → 4) = 20（收起态卡单位高度 64）
-    expect(computeModalPageSize(1352, 658)).toBe(20);
-    // 窄窗 1 列，行 clamp(floor((200+12)/64)=3) = 3
-    expect(computeModalPageSize(300, 200)).toBe(3);
+    // 1352×658：5 列 × floor((658+12)/(64+12))=8 行 = 40
+    expect(computeModalPageSize(1352, 658)).toBe(40);
+    // 窄窗 1 列，行 floor((200+12)/(64+12))=2
+    expect(computeModalPageSize(300, 200)).toBe(2);
   });
 });

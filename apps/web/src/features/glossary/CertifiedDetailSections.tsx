@@ -283,16 +283,20 @@ export function EvidenceSection({
                 defaultActiveKey={defaultActiveKeys}
                 items={groups.map((group) => {
                   const canOpen = group.can_open_source !== false;
-                  const groupHeading = canOpen
-                    ? group.relative_path || group.document_title || group.document_id
-                    : group.document_title || "协作者文档";
+                  const sourceMissing = !group.source_exists;
+                  const groupHeading =
+                    sourceMissing || canOpen
+                      ? group.relative_path || group.document_title || group.document_id
+                      : group.document_title || "协作者文档";
                   return {
                     key: group.document_id,
                     label: (
                       <div
                         className="flex min-w-0 flex-wrap items-center gap-2"
                         data-testid="evidence-document-group"
-                        data-document-path={canOpen ? group.relative_path : undefined}
+                        data-document-path={
+                          sourceMissing || canOpen ? group.relative_path : undefined
+                        }
                         data-can-open={canOpen ? "true" : "false"}
                       >
                         <span
@@ -304,16 +308,16 @@ export function EvidenceSection({
                         <span className="shrink-0 tabular-nums" style={mutedStyle}>
                           {group.items.length} 处
                         </span>
-                        {!canOpen ? (
+                        {sourceMissing ? (
+                          <Tag data-testid="evidence-source-removed" style={{ marginInlineEnd: 0 }}>
+                            原文件已移除
+                          </Tag>
+                        ) : !canOpen ? (
                           <Tag
                             data-testid="evidence-restricted-source"
                             style={{ marginInlineEnd: 0 }}
                           >
                             他人材料（仅摘录）
-                          </Tag>
-                        ) : !group.source_exists ? (
-                          <Tag data-testid="evidence-source-removed" style={{ marginInlineEnd: 0 }}>
-                            原文件已移除
                           </Tag>
                         ) : group.source_status === "drifted" ? (
                           // ADR-080 零彩底：琥珀点 + 主文字替代黄底 Tag

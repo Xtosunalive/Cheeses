@@ -29,13 +29,13 @@ function clampPage(page: number, pages: number): number {
 }
 
 /**
- * 页大小 = 列 × 行（行夹 2–4，留白无害）；容器未测得（宽或高 ≤ 0）时返回
+ * 页大小 = 列 × 行（按可用高度自适应，至少 2 行）；容器未测得（宽或高 ≤ 0）时返回
  * `Infinity`（展示全部、单页），保证测试与 SSR 确定性。
  */
 export function computeModalPageSize(width: number, height: number): number {
   if (width <= 0 || height <= 0) return Number.POSITIVE_INFINITY;
   const cols = Math.max(1, Math.floor((width + GRID_GAP) / (MODAL_CARD_MIN_WIDTH + GRID_GAP)));
-  const rows = Math.min(4, Math.max(2, Math.floor((height + GRID_GAP) / MODAL_CARD_UNIT_HEIGHT)));
+  const rows = Math.max(2, Math.floor((height + GRID_GAP) / (MODAL_CARD_UNIT_HEIGHT + GRID_GAP)));
   return cols * rows;
 }
 
@@ -44,7 +44,7 @@ export function computeModalPageSize(width: number, height: number): number {
  * `min(1400px, 100vw − 48px)` × 90vh 定高、毛玻璃遮罩、antd 默认缩放浮现动画；
  * 弹窗卡直接复用 `ConceptMiniCard`（`modal` 变体）——与小卡同一「默认名称 + 别名、
  * 悬停 / 键盘聚焦就地展开简介 + 路径」口径，弹窗体内部滚动兜底展开推动；
- * 页大小 = 列 × 行（行夹 2–4，留白无害），视口 / 数据变化页码夹到有效范围；
+ * 页大小 = 列 × 行（按弹窗可用高度自适应，至少 2 行），视口 / 数据变化页码夹到有效范围；
  * 底部「上一页 / 第 x / y 页 / 下一页」（单页显「共 N」，计数一律裸数字）；弹窗内无跳转入口。
  */
 export function ConceptGroupModal({
