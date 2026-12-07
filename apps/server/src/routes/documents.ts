@@ -26,10 +26,9 @@ export function createDocumentRoutes(documents: DocumentService) {
       return c.json(result, 200);
     })
     .patch(API_PATHS.DOCUMENT_AUTHOR, async (c) => {
-      const auth = requireLocalOwner(c.get("auth"));
       const id = c.req.param("id");
       const body = await parseJsonBody(c, PatchDocumentAuthorRequestSchema);
-      const result = await documents.updateDocumentAuthor(id, body, auth);
+      const result = await documents.updateDocumentAuthor(id, body, c.get("auth"));
       return c.json(result, 200);
     })
     .post(API_PATHS.DOCUMENT_ACKNOWLEDGE, async (c) => {

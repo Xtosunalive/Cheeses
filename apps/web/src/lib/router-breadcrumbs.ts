@@ -68,6 +68,6 @@ export function buildRouteBreadcrumbs(input: {
         { label: settingsPanelLabel },
       ];
     case "governance":
-      return [{ label: "治理待办" }];
+      return [{ label: "待办" }];
   }
 }

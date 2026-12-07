@@ -62,17 +62,12 @@ export function ProposalsInboxView({
       style={{ background: token.colorBgContainer }}
       data-testid="governance-inbox-view"
     >
-      <SemanticPageTitle title="治理待办" />
+      <SemanticPageTitle title="待办" />
 
       <div className="mx-auto max-w-4xl space-y-4">
-        <div>
-          <Typography.Title level={4} className="m-0!">
-            协同治理待办
-          </Typography.Title>
-          <Typography.Text type="secondary">
-            集中处理本人发起的变更提案与指派给你的域维护者审阅任务
-          </Typography.Text>
-        </div>
+        <Typography.Title level={4} className="m-0!">
+          待办
+        </Typography.Title>
 
         <Tabs
           activeKey={activeTab}

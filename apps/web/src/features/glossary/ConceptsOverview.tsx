@@ -58,7 +58,7 @@ const STATUS_TABS: ReadonlyArray<{
 
 // 组卡网格视口分页估算（契约 07 §三.8：容器测一次可用宽高算行列，一屏不滚动）。
 const GRID_GAP = 12;
-const GROUP_CARD_UNIT_HEIGHT = 176;
+const GROUP_CARD_UNIT_HEIGHT = 116;
 const TWO_COL_MIN_WIDTH = 640; // 沿用 ZonesPanel 响应式先例（1 → 2 列）
 const PAGE_VERTICAL_PADDING = 32;
 const PAGINATION_RESERVE = 48;

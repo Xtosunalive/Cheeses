@@ -105,13 +105,13 @@ export function AppTopBar({
 
       <div className="flex min-w-0 items-center gap-2">
         {onOpenGovernance ? (
-          <Tooltip title="治理待办">
+          <Tooltip title="待办">
             <Badge count={governancePendingCount} size="small" overflowCount={99}>
               <Button
                 type="text"
                 size="middle"
                 icon={<Inbox aria-hidden="true" />}
-                aria-label="治理待办"
+                aria-label="待办"
                 onClick={onOpenGovernance}
                 data-testid="top-governance-badge"
               />
