@@ -18,7 +18,7 @@ export function KeyPointsCard({
   return (
     <section className="space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <DetailSectionLabel label="核心要点" meta="1–5 条" required />
+        <DetailSectionLabel label="核心要点" meta="0–5 条（选填）" />
         {!disabled ? (
           <Tooltip title="添加要点" trigger={["hover", "focus"]}>
             <Button

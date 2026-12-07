@@ -57,7 +57,7 @@ export async function batchConfirmPendingConceptsImpl(
     if (!isPendingDraftReadyToConfirm(pending)) {
       skipped.push({
         pending_key: pending.pending_key,
-        reason: "缺少简介、核心要点或来源出处（未满足 VAL-03）",
+        reason: "缺少简介或来源出处（未满足 VAL-03）",
       });
       continue;
     }

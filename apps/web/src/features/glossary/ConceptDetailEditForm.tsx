@@ -132,7 +132,7 @@ export function ConceptDetailEditForm({
       </section>
 
       <section className="space-y-3">
-        <DetailSectionLabel label="核心要点" meta={`1–${MAX_KEY_POINTS} 条`} required />
+        <DetailSectionLabel label="核心要点" meta={`0–${MAX_KEY_POINTS} 条（选填）`} />
         <Form.List name="keyPoints">
           {(fields, { add, remove }) => (
             <div className="space-y-2">

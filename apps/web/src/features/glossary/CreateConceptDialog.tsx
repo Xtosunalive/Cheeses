@@ -92,7 +92,7 @@ export function CreateConceptDialog({ open, onClose, onCreated }: CreateConceptD
         <div>
           <Typography.Title level={4}>新建概念</Typography.Title>
           <div className="mt-1 font-normal" style={{ color: token.colorTextSecondary }}>
-            填写概念名称、简介与至少 1 条核心要点后，将直接生成已确认概念页。
+            填写概念名称与简介后，即可生成已确认概念页（核心要点选填）。
           </div>
         </div>
       }

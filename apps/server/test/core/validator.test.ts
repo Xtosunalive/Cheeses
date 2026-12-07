@@ -68,11 +68,13 @@ async function jsonRequest(
 describe("SPEC validator.test.ts (VAL-01 ~ VAL-05)", () => {
   it("VAL-03: returns 422 when pending confirm or certified save lacks summary, exceeds 140 chars, or has empty/over-5 key_points", async () => {
     // Unit-level validator assertions
+    expect(() =>
+      validateConceptKnowledgeGranularity({ summary: "合法简介", key_points: [] }),
+    ).not.toThrow();
     for (const invalidCase of [
       { summary: "", key_points: ["要点 1"] },
       { summary: "   ", key_points: ["要点 1"] },
       { summary: "字".repeat(141), key_points: ["要点 1"] },
-      { summary: "合法简介", key_points: [] },
       { summary: "合法简介", key_points: ["   "] },
       { summary: "合法简介", key_points: ["1", "2", "3", "4", "5", "6"] },
     ]) {
@@ -107,22 +109,22 @@ describe("SPEC validator.test.ts (VAL-01 ~ VAL-05)", () => {
     expect(confirmNoSummary.status).toBe(422);
     ApiErrorEnvelopeSchema.parse(confirmNoSummary.json);
 
-    // Pending confirm empty key_points -> 422
-    const confirmNoPoints = await jsonRequest(app, "POST", API_PATHS.CONCEPTS_CONFIRM, {
+    // Pending confirm blank key_points item -> 422
+    const confirmBlankPoint = await jsonRequest(app, "POST", API_PATHS.CONCEPTS_CONFIRM, {
       pending_key: pendingKey,
       name: "边界待确认概念",
       summary: "合法一句话简介",
-      key_points: [],
+      key_points: ["   "],
     });
-    expect(confirmNoPoints.status).toBe(422);
-    ApiErrorEnvelopeSchema.parse(confirmNoPoints.json);
+    expect(confirmBlankPoint.status).toBe(422);
+    ApiErrorEnvelopeSchema.parse(confirmBlankPoint.json);
 
-    // Confirm cleanly first, then test certified PATCH with missing summary / empty key_points
+    // Confirm cleanly with empty key_points (0-5 optional), then test certified PATCH
     const confirmed = await jsonRequest(app, "POST", API_PATHS.CONCEPTS_CONFIRM, {
       pending_key: pendingKey,
       name: "边界待确认概念",
       summary: "合法一句话简介",
-      key_points: ["要点 1"],
+      key_points: [],
     });
     expect(confirmed.status).toBe(200);
     const { concept, file_sha256 } = confirmed.json as {
@@ -139,19 +141,19 @@ describe("SPEC validator.test.ts (VAL-01 ~ VAL-05)", () => {
     expect(patchNoSummary.status).toBe(422);
     ApiErrorEnvelopeSchema.parse(patchNoSummary.json);
 
-    const patchEmptyPoints = await jsonRequest(
+    const patchOverPoints = await jsonRequest(
       app,
       "PATCH",
       apiPathHelpers.conceptById(concept.id),
       {
         name: "边界待确认概念",
         summary: "合法一句话简介",
-        key_points: [],
+        key_points: ["1", "2", "3", "4", "5", "6"],
         expected_file_sha256: file_sha256,
       },
     );
-    expect(patchEmptyPoints.status).toBe(422);
-    ApiErrorEnvelopeSchema.parse(patchEmptyPoints.json);
+    expect(patchOverPoints.status).toBe(422);
+    ApiErrorEnvelopeSchema.parse(patchOverPoints.json);
   });
 
   it("VAL-01 & VAL-05: rejects empty name with 422, returns soft duplicate warning for homonyms (M6), and rejects duplicate YAML keys / invalid spec_version / hijacked reserved keys", () => {

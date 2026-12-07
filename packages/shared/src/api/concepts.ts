@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { PendingRelationSchema, SynonymClusterSchema } from "../ai-proposals.js";
-import { MAX_KEY_POINTS, MAX_SUMMARY_LENGTH, MIN_KEY_POINTS } from "../constants.js";
+import { MAX_KEY_POINTS, MAX_SUMMARY_LENGTH } from "../constants.js";
 import {
   CertificationSchema,
   ConceptSchema,
@@ -23,7 +23,6 @@ const SummaryInputSchema = z
 
 const KeyPointsInputSchema = z
   .array(z.string().trim().min(1, "要点内容不能为空"))
-  .min(MIN_KEY_POINTS, `至少填写 ${MIN_KEY_POINTS} 条要点`)
   .max(MAX_KEY_POINTS, `最多填写 ${MAX_KEY_POINTS} 条要点`);
 
 // --- Shared sub-schemas for concept read views ---
@@ -373,7 +372,7 @@ export const PendingConceptDetailResponseSchema = z.strictObject({
   suggested_aliases: z.array(z.string()).optional(),
   /** M9：LLM 候选的自由属性建议草稿。 */
   draft_properties: PropertiesSchema.optional(),
-  /** v1.4：草稿是否已满足 VAL-03（简介非空、要点 ≥1 条、出处 ≥1 条），供浮卡与批量确认直判。 */
+  /** v1.4：草稿是否已满足 VAL-03（简介非空、要点 0–5 条、出处 ≥1 条），供浮卡与批量确认直判。 */
   ready_to_confirm: z.boolean().optional(),
 });
 export type PendingConceptDetailResponse = z.infer<typeof PendingConceptDetailResponseSchema>;

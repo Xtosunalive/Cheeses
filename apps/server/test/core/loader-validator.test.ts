@@ -258,6 +258,9 @@ describe("core/loader & validator & boot/sandbox", () => {
     ).toThrowError(CheesesError);
     expect(() =>
       validateConceptKnowledgeGranularity({ summary: "正常简介", key_points: [] }),
+    ).not.toThrow();
+    expect(() =>
+      validateConceptKnowledgeGranularity({ summary: "正常简介", key_points: ["   "] }),
     ).toThrowError(CheesesError);
     expect(() => validateRelationRationale("   ")).toThrowError(CheesesError);
 

@@ -168,7 +168,7 @@ export async function stashPendingConceptImpl(
   return { status: "created", pending: created };
 }
 
-/** 判定待确认概念草稿是否已满足 VAL-03（简介 1–140 字 + 要点 1–5 条 + 出处 ≥1 条）。 */
+/** 判定待确认概念草稿是否已满足 VAL-03（简介 1–140 字 + 要点 0–5 条 + 出处 ≥1 条）。 */
 export function isPendingDraftReadyToConfirm(pending: PendingConcept | undefined): boolean {
   if (!pending) return false;
   const summary = (pending.draft_summary ?? "").trim();
@@ -177,7 +177,6 @@ export function isPendingDraftReadyToConfirm(pending: PendingConcept | undefined
   return (
     summaryLen > 0 &&
     summaryLen <= MAX_SUMMARY_LENGTH &&
-    points.length >= 1 &&
     points.length <= MAX_KEY_POINTS &&
     pending.evidence.length >= 1
   );

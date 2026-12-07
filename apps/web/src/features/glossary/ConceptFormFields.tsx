@@ -83,9 +83,8 @@ export function KeyPointsEditor({
         <div className="flex items-center justify-between gap-2">
           <div className="font-medium" style={labelStyle}>
             核心要点
-            <RequiredMark />
             <span className="ml-2 font-normal tabular-nums" style={mutedStyle}>
-              （{MIN_KEY_POINTS}–{MAX_KEY_POINTS} 条）
+              （{MIN_KEY_POINTS}–{MAX_KEY_POINTS} 条，选填）
             </span>
           </div>
           {!disabled ? (

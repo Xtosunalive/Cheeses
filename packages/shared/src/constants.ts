@@ -6,7 +6,7 @@ export const DEFAULT_DOMAIN_DESCRIPTION = "日常个人知识空间" as const;
 
 export const MAX_SOURCE_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
 export const MAX_SUMMARY_LENGTH = 140;
-export const MIN_KEY_POINTS = 1;
+export const MIN_KEY_POINTS = 0;
 export const MAX_KEY_POINTS = 5;
 
 export const RELATION_TYPES = [
