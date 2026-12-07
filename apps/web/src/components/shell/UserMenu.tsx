@@ -1,5 +1,6 @@
 import { useOptionalAuth } from "@/lib/auth-context";
 import { toast } from "@/lib/toast";
+import { useUnsavedExitGuard } from "@/lib/unsaved-guard";
 import { Button, Space, Tag, Tooltip, Typography } from "antd";
 import { LogOut, User } from "lucide-react";
 
@@ -13,6 +14,7 @@ const ROLE_LABELS: Record<"owner" | "contributor", string> = {
  */
 export function UserMenu() {
   const auth = useOptionalAuth();
+  const { confirmLeaveThrough } = useUnsavedExitGuard();
   if (!auth || !auth.status || !auth.status.authenticated || auth.status.auth_mode !== "required") {
     return null;
   }
@@ -22,12 +24,18 @@ export function UserMenu() {
   const role = status.account?.system_role ?? "owner";
   const isSteward = status.steward_domain_ids.length > 0;
 
-  const handleLogout = async () => {
+  const performLogout = async () => {
     try {
       await logout();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "退出登录失败，请重试。");
     }
+  };
+
+  const handleLogout = () => {
+    confirmLeaveThrough(() => {
+      void performLogout();
+    });
   };
 
   return (

@@ -65,7 +65,7 @@ export class ChangeProposalService {
       throw new CheesesError(401, "UNAUTHORIZED", "未登录或会话已失效，请重新登录。");
     }
     if (auth.kind !== "user") {
-      throw new CheesesError(403, "ROLE_FORBIDDEN", "当前身份无权操作变更提案。");
+      throw new CheesesError(403, "ROLE_FORBIDDEN", "当前身份无权操作变更申请。");
     }
     return auth;
   }
@@ -74,16 +74,14 @@ export class ChangeProposalService {
     commitGovernanceTx(this.collab, this.auditChain, params);
   }
 
-  getConceptBaseSnapshot(
-    conceptId: string,
-    fileSha256: string,
-  ): import("@cheeses/shared").Concept | null {
+  getConceptBaseSnapshot(conceptId: string, fileSha256: string) {
     return getConceptBaseSnapshotFromCollab(this.collab, conceptId, fileSha256);
   }
 
   createProposal(input: CreateChangeProposalRequest, auth: AuthContext): ChangeProposal {
     const user = this.assertUserAuth(auth);
-    validateProposalPatchPayload(this.store, input.action_id, input.patch_payload, user);
+    const { action_id, target_id, patch_payload } = input;
+    validateProposalPatchPayload(this.store, action_id, target_id, patch_payload, user);
     const domains = this.store.getOntology().domains;
     const targetDomainIds = resolveTargetDomainIds(
       this.store,
@@ -130,12 +128,12 @@ export class ChangeProposalService {
       riskTier,
       proposalId,
       outcome: "ok",
-      detailSummary: `创建变更提案 ${input.action_id} -> ${input.target_kind}:${input.target_id}`,
+      detailSummary: `创建变更申请 ${input.action_id} -> ${input.target_kind}:${input.target_id}`,
       activity: {
         targetKind: input.target_kind,
         targetId: input.target_id,
         eventType: "proposal.created",
-        summary: `提交变更提案：${formatProposalActionLabel(input.action_id)}`,
+        summary: `提交变更申请：${formatProposalActionLabel(input.action_id)}`,
         payload: {
           proposal_id: proposalId,
           action_id: input.action_id,
@@ -211,7 +209,7 @@ export class ChangeProposalService {
     const user = this.assertUserAuth(auth);
     const proposal = getChangeProposalById(this.collab, proposalId);
     if (!proposal) {
-      throw new CheesesError(404, "NOT_FOUND", "未找到对应的变更提案。");
+      throw new CheesesError(404, "NOT_FOUND", "未找到对应的变更申请。");
     }
     assertProposalPending(proposal);
     this.assertCanReviewProposal(user, proposal);
@@ -257,12 +255,12 @@ export class ChangeProposalService {
       riskTier: "L3",
       proposalId,
       outcome: "ok",
-      detailSummary: `批准变更提案 ${proposalId} (${proposal.action_id})`,
+      detailSummary: `批准变更申请 ${proposalId} (${proposal.action_id})`,
       activity: {
         targetKind: proposal.target_kind,
         targetId: proposal.target_id,
         eventType: "proposal.approved",
-        summary: `批准变更提案：${formatProposalActionLabel(proposal.action_id)}`,
+        summary: `批准变更申请：${formatProposalActionLabel(proposal.action_id)}`,
         payload: {
           proposal_id: proposalId,
           comment: input.comment ?? "",
@@ -275,7 +273,7 @@ export class ChangeProposalService {
               targetKind: "concept",
               targetId: executionOutcome.writeResponse.concept.id,
               eventType: "concept.merged",
-              summary: "提案审批触发 3-Way 自动合并落盘",
+              summary: "审批触发 3-Way 自动合并落盘",
               payload: {
                 proposal_id: proposalId,
                 file_sha256: executionOutcome.writeResponse.file_sha256,
@@ -320,13 +318,13 @@ export class ChangeProposalService {
     const user = this.assertUserAuth(params.auth);
     const proposal = getChangeProposalById(this.collab, params.proposalId);
     if (!proposal) {
-      throw new CheesesError(404, "NOT_FOUND", "未找到对应的变更提案。");
+      throw new CheesesError(404, "NOT_FOUND", "未找到对应的变更申请。");
     }
     assertProposalPending(proposal);
 
     if (params.requireSubmitterOnly) {
       if (proposal.submitter_user_id !== user.user_id && user.system_role !== "owner") {
-        throw new CheesesError(403, "ROLE_FORBIDDEN", "仅提案提交人本人或系统所有者可撤回该提案。");
+        throw new CheesesError(403, "ROLE_FORBIDDEN", "仅申请人本人或系统所有者可撤回该申请。");
       }
     } else {
       this.assertCanReviewProposal(user, proposal);
@@ -372,7 +370,7 @@ export class ChangeProposalService {
       actionId: "governance.proposal_reject",
       riskTier: "L3",
       eventType: "proposal.rejected",
-      summary: "驳回变更提案",
+      summary: "驳回变更申请",
       comment: input.comment ?? "",
       auth,
     });
@@ -389,7 +387,7 @@ export class ChangeProposalService {
       actionId: "governance.proposal_withdraw",
       riskTier: "L1",
       eventType: "proposal.withdrawn",
-      summary: "撤回变更提案",
+      summary: "撤回变更申请",
       comment: input.comment ?? "",
       auth,
       requireSubmitterOnly: true,

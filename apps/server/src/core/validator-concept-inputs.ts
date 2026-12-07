@@ -155,6 +155,19 @@ function validateAndSanitizeEvidence(
     if (!canActorSeeAuthor(actor, runtimeDoc.document.author_user_id)) {
       throw new CheesesError(403, "ROLE_FORBIDDEN", "无权引用他人私有文档作为来源证据。");
     }
+    if (runtimeDoc.content_markdown) {
+      const normalizeWs = (s: string) => s.replace(/\r\n/g, "\n").replace(/\s+/g, " ").trim();
+      const docNorm = normalizeWs(runtimeDoc.content_markdown);
+      const excerptNorm = normalizeWs(ev.excerpt);
+      if (excerptNorm && !docNorm.includes(excerptNorm)) {
+        throw new CheesesError(
+          422,
+          "VALIDATION_ERROR",
+          "来源摘录与目标文档内容不匹配，请引用原文真实片段。",
+          { details: [{ field: "evidence.excerpt", message: "摘录文本未在来源文档中找到" }] },
+        );
+      }
+    }
     return {
       ...ev,
       relative_path: runtimeDoc.document.relative_path,
@@ -193,9 +206,18 @@ export function validateConceptUpdateInput(
     readonly append_evidence?: Evidence;
   },
   actor?: ActorFilter,
+  existingConceptName?: string,
 ): void {
   if (input.name !== undefined) {
-    validateConceptNameNotEmpty(input.name);
+    const trimmed = input.name.trim();
+    if (!trimmed) {
+      throw new CheesesError(422, "VALIDATION_ERROR", "概念名称不能为空。", {
+        details: [{ rule: "VAL-01", field: "name", message: "概念名称不能为空" }],
+      });
+    }
+    if (existingConceptName === undefined || trimmed !== existingConceptName) {
+      validateConceptNameNotEmpty(input.name);
+    }
   }
   validateConceptTagsAndAliases(input.tags, input.aliases);
   if (input.domain_ids?.length) {

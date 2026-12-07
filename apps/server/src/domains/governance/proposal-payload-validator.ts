@@ -35,6 +35,13 @@ export function assertProposalPending(proposal: import("@cheeses/shared").Change
   if (proposal.status === "superseded") {
     throw new CheesesError(409, "PROPOSAL_SUPERSEDED", "该申请已因基线过期失效，无法重复处理。");
   }
+  if ((proposal.status as string) === "approving") {
+    throw new CheesesError(
+      409,
+      "CONFLICT_DISK_MODIFIED",
+      "该申请正在被其他审批人处理，请刷新重试。",
+    );
+  }
   if (proposal.status !== "pending") {
     throw new CheesesError(
       409,
@@ -66,6 +73,7 @@ export function getConceptBaseSnapshotFromCollab(
 export function validateProposalPatchPayload(
   store: ReadModelStore,
   actionId: string,
+  targetId: string,
   patchPayload: Record<string, unknown>,
   auth: AuthContext,
 ): void {
@@ -106,6 +114,7 @@ export function validateProposalPatchPayload(
       store,
       parsed.data as z.infer<typeof UpdateConceptProposalPayloadSchema>,
       auth,
+      store.getConceptById(targetId)?.concept.name,
     );
   }
 }

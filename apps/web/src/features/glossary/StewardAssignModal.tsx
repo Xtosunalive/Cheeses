@@ -64,7 +64,7 @@ export function StewardAssignModal({ open, domain, onClose }: StewardAssignModal
     >
       <div className="space-y-3 py-2">
         <Typography.Text type="secondary" className="block">
-          Domain Steward 负责审批该知识域下概念的正式变更申请（ChangeProposal）。
+          域维护者负责审批该知识域下概念的正式变更申请。
         </Typography.Text>
 
         {errorMsg ? <Alert type="error" showIcon title={errorMsg} /> : null}

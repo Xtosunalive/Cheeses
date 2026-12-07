@@ -150,12 +150,32 @@ export async function scanLibraryCore(
       previousDocHashes.set(id, runtimeDoc.document.content_hash);
     }
 
+    const prevConceptShas = new Map<string, string>();
+    for (const [id, rec] of store.conceptsById) {
+      prevConceptShas.set(id, rec.file_sha256);
+    }
+
     const rebuildResult = await store.rebuildFromDisk({
       cleanDanglingRelations: (danglingIds) => ctx.cleanDanglingRelations(danglingIds),
     });
 
     if (rebuildResult.load_error) {
       throw new CheesesError(422, "VALIDATION_ERROR", rebuildResult.load_error);
+    }
+
+    let externalConceptChanged =
+      rebuildResult.auto_removed_concepts.length > 0 ||
+      store.conceptsById.size !== prevConceptShas.size;
+    if (!externalConceptChanged) {
+      for (const [id, rec] of store.conceptsById) {
+        if (prevConceptShas.get(id) !== rec.file_sha256) {
+          externalConceptChanged = true;
+          break;
+        }
+      }
+    }
+    if (externalConceptChanged) {
+      ctx.recordExternalConceptSync(rebuildResult.auto_removed_concepts.length);
     }
 
     const ignorePaths = store.getOntology().ignore_paths;

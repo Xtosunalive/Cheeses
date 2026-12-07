@@ -20,6 +20,7 @@ import {
   conceptRevisionFromWriteResponse,
   persistOntologyFileUnlocked,
   rebuildIndexCommand,
+  recordExternalConceptSyncTx,
   runAuditedCommandWrite,
 } from "./command-audit.js";
 import {
@@ -61,6 +62,7 @@ export interface ExclusiveCommandContext {
     readonly upserts: readonly SourceDocumentBatchUpsert[];
     readonly removeIds: readonly string[];
   }): Promise<{ readonly removedPaths: string[] }>;
+  recordExternalConceptSync(removedCount: number): void;
 }
 
 export interface CommandKernel {
@@ -102,11 +104,9 @@ export class CommandService implements CommandKernel {
   }
 
   enqueue<T>(task: () => Promise<T>): Promise<T> {
+    const noop = () => undefined;
     const next = this.writeQueue.then(task, task);
-    this.writeQueue = next.then(
-      () => undefined,
-      () => undefined,
-    );
+    this.writeQueue = next.then(noop, noop);
     return next;
   }
 
@@ -157,6 +157,8 @@ export class CommandService implements CommandKernel {
         task({
           cleanDanglingRelations: (danglingIds) => cleanDanglingRelationsImpl(this, danglingIds),
           syncSourcesBatch: (options) => syncSourcesBatchImpl(this, options),
+          recordExternalConceptSync: (removedCount) =>
+            recordExternalConceptSyncTx(this.auditDeps(), removedCount),
         });
       return auditMeta
         ? runAuditedCommandWrite(this.auditDeps(), { ...auditMeta, auth }, exec)

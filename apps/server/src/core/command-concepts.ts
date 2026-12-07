@@ -229,7 +229,12 @@ export async function updateConceptImpl(
 
   // Prepare proposed patched markdown for conflict comparison (ours) or atomic write
   const existingConcepts = kernel.getCurrentConcepts();
-  validateConceptNameNotEmpty(input.name);
+  if (!input.name.trim()) {
+    throw new CheesesError(422, "VALIDATION_ERROR", "概念名称不能为空。");
+  }
+  if (input.name.trim() !== runtime.concept.name) {
+    validateConceptNameNotEmpty(input.name);
+  }
   validateConceptTagsAndAliases(input.tags, input.aliases);
   const nextDomainIds = input.domain_ids
     ? [...new Set(input.domain_ids)]

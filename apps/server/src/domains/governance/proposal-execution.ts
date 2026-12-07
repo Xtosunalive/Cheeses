@@ -12,7 +12,7 @@ import type {
   UpdateConceptRequest,
   WikiApplyRequest,
 } from "@cheeses/shared";
-import { CheesesError, getActorRole, getActorUserId } from "@cheeses/shared";
+import { CheesesError, getActorRole, getActorUserId, normalizeTerm } from "@cheeses/shared";
 import type { AuditChainManager } from "../../core/audit-chain.js";
 import type { CollabSqliteEngine } from "../../core/collab-sqlite-ops.js";
 import type { CommandService } from "../../core/command.js";
@@ -134,7 +134,7 @@ export function markProposalSupersededTx(
 }
 
 export function formatProposalActionLabel(actionId: string): string {
-  return PROPOSAL_ACTION_LABELS[actionId] ?? "变更提案";
+  return PROPOSAL_ACTION_LABELS[actionId] ?? "变更申请";
 }
 
 function buildUpdateConceptPayload(
@@ -197,10 +197,24 @@ export async function executeApprovedProposal(
   const payload = proposal.patch_payload;
 
   if (proposal.action_id === "concept.create") {
-    const writeResponse = await command.createConcept(
-      payload as unknown as CreateConceptRequest,
-      auth,
-    );
+    const createPayload = payload as unknown as CreateConceptRequest;
+    if (!createPayload.allow_duplicate_name) {
+      const targetNorm = normalizeTerm(createPayload.name);
+      for (const rec of store.conceptsById.values()) {
+        if (
+          rec.concept.certification === "certified" &&
+          rec.concept.lifecycle === "active" &&
+          normalizeTerm(rec.concept.name) === targetNorm
+        ) {
+          throw new CheesesError(
+            409,
+            "CONFLICT_DISK_MODIFIED",
+            `已存在同名概念「${rec.concept.name}」，请刷新后确认是否仍需新建。`,
+          );
+        }
+      }
+    }
+    const writeResponse = await command.createConcept(createPayload, auth);
     return { writeResponse, mergedFromStaleBase: false };
   }
 
@@ -216,7 +230,7 @@ export async function executeApprovedProposal(
   if (proposal.target_kind === "concept") {
     const runtime = store.getConceptById(proposal.target_id);
     if (!runtime) {
-      throw new CheesesError(409, "PROPOSAL_SUPERSEDED", "目标概念已不存在，提案已过期。");
+      throw new CheesesError(409, "PROPOSAL_SUPERSEDED", "目标概念已不存在，申请已过期。");
     }
     const mergedFromStaleBase =
       proposal.base_file_sha256.length > 0 && proposal.base_file_sha256 !== runtime.file_sha256;
@@ -268,7 +282,7 @@ export async function executeApprovedProposal(
     return { mergedFromStaleBase: false };
   }
 
-  throw new CheesesError(422, "VALIDATION_ERROR", `不支持的提案动作类型：${proposal.action_id}`);
+  throw new CheesesError(422, "VALIDATION_ERROR", `不支持的申请动作类型：${proposal.action_id}`);
 }
 
 export function commitGovernanceTx(

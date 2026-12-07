@@ -90,8 +90,8 @@ export class TalosGovernanceGate {
 
   gateConceptUpdate(id: string, input: UpdateConceptRequest, auth: AuthContext): GateResult {
     const user = this.assertUser(auth);
-    validateConceptUpdateInput(this.store, input, user);
     const runtime = this.store.getConceptById(id);
+    validateConceptUpdateInput(this.store, input, user, runtime?.concept.name);
     if (!runtime) {
       return { queued: false };
     }

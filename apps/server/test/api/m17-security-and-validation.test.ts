@@ -305,6 +305,75 @@ describe("v2.0 M17 Security & Validation Sweep", () => {
         },
       );
       expect(revokedApproveRes.status).toBe(403);
+
+      // N1: Legacy concept with "/" in name can still be edited without renaming
+      const legacyId = "22222222-2222-4222-8222-222222222222";
+      const fsMod = await import("node:fs");
+      const pathMod = await import("node:path");
+      fsMod.writeFileSync(
+        pathMod.join(vault.realDir, "concepts", "io-legacy.md"),
+        `---\nspec_version: "1.0"\nid: "${legacyId}"\ndomain_ids:\n  - "${DEFAULT_DOMAIN_ID}"\nname: "输入/输出"\naliases: []\nsummary: "Legacy IO"\ntags: []\ncertification: certified\nontology_version: 1\nproperties: {}\nevidence: []\nlifecycle: active\n---\n\n# 输入/输出\n\n## 核心要点\n\n## 说明与思考\n`,
+        "utf8",
+      );
+      const cursorBeforeScan = (
+        (await (
+          await app.request(`${API_PATHS.SYSTEM_CHANGES_SINCE}?cursor=0`, {
+            headers: { cookie: aliceCookie },
+          })
+        ).json()) as { latest_cursor: number }
+      ).latest_cursor;
+      const scanRes = await app.request(API_PATHS.LIBRARY_SCAN, {
+        method: "POST",
+        headers: { cookie: aliceCookie },
+      });
+      expect(scanRes.status).toBe(200);
+      const cursorAfterScan = (
+        (await (
+          await app.request(`${API_PATHS.SYSTEM_CHANGES_SINCE}?cursor=0`, {
+            headers: { cookie: aliceCookie },
+          })
+        ).json()) as { latest_cursor: number }
+      ).latest_cursor;
+      expect(cursorAfterScan).toBeGreaterThan(cursorBeforeScan);
+
+      const legacyDetail = (await (
+        await app.request(API_PATHS.CONCEPT_BY_ID.replace(":id", legacyId), {
+          headers: { cookie: aliceCookie },
+        })
+      ).json()) as { file_sha256: string };
+      const legacyPatchRes = await app.request(API_PATHS.CONCEPT_BY_ID.replace(":id", legacyId), {
+        method: "PATCH",
+        headers: { "content-type": "application/json", cookie: aliceCookie },
+        body: JSON.stringify({
+          name: "输入/输出",
+          summary: "Legacy IO",
+          key_points: [],
+          tags: ["io"],
+          expected_file_sha256: legacyDetail.file_sha256,
+        }),
+      });
+      expect(legacyPatchRes.status).toBe(200);
+
+      // Item 5: Forged excerpt on own document -> 422
+      const forgedExcerptRes = await app.request(API_PATHS.CONCEPTS, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie: aliceCookie },
+        body: JSON.stringify({
+          name: "ExcerptCheckConcept",
+          summary: "Summary",
+          key_points: [],
+          evidence: [
+            {
+              document_id: aliceDoc.id,
+              relative_path: "alice-secret.md",
+              locator: "L1",
+              excerpt: "fabricated text not in document",
+              content_hash: "a".repeat(64),
+            },
+          ],
+        }),
+      });
+      expect(forgedExcerptRes.status).toBe(422);
     } finally {
       vault.cleanup();
     }

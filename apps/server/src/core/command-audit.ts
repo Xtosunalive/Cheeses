@@ -293,3 +293,33 @@ export async function runAuditedCommandWrite<T>(
   }
   return result;
 }
+
+export function recordExternalConceptSyncTx(
+  deps: { readonly collab?: CollabSqliteEngine; readonly auditChain?: AuditChainManager },
+  removedCount: number,
+): void {
+  if (!deps.collab || !deps.auditChain) return;
+  const now = new Date().toISOString();
+  const { collab, auditChain } = deps;
+  const head = collab.db.transaction(() => {
+    collab.recordSystemChangeCursor({
+      family: "concept",
+      entityId: "scan_sync",
+      updatedAt: now,
+    });
+    return auditChain.appendEntryInCurrentTx({
+      actorUserId: "local-owner",
+      actorRole: "owner",
+      actionId: "library.scan_sync",
+      riskTier: "L1",
+      targetRef: "concepts/",
+      outcome: "ok",
+      detailSummary:
+        removedCount > 0
+          ? `扫描同步外部概念文件变更（含清理 ${removedCount} 个已删概念）`
+          : "扫描同步外部概念文件增改",
+      createdAt: now,
+    });
+  })();
+  auditChain.flushExternalAnchor(head.seq, head.entryHash);
+}

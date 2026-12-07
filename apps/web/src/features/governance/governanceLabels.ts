@@ -64,9 +64,9 @@ export function getProposalTargetTitle(
       typeof proposal.patch_payload?.source_id === "string" ? proposal.patch_payload.source_id : "";
     const tgtId =
       typeof proposal.patch_payload?.target_id === "string" ? proposal.patch_payload.target_id : "";
-    const srcName = (srcId && conceptNameById?.get(srcId)) || srcId;
-    const tgtName = (tgtId && conceptNameById?.get(tgtId)) || tgtId;
-    if (srcName && tgtName) {
+    const srcName = (srcId && conceptNameById?.get(srcId)) || "已删除概念";
+    const tgtName = (tgtId && conceptNameById?.get(tgtId)) || "已删除概念";
+    if (srcId || tgtId) {
       return `${srcName} → ${tgtName}`;
     }
   }

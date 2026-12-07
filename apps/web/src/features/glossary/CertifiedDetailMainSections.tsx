@@ -1,4 +1,5 @@
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
+import { toast } from "@/lib/toast";
 import type { ConceptDetailResponse } from "@cheeses/shared";
 import { Alert, Button, type FormInstance, Tabs } from "antd";
 import { useState } from "react";
@@ -239,7 +240,16 @@ export function CertifiedDetailMainSections({
           key={data.concept.id}
           activeKey={editMode ? "overview" : activeTab}
           onChange={(key) => {
-            if (!editMode) setActiveTab(key);
+            if (!editMode) {
+              setActiveTab(key);
+              return;
+            }
+            if (dirty) {
+              toast.info("请先保存或取消当前编辑，再切换页签");
+              return;
+            }
+            onCancelEdit();
+            setActiveTab(key);
           }}
           items={[
             {
