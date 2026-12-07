@@ -138,7 +138,7 @@ export function listConceptsProjection(
     const evidencePaths = resolveEvidencePaths(source, pending.evidence, filter?.actor);
 
     allEntries.push({
-      domainIds: [],
+      domainIds: [DEFAULT_DOMAIN_ID],
       evidencePaths,
       card: {
         id: pending.pending_key,
