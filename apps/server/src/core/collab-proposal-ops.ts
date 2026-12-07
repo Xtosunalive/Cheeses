@@ -182,6 +182,35 @@ export function updateChangeProposalStatus(
   return getChangeProposalById(collab, input.proposalId);
 }
 
+/**
+ * 原子抢占 pending 提案进入 approving 态（Sweep #1 防并发双批准）：
+ * 利用 SQLite 单句 WHERE status = 'pending' 保证同一提案至多只有一个审批请求能进入执行阶段。
+ */
+export function claimPendingProposalForApprove(
+  collab: CollabSqliteEngine,
+  proposalId: string,
+  reviewerUserId: string,
+): boolean {
+  const result = collab.db
+    .prepare(
+      `UPDATE change_proposals
+       SET status = 'approving', reviewer_user_id = ?
+       WHERE proposal_id = ? AND status = 'pending'`,
+    )
+    .run(reviewerUserId, proposalId);
+  return result.changes === 1;
+}
+
+export function releaseClaimedProposal(collab: CollabSqliteEngine, proposalId: string): void {
+  collab.db
+    .prepare(
+      `UPDATE change_proposals
+       SET status = 'pending', reviewer_user_id = NULL
+       WHERE proposal_id = ? AND status = 'approving'`,
+    )
+    .run(proposalId);
+}
+
 export function getLatestSystemChangeCursor(collab: CollabSqliteEngine): number {
   const row = collab.db
     .prepare("SELECT COALESCE(MAX(id), 0) AS latest FROM system_change_cursors")

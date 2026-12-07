@@ -37,6 +37,17 @@ function toRows(properties: Record<string, string | number | boolean>): PropRow[
   }));
 }
 
+function toNormalizedRecord(
+  properties: Record<string, string | number | boolean>,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(properties)) {
+    const trimmed = k.trim();
+    if (trimmed) out[trimmed] = String(v);
+  }
+  return out;
+}
+
 function toRecord(rows: readonly PropRow[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const row of rows) {
@@ -44,6 +55,22 @@ function toRecord(rows: readonly PropRow[]): Record<string, string> {
     if (k) out[k] = row.value.trim();
   }
   return out;
+}
+
+function validatePropRows(rows: readonly PropRow[]): string | null {
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const key = row.key.trim();
+    if (!key) {
+      return "存在空的属性名，请填写属性名或删除空行。";
+    }
+    const lower = key.toLowerCase();
+    if (seen.has(lower)) {
+      return `存在重复的属性名「${key}」，请合并或修改后再保存。`;
+    }
+    seen.add(lower);
+  }
+  return null;
 }
 
 /**
@@ -61,8 +88,13 @@ export function ConceptPropertiesTab({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const lastConceptIdRef = useRef(data.concept.id);
   const lastReloadNonceRef = useRef(reloadNonce);
+  const baseFileShaRef = useRef(data.file_sha256);
+  const basePropsRef = useRef<Record<string, string>>(toNormalizedRecord(data.concept.properties));
 
-  const isDirty = JSON.stringify(toRecord(rows)) !== JSON.stringify(data.concept.properties);
+  const normalizedCurrent = toNormalizedRecord(data.concept.properties);
+  const isDirty =
+    rows.some((r) => !r.key.trim()) ||
+    JSON.stringify(toRecord(rows)) !== JSON.stringify(normalizedCurrent);
 
   useDirtySessionRegistration(
     `concept-properties-${data.concept.id}`,
@@ -76,15 +108,19 @@ export function ConceptPropertiesTab({
     if (conceptChanged || forceReload) {
       lastConceptIdRef.current = data.concept.id;
       lastReloadNonceRef.current = reloadNonce;
+      baseFileShaRef.current = data.file_sha256;
+      basePropsRef.current = toNormalizedRecord(data.concept.properties);
       setRows(toRows(data.concept.properties));
       setErrorMsg(null);
       return;
     }
     if (!isDirty) {
+      baseFileShaRef.current = data.file_sha256;
+      basePropsRef.current = toNormalizedRecord(data.concept.properties);
       setRows(toRows(data.concept.properties));
       setErrorMsg(null);
     }
-  }, [data.concept.id, data.concept.properties, isDirty, reloadNonce]);
+  }, [data.concept.id, data.concept.properties, data.file_sha256, isDirty, reloadNonce]);
 
   const saveMutation = useMutation({
     mutationFn: (nextProps: Record<string, string>) =>
@@ -93,13 +129,16 @@ export function ConceptPropertiesTab({
         summary: data.concept.summary,
         key_points: data.concept.key_points,
         properties: nextProps,
-        expected_file_sha256: data.file_sha256,
+        expected_file_sha256: baseFileShaRef.current,
       }),
-    onSuccess: async (res) => {
+    onSuccess: async (res, nextProps) => {
       setErrorMsg(null);
       if (isProposalQueuedResponse(res)) {
         toast.info("已提交属性变更申请，等待域维护者审批");
+        setRows(toRows(data.concept.properties));
       } else {
+        baseFileShaRef.current = res.file_sha256;
+        basePropsRef.current = nextProps;
         toast.success("已保存自定义属性");
       }
       await queryClient.invalidateQueries();
@@ -111,14 +150,14 @@ export function ConceptPropertiesTab({
             ? {
                 conceptId: data.concept.id,
                 conflictFields: extractConflictFields(err),
-                baseFileSha256: data.file_sha256,
-                baseSnapshot: { properties: data.concept.properties },
+                baseFileSha256: baseFileShaRef.current,
+                baseSnapshot: { properties: basePropsRef.current },
                 patchPayload: {
                   name: data.concept.name,
                   summary: data.concept.summary,
                   key_points: data.concept.key_points,
                   properties: nextProps,
-                  expected_file_sha256: data.file_sha256,
+                  expected_file_sha256: baseFileShaRef.current,
                 },
               }
             : undefined,
@@ -154,7 +193,15 @@ export function ConceptPropertiesTab({
               aria-label="保存属性"
               disabled={!isDirty || disabled}
               loading={saveMutation.isPending}
-              onClick={() => saveMutation.mutate(toRecord(rows))}
+              onClick={() => {
+                const validationErr = validatePropRows(rows);
+                if (validationErr) {
+                  setErrorMsg(validationErr);
+                  return;
+                }
+                setErrorMsg(null);
+                saveMutation.mutate(toRecord(rows));
+              }}
               data-testid="btn-save-properties"
             />
           </Tooltip>

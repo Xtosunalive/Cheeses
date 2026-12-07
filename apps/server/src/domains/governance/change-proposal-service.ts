@@ -13,8 +13,10 @@ import { isStewardForDomains, resolveStewardAssignees } from "../../core/action-
 import type { AuditChainManager } from "../../core/audit-chain.js";
 import {
   type CollabSqliteEngine,
+  claimPendingProposalForApprove,
   getChangeProposalById,
   insertChangeProposal,
+  releaseClaimedProposal,
   updateChangeProposalStatus,
 } from "../../core/collab-sqlite-ops.js";
 import type { CommandService } from "../../core/command.js";
@@ -24,8 +26,14 @@ import {
   commitGovernanceTx,
   executeApprovedProposal,
   formatProposalActionLabel,
+  markProposalSupersededTx,
   resolveTargetDomainIds,
 } from "./proposal-execution.js";
+import {
+  assertProposalPending,
+  getConceptBaseSnapshotFromCollab,
+  validateProposalPatchPayload,
+} from "./proposal-payload-validator.js";
 
 /**
  * 变更提案全生命周期服务（ADR-088 / ADR-091 / 契约 07 §4.2–§4.3）：
@@ -66,8 +74,16 @@ export class ChangeProposalService {
     commitGovernanceTx(this.collab, this.auditChain, params);
   }
 
+  getConceptBaseSnapshot(
+    conceptId: string,
+    fileSha256: string,
+  ): import("@cheeses/shared").Concept | null {
+    return getConceptBaseSnapshotFromCollab(this.collab, conceptId, fileSha256);
+  }
+
   createProposal(input: CreateChangeProposalRequest, auth: AuthContext): ChangeProposal {
     const user = this.assertUserAuth(auth);
+    validateProposalPatchPayload(this.store, input.action_id, input.patch_payload, user);
     const domains = this.store.getOntology().domains;
     const targetDomainIds = resolveTargetDomainIds(
       this.store,
@@ -162,26 +178,12 @@ export class ChangeProposalService {
       proposal.base_snapshot,
     );
     const isCurrentSteward = isStewardForDomains(user, currentDomainIds, domains);
-    const isAssignedSteward = proposal.assignee_steward_ids.includes(user.user_id);
 
-    if (!isCurrentSteward && !isAssignedSteward) {
+    if (!isCurrentSteward) {
       throw new CheesesError(
         403,
         "ROLE_FORBIDDEN",
-        "仅目标知识域 Steward 或系统所有者可审批该提案。",
-      );
-    }
-  }
-
-  private assertProposalPending(proposal: ChangeProposal): void {
-    if (proposal.status === "superseded") {
-      throw new CheesesError(409, "PROPOSAL_SUPERSEDED", "该提案已因基线过期失效，无法重复处理。");
-    }
-    if (proposal.status !== "pending") {
-      throw new CheesesError(
-        409,
-        "CONFLICT_DISK_MODIFIED",
-        `提案当前状态为 ${proposal.status}，无法重复操作。`,
+        "仅目标知识域 Steward 或系统所有者可审批该变更申请。",
       );
     }
   }
@@ -191,30 +193,14 @@ export class ChangeProposalService {
     proposal: ChangeProposal,
     reason: string,
   ): void {
-    this.txCommit({
+    markProposalSupersededTx(
+      this.collab,
+      this.auditChain,
       auth,
-      actionId: "governance.proposal_approve",
-      riskTier: "L3",
-      proposalId: proposal.proposal_id,
-      outcome: "superseded",
-      detailSummary: `提案基线过期自动标为 superseded：${proposal.proposal_id}`,
-      activity: {
-        targetKind: proposal.target_kind,
-        targetId: proposal.target_id,
-        eventType: "proposal.superseded",
-        summary: "基线变更冲突，提案自动标记为已过期",
-        payload: { proposal_id: proposal.proposal_id, reason },
-      },
-      beforeCommit: (now) => {
-        updateChangeProposalStatus(this.collab, {
-          proposalId: proposal.proposal_id,
-          status: "superseded",
-          reviewerUserId: getActorUserId(auth),
-          reviewComment: reason,
-          resolvedAt: now,
-        });
-      },
-    });
+      proposal,
+      reason,
+      updateChangeProposalStatus,
+    );
   }
 
   async approveProposal(
@@ -227,8 +213,20 @@ export class ChangeProposalService {
     if (!proposal) {
       throw new CheesesError(404, "NOT_FOUND", "未找到对应的变更提案。");
     }
-    this.assertProposalPending(proposal);
+    assertProposalPending(proposal);
     this.assertCanReviewProposal(user, proposal);
+
+    if (!claimPendingProposalForApprove(this.collab, proposalId, user.user_id)) {
+      const latest = getChangeProposalById(this.collab, proposalId);
+      if (latest) {
+        assertProposalPending(latest);
+      }
+      throw new CheesesError(
+        409,
+        "CONFLICT_DISK_MODIFIED",
+        "该申请正在被其他审批人处理，请刷新重试。",
+      );
+    }
 
     let executionOutcome: Awaited<ReturnType<typeof executeApprovedProposal>>;
     try {
@@ -239,7 +237,7 @@ export class ChangeProposalService {
         throw new CheesesError(
           409,
           "PROPOSAL_SUPERSEDED",
-          "目标对象自提案创建后已发生不兼容变更，提案已自动标记为过期（superseded），请基于最新版本重新发起。",
+          "目标对象自申请创建后已发生不兼容变更，申请已自动标记为过期，请基于最新版本重新发起。",
           {
             details: [
               { field: "base_file_sha256", rule: "PROPOSAL_SUPERSEDED", message: err.message },
@@ -248,6 +246,7 @@ export class ChangeProposalService {
           },
         );
       }
+      releaseClaimedProposal(this.collab, proposalId);
       throw err;
     }
 
@@ -323,7 +322,7 @@ export class ChangeProposalService {
     if (!proposal) {
       throw new CheesesError(404, "NOT_FOUND", "未找到对应的变更提案。");
     }
-    this.assertProposalPending(proposal);
+    assertProposalPending(proposal);
 
     if (params.requireSubmitterOnly) {
       if (proposal.submitter_user_id !== user.user_id && user.system_role !== "owner") {

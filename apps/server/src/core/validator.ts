@@ -48,17 +48,7 @@ export function validateSpecVersion(version: unknown, file?: string): void {
   }
 }
 
-/**
- * VAL-01 (hard gate): Concept name must be non-empty.
- */
-export function validateConceptNameNotEmpty(candidateName: string): void {
-  const normalizedCandidate = normalizeTerm(candidateName);
-  if (!normalizedCandidate) {
-    throw new CheesesError(422, "VALIDATION_ERROR", "概念名称不能为空。", {
-      details: [{ rule: "VAL-01", field: "name", message: "概念名称不能为空" }],
-    });
-  }
-}
+export { validateConceptNameNotEmpty } from "./validator-concept-inputs.js";
 
 /**
  * VAL-01 (M6 soft warning, ADR-038): Duplicate concept names and same-domain alias

@@ -423,7 +423,8 @@ describe("SPEC v2.0 M16 Glossary IA, 7 Tabs, Steward & Author Isolation (ADR-090
     await user.click(engBtn!);
 
     const header = await screen.findByTestId("glossary-domain-header");
-    expect(header.textContent).toContain("工程笔记");
+    expect(header.textContent).not.toContain("工程笔记");
+    expect(header.textContent).toContain("软件工程与架构规范");
     expect(header.textContent).toContain("李后端");
     expect(screen.getByTestId("btn-assign-stewards")).not.toBeNull();
 

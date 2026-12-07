@@ -143,7 +143,7 @@ export function CertifiedConceptDetail({
     onSuccess: async (res) => {
       setFormError(null);
       if (isProposalQueuedResponse(res)) {
-        toast.info("已提交变更提案，等待域维护者审阅");
+        toast.info("已提交变更申请，等待域维护者审批");
       } else {
         toast.success("已保存");
       }
@@ -181,7 +181,7 @@ export function CertifiedConceptDetail({
     mutationFn: apiClient.deleteRelation,
     onSuccess: async (res) => {
       if (isProposalQueuedResponse(res)) {
-        toast.info("已提交删除关系提案，等待域维护者审阅");
+        toast.info("已提交删除关系申请，等待域维护者审批");
       } else {
         // AC-R7-07：破坏性操作就近反馈（契约 07 §三.3）
         toast.success("已删除该关联关系");

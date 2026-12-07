@@ -60,7 +60,7 @@ export function QuickCreateConceptForm({
     onSuccess: async (res) => {
       await queryClient.invalidateQueries();
       if (isProposalQueuedResponse(res)) {
-        toast.info("已提交新建概念提案，等待域维护者审阅");
+        toast.info("已提交新建概念申请，等待域维护者审批");
         onCancel();
         return;
       }

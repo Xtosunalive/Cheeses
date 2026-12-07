@@ -18,6 +18,10 @@ import {
   isStewardForDomains,
 } from "../../core/action-factory.js";
 import type { ReadModelStore } from "../../core/read-model.js";
+import {
+  validateConceptCreateInput,
+  validateConceptUpdateInput,
+} from "../../core/validator-concept-inputs.js";
 import type { ChangeProposalService } from "./change-proposal-service.js";
 
 export type GateResult = { readonly queued: false } | ProposalQueuedResponse;
@@ -61,8 +65,10 @@ export class TalosGovernanceGate {
   }
 
   gateConceptCreate(input: CreateConceptRequest, auth: AuthContext): GateResult {
+    const user = this.assertUser(auth);
+    validateConceptCreateInput(this.store, input, user);
     const decision = evaluateRiskAction({
-      auth,
+      auth: user,
       actionId: "concept.create",
       targetDomainIds: input.domain_ids,
       domains: this.store.getOntology().domains,
@@ -84,11 +90,16 @@ export class TalosGovernanceGate {
 
   gateConceptUpdate(id: string, input: UpdateConceptRequest, auth: AuthContext): GateResult {
     const user = this.assertUser(auth);
+    validateConceptUpdateInput(this.store, input, user);
     const runtime = this.store.getConceptById(id);
     if (!runtime) {
       return { queued: false };
     }
-    const riskTier = classifyConceptUpdateRisk(runtime.concept, input);
+    const baseConcept =
+      input.expected_file_sha256 !== runtime.file_sha256
+        ? (this.proposals.getConceptBaseSnapshot(id, input.expected_file_sha256) ?? runtime.concept)
+        : runtime.concept;
+    const riskTier = classifyConceptUpdateRisk(baseConcept, input);
     if (riskTier === "L1") {
       return { queued: false };
     }

@@ -90,6 +90,49 @@ const PROPOSAL_ACTION_LABELS: Record<string, string> = {
   "relation.reject_pending": "驳回候选关系",
 };
 
+export function markProposalSupersededTx(
+  collab: CollabSqliteEngine,
+  auditChain: AuditChainManager,
+  auth: AuthContext,
+  proposal: ChangeProposal,
+  reason: string,
+  updateStatus: (
+    collab: CollabSqliteEngine,
+    input: {
+      readonly proposalId: string;
+      readonly status: "superseded";
+      readonly reviewerUserId?: string | null;
+      readonly reviewComment?: string;
+      readonly resolvedAt?: string | null;
+    },
+  ) => ChangeProposal | null,
+): void {
+  commitGovernanceTx(collab, auditChain, {
+    auth,
+    actionId: "governance.proposal_approve",
+    riskTier: "L3",
+    proposalId: proposal.proposal_id,
+    outcome: "superseded",
+    detailSummary: `变更申请基线过期自动标为已过期：${proposal.proposal_id}`,
+    activity: {
+      targetKind: proposal.target_kind,
+      targetId: proposal.target_id,
+      eventType: "proposal.superseded",
+      summary: "基线变更冲突，变更申请自动标记为已过期",
+      payload: { proposal_id: proposal.proposal_id, reason },
+    },
+    beforeCommit: (now) => {
+      updateStatus(collab, {
+        proposalId: proposal.proposal_id,
+        status: "superseded",
+        reviewerUserId: getActorUserId(auth),
+        reviewComment: reason,
+        resolvedAt: now,
+      });
+    },
+  });
+}
+
 export function formatProposalActionLabel(actionId: string): string {
   return PROPOSAL_ACTION_LABELS[actionId] ?? "变更提案";
 }
@@ -119,6 +162,7 @@ function buildUpdateConceptPayload(
     key_points: strArr("key_points", current.key_points),
     aliases: strArr("aliases", current.aliases),
     tags: strArr("tags", current.tags),
+    domain_ids: strArr("domain_ids", current.domain_ids),
     properties:
       typeof patch.properties === "object" &&
       patch.properties !== null &&

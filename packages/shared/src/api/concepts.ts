@@ -173,6 +173,7 @@ export const UpdateConceptRequestSchema = z.strictObject({
   summary: SummaryInputSchema,
   key_points: KeyPointsInputSchema,
   tags: z.array(z.string().trim().min(1)).optional(),
+  domain_ids: z.array(z.string().min(1)).min(1).optional(),
   properties: PropertiesSchema.optional(),
   append_evidence: EvidenceSchema.optional(),
   remove_evidence: z.array(EvidenceRefSchema).min(1).optional(),

@@ -1,5 +1,6 @@
 import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { apiClient } from "@/lib/api-client";
+import { formatLocalDateTime } from "@/lib/format-time";
 import { queryKeys } from "@/lib/query-keys";
 import type { ConceptDriftStatus } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
@@ -67,7 +68,9 @@ export function ConceptObservabilityTab({ conceptId }: ConceptObservabilityTabPr
         <Descriptions.Item label="引用文档数">
           <span data-testid="obs-evidence-doc-count">{obs.evidence_doc_count}</span>
         </Descriptions.Item>
-        <Descriptions.Item label="最近更新时间">{obs.updated_at ?? "未知"}</Descriptions.Item>
+        <Descriptions.Item label="最近更新时间">
+          {obs.updated_at ? formatLocalDateTime(obs.updated_at, { withSeconds: true }) : "未知"}
+        </Descriptions.Item>
         <Descriptions.Item label="创建者">
           {obs.created_by_display ?? obs.created_by_user_id ?? "系统 / 未知"}
         </Descriptions.Item>

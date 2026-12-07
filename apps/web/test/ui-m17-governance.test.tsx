@@ -346,7 +346,7 @@ describe("v2.0 M17 协同治理与增量轮询前端单测", () => {
 
     expect(await screen.findByTestId("concept-activity-tab")).not.toBeNull();
     expect(screen.getByText("3-Way 自动合并")).not.toBeNull();
-    expect(screen.getByText("批准变更提案")).not.toBeNull();
+    expect(screen.getByText("批准变更申请")).not.toBeNull();
     expect(screen.getByText("标签")).not.toBeNull();
     expect(screen.getByText("简介")).not.toBeNull();
   });

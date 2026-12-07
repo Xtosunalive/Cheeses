@@ -18,20 +18,22 @@ export interface ProposalReviewDrawerProps {
   proposal: ChangeProposal | null;
   mode: "mine" | "steward";
   conceptNameById?: ReadonlyMap<string, string>;
+  domainNameById?: ReadonlyMap<string, string>;
   onClose: () => void;
   onOpenConcept?: (conceptId: string) => void;
 }
 
 /**
- * v2.0 M17 变更提案审阅抽屉（ADR-088 / ADR-091）：
- * - 展示目标概念、修改摘要、提交人、基线状态（含 pending / superseded 提示）；
+ * v2.0 M17 变更申请审批抽屉（ADR-088 / ADR-091）：
+ * - 展示目标概念、修改摘要、申请人、基线状态（含待审批 / 已过期提示）；
  * - Steward 模式支持填写审批意见并执行批准 / 驳回；
- * - 本人提案模式支持撤回待审阅提案。
+ * - 本人申请模式支持撤回待审批申请。
  */
 export function ProposalReviewDrawer({
   proposal,
   mode,
   conceptNameById,
+  domainNameById,
   onClose,
   onOpenConcept,
 }: ProposalReviewDrawerProps) {
@@ -230,7 +232,7 @@ export function ProposalReviewDrawer({
                     <div key={field} className="space-y-0.5">
                       <Typography.Text strong>{formatFieldLabel(field)}</Typography.Text>
                       <Typography.Paragraph className="m-0!" type="secondary">
-                        {formatPatchValuePreview(val, field, conceptNameById)}
+                        {formatPatchValuePreview(val, field, conceptNameById, domainNameById)}
                       </Typography.Paragraph>
                     </div>
                   ))

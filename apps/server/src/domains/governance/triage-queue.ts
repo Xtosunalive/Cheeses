@@ -6,13 +6,14 @@ import {
   type ListProposalsResponse,
   type PendingConcept,
 } from "@cheeses/shared";
-import { canAccessPendingCandidate } from "../../core/action-factory.js";
+import { canAccessPendingCandidate, isStewardForDomains } from "../../core/action-factory.js";
 import {
   type CollabSqliteEngine,
   getChangeProposalById,
   listChangeProposals,
 } from "../../core/collab-sqlite-ops.js";
 import type { ReadModelStore } from "../../core/read-model.js";
+import { resolveTargetDomainIds } from "./proposal-execution.js";
 
 /**
  * 协同待办与变更提案队列服务（ADR-088 / ADR-094 / 契约 07 §4.2–§4.3）：
@@ -40,16 +41,37 @@ export class TriageQueueService {
     return auth;
   }
 
+  private canUserReviewProposal(
+    user: Extract<AuthContext, { kind: "user" }>,
+    proposal: ChangeProposal,
+  ): boolean {
+    if (user.system_role === "owner") return true;
+    const domains = this.store.getOntology().domains;
+    const targetDomainIds = resolveTargetDomainIds(
+      this.store,
+      proposal.target_kind,
+      proposal.target_id,
+      proposal.patch_payload,
+      proposal.base_snapshot,
+    );
+    return isStewardForDomains(user, targetDomainIds, domains);
+  }
+
   listProposals(auth: AuthContext, query: ListProposalsQuery): ListProposalsResponse {
     const user = this.assertUserAuth(auth);
-    const isOwner = user.system_role === "owner";
 
-    const items = listChangeProposals(this.collab, {
-      scope: query.scope,
-      userId: user.user_id,
-      isOwner,
-      status: query.status,
-    });
+    const filterVisible = (list: ChangeProposal[], scope: "mine" | "steward_queue") =>
+      scope === "mine" ? list : list.filter((p) => this.canUserReviewProposal(user, p));
+
+    const items = filterVisible(
+      listChangeProposals(this.collab, {
+        scope: query.scope,
+        userId: user.user_id,
+        isOwner: true,
+        status: query.status,
+      }),
+      query.scope,
+    );
 
     const pendingMineCount = listChangeProposals(this.collab, {
       scope: "mine",
@@ -57,12 +79,15 @@ export class TriageQueueService {
       status: "pending",
     }).length;
 
-    const pendingStewardCount = listChangeProposals(this.collab, {
-      scope: "steward_queue",
-      userId: user.user_id,
-      isOwner,
-      status: "pending",
-    }).length;
+    const pendingStewardCount = filterVisible(
+      listChangeProposals(this.collab, {
+        scope: "steward_queue",
+        userId: user.user_id,
+        isOwner: true,
+        status: "pending",
+      }),
+      "steward_queue",
+    ).length;
 
     return {
       items,
@@ -75,14 +100,14 @@ export class TriageQueueService {
     const user = this.assertUserAuth(auth);
     const proposal = getChangeProposalById(this.collab, proposalId);
     if (!proposal) {
-      throw new CheesesError(404, "NOT_FOUND", "未找到对应的变更提案。");
+      throw new CheesesError(404, "NOT_FOUND", "未找到对应的变更申请。");
     }
     const canView =
       user.system_role === "owner" ||
       proposal.submitter_user_id === user.user_id ||
-      proposal.assignee_steward_ids.includes(user.user_id);
+      this.canUserReviewProposal(user, proposal);
     if (!canView) {
-      throw new CheesesError(403, "ROLE_FORBIDDEN", "无权查看该变更提案详情。");
+      throw new CheesesError(403, "ROLE_FORBIDDEN", "无权查看该变更申请详情。");
     }
     return proposal;
   }

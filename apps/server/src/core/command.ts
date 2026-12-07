@@ -67,6 +67,7 @@ export interface CommandKernel {
   readonly libraryRealDir: string;
   readonly store: ReadModelStore;
   readonly collab?: CollabSqliteEngine;
+  readonly auditChain?: AuditChainManager;
   enqueue<T>(task: () => Promise<T>): Promise<T>;
   atomicWriteRel(relPath: string, content: string): Promise<string>;
   getCurrentConcepts(): Map<string, Shared.Concept>;

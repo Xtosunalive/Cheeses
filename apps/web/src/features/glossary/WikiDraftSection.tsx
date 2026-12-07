@@ -156,7 +156,7 @@ export function WikiDraftSection({
     },
     onSuccess: async (res) => {
       if (isProposalQueuedResponse(res)) {
-        toast.info("已提交应用综述提案，等待域维护者审阅");
+        toast.info("已提交应用综述申请，等待域维护者审批");
         await queryClient.invalidateQueries();
         return;
       }

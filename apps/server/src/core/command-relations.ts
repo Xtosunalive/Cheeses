@@ -148,6 +148,30 @@ export async function cleanDanglingRelationsImpl(
     kernel.store.removeRuntimeRelation(rel.id);
   }
 
+  if (kernel.collab && kernel.auditChain) {
+    const now = new Date().toISOString();
+    const collab = kernel.collab;
+    const auditChain = kernel.auditChain;
+    const head = collab.db.transaction(() => {
+      collab.recordSystemChangeCursor({
+        family: "relation",
+        entityId: "relations.yaml",
+        updatedAt: now,
+      });
+      return auditChain.appendEntryInCurrentTx({
+        actorUserId: "local-owner",
+        actorRole: "owner",
+        actionId: "relation.auto_clean",
+        riskTier: "L1",
+        targetRef: "ontology/relations.yaml",
+        outcome: "ok",
+        detailSummary: `扫描自动清理 ${removed.length} 条悬空关系`,
+        createdAt: now,
+      });
+    })();
+    auditChain.flushExternalAnchor(head.seq, head.entryHash);
+  }
+
   return removed.map((r) => ({
     id: r.id,
     source_id: r.source_id,

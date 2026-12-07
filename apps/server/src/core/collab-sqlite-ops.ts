@@ -256,10 +256,12 @@ export function listConceptActivityEvents(
 
 export {
   type InsertChangeProposalInput,
+  claimPendingProposalForApprove,
   getChangeProposalById,
   getLatestSystemChangeCursor,
   insertChangeProposal,
   listChangeProposals,
   listSystemChangesSince,
+  releaseClaimedProposal,
   updateChangeProposalStatus,
 } from "./collab-proposal-ops.js";

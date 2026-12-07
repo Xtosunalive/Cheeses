@@ -26,11 +26,11 @@ const EVENT_TYPE_META: Record<
   "concept.auto_merged": { label: "3-Way 自动合并", color: "cyan" },
   auto_merged: { label: "3-Way 自动合并", color: "cyan" },
   "merge.auto": { label: "3-Way 自动合并", color: "cyan" },
-  "proposal.created": { label: "发起变更提案", color: "processing" },
-  "proposal.approved": { label: "批准变更提案", color: "success" },
-  "proposal.rejected": { label: "驳回变更提案", color: "error" },
-  "proposal.superseded": { label: "提案已过期", color: "warning" },
-  "proposal.withdrawn": { label: "撤回变更提案", color: "default" },
+  "proposal.created": { label: "发起变更申请", color: "processing" },
+  "proposal.approved": { label: "批准变更申请", color: "success" },
+  "proposal.rejected": { label: "驳回变更申请", color: "error" },
+  "proposal.superseded": { label: "申请已过期", color: "warning" },
+  "proposal.withdrawn": { label: "撤回变更申请", color: "default" },
 };
 
 const ACTIVITY_FIELD_LABELS: Record<string, string> = {

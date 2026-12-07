@@ -51,7 +51,30 @@ export function CreateConceptDialog({ open, onClose, onCreated }: CreateConceptD
     setFormError(null);
   };
 
+  const isDirty =
+    name.trim().length > 0 ||
+    summary.trim().length > 0 ||
+    keyPoints.some((k) => k.trim().length > 0) ||
+    aliases.length > 0 ||
+    tags.length > 0 ||
+    domainIds.length > 0 ||
+    propertyRows.some((r) => r.key.trim().length > 0 || r.value.trim().length > 0);
+
   const handleClose = () => {
+    if (isDirty && !createMutation.isPending) {
+      Modal.confirm({
+        title: "放弃未保存的概念草稿？",
+        content: "关闭后当前已填写的内容将丢失。",
+        okText: "放弃并关闭",
+        cancelText: "继续编辑",
+        okButtonProps: { danger: true },
+        onOk: () => {
+          resetForm();
+          onClose();
+        },
+      });
+      return;
+    }
     resetForm();
     onClose();
   };

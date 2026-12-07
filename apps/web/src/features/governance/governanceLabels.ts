@@ -82,6 +82,7 @@ export function formatPatchValuePreview(
   value: unknown,
   field?: string,
   conceptNameById?: ReadonlyMap<string, string>,
+  domainNameById?: ReadonlyMap<string, string>,
 ): string {
   if (value === null || value === undefined) return "（空）";
   if (typeof value === "string") {
@@ -97,7 +98,12 @@ export function formatPatchValuePreview(
     if (value.length === 0) return "（空列表）";
     return value
       .map((item) => {
-        if (typeof item === "string") return item;
+        if (typeof item === "string") {
+          if (field === "domain_ids" && domainNameById) {
+            return domainNameById.get(item) ?? item;
+          }
+          return item;
+        }
         if (item && typeof item === "object" && "excerpt" in item) {
           return String((item as { excerpt?: unknown }).excerpt ?? "");
         }

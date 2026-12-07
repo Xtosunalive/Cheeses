@@ -51,7 +51,7 @@ export function PendingRelationsSection({
       ),
     onSuccess: async (res) => {
       if (isProposalQueuedResponse(res)) {
-        toast.info("已提交确认候选关系提案，等待域维护者审阅");
+        toast.info("已提交确认候选关系申请，等待域维护者审批");
       } else {
         const cascadedCount = res.confirmed_concepts?.length ?? 0;
         toast.success(
@@ -69,7 +69,7 @@ export function PendingRelationsSection({
     mutationFn: (pendingRelId: string) => apiClient.rejectPendingRelation(pendingRelId),
     onSuccess: async (res) => {
       if (isProposalQueuedResponse(res)) {
-        toast.info("已提交忽略候选关系提案，等待域维护者审阅");
+        toast.info("已提交忽略候选关系申请，等待域维护者审批");
       } else {
         toast.success("已忽略该候选关系");
       }

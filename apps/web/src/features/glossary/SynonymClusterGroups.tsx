@@ -130,7 +130,7 @@ export function SynonymClusterGroups({
     },
     onSuccess: async ({ action, data }) => {
       if (isProposalQueuedResponse(data)) {
-        toast.info("已提交同义归并提案，等待域维护者审阅");
+        toast.info("已提交同义归并申请，等待域维护者审批");
         await queryClient.invalidateQueries();
         return;
       }

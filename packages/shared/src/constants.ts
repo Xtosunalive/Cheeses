@@ -8,6 +8,11 @@ export const MAX_SOURCE_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
 export const MAX_SUMMARY_LENGTH = 140;
 export const MIN_KEY_POINTS = 0;
 export const MAX_KEY_POINTS = 5;
+export const MAX_CONCEPT_NAME_LENGTH = 80;
+export const MAX_CONCEPT_TAGS = 30;
+export const MAX_CONCEPT_ALIASES = 30;
+export const MAX_CONCEPT_TAG_LENGTH = 50;
+export const MAX_CONCEPT_ALIAS_LENGTH = 80;
 
 export const RELATION_TYPES = [
   "BROADER",

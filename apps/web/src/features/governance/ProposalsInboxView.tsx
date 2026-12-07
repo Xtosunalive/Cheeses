@@ -2,9 +2,9 @@ import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
-import type { ChangeProposal } from "@cheeses/shared";
+import type { ChangeProposal, ProposalStatus } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Badge, Spin, Tabs, Typography, theme } from "antd";
+import { Badge, Segmented, Spin, Tabs, Typography, theme } from "antd";
 import { useEffect, useMemo, useState } from "react";
 import { MyPendingTriageList } from "./MyPendingTriageList";
 import { ProposalReviewDrawer } from "./ProposalReviewDrawer";
@@ -27,6 +27,7 @@ export function ProposalsInboxView({
 }: ProposalsInboxViewProps) {
   const { token } = theme.useToken();
   const [activeTab, setActiveTab] = useState<"mine" | "steward">(initialTab);
+  const [statusFilter, setStatusFilter] = useState<"all" | ProposalStatus>("all");
   const [selectedProposal, setSelectedProposal] = useState<{
     proposal: ChangeProposal;
     mode: "mine" | "steward";
@@ -52,6 +53,12 @@ export function ProposalsInboxView({
     staleTime: 30_000,
   });
 
+  const domainsQuery = useQuery({
+    queryKey: queryKeys.domains,
+    queryFn: apiClient.listDomains,
+    staleTime: 30_000,
+  });
+
   const conceptNameById = useMemo(() => {
     const map = new Map<string, string>();
     for (const item of conceptsQuery.data?.items ?? []) {
@@ -61,6 +68,17 @@ export function ProposalsInboxView({
     }
     return map;
   }, [conceptsQuery.data]);
+
+  const domainNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const domain of domainsQuery.data?.domains ?? []) {
+      map.set(domain.id, domain.name);
+    }
+    return map;
+  }, [domainsQuery.data]);
+
+  const filterByStatus = (list: ChangeProposal[]) =>
+    statusFilter === "all" ? list : list.filter((p) => p.status === statusFilter);
 
   const pendingMineCount = mineQuery.data?.pending_mine_count ?? 0;
   const pendingStewardCount =
@@ -81,9 +99,25 @@ export function ProposalsInboxView({
       <SemanticPageTitle title="待办" />
 
       <div className="mx-auto max-w-4xl space-y-4">
-        <Typography.Title level={4} className="m-0!">
-          待办
-        </Typography.Title>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Typography.Title level={4} className="m-0!">
+            待办
+          </Typography.Title>
+          <Segmented
+            size="small"
+            value={statusFilter}
+            onChange={(val) => setStatusFilter(val as "all" | ProposalStatus)}
+            options={[
+              { label: "全部", value: "all" },
+              { label: "待审批", value: "pending" },
+              { label: "已批准", value: "approved" },
+              { label: "已驳回", value: "rejected" },
+              { label: "已过期", value: "superseded" },
+              { label: "已撤回", value: "withdrawn" },
+            ]}
+            data-testid="proposals-status-filter"
+          />
+        </div>
 
         <Tabs
           activeKey={activeTab}
@@ -109,7 +143,7 @@ export function ProposalsInboxView({
                 />
               ) : (
                 <MyPendingTriageList
-                  items={mineQuery.data?.items ?? []}
+                  items={filterByStatus(mineQuery.data?.items ?? [])}
                   conceptNameById={conceptNameById}
                   onSelectProposal={(proposal) => setSelectedProposal({ proposal, mode: "mine" })}
                 />
@@ -137,7 +171,7 @@ export function ProposalsInboxView({
                 />
               ) : (
                 <StewardReviewQueue
-                  items={stewardQuery.data?.items ?? []}
+                  items={filterByStatus(stewardQuery.data?.items ?? [])}
                   conceptNameById={conceptNameById}
                   onReviewProposal={(proposal) =>
                     setSelectedProposal({ proposal, mode: "steward" })
@@ -153,6 +187,7 @@ export function ProposalsInboxView({
         proposal={selectedProposal?.proposal ?? null}
         mode={selectedProposal?.mode ?? "mine"}
         conceptNameById={conceptNameById}
+        domainNameById={domainNameById}
         onClose={() => setSelectedProposal(null)}
         onOpenConcept={onOpenConcept}
       />

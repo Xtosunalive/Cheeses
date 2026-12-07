@@ -29,6 +29,10 @@ import { createDefaultDecisionsFile, loadDecisionsFile, sha256Hex } from "./load
 import { serializeYamlFile } from "./loader-yaml.js";
 import { buildRejectionDecision } from "./normalize.js";
 import {
+  validateConceptTagsAndAliases,
+  validateDomainIdsExist,
+} from "./validator-concept-inputs.js";
+import {
   evidenceIdentityKey,
   findDuplicateConceptMatches,
   resolveConfirmedEvidence,
@@ -52,6 +56,12 @@ export async function createConceptImpl(
   const existingConcepts = kernel.getCurrentConcepts();
 
   validateConceptNameNotEmpty(input.name);
+  validateConceptTagsAndAliases(input.tags, input.aliases);
+  validateDomainIdsExist(domainIds, kernel.store.getOntology().domains);
+  const sanitizedEvidence = (input.evidence ?? []).map((ev) => {
+    const doc = kernel.store.getDocumentById(ev.document_id);
+    return doc ? { ...ev, relative_path: doc.document.relative_path } : ev;
+  });
   const duplicateWarning = findDuplicateConceptMatches({
     name: input.name,
     aliases: input.aliases,
@@ -80,7 +90,7 @@ export async function createConceptImpl(
     certification: "certified",
     ontology_version: nextVersion,
     properties: input.properties ?? {},
-    evidence: input.evidence ?? [],
+    evidence: sanitizedEvidence,
     lifecycle: "active",
     ...authorFieldsForCreate(actorUserId),
   };
@@ -120,6 +130,12 @@ export async function confirmConceptImpl(
   const existingConcepts = kernel.getCurrentConcepts();
 
   validateConceptNameNotEmpty(input.name);
+  validateConceptTagsAndAliases(input.tags, input.aliases);
+  validateDomainIdsExist(domainIds, kernel.store.getOntology().domains);
+  const sanitizedEvidence = (input.evidence ?? []).map((ev) => {
+    const doc = kernel.store.getDocumentById(ev.document_id);
+    return doc ? { ...ev, relative_path: doc.document.relative_path } : ev;
+  });
   const duplicateWarning = findDuplicateConceptMatches({
     name: input.name,
     aliases: input.aliases,
@@ -214,6 +230,13 @@ export async function updateConceptImpl(
   // Prepare proposed patched markdown for conflict comparison (ours) or atomic write
   const existingConcepts = kernel.getCurrentConcepts();
   validateConceptNameNotEmpty(input.name);
+  validateConceptTagsAndAliases(input.tags, input.aliases);
+  const nextDomainIds = input.domain_ids
+    ? [...new Set(input.domain_ids)]
+    : runtime.concept.domain_ids;
+  if (input.domain_ids) {
+    validateDomainIdsExist(nextDomainIds, kernel.store.getOntology().domains);
+  }
   const nextAliases =
     input.aliases !== undefined
       ? input.aliases.map((a) => a.trim()).filter(Boolean)
@@ -221,7 +244,7 @@ export async function updateConceptImpl(
   const duplicateWarning = findDuplicateConceptMatches({
     name: input.name,
     aliases: nextAliases,
-    domainIds: runtime.concept.domain_ids,
+    domainIds: nextDomainIds,
     existingConcepts: existingConcepts.values(),
     excludeConceptId: id,
   });
@@ -239,7 +262,10 @@ export async function updateConceptImpl(
       ? runtime.concept.evidence.filter((ev) => !removeKeys.has(evidenceIdentityKey(ev)))
       : [...runtime.concept.evidence];
   if (input.append_evidence) {
-    const candidate = input.append_evidence;
+    const doc = kernel.store.getDocumentById(input.append_evidence.document_id);
+    const candidate = doc
+      ? { ...input.append_evidence, relative_path: doc.document.relative_path }
+      : input.append_evidence;
     const candidateKey = evidenceIdentityKey(candidate);
     if (!nextEvidence.some((ev) => evidenceIdentityKey(ev) === candidateKey)) {
       nextEvidence.push(candidate);
@@ -250,7 +276,7 @@ export async function updateConceptImpl(
   const nextFrontmatter: ConceptFrontmatter = {
     spec_version: SPEC_VERSION,
     id: runtime.concept.id,
-    domain_ids: runtime.concept.domain_ids,
+    domain_ids: nextDomainIds,
     name: input.name.trim(),
     aliases: nextAliases,
     summary: input.summary.trim(),

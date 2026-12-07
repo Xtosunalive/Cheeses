@@ -56,7 +56,7 @@ export function WakeupPanel({ conceptId, detail, onConflict, onOpenDocument }: W
     },
     onSuccess: async (res) => {
       if (isProposalQueuedResponse(res)) {
-        toast.info("已提交收录出处提案，等待域维护者审阅");
+        toast.info("已提交收录出处申请，等待域维护者审批");
       } else {
         toast.success("已收录此出处到来源证据");
       }

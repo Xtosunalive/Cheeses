@@ -90,19 +90,38 @@ function stringArraysEqual(a: readonly string[], b: readonly string[]): boolean 
   return true;
 }
 
+function hasRemovedStringItem(
+  currentItems: readonly string[] | undefined,
+  nextItems: readonly string[] | undefined,
+): boolean {
+  if (!currentItems || nextItems === undefined) return false;
+  const nextSet = new Set(nextItems.map((item) => item.trim()).filter(Boolean));
+  return currentItems.some((item) => {
+    const trimmed = item.trim();
+    return trimmed.length > 0 && !nextSet.has(trimmed);
+  });
+}
+
 /**
  * 区分 `PATCH /api/concepts/:id` 的 L1 追加 vs L3 正式定义修改（契约 07 §4.3）：
- * - 修改 `name` / `summary` / `key_points` 或移出 `evidence` -> `L3`
+ * - 修改 `name` / `summary` / `key_points`、移出 `evidence`，或移除现有 `aliases` / `tags` / `domain_ids` -> `L3`
  * - 仅追加 `aliases` / `tags` / `domain_ids` / `evidence` 或修改自由属性 -> `L1`
  */
 export function classifyConceptUpdateRisk(
-  current: Pick<Concept, "name" | "summary" | "key_points">,
-  patch: Pick<UpdateConceptRequest, "name" | "summary" | "key_points" | "remove_evidence">,
+  current: Pick<Concept, "name" | "summary" | "key_points"> &
+    Partial<Pick<Concept, "aliases" | "tags" | "domain_ids">>,
+  patch: Pick<
+    UpdateConceptRequest,
+    "name" | "summary" | "key_points" | "remove_evidence" | "aliases" | "tags" | "domain_ids"
+  >,
 ): "L1" | "L3" {
   if (patch.name.trim() !== current.name) return "L3";
   if (patch.summary.trim() !== current.summary) return "L3";
   if (!stringArraysEqual(patch.key_points, current.key_points)) return "L3";
   if (patch.remove_evidence && patch.remove_evidence.length > 0) return "L3";
+  if (hasRemovedStringItem(current.aliases, patch.aliases)) return "L3";
+  if (hasRemovedStringItem(current.tags, patch.tags)) return "L3";
+  if (hasRemovedStringItem(current.domain_ids, patch.domain_ids)) return "L3";
   return "L1";
 }
 

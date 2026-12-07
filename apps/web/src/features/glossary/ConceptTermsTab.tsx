@@ -36,6 +36,8 @@ export function ConceptTermsTab({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const lastConceptIdRef = useRef(data.concept.id);
   const lastReloadNonceRef = useRef(reloadNonce);
+  const baseFileShaRef = useRef(data.file_sha256);
+  const baseAliasesRef = useRef<string[]>(data.concept.aliases);
 
   const isDirty =
     JSON.stringify(aliases.map((a) => a.trim()).filter(Boolean)) !==
@@ -53,15 +55,19 @@ export function ConceptTermsTab({
     if (conceptChanged || forceReload) {
       lastConceptIdRef.current = data.concept.id;
       lastReloadNonceRef.current = reloadNonce;
+      baseFileShaRef.current = data.file_sha256;
+      baseAliasesRef.current = data.concept.aliases;
       setAliases(data.concept.aliases);
       setErrorMsg(null);
       return;
     }
     if (!isDirty) {
+      baseFileShaRef.current = data.file_sha256;
+      baseAliasesRef.current = data.concept.aliases;
       setAliases(data.concept.aliases);
       setErrorMsg(null);
     }
-  }, [data.concept.id, data.concept.aliases, isDirty, reloadNonce]);
+  }, [data.concept.id, data.concept.aliases, data.file_sha256, isDirty, reloadNonce]);
 
   const saveMutation = useMutation({
     mutationFn: (nextAliases: string[]) =>
@@ -70,13 +76,16 @@ export function ConceptTermsTab({
         summary: data.concept.summary,
         key_points: data.concept.key_points,
         aliases: nextAliases,
-        expected_file_sha256: data.file_sha256,
+        expected_file_sha256: baseFileShaRef.current,
       }),
-    onSuccess: async (res) => {
+    onSuccess: async (res, nextAliases) => {
       setErrorMsg(null);
       if (isProposalQueuedResponse(res)) {
         toast.info("已提交别名变更申请，等待域维护者审批");
+        setAliases(data.concept.aliases);
       } else {
+        baseFileShaRef.current = res.file_sha256;
+        baseAliasesRef.current = nextAliases;
         toast.success("已保存别名");
       }
       await queryClient.invalidateQueries();
@@ -88,14 +97,14 @@ export function ConceptTermsTab({
             ? {
                 conceptId: data.concept.id,
                 conflictFields: extractConflictFields(err),
-                baseFileSha256: data.file_sha256,
-                baseSnapshot: { aliases: data.concept.aliases },
+                baseFileSha256: baseFileShaRef.current,
+                baseSnapshot: { aliases: baseAliasesRef.current },
                 patchPayload: {
                   name: data.concept.name,
                   summary: data.concept.summary,
                   key_points: data.concept.key_points,
                   aliases: nextAliases,
-                  expected_file_sha256: data.file_sha256,
+                  expected_file_sha256: baseFileShaRef.current,
                 },
               }
             : undefined,
@@ -107,10 +116,10 @@ export function ConceptTermsTab({
   });
 
   const broaderRelations = data.relations.filter(
-    (rel) => rel.relation_type === "broader" && rel.direction === "outgoing",
+    (rel) => rel.relation_type.toUpperCase() === "BROADER" && rel.direction === "outgoing",
   );
   const narrowerRelations = data.relations.filter(
-    (rel) => rel.relation_type === "broader" && rel.direction === "incoming",
+    (rel) => rel.relation_type.toUpperCase() === "BROADER" && rel.direction === "incoming",
   );
 
   return (
@@ -152,7 +161,7 @@ export function ConceptTermsTab({
 
       <section className="space-y-3">
         <DetailSectionLabel
-          label="上下位概念（BROADER）"
+          label="上下位概念"
           meta={broaderRelations.length + narrowerRelations.length}
         />
 

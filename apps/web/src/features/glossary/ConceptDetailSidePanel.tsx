@@ -1,7 +1,7 @@
 import { ObsidianFileActions, SidePanel, SidePanelSection } from "@/components/shell/SidePanel";
 import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
-import type { ConceptDetailResponse } from "@cheeses/shared";
+import { type ConceptDetailResponse, DEFAULT_DOMAIN_ID } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Tag, Tooltip, theme } from "antd";
 import type { ReactNode } from "react";
@@ -39,8 +39,18 @@ export function ConceptDetailSidePanel({
     staleTime: 30_000,
   });
 
-  const domainMap = new Map((domainsQuery.data?.domains ?? []).map((d) => [d.id, d]));
-  const resolvedDomains = data.concept.domain_ids
+  const domains = domainsQuery.data?.domains ?? [];
+  const domainMap = new Map(domains.map((d) => [d.id, d]));
+  const normalizedTags = new Set(data.concept.tags.map((t) => t.trim().toLowerCase()));
+  const matchedDomainIds = domains
+    .filter((d) => d.match_tags.some((mt) => normalizedTags.has(mt.trim().toLowerCase())))
+    .map((d) => d.id);
+  const explicitIds =
+    matchedDomainIds.length > 0 && data.concept.domain_ids.every((id) => id === DEFAULT_DOMAIN_ID)
+      ? []
+      : data.concept.domain_ids;
+  const effectiveDomainIds = [...new Set([...explicitIds, ...matchedDomainIds])];
+  const resolvedDomains = effectiveDomainIds
     .map((id) => domainMap.get(id))
     .filter((d): d is NonNullable<typeof d> => Boolean(d));
 
