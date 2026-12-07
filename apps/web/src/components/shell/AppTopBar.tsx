@@ -1,6 +1,6 @@
 import type { ThemeMode } from "@/lib/theme";
 import { Breadcrumb, Button, Layout, Tag, Tooltip, Typography, theme } from "antd";
-import { LayoutGrid, Moon, Search, Sun } from "lucide-react";
+import { Moon, Search, Sun } from "lucide-react";
 
 export interface BreadcrumbItem {
   label: string;
@@ -81,20 +81,12 @@ export function AppTopBar({
           className="flex shrink-0 cursor-pointer items-center gap-2 rounded-[6px] border-0 bg-transparent px-1.5 py-1 transition-colors duration-150 ease-out hover:opacity-80"
           data-testid="brand-home"
         >
-          <span
-            className="flex h-6 w-6 items-center justify-center rounded-[6px]"
-            style={{
-              // v1.4 视觉基线（契约 07 §三.10）：品牌蓝只留给主操作与激活态，品牌标识改中性色
-              background: token.colorFillQuaternary,
-              color: token.colorTextSecondary,
-              border: `0.5px solid ${token.colorBorderSecondary}`,
-            }}
-          >
-            <LayoutGrid aria-hidden="true" />
-          </span>
-          <Typography.Text strong className="tracking-tight">
-            cheeses
-          </Typography.Text>
+          <img
+            src={resolvedDark ? "/brand-logo.png" : "/brand-logo-dark.png"}
+            alt="cheeses"
+            className="size-6 object-contain"
+            draggable={false}
+          />
         </button>
 
         {libraryName && libraryName.trim().toLowerCase() !== "cheeses" ? (
