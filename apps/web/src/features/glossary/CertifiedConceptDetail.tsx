@@ -152,7 +152,7 @@ export function CertifiedConceptDetail({
     onError: (err, payload) => {
       if (err instanceof ApiClientError && err.status === 409) {
         setConflictContext(
-          data
+          err.code === "MERGE_CONFLICT" && data
             ? {
                 conceptId: data.concept.id,
                 conflictFields: extractConflictFields(err),
@@ -178,9 +178,13 @@ export function CertifiedConceptDetail({
 
   const deleteRelationMutation = useMutation({
     mutationFn: apiClient.deleteRelation,
-    onSuccess: async () => {
-      // AC-R7-07：破坏性操作就近反馈（契约 07 §三.3）
-      toast.success("已删除该关联关系");
+    onSuccess: async (res) => {
+      if (isProposalQueuedResponse(res)) {
+        toast.info("已提交删除关系提案，等待域维护者审阅");
+      } else {
+        // AC-R7-07：破坏性操作就近反馈（契约 07 §三.3）
+        toast.success("已删除该关联关系");
+      }
       await queryClient.invalidateQueries();
     },
     onError: (err) => {

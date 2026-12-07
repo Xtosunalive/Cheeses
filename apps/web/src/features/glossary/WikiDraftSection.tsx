@@ -4,6 +4,7 @@ import {
   notifyModelNotConfigured,
 } from "@/lib/ai-discovery";
 import { ApiClientError, apiClient } from "@/lib/api-client";
+import { isProposalQueuedResponse } from "@/lib/api-client-m17";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
 import { clearDirtySession, useDirtySessionRegistration } from "@/lib/unsaved-guard";
@@ -153,7 +154,12 @@ export function WikiDraftSection({
         ...(edited !== undefined ? { edited_markdown: edited } : {}),
       });
     },
-    onSuccess: async () => {
+    onSuccess: async (res) => {
+      if (isProposalQueuedResponse(res)) {
+        toast.info("已提交应用综述提案，等待域维护者审阅");
+        await queryClient.invalidateQueries();
+        return;
+      }
       toast.success("综述已应用");
       clearDirtySession(`wiki-draft-${conceptId}`);
       setDraft(null);

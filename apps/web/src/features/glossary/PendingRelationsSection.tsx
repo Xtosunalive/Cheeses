@@ -1,4 +1,5 @@
 import { ApiClientError, apiClient } from "@/lib/api-client";
+import { isProposalQueuedResponse } from "@/lib/api-client-m17";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
 import { relationTypeDisplayName } from "@cheeses/shared";
@@ -49,10 +50,14 @@ export function PendingRelationsSection({
         cascade ? { cascade_confirm_endpoints: true } : {},
       ),
     onSuccess: async (res) => {
-      const cascadedCount = res.confirmed_concepts?.length ?? 0;
-      toast.success(
-        cascadedCount > 0 ? `已顺带确认 ${cascadedCount} 个概念并落盘关系` : "候选关系已确认落盘",
-      );
+      if (isProposalQueuedResponse(res)) {
+        toast.info("已提交确认候选关系提案，等待域维护者审阅");
+      } else {
+        const cascadedCount = res.confirmed_concepts?.length ?? 0;
+        toast.success(
+          cascadedCount > 0 ? `已顺带确认 ${cascadedCount} 个概念并落盘关系` : "候选关系已确认落盘",
+        );
+      }
       await queryClient.invalidateQueries();
     },
     onError: (err) => {
@@ -62,8 +67,12 @@ export function PendingRelationsSection({
 
   const rejectMutation = useMutation({
     mutationFn: (pendingRelId: string) => apiClient.rejectPendingRelation(pendingRelId),
-    onSuccess: async () => {
-      toast.success("已忽略该候选关系");
+    onSuccess: async (res) => {
+      if (isProposalQueuedResponse(res)) {
+        toast.info("已提交忽略候选关系提案，等待域维护者审阅");
+      } else {
+        toast.success("已忽略该候选关系");
+      }
       await queryClient.invalidateQueries();
     },
     onError: (err) => {

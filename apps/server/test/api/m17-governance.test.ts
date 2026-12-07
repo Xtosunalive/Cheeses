@@ -463,6 +463,7 @@ describe("v2.0 M17: TALOS Risk Gate, Change Proposals, 3-Way Merge & Changes Cur
       const { events } = (await activityRes.json()) as {
         events: Array<{ event_type: string }>;
       };
+      expect(events.some((e) => e.event_type === "concept.merged")).toBe(true);
       expect(events.some((e) => e.event_type === "proposal.created")).toBe(true);
       expect(events.some((e) => e.event_type === "proposal.approved")).toBe(true);
       expect(events.some((e) => e.event_type === "proposal.superseded")).toBe(true);

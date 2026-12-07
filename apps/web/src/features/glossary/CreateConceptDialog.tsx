@@ -1,4 +1,6 @@
 import { ApiClientError, apiClient } from "@/lib/api-client";
+import { isProposalQueuedResponse } from "@/lib/api-client-m17";
+import { toast } from "@/lib/toast";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Input, Modal, Typography, theme } from "antd";
 import { useState } from "react";
@@ -49,6 +51,11 @@ export function CreateConceptDialog({ open, onClose, onCreated }: CreateConceptD
     onSuccess: async (res) => {
       await queryClient.invalidateQueries();
       resetForm();
+      if (isProposalQueuedResponse(res)) {
+        toast.info("已提交新建概念提案，等待域维护者审阅");
+        onClose();
+        return;
+      }
       onCreated(res.concept.id);
     },
     onError: (err) => {

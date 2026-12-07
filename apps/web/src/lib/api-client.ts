@@ -123,8 +123,10 @@ export const apiClient = {
     return requestJson<ConceptWakeupResponse>(apiPathHelpers.conceptWakeupById(id), init);
   },
 
-  createConcept(payload: CreateConceptRequest): Promise<ConceptWriteResponse> {
-    return requestJson<ConceptWriteResponse>(API_PATHS.CONCEPTS, {
+  createConcept(
+    payload: CreateConceptRequest,
+  ): Promise<ConceptWriteResponse | ProposalQueuedResponse> {
+    return requestJson<ConceptWriteResponse | ProposalQueuedResponse>(API_PATHS.CONCEPTS, {
       method: "POST",
       body: JSON.stringify(payload),
     });
@@ -196,17 +198,22 @@ export const apiClient = {
     );
   },
 
-  createRelation(payload: CreateRelationRequest): Promise<CreateRelationResponse> {
-    return requestJson<CreateRelationResponse>(API_PATHS.RELATIONS, {
+  createRelation(
+    payload: CreateRelationRequest,
+  ): Promise<CreateRelationResponse | ProposalQueuedResponse> {
+    return requestJson<CreateRelationResponse | ProposalQueuedResponse>(API_PATHS.RELATIONS, {
       method: "POST",
       body: JSON.stringify(payload),
     });
   },
 
-  deleteRelation(id: string): Promise<DeleteRelationResponse> {
-    return requestJson<DeleteRelationResponse>(apiPathHelpers.relationById(id), {
-      method: "DELETE",
-    });
+  deleteRelation(id: string): Promise<DeleteRelationResponse | ProposalQueuedResponse> {
+    return requestJson<DeleteRelationResponse | ProposalQueuedResponse>(
+      apiPathHelpers.relationById(id),
+      {
+        method: "DELETE",
+      },
+    );
   },
 
   /** GET /api/documents/tree — 文档源 → 目录 → .md 三层钻取树与同构汇总表。 */

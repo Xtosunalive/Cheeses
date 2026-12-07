@@ -1,7 +1,6 @@
 import {
   API_PATHS,
   type ChangesSinceResponse,
-  type ConceptWriteResponse,
   type CreateChangeProposalRequest,
   type ListProposalsQuery,
   type ListProposalsResponse,
@@ -12,10 +11,10 @@ import {
 } from "@cheeses/shared";
 import { requestJson, withQuery } from "./api-client-core";
 
-export function isProposalQueuedResponse(
-  res: ConceptWriteResponse | ProposalQueuedResponse,
+export function isProposalQueuedResponse<T extends object>(
+  res: T | ProposalQueuedResponse,
 ): res is ProposalQueuedResponse {
-  return "queued" in res && res.queued === true;
+  return "queued" in res && res.queued === true && "proposal" in res;
 }
 
 /**

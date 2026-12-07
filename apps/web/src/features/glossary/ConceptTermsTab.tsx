@@ -1,11 +1,12 @@
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { isProposalQueuedResponse } from "@/lib/api-client-m17";
 import { toast } from "@/lib/toast";
+import { useDirtySessionRegistration } from "@/lib/unsaved-guard";
 import type { ConceptDetailResponse } from "@cheeses/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Select, Tag, Typography, theme } from "antd";
 import { ArrowRight, Save } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DetailSectionLabel } from "./ConceptDetailReadSections";
 import { type ConflictProposalContext, extractConflictFields } from "./ConflictDialog";
 
@@ -31,15 +32,31 @@ export function ConceptTermsTab({
   const queryClient = useQueryClient();
   const [aliases, setAliases] = useState<string[]>(data.concept.aliases);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  useEffect(() => {
-    setAliases(data.concept.aliases);
-    setErrorMsg(null);
-  }, [data.concept.aliases]);
+  const lastConceptIdRef = useRef(data.concept.id);
 
   const isDirty =
     JSON.stringify(aliases.map((a) => a.trim()).filter(Boolean)) !==
     JSON.stringify(data.concept.aliases);
+
+  useDirtySessionRegistration(
+    `concept-terms-${data.concept.id}`,
+    isDirty,
+    `概念「${data.concept.name}」的未保存别名修改`,
+  );
+
+  useEffect(() => {
+    const conceptChanged = lastConceptIdRef.current !== data.concept.id;
+    if (conceptChanged) {
+      lastConceptIdRef.current = data.concept.id;
+      setAliases(data.concept.aliases);
+      setErrorMsg(null);
+      return;
+    }
+    if (!isDirty) {
+      setAliases(data.concept.aliases);
+      setErrorMsg(null);
+    }
+  }, [data.concept.id, data.concept.aliases, isDirty]);
 
   const saveMutation = useMutation({
     mutationFn: (nextAliases: string[]) =>
@@ -61,19 +78,23 @@ export function ConceptTermsTab({
     },
     onError: (err, nextAliases) => {
       if (err instanceof ApiClientError && err.status === 409) {
-        onConflict({
-          conceptId: data.concept.id,
-          conflictFields: extractConflictFields(err),
-          baseFileSha256: data.file_sha256,
-          baseSnapshot: { aliases: data.concept.aliases },
-          patchPayload: {
-            name: data.concept.name,
-            summary: data.concept.summary,
-            key_points: data.concept.key_points,
-            aliases: nextAliases,
-            expected_file_sha256: data.file_sha256,
-          },
-        });
+        onConflict(
+          err.code === "MERGE_CONFLICT"
+            ? {
+                conceptId: data.concept.id,
+                conflictFields: extractConflictFields(err),
+                baseFileSha256: data.file_sha256,
+                baseSnapshot: { aliases: data.concept.aliases },
+                patchPayload: {
+                  name: data.concept.name,
+                  summary: data.concept.summary,
+                  key_points: data.concept.key_points,
+                  aliases: nextAliases,
+                  expected_file_sha256: data.file_sha256,
+                },
+              }
+            : undefined,
+        );
         return;
       }
       setErrorMsg(err instanceof ApiClientError ? err.message : "保存别名失败");

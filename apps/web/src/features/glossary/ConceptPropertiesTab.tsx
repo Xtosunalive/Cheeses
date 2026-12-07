@@ -1,11 +1,12 @@
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { isProposalQueuedResponse } from "@/lib/api-client-m17";
 import { toast } from "@/lib/toast";
+import { useDirtySessionRegistration } from "@/lib/unsaved-guard";
 import type { ConceptDetailResponse } from "@cheeses/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Input, Typography } from "antd";
 import { Plus, Save, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DetailSectionLabel } from "./ConceptDetailReadSections";
 import { type ConflictProposalContext, extractConflictFields } from "./ConflictDialog";
 
@@ -52,13 +53,29 @@ export function ConceptPropertiesTab({ data, disabled, onConflict }: ConceptProp
   const queryClient = useQueryClient();
   const [rows, setRows] = useState<PropRow[]>(() => toRows(data.concept.properties));
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  useEffect(() => {
-    setRows(toRows(data.concept.properties));
-    setErrorMsg(null);
-  }, [data.concept.properties]);
+  const lastConceptIdRef = useRef(data.concept.id);
 
   const isDirty = JSON.stringify(toRecord(rows)) !== JSON.stringify(data.concept.properties);
+
+  useDirtySessionRegistration(
+    `concept-properties-${data.concept.id}`,
+    isDirty,
+    `概念「${data.concept.name}」的未保存属性修改`,
+  );
+
+  useEffect(() => {
+    const conceptChanged = lastConceptIdRef.current !== data.concept.id;
+    if (conceptChanged) {
+      lastConceptIdRef.current = data.concept.id;
+      setRows(toRows(data.concept.properties));
+      setErrorMsg(null);
+      return;
+    }
+    if (!isDirty) {
+      setRows(toRows(data.concept.properties));
+      setErrorMsg(null);
+    }
+  }, [data.concept.id, data.concept.properties, isDirty]);
 
   const saveMutation = useMutation({
     mutationFn: (nextProps: Record<string, string>) =>
@@ -80,19 +97,23 @@ export function ConceptPropertiesTab({ data, disabled, onConflict }: ConceptProp
     },
     onError: (err, nextProps) => {
       if (err instanceof ApiClientError && err.status === 409) {
-        onConflict({
-          conceptId: data.concept.id,
-          conflictFields: extractConflictFields(err),
-          baseFileSha256: data.file_sha256,
-          baseSnapshot: { properties: data.concept.properties },
-          patchPayload: {
-            name: data.concept.name,
-            summary: data.concept.summary,
-            key_points: data.concept.key_points,
-            properties: nextProps,
-            expected_file_sha256: data.file_sha256,
-          },
-        });
+        onConflict(
+          err.code === "MERGE_CONFLICT"
+            ? {
+                conceptId: data.concept.id,
+                conflictFields: extractConflictFields(err),
+                baseFileSha256: data.file_sha256,
+                baseSnapshot: { properties: data.concept.properties },
+                patchPayload: {
+                  name: data.concept.name,
+                  summary: data.concept.summary,
+                  key_points: data.concept.key_points,
+                  properties: nextProps,
+                  expected_file_sha256: data.file_sha256,
+                },
+              }
+            : undefined,
+        );
         return;
       }
       setErrorMsg(err instanceof ApiClientError ? err.message : "保存自定义属性失败");

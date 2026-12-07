@@ -9,6 +9,7 @@ import {
   validateAndBuildConceptInput,
 } from "@/features/glossary";
 import { ApiClientError, apiClient } from "@/lib/api-client";
+import { isProposalQueuedResponse } from "@/lib/api-client-m17";
 import { formatLocatorLabel } from "@/lib/obsidian";
 import { toast } from "@/lib/toast";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -58,6 +59,11 @@ export function QuickCreateConceptForm({
     mutationFn: apiClient.createConcept,
     onSuccess: async (res) => {
       await queryClient.invalidateQueries();
+      if (isProposalQueuedResponse(res)) {
+        toast.info("已提交新建概念提案，等待域维护者审阅");
+        onCancel();
+        return;
+      }
       toast.success("概念已创建并绑定出处");
       onCreated(res.concept.id, res.concept.name);
     },

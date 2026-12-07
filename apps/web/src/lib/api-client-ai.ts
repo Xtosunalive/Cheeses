@@ -11,6 +11,7 @@ import {
   type PendingRelationConfirmRequest,
   type PendingRelationConfirmResponse,
   type PendingRelationRejectResponse,
+  type ProposalQueuedResponse,
   type TestAiModelRequest,
   type TestAiModelResponse,
   type UpdateAiModelsRequest,
@@ -62,18 +63,30 @@ export const aiApiClient = {
     });
   },
 
-  applyWikiDraft(conceptId: string, payload: WikiApplyRequest): Promise<ConceptWriteResponse> {
-    return requestJson<ConceptWriteResponse>(apiPathHelpers.conceptWikiApply(conceptId), {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
+  applyWikiDraft(
+    conceptId: string,
+    payload: WikiApplyRequest,
+  ): Promise<ConceptWriteResponse | ProposalQueuedResponse> {
+    return requestJson<ConceptWriteResponse | ProposalQueuedResponse>(
+      apiPathHelpers.conceptWikiApply(conceptId),
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+    );
   },
 
-  acceptCluster(clusterId: string, payload: ClusterAcceptRequest): Promise<ClusterAcceptResponse> {
-    return requestJson<ClusterAcceptResponse>(apiPathHelpers.clusterAccept(clusterId), {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
+  acceptCluster(
+    clusterId: string,
+    payload: ClusterAcceptRequest,
+  ): Promise<ClusterAcceptResponse | ProposalQueuedResponse> {
+    return requestJson<ClusterAcceptResponse | ProposalQueuedResponse>(
+      apiPathHelpers.clusterAccept(clusterId),
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+    );
   },
 
   splitCluster(clusterId: string): Promise<ClusterSplitResponse> {
@@ -90,15 +103,17 @@ export const aiApiClient = {
   confirmPendingRelation(
     pendingRelId: string,
     payload: PendingRelationConfirmRequest,
-  ): Promise<PendingRelationConfirmResponse> {
-    return requestJson<PendingRelationConfirmResponse>(
+  ): Promise<PendingRelationConfirmResponse | ProposalQueuedResponse> {
+    return requestJson<PendingRelationConfirmResponse | ProposalQueuedResponse>(
       apiPathHelpers.relationPendingConfirm(pendingRelId),
       { method: "POST", body: JSON.stringify(payload) },
     );
   },
 
-  rejectPendingRelation(pendingRelId: string): Promise<PendingRelationRejectResponse> {
-    return requestJson<PendingRelationRejectResponse>(
+  rejectPendingRelation(
+    pendingRelId: string,
+  ): Promise<PendingRelationRejectResponse | ProposalQueuedResponse> {
+    return requestJson<PendingRelationRejectResponse | ProposalQueuedResponse>(
       apiPathHelpers.relationPendingReject(pendingRelId),
       { method: "POST" },
     );

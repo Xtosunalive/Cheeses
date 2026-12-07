@@ -1,4 +1,5 @@
 import { ApiClientError, apiClient } from "@/lib/api-client";
+import { isProposalQueuedResponse } from "@/lib/api-client-m17";
 import { toast } from "@/lib/toast";
 import type { ConceptCard, SynonymCluster } from "@cheeses/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -127,7 +128,12 @@ export function SynonymClusterGroups({
           return { action, data: await apiClient.splitCluster(action.clusterId) };
       }
     },
-    onSuccess: async ({ action }) => {
+    onSuccess: async ({ action, data }) => {
+      if (isProposalQueuedResponse(data)) {
+        toast.info("已提交同义归并提案，等待域维护者审阅");
+        await queryClient.invalidateQueries();
+        return;
+      }
       switch (action.kind) {
         case "merge":
           toast.success("归并建议已采纳，成员已合并为同一概念");

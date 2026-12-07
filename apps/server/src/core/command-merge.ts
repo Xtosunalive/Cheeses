@@ -7,6 +7,7 @@ import {
   type UpdateConceptRequest,
 } from "@cheeses/shared";
 import { patchConceptKeyPoints, splitMarkdownFrontmatter } from "./block-patcher.js";
+import { insertActivityEvent } from "./collab-sqlite-ops.js";
 import { authorFieldsForUpdate } from "./command-audit.js";
 import type { CommandKernel } from "./command.js";
 import { parseConceptFile, serializeConceptMarkdown } from "./loader-concepts.js";
@@ -154,6 +155,20 @@ export async function mergeAndApplyConceptUpdateImpl(
 
   const reparsed = parseConceptFile(mergedMarkdown, runtime.concept.note_path);
   kernel.store.setRuntimeConcept(reparsed);
+  if (kernel.collab) {
+    insertActivityEvent(kernel.collab, {
+      targetKind: "concept",
+      targetId: reparsed.concept.id,
+      actorUserId: actorUserId ?? "local-owner",
+      eventType: "concept.merged",
+      summary: "3-Way 自动合并概念变更",
+      payloadJson: JSON.stringify({
+        file_sha256: newSha256,
+        merged_fields: mergeResult.merged_fields,
+      }),
+      createdAt: new Date().toISOString(),
+    });
+  }
 
   return {
     concept: reparsed.concept,

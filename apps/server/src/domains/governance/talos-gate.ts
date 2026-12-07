@@ -140,33 +140,33 @@ export class TalosGovernanceGate {
   gateClusterAccept(clusterId: string, input: ClusterAcceptRequest, auth: AuthContext): GateResult {
     const user = this.assertUser(auth);
     const cluster = this.store.listSynonymClusters().find((c) => c.cluster_id === clusterId);
-    if (cluster) {
-      for (const key of cluster.member_pending_keys) {
-        const pending = this.store.getPendingConcept(key);
-        if (pending && !canAccessPendingCandidate(user, pending.owner_user_id)) {
-          throw new CheesesError(
-            403,
-            "ROLE_FORBIDDEN",
-            "仅文档归属作者或系统所有者可处理该待确认同义归并组。",
-          );
+    const domainSet = new Set<string>();
+    let allPendingOwnedByMe = true;
+    for (const key of cluster?.member_pending_keys ?? []) {
+      const pending = this.store.getPendingConcept(key);
+      if (!pending) continue;
+      if (!canAccessPendingCandidate(user, pending.owner_user_id)) {
+        throw new CheesesError(
+          403,
+          "ROLE_FORBIDDEN",
+          "仅文档归属作者或系统所有者可处理该待确认同义归并组。",
+        );
+      }
+      if (pending.owner_user_id !== user.user_id) allPendingOwnedByMe = false;
+      for (const ev of pending.evidence ?? []) {
+        for (const d of this.store.getDocumentById(ev.document_id)?.resolved_domain_ids ?? []) {
+          domainSet.add(d);
         }
       }
     }
-    const allPendingOwnedByMe = cluster
-      ? cluster.member_pending_keys.every((key) => {
-          const pending = this.store.getPendingConcept(key);
-          return !pending || pending.owner_user_id === user.user_id;
-        })
-      : true;
-
-    let targetDomainIds: readonly string[] = [];
+    let targetDomainIds = [...domainSet];
     let isCrossAuthor = !allPendingOwnedByMe;
 
     const targetConceptId = input.primary_key ?? cluster?.primary_key;
     if (input.mode === "attach_certified" && targetConceptId) {
       const target = this.store.getConceptById(targetConceptId)?.concept;
       if (target) {
-        targetDomainIds = target.domain_ids;
+        targetDomainIds = [...new Set([...targetDomainIds, ...target.domain_ids])];
         const sameCreator = target.created_by_user_id === user.user_id;
         const sameUpdater =
           !target.updated_by_user_id || target.updated_by_user_id === user.user_id;
@@ -198,10 +198,14 @@ export class TalosGovernanceGate {
     );
   }
 
+  private resolveConceptPairDomains(srcId?: string, tgtId?: string): string[] {
+    const srcDomains = srcId ? (this.store.getConceptById(srcId)?.concept.domain_ids ?? []) : [];
+    const tgtDomains = tgtId ? (this.store.getConceptById(tgtId)?.concept.domain_ids ?? []) : [];
+    return [...new Set([...srcDomains, ...tgtDomains])];
+  }
+
   gateRelationCreate(input: CreateRelationRequest, auth: AuthContext): GateResult {
-    const srcDomains = this.store.getConceptById(input.source_id)?.concept.domain_ids ?? [];
-    const tgtDomains = this.store.getConceptById(input.target_id)?.concept.domain_ids ?? [];
-    const targetDomainIds = [...new Set([...srcDomains, ...tgtDomains])];
+    const targetDomainIds = this.resolveConceptPairDomains(input.source_id, input.target_id);
     const decision = evaluateRiskAction({
       auth,
       actionId: "relation.create",
@@ -228,9 +232,7 @@ export class TalosGovernanceGate {
     if (!rel) {
       return { queued: false };
     }
-    const srcDomains = this.store.getConceptById(rel.source_id)?.concept.domain_ids ?? [];
-    const tgtDomains = this.store.getConceptById(rel.target_id)?.concept.domain_ids ?? [];
-    const targetDomainIds = [...new Set([...srcDomains, ...tgtDomains])];
+    const targetDomainIds = this.resolveConceptPairDomains(rel.source_id, rel.target_id);
     const decision = evaluateRiskAction({
       auth,
       actionId: "relation.delete",
@@ -257,6 +259,22 @@ export class TalosGovernanceGate {
     );
   }
 
+  private assertPendingEndpointAccessible(
+    user: ReturnType<TalosGovernanceGate["assertUser"]>,
+    refKind: "concept" | "pending",
+    refId: string,
+  ): void {
+    if (refKind !== "pending") return;
+    const pendingConcept = this.store.getPendingConcept(refId);
+    if (pendingConcept && !canAccessPendingCandidate(user, pendingConcept.owner_user_id)) {
+      throw new CheesesError(
+        403,
+        "ROLE_FORBIDDEN",
+        "仅文档归属作者或系统所有者可处理该待确认候选关系。",
+      );
+    }
+  }
+
   gatePendingRelationAction(
     pendingRelId: string,
     actionId: "relation.confirm_pending" | "relation.reject_pending",
@@ -268,26 +286,8 @@ export class TalosGovernanceGate {
     if (!pending) {
       return { queued: false };
     }
-    if (pending.source_ref_kind === "pending") {
-      const srcPending = this.store.getPendingConcept(pending.source_ref);
-      if (srcPending && !canAccessPendingCandidate(user, srcPending.owner_user_id)) {
-        throw new CheesesError(
-          403,
-          "ROLE_FORBIDDEN",
-          "仅文档归属作者或系统所有者可处理该待确认候选关系。",
-        );
-      }
-    }
-    if (pending.target_ref_kind === "pending") {
-      const tgtPending = this.store.getPendingConcept(pending.target_ref);
-      if (tgtPending && !canAccessPendingCandidate(user, tgtPending.owner_user_id)) {
-        throw new CheesesError(
-          403,
-          "ROLE_FORBIDDEN",
-          "仅文档归属作者或系统所有者可处理该待确认候选关系。",
-        );
-      }
-    }
+    this.assertPendingEndpointAccessible(user, pending.source_ref_kind, pending.source_ref);
+    this.assertPendingEndpointAccessible(user, pending.target_ref_kind, pending.target_ref);
     const hasMyPendingEndpoint =
       pending.source_ref_kind === "pending" || pending.target_ref_kind === "pending";
     const allEvidenceOwnedByMe =
@@ -299,15 +299,10 @@ export class TalosGovernanceGate {
     const isSelfOwned =
       user.system_role === "owner" || hasMyPendingEndpoint || allEvidenceOwnedByMe;
 
-    const srcDomains =
-      pending.source_ref_kind === "concept"
-        ? (this.store.getConceptById(pending.source_ref)?.concept.domain_ids ?? [])
-        : [];
-    const tgtDomains =
-      pending.target_ref_kind === "concept"
-        ? (this.store.getConceptById(pending.target_ref)?.concept.domain_ids ?? [])
-        : [];
-    const targetDomainIds = [...new Set([...srcDomains, ...tgtDomains])];
+    const targetDomainIds = this.resolveConceptPairDomains(
+      pending.source_ref_kind === "concept" ? pending.source_ref : undefined,
+      pending.target_ref_kind === "concept" ? pending.target_ref : undefined,
+    );
     const decision = evaluateRiskAction({
       auth: user,
       actionId,

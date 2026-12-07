@@ -1,5 +1,7 @@
 import { ApiClientError, apiClient } from "@/lib/api-client";
+import { isProposalQueuedResponse } from "@/lib/api-client-m17";
 import { queryKeys } from "@/lib/query-keys";
+import { toast } from "@/lib/toast";
 import { RELATION_TYPES, RELATION_TYPE_DISPLAY_NAMES, type RelationType } from "@cheeses/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Input, Modal, Select, Typography, theme } from "antd";
@@ -58,7 +60,12 @@ export function CreateRelationDialog({
 
   const mutation = useMutation({
     mutationFn: apiClient.createRelation,
-    onSuccess: async () => {
+    onSuccess: async (res) => {
+      if (isProposalQueuedResponse(res)) {
+        toast.info("已提交新建关系提案，等待域维护者审阅");
+      } else {
+        toast.success("已新建关联关系");
+      }
       await queryClient.invalidateQueries();
       handleClose();
     },
