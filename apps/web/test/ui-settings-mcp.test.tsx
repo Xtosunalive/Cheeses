@@ -158,15 +158,7 @@ const AUDIT_LOGS: AuditLogsResponse = { items: [], total: 0, retention_days: 90 
 /** 从「运行日志」起步的侧栏挂载壳：点击菜单即真实切换面板。 */
 function SidebarHarness() {
   const [panel, setPanel] = useState<SettingsPanel>("logs");
-  return (
-    <SettingsLayout
-      panel={panel}
-      onPanelChange={setPanel}
-      onOpenZone={vi.fn()}
-      onBackToZones={vi.fn()}
-      onOpenDocument={vi.fn()}
-    />
-  );
+  return <SettingsLayout panel={panel} onPanelChange={setPanel} />;
 }
 
 function Harness({ children }: { children: React.ReactNode }) {
@@ -381,7 +373,7 @@ describe("SPEC settings → MCP panel (v1.0 M10 / v1.3 ADR-073 / ADR-053 / ADR-0
     const hint = await screen.findByTestId("mcp-empty-scope");
     expect(hint.textContent).toContain("尚无自定义知识域");
     const link = within(hint).getByRole("link", { name: "前往知识域新建" });
-    expect(link.getAttribute("href")).toBe("#/settings/zones");
+    expect(link.getAttribute("href")).toBe("#/glossary");
     // 空态不渲染假清单
     expect(screen.queryByTestId("mcp-domain-checklist")).toBeNull();
   });
@@ -475,13 +467,12 @@ describe("SPEC settings → MCP panel (v1.0 M10 / v1.3 ADR-073 / ADR-053 / ADR-0
     const mcpItem = await screen.findByTestId("settings-menu-mcp");
     expect(mcpItem.textContent).toBe("MCP");
 
-    // ADR-083 + M15 导航序：模型 → 隐私保护 → 语义编译 → 知识域 → MCP → 账号与组织 → 备份与恢复 → 运行日志
+    // ADR-083 + M15 + M16(ADR-090) 导航序：模型 → 隐私保护 → 语义编译 → MCP → 账号与组织 → 备份与恢复 → 运行日志
     const menuItems = Array.from(document.querySelectorAll('[data-testid^="settings-menu-"]'));
     expect(menuItems.map((node) => node.textContent)).toEqual([
       "模型",
       "隐私保护",
       "语义编译",
-      "知识域",
       "MCP",
       "账号与组织",
       "备份与恢复",

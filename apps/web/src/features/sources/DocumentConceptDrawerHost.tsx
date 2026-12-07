@@ -1,5 +1,4 @@
-import { CertifiedConceptDetail } from "@/features/concepts";
-import { PendingConceptDetail } from "@/features/concepts";
+import { CertifiedConceptDetail, PendingConceptDetail } from "@/features/glossary";
 import { useUnsavedExitGuard } from "@/lib/unsaved-guard";
 import { Button, Drawer, Space, Tag } from "antd";
 import { QuickCreateConceptForm } from "./QuickCreateConceptForm";

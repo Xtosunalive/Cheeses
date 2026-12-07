@@ -9,6 +9,7 @@ import {
   type WakeupSuggestion,
   normalizeTerm,
 } from "@cheeses/shared";
+import { type ActorFilter, canActorSeeAuthor } from "./member-source-dirs.js";
 import type { RuntimeConcept, RuntimeDocument } from "./read-model.js";
 import type { SqliteIndexEngine } from "./sqlite-engine.js";
 import { buildFtsMatchExpression, locateInOriginalText, tokenizeQuery } from "./sqlite-fts.js";
@@ -79,6 +80,7 @@ export function searchReadModel(
   engine: SqliteIndexEngine,
   query: SearchQuery,
   snippetSanitizer?: (text: string) => string,
+  actor?: ActorFilter,
 ): SearchResponse {
   const matchExpr = buildFtsMatchExpression(query.q);
   if (!matchExpr) {
@@ -111,6 +113,9 @@ export function searchReadModel(
     if (concepts.length >= limit) {
       break;
     }
+    if (!canActorSeeAuthor(actor, pending.owner_user_id)) {
+      continue;
+    }
     if (!pending.name.toLowerCase().includes(queryLower)) {
       continue;
     }
@@ -129,11 +134,15 @@ export function searchReadModel(
 
   // 3) Documents via FTS5 recall (fts_documents only holds mounted & non-blacklisted rows).
   const documents: SearchDocumentHit[] = [];
-  for (const row of engine.matchDocuments(matchExpr, limit)) {
+  const docRecallLimit = actor ? Math.max(limit * 4, 50) : limit;
+  for (const row of engine.matchDocuments(matchExpr, docRecallLimit)) {
     if (documents.length >= limit) {
       break;
     }
     const runtimeDoc = source.documentsById.get(row.document_id);
+    if (!canActorSeeAuthor(actor, runtimeDoc?.document.author_user_id)) {
+      continue;
+    }
     const originalText = runtimeDoc?.content_markdown ?? "";
     const hit = originalText ? locateInOriginalText(originalText, query.q, tokens) : undefined;
     const rawSnippet = hit?.snippet ?? runtimeDoc?.document.title ?? row.title;
@@ -159,6 +168,7 @@ export function wakeupConcept(
   source: SearchableStore,
   engine: SqliteIndexEngine,
   conceptId: string,
+  actor?: ActorFilter,
 ): ConceptWakeupResponse {
   const record = source.conceptsById.get(conceptId);
   if (!record) {
@@ -201,7 +211,7 @@ export function wakeupConcept(
         continue;
       }
       const runtimeDoc = source.documentsById.get(row.document_id);
-      if (!runtimeDoc) {
+      if (!runtimeDoc || !canActorSeeAuthor(actor, runtimeDoc.document.author_user_id)) {
         continue;
       }
       const alreadyLinked = runtimeDoc.wikilinks.some((wl) =>

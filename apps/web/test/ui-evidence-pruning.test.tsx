@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { CertifiedConceptDetail } from "@/features/concepts/CertifiedConceptDetail";
-import { PendingConceptDetail } from "@/features/concepts/PendingConceptDetail";
+import { CertifiedConceptDetail } from "@/features/glossary/CertifiedConceptDetail";
+import { PendingConceptDetail } from "@/features/glossary/PendingConceptDetail";
 import { apiClient } from "@/lib/api-client";
 import { ToastApiBinding } from "@/lib/toast";
 import type { ConceptDetailResponse, PendingConceptDetailResponse } from "@cheeses/shared";

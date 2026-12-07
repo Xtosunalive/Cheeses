@@ -29,14 +29,20 @@ const KeyPointsInputSchema = z
 // --- Shared sub-schemas for concept read views ---
 
 export const EvidenceWithStatusSchema = EvidenceSchema.extend({
+  /** 非本人文档脱敏时可为空串（ADR-094：他人材料不暴露路径且不可原文跳读）。 */
+  relative_path: z.string(),
   source_exists: z.boolean(),
   source_status: DocumentSyncStatusSchema.optional(),
+  document_title: z.string().optional(),
+  can_open_source: z.boolean().optional(),
 });
 export type EvidenceWithStatus = z.infer<typeof EvidenceWithStatusSchema>;
 
 const EvidenceDocumentGroupSchema = z.strictObject({
   document_id: z.string().min(1),
-  relative_path: z.string().min(1),
+  relative_path: z.string(),
+  document_title: z.string().optional(),
+  can_open_source: z.boolean().optional(),
   source_exists: z.boolean(),
   source_status: DocumentSyncStatusSchema.optional(),
   items: z.array(EvidenceWithStatusSchema),

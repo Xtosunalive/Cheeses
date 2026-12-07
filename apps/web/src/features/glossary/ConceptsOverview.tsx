@@ -27,6 +27,8 @@ export interface ConceptsOverviewProps {
   onOpenCreateConcept: () => void;
   /** 组卡头 `jump` 直达（服务端已解析目标，App 层负责路由）。 */
   onJumpTarget: (jump: ConceptGroupJump) => void;
+  domainId?: string;
+  embedded?: boolean;
   /** Initial list filters restored from the hash query (AC-R5-04 origin memory). */
   initialFilters?: {
     status?: ConceptStatusFilter;
@@ -92,6 +94,8 @@ export function ConceptsOverview({
   onOpenPending,
   onOpenCreateConcept,
   onJumpTarget,
+  domainId,
+  embedded = false,
   initialFilters,
   onFiltersChange,
 }: ConceptsOverviewProps) {
@@ -163,6 +167,7 @@ export function ConceptsOverview({
   const queryParams = {
     status,
     tag: selectedTag || undefined,
+    ...(domainId ? { domain_id: domainId } : {}),
     ...(groupBy !== "domain" ? { group_by: groupBy } : {}),
     q: searchText.trim() || undefined,
   };
@@ -247,7 +252,6 @@ export function ConceptsOverview({
     setOpenGroup(null);
     writeConceptViewMemory({ openGroupKey: null, openGroupPage: 1 });
   };
-
   const openCard = (card: ConceptCard) => {
     if (card.certification === "pending") {
       onOpenPending(card.pending_key ?? card.id);
@@ -255,13 +259,10 @@ export function ConceptsOverview({
       onOpenCertified(card.id);
     }
   };
-
-  // 组卡头直达：离开概念库去往非概念详情页，弹窗内存不再恢复（页码保留）。
   const handleJumpTarget = (jump: ConceptGroupJump) => {
     writeConceptViewMemory({ openGroupKey: null, openGroupPage: 1 });
     onJumpTarget(jump);
   };
-
   const openGroupData = openGroup
     ? (groups.find((group) => group.key === openGroup.key) ?? null)
     : null;
@@ -272,7 +273,7 @@ export function ConceptsOverview({
       style={{ background: token.colorBgContainer }}
       data-testid="concepts-overview"
     >
-      <SemanticPageTitle title="概念库" />
+      {embedded ? null : <SemanticPageTitle title="概念库" />}
       <div
         className="shrink-0 px-6 pt-3"
         style={{

@@ -280,3 +280,13 @@
   font-size: 16px;
   font-weight: 600;
 }
+
+/* ADR-090: 胶囊控制舱聚焦态降噪——仅外层胶囊高亮，内层搜索 Input 取消独立聚焦框与轮廓线 */
+.cheeses-capsule-bar .ant-input-affix-wrapper,
+.cheeses-capsule-bar .ant-input-affix-wrapper:focus,
+.cheeses-capsule-bar .ant-input-affix-wrapper-focused,
+.cheeses-capsule-bar .ant-input,
+.cheeses-capsule-bar .ant-input:focus {
+  outline: none !important;
+  box-shadow: none !important;
+}

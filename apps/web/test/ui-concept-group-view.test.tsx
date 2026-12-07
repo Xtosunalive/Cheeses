@@ -1,11 +1,11 @@
-import { computeModalPageSize } from "@/features/concepts/ConceptGroupModal";
+import { computeModalPageSize } from "@/features/glossary/ConceptGroupModal";
 // @vitest-environment happy-dom
-import { ConceptsOverview } from "@/features/concepts/ConceptsOverview";
+import { ConceptsOverview } from "@/features/glossary/ConceptsOverview";
 import {
   readConceptViewMemory,
   resetConceptViewMemory,
   writeConceptViewMemory,
-} from "@/features/concepts/view-memory";
+} from "@/features/glossary/view-memory";
 import { apiClient } from "@/lib/api-client";
 import type { ConceptCard, ListConceptsResponse } from "@cheeses/shared";
 import { QueryClientProvider } from "@tanstack/react-query";

@@ -69,13 +69,7 @@ describe("SPEC M15 settings panels (AC-R15-01~03 / AC-R20-01 / 剧本 17-18)", (
     vi.mocked(apiClient.listOrgUsers).mockResolvedValue({ users: [], accounts: [] });
     render(
       <Harness>
-        <SettingsLayout
-          panel="org"
-          onPanelChange={() => undefined}
-          onOpenZone={() => undefined}
-          onBackToZones={() => undefined}
-          onOpenDocument={() => undefined}
-        />
+        <SettingsLayout panel="org" onPanelChange={() => undefined} />
       </Harness>,
     );
 
@@ -300,13 +294,7 @@ describe("SPEC M15 settings panels (AC-R15-01~03 / AC-R20-01 / 剧本 17-18)", (
     render(
       <Harness>
         <AuthProvider>
-          <SettingsLayout
-            panel="org"
-            onPanelChange={() => undefined}
-            onOpenZone={() => undefined}
-            onBackToZones={() => undefined}
-            onOpenDocument={() => undefined}
-          />
+          <SettingsLayout panel="org" onPanelChange={() => undefined} />
         </AuthProvider>
       </Harness>,
     );
@@ -315,7 +303,7 @@ describe("SPEC M15 settings panels (AC-R15-01~03 / AC-R20-01 / 剧本 17-18)", (
     expect(screen.queryByTestId("settings-menu-org")).toBeNull();
     expect(screen.queryByTestId("settings-menu-backup")).toBeNull();
     expect(screen.queryByTestId("settings-menu-logs")).toBeNull();
-    expect(screen.getByTestId("settings-menu-zones")).not.toBeNull();
+    expect(screen.queryByTestId("settings-menu-zones")).toBeNull();
     expect(apiClient.listOrgUsers).not.toHaveBeenCalled();
   });
 });

@@ -100,7 +100,7 @@ test.describe("cheeses v1.2 M6 浏览器级 E2E（剧本 9 / 剧本 14：按行�
         .toBe(2);
 
       await page.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
-      await navigateToView(page, "文档库");
+      await navigateToView(page, "数据源");
 
       // 打开 notes/token-guide.md
       await page.locator(`[data-testid="doc-tree-file"][data-doc-path="${tokenNoteRel}"]`).click();
@@ -307,7 +307,7 @@ test.describe("cheeses v1.2 M6 浏览器级 E2E（剧本 9 / 剧本 14：按行�
       await expect(dirCards.nth(1).getByTestId("concept-group-count")).toHaveText("23");
       await expect(dirCards.nth(1).getByTestId("concept-group-jump")).toHaveCount(0);
 
-      // —— 6.6 切「按文件」视角：文件组 jump 直达 #/documents/<doc_id>
+      // —— 6.6 切「按文件」视角：文件组 jump 直达 #/sources/<doc_id>
       await page.getByTestId("concept-group-switcher").click();
       await page.getByRole("menuitem", { name: "按文件" }).click();
       await expect(grid).toHaveAttribute("data-group-by", "file");
@@ -316,26 +316,28 @@ test.describe("cheeses v1.2 M6 浏览器级 E2E（剧本 9 / 剧本 14：按行�
       await expect(fileCards.nth(0)).toContainText(tokenNoteRel);
       await expect(fileCards.nth(0).getByTestId("concept-group-count")).toHaveText("2");
       await fileCards.nth(0).getByTestId("concept-group-jump").click();
-      await expect(page).toHaveURL(/#\/documents\/[0-9a-f-]{36}$/);
+      await expect(page).toHaveURL(/#\/sources\/[0-9a-f-]{36}$/);
       await expect(page.getByTestId("document-detail-view")).toBeVisible();
 
-      // —— 6.7 目录组 jump 直达文档库目录深链 #/documents?dir=notes（目录树选中且树上溯）
+      // —— 6.7 目录组 jump 直达数据源目录深链 #/sources?dir=notes（目录树选中且树上溯）
       await navigateToView(page, "概念库");
       await page.getByTestId("concept-group-switcher").click();
       await page.getByRole("menuitem", { name: "按目录" }).click();
       await expect(grid).toHaveAttribute("data-group-by", "dir");
       await grid.getByTestId("concept-group-card").nth(0).getByTestId("concept-group-jump").click();
-      await expect(page).toHaveURL(/#\/documents\?dir=notes$/);
-      await expect(page.getByTestId("documents-view")).toBeVisible();
+      await expect(page).toHaveURL(/#\/sources\?dir=notes$/);
+      await expect(
+        page.getByTestId("sources-view").or(page.getByTestId("documents-view")),
+      ).toBeVisible();
       await expect(
         page.locator('[data-testid="doc-tree-dir"][data-selected="true"]'),
       ).toHaveAttribute("data-dir-path", "notes");
 
-      // —— 6.8 知识域组 jump 直达知识域详情 #/settings/zones/<domain_id>
+      // —— 6.8 知识域组 jump 直达 Glossary 域视图 #/glossary?domain=<domain_id>
       await navigateToView(page, "概念库");
       await grid.getByTestId("concept-group-card").nth(0).getByTestId("concept-group-jump").click();
-      await expect(page).toHaveURL(/#\/settings\/zones\/[0-9a-f-]{36}$/);
-      await expect(page.getByTestId("zone-detail-page")).toBeVisible();
+      await expect(page).toHaveURL(/#\/glossary\?domain=[0-9a-f-]{36}$/);
+      await expect(page.getByTestId("glossary-domain-header")).toBeVisible();
       await navigateToView(page, "概念库");
 
       // —— 6.9 近全屏浏览弹窗：默认知识域组 25 个概念 → 底部「第 x / y 页」翻页（页大小 = 列 × 行）
@@ -378,7 +380,7 @@ test.describe("cheeses v1.2 M6 浏览器级 E2E（剧本 9 / 剧本 14：按行�
       // —— 7a) 返回态恢复（AC-R12-05）：从详情返回概念库，内存按原组原页重开弹窗（弹窗态不入 URL；
       // 注意须在旁路文档详情之前验证——文档详情同样会改写「返回上一页」的来源记忆）
       await page.getByTestId("btn-back-to-origin").click();
-      await expect(page).toHaveURL(/#\/concepts$/);
+      await expect(page).toHaveURL(/#\/glossary$/);
       await expect(modal).toBeVisible();
       await expect(modal).toContainText("默认知识域");
       await expect(modalFooter).toContainText(/第 [12] \/ 2 页/);

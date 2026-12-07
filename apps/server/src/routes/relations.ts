@@ -13,17 +13,17 @@ export function createRelationRoutes(ontology: OntologyService, proposals: Propo
   return (
     new Hono<AppEnv>()
       .get(API_PATHS.RELATIONS_PENDING, (c) => {
-        const result = proposals.listPendingRelations();
+        const result = proposals.listPendingRelations(c.get("auth"));
         return c.json(result, 200);
       })
       .post(API_PATHS.RELATIONS, async (c) => {
         const body = await parseJsonBody(c, CreateRelationRequestSchema);
-        const result = await ontology.createRelation(body);
+        const result = await ontology.createRelation(body, c.get("auth"));
         return c.json(result, 200);
       })
       .delete(API_PATHS.RELATION_BY_ID, async (c) => {
         const id = c.req.param("id");
-        const result = await ontology.deleteRelation(id);
+        const result = await ontology.deleteRelation(id, c.get("auth"));
         return c.json(result, 200);
       })
       // M9（契约 07 §2.1）：AI 候选关系仅挂概念详情待审区；确认走 VAL-04/VAL-02，

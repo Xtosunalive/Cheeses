@@ -17,6 +17,11 @@ import {
   patchConceptKeyPoints,
   splitMarkdownFrontmatter,
 } from "./block-patcher.js";
+import {
+  authorFieldsForCreate,
+  authorFieldsForUpdate,
+  generateSafeConceptNotePath,
+} from "./command-audit.js";
 import type { CommandKernel } from "./command.js";
 import { parseConceptFile, serializeConceptMarkdown } from "./loader-concepts.js";
 import { createDefaultDecisionsFile, loadDecisionsFile, sha256Hex } from "./loader-truth.js";
@@ -37,70 +42,10 @@ import {
  * sandbox -> VAL validation -> pre-write sha256 (409) -> atomic write + store refresh.
  */
 
-/**
- * Generates a cross-platform safe filename inside `concepts/<slug>[-<shortId>].md`
- * (contract 06 §2.4 / EC-06): first concept uses `<slug>.md`; if a file with the same
- * case-insensitive name already exists on disk, appends the first 8 hex chars of its UUID.
- */
-function generateSafeConceptNotePath(
-  libraryRealDir: string,
-  conceptName: string,
-  conceptId: string,
-): string {
-  const conceptsDir = assertPathInSandbox(libraryRealDir, "concepts");
-  const existingLower = new Set<string>();
-  if (fs.existsSync(conceptsDir)) {
-    for (const entry of fs.readdirSync(conceptsDir)) {
-      existingLower.add(entry.toLowerCase());
-    }
-  }
-
-  // Strip cross-platform illegal filename chars (including ASCII control chars) and collapse whitespace
-  let sanitized = "";
-  for (const ch of conceptName.trim()) {
-    const code = ch.codePointAt(0) ?? 0;
-    if (code < 0x20 || '<>:"/\\|?*'.includes(ch)) {
-      sanitized += "-";
-    } else {
-      sanitized += ch;
-    }
-  }
-  let base = sanitized
-    .replace(/\s+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^[.-]+|[.-]+$/g, "");
-
-  if (!base) {
-    base = "concept";
-  }
-  // Keep filename reasonably bounded (leaving room for `-<8hex>.md`)
-  if (base.length > 80) {
-    base = base.slice(0, 80).replace(/-+$/, "");
-  }
-
-  const primary = `${base}.md`;
-  if (!existingLower.has(primary.toLowerCase())) {
-    return `concepts/${primary}`;
-  }
-
-  const compactId = conceptId.replace(/-/g, "").toLowerCase();
-  const shortId = compactId.slice(0, 8) || "id";
-  const shortCandidate = `${base}-${shortId}.md`;
-  if (!existingLower.has(shortCandidate.toLowerCase())) {
-    return `concepts/${shortCandidate}`;
-  }
-
-  const extendedCandidate = `${base}-${compactId.slice(0, 12)}.md`;
-  if (!existingLower.has(extendedCandidate.toLowerCase())) {
-    return `concepts/${extendedCandidate}`;
-  }
-
-  return `concepts/${base}-${compactId}.md`;
-}
-
 export async function createConceptImpl(
   kernel: CommandKernel,
   input: CreateConceptRequest,
+  actorUserId?: string,
 ): Promise<ConceptWriteResponse> {
   const domainIds = input.domain_ids?.length ? input.domain_ids : [DEFAULT_DOMAIN_ID];
   const existingConcepts = kernel.getCurrentConcepts();
@@ -136,6 +81,7 @@ export async function createConceptImpl(
     properties: input.properties ?? {},
     evidence: input.evidence ?? [],
     lifecycle: "active",
+    ...authorFieldsForCreate(actorUserId),
   };
 
   const body = buildInitialConceptBody(frontmatter.name, input.key_points);
@@ -159,6 +105,7 @@ export async function createConceptImpl(
 export async function confirmConceptImpl(
   kernel: CommandKernel,
   input: ConfirmConceptRequest,
+  actorUserId?: string,
 ): Promise<ConceptWriteResponse> {
   const pending = kernel.store.getPendingConcept(input.pending_key);
   if (!pending) {
@@ -204,6 +151,7 @@ export async function confirmConceptImpl(
     properties: input.properties ?? {},
     evidence: confirmedEvidence,
     lifecycle: "active",
+    ...authorFieldsForCreate(actorUserId),
   };
 
   const body = buildInitialConceptBody(frontmatter.name, input.key_points);
@@ -229,6 +177,7 @@ export async function updateConceptImpl(
   kernel: CommandKernel,
   id: string,
   input: UpdateConceptRequest,
+  actorUserId?: string,
 ): Promise<ConceptWriteResponse> {
   const runtime = kernel.store.getConceptById(id);
   if (!runtime) {
@@ -313,6 +262,11 @@ export async function updateConceptImpl(
     properties: nextProperties,
     evidence: nextEvidence,
     lifecycle: runtime.concept.lifecycle,
+    ...authorFieldsForUpdate(
+      runtime.concept.created_by_user_id,
+      runtime.concept.updated_by_user_id,
+      actorUserId,
+    ),
   };
 
   const split = splitMarkdownFrontmatter(diskRaw);

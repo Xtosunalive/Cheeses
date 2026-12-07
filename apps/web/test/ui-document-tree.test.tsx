@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { DocumentTreeSidebar } from "@/features/documents/DocumentTreeSidebar";
-import { DocumentsView } from "@/features/documents/DocumentsView";
+import { DocumentTreeSidebar } from "@/features/sources/DocumentTreeSidebar";
+import { DocumentsView } from "@/features/sources/DocumentsView";
 import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import type { DocumentTreeNode, IgnorePathEntry } from "@cheeses/shared";

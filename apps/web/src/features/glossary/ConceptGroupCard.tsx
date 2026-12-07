@@ -1,5 +1,5 @@
-import { ConceptMiniCard } from "@/features/concepts/ConceptMiniCard";
-import { resolveConceptCardKey } from "@/features/concepts/concept-card-content";
+import { ConceptMiniCard } from "@/features/glossary/ConceptMiniCard";
+import { resolveConceptCardKey } from "@/features/glossary/concept-card-content";
 import type { ConceptCard, ConceptGroup, ConceptGroupBy, ConceptGroupJump } from "@cheeses/shared";
 import { Button, Tooltip, Typography, theme } from "antd";
 import { ArrowUpRight } from "lucide-react";

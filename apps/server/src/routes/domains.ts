@@ -1,8 +1,14 @@
-import { API_PATHS, CreateDomainRequestSchema, UpdateDomainRequestSchema } from "@cheeses/shared";
+import {
+  API_PATHS,
+  CreateDomainRequestSchema,
+  PutDomainStewardsRequestSchema,
+  UpdateDomainRequestSchema,
+} from "@cheeses/shared";
 import { Hono } from "hono";
+import type { DocumentService } from "../domains/documents/index.js";
 import type { DomainService } from "../domains/ontology/index.js";
 import { type AppEnv, parseJsonBody } from "./helpers.js";
-import { requireLocalOwner } from "./middleware/auth.js";
+import { requireLocalOwner, requireOwner } from "./middleware/auth.js";
 
 /**
  * 生长型逻辑知识域 CRUD routes（契约 07 §2.1「1.0 新」，ADR-049 / VAL-07）：
@@ -11,14 +17,27 @@ import { requireLocalOwner } from "./middleware/auth.js";
  *   同事务投影重算（域变更 ontology_version +1）；
  * - 删除默认域返 409 `DEFAULT_DOMAIN_LOCKED`；孤儿概念自动回挂默认域。
  */
-export function createDomainRoutes(domains: DomainService) {
+export function createDomainRoutes(domains: DomainService, documents: DocumentService) {
   return new Hono<AppEnv>()
     .get(API_PATHS.DOMAINS, (c) => {
       return c.json(domains.listDomains(), 200);
     })
+    .get(API_PATHS.DOMAIN_ASSETS_TREE, (c) => {
+      const id = c.req.param("id");
+      return c.json(documents.getDomainAssetsTree(id, c.get("auth")), 200);
+    })
     .post(API_PATHS.DOMAINS, async (c) => {
       const body = await parseJsonBody(c, CreateDomainRequestSchema);
       const result = await domains.createDomain(body, requireLocalOwner(c.get("auth")));
+      return c.json(result, 200);
+    })
+    .put(API_PATHS.DOMAIN_STEWARDS, async (c) => {
+      const body = await parseJsonBody(c, PutDomainStewardsRequestSchema);
+      const result = await domains.updateStewards(
+        c.req.param("id"),
+        body,
+        requireOwner(c.get("auth")),
+      );
       return c.json(result, 200);
     })
     .patch(API_PATHS.DOMAIN_BY_ID, async (c) => {

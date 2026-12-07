@@ -154,6 +154,8 @@ export function parseConceptFile(rawText: string, relPath: string): LoadedConcep
     note_path: relPath,
     lifecycle: fm.lifecycle ?? "active",
     ontology_version: fm.ontology_version,
+    ...(fm.created_by_user_id ? { created_by_user_id: fm.created_by_user_id } : {}),
+    ...(fm.updated_by_user_id ? { updated_by_user_id: fm.updated_by_user_id } : {}),
   };
 
   return {
@@ -217,6 +219,12 @@ export function serializeConceptMarkdown(
   };
   if (frontmatter.lifecycle && frontmatter.lifecycle !== "active") {
     ordered.lifecycle = frontmatter.lifecycle;
+  }
+  if (frontmatter.created_by_user_id) {
+    ordered.created_by_user_id = frontmatter.created_by_user_id;
+  }
+  if (frontmatter.updated_by_user_id) {
+    ordered.updated_by_user_id = frontmatter.updated_by_user_id;
   }
 
   const yamlText = serializeYamlFile(ordered).trimEnd();

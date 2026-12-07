@@ -12,10 +12,13 @@ import {
   type DomainWriteResponse,
   type ListDomainsResponse,
   type OntologyFile,
+  type PutDomainStewardsRequest,
+  type PutDomainStewardsResponse,
   type UpdateDomainRequest,
 } from "@cheeses/shared";
 import { assertPathInSandbox } from "../../boot/sandbox.js";
 import { splitMarkdownFrontmatter } from "../../core/block-patcher.js";
+import type { CollabSqliteEngine } from "../../core/collab-sqlite-ops.js";
 import type { CommandService } from "../../core/command.js";
 import { parseConceptFile, serializeConceptMarkdown } from "../../core/loader-concepts.js";
 import { loadOntologyFile } from "../../core/loader-truth.js";
@@ -27,15 +30,27 @@ import {
   validateDomainWrite,
 } from "../../core/validator-domain.js";
 import { createOntologyProjectionEnricher } from "./domain-projection.js";
+import { updateDomainStewardsCore } from "./steward-service.js";
 
 /** 生长型逻辑知识域 CRUD（ADR-049 / VAL-07）：全写走 `command.runExclusive`，同事务重算投影。 */
 export class DomainService {
   private readonly store: ReadModelStore;
   private readonly command: CommandService;
+  private readonly collab?: CollabSqliteEngine;
 
-  constructor(store: ReadModelStore, command: CommandService) {
+  constructor(store: ReadModelStore, command: CommandService, collab?: CollabSqliteEngine) {
     this.store = store;
     this.command = command;
+    this.collab = collab;
+  }
+
+  /** `PUT /api/domains/:id/stewards`（ADR-090）：指派域维护者（仅 Owner）。 */
+  async updateStewards(
+    id: string,
+    input: PutDomainStewardsRequest,
+    auth: AuthContext,
+  ): Promise<PutDomainStewardsResponse> {
+    return updateDomainStewardsCore(this.store, this.command, this.collab, id, input, auth);
   }
 
   /** `GET /api/domains`：知识域列表（读通道，零写权）。 */

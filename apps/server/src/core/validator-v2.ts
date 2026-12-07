@@ -1,6 +1,12 @@
 import { CheesesError, type SharedSystemRole } from "@cheeses/shared";
 import type { CollabSqliteEngine } from "./collab-sqlite-ops.js";
 
+export {
+  normalizeMemberSourceDirPrefix,
+  resolveDocumentAuthorFromDirs,
+  validateMemberSourceDirs,
+} from "./member-source-dirs.js";
+
 /**
  * VAL-11：部门父子关系禁止成环校验。
  */

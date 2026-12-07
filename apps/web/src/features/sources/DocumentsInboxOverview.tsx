@@ -1,6 +1,6 @@
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import { DocumentStatusBadge } from "@/components/shell/StatusBadge";
-import { DetailSectionLabel } from "@/features/concepts";
+import { DetailSectionLabel } from "@/features/glossary";
 import {
   isCachedSlotDisabled,
   isModelNotConfiguredError,

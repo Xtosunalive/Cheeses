@@ -5,6 +5,8 @@ import type {
   SynonymCluster,
   WikiDraft,
 } from "@cheeses/shared";
+import type { ActorFilter } from "./member-source-dirs.js";
+import { canActorSeeAuthor } from "./member-source-dirs.js";
 import type { AiRunStatusPatch, NewAiRunRow } from "./sqlite-ai-runs-ops.js";
 import type { SqliteIndexEngine } from "./sqlite-engine.js";
 import type { PendingRelationUpsert } from "./sqlite-proposal-ops.js";
@@ -60,8 +62,20 @@ export abstract class SqliteProposalStoreBase {
     this.engine.insertSynonymCluster(cluster);
   }
 
-  listSynonymClusters(): SynonymCluster[] {
-    return this.engine.listSynonymClusters();
+  listSynonymClusters(actor?: ActorFilter): SynonymCluster[] {
+    const all = this.engine.listSynonymClusters();
+    if (!actor) return all;
+    return all.filter((cluster) => {
+      if (
+        cluster.target_mode === "merge_pending" &&
+        !canActorSeeAuthor(actor, this.pendingConcepts.get(cluster.primary_key)?.owner_user_id)
+      ) {
+        return false;
+      }
+      return cluster.member_pending_keys.every((key) =>
+        canActorSeeAuthor(actor, this.pendingConcepts.get(key)?.owner_user_id),
+      );
+    });
   }
 
   deleteSynonymCluster(clusterId: string): boolean {
@@ -72,8 +86,24 @@ export abstract class SqliteProposalStoreBase {
     this.engine.insertPendingRelation(rel);
   }
 
-  listPendingRelations(): PendingRelation[] {
-    return this.engine.listPendingRelations();
+  listPendingRelations(actor?: ActorFilter): PendingRelation[] {
+    const all = this.engine.listPendingRelations();
+    if (!actor) return all;
+    return all.filter((rel) => {
+      if (
+        rel.source_ref_kind === "pending" &&
+        !canActorSeeAuthor(actor, this.pendingConcepts.get(rel.source_ref)?.owner_user_id)
+      ) {
+        return false;
+      }
+      if (
+        rel.target_ref_kind === "pending" &&
+        !canActorSeeAuthor(actor, this.pendingConcepts.get(rel.target_ref)?.owner_user_id)
+      ) {
+        return false;
+      }
+      return true;
+    });
   }
 
   getPendingRelation(pendingRelId: string): PendingRelation | null {

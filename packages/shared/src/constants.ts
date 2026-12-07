@@ -218,6 +218,13 @@ export const API_PATHS = {
   BACKUP_RESTORE_CHECK: "/api/backup/restore/check",
   BACKUP_RESTORE_RUN: "/api/backup/restore/run",
   AUDIT_CHAIN_VERIFY: "/api/audit/chain/verify",
+
+  // --- v2.0 M16 新增（ADR-090 / ADR-094：Glossary 域维护者、资产树、概念观测/活动、文档作者归属） ---
+  DOCUMENT_AUTHOR: "/api/documents/:id/author",
+  DOMAIN_STEWARDS: "/api/domains/:id/stewards",
+  DOMAIN_ASSETS_TREE: "/api/domains/:id/assets-tree",
+  CONCEPT_OBSERVABILITY: "/api/concepts/:id/observability",
+  CONCEPT_ACTIVITY: "/api/concepts/:id/activity",
 } as const;
 
 export const apiPathHelpers = {
@@ -242,6 +249,12 @@ export const apiPathHelpers = {
   aiWikiDraftByConcept: (conceptId: string): string =>
     `/api/ai/wiki/draft/${encodeURIComponent(conceptId)}`,
   orgAccountById: (id: string): string => `/api/org/accounts/${encodeURIComponent(id)}`,
+  documentAuthor: (id: string): string => `/api/documents/${encodeURIComponent(id)}/author`,
+  domainStewards: (id: string): string => `/api/domains/${encodeURIComponent(id)}/stewards`,
+  domainAssetsTree: (id: string): string => `/api/domains/${encodeURIComponent(id)}/assets-tree`,
+  conceptObservability: (id: string): string =>
+    `/api/concepts/${encodeURIComponent(id)}/observability`,
+  conceptActivity: (id: string): string => `/api/concepts/${encodeURIComponent(id)}/activity`,
 } as const;
 
 /**

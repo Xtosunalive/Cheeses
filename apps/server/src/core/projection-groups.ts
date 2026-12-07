@@ -7,6 +7,7 @@ import type {
   OntologyFile,
   PendingConcept,
 } from "@cheeses/shared";
+import { type ActorFilter, canActorSeeAuthor } from "./member-source-dirs.js";
 import type { RuntimeConcept, RuntimeDocument, RuntimeRelation } from "./read-model.js";
 
 /**
@@ -45,11 +46,16 @@ export interface CardWithMeta {
 export function resolveEvidencePaths(
   source: ProjectionSource,
   evidence: readonly Evidence[],
+  actor?: ActorFilter,
 ): string[] {
   const seen = new Set<string>();
   const paths: string[] = [];
   for (const ev of evidence) {
-    const livePath = source.documentsById.get(ev.document_id)?.document.relative_path;
+    const runtimeDoc = source.documentsById.get(ev.document_id);
+    if (actor && runtimeDoc && !canActorSeeAuthor(actor, runtimeDoc.document.author_user_id)) {
+      continue;
+    }
+    const livePath = runtimeDoc?.document.relative_path;
     const relPath = (livePath ?? ev.relative_path).replace(/\\/g, "/").replace(/^\/+/, "");
     if (!relPath || seen.has(relPath)) continue;
     seen.add(relPath);
@@ -67,6 +73,7 @@ function resolveGroupJump(
   source: ProjectionSource,
   groupBy: ConceptGroupBy,
   key: string,
+  actor?: ActorFilter,
 ): ConceptGroupJump | undefined {
   if (groupBy === "domain") {
     if (key === PENDING_DOMAIN_KEY) {
@@ -82,6 +89,9 @@ function resolveGroupJump(
   }
   // groupBy === "file"
   for (const doc of source.documentsById.values()) {
+    if (actor && !canActorSeeAuthor(actor, doc.document.author_user_id)) {
+      continue;
+    }
     const relPath = doc.document.relative_path.replace(/\\/g, "/").replace(/^\/+/, "");
     if (relPath === key) {
       return { kind: "file", doc_id: doc.document.id };
@@ -94,6 +104,7 @@ export function buildConceptGroups(
   source: ProjectionSource,
   entries: readonly CardWithMeta[],
   groupBy: ConceptGroupBy,
+  actor?: ActorFilter,
 ): ConceptGroup[] {
   if (entries.length === 0) {
     return [];
@@ -171,6 +182,6 @@ export function buildConceptGroups(
       label: bucket.label,
       count: bucket.items.length,
       items: bucket.items,
-      jump: resolveGroupJump(source, groupBy, key),
+      jump: resolveGroupJump(source, groupBy, key, actor),
     }));
 }

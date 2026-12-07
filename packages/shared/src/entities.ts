@@ -11,6 +11,7 @@ import {
   DecisionEntrySchema,
   DomainSchema,
   IgnorePathEntrySchema,
+  MemberSourceDirSchema,
   RuleSchema,
   SourceRootDefSchema,
   TagDefSchema,
@@ -30,6 +31,8 @@ export {
   IgnorePathEntrySchema,
   type McpExposurePolicy,
   McpExposurePolicySchema,
+  type MemberSourceDir,
+  MemberSourceDirSchema,
   type Rule,
   RuleSchema,
   type SourceRootDef,
@@ -165,6 +168,7 @@ export const SourceDocumentSchema = z.strictObject({
   acknowledged_at: z.string().min(1),
   last_scanned_at: z.string().min(1).optional(),
   author_user_id: z.string().min(1).nullable().optional(),
+  author_locked: z.boolean().optional(),
 });
 
 export type SourceDocument = z.infer<typeof SourceDocumentSchema>;
@@ -294,6 +298,8 @@ export const OntologyFileSchema = z.strictObject({
   tags: z.array(TagDefSchema).default([]),
   source_roots: z.array(SourceRootDefSchema).default([]),
   ignore_paths: z.array(IgnorePathEntrySchema).default([]),
+  /** v2.0（ADR-094）：成员私有材料目录归属（按最长前缀派生 author_user_id）。 */
+  member_source_dirs: z.array(MemberSourceDirSchema).optional(),
   relation_types: z.array(RelationTypeDefSchema).min(1),
   // 1.0 新增可选块（契约 06 §2.1）：省略时全部取默认值（prefault 经内层 schema 解析补齐）。
   ai_preferences: AiPreferencesSchema.optional().prefault({}),

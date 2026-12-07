@@ -98,7 +98,7 @@ export function PrivacyPanel() {
                 aria-label="云端发送处理方式"
                 data-testid="pii-mode-radio-group"
               >
-                <Space direction="vertical" size={4}>
+                <Space orientation="vertical" size={4}>
                   <Radio value="redact_and_restore" data-testid="pii-mode-radio-redact">
                     自动隐藏后还原（云端发占位符，返回后在内存还原）
                   </Radio>

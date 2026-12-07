@@ -24,6 +24,7 @@ import { AiService, DiscoveryPipeline, WikiDrafter } from "./domains/ai/index.js
 import { BackupService } from "./domains/backup/index.js";
 import { type DiscovererPort, RemarkWikilinkDiscoverer } from "./domains/discovery/index.js";
 import { DocumentService, LibraryWatcher } from "./domains/documents/index.js";
+import { ActivityService } from "./domains/governance/index.js";
 import { McpService } from "./domains/mcp/index.js";
 import {
   AccessPolicyService,
@@ -82,6 +83,7 @@ export interface ServerServices {
   readonly domains: DomainService;
   readonly accessPolicy: AccessPolicyService;
   readonly proposals: ProposalService;
+  readonly activity: ActivityService;
   readonly system: SystemService;
   readonly security: SecuritySettingsService;
   readonly ai: AiService;
@@ -163,9 +165,17 @@ function buildHonoApp(services: ServerServices) {
         services.accessPolicy,
       ),
     )
-    .route("/", createDomainRoutes(services.domains))
+    .route("/", createDomainRoutes(services.domains, services.documents))
     .route("/", createAiRoutes(services.ai, services.discoveryPipeline, services.wikiDrafter))
-    .route("/", createConceptRoutes(services.ontology, services.search, services.proposals))
+    .route(
+      "/",
+      createConceptRoutes(
+        services.ontology,
+        services.search,
+        services.proposals,
+        services.activity,
+      ),
+    )
     .route("/", createRelationRoutes(services.ontology, services.proposals))
     .route("/", createGraphRoutes(services.ontology))
     .route("/", createSearchRoutes(services.search))
@@ -215,9 +225,16 @@ export function createApp(options: CreateAppOptions) {
   );
   store.setSnippetSanitizer?.((text) => ai.piiGuard.maskForDisplay(text));
   const discoverer = options.discoverer ?? new RemarkWikilinkDiscoverer();
-  const documents = new DocumentService(libraryRealDir, store, command, discoverer);
-  const ontology = new OntologyService(store, command);
-  const domains = new DomainService(store, command);
+  const documents = new DocumentService(
+    libraryRealDir,
+    store,
+    command,
+    discoverer,
+    collab,
+    auditChain,
+  );
+  const ontology = new OntologyService(store, command, collab);
+  const domains = new DomainService(store, command, collab);
   // v1.3 独立访问策略（ADR-073）：GET 生效态 + PATCH VAL-07 原子升级写盘与派生门禁列重算
   const accessPolicy = new AccessPolicyService(store, command);
   // M9 两阶段发现与综述起草（ADR-052：读侧编排零真身写权；LLM 调用绝不占用 Command 串行队列）
@@ -234,6 +251,7 @@ export function createApp(options: CreateAppOptions) {
   });
   wikiDrafter.setAuditRetentionResolver(() => localSecurity.getAuditRetentionDays());
   const proposals = new ProposalService(store, command);
+  const activity = new ActivityService(store, collab);
   const watcher = new LibraryWatcher({
     libraryRealDir,
     command,
@@ -297,6 +315,7 @@ export function createApp(options: CreateAppOptions) {
     domains,
     accessPolicy,
     proposals,
+    activity,
     system,
     security,
     ai,

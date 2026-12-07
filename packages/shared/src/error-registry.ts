@@ -110,4 +110,8 @@ export const ERROR_REGISTRY: Record<ErrorCode, { status: number; userMessage: st
     status: 409,
     userMessage: "审计链完整性校验发现断链或异常篡改记录。",
   },
+  AUTHOR_LOCKED_BY_MEMBER_DIR: {
+    status: 409,
+    userMessage: "该文档位于成员私有目录下，归属作者已由目录规则锁定，无法手动更改。",
+  },
 };

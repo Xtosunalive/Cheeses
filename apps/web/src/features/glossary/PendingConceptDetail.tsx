@@ -272,6 +272,13 @@ export function PendingConceptDetail({
         </div>
       )}
 
+      <Alert
+        type="info"
+        showIcon
+        title="出处摘录将对团队可见：确认并落盘后，本概念的来源摘录将对所有协作成员可见。"
+        data-testid="confirm-excerpt-visibility-notice"
+      />
+
       {errorMsg ? (
         <div data-testid="pending-form-error">
           <Alert type="error" showIcon title={errorMsg} />

@@ -125,7 +125,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
             </Typography.Paragraph>
 
             {submitError ? (
-              <Alert type="error" showIcon message={submitError} data-testid="auth-submit-error" />
+              <Alert type="error" showIcon title={submitError} data-testid="auth-submit-error" />
             ) : null}
 
             <Form<BootstrapFormValues>
@@ -202,7 +202,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
         >
           <div className="space-y-4">
             {submitError ? (
-              <Alert type="error" showIcon message={submitError} data-testid="auth-submit-error" />
+              <Alert type="error" showIcon title={submitError} data-testid="auth-submit-error" />
             ) : null}
 
             <Form<LoginFormValues>

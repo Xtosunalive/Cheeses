@@ -15,6 +15,7 @@ import {
 } from "@cheeses/shared";
 import { isPendingDraftReadyToConfirm } from "./command-pending.js";
 import { isPendingEvidenceQuarantined } from "./ignore-paths.js";
+import { type ActorFilter, canActorSeeAuthor } from "./member-source-dirs.js";
 import {
   type CardWithMeta,
   type ProjectionSource,
@@ -38,6 +39,7 @@ export function listConceptsProjection(
     domain_id?: string;
     group_by?: ConceptGroupBy;
     q?: string;
+    actor?: ActorFilter;
   },
 ): ListConceptsResponse {
   const status = filter?.status ?? "all";
@@ -73,7 +75,14 @@ export function listConceptsProjection(
       return doc?.document.status === "drifted";
     });
     const piiTagged = c.evidence.some((ev) => source.documentsById.get(ev.document_id)?.pii_tagged);
-    const evidencePaths = resolveEvidencePaths(source, c.evidence);
+    const evidencePaths = resolveEvidencePaths(source, c.evidence, filter?.actor);
+    const firstEvDoc = c.evidence[0]
+      ? source.documentsById.get(c.evidence[0].document_id)
+      : undefined;
+    const firstEvVisible =
+      !filter?.actor ||
+      !firstEvDoc ||
+      canActorSeeAuthor(filter.actor, firstEvDoc.document.author_user_id);
 
     allEntries.push({
       domainIds: c.domain_ids,
@@ -93,14 +102,14 @@ export function listConceptsProjection(
         properties_count: Object.keys(c.properties).length,
         relations_count: relCount,
         evidence_count: c.evidence.length,
-        evidence_doc_count: evidencePaths.length,
+        evidence_doc_count: new Set(c.evidence.map((ev) => ev.document_id)).size,
         evidence_paths: evidencePaths,
         ...(c.evidence[0]
           ? {
               first_evidence_excerpt: c.evidence[0].excerpt,
-              first_evidence_path:
-                source.documentsById.get(c.evidence[0].document_id)?.document.relative_path ??
-                c.evidence[0].relative_path,
+              first_evidence_path: firstEvVisible
+                ? (firstEvDoc?.document.relative_path ?? c.evidence[0].relative_path)
+                : "",
             }
           : {}),
         has_drifted_source: hasDriftedSource,
@@ -113,6 +122,9 @@ export function listConceptsProjection(
     if (isPendingEvidenceQuarantined(pending.evidence, ignorePaths)) {
       continue;
     }
+    if (!canActorSeeAuthor(filter?.actor, pending.owner_user_id)) {
+      continue;
+    }
     pendingCount++;
     const hasDriftedSource = pending.evidence.some((ev) => {
       const doc = source.documentsById.get(ev.document_id);
@@ -121,7 +133,7 @@ export function listConceptsProjection(
     const piiTagged = pending.evidence.some(
       (ev) => source.documentsById.get(ev.document_id)?.pii_tagged,
     );
-    const evidencePaths = resolveEvidencePaths(source, pending.evidence);
+    const evidencePaths = resolveEvidencePaths(source, pending.evidence, filter?.actor);
 
     allEntries.push({
       domainIds: [],
@@ -204,7 +216,7 @@ export function listConceptsProjection(
 
   return {
     items,
-    groups: buildConceptGroups(source, filtered, groupBy),
+    groups: buildConceptGroups(source, filtered, groupBy, filter?.actor),
     counts: {
       all: certifiedCount + pendingCount + invalidCount,
       pending: pendingCount,
@@ -232,7 +244,7 @@ function relationsForConcept(source: ProjectionSource, conceptId: string): Runti
  */
 export function graphProjection(
   source: ProjectionSource,
-  options?: { center_id?: string; relation_type?: string },
+  options?: { center_id?: string; relation_type?: string; actor?: ActorFilter },
 ): GraphResponse {
   const validCertified = new Map<string, Concept>();
   for (const rec of source.conceptsById.values()) {
@@ -244,6 +256,10 @@ export function graphProjection(
   const toGraphNode = (c: Concept, isCenter?: boolean): GraphNode => {
     const firstEv = c.evidence[0];
     const runtimeFirstDoc = firstEv ? source.documentsById.get(firstEv.document_id) : undefined;
+    const firstEvVisible =
+      !options?.actor ||
+      !runtimeFirstDoc ||
+      canActorSeeAuthor(options.actor, runtimeFirstDoc.document.author_user_id);
     return {
       id: c.id,
       name: c.name,
@@ -258,9 +274,11 @@ export function graphProjection(
         ? {
             first_evidence: {
               document_id: firstEv.document_id,
-              relative_path: runtimeFirstDoc?.document.relative_path ?? firstEv.relative_path,
+              relative_path: firstEvVisible
+                ? (runtimeFirstDoc?.document.relative_path ?? firstEv.relative_path)
+                : "",
               locator: firstEv.locator,
-              source_exists: runtimeFirstDoc !== undefined,
+              source_exists: firstEvVisible && runtimeFirstDoc !== undefined,
             },
           }
         : {}),

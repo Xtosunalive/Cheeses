@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { CertifiedConceptDetail } from "@/features/concepts/CertifiedConceptDetail";
+import { CertifiedConceptDetail } from "@/features/glossary/CertifiedConceptDetail";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { ToastApiBinding } from "@/lib/toast";

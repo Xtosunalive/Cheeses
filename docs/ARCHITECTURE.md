@@ -18,7 +18,7 @@
   - **管理员同机 Obsidian**：服务端部署下，日常协作者统一通过 Web 与 MCP 接入；Obsidian 限管理员同机挂载维护自由正文与 Git 备份，`block-patcher` 持续保护 `## 要点` 与 `## 说明与思考`。
   - **外部 AI 客户端（MCP）**：经 `stdio` 或服务化 `POST /mcp`（多客户端独立命名 Bearer 令牌 + 绑定制约的知识域子集）仅调用 7 个只读工具（`Rule 8` 锁死 0 写工具；`ADR-094` 起 `get_source_excerpt` 一律读确认快照，并补齐服务级 `instructions` 与入参说明）。
 - **明确不做（`3.0` 池与永久禁止）**：
-  - `3.0` 池：OIDC 单点登录验收与启用（`ADR-094`，M15 现有代码暂留存）、问答引用回写独立通道与两步核验飞轮、缺失词条缺口清单、申请/批准/下载他人原文、已核验问答库、独立 CLI 入口、浏览器直接上传原始 `.md`（`D1`）、飞书/钉钉/企微专有通讯录适配器（`D6`）、Apache Ossie 双向交换、Web 端聊天问答页、`Sigma.js v3` WebGL 图谱、`jsdiff` 双栏手动合并、`simple-git` 时间线 UI、外部只读源挂载、`retired + replaced_by` 合并流、1,000 篇独立压测、`node:sqlite` 迁移、375px 手机端适配与完整读屏改造；
+  - `3.0` 池：OIDC 单点登录验收与启用（接口与代码保留、`v2.0` 默认关闭，`3.0` 启用与联调）、问答引用回写独立通道与两步核验飞轮、缺失词条缺口清单、申请/批准/下载他人原文、已核验问答库、独立 CLI 入口、浏览器直接上传原始 `.md`（`D1`）、飞书/钉钉/企微专有通讯录适配器（`D6`）、Apache Ossie 双向交换、Web 端聊天问答页、`Sigma.js v3` WebGL 图谱、`jsdiff` 双栏手动合并、`simple-git` 时间线 UI、外部只读源挂载、`retired + replaced_by` 合并流、1,000 篇独立压测、`node:sqlite` 迁移、375px 手机端适配与完整读屏改造；
   - 永久取消/禁止：人物软模板填表已取消；永久不做 Postgres / pgvector / Redis / Neo4j / Docker 多容器与重型 Agent 框架。
 
 ---
@@ -35,7 +35,7 @@
   - **3 档风险（自研 Hono 声明表 `core/risk-policy.ts`）**：`L1`（只读 + 作者自理本人文档新 `pending` + 补充 `evidence / aliases / tags` 无冲突走 **`core/merge.ts` 字段级 3-Way 自动合并**直落盘）｜`L2`（同字段碰撞/超 20 版本窗口返 `409` + 前端一键转提案，跨人同义归并/跨人语义候选关系路由对应 `Domain Steward`）｜`L3`（改正式概念定义、删概念/关系等正式内容写对 `Contributor` 转 `ChangeProposal` 返 `202`；`access_policy` / 域 / 设置 / 组织 / 备份 / 令牌等系统级配置一律仅 `Owner`，非 `Owner` 直返 `403`）。
   - **跨真身 + 双 SQLite 提交协议**：涉及真身文件的正式写均在 `CommandService.runExclusive` 串行队列按「① 落含 `intent_id + pre_file_sha256` 的 `.cheeses/write-intent.json` 意图 → ② 原子写真身 → ③ `collab.sqlite` 单事务写快照/活动/哈希链/游标 + 刷链头外部锚点并清意图 → ④ 同步 `index.sqlite` 派生投影」执行，启动检出残留意图且链内无 `intent_id` 且文件哈希已变时记 `recovery_gap`（纯 `collab.sqlite` 写直接走单事务不落意图文件）。
 - **5 道服务化安全防线**：
-  1. **身份网关门**：`AuthStack`（本地 `scrypt`+Session；OIDC 移出 `v2.0` 验收、M15 代码暂留存）三态裁决，坏凭据 `401` 严拒不降级，免登录模式强验回环且禁代理头；
+  1. **身份网关门**：`AuthStack`（本地 `scrypt`+Session；OIDC 接口与代码保留、`v2.0` 默认关闭、不参与 `v2.0` 验收）三态裁决，坏凭据 `401` 严拒不降级，免登录模式强验回环且禁代理头；
   2. **角色与风险门**：全写路由必过 `core/action-factory.ts` + 自研 `core/risk-policy.ts` + `VAL-01~12`；
   3. **并发合并与提案门**：L1 3-Way 自动合并，冲突返 `409` + 一键转提案，正式内容 L3 对 `Contributor` 转 `ChangeProposal`（`202`）；
   4. **AI/PII 出域门**：`core/policy` 四元组裁决 + 组织主数据一源自动灌入带护栏 PII 脱敏 + 部门角色消歧；

@@ -59,7 +59,7 @@ test.describe("cheeses 0.2 M5 浏览器级 E2E（剧本 8：实时同步胶囊 /
       const navRail = page.getByTestId("nav-rail");
       await expect(navRail).toHaveAttribute("data-collapsed", "true");
       await expect(navRail.locator(".ant-badge")).toHaveCount(0);
-      const firstIcon = page.getByTestId("nav-concepts").locator("svg").first();
+      const firstIcon = page.getByTestId("nav-glossary").locator("svg").first();
       const collapsedBox = await firstIcon.boundingBox();
       expect(collapsedBox).not.toBeNull();
 
@@ -75,7 +75,7 @@ test.describe("cheeses 0.2 M5 浏览器级 E2E（剧本 8：实时同步胶囊 /
       await page.mouse.move(720, 400);
       await expect(navRail).toHaveAttribute("data-collapsed", "true");
 
-      await navigateToView(page, "文档库");
+      await navigateToView(page, "数据源");
       await page.mouse.move(720, 400);
 
       // ADR-054①：顶栏同步图标退役，扫描/重建兜底唯一收口在设置页统一流水卡
@@ -98,7 +98,7 @@ test.describe("cheeses 0.2 M5 浏览器级 E2E（剧本 8：实时同步胶囊 /
         )
         .toBe(true);
       await page.reload({ waitUntil: "networkidle" });
-      await navigateToView(page, "文档库");
+      await navigateToView(page, "数据源");
       await expect(
         page.locator('[data-testid="doc-tree-file"][data-doc-path="notes/live-sync.md"]'),
       ).toBeVisible();
@@ -149,7 +149,7 @@ test.describe("cheeses 0.2 M5 浏览器级 E2E（剧本 8：实时同步胶囊 /
         .toBe(true);
 
       await page.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
-      await navigateToView(page, "文档库");
+      await navigateToView(page, "数据源");
       await page.mouse.move(720, 400);
 
       const rowOf = (docPath: string) =>
@@ -174,7 +174,7 @@ test.describe("cheeses 0.2 M5 浏览器级 E2E（剧本 8：实时同步胶囊 /
         .locator('[data-testid="doc-tree-file"][data-doc-path="notes/nested/tree-b.md"]')
         .click();
       const breadcrumbs = page.getByTestId("breadcrumbs");
-      await expect(breadcrumbs).toContainText("文档库");
+      await expect(breadcrumbs).toContainText("数据源");
       await expect(breadcrumbs).toContainText("notes");
       await expect(breadcrumbs).toContainText("nested");
       await expect(breadcrumbs).not.toContainText("tree-b.md");
@@ -226,7 +226,7 @@ test.describe("cheeses 0.2 M5 浏览器级 E2E（剧本 8：实时同步胶囊 /
         .pending_concepts;
       expect(pendingAfterApi).toBe(pendingBefore);
       await page.reload({ waitUntil: "networkidle" });
-      await navigateToView(page, "文档库");
+      await navigateToView(page, "数据源");
       await page.mouse.move(720, 400);
       await expect(rowOf("archive/new-linked.md")).toHaveCount(0);
 
@@ -301,7 +301,7 @@ test.describe("cheeses 0.2 M5 浏览器级 E2E（剧本 8：实时同步胶囊 /
         )
         .toBe(true);
       await page.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
-      await navigateToView(page, "文档库");
+      await navigateToView(page, "数据源");
       await page.mouse.move(720, 400);
       await expect(
         page.locator('[data-testid="doc-tree-file"][data-doc-path="notes/rebuild-viz.md"]'),
@@ -321,7 +321,7 @@ test.describe("cheeses 0.2 M5 浏览器级 E2E（剧本 8：实时同步胶囊 /
       await page.keyboard.press("Escape");
 
       // Rule 7 字级与原生 Typography 断言回到文档库业务视图（设置页不承载该视觉量尺）
-      await navigateToView(page, "文档库");
+      await navigateToView(page, "数据源");
       const forbiddenClassCount = await page.evaluate(
         () => document.body.querySelectorAll(".t-12, .t-14, .t-18").length,
       );

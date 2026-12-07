@@ -61,7 +61,7 @@ export function replacePendingAllOp(db: Database.Database, items: readonly Pendi
   // INSERT OR IGNORE：若同名 pending_key 已被保留的 llm_discovery 或 manual_selection 占用，
   // 重扫双链时不抛 UNIQUE 约束冲突且不覆盖已有富草稿/手动暂存行。
   const insert = db.prepare(
-    "INSERT OR IGNORE INTO pending_concepts (pending_key, origin, run_id, name, normalized_name, draft_summary, draft_key_points_json, draft_properties_json, suggested_domain_id, evidence_json, discovered_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT OR IGNORE INTO pending_concepts (pending_key, origin, run_id, name, normalized_name, draft_summary, draft_key_points_json, draft_properties_json, suggested_domain_id, owner_user_id, evidence_json, discovered_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   );
   const now = new Date().toISOString();
   for (const item of items) {
@@ -76,6 +76,7 @@ export function replacePendingAllOp(db: Database.Database, items: readonly Pendi
       row.draftKeyPointsJson,
       row.draftPropertiesJson,
       row.suggestedDomainId,
+      row.ownerUserId,
       row.evidenceJson,
       row.discoveredAt,
     );
@@ -85,7 +86,7 @@ export function replacePendingAllOp(db: Database.Database, items: readonly Pendi
 export function upsertPendingOp(db: Database.Database, item: PendingConcept): void {
   const row = pendingRowValues(item, new Date().toISOString());
   db.prepare(
-    "INSERT OR REPLACE INTO pending_concepts (pending_key, origin, run_id, name, normalized_name, draft_summary, draft_key_points_json, draft_properties_json, suggested_domain_id, evidence_json, discovered_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT OR REPLACE INTO pending_concepts (pending_key, origin, run_id, name, normalized_name, draft_summary, draft_key_points_json, draft_properties_json, suggested_domain_id, owner_user_id, evidence_json, discovered_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   ).run(
     row.pendingKey,
     row.origin,
@@ -96,6 +97,7 @@ export function upsertPendingOp(db: Database.Database, item: PendingConcept): vo
     row.draftKeyPointsJson,
     row.draftPropertiesJson,
     row.suggestedDomainId,
+    row.ownerUserId,
     row.evidenceJson,
     row.discoveredAt,
   );

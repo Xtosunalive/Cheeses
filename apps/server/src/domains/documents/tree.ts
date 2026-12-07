@@ -10,6 +10,7 @@ import {
   isBlacklistedRelPath,
   isPendingEvidenceQuarantined,
 } from "../../core/ignore-paths.js";
+import type { ActorFilter } from "../../core/member-source-dirs.js";
 import type { ReadModelStore, RuntimeDocument } from "../../core/read-model.js";
 import type { DiscovererPort } from "../discovery/index.js";
 import { listValidCertifiedConcepts } from "./scanner.js";
@@ -39,7 +40,7 @@ function normalizeDirPath(raw: string): string {
     .replace(/\/+$/, "");
 }
 
-function buildDocumentTree(
+export function buildDocumentTree(
   docs: readonly RuntimeDocument[],
   ignorePaths: readonly { source_root?: string; path_prefix: string }[],
 ): DocumentTreeNode[] {
@@ -120,54 +121,13 @@ function buildDocumentTree(
   return finalize(root);
 }
 
-export function documentsTreeProjection(
+export function buildDocumentListItems(
   store: ReadModelStore,
   discoverer: DiscovererPort,
-  query?: DocumentsTreeQuery,
-): DocumentsTreeResponse {
-  const driftedOnly = isTrueFlag(query?.drifted_only);
-  const includeBlacklisted = isTrueFlag(query?.include_blacklisted);
-  const dirPath = query?.dir_path ? normalizeDirPath(query.dir_path) : undefined;
-  const qTerm = query?.q ? normalizeTerm(query.q) : "";
-
-  const ignorePaths = store.getOntology().ignore_paths;
-  const allDocs = store.listDocuments();
-
-  // 口径红线（AC-R1-05）：拉黑冻结期文档不参与 total / drifted_count 计数，
-  // 且实时叠加 ignore_paths 前缀判定，杜绝 addIgnorePath 与 rebuildFromDisk 窗口期内的闪现。
-  const activeDocs = allDocs.filter(
-    (d) =>
-      !d.document.excluded_by_blacklist &&
-      !isBlacklistedRelPath(d.document.relative_path, ignorePaths),
-  );
-  const total = activeDocs.length;
-  const driftedCount = activeDocs.filter((d) => d.document.status === "drifted").length;
-
-  const visibleDocs = includeBlacklisted ? allDocs : activeDocs;
-
-  const filteredDocs = visibleDocs.filter((runtimeDoc) => {
-    if (driftedOnly && runtimeDoc.document.status !== "drifted") {
-      return false;
-    }
-    if (dirPath !== undefined) {
-      const lastSlash = runtimeDoc.document.relative_path.lastIndexOf("/");
-      const parentDir =
-        lastSlash === -1 ? "" : runtimeDoc.document.relative_path.slice(0, lastSlash);
-      if (parentDir !== dirPath) {
-        return false;
-      }
-    }
-    if (qTerm) {
-      const hay = normalizeTerm(
-        `${runtimeDoc.document.title} ${runtimeDoc.document.relative_path}`,
-      );
-      if (!hay.includes(qTerm)) {
-        return false;
-      }
-    }
-    return true;
-  });
-
+  docs: readonly RuntimeDocument[],
+  ignorePaths: readonly { source_root?: string; path_prefix: string }[],
+  actor?: ActorFilter,
+): DocumentListItem[] {
   // Build per-document certified concept & pending concept sets
   const certifiedByDocId = new Map<string, Set<string>>();
   for (const rec of store.conceptsById.values()) {
@@ -185,7 +145,7 @@ export function documentsTreeProjection(
   }
 
   const pendingByDocId = new Map<string, Set<string>>();
-  for (const pending of store.pendingConcepts.values()) {
+  for (const pending of store.listPendingConcepts(actor)) {
     // ADR-071 ②：已排除目录候选与列表 pending_count 同口径隔离（取消排除即恢复）。
     if (isPendingEvidenceQuarantined(pending.evidence, ignorePaths)) {
       continue;
@@ -203,7 +163,7 @@ export function documentsTreeProjection(
   const certifiedConcepts = listValidCertifiedConcepts(store);
   const decisions = store.getDecisions();
 
-  const items: DocumentListItem[] = filteredDocs.map((runtimeDoc) => {
+  return docs.map((runtimeDoc) => {
     const doc = runtimeDoc.document;
     const certifiedSet = new Set<string>(certifiedByDocId.get(doc.id) ?? []);
     const pendingSet = new Set<string>(pendingByDocId.get(doc.id) ?? []);
@@ -241,6 +201,58 @@ export function documentsTreeProjection(
       pending_count: pendingSet.size,
     };
   });
+}
+
+export function documentsTreeProjection(
+  store: ReadModelStore,
+  discoverer: DiscovererPort,
+  query?: DocumentsTreeQuery,
+  actor?: ActorFilter,
+): DocumentsTreeResponse {
+  const driftedOnly = isTrueFlag(query?.drifted_only);
+  const includeBlacklisted = isTrueFlag(query?.include_blacklisted);
+  const dirPath = query?.dir_path ? normalizeDirPath(query.dir_path) : undefined;
+  const qTerm = query?.q ? normalizeTerm(query.q) : "";
+
+  const ignorePaths = store.getOntology().ignore_paths;
+  const allDocs = store.listDocuments({ actor });
+
+  // 口径红线（AC-R1-05）：拉黑冻结期文档不参与 total / drifted_count 计数，
+  // 且实时叠加 ignore_paths 前缀判定，杜绝 addIgnorePath 与 rebuildFromDisk 窗口期内的闪现。
+  const activeDocs = allDocs.filter(
+    (d) =>
+      !d.document.excluded_by_blacklist &&
+      !isBlacklistedRelPath(d.document.relative_path, ignorePaths),
+  );
+  const total = activeDocs.length;
+  const driftedCount = activeDocs.filter((d) => d.document.status === "drifted").length;
+
+  const visibleDocs = includeBlacklisted ? allDocs : activeDocs;
+
+  const filteredDocs = visibleDocs.filter((runtimeDoc) => {
+    if (driftedOnly && runtimeDoc.document.status !== "drifted") {
+      return false;
+    }
+    if (dirPath !== undefined) {
+      const lastSlash = runtimeDoc.document.relative_path.lastIndexOf("/");
+      const parentDir =
+        lastSlash === -1 ? "" : runtimeDoc.document.relative_path.slice(0, lastSlash);
+      if (parentDir !== dirPath) {
+        return false;
+      }
+    }
+    if (qTerm) {
+      const hay = normalizeTerm(
+        `${runtimeDoc.document.title} ${runtimeDoc.document.relative_path}`,
+      );
+      if (!hay.includes(qTerm)) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  const items = buildDocumentListItems(store, discoverer, filteredDocs, ignorePaths, actor);
 
   // 三层树始终呈现全库导航结构（仅随 include_blacklisted 纳入/排除黑名单子树），
   // dir_path / drifted_only / q 只作用于右侧同构汇总表 items。

@@ -223,4 +223,22 @@ describe("v2.0 M15 routes: auth / org / backup / audit", () => {
       collab.close();
     }
   });
+
+  it("keeps OIDC disabled by default in v2.0 (oidc_enabled=false and 404 on /oidc/*)", async () => {
+    const { app, collab } = buildTestHarness("required");
+    try {
+      const statusRes = await app.request(API_PATHS.AUTH_STATUS);
+      expect(statusRes.status).toBe(200);
+      const statusJson = (await statusRes.json()) as { oidc_enabled: boolean };
+      expect(statusJson.oidc_enabled).toBe(false);
+
+      const loginRes = await app.request(API_PATHS.AUTH_OIDC_LOGIN);
+      expect(loginRes.status).toBe(404);
+
+      const callbackRes = await app.request(API_PATHS.AUTH_OIDC_CALLBACK);
+      expect(callbackRes.status).toBe(404);
+    } finally {
+      collab.close();
+    }
+  });
 });

@@ -1,6 +1,5 @@
 import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
-import { DocumentDetailView } from "@/features/documents/DocumentDetailView";
 import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { rememberRecentDoc } from "@/lib/recent-docs";
@@ -8,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Button, Splitter, Tooltip, theme } from "antd";
 import { PanelLeftOpen } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { DocumentDetailView } from "./DocumentDetailView";
 import { DocumentTreeSidebar } from "./DocumentTreeSidebar";
 import { DocumentsInboxOverview } from "./DocumentsInboxOverview";
 

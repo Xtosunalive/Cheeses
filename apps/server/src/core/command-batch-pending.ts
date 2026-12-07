@@ -40,6 +40,7 @@ function dedupePendingKeys(rawKeys: readonly string[]): string[] {
 export async function batchConfirmPendingConceptsImpl(
   kernel: CommandKernel,
   input: BatchPendingKeysRequest,
+  actorUserId?: string,
 ): Promise<BatchConfirmConceptsResponse> {
   const keys = dedupePendingKeys(input.pending_keys);
   const confirmed: BatchConfirmConceptsResponse["confirmed"] = [];
@@ -61,16 +62,20 @@ export async function batchConfirmPendingConceptsImpl(
       continue;
     }
     try {
-      const res = await confirmConceptImpl(kernel, {
-        pending_key: pending.pending_key,
-        name: pending.name.trim(),
-        aliases: pending.draft_aliases ?? [],
-        summary: (pending.draft_summary ?? "").trim(),
-        key_points: (pending.draft_key_points ?? []).map((p) => p.trim()).filter(Boolean),
-        tags: [],
-        properties: pending.draft_properties ?? {},
-        evidence: pending.evidence,
-      });
+      const res = await confirmConceptImpl(
+        kernel,
+        {
+          pending_key: pending.pending_key,
+          name: pending.name.trim(),
+          aliases: pending.draft_aliases ?? [],
+          summary: (pending.draft_summary ?? "").trim(),
+          key_points: (pending.draft_key_points ?? []).map((p) => p.trim()).filter(Boolean),
+          tags: [],
+          properties: pending.draft_properties ?? {},
+          evidence: pending.evidence,
+        },
+        actorUserId,
+      );
       confirmed.push({
         pending_key: pending.pending_key,
         concept_id: res.concept.id,

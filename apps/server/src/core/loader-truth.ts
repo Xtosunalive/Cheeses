@@ -20,6 +20,7 @@ import {
 import type { z } from "zod";
 import { assertPathInSandbox } from "../boot/sandbox.js";
 import { parseStrictYaml } from "./loader-yaml.js";
+import { validateMemberSourceDirs } from "./member-source-dirs.js";
 
 export function sha256Hex(content: string | Buffer): string {
   return `sha256:${crypto.createHash("sha256").update(content).digest("hex")}`;
@@ -114,12 +115,22 @@ function loadOptionalTruthYaml<T>(
 }
 
 export function loadOntologyFile(libraryRealDir: string): { file: OntologyFile; exists: boolean } {
-  return loadOptionalTruthYaml(
+  const loaded = loadOptionalTruthYaml(
     libraryRealDir,
     "ontology/ontology.yaml",
     OntologyFileSchema,
     createDefaultOntologyFile,
   );
+  if (loaded.file.member_source_dirs && loaded.file.member_source_dirs.length > 0) {
+    return {
+      exists: loaded.exists,
+      file: {
+        ...loaded.file,
+        member_source_dirs: validateMemberSourceDirs(loaded.file.member_source_dirs),
+      },
+    };
+  }
+  return loaded;
 }
 
 export function loadRelationsFile(libraryRealDir: string): {

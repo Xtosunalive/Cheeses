@@ -41,4 +41,8 @@ export const queryKeys = {
   orgUsers: ["org-users"] as const,
   orgDepartments: ["org-departments"] as const,
   auditChainVerify: ["audit-chain-verify"] as const,
+  // --- v2.0 M16（Glossary 域资产树 / 概念观测与活动流） ---
+  domainAssetsTree: (domainId: string) => ["domain-assets-tree", domainId] as const,
+  conceptObservability: (id: string) => ["concept-observability", id] as const,
+  conceptActivity: (id: string) => ["concept-activity", id] as const,
 };

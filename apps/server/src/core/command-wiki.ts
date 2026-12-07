@@ -32,6 +32,7 @@ export async function applyWikiDraftImpl(
   kernel: CommandKernel,
   conceptId: string,
   input: WikiApplyRequest,
+  actorUserId?: string,
 ): Promise<ConceptWriteResponse> {
   const runtime = kernel.store.getConceptById(conceptId);
   if (
@@ -108,6 +109,14 @@ export async function applyWikiDraftImpl(
     properties: runtime.concept.properties,
     evidence: runtime.concept.evidence,
     lifecycle: runtime.concept.lifecycle,
+    ...(runtime.concept.created_by_user_id
+      ? { created_by_user_id: runtime.concept.created_by_user_id }
+      : {}),
+    ...(actorUserId
+      ? { updated_by_user_id: actorUserId }
+      : runtime.concept.updated_by_user_id
+        ? { updated_by_user_id: runtime.concept.updated_by_user_id }
+        : {}),
   };
   const patchedBody = applyWikiToFreeform(split.bodyRaw, finalMarkdown, input.mode);
   const proposedMarkdown = serializeConceptMarkdown(nextFrontmatter, patchedBody);

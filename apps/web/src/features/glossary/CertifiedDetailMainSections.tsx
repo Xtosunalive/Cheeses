@@ -1,7 +1,10 @@
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import type { ConceptDetailResponse } from "@cheeses/shared";
-import { Alert, Button, type FormInstance } from "antd";
+import { Alert, Button, type FormInstance, Tabs } from "antd";
+import { useState } from "react";
 import { EvidenceSection, FormatErrorBanner, RelationsSection } from "./CertifiedDetailSections";
+import { ConceptActivityTab } from "./ConceptActivityTab";
+import { ConceptAssetsTab } from "./ConceptAssetsTab";
 import { ConceptDetailEditForm, type ConceptEditFormValues } from "./ConceptDetailEditForm";
 import { ConceptDetailHeaderBar } from "./ConceptDetailHeaderBar";
 import {
@@ -10,6 +13,10 @@ import {
   PropertyList,
   SummaryBox,
 } from "./ConceptDetailReadSections";
+import { ConceptGraphTab } from "./ConceptGraphTab";
+import { ConceptObservabilityTab } from "./ConceptObservabilityTab";
+import { ConceptPropertiesTab } from "./ConceptPropertiesTab";
+import { ConceptTermsTab } from "./ConceptTermsTab";
 import { PendingRelationsSection } from "./PendingRelationsSection";
 import { WakeupPanel } from "./WakeupPanel";
 import { WikiDraftSection } from "./WikiDraftSection";
@@ -44,6 +51,7 @@ export interface CertifiedDetailMainSectionsProps {
   onRemoveEvidenceKey: (key: string) => void;
   onRestoreEvidence: () => void;
   onConflict: () => void;
+  onOpenInGraph?: (conceptId: string) => void;
 }
 
 export function CertifiedDetailMainSections({
@@ -71,41 +79,17 @@ export function CertifiedDetailMainSections({
   onRemoveEvidenceKey,
   onRestoreEvidence,
   onConflict,
+  onOpenInGraph,
 }: CertifiedDetailMainSectionsProps) {
-  return (
-    <div
-      className="flex flex-col gap-7"
-      data-testid="certified-concept-detail"
-      data-mode={editMode ? "edit" : "read"}
-    >
-      {mode === "page" ? <SemanticPageTitle title={data.concept.name} /> : null}
-      {isInvalid && data.format_error ? (
-        <FormatErrorBanner formatError={data.format_error} />
-      ) : null}
+  const [activeTab, setActiveTab] = useState("overview");
 
-      <ConceptDetailHeaderBar
-        variant={mode}
-        editMode={editMode}
-        conceptName={data.concept.name}
-        certification={data.concept.certification}
-        formatStatus={data.concept.format_status}
-        piiTagged={data.pii_tagged}
-        editDisabled={isInvalid}
-        saveDisabled={!dirty || isInvalid}
-        saveLoading={savePending}
-        cancelDisabled={savePending}
-        onBackToOrigin={onBackToOrigin}
-        onEnterEdit={onEnterEdit}
-        onSave={onSave}
-        onCancelEdit={onCancelEdit}
-      />
+  const handleEnterEdit = () => {
+    setActiveTab("overview");
+    onEnterEdit();
+  };
 
-      {formError ? (
-        <div data-testid="certified-form-error">
-          <Alert type="error" showIcon title={formError} />
-        </div>
-      ) : null}
-
+  const overviewBody = (
+    <div className="flex flex-col gap-7 pt-2">
       {editMode ? (
         <ConceptDetailEditForm
           form={form}
@@ -135,7 +119,6 @@ export function CertifiedDetailMainSections({
         onOpenCreateRelation={onOpenCreateRelation}
       />
 
-      {/* M9：AI 待确认候选关系审核区（无候选时不渲染；页面与抽屉两种形态都挂载） */}
       <PendingRelationsSection
         pendingRelations={data.pending_relations ?? []}
         onOpenPending={onOpenPendingConcept}
@@ -210,6 +193,117 @@ export function CertifiedDetailMainSections({
           initialDraft={data.wiki_draft}
           onConflict={onConflict}
         />
+      )}
+    </div>
+  );
+
+  return (
+    <div
+      className="flex flex-col gap-5"
+      data-testid="certified-concept-detail"
+      data-mode={editMode ? "edit" : "read"}
+    >
+      {mode === "page" ? <SemanticPageTitle title={data.concept.name} /> : null}
+      {isInvalid && data.format_error ? (
+        <FormatErrorBanner formatError={data.format_error} />
+      ) : null}
+
+      <ConceptDetailHeaderBar
+        variant={mode}
+        editMode={editMode}
+        conceptName={data.concept.name}
+        certification={data.concept.certification}
+        formatStatus={data.concept.format_status}
+        piiTagged={data.pii_tagged}
+        editDisabled={isInvalid}
+        saveDisabled={!dirty || isInvalid}
+        saveLoading={savePending}
+        cancelDisabled={savePending}
+        onBackToOrigin={onBackToOrigin}
+        onEnterEdit={handleEnterEdit}
+        onSave={onSave}
+        onCancelEdit={onCancelEdit}
+      />
+
+      {formError ? (
+        <div data-testid="certified-form-error">
+          <Alert type="error" showIcon title={formError} />
+        </div>
+      ) : null}
+
+      {mode === "page" ? (
+        <Tabs
+          key={data.concept.id}
+          activeKey={editMode ? "overview" : activeTab}
+          onChange={(key) => {
+            if (!editMode) setActiveTab(key);
+          }}
+          items={[
+            {
+              key: "overview",
+              label: <span data-testid="concept-tab-overview">概览</span>,
+              children: overviewBody,
+            },
+            {
+              key: "terms",
+              label: <span data-testid="concept-tab-terms">术语</span>,
+              children: (
+                <ConceptTermsTab
+                  data={data}
+                  disabled={isInvalid}
+                  onOpenConcept={onOpenConcept}
+                  onConflict={onConflict}
+                />
+              ),
+            },
+            {
+              key: "assets",
+              label: <span data-testid="concept-tab-assets">资产</span>,
+              children: (
+                <ConceptAssetsTab
+                  data={data}
+                  onOpenDocument={onOpenDocument}
+                  onConflict={onConflict}
+                />
+              ),
+            },
+            {
+              key: "graph",
+              label: <span data-testid="concept-tab-graph">关系图谱</span>,
+              children: (
+                <ConceptGraphTab
+                  data={data}
+                  disabled={isInvalid}
+                  deleteRelationPending={deleteRelationPending}
+                  onOpenConcept={onOpenConcept}
+                  onOpenPendingConcept={onOpenPendingConcept}
+                  onOpenInGraph={onOpenInGraph ?? (() => undefined)}
+                  onDeleteRelation={onDeleteRelation}
+                  onOpenCreateRelation={onOpenCreateRelation}
+                />
+              ),
+            },
+            {
+              key: "activity",
+              label: <span data-testid="concept-tab-activity">活动信息流</span>,
+              children: <ConceptActivityTab conceptId={data.concept.id} />,
+            },
+            {
+              key: "properties",
+              label: <span data-testid="concept-tab-properties">自定义属性</span>,
+              children: (
+                <ConceptPropertiesTab data={data} disabled={isInvalid} onConflict={onConflict} />
+              ),
+            },
+            {
+              key: "observability",
+              label: <span data-testid="concept-tab-observability">数据观测</span>,
+              children: <ConceptObservabilityTab conceptId={data.concept.id} />,
+            },
+          ]}
+        />
+      ) : (
+        overviewBody
       )}
     </div>
   );

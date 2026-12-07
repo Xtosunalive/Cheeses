@@ -1,7 +1,7 @@
 import { ConceptStatusDot, PiiBadge } from "@/components/shell/StatusBadge";
-import { pathLineForGroupBy } from "@/features/concepts/concept-card-content";
-import { ConceptCardExpansionBody } from "@/features/concepts/concept-card-expansion";
-import { isRealPointerEnter } from "@/features/concepts/pointer-tracker";
+import { pathLineForGroupBy } from "@/features/glossary/concept-card-content";
+import { ConceptCardExpansionBody } from "@/features/glossary/concept-card-expansion";
+import { isRealPointerEnter } from "@/features/glossary/pointer-tracker";
 import type { ConceptCard, ConceptGroupBy } from "@cheeses/shared";
 import { Typography, theme } from "antd";
 import { motion } from "motion/react";

@@ -1,5 +1,6 @@
 import type { SynonymCluster } from "@cheeses/shared";
 import { isPendingEvidenceQuarantined } from "../../core/ignore-paths.js";
+import type { ActorFilter } from "../../core/member-source-dirs.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 
 /**
@@ -8,9 +9,12 @@ import type { ReadModelStore } from "../../core/read-model.js";
  * `ontology.yaml#ignore_paths` 即整组隐藏（避免归并预览泄漏已排除目录的候选名）；
  * 取消排除后随成员一并恢复。纯读函数，零缓存零副作用。
  */
-export function listVisibleSynonymClusters(store: ReadModelStore): SynonymCluster[] {
+export function listVisibleSynonymClusters(
+  store: ReadModelStore,
+  actor?: ActorFilter,
+): SynonymCluster[] {
   const ignorePaths = store.getOntology().ignore_paths;
-  return store.listSynonymClusters().filter(
+  return store.listSynonymClusters(actor).filter(
     (cluster) =>
       !cluster.member_pending_keys.some((key) => {
         const member = store.getPendingConcept(key);

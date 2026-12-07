@@ -186,7 +186,9 @@ function buildFallbackEvidenceGroups(
     if (!group) {
       group = {
         document_id: ev.document_id,
-        relative_path: ev.relative_path,
+        relative_path: ev.can_open_source === false ? "" : ev.relative_path,
+        ...(ev.document_title ? { document_title: ev.document_title } : {}),
+        ...(ev.can_open_source !== undefined ? { can_open_source: ev.can_open_source } : {}),
         source_exists: ev.source_exists,
         ...(ev.source_status ? { source_status: ev.source_status } : {}),
         items: [],
@@ -279,90 +281,108 @@ export function EvidenceSection({
                 key={groups.map((g) => g.document_id).join("|")}
                 size="small"
                 defaultActiveKey={defaultActiveKeys}
-                items={groups.map((group) => ({
-                  key: group.document_id,
-                  label: (
-                    <div
-                      className="flex min-w-0 flex-wrap items-center gap-2"
-                      data-testid="evidence-document-group"
-                      data-document-path={group.relative_path}
-                    >
-                      <span
-                        className="min-w-0 truncate font-medium"
-                        style={{ color: token.colorText }}
+                items={groups.map((group) => {
+                  const canOpen = group.can_open_source !== false;
+                  const groupHeading = canOpen
+                    ? group.relative_path || group.document_title || group.document_id
+                    : group.document_title || "协作者文档";
+                  return {
+                    key: group.document_id,
+                    label: (
+                      <div
+                        className="flex min-w-0 flex-wrap items-center gap-2"
+                        data-testid="evidence-document-group"
+                        data-document-path={canOpen ? group.relative_path : undefined}
+                        data-can-open={canOpen ? "true" : "false"}
                       >
-                        {group.relative_path}
-                      </span>
-                      <span className="shrink-0 tabular-nums" style={mutedStyle}>
-                        {group.items.length} 处
-                      </span>
-                      {!group.source_exists ? (
-                        <Tag data-testid="evidence-source-removed" style={{ marginInlineEnd: 0 }}>
-                          原文件已移除
-                        </Tag>
-                      ) : group.source_status === "drifted" ? (
-                        // ADR-080 零彩底：琥珀点 + 主文字替代黄底 Tag
                         <span
-                          className="inline-flex shrink-0 items-center gap-1.5 micro"
+                          className="min-w-0 truncate font-medium"
                           style={{ color: token.colorText }}
                         >
-                          <span
-                            aria-hidden="true"
-                            className="h-1.5 w-1.5 rounded-full"
-                            style={{ background: token.colorWarning }}
-                          />
-                          原文有改动
+                          {groupHeading}
                         </span>
-                      ) : null}
-                    </div>
-                  ),
-                  children: (
-                    <div className="space-y-1.5">
-                      {group.items.map((ev, index) => {
-                        const clickable = group.source_exists && Boolean(onOpenDocument);
-                        const removeAction = onRemoveEvidence ? (
-                          <Tooltip
-                            title={
-                              reachedMinEvidence
-                                ? `至少保留 ${minEvidenceCount} 条来源证据`
-                                : "移除此出处"
-                            }
-                            trigger={["hover", "focus"]}
+                        <span className="shrink-0 tabular-nums" style={mutedStyle}>
+                          {group.items.length} 处
+                        </span>
+                        {!canOpen ? (
+                          <Tag
+                            data-testid="evidence-restricted-source"
+                            style={{ marginInlineEnd: 0 }}
                           >
-                            <Button
-                              type="text"
-                              size="small"
-                              icon={<Trash2 />}
-                              disabled={removeDisabled || reachedMinEvidence}
-                              onClick={() => onRemoveEvidence(ev)}
-                              aria-label={`移除出处 ${formatLocatorLabel(ev.locator)}`}
-                              data-testid="btn-remove-evidence"
-                              data-locator={ev.locator}
+                            他人材料（仅摘录）
+                          </Tag>
+                        ) : !group.source_exists ? (
+                          <Tag data-testid="evidence-source-removed" style={{ marginInlineEnd: 0 }}>
+                            原文件已移除
+                          </Tag>
+                        ) : group.source_status === "drifted" ? (
+                          // ADR-080 零彩底：琥珀点 + 主文字替代黄底 Tag
+                          <span
+                            className="inline-flex shrink-0 items-center gap-1.5 micro"
+                            style={{ color: token.colorText }}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="h-1.5 w-1.5 rounded-full"
+                              style={{ background: token.colorWarning }}
                             />
-                          </Tooltip>
-                        ) : undefined;
-                        return (
-                          <EvidenceLineRow
-                            key={`${ev.document_id}-${ev.locator}-${index}`}
-                            locator={ev.locator}
-                            excerpt={ev.excerpt}
-                            onClick={
-                              clickable
-                                ? () =>
-                                    onOpenDocument?.(
-                                      group.document_id,
-                                      parseEvidenceLineNo(ev.locator),
-                                    )
-                                : undefined
-                            }
-                            action={removeAction}
-                            testId="concept-evidence-item"
-                          />
-                        );
-                      })}
-                    </div>
-                  ),
-                }))}
+                            原文有改动
+                          </span>
+                        ) : null}
+                      </div>
+                    ),
+                    children: (
+                      <div className="space-y-1.5">
+                        {group.items.map((ev, index) => {
+                          const clickable =
+                            canOpen &&
+                            ev.can_open_source !== false &&
+                            group.source_exists &&
+                            Boolean(onOpenDocument);
+                          const removeAction = onRemoveEvidence ? (
+                            <Tooltip
+                              title={
+                                reachedMinEvidence
+                                  ? `至少保留 ${minEvidenceCount} 条来源证据`
+                                  : "移除此出处"
+                              }
+                              trigger={["hover", "focus"]}
+                            >
+                              <Button
+                                type="text"
+                                size="small"
+                                icon={<Trash2 />}
+                                disabled={removeDisabled || reachedMinEvidence}
+                                onClick={() => onRemoveEvidence(ev)}
+                                aria-label={`移除出处 ${formatLocatorLabel(ev.locator)}`}
+                                data-testid="btn-remove-evidence"
+                                data-locator={ev.locator}
+                              />
+                            </Tooltip>
+                          ) : undefined;
+                          return (
+                            <EvidenceLineRow
+                              key={`${ev.document_id}-${ev.locator}-${index}`}
+                              locator={ev.locator}
+                              excerpt={ev.excerpt}
+                              onClick={
+                                clickable
+                                  ? () =>
+                                      onOpenDocument?.(
+                                        group.document_id,
+                                        parseEvidenceLineNo(ev.locator),
+                                      )
+                                  : undefined
+                              }
+                              action={removeAction}
+                              testId="concept-evidence-item"
+                            />
+                          );
+                        })}
+                      </div>
+                    ),
+                  };
+                })}
               />
             </div>
           )}

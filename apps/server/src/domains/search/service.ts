@@ -1,4 +1,5 @@
 import type { ConceptWakeupResponse, SearchQuery, SearchResponse } from "@cheeses/shared";
+import type { ActorFilter } from "../../core/member-source-dirs.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 
 /**
@@ -17,11 +18,11 @@ export class SearchService {
     this.store = store;
   }
 
-  search(query: SearchQuery): SearchResponse {
-    return this.store.search(query);
+  search(query: SearchQuery, actor?: ActorFilter): SearchResponse {
+    return this.store.search(query, actor);
   }
 
-  wakeup(conceptId: string): ConceptWakeupResponse {
-    return this.store.wakeup(conceptId);
+  wakeup(conceptId: string, actor?: ActorFilter): ConceptWakeupResponse {
+    return this.store.wakeup(conceptId, actor);
   }
 }

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { ZoneDetailPage } from "@/features/settings/ZoneDetailPage";
-import { ZonesPanel } from "@/features/settings/ZonesPanel";
+import { CreateZoneModal } from "@/features/glossary/CreateZoneModal";
+import { ZoneDetailPage } from "@/features/glossary/ZoneDetailPage";
 import { apiClient } from "@/lib/api-client";
 import { ToastApiBinding } from "@/lib/toast";
 import type { ListDomainsResponse } from "@cheeses/shared";
@@ -60,16 +60,7 @@ function domainsResponse(domains: ListDomainsResponse["domains"]): ListDomainsRe
   return { domains, ontology_version: 2 };
 }
 
-function PanelHarness({ onOpenZone = vi.fn() }: { onOpenZone?: (id: string) => void }) {
-  return (
-    <AntApp>
-      <ToastApiBinding />
-      <ZonesPanel onOpenZone={onOpenZone} />
-    </AntApp>
-  );
-}
-
-describe("SPEC settings → 知识域 panel & detail page (ADR-049 / ADR-056 / ADR-064 / ADR-073)", () => {
+describe("SPEC glossary → 知识域 modal & detail page (ADR-049 / ADR-073 / ADR-090)", () => {
   beforeEach(() => {
     setupDomShims();
     vi.mocked(apiClient.listDomains).mockReset();
@@ -105,69 +96,9 @@ describe("SPEC settings → 知识域 panel & detail page (ADR-049 / ADR-056 / A
     flushModalMotion();
   });
 
-  it("renders pure-semantic zone cards with zero authorization switches and navigates on card click", async () => {
-    const user = userEvent.setup();
-    const onOpenZone = vi.fn();
-    render(
-      <QueryClientProvider client={createInteractiveQueryClient()}>
-        <PanelHarness onOpenZone={onOpenZone} />
-      </QueryClientProvider>,
-    );
-
-    const cards = await screen.findAllByTestId("zone-card");
-    expect(cards).toHaveLength(2);
-    expect(cards[0]!.getAttribute("data-zone-default")).toBe("true");
-    expect(cards[0]!.textContent).toContain("默认知识域，不可删除");
-
-    // AC-R13-01 防回潮：卡片与详情页零 `允许 AI / MCP 访问` 开关与文案（访问边界唯一归 access_policy）
-    expect(screen.queryByRole("switch")).toBeNull();
-    expect(screen.queryByText("允许 AI / MCP 访问")).toBeNull();
-    expect(document.body.textContent).not.toContain("ai_accessible");
-
-    // 直接点击卡片本体跳转至详情页
-    await user.click(cards[1]!);
-    expect(onOpenZone).toHaveBeenCalledWith(CUSTOM_DOMAIN.id);
-  });
-
-  it("omits the 删除 action for the default domain and confirms deletion for custom domains", async () => {
-    const user = userEvent.setup();
-    vi.mocked(apiClient.listDomains).mockResolvedValue(domainsResponse([DEFAULT_DOMAIN]));
-    render(
-      <QueryClientProvider client={createInteractiveQueryClient()}>
-        <PanelHarness />
-      </QueryClientProvider>,
-    );
-
-    await screen.findByTestId("zone-card");
-    await user.click(screen.getByTestId("zone-card-menu"));
-    expect(await screen.findByText("进入配置")).not.toBeNull();
-    expect(screen.queryByText("删除")).toBeNull();
-
-    cleanup();
-    vi.mocked(apiClient.listDomains).mockResolvedValue(domainsResponse([CUSTOM_DOMAIN]));
-    render(
-      <QueryClientProvider client={createInteractiveQueryClient()}>
-        <PanelHarness />
-      </QueryClientProvider>,
-    );
-
-    await screen.findByTestId("zone-card");
-    await user.click(screen.getByTestId("zone-card-menu"));
-    fireEvent.click(await screen.findByText("删除"));
-
-    expect(
-      await screen.findByText(
-        "删除后该域关联概念将回挂默认知识域，关联文档/目录与标签关联一并解除。",
-      ),
-    ).not.toBeNull();
-    const confirmButtons = await screen.findAllByRole("button", { name: /^删\s*除$/ });
-    fireEvent.click(confirmButtons[0]!);
-    await waitFor(() => expect(apiClient.deleteDomain).toHaveBeenCalledWith(CUSTOM_DOMAIN.id));
-  });
-
   it("creates a new zone via single-step CreateZoneModal without any authorization fields", async () => {
     const user = userEvent.setup();
-    const onOpenZone = vi.fn();
+    const onCreated = vi.fn();
     vi.mocked(apiClient.createDomain).mockResolvedValue({
       domain: { ...CUSTOM_DOMAIN, id: "new-zone-1", name: "研究资料", color: "sky" },
       ontology_version: 3,
@@ -175,11 +106,13 @@ describe("SPEC settings → 知识域 panel & detail page (ADR-049 / ADR-056 / A
 
     render(
       <QueryClientProvider client={createInteractiveQueryClient()}>
-        <PanelHarness onOpenZone={onOpenZone} />
+        <AntApp>
+          <ToastApiBinding />
+          <CreateZoneModal open={true} onClose={vi.fn()} onCreated={onCreated} />
+        </AntApp>
       </QueryClientProvider>,
     );
 
-    await user.click(await screen.findByTestId("btn-create-zone"));
     expect(await screen.findByTestId("create-zone-modal")).not.toBeNull();
 
     await user.click(screen.getByTestId("btn-create-zone-submit"));
@@ -195,7 +128,9 @@ describe("SPEC settings → 知识域 panel & detail page (ADR-049 / ADR-056 / A
     expect(payload).toMatchObject({ name: "研究资料", color: "sky" });
     // 零兼容层：写请求绝不携带已废除的 `ai_accessible`（服务端 .strict() 传即 422）
     expect(payload).not.toHaveProperty("ai_accessible");
-    await waitFor(() => expect(onOpenZone).toHaveBeenCalledWith("new-zone-1"));
+    await waitFor(() =>
+      expect(onCreated).toHaveBeenCalledWith(expect.objectContaining({ id: "new-zone-1" })),
+    );
   });
 
   it("edits zone detail page with lightweight linked items list (no full checkbox tree, ADR-083)", async () => {

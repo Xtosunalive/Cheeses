@@ -57,7 +57,7 @@ function MountDomainsPopoverContent({
         <Typography.Text type="secondary" className="block">
           尚无自定义知识域
         </Typography.Text>
-        <Button type="link" size="small" className="px-0!" href="#/settings/zones">
+        <Button type="link" size="small" className="px-0!" href="#/glossary">
           前往新建知识域
         </Button>
       </div>

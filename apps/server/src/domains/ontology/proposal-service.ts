@@ -24,6 +24,7 @@ import { isPendingDraftReadyToConfirm } from "../../core/command-pending.js";
 import type { CommandService } from "../../core/command.js";
 import { isPendingEvidenceQuarantined } from "../../core/ignore-paths.js";
 import { loadOntologyFile } from "../../core/loader-truth.js";
+import { type ActorFilter, canActorSeeAuthor } from "../../core/member-source-dirs.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 
 /**
@@ -43,13 +44,26 @@ export class ProposalService {
     this.command = command;
   }
 
+  private assertPendingKeysOwnedByActor(pendingKeys: readonly string[], auth: AuthContext): void {
+    for (const key of pendingKeys) {
+      const pending = this.store.getPendingConcept(key);
+      if (pending && !canActorSeeAuthor(auth, pending.owner_user_id)) {
+        throw new CheesesError(403, "ROLE_FORBIDDEN", "无权操作其他作者的待确认概念候选。");
+      }
+    }
+  }
+
   /** 划词 1 击暂存 / 速收模式（v1.4 ADR-086：仅写 SQLite，不写真身概念页）。 */
   async stashPendingConcept(
     input: StashPendingConceptRequest,
     auth: AuthContext,
   ): Promise<StashPendingConceptResponse> {
     assertLocalOwner(auth);
-    return this.command.stashPendingConcept(input);
+    const doc = this.store.getDocumentById(input.evidence.document_id);
+    if (doc && !canActorSeeAuthor(auth, doc.document.author_user_id)) {
+      throw new CheesesError(403, "ROLE_FORBIDDEN", "无权在他人的原始文档上创建待确认候选。");
+    }
+    return this.command.stashPendingConcept(input, auth);
   }
 
   /** 批量确认待确认概念（v1.4 M14c：Command 串行队列内逐条校验 VAL-03 落盘）。 */
@@ -58,7 +72,8 @@ export class ProposalService {
     auth: AuthContext,
   ): Promise<BatchConfirmConceptsResponse> {
     assertLocalOwner(auth);
-    return this.command.batchConfirmPendingConcepts(input);
+    this.assertPendingKeysOwnedByActor(input.pending_keys, auth);
+    return this.command.batchConfirmPendingConcepts(input, auth);
   }
 
   /** 批量忽略待确认概念（v1.4 M14c：单次原子写 decisions.yaml 并级联清派生项）。 */
@@ -67,7 +82,8 @@ export class ProposalService {
     auth: AuthContext,
   ): Promise<BatchRejectConceptsResponse> {
     assertLocalOwner(auth);
-    return this.command.batchRejectPendingConcepts(input);
+    this.assertPendingKeysOwnedByActor(input.pending_keys, auth);
+    return this.command.batchRejectPendingConcepts(input, auth);
   }
 
   /** 采纳同义归并组（merge_pending / attach_certified，真身写经 Command 队列）。 */
@@ -77,12 +93,20 @@ export class ProposalService {
     auth: AuthContext,
   ): Promise<ClusterAcceptResponse> {
     assertLocalOwner(auth);
-    return this.command.acceptCluster(clusterId, input);
+    const cluster = this.store.listSynonymClusters().find((c) => c.cluster_id === clusterId);
+    if (cluster) {
+      this.assertPendingKeysOwnedByActor(cluster.member_pending_keys, auth);
+    }
+    return this.command.acceptCluster(clusterId, input, auth);
   }
 
   /** 拆开同义归并组：仅删派生层集群行（候选恢复独立，0 真身写入）。 */
   async splitCluster(clusterId: string, auth: AuthContext): Promise<ClusterSplitResponse> {
     assertLocalOwner(auth);
+    const cluster = this.store.listSynonymClusters().find((c) => c.cluster_id === clusterId);
+    if (cluster) {
+      this.assertPendingKeysOwnedByActor(cluster.member_pending_keys, auth);
+    }
     const removed = this.store.deleteSynonymCluster(clusterId);
     if (!removed) {
       throw new CheesesError(404, "NOT_FOUND", "未找到对应的同义词归并建议，请刷新后重试。");
@@ -97,7 +121,7 @@ export class ProposalService {
     auth: AuthContext,
   ): Promise<PendingRelationConfirmResponse> {
     assertLocalOwner(auth);
-    return this.command.confirmPendingRelation(pendingRelId, input);
+    return this.command.confirmPendingRelation(pendingRelId, input, auth);
   }
 
   /** 忽略 AI 候选关系（写 decisions.yaml 永久驳回指纹，永不复活）。 */
@@ -106,7 +130,7 @@ export class ProposalService {
     auth: AuthContext,
   ): Promise<{ rejected: true }> {
     assertLocalOwner(auth);
-    return this.command.rejectPendingRelation(pendingRelId);
+    return this.command.rejectPendingRelation(pendingRelId, auth);
   }
 
   /**
@@ -146,18 +170,18 @@ export class ProposalService {
   }
 
   /** 读通道：同义归并组列表（`GET /api/concepts` clusters 数据源）。 */
-  listClusters() {
-    return this.store.listSynonymClusters();
+  listClusters(actor?: ActorFilter) {
+    return this.store.listSynonymClusters(actor);
   }
 
   /**
    * 读通道：全局待确认候选关系集中审阅列表（v1.4 ADR-087，`GET /api/relations/pending`）。
    * 自动剔除命中黑名单隔离的候选关系，并一次性补齐双端 `*_ready_to_confirm` 状态。
    */
-  listPendingRelations(): ListPendingRelationsResponse {
+  listPendingRelations(actor?: ActorFilter): ListPendingRelationsResponse {
     const ignorePaths = this.store.getOntology().ignore_paths;
     const items: PendingRelationReviewItem[] = [];
-    for (const rel of this.store.listPendingRelations()) {
+    for (const rel of this.store.listPendingRelations(actor)) {
       if (isPendingEvidenceQuarantined(rel.evidence, ignorePaths)) {
         continue;
       }
@@ -188,9 +212,9 @@ export class ProposalService {
   }
 
   /** 读通道：指定概念的候选关系（概念详情待审区数据源）。 */
-  listPendingRelationsForConcept(conceptId: string) {
+  listPendingRelationsForConcept(conceptId: string, actor?: ActorFilter) {
     return this.store
-      .listPendingRelations()
+      .listPendingRelations(actor)
       .filter(
         (rel) =>
           (rel.source_ref_kind === "concept" && rel.source_ref === conceptId) ||

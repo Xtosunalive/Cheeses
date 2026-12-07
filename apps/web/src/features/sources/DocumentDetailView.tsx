@@ -7,6 +7,7 @@ import { DEFAULT_DOMAIN_ID, type Domain } from "@cheeses/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { AiConsentModal } from "./AiConsentModal";
+import { DocumentAuthorSection } from "./DocumentAuthorSection";
 import type { DocumentConceptDrawerTarget } from "./DocumentConceptDrawerHost";
 import { DocumentConceptDrawers } from "./DocumentConceptDrawers";
 import { DocumentDetailHeaderBar } from "./DocumentDetailHeaderBar";
@@ -219,6 +220,7 @@ export function DocumentDetailView({
         rightInsetPx={drawerTarget ? 164 : 0}
         sidePanel={
           <SidePanel ariaLabel="文档信息与操作">
+            <DocumentAuthorSection documentId={doc.id} authorUserId={doc.author_user_id} />
             <DocumentMentionedConceptsPanel
               relativePath={doc.relative_path}
               libraryName={libraryName}

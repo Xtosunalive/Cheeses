@@ -11,12 +11,10 @@ import { McpPanel } from "./McpPanel";
 import { ModelsPanel } from "./ModelsPanel";
 import { OrgDirectoryPanel } from "./OrgDirectoryPanel";
 import { PrivacyPanel } from "./PrivacyPanel";
-import { ZoneDetailPage } from "./ZoneDetailPage";
-import { ZonesPanel } from "./ZonesPanel";
 
 /**
- * 设置二级导航按上游 → 下游物理依赖时序排列（ADR-083，对齐 auto-ontology SettingsNav）：
- * 模型 → 隐私保护 → 语义编译（AI 链）→ 知识域（纯语义主题词典）→ MCP（按域对外开放）→ 运行日志。
+ * 设置二级导航按上游 → 下游物理依赖时序排列（ADR-083 / ADR-090）：
+ * 模型 → 隐私保护 → 语义编译 → MCP → 账号与组织 → 备份与恢复 → 运行日志（知识域已融合进概念库）。
  */
 const PANEL_META: ReadonlyArray<{
   key: SettingsPanel;
@@ -41,11 +39,6 @@ const PANEL_META: ReadonlyArray<{
     label: "语义编译",
     testId: "settings-menu-ai-discovery",
     ownerOnly: true,
-  },
-  {
-    key: "zones",
-    label: "知识域",
-    testId: "settings-menu-zones",
   },
   {
     key: "mcp",
@@ -79,28 +72,15 @@ export function settingsPanelTitle(panel: SettingsPanel): string {
 
 export interface SettingsLayoutProps {
   panel: SettingsPanel;
-  zoneId?: string;
   onPanelChange: (panel: SettingsPanel) => void;
-  onOpenZone: (zoneId: string) => void;
-  onBackToZones: () => void;
-  onOpenDocument: (documentId: string) => void;
-  onZoneNameResolved?: (name: string) => void;
+  onBackToGlossary?: () => void;
 }
 
 /**
- * 「设置」二级布局（ADR-054② / ADR-056）：
- * M10 形态单职责六项：`知识域 / 隐私保护 / 模型 / 语义编译 / MCP / 运行日志`；
- * `语义编译` 已随 M9 挂出；`MCP` 已随 M10 挂出（零未上线空壳占位入口）。
+ * 「设置」二级布局（ADR-054② / ADR-056 / ADR-090）：
+ * 7 个系统级设置面板（全部仅 Owner 可访问）。
  */
-export function SettingsLayout({
-  panel,
-  zoneId,
-  onPanelChange,
-  onOpenZone,
-  onBackToZones,
-  onOpenDocument,
-  onZoneNameResolved,
-}: SettingsLayoutProps) {
+export function SettingsLayout({ panel, onPanelChange, onBackToGlossary }: SettingsLayoutProps) {
   const { token } = theme.useToken();
   const auth = useOptionalAuth();
   const isAuthPending = Boolean(auth?.isLoading && !auth.status);
@@ -125,8 +105,17 @@ export function SettingsLayout({
           title="仅系统所有者（Owner）可访问"
           subTitle="当前账号为 Contributor，无法查看或修改此项系统设置。"
           extra={
-            <Button type="primary" onClick={() => onPanelChange("zones")}>
-              返回知识域
+            <Button
+              type="primary"
+              onClick={() => {
+                if (onBackToGlossary) {
+                  onBackToGlossary();
+                } else if (typeof window !== "undefined") {
+                  window.location.hash = "#/glossary";
+                }
+              }}
+            >
+              返回概念库
             </Button>
           }
           data-testid="settings-forbidden"
@@ -134,18 +123,6 @@ export function SettingsLayout({
       );
     }
     switch (panel) {
-      case "zones":
-        return zoneId ? (
-          <ZoneDetailPage
-            key={zoneId}
-            zoneId={zoneId}
-            onBack={onBackToZones}
-            onOpenDocument={onOpenDocument}
-            onNameResolved={onZoneNameResolved}
-          />
-        ) : (
-          <ZonesPanel onOpenZone={onOpenZone} />
-        );
       case "privacy":
         return <PrivacyPanel />;
       case "models":
@@ -170,7 +147,6 @@ export function SettingsLayout({
         className="flex h-full shrink-0 flex-col overflow-hidden"
         style={{
           width: collapsed ? 48 : 216,
-          // ADR-074 画布反转：设置二级导航属侧栏次级区域，灰底承担
           background: token.colorBgLayout,
           borderRight: `1px solid ${token.colorBorderSecondary}`,
           transition: "width 200ms ease-out",
@@ -215,7 +191,6 @@ export function SettingsLayout({
         style={{ background: token.colorBgContainer }}
       >
         <div className="mx-auto max-w-[860px] space-y-4">
-          {/* 可见路径唯一由顶栏面包屑承担（契约 07 §三.3）：此处仅保留读屏语义 h1 */}
           <SemanticPageTitle title={`设置 / ${activeMeta.label}`} />
           {renderPanel()}
         </div>

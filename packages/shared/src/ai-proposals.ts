@@ -28,6 +28,7 @@ export const PendingConceptRowSchema = z.strictObject({
     .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
     .default({}),
   suggested_domain_id: z.string().default(""),
+  owner_user_id: z.string().min(1).nullable().optional(),
   /** JSON 列 `evidence_json` 的解析形态。 */
   evidence: z.array(EvidenceSchema).min(1),
   discovered_at: z.string().min(1),

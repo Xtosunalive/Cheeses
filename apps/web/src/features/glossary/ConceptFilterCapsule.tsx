@@ -51,7 +51,7 @@ export function ConceptFilterCapsule({
   return (
     <div className="flex flex-wrap items-center gap-2.5">
       <div
-        className="flex min-w-[320px] flex-1 items-center gap-1 rounded-full py-1 pl-4 pr-1.5"
+        className="cheeses-capsule-bar flex min-w-[320px] flex-1 items-center gap-1 rounded-full py-1 pl-4 pr-1.5"
         style={{
           background: token.colorBgContainer,
           border: `1px solid ${capsuleFocused ? token.colorPrimary : token.colorBorder}`,
@@ -73,6 +73,7 @@ export function ConceptFilterCapsule({
           allowClear
           aria-label="搜索概念"
           className="min-w-0 flex-1"
+          style={{ outline: "none", boxShadow: "none" }}
           data-testid="concept-search-input"
         />
         <span
@@ -123,7 +124,7 @@ export function ConceptFilterCapsule({
             type="text"
             size="small"
             icon={<ChevronDown aria-hidden="true" />}
-            iconPosition="end"
+            iconPlacement="end"
             aria-label="分组视角"
             data-testid="concept-group-switcher"
           >

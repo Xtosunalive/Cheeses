@@ -10,6 +10,7 @@ import {
   loadSourcesFile,
   sha256Hex,
 } from "./loader-truth.js";
+import { resolveDocumentAuthorFromDirs } from "./member-source-dirs.js";
 import type { RuntimeConcept, RuntimeDocument } from "./read-model.js";
 
 export interface DiskTruthSnapshot {
@@ -60,11 +61,18 @@ export function loadDiskTruthSnapshot(libraryRealDir: string): DiskTruthSnapshot
     const raw = fs.readFileSync(absPath, "utf8");
     const contentHash = sha256Hex(raw);
     const status = contentHash === entry.acknowledged_hash ? "synced" : "drifted";
+    const derivedAuthor = resolveDocumentAuthorFromDirs(
+      entry.relative_path,
+      ontologyFile.member_source_dirs,
+      entry.author_user_id,
+    );
     const document: SourceDocument = {
       ...entry,
       source_root: entry.source_root ?? "default",
       mount_status: "mounted",
       excluded_by_blacklist: isBlacklistedRelPath(entry.relative_path, ontologyFile.ignore_paths),
+      author_user_id: derivedAuthor.author_user_id,
+      author_locked: derivedAuthor.author_locked,
       content_hash: contentHash,
       status,
     };

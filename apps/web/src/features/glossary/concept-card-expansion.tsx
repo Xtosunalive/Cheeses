@@ -1,4 +1,4 @@
-import { formatConceptError, formatPendingExcerpt } from "@/features/concepts/concept-card-content";
+import { formatConceptError, formatPendingExcerpt } from "@/features/glossary/concept-card-content";
 import type { ConceptCard } from "@cheeses/shared";
 import { theme } from "antd";
 

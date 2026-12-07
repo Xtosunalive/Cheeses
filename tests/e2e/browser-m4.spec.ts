@@ -77,7 +77,7 @@ test.describe("cheeses 0.2 M4 浏览器级 E2E（⌘K 搜索 / 反向唤醒 / �
         await page.keyboard.press("ArrowDown");
       }
       await page.keyboard.press("Enter");
-      await expect(page).toHaveURL(new RegExp(`#/concepts/${conceptId}$`));
+      await expect(page).toHaveURL(new RegExp(`#/glossary/${conceptId}$`));
       await expect(modal).toBeHidden();
 
       // Esc 关闭
@@ -251,7 +251,7 @@ test.describe("cheeses 0.2 M4 浏览器级 E2E（⌘K 搜索 / 反向唤醒 / �
 
       // ← 返回上一页：恢复概念库且「已确认」页签筛选态保留
       await page.getByTestId("btn-back-to-origin").click();
-      await expect(page).toHaveURL(/#\/concepts\/?($|\?)/);
+      await expect(page).toHaveURL(/#\/glossary\/?($|\?)/);
       const certifiedTabAfter = page
         .getByRole("tab", { name: /已确认/ })
         .or(page.getByRole("button", { name: /已确认/ }))
@@ -263,7 +263,7 @@ test.describe("cheeses 0.2 M4 浏览器级 E2E（⌘K 搜索 / 反向唤醒 / �
       );
 
       // 再验「文档详情 → 概念 → 返回」：恢复文档来路页
-      await navigateToView(page, "文档库");
+      await navigateToView(page, "数据源");
       await page.getByText(/kafka/).first().click();
       const preview = page.getByTestId("document-preview");
       await expect(preview).toBeVisible();

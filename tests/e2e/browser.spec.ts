@@ -50,10 +50,10 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
       }
       await expect(nav.getByRole("menuitem", { name: "概念库" })).toBeVisible();
       await expect(nav.getByRole("menuitem", { name: "图谱" })).toBeVisible();
-      await expect(nav.getByRole("menuitem", { name: "文档库" })).toBeVisible();
+      await expect(nav.getByRole("menuitem", { name: "数据源" })).toBeVisible();
       await expect(nav.getByText("概念库")).toBeVisible();
       await expect(nav.getByText("图谱")).toBeVisible();
-      await expect(nav.getByText("文档库")).toBeVisible();
+      await expect(nav.getByText("数据源")).toBeVisible();
       // ADR-054②：底部齿轮「设置」入口为 v1.0 正式入口（nav-settings），0.2 的反偷跑断言随之翻转
       await expect(nav.getByRole("menuitem", { name: "设置" })).toBeVisible();
       await expect(page.getByTestId("nav-settings")).toBeVisible();
@@ -111,7 +111,7 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
 
       // Step 2: Switch to "文档库" and verify 3 synced notes + wikilink preview
       // （ADR-077：树/列表展示层隐藏 .md 后缀，断言按无后缀显示名）
-      await navigateToView(page, "文档库");
+      await navigateToView(page, "数据源");
       await expect(page.getByText(/kafka/).first()).toBeVisible();
       await expect(page.getByText(/redis/).first()).toBeVisible();
       await expect(page.getByText(/draft/).first()).toBeVisible();
@@ -482,7 +482,7 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
       fs.appendFileSync(kafkaAbsPath, "\n浏览器 E2E 源漂移验证追加段落。\n", "utf8");
       await clickCapsuleCalibrate(page);
 
-      await navigateToView(page, "文档库");
+      await navigateToView(page, "数据源");
       // ADR-079 收件箱总览：漂移文档进「待处理队列」，点行打开详情走「已核对，更新基线」
       const kafkaInboxRow = page.locator(
         '[data-testid="inbox-row"][data-doc-path="notes/kafka.md"]',
@@ -657,7 +657,7 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
 
       await page.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
       await clickCapsuleCalibrate(page);
-      await navigateToView(page, "文档库");
+      await navigateToView(page, "数据源");
       await page.getByText("scenario6-reading").first().click();
 
       const preview = page.getByTestId("document-preview");

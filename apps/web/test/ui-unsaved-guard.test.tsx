@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { App } from "@/App";
-import { CertifiedConceptDetail } from "@/features/concepts/CertifiedConceptDetail";
+import { CertifiedConceptDetail } from "@/features/glossary/CertifiedConceptDetail";
 import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { ToastApiBinding } from "@/lib/toast";
@@ -129,12 +129,12 @@ describe("SPEC AC-R7-07 全出口未保存离开守卫（ADR-054③ / 契约 07 
 
   it("blocks side-nav switching while a dirty session exists: cancel keeps the page, confirm releases a single navigation with 未保存 copy", async () => {
     const user = userEvent.setup();
-    window.location.hash = "#/documents";
+    window.location.hash = "#/sources";
     render(<AppHarness />);
     await screen.findByTestId("documents-view");
 
     setDirtySession("test-edit", "测试草稿内容");
-    await user.click(screen.getByTestId("nav-concepts"));
+    await user.click(screen.getByTestId("nav-glossary"));
 
     // 确认弹窗明确列出将丢失的修改并含「未保存」字样（QA 断言锚点）
     const copies = await screen.findAllByText(/尚未保存/);
@@ -146,30 +146,30 @@ describe("SPEC AC-R7-07 全出口未保存离开守卫（ADR-054③ / 契约 07 
     await user.click((await screen.findAllByRole("button", { name: "留在本页继续编辑" }))[0]!);
     flushModalMotion();
     await waitFor(() => {
-      expect(window.location.hash).toBe("#/documents");
+      expect(window.location.hash).toBe("#/sources");
     });
 
     // 确认 → 放行单次跳转（若首个弹窗退场动画在 happy-dom 挂起，取最后一个弹窗的确认键）
-    await user.click(screen.getByTestId("nav-concepts"));
+    await user.click(screen.getByTestId("nav-glossary"));
     const leaveButtons = await screen.findAllByRole("button", { name: "放弃修改并离开" });
     await user.click(leaveButtons[leaveButtons.length - 1]!);
-    await waitFor(() => expect(window.location.hash).toBe("#/concepts"));
+    await waitFor(() => expect(window.location.hash).toBe("#/glossary"));
   });
 
   it("does not block navigation when no dirty session is registered", async () => {
     const user = userEvent.setup();
-    window.location.hash = "#/documents";
+    window.location.hash = "#/sources";
     render(<AppHarness />);
     await screen.findByTestId("documents-view");
 
-    await user.click(screen.getByTestId("nav-concepts"));
-    await waitFor(() => expect(window.location.hash).toBe("#/concepts"));
+    await user.click(screen.getByTestId("nav-glossary"));
+    await waitFor(() => expect(window.location.hash).toBe("#/glossary"));
     expect(screen.queryByText("存在未保存的修改")).toBeNull();
   });
 
   it("QA P0 回归：App 层守卫在裸渲染（仅 QueryClientProvider，仿 main.tsx 无外层 AntApp）下触发出口时 modal.confirm 真实弹出且不抛错", async () => {
     const user = userEvent.setup();
-    window.location.hash = "#/documents";
+    window.location.hash = "#/sources";
     // 刻意不加外层 <AntApp>（与 main.tsx 一致）：App 层守卫消费点必须位于 App 自身渲染的
     // <AntApp> 上下文内。旧缺陷（hook 在 AntApp 外调用）在此形态下抛
     // "modal.confirm is not a function"，无弹窗且导航被静默吞掉——本用例防其回归。
@@ -181,7 +181,7 @@ describe("SPEC AC-R7-07 全出口未保存离开守卫（ADR-054③ / 契约 07 
     await screen.findByTestId("documents-view");
 
     setDirtySession("test-edit", "测试草稿内容");
-    await user.click(screen.getByTestId("nav-concepts"));
+    await user.click(screen.getByTestId("nav-glossary"));
 
     // modal.confirm 真实弹出（含「未保存」与将丢失内容清单），事件链未抛错
     const copies = await screen.findAllByText(/尚未保存/);
@@ -191,7 +191,7 @@ describe("SPEC AC-R7-07 全出口未保存离开守卫（ADR-054③ / 契约 07 
     // 确认 → 放行单次跳转，证明守卫链路完整可用
     const leaveButtons = await screen.findAllByRole("button", { name: "放弃修改并离开" });
     await user.click(leaveButtons[leaveButtons.length - 1]!);
-    await waitFor(() => expect(window.location.hash).toBe("#/concepts"));
+    await waitFor(() => expect(window.location.hash).toBe("#/glossary"));
   });
 
   it("preventDefaults window.beforeunload only while dirty sessions exist", () => {

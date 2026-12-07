@@ -29,6 +29,8 @@ export const ErrorCodeSchema = z.enum([
   "BACKUP_INVALID",
   "BACKUP_HASH_MISMATCH",
   "AUDIT_CHAIN_BROKEN",
+  // --- v2.0 M16 新增（ADR-094：成员私有目录锁定文档作者） ---
+  "AUTHOR_LOCKED_BY_MEMBER_DIR",
 ]);
 
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>;

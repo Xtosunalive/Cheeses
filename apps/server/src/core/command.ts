@@ -1,14 +1,24 @@
 import fs from "node:fs";
 import path from "node:path";
 import type * as Shared from "@cheeses/shared";
-import { type AuthContext, CheesesError, type RiskTier, assertWriteRole } from "@cheeses/shared";
+import {
+  type AuthContext,
+  CheesesError,
+  type RiskTier,
+  assertWriteRole,
+  getActorUserId,
+} from "@cheeses/shared";
 import writeFileAtomic from "write-file-atomic";
 import { assertPathInSandbox } from "../boot/sandbox.js";
 import type { AuditChainManager } from "./audit-chain.js";
 import type { CollabSqliteEngine } from "./collab-sqlite-ops.js";
 import {
   type AuditedWriteMeta,
+  batchConfirmActivityEvents,
+  bumpAndPersistOntologyVersion,
   conceptRevisionFromWriteResponse,
+  persistOntologyFileUnlocked,
+  rebuildIndexCommand,
   runAuditedCommandWrite,
 } from "./command-audit.js";
 import {
@@ -37,12 +47,11 @@ import {
   acknowledgeSourceDocumentImpl,
   removeMissingSourceDocumentsImpl,
   syncSourcesBatchImpl,
+  updateSourceDocumentAuthorImpl,
   upsertSourceDocumentImpl,
 } from "./command-sources.js";
 import { applyWikiDraftImpl } from "./command-wiki.js";
 import { createDefaultOntologyFile, loadOntologyFile, sha256Hex } from "./loader-truth.js";
-import { serializeYamlFile } from "./loader-yaml.js";
-import { upgradeOntologyForWrite } from "./policy-migration.js";
 import type { ReadModelStore } from "./read-model.js";
 
 export interface ExclusiveCommandContext {
@@ -98,31 +107,36 @@ export class CommandService implements CommandKernel {
     return next;
   }
 
+  private auditDeps() {
+    return {
+      collab: this.collab,
+      auditChain: this.auditChain,
+      libraryRealDir: this.libraryRealDir,
+    };
+  }
+
   private audited<T>(
     actionId: string,
     riskTier: RiskTier,
     targetRef: string,
     auth: AuthContext | undefined,
-    task: () => Promise<T>,
+    task: (actorUserId?: string) => Promise<T>,
     extractConceptRevision?: AuditedWriteMeta<T>["extractConceptRevision"],
+    extractActivityEvents?: AuditedWriteMeta<T>["extractActivityEvents"],
   ): Promise<T> {
-    if (auth) {
-      assertWriteRole(auth);
-    }
+    if (auth) assertWriteRole(auth);
+    const actorUserId = auth ? getActorUserId(auth) : undefined;
     return this.enqueue(() =>
       runAuditedCommandWrite(
-        { collab: this.collab, auditChain: this.auditChain, libraryRealDir: this.libraryRealDir },
-        { actionId, riskTier, targetRef, auth, extractConceptRevision },
-        task,
+        this.auditDeps(),
+        { actionId, riskTier, targetRef, auth, extractConceptRevision, extractActivityEvents },
+        () => task(actorUserId),
       ),
     );
   }
 
   async persistOntologyUnlocked(next: Shared.OntologyFile): Promise<Shared.OntologyFile> {
-    const upgraded = upgradeOntologyForWrite(next);
-    await this.atomicWriteRel("ontology/ontology.yaml", serializeYamlFile(upgraded));
-    this.store.setOntology(upgraded);
-    return upgraded;
+    return persistOntologyFileUnlocked(this, next);
   }
 
   async runExclusive<T>(
@@ -134,9 +148,7 @@ export class CommandService implements CommandKernel {
       readonly targetRef?: string;
     },
   ): Promise<T> {
-    if (auth) {
-      assertWriteRole(auth);
-    }
+    if (auth) assertWriteRole(auth);
     return this.enqueue(() => {
       const exec = () =>
         task({
@@ -144,15 +156,7 @@ export class CommandService implements CommandKernel {
           syncSourcesBatch: (options) => syncSourcesBatchImpl(this, options),
         });
       return auditMeta
-        ? runAuditedCommandWrite(
-            {
-              collab: this.collab,
-              auditChain: this.auditChain,
-              libraryRealDir: this.libraryRealDir,
-            },
-            { ...auditMeta, auth },
-            exec,
-          )
+        ? runAuditedCommandWrite(this.auditDeps(), { ...auditMeta, auth }, exec)
         : exec();
     });
   }
@@ -174,32 +178,15 @@ export class CommandService implements CommandKernel {
   }
 
   async bumpAndPersistOntologyVersionUnlocked(nextVersion: number): Promise<void> {
-    const loaded = loadOntologyFile(this.libraryRealDir);
-    const ontologyFile: Shared.OntologyFile = loaded.exists
-      ? loaded.file
-      : createDefaultOntologyFile();
-    const updated: Shared.OntologyFile = { ...ontologyFile, ontology_version: nextVersion };
-    await this.persistOntologyUnlocked(updated);
-    this.store.setOntologyVersion(nextVersion);
+    await bumpAndPersistOntologyVersion(this, nextVersion);
   }
 
   async rebuildIndex(): Promise<Shared.RebuildIndexResponse> {
-    return this.enqueue(async () => {
-      const result = await this.store.rebuildFromDisk({
-        cleanDanglingRelations: (danglingIds) => cleanDanglingRelationsImpl(this, danglingIds),
-      });
-      if (result.load_error) {
-        throw new CheesesError(422, "VALIDATION_ERROR", result.load_error);
-      }
-      return {
-        concepts_count: result.concepts_count,
-        relations_count: result.relations_count,
-        documents_count: result.documents_count,
-        auto_removed_concepts: result.auto_removed_concepts,
-        auto_cleaned_relations: result.auto_cleaned_relations,
-        ontology_version: result.ontology_version,
-      };
-    });
+    return this.enqueue(() =>
+      rebuildIndexCommand(this.store, (danglingIds) =>
+        cleanDanglingRelationsImpl(this, danglingIds),
+      ),
+    );
   }
 
   createConcept(
@@ -211,7 +198,7 @@ export class CommandService implements CommandKernel {
       "L1",
       input.name,
       auth,
-      () => createConceptImpl(this, input),
+      (uid) => createConceptImpl(this, input, uid),
       conceptRevisionFromWriteResponse,
     );
   }
@@ -225,7 +212,7 @@ export class CommandService implements CommandKernel {
       "L1",
       input.pending_key ?? input.name,
       auth,
-      () => confirmConceptImpl(this, input),
+      (uid) => confirmConceptImpl(this, input, uid),
       conceptRevisionFromWriteResponse,
     );
   }
@@ -240,7 +227,7 @@ export class CommandService implements CommandKernel {
       "L3",
       id,
       auth,
-      () => updateConceptImpl(this, id, input),
+      (uid) => updateConceptImpl(this, id, input, uid),
       conceptRevisionFromWriteResponse,
     );
   }
@@ -258,8 +245,8 @@ export class CommandService implements CommandKernel {
     input: Shared.StashPendingConceptRequest,
     auth?: AuthContext,
   ): Promise<Shared.StashPendingConceptResponse> {
-    return this.audited("concept.stash_pending", "L1", input.name, auth, () =>
-      stashPendingConceptImpl(this, input),
+    return this.audited("concept.stash_pending", "L1", input.name, auth, (uid) =>
+      stashPendingConceptImpl(this, input, uid),
     );
   }
 
@@ -272,7 +259,9 @@ export class CommandService implements CommandKernel {
       "L1",
       `${input.pending_keys.length} items`,
       auth,
-      () => batchConfirmPendingConceptsImpl(this, input),
+      (uid) => batchConfirmPendingConceptsImpl(this, input, uid),
+      undefined,
+      batchConfirmActivityEvents,
     );
   }
 
@@ -350,7 +339,7 @@ export class CommandService implements CommandKernel {
       "L3",
       conceptId,
       auth,
-      () => applyWikiDraftImpl(this, conceptId, input),
+      (uid) => applyWikiDraftImpl(this, conceptId, input, uid),
       conceptRevisionFromWriteResponse,
     );
   }
@@ -361,12 +350,7 @@ export class CommandService implements CommandKernel {
 
   upsertSourceDocument(
     entry: Shared.SourceDocumentEntry,
-    runtimeInfo: {
-      readonly content_hash: string;
-      readonly status: Shared.DocumentSyncStatus;
-      readonly content_markdown?: string;
-      readonly wikilinks?: Shared.WikilinkOccurrence[];
-    },
+    runtimeInfo: SourceDocumentBatchUpsert["runtimeInfo"],
   ): Promise<Shared.SourceDocument> {
     return this.enqueue(() => upsertSourceDocumentImpl(this, entry, runtimeInfo));
   }
@@ -381,6 +365,16 @@ export class CommandService implements CommandKernel {
     );
   }
 
+  updateSourceDocumentAuthor(
+    id: string,
+    authorUserId: string | null,
+    auth?: AuthContext,
+  ): Promise<Shared.SourceDocument> {
+    return this.audited("document.update_author", "L1", id, auth, () =>
+      updateSourceDocumentAuthorImpl(this, id, authorUserId),
+    );
+  }
+
   removeMissingSourceDocuments(missingIds: readonly string[]): Promise<string[]> {
     return this.enqueue(() => removeMissingSourceDocumentsImpl(this, missingIds));
   }
@@ -388,10 +382,9 @@ export class CommandService implements CommandKernel {
   async ensureDefaultOntologyFile(): Promise<Shared.OntologyFile> {
     return this.enqueue(async () => {
       const loaded = loadOntologyFile(this.libraryRealDir);
-      if (loaded.exists) {
-        return loaded.file;
-      }
-      return this.persistOntologyUnlocked(createDefaultOntologyFile());
+      return loaded.exists
+        ? loaded.file
+        : this.persistOntologyUnlocked(createDefaultOntologyFile());
     });
   }
 }

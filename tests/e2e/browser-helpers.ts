@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { type IsolatedFullStackHandle, startIsolatedFullStack } from "./fixtures.js";
 
-export type PrimaryViewName = "概念库" | "图谱" | "文档库";
+export type PrimaryViewName = "概念库" | "图谱" | "数据源";
 
 /** 离开导航栏后的指针停靠点（视口中部），与各用例既有的移开鼠标坐标一致 */
 const POINTER_REST = { x: 720, y: 400 } as const;

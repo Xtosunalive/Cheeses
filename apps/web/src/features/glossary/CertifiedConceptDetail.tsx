@@ -283,6 +283,7 @@ export function CertifiedConceptDetail({
       onRemoveEvidenceKey={(key) => setRemovedEvidenceKeys((prev) => [...prev, key])}
       onRestoreEvidence={() => setRemovedEvidenceKeys([])}
       onConflict={() => setConflictOpen(true)}
+      onOpenInGraph={onOpenInGraph}
     />
   );
 

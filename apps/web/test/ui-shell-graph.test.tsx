@@ -1,6 +1,6 @@
 import { ActiveExpansionCard } from "@/components/shell/ActiveExpansionCard";
 import { AppTopBar } from "@/components/shell/AppTopBar";
-import { ConceptsOverview } from "@/features/concepts/ConceptsOverview";
+import { ConceptsOverview } from "@/features/glossary/ConceptsOverview";
 import { GraphCanvas } from "@/features/graph/GraphCanvas";
 import { queryKeys } from "@/lib/query-keys";
 import { summarizeRebuild, summarizeScanCleanup } from "@/lib/scan-summary";

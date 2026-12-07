@@ -349,4 +349,16 @@ describe("Rule 9 service auth & caller audit chain guard (v2.0 M15)", () => {
     expect(verify.total_entries).toBeGreaterThanOrEqual(1);
     services.collab.close();
   });
+
+  it("passes c.get('auth') in all user-facing read routes subject to author isolation (ADR-094)", () => {
+    const routesDir = path.resolve(import.meta.dirname, "../../src/routes");
+    const checkedFiles = ["documents.ts", "search.ts", "concepts.ts", "graph.ts", "domains.ts"];
+    for (const fileName of checkedFiles) {
+      const src = fs.readFileSync(path.join(routesDir, fileName), "utf8");
+      expect(
+        src.includes('c.get("auth")') || src.includes("c.get('auth')"),
+        `${fileName} must pass c.get("auth") to enforce ADR-094 author isolation`,
+      ).toBe(true);
+    }
+  });
 });

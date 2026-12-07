@@ -43,6 +43,7 @@ import {
 export async function stashPendingConceptImpl(
   kernel: CommandKernel,
   input: StashPendingConceptRequest,
+  actorUserId?: string,
 ): Promise<StashPendingConceptResponse> {
   validateConceptNameNotEmpty(input.name);
   const name = input.name.trim();
@@ -142,6 +143,7 @@ export async function stashPendingConceptImpl(
       draft_aliases: existing.draft_aliases ?? [],
       draft_properties: existing.draft_properties ?? {},
       suggested_domain_id: existing.suggested_domain_id ?? "",
+      owner_user_id: existing.owner_user_id ?? doc.document.author_user_id ?? actorUserId ?? null,
       evidence: alreadyHasEvidence ? existing.evidence : [...existing.evidence, canonicalEvidence],
     };
     kernel.store.upsertPendingConcept(updated);
@@ -159,6 +161,7 @@ export async function stashPendingConceptImpl(
     draft_aliases: [] as string[],
     draft_properties: {},
     suggested_domain_id: "",
+    owner_user_id: doc.document.author_user_id ?? actorUserId ?? null,
     evidence: [canonicalEvidence],
   };
   kernel.store.upsertPendingConcept(created);

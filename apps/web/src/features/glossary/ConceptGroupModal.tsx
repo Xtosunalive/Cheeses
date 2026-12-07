@@ -1,5 +1,5 @@
-import { ConceptMiniCard } from "@/features/concepts/ConceptMiniCard";
-import { resolveConceptCardKey } from "@/features/concepts/concept-card-content";
+import { ConceptMiniCard } from "@/features/glossary/ConceptMiniCard";
+import { resolveConceptCardKey } from "@/features/glossary/concept-card-content";
 import type { ConceptCard, ConceptGroup, ConceptGroupBy } from "@cheeses/shared";
 import { Button, Empty, Modal, Typography, theme } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";

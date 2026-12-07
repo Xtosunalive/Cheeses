@@ -19,6 +19,7 @@ import {
   normalizeTerm,
 } from "@cheeses/shared";
 import { createDefaultOntologyFile } from "./loader-truth.js";
+import { type ActorFilter, canActorSeeAuthor } from "./member-source-dirs.js";
 import { withEffectiveAccessPolicy } from "./policy-migration.js";
 import { enrichConcept, enrichDocument } from "./projection-enrich.js";
 import { graphProjection, listConceptsProjection } from "./read-model-projections.js";
@@ -87,21 +88,14 @@ export class SqliteFtsReadModelStore extends SqliteProposalStoreBase implements 
   setProjectionEnricher(enricher: ProjectionEnricher | null): void {
     this.projectionEnricher = enricher;
   }
-
   setSnippetSanitizer(sanitizer: ((text: string) => string) | null): void {
     this.snippetSanitizer = sanitizer;
   }
-
-  /** Whether runtime index reads have flagged corruption pending full rebuild (ADR-041). */
   isRebuildRequired(): boolean {
     return this.engine.isRebuildRequired();
   }
-
-  /** Awaits any in-flight runtime self-heal rebuild (tests and graceful shutdown). */
   async waitForSelfHeal(): Promise<void> {
-    if (this.pendingSelfHeal) {
-      await this.pendingSelfHeal;
-    }
+    if (this.pendingSelfHeal) await this.pendingSelfHeal;
   }
 
   private scheduleSelfHeal(): void {
@@ -185,21 +179,15 @@ export class SqliteFtsReadModelStore extends SqliteProposalStoreBase implements 
   listRecentSyncLogs(limit: number = SYNC_LOGS_DEFAULT_LIMIT): SyncLogEntry[] {
     return this.engine.listRecentSyncLogs(limit);
   }
-
-  /** 追加 AI/PII/MCP 审计流水（按保留天数抽样触发过期清理，契约 06 §5.3）。 */
   appendAiAuditLog(entry: NewAiAuditLog, retentionDays?: number): AiAuditLog {
     return this.engine.appendAiAuditLog(entry, retentionDays);
   }
-  /** 最近 AI/PII/MCP 审计流水（created_at DESC），统一「运行与审计流水」查询用。 */
   listRecentAuditLogs(limit: number): AiAuditLog[] {
     return this.engine.listRecentAuditLogs(limit);
   }
-  /** 审计过期清理（启动时 / 修改保留天数时调用）；返回删除行数。 */
   pruneExpiredAuditLogs(retentionDays: number): number {
     return this.engine.pruneExpiredAuditLogs(retentionDays);
   }
-
-  /** 最近 AI 运行记录（started_at DESC），`GET /api/ai/status` last_run 数据源。 */
   listRecentAiRuns(limit: number): AiRun[] {
     return this.engine.listRecentAiRuns(limit);
   }
@@ -274,24 +262,30 @@ export class SqliteFtsReadModelStore extends SqliteProposalStoreBase implements 
     domain_id?: string;
     group_by?: ConceptGroupBy;
     q?: string;
+    actor?: ActorFilter;
   }): ListConceptsResponse {
     return listConceptsProjection(this, filter);
   }
-
-  // --- Pending concepts ---
 
   getPendingConcept(pendingKey: string): PendingConcept | undefined {
     return this.pendingConcepts.get(pendingKey);
   }
 
-  listPendingConcepts(): PendingConcept[] {
-    return [...this.pendingConcepts.values()].sort((a, b) => a.name.localeCompare(b.name));
+  listPendingConcepts(actor?: ActorFilter): PendingConcept[] {
+    return [...this.pendingConcepts.values()]
+      .filter((item) => canActorSeeAuthor(actor, item.owner_user_id))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  private withDerivedPendingOwner(item: PendingConcept): PendingConcept {
+    if (item.owner_user_id !== undefined) return item;
+    const docId = item.evidence[0]?.document_id;
+    const owner = docId ? (this.documentsById.get(docId)?.document.author_user_id ?? null) : null;
+    return { ...item, owner_user_id: owner };
   }
 
   setPendingConcepts(items: readonly PendingConcept[]): void {
-    this.engine.replacePendingAll(items);
-    // 内存镜像与派生层对齐：wikilink 行整表替换（DB 仅 PRUNE wikilink），llm_discovery
-    // 行自 DB 回读保留——扫描/监听绝不丢 M9 LLM 候选（防读通道「假空列表」）。
+    this.engine.replacePendingAll(items.map((item) => this.withDerivedPendingOwner(item)));
     this.pendingConcepts.clear();
     for (const pending of this.engine.listAllPendingRows()) {
       this.pendingConcepts.set(pending.pending_key, pending);
@@ -299,8 +293,9 @@ export class SqliteFtsReadModelStore extends SqliteProposalStoreBase implements 
   }
 
   upsertPendingConcept(item: PendingConcept): void {
-    this.engine.upsertPending(item);
-    this.pendingConcepts.set(item.pending_key, item);
+    const resolved = this.withDerivedPendingOwner(item);
+    this.engine.upsertPending(resolved);
+    this.pendingConcepts.set(resolved.pending_key, resolved);
   }
 
   removePendingConcept(pendingKey: string): void {
@@ -308,22 +303,21 @@ export class SqliteFtsReadModelStore extends SqliteProposalStoreBase implements 
     this.pendingConcepts.delete(pendingKey);
   }
 
-  // --- Documents ---
-
-  listDocuments(filter?: { drifted_only?: boolean; q?: string }): RuntimeDocument[] {
+  listDocuments(filter?: {
+    drifted_only?: boolean;
+    q?: string;
+    actor?: ActorFilter;
+  }): RuntimeDocument[] {
     const query = filter?.q ? normalizeTerm(filter.q) : "";
     const results: RuntimeDocument[] = [];
     for (const runtimeDoc of this.documentsById.values()) {
-      if (filter?.drifted_only && runtimeDoc.document.status !== "drifted") {
-        continue;
-      }
+      if (!canActorSeeAuthor(filter?.actor, runtimeDoc.document.author_user_id)) continue;
+      if (filter?.drifted_only && runtimeDoc.document.status !== "drifted") continue;
       if (query) {
         const hay = normalizeTerm(
           `${runtimeDoc.document.title} ${runtimeDoc.document.relative_path}`,
         );
-        if (!hay.includes(query)) {
-          continue;
-        }
+        if (!hay.includes(query)) continue;
       }
       results.push(runtimeDoc);
     }
@@ -384,17 +378,21 @@ export class SqliteFtsReadModelStore extends SqliteProposalStoreBase implements 
     this.relationsById.delete(id);
   }
 
-  getGraph(options?: { center_id?: string; relation_type?: string }): GraphResponse {
+  getGraph(options?: {
+    center_id?: string;
+    relation_type?: string;
+    actor?: ActorFilter;
+  }): GraphResponse {
     return graphProjection(this, options);
   }
 
   // --- Search & wakeup (FTS5) ---
 
-  search(query: SearchQuery): SearchResponse {
-    return searchReadModel(this, this.engine, query, this.snippetSanitizer ?? undefined);
+  search(query: SearchQuery, actor?: ActorFilter): SearchResponse {
+    return searchReadModel(this, this.engine, query, this.snippetSanitizer ?? undefined, actor);
   }
 
-  wakeup(conceptId: string): ConceptWakeupResponse {
-    return wakeupConcept(this, this.engine, conceptId);
+  wakeup(conceptId: string, actor?: ActorFilter): ConceptWakeupResponse {
+    return wakeupConcept(this, this.engine, conceptId, actor);
   }
 }

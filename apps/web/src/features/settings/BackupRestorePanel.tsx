@@ -192,7 +192,7 @@ export function BackupRestorePanel() {
                   showIcon
                   message="恢复后将复活以下历史凭据，请确认"
                   description={
-                    <Space direction="vertical" size={2}>
+                    <Space orientation="vertical" size={2}>
                       {checkResult.will_revive_disabled_accounts.length > 0 ? (
                         <span>
                           已禁用账号：{checkResult.will_revive_disabled_accounts.join("、")}

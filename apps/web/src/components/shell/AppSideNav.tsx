@@ -14,8 +14,8 @@ const NAV_ITEMS: ReadonlyArray<{
   testId: string;
   icon: ReactNode;
 }> = [
-  { id: "documents", label: "文档库", testId: "nav-documents", icon: <FileText /> },
-  { id: "concepts", label: "概念库", testId: "nav-concepts", icon: <BookOpen /> },
+  { id: "sources", label: "数据源", testId: "nav-sources", icon: <FileText /> },
+  { id: "glossary", label: "概念库", testId: "nav-glossary", icon: <BookOpen /> },
   { id: "graph", label: "图谱", testId: "nav-graph", icon: <Network /> },
 ];
 

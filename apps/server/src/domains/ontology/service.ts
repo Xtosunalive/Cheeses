@@ -1,6 +1,8 @@
 import {
+  type AuthContext,
   CheesesError,
   type ConceptDetailResponse,
+  type ConceptObservabilityResponse,
   type ConceptRelationView,
   type ConceptWriteResponse,
   type ConfirmConceptRequest,
@@ -8,9 +10,6 @@ import {
   type CreateRelationRequest,
   type CreateRelationResponse,
   type DeleteRelationResponse,
-  type Evidence,
-  type EvidenceDocumentGroup,
-  type EvidenceWithStatus,
   type GetSettingsResponse,
   type GraphQuery,
   type GraphResponse,
@@ -26,62 +25,26 @@ import {
   normalizeTerm,
   relationTypeDisplayName,
 } from "@cheeses/shared";
+import type { CollabSqliteEngine } from "../../core/collab-sqlite-ops.js";
 import type { CommandService } from "../../core/command.js";
 import { stripIgnorePathSlashes } from "../../core/ignore-paths.js";
 import { loadOntologyFile } from "../../core/loader-truth.js";
+import { type ActorFilter, canActorSeeAuthor } from "../../core/member-source-dirs.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import { normalizeIgnorePathPrefix, validateIgnorePathEntry } from "../../core/validator.js";
+import { enrichConceptEvidence, groupEvidenceByDocument } from "./evidence-enrichment.js";
+import { getConceptObservabilityCore } from "./observability-service.js";
 import { listVisibleSynonymClusters } from "./synonym-cluster-visibility.js";
 
 export class OntologyService {
   private readonly store: ReadModelStore;
   private readonly command: CommandService;
+  private readonly collab?: CollabSqliteEngine;
 
-  constructor(store: ReadModelStore, command: CommandService) {
+  constructor(store: ReadModelStore, command: CommandService, collab?: CollabSqliteEngine) {
     this.store = store;
     this.command = command;
-  }
-
-  private enrichEvidence(evidence: readonly Evidence[]): EvidenceWithStatus[] {
-    return evidence.map((ev) => {
-      const runtimeDoc = this.store.getDocumentById(ev.document_id);
-      return {
-        ...ev,
-        ...(runtimeDoc ? { relative_path: runtimeDoc.document.relative_path } : {}),
-        source_exists: runtimeDoc !== undefined,
-        ...(runtimeDoc ? { source_status: runtimeDoc.document.status } : {}),
-      };
-    });
-  }
-
-  private groupEvidenceByDocument(
-    evidence: readonly EvidenceWithStatus[],
-  ): EvidenceDocumentGroup[] {
-    const parseLine = (locator: string): number => {
-      const match = /^L?(\d+)$/i.exec(locator.trim());
-      return match?.[1] ? Number.parseInt(match[1], 10) : Number.MAX_SAFE_INTEGER;
-    };
-    const byDoc = new Map<string, EvidenceDocumentGroup>();
-    for (const ev of evidence) {
-      let group = byDoc.get(ev.document_id);
-      if (!group) {
-        group = {
-          document_id: ev.document_id,
-          relative_path: ev.relative_path,
-          source_exists: ev.source_exists,
-          ...(ev.source_status ? { source_status: ev.source_status } : {}),
-          items: [],
-        };
-        byDoc.set(ev.document_id, group);
-      }
-      group.items.push(ev);
-    }
-    const groups = [...byDoc.values()];
-    for (const group of groups) {
-      group.items.sort((a, b) => parseLine(a.locator) - parseLine(b.locator));
-    }
-    groups.sort((a, b) => a.relative_path.localeCompare(b.relative_path, "zh-CN"));
-    return groups;
+    this.collab = collab;
   }
 
   private pruneMatchingPendingConcepts(name: string, aliases: readonly string[]): void {
@@ -104,13 +67,14 @@ export class OntologyService {
     return rawKey;
   }
 
-  listConcepts(query?: ListConceptsQuery): ListConceptsResponse {
+  listConcepts(query?: ListConceptsQuery, actor?: ActorFilter): ListConceptsResponse {
     const response = this.store.listConcepts({
       status: query?.status,
       tag: query?.tag,
       domain_id: query?.domain_id,
       group_by: query?.group_by,
       q: query?.q,
+      actor,
     });
 
     // known_property_keys: union of free-property keys across all valid concepts,
@@ -129,7 +93,7 @@ export class OntologyService {
 
     // M9（契约 07 §2.2）：待确认页签的同义归并建议折叠组（有建议才附，零噪声）。
     // ADR-071 ②：归并组 Fail-Closed 跟随成员隔离（独立 helper，见 synonym-cluster-visibility）。
-    const clusters = listVisibleSynonymClusters(this.store);
+    const clusters = listVisibleSynonymClusters(this.store, actor);
     return {
       ...response,
       known_property_keys,
@@ -137,7 +101,11 @@ export class OntologyService {
     };
   }
 
-  getConceptDetail(id: string): ConceptDetailResponse {
+  getConceptObservability(id: string): ConceptObservabilityResponse {
+    return getConceptObservabilityCore(this.store, this.collab, id);
+  }
+
+  getConceptDetail(id: string, actor?: ActorFilter): ConceptDetailResponse {
     const runtime = this.store.getConceptById(id);
     if (!runtime) {
       throw new CheesesError(404, "NOT_FOUND", "未找到概念，请刷新后重试。");
@@ -156,7 +124,7 @@ export class OntologyService {
       };
     });
 
-    const enrichedEvidence = this.enrichEvidence(runtime.concept.evidence);
+    const enrichedEvidence = enrichConceptEvidence(this.store, runtime.concept.evidence, actor);
     const allSourcesRemoved =
       enrichedEvidence.length > 0 && enrichedEvidence.every((ev) => !ev.source_exists);
     const piiTagged = runtime.concept.evidence.some(
@@ -165,7 +133,7 @@ export class OntologyService {
 
     // M9（契约 07 §2.2）：候选关系仅挂详情页待审区（图谱主画布 0 渲染）+ 待审 Wiki 草稿
     const pendingRelations = this.store
-      .listPendingRelations()
+      .listPendingRelations(actor)
       .filter(
         (rel) =>
           (rel.source_ref_kind === "concept" && rel.source_ref === id) ||
@@ -179,7 +147,7 @@ export class OntologyService {
       free_body_markdown: runtime.free_body_markdown,
       relations,
       evidence: enrichedEvidence,
-      evidence_by_document: this.groupEvidenceByDocument(enrichedEvidence),
+      evidence_by_document: groupEvidenceByDocument(enrichedEvidence),
       ...(runtime.format_error ? { format_error: runtime.format_error } : {}),
       all_sources_removed: allSourcesRemoved,
       ...(piiTagged ? { pii_tagged: true } : {}),
@@ -199,14 +167,14 @@ export class OntologyService {
     };
   }
 
-  getPendingConceptDetail(pendingKey: string): PendingConceptDetailResponse {
+  getPendingConceptDetail(pendingKey: string, actor?: ActorFilter): PendingConceptDetailResponse {
     const resolvedKey = this.resolvePendingKey(pendingKey);
     const pending = this.store.getPendingConcept(resolvedKey);
-    if (!pending) {
+    if (!pending || !canActorSeeAuthor(actor, pending.owner_user_id)) {
       throw new CheesesError(404, "NOT_FOUND", "未找到待确认概念候选，请刷新后重试。");
     }
 
-    const enrichedEvidence = this.enrichEvidence(pending.evidence);
+    const enrichedEvidence = enrichConceptEvidence(this.store, pending.evidence, actor);
     const piiTagged = pending.evidence.some(
       (ev) => this.store.getDocumentById(ev.document_id)?.pii_tagged === true,
     );
@@ -221,7 +189,7 @@ export class OntologyService {
       name: pending.name,
       certification: "pending",
       evidence: enrichedEvidence,
-      evidence_by_document: this.groupEvidenceByDocument(enrichedEvidence),
+      evidence_by_document: groupEvidenceByDocument(enrichedEvidence),
       ...(piiTagged ? { pii_tagged: true } : {}),
       // M9 / v1.4：LLM 候选草稿信息（简介、要点与自由属性全量预填；归并次词别名经 suggested_aliases 呈现）
       ...(draftSummary.length > 0 ? { draft_summary: pending.draft_summary } : {}),
@@ -238,54 +206,86 @@ export class OntologyService {
     };
   }
 
-  async createConcept(input: CreateConceptRequest): Promise<ConceptWriteResponse> {
-    const created = await this.command.createConcept(input);
+  async createConcept(
+    input: CreateConceptRequest,
+    auth?: AuthContext,
+  ): Promise<ConceptWriteResponse> {
+    const created = await this.command.createConcept(input, auth);
     this.pruneMatchingPendingConcepts(created.concept.name, created.concept.aliases);
     return created;
   }
 
-  async confirmConcept(input: ConfirmConceptRequest): Promise<ConceptWriteResponse> {
+  async confirmConcept(
+    input: ConfirmConceptRequest,
+    auth?: AuthContext,
+  ): Promise<ConceptWriteResponse> {
     const resolvedKey = this.resolvePendingKey(input.pending_key);
-    const confirmed = await this.command.confirmConcept({
-      ...input,
-      pending_key: resolvedKey,
-    });
+    const pending = this.store.getPendingConcept(resolvedKey);
+    if (pending && !canActorSeeAuthor(auth, pending.owner_user_id)) {
+      throw new CheesesError(403, "ROLE_FORBIDDEN", "无权确认其他作者的待确认概念候选。");
+    }
+    const confirmed = await this.command.confirmConcept(
+      {
+        ...input,
+        pending_key: resolvedKey,
+      },
+      auth,
+    );
     this.pruneMatchingPendingConcepts(confirmed.concept.name, confirmed.concept.aliases);
     return confirmed;
   }
 
-  async updateConcept(id: string, input: UpdateConceptRequest): Promise<ConceptWriteResponse> {
-    const updated = await this.command.updateConcept(id, input);
+  async updateConcept(
+    id: string,
+    input: UpdateConceptRequest,
+    auth?: AuthContext,
+  ): Promise<ConceptWriteResponse> {
+    const updated = await this.command.updateConcept(id, input, auth);
     this.pruneMatchingPendingConcepts(updated.concept.name, updated.concept.aliases);
     return updated;
   }
 
-  async rejectPendingConcept(input: RejectConceptRequest): Promise<RejectConceptResponse> {
+  async rejectPendingConcept(
+    input: RejectConceptRequest,
+    auth?: AuthContext,
+  ): Promise<RejectConceptResponse> {
     const resolvedKey = this.resolvePendingKey(input.pending_key);
-    await this.command.rejectPendingConcept(resolvedKey);
+    const pending = this.store.getPendingConcept(resolvedKey);
+    if (pending && !canActorSeeAuthor(auth, pending.owner_user_id)) {
+      throw new CheesesError(403, "ROLE_FORBIDDEN", "无权忽略其他作者的待确认概念候选。");
+    }
+    await this.command.rejectPendingConcept(resolvedKey, auth);
     return { rejected: true };
   }
 
-  async createRelation(input: CreateRelationRequest): Promise<CreateRelationResponse> {
-    return this.command.createRelation(input);
+  async createRelation(
+    input: CreateRelationRequest,
+    auth?: AuthContext,
+  ): Promise<CreateRelationResponse> {
+    return this.command.createRelation(input, auth);
   }
 
-  async deleteRelation(id: string): Promise<DeleteRelationResponse> {
-    return this.command.deleteRelation(id);
+  async deleteRelation(id: string, auth?: AuthContext): Promise<DeleteRelationResponse> {
+    return this.command.deleteRelation(id, auth);
   }
 
   /**
    * M9：LLM Wiki 正文落盘（契约 07 §2.1 `POST /api/concepts/:id/wiki-apply`）——
    * 双指纹 CAS（409 硬拦截）+ `block-patcher` 仅写 `## 说明与思考`，Command 串行队列。
    */
-  async applyWikiDraft(id: string, input: WikiApplyRequest): Promise<ConceptWriteResponse> {
-    return this.command.applyWikiDraft(id, input);
+  async applyWikiDraft(
+    id: string,
+    input: WikiApplyRequest,
+    auth?: AuthContext,
+  ): Promise<ConceptWriteResponse> {
+    return this.command.applyWikiDraft(id, input, auth);
   }
 
-  getGraph(query?: GraphQuery): GraphResponse {
+  getGraph(query?: GraphQuery, actor?: AuthContext): GraphResponse {
     return this.store.getGraph({
       center_id: query?.center_id,
       relation_type: query?.relation_type,
+      actor,
     });
   }
 

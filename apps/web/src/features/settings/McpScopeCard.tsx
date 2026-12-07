@@ -107,7 +107,7 @@ export function McpScopeCard({ info }: McpScopeCardProps) {
           <Typography.Text type="secondary" className="block">
             尚无自定义知识域，MCP 暴露范围仅限非默认自定义知识域。
           </Typography.Text>
-          <Button type="link" size="small" className="px-0!" href="#/settings/zones">
+          <Button type="link" size="small" className="px-0!" href="#/glossary">
             前往知识域新建
           </Button>
         </div>

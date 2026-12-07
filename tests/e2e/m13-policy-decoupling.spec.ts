@@ -292,14 +292,15 @@ test.describe("cheeses v1.3 M13 浏览器级 E2E（剧本 15：治理分层与�
       // --- 剧本 15②：设置页职责归位 ---
       await page.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
 
-      // ②-1 知识域页：卡片在列且全页零 ai_accessible 授权开关（防回潮）
-      await openSettingsPanel(page, "settings-menu-zones", "settings-zones-panel");
+      // ②-1 知识域归入概念库左树（设置页已撤除知识域）：域条目在列且全页零 ai_accessible 授权开关（防回潮）
+      await navigateToView(page, "概念库");
       await expect(
-        page.locator('[data-testid="zone-card"][data-zone-name="工程笔记"]'),
+        page.locator('[data-testid="glossary-domain-item"]', { hasText: "工程笔记" }),
       ).toBeVisible();
-      await expect(page.locator('[data-testid="zone-card"][data-zone-name="面试"]')).toBeVisible();
+      await expect(
+        page.locator('[data-testid="glossary-domain-item"]', { hasText: "面试" }),
+      ).toBeVisible();
       await expect(page.getByRole("switch", { name: "允许 AI / MCP 访问" })).toHaveCount(0);
-      await expect(page.getByTestId("settings-zones-panel").locator(".ant-switch")).toHaveCount(0);
 
       // ②-2 语义编译（ADR-083 依赖时序）：未配置发现模型前只显示前置提示条、隐藏下游卡片；
       // 配置云端发现模型后渲染迁移提示条与「允许范围」卡，勾选「面试/」目录并保存
@@ -591,7 +592,7 @@ test.describe("cheeses v1.3 M13 浏览器级 E2E（剧本 15：治理分层与�
 
       // --- 剧本 15③：门 A 直通 × 门 B 独立拦截（正交） ---
       await page.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
-      await navigateToView(page, "文档库");
+      await navigateToView(page, "数据源");
       await page.locator('[data-testid="doc-tree-file"][data-doc-path="面试/算法.md"]').click();
       const directRun = page.waitForResponse(
         (res) => res.url().includes("/api/ai/discovery/run") && res.request().method() === "POST",
@@ -685,7 +686,7 @@ test.describe("cheeses v1.3 M13 浏览器级 E2E（剧本 15：治理分层与�
       expect(engProbe.status).toBe("FOUND");
 
       // --- 剧本 15④：文档页所属知识域节 + 原地挂载/移出 + 单次确认 + 黑名单 ---
-      await navigateToView(page, "文档库");
+      await navigateToView(page, "数据源");
       await page
         .locator('[data-testid="doc-tree-file"][data-doc-path="notes/复盘架构.md"]')
         .click();
@@ -847,7 +848,7 @@ test.describe("cheeses v1.3 M13 浏览器级 E2E（剧本 15：治理分层与�
         (raw: unknown) => raw as { ai_policy_decision: { decision: string } },
       );
       expect(archiveDetail.ai_policy_decision.decision).toBe("deny");
-      await page.goto(`${stack.webBaseUrl}#/documents/${archiveDoc.id}`, {
+      await page.goto(`${stack.webBaseUrl}#/sources/${archiveDoc.id}`, {
         waitUntil: "networkidle",
       });
       const blacklistRun = page.waitForResponse(
@@ -900,7 +901,7 @@ test.describe("cheeses v1.3 M13 浏览器级 E2E（剧本 15：治理分层与�
       expect(discoverySlot?.enabled).toBe(true);
 
       // ⑤-1 范围外普通文档（复盘架构）在回环模型下免白名单直通
-      await page.goto(`${stack.webBaseUrl}#/documents/${reviewDoc.id}`, {
+      await page.goto(`${stack.webBaseUrl}#/sources/${reviewDoc.id}`, {
         waitUntil: "networkidle",
       });
       const loopbackRun = page.waitForResponse(

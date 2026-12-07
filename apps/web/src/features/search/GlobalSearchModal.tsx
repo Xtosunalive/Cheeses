@@ -62,7 +62,7 @@ function documentRow(hit: SearchDocumentHit): SearchRow {
     detailLine: hit.locator ? `${hit.relative_path}（${hit.locator}）` : hit.relative_path,
     snippet: hit.snippet,
     route: {
-      view: "document-detail",
+      view: "source-detail",
       documentId: hit.id,
       ...(parsedLine ? { line: parsedLine } : {}),
     },

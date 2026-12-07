@@ -1,22 +1,31 @@
 import fs from "node:fs";
 import {
   type AcknowledgeDocumentResponse,
+  type AuthContext,
   CheesesError,
   type DocumentDetailResponse,
   type DocumentsTreeQuery,
   type DocumentsTreeResponse,
+  type DomainAssetsTreeResponse,
   MAX_SOURCE_FILE_BYTES,
+  type PatchDocumentAuthorRequest,
+  type PatchDocumentAuthorResponse,
   type ScanLibraryResponse,
   type SyncLogTrigger,
   type UpdateWatcherResponse,
 } from "@cheeses/shared";
 import { saveWatcherEnabled } from "../../boot/local-mounts.js";
 import { assertPathInSandbox } from "../../boot/sandbox.js";
+import type { AuditChainManager } from "../../core/audit-chain.js";
+import type { CollabSqliteEngine } from "../../core/collab-sqlite-ops.js";
 import type { CommandService } from "../../core/command.js";
 import { sha256Hex } from "../../core/loader-truth.js";
+import { type ActorFilter, canActorSeeAuthor } from "../../core/member-source-dirs.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import { matchesIgnorePath, normalizeIgnorePathPrefix } from "../../core/validator.js";
 import type { DiscovererPort } from "../discovery/index.js";
+import { getDomainAssetsTreeCore } from "./assets-tree.js";
+import { updateDocumentAuthorCore } from "./author-attribution.js";
 import { getDocumentDetailCore } from "./detail.js";
 import { scanLibraryCore } from "./scan.js";
 import { refreshDiscoveryForAllActiveDocuments } from "./scanner.js";
@@ -86,6 +95,8 @@ export class DocumentService {
   private readonly store: ReadModelStore;
   private readonly command: CommandService;
   private readonly discoverer: DiscovererPort;
+  private readonly collab?: CollabSqliteEngine;
+  private readonly auditChain?: AuditChainManager;
   private watcherControl: WatcherControl | null = null;
 
   constructor(
@@ -93,11 +104,15 @@ export class DocumentService {
     store: ReadModelStore,
     command: CommandService,
     discoverer: DiscovererPort,
+    collab?: CollabSqliteEngine,
+    auditChain?: AuditChainManager,
   ) {
     this.libraryRealDir = libraryRealDir;
     this.store = store;
     this.command = command;
     this.discoverer = discoverer;
+    this.collab = collab;
+    this.auditChain = auditChain;
   }
 
   /** Composition root wires the LibraryWatcher control after construction (no service cycle). */
@@ -162,9 +177,9 @@ export class DocumentService {
    * Acknowledges drift on a source document (`POST /api/documents/:id/acknowledge`):
    * updates `acknowledged_hash` to current disk sha256 (`drifted -> synced`).
    */
-  async acknowledgeDocument(id: string): Promise<AcknowledgeDocumentResponse> {
+  async acknowledgeDocument(id: string, auth?: AuthContext): Promise<AcknowledgeDocumentResponse> {
     const runtimeDoc = this.store.getDocumentById(id);
-    if (!runtimeDoc) {
+    if (!runtimeDoc || !canActorSeeAuthor(auth, runtimeDoc.document.author_user_id)) {
       throw new CheesesError(404, "NOT_FOUND", "未找到对应的原始文档。");
     }
 
@@ -191,7 +206,7 @@ export class DocumentService {
 
     const rawMarkdown = fs.readFileSync(absPath, "utf8");
     const currentHash = sha256Hex(rawMarkdown);
-    const updatedDoc = await this.command.acknowledgeSourceDocument(id, currentHash);
+    const updatedDoc = await this.command.acknowledgeSourceDocument(id, currentHash, auth);
 
     this.store.setRuntimeDocument({
       document: updatedDoc,
@@ -204,12 +219,33 @@ export class DocumentService {
   }
 
   /** `GET /api/documents/tree`（契约 07 §2.2 三层钻取树 + 同构汇总表）。 */
-  documentsTree(query?: DocumentsTreeQuery): DocumentsTreeResponse {
-    return documentsTreeProjection(this.store, this.discoverer, query);
+  documentsTree(query?: DocumentsTreeQuery, actor?: ActorFilter): DocumentsTreeResponse {
+    return documentsTreeProjection(this.store, this.discoverer, query, actor);
   }
 
-  getDocumentDetail(id: string): DocumentDetailResponse {
-    return getDocumentDetailCore(this.libraryRealDir, this.store, this.discoverer, id);
+  getDocumentDetail(id: string, auth?: AuthContext): DocumentDetailResponse {
+    return getDocumentDetailCore(
+      this.libraryRealDir,
+      this.store,
+      this.discoverer,
+      id,
+      auth,
+      this.auditChain,
+    );
+  }
+
+  /** `PATCH /api/documents/:id/author`（ADR-094：未归私有目录文档作者认领或 Owner 指派）。 */
+  async updateDocumentAuthor(
+    id: string,
+    input: PatchDocumentAuthorRequest,
+    auth: AuthContext,
+  ): Promise<PatchDocumentAuthorResponse> {
+    return updateDocumentAuthorCore(this.store, this.command, this.collab, id, input, auth);
+  }
+
+  /** `GET /api/domains/:id/assets-tree`（ADR-090 / ADR-094：知识域剪枝关联资产目录树）。 */
+  getDomainAssetsTree(domainId: string, actor?: ActorFilter): DomainAssetsTreeResponse {
+    return getDomainAssetsTreeCore(this.store, this.discoverer, domainId, actor);
   }
 
   /**

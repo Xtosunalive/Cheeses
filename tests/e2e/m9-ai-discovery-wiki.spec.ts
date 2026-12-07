@@ -174,7 +174,7 @@ async function confirmPendingViaUi(page: Page, summary: string, keyPoint: string
   await expect(summaryInput).toBeVisible();
   await summaryInput.fill(summary);
   await page.getByTestId("keypoint-input-0").fill(keyPoint);
-  const confirmed = page.waitForURL(/#\/concepts\/[0-9a-f-]{36}/, { timeout: 15_000 });
+  const confirmed = page.waitForURL(/#\/glossary\/[0-9a-f-]{36}/, { timeout: 15_000 });
   await page.getByTestId("btn-confirm-concept").click();
   await expect(appToast(page)).toBeVisible();
   await confirmed;
@@ -218,7 +218,7 @@ test.describe("cheeses v1.0 M9 浏览器级 E2E（剧本 11 + 12：AI 发现全�
       await page.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
 
       // ① 文档详情「AI 发现」→ 200（幻觉/上下文外端点在服务端门内拦截，UI 只见成功摘要）
-      await navigateToView(page, "文档库");
+      await navigateToView(page, "数据源");
       await page.locator('[data-testid="doc-tree-file"][data-doc-path="notes/jwt.md"]').click();
       const discoveryResponse = page.waitForResponse(
         (res) => res.url().includes("/api/ai/discovery/run") && res.request().method() === "POST",
@@ -269,7 +269,7 @@ test.describe("cheeses v1.0 M9 浏览器级 E2E（剧本 11 + 12：AI 发现全�
         .filter({ has: page.getByText("JWT", { exact: true }) })
         .first()
         .click();
-      await expect(page).toHaveURL(/#\/concepts\/pending\//);
+      await expect(page).toHaveURL(/#\/glossary\/pending\//);
 
       // ④ 确认 JWT 概念落盘（别名预填由归并建议注入）
       const jwtDetailUrl = await confirmPendingViaUi(
@@ -297,7 +297,7 @@ test.describe("cheeses v1.0 M9 浏览器级 E2E（剧本 11 + 12：AI 发现全�
 
       // ⑥ 剧本 11③ 原生闭环（P0-5）：双端确认落盘后候选关系端点自动升级，无需重跑 AI 发现，
       // 直接进 JWT 详情页即可看到挂于待审区的候选关系（切图谱确认前 0 边）
-      await page.goto(`${stack.webBaseUrl}#/concepts/${jwtConceptId}`, {
+      await page.goto(`${stack.webBaseUrl}#/glossary/${jwtConceptId}`, {
         waitUntil: "networkidle",
       });
       const pendingRelations = page.getByTestId("pending-relations-section");
@@ -310,7 +310,7 @@ test.describe("cheeses v1.0 M9 浏览器级 E2E（剧本 11 + 12：AI 发现全�
       await expect(page.getByTestId("graph-edge")).toHaveCount(0);
 
       // ⑧ 回详情确认候选关系 → 图谱出现边
-      await page.goto(`${stack.webBaseUrl}#/concepts/${jwtConceptId}`, {
+      await page.goto(`${stack.webBaseUrl}#/glossary/${jwtConceptId}`, {
         waitUntil: "networkidle",
       });
       await Promise.all([
@@ -355,7 +355,7 @@ test.describe("cheeses v1.0 M9 浏览器级 E2E（剧本 11 + 12：AI 发现全�
       const noteAbs = path.join(vaultDir, created.concept.note_path);
       installM9MockScript(mock);
 
-      await page.goto(`${stack.webBaseUrl}#/concepts/${conceptId}`, {
+      await page.goto(`${stack.webBaseUrl}#/glossary/${conceptId}`, {
         waitUntil: "networkidle",
       });
       await expect(page.getByTestId("certified-concept-detail")).toBeVisible();

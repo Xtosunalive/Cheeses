@@ -1,4 +1,4 @@
-import { ConceptGroupCard } from "@/features/concepts/ConceptGroupCard";
+import { ConceptGroupCard } from "@/features/glossary/ConceptGroupCard";
 import type { ConceptCard, ConceptGroup, ConceptGroupBy, ConceptGroupJump } from "@cheeses/shared";
 import { Pagination, theme } from "antd";
 

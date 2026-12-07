@@ -135,6 +135,7 @@ test.describe("cheeses v1.4 M14b 浏览器级 E2E（剧本 16①–⑤：低点�
         return { status: 500, body: { error: "Missing grounding reference block" } };
       }
       return {
+        status: 200,
         body: buildChatCompletion(
           JSON.stringify({
             concepts: [
@@ -204,7 +205,7 @@ test.describe("cheeses v1.4 M14b 浏览器级 E2E（剧本 16①–⑤：低点�
       const originalContent = noteLines.join("\n");
       writeNote(stack.vault.dir, noteRel, originalContent);
 
-      await scanLibraryViaApi(stack.apiBaseUrl, stack.vault);
+      await scanLibraryViaApi(stack.apiBaseUrl);
       const tree = await getDocumentsTreeViaApi(stack.apiBaseUrl, stack.vault);
       const doc = tree.items.find((d) => d.relative_path === noteRel);
       expect(doc, "样本笔记必须入池").toBeTruthy();
@@ -246,7 +247,7 @@ test.describe("cheeses v1.4 M14b 浏览器级 E2E（剧本 16①–⑤：低点�
       }
 
       // 打开文档详情页
-      await page.goto(`${stack.webBaseUrl}/#/documents/${encodeURIComponent(doc!.id)}`);
+      await page.goto(`${stack.webBaseUrl}/#/sources/${encodeURIComponent(doc!.id)}`);
       await expect(page.getByTestId("document-preview")).toBeVisible();
 
       // ① 普通模式划词 1 击「暂存概念」（0 抽屉、原 .md 逐字节不变、正文立即出现琥珀标注）
@@ -379,6 +380,7 @@ test.describe("cheeses v1.4 M14b 浏览器级 E2E（剧本 16①–⑤：低点�
 
     const mockLlm: MockLlmEndpoint = await startMockLlmEndpoint();
     mockLlm.setResponseScript(() => ({
+      status: 200,
       body: buildChatCompletion(
         JSON.stringify({
           concepts: [
@@ -428,7 +430,7 @@ test.describe("cheeses v1.4 M14b 浏览器级 E2E（剧本 16①–⑤：低点�
       ];
       writeNote(stack.vault.dir, noteRel, lines.join("\n"));
 
-      await scanLibraryViaApi(stack.apiBaseUrl, stack.vault);
+      await scanLibraryViaApi(stack.apiBaseUrl);
       const tree = await getDocumentsTreeViaApi(stack.apiBaseUrl, stack.vault);
       const doc = tree.items.find((d) => d.relative_path === noteRel)!;
 
@@ -457,7 +459,7 @@ test.describe("cheeses v1.4 M14b 浏览器级 E2E（剧本 16①–⑤：低点�
       });
       expect(stashRes.status).toBe(200);
 
-      await page.goto(`${stack.webBaseUrl}/#/concepts?status=pending`);
+      await page.goto(`${stack.webBaseUrl}/#/glossary?status=pending`);
       await expect(page.getByTestId("pending-batch-toolbar")).toBeVisible();
 
       // 未补全的「手工词」置灰禁选

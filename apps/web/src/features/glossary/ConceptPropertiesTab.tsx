@@ -1,0 +1,156 @@
+import { ApiClientError, apiClient } from "@/lib/api-client";
+import { toast } from "@/lib/toast";
+import type { ConceptDetailResponse } from "@cheeses/shared";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Alert, Button, Input, Typography } from "antd";
+import { Plus, Save, Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { DetailSectionLabel } from "./ConceptDetailReadSections";
+
+export interface ConceptPropertiesTabProps {
+  data: ConceptDetailResponse;
+  disabled: boolean;
+  onConflict: () => void;
+}
+
+interface PropRow {
+  rowId: string;
+  key: string;
+  value: string;
+}
+
+let propRowSeq = 0;
+function nextRowId(): string {
+  propRowSeq += 1;
+  return `prop-${propRowSeq}`;
+}
+
+function toRows(properties: Record<string, string | number | boolean>): PropRow[] {
+  return Object.entries(properties).map(([key, value]) => ({
+    rowId: nextRowId(),
+    key,
+    value: String(value),
+  }));
+}
+
+function toRecord(rows: readonly PropRow[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const row of rows) {
+    const k = row.key.trim();
+    if (k) out[k] = row.value.trim();
+  }
+  return out;
+}
+
+/**
+ * 概念详情 Tab 6「自定义属性」（ADR-090）：
+ * 自由键值对局部编辑，仅提交 `properties` + `expected_file_sha256`。
+ */
+export function ConceptPropertiesTab({ data, disabled, onConflict }: ConceptPropertiesTabProps) {
+  const queryClient = useQueryClient();
+  const [rows, setRows] = useState<PropRow[]>(() => toRows(data.concept.properties));
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setRows(toRows(data.concept.properties));
+    setErrorMsg(null);
+  }, [data.concept.properties]);
+
+  const isDirty = JSON.stringify(toRecord(rows)) !== JSON.stringify(data.concept.properties);
+
+  const saveMutation = useMutation({
+    mutationFn: (nextProps: Record<string, string>) =>
+      apiClient.updateConcept(data.concept.id, {
+        name: data.concept.name,
+        summary: data.concept.summary,
+        key_points: data.concept.key_points,
+        properties: nextProps,
+        expected_file_sha256: data.file_sha256,
+      }),
+    onSuccess: async () => {
+      setErrorMsg(null);
+      toast.success("已保存自定义属性");
+      await queryClient.invalidateQueries();
+    },
+    onError: (err) => {
+      if (err instanceof ApiClientError && err.status === 409) {
+        onConflict();
+        return;
+      }
+      setErrorMsg(err instanceof ApiClientError ? err.message : "保存自定义属性失败");
+    },
+  });
+
+  return (
+    <div className="space-y-4" data-testid="concept-properties-tab">
+      <div className="flex items-center justify-between gap-2">
+        <DetailSectionLabel label="自定义属性" meta={rows.length} />
+        <div className="flex items-center gap-2">
+          <Button
+            size="small"
+            icon={<Plus />}
+            disabled={disabled}
+            onClick={() => setRows((prev) => [...prev, { rowId: nextRowId(), key: "", value: "" }])}
+            data-testid="btn-add-property-row"
+          >
+            添加属性
+          </Button>
+          <Button
+            type="primary"
+            size="small"
+            icon={<Save />}
+            disabled={!isDirty || disabled}
+            loading={saveMutation.isPending}
+            onClick={() => saveMutation.mutate(toRecord(rows))}
+            data-testid="btn-save-properties"
+          >
+            保存属性
+          </Button>
+        </div>
+      </div>
+
+      {errorMsg ? <Alert type="error" showIcon title={errorMsg} /> : null}
+
+      {rows.length === 0 ? (
+        <Typography.Text type="secondary">暂无自定义属性，可点击「添加属性」补充。</Typography.Text>
+      ) : (
+        <div className="space-y-2">
+          {rows.map((row, idx) => (
+            <div key={row.rowId} className="flex items-center gap-2">
+              <Input
+                placeholder="属性名"
+                value={row.key}
+                disabled={disabled}
+                onChange={(e) =>
+                  setRows((prev) =>
+                    prev.map((item, i) => (i === idx ? { ...item, key: e.target.value } : item)),
+                  )
+                }
+                data-testid={`prop-key-${idx}`}
+              />
+              <Input
+                placeholder="属性值"
+                value={row.value}
+                disabled={disabled}
+                onChange={(e) =>
+                  setRows((prev) =>
+                    prev.map((item, i) => (i === idx ? { ...item, value: e.target.value } : item)),
+                  )
+                }
+                data-testid={`prop-val-${idx}`}
+              />
+              <Button
+                type="text"
+                size="small"
+                icon={<Trash2 />}
+                disabled={disabled}
+                aria-label="删除属性"
+                onClick={() => setRows((prev) => prev.filter((_, i) => i !== idx))}
+              />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

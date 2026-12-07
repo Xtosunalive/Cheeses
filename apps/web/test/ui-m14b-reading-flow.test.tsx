@@ -1,11 +1,8 @@
 // @vitest-environment happy-dom
-import { CentralPendingRelationsPanel } from "@/features/concepts/PendingRelationsSection";
-import { SelectionToolbar } from "@/features/documents/SelectionToolbar";
-import { WikilinkMarkdownPreview } from "@/features/documents/WikilinkMarkdownPreview";
-import {
-  HOVER_CLOSE_DELAY_MS,
-  HOVER_OPEN_DELAY_MS,
-} from "@/features/documents/useConceptHoverCard";
+import { CentralPendingRelationsPanel } from "@/features/glossary/PendingRelationsSection";
+import { SelectionToolbar } from "@/features/sources/SelectionToolbar";
+import { WikilinkMarkdownPreview } from "@/features/sources/WikilinkMarkdownPreview";
+import { HOVER_CLOSE_DELAY_MS, HOVER_OPEN_DELAY_MS } from "@/features/sources/useConceptHoverCard";
 import { apiClient } from "@/lib/api-client";
 import { ToastApiBinding } from "@/lib/toast";
 import type { ConceptDetailResponse, PendingConceptDetailResponse } from "@cheeses/shared";

@@ -111,6 +111,17 @@ export const IgnorePathEntrySchema = z.strictObject({
 export type IgnorePathEntry = z.infer<typeof IgnorePathEntrySchema>;
 
 /**
+ * 成员私有材料目录归属条目（`ontology.yaml#member_source_dirs[]`，v2.0 ADR-094）：
+ * 按最长目录前缀自动派生文档 `author_user_id`（并锁定 `author_locked = true`）。
+ */
+export const MemberSourceDirSchema = z.strictObject({
+  user_id: z.string().min(1),
+  path_prefix: z.string().min(1),
+  added_at: z.string().optional(),
+});
+export type MemberSourceDir = z.infer<typeof MemberSourceDirSchema>;
+
+/**
  * `decisions.yaml` 永久驳回条目（契约 06 §2.2）：`kind` 省略默认 `"concept"`（旧库兼容）。
  * 概念驳回绑定 `(document_id, document_hash)`；关系驳回仅凭指纹
  * `relation:<src>|<type>|<tgt>` 永不复活（两文档字段可缺省）。

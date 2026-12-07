@@ -15,9 +15,7 @@ describe("SPEC AppSideNav auto-expand/collapse (ADR-045 auto-ontology NavRail)",
   });
 
   it("defaults to 48px collapsed rail without badges, expands on mouse enter and collapses on mouse leave", async () => {
-    const { container } = render(
-      <AppSideNav activeSection="documents" onSelect={() => undefined} />,
-    );
+    const { container } = render(<AppSideNav activeSection="sources" onSelect={() => undefined} />);
 
     const nav = screen.getByTestId("nav-rail");
     const hoverSurface = nav.firstElementChild as HTMLElement;
@@ -32,16 +30,14 @@ describe("SPEC AppSideNav auto-expand/collapse (ADR-045 auto-ontology NavRail)",
     await waitFor(() => expect(nav.getAttribute("data-collapsed")).toBe("true"));
   });
 
-  it("renders three business items plus the bottom gear 设置 entry with aria-current tracking (ADR-054②)", () => {
-    const { rerender } = render(
-      <AppSideNav activeSection="documents" onSelect={() => undefined} />,
-    );
+  it("renders three business items plus the bottom gear 设置 entry with aria-current tracking (ADR-054② / ADR-090)", () => {
+    const { rerender } = render(<AppSideNav activeSection="sources" onSelect={() => undefined} />);
 
-    // 业务主视图三项保持不变
-    expect(screen.getByTestId("nav-concepts")).not.toBeNull();
+    // 业务主视图三项：数据源 → 概念库 → 图谱
+    expect(screen.getByTestId("nav-sources")).not.toBeNull();
+    expect(screen.getByTestId("nav-glossary")).not.toBeNull();
     expect(screen.getByTestId("nav-graph")).not.toBeNull();
-    expect(screen.getByTestId("nav-documents")).not.toBeNull();
-    expect(screen.getByTestId("nav-documents").getAttribute("aria-current")).toBe("page");
+    expect(screen.getByTestId("nav-sources").getAttribute("aria-current")).toBe("page");
 
     // 底部齿轮「设置」入口：menuitem 文案、aria-current 跟随设置路由
     const settingsItem = screen.getByTestId("nav-settings");
@@ -52,12 +48,12 @@ describe("SPEC AppSideNav auto-expand/collapse (ADR-045 auto-ontology NavRail)",
 
     rerender(<AppSideNav activeSection="settings" onSelect={() => undefined} />);
     expect(screen.getByTestId("nav-settings").getAttribute("aria-current")).toBe("page");
-    expect(screen.getByTestId("nav-documents").getAttribute("aria-current")).toBeNull();
+    expect(screen.getByTestId("nav-sources").getAttribute("aria-current")).toBeNull();
   });
 
   it("emits onSelect with the settings section when the gear entry is clicked", () => {
     const selected: PrimarySection[] = [];
-    render(<AppSideNav activeSection="concepts" onSelect={(section) => selected.push(section)} />);
+    render(<AppSideNav activeSection="glossary" onSelect={(section) => selected.push(section)} />);
 
     screen.getByTestId("nav-settings").click();
     expect(selected).toEqual(["settings"]);

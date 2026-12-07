@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { ConceptCompactList } from "@/features/concepts/ConceptCompactList";
+import { ConceptCompactList } from "@/features/glossary/ConceptCompactList";
 import { apiClient } from "@/lib/api-client";
 import { ToastApiBinding } from "@/lib/toast";
 import type { ConceptGroup } from "@cheeses/shared";

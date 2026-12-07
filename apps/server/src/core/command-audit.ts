@@ -8,8 +8,123 @@ import {
   getActorRole,
   getActorUserId,
 } from "@cheeses/shared";
+import { assertPathInSandbox } from "../boot/sandbox.js";
+import { createDefaultOntologyFile, loadOntologyFile } from "./loader-truth.js";
+import { serializeYamlFile } from "./loader-yaml.js";
+import { upgradeOntologyForWrite } from "./policy-migration.js";
+import type { ReadModelStore } from "./read-model.js";
+
+export async function persistOntologyFileUnlocked(
+  deps: {
+    readonly store: ReadModelStore;
+    readonly atomicWriteRel: (relPath: string, content: string) => Promise<string>;
+  },
+  next: import("@cheeses/shared").OntologyFile,
+): Promise<import("@cheeses/shared").OntologyFile> {
+  const upgraded = upgradeOntologyForWrite(next);
+  await deps.atomicWriteRel("ontology/ontology.yaml", serializeYamlFile(upgraded));
+  deps.store.setOntology(upgraded);
+  return upgraded;
+}
+
+export async function bumpAndPersistOntologyVersion(
+  deps: {
+    readonly libraryRealDir: string;
+    readonly store: ReadModelStore;
+    readonly persistOntologyUnlocked: (
+      next: import("@cheeses/shared").OntologyFile,
+    ) => Promise<import("@cheeses/shared").OntologyFile>;
+  },
+  nextVersion: number,
+): Promise<void> {
+  const loaded = loadOntologyFile(deps.libraryRealDir);
+  const ontologyFile = loaded.exists ? loaded.file : createDefaultOntologyFile();
+  await deps.persistOntologyUnlocked({ ...ontologyFile, ontology_version: nextVersion });
+  deps.store.setOntologyVersion(nextVersion);
+}
+
+export async function rebuildIndexCommand(
+  store: ReadModelStore,
+  cleanDanglingRelations: (
+    danglingIds: readonly string[],
+  ) => Promise<import("@cheeses/shared").AutoCleanedRelation[]>,
+): Promise<import("@cheeses/shared").RebuildIndexResponse> {
+  const result = await store.rebuildFromDisk({ cleanDanglingRelations });
+  if (result.load_error) {
+    throw new (await import("@cheeses/shared")).CheesesError(
+      422,
+      "VALIDATION_ERROR",
+      result.load_error,
+    );
+  }
+  return {
+    concepts_count: result.concepts_count,
+    relations_count: result.relations_count,
+    documents_count: result.documents_count,
+    auto_removed_concepts: result.auto_removed_concepts,
+    auto_cleaned_relations: result.auto_cleaned_relations,
+    ontology_version: result.ontology_version,
+  };
+}
 import type { AuditChainManager } from "./audit-chain.js";
 import type { CollabSqliteEngine } from "./collab-sqlite-ops.js";
+
+export function authorFieldsForCreate(actorUserId?: string) {
+  return actorUserId ? { created_by_user_id: actorUserId, updated_by_user_id: actorUserId } : {};
+}
+
+export function authorFieldsForUpdate(
+  prevCreated?: string | null,
+  prevUpdated?: string | null,
+  actorUserId?: string,
+) {
+  const updated = actorUserId ?? prevUpdated ?? undefined;
+  return {
+    ...(prevCreated ? { created_by_user_id: prevCreated } : {}),
+    ...(updated ? { updated_by_user_id: updated } : {}),
+  };
+}
+
+export function generateSafeConceptNotePath(
+  libraryRealDir: string,
+  conceptName: string,
+  conceptId: string,
+): string {
+  const conceptsDir = assertPathInSandbox(libraryRealDir, "concepts");
+  const existingLower = new Set<string>();
+  if (fs.existsSync(conceptsDir)) {
+    for (const entry of fs.readdirSync(conceptsDir)) {
+      existingLower.add(entry.toLowerCase());
+    }
+  }
+  let sanitized = "";
+  for (const ch of conceptName.trim()) {
+    const code = ch.codePointAt(0) ?? 0;
+    sanitized += code < 0x20 || '<>:"/\\|?*'.includes(ch) ? "-" : ch;
+  }
+  let base = sanitized
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^[.-]+|[.-]+$/g, "");
+  if (!base) base = "concept";
+  if (base.length > 80) base = base.slice(0, 80).replace(/-+$/, "");
+  const primary = `${base}.md`;
+  if (!existingLower.has(primary.toLowerCase())) return `concepts/${primary}`;
+  const compactId = conceptId.replace(/-/g, "").toLowerCase();
+  const shortCandidate = `${base}-${compactId.slice(0, 8) || "id"}.md`;
+  if (!existingLower.has(shortCandidate.toLowerCase())) return `concepts/${shortCandidate}`;
+  const extendedCandidate = `${base}-${compactId.slice(0, 12)}.md`;
+  if (!existingLower.has(extendedCandidate.toLowerCase())) return `concepts/${extendedCandidate}`;
+  return `concepts/${base}-${compactId}.md`;
+}
+
+export interface ActivityEventDraft {
+  readonly targetKind: string;
+  readonly targetId: string;
+  readonly eventType: string;
+  readonly summary: string;
+  readonly payload?: Record<string, unknown>;
+}
 
 export interface AuditedWriteMeta<T> {
   readonly actionId: string;
@@ -24,6 +139,27 @@ export interface AuditedWriteMeta<T> {
     readonly fileSha256: string;
     readonly snapshot: unknown;
   } | null;
+  readonly extractActivityEvents?: (result: T) => readonly ActivityEventDraft[];
+}
+
+const ACTION_ACTIVITY_SUMMARY: Record<string, string> = {
+  "concept.create": "新建概念",
+  "concept.confirm": "确认概念转正",
+  "concept.update": "更新概念内容",
+  "concept.wiki_apply": "应用综述正文",
+  "cluster.accept": "合并同义概念",
+};
+
+export function batchConfirmActivityEvents(res: {
+  readonly confirmed: ReadonlyArray<{ readonly pending_key: string; readonly concept_id: string }>;
+}): ActivityEventDraft[] {
+  return res.confirmed.map((c) => ({
+    targetKind: "concept",
+    targetId: c.concept_id,
+    eventType: "concept.confirm",
+    summary: "确认概念转正",
+    payload: { pending_key: c.pending_key },
+  }));
 }
 
 export function conceptRevisionFromWriteResponse(res: ConceptWriteResponse) {
@@ -104,6 +240,32 @@ export async function runAuditedCommandWrite<T>(
         conceptId: rev.conceptId,
         fileSha256: rev.fileSha256,
         snapshotJson: JSON.stringify(rev.snapshot),
+        createdAt: now,
+      });
+    }
+    const extraEvents = meta.extractActivityEvents?.(result) ?? [];
+    if (extraEvents.length > 0) {
+      for (const ev of extraEvents) {
+        collab.recordActivityEvent({
+          eventId: crypto.randomUUID(),
+          targetKind: ev.targetKind,
+          targetId: ev.targetId,
+          actorUserId,
+          eventType: ev.eventType,
+          summary: ev.summary,
+          payloadJson: JSON.stringify(ev.payload ?? {}),
+          createdAt: now,
+        });
+      }
+    } else if (rev) {
+      collab.recordActivityEvent({
+        eventId: crypto.randomUUID(),
+        targetKind: "concept",
+        targetId: rev.conceptId,
+        actorUserId,
+        eventType: meta.actionId,
+        summary: ACTION_ACTIVITY_SUMMARY[meta.actionId] ?? meta.actionId,
+        payloadJson: JSON.stringify({ file_sha256: rev.fileSha256 }),
         createdAt: now,
       });
     }

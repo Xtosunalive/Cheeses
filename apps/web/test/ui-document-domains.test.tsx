@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { WikiDraftSection } from "@/features/concepts/WikiDraftSection";
-import { DocumentDetailView } from "@/features/documents/DocumentDetailView";
+import { WikiDraftSection } from "@/features/glossary/WikiDraftSection";
+import { DocumentDetailView } from "@/features/sources/DocumentDetailView";
 import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { ToastApiBinding } from "@/lib/toast";
@@ -371,7 +371,7 @@ describe("SPEC document detail 所属知识域 section & one-time AI consent (v1
     const empty = await screen.findByTestId("mount-domains-empty");
     expect(empty.textContent).toContain("尚无自定义知识域");
     const link = within(empty).getByRole("link", { name: "前往新建知识域" });
-    expect(link.getAttribute("href")).toBe("#/settings/zones");
+    expect(link.getAttribute("href")).toBe("#/glossary");
   });
 
   it("opens pure-atomic one-time consent modal on 403 AI_CONSENT_REQUIRED with no scope-mutating button (ADR-083)", async () => {

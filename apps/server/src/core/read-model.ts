@@ -26,6 +26,7 @@ import type {
   WikiDraft,
   WikilinkOccurrence,
 } from "@cheeses/shared";
+import type { ActorFilter } from "./member-source-dirs.js";
 import type { NewAiRunRow } from "./sqlite-ai-runs-ops.js";
 import type { PendingRelationUpsert } from "./sqlite-proposal-ops.js";
 
@@ -191,13 +192,14 @@ export interface ReadModelStore {
     domain_id?: string;
     group_by?: ConceptGroupBy;
     q?: string;
+    actor?: ActorFilter;
   }): ListConceptsResponse;
   getConceptById(id: string): RuntimeConcept | undefined;
   setRuntimeConcept(record: RuntimeConcept): void;
   removeRuntimeConcept(id: string): void;
 
   getPendingConcept(pendingKey: string): PendingConcept | undefined;
-  listPendingConcepts(): PendingConcept[];
+  listPendingConcepts(actor?: ActorFilter): PendingConcept[];
   setPendingConcepts(items: readonly PendingConcept[]): void;
   upsertPendingConcept(item: PendingConcept): void;
   removePendingConcept(pendingKey: string): void;
@@ -211,10 +213,10 @@ export interface ReadModelStore {
   /** 候选概念确认落盘后将 pending_relations 端点升级为正式概念 ID，并清理关联归并组。 */
   promotePendingEndpoint?(pendingKey: string, conceptId: string, conceptName: string): void;
   insertSynonymCluster(cluster: SynonymCluster): void;
-  listSynonymClusters(): SynonymCluster[];
+  listSynonymClusters(actor?: ActorFilter): SynonymCluster[];
   deleteSynonymCluster(clusterId: string): boolean;
   insertPendingRelation(rel: PendingRelationUpsert): void;
-  listPendingRelations(): PendingRelation[];
+  listPendingRelations(actor?: ActorFilter): PendingRelation[];
   getPendingRelation(pendingRelId: string): PendingRelation | null;
   deletePendingRelation(pendingRelId: string): boolean;
   upsertWikiDraft(draft: WikiDraft): void;
@@ -237,7 +239,11 @@ export interface ReadModelStore {
     },
   ): void;
 
-  listDocuments(filter?: { drifted_only?: boolean; q?: string }): RuntimeDocument[];
+  listDocuments(filter?: {
+    drifted_only?: boolean;
+    q?: string;
+    actor?: ActorFilter;
+  }): RuntimeDocument[];
   getDocumentById(id: string): RuntimeDocument | undefined;
   getDocumentByRelPath(relPath: string): RuntimeDocument | undefined;
   setRuntimeDocument(doc: RuntimeDocument): void;
@@ -249,11 +255,15 @@ export interface ReadModelStore {
   setRuntimeRelation(rel: RuntimeRelation): void;
   removeRuntimeRelation(id: string): void;
 
-  getGraph(options?: { center_id?: string; relation_type?: string }): GraphResponse;
+  getGraph(options?: {
+    center_id?: string;
+    relation_type?: string;
+    actor?: ActorFilter;
+  }): GraphResponse;
 
   /** ⌘K aggregate search over concepts, aliases, key points, free properties, and document bodies. */
-  search(query: SearchQuery): SearchResponse;
+  search(query: SearchQuery, actor?: ActorFilter): SearchResponse;
 
   /** FTS5 reverse wakeup: historical unlinked document fragments matching a concept (AC-R4-05). */
-  wakeup(conceptId: string): ConceptWakeupResponse;
+  wakeup(conceptId: string, actor?: ActorFilter): ConceptWakeupResponse;
 }

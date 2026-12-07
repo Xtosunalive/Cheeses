@@ -1,5 +1,7 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import type { ActivityEvent } from "@cheeses/shared";
 import Database from "better-sqlite3";
 import { getVaultRuntimePaths } from "../boot/sandbox.js";
 import { COLLAB_DDL_STATEMENTS, COLLAB_SCHEMA_VERSION } from "./collab-sqlite-schema.js";
@@ -176,4 +178,66 @@ export class CollabSqliteEngine {
     }
     fs.chmodSync(destPath, 0o600);
   }
+}
+
+export function insertActivityEvent(
+  collab: CollabSqliteEngine,
+  input: Omit<CollabActivityInput, "eventId"> & { readonly eventId?: string },
+): string {
+  const eventId = input.eventId ?? crypto.randomUUID();
+  collab.recordActivityEvent({
+    ...input,
+    eventId,
+  });
+  return eventId;
+}
+
+export function listConceptActivityEvents(
+  collab: CollabSqliteEngine,
+  conceptId: string,
+  limit = 50,
+): ActivityEvent[] {
+  const rows = collab.db
+    .prepare(
+      `SELECT a.event_id, a.target_kind, a.target_id, a.actor_user_id, a.event_type,
+              a.summary, a.payload_json, a.created_at, u.name AS actor_name
+       FROM activity_events a
+       LEFT JOIN org_users u ON u.user_id = a.actor_user_id
+       WHERE a.target_kind = 'concept' AND a.target_id = ?
+       ORDER BY a.created_at DESC, a.rowid DESC
+       LIMIT ?`,
+    )
+    .all(conceptId, limit) as Array<Record<string, unknown>>;
+
+  return rows.map((row) => {
+    let payload: Record<string, unknown> = {};
+    if (typeof row.payload_json === "string" && row.payload_json.length > 0) {
+      try {
+        const parsed: unknown = JSON.parse(row.payload_json);
+        if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+          payload = parsed as Record<string, unknown>;
+        }
+      } catch {
+        payload = {};
+      }
+    }
+    const actorUserId = String(row.actor_user_id);
+    const actorDisplay =
+      typeof row.actor_name === "string" && row.actor_name.trim().length > 0
+        ? row.actor_name
+        : actorUserId === "local-owner"
+          ? "本机所有者"
+          : actorUserId;
+    return {
+      event_id: String(row.event_id),
+      target_kind: String(row.target_kind),
+      target_id: String(row.target_id),
+      actor_user_id: actorUserId,
+      actor_display: actorDisplay,
+      event_type: String(row.event_type),
+      summary: String(row.summary),
+      payload,
+      created_at: String(row.created_at),
+    };
+  });
 }

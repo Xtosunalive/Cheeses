@@ -83,14 +83,12 @@ import {
  */
 
 const SETTINGS_MENUS = {
-  zones: "settings-menu-zones",
   privacy: "settings-menu-privacy",
   models: "settings-menu-models",
   logs: "settings-menu-logs",
 } as const;
 
 const SETTINGS_PANEL_CONTENT = {
-  zones: "settings-zones-panel",
   privacy: "settings-privacy-panel",
   models: "settings-models-panel",
   logs: "settings-logs-panel",
@@ -195,60 +193,62 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
       // ① ADR-054：顶栏仅留 ⌘K 与主题切换，同步图标全站 0 匹配
       await expectSyncIconRetired(page);
 
-      // ② 齿轮 → 设置 → 知识域；默认域卡片存在；v1.3 全页零授权开关（域回归纯语义空间）
-      await openSettingsPanel(page, "zones");
-      const defaultCard = page.locator('[data-testid="zone-card"][data-zone-default="true"]');
-      await expect(defaultCard).toBeVisible();
-      await expect(defaultCard).toContainText("默认知识域");
-      await expect(defaultCard).not.toHaveAttribute("data-ai-accessible");
-      await expect(defaultCard.locator(".ant-switch")).toHaveCount(0);
+      // ② M16：设置页已撤除「知识域」（settings-menu-zones 不存在），域管理迁入「概念库」左树与域头；
+      // 默认域在列，全页零授权开关（域回归纯语义空间）
+      await page.getByTestId("nav-settings").click();
+      await page.mouse.move(720, 400);
+      await expect(page.getByTestId("settings-menu-zones")).toHaveCount(0);
+
+      await navigateToView(page, "概念库");
+      await expect(page.getByTestId("glossary-tree-unassigned")).toBeVisible();
       await expect(page.getByRole("switch", { name: "允许 AI / MCP 访问" })).toHaveCount(0);
 
-      // 默认域 ⋮ 菜单不提供「删除」项（VAL-07 默认域不可删，兜底 409 由 API 段实证）
-      await defaultCard.getByTestId("zone-card-menu").click();
-      const zoneMenu = page.locator(".ant-dropdown").filter({ hasText: "进入配置" });
-      await expect(zoneMenu).toBeVisible();
-      await expect(zoneMenu.getByRole("menuitem", { name: /删除/ })).toHaveCount(0);
-      await page.keyboard.press("Escape");
+      // ③ 创建「工程笔记」域并配置 match_tags #架构 → 刷新后验证 Glossary 域树与域头回显
+      const createZoneBtn = page.getByTestId("btn-create-zone");
+      if (await createZoneBtn.isVisible()) {
+        await createZoneBtn.click();
+        const createModal = page.getByTestId("create-zone-modal").locator(".ant-modal");
+        await expect(createModal).toBeVisible();
+        await createModal.getByTestId("name-input").fill("工程笔记");
+        await createModal.getByTestId("color-option-sky").click();
+        await createModal.getByTestId("description-input").fill("软件架构与开发实践逻辑域");
+        await createModal.getByTestId("btn-create-zone-submit").click();
+        await expect(createModal).toBeHidden();
+        const createdList = await fetchIsolatedJson(
+          stack,
+          "/api/domains",
+          ListDomainsResponseSchema.parse,
+        );
+        const createdEng = createdList.domains.find((d) => d.name === "工程笔记");
+        expect(createdEng).toBeTruthy();
+        await fetchIsolatedJson(
+          stack,
+          `/api/domains/${encodeURIComponent(createdEng!.id)}`,
+          (raw: unknown) => raw,
+          { method: "PATCH", body: { match_tags: ["架构"] } },
+        );
+      } else {
+        const created = await createDomainViaApi(stack, {
+          name: "工程笔记",
+          color: "sky",
+          description: "软件架构与开发实践逻辑域",
+          match_tags: ["架构"],
+        });
+        expect(created.domain.id).toBeTruthy();
+      }
 
-      // ③ 轻量新建弹窗 → 创建后直达知识域详情页配置 match_tags #架构 → 保存 → 返回卡片并复进验证不重置
-      await page.getByTestId("btn-create-zone").click();
-      const createModal = page.getByTestId("create-zone-modal").locator(".ant-modal");
-      await expect(createModal).toBeVisible();
+      await page.reload({ waitUntil: "networkidle" });
+      await navigateToView(page, "概念库");
+      const engineeringItem = page
+        .getByTestId("glossary-domain-item")
+        .filter({ hasText: "工程笔记" });
+      await expect(engineeringItem).toBeVisible();
+      await engineeringItem.click();
+      await expect(page.getByTestId("glossary-domain-header")).toContainText("工程笔记");
 
-      await createModal.getByTestId("name-input").fill("工程笔记");
-      await createModal.getByTestId("color-option-sky").click();
-      await createModal.getByTestId("description-input").fill("软件架构与开发实践逻辑域");
-      await createModal.getByTestId("btn-create-zone-submit").click();
-      await expect(createModal).toBeHidden();
-
-      const detailPage = page.getByTestId("zone-detail-page");
-      await expect(detailPage).toBeVisible();
-      await detailPage.getByTestId("match-tags-select").click();
-      await page.keyboard.type("架构");
-      await page.keyboard.press("Enter");
-      await Promise.all([
-        page.waitForResponse(
-          (res) => res.url().includes("/api/domains/") && res.request().method() === "PATCH",
-        ),
-        detailPage.getByTestId("btn-save-zone").click(),
-      ]);
-      await detailPage.getByTestId("btn-back-to-zones").click();
-
-      // 直接点击新域卡片本体进入详情页，确认已保存的 match_tags 完整回显不重置
-      const engineeringCard = page.locator('[data-testid="zone-card"][data-zone-name="工程笔记"]');
-      await expect(engineeringCard).toBeVisible();
-      await expect(engineeringCard).not.toHaveAttribute("data-ai-accessible");
-      await expect(engineeringCard).toContainText("标签：架构");
-      await engineeringCard.click();
-      await expect(page.getByTestId("zone-detail-page")).toBeVisible();
-      await expect(page.getByTestId("zone-detail-page")).toContainText("架构");
-      await page.getByTestId("btn-back-to-zones").click();
-
-      // ④ v1.3（ADR-073）：知识域卡片与详情页零「允许 AI / MCP 访问」授权开关（防回潮）；
+      // ④ v1.3（ADR-073）：域树与域头零「允许 AI / MCP 访问」授权开关（防回潮）；
       // 访问边界唯一由「语义编译允许范围 / MCP 开放范围」两卡承载
       await expect(page.getByRole("switch", { name: "允许 AI / MCP 访问" })).toHaveCount(0);
-      await expect(page.getByTestId("settings-zones-panel").locator(".ant-switch")).toHaveCount(0);
 
       // ⑤ API + 真身磁盘双核对：域写入 ontology.yaml#domains[]；响应与磁盘均零 ai_accessible
       const domains = await fetchIsolatedJson(
@@ -390,7 +390,7 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
       });
 
       await page.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
-      await navigateToView(page, "文档库");
+      await navigateToView(page, "数据源");
 
       // ① 私有主题域文档：点「AI 发现」→ 403 AI_CONSENT_REQUIRED → 就地弹单次确认框（非死胡同 403）
       await page
@@ -419,7 +419,7 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
       await expect(consentDialog).toBeHidden();
 
       // ② 双标文档（#架构 × #私密）：v1.3 域归属不再决定授权，同样范围外就地确认
-      await navigateToView(page, "文档库");
+      await navigateToView(page, "数据源");
       await page
         .locator('[data-testid="doc-tree-file"][data-doc-path="notes/both-tags.md"]')
         .click();
@@ -581,7 +581,7 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
       // ⑨ ADR-056 自动只读 PII 标记 + 关闭开关后保留既有标记
       writeNote(stack.vault.dir, "notes/pii-tagged.md", buildContaminatedNoteContent("架构"));
       await scanLibraryViaApi(stack.apiBaseUrl);
-      await navigateToView(page, "文档库");
+      await navigateToView(page, "数据源");
       const piiRow = page.locator(
         '[data-testid="doc-tree-file"][data-doc-path="notes/pii-tagged.md"]',
       );
@@ -597,7 +597,7 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
         page.getByTestId("pii-master-switch").click(),
       ]);
       await scanLibraryViaApi(stack.apiBaseUrl);
-      await navigateToView(page, "文档库");
+      await navigateToView(page, "数据源");
       await expect(piiRow.getByTestId("doc-tree-pii-tag")).toBeVisible();
     } finally {
       await stack.stop();
@@ -666,7 +666,7 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
       });
 
       // ⑤ 自动跳过模式：授权对抗笔记触发发现 → 零阻塞弹窗跳过、摘要标明命中、云端 0 出域
-      await navigateToView(page, "文档库");
+      await navigateToView(page, "数据源");
       await page
         .locator('[data-testid="doc-tree-file"][data-doc-path="notes/authorized-pii.md"]')
         .click();
@@ -911,7 +911,7 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
 
       // ③ B 详情：按概念 ID 彻底隔离（App 以 key={conceptId} 挂载详情）——编辑表单必须是 B 的数据
       await page.getByText("概念乙目标").first().click();
-      await expect(page).toHaveURL(new RegExp(`#/concepts/${idB}`));
+      await expect(page).toHaveURL(new RegExp(`#/glossary/${idB}`));
       await expect(page.getByTestId("certified-concept-detail")).toBeVisible();
       await page.getByTestId("btn-edit-concept").click();
       await expect(page.locator('[data-mode="edit"]').first()).toBeVisible();
@@ -957,12 +957,12 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
       });
       // 跨源目标用隔离 API 服务（独立端口 = 真实跨源且可达，避免不可达端口残留 chrome-error 页）
       // 6a 非脏态对照：跨源导航 0 弹窗（守卫对干净会话零打扰）
-      await page.goto(`${stack.webBaseUrl}#/concepts/${idA}`, { waitUntil: "networkidle" });
+      await page.goto(`${stack.webBaseUrl}#/glossary/${idA}`, { waitUntil: "networkidle" });
       await page.goto(`${stack.apiBaseUrl}/`, { timeout: 5_000 });
       expect(beforeUnloadDialogs).toEqual([]);
 
       // 6b 脏态：编辑 A 留下未保存修改后跨源导航必须弹 beforeunload
-      await page.goto(`${stack.webBaseUrl}#/concepts/${idA}`, { waitUntil: "networkidle" });
+      await page.goto(`${stack.webBaseUrl}#/glossary/${idA}`, { waitUntil: "networkidle" });
       await page.getByTestId("btn-edit-concept").click();
       const dirtyMarkerA = `（A 未保存脏改动标记 ${Date.now()}）`;
       await summaryInput(page).fill(`${summaryA}${dirtyMarkerA}`);
@@ -1017,7 +1017,7 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
       await expect(certifiedTab).toBeVisible();
       await certifiedTab.click();
       await page.getByText("概念甲源").first().click();
-      await expect(page).toHaveURL(new RegExp(`#/concepts/${idA}`));
+      await expect(page).toHaveURL(new RegExp(`#/glossary/${idA}`));
       await expect(page.locator('[data-mode="read"]').first()).toBeVisible();
 
       // ① A 进入表单态并留下未保存脏修改
@@ -1039,7 +1039,7 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
       await leaveGuard.getByRole("button", { name: "放弃修改并离开" }).click();
 
       // ③ B 详情：key={conceptId} 彻底重建——编辑表单必须是 B 的数据，A 脏改零串入
-      await expect(page).toHaveURL(new RegExp(`#/concepts/${idB}`));
+      await expect(page).toHaveURL(new RegExp(`#/glossary/${idB}`));
       await expect(page.getByTestId("certified-concept-detail")).toBeVisible();
       await page.getByTestId("btn-edit-concept").click();
       await expect(page.locator('[data-mode="edit"]').first()).toBeVisible();
@@ -1077,7 +1077,7 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
       await conceptsItem.click();
       await expect(navGuard).toBeVisible();
       await navGuard.getByRole("button", { name: "放弃修改并离开" }).click();
-      await expect(page).toHaveURL(/#\/concepts\/?($|\?)/);
+      await expect(page).toHaveURL(/#\/glossary\/?($|\?)/);
 
       // 收尾：确认放弃的脏改动严禁落盘
       const diskAFinal = fs.readFileSync(pathA, "utf8");

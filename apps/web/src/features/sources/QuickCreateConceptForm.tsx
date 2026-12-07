@@ -7,7 +7,7 @@ import {
   SummaryField,
   useDetailTileStyle,
   validateAndBuildConceptInput,
-} from "@/features/concepts";
+} from "@/features/glossary";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { formatLocatorLabel } from "@/lib/obsidian";
 import { toast } from "@/lib/toast";

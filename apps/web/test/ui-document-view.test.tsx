@@ -1,6 +1,6 @@
-import { DocumentConceptReadingCard } from "@/features/documents/DocumentConceptReadingCard";
-import { DocumentDetailView } from "@/features/documents/DocumentDetailView";
-import { QuickCreateConceptForm } from "@/features/documents/QuickCreateConceptForm";
+import { DocumentConceptReadingCard } from "@/features/sources/DocumentConceptReadingCard";
+import { DocumentDetailView } from "@/features/sources/DocumentDetailView";
+import { QuickCreateConceptForm } from "@/features/sources/QuickCreateConceptForm";
 import { queryKeys } from "@/lib/query-keys";
 import type { ConceptDetailResponse } from "@cheeses/shared";
 import { describe, expect, it } from "vitest";

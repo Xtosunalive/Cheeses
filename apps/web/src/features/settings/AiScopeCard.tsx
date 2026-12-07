@@ -1,4 +1,5 @@
 import { QueryErrorState } from "@/components/shell/QueryErrorState";
+import { ZoneDocTreePicker } from "@/components/shell/ZoneDocTreePicker";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
@@ -7,7 +8,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Card, Spin, Tooltip, theme } from "antd";
 import { Save } from "lucide-react";
 import { useState } from "react";
-import { ZoneDocTreePicker } from "./ZoneDocTreePicker";
 
 /**
  * 设置 → 语义编译 →「允许范围」卡（v1.3 ADR-073 / 契约 07 §三.6 §三.9）：

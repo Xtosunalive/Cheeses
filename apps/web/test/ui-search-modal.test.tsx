@@ -214,7 +214,7 @@ describe("SPEC global ⌘K search modal (AC-R5-03)", () => {
     expect(items[0]?.getAttribute("aria-selected")).toBe("false");
 
     await user.keyboard("{Enter}");
-    await waitFor(() => expect(window.location.hash).toBe("#/documents/doc-9?line=12"));
+    await waitFor(() => expect(window.location.hash).toBe("#/sources/doc-9?line=12"));
     flushModalMotion();
     await waitFor(() => expect(screen.queryByTestId("global-search-modal")).toBeNull());
 
@@ -225,7 +225,7 @@ describe("SPEC global ⌘K search modal (AC-R5-03)", () => {
     const reopenedItems = await screen.findAllByTestId("global-search-item", {}, { timeout: 2000 });
     expect(reopenedItems[0]?.getAttribute("aria-selected")).toBe("true");
     await user.keyboard("{Enter}");
-    await waitFor(() => expect(window.location.hash).toBe("#/concepts/c-1"));
+    await waitFor(() => expect(window.location.hash).toBe("#/glossary/c-1"));
     flushModalMotion();
   });
 

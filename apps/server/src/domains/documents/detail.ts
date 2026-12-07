@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import {
+  type AuthContext,
   CheesesError,
   DEFAULT_DOMAIN_ID,
   type DocumentDetailResponse,
@@ -8,11 +9,13 @@ import {
   type DocumentResolvedDomain,
 } from "@cheeses/shared";
 import { assertPathInSandbox } from "../../boot/sandbox.js";
+import type { AuditChainManager } from "../../core/audit-chain.js";
 import {
   isBlacklistedRelPath,
   isPendingEvidenceQuarantined,
   stripIgnorePathSlashes,
 } from "../../core/ignore-paths.js";
+import { canActorSeeAuthor } from "../../core/member-source-dirs.js";
 import { evaluatePolicy } from "../../core/policy.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import type { DiscovererPort } from "../discovery/index.js";
@@ -37,10 +40,29 @@ export function getDocumentDetailCore(
   store: ReadModelStore,
   discoverer: DiscovererPort,
   id: string,
+  auth?: AuthContext,
+  auditChain?: AuditChainManager,
 ): DocumentDetailResponse {
   const runtimeDoc = store.getDocumentById(id);
-  if (!runtimeDoc) {
+  if (!runtimeDoc || !canActorSeeAuthor(auth, runtimeDoc.document.author_user_id)) {
     throw new CheesesError(404, "NOT_FOUND", "未找到对应的原始文档。");
+  }
+
+  if (
+    auth?.kind === "user" &&
+    auth.system_role === "owner" &&
+    runtimeDoc.document.author_user_id &&
+    runtimeDoc.document.author_user_id !== auth.user_id
+  ) {
+    auditChain?.appendAndFlush({
+      actorUserId: auth.user_id,
+      actorRole: auth.system_role,
+      actionId: "document.owner_read_private",
+      riskTier: "L1",
+      targetRef: runtimeDoc.document.id,
+      outcome: "ok",
+      detailSummary: `Owner read private document ${runtimeDoc.document.id}`,
+    });
   }
 
   let contentMarkdown = runtimeDoc.content_markdown;
@@ -200,7 +222,7 @@ export function getDocumentDetailCore(
       pendingMentionByKey.set(mention.pending_key, mention);
     }
   }
-  for (const pending of store.listPendingConcepts()) {
+  for (const pending of store.listPendingConcepts(auth)) {
     // ADR-071 ②：证据任一条命中 ignore_paths 的持久化候选整条隔离（含混排证据，Fail-Closed）。
     if (isPendingEvidenceQuarantined(pending.evidence, ignorePaths)) {
       continue;

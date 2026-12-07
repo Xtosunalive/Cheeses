@@ -1,6 +1,6 @@
 import { App } from "@/App";
-import { CertifiedConceptDetail } from "@/features/concepts/CertifiedConceptDetail";
-import { PendingConceptDetail } from "@/features/concepts/PendingConceptDetail";
+import { CertifiedConceptDetail } from "@/features/glossary/CertifiedConceptDetail";
+import { PendingConceptDetail } from "@/features/glossary/PendingConceptDetail";
 import { queryKeys } from "@/lib/query-keys";
 import type { PendingConceptDetailResponse } from "@cheeses/shared";
 import { describe, expect, it } from "vitest";

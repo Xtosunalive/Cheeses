@@ -149,41 +149,41 @@ describe("SPEC back-to-origin navigation with hash filter memory (AC-R5-04)", ()
     vi.mocked(apiClient.getDocumentsTree).mockResolvedValue(DOC_TREE);
     vi.mocked(apiClient.getDocumentDetail).mockReset();
     vi.mocked(apiClient.getDocumentDetail).mockResolvedValue(DOC_DETAIL);
-    window.location.hash = "#/concepts";
+    window.location.hash = "#/glossary";
   });
 
   afterEach(() => {
     cleanup();
     flushModalMotion();
-    window.location.hash = "#/concepts";
+    window.location.hash = "#/glossary";
   });
 
   it("round-trips the concepts hash query filters through parse/serialize", () => {
-    const route = parseHashRoute("#/concepts?status=certified&tag=%E6%9E%B6%E6%9E%84&q=kafka");
+    const route = parseHashRoute("#/glossary?status=certified&tag=%E6%9E%B6%E6%9E%84&q=kafka");
     expect(route).toEqual({
-      view: "concepts",
+      view: "glossary",
       status: "certified",
       tag: "架构",
       q: "kafka",
     });
     expect(serializeRoute(route)).toBe(
-      "#/concepts?status=certified&tag=%E6%9E%B6%E6%9E%84&q=kafka",
+      "#/glossary?status=certified&tag=%E6%9E%B6%E6%9E%84&q=kafka",
     );
     // invalid status falls back to default without carrying garbage in the hash
-    expect(parseHashRoute("#/concepts?status=retired")).toEqual({
-      view: "concepts",
+    expect(parseHashRoute("#/glossary?status=retired")).toEqual({
+      view: "glossary",
       status: undefined,
       tag: undefined,
       q: undefined,
     });
-    expect(serializeRoute({ view: "concepts", status: "all", tag: undefined, q: undefined })).toBe(
-      "#/concepts",
+    expect(serializeRoute({ view: "glossary", status: "all", tag: undefined, q: undefined })).toBe(
+      "#/glossary",
     );
   });
 
   it("list with certified hash tab opens detail and 返回上一页 restores the original filtered hash", async () => {
     const user = userEvent.setup();
-    window.location.hash = "#/concepts?status=certified";
+    window.location.hash = "#/glossary?status=certified";
     render(renderApp());
 
     const card = await screen.findByTestId("concept-card");
@@ -194,11 +194,11 @@ describe("SPEC back-to-origin navigation with hash filter memory (AC-R5-04)", ()
     );
 
     await user.click(card);
-    await waitFor(() => expect(window.location.hash).toBe("#/concepts/c-kafka"));
+    await waitFor(() => expect(window.location.hash).toBe("#/glossary/c-kafka"));
     await screen.findByTestId("certified-concept-detail");
 
     await user.click(screen.getByTestId("btn-back-to-origin"));
-    await waitFor(() => expect(window.location.hash).toBe("#/concepts?status=certified"));
+    await waitFor(() => expect(window.location.hash).toBe("#/glossary?status=certified"));
 
     // the list is restored with the certified filter still applied
     const restoredCard = await screen.findByTestId("concept-card");
@@ -208,23 +208,23 @@ describe("SPEC back-to-origin navigation with hash filter memory (AC-R5-04)", ()
 
   it("document detail opens a concept page and 返回上一页 goes back to the document", async () => {
     const user = userEvent.setup();
-    window.location.hash = "#/documents/doc-1";
+    window.location.hash = "#/sources/doc-1";
     render(renderApp());
     await waitFor(() => expect(apiClient.getDocumentDetail).toHaveBeenCalledWith("doc-1"));
 
     // entering the concept detail from the document keeps the document as origin
-    window.location.hash = "#/concepts/c-kafka";
+    window.location.hash = "#/glossary/c-kafka";
     await screen.findByTestId("certified-concept-detail");
     await user.click(screen.getByTestId("btn-back-to-origin"));
-    await waitFor(() => expect(window.location.hash).toBe("#/documents/doc-1"));
+    await waitFor(() => expect(window.location.hash).toBe("#/sources/doc-1"));
   });
 
   it("falls back to the concept list when the detail page was opened directly from a URL", async () => {
     const user = userEvent.setup();
-    window.location.hash = "#/concepts/c-kafka";
+    window.location.hash = "#/glossary/c-kafka";
     render(renderApp());
     await screen.findByTestId("certified-concept-detail");
     await user.click(screen.getByTestId("btn-back-to-origin"));
-    await waitFor(() => expect(window.location.hash).toBe("#/concepts"));
+    await waitFor(() => expect(window.location.hash).toBe("#/glossary"));
   });
 });

@@ -11,6 +11,7 @@ import type { CommandKernel } from "./command.js";
 import { isBlacklistedRelPath } from "./ignore-paths.js";
 import { loadSourcesFile } from "./loader-truth.js";
 import { serializeYamlFile } from "./loader-yaml.js";
+import { resolveDocumentAuthorFromDirs } from "./member-source-dirs.js";
 
 export interface SourceDocumentBatchUpsert {
   readonly entry: SourceDocumentEntry;
@@ -34,14 +35,19 @@ function toRuntimeSourceDocument(
   contentHash: string,
   status: DocumentSyncStatus,
 ): SourceDocument {
+  const ontology = kernel.store.getOntology();
+  const derivedAuthor = resolveDocumentAuthorFromDirs(
+    entry.relative_path,
+    ontology.member_source_dirs,
+    entry.author_user_id,
+  );
   return {
     ...entry,
     source_root: entry.source_root ?? "default",
     mount_status: "mounted",
-    excluded_by_blacklist: isBlacklistedRelPath(
-      entry.relative_path,
-      kernel.store.getOntology().ignore_paths,
-    ),
+    excluded_by_blacklist: isBlacklistedRelPath(entry.relative_path, ontology.ignore_paths),
+    author_user_id: derivedAuthor.author_user_id,
+    author_locked: derivedAuthor.author_locked,
     content_hash: contentHash,
     status,
   };
@@ -252,4 +258,66 @@ export async function removeMissingSourceDocumentsImpl(
   }
 
   return removedPaths;
+}
+
+/**
+ * 更新未归属成员私有目录的文档作者（ADR-094：`PATCH /api/documents/:id/author`）：
+ * 若文档落入 `ontology.yaml#member_source_dirs[]`，作者由目录规则锁定，硬拒返 409。
+ */
+export async function updateSourceDocumentAuthorImpl(
+  kernel: CommandKernel,
+  id: string,
+  authorUserId: string | null,
+): Promise<SourceDocument> {
+  const runtimeDoc = kernel.store.getDocumentById(id);
+  if (!runtimeDoc) {
+    throw new CheesesError(404, "NOT_FOUND", "未找到对应的原始文档。");
+  }
+  const ontology = kernel.store.getOntology();
+  const derived = resolveDocumentAuthorFromDirs(
+    runtimeDoc.document.relative_path,
+    ontology.member_source_dirs,
+    runtimeDoc.document.author_user_id,
+  );
+  if (derived.author_locked) {
+    throw new CheesesError(
+      409,
+      "AUTHOR_LOCKED_BY_MEMBER_DIR",
+      "该文档位于成员私有目录下，归属作者已由目录规则锁定，无法手动更改。",
+    );
+  }
+
+  const loaded = loadSourcesFile(kernel.libraryRealDir);
+  const docs = loaded.exists ? [...loaded.file.documents] : [];
+  const idx = docs.findIndex((d) => d.id === id);
+  if (idx === -1) {
+    throw new CheesesError(404, "NOT_FOUND", "sources.yaml 基线表中未找到对应的文档记录。");
+  }
+
+  const updatedEntry: SourceDocumentEntry = {
+    ...docs[idx]!,
+    author_user_id: authorUserId,
+  };
+  docs[idx] = updatedEntry;
+
+  await kernel.atomicWriteRel(
+    "ontology/sources.yaml",
+    serializeYamlFile({
+      spec_version: SPEC_VERSION,
+      documents: docs,
+    }),
+  );
+
+  const updatedSourceDoc = toRuntimeSourceDocument(
+    kernel,
+    updatedEntry,
+    runtimeDoc.document.content_hash,
+    runtimeDoc.document.status,
+  );
+  kernel.store.setRuntimeDocument({
+    ...runtimeDoc,
+    document: updatedSourceDoc,
+  });
+
+  return updatedSourceDoc;
 }

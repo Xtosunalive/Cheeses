@@ -3,7 +3,7 @@ import {
   formatConceptError,
   formatPendingExcerpt,
   resolveConceptCardKey,
-} from "@/features/concepts/concept-card-content";
+} from "@/features/glossary/concept-card-content";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { toast } from "@/lib/toast";
 import type { ConceptCard, ConceptGroup, ConceptGroupBy } from "@cheeses/shared";
@@ -283,7 +283,14 @@ export function ConceptCompactList({
           </div>
 
           {validSelectedKeys.length > 0 ? (
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2">
+              <Typography.Text
+                type="secondary"
+                className="micro"
+                data-testid="batch-confirm-excerpt-notice"
+              >
+                出处摘录将对团队可见
+              </Typography.Text>
               <Button
                 type="primary"
                 size="small"

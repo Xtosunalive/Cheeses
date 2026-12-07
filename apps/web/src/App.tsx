@@ -2,15 +2,15 @@ import { AppSideNav } from "@/components/shell/AppSideNav";
 import { AppTopBar, type BreadcrumbItem } from "@/components/shell/AppTopBar";
 import { AuthGate } from "@/components/shell/AuthGate";
 import { EmptyLibraryState, LoadErrorState } from "@/components/shell/LibraryStateOverlay";
-import { CertifiedConceptDetail } from "@/features/concepts/CertifiedConceptDetail";
-import { ConceptsOverview } from "@/features/concepts/ConceptsOverview";
-import { CreateConceptDialog } from "@/features/concepts/CreateConceptDialog";
-import { PendingConceptDetail } from "@/features/concepts/PendingConceptDetail";
-import { DocumentsView } from "@/features/documents/DocumentsView";
-import { useLibraryRebuild } from "@/features/documents/useLibraryRebuild";
+import { CertifiedConceptDetail } from "@/features/glossary/CertifiedConceptDetail";
+import { CreateConceptDialog } from "@/features/glossary/CreateConceptDialog";
+import { GlossaryWorkspace } from "@/features/glossary/GlossaryWorkspace";
+import { PendingConceptDetail } from "@/features/glossary/PendingConceptDetail";
 import { GraphView } from "@/features/graph/GraphView";
 import { GlobalSearchModal, useGlobalSearchHotkey } from "@/features/search/GlobalSearchModal";
 import { SettingsLayout, settingsPanelTitle } from "@/features/settings/SettingsLayout";
+import { DocumentsView } from "@/features/sources/DocumentsView";
+import { useLibraryRebuild } from "@/features/sources/useLibraryRebuild";
 import { buildAppTheme } from "@/lib/antd-theme";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { AuthProvider } from "@/lib/auth-context";
@@ -102,7 +102,7 @@ function AppWorkspace({
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
   const [activeConceptTitle, setActiveConceptTitle] = useState<string>("");
   const [activeDocumentPath, setActiveDocumentPath] = useState<string>("");
-  const [activeZoneName, setActiveZoneName] = useState<string>("");
+  const [activeDomainName, setActiveDomainName] = useState<string>("");
 
   // ⌘K / Ctrl+K opens the floating aggregated search from any view (AC-R5-03).
   useGlobalSearchHotkey(useCallback(() => setGlobalSearchOpen(true), []));
@@ -136,7 +136,7 @@ function AppWorkspace({
     (documentId: string, lineNo?: number, fromConcept?: { id: string; name: string }) => {
       setActiveDocumentPath("");
       navigate({
-        view: "document-detail",
+        view: "source-detail",
         documentId,
         ...(lineNo !== undefined ? { line: lineNo } : {}),
         ...(fromConcept
@@ -146,52 +146,39 @@ function AppWorkspace({
     },
     [navigate],
   );
-  // 知识域详情直达（设置页卡片 / 文档侧栏「所属知识域」行共用，v1.3 契约 07 §三.9）
-  const openZone = useCallback(
-    (zoneId: string) => {
-      setActiveZoneName("");
-      navigate({ view: "settings", panel: "zones", zoneId });
+  const openDomain = useCallback(
+    (domainId: string) => {
+      setActiveDomainName("");
+      navigate({ view: "glossary", domain: domainId });
     },
     [navigate],
   );
-  const goZonesPanel = useCallback(
-    (panel: SettingsPanel) => {
-      setActiveZoneName("");
-      navigate({ view: "settings", panel });
-    },
+  const goSettingsPanel = useCallback(
+    (panel: SettingsPanel) => navigate({ view: "settings", panel }),
     [navigate],
   );
-
   const handleSelectSection = useCallback(
     (section: PrimarySection) => {
-      if (section === "concepts") {
-        navigate({ view: "concepts" });
-      } else if (section === "documents") {
-        navigate({ view: "documents" });
-      } else if (section === "settings") {
-        navigate({ view: "settings", panel: "models" });
-      } else {
-        navigate({ view: "graph" });
-      }
+      if (section === "glossary") navigate({ view: "glossary" });
+      else if (section === "sources") navigate({ view: "sources" });
+      else if (section === "settings") navigate({ view: "settings", panel: "models" });
+      else navigate({ view: "graph" });
     },
     [navigate],
   );
-
   const activeSection = getPrimarySection(route);
-
   const breadcrumbs = useMemo<BreadcrumbItem[]>(
     () =>
       buildRouteBreadcrumbs({
         route,
         activeConceptTitle,
         activeDocumentPath,
-        activeZoneName,
+        activeDomainName,
         settingsPanelLabel: route.view === "settings" ? settingsPanelTitle(route.panel) : "",
         navigate,
       }),
-    [route, activeConceptTitle, activeDocumentPath, activeZoneName, navigate],
+    [route, activeConceptTitle, activeDocumentPath, activeDomainName, navigate],
   );
-
   const statusData = statusQuery.data;
   const libraryName = statusData?.library_name ?? "";
   const loadErrorMessage = statusQuery.isError
@@ -199,7 +186,6 @@ function AppWorkspace({
       ? statusQuery.error.message
       : "无法获取知识库状态，请检查服务是否可用。"
     : (statusData?.load_error ?? null);
-
   const counts = statusData?.counts;
   const isEmptyLibrary =
     Boolean(counts) &&
@@ -230,38 +216,52 @@ function AppWorkspace({
       );
     }
 
-    if (isEmptyLibrary && route.view === "concepts") {
+    if (isEmptyLibrary && route.view === "glossary") {
       return (
         <EmptyLibraryState
           onCreateConcept={() => setCreateConceptOpen(true)}
-          onViewDocuments={() => navigate({ view: "documents" })}
+          onViewDocuments={() => navigate({ view: "sources" })}
         />
       );
     }
 
     switch (route.view) {
-      case "concepts":
+      case "glossary":
         return (
-          <ConceptsOverview
+          <GlossaryWorkspace
+            initialScope={
+              route.domain
+                ? { kind: "domain", domainId: route.domain }
+                : route.pending
+                  ? { kind: "pending" }
+                  : route.unassigned
+                    ? { kind: "unassigned" }
+                    : { kind: "all" }
+            }
             initialFilters={{
               status: route.status,
               tag: route.tag,
               groupBy: route.groupBy,
               q: route.q,
             }}
-            onFiltersChange={(filters) =>
+            onRouteSync={(next) =>
               navigate({
-                view: "concepts",
-                status: filters.status,
-                tag: filters.tag || undefined,
-                groupBy: filters.groupBy !== "domain" ? filters.groupBy : undefined,
-                q: filters.q.trim() || undefined,
+                view: "glossary",
+                ...(next.scope.kind === "domain" ? { domain: next.scope.domainId } : {}),
+                ...(next.scope.kind === "pending" ? { pending: true } : {}),
+                ...(next.scope.kind === "unassigned" ? { unassigned: true } : {}),
+                status: next.status,
+                tag: next.tag || undefined,
+                groupBy: next.groupBy !== "domain" ? next.groupBy : undefined,
+                q: next.q.trim() || undefined,
               })
             }
             onOpenCertified={openCertifiedConcept}
             onOpenPending={openPendingConcept}
             onOpenCreateConcept={() => setCreateConceptOpen(true)}
+            onOpenDocument={(documentId) => openDocument(documentId)}
             onJumpTarget={(jump) => navigate(jumpToRoute(jump))}
+            onDomainNameResolved={setActiveDomainName}
           />
         );
 
@@ -288,30 +288,30 @@ function AppWorkspace({
             onOpenPendingConcept={openPendingConcept}
             onOpenDocument={openDocument}
             onOpenInGraph={(conceptId) => navigate({ view: "graph", centerId: conceptId })}
-            onOpenZone={openZone}
+            onOpenZone={openDomain}
             onBackToOrigin={() => navigate(originRoute)}
             onTitleResolved={setActiveConceptTitle}
           />
         );
 
-      case "documents":
-      case "document-detail":
+      case "sources":
+      case "source-detail":
         return (
           <DocumentsView
-            selectedDocumentId={route.view === "document-detail" ? route.documentId : undefined}
-            selectedDocumentLine={route.view === "document-detail" ? route.line : undefined}
-            fromConceptId={route.view === "document-detail" ? route.fromConceptId : undefined}
-            fromConceptName={route.view === "document-detail" ? route.fromConceptName : undefined}
+            selectedDocumentId={route.view === "source-detail" ? route.documentId : undefined}
+            selectedDocumentLine={route.view === "source-detail" ? route.line : undefined}
+            fromConceptId={route.view === "source-detail" ? route.fromConceptId : undefined}
+            fromConceptName={route.view === "source-detail" ? route.fromConceptName : undefined}
             // 组卡头目录直达深链（ADR-068 ⑩）：无参数时行为零变化。
-            deepLinkDir={route.view === "documents" ? route.dir : undefined}
+            deepLinkDir={route.view === "sources" ? route.dir : undefined}
             libraryName={libraryName}
             onSelectDocument={(documentId) => openDocument(documentId)}
-            onBackToOverview={() => navigate({ view: "documents" })}
+            onBackToOverview={() => navigate({ view: "sources" })}
             onOpenCertifiedConcept={openCertifiedConcept}
             onOpenPendingConcept={openPendingConcept}
             onOpenInGraph={(conceptId) => navigate({ view: "graph", centerId: conceptId })}
             onDocumentPathResolved={setActiveDocumentPath}
-            onOpenZone={openZone}
+            onOpenZone={openDomain}
           />
         );
 
@@ -326,7 +326,7 @@ function AppWorkspace({
             }
             onOpenConcept={openCertifiedConcept}
             onOpenDocument={openDocument}
-            onGoToConcepts={() => navigate({ view: "concepts" })}
+            onGoToConcepts={() => navigate({ view: "glossary" })}
           />
         );
 
@@ -334,12 +334,8 @@ function AppWorkspace({
         return (
           <SettingsLayout
             panel={route.panel}
-            zoneId={route.zoneId}
-            onPanelChange={goZonesPanel}
-            onOpenZone={openZone}
-            onBackToZones={() => goZonesPanel("zones")}
-            onOpenDocument={(documentId) => openDocument(documentId)}
-            onZoneNameResolved={setActiveZoneName}
+            onPanelChange={goSettingsPanel}
+            onBackToGlossary={() => navigate({ view: "glossary" })}
           />
         );
     }
@@ -350,7 +346,7 @@ function AppWorkspace({
       <AppTopBar
         libraryName={libraryName || undefined}
         breadcrumbs={breadcrumbs}
-        onBrandClick={() => navigate({ view: "concepts" })}
+        onBrandClick={() => navigate({ view: "glossary" })}
         onOpenGlobalSearch={() => setGlobalSearchOpen(true)}
         themeMode={themeMode}
         resolvedDark={resolvedDark}
