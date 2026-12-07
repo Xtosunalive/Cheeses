@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
-import { type ApiErrorEnvelope, ApiErrorEnvelopeSchema } from "../../packages/shared/src/index.js";
+import {
+  type ApiErrorEnvelope,
+  ApiErrorEnvelopeSchema,
+  type AuthMode,
+} from "../../packages/shared/src/index.js";
 import { type IsolatedVault, assertNoPathLeakage, snapshotFiles } from "./fixtures.js";
 
 /**
@@ -105,20 +110,46 @@ interface HttpJsonResult {
   readonly status: number;
   readonly rawText: string;
   readonly json: unknown;
+  readonly headers?: Headers;
+}
+
+export interface RequestOptions {
+  readonly body?: unknown;
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly captureSetCookie?: boolean;
 }
 
 export class ApiClient {
+  private cookieHeader: string | undefined;
+
   constructor(
     private readonly baseUrl: string,
     private readonly vault: Pick<IsolatedVault, "dir" | "realDir">,
   ) {}
 
+  setCookie(cookie: string | undefined): void {
+    this.cookieHeader = cookie;
+  }
+
+  getCookie(): string | undefined {
+    return this.cookieHeader;
+  }
+
   async request(
-    method: "GET" | "POST" | "PATCH" | "DELETE",
+    method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
     routePath: string,
     body?: unknown,
+    options?: Omit<RequestOptions, "body">,
   ): Promise<HttpJsonResult> {
     const headers: Record<string, string> = {};
+    if (this.cookieHeader) {
+      headers.cookie = this.cookieHeader;
+    }
+    if (options?.headers) {
+      for (const [k, v] of Object.entries(options.headers)) {
+        headers[k] = v;
+      }
+    }
     let serializedBody: string | undefined;
     if (body !== undefined) {
       headers["content-type"] = "application/json";
@@ -131,6 +162,16 @@ export class ApiClient {
       body: serializedBody,
       signal: AbortSignal.timeout(15_000),
     });
+
+    if (options?.captureSetCookie) {
+      const setCookie = res.headers.get("set-cookie");
+      if (setCookie) {
+        const firstPair = setCookie.split(";")[0]?.trim();
+        if (firstPair) {
+          this.cookieHeader = firstPair;
+        }
+      }
+    }
 
     const rawText = await res.text();
     assertNoPathLeakage(rawText, this.vault, `${method} ${routePath} (HTTP ${res.status})`);
@@ -145,17 +186,45 @@ export class ApiClient {
       );
     }
 
-    return { status: res.status, rawText, json: parsed };
+    return { status: res.status, rawText, json: parsed, headers: res.headers };
+  }
+
+  async requestRaw(
+    method: "GET" | "POST",
+    routePath: string,
+    options?: {
+      readonly body?: BodyInit;
+      readonly headers?: Readonly<Record<string, string>>;
+    },
+  ): Promise<{ readonly status: number; readonly bytes: Buffer; readonly headers: Headers }> {
+    const headers: Record<string, string> = {};
+    if (this.cookieHeader) {
+      headers.cookie = this.cookieHeader;
+    }
+    if (options?.headers) {
+      for (const [k, v] of Object.entries(options.headers)) {
+        headers[k] = v;
+      }
+    }
+    const res = await fetch(`${this.baseUrl}${routePath}`, {
+      method,
+      headers,
+      body: options?.body,
+      signal: AbortSignal.timeout(30_000),
+    });
+    const bytes = Buffer.from(await res.arrayBuffer());
+    return { status: res.status, bytes, headers: res.headers };
   }
 
   async expectSuccess<T>(
-    method: "GET" | "POST" | "PATCH" | "DELETE",
+    method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
     routePath: string,
     schema: SafeParseSchema<T>,
     body?: unknown,
     allowedStatuses: readonly number[] = [200, 201],
+    options?: Omit<RequestOptions, "body">,
   ): Promise<T> {
-    const res = await this.request(method, routePath, body);
+    const res = await this.request(method, routePath, body, options);
     assert.ok(
       allowedStatuses.includes(res.status),
       `预期 ${method} ${routePath} 返回 ${allowedStatuses.join("/")}，实际 HTTP ${res.status}: ${res.rawText}`,
@@ -169,13 +238,14 @@ export class ApiClient {
   }
 
   async expectError(
-    method: "GET" | "POST" | "PATCH" | "DELETE",
+    method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
     routePath: string,
     expectedStatus: number,
     body?: unknown,
     expectedCode?: string,
+    options?: Omit<RequestOptions, "body">,
   ): Promise<ApiErrorEnvelope> {
-    const res = await this.request(method, routePath, body);
+    const res = await this.request(method, routePath, body, options);
     assert.equal(
       res.status,
       expectedStatus,
@@ -241,3 +311,132 @@ export interface GoldenContext {
 }
 
 export type CaseRunner = (name: string, fn: () => Promise<void>) => Promise<void>;
+
+// ---------------------------------------------------------------------------
+// v2.0 M15: collab.sqlite & CHEESES_AUTH_MODE isolated helpers
+// ---------------------------------------------------------------------------
+
+export interface AuthModeEnvOptions {
+  readonly authMode: AuthMode;
+  readonly bootstrapToken?: string;
+  readonly sessionSecret?: string;
+  readonly oidc?: {
+    readonly issuer: string;
+    readonly clientId: string;
+    readonly clientSecret?: string;
+    readonly redirectUri: string;
+  };
+  readonly extraEnv?: Readonly<Record<string, string>>;
+}
+
+/**
+ * 构建隔离的 v2.0 认证环境变量（全部基于临时目录与隔离端口，绝不碰用户真实目录）。
+ */
+export function buildAuthModeExtraEnv(options: AuthModeEnvOptions): Record<string, string> {
+  const env: Record<string, string> = {
+    CHEESES_AUTH_MODE: options.authMode,
+    CHEESES_SESSION_SECRET: options.sessionSecret ?? "isolated-e2e-session-secret-only",
+    ...options.extraEnv,
+  };
+  if (options.bootstrapToken !== undefined) {
+    env.CHEESES_BOOTSTRAP_TOKEN = options.bootstrapToken;
+  }
+  if (options.oidc) {
+    env.CHEESES_OIDC_ISSUER = options.oidc.issuer;
+    env.CHEESES_OIDC_CLIENT_ID = options.oidc.clientId;
+    env.CHEESES_OIDC_CLIENT_SECRET = options.oidc.clientSecret ?? "";
+    env.CHEESES_OIDC_REDIRECT_URI = options.oidc.redirectUri;
+  }
+  return env;
+}
+
+export interface CollabSqliteHandle {
+  prepare(sql: string): {
+    get: (...params: unknown[]) => Record<string, unknown> | undefined;
+    all: (...params: unknown[]) => Record<string, unknown>[];
+    run: (...params: unknown[]) => { changes: number };
+  };
+  close(): void;
+}
+
+export function openCollabSqlite(vaultDir: string, readonly = true): CollabSqliteHandle {
+  const collabPath = path.join(vaultDir, ".cheeses", "collab.sqlite");
+  assert.ok(fs.existsSync(collabPath), `collab.sqlite 不存在: ${collabPath}`);
+  const requireFromServer = createRequire(
+    path.join(import.meta.dirname, "../../apps/server/src/app.js"),
+  );
+  const SqliteDb = requireFromServer("better-sqlite3") as new (
+    filePath: string,
+    options?: { readonly readonly?: boolean; readonly fileMustExist?: boolean },
+  ) => CollabSqliteHandle;
+  return new SqliteDb(collabPath, { readonly, fileMustExist: true });
+}
+
+export const COLLAB_REQUIRED_TABLES = [
+  "org_departments",
+  "org_users",
+  "accounts",
+  "auth_sessions",
+  "change_proposals",
+  "activity_events",
+  "hash_audit_entries",
+  "mcp_tokens",
+  "system_change_cursors",
+  "concept_revisions",
+] as const;
+
+export function assertCollabTablesPresent(vaultDir: string): void {
+  const db = openCollabSqlite(vaultDir, true);
+  try {
+    const rows = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{
+      name: string;
+    }>;
+    const tableSet = new Set(rows.map((r) => r.name));
+    for (const expected of COLLAB_REQUIRED_TABLES) {
+      assert.ok(tableSet.has(expected), `collab.sqlite 缺少必需表: ${expected}`);
+    }
+  } finally {
+    db.close();
+  }
+}
+
+export interface SeedChangeProposalInput {
+  readonly proposalId: string;
+  readonly targetKind?: "concept" | "relation" | "cluster";
+  readonly targetId: string;
+  readonly actionId: string;
+  readonly riskTier?: "L1" | "L2" | "L3";
+  readonly submitterUserId: string;
+  readonly status?: "pending" | "approved" | "rejected" | "superseded" | "withdrawn";
+  readonly patchPayloadJson?: string;
+}
+
+/**
+ * M15 测试夹具：直接向隔离库 `.cheeses/collab.sqlite` 写入一条 `change_proposals` 记录，
+ * 用于剧本 18 验证整包备份导出与无损恢复对该协作事务表的完整保留。
+ */
+export function seedChangeProposalInCollab(vaultDir: string, input: SeedChangeProposalInput): void {
+  const db = openCollabSqlite(vaultDir, false);
+  try {
+    db.prepare(
+      `INSERT INTO change_proposals (
+         proposal_id, target_kind, target_id, action_id, risk_tier,
+         submitter_user_id, assignee_steward_ids_json, base_file_sha256,
+         base_snapshot_json, patch_payload_json, conflict_fields_json,
+         status, review_comment, created_at
+       ) VALUES (?, ?, ?, ?, ?, ?, '[]', '', '{}', ?, '[]', ?, '', ?)`,
+    ).run(
+      input.proposalId,
+      input.targetKind ?? "concept",
+      input.targetId,
+      input.actionId,
+      input.riskTier ?? "L3",
+      input.submitterUserId,
+      input.patchPayloadJson ?? '{"summary":"fixture proposal"}',
+      input.status ?? "pending",
+      new Date().toISOString(),
+    );
+  } finally {
+    db.close();
+  }
+}

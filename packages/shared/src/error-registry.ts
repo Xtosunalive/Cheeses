@@ -40,7 +40,7 @@ export const ERROR_REGISTRY: Record<ErrorCode, { status: number; userMessage: st
   },
   ROLE_FORBIDDEN: {
     status: 403,
-    userMessage: "该操作仅限本机所有者执行，当前身份没有写权限。",
+    userMessage: "当前账号没有执行该操作的权限。",
   },
   AI_SCOPE_FORBIDDEN: {
     status: 403,
@@ -77,5 +77,37 @@ export const ERROR_REGISTRY: Record<ErrorCode, { status: number; userMessage: st
   INTERNAL_ERROR: {
     status: 500,
     userMessage: "本地服务遇到内部错误，请稍后重试。",
+  },
+  UNAUTHORIZED: {
+    status: 401,
+    userMessage: "未登录或会话已失效，请重新登录。",
+  },
+  OIDC_ACCOUNT_UNBOUND: {
+    status: 403,
+    userMessage: "该单点登录账号尚未绑定本系统活跃人员，请联系管理员在后台绑定。",
+  },
+  BOOTSTRAP_FORBIDDEN: {
+    status: 403,
+    userMessage: "系统已完成初始化或引导口令无效，无法创建首个所有者账号。",
+  },
+  RATE_LIMITED: {
+    status: 429,
+    userMessage: "登录尝试过于频繁，请 5 分钟后再试。",
+  },
+  LAST_OWNER_LOCKED: {
+    status: 409,
+    userMessage: "系统必须至少保留一位活跃的所有者账号，不能停用或降级最后一位所有者。",
+  },
+  BACKUP_INVALID: {
+    status: 422,
+    userMessage: "备份归档校验失败，请检查归档完整性与安全格式后重试。",
+  },
+  BACKUP_HASH_MISMATCH: {
+    status: 409,
+    userMessage: "恢复确认的归档校验指纹与预检结果不一致，请重新预检后再执行恢复。",
+  },
+  AUDIT_CHAIN_BROKEN: {
+    status: 409,
+    userMessage: "审计链完整性校验发现断链或异常篡改记录。",
   },
 };

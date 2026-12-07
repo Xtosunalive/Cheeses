@@ -108,10 +108,11 @@ describe("SPEC settings → 隐私保护 panel (ADR-051 / ADR-056 / ADR-064)", (
     await screen.findByTestId("pii-master-switch");
     const panel = screen.getByTestId("settings-privacy-panel");
 
-    // ADR-064 一卡一类、不再折叠：保护开关与处理方式 → 保护内容清单 → 例外放行白名单
+    // ADR-064 一卡一类、不再折叠：保护开关与处理方式 → 保护内容清单 → 组织目录派生词源（只读）→ 例外放行白名单
     expectSettingsPanelBlocks(panel, [
       ["pii-master-card", "保护开关与处理方式"],
       ["pii-items-card", "保护内容清单"],
+      ["pii-org-readonly-card", "组织目录派生词源（只读）"],
       ["pii-allowlist-card", "例外放行白名单"],
     ]);
     expect(screen.queryByTestId("pii-advanced-collapse")).toBeNull();

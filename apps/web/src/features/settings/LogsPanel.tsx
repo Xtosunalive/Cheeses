@@ -20,6 +20,7 @@ import {
   theme,
 } from "antd";
 import { useState } from "react";
+import { AuditChainCard } from "./AuditChainCard";
 
 /**
  * 设置 → 运行日志（ADR-056 单职责独立子页；ADR-066 一卡一类 + ADR-067 按通用语义拆卡）：
@@ -316,6 +317,8 @@ export function LogsPanel() {
           </div>
         )}
       </Card>
+
+      <AuditChainCard />
     </div>
   );
 }

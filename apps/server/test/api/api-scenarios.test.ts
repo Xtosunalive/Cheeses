@@ -573,6 +573,11 @@ describe("HTTP API contract & 5 Golden Scenarios (zero-port app.request)", () =>
       "index.sqlite",
       "index.sqlite-wal",
       "index.sqlite-shm",
+      "collab.sqlite",
+      "collab.sqlite-wal",
+      "collab.sqlite-shm",
+      "audit-chain-head.json",
+      "write-intent.json",
       "local-security.json",
     ]);
     for (const name of cheesesEntries) {

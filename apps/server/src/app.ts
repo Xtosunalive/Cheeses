@@ -1,8 +1,19 @@
 import fs from "node:fs";
-import { CheesesError, type ErrorDetail, createErrorEnvelope } from "@cheeses/shared";
+import {
+  type AuthMode,
+  CheesesError,
+  type ErrorDetail,
+  createErrorEnvelope,
+} from "@cheeses/shared";
 import { Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { ZodError } from "zod";
+import { BootstrapOwnerManager } from "./boot/bootstrap-owner.js";
+import { type ServerConfig, loadServerConfig } from "./boot/config.js";
+import { AuditChainManager } from "./core/audit-chain.js";
+import { AuthStack } from "./core/auth-stack.js";
+import { recoverIncompleteRestoreIfNeeded } from "./core/backup-fs.js";
+import { CollabSqliteEngine } from "./core/collab-sqlite-ops.js";
 import { CommandService } from "./core/command.js";
 import { LocalSecurityManager } from "./core/local-security.js";
 import type { ReadModelStore } from "./core/read-model.js";
@@ -10,6 +21,7 @@ import { SqliteFtsReadModelStore } from "./core/sqlite-store.js";
 // Composition root ONLY consumes domains through their index.ts facades
 // (ARCHITECTURE §3.2: every domain exposes its public surface via the barrel alone).
 import { AiService, DiscoveryPipeline, WikiDrafter } from "./domains/ai/index.js";
+import { BackupService } from "./domains/backup/index.js";
 import { type DiscovererPort, RemarkWikilinkDiscoverer } from "./domains/discovery/index.js";
 import { DocumentService, LibraryWatcher } from "./domains/documents/index.js";
 import { McpService } from "./domains/mcp/index.js";
@@ -20,16 +32,25 @@ import {
   ProposalService,
   createOntologyProjectionEnricher,
 } from "./domains/ontology/index.js";
+import { OrgService } from "./domains/org/index.js";
 import { SearchService } from "./domains/search/index.js";
-import { SecuritySettingsService, SystemService } from "./domains/system/index.js";
+import {
+  AuditChainService,
+  SecuritySettingsService,
+  SystemService,
+} from "./domains/system/index.js";
 import { createAiRoutes } from "./routes/ai.js";
+import { createAuditRoutes } from "./routes/audit.js";
+import { createAuthRoutes } from "./routes/auth.js";
+import { createBackupRoutes } from "./routes/backup.js";
 import { createConceptRoutes } from "./routes/concepts.js";
 import { createDocumentRoutes } from "./routes/documents.js";
 import { createDomainRoutes } from "./routes/domains.js";
 import { createGraphRoutes } from "./routes/graph.js";
 import type { AppEnv } from "./routes/helpers.js";
 import { createMcpRoutes } from "./routes/mcp.js";
-import { enforceLocalOwnerWriteGate, injectLocalOwner } from "./routes/middleware/auth.js";
+import { createAuthMiddleware } from "./routes/middleware/auth.js";
+import { createOrgRoutes } from "./routes/org.js";
 import { createRelationRoutes } from "./routes/relations.js";
 import { createSearchRoutes } from "./routes/search.js";
 import { createSettingsRoutes } from "./routes/settings.js";
@@ -41,9 +62,18 @@ export interface CreateAppOptions {
   readonly discoverer?: DiscovererPort;
   /** 初始实时监听偏好（来自 `.cheeses/local-mounts.yaml`，默认 true；start 由组合根在 boot 同步后调用）。 */
   readonly watcherEnabled?: boolean;
+  readonly config?: ServerConfig;
+  readonly authMode?: AuthMode;
+  readonly collab?: CollabSqliteEngine;
+  readonly bootstrapToken?: string;
 }
 
 export interface ServerServices {
+  readonly config: ServerConfig;
+  readonly collab: CollabSqliteEngine;
+  readonly auditChain: AuditChainManager;
+  readonly bootstrapOwner: BootstrapOwnerManager;
+  readonly authStack: AuthStack;
   readonly store: ReadModelStore;
   readonly command: CommandService;
   readonly discoverer: DiscovererPort;
@@ -61,6 +91,9 @@ export interface ServerServices {
   readonly watcher: LibraryWatcher;
   readonly localSecurity: LocalSecurityManager;
   readonly mcp: McpService;
+  readonly org: OrgService;
+  readonly backup: BackupService;
+  readonly auditChainService: AuditChainService;
 }
 
 function formatZodIssues(err: ZodError): ErrorDetail[] {
@@ -80,12 +113,7 @@ function formatZodIssues(err: ZodError): ErrorDetail[] {
 function buildHonoApp(services: ServerServices) {
   const base = new Hono<AppEnv>();
 
-  // 1.0 网关门 / API 门（ADR-050）：Web 回环统一注入 LocalOwner；全部非 GET 写路由
-  // 必过 LocalOwner 写门（403 ROLE_FORBIDDEN 严拒不降级）。M10 起 `POST /mcp` 数据门
-  // 由 MCP 网关门（routes/mcp.ts）全权接管 Origin/Host + Bearer 双校验并注入
-  // AIConsumer，本全局门对该路径跳过（见 routes/middleware/auth.ts）。
-  base.use("*", injectLocalOwner);
-  base.use("*", enforceLocalOwnerWriteGate);
+  base.use("*", createAuthMiddleware(services.authStack));
 
   // Unified error handler returning canonical ApiErrorEnvelope
   base.onError((err, c) => {
@@ -141,15 +169,42 @@ function buildHonoApp(services: ServerServices) {
     .route("/", createRelationRoutes(services.ontology, services.proposals))
     .route("/", createGraphRoutes(services.ontology))
     .route("/", createSearchRoutes(services.search))
-    .route("/", createMcpRoutes(services.mcp));
+    .route("/", createMcpRoutes(services.mcp))
+    .route("/", createAuthRoutes(services.authStack, services.collab, services.auditChain))
+    .route("/", createOrgRoutes(services.org))
+    .route("/", createBackupRoutes(services.backup))
+    .route("/", createAuditRoutes(services.auditChainService));
 
   return app;
 }
 
 export function createApp(options: CreateAppOptions) {
   const libraryRealDir = fs.realpathSync(options.libraryRealDir);
+  recoverIncompleteRestoreIfNeeded(libraryRealDir);
+  const config =
+    options.config ??
+    loadServerConfig({
+      CHEESES_LIBRARY_DIR: libraryRealDir,
+      CHEESES_AUTH_MODE: options.authMode ?? "disabled_local_only",
+    });
+  const collab = options.collab ?? CollabSqliteEngine.open(libraryRealDir);
+  const auditChain = new AuditChainManager(libraryRealDir, collab);
+  auditChain.reconcileOnBoot();
+  const bootstrapOwner = new BootstrapOwnerManager(
+    options.bootstrapToken ?? process.env.CHEESES_BOOTSTRAP_TOKEN,
+  );
   const store = options.store ?? new SqliteFtsReadModelStore(libraryRealDir);
-  const command = new CommandService(libraryRealDir, store);
+  const authStack = new AuthStack({
+    config,
+    collab,
+    bootstrapOwner,
+    getStewardDomainIds: (userId) =>
+      store
+        .getOntology()
+        .domains.filter((d) => (d.steward_user_ids ?? []).includes(userId))
+        .map((d) => d.id),
+  });
+  const command = new CommandService(libraryRealDir, store, collab, auditChain);
   const localSecurity = new LocalSecurityManager(libraryRealDir);
   const ai = new AiService(store, localSecurity);
   // 1.0 逻辑知识域 + v1.3 策略门禁列投影 enricher（ADR-049 / ADR-056 / ADR-073 依赖倒置缝）：
@@ -203,8 +258,37 @@ export function createApp(options: CreateAppOptions) {
   const search = new SearchService(store);
   // M10 本机 MCP（ADR-053）：只读工具层 + 双传输门面（POST /mcp 数据门 + stdio 独立入口）。
   const mcp = new McpService({ store, libraryRealDir, localSecurity });
+  const org = new OrgService({
+    collab,
+    auditChain,
+    localSecurity,
+    onUsersDisabled: async (disabledUserIds) => {
+      if (disabledUserIds.length === 0) return;
+      const disabledSet = new Set(disabledUserIds);
+      const ontologyFile = store.getOntology();
+      const hasDangling = ontologyFile.domains.some((d) =>
+        (d.steward_user_ids ?? []).some((id) => disabledSet.has(id)),
+      );
+      if (!hasDangling) return;
+      await command.runExclusive(async () => {
+        const latest = store.getOntology();
+        const nextDomains = latest.domains.map((d) => ({
+          ...d,
+          steward_user_ids: (d.steward_user_ids ?? []).filter((id) => !disabledSet.has(id)),
+        }));
+        await command.persistOntologyUnlocked({ ...latest, domains: nextDomains });
+      });
+    },
+  });
+  const backup = new BackupService({ libraryRealDir, command, collab, store });
+  const auditChainService = new AuditChainService(auditChain);
 
   const services: ServerServices = {
+    config,
+    collab,
+    auditChain,
+    bootstrapOwner,
+    authStack,
     store,
     command,
     discoverer,
@@ -222,6 +306,9 @@ export function createApp(options: CreateAppOptions) {
     watcher,
     localSecurity,
     mcp,
+    org,
+    backup,
+    auditChainService,
   };
 
   const app = buildHonoApp(services);

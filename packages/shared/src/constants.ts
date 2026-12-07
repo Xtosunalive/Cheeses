@@ -201,6 +201,23 @@ export const API_PATHS = {
   MCP_CONNECTION_INFO: "/api/mcp/connection-info",
   MCP_TOKEN_ROTATE: "/api/mcp/token/rotate",
   MCP_CHECK_ANSWERABLE: "/api/mcp/check-answerable",
+
+  // --- v2.0 M15 新增（认证与会话 / 组织与账号 / 整包备份恢复 / 哈希审计链校验） ---
+  AUTH_STATUS: "/api/auth/status",
+  AUTH_BOOTSTRAP_OWNER: "/api/auth/bootstrap-owner",
+  AUTH_LOGIN: "/api/auth/login",
+  AUTH_LOGOUT: "/api/auth/logout",
+  AUTH_OIDC_LOGIN: "/api/auth/oidc/login",
+  AUTH_OIDC_CALLBACK: "/api/auth/oidc/callback",
+  ORG_USERS: "/api/org/users",
+  ORG_DEPARTMENTS: "/api/org/departments",
+  ORG_SYNC: "/api/org/sync",
+  ORG_ACCOUNTS: "/api/org/accounts",
+  ORG_ACCOUNT_BY_ID: "/api/org/accounts/:id",
+  BACKUP_EXPORT: "/api/backup/export",
+  BACKUP_RESTORE_CHECK: "/api/backup/restore/check",
+  BACKUP_RESTORE_RUN: "/api/backup/restore/run",
+  AUDIT_CHAIN_VERIFY: "/api/audit/chain/verify",
 } as const;
 
 export const apiPathHelpers = {
@@ -224,6 +241,7 @@ export const apiPathHelpers = {
   domainById: (id: string): string => `/api/domains/${encodeURIComponent(id)}`,
   aiWikiDraftByConcept: (conceptId: string): string =>
     `/api/ai/wiki/draft/${encodeURIComponent(conceptId)}`,
+  orgAccountById: (id: string): string => `/api/org/accounts/${encodeURIComponent(id)}`,
 } as const;
 
 /**

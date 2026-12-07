@@ -28,10 +28,16 @@ import { AI_SCHEMA_DDL_STATEMENTS } from "./sqlite-ai-schema.js";
  * `draft_key_points_json` 持久化 LLM 阶段 1 核心要点草稿；`1.0.0 / 1.3.0` 旧库经
  * `sqlite-health` 原地升版，全部运行态表与 `pii_tagged` 完整保留。
  */
-export const SCHEMA_VERSION = "1.4.0";
+/**
+ * M15 升位 "1.4.0" -> "2.0.0"（ADR-088 / 契约 06 §6.1）：
+ * `documents` 增 `author_user_id`、`concepts` 增 `created_by_user_id / updated_by_user_id`、
+ * `pending_concepts` 增 `owner_user_id`；`1.0.0 / 1.3.0 / 1.4.0` 原地升版零丢表，
+ * 协作权威表物理隔离至 `.cheeses/collab.sqlite`。
+ */
+export const SCHEMA_VERSION = "2.0.0";
 
 /** 允许原地升版的历史 schema_version（其余未知旧版仍整文件丢弃重建）。 */
-export const UPGRADABLE_SCHEMA_VERSIONS: readonly string[] = ["1.0.0", "1.3.0"];
+export const UPGRADABLE_SCHEMA_VERSIONS: readonly string[] = ["1.0.0", "1.3.0", "1.4.0"];
 
 export const SCHEMA_META_KEYS = {
   schemaVersion: "schema_version",
@@ -69,6 +75,7 @@ export const documentsTable = sqliteTable(
     aiBatchAllowed: integer("ai_batch_allowed").notNull().default(0),
     piiTagged: integer("pii_tagged").notNull().default(0),
     piiHitSummary: text("pii_hit_summary").notNull().default(""),
+    authorUserId: text("author_user_id"),
     lastScannedAt: text("last_scanned_at").notNull(),
   },
   (t) => [index("idx_documents_root_dir").on(t.sourceRoot, t.dirPath)],
@@ -97,6 +104,8 @@ export const conceptsTable = sqliteTable(
     freeBodyReadonly: text("free_body_readonly").notNull().default(""),
     // v1.3 收口（ADR-073）：当且仅当概念所有所属域均在 mcp_exposure 开放清单内且非默认域时置 1。
     mcpAccessible: integer("mcp_accessible").notNull().default(0),
+    createdByUserId: text("created_by_user_id"),
+    updatedByUserId: text("updated_by_user_id"),
   },
   (t) => [
     index("idx_concepts_norm_name").on(t.normalizedName),
@@ -186,6 +195,7 @@ export const pendingConceptsTable = sqliteTable(
     draftKeyPointsJson: text("draft_key_points_json").notNull().default("[]"),
     draftPropertiesJson: text("draft_properties_json").notNull().default("{}"),
     suggestedDomainId: text("suggested_domain_id").notNull().default(""),
+    ownerUserId: text("owner_user_id"),
     evidenceJson: text("evidence_json").notNull(),
     discoveredAt: text("discovered_at").notNull(),
   },
@@ -229,6 +239,7 @@ export const SCHEMA_DDL_STATEMENTS: readonly string[] = [
   ai_batch_allowed INTEGER NOT NULL DEFAULT 0,
   pii_tagged INTEGER NOT NULL DEFAULT 0,
   pii_hit_summary TEXT NOT NULL DEFAULT '',
+  author_user_id TEXT,
   last_scanned_at TEXT NOT NULL,
   UNIQUE(source_root, relative_path)
 )`,
@@ -252,7 +263,9 @@ export const SCHEMA_DDL_STATEMENTS: readonly string[] = [
   file_sha256 TEXT NOT NULL,
   ontology_version INTEGER NOT NULL,
   free_body_readonly TEXT NOT NULL DEFAULT '',
-  mcp_accessible INTEGER NOT NULL DEFAULT 0
+  mcp_accessible INTEGER NOT NULL DEFAULT 0,
+  created_by_user_id TEXT,
+  updated_by_user_id TEXT
 )`,
   "CREATE INDEX IF NOT EXISTS idx_concepts_norm_name ON concepts(normalized_name)",
   "CREATE INDEX IF NOT EXISTS idx_concepts_lifecycle_cert ON concepts(lifecycle, certification)",
@@ -306,6 +319,7 @@ export const SCHEMA_DDL_STATEMENTS: readonly string[] = [
   draft_key_points_json TEXT NOT NULL DEFAULT '[]',
   draft_properties_json TEXT NOT NULL DEFAULT '{}',
   suggested_domain_id TEXT NOT NULL DEFAULT '',
+  owner_user_id TEXT,
   evidence_json TEXT NOT NULL,
   discovered_at TEXT NOT NULL
 )`,

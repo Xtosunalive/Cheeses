@@ -793,7 +793,7 @@ describe("packages/shared contracts", () => {
 
     assertWriteRole(LOCAL_OWNER_AUTH_CONTEXT);
     expect(() => assertWriteRole(AI_CONSUMER_AUTH_CONTEXT)).toThrowError(CheesesError);
-    expect(AI_CONSUMER_AUTH_CONTEXT.role).toBe("ai_consumer");
+    expect(AI_CONSUMER_AUTH_CONTEXT.kind).toBe("ai_consumer");
   });
 
   it("parses the M8 zone CRUD, PII settings, model test and audit log contracts strictly", () => {

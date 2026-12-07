@@ -1,5 +1,6 @@
 import { AppSideNav } from "@/components/shell/AppSideNav";
 import { AppTopBar, type BreadcrumbItem } from "@/components/shell/AppTopBar";
+import { AuthGate } from "@/components/shell/AuthGate";
 import { EmptyLibraryState, LoadErrorState } from "@/components/shell/LibraryStateOverlay";
 import { CertifiedConceptDetail } from "@/features/concepts/CertifiedConceptDetail";
 import { ConceptsOverview } from "@/features/concepts/ConceptsOverview";
@@ -12,6 +13,7 @@ import { GlobalSearchModal, useGlobalSearchHotkey } from "@/features/search/Glob
 import { SettingsLayout, settingsPanelTitle } from "@/features/settings/SettingsLayout";
 import { buildAppTheme } from "@/lib/antd-theme";
 import { ApiClientError, apiClient } from "@/lib/api-client";
+import { AuthProvider } from "@/lib/auth-context";
 import { queryKeys } from "@/lib/query-keys";
 import {
   type PrimarySection,
@@ -51,11 +53,15 @@ export function App() {
         <AntApp className="h-full w-full">
           {/* Toast facade binding (ADR-037): themed top-right auto-dismiss notifications */}
           <ToastApiBinding />
-          <AppWorkspace
-            themeMode={themeMode}
-            resolvedDark={resolvedDark}
-            onToggleTheme={cycleTheme}
-          />
+          <AuthProvider>
+            <AuthGate>
+              <AppWorkspace
+                themeMode={themeMode}
+                resolvedDark={resolvedDark}
+                onToggleTheme={cycleTheme}
+              />
+            </AuthGate>
+          </AuthProvider>
         </AntApp>
       </MotionConfig>
     </ConfigProvider>

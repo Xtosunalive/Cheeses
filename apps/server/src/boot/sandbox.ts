@@ -191,3 +191,27 @@ export function assertSourceFilePath(
 
   return { absPath, relPath: safeRelPath };
 }
+
+export interface VaultRuntimePaths {
+  readonly cheesesDir: string;
+  readonly indexSqlitePath: string;
+  readonly collabSqlitePath: string;
+  readonly localSecurityPath: string;
+  readonly writeIntentPath: string;
+  readonly auditChainHeadPath: string;
+}
+
+/**
+ * Resolves `.cheeses/` runtime file paths inside `libraryRealDir` (v2.0 dual SQLite layout).
+ */
+export function getVaultRuntimePaths(libraryRealDir: string): VaultRuntimePaths {
+  const cheesesDir = path.join(libraryRealDir, ".cheeses");
+  return {
+    cheesesDir,
+    indexSqlitePath: path.join(cheesesDir, "index.sqlite"),
+    collabSqlitePath: path.join(cheesesDir, "collab.sqlite"),
+    localSecurityPath: path.join(cheesesDir, "local-security.json"),
+    writeIntentPath: path.join(cheesesDir, "write-intent.json"),
+    auditChainHeadPath: path.join(cheesesDir, "audit-chain-head.json"),
+  };
+}

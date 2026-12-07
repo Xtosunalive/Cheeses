@@ -55,9 +55,18 @@ export function openInitializedDb(indexPath: string): Database.Database {
  * `schema_version` 核验导致 `openInitializedDb` 建索引崩溃。
  */
 const REQUIRED_TABLE_COLUMNS: ReadonlyArray<readonly [string, readonly string[]]> = [
-  ["documents", ["resolved_domain_ids_json", "ai_batch_allowed", "pii_tagged", "pii_hit_summary"]],
-  ["concepts", ["mcp_accessible"]],
-  ["pending_concepts", ["origin", "run_id", "draft_key_points_json"]],
+  [
+    "documents",
+    [
+      "resolved_domain_ids_json",
+      "ai_batch_allowed",
+      "pii_tagged",
+      "pii_hit_summary",
+      "author_user_id",
+    ],
+  ],
+  ["concepts", ["mcp_accessible", "created_by_user_id", "updated_by_user_id"]],
+  ["pending_concepts", ["origin", "run_id", "draft_key_points_json", "owner_user_id"]],
   ["ai_runs", ["run_id"]],
   ["synonym_clusters", ["cluster_id"]],
   ["pending_relations", ["pending_rel_id"]],
@@ -130,6 +139,18 @@ function upgradeLegacyIndexInPlace(indexPath: string): void {
         db.exec(
           "ALTER TABLE pending_concepts ADD COLUMN draft_key_points_json TEXT NOT NULL DEFAULT '[]'",
         );
+      }
+      if (!pendingCols.has("owner_user_id")) {
+        db.exec("ALTER TABLE pending_concepts ADD COLUMN owner_user_id TEXT");
+      }
+      if (!docCols.has("author_user_id")) {
+        db.exec("ALTER TABLE documents ADD COLUMN author_user_id TEXT");
+      }
+      if (!conceptCols.has("created_by_user_id")) {
+        db.exec("ALTER TABLE concepts ADD COLUMN created_by_user_id TEXT");
+      }
+      if (!conceptCols.has("updated_by_user_id")) {
+        db.exec("ALTER TABLE concepts ADD COLUMN updated_by_user_id TEXT");
       }
       db.prepare("UPDATE schema_meta SET value = ? WHERE key = ?").run(
         SCHEMA_VERSION,

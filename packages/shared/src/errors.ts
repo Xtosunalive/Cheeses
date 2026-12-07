@@ -20,6 +20,15 @@ export const ErrorCodeSchema = z.enum([
   "AI_ENDPOINT_TIMEOUT",
   // --- v1.3 新增（ADR-073：前台单篇 ai.interactive 范围外未带单次确认，契约 07 §2.4） ---
   "AI_CONSENT_REQUIRED",
+  // --- v2.0 M15 新增（ADR-088/089/091/092：认证、组织、哈希链、整包容灾） ---
+  "UNAUTHORIZED",
+  "OIDC_ACCOUNT_UNBOUND",
+  "BOOTSTRAP_FORBIDDEN",
+  "RATE_LIMITED",
+  "LAST_OWNER_LOCKED",
+  "BACKUP_INVALID",
+  "BACKUP_HASH_MISMATCH",
+  "AUDIT_CHAIN_BROKEN",
 ]);
 
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>;

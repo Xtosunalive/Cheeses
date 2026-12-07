@@ -9,8 +9,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 export type PrimarySection = "concepts" | "graph" | "documents" | "settings";
 
-/** 设置二级子页（ADR-056：单职责拆页；`语义编译` M9 上线，`MCP` M10 上线）。 */
-export type SettingsPanel = "zones" | "privacy" | "models" | "logs" | "ai-discovery" | "mcp";
+/** 设置二级子页（ADR-056：单职责拆页；`语义编译` M9、`MCP` M10、`账号与组织 / 备份与恢复` M15）。 */
+export type SettingsPanel =
+  | "zones"
+  | "privacy"
+  | "models"
+  | "logs"
+  | "ai-discovery"
+  | "mcp"
+  | "org"
+  | "backup";
 
 const SETTINGS_PANEL_SET: ReadonlySet<string> = new Set<SettingsPanel>([
   "zones",
@@ -19,6 +27,8 @@ const SETTINGS_PANEL_SET: ReadonlySet<string> = new Set<SettingsPanel>([
   "logs",
   "ai-discovery",
   "mcp",
+  "org",
+  "backup",
 ]);
 
 /** Concept list filter state carried in the hash query (AC-R5-04 origin memory). */

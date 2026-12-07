@@ -475,7 +475,7 @@ describe("SPEC settings → MCP panel (v1.0 M10 / v1.3 ADR-073 / ADR-053 / ADR-0
     const mcpItem = await screen.findByTestId("settings-menu-mcp");
     expect(mcpItem.textContent).toBe("MCP");
 
-    // ADR-083 上游 → 下游依赖序：模型 → 隐私保护 → 语义编译 → 知识域 → MCP → 运行日志
+    // ADR-083 + M15 导航序：模型 → 隐私保护 → 语义编译 → 知识域 → MCP → 账号与组织 → 备份与恢复 → 运行日志
     const menuItems = Array.from(document.querySelectorAll('[data-testid^="settings-menu-"]'));
     expect(menuItems.map((node) => node.textContent)).toEqual([
       "模型",
@@ -483,6 +483,8 @@ describe("SPEC settings → MCP panel (v1.0 M10 / v1.3 ADR-073 / ADR-053 / ADR-0
       "语义编译",
       "知识域",
       "MCP",
+      "账号与组织",
+      "备份与恢复",
       "运行日志",
     ]);
 

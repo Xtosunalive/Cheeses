@@ -4,6 +4,7 @@ import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, Radio, Space, Spin, Switch, Typography } from "antd";
+import { OrgPiiReadonlyCard } from "./OrgPiiReadonlyCard";
 import { PiiAllowlistCard } from "./PiiAllowlistCard";
 import { PiiItemsCard } from "./PiiItemsCard";
 import { patchSecurityAndRefresh } from "./pii-security-cache";
@@ -112,6 +113,7 @@ export function PrivacyPanel() {
       </Card>
 
       <PiiItemsCard pii={pii} />
+      <OrgPiiReadonlyCard pii={pii} />
       <PiiAllowlistCard pii={pii} />
     </div>
   );

@@ -18,6 +18,7 @@ import {
   type StashPendingConceptResponse,
   type UpdateAiPreferencesRequest,
   type UpdateAiPreferencesResponse,
+  assertWriteRole,
 } from "@cheeses/shared";
 import { isPendingDraftReadyToConfirm } from "../../core/command-pending.js";
 import type { CommandService } from "../../core/command.js";
@@ -204,7 +205,5 @@ export class ProposalService {
 }
 
 function assertLocalOwner(auth: AuthContext): void {
-  if (auth.role !== "local_owner") {
-    throw new CheesesError(403, "ROLE_FORBIDDEN", "仅本机所有者（LocalOwner）可以执行写操作。");
-  }
+  assertWriteRole(auth);
 }

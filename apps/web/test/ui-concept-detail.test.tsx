@@ -199,6 +199,15 @@ describe("SPEC concept detail contracts (button mutual exclusion, anti-fake-zero
 
   it("never masquerades as an empty 0-item library when system status reports a non-empty load_error (AC-R7-01)", () => {
     const client = createStaticQueryClient();
+    client.setQueryData(queryKeys.authStatus, {
+      auth_mode: "disabled_local_only",
+      authenticated: true,
+      needs_bootstrap: false,
+      oidc_enabled: false,
+      account: null,
+      user: null,
+      steward_domain_ids: [],
+    });
     client.setQueryData(
       queryKeys.systemStatus,
       buildErrorStatus("ontology.yaml 规范版本不受支持（仅支持 1.0）。"),
@@ -215,6 +224,15 @@ describe("SPEC concept detail contracts (button mutual exclusion, anti-fake-zero
 
     // Contrast: when load_error is null and all counts are 0, render EmptyLibraryState cleanly
     const emptyClient = createStaticQueryClient();
+    emptyClient.setQueryData(queryKeys.authStatus, {
+      auth_mode: "disabled_local_only",
+      authenticated: true,
+      needs_bootstrap: false,
+      oidc_enabled: false,
+      account: null,
+      user: null,
+      steward_domain_ids: [],
+    });
     emptyClient.setQueryData(queryKeys.systemStatus, {
       ...buildErrorStatus("ontology.yaml 规范版本不受支持（仅支持 1.0）。"),
       load_error: null,

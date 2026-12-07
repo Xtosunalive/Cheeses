@@ -43,6 +43,7 @@ export function documentRowValues(doc: RuntimeDocument) {
     aiBatchAllowed: doc.ai_batch_allowed ?? 0,
     piiTagged: doc.pii_tagged ? 1 : 0,
     piiHitSummary: doc.pii_hit_summary ?? "",
+    authorUserId: d.author_user_id ?? null,
     wikilinksJson: JSON.stringify(doc.wikilinks),
     lastScannedAt: d.last_scanned_at ?? d.acknowledged_at,
   };
@@ -71,6 +72,8 @@ export function conceptRowValues(record: RuntimeConcept) {
     freeBodyReadonly: record.free_body_markdown,
     // v1.3 MCP 暴露门禁列（ADR-073）：enricher 未注册/未计算时落缺省 0（Fail-Closed）
     mcpAccessible: record.mcp_accessible ?? 0,
+    createdByUserId: c.created_by_user_id ?? null,
+    updatedByUserId: c.updated_by_user_id ?? null,
   };
 }
 
@@ -137,6 +140,7 @@ export function pendingRowValues(item: PendingConcept, discoveredAt: string) {
         : {}),
     }),
     suggestedDomainId: item.suggested_domain_id ?? "",
+    ownerUserId: item.owner_user_id ?? null,
     name: item.name,
     normalizedName: normalizeTerm(item.name),
     evidenceJson: JSON.stringify(item.evidence),

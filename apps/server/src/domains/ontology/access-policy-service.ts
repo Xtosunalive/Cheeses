@@ -6,6 +6,7 @@ import {
   type OntologyFile,
   type UpdateAccessPolicyRequest,
   type UpdateAccessPolicyResponse,
+  assertWriteRole,
 } from "@cheeses/shared";
 import type { CommandService } from "../../core/command.js";
 import { stripIgnorePathSlashes } from "../../core/ignore-paths.js";
@@ -164,9 +165,7 @@ export class AccessPolicyService {
 }
 
 function assertLocalOwner(auth: AuthContext): void {
-  if (auth.role !== "local_owner") {
-    throw new CheesesError(403, "ROLE_FORBIDDEN", "仅本机所有者（LocalOwner）可以执行写操作。");
-  }
+  assertWriteRole(auth);
 }
 
 /**

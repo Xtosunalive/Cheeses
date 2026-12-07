@@ -1,6 +1,15 @@
 import fs from "node:fs";
 import path from "node:path";
-import { CheesesError } from "@cheeses/shared";
+import { type AuthMode, AuthModeSchema, CheesesError } from "@cheeses/shared";
+
+export type CookieSecureMode = "auto" | "true" | "false";
+
+export interface OidcConfig {
+  readonly issuer: string;
+  readonly clientId: string;
+  readonly clientSecret: string;
+  readonly redirectUri: string;
+}
 
 export interface ServerConfig {
   readonly libraryDir: string;
@@ -8,18 +17,29 @@ export interface ServerConfig {
   readonly libraryName: string;
   readonly host: string;
   readonly port: number;
+  readonly authMode: AuthMode;
+  readonly cookieSecure: CookieSecureMode;
+  readonly sessionSecret: string;
+  readonly oidc: OidcConfig | null;
+  readonly trustedHosts: readonly string[];
+  readonly trustedOrigins: readonly string[];
 }
 
-/**
- * 原生 .env 加载（契约 06 §2.5，ADR-051）：Node 22+ `process.loadEnvFile()`，
- * 严禁引入 dotenv。
- * - 缺 `.env` 文件静默忽略（try/catch）——`.env` 是可选密钥层，不是必配项；
- * - 原生行为即「已有环境变量优先」（loadEnvFile 绝不覆盖已存在的变量）；
- * - 幂等：同一路径只加载一次（含无参默认 `<cwd>/.env`），与 fail-closed 启动自检
- *   （loadServerConfig）协调：先载入 `.env` 再校验 `CHEESES_LIBRARY_DIR` 等。
- */
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
+
+export function isLoopbackHost(rawHost: string): boolean {
+  const normalized = rawHost
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "");
+  return LOOPBACK_HOSTS.has(normalized);
+}
+
 const loadedEnvPaths = new Set<string>();
 
+/**
+ * 原生 .env 加载（契约 06 §2.5，ADR-051）：Node 22+ `process.loadEnvFile()`。
+ */
 export function loadDotEnv(dotEnvPath?: string): void {
   const loadKey = dotEnvPath ?? "<cwd>/.env";
   if (loadedEnvPaths.has(loadKey)) {
@@ -33,18 +53,40 @@ export function loadDotEnv(dotEnvPath?: string): void {
       process.loadEnvFile();
     }
   } catch {
-    // 缺 .env 文件（ENOENT）静默忽略；语法错误同样不阻断启动（密钥缺失时各任务槽位
-    // 按「留空即关闭」语义处理，绝不静默回落其他模型）。
+    // 缺 .env 文件静默忽略
   }
 }
 
-// 模块加载早期执行一次：保证任何 import 本模块的组合根/测试先于 loadServerConfig 拿到 .env。
 loadDotEnv();
 
+function parseCsvEnv(raw: string | undefined): string[] {
+  if (!raw) return [];
+  return raw
+    .split(",")
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0);
+}
+
+function parseOidcConfig(env: NodeJS.ProcessEnv): OidcConfig | null {
+  const issuer = env.CHEESES_OIDC_ISSUER?.trim() || "";
+  const clientId = env.CHEESES_OIDC_CLIENT_ID?.trim() || "";
+  const clientSecret = env.CHEESES_OIDC_CLIENT_SECRET?.trim() || "";
+  const redirectUri = env.CHEESES_OIDC_REDIRECT_URI?.trim() || "";
+  if (!issuer && !clientId && !redirectUri) {
+    return null;
+  }
+  if (!issuer || !clientId || !redirectUri) {
+    throw new CheesesError(
+      500,
+      "CONFIG_ERROR",
+      "OIDC 配置不完整，必须同时提供 CHEESES_OIDC_ISSUER、CHEESES_OIDC_CLIENT_ID 与 CHEESES_OIDC_REDIRECT_URI。",
+    );
+  }
+  return { issuer, clientId, clientSecret, redirectUri };
+}
+
 /**
- * Fail-closed configuration loader.
- * Requires CHEESES_LIBRARY_DIR to be set and to point to an existing readable directory.
- * Never falls back to a default directory or process.cwd().
+ * Fail-closed configuration loader (v2.0: supports LAN/proxy bind when authMode=required).
  */
 export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   const rawLibraryDir = env.CHEESES_LIBRARY_DIR?.trim();
@@ -92,24 +134,40 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
   const libraryRealDir = fs.realpathSync(rawLibraryDir);
   const libraryName = path.basename(libraryRealDir);
 
-  const ALLOWED_LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
-  const host = env.HOST?.trim() || "127.0.0.1";
-  if (!ALLOWED_LOOPBACK_HOSTS.has(host)) {
+  const rawAuthMode = env.CHEESES_AUTH_MODE?.trim() || "required";
+  const parsedAuthMode = AuthModeSchema.safeParse(rawAuthMode);
+  if (!parsedAuthMode.success) {
     throw new CheesesError(
       500,
       "CONFIG_ERROR",
-      `0.1 无鉴权阶段仅允许监听本机回环地址（127.0.0.1 / localhost / ::1），已拒绝 HOST=${host}（fail-closed）。`,
+      `无效的认证模式配置 CHEESES_AUTH_MODE=${rawAuthMode}。`,
+      {
+        details: [
+          { field: "CHEESES_AUTH_MODE", message: "仅支持 required 或 disabled_local_only" },
+        ],
+      },
+    );
+  }
+  const authMode = parsedAuthMode.data;
+
+  const host = env.HOST?.trim() || "127.0.0.1";
+  if (authMode === "disabled_local_only" && !isLoopbackHost(host)) {
+    throw new CheesesError(
+      500,
+      "CONFIG_ERROR",
+      `免登录模式（disabled_local_only）仅允许监听本机回环地址（127.0.0.1 / localhost / ::1），已拒绝 HOST=${host}（fail-closed）。`,
       {
         details: [
           {
             field: "HOST",
-            message: `禁止对外暴露监听地址 "${host}"，仅允许本机回环地址`,
+            message: `非回环地址 "${host}" 禁止关闭认证`,
           },
         ],
-        remediation: "请取消 HOST 环境变量或将其设为 127.0.0.1 后重启 cheeses。",
+        remediation: "请将 CHEESES_AUTH_MODE 设为 required，或将 HOST 设为 127.0.0.1。",
       },
     );
   }
+
   const rawPort = env.PORT?.trim() || "3100";
   const port = Number(rawPort);
   if (!Number.isInteger(port) || port <= 0 || port > 65535) {
@@ -119,11 +177,26 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     });
   }
 
+  const rawCookieSecure = env.CHEESES_COOKIE_SECURE?.trim() || "auto";
+  if (rawCookieSecure !== "auto" && rawCookieSecure !== "true" && rawCookieSecure !== "false") {
+    throw new CheesesError(
+      500,
+      "CONFIG_ERROR",
+      `无效的 Cookie 安全策略 CHEESES_COOKIE_SECURE=${rawCookieSecure}。`,
+    );
+  }
+
   return {
     libraryDir: rawLibraryDir,
     libraryRealDir,
     libraryName,
     host,
     port,
+    authMode,
+    cookieSecure: rawCookieSecure,
+    sessionSecret: env.CHEESES_SESSION_SECRET?.trim() || "",
+    oidc: parseOidcConfig(env),
+    trustedHosts: parseCsvEnv(env.CHEESES_TRUSTED_HOSTS),
+    trustedOrigins: parseCsvEnv(env.CHEESES_TRUSTED_ORIGINS),
   };
 }

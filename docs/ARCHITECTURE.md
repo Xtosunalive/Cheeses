@@ -11,14 +11,14 @@
 - **多端分工**：
   - **多人 Web 工作台（OpenMetadata Glossary 风格，`数据源 → 概念库 → 图谱` + 底部设置）**：
     - 顶栏：面包屑 + 待办角标（待我处理 / 待我审阅）+ 全局 `Search` 图标（`⌘K`）+ 主题切换 + 登录用户头像菜单；
-    - **① `数据源`（原文档库界面升格，HTTP 沿用 `/api/documents/*`）**：按知识域剪枝目录树、收件箱总览、文档作者认领/指派（`PATCH /api/documents/:id/author`，浏览器直传 `.md` 推 `3.0`）、按行消歧 8 色高亮、划词 1 击暂存与速收模式、`ConceptHoverCard` 悬停/点击固定卡、单篇按需「AI 发现」；
-    - **② `概念库`（Glossary 域概念一体工作区，融合原设置页知识域）**：左树列全部知识域（含全部 / 待我处理 / 未归域）→ 右侧域头（简介 + `Domain Steward` 指派）+ `概念`（胶囊控制舱聚焦降噪 + 组卡/小卡/弹窗 + 紧凑行 + 归并折叠）与 `关联资产`（域剪枝目录树）双 Tab；**概念详情升级 7 个实质 Tab**（`概览 / 术语 / 资产 / 关系图谱 / 活动信息流 / 自定义属性 / 数据观测`，零空壳）；
+    - **① `数据源`（原文档库界面升格，HTTP 沿用 `/api/documents/*`）**：按 `ontology.yaml#member_source_dirs[]` 与作者隔离（普通成员仅见本人材料目录树与文档，直访他人文档返 `404`；`Owner` 查看他人原文记脱敏读审计 `document.owner_read_private`）、收件箱总览、历史/公共无主文档认领（`PATCH /api/documents/:id/author`）、按行消歧 8 色高亮、划词 1 击暂存与速收模式、`ConceptHoverCard` 悬停/点击固定卡、单篇按需「AI 发现」；
+    - **② `概念库`（Glossary 域概念一体工作区，融合原设置页知识域）**：左树列全部知识域（含全部 / 待我处理〔仅本人候选〕/ 未归域）→ 右侧域头（简介 + `Domain Steward` 指派）+ `概念`（胶囊控制舱聚焦降噪 + 组卡/小卡/弹窗 + 紧凑行 + 归并折叠）与 `关联资产`（仅本人材料域剪枝树）双 Tab；**概念详情升级 7 个实质 Tab**（`概览 / 术语 / 资产〔他人材料仅显标题与确认摘录、无路径不跳读〕/ 关系图谱 / 活动信息流 / 自定义属性 / 数据观测`，零空壳）；
     - **③ `图谱`**：全库只读 SVG 图谱总览 + 1 跳高亮 + 轻量化玻璃浮卡（严守无假边律，0 渲染未确认边）；
     - **④ 底部「设置」（撤除「知识域」，按依赖/管理序排 7 子页）**：`模型 → 隐私保护（含组织自动派生只读 PII 词源）→ 语义编译 → MCP（多客户端域级令牌）→ 账号与组织 → 备份与恢复（整包导出与 check/run 原子恢复）→ 运行日志（含哈希链完整性校验）`。
   - **管理员同机 Obsidian**：服务端部署下，日常协作者统一通过 Web 与 MCP 接入；Obsidian 限管理员同机挂载维护自由正文与 Git 备份，`block-patcher` 持续保护 `## 要点` 与 `## 说明与思考`。
-  - **外部 AI 客户端（MCP）**：经 `stdio` 或服务化 `POST /mcp`（多客户端独立命名 Bearer 令牌 + 绑定制约的知识域子集）仅调用 7 个只读工具（`Rule 8` 锁死 0 写工具）。
+  - **外部 AI 客户端（MCP）**：经 `stdio` 或服务化 `POST /mcp`（多客户端独立命名 Bearer 令牌 + 绑定制约的知识域子集）仅调用 7 个只读工具（`Rule 8` 锁死 0 写工具；`ADR-094` 起 `get_source_excerpt` 一律读确认快照，并补齐服务级 `instructions` 与入参说明）。
 - **明确不做（`3.0` 池与永久禁止）**：
-  - `3.0` 池：浏览器直接上传原始 `.md`（`D1`）、飞书/钉钉/企微专有通讯录适配器（`D6`）、Apache Ossie 双向交换、Web 端聊天问答页、`Sigma.js v3` WebGL 图谱、`jsdiff` 双栏手动合并、`simple-git` 时间线 UI、外部只读源挂载、`retired + replaced_by` 合并流、1,000 篇独立压测、`node:sqlite` 迁移、375px 手机端适配与完整读屏改造；
+  - `3.0` 池：OIDC 单点登录验收与启用（`ADR-094`，M15 现有代码暂留存）、问答引用回写独立通道与两步核验飞轮、缺失词条缺口清单、申请/批准/下载他人原文、已核验问答库、独立 CLI 入口、浏览器直接上传原始 `.md`（`D1`）、飞书/钉钉/企微专有通讯录适配器（`D6`）、Apache Ossie 双向交换、Web 端聊天问答页、`Sigma.js v3` WebGL 图谱、`jsdiff` 双栏手动合并、`simple-git` 时间线 UI、外部只读源挂载、`retired + replaced_by` 合并流、1,000 篇独立压测、`node:sqlite` 迁移、375px 手机端适配与完整读屏改造；
   - 永久取消/禁止：人物软模板填表已取消；永久不做 Postgres / pgvector / Redis / Neo4j / Docker 多容器与重型 Agent 框架。
 
 ---
@@ -32,14 +32,14 @@
   4. **本机/服务端私有安全与密钥层（`.gitignore`）**：`.cheeses/local-security.json`（`0600`，含 `org_directory_items` 只读派生词源）+ `.env`（`CHEESES_SESSION_SECRET / OIDC / AI`）。
 - **权限上下文 × 三档风险协同模型（`ADR-088 / ADR-091`）**：
   - **`AuthContext`**：`user`（`system_role: owner | contributor` + `steward_domain_ids[]`，兼容单人多域 Steward）与 `ai_consumer`（多命名令牌 + `scoped_domain_ids[]`）；显式环境变量 `CHEESES_AUTH_MODE=required|disabled_local_only`（非回环启动禁关认证）；
-  - **3 档风险（自研 Hono 声明表 `core/risk-policy.ts`）**：`L1`（只读 + 作者自理本人文档新 `pending` + 补充 `evidence / aliases / tags` 无冲突走 **`core/merge.ts` 字段级 3-Way 自动合并**直落盘）｜`L2`（同字段碰撞/超 20 版本窗口返 `409` + 前端一键转提案，跨人同义归并/跨人语义候选关系路由对应 `Domain Steward`）｜`L3`（改正式概念定义、删概念/关系、改 `access_policy` 等对 `Contributor` 强制转 `ChangeProposal` 审批）。
-  - **跨真身 + 双 SQLite 提交协议**：正式写均在 `CommandService.runExclusive` 串行队列按「① 落 `.cheeses/write-intent.json` 意图 → ② 原子写真身 → ③ `collab.sqlite` 单事务写快照/活动/哈希链/游标 + 刷链头外部锚点并清意图 → ④ 同步 `index.sqlite` 派生投影」执行，启动检出残留意图即记 `recovery_gap`。
+  - **3 档风险（自研 Hono 声明表 `core/risk-policy.ts`）**：`L1`（只读 + 作者自理本人文档新 `pending` + 补充 `evidence / aliases / tags` 无冲突走 **`core/merge.ts` 字段级 3-Way 自动合并**直落盘）｜`L2`（同字段碰撞/超 20 版本窗口返 `409` + 前端一键转提案，跨人同义归并/跨人语义候选关系路由对应 `Domain Steward`）｜`L3`（改正式概念定义、删概念/关系等正式内容写对 `Contributor` 转 `ChangeProposal` 返 `202`；`access_policy` / 域 / 设置 / 组织 / 备份 / 令牌等系统级配置一律仅 `Owner`，非 `Owner` 直返 `403`）。
+  - **跨真身 + 双 SQLite 提交协议**：涉及真身文件的正式写均在 `CommandService.runExclusive` 串行队列按「① 落含 `intent_id + pre_file_sha256` 的 `.cheeses/write-intent.json` 意图 → ② 原子写真身 → ③ `collab.sqlite` 单事务写快照/活动/哈希链/游标 + 刷链头外部锚点并清意图 → ④ 同步 `index.sqlite` 派生投影」执行，启动检出残留意图且链内无 `intent_id` 且文件哈希已变时记 `recovery_gap`（纯 `collab.sqlite` 写直接走单事务不落意图文件）。
 - **5 道服务化安全防线**：
-  1. **身份网关门**：`AuthStack`（本地 `scrypt`+Session / OIDC PKCE）三态裁决，坏凭据 `401` 严拒不降级，免登录模式强验回环且禁代理头；
+  1. **身份网关门**：`AuthStack`（本地 `scrypt`+Session；OIDC 移出 `v2.0` 验收、M15 代码暂留存）三态裁决，坏凭据 `401` 严拒不降级，免登录模式强验回环且禁代理头；
   2. **角色与风险门**：全写路由必过 `core/action-factory.ts` + 自研 `core/risk-policy.ts` + `VAL-01~12`；
   3. **并发合并与提案门**：L1 3-Way 自动合并，冲突返 `409` + 一键转提案，正式内容 L3 对 `Contributor` 转 `ChangeProposal`（`202`）；
   4. **AI/PII 出域门**：`core/policy` 四元组裁决 + 组织主数据一源自动灌入带护栏 PII 脱敏 + 部门角色消歧；
-  5. **哈希链与容灾门**：全写入（除登录/登出与只读审计）追加 SHA-256 `hash_audit_entries`（触发器 + 外部链头锚点）+ `tar@^8` 知识内容集回滚（父目录暂存验证，原地保留 `.git / .obsidian / .gitignore / 未纳管附件 / 本地配置`）。
+  5. **哈希链与容灾门**：受控写路由（排除显式豁免表中的登录/登出与纯派生缓冲）追加 SHA-256 `hash_audit_entries`（触发器 + 外部链头锚点）+ `tar@^8` 知识内容集回滚（`ontology/ + concepts/ + collab.sqlite` 回滚，原始 `.md` 文档与空目录只补不删不覆盖，原地零拷贝保留 `.git / .obsidian / .gitignore / 未纳管附件 / 本地配置`）。
 
 ---
 
@@ -49,7 +49,7 @@
 ```text
 cheeses/
 ├── AGENTS.md / docs/ARCHITECTURE.md / docs/releases/v2.0.md / docs/contracts/{01,06,07,12}.md
-├── packages/shared/src/                 # Zod v4 共享契约（auth-context / auth / org / proposals / activity / backup / audit-chain / api/*）
+├── packages/shared/src/                 # Zod v4 共享契约（auth-context / auth / org / governance / activity / backup / audit-chain / api/*）
 ├── apps/server/src/
 │   ├── boot/                            # config.ts / sandbox.ts / local-mounts.ts / bootstrap-owner.ts
 │   ├── core/                            # 【禁导 domains/*（Rule 1）】
@@ -65,7 +65,7 @@ cheeses/
 │   │   ├── governance/                  # 【变更提案与活动流，避开既有 AI 提案 domains/ontology/proposal-service】triage-queue / change-proposal-service / activity-service / index
 │   │   ├── backup/                      # 【只读清单与编排，磁盘原语统一调 core/backup-fs（守 Rule 2）】manifest / exporter / restorer / index
 │   │   ├── discovery/                   # 【只读禁写】AST 双链
-│   │   ├── ai/                          # 【只读禁写】原有文件 + org-pii-bridge / cross-user-growth
+│   │   ├── ai/                          # 【只读禁写】原有文件 + org-pii-bridge / cross-user-growth / llm-output-classify
 │   │   ├── search/                      # ⌘K 检索 + FTS5 反向唤醒
 │   │   ├── system/                      # 原有文件 + changes-cursor / audit-chain-service
 │   │   └── mcp/                         # 【只读禁写】原有文件 + token-registry

@@ -30,6 +30,8 @@ export const DomainSchema = z.strictObject({
   match_tags: z.array(z.string().min(1)).default([]),
   linked_doc_ids: z.array(z.string().min(1)).default([]),
   linked_dir_prefixes: z.array(z.string().min(1)).default([]),
+  /** v2.0（ADR-091）：知识域维护者（Domain Steward）用户 ID 列表，缺省 [] 兼容旧库。 */
+  steward_user_ids: z.array(z.string().min(1)).optional(),
 });
 
 export type Domain = z.infer<typeof DomainSchema>;

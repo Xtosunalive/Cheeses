@@ -147,6 +147,29 @@ describe("routes audit (API_PATHS single source & duplicate mount guard)", () =>
           "MCP_CHECK_ANSWERABLE",
         ],
       },
+      {
+        routeFile: "auth.ts",
+        keys: [
+          "AUTH_STATUS",
+          "AUTH_BOOTSTRAP_OWNER",
+          "AUTH_LOGIN",
+          "AUTH_LOGOUT",
+          "AUTH_OIDC_LOGIN",
+          "AUTH_OIDC_CALLBACK",
+        ],
+      },
+      {
+        routeFile: "org.ts",
+        keys: ["ORG_USERS", "ORG_DEPARTMENTS", "ORG_SYNC", "ORG_ACCOUNTS", "ORG_ACCOUNT_BY_ID"],
+      },
+      {
+        routeFile: "backup.ts",
+        keys: ["BACKUP_EXPORT", "BACKUP_RESTORE_CHECK", "BACKUP_RESTORE_RUN"],
+      },
+      {
+        routeFile: "audit.ts",
+        keys: ["AUDIT_CHAIN_VERIFY"],
+      },
     ];
     const excused = new Set<string>(
       TRANSITION_ROUTE_EXEMPTIONS.flatMap(({ routeFile, keys }) =>
@@ -255,5 +278,75 @@ describe("Rule 8 v1.3 access-policy route gate (ADR-073)", () => {
     expect(patchBlock).toMatch(/parseJsonBody\s*\(/);
     // 写动作经 AccessPolicyService（domain 门面 → Command 5 道关卡）发起
     expect(patchBlock).toMatch(/accessPolicy\.updateAccessPolicy\s*\(/);
+  });
+});
+
+/**
+ * Rule 9（v2.0 M15，ARCHITECTURE §3.2 / ADR-091 / 契约 06 §6.1）：
+ * 1. 组合根 app.ts 必须全局挂载 `createAuthMiddleware(services.authStack)`，在 `required`
+ *    模式下未认证访问受保护路由（GET 与写路由）统一返 401 UNAUTHORIZED；
+ * 2. 除显式不入哈希链豁免表外，所有经 CommandService 的写操作均透传 `actor_user_id`
+ *    写入 `hash_audit_entries`。
+ */
+const RULE9_AUDIT_CHAIN_EXEMPTIONS = new Set<string>([
+  `POST ${API_PATHS.AUTH_LOGIN}`,
+  `POST ${API_PATHS.AUTH_LOGOUT}`,
+  `POST ${API_PATHS.AI_DISCOVERY_RUN}`,
+  `POST ${API_PATHS.AI_WIKI_DRAFT}`,
+  `DELETE ${API_PATHS.AI_WIKI_DRAFT_BY_CONCEPT}`,
+  `POST ${API_PATHS.AI_MODELS_TEST}`,
+  `POST ${API_PATHS.CONCEPTS_PENDING}`,
+  `POST ${API_PATHS.CONCEPT_CLUSTER_SPLIT}`,
+]);
+
+describe("Rule 9 service auth & caller audit chain guard (v2.0 M15)", () => {
+  it("keeps the explicit Rule 9 audit-chain exemption table exact", () => {
+    expect(RULE9_AUDIT_CHAIN_EXEMPTIONS.size).toBe(8);
+  });
+
+  it("mounts AuthStack globally and rejects unauthenticated protected requests in required mode", async () => {
+    const appSource = fs.readFileSync(
+      path.resolve(import.meta.dirname, "../../src/app.ts"),
+      "utf8",
+    );
+    expect(appSource).toMatch(/base\.use\s*\(\s*["']\*["']\s*,\s*createAuthMiddleware\s*\(/);
+
+    const vault = createTempVault();
+    const { app } = createApp({ libraryRealDir: vault.realDir, authMode: "required" });
+    const getRes = await app.request(API_PATHS.CONCEPTS);
+    expect(getRes.status).toBe(401);
+    const postRes = await app.request(API_PATHS.CONCEPTS, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    expect(postRes.status).toBe(401);
+  });
+
+  it("wires CommandService to collab.sqlite + AuditChainManager so writes record actor_user_id", async () => {
+    const commandSource = fs.readFileSync(
+      path.resolve(import.meta.dirname, "../../src/core/command.ts"),
+      "utf8",
+    );
+    expect(commandSource).toContain("runAuditedCommandWrite");
+    const vault = createTempVault();
+    const { services } = createApp({
+      libraryRealDir: vault.realDir,
+      authMode: "disabled_local_only",
+    });
+    await services.system.initializeOnBoot();
+    await services.command.createConcept({
+      name: "Rule9AuditConcept",
+      summary: "验证 Rule 9 审计链写入",
+      key_points: ["要点一"],
+      domain_ids: [],
+      aliases: [],
+      tags: [],
+      properties: {},
+    });
+    const verify = services.auditChain.verifyChain();
+    expect(verify.valid).toBe(true);
+    expect(verify.total_entries).toBeGreaterThanOrEqual(1);
+    services.collab.close();
   });
 });

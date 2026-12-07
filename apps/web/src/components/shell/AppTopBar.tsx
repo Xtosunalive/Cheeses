@@ -1,3 +1,4 @@
+import { UserMenu } from "@/components/shell/UserMenu";
 import type { ThemeMode } from "@/lib/theme";
 import { Breadcrumb, Button, Layout, Tag, Tooltip, Typography, theme } from "antd";
 import { Moon, Search, Sun } from "lucide-react";
@@ -121,6 +122,8 @@ export function AppTopBar({
             data-testid="action-toggle-theme"
           />
         </Tooltip>
+
+        <UserMenu />
       </div>
     </Layout.Header>
   );

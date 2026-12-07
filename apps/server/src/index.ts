@@ -27,8 +27,18 @@ async function main(): Promise<void> {
   const { app, services } = createApp({
     libraryRealDir: config.libraryRealDir,
     watcherEnabled: mounts.watcherEnabled,
+    config,
   });
   await services.system.initializeOnBoot();
+
+  if (services.authStack.needsBootstrap()) {
+    const token = services.bootstrapOwner.getToken();
+    if (token) {
+      process.stdout.write(
+        `[cheeses] 首次启动引导口令（仅本次有效，创建首个 Owner 后作废）：${token}\n`,
+      );
+    }
+  }
 
   const status = services.system.getStatus();
   if (status.load_error) {
@@ -57,6 +67,7 @@ async function main(): Promise<void> {
   const shutdown = (signal: string): void => {
     process.stdout.write(`[cheeses] 收到 ${signal}，正在关闭服务端...\n`);
     void services.watcher.close().finally(() => {
+      services.collab.close();
       server.close(() => {
         process.exit(0);
       });

@@ -2,64 +2,144 @@ import {
   API_PATHS,
   type AuthContext,
   CheesesError,
-  LOCAL_OWNER_AUTH_CONTEXT,
+  assertWriteRole,
+  isOwnerAuth,
 } from "@cheeses/shared";
 import type { MiddlewareHandler } from "hono";
+import { isLoopbackHost } from "../../boot/config.js";
+import type { AuthStack } from "../../core/auth-stack.js";
 import type { AppEnv } from "../helpers.js";
 
-/**
- * 1.0 网关门 / API 门鉴权中间件（ADR-050，契约 07 §2.1/§2.4）：
- * - Web 回环请求统一注入 `LocalOwner` 上下文；M10 起 `POST /mcp` 数据门例外——
- *   该路径由 MCP 网关门（routes/mcp.ts）全权接管 Origin/Host + Bearer 双校验并
- *   注入 `AIConsumer`，全局门对 `API_PATHS.MCP_HTTP_ENDPOINT` 逐字节跳过；
- * - 全部非 GET 写路由必须过 `requireLocalOwner` 写门：非 `local_owner` 身份一律
- *   403 `ROLE_FORBIDDEN`（严拒不降级，与 `assertWriteRole` 同语义双保险）。
- */
-
-/** 需过 LocalOwner 写门的 HTTP 方法（契约 07 §2.1：一切正式写动作）。 */
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
-/** MCP 数据门路径由 MCP 网关门全权接管，全局门跳过（其余路径语义零改动）。 */
-function isMcpHttpEndpoint(path: string): boolean {
-  return path === API_PATHS.MCP_HTTP_ENDPOINT;
+const PUBLIC_AUTH_PATHS = new Set<string>([
+  API_PATHS.AUTH_STATUS,
+  API_PATHS.AUTH_BOOTSTRAP_OWNER,
+  API_PATHS.AUTH_LOGIN,
+  API_PATHS.AUTH_LOGOUT,
+  API_PATHS.AUTH_OIDC_LOGIN,
+  API_PATHS.AUTH_OIDC_CALLBACK,
+]);
+
+const OWNER_WRITE_PREFIXES = ["/api/domains", "/api/org"] as const;
+
+const OWNER_ALL_PREFIXES = ["/api/mcp/", "/api/settings", "/api/audit", "/api/backup"] as const;
+
+function isOwnerOnlyEndpoint(method: string, reqPath: string): boolean {
+  if (OWNER_ALL_PREFIXES.some((prefix) => reqPath.startsWith(prefix))) {
+    return true;
+  }
+  if (method === "POST" && reqPath === API_PATHS.AI_MODELS_TEST) {
+    return true;
+  }
+  if (
+    WRITE_METHODS.has(method) &&
+    OWNER_WRITE_PREFIXES.some((prefix) => reqPath.startsWith(prefix))
+  ) {
+    return true;
+  }
+  return false;
 }
 
-/**
- * Web 回环身份注入：无条件注入 `LocalOwner`（本机 127.0.0.1 单人可信环境，
- * boot 层已硬锁回环监听；替代 0.1 临缝中间件，M8 起为正式形态）。
- */
-export const injectLocalOwner: MiddlewareHandler<AppEnv> = async (c, next) => {
-  if (isMcpHttpEndpoint(c.req.path)) {
-    await next();
-    return;
-  }
-  c.set("auth", LOCAL_OWNER_AUTH_CONTEXT);
-  await next();
-};
+function isMcpHttpEndpoint(reqPath: string): boolean {
+  return reqPath === API_PATHS.MCP_HTTP_ENDPOINT;
+}
 
-/** 单次写门判定：非 `local_owner` 抛 403 ROLE_FORBIDDEN（供写路由直接复用）。 */
+function extractHostWithoutPort(rawHost: string): string {
+  const trimmed = rawHost.trim().toLowerCase();
+  if (trimmed.startsWith("[")) {
+    const endIdx = trimmed.indexOf("]");
+    return endIdx > 0 ? trimmed.slice(1, endIdx) : trimmed;
+  }
+  const colonIdx = trimmed.indexOf(":");
+  return colonIdx > 0 ? trimmed.slice(0, colonIdx) : trimmed;
+}
+
+function assertLoopbackAndNoProxyHeaders(reqHeaders: (name: string) => string | undefined): void {
+  if (reqHeaders("x-forwarded-for") || reqHeaders("x-forwarded-host") || reqHeaders("forwarded")) {
+    throw new CheesesError(
+      403,
+      "ROLE_FORBIDDEN",
+      "免登录模式下禁止携带代理转发请求头，本次请求已被安全拦截。",
+    );
+  }
+  const hostHeader = reqHeaders("host");
+  if (hostHeader && !isLoopbackHost(extractHostWithoutPort(hostHeader))) {
+    throw new CheesesError(403, "PATH_FORBIDDEN", "免登录模式仅允许本机回环 Host 访问。");
+  }
+  const originHeader = reqHeaders("origin");
+  if (originHeader) {
+    let originHost = "";
+    try {
+      originHost = new URL(originHeader).hostname;
+    } catch {
+      throw new CheesesError(403, "PATH_FORBIDDEN", "免登录模式下 Origin 请求头非法。");
+    }
+    if (!isLoopbackHost(originHost)) {
+      throw new CheesesError(403, "PATH_FORBIDDEN", "免登录模式仅允许本机回环 Origin 访问。");
+    }
+  }
+}
+
 export function requireLocalOwner(auth: AuthContext | undefined): AuthContext {
-  if (!auth || auth.role !== "local_owner") {
-    throw new CheesesError(403, "ROLE_FORBIDDEN", "仅本机所有者（LocalOwner）可以执行写操作。", {
-      remediation: "请从本机 Web 工作台发起写操作；外部 AI 客户端仅有只读权限。",
-    });
+  if (!auth) {
+    throw new CheesesError(401, "UNAUTHORIZED", "未登录或会话已失效，请重新登录。");
+  }
+  assertWriteRole(auth);
+  return auth;
+}
+
+export function requireOwner(auth: AuthContext | undefined): AuthContext {
+  if (!auth || auth.kind === "anonymous") {
+    throw new CheesesError(401, "UNAUTHORIZED", "未登录或会话已失效，请重新登录。");
+  }
+  if (!isOwnerAuth(auth)) {
+    throw new CheesesError(403, "ROLE_FORBIDDEN", "该操作仅限系统所有者（Owner）执行。");
   }
   return auth;
 }
 
 /**
- * 全局写方法门：挂在全部路由之前，非 GET/HEAD/OPTIONS 请求必须携带
- * `LocalOwner` 身份（读路由零影响）。挂载形态采用全局 app.use（一处收口，
- * 避免逐路由遗漏），服务层经 `command.runExclusive(task, auth)` 二次校验。
+ * v2.0 认证与粗粒度 Owner 门禁中间件（M15 / 契约 07 §4.2）：
+ * - `/mcp` 由 MCP 网关门自行校验 Origin/Host + Bearer；
+ * - `disabled_local_only` 强验回环并严禁代理头（`403`）；
+ * - `required` 模式下除公开认证入口外一律要求有效登录态（`401`）；
+ * - 对系统配置、知识域、组织、备份与审计链校验入口执行 M15 粗粒度 Owner 门（`403`）。
  */
-export const enforceLocalOwnerWriteGate: MiddlewareHandler<AppEnv> = async (c, next) => {
-  if (isMcpHttpEndpoint(c.req.path)) {
-    // POST /mcp 由 MCP 网关门注入 AIConsumer 后全权放行（若经本门将误判 403）。
+export function createAuthMiddleware(authStack: AuthStack): MiddlewareHandler<AppEnv> {
+  return async (c, next) => {
+    const reqPath = c.req.path;
+    if (isMcpHttpEndpoint(reqPath)) {
+      await next();
+      return;
+    }
+
+    if (authStack.config.authMode === "disabled_local_only") {
+      assertLoopbackAndNoProxyHeaders((name) => c.req.header(name));
+    }
+
+    if (PUBLIC_AUTH_PATHS.has(reqPath)) {
+      try {
+        const { auth } = authStack.resolveRequestContext(c.req.header("cookie"));
+        c.set("auth", auth);
+      } catch {
+        c.set("auth", { kind: "anonymous" });
+      }
+      await next();
+      return;
+    }
+
+    const { auth } = authStack.resolveRequestContext(c.req.header("cookie"));
+    c.set("auth", auth);
+
+    if (auth.kind === "anonymous") {
+      throw new CheesesError(401, "UNAUTHORIZED", "未登录或会话已失效，请重新登录。");
+    }
+
+    if (isOwnerOnlyEndpoint(c.req.method, reqPath)) {
+      requireOwner(auth);
+    }
+
     await next();
-    return;
-  }
-  if (WRITE_METHODS.has(c.req.method)) {
-    requireLocalOwner(c.get("auth"));
-  }
-  await next();
-};
+  };
+}

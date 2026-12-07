@@ -38,12 +38,35 @@ export const PiiCustomItemSchema = z.strictObject({
 });
 export type PiiCustomItem = z.infer<typeof PiiCustomItemSchema>;
 
+export const PiiOrgDerivedFieldsSchema = z.strictObject({
+  name: z.boolean().default(true),
+  alias: z.boolean().default(true),
+  phone: z.boolean().default(true),
+  email: z.boolean().default(true),
+});
+export type PiiOrgDerivedFields = z.infer<typeof PiiOrgDerivedFieldsSchema>;
+
+export const PiiOrgDirectoryItemSchema = z.strictObject({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  match_type: z.literal("exact"),
+  pattern: z.string().min(1),
+  placeholder: z.string().min(1),
+  source: z.literal("org_directory"),
+  field: z.enum(["name", "alias", "phone", "email"]),
+  enabled: z.boolean(),
+});
+export type PiiOrgDirectoryItem = z.infer<typeof PiiOrgDirectoryItemSchema>;
+
 export const PiiConfigSchema = z.strictObject({
   enabled_for_cloud: z.boolean(),
   mode: PiiModeSchema,
   builtin_categories: PiiBuiltinCategoriesSchema,
   custom_items: z.array(PiiCustomItemSchema).default([]),
   allowlist: z.array(z.string()).default([]),
+  /** v2.0（ADR-089）：组织主数据自动派生只读 PII 词源字段开关与词条（禁止人工直接改）。 */
+  org_derived_fields: PiiOrgDerivedFieldsSchema.optional(),
+  org_directory_items: z.array(PiiOrgDirectoryItemSchema).optional(),
 });
 export type PiiConfig = z.infer<typeof PiiConfigSchema>;
 
@@ -100,6 +123,7 @@ export function createDefaultLocalSecurityFile(mcpBearerToken: string): LocalSec
       },
       custom_items: [],
       allowlist: [],
+      org_directory_items: [],
     },
     audit_retention_days: 90,
   };

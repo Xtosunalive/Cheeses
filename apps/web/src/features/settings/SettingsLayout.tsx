@@ -1,12 +1,15 @@
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
+import { useOptionalAuth } from "@/lib/auth-context";
 import type { SettingsPanel } from "@/lib/router";
-import { Button, Menu, Tooltip, theme } from "antd";
+import { Button, Menu, Result, Tooltip, theme } from "antd";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useState } from "react";
 import { AiDiscoveryPanel } from "./AiDiscoveryPanel";
+import { BackupRestorePanel } from "./BackupRestorePanel";
 import { LogsPanel } from "./LogsPanel";
 import { McpPanel } from "./McpPanel";
 import { ModelsPanel } from "./ModelsPanel";
+import { OrgDirectoryPanel } from "./OrgDirectoryPanel";
 import { PrivacyPanel } from "./PrivacyPanel";
 import { ZoneDetailPage } from "./ZoneDetailPage";
 import { ZonesPanel } from "./ZonesPanel";
@@ -19,21 +22,25 @@ const PANEL_META: ReadonlyArray<{
   key: SettingsPanel;
   label: string;
   testId: string;
+  ownerOnly?: boolean;
 }> = [
   {
     key: "models",
     label: "模型",
     testId: "settings-menu-models",
+    ownerOnly: true,
   },
   {
     key: "privacy",
     label: "隐私保护",
     testId: "settings-menu-privacy",
+    ownerOnly: true,
   },
   {
     key: "ai-discovery",
     label: "语义编译",
     testId: "settings-menu-ai-discovery",
+    ownerOnly: true,
   },
   {
     key: "zones",
@@ -44,11 +51,25 @@ const PANEL_META: ReadonlyArray<{
     key: "mcp",
     label: "MCP",
     testId: "settings-menu-mcp",
+    ownerOnly: true,
+  },
+  {
+    key: "org",
+    label: "账号与组织",
+    testId: "settings-menu-org",
+    ownerOnly: true,
+  },
+  {
+    key: "backup",
+    label: "备份与恢复",
+    testId: "settings-menu-backup",
+    ownerOnly: true,
   },
   {
     key: "logs",
     label: "运行日志",
     testId: "settings-menu-logs",
+    ownerOnly: true,
   },
 ];
 
@@ -81,13 +102,37 @@ export function SettingsLayout({
   onZoneNameResolved,
 }: SettingsLayoutProps) {
   const { token } = theme.useToken();
+  const auth = useOptionalAuth();
+  const isAuthPending = Boolean(auth?.isLoading && !auth.status);
+  const isOwner = auth === null ? true : auth.status?.account?.system_role === "owner";
+  const visiblePanels = PANEL_META.filter((meta) => !meta.ownerOnly || isOwner);
   const [collapsed, setCollapsed] = useState(false);
   const activeMeta = PANEL_META.find((meta) => meta.key === panel) ?? {
     key: panel,
     label: "设置",
+    ownerOnly: false,
   };
+  const isPanelForbidden = !isAuthPending && !isOwner && Boolean(activeMeta.ownerOnly);
 
   const renderPanel = () => {
+    if (isAuthPending) {
+      return null;
+    }
+    if (isPanelForbidden) {
+      return (
+        <Result
+          status="403"
+          title="仅系统所有者（Owner）可访问"
+          subTitle="当前账号为 Contributor，无法查看或修改此项系统设置。"
+          extra={
+            <Button type="primary" onClick={() => onPanelChange("zones")}>
+              返回知识域
+            </Button>
+          }
+          data-testid="settings-forbidden"
+        />
+      );
+    }
     switch (panel) {
       case "zones":
         return zoneId ? (
@@ -109,6 +154,10 @@ export function SettingsLayout({
         return <AiDiscoveryPanel onNavigatePanel={onPanelChange} />;
       case "mcp":
         return <McpPanel />;
+      case "org":
+        return <OrgDirectoryPanel />;
+      case "backup":
+        return <BackupRestorePanel />;
       case "logs":
         return <LogsPanel />;
     }
@@ -148,7 +197,7 @@ export function SettingsLayout({
           selectedKeys={[panel]}
           onClick={({ key }) => onPanelChange(key as SettingsPanel)}
           style={{ borderInlineEnd: "none" }}
-          items={PANEL_META.map((meta) => ({
+          items={visiblePanels.map((meta) => ({
             key: meta.key,
             label: (
               <span data-testid={meta.testId} className={collapsed ? "sr-only" : undefined}>

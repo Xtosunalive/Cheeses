@@ -225,12 +225,13 @@ describe("SPEC settings → 模型 & 运行日志 independent panels (ADR-054①
     expect(panel).not.toBeNull();
     expect(screen.queryByTestId("ai-models-card")).toBeNull();
 
-    // ADR-064 + ADR-067：运行维护 → 文件同步 → AI 审计，三卡各带卡名
+    // ADR-064 + ADR-067 + M15：运行维护 → 文件同步 → AI 审计 → 审计链完整性
     const logsPanel = screen.getByTestId("settings-logs-panel");
     expectSettingsPanelBlocks(logsPanel, [
       ["audit-maintenance-card", "运行维护"],
       ["audit-sync-card", "文件同步"],
       ["audit-logs-panel", "AI 审计"],
+      ["audit-chain-card", "审计链完整性"],
     ]);
     // ADR-066：维护动作归「运行维护」卡；保留天数控制流水列表，随「运行流水」卡卡头
     const maintenanceCard = within(logsPanel).getByTestId("audit-maintenance-card");

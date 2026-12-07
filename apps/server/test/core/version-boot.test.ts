@@ -235,26 +235,36 @@ describe("SPEC version-boot.test.ts (ontology_version rules, power-loss max self
     expect(invalidDirExit.exitCode).not.toBe(0);
   });
 
-  it("enforces loopback-only HOST in 0.1 and fails closed on non-loopback bind addresses", () => {
+  it("enforces loopback-only HOST in disabled_local_only mode and allows non-loopback in required mode", () => {
     const vault = createTempVault();
 
-    // Allowed loopback hosts
+    // Allowed loopback hosts in disabled_local_only
     for (const allowed of [undefined, "127.0.0.1", "localhost", "::1"]) {
       const cfg = loadServerConfig({
         CHEESES_LIBRARY_DIR: vault.realDir,
+        CHEESES_AUTH_MODE: "disabled_local_only",
         ...(allowed ? { HOST: allowed } : {}),
       });
       expect(cfg.host).toBe(allowed ?? "127.0.0.1");
     }
 
-    // Forbidden non-loopback hosts -> fail-closed CheesesError
+    // Forbidden non-loopback hosts when auth disabled -> fail-closed CheesesError
     for (const forbidden of ["0.0.0.0", "192.168.1.10", "::", "example.com"]) {
       expect(() =>
         loadServerConfig({
           CHEESES_LIBRARY_DIR: vault.realDir,
+          CHEESES_AUTH_MODE: "disabled_local_only",
           HOST: forbidden,
         }),
       ).toThrowError(CheesesError);
     }
+
+    // Default required mode allows non-loopback bind addresses
+    const lanCfg = loadServerConfig({
+      CHEESES_LIBRARY_DIR: vault.realDir,
+      HOST: "0.0.0.0",
+    });
+    expect(lanCfg.authMode).toBe("required");
+    expect(lanCfg.host).toBe("0.0.0.0");
   });
 });

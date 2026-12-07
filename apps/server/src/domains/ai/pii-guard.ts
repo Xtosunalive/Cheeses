@@ -1,4 +1,4 @@
-import type { PiiConfig, PiiCustomItem } from "@cheeses/shared";
+import type { PiiConfig, PiiCustomItem, PiiOrgDirectoryItem } from "@cheeses/shared";
 import type { LocalSecurityManager } from "../../core/local-security.js";
 
 /**
@@ -167,9 +167,20 @@ export class PiiGuard {
     }
 
     const allowlist = new Set(config.allowlist);
+    const orgItems: readonly PiiCustomItem[] = (config.org_directory_items ?? []).map(
+      (item: PiiOrgDirectoryItem) => ({
+        id: item.id,
+        name: item.name,
+        match_type: item.match_type,
+        pattern: item.pattern,
+        placeholder: item.placeholder,
+        enabled: item.enabled,
+      }),
+    );
     const findings = [
       ...collectBuiltinFindings(text, config),
       ...collectCustomFindings(text, config.custom_items),
+      ...collectCustomFindings(text, orgItems),
     ].filter((finding) => !allowlist.has(finding.original));
 
     if (findings.length === 0) {
@@ -286,9 +297,20 @@ export class PiiGuard {
       return { enabled: false, pii_tagged: false, pii_hit_summary: "" };
     }
     const allowlist = new Set(config.allowlist);
+    const orgItems: readonly PiiCustomItem[] = (config.org_directory_items ?? []).map(
+      (item: PiiOrgDirectoryItem) => ({
+        id: item.id,
+        name: item.name,
+        match_type: item.match_type,
+        pattern: item.pattern,
+        placeholder: item.placeholder,
+        enabled: item.enabled,
+      }),
+    );
     const findings = [
       ...collectBuiltinFindings(text, config),
       ...collectCustomFindings(text, config.custom_items),
+      ...collectCustomFindings(text, orgItems),
     ].filter((finding) => !allowlist.has(finding.original));
     if (findings.length === 0) {
       return { enabled: true, pii_tagged: false, pii_hit_summary: "" };
@@ -310,9 +332,20 @@ export class PiiGuard {
   maskForDisplay(text: string): string {
     const config = this.security.getPiiConfig();
     const allowlist = new Set(config.allowlist);
+    const orgItems: readonly PiiCustomItem[] = (config.org_directory_items ?? []).map(
+      (item: PiiOrgDirectoryItem) => ({
+        id: item.id,
+        name: item.name,
+        match_type: item.match_type,
+        pattern: item.pattern,
+        placeholder: item.placeholder,
+        enabled: item.enabled,
+      }),
+    );
     const findings = [
       ...collectBuiltinFindings(text, config),
       ...collectCustomFindings(text, config.custom_items),
+      ...collectCustomFindings(text, orgItems),
     ].filter((finding) => !allowlist.has(finding.original));
     if (findings.length === 0) {
       return text;

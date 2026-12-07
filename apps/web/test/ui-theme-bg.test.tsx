@@ -27,6 +27,15 @@ describe("ADR-074 画布反转：Layout 根背景回落 colorBgLayout（侧栏�
 
   it("App root .ant-layout carries no inline transparent background and the header keeps its own container bg (white canvas)", () => {
     const client = createStaticQueryClient();
+    client.setQueryData(queryKeys.authStatus, {
+      auth_mode: "disabled_local_only",
+      authenticated: true,
+      needs_bootstrap: false,
+      oidc_enabled: false,
+      account: null,
+      user: null,
+      steward_domain_ids: [],
+    });
     client.setQueryData(queryKeys.systemStatus, { ...buildErrorStatus("x"), load_error: null });
     const html = renderWithQueryClient(
       client,

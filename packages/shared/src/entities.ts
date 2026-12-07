@@ -143,6 +143,8 @@ export const SourceDocumentEntrySchema = z.strictObject({
   // ADR-039：sources.yaml 真身可选逻辑文档源（缺省按 "default" 解析，
   // 不注入默认值序列化，保持 0.1 真身字节兼容）。
   source_root: z.string().min(1).optional(),
+  /** v2.0（ADR-091）：文档归属作者用户 ID（可选，缺省兼容旧库）。 */
+  author_user_id: z.string().min(1).nullable().optional(),
 });
 
 export type SourceDocumentEntry = z.infer<typeof SourceDocumentEntrySchema>;
@@ -162,6 +164,7 @@ export const SourceDocumentSchema = z.strictObject({
   ingested_at: z.string().min(1),
   acknowledged_at: z.string().min(1),
   last_scanned_at: z.string().min(1).optional(),
+  author_user_id: z.string().min(1).nullable().optional(),
 });
 
 export type SourceDocument = z.infer<typeof SourceDocumentSchema>;
@@ -184,6 +187,8 @@ export const ConceptFrontmatterSchema = z.strictObject({
   properties: PropertiesSchema.default({}),
   evidence: z.array(EvidenceSchema).default([]),
   lifecycle: LifecycleSchema.optional().default("active"),
+  created_by_user_id: z.string().min(1).optional(),
+  updated_by_user_id: z.string().min(1).optional(),
 });
 
 export type ConceptFrontmatter = z.infer<typeof ConceptFrontmatterSchema>;
@@ -203,6 +208,8 @@ export const ConceptSchema = z.strictObject({
   note_path: z.string(),
   lifecycle: LifecycleSchema,
   ontology_version: z.number().int().min(0),
+  created_by_user_id: z.string().min(1).nullable().optional(),
+  updated_by_user_id: z.string().min(1).nullable().optional(),
 });
 
 export type Concept = z.infer<typeof ConceptSchema>;
@@ -234,6 +241,8 @@ export const PendingConceptSchema = z.strictObject({
   draft_properties: PropertiesSchema.optional().default({}),
   /** LLM 候选的归域建议（仅建议，落盘域归属仍由确认动作裁决）。 */
   suggested_domain_id: z.string().optional().default(""),
+  /** v2.0（ADR-091）：文档归属作者用户 ID（用于作者自理与 Steward 队列分片）。 */
+  owner_user_id: z.string().min(1).nullable().optional(),
   evidence: z.array(EvidenceSchema).min(1),
 });
 
@@ -254,6 +263,7 @@ export const RelationSchema = z.strictObject({
   lifecycle: LifecycleSchema.optional().default("active"),
   ontology_version: z.number().int().min(1).optional(),
   created_at: z.string().min(1).optional(),
+  created_by_user_id: z.string().min(1).optional(),
 });
 
 export type Relation = z.infer<typeof RelationSchema>;

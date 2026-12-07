@@ -10,6 +10,7 @@ import {
   CreateDomainRequestSchema,
   DEFAULT_DOMAIN_ID,
   DomainWriteResponseSchema,
+  LOCAL_OWNER_AUTH_CONTEXT,
   ListDomainsResponseSchema,
 } from "@cheeses/shared";
 import { describe, expect, it } from "vitest";
@@ -59,7 +60,7 @@ async function createConcept(
   return ConceptWriteResponseSchema.parse(res.json);
 }
 
-const LOCAL_OWNER = { role: "local_owner" as const, actorId: "local-owner" };
+const LOCAL_OWNER = LOCAL_OWNER_AUTH_CONTEXT;
 
 function ontologyAccessPolicyText(vaultRealDir: string): string {
   return fs.readFileSync(path.join(vaultRealDir, "ontology/ontology.yaml"), "utf8");

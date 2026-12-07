@@ -1,4 +1,4 @@
-import { CreateDomainRequestSchema } from "@cheeses/shared";
+import { CreateDomainRequestSchema, LOCAL_OWNER_AUTH_CONTEXT } from "@cheeses/shared";
 import { describe, expect, it } from "vitest";
 import { createTempVault } from "../../../../../vitest.setup.js";
 import { LocalSecurityManager } from "../../../src/core/local-security.js";
@@ -89,12 +89,12 @@ describe("AiService.getStatus（M8 诚实态）", () => {
           name: "工程域",
           match_tags: ["架构"],
         }),
-        { role: "local_owner", actorId: "local-owner" },
+        LOCAL_OWNER_AUTH_CONTEXT,
       );
       // v1.3（ADR-073）：授权面改由 access_policy.ai_processing 声明（语义域与策略正交）
       await services.accessPolicy.updateAccessPolicy(
         { ai_processing: { allowed_dir_prefixes: ["notes"] } },
-        { role: "local_owner", actorId: "local-owner" },
+        LOCAL_OWNER_AUTH_CONTEXT,
       );
       await services.documents.runSyncedScan("manual_calibrate");
       // 刚授权且尚未跑过发现：待扫描数应诚实为 1（与 DiscoveryPipeline 增量水位对齐）
@@ -204,7 +204,7 @@ describe("AiService.getStatus（M8 诚实态）", () => {
       await services.system.initializeOnBoot();
       await services.accessPolicy.updateAccessPolicy(
         { ai_processing: { allowed_dir_prefixes: ["notes"] } },
-        { role: "local_owner", actorId: "local-owner" },
+        LOCAL_OWNER_AUTH_CONTEXT,
       );
       security.updatePiiSettings({ enabled_for_cloud: true, mode: "skip_document" });
       applyEnv(env);

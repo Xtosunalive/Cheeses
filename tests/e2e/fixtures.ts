@@ -637,6 +637,7 @@ export async function startIsolatedServer(options: {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     CHEESES_LIBRARY_DIR: options.vaultDir,
+    CHEESES_AUTH_MODE: "disabled_local_only",
     HOST: "127.0.0.1",
     PORT: String(port),
     ...options.extraEnv,
@@ -675,7 +676,7 @@ export async function startIsolatedServer(options: {
   const baseUrl = `http://127.0.0.1:${port}`;
   try {
     await waitForHttpReady(
-      `${baseUrl}${API_PATHS.SYSTEM_STATUS}`,
+      `${baseUrl}${API_PATHS.AUTH_STATUS}`,
       child,
       getLogs,
       options.readyTimeoutMs ?? 20_000,
