@@ -3,6 +3,7 @@ import {
   type ConceptCard,
   type ConceptGroupBy,
   type ConceptStatusFilter,
+  DEFAULT_DOMAIN_ID,
   type GraphEdge,
   type GraphNode,
   type GraphResponse,
@@ -48,15 +49,23 @@ export function listConceptsProjection(
   const groupBy = filter?.group_by ?? "domain";
   const query = filter?.q ? normalizeTerm(filter.q) : "";
 
-  // ADR-071 ②：已排除目录（ignore_paths）的待确认候选整条隔离，不进默认投影与计数。
-  const ignorePaths = source.getOntology().ignore_paths;
+  const ontology = source.getOntology();
+  const ignorePaths = ontology.ignore_paths;
   const tagSet = new Set<string>();
 
   const allEntries: CardWithMeta[] = [];
 
   for (const rec of source.conceptsById.values()) {
     const c = rec.concept;
-    const matchesDomain = !domainFilter || c.domain_ids.includes(domainFilter);
+    const normalizedTags = new Set(c.tags.map((t) => normalizeTerm(t)));
+    const matchedDomainIds = ontology.domains
+      .filter((d) => d.match_tags.some((mt) => normalizedTags.has(normalizeTerm(mt))))
+      .map((d) => d.id);
+    const effectiveDomainIds = [...new Set([...c.domain_ids, ...matchedDomainIds])];
+    if (effectiveDomainIds.length === 0) {
+      effectiveDomainIds.push(DEFAULT_DOMAIN_ID);
+    }
+    const matchesDomain = !domainFilter || effectiveDomainIds.includes(domainFilter);
     if (matchesDomain) {
       for (const t of c.tags) {
         tagSet.add(t);
@@ -79,7 +88,7 @@ export function listConceptsProjection(
       canActorSeeAuthor(filter.actor, firstEvDoc.document.author_user_id);
 
     allEntries.push({
-      domainIds: c.domain_ids,
+      domainIds: effectiveDomainIds,
       evidencePaths,
       card: {
         id: c.id,

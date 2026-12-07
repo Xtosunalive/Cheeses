@@ -114,7 +114,7 @@ export function GlossaryWorkspace({
     setDomainTab("concepts");
     onRouteSync?.({
       scope: next,
-      status: next.kind === "pending" ? "pending" : (initialFilters?.status ?? "all"),
+      status: next.kind === "pending" ? "pending" : "all",
       tag: initialFilters?.tag ?? "",
       groupBy: initialFilters?.groupBy ?? "domain",
       q: initialFilters?.q ?? "",

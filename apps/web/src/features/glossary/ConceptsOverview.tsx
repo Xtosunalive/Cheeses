@@ -339,7 +339,7 @@ export function ConceptsOverview({
                 />
               ) : null}
               <CentralPendingRelationsPanel
-                enabled={status === "pending"}
+                enabled={status === "pending" && !domainId}
                 onOpenPending={onOpenPending}
                 onOpenConcept={onOpenCertified}
               />
