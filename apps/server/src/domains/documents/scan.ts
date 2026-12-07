@@ -280,6 +280,18 @@ export async function scanLibraryCore(
     });
 
     refreshDiscoveryForAllActiveDocuments(libraryRealDir, store, discoverer);
+    const orphanedPendingKeys: string[] = [];
+    for (const pending of store.pendingConcepts.values()) {
+      if (
+        pending.evidence.length > 0 &&
+        pending.evidence.every((ev) => !store.getDocumentById(ev.document_id))
+      ) {
+        orphanedPendingKeys.push(pending.pending_key);
+      }
+    }
+    if (orphanedPendingKeys.length > 0) {
+      store.removePendingsWithCascade(orphanedPendingKeys);
+    }
     store.setLastScannedAt(scanNow);
 
     const activeDocs = store.listDocuments();

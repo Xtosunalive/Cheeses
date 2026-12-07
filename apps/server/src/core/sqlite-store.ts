@@ -22,7 +22,11 @@ import { createDefaultOntologyFile } from "./loader-truth.js";
 import { type ActorFilter, canActorSeeAuthor } from "./member-source-dirs.js";
 import { withEffectiveAccessPolicy } from "./policy-migration.js";
 import { enrichConcept, enrichDocument } from "./projection-enrich.js";
-import { graphProjection, listConceptsProjection } from "./read-model-projections.js";
+import {
+  graphProjection,
+  listConceptsProjection,
+  listPendingConceptsProjection,
+} from "./read-model-projections.js";
 import type {
   ProjectionEnricher,
   ReadModelMeta,
@@ -261,14 +265,7 @@ export class SqliteFtsReadModelStore extends SqliteProposalStoreBase implements 
     this.conceptsById.delete(id);
   }
 
-  listConcepts(filter?: {
-    status?: ConceptStatusFilter;
-    tag?: string;
-    domain_id?: string;
-    group_by?: ConceptGroupBy;
-    q?: string;
-    actor?: ActorFilter;
-  }): ListConceptsResponse {
+  listConcepts(filter?: Parameters<typeof listConceptsProjection>[1]): ListConceptsResponse {
     return listConceptsProjection(this, filter);
   }
 
@@ -277,9 +274,7 @@ export class SqliteFtsReadModelStore extends SqliteProposalStoreBase implements 
   }
 
   listPendingConcepts(actor?: ActorFilter): PendingConcept[] {
-    return [...this.pendingConcepts.values()]
-      .filter((item) => canActorSeeAuthor(actor, item.owner_user_id))
-      .sort((a, b) => a.name.localeCompare(b.name));
+    return listPendingConceptsProjection(this, actor);
   }
 
   private withDerivedPendingOwner(item: PendingConcept): PendingConcept {

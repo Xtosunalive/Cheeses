@@ -32,6 +32,26 @@ import type { RuntimeConcept, RuntimeRelation } from "./read-model.js";
  * Grouping + `jump` resolution live in `projection-groups.ts` (M12, contract 06 §5.5).
  */
 
+function hasAnyExistingEvidenceDoc(
+  docs: ProjectionSource["documentsById"],
+  evidence: readonly { document_id: string }[],
+): boolean {
+  return evidence.length === 0 || evidence.some((ev) => docs.has(ev.document_id));
+}
+
+export function listPendingConceptsProjection(
+  source: Pick<ProjectionSource, "pendingConcepts" | "documentsById">,
+  actor?: ActorFilter,
+): PendingConcept[] {
+  return [...source.pendingConcepts.values()]
+    .filter(
+      (item) =>
+        canActorSeeAuthor(actor, item.owner_user_id) &&
+        hasAnyExistingEvidenceDoc(source.documentsById, item.evidence),
+    )
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
 export function listConceptsProjection(
   source: ProjectionSource,
   filter?: {
@@ -125,10 +145,7 @@ export function listConceptsProjection(
     if (isPendingEvidenceQuarantined(pending.evidence, ignorePaths)) {
       continue;
     }
-    if (
-      pending.evidence.length > 0 &&
-      pending.evidence.every((ev) => !source.documentsById.has(ev.document_id))
-    ) {
+    if (!hasAnyExistingEvidenceDoc(source.documentsById, pending.evidence)) {
       continue;
     }
     if (!canActorSeeAuthor(filter?.actor, pending.owner_user_id)) {
