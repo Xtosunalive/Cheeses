@@ -48,25 +48,19 @@ export function listConceptsProjection(
   const groupBy = filter?.group_by ?? "domain";
   const query = filter?.q ? normalizeTerm(filter.q) : "";
 
-  let certifiedCount = 0;
-  let invalidCount = 0;
   // ADR-071 ②：已排除目录（ignore_paths）的待确认候选整条隔离，不进默认投影与计数。
   const ignorePaths = source.getOntology().ignore_paths;
-  let pendingCount = 0;
   const tagSet = new Set<string>();
 
   const allEntries: CardWithMeta[] = [];
 
   for (const rec of source.conceptsById.values()) {
     const c = rec.concept;
-    if (c.format_status === "invalid") {
-      invalidCount++;
-    } else if (c.certification === "certified") {
-      certifiedCount++;
-    }
-
-    for (const t of c.tags) {
-      tagSet.add(t);
+    const matchesDomain = !domainFilter || c.domain_ids.includes(domainFilter);
+    if (matchesDomain) {
+      for (const t of c.tags) {
+        tagSet.add(t);
+      }
     }
 
     const relCount = relationsForConcept(source, c.id).length;
@@ -125,7 +119,6 @@ export function listConceptsProjection(
     if (!canActorSeeAuthor(filter?.actor, pending.owner_user_id)) {
       continue;
     }
-    pendingCount++;
     const hasDriftedSource = pending.evidence.some((ev) => {
       const doc = source.documentsById.get(ev.document_id);
       return doc?.document.status === "drifted";
@@ -165,6 +158,22 @@ export function listConceptsProjection(
         ready_to_confirm: isPendingDraftReadyToConfirm(pending),
       },
     });
+  }
+
+  let certifiedCount = 0;
+  let pendingCount = 0;
+  let invalidCount = 0;
+  for (const { card, domainIds } of allEntries) {
+    if (domainFilter && !domainIds.includes(domainFilter)) {
+      continue;
+    }
+    if (card.format_status === "invalid") {
+      invalidCount++;
+    } else if (card.certification === "certified") {
+      certifiedCount++;
+    } else if (card.certification === "pending") {
+      pendingCount++;
+    }
   }
 
   const filtered = allEntries.filter(({ card, domainIds }) => {

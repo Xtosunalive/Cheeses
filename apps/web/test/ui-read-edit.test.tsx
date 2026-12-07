@@ -116,7 +116,6 @@ describe("SPEC concept detail read/edit separation (ADR-037)", () => {
     // independent read frames with content from the query truth
     expect(screen.getByText("高吞吐分布式消息系统。")).not.toBeNull();
     expect(screen.getByTestId("read-key-points-list")).not.toBeNull();
-    expect(screen.getByTestId("read-property-tile")).not.toBeNull();
     // save validation summary is not rendered while read-only
     expect(screen.queryByTestId("certified-form-error")).toBeNull();
   });

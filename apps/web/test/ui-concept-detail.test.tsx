@@ -61,7 +61,7 @@ describe("SPEC concept detail contracts (button mutual exclusion, anti-fake-zero
     );
   });
 
-  it("renders unified SidePanel section order on certified concept detail: actions → 所属知识域 → 标签 → 自由属性 (ADR-084)", () => {
+  it("renders unified SidePanel section order on certified concept detail: actions → 所属知识域 → 标签 (ADR-084)", () => {
     const client = createStaticQueryClient();
     const detail = buildKafkaConceptDetail();
     const domainId = detail.concept.domain_ids[0]!;
@@ -98,11 +98,9 @@ describe("SPEC concept detail contracts (button mutual exclusion, anti-fake-zero
     const actionsIdx = html.indexOf('data-testid="btn-open-in-graph"');
     const domainsIdx = html.indexOf('data-testid="concept-resolved-domains"');
     const tagsIdx = html.indexOf(">标签<");
-    const propsIdx = html.indexOf(">自由属性<");
     expect(actionsIdx).toBeGreaterThan(-1);
     expect(domainsIdx).toBeGreaterThan(actionsIdx);
     expect(tagsIdx).toBeGreaterThan(domainsIdx);
-    expect(propsIdx).toBeGreaterThan(tagsIdx);
     expect(html).toContain("工程笔记");
   });
 

@@ -330,7 +330,6 @@ export function CertifiedConceptDetail({
               libraryName={libraryName}
               onOpenInGraph={onOpenInGraph}
               onOpenZone={onOpenZone}
-              onAddProperty={enterEditMode}
             />
           }
         >
