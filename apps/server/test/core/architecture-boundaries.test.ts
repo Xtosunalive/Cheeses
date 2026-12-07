@@ -4,6 +4,7 @@ import { MCP_TOOL_NAME_SET } from "@cheeses/shared";
 import { describe, expect, it } from "vitest";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
+const SHARED_SRC = path.join(REPO_ROOT, "packages/shared/src");
 const SERVER_SRC = path.join(REPO_ROOT, "apps/server/src");
 const WEB_SRC = path.join(REPO_ROOT, "apps/web/src");
 
@@ -443,9 +444,13 @@ describe("Architecture v1.3 policy foundation guards (ADR-073 / AC-R13-03)", () 
     expect(violations).toEqual([]);
   });
 
-  it("enforces global single-file line limits across server and web (<=400 lines, thin routes <=200 lines)", () => {
+  it("enforces global single-file line limits across shared, server and web (<=400 lines, thin routes <=200 lines; tests exempt)", () => {
     const violations: string[] = [];
-    for (const file of [...collectTsFiles(SERVER_SRC), ...collectTsFiles(WEB_SRC)]) {
+    for (const file of [
+      ...collectTsFiles(SHARED_SRC),
+      ...collectTsFiles(SERVER_SRC),
+      ...collectTsFiles(WEB_SRC),
+    ]) {
       const rel = path.relative(REPO_ROOT, file).split(path.sep).join("/");
       const isThinRoute =
         rel.startsWith("apps/server/src/routes/") &&

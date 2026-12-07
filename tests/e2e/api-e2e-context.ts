@@ -17,6 +17,7 @@ const ALLOWED_INDEX_FILES = new Set([
   "collab.sqlite-wal",
   "collab.sqlite-shm",
   "audit-chain-head.json",
+  "write-intent.json",
   "local-mounts.yaml",
   "local-security.json",
 ]);
