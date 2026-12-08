@@ -26,8 +26,10 @@ import { resolveEffectiveModelConfig } from "./model-config.js";
 import type { PiiGuard } from "./pii-guard.js";
 import {
   classifyDocCompileState,
+  computeDiscoveryModelFingerprint,
   computePiiPolicyHash,
   encodePiiSkippedWatermark,
+  encodeTruncatedWatermark,
 } from "./watermark.js";
 
 /**
@@ -48,6 +50,23 @@ export interface DiscoveryPipelineDeps {
 }
 
 const DISCOVERY_CONCURRENCY = 2;
+
+/**
+ * 水位基线解析（M18 / ADR-093）：取「最新终态运行」的 doc_hashes——每个终态运行都
+ * 全量携带上一基线 ∪ 本轮 completed/pii_skipped/truncated 水位，因此 failed 运行中
+ * 记下的截断保留水位同样延续到下一轮基线（防重复白烧 Token 不因运行失败而失效）；
+ * 仅有 running 中运行时回落最近完成运行（其 doc_hashes 为更早基线）。
+ */
+function resolveBaselineWatermarks(store: ReadModelStore): {
+  readonly doc_hashes: Readonly<Record<string, string>>;
+} | null {
+  const latest = store.getLatestAiRun();
+  if (latest && latest.status !== "running") {
+    return { doc_hashes: latest.doc_hashes };
+  }
+  const latestCompleted = store.getLatestCompletedRun("discovery");
+  return latestCompleted ? { doc_hashes: latestCompleted.doc_hashes } : null;
+}
 
 export class DiscoveryPipeline {
   private readonly store: ReadModelStore;
@@ -109,10 +128,12 @@ export class DiscoveryPipeline {
       this.auditor.appendConsentAudit(consentedDocIds, egress);
     }
 
-    // 2. 三态增量水位（ADR-083：force 全量重跑；隐私跳过记录 (content_hash, pii_policy_hash)
-    //    独立态，扫完待扫描归 0，仅原文或隐私策略改动后自动回流待扫描）
+    // 2. 多态增量水位（ADR-083 三态 + M18 第 4 态 truncated：force 全量重跑；隐私跳过
+    //    记 (content_hash, pii_policy_hash) 独立态；持续截断记 truncated:<模型指纹>:<内容
+    //    哈希> 保留态——同模型同内容防重复白烧 Token，换模型或改文后自动回流待扫描）
     const piiPolicyHash = this.security ? computePiiPolicyHash(this.security.getPiiConfig()) : "";
-    const baseline = input.force ? null : this.store.getLatestCompletedRun("discovery");
+    const modelFingerprint = computeDiscoveryModelFingerprint(slot);
+    const baseline = input.force ? null : resolveBaselineWatermarks(this.store);
     const processedHashes = baseline?.doc_hashes ?? {};
     const candidates = documents.filter(
       (doc) =>
@@ -123,6 +144,7 @@ export class DiscoveryPipeline {
             doc.document.content_hash,
             processedHashes,
             piiPolicyHash,
+            modelFingerprint,
           ) === "pending"),
     );
 
@@ -229,6 +251,8 @@ export class DiscoveryPipeline {
     };
     const planQueue = [...plans];
     const succeededPlanHashes: Record<string, string> = {};
+    /** M18（ADR-093）：持续截断的文档记 truncated 水位，完成水位不推进。 */
+    const truncatedPlanHashes: Record<string, string> = {};
     let succeededPlansCount = 0;
     const workerCount = Math.min(DISCOVERY_CONCURRENCY, planQueue.length);
     try {
@@ -242,9 +266,16 @@ export class DiscoveryPipeline {
             totals.pendingRelationsAdded += result.pendingRelationsAdded;
             totals.filtered += result.filtered;
             totals.failedBatches += result.failedBatches;
+            totals.repairedBatches += result.repairedBatches;
+            totals.truncatedBatches += result.truncatedBatches;
             if (result.failedBatches === 0) {
               succeededPlanHashes[plan.documentId] = plan.contentHash;
               succeededPlansCount += 1;
+            } else if (result.truncatedBatches > 0) {
+              truncatedPlanHashes[plan.documentId] = encodeTruncatedWatermark(
+                modelFingerprint,
+                plan.contentHash,
+              );
             }
           }
         }),
@@ -295,6 +326,7 @@ export class DiscoveryPipeline {
       ...processedHashes,
       ...skippedPlanHashes,
       ...succeededPlanHashes,
+      ...truncatedPlanHashes,
     });
     this.currentRunId = null;
     return buildDiscoveryResponse(runId, status, totals);

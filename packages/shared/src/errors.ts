@@ -36,6 +36,8 @@ export const ErrorCodeSchema = z.enum([
   "PROPOSAL_SUPERSEDED",
   "PROPOSAL_NOT_FOUND",
   "PROPOSAL_INVALID_STATE",
+  // --- v2.0 M18 新增（ADR-093 / AC-R18-02：Wiki 起草遇模型输出截断，诚实拒绝不静默采纳半截稿） ---
+  "AI_OUTPUT_TRUNCATED",
 ]);
 
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>;

@@ -1,4 +1,3 @@
-import fs from "node:fs";
 import { MCP_TOOL_NOT_FOUND_MESSAGE } from "@cheeses/shared";
 import type { McpConceptSummary } from "@cheeses/shared";
 import type { ReadModelStore, RuntimeConcept, RuntimeRelation } from "../../core/read-model.js";
@@ -6,6 +5,7 @@ import type { ReadModelStore, RuntimeConcept, RuntimeRelation } from "../../core
 /**
  * MCP 读侧门禁共享件（拆分自 read-gate.ts，保持单文件 ≤400 行红线）：
  * 统一未找到形态、审计身份/写入器、门禁谓词、规范化与分词纯函数、摘要投影映射。
+ * （M18 / ADR-094：摘录改读确认时落盘的 evidence.excerpt 快照，本域零文件读取。）
  */
 
 /** 统一「未找到」响应体（shared 唯一真身，越权与不存在逐字节同形）。 */
@@ -111,16 +111,4 @@ export function toConceptSummary(record: RuntimeConcept): McpConceptSummary {
     properties: { ...concept.properties },
     evidence_count: concept.evidence.length,
   };
-}
-
-/** 读取文件指定行（1-based；越界或不可读返回 null，绝不抛出）。 */
-export function readLineAt(absolutePath: string, line: number): string | null {
-  let raw: string;
-  try {
-    raw = fs.readFileSync(absolutePath, "utf8");
-  } catch {
-    return null;
-  }
-  const target = raw.split(/\r?\n/)[line - 1];
-  return target === undefined ? null : target;
 }

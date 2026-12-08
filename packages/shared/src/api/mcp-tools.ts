@@ -54,9 +54,28 @@ export type McpCheckAnswerableOutput = z.infer<typeof McpCheckAnswerableOutputSc
 // --- L0：search_concepts（先过滤再计数分页，AC-R10-03） ---
 
 export const McpSearchConceptsInputSchema = z.strictObject({
-  query: z.string().trim().min(1, "搜索词不能为空"),
-  limit: z.number().int().min(1).max(50).optional().default(20),
-  offset: z.number().int().min(0).optional().default(0),
+  query: z
+    .string()
+    .trim()
+    .min(1, "搜索词不能为空")
+    .describe(
+      "概念名或别名的纯子串（多一字即 0 条）。不要输入整句问话；整句问话请先调 check_answerable。",
+    ),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(50)
+    .optional()
+    .default(20)
+    .describe("单页条数（1-50，缺省 20）。"),
+  offset: z
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .default(0)
+    .describe("分页偏移（缺省 0）；total 为授权过滤后的命中总数。"),
 });
 export type McpSearchConceptsInput = z.infer<typeof McpSearchConceptsInputSchema>;
 
@@ -86,7 +105,7 @@ export type McpSearchConceptsOutput = z.infer<typeof McpSearchConceptsOutputSche
 // --- L1：get_concept ---
 
 export const McpGetConceptInputSchema = z.strictObject({
-  concept_id: z.string().min(1),
+  concept_id: z.string().min(1).describe("search_concepts 返回的概念 id。"),
 });
 export type McpGetConceptInput = z.infer<typeof McpGetConceptInputSchema>;
 
@@ -102,7 +121,10 @@ export type McpGetConceptOutput = z.infer<typeof McpGetConceptOutputSchema>;
 // --- L1：get_concept_relations ---
 
 export const McpGetConceptRelationsInputSchema = z.strictObject({
-  concept_id: z.string().min(1),
+  concept_id: z
+    .string()
+    .min(1)
+    .describe("search_concepts 返回的概念 id；对端概念不可访问时该条关系整体隐藏。"),
 });
 export type McpGetConceptRelationsInput = z.infer<typeof McpGetConceptRelationsInputSchema>;
 
@@ -133,7 +155,7 @@ export type McpGetConceptRelationsOutput = z.infer<typeof McpGetConceptRelations
 // --- L1：get_concept_evidence（输出逐条对齐 entities.ts EvidenceSchema 真身） ---
 
 export const McpGetConceptEvidenceInputSchema = z.strictObject({
-  concept_id: z.string().min(1),
+  concept_id: z.string().min(1).describe("search_concepts 返回的概念 id。"),
 });
 export type McpGetConceptEvidenceInput = z.infer<typeof McpGetConceptEvidenceInputSchema>;
 
@@ -151,10 +173,13 @@ export type McpGetConceptEvidenceOutput = z.infer<typeof McpGetConceptEvidenceOu
 // --- L2：get_source_excerpt（经 realpath 沙箱仅按真实 evidence[] 返回片段） ---
 
 export const McpGetSourceExcerptInputSchema = z.strictObject({
-  concept_id: z.string().min(1),
-  document_id: z.string().min(1),
+  concept_id: z.string().min(1).describe("search_concepts 返回的概念 id。"),
+  document_id: z.string().min(1).describe("get_concept_evidence 返回的证据条目 document_id。"),
   /** 证据行号定位（`EvidenceSchema.locator` 同格式，如 "L5"）。 */
-  locator: z.string().regex(/^L\d+$/, "行号定位格式应为 L<数字>（如 L5）"),
+  locator: z
+    .string()
+    .regex(/^L\d+$/, "行号定位格式应为 L<数字>（如 L5）")
+    .describe("get_concept_evidence 返回的证据定位行号（形如 L12）。"),
 });
 export type McpGetSourceExcerptInput = z.infer<typeof McpGetSourceExcerptInputSchema>;
 

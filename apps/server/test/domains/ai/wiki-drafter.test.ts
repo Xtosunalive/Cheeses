@@ -522,4 +522,60 @@ describe("WikiDrafter + applyWikiDraft（双指纹 CAS）", () => {
     const draft = await drafter.draftWiki({ conceptId: created.concept.id });
     expect(draft.draft_markdown).toContain("单篇白名单直通");
   });
+
+  it("M18 四分类：综述输出截断 → 502 AI_OUTPUT_TRUNCATED（不回喂残文，审计可见）；正常未闭合补齐后重过硬门", async () => {
+    const { services, conceptId } = await seedAuthorizedConcept();
+    setEnv("CHEESES_AI_WIKI_BASE_URL", "https://api.example.com/v1");
+    setEnv("CHEESES_AI_WIKI_MODEL", "mock-wiki");
+    setEnv("CHEESES_AI_WIKI_API_KEY_VAR", "CHEESES_TEST_FAKE_KEY");
+    setEnv("CHEESES_TEST_FAKE_KEY", "k");
+
+    // 截断：finish_reason=length → 整单作废，专属错误码 AI_OUTPUT_TRUNCATED
+    const truncatedStats = { calls: 0 };
+    const truncatedCaller: WikiLlmCaller = async () => {
+      truncatedStats.calls += 1;
+      return {
+        content: '{"draft_markdown":"被截断的综述正文，没有闭合',
+        provider: "api.example.com",
+        request_model: "mock-wiki",
+        response_model: "mock-wiki",
+        input_tokens: 5,
+        output_tokens: 5,
+        finish_reason: "length",
+        latency_ms: 1,
+      };
+    };
+    const truncatedDrafter = buildDrafter(services, truncatedCaller);
+    await expect(
+      truncatedDrafter.draftWiki({ conceptId, oneTimeConsent: true }),
+    ).rejects.toMatchObject({
+      status: 502,
+      code: "AI_OUTPUT_TRUNCATED",
+    });
+    expect(truncatedStats.calls).toBe(1); // 截断即终止：零回喂重试
+    const truncatedAudit = JSON.stringify(services.store.listRecentAuditLogs(50));
+    expect(truncatedAudit).toContain("截断");
+    // 残文绝不入库成为草稿
+    expect(services.store.getWikiDraftByConcept(conceptId)).toBeNull();
+
+    // 正常未闭合（finish_reason=stop 但 JSON 缺收尾）→ 确定性补齐后重过全量硬门
+    const unclosedStats = { calls: 0 };
+    const unclosedCaller: WikiLlmCaller = async () => {
+      unclosedStats.calls += 1;
+      return {
+        content: `${JSON.stringify({ draft_markdown: DRAFT_BODY }).slice(0, -1)}`,
+        provider: "api.example.com",
+        request_model: "mock-wiki",
+        response_model: "mock-wiki",
+        input_tokens: 5,
+        output_tokens: 5,
+        finish_reason: "stop",
+        latency_ms: 1,
+      };
+    };
+    const unclosedDrafter = buildDrafter(services, unclosedCaller);
+    const draft = await unclosedDrafter.draftWiki({ conceptId, oneTimeConsent: true });
+    expect(draft.draft_markdown).toBe(DRAFT_BODY);
+    expect(unclosedStats.calls).toBe(1); // 补齐零额外出网
+  });
 });

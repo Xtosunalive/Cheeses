@@ -1,6 +1,7 @@
 import { type AiModelSlot, CheesesError } from "@cheeses/shared";
 import type { ReadModelStore } from "../../core/read-model.js";
 import type { DiscoveryLlmCaller } from "./discovery-llm-call.js";
+import { classifyLlmJsonOutput } from "./llm-output-classify.js";
 import { resolveAiTimeoutMs } from "./model-config.js";
 import {
   type FencedDocumentChunk,
@@ -15,7 +16,9 @@ import {
  * LLM Wiki 起草支撑件（从 wiki-drafter.ts 拆出保持宿主 ≤400 行，AGENTS §3）：
  * - `WikiDraftAuditWriter`：llm_call / pii_event / 单次确认摘要落 ai_audit_logs
  *   （契约 06 §5.2，0 正文 0 密钥，写入后按保留天数触发过期清理）；
- * - `callWikiChunk`：单块综述调用 + 坏输出回喂重试 1 次（连续 2 次非法整单作废 502）。
+ * - `callWikiChunk`：单块综述调用 + ADR-093 四分类——截断（finish_reason=length）
+ *   不回喂残文直接 502 `AI_OUTPUT_TRUNCATED`；正常未闭合确定性补齐后重过全量
+ *   Schema 硬门；畸形/结构非法回喂重试 1 次（连续 2 次非法整单作废 502）。
  */
 
 export type WikiLlmCaller = DiscoveryLlmCaller;
@@ -158,6 +161,24 @@ export async function callWikiChunk(
     responseFormat: { type: "json_object" as const },
   };
 
+  /** ADR-093 四分类判定（截断一票否决，绝不采纳残文）。 */
+  const throwIfTruncated = (verdict: { classification: string; detail: string }): void => {
+    if (verdict.classification === "truncated") {
+      audit.appendLlm(
+        input.conceptId,
+        input.slot,
+        "error",
+        `综述输出被端点截断（${verdict.detail}），整单作废`,
+        0,
+      );
+      throw new CheesesError(
+        502,
+        "AI_OUTPUT_TRUNCATED",
+        "模型综述输出被截断，本次起草已取消；可缩小概念要点/出处范围后重试。",
+      );
+    }
+  };
+
   const attempt = async (
     messages: ReadonlyArray<{ role: "system" | "user" | "assistant"; content: string }>,
     canRetry: boolean,
@@ -181,25 +202,36 @@ export async function callWikiChunk(
       outputTokens: result.output_tokens,
       finishReason: result.finish_reason,
     });
-    let value: unknown;
-    try {
-      value = JSON.parse(result.content);
-    } catch {
+    const verdict = classifyLlmJsonOutput(result.content, result.finish_reason);
+    throwIfTruncated(verdict);
+    // unclosed：确定性补齐后重过全量 Schema 硬门
+    if (verdict.classification === "unclosed" && verdict.repairedJson !== null) {
+      const repairedParse = safeParseWiki(verdict.repairedJson);
+      if (repairedParse.ok) {
+        audit.appendLlm(input.conceptId, input.slot, "ok", `${verdict.detail}，重过全量硬门`, 0);
+        return { ok: true, value: repairedParse.value };
+      }
       return canRetry
-        ? { ok: false, canRetry: true, rawContent: result.content, zodMessage: "输出不是合法 JSON" }
+        ? {
+            ok: false,
+            canRetry: true,
+            rawContent: verdict.repairedJson,
+            zodMessage: repairedParse.issue,
+          }
         : { ok: false, canRetry: false };
     }
-    const parsed = LlmWikiDraftOutputSchema.safeParse(value);
-    if (parsed.success) {
-      return { ok: true, value: parsed.data };
+    if (verdict.classification === "malformed") {
+      // 畸形（非截断且无法补齐）：按既有语义回喂重试 1 次给端点自纠机会，残文不作采纳依据
+      return canRetry
+        ? { ok: false, canRetry: true, rawContent: result.content, zodMessage: verdict.detail }
+        : { ok: false, canRetry: false };
+    }
+    const parsed = safeParseWiki(result.content);
+    if (parsed.ok) {
+      return { ok: true, value: parsed.value };
     }
     return canRetry
-      ? {
-          ok: false,
-          canRetry: true,
-          rawContent: result.content,
-          zodMessage: parsed.error.issues[0]?.message ?? "输出不符合 Schema",
-        }
+      ? { ok: false, canRetry: true, rawContent: result.content, zodMessage: parsed.issue }
       : { ok: false, canRetry: false };
   };
 
@@ -217,8 +249,8 @@ export async function callWikiChunk(
   const second = await attempt(
     [
       ...baseMessages,
-      { role: "assistant" as const, content: first.rawContent },
-      { role: "user" as const, content: buildValidationRetryMessage(first.zodMessage, "wiki") },
+      { role: "assistant", content: first.rawContent },
+      { role: "user", content: buildValidationRetryMessage(first.zodMessage, "wiki") },
     ],
     false,
   );
@@ -230,6 +262,22 @@ export async function callWikiChunk(
     "AI_ENDPOINT_ERROR",
     "模型综述输出连续 2 次非法，本次起草已取消，请重试。",
   );
+}
+
+function safeParseWiki(
+  content: string,
+): { ok: true; value: LlmWikiDraftOutput } | { ok: false; issue: string } {
+  let value: unknown;
+  try {
+    value = JSON.parse(content);
+  } catch {
+    return { ok: false, issue: "输出不是合法 JSON" };
+  }
+  const parsed = LlmWikiDraftOutputSchema.safeParse(value);
+  if (parsed.success) {
+    return { ok: true, value: parsed.data };
+  }
+  return { ok: false, issue: parsed.error.issues[0]?.message ?? "输出不符合 Schema" };
 }
 
 type AwaitedReturnType = Awaited<ReturnType<WikiLlmCaller>>;

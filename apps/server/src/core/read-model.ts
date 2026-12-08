@@ -28,7 +28,7 @@ import type {
 } from "@cheeses/shared";
 import type { ActorFilter } from "./member-source-dirs.js";
 import type { NewAiRunRow } from "./sqlite-ai-runs-ops.js";
-import type { PendingRelationUpsert } from "./sqlite-proposal-ops.js";
+import type { PendingRelationUpsert } from "./sqlite-pending-relation-ops.js";
 
 export interface RuntimeDocument {
   readonly document: SourceDocument;

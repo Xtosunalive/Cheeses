@@ -4,7 +4,11 @@ import path from "node:path";
 import type { ActivityEvent } from "@cheeses/shared";
 import Database from "better-sqlite3";
 import { getVaultRuntimePaths } from "../boot/sandbox.js";
-import { COLLAB_DDL_STATEMENTS, COLLAB_SCHEMA_VERSION } from "./collab-sqlite-schema.js";
+import {
+  COLLAB_DDL_STATEMENTS,
+  COLLAB_MIGRATIONS,
+  COLLAB_SCHEMA_VERSION,
+} from "./collab-sqlite-schema.js";
 
 export interface CollabRevisionInput {
   readonly conceptId: string;
@@ -58,6 +62,17 @@ export class CollabSqliteEngine {
     db.pragma("foreign_keys = ON");
     for (const ddl of COLLAB_DDL_STATEMENTS) {
       db.exec(ddl);
+    }
+    // 前向迁移（collab.sqlite 永不自动删除，旧库原地无损升版）：pragma 守卫幂等补列。
+    for (const migration of COLLAB_MIGRATIONS) {
+      for (const guard of migration.columnPresentGuards) {
+        const columns = (db.pragma(`table_info("${guard.table}")`) as Array<{ name: string }>).map(
+          (column) => column.name,
+        );
+        if (!columns.includes(guard.column)) {
+          db.exec(guard.statement);
+        }
+      }
     }
     db.prepare(
       "INSERT OR IGNORE INTO collab_schema_migrations (version, applied_at) VALUES (?, ?)",
@@ -265,3 +280,15 @@ export {
   releaseClaimedProposal,
   updateChangeProposalStatus,
 } from "./collab-proposal-ops.js";
+
+export {
+  createMcpToken,
+  findActiveMcpTokenByHash,
+  generateMcpTokenPlaintext,
+  getMcpTokenById,
+  hashMcpTokenPlaintext,
+  listMcpTokens,
+  mcpTokenRecordToInfo,
+  revokeMcpToken,
+  touchMcpTokenLastUsed,
+} from "./collab-token-ops.js";

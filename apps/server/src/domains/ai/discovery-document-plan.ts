@@ -44,6 +44,10 @@ export async function executeDocumentPlan(
   pendingRelationsAdded: number;
   filtered: number;
   failedBatches: number;
+  /** M18 / ADR-093：本篇中正常未闭合经补齐后重过硬门的批次数。 */
+  repairedBatches: number;
+  /** M18 / ADR-093：本篇中缩量重试仍截断被诚实作废的批次数（>0 即不推进完成水位）。 */
+  truncatedBatches: number;
 }> {
   const docRuntime = ctx.store.getDocumentById(plan.documentId);
   const result = {
@@ -52,6 +56,8 @@ export async function executeDocumentPlan(
     pendingRelationsAdded: 0,
     filtered: 0,
     failedBatches: 0,
+    repairedBatches: 0,
+    truncatedBatches: 0,
   };
   if (!docRuntime?.content_markdown) {
     return result;
@@ -60,7 +66,7 @@ export async function executeDocumentPlan(
   const runPendingKeyByName = new Map<string, string>();
 
   for (const unit of plan.units) {
-    const parsed = await callDiscoveryChunk(
+    const outcome = await callDiscoveryChunk(
       unit,
       {
         slot: ctx.slot,
@@ -70,10 +76,17 @@ export async function executeDocumentPlan(
       },
       ctx.llm,
     );
-    if (!parsed) {
+    if (!outcome.output) {
       result.failedBatches += 1;
+      if (outcome.status === "truncated") {
+        result.truncatedBatches += 1;
+      }
       continue;
     }
+    if (outcome.status === "repaired") {
+      result.repairedBatches += 1;
+    }
+    const parsed = outcome.output;
     const runNames: string[] = [];
     for (const concept of parsed.concepts) {
       const gate = gateAndStoreConcept(

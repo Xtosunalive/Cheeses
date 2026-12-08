@@ -23,9 +23,20 @@ export interface ServerConfig {
   readonly oidc: OidcConfig | null;
   readonly trustedHosts: readonly string[];
   readonly trustedOrigins: readonly string[];
+  /**
+   * v2.0 M18（ADR-094 / R19）：`/mcp` 网关受信集合的**最终生效形态** =
+   * 回环默认集 ∪ `CHEESES_TRUSTED_HOSTS / CHEESES_TRUSTED_ORIGINS` 显式配置。
+   * fail-closed：未配置任何显式项时仅含回环（绝不变相全开）；Wave 2 `routes/mcp.ts`
+   * 经 `isTrustedMcpHost / isTrustedMcpOrigin` 消费，禁止自行重造白名单。
+   */
+  readonly mcpTrustedHosts: readonly string[];
+  readonly mcpTrustedOrigins: readonly string[];
 }
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
+
+/** 回环 Origin 默认形态（未配置 `CHEESES_TRUSTED_ORIGINS` 时 `/mcp` 仅放行这些）。 */
+const LOOPBACK_ORIGIN_ENTRIES = ["http://127.0.0.1", "http://localhost", "http://[::1]"] as const;
 
 export function isLoopbackHost(rawHost: string): boolean {
   const normalized = rawHost
@@ -33,6 +44,140 @@ export function isLoopbackHost(rawHost: string): boolean {
     .toLowerCase()
     .replace(/^\[|\]$/g, "");
   return LOOPBACK_HOSTS.has(normalized);
+}
+
+/**
+ * 解析 Host 头形态（裸主机名 / `host:port` / `[ipv6]:port`）为主机名 + 端口：
+ * 端口缺省返回 null（语义 = 任意端口）。IPv6 去除方括号后统一比较。
+ */
+function splitTrustedHostEntry(entry: string): { host: string; port: string | null } {
+  const trimmed = entry.trim().toLowerCase();
+  if (trimmed.length === 0 || /\s/.test(trimmed)) {
+    return { host: "", port: null };
+  }
+  if (trimmed.startsWith("[")) {
+    const end = trimmed.indexOf("]");
+    if (end <= 1) {
+      return { host: "", port: null };
+    }
+    const host = trimmed.slice(1, end);
+    const rest = trimmed.slice(end + 1);
+    if (rest === "") {
+      return { host, port: null };
+    }
+    if (rest.startsWith(":") && /^\d+$/.test(rest.slice(1))) {
+      return { host, port: rest.slice(1) };
+    }
+    // 拒绝非法尾缀（如 [::1]:evil 或 [::1]attacker.com）
+    return { host: "", port: null };
+  }
+  if (trimmed.includes("[") || trimmed.includes("]")) {
+    return { host: "", port: null };
+  }
+  const colon = trimmed.lastIndexOf(":");
+  if (
+    colon > 0 &&
+    /^\d+$/.test(trimmed.slice(colon + 1)) &&
+    !trimmed.slice(0, colon).includes(":")
+  ) {
+    // 尾随纯数字端口段且主机部分无多冒号（排除裸 IPv6 形态被误拆）
+    return { host: trimmed.slice(0, colon), port: trimmed.slice(colon + 1) };
+  }
+  return { host: trimmed, port: null };
+}
+
+/**
+ * `/mcp` 网关 Host 受信判定（M18 / ADR-094，替代 routes 内回环硬锁）：
+ * Host 头允许携带任意合法端口；受信条目未写端口 = 任意端口皆可，写了端口须精确一致。
+ * 判定纯函数、无环境副作用，供 `routes/mcp.ts` 与测试共用。
+ */
+export function isTrustedMcpHost(rawHost: string, trustedHosts: readonly string[]): boolean {
+  const candidate = splitTrustedHostEntry(rawHost);
+  if (candidate.host === "") return false;
+  for (const entry of trustedHosts) {
+    const trusted = splitTrustedHostEntry(entry);
+    if (
+      trusted.host === candidate.host &&
+      (trusted.port === null || trusted.port === candidate.port)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * `/mcp` 网关 Origin 受信判定：协议与主机名须一致。端口语义分两档——回环条目任意端口
+ * 皆可（保持既有回环语义）；显式配置条目端口严格（未写端口 = 仅默认端口省略形态，
+ * 不得隐式放大到任意端口）。非法 URL 一律不受信（fail-closed）。
+ */
+export function isTrustedMcpOrigin(rawOrigin: string, trustedOrigins: readonly string[]): boolean {
+  const trimmed = rawOrigin.trim();
+  if (trimmed.length === 0 || trimmed.endsWith("/")) {
+    return false;
+  }
+  let candidate: URL;
+  try {
+    candidate = new URL(trimmed);
+  } catch {
+    return false;
+  }
+  // 标准 HTTP Origin 不允许携带路径、查询串、片段或 userinfo
+  if (
+    candidate.pathname !== "/" ||
+    candidate.search !== "" ||
+    candidate.hash !== "" ||
+    candidate.username !== "" ||
+    candidate.password !== ""
+  ) {
+    return false;
+  }
+  for (const entry of trustedOrigins) {
+    let trusted: URL;
+    try {
+      trusted = new URL(entry.trim());
+    } catch {
+      continue;
+    }
+    if (trusted.protocol !== candidate.protocol) continue;
+    if (trusted.hostname !== candidate.hostname) continue;
+    if (trusted.port !== "") {
+      if (trusted.port !== candidate.port) continue;
+    } else if (!isLoopbackHost(trusted.hostname) && candidate.port !== "") {
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+
+/** 最终生效受信 Host 集 = 回环默认集 ∪ 显式配置（fail-closed：零配置即仅回环）。 */
+export function deriveMcpTrustedHosts(configured: readonly string[]): string[] {
+  const hosts = new Set<string>(LOOPBACK_HOSTS);
+  for (const entry of configured) {
+    if (entry.trim().length === 0) continue;
+    const canonical = splitTrustedHostEntry(entry);
+    if (canonical.host === "") continue;
+    if (canonical.port === null) {
+      hosts.add(canonical.host);
+    } else {
+      const formattedHost = canonical.host.includes(":") ? `[${canonical.host}]` : canonical.host;
+      hosts.add(`${formattedHost}:${canonical.port}`);
+    }
+  }
+  return [...hosts];
+}
+
+/** 最终生效受信 Origin 集 = 回环默认形态 ∪ 显式配置（原样保留条目，判定时解析）。 */
+export function deriveMcpTrustedOrigins(configured: readonly string[]): string[] {
+  const origins = new Set<string>(LOOPBACK_ORIGIN_ENTRIES);
+  for (const entry of configured) {
+    const trimmed = entry.trim();
+    if (trimmed.length > 0) {
+      origins.add(trimmed);
+    }
+  }
+  return [...origins];
 }
 
 const loadedEnvPaths = new Set<string>();
@@ -198,5 +343,7 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     oidc: parseOidcConfig(env),
     trustedHosts: parseCsvEnv(env.CHEESES_TRUSTED_HOSTS),
     trustedOrigins: parseCsvEnv(env.CHEESES_TRUSTED_ORIGINS),
+    mcpTrustedHosts: deriveMcpTrustedHosts(parseCsvEnv(env.CHEESES_TRUSTED_HOSTS)),
+    mcpTrustedOrigins: deriveMcpTrustedOrigins(parseCsvEnv(env.CHEESES_TRUSTED_ORIGINS)),
   };
 }

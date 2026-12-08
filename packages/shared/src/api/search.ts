@@ -42,7 +42,14 @@ export const SearchConceptHitSchema = z.strictObject({
   snippet: z.string(),
   match_field: SearchMatchFieldSchema,
   note_path: z.string(),
+  /**
+   * v2.0 M18（R18 / 剧本 21 ②）：消歧锚点用户 ID——certified 概念命中取
+   * `created_by_user_id`（确认人，无归属为 null），待确认候选命中取归属作者
+   * `owner_user_id`。供前端按 `姓名（部门 · 角色）` 客户端联表 `GET /api/org/users` 消歧。
+   */
+  owner_user_id: z.string().min(1).nullable().optional(),
 });
+
 export type SearchConceptHit = z.infer<typeof SearchConceptHitSchema>;
 
 export const SearchDocumentHitSchema = z.strictObject({
@@ -52,6 +59,8 @@ export const SearchDocumentHitSchema = z.strictObject({
   title: z.string(),
   snippet: z.string(),
   locator: LocatorSchema.optional(),
+  /** v2.0 M18（R18 / 剧本 21 ②）：文档归属作者用户 ID（无主为 null），仅供消歧联表。 */
+  author_user_id: z.string().min(1).nullable().optional(),
 });
 export type SearchDocumentHit = z.infer<typeof SearchDocumentHitSchema>;
 

@@ -22,7 +22,18 @@ import {
   validateConceptCreateInput,
   validateConceptUpdateInput,
 } from "../../core/validator-concept-inputs.js";
+import {
+  buildRelationProvenanceBaseSnapshot,
+  resolvePendingRelationCrossUserProvenance,
+} from "../ai/index.js";
 import type { ChangeProposalService } from "./change-proposal-service.js";
+import {
+  assertIncrementalDiscoveryAccess,
+  assertPendingEndpointAccessible,
+  assertSingleDocDiscoveryAccess,
+  assertWikiDraftConsentAccess,
+  resolveConceptPairDomains,
+} from "./talos-helpers.js";
 
 export type GateResult = { readonly queued: false } | ProposalQueuedResponse;
 
@@ -209,10 +220,16 @@ export class TalosGovernanceGate {
     );
   }
 
+  /**
+   * M18（R18 / AC-R18-01）：Stage 2 跨作者同义归并 → 路由 Steward 提案，复用治理
+   * 服务同一提案机制（幂等，同组已有 pending 提案不重建）；返回新建提案数。
+   */
+  routeCrossAuthorSynonymClusters(auth: AuthContext): number {
+    return this.proposals.routeCrossAuthorSynonymClusters(auth);
+  }
+
   private resolveConceptPairDomains(srcId?: string, tgtId?: string): string[] {
-    const srcDomains = srcId ? (this.store.getConceptById(srcId)?.concept.domain_ids ?? []) : [];
-    const tgtDomains = tgtId ? (this.store.getConceptById(tgtId)?.concept.domain_ids ?? []) : [];
-    return [...new Set([...srcDomains, ...tgtDomains])];
+    return resolveConceptPairDomains(this.store, srcId, tgtId);
   }
 
   gateRelationCreate(input: CreateRelationRequest, auth: AuthContext): GateResult {
@@ -270,22 +287,6 @@ export class TalosGovernanceGate {
     );
   }
 
-  private assertPendingEndpointAccessible(
-    user: ReturnType<TalosGovernanceGate["assertUser"]>,
-    refKind: "concept" | "pending",
-    refId: string,
-  ): void {
-    if (refKind !== "pending") return;
-    const pendingConcept = this.store.getPendingConcept(refId);
-    if (pendingConcept && !canAccessPendingCandidate(user, pendingConcept.owner_user_id)) {
-      throw new CheesesError(
-        403,
-        "ROLE_FORBIDDEN",
-        "仅文档归属作者或系统所有者可处理该待确认候选关系。",
-      );
-    }
-  }
-
   gatePendingRelationAction(
     pendingRelId: string,
     actionId: "relation.confirm_pending" | "relation.reject_pending",
@@ -297,8 +298,8 @@ export class TalosGovernanceGate {
     if (!pending) {
       return { queued: false };
     }
-    this.assertPendingEndpointAccessible(user, pending.source_ref_kind, pending.source_ref);
-    this.assertPendingEndpointAccessible(user, pending.target_ref_kind, pending.target_ref);
+    assertPendingEndpointAccessible(user, this.store, pending.source_ref_kind, pending.source_ref);
+    assertPendingEndpointAccessible(user, this.store, pending.target_ref_kind, pending.target_ref);
     const hasMyPendingEndpoint =
       pending.source_ref_kind === "pending" || pending.target_ref_kind === "pending";
     const allEvidenceOwnedByMe =
@@ -321,6 +322,11 @@ export class TalosGovernanceGate {
       domains: this.store.getOntology().domains,
       isSelfOwned,
     });
+    // M18（R18 / AC-R18-01）：跨作者候选关系转 Steward 申请（202 推审）时叠加双端
+    // 作者出处标注（base_snapshot.cross_user_provenance；非跨作者保持空快照不变）
+    const provenanceSnapshot = buildRelationProvenanceBaseSnapshot(
+      resolvePendingRelationCrossUserProvenance(this.store, pending),
+    );
     return this.handleDecision(
       decision,
       () => ({
@@ -328,7 +334,7 @@ export class TalosGovernanceGate {
         target_id: pendingRelId,
         action_id: actionId,
         base_file_sha256: "",
-        base_snapshot: {},
+        base_snapshot: provenanceSnapshot,
         patch_payload: payload,
         conflict_fields: [],
       }),
@@ -338,40 +344,11 @@ export class TalosGovernanceGate {
 
   assertAiDiscoveryAccess(input: DiscoveryRunRequest, auth: AuthContext): void {
     const user = this.assertUser(auth);
-    const domains = this.store.getOntology().domains;
-
     if (input.scope === "incremental_authorized") {
-      const isStewardAnywhere =
-        user.steward_domain_ids.length > 0 ||
-        domains.some((d) => (d.steward_user_ids ?? []).includes(user.user_id));
-      if (user.system_role !== "owner" && !isStewardAnywhere) {
-        throw new CheesesError(
-          403,
-          "ROLE_FORBIDDEN",
-          "全库增量 AI 发现仅限系统所有者或知识域维护者执行。",
-        );
-      }
+      assertIncrementalDiscoveryAccess(user, this.store.getOntology().domains);
       return;
     }
-
-    if (input.scope === "document" && input.document_id) {
-      const doc = this.store.getDocumentById(input.document_id);
-      if (!doc) return;
-      if (!canAccessPendingCandidate(user, doc.document.author_user_id)) {
-        throw new CheesesError(403, "ROLE_FORBIDDEN", "无权对他人私有文档触发 AI 发现。");
-      }
-      if (input.one_time_consent === true) {
-        const isDocAuthor = doc.document.author_user_id === user.user_id;
-        const isDomainSteward = isStewardForDomains(user, doc.resolved_domain_ids ?? [], domains);
-        if (user.system_role !== "owner" && !isDocAuthor && !isDomainSteward) {
-          throw new CheesesError(
-            403,
-            "ROLE_FORBIDDEN",
-            "范围外单次确认仅限系统所有者、所属域维护者或文档作者本人执行。",
-          );
-        }
-      }
-    }
+    assertSingleDocDiscoveryAccess(this.store, input, auth);
   }
 
   assertAiWikiDraftAccess(
@@ -379,22 +356,7 @@ export class TalosGovernanceGate {
     oneTimeConsent: boolean | undefined,
     auth: AuthContext,
   ): void {
-    const user = this.assertUser(auth);
-    if (oneTimeConsent !== true) return;
-    const concept = this.store.getConceptById(conceptId)?.concept;
-    if (!concept) return;
-    const domains = this.store.getOntology().domains;
-    const isSteward = isStewardForDomains(user, concept.domain_ids, domains);
-    const isCreator = concept.created_by_user_id === user.user_id;
-    const isEvidenceAuthor = concept.evidence.some(
-      (ev) => this.store.getDocumentById(ev.document_id)?.document.author_user_id === user.user_id,
-    );
-    if (user.system_role !== "owner" && !isSteward && !isCreator && !isEvidenceAuthor) {
-      throw new CheesesError(
-        403,
-        "ROLE_FORBIDDEN",
-        "范围外单次确认仅限系统所有者、所属域维护者或相关文档作者执行。",
-      );
-    }
+    this.assertUser(auth);
+    assertWikiDraftConsentAccess(this.store, conceptId, oneTimeConsent === true, auth);
   }
 }

@@ -6,6 +6,7 @@ import {
   WikiDraftRequestSchema,
 } from "@cheeses/shared";
 import { Hono } from "hono";
+import { logger } from "../core/logger.js";
 import type { DiscoveryPipeline } from "../domains/ai/discovery-pipeline.js";
 import type { AiService } from "../domains/ai/index.js";
 import type { WikiDrafter } from "../domains/ai/wiki-drafter.js";
@@ -47,6 +48,18 @@ export function createAiRoutes(
       const body = await parseJsonBody(c, DiscoveryRunRequestSchema);
       talos?.assertAiDiscoveryAccess(body, auth);
       const result = await discovery.runDiscovery(body);
+      // M18（R18 / AC-R18-01）：Stage 2 跨作者同义归并 → 路由 Steward 提案（幂等）；
+      // 提案路由失败不阻断发现响应（发现产物已落库，仅记日志不静默）。
+      if (talos) {
+        try {
+          talos.routeCrossAuthorSynonymClusters(auth);
+        } catch (err) {
+          logger.warn(
+            { err, run_id: result.run_id },
+            "跨作者同义归并提案路由失败（发现结果不受影响）",
+          );
+        }
+      }
       return c.json(result, 200);
     })
     .post(API_PATHS.AI_WIKI_DRAFT, async (c) => {

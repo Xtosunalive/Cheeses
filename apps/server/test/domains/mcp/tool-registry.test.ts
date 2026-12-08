@@ -6,12 +6,19 @@ import {
   MCP_TOOL_NAMES,
   MCP_TOOL_NAME_SET,
 } from "@cheeses/shared";
+import { MCP_TOOL_IO_SCHEMAS } from "@cheeses/shared";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 import { createTempVault } from "../../../../../vitest.setup.js";
 import { createApp } from "../../../src/app.js";
 import { SqliteFtsReadModelStore } from "../../../src/core/sqlite-store.js";
+import {
+  MCP_SERVICE_INSTRUCTIONS,
+  MCP_TOOL_PARAM_DESCRIPTIONS,
+  withParamDescriptions,
+} from "../../../src/domains/mcp/tool-registry.js";
 
 /**
  * MCP 工具层 SDK 对拍单测（契约 07 §2.3 / Rule 8 / AC-R10-01~04）：
@@ -281,5 +288,41 @@ describe("MCP 工具层 SDK 对拍（InMemoryTransport 全链路，AC-R10-01）"
     expect(unknownTool.isError).toBe(true);
     expect(JSON.stringify(unknownTool.content)).toContain("not found");
     await harness.close();
+  });
+});
+
+describe("M18 服务级 instructions 与入参字段说明（R19 / AC-R19-01）", () => {
+  it("instructions 明确写出：search_concepts 纯子串、整句问话先 check_answerable、covered 不代表库中有答案", () => {
+    expect(MCP_SERVICE_INSTRUCTIONS).toContain(
+      "search_concepts 的 query 必须是概念名或别名的『纯子串』",
+    );
+    expect(MCP_SERVICE_INSTRUCTIONS).toContain("多加一个字即返回 0 条");
+    expect(MCP_SERVICE_INSTRUCTIONS).toContain("整句自然语言问话应先调用 check_answerable");
+    expect(MCP_SERVICE_INSTRUCTIONS).toContain("covered 仅表示问句命中了概念名");
+    expect(MCP_SERVICE_INSTRUCTIONS).toContain("不代表库中存在该问题的答案内容");
+  });
+
+  it("入参字段说明单源覆盖全部工具入参（程序化 describe 附加，不改校验语义）", () => {
+    expect(MCP_TOOL_PARAM_DESCRIPTIONS.search_concepts?.query).toContain("纯子串");
+    expect(MCP_TOOL_PARAM_DESCRIPTIONS.check_answerable?.question).toContain("covered 仅表示");
+    expect(MCP_TOOL_PARAM_DESCRIPTIONS.get_source_excerpt?.locator).toContain(
+      "get_concept_evidence",
+    );
+    // 注册视图与 shared Schema 同构（重建仅叠加 describe meta，字段集合一致）
+    for (const tool of MCP_TOOL_NAMES) {
+      const schema = MCP_TOOL_IO_SCHEMAS[tool]!.input;
+      const described = withParamDescriptions(tool, schema);
+      const describedShape =
+        (described as unknown as { shape: Record<string, unknown> }).shape ?? {};
+      const originalShape = (schema as unknown as { shape: Record<string, unknown> }).shape;
+      expect(Object.keys(describedShape).sort()).toEqual(Object.keys(originalShape).sort());
+    }
+    // shared 源头 Schema 自带 describe，真实 MCP tools/list 返回的 JSON Schema 必须携带字段说明
+    const rendered = z.toJSONSchema(MCP_TOOL_IO_SCHEMAS.search_concepts!.input as z.ZodType);
+    expect(JSON.stringify(rendered)).toContain("纯子串");
+    const renderedAnswerable = z.toJSONSchema(
+      MCP_TOOL_IO_SCHEMAS.check_answerable!.input as z.ZodType,
+    );
+    expect(JSON.stringify(renderedAnswerable)).toContain("covered 仅表示");
   });
 });

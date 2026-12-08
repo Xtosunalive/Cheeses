@@ -88,11 +88,14 @@ export function findDuplicateConceptMatches(input: {
 
     const existingNameNorm = normalizeTerm(existing.name);
     if (existingNameNorm === normalizedName) {
+      // v2.0 M18（R18 / 剧本 21 ②）：certified 撞名消歧锚点（owner 恒 null，created_by 为确认人）
       matches.push({
         id: existing.id,
         name: existing.name,
         summary: existing.summary,
         match_type: "name",
+        owner_user_id: null,
+        created_by_user_id: existing.created_by_user_id ?? null,
       });
       continue;
     }
@@ -111,11 +114,14 @@ export function findDuplicateConceptMatches(input: {
       existingAliasNorms.some((norm) => candidateAliasNorms.has(norm));
 
     if (aliasCollision) {
+      // v2.0 M18（R18 / 剧本 21 ②）：别名撞车同款消歧锚点
       matches.push({
         id: existing.id,
         name: existing.name,
         summary: existing.summary,
         match_type: "alias",
+        owner_user_id: null,
+        created_by_user_id: existing.created_by_user_id ?? null,
       });
     }
   }

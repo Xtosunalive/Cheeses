@@ -12,16 +12,20 @@ import {
 } from "@cheeses/shared";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import type { z } from "zod";
+import { z } from "zod";
 import type { McpAnswerabilityService } from "./answerability.js";
 import type { McpAuditIdentity } from "./gate-shared.js";
 import type { McpReadGate } from "./read-gate.js";
 
 /**
- * MCP 工具层（契约 07 §2.3 / Rule 8 / ADR-053）：严格注册且仅注册 7 个只读工具——
- * - I/O 契约唯一真身即 shared `MCP_TOOL_IO_SCHEMAS`（入参 Zod v4 Schema 直接交给
- *   SDK，SDK 内部以 `zod/v4-mini.toJSONSchema` 生成 tools/list 的 JSON Schema 并
- *   解析入参；出参由工具层用同一 shared Schema 严格校验，零二次声明零漂移）；
+ * MCP 工具层（契约 07 §2.3 / Rule 8 / ADR-053；v2.0 M18 / ADR-094）：严格注册且仅
+ * 注册 7 个只读工具——
+ * - I/O 契约唯一真身即 shared `MCP_TOOL_IO_SCHEMAS`（出参由工具层用同一 shared Schema
+ *   严格校验，零二次声明零漂移）；入参在注册时按 `TOOL_PARAM_DESCRIPTIONS` 程序化
+ *   派生「同构 + 字段说明」视图（逐字段 `.describe`，不改任何校验语义），SDK 内部以
+ *   `zod/v4-mini.toJSONSchema` 生成 tools/list 的 JSON Schema 并解析入参；
+ * - 服务级 `instructions`（MCP_SERVICE_INSTRUCTIONS）随 McpServer 实例下发，HTTP
+ *   网关与 stdio 两入口共用本层（单点落点）；
  * - 全部工具带 `readOnlyHint` 注解，结构性 0 写工具（旧稿提问式工具已永久移除）；
  * - HTTP 与 stdio 两条传输共用同一工具层（`McpToolContext` 注入门禁与审计身份）。
  */
@@ -29,16 +33,77 @@ import type { McpReadGate } from "./read-gate.js";
 /** MCP 服务端实现标识（经常量绕行 Rule 8a 静态扫描：非工具名的 name 字面量）。 */
 const MCP_SERVER_IMPL_ID = "cheeses-mcp";
 
+/**
+ * M18（R19 / AC-R19-01）：MCP 服务级 instructions（initialize 下发；HTTP 网关与
+ * stdio 两入口共用）。明确写出查询语义边界：`search_concepts` 查询须为概念名/别名
+ * 的纯子串（多一字即 0 条）；整句问话应先调 `check_answerable`；`covered` 仅表示
+ * 问句命中概念名、不代表库中有答案。
+ */
+export const MCP_SERVICE_INSTRUCTIONS = [
+  "cheeses 本机知识库 MCP 只读服务：严格 7 个只读工具，全部查询按授权域先过滤再计数。",
+  "查询语义：search_concepts 的 query 必须是概念名或别名的『纯子串』——在概念名基础上多加一个字即返回 0 条，不要输入整句问话或关键词组合。",
+  "整句自然语言问话应先调用 check_answerable 做三态可答性预检（covered / partial / uncovered，确定性、零模型调用）。",
+  "注意：check_answerable 的 covered 仅表示问句命中了概念名/别名/标签，不代表库中存在该问题的答案内容；partial 会给出未命中关键词缺口。",
+  "get_concept / get_concept_relations / get_concept_evidence / get_source_excerpt 的入参 id 与定位一律取自 search_concepts / get_concept_evidence 的返回值；不可访问目标统一按 NOT_FOUND 响应（越权与不存在不可区分），search_concepts 的 total 为过滤后计数、绝不泄露未授权概念。",
+  "get_source_excerpt 返回概念确认时存档的出处摘录快照，drifted=true 表示来源文档此后发生漂移（摘录可能已过时）。",
+].join("\n");
+
 /** 7 个只读工具的固定元数据（键为标识符而非 name 字面量，静态扫描安全）。 */
 const TOOL_DESCRIPTIONS: Record<McpToolName, string> = {
   check_readiness: "连接握手：确认本机知识库 MCP 服务在线与开放知识域/概念规模。",
-  check_answerable: "三态可答性预检（确定性、零模型调用）：covered / partial / uncovered。",
-  search_concepts: "在已开放（授权）概念内先过滤再计数检索，返回摘要与过滤后总数。",
+  check_answerable:
+    "三态可答性预检（确定性、零模型调用）：covered / partial / uncovered。整句问话优先用本工具预检。",
+  search_concepts:
+    "在已开放（授权）概念内先过滤再计数检索；query 必须为概念名/别名的纯子串（多一字即 0 条）。",
   get_concept: "按 ID 读取单个已开放概念的摘要详情；不可访问目标统一按未找到响应。",
   get_concept_relations: "读取已开放概念的显式关系（对端不可访问时整条隐藏）。",
   get_concept_evidence: "读取已开放概念的内嵌出处证据列表（与真身逐字段对齐）。",
-  get_source_excerpt: "按真实证据定位经沙箱读取原文行片段，并附 drifted 漂移警示。",
+  get_source_excerpt: "读取确认时存档的出处摘录快照（不重读原文），并附 drifted 漂移警示。",
 };
+
+/**
+ * M18（R19）：各工具入参字段说明（tools/list 的 JSON Schema description 单点落点）。
+ * 仅程序化附加 `.describe`，不复制/不改任何 shared Schema 校验语义。
+ */
+export const MCP_TOOL_PARAM_DESCRIPTIONS: Partial<Record<McpToolName, Record<string, string>>> = {
+  check_answerable: {
+    question:
+      "整句自然语言问话。covered 仅表示命中概念名，不代表库中有答案；请勿把本工具当作检索用。",
+  },
+  search_concepts: {
+    query:
+      "概念名或别名的纯子串（多一字即 0 条）。不要输入整句问话；整句问话请先调 check_answerable。",
+    limit: "单页条数（1-50，缺省 20）。",
+    offset: "分页偏移（缺省 0）；total 为授权过滤后的命中总数。",
+  },
+  get_concept: { concept_id: "search_concepts 返回的概念 id。" },
+  get_concept_relations: {
+    concept_id: "search_concepts 返回的概念 id；对端概念不可访问时该条关系整体隐藏。",
+  },
+  get_concept_evidence: { concept_id: "search_concepts 返回的概念 id。" },
+  get_source_excerpt: {
+    concept_id: "search_concepts 返回的概念 id。",
+    document_id: "get_concept_evidence 返回的证据条目 document_id。",
+    locator: "get_concept_evidence 返回的证据定位行号（形如 L12）。",
+  },
+};
+
+/** 程序化派生「同构 + 入参说明」输入 Schema（逐字段 describe；缺省原样保留）。 */
+export function withParamDescriptions(tool: McpToolName, schema: z.ZodType): z.ZodType {
+  const descriptions = MCP_TOOL_PARAM_DESCRIPTIONS[tool];
+  if (!descriptions) {
+    return schema;
+  }
+  const shape = (schema as { shape?: Record<string, z.ZodType> }).shape;
+  if (!shape) {
+    return schema;
+  }
+  const described: Record<string, z.ZodType> = {};
+  for (const [key, value] of Object.entries(shape)) {
+    described[key] = descriptions[key] ? value.describe(descriptions[key]) : value;
+  }
+  return z.strictObject(described);
+}
 
 export interface McpToolContext {
   readonly gate: McpReadGate;
@@ -87,7 +152,8 @@ function toToolResult(structured: unknown): CallToolResult {
 export function createMcpToolServer(ctx: McpToolContext): McpServer {
   const server = new McpServer(
     { name: MCP_SERVER_IMPL_ID, version: SPEC_VERSION },
-    { capabilities: { tools: {} } },
+    // M18：服务级 instructions 随 initialize 下发（HTTP 网关与 stdio 两入口共用本层）
+    { capabilities: { tools: {} }, instructions: MCP_SERVICE_INSTRUCTIONS },
   );
   for (const tool of MCP_TOOL_NAMES) {
     const io: { input: z.ZodType; output: z.ZodType } = MCP_TOOL_IO_SCHEMAS[tool];

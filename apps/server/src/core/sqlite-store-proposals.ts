@@ -9,7 +9,7 @@ import type { ActorFilter } from "./member-source-dirs.js";
 import { canActorSeeAuthor } from "./member-source-dirs.js";
 import type { AiRunStatusPatch, NewAiRunRow } from "./sqlite-ai-runs-ops.js";
 import type { SqliteIndexEngine } from "./sqlite-engine.js";
-import type { PendingRelationUpsert } from "./sqlite-proposal-ops.js";
+import type { PendingRelationUpsert } from "./sqlite-pending-relation-ops.js";
 
 /**
  * `SqliteFtsReadModelStore` 的 M9 AI 提案原语基类（契约 06 §5.2：全部仅派生层，

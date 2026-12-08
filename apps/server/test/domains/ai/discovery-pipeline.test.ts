@@ -499,19 +499,43 @@ describe("DiscoveryPipeline（两阶段按需增量发现）", () => {
     expect(names).not.toContain("JWT");
   });
 
-  it("坏 JSON 回喂重试 1 次恢复；连续 2 次非法整批作废（run failed）", async () => {
-    const { services, docId } = await seedAuthorizedWorld();
+  function stubDiscoveryModelEnv(): void {
     setEnv("CHEESES_AI_DISCOVERY_BASE_URL", "https://api.example.com/v1");
     setEnv("CHEESES_AI_DISCOVERY_MODEL", "mock-model");
     setEnv("CHEESES_AI_DISCOVERY_API_KEY_VAR", "CHEESES_TEST_FAKE_KEY");
     setEnv("CHEESES_TEST_FAKE_KEY", "k");
+  }
 
-    // 首轮坏 JSON → 回喂重试成功
+  it("M18 unclosed：正常结束未闭合确定性补闭合符后重过全量硬门（0 额外出网，incomplete_batches 记 1）", async () => {
+    const { services, docId } = await seedAuthorizedWorld();
+    stubDiscoveryModelEnv();
+    const unclosed = GOOD_OUTPUT.slice(0, -1); // 去掉收尾 "}" 构造未闭合 JSON
+    const { caller, calls } = makeFakeLlm(() => unclosed);
+    const pipeline = buildPipeline(services, caller);
+    const result = await pipeline.runDiscovery({
+      scope: "document",
+      document_id: docId,
+      force: true,
+    });
+    expect(result.pending_concepts_added).toBe(3);
+    expect(result.status).toBe("completed");
+    expect(result.incomplete_batches).toBe(1);
+    const discoveryCalls = calls.filter(
+      (c) => !c.messages.some((m) => m.content.includes("【跨篇同义归并候选清单】")),
+    );
+    expect(discoveryCalls.length).toBe(1); // 补齐零额外出网：无回喂重试第二跳
+  });
+
+  it("M18 Schema 不合（合法 JSON 缺必填字段）→ 回喂重试 1 次恢复；畸形 → 整批即作废（run failed）", async () => {
+    const { services, docId } = await seedAuthorizedWorld();
+    stubDiscoveryModelEnv();
+
+    // Schema 不合 → 既有回喂重试 1 次恢复
     let flip = false;
     const { caller } = makeFakeLlm(() => {
       if (!flip) {
         flip = true;
-        return "这不是 JSON";
+        return '{"concepts":[{"name":"不完整候选"}],"relations":[],"clusters":[]}';
       }
       return GOOD_OUTPUT;
     });
@@ -523,9 +547,10 @@ describe("DiscoveryPipeline（两阶段按需增量发现）", () => {
     });
     expect(result.pending_concepts_added).toBe(3);
     expect(result.status).toBe("completed");
+    expect(result.incomplete_batches).toBe(0);
 
-    // 连续 2 次非法 → 整批作废
-    const { caller: badCaller } = makeFakeLlm(() => "{{{not-json");
+    // 畸形（非截断且无法确定性补齐）→ 整批即作废（不回喂垃圾、不静默采纳半截结果）
+    const { caller: badCaller, calls: badCalls } = makeFakeLlm(() => "{{{not-json");
     const pipeline2 = buildPipeline(services, badCaller);
     const failed = await pipeline2.runDiscovery({
       scope: "document",
@@ -534,6 +559,10 @@ describe("DiscoveryPipeline（两阶段按需增量发现）", () => {
     });
     expect(failed.status).toBe("failed");
     expect(failed.pending_concepts_added).toBe(0);
+    const discoveryBadCalls = badCalls.filter(
+      (c) => !c.messages.some((m) => m.content.includes("【跨篇同义归并候选清单】")),
+    );
+    expect(discoveryBadCalls.length).toBe(1); // 畸形不回喂：仅首发 1 次
     expect(services.store.getLatestAiRun()?.error_message).toContain("整批作废");
   });
 

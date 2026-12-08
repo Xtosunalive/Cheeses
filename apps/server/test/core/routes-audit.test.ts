@@ -59,6 +59,36 @@ function mountAuditedApp(): { app: AppType; routes: MountedRoute[] } {
   return { app, routes };
 }
 
+/** required 模式挂载（Rule 9 逐路由未认证 401 巡检专用，与上方 disabled 形态零交集）。 */
+function mountAuditedAppRequired(): { app: AppType; routes: MountedRoute[] } {
+  const vault = createTempVault();
+  const { app, services } = createApp({ libraryRealDir: vault.realDir, authMode: "required" });
+  void services.system.initializeOnBoot();
+
+  const routes = (app.routes as readonly { method: string; path: string }[])
+    .filter((route) => route.method !== "ALL")
+    .map((route) => ({ method: route.method, path: route.path }));
+
+  return { app, routes };
+}
+
+async function requestMountedRoute(app: AppType, route: MountedRoute): Promise<Response> {
+  if (route.method === "GET") {
+    return app.request(route.path);
+  }
+  // `/mcp` 协议入口补合法回环 Host（合成 Request 无 Host 头会被网关按缺 Host 先拦 403，
+  // 补齐后未认证落在 Bearer 门 401——与真机 @hono/node-server 语义一致，401 断言更强）。
+  const isMcpEndpoint = route.path === API_PATHS.MCP_HTTP_ENDPOINT;
+  return app.request(route.path, {
+    method: route.method,
+    headers: {
+      "content-type": "application/json",
+      ...(isMcpEndpoint ? { host: "127.0.0.1" } : {}),
+    },
+    ...(route.method === "DELETE" ? {} : { body: JSON.stringify({}) }),
+  });
+}
+
 // M4 stage 3 promotion: search & wakeup are mounted as read-only GET routes,
 // so their API_PATHS entries joined the expected mounted set below (sentinel removed).
 const EXPECTED_GET_PATHS = [API_PATHS.SEARCH, API_PATHS.CONCEPT_WAKEUP] as const;
@@ -180,6 +210,11 @@ describe("routes audit (API_PATHS single source & duplicate mount guard)", () =>
           "GOVERNANCE_PROPOSAL_REJECT",
           "GOVERNANCE_PROPOSAL_WITHDRAW",
         ],
+      },
+      {
+        // M18 Wave 1（Agent-Contract）先行声明，Wave 2（Agent-Server）落 routes/mcp-tokens.ts 后自动收紧
+        routeFile: "mcp-tokens.ts",
+        keys: ["MCP_TOKENS", "MCP_TOKEN_BY_ID"],
       },
     ];
     const excused = new Set<string>(
@@ -367,6 +402,13 @@ describe("Rule 9 service auth & caller audit chain guard (v2.0 M15)", () => {
   });
 
   it("passes c.get('auth') in all user-facing read routes subject to author isolation (ADR-094)", () => {
+    /**
+     * 两层口径澄清（M18 纠偏清单 2）：本用例是「不传 c.get('auth') 也不涉作者隔离」的
+     * **静态断言层**，仅抽查承担作者隔离的读路由文件；纯派生只读缓冲（数据观测
+     * observability、活动信息流 activity 等）按编号取已确认概念、不涉候选，允许不取
+     * auth——但它们仍过全局 AuthStack、未认证一样返 401（由下方逐路由 401 巡检层把守，
+     * 两层互不豁免、不可互相替代）。
+     */
     const routesDir = path.resolve(import.meta.dirname, "../../src/routes");
     const checkedFiles = ["documents.ts", "search.ts", "concepts.ts", "graph.ts", "domains.ts"];
     for (const fileName of checkedFiles) {
@@ -376,6 +418,80 @@ describe("Rule 9 service auth & caller audit chain guard (v2.0 M15)", () => {
         `${fileName} must pass c.get("auth") to enforce ADR-094 author isolation`,
       ).toBe(true);
     }
+  });
+
+  /**
+   * Rule 9 逐路由鉴权巡检（M18 加固 / 纠偏清单 2）：自动枚举组合根实际挂载的全部路由，
+   * 对每条发未认证请求断言 401。显式豁免表只允许真正的公开认证入口（见各条注释理由）；
+   * 401 断言层与上方 c.get('auth') 静态抽查层互不替代。
+   */
+  const RULE9_UNAUTH_EXEMPTIONS: Readonly<Record<string, { expected: number[]; reason: string }>> =
+    {
+      [`GET ${API_PATHS.AUTH_STATUS}`]: {
+        expected: [200],
+        reason: "登录页需匿名探测 needs_bootstrap（契约 07 §4.2 公开入口）",
+      },
+      [`POST ${API_PATHS.AUTH_LOGIN}`]: {
+        expected: [401, 422],
+        reason: "凭据校验本体即公开入口（坏凭据恒 401 不降级；空载荷 422 由单源 Schema 产出）",
+      },
+      [`POST ${API_PATHS.AUTH_LOGOUT}`]: {
+        expected: [200],
+        reason: "登出幂等公开（未登录登出无副作用），Rule 9 审计链豁免同源",
+      },
+      [`POST ${API_PATHS.AUTH_BOOTSTRAP_OWNER}`]: {
+        expected: [403, 422],
+        reason: "首启一次性 bootstrap_token 门本体公开（错 token 403；空载荷 422）",
+      },
+      [`GET ${API_PATHS.AUTH_OIDC_LOGIN}`]: {
+        expected: [404],
+        reason: "OIDC v2.0 默认关闭（不参与验收，3.0 启用）：关闭态返 404 NOT_FOUND",
+      },
+      [`GET ${API_PATHS.AUTH_OIDC_CALLBACK}`]: {
+        expected: [404],
+        reason: "OIDC v2.0 默认关闭：关闭态返 404 NOT_FOUND",
+      },
+    };
+
+  it("keeps the unauthenticated sweep exemption table restricted to public auth entries", () => {
+    const allowedPaths = new Set<string>([
+      API_PATHS.AUTH_STATUS,
+      API_PATHS.AUTH_LOGIN,
+      API_PATHS.AUTH_LOGOUT,
+      API_PATHS.AUTH_BOOTSTRAP_OWNER,
+      API_PATHS.AUTH_OIDC_LOGIN,
+      API_PATHS.AUTH_OIDC_CALLBACK,
+    ]);
+    for (const key of Object.keys(RULE9_UNAUTH_EXEMPTIONS)) {
+      const routePath = key.slice(key.indexOf(" ") + 1);
+      expect(allowedPaths.has(routePath), `豁免表越界：${key}`).toBe(true);
+    }
+  });
+
+  it("returns 401 for every mounted route without credentials in required mode (per-route sweep)", async () => {
+    const { app, routes } = mountAuditedAppRequired();
+    expect(routes.length).toBeGreaterThan(0);
+    const unexpected: string[] = [];
+    const seen = new Set<string>();
+    for (const route of routes) {
+      const key = `${route.method} ${route.path}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const res = await requestMountedRoute(app, route);
+      const exemption = RULE9_UNAUTH_EXEMPTIONS[key];
+      if (exemption) {
+        if (!exemption.expected.includes(res.status)) {
+          unexpected.push(
+            `${key} -> ${res.status}（豁免期望建议 ${exemption.expected.join("/")}）`,
+          );
+        }
+        continue;
+      }
+      if (res.status !== 401) {
+        unexpected.push(`${key} -> ${res.status}（未认证必须 401）`);
+      }
+    }
+    expect(unexpected).toEqual([]);
   });
 
   it("validates RISK_POLICY_TABLE covers key write endpoints with valid risk_tier (Rule 9 / M17)", () => {

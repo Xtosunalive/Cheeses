@@ -26,6 +26,7 @@ import { isPendingEvidenceQuarantined } from "../../core/ignore-paths.js";
 import { loadOntologyFile } from "../../core/loader-truth.js";
 import { type ActorFilter, canActorSeeAuthor } from "../../core/member-source-dirs.js";
 import type { ReadModelStore } from "../../core/read-model.js";
+import { enrichPendingRelationsWithEndpointAuthors } from "./concept-cross-user-projection.js";
 
 /**
  * M9 提案编排服务（契约 07 §2.1/§2.2；落盘写经 Command 串行队列，派生层操作直走 store）：
@@ -181,7 +182,10 @@ export class ProposalService {
   listPendingRelations(actor?: ActorFilter): ListPendingRelationsResponse {
     const ignorePaths = this.store.getOntology().ignore_paths;
     const items: PendingRelationReviewItem[] = [];
-    for (const rel of this.store.listPendingRelations(actor)) {
+    for (const rel of enrichPendingRelationsWithEndpointAuthors(
+      this.store,
+      this.store.listPendingRelations(actor),
+    )) {
       if (isPendingEvidenceQuarantined(rel.evidence, ignorePaths)) {
         continue;
       }
@@ -213,13 +217,16 @@ export class ProposalService {
 
   /** 读通道：指定概念的候选关系（概念详情待审区数据源）。 */
   listPendingRelationsForConcept(conceptId: string, actor?: ActorFilter) {
-    return this.store
-      .listPendingRelations(actor)
-      .filter(
-        (rel) =>
-          (rel.source_ref_kind === "concept" && rel.source_ref === conceptId) ||
-          (rel.target_ref_kind === "concept" && rel.target_ref === conceptId),
-      );
+    return enrichPendingRelationsWithEndpointAuthors(
+      this.store,
+      this.store
+        .listPendingRelations(actor)
+        .filter(
+          (rel) =>
+            (rel.source_ref_kind === "concept" && rel.source_ref === conceptId) ||
+            (rel.target_ref_kind === "concept" && rel.target_ref === conceptId),
+        ),
+    );
   }
 
   /** 读通道：指定概念的待审 Wiki 草稿（概念详情预览区数据源）。 */

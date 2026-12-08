@@ -94,10 +94,17 @@ export function getDocumentDetailCore(
         })
         .documents.get(runtimeDoc.document.id);
 
+  // v2.0 M18（R18 / 剧本 21 ②）：划词提及补 `created_by_user_id`（按 certified 概念反查，
+  // pending 提及恒 null）供前端联表 org users 展示「姓名（部门 · 角色）」同名消歧。
+  const certifiedCreatorById = new Map(
+    certifiedConcepts.map((concept) => [concept.id, concept.created_by_user_id ?? null] as const),
+  );
   const mergedMentions: DocumentMentionedConcept[] = (discovered?.mentioned_concepts ?? []).map(
     (item) => ({
       ...item,
       match_source: "wikilink" as const,
+      created_by_user_id:
+        item.kind === "certified" && item.id ? (certifiedCreatorById.get(item.id) ?? null) : null,
     }),
   );
   const certifiedMentionById = new Map<string, DocumentMentionedConcept>();
@@ -185,6 +192,7 @@ export function getDocumentDetailCore(
         matched_targets: targets,
         match_source: "evidence",
         evidence_lines: sortedLines.length > 0 ? sortedLines : undefined,
+        created_by_user_id: concept.created_by_user_id ?? null,
       };
       mergedMentions.push(added);
       certifiedMentionById.set(concept.id, added);
@@ -264,6 +272,7 @@ export function getDocumentDetailCore(
       matched_targets: targets,
       match_source: "evidence",
       evidence_lines: sortedLines.length > 0 ? sortedLines : undefined,
+      created_by_user_id: null,
     };
     mergedMentions.push(added);
     pendingMentionByKey.set(pending.pending_key, added);

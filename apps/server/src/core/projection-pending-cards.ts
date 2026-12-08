@@ -80,6 +80,8 @@ export function buildPendingEntries(
       ...(piiTagged ? { pii_tagged: true } : {}),
       ready_to_confirm: isPendingDraftReadyToConfirm(pending),
       suggested_domain_ids: resolveSuggestedDomainIds(source, pending.evidence, actor),
+      // v2.0 M18（R18 / 剧本 21 ②）：候选归属作者 id，供前端联表 org/users 展示「姓名（部门 · 角色）」
+      owner_user_id: pending.owner_user_id ?? null,
     };
 
     entries.push({ domainIds: [DEFAULT_DOMAIN_ID], evidencePaths, card });

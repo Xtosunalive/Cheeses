@@ -2,10 +2,8 @@ import {
   type AiRun,
   AiRunSchema,
   type AiRunStatus,
-  type Evidence,
   type PendingConcept,
   PendingConceptRowSchema,
-  PendingRelationSchema,
   type SynonymCluster,
   SynonymClusterSchema,
   type WikiDraft,
@@ -14,10 +12,11 @@ import {
 import type Database from "better-sqlite3";
 
 /**
- * `.cheeses/index.sqlite` v1.0 M9 AI 提案（同义归并组 / 候选关系 / Wiki 草稿）与
- * `ai_runs` 写入原语（契约 06 §5.2；全部仅派生层，绝不写真身）。行 ↔ 契约形态的
- * JSON 列映射集中在各 `*Row` 解析函数，坏行一律抛错由调用方按需重建（与既有
- * `listRecent*Op` 的 corrupt 检测同纪律）。
+ * `.cheeses/index.sqlite` v1.0 M9 AI 提案（同义归并组 / Wiki 草稿）与 `ai_runs` 写入
+ * 原语（契约 06 §5.2；全部仅派生层，绝不写真身；候选关系行原语 M18 拆至
+ * `sqlite-pending-relation-ops.ts` 守 ≤ 400 行门禁）。行 ↔ 契约形态的 JSON 列映射
+ * 集中在各 `*Row` 解析函数，坏行一律抛错由调用方按需重建（与既有 `listRecent*Op`
+ * 的 corrupt 检测同纪律）。
  */
 
 function parseJsonArray(raw: unknown): string[] {
@@ -47,8 +46,9 @@ function parseJsonObjectAny(raw: unknown): Record<string, unknown> {
   }
 }
 
-/** 原始 JSON 数组解析（元素形态交由 Schema 校验，绝不预过滤——evidence 是对象数组）。 */
-function parseJsonArrayAny(raw: unknown): unknown[] {
+/** 原始 JSON 数组解析（元素形态交由 Schema 校验，绝不预过滤——evidence 是对象数组）；
+ * 与 pending_relations 行映射（sqlite-pending-relation-ops.ts）共用。 */
+export function parseJsonArrayAny(raw: unknown): unknown[] {
   if (typeof raw !== "string" || raw.length === 0) {
     return [];
   }
@@ -180,140 +180,6 @@ export function deleteClustersTouchingPendingsOp(
     removed += Number(result.changes);
   }
   return removed;
-}
-
-// --- pending_relations（AI 待确认候选关系；图谱主画布 0 渲染） ---
-
-export function insertPendingRelationOp(db: Database.Database, rel: PendingRelationUpsert): void {
-  db.prepare(
-    "INSERT INTO pending_relations (pending_rel_id, run_id, source_ref_kind, source_ref, source_name, target_ref_kind, target_ref, target_name, relation_type, rationale, evidence_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-  ).run(
-    rel.pending_rel_id,
-    rel.run_id,
-    rel.source_ref_kind,
-    rel.source_ref,
-    rel.source_name,
-    rel.target_ref_kind,
-    rel.target_ref,
-    rel.target_name,
-    rel.relation_type,
-    rel.rationale,
-    JSON.stringify(rel.evidence),
-    rel.created_at,
-  );
-}
-
-export interface PendingRelationUpsert {
-  readonly pending_rel_id: string;
-  readonly run_id: string;
-  readonly source_ref_kind: "concept" | "pending";
-  readonly source_ref: string;
-  readonly source_name: string;
-  readonly target_ref_kind: "concept" | "pending";
-  readonly target_ref: string;
-  readonly target_name: string;
-  readonly relation_type: string;
-  readonly rationale: string;
-  readonly evidence: readonly Evidence[];
-  readonly created_at: string;
-}
-
-export function listPendingRelationsOp(db: Database.Database) {
-  const rows = db
-    .prepare(
-      "SELECT pending_rel_id, run_id, source_ref_kind, source_ref, source_name, target_ref_kind, target_ref, target_name, relation_type, rationale, evidence_json, created_at FROM pending_relations ORDER BY created_at DESC, pending_rel_id DESC",
-    )
-    .all() as Array<Record<string, unknown>>;
-  const out = [];
-  for (const row of rows) {
-    const parsed = PendingRelationSchema.safeParse({
-      pending_rel_id: row.pending_rel_id,
-      run_id: row.run_id,
-      source_ref_kind: row.source_ref_kind,
-      source_ref: row.source_ref,
-      source_name: row.source_name,
-      target_ref_kind: row.target_ref_kind,
-      target_ref: row.target_ref,
-      target_name: row.target_name,
-      relation_type: row.relation_type,
-      rationale: row.rationale,
-      evidence: parseJsonArrayAny(row.evidence_json),
-      created_at: row.created_at,
-    });
-    if (parsed.success) {
-      out.push(parsed.data);
-    }
-  }
-  return out;
-}
-
-export function getPendingRelationOp(db: Database.Database, pendingRelId: string) {
-  const rows = db
-    .prepare(
-      "SELECT pending_rel_id, run_id, source_ref_kind, source_ref, source_name, target_ref_kind, target_ref, target_name, relation_type, rationale, evidence_json, created_at FROM pending_relations WHERE pending_rel_id = ?",
-    )
-    .all(pendingRelId) as Array<Record<string, unknown>>;
-  for (const row of rows) {
-    const parsed = PendingRelationSchema.safeParse({
-      pending_rel_id: row.pending_rel_id,
-      run_id: row.run_id,
-      source_ref_kind: row.source_ref_kind,
-      source_ref: row.source_ref,
-      source_name: row.source_name,
-      target_ref_kind: row.target_ref_kind,
-      target_ref: row.target_ref,
-      target_name: row.target_name,
-      relation_type: row.relation_type,
-      rationale: row.rationale,
-      evidence: parseJsonArrayAny(row.evidence_json),
-      created_at: row.created_at,
-    });
-    if (parsed.success) {
-      return parsed.data;
-    }
-  }
-  return null;
-}
-
-export function deletePendingRelationOp(db: Database.Database, pendingRelId: string): boolean {
-  const result = db
-    .prepare("DELETE FROM pending_relations WHERE pending_rel_id = ?")
-    .run(pendingRelId);
-  return Number(result.changes) > 0;
-}
-
-/** 候选被确认/驳回/清理后，同步剔除引用了对应候选的其他 pending 关系（防悬空引用）。 */
-export function deletePendingRelationsTouchingRefOp(db: Database.Database, ref: string): number {
-  const result = db
-    .prepare("DELETE FROM pending_relations WHERE source_ref = ? OR target_ref = ?")
-    .run(ref, ref);
-  return Number(result.changes);
-}
-
-/**
- * 候选概念确认落盘为正式概念时（剧本 11③ / ADR-058），将 pending_relations 中指向该
- * pending_key 的端点升级为 (concept, conceptId, conceptName)，并清理可能产生的自指行。
- */
-export function promotePendingRelationEndpointOp(
-  db: Database.Database,
-  pendingKey: string,
-  conceptId: string,
-  conceptName: string,
-): number {
-  const r1 = db
-    .prepare(
-      "UPDATE pending_relations SET source_ref_kind = 'concept', source_ref = ?, source_name = ? WHERE source_ref_kind = 'pending' AND source_ref = ?",
-    )
-    .run(conceptId, conceptName, pendingKey);
-  const r2 = db
-    .prepare(
-      "UPDATE pending_relations SET target_ref_kind = 'concept', target_ref = ?, target_name = ? WHERE target_ref_kind = 'pending' AND target_ref = ?",
-    )
-    .run(conceptId, conceptName, pendingKey);
-  db.prepare(
-    "DELETE FROM pending_relations WHERE source_ref_kind = 'concept' AND target_ref_kind = 'concept' AND source_ref = target_ref",
-  ).run();
-  return Number(r1.changes) + Number(r2.changes);
 }
 
 // --- wiki_drafts（LLM Wiki 概念页正文预览草稿，含 CAS 双指纹） ---

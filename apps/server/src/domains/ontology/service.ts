@@ -34,6 +34,10 @@ import { type ActorFilter, canActorSeeAuthor } from "../../core/member-source-di
 import { resolveSuggestedDomainIds } from "../../core/pending-domain-suggestion.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import { normalizeIgnorePathPrefix, validateIgnorePathEntry } from "../../core/validator.js";
+import {
+  listConceptSynonymClustersForDetail,
+  listPendingRelationsForConceptDetail,
+} from "./concept-cross-user-projection.js";
 import { enrichConceptEvidence, groupEvidenceByDocument } from "./evidence-enrichment.js";
 import { getConceptObservabilityCore } from "./observability-service.js";
 import { listVisibleSynonymClusters } from "./synonym-cluster-visibility.js";
@@ -79,9 +83,8 @@ export class OntologyService {
       actor,
     });
 
-    // known_property_keys: union of free-property keys across all valid concepts,
-    // deduplicated and sorted, for the AutoComplete property-name completion
-    // (contract 07 §2.2 / AC-R2-06). Pending candidates carry no properties.
+    // known_property_keys: union of free-property keys across valid concepts, dedup+sorted,
+    // for the AutoComplete property-name completion (contract 07 §2.2 / AC-R2-06).
     const propertyKeySet = new Set<string>();
     for (const record of this.store.conceptsById.values()) {
       if (record.concept.format_status !== "valid") {
@@ -93,8 +96,7 @@ export class OntologyService {
     }
     const known_property_keys = [...propertyKeySet].sort((a, b) => a.localeCompare(b));
 
-    // M9（契约 07 §2.2）：待确认页签的同义归并建议折叠组（有建议才附，零噪声）。
-    // ADR-071 ②：归并组 Fail-Closed 跟随成员隔离（独立 helper，见 synonym-cluster-visibility）。
+    // M9：待确认页签同义归并折叠组（ADR-071 ② Fail-Closed 跟随成员隔离，独立 helper）。
     const clusters = listVisibleSynonymClusters(this.store, actor);
     return {
       ...response,
@@ -133,14 +135,8 @@ export class OntologyService {
       (ev) => this.store.getDocumentById(ev.document_id)?.pii_tagged === true,
     );
 
-    // M9（契约 07 §2.2）：候选关系仅挂详情页待审区（图谱主画布 0 渲染）+ 待审 Wiki 草稿
-    const pendingRelations = this.store
-      .listPendingRelations(actor)
-      .filter(
-        (rel) =>
-          (rel.source_ref_kind === "concept" && rel.source_ref === id) ||
-          (rel.target_ref_kind === "concept" && rel.target_ref === id),
-      );
+    const pendingRelations = listPendingRelationsForConceptDetail(this.store, id, actor);
+    const synonymClusters = listConceptSynonymClustersForDetail(this.store, this.collab, id, actor);
     const wikiDraft = this.store.getWikiDraftByConcept(id);
 
     return {
@@ -153,6 +149,7 @@ export class OntologyService {
       ...(runtime.format_error ? { format_error: runtime.format_error } : {}),
       all_sources_removed: allSourcesRemoved,
       ...(piiTagged ? { pii_tagged: true } : {}),
+      ...(synonymClusters.length > 0 ? { synonym_clusters: synonymClusters } : {}),
       ...(pendingRelations.length > 0 ? { pending_relations: pendingRelations } : {}),
       ...(wikiDraft
         ? {
@@ -206,6 +203,8 @@ export class OntologyService {
       ready_to_confirm: readyToConfirm,
       // v2.0（ADR-095 ④）：确认表单「所属知识域」预填（读取时推导，与列表分组同口径）
       suggested_domain_ids: resolveSuggestedDomainIds(this.store, pending.evidence, actor),
+      // v2.0（M18/ADR-094）：候选归属作者（无主 null），供前端联表 org users 消歧展示
+      owner_user_id: pending.owner_user_id ?? null,
     };
   }
 

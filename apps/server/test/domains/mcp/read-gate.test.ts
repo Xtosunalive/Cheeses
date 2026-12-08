@@ -28,7 +28,6 @@ function makeVault() {
   const store = new SqliteFtsReadModelStore(realDir);
   const gate = new McpReadGate({
     store,
-    libraryRealDir: realDir,
     resolveRetentionDays: () => 90,
   });
   const auditWriter = new McpAuditWriter(store, () => 90);
@@ -314,50 +313,44 @@ describe("MCP 读侧门禁谓词与先滤再计数（契约 06 §5.4，AC-R10-03
     ctx.cleanup();
   });
 
-  it("realpath 沙箱：symlink 越界与登记不一致一律 NOT_FOUND 并记 blocked", async () => {
+  it("M18 快照摘录：一律返回确认时落盘的 evidence.excerpt（原文被改写/替换也不重读原文）；登记不一致仍 NOT_FOUND+blocked", async () => {
     const ctx = await seedStandardVault();
-    // 库内 symlink 指向库外真身（realpath 穿透后越出库根，沙箱必须拒绝）
-    const outsideTarget = path.join(
-      path.dirname(ctx.realDir),
-      `cheeses-mcp-escape-${Date.now()}-${process.pid}.md`,
-    );
-    fs.writeFileSync(outsideTarget, "库外机密行\n", "utf8");
+    // M18（ADR-094 / AC-R19-01）：磁盘原文被整篇改写为机密内容后，摘录仍必须是
+    // 确认时存档的快照（零文件读取语义实证——symlink/改写/删除均不影响返回值）。
     fs.mkdirSync(path.join(ctx.realDir, "notes"), { recursive: true });
-    fs.symlinkSync(outsideTarget, path.join(ctx.realDir, "notes/escape-link.md"));
+    fs.writeFileSync(path.join(ctx.realDir, "notes/doc-1.md"), "被外部替换的机密行\n", "utf8");
     try {
-      ctx.store.setRuntimeDocument(
-        makeRuntimeDocument("doc-out", "notes/escape-link.md", "库外机密行\n"),
-      );
-      ctx.store.setRuntimeConcept(
-        makeRuntimeConcept({
-          id: "c-escape",
-          name: "逃逸概念",
-          evidence: [
-            {
-              document_id: "doc-out",
-              relative_path: "notes/escape-link.md",
-              content_hash: "sha256:doc-out",
-              locator: "L1",
-              excerpt: "库外机密行",
-            },
-          ],
-        }),
-      );
-      const escaped = await ctx.gate.getSourceExcerpt(STDIO_IDENTITY, {
-        concept_id: "c-escape",
-        document_id: "doc-out",
-        locator: "L1",
+      const res = await ctx.gate.getSourceExcerpt(STDIO_IDENTITY, {
+        concept_id: "c-ok",
+        document_id: "doc-1",
+        locator: "L2",
       });
-      expect(JSON.stringify(escaped)).toBe(
+      if (res.status !== "FOUND") {
+        throw new Error("expected FOUND");
+      }
+      expect(res.excerpt).toBe("开放概念正文第二行");
+      expect(res.line).toBe(2);
+      // 定位与证据登记不一致（伪造 document_id / locator）：统一 NOT_FOUND + blocked
+      const forged = await ctx.gate.getSourceExcerpt(STDIO_IDENTITY, {
+        concept_id: "c-ok",
+        document_id: "doc-1",
+        locator: "L999",
+      });
+      expect(JSON.stringify(forged)).toBe(
         JSON.stringify({ status: "NOT_FOUND", message: MCP_TOOL_NOT_FOUND_MESSAGE }),
       );
-      const sandboxBlocked = ctx.store
+      const blocked = ctx.store
         .listRecentAuditLogs(50)
-        .find((log) => log.operation === "get_source_excerpt" && log.status === "blocked");
-      expect(sandboxBlocked?.detail_summary).toContain("沙箱拒绝");
-      expect(JSON.stringify(ctx.store.listRecentAuditLogs(50))).not.toContain("库外机密行");
+        .find(
+          (log) =>
+            log.operation === "get_source_excerpt" &&
+            log.status === "blocked" &&
+            log.detail_summary.includes("定位不存在"),
+        );
+      expect(blocked).toBeDefined();
+      // 绝不重读原文：审计与响应零出现替换后的机密行
+      expect(JSON.stringify(ctx.store.listRecentAuditLogs(50))).not.toContain("被外部替换的机密行");
     } finally {
-      fs.rmSync(outsideTarget, { force: true });
       ctx.store.close();
       ctx.cleanup();
     }

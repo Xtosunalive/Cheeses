@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { PendingRelationSchema, SynonymClusterSchema } from "../ai-proposals.js";
+import {
+  ConceptSynonymClusterViewSchema,
+  PendingRelationSchema,
+  SynonymClusterSchema,
+} from "../ai-proposals.js";
 import { MAX_KEY_POINTS, MAX_SUMMARY_LENGTH } from "../constants.js";
 import {
   CertificationSchema,
@@ -53,6 +57,10 @@ const DuplicateConceptNoticeSchema = z.strictObject({
   name: z.string().min(1),
   summary: z.string(),
   match_type: z.enum(["name", "alias"]),
+  // v2.0 M18（R18 / 剧本 21 ②）：撞名消歧锚点 id（owner=候选作者/certified 为 null，
+  // created_by=确认人），供前端联表 org/users 展示「姓名（部门 · 角色）」，零组织数据复制。
+  owner_user_id: z.string().min(1).nullable().optional(),
+  created_by_user_id: z.string().min(1).nullable().optional(),
 });
 export type DuplicateConceptNotice = z.infer<typeof DuplicateConceptNoticeSchema>;
 
@@ -250,6 +258,8 @@ export const ConceptCardSchema = z.strictObject({
    * 按知识域注册序（读取时推导，不落库、不经模型）；空数组即「未归域」。
    */
   suggested_domain_ids: z.array(z.string()).optional(),
+  // v2.0 M18（R18 / ADR-094）：候选归属作者用户 ID（无主为 null），供前端联表消歧展示。
+  owner_user_id: z.string().min(1).nullable().optional(),
 });
 export type ConceptCard = z.infer<typeof ConceptCardSchema>;
 
@@ -337,7 +347,7 @@ export const PendingRelationConfirmRequestSchema = z.strictObject({
 });
 export type PendingRelationConfirmRequest = z.infer<typeof PendingRelationConfirmRequestSchema>;
 
-// GET /api/concepts/:id（M9 契约 07 §2.2：附候选关系待审区与 Wiki 草稿预览）
+// GET /api/concepts/:id（M9 契约 07 §2.2；M18 附同义归并候选与双端作者标注候选关系）
 export const ConceptDetailResponseSchema = z.strictObject({
   concept: ConceptSchema,
   file_sha256: z.string(),
@@ -348,9 +358,8 @@ export const ConceptDetailResponseSchema = z.strictObject({
   format_error: FormatErrorSchema.optional(),
   all_sources_removed: z.boolean(),
   pii_tagged: z.boolean().optional(),
-  /** M9：挂在本概念上的 AI 待确认候选关系（图谱主画布 0 渲染）。 */
+  synonym_clusters: z.array(ConceptSynonymClusterViewSchema).optional(),
   pending_relations: z.array(PendingRelationSchema).optional(),
-  /** M9：同一概念仅保留最新一份待审 Wiki 草稿（CAS 双指纹）。 */
   wiki_draft: z
     .strictObject({
       draft_id: z.string().min(1),
@@ -384,5 +393,7 @@ export const PendingConceptDetailResponseSchema = z.strictObject({
   ready_to_confirm: z.boolean().optional(),
   /** v2.0（ADR-095）：建议知识域（确认表单「所属知识域」预填；读取时推导，空数组即「未归域」）。 */
   suggested_domain_ids: z.array(z.string()).optional(),
+  /** v2.0 M18（R18 / ADR-094）：候选归属作者用户 ID（无主为 null），仅供消歧联表。 */
+  owner_user_id: z.string().min(1).nullable().optional(),
 });
 export type PendingConceptDetailResponse = z.infer<typeof PendingConceptDetailResponseSchema>;

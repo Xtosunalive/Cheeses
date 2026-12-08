@@ -146,6 +146,7 @@ function acceptClusterMergePending(
     draft_aliases: mergedDraftAliases,
     draft_properties: primary.draft_properties ?? {},
     evidence: mergedEvidence,
+    owner_user_id: primary.owner_user_id ?? null,
   };
   // 级联清理成员候选（连带清空涉及归并组与悬空候选关系）→ 回写合并后的主词 → 删除本集群。
   // P2：SqliteFtsReadModelStore 提供单事务原语 applyClusterMergePending（三步原子化，

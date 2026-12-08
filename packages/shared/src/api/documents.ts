@@ -87,6 +87,12 @@ export const DocumentMentionedConceptSchema = z.strictObject({
   matched_targets: z.array(z.string()).optional(),
   match_source: z.enum(["wikilink", "evidence"]).optional(),
   evidence_lines: z.array(z.number().int().positive()).optional(),
+  /**
+   * v2.0 M18（R18 / 剧本 21 ②）：certified 提及的确认人用户 id（pending 提及缺省/null）
+   * ——划词 ≥2 同名候选选项的消歧锚点 id（与既有消歧 id 字段同形态，仅 id、零组织数据
+   * 复制），供前端客户端联表 `GET /api/org/users` 展示「姓名（部门 · 角色）」。
+   */
+  created_by_user_id: z.string().min(1).nullable().optional(),
 });
 export type DocumentMentionedConcept = z.infer<typeof DocumentMentionedConceptSchema>;
 

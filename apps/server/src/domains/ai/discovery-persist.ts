@@ -74,15 +74,18 @@ export function gateAndStoreConcept(
   }
   const gated = toGatedConcept(
     concept,
-    concept.evidence.map(
-      (ev): Evidence => ({
-        document_id: plan.documentId,
-        relative_path: docRuntime.document.relative_path,
-        content_hash: plan.contentHash,
-        locator: ev.locator.trim(),
-        excerpt: deps.piiGuard.restore(ev.excerpt, unit.restoreMap),
-      }),
-    ),
+    // M18（ADR-093）：evidence 软上限 ≤3——硬门全量核验后落库截前 3 条（最强证据优先）
+    concept.evidence
+      .slice(0, 3)
+      .map(
+        (ev): Evidence => ({
+          document_id: plan.documentId,
+          relative_path: docRuntime.document.relative_path,
+          content_hash: plan.contentHash,
+          locator: ev.locator.trim(),
+          excerpt: deps.piiGuard.restore(ev.excerpt, unit.restoreMap),
+        }),
+      ),
   );
   const restoredProperties: Record<string, string | number | boolean> = {};
   for (const [key, value] of Object.entries(gated.draft_properties)) {
@@ -163,7 +166,7 @@ export function gateAndStoreRelations(
     if (duplicate) {
       continue;
     }
-    const evidence: Evidence[] = candidate.evidence.map((ev) => ({
+    const evidence: Evidence[] = candidate.evidence.slice(0, 3).map((ev) => ({
       document_id: ctx.plan.documentId,
       relative_path: ctx.docRuntime.document.relative_path,
       content_hash: ctx.plan.contentHash,

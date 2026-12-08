@@ -75,6 +75,13 @@ export const DiscoveryRunResponseSchema = z.strictObject({
   pii_redacted_count: z.number().int().min(0),
   pii_skipped_count: z.number().int().min(0),
   filtered_hallucination_count: z.number().int().min(0),
+  /**
+   * v2.0 M18（ADR-093 / 契约 07 §4.2「AI 输出健壮化扩展」）：本次运行中「正常未闭合经补齐
+   * 重过硬门」与「截断缩量重试后仍截断被诚实作废」的批次总数（非负整数）。缺省语义为 0
+   * （完全健康的运行）；非零时前端改弹警告、`status="failed"` 时弹错误，绝不静默。
+   * optional 兼容既有响应构造方（发现管线在 Wave 2 补齐产出），消费侧按「缺省即 0」处理。
+   */
+  incomplete_batches: z.number().int().min(0).optional(),
 });
 export type DiscoveryRunResponse = z.infer<typeof DiscoveryRunResponseSchema>;
 

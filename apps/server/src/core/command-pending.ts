@@ -78,11 +78,14 @@ export async function stashPendingConceptImpl(
       continue;
     }
     if (normalizeTerm(concept.name) === norm) {
+      // v2.0 M18（R18 / 剧本 21 ②）：certified 撞名消歧锚点（owner 恒 null，created_by 为确认人）
       matchedConcepts.push({
         id: concept.id,
         name: concept.name,
         summary: concept.summary,
         match_type: "name",
+        owner_user_id: null,
+        created_by_user_id: concept.created_by_user_id ?? null,
       });
     } else if (concept.aliases.some((alias) => normalizeTerm(alias) === norm)) {
       matchedConcepts.push({
@@ -90,6 +93,8 @@ export async function stashPendingConceptImpl(
         name: concept.name,
         summary: concept.summary,
         match_type: "alias",
+        owner_user_id: null,
+        created_by_user_id: concept.created_by_user_id ?? null,
       });
     }
   }

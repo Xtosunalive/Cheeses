@@ -1,4 +1,37 @@
-export const COLLAB_SCHEMA_VERSION = "2.0.0" as const;
+/**
+ * collab.sqlite 权威库 schema 版本（`collab_schema_migrations` 迁移账版本号）：
+ * - `2.0.0`：M15 初版（10 张权威表）；
+ * - `2.1.0`：M18（ADR-094）`mcp_tokens` 增 `last_used_at` 列（令牌级最后使用时间，
+ *   供多命名令牌脱敏元数据展示与闲置审计；旧库经 openRaw 内的 pragma 守卫
+ *   `ALTER TABLE ... ADD COLUMN` 原地无损前向迁移，零兼容层）。
+ */
+export const COLLAB_SCHEMA_VERSION = "2.1.0" as const;
+
+/**
+ * M18（2.0.0 → 2.1.0）前向迁移：旧库 `mcp_tokens` 表已存在（`CREATE TABLE IF NOT
+ * EXISTS` 对旧表为 no-op），需 pragma 守卫补列。幂等：新库 DDL 已含列时直接跳过。
+ */
+export const COLLAB_MIGRATIONS: readonly {
+  readonly version: string;
+  readonly statements: readonly string[];
+  readonly columnPresentGuards: readonly {
+    readonly table: string;
+    readonly column: string;
+    readonly statement: string;
+  }[];
+}[] = [
+  {
+    version: "2.1.0",
+    statements: [],
+    columnPresentGuards: [
+      {
+        table: "mcp_tokens",
+        column: "last_used_at",
+        statement: "ALTER TABLE mcp_tokens ADD COLUMN last_used_at TEXT",
+      },
+    ],
+  },
+];
 
 export const COLLAB_DDL_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS org_departments (
@@ -100,7 +133,8 @@ END`,
   scoped_domain_ids_json TEXT NOT NULL DEFAULT '[]',
   created_by_user_id TEXT NOT NULL,
   revoked_at TEXT,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  last_used_at TEXT
 )`,
   `CREATE TABLE IF NOT EXISTS system_change_cursors (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

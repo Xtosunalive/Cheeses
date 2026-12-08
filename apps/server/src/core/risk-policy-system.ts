@@ -118,6 +118,15 @@ export const SYSTEM_RISK_POLICY_TABLE: readonly RiskPolicyEntry[] = [
     "执行整包知识内容集恢复",
   ),
   sysPolicy("mcp.token_rotate", "POST", API_PATHS.MCP_TOKEN_ROTATE, "L3", "owner", "轮换 MCP 令牌"),
+  sysPolicy("mcp.token_create", "POST", API_PATHS.MCP_TOKENS, "L3", "owner", "签发命名 MCP 令牌"),
+  sysPolicy(
+    "mcp.token_revoke",
+    "DELETE",
+    API_PATHS.MCP_TOKEN_BY_ID,
+    "L3",
+    "owner",
+    "吊销命名 MCP 令牌",
+  ),
   sysPolicy(
     "ai.models_test",
     "POST",

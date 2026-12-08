@@ -3,6 +3,7 @@ import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
 import { loadServerConfig } from "./boot/config.js";
 import { loadLocalMounts } from "./boot/local-mounts.js";
+import { performGracefulShutdown } from "./boot/shutdown.js";
 
 async function main(): Promise<void> {
   let config: ReturnType<typeof loadServerConfig>;
@@ -64,13 +65,15 @@ async function main(): Promise<void> {
     },
   );
 
+  // ADR-094③：先停接新连接并限时排空在途请求，再关 watcher 与 collab.sqlite（可测时序见 boot/shutdown.ts）
   const shutdown = (signal: string): void => {
     process.stdout.write(`[cheeses] 收到 ${signal}，正在关闭服务端...\n`);
-    void services.watcher.close().finally(() => {
-      services.collab.close();
-      server.close(() => {
-        process.exit(0);
-      });
+    performGracefulShutdown({
+      server,
+      watcher: services.watcher,
+      collab: services.collab,
+      log: (message) => process.stdout.write(`${message}\n`),
+      exit: (code) => process.exit(code),
     });
   };
 

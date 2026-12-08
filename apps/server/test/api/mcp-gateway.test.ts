@@ -12,6 +12,7 @@ import { serve } from "@hono/node-server";
 import { afterEach, describe, expect, it } from "vitest";
 import { createTempVault } from "../../../../vitest.setup.js";
 import { createApp } from "../../src/app.js";
+import { createMcpToken } from "../../src/core/collab-sqlite-ops.js";
 import { SqliteFtsReadModelStore } from "../../src/core/sqlite-store.js";
 
 /**
@@ -68,6 +69,7 @@ async function requestWithHeaders(
 interface GatewayHarness {
   app: ReturnType<typeof createApp>["app"];
   token: () => string;
+  services: ReturnType<typeof createApp>["services"];
   auditOperations: () => Array<{
     operation: string;
     status: string;
@@ -84,6 +86,7 @@ function setupGatewayHarness(prefix: string): GatewayHarness {
   return {
     app,
     token: () => services.localSecurity.getSecurityFile().mcp_bearer_token,
+    services,
     auditOperations: () =>
       services.store
         .listRecentAuditLogs(100)
@@ -253,9 +256,15 @@ describe("MCP 管理端点（仅 LocalOwner，契约 07 §2.2 / AC-R10-01）", (
     harness.close();
   });
 
-  it("POST token/rotate：返回同构连接信息且内嵌新令牌；旧令牌对 /mcp 立即 401", async () => {
+  it("POST token/rotate：返回同构连接信息且内嵌新令牌；M18 网关恒只认多令牌表（legacy 令牌 401、命名令牌不受 rotate 影响）", async () => {
     const harness = setupGatewayHarness("cheeses-mcp-rotate-");
     const oldToken = harness.token();
+    // M18：先签发一个命名令牌（HTTP 网关唯一认此形态）
+    const issued = createMcpToken(harness.services.collab, {
+      name: "网关链路令牌",
+      scopedDomainIds: [],
+      createdByUserId: "local-owner",
+    });
     const res = await requestWithHeaders(harness.app, "POST", API_PATHS.MCP_TOKEN_ROTATE);
     expect(res.status).toBe(200);
     const rotated = McpConnectionInfoResponseSchema.parse(res.json) as McpConnectionInfoResponse;
@@ -264,15 +273,21 @@ describe("MCP 管理端点（仅 LocalOwner，契约 07 §2.2 / AC-R10-01）", (
     expect(rotated.stdio_config.env.CHEESES_MCP_BEARER_TOKEN).toBe(newToken);
     expect(rotated.http_config.headers.Authorization).toBe(`Bearer ${newToken}`);
 
-    const staleOld = await requestWithHeaders(harness.app, "POST", API_PATHS.MCP_HTTP_ENDPOINT, {
-      Host: "127.0.0.1",
-      authorization: `Bearer ${oldToken}`,
-    });
-    expect(staleOld.status).toBe(401);
-    // 新令牌通过网关门（放行进入 transport 层；无端口模式不深入 transport 断言）
+    // M18（R19）：HTTP 服务化网关不回落旧本机令牌——rotate 后的新 legacy 令牌对 /mcp 仍 401
+    const staleNewLegacy = await requestWithHeaders(
+      harness.app,
+      "POST",
+      API_PATHS.MCP_HTTP_ENDPOINT,
+      {
+        Host: "127.0.0.1",
+        authorization: `Bearer ${newToken}`,
+      },
+    );
+    expect(staleNewLegacy.status).toBe(401);
+    // 命名令牌通过网关门（放行进入 transport 层；且 rotate 本机令牌不影响命名令牌）
     const fresh = await requestWithHeaders(harness.app, "POST", API_PATHS.MCP_HTTP_ENDPOINT, {
       Host: "127.0.0.1",
-      authorization: `Bearer ${newToken}`,
+      authorization: `Bearer ${issued.token}`,
     });
     expect(fresh.status).not.toBe(401);
     expect(fresh.status).not.toBe(403);
@@ -328,8 +343,15 @@ describe("合法令牌 Streamable HTTP 全链路（真实监听隔离 ephemeral 
       nodeServer.once("listening", () => resolve());
     });
     const port = (nodeServer.address() as AddressInfo).port;
+    // M18（R19）：HTTP 网关唯一认多令牌表——全链路改用命名令牌（legacy 本机令牌恒 401）
+    const issued = createMcpToken(services.collab, {
+      name: "全链路令牌",
+      scopedDomainIds: [],
+      createdByUserId: "local-owner",
+    });
+    const namedToken = issued.token;
 
-    const rpc = async (payload: Record<string, unknown>, useToken = token) => {
+    const rpc = async (payload: Record<string, unknown>, useToken = namedToken) => {
       const res = await fetch(`http://127.0.0.1:${port}/mcp`, {
         method: "POST",
         headers: {
@@ -357,15 +379,26 @@ describe("合法令牌 Streamable HTTP 全链路（真实监听隔离 ephemeral 
     expect(init.status).toBe(200);
     const serverInfo = (init.json.result as { serverInfo?: { name?: string } })?.serverInfo;
     expect(serverInfo?.name).toBe("cheeses-mcp");
+    // M18（R19 / AC-R19-01）：服务级 instructions 随 initialize 下发，写明查询语义边界
+    const instructions = (init.json.result as { instructions?: string }).instructions ?? "";
+    expect(instructions).toContain("纯子串");
+    expect(instructions).toContain("check_answerable");
+    expect(instructions).toContain("covered 仅表示");
+    expect(instructions).toContain("NOT_FOUND");
 
-    // 2) tools/list：严格 7 只读工具
+    // 2) tools/list：严格 7 只读工具；工具 description 携带查询语义（search_concepts
+    //    纯子串约束在工具 description 与 instructions 两处单源交付）
     const list = await rpc({ jsonrpc: "2.0", id: 2, method: "tools/list" });
     expect(list.status).toBe(200);
-    const toolNames = ((list.json.result as { tools: Array<{ name: string }> }).tools ?? []).map(
-      (tool) => tool.name,
-    );
+    const tools =
+      (list.json.result as { tools: Array<{ name: string; description?: string }> }).tools ?? [];
+    const toolNames = tools.map((tool) => tool.name);
     expect(toolNames).toHaveLength(7);
     expect(JSON.stringify(toolNames)).not.toContain("ask_question");
+    const searchTool = tools.find((tool) => tool.name === "search_concepts");
+    expect(searchTool?.description).toContain("纯子串");
+    const answerableTool = tools.find((tool) => tool.name === "check_answerable");
+    expect(answerableTool?.description).toContain("预检");
 
     // 3) tools/call check_readiness
     const readiness = await rpc({
@@ -392,16 +425,19 @@ describe("合法令牌 Streamable HTTP 全链路（真实监听隔离 ephemeral 
     });
     expect(evil.status).toBe(403);
 
-    // 5) rotate 后旧令牌立即 401（真实链路复验），新令牌恢复可用
+    // 5) M18：HTTP 网关恒只认多令牌表——rotate 本机令牌后命名令牌不受影响，legacy 令牌恒 401
     const rotateRes = await fetch(`http://127.0.0.1:${port}${API_PATHS.MCP_TOKEN_ROTATE}`, {
       method: "POST",
     });
     expect(rotateRes.status).toBe(200);
-    const stale = await rpc({ jsonrpc: "2.0", id: 10, method: "tools/list" }, token);
-    expect(stale.status).toBe(401);
-    const freshToken = services.localSecurity.getSecurityFile().mcp_bearer_token;
-    const fresh = await rpc({ jsonrpc: "2.0", id: 11, method: "tools/list" }, freshToken);
-    expect(fresh.status).toBe(200);
+    const namedStillWorks = await rpc({ jsonrpc: "2.0", id: 10, method: "tools/list" });
+    expect(namedStillWorks.status).toBe(200);
+    const freshLegacyToken = services.localSecurity.getSecurityFile().mcp_bearer_token;
+    const legacyRejected = await rpc(
+      { jsonrpc: "2.0", id: 11, method: "tools/list" },
+      freshLegacyToken,
+    );
+    expect(legacyRejected.status).toBe(401);
 
     // 6) 全部 MCP 查询与网关拦截均落审计（EC-15 锚点：category=mcp_query）
     const logs = services.store

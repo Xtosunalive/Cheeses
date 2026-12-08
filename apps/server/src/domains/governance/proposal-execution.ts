@@ -28,6 +28,22 @@ function stringArrayFromRecord(record: Record<string, unknown>, key: string): st
 }
 
 /**
+ * 治理域统一用户身份守卫（从 ChangeProposalService 抽出共享，M18 跨作者路由复用）：
+ * 匿名 401；非登录成员身份（系统/AI 消费端）一律 403。
+ */
+export function assertGovernanceUserAuth(
+  auth: AuthContext,
+): Extract<AuthContext, { kind: "user" }> {
+  if (auth.kind === "anonymous") {
+    throw new CheesesError(401, "UNAUTHORIZED", "未登录或会话已失效，请重新登录。");
+  }
+  if (auth.kind !== "user") {
+    throw new CheesesError(403, "ROLE_FORBIDDEN", "当前身份无权操作变更申请。");
+  }
+  return auth;
+}
+
+/**
  * 解析提案目标所属的全部知识域 ID（用于多域 Steward 派单与审批权判定）。
  */
 export function resolveTargetDomainIds(
@@ -74,6 +90,28 @@ export function resolveTargetDomainIds(
   if (targetConceptId) {
     const target = store.getConceptById(targetConceptId)?.concept;
     if (target) return uniqueStrings(target.domain_ids);
+  }
+  // M18（R18）：归并提案派单域 = attach_certified 目标概念域 ∪ 候选证据文档 resolved_domain_ids 并集。
+  const cluster = store.listSynonymClusters().find((entry) => entry.cluster_id === targetId);
+  if (cluster) {
+    const domainIds = new Set<string>();
+    if (cluster.target_mode === "attach_certified") {
+      for (const id of store.getConceptById(cluster.primary_key)?.concept.domain_ids ?? []) {
+        domainIds.add(id);
+      }
+    }
+    for (const key of [cluster.primary_key, ...cluster.member_pending_keys]) {
+      const pending = store.getPendingConcept(key);
+      if (!pending) continue;
+      for (const ev of pending.evidence) {
+        for (const id of store.getDocumentById(ev.document_id)?.resolved_domain_ids ?? []) {
+          domainIds.add(id);
+        }
+      }
+    }
+    if (domainIds.size > 0) {
+      return uniqueStrings([...domainIds]);
+    }
   }
   return uniqueStrings(stringArrayFromRecord(patchPayload, "domain_ids"));
 }

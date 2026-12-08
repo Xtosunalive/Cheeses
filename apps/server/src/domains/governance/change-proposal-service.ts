@@ -22,7 +22,9 @@ import {
 import type { CommandService } from "../../core/command.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import { findRiskPolicyByActionId } from "../../core/risk-policy.js";
+import { routeCrossAuthorSynonymClusterProposals } from "./cross-user-routing.js";
 import {
+  assertGovernanceUserAuth,
   commitGovernanceTx,
   executeApprovedProposal,
   formatProposalActionLabel,
@@ -60,17 +62,17 @@ export class ChangeProposalService {
     this.auditChain = auditChain;
   }
 
-  private assertUserAuth(auth: AuthContext) {
-    if (auth.kind === "anonymous") {
-      throw new CheesesError(401, "UNAUTHORIZED", "未登录或会话已失效，请重新登录。");
-    }
-    if (auth.kind !== "user") {
-      throw new CheesesError(403, "ROLE_FORBIDDEN", "当前身份无权操作变更申请。");
-    }
-    return auth;
+  /** M18（R18/AC-R18-01）：跨作者 Stage 2 归并 → 路由 Steward 提案（幂等，返回新建数）。 */
+  routeCrossAuthorSynonymClusters(auth: AuthContext): number {
+    return routeCrossAuthorSynonymClusterProposals({
+      store: this.store,
+      collab: this.collab,
+      auth,
+      createProposal: (input) => this.createProposal(input, auth),
+    });
   }
 
-  private txCommit(params: Parameters<typeof commitGovernanceTx>[2]): void {
+  txCommit(params: Parameters<typeof commitGovernanceTx>[2]): void {
     commitGovernanceTx(this.collab, this.auditChain, params);
   }
 
@@ -79,7 +81,7 @@ export class ChangeProposalService {
   }
 
   createProposal(input: CreateChangeProposalRequest, auth: AuthContext): ChangeProposal {
-    const user = this.assertUserAuth(auth);
+    const user = assertGovernanceUserAuth(auth);
     const { action_id, target_id, patch_payload } = input;
     validateProposalPatchPayload(this.store, action_id, target_id, patch_payload, user);
     const domains = this.store.getOntology().domains;
@@ -164,7 +166,7 @@ export class ChangeProposalService {
   }
 
   private assertCanReviewProposal(auth: AuthContext, proposal: ChangeProposal): void {
-    const user = this.assertUserAuth(auth);
+    const user = assertGovernanceUserAuth(auth);
     if (user.system_role === "owner") return;
 
     const domains = this.store.getOntology().domains;
@@ -206,7 +208,7 @@ export class ChangeProposalService {
     input: ReviewProposalRequest,
     auth: AuthContext,
   ): Promise<ProposalActionResponse> {
-    const user = this.assertUserAuth(auth);
+    const user = assertGovernanceUserAuth(auth);
     const proposal = getChangeProposalById(this.collab, proposalId);
     if (!proposal) {
       throw new CheesesError(404, "NOT_FOUND", "未找到对应的变更申请。");
@@ -315,7 +317,7 @@ export class ChangeProposalService {
     readonly auth: AuthContext;
     readonly requireSubmitterOnly?: boolean;
   }): ProposalActionResponse {
-    const user = this.assertUserAuth(params.auth);
+    const user = assertGovernanceUserAuth(params.auth);
     const proposal = getChangeProposalById(this.collab, params.proposalId);
     if (!proposal) {
       throw new CheesesError(404, "NOT_FOUND", "未找到对应的变更申请。");

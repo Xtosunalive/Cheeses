@@ -25,7 +25,11 @@ import {
 } from "./model-config.js";
 import { PiiGuard } from "./pii-guard.js";
 import { DISCOVERY_SYSTEM_PROMPT, WIKI_SYSTEM_PROMPT } from "./prompt-fence.js";
-import { classifyDocCompileState, computePiiPolicyHash } from "./watermark.js";
+import {
+  classifyDocCompileState,
+  computeDiscoveryModelFingerprint,
+  computePiiPolicyHash,
+} from "./watermark.js";
 
 /**
  * AI 引擎域门面（M8：模型槽位状态 + 连通实测；ADR-051 / 契约 07 §2.2）：
@@ -76,8 +80,13 @@ export class AiService {
       ignore_path_prefixes: ignorePaths.map((entry) => entry.path_prefix),
     };
     const piiPolicyHash = computePiiPolicyHash(this.security.getPiiConfig());
-    const latestCompleted = this.store.getLatestCompletedRun("discovery");
-    const processedHashes = latestCompleted?.doc_hashes ?? {};
+    // M18（ADR-093）：水位基线与发现管线同口径——取最新终态运行（failed 运行中记下的
+    // truncated 保留水位同样可见），截断保留文档不计入待扫描（防重复白烧计数一致）。
+    const latestTerminal =
+      lastRun && lastRun.status !== "running"
+        ? lastRun
+        : this.store.getLatestCompletedRun("discovery");
+    const processedHashes = latestTerminal?.doc_hashes ?? {};
     const authorizedDocs = this.store.listDocuments().filter(
       (runtimeDoc) =>
         !runtimeDoc.document.excluded_by_blacklist &&
@@ -96,12 +105,18 @@ export class AiService {
     );
     let pendingDeltaDocsCount = 0;
     let piiSkippedDocsCount = 0;
+    // M18（ADR-093）：truncated 保留态与状态页同口径判定——截断保留文档不计入待扫描
+    // （防重复白烧 Token），换模型或改文后自动回流 pending。
+    const discoveryModelFingerprint = discoverySlot
+      ? computeDiscoveryModelFingerprint(discoverySlot)
+      : "";
     for (const runtimeDoc of authorizedDocs) {
       const state = classifyDocCompileState(
         runtimeDoc.document.id,
         runtimeDoc.document.content_hash,
         processedHashes,
         piiPolicyHash,
+        discoveryModelFingerprint,
       );
       if (state === "pending") {
         pendingDeltaDocsCount += 1;
@@ -260,3 +275,11 @@ export {
   resolveAiModelSlots,
   resolveAiTimeoutMs,
 } from "./model-config.js";
+// M18 跨人网络效应公共面（domains/governance 经门面消费，Rule 5a 禁深导私有文件）：
+export {
+  buildCrossAuthorClusterProposalInput,
+  buildRelationProvenanceBaseSnapshot,
+  collectCrossAuthorSynonymClusters,
+  resolvePendingRelationCrossUserProvenance,
+} from "./cross-user-growth.js";
+export { readOrgUserDirectory } from "./org-pii-bridge.js";

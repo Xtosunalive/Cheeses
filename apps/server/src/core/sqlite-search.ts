@@ -72,6 +72,8 @@ function conceptHitFromRecord(record: RuntimeConcept, rawQuery: string): SearchC
     snippet,
     match_field: matchField,
     note_path: c.note_path,
+    // v2.0 M18（R18 / 剧本 21 ②）：已确认概念用既有归属（created_by_user_id）作消歧锚点 id
+    owner_user_id: c.created_by_user_id ?? null,
   };
 }
 
@@ -129,6 +131,8 @@ export function searchReadModel(
       snippet: pending.name,
       match_field: "name",
       note_path: "",
+      // v2.0 M18（R18 / 剧本 21 ②）：候选命中带归属作者 id，供前端联表消歧展示
+      owner_user_id: pending.owner_user_id ?? null,
     });
   }
 
@@ -155,6 +159,8 @@ export function searchReadModel(
       title: row.title,
       snippet,
       ...(hit ? { locator: `L${hit.line}` } : {}),
+      // v2.0 M18（R18 / 剧本 21 ②）：文档命中带归属作者 id，仅供消歧联表
+      author_user_id: runtimeDoc?.document.author_user_id ?? null,
     });
   }
 

@@ -1,5 +1,3 @@
-import fs from "node:fs";
-import path from "node:path";
 import {
   type McpCheckReadinessOutput,
   type McpGetConceptEvidenceOutput,
@@ -21,46 +19,55 @@ import {
   normalizeText,
   passesReadGate,
   peerIdOf,
-  readLineAt,
   splitSearchTerms,
   toConceptSummary,
 } from "./gate-shared.js";
 
 /**
- * MCP 读侧单点安全门禁（契约 06 §5.4 数据门铁律 / R10 / AC-R10-03 / EC-15 / v1.3 ADR-073）：
+ * MCP 读侧单点安全门禁（契约 06 §5.4 数据门铁律 / R10 / AC-R10-03 / EC-15 / v1.3 ADR-073 /
+ * v2.0 M18 R19 / AC-R19-01）：
  * - 全部 MCP 工具查询共用唯一谓词 `lifecycle=active AND certification=certified AND
  *   format_status=valid AND mcp_accessible=1`（门禁列唯一由 core/policy 按
  *   `access_policy.mcp_exposure` 投影），先过滤再计数（`search_concepts` 的
  *   `total` 严格等于过滤后授权数，LIMIT/OFFSET 在过滤后应用）；
+ * - **M18 多令牌域交集**：携带命名令牌时有效域 = `mcp_exposure.allowed_domain_ids ∩
+ *   token.scoped_domain_ids`，A 令牌看不到 B 域；`check_answerable / search_concepts /
+ *   get_concept*` 统一按交集查前过滤，`total` 0 泄露；
  * - 按 ID 查询未开放域 / `pending` / `invalid` / 真不存在时一律返回同一
  *   `NOT_FOUND` 形态（越权与不存在完全不可区分，防存在性探测）；
  * - `get_concept_relations` 仅返回两端点均过谓词的边（对端未授权整条隐藏，防借边探测）；
- * - `get_source_excerpt` 仅按概念真实内嵌 `evidence[]` 定位，`fs.realpathSync` 沙箱
- *   核验目标文件必须在库内且与证据记录一致，越界路径一律 NOT_FOUND 并记审计 blocked；
+ * - **M18 快照摘录**：`get_source_excerpt` 一律改读确认时落盘的 `evidence.excerpt`
+ *   快照（绝不重读原文正文、零文件系统访问）；`drifted` 仍由文件哈希状态比对得出
+ *   （store 文档同步态）；
  * - 每次工具调用（成功 / 真不存在 / 越权阻断）均 `appendAiAuditLog`（category
  *   `mcp_query`，绝不写原文正文，带保留天数清理）。
  */
 
 export interface McpReadGateDeps {
   readonly store: ReadModelStore;
-  /** 库根 realpath（realpath 沙箱边界；组合根已在创建时 fs.realpathSync）。 */
-  readonly libraryRealDir: string;
   /** 审计保留天数解析（现读 `.cheeses/local-security.json`，绝不缓存）。 */
   readonly resolveRetentionDays: () => number;
+  /**
+   * M18（R19 / AC-R19-01）：命名令牌绑定的知识域子集（`token.scoped_domain_ids`）。
+   * `undefined` = 不叠加令牌约束（legacy 本机令牌 / 设置页试测，全量全局开放域）；
+   * 显式数组（含空数组 `[]`）时有效域 = 全局开放域 ∩ 本集合（fail-closed：空集恒 0 域可见）。
+   */
+  readonly tokenScopedDomainIds?: readonly string[];
   /** 可选读前保鲜/令牌复核钩子（stdio 独立长连接用，确保跨进程撤权/删改/轮换立即生效）。 */
   readonly beforeRead?: () => void;
 }
 
 export class McpReadGate {
   private readonly store: ReadModelStore;
-  private readonly libraryRealDir: string;
   private readonly auditWriter: McpAuditWriter;
+  private readonly scopedDomainSet: ReadonlySet<string> | null;
   private readonly beforeRead?: () => void;
 
   constructor(deps: McpReadGateDeps) {
     this.store = deps.store;
-    this.libraryRealDir = deps.libraryRealDir;
     this.auditWriter = new McpAuditWriter(deps.store, deps.resolveRetentionDays);
+    this.scopedDomainSet =
+      deps.tokenScopedDomainIds !== undefined ? new Set(deps.tokenScopedDomainIds) : null;
     this.beforeRead = deps.beforeRead;
   }
 
@@ -69,27 +76,34 @@ export class McpReadGate {
     this.beforeRead?.();
     const authorized: RuntimeConcept[] = [];
     for (const record of this.store.conceptsById.values()) {
-      if (passesReadGate(record)) {
+      if (this.passesReadGateWithScope(record)) {
         authorized.push(record);
       }
     }
     return authorized;
   }
 
-  /** 按 ID 门禁判定：库内存在但未过谓词（未授权/pending/invalid）与真不存在同样返回 undefined。 */
+  /** 按 ID 门禁判定：库内存在但未过谓词（未授权/pending/invalid/令牌域外）与真不存在同样返回 undefined。 */
   findAuthorizedConcept(conceptId: string): RuntimeConcept | undefined {
     this.beforeRead?.();
     const record = this.store.getConceptById(conceptId);
-    if (!record || !passesReadGate(record)) {
+    if (!record || !this.passesReadGateWithScope(record)) {
       return undefined;
     }
     return record;
   }
 
-  /** 开放知识域计数（v1.3：`access_policy.mcp_exposure.allowed_domain_ids` 生效清单）。 */
+  /**
+   * 有效开放知识域计数（M18：命名令牌取 `全局开放域 ∩ 令牌域` 交集基数；legacy 取全局开放域）。
+   */
   countAuthorizedDomains(): number {
     this.beforeRead?.();
-    return this.store.getAccessPolicyState().access_policy.mcp_exposure.allowed_domain_ids.length;
+    const allowed = this.store.getAccessPolicyState().access_policy.mcp_exposure.allowed_domain_ids;
+    const scoped = this.scopedDomainSet;
+    if (!scoped) {
+      return allowed.length;
+    }
+    return allowed.filter((domainId) => scoped.has(domainId)).length;
   }
 
   countAuthorizedConcepts(): number {
@@ -99,6 +113,21 @@ export class McpReadGate {
   /** 概念可检索词条（名称 + 别名 + 标签，供确定性可答性匹配复用）。 */
   conceptSearchTerms(record: RuntimeConcept): string[] {
     return [...record.concept.aliases, ...record.concept.tags, record.concept.name];
+  }
+
+  /** 读侧门禁唯一谓词 + M18 令牌域交集（概念全部所属域均须落在有效开放域集合内）。 */
+  private passesReadGateWithScope(record: RuntimeConcept): boolean {
+    if (!passesReadGate(record)) {
+      return false;
+    }
+    const scoped = this.scopedDomainSet;
+    if (!scoped) {
+      return true;
+    }
+    return (
+      record.concept.domain_ids.length > 0 &&
+      record.concept.domain_ids.every((domainId) => scoped.has(domainId))
+    );
   }
 
   // --- L0：check_readiness ---
@@ -233,7 +262,7 @@ export class McpReadGate {
     };
   }
 
-  // --- L2：get_source_excerpt（realpath 沙箱 + drifted 警示，AC-R10-04） ---
+  // --- L2：get_source_excerpt（M18：一律读确认时落盘的 evidence.excerpt 快照，AC-R19-01） ---
 
   async getSourceExcerpt(
     identity: McpAuditIdentity,
@@ -257,34 +286,29 @@ export class McpReadGate {
       return MCP_NOT_FOUND_RESULT;
     }
 
-    const sandbox = this.resolveEvidenceFile(evidence.relative_path, evidence.document_id);
-    if (!sandbox.ok) {
-      // 沙箱越界/登记不一致属主动越权尝试：统一记 blocked（EC-15）。
+    // v1.3 P0-2 数据门沿用（M18 快照化后仍纯 store 判定、零文件读取）：证据来源文档
+    // 已拉黑/排除 → 与原文读取时代同口径 NOT_FOUND；登记文档已删除（证据成孤儿）同口径。
+    const registeredDoc = this.store.getDocumentById(evidence.document_id);
+    const ignorePaths = this.store.getOntology().ignore_paths;
+    const sourceBlacklisted =
+      !registeredDoc ||
+      registeredDoc.document.excluded_by_blacklist ||
+      isBlacklistedRelPath(registeredDoc.document.relative_path, ignorePaths);
+    if (sourceBlacklisted) {
       this.audit(
         identity,
         "get_source_excerpt",
         startedAt,
         "blocked",
         [record.concept.id, evidence.document_id],
-        sandbox.reason,
+        "证据来源文档位于已排除目录或已不存在（数据门拒绝）",
       );
       return MCP_NOT_FOUND_RESULT;
     }
 
     const line = Number(evidence.locator.slice(1));
-    const excerpt = readLineAt(sandbox.absolutePath, line);
-    if (excerpt === null) {
-      this.audit(
-        identity,
-        "get_source_excerpt",
-        startedAt,
-        "error",
-        [record.concept.id, evidence.document_id],
-        "原文行号超出当前文档范围或文件不可读",
-      );
-      return MCP_NOT_FOUND_RESULT;
-    }
-
+    // ADR-094 / AC-R19-01：摘录一律取确认时落盘快照（绝不重读原文正文，零文件访问）；
+    // drifted 仍由文件哈希状态比对得出（store 文档同步态投影）。
     const runtimeDoc = this.store.getDocumentById(evidence.document_id);
     const drifted = runtimeDoc?.document.status === "drifted";
     this.audit(
@@ -293,53 +317,18 @@ export class McpReadGate {
       startedAt,
       "ok",
       [record.concept.id, evidence.document_id],
-      `沙箱读取 ${evidence.locator}（drifted=${drifted}）`,
+      `快照摘录 ${evidence.locator}（drifted=${drifted}）`,
     );
     return {
       status: "FOUND",
       concept_id: record.concept.id,
       document_id: evidence.document_id,
       locator: evidence.locator,
-      excerpt,
+      excerpt: evidence.excerpt,
       relative_path: evidence.relative_path,
       line,
       drifted,
     };
-  }
-
-  /**
-   * realpath 沙箱核验（Rule 1 / AC-R10-04）：目标真实路径必须仍在库内、库内登记的
-   * 同相对路径文档存在且 document_id 与证据记录一致，杜绝越界路径与伪造定位。
-   */
-  private resolveEvidenceFile(
-    relativePath: string,
-    documentId: string,
-  ): { ok: true; absolutePath: string } | { ok: false; reason: string } {
-    let realFile: string;
-    try {
-      realFile = fs.realpathSync(path.join(this.libraryRealDir, relativePath));
-    } catch {
-      return { ok: false, reason: "证据目标文件无法定位（沙箱拒绝）" };
-    }
-    const inside =
-      realFile === this.libraryRealDir || realFile.startsWith(this.libraryRealDir + path.sep);
-    if (!inside) {
-      return { ok: false, reason: "证据目标文件越出知识库（沙箱拒绝）" };
-    }
-    const registered = this.store.getDocumentByRelPath(relativePath);
-    if (!registered || registered.document.id !== documentId) {
-      return { ok: false, reason: "证据相对路径与登记文档不一致（沙箱拒绝）" };
-    }
-    // v1.3（ADR-073）：MCP 暴露门禁收口在概念级 `mcp_accessible` 谓词（与 get_concept_evidence
-    // 同口径）；来源文档侧仍强制黑名单零可见（ignore_paths 对 MCP 完全不可见）。
-    const ignorePaths = this.store.getOntology().ignore_paths;
-    if (
-      registered.document.excluded_by_blacklist ||
-      isBlacklistedRelPath(registered.document.relative_path, ignorePaths)
-    ) {
-      return { ok: false, reason: "证据来源文档位于已排除目录（数据门拒绝）" };
-    }
-    return { ok: true, absolutePath: realFile };
   }
 
   // --- 审计（契约 06 §5.2 ai_audit_logs：仅 ID 与脱敏摘要，绝不写原文正文） ---

@@ -181,7 +181,8 @@ describe("mcp-stdio 独立入口真机冒烟（P1-2 回归 + fail-closed）", ()
     await waitForExit(handle, FRAME_TIMEOUT_MS);
     expect(handle.child.exitCode).toBe(2);
     expect(handle.stdoutText).toBe(""); // fail-closed 前零协议输出
-    expect(handle.stderrText).toContain("与本机安全文件中的令牌不一致");
+    // M18（R19）：多令牌注册表认证失配（含旧令牌回落失配）一律 fail-closed 退出
+    expect(handle.stderrText).toContain("fail-closed");
     // 首次 load 已生成安全文件（错配比对依据真实存在）
     expect(
       fs.readFileSync(path.join(vault.realDir, ".cheeses/local-security.json"), "utf8"),

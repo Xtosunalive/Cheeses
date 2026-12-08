@@ -16,7 +16,13 @@ import { MCP_TOOL_NAMES } from "../constants.js";
 
 /** 可答性预检请求体：MCP 工具输入与 HTTP 请求体共用同一 Schema（单一真身，零漂移）。 */
 export const CheckAnswerableRequestSchema = z.strictObject({
-  question: z.string().trim().min(1, "问题不能为空"),
+  question: z
+    .string()
+    .trim()
+    .min(1, "问题不能为空")
+    .describe(
+      "整句自然语言问话。covered 仅表示命中概念名，不代表库中有答案；请勿把本工具当作检索用。",
+    ),
 });
 export type CheckAnswerableRequest = z.infer<typeof CheckAnswerableRequestSchema>;
 
@@ -108,3 +114,63 @@ export type McpConnectionInfoResponse = z.infer<typeof McpConnectionInfoResponse
  * `POST /api/mcp/token/rotate` 请求体恒为空（契约 07 §2.1 同款「无载荷写动作」）。
  */
 export type McpTokenRotateResponse = McpConnectionInfoResponse;
+
+// --- v2.0 M18 多命名令牌管理（契约 07 §4.2 / R19 / AC-R19-01，仅 Owner） ---
+// `GET/POST /api/mcp/tokens` 与 `DELETE /api/mcp/tokens/:id`：多命名 Bearer 令牌的
+// 列表 / 签发 / 单独吊销。有效域 = `mcp_exposure.allowed_domain_ids ∩ token.scoped_domain_ids`；
+// 旧 `POST /api/mcp/token/rotate` 与 `GET /api/mcp/connection-info` 保留（stdio 未显式
+// 配置多令牌时向下兼容读旧本机令牌）。铁律同上：明文令牌只在创建响应出现一次，
+// 严禁入库真身文件、严禁写日志；列表响应只含脱敏元数据。
+
+/** 令牌状态：`revoked` 由存储层 `revoked_at` 非空派生（零冗余状态列）。 */
+export const McpTokenStatusSchema = z.enum(["active", "revoked"]);
+export type McpTokenStatus = z.infer<typeof McpTokenStatusSchema>;
+
+/**
+ * 命名令牌脱敏元数据（列表项）：绝不含明文令牌或令牌哈希。`last_used_at` 为 null
+ * 表示签发后尚未被任何 MCP 客户端使用；消费侧按「缺省即 null」处理。
+ */
+export const McpTokenInfoSchema = z.strictObject({
+  token_id: z.string().min(1),
+  name: z.string().min(1),
+  scoped_domain_ids: z.array(z.string().min(1)),
+  status: McpTokenStatusSchema,
+  created_at: z.string().min(1),
+  last_used_at: z.string().min(1).nullable().optional(),
+});
+export type McpTokenInfo = z.infer<typeof McpTokenInfoSchema>;
+
+/** `GET /api/mcp/tokens` 响应：仅脱敏元数据列表（含已吊销项，供设置页展示与审计）。 */
+export const McpTokenListResponseSchema = z.strictObject({
+  tokens: z.array(McpTokenInfoSchema),
+});
+export type McpTokenListResponse = z.infer<typeof McpTokenListResponseSchema>;
+
+/**
+ * `POST /api/mcp/tokens` 请求体：命名 + 开放知识域子集。`scoped_domain_ids` 至少 1 项
+ * （零域令牌无可见面，属误配置，签发侧直接 422 拦截）；域 id 合法性归服务端校验。
+ */
+export const McpTokenCreateRequestSchema = z.strictObject({
+  name: z.string().trim().min(1, "令牌名称不能为空").max(60, "令牌名称最长 60 字"),
+  scoped_domain_ids: z.array(z.string().min(1)).min(1, "至少绑定 1 个开放知识域"),
+});
+export type McpTokenCreateRequest = z.infer<typeof McpTokenCreateRequestSchema>;
+
+/**
+ * `POST /api/mcp/tokens` 响应：`token` 为一次性明文 Bearer 令牌（仅此一次返回，服务端
+ * 只存 sha256 哈希）；`info` 为脱敏元数据；`stdio_config / http_config` 复用既有
+ * connection-info 双传输形态并为该令牌定制（内嵌本次明文令牌，复制即可用）。
+ */
+export const McpTokenCreatedResponseSchema = z.strictObject({
+  token: z.string().min(1),
+  info: McpTokenInfoSchema,
+  stdio_config: McpStdioConfigSchema,
+  http_config: McpHttpConfigSchema,
+});
+export type McpTokenCreatedResponse = z.infer<typeof McpTokenCreatedResponseSchema>;
+
+/** `DELETE /api/mcp/tokens/:id` 响应：单独吊销成功（不影响其他令牌）。 */
+export const McpTokenRevokeResponseSchema = z.strictObject({
+  revoked: z.literal(true),
+});
+export type McpTokenRevokeResponse = z.infer<typeof McpTokenRevokeResponseSchema>;

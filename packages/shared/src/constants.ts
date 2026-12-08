@@ -207,6 +207,10 @@ export const API_PATHS = {
   MCP_TOKEN_ROTATE: "/api/mcp/token/rotate",
   MCP_CHECK_ANSWERABLE: "/api/mcp/check-answerable",
 
+  // --- v2.0 M18 新增（契约 07 §4.2 / R19 / AC-R19-01：多命名 Bearer 令牌管理，仅 Owner） ---
+  MCP_TOKENS: "/api/mcp/tokens",
+  MCP_TOKEN_BY_ID: "/api/mcp/tokens/:id",
+
   // --- v2.0 M15 新增（认证与会话 / 组织与账号 / 整包备份恢复 / 哈希审计链校验） ---
   AUTH_STATUS: "/api/auth/status",
   AUTH_BOOTSTRAP_OWNER: "/api/auth/bootstrap-owner",
@@ -259,6 +263,7 @@ export const apiPathHelpers = {
   relationPendingReject: (pendingRelId: string): string =>
     `/api/relations/pending/${encodeURIComponent(pendingRelId)}/reject`,
   domainById: (id: string): string => `/api/domains/${encodeURIComponent(id)}`,
+  mcpTokenById: (tokenId: string): string => `/api/mcp/tokens/${encodeURIComponent(tokenId)}`,
   aiWikiDraftByConcept: (conceptId: string): string =>
     `/api/ai/wiki/draft/${encodeURIComponent(conceptId)}`,
   orgAccountById: (id: string): string => `/api/org/accounts/${encodeURIComponent(id)}`,

@@ -130,4 +130,8 @@ export const ERROR_REGISTRY: Record<ErrorCode, { status: number; userMessage: st
     status: 409,
     userMessage: "当前变更提案状态不允许执行该操作，请刷新后重试。",
   },
+  AI_OUTPUT_TRUNCATED: {
+    status: 502,
+    userMessage: "模型返回的内容不完整（输出被截断），本次草稿已放弃，请缩小范围或稍后重试。",
+  },
 };

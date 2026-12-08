@@ -56,6 +56,7 @@ import { createDomainRoutes } from "./routes/domains.js";
 import { createGovernanceRoutes } from "./routes/governance.js";
 import { createGraphRoutes } from "./routes/graph.js";
 import type { AppEnv } from "./routes/helpers.js";
+import { createMcpTokenRoutes } from "./routes/mcp-tokens.js";
 import { createMcpRoutes } from "./routes/mcp.js";
 import { createAuthMiddleware } from "./routes/middleware/auth.js";
 import { createOrgRoutes } from "./routes/org.js";
@@ -208,7 +209,17 @@ function buildHonoApp(services: ServerServices) {
     .route("/", createGovernanceRoutes(services.triageQueue, services.governanceProposals))
     .route("/", createGraphRoutes(services.ontology))
     .route("/", createSearchRoutes(services.search))
-    .route("/", createMcpRoutes(services.mcp))
+    .route("/", createMcpRoutes(services.mcp, services.config))
+    .route(
+      "/",
+      createMcpTokenRoutes({
+        collab: services.collab,
+        auditChain: services.auditChain,
+        localSecurity: services.localSecurity,
+        mcp: services.mcp,
+        domains: services.domains,
+      }),
+    )
     .route("/", createAuthRoutes(services.authStack, services.collab, services.auditChain))
     .route("/", createOrgRoutes(services.org))
     .route("/", createBackupRoutes(services.backup))
@@ -225,6 +236,8 @@ export function createApp(options: CreateAppOptions) {
     loadServerConfig({
       CHEESES_LIBRARY_DIR: libraryRealDir,
       CHEESES_AUTH_MODE: options.authMode ?? "disabled_local_only",
+      CHEESES_TRUSTED_HOSTS: process.env.CHEESES_TRUSTED_HOSTS,
+      CHEESES_TRUSTED_ORIGINS: process.env.CHEESES_TRUSTED_ORIGINS,
     });
   const collab = options.collab ?? CollabSqliteEngine.open(libraryRealDir);
   const auditChain = new AuditChainManager(libraryRealDir, collab);
@@ -312,7 +325,7 @@ export function createApp(options: CreateAppOptions) {
   }
   const search = new SearchService(store);
   // M10 本机 MCP（ADR-053）：只读工具层 + 双传输门面（POST /mcp 数据门 + stdio 独立入口）。
-  const mcp = new McpService({ store, libraryRealDir, localSecurity });
+  const mcp = new McpService({ store, libraryRealDir, localSecurity, collab, auditChain });
   const org = new OrgService({
     collab,
     auditChain,

@@ -1,20 +1,24 @@
 import crypto from "node:crypto";
-import type { PiiConfig } from "@cheeses/shared";
+import type { AiModelSlot, PiiConfig } from "@cheeses/shared";
 
 /**
- * 语义编译三态水位纯函数（ADR-083，零 DDL 变更）：
- * 在 `ai_runs.doc_hashes`（`Record<docId, string>`）上区分三态：
+ * 语义编译多态水位纯函数（ADR-083 三态 + v2.0 M18 第 4 态，ADR-093）：
+ * 在 `ai_runs.doc_hashes`（`Record<docId, string>`）上区分四态：
  * - `completed`：值为 `contentHash`；
  * - `pii_skipped`：值为 `pii_skipped:<piiPolicyHash>:<contentHash>`；
- * - `pending`：其余（未扫过 / 原文变动 / PII 策略变动，自动回流待扫描）。
+ * - `truncated_hold`：值为 `truncated:<modelFingerprint>:<contentHash>`（M18 / ADR-093：
+ *   输出持续截断被诚实作废的文档，不推进完成水位；同模型同内容防重复白烧 Token，
+ *   换模型或内容变更后自动回流待扫描）；
+ * - `pending`：其余（未扫过 / 原文变动 / PII 策略变动 / 模型指纹变动，自动回流待扫描）。
  *
  * 点完「立即扫描」后 `pending_delta_docs_count` 必然归 0；被 `skip_document` 跳过的
  * 文档独立记入 `pii_skipped_docs_count`，只有原文内容或隐私配置发生变化时才回流重扫。
  */
 
 const PII_SKIPPED_PREFIX = "pii_skipped:";
+const TRUNCATED_PREFIX = "truncated:";
 
-export type DocCompileState = "pending" | "completed" | "pii_skipped";
+export type DocCompileState = "pending" | "completed" | "pii_skipped" | "truncated_hold";
 
 /** 计算 PII 配置稳定指纹（任一开关/模式/自定义项/白名单变化都会令旧跳过水位自动失效）。 */
 export function computePiiPolicyHash(config: PiiConfig): string {
@@ -41,17 +45,41 @@ export function computePiiPolicyHash(config: PiiConfig): string {
   return crypto.createHash("sha256").update(JSON.stringify(canonical)).digest("hex").slice(0, 16);
 }
 
-/** 编码「因 PII skip_document 跳过」的三态水位值。 */
+/**
+ * 计算发现模型槽位稳定指纹（M18 / ADR-093 截断水位第 1 段）：接口地址 + 模型名任何
+ * 变化都会令旧 `truncated` 水位自动失效（换模型 = 允许重试，绝不永久锁死文档）。
+ */
+export function computeDiscoveryModelFingerprint(
+  slot: Pick<AiModelSlot, "base_url" | "model">,
+): string {
+  return crypto
+    .createHash("sha256")
+    .update(`${slot.base_url.trim().toLowerCase()}|${slot.model.trim()}`)
+    .digest("hex")
+    .slice(0, 16);
+}
+
+/** 编码「因 PII skip_document 跳过」的水位值。 */
 export function encodePiiSkippedWatermark(contentHash: string, piiPolicyHash: string): string {
   return `${PII_SKIPPED_PREFIX}${piiPolicyHash}:${contentHash}`;
 }
 
-/** 判定单篇文档相对当前 `(contentHash, piiPolicyHash)` 的三态编译状态。 */
+/**
+ * 编码第 4 种水位态（M18 / ADR-093）：`truncated:<model_fingerprint>:<content_hash>`。
+ * 语义 = 该文档在本模型下输出持续截断、整批诚实作废，完成水位不推进；同模型同内容
+ * 直接跳过防重复白烧 Token，模型或内容变化后自动回流 `pending`。
+ */
+export function encodeTruncatedWatermark(modelFingerprint: string, contentHash: string): string {
+  return `${TRUNCATED_PREFIX}${modelFingerprint}:${contentHash}`;
+}
+
+/** 判定单篇文档相对当前 `(contentHash, piiPolicyHash, modelFingerprint)` 的多态编译状态。 */
 export function classifyDocCompileState(
   docId: string,
   contentHash: string,
   watermarks: Readonly<Record<string, string>>,
   piiPolicyHash: string,
+  modelFingerprint: string,
 ): DocCompileState {
   const recorded = watermarks[docId];
   if (recorded === contentHash) {
@@ -62,6 +90,12 @@ export function classifyDocCompileState(
     recorded === encodePiiSkippedWatermark(contentHash, piiPolicyHash)
   ) {
     return "pii_skipped";
+  }
+  if (
+    modelFingerprint.length > 0 &&
+    recorded === encodeTruncatedWatermark(modelFingerprint, contentHash)
+  ) {
+    return "truncated_hold";
   }
   return "pending";
 }

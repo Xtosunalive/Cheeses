@@ -81,6 +81,20 @@ export const SynonymClusterSchema = z.strictObject({
 });
 export type SynonymCluster = z.infer<typeof SynonymClusterSchema>;
 
+/** 概念详情 Tab 2「术语」跨人/同人同义归并候选脱敏视图（M18 / 契约 07 §4.1，零他人私有路径）。 */
+export const ConceptSynonymClusterViewSchema = z.strictObject({
+  cluster_id: z.string().min(1),
+  target_mode: z.literal("attach_certified"),
+  primary_key: z.string().min(1),
+  member_names: z.array(z.string().min(1)).min(1),
+  rationale: z.string(),
+  author_user_ids: z.array(z.string().min(1)),
+  cross_author: z.boolean(),
+  proposal_id: z.string().min(1).nullable().optional(),
+  created_at: z.string().min(1),
+});
+export type ConceptSynonymClusterView = z.infer<typeof ConceptSynonymClusterViewSchema>;
+
 // --- pending_relations（AI 待确认候选关系；图谱主画布 0 渲染） ---
 
 export const PendingRelationRefKindSchema = z.enum(["concept", "pending"]);
@@ -101,6 +115,13 @@ export const PendingRelationSchema = z.strictObject({
   rationale: z.string().min(1),
   /** JSON 列 `evidence_json`。 */
   evidence: z.array(EvidenceSchema).default([]),
+  /**
+   * v2.0 M18（R18 / 剧本 21 ②）：候选关系归属作者与双端端点作者用户 ID（无主为 null）——
+   * 供前端按 `姓名（部门 · 角色）` 客户端联表 `GET /api/org/users` 消歧，仅 id、零组织数据复制。
+   */
+  owner_user_id: z.string().min(1).nullable().optional(),
+  source_author_user_id: z.string().min(1).nullable().optional(),
+  target_author_user_id: z.string().min(1).nullable().optional(),
   created_at: z.string().min(1),
 });
 export type PendingRelation = z.infer<typeof PendingRelationSchema>;

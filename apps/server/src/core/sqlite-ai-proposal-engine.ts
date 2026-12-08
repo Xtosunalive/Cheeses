@@ -26,20 +26,22 @@ import {
 } from "./sqlite-ai-runs-ops.js";
 import {
   type PendingRelationUpsert,
-  deleteClustersTouchingPendingsOp,
   deletePendingRelationOp,
   deletePendingRelationsTouchingRefOp,
+  getPendingRelationOp,
+  insertPendingRelationOp,
+  listPendingRelationsOp,
+  promotePendingRelationEndpointOp,
+} from "./sqlite-pending-relation-ops.js";
+import {
+  deleteClustersTouchingPendingsOp,
   deleteSynonymClusterOp,
   deleteWikiDraftOp,
-  getPendingRelationOp,
   getWikiDraftByConceptOp,
   getWikiDraftOp,
-  insertPendingRelationOp,
   insertSynonymClusterOp,
   listAllPendingRowsOp,
-  listPendingRelationsOp,
   listSynonymClustersOp,
-  promotePendingRelationEndpointOp,
   upsertWikiDraftOp,
 } from "./sqlite-proposal-ops.js";
 

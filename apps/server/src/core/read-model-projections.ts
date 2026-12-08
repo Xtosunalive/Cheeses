@@ -129,6 +129,8 @@ export function listConceptsProjection(
           : {}),
         has_drifted_source: hasDriftedSource,
         ...(piiTagged ? { pii_tagged: true } : {}),
+        // v2.0 M18（R18 / 剧本 21 ②）：已确认概念用既有归属（created_by_user_id）作消歧锚点 id
+        owner_user_id: c.created_by_user_id ?? null,
       },
     });
   }
