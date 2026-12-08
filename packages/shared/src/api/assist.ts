@@ -280,3 +280,36 @@ export const RelationSuggestionRejectResponseSchema = z.strictObject({
 export type RelationSuggestionRejectResponse = z.infer<
   typeof RelationSuggestionRejectResponseSchema
 >;
+
+// --- v3.0 M24 治理清理清单（AC-R2-12，纯规则实时只读派生，不建 SQLite 持久表） ---
+
+/**
+ * 5 类清理项（契约 07）：`isolated_node`（size=1 孤立点）与 `isolated_subgraph`
+ * （size≥2 碎片子图）严格互斥；`stale_updated` 默认阈值 90 天。
+ */
+export const GovernanceCleanupKindSchema = z.enum([
+  "missing_summary",
+  "missing_evidence",
+  "isolated_node",
+  "stale_updated",
+  "isolated_subgraph",
+]);
+export type GovernanceCleanupKind = z.infer<typeof GovernanceCleanupKindSchema>;
+
+export const GovernanceCleanupItemSchema = z.strictObject({
+  kind: GovernanceCleanupKindSchema,
+  concept_id: z.string().min(1),
+  name: z.string().min(1),
+  note_path: z.string(),
+  /** 确定性中文明细（零解释性废话，直接给判定依据）。 */
+  detail: z.string().min(1),
+});
+export type GovernanceCleanupItem = z.infer<typeof GovernanceCleanupItemSchema>;
+
+// GET /api/assist/cleanup
+export const CleanupListResponseSchema = z.strictObject({
+  items: z.array(GovernanceCleanupItemSchema),
+  total: z.number().int().min(0),
+  scanned_at: z.string().min(1),
+});
+export type CleanupListResponse = z.infer<typeof CleanupListResponseSchema>;

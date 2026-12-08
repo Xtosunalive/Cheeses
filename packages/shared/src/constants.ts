@@ -256,6 +256,11 @@ export const API_PATHS = {
   ASSIST_RELATION_PREVIEW: "/api/assist/relations/preview",
   ASSIST_RELATION_ACCEPT: "/api/assist/relations/accept",
   ASSIST_RELATION_REJECT: "/api/assist/relations/reject",
+
+  // --- v3.0 M24 新增（VAL-13：概念类型 C 档系统配置 + 治理清理清单只读派生） ---
+  ONTOLOGY_CONCEPT_TYPES: "/api/ontology/concept-types",
+  ONTOLOGY_CONCEPT_TYPE_BY_KEY: "/api/ontology/concept-types/:key",
+  ASSIST_CLEANUP: "/api/assist/cleanup",
 } as const;
 
 export const apiPathHelpers = {

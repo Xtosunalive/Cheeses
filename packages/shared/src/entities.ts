@@ -186,6 +186,12 @@ export const ConceptFrontmatterSchema = z.strictObject({
     message: `简介不能超过 ${MAX_SUMMARY_LENGTH} 字`,
   }),
   tags: z.array(z.string()).default([]),
+  // v3.0 M24（VAL-13）：可选概念类型；省略/空白视为未分类（旧库零迁移零报错），
+  // 非空必须匹配 `ontology.yaml#concept_types[]` 已注册 key（写侧 validateConceptTypeKey）。
+  type: z.preprocess(
+    (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
+    z.string().trim().min(1).max(32).optional(),
+  ),
   certification: CertificationSchema,
   ontology_version: z.number().int().min(1),
   properties: PropertiesSchema.default({}),
@@ -206,6 +212,8 @@ export const ConceptSchema = z.strictObject({
   key_points: z.array(z.string()),
   properties: PropertiesSchema,
   tags: z.array(z.string()),
+  /** v3.0 M24（VAL-13）：可选概念类型 key（省略 = 未分类；仅已注册 key 可落盘）。 */
+  type: z.string().min(1).optional(),
   evidence: z.array(EvidenceSchema),
   certification: CertificationSchema,
   format_status: FormatStatusSchema,
@@ -284,6 +292,20 @@ export const RelationTypeDefSchema = z.strictObject({
 
 export type RelationTypeDef = z.infer<typeof RelationTypeDefSchema>;
 
+/**
+ * v3.0 M24 可选概念类型定义（VAL-13，契约 06 §一.2）：`ontology.yaml#concept_types[]`
+ * 动态注册（C 档系统配置，仅 Owner 可写）。`key` 唯一合法（trim 后 1–32 位）；`label`
+ * 为界面显示名；`suggested_property_keys` 为松散推荐属性键名——仅前端预填提示、留空不拦。
+ */
+export const ConceptTypeDefSchema = z.strictObject({
+  key: z.string().trim().min(1).max(32),
+  label: z.string().trim().min(1).max(64),
+  description: z.string().trim().max(200).optional(),
+  suggested_property_keys: z.array(z.string().trim().min(1)).default([]),
+});
+
+export type ConceptTypeDef = z.infer<typeof ConceptTypeDefSchema>;
+
 // --- Four Truth YAML File Schemas ---
 
 export const OntologyFileSchema = z.strictObject({
@@ -299,6 +321,8 @@ export const OntologyFileSchema = z.strictObject({
   /** v2.0（ADR-094）：成员私有材料目录归属（按最长前缀派生 author_user_id）。 */
   member_source_dirs: z.array(MemberSourceDirSchema).optional(),
   relation_types: z.array(RelationTypeDefSchema).min(1),
+  // v3.0 M24（VAL-13）新增可选块（契约 06 §一.2）：省缺省 []（旧库零迁移）。
+  concept_types: z.array(ConceptTypeDefSchema).default([]),
   // 1.0 新增可选块（契约 06 §2.1）：省略时全部取默认值（prefault 经内层 schema 解析补齐）。
   ai_preferences: AiPreferencesSchema.optional().prefault({}),
   // v1.3 新增独立访问策略块（ADR-073，契约 06 §2.1）：保持 optional——缺省即旧库
