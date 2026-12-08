@@ -4,7 +4,9 @@ import {
   ClusterAcceptRequestSchema,
   CreateConceptRequestSchema,
   CreateRelationRequestSchema,
+  DedupeAcceptRequestSchema,
   PendingRelationConfirmRequestSchema,
+  RelationSuggestionAcceptRequestSchema,
   UpdateConceptRequestSchema,
   WikiApplyRequestSchema,
 } from "@cheeses/shared";
@@ -29,6 +31,9 @@ const PROPOSAL_PAYLOAD_SCHEMAS: Record<string, z.ZodTypeAny> = {
   "relation.delete": EmptyProposalPayloadSchema,
   "relation.confirm_pending": PendingRelationConfirmRequestSchema,
   "relation.reject_pending": EmptyProposalPayloadSchema,
+  // v3.0 M23 建库辅助采纳（B 档审批落盘）：载荷即原始采纳请求，审批通过后原样重放 Command。
+  "assist.dedupe_accept": DedupeAcceptRequestSchema,
+  "assist.relation_accept": RelationSuggestionAcceptRequestSchema,
 };
 
 export function assertProposalPending(proposal: import("@cheeses/shared").ChangeProposal): void {

@@ -143,6 +143,7 @@ export function evaluateRiskAction(params: {
   readonly domains?: readonly Domain[];
   readonly targetOwnerUserId?: string | null;
   readonly isCrossAuthor?: boolean;
+  readonly isCrossDomain?: boolean;
   readonly isSelfOwned?: boolean;
   readonly fallbackOwnerIds?: readonly string[];
 }): RiskDecision {
@@ -209,6 +210,22 @@ export function evaluateRiskAction(params: {
   const domains = params.domains ?? [];
   const targetDomainIds = params.targetDomainIds ?? [];
   if (params.actionId === "cluster.accept" && params.isCrossAuthor === false) {
+    return { decision: "allow", policy };
+  }
+  if (
+    params.actionId === "assist.dedupe_accept" &&
+    params.isSelfOwned === true &&
+    params.isCrossAuthor === false &&
+    params.isCrossDomain !== true
+  ) {
+    return { decision: "allow", policy };
+  }
+  if (
+    params.actionId === "assist.relation_accept" &&
+    params.isSelfOwned === true &&
+    params.isCrossAuthor === false &&
+    params.isCrossDomain !== true
+  ) {
     return { decision: "allow", policy };
   }
   if (

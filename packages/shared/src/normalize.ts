@@ -27,3 +27,38 @@ export function relationFingerprint(
 ): string {
   return `relation:${normalizeTerm(sourceName)}|${relationType}|${normalizeTerm(targetName)}`;
 }
+
+/**
+ * 确定性去重候选永久忽略指纹（v3.0 M23，对称规范序）：
+ * Format: "dedupe:" + min(refKeyA, refKeyB) + "|" + max(refKeyA, refKeyB)
+ */
+export function dedupeCandidateFingerprint(
+  left: { readonly ref_kind: "concept" | "pending"; readonly ref_id: string },
+  right: { readonly ref_kind: "concept" | "pending"; readonly ref_id: string },
+): string {
+  const a = `${left.ref_kind}:${left.ref_id}`;
+  const b = `${right.ref_kind}:${right.ref_id}`;
+  return a <= b ? `dedupe:${a}|${b}` : `dedupe:${b}|${a}`;
+}
+
+/**
+ * 确定性建图建议永久忽略指纹（v3.0 M23）：
+ * Format: "relation_suggestion:" + sourceId + "|" + relationType + "|" + targetId
+ */
+export function relationSuggestionFingerprint(
+  sourceId: string,
+  relationType: string,
+  targetId: string,
+): string {
+  return `relation_suggestion:${sourceId}|${relationType}|${targetId}`;
+}
+
+/**
+ * VAL-14 短英文词判定：去首尾空白后为纯 ASCII 字母数字缩写（至少含 1 个英文字母）且长度 <= 3
+ * （如 AI / API / RAG / SQL / PR / UI / K8s），极易跨语义误合并，强制标歧义禁止批量合并。
+ */
+export function isShortEnglishTerm(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || trimmed.length > 3) return false;
+  return /^[A-Za-z0-9_+-]+$/.test(trimmed) && /[A-Za-z]/.test(trimmed);
+}

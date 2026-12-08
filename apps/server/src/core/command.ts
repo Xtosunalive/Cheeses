@@ -14,6 +14,12 @@ import { classifyConceptUpdateRisk } from "./action-factory.js";
 import type { AuditChainManager } from "./audit-chain.js";
 import type { CollabSqliteEngine } from "./collab-sqlite-ops.js";
 import {
+  acceptDedupeMergeImpl,
+  conceptRevisionFromDedupeResult,
+  createSuggestedRelationImpl,
+  recordAssistDecisionImpl,
+} from "./command-assist.js";
+import {
   type AuditedWriteMeta,
   batchConfirmActivityEvents,
   bumpAndPersistOntologyVersion,
@@ -191,10 +197,7 @@ export class CommandService implements CommandKernel {
     );
   }
 
-  createConcept(
-    input: Shared.CreateConceptRequest,
-    auth?: AuthContext,
-  ): Promise<Shared.ConceptWriteResponse> {
+  createConcept(input: Shared.CreateConceptRequest, auth?: AuthContext) {
     return this.audited(
       "concept.create",
       "L1",
@@ -205,10 +208,7 @@ export class CommandService implements CommandKernel {
     );
   }
 
-  confirmConcept(
-    input: Shared.ConfirmConceptRequest,
-    auth?: AuthContext,
-  ): Promise<Shared.ConceptWriteResponse> {
+  confirmConcept(input: Shared.ConfirmConceptRequest, auth?: AuthContext) {
     return this.audited(
       "concept.confirm",
       "L1",
@@ -219,11 +219,7 @@ export class CommandService implements CommandKernel {
     );
   }
 
-  updateConcept(
-    id: string,
-    input: Shared.UpdateConceptRequest,
-    auth?: AuthContext,
-  ): Promise<Shared.ConceptWriteResponse> {
+  updateConcept(id: string, input: Shared.UpdateConceptRequest, auth?: AuthContext) {
     const existing = this.store.getConceptById(id)?.concept;
     const riskTier: RiskTier = existing ? classifyConceptUpdateRisk(existing, input) : "L3";
     return this.audited(
@@ -236,28 +232,19 @@ export class CommandService implements CommandKernel {
     );
   }
 
-  rejectPendingConcept(
-    pendingKey: string,
-    auth?: AuthContext,
-  ): Promise<{ rejected: true; entries: Shared.DecisionEntry[] }> {
+  rejectPendingConcept(pendingKey: string, auth?: AuthContext) {
     return this.audited("concept.reject", "L1", pendingKey, auth, () =>
       rejectPendingConceptImpl(this, pendingKey),
     );
   }
 
-  stashPendingConcept(
-    input: Shared.StashPendingConceptRequest,
-    auth?: AuthContext,
-  ): Promise<Shared.StashPendingConceptResponse> {
+  stashPendingConcept(input: Shared.StashPendingConceptRequest, auth?: AuthContext) {
     return this.audited("concept.stash_pending", "L1", input.name, auth, (uid) =>
       stashPendingConceptImpl(this, input, uid),
     );
   }
 
-  batchConfirmPendingConcepts(
-    input: Shared.BatchPendingKeysRequest,
-    auth?: AuthContext,
-  ): Promise<Shared.BatchConfirmConceptsResponse> {
+  batchConfirmPendingConcepts(input: Shared.BatchPendingKeysRequest, auth?: AuthContext) {
     return this.audited(
       "concept.batch_confirm",
       "L1",
@@ -269,10 +256,7 @@ export class CommandService implements CommandKernel {
     );
   }
 
-  batchRejectPendingConcepts(
-    input: Shared.BatchPendingKeysRequest,
-    auth?: AuthContext,
-  ): Promise<Shared.BatchRejectConceptsResponse> {
+  batchRejectPendingConcepts(input: Shared.BatchPendingKeysRequest, auth?: AuthContext) {
     return this.audited(
       "concept.batch_reject",
       "L1",
@@ -282,10 +266,7 @@ export class CommandService implements CommandKernel {
     );
   }
 
-  createRelation(
-    input: Shared.CreateRelationRequest,
-    auth?: AuthContext,
-  ): Promise<Shared.CreateRelationResponse> {
+  createRelation(input: Shared.CreateRelationRequest, auth?: AuthContext) {
     return this.audited(
       "relation.create",
       "L3",
@@ -295,15 +276,11 @@ export class CommandService implements CommandKernel {
     );
   }
 
-  deleteRelation(id: string, auth?: AuthContext): Promise<Shared.DeleteRelationResponse> {
+  deleteRelation(id: string, auth?: AuthContext) {
     return this.audited("relation.delete", "L3", id, auth, () => deleteRelationImpl(this, id));
   }
 
-  acceptCluster(
-    clusterId: string,
-    input: Shared.ClusterAcceptRequest,
-    auth?: AuthContext,
-  ): Promise<Shared.ClusterAcceptResponse> {
+  acceptCluster(clusterId: string, input: Shared.ClusterAcceptRequest, auth?: AuthContext) {
     return this.audited(
       "cluster.accept",
       "L2",
@@ -321,23 +298,19 @@ export class CommandService implements CommandKernel {
     pendingRelId: string,
     input: Shared.PendingRelationConfirmRequest,
     auth?: AuthContext,
-  ): Promise<Shared.PendingRelationConfirmResponse> {
+  ) {
     return this.audited("relation.confirm_pending", "L2", pendingRelId, auth, () =>
       confirmPendingRelationImpl(this, pendingRelId, input, auth),
     );
   }
 
-  rejectPendingRelation(pendingRelId: string, auth?: AuthContext): Promise<{ rejected: true }> {
+  rejectPendingRelation(pendingRelId: string, auth?: AuthContext) {
     return this.audited("relation.reject_pending", "L2", pendingRelId, auth, () =>
       rejectPendingRelationImpl(this, pendingRelId),
     );
   }
 
-  applyWikiDraft(
-    conceptId: string,
-    input: Shared.WikiApplyRequest,
-    auth?: AuthContext,
-  ): Promise<Shared.ConceptWriteResponse> {
+  applyWikiDraft(conceptId: string, input: Shared.WikiApplyRequest, auth?: AuthContext) {
     return this.audited(
       "concept.wiki_apply",
       "L3",
@@ -359,21 +332,13 @@ export class CommandService implements CommandKernel {
     return this.enqueue(() => upsertSourceDocumentImpl(this, entry, runtimeInfo));
   }
 
-  acknowledgeSourceDocument(
-    id: string,
-    currentDiskHash: string,
-    auth?: AuthContext,
-  ): Promise<Shared.SourceDocument> {
+  acknowledgeSourceDocument(id: string, currentDiskHash: string, auth?: AuthContext) {
     return this.audited("document.acknowledge", "L1", id, auth, () =>
       acknowledgeSourceDocumentImpl(this, id, currentDiskHash),
     );
   }
 
-  updateSourceDocumentAuthor(
-    id: string,
-    authorUserId: string | null,
-    auth?: AuthContext,
-  ): Promise<Shared.SourceDocument> {
+  updateSourceDocumentAuthor(id: string, authorUserId: string | null, auth?: AuthContext) {
     return this.audited("document.update_author", "L1", id, auth, () =>
       updateSourceDocumentAuthorImpl(this, id, authorUserId),
     );
@@ -383,7 +348,36 @@ export class CommandService implements CommandKernel {
     return this.enqueue(() => removeMissingSourceDocumentsImpl(this, missingIds));
   }
 
-  async ensureDefaultOntologyFile(): Promise<Shared.OntologyFile> {
+  acceptDedupeMerge(input: Shared.DedupeAcceptRequest, auth?: AuthContext) {
+    const ref = `${input.left_ref_kind}:${input.left_ref_id}|${input.right_ref_kind}:${input.right_ref_id}`;
+    return this.audited(
+      "assist.dedupe_accept",
+      "L2",
+      ref,
+      auth,
+      (uid) => acceptDedupeMergeImpl(this, input, uid),
+      conceptRevisionFromDedupeResult,
+    );
+  }
+
+  createSuggestedRelation(input: Shared.RelationSuggestionAcceptRequest, auth?: AuthContext) {
+    return this.audited(
+      "assist.relation_accept",
+      "L2",
+      `${input.source_id}->${input.target_id}`,
+      auth,
+      (uid) => createSuggestedRelationImpl(this, input, uid),
+    );
+  }
+
+  recordAssistDecision(entry: Shared.DecisionEntry, auth?: AuthContext) {
+    const actionId = entry.kind === "dedupe" ? "assist.dedupe_reject" : "assist.relation_reject";
+    return this.audited(actionId, "L1", entry.fingerprint, auth, () =>
+      recordAssistDecisionImpl(this, entry),
+    );
+  }
+
+  ensureDefaultOntologyFile() {
     return this.enqueue(async () => {
       const loaded = loadOntologyFile(this.libraryRealDir);
       return loaded.exists

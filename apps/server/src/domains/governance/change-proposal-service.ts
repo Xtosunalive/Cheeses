@@ -28,10 +28,10 @@ import {
   assertGovernanceUserAuth,
   commitGovernanceTx,
   executeApprovedProposal,
-  formatProposalActionLabel,
   markProposalSupersededTx,
   resolveTargetDomainIds,
 } from "./proposal-execution.js";
+import { formatProposalActionLabel } from "./proposal-labels.js";
 import {
   assertProposalPending,
   getConceptBaseSnapshotFromCollab,

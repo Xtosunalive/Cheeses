@@ -1,0 +1,172 @@
+import { describe, expect, it } from "vitest";
+import { createTempVault } from "../../../../../vitest.setup.js";
+import { createApp } from "../../../src/app.js";
+import { SqliteFtsReadModelStore } from "../../../src/core/sqlite-store.js";
+
+/**
+ * v3.0 M23 建图建议器与写入前 1 跳预览镜像单测（VAL-15 / VAL-02）：
+ * 共同邻居拓扑分（已确认边独立信号集）、combined_score>0 保留、
+ * 判环预览、already_exists、relation_type_allowed 如实标记。
+ */
+
+function closeStore(store: ReturnType<typeof createApp>["services"]["store"]): void {
+  if (store instanceof SqliteFtsReadModelStore) {
+    store.close();
+  }
+}
+
+async function createNamedConcept(
+  services: ReturnType<typeof createApp>["services"],
+  name: string,
+) {
+  return services.command.createConcept({
+    name,
+    summary: `${name}的镜像单测简介。`,
+    key_points: ["要点一"],
+    aliases: [],
+    tags: [],
+    properties: {},
+    allow_duplicate_name: true,
+  });
+}
+
+function relationInput(
+  sourceId: string,
+  targetId: string,
+  relationType: string,
+  rationale: string,
+) {
+  return {
+    source_id: sourceId,
+    target_id: targetId,
+    relation_type: relationType,
+    rationale,
+    evidence: [],
+  };
+}
+
+describe("AssistService.scanRelationSuggestions 建图建议（双路隔离）", () => {
+  it("A-B-C 链：A-C 建议命中共同邻居 B，topology.score>0 且 combined_score>0", async () => {
+    const vault = createTempVault("cheeses-assist-rel-");
+    const { services } = createApp({ libraryRealDir: vault.realDir, watcherEnabled: false });
+    const a = await createNamedConcept(services, "节点甲");
+    const b = await createNamedConcept(services, "节点乙");
+    const c = await createNamedConcept(services, "节点丙");
+    await services.command.createRelation(
+      relationInput(a.concept.id, b.concept.id, "RELATED_TO", "甲乙显式关联。"),
+    );
+    await services.command.createRelation(
+      relationInput(b.concept.id, c.concept.id, "RELATED_TO", "乙丙显式关联。"),
+    );
+
+    const scan = services.assist.scanRelationSuggestions({ limit: 50 });
+    const expectedIds = new Set([a.concept.id, c.concept.id]);
+    const suggestion = scan.items.find(
+      (item) =>
+        expectedIds.has(item.source.concept_id) &&
+        expectedIds.has(item.target.concept_id) &&
+        item.source.concept_id !== item.target.concept_id,
+    );
+    expect(suggestion).toBeDefined();
+    expect(suggestion!.topology.common_neighbor_count).toBe(1);
+    expect(suggestion!.topology.common_neighbor_names).toEqual([b.concept.name]);
+    expect(suggestion!.topology.score).toBeGreaterThan(0);
+    expect(suggestion!.combined_score).toBeGreaterThan(0);
+    expect(suggestion!.recommended_relation_type).toBe("RELATED_TO");
+    expect(suggestion!.allowed_relation_types).toContain("RELATED_TO");
+    expect(suggestion!.rationale_draft).toContain("已确认共同邻居");
+    // 已确认边对（甲-乙 / 乙-丙）绝不复现
+    const pairKeys = scan.items.map((item) =>
+      [item.source.concept_id, item.target.concept_id].sort().join("|"),
+    );
+    expect(pairKeys).not.toContain([a.concept.id, b.concept.id].sort().join("|"));
+    closeStore(services.store);
+    vault.cleanup();
+  });
+
+  it("limit 截断与 scanned_at / allowed_relation_types 契约形态", async () => {
+    const vault = createTempVault("cheeses-assist-rel-limit-");
+    const { services } = createApp({ libraryRealDir: vault.realDir, watcherEnabled: false });
+    const concepts = [];
+    for (const name of ["枢纽", "邻居一", "邻居二", "邻居三"]) {
+      concepts.push(await createNamedConcept(services, name));
+    }
+    const hub = concepts[0]!.concept;
+    for (const other of concepts.slice(1)) {
+      await services.command.createRelation(
+        relationInput(hub.id, other.concept.id, "RELATED_TO", "枢纽显式关联。"),
+      );
+    }
+    const scan = services.assist.scanRelationSuggestions({ limit: 1 });
+    expect(scan.items.length).toBeLessThanOrEqual(1);
+    expect(scan.total).toBeLessThanOrEqual(1);
+    expect(scan.allowed_relation_types.length).toBeGreaterThanOrEqual(1);
+    expect(scan.scanned_at.length).toBeGreaterThan(0);
+    closeStore(services.store);
+    vault.cleanup();
+  });
+});
+
+describe("AssistService.previewRelation 写入前 1 跳预览（零写副作用）", () => {
+  it("BROADER 链 A→B→C：预览 C→A would_create_cycle=true、affected_nodes 角色齐备", async () => {
+    const vault = createTempVault("cheeses-assist-preview-");
+    const { services } = createApp({ libraryRealDir: vault.realDir, watcherEnabled: false });
+    const a = await createNamedConcept(services, "层级甲");
+    const b = await createNamedConcept(services, "层级乙");
+    const c = await createNamedConcept(services, "层级丙");
+    await services.command.createRelation(
+      relationInput(a.concept.id, b.concept.id, "BROADER", "甲为乙上位。"),
+    );
+    await services.command.createRelation(
+      relationInput(b.concept.id, c.concept.id, "BROADER", "乙为丙上位。"),
+    );
+
+    const preview = services.assist.previewRelation({
+      source_id: c.concept.id,
+      target_id: a.concept.id,
+      relation_type: "BROADER",
+    });
+    expect(preview.would_create_cycle).toBe(true);
+    expect(preview.already_exists).toBe(false);
+    expect(preview.relation_type_allowed).toBe(true);
+    expect(preview.proposed_edge.is_new).toBe(true);
+    const roles = new Map(preview.affected_nodes.map((node) => [node.concept_id, node.role]));
+    expect(roles.get(c.concept.id)).toBe("source");
+    expect(roles.get(a.concept.id)).toBe("target");
+    expect(roles.get(b.concept.id)).toBe("common_neighbor");
+    const sourceNode = preview.affected_nodes.find((node) => node.concept_id === c.concept.id)!;
+    expect(sourceNode.delta_degree).toBe(1);
+    // 一跳边：已确认 2 条（is_new=false）+ 提议 1 条（is_new=true）
+    expect(preview.one_hop_edges.filter((edge) => !edge.is_new)).toHaveLength(2);
+    expect(preview.one_hop_edges.filter((edge) => edge.is_new)).toHaveLength(1);
+    closeStore(services.store);
+    vault.cleanup();
+  });
+
+  it("already_exists 与 relation_type_allowed=false（未注册类型不抛 422，如实标记）", async () => {
+    const vault = createTempVault("cheeses-assist-preview-flag-");
+    const { services } = createApp({ libraryRealDir: vault.realDir, watcherEnabled: false });
+    const a = await createNamedConcept(services, "标记甲");
+    const b = await createNamedConcept(services, "标记乙");
+    await services.command.createRelation(
+      relationInput(a.concept.id, b.concept.id, "RELATED_TO", "已存在边。"),
+    );
+
+    const existsPreview = services.assist.previewRelation({
+      source_id: a.concept.id,
+      target_id: b.concept.id,
+      relation_type: "RELATED_TO",
+    });
+    expect(existsPreview.already_exists).toBe(true);
+
+    const unregistered = services.assist.previewRelation({
+      source_id: a.concept.id,
+      target_id: b.concept.id,
+      relation_type: "NOT_REGISTERED",
+    });
+    expect(unregistered.relation_type_allowed).toBe(false);
+    expect(unregistered.already_exists).toBe(false);
+    closeStore(services.store);
+    vault.cleanup();
+  });
+});

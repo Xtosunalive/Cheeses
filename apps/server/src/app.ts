@@ -34,6 +34,7 @@ import {
   ChangeProposalService,
   TalosGovernanceGate,
   TriageQueueService,
+  createAssistStack,
 } from "./domains/governance/index.js";
 import { McpService } from "./domains/mcp/index.js";
 import {
@@ -52,6 +53,7 @@ import {
   SystemService,
 } from "./domains/system/index.js";
 import { createAiRoutes } from "./routes/ai.js";
+import { createAssistRoutes } from "./routes/assist.js";
 import { createAuditRoutes } from "./routes/audit.js";
 import { createAuthRoutes } from "./routes/auth.js";
 import { createBackupRoutes } from "./routes/backup.js";
@@ -99,6 +101,8 @@ export interface ServerServices {
   readonly activity: ActivityService;
   readonly triageQueue: TriageQueueService;
   readonly governanceProposals: ChangeProposalService;
+  readonly assist: ReturnType<typeof createAssistStack>["assist"];
+  readonly assistAdoption: ReturnType<typeof createAssistStack>["assistAdoption"];
   readonly talosGate: TalosGovernanceGate;
   readonly system: SystemService;
   readonly changesCursor: ChangesCursorService;
@@ -199,6 +203,7 @@ function buildHonoApp(services: ServerServices) {
     )
     .route("/", createRelationRoutes(services.ontology, services.proposals, services.talosGate))
     .route("/", createGovernanceRoutes(services.triageQueue, services.governanceProposals))
+    .route("/", createAssistRoutes(services.assist, services.assistAdoption))
     .route("/", createGraphRoutes(services.ontology))
     .route("/", createSearchRoutes(services.search))
     .route("/", createMcpRoutes(services.mcp, services.config))
@@ -294,16 +299,13 @@ export function createApp(options: CreateAppOptions) {
   // P1 #3（复核修订）：同步单篇与异步批量共享单飞互斥锁（双向探针，运行中互返 409 DISCOVERY_JOB_ACTIVE）
   discoveryPipeline.setSharedSingleFlightProbe(() => discoveryJobRunner.assertNoActiveJob());
   discoveryJobRunner.setSharedSyncRunProbe(() => discoveryPipeline.assertNoSyncRun());
-  const wikiDrafter = new WikiDrafter({
-    store,
-    piiGuard: ai.piiGuard,
-    security: localSecurity,
-  });
+  const wikiDrafter = new WikiDrafter({ store, piiGuard: ai.piiGuard, security: localSecurity });
   wikiDrafter.setAuditRetentionResolver(() => localSecurity.getAuditRetentionDays());
   const proposals = new ProposalService(store, command);
   const activity = new ActivityService(store, collab);
   const triageQueue = new TriageQueueService(store, collab, auditChain);
   const governanceProposals = new ChangeProposalService(store, command, collab, auditChain);
+  const { assist, assistAdoption } = createAssistStack(store, collab, command, governanceProposals); // M23: Rule 3/5c
   const talosGate = new TalosGovernanceGate(store, governanceProposals);
   const changesCursor = new ChangesCursorService(collab);
   const watcher = new LibraryWatcher({
@@ -323,9 +325,7 @@ export function createApp(options: CreateAppOptions) {
   );
   const security = new SecuritySettingsService(localSecurity, store);
   if (store instanceof SqliteFtsReadModelStore) {
-    store.setSelfHealHandler(async () => {
-      await system.runSyncedRebuild();
-    });
+    store.setSelfHealHandler(async () => void (await system.runSyncedRebuild()));
   }
   const search = new SearchService(store);
   // M10 本机 MCP（ADR-053）：只读工具层 + 双传输门面（POST /mcp 数据门 + stdio 独立入口）。
@@ -372,6 +372,8 @@ export function createApp(options: CreateAppOptions) {
     activity,
     triageQueue,
     governanceProposals,
+    assist,
+    assistAdoption,
     talosGate,
     system,
     changesCursor,

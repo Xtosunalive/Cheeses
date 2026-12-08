@@ -246,6 +246,16 @@ export const API_PATHS = {
   // --- v3.0 M22 新增（VAL-16：单飞异步批量发现作业启动与只读轮询） ---
   AI_DISCOVERY_JOBS: "/api/ai/discovery/jobs",
   AI_DISCOVERY_JOB_BY_ID: "/api/ai/discovery/jobs/:job_id",
+
+  // --- v3.0 M23 新增（VAL-14 / VAL-15：确定性去重候选与共现/拓扑建图建议预览） ---
+  ASSIST_DEDUPE: "/api/assist/dedupe",
+  ASSIST_DEDUPE_ACCEPT: "/api/assist/dedupe/accept",
+  ASSIST_DEDUPE_BATCH_ACCEPT: "/api/assist/dedupe/batch-accept",
+  ASSIST_DEDUPE_REJECT: "/api/assist/dedupe/reject",
+  ASSIST_RELATION_SUGGESTIONS: "/api/assist/relations/suggestions",
+  ASSIST_RELATION_PREVIEW: "/api/assist/relations/preview",
+  ASSIST_RELATION_ACCEPT: "/api/assist/relations/accept",
+  ASSIST_RELATION_REJECT: "/api/assist/relations/reject",
 } as const;
 
 export const apiPathHelpers = {

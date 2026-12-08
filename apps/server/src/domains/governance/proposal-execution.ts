@@ -17,6 +17,10 @@ import type { AuditChainManager } from "../../core/audit-chain.js";
 import type { CollabSqliteEngine } from "../../core/collab-sqlite-ops.js";
 import type { CommandService } from "../../core/command.js";
 import type { ReadModelStore } from "../../core/read-model.js";
+import {
+  executeAssistProposal,
+  resolveAssistProposalDomainIds,
+} from "./proposal-assist-execution.js";
 
 function uniqueStrings(items: readonly string[]): string[] {
   return [...new Set(items.filter((x) => typeof x === "string" && x.length > 0))];
@@ -53,6 +57,10 @@ export function resolveTargetDomainIds(
   patchPayload: Record<string, unknown>,
   baseSnapshot: Record<string, unknown>,
 ): string[] {
+  // v3.0 M23 去重归并提案：派单域 = 双端域并集（concept 取概念域；pending 取证据文档推导域）。
+  const assistDomains = resolveAssistProposalDomainIds(store, patchPayload);
+  if (assistDomains) return assistDomains;
+
   if (targetKind === "concept") {
     const existing = store.getConceptById(targetId)?.concept;
     if (existing) {
@@ -116,18 +124,6 @@ export function resolveTargetDomainIds(
   return uniqueStrings(stringArrayFromRecord(patchPayload, "domain_ids"));
 }
 
-const PROPOSAL_ACTION_LABELS: Record<string, string> = {
-  "concept.create": "新建概念",
-  "concept.update": "更新概念内容",
-  "concept.update_l3": "修改概念正式定义",
-  "concept.wiki_apply": "应用百科草稿",
-  "cluster.accept": "跨作者同义归并",
-  "relation.create": "建立概念关系",
-  "relation.delete": "移除概念关系",
-  "relation.confirm_pending": "确认候选关系",
-  "relation.reject_pending": "驳回候选关系",
-};
-
 export function markProposalSupersededTx(
   collab: CollabSqliteEngine,
   auditChain: AuditChainManager,
@@ -169,10 +165,6 @@ export function markProposalSupersededTx(
       });
     },
   });
-}
-
-export function formatProposalActionLabel(actionId: string): string {
-  return PROPOSAL_ACTION_LABELS[actionId] ?? "变更申请";
 }
 
 function buildUpdateConceptPayload(
@@ -263,6 +255,13 @@ export async function executeApprovedProposal(
       auth,
     );
     return { writeResponse, mergedFromStaleBase: false };
+  }
+
+  // v3.0 M23 建库辅助采纳（B 档审批落盘）：须先于 target_kind === "concept" 的通用更新
+  // 分支拦截，避免 `assist.dedupe_accept` 误走 3-Way 概念更新。
+  const assistOutcome = await executeAssistProposal(store, command, proposal, auth);
+  if (assistOutcome) {
+    return { ...assistOutcome, mergedFromStaleBase: false };
   }
 
   if (proposal.target_kind === "concept") {

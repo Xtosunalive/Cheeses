@@ -7,8 +7,10 @@ import {
   type Concept,
   DEFAULT_DOMAIN_ID,
   type Relation,
+  type RelationTypeDef,
   acyclicRelationTypeKeys,
   apiPathHelpers,
+  isShortEnglishTerm,
   normalizeTerm,
 } from "@cheeses/shared";
 import { describe, expect, it } from "vitest";
@@ -17,7 +19,10 @@ import { createApp } from "../../src/app.js";
 import { parseConceptFile } from "../../src/core/loader-concepts.js";
 import {
   validateAcyclicRelation,
+  validateDedupeBatchNotAmbiguous,
   validateRelationEndpoints,
+  validateRelationTypeForSuggestion,
+  wouldCreateAcyclicCycle,
 } from "../../src/core/validator-relations.js";
 import {
   findDuplicateConceptMatches,
@@ -418,5 +423,144 @@ describe("SPEC validator.test.ts (VAL-01 ~ VAL-05)", () => {
       ]),
     ).toBe(false);
     expect(isBlacklistedRelPath("archive/old.md", [])).toBe(false);
+  });
+});
+
+// --- v3.0 M23（VAL-14 / VAL-15 / 纯只读判环辅助）---
+
+describe("SPEC validator.test.ts (v3.0 VAL-14 / VAL-15)", () => {
+  const acyclicKeys = new Set(["BROADER"]);
+
+  it("VAL-14: validateDedupeBatchNotAmbiguous passes clean batch and throws 422 with VAL-14 rule on any ambiguous item", () => {
+    // 全非歧义：直行放行
+    expect(() =>
+      validateDedupeBatchNotAmbiguous([
+        { fingerprint: "dedupe:a|b", ambiguous: false, ambiguity_reasons: [] },
+        { fingerprint: "dedupe:c|d", ambiguous: false, ambiguity_reasons: [] },
+      ]),
+    ).not.toThrow();
+
+    // 含歧义项（短英文词 / 跨域）：整批拦截 422 且逐项列出 rule=VAL-14
+    try {
+      validateDedupeBatchNotAmbiguous([
+        { fingerprint: "dedupe:a|b", ambiguous: false, ambiguity_reasons: [] },
+        {
+          fingerprint: "dedupe:sql|structured-query",
+          ambiguous: true,
+          ambiguity_reasons: ["short_english_term"],
+        },
+        {
+          fingerprint: "dedupe:e|f",
+          ambiguous: true,
+          ambiguity_reasons: ["cross_domain"],
+        },
+      ]);
+      expect.unreachable("Expected 422 CheesesError for ambiguous batch");
+    } catch (err) {
+      expect(err).toBeInstanceOf(CheesesError);
+      const cheeseErr = err as CheesesError;
+      expect(cheeseErr.status).toBe(422);
+      expect(cheeseErr.toEnvelope().error.details?.every((d) => d.rule === "VAL-14")).toBe(true);
+      expect(cheeseErr.toEnvelope().error.details?.length).toBe(2);
+    }
+  });
+
+  it("VAL-15: validateRelationTypeForSuggestion rejects unregistered and ai_candidate:false types with 422", () => {
+    const defs: RelationTypeDef[] = [
+      { key: "BROADER", display_name: "上位", acyclic: true, ai_candidate: true },
+      { key: "RELATED_TO", display_name: "相关", acyclic: false, ai_candidate: false },
+    ];
+    // 已注册且 ai_candidate=true：放行
+    expect(() => validateRelationTypeForSuggestion("BROADER", defs)).not.toThrow();
+    // ai_candidate=false：422
+    try {
+      validateRelationTypeForSuggestion("RELATED_TO", defs);
+      expect.unreachable("Expected 422 for ai_candidate=false type");
+    } catch (err) {
+      expect(err).toBeInstanceOf(CheesesError);
+      expect((err as CheesesError).status).toBe(422);
+      expect((err as CheesesError).toEnvelope().error.details?.[0]?.rule).toBe("VAL-15");
+    }
+    // 未注册：422
+    try {
+      validateRelationTypeForSuggestion("NOT_REGISTERED", defs);
+      expect.unreachable("Expected 422 for unregistered type");
+    } catch (err) {
+      expect(err).toBeInstanceOf(CheesesError);
+      expect((err as CheesesError).status).toBe(422);
+      expect((err as CheesesError).toEnvelope().error.details?.[0]?.rule).toBe("VAL-15");
+    }
+  });
+
+  it("wouldCreateAcyclicCycle stays pure: detects self/cycle only for acyclic types and ignores uncontrolled types", () => {
+    const existing: Relation[] = [
+      {
+        id: "r1",
+        source_id: "a",
+        target_id: "b",
+        relation_type: "BROADER",
+        rationale: "seed",
+        evidence: [],
+        assertion_origin: "explicit_human",
+        certification: "certified",
+        lifecycle: "active",
+        ontology_version: 1,
+      },
+      {
+        id: "r2",
+        source_id: "b",
+        target_id: "c",
+        relation_type: "BROADER",
+        rationale: "seed",
+        evidence: [],
+        assertion_origin: "explicit_human",
+        certification: "certified",
+        lifecycle: "active",
+        ontology_version: 1,
+      },
+    ];
+    // 自指：受控类型成环
+    expect(
+      wouldCreateAcyclicCycle(
+        existing,
+        { source_id: "x", target_id: "x", relation_type: "BROADER" },
+        acyclicKeys,
+      ),
+    ).toBe(true);
+    // b->a 闭环：成环
+    expect(
+      wouldCreateAcyclicCycle(
+        existing,
+        { source_id: "c", target_id: "a", relation_type: "BROADER" },
+        acyclicKeys,
+      ),
+    ).toBe(true);
+    // a->c 顺向：不成环
+    expect(
+      wouldCreateAcyclicCycle(
+        existing,
+        { source_id: "a", target_id: "c", relation_type: "BROADER" },
+        acyclicKeys,
+      ),
+    ).toBe(false);
+    // 非受控类型：一律不判环（含自指）
+    expect(
+      wouldCreateAcyclicCycle(
+        existing,
+        { source_id: "x", target_id: "x", relation_type: "RELATED_TO" },
+        acyclicKeys,
+      ),
+    ).toBe(false);
+  });
+
+  it("isShortEnglishTerm flags len<=3 ascii words with a letter only", () => {
+    expect(isShortEnglishTerm("AI")).toBe(true);
+    expect(isShortEnglishTerm(" sql ")).toBe(true);
+    expect(isShortEnglishTerm("K8s")).toBe(true);
+    expect(isShortEnglishTerm("R2D")).toBe(true);
+    expect(isShortEnglishTerm("ABCD")).toBe(false);
+    expect(isShortEnglishTerm("数据库")).toBe(false);
+    expect(isShortEnglishTerm("123")).toBe(false);
+    expect(isShortEnglishTerm("")).toBe(false);
   });
 });

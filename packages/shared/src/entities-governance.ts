@@ -122,12 +122,16 @@ export const MemberSourceDirSchema = z.strictObject({
 export type MemberSourceDir = z.infer<typeof MemberSourceDirSchema>;
 
 /**
- * `decisions.yaml` 永久驳回条目（契约 06 §2.2）：`kind` 省略默认 `"concept"`（旧库兼容）。
- * 概念驳回绑定 `(document_id, document_hash)`；关系驳回仅凭指纹
- * `relation:<src>|<type>|<tgt>` 永不复活（两文档字段可缺省）。
+ * `decisions.yaml` 永久驳回条目（契约 06 §2.2，v3.0 M23 扩展）：`kind` 省略默认 `"concept"`（旧库兼容）。
+ * - `concept`：绑定 `(document_id, document_hash)`；
+ * - `relation`：仅凭指纹 `relation:<src>|<type>|<tgt>` 永不复活；
+ * - `dedupe`：去重候选永久忽略指纹 `dedupe:<refA>|<refB>`；
+ * - `relation_suggestion`：建图建议永久忽略指纹 `relation_suggestion:<srcId>|<type>|<tgtId>`。
  */
+const DecisionKindSchema = z.enum(["concept", "relation", "dedupe", "relation_suggestion"]);
+
 export const DecisionEntrySchema = z.strictObject({
-  kind: z.enum(["concept", "relation"]).optional().default("concept"),
+  kind: DecisionKindSchema.optional().default("concept"),
   fingerprint: z.string().min(1),
   document_id: z.string().min(1).optional(),
   document_hash: z.string().min(1).optional(),

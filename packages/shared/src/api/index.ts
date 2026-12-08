@@ -1,4 +1,5 @@
 export * from "./ai.js";
+export * from "./assist.js";
 export * from "./concepts.js";
 export * from "./documents.js";
 export * from "./domains.js";

@@ -1,11 +1,20 @@
 import {
   type DecisionEntry,
   conceptFingerprint,
+  dedupeCandidateFingerprint,
+  isShortEnglishTerm,
   normalizeTerm,
   relationFingerprint,
+  relationSuggestionFingerprint,
 } from "@cheeses/shared";
 
-export { conceptFingerprint, normalizeTerm };
+export {
+  conceptFingerprint,
+  dedupeCandidateFingerprint,
+  isShortEnglishTerm,
+  normalizeTerm,
+  relationSuggestionFingerprint,
+};
 
 /**
  * Checks whether a discovered term in a specific document version is permanently suppressed
@@ -74,6 +83,56 @@ export function buildRelationRejectionDecision(
   return {
     kind: "relation",
     fingerprint: relationFingerprint(sourceName, relationType, targetName),
+    rejected_at: rejectedAt,
+  };
+}
+
+/** 判断某组去重候选是否已被 `decisions.yaml` 永久忽略（`kind === "dedupe"`）。 */
+export function isRejectedDedupe(
+  decisions: readonly DecisionEntry[],
+  fingerprint: string,
+): boolean {
+  return decisions.some((entry) => entry.kind === "dedupe" && entry.fingerprint === fingerprint);
+}
+
+/** 构造去重候选永久忽略 DecisionEntry（v3.0 M23）。 */
+export function buildDedupeRejectionDecision(
+  fingerprint: string,
+  rejectedAt: string = new Date().toISOString(),
+): DecisionEntry {
+  return {
+    kind: "dedupe",
+    fingerprint,
+    rejected_at: rejectedAt,
+  };
+}
+
+/** 判断某条建图建议是否已被 `decisions.yaml` 永久忽略（`kind === "relation_suggestion"`）。 */
+export function isRejectedRelationSuggestion(
+  decisions: readonly DecisionEntry[],
+  sourceId: string,
+  relationType: string,
+  targetId: string,
+): boolean {
+  const direct = relationSuggestionFingerprint(sourceId, relationType, targetId);
+  const reversed = relationSuggestionFingerprint(targetId, relationType, sourceId);
+  return decisions.some(
+    (entry) =>
+      entry.kind === "relation_suggestion" &&
+      (entry.fingerprint === direct || entry.fingerprint === reversed),
+  );
+}
+
+/** 构造建图建议永久忽略 DecisionEntry（v3.0 M23）。 */
+export function buildRelationSuggestionRejectionDecision(
+  sourceId: string,
+  relationType: string,
+  targetId: string,
+  rejectedAt: string = new Date().toISOString(),
+): DecisionEntry {
+  return {
+    kind: "relation_suggestion",
+    fingerprint: relationSuggestionFingerprint(sourceId, relationType, targetId),
     rejected_at: rejectedAt,
   };
 }
