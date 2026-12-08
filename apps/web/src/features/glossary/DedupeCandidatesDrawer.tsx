@@ -1,0 +1,391 @@
+import { QueryErrorState } from "@/components/shell/QueryErrorState";
+import { ApiClientError, apiClient } from "@/lib/api-client";
+import { toast } from "@/lib/toast";
+import type { DedupeCandidate, DedupeRef } from "@cheeses/shared";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import {
+  Alert,
+  Button,
+  Checkbox,
+  Drawer,
+  Empty,
+  Popconfirm,
+  Progress,
+  Spin,
+  Tooltip,
+  Typography,
+  theme,
+} from "antd";
+import { ArrowLeftRight, ChevronDown, ChevronUp, RefreshCw } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+
+export interface DedupeCandidatesDrawerProps {
+  open: boolean;
+  onClose: () => void;
+  /** 域工作区内打开时限定扫描范围（缺省全库）。 */
+  domainId?: string;
+}
+
+const MATCH_REASON_LABELS = {
+  exact_norm: "名称归一匹配",
+  fts_neighbor: "近邻召回",
+} as const;
+
+const AMBIGUITY_TOOLTIP = "短英文词或跨知识域候选，禁止批量合并，需展开对比后逐条裁决";
+
+/** 概念性质状态点（ADR-078：绿=概念、琥珀=候选；列表行不显示「已确认」文字，守 UI-CHECKLIST #16）。 */
+function RefBlock({ ref: dedupeRef }: { ref: DedupeRef }) {
+  const { token } = theme.useToken();
+  const natureLabel = dedupeRef.ref_kind === "concept" ? "概念" : "候选";
+  return (
+    <div className="min-w-0 flex-1 space-y-0.5">
+      <div className="flex items-center gap-1.5">
+        <span
+          aria-hidden="true"
+          className="h-1.5 w-1.5 shrink-0 rounded-full"
+          style={{
+            background: dedupeRef.ref_kind === "concept" ? token.colorSuccess : token.colorWarning,
+          }}
+        />
+        <Typography.Text strong className="truncate!">
+          {dedupeRef.name}
+        </Typography.Text>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Typography.Text type="secondary">{natureLabel}</Typography.Text>
+        {dedupeRef.domain_names.length > 0 ? (
+          <Typography.Text type="secondary" className="truncate!">
+            {dedupeRef.domain_names.join("、")}
+          </Typography.Text>
+        ) : null}
+      </div>
+      {dedupeRef.author_label ? (
+        <Typography.Text type="secondary" className="micro block truncate!">
+          {dedupeRef.author_label}
+        </Typography.Text>
+      ) : null}
+      <Typography.Text type="secondary" className="micro block">
+        证据 {dedupeRef.evidence_count}
+      </Typography.Text>
+    </div>
+  );
+}
+
+/** 去重候选抽屉（v3.0 M23 / VAL-14）：扫描 → 逐条裁决 / 非歧义批量合并 / 永久忽略。 */
+export function DedupeCandidatesDrawer({ open, onClose, domainId }: DedupeCandidatesDrawerProps) {
+  const { token } = theme.useToken();
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [queuedFingerprints, setQueuedFingerprints] = useState<ReadonlySet<string>>(new Set());
+  const [evidenceExpanded, setEvidenceExpanded] = useState<ReadonlySet<string>>(new Set());
+
+  const scanQuery = useQuery({
+    queryKey: ["assist-dedupe-scan", domainId ?? null],
+    queryFn: () => apiClient.scanDedupeCandidates(domainId ? { domain_id: domainId } : undefined),
+    enabled: open,
+  });
+
+  // 打开即重置多选 / 展开与 202 已转审批标记（跨开合防串态，键 = fingerprint）。
+  useEffect(() => {
+    if (open) {
+      setSelected(new Set());
+      setQueuedFingerprints(new Set());
+      setEvidenceExpanded(new Set());
+    }
+  }, [open]);
+
+  const markQueued = (fingerprint: string) => {
+    setQueuedFingerprints((prev) => new Set(prev).add(fingerprint));
+  };
+
+  const handleError = (err: unknown, fallback: string) => {
+    toast.error(err instanceof ApiClientError ? err.message : fallback);
+  };
+
+  const toPairPayload = (c: DedupeCandidate) => ({
+    fingerprint: c.fingerprint,
+    left_ref_kind: c.left_ref.ref_kind,
+    left_ref_id: c.left_ref.ref_id,
+    right_ref_kind: c.right_ref.ref_kind,
+    right_ref_id: c.right_ref.ref_id,
+  });
+
+  const rejectMutation = useMutation({
+    mutationFn: (candidate: DedupeCandidate) =>
+      apiClient.rejectDedupeCandidate(toPairPayload(candidate)),
+    onSuccess: async () => {
+      toast.success("已永久忽略该候选，以后不会再出现");
+      await scanQuery.refetch();
+    },
+    onError: (err) => handleError(err, "忽略候选失败，请重试。"),
+  });
+
+  const acceptMutation = useMutation({
+    mutationFn: (candidate: DedupeCandidate) =>
+      apiClient.acceptDedupeCandidate(toPairPayload(candidate)),
+    onSuccess: async (res) => {
+      if (res.queued) {
+        markQueued(res.fingerprint);
+        toast.success("已转维护者审批");
+      } else {
+        toast.success("已合并为同一概念");
+      }
+      await scanQuery.refetch();
+    },
+    onError: (err) => handleError(err, "合并候选失败，请重试。"),
+  });
+
+  const batchMutation = useMutation({
+    mutationFn: (candidates: DedupeCandidate[]) =>
+      apiClient.batchAcceptDedupeCandidates({ items: candidates.map(toPairPayload) }),
+    onSuccess: async (res) => {
+      for (const item of res.results) {
+        if (item.queued) markQueued(item.fingerprint);
+      }
+      setSelected(new Set());
+      toast.success(
+        res.queued_count > 0
+          ? `已合并 ${res.applied_count} 条，${res.queued_count} 条转维护者审批`
+          : `已合并 ${res.applied_count} 条`,
+      );
+      await scanQuery.refetch();
+    },
+    onError: (err) => handleError(err, "批量合并失败，请重试。"),
+  });
+
+  const items = scanQuery.data?.items ?? [];
+  const toggleRow = (fingerprint: string, checked: boolean) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (checked) {
+        next.add(fingerprint);
+      } else {
+        next.delete(fingerprint);
+      }
+      return next;
+    });
+  };
+  const toggleEvidence = (fingerprint: string) => {
+    setEvidenceExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(fingerprint)) {
+        next.delete(fingerprint);
+      } else {
+        next.add(fingerprint);
+      }
+      return next;
+    });
+  };
+
+  const selectedCandidates = useMemo(
+    () => items.filter((item) => selected.has(item.fingerprint) && !item.ambiguous),
+    [items, selected],
+  );
+
+  const busy = acceptMutation.isPending || rejectMutation.isPending;
+
+  return (
+    <Drawer
+      open={open}
+      onClose={onClose}
+      title="去重候选"
+      width={720}
+      destroyOnHidden
+      extra={
+        <Tooltip title="重新扫描" trigger={["hover", "focus"]}>
+          <Button
+            type="text"
+            size="small"
+            aria-label="重新扫描"
+            icon={<RefreshCw aria-hidden="true" />}
+            loading={scanQuery.isFetching}
+            onClick={() => void scanQuery.refetch()}
+            data-testid="btn-refresh-dedupe"
+          />
+        </Tooltip>
+      }
+    >
+      <div className="space-y-3" data-testid="dedupe-drawer">
+        {scanQuery.isLoading ? (
+          <div className="flex justify-center py-12">
+            <Spin />
+          </div>
+        ) : scanQuery.isError ? (
+          <QueryErrorState
+            error={scanQuery.error}
+            onRetry={() => void scanQuery.refetch()}
+            compact
+            testId="dedupe-scan-error"
+          />
+        ) : items.length === 0 ? (
+          <Empty description="暂无待处理的去重候选" data-testid="dedupe-empty" />
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Typography.Text type="secondary">
+                共 {scanQuery.data?.total ?? 0} 条候选，其中需逐条裁决{" "}
+                {scanQuery.data?.ambiguous_count ?? 0} 条
+              </Typography.Text>
+              <div className="flex items-center gap-2">
+                <Typography.Text type="secondary">已选 {selected.size}</Typography.Text>
+                <Button
+                  type="primary"
+                  size="small"
+                  disabled={selectedCandidates.length === 0}
+                  loading={batchMutation.isPending}
+                  onClick={() => batchMutation.mutate(selectedCandidates)}
+                  data-testid="btn-batch-merge-dedupe"
+                >
+                  批量合并
+                </Button>
+              </div>
+            </div>
+
+            {items.map((candidate) => {
+              const queued = queuedFingerprints.has(candidate.fingerprint);
+              const expanded = evidenceExpanded.has(candidate.fingerprint);
+              const evidenceItems = [
+                ...candidate.left_ref.evidence_preview,
+                ...candidate.right_ref.evidence_preview,
+              ];
+              const mergeLocked = candidate.ambiguous && !expanded;
+              return (
+                <div
+                  key={candidate.fingerprint}
+                  data-testid="dedupe-candidate-row"
+                  className="space-y-2 rounded-lg p-3"
+                  style={{ border: `1px solid ${token.colorBorderSecondary}` }}
+                >
+                  <div className="flex items-center gap-2">
+                    <Typography.Text type="secondary">
+                      {MATCH_REASON_LABELS[candidate.match_reason]}
+                    </Typography.Text>
+                    <Progress
+                      percent={Math.round(candidate.score * 100)}
+                      size="small"
+                      className="mb-0! min-w-0 flex-1"
+                      data-testid={`dedupe-score-${candidate.fingerprint}`}
+                    />
+                  </div>
+                  <div className="flex items-start gap-2">
+                    <Checkbox
+                      checked={selected.has(candidate.fingerprint)}
+                      disabled={candidate.ambiguous}
+                      onChange={(e) => toggleRow(candidate.fingerprint, e.target.checked)}
+                      aria-label={`选择候选：${candidate.left_ref.name}`}
+                      data-testid={`checkbox-candidate-${candidate.fingerprint}`}
+                    />
+                    <div className="flex min-w-0 flex-1 items-start gap-2">
+                      <RefBlock ref={candidate.left_ref} />
+                      <ArrowLeftRight
+                        aria-hidden="true"
+                        className="mt-4 shrink-0"
+                        style={{ color: token.colorTextQuaternary }}
+                      />
+                      <RefBlock ref={candidate.right_ref} />
+                    </div>
+                  </div>
+                  {candidate.ambiguous ? (
+                    <Alert type="warning" showIcon title={AMBIGUITY_TOOLTIP} />
+                  ) : null}
+                  {evidenceItems.length > 0 || candidate.ambiguous ? (
+                    <div className="space-y-1.5">
+                      <Button
+                        type="link"
+                        size="small"
+                        className="h-auto p-0"
+                        icon={
+                          expanded ? (
+                            <ChevronUp aria-hidden="true" />
+                          ) : (
+                            <ChevronDown aria-hidden="true" />
+                          )
+                        }
+                        iconPlacement="end"
+                        onClick={() => toggleEvidence(candidate.fingerprint)}
+                        data-testid={`btn-toggle-evidence-${candidate.fingerprint}`}
+                      >
+                        证据来源
+                      </Button>
+                      {expanded ? (
+                        <div
+                          className="space-y-1.5 rounded-lg p-2.5"
+                          style={{ background: token.colorBgLayout }}
+                        >
+                          {evidenceItems.length === 0 ? (
+                            <Typography.Text type="secondary">暂无原文证据摘录</Typography.Text>
+                          ) : (
+                            evidenceItems.map((ev) => (
+                              <div key={`${ev.document_id}|${ev.locator}`} className="space-y-0.5">
+                                <Typography.Text className="micro">
+                                  {ev.relative_path || "受保护来源"}
+                                </Typography.Text>
+                                <Typography.Text type="secondary" className="micro">
+                                  {ev.locator}
+                                </Typography.Text>
+                                <Typography.Paragraph className="mb-0!" type="secondary">
+                                  {ev.excerpt}
+                                </Typography.Paragraph>
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  <div className="flex items-center justify-end gap-1.5">
+                    {queued ? (
+                      <span className="mr-auto flex items-center gap-1.5">
+                        <span
+                          aria-hidden="true"
+                          className="h-1.5 w-1.5 rounded-full"
+                          style={{ background: token.colorWarning }}
+                        />
+                        <Typography.Text type="secondary">已转维护者审批</Typography.Text>
+                      </span>
+                    ) : null}
+                    <Tooltip
+                      title={mergeLocked ? AMBIGUITY_TOOLTIP : undefined}
+                      trigger={["hover", "focus"]}
+                    >
+                      <span className="inline-flex">
+                        <Button
+                          type="text"
+                          size="small"
+                          disabled={mergeLocked || busy}
+                          loading={
+                            acceptMutation.isPending && acceptMutation.variables === candidate
+                          }
+                          onClick={() => acceptMutation.mutate(candidate)}
+                          data-testid={`btn-merge-candidate-${candidate.fingerprint}`}
+                        >
+                          合并为同一概念
+                        </Button>
+                      </span>
+                    </Tooltip>
+                    <Popconfirm
+                      title="确认永久忽略该候选？"
+                      description="忽略后该候选对不再出现在去重扫描中（写入裁决记录，不可恢复）。"
+                      okText="确认忽略"
+                      cancelText="取消"
+                      okButtonProps={{ danger: true }}
+                      onConfirm={() => rejectMutation.mutate(candidate)}
+                    >
+                      <Button
+                        type="text"
+                        size="small"
+                        disabled={busy}
+                        data-testid={`btn-ignore-candidate-${candidate.fingerprint}`}
+                      >
+                        忽略
+                      </Button>
+                    </Popconfirm>
+                  </div>
+                </div>
+              );
+            })}
+          </>
+        )}
+      </div>
+    </Drawer>
+  );
+}

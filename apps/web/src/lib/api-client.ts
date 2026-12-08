@@ -58,6 +58,7 @@ import { requestJson, withQuery } from "./api-client-core";
 import { m15ApiClient } from "./api-client-m15";
 import { m16ApiClient } from "./api-client-m16";
 import { m17ApiClient } from "./api-client-m17";
+import { m23ApiClient } from "./api-client-m23";
 import { mcpApiClient } from "./api-client-mcp";
 
 // 唯一 HTTP 错误类型仍从本模块出口，既有 `import { ApiClientError, apiClient }` 调用方零改动。
@@ -74,6 +75,8 @@ export const apiClient = {
   ...m16ApiClient,
   // v2.0 M17 方法（协同治理提案与增量游标轮询）拆分维护于 api-client-m17.ts。
   ...m17ApiClient,
+  // v3.0 M23 方法（确定性建库辅助：去重候选 / 建图建议与写入前预览）拆分维护于 api-client-m23.ts。
+  ...m23ApiClient,
 
   getSystemStatus(): Promise<SystemStatusResponse> {
     return requestJson<SystemStatusResponse>(API_PATHS.SYSTEM_STATUS);

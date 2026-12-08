@@ -16,6 +16,7 @@ import { ConceptCompactList } from "./ConceptCompactList";
 import { ConceptFilterCapsule } from "./ConceptFilterCapsule";
 import { ConceptGroupGrid } from "./ConceptGroupGrid";
 import { ConceptGroupModal } from "./ConceptGroupModal";
+import { GlossaryAssistEntry } from "./GlossaryAssistEntry";
 import { PendingGroupList } from "./PendingGroupList";
 import { CentralPendingRelationsPanel } from "./PendingRelationsSection";
 import { SynonymClusterGroups, collectClusterPendingKeys } from "./SynonymClusterGroups";
@@ -274,17 +275,19 @@ export function ConceptsOverview({
         }}
       >
         <div className="mx-auto max-w-[960px] space-y-2">
-          <ConceptFilterCapsule
-            searchText={searchText}
-            onSearchChange={changeSearchText}
-            tags={tags}
-            selectedTag={selectedTag}
-            onTagChange={changeTag}
-            groupBy={groupBy}
-            onGroupByChange={changeGroupBy}
-            onCreateConcept={onOpenCreateConcept}
-          />
-
+          <div className="flex flex-wrap items-center gap-2.5">
+            <ConceptFilterCapsule
+              searchText={searchText}
+              onSearchChange={changeSearchText}
+              tags={tags}
+              selectedTag={selectedTag}
+              onTagChange={changeTag}
+              groupBy={groupBy}
+              onGroupByChange={changeGroupBy}
+              onCreateConcept={onOpenCreateConcept}
+            />
+            <GlossaryAssistEntry domainId={domainId} />
+          </div>
           <Tabs
             size="small"
             activeKey={status}
