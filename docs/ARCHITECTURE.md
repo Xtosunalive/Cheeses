@@ -1,7 +1,7 @@
-# ARCHITECTURE.md — cheeses 单仓架构与技术栈总览（`v2.1 运行态稳健与可观测收口`）
+# ARCHITECTURE.md — cheeses 单仓架构与技术栈总览（`v2.2 MCP Agent-Ready 加固`）
 
-> **定位与更新节奏**：本文件让**只打开 `cheeses` 单仓的新 AI 会话（如多 Agent 子代理）**无需读取外部控台仓 `D`，即可完整掌握 `v2.1`（承 `v2.0` 多人协作正式架构）产品定位、核心对象与双 SQLite 物理隔离、RBAC × 三档风险治理、原子化物理目录边界、9 条自动化守卫红线与技术选型（显式区分外部开源 / 模式参考 / 自研逻辑）。
-> **单源纪律**：本文件**仅在大版本换版时更新一次**；高频易变的需求剧本、存储 DDL、接口动作、AntD 6 视觉细则与 ADR 台账一律以 [`docs/contracts/`](./contracts/) 4 份活契约与当期版本单 [`docs/releases/v2.1.md`](./releases/v2.1.md) 为唯一真身。
+> **定位与更新节奏**：本文件让**只打开 `cheeses` 单仓的新 AI 会话（如多 Agent 子代理）**无需读取外部控台仓 `D`，即可完整掌握 `v2.2`（承 `v2.0` 多人协作正式架构与 `v2.1` 运行态收口）产品定位、核心对象与双 SQLite 物理隔离、RBAC × 三档风险治理、原子化物理目录边界、9 条自动化守卫红线与技术选型（显式区分外部开源 / 模式参考 / 自研逻辑）。
+> **单源纪律**：本文件**仅在大版本换版时更新一次**；高频易变的需求剧本、存储 DDL、接口动作、AntD 6 视觉细则与 ADR 台账一律以 [`docs/contracts/`](./contracts/) 4 份活契约与当期版本单 [`docs/releases/v2.2.md`](./releases/v2.2.md) 为唯一真身。
 
 ---
 
@@ -48,7 +48,7 @@
 ### 3.1 文件级原子布局（单业务文件 ≤ 400 行，薄路由 ≤ 200 行，仅经 `index.ts` 暴露门面）
 ```text
 cheeses/
-├── AGENTS.md / docs/ARCHITECTURE.md / docs/releases/v2.1.md / docs/contracts/{01,06,07,12}.md
+├── AGENTS.md / docs/ARCHITECTURE.md / docs/releases/v2.2.md / docs/contracts/{01,06,07,12}.md
 ├── packages/shared/src/                 # Zod v4 共享契约（auth-context / auth / org / governance / activity / backup / audit-chain / api/*）
 ├── apps/server/src/
 │   ├── boot/                            # config.ts / sandbox.ts / local-mounts.ts / bootstrap-owner.ts
@@ -88,14 +88,13 @@ cheeses/
 
 ---
 
-## 四、`v2.0–v2.1` 技术来源三分法（外部开源 / 模式参考 / 自研逻辑）与质量门禁（`05`）
+## 四、`v2.0–v2.2` 技术来源三分法（外部开源 / 模式参考 / 自研逻辑）与质量门禁（`05`）
 
 - **外部成熟开源依赖**：
-  - `openid-client` v6（通用 OIDC Discovery + PKCE + ID Token 验签）；
-  - `tar@^8`（原生 TS/ESM、`strict: true` + `preservePaths: false` 防路径穿越，原生支持 POSIX 空目录）；
+  - `tar@^8`（原生 TS/ESM、`strict: true` + `preservePaths: false` 防路径穿越，原生支持 POSIX 空目录）；（注：`openid-client` v6 休眠依赖已于 `v2.1.3` 移除，待 `v3.0 M22` OIDC 联调时再按实测引入。）
   - 延续既有 `Node.js 22.21+` / `Hono` / `zod v4` / `better-sqlite3` / `drizzle-orm` / `SQLite FTS5` / `chokidar` / `eemeli/yaml` / `write-file-atomic` / `remark-parse` / `graphology-dag` / `@modelcontextprotocol/sdk` / `pino` / `React 19` / `Ant Design 6` / `lucide-react` / `motion` / `Tailwind CSS v4`。
 - **模式参考（按 Hono + DI 轻量重写，严禁硬搬 Fastify 单例或免登录语义）**：
-  - 认证栈模式（`core/auth-{principal,session,oidc,stack}.ts`）与 `changes-since` 整数游标轮询参考既有内部认证架构模式；`audit-sanitizer.ts` 参考脱敏正则模式；
+  - 认证栈模式（`core/auth-{principal,session,stack}.ts`）与 `changes-since` 整数游标轮询参考既有内部认证架构模式；`audit-sanitizer.ts` 参考脱敏正则模式；
   - OpenMetadata Glossary 交互范式 1:1 借鉴并 100% 复用 AntD 6 原生组件，延续 `v1.4` 移植的悬停与速收状态机。
 - **自研领域逻辑（最小收敛，严守 Hono + DI）**：`core/risk-policy.ts` 与 `core/action-factory.ts`（按 `cheeses` 三档风险语义自研 Hono 声明表与执行器）、`core/merge.ts`（查 `concept_revisions` 真 `Base` 3-Way 合并）、`core/audit-chain.ts`、`core/backup-fs.ts`（守 `Rule 2`）、`domains/org/*`（`CSV/JSON` 导入 + 标准入站 `JSON/SCIM`）、`domains/backup/*`、`domains/governance/*` 与 `domains/ai/cross-user-growth.ts`；`v2.1` 新增 `core/correlation-context.ts`（Node 原生 `AsyncLocalStorage` 承载 `request_id / correlation_id`，零新增外部依赖）、扫盘重建窗口原子替换与草稿/挂起提案 TTL 生命周期回收。
 - **质量门禁**：`Biome` + `tsc` + `knip` + `Vitest`（`Rule 1–9` + 8 类防假绿夹具 + 并发写压测 + 扫盘并发读回归 / TTL 清扫 / 零密钥零绝对路径扫描 / 审计端到端追溯）+ `Playwright`（`剧本 1–21` 隔离双跑）+ `pnpm verify`。
