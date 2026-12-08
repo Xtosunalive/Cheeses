@@ -32,7 +32,7 @@ export interface AuthStackOptions {
  * 三态认证栈（ADR-089 / 契约 07 §4.2）：
  * - 显式支持 `required`（默认）与 `disabled_local_only`（仅回环）；
  * - 坏凭据 / 无效 Cookie 恒返 `401 UNAUTHORIZED`，绝不降级；
- * - 集成 `scrypt` 本地密码、登录滑动窗口限速、Cookie 验签与 OIDC PKCE。
+ * - 集成 `scrypt` 本地密码、登录滑动窗口限速与 Cookie 验签（OIDC 联调留待 v3.0 M22）。
  */
 export class AuthStack {
   readonly config: ServerConfig;

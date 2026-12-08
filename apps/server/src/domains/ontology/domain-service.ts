@@ -290,12 +290,7 @@ export class DomainService {
     if (!runtime || runtime.concept.format_status !== "valid") {
       return;
     }
-    let absPath: string;
-    try {
-      absPath = assertPathInSandbox(this.command.libraryRealDir, runtime.concept.note_path);
-    } catch {
-      return;
-    }
+    const absPath = assertPathInSandbox(this.command.libraryRealDir, runtime.concept.note_path);
     if (!fs.existsSync(absPath)) {
       return; // 磁盘已缺失：交由下一次扫描清退，不阻断域写事务
     }

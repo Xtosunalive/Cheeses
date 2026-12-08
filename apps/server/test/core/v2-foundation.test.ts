@@ -11,7 +11,6 @@ import { BootstrapOwnerManager } from "../../src/boot/bootstrap-owner.js";
 import { loadServerConfig } from "../../src/boot/config.js";
 import { AuditChainManager } from "../../src/core/audit-chain.js";
 import { hashPassword, verifyPassword } from "../../src/core/auth-password.js";
-import { bindOidcSubjectConservatively } from "../../src/core/auth-principal.js";
 import {
   executeBackupRestore,
   exportBackupToTempArchive,
@@ -94,38 +93,15 @@ describe("v2.0 M15 Wave 1 foundation (auth, collab.sqlite, audit-chain, backup-f
         CheesesError,
       );
 
-      // OIDC auto-creates contributor account for active org_user without account
-      const autoContrib = bindOidcSubjectConservatively(
-        services.collab.db,
-        "sub-wf",
-        "wangfang@example.com",
-        true,
-        () => [],
-      );
-      expect(autoContrib.account.system_role).toBe("contributor");
-      expect(autoContrib.user.user_id).toBe("u-2");
-
-      // Unbound OIDC returns 403 OIDC_ACCOUNT_UNBOUND with attempted verified email in details
-      try {
-        bindOidcSubjectConservatively(
-          services.collab.db,
-          "sub-unknown",
-          "stranger@example.com",
-          true,
-          () => [],
-        );
-        expect.unreachable("should throw");
-      } catch (err) {
-        expect(err).toBeInstanceOf(CheesesError);
-        const ce = err as CheesesError;
-        expect(ce.code).toBe("OIDC_ACCOUNT_UNBOUND");
-        expect(ce.details?.[0]?.message).toBe("stranger@example.com");
-      }
+      // Contributor account for active org_user u-2
+      services.collab.db
+        .prepare(
+          "INSERT INTO accounts (account_id, user_id, username, password_hash, system_role, status, created_at) VALUES (?, ?, ?, ?, 'contributor', 'active', ?)",
+        )
+        .run("acc-2", "u-2", "wangfang", hashPassword("Pass123456!"), now);
 
       // M15 coarse-grained Owner gate blocks contributor on read/write admin endpoints
-      const contribCookie = services.authStack.sessions.createSession(
-        autoContrib.account.account_id,
-      );
+      const contribCookie = services.authStack.sessions.createSession("acc-2");
       const cookieHeader = `cheeses_sid=${encodeURIComponent(contribCookie)}`;
       for (const [method, url] of [
         ["GET", API_PATHS.SETTINGS_SECURITY],

@@ -293,8 +293,14 @@ export function readDocumentPiiMarksOp(
         });
       }
     }
-  } catch {
-    // 坏表或首次初始化时降级为空映射
+  } catch (err) {
+    // 仅首次建表或老库缺列初始化态允许返回空映射；I/O 错、锁冲突或坏库必须 fail-closed 抛错，
+    // 绝不静默丢弃已持久化 PII 标记导致云端出域放行（v2.1.4）。
+    const message = err instanceof Error ? err.message : String(err);
+    if (/no such (table|column):/i.test(message)) {
+      return out;
+    }
+    throw err;
   }
   return out;
 }
