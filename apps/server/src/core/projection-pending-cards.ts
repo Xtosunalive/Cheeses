@@ -66,6 +66,8 @@ export function buildPendingEntries(
       certification: "pending",
       format_status: "valid",
       note_path: "",
+      // v3.1 M25：候选卡统一携带生命周期（待确认候选无生命周期真身，恒为「启用中」）
+      lifecycle: "active",
       properties_count: 0,
       relations_count: 0,
       evidence_count: pending.evidence.length,

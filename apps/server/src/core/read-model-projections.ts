@@ -132,6 +132,8 @@ export function listConceptsProjection(
         note_path: c.note_path,
         // v3.0 M24（VAL-13）：概念类型（省略 = 未分类）
         ...(c.type ? { type: c.type } : {}),
+        // v3.1 M25（ADR-104）：生命周期投影（生命周期分组维度成员归组真值）
+        lifecycle: c.lifecycle,
         ...(updatedAt ? { updated_at: updatedAt } : {}),
         properties_count: Object.keys(c.properties).length,
         relations_count: relCount,

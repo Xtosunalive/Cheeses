@@ -1,4 +1,9 @@
-import type { ConceptCard, ConceptStatusFilter } from "@cheeses/shared";
+import type {
+  ConceptCard,
+  ConceptGroup,
+  ConceptGroupBy,
+  ConceptStatusFilter,
+} from "@cheeses/shared";
 import { type RefObject, useEffect, useRef, useState } from "react";
 
 export const CONCEPT_STATUS_TABS: ReadonlyArray<{
@@ -11,6 +16,93 @@ export const CONCEPT_STATUS_TABS: ReadonlyArray<{
   { key: "certified", label: "已确认", testId: "concept-tab-certified" },
   { key: "invalid", label: "格式异常", testId: "concept-tab-invalid" },
 ];
+
+/**
+ * v3.1 M25（ADR-104 / VAL-15）：概念库分组维度扩展——在既有服务端 group_by
+ * （domain / dir / file，shared `ConceptGroupBySchema` 已冻结）之外新增两个
+ * **前端本地分组**维度：按概念类型 / 按生命周期。本地维度不传 server `group_by`
+ * 参数，成员列表由已加载概念本地归组，组头汇总计数取
+ * `GET /api/assist/concept-group-summaries` 服务端真值。
+ */
+const CONCEPT_OVERVIEW_LOCAL_GROUP_DIMENSIONS = ["type", "lifecycle"] as const;
+export type ConceptOverviewLocalGroupBy = (typeof CONCEPT_OVERVIEW_LOCAL_GROUP_DIMENSIONS)[number];
+export type ConceptOverviewGroupBy = ConceptGroupBy | ConceptOverviewLocalGroupBy;
+
+export function isConceptOverviewLocalGroupBy(value: string): value is ConceptOverviewLocalGroupBy {
+  return (CONCEPT_OVERVIEW_LOCAL_GROUP_DIMENSIONS as readonly string[]).includes(value);
+}
+
+const UNCATEGORIZED_GROUP_KEY = "uncategorized";
+const UNCATEGORIZED_GROUP_LABEL = "未分类";
+
+/**
+ * 卡片生命周期归属（v3.1 M25）：服务端已投影 `ConceptCard.lifecycle`（缺省「启用中」），
+ * 此处防御式读取兼容过期缓存载荷——字段缺失时按「启用中」处理，绝不断言未投影字段。
+ * 组头计数始终以服务端 `summarizeConceptGroupCounts` 真值渲染，两端同谓词天然一致。
+ */
+function cardLifecycleOf(card: ConceptCard): "active" | "retired" {
+  const raw = (card as { lifecycle?: unknown }).lifecycle;
+  return raw === "retired" ? "retired" : "active";
+}
+
+const LIFECYCLE_GROUP_LABELS: Record<"active" | "retired", string> = {
+  active: "启用中",
+  retired: "已退役",
+};
+
+/**
+ * 本地分组（v3.1 M25）：按概念类型（`type` 未分类兜底「未分类」组殿后）或生命周期
+ * （启用中 / 已退役）把已加载概念归为既有 `ConceptGroup` 形状，供组卡网格 / 紧凑行 /
+ * 表格视图三处复用。与既有服务端分组的可见集判定谓词同源（`listConceptsProjection`
+ * 与 `summarizeConceptGroupCounts` 均按有效域成员口径过滤）；差异仅在组头计数来源：
+ * 服务端汇总只计已确认概念，本地成员含待确认候选。
+ */
+export function groupConceptCardsLocally(
+  items: ReadonlyArray<ConceptCard>,
+  dimension: ConceptOverviewLocalGroupBy,
+  typeLabelByKey?: ReadonlyMap<string, string>,
+): ConceptGroup[] {
+  const buckets = new Map<string, { label: string; order: number; items: ConceptCard[] }>();
+  items.forEach((card, index) => {
+    if (dimension === "type") {
+      const key = card.type?.trim() || UNCATEGORIZED_GROUP_KEY;
+      const label = card.type?.trim()
+        ? (typeLabelByKey?.get(card.type) ?? card.type)
+        : UNCATEGORIZED_GROUP_LABEL;
+      const bucket = buckets.get(key) ?? { label, order: index, items: [] };
+      bucket.items.push(card);
+      buckets.set(key, bucket);
+      return;
+    }
+    const lifecycle = cardLifecycleOf(card);
+    const bucket = buckets.get(lifecycle) ?? {
+      label: LIFECYCLE_GROUP_LABELS[lifecycle],
+      order: lifecycle === "active" ? 0 : 1,
+      items: [],
+    };
+    bucket.items.push(card);
+    buckets.set(lifecycle, bucket);
+  });
+
+  const entries = [...buckets.entries()];
+  if (dimension === "type") {
+    // 未分类兜底组恒殿后；其余按首现顺序（与已注册类型清单顺序最接近的稳定排序）
+    entries.sort((a, b) => {
+      if (a[0] === UNCATEGORIZED_GROUP_KEY) return 1;
+      if (b[0] === UNCATEGORIZED_GROUP_KEY) return -1;
+      return a[1].order - b[1].order;
+    });
+  } else {
+    entries.sort((a, b) => a[1].order - b[1].order);
+  }
+
+  return entries.map(([key, bucket]) => ({
+    key,
+    label: bucket.label,
+    count: bucket.items.length,
+    items: bucket.items,
+  }));
+}
 
 const GRID_GAP = 12;
 const GROUP_CARD_UNIT_HEIGHT = 116;

@@ -12,6 +12,7 @@ import {
   EvidenceSchema,
   FormatErrorSchema,
   FormatStatusSchema,
+  LifecycleSchema,
   PendingConceptSchema,
   PropertiesSchema,
   RelationSchema,
@@ -254,6 +255,8 @@ export const ConceptCardSchema = z.strictObject({
   note_path: z.string(),
   /** v3.0 M24（VAL-13）：概念类型 key（省略 = 未分类）。 */
   type: z.string().min(1).optional(),
+  /** v3.1 M25（ADR-104）：生命周期（启用中/已退役），供概念库生命周期分组维度成员归组；省略视同「启用中」。 */
+  lifecycle: LifecycleSchema.optional(),
   /** v3.0 M24（契约 06 §一.2）：更新时间——优先 `concept_revisions/activity_events` 最近时间，无协作记录回落文件 `mtime`。 */
   updated_at: z.string().min(1).optional(),
   properties_count: z.number().int().min(0),

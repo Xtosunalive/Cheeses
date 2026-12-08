@@ -248,4 +248,17 @@ describe("core/projection-group-summaries 分组汇总计数（v3.1 M25）", () 
     expect(summary.by_lifecycle).toEqual([]);
     expect(() => ConceptGroupSummariesResponseSchema.parse(summary)).not.toThrow();
   });
+
+  it("卡片投影携带 lifecycle（v3.1 M25）：生命周期分组成员归组与组头计数同源", () => {
+    const source = makeSource(buildFixtureOntology(), CONCEPTS, RELATIONS);
+    const cards = listConceptsProjection(source).items;
+    const lifecycleOf = (id: string) => cards.find((card) => card.id === id)?.lifecycle;
+    // 已退役概念如实投影，启用中概念缺省 active；两端（组头计数与成员归组）同谓词。
+    expect(lifecycleOf("c3")).toBe("retired");
+    expect(lifecycleOf("c5")).toBe("retired");
+    expect(lifecycleOf("c1")).toBe("active");
+    for (const card of cards) {
+      expect(["active", "retired"]).toContain(card.lifecycle);
+    }
+  });
 });
