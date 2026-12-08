@@ -174,7 +174,18 @@ export function GlossaryWorkspace({
                 onOpenCreateConcept={onOpenCreateConcept}
                 onJumpTarget={onJumpTarget}
                 initialFilters={initialFilters}
-                onFiltersChange={(filters) => onRouteSync?.({ scope, ...filters })}
+                onFiltersChange={(filters) =>
+                  // v3.1 M25：本地分组维度（type / lifecycle）不入 URL hash（路由白名单不感知），
+                  // 会话记忆由 view-memory.groupBy 承担；路由同步回落默认域视角
+                  onRouteSync?.({
+                    scope,
+                    ...filters,
+                    groupBy:
+                      filters.groupBy === "type" || filters.groupBy === "lifecycle"
+                        ? "domain"
+                        : filters.groupBy,
+                  })
+                }
               />
             ) : (
               <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
@@ -202,7 +213,18 @@ export function GlossaryWorkspace({
             onOpenCreateConcept={onOpenCreateConcept}
             onJumpTarget={onJumpTarget}
             initialFilters={initialFilters}
-            onFiltersChange={(filters) => onRouteSync?.({ scope, ...filters })}
+            onFiltersChange={(filters) =>
+              // v3.1 M25：本地分组维度（type / lifecycle）不入 URL hash（路由白名单不感知），
+              // 会话记忆由 view-memory.groupBy 承担；路由同步回落默认域视角
+              onRouteSync?.({
+                scope,
+                ...filters,
+                groupBy:
+                  filters.groupBy === "type" || filters.groupBy === "lifecycle"
+                    ? "domain"
+                    : filters.groupBy,
+              })
+            }
           />
         )}
       </div>

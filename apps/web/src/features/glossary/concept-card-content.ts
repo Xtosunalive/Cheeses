@@ -1,4 +1,5 @@
 import type { ConceptCard, ConceptGroupBy, FormatError } from "@cheeses/shared";
+import type { ConceptOverviewGroupBy } from "./concept-overview-layout";
 
 /**
  * 概念小卡 / 弹窗卡 / 紧凑行三类展示面的纯格式化助手（ADR-068 ④）：
@@ -26,10 +27,11 @@ function uniqueInOrder(values: readonly string[]): string[] {
 
 /**
  * 就地展开的路径行（按当前视角推导，契约 07 §三.8）：
+ * - 目录视角 → 来源文件列表；
  * - 知识域 / 文件视角 → 来源目录列表；
- * - 目录视角 → 来源文件列表。
+ * - v3.1 M25 本地分组维度（概念类型 / 生命周期）与知识域视角同口径：来源目录列表。
  */
-export function pathLineForGroupBy(groupBy: ConceptGroupBy, card: ConceptCard): string[] {
+export function pathLineForGroupBy(groupBy: ConceptOverviewGroupBy, card: ConceptCard): string[] {
   const paths = evidencePathsOf(card);
   if (groupBy === "dir") return uniqueInOrder(paths);
   return uniqueInOrder(paths.map(parentDirOf).filter(Boolean));

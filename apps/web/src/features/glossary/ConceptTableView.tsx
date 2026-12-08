@@ -5,6 +5,7 @@ import { formatLocalDateTime } from "@/lib/format-time";
 import { queryKeys } from "@/lib/query-keys";
 import {
   type ConceptCard,
+  type ConceptGroupSummariesResponse,
   type ConceptTypeDef,
   DEFAULT_DOMAIN_ID,
   DEFAULT_DOMAIN_NAME,
@@ -13,9 +14,11 @@ import { useQuery } from "@tanstack/react-query";
 import { Button, Card, Empty, Select, Spin, Table, Typography, theme } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useMemo, useState } from "react";
-
-const UNCLASSIFIED_FILTER = "__unclassified__";
-const UNCLASSIFIED_LABEL = "未分类";
+import {
+  type ConceptOverviewLocalGroupBy,
+  groupConceptCardsLocally,
+} from "./concept-overview-layout";
+import { UNCLASSIFIED_FILTER, UNCLASSIFIED_LABEL, parseTimestamp } from "./concept-table-shared";
 
 export interface ConceptTableViewProps {
   items: ReadonlyArray<ConceptCard>;
@@ -23,6 +26,10 @@ export interface ConceptTableViewProps {
   conceptTypes?: ReadonlyArray<ConceptTypeDef>;
   /** 可选知识域显示名映射；省略时组件自行降级拉取。 */
   domainNameById?: ReadonlyMap<string, string>;
+  /** v3.1 M25：本地分组维度（type / lifecycle）；提供时按组分节并渲染组级汇总行。 */
+  groupDimension?: ConceptOverviewLocalGroupBy;
+  /** v3.1 M25：组级汇总服务端真值（组头概念数/关系数/证据数，裸数字）。 */
+  groupSummaries?: ConceptGroupSummariesResponse;
   isLoading?: boolean;
   isError?: boolean;
   error?: unknown;
@@ -31,12 +38,6 @@ export interface ConceptTableViewProps {
   onResetFilters?: () => void;
   onOpenCertified: (conceptId: string) => void;
   onOpenPending?: (pendingKey: string) => void;
-}
-
-function parseTimestamp(raw: string | undefined): number {
-  if (!raw) return Number.NEGATIVE_INFINITY;
-  const parsed = Date.parse(raw);
-  return Number.isNaN(parsed) ? Number.NEGATIVE_INFINITY : parsed;
 }
 
 /**
@@ -48,6 +49,8 @@ export function ConceptTableView({
   items,
   conceptTypes: conceptTypesProp,
   domainNameById: domainNameByIdProp,
+  groupDimension,
+  groupSummaries,
   isLoading = false,
   isError = false,
   error,
@@ -264,6 +267,23 @@ export function ConceptTableView({
     [resolvedDomainNames, typeLabelByKey],
   );
 
+  // v3.1 M25：本地分组维度的组级汇总行——组头概念数/关系数/证据数以服务端
+  // `summarizeConceptGroupCounts` 真值渲染（裸数字）；与概念列表同判定谓词
+  // （有效域成员口径），差异仅在服务端汇总不含待确认候选、本地成员归组含之。
+  // （hooks 必须在早退分支之前无条件调用，守 React hook 顺序）
+  const groupSections = useMemo(() => {
+    if (!groupDimension) return null;
+    const summaries =
+      groupDimension === "type"
+        ? (groupSummaries?.by_type ?? [])
+        : (groupSummaries?.by_lifecycle ?? []);
+    const summaryByKey = new Map(summaries.map((s) => [s.group_key, s]));
+    return groupConceptCardsLocally(filteredItems, groupDimension, typeLabelByKey).map((group) => ({
+      ...group,
+      summary: summaryByKey.get(group.key),
+    }));
+  }, [groupDimension, groupSummaries, filteredItems, typeLabelByKey]);
+
   if (isLoading) {
     return (
       <div className="flex justify-center py-12" data-testid="concept-table-loading">
@@ -284,6 +304,37 @@ export function ConceptTableView({
     setSelectedType(undefined);
     onResetFilters?.();
   };
+
+  const renderTable = (rows: ConceptCard[], keyPrefix: string) => (
+    <div
+      className="overflow-hidden rounded-lg"
+      style={{ border: `1px solid ${token.colorBorderSecondary}` }}
+    >
+      <Table<ConceptCard>
+        size="small"
+        rowKey={(record) =>
+          `${keyPrefix}:${record.certification}:${record.pending_key ?? record.id}`
+        }
+        columns={columns}
+        dataSource={rows}
+        scroll={{ x: "max-content" }}
+        pagination={rows.length > 20 ? { pageSize: 20, showSizeChanger: false } : false}
+        onRow={(record) => ({
+          onClick: () => openRow(record),
+          onKeyDown: (event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              openRow(record);
+            }
+          },
+          tabIndex: 0,
+          className: "cursor-pointer",
+          "data-testid": "concept-table-row",
+          "data-concept-id": record.id,
+        })}
+      />
+    </div>
+  );
 
   return (
     <div className="space-y-3" data-testid="concept-table-view">
@@ -319,35 +370,28 @@ export function ConceptTableView({
             ) : null}
           </Empty>
         </Card>
-      ) : (
-        <div
-          className="overflow-hidden rounded-lg"
-          style={{ border: `1px solid ${token.colorBorderSecondary}` }}
-        >
-          <Table<ConceptCard>
-            size="small"
-            rowKey={(record) => `${record.certification}:${record.pending_key ?? record.id}`}
-            columns={columns}
-            dataSource={filteredItems}
-            scroll={{ x: "max-content" }}
-            pagination={
-              filteredItems.length > 20 ? { pageSize: 20, showSizeChanger: false } : false
-            }
-            onRow={(record) => ({
-              onClick: () => openRow(record),
-              onKeyDown: (event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  openRow(record);
-                }
-              },
-              tabIndex: 0,
-              className: "cursor-pointer",
-              "data-testid": "concept-table-row",
-              "data-concept-id": record.id,
-            })}
-          />
+      ) : groupSections ? (
+        <div className="space-y-4" data-testid="concept-table-grouped">
+          {groupSections.map((section) => (
+            <section key={section.key} data-testid={`concept-table-group-${section.key}`}>
+              <div className="mb-1.5 flex flex-wrap items-baseline gap-3">
+                <Typography.Text strong>{section.label}</Typography.Text>
+                <Typography.Text type="secondary" className="tabular-nums">
+                  概念 {section.summary?.concept_count ?? section.count}
+                </Typography.Text>
+                <Typography.Text type="secondary" className="tabular-nums">
+                  关系 {section.summary?.relation_count_total ?? 0}
+                </Typography.Text>
+                <Typography.Text type="secondary" className="tabular-nums">
+                  证据 {section.summary?.evidence_count_total ?? 0}
+                </Typography.Text>
+              </div>
+              {renderTable(section.items, section.key)}
+            </section>
+          ))}
         </div>
+      ) : (
+        renderTable(filteredItems, "all")
       )}
     </div>
   );

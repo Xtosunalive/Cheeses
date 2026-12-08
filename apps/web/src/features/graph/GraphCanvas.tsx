@@ -14,6 +14,12 @@ export interface GraphCanvasProps {
   onSelectNode: (node: GraphNode) => void;
   onSelectEdge: (edge: GraphEdge) => void;
   onBackgroundClick: () => void;
+  /**
+   * v3.1 M25 外部强调集（连通分量成员 / 远簇提示两端，只读高亮）：
+   * 提供且非空时集外节点与不在集内两端间的边按既有 token 口径降透明度；
+   * 缺省 / 空集时渲染与既有行为逐像素等效（无筛选零变化）。
+   */
+  emphasisNodeIds?: ReadonlySet<string> | null;
 }
 
 export function GraphCanvas({
@@ -25,6 +31,7 @@ export function GraphCanvas({
   onSelectNode,
   onSelectEdge,
   onBackgroundClick,
+  emphasisNodeIds,
 }: GraphCanvasProps) {
   const { token } = theme.useToken();
 
@@ -34,6 +41,12 @@ export function GraphCanvas({
     }
     return computeFullGraphLayout(nodes, edges);
   }, [centerId, nodes, edges]);
+
+  // v3.1 M25：外部强调集（分量筛选 / 远簇两端）；空集视为未启用（像素级等效）
+  const externalEmphasis = useMemo(
+    () => (emphasisNodeIds && emphasisNodeIds.size > 0 ? emphasisNodeIds : null),
+    [emphasisNodeIds],
+  );
 
   // Compute 1-hop highlight set when a node or edge is selected in full-graph mode
   const highlight = useMemo(() => {
@@ -129,7 +142,7 @@ export function GraphCanvas({
       />
 
       {layout.isolatedDividerY !== null ? (
-        <g pointerEvents="none" opacity={highlight ? 0.4 : 1}>
+        <g pointerEvents="none" opacity={highlight || externalEmphasis ? 0.4 : 1}>
           <line
             x1={72}
             y1={layout.isolatedDividerY}
@@ -154,7 +167,12 @@ export function GraphCanvas({
       <g>
         {layout.edges.map(({ edge, pathD, labelX, labelY }) => {
           const isSelected = edge.id === selectedEdgeId;
-          const isHighlighted = highlight ? highlight.edgeIds.has(edge.id) : true;
+          // v3.1 M25：外部强调（分量/远簇）要求边两端都在集内，否则随非成员一起降透明度
+          const passesExternal = externalEmphasis
+            ? externalEmphasis.has(edge.source_id) && externalEmphasis.has(edge.target_id)
+            : true;
+          const isHighlighted =
+            passesExternal && (highlight ? highlight.edgeIds.has(edge.id) : true);
           const isIncidentToSelectedNode =
             Boolean(selectedNodeId) &&
             (edge.source_id === selectedNodeId || edge.target_id === selectedNodeId);
@@ -220,7 +238,9 @@ export function GraphCanvas({
       <g>
         {layout.nodes.map((item) => {
           const isSelected = item.node.id === selectedNodeId;
-          const isHighlighted = highlight ? highlight.nodeIds.has(item.node.id) : true;
+          const passesExternal = externalEmphasis ? externalEmphasis.has(item.node.id) : true;
+          const isHighlighted =
+            passesExternal && (highlight ? highlight.nodeIds.has(item.node.id) : true);
           const displayLabel = truncateLabel(item.node.name, item.isCenter ? 20 : 18);
           const emphasize = item.isCenter || isSelected;
 

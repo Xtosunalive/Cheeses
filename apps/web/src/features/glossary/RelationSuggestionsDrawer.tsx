@@ -11,7 +11,6 @@ import {
   Input,
   Modal,
   Popconfirm,
-  Progress,
   Select,
   Spin,
   Tooltip,
@@ -20,7 +19,12 @@ import {
 } from "antd";
 import { ArrowRight, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
+import {
+  RelationImpactPreviewModal,
+  type RelationImpactPreviewTarget,
+} from "./RelationImpactPreviewModal";
 import { RelationPreviewCard } from "./RelationPreviewCard";
+import { RelationSuggestionEvidenceBlocks } from "./RelationSuggestionEvidenceBlocks";
 
 export interface RelationSuggestionsDrawerProps {
   open: boolean;
@@ -42,6 +46,7 @@ export function RelationSuggestionsDrawer({
   const [selectedTypes, setSelectedTypes] = useState<Record<string, string>>({});
   const [previewedKeys, setPreviewedKeys] = useState<ReadonlySet<string>>(new Set());
   const [previewFingerprint, setPreviewFingerprint] = useState<string | null>(null);
+  const [impactTarget, setImpactTarget] = useState<RelationImpactPreviewTarget | null>(null);
   const [rationale, setRationale] = useState("");
   const [acceptError, setAcceptError] = useState<string | null>(null);
 
@@ -52,12 +57,13 @@ export function RelationSuggestionsDrawer({
     enabled: open,
   });
 
-  // 打开即重置选择与已预览标记（跨开合防串态）
+  // 打开即重置选择、已预览标记与影响预览目标（跨开合防串态）
   useEffect(() => {
     if (open) {
       setSelectedTypes({});
       setPreviewedKeys(new Set());
       setPreviewFingerprint(null);
+      setImpactTarget(null);
     }
   }, [open]);
   const items = suggestionsQuery.data?.items ?? [];
@@ -234,57 +240,8 @@ export function RelationSuggestionsDrawer({
                       <Typography.Text strong>{suggestion.target.name}</Typography.Text>
                     </div>
 
-                    {/* 双路得分严格分区：文档共现 ‖ 已确认边图拓扑，综合分独立行 */}
-                    <div className="grid grid-cols-2 gap-3">
-                      <div className="space-y-1">
-                        <Typography.Text type="secondary">文档共现分</Typography.Text>
-                        <Progress
-                          percent={Math.round(suggestion.cooccurrence.score * 100)}
-                          size="small"
-                          className="mb-0!"
-                        />
-                        <Tooltip
-                          title={
-                            <div className="space-y-0.5">
-                              {suggestion.cooccurrence.shared_docs.map((doc) => (
-                                <div key={doc.document_id}>
-                                  {doc.relative_path || doc.title || "受保护来源"}
-                                </div>
-                              ))}
-                            </div>
-                          }
-                        >
-                          <Typography.Text type="secondary" className="micro cursor-default">
-                            共同文档 {suggestion.cooccurrence.shared_doc_count}
-                          </Typography.Text>
-                        </Tooltip>
-                      </div>
-                      <div className="space-y-1">
-                        <Typography.Text type="secondary">已确认边图拓扑分</Typography.Text>
-                        <Progress
-                          percent={Math.round(suggestion.topology.score * 100)}
-                          size="small"
-                          className="mb-0!"
-                        />
-                        <Typography.Text type="secondary" className="micro block truncate!">
-                          共同邻居 {suggestion.topology.common_neighbor_count}
-                          {suggestion.topology.common_neighbor_names.length > 0
-                            ? `：${suggestion.topology.common_neighbor_names.join("、")}`
-                            : ""}
-                        </Typography.Text>
-                        <Typography.Text type="secondary" className="micro block">
-                          Adamic-Adar {suggestion.topology.adamic_adar.toFixed(2)}
-                        </Typography.Text>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Typography.Text type="secondary">综合分</Typography.Text>
-                      <Progress
-                        percent={Math.round(suggestion.combined_score * 100)}
-                        size="small"
-                        className="mb-0! min-w-0 flex-1"
-                      />
-                    </div>
+                    {/* 双路得分严格分区 + v3.1 窗口级共现第三块（拆分维护于 RelationSuggestionEvidenceBlocks） */}
+                    <RelationSuggestionEvidenceBlocks suggestion={suggestion} />
 
                     <Typography.Paragraph className="mb-0!" type="secondary">
                       {suggestion.rationale_draft}
@@ -312,6 +269,25 @@ export function RelationSuggestionsDrawer({
                           忽略
                         </Button>
                       </Popconfirm>
+                      <Button
+                        type="text"
+                        size="small"
+                        disabled={busy}
+                        onClick={() =>
+                          setImpactTarget({
+                            source_id: suggestion.source.concept_id,
+                            source_name: suggestion.source.name,
+                            target_id: suggestion.target.concept_id,
+                            target_name: suggestion.target.name,
+                            relation_type:
+                              selectedTypes[suggestion.fingerprint] ??
+                              suggestion.recommended_relation_type,
+                          })
+                        }
+                        data-testid={`btn-impact-preview-${suggestion.fingerprint}`}
+                      >
+                        影响预览
+                      </Button>
                       <Button
                         size="small"
                         disabled={busy}
@@ -395,6 +371,12 @@ export function RelationSuggestionsDrawer({
           ) : null}
         </div>
       </Modal>
+
+      <RelationImpactPreviewModal
+        open={impactTarget !== null}
+        onClose={() => setImpactTarget(null)}
+        target={impactTarget}
+      />
     </>
   );
 }

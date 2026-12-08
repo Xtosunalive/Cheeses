@@ -1,14 +1,15 @@
 import { ConceptMiniCard } from "@/features/glossary/ConceptMiniCard";
 import { resolveConceptCardKey } from "@/features/glossary/concept-card-content";
-import type { ConceptCard, ConceptGroup, ConceptGroupBy } from "@cheeses/shared";
+import type { ConceptCard, ConceptGroup } from "@cheeses/shared";
 import { Button, Empty, Modal, Typography, theme } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { ConceptOverviewGroupBy } from "./concept-overview-layout";
 
 export interface ConceptGroupModalProps {
   open: boolean;
   group: ConceptGroup | null;
-  /** 当前分组视角：弹窗卡与小卡同一就地展开口径（路径行按视角推导）。 */
-  groupBy: ConceptGroupBy;
+  /** 当前分组视角：弹窗卡与小卡同一就地展开口径（路径行按视角推导；v3.1 扩本地维度）。 */
+  groupBy: ConceptOverviewGroupBy;
   /** 打开（或返回态恢复重开）时的初始页码（1 起）。 */
   initialPage?: number;
   onClose: () => void;

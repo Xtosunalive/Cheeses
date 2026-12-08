@@ -1,12 +1,13 @@
 import { resolveConceptCardKey } from "@/features/glossary/concept-card-content";
-import type { ConceptCard, ConceptGroup, ConceptGroupBy } from "@cheeses/shared";
+import type { ConceptCard, ConceptGroup } from "@cheeses/shared";
 import { Typography, theme } from "antd";
 import { useMemo } from "react";
 import { ConceptCompactRow } from "./ConceptCompactRow";
+import type { ConceptOverviewGroupBy } from "./concept-overview-layout";
 
 export interface ConceptCompactListProps {
   groups: ConceptGroup[];
-  groupBy: ConceptGroupBy;
+  groupBy: ConceptOverviewGroupBy;
   /** 归并建议已涉及的 pending_key（这些卡不在分节行里重复出现）。 */
   excludedPendingKeys: ReadonlySet<string>;
   onOpenCard: (card: ConceptCard) => void;

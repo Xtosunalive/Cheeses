@@ -1,14 +1,20 @@
 import { ConceptMiniCard } from "@/features/glossary/ConceptMiniCard";
 import { resolveConceptCardKey } from "@/features/glossary/concept-card-content";
-import type { ConceptCard, ConceptGroup, ConceptGroupBy, ConceptGroupJump } from "@cheeses/shared";
+import type { ConceptCard, ConceptGroup, ConceptGroupJump } from "@cheeses/shared";
 import { Button, Tooltip, Typography, theme } from "antd";
 import { ArrowUpRight } from "lucide-react";
 import { motion } from "motion/react";
 import { type KeyboardEvent, type MouseEvent, useState } from "react";
+import type { ConceptOverviewGroupBy } from "./concept-overview-layout";
 
 export interface ConceptGroupCardProps {
   group: ConceptGroup;
-  groupBy: ConceptGroupBy;
+  groupBy: ConceptOverviewGroupBy;
+  /**
+   * v3.1 M25 组级汇总（本地分组维度专用）：服务端 `concept-group-summaries` 真值的
+   * 关系数 / 证据数（裸数字）。缺省不渲染——既有服务端分组视角视觉零变化。
+   */
+  summaryTotals?: { relationCount: number; evidenceCount: number };
   /** 容器级受控悬停键（提升至 ConceptsOverview：悬停变化让全部兄弟卡重渲染，motion layout 才能补位）。 */
   hoveredCardKey: string | null;
   onHoverCardKeyChange: (key: string | null) => void;
@@ -32,6 +38,7 @@ const JUMP_ACCESSIBLE_LABEL: Record<ConceptGroupJump["kind"], string> = {
 export function ConceptGroupCard({
   group,
   groupBy,
+  summaryTotals,
   hoveredCardKey,
   onHoverCardKeyChange,
   onOpenGroup,
@@ -103,6 +110,16 @@ export function ConceptGroupCard({
           </span>
         </span>
       </div>
+      {summaryTotals ? (
+        <div
+          className="mb-2 flex items-center gap-3"
+          style={{ color: token.colorTextTertiary }}
+          data-testid={`concept-group-summary-${group.key}`}
+        >
+          <span className="tabular-nums">关系 {summaryTotals.relationCount}</span>
+          <span className="tabular-nums">证据 {summaryTotals.evidenceCount}</span>
+        </div>
+      ) : null}
 
       <div
         className="space-y-1.5"

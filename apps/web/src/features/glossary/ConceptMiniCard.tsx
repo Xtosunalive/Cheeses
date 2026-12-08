@@ -2,15 +2,16 @@ import { ConceptStatusDot, PiiBadge } from "@/components/shell/StatusBadge";
 import { pathLineForGroupBy } from "@/features/glossary/concept-card-content";
 import { ConceptCardExpansionBody } from "@/features/glossary/concept-card-expansion";
 import { isRealPointerEnter } from "@/features/glossary/pointer-tracker";
-import type { ConceptCard, ConceptGroupBy } from "@cheeses/shared";
+import type { ConceptCard } from "@cheeses/shared";
 import { Typography, theme } from "antd";
 import { motion } from "motion/react";
 import type { KeyboardEvent, MouseEvent } from "react";
+import type { ConceptOverviewGroupBy } from "./concept-overview-layout";
 
 export interface ConceptMiniCardProps {
   card: ConceptCard;
-  /** 当前分组视角：决定就地展开的路径行给目录列表还是文件列表。 */
-  groupBy: ConceptGroupBy;
+  /** 当前分组视角：决定就地展开的路径行给目录列表还是文件列表（v3.1 扩本地维度，同知识域口径）。 */
+  groupBy: ConceptOverviewGroupBy;
   onOpen: () => void;
   /** 受控展开态：由容器级 `hoveredCardKey` 统一持有——悬停键一变全部兄弟卡重渲染，
    * motion layout 投影才能对被推动的兄弟卡做平滑补位（组件内部自持 state 时兄弟不重渲染、无动画）。 */

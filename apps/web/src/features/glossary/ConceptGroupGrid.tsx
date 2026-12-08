@@ -1,10 +1,14 @@
 import { ConceptGroupCard } from "@/features/glossary/ConceptGroupCard";
-import type { ConceptCard, ConceptGroup, ConceptGroupBy, ConceptGroupJump } from "@cheeses/shared";
+import type { ConceptCard, ConceptGroup, ConceptGroupJump } from "@cheeses/shared";
 import { Pagination, theme } from "antd";
+import type { ConceptOverviewGroupBy } from "./concept-overview-layout";
 
 export interface ConceptGroupGridProps {
   groups: ConceptGroup[];
-  groupBy: ConceptGroupBy;
+  /** v3.1 M25：扩本地分组维度（type / lifecycle），小卡路径行与知识域视角同口径。 */
+  groupBy: ConceptOverviewGroupBy;
+  /** v3.1 M25：组级汇总真值映射（group_key → 关系数/证据数），仅本地分组维度传入。 */
+  groupSummaryTotalsByKey?: ReadonlyMap<string, { relationCount: number; evidenceCount: number }>;
   /** 每页列数（1 → 2 列，沿用 ZonesPanel 响应式先例）。 */
   cols: number;
   /** 每页组卡数（容器可用宽高算出的列 × 行；`Infinity` = 未测得，展示全部）。 */
@@ -29,6 +33,7 @@ export interface ConceptGroupGridProps {
 export function ConceptGroupGrid({
   groups,
   groupBy,
+  groupSummaryTotalsByKey,
   cols,
   pageSize,
   page,
@@ -58,6 +63,7 @@ export function ConceptGroupGrid({
             key={group.key}
             group={group}
             groupBy={groupBy}
+            summaryTotals={groupSummaryTotalsByKey?.get(group.key)}
             hoveredCardKey={hoveredCardKey}
             onHoverCardKeyChange={onHoverCardKeyChange}
             onOpenGroup={() => onOpenGroup(group)}

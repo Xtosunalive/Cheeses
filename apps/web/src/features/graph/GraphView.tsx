@@ -6,17 +6,14 @@ import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
-import {
-  RELATION_TYPES,
-  RELATION_TYPE_DISPLAY_NAMES,
-  type RelationType,
-  isCertifiedValidConcept,
-} from "@cheeses/shared";
+import { type RelationType, isCertifiedValidConcept } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Card, Empty, Select, Spin, Typography, theme } from "antd";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Button, Card, Empty, Spin, Typography, theme } from "antd";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { GraphCanvas } from "./GraphCanvas";
+import { GraphFilterControls } from "./GraphFilterControls";
+import { GraphM25Controls } from "./GraphM25Controls";
 
 export interface GraphViewProps {
   centerId?: string;
@@ -45,6 +42,9 @@ export function GraphView({
   const [selection, setSelection] = useState<
     { kind: "node"; id: string } | { kind: "edge"; id: string } | null
   >(null);
+  // v3.1 M25：独立连通分量只读高亮筛选（懒加载——图谱视图挂载且有节点才拉）+ 远簇提示选中对
+  const [componentFilter, setComponentFilter] = useState<number | null>(null);
+  const [farPair, setFarPair] = useState<{ left: string; right: string } | null>(null);
 
   const certifiedListQuery = useQuery({
     queryKey: queryKeys.concepts({ status: "certified" }),
@@ -74,6 +74,40 @@ export function GraphView({
   const nodes = graphQuery.data?.nodes ?? [];
   const edges = graphQuery.data?.edges ?? [];
   const resolvedCenterId = graphQuery.data?.center_id ?? effectiveCenterId ?? null;
+
+  // v3.1 M25：连通分量只读清单（复用 cleanup-scanner 同源无向连通分量口径；纯只读派生）。
+  // 远簇提示查询收口 FarClusterHintsPanel（气泡打开才拉）。
+  const componentsQuery = useQuery({
+    queryKey: ["assist-graph-components"],
+    queryFn: () => apiClient.fetchGraphComponents(),
+    enabled: nodes.length > 0,
+  });
+
+  const selectedComponent = useMemo(
+    () =>
+      componentFilter === null
+        ? null
+        : (componentsQuery.data?.components.find((c) => c.component_id === componentFilter) ??
+          null),
+    [componentFilter, componentsQuery.data],
+  );
+
+  // 画布强调集：远簇选中对优先（同时高亮两端），其次连通分量成员；两者皆空 = 无筛选（像素级等效）
+  const emphasisNodeIds = useMemo<ReadonlySet<string> | null>(() => {
+    if (farPair) return new Set([farPair.left, farPair.right]);
+    if (selectedComponent) return new Set(selectedComponent.concept_ids);
+    return null;
+  }, [farPair, selectedComponent]);
+
+  // 聚焦中心切换后分量/远簇成员口径失效，重置两个只读筛选（仅在真变化时重置）
+  const prevCenterRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (prevCenterRef.current !== resolvedCenterId) {
+      prevCenterRef.current = resolvedCenterId;
+      setComponentFilter(null);
+      setFarPair(null);
+    }
+  }, [resolvedCenterId]);
 
   // Keep selection valid across route/data changes:
   // - In 1-hop center mode: default-select the focused center node
@@ -106,6 +140,8 @@ export function GraphView({
 
   const handleBackgroundReset = useCallback(() => {
     setSelection(null);
+    // 点击空白 / Escape：清选中与远簇对（分量筛选属工具区筛选，保留）
+    setFarPair(null);
     if (resolvedCenterId) {
       onUpdateGraphRoute({ centerId: undefined, relationType });
     }
@@ -229,77 +265,30 @@ export function GraphView({
           styles={{ body: { padding: "8px 12px" } }}
         >
           <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2">
-              <span className="shrink-0 font-medium" style={{ color: token.colorTextTertiary }}>
-                中心概念
-              </span>
-              <Select<string>
-                size="middle"
-                showSearch
-                optionFilterProp="searchText"
-                value={resolvedCenterId ?? ""}
-                onChange={(val) => {
-                  const nextId = val || undefined;
-                  onUpdateGraphRoute({ centerId: nextId, relationType });
-                  setSelection(nextId ? { kind: "node", id: nextId } : null);
-                }}
-                className="w-[196px]"
-                options={[
-                  {
-                    value: "",
-                    label: "全部概念（全局）",
-                    summary: "",
-                    searchText: "全部概念 全局",
-                  },
-                  ...certifiedOptions.map((item) => ({
-                    value: item.id,
-                    label: item.name,
-                    summary: item.summary,
-                    searchText: `${item.name} ${item.summary}`,
-                  })),
-                ]}
-                optionRender={(option) => (
-                  <div className="min-w-0 py-0.5">
-                    <div className="truncate font-medium" style={{ color: token.colorText }}>
-                      {option.data.label}
-                    </div>
-                    {option.data.summary ? (
-                      <div className="truncate" style={{ color: token.colorTextTertiary }}>
-                        {option.data.summary}
-                      </div>
-                    ) : null}
-                  </div>
-                )}
-                data-testid="graph-center-select"
-                data-selected-value={resolvedCenterId ?? ""}
-              />
-            </div>
+            <GraphFilterControls
+              certifiedOptions={certifiedOptions}
+              resolvedCenterId={resolvedCenterId}
+              relationType={relationType}
+              onUpdateGraphRoute={onUpdateGraphRoute}
+              onSelectCenter={(nextId) =>
+                setSelection(nextId ? { kind: "node", id: nextId } : null)
+              }
+            />
 
-            <div className="flex items-center gap-2">
-              <span className="shrink-0 font-medium" style={{ color: token.colorTextTertiary }}>
-                关系类型
-              </span>
-              <Select<string>
-                size="middle"
-                value={relationType ?? ""}
-                onChange={(val) => {
-                  const nextRel = (val || undefined) as RelationType | undefined;
-                  onUpdateGraphRoute({
-                    centerId: resolvedCenterId ?? undefined,
-                    relationType: nextRel,
-                  });
-                }}
-                className="w-[144px]"
-                options={[
-                  { value: "", label: "全部" },
-                  ...RELATION_TYPES.map((typeKey) => ({
-                    value: typeKey,
-                    label: RELATION_TYPE_DISPLAY_NAMES[typeKey],
-                  })),
-                ]}
-                data-testid="graph-relation-filter"
-              />
-            </div>
+            {/* v3.1 M25：连通分量筛选 + 远簇提示（收口 GraphM25Controls，选中对画布同时高亮两端） */}
+            <GraphM25Controls
+              components={componentsQuery.data?.components ?? []}
+              componentFilter={componentFilter}
+              onComponentFilterChange={(componentId) => {
+                setComponentFilter(componentId);
+                setFarPair(null);
+              }}
+              farPair={farPair}
+              onSelectPair={(pair) => {
+                setFarPair(pair);
+                setComponentFilter(null);
+              }}
+            />
           </div>
         </Card>
       </div>
@@ -311,6 +300,7 @@ export function GraphView({
           edges={edges}
           selectedNodeId={selection?.kind === "node" ? selection.id : null}
           selectedEdgeId={selection?.kind === "edge" ? selection.id : null}
+          emphasisNodeIds={emphasisNodeIds}
           onSelectNode={(node) => {
             setSelection({ kind: "node", id: node.id });
           }}

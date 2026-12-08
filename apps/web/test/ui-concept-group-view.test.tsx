@@ -301,10 +301,12 @@ describe("SPEC concept group view (v1.2 M12 / 契约 07 §三.8)", () => {
     await user.click(groupCard);
     await screen.findByTestId("concept-group-modal");
     // 进详情前的内存快照：组卡页码 + 打开中的组 + 页码
+    // v3.1 M25：内存扩分组视角字段（默认域视角）
     expect(readConceptViewMemory()).toEqual({
       groupPage: 1,
       openGroupKey: "d-default",
       openGroupPage: 1,
+      groupBy: "domain",
     });
 
     cleanup();

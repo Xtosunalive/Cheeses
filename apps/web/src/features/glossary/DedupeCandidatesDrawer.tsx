@@ -1,7 +1,7 @@
 import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { toast } from "@/lib/toast";
-import type { DedupeCandidate, DedupeRef } from "@cheeses/shared";
+import type { DedupeCandidate } from "@cheeses/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
@@ -18,6 +18,11 @@ import {
 } from "antd";
 import { ArrowLeftRight, ChevronDown, ChevronUp, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { DedupeRefBlock } from "./DedupeRefBlock";
+import {
+  RelationImpactPreviewModal,
+  type RelationImpactPreviewTarget,
+} from "./RelationImpactPreviewModal";
 
 export interface DedupeCandidatesDrawerProps {
   open: boolean;
@@ -35,44 +40,6 @@ const MATCH_REASON_LABELS = {
 
 const AMBIGUITY_TOOLTIP = "短英文词或跨知识域候选，禁止批量合并，需展开对比后逐条裁决";
 
-/** 概念性质状态点（ADR-078：绿=概念、琥珀=候选；列表行不显示「已确认」文字，守 UI-CHECKLIST #16）。 */
-function RefBlock({ ref: dedupeRef }: { ref: DedupeRef }) {
-  const { token } = theme.useToken();
-  const natureLabel = dedupeRef.ref_kind === "concept" ? "概念" : "候选";
-  return (
-    <div className="min-w-0 flex-1 space-y-0.5">
-      <div className="flex items-center gap-1.5">
-        <span
-          aria-hidden="true"
-          className="h-1.5 w-1.5 shrink-0 rounded-full"
-          style={{
-            background: dedupeRef.ref_kind === "concept" ? token.colorSuccess : token.colorWarning,
-          }}
-        />
-        <Typography.Text strong className="truncate!">
-          {dedupeRef.name}
-        </Typography.Text>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Typography.Text type="secondary">{natureLabel}</Typography.Text>
-        {dedupeRef.domain_names.length > 0 ? (
-          <Typography.Text type="secondary" className="truncate!">
-            {dedupeRef.domain_names.join("、")}
-          </Typography.Text>
-        ) : null}
-      </div>
-      {dedupeRef.author_label ? (
-        <Typography.Text type="secondary" className="micro block truncate!">
-          {dedupeRef.author_label}
-        </Typography.Text>
-      ) : null}
-      <Typography.Text type="secondary" className="micro block">
-        证据 {dedupeRef.evidence_count}
-      </Typography.Text>
-    </div>
-  );
-}
-
 /** 去重候选抽屉（v3.0 M23 / VAL-14）：扫描 → 逐条裁决 / 非歧义批量合并 / 永久忽略。 */
 export function DedupeCandidatesDrawer({ open, onClose, domainId }: DedupeCandidatesDrawerProps) {
   const { token } = theme.useToken();
@@ -80,6 +47,7 @@ export function DedupeCandidatesDrawer({ open, onClose, domainId }: DedupeCandid
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [queuedFingerprints, setQueuedFingerprints] = useState<ReadonlySet<string>>(new Set());
   const [evidenceExpanded, setEvidenceExpanded] = useState<ReadonlySet<string>>(new Set());
+  const [impactTarget, setImpactTarget] = useState<RelationImpactPreviewTarget | null>(null);
 
   const scanQuery = useQuery({
     queryKey: ["assist-dedupe-scan", domainId ?? null],
@@ -93,6 +61,7 @@ export function DedupeCandidatesDrawer({ open, onClose, domainId }: DedupeCandid
       setSelected(new Set());
       setQueuedFingerprints(new Set());
       setEvidenceExpanded(new Set());
+      setImpactTarget(null);
     }
   }, [open]);
 
@@ -279,13 +248,13 @@ export function DedupeCandidatesDrawer({ open, onClose, domainId }: DedupeCandid
                       data-testid={`checkbox-candidate-${candidate.fingerprint}`}
                     />
                     <div className="flex min-w-0 flex-1 items-start gap-2">
-                      <RefBlock ref={candidate.left_ref} />
+                      <DedupeRefBlock ref={candidate.left_ref} />
                       <ArrowLeftRight
                         aria-hidden="true"
                         className="mt-4 shrink-0"
                         style={{ color: token.colorTextQuaternary }}
                       />
-                      <RefBlock ref={candidate.right_ref} />
+                      <DedupeRefBlock ref={candidate.right_ref} />
                     </div>
                   </div>
                   {candidate.ambiguous ? (
@@ -347,6 +316,26 @@ export function DedupeCandidatesDrawer({ open, onClose, domainId }: DedupeCandid
                         <Typography.Text type="secondary">已转维护者审批</Typography.Text>
                       </span>
                     ) : null}
+                    {/* v3.1 M25（ADR-104 / VAL-15）：合并前沿多跳影响预览入口。
+                        合并前沿无拟定关系类型，relation_type 传 RELATED_TO 占位——
+                        服务端已确认边 BFS 不消费该字段，仅为契约必填。 */}
+                    <Button
+                      type="text"
+                      size="small"
+                      disabled={busy}
+                      onClick={() =>
+                        setImpactTarget({
+                          source_id: candidate.left_ref.ref_id,
+                          source_name: candidate.left_ref.name,
+                          target_id: candidate.right_ref.ref_id,
+                          target_name: candidate.right_ref.name,
+                          relation_type: "RELATED_TO",
+                        })
+                      }
+                      data-testid={`btn-impact-preview-${candidate.fingerprint}`}
+                    >
+                      影响预览
+                    </Button>
                     <Tooltip
                       title={mergeLocked ? AMBIGUITY_TOOLTIP : undefined}
                       trigger={["hover", "focus"]}
@@ -390,6 +379,12 @@ export function DedupeCandidatesDrawer({ open, onClose, domainId }: DedupeCandid
           </>
         )}
       </div>
+
+      <RelationImpactPreviewModal
+        open={impactTarget !== null}
+        onClose={() => setImpactTarget(null)}
+        target={impactTarget}
+      />
     </Drawer>
   );
 }

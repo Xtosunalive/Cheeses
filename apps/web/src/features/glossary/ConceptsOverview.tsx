@@ -23,11 +23,14 @@ import { CentralPendingRelationsPanel } from "./PendingRelationsSection";
 import { SynonymClusterGroups, collectClusterPendingKeys } from "./SynonymClusterGroups";
 import {
   CONCEPT_STATUS_TABS,
+  type ConceptOverviewGroupBy,
   computeGroupGridLayout,
+  isConceptOverviewLocalGroupBy,
   isPendingCardIncluded,
   useMeasuredSize,
 } from "./concept-overview-layout";
 import { installPointerTracker } from "./pointer-tracker";
+import { useConceptLocalGrouping } from "./useConceptLocalGrouping";
 import { readConceptViewMemory, writeConceptViewMemory } from "./view-memory";
 
 export interface ConceptsOverviewProps {
@@ -49,7 +52,7 @@ export interface ConceptsOverviewProps {
   onFiltersChange?: (filters: {
     status: ConceptStatusFilter;
     tag: string;
-    groupBy: ConceptGroupBy;
+    groupBy: ConceptOverviewGroupBy;
     q: string;
   }) => void;
 }
@@ -67,7 +70,10 @@ export function ConceptsOverview({
   const { token } = theme.useToken();
   const [status, setStatus] = useState<ConceptStatusFilter>(initialFilters?.status ?? "all");
   const [selectedTag, setSelectedTag] = useState(initialFilters?.tag ?? "");
-  const [groupBy, setGroupBy] = useState<ConceptGroupBy>(initialFilters?.groupBy ?? "domain");
+  // v3.1 M25：分组维度扩 type / lifecycle（本地分组）；初始值优先 URL hash，回落会话记忆
+  const [groupBy, setGroupBy] = useState<ConceptOverviewGroupBy>(
+    initialFilters?.groupBy ?? readConceptViewMemory().groupBy,
+  );
   const [searchText, setSearchText] = useState(initialFilters?.q ?? "");
   const [viewMode, setViewMode] = useState<"cards" | "table">("cards");
   const [groupPage, setGroupPage] = useState(() => readConceptViewMemory().groupPage);
@@ -87,7 +93,7 @@ export function ConceptsOverview({
     patch: Partial<{
       status: ConceptStatusFilter;
       tag: string;
-      groupBy: ConceptGroupBy;
+      groupBy: ConceptOverviewGroupBy;
       q: string;
     }>,
   ) => {
@@ -99,18 +105,26 @@ export function ConceptsOverview({
     };
     if (patch.status !== undefined) setStatus(patch.status);
     if (patch.tag !== undefined) setSelectedTag(patch.tag);
-    if (patch.groupBy !== undefined) setGroupBy(patch.groupBy);
+    if (patch.groupBy !== undefined) {
+      setGroupBy(patch.groupBy);
+      // v3.1 M25：分组视角记忆兼容本地维度（type / lifecycle，会话级，不入 URL hash）
+      writeConceptViewMemory({ groupBy: patch.groupBy });
+    }
     if (patch.q !== undefined) setSearchText(patch.q);
     resetGroupPage();
     onFiltersChange?.(next);
   };
   const resetFilters = () => applyFilter({ status: "all", tag: "", q: "" });
 
+  const isLocalGroupBy = isConceptOverviewLocalGroupBy(groupBy);
+  // v3.1 M25：本地分组维度不传 server group_by（shared 契约冻结，仅 domain/dir/file 合法）
+  const serverGroupBy: ConceptGroupBy | undefined =
+    groupBy === "dir" || groupBy === "file" ? groupBy : undefined;
   const queryParams = {
     status,
     tag: selectedTag || undefined,
     ...(domainId ? { domain_id: domainId } : {}),
-    ...(groupBy !== "domain" ? { group_by: groupBy } : {}),
+    ...(serverGroupBy ? { group_by: serverGroupBy } : {}),
     q: searchText.trim() || undefined,
   };
 
@@ -123,6 +137,14 @@ export function ConceptsOverview({
   const tags = listQuery.data?.tags ?? [];
   const items = listQuery.data?.items ?? [];
   const groups: ConceptGroup[] = listQuery.data?.groups ?? [];
+
+  // v3.1 M25：本地分组维度（type / lifecycle）的成员归组与组头服务端真值汇总（含来源一致性说明）
+  const { summariesQuery, displayGroups, groupSummaryTotalsByKey } = useConceptLocalGrouping({
+    groupBy,
+    domainId,
+    items,
+    serverGroups: groups,
+  });
   // M9：待确认页签顶部的同义归并建议组（仅 status=pending 且存在建议时渲染）。
   const clusters = listQuery.data?.clusters ?? [];
   const showClusters = status === "pending" && clusters.length > 0;
@@ -142,7 +164,7 @@ export function ConceptsOverview({
   const isGridTab = status === "all" || status === "certified";
   const { cols, pageSize, totalPages, displayPage } = computeGroupGridLayout(
     viewportSize,
-    groups.length,
+    displayGroups.length,
     groupPage,
   );
 
@@ -159,13 +181,13 @@ export function ConceptsOverview({
     restoreDoneRef.current = true;
     const memory = readConceptViewMemory();
     if (!memory.openGroupKey) return;
-    const exists = groups.some((group) => group.key === memory.openGroupKey);
+    const exists = displayGroups.some((group) => group.key === memory.openGroupKey);
     if (exists) {
       setOpenGroup({ key: memory.openGroupKey, page: memory.openGroupPage });
     } else {
       writeConceptViewMemory({ openGroupKey: null, openGroupPage: 1 });
     }
-  }, [listQuery.data, groups]);
+  }, [listQuery.data, displayGroups]);
 
   const handlePageChange = (page: number) => {
     setGroupPage(page);
@@ -193,7 +215,7 @@ export function ConceptsOverview({
     onJumpTarget(jump);
   };
   const openGroupData = openGroup
-    ? (groups.find((group) => group.key === openGroup.key) ?? null)
+    ? (displayGroups.find((group) => group.key === openGroup.key) ?? null)
     : null;
 
   return (
@@ -263,6 +285,8 @@ export function ConceptsOverview({
             <ConceptTableView
               items={visibleItems}
               domainNameById={groupDomainNames}
+              groupDimension={isLocalGroupBy ? groupBy : undefined}
+              groupSummaries={summariesQuery.data}
               isLoading={listQuery.isLoading}
               isError={listQuery.isError}
               error={listQuery.error}
@@ -314,8 +338,9 @@ export function ConceptsOverview({
                 )
               ) : isGridTab ? (
                 <ConceptGroupGrid
-                  groups={groups}
+                  groups={displayGroups}
                   groupBy={groupBy}
+                  groupSummaryTotalsByKey={groupSummaryTotalsByKey}
                   cols={cols}
                   pageSize={pageSize}
                   page={displayPage}
@@ -329,13 +354,13 @@ export function ConceptsOverview({
               ) : status === "pending" ? (
                 // ADR-095：待确认候选按分节隔离选择，每个分组头带本组全选与批量操作
                 <PendingGroupList
-                  groups={groups}
+                  groups={displayGroups}
                   excludedPendingKeys={excludedPendingKeys}
                   onOpenCard={openCard}
                 />
               ) : (
                 <ConceptCompactList
-                  groups={groups}
+                  groups={displayGroups}
                   groupBy={groupBy}
                   excludedPendingKeys={excludedPendingKeys}
                   onOpenCard={openCard}

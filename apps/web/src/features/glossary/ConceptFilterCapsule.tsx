@@ -2,6 +2,7 @@ import type { ConceptGroupBy } from "@cheeses/shared";
 import { Button, Dropdown, Input, Select, Tooltip, theme } from "antd";
 import { Check, ChevronDown, Plus, Search } from "lucide-react";
 import { type FocusEvent, useState } from "react";
+import type { ConceptOverviewGroupBy } from "./concept-overview-layout";
 
 export interface ConceptFilterCapsuleProps {
   searchText: string;
@@ -12,15 +13,18 @@ export interface ConceptFilterCapsuleProps {
   tags?: ReadonlyArray<string>;
   selectedTag?: string;
   onTagChange?: (next: string) => void;
-  groupBy?: ConceptGroupBy;
-  onGroupByChange?: (next: ConceptGroupBy) => void;
+  groupBy?: ConceptOverviewGroupBy;
+  onGroupByChange?: (next: ConceptOverviewGroupBy) => void;
   onCreateConcept?: () => void;
 }
 
-const GROUP_BY_OPTIONS: ReadonlyArray<{ label: string; value: ConceptGroupBy }> = [
+/** v3.1 M25：新增「按概念类型 / 按生命周期」两个前端本地分组维度（不传 server group_by）。 */
+const GROUP_BY_OPTIONS: ReadonlyArray<{ label: string; value: ConceptOverviewGroupBy }> = [
   { label: "按知识域（默认）", value: "domain" },
   { label: "按目录", value: "dir" },
   { label: "按文件", value: "file" },
+  { label: "按概念类型", value: "type" },
+  { label: "按生命周期", value: "lifecycle" },
 ];
 
 /**
@@ -46,7 +50,7 @@ export function ConceptFilterCapsule({
   const showGroupSwitcher = onGroupByChange !== undefined && groupBy !== undefined;
 
   // 缺省不渲染视角下拉；渲染时以安全值参与比较，避免把 undefined 传给菜单
-  const activeGroupBy: ConceptGroupBy = groupBy ?? "domain";
+  const activeGroupBy: ConceptOverviewGroupBy = groupBy ?? "domain";
   const currentGroupByLabel =
     GROUP_BY_OPTIONS.find((option) => option.value === activeGroupBy)?.label ?? activeGroupBy;
 
@@ -131,7 +135,7 @@ export function ConceptFilterCapsule({
                   ),
                 })),
                 selectedKeys: [activeGroupBy],
-                onClick: ({ key }) => onGroupByChange?.(key as ConceptGroupBy),
+                onClick: ({ key }) => onGroupByChange?.(key as ConceptOverviewGroupBy),
               }}
             >
               <Button
