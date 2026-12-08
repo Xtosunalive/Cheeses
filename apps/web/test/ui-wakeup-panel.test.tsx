@@ -36,6 +36,7 @@ vi.mock("@/lib/api-client", () => ({
     createRelation: vi.fn(),
     getDocumentDetail: vi.fn(),
     wakeup: vi.fn(),
+    listOrgUsers: vi.fn(async () => ({ users: [], accounts: [] })),
   },
 }));
 

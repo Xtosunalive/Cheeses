@@ -71,7 +71,7 @@ const REQUIRED_TABLE_COLUMNS: ReadonlyArray<readonly [string, readonly string[]]
   ["synonym_clusters", ["cluster_id"]],
   ["pending_relations", ["pending_rel_id"]],
   ["wiki_drafts", ["draft_id"]],
-  ["ai_audit_logs", ["id", "category"]],
+  ["ai_audit_logs", ["id", "category", "correlation_id"]],
 ];
 
 function tableColumns(db: Database.Database, table: string): Set<string> {
@@ -152,6 +152,14 @@ function upgradeLegacyIndexInPlace(indexPath: string): void {
       if (!conceptCols.has("updated_by_user_id")) {
         db.exec("ALTER TABLE concepts ADD COLUMN updated_by_user_id TEXT");
       }
+      // v2.1 M19（契约 06 §6.1）：ai_audit_logs 增 correlation_id + 串联索引（pragma 守卫幂等补列）。
+      const auditCols = tableColumns(db, "ai_audit_logs");
+      if (auditCols.size > 0 && !auditCols.has("correlation_id")) {
+        db.exec("ALTER TABLE ai_audit_logs ADD COLUMN correlation_id TEXT NOT NULL DEFAULT ''");
+      }
+      db.exec(
+        "CREATE INDEX IF NOT EXISTS idx_ai_audit_correlation ON ai_audit_logs(correlation_id)",
+      );
       db.prepare("UPDATE schema_meta SET value = ? WHERE key = ?").run(
         SCHEMA_VERSION,
         SCHEMA_META_KEYS.schemaVersion,

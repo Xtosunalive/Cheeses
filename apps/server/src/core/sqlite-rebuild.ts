@@ -93,7 +93,8 @@ export async function runRebuildFromDisk(
 
   host.documentsById.clear();
   host.conceptsById.clear();
-  host.pendingConcepts.clear();
+  // 契约 06 §5.3（v2.1 / ADR-097）：重建不清空 pending 候选内存镜像——wikilink 候选在
+  // 重建窗口内对读侧（列表 / 详情 / 侧栏投影）持续可见，待重发现完成后原子替换。
   host.relationsById.clear();
   host.meta.loadError = null;
 
@@ -165,8 +166,9 @@ export async function runRebuildFromDisk(
 
     pruneSupersededLlmPendings(host.engine, host.conceptsById, snapshot.decisions);
 
-    // 契约 06 §5.3：常规重建保留 `llm_discovery` 候选（wikilink 行已清空重扫）——重建后
-    // 从派生层回读全部 pending 行回填内存镜像，M9 LLM 候选跨重建/重启零丢失。
+    // 契约 06 §5.3：常规重建保留全部运行态候选（llm_discovery 过期项已剔除；wikilink 候选
+    // 全程保留至重发现原子替换）——重建后从派生层回读全部 pending 行回填内存镜像，
+    // M9 LLM 候选跨重建/重启零丢失。
     for (const pending of host.engine.listAllPendingRows()) {
       host.pendingConcepts.set(pending.pending_key, pending);
     }

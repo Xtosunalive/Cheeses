@@ -38,10 +38,16 @@ import { AI_SCHEMA_DDL_STATEMENTS } from "./sqlite-ai-schema.js";
  * 建议域改由来源文档读取时推导）。不升 `SCHEMA_VERSION`——旧索引库残留该列无害，
  * 健康检查按必备列子集校验（`sqlite-health.ts`）。
  */
-export const SCHEMA_VERSION = "2.0.0";
+/**
+ * M19 升位 "2.0.0" -> "2.1.0"（`v2.1` / ARE `CORRELATION` / `ADR-099`，契约 06 §5.2/§6.1）：
+ * `ai_audit_logs` 增 `correlation_id`（贯穿 HTTP / MCP / 后台任务的关联 ID，落审计并支撑
+ * `GET /api/audit/logs?correlation_id=` 串联查询）+ `idx_ai_audit_correlation` 索引；
+ * `1.0.0 / 1.3.0 / 1.4.0 / 2.0.0` 原地升版零丢表，运行态表与 `pii_tagged` 完整保留。
+ */
+export const SCHEMA_VERSION = "2.1.0";
 
 /** 允许原地升版的历史 schema_version（其余未知旧版仍整文件丢弃重建）。 */
-export const UPGRADABLE_SCHEMA_VERSIONS: readonly string[] = ["1.0.0", "1.3.0", "1.4.0"];
+export const UPGRADABLE_SCHEMA_VERSIONS: readonly string[] = ["1.0.0", "1.3.0", "1.4.0", "2.0.0"];
 
 export const SCHEMA_META_KEYS = {
   schemaVersion: "schema_version",
@@ -365,9 +371,10 @@ const FTS_CONCEPTS_TABLE = "fts_concepts";
  * Tables (including the two FTS5 virtual tables) fully cleared during a rebuild.
  * `sync_logs` 与 v1.0 新增的 5 张运行态表 is deliberately NOT listed: they are runtime
  * operational ledgers / AI 提案（运行流水）rather than truth projections, so normal
- * `rebuildFromDisk` cycles MUST preserve them (contract 06 §5.3). `pending_concepts` 亦
- * 不整表清空：引擎仅按 `origin = 'wikilink'` 清空重扫（llm_discovery 行保留并剔除过期项，
- * 见 `PRUNE_WIKILINK_PENDING_SQL` / `PRUNE_SUPERSEDED_LLM_PENDING_SQL`）。
+ * `rebuildFromDisk` cycles MUST preserve them (contract 06 §5.3). `pending_concepts` 整表
+ * 保留（v2.1 / ADR-097）：重建不清空任何候选——wikilink 行由重发现完成后 `replacePendingAllOp`
+ * 单事务差量原子替换（删旧 SQL 见 `PRUNE_WIKILINK_PENDING_SQL`；llm_discovery 过期项剔除见
+ * `PRUNE_SUPERSEDED_LLM_PENDING_SQL`），窗口内读侧持续返回既有候选集。
  * Only a full-file discard (quick_check failure / schema_version mismatch at engine open)
  * may lose the ledgers, because the whole file is recreated.
  */

@@ -11,6 +11,8 @@ export const ProposalStatusSchema = z.enum([
   "rejected",
   "superseded",
   "withdrawn",
+  // v2.1 M19（ARE DRAFT_LIFECYCLE / ADR-099，契约 06 §5.6）：挂起申请超过最大存活期自动过期。
+  "expired",
 ]);
 export type ProposalStatus = z.infer<typeof ProposalStatusSchema>;
 

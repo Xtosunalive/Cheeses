@@ -2,6 +2,12 @@ import path from "node:path";
 import type { IgnorePathEntry, ScanLibraryResponse, SyncLogTrigger } from "@cheeses/shared";
 import { type FSWatcher, watch } from "chokidar";
 import type { CommandService } from "../../core/command.js";
+import {
+  getCorrelationContext,
+  newCorrelationId,
+  newRequestId,
+  runWithCorrelationContext,
+} from "../../core/correlation-context.js";
 import { isBlacklistedRelPath } from "../../core/ignore-paths.js";
 
 /**
@@ -321,8 +327,19 @@ export class LibraryWatcher implements WatcherControl {
     // 真正执行的同步覆盖全库积压变动：清掉待补偿状态与已排的补偿轮。
     this.dropsPending = false;
     this.clearCompensationTimer();
-    const sync = this.options
-      .runSync("watcher")
+    // v2.1 M19（契约 07 §2.5）：watcher 自动扫盘无外部触发源——chokidar 事件轮上下文缺失
+    // 时自生 `request_id + correlation_id` 贯穿本轮扫描日志与审计；HTTP 触发路径（设置页
+    // 开关对账轮）已有请求上下文，判空后才包裹、绝不覆盖既有关联链。
+    const runScan = (): Promise<ScanLibraryResponse> => this.options.runSync("watcher");
+    const context = getCorrelationContext();
+    const sync = (
+      context
+        ? runScan()
+        : runWithCorrelationContext(
+            { requestId: newRequestId(), correlationId: newCorrelationId() },
+            runScan,
+          )
+    )
       .then(() => undefined)
       .catch(() => undefined)
       .finally(() => {

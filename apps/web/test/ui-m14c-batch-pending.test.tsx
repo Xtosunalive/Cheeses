@@ -23,6 +23,7 @@ vi.mock("@/lib/api-client", () => ({
   apiClient: {
     batchConfirmConcepts: vi.fn(),
     batchRejectConcepts: vi.fn(),
+    listOrgUsers: vi.fn(async () => ({ users: [], accounts: [] })),
   },
 }));
 

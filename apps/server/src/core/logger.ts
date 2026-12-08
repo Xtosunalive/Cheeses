@@ -1,5 +1,6 @@
 import { type DestinationStream, type Logger, pino } from "pino";
 import { loadDotEnv } from "../boot/config.js";
+import { correlationLogMixin } from "./correlation-context.js";
 
 /**
  * 全局日志出口（ADR-051）：`pino redact` 单点脱敏——任何可能携带密钥的键
@@ -80,6 +81,8 @@ export function createCheesesLogger(
         censor: LOG_REDACTED_PLACEHOLDER,
       },
       base: undefined, // 不输出 pid/hostname（本机单用户场景无诊断价值，且避免噪声）
+      // v2.1 M19（契约 07 §2.5）：请求上下文存在时随每条日志绑定 request_id / correlation_id。
+      mixin: correlationLogMixin,
     },
     destination,
   );

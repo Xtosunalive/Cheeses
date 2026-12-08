@@ -35,6 +35,15 @@ export function assertProposalPending(proposal: import("@cheeses/shared").Change
   if (proposal.status === "superseded") {
     throw new CheesesError(409, "PROPOSAL_SUPERSEDED", "该申请已因基线过期失效，无法重复处理。");
   }
+  // v2.1 M19（契约 06 §5.6）：超龄挂起申请已被生命周期清扫置 `expired`（终态），沿既有
+  // 提案状态校验路径返注册表错误码，不新增错误码。
+  if (proposal.status === "expired") {
+    throw new CheesesError(
+      409,
+      "PROPOSAL_INVALID_STATE",
+      "该挂起申请已超过最大存活期自动过期，无法再审批或撤回；请基于最新状态重新发起。",
+    );
+  }
   if ((proposal.status as string) === "approving") {
     throw new CheesesError(
       409,

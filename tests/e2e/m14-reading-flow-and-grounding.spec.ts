@@ -32,7 +32,7 @@ import {
  *   切深色主题二次验证浮卡完全在视口内零裁切；
  * - ④ 候选关系集中审阅与端点联动确认：概念库「待确认」页签可见集中候选关系区，
  *   未补全端点置灰「需先补全端点」，完整草稿端点点「联动确认」原子落盘概念与关系并在图谱可见显式边；
- * - ⑤ SQLite 1.4.0 结构校验：`schema_version === "1.4.0"` 且 `pending_concepts` 含 `draft_key_points_json`。
+ * - ⑤ SQLite 运行态结构校验：`schema_version === "2.1.0"`（v2.1 M19 升位，ADR-099）且 `pending_concepts` 含 `draft_key_points_json`。
  */
 
 function openIndexSqliteReadonly(vaultDir: string): {
@@ -235,11 +235,11 @@ test.describe("cheeses v1.4 M14b 浏览器级 E2E（剧本 16①–⑤：低点�
       });
       expect(discRes.status).toBe(200);
 
-      // ⑤ 核验 SQLite 1.4.0 Schema 与 draft_key_points_json 列
+      // ⑤ 核验 SQLite 运行态 Schema（v2.1 M19 升位 "2.1.0"）与 draft_key_points_json 列
       const db = openIndexSqliteReadonly(stack.vault.dir);
       try {
         const ver = db.prepare("SELECT value FROM schema_meta WHERE key = 'schema_version'").get();
-        expect(ver?.value).toBe("2.0.0");
+        expect(ver?.value).toBe("2.1.0");
         const pendingCols = db.pragma('table_info("pending_concepts")').map((c) => c.name);
         expect(pendingCols).toContain("draft_key_points_json");
       } finally {

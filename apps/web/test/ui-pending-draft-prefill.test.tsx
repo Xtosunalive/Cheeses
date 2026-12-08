@@ -25,6 +25,7 @@ vi.mock("@/lib/api-client", () => ({
     confirmConcept: vi.fn(),
     rejectConcept: vi.fn(),
     listDomains: vi.fn(),
+    listOrgUsers: vi.fn(async () => ({ users: [], accounts: [] })),
   },
 }));
 

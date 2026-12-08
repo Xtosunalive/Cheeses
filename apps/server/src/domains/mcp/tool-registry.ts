@@ -13,6 +13,12 @@ import {
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import {
+  getCorrelationContext,
+  newCorrelationId,
+  newRequestId,
+  runWithCorrelationContext,
+} from "../../core/correlation-context.js";
 import type { McpAnswerabilityService } from "./answerability.js";
 import type { McpAuditIdentity } from "./gate-shared.js";
 import type { McpReadGate } from "./read-gate.js";
@@ -139,6 +145,23 @@ function toToolResult(structured: unknown): CallToolResult {
 }
 
 /**
+ * v2.1 M19（契约 `07 §2.5`）：工具调用关联链挂载（两传输共用的单点收口）。
+ * - `stdio` 无 HTTP 中间件上下文：每次工具调用自生 `request_id + correlation_id`
+ *   （`req_<uuid>` / `corr_<uuid>`）贯穿本次读取与 `ai_audit_logs`（存储层 ALS 回退自动生效）；
+ * - Streamable HTTP 的关联上下文已由请求上下文中间件建立（`correlation_id` = 该请求的
+ *   `X-Request-Id`），判空后才包裹、绝不覆盖既有请求关联链。
+ */
+function runWithMcpToolCorrelation<T>(fn: () => Promise<T>): Promise<T> {
+  if (getCorrelationContext()) {
+    return fn();
+  }
+  return runWithCorrelationContext(
+    { requestId: newRequestId(), correlationId: newCorrelationId() },
+    fn,
+  );
+}
+
+/**
  * 构建只装载 7 只读工具的 MCP 服务端实例（每次 HTTP 请求/每个 stdio 会话新建，
  * 注册表为纯内存操作，无状态零共享）。名称经循环变量传入，工具名白名单由
  * `architecture-boundaries.test.ts` Rule 8a 静态锁定。
@@ -172,7 +195,9 @@ export function createMcpToolServer(ctx: McpToolContext): McpServer {
         },
       },
       async (args: unknown) => {
-        const structured = io.output.parse(await runner(ctx, args));
+        const structured = io.output.parse(
+          await runWithMcpToolCorrelation(() => runner(ctx, args)),
+        );
         return toToolResult(structured);
       },
     );

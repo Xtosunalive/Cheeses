@@ -611,7 +611,7 @@ describe("core/sqlite-store M5 (sync_logs 流水 + SCHEMA_VERSION 自愈, contra
     const store = trackedStore(realDir);
     const rebuilt = await store.rebuildFromDisk();
     expect(rebuilt.load_error).toBeNull();
-    expect(SCHEMA_VERSION).toBe("2.0.0");
+    expect(SCHEMA_VERSION).toBe("2.1.0");
     const check = new Database(path.join(realDir, ".cheeses/index.sqlite"), { readonly: true });
     expect(
       (
@@ -619,7 +619,7 @@ describe("core/sqlite-store M5 (sync_logs 流水 + SCHEMA_VERSION 自愈, contra
           value: string;
         }
       ).value,
-    ).toBe("2.0.0");
+    ).toBe("2.1.0");
     expect((check.prepare("SELECT COUNT(*) n FROM documents").get() as { n: number }).n).toBe(0);
     // v1 从未有 sync_logs，v2 建表后流水从零开始
     expect((check.prepare("SELECT COUNT(*) n FROM sync_logs").get() as { n: number }).n).toBe(0);

@@ -174,10 +174,15 @@ export const AiAuditLogSchema = z.strictObject({
   /** 脱敏摘要（如「自动脱敏 2 处」）。 */
   detail_summary: z.string().default(""),
   duration_ms: z.number().int().min(0).default(0),
+  // v2.1 M19（ARE CORRELATION / ADR-099，契约 07 §2.5）：贯穿 HTTP / MCP / 后台任务的关联 ID。
+  correlation_id: z.string().default(""),
   created_at: z.string().min(1),
 });
 export type AiAuditLog = z.infer<typeof AiAuditLogSchema>;
 
-/** 写入 `ai_audit_logs` 前的入参形态（id / created_at 由存储层补齐）。 */
-export const NewAiAuditLogSchema = AiAuditLogSchema.omit({ id: true, created_at: true });
+/** 写入 `ai_audit_logs` 前的入参形态（id / created_at 由存储层补齐；`correlation_id` 可选，
+ * 缺省时由存储层回退当前关联上下文——v2.1 契约 `07 §2.5`）。 */
+export const NewAiAuditLogSchema = AiAuditLogSchema.omit({ id: true, created_at: true }).extend({
+  correlation_id: z.string().optional(),
+});
 export type NewAiAuditLog = z.infer<typeof NewAiAuditLogSchema>;

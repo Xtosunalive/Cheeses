@@ -1,15 +1,15 @@
 import fs from "node:fs";
-import {
-  type AuthMode,
-  CheesesError,
-  type ErrorDetail,
-  createErrorEnvelope,
-} from "@cheeses/shared";
+import { type AuthMode, CheesesError, createErrorEnvelope } from "@cheeses/shared";
 import { Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { ZodError } from "zod";
 import { BootstrapOwnerManager } from "./boot/bootstrap-owner.js";
 import { type ServerConfig, loadServerConfig } from "./boot/config.js";
+import { zodErrorEnvelope } from "./boot/error-format.js";
+import {
+  createRequestContextMiddleware,
+  finalizeErrorEnvelope,
+} from "./boot/request-context-middleware.js";
 import { AuditChainManager } from "./core/audit-chain.js";
 import { AuthStack } from "./core/auth-stack.js";
 import { recoverIncompleteRestoreIfNeeded } from "./core/backup-fs.js";
@@ -110,47 +110,30 @@ export interface ServerServices {
   readonly auditChainService: AuditChainService;
 }
 
-function formatZodIssues(err: ZodError): ErrorDetail[] {
-  return err.issues.map((issue) => {
-    const field = issue.path.length > 0 ? issue.path.map(String).join(".") : undefined;
-    const message =
-      issue.code === "unrecognized_keys"
-        ? `存在未允许的额外字段：${issue.keys.join(", ")}`
-        : issue.message;
-    return {
-      ...(field ? { field } : {}),
-      message,
-    };
-  });
-}
-
 function buildHonoApp(services: ServerServices) {
   const base = new Hono<AppEnv>();
 
+  // v2.1 M19（契约 07 §2.5）：请求上下文中间件最先挂载——收发 X-Request-Id 并以
+  // AsyncLocalStorage 贯穿日志与审计（下游含 auth 中间件与全部路由）。
+  base.use("*", createRequestContextMiddleware());
   base.use("*", createAuthMiddleware(services.authStack));
 
   // Unified error handler returning canonical ApiErrorEnvelope
   base.onError((err, c) => {
     if (err instanceof CheesesError) {
-      return c.json(err.toEnvelope(), err.status as ContentfulStatusCode);
+      return c.json(finalizeErrorEnvelope(err.toEnvelope()), err.status as ContentfulStatusCode);
     }
 
     if (err instanceof ZodError) {
-      const details = formatZodIssues(err);
-      const firstMessage = details[0]?.message ?? "请求参数校验失败。";
-      return c.json(
-        createErrorEnvelope("VALIDATION_ERROR", firstMessage, {
-          details,
-          remediation: "请检查请求参数字段与格式是否符合接口规范。",
-        }),
-        422,
-      );
+      return c.json(finalizeErrorEnvelope(zodErrorEnvelope(err)), 422);
     }
 
     return c.json(
-      createErrorEnvelope("INTERNAL_ERROR", "服务器内部错误，请稍后重试。", {
-        remediation: "如问题持续，请检查服务端日志与知识库真身文件完整性。",
-      }),
+      finalizeErrorEnvelope(
+        createErrorEnvelope("INTERNAL_ERROR", "服务器内部错误，请稍后重试。", {
+          remediation: "如问题持续，请检查服务端日志与知识库真身文件完整性。",
+        }),
+      ),
       500,
     );
   });
@@ -158,7 +141,9 @@ function buildHonoApp(services: ServerServices) {
   base.notFound((c) => {
     // 反红线：不回显客户端可控的请求路径（仅描述性文案，状态码/错误码不变）。
     return c.json(
-      createErrorEnvelope("NOT_FOUND", "未找到接口路由，请检查请求方法与路径是否正确。"),
+      finalizeErrorEnvelope(
+        createErrorEnvelope("NOT_FOUND", "未找到接口路由，请检查请求方法与路径是否正确。"),
+      ),
       404,
     );
   });
@@ -298,7 +283,7 @@ export function createApp(options: CreateAppOptions) {
   wikiDrafter.setAuditRetentionResolver(() => localSecurity.getAuditRetentionDays());
   const proposals = new ProposalService(store, command);
   const activity = new ActivityService(store, collab);
-  const triageQueue = new TriageQueueService(store, collab);
+  const triageQueue = new TriageQueueService(store, collab, auditChain);
   const governanceProposals = new ChangeProposalService(store, command, collab, auditChain);
   const talosGate = new TalosGovernanceGate(store, governanceProposals);
   const changesCursor = new ChangesCursorService(collab);

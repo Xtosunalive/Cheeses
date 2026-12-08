@@ -67,6 +67,7 @@ export const AI_SCHEMA_DDL_STATEMENTS: readonly string[] = [
   input_tokens INTEGER,
   output_tokens INTEGER,
   finish_reason TEXT NOT NULL DEFAULT '',
+  correlation_id TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL,
   ref_ids_json TEXT NOT NULL DEFAULT '[]',
   detail_summary TEXT NOT NULL DEFAULT '',
@@ -74,6 +75,7 @@ export const AI_SCHEMA_DDL_STATEMENTS: readonly string[] = [
   created_at TEXT NOT NULL
 )`,
   "CREATE INDEX IF NOT EXISTS idx_ai_audit_created_at ON ai_audit_logs(created_at DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_ai_audit_correlation ON ai_audit_logs(correlation_id)",
 ];
 
 /**
@@ -94,7 +96,18 @@ export const RUNTIME_TABLES_PRESERVED_ON_REBUILD = [
 export const PRUNE_EXPIRED_AUDIT_SQL =
   "DELETE FROM ai_audit_logs WHERE created_at < datetime('now', '-' || ? || ' days')";
 
-/** wikilink 候选在常规重建时清空重扫；llm_discovery 行保留。 */
+/**
+ * v2.1 M19（契约 06 §5.6）：过龄 Wiki 草稿清退 SQL（参数为 TTL 天数；
+ * 启动遗留清扫与每次新草稿写入时触发）。
+ */
+export const PURGE_EXPIRED_WIKI_DRAFTS_SQL =
+  "DELETE FROM wiki_drafts WHERE created_at < datetime('now', '-' || ? || ' days')";
+
+/**
+ * wikilink 候选差量替换删旧段（v2.1 / ADR-097 语义修订）：仅供重发现完成后的
+ * 「保留 + 单事务原子替换」（`replacePendingAllOp`）使用——重建流程（`clearAndMirror`）
+ * 不再先行清空，窗口内读侧持续返回既有候选集（契约 06 §5.3）。
+ */
 export const PRUNE_WIKILINK_PENDING_SQL = "DELETE FROM pending_concepts WHERE origin = 'wikilink'";
 
 /**

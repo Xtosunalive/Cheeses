@@ -1,9 +1,10 @@
-import type {
-  AiRun,
-  PendingConcept,
-  PendingRelation,
-  SynonymCluster,
-  WikiDraft,
+import {
+  type AiRun,
+  type PendingConcept,
+  type PendingRelation,
+  type SynonymCluster,
+  WIKI_DRAFT_TTL_DAYS,
+  type WikiDraft,
 } from "@cheeses/shared";
 import type { ActorFilter } from "./member-source-dirs.js";
 import { canActorSeeAuthor } from "./member-source-dirs.js";
@@ -115,7 +116,14 @@ export abstract class SqliteProposalStoreBase {
   }
 
   upsertWikiDraft(draft: WikiDraft): void {
+    // v2.1 M19（ARE `DRAFT_LIFECYCLE`，契约 06 §5.6）：写入时同步清扫过龄草稿（TTL 14 天）。
+    this.engine.purgeExpiredWikiDrafts(WIKI_DRAFT_TTL_DAYS);
     this.engine.upsertWikiDraft(draft);
+  }
+
+  /** v2.1 M19：清退超龄 Wiki 草稿（启动遗留清扫入口），返回删除行数。 */
+  purgeExpiredWikiDrafts(ttlDays: number): number {
+    return this.engine.purgeExpiredWikiDrafts(ttlDays);
   }
 
   getWikiDraftByConcept(conceptId: string): WikiDraft | null {

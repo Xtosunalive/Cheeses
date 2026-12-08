@@ -38,6 +38,7 @@ vi.mock("@/lib/api-client", () => ({
     listPendingRelations: vi.fn(),
     confirmPendingRelation: vi.fn(),
     rejectPendingRelation: vi.fn(),
+    listOrgUsers: vi.fn(async () => ({ users: [], accounts: [] })),
   },
 }));
 

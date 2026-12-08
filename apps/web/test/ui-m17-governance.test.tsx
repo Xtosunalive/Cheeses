@@ -43,6 +43,8 @@ vi.mock("@/lib/api-client", () => ({
     withdrawGovernanceProposal: vi.fn(),
     fetchChangesSince: vi.fn(),
     getConceptActivity: vi.fn(),
+    listDomains: vi.fn(async () => ({ domains: [], ontology_version: 1 })),
+    listOrgUsers: vi.fn(async () => ({ users: [], accounts: [] })),
   },
 }));
 

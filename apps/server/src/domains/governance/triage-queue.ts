@@ -7,12 +7,14 @@ import {
   type PendingConcept,
 } from "@cheeses/shared";
 import { canAccessPendingCandidate, isStewardForDomains } from "../../core/action-factory.js";
+import type { AuditChainManager } from "../../core/audit-chain.js";
 import {
   type CollabSqliteEngine,
   getChangeProposalById,
   listChangeProposals,
 } from "../../core/collab-sqlite-ops.js";
 import type { ReadModelStore } from "../../core/read-model.js";
+import { expireStaleProposalsWithAudit } from "./lifecycle-expiry.js";
 import { resolveTargetDomainIds } from "./proposal-execution.js";
 
 /**
@@ -20,15 +22,20 @@ import { resolveTargetDomainIds } from "./proposal-execution.js";
  * - `scope=mine`：当前用户提交的 `ChangeProposal` + 本人归属文档的 `pending` 候选；
  * - `scope=steward_queue`：当前用户作为 Steward 所属域的待审 `ChangeProposal`
  *   （若某域无 Steward 且当前用户为 Owner 则由 Owner 兜底）；
- * - 严守 `ADR-094`：`pending` 候选仅作者本人与 Owner 可见，绝不进他人 Steward 队列。
+ * - 严守 `ADR-094`：`pending` 候选仅作者本人与 Owner 可见，绝不进他人 Steward 队列；
+ * - v2.1 M19（契约 `06 §5.6`）：队列 / 详情读取前惰性判定超龄 `pending` 提案——
+ *   `expired` 与 `superseded` 同不入 Steward 审阅队列与「待我审批」计数，
+ *   提交人在「我的申请」可见过期态。
  */
 export class TriageQueueService {
   private readonly store: ReadModelStore;
   private readonly collab: CollabSqliteEngine;
+  private readonly auditChain: AuditChainManager;
 
-  constructor(store: ReadModelStore, collab: CollabSqliteEngine) {
+  constructor(store: ReadModelStore, collab: CollabSqliteEngine, auditChain: AuditChainManager) {
     this.store = store;
     this.collab = collab;
+    this.auditChain = auditChain;
   }
 
   private assertUserAuth(auth: AuthContext) {
@@ -59,9 +66,13 @@ export class TriageQueueService {
 
   listProposals(auth: AuthContext, query: ListProposalsQuery): ListProposalsResponse {
     const user = this.assertUserAuth(auth);
+    // v2.1 M19：读取前惰性过期判定（幂等；实际回收时补 lifecycle.sweep 审计）。
+    expireStaleProposalsWithAudit(this.collab, this.auditChain);
 
     const filterVisible = (list: ChangeProposal[], scope: "mine" | "steward_queue") =>
-      scope === "mine" ? list : list.filter((p) => this.canUserReviewProposal(user, p));
+      scope === "mine"
+        ? list
+        : list.filter((p) => p.status !== "expired" && this.canUserReviewProposal(user, p));
 
     const items = filterVisible(
       listChangeProposals(this.collab, {
@@ -98,6 +109,8 @@ export class TriageQueueService {
 
   getProposalById(auth: AuthContext, proposalId: string): ChangeProposal {
     const user = this.assertUserAuth(auth);
+    // v2.1 M19：详情读取前惰性过期判定（与队列读取同口径）。
+    expireStaleProposalsWithAudit(this.collab, this.auditChain);
     const proposal = getChangeProposalById(this.collab, proposalId);
     if (!proposal) {
       throw new CheesesError(404, "NOT_FOUND", "未找到对应的变更申请。");

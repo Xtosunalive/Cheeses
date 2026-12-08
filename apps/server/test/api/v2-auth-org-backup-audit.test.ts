@@ -1,3 +1,4 @@
+import zlib from "node:zlib";
 import { API_PATHS, CheesesError, createErrorEnvelope } from "@cheeses/shared";
 import { Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
@@ -182,6 +183,23 @@ describe("v2.0 M15 routes: auth / org / backup / audit", () => {
       const exportedSha = exportRes.headers.get("x-archive-sha256");
       expect(exportedSha).toMatch(/^[0-9a-f]{64}$/);
       const archiveBuf = await exportRes.arrayBuffer();
+
+      // v2.1 M19（ARE CREDENTIAL_ISOLATION，契约 07 §2.5）：整包导出产物零密钥模式、
+      // 零本机绝对路径——解包字节流上做子串级断言（tar 头与文件内容均为可读文本形态；
+      // .env / local-security.json 等明文密钥文件由导出排除清单结构性隔离）。
+      const archiveText = zlib.gunzipSync(Buffer.from(archiveBuf)).toString("latin1");
+      const forbidden: readonly [string, RegExp][] = [
+        ["本机绝对路径 /Users/", /\/Users\//],
+        ["本机绝对路径 /home/", /\/home\//],
+        ["OpenAI 风格密钥", /sk-[A-Za-z0-9]{20,}/],
+        ["AWS AccessKey", /AKIA[0-9A-Z]{16}/],
+        ["GitHub token", /gh[pousr]_[A-Za-z0-9]{30,}/],
+        ["Slack token", /xoxb-[0-9A-Za-z-]{20,}/],
+        ["私钥块", /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
+      ];
+      for (const [label, pattern] of forbidden) {
+        expect(pattern.test(archiveText), `导出包命中 ${label}`).toBe(false);
+      }
 
       const checkRes = await app.request(API_PATHS.BACKUP_RESTORE_CHECK, {
         method: "POST",

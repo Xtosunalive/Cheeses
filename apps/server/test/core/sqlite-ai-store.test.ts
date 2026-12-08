@@ -16,7 +16,7 @@ import { SqliteFtsReadModelStore } from "../../src/core/sqlite-store.js";
  *   与 MCP 门禁联合索引 `idx_concepts_mcp_gate`、`idx_pending_origin` 存在；
  * - 新增 5 张运行态表（ai_runs / synonym_clusters / pending_relations / wiki_drafts /
  *   ai_audit_logs）建表；
- * - 重建保留边界：常规真身重建仅清空真身投影 + `origin='wikilink'` pending；
+ * - 重建保留边界（v2.1 §5.3）：常规真身重建仅清空真身投影，全部 pending（含 wikilink）保留至重发现原子替换；
  *   llm_discovery pending 与全部运行态表保留，且剔除已确认/已驳回过期项；
  * - 审计过期清理与统一写入/查询通道。
  */
@@ -106,7 +106,7 @@ describe("core/sqlite v1.4.0 schema & rebuild boundary (contract 06 §5.1–§5.
     const { realDir } = makeVault();
     const store = trackedStore(realDir);
 
-    expect(SCHEMA_VERSION).toBe("2.0.0");
+    expect(SCHEMA_VERSION).toBe("2.1.0");
     const db = openRawDb(realDir);
     try {
       expect(tableColumns(db, "documents")).toContain("resolved_domain_ids_json");
@@ -158,7 +158,7 @@ describe("core/sqlite v1.4.0 schema & rebuild boundary (contract 06 §5.1–§5.
     }
   });
 
-  it("rebuild keeps llm_discovery pending and runtime tables, clears wikilink pending and truth projections", async () => {
+  it("rebuild keeps llm_discovery pending, runtime tables AND wikilink pending (v2.1 §5.3 atomic replacement), clears only truth projections", async () => {
     const { realDir } = makeVault();
     const store = trackedStore(realDir);
     await store.rebuildFromDisk();
@@ -245,7 +245,9 @@ describe("core/sqlite v1.4.0 schema & rebuild boundary (contract 06 §5.1–§5.
         acc[row.origin] = row.n;
         return acc;
       }, {});
-      expect(countByOrigin.wikilink ?? 0).toBe(0);
+      // v2.1 / ADR-097（契约 06 §5.3）：重建保留 wikilink 候选（窗口内读侧持续可见），
+      // 清退改由重发现完成后 setPendingConcepts 的单事务差量原子替换承担。
+      expect(countByOrigin.wikilink ?? 0).toBe(1);
       expect(countByOrigin.llm_discovery ?? 0).toBe(1);
 
       expect((check.prepare("SELECT COUNT(*) n FROM ai_runs").get() as { n: number }).n).toBe(1);
@@ -399,7 +401,7 @@ describe("core/sqlite v1.4.0 schema & rebuild boundary (contract 06 §5.1–§5.
             value: string;
           }
         ).value,
-      ).toBe("2.0.0");
+      ).toBe("2.1.0");
       expect((check.prepare("SELECT COUNT(*) n FROM documents").get() as { n: number }).n).toBe(0);
       // 升级是整文件重建（契约 §5.3 唯一允许全清的场景），5 张运行态表已重建为空
       expect((check.prepare("SELECT COUNT(*) n FROM ai_runs").get() as { n: number }).n).toBe(0);

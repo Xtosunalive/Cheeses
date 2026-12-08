@@ -30,6 +30,7 @@ const EVENT_TYPE_META: Record<
   "proposal.approved": { label: "批准变更申请", color: "success" },
   "proposal.rejected": { label: "驳回变更申请", color: "error" },
   "proposal.superseded": { label: "申请已过期", color: "warning" },
+  "proposal.expired": { label: "申请已过期", color: "default" },
   "proposal.withdrawn": { label: "撤回变更申请", color: "default" },
 };
 

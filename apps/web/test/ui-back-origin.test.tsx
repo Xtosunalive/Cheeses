@@ -52,6 +52,8 @@ vi.mock("@/lib/api-client", () => ({
     removeIgnorePath: vi.fn(),
     updateWatcherEnabled: vi.fn(),
     getDocumentDetail: vi.fn(),
+    listOrgUsers: vi.fn(async () => ({ users: [], accounts: [] })),
+    listPendingRelations: vi.fn(async () => ({ items: [], total: 0 })),
   },
 }));
 

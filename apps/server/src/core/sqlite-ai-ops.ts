@@ -10,6 +10,7 @@ import {
 } from "@cheeses/shared";
 import type Database from "better-sqlite3";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import { getCorrelationContext } from "./correlation-context.js";
 import {
   PRUNE_EXPIRED_AUDIT_SQL,
   PRUNE_SUPERSEDED_LLM_PENDING_SQL,
@@ -126,9 +127,11 @@ export function appendAiAuditLogOp(
   retentionDays?: number,
 ): AiAuditLog {
   const createdAt = new Date().toISOString();
+  // v2.1 M19（契约 07 §2.5）：显式传入优先，否则回退当前关联上下文（后台任务继承触发源）。
+  const correlationId = entry.correlation_id || getCorrelationContext()?.correlationId || "";
   const inserted = db
     .prepare(
-      "INSERT INTO ai_audit_logs (category, operation, actor, provider, request_model, response_model, input_tokens, output_tokens, finish_reason, status, ref_ids_json, detail_summary, duration_ms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO ai_audit_logs (category, operation, actor, provider, request_model, response_model, input_tokens, output_tokens, finish_reason, correlation_id, status, ref_ids_json, detail_summary, duration_ms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .run(
       entry.category,
@@ -140,6 +143,7 @@ export function appendAiAuditLogOp(
       entry.input_tokens,
       entry.output_tokens,
       entry.finish_reason,
+      correlationId,
       entry.status,
       JSON.stringify(entry.ref_ids),
       entry.detail_summary,
@@ -150,23 +154,27 @@ export function appendAiAuditLogOp(
     pruneExpiredAuditLogsOp(db, retentionDays);
   }
   const id = Number(inserted.lastInsertRowid);
-  return { id, ...entry, created_at: createdAt };
+  return { id, ...entry, correlation_id: correlationId, created_at: createdAt };
 }
 
 export function listRecentAuditLogsOp(
   db: Database.Database,
   limit: number,
   onCorrupt: (reason: string) => void,
+  correlationId?: string,
 ): AiAuditLog[] {
   try {
     const rows = db
       .prepare(
-        "SELECT id, category, operation, actor, provider, request_model, response_model, input_tokens, output_tokens, finish_reason, status, ref_ids_json, detail_summary, duration_ms, created_at FROM ai_audit_logs ORDER BY created_at DESC, id DESC LIMIT ?",
+        "SELECT id, category, operation, actor, provider, request_model, response_model, input_tokens, output_tokens, finish_reason, correlation_id, status, ref_ids_json, detail_summary, duration_ms, created_at FROM ai_audit_logs ORDER BY created_at DESC, id DESC LIMIT ?",
       )
       .all(limit) as Array<Record<string, unknown>>;
     const entries: AiAuditLog[] = [];
     let corruptFound = false;
     for (const row of rows) {
+      if (correlationId !== undefined && row.correlation_id !== correlationId) {
+        continue;
+      }
       const { ref_ids_json: _refIdsJson, ...rest } = row;
       const parsed = AiAuditLogSchema.safeParse({
         ...rest,

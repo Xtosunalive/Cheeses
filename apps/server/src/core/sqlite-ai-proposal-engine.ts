@@ -42,6 +42,7 @@ import {
   insertSynonymClusterOp,
   listAllPendingRowsOp,
   listSynonymClustersOp,
+  purgeExpiredWikiDraftsOp,
   upsertWikiDraftOp,
 } from "./sqlite-proposal-ops.js";
 
@@ -76,9 +77,9 @@ export class SqliteAiProposalEngine {
   appendAiAuditLog = (entry: NewAiAuditLog, retentionDays?: number): AiAuditLog =>
     this.tx(() => appendAiAuditLogOp(this.getDb(), entry, retentionDays));
 
-  /** 最近 AI/PII/MCP 审计流水（created_at DESC），统一「运行与审计流水」查询用。 */
-  listRecentAuditLogs = (limit: number): AiAuditLog[] =>
-    listRecentAuditLogsOp(this.getDb(), limit, this.markNeedsRebuild);
+  /** 最近 AI/PII/MCP 审计流水（created_at DESC），统一「运行与审计流水」查询用；可按关联 ID 过滤。 */
+  listRecentAuditLogs = (limit: number, correlationId?: string): AiAuditLog[] =>
+    listRecentAuditLogsOp(this.getDb(), limit, this.markNeedsRebuild, correlationId);
 
   /** 最近 AI 运行记录（started_at DESC），`GET /api/ai/status` last_run 数据源。 */
   listRecentAiRuns = (limit: number): AiRun[] =>
@@ -191,6 +192,10 @@ export class SqliteAiProposalEngine {
   getWikiDraft = (draftId: string): WikiDraft | null => getWikiDraftOp(this.getDb(), draftId);
 
   deleteWikiDraft = (draftId: string): boolean => deleteWikiDraftOp(this.getDb(), draftId);
+
+  /** v2.1 M19：清退超龄 Wiki 草稿（契约 06 §5.6），返回删除行数。 */
+  purgeExpiredWikiDrafts = (ttlDays: number): number =>
+    purgeExpiredWikiDraftsOp(this.getDb(), ttlDays);
 
   // --- ai_runs 写入与增量水位 ---
 

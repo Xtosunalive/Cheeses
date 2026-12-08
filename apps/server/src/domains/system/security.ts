@@ -131,14 +131,17 @@ export class SecuritySettingsService {
     return this.getSecuritySettings();
   }
 
-  /** `GET /api/audit/logs?limit=&category=`：sync 与 AI/PII/MCP 流水归并查询。 */
+  /** `GET /api/audit/logs?limit=&category=&correlation_id=`：sync 与 AI/PII/MCP 流水归并查询。 */
   listAuditLogs(filter: AuditLogsFilter): AuditLogsResponse {
     const retentionDays = this.security.getAuditRetentionDays();
     const category = filter.category;
+    // v2.1 M19（契约 07 §2.5）：按关联 ID 串联查询——仅作用于 ai_audit_logs 来源
+    //（sync_logs 无关联列，过滤时整源排除）；条目随带 correlation_id 供单键串联。
+    const correlationId = filter.correlation_id;
     // 精确 category 过滤（契约 07 §2.2）：`all` = sync + 全部 AI 类；`sync` = 仅
     // sync_logs；`llm_call / pii_event / mcp_query` = 仅 ai_audit_logs 中该精确类行
     //（total 与 limit 同步按过滤后口径计算，杜绝 AI 子类互串）。
-    const wantSync = category === "all" || category === "sync";
+    const wantSync = (category === "all" || category === "sync") && correlationId === undefined;
     const aiCategoryFilter: AiAuditCategory | null =
       category === "all" || category === "sync" ? null : category;
 
@@ -146,9 +149,9 @@ export class SecuritySettingsService {
       ? this.store.listRecentSyncLogs(AUDIT_MERGE_FETCH_LIMIT)
       : [];
     const wantAi = category === "all" || aiCategoryFilter !== null;
-    const aiLogs = (wantAi ? this.store.listRecentAuditLogs(AUDIT_MERGE_FETCH_LIMIT) : []).filter(
-      (entry) => aiCategoryFilter === null || entry.category === aiCategoryFilter,
-    );
+    const aiLogs = (
+      wantAi ? this.store.listRecentAuditLogs(AUDIT_MERGE_FETCH_LIMIT, correlationId) : []
+    ).filter((entry) => aiCategoryFilter === null || entry.category === aiCategoryFilter);
 
     const merged: AuditLogItem[] = [
       ...syncLogs.map(
@@ -176,6 +179,7 @@ export class SecuritySettingsService {
           summary: entry.detail_summary,
           created_at: entry.created_at,
           duration_ms: entry.duration_ms,
+          ...(entry.correlation_id ? { correlation_id: entry.correlation_id } : {}),
         }),
       ),
     ].sort((a, b) =>

@@ -43,6 +43,7 @@ vi.mock("@/lib/api-client", () => ({
     updateDomain: vi.fn(),
     draftWiki: vi.fn(),
     rejectConcept: vi.fn(),
+    listOrgUsers: vi.fn(async () => ({ users: [], accounts: [] })),
   },
 }));
 

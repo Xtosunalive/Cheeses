@@ -167,6 +167,8 @@ export const AuditLogsQuerySchema = z.strictObject({
     .optional()
     .default(50),
   category: AuditLogCategoryFilterSchema.optional().default("all"),
+  // v2.1 M19（ARE CORRELATION / ADR-099，契约 07 §2.5）：按关联 ID 串联查询一次操作触发的多条流水。
+  correlation_id: z.string().min(1).max(128).optional(),
 });
 export type AuditLogsQuery = z.infer<typeof AuditLogsQuerySchema>;
 
@@ -183,6 +185,8 @@ export const AuditLogItemSchema = z.strictObject({
   summary: z.string(),
   created_at: z.string().min(1),
   duration_ms: z.number().int().min(0),
+  /** v2.1 M19：贯穿 HTTP / MCP / 后台任务的关联 ID（仅 ai 来源条目携带）。 */
+  correlation_id: z.string().min(1).optional(),
 });
 export type AuditLogItem = z.infer<typeof AuditLogItemSchema>;
 
@@ -197,4 +201,6 @@ export type AuditLogsResponse = z.infer<typeof AuditLogsResponseSchema>;
 export interface AuditLogsFilter {
   readonly limit: number;
   readonly category: Exclude<AuditLogCategoryFilter, "all"> | "all";
+  /** v2.1 M19（契约 07 §2.5）：按关联 ID 过滤（仅作用于 ai_audit_logs 来源）。 */
+  readonly correlation_id?: string;
 }

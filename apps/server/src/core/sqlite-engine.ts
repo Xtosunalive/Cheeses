@@ -13,7 +13,6 @@ import {
   upsertPendingOp,
 } from "./sqlite-ai-ops.js";
 import { SqliteAiProposalEngine } from "./sqlite-ai-proposal-engine.js";
-import { PRUNE_WIKILINK_PENDING_SQL } from "./sqlite-ai-schema.js";
 import { segmentTextForFts } from "./sqlite-fts.js";
 import {
   indexFilePath,
@@ -341,6 +340,8 @@ export class SqliteIndexEngine {
   insertAiRun = this.proposals.insertAiRun;
   getLatestCompletedRun = this.proposals.getLatestCompletedRun;
   updateAiRunStatus = this.proposals.updateAiRunStatus;
+  /** v2.1 M19：清退超龄 Wiki 草稿（契约 06 §5.6）。 */
+  purgeExpiredWikiDrafts = this.proposals.purgeExpiredWikiDrafts;
 
   /**
    * Full rebuild: wipes truth-projection tables (preserving `sync_logs` on healthy cycles);
@@ -359,9 +360,9 @@ export class SqliteIndexEngine {
       for (const table of ALL_TABLES_FOR_REBUILD) {
         this.db.prepare(`DELETE FROM "${table}"`).run();
       }
-      // 契约 06 §5.3 重建保留边界：wikilink 候选清空重扫；llm_discovery 与全部运行态表保留
-      //（过期项由 store 层在投影重建后调用 pruneSupersededLlmPendings 剔除）。
-      this.db.prepare(PRUNE_WIKILINK_PENDING_SQL).run();
+      // 契约 06 §5.3（v2.1 / ADR-097）：重建不再清空 wikilink 候选——SQLite 行与内存镜像
+      // 全程保留、读侧持续可见；重发现完成后由 replacePendingAll 单事务差量原子替换。
+      // llm_discovery 过期项由 store 层在投影重建后调用 pruneSupersededLlmPendings 剔除。
       for (const doc of documents) {
         this.writeDocument(doc);
       }

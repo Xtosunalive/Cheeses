@@ -132,7 +132,7 @@ function tableColumns(db: Database.Database, table: string): string[] {
 
 describe("SQLite 1.0.0 → 1.4.0 原地升版（运行态表与 pii_tagged 100% 存活）", () => {
   it("opens the legacy index in place: gate columns swapped, old columns dropped, runtime ledgers preserved", async () => {
-    expect(SCHEMA_VERSION).toBe("2.0.0");
+    expect(SCHEMA_VERSION).toBe("2.1.0");
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cheeses-sqlite-upgrade-"));
     tmpDirs.push(dir);
     const { realDir } = { realDir: fs.realpathSync(dir) };
@@ -168,7 +168,7 @@ describe("SQLite 1.0.0 → 1.4.0 原地升版（运行态表与 pii_tagged 100% 
       const versionRow = db
         .prepare("SELECT value FROM schema_meta WHERE key = 'schema_version'")
         .get() as { value: string };
-      expect(versionRow.value).toBe("2.0.0");
+      expect(versionRow.value).toBe("2.1.0");
 
       // 门禁列收口：新列在、旧列死（零兼容层）
       const docCols = tableColumns(db, "documents");

@@ -10,6 +10,7 @@ import {
   WikiDraftSchema,
 } from "@cheeses/shared";
 import type Database from "better-sqlite3";
+import { PURGE_EXPIRED_WIKI_DRAFTS_SQL } from "./sqlite-ai-schema.js";
 
 /**
  * `.cheeses/index.sqlite` v1.0 M9 AI 提案（同义归并组 / Wiki 草稿）与 `ai_runs` 写入
@@ -250,4 +251,13 @@ export function getWikiDraftOp(db: Database.Database, draftId: string) {
 export function deleteWikiDraftOp(db: Database.Database, draftId: string): boolean {
   const result = db.prepare("DELETE FROM wiki_drafts WHERE draft_id = ?").run(draftId);
   return Number(result.changes) > 0;
+}
+
+/**
+ * v2.1 M19（ARE `DRAFT_LIFECYCLE`，契约 06 §5.6）：清退超龄 Wiki 草稿（TTL 天数参数），
+ * 返回删除行数。启动遗留清扫与每次新草稿写入时触发；已确认概念与 CAS 双指纹不受影响。
+ */
+export function purgeExpiredWikiDraftsOp(db: Database.Database, ttlDays: number): number {
+  const result = db.prepare(PURGE_EXPIRED_WIKI_DRAFTS_SQL).run(ttlDays);
+  return Number(result.changes);
 }

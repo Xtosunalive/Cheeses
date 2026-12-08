@@ -9,6 +9,7 @@ export const PROPOSAL_STATUS_META: Record<
   rejected: { label: "已驳回", color: "error" },
   superseded: { label: "已过期", color: "warning" },
   withdrawn: { label: "已撤回", color: "default" },
+  expired: { label: "已过期", color: "default" },
 };
 
 const FIELD_LABELS: Record<string, string> = {

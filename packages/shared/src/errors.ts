@@ -76,6 +76,8 @@ export const ApiErrorBodySchema = z.strictObject({
   details: z.array(ErrorDetailSchema).optional(),
   remediation: z.string().optional(),
   conflict: ConflictPayloadSchema.optional(),
+  // v2.1 M19（ARE CORRELATION / ADR-099，契约 07 §2.5）：与响应头 X-Request-Id 同值，供报障与日志检索。
+  request_id: z.string().min(1).optional(),
 });
 
 export type ApiErrorBody = z.infer<typeof ApiErrorBodySchema>;
@@ -94,6 +96,7 @@ export function createErrorEnvelope(
     details?: ErrorDetail[];
     remediation?: string;
     conflict?: ConflictPayload;
+    requestId?: string;
   },
 ): ApiErrorEnvelope {
   return {
@@ -104,6 +107,7 @@ export function createErrorEnvelope(
       ...(options?.details && options.details.length > 0 ? { details: options.details } : {}),
       ...(options?.remediation ? { remediation: options.remediation } : {}),
       ...(options?.conflict ? { conflict: options.conflict } : {}),
+      ...(options?.requestId ? { request_id: options.requestId } : {}),
     },
   };
 }

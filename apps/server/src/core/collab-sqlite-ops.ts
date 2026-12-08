@@ -272,6 +272,7 @@ export function listConceptActivityEvents(
 export {
   type InsertChangeProposalInput,
   claimPendingProposalForApprove,
+  expireStalePendingProposals,
   getChangeProposalById,
   getLatestSystemChangeCursor,
   insertChangeProposal,

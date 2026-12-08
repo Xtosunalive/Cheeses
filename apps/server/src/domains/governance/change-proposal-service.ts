@@ -23,6 +23,7 @@ import type { CommandService } from "../../core/command.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import { findRiskPolicyByActionId } from "../../core/risk-policy.js";
 import { routeCrossAuthorSynonymClusterProposals } from "./cross-user-routing.js";
+import { expireStaleProposalsWithAudit } from "./lifecycle-expiry.js";
 import {
   assertGovernanceUserAuth,
   commitGovernanceTx,
@@ -40,9 +41,10 @@ import {
 /**
  * 变更提案全生命周期服务（ADR-088 / ADR-091 / 契约 07 §4.2–§4.3）：
  * - 创建提案（冲突一键转提案 & L3 受控自动转提案）；
- * - Steward / Owner 单签审批（含基线兼容性校验与 3-Way 合并，冲突自动标 `superseded` 返 409）；
- * - 驳回与撤回；
- * - 单事务落库 `change_proposals` + `activity_events` + `system_change_cursors` + `hash_audit_entries`。
+ * - Steward / Owner 单签审批（含基线兼容性校验与 3-Way 合并，冲突自动标 `superseded` 返 409）、驳回与撤回；
+ * - 单事务落库 `change_proposals` + `activity_events` + `system_change_cursors` + `hash_audit_entries`；
+ * - v2.1 M19（契约 `06 §5.6`）：approve / reject / withdraw 裁决前惰性过期判定——超龄
+ *   `pending` 提案先置 `expired`，再沿既有 `assertProposalPending` 返 409 `PROPOSAL_INVALID_STATE`。
  */
 export class ChangeProposalService {
   private readonly store: ReadModelStore;
@@ -188,27 +190,14 @@ export class ChangeProposalService {
     }
   }
 
-  private markProposalSuperseded(
-    auth: AuthContext,
-    proposal: ChangeProposal,
-    reason: string,
-  ): void {
-    markProposalSupersededTx(
-      this.collab,
-      this.auditChain,
-      auth,
-      proposal,
-      reason,
-      updateChangeProposalStatus,
-    );
-  }
-
   async approveProposal(
     proposalId: string,
     input: ReviewProposalRequest,
     auth: AuthContext,
   ): Promise<ProposalActionResponse> {
     const user = assertGovernanceUserAuth(auth);
+    // v2.1 M19：裁决前惰性过期判定（幂等；实际回收时补 lifecycle.sweep 审计）。
+    expireStaleProposalsWithAudit(this.collab, this.auditChain);
     const proposal = getChangeProposalById(this.collab, proposalId);
     if (!proposal) {
       throw new CheesesError(404, "NOT_FOUND", "未找到对应的变更申请。");
@@ -233,7 +222,14 @@ export class ChangeProposalService {
       executionOutcome = await executeApprovedProposal(this.store, this.command, proposal, user);
     } catch (err) {
       if (err instanceof CheesesError && (err.status === 409 || err.status === 404)) {
-        this.markProposalSuperseded(user, proposal, err.message);
+        markProposalSupersededTx(
+          this.collab,
+          this.auditChain,
+          user,
+          proposal,
+          err.message,
+          updateChangeProposalStatus,
+        );
         throw new CheesesError(
           409,
           "PROPOSAL_SUPERSEDED",
@@ -318,6 +314,8 @@ export class ChangeProposalService {
     readonly requireSubmitterOnly?: boolean;
   }): ProposalActionResponse {
     const user = assertGovernanceUserAuth(params.auth);
+    // v2.1 M19：驳回 / 撤回裁决前惰性过期判定（与 approve 同口径）。
+    expireStaleProposalsWithAudit(this.collab, this.auditChain);
     const proposal = getChangeProposalById(this.collab, params.proposalId);
     if (!proposal) {
       throw new CheesesError(404, "NOT_FOUND", "未找到对应的变更申请。");

@@ -167,10 +167,15 @@ export interface ReadModelStore {
    * 默认不记正文）。`retentionDays` 传入时写入后按契约 §5.3 抽样触发过期清理。
    */
   appendAiAuditLog(entry: NewAiAuditLog, retentionDays?: number): AiAuditLog;
-  /** 按 created_at DESC 返回最近 AI/PII/MCP 审计流水。 */
-  listRecentAuditLogs(limit: number): AiAuditLog[];
+  /** 按 created_at DESC 返回最近 AI/PII/MCP 审计流水；`correlationId` 传入时按关联 ID 过滤（v2.1 契约 07 §2.5）。 */
+  listRecentAuditLogs(limit: number, correlationId?: string): AiAuditLog[];
   /** 审计过期清理（启动时 / 修改保留天数时调用，契约 06 §5.3）；返回删除行数。 */
   pruneExpiredAuditLogs(retentionDays: number): number;
+  /**
+   * v2.1 M19（ARE `DRAFT_LIFECYCLE`，契约 06 §5.6）：清退超龄 Wiki 草稿，返回删除行数。
+   * 派生 SQLite 存储实现；其余实现可省略（生命周期清扫按需降级为空操作）。
+   */
+  purgeExpiredWikiDrafts?(ttlDays: number): number;
 
   /** 最近 AI 运行记录（started_at DESC），`GET /api/ai/status` 的 last_run 数据源。 */
   listRecentAiRuns(limit: number): AiRun[];

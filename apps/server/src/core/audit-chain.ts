@@ -6,6 +6,7 @@ import type Database from "better-sqlite3";
 import writeFileAtomic from "write-file-atomic";
 import { getVaultRuntimePaths } from "../boot/sandbox.js";
 import { sanitizeAuditDetail } from "./audit-sanitizer.js";
+import { withCorrelationSummary } from "./correlation-context.js";
 
 const AUDIT_GENESIS_HASH = "0".repeat(64);
 
@@ -120,7 +121,9 @@ export class AuditChainManager {
       .get() as { seq: number; entry_hash: string } | undefined;
     const prevHash = latest?.entry_hash ?? AUDIT_GENESIS_HASH;
     const createdAt = input.createdAt ?? new Date().toISOString();
-    const detailSummary = sanitizeAuditDetail(input.detailSummary);
+    // v2.1 M19（契约 07 §2.5）：上下文存在时按 `corr=<id>` 前缀写入既有 detail_summary
+    //（hash_audit_entries 零 DDL；前缀参与 entry_hash 计算与链校验，追加/校验同源一致）。
+    const detailSummary = sanitizeAuditDetail(withCorrelationSummary(input.detailSummary));
     const entryHash = computeAuditEntryHash(prevHash, {
       actorUserId: input.actorUserId,
       actorRole: input.actorRole,

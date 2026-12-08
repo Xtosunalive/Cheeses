@@ -15,7 +15,9 @@ export default defineConfig({
   use: {
     headless: true,
     viewport: { width: 1440, height: 900 },
-    trace: "retain-on-failure",
+    // macOS 多 context 下 retain-on-failure 偶发 trace 残留文件竞争导致 ENOENT（M18 终验实证），
+    // 默认收口为 off 根治；人工调试需 trace 时设 CHEESES_PW_TRACE=on 临时切回 retain-on-failure。
+    trace: process.env.CHEESES_PW_TRACE === "on" ? "retain-on-failure" : "off",
     screenshot: "only-on-failure",
   },
 });

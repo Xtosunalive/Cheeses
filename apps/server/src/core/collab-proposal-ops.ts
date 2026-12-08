@@ -155,6 +155,69 @@ export function listChangeProposals(
   });
 }
 
+/**
+ * v2.1 M19（ARE `DRAFT_LIFECYCLE`，契约 06 §5.6）：挂起申请过期判定（零 DDL——复用
+ * TEXT `status` 列扩 `'expired'`）。单事务内把 `created_at` 超过 TTL 天数的
+ * `pending` 提案置 `status='expired'` 并补 `resolved_at`，逐条写 `activity_events`
+ *（`actor="system"`，`event_type="proposal.expired"`），返回过期提案实体供调用方入哈希审计链。
+ * 终态（approved/rejected/withdrawn/superseded/expired）一律不回收。
+ */
+export function expireStalePendingProposals(
+  collab: CollabSqliteEngine,
+  ttlDays: number,
+): ChangeProposal[] {
+  const expireTx = collab.db.transaction((): ChangeProposal[] => {
+    const staleRows = collab.db
+      .prepare(
+        `SELECT proposal_id FROM change_proposals
+         WHERE status = 'pending'
+           AND created_at < datetime('now', '-' || ? || ' days')
+         ORDER BY created_at ASC`,
+      )
+      .all(ttlDays) as Array<{ proposal_id: string }>;
+    if (staleRows.length === 0) {
+      return [];
+    }
+    const now = new Date().toISOString();
+    const expired: ChangeProposal[] = [];
+    for (const row of staleRows) {
+      const result = collab.db
+        .prepare(
+          `UPDATE change_proposals
+           SET status = 'expired', resolved_at = ?
+           WHERE proposal_id = ? AND status = 'pending'`,
+        )
+        .run(now, row.proposal_id);
+      if (result.changes !== 1) {
+        continue;
+      }
+      const proposal = getChangeProposalById(collab, row.proposal_id);
+      if (!proposal) {
+        continue;
+      }
+      collab.recordActivityEvent({
+        eventId: crypto.randomUUID(),
+        targetKind: proposal.target_kind,
+        targetId: proposal.target_id,
+        actorUserId: "system",
+        eventType: "proposal.expired",
+        summary: `挂起变更申请超过 ${ttlDays} 天未审阅，已自动过期`,
+        payloadJson: JSON.stringify({ proposal_id: proposal.proposal_id }),
+        createdAt: now,
+      });
+      // 与 commitGovernanceTx 同族游标：过期属提案状态变更，跨端 changes-since 轮询可见。
+      collab.recordSystemChangeCursor({
+        family: "governance",
+        entityId: proposal.proposal_id,
+        updatedAt: now,
+      });
+      expired.push(proposal);
+    }
+    return expired;
+  });
+  return expireTx();
+}
+
 export function updateChangeProposalStatus(
   collab: CollabSqliteEngine,
   input: {
