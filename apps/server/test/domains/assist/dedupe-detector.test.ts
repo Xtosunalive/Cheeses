@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { type ConceptWriteResponse, normalizeTerm } from "@cheeses/shared";
+import { CheesesError, type ConceptWriteResponse, normalizeTerm } from "@cheeses/shared";
 import { describe, expect, it } from "vitest";
 import { createTempVault } from "../../../../../vitest.setup.js";
 import { createApp } from "../../../src/app.js";
@@ -275,6 +275,192 @@ describe("AssistService.scanDedupe 去重候选探测（VAL-14）", () => {
 
     const after = services.assist.scanDedupe({});
     expect(after.items.some((item) => item.fingerprint === rejected.fingerprint)).toBe(false);
+    closeStore(services.store);
+    vault.cleanup();
+  });
+});
+
+describe("AssistService.scanDedupe alias_glossary 召回路（v3.1 M25，ADR-104 / VAL-17）", () => {
+  async function createNamedConcept(
+    services: ReturnType<typeof createApp>["services"],
+    name: string,
+  ) {
+    return services.command.createConcept({
+      name,
+      summary: `${name}的别名桥接镜像单测简介。`,
+      key_points: ["要点一"],
+      aliases: [],
+      tags: [],
+      properties: {},
+      allow_duplicate_name: true,
+    });
+  }
+
+  it("入表桥接同簇：canonical 与别名两概念入词典后 match_reason=alias_glossary、score=1；删表后不再命中", async () => {
+    const vault = createTempVault("cheeses-assist-dedupe-glossary-");
+    const { services } = createApp({ libraryRealDir: vault.realDir, watcherEnabled: false });
+    const canonicalConcept = await createNamedConcept(services, "Kubernetes");
+    const aliasConcept = await createNamedConcept(services, "K8s 集群");
+
+    // 入表前：名称不等值、非包含近邻 → 无任何候选
+    const before = services.assist.scanDedupe({});
+    expect(
+      before.items.filter((item) =>
+        [item.left_ref.ref_id, item.right_ref.ref_id].every((id) =>
+          [canonicalConcept.concept.id, aliasConcept.concept.id].includes(id),
+        ),
+      ),
+    ).toHaveLength(0);
+
+    await services.aliasGlossary.upsertAliasGlossaryEntry(
+      { canonical: "Kubernetes", aliases: ["K8s 集群"], description: "容器编排平台" },
+      LOCAL_OWNER,
+    );
+    const bridged = services.assist.scanDedupe({});
+    const candidate = bridged.items.find(
+      (item) =>
+        [item.left_ref.ref_id, item.right_ref.ref_id].includes(canonicalConcept.concept.id) &&
+        [item.left_ref.ref_id, item.right_ref.ref_id].includes(aliasConcept.concept.id),
+    );
+    expect(candidate).toBeDefined();
+    expect(candidate!.match_reason).toBe("alias_glossary");
+    expect(candidate!.score).toBe(1);
+    expect(candidate!.recommended_action).toBe("merge_certified_alias");
+    expect(candidate!.ambiguous).toBe(false);
+
+    // 删表项后：桥接对不再命中
+    await services.aliasGlossary.removeAliasGlossaryEntry("Kubernetes", LOCAL_OWNER);
+    const afterRemoval = services.assist.scanDedupe({});
+    expect(
+      afterRemoval.items.filter((item) =>
+        [item.left_ref.ref_id, item.right_ref.ref_id].every((id) =>
+          [canonicalConcept.concept.id, aliasConcept.concept.id].includes(id),
+        ),
+      ),
+    ).toHaveLength(0);
+    closeStore(services.store);
+    vault.cleanup();
+  });
+
+  it("无表项覆盖的 ≤3 短英文歧义词仍 ambiguous=true，批量合并整批 422（VAL-14 不回退）", async () => {
+    const vault = createTempVault("cheeses-assist-dedupe-glossary-short-");
+    writeVaultFile(vault.realDir, "notes/ai.md", "# AI\n\n见 [[AI]] 双链。\n");
+    const { services } = createApp({ libraryRealDir: vault.realDir, watcherEnabled: false });
+    await services.documents.scanLibrary();
+    // 词典仅覆盖无关规范词：短英文词 AI 无表项覆盖
+    await services.aliasGlossary.upsertAliasGlossaryEntry(
+      { canonical: "Kubernetes", aliases: ["K8s 集群"] },
+      LOCAL_OWNER,
+    );
+    const concept = await services.command.createConcept({
+      name: "AI",
+      summary: "人工智能总称。",
+      key_points: ["要点一"],
+      aliases: [],
+      tags: [],
+      properties: {},
+      allow_duplicate_name: true,
+    });
+    const doc = services.store.listDocuments()[0]!;
+    const pendingKey = normalizeTerm("AI");
+    services.store.upsertPendingConcept({
+      pending_key: pendingKey,
+      origin: "wikilink",
+      run_id: "",
+      name: "AI",
+      certification: "pending",
+      evidence: [
+        {
+          document_id: doc.document.id,
+          relative_path: doc.document.relative_path,
+          content_hash: doc.document.content_hash,
+          locator: "L3",
+          excerpt: "见 [[AI]] 双链。",
+        },
+      ],
+    });
+
+    const scan = services.assist.scanDedupe({});
+    const aiCandidate = scan.items.find(
+      (item) => item.left_ref.ref_id === concept.concept.id && item.right_ref.ref_id === pendingKey,
+    );
+    expect(aiCandidate).toBeDefined();
+    expect(aiCandidate!.match_reason).toBe("exact_norm");
+    expect(aiCandidate!.ambiguous).toBe(true);
+    expect(aiCandidate!.ambiguity_reasons).toContain("short_english_term");
+
+    const versionBefore = services.store.getMeta().currentOntologyVersion;
+    let thrown: unknown = null;
+    await services.assistAdoption
+      .batchAcceptDedupe(
+        [
+          {
+            left_ref_kind: "concept",
+            left_ref_id: concept.concept.id,
+            right_ref_kind: "pending",
+            right_ref_id: pendingKey,
+          },
+        ],
+        LOCAL_OWNER,
+      )
+      .catch((err) => {
+        thrown = err;
+      });
+    expect(thrown).toBeInstanceOf(CheesesError);
+    expect((thrown as CheesesError).status).toBe(422);
+    expect(JSON.stringify(thrown)).toContain("VAL-14");
+    // 零写副作用：候选仍在、版本未 bump
+    expect(services.store.getPendingConcept(pendingKey)).toBeDefined();
+    expect(services.store.getMeta().currentOntologyVersion).toBe(versionBefore);
+    closeStore(services.store);
+    vault.cleanup();
+  });
+
+  it("与 exact_norm 同碰时保留 exact_norm（强信号优先级 exact_norm > alias_glossary）", async () => {
+    const vault = createTempVault("cheeses-assist-dedupe-glossary-priority-");
+    writeVaultFile(vault.realDir, "notes/k8s.md", "# K8s\n\n见 [[K8s]] 双链。\n");
+    const { services } = createApp({ libraryRealDir: vault.realDir, watcherEnabled: false });
+    await services.documents.scanLibrary();
+    // 词典 canonical 与概念名等值：同名对同时命中 exact_norm 与 alias_glossary 桥接
+    await services.aliasGlossary.upsertAliasGlossaryEntry(
+      { canonical: "K8s", aliases: ["K8s 集群"] },
+      LOCAL_OWNER,
+    );
+    const concept = await services.command.createConcept({
+      name: "K8s",
+      summary: "容器编排工具简称。",
+      key_points: ["要点一"],
+      aliases: [],
+      tags: [],
+      properties: {},
+      allow_duplicate_name: true,
+    });
+    const doc = services.store.listDocuments()[0]!;
+    const pendingKey = normalizeTerm("K8s");
+    services.store.upsertPendingConcept({
+      pending_key: pendingKey,
+      origin: "wikilink",
+      run_id: "",
+      name: "K8s",
+      certification: "pending",
+      evidence: [
+        {
+          document_id: doc.document.id,
+          relative_path: doc.document.relative_path,
+          content_hash: doc.document.content_hash,
+          locator: "L3",
+          excerpt: "见 [[K8s]] 双链。",
+        },
+      ],
+    });
+
+    const scan = services.assist.scanDedupe({});
+    const candidate = scan.items.find(
+      (item) => item.left_ref.ref_id === concept.concept.id && item.right_ref.ref_id === pendingKey,
+    );
+    expect(candidate).toBeDefined();
+    expect(candidate!.match_reason).toBe("exact_norm");
+    expect(candidate!.score).toBe(1);
     closeStore(services.store);
     vault.cleanup();
   });

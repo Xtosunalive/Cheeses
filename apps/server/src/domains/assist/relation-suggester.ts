@@ -6,6 +6,8 @@ import {
   type RelationSuggestionsQuery,
   type RelationSuggestionsResponse,
   type TopologyScore,
+  type WindowCooccurrenceHit,
+  type WindowCooccurrenceScore,
   normalizeTerm,
 } from "@cheeses/shared";
 import { type ActorFilter, canActorSeeAuthor } from "../../core/member-source-dirs.js";
@@ -21,6 +23,10 @@ import type { OrgDirectory } from "./org-directory.js";
 /**
  * v3.0 M23 确定性建图建议器（双路隔离，纯只读派生，零模型调用零写副作用）：
  * - 文档共现分（独立信号）：概念证据文档 ∪ 双链指名文档的交集计数；
+ * - 行窗口共现（v3.1 M25，ADR-104 / VAL-15，正交细粒度依据）：仅取 concept.evidence[] 的
+ *   `L{n}` 行定位，|Δline| ≤ WINDOW_LINES 的命中对记窗口信号；只作 `window_cooccurrence`
+ *   展示与行号下钻，**绝不并入 combined_score**（公式 0.5×共现 + 0.5×拓扑 严格不变）；
+ *   无行号 / 异常 locator 安全降级——不参与行窗口计分，文档级共现原样保留；
  * - 图拓扑分（严格独立信号集 = 仅已确认 active 显式边）：无向共同邻居 + Adamic-Adar
  *   （deg≥2 邻居，Σ 1/ln(deg)），score = common>0 ? min(1, common/4 + aa/10) : 0；
  * - combined_score = 0.5 * 共现 + 0.5 * 拓扑，>0 才保留，降序截断 limit（默认 50）。
@@ -31,6 +37,18 @@ const COOC_SHARED_DOCS_PREVIEW = 3;
 const TOPO_COMMON_CAP = 4;
 const TOPO_AA_CAP = 10;
 const COMBINED_WEIGHT = 0.5;
+/** 行窗口阈值（ADR-104）：两证据行号差 ≤ 10 视为同窗口共现。 */
+const WINDOW_LINES = 10;
+/** 窗口共现分母（与文档级 COOC_SCORE_DOC_CAP 同量级；仅展示用，不进 combined_score）。 */
+const WINDOW_COOC_CAP = 5;
+const WINDOW_HITS_PREVIEW = 3;
+
+/** 概念证据的行命中（v3.1 行窗口共现唯一信号源）。 */
+interface LineHit {
+  readonly line: number;
+  readonly locator: string;
+  readonly excerpt: string;
+}
 
 /** 一次扫描的只读上下文（概念 / 已确认边 / 目录快照），由 AssistService 每次扫描构建。 */
 export interface RelationScanContext {
@@ -46,6 +64,8 @@ interface RelationScanIndex {
   readonly adjacency: Map<string, Set<string>>;
   /** 规范词 → 引用文档集（双链指名 + 证据，共现分唯一信号集）。 */
   readonly termDocIndex: Map<string, Set<string>>;
+  /** 概念 id → 文档 id → 有序（行号升序）行命中数组（仅 concept.evidence[]，行窗口唯一信号源）。 */
+  readonly lineHitIndex: Map<string, Map<string, LineHit[]>>;
   readonly docById: Map<string, RuntimeDocument>;
 }
 
@@ -88,6 +108,33 @@ function buildTermDocIndex(
   return termDocs;
 }
 
+/** 从证据 locator 解析行号（`/^L?(\d+)$/i`）；无行号 / 异常 locator 返回 null 安全降级。 */
+function lineNumberOf(locator: string): number | null {
+  const m = /^L?(\d+)$/i.exec(locator.trim());
+  if (!m) return null;
+  const line = Number.parseInt(m[1]!, 10);
+  return Number.isFinite(line) && line >= 1 ? line : null;
+}
+
+/** 概念 → 文档 → 有序行命中索引（无行号证据不参与；每文档行号升序保证确定性）。 */
+function buildLineHitIndex(concepts: readonly Concept[]): Map<string, Map<string, LineHit[]>> {
+  const index = new Map<string, Map<string, LineHit[]>>();
+  for (const concept of concepts) {
+    const byDoc = new Map<string, LineHit[]>();
+    for (const ev of concept.evidence) {
+      const line = lineNumberOf(ev.locator);
+      if (line === null) continue;
+      const hits = byDoc.get(ev.document_id);
+      const hit: LineHit = { line, locator: ev.locator, excerpt: ev.excerpt };
+      if (hits) hits.push(hit);
+      else byDoc.set(ev.document_id, [hit]);
+    }
+    for (const hits of byDoc.values()) hits.sort((a, b) => a.line - b.line);
+    if (byDoc.size > 0) index.set(concept.id, byDoc);
+  }
+  return index;
+}
+
 function buildRelationScanIndex(context: RelationScanContext): RelationScanIndex {
   const { store } = context;
   const concepts = [...store.conceptsById.values()]
@@ -105,6 +152,7 @@ function buildRelationScanIndex(context: RelationScanContext): RelationScanIndex
     confirmedEdges,
     adjacency: buildConfirmedAdjacency(confirmedEdges),
     termDocIndex: buildTermDocIndex(store, concepts),
+    lineHitIndex: buildLineHitIndex(concepts),
     docById,
   };
 }
@@ -147,6 +195,67 @@ function cooccurrenceOf(
     score: sharedIds.length > 0 ? Math.min(1, sharedIds.length / COOC_SCORE_DOC_CAP) : 0,
     shared_doc_count: sharedIds.length,
     shared_docs: sharedDocs,
+  };
+}
+
+/**
+ * v3.1 M25 行窗口共现（正交细粒度依据，绝不并入 combined_score）：对共享文档统计
+ * |Δline| ≤ WINDOW_LINES 的命中对；每文档取确定性代表对（|Δ| 最小，并列取行号小者）。
+ * `shared_window_count === 0` 时整个字段省略（undefined）；`relative_path` 按 ADR-094
+ * `canActorSeeAuthor` 脱敏（与 shared_docs 同规则）。
+ */
+function windowCooccurrenceOf(
+  index: RelationScanIndex,
+  source: Concept,
+  target: Concept,
+  actor?: ActorFilter,
+): WindowCooccurrenceScore | undefined {
+  const sourceDocs = index.lineHitIndex.get(source.id);
+  const targetDocs = index.lineHitIndex.get(target.id);
+  if (!sourceDocs || !targetDocs) return undefined;
+  let sharedWindowCount = 0;
+  const representativeHits: WindowCooccurrenceHit[] = [];
+  for (const [docId, sourceHits] of sourceDocs) {
+    const targetHits = targetDocs.get(docId);
+    if (!targetHits) continue;
+    let best: { delta: number; hit: LineHit } | null = null;
+    for (const a of sourceHits) {
+      for (const b of targetHits) {
+        const delta = Math.abs(a.line - b.line);
+        if (delta > WINDOW_LINES) continue;
+        sharedWindowCount += 1;
+        const hit = a.line <= b.line ? a : b;
+        if (!best || delta < best.delta || (delta === best.delta && hit.line < best.hit.line)) {
+          best = { delta, hit };
+        }
+      }
+    }
+    if (!best) continue;
+    const doc = index.docById.get(docId);
+    if (!doc) continue; // 文档已不在投影（理论不可达）：不猜数据，跳过该文档代表命中
+    representativeHits.push({
+      document_id: docId,
+      // ADR-094：他人私有文档路径脱敏置空，保留文档标题与命中行摘录用于只读下钻
+      relative_path: canActorSeeAuthor(actor, doc.document.author_user_id)
+        ? doc.document.relative_path
+        : "",
+      title: doc.document.title,
+      line: best.hit.line,
+      locator: best.hit.locator,
+      excerpt: best.hit.excerpt,
+    });
+  }
+  if (sharedWindowCount === 0) return undefined;
+  representativeHits.sort(
+    (a, b) =>
+      (a.relative_path || a.title || a.document_id).localeCompare(
+        b.relative_path || b.title || b.document_id,
+      ) || a.line - b.line,
+  );
+  return {
+    score: Math.min(1, sharedWindowCount / WINDOW_COOC_CAP),
+    shared_window_count: sharedWindowCount,
+    hits: representativeHits.slice(0, WINDOW_HITS_PREVIEW),
   };
 }
 
@@ -229,6 +338,8 @@ export function scanRelationSuggestions(
       if (existingPairKeys.has(`${source.id}|${target.id}`)) continue; // 已有任意方向确认边跳过
       if (isRejectedRelationSuggestion(decisions, source.id, recommendedType, target.id)) continue;
       const cooccurrence = cooccurrenceOf(index, source, target, context.actor);
+      // v3.1 M25：行窗口共现仅作展示依据（正交铁律——combined_score 公式严格不变）
+      const windowCooccurrence = windowCooccurrenceOf(index, source, target, context.actor);
       const topology = topologyOf(index, source.id, target.id);
       const combinedScore = COMBINED_WEIGHT * (cooccurrence.score + topology.score);
       if (combinedScore <= 0) continue;
@@ -247,6 +358,7 @@ export function scanRelationSuggestions(
         recommended_relation_type: recommendedType,
         allowed_relation_types: allowedKeys,
         cooccurrence,
+        ...(windowCooccurrence !== undefined ? { window_cooccurrence: windowCooccurrence } : {}),
         topology,
         combined_score: Math.round(combinedScore * 1000) / 1000,
         rationale_draft: rationaleDraft(cooccurrence, topology),

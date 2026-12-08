@@ -53,8 +53,9 @@ interface UndirectedComponent {
   readonly members: string[];
 }
 
-/** 已确认 + active 显式边的无向连通分量（仅统计两端均为合格概念的边）。 */
-function buildComponents(
+/** 已确认 + active 显式边的无向连通分量（仅统计两端均为合格概念的边）。
+ * v3.1 M25 起导出复用（ADR-104：图谱独立分量投影与远簇提示同一口径，见 graph-insights.ts）。 */
+export function buildComponents(
   conceptIds: readonly string[],
   edges: readonly { readonly source_id: string; readonly target_id: string }[],
 ): UndirectedComponent[] {

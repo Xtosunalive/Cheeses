@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { createTempVault } from "../../../../../vitest.setup.js";
 import { createApp } from "../../../src/app.js";
@@ -299,6 +301,157 @@ describe("AssistService.previewRelation 写入前 1 跳预览（零写副作用�
     });
     expect(unregistered.relation_type_allowed).toBe(false);
     expect(unregistered.already_exists).toBe(false);
+    closeStore(services.store);
+    vault.cleanup();
+  });
+});
+
+describe("AssistService.scanRelationSuggestions 行窗口共现（v3.1 M25，ADR-104 / VAL-15）", () => {
+  function writeVaultFile(vaultDir: string, relPath: string, content: string): void {
+    const abs = path.join(vaultDir, relPath);
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    fs.writeFileSync(abs, content, "utf8");
+  }
+
+  /** 直接改写运行时概念证据（真身已落盘的镜像投影；扫描器只读 store）。 */
+  function setConceptEvidence(
+    services: ReturnType<typeof createApp>["services"],
+    conceptId: string,
+    locators: string[],
+  ): void {
+    const doc = services.store.listDocuments()[0]!;
+    const runtime = services.store.getConceptById(conceptId)!;
+    services.store.setRuntimeConcept({
+      ...runtime,
+      concept: {
+        ...runtime.concept,
+        evidence: locators.map((locator) => ({
+          document_id: doc.document.id,
+          relative_path: doc.document.relative_path,
+          content_hash: doc.document.content_hash,
+          locator,
+          excerpt: `窗口摘录（${locator}）`,
+        })),
+      },
+    });
+  }
+
+  function findPairSuggestion(
+    scan: ReturnType<ReturnType<typeof createApp>["services"]["assist"]["scanRelationSuggestions"]>,
+    aId: string,
+    bId: string,
+  ) {
+    return scan.items.find(
+      (item) =>
+        [item.source.concept_id, item.target.concept_id].includes(aId) &&
+        [item.source.concept_id, item.target.concept_id].includes(bId),
+    );
+  }
+
+  it("同文档 L 行号窗口命中：window_cooccurrence 出 hits（line/locator/excerpt）；combined_score 与无窗口逐字节相等（正交铁律）", async () => {
+    const vault = createTempVault("cheeses-assist-rel-window-");
+    writeVaultFile(
+      vault.realDir,
+      "notes/window.md",
+      "# 窗口笔记\n\n第一段窗口甲。\n\n第二段窗口乙。\n",
+    );
+    const { services } = createApp({ libraryRealDir: vault.realDir, watcherEnabled: false });
+    await services.documents.scanLibrary();
+    const a = await createNamedConcept(services, "窗口甲");
+    const b = await createNamedConcept(services, "窗口乙");
+
+    // 行号 locator：同窗口命中（|3-5| = 2 ≤ 10）
+    setConceptEvidence(services, a.concept.id, ["L3"]);
+    setConceptEvidence(services, b.concept.id, ["L5"]);
+    const withWindow = findPairSuggestion(
+      services.assist.scanRelationSuggestions({ limit: 50 }),
+      a.concept.id,
+      b.concept.id,
+    );
+    expect(withWindow).toBeDefined();
+    expect(withWindow!.window_cooccurrence).toBeDefined();
+    const window = withWindow!.window_cooccurrence!;
+    expect(window.shared_window_count).toBe(1);
+    expect(window.score).toBe(Math.min(1, 1 / 5));
+    expect(window.hits).toHaveLength(1);
+    expect(window.hits[0]!.line).toBe(3);
+    expect(window.hits[0]!.locator).toBe("L3");
+    expect(window.hits[0]!.excerpt).toContain("L3");
+    expect(window.hits[0]!.relative_path).not.toBe("");
+    expect(window.hits[0]!.document_id.length).toBeGreaterThan(0);
+
+    // 正交铁律：换无行号 locator（窗口归零、字段整体省略）后 combined_score 逐字节不变
+    setConceptEvidence(services, a.concept.id, ["段落三"]);
+    setConceptEvidence(services, b.concept.id, ["段落五"]);
+    const withoutWindow = findPairSuggestion(
+      services.assist.scanRelationSuggestions({ limit: 50 }),
+      a.concept.id,
+      b.concept.id,
+    );
+    expect(withoutWindow).toBeDefined();
+    expect("window_cooccurrence" in withoutWindow!).toBe(false);
+    expect(withoutWindow!.combined_score).toBe(withWindow!.combined_score);
+    expect(withoutWindow!.cooccurrence).toEqual(withWindow!.cooccurrence);
+    expect(withoutWindow!.topology).toEqual(withWindow!.topology);
+    closeStore(services.store);
+    vault.cleanup();
+  });
+
+  it("line:3 类非法 locator 安全降级：不参与行窗口计分，文档级共现原样保留", async () => {
+    const vault = createTempVault("cheeses-assist-rel-window-badloc-");
+    writeVaultFile(
+      vault.realDir,
+      "notes/badloc.md",
+      "# 降级笔记\n\n降级甲相关。\n\n降级乙相关。\n",
+    );
+    const { services } = createApp({ libraryRealDir: vault.realDir, watcherEnabled: false });
+    await services.documents.scanLibrary();
+    const a = await createNamedConcept(services, "降级甲");
+    const b = await createNamedConcept(services, "降级乙");
+    setConceptEvidence(services, a.concept.id, ["line:3"]);
+    setConceptEvidence(services, b.concept.id, ["line:5"]);
+
+    const suggestion = findPairSuggestion(
+      services.assist.scanRelationSuggestions({ limit: 50 }),
+      a.concept.id,
+      b.concept.id,
+    );
+    expect(suggestion).toBeDefined();
+    expect("window_cooccurrence" in suggestion!).toBe(false);
+    // 文档级共现未被降级牵连（同一证据文档仍计入共现分）
+    expect(suggestion!.cooccurrence.shared_doc_count).toBeGreaterThanOrEqual(1);
+    expect(suggestion!.combined_score).toBeGreaterThan(0);
+    closeStore(services.store);
+    vault.cleanup();
+  });
+
+  it("他人视角文档路径脱敏（ADR-094）：非本人非 Owner 扫描时 hits.relative_path 置空", async () => {
+    const vault = createTempVault("cheeses-assist-rel-window-mask-");
+    writeVaultFile(
+      vault.realDir,
+      "notes/masked.md",
+      "# 脱敏笔记\n\n脱敏甲相关。\n\n脱敏乙相关。\n",
+    );
+    const { services } = createApp({ libraryRealDir: vault.realDir, watcherEnabled: false });
+    await services.documents.scanLibrary();
+    const a = await createNamedConcept(services, "脱敏甲");
+    const b = await createNamedConcept(services, "脱敏乙");
+    setConceptEvidence(services, a.concept.id, ["L2"]);
+    setConceptEvidence(services, b.concept.id, ["L4"]);
+
+    const doc = services.store.listDocuments()[0]!;
+    const ownerScan = services.assist.scanRelationSuggestions({ limit: 50 });
+    const ownerHit = findPairSuggestion(ownerScan, a.concept.id, b.concept.id)!.window_cooccurrence!
+      .hits[0]!;
+    expect(ownerHit.relative_path).toBe(doc.document.relative_path);
+
+    const otherActor = { user_id: "u-other", system_role: "contributor" } as const;
+    const maskedScan = services.assist.scanRelationSuggestions({ limit: 50 }, otherActor);
+    const maskedHit = findPairSuggestion(maskedScan, a.concept.id, b.concept.id)!
+      .window_cooccurrence!.hits[0]!;
+    expect(maskedHit.relative_path).toBe("");
+    expect(maskedHit.title).toBe(doc.document.title);
+    expect(maskedHit.line).toBe(2);
     closeStore(services.store);
     vault.cleanup();
   });

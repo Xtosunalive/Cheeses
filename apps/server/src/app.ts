@@ -39,6 +39,7 @@ import {
 import { McpService } from "./domains/mcp/index.js";
 import {
   AccessPolicyService,
+  AliasGlossaryService,
   ConceptTypesService,
   DomainService,
   OntologyService,
@@ -99,6 +100,7 @@ export interface ServerServices {
   readonly documents: DocumentService;
   readonly ontology: OntologyService;
   readonly conceptTypes: ConceptTypesService;
+  readonly aliasGlossary: AliasGlossaryService;
   readonly domains: DomainService;
   readonly accessPolicy: AccessPolicyService;
   readonly proposals: ProposalService;
@@ -173,7 +175,7 @@ function buildHonoApp(services: ServerServices) {
       createSettingsRoutes(s.ontology, s.documents, s.watcher, s.proposals, s.accessPolicy),
     )
     .route("/", createDomainRoutes(s.domains, s.documents))
-    .route("/", createOntologyRoutes(s.conceptTypes))
+    .route("/", createOntologyRoutes(s.conceptTypes, s.aliasGlossary))
     .route(
       "/",
       createAiRoutes(s.ai, s.discoveryPipeline, s.wikiDrafter, s.talosGate, s.discoveryJobRunner),
@@ -264,6 +266,8 @@ export function createApp(options: CreateAppOptions) {
   const ontology = new OntologyService(store, command, collab);
   // M24（VAL-13）：概念类型注册表（C 档系统配置，仅 Owner 写）
   const conceptTypes = new ConceptTypesService(store, command);
+  // v3.1 M25（VAL-17）：全局别名词典（C 档系统配置，仅 Owner 写，经 core 自足原语）
+  const aliasGlossary = new AliasGlossaryService(store, command);
   const domains = new DomainService(store, command, collab);
   // v1.3 独立访问策略（ADR-073）：GET 生效态 + PATCH VAL-07 原子升级写盘与派生门禁列重算
   const accessPolicy = new AccessPolicyService(store, command);
@@ -357,6 +361,7 @@ export function createApp(options: CreateAppOptions) {
     documents,
     ontology,
     conceptTypes,
+    aliasGlossary,
     domains,
     accessPolicy,
     proposals,

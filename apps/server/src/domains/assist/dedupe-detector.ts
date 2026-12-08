@@ -27,6 +27,10 @@ import type { OrgDirectory } from "./org-directory.js";
  * v3.0 M23 确定性去重候选探测器（VAL-14，纯只读派生投影，零模型调用零写副作用）：
  * - exact_norm：概念名 / 别名与概念名、概念名与候选名 / 草稿别名、候选与候选的规范化等值碰撞；
  *   一方名称已出现在另一方别名集（已被归并吸收）或 retired / invalid 项一律跳过；
+ * - alias_glossary（v3.1 M25，ADR-104 / VAL-17）：`ontology.yaml#alias_glossary[]` 全局
+ *   兜底词典桥接——任一 canonical 与其 aliases 双向归到该 canonical，两实体规范化名称映射到
+ *   同一 canonical 即桥接碰撞（与 exact_norm 同级强信号记 1 分）；无表项覆盖的 ≤3 短英文
+ *   歧义词仍标 `ambiguous=true` 禁批量合并（VAL-14 不回退）；删表项后桥接对不再命中；
  * - fts_neighbor：对每个词元经派生 FTS 检索近邻，仅保留「名称对称包含且不等值」的近邻对
  *   （记 0.6 分弱信号）——摘要级命中噪音过大，不进候选集；FTS 异常时静默降级不影响主信号；
  * - 已被 `decisions.yaml`（kind=dedupe）永久忽略的指纹绝不复现；pending 侧按 ADR-094
@@ -35,6 +39,14 @@ import type { OrgDirectory } from "./org-directory.js";
 
 const FTS_NEIGHBOR_SCORE = 0.6;
 const FTS_RECALL_LIMIT = 10;
+const ALIAS_GLOSSARY_SCORE = 1;
+
+/** 同指纹强信号优先级：exact_norm > alias_glossary > fts_neighbor（保留首个最强信号）。 */
+const MATCH_REASON_PRIORITY: Record<DedupeCandidate["match_reason"], number> = {
+  exact_norm: 2,
+  alias_glossary: 1,
+  fts_neighbor: 0,
+};
 
 interface SideRef {
   readonly kind: "concept" | "pending";
@@ -175,8 +187,13 @@ function buildCandidates(context: DedupeScanContext): DedupeCandidate[] {
       { ref_kind: right.kind, ref_id: right.id },
     );
     const existing = byFingerprint.get(fingerprint);
-    // 同指纹保留强信号：exact_norm(1) 优先于 fts_neighbor(0.6)。
-    if (existing && existing.match_reason === "exact_norm") return;
+    // 同指纹保留强信号：exact_norm(2) > alias_glossary(1) > fts_neighbor(0)。
+    if (
+      existing &&
+      MATCH_REASON_PRIORITY[existing.match_reason] >= MATCH_REASON_PRIORITY[matchReason]
+    ) {
+      return;
+    }
     const ambiguityReasons: DedupeCandidate["ambiguity_reasons"] = [];
     if (isShortEnglishTerm(left.name) || isShortEnglishTerm(right.name)) {
       ambiguityReasons.push("short_english_term");
@@ -216,6 +233,31 @@ function buildCandidates(context: DedupeScanContext): DedupeCandidate[] {
     }
   }
 
+  // --- Pass 1.5: alias_glossary（ADR-104 全局兜底词典桥接；与 exact_norm 同级强信号） ---
+  const glossaryCanonicals = buildAliasGlossaryCanonicalIndex(store);
+  if (glossaryCanonicals.size > 0) {
+    // 按映射到的 canonical 分组，组内两两桥接（同实体 / 已归并吸收语义与 Pass 1 一致）
+    const byCanonical = new Map<string, SideRef[]>();
+    for (const side of sides) {
+      const canonical = glossaryCanonicals.get(normalizeTerm(side.name));
+      if (!canonical) continue;
+      const group = byCanonical.get(canonical);
+      if (group) group.push(side);
+      else byCanonical.set(canonical, [side]);
+    }
+    for (const group of byCanonical.values()) {
+      for (let i = 0; i < group.length; i++) {
+        for (let j = i + 1; j < group.length; j++) {
+          const a = group[i] as SideRef;
+          const b = group[j] as SideRef;
+          if (a.kind === b.kind && a.id === b.id) continue; // 同实体跳过
+          if (isAbsorbed(a, b) || isAbsorbed(b, a)) continue; // 已归并吸收跳过
+          recordCandidate(a, b, "alias_glossary", ALIAS_GLOSSARY_SCORE);
+        }
+      }
+    }
+  }
+
   // --- Pass 2: fts_neighbor（派生 FTS 召回近邻；仅保留名称对称包含的近邻对） ---
   const queriedTerms = new Set<string>();
   for (const side of sides) {
@@ -243,6 +285,24 @@ function buildCandidates(context: DedupeScanContext): DedupeCandidate[] {
   }
 
   return [...byFingerprint.values()].sort((a, b) => a.fingerprint.localeCompare(b.fingerprint));
+}
+
+/**
+ * ADR-104 全局别名词典规范化映射（`normalizeTerm` 同口径）：任一 canonical 与其 aliases
+ * 双向归到该 canonical（键值均为规范化串）。删表项即自动失效（每次扫描现读现建，零缓存）。
+ */
+function buildAliasGlossaryCanonicalIndex(store: ReadModelStore): Map<string, string> {
+  const index = new Map<string, string>();
+  for (const entry of store.getOntology().alias_glossary) {
+    const canonical = normalizeTerm(entry.canonical);
+    if (canonical.length === 0) continue;
+    index.set(canonical, canonical);
+    for (const alias of entry.aliases) {
+      const normalized = normalizeTerm(alias);
+      if (normalized.length > 0) index.set(normalized, canonical);
+    }
+  }
+  return index;
 }
 
 /**
