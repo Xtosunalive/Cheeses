@@ -137,6 +137,30 @@ describe("collab.sqlite 2.2.0 升版与命名令牌有效期（M20 / MCP-L2-A1�
     expect(
       findActiveMcpTokenByHash(engine, hashMcpTokenPlaintext(expiring.token), futureIso),
     ).toBeNull();
+
+    // 毫秒归一化：无毫秒 ISO 串（如 ...:59Z）统一落盘为 .000Z，避免 SQLite TEXT 比较 'Z' > '.'
+    const noMsToken = createMcpToken(engine, {
+      name: "无毫秒时间令牌",
+      scopedDomainIds: ["d-1"],
+      createdByUserId: "user-owner",
+      expiresAt: "2026-12-31T23:59:59Z",
+      tokenPlaintext: generateMcpTokenPlaintext(),
+    });
+    expect(noMsToken.info.expires_at).toBe("2026-12-31T23:59:59.000Z");
+    expect(
+      findActiveMcpTokenByHash(
+        engine,
+        hashMcpTokenPlaintext(noMsToken.token),
+        "2026-12-31T23:59:59.500Z",
+      ),
+    ).toBeNull();
+    expect(
+      findActiveMcpTokenByHash(
+        engine,
+        hashMcpTokenPlaintext(noMsToken.token),
+        "2026-12-31T23:59:58.999Z",
+      )?.token_id,
+    ).toBe(noMsToken.info.token_id);
   });
 });
 

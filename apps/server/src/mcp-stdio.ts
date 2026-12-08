@@ -99,7 +99,7 @@ async function main(): Promise<void> {
   const session = registry.authenticateStdioBearer(bearer);
   if (!session) {
     process.stderr.write(
-      "[cheeses-mcp] 访问令牌缺失/无效或已吊销（多令牌模式下旧本机令牌不再放行），已拒绝启动（fail-closed）。\n",
+      "[cheeses-mcp] 访问令牌缺失/无效、已吊销或已过期（多令牌模式下旧本机令牌不再放行），已拒绝启动（fail-closed）。\n",
     );
     process.stderr.write(
       "[cheeses-mcp] 修复建议：在本机设置页「MCP」复制最新 stdio 配置（内嵌有效令牌）后再启动。\n",
@@ -136,7 +136,7 @@ async function main(): Promise<void> {
         throw new CheesesError(
           401,
           "MCP_UNAUTHORIZED",
-          "访问令牌已失效（可能已被吊销），请重新复制最新 stdio 配置并重连。",
+          "访问令牌已失效（可能已被吊销或已过期），请重新复制最新 stdio 配置并重连。",
           { remediation: "请在本机设置页「MCP」重新复制最新 stdio 配置后再启动。" },
         );
       }

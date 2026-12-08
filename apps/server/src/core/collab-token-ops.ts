@@ -110,7 +110,7 @@ export function createMcpToken(
   const token = input.tokenPlaintext ?? generateMcpTokenPlaintext();
   const tokenId = crypto.randomUUID();
   const createdAt = new Date().toISOString();
-  const expiresAt = input.expiresAt ?? null;
+  const expiresAt = normalizeExpiresAtIso(input.expiresAt);
   collab.db
     .prepare(
       `INSERT INTO mcp_tokens (
@@ -202,4 +202,13 @@ export function touchMcpTokenLastUsed(collab: CollabSqliteEngine, tokenId: strin
   collab.db
     .prepare("UPDATE mcp_tokens SET last_used_at = ? WHERE token_id = ? AND revoked_at IS NULL")
     .run(new Date().toISOString(), tokenId);
+}
+
+/** 统一为 3 位毫秒 UTC ISO 串（`.sssZ`），保证 SQLite TEXT 比较 `expires_at > nowIso` 毫秒级精确。 */
+function normalizeExpiresAtIso(raw?: string | null): string | null {
+  if (!raw) {
+    return null;
+  }
+  const ms = Date.parse(raw);
+  return Number.isNaN(ms) ? raw : new Date(ms).toISOString();
 }
