@@ -7,24 +7,24 @@
 ## 1. 单仓文档路由（单源真身，无需外挂 `D` 仓即可独立施工）
 - **`docs/ARCHITECTURE.md`**：当前大版本架构、物理目录模块化约束、自动化守卫红线与技术栈总览（仅大版本换版刷新一次）。
 - **`docs/releases/`**：当期纯净版本切片（以当前最新 `vX.Y.md` 为准，所有历史旧版切片永久冻结只读），定义当期范围、不做清单、工作包任务书与人工验收单。
-- **`docs/contracts/`（4 份唯一可写活契约，随功能 PR 原子同步，严禁回抄 `D` 仓旧稿）**：
+- **`docs/contracts/`（4 份语义活契约，严禁回抄 `D` 仓旧稿）**：
   - `docs/contracts/01-需求与黄金剧本.md`（功能范围、黄金剧本、`AC / EC`）
-  - `docs/contracts/06-数据结构与存储.md`（存储分区、真身 Schema、硬校验规则与索引 DDL）
-  - `docs/contracts/07-交互动作与接口视觉.md`（核心动作表、HTTP API 契约、组件库选型与全局视觉规范）
-  - `docs/contracts/12-决策台账ADR.md`（架构与产品决策台账，只追加不篡改历史）
+  - `docs/contracts/06-数据结构与存储.md`（存储分区、真身 `.md` 不变量、原子写规则与迁移边界；**精确字段与 DDL 以 `packages/shared/src/` 与 `*schema.ts` 为工程真身**）
+  - `docs/contracts/07-交互动作与接口视觉.md`（核心写动作状态流转与权限边界；**精确 API/MCP 入出参以 `packages/shared/src/` 为真身，视觉色阶与默认样式以 `antd-theme.ts` 为真身，按钮文案/间距微调不再回抄 `07`**）
+  - `docs/contracts/12-决策台账ADR.md`（架构与产品决策台账，只追加不篡改历史；**ADR 准入 3 问**：仅改存储/安全边界、增删外部依赖/架构守卫、或改阶段范围时才建 ADR，UI 微调与普通 bugfix 不入 ADR）
 - **`docs/archive/`**：历史淘汰底稿（永久只读，禁止修改或回引）。
 - **文档级 SSOT**：易变清单、具体色号/字号与一次性清理任务只写在对应活契约或版本切片中，绝不回填到本宪章。
 
 ---
 
-## 2. 分工、裁决边界与多 Agent 并行写锁
+## 2. 四阶段顺序施工路由、裁决边界与多 Agent 并行写锁
+- **4 阶段顺序路由（每个工作包严格按序推进，与 `D` 仓 4 个把控点 1:1 对应）**：
+  1. **阶段 ① 开工定界**：必读当期 `docs/releases/vX.Y.md`，确认轨道类型（轨道 A 功能大版 vs 轨道 B 单包加固版）、范围、不做清单与验收单；
+  2. **阶段 ② Wave 1 契约先落代码**：`Agent-Contract` 先改 `packages/shared/src/`（Zod Schema / 共享纯函数谓词）与 `*schema.ts` DDL，跑通 `pnpm typecheck` 与 `test/core/`，确保前后端编译期单源对齐；
+  3. **阶段 ③ Wave 2 并行实现 + 机器守卫 + 中段快检**：按物理目录 0 交集并行写 `Agent-Server`（`domains/ + routes/ + mcp-stdio.ts + test/domains/ + test/api/`）、`Agent-Web`（`apps/web/`）、`Agent-QA`（`tests/e2e/ + tests/eval/`，严禁改业务源码）→ 必跑 `pnpm verify`（`Rule 1–9` / `knip` / `biome` / `tsc` / `build` 全绿）→ **凡涉及 UI 改动，在跑重型 E2E 双跑前先提供隔离实例 2 分钟真机快检（或截图）**；
+  4. **阶段 ④ Wave 3 终验与复核**：跑隔离 `pnpm test:e2e` 连续双跑（按需复跑 ARE 评估）→ 全新只读上下文 `Agent-Reviewer` 对照第 4 节输出《独立复核卡》→ GitHub Issue 贴实测证据待用户签收（日常补丁只留 GitHub Issue，大版本签收后再一次性回刷 `D` 仓地图）。
 - **技术实现由 Agent 全权闭环**（路径、库 API、错误处理、并发、幂等、测试、拆模块），不把技术选择题反抛给用户。
 - **以下改动必须停手请示用户裁决**：改变产品语义、责任边界、业务取舍、阶段范围或已签收 ADR 目标；未经许可不得提前引入未批准的远期能力或非规划第三方 UI/AI 依赖。
-- **当期增补先定版后施工**：凡在当前大版内增补功能 / 交互或变更既有口径，须先走控台仓开发稿——控制塔三步定版、契约 `01` 补剧本与 `AC`、升小版本号并记小版本演进账——再改代码，**严禁先写代码后补账**；施工仍按第 1 节单仓闭环，活契约只写 `docs/contracts/`、不回抄开发稿旧稿。
-- **多 Agent 零冲突写锁纪律**（详见当期 `docs/releases/vX.Y.md`）：
-  - `Agent-Contract` 先锁定 `packages/shared/`、`boot/`、`core/`、`test/core/` 并跑绿底座；
-  - 随后按物理目录 0 交集并行：`Agent-Server`（`domains/ + routes/ + mcp-stdio.ts + test/domains/ + test/api/`）、`Agent-Web`（`apps/web/`）、`Agent-QA`（`tests/e2e/ + tests/eval/`，严禁改业务源码）；
-  - 合入前必须由**全新只读上下文的 `Agent-Reviewer`** 对照第 4 节逐项复核 `git diff` 并输出《独立复核卡》，严禁写码会话自审自签。
 - **GitHub 看板纪律（`Xtosunalive/Cheeses`）**：
   - AI 可贴状态标签与写实测证据评论，**严禁执行 `gh issue close`、严禁关闭 Milestone、严禁在 commit message 写 `fixes #N` / `closes #N` / `resolves #N`**（只写 `#N`）。
   - **公开脱敏红线**：Issue、评论、代码、夹具与 commit message 严禁出现本机绝对路径、密钥或真实个人笔记内容。
