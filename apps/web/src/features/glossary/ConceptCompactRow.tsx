@@ -1,5 +1,6 @@
 import { ConceptStatusDot, PiiBadge } from "@/components/shell/StatusBadge";
 import { formatConceptError, formatPendingExcerpt } from "@/features/glossary/concept-card-content";
+import { useAuthorDisplay } from "@/lib/author-display";
 import type { ConceptCard } from "@cheeses/shared";
 import { Checkbox, Tooltip, Typography, theme } from "antd";
 import { type KeyboardEvent, type MouseEvent, useState } from "react";
@@ -15,7 +16,7 @@ export interface ConceptCompactRowProps {
   onOpen: () => void;
 }
 
-/** 紧凑行：可选多选框 + 状态灯 + 名称 + 别名 + 行尾摘录或错误 + PII 点，点行进详情。 */
+/** 紧凑行：可选多选框 + 状态灯 + 名称 + 别名 + 作者消歧 + 行尾摘录或错误 + PII 点，点行进详情。 */
 export function ConceptCompactRow({
   card,
   selectable = false,
@@ -25,12 +26,16 @@ export function ConceptCompactRow({
   onOpen,
 }: ConceptCompactRowProps) {
   const { token } = theme.useToken();
+  const { displayAuthor } = useAuthorDisplay();
   const [hovered, setHovered] = useState(false);
   const isInvalid = card.format_status === "invalid";
   const firstAlias = card.aliases[0] ?? "";
   const isPending = card.certification === "pending";
   const isReady = card.ready_to_confirm === true;
   const pendingKey = card.pending_key ?? card.id;
+  // v2.0 M18（R18 / AC-R18-01）：候选行作者消歧（`姓名（部门 · 角色）`），
+  // 无组织数据 / 无主候选时退化不渲染，绝不伪造部门角色。
+  const authorText = isPending ? displayAuthor(card.owner_user_id) : null;
 
   const handleOpen = (event: MouseEvent<HTMLDivElement>) => {
     event.stopPropagation();
@@ -106,6 +111,15 @@ export function ConceptCompactRow({
           style={{ color: token.colorTextTertiary }}
         >
           {firstAlias}
+        </span>
+      ) : null}
+      {authorText ? (
+        <span
+          className="hidden shrink-0 truncate sm:inline"
+          style={{ color: token.colorTextTertiary }}
+          data-testid="concept-row-author"
+        >
+          {authorText}
         </span>
       ) : null}
       <span

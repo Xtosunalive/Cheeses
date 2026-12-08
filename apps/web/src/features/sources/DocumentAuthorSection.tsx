@@ -1,6 +1,7 @@
 import { SidePanelSection } from "@/components/shell/SidePanel";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { useOptionalAuth } from "@/lib/auth-context";
+import { formatAuthorDisplay } from "@/lib/author-display";
 import { queryKeys } from "@/lib/query-keys";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Select, Typography } from "antd";
@@ -47,25 +48,13 @@ export function DocumentAuthorSection({ documentId, authorUserId }: DocumentAuth
     },
   });
 
-  const ROLE_LABEL: Record<string, string> = {
-    owner: "系统所有者",
-    steward: "知识域维护者",
-    contributor: "协作者",
-  };
   const users = orgUsersQuery.data?.users ?? [];
-  const accounts = orgUsersQuery.data?.accounts ?? [];
   const matchedUser = authorUserId ? users.find((u) => u.user_id === authorUserId) : undefined;
-  const matchedAccount = authorUserId
-    ? accounts.find((a) => a.user_id === authorUserId)
-    : undefined;
-  const roleLabel = matchedAccount
-    ? (ROLE_LABEL[matchedAccount.system_role] ?? matchedAccount.system_role)
-    : matchedUser?.role_title || matchedUser?.department_name || "";
+  // v2.0 M18（R18）：优先组织通讯录 `姓名（部门 · 角色）` 消歧形态（与全站单源格式化
+  // 一致）；组织数据缺失时退化为既有展示（M15 的「已指定作者」）。
   const authorLabel = authorUserId
     ? matchedUser
-      ? roleLabel
-        ? `${matchedUser.name}（${roleLabel}）`
-        : matchedUser.name
+      ? formatAuthorDisplay(matchedUser)
       : "已指定作者"
     : "未认领";
 
@@ -102,7 +91,7 @@ export function DocumentAuthorSection({ documentId, authorUserId }: DocumentAuth
               .filter((u) => u.status === "active")
               .map((u) => ({
                 value: u.user_id,
-                label: u.department_name ? `${u.name}（${u.department_name}）` : u.name,
+                label: formatAuthorDisplay(u),
               }))}
             data-testid="select-document-author"
           />

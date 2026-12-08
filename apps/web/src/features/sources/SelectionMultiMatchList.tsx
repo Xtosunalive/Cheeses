@@ -1,9 +1,12 @@
+import { useAuthorDisplay } from "@/lib/author-display";
 import { getConceptPaletteVars } from "@/lib/concept-palette";
 import { Alert, Button, Typography, theme } from "antd";
 import type { ExistingConceptOption, SelectionAnchor } from "./SelectionToolbar";
 
 /**
  * 划词或无绑定双链命中 ≥ 2 个同名概念时的消歧候选列表（从 SelectionToolbar 拆出保持单组件 ≤ 400 行）。
+ * v2.0 M18（R18 / 剧本 21 ②）：逐候选叠加归属作者消歧标签（`姓名（部门 · 角色）`，
+ * 经组织通讯录客户端联表；`created_by_user_id` 缺失或人员查不到时退化既有展示，绝不伪造）。
  */
 export function SelectionMultiMatchList(props: {
   readonly anchor: SelectionAnchor;
@@ -21,6 +24,7 @@ export function SelectionMultiMatchList(props: {
   }) => void;
 }) {
   const { token } = theme.useToken();
+  const { displayAuthor } = useAuthorDisplay();
   return (
     <div
       className="max-h-[232px] w-[404px] space-y-1.5 overflow-y-auto px-2.5 py-2"
@@ -37,6 +41,7 @@ export function SelectionMultiMatchList(props: {
           candidate.colorIndex !== undefined
             ? getConceptPaletteVars(candidate.colorIndex).dot
             : token.colorTextTertiary;
+        const authorText = displayAuthor(candidate.created_by_user_id);
         return (
           <div
             key={candidate.id}
@@ -58,6 +63,15 @@ export function SelectionMultiMatchList(props: {
                 <span className="truncate font-medium" style={{ color: token.colorText }}>
                   {candidate.name}
                 </span>
+                {authorText ? (
+                  <span
+                    className="shrink-0 truncate"
+                    style={{ color: token.colorTextTertiary }}
+                    data-testid="selection-candidate-author"
+                  >
+                    {authorText}
+                  </span>
+                ) : null}
               </div>
               <Typography.Text
                 type="secondary"

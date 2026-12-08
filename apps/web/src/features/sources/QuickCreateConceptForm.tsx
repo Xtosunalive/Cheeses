@@ -10,6 +10,7 @@ import {
 } from "@/features/glossary";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { isProposalQueuedResponse } from "@/lib/api-client-m17";
+import { notifyDuplicateWarningAuthors, useAuthorDisplay } from "@/lib/author-display";
 import { formatLocatorLabel } from "@/lib/obsidian";
 import { toast } from "@/lib/toast";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -44,6 +45,7 @@ export function QuickCreateConceptForm({
 }: QuickCreateConceptFormProps) {
   const queryClient = useQueryClient();
   const { token } = theme.useToken();
+  const { displayAuthor } = useAuthorDisplay();
   const tileStyle = useDetailTileStyle();
   const [name, setName] = useState(initialName);
   const [summary, setSummary] = useState("");
@@ -63,6 +65,11 @@ export function QuickCreateConceptForm({
         toast.info("已提交新建概念申请，等待域维护者审批");
         onCancel();
         return;
+      }
+      // v2.0 M18（R18 / 剧本 21 ②）：VAL-01 同名 200 放行时消费 duplicate_warning
+      // （DuplicateConceptNotice），联表 org/users 弹「姓名（部门 · 角色）」消歧提示。
+      if (res.duplicate_warning) {
+        notifyDuplicateWarningAuthors(res.duplicate_warning, displayAuthor);
       }
       toast.success("概念已创建并绑定出处");
       onCreated(res.concept.id, res.concept.name);

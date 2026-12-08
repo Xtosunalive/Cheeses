@@ -2,13 +2,11 @@ import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import { SidePanel, SidePanelSection } from "@/components/shell/SidePanel";
 import { SinglePageView } from "@/components/shell/SinglePageView";
-import { ConceptStatusBadge, PiiBadge } from "@/components/shell/StatusBadge";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, Popconfirm, Spin, Tooltip, Typography, theme } from "antd";
-import { ArrowLeft } from "lucide-react";
+import { Alert, Button, Card, Popconfirm, Spin, theme } from "antd";
 import { useEffect, useState } from "react";
 import { EvidenceSection } from "./CertifiedDetailSections";
 import { ConceptBasicsCard } from "./ConceptBasicsCard";
@@ -19,6 +17,7 @@ import {
   validateAndBuildConceptInput,
 } from "./ConceptFormFields";
 import { DuplicateNameAlert } from "./DuplicateNameAlert";
+import { PendingDetailHeaderBar } from "./PendingDetailHeaderBar";
 import { PendingDomainSelect } from "./PendingDomainSelect";
 import { evidenceKey } from "./evidence-line";
 
@@ -232,50 +231,13 @@ export function PendingConceptDetail({
   const editorSections = (
     <div className="flex flex-col gap-7" data-testid="pending-concept-detail">
       {mode === "page" ? <SemanticPageTitle title={name || data.name} /> : null}
-      {mode === "page" ? (
-        <div
-          className="flex items-center justify-between gap-3 pb-3"
-          style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}
-        >
-          <div className="flex min-w-0 items-center gap-2.5">
-            {onBackToOrigin ? (
-              <Tooltip title="返回上一页" trigger={["hover", "focus"]}>
-                <Button
-                  size="small"
-                  aria-label="返回上一页"
-                  icon={<ArrowLeft />}
-                  onClick={onBackToOrigin}
-                  data-testid="btn-back-to-origin"
-                />
-              </Tooltip>
-            ) : null}
-            <Typography.Title level={3} className="truncate">
-              {name || data.name}
-            </Typography.Title>
-            <ConceptStatusBadge
-              certification="pending"
-              formatStatus="valid"
-              testId="detail-status-badge"
-            />
-            {data.pii_tagged ? <PiiBadge testId="concept-detail-pii-tag" /> : null}
-          </div>
-          {actionButtons}
-        </div>
-      ) : (
-        <div
-          className="flex items-center justify-between gap-2 pb-2"
-          style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}
-        >
-          <div className="flex min-w-0 items-center gap-2">
-            <ConceptStatusBadge
-              certification="pending"
-              formatStatus="valid"
-              testId="detail-status-badge"
-            />
-            {data.pii_tagged ? <PiiBadge testId="concept-detail-pii-tag" /> : null}
-          </div>
-        </div>
-      )}
+      <PendingDetailHeaderBar
+        data={data}
+        name={name}
+        mode={mode}
+        actionButtons={actionButtons}
+        onBackToOrigin={onBackToOrigin}
+      />
 
       <Alert
         type="info"

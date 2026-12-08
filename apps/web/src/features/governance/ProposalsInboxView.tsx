@@ -6,6 +6,7 @@ import type { ChangeProposal, ProposalStatus } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Badge, Segmented, Spin, Tabs, Typography, theme } from "antd";
 import { useEffect, useMemo, useState } from "react";
+import { CrossUserClusterCard } from "./CrossUserClusterCard";
 import { MyPendingTriageList } from "./MyPendingTriageList";
 import { ProposalReviewDrawer } from "./ProposalReviewDrawer";
 import { StewardReviewQueue } from "./StewardReviewQueue";
@@ -79,6 +80,11 @@ export function ProposalsInboxView({
 
   const filterByStatus = (list: ChangeProposal[]) =>
     statusFilter === "all" ? list : list.filter((p) => p.status === statusFilter);
+
+  // v2.0 M18（R18）：跨作者同义归并提案聚焦卡数据 = Steward 队列 ∩ cluster 目标（同状态筛选）。
+  const crossUserClusterProposals = filterByStatus(stewardQuery.data?.items ?? []).filter(
+    (proposal) => proposal.target_kind === "cluster",
+  );
 
   const pendingMineCount = mineQuery.data?.pending_mine_count ?? 0;
   const pendingStewardCount =
@@ -170,13 +176,22 @@ export function ProposalsInboxView({
                   compact
                 />
               ) : (
-                <StewardReviewQueue
-                  items={filterByStatus(stewardQuery.data?.items ?? [])}
-                  conceptNameById={conceptNameById}
-                  onReviewProposal={(proposal) =>
-                    setSelectedProposal({ proposal, mode: "steward" })
-                  }
-                />
+                <>
+                  <CrossUserClusterCard
+                    proposals={crossUserClusterProposals}
+                    conceptNameById={conceptNameById}
+                    onReviewProposal={(proposal) =>
+                      setSelectedProposal({ proposal, mode: "steward" })
+                    }
+                  />
+                  <StewardReviewQueue
+                    items={filterByStatus(stewardQuery.data?.items ?? [])}
+                    conceptNameById={conceptNameById}
+                    onReviewProposal={(proposal) =>
+                      setSelectedProposal({ proposal, mode: "steward" })
+                    }
+                  />
+                </>
               ),
             },
           ]}

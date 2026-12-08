@@ -38,6 +38,9 @@ export interface ExistingConceptOption {
   summary: string;
   /** Assigned palette color index when this concept is already mentioned in the active doc. */
   colorIndex?: number;
+  /** v2.0 M18（R18）：certified 提及确认人 id（`DocumentMentionedConcept.created_by_user_id`
+   *  防御式透传）——划词 ≥2 同名候选消歧锚点；缺失时退化既有展示。 */
+  created_by_user_id?: string | null;
 }
 
 export interface SelectionToolbarProps {

@@ -18,6 +18,7 @@ interface CertifiedItemStub {
   summary: string;
   certification: string;
   format_status: string;
+  owner_user_id?: string | null;
 }
 
 /**
@@ -61,6 +62,17 @@ export function useDocumentMentionModel(
     () => computeDocCertifiedEntityById(enrichedMentions),
     [enrichedMentions],
   );
+  // v2.0 M18（R18 / 剧本 21 ②）：certified 提及的确认人 id 按概念 id 对位（防御式，
+  // Server 同期填充 `DocumentMentionedConcept.created_by_user_id`），供划词同名候选消歧。
+  const createdByByConceptId = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const mention of mentionedConcepts) {
+      if (mention.kind === "certified" && mention.id && mention.created_by_user_id) {
+        map.set(mention.id, mention.created_by_user_id);
+      }
+    }
+    return map;
+  }, [mentionedConcepts]);
 
   const existingConceptOptions = useMemo<ExistingConceptOption[]>(() => {
     return certifiedItems
@@ -71,8 +83,9 @@ export function useDocumentMentionModel(
         aliases: item.aliases,
         summary: item.summary,
         colorIndex: docCertifiedEntityById.get(item.id)?.colorIndex,
+        created_by_user_id: createdByByConceptId.get(item.id) ?? item.owner_user_id ?? null,
       }));
-  }, [certifiedItems, docCertifiedEntityById]);
+  }, [certifiedItems, docCertifiedEntityById, createdByByConceptId]);
 
   return {
     mentionedConcepts,

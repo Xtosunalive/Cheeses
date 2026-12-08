@@ -23,7 +23,9 @@ vi.mock("@/lib/api-client", () => ({
   },
   apiClient: {
     getConnectionInfo: vi.fn(),
-    rotateToken: vi.fn(),
+    listTokens: vi.fn(),
+    createToken: vi.fn(),
+    revokeToken: vi.fn(),
     checkAnswerable: vi.fn(),
     listDomains: vi.fn(),
     getAccessPolicy: vi.fn(),
@@ -86,6 +88,9 @@ describe("SPEC settings → MCP 可答性预检 card (v1.0 M10 / ADR-053 / ADR-0
     setupDomShims();
     vi.mocked(apiClient.getConnectionInfo).mockReset();
     vi.mocked(apiClient.getConnectionInfo).mockResolvedValue(CONNECTION_INFO);
+    // v2.0 M18 命名令牌卡自查询：给最小空夹具让面板正常渡过加载态（本文件不验证该卡）
+    vi.mocked(apiClient.listTokens).mockReset();
+    vi.mocked(apiClient.listTokens).mockResolvedValue({ tokens: [] });
     vi.mocked(apiClient.checkAnswerable).mockReset();
     vi.mocked(apiClient.checkAnswerable).mockResolvedValue(COVERED);
     // v1.3 开放范围卡自查询：给最小夹具让面板正常渡过加载态（本文件不验证该卡）
@@ -125,7 +130,7 @@ describe("SPEC settings → MCP 可答性预检 card (v1.0 M10 / ADR-053 / ADR-0
         <McpPanel />
       </Harness>,
     );
-    await screen.findByTestId("mcp-token-masked");
+    await screen.findByTestId("mcp-tokens-card");
 
     // 预检独占「可答性预检」卡：输入框与结果都只出现在这张卡内
     const checkCard = screen.getByTestId("mcp-check-card");
@@ -133,7 +138,7 @@ describe("SPEC settings → MCP 可答性预检 card (v1.0 M10 / ADR-053 / ADR-0
     // ADR-066：解释性文字收敛，空态不再占一行说明（placeholder 已说明用法）
     expect(within(checkCard).queryByTestId("mcp-check-idle")).toBeNull();
     expect(
-      within(screen.getByTestId("mcp-token-card")).queryByTestId("mcp-check-input"),
+      within(screen.getByTestId("mcp-tokens-card")).queryByTestId("mcp-check-input"),
     ).toBeNull();
 
     const input = screen.getByRole("searchbox", { name: "命中测试问题输入" });
@@ -167,7 +172,7 @@ describe("SPEC settings → MCP 可答性预检 card (v1.0 M10 / ADR-053 / ADR-0
         <McpPanel />
       </Harness>,
     );
-    await screen.findByTestId("mcp-token-masked");
+    await screen.findByTestId("mcp-tokens-card");
     const checkCard = screen.getByTestId("mcp-check-card");
 
     const input = screen.getByRole("searchbox", { name: "命中测试问题输入" });
@@ -199,7 +204,7 @@ describe("SPEC settings → MCP 可答性预检 card (v1.0 M10 / ADR-053 / ADR-0
         <McpPanel />
       </Harness>,
     );
-    await screen.findByTestId("mcp-token-masked");
+    await screen.findByTestId("mcp-tokens-card");
     const checkCard = screen.getByTestId("mcp-check-card");
 
     const input = screen.getByRole("searchbox", { name: "命中测试问题输入" });

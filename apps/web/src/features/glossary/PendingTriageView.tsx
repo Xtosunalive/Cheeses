@@ -2,7 +2,7 @@ import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { useQuery } from "@tanstack/react-query";
-import { Card, Empty, Spin, Typography, theme } from "antd";
+import { Card, Empty, Spin, theme } from "antd";
 import { useMemo, useState } from "react";
 import { ConceptFilterCapsule } from "./ConceptFilterCapsule";
 import { PendingGroupList } from "./PendingGroupList";
@@ -20,7 +20,7 @@ export interface PendingTriageViewProps {
 
 /**
  * 「待我处理」候选专属视图（v2.0 `M17` 增补，`ADR-095` ③ / 契约 07 §4.1）：
- * 只呈现当前用户可见的待确认候选——标题 + 总数 + 搜索框，不带状态页签 / 分组视角 /
+ * 只呈现当前用户可见的待确认候选——搜索框直达（页内标题按 `ADR-098` 退役，名称由左树/页签唯一承载），不带状态页签 / 分组视角 /
  * 标签筛选 / 新建入口；内容依次为同义归并建议、待确认关系、候选分组
  * （每个分组头带本组全选与批量操作，选择按组隔离）。
  */
@@ -43,7 +43,6 @@ export function PendingTriageView({
   const clusters = listQuery.data?.clusters ?? [];
   const items = listQuery.data?.items ?? [];
   const groups = listQuery.data?.groups ?? [];
-  const pendingTotal = listQuery.data?.counts.pending ?? 0;
   const excludedPendingKeys = useMemo(() => collectClusterPendingKeys(clusters), [clusters]);
 
   const changeSearchText = (next: string) => {
@@ -74,15 +73,7 @@ export function PendingTriageView({
           borderBottom: `1px solid ${token.colorBorderSecondary}`,
         }}
       >
-        <div className="mx-auto max-w-[960px] space-y-3">
-          <div className="flex items-baseline gap-2" data-testid="pending-triage-title">
-            <Typography.Title level={3} className="m-0!">
-              待我处理
-            </Typography.Title>
-            <span className="tabular-nums" style={{ color: token.colorTextTertiary }}>
-              {pendingTotal}
-            </span>
-          </div>
+        <div className="mx-auto max-w-[960px]">
           <div className="pb-3">
             <ConceptFilterCapsule
               searchText={searchText}

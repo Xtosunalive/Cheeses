@@ -8,13 +8,27 @@ import { Button } from "antd";
 /**
  * 发现完成的统一反馈文案（M9 契约 07：设置页 / 单篇文档页 / 收件箱共用，
  * 保持逐字一致，pii_skipped_count > 0 时追加跳过敏感文档数）。
+ * v2.0 M18（ADR-093 / 契约 07 §4.2「AI 输出健壮化扩展」）：
+ * - `status="failed"` → 改弹错误提示（绝不伪装完成）；
+ * - `incomplete_batches ?? 0` 非零（补齐 + 截断作废批次）→ 整体降级为警告提示并明示
+ *   「N 个批次未完成（补齐/截断作废）」，可观测不静默；缺省语义为 0（完全健康运行）。
  */
 export function toastDiscoveryResult(result: DiscoveryRunResponse): void {
+  if (result.status === "failed") {
+    toast.error("发现失败：本次运行未产出有效候选，请检查模型服务后重试。");
+    return;
+  }
   const skippedSuffix =
     result.pii_skipped_count > 0 ? `、跳过敏感文档 ${result.pii_skipped_count} 篇` : "";
-  toast.success(
-    `发现完成：新增待确认概念 ${result.pending_concepts_added} 条、归并建议 ${result.clusters_added} 组、候选关系 ${result.pending_relations_added} 条${skippedSuffix}`,
-  );
+  const summary = `发现完成：新增待确认概念 ${result.pending_concepts_added} 条、归并建议 ${result.clusters_added} 组、候选关系 ${result.pending_relations_added} 条${skippedSuffix}`;
+  const incompleteBatches = result.incomplete_batches ?? 0;
+  if (incompleteBatches > 0) {
+    toast.warning(
+      `${summary}；另有 ${incompleteBatches} 个批次未完成（补齐/截断作废），相关文档可重新运行发现。`,
+    );
+    return;
+  }
+  toast.success(summary);
 }
 
 /** 业务视图 AI 入口模型未配置统一 1B 提示（ADR-083）：不置灰按钮，点击后弹出带直达链接轻提示。 */

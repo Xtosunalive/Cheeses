@@ -263,6 +263,38 @@ describe("SPEC settings → 语义编译 panel (M9 / ADR-058 / ADR-064 / ADR-073
     expect(toast.textContent).toContain("候选关系 2 条");
   });
 
+  it("downgrades the result toast to a warning listing incomplete batches when incomplete_batches is non-zero (v2.0 M18 / ADR-093 / 契约 07 §4.2)", async () => {
+    const user = userEvent.setup();
+    vi.mocked(apiClient.runAiDiscovery).mockResolvedValue({
+      ...DISCOVERY_RESULT,
+      incomplete_batches: 2,
+    });
+    mount(<AiDiscoveryPanel />);
+
+    await user.click(await screen.findByTestId("btn-run-incremental-discovery"));
+    const toast = await screen.findByTestId("app-toast");
+    await waitFor(() => expect(toast.textContent).toContain("发现完成"));
+    // 非零 incomplete_batches → 警告形态且明示「补齐/截断作废」，绝不静默
+    expect(toast.textContent).toContain("2 个批次未完成（补齐/截断作废）");
+    expect(toast.textContent).toContain("相关文档可重新运行发现");
+  });
+
+  it("reports an honest error toast instead of completion when status is failed (v2.0 M18 / ADR-093)", async () => {
+    const user = userEvent.setup();
+    vi.mocked(apiClient.runAiDiscovery).mockResolvedValue({
+      ...DISCOVERY_RESULT,
+      status: "failed",
+    });
+    mount(<AiDiscoveryPanel />);
+
+    await user.click(await screen.findByTestId("btn-run-incremental-discovery"));
+    const toast = await screen.findByTestId("app-toast");
+    await waitFor(() => expect(toast.textContent).toContain("发现失败"));
+    // 失败态绝不伪装完成：完成摘要与计数一律不出现
+    expect(toast.textContent).not.toContain("发现完成");
+    expect(toast.textContent).not.toContain("新增待确认概念");
+  });
+
   it("hides all downstream cards and shows only the model-setup guidance when the discovery model is not configured (ADR-083)", async () => {
     vi.mocked(apiClient.getAiStatus).mockResolvedValue(AI_STATUS_SLOT_DISABLED);
     const onNavigatePanel = vi.fn();

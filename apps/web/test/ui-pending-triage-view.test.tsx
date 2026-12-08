@@ -97,17 +97,15 @@ describe("v2.0 ADR-095 UI:「待我处理」候选专属视图", () => {
     cleanup();
   });
 
-  it("renders title with total and only a search box, then candidate groups with two-level readiness", async () => {
+  it("renders only a search box (in-page title retired per ADR-098), then candidate groups with two-level readiness", async () => {
     vi.mocked(apiClient.listConcepts).mockResolvedValue(listResponse());
     const user = userEvent.setup();
     const { onOpenPending } = renderView();
 
     const view = await screen.findByTestId("pending-triage-view");
-    expect(within(view).getByTestId("pending-triage-title").textContent).toContain("待我处理");
-    // 总数随列表就绪后填入（加载态为 0）
-    await waitFor(() => {
-      expect(within(view).getByTestId("pending-triage-title").textContent).toContain("2");
-    });
+    // ADR-098：页内「待我处理」大标题与随行总数退役（pending-triage-title 锚点退役），名称由左树/页签唯一承载
+    expect(within(view).queryByTestId("pending-triage-title")).toBeNull();
+    expect(within(view).queryByText("待我处理")).toBeNull();
     expect(apiClient.listConcepts).toHaveBeenCalledWith({ status: "pending" });
 
     // 不带状态页签 / 分组视角 / 标签筛选 / 新建入口，只保留搜索框

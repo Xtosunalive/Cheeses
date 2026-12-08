@@ -47,6 +47,7 @@ export function SidePanelSection({
   count,
   extra,
   testId,
+  variant,
   children,
 }: {
   title?: string;
@@ -55,17 +56,27 @@ export function SidePanelSection({
   extra?: ReactNode;
   /** 组件测试锚点（契约 07 §三.9：如 document-resolved-domains）。 */
   testId?: string;
+  /**
+   * v2.0 M18 增补（ADR-098 / 契约 07 §三）：文档侧栏专用轻量形态——撤独立厚卡边框，
+   * 改细分隔线组织节与节。缺省形态零变化，仅供文档侧栏三节使用，其余页面零波及。
+   */
+  variant?: "flush";
   children: ReactNode;
 }) {
   const { token } = theme.useToken();
+  const isFlush = variant === "flush";
 
   return (
     <section
-      className="space-y-2.5 rounded-[8px] p-3"
-      style={{
-        background: token.colorBgContainer,
-        border: `1px solid ${token.colorBorderSecondary}`,
-      }}
+      className={isFlush ? "space-y-2.5 py-3" : "space-y-2.5 rounded-[8px] p-3"}
+      style={
+        isFlush
+          ? { borderBottom: `1px solid ${token.colorBorderSecondary}` }
+          : {
+              background: token.colorBgContainer,
+              border: `1px solid ${token.colorBorderSecondary}`,
+            }
+      }
       data-testid={testId}
     >
       {title || extra ? (

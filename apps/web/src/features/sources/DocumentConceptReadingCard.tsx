@@ -62,16 +62,13 @@ export function DocumentConceptReadingCard({
       style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}
       data-testid="doc-concept-reading-card"
     >
-      {/* Occurrence navigator */}
+      {/* Occurrence navigator（ADR-098 二轮修订：撤灰底框，极简定位行 + 细线留白分隔） */}
       {lines.length > 0 ? (
-        <div
-          className="flex items-center justify-between gap-2 rounded-[6px] px-2 py-1.5"
-          style={{ background: token.colorFillQuaternary }}
-        >
-          <span className="truncate tabular-nums" style={{ color: token.colorTextSecondary }}>
+        <div className="flex items-center justify-between gap-2">
+          <span className="truncate tabular-nums micro" style={{ color: token.colorTextSecondary }}>
             {hasMultipleLines
-              ? `全文出现 ${lines.length} 处（当前 L${currentLineNo}）`
-              : `位置 L${currentLineNo}`}
+              ? `第 ${activeLineIndex + 1} / ${lines.length} 处`
+              : `L${currentLineNo}`}
           </span>
           {hasMultipleLines ? (
             <div className="flex shrink-0 items-center gap-0.5">
@@ -106,21 +103,19 @@ export function DocumentConceptReadingCard({
 
       {kind === "pending" ? (
         <div className="space-y-2">
-          <p className="m-0" style={{ color: token.colorTextSecondary }}>
-            该概念尚未确认落盘。左侧正文已高亮其出现位置，可点击「去确认」在右侧滑出抽屉对照原文补齐简介与核心要点。
-          </p>
+          {/* ADR-098：解释性长文案退役（零使用说明上界面），动作自明 */}
           <div className="flex items-center gap-1.5">
+            {/* ADR-098 二轮修订：确认入库取消通栏拉伸，紧凑随行 */}
             <Button
               type="primary"
               size="small"
-              className="flex-1"
               onClick={(e) => {
                 e.stopPropagation();
                 onOpenEditDrawer();
               }}
               data-testid="btn-reading-confirm-pending"
             >
-              去确认并润色
+              确认入库
             </Button>
             {onRejectPending ? (
               <Popconfirm
@@ -280,11 +275,11 @@ export function DocumentConceptReadingCard({
                 </div>
               ) : null}
 
-              {/* Action bar */}
+              {/* Action bar（ADR-098：编辑钮降文字图标，消实心蓝按钮堆叠） */}
               <div className="flex items-center gap-1.5 pt-1">
                 <Tooltip title="编辑" trigger={["hover", "focus"]}>
                   <Button
-                    type="primary"
+                    type="text"
                     size="small"
                     aria-label="编辑"
                     icon={<Pencil />}

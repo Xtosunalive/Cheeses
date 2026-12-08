@@ -1,11 +1,12 @@
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { isProposalQueuedResponse } from "@/lib/api-client-m17";
+import { useAuthorDisplay } from "@/lib/author-display";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
 import { relationTypeDisplayName } from "@cheeses/shared";
 import type { PendingRelation, PendingRelationReviewItem } from "@cheeses/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Popconfirm, Tag, Tooltip, theme } from "antd";
+import { Button, Popconfirm, Tag, Tooltip, Typography, theme } from "antd";
 import { ArrowRight } from "lucide-react";
 import type { CSSProperties } from "react";
 import { DetailSectionLabel } from "./ConceptDetailReadSections";
@@ -39,6 +40,9 @@ export function PendingRelationsSection({
 }: PendingRelationsSectionProps) {
   const { token } = theme.useToken();
   const queryClient = useQueryClient();
+  // v2.0 M18（R18 / 剧本 21 ②）：候选关系归属作者消歧（`PendingRelation.owner_user_id`，
+  // 按 evidence 首个有归属文档推导）；组织数据缺失时退化不渲染，绝不伪造部门角色。
+  const { displayAuthor } = useAuthorDisplay();
   const tileStyle = useDetailTileStyle();
   const mutedStyle = { color: token.colorTextTertiary };
   const linkStyle = { color: token.colorText } as CSSProperties;
@@ -203,6 +207,43 @@ export function PendingRelationsSection({
               <p className="m-0" style={{ color: token.colorTextSecondary }}>
                 依据：{rel.rationale}
               </p>
+              {(() => {
+                const sourceAuthor = displayAuthor(rel.source_author_user_id);
+                const targetAuthor = displayAuthor(rel.target_author_user_id);
+                const isCrossAuthor = Boolean(
+                  rel.source_author_user_id &&
+                    rel.target_author_user_id &&
+                    rel.source_author_user_id !== rel.target_author_user_id,
+                );
+                if (sourceAuthor || targetAuthor) {
+                  return (
+                    <div
+                      className="flex flex-wrap items-center gap-1.5"
+                      data-testid="pending-relation-provenance"
+                    >
+                      {isCrossAuthor ? (
+                        <Tag style={{ marginInlineEnd: 0 }} data-testid="pending-relation-cross">
+                          跨人关联
+                        </Tag>
+                      ) : null}
+                      <Typography.Text type="secondary" data-testid="pending-relation-owner">
+                        双端出处：{rel.source_name}（{sourceAuthor ?? "未归属"}） →{" "}
+                        {rel.target_name}（{targetAuthor ?? "未归属"}）
+                      </Typography.Text>
+                    </div>
+                  );
+                }
+                const ownerLabel = displayAuthor(rel.owner_user_id);
+                return ownerLabel ? (
+                  <Typography.Text
+                    type="secondary"
+                    className="block"
+                    data-testid="pending-relation-owner"
+                  >
+                    归属作者：{ownerLabel}
+                  </Typography.Text>
+                ) : null;
+              })()}
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5">

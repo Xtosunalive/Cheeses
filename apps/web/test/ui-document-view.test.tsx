@@ -180,7 +180,8 @@ describe("SPEC document view contracts (SidePanel placement, 8-color disambiguat
       />,
     );
 
-    expect(cardHtml).toContain("全文出现 2 处");
+    // ADR-098：定位跳转器紧凑化「第 i / N 处」
+    expect(cardHtml).toContain("第 1 / 2 处");
     expect(cardHtml).toContain("高吞吐分布式消息系统。");
     expect(cardHtml).toContain("同文关系");
     expect(cardHtml).toContain("死信队列");

@@ -1,5 +1,6 @@
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { isProposalQueuedResponse } from "@/lib/api-client-m17";
+import { useAuthorDisplay } from "@/lib/author-display";
 import { toast } from "@/lib/toast";
 import { useDirtySessionRegistration } from "@/lib/unsaved-guard";
 import type { ConceptDetailResponse } from "@cheeses/shared";
@@ -84,6 +85,9 @@ export function ConceptPropertiesTab({
   onConflict,
 }: ConceptPropertiesTabProps) {
   const queryClient = useQueryClient();
+  // v2.0 M18（R18）：创建者部门+角色消歧展示；组织数据不可用时退化为不渲染（既有展示）。
+  const { displayAuthor } = useAuthorDisplay();
+  const creatorText = displayAuthor(data.concept.created_by_user_id);
   const [rows, setRows] = useState<PropRow[]>(() => toRows(data.concept.properties));
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const lastConceptIdRef = useRef(data.concept.id);
@@ -209,6 +213,12 @@ export function ConceptPropertiesTab({
       </div>
 
       {errorMsg ? <Alert type="error" showIcon title={errorMsg} /> : null}
+
+      {creatorText ? (
+        <Typography.Text type="secondary" data-testid="properties-creator">
+          创建者：{creatorText}
+        </Typography.Text>
+      ) : null}
 
       {rows.length === 0 ? (
         <Typography.Text type="secondary">暂无自定义属性，可点击「添加属性」补充。</Typography.Text>

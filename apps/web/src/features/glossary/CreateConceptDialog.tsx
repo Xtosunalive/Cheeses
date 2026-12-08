@@ -1,5 +1,6 @@
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { isProposalQueuedResponse } from "@/lib/api-client-m17";
+import { notifyDuplicateWarningAuthors, useAuthorDisplay } from "@/lib/author-display";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -24,6 +25,7 @@ export interface CreateConceptDialogProps {
 export function CreateConceptDialog({ open, onClose, onCreated }: CreateConceptDialogProps) {
   const queryClient = useQueryClient();
   const { token } = theme.useToken();
+  const { displayAuthor } = useAuthorDisplay();
   const [name, setName] = useState("");
   const [summary, setSummary] = useState("");
   const [keyPoints, setKeyPoints] = useState<string[]>([""]);
@@ -88,6 +90,10 @@ export function CreateConceptDialog({ open, onClose, onCreated }: CreateConceptD
         toast.info("已提交新建概念申请，等待域维护者审批");
         onClose();
         return;
+      }
+      // v2.0 M18（R18）：VAL-01 同名 200 放行时消费 duplicate_warning 弹作者消歧提示。
+      if (res.duplicate_warning) {
+        notifyDuplicateWarningAuthors(res.duplicate_warning, displayAuthor);
       }
       onCreated(res.concept.id);
     },

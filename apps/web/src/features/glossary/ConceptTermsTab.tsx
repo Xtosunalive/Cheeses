@@ -8,6 +8,7 @@ import { Alert, Button, Select, Tag, Tooltip, Typography, theme } from "antd";
 import { ArrowRight, Save } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { DetailSectionLabel } from "./ConceptDetailReadSections";
+import { ConceptSynonymClustersSection } from "./ConceptSynonymClustersSection";
 import { type ConflictProposalContext, extractConflictFields } from "./ConflictDialog";
 
 export interface ConceptTermsTabProps {
@@ -210,6 +211,12 @@ export function ConceptTermsTab({
           </div>
         )}
       </section>
+
+      <ConceptSynonymClustersSection
+        clusters={data.synonym_clusters ?? []}
+        fileSha256={data.file_sha256}
+        disabled={disabled}
+      />
     </div>
   );
 }

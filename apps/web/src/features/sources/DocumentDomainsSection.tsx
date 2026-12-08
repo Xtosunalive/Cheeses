@@ -21,6 +21,8 @@ export interface DocumentDomainsSectionProps {
   onOpenZone: (zoneId: string) => void;
   /** 原地挂载/移出：仅写对应域 `linked_doc_ids`，零安全副作用（AC-R13-05）。 */
   onToggleDocumentDomain: (domain: Domain, nextLinked: boolean) => void;
+  /** v2.0 M18 增补（ADR-098）：文档侧栏轻量形态透传（撤厚卡边框改细分隔线）。 */
+  variant?: "flush";
 }
 
 function isManuallyLinked(
@@ -94,6 +96,7 @@ export function DocumentDomainsSection({
   domainTogglePendingId,
   onOpenZone,
   onToggleDocumentDomain,
+  variant,
 }: DocumentDomainsSectionProps) {
   const { token } = theme.useToken();
 
@@ -102,6 +105,7 @@ export function DocumentDomainsSection({
       title="所属知识域"
       count={resolvedDomains.length}
       testId="document-resolved-domains"
+      variant={variant}
       extra={
         <Popover
           trigger={["click"]}

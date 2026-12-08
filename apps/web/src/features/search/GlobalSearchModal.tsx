@@ -1,5 +1,6 @@
 import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { apiClient } from "@/lib/api-client";
+import { useAuthorDisplay } from "@/lib/author-display";
 import type { AppRoute } from "@/lib/router";
 import type { SearchConceptHit, SearchDocumentHit, SearchResponse } from "@cheeses/shared";
 import { Input, List, Modal, Spin, theme } from "antd";
@@ -22,6 +23,8 @@ interface SearchRow {
   id: string;
   title: string;
   detailLine: string;
+  /** v2.0 M18（R18）：命中对象归属作者 user_id（待确认候选/文档；certified 与无主为 null）。 */
+  authorUserId: string | null;
   snippet: string;
   route: AppRoute;
 }
@@ -46,6 +49,7 @@ function conceptRow(hit: SearchConceptHit): SearchRow {
     id: hit.pending_key ?? hit.id,
     title: hit.name,
     detailLine,
+    authorUserId: hit.owner_user_id ?? null,
     snippet,
     route,
   };
@@ -60,6 +64,7 @@ function documentRow(hit: SearchDocumentHit): SearchRow {
     id: hit.id,
     title: hit.title || hit.relative_path,
     detailLine: hit.locator ? `${hit.relative_path}（${hit.locator}）` : hit.relative_path,
+    authorUserId: hit.author_user_id ?? null,
     snippet: hit.snippet,
     route: {
       view: "source-detail",
@@ -75,6 +80,7 @@ function documentRow(hit: SearchDocumentHit): SearchRow {
  */
 export function GlobalSearchModal({ open, onClose, onNavigate }: GlobalSearchModalProps) {
   const { token } = theme.useToken();
+  const { displayAuthor } = useAuthorDisplay();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -182,6 +188,9 @@ export function GlobalSearchModal({ open, onClose, onNavigate }: GlobalSearchMod
 
   const renderItem = (row: SearchRow, flatIndex: number): ReactNode => {
     const isActive = flatIndex === activeIndex;
+    // R18 消歧（剧本 21 ②）：同名命中逐行标注归属作者 `姓名（部门 · 角色）`，
+    // 组织数据不可用时退化 null，绝不伪造部门/角色。
+    const authorText = displayAuthor(row.authorUserId);
     return (
       // AntD List has no semantic option element; the combobox keyboard pattern
       // (AC-R5-03 / ADR-054③ ARIA) requires explicit role="option" rows with stable
@@ -213,6 +222,15 @@ export function GlobalSearchModal({ open, onClose, onNavigate }: GlobalSearchMod
             <span className="truncate" style={{ color: token.colorTextTertiary }}>
               {row.detailLine}
             </span>
+            {authorText ? (
+              <span
+                className="shrink-0"
+                style={{ color: token.colorTextTertiary }}
+                data-testid="global-search-item-author"
+              >
+                {authorText}
+              </span>
+            ) : null}
           </div>
           {row.snippet ? (
             <div className="truncate" style={{ color: token.colorTextSecondary }}>

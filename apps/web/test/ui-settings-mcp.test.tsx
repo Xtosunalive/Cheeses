@@ -9,6 +9,8 @@ import type {
   GetAccessPolicyResponse,
   ListDomainsResponse,
   McpConnectionInfoResponse,
+  McpTokenCreatedResponse,
+  McpTokenListResponse,
   SecuritySettingsResponse,
 } from "@cheeses/shared";
 import { MCP_TOOL_NAMES } from "@cheeses/shared";
@@ -21,6 +23,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createInteractiveQueryClient,
   expectSettingsPanelBlocks,
+  flushModalMotion,
   setupDomShims,
 } from "./helpers/ui-test-utils";
 
@@ -36,7 +39,9 @@ vi.mock("@/lib/api-client", () => ({
   },
   apiClient: {
     getConnectionInfo: vi.fn(),
-    rotateToken: vi.fn(),
+    listTokens: vi.fn(),
+    createToken: vi.fn(),
+    revokeToken: vi.fn(),
     checkAnswerable: vi.fn(),
     getSecuritySettings: vi.fn(),
     getAuditLogs: vi.fn(),
@@ -47,7 +52,8 @@ vi.mock("@/lib/api-client", () => ({
 }));
 
 const PLAIN_TOKEN = "chs_live_secret_token_1234";
-const ROTATED_TOKEN = "chs_live_secret_token_ffff";
+const NEW_TOKEN_ID = "tok-new-1";
+const NEW_PLAIN_TOKEN = "chs_live_new_plain_token_zzzz";
 
 const DEFAULT_DOMAIN_ID = "d0000001-0000-4000-8000-000000000001";
 const ENGINEERING_DOMAIN_ID = "d0000002-0000-4000-8000-000000000002";
@@ -114,31 +120,51 @@ const CONNECTION_INFO: McpConnectionInfoResponse = {
   tools: [...MCP_TOOL_NAMES],
 };
 
-const ROTATED_INFO: McpConnectionInfoResponse = {
-  ...CONNECTION_INFO,
-  token_masked: "chs_••••••••••••ffff",
+/** v2.0 M18 多命名令牌脱敏元数据夹具（绝无明文字段）。 */
+const TOKENS_ACTIVE_ID = "tok-active-1";
+const TOKENS_REVOKED_ID = "tok-revoked-1";
+const TOKENS: McpTokenListResponse = {
+  tokens: [
+    {
+      token_id: TOKENS_ACTIVE_ID,
+      name: "Claude Desktop",
+      scoped_domain_ids: [ENGINEERING_DOMAIN_ID],
+      status: "active",
+      created_at: "2026-12-01T10:00:00Z",
+      last_used_at: null,
+    },
+    {
+      token_id: TOKENS_REVOKED_ID,
+      name: "旧脚本",
+      scoped_domain_ids: [INTERVIEW_DOMAIN_ID],
+      status: "revoked",
+      created_at: "2026-11-01T09:00:00Z",
+      last_used_at: "2026-11-02T09:30:00Z",
+    },
+  ],
+};
+
+const CREATE_RESPONSE: McpTokenCreatedResponse = {
+  token: NEW_PLAIN_TOKEN,
+  info: {
+    token_id: NEW_TOKEN_ID,
+    name: "新客户端",
+    scoped_domain_ids: [INTERVIEW_DOMAIN_ID],
+    status: "active",
+    created_at: "2026-12-08T10:00:00Z",
+    last_used_at: null,
+  },
   stdio_config: {
-    ...CONNECTION_INFO.stdio_config,
-    env: { CHEESES_MCP_BEARER_TOKEN: ROTATED_TOKEN },
+    type: "stdio",
+    command: "node",
+    args: ["/tmp/fake-vault/apps/server/src/mcp-stdio.ts"],
+    env: { CHEESES_MCP_BEARER_TOKEN: NEW_PLAIN_TOKEN },
   },
   http_config: {
-    ...CONNECTION_INFO.http_config,
-    headers: { Authorization: `Bearer ${ROTATED_TOKEN}` },
+    type: "streamable_http",
+    url: "http://127.0.0.1:3100/mcp",
+    headers: { Authorization: `Bearer ${NEW_PLAIN_TOKEN}` },
   },
-};
-
-/** 勾选「面试」域后服务端重算的连接信息（实时计数 2 域 / 42 概念）。 */
-const CONNECTION_INFO_AFTER_CHECK: McpConnectionInfoResponse = {
-  ...CONNECTION_INFO,
-  authorized_domains_count: 2,
-  authorized_concepts_count: 42,
-};
-
-/** 取消全部开放域后的连接信息（实时计数归零）。 */
-const CONNECTION_INFO_AFTER_UNCHECK: McpConnectionInfoResponse = {
-  ...CONNECTION_INFO,
-  authorized_domains_count: 0,
-  authorized_concepts_count: 0,
 };
 
 const SECURITY: SecuritySettingsResponse = {
@@ -185,13 +211,17 @@ function installClipboardSpy(rejects = false): ReturnType<typeof vi.fn> {
   return writeText;
 }
 
-describe("SPEC settings → MCP panel (v1.0 M10 / v1.3 ADR-073 / ADR-053 / ADR-064 / 契约 07 §2.2)", () => {
+describe("SPEC settings → MCP panel (v1.0 M10 / v1.3 ADR-073 / v2.0 M18 ADR-094 / 契约 07 §2.2 §4.2)", () => {
   beforeEach(() => {
     setupDomShims();
     vi.mocked(apiClient.getConnectionInfo).mockReset();
     vi.mocked(apiClient.getConnectionInfo).mockResolvedValue(CONNECTION_INFO);
-    vi.mocked(apiClient.rotateToken).mockReset();
-    vi.mocked(apiClient.rotateToken).mockResolvedValue(ROTATED_INFO);
+    vi.mocked(apiClient.listTokens).mockReset();
+    vi.mocked(apiClient.listTokens).mockResolvedValue(TOKENS);
+    vi.mocked(apiClient.createToken).mockReset();
+    vi.mocked(apiClient.createToken).mockResolvedValue(CREATE_RESPONSE);
+    vi.mocked(apiClient.revokeToken).mockReset();
+    vi.mocked(apiClient.revokeToken).mockResolvedValue({ revoked: true });
     vi.mocked(apiClient.getSecuritySettings).mockReset();
     vi.mocked(apiClient.getSecuritySettings).mockResolvedValue(SECURITY);
     vi.mocked(apiClient.getAuditLogs).mockReset();
@@ -214,7 +244,7 @@ describe("SPEC settings → MCP panel (v1.0 M10 / v1.3 ADR-073 / ADR-053 / ADR-0
     cleanup();
   });
 
-  it("renders the four ADR-064 cards in order with titles: checkbox scope checklist, token, check and tools", async () => {
+  it("renders the four ADR-064 cards in order with titles: checkbox scope checklist, tokens, check and tools", async () => {
     render(
       <Harness>
         <McpPanel />
@@ -224,10 +254,10 @@ describe("SPEC settings → MCP panel (v1.0 M10 / v1.3 ADR-073 / ADR-053 / ADR-0
     const panel = screen.getByTestId("settings-mcp-panel");
     // 等连接信息与开放范围清单就绪后再核对结构（加载态同样是单卡面板）
     await within(panel).findByTestId(`mcp-domain-checkbox-${INTERVIEW_DOMAIN_ID}`);
-    // 一卡一类（ADR-066 卡序：主视线优先，说明型靠后折叠）：开放范围 → 访问令牌与配置 → 命中测试 → 只读工具
+    // 一卡一类（ADR-066 卡序：主视线优先，说明型靠后折叠）：开放范围 → 命名令牌 → 命中测试 → 只读工具
     expectSettingsPanelBlocks(panel, [
       ["mcp-scope-card", "开放范围"],
-      ["mcp-token-card", "访问令牌与配置"],
+      ["mcp-tokens-card", "命名令牌"],
       ["mcp-check-card", "命中测试"],
       ["mcp-tools-card", "只读工具"],
     ]);
@@ -237,7 +267,11 @@ describe("SPEC settings → MCP panel (v1.0 M10 / v1.3 ADR-073 / ADR-053 / ADR-0
     const user = userEvent.setup();
     vi.mocked(apiClient.getConnectionInfo)
       .mockResolvedValueOnce(CONNECTION_INFO)
-      .mockResolvedValue(CONNECTION_INFO_AFTER_CHECK);
+      .mockResolvedValue({
+        ...CONNECTION_INFO,
+        authorized_domains_count: 2,
+        authorized_concepts_count: 42,
+      });
     render(
       <Harness>
         <McpPanel />
@@ -291,7 +325,11 @@ describe("SPEC settings → MCP panel (v1.0 M10 / v1.3 ADR-073 / ADR-053 / ADR-0
     const user = userEvent.setup();
     vi.mocked(apiClient.getConnectionInfo)
       .mockResolvedValueOnce(CONNECTION_INFO)
-      .mockResolvedValue(CONNECTION_INFO_AFTER_UNCHECK);
+      .mockResolvedValue({
+        ...CONNECTION_INFO,
+        authorized_domains_count: 0,
+        authorized_concepts_count: 0,
+      });
     render(
       <Harness>
         <McpPanel />
@@ -335,6 +373,7 @@ describe("SPEC settings → MCP panel (v1.0 M10 / v1.3 ADR-073 / ADR-053 / ADR-0
     expect(screen.queryByTestId("mcp-tool-item")).toBeNull();
     expect(screen.queryByTestId("mcp-domains-count")).toBeNull();
     expect(screen.queryByTestId("mcp-empty-scope")).toBeNull();
+    expect(screen.queryByTestId("mcp-tokens-card")).toBeNull();
   });
 
   it("renders the panel-level error state with a nearby retry that re-requests connection info", async () => {
@@ -352,10 +391,10 @@ describe("SPEC settings → MCP panel (v1.0 M10 / v1.3 ADR-073 / ADR-053 / ADR-0
     const errorState = await screen.findByTestId("mcp-connection-error");
     expect(errorState.textContent).toContain("无法连接本地服务");
     // 失败态绝不伪装成空数据
-    expect(screen.queryByTestId("mcp-token-masked")).toBeNull();
+    expect(screen.queryByTestId("mcp-domains-count")).toBeNull();
 
     await user.click(screen.getByTestId("mcp-connection-error-retry"));
-    expect(await screen.findByTestId("mcp-token-masked")).not.toBeNull();
+    expect(await screen.findByTestId("mcp-domains-count")).not.toBeNull();
     expect(apiClient.getConnectionInfo).toHaveBeenCalledTimes(2);
   });
 
@@ -378,79 +417,170 @@ describe("SPEC settings → MCP panel (v1.0 M10 / v1.3 ADR-073 / ADR-053 / ADR-0
     expect(screen.queryByTestId("mcp-domain-checklist")).toBeNull();
   });
 
-  it("copies the plaintext token and both client configs with the embedded token to clipboard", async () => {
-    const user = userEvent.setup();
+  it("lists named tokens with masked metadata only (status, scoped domains, timestamps) and never shows plaintext", async () => {
     render(
       <Harness>
         <McpPanel />
       </Harness>,
     );
-    await screen.findByTestId("mcp-token-masked");
-    // 实证：剪贴板 mock 必须在渲染完成后、点击前安装（渲染期间会被环境覆盖）
+
+    const activeItem = await screen.findByTestId(`mcp-token-item-${TOKENS_ACTIVE_ID}`);
+    expect(activeItem.textContent).toContain("Claude Desktop");
+    expect(activeItem.textContent).toContain("工程笔记");
+    expect(activeItem.textContent).toContain("启用");
+    expect(activeItem.textContent).toContain("从未使用");
+    const revokedItem = screen.getByTestId(`mcp-token-item-${TOKENS_REVOKED_ID}`);
+    expect(
+      within(revokedItem).getByTestId(`mcp-token-status-${TOKENS_REVOKED_ID}`).textContent,
+    ).toContain("已吊销");
+    expect(revokedItem.textContent).toContain("最近使用");
+    // 红线：列表只出脱敏元数据，明文令牌绝不进入 DOM（旧单令牌卡已整链删除）
+    expect(screen.queryByTestId("mcp-token-card")).toBeNull();
+    expect(screen.queryByTestId("mcp-token-masked")).toBeNull();
+    expect(screen.queryByTestId("mcp-reset-token")).toBeNull();
+    expect(screen.queryByText(NEW_PLAIN_TOKEN)).toBeNull();
+    // 吊销行不再提供吊销按钮
+    expect(screen.queryByTestId(`btn-revoke-token-${TOKENS_REVOKED_ID}`)).toBeNull();
+  });
+
+  it("creates a token with name + scoped domain subset, shows one-time plaintext with config copies, and hides plaintext after close", async () => {
+    const user = userEvent.setup();
+    vi.mocked(apiClient.listTokens)
+      .mockResolvedValueOnce(TOKENS)
+      .mockResolvedValue({
+        tokens: [...TOKENS.tokens, { ...CREATE_RESPONSE.info }],
+      });
+    render(
+      <Harness>
+        <McpPanel />
+      </Harness>,
+    );
+
+    await screen.findByTestId(`mcp-token-item-${TOKENS_ACTIVE_ID}`);
     const writeText = installClipboardSpy();
 
-    // 红线钉死：明文令牌只走剪贴板，绝不出现在 DOM（页面仅展示脱敏形态）
-    expect(screen.queryByText(PLAIN_TOKEN)).toBeNull();
-    expect(screen.queryByText(`Bearer ${PLAIN_TOKEN}`)).toBeNull();
+    // VAL-07：默认域绝不进入可绑定清单
+    expect(screen.queryByTestId(`mcp-token-domain-checkbox-${DEFAULT_DOMAIN_ID}`)).toBeNull();
 
-    await user.click(screen.getByTestId("mcp-copy-token"));
+    await user.type(screen.getByTestId("mcp-token-name-input"), "新客户端");
+    await user.click(screen.getByTestId(`mcp-token-domain-checkbox-${INTERVIEW_DOMAIN_ID}`));
+    await user.click(screen.getByTestId("btn-create-mcp-token"));
+
+    await waitFor(() => expect(apiClient.createToken).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(apiClient.createToken).mock.calls[0]?.[0]).toEqual({
+      name: "新客户端",
+      scoped_domain_ids: [INTERVIEW_DOMAIN_ID],
+    });
+
+    // 一次性明文弹窗：明文仅此一次展示 + 明确不可再查提示
+    const modal = await screen.findByTestId("mcp-token-created-modal");
+    expect(within(modal).getByTestId("mcp-token-created-plaintext").textContent).toBe(
+      NEW_PLAIN_TOKEN,
+    );
+    expect(within(modal).getByTestId("mcp-token-once-warning").textContent).toContain("仅此一次");
+    expect(within(modal).getByTestId("mcp-token-once-warning").textContent).toContain("不可再查");
+
+    // 复制两份复制即可用配置（内嵌本次明文令牌）
+    await user.click(within(modal).getByTestId("btn-copy-token-stdio-config"));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
-    expect(writeText.mock.calls[0]?.[0]).toBe(PLAIN_TOKEN);
-
-    await user.click(screen.getByTestId("mcp-copy-config"));
+    const stdioCopied = JSON.parse(
+      String(writeText.mock.calls[0]?.[0]),
+    ) as McpConnectionInfoResponse["stdio_config"];
+    expect(stdioCopied.type).toBe("stdio");
+    expect(stdioCopied.env.CHEESES_MCP_BEARER_TOKEN).toBe(NEW_PLAIN_TOKEN);
+    await user.click(within(modal).getByTestId("btn-copy-token-http-config"));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
-    const copied = JSON.parse(String(writeText.mock.calls[1]?.[0])) as McpConnectionInfoResponse;
-    expect(copied.stdio_config.env.CHEESES_MCP_BEARER_TOKEN).toBe(PLAIN_TOKEN);
-    expect(copied.http_config.headers.Authorization).toBe(`Bearer ${PLAIN_TOKEN}`);
-    expect(copied.stdio_config.type).toBe("stdio");
-    expect(copied.http_config.type).toBe("streamable_http");
+    const httpCopied = JSON.parse(
+      String(writeText.mock.calls[1]?.[0]),
+    ) as McpConnectionInfoResponse["http_config"];
+    expect(httpCopied.type).toBe("streamable_http");
+    expect(httpCopied.headers.Authorization).toBe(`Bearer ${NEW_PLAIN_TOKEN}`);
+
+    // 显式收口后明文绝不再现，列表刷新出新令牌行
+    await user.click(within(modal).getByTestId("btn-close-created-token"));
+    await waitFor(() => {
+      flushModalMotion();
+      expect(screen.queryByTestId("mcp-token-created-modal")).toBeNull();
+    });
+    expect(screen.queryByText(NEW_PLAIN_TOKEN)).toBeNull();
+    expect(await screen.findByTestId(`mcp-token-item-${NEW_TOKEN_ID}`)).not.toBeNull();
   });
 
-  it("rotates the token via Popconfirm and refreshes the masked token and configs in place", async () => {
+  it("blocks token creation inline when no domain is bound or name is empty (never hits the API)", async () => {
     const user = userEvent.setup();
     render(
       <Harness>
         <McpPanel />
       </Harness>,
     );
-    await screen.findByTestId("mcp-token-masked");
+    await screen.findByTestId(`mcp-token-item-${TOKENS_ACTIVE_ID}`);
 
-    await user.click(screen.getByTestId("mcp-reset-token"));
-    expect(await screen.findByText("确认重置本机令牌？")).not.toBeNull();
-    expect(screen.getByText(/已复制的旧配置将立即失效/)).not.toBeNull();
-    fireEvent.click(
-      (await screen.findAllByRole("button", { name: /^重\s*置$/, hidden: true }))[0]!,
+    await user.click(screen.getByTestId("btn-create-mcp-token"));
+    expect(screen.getByTestId("mcp-token-create-error").textContent).toContain("请填写令牌名称");
+    expect(apiClient.createToken).not.toHaveBeenCalled();
+
+    await user.type(screen.getByTestId("mcp-token-name-input"), "缺域令牌");
+    await user.click(screen.getByTestId("btn-create-mcp-token"));
+    expect(screen.getByTestId("mcp-token-create-error").textContent).toContain(
+      "至少绑定 1 个开放知识域",
     );
-
-    await waitFor(() => expect(apiClient.rotateToken).toHaveBeenCalledTimes(1));
-    expect(await screen.findByText("chs_••••••••••••ffff")).not.toBeNull();
-    // 重置后的新明文同样绝不出现在 DOM
-    expect(screen.queryByText(ROTATED_TOKEN)).toBeNull();
-
-    const writeText = installClipboardSpy();
-    await user.click(screen.getByTestId("mcp-copy-token"));
-    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
-    expect(writeText.mock.calls[0]?.[0]).toBe(ROTATED_TOKEN);
+    expect(apiClient.createToken).not.toHaveBeenCalled();
   });
 
-  it("falls back to an error toast and never shows the success toast when the clipboard write fails", async () => {
+  it("revokes an active token independently via Popconfirm and refreshes the list", async () => {
     const user = userEvent.setup();
+    vi.mocked(apiClient.listTokens)
+      .mockResolvedValueOnce(TOKENS)
+      .mockResolvedValue({
+        tokens: TOKENS.tokens.map((token) =>
+          token.token_id === TOKENS_ACTIVE_ID ? { ...token, status: "revoked" as const } : token,
+        ),
+      });
     render(
       <Harness>
         <McpPanel />
       </Harness>,
     );
-    await screen.findByTestId("mcp-token-masked");
-    const writeText = installClipboardSpy(true);
 
-    await user.click(screen.getByTestId("mcp-copy-token"));
-    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
-    await waitFor(() =>
-      expect(document.body.textContent).toContain("复制失败，请检查浏览器剪贴板权限后重试。"),
+    await screen.findByTestId(`mcp-token-item-${TOKENS_ACTIVE_ID}`);
+    await user.click(screen.getByTestId(`btn-revoke-token-${TOKENS_ACTIVE_ID}`));
+    expect(await screen.findByText("确认吊销该令牌？")).not.toBeNull();
+    expect(screen.getByText(/立即失效（不影响其他令牌）/)).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "确认吊销" }));
+    await waitFor(() => expect(apiClient.revokeToken).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(apiClient.revokeToken).mock.calls[0]?.[0]).toBe(TOKENS_ACTIVE_ID);
+
+    // 吊销后列表刷新：状态徽标转「已吊销」，吊销按钮消失
+    const statusTag = await screen.findByTestId(`mcp-token-status-${TOKENS_ACTIVE_ID}`);
+    await waitFor(() => expect(statusTag.textContent).toContain("已吊销"));
+    expect(screen.queryByTestId(`btn-revoke-token-${TOKENS_ACTIVE_ID}`)).toBeNull();
+    // 其他令牌不受影响
+    expect(screen.getByTestId(`mcp-token-item-${TOKENS_REVOKED_ID}`)).not.toBeNull();
+  });
+
+  it("falls back to the owner-only forbidden state when the token API answers 403 ROLE_FORBIDDEN", async () => {
+    const ApiClientErrorCtor = (await import("@/lib/api-client")).ApiClientError;
+    vi.mocked(apiClient.listTokens).mockReset();
+    vi.mocked(apiClient.listTokens).mockRejectedValue(
+      new ApiClientErrorCtor(403, "ROLE_FORBIDDEN", "仅系统所有者（Owner）可管理命名令牌。"),
     );
-    expect(document.body.textContent).not.toContain("令牌明文已复制");
-    // 失败分支下明文同样不出现在 DOM
-    expect(screen.queryByText(PLAIN_TOKEN)).toBeNull();
+    render(
+      <Harness>
+        <McpPanel />
+      </Harness>,
+    );
+
+    const forbidden = await screen.findByTestId("mcp-tokens-forbidden");
+    expect(forbidden.textContent).toContain("仅系统所有者（Owner）可管理命名令牌");
+    // 沿仓内既有 Result 403 无权限形态（SettingsLayout 同款文案语义）
+    expect(
+      within(forbidden).getByText("签发与吊销属系统级设置，请使用 Owner 账号操作。"),
+    ).not.toBeNull();
+    // 无权限态不渲染列表、签发表单与一次性弹窗
+    expect(screen.queryByTestId("mcp-tokens-list")).toBeNull();
+    expect(screen.queryByTestId("mcp-token-create-form")).toBeNull();
+    expect(screen.queryByTestId("mcp-token-created-modal")).toBeNull();
   });
 
   it("keeps the MCP sidebar entry in order and switching panels mounts McpPanel via hash route", async () => {

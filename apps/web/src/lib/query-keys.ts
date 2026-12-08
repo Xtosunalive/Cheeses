@@ -36,6 +36,8 @@ export const queryKeys = {
   // --- v1.0 M10 本机 MCP（连接信息 / 单行可答性预检试测） ---
   mcpConnectionInfo: ["mcp-connection-info"] as const,
   mcpAnswerableCheck: (question: string) => ["mcp-answerable-check", question] as const,
+  // --- v2.0 M18（ADR-094 / 契约 07 §4.2）：多命名令牌脱敏元数据列表 ---
+  mcpTokens: ["mcp-tokens"] as const,
   // --- v2.0 M15（认证状态 / 组织目录 / 审计链校验） ---
   authStatus: ["auth-status"] as const,
   orgUsers: ["org-users"] as const,

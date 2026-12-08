@@ -1,4 +1,5 @@
 import { apiClient } from "@/lib/api-client";
+import { useAuthorDisplay } from "@/lib/author-display";
 import { queryKeys } from "@/lib/query-keys";
 import { normalizeTerm } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
@@ -19,6 +20,8 @@ interface MatchedDuplicate {
   name: string;
   summary: string;
   matchType: "name" | "alias";
+  /** v2.0 M18（R18）：候选归属作者（certified 列表行缺省 null → 不渲染作者标签）。 */
+  ownerUserId: string | null;
 }
 
 /**
@@ -34,6 +37,7 @@ export function DuplicateNameAlert({
   className,
 }: DuplicateNameAlertProps) {
   const { token } = theme.useToken();
+  const { displayAuthor } = useAuthorDisplay();
   const certifiedQuery = useQuery({
     queryKey: queryKeys.concepts({ status: "certified" }),
     queryFn: () => apiClient.listConcepts({ status: "certified" }),
@@ -60,6 +64,7 @@ export function DuplicateNameAlert({
           name: item.name,
           summary: item.summary,
           matchType: "name",
+          ownerUserId: item.owner_user_id ?? null,
         });
         continue;
       }
@@ -77,6 +82,7 @@ export function DuplicateNameAlert({
           name: item.name,
           summary: item.summary,
           matchType: "alias",
+          ownerUserId: item.owner_user_id ?? null,
         });
       }
     }
@@ -120,11 +126,21 @@ export function DuplicateNameAlert({
             const showSummary =
               trimmedSummary.length > 0 &&
               normalizeTerm(trimmedSummary) !== normalizeTerm(item.name);
+            const authorText = displayAuthor(item.ownerUserId);
             return (
               <li key={item.id} className="flex min-w-0 items-baseline gap-1.5">
                 <Typography.Text strong className="shrink-0">
                   「{item.name}」
                 </Typography.Text>
+                {authorText ? (
+                  <Typography.Text
+                    type="secondary"
+                    className="shrink-0"
+                    data-testid="duplicate-concept-owner"
+                  >
+                    {authorText}
+                  </Typography.Text>
+                ) : null}
                 {showSummary ? (
                   <Typography.Text
                     type="secondary"
