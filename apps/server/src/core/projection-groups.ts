@@ -22,6 +22,13 @@ export interface ProjectionSource {
   readonly pendingConcepts: Map<string, PendingConcept>;
   readonly relationsById: Map<string, RuntimeRelation>;
   getOntology(): OntologyFile;
+  /**
+   * v3.0 M24（契约 06 §一.2）`updated_at` 时间源依赖倒置缝（Rule 1：core 禁读 collab）：
+   * 返回概念最近更新时间 ISO 串——优先 `concept_revisions/activity_events` 最近时间，
+   * 无协作记录回落概念页文件 `mtime`；接线由组合根（createApp）注入，未注入即缺省
+   * （卡片不产 `updated_at`，诚实降级不猜时间）。
+   */
+  conceptUpdatedAtOf?: (conceptId: string) => string | undefined;
 }
 
 const STANDALONE_GROUP_KEY = "__standalone__";

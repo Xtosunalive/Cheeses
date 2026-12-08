@@ -154,6 +154,8 @@ export function parseConceptFile(rawText: string, relPath: string): LoadedConcep
     note_path: relPath,
     lifecycle: fm.lifecycle ?? "active",
     ontology_version: fm.ontology_version,
+    // v3.0 M24（VAL-13）：可选概念类型；省略/空 = 未分类（schema 已把空白串归一为 undefined）
+    ...(fm.type ? { type: fm.type } : {}),
     ...(fm.created_by_user_id ? { created_by_user_id: fm.created_by_user_id } : {}),
     ...(fm.updated_by_user_id ? { updated_by_user_id: fm.updated_by_user_id } : {}),
   };
@@ -219,6 +221,10 @@ export function serializeConceptMarkdown(
   };
   if (frontmatter.lifecycle && frontmatter.lifecycle !== "active") {
     ordered.lifecycle = frontmatter.lifecycle;
+  }
+  // v3.0 M24（VAL-13）：可选概念类型（省略时不写键，保持旧文件字节兼容）
+  if (frontmatter.type) {
+    ordered.type = frontmatter.type;
   }
   if (frontmatter.created_by_user_id) {
     ordered.created_by_user_id = frontmatter.created_by_user_id;

@@ -99,6 +99,8 @@ export function listConceptsProjection(
     }
 
     const relCount = relationsForConcept(source, c.id).length;
+    // v3.0 M24（契约 06 §一.2）：更新时间（resolver 未注入即缺省，诚实降级不猜时间）
+    const updatedAt = source.conceptUpdatedAtOf?.(c.id);
     const hasDriftedSource = c.evidence.some((ev) => {
       const doc = source.documentsById.get(ev.document_id);
       return doc?.document.status === "drifted";
@@ -128,6 +130,9 @@ export function listConceptsProjection(
         format_status: c.format_status,
         ...(rec.format_error ? { format_error: rec.format_error } : {}),
         note_path: c.note_path,
+        // v3.0 M24（VAL-13）：概念类型（省略 = 未分类）
+        ...(c.type ? { type: c.type } : {}),
+        ...(updatedAt ? { updated_at: updatedAt } : {}),
         properties_count: Object.keys(c.properties).length,
         relations_count: relCount,
         evidence_count: c.evidence.length,

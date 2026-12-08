@@ -40,6 +40,9 @@ export type GateResult = { readonly queued: false } | ProposalQueuedResponse;
 /**
  * TALOS 写端点风险门面（ADR-088 / ADR-094 / 契约 07 §4.3）：
  * 供 routes 层调用，避免路由直连 core/store 与 CommandService（守 Rule 8 与 200 行薄路由红线）。
+ * VAL-09 真身（契约 06 §三）：RBAC/TALOS 风险门——A 档（单人/域内）经 `evaluateRiskAction`
+ * 直写 + 审计链，B 档（跨人/跨域）转 Steward 变更申请，C 档系统配置仅 `Owner` 可写
+ * （非 `Owner` 返 `403 ROLE_FORBIDDEN`，不走变更申请）。
  */
 export class TalosGovernanceGate {
   private readonly store: ReadModelStore;

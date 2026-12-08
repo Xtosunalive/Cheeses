@@ -21,6 +21,7 @@ import type { z } from "zod";
 import { assertPathInSandbox } from "../boot/sandbox.js";
 import { parseStrictYaml } from "./loader-yaml.js";
 import { validateMemberSourceDirs } from "./member-source-dirs.js";
+import { validateConceptTypeDefs } from "./validator.js";
 
 export function sha256Hex(content: string | Buffer): string {
   return `sha256:${crypto.createHash("sha256").update(content).digest("hex")}`;
@@ -47,6 +48,8 @@ export function createDefaultOntologyFile(): OntologyFile {
     source_roots: [],
     ignore_paths: [],
     relation_types: DEFAULT_RELATION_TYPE_DEFS.map((d) => ({ ...d })),
+    // v3.0 M24（VAL-13）：可选概念类型注册表，新库默认空（未分类自由使用，零迁移）
+    concept_types: [],
     // 1.0 新增：AI 偏好可选块（省略时全部取默认值，契约 06 §2.1）
     ai_preferences: { ...DEFAULT_AI_PREFERENCES },
     // v1.3 新增（ADR-073）：独立访问策略块，新库默认全空 Fail-Closed
@@ -121,6 +124,8 @@ export function loadOntologyFile(libraryRealDir: string): { file: OntologyFile; 
     OntologyFileSchema,
     createDefaultOntologyFile,
   );
+  // v3.0 M24（VAL-13）：concept_types 注册表加载期唯一性/非空硬校验（key 全表唯一）
+  validateConceptTypeDefs(loaded.file.concept_types, "ontology/ontology.yaml");
   if (loaded.file.member_source_dirs && loaded.file.member_source_dirs.length > 0) {
     return {
       exists: loaded.exists,

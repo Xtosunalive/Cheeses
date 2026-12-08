@@ -70,6 +70,7 @@ export class SqliteFtsReadModelStore extends SqliteProposalStoreBase implements 
   private pendingSelfHeal: Promise<void> | null = null;
   private projectionEnricher: ProjectionEnricher | null = null;
   private snippetSanitizer: ((text: string) => string) | null = null;
+  private conceptUpdatedAtResolver: ((conceptId: string) => string | undefined) | null = null;
   readonly getDefaultOwnerUserId?: () => string | null;
 
   constructor(
@@ -86,12 +87,9 @@ export class SqliteFtsReadModelStore extends SqliteProposalStoreBase implements 
       lastScannedAt: null,
       loadError: null,
     };
-    this.engine = SqliteIndexEngine.open(this.libraryRealDir, () => {
-      this.scheduleSelfHeal();
-    });
+    this.engine = SqliteIndexEngine.open(this.libraryRealDir, () => this.scheduleSelfHeal());
     this.meta.lastSyncedAt = this.engine.getMetaValue(SCHEMA_META_KEYS.lastSyncedAt);
   }
-
   /** Composition root injects serialized rebuild + discovery refresh so runtime self-heal runs through Command. */
   setSelfHealHandler(handler: () => Promise<void>): void {
     this.selfHealHandler = handler;
@@ -102,33 +100,36 @@ export class SqliteFtsReadModelStore extends SqliteProposalStoreBase implements 
   setSnippetSanitizer(sanitizer: ((text: string) => string) | null): void {
     this.snippetSanitizer = sanitizer;
   }
-  isRebuildRequired(): boolean {
-    return this.engine.isRebuildRequired();
+  // v3.0 M24（契约 06 §一.2）：概念 updated_at 时间源（组合根注入；未注入即不产时间）
+  setConceptUpdatedAtResolver(resolver: ((conceptId: string) => string | undefined) | null): void {
+    this.conceptUpdatedAtResolver = resolver;
+  }
+  /** ProjectionSource 钩子：listConceptsProjection 取卡片 `updated_at`（未注入返回 undefined）。 */
+  conceptUpdatedAtOf(conceptId: string): string | undefined {
+    return this.conceptUpdatedAtResolver?.(conceptId);
   }
   async waitForSelfHeal(): Promise<void> {
     if (this.pendingSelfHeal) await this.pendingSelfHeal;
   }
-
+  isRebuildRequired(): boolean {
+    return this.engine.isRebuildRequired();
+  }
   private scheduleSelfHeal(): void {
     if (this.closed || this.pendingSelfHeal) return;
-    const runHeal = async (): Promise<void> => {
-      if (this.closed) return;
-      await (this.selfHealHandler?.() ?? this.rebuildFromDisk());
-    };
     this.pendingSelfHeal = Promise.resolve()
-      .then(runHeal)
+      .then(async () => {
+        if (!this.closed) await (this.selfHealHandler?.() ?? this.rebuildFromDisk());
+      })
       .catch(() => undefined)
       .finally(() => {
         this.pendingSelfHeal = null;
       });
   }
-
   /** Releases the SQLite handle (used by tests; the server process owns it for its lifetime). */
   close(): void {
     this.closed = true;
     this.engine.close();
   }
-
   // --- Meta ---
 
   getMeta(): ReadModelMeta {

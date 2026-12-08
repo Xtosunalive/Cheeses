@@ -38,6 +38,7 @@ import {
   resolveConfirmedEvidence,
   validateConceptKnowledgeGranularity,
   validateConceptNameNotEmpty,
+  validateConceptTypeKey,
   validateProperties,
 } from "./validator.js";
 
@@ -74,6 +75,8 @@ export async function createConceptImpl(
     requireEvidence: false,
   });
   validateProperties(input.properties ?? {});
+  // v3.0 M24（VAL-13）：非空 type 必须已注册；省略/null = 未分类放行
+  validateConceptTypeKey(input.type, kernel.store.getOntology().concept_types);
 
   const nextVersion = kernel.store.getMeta().currentOntologyVersion + 1;
   const id = crypto.randomUUID();
@@ -84,6 +87,7 @@ export async function createConceptImpl(
     id,
     domain_ids: domainIds,
     name: input.name.trim(),
+    ...(input.type ? { type: input.type.trim() } : {}),
     aliases: (input.aliases ?? []).map((a) => a.trim()).filter(Boolean),
     summary: input.summary.trim(),
     tags: (input.tags ?? []).map((t) => t.trim()).filter(Boolean),
@@ -150,6 +154,8 @@ export async function confirmConceptImpl(
     evidence: confirmedEvidence,
   });
   validateProperties(input.properties ?? {});
+  // v3.0 M24（VAL-13）：非空 type 必须已注册；省略/null = 未分类放行
+  validateConceptTypeKey(input.type, kernel.store.getOntology().concept_types);
 
   const nextVersion = kernel.store.getMeta().currentOntologyVersion + 1;
   const id = crypto.randomUUID();
@@ -160,6 +166,7 @@ export async function confirmConceptImpl(
     id,
     domain_ids: domainIds,
     name: input.name.trim(),
+    ...(input.type ? { type: input.type.trim() } : {}),
     aliases: (input.aliases ?? []).map((a) => a.trim()).filter(Boolean),
     summary: input.summary.trim(),
     tags: (input.tags ?? []).map((t) => t.trim()).filter(Boolean),
@@ -260,6 +267,10 @@ export async function updateConceptImpl(
   });
   const nextProperties = input.properties ?? runtime.concept.properties;
   validateProperties(nextProperties, runtime.concept.note_path);
+  // v3.0 M24（VAL-13）：type 三态——省略保留现值；null/空串清为未分类；非空须已注册
+  const nextType =
+    input.type === undefined ? runtime.concept.type : input.type?.trim() || undefined;
+  validateConceptTypeKey(nextType, kernel.store.getOntology().concept_types);
 
   const removeKeys = new Set((input.remove_evidence ?? []).map(evidenceIdentityKey));
   const nextEvidence =
@@ -294,6 +305,7 @@ export async function updateConceptImpl(
     properties: nextProperties,
     evidence: nextEvidence,
     lifecycle: runtime.concept.lifecycle,
+    ...(nextType ? { type: nextType } : {}),
     ...authorFieldsForUpdate(
       runtime.concept.created_by_user_id,
       runtime.concept.updated_by_user_id,

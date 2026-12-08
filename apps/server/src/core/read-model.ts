@@ -192,6 +192,12 @@ export interface ReadModelStore {
   setProjectionEnricher(enricher: ProjectionEnricher | null): void;
   /** 注册搜索片段脱敏回调（Rule 1 依赖倒置缝，ADR-056：PII 标记文档在 ⌘K 摘要中脱敏展示）。 */
   setSnippetSanitizer?(sanitizer: ((text: string) => string) | null): void;
+  /**
+   * v3.0 M24（契约 06 §一.2）：注册概念 `updated_at` 时间源回调（Rule 1 依赖倒置缝）：
+   * 优先 collab.sqlite `concept_revisions/activity_events` 最近时间，无协作记录回落
+   * 概念页文件 `mtime`；由组合根注入 domains 侧实现，未注册时卡片不产 `updated_at`。
+   */
+  setConceptUpdatedAtResolver?(resolver: ((conceptId: string) => string | undefined) | null): void;
 
   listConcepts(filter?: {
     status?: ConceptStatusFilter;

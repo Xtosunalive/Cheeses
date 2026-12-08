@@ -1,4 +1,6 @@
 export { AccessPolicyService } from "./access-policy-service.js";
+export { ConceptTypesService } from "./concept-types-service.js";
+export { createConceptUpdatedAtResolver } from "./concept-updated-at.js";
 export { DomainService } from "./domain-service.js";
 export { createOntologyProjectionEnricher } from "./domain-projection.js";
 export {

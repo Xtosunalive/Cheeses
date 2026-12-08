@@ -39,9 +39,11 @@ import {
 import { McpService } from "./domains/mcp/index.js";
 import {
   AccessPolicyService,
+  ConceptTypesService,
   DomainService,
   OntologyService,
   ProposalService,
+  createConceptUpdatedAtResolver,
   createOntologyProjectionEnricher,
 } from "./domains/ontology/index.js";
 import { OrgService } from "./domains/org/index.js";
@@ -66,6 +68,7 @@ import type { AppEnv } from "./routes/helpers.js";
 import { createMcpTokenRoutes } from "./routes/mcp-tokens.js";
 import { createMcpRoutes } from "./routes/mcp.js";
 import { createAuthMiddleware } from "./routes/middleware/auth.js";
+import { createOntologyRoutes } from "./routes/ontology.js";
 import { createOrgRoutes } from "./routes/org.js";
 import { createRelationRoutes } from "./routes/relations.js";
 import { createSearchRoutes } from "./routes/search.js";
@@ -95,6 +98,7 @@ export interface ServerServices {
   readonly discoverer: DiscovererPort;
   readonly documents: DocumentService;
   readonly ontology: OntologyService;
+  readonly conceptTypes: ConceptTypesService;
   readonly domains: DomainService;
   readonly accessPolicy: AccessPolicyService;
   readonly proposals: ProposalService;
@@ -121,6 +125,8 @@ export interface ServerServices {
 }
 
 function buildHonoApp(services: ServerServices) {
+  // 行数红线（AGENTS §3 ≤400）下的局部短别名：仅组装路由挂载用，语义零变化。
+  const s = services;
   const base = new Hono<AppEnv>();
 
   // v2.1 M19（契约 07 §2.5）：请求上下文中间件最先挂载——收发 X-Request-Id 并以
@@ -160,67 +166,39 @@ function buildHonoApp(services: ServerServices) {
 
   // Mount all domain route slices at "/" (each route uses API_PATHS.* directly — zero double "/api/api/")
   const app = base
+    .route("/", createSystemRoutes(s.system, s.documents, s.security, s.changesCursor))
+    .route("/", createDocumentRoutes(s.documents))
     .route(
       "/",
-      createSystemRoutes(
-        services.system,
-        services.documents,
-        services.security,
-        services.changesCursor,
-      ),
+      createSettingsRoutes(s.ontology, s.documents, s.watcher, s.proposals, s.accessPolicy),
     )
-    .route("/", createDocumentRoutes(services.documents))
+    .route("/", createDomainRoutes(s.domains, s.documents))
+    .route("/", createOntologyRoutes(s.conceptTypes))
     .route(
       "/",
-      createSettingsRoutes(
-        services.ontology,
-        services.documents,
-        services.watcher,
-        services.proposals,
-        services.accessPolicy,
-      ),
+      createAiRoutes(s.ai, s.discoveryPipeline, s.wikiDrafter, s.talosGate, s.discoveryJobRunner),
     )
-    .route("/", createDomainRoutes(services.domains, services.documents))
-    .route(
-      "/",
-      createAiRoutes(
-        services.ai,
-        services.discoveryPipeline,
-        services.wikiDrafter,
-        services.talosGate,
-        services.discoveryJobRunner,
-      ),
-    )
-    .route(
-      "/",
-      createConceptRoutes(
-        services.ontology,
-        services.search,
-        services.proposals,
-        services.activity,
-        services.talosGate,
-      ),
-    )
-    .route("/", createRelationRoutes(services.ontology, services.proposals, services.talosGate))
-    .route("/", createGovernanceRoutes(services.triageQueue, services.governanceProposals))
-    .route("/", createAssistRoutes(services.assist, services.assistAdoption))
-    .route("/", createGraphRoutes(services.ontology))
-    .route("/", createSearchRoutes(services.search))
-    .route("/", createMcpRoutes(services.mcp, services.config))
+    .route("/", createConceptRoutes(s.ontology, s.search, s.proposals, s.activity, s.talosGate))
+    .route("/", createRelationRoutes(s.ontology, s.proposals, s.talosGate))
+    .route("/", createGovernanceRoutes(s.triageQueue, s.governanceProposals))
+    .route("/", createAssistRoutes(s.assist, s.assistAdoption))
+    .route("/", createGraphRoutes(s.ontology))
+    .route("/", createSearchRoutes(s.search))
+    .route("/", createMcpRoutes(s.mcp, s.config))
     .route(
       "/",
       createMcpTokenRoutes({
-        collab: services.collab,
-        auditChain: services.auditChain,
-        localSecurity: services.localSecurity,
-        mcp: services.mcp,
-        domains: services.domains,
+        collab: s.collab,
+        auditChain: s.auditChain,
+        localSecurity: s.localSecurity,
+        mcp: s.mcp,
+        domains: s.domains,
       }),
     )
-    .route("/", createAuthRoutes(services.authStack, services.collab, services.auditChain))
-    .route("/", createOrgRoutes(services.org))
-    .route("/", createBackupRoutes(services.backup))
-    .route("/", createAuditRoutes(services.auditChainService));
+    .route("/", createAuthRoutes(s.authStack, s.collab, s.auditChain))
+    .route("/", createOrgRoutes(s.org))
+    .route("/", createBackupRoutes(s.backup))
+    .route("/", createAuditRoutes(s.auditChainService));
 
   return app;
 }
@@ -270,6 +248,10 @@ export function createApp(options: CreateAppOptions) {
     createOntologyProjectionEnricher(store, (text) => ai.piiGuard.inspectForTagging(text)),
   );
   store.setSnippetSanitizer?.((text) => ai.piiGuard.maskForDisplay(text));
+  // M24（契约 06 §一.2）：概念卡 updated_at 解析器（collab 协作记录优先 → 文件 mtime 兜底）
+  store.setConceptUpdatedAtResolver?.(
+    createConceptUpdatedAtResolver({ collab, store, libraryRealDir }),
+  );
   const discoverer = options.discoverer ?? new RemarkWikilinkDiscoverer();
   const documents = new DocumentService(
     libraryRealDir,
@@ -280,6 +262,8 @@ export function createApp(options: CreateAppOptions) {
     auditChain,
   );
   const ontology = new OntologyService(store, command, collab);
+  // M24（VAL-13）：概念类型注册表（C 档系统配置，仅 Owner 写）
+  const conceptTypes = new ConceptTypesService(store, command);
   const domains = new DomainService(store, command, collab);
   // v1.3 独立访问策略（ADR-073）：GET 生效态 + PATCH VAL-07 原子升级写盘与派生门禁列重算
   const accessPolicy = new AccessPolicyService(store, command);
@@ -305,7 +289,13 @@ export function createApp(options: CreateAppOptions) {
   const activity = new ActivityService(store, collab);
   const triageQueue = new TriageQueueService(store, collab, auditChain);
   const governanceProposals = new ChangeProposalService(store, command, collab, auditChain);
-  const { assist, assistAdoption } = createAssistStack(store, collab, command, governanceProposals); // M23: Rule 3/5c
+  const { assist, assistAdoption } = createAssistStack(
+    store,
+    collab,
+    command,
+    governanceProposals,
+    libraryRealDir,
+  ); // M23: Rule 3/5c
   const talosGate = new TalosGovernanceGate(store, governanceProposals);
   const changesCursor = new ChangesCursorService(collab);
   const watcher = new LibraryWatcher({
@@ -366,6 +356,7 @@ export function createApp(options: CreateAppOptions) {
     discoverer,
     documents,
     ontology,
+    conceptTypes,
     domains,
     accessPolicy,
     proposals,

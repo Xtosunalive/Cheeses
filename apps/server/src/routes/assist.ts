@@ -34,6 +34,9 @@ export function createAssistRoutes(assist: AssistService, adoption: AssistAdopti
       const query = parseQuery(c, RelationPreviewQuerySchema);
       return c.json(assist.previewRelation(query), 200);
     })
+    .get(API_PATHS.ASSIST_CLEANUP, (c) => {
+      return c.json(assist.scanCleanupList(), 200);
+    })
     .post(API_PATHS.ASSIST_DEDUPE_ACCEPT, async (c) => {
       const body = await parseJsonBody(c, DedupeAcceptRequestSchema);
       const result = await adoption.acceptDedupe(body, c.get("auth"));

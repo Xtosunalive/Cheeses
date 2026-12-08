@@ -16,6 +16,7 @@ import {
   findDuplicateConceptMatches,
   validateConceptKnowledgeGranularity,
   validateConceptNameNotEmpty,
+  validateConceptTypeKey,
   validateProperties,
 } from "./validator.js";
 
@@ -110,6 +111,8 @@ export async function mergeAndApplyConceptUpdateImpl(
 
   const merged = mergeResult.merged;
   validateConceptNameNotEmpty(merged.name);
+  // v3.0 M24（VAL-13）：合并结果若携带非空 type，同样必须已注册（省略 = 未分类放行）
+  validateConceptTypeKey(merged.type, kernel.store.getOntology().concept_types);
   validateConceptKnowledgeGranularity({
     summary: merged.summary,
     key_points: merged.key_points,
@@ -131,6 +134,7 @@ export async function mergeAndApplyConceptUpdateImpl(
     id: merged.id,
     domain_ids: merged.domain_ids,
     name: merged.name,
+    ...(merged.type ? { type: merged.type } : {}),
     aliases: merged.aliases,
     summary: merged.summary,
     tags: merged.tags,

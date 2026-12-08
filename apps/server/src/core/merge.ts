@@ -10,6 +10,8 @@ import { evidenceIdentityKey } from "./validator.js";
 
 export interface MergeConceptPatch {
   readonly name?: string;
+  /** v3.0 M24（VAL-13）：可选概念类型；null/空串 = 清为未分类，省略 = 不触碰。 */
+  readonly type?: string | null;
   readonly aliases?: readonly string[];
   readonly summary?: string;
   readonly key_points?: readonly string[];
@@ -246,6 +248,20 @@ export function mergeConceptThreeWay(
     }
   }
 
+  // 2.5 Scalar: type（v3.0 M24 VAL-13；null/空串 = 清为未分类，省略 = 保留现值）
+  let mergedType: string | undefined = current.type;
+  if (incomingPatch.type !== undefined) {
+    const incomingType = incomingPatch.type?.trim() || undefined;
+    const cChanged = (current.type ?? undefined) !== (base.type ?? undefined);
+    const iChanged = incomingType !== (base.type ?? undefined);
+    if (cChanged && iChanged && (current.type ?? undefined) !== incomingType) {
+      conflictFields.push("type");
+    } else if (iChanged) {
+      mergedType = incomingType;
+      mergedFields.push("type");
+    }
+  }
+
   // 3. Block: key_points
   const incomingKeyPoints =
     incomingPatch.key_points !== undefined
@@ -297,19 +313,27 @@ export function mergeConceptThreeWay(
     };
   }
 
+  // v3.0 M24（VAL-13）：type 需支持「清为未分类」，不能用 ...current 携带旧值——
+  // 先摘除现值，仅在合并结果非空时回填（省略键即未分类，保持旧文件字节兼容）。
+  const { type: _currentType, ...currentRest } = current;
+  const mergedConcept: Concept = {
+    ...currentRest,
+    name: mergedName,
+    aliases: aliasesMerged.value,
+    summary: mergedSummary,
+    key_points: mergedKeyPoints,
+    tags: tagsMerged.value,
+    domain_ids: domainsMerged.value.length > 0 ? domainsMerged.value : current.domain_ids,
+    properties: mergedProperties,
+    evidence: evidenceMerged.value,
+  };
+  if (mergedType) {
+    mergedConcept.type = mergedType;
+  }
+
   return {
     conflict: false,
-    merged: {
-      ...current,
-      name: mergedName,
-      aliases: aliasesMerged.value,
-      summary: mergedSummary,
-      key_points: mergedKeyPoints,
-      tags: tagsMerged.value,
-      domain_ids: domainsMerged.value.length > 0 ? domainsMerged.value : current.domain_ids,
-      properties: mergedProperties,
-      evidence: evidenceMerged.value,
-    },
+    merged: mergedConcept,
     merged_fields: mergedFields,
   };
 }

@@ -31,6 +31,8 @@ import {
   normalizeIgnorePathPrefix,
   validateConceptKnowledgeGranularity,
   validateConceptNameNotEmpty,
+  validateConceptTypeDefs,
+  validateConceptTypeKey,
   validateIgnorePathEntry,
   validateProperties,
   validateRelationRationale,
@@ -562,5 +564,128 @@ describe("SPEC validator.test.ts (v3.0 VAL-14 / VAL-15)", () => {
     expect(isShortEnglishTerm("数据库")).toBe(false);
     expect(isShortEnglishTerm("123")).toBe(false);
     expect(isShortEnglishTerm("")).toBe(false);
+  });
+});
+
+describe("VAL-13 可选概念类型（v3.0 M24，契约 06 §三）", () => {
+  const registeredTypes = [
+    { key: "tool", label: "工具", suggested_property_keys: [] },
+    { key: "person", label: "人物", suggested_property_keys: ["affiliation"] },
+  ];
+
+  it("validateConceptTypeKey: 未注册 key 422（rule=VAL-13）、已注册放行、省略/null/空白 = 未分类放行", () => {
+    expect(() => validateConceptTypeKey("tool", registeredTypes)).not.toThrow();
+    expect(() => validateConceptTypeKey(undefined, registeredTypes)).not.toThrow();
+    expect(() => validateConceptTypeKey(null, registeredTypes)).not.toThrow();
+    expect(() => validateConceptTypeKey("   ", registeredTypes)).not.toThrow();
+    try {
+      validateConceptTypeKey("ghost", registeredTypes);
+      expect.unreachable("Expected 422 CheesesError");
+    } catch (err) {
+      expect(err).toBeInstanceOf(CheesesError);
+      expect((err as CheesesError).status).toBe(422);
+      expect((err as CheesesError).toEnvelope().error.details?.[0]?.rule).toBe("VAL-13");
+    }
+  });
+
+  it("validateConceptTypeDefs: key 重复 422、label 空 422、合法注册表放行", () => {
+    expect(() => validateConceptTypeDefs(registeredTypes)).not.toThrow();
+    try {
+      validateConceptTypeDefs([
+        { key: "tool", label: "工具", suggested_property_keys: [] },
+        { key: "tool", label: "重复键", suggested_property_keys: [] },
+      ]);
+      expect.unreachable("Expected 422 CheesesError");
+    } catch (err) {
+      expect(err).toBeInstanceOf(CheesesError);
+      expect((err as CheesesError).status).toBe(422);
+      expect((err as CheesesError).toEnvelope().error.details?.[0]?.rule).toBe("VAL-13");
+    }
+    try {
+      validateConceptTypeDefs([{ key: "empty-label", label: "   ", suggested_property_keys: [] }]);
+      expect.unreachable("Expected 422 CheesesError");
+    } catch (err) {
+      expect((err as CheesesError).status).toBe(422);
+    }
+  });
+
+  it("旧库零迁移：无 concept_types 的库启动零报错，写未注册 type 422 且省略 type 正常落盘", async () => {
+    const vault = createTempVault("cheeses-val13-legacy-");
+    const { app, services } = createApp({ libraryRealDir: vault.realDir, watcherEnabled: false });
+    await services.system.initializeOnBoot();
+
+    // 未注册 type → 422 VAL-13
+    const rejected = await jsonRequest(app, "POST", API_PATHS.CONCEPTS, {
+      name: "未注册类型概念",
+      type: "ghost",
+      summary: "带未注册类型的概念应被拦截。",
+      key_points: ["要点一"],
+    });
+    expect(rejected.status).toBe(422);
+    const envelope = ApiErrorEnvelopeSchema.parse(rejected.json);
+    expect(envelope.error.details?.[0]?.rule).toBe("VAL-13");
+
+    // 省略 type（旧库兼容路径）→ 正常创建且卡片不产 type 字段
+    const created = await jsonRequest(app, "POST", API_PATHS.CONCEPTS, {
+      name: "未分类概念",
+      summary: "省略 type 即未分类，旧库零迁移。",
+      key_points: ["要点一"],
+    });
+    expect(created.status).toBe(200);
+    expect((created.json as { concept: { type?: string } }).concept.type).toBeUndefined();
+
+    vault.cleanup();
+  });
+
+  it("注册后落盘：createConcept 带已注册 type 写入 frontmatter，序列化往返保留 type", async () => {
+    const vault = createTempVault("cheeses-val13-registered-");
+    fs.mkdirSync(path.join(vault.realDir, "ontology"), { recursive: true });
+    fs.writeFileSync(
+      path.join(vault.realDir, "ontology", "ontology.yaml"),
+      [
+        'spec_version: "1.0"',
+        "ontology_version: 1",
+        "domains:",
+        `  - id: ${DEFAULT_DOMAIN_ID}`,
+        "    name: 默认域",
+        "    description: 默认知识域",
+        "    color: sky",
+        "    match_tags: []",
+        "    linked_doc_ids: []",
+        "    linked_dir_prefixes: []",
+        "rules: []",
+        "tags: []",
+        "source_roots: []",
+        "ignore_paths: []",
+        "relation_types:",
+        "  - key: RELATED_TO",
+        "    display_name: 关联",
+        "concept_types:",
+        "  - key: tool",
+        "    label: 工具",
+        "    suggested_property_keys: [version, url]",
+      ].join("\n"),
+      "utf8",
+    );
+
+    const { app, services } = createApp({ libraryRealDir: vault.realDir, watcherEnabled: false });
+    await services.system.initializeOnBoot();
+
+    const created = await jsonRequest(app, "POST", API_PATHS.CONCEPTS, {
+      name: "已分类概念",
+      type: "tool",
+      summary: "注册类型可直接选用，推荐属性留空不拦。",
+      key_points: ["要点一"],
+      properties: {},
+    });
+    expect(created.status).toBe(200);
+    expect((created.json as { concept: { type?: string } }).concept.type).toBe("tool");
+
+    // 磁盘 frontmatter 保留可选 type；省略键场景字节兼容由零迁移用例覆盖
+    const files = fs.readdirSync(path.join(vault.realDir, "concepts"));
+    const raw = fs.readFileSync(path.join(vault.realDir, "concepts", files[0]!), "utf8");
+    expect(raw).toContain("type: tool");
+
+    vault.cleanup();
   });
 });
