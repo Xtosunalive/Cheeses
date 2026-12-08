@@ -18,6 +18,7 @@ function closeStore(store: ReturnType<typeof createApp>["services"]["store"]): v
 async function createNamedConcept(
   services: ReturnType<typeof createApp>["services"],
   name: string,
+  domainIds: string[] = [],
 ) {
   return services.command.createConcept({
     name,
@@ -27,6 +28,7 @@ async function createNamedConcept(
     tags: [],
     properties: {},
     allow_duplicate_name: true,
+    ...(domainIds.length > 0 ? { domain_ids: domainIds } : {}),
   });
 }
 
@@ -102,6 +104,73 @@ describe("AssistService.scanRelationSuggestions 建图建议（双路隔离）",
     expect(scan.total).toBeLessThanOrEqual(1);
     expect(scan.allowed_relation_types.length).toBeGreaterThanOrEqual(1);
     expect(scan.scanned_at.length).toBeGreaterThan(0);
+    closeStore(services.store);
+    vault.cleanup();
+  });
+
+  it("domain_id 域剪枝：仅保留任一端点命中目标域的建议，且先剪枝再截断", async () => {
+    const vault = createTempVault("cheeses-assist-rel-domain-");
+    const { app, services } = createApp({ libraryRealDir: vault.realDir, watcherEnabled: false });
+
+    // 建一个非默认域「专域」，域内丁-枢纽-戊成链产建议；默认域甲-枢纽-乙成链产建议
+    const domainRes = await app.request("/api/domains", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "专域" }),
+    });
+    expect(domainRes.status).toBe(200);
+    const domainId = ((await domainRes.json()) as { domain: { id: string } }).domain.id;
+
+    const jiading = await createNamedConcept(services, "域内丁", [domainId]);
+    const hub = await createNamedConcept(services, "域内枢纽", [domainId]);
+    const wu = await createNamedConcept(services, "域内戊", [domainId]);
+    const jia = await createNamedConcept(services, "域外甲");
+    const yi = await createNamedConcept(services, "域外乙");
+    await services.command.createRelation(
+      relationInput(jiading.concept.id, hub.concept.id, "RELATED_TO", "丁枢纽显式关联。"),
+    );
+    await services.command.createRelation(
+      relationInput(hub.concept.id, wu.concept.id, "RELATED_TO", "枢纽戊显式关联。"),
+    );
+    await services.command.createRelation(
+      relationInput(jia.concept.id, hub.concept.id, "RELATED_TO", "甲枢纽跨域显式关联。"),
+    );
+    await services.command.createRelation(
+      relationInput(hub.concept.id, yi.concept.id, "RELATED_TO", "枢纽乙跨域显式关联。"),
+    );
+
+    const pairKey = (item: { source: { concept_id: string }; target: { concept_id: string } }) =>
+      [item.source.concept_id, item.target.concept_id].sort().join("|");
+    const dingWu = [jiading.concept.id, wu.concept.id].sort().join("|");
+    const jiaYi = [jia.concept.id, yi.concept.id].sort().join("|");
+
+    // 全量（无 domain_id）：两条建议齐备
+    const all = services.assist.scanRelationSuggestions({ limit: 50 });
+    const allKeys = all.items.map(pairKey);
+    expect(allKeys).toContain(dingWu);
+    expect(allKeys).toContain(jiaYi);
+
+    // 限定「专域」：仅保留任一端点命中专域的建议（丁-戊、以及跨域对甲-枢纽/枢纽-乙，
+    // 甲乙均在专域枢纽的两侧 —— 即所有含专域端点的对；纯默认域对甲-乙被剪掉）
+    const scoped = services.assist.scanRelationSuggestions({ domain_id: domainId, limit: 50 });
+    const scopedKeys = scoped.items.map(pairKey);
+    expect(scopedKeys).toContain(dingWu);
+    expect(scopedKeys).not.toContain(jiaYi);
+    for (const item of scoped.items) {
+      const touchesDomain =
+        item.source.domain_ids.includes(domainId) || item.target.domain_ids.includes(domainId);
+      expect(touchesDomain).toBe(true);
+    }
+
+    // 先剪枝再截断：limit=1 时仍只返回命中专域的建议
+    const scopedCapped = services.assist.scanRelationSuggestions({ domain_id: domainId, limit: 1 });
+    expect(scopedCapped.items.length).toBeLessThanOrEqual(1);
+    if (scopedCapped.items.length === 1) {
+      const item = scopedCapped.items[0]!;
+      expect(
+        item.source.domain_ids.includes(domainId) || item.target.domain_ids.includes(domainId),
+      ).toBe(true);
+    }
     closeStore(services.store);
     vault.cleanup();
   });

@@ -2,7 +2,7 @@ import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { toast } from "@/lib/toast";
 import type { DedupeCandidate, DedupeRef } from "@cheeses/shared";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
   Button,
@@ -74,6 +74,7 @@ function RefBlock({ ref: dedupeRef }: { ref: DedupeRef }) {
 /** 去重候选抽屉（v3.0 M23 / VAL-14）：扫描 → 逐条裁决 / 非歧义批量合并 / 永久忽略。 */
 export function DedupeCandidatesDrawer({ open, onClose, domainId }: DedupeCandidatesDrawerProps) {
   const { token } = theme.useToken();
+  const queryClient = useQueryClient();
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [queuedFingerprints, setQueuedFingerprints] = useState<ReadonlySet<string>>(new Set());
   const [evidenceExpanded, setEvidenceExpanded] = useState<ReadonlySet<string>>(new Set());
@@ -114,7 +115,8 @@ export function DedupeCandidatesDrawer({ open, onClose, domainId }: DedupeCandid
       apiClient.rejectDedupeCandidate(toPairPayload(candidate)),
     onSuccess: async () => {
       toast.success("已永久忽略该候选，以后不会再出现");
-      await scanQuery.refetch();
+      // 全量失效联动缓存：概念列表 / 待确认徽标 / 图谱即时刷新（与 CreateRelationDialog 同口径）
+      await queryClient.invalidateQueries();
     },
     onError: (err) => handleError(err, "忽略候选失败，请重试。"),
   });
@@ -129,7 +131,7 @@ export function DedupeCandidatesDrawer({ open, onClose, domainId }: DedupeCandid
       } else {
         toast.success("已合并为同一概念");
       }
-      await scanQuery.refetch();
+      await queryClient.invalidateQueries();
     },
     onError: (err) => handleError(err, "合并候选失败，请重试。"),
   });
@@ -147,7 +149,7 @@ export function DedupeCandidatesDrawer({ open, onClose, domainId }: DedupeCandid
           ? `已合并 ${res.applied_count} 条，${res.queued_count} 条转维护者审批`
           : `已合并 ${res.applied_count} 条`,
       );
-      await scanQuery.refetch();
+      await queryClient.invalidateQueries();
     },
     onError: (err) => handleError(err, "批量合并失败，请重试。"),
   });

@@ -2,7 +2,7 @@ import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { toast } from "@/lib/toast";
 import { type RelationSuggestion, relationTypeDisplayName } from "@cheeses/shared";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
   Button,
@@ -38,6 +38,7 @@ export function RelationSuggestionsDrawer({
   domainId,
 }: RelationSuggestionsDrawerProps) {
   const { token } = theme.useToken();
+  const queryClient = useQueryClient();
   const [selectedTypes, setSelectedTypes] = useState<Record<string, string>>({});
   const [previewedKeys, setPreviewedKeys] = useState<ReadonlySet<string>>(new Set());
   const [previewFingerprint, setPreviewFingerprint] = useState<string | null>(null);
@@ -59,7 +60,6 @@ export function RelationSuggestionsDrawer({
       setPreviewFingerprint(null);
     }
   }, [open]);
-
   const items = suggestionsQuery.data?.items ?? [];
 
   const typeName = (key: string): string =>
@@ -76,7 +76,8 @@ export function RelationSuggestionsDrawer({
       }),
     onSuccess: async () => {
       toast.success("已永久忽略该建议，以后不会再出现");
-      await suggestionsQuery.refetch();
+      // 全量失效联动缓存：概念列表 / 待确认徽标 / 图谱 / 提案队列即时刷新（与 CreateRelationDialog 同口径）
+      await queryClient.invalidateQueries();
     },
     onError: (err) =>
       toast.error(err instanceof ApiClientError ? err.message : "忽略建议失败，请重试。"),
@@ -95,7 +96,7 @@ export function RelationSuggestionsDrawer({
       toast.success(res.queued ? "已转维护者审批" : "已写入关系图谱");
       setPreviewFingerprint(null);
       setAcceptError(null);
-      await suggestionsQuery.refetch();
+      await queryClient.invalidateQueries();
     },
     onError: (err) => {
       setAcceptError(err instanceof ApiClientError ? err.message : "写入关系失败，请重试。");

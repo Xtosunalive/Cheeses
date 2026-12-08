@@ -256,7 +256,16 @@ export function scanRelationSuggestions(
   items.sort(
     (a, b) => b.combined_score - a.combined_score || a.fingerprint.localeCompare(b.fingerprint),
   );
-  const capped = items.slice(0, query.limit);
+  // 域工作区剪枝（与 dedupe-detector 同口径）：任一端点命中目标域即保留，先剪枝再截断
+  const scopeDomainId = query.domain_id;
+  const inScope = scopeDomainId
+    ? items.filter(
+        (item) =>
+          item.source.domain_ids.includes(scopeDomainId) ||
+          item.target.domain_ids.includes(scopeDomainId),
+      )
+    : items;
+  const capped = inScope.slice(0, query.limit);
   return {
     items: capped,
     total: capped.length,
