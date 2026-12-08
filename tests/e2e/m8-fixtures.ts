@@ -205,13 +205,15 @@ export function startMockLlmEndpoint(): Promise<MockLlmEndpoint> {
         }
 
         requests.push(record);
-        // 跨篇同义归并请求（M10 验收期新增阶段，契约 R9 阶段 2）：统一回空簇，
-        // 不消耗既有响应脚本、不改变既有用例的发现/归并断言口径
+        // 跨篇同义归并请求（M10 验收期新增阶段，契约 R9 阶段 2）：响应脚本优先——
+        // M18（R18/AC-R18-01）跨人网络效应用例需脚本化归并回包（跨作者归并组）；
+        // 脚本未接管（返回 undefined）时维持既有口径统一回空簇，既有用例零回归
         const bodyText =
           typeof record.json === "string" ? record.json : JSON.stringify(record.json);
         if (bodyText.includes("【跨篇同义归并候选清单】")) {
-          res.writeHead(200, { "content-type": "application/json" });
-          res.end(JSON.stringify(buildChatCompletion('{"clusters":[]}')));
+          const scripted = responseScript(record);
+          res.writeHead(scripted?.status ?? 200, { "content-type": "application/json" });
+          res.end(JSON.stringify(scripted?.body ?? buildChatCompletion('{"clusters":[]}')));
           return;
         }
         const scripted = responseScript(record);

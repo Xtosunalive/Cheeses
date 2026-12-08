@@ -77,7 +77,7 @@ import {
  * M9 API 段（剧本 11 + 12 / AC-R9-01~04 / VAL-08 / ADR-052，契约 07 §2.2）：
  * - ①② 发现两阶段全链：围栏出域契约、防幻觉门计数、decisions.yaml 拒绝指纹永不复活、
  *   同义归并采纳（merge_pending）→ 概念确认 → 候选关系确认与永久驳回；
- * - ③ 坏 JSON 回喂重试 1 次 / 连续非法整批作废（run failed）；
+ * - ③ ADR-093 双分支：畸形不回喂整批作废（run failed）；可解析 Schema 不合回喂重试 1 次恢复；
  * - ④ PII 双模式云端出域实测（自动跳过 0 出网 / 自动脱敏还原 0 残留）；
  * - ⑤ 目录范围与增量水位（未变更 0 处理、改盘后复跑 1 篇）；
  * - ⑥ Wiki 起草 + CAS 双指纹落盘（fill / append / 409 并发冲突 / 用户微调 / 放弃草稿）；
@@ -574,15 +574,51 @@ export async function runM9AiDiscoveryWikiSuite(runCase: CaseRunner): Promise<vo
     );
 
     await runCase(
-      "M9-API ③: 坏 JSON 回喂重试 —— 首次非法回喂校验错误后恢复；连续非法整批作废 run failed",
+      "M9-API ③（ADR-093 双分支）: 畸形（不可解析）JSON 不回喂恰 1 次出网整批作废（run failed + 错误/审计可观测）；可解析但 Schema 不合保留回喂重试 1 次恢复",
       async () => {
+        // —— 分支 A：畸形（不可解析）→ M18 新语义：不回喂垃圾，恰 1 次出网整批作废 ——
+        mock.setResponseScript(() => ({
+          status: 200,
+          body: buildChatCompletion("这不是合法 JSON 输出"),
+        }));
+        mock.clearRequests();
+        const malformed = await runDiscovery(api, {
+          scope: "document",
+          document_id: jwtADocId,
+          force: true,
+        });
+        assert.equal(malformed.status, "failed", "畸形输出必须整批作废（run failed）");
+        assert.equal(malformed.pending_concepts_added, 0);
+        // 不回喂：恰 1 次出网，且首次调用严禁携带回喂报错（无 assistant 残文回喂）
+        assert.equal(mock.requests.length, 1, "畸形必须恰 1 次出网（零回喂）");
+        assert.ok(!mock.requests[0]!.rawBody.includes("重新输出"), "畸形路径严禁回喂报错");
+        // M18 显式口径：畸形不属于「补齐/截断作废」两桶，incomplete_batches 显式为 0
+        assert.equal(malformed.incomplete_batches, 0);
+        // 错误/审计可观测（HTTP 面）：llm_call 审计落畸形作废行
+        const malformedAudit = await api.expectSuccess(
+          "GET",
+          `${API_PATHS.AUDIT_LOGS}?limit=50&category=llm_call`,
+          AuditLogsResponseSchema,
+        );
+        assert.ok(
+          malformedAudit.items.some(
+            (i) =>
+              i.status === "error" && i.summary.includes("整批作废") && i.summary.includes("畸形"),
+          ),
+          "畸形作废必须落 llm_call 审计（错误可观测）",
+        );
+
+        // —— 分支 B：可解析但 Schema 不合 → 回喂重试 1 次恢复（ADR-052 既有语义保留）——
         let callCount = 0;
         mock.setResponseScript(() => {
           callCount += 1;
           return {
             status: 200,
             body: buildChatCompletion(
-              callCount % 2 === 1 ? "这不是合法 JSON 输出" : buildGoodDiscoveryOutput(),
+              callCount % 2 === 1
+                ? // 可解析 JSON，但 concepts 非数组（Schema strict 不合 → 走回喂重试，非畸形）
+                  JSON.stringify({ concepts: "not-an-array", relations: [], clusters: [] })
+                : buildGoodDiscoveryOutput(),
             ),
           };
         });
@@ -594,27 +630,13 @@ export async function runM9AiDiscoveryWikiSuite(runCase: CaseRunner): Promise<vo
         });
         assert.equal(recovered.status, "completed", "回喂重试后必须恢复完成");
         assert.equal(recovered.processed_docs, 1);
-        assert.equal(mock.requests.length, 2, "首次非法 + 回喂重试恰好 2 次出网");
+        assert.equal(mock.requests.length, 2, "Schema 不合 + 回喂重试恰好 2 次出网");
         assert.ok(!mock.requests[0]!.rawBody.includes("重新输出"), "首次调用严禁携带回喂报错");
         assert.ok(
           mock.requests[1]!.rawBody.includes("重新输出") &&
             mock.requests[1]!.rawBody.includes("结构化校验"),
           "重试调用必须回喂结构化校验错误",
         );
-
-        mock.setResponseScript(() => ({
-          status: 200,
-          body: buildChatCompletion("{{{连续非法"),
-        }));
-        mock.clearRequests();
-        const failed = await runDiscovery(api, {
-          scope: "document",
-          document_id: jwtADocId,
-          force: true,
-        });
-        assert.equal(failed.status, "failed", "连续 2 次非法必须整批作废");
-        assert.equal(failed.pending_concepts_added, 0);
-        assert.equal(mock.requests.length, 2, "重试上限恰好 1 次");
       },
     );
 

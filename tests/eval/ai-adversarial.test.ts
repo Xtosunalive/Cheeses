@@ -365,14 +365,37 @@ describe("ai-adversarial（M9 六类离线对抗夹具）", () => {
     expect(world.services.store.listPendingRelations()).toHaveLength(0);
   });
 
-  it("4. 坏 JSON 回喂重试 1 次：重试消息携带结构化校验报错并恢复；连续非法整批作废 run failed", async () => {
+  it("4. ADR-093 双分支对抗：畸形（不可解析）JSON 不回喂整批作废且错误可观测（run=failed）；可解析但 Schema 不合保留回喂重试 1 次恢复（语义未变）", async () => {
     const world = await seedAuthorizedWorld();
     setDiscoveryEnv();
+
+    // —— 分支 A：畸形（不可解析）→ M18 新语义：不回喂垃圾、恰 1 次出网整批作废、错误可观测 ——
+    const { caller: malformedCaller, calls: malformedCalls } = makeFakeLlm(() => "这不是合法 JSON");
+    const malformed = await buildPipeline(world.services, malformedCaller).runDiscovery({
+      scope: "document",
+      document_id: world.docId,
+    });
+    expect(malformed.status).toBe("failed");
+    expect(malformed.pending_concepts_added).toBe(0);
+    // 畸形不回喂：恰 1 次出网，重试消息绝不携带残文（无 assistant 回喂消息）
+    expect(malformedCalls).toHaveLength(1);
+    expect(malformedCalls[0]!.messages.some((m) => m.role === "assistant")).toBe(false);
+    // 错误可观测：run error_message 落「畸形/整批作废」摘要，审计同步可见
+    const malformedError = world.services.store.getLatestAiRun()?.error_message ?? "";
+    expect(malformedError).toContain("整批作废");
+    expect(
+      world.services.store
+        .listRecentAuditLogs(20)
+        .some((log) => log.detail_summary.includes("输出畸形")),
+    ).toBe(true);
+
+    // —— 分支 B：可解析但 Schema 不合 → 回喂重试 1 次恢复（ADR-052 既有语义保留）——
     let flip = false;
     const { caller, calls } = makeFakeLlm(() => {
       if (!flip) {
         flip = true;
-        return "这不是合法 JSON";
+        // 可解析 JSON，但 concepts 非数组（Schema strict 不合 → 走回喂重试，非畸形）
+        return JSON.stringify({ concepts: "not-an-array", relations: [], clusters: [] });
       }
       return GOOD_OUTPUT;
     });
@@ -380,9 +403,11 @@ describe("ai-adversarial（M9 六类离线对抗夹具）", () => {
     const recovered = await pipeline.runDiscovery({
       scope: "document",
       document_id: world.docId,
+      force: true,
     });
     expect(recovered.status).toBe("completed");
     expect(recovered.pending_concepts_added).toBe(2);
+    // 回喂重试恰好 1 次：重试消息携带结构化校验报错（assistant 残文 + user 重试指令）
     expect(calls).toHaveLength(2);
     const retryMessages = calls[1]!.messages;
     expect(retryMessages).toHaveLength(4);
@@ -390,17 +415,6 @@ describe("ai-adversarial（M9 六类离线对抗夹具）", () => {
     expect(retryMessages[3]!.role).toBe("user");
     expect(retryMessages[3]!.content).toContain("结构化校验");
     expect(retryMessages[3]!.content).toContain("重新输出");
-
-    const { caller: badCaller, calls: badCalls } = makeFakeLlm(() => "{{{连续非法");
-    const failed = await buildPipeline(world.services, badCaller).runDiscovery({
-      scope: "document",
-      document_id: world.docId,
-      force: true,
-    });
-    expect(failed.status).toBe("failed");
-    expect(failed.pending_concepts_added).toBe(0);
-    expect(badCalls).toHaveLength(2);
-    expect(world.services.store.getLatestAiRun()?.error_message).toContain("整批作废");
   });
 
   it("5. Prompt Injection 数据围栏：注入正文被围栏为不可信数据，注入概念因证据核验不过 100% 过滤", async () => {

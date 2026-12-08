@@ -25,10 +25,12 @@ import {
   McpGetConceptRelationsOutputSchema,
   McpGetSourceExcerptOutputSchema,
   McpSearchConceptsOutputSchema,
+  McpTokenCreatedResponseSchema,
   type McpToolName,
   McpToolNotFoundSchema,
   SPEC_VERSION,
   UpdateAccessPolicyResponseSchema,
+  apiPathHelpers,
   maskBearerToken,
 } from "../../packages/shared/src/index.js";
 import { ApiClient } from "./api-e2e-context.js";
@@ -134,8 +136,13 @@ interface SeededWorld {
   readonly engineDocId: string;
   readonly allianceDocId: string;
   readonly privateDocId: string;
-  /** readToken()：从库内 local-security.json 直读当前 Bearer 令牌（存储 SSOT，不依赖被测 API）。 */
+  /** readToken()：从库内 local-security.json 直读当前 Bearer 令牌（stdio 兼容面；HTTP 网关 M18 起恒 401）。 */
   readonly readToken: () => string;
+  /**
+   * M18 命名令牌签发（Owner 管理面 POST /api/mcp/tokens，域子集覆盖开放域）：
+   * HTTP /mcp 网关唯一合法放行面；返回一次性明文与 token_id（供吊销对抗）。
+   */
+  readonly mintToken: (name?: string) => Promise<{ token: string; tokenId: string }>;
 }
 
 async function seedMcpWorld(
@@ -256,6 +263,20 @@ async function seedMcpWorld(
     assert.match(parsed.mcp_bearer_token, /^[0-9a-f]{64}$/, "库内令牌必须为 64 位 hex");
     return parsed.mcp_bearer_token;
   };
+  const mintToken = async (
+    name = "M10 对抗命名令牌",
+  ): Promise<{ token: string; tokenId: string }> => {
+    const res = await fetch(`${baseUrl}${API_PATHS.MCP_TOKENS}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name, scoped_domain_ids: [authDomainId] }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    const rawText = await res.text();
+    assert.equal(res.status, 200, `命名令牌签发必须 200: ${rawText.slice(0, 200)}`);
+    const created = McpTokenCreatedResponseSchema.parse(JSON.parse(rawText));
+    return { token: created.token, tokenId: created.info.token_id };
+  };
 
   return {
     authDomainId,
@@ -267,6 +288,7 @@ async function seedMcpWorld(
     allianceDocId: allianceDoc.id,
     privateDocId: privateDoc.id,
     readToken,
+    mintToken,
   };
 }
 
@@ -922,9 +944,11 @@ export async function runMcpProtocolsSuite(): Promise<{
           wrong.exitCode !== 0 && wrong.exitCode !== null,
           `错令牌 stdio spawn 必须以真实非零码退出，实际 exitCode=${String(wrong.exitCode)}, signal=${String(wrong.signal)}\nstdout: ${wrong.stdout.slice(0, 300)}`,
         );
+        // M18 文案升级：错令牌拒绝原因改为多令牌模式措辞（「已拒绝启动（fail-closed）」+
+        // 修复建议指向最新 stdio 配置）；fail-closed 行为断言不变，文案断言跟随新措辞
         assert.ok(
-          wrong.stderr.includes("CHEESES_MCP_BEARER_TOKEN"),
-          `错令牌退出信息必须在 stderr 提示令牌不一致（0 绝对路径），实际 stderr: ${wrong.stderr.slice(0, 300)}`,
+          wrong.stderr.includes("fail-closed") && wrong.stderr.includes("令牌"),
+          `错令牌退出信息必须在 stderr 给出 fail-closed 拒绝原因与令牌修复建议（0 绝对路径），实际 stderr: ${wrong.stderr.slice(0, 300)}`,
         );
         assert.deepEqual(
           wrong.nonJsonStdoutLines,
@@ -959,8 +983,8 @@ export async function runMcpProtocolsSuite(): Promise<{
             `stdio stdout 必须是纯 NDJSON（P1-2 日志静默）: ${exit.nonJsonStdoutLines.slice(0, 3).join(" | ")}`,
           );
           assert.ok(
-            exit.stderr.includes("CHEESES_MCP_BEARER_TOKEN"),
-            `缺令牌启动必须在 stderr 给出提示，实际 stderr: ${exit.stderr.slice(0, 300)}`,
+            exit.stderr.includes("令牌"),
+            `缺令牌启动必须在 stderr 给出令牌信任路径提示，实际 stderr: ${exit.stderr.slice(0, 300)}`,
           );
         }
         assert.ok(
@@ -1102,7 +1126,9 @@ export async function runMcpProtocolsSuite(): Promise<{
     await runCase(
       "M10-5 HTTP 数据门：合法令牌七工具全链路 + NOT_FOUND 同形探测 + total 0 泄露与分页边界 + 三态确定性 ≤200ms (剧本 13①②③④ / AC-R10-02/03/04 / EC-15)",
       async () => {
-        const token = world.readToken();
+        // M18（R19/AC-R19-01）：HTTP 网关只认多令牌表——正向链路改签命名令牌
+        // （域子集覆盖开放域）；legacy 本机令牌打网关恒 401，仅保留负向/stdio 面
+        const { token } = await world.mintToken("M10-5 HTTP 对照令牌");
         const client = new HttpMcpClient(startedServer.baseUrl, token, vault);
         await client.initialize();
 
@@ -1315,7 +1341,7 @@ export async function runMcpProtocolsSuite(): Promise<{
     // M10-6 令牌轮换（双协议立即失效）
     // -----------------------------------------------------------------------
     await runCase(
-      "M10-6 令牌轮换：POST /api/mcp/token/rotate 后旧令牌对 /mcp 与 stdio 立即 401/拒绝，新令牌双协议可用 (AC-R10-01 / EC-15)",
+      "M10-6 令牌失效（M18 语义升级）：rotate 管理面可用；rotate 前后本机令牌打 HTTP 网关均 401、多令牌模式下 stdio 亦 fail-closed；命名令牌签发→网关可用→吊销→立即 401 (AC-R10-01 / AC-R19-01 / EC-15)",
       async () => {
         const oldToken = world.readToken();
         const rotated = await fetchMcpConfigPayload(
@@ -1359,29 +1385,77 @@ export async function runMcpProtocolsSuite(): Promise<{
           `轮换后旧令牌的 stdio spawn 必须以真实非零码退出，实际 exitCode=${String(staleStdio.exitCode)}, signal=${String(staleStdio.signal)}`,
         );
 
-        // 新令牌 HTTP：initialize + tools/list 可用
-        const freshHttp = new HttpMcpClient(startedServer.baseUrl, newToken, vault);
+        // —— M18 契约语义：rotate 出的新「本机」令牌打 HTTP 网关恒 401（网关只认多令牌
+        // 表，不是回归）；其 stdio 向下兼容面不受影响（freshStdio 保留）——
+        const rotatedGateway = await postMcpHttp(
+          startedServer.baseUrl,
+          vault,
+          {
+            jsonrpc: "2.0",
+            id: 2,
+            method: "initialize",
+            params: {
+              protocolVersion: "2025-06-18",
+              capabilities: {},
+              clientInfo: { name: "cheeses-e2e-mcp", version: "1.0.0" },
+            },
+          },
+          { bearer: newToken },
+        );
+        assert.equal(
+          rotatedGateway.status,
+          401,
+          `rotate 新本机令牌打 HTTP 网关必须 401（M18 网关只认多令牌表），实际 ${rotatedGateway.status}`,
+        );
+
+        // —— M18 正向面对照：命名令牌签发 → HTTP initialize + tools/list 可用 ——
+        const named = await world.mintToken("M10-6 命名令牌对照");
+        const freshHttp = new HttpMcpClient(startedServer.baseUrl, named.token, vault);
         await freshHttp.initialize();
         const tools = (await freshHttp.request("tools/list", {})) as { tools?: unknown[] };
-        assert.equal(tools.tools?.length, MCP_TOOL_NAMES.length, "新令牌必须可完整列举 7 工具");
+        assert.equal(tools.tools?.length, MCP_TOOL_NAMES.length, "命名令牌必须可完整列举 7 工具");
 
-        // 新令牌 stdio：initialize + tools/list 可用
-        const freshStdio = StdioMcpClient.spawn(MCP_STDIO_ENTRY, {
+        // —— 吊销对抗：吊销后命名令牌 HTTP 立即 401 严拒不降级 ——
+        const revokeRes = await fetch(
+          `${startedServer.baseUrl}${apiPathHelpers.mcpTokenById(named.tokenId)}`,
+          { method: "DELETE", signal: AbortSignal.timeout(20_000) },
+        );
+        assert.equal(revokeRes.status, 200, `命名令牌吊销必须 200: ${await revokeRes.text()}`);
+        const revokedHttp = await postMcpHttp(
+          startedServer.baseUrl,
+          vault,
+          {
+            jsonrpc: "2.0",
+            id: 3,
+            method: "initialize",
+            params: {
+              protocolVersion: "2025-06-18",
+              capabilities: {},
+              clientInfo: { name: "cheeses-e2e-mcp", version: "1.0.0" },
+            },
+          },
+          { bearer: named.token },
+        );
+        assert.equal(
+          revokedHttp.status,
+          401,
+          `吊销后命名令牌必须立即 401，实际 ${revokedHttp.status}`,
+        );
+
+        // —— 多令牌模式对抗：存在命名令牌后，rotate 出的「本机」令牌在 stdio 同样
+        // fail-closed 拒启（stderr 明示多令牌模式不再放行旧本机令牌）——
+        const freshStdioExit = await runStdioExpectExit({
           CHEESES_LIBRARY_DIR: vault.dir,
           CHEESES_MCP_BEARER_TOKEN: newToken,
         });
-        try {
-          await freshStdio.request("initialize", {
-            protocolVersion: "2025-06-18",
-            capabilities: {},
-            clientInfo: { name: "cheeses-e2e-mcp-stdio", version: "1.0.0" },
-          });
-          freshStdio.notify("notifications/initialized");
-          const stdioTools = (await freshStdio.request("tools/list", {})) as { tools?: unknown[] };
-          assert.equal(stdioTools.tools?.length, MCP_TOOL_NAMES.length);
-        } finally {
-          await freshStdio.close();
-        }
+        assert.ok(
+          freshStdioExit.exitCode !== 0 && freshStdioExit.exitCode !== null,
+          `多令牌模式下本机令牌 stdio spawn 必须 fail-closed 非零退出，实际 exitCode=${String(freshStdioExit.exitCode)}, signal=${String(freshStdioExit.signal)}`,
+        );
+        assert.ok(
+          freshStdioExit.stderr.includes("fail-closed") && freshStdioExit.stderr.includes("令牌"),
+          `本机令牌拒启 stderr 必须给出 fail-closed 原因与修复建议，实际 stderr: ${freshStdioExit.stderr.slice(0, 300)}`,
+        );
 
         // connection-info 必须内嵌新令牌（复制即可用）
         const info = await fetchMcpConfigPayload(

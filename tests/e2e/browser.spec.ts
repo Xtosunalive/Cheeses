@@ -341,7 +341,7 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
       await page.keyboard.press("Escape");
       await expect(floatingToolbar).toHaveCount(0);
 
-      // Step 3 (0.1.4): Click "去确认" on "死信队列" in Document SidePanel -> opens non-blocking right Drawer
+      // Step 3 (0.1.4): Click "确认"（ADR-098 行尾轻量动作） on "死信队列" in Document SidePanel -> opens non-blocking right Drawer
       // so the user can reference the highlighted source line on the left while confirming & polishing on the right!
       const dlqRow = docSidePanel.locator(
         '[data-testid="mentioned-concept-row"][data-concept-name="死信队列"]',

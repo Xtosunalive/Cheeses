@@ -9,6 +9,7 @@ import {
   MCP_TOOL_NOT_FOUND_MESSAGE,
   McpGetConceptOutputSchema,
   McpSearchConceptsOutputSchema,
+  McpTokenCreatedResponseSchema,
   SystemStatusResponseSchema,
   UpdateAccessPolicyResponseSchema,
   apiPathHelpers,
@@ -605,12 +606,22 @@ test.describe("cheeses v1.3 M13 浏览器级 E2E（剧本 15：治理分层与�
       await page.mouse.move(640, 400);
 
       // MCP 门 B：面试域概念 NOT_FOUND（与不存在逐字节同形）且 search total 0 计入；
-      // 工程笔记域对照概念正常 FOUND（证明拦截来自门 B 而非 MCP 断链）
-      const mcpToken = (
-        JSON.parse(
-          fs.readFileSync(path.join(stack.vault.dir, ".cheeses/local-security.json"), "utf8"),
-        ) as { mcp_bearer_token: string }
-      ).mcp_bearer_token;
+      // 工程笔记域对照概念正常 FOUND（证明拦截来自门 B 而非 MCP 断链）。
+      // M18（R19/AC-R19-01）：HTTP 网关只认多令牌表——Owner 签发命名令牌，
+      // 域子集仅覆盖「工程笔记」（面试域结构性不在令牌域内，门 B 与令牌域双重隔离）。
+      // 令牌签发响应按契约内嵌 stdio/http 复制即用配置（宿主机绝对路径 + 明文令牌），
+      // 走专项槽位放行（与 connection-info 同惯法），不经 fetchStackJson 全量路径红线
+      const namedRes = await fetch(`${stack.apiBaseUrl}${API_PATHS.MCP_TOKENS}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: "M13 门 B 对照令牌",
+          scoped_domain_ids: [engineeringDomain.domain.id],
+        }),
+        signal: AbortSignal.timeout(20_000),
+      });
+      expect(namedRes.status, "命名令牌签发必须 200").toBe(200);
+      const mcpToken = McpTokenCreatedResponseSchema.parse(await namedRes.json()).token;
       const mcpCall = async (name: string, args: Record<string, unknown>): Promise<unknown> => {
         const init = await fetch(`${stack.apiBaseUrl}${API_PATHS.MCP_HTTP_ENDPOINT}`, {
           method: "POST",

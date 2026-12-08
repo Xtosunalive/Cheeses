@@ -452,7 +452,8 @@ test.describe("cheeses v2.0 M16 E2E（剧本 19：Glossary 顶层换壳、作者
       await page.getByTestId("glossary-tree-pending").click();
       const triage = page.getByTestId("pending-triage-view");
       await expect(triage).toBeVisible();
-      await expect(triage.getByTestId("pending-triage-title")).toContainText("待我处理");
+      // ADR-098：页内「待我处理」大标题退役（pending-triage-title 锚点退役），名称由左树唯一承载
+      await expect(triage.getByTestId("pending-triage-title")).toHaveCount(0);
       for (const anchor of [
         "concept-tab-all",
         "concept-tab-pending",

@@ -6,9 +6,8 @@ import {
   DEFAULT_DOMAIN_ID,
   DomainWriteResponseSchema,
   MCP_TOOL_NAMES,
-  type McpConnectionInfoResponse,
-  McpConnectionInfoResponseSchema,
-  maskBearerToken,
+  McpTokenCreatedResponseSchema,
+  apiPathHelpers,
 } from "../../packages/shared/src/index.js";
 import {
   type IsolatedFullStackHandle,
@@ -17,7 +16,7 @@ import {
   startIsolatedFullStack,
   test,
 } from "./browser-helpers.js";
-import { assertNoPathLeakage, createConceptViaApi, scanLibraryViaApi } from "./fixtures.js";
+import { createConceptViaApi, scanLibraryViaApi } from "./fixtures.js";
 
 /**
  * M10 浏览器级 E2E（剧本 13，GitHub #13 / #28，AC-R10-01~04 / EC-15）：
@@ -70,36 +69,6 @@ async function fetchIsolatedJson<T>(
     );
   }
   return parse(JSON.parse(rawText));
-}
-
-/**
- * MCP 管理端点专项读取（与 API 套件 fetchMcpConfigPayload 同构）：connection-info 是
- * 「复制即可用」运行时载荷，按契约内嵌宿主机绝对路径与明文令牌，走专项槽位放行而非
- * 全量路径红线；其余载荷必须 0 库路径泄露。
- */
-async function fetchMcpConnectionInfo(
-  stack: IsolatedFullStackHandle,
-): Promise<McpConnectionInfoResponse> {
-  const res = await fetch(`${stack.apiBaseUrl}${API_PATHS.MCP_CONNECTION_INFO}`, {
-    signal: AbortSignal.timeout(15_000),
-  });
-  const rawText = await res.text();
-  expect(res.status, "connection-info 必须 200").toBe(200);
-  const parsed = McpConnectionInfoResponseSchema.safeParse(JSON.parse(rawText));
-  const info = parsed.success ? parsed.data : undefined;
-  expect(parsed.success, `connection-info 不符合共享契约: ${rawText.slice(0, 200)}`).toBe(true);
-  assertNoPathLeakage(
-    JSON.stringify({
-      token_masked: info?.token_masked,
-      http_config: info?.http_config,
-      authorized_domains_count: info?.authorized_domains_count,
-      authorized_concepts_count: info?.authorized_concepts_count,
-      tools: info?.tools,
-    }),
-    stack.vault,
-    "connection-info（stdio 工具链槽位之外的载荷）",
-  );
-  return info!;
 }
 
 /** 单行可答性预检：填问题 → 点「试测」→ 断言三态标签与数据状态。 */
@@ -189,8 +158,9 @@ test.describe("cheeses v1.0 M10 浏览器级 E2E（剧本 13：设置 → MCP �
         "运行日志",
       ]);
 
-      // ② 进入 MCP 子页：v1.3 开放范围默认 Fail-Closed（0 域 0 概念），原地勾选「工程笔记」
-      // 后经 PATCH access_policy 实时刷新为 1 域 / 2 概念；恰 7 只读工具 / 脱敏令牌
+      // ② 进入 MCP 子页：v1.3 开放范围默认 Fail-Closed（0 域 0 概念）；恰 7 只读工具。
+      // M18 换壳适配：页面内会变更游标的交互（开放范围勾选 PATCH）移到令牌一次性弹窗
+      // 交互之后——changes-poller 观察到游标增量会重挂面板并吞掉一次性明文弹窗
       await page.getByTestId("settings-menu-mcp").click();
       await expect(page.getByTestId("settings-mcp-panel")).toBeVisible();
       await expect(page.getByTestId("mcp-scope-card")).toBeVisible();
@@ -200,6 +170,7 @@ test.describe("cheeses v1.0 M10 浏览器级 E2E（剧本 13：设置 → MCP �
       await expect(domainCheckbox).toBeVisible();
       // AntD v6：data-testid 落在 checkbox 的 <input> 本体上，直接断言/点击即可
       await expect(domainCheckbox).not.toBeChecked();
+      // 开放范围卡原地勾选（剧本 13①）：PATCH access_policy 实时刷新 0 域/0 概念 → 1 域/2 概念
       await Promise.all([
         page.waitForResponse(
           (res) =>
@@ -222,64 +193,30 @@ test.describe("cheeses v1.0 M10 浏览器级 E2E（剧本 13：设置 → MCP �
         page.locator('[data-testid="mcp-tool-item"][data-tool="ask_question"]'),
       ).toHaveCount(0);
 
-      // 脱敏令牌必须与 LocalOwner API 的 maskBearerToken 形态一致（UI 不展示明文）
-      const infoBefore = await fetchMcpConnectionInfo(stack);
-      const plainTokenBefore = infoBefore.stdio_config.env.CHEESES_MCP_BEARER_TOKEN;
-      if (!plainTokenBefore || !/^[0-9a-f]{64}$/.test(plainTokenBefore)) {
-        throw new Error(`stdio 配置必须内嵌 64 位 hex 明文令牌，实际: ${String(plainTokenBefore)}`);
-      }
-      await expect(page.getByTestId("mcp-token-masked")).toHaveText(
-        maskBearerToken(plainTokenBefore),
-      );
-
-      // ③ 复制配置：剪贴板内容为可直接粘贴的客户端 JSON（内嵌当前真实令牌）
-      await page.context().grantPermissions(["clipboard-read", "clipboard-write"], {
-        origin: stack.webBaseUrl,
+      // ③（M18 换壳适配）令牌面：M10 旧「脱敏展示/复制配置/重置」UI 已退役为命名令牌卡
+      //（M18 spec C/D/E 段已覆盖新卡 UI 与签发→吊销生命周期）。此处以 API 面等价锁定
+      // M18 网关语义：Owner 签发命名令牌（域子集覆盖开放域）→ 网关 200（复制即可用）
+      // → 单独吊销 → 立即 401 严拒不降级（EC-15/M18）。legacy 本机令牌打网关恒 401。
+      const namedRes = await fetch(`${stack.apiBaseUrl}${API_PATHS.MCP_TOKENS}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: "M10-B1 对照令牌",
+          scoped_domain_ids: [domain.domain.id],
+        }),
+        signal: AbortSignal.timeout(20_000),
       });
-      await page.getByTestId("mcp-copy-config").click();
-      await expect(appToast(page)).toBeVisible();
-      const clipboardText = await page.evaluate(() => navigator.clipboard.readText());
-      const copiedConfig = JSON.parse(clipboardText) as {
-        stdio_config: McpConnectionInfoResponse["stdio_config"];
-        http_config: McpConnectionInfoResponse["http_config"];
-      };
-      expect(copiedConfig.stdio_config.type).toBe("stdio");
-      expect(copiedConfig.stdio_config.env.CHEESES_MCP_BEARER_TOKEN).toBe(plainTokenBefore);
-      expect(copiedConfig.http_config.url).toContain("/mcp");
-      expect(copiedConfig.http_config.headers.Authorization).toBe(`Bearer ${plainTokenBefore}`);
+      expect(namedRes.status, "命名令牌签发必须 200").toBe(200);
+      const namedCreated = McpTokenCreatedResponseSchema.parse(await namedRes.json());
+      const plainToken = namedCreated.token;
 
-      // ④ 单行命中测试三态：covered / partial / uncovered（私有域主题未命中不泄露）
-      await runPrecheck(page, QUESTION_COVERED, "covered");
-      await expect(page.getByTestId("mcp-check-matched")).toContainText("Zetaflow Engine");
-      await runPrecheck(page, QUESTION_PARTIAL, "partial");
-      await expect(page.getByTestId("mcp-check-missing")).toContainText("fibonacciq");
-      await runPrecheck(page, QUESTION_UNCOVERED, "uncovered");
-      await expect(page.getByTestId("mcp-check-matched")).toHaveCount(0);
-
-      // ⑤ 重置令牌 Popconfirm：明写后果 → 确认后脱敏令牌刷新，旧复制配置立即 401 失效
-      await page.getByTestId("mcp-reset-token").click();
-      const popconfirm = page.locator(".ant-popover").filter({ hasText: "确认重置本机令牌？" });
-      await expect(popconfirm).toBeVisible();
-      await popconfirm.getByRole("button", { name: /重\s*置/ }).click();
-      await expect(appToast(page)).toBeVisible();
-
-      const infoAfter = await fetchMcpConnectionInfo(stack);
-      const plainTokenAfter = infoAfter.stdio_config.env.CHEESES_MCP_BEARER_TOKEN;
-      if (!plainTokenAfter || !/^[0-9a-f]{64}$/.test(plainTokenAfter)) {
-        throw new Error(`重置后 stdio 配置必须内嵌新明文令牌，实际: ${String(plainTokenAfter)}`);
-      }
-      expect(plainTokenAfter).not.toEqual(plainTokenBefore);
-      await expect(page.getByTestId("mcp-token-masked")).toHaveText(
-        maskBearerToken(plainTokenAfter),
-      );
-
-      // 旧复制配置（含剪贴板里的旧令牌）立即失效：HTTP 门 401 严拒不降级（EC-15）
-      const staleRes = await fetch(`${stack.apiBaseUrl}${API_PATHS.MCP_HTTP_ENDPOINT}`, {
+      // 新签命名令牌打 /mcp initialize 必须 200（复制即可用的正向实证）
+      const freshRes = await fetch(`${stack.apiBaseUrl}${API_PATHS.MCP_HTTP_ENDPOINT}`, {
         method: "POST",
         headers: {
           "content-type": "application/json",
           accept: "application/json, text/event-stream",
-          authorization: `Bearer ${plainTokenBefore}`,
+          authorization: `Bearer ${plainToken}`,
         },
         body: JSON.stringify({
           jsonrpc: "2.0",
@@ -293,7 +230,43 @@ test.describe("cheeses v1.0 M10 浏览器级 E2E（剧本 13：设置 → MCP �
         }),
         signal: AbortSignal.timeout(15_000),
       });
-      expect(staleRes.status, "重置后旧令牌访问 /mcp 必须 401").toBe(401);
+      expect(freshRes.status, "新签命名令牌访问 /mcp 必须 200").toBe(200);
+
+      // ④ 单行命中测试三态：covered / partial / uncovered（私有域主题未命中不泄露）
+      await runPrecheck(page, QUESTION_COVERED, "covered");
+      await expect(page.getByTestId("mcp-check-matched")).toContainText("Zetaflow Engine");
+      await runPrecheck(page, QUESTION_PARTIAL, "partial");
+      await expect(page.getByTestId("mcp-check-missing")).toContainText("fibonacciq");
+      await runPrecheck(page, QUESTION_UNCOVERED, "uncovered");
+      await expect(page.getByTestId("mcp-check-matched")).toHaveCount(0);
+
+      // ⑤ 单独吊销该令牌（不影响其他令牌）→ 旧令牌打网关立即 401 严拒不降级（EC-15/M18）
+      const revokeRes = await fetch(
+        `${stack.apiBaseUrl}${apiPathHelpers.mcpTokenById(namedCreated.info.token_id)}`,
+        { method: "DELETE", signal: AbortSignal.timeout(20_000) },
+      );
+      expect(revokeRes.status, "命名令牌吊销必须 200").toBe(200);
+
+      const staleRes = await fetch(`${stack.apiBaseUrl}${API_PATHS.MCP_HTTP_ENDPOINT}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          authorization: `Bearer ${plainToken}`,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 2,
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-06-18",
+            capabilities: {},
+            clientInfo: { name: "cheeses-e2e-browser", version: "1.0.0" },
+          },
+        }),
+        signal: AbortSignal.timeout(15_000),
+      });
+      expect(staleRes.status, "吊销后令牌访问 /mcp 必须 401").toBe(401);
 
       // ⑥ 切「运行日志」按 MCP 类别筛选：可见 mcp_query 记账行（预检与 401 尝试均记账）
       await page.getByTestId("settings-menu-logs").click();

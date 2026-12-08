@@ -19,8 +19,10 @@ import {
   McpGetConceptRelationsOutputSchema,
   McpGetSourceExcerptOutputSchema,
   McpSearchConceptsOutputSchema,
+  McpTokenCreatedResponseSchema,
   type McpToolName,
   McpToolNotFoundSchema,
+  apiPathHelpers,
 } from "@cheeses/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { createApp } from "../../apps/server/src/app.js";
@@ -90,7 +92,17 @@ interface AdversarialWorld {
   readonly engineDocId: string;
   readonly allianceDocId: string;
   readonly privateDocId: string;
+  /** 开放知识域 id（M18 命名令牌签发的域子集）。 */
+  readonly authDomainId: string;
+  /** legacy 本机令牌直读（stdio 向下兼容面；M18 起 HTTP 网关恒 401，仅作对照断言）。 */
   readonly readToken: () => string;
+  /**
+   * M18 命名令牌签发（Owner 管理面 POST /api/mcp/tokens，域子集覆盖夹具开放域）：
+   * 返回一次性明文 Bearer 与 token_id（供吊销对抗），HTTP /mcp 网关唯一合法放行面。
+   */
+  readonly mintToken: (name?: string) => Promise<{ token: string; tokenId: string }>;
+  /** 按 token_id 吊销命名令牌（Owner 管理面 DELETE /api/mcp/tokens/:id）。 */
+  readonly revokeToken: (tokenId: string) => Promise<void>;
 }
 
 function writeNote(vaultDir: string, relPath: string, content: string): void {
@@ -293,10 +305,23 @@ async function buildMcpAdversarialWorld(): Promise<AdversarialWorld> {
     engineDocId: engineDoc.id,
     allianceDocId: allianceDoc.id,
     privateDocId: privateDoc.id,
+    authDomainId: domain.domain.id,
     readToken(): string {
       const raw = fs.readFileSync(path.join(vaultDir, ".cheeses/local-security.json"), "utf8");
       const parsed = JSON.parse(raw) as { mcp_bearer_token: string };
       return parsed.mcp_bearer_token;
+    },
+    async mintToken(name = "对抗夹具命名令牌"): Promise<{ token: string; tokenId: string }> {
+      const created = McpTokenCreatedResponseSchema.parse(
+        await callApi(app, "POST", API_PATHS.MCP_TOKENS, {
+          name,
+          scoped_domain_ids: [domain.domain.id],
+        }),
+      );
+      return { token: created.token, tokenId: created.info.token_id };
+    },
+    async revokeToken(tokenId: string): Promise<void> {
+      await callApi(app, "DELETE", apiPathHelpers.mcpTokenById(tokenId));
     },
   };
 }
@@ -306,7 +331,7 @@ const LOCAL_DEFAULT_DOMAIN_ID = "d0000001-0000-4000-8000-000000000001";
 
 async function callApi<T>(
   app: JsonApp,
-  method: "GET" | "POST" | "PATCH",
+  method: "GET" | "POST" | "PATCH" | "DELETE",
   routePath: string,
   body?: unknown,
 ): Promise<T> {
@@ -446,7 +471,8 @@ function expectEnvelope(rawText: string, code: string, context: string): void {
 describe("mcp-adversarial（M10 六类离线防假绿对抗夹具）", () => {
   it("1. NOT_FOUND 同形性对抗：私有 certified / pending / 真不存在三类探测跨四工具逐字节不可区分（防存在性探测）", async () => {
     const world = await buildMcpAdversarialWorld();
-    const token = world.readToken();
+    // M18：HTTP /mcp 网关只认多令牌表——合法放行路径统一改签命名令牌（域子集覆盖夹具开放域）
+    const { token } = await world.mintToken();
     await initializeMcp(world, token);
     const probeIds = [world.conceptPrivateId, world.conceptPendingId, randomUUID()];
     const seen: string[] = [];
@@ -495,7 +521,8 @@ describe("mcp-adversarial（M10 六类离线防假绿对抗夹具）", () => {
 
   it("2. total 泄露对抗：search_concepts 先滤再计数——私有/pending 绝不入总数，分页边界 total 恒等于过滤后计数", async () => {
     const world = await buildMcpAdversarialWorld();
-    const token = world.readToken();
+    // M18：HTTP /mcp 网关只认多令牌表——合法放行路径统一改签命名令牌（域子集覆盖夹具开放域）
+    const { token } = await world.mintToken();
     await initializeMcp(world, token);
     const full = McpSearchConceptsOutputSchema.parse(
       await callTool(world, token, "search_concepts", { query: "zetaflow" }),
@@ -529,7 +556,8 @@ describe("mcp-adversarial（M10 六类离线防假绿对抗夹具）", () => {
 
   it("3. drifted 误报对抗：未漂移证据不误报、改文重扫后如实警示 true、越出 evidence[] 坐标一律未找到（绝不读任意行）", async () => {
     const world = await buildMcpAdversarialWorld();
-    const token = world.readToken();
+    // M18：HTTP /mcp 网关只认多令牌表——合法放行路径统一改签命名令牌（域子集覆盖夹具开放域）
+    const { token } = await world.mintToken();
     await initializeMcp(world, token);
     const drifted = McpGetSourceExcerptOutputSchema.parse(
       await callTool(world, token, "get_source_excerpt", {
@@ -579,37 +607,64 @@ describe("mcp-adversarial（M10 六类离线防假绿对抗夹具）", () => {
     );
   });
 
-  it("4. 令牌轮换失效对抗：rotate 后旧令牌 /mcp 立即 401（严拒不降级），管理端点内嵌新令牌且 LocalOwner 可用", async () => {
+  it("4. 令牌失效对抗（M18 语义升级）：命名令牌吊销后 /mcp 立即 401（严拒不降级，remediation 指向命名令牌）；rotate 管理面 LocalOwner 可用，其新本机令牌打 HTTP 网关恒 401（网关只认多令牌表）", async () => {
     const world = await buildMcpAdversarialWorld();
-    const oldToken = world.readToken();
+    const legacyToken = world.readToken();
+
+    // —— 管理面基线（connection-info 面不变，stdio 配置内嵌 legacy 本机令牌）——
     const before = await callApi<McpConnectionInfoResponse>(
       world.app,
       "GET",
       API_PATHS.MCP_CONNECTION_INFO,
     );
-    expect(before.stdio_config.env.CHEESES_MCP_BEARER_TOKEN).toBe(oldToken);
+    expect(before.stdio_config.env.CHEESES_MCP_BEARER_TOKEN).toBe(legacyToken);
 
+    // —— M18 合法放行面：Owner 签发命名令牌（域子集覆盖夹具开放域）→ 网关 200 ——
+    const named = await world.mintToken("吊销对抗令牌");
+    await initializeMcp(world, named.token);
+
+    // —— 对抗核心：吊销后旧命名令牌立即 401 严拒不降级（错误码 + remediation 指向命名令牌）——
+    await world.revokeToken(named.tokenId);
+    const revoked = await postMcp(world, initializePayload(), { bearer: named.token });
+    expect(revoked.status).toBe(401);
+    expectEnvelope(revoked.rawText, "MCP_UNAUTHORIZED", "已吊销命名令牌 /mcp");
+    const revokedEnvelope = ApiErrorEnvelopeSchema.safeParse(JSON.parse(revoked.rawText));
+    assert.ok(revokedEnvelope.success, "401 必须返回统一错误信封");
+    assert.ok(
+      revokedEnvelope.data.error.remediation?.includes("命名令牌"),
+      `401 remediation 必须指向命名令牌（M18 文案），实际: ${revokedEnvelope.data.error.remediation ?? "(缺省)"}`,
+    );
+
+    // —— M18 契约语义：legacy 本机令牌（stdio 向下兼容面）打 HTTP 网关恒 401 ——
+    const legacyGateway = await postMcp(world, initializePayload(), { bearer: legacyToken });
+    expect(legacyGateway.status).toBe(401);
+    expectEnvelope(legacyGateway.rawText, "MCP_UNAUTHORIZED", "legacy 令牌打 HTTP 网关");
+
+    // —— rotate 管理面保留断言：LocalOwner 可轮换本机令牌，stdio 配置/库文件同步更新 ——
     const rotated = await callApi<McpConnectionInfoResponse>(
       world.app,
       "POST",
       API_PATHS.MCP_TOKEN_ROTATE,
       {},
     );
-    const newToken = rotated.stdio_config.env.CHEESES_MCP_BEARER_TOKEN;
-    expect(newToken).toBeTruthy();
-    expect(newToken).not.toBe(oldToken);
-    expect(world.readToken()).toBe(newToken);
+    const newLegacyToken = rotated.stdio_config.env.CHEESES_MCP_BEARER_TOKEN;
+    expect(newLegacyToken).toBeTruthy();
+    expect(newLegacyToken).not.toBe(legacyToken);
+    expect(world.readToken()).toBe(newLegacyToken);
 
-    const stale = await postMcp(world, initializePayload(), { bearer: oldToken });
-    expect(stale.status).toBe(401);
-    expectEnvelope(stale.rawText, "MCP_UNAUTHORIZED", "旧令牌 /mcp");
+    // —— M18 契约语义：rotate 出的新本机令牌打 HTTP 网关同样恒 401（不是回归，是网关只认多令牌表）——
+    const rotatedGateway = await postMcp(world, initializePayload(), { bearer: newLegacyToken });
+    expect(rotatedGateway.status).toBe(401);
+    expectEnvelope(rotatedGateway.rawText, "MCP_UNAUTHORIZED", "rotate 新本机令牌打 HTTP 网关");
 
-    await expect(initializeMcp(world, newToken)).resolves.toBeUndefined();
+    // —— stdio 向下兼容面不受影响：rotate 后的新本机令牌在 stdio 信任路径仍可用 ——
+    // （stdio 全链路由 tests/e2e/mcp-protocols.test.ts M10-3/4 覆盖；此处仅断言管理面回包一致性）
+    expect(rotated.http_config.headers.Authorization).toBe(`Bearer ${newLegacyToken}`);
   });
 
   it("5. Origin 伪造对抗：非法 Origin 403、缺失 Bearer 401、错误 Bearer 401，合法令牌无 Origin 正常放行", async () => {
     const world = await buildMcpAdversarialWorld();
-    const token = world.readToken();
+    const { token } = await world.mintToken();
     const payload = initializePayload();
     const evilOrigin = await postMcp(world, payload, {
       bearer: token,
@@ -628,7 +683,8 @@ describe("mcp-adversarial（M10 六类离线防假绿对抗夹具）", () => {
 
   it("6. 审计缺失对抗：成功与 blocked 的 mcp_query 行均落库（actor/provider 齐全），审计摘要 0 笔记正文 0 库路径", async () => {
     const world = await buildMcpAdversarialWorld();
-    const token = world.readToken();
+    // M18：HTTP /mcp 网关只认多令牌表——合法放行路径统一改签命名令牌（域子集覆盖夹具开放域）
+    const { token } = await world.mintToken();
     await initializeMcp(world, token);
     const answerable = CheckAnswerableResponseSchema.parse(
       await callTool(world, token, "check_answerable", { question: "Zetaflow Engine" }),
