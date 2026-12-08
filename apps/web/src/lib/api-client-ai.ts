@@ -5,13 +5,16 @@ import {
   type ClusterAcceptResponse,
   type ClusterSplitResponse,
   type ConceptWriteResponse,
+  type DiscoveryJobResponse,
   type DiscoveryRunRequest,
   type DiscoveryRunResponse,
+  type LatestDiscoveryJobResponse,
   type ListPendingRelationsResponse,
   type PendingRelationConfirmRequest,
   type PendingRelationConfirmResponse,
   type PendingRelationRejectResponse,
   type ProposalQueuedResponse,
+  type StartDiscoveryJobRequest,
   type TestAiModelRequest,
   type TestAiModelResponse,
   type UpdateAiModelsRequest,
@@ -48,6 +51,24 @@ export const aiApiClient = {
       method: "POST",
       body: JSON.stringify(payload),
     });
+  },
+
+  /** POST /api/ai/discovery/jobs（v3.0 M22 / VAL-16）：启动单飞异步批量 AI 发现作业。 */
+  startDiscoveryJob(payload: StartDiscoveryJobRequest): Promise<DiscoveryJobResponse> {
+    return requestJson<DiscoveryJobResponse>(API_PATHS.AI_DISCOVERY_JOBS, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  /** GET /api/ai/discovery/jobs（v3.0 M22）：查询当前运行中或最近一次异步发现作业。 */
+  getLatestDiscoveryJob(): Promise<LatestDiscoveryJobResponse> {
+    return requestJson<LatestDiscoveryJobResponse>(API_PATHS.AI_DISCOVERY_JOBS);
+  },
+
+  /** GET /api/ai/discovery/jobs/:job_id（v3.0 M22）：按作业 ID 只读轮询进度。 */
+  getDiscoveryJob(jobId: string): Promise<DiscoveryJobResponse> {
+    return requestJson<DiscoveryJobResponse>(apiPathHelpers.aiDiscoveryJobById(jobId));
   },
 
   draftWiki(payload: WikiDraftRequest): Promise<WikiDraftResponse> {

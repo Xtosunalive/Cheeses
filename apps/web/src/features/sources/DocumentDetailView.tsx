@@ -34,6 +34,8 @@ export interface DocumentDetailViewProps {
   onTitleResolved?: (relativePath: string) => void;
   /** 「所属知识域」行点击域名直达 `#/settings/zones/:id`（契约 07 §三.9）。 */
   onOpenZone?: (zoneId: string) => void;
+  /** v3.0 M22：文档页头失败横幅直达「设置 → 运行日志」。 */
+  onOpenLogs?: () => void;
 }
 
 export function DocumentDetailView({
@@ -49,6 +51,7 @@ export function DocumentDetailView({
   onBackToOverview,
   onTitleResolved,
   onOpenZone,
+  onOpenLogs,
 }: DocumentDetailViewProps) {
   const queryClient = useQueryClient();
   const {
@@ -280,6 +283,10 @@ export function DocumentDetailView({
             onOpenCertifiedConcept={onOpenCertifiedConcept}
             quickStashMode={quickStashMode}
             onQuickStashModeChange={(enabled) => setQuickStashState({ docId: documentId, enabled })}
+            discoveryError={detailQuery.data?.discovery_error}
+            isRetryingDiscovery={discoverMutation.isPending}
+            onRetryDiscovery={() => triggerDiscover()}
+            onOpenLogs={onOpenLogs}
           />
 
           <section>

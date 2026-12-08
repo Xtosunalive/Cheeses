@@ -31,6 +31,7 @@ export const queryKeys = {
   /** v1.3（ADR-073）：GET/PATCH /api/settings/access-policy 生效态访问策略。 */
   accessPolicy: ["access-policy"] as const,
   aiStatus: ["ai-status"] as const,
+  discoveryJobLatest: ["discovery-job-latest"] as const,
   securitySettings: ["security-settings"] as const,
   auditLogs: (query?: AuditLogsQueryKey) => ["audit-logs", query ?? {}] as const,
   // --- v1.0 M10 本机 MCP（连接信息 / 单行可答性预检试测） ---

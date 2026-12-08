@@ -48,6 +48,8 @@ export interface DocumentsViewProps {
   onDocumentPathResolved?: (relativePath: string) => void;
   /** 文档侧栏「所属知识域」行直达知识域详情（v1.3 契约 07 §三.9）。 */
   onOpenZone?: (zoneId: string) => void;
+  /** v3.0 M22：文档失败横幅直达「设置 → 运行日志」。 */
+  onOpenLogs?: () => void;
 }
 
 /**
@@ -72,6 +74,7 @@ export function DocumentsView({
   onOpenInGraph,
   onDocumentPathResolved,
   onOpenZone,
+  onOpenLogs,
 }: DocumentsViewProps) {
   const { token } = theme.useToken();
   const [selectedDirPath, setSelectedDirPath] = useState<string | null>(null);
@@ -151,6 +154,7 @@ export function DocumentsView({
       onBackToOverview={onBackToOverview}
       onTitleResolved={onDocumentPathResolved}
       onOpenZone={onOpenZone}
+      onOpenLogs={onOpenLogs}
     />
   ) : treeQuery.isError && !treeQuery.data ? (
     <div className="p-6">

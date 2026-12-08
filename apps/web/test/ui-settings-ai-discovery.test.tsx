@@ -88,18 +88,6 @@ const AI_STATUS_SLOT_DISABLED: AiStatusResponse = {
   ),
 };
 
-const DISCOVERY_RESULT = {
-  run_id: "run-1",
-  status: "completed",
-  processed_docs: 2,
-  pending_concepts_added: 4,
-  clusters_added: 1,
-  pending_relations_added: 2,
-  pii_redacted_count: 1,
-  pii_skipped_count: 0,
-  filtered_hallucination_count: 0,
-} as const;
-
 /** v1.3 生效态访问策略夹具（ADR-073；migrated_from_legacy 按用例覆盖）。 */
 function accessPolicyResponse(
   overrides?: Partial<Pick<GetAccessPolicyResponse, "migrated_from_legacy">> & {
@@ -173,7 +161,6 @@ describe("SPEC settings → 语义编译 panel (M9 / ADR-058 / ADR-064 / ADR-073
     vi.mocked(apiClient.getAiStatus).mockReset();
     vi.mocked(apiClient.getAiStatus).mockResolvedValue(AI_STATUS_READY);
     vi.mocked(apiClient.runAiDiscovery).mockReset();
-    vi.mocked(apiClient.runAiDiscovery).mockResolvedValue({ ...DISCOVERY_RESULT });
     vi.mocked(apiClient.updateAiPreferences).mockReset();
     vi.mocked(apiClient.updateAiPreferences).mockImplementation(async (patch) => ({
       ai_preferences: { ...AI_STATUS_READY.ai_preferences, ...patch },
@@ -194,36 +181,29 @@ describe("SPEC settings → 语义编译 panel (M9 / ADR-058 / ADR-064 / ADR-073
     flushModalMotion();
   });
 
-  it("renders the five ADR-083 cards in dependency order (allowlist → prefs → prompts → status) when cloud discovery model is ready", async () => {
+  it("renders the four ADR-083 pure-config cards in dependency order (allowlist → prefs → prompts) with zero status-machine card (v3.0 M22 方案 1B)", async () => {
     mount(<AiDiscoveryPanel />);
 
     const panel = screen.getByTestId("settings-ai-discovery-panel");
-    await within(panel).findByTestId("btn-run-incremental-discovery");
-    // ADR-083 上游 → 下游依赖序：允许范围 → 策略开关 → 概念提炼指令 → 概念综述指令 → 编译状态
+    await within(panel).findByTestId("btn-save-ai-scope");
     expectSettingsPanelBlocks(panel, [
       ["ai-scope-card", "允许范围"],
       ["ai-preferences-card", "策略开关"],
       ["ai-prompt-card-discovery", "概念提炼指令"],
       ["ai-prompt-card-wiki", "概念综述指令"],
-      ["ai-status-card", "编译状态"],
     ]);
+    expect(within(panel).queryByTestId("ai-status-card")).toBeNull();
+    expect(within(panel).queryByTestId("btn-run-incremental-discovery")).toBeNull();
     expect(screen.queryByTestId("ai-discovery-slot-disabled-hint")).toBeNull();
     expect(screen.queryByTestId("ai-scope-migrated-hint")).toBeNull();
     expect(screen.queryByTestId("ai-models-card")).toBeNull();
-
-    const statusCard = within(panel).getByTestId("ai-status-card");
-    expect(within(statusCard).getByTestId("ai-status-last-run").textContent).toContain("尚未运行");
-    expect(within(statusCard).getByTestId("btn-run-incremental-discovery").textContent).toBe(
-      "立即扫描",
-    );
-    expect(within(statusCard).getByTestId("ai-status-pending-delta").textContent).toContain("3 篇");
     expect(within(panel).getByTestId("ai-preferences-card").textContent).toContain(
       "同义词归并建议",
     );
     expect(within(panel).getByTestId("ai-preferences-card").textContent).toContain("候选关系抽取");
   });
 
-  it("hides ai-scope-card structurally for local_loopback model and shows pii_skipped_docs_count when > 0 (ADR-083)", async () => {
+  it("hides ai-scope-card structurally for local_loopback model leaving three pure-config cards (ADR-083 / M22)", async () => {
     vi.mocked(apiClient.getAiStatus).mockResolvedValue({
       ...AI_STATUS_READY,
       pending_delta_docs_count: 0,
@@ -233,66 +213,14 @@ describe("SPEC settings → 语义编译 panel (M9 / ADR-058 / ADR-064 / ADR-073
     mount(<AiDiscoveryPanel />);
 
     const panel = screen.getByTestId("settings-ai-discovery-panel");
-    await within(panel).findByTestId("btn-run-incremental-discovery");
+    await within(panel).findByTestId("pref-switch-synonym");
     expect(within(panel).queryByTestId("ai-scope-card")).toBeNull();
+    expect(within(panel).queryByTestId("ai-status-card")).toBeNull();
     expectSettingsPanelBlocks(panel, [
       ["ai-preferences-card", "策略开关"],
       ["ai-prompt-card-discovery", "概念提炼指令"],
       ["ai-prompt-card-wiki", "概念综述指令"],
-      ["ai-status-card", "编译状态"],
     ]);
-    expect(within(panel).getByTestId("ai-status-pending-delta").textContent).toContain("0 篇");
-    expect(within(panel).getByTestId("ai-status-pii-skipped").textContent).toContain("2 篇");
-  });
-
-  it("btn-run-incremental-discovery calls runAiDiscovery with incremental scope and toasts the result counts", async () => {
-    const user = userEvent.setup();
-    mount(<AiDiscoveryPanel />);
-
-    const button = await screen.findByTestId("btn-run-incremental-discovery");
-    expect(button.getAttribute("disabled")).toBeNull();
-    await user.click(button);
-
-    await waitFor(() =>
-      expect(apiClient.runAiDiscovery).toHaveBeenCalledWith({ scope: "incremental_authorized" }),
-    );
-    const toast = await screen.findByTestId("app-toast");
-    expect(toast.textContent).toContain("发现完成");
-    expect(toast.textContent).toContain("新增待确认概念 4 条");
-    expect(toast.textContent).toContain("归并建议 1 组");
-    expect(toast.textContent).toContain("候选关系 2 条");
-  });
-
-  it("downgrades the result toast to a warning listing incomplete batches when incomplete_batches is non-zero (v2.0 M18 / ADR-093 / 契约 07 §4.2)", async () => {
-    const user = userEvent.setup();
-    vi.mocked(apiClient.runAiDiscovery).mockResolvedValue({
-      ...DISCOVERY_RESULT,
-      incomplete_batches: 2,
-    });
-    mount(<AiDiscoveryPanel />);
-
-    await user.click(await screen.findByTestId("btn-run-incremental-discovery"));
-    const toast = await screen.findByTestId("app-toast");
-    await waitFor(() => expect(toast.textContent).toContain("发现完成"));
-    // 非零 incomplete_batches → 警告形态且明示「补齐/截断作废」，绝不静默
-    expect(toast.textContent).toContain("2 个批次未完成（补齐/截断作废）");
-    expect(toast.textContent).toContain("相关文档可重新运行发现");
-  });
-
-  it("reports an honest error toast instead of completion when status is failed (v2.0 M18 / ADR-093)", async () => {
-    const user = userEvent.setup();
-    vi.mocked(apiClient.runAiDiscovery).mockResolvedValue({
-      ...DISCOVERY_RESULT,
-      status: "failed",
-    });
-    mount(<AiDiscoveryPanel />);
-
-    await user.click(await screen.findByTestId("btn-run-incremental-discovery"));
-    const toast = await screen.findByTestId("app-toast");
-    await waitFor(() => expect(toast.textContent).toContain("发现失败"));
-    // 失败态绝不伪装完成：完成摘要与计数一律不出现
-    expect(toast.textContent).not.toContain("发现完成");
-    expect(toast.textContent).not.toContain("新增待确认概念");
   });
 
   it("hides all downstream cards and shows only the model-setup guidance when the discovery model is not configured (ADR-083)", async () => {

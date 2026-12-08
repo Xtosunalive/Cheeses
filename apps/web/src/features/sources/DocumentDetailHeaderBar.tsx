@@ -21,6 +21,11 @@ export function DocumentDetailHeaderBar(props: {
   /** v1.4（ADR-086）：速收模式（会话级，默认关；开启后划词松手即暂存待确认概念，不弹工具条）。 */
   readonly quickStashMode?: boolean;
   readonly onQuickStashModeChange?: (next: boolean) => void;
+  /** v3.0 M22（方案 1）：本文最近一次语义发现失败的简明原因；有值时页头呈单行告警并支持原地重跑。 */
+  readonly discoveryError?: string | null;
+  readonly isRetryingDiscovery?: boolean;
+  readonly onRetryDiscovery?: () => void;
+  readonly onOpenLogs?: () => void;
 }) {
   const { token } = theme.useToken();
   return (
@@ -41,6 +46,39 @@ export function DocumentDetailHeaderBar(props: {
             >
               {props.isAcknowledging ? "更新中..." : "已核对，更新基线"}
             </Button>
+          }
+        />
+      ) : null}
+
+      {props.discoveryError ? (
+        <Alert
+          type="error"
+          showIcon
+          title={`上次 AI 发现失败：${props.discoveryError}`}
+          data-testid="document-discovery-failed-banner"
+          action={
+            <div className="flex items-center gap-1">
+              {props.onRetryDiscovery ? (
+                <Button
+                  size="small"
+                  loading={props.isRetryingDiscovery}
+                  onClick={props.onRetryDiscovery}
+                  data-testid="btn-retry-document-discovery"
+                >
+                  重试发现
+                </Button>
+              ) : null}
+              {props.onOpenLogs ? (
+                <Button
+                  type="link"
+                  size="small"
+                  onClick={props.onOpenLogs}
+                  data-testid="btn-goto-discovery-logs"
+                >
+                  运行日志
+                </Button>
+              ) : null}
+            </div>
           }
         />
       ) : null}

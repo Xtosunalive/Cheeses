@@ -298,6 +298,7 @@ function AppWorkspace({
             onOpenInGraph={(conceptId) => navigate({ view: "graph", centerId: conceptId })}
             onDocumentPathResolved={setActiveDocumentPath}
             onOpenZone={openDomain}
+            onOpenLogs={() => goSettingsPanel("logs")}
           />
         );
 

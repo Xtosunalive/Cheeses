@@ -1,5 +1,4 @@
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
-import { DocumentStatusBadge } from "@/components/shell/StatusBadge";
 import { DetailSectionLabel } from "@/features/glossary";
 import {
   isCachedSlotDisabled,
@@ -13,12 +12,13 @@ import { queryKeys } from "@/lib/query-keys";
 import { getRecentDocIds } from "@/lib/recent-docs";
 import { toast } from "@/lib/toast";
 import type { DocumentDetailResponse, DocumentListItem } from "@cheeses/shared";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button, Spin, Typography, theme } from "antd";
-import { CheckCircle2, RefreshCw, Sparkles } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
 import { useState } from "react";
-import type { ReactNode } from "react";
 import { AiConsentModal } from "./AiConsentModal";
+import { InboxRecentDocCard } from "./InboxRecentDocCard";
+import { useBatchDiscoveryJob } from "./useBatchDiscoveryJob";
 
 export interface DocumentsInboxOverviewProps {
   /** 活跃 items（已剔除黑名单/已排除目录，随目录选中态过滤）。 */
@@ -30,24 +30,15 @@ export interface DocumentsInboxOverviewProps {
 
 interface InboxTask {
   doc: DocumentListItem;
-  kind: "drifted" | "unextracted";
-}
-
-/** 正文首两行非空非标题行（方案 B「最近阅读」卡摘要；无缓存时不伪造）。 */
-function firstSnippetLines(contentMarkdown: string): string {
-  return contentMarkdown
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !line.startsWith("#"))
-    .slice(0, 2)
-    .join(" ");
+  kind: "discovery_failed" | "drifted" | "unextracted";
 }
 
 /**
- * 文档库总览态「收件箱」（v1.4 方案 B，ADR-079 / 契约 07 §三.10）：替代原静态汇总表——
- * 只放需要采取行动的信息：极简三指标条（已索引 / 待处理变动 / 未提炼概念文档，
- * 全部取自 `GET /api/documents/tree` 现成数值）+ 待处理队列（漂移行「同步」= 更新基线、
- * 空白文档行「AI 发现」= 按需发现并复用单次确认窗）+ 最近阅读（会话内存 3–4 篇快捷入口）。
+ * 文档库总览态「收件箱」（v1.4 ADR-079 + v3.0 M22 方案 1B 统一「AI 发现」工作现场）：
+ * - 三指标条（已索引 / 待处理变动 / 未提炼概念文档）；
+ * - 待处理队列区头右上为统一批量「AI 发现」主按钮（运行中轻量显示 `发现中 X/Y`）；
+ * - 队列内失败文档置顶（6px 红点 + 简明原因 +「重试发现」），下方紧接「原文有改动 / 同步」
+ *   与「尚未提炼概念 / AI 发现」；无失败时保持原貌安静如鸡。
  */
 export function DocumentsInboxOverview({
   items,
@@ -57,9 +48,15 @@ export function DocumentsInboxOverview({
 }: DocumentsInboxOverviewProps) {
   const { token } = theme.useToken();
   const queryClient = useQueryClient();
-  const drifted = items.filter((doc) => doc.status === "drifted");
-  const unextracted = items.filter((doc) => doc.concepts_count === 0 && doc.status !== "drifted");
+  const batchJob = useBatchDiscoveryJob();
+
+  const discoveryFailed = items.filter((doc) => Boolean(doc.discovery_error));
+  const drifted = items.filter((doc) => !doc.discovery_error && doc.status === "drifted");
+  const unextracted = items.filter(
+    (doc) => !doc.discovery_error && doc.concepts_count === 0 && doc.status !== "drifted",
+  );
   const queue: InboxTask[] = [
+    ...discoveryFailed.map((doc) => ({ doc, kind: "discovery_failed" as const })),
     ...drifted.map((doc) => ({ doc, kind: "drifted" as const })),
     ...unextracted.map((doc) => ({ doc, kind: "unextracted" as const })),
   ];
@@ -127,11 +124,21 @@ export function DocumentsInboxOverview({
     );
   }
 
-  const metrics: Array<{ label: string; value: number; warning?: boolean }> = [
+  const metrics: Array<{
+    label: string;
+    value: number;
+    tone?: "warning" | "error";
+  }> = [
     { label: "已索引文档", value: total },
-    { label: "待处理变动", value: drifted.length, warning: drifted.length > 0 },
+    {
+      label: "待处理变动",
+      value: drifted.length + discoveryFailed.length,
+      tone: discoveryFailed.length > 0 ? "error" : drifted.length > 0 ? "warning" : undefined,
+    },
     { label: "未提炼概念文档", value: unextracted.length },
   ];
+
+  const hasBatchTarget = discoveryFailed.length + unextracted.length + drifted.length > 0;
 
   return (
     <div
@@ -141,10 +148,7 @@ export function DocumentsInboxOverview({
     >
       <div className="mx-auto w-full max-w-[960px] px-6 py-6">
         <SemanticPageTitle title="文档库" />
-        {/* 用户裁决（2026-12-06）：可见标题与操作说明属使用说明书，高级工具不写在主界面——
-        页名唯一由导航 + 面包屑承担，读屏 h1 由 SemanticPageTitle 保留 */}
 
-        {/* 极简三指标条（方案 B）：上下发丝线 + 24px tabular-nums 大数字 + 竖分隔 */}
         <div
           className="grid grid-cols-3 py-4"
           style={{
@@ -166,7 +170,14 @@ export function DocumentsInboxOverview({
               <Typography.Title
                 level={3}
                 className="m-0 mt-1 tabular-nums"
-                style={{ color: metric.warning ? token.colorWarning : token.colorText }}
+                style={{
+                  color:
+                    metric.tone === "warning"
+                      ? token.colorWarning
+                      : metric.tone === "error"
+                        ? token.colorErrorText
+                        : token.colorText,
+                }}
               >
                 {metric.value}
               </Typography.Title>
@@ -176,10 +187,24 @@ export function DocumentsInboxOverview({
 
         <div className="mt-8 space-y-10 pb-10">
           <section className="space-y-2.5">
-            <DetailSectionLabel
-              label="待处理队列"
-              meta={queue.length > 0 ? String(queue.length) : undefined}
-            />
+            <div className="flex items-center justify-between gap-3">
+              <DetailSectionLabel
+                label="待处理队列"
+                meta={queue.length > 0 ? String(queue.length) : undefined}
+              />
+              {total > 0 ? (
+                <Button
+                  type={hasBatchTarget ? "primary" : "default"}
+                  size="small"
+                  loading={batchJob.isRunning}
+                  onClick={batchJob.startBatchDiscovery}
+                  data-testid="btn-batch-ai-discovery"
+                >
+                  {batchJob.buttonLabel}
+                </Button>
+              ) : null}
+            </div>
+
             {queue.length === 0 ? (
               <div
                 className="flex flex-col items-center gap-2 rounded-[10px] px-6 py-10 text-center"
@@ -208,6 +233,7 @@ export function DocumentsInboxOverview({
                 style={{ border: `1px solid ${token.colorBorderSecondary}` }}
               >
                 {queue.map((task, index) => {
+                  const isFailed = task.kind === "discovery_failed";
                   const isDrifted = task.kind === "drifted";
                   const actionPending = isDrifted
                     ? acknowledgeMutation.isPending && acknowledgeMutation.variables === task.doc.id
@@ -215,7 +241,7 @@ export function DocumentsInboxOverview({
                   return (
                     <div
                       key={task.doc.id}
-                      // biome-ignore lint/a11y/useSemanticElements: 行整面可点击且内嵌行动按钮，语义 button 嵌套交互元素不合法
+                      // biome-ignore lint/a11y/useSemanticElements: 行整面可点击且内嵌行动按钮
                       role="button"
                       tabIndex={0}
                       onClick={() => onSelectDocument(task.doc.id)}
@@ -234,42 +260,64 @@ export function DocumentsInboxOverview({
                       data-doc-path={task.doc.relative_path}
                       data-inbox-kind={task.kind}
                     >
-                      <div className="flex min-w-0 items-center gap-3">
-                        <div className="min-w-0">
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex min-w-0 items-center gap-2">
+                          {isFailed ? (
+                            <span
+                              aria-hidden="true"
+                              className="h-1.5 w-1.5 shrink-0 rounded-full"
+                              style={{ backgroundColor: token.colorError }}
+                            />
+                          ) : null}
                           <div className="truncate font-medium" style={{ color: token.colorText }}>
                             {displayFileName(task.doc.title)}
                           </div>
-                          <div
-                            className="truncate micro"
-                            style={{ color: token.colorTextTertiary }}
-                          >
-                            {displayFileName(task.doc.relative_path)} ·{" "}
-                            {isDrifted ? "原文有改动，待重新同步" : "尚未提炼出任何概念"}
-                          </div>
+                        </div>
+                        <div
+                          className="micro flex flex-wrap items-center gap-x-3 gap-y-0.5"
+                          style={{ color: token.colorTextTertiary }}
+                        >
+                          <span className="truncate font-mono">
+                            {displayFileName(task.doc.relative_path)}
+                          </span>
+                          <span style={{ color: isFailed ? token.colorTextSecondary : undefined }}>
+                            {isFailed
+                              ? `AI 发现失败：${task.doc.discovery_error}`
+                              : isDrifted
+                                ? "原文有改动，待重新同步"
+                                : "尚未提炼出任何概念"}
+                          </span>
                         </div>
                       </div>
-                      <Button
-                        size="small"
-                        icon={
-                          isDrifted ? (
-                            <RefreshCw aria-hidden="true" />
-                          ) : (
-                            <Sparkles aria-hidden="true" />
-                          )
-                        }
-                        loading={actionPending}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          if (isDrifted) {
-                            acknowledgeMutation.mutate(task.doc.id);
-                          } else {
+                      {isFailed ? (
+                        <Button
+                          size="small"
+                          loading={actionPending}
+                          onClick={(event) => {
+                            event.stopPropagation();
                             triggerInboxDiscover({ id: task.doc.id });
-                          }
-                        }}
-                        data-testid={`inbox-action-${task.kind}-${task.doc.id}`}
-                      >
-                        {isDrifted ? "同步" : "AI 发现"}
-                      </Button>
+                          }}
+                          data-testid={`inbox-action-${task.kind}-${task.doc.id}`}
+                        >
+                          重试发现
+                        </Button>
+                      ) : (
+                        <Button
+                          size="small"
+                          loading={actionPending}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            if (isDrifted) {
+                              acknowledgeMutation.mutate(task.doc.id);
+                            } else {
+                              triggerInboxDiscover({ id: task.doc.id });
+                            }
+                          }}
+                          data-testid={`inbox-action-${task.kind}-${task.doc.id}`}
+                        >
+                          {isDrifted ? "同步" : "AI 发现"}
+                        </Button>
+                      )}
                     </div>
                   );
                 })}
@@ -282,7 +330,7 @@ export function DocumentsInboxOverview({
               <DetailSectionLabel label="最近阅读" />
               <div className="space-y-3">
                 {recentIds.map((id) => (
-                  <RecentDocCard
+                  <InboxRecentDocCard
                     key={id}
                     documentId={id}
                     items={items}
@@ -303,97 +351,6 @@ export function DocumentsInboxOverview({
           onCancel={() => setConsentDocId(null)}
         />
       </div>
-    </div>
-  );
-}
-
-/** 「最近阅读」快捷卡：标题 + 路径 + 同步态 + 正文前两行摘要 + 关联概念胶囊（ADR-079）。 */
-function RecentDocCard({
-  documentId,
-  items,
-  onSelectDocument,
-}: {
-  documentId: string;
-  items: DocumentListItem[];
-  onSelectDocument: (documentId: string) => void;
-}) {
-  const { token } = theme.useToken();
-  const [hovered, setHovered] = useState(false);
-  const detailQuery = useQuery({
-    queryKey: queryKeys.documentDetail(documentId),
-    queryFn: () => apiClient.getDocumentDetail(documentId),
-  });
-  const item = items.find((doc) => doc.id === documentId);
-  if (!item) return null;
-  const snippet = detailQuery.data ? firstSnippetLines(detailQuery.data.content_markdown) : "";
-  const pills = (detailQuery.data?.mentioned_concepts ?? []).slice(0, 4);
-
-  return (
-    <div
-      // biome-ignore lint/a11y/useSemanticElements: 卡整面可点击跳详情，语义 button 嵌套胶囊/徽标等非交互内容不受限但保持行一致语义
-      role="button"
-      tabIndex={0}
-      onClick={() => onSelectDocument(documentId)}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          onSelectDocument(documentId);
-        }
-      }}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      onFocus={() => setHovered(true)}
-      onBlur={() => setHovered(false)}
-      className="cursor-pointer rounded-[10px] p-4 transition-colors"
-      // ADR-081：零边框，悬停/聚焦浅灰底（用户裁决）
-      style={{ background: hovered ? token.colorFillQuaternary : undefined }}
-      data-testid="recent-doc-card"
-      data-doc-path={item.relative_path}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <span className="truncate font-medium" style={{ color: token.colorText }}>
-          {displayFileName(item.title)}
-        </span>
-        <span className="flex shrink-0 items-center gap-2">
-          {/* 路径降为行尾淡灰 12px（用户裁决） */}
-          <span className="truncate font-mono micro" style={{ color: token.colorTextTertiary }}>
-            {displayFileName(item.relative_path)}
-          </span>
-          <DocumentStatusBadge status={item.status} />
-        </span>
-      </div>
-      {snippet ? (
-        <p className="m-0 mt-2 line-clamp-2 micro" style={{ color: token.colorTextTertiary }}>
-          {snippet}
-        </p>
-      ) : null}
-      {pills.length > 0 ? (
-        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-          {pills.map((concept) => {
-            const pillKey = concept.kind === "certified" ? concept.id : concept.pending_key;
-            return (
-              <span
-                key={pillKey ?? concept.name}
-                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 micro"
-                style={{
-                  background: token.colorFillQuaternary,
-                  color: token.colorTextSecondary,
-                }}
-              >
-                <span
-                  aria-hidden="true"
-                  className="h-2 w-2 rounded-full"
-                  style={{
-                    background:
-                      concept.kind === "certified" ? token.colorSuccess : token.colorWarning,
-                  }}
-                />
-                {concept.name}
-              </span>
-            );
-          })}
-        </div>
-      ) : null}
     </div>
   );
 }
