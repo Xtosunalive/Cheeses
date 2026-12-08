@@ -282,6 +282,9 @@ export interface ReadModelStore {
   /** ⌘K aggregate search over concepts, aliases, key points, free properties, and document bodies. */
   search(query: SearchQuery, actor?: ActorFilter): SearchResponse;
 
+  /** Paginated FTS5 concept-id recall in BM25 rank order (used by MCP recall to scan past unauthorized rows). */
+  matchConceptIdsFts(query: string, limit: number, offset?: number): string[];
+
   /** FTS5 reverse wakeup: historical unlinked document fragments matching a concept (AC-R4-05). */
   wakeup(conceptId: string, actor?: ActorFilter): ConceptWakeupResponse;
 }

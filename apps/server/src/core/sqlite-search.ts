@@ -77,6 +77,19 @@ function conceptHitFromRecord(record: RuntimeConcept, rawQuery: string): SearchC
   };
 }
 
+export function matchConceptIdsByFts(
+  engine: SqliteIndexEngine,
+  rawQuery: string,
+  limit: number,
+  offset = 0,
+): string[] {
+  const matchExpr = buildFtsMatchExpression(rawQuery);
+  if (!matchExpr || limit <= 0) {
+    return [];
+  }
+  return engine.matchConceptIds(matchExpr, limit, Math.max(0, offset));
+}
+
 export function searchReadModel(
   source: SearchableStore,
   engine: SqliteIndexEngine,

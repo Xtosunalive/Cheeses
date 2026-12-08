@@ -217,4 +217,63 @@ describe("v3.0 M22 MCP 三路确定性召回（AC-R10-11 / AC-R10-12）", () => 
     expect(denied.total).toBe(0);
     expect(denied.concepts).toEqual([]);
   });
+
+  it("preserves authorized BM25 ranking when >50 unauthorized concepts crowd FTS5 Top 50 (#58)", async () => {
+    const { store, gate } = await seedRecallVault();
+
+    // 种入 80 个高相关未授权概念，确保完全占满 FTS5 全库 Top 50
+    for (let i = 0; i < 80; i++) {
+      store.setRuntimeConcept(
+        makeConcept({
+          id: `c-unauth-crowd-${i}`,
+          name: `星云边界隔离 ${i}`,
+          summary: "星云边界隔离 星云边界隔离 星云边界隔离 私有未授权干扰条目。",
+          keyPoints: ["星云边界隔离 干扰要点"],
+          domainIds: ["dom-private"],
+          mcpAccessible: 0,
+        }),
+      );
+    }
+
+    // 2 个已授权概念均不含精确名匹配，仅靠正文/要点命中：
+    // - Alpha 名称字典序靠前但目标词仅出现 1 次且稀释在长段中（BM25 较低）
+    // - Zulu 名称字典序靠后但目标词高频聚焦出现（BM25 更高）
+    // 修复前：前 50 全被未授权概念占满，两者 FTS5 BM25 均退化为 0，同分按名称排序会导致 Alpha 错误压过 Zulu；
+    // 修复后：FTS5 分页跨过未授权段，Zulu 稳定排在 Alpha 之前，且 0 未授权泄漏。
+    store.setRuntimeConcept(
+      makeConcept({
+        id: "c-auth-low-bm25",
+        name: "Alpha 普通记录",
+        summary:
+          "这是一条包含大量无关背景描述的常规业务记录，涵盖日常巡检、归档、日志留存、权限核对与例行复盘，仅在末尾顺带提及一次星云边界隔离。",
+        keyPoints: [
+          "常规巡检说明一：不涉及目标词的冗余描述",
+          "常规巡检说明二：不涉及目标词的冗余描述",
+          "常规巡检说明三：不涉及目标词的冗余描述",
+        ],
+        domainIds: ["dom-backend"],
+        mcpAccessible: 1,
+      }),
+    );
+    store.setRuntimeConcept(
+      makeConcept({
+        id: "c-auth-high-bm25",
+        name: "Zulu 核心策略",
+        summary: "星云边界隔离核心策略：星云边界隔离执行分域隔离与星云边界隔离校验。",
+        keyPoints: ["星云边界隔离主路径", "星云边界隔离门禁"],
+        domainIds: ["dom-backend"],
+        mcpAccessible: 1,
+      }),
+    );
+
+    const res = await gate.searchConcepts(STDIO_ID, {
+      query: "星云边界隔离",
+      limit: 10,
+      offset: 0,
+    });
+    const ids = res.concepts.map((c) => c.id);
+    expect(res.total).toBe(2);
+    expect(ids).toEqual(["c-auth-high-bm25", "c-auth-low-bm25"]);
+    expect(ids.some((id) => id.startsWith("c-unauth-crowd-"))).toBe(false);
+  });
 });

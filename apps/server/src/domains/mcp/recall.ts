@@ -168,19 +168,33 @@ function scoreFtsChannel(
   // 单短词查询（未含多词或问句停用词，如「对账引擎」）：防中文 FTS5 逐字拆词误把「结算引擎 + 流水对账」拼成命中
   const isSingleShortTerm = terms.length === 1 && rawQuery === terms[0] && rawQuery.length <= 8;
 
-  // 1) SQLite FTS5 BM25（严格经 authorizedById 过滤，绝不泄露未授权概念）
+  // 1) SQLite FTS5 BM25（按 50 条分页翻段，严格经 authorizedById 过滤，绝不泄露未授权概念；
+  //    大库未授权概念占满前 50 时继续翻段直至凑足已授权命中或触顶，且 rank 衰减仅按已授权命中序计数，#58）
+  const FTS_PAGE_SIZE = 50;
+  const FTS_TARGET_AUTHORIZED_HITS = 20;
+  const FTS_MAX_PAGES = 20;
   const ftsQueries = [...new Set([...terms, ...(terms.length > 1 ? [terms.join(" ")] : [])])];
   for (const q of ftsQueries) {
     if (q.length < 1) continue;
     try {
-      const res = store.search({ q, limit: 50 });
-      res.concepts.forEach((hit, rank) => {
-        if (!authorizedById.has(hit.id)) return;
-        if (isSingleShortTerm && !(bodyById.get(hit.id) ?? "").includes(q)) {
-          return;
+      const seenForQuery = new Set<string>();
+      let authorizedRank = 0;
+      for (let page = 0; page < FTS_MAX_PAGES; page++) {
+        const batch = store.matchConceptIdsFts(q, FTS_PAGE_SIZE, page * FTS_PAGE_SIZE);
+        for (const hitId of batch) {
+          if (seenForQuery.has(hitId) || !authorizedById.has(hitId)) continue;
+          if (isSingleShortTerm && !(bodyById.get(hitId) ?? "").includes(q)) {
+            continue;
+          }
+          seenForQuery.add(hitId);
+          addScore(hitId, Math.max(45, 145 - authorizedRank * 8));
+          authorizedRank += 1;
+          if (authorizedRank >= FTS_TARGET_AUTHORIZED_HITS) break;
         }
-        addScore(hit.id, Math.max(45, 145 - rank * 8));
-      });
+        if (authorizedRank >= FTS_TARGET_AUTHORIZED_HITS || batch.length < FTS_PAGE_SIZE) {
+          break;
+        }
+      }
     } catch {
       // FTS5 特殊符号异常时降级至下方确定性全文词元打分，绝不崩溃
     }
@@ -200,7 +214,8 @@ function scoreFtsChannel(
     }
     if (termHits > 0) {
       const coverage = termHits / Math.max(terms.length, 1);
-      addScore(record.concept.id, Math.round(70 + coverage * 120));
+      // 范围 55..130：高于结构路天花板 90，且与 FTS5 BM25（最高 145）相加 ≤275 不触顶 280，保留 BM25 序差
+      addScore(record.concept.id, Math.round(55 + coverage * 75));
       continue;
     }
     if (rawQuery.length >= 2 && body.includes(rawQuery)) {

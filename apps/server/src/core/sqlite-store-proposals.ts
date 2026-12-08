@@ -14,6 +14,7 @@ import type { AiRunStatusPatch, NewAiRunRow } from "./sqlite-ai-runs-ops.js";
 import type { SqliteDiscoveryJobEngine } from "./sqlite-discovery-jobs-ops.js";
 import type { SqliteIndexEngine } from "./sqlite-engine.js";
 import type { PendingRelationUpsert } from "./sqlite-pending-relation-ops.js";
+import { matchConceptIdsByFts } from "./sqlite-search.js";
 
 /**
  * `SqliteFtsReadModelStore` 的 M9 AI 提案原语基类（契约 06 §5.2：全部仅派生层，
@@ -180,5 +181,10 @@ export abstract class SqliteProposalStoreBase {
 
   updateAiRunStatus(runId: string, patch: AiRunStatusPatch): void {
     this.engine.updateAiRunStatus(runId, patch);
+  }
+
+  /** 分页 FTS5 概念 ID 召回（按 BM25 rank 排序），供 MCP 三路召回跨过未授权概念段（#58）。 */
+  matchConceptIdsFts(query: string, limit: number, offset = 0): string[] {
+    return matchConceptIdsByFts(this.engine, query, limit, offset);
   }
 }

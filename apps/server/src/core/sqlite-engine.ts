@@ -135,13 +135,13 @@ export class SqliteIndexEngine {
     this.db.close();
   }
 
-  matchConceptIds(matchExpr: string, limit: number): string[] {
+  matchConceptIds(matchExpr: string, limit: number, offset = 0): string[] {
     try {
       const rows = this.db
         .prepare(
-          "SELECT concept_id FROM fts_concepts WHERE fts_concepts MATCH ? ORDER BY rank LIMIT ?",
+          "SELECT concept_id FROM fts_concepts WHERE fts_concepts MATCH ? ORDER BY rank LIMIT ? OFFSET ?",
         )
-        .all(matchExpr, limit) as Array<{ concept_id: unknown }>;
+        .all(matchExpr, limit, Math.max(0, offset)) as Array<{ concept_id: unknown }>;
       const validIds = rows
         .map((row) => row?.concept_id)
         .filter((id): id is string => typeof id === "string" && id.length > 0);
