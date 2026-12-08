@@ -21,7 +21,11 @@ import {
 import { createDefaultOntologyFile } from "./loader-truth.js";
 import { type ActorFilter, canActorSeeAuthor } from "./member-source-dirs.js";
 import { withEffectiveAccessPolicy } from "./policy-migration.js";
-import { enrichConcept, enrichDocument } from "./projection-enrich.js";
+import {
+  enrichConcept,
+  enrichDocument,
+  refreshDocumentsForEvidenceChange,
+} from "./projection-enrich.js";
 import {
   graphProjection,
   listConceptsProjection,
@@ -46,8 +50,7 @@ import { SqliteProposalStoreBase } from "./sqlite-store-proposals.js";
 /**
  * 0.2 derived read model (ADR-003 / ADR-041, contract 06 §五): in-process Maps are the hot
  * read path; every mutation writes through to `.cheeses/index.sqlite` in one transaction.
- * Startup self-heal lives in `sqlite-health`; runtime corrupt-row detection schedules one
- * full rebuild. M9 AI 提案原语由 `SqliteProposalStoreBase` 基类组合提供。
+ * 自愈见 `sqlite-health`；M9 AI 提案原语由 `SqliteProposalStoreBase` 基类组合提供。
  */
 export class SqliteFtsReadModelStore extends SqliteProposalStoreBase implements ReadModelStore {
   readonly documentsById = new Map<string, RuntimeDocument>();
@@ -93,7 +96,6 @@ export class SqliteFtsReadModelStore extends SqliteProposalStoreBase implements 
   setSelfHealHandler(handler: () => Promise<void>): void {
     this.selfHealHandler = handler;
   }
-
   setProjectionEnricher(enricher: ProjectionEnricher | null): void {
     this.projectionEnricher = enricher;
   }
@@ -108,18 +110,10 @@ export class SqliteFtsReadModelStore extends SqliteProposalStoreBase implements 
   }
 
   private scheduleSelfHeal(): void {
-    if (this.closed || this.pendingSelfHeal) {
-      return;
-    }
+    if (this.closed || this.pendingSelfHeal) return;
     const runHeal = async (): Promise<void> => {
-      if (this.closed) {
-        return;
-      }
-      if (this.selfHealHandler) {
-        await this.selfHealHandler();
-      } else {
-        await this.rebuildFromDisk();
-      }
+      if (this.closed) return;
+      await (this.selfHealHandler?.() ?? this.rebuildFromDisk());
     };
     this.pendingSelfHeal = Promise.resolve()
       .then(runHeal)
@@ -259,14 +253,32 @@ export class SqliteFtsReadModelStore extends SqliteProposalStoreBase implements 
   }
 
   setRuntimeConcept(record: RuntimeConcept): void {
+    const previous = this.conceptsById.get(record.concept.id);
     const enriched = enrichConcept(record, this.projectionEnricher);
     this.engine.writeConcept(enriched);
     this.conceptsById.set(enriched.concept.id, enriched);
+    // concept_ref 通道投影保鲜：概念确认/改域/证据变更后即时重算证据文档域归属（#55 回归）
+    refreshDocumentsForEvidenceChange(
+      this.documentsById,
+      this.projectionEnricher,
+      previous?.concept.evidence,
+      enriched.concept.evidence,
+      (doc) => this.engine.writeDocument(doc),
+    );
   }
 
   removeRuntimeConcept(id: string): void {
+    const previous = this.conceptsById.get(id);
     this.engine.deleteConcept(id);
     this.conceptsById.delete(id);
+    if (!previous) return;
+    refreshDocumentsForEvidenceChange(
+      this.documentsById,
+      this.projectionEnricher,
+      previous.concept.evidence,
+      [],
+      (doc) => this.engine.writeDocument(doc),
+    );
   }
 
   listConcepts(filter?: Parameters<typeof listConceptsProjection>[1]): ListConceptsResponse {
@@ -317,12 +329,10 @@ export class SqliteFtsReadModelStore extends SqliteProposalStoreBase implements 
     for (const runtimeDoc of this.documentsById.values()) {
       if (!canActorSeeAuthor(filter?.actor, runtimeDoc.document.author_user_id)) continue;
       if (filter?.drifted_only && runtimeDoc.document.status !== "drifted") continue;
-      if (query) {
-        const hay = normalizeTerm(
-          `${runtimeDoc.document.title} ${runtimeDoc.document.relative_path}`,
-        );
-        if (!hay.includes(query)) continue;
-      }
+      const hay = normalizeTerm(
+        `${runtimeDoc.document.title} ${runtimeDoc.document.relative_path}`,
+      );
+      if (query && !hay.includes(query)) continue;
       results.push(runtimeDoc);
     }
     return results.sort((a, b) => a.document.relative_path.localeCompare(b.document.relative_path));
@@ -334,9 +344,7 @@ export class SqliteFtsReadModelStore extends SqliteProposalStoreBase implements 
 
   getDocumentByRelPath(relPath: string): RuntimeDocument | undefined {
     for (const doc of this.documentsById.values()) {
-      if (doc.document.relative_path === relPath) {
-        return doc;
-      }
+      if (doc.document.relative_path === relPath) return doc;
     }
     return undefined;
   }
@@ -346,7 +354,6 @@ export class SqliteFtsReadModelStore extends SqliteProposalStoreBase implements 
     this.engine.writeDocument(enriched);
     this.documentsById.set(enriched.document.id, enriched);
   }
-
   removeRuntimeDocument(id: string): void {
     this.engine.deleteDocument(id);
     this.documentsById.delete(id);
@@ -367,22 +374,16 @@ export class SqliteFtsReadModelStore extends SqliteProposalStoreBase implements 
       (rel) => rel.source_id === conceptId || rel.target_id === conceptId,
     );
   }
-
   setRuntimeRelation(rel: RuntimeRelation): void {
     this.engine.writeRelation(rel);
     this.relationsById.set(rel.id, rel);
   }
-
   removeRuntimeRelation(id: string): void {
     this.engine.deleteRelation(id);
     this.relationsById.delete(id);
   }
 
-  getGraph(options?: {
-    center_id?: string;
-    relation_type?: string;
-    actor?: ActorFilter;
-  }): GraphResponse {
+  getGraph(options?: Parameters<typeof graphProjection>[1]): GraphResponse {
     return graphProjection(this, options);
   }
 

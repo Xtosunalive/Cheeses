@@ -427,7 +427,10 @@ describe("v2.0 M17 增补: 候选建议知识域推导、候选分组与确认�
       }>(cascadeRes);
       expect(cascade.confirmed_concepts).toEqual([
         expect.objectContaining({ name: "关系甲", domain_ids: [engDomainId] }),
-        expect.objectContaining({ name: "关系乙", domain_ids: [DEFAULT_DOMAIN_ID] }),
+        // #55 投影保鲜后：MixedTerm2（面试域）确认即时把 none.md 的 concept_ref 通道
+        // 更新为 [面试]，同文档的关系乙建议域随之如实推导为面试域——与重扫后口径
+        // 一致，不再滞留默认域兜底（滞留正是「域关联资产为空」同族缺陷）。
+        expect.objectContaining({ name: "关系乙", domain_ids: [interviewDomainId] }),
       ]);
       expect(services.store.listPendingRelations()).toHaveLength(0);
 

@@ -1,3 +1,4 @@
+import type { Evidence } from "@cheeses/shared";
 import type { ProjectionEnricher, RuntimeConcept, RuntimeDocument } from "./read-model.js";
 
 /**
@@ -53,4 +54,39 @@ export function enrichConcept(
       ? { mcp_accessible: enrichment.mcp_accessible }
       : {}),
   };
+}
+
+/**
+ * 概念写/删后的 `concept_ref` 通道投影保鲜（人工终验 #55 回归）：对受影响证据文档
+ * （概念写前后证据文档并集，删除取原证据集）重跑文档 enricher 并原位更新内存镜像，
+ * 仅当域归属投影实际变化时返回待回写行（零变化零写放大）。与扫盘 / 域 CRUD 全量重算
+ * 同一 `enrichDocument` 口径，保证三处投影同源；由 store 持有的注入 enricher 驱动，
+ * Rule 1 零 domains 反向依赖。
+ */
+export function refreshDocumentsForEvidenceChange(
+  documentsById: Map<string, RuntimeDocument>,
+  enricher: ProjectionEnricher | null,
+  before: readonly Pick<Evidence, "document_id">[] = [],
+  after: readonly Pick<Evidence, "document_id">[] = [],
+  writeDocument?: (doc: RuntimeDocument) => void,
+): RuntimeDocument[] {
+  const affectedDocIds = new Set<string>();
+  for (const ev of before) affectedDocIds.add(ev.document_id);
+  for (const ev of after) affectedDocIds.add(ev.document_id);
+  const changed: RuntimeDocument[] = [];
+  for (const docId of affectedDocIds) {
+    const runtime = documentsById.get(docId);
+    if (!runtime) continue;
+    const enriched = enrichDocument(runtime, enricher, documentsById);
+    if (
+      (enriched.resolved_domain_ids ?? []).join("\u0000") ===
+      (runtime.resolved_domain_ids ?? []).join("\u0000")
+    ) {
+      continue;
+    }
+    documentsById.set(enriched.document.id, enriched);
+    changed.push(enriched);
+  }
+  for (const doc of changed) writeDocument?.(doc);
+  return changed;
 }
