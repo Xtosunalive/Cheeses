@@ -569,7 +569,7 @@ describe("SPEC settings → MCP panel (v1.0 M10 / v1.3 ADR-073 / v2.0 M18 ADR-09
       "到期：",
     );
     expect(screen.getByTestId("mcp-token-expired-tok-expired-active").textContent).toBe("已过期");
-    expect(screen.getByTestId("mcp-token-status-tok-expired-active").textContent).toBe("启用");
+    expect(screen.queryByTestId("mcp-token-status-tok-expired-active")).toBeNull();
 
     expect(screen.getByTestId("mcp-token-expires-at-tok-expired-revoked").textContent).toContain(
       "到期：",

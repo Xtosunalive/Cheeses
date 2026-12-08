@@ -1,55 +1,38 @@
-# AGENTS.md — cheeses 施工宪章与单仓路由
+# AGENTS.md — cheeses 施工宪章与顺序路由（≤ 100 行）
 
-> **优先级**：本文件 > 仓内其他说明性文档。本文件只定义**跨版本常驻工程铁律、单仓文档路由与独立复核门禁**；具体需求、色值/组件规格与当期工作包任务一律以 `docs/contracts/` 和当期 `docs/releases/vX.Y.md` 为唯一真身（严禁跨文件重抄）。
-
----
-
-## 1. 单仓文档路由（单源真身，无需外挂 `D` 仓即可独立施工）
-- **`docs/ARCHITECTURE.md`**：当前大版本架构、物理目录模块化约束、自动化守卫红线与技术栈总览（仅大版本换版刷新一次）。
-- **`docs/releases/`**：当期纯净版本切片（以当前最新 `vX.Y.md` 为准，所有历史旧版切片永久冻结只读），定义当期范围、不做清单、工作包任务书与人工验收单。
-- **`docs/contracts/`（4 份语义活契约，严禁回抄 `D` 仓旧稿）**：
-  - `docs/contracts/01-需求与黄金剧本.md`（功能范围、黄金剧本、`AC / EC`）
-  - `docs/contracts/06-数据结构与存储.md`（存储分区、真身 `.md` 不变量、原子写规则与迁移边界；**精确字段与 DDL 以 `packages/shared/src/` 与 `*schema.ts` 为工程真身**）
-  - `docs/contracts/07-交互动作与接口视觉.md`（核心写动作状态流转与权限边界；**精确 API/MCP 入出参以 `packages/shared/src/` 为真身，视觉色阶与默认样式以 `antd-theme.ts` 为真身，按钮文案/间距微调不再回抄 `07`**）
-  - `docs/contracts/12-决策台账ADR.md`（架构与产品决策台账，只追加不篡改历史；**ADR 准入 3 问**：仅改存储/安全边界、增删外部依赖/架构守卫、或改阶段范围时才建 ADR，UI 微调与普通 bugfix 不入 ADR）
-- **`docs/archive/`**：历史淘汰底稿（永久只读，禁止修改或回引）。
-- **文档级 SSOT**：易变清单、具体色号/字号与一次性清理任务只写在对应活契约或版本切片中，绝不回填到本宪章。
+> **优先级**：本文件 > 仓内其他说明文档。精确字段/接口以 `packages/shared/src/` 为真身，表结构以 `*schema.ts` 为真身，视觉主题以 `apps/web/src/lib/antd-theme.ts` 与 `docs/UI-CHECKLIST.md` 为真身。
 
 ---
 
-## 2. 四阶段顺序施工路由、裁决边界与多 Agent 并行写锁
-- **4 阶段顺序路由（每个工作包严格按序推进，与 `D` 仓 4 个把控点 1:1 对应）**：
-  1. **阶段 ① 开工定界**：必读当期 `docs/releases/vX.Y.md`，确认轨道类型（轨道 A 功能大版 vs 轨道 B 单包加固版）、范围、不做清单与验收单；
-  2. **阶段 ② Wave 1 契约先落代码**：`Agent-Contract` 先改 `packages/shared/src/`（Zod Schema / 共享纯函数谓词）与 `*schema.ts` DDL，跑通 `pnpm typecheck` 与 `test/core/`，确保前后端编译期单源对齐；
-  3. **阶段 ③ Wave 2 并行实现 + 机器守卫 + 中段快检**：按物理目录 0 交集并行写 `Agent-Server`（`domains/ + routes/ + mcp-stdio.ts + test/domains/ + test/api/`）、`Agent-Web`（`apps/web/`）、`Agent-QA`（`tests/e2e/ + tests/eval/`，严禁改业务源码）→ 必跑 `pnpm verify`（`Rule 1–9` / `knip` / `biome` / `tsc` / `build` 全绿）→ **凡涉及 UI 改动，在跑重型 E2E 双跑前先提供隔离实例 2 分钟真机快检（或截图）**；
-  4. **阶段 ④ Wave 3 终验与复核**：跑隔离 `pnpm test:e2e` 连续双跑（按需复跑 ARE 评估）→ 全新只读上下文 `Agent-Reviewer` 对照第 4 节输出《独立复核卡》→ GitHub Issue 贴实测证据待用户签收（日常补丁只留 GitHub Issue，大版本签收后再一次性回刷 `D` 仓地图）。
-- **技术实现由 Agent 全权闭环**（路径、库 API、错误处理、并发、幂等、测试、拆模块），不把技术选择题反抛给用户。
-- **以下改动必须停手请示用户裁决**：改变产品语义、责任边界、业务取舍、阶段范围或已签收 ADR 目标；未经许可不得提前引入未批准的远期能力或非规划第三方 UI/AI 依赖。
-- **GitHub 看板纪律（`Xtosunalive/Cheeses`）**：
-  - AI 可贴状态标签与写实测证据评论，**严禁执行 `gh issue close`、严禁关闭 Milestone、严禁在 commit message 写 `fixes #N` / `closes #N` / `resolves #N`**（只写 `#N`）。
-  - **公开脱敏红线**：Issue、评论、代码、夹具与 commit message 严禁出现本机绝对路径、密钥或真实个人笔记内容。
+## 1. 单仓文档路由（只维护 3 份核心文档 + 检查单）
+- **`docs/releases/vX.Y.md`**（≤ 150 行，旧版永久冻结只读）：当期唯一施工范围、不做清单与验收单（每行必绑定自动化测试或标「人工」）。
+- **`docs/contracts/{01,06,07,12}.md`**（合计 ≤ 80KB）：精简语义边界与重大 ADR（仅存储/安全/依赖/范围变化入 ADR；**文案/间距/普通 bugfix 绝不回抄 `07/12`**）。
+- **`docs/UI-CHECKLIST.md`**：24 条界面硬检查单（新页面预览、施工与评审必查）。
+- **`docs/ARCHITECTURE.md`**：大版本架构总览（仅架构大版更新）；**`docs/archive/`**：永久只读历史归档。
 
 ---
 
-## 3. 不可突破的 7 条常驻代码铁律
-1. **四个唯一入口与安全写通道**：读走 `Loader`、身份走 `Identity`、一切正式写走唯一 `Command` 串行队列（校验 → 冲突防覆盖 → 原子落盘 → 派生索引同步）、查走 `Query`；绝不改写或复制用户原始 `.md`，本机绝对路径绝不写入入库真身文件。
-2. **SSOT 与保护自由正文**：上下位关系唯一存 `relations.yaml`，出处证据唯一内嵌 `evidence[]`，概念主键永远是不可变 UUID；Web 端保存概念只做区块级替换，严禁覆写 Obsidian 自由正文。
-3. **物理目录模块化与自动化守卫**：单业务文件/前端组件原则 **≤ 400 行**（薄路由 ≤ 200 行）；后端 `domains/<A>` 禁深导 `domains/<B>/*` 私有文件，前端 `features/<A>` 禁深导 `features/<B>/*` 私有组件，路由禁直引底层存储/文件库；全部架构与视觉守卫由 `architecture-boundaries.test.ts` 与 `knip` 强制拦截。
-4. **组件库原生优先与全局单源主题**：一律优先复用选定组件库原生控件与全局主题真身（`apps/web/src/lib/antd-theme.ts`），严禁手造排版/卡片二次薄壳、严禁双套 CSS 主题色变量、Tailwind 严格仅写布局与间距；具体组件映射、色阶与排版规格以当期 `docs/contracts/07` 为唯一真身。
-5. **零兼容层与范围守界**：废弃接口、旧样式与死依赖沿消费链整链删净（不留垫片）；严格按当期 `docs/releases/vX.Y.md` 边界施工，严禁顺手夹带远期项。
-6. **测试隔离与实证分级**：全部测试与真机验收强制运行在 `os.tmpdir()` 与隔离端口（绝不碰用户真实笔记库或常驻实例）；严禁把单测/Mock 绿跨级宣称「端到端/签收就绪」，交付必附「本次未验什么」。
-7. **契约冲突即停**：发现代码、旧习惯或任务要求与 `docs/contracts/` 或已签收 ADR 冲突时，立即停手汇报，先裁决改契约再改代码。
+## 2. 四阶段顺序施工与并发纪律
+1. **阶段 ① 定界**：读当期 `docs/releases/vX.Y.md`，确认轨道 A（架构大版）或轨道 B（单包加固版，不刷 `D` 仓蓝图与 `ARCHITECTURE.md`）。
+2. **阶段 ② 样稿闸门（仅新增页面时）**：先用真实组件 + 占位数据搭样稿并发浅/深双主题截图；用户回「过」并打 `preview/<里程碑>-approved` 标签后才可推送与接后端（`.githooks/pre-push` 硬拦）。
+3. **阶段 ③ 契约先落代码 → 实现 → 机器守卫**：Wave 1 先改 `packages/shared/src/` 与 `*schema.ts` 跑绿 `tsc`；Wave 2 实现并跑绿 `pnpm verify`（含 `Rule 1–9`、`docs-hygiene`、`knip`、`biome`、`build`）；验收轮不重设计，新想法一律挂账 `后续` Issue。
+4. **阶段 ④ 终验与独立复核**：跑隔离 `pnpm test:e2e` 双跑（含 4 主视图视觉基线，按需复跑 ARE）→ 全新只读 `Agent-Reviewer` 输出复核结论至 GitHub Issue 评论（用户点「采纳 / 忽略」，不再人肉传话）。
+- **单写会话原则**：一个里程碑同一时间只开 1 个施工会话 + 1 个只读评审会话；并行改动不同分支必须用独立 `git worktree`。
+- **裁决与看板纪律**：改产品语义/安全边界/阶段范围/新依赖必须先请示用户；**严禁 `gh issue close`、关闭 Milestone 或在 commit 写 `fixes/closes/resolves #N`**（只写 `#N`）；零本机绝对路径、零密钥、零真实笔记内容。
+
+---
+
+## 3. 七条不可突破的代码铁律
+1. **四个唯一入口**：读走 `Loader`、身份走 `Identity`、正式写走 `CommandService.runExclusive` 串行队列、查走 `Query`；绝不改写原始 `.md`。
+2. **SSOT 与双区保护**：关系唯一存 `relations.yaml`，概念主键为不可变 UUID，Web 保存概念只做区块级替换（`block-patcher`）。
+3. **物理模块化与守卫**：业务文件 ≤ 400 行、薄路由 ≤ 200 行；模块禁深导私有文件；路由禁直引存储；`architecture-boundaries.test.ts` 与 `docs-hygiene.test.ts` 全绿。
+4. **原生组件与 UI 硬红线**：优先 AntD 6 原生组件 + `antd-theme.ts` 单源主题 + `lucide-react` 图标；严格遵守 `docs/UI-CHECKLIST.md`（零彩底状态 Tag、通用动词纯图标、零解释性废话）。
+5. **零兼容层与范围守界**：废弃接口/样式/依赖整链删净；严格按当期 `vX.Y.md` 边界施工。
+6. **测试隔离与实证分级**：全部测试跑在 `os.tmpdir()` 与隔离端口；严禁单测冒充 E2E，交付必附「本次未验什么」。
+7. **契约冲突即停**：发现与活契约或已签收 ADR 冲突，立即停手汇报。
 
 ---
 
 ## 4. 提交前门禁与《独立复核卡》必查 6 项
-- **本地必跑门禁**：
-  - `pnpm verify`（`pnpm lint` → `pnpm typecheck` → `pnpm check:deadcode`（`knip`）→ `pnpm test`（含全部架构与视觉自动化守卫、路由巡检、错误码查重与全量单测）→ `pnpm build`）；
-  - `pnpm test:e2e`（隔离端口 + `os.tmpdir()`，全量 API E2E + Playwright 黄金剧本连续两遍 0 失败）。
-- **`Agent-Reviewer`《独立复核卡》必查 6 项**（全新只读上下文逐条打钩，阻断项清零才可收口）：
-  1. **三问闭环**：本轮每个写动作的「物明确 / 状态转换合法 / 失败零副作用（有自动化测试实证）」均已闭环；
-  2. **架构与隔离不变量**：四个唯一入口未绕行、发现器零正式写权、未将 `pending / invalid` 泄漏进默认正式查询、模块化与文件行数守卫全绿；
-  3. **前端视觉与浅/深双主题门禁**：严格符合当期 `docs/contracts/07`（原生组件复用、全局主题单源无局部补丁、视觉守卫全绿），已核验隔离实例浅/深双主题真机截图，确认字级层级清晰、无裁切、无底层黑话；
-  4. **范围纯净与零兼容层**：改动 100% 落在当期 `docs/releases/vX.Y.md` 工作包内，未夹带远期扩展项，废弃路由/样式/死代码整链删净；
-  5. **实证分级与防假绿**：`pnpm verify` 与隔离 `pnpm test:e2e` 双跑证据齐全，未用单测冒充集成/端到端，显式列出「本次未验什么」；
-  6. **脱敏与看板纪律**：代码、测试夹具、提交信息与评论 0 本机绝对路径、0 密钥、0 真实笔记内容，未越权关闭 Issue 或 Milestone。
+- **本地必跑**：`pnpm verify` + 隔离 `pnpm test:e2e`（双跑 0 失败）。
+- **`Agent-Reviewer`（全新只读上下文）必查 6 项**：① 写动作三问闭环（物明确 / 状态合法 / 失败零副作用）；② 架构与隔离不变量；③ 对照 `docs/UI-CHECKLIST.md` 核验浅/深双主题截图；④ 范围纯净与零兼容层；⑤ 实证分级与「本次未验什么」；⑥ 脱敏与看板纪律。

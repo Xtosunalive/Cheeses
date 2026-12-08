@@ -4,22 +4,13 @@ import { formatLocalDateTime } from "@/lib/format-time";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
 import { clearDirtySession, setDirtySession } from "@/lib/unsaved-guard";
-import {
-  DEFAULT_DOMAIN_ID,
-  type McpTokenCreatedResponse,
-  type McpTokenInfo,
-} from "@cheeses/shared";
+import { DEFAULT_DOMAIN_ID, type McpTokenCreatedResponse } from "@cheeses/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Card, Empty, Popconfirm, Result, Spin, Tag, Typography, theme } from "antd";
+import { Button, Card, Empty, Popconfirm, Result, Spin, Tooltip, Typography, theme } from "antd";
+import { Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { McpTokenCreateForm } from "./McpTokenCreateForm";
 import { McpTokenCreatedModal } from "./McpTokenCreatedModal";
-
-/** 命名令牌行尾状态徽标（零兼容层：只认 active / revoked 两态）。 */
-const TOKEN_STATUS_META: Record<McpTokenInfo["status"], { label: string; color: string }> = {
-  active: { label: "启用", color: "green" },
-  revoked: { label: "已吊销", color: "default" },
-};
 
 /**
  * 设置 → MCP →「命名令牌」卡（v2.0 M18 / ADR-094 / 契约 07 §4.2 / AC-R19-01）：
@@ -105,20 +96,24 @@ export function McpTokensCard() {
         <div className="space-y-3">
           {tokens.length === 0 ? (
             <div className="py-4" data-testid="mcp-tokens-empty">
-              <Empty
-                description="尚无命名令牌，可在下方为各客户端分别签发。"
-                styles={{ image: { height: 48 } }}
-              />
+              <Empty description="暂无命名令牌" styles={{ image: { height: 48 } }} />
             </div>
           ) : (
             <div className="space-y-2" data-testid="mcp-tokens-list">
               {tokens.map((info) => {
-                const statusMeta = TOKEN_STATUS_META[info.status];
                 const parsedExpiresAt = info.expires_at ? Date.parse(info.expires_at) : Number.NaN;
                 const isExpired =
                   info.status === "active" &&
                   !Number.isNaN(parsedExpiresAt) &&
                   parsedExpiresAt <= Date.now();
+                const dotColor =
+                  info.status === "revoked"
+                    ? token.colorTextQuaternary
+                    : isExpired
+                      ? token.colorWarning
+                      : token.colorSuccess;
+                const statusLabel =
+                  info.status === "revoked" ? "已吊销" : isExpired ? "已过期" : "启用";
                 return (
                   <div
                     key={info.token_id}
@@ -135,17 +130,24 @@ export function McpTokensCard() {
                         <Typography.Text strong className="truncate">
                           {info.name}
                         </Typography.Text>
-                        <Tag
-                          color={statusMeta.color}
-                          data-testid={`mcp-token-status-${info.token_id}`}
+                        <span
+                          className="micro inline-flex items-center gap-1.5"
+                          style={{
+                            color: isExpired ? token.colorText : token.colorTextSecondary,
+                          }}
+                          data-testid={
+                            isExpired
+                              ? `mcp-token-expired-${info.token_id}`
+                              : `mcp-token-status-${info.token_id}`
+                          }
                         >
-                          {statusMeta.label}
-                        </Tag>
-                        {isExpired ? (
-                          <Tag color="warning" data-testid={`mcp-token-expired-${info.token_id}`}>
-                            已过期
-                          </Tag>
-                        ) : null}
+                          <span
+                            aria-hidden="true"
+                            className="inline-block h-1.5 w-1.5 rounded-full"
+                            style={{ background: dotColor }}
+                          />
+                          {statusLabel}
+                        </span>
                       </div>
                       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5">
                         <Typography.Text type="secondary" className="truncate">
@@ -191,14 +193,17 @@ export function McpTokensCard() {
                           revokeMutation.mutate(info.token_id);
                         }}
                       >
-                        <Button
-                          danger
-                          size="small"
-                          disabled={revokeMutation.isPending}
-                          data-testid={`btn-revoke-token-${info.token_id}`}
-                        >
-                          吊销
-                        </Button>
+                        <Tooltip title="吊销" trigger={["hover", "focus"]}>
+                          <Button
+                            type="text"
+                            danger
+                            size="small"
+                            icon={<Trash2 />}
+                            aria-label="吊销"
+                            disabled={revokeMutation.isPending}
+                            data-testid={`btn-revoke-token-${info.token_id}`}
+                          />
+                        </Tooltip>
                       </Popconfirm>
                     ) : null}
                   </div>

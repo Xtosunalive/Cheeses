@@ -1,0 +1,111 @@
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
+const CONTRACTS_DIR = path.join(REPO_ROOT, "docs/contracts");
+const RELEASES_DIR = path.join(REPO_ROOT, "docs/releases");
+const AGENTS_MD = path.join(REPO_ROOT, "AGENTS.md");
+const UI_CHECKLIST_MD = path.join(REPO_ROOT, "docs/UI-CHECKLIST.md");
+
+const MAX_CONTRACTS_TOTAL_BYTES = 80 * 1024;
+const MAX_AGENTS_LINES = 100;
+const MAX_ACTIVE_RELEASE_LINES = 150;
+
+function listMarkdownFiles(dir: string): string[] {
+  return fs
+    .readdirSync(dir)
+    .filter((f) => f.endsWith(".md"))
+    .sort()
+    .map((f) => path.join(dir, f));
+}
+
+function getLatestReleaseSlice(): string {
+  const files = fs
+    .readdirSync(RELEASES_DIR)
+    .filter((f) => /^v\d+\.\d+\.md$/.test(f))
+    .sort((a, b) => {
+      const [am, an] = a.slice(1, -3).split(".").map(Number);
+      const [bm, bn] = b.slice(1, -3).split(".").map(Number);
+      return (am ?? 0) !== (bm ?? 0) ? (am ?? 0) - (bm ?? 0) : (an ?? 0) - (bn ?? 0);
+    });
+  const latest = files.at(-1);
+  if (!latest) {
+    throw new Error("No docs/releases/vX.Y.md found");
+  }
+  return path.join(RELEASES_DIR, latest);
+}
+
+/**
+ * 文档工程守卫（ADR-101）：
+ * 1. `AGENTS.md` ≤ 100 行，活契约总计 ≤ 80KB，防文档回涨拖垮上下文；
+ * 2. `12-决策台账ADR.md` 表格内 ADR 编号严格唯一，防并发撞号；
+ * 3. 核心文档反引号引用的仓内路径必须真实存在，防死链接漂移；
+ * 4. 当期版本切片 ≤ 150 行且每条验收项必须绑定真实测试路径或显式标「人工」。
+ */
+describe("docs hygiene guard (ADR-101)", () => {
+  it("keeps AGENTS.md <= 100 lines and live contracts total <= 80KB", () => {
+    const agentsLines = fs.readFileSync(AGENTS_MD, "utf8").split("\n").length;
+    expect(agentsLines).toBeLessThanOrEqual(MAX_AGENTS_LINES);
+
+    const contractFiles = listMarkdownFiles(CONTRACTS_DIR);
+    expect(contractFiles.length).toBeGreaterThan(0);
+    const totalBytes = contractFiles.reduce((sum, f) => sum + fs.statSync(f).size, 0);
+    expect(totalBytes).toBeLessThanOrEqual(MAX_CONTRACTS_TOTAL_BYTES);
+  });
+
+  it("enforces unique ADR IDs in docs/contracts/12-决策台账ADR.md", () => {
+    const adrFile = path.join(CONTRACTS_DIR, "12-决策台账ADR.md");
+    const content = fs.readFileSync(adrFile, "utf8");
+    const seen = new Set<string>();
+    const duplicates: string[] = [];
+    for (const line of content.split("\n")) {
+      const m = /^\|\s*\*\*(ADR-[\d/–-]+)\*\*\s*\|/.exec(line.trim());
+      if (!m?.[1]) continue;
+      if (seen.has(m[1])) {
+        duplicates.push(m[1]);
+      }
+      seen.add(m[1]);
+    }
+    expect(duplicates).toEqual([]);
+  });
+
+  it("verifies all concrete repo paths referenced in AGENTS.md, UI-CHECKLIST.md, and docs/contracts/*.md exist", () => {
+    const filesToCheck = [AGENTS_MD, UI_CHECKLIST_MD, ...listMarkdownFiles(CONTRACTS_DIR)];
+    const missing: string[] = [];
+    const repoPathRe = /`((?:docs|apps|packages|tests|\.githooks)\/[^`\s*{}<>]+)`/g;
+    for (const file of filesToCheck) {
+      const content = fs.readFileSync(file, "utf8");
+      for (const match of content.matchAll(repoPathRe)) {
+        const raw = match[1];
+        if (!raw || raw.includes("vX.Y") || raw.includes("X.Y")) continue;
+        const cleaned = raw.replace(/\/+$/, "");
+        if (!fs.existsSync(path.join(REPO_ROOT, cleaned))) {
+          missing.push(`${path.relative(REPO_ROOT, file)} -> ${cleaned}`);
+        }
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
+  it("ensures latest release slice is <= 150 lines and every acceptance item cites a real test or 人工", () => {
+    const latestFile = getLatestReleaseSlice();
+    const content = fs.readFileSync(latestFile, "utf8");
+    const lines = content.split("\n");
+    expect(lines.length).toBeLessThanOrEqual(MAX_ACTIVE_RELEASE_LINES);
+
+    const unbound: string[] = [];
+    const testPathRe = /`((?:apps|tests)\/[^`\s]+\.(?:test|spec)\.[tj]sx?)`/g;
+    for (const line of lines) {
+      if (!/^\s*-\s*\[[ xX]\]/.test(line)) continue;
+      const matches = [...line.matchAll(testPathRe)].map((m) => m[1]!).filter(Boolean);
+      const hasValidTest =
+        matches.length > 0 && matches.every((p) => fs.existsSync(path.join(REPO_ROOT, p)));
+      const hasManualMark = line.includes("人工");
+      if (!hasValidTest && !hasManualMark) {
+        unbound.push(line.trim());
+      }
+    }
+    expect(unbound).toEqual([]);
+  });
+});

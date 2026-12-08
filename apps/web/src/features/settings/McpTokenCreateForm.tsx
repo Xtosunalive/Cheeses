@@ -2,7 +2,8 @@ import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import type { ListDomainsResponse, McpTokenCreatedResponse } from "@cheeses/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Checkbox, Input, Segmented, Spin, Typography } from "antd";
+import { Alert, Button, Checkbox, Input, Segmented, Spin, Tooltip, Typography } from "antd";
+import { Plus } from "lucide-react";
 import { useState } from "react";
 
 type TokenExpiryOption = 30 | 90 | 365 | "never";
@@ -77,7 +78,7 @@ export function McpTokenCreateForm({
       return;
     }
     if (selectedDomainIds.length === 0) {
-      setErrorMsg("至少绑定 1 个开放知识域（零域令牌无可见面，禁止签发）。");
+      setErrorMsg("至少绑定 1 个开放知识域。");
       return;
     }
     setErrorMsg(null);
@@ -90,7 +91,7 @@ export function McpTokenCreateForm({
       <Input
         allowClear
         maxLength={60}
-        placeholder="令牌名称（如：Claude Desktop），不超过 60 字"
+        placeholder="令牌名称（如：Claude Desktop）"
         value={name}
         onChange={(e) => setName(e.target.value)}
         data-testid="mcp-token-name-input"
@@ -101,7 +102,7 @@ export function McpTokenCreateForm({
         </div>
       ) : domains.length === 0 ? (
         <Typography.Text type="secondary" data-testid="mcp-token-create-no-domains">
-          尚无自定义知识域，请先在「开放范围」卡开放至少 1 个自定义知识域。
+          请先开放至少 1 个自定义知识域
         </Typography.Text>
       ) : (
         <div className="flex flex-col items-start gap-1.5" data-testid="mcp-token-domain-checklist">
@@ -133,16 +134,18 @@ export function McpTokenCreateForm({
         <Alert type="error" showIcon title={errorMsg} data-testid="mcp-token-create-error" />
       ) : null}
 
-      <Button
-        type="primary"
-        size="small"
-        loading={createMutation.isPending}
-        disabled={domainsLoading || domains.length === 0}
-        onClick={handleSubmit}
-        data-testid="btn-create-mcp-token"
-      >
-        签发令牌
-      </Button>
+      <Tooltip title="签发令牌" trigger={["hover", "focus"]}>
+        <Button
+          type="primary"
+          size="small"
+          icon={<Plus />}
+          aria-label="签发令牌"
+          loading={createMutation.isPending}
+          disabled={domainsLoading || domains.length === 0}
+          onClick={handleSubmit}
+          data-testid="btn-create-mcp-token"
+        />
+      </Tooltip>
     </div>
   );
 }

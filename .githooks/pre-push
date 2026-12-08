@@ -1,4 +1,23 @@
 #!/bin/sh
-# cheeses pre-push hook: full one-shot verification gate (M4 governance).
+# cheeses pre-push hook:
+# 1. Preview approval gate (ADR-101): adding new page/view files requires a `preview/*-approved` git tag.
+# 2. Full one-shot verification gate (`pnpm verify`).
 # Activated locally via: git config core.hooksPath .githooks
+
+set -e
+
+if [ "${SKIP_PREVIEW_GATE:-0}" != "1" ] && git rev-parse --verify origin/main >/dev/null 2>&1; then
+  NEW_PAGES=$(git diff --name-only --diff-filter=A origin/main...HEAD -- 'apps/web/src/features/*.tsx' 'apps/web/src/features/**/*.tsx' \
+    | grep -E '(View|Panel|Page|Overview|Modal)\.tsx$' || true)
+  if [ -n "$NEW_PAGES" ]; then
+    APPROVED_TAG=$(git tag --list 'preview/*-approved' | tail -n 1)
+    if [ -z "$APPROVED_TAG" ]; then
+      echo "❌ 推送拦截（预览签收闸门 / ADR-101）：检测到新增页面组件但尚未打预览签收标签："
+      echo "$NEW_PAGES"
+      echo "请先完成浅/深双主题样稿截图签收并执行：git tag preview/<里程碑>-approved"
+      exit 1
+    fi
+  fi
+fi
+
 pnpm verify
