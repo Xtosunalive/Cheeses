@@ -23,12 +23,15 @@ export interface McpTokenRecord {
   readonly revoked_at: string | null;
   readonly created_at: string;
   readonly last_used_at: string | null;
+  readonly expires_at: string | null;
 }
 
 export interface CreateMcpTokenInput {
   readonly name: string;
   readonly scopedDomainIds: readonly string[];
   readonly createdByUserId: string;
+  /** 可选过期时间（ISO-8601 UTC 字符串或 null；缺省/null 表示永不过期）。 */
+  readonly expiresAt?: string | null;
   /** 测试缝：缺省随机生成 32 字节 base64url 明文。 */
   readonly tokenPlaintext?: string;
 }
@@ -49,6 +52,7 @@ interface McpTokenRow {
   revoked_at: string | null;
   created_at: string;
   last_used_at: string | null;
+  expires_at: string | null;
 }
 
 export function hashMcpTokenPlaintext(token: string): string {
@@ -81,6 +85,7 @@ function rowToRecord(row: McpTokenRow): McpTokenRecord {
     revoked_at: row.revoked_at,
     created_at: row.created_at,
     last_used_at: row.last_used_at,
+    expires_at: row.expires_at,
   };
 }
 
@@ -93,6 +98,7 @@ export function mcpTokenRecordToInfo(record: McpTokenRecord): McpTokenInfo {
     status: record.status,
     created_at: record.created_at,
     ...(record.last_used_at === null ? {} : { last_used_at: record.last_used_at }),
+    ...(record.expires_at === null ? {} : { expires_at: record.expires_at }),
   };
 }
 
@@ -104,12 +110,13 @@ export function createMcpToken(
   const token = input.tokenPlaintext ?? generateMcpTokenPlaintext();
   const tokenId = crypto.randomUUID();
   const createdAt = new Date().toISOString();
+  const expiresAt = input.expiresAt ?? null;
   collab.db
     .prepare(
       `INSERT INTO mcp_tokens (
          token_id, name, token_hash, token_prefix, scoped_domain_ids_json,
-         created_by_user_id, revoked_at, created_at, last_used_at
-       ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, NULL)`,
+         created_by_user_id, revoked_at, created_at, last_used_at, expires_at
+       ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, NULL, ?)`,
     )
     .run(
       tokenId,
@@ -119,6 +126,7 @@ export function createMcpToken(
       JSON.stringify([...input.scopedDomainIds]),
       input.createdByUserId,
       createdAt,
+      expiresAt,
     );
   return {
     token,
@@ -128,6 +136,7 @@ export function createMcpToken(
       scoped_domain_ids: [...input.scopedDomainIds],
       status: "active",
       created_at: createdAt,
+      ...(expiresAt === null ? {} : { expires_at: expiresAt }),
     },
   };
 }
@@ -137,7 +146,7 @@ export function listMcpTokens(collab: CollabSqliteEngine): McpTokenRecord[] {
   const rows = collab.db
     .prepare(
       `SELECT token_id, name, token_hash, token_prefix, scoped_domain_ids_json,
-              created_by_user_id, revoked_at, created_at, last_used_at
+              created_by_user_id, revoked_at, created_at, last_used_at, expires_at
        FROM mcp_tokens ORDER BY created_at DESC, token_id ASC`,
     )
     .all() as McpTokenRow[];
@@ -151,25 +160,29 @@ export function getMcpTokenById(
   const row = collab.db
     .prepare(
       `SELECT token_id, name, token_hash, token_prefix, scoped_domain_ids_json,
-              created_by_user_id, revoked_at, created_at, last_used_at
+              created_by_user_id, revoked_at, created_at, last_used_at, expires_at
        FROM mcp_tokens WHERE token_id = ?`,
     )
     .get(tokenId) as McpTokenRow | undefined;
   return row ? rowToRecord(row) : null;
 }
 
-/** Bearer 网关查找（Wave 2 read-gate 消费）：仅 active 令牌可命中，吊销即失配。 */
+/** Bearer 网关查找（Wave 2 read-gate 消费）：仅 active 且未过期令牌可命中，吊销或过期即失配。 */
 export function findActiveMcpTokenByHash(
   collab: CollabSqliteEngine,
   tokenHash: string,
+  nowIso: string = new Date().toISOString(),
 ): McpTokenRecord | null {
   const row = collab.db
     .prepare(
       `SELECT token_id, name, token_hash, token_prefix, scoped_domain_ids_json,
-              created_by_user_id, revoked_at, created_at, last_used_at
-       FROM mcp_tokens WHERE token_hash = ? AND revoked_at IS NULL`,
+              created_by_user_id, revoked_at, created_at, last_used_at, expires_at
+       FROM mcp_tokens
+       WHERE token_hash = ?
+         AND revoked_at IS NULL
+         AND (expires_at IS NULL OR expires_at > ?)`,
     )
-    .get(tokenHash) as McpTokenRow | undefined;
+    .get(tokenHash, nowIso) as McpTokenRow | undefined;
   return row ? rowToRecord(row) : null;
 }
 

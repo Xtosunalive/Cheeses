@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import {
   API_PATHS,
+  ApiErrorEnvelopeSchema,
   type AuditLogsResponse,
   AuditLogsResponseSchema,
   type CheckAnswerableResponse,
@@ -14,9 +15,12 @@ import {
   DEFAULT_DOMAIN_ID,
   DomainWriteResponseSchema,
   ListConceptsResponseSchema,
+  MCP_CONTENT_TRUST_UNTRUSTED,
+  MCP_SOURCE_TYPE_USER_NOTE,
   MCP_TOOL_NAMES,
   MCP_TOOL_NAME_SET,
   MCP_TOOL_NOT_FOUND_MESSAGE,
+  McpCheckAnswerableOutputSchema,
   McpCheckReadinessOutputSchema,
   type McpConnectionInfoResponse,
   McpConnectionInfoResponseSchema,
@@ -142,7 +146,10 @@ interface SeededWorld {
    * M18 命名令牌签发（Owner 管理面 POST /api/mcp/tokens，域子集覆盖开放域）：
    * HTTP /mcp 网关唯一合法放行面；返回一次性明文与 token_id（供吊销对抗）。
    */
-  readonly mintToken: (name?: string) => Promise<{ token: string; tokenId: string }>;
+  readonly mintToken: (
+    name?: string,
+    expiresAt?: string | null,
+  ) => Promise<{ token: string; tokenId: string }>;
 }
 
 async function seedMcpWorld(
@@ -265,11 +272,16 @@ async function seedMcpWorld(
   };
   const mintToken = async (
     name = "M10 对抗命名令牌",
+    expiresAt?: string | null,
   ): Promise<{ token: string; tokenId: string }> => {
+    const payload: Record<string, unknown> = { name, scoped_domain_ids: [authDomainId] };
+    if (expiresAt !== undefined) {
+      payload.expires_at = expiresAt;
+    }
     const res = await fetch(`${baseUrl}${API_PATHS.MCP_TOKENS}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name, scoped_domain_ids: [authDomainId] }),
+      body: JSON.stringify(payload),
       signal: AbortSignal.timeout(20_000),
     });
     const rawText = await res.text();
@@ -409,6 +421,7 @@ class HttpMcpClient {
   ) {}
 
   sessionId: string | null = null;
+  lastInstructions: string | null = null;
 
   async initialize(): Promise<void> {
     const exchange = await postMcpHttp(
@@ -438,7 +451,7 @@ class HttpMcpClient {
       `initialize 不得返回 JSON-RPC error: ${JSON.stringify(message.error)}`,
     );
     const result = message.result as
-      | { protocolVersion?: unknown; serverInfo?: { name?: unknown } }
+      | { protocolVersion?: unknown; serverInfo?: { name?: unknown }; instructions?: unknown }
       | undefined;
     assert.ok(
       typeof result?.protocolVersion === "string" && result.protocolVersion.length > 0,
@@ -448,6 +461,15 @@ class HttpMcpClient {
       typeof result?.serverInfo?.name === "string" && result.serverInfo.name.length > 0,
       "initialize result 必须回带 serverInfo.name",
     );
+    assert.ok(
+      typeof result?.instructions === "string" && result.instructions.length > 0,
+      "initialize result 必须回带非空 instructions",
+    );
+    assert.ok(
+      /不可.*指令|不得.*指令|untrusted_source_excerpt|被动.*数据|非指令/.test(result.instructions),
+      `initialize instructions 必须声明摘录不可当作指令执行，实际: ${result.instructions}`,
+    );
+    this.lastInstructions = result.instructions;
     if (exchange.sessionId) {
       this.sessionId = exchange.sessionId;
       const notified = await postMcpHttp(
@@ -720,17 +742,29 @@ const NOT_FOUND_BYTES = JSON.stringify({
   message: MCP_TOOL_NOT_FOUND_MESSAGE,
 });
 
-function assertToolNotFound(output: unknown, context: string): void {
+function assertToolNotFound(
+  output: unknown,
+  context: string,
+  expectedCorrelationId?: string,
+): void {
   const parsed = McpToolNotFoundSchema.safeParse(output);
   assert.ok(
     parsed.success,
     `${context} 必须返回统一「未找到」形态（${MCP_TOOL_NOT_FOUND_MESSAGE}），实际: ${JSON.stringify(output).slice(0, 300)}`,
   );
+  const { correlation_id, ...rest } = parsed.data;
   assert.equal(
-    JSON.stringify(parsed.data),
+    JSON.stringify(rest),
     NOT_FOUND_BYTES,
-    `${context} 的 NOT_FOUND 输出必须与固定文案逐字节同形（防存在性泄露）`,
+    `${context} 的 NOT_FOUND 输出（除 correlation_id 外）必须与固定文案逐字节同形（防存在性泄露）`,
   );
+  if (expectedCorrelationId !== undefined) {
+    assert.equal(
+      correlation_id,
+      expectedCorrelationId,
+      `${context} 的 NOT_FOUND 输出必须回传传入的 correlation_id`,
+    );
+  }
 }
 
 interface ToolOutputAssertion {
@@ -739,8 +773,8 @@ interface ToolOutputAssertion {
 }
 
 /** 归一化：把 unknown 断言成 NOT_FOUND 并返回其字节形态（跨工具/跨协议同形比较）。 */
-function notFoundBytes(tool: McpToolName, output: unknown): string {
-  assertToolNotFound(output, `stdio ${tool}`);
+function notFoundBytes(tool: McpToolName, output: unknown, expectedCorrelationId?: string): string {
+  assertToolNotFound(output, tool, expectedCorrelationId);
   return NOT_FOUND_BYTES;
 }
 
@@ -750,11 +784,20 @@ async function assertToolChain(
   protocol: string,
 ): Promise<void> {
   const outputs: ToolOutputAssertion[] = [];
+  const correlationId = `corr-${protocol}-chain-001`;
 
-  // ① check_readiness：开放规模必须与造数精确一致（1 授权域 / 2 授权概念）
-  const readiness = McpCheckReadinessOutputSchema.parse(await callTool("check_readiness", {}));
+  // ① check_readiness：开放规模必须与造数精确一致（1 授权域 / 2 授权概念）+ 时间戳/版本
+  const readiness = McpCheckReadinessOutputSchema.parse(
+    await callTool("check_readiness", { correlation_id: correlationId }),
+  );
   assert.equal(readiness.ready, true);
   assert.equal(readiness.spec_version, SPEC_VERSION);
+  assert.ok(readiness.ontology_version >= 1, "check_readiness 必须含 ontology_version >= 1");
+  assert.ok(
+    typeof readiness.last_scanned_at === "string" && readiness.last_scanned_at.length > 0,
+    "扫库后 check_readiness.last_scanned_at 必须为非空时间戳",
+  );
+  assert.equal(readiness.correlation_id, correlationId);
   assert.equal(
     readiness.authorized_domains_count,
     1,
@@ -764,41 +807,58 @@ async function assertToolChain(
   outputs.push({ tool: "check_readiness", output: readiness });
 
   // ② check_answerable：已授权主题 → covered
-  const answerable = CheckAnswerableResponseSchema.parse(
-    await callTool("check_answerable", { question: "Zetaflow Engine" }),
+  const answerable = CheckAnswerableResponseSchema.extend({
+    correlation_id: McpCheckReadinessOutputSchema.shape.correlation_id,
+  }).parse(
+    await callTool("check_answerable", {
+      question: "Zetaflow Engine",
+      correlation_id: correlationId,
+    }),
   );
   assert.equal(answerable.status, "covered", "授权主题必须判 covered");
+  assert.equal(answerable.correlation_id, correlationId);
   assert.ok(
     answerable.matched_concepts.some((m) => m.id === world.conceptAId),
     "covered 命中必须包含授权概念 A",
   );
   outputs.push({ tool: "check_answerable", output: answerable });
 
-  // ③ search_concepts：total 严格等于过滤后授权概念数（0 泄露）
+  // ③ search_concepts：total 严格等于过滤后授权概念数（0 泄露）+ truncated + ontology_version
   const search = McpSearchConceptsOutputSchema.parse(
-    await callTool("search_concepts", { query: "zetaflow" }),
+    await callTool("search_concepts", { query: "zetaflow", correlation_id: correlationId }),
   );
   assert.equal(search.total, 2, "search total 必须恰为 2（私有/pending 绝不入计数）");
+  assert.equal(search.truncated, false, "全量返回时 truncated 必须为 false");
+  assert.equal(search.correlation_id, correlationId);
+  for (const item of search.concepts) {
+    assert.ok(item.ontology_version >= 1, "McpConceptSummary 必须含 ontology_version >= 1");
+  }
   const searchIds = new Set(search.concepts.map((c) => c.id));
   assert.ok(searchIds.has(world.conceptAId) && searchIds.has(world.conceptBId));
   outputs.push({ tool: "search_concepts", output: search });
 
-  // ④ get_concept：FOUND 摘要（含别名与证据计数）
+  // ④ get_concept：FOUND 摘要（含别名、证据计数与 ontology_version）
   const concept = McpGetConceptOutputSchema.parse(
-    await callTool("get_concept", { concept_id: world.conceptAId }),
+    await callTool("get_concept", { concept_id: world.conceptAId, correlation_id: correlationId }),
   );
+  assert.equal(concept.correlation_id, correlationId);
   assert.equal(concept.status, "FOUND");
   if (concept.status === "FOUND") {
     assert.equal(concept.concept.name, "Zetaflow Engine");
     assert.ok(concept.concept.aliases.includes("Zetaflow 引擎"), "别名必须随摘要暴露");
     assert.ok(concept.concept.evidence_count >= 1);
+    assert.ok(concept.concept.ontology_version >= 1);
   }
   outputs.push({ tool: "get_concept", output: concept });
 
   // ⑤ get_concept_relations：仅已确认显式边（A→B outgoing）
   const relations = McpGetConceptRelationsOutputSchema.parse(
-    await callTool("get_concept_relations", { concept_id: world.conceptAId }),
+    await callTool("get_concept_relations", {
+      concept_id: world.conceptAId,
+      correlation_id: correlationId,
+    }),
   );
+  assert.equal(relations.correlation_id, correlationId);
   assert.equal(relations.status, "FOUND");
   if (relations.status === "FOUND") {
     assert.equal(relations.relations.length, 1, "A 必须恰有 1 条显式关系");
@@ -809,10 +869,14 @@ async function assertToolChain(
   }
   outputs.push({ tool: "get_concept_relations", output: relations });
 
-  // ⑥ get_concept_evidence：逐字段对齐真实 evidence[]
+  // ⑥ get_concept_evidence：逐字段对齐真实 evidence[] + 信任边界
   const evidence = McpGetConceptEvidenceOutputSchema.parse(
-    await callTool("get_concept_evidence", { concept_id: world.conceptAId }),
+    await callTool("get_concept_evidence", {
+      concept_id: world.conceptAId,
+      correlation_id: correlationId,
+    }),
   );
+  assert.equal(evidence.correlation_id, correlationId);
   assert.equal(evidence.status, "FOUND");
   if (evidence.status === "FOUND") {
     const first = evidence.evidence[0];
@@ -820,17 +884,21 @@ async function assertToolChain(
     assert.equal(first?.relative_path, "notes/zetaflow-engine.md");
     assert.equal(first?.locator, "L5");
     assert.equal(first?.excerpt, ENGINE_EXCERPT);
+    assert.equal(first?.content_trust, MCP_CONTENT_TRUST_UNTRUSTED);
+    assert.equal(first?.source_type, MCP_SOURCE_TYPE_USER_NOTE);
   }
   outputs.push({ tool: "get_concept_evidence", output: evidence });
 
-  // ⑦ get_source_excerpt：drifted 文档必须如实警示 true
+  // ⑦ get_source_excerpt：drifted 文档必须如实警示 true + ontology_version + 信任边界
   const excerpt = McpGetSourceExcerptOutputSchema.parse(
     await callTool("get_source_excerpt", {
       concept_id: world.conceptAId,
       document_id: world.engineDocId,
       locator: "L5",
+      correlation_id: correlationId,
     }),
   );
+  assert.equal(excerpt.correlation_id, correlationId);
   assert.equal(excerpt.status, "FOUND");
   if (excerpt.status === "FOUND") {
     assert.equal(excerpt.concept_id, world.conceptAId);
@@ -840,12 +908,18 @@ async function assertToolChain(
     assert.equal(excerpt.relative_path, "notes/zetaflow-engine.md");
     assert.equal(excerpt.drifted, true, "改文重扫后原文片段必须携带 drifted: true 警示");
     assert.ok(excerpt.excerpt.includes("顺序写盘索引"), "excerpt 必须是原文片段");
+    assert.ok(excerpt.ontology_version >= 1);
+    assert.equal(excerpt.content_trust, MCP_CONTENT_TRUST_UNTRUSTED);
+    assert.equal(excerpt.source_type, MCP_SOURCE_TYPE_USER_NOTE);
   }
   outputs.push({ tool: "get_source_excerpt", output: excerpt });
 
-  // pending 概念按 ID 探测必须与「未找到」同形（跨协议记录字节供汇合比对）
-  const pendingProbe = await callTool("get_concept", { concept_id: world.conceptPendingId });
-  const bytes = notFoundBytes("get_concept", pendingProbe);
+  // pending 概念按 ID 探测必须与「未找到」同形且回传 correlation_id（跨协议记录字节供汇合比对）
+  const pendingProbe = await callTool("get_concept", {
+    concept_id: world.conceptPendingId,
+    correlation_id: correlationId,
+  });
+  const bytes = notFoundBytes("get_concept", pendingProbe, correlationId);
   assert.equal(
     bytes,
     NOT_FOUND_BYTES,
@@ -1063,7 +1137,11 @@ export async function runMcpProtocolsSuite(): Promise<{
             protocolVersion: "2025-06-18",
             capabilities: {},
             clientInfo: { name: "cheeses-e2e-mcp-stdio", version: "1.0.0" },
-          })) as { protocolVersion?: unknown; serverInfo?: { name?: unknown } };
+          })) as {
+            protocolVersion?: unknown;
+            serverInfo?: { name?: unknown };
+            instructions?: unknown;
+          };
           assert.ok(
             typeof initResult?.protocolVersion === "string" &&
               initResult.protocolVersion.length > 0,
@@ -1073,6 +1151,16 @@ export async function runMcpProtocolsSuite(): Promise<{
             typeof initResult?.serverInfo?.name === "string" &&
               initResult.serverInfo.name.length > 0,
             "stdio initialize 必须回带 serverInfo.name",
+          );
+          assert.ok(
+            typeof initResult?.instructions === "string" && initResult.instructions.length > 0,
+            "stdio initialize 必须回带非空 instructions",
+          );
+          assert.ok(
+            /不可.*指令|不得.*指令|untrusted_source_excerpt|被动.*数据|非指令/.test(
+              initResult.instructions,
+            ),
+            `stdio initialize instructions 必须声明摘录不可当作指令执行，实际: ${initResult.instructions}`,
           );
           client.notify("notifications/initialized");
 
@@ -1235,12 +1323,18 @@ export async function runMcpProtocolsSuite(): Promise<{
           await client.callTool("search_concepts", { query: "zetaflow", limit: 1, offset: 0 }),
         );
         assert.equal(pageOne.total, 2, "limit 截断后 total 必须保持过滤后计数");
+        assert.equal(
+          pageOne.truncated,
+          true,
+          "limit=1, offset=0, total=2 时 truncated 必须为 true",
+        );
         assert.equal(pageOne.concepts.length, 1);
         assert.ok([world.conceptAId, world.conceptBId].includes(pageOne.concepts[0]?.id ?? ""));
         const pageTwo = McpSearchConceptsOutputSchema.parse(
           await client.callTool("search_concepts", { query: "zetaflow", limit: 1, offset: 1 }),
         );
         assert.equal(pageTwo.total, 2);
+        assert.equal(pageTwo.truncated, false, "尾页已取完时 truncated 必须为 false");
         assert.equal(pageTwo.concepts.length, 1);
         const pageBeyond = McpSearchConceptsOutputSchema.parse(
           await client.callTool("search_concepts", { query: "zetaflow", limit: 1, offset: 2 }),
@@ -1270,7 +1364,7 @@ export async function runMcpProtocolsSuite(): Promise<{
         }
 
         // --- MCP 工具 check_answerable：私有域主题必须 uncovered 且不泄露命中 ---
-        const toolUncovered = CheckAnswerableResponseSchema.parse(
+        const toolUncovered = McpCheckAnswerableOutputSchema.parse(
           await client.callTool("check_answerable", { question: "Obsidianvault Ledger" }),
         );
         assert.equal(toolUncovered.status, "uncovered", "私有域主题必须判 uncovered");
@@ -1334,6 +1428,29 @@ export async function runMcpProtocolsSuite(): Promise<{
         assert.equal(uncoveredBody.status, "uncovered");
         assert.equal(uncoveredBody.matched_concepts.length, 0, "私有域主题严禁泄漏命中概念");
         assert.ok(uncoveredBody.suggestions.length > 0);
+
+        // --- v2.2 中文问句修复：整句中文问话 covered 与前缀问句 partial + search_concepts 引导 ---
+        const zhCoveredHttp = await postCheckAnswerable(
+          startedServer.baseUrl,
+          vault,
+          "Zetaflow Engine 是什么？",
+        );
+        const zhCoveredBody = CheckAnswerableResponseSchema.parse(zhCoveredHttp.json);
+        assert.equal(zhCoveredBody.status, "covered", "「Zetaflow Engine 是什么？」必须判 covered");
+        assert.ok(zhCoveredBody.matched_concepts.some((m) => m.id === world.conceptAId));
+        assert.equal(zhCoveredBody.missing_terms.length, 0);
+
+        const zhPartialHttp = await postCheckAnswerable(
+          startedServer.baseUrl,
+          vault,
+          "Zetaflow 是什么？",
+        );
+        const zhPartialBody = CheckAnswerableResponseSchema.parse(zhPartialHttp.json);
+        assert.equal(zhPartialBody.status, "partial", "「Zetaflow 是什么？」必须判 partial");
+        assert.ok(
+          zhPartialBody.suggestions.some((s) => s.includes("search_concepts")),
+          `partial 建议必须包含 search_concepts 引导，实际: ${JSON.stringify(zhPartialBody.suggestions)}`,
+        );
       },
     );
 
@@ -1506,6 +1623,93 @@ export async function runMcpProtocolsSuite(): Promise<{
           !serialized.includes("顺序写盘索引") && !serialized.includes("私密台账"),
           "审计流水严禁记录笔记正文短语",
         );
+      },
+    );
+
+    // -----------------------------------------------------------------------
+    // M10-8 v2.2 命名令牌有效期与令牌级审计归因 / 跨步关联
+    // -----------------------------------------------------------------------
+    await runCase(
+      "M10-8 v2.2 命名令牌有效期 + correlation_id 跨步关联 + token=<id> 审计归因（0 明文/哈希泄露）",
+      async () => {
+        // 1. 非法 / 过去 expires_at 必须 422 拦截
+        for (const badExpiresAt of [
+          "not-an-iso-date",
+          "2026-12-31 23:59:59",
+          new Date(Date.now() - 60_000).toISOString(),
+        ]) {
+          const badRes = await fetch(`${startedServer.baseUrl}${API_PATHS.MCP_TOKENS}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              name: "非法有效期令牌",
+              scoped_domain_ids: [world.authDomainId],
+              expires_at: badExpiresAt,
+            }),
+            signal: AbortSignal.timeout(15_000),
+          });
+          assert.equal(
+            badRes.status,
+            422,
+            `expires_at=${badExpiresAt} 必须返回 422，实际 ${badRes.status}: ${await badRes.text()}`,
+          );
+        }
+
+        // 2. 签发短有效期令牌（+1500ms）→ 到期前可用（带 correlation_id）→ 过期后下一次 /mcp 立即 401
+        const shortExpiry = new Date(Date.now() + 1500).toISOString();
+        const ttlToken = await world.mintToken("v2.2 短期令牌", shortExpiry);
+        const traceId = "corr-e2e-ttl-001";
+        const ttlClient = new HttpMcpClient(startedServer.baseUrl, ttlToken.token, vault);
+        await ttlClient.initialize();
+        const readiness = McpCheckReadinessOutputSchema.parse(
+          await ttlClient.callTool("check_readiness", { correlation_id: traceId }),
+        );
+        assert.equal(readiness.correlation_id, traceId);
+
+        await new Promise<void>((resolve) => setTimeout(resolve, 1800));
+
+        const expiredRes = await postMcpHttp(
+          startedServer.baseUrl,
+          vault,
+          {
+            jsonrpc: "2.0",
+            id: 99,
+            method: "tools/call",
+            params: { name: "check_readiness", arguments: { correlation_id: traceId } },
+          },
+          { bearer: ttlToken.token },
+        );
+        assert.equal(
+          expiredRes.status,
+          401,
+          `过期命名令牌在 HTTP /mcp 下一次请求必须立即 401，实际 ${expiredRes.status}`,
+        );
+        const expiredEnvelope = ApiErrorEnvelopeSchema.safeParse(JSON.parse(expiredRes.rawText));
+        assert.ok(
+          expiredEnvelope.success && expiredEnvelope.data.error.code === "MCP_UNAUTHORIZED",
+        );
+
+        // 3. 令牌级审计归因（token=<id>）与零明文/哈希泄露
+        const audit = (await api.expectSuccess(
+          "GET",
+          `${API_PATHS.AUDIT_LOGS}?category=mcp_query&limit=200`,
+          AuditLogsResponseSchema,
+        )) as AuditLogsResponse;
+        const tracedRow = audit.items.find(
+          (row) => row.correlation_id === traceId && row.operation === "check_readiness",
+        );
+        assert.ok(
+          tracedRow,
+          `ai_audit_logs 必须记录 correlation_id=${traceId} 的 check_readiness 行`,
+        );
+        assert.ok(
+          tracedRow.summary.includes(`token=${ttlToken.tokenId}`),
+          `audit.summary 必须含 token=${ttlToken.tokenId}，实际: ${tracedRow.summary}`,
+        );
+        const tokenHash = createHash("sha256").update(ttlToken.token).digest("hex");
+        const serialized = JSON.stringify(audit);
+        assert.ok(!serialized.includes(ttlToken.token), "审计日志严禁泄露令牌明文");
+        assert.ok(!serialized.includes(tokenHash), "审计日志严禁泄露令牌 sha256 哈希");
       },
     );
   } finally {

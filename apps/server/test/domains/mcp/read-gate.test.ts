@@ -1,8 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
-import { type Concept, MCP_TOOL_NOT_FOUND_MESSAGE } from "@cheeses/shared";
+import {
+  type Concept,
+  MCP_CONTENT_TRUST_UNTRUSTED,
+  MCP_SOURCE_TYPE_USER_NOTE,
+  MCP_TOOL_NOT_FOUND_MESSAGE,
+} from "@cheeses/shared";
 import { describe, expect, it } from "vitest";
 import { createTempVault } from "../../../../../vitest.setup.js";
+import { runWithCorrelationContext } from "../../../src/core/correlation-context.js";
 import { parseConceptFile, serializeConceptMarkdown } from "../../../src/core/loader-concepts.js";
 import type { RuntimeConcept, RuntimeDocument } from "../../../src/core/read-model.js";
 import { SqliteFtsReadModelStore } from "../../../src/core/sqlite-store.js";
@@ -228,21 +234,30 @@ describe("MCP 读侧门禁谓词与先滤再计数（契约 06 §5.4，AC-R10-03
 
   it("NOT_FOUND 四态逐字节同形：未授权=pending=invalid=真不存在", async () => {
     const ctx = await seedStandardVault();
-    const expected = JSON.stringify({ status: "NOT_FOUND", message: MCP_TOOL_NOT_FOUND_MESSAGE });
-    for (const ghostId of [
-      "c-private",
-      "c-pending",
-      ctx.invalidConceptId,
-      "c-retired",
-      "c-ghost",
-    ]) {
-      const byId = await ctx.gate.getConcept(STDIO_IDENTITY, ghostId);
-      expect(JSON.stringify(byId)).toBe(expected);
-      const relations = await ctx.gate.getConceptRelations(STDIO_IDENTITY, ghostId);
-      expect(JSON.stringify(relations)).toBe(expected);
-      const evidence = await ctx.gate.getConceptEvidence(STDIO_IDENTITY, ghostId);
-      expect(JSON.stringify(evidence)).toBe(expected);
-    }
+    const expected = JSON.stringify({
+      status: "NOT_FOUND",
+      message: MCP_TOOL_NOT_FOUND_MESSAGE,
+      correlation_id: "corr_same",
+    });
+    await runWithCorrelationContext(
+      { requestId: "req_same", correlationId: "corr_same" },
+      async () => {
+        for (const ghostId of [
+          "c-private",
+          "c-pending",
+          ctx.invalidConceptId,
+          "c-retired",
+          "c-ghost",
+        ]) {
+          const byId = await ctx.gate.getConcept(STDIO_IDENTITY, ghostId);
+          expect(JSON.stringify(byId)).toBe(expected);
+          const relations = await ctx.gate.getConceptRelations(STDIO_IDENTITY, ghostId);
+          expect(JSON.stringify(relations)).toBe(expected);
+          const evidence = await ctx.gate.getConceptEvidence(STDIO_IDENTITY, ghostId);
+          expect(JSON.stringify(evidence)).toBe(expected);
+        }
+      },
+    );
     ctx.store.close();
     ctx.cleanup();
   });
@@ -288,21 +303,27 @@ describe("MCP 读侧门禁谓词与先滤再计数（契约 06 §5.4，AC-R10-03
     expect(drifted.drifted).toBe(true);
 
     // 伪造定位（不对应任何真实证据条目）→ NOT_FOUND + 审计 blocked
-    const forged = await ctx.gate.getSourceExcerpt(STDIO_IDENTITY, {
-      concept_id: "c-ok",
-      document_id: "doc-1",
-      locator: "L999",
+    await runWithCorrelationContext({ requestId: "req_nf", correlationId: "corr_nf" }, async () => {
+      const forged = await ctx.gate.getSourceExcerpt(STDIO_IDENTITY, {
+        concept_id: "c-ok",
+        document_id: "doc-1",
+        locator: "L999",
+      });
+      expect(JSON.stringify(forged)).toBe(
+        JSON.stringify({
+          status: "NOT_FOUND",
+          message: MCP_TOOL_NOT_FOUND_MESSAGE,
+          correlation_id: "corr_nf",
+        }),
+      );
+      // 越权概念的定位同样 NOT_FOUND（伪造感与未授权不可区分）
+      const unauthorized = await ctx.gate.getSourceExcerpt(STDIO_IDENTITY, {
+        concept_id: "c-private",
+        document_id: "doc-1",
+        locator: "L2",
+      });
+      expect(JSON.stringify(unauthorized)).toBe(JSON.stringify(forged));
     });
-    expect(JSON.stringify(forged)).toBe(
-      JSON.stringify({ status: "NOT_FOUND", message: MCP_TOOL_NOT_FOUND_MESSAGE }),
-    );
-    // 越权概念的定位同样 NOT_FOUND（伪造感与未授权不可区分）
-    const unauthorized = await ctx.gate.getSourceExcerpt(STDIO_IDENTITY, {
-      concept_id: "c-private",
-      document_id: "doc-1",
-      locator: "L2",
-    });
-    expect(JSON.stringify(unauthorized)).toBe(JSON.stringify(forged));
 
     const blocked = ctx.store
       .listRecentAuditLogs(50)
@@ -336,9 +357,11 @@ describe("MCP 读侧门禁谓词与先滤再计数（契约 06 §5.4，AC-R10-03
         document_id: "doc-1",
         locator: "L999",
       });
-      expect(JSON.stringify(forged)).toBe(
-        JSON.stringify({ status: "NOT_FOUND", message: MCP_TOOL_NOT_FOUND_MESSAGE }),
-      );
+      expect(forged).toEqual({
+        status: "NOT_FOUND",
+        message: MCP_TOOL_NOT_FOUND_MESSAGE,
+        correlation_id: expect.any(String),
+      });
       const blocked = ctx.store
         .listRecentAuditLogs(50)
         .find(
@@ -415,7 +438,11 @@ describe("MCP 读侧门禁谓词与先滤再计数（契约 06 §5.4，AC-R10-03
       throw new Error("expected FOUND for non-blacklisted evidence doc");
     }
     expect(privRes.excerpt).toBe("私有秘密第一行");
-    expect(JSON.stringify(blackRes)).toBe(expectedNotFound);
+    expect(blackRes).toEqual({
+      status: "NOT_FOUND",
+      message: MCP_TOOL_NOT_FOUND_MESSAGE,
+      correlation_id: expect.any(String),
+    });
     const blockedLogs = ctx.store
       .listRecentAuditLogs(50)
       .filter((log) => log.operation === "get_source_excerpt" && log.status === "blocked");
@@ -505,7 +532,105 @@ describe("确定性三态可答性（AC-R10-02，与 HTTP 试测框共用同一�
       .find((item) => item.operation === "check_answerable");
     expect(log?.category).toBe("mcp_query");
     expect(log?.provider).toBe("mcp_stdio");
+    expect(log?.detail_summary).toContain("token=default");
     expect(log?.detail_summary).toContain("三态=covered");
+    ctx.store.close();
+    ctx.cleanup();
+  });
+
+  it("M20 中文复合停用词与首尾剥离：Zetaflow Alpha 001 是什么？→ covered；部分词元兜底 → partial 且引导 search_concepts", async () => {
+    const ctx = await seedStandardVault();
+    ctx.store.setRuntimeConcept(
+      makeRuntimeConcept({
+        id: "c-zeta",
+        name: "Zetaflow Alpha 001",
+        mcpAccessible: 1,
+      }),
+    );
+
+    const exact = await ctx.answerability.checkAnswerable(
+      STDIO_IDENTITY,
+      "Zetaflow Alpha 001 是什么？",
+    );
+    expect(exact.status).toBe("covered");
+    expect(exact.missing_terms).toEqual([]);
+    expect(exact.suggestions).toEqual([]);
+
+    const edgeStripped = await ctx.answerability.checkAnswerable(
+      STDIO_IDENTITY,
+      "请问介绍一下Zetaflow Alpha 001怎么用？",
+    );
+    expect(edgeStripped.status).toBe("covered");
+    expect(edgeStripped.missing_terms).toEqual([]);
+
+    // 方向 1 未命中全名，启用反向子串匹配兜底 → partial 且引导 search_concepts
+    const fallback = await ctx.answerability.checkAnswerable(STDIO_IDENTITY, "Zetaflow 是什么？");
+    expect(fallback.status).toBe("partial");
+    expect(fallback.matched_concepts.some((c) => c.id === "c-zeta")).toBe(true);
+    expect(fallback.suggestions.some((s) => s.includes("search_concepts"))).toBe(true);
+
+    ctx.store.close();
+    ctx.cleanup();
+  });
+
+  it("M20 版本/扫描时间戳、truncated、不可信摘录边界与令牌审计归因", async () => {
+    const ctx = await seedStandardVault();
+    const emptyStore = makeVault();
+    const emptyReadiness = await emptyStore.gate.checkReadiness(STDIO_IDENTITY);
+    expect(emptyReadiness.last_scanned_at).toBeNull();
+    emptyStore.store.close();
+    emptyStore.cleanup();
+
+    const scannedDoc = makeRuntimeDocument("doc-scanned", "notes/scanned.md", "内容");
+    scannedDoc.document.last_scanned_at = "2026-12-08T06:00:00.000Z";
+    ctx.store.setRuntimeDocument(scannedDoc);
+    const readiness = await ctx.gate.checkReadiness({
+      provider: "mcp_http",
+      actor: "AIConsumer",
+      token_id: "tok-audit-1",
+    });
+    expect(readiness.ontology_version).toBeGreaterThanOrEqual(1);
+    expect(readiness.last_scanned_at).toBe("2026-12-08T06:00:00.000Z");
+
+    const paged = await ctx.gate.searchConcepts(
+      { provider: "mcp_http", actor: "AIConsumer", token_id: "tok-audit-1" },
+      { query: "开放概念", limit: 1, offset: 0, correlation_id: undefined },
+    );
+    expect(paged.total).toBe(2);
+    expect(paged.truncated).toBe(true);
+    expect(paged.concepts[0]?.ontology_version).toBeGreaterThanOrEqual(1);
+
+    const lastPage = await ctx.gate.searchConcepts(
+      { provider: "mcp_http", actor: "AIConsumer", token_id: "tok-audit-1" },
+      { query: "开放概念", limit: 1, offset: 1, correlation_id: undefined },
+    );
+    expect(lastPage.truncated).toBe(false);
+
+    const ev = await ctx.gate.getConceptEvidence(STDIO_IDENTITY, "c-ok");
+    expect(ev.status).toBe("FOUND");
+    if (ev.status === "FOUND") {
+      expect(ev.evidence[0]?.content_trust).toBe(MCP_CONTENT_TRUST_UNTRUSTED);
+      expect(ev.evidence[0]?.source_type).toBe(MCP_SOURCE_TYPE_USER_NOTE);
+    }
+
+    const ex = await ctx.gate.getSourceExcerpt(STDIO_IDENTITY, {
+      concept_id: "c-ok",
+      document_id: "doc-1",
+      locator: "L2",
+    });
+    expect(ex.status).toBe("FOUND");
+    if (ex.status === "FOUND") {
+      expect(ex.ontology_version).toBeGreaterThanOrEqual(1);
+      expect(ex.content_trust).toBe(MCP_CONTENT_TRUST_UNTRUSTED);
+      expect(ex.source_type).toBe(MCP_SOURCE_TYPE_USER_NOTE);
+    }
+
+    const tokenLog = ctx.store
+      .listRecentAuditLogs(20)
+      .find((log) => log.operation === "search_concepts");
+    expect(tokenLog?.detail_summary).toContain("token=tok-audit-1");
+    expect(tokenLog?.detail_summary).toContain('query="开放概念"');
+
     ctx.store.close();
     ctx.cleanup();
   });

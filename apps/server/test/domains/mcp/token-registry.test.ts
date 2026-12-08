@@ -122,4 +122,29 @@ describe("McpTokenRegistry（多命名 Bearer 令牌门面）", () => {
     registry.revokeById(issued.info.token_id);
     expect(registry.authenticateStdioBearer(issued.token)).toBeNull();
   });
+
+  it("M20 命名令牌有效期入链：未过期放行、已过期在 HTTP 与 stdio 均即时失效", () => {
+    const { registry } = makeRegistryWorld();
+    const future = new Date(Date.now() + 3_600_000).toISOString();
+    const past = new Date(Date.now() - 60_000).toISOString();
+
+    const active = registry.issueToken({
+      name: "未过期令牌",
+      scopedDomainIds: ["domain-a"],
+      createdByUserId: "owner-1",
+      expiresAt: future,
+    });
+    expect(active.info.expires_at).toBe(future);
+    expect(registry.authenticateHttpBearer(active.token)?.token_id).toBe(active.info.token_id);
+
+    const expired = registry.issueToken({
+      name: "已过期令牌",
+      scopedDomainIds: ["domain-a"],
+      createdByUserId: "owner-1",
+      expiresAt: past,
+    });
+    expect(expired.info.expires_at).toBe(past);
+    expect(registry.authenticateHttpBearer(expired.token)).toBeNull();
+    expect(registry.authenticateStdioBearer(expired.token)).toBeNull();
+  });
 });

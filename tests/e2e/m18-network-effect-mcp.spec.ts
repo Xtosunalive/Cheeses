@@ -9,7 +9,6 @@ import {
   ApiErrorEnvelopeSchema,
   AuditChainVerifyResponseSchema,
   AuthSessionResponseSchema,
-  CheckAnswerableResponseSchema,
   ConceptDetailResponseSchema,
   ConceptWriteResponseSchema,
   type DiscoveryRunResponse,
@@ -22,6 +21,7 @@ import {
   ListPendingRelationsResponseSchema,
   ListProposalsResponseSchema,
   MCP_TOOL_NOT_FOUND_MESSAGE,
+  McpCheckAnswerableOutputSchema,
   McpCheckReadinessOutputSchema,
   type McpConnectionInfoResponse,
   McpConnectionInfoResponseSchema,
@@ -424,8 +424,9 @@ function assertMcpNotFound(output: unknown, context: string): void {
     parsed.success,
     `${context} 必须返回统一 NOT_FOUND 形态: ${JSON.stringify(output).slice(0, 300)}`,
   );
+  assert.ok(parsed.data.correlation_id.length > 0, `${context} 必须回传 correlation_id`);
   assert.equal(
-    JSON.stringify(parsed.data),
+    JSON.stringify({ status: parsed.data.status, message: parsed.data.message }),
     JSON.stringify({ status: "NOT_FOUND", message: MCP_TOOL_NOT_FOUND_MESSAGE }),
     `${context} 的 NOT_FOUND 输出必须逐字节同形（防存在性泄露）`,
   );
@@ -1569,7 +1570,7 @@ test.describe("cheeses v2.0 M18 E2E（剧本 21：跨人网络效应、截断处
         await mcpRd.callTool("get_concept", { concept_id: conceptFin.concept.id }),
         "研发域令牌 get_concept(财务域概念)",
       );
-      const rdAnswerable = CheckAnswerableResponseSchema.parse(
+      const rdAnswerable = McpCheckAnswerableOutputSchema.parse(
         await mcpRd.callTool("check_answerable", { question: "对账引擎" }),
       );
       assert.equal(rdAnswerable.status, "uncovered", "跨域可答性必须未覆盖且不泄露");

@@ -112,6 +112,7 @@ export class McpTokenRegistry {
     readonly scopedDomainIds: readonly string[];
     readonly createdByUserId: string;
     readonly actorRole?: string;
+    readonly expiresAt?: string | null;
     /** 测试缝：注入固定明文。 */
     readonly tokenPlaintext?: string;
   }): IssuedMcpToken {

@@ -1,5 +1,6 @@
 import { MCP_TOOL_NOT_FOUND_MESSAGE } from "@cheeses/shared";
-import type { McpConceptSummary } from "@cheeses/shared";
+import type { McpConceptSummary, McpToolNotFound } from "@cheeses/shared";
+import { getCorrelationContext, newCorrelationId } from "../../core/correlation-context.js";
 import type { ReadModelStore, RuntimeConcept, RuntimeRelation } from "../../core/read-model.js";
 
 /**
@@ -8,11 +9,30 @@ import type { ReadModelStore, RuntimeConcept, RuntimeRelation } from "../../core
  * （M18 / ADR-094：摘录改读确认时落盘的 evidence.excerpt 快照，本域零文件读取。）
  */
 
-/** 统一「未找到」响应体（shared 唯一真身，越权与不存在逐字节同形）。 */
-export const MCP_NOT_FOUND_RESULT = {
-  status: "NOT_FOUND",
-  message: MCP_TOOL_NOT_FOUND_MESSAGE,
-} as const;
+/** 统一「未找到」响应体（shared 唯一真身，越权与不存在逐字节同形，含 correlation_id）。 */
+export function buildMcpNotFoundResult(): McpToolNotFound {
+  return {
+    status: "NOT_FOUND",
+    message: MCP_TOOL_NOT_FOUND_MESSAGE,
+    correlation_id: resolveMcpCorrelationId(),
+  };
+}
+
+export function resolveMcpCorrelationId(): string {
+  return getCorrelationContext()?.correlationId ?? newCorrelationId();
+}
+
+/** 审计查询摘要脱敏截断：剥离控制字符/换行/引号并限长，防日志注入与长文本落库。 */
+export function sanitizeAuditQuerySnippet(raw: string, maxLen = 32): string {
+  const cleaned = raw
+    .replace(/[\r\n\t"\\]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (cleaned.length <= maxLen) {
+    return cleaned;
+  }
+  return `${cleaned.slice(0, maxLen)}…`;
+}
 
 /** MCP 消费端来源（审计 provider 字段唯一取值域）。 */
 export type McpProvider = "mcp_stdio" | "mcp_http";
@@ -21,6 +41,7 @@ export type McpProvider = "mcp_stdio" | "mcp_http";
 export interface McpAuditIdentity {
   readonly provider: McpProvider;
   readonly actor: "AIConsumer" | "LocalOwner";
+  readonly token_id?: string;
 }
 
 /**
@@ -44,6 +65,10 @@ export class McpAuditWriter {
     refIds: readonly string[],
     detailSummary: string,
   ): void {
+    const tokenTag = `token=${identity.token_id ?? "default"}`;
+    const taggedSummary = detailSummary.includes("token=")
+      ? detailSummary
+      : `${tokenTag}；${detailSummary}`;
     this.store.appendAiAuditLog(
       {
         category: "mcp_query",
@@ -57,7 +82,7 @@ export class McpAuditWriter {
         finish_reason: "",
         status,
         ref_ids: [...refIds],
-        detail_summary: detailSummary,
+        detail_summary: taggedSummary,
         duration_ms: Math.max(0, Date.now() - startedAt),
       },
       this.resolveRetentionDays(),
@@ -98,6 +123,35 @@ export function splitSearchTerms(raw: string): string[] {
     .filter((term) => term.length > 0);
 }
 
+export function toRelationSummary(
+  relation: RuntimeRelation,
+  conceptId: string,
+  resolvePeerName: (peerId: string) => string,
+) {
+  const peerId = peerIdOf(relation, conceptId);
+  return {
+    id: relation.id,
+    relation_type: relation.relation_type,
+    direction: (relation.source_id === conceptId ? "outgoing" : "incoming") as
+      | "outgoing"
+      | "incoming",
+    peer_id: peerId,
+    peer_name: resolvePeerName(peerId),
+    rationale: relation.rationale,
+  };
+}
+
+export function latestScannedAt(store: ReadModelStore): string | null {
+  let latest: string | null = null;
+  for (const runtimeDoc of store.documentsById.values()) {
+    const scannedAt = runtimeDoc.document.last_scanned_at;
+    if (scannedAt && (latest === null || scannedAt > latest)) {
+      latest = scannedAt;
+    }
+  }
+  return latest;
+}
+
 /** MCP 概念摘要投影（仅非敏感正文面：无域归属、无权限字段、无 note_path 语义）。 */
 export function toConceptSummary(record: RuntimeConcept): McpConceptSummary {
   const concept = record.concept;
@@ -110,5 +164,6 @@ export function toConceptSummary(record: RuntimeConcept): McpConceptSummary {
     tags: [...concept.tags],
     properties: { ...concept.properties },
     evidence_count: concept.evidence.length,
+    ontology_version: concept.ontology_version,
   };
 }

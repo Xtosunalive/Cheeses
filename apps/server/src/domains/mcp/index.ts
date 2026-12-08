@@ -118,7 +118,7 @@ export class McpService {
       return {
         gate: this.gate,
         answerability: this.answerability,
-        identity: { provider, actor: "AIConsumer" as const },
+        identity: { provider, actor: "AIConsumer" as const, token_id: "default" },
       };
     }
     const resolveRetentionDays = () => this.deps.localSecurity.getAuditRetentionDays();
@@ -131,7 +131,7 @@ export class McpService {
     return {
       gate,
       answerability: new McpAnswerabilityService({ gate, auditWriter: this.auditWriter }),
-      identity: { provider, actor: "AIConsumer" as const },
+      identity: { provider, actor: "AIConsumer" as const, token_id: auth.token_id },
     };
   }
 

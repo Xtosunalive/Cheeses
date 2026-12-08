@@ -91,6 +91,7 @@ export function createMcpTokenRoutes(deps: McpTokenRouteDeps): Hono<AppEnv> {
       scopedDomainIds: input.scoped_domain_ids,
       createdByUserId: getActorUserId(auth),
       actorRole: getActorRole(auth),
+      expiresAt: input.expires_at ?? null,
     });
     const configs = deps.mcp.buildTokenConnectionConfigs(issued.token);
     const body: McpTokenCreatedResponse = {

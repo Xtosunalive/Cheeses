@@ -467,4 +467,33 @@ describe("M18 受信 Host/Origin（R19，fail-closed）", () => {
     const verifyBody = (await verifyRes.json()) as { valid: boolean };
     expect(verifyBody.valid).toBe(true);
   });
+
+  it("M20 命名令牌 expires_at 透传：未来时间正常签发且列表中可见，过去/非法时间返 422", async () => {
+    const world = await seedWorld("cheeses-m20-token-expiry-");
+    const futureIso = new Date(Date.now() + 86_400_000).toISOString();
+
+    const okRes = await requestJson(world.app, "POST", API_PATHS.MCP_TOKENS, undefined, {
+      name: "限时令牌",
+      scoped_domain_ids: [world.domainAId],
+      expires_at: futureIso,
+    });
+    expect(okRes.status).toBe(200);
+    const okJson = okRes.json as { info: { token_id: string; expires_at?: string } };
+    expect(okJson.info.expires_at).toBe(futureIso);
+
+    const listRes = await requestJson(world.app, "GET", API_PATHS.MCP_TOKENS);
+    expect(listRes.status).toBe(200);
+    const listJson = listRes.json as { tokens: Array<{ token_id: string; expires_at?: string }> };
+    expect(listJson.tokens.find((t) => t.token_id === okJson.info.token_id)?.expires_at).toBe(
+      futureIso,
+    );
+
+    const pastIso = new Date(Date.now() - 60_000).toISOString();
+    const badRes = await requestJson(world.app, "POST", API_PATHS.MCP_TOKENS, undefined, {
+      name: "过期时间非法",
+      scoped_domain_ids: [world.domainAId],
+      expires_at: pastIso,
+    });
+    expect(badRes.status).toBe(422);
+  });
 });

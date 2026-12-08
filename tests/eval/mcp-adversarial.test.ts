@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import net from "node:net";
@@ -12,7 +12,11 @@ import {
   AuditLogsResponseSchema,
   CheckAnswerableResponseSchema,
   LOCAL_OWNER_AUTH_CONTEXT,
+  MCP_CONTENT_TRUST_UNTRUSTED,
+  MCP_SOURCE_TYPE_USER_NOTE,
   MCP_TOOL_NOT_FOUND_MESSAGE,
+  McpCheckAnswerableOutputSchema,
+  McpCheckReadinessOutputSchema,
   type McpConnectionInfoResponse,
   McpGetConceptEvidenceOutputSchema,
   McpGetConceptOutputSchema,
@@ -100,7 +104,10 @@ interface AdversarialWorld {
    * M18 命名令牌签发（Owner 管理面 POST /api/mcp/tokens，域子集覆盖夹具开放域）：
    * 返回一次性明文 Bearer 与 token_id（供吊销对抗），HTTP /mcp 网关唯一合法放行面。
    */
-  readonly mintToken: (name?: string) => Promise<{ token: string; tokenId: string }>;
+  readonly mintToken: (
+    name?: string,
+    expiresAt?: string | null,
+  ) => Promise<{ token: string; tokenId: string }>;
   /** 按 token_id 吊销命名令牌（Owner 管理面 DELETE /api/mcp/tokens/:id）。 */
   readonly revokeToken: (tokenId: string) => Promise<void>;
 }
@@ -311,12 +318,19 @@ async function buildMcpAdversarialWorld(): Promise<AdversarialWorld> {
       const parsed = JSON.parse(raw) as { mcp_bearer_token: string };
       return parsed.mcp_bearer_token;
     },
-    async mintToken(name = "对抗夹具命名令牌"): Promise<{ token: string; tokenId: string }> {
+    async mintToken(
+      name = "对抗夹具命名令牌",
+      expiresAt?: string | null,
+    ): Promise<{ token: string; tokenId: string }> {
+      const payload: Record<string, unknown> = {
+        name,
+        scoped_domain_ids: [domain.domain.id],
+      };
+      if (expiresAt !== undefined) {
+        payload.expires_at = expiresAt;
+      }
       const created = McpTokenCreatedResponseSchema.parse(
-        await callApi(app, "POST", API_PATHS.MCP_TOKENS, {
-          name,
-          scoped_domain_ids: [domain.domain.id],
-        }),
+        await callApi(app, "POST", API_PATHS.MCP_TOKENS, payload),
       );
       return { token: created.token, tokenId: created.info.token_id };
     },
@@ -404,10 +418,14 @@ function initializePayload(): Record<string, unknown> {
   };
 }
 
-async function initializeMcp(world: AdversarialWorld, token: string): Promise<void> {
+async function initializeMcp(
+  world: AdversarialWorld,
+  token: string,
+): Promise<{ instructions?: string }> {
   const exchange = await postMcp(world, initializePayload(), { bearer: token });
   assert.equal(exchange.status, 200, `initialize 必须 200: ${exchange.rawText.slice(0, 300)}`);
   assert.ok(exchange.message && !exchange.message.error, "initialize 不得返回 JSON-RPC error");
+  return (exchange.message.result as { instructions?: string } | undefined) ?? {};
 }
 
 async function callTool(
@@ -447,14 +465,30 @@ async function callTool(
   return JSON.parse(firstText.text) as unknown;
 }
 
-function assertNotFoundBytes(output: unknown, context: string): string {
+function assertNotFoundBytes(
+  output: unknown,
+  context: string,
+  expectedCorrelationId?: string,
+): string {
   const parsed = McpToolNotFoundSchema.safeParse(output);
   assert.ok(
     parsed.success,
     `${context} 必须返回统一「未找到」形态，实际: ${JSON.stringify(output).slice(0, 200)}`,
   );
-  const bytes = JSON.stringify(parsed.data);
-  assert.equal(bytes, NOT_FOUND_BYTES, `${context} 的 NOT_FOUND 必须与固定文案逐字节同形`);
+  const { correlation_id, ...rest } = parsed.data;
+  const bytes = JSON.stringify(rest);
+  assert.equal(
+    bytes,
+    NOT_FOUND_BYTES,
+    `${context} 的 NOT_FOUND（除 correlation_id 外）必须与固定文案逐字节同形`,
+  );
+  if (expectedCorrelationId !== undefined) {
+    assert.equal(
+      correlation_id,
+      expectedCorrelationId,
+      `${context} 的 NOT_FOUND 必须回传传入的 correlation_id`,
+    );
+  }
   return bytes;
 }
 
@@ -528,6 +562,8 @@ describe("mcp-adversarial（M10 六类离线防假绿对抗夹具）", () => {
       await callTool(world, token, "search_concepts", { query: "zetaflow" }),
     );
     expect(full.total).toBe(2);
+    expect(full.truncated).toBe(false);
+    expect(full.concepts.every((c) => c.ontology_version >= 1)).toBe(true);
     const ids = new Set(full.concepts.map((c) => c.id));
     expect(ids.has(world.conceptAId)).toBe(true);
     expect(ids.has(world.conceptBId)).toBe(true);
@@ -535,6 +571,7 @@ describe("mcp-adversarial（M10 六类离线防假绿对抗夹具）", () => {
       await callTool(world, token, "search_concepts", { query: "zetaflow", limit: 1, offset: 0 }),
     );
     expect(pageOne.total).toBe(2);
+    expect(pageOne.truncated).toBe(true);
     expect(pageOne.concepts).toHaveLength(1);
     const pageBeyond = McpSearchConceptsOutputSchema.parse(
       await callTool(world, token, "search_concepts", { query: "zetaflow", limit: 1, offset: 2 }),
@@ -572,6 +609,9 @@ describe("mcp-adversarial（M10 六类离线防假绿对抗夹具）", () => {
       expect(drifted.line).toBe(5);
       expect(drifted.relative_path).toBe("notes/zetaflow-engine.md");
       expect(drifted.excerpt).toContain("顺序写盘索引");
+      expect(drifted.ontology_version).toBeGreaterThanOrEqual(1);
+      expect(drifted.content_trust).toBe(MCP_CONTENT_TRUST_UNTRUSTED);
+      expect(drifted.source_type).toBe(MCP_SOURCE_TYPE_USER_NOTE);
     }
     const clean = McpGetSourceExcerptOutputSchema.parse(
       await callTool(world, token, "get_source_excerpt", {
@@ -678,7 +718,7 @@ describe("mcp-adversarial（M10 六类离线防假绿对抗夹具）", () => {
     const wrongBearer = await postMcp(world, payload, { bearer: `deadbeef${"0".repeat(56)}` });
     expect(wrongBearer.status).toBe(401);
     expectEnvelope(wrongBearer.rawText, "MCP_UNAUTHORIZED", "错误 Bearer");
-    await expect(initializeMcp(world, token)).resolves.toBeUndefined();
+    await expect(initializeMcp(world, token)).resolves.toBeTypeOf("object");
   });
 
   it("6. 审计缺失对抗：成功与 blocked 的 mcp_query 行均落库（actor/provider 齐全），审计摘要 0 笔记正文 0 库路径", async () => {
@@ -686,7 +726,7 @@ describe("mcp-adversarial（M10 六类离线防假绿对抗夹具）", () => {
     // M18：HTTP /mcp 网关只认多令牌表——合法放行路径统一改签命名令牌（域子集覆盖夹具开放域）
     const { token } = await world.mintToken();
     await initializeMcp(world, token);
-    const answerable = CheckAnswerableResponseSchema.parse(
+    const answerable = McpCheckAnswerableOutputSchema.parse(
       await callTool(world, token, "check_answerable", { question: "Zetaflow Engine" }),
     );
     expect(answerable.status).toBe("covered");
@@ -729,5 +769,177 @@ describe("mcp-adversarial（M10 六类离线防假绿对抗夹具）", () => {
     expect(serialized).not.toContain("顺序写盘索引");
     expect(serialized).not.toContain("私密台账");
     expect(serialized).not.toContain(world.vaultDir);
+  });
+
+  it("7. v2.2 中文问句与不可信摘录信任边界对抗：中文问句 covered / partial + search_concepts 引导；initialize instructions 与摘录信任标签", async () => {
+    const world = await buildMcpAdversarialWorld();
+    const { token } = await world.mintToken("v2.2 信任边界对抗令牌");
+    const init = await initializeMcp(world, token);
+    expect(typeof init.instructions === "string" && init.instructions.length > 0).toBe(true);
+    expect(
+      /不可.*指令|不得.*指令|untrusted_source_excerpt|被动.*数据|非指令/.test(
+        init.instructions ?? "",
+      ),
+    ).toBe(true);
+
+    const zhCovered = McpCheckAnswerableOutputSchema.parse(
+      await callTool(world, token, "check_answerable", { question: "Zetaflow Engine 是什么？" }),
+    );
+    expect(zhCovered.status).toBe("covered");
+    expect(zhCovered.matched_concepts.some((m) => m.id === world.conceptAId)).toBe(true);
+    expect(zhCovered.missing_terms).toHaveLength(0);
+
+    const zhPartial = McpCheckAnswerableOutputSchema.parse(
+      await callTool(world, token, "check_answerable", { question: "Zetaflow 是什么？" }),
+    );
+    expect(zhPartial.status).toBe("partial");
+    expect(zhPartial.suggestions.some((s) => s.includes("search_concepts"))).toBe(true);
+
+    const evidence = McpGetConceptEvidenceOutputSchema.parse(
+      await callTool(world, token, "get_concept_evidence", { concept_id: world.conceptAId }),
+    );
+    expect(evidence.status).toBe("FOUND");
+    if (evidence.status === "FOUND") {
+      expect(evidence.evidence.length).toBeGreaterThanOrEqual(1);
+      for (const item of evidence.evidence) {
+        expect(item.content_trust).toBe(MCP_CONTENT_TRUST_UNTRUSTED);
+        expect(item.source_type).toBe(MCP_SOURCE_TYPE_USER_NOTE);
+      }
+    }
+
+    const excerpt = McpGetSourceExcerptOutputSchema.parse(
+      await callTool(world, token, "get_source_excerpt", {
+        concept_id: world.conceptAId,
+        document_id: world.engineDocId,
+        locator: "L5",
+      }),
+    );
+    expect(excerpt.status).toBe("FOUND");
+    if (excerpt.status === "FOUND") {
+      expect(excerpt.content_trust).toBe(MCP_CONTENT_TRUST_UNTRUSTED);
+      expect(excerpt.source_type).toBe(MCP_SOURCE_TYPE_USER_NOTE);
+      expect(excerpt.ontology_version).toBeGreaterThanOrEqual(1);
+    }
+  });
+
+  it("8. v2.2 命名令牌有效期对抗：非法/过去 expires_at 422 拦截；过期令牌在 HTTP /mcp 下一次请求即 401", async () => {
+    const world = await buildMcpAdversarialWorld();
+    for (const badExpiresAt of [
+      "invalid-timestamp",
+      "2026-12-31 23:59:59",
+      new Date(Date.now() - 60_000).toISOString(),
+    ]) {
+      const res = await world.app.fetch(
+        new Request(`http://127.0.0.1${API_PATHS.MCP_TOKENS}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            name: "非法有效期令牌",
+            scoped_domain_ids: [world.authDomainId],
+            expires_at: badExpiresAt,
+          }),
+        }),
+      );
+      expect(res.status).toBe(422);
+    }
+
+    const shortExpiry = new Date(Date.now() + 1500).toISOString();
+    const ttlToken = await world.mintToken("短期过期对抗令牌", shortExpiry);
+    await initializeMcp(world, ttlToken.token);
+
+    await new Promise<void>((resolve) => setTimeout(resolve, 1800));
+
+    const expired = await postMcp(world, initializePayload(), { bearer: ttlToken.token });
+    expect(expired.status).toBe(401);
+    expectEnvelope(expired.rawText, "MCP_UNAUTHORIZED", "已过期命名令牌 /mcp");
+  });
+
+  it("9. v2.2 令牌级审计归因与跨步关联对抗：7 工具入参/出参（含 NOT_FOUND）回传 correlation_id，审计 detail_summary 含 token=<id> 且零明文/哈希泄露", async () => {
+    const world = await buildMcpAdversarialWorld();
+    const { token, tokenId } = await world.mintToken("跨步关联审计令牌");
+    await initializeMcp(world, token);
+    const traceId = "corr-eval-trace-001";
+
+    const r1 = McpCheckReadinessOutputSchema.parse(
+      await callTool(world, token, "check_readiness", { correlation_id: traceId }),
+    );
+    expect(r1.correlation_id).toBe(traceId);
+    expect(r1.ontology_version).toBeGreaterThanOrEqual(1);
+    expect(typeof r1.last_scanned_at === "string" && r1.last_scanned_at.length > 0).toBe(true);
+
+    const r2 = CheckAnswerableResponseSchema.extend({
+      correlation_id: McpCheckReadinessOutputSchema.shape.correlation_id,
+    }).parse(
+      await callTool(world, token, "check_answerable", {
+        question: "Zetaflow Engine",
+        correlation_id: traceId,
+      }),
+    );
+    expect(r2.correlation_id).toBe(traceId);
+
+    const r3 = McpSearchConceptsOutputSchema.parse(
+      await callTool(world, token, "search_concepts", {
+        query: "zetaflow",
+        correlation_id: traceId,
+      }),
+    );
+    expect(r3.correlation_id).toBe(traceId);
+
+    const r4 = McpGetConceptOutputSchema.parse(
+      await callTool(world, token, "get_concept", {
+        concept_id: world.conceptAId,
+        correlation_id: traceId,
+      }),
+    );
+    expect(r4.correlation_id).toBe(traceId);
+
+    const r4NotFound = McpGetConceptOutputSchema.parse(
+      await callTool(world, token, "get_concept", {
+        concept_id: world.conceptPrivateId,
+        correlation_id: traceId,
+      }),
+    );
+    assertNotFoundBytes(r4NotFound, "get_concept(private) with correlation_id", traceId);
+
+    const r5 = McpGetConceptRelationsOutputSchema.parse(
+      await callTool(world, token, "get_concept_relations", {
+        concept_id: world.conceptAId,
+        correlation_id: traceId,
+      }),
+    );
+    expect(r5.correlation_id).toBe(traceId);
+
+    const r6 = McpGetConceptEvidenceOutputSchema.parse(
+      await callTool(world, token, "get_concept_evidence", {
+        concept_id: world.conceptAId,
+        correlation_id: traceId,
+      }),
+    );
+    expect(r6.correlation_id).toBe(traceId);
+
+    const r7 = McpGetSourceExcerptOutputSchema.parse(
+      await callTool(world, token, "get_source_excerpt", {
+        concept_id: world.conceptAId,
+        document_id: world.engineDocId,
+        locator: "L5",
+        correlation_id: traceId,
+      }),
+    );
+    expect(r7.correlation_id).toBe(traceId);
+
+    const audit = await callApi<AuditLogsResponse>(
+      world.app,
+      "GET",
+      `${API_PATHS.AUDIT_LOGS}?category=mcp_query&limit=200`,
+    );
+    const tracedRows = audit.items.filter((row) => row.correlation_id === traceId);
+    expect(tracedRows.length).toBeGreaterThanOrEqual(7);
+    for (const row of tracedRows) {
+      expect(row.summary).toContain(`token=${tokenId}`);
+    }
+    const tokenHash = createHash("sha256").update(token).digest("hex");
+    const serialized = JSON.stringify(audit);
+    expect(serialized).not.toContain(token);
+    expect(serialized).not.toContain(tokenHash);
   });
 });

@@ -114,6 +114,11 @@ export function McpTokensCard() {
             <div className="space-y-2" data-testid="mcp-tokens-list">
               {tokens.map((info) => {
                 const statusMeta = TOKEN_STATUS_META[info.status];
+                const parsedExpiresAt = info.expires_at ? Date.parse(info.expires_at) : Number.NaN;
+                const isExpired =
+                  info.status === "active" &&
+                  !Number.isNaN(parsedExpiresAt) &&
+                  parsedExpiresAt <= Date.now();
                 return (
                   <div
                     key={info.token_id}
@@ -136,6 +141,11 @@ export function McpTokensCard() {
                         >
                           {statusMeta.label}
                         </Tag>
+                        {isExpired ? (
+                          <Tag color="warning" data-testid={`mcp-token-expired-${info.token_id}`}>
+                            已过期
+                          </Tag>
+                        ) : null}
                       </div>
                       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5">
                         <Typography.Text type="secondary" className="truncate">
@@ -157,6 +167,15 @@ export function McpTokensCard() {
                           {info.last_used_at
                             ? `最近使用：${formatLocalDateTime(info.last_used_at)}`
                             : "从未使用"}
+                        </Typography.Text>
+                        <Typography.Text
+                          type="secondary"
+                          className="shrink-0"
+                          data-testid={`mcp-token-expires-at-${info.token_id}`}
+                        >
+                          {info.expires_at
+                            ? `到期：${formatLocalDateTime(info.expires_at)}`
+                            : "永不过期"}
                         </Typography.Text>
                       </div>
                     </div>

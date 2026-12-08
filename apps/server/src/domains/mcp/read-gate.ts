@@ -1,4 +1,6 @@
 import {
+  MCP_CONTENT_TRUST_UNTRUSTED,
+  MCP_SOURCE_TYPE_USER_NOTE,
   type McpCheckReadinessOutput,
   type McpGetConceptEvidenceOutput,
   type McpGetConceptOutput,
@@ -10,37 +12,30 @@ import {
   SPEC_VERSION,
 } from "@cheeses/shared";
 import { isBlacklistedRelPath } from "../../core/ignore-paths.js";
-import type { ReadModelStore, RuntimeConcept, RuntimeRelation } from "../../core/read-model.js";
+import type { ReadModelStore, RuntimeConcept } from "../../core/read-model.js";
 import {
-  MCP_NOT_FOUND_RESULT,
   type McpAuditIdentity,
   McpAuditWriter,
+  buildMcpNotFoundResult,
   isActiveCertifiedEdge,
+  latestScannedAt,
   normalizeText,
   passesReadGate,
   peerIdOf,
+  resolveMcpCorrelationId,
+  sanitizeAuditQuerySnippet,
   splitSearchTerms,
   toConceptSummary,
+  toRelationSummary,
 } from "./gate-shared.js";
 
 /**
- * MCP 读侧单点安全门禁（契约 06 §5.4 数据门铁律 / R10 / AC-R10-03 / EC-15 / v1.3 ADR-073 /
- * v2.0 M18 R19 / AC-R19-01）：
- * - 全部 MCP 工具查询共用唯一谓词 `lifecycle=active AND certification=certified AND
- *   format_status=valid AND mcp_accessible=1`（门禁列唯一由 core/policy 按
- *   `access_policy.mcp_exposure` 投影），先过滤再计数（`search_concepts` 的
- *   `total` 严格等于过滤后授权数，LIMIT/OFFSET 在过滤后应用）；
- * - **M18 多令牌域交集**：携带命名令牌时有效域 = `mcp_exposure.allowed_domain_ids ∩
- *   token.scoped_domain_ids`，A 令牌看不到 B 域；`check_answerable / search_concepts /
- *   get_concept*` 统一按交集查前过滤，`total` 0 泄露；
- * - 按 ID 查询未开放域 / `pending` / `invalid` / 真不存在时一律返回同一
- *   `NOT_FOUND` 形态（越权与不存在完全不可区分，防存在性探测）；
- * - `get_concept_relations` 仅返回两端点均过谓词的边（对端未授权整条隐藏，防借边探测）；
- * - **M18 快照摘录**：`get_source_excerpt` 一律改读确认时落盘的 `evidence.excerpt`
- *   快照（绝不重读原文正文、零文件系统访问）；`drifted` 仍由文件哈希状态比对得出
- *   （store 文档同步态）；
- * - 每次工具调用（成功 / 真不存在 / 越权阻断）均 `appendAiAuditLog`（category
- *   `mcp_query`，绝不写原文正文，带保留天数清理）。
+ * MCP 读侧单点安全门禁（契约 06 §5.4 / R10 / EC-15 / M18 R19 / M20 ADR-100）：
+ * - 唯一谓词：`lifecycle=active AND certification=certified AND format_status=valid AND mcp_accessible=1`
+ *   （叠加命名令牌 `scoped_domain_ids` 交集，先过滤再计数，绝不泄露未授权概念）；
+ * - 未授权/pending/invalid/不存在统一返回同形 `NOT_FOUND`；关系仅保留两端均过谓词的边；
+ * - `get_source_excerpt` 读确认时落盘快照（零文件读取），摘录附 `untrusted_source_excerpt` 边界；
+ * - 全部调用均落 `ai_audit_logs`（`mcp_query`，带 `token=<id>` 归因与脱敏摘要）。
  */
 
 export interface McpReadGateDeps {
@@ -147,8 +142,11 @@ export class McpReadGate {
     return {
       ready: true,
       spec_version: SPEC_VERSION,
+      ontology_version: this.store.getMeta().currentOntologyVersion,
+      last_scanned_at: latestScannedAt(this.store),
       authorized_domains_count: authorizedDomainsCount,
       authorized_concepts_count: authorizedConceptsCount,
+      correlation_id: resolveMcpCorrelationId(),
     };
   }
 
@@ -169,9 +167,14 @@ export class McpReadGate {
       startedAt,
       "ok",
       page.map((concept) => concept.id),
-      `过滤后命中 ${matched.length} 条（先滤后计），本页 ${page.length} 条`,
+      `query="${sanitizeAuditQuerySnippet(input.query)}"，过滤后命中 ${matched.length} 条（先滤后计），本页 ${page.length} 条`,
     );
-    return { total: matched.length, concepts: page };
+    return {
+      total: matched.length,
+      truncated: input.offset + page.length < matched.length,
+      concepts: page,
+      correlation_id: resolveMcpCorrelationId(),
+    };
   }
 
   /** 确定性查询匹配：全部词元均命中（名称/别名/标签/简介/要点子串）才计入。 */
@@ -201,10 +204,14 @@ export class McpReadGate {
     const record = this.findAuthorizedConcept(conceptId);
     if (!record) {
       this.auditDetailQuery(identity, "get_concept", startedAt, conceptId);
-      return MCP_NOT_FOUND_RESULT;
+      return buildMcpNotFoundResult();
     }
     this.audit(identity, "get_concept", startedAt, "ok", [record.concept.id], "详情读取 1 条");
-    return { status: "FOUND", concept: toConceptSummary(record) };
+    return {
+      status: "FOUND",
+      concept: toConceptSummary(record),
+      correlation_id: resolveMcpCorrelationId(),
+    };
   }
 
   // --- L1：get_concept_relations（仅返回两端点均过谓词的边，防借边探测） ---
@@ -217,13 +224,19 @@ export class McpReadGate {
     const record = this.findAuthorizedConcept(conceptId);
     if (!record) {
       this.auditDetailQuery(identity, "get_concept_relations", startedAt, conceptId);
-      return MCP_NOT_FOUND_RESULT;
+      return buildMcpNotFoundResult();
     }
     const relations = this.store
       .getRelationsForConcept(conceptId)
       .filter((relation) => isActiveCertifiedEdge(relation))
       .filter((relation) => this.findAuthorizedConcept(peerIdOf(relation, conceptId)) !== undefined)
-      .map((relation) => toRelationSummary(relation, conceptId, this));
+      .map((relation) =>
+        toRelationSummary(
+          relation,
+          conceptId,
+          (peerId) => this.findAuthorizedConcept(peerId)?.concept.name ?? "",
+        ),
+      );
     this.audit(
       identity,
       "get_concept_relations",
@@ -232,7 +245,12 @@ export class McpReadGate {
       [record.concept.id, ...relations.map((relation) => relation.peer_id)],
       `可见关系 ${relations.length} 条（对端未授权整条隐藏）`,
     );
-    return { status: "FOUND", concept_id: record.concept.id, relations };
+    return {
+      status: "FOUND",
+      concept_id: record.concept.id,
+      relations,
+      correlation_id: resolveMcpCorrelationId(),
+    };
   }
 
   // --- L1：get_concept_evidence ---
@@ -245,7 +263,7 @@ export class McpReadGate {
     const record = this.findAuthorizedConcept(conceptId);
     if (!record) {
       this.auditDetailQuery(identity, "get_concept_evidence", startedAt, conceptId);
-      return MCP_NOT_FOUND_RESULT;
+      return buildMcpNotFoundResult();
     }
     this.audit(
       identity,
@@ -258,7 +276,12 @@ export class McpReadGate {
     return {
       status: "FOUND",
       concept_id: record.concept.id,
-      evidence: [...record.concept.evidence],
+      evidence: record.concept.evidence.map((entry) => ({
+        ...entry,
+        content_trust: MCP_CONTENT_TRUST_UNTRUSTED,
+        source_type: MCP_SOURCE_TYPE_USER_NOTE,
+      })),
+      correlation_id: resolveMcpCorrelationId(),
     };
   }
 
@@ -283,7 +306,7 @@ export class McpReadGate {
         [input.concept_id, input.document_id],
         "定位不存在或不可访问，已按未找到伪装响应",
       );
-      return MCP_NOT_FOUND_RESULT;
+      return buildMcpNotFoundResult();
     }
 
     // v1.3 P0-2 数据门沿用（M18 快照化后仍纯 store 判定、零文件读取）：证据来源文档
@@ -303,7 +326,7 @@ export class McpReadGate {
         [record.concept.id, evidence.document_id],
         "证据来源文档位于已排除目录或已不存在（数据门拒绝）",
       );
-      return MCP_NOT_FOUND_RESULT;
+      return buildMcpNotFoundResult();
     }
 
     const line = Number(evidence.locator.slice(1));
@@ -328,6 +351,10 @@ export class McpReadGate {
       relative_path: evidence.relative_path,
       line,
       drifted,
+      ontology_version: record.concept.ontology_version,
+      content_trust: MCP_CONTENT_TRUST_UNTRUSTED,
+      source_type: MCP_SOURCE_TYPE_USER_NOTE,
+      correlation_id: resolveMcpCorrelationId(),
     };
   }
 
@@ -361,20 +388,4 @@ export class McpReadGate {
   ): void {
     this.auditWriter.write(identity, operation, startedAt, status, refIds, detailSummary);
   }
-}
-
-// --- 模块级纯函数 ---
-
-function toRelationSummary(relation: RuntimeRelation, conceptId: string, gate: McpReadGate) {
-  const peerId = peerIdOf(relation, conceptId);
-  return {
-    id: relation.id,
-    relation_type: relation.relation_type,
-    direction: (relation.source_id === conceptId ? "outgoing" : "incoming") as
-      | "outgoing"
-      | "incoming",
-    peer_id: peerId,
-    peer_name: gate.findAuthorizedConcept(peerId)?.concept.name ?? "",
-    rationale: relation.rationale,
-  };
 }

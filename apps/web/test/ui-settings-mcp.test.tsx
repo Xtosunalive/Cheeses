@@ -443,6 +443,141 @@ describe("SPEC settings → MCP panel (v1.0 M10 / v1.3 ADR-073 / v2.0 M18 ADR-09
     expect(screen.queryByTestId(`btn-revoke-token-${TOKENS_REVOKED_ID}`)).toBeNull();
   });
 
+  it("supports switching token expiry (30d / 365d / never) and resets back to default 90d after creation", async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness>
+        <McpPanel />
+      </Harness>,
+    );
+
+    await screen.findByTestId("mcp-token-create-form");
+    const expirySelect = screen.getByTestId("mcp-token-expiry-select");
+    expect(expirySelect.querySelector(".ant-segmented-item-selected")?.textContent).toBe("90 天");
+
+    // 切换 30 天签发
+    await user.click(within(expirySelect).getByText("30 天"));
+    await user.type(screen.getByTestId("mcp-token-name-input"), "短期客户端");
+    await user.click(screen.getByTestId(`mcp-token-domain-checkbox-${INTERVIEW_DOMAIN_ID}`));
+    await user.click(screen.getByTestId("btn-create-mcp-token"));
+
+    await waitFor(() => expect(apiClient.createToken).toHaveBeenCalledTimes(1));
+    const call30 = vi.mocked(apiClient.createToken).mock.calls[0]?.[0];
+    expect(typeof call30?.expires_at).toBe("string");
+    const delta30 = (Date.parse(call30!.expires_at!) - Date.now()) / 86_400_000;
+    expect(delta30).toBeGreaterThan(29.9);
+    expect(delta30).toBeLessThanOrEqual(30.1);
+
+    // 创建成功后重置为默认 90 天
+    await user.click(await screen.findByTestId("btn-close-created-token"));
+    await waitFor(() => {
+      flushModalMotion();
+      expect(screen.queryByTestId("mcp-token-created-modal")).toBeNull();
+    });
+    expect(expirySelect.querySelector(".ant-segmented-item-selected")?.textContent).toBe("90 天");
+
+    // 切换 365 天签发
+    await user.click(within(expirySelect).getByText("365 天"));
+    await user.type(screen.getByTestId("mcp-token-name-input"), "年度客户端");
+    await user.click(screen.getByTestId(`mcp-token-domain-checkbox-${INTERVIEW_DOMAIN_ID}`));
+    await user.click(screen.getByTestId("btn-create-mcp-token"));
+
+    await waitFor(() => expect(apiClient.createToken).toHaveBeenCalledTimes(2));
+    const call365 = vi.mocked(apiClient.createToken).mock.calls[1]?.[0];
+    expect(typeof call365?.expires_at).toBe("string");
+    const delta365 = (Date.parse(call365!.expires_at!) - Date.now()) / 86_400_000;
+    expect(delta365).toBeGreaterThan(364.9);
+    expect(delta365).toBeLessThanOrEqual(365.1);
+
+    await user.click(await screen.findByTestId("btn-close-created-token"));
+    await waitFor(() => {
+      flushModalMotion();
+      expect(screen.queryByTestId("mcp-token-created-modal")).toBeNull();
+    });
+
+    // 切换永不过期签发（expires_at: null）
+    await user.click(within(expirySelect).getByText("永不过期"));
+    await user.type(screen.getByTestId("mcp-token-name-input"), "永久客户端");
+    await user.click(screen.getByTestId(`mcp-token-domain-checkbox-${INTERVIEW_DOMAIN_ID}`));
+    await user.click(screen.getByTestId("btn-create-mcp-token"));
+
+    await waitFor(() => expect(apiClient.createToken).toHaveBeenCalledTimes(3));
+    expect(vi.mocked(apiClient.createToken).mock.calls[2]?.[0]).toEqual({
+      name: "永久客户端",
+      scoped_domain_ids: [INTERVIEW_DOMAIN_ID],
+      expires_at: null,
+    });
+  });
+
+  it("displays expires_at or 永不过期 and shows 已过期 tag only for expired active tokens", async () => {
+    vi.mocked(apiClient.listTokens).mockResolvedValue({
+      tokens: [
+        {
+          token_id: "tok-never",
+          name: "永久令牌",
+          scoped_domain_ids: [ENGINEERING_DOMAIN_ID],
+          status: "active",
+          created_at: "2026-12-01T10:00:00Z",
+          last_used_at: null,
+          expires_at: null,
+        },
+        {
+          token_id: "tok-future",
+          name: "有效期内令牌",
+          scoped_domain_ids: [ENGINEERING_DOMAIN_ID],
+          status: "active",
+          created_at: "2026-12-01T10:00:00Z",
+          last_used_at: null,
+          expires_at: "2099-01-01T00:00:00Z",
+        },
+        {
+          token_id: "tok-expired-active",
+          name: "已过期启用令牌",
+          scoped_domain_ids: [ENGINEERING_DOMAIN_ID],
+          status: "active",
+          created_at: "2020-01-01T00:00:00Z",
+          last_used_at: null,
+          expires_at: "2020-04-01T00:00:00Z",
+        },
+        {
+          token_id: "tok-expired-revoked",
+          name: "已吊销过期令牌",
+          scoped_domain_ids: [ENGINEERING_DOMAIN_ID],
+          status: "revoked",
+          created_at: "2020-01-01T00:00:00Z",
+          last_used_at: null,
+          expires_at: "2020-04-01T00:00:00Z",
+        },
+      ],
+    });
+
+    render(
+      <Harness>
+        <McpPanel />
+      </Harness>,
+    );
+
+    expect((await screen.findByTestId("mcp-token-expires-at-tok-never")).textContent).toBe(
+      "永不过期",
+    );
+    expect(screen.queryByTestId("mcp-token-expired-tok-never")).toBeNull();
+
+    expect(screen.getByTestId("mcp-token-expires-at-tok-future").textContent).toContain("到期：");
+    expect(screen.queryByTestId("mcp-token-expired-tok-future")).toBeNull();
+
+    expect(screen.getByTestId("mcp-token-expires-at-tok-expired-active").textContent).toContain(
+      "到期：",
+    );
+    expect(screen.getByTestId("mcp-token-expired-tok-expired-active").textContent).toBe("已过期");
+    expect(screen.getByTestId("mcp-token-status-tok-expired-active").textContent).toBe("启用");
+
+    expect(screen.getByTestId("mcp-token-expires-at-tok-expired-revoked").textContent).toContain(
+      "到期：",
+    );
+    expect(screen.getByTestId("mcp-token-status-tok-expired-revoked").textContent).toBe("已吊销");
+    expect(screen.queryByTestId("mcp-token-expired-tok-expired-revoked")).toBeNull();
+  });
+
   it("creates a token with name + scoped domain subset, shows one-time plaintext with config copies, and hides plaintext after close", async () => {
     const user = userEvent.setup();
     vi.mocked(apiClient.listTokens)
@@ -467,10 +602,15 @@ describe("SPEC settings → MCP panel (v1.0 M10 / v1.3 ADR-073 / v2.0 M18 ADR-09
     await user.click(screen.getByTestId("btn-create-mcp-token"));
 
     await waitFor(() => expect(apiClient.createToken).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(apiClient.createToken).mock.calls[0]?.[0]).toEqual({
+    const createCall = vi.mocked(apiClient.createToken).mock.calls[0]?.[0];
+    expect(createCall).toMatchObject({
       name: "新客户端",
       scoped_domain_ids: [INTERVIEW_DOMAIN_ID],
     });
+    expect(typeof createCall?.expires_at).toBe("string");
+    const defaultDeltaDays = (Date.parse(createCall!.expires_at!) - Date.now()) / 86_400_000;
+    expect(defaultDeltaDays).toBeGreaterThan(89.9);
+    expect(defaultDeltaDays).toBeLessThanOrEqual(90.1);
 
     // 一次性明文弹窗：明文仅此一次展示 + 明确不可再查提示
     const modal = await screen.findByTestId("mcp-token-created-modal");

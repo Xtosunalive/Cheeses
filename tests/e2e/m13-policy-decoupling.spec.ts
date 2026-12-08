@@ -684,10 +684,13 @@ test.describe("cheeses v1.3 M13 浏览器级 E2E（剧本 15：治理分层与�
         await mcpCall("get_concept", { concept_id: interviewConcept.concept.id }),
       );
       expect(interviewProbe.status).toBe("NOT_FOUND");
-      expect(
-        JSON.stringify(interviewProbe),
-        "未开放域概念探测必须与「不存在」固定文案逐字节同形",
-      ).toBe(JSON.stringify({ status: "NOT_FOUND", message: MCP_TOOL_NOT_FOUND_MESSAGE }));
+      if (interviewProbe.status === "NOT_FOUND") {
+        expect(interviewProbe.correlation_id.length).toBeGreaterThan(0);
+        expect(
+          JSON.stringify({ status: interviewProbe.status, message: interviewProbe.message }),
+          "未开放域概念探测必须与「不存在」固定文案逐字节同形",
+        ).toBe(JSON.stringify({ status: "NOT_FOUND", message: MCP_TOOL_NOT_FOUND_MESSAGE }));
+      }
       const searchEngineering = McpSearchConceptsOutputSchema.parse(
         await mcpCall("search_concepts", { query: "架构评审" }),
       );

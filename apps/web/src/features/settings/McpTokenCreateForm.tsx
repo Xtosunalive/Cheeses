@@ -2,8 +2,19 @@ import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import type { ListDomainsResponse, McpTokenCreatedResponse } from "@cheeses/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Checkbox, Input, Spin, Typography } from "antd";
+import { Alert, Button, Checkbox, Input, Segmented, Spin, Typography } from "antd";
 import { useState } from "react";
+
+type TokenExpiryOption = 30 | 90 | 365 | "never";
+
+const DEFAULT_EXPIRY_OPTION: TokenExpiryOption = 90;
+
+const TOKEN_EXPIRY_OPTIONS: { label: string; value: TokenExpiryOption }[] = [
+  { label: "30 天", value: 30 },
+  { label: "90 天", value: 90 },
+  { label: "365 天", value: 365 },
+  { label: "永不过期", value: "never" },
+];
 
 export interface McpTokenCreateFormProps {
   /** 可绑定知识域清单（调用方已按 VAL-07 滤除默认域）。 */
@@ -27,6 +38,7 @@ export function McpTokenCreateForm({
   const queryClient = useQueryClient();
   const [name, setName] = useState("");
   const [selectedDomainIds, setSelectedDomainIds] = useState<string[]>([]);
+  const [expiryOption, setExpiryOption] = useState<TokenExpiryOption>(DEFAULT_EXPIRY_OPTION);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const createMutation = useMutation({
@@ -34,11 +46,16 @@ export function McpTokenCreateForm({
       apiClient.createToken({
         name: name.trim(),
         scoped_domain_ids: selectedDomainIds,
+        expires_at:
+          expiryOption === "never"
+            ? null
+            : new Date(Date.now() + expiryOption * 86_400_000).toISOString(),
       }),
     onSuccess: async (res) => {
       setErrorMsg(null);
       setName("");
       setSelectedDomainIds([]);
+      setExpiryOption(DEFAULT_EXPIRY_OPTION);
       await queryClient.invalidateQueries({ queryKey: queryKeys.mcpTokens });
       onCreated(res);
     },
@@ -100,6 +117,17 @@ export function McpTokenCreateForm({
           ))}
         </div>
       )}
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Typography.Text type="secondary">有效期：</Typography.Text>
+        <Segmented<TokenExpiryOption>
+          size="small"
+          value={expiryOption}
+          onChange={setExpiryOption}
+          options={TOKEN_EXPIRY_OPTIONS}
+          data-testid="mcp-token-expiry-select"
+        />
+      </div>
 
       {errorMsg ? (
         <Alert type="error" showIcon title={errorMsg} data-testid="mcp-token-create-error" />

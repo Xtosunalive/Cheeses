@@ -128,7 +128,7 @@ export type McpTokenStatus = z.infer<typeof McpTokenStatusSchema>;
 
 /**
  * 命名令牌脱敏元数据（列表项）：绝不含明文令牌或令牌哈希。`last_used_at` 为 null
- * 表示签发后尚未被任何 MCP 客户端使用；消费侧按「缺省即 null」处理。
+ * 表示签发后尚未被任何 MCP 客户端使用；`expires_at` 为 null/缺省表示永不过期。
  */
 export const McpTokenInfoSchema = z.strictObject({
   token_id: z.string().min(1),
@@ -137,6 +137,7 @@ export const McpTokenInfoSchema = z.strictObject({
   status: McpTokenStatusSchema,
   created_at: z.string().min(1),
   last_used_at: z.string().min(1).nullable().optional(),
+  expires_at: z.string().min(1).nullable().optional(),
 });
 export type McpTokenInfo = z.infer<typeof McpTokenInfoSchema>;
 
@@ -146,13 +147,24 @@ export const McpTokenListResponseSchema = z.strictObject({
 });
 export type McpTokenListResponse = z.infer<typeof McpTokenListResponseSchema>;
 
+const ISO_8601_UTC_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
+
 /**
- * `POST /api/mcp/tokens` 请求体：命名 + 开放知识域子集。`scoped_domain_ids` 至少 1 项
- * （零域令牌无可见面，属误配置，签发侧直接 422 拦截）；域 id 合法性归服务端校验。
+ * `POST /api/mcp/tokens` 请求体：命名 + 开放知识域子集 + 可选过期时间。
+ * `scoped_domain_ids` 至少 1 项（零域令牌无可见面，属误配置，签发侧直接 422 拦截）；
+ * `expires_at` 为未来 ISO-8601 UTC 字符串或 `null`（缺省/null 表示永不过期）。
  */
 export const McpTokenCreateRequestSchema = z.strictObject({
   name: z.string().trim().min(1, "令牌名称不能为空").max(60, "令牌名称最长 60 字"),
   scoped_domain_ids: z.array(z.string().min(1)).min(1, "至少绑定 1 个开放知识域"),
+  expires_at: z
+    .string()
+    .regex(ISO_8601_UTC_RE, "过期时间须为 ISO-8601 UTC 格式（例如 2026-12-31T23:59:59.000Z）")
+    .refine((val) => !Number.isNaN(Date.parse(val)) && Date.parse(val) > Date.now(), {
+      message: "过期时间必须晚于当前时间",
+    })
+    .nullable()
+    .optional(),
 });
 export type McpTokenCreateRequest = z.infer<typeof McpTokenCreateRequestSchema>;
 
