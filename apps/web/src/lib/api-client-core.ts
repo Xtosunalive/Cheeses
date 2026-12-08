@@ -38,6 +38,13 @@ export class ApiClientError extends Error {
   }
 }
 
+let unauthorizedHandler: (() => void) | null = null;
+
+/** 注册全局 401 回调（由 AuthProvider 绑定，非认证接口 401 时立即失效登录态缓存）。 */
+export function registerUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
 export async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const isFormData = typeof FormData !== "undefined" && init?.body instanceof FormData;
   let response: Response;
@@ -66,6 +73,9 @@ export async function requestJson<T>(url: string, init?: RequestInit): Promise<T
   }
 
   if (!response.ok) {
+    if (response.status === 401 && !url.startsWith("/api/auth/")) {
+      unauthorizedHandler?.();
+    }
     const parsed = ApiErrorEnvelopeSchema.safeParse(payload);
     if (parsed.success) {
       throw new ApiClientError(response.status, parsed.data.error.code, parsed.data.error.message, {

@@ -7,13 +7,10 @@ import {
 } from "@cheeses/shared";
 import type { BootstrapOwnerManager } from "../boot/bootstrap-owner.js";
 import type { ServerConfig } from "../boot/config.js";
-import { OidcAuthenticator } from "./auth-oidc.js";
 import { verifyPassword } from "./auth-password.js";
 import {
   type ResolvedPrincipal,
-  bindOidcSubjectConservatively,
   findAccountRowByUsername,
-  resolveAccountByOidcSubject,
   resolveActivePrincipalByAccountId,
 } from "./auth-principal.js";
 import {
@@ -43,7 +40,6 @@ export class AuthStack {
   readonly bootstrapOwner: BootstrapOwnerManager;
   readonly sessions: SessionManager;
   readonly rateLimiter = new LoginRateLimiter();
-  readonly oidc: OidcAuthenticator | null;
   private readonly getStewardDomainIds: (userId: string) => readonly string[];
 
   constructor(options: AuthStackOptions) {
@@ -52,7 +48,6 @@ export class AuthStack {
     this.bootstrapOwner = options.bootstrapOwner;
     this.getStewardDomainIds = options.getStewardDomainIds;
     this.sessions = new SessionManager(options.collab, options.config.sessionSecret);
-    this.oidc = options.config.oidc ? new OidcAuthenticator(options.config.oidc) : null;
   }
 
   needsBootstrap(): boolean {
@@ -134,7 +129,7 @@ export class AuthStack {
       auth_mode: this.config.authMode,
       authenticated: principal !== null,
       needs_bootstrap: this.needsBootstrap(),
-      oidc_enabled: this.oidc !== null,
+      oidc_enabled: false,
       account: principal?.account ?? null,
       user: principal?.user ?? null,
       steward_domain_ids: principal ? [...principal.auth.steward_domain_ids] : [],
@@ -176,27 +171,8 @@ export class AuthStack {
   }
 
   async completeOidcCallback(
-    callbackUrl: URL,
+    _callbackUrl: URL,
   ): Promise<{ principal: ResolvedPrincipal; signedCookie: string }> {
-    if (!this.oidc) {
-      throw new CheesesError(404, "NOT_FOUND", "当前服务未启用单点登录。");
-    }
-    const identity = await this.oidc.handleCallback(callbackUrl);
-    const existing = resolveAccountByOidcSubject(
-      this.collab.db,
-      identity.subject,
-      this.getStewardDomainIds,
-    );
-    const principal =
-      existing ??
-      bindOidcSubjectConservatively(
-        this.collab.db,
-        identity.subject,
-        identity.email,
-        identity.emailVerified,
-        this.getStewardDomainIds,
-      );
-    const signedCookie = this.sessions.createSession(principal.account.account_id);
-    return { principal, signedCookie };
+    throw new CheesesError(404, "NOT_FOUND", "当前服务未启用单点登录。");
   }
 }

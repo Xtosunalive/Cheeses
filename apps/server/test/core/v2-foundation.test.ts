@@ -10,7 +10,6 @@ import { createApp } from "../../src/app.js";
 import { BootstrapOwnerManager } from "../../src/boot/bootstrap-owner.js";
 import { loadServerConfig } from "../../src/boot/config.js";
 import { AuditChainManager } from "../../src/core/audit-chain.js";
-import { OidcAuthenticator } from "../../src/core/auth-oidc.js";
 import { hashPassword, verifyPassword } from "../../src/core/auth-password.js";
 import { bindOidcSubjectConservatively } from "../../src/core/auth-principal.js";
 import {
@@ -151,14 +150,33 @@ describe("v2.0 M15 Wave 1 foundation (auth, collab.sqlite, audit-chain, backup-f
         ]),
       ).toThrowError(CheesesError);
       expect(() => requireOwner(undefined)).toThrowError(CheesesError);
-      expect(
-        new OidcAuthenticator({
-          issuer: "https://idp.example.com",
-          clientId: "cheeses",
-          clientSecret: "",
-          redirectUri: "http://127.0.0.1:3100/api/auth/oidc/callback",
-        }),
-      ).toBeDefined();
+
+      // Session cookie must survive server restart when CHEESES_SESSION_SECRET is unset
+      const firstBoot = createApp({
+        libraryRealDir: vault.realDir,
+        authMode: "required",
+      });
+      let persistedCookieHeader = "";
+      try {
+        const persistedSid = firstBoot.services.authStack.sessions.createSession("acc-1");
+        persistedCookieHeader = `cheeses_sid=${encodeURIComponent(persistedSid)}`;
+      } finally {
+        firstBoot.services.collab.close();
+      }
+      const restarted = createApp({
+        libraryRealDir: vault.realDir,
+        authMode: "required",
+      });
+      try {
+        const afterRestart = await restarted.app.request(API_PATHS.AUTH_STATUS, {
+          headers: { cookie: persistedCookieHeader },
+        });
+        expect(afterRestart.status).toBe(200);
+        const afterBody = (await afterRestart.json()) as { authenticated: boolean };
+        expect(afterBody.authenticated).toBe(true);
+      } finally {
+        restarted.services.collab.close();
+      }
 
       // Anti-proxy-header enforcement in disabled_local_only
       const localApp = createApp({

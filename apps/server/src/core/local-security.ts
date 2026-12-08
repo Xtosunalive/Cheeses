@@ -160,6 +160,14 @@ export class LocalSecurityManager {
     return this.load().audit_retention_days;
   }
 
+  getOrCreateSessionSecret(): string {
+    const current = this.load();
+    if (current.session_secret) return current.session_secret;
+    const secret = generateBearerToken();
+    this.persist({ ...current, session_secret: secret });
+    return secret;
+  }
+
   /** 读取页面配置的 AI 模型（0600 私有区；缺省返回空配置，兼容 .env）。 */
   getAiModelsConfig(): StoredAiModelsConfig {
     return this.load().ai_models ?? { overrides: {} };

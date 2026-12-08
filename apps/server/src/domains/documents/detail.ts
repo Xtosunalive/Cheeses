@@ -230,9 +230,10 @@ export function getDocumentDetailCore(
       pendingMentionByKey.set(mention.pending_key, mention);
     }
   }
+  const resolveDoc = (docId: string) => store.getDocumentById(docId)?.document;
   for (const pending of store.listPendingConcepts(auth)) {
-    // ADR-071 ②：证据任一条命中 ignore_paths 的持久化候选整条隔离（含混排证据，Fail-Closed）。
-    if (isPendingEvidenceQuarantined(pending.evidence, ignorePaths)) {
+    // ADR-071 ②：证据任一条命中 ignore_paths（含移入黑名单后的实时文档路径）整条隔离。
+    if (isPendingEvidenceQuarantined(pending.evidence, ignorePaths, resolveDoc)) {
       continue;
     }
     const matchingEvidences = pending.evidence.filter(

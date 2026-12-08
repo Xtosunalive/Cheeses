@@ -235,8 +235,12 @@ export function createApp(options: CreateAppOptions) {
     new SqliteFtsReadModelStore(libraryRealDir, {
       getDefaultOwnerUserId: () => collab.getPrimaryOwnerUserId(),
     });
+  const localSecurity = new LocalSecurityManager(libraryRealDir);
+  const resolvedConfig: ServerConfig = config.sessionSecret
+    ? config
+    : { ...config, sessionSecret: localSecurity.getOrCreateSessionSecret() };
   const authStack = new AuthStack({
-    config,
+    config: resolvedConfig,
     collab,
     bootstrapOwner,
     getStewardDomainIds: (userId) =>
@@ -246,7 +250,6 @@ export function createApp(options: CreateAppOptions) {
         .map((d) => d.id),
   });
   const command = new CommandService(libraryRealDir, store, collab, auditChain);
-  const localSecurity = new LocalSecurityManager(libraryRealDir);
   const ai = new AiService(store, localSecurity);
   // 1.0 逻辑知识域 + v1.3 策略门禁列投影 enricher（ADR-049 / ADR-056 / ADR-073 依赖倒置缝）：
   // 闭包现读最新本体、生效态访问策略与本机安全配置，补齐 resolved_domain_ids /

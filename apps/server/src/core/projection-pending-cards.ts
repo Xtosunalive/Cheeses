@@ -36,8 +36,9 @@ export function buildPendingEntries(
   const ignorePaths = source.getOntology().ignore_paths;
   const entries: CardWithMeta[] = [];
 
+  const resolveDoc = (docId: string) => source.documentsById.get(docId)?.document;
   for (const pending of source.pendingConcepts.values()) {
-    if (isPendingEvidenceQuarantined(pending.evidence, ignorePaths)) {
+    if (isPendingEvidenceQuarantined(pending.evidence, ignorePaths, resolveDoc)) {
       continue;
     }
     if (!hasAnyExistingEvidenceDoc(source.documentsById, pending.evidence)) {

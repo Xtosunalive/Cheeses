@@ -362,9 +362,10 @@ export async function scanLibraryCore(
 /** 可见待确认候选计数（ADR-071 ② 隔离口径；与 tree.ts / detail.ts 同谓词零缓存）。 */
 function countVisiblePendingConcepts(store: ReadModelStore): number {
   const ignorePaths = store.getOntology().ignore_paths;
+  const resolveDoc = (docId: string) => store.getDocumentById(docId)?.document;
   let count = 0;
   for (const pending of store.pendingConcepts.values()) {
-    if (isPendingEvidenceQuarantined(pending.evidence, ignorePaths)) continue;
+    if (isPendingEvidenceQuarantined(pending.evidence, ignorePaths, resolveDoc)) continue;
     if (
       pending.evidence.length > 0 &&
       pending.evidence.every((ev) => !store.getDocumentById(ev.document_id))

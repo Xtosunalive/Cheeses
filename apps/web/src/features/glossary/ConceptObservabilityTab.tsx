@@ -4,7 +4,7 @@ import { formatLocalDateTime } from "@/lib/format-time";
 import { queryKeys } from "@/lib/query-keys";
 import type { ConceptDriftStatus } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Descriptions, Spin, Tag } from "antd";
+import { Descriptions, Spin, Tag, Tooltip } from "antd";
 
 export interface ConceptObservabilityTabProps {
   conceptId: string;
@@ -61,9 +61,17 @@ export function ConceptObservabilityTab({ conceptId }: ConceptObservabilityTabPr
           </Tag>
         </Descriptions.Item>
         <Descriptions.Item label="MCP 开放状态">
-          <Tag color={obs.mcp_accessible ? "blue" : "default"}>
-            {obs.mcp_accessible ? "已对 MCP 开放" : "未开放"}
-          </Tag>
+          <Tooltip
+            title={
+              obs.mcp_accessible
+                ? "该概念显式归属的全部知识域均已在「设置 → MCP」开放。"
+                : "仅当概念显式归属非默认自定义知识域且所属域全部在「设置 → MCP」勾选开放时，才对 MCP 开放（仅靠标签匹配不自动开放）。"
+            }
+          >
+            <Tag color={obs.mcp_accessible ? "blue" : "default"}>
+              {obs.mcp_accessible ? "已对 MCP 开放" : "未开放"}
+            </Tag>
+          </Tooltip>
         </Descriptions.Item>
         <Descriptions.Item label="引用文档数">
           <span data-testid="obs-evidence-doc-count">{obs.evidence_doc_count}</span>

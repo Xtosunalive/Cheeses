@@ -4,7 +4,7 @@ import { type AuthMode, AuthModeSchema, CheesesError } from "@cheeses/shared";
 
 export type CookieSecureMode = "auto" | "true" | "false";
 
-export interface OidcConfig {
+interface OidcConfig {
   readonly issuer: string;
   readonly clientId: string;
   readonly clientSecret: string;

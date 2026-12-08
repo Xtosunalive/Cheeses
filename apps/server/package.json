@@ -19,7 +19,6 @@
     "graphology": "^0.26.0",
     "graphology-dag": "^0.4.1",
     "hono": "^4.7.4",
-    "openid-client": "^6.9.1",
     "pino": "^10.4.0",
     "remark-parse": "^11.0.0",
     "tar": "^8.1.4",

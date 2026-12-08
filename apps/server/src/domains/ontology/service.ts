@@ -28,7 +28,7 @@ import {
 import type { CollabSqliteEngine } from "../../core/collab-sqlite-ops.js";
 import { isPendingDraftReadyToConfirm } from "../../core/command-pending.js";
 import type { CommandService } from "../../core/command.js";
-import { stripIgnorePathSlashes } from "../../core/ignore-paths.js";
+import { isPendingEvidenceQuarantined, stripIgnorePathSlashes } from "../../core/ignore-paths.js";
 import { loadOntologyFile } from "../../core/loader-truth.js";
 import { type ActorFilter, canActorSeeAuthor } from "../../core/member-source-dirs.js";
 import { resolveSuggestedDomainIds } from "../../core/pending-domain-suggestion.js";
@@ -169,7 +169,15 @@ export class OntologyService {
   getPendingConceptDetail(pendingKey: string, actor?: ActorFilter): PendingConceptDetailResponse {
     const resolvedKey = this.resolvePendingKey(pendingKey);
     const pending = this.store.getPendingConcept(resolvedKey);
-    if (!pending || !canActorSeeAuthor(actor, pending.owner_user_id)) {
+    if (
+      !pending ||
+      !canActorSeeAuthor(actor, pending.owner_user_id) ||
+      isPendingEvidenceQuarantined(
+        pending.evidence,
+        this.store.getOntology().ignore_paths,
+        (id) => this.store.getDocumentById(id)?.document,
+      )
+    ) {
       throw new CheesesError(404, "NOT_FOUND", "未找到待确认概念候选，请刷新后重试。");
     }
 
@@ -189,7 +197,6 @@ export class OntologyService {
       evidence: enrichedEvidence,
       evidence_by_document: groupEvidenceByDocument(enrichedEvidence),
       ...(piiTagged ? { pii_tagged: true } : {}),
-      // M9 / v1.4：LLM 候选草稿信息（简介、要点与自由属性全量预填；归并次词别名经 suggested_aliases 呈现）
       ...(draftSummary.length > 0 ? { draft_summary: pending.draft_summary } : {}),
       ...(draftKeyPoints.length > 0 ? { draft_key_points: draftKeyPoints } : {}),
       ...(Object.keys(pending.draft_properties ?? {}).length > 0
@@ -201,9 +208,7 @@ export class OntologyService {
         ? { suggested_aliases: pending.draft_aliases }
         : {}),
       ready_to_confirm: readyToConfirm,
-      // v2.0（ADR-095 ④）：确认表单「所属知识域」预填（读取时推导，与列表分组同口径）
       suggested_domain_ids: resolveSuggestedDomainIds(this.store, pending.evidence, actor),
-      // v2.0（M18/ADR-094）：候选归属作者（无主 null），供前端联表 org users 消歧展示
       owner_user_id: pending.owner_user_id ?? null,
     };
   }
@@ -303,12 +308,7 @@ export class OntologyService {
     };
   }
 
-  /**
-   * `POST /api/settings/ignore-paths`：新增目录黑名单条目（VAL-06 校验 + 查重 422）。
-   * 经 `command.enqueue + persistOntologyUnlocked` 原子写 `ontology/ontology.yaml`（v1.3
-   * 起该原语同时完成 access_policy 升级与旧字段清理），**不递增 ontology_version**
-   * （契约 06 §四：修改黑名单不触发 +1）。
-   */
+  /** `POST /api/settings/ignore-paths`：新增目录黑名单条目（VAL-06 + 查重 422，不递增 ontology_version）。 */
   async addIgnorePath(input: {
     readonly source_root: string;
     readonly path_prefix: string;

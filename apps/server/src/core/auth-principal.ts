@@ -90,20 +90,6 @@ export function findAccountRowByUsername(
   return row ?? null;
 }
 
-export function resolveAccountByOidcSubject(
-  db: Database.Database,
-  oidcSubject: string,
-  getStewardDomainIds: (userId: string) => readonly string[],
-): ResolvedPrincipal | null {
-  const row = db.prepare(`${SELECT_ACCOUNT_BY_ID_SQL} WHERE a.oidc_subject = ?`).get(oidcSubject) as
-    | AccountUserRow
-    | undefined;
-  if (!row || row.account_status !== "active" || row.user_status !== "active") {
-    return null;
-  }
-  return toResolvedPrincipal(row, getStewardDomainIds(row.user_id));
-}
-
 interface OrgUserRow {
   user_id: string;
   name: string;

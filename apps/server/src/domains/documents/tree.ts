@@ -144,10 +144,11 @@ export function buildDocumentListItems(
     }
   }
 
+  const resolveDoc = (docId: string) => store.getDocumentById(docId)?.document;
   const pendingByDocId = new Map<string, Set<string>>();
   for (const pending of store.listPendingConcepts(actor)) {
-    // ADR-071 ②：已排除目录候选与列表 pending_count 同口径隔离（取消排除即恢复）。
-    if (isPendingEvidenceQuarantined(pending.evidence, ignorePaths)) {
+    // ADR-071 ②：已排除目录候选与列表 pending_count 同口径隔离（含移入黑名单文档，取消排除即恢复）。
+    if (isPendingEvidenceQuarantined(pending.evidence, ignorePaths, resolveDoc)) {
       continue;
     }
     for (const ev of pending.evidence) {

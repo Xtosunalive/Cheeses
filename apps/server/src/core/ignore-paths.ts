@@ -109,10 +109,21 @@ export function isBlacklistedRelPath(
  * 随下一次投影恢复（零删除、可逆，不吞用户已产生的提案数据）。
  */
 export function isPendingEvidenceQuarantined(
-  evidence: readonly { relative_path: string }[],
+  evidence: readonly { relative_path: string; document_id?: string }[],
   ignorePaths: readonly { source_root?: string; path_prefix: string }[],
+  resolveDocument?: (
+    documentId: string,
+  ) => { readonly relative_path: string; readonly excluded_by_blacklist?: boolean } | undefined,
 ): boolean {
-  return evidence.some((ev) => isBlacklistedRelPath(ev.relative_path, ignorePaths));
+  return evidence.some((ev) => {
+    if (isBlacklistedRelPath(ev.relative_path, ignorePaths)) return true;
+    if (!resolveDocument || !ev.document_id) return false;
+    const liveDoc = resolveDocument(ev.document_id);
+    return Boolean(
+      liveDoc &&
+        (liveDoc.excluded_by_blacklist || isBlacklistedRelPath(liveDoc.relative_path, ignorePaths)),
+    );
+  });
 }
 
 /**

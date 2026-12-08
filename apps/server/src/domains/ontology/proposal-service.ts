@@ -181,12 +181,13 @@ export class ProposalService {
    */
   listPendingRelations(actor?: ActorFilter): ListPendingRelationsResponse {
     const ignorePaths = this.store.getOntology().ignore_paths;
+    const resolveDoc = (docId: string) => this.store.getDocumentById(docId)?.document;
     const items: PendingRelationReviewItem[] = [];
     for (const rel of enrichPendingRelationsWithEndpointAuthors(
       this.store,
       this.store.listPendingRelations(actor),
     )) {
-      if (isPendingEvidenceQuarantined(rel.evidence, ignorePaths)) {
+      if (isPendingEvidenceQuarantined(rel.evidence, ignorePaths, resolveDoc)) {
         continue;
       }
       const sourceExists =

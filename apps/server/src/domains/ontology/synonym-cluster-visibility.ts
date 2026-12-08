@@ -14,11 +14,15 @@ export function listVisibleSynonymClusters(
   actor?: ActorFilter,
 ): SynonymCluster[] {
   const ignorePaths = store.getOntology().ignore_paths;
+  const resolveDoc = (docId: string) => store.getDocumentById(docId)?.document;
   return store.listSynonymClusters(actor).filter(
     (cluster) =>
       !cluster.member_pending_keys.some((key) => {
         const member = store.getPendingConcept(key);
-        return member !== undefined && isPendingEvidenceQuarantined(member.evidence, ignorePaths);
+        return (
+          member !== undefined &&
+          isPendingEvidenceQuarantined(member.evidence, ignorePaths, resolveDoc)
+        );
       }),
   );
 }

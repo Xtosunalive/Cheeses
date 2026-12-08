@@ -157,11 +157,7 @@ export class AuthDomainService {
   }
 
   async createOidcLoginUrl(): Promise<string> {
-    if (!this.authStack.oidc) {
-      throw new CheesesError(404, "NOT_FOUND", "当前服务未启用单点登录。");
-    }
-    const { url } = await this.authStack.oidc.createAuthorizationUrl();
-    return url;
+    throw new CheesesError(404, "NOT_FOUND", "当前服务未启用单点登录。");
   }
 
   async completeOidcCallback(

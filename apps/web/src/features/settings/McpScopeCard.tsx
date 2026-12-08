@@ -144,6 +144,23 @@ export function McpScopeCard({ info }: McpScopeCardProps) {
                 {info.authorized_concepts_count} 个
               </Typography.Text>
             </div>
+            <Typography.Text
+              type="secondary"
+              className="block micro"
+              data-testid="mcp-scope-rule-hint"
+            >
+              MCP
+              按知识域自动派生开放概念，不支持单独配置概念；仅统计显式归属已勾选知识域的已确认概念（不含默认知识域或仅靠标签匹配的概念）。
+            </Typography.Text>
+            {info.authorized_domains_count > 0 && info.authorized_concepts_count === 0 ? (
+              <Typography.Text
+                type="warning"
+                className="block micro"
+                data-testid="mcp-scope-zero-concepts-hint"
+              >
+                当前已开放知识域下暂无显式归属的已确认概念，可在概念详情页修改「所属知识域」后自动纳入开放。
+              </Typography.Text>
+            ) : null}
           </div>
         </div>
       )}

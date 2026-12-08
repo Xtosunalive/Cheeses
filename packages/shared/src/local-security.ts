@@ -103,6 +103,11 @@ export const LocalSecurityFileSchema = z.strictObject({
     .max(AUDIT_RETENTION_MAX_DAYS),
   /** ADR-058：页面级 AI 模型配置（统一默认模型 + 可选按任务覆盖，0600 私有存储、永不入 Git）。 */
   ai_models: StoredAiModelsConfigSchema.optional(),
+  /** 会话 Cookie HMAC 签名密钥（未显式配 CHEESES_SESSION_SECRET 时自动持久化，重启不丢登录态）。 */
+  session_secret: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/, "会话签名密钥必须为 32 字节（64 位 hex 字符）")
+    .optional(),
 });
 
 export type LocalSecurityFile = z.infer<typeof LocalSecurityFileSchema>;

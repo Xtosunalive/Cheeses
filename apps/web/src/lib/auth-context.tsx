@@ -1,4 +1,5 @@
 import { apiClient } from "@/lib/api-client";
+import { registerUnauthorizedHandler } from "@/lib/api-client-core";
 import { queryKeys } from "@/lib/query-keys";
 import type {
   AuthSessionResponse,
@@ -7,7 +8,7 @@ import type {
   LoginRequest,
 } from "@cheeses/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, createContext, useCallback, useContext, useMemo } from "react";
+import { type ReactNode, createContext, useCallback, useContext, useEffect, useMemo } from "react";
 
 const FALLBACK_LOCAL_STATUS: AuthStatusResponse = {
   auth_mode: "disabled_local_only",
@@ -56,6 +57,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     retry: false,
     staleTime: 30_000,
   });
+
+  useEffect(() => {
+    if (!hasAuthEndpoint) return;
+    registerUnauthorizedHandler(() => {
+      queryClient.setQueryData<AuthStatusResponse>(queryKeys.authStatus, (prev) =>
+        prev && prev.auth_mode === "required"
+          ? { ...prev, authenticated: false, account: null, user: null, steward_domain_ids: [] }
+          : prev,
+      );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.authStatus });
+    });
+    return () => registerUnauthorizedHandler(null);
+  }, [hasAuthEndpoint, queryClient]);
 
   const applySession = useCallback(
     async (session: AuthSessionResponse) => {
