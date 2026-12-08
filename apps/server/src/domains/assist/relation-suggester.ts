@@ -13,6 +13,7 @@ import {
   isRejectedRelationSuggestion,
   relationSuggestionFingerprint,
 } from "../../core/normalize.js";
+import { resolveConceptEffectiveDomainIds } from "../../core/read-model-projections.js";
 import type { ReadModelStore, RuntimeDocument } from "../../core/read-model.js";
 import { domainNamesOf, isEligibleConcept, normalizedTermSet } from "./assist-shared.js";
 import type { OrgDirectory } from "./org-directory.js";
@@ -177,11 +178,13 @@ function endpointOf(
   directory: OrgDirectory,
   concept: Concept,
 ): RelationSuggestion["source"] {
+  // 有效域成员与知识域树同口径（显式 domain_ids ∪ match_tags 标签命中，#55 复测纠偏）
+  const effectiveDomainIds = resolveConceptEffectiveDomainIds(concept, store.getOntology().domains);
   return {
     concept_id: concept.id,
     name: concept.name,
-    domain_ids: [...concept.domain_ids],
-    domain_names: domainNamesOf(store, concept.domain_ids),
+    domain_ids: effectiveDomainIds,
+    domain_names: domainNamesOf(store, effectiveDomainIds),
     owner_user_id: concept.created_by_user_id ?? null,
     author_label: directory.displayLabelOf(concept.created_by_user_id),
   };

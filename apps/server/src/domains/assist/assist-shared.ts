@@ -5,6 +5,7 @@ import {
   normalizeTerm,
 } from "@cheeses/shared";
 import { type ActorFilter, canActorSeeAuthor } from "../../core/member-source-dirs.js";
+import { resolveConceptEffectiveDomainIds } from "../../core/read-model-projections.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import type { OrgDirectory } from "./org-directory.js";
 
@@ -54,19 +55,20 @@ function visibleDocRelativePath(
   return canActorSeeAuthor(actor, doc.document.author_user_id) ? doc.document.relative_path : "";
 }
 
-/** 概念端点 Ref 投影（作者目录标签经 org 只读目录消歧，他人私有文档路径按 ADR-094 脱敏置空）。 */
+/** 概念端点 Ref 投影（作者目录标签经 org 只读目录消歧；域展示用有效域成员口径）。 */
 export function conceptRefOf(
   store: ReadModelStore,
   directory: OrgDirectory,
   concept: Concept,
   actor?: ActorFilter,
 ): DedupeRef {
+  const effectiveDomainIds = resolveConceptEffectiveDomainIds(concept, store.getOntology().domains);
   return {
     ref_kind: "concept",
     ref_id: concept.id,
     name: concept.name,
-    domain_ids: [...concept.domain_ids],
-    domain_names: domainNamesOf(store, concept.domain_ids),
+    domain_ids: effectiveDomainIds,
+    domain_names: domainNamesOf(store, effectiveDomainIds),
     aliases: [...concept.aliases],
     summary: concept.summary,
     owner_user_id: concept.created_by_user_id ?? null,

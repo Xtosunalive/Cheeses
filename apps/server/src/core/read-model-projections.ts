@@ -46,6 +46,26 @@ export function listPendingConceptsProjection(
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/**
+ * 概念有效域成员（唯一口径，v3.0 #55 复测纠偏）：显式 `domain_ids` ∪ 域 `match_tags`
+ * 标签命中域（归一化比对），与知识域树 / 概念列表的域过滤完全同源；全空回挂默认域。
+ * 域剪枝类消费方（建图建议等）必须使用本函数，禁止只读显式 `domain_ids`。
+ */
+export function resolveConceptEffectiveDomainIds(
+  concept: Pick<Concept, "domain_ids" | "tags">,
+  domains: readonly { readonly id: string; readonly match_tags: readonly string[] }[],
+): string[] {
+  const normalizedTags = new Set(concept.tags.map((t) => normalizeTerm(t)));
+  const matchedDomainIds = domains
+    .filter((d) => d.match_tags.some((mt) => normalizedTags.has(normalizeTerm(mt))))
+    .map((d) => d.id);
+  const effectiveDomainIds = [...new Set([...concept.domain_ids, ...matchedDomainIds])];
+  if (effectiveDomainIds.length === 0) {
+    effectiveDomainIds.push(DEFAULT_DOMAIN_ID);
+  }
+  return effectiveDomainIds;
+}
+
 export function listConceptsProjection(
   source: ProjectionSource,
   filter?: {
@@ -70,14 +90,7 @@ export function listConceptsProjection(
 
   for (const rec of source.conceptsById.values()) {
     const c = rec.concept;
-    const normalizedTags = new Set(c.tags.map((t) => normalizeTerm(t)));
-    const matchedDomainIds = ontology.domains
-      .filter((d) => d.match_tags.some((mt) => normalizedTags.has(normalizeTerm(mt))))
-      .map((d) => d.id);
-    const effectiveDomainIds = [...new Set([...c.domain_ids, ...matchedDomainIds])];
-    if (effectiveDomainIds.length === 0) {
-      effectiveDomainIds.push(DEFAULT_DOMAIN_ID);
-    }
+    const effectiveDomainIds = resolveConceptEffectiveDomainIds(c, ontology.domains);
     const matchesDomain = !domainFilter || effectiveDomainIds.includes(domainFilter);
     if (matchesDomain) {
       for (const t of c.tags) {

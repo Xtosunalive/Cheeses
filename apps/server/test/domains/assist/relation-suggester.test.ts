@@ -174,6 +174,70 @@ describe("AssistService.scanRelationSuggestions 建图建议（双路隔离）",
     closeStore(services.store);
     vault.cleanup();
   });
+
+  it("match_tags 标签入域的概念同样命中域剪枝（#55 复测纠偏：显式 domain_ids 滞留默认域不再漏剪）", async () => {
+    const vault = createTempVault("cheeses-assist-rel-matchtag-");
+    const { app, services } = createApp({ libraryRealDir: vault.realDir, watcherEnabled: false });
+
+    // 复现人工终验时序：先建带 match_tags 的「面试」域，概念仅靠标签入域（显式 domain_ids 仍默认域）
+    const domainRes = await app.request("/api/domains", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "面试域", match_tags: ["面试题"] }),
+    });
+    expect(domainRes.status).toBe(200);
+    const domainId = ((await domainRes.json()) as { domain: { id: string } }).domain.id;
+
+    const createTagged = async (name: string) => {
+      const res = await services.command.createConcept({
+        name,
+        summary: `${name}的标签入域简介。`,
+        key_points: ["要点一"],
+        aliases: [],
+        tags: ["面试题"],
+        properties: {},
+        allow_duplicate_name: true,
+      });
+      // 显式 domain_ids 滞留默认域（用户实测场景：靠 match_tags 标签入域）
+      expect(res.concept.domain_ids).not.toContain(domainId);
+      return res;
+    };
+    const a = await createTagged("面点甲");
+    const b = await createTagged("面枢纽");
+    const c = await createTagged("面点乙");
+    await services.command.createRelation(
+      relationInput(a.concept.id, b.concept.id, "RELATED_TO", "甲枢纽标签链。"),
+    );
+    await services.command.createRelation(
+      relationInput(b.concept.id, c.concept.id, "RELATED_TO", "枢纽乙标签链。"),
+    );
+
+    const pairKey = (item: { source: { concept_id: string }; target: { concept_id: string } }) =>
+      [item.source.concept_id, item.target.concept_id].sort().join("|");
+    const jiaYi = [a.concept.id, c.concept.id].sort().join("|");
+
+    // 限定「面试域」：标签入域概念的建议必须出现（修前按显式 domain_ids 剪枝 → 误判为空）
+    const scoped = services.assist.scanRelationSuggestions({ domain_id: domainId, limit: 50 });
+    expect(scoped.items.map(pairKey)).toContain(jiaYi);
+    for (const item of scoped.items) {
+      expect(
+        item.source.domain_ids.includes(domainId) || item.target.domain_ids.includes(domainId),
+      ).toBe(true);
+    }
+
+    // 建议卡端点域展示同步如实：标签入域概念显示「面试域」而非滞留默认域
+    const scopedPair = scoped.items.find((item) => pairKey(item) === jiaYi)!;
+    expect(scopedPair.source.domain_ids).toContain(domainId);
+
+    // 默认域视角仍可见（多对多成员：显式默认域 ∪ 标签命中域），与知识域树口径一致
+    const defaultScoped = services.assist.scanRelationSuggestions({
+      domain_id: "d0000001-0000-4000-8000-000000000001",
+      limit: 50,
+    });
+    expect(defaultScoped.items.map(pairKey)).toContain(jiaYi);
+    closeStore(services.store);
+    vault.cleanup();
+  });
 });
 
 describe("AssistService.previewRelation 写入前 1 跳预览（零写副作用）", () => {
