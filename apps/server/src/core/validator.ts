@@ -29,6 +29,8 @@ export {
 
 export { validateConceptTypeDefs, validateConceptTypeKey } from "./validator-concept-types.js";
 
+export { validateAliasGlossaryDefs } from "./validator-alias-glossary.js";
+
 /**
  * Validates `spec_version === "1.0"`.
  */

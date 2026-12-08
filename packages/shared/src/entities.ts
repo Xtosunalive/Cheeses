@@ -306,6 +306,20 @@ export const ConceptTypeDefSchema = z.strictObject({
 
 export type ConceptTypeDef = z.infer<typeof ConceptTypeDefSchema>;
 
+/**
+ * v3.1 M25 全局别名/缩写/曾用名兜底词典条目（ADR-104 / VAL-17，契约 06 §一.2）：
+ * `ontology.yaml#alias_glossary[]` 为 C 档系统配置（仅 Owner 经 `Command` 原子写）。
+ * `canonical` 为规范词（trim 后全表唯一）；`aliases` 为该规范词的别名/缩写/曾用名
+ * （条内去重、非空，且不得与任何规范词撞名——写前 `validateAliasGlossaryDefs` 硬拦）。
+ */
+export const AliasGlossaryEntrySchema = z.strictObject({
+  canonical: z.string().trim().min(1).max(120),
+  aliases: z.array(z.string().trim().min(1).max(120)).min(1).max(50),
+  description: z.string().trim().max(200).optional(),
+});
+
+export type AliasGlossaryEntry = z.infer<typeof AliasGlossaryEntrySchema>;
+
 // --- Four Truth YAML File Schemas ---
 
 export const OntologyFileSchema = z.strictObject({
@@ -323,6 +337,8 @@ export const OntologyFileSchema = z.strictObject({
   relation_types: z.array(RelationTypeDefSchema).min(1),
   // v3.0 M24（VAL-13）新增可选块（契约 06 §一.2）：省缺省 []（旧库零迁移）。
   concept_types: z.array(ConceptTypeDefSchema).default([]),
+  // v3.1 M25（ADR-104 / VAL-17）新增可选块：全局别名词典，缺省 []（旧库省略零迁移）。
+  alias_glossary: z.array(AliasGlossaryEntrySchema).default([]),
   // 1.0 新增可选块（契约 06 §2.1）：省略时全部取默认值（prefault 经内层 schema 解析补齐）。
   ai_preferences: AiPreferencesSchema.optional().prefault({}),
   // v1.3 新增独立访问策略块（ADR-073，契约 06 §2.1）：保持 optional——缺省即旧库

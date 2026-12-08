@@ -1,5 +1,7 @@
 export * from "./ai.js";
 export * from "./assist.js";
+// v3.1 M25（ADR-104）：只读洞察投影契约自 assist.ts 拆出（守单文件 ≤ 400 行红线）。
+export * from "./assist-insights.js";
 export * from "./concepts.js";
 export * from "./documents.js";
 export * from "./domains.js";

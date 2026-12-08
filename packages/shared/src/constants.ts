@@ -261,6 +261,14 @@ export const API_PATHS = {
   ONTOLOGY_CONCEPT_TYPES: "/api/ontology/concept-types",
   ONTOLOGY_CONCEPT_TYPE_BY_KEY: "/api/ontology/concept-types/:key",
   ASSIST_CLEANUP: "/api/assist/cleanup",
+
+  // --- v3.1 M25 新增（ADR-104 / VAL-17：别名词典 C 档系统配置 + 只读洞察投影） ---
+  ONTOLOGY_ALIAS_GLOSSARY: "/api/ontology/alias-glossary",
+  ONTOLOGY_ALIAS_GLOSSARY_BY_CANONICAL: "/api/ontology/alias-glossary/:canonical",
+  ASSIST_RELATION_IMPACT_PREVIEW: "/api/assist/relations/impact-preview",
+  ASSIST_GRAPH_COMPONENTS: "/api/assist/graph/components",
+  ASSIST_FAR_CLUSTER_HINTS: "/api/assist/graph/far-cluster-hints",
+  ASSIST_CONCEPT_GROUP_SUMMARIES: "/api/assist/concept-group-summaries",
 } as const;
 
 export const apiPathHelpers = {

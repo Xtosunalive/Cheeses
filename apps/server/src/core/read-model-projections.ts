@@ -229,7 +229,10 @@ export function listConceptsProjection(
   };
 }
 
-function relationsForConcept(source: ProjectionSource, conceptId: string): RuntimeRelation[] {
+export function relationsForConcept(
+  source: ProjectionSource,
+  conceptId: string,
+): RuntimeRelation[] {
   const out: RuntimeRelation[] = [];
   for (const rel of source.relationsById.values()) {
     if (rel.source_id === conceptId || rel.target_id === conceptId) {
@@ -358,3 +361,7 @@ export function graphProjection(
     edges: matchingEdges.map(toGraphEdge),
   };
 }
+
+// v3.1 M25（ADR-104 / VAL-15）：分组汇总计数投影自本文件拆出至 projection-group-summaries.ts
+// （守单文件 ≤ 400 行红线，AGENTS §3）；桶导出保持消费面单一入口。
+export { summarizeConceptGroupCounts } from "./projection-group-summaries.js";

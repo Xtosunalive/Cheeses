@@ -29,6 +29,8 @@ export interface DedupeCandidatesDrawerProps {
 const MATCH_REASON_LABELS = {
   exact_norm: "名称归一匹配",
   fts_neighbor: "近邻召回",
+  // v3.1 M25（ADR-104 / VAL-17）：别名词典召回桥接档（Wave 2 Agent-Web 接手抽屉细化）
+  alias_glossary: "别名词典召回",
 } as const;
 
 const AMBIGUITY_TOOLTIP = "短英文词或跨知识域候选，禁止批量合并，需展开对比后逐条裁决";

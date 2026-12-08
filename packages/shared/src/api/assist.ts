@@ -41,7 +41,12 @@ export const DedupeRefSchema = z.strictObject({
 });
 export type DedupeRef = z.infer<typeof DedupeRefSchema>;
 
-export const DedupeMatchReasonSchema = z.enum(["exact_norm", "fts_neighbor"]);
+/**
+ * v3.1 M25（ADR-104 / VAL-17）增 `alias_glossary` 档：`ontology.yaml#alias_glossary[]`
+ * 召回桥接的彼此尚未互写 `aliases` 的概念/候选对；桥接对按 `exact_norm` 同级强信号处理
+ * （无表项的短英文歧义词仍标 `ambiguous=true` 禁批量合并），采纳语义复用既有归并链路。
+ */
+export const DedupeMatchReasonSchema = z.enum(["exact_norm", "fts_neighbor", "alias_glossary"]);
 export type DedupeMatchReason = z.infer<typeof DedupeMatchReasonSchema>;
 
 export const DedupeAmbiguityReasonSchema = z.enum(["short_english_term", "cross_domain"]);
@@ -161,6 +166,31 @@ export const CooccurrenceScoreSchema = z.strictObject({
 });
 export type CooccurrenceScore = z.infer<typeof CooccurrenceScoreSchema>;
 
+/**
+ * v3.1 M25（ADR-104 / VAL-15）段落/行窗口级共现：与既有文档级共现（`CooccurrenceScoreSchema`）
+ * 正交——窗口级仅作细粒度依据与 `L{n}` 行号下钻展示，严禁把同文档计数重复加权进
+ * `combined_score`（公式不变）。行号解析正则 `/^L?(\d+)$/i`；无行号 locator 安全降级：
+ * 不参与行窗口计分，仅保留文档级共现。
+ */
+export const WindowCooccurrenceHitSchema = z.strictObject({
+  document_id: z.string().min(1),
+  /** ADR-094：他人私有文档脱敏为空字符串，保留文档标题与命中行摘录。 */
+  relative_path: z.string(),
+  title: z.string(),
+  line: z.number().int().min(1),
+  /** 原始 `L<n>` 行定位串（下钻展示用）。 */
+  locator: z.string().min(1),
+  excerpt: z.string(),
+});
+export type WindowCooccurrenceHit = z.infer<typeof WindowCooccurrenceHitSchema>;
+
+export const WindowCooccurrenceScoreSchema = z.strictObject({
+  score: z.number().min(0).max(1),
+  shared_window_count: z.number().int().min(0),
+  hits: z.array(WindowCooccurrenceHitSchema).default([]),
+});
+export type WindowCooccurrenceScore = z.infer<typeof WindowCooccurrenceScoreSchema>;
+
 export const TopologyScoreSchema = z.strictObject({
   score: z.number().min(0).max(1),
   common_neighbor_count: z.number().int().min(0),
@@ -183,6 +213,9 @@ export const RelationSuggestionSchema = z.strictObject({
   recommended_relation_type: RelationTypeIdentifierSchema,
   allowed_relation_types: z.array(RelationTypeIdentifierSchema).min(1),
   cooccurrence: CooccurrenceScoreSchema,
+  // v3.1 M25（ADR-104 / VAL-15）：可选窗口级共现细粒度依据（正交计分，不进 combined_score；
+  // 无行号 locator 安全降级为缺省——仅保留文档级共现）。
+  window_cooccurrence: WindowCooccurrenceScoreSchema.optional(),
   topology: TopologyScoreSchema,
   combined_score: z.number().min(0).max(1),
   rationale_draft: z.string().min(1),
