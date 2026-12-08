@@ -38,6 +38,8 @@ export interface DocumentTreeNode {
   pii_tagged?: boolean;
   /** 命中敏感类别脱敏摘要（仅类别与次数，不含原文）。 */
   pii_hit_summary?: string;
+  /** v3.0 M22：最近一次 AI 发现失败的简明中文原因（成功重试或未失败时省略）。 */
+  discovery_error?: string;
   children?: DocumentTreeNode[];
 }
 
@@ -52,6 +54,7 @@ export const DocumentTreeNodeSchema: z.ZodType<DocumentTreeNode> = z.lazy(() =>
     blacklist_rule_prefix: z.string().optional(),
     pii_tagged: z.boolean().optional(),
     pii_hit_summary: z.string().optional(),
+    discovery_error: z.string().optional(),
     children: z.array(DocumentTreeNodeSchema).optional(),
   }),
 );
@@ -64,6 +67,9 @@ export const DocumentListItemSchema = SourceDocumentSchema.extend({
   resolved_domain_ids: z.array(z.string()).optional(),
   pii_tagged: z.boolean().optional(),
   pii_hit_summary: z.string().optional(),
+  /** v3.0 M22：最近一次 AI 发现失败的简明中文原因与时间（未失败时省略）。 */
+  discovery_error: z.string().optional(),
+  discovery_error_at: z.string().optional(),
 });
 export type DocumentListItem = z.infer<typeof DocumentListItemSchema>;
 
@@ -162,6 +168,9 @@ export const DocumentDetailResponseSchema = z.strictObject({
   source_tags: z.array(z.string()).optional(),
   pii_tagged: z.boolean().optional(),
   pii_hit_summary: z.string().optional(),
+  /** v3.0 M22：本文最近一次 AI 发现失败的简明中文原因（成功重试或未失败时省略）。 */
+  discovery_error: z.string().optional(),
+  discovery_error_at: z.string().optional(),
   // v1.3 新增（ADR-073）：逐域来源明细 + 统一策略裁决，必须反映最新本体与策略（零缓存）。
   resolved_domains: z.array(DocumentResolvedDomainSchema),
   ai_policy_decision: AiPolicyDecisionSchema,

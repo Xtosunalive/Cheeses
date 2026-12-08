@@ -4,7 +4,46 @@
  * 运行态表，仅全库损坏或 `schema_version` 升级时整文件重建（sqlite-health 判定）。
  */
 
-/** 契约 06 §5.2 新增 5 表 + 全部索引（逐字对照，不得自行发挥字段名）。 */
+/** v3.0 M22（VAL-16 / 契约 06 §一）：异步批量发现作业与块级派生缓存 DDL。 */
+export const DISCOVERY_JOBS_DDL_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS discovery_jobs (
+  job_id TEXT PRIMARY KEY,
+  run_id TEXT,
+  scope TEXT NOT NULL,
+  document_id TEXT,
+  status TEXT NOT NULL,
+  phase TEXT NOT NULL,
+  total_docs INTEGER NOT NULL DEFAULT 0,
+  committed_docs INTEGER NOT NULL DEFAULT 0,
+  failed_docs INTEGER NOT NULL DEFAULT 0,
+  cached_chunks INTEGER NOT NULL DEFAULT 0,
+  total_chunks INTEGER NOT NULL DEFAULT 0,
+  pending_concepts_added INTEGER NOT NULL DEFAULT 0,
+  clusters_added INTEGER NOT NULL DEFAULT 0,
+  pending_relations_added INTEGER NOT NULL DEFAULT 0,
+  pii_redacted_count INTEGER NOT NULL DEFAULT 0,
+  pii_skipped_count INTEGER NOT NULL DEFAULT 0,
+  filtered_hallucination_count INTEGER NOT NULL DEFAULT 0,
+  incomplete_batches INTEGER NOT NULL DEFAULT 0,
+  doc_errors_json TEXT NOT NULL DEFAULT '[]',
+  error_message TEXT,
+  started_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  finished_at TEXT
+)`,
+  "CREATE INDEX IF NOT EXISTS idx_discovery_jobs_status_started ON discovery_jobs(status, started_at DESC)",
+  `CREATE TABLE IF NOT EXISTS discovery_chunk_cache (
+  doc_hash TEXT NOT NULL,
+  chunk_index INTEGER NOT NULL,
+  model_id TEXT NOT NULL,
+  prompt_ver TEXT NOT NULL,
+  payload_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (doc_hash, chunk_index, model_id, prompt_ver)
+)`,
+];
+
+/** 契约 06 §5.2 新增 5 表 + v3.0 M22 2 张异步发现派生表 + 全部索引。 */
 export const AI_SCHEMA_DDL_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS ai_runs (
   run_id TEXT PRIMARY KEY,
@@ -17,6 +56,7 @@ export const AI_SCHEMA_DDL_STATEMENTS: readonly string[] = [
   pii_skipped_count INTEGER NOT NULL DEFAULT 0,
   filtered_hallucination_count INTEGER NOT NULL DEFAULT 0,
   error_message TEXT,
+  job_id TEXT,
   started_at TEXT NOT NULL,
   finished_at TEXT
 )`,
@@ -76,12 +116,13 @@ export const AI_SCHEMA_DDL_STATEMENTS: readonly string[] = [
 )`,
   "CREATE INDEX IF NOT EXISTS idx_ai_audit_created_at ON ai_audit_logs(created_at DESC)",
   "CREATE INDEX IF NOT EXISTS idx_ai_audit_correlation ON ai_audit_logs(correlation_id)",
+  ...DISCOVERY_JOBS_DDL_STATEMENTS,
 ];
 
 /**
- * 常规真身重建（`rebuildFromDisk`）必须保留的本机运行态表（契约 06 §5.3）：
- * `sync_logs`、`ai_runs`、`pending_concepts(origin='llm_discovery')`（另剔除已确认/已驳回
- * 过期项）、`synonym_clusters`、`pending_relations`、`wiki_drafts`、`ai_audit_logs`。
+ * 常规真身重建（`rebuildFromDisk`）必须保留的本机运行态表（契约 06 §5.3 + v3.0 §一）：
+ * `sync_logs`、`ai_runs`、`pending_concepts(origin='llm_discovery')`、`synonym_clusters`、
+ * `pending_relations`、`wiki_drafts`、`ai_audit_logs`、`discovery_jobs`、`discovery_chunk_cache`。
  */
 export const RUNTIME_TABLES_PRESERVED_ON_REBUILD = [
   "sync_logs",
@@ -90,6 +131,8 @@ export const RUNTIME_TABLES_PRESERVED_ON_REBUILD = [
   "pending_relations",
   "wiki_drafts",
   "ai_audit_logs",
+  "discovery_jobs",
+  "discovery_chunk_cache",
 ] as const;
 
 /** 契约 06 §5.3 审计过期清理 SQL（逐字：参数为保留天数）。 */

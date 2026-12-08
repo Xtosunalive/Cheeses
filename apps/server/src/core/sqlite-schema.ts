@@ -12,42 +12,22 @@ import { AI_SCHEMA_DDL_STATEMENTS } from "./sqlite-ai-schema.js";
  */
 
 /**
- * M8 升位 "2" -> "1.0.0"（契约 06 §五）：documents 增 `resolved_domain_ids_json`，
- * `pending_concepts` 扩为全列统一承载 wikilink 与 llm_discovery 候选，并新增 5 张本机
- * 运行态表（`ai_runs / synonym_clusters / pending_relations / wiki_drafts / ai_audit_logs`，
- * DDL 见 `sqlite-ai-schema.ts`）。旧 v2 库文件经启动健康检查发现版本失配即整文件丢弃
- * 重建（0.2.5 -> 1.0.0 升级走自动重建）。
- *
- * M13 升位 "1.0.0" -> "1.3.0"（ADR-073，契约 06 §5.1）：派生门禁列收口为
- * `documents.ai_batch_allowed` 与 `concepts.mcp_accessible`（含 `idx_concepts_mcp_gate`
- * 联合索引，替代旧 `ai_accessible_all`）；1.0.0 旧库经 `sqlite-health` 原地升版
- * （ALTER TABLE 增删列 + 重建门禁索引），运行态表与 `pii_tagged` 完整保留。
+ * `.cheeses/index.sqlite` schema version 历史演进：
+ * - 1.0.0 → 1.3.0 → 1.4.0 → 2.0.0 → 2.1.0 → 3.0.0 全部经 `sqlite-health` 原地前向升版，
+ *   既有运行态表与 `documents.pii_tagged` 完整保留；未知旧版（如 0.2.5 v2）走整库重建。
+ * - M22（3.0.0 / ADR-102 / VAL-16）：`ai_runs` 增 `job_id`，新增派生表 `discovery_jobs`
+ *   （运行态与进度唯一真值）与 `discovery_chunk_cache`（块级派生缓存）。
  */
-/**
- * M14 升位 "1.3.0" -> "1.4.0"（ADR-085，契约 06 §5.1）：`pending_concepts` 增
- * `draft_key_points_json` 持久化 LLM 阶段 1 核心要点草稿；`1.0.0 / 1.3.0` 旧库经
- * `sqlite-health` 原地升版，全部运行态表与 `pii_tagged` 完整保留。
- */
-/**
- * M15 升位 "1.4.0" -> "2.0.0"（ADR-088 / 契约 06 §6.1）：
- * `documents` 增 `author_user_id`、`concepts` 增 `created_by_user_id / updated_by_user_id`、
- * `pending_concepts` 增 `owner_user_id`；`1.0.0 / 1.3.0 / 1.4.0` 原地升版零丢表，
- * 协作权威表物理隔离至 `.cheeses/collab.sqlite`。
- *
- * M17 增补（ADR-095）：`pending_concepts.suggested_domain_id` 退役（自 M9 起恒空；候选
- * 建议域改由来源文档读取时推导）。不升 `SCHEMA_VERSION`——旧索引库残留该列无害，
- * 健康检查按必备列子集校验（`sqlite-health.ts`）。
- */
-/**
- * M19 升位 "2.0.0" -> "2.1.0"（`v2.1` / ARE `CORRELATION` / `ADR-099`，契约 06 §5.2/§6.1）：
- * `ai_audit_logs` 增 `correlation_id`（贯穿 HTTP / MCP / 后台任务的关联 ID，落审计并支撑
- * `GET /api/audit/logs?correlation_id=` 串联查询）+ `idx_ai_audit_correlation` 索引；
- * `1.0.0 / 1.3.0 / 1.4.0 / 2.0.0` 原地升版零丢表，运行态表与 `pii_tagged` 完整保留。
- */
-export const SCHEMA_VERSION = "2.1.0";
+export const SCHEMA_VERSION = "3.0.0";
 
 /** 允许原地升版的历史 schema_version（其余未知旧版仍整文件丢弃重建）。 */
-export const UPGRADABLE_SCHEMA_VERSIONS: readonly string[] = ["1.0.0", "1.3.0", "1.4.0", "2.0.0"];
+export const UPGRADABLE_SCHEMA_VERSIONS: readonly string[] = [
+  "1.0.0",
+  "1.3.0",
+  "1.4.0",
+  "2.0.0",
+  "2.1.0",
+];
 
 export const SCHEMA_META_KEYS = {
   schemaVersion: "schema_version",

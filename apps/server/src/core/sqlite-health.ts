@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
+import { DISCOVERY_JOBS_DDL_STATEMENTS } from "./sqlite-ai-schema.js";
 import {
   SCHEMA_DDL_STATEMENTS,
   SCHEMA_META_KEYS,
@@ -67,11 +68,13 @@ const REQUIRED_TABLE_COLUMNS: ReadonlyArray<readonly [string, readonly string[]]
   ],
   ["concepts", ["mcp_accessible", "created_by_user_id", "updated_by_user_id"]],
   ["pending_concepts", ["origin", "run_id", "draft_key_points_json", "owner_user_id"]],
-  ["ai_runs", ["run_id"]],
+  ["ai_runs", ["run_id", "job_id"]],
   ["synonym_clusters", ["cluster_id"]],
   ["pending_relations", ["pending_rel_id"]],
   ["wiki_drafts", ["draft_id"]],
   ["ai_audit_logs", ["id", "category", "correlation_id"]],
+  ["discovery_jobs", ["job_id", "status", "phase", "committed_docs", "doc_errors_json"]],
+  ["discovery_chunk_cache", ["doc_hash", "chunk_index", "model_id", "prompt_ver", "payload_json"]],
 ];
 
 function tableColumns(db: Database.Database, table: string): Set<string> {
@@ -160,6 +163,14 @@ function upgradeLegacyIndexInPlace(indexPath: string): void {
       db.exec(
         "CREATE INDEX IF NOT EXISTS idx_ai_audit_correlation ON ai_audit_logs(correlation_id)",
       );
+      // v3.0 M22（ADR-102 / VAL-16）：ai_runs 增 job_id，建 discovery_jobs 与 discovery_chunk_cache。
+      const aiRunsCols = tableColumns(db, "ai_runs");
+      if (aiRunsCols.size > 0 && !aiRunsCols.has("job_id")) {
+        db.exec("ALTER TABLE ai_runs ADD COLUMN job_id TEXT");
+      }
+      for (const ddl of DISCOVERY_JOBS_DDL_STATEMENTS) {
+        db.exec(ddl);
+      }
       db.prepare("UPDATE schema_meta SET value = ? WHERE key = ?").run(
         SCHEMA_VERSION,
         SCHEMA_META_KEYS.schemaVersion,

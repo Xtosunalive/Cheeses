@@ -78,7 +78,7 @@ export const McpSearchConceptsInputSchema = z.strictObject({
     .trim()
     .min(1, "搜索词不能为空")
     .describe(
-      "概念名或别名的纯子串（多一字即 0 条）。不要输入整句问话；整句问话请先调 check_answerable。",
+      "概念名、别名、标签或自然语言多词/整句查询（经授权过滤后按精确 > FTS5 全文 > 域/邻接三路确定性召回排序）。",
     ),
   limit: z
     .number()

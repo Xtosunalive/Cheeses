@@ -9,6 +9,7 @@ import type {
   ConceptStatusFilter,
   ConceptWakeupResponse,
   DecisionEntry,
+  DiscoveryJobDocError,
   FormatError,
   GraphResponse,
   ListConceptsResponse,
@@ -28,6 +29,7 @@ import type {
 } from "@cheeses/shared";
 import type { ActorFilter } from "./member-source-dirs.js";
 import type { NewAiRunRow } from "./sqlite-ai-runs-ops.js";
+import type { SqliteDiscoveryJobEngine } from "./sqlite-discovery-jobs-ops.js";
 import type { PendingRelationUpsert } from "./sqlite-pending-relation-ops.js";
 
 export interface RuntimeDocument {
@@ -243,6 +245,11 @@ export interface ReadModelStore {
       readonly finishedAt?: string | null;
     },
   ): void;
+
+  /** v3.0 M22（VAL-16）：异步发现作业与块级缓存原语（仅派生 SQLite 层）。 */
+  readonly discoveryJobs?: SqliteDiscoveryJobEngine;
+  /** v3.0 M22：派生当前未解决的单文档 AI 发现失败映射（按 document_id 索引）。 */
+  listUnresolvedDiscoveryErrors?(): Map<string, DiscoveryJobDocError>;
 
   listDocuments(filter?: {
     drifted_only?: boolean;

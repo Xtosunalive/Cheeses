@@ -379,15 +379,15 @@ describe("合法令牌 Streamable HTTP 全链路（真实监听隔离 ephemeral 
     expect(init.status).toBe(200);
     const serverInfo = (init.json.result as { serverInfo?: { name?: string } })?.serverInfo;
     expect(serverInfo?.name).toBe("cheeses-mcp");
-    // M18（R19 / AC-R19-01）：服务级 instructions 随 initialize 下发，写明查询语义边界
+    // M18/M22（R10 / R19）：服务级 instructions 随 initialize 下发，写明 v3.0 三路召回口径（作废旧纯子串提示）
     const instructions = (init.json.result as { instructions?: string }).instructions ?? "";
-    expect(instructions).toContain("纯子串");
+    expect(instructions).toContain("三路确定性融合排序");
+    expect(instructions).not.toContain("纯子串");
     expect(instructions).toContain("check_answerable");
     expect(instructions).toContain("covered 仅表示");
     expect(instructions).toContain("NOT_FOUND");
 
-    // 2) tools/list：严格 7 只读工具；工具 description 携带查询语义（search_concepts
-    //    纯子串约束在工具 description 与 instructions 两处单源交付）
+    // 2) tools/list：严格 7 只读工具；工具 description 携带 v3.0 三路确定性排序语义
     const list = await rpc({ jsonrpc: "2.0", id: 2, method: "tools/list" });
     expect(list.status).toBe(200);
     const tools =
@@ -396,7 +396,8 @@ describe("合法令牌 Streamable HTTP 全链路（真实监听隔离 ephemeral 
     expect(toolNames).toHaveLength(7);
     expect(JSON.stringify(toolNames)).not.toContain("ask_question");
     const searchTool = tools.find((tool) => tool.name === "search_concepts");
-    expect(searchTool?.description).toContain("纯子串");
+    expect(searchTool?.description).toContain("三路确定性排序");
+    expect(searchTool?.description).not.toContain("纯子串");
     const answerableTool = tools.find((tool) => tool.name === "check_answerable");
     expect(answerableTool?.description).toContain("预检");
 

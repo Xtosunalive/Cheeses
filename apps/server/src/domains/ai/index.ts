@@ -283,3 +283,5 @@ export {
   resolvePendingRelationCrossUserProvenance,
 } from "./cross-user-growth.js";
 export { readOrgUserDirectory } from "./org-pii-bridge.js";
+export { DiscoveryJobRunner } from "./discovery-job-runner.js";
+export { computeDiscoveryPromptVer } from "./discovery-chunk-cache.js";

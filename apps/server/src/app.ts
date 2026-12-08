@@ -20,7 +20,12 @@ import type { ReadModelStore } from "./core/read-model.js";
 import { SqliteFtsReadModelStore } from "./core/sqlite-store.js";
 // Composition root ONLY consumes domains through their index.ts facades
 // (ARCHITECTURE §3.2: every domain exposes its public surface via the barrel alone).
-import { AiService, DiscoveryPipeline, WikiDrafter } from "./domains/ai/index.js";
+import {
+  AiService,
+  DiscoveryJobRunner,
+  DiscoveryPipeline,
+  WikiDrafter,
+} from "./domains/ai/index.js";
 import { BackupService } from "./domains/backup/index.js";
 import { type DiscovererPort, RemarkWikilinkDiscoverer } from "./domains/discovery/index.js";
 import { DocumentService, LibraryWatcher } from "./domains/documents/index.js";
@@ -100,6 +105,7 @@ export interface ServerServices {
   readonly security: SecuritySettingsService;
   readonly ai: AiService;
   readonly discoveryPipeline: DiscoveryPipeline;
+  readonly discoveryJobRunner: DiscoveryJobRunner;
   readonly wikiDrafter: WikiDrafter;
   readonly search: SearchService;
   readonly watcher: LibraryWatcher;
@@ -178,6 +184,7 @@ function buildHonoApp(services: ServerServices) {
         services.discoveryPipeline,
         services.wikiDrafter,
         services.talosGate,
+        services.discoveryJobRunner,
       ),
     )
     .route(
@@ -278,6 +285,15 @@ export function createApp(options: CreateAppOptions) {
     security: localSecurity,
   });
   discoveryPipeline.setAuditRetentionResolver(() => localSecurity.getAuditRetentionDays());
+  const discoveryJobRunner = new DiscoveryJobRunner({
+    store,
+    piiGuard: ai.piiGuard,
+    security: localSecurity,
+  });
+  discoveryJobRunner.setAuditRetentionResolver(() => localSecurity.getAuditRetentionDays());
+  // P1 #3（复核修订）：同步单篇与异步批量共享单飞互斥锁（双向探针，运行中互返 409 DISCOVERY_JOB_ACTIVE）
+  discoveryPipeline.setSharedSingleFlightProbe(() => discoveryJobRunner.assertNoActiveJob());
+  discoveryJobRunner.setSharedSyncRunProbe(() => discoveryPipeline.assertNoSyncRun());
   const wikiDrafter = new WikiDrafter({
     store,
     piiGuard: ai.piiGuard,
@@ -362,6 +378,7 @@ export function createApp(options: CreateAppOptions) {
     security,
     ai,
     discoveryPipeline,
+    discoveryJobRunner,
     wikiDrafter,
     search,
     watcher,

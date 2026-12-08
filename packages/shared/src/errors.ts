@@ -38,6 +38,8 @@ export const ErrorCodeSchema = z.enum([
   "PROPOSAL_INVALID_STATE",
   // --- v2.0 M18 新增（ADR-093 / AC-R18-02：Wiki 起草遇模型输出截断，诚实拒绝不静默采纳半截稿） ---
   "AI_OUTPUT_TRUNCATED",
+  // --- v3.0 M22 新增（VAL-16 / EC-21：异步批量发现单飞锁冲突 409，details 附当前 job_id） ---
+  "DISCOVERY_JOB_ACTIVE",
 ]);
 
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>;
@@ -51,6 +53,7 @@ export const ErrorDetailSchema = z.strictObject({
   message: z.string().optional(),
   expected_sha256: z.string().optional(),
   actual_sha256: z.string().optional(),
+  job_id: z.string().optional(),
   ours: z.string().optional(),
   theirs: z.string().optional(),
 });

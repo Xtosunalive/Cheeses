@@ -242,6 +242,10 @@ export const API_PATHS = {
   GOVERNANCE_PROPOSAL_REJECT: "/api/governance/proposals/:id/reject",
   GOVERNANCE_PROPOSAL_WITHDRAW: "/api/governance/proposals/:id/withdraw",
   SYSTEM_CHANGES_SINCE: "/api/system/changes-since",
+
+  // --- v3.0 M22 新增（VAL-16：单飞异步批量发现作业启动与只读轮询） ---
+  AI_DISCOVERY_JOBS: "/api/ai/discovery/jobs",
+  AI_DISCOVERY_JOB_BY_ID: "/api/ai/discovery/jobs/:job_id",
 } as const;
 
 export const apiPathHelpers = {
@@ -281,6 +285,8 @@ export const apiPathHelpers = {
     `/api/governance/proposals/${encodeURIComponent(id)}/reject`,
   governanceProposalWithdraw: (id: string): string =>
     `/api/governance/proposals/${encodeURIComponent(id)}/withdraw`,
+  aiDiscoveryJobById: (jobId: string): string =>
+    `/api/ai/discovery/jobs/${encodeURIComponent(jobId)}`,
 } as const;
 
 /**

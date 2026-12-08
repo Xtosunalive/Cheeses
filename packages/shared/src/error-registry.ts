@@ -134,4 +134,8 @@ export const ERROR_REGISTRY: Record<ErrorCode, { status: number; userMessage: st
     status: 502,
     userMessage: "模型返回的内容不完整（输出被截断），本次草稿已放弃，请缩小范围或稍后重试。",
   },
+  DISCOVERY_JOB_ACTIVE: {
+    status: 409,
+    userMessage: "已有一次批量 AI 发现正在运行，请等待当前任务完成后再试。",
+  },
 };

@@ -27,6 +27,7 @@ export interface LifecycleSweepHandles {
 export interface LifecycleSweepResult {
   readonly expiredProposals: ChangeProposal[];
   readonly purgedWikiDrafts: number;
+  readonly interruptedDiscoveryJobs: number;
 }
 
 export async function runStartupLifecycleSweep(
@@ -34,6 +35,8 @@ export async function runStartupLifecycleSweep(
 ): Promise<LifecycleSweepResult> {
   const expiredProposals = expireStalePendingProposals(handles.collab, PENDING_PROPOSAL_TTL_DAYS);
   const purgedWikiDrafts = handles.store.purgeExpiredWikiDrafts?.(WIKI_DRAFT_TTL_DAYS) ?? 0;
+  // v3.0 M22（VAL-16 / AC-R9-13 / EC-22）：启动遗留 running 异步发现作业一律原子标 interrupted，绝不自动续跑。
+  const interruptedDiscoveryJobs = handles.store.discoveryJobs?.markRunningJobsInterrupted() ?? 0;
 
   if (expiredProposals.length > 0 || purgedWikiDrafts > 0) {
     handles.auditChain.appendAndFlush({
@@ -47,5 +50,5 @@ export async function runStartupLifecycleSweep(
     });
   }
 
-  return { expiredProposals, purgedWikiDrafts };
+  return { expiredProposals, purgedWikiDrafts, interruptedDiscoveryJobs };
 }

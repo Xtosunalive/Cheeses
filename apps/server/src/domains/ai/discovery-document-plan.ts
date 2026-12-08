@@ -7,6 +7,7 @@ import {
 } from "@cheeses/shared";
 import type { ReadModelStore } from "../../core/read-model.js";
 import type { DiscoveryRunAuditor } from "./discovery-audit.js";
+import { readCachedChunkOutput, writeCachedChunkOutput } from "./discovery-chunk-cache.js";
 import { buildContextNameSet } from "./discovery-gates.js";
 import { type DiscoveryLlmCaller, callDiscoveryChunk } from "./discovery-llm-call.js";
 import {
@@ -16,6 +17,7 @@ import {
 } from "./discovery-persist.js";
 import type { DocumentProcessPlan } from "./discovery-run-types.js";
 import type { PiiGuard } from "./pii-guard.js";
+import type { LlmDiscoveryOutput } from "./prompt-fence.js";
 
 export interface DocumentPlanContext {
   readonly store: ReadModelStore;
@@ -33,6 +35,13 @@ export interface DocumentPlanContext {
     readonly piiGuard: PiiGuard;
     readonly runId: string;
   };
+  /** v3.0 M22（AC-R9-12）：块级派生缓存键参数；提供时命中跳过 LLM、成功结果落缓存。 */
+  readonly chunkCache?: {
+    readonly modelId: string;
+    readonly promptVer: string;
+    /** true（如 force 强制重跑）时跳过缓存读，但成功结果仍刷新缓存。 */
+    readonly bypassRead?: boolean;
+  };
 }
 
 export async function executeDocumentPlan(
@@ -48,6 +57,9 @@ export async function executeDocumentPlan(
   repairedBatches: number;
   /** M18 / ADR-093：本篇中缩量重试仍截断被诚实作废的批次数（>0 即不推进完成水位）。 */
   truncatedBatches: number;
+  /** v3.0 M22：本篇命中块级缓存跳过 LLM 的块数与总块数。 */
+  cachedChunks: number;
+  totalChunks: number;
 }> {
   const docRuntime = ctx.store.getDocumentById(plan.documentId);
   const result = {
@@ -58,6 +70,8 @@ export async function executeDocumentPlan(
     failedBatches: 0,
     repairedBatches: 0,
     truncatedBatches: 0,
+    cachedChunks: 0,
+    totalChunks: plan.units.length,
   };
   if (!docRuntime?.content_markdown) {
     return result;
@@ -65,28 +79,47 @@ export async function executeDocumentPlan(
   const prefs = ctx.ontology.ai_preferences;
   const runPendingKeyByName = new Map<string, string>();
 
-  for (const unit of plan.units) {
-    const outcome = await callDiscoveryChunk(
-      unit,
-      {
-        slot: ctx.slot,
-        apiKey: ctx.apiKey,
-        relationTypeLines: ctx.relationTypeLines,
-        preferencePrefix: ctx.preferencePrefix,
-      },
-      ctx.llm,
-    );
-    if (!outcome.output) {
-      result.failedBatches += 1;
-      if (outcome.status === "truncated") {
-        result.truncatedBatches += 1;
+  for (let chunkIndex = 0; chunkIndex < plan.units.length; chunkIndex++) {
+    const unit = plan.units[chunkIndex]!;
+    const cacheKey = ctx.chunkCache
+      ? {
+          doc_hash: plan.contentHash,
+          chunk_index: chunkIndex,
+          model_id: ctx.chunkCache.modelId,
+          prompt_ver: ctx.chunkCache.promptVer,
+        }
+      : null;
+
+    let parsed: LlmDiscoveryOutput | null =
+      cacheKey && !ctx.chunkCache?.bypassRead ? readCachedChunkOutput(ctx.store, cacheKey) : null;
+    if (parsed) {
+      result.cachedChunks += 1;
+    } else {
+      const outcome = await callDiscoveryChunk(
+        unit,
+        {
+          slot: ctx.slot,
+          apiKey: ctx.apiKey,
+          relationTypeLines: ctx.relationTypeLines,
+          preferencePrefix: ctx.preferencePrefix,
+        },
+        ctx.llm,
+      );
+      if (!outcome.output) {
+        result.failedBatches += 1;
+        if (outcome.status === "truncated") {
+          result.truncatedBatches += 1;
+        }
+        continue;
       }
-      continue;
+      if (outcome.status === "repaired") {
+        result.repairedBatches += 1;
+      }
+      parsed = outcome.output;
+      if (cacheKey) {
+        writeCachedChunkOutput(ctx.store, cacheKey, parsed);
+      }
     }
-    if (outcome.status === "repaired") {
-      result.repairedBatches += 1;
-    }
-    const parsed = outcome.output;
     const runNames: string[] = [];
     for (const concept of parsed.concepts) {
       const gate = gateAndStoreConcept(

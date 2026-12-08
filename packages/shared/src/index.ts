@@ -6,6 +6,7 @@ export * from "./auth.js";
 export * from "./auth-context.js";
 export * from "./backup.js";
 export * from "./constants.js";
+export * from "./discovery-jobs.js";
 export * from "./entities.js";
 export * from "./error-registry.js";
 export * from "./errors.js";

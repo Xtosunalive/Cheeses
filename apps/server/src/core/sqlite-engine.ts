@@ -13,6 +13,7 @@ import {
   upsertPendingOp,
 } from "./sqlite-ai-ops.js";
 import { SqliteAiProposalEngine } from "./sqlite-ai-proposal-engine.js";
+import { SqliteDiscoveryJobEngine } from "./sqlite-discovery-jobs-ops.js";
 import { segmentTextForFts } from "./sqlite-fts.js";
 import {
   indexFilePath,
@@ -67,6 +68,8 @@ export class SqliteIndexEngine {
     () => this.db,
     (reason) => this.markNeedsRebuild(reason),
   );
+  /** v3.0 M22 异步批量发现作业与块级派生缓存组合件（惰性取当前连接）。 */
+  readonly discoveryJobs = new SqliteDiscoveryJobEngine(() => this.db);
 
   private constructor(
     libraryRealDir: string,

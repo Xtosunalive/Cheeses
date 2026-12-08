@@ -292,13 +292,13 @@ describe("MCP 工具层 SDK 对拍（InMemoryTransport 全链路，AC-R10-01）"
   });
 });
 
-describe("M18 服务级 instructions 与入参字段说明（R19 / AC-R19-01）", () => {
-  it("instructions 明确写出：search_concepts 纯子串、整句问话先 check_answerable、covered 不代表库中有答案", () => {
-    expect(MCP_SERVICE_INSTRUCTIONS).toContain(
-      "search_concepts 的 query 必须是概念名或别名的『纯子串』",
-    );
-    expect(MCP_SERVICE_INSTRUCTIONS).toContain("多加一个字即返回 0 条");
-    expect(MCP_SERVICE_INSTRUCTIONS).toContain("整句自然语言问话应先调用 check_answerable");
+describe("M18/M22 服务级 instructions 与入参字段说明（R10 / R19 / AC-R10-11）", () => {
+  it("instructions 明确写出：v3.0 search_concepts 三路确定性召回（作废旧纯子串提示）、check_answerable 边界", () => {
+    expect(MCP_SERVICE_INSTRUCTIONS).toContain("自然语言多词/整句查询");
+    expect(MCP_SERVICE_INSTRUCTIONS).toContain("精确 > FTS5 全文 > 域与 1 跳邻接结构");
+    expect(MCP_SERVICE_INSTRUCTIONS).not.toContain("纯子串");
+    expect(MCP_SERVICE_INSTRUCTIONS).not.toContain("多加一个字即返回 0 条");
+    expect(MCP_SERVICE_INSTRUCTIONS).toContain("check_answerable");
     expect(MCP_SERVICE_INSTRUCTIONS).toContain("covered 仅表示问句命中了概念名");
     expect(MCP_SERVICE_INSTRUCTIONS).toContain("不代表库中存在该问题的答案内容");
     expect(MCP_SERVICE_INSTRUCTIONS).toContain("被动外部用户笔记数据");
@@ -340,7 +340,8 @@ describe("M18 服务级 instructions 与入参字段说明（R19 / AC-R19-01）"
   });
 
   it("入参字段说明单源覆盖全部工具入参（程序化 describe 附加，不改校验语义）", () => {
-    expect(MCP_TOOL_PARAM_DESCRIPTIONS.search_concepts?.query).toContain("纯子串");
+    expect(MCP_TOOL_PARAM_DESCRIPTIONS.search_concepts?.query).toContain("三路确定性召回");
+    expect(MCP_TOOL_PARAM_DESCRIPTIONS.search_concepts?.query).not.toContain("纯子串");
     expect(MCP_TOOL_PARAM_DESCRIPTIONS.check_answerable?.question).toContain("covered 仅表示");
     expect(MCP_TOOL_PARAM_DESCRIPTIONS.get_source_excerpt?.locator).toContain(
       "get_concept_evidence",
@@ -356,7 +357,8 @@ describe("M18 服务级 instructions 与入参字段说明（R19 / AC-R19-01）"
     }
     // shared 源头 Schema 自带 describe，真实 MCP tools/list 返回的 JSON Schema 必须携带字段说明
     const rendered = z.toJSONSchema(MCP_TOOL_IO_SCHEMAS.search_concepts!.input as z.ZodType);
-    expect(JSON.stringify(rendered)).toContain("纯子串");
+    expect(JSON.stringify(rendered)).toContain("三路确定性召回");
+    expect(JSON.stringify(rendered)).not.toContain("纯子串");
     const renderedAnswerable = z.toJSONSchema(
       MCP_TOOL_IO_SCHEMAS.check_answerable!.input as z.ZodType,
     );

@@ -58,6 +58,8 @@ export const AiRunSchema = z.strictObject({
   pii_skipped_count: z.number().int().min(0).default(0),
   filtered_hallucination_count: z.number().int().min(0).default(0),
   error_message: z.string().nullable().default(null),
+  /** v3.0 M22：终态回写历史审计时关联的异步作业 job_id（同步触发/旧记录为 null）。 */
+  job_id: z.string().min(1).nullable().optional(),
   started_at: z.string().min(1),
   finished_at: z.string().nullable().default(null),
 });

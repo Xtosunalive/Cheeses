@@ -204,6 +204,15 @@ const CONTENT_RISK_POLICY_TABLE: readonly RiskPolicyEntry[] = [
     "触发 AI 知识发现",
   ),
   p(
+    "ai.discovery_job_start",
+    "POST",
+    API_PATHS.AI_DISCOVERY_JOBS,
+    "L1",
+    "authenticated",
+    false,
+    "启动单飞异步批量 AI 发现作业",
+  ),
+  p(
     "ai.wiki_draft",
     "POST",
     API_PATHS.AI_WIKI_DRAFT,

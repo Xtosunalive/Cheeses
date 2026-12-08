@@ -1,12 +1,17 @@
 import {
   API_PATHS,
+  CheesesError,
+  type DiscoveryJob,
   DiscoveryRunRequestSchema,
   TestAiModelRequestSchema,
   UpdateAiModelsRequestSchema,
   WikiDraftRequestSchema,
 } from "@cheeses/shared";
+import type { AuthContext } from "@cheeses/shared";
 import { Hono } from "hono";
 import { logger } from "../core/logger.js";
+import { canActorSeeAuthor } from "../core/member-source-dirs.js";
+import type { DiscoveryJobRunner } from "../domains/ai/discovery-job-runner.js";
 import type { DiscoveryPipeline } from "../domains/ai/discovery-pipeline.js";
 import type { AiService } from "../domains/ai/index.js";
 import type { WikiDrafter } from "../domains/ai/wiki-drafter.js";
@@ -15,19 +20,39 @@ import { type AppEnv, parseJsonBody } from "./helpers.js";
 import { requireLocalOwner } from "./middleware/auth.js";
 
 /**
- * AI 引擎 routes（契约 07 §2.2，仅 LocalOwner 读面 + M9 两阶段发现/综述起草；AI/PII 严禁写真身）：
- * - AI 状态查询与模型连通实测（M8）：0 明文密钥、绝不静默回落；
- * - `AI_DISCOVERY_RUN`（M9）：按需两阶段发现，仅写 `.cheeses/index.sqlite`
- *   （授权硬门 403 / PII 策略 / 不可信围栏 / VAL-08 防幻觉门均在管线内闭环）；
- * - `AI_WIKI_DRAFT`（M9）：生成只读预览草稿（磁盘零改动，CAS 双指纹入库）；
- * - `AI_WIKI_DRAFT_BY_CONCEPT`（M9）：放弃草稿（仅改 SQLite）。
+ * AI 引擎 routes（契约 07 §2.2，仅 LocalOwner 读面 + M9/M22 两阶段发现/异步发现作业/综述起草；AI/PII 严禁写真身）。
  */
+
+/** 非 Owner 视角的作业投影：仅保留请求者可见（作者归属）的失败明细，他人条目整条剔除。 */
+function scopeJobForActor(
+  job: DiscoveryJob | null,
+  auth: AuthContext,
+  resolveAuthorUserId: (documentId: string) => string | null | undefined,
+): DiscoveryJob | null {
+  if (!job || job.doc_errors.length === 0) {
+    return job;
+  }
+  const visibleErrors = job.doc_errors.filter((err) =>
+    canActorSeeAuthor(auth, resolveAuthorUserId(err.document_id)),
+  );
+  if (visibleErrors.length === job.doc_errors.length) {
+    return job;
+  }
+  return { ...job, doc_errors: visibleErrors, failed_docs: visibleErrors.length };
+}
+
 export function createAiRoutes(
   ai: AiService,
   discovery: DiscoveryPipeline,
   wiki: WikiDrafter,
   talos?: TalosGovernanceGate,
+  discoveryJobs?: DiscoveryJobRunner,
 ) {
+  const resolveVisibleJob = (job: DiscoveryJob | null, auth: AuthContext): DiscoveryJob | null =>
+    discoveryJobs
+      ? scopeJobForActor(job, auth, (docId) => discoveryJobs.getDocErrorAuthorUserId(docId))
+      : job;
+
   return new Hono<AppEnv>()
     .get(API_PATHS.AI_STATUS, (c) => {
       return c.json(ai.getStatus(), 200);
@@ -48,8 +73,6 @@ export function createAiRoutes(
       const body = await parseJsonBody(c, DiscoveryRunRequestSchema);
       talos?.assertAiDiscoveryAccess(body, auth);
       const result = await discovery.runDiscovery(body);
-      // M18（R18 / AC-R18-01）：Stage 2 跨作者同义归并 → 路由 Steward 提案（幂等）；
-      // 提案路由失败不阻断发现响应（发现产物已落库，仅记日志不静默）。
       if (talos) {
         try {
           talos.routeCrossAuthorSynonymClusters(auth);
@@ -61,6 +84,39 @@ export function createAiRoutes(
         }
       }
       return c.json(result, 200);
+    })
+    .post(API_PATHS.AI_DISCOVERY_JOBS, async (c) => {
+      const auth = requireLocalOwner(c.get("auth"));
+      const body = await parseJsonBody(c, DiscoveryRunRequestSchema);
+      talos?.assertAiDiscoveryAccess(body, auth);
+      if (!discoveryJobs) {
+        throw new CheesesError(500, "INTERNAL_ERROR", "异步发现执行器未初始化。");
+      }
+      const job = discoveryJobs.startJob(body, {
+        onTerminal: () => {
+          if (!talos) return;
+          try {
+            talos.routeCrossAuthorSynonymClusters(auth);
+          } catch (err) {
+            logger.warn({ err }, "异步发现终态跨作者同义归并提案路由失败");
+          }
+        },
+      });
+      return c.json({ job }, 202);
+    })
+    .get(API_PATHS.AI_DISCOVERY_JOBS, (c) => {
+      const auth = requireLocalOwner(c.get("auth"));
+      const job = resolveVisibleJob(discoveryJobs?.getLatestJob() ?? null, auth);
+      return c.json({ job }, 200);
+    })
+    .get(API_PATHS.AI_DISCOVERY_JOB_BY_ID, (c) => {
+      const auth = requireLocalOwner(c.get("auth"));
+      const jobId = c.req.param("job_id");
+      const job = resolveVisibleJob(discoveryJobs?.getJob(jobId) ?? null, auth);
+      if (!job) {
+        throw new CheesesError(404, "NOT_FOUND", "未找到对应的 AI 发现作业。");
+      }
+      return c.json({ job }, 200);
     })
     .post(API_PATHS.AI_WIKI_DRAFT, async (c) => {
       const auth = requireLocalOwner(c.get("auth"));

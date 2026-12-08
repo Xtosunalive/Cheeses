@@ -8,6 +8,7 @@ import {
   AiTaskSchema,
 } from "../ai-models.js";
 import { AiRunStatusSchema } from "../ai-proposals.js";
+import { DiscoveryJobSchema } from "../discovery-jobs.js";
 
 /**
  * AI 引擎接口契约（契约 07 §2.2「1.0 新」，仅 LocalOwner；AI/PII 严禁写真身）。
@@ -84,6 +85,20 @@ export const DiscoveryRunResponseSchema = z.strictObject({
   incomplete_batches: z.number().int().min(0).optional(),
 });
 export type DiscoveryRunResponse = z.infer<typeof DiscoveryRunResponseSchema>;
+
+// --- POST /api/ai/discovery/jobs & GET /api/ai/discovery/jobs[/:job_id]（v3.0 M22 / VAL-16） ---
+
+export type StartDiscoveryJobRequest = DiscoveryRunRequest;
+
+export const DiscoveryJobResponseSchema = z.strictObject({
+  job: DiscoveryJobSchema,
+});
+export type DiscoveryJobResponse = z.infer<typeof DiscoveryJobResponseSchema>;
+
+export const LatestDiscoveryJobResponseSchema = z.strictObject({
+  job: DiscoveryJobSchema.nullable(),
+});
+export type LatestDiscoveryJobResponse = z.infer<typeof LatestDiscoveryJobResponseSchema>;
 
 // --- POST /api/ai/wiki/draft（M9 契约 07 §2.2：为已确认概念生成只读预览草稿，磁盘零改动） ---
 

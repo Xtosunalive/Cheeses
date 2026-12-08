@@ -24,10 +24,10 @@ import {
   peerIdOf,
   resolveMcpCorrelationId,
   sanitizeAuditQuerySnippet,
-  splitSearchTerms,
   toConceptSummary,
   toRelationSummary,
 } from "./gate-shared.js";
+import { recallAuthorizedConcepts } from "./recall.js";
 
 /**
  * MCP 读侧单点安全门禁（契约 06 §5.4 / R10 / EC-15 / M18 R19 / M20 ADR-100）：
@@ -177,24 +177,9 @@ export class McpReadGate {
     };
   }
 
-  /** 确定性查询匹配：全部词元均命中（名称/别名/标签/简介/要点子串）才计入。 */
+  /** v3.0 M22 三路确定性召回：查前已由 listAuthorizedConcepts 过滤，按精确 > FTS5 > 结构融合排序。 */
   matchAuthorizedConcepts(authorized: readonly RuntimeConcept[], query: string): RuntimeConcept[] {
-    const terms = splitSearchTerms(query);
-    if (terms.length === 0) {
-      return [];
-    }
-    return authorized.filter((record) => {
-      const haystack = normalizeText(
-        [
-          record.concept.name,
-          ...record.concept.aliases,
-          ...record.concept.tags,
-          record.concept.summary,
-          ...record.concept.key_points,
-        ].join(" "),
-      );
-      return terms.every((term) => haystack.includes(term));
-    });
+    return recallAuthorizedConcepts(this.store, authorized, query);
   }
 
   // --- L1：get_concept ---

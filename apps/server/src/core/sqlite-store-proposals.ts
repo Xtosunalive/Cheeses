@@ -1,5 +1,6 @@
 import {
   type AiRun,
+  type DiscoveryJobDocError,
   type PendingConcept,
   type PendingRelation,
   type SynonymCluster,
@@ -8,7 +9,9 @@ import {
 } from "@cheeses/shared";
 import type { ActorFilter } from "./member-source-dirs.js";
 import { canActorSeeAuthor } from "./member-source-dirs.js";
+import type { RuntimeDocument } from "./read-model.js";
 import type { AiRunStatusPatch, NewAiRunRow } from "./sqlite-ai-runs-ops.js";
+import type { SqliteDiscoveryJobEngine } from "./sqlite-discovery-jobs-ops.js";
 import type { SqliteIndexEngine } from "./sqlite-engine.js";
 import type { PendingRelationUpsert } from "./sqlite-pending-relation-ops.js";
 
@@ -21,6 +24,28 @@ import type { PendingRelationUpsert } from "./sqlite-pending-relation-ops.js";
 export abstract class SqliteProposalStoreBase {
   protected abstract readonly engine: SqliteIndexEngine;
   protected abstract readonly pendingConcepts: Map<string, PendingConcept>;
+  abstract readonly documentsById: Map<string, RuntimeDocument>;
+
+  get discoveryJobs(): SqliteDiscoveryJobEngine {
+    return this.engine.discoveryJobs;
+  }
+
+  /** v3.0 M22：按最近作业与最新非 running 运行水位派生当前未解决的单文档 AI 发现失败映射（P1 #4：部分失败批次中已成功文档即时清退旧错）。 */
+  listUnresolvedDiscoveryErrors(): Map<string, DiscoveryJobDocError> {
+    const latestAnyRun = this.getLatestAiRun();
+    const latestTerminalHashes =
+      latestAnyRun && latestAnyRun.status !== "running"
+        ? latestAnyRun.doc_hashes
+        : (this.getLatestCompletedRun("discovery")?.doc_hashes ?? {});
+    const currentHashes = new Map<string, string>();
+    for (const [docId, rt] of this.documentsById) {
+      currentHashes.set(docId, rt.document.content_hash);
+    }
+    return this.engine.discoveryJobs.listUnresolvedDocumentErrors(
+      latestTerminalHashes,
+      currentHashes,
+    );
+  }
 
   /** M9：全量 pending 行回读（重建回填内存镜像用，含 `llm_discovery` M9 扩列字段）。 */
   listAllPendingRows(): PendingConcept[] {
@@ -140,6 +165,12 @@ export abstract class SqliteProposalStoreBase {
 
   insertAiRun(run: NewAiRunRow): void {
     this.engine.insertAiRun(run);
+  }
+
+  /** 最近 AI 运行记录（started_at DESC），供未解决失败映射取最新非 running 水位（P1 #4）。 */
+  getLatestAiRun(): AiRun | null {
+    const runs = this.engine.listRecentAiRuns(1);
+    return runs[0] ?? null;
   }
 
   /** 最近一次完成态 discovery 运行（增量判定的 `(document_id, content_hash)` 水位）。 */

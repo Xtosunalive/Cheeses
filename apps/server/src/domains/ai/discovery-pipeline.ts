@@ -3,11 +3,17 @@ import {
   type Concept,
   type DiscoveryRunRequest,
   type DiscoveryRunResponse,
+  isCertifiedValidConcept,
 } from "@cheeses/shared";
 import type { LocalSecurityManager } from "../../core/local-security.js";
 import { classifyEgress } from "../../core/policy.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import { DiscoveryRunAuditLog, type DiscoveryRunAuditor } from "./discovery-audit.js";
+import {
+  computeDiscoveryPromptVer,
+  recordSingleDocDiscoveryOutcome,
+  summarizeDocFailureReason,
+} from "./discovery-chunk-cache.js";
 import { runCrossDocSynonymClustering } from "./discovery-clustering.js";
 import { executeDocumentPlan } from "./discovery-document-plan.js";
 import type { DiscoveryLlmCaller } from "./discovery-llm-call.js";
@@ -76,6 +82,8 @@ export class DiscoveryPipeline {
   private readonly clusteringLlm: DiscoveryLlmCaller;
   private readonly auditor: DiscoveryRunAuditor;
   private currentRunId: string | null = null;
+  /** P1 #3（复核修订）：与 `DiscoveryJobRunner` 共享的单飞互斥锁（回调由组合根注入）。 */
+  private assertNoActiveExternalJob: (() => void) | null = null;
 
   constructor(deps: DiscoveryPipelineDeps) {
     this.store = deps.store;
@@ -84,6 +92,25 @@ export class DiscoveryPipeline {
     this.callLlm = deps.callLlm ?? callChatCompletion;
     this.clusteringLlm = deps.clusteringLlm ?? this.callLlm;
     this.auditor = new DiscoveryRunAuditLog(deps.store);
+  }
+
+  /** 组合根注入共享单飞锁探针：异步批量作业运行中时抛 `409 DISCOVERY_JOB_ACTIVE`。 */
+  setSharedSingleFlightProbe(probe: (() => void) | null): void {
+    this.assertNoActiveExternalJob = probe;
+  }
+
+  /** P1 #3：共享单飞探针——同步单篇发现运行中时抛 409 DISCOVERY_JOB_ACTIVE。 */
+  assertNoSyncRun(): void {
+    if (this.currentRunId) {
+      throw new CheesesError(
+        409,
+        "DISCOVERY_JOB_ACTIVE",
+        "已有一次 AI 发现正在运行，请等待其完成后再触发。",
+        {
+          details: [{ field: "job_id", job_id: this.currentRunId, message: this.currentRunId }],
+        },
+      );
+    }
   }
 
   /** 组合根注入审计保留天数读取器（读取失败不阻断主流程）。 */
@@ -95,14 +122,16 @@ export class DiscoveryPipeline {
   async runDiscovery(input: DiscoveryRunRequest): Promise<DiscoveryRunResponse> {
     if (this.currentRunId) {
       throw new CheesesError(
-        422,
-        "VALIDATION_ERROR",
+        409,
+        "DISCOVERY_JOB_ACTIVE",
         "已有一次 AI 发现正在运行，请等待其完成后再触发。",
         {
-          remediation: "可在「设置 → 运行日志」观察运行流水后再试。",
+          details: [{ field: "job_id", job_id: this.currentRunId, message: this.currentRunId }],
         },
       );
     }
+    // P1 #3（复核修订）：同步单篇与异步批量共享单飞保护，批量运行中绝不并发打模型
+    this.assertNoActiveExternalJob?.();
     const { slot, apiKey } = resolveEffectiveModelConfig(
       "discovery",
       this.security?.getAiModelsConfig(),
@@ -236,7 +265,9 @@ export class DiscoveryPipeline {
       }
     }
 
-    // 4. 并发 2 执行块级调用 + VAL-08 校验门 + 派生层落库（端点异常记 failed 并重抛）
+    // 4. 并发 2 执行块级调用 + 块缓存复用 + VAL-08 校验门 + 派生层落库（端点异常记 failed 并重抛）
+    const preferencePrefix = ontology.ai_preferences?.discovery_prompt_prefix ?? "";
+    const promptVer = computeDiscoveryPromptVer({ preferencePrefix, relationTypeLines });
     const processCtx = {
       slot,
       apiKey,
@@ -244,10 +275,15 @@ export class DiscoveryPipeline {
       decisions,
       certified,
       relationTypeLines,
-      preferencePrefix: ontology.ai_preferences?.discovery_prompt_prefix ?? "",
+      preferencePrefix,
       runId,
       llm: { callLlm: this.callLlm, auditor: this.auditor },
       persistDeps: { store: this.store, piiGuard: this.piiGuard, runId },
+      chunkCache: {
+        modelId: modelFingerprint,
+        promptVer,
+        bypassRead: input.force === true,
+      },
     };
     const planQueue = [...plans];
     const succeededPlanHashes: Record<string, string> = {};
@@ -291,6 +327,15 @@ export class DiscoveryPipeline {
         { ...processedHashes },
         message,
       );
+      if (input.scope === "document" && documents[0]) {
+        recordSingleDocDiscoveryOutcome(this.store, {
+          runId,
+          documentId: documents[0].document.id,
+          relativePath: documents[0].document.relative_path,
+          ok: false,
+          reason: summarizeDocFailureReason(err),
+        });
+      }
       this.currentRunId = null;
       throw err;
     }
@@ -328,15 +373,25 @@ export class DiscoveryPipeline {
       ...succeededPlanHashes,
       ...truncatedPlanHashes,
     });
+    if (input.scope === "document" && documents[0]) {
+      recordSingleDocDiscoveryOutcome(this.store, {
+        runId,
+        documentId: documents[0].document.id,
+        relativePath: documents[0].document.relative_path,
+        ok: status !== "failed",
+        reason:
+          totals.truncatedBatches > 0
+            ? "结构化输出截断，缩量重试后仍未闭合"
+            : "模型返回格式异常，未能提取有效概念",
+      });
+    }
     this.currentRunId = null;
     return buildDiscoveryResponse(runId, status, totals);
   }
 
   private listCertifiedConcepts(): Concept[] {
     return [...this.store.conceptsById.values()]
-      .filter(
-        (rec) => rec.concept.certification === "certified" && rec.concept.format_status === "valid",
-      )
+      .filter((rec) => isCertifiedValidConcept(rec.concept))
       .map((rec) => rec.concept);
   }
 }
