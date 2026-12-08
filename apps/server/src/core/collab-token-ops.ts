@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { MCP_BEARER_TOKEN_BYTES, type McpTokenInfo, type McpTokenStatus } from "@cheeses/shared";
 import type { CollabSqliteEngine } from "./collab-sqlite-ops.js";
+import { parseJsonStringArray } from "./json-helpers.js";
 
 /**
  * `.cheeses/collab.sqlite#mcp_tokens` 多命名 Bearer 令牌读写操作（M18 / ADR-094 / R19 /
@@ -63,23 +64,16 @@ export function generateMcpTokenPlaintext(): string {
   return crypto.randomBytes(MCP_BEARER_TOKEN_BYTES).toString("base64url");
 }
 
-function parseScopedDomainIds(raw: string): string[] {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((item): item is string => typeof item === "string" && item.length > 0);
-  } catch {
-    return [];
-  }
-}
-
 function rowToRecord(row: McpTokenRow): McpTokenRecord {
   return {
     token_id: row.token_id,
     name: row.name,
     token_hash: row.token_hash,
     token_prefix: row.token_prefix,
-    scoped_domain_ids: parseScopedDomainIds(row.scoped_domain_ids_json),
+    scoped_domain_ids: parseJsonStringArray(
+      row.scoped_domain_ids_json,
+      "mcp_tokens.scoped_domain_ids",
+    ).filter((id) => id.length > 0),
     status: row.revoked_at === null ? "active" : "revoked",
     created_by_user_id: row.created_by_user_id,
     revoked_at: row.revoked_at,

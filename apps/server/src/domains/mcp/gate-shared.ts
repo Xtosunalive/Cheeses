@@ -1,4 +1,4 @@
-import { MCP_TOOL_NOT_FOUND_MESSAGE } from "@cheeses/shared";
+import { MCP_TOOL_NOT_FOUND_MESSAGE, isCertifiedValidConcept } from "@cheeses/shared";
 import type { McpConceptSummary, McpToolNotFound } from "@cheeses/shared";
 import { getCorrelationContext, newCorrelationId } from "../../core/correlation-context.js";
 import type { ReadModelStore, RuntimeConcept, RuntimeRelation } from "../../core/read-model.js";
@@ -95,8 +95,7 @@ export function passesReadGate(record: RuntimeConcept): boolean {
   const concept = record.concept;
   return (
     concept.lifecycle === "active" &&
-    concept.certification === "certified" &&
-    concept.format_status === "valid" &&
+    isCertifiedValidConcept(concept) &&
     (record.mcp_accessible ?? 0) === 1
   );
 }

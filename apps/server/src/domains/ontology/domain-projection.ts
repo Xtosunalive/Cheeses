@@ -1,7 +1,7 @@
 import { stripIgnorePathSlashes } from "../../core/ignore-paths.js";
 import { projectConceptMcpAccessible, projectDocumentAiBatchAllowed } from "../../core/policy.js";
 import type { ProjectionEnricher, ReadModelStore } from "../../core/read-model.js";
-import { extractSourceTags } from "../documents/index.js";
+import { extractSourceTags } from "../../core/source-tags.js";
 import { listDocumentLinkedConcepts, resolveDocumentDomains } from "./domain-resolution.js";
 
 type DocumentPiiInspector = (text: string) => {

@@ -6,7 +6,12 @@ import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
-import { RELATION_TYPES, RELATION_TYPE_DISPLAY_NAMES, type RelationType } from "@cheeses/shared";
+import {
+  RELATION_TYPES,
+  RELATION_TYPE_DISPLAY_NAMES,
+  type RelationType,
+  isCertifiedValidConcept,
+} from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Card, Empty, Select, Spin, Typography, theme } from "antd";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -47,9 +52,7 @@ export function GraphView({
   });
 
   const certifiedOptions = useMemo(() => {
-    return (certifiedListQuery.data?.items ?? []).filter(
-      (item) => item.certification === "certified" && item.format_status === "valid",
-    );
+    return (certifiedListQuery.data?.items ?? []).filter((item) => isCertifiedValidConcept(item));
   }, [certifiedListQuery.data]);
 
   // Default to full-graph overview (`undefined`) unless explicitly focused on a center concept

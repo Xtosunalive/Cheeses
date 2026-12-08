@@ -7,28 +7,7 @@ import type {
   SystemChangeItem,
 } from "@cheeses/shared";
 import type { CollabSqliteEngine } from "./collab-sqlite-ops.js";
-
-function safeJsonObject(raw: unknown): Record<string, unknown> {
-  if (typeof raw !== "string" || raw.length === 0) return {};
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : {};
-  } catch {
-    return {};
-  }
-}
-
-function safeJsonStringArray(raw: unknown): string[] {
-  if (typeof raw !== "string" || raw.length === 0) return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.map(String) : [];
-  } catch {
-    return [];
-  }
-}
+import { parseJsonObject, parseJsonStringArray } from "./json-helpers.js";
 
 function mapProposalRow(row: Record<string, unknown>): ChangeProposal {
   const reviewerId =
@@ -47,11 +26,17 @@ function mapProposalRow(row: Record<string, unknown>): ChangeProposal {
     ...(typeof row.submitter_name === "string" && row.submitter_name.length > 0
       ? { submitter_name: row.submitter_name }
       : {}),
-    assignee_steward_ids: safeJsonStringArray(row.assignee_steward_ids_json),
+    assignee_steward_ids: parseJsonStringArray(
+      row.assignee_steward_ids_json,
+      "change_proposals.assignee_steward_ids",
+    ),
     base_file_sha256: String(row.base_file_sha256 ?? ""),
-    base_snapshot: safeJsonObject(row.base_snapshot_json),
-    patch_payload: safeJsonObject(row.patch_payload_json),
-    conflict_fields: safeJsonStringArray(row.conflict_fields_json),
+    base_snapshot: parseJsonObject(row.base_snapshot_json, "change_proposals.base_snapshot"),
+    patch_payload: parseJsonObject(row.patch_payload_json, "change_proposals.patch_payload"),
+    conflict_fields: parseJsonStringArray(
+      row.conflict_fields_json,
+      "change_proposals.conflict_fields",
+    ),
     status: String(row.status) as ProposalStatus,
     reviewer_user_id: reviewerId,
     ...(typeof row.reviewer_name === "string" && row.reviewer_name.length > 0

@@ -1,8 +1,10 @@
 import {
+  type DiscoveryJobDocError,
   type DocumentListItem,
   type DocumentTreeNode,
   type DocumentsTreeQuery,
   type DocumentsTreeResponse,
+  isCertifiedValidConcept,
   normalizeTerm,
 } from "@cheeses/shared";
 import {
@@ -43,6 +45,7 @@ function normalizeDirPath(raw: string): string {
 export function buildDocumentTree(
   docs: readonly RuntimeDocument[],
   ignorePaths: readonly { source_root?: string; path_prefix: string }[],
+  discoveryErrors?: ReadonlyMap<string, DiscoveryJobDocError>,
 ): DocumentTreeNode[] {
   interface MutableDirNode {
     name: string;
@@ -83,6 +86,7 @@ export function buildDocumentTree(
     }
 
     const fileName = segments[segments.length - 1]!;
+    const docError = discoveryErrors?.get(doc.id);
     cursor.files.push({
       name: fileName,
       path: doc.relative_path,
@@ -94,6 +98,7 @@ export function buildDocumentTree(
       ...(runtimeDoc.pii_tagged && runtimeDoc.pii_hit_summary
         ? { pii_hit_summary: runtimeDoc.pii_hit_summary }
         : {}),
+      ...(docError ? { discovery_error: docError.reason } : {}),
     });
   }
 
@@ -127,11 +132,12 @@ export function buildDocumentListItems(
   docs: readonly RuntimeDocument[],
   ignorePaths: readonly { source_root?: string; path_prefix: string }[],
   actor?: ActorFilter,
+  discoveryErrors?: ReadonlyMap<string, DiscoveryJobDocError>,
 ): DocumentListItem[] {
   // Build per-document certified concept & pending concept sets
   const certifiedByDocId = new Map<string, Set<string>>();
   for (const rec of store.conceptsById.values()) {
-    if (rec.concept.certification !== "certified" || rec.concept.format_status !== "valid") {
+    if (!isCertifiedValidConcept(rec.concept)) {
       continue;
     }
     for (const ev of rec.concept.evidence) {
@@ -188,6 +194,7 @@ export function buildDocumentListItems(
       }
     }
 
+    const docError = discoveryErrors?.get(doc.id);
     return {
       ...doc,
       // 契约 07 §2.2：附文档逻辑归属域列表（ADR-049 计算态，enricher 未算出时省略）。
@@ -197,6 +204,9 @@ export function buildDocumentListItems(
       ...(runtimeDoc.pii_tagged ? { pii_tagged: true } : {}),
       ...(runtimeDoc.pii_tagged && runtimeDoc.pii_hit_summary
         ? { pii_hit_summary: runtimeDoc.pii_hit_summary }
+        : {}),
+      ...(docError
+        ? { discovery_error: docError.reason, discovery_error_at: docError.failed_at }
         : {}),
       concepts_count: certifiedSet.size,
       pending_count: pendingSet.size,
@@ -253,11 +263,19 @@ export function documentsTreeProjection(
     return true;
   });
 
-  const items = buildDocumentListItems(store, discoverer, filteredDocs, ignorePaths, actor);
+  const discoveryErrors = store.listUnresolvedDiscoveryErrors?.() ?? new Map();
+  const items = buildDocumentListItems(
+    store,
+    discoverer,
+    filteredDocs,
+    ignorePaths,
+    actor,
+    discoveryErrors,
+  );
 
   // 三层树始终呈现全库导航结构（仅随 include_blacklisted 纳入/排除黑名单子树），
   // dir_path / drifted_only / q 只作用于右侧同构汇总表 items。
-  const tree = buildDocumentTree(visibleDocs, ignorePaths);
+  const tree = buildDocumentTree(visibleDocs, ignorePaths, discoveryErrors);
 
   return {
     tree,

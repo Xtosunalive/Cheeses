@@ -330,6 +330,17 @@ export const DecisionsFileSchema = z.strictObject({
 
 export type DecisionsFile = z.infer<typeof DecisionsFileSchema>;
 
+/**
+ * 单源概念有效态判别谓词（v2.3 M21 收敛前后端重复内联判断）：
+ * 已认证（`certification === "certified"`）且格式有效（`format_status === "valid"`）。
+ */
+export function isCertifiedValidConcept(concept: {
+  readonly certification: string;
+  readonly format_status: string;
+}): boolean {
+  return concept.certification === "certified" && concept.format_status === "valid";
+}
+
 // --- 1.0 Auth Context（ADR-050）：真身定义于 ./auth-context.js，此处向后兼容再导出 ---
 
 export {

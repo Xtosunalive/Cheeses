@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractSourceTags } from "../../src/domains/documents/source-tags.js";
+import { extractSourceTags } from "../../src/core/source-tags.js";
 
 describe("extractSourceTags (0.1.6 YAML frontmatter & inline #tag extraction)", () => {
   it("extracts YAML tags and inline #tags while ignoring headings, code blocks, inline code, URLs, and numeric anchors", () => {

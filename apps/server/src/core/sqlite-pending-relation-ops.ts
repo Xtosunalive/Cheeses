@@ -1,6 +1,6 @@
 import { type Evidence, type PendingRelation, PendingRelationSchema } from "@cheeses/shared";
 import type Database from "better-sqlite3";
-import { parseJsonArrayAny } from "./sqlite-proposal-ops.js";
+import { parseJsonArrayRaw } from "./json-helpers.js";
 
 /**
  * `.cheeses/index.sqlite` `pending_relations` 行级读写原语（契约 06 §5.2；M18 自
@@ -88,7 +88,7 @@ export function listPendingRelationsOp(db: Database.Database) {
   const parsedRows: Array<{ data: PendingRelation; evidence: Evidence[] }> = [];
   const documentIds: string[] = [];
   for (const row of rows) {
-    const evidence = parseJsonArrayAny(row.evidence_json);
+    const evidence = parseJsonArrayRaw(row.evidence_json, "pending_relations.evidence");
     const parsed = PendingRelationSchema.safeParse({
       pending_rel_id: row.pending_rel_id,
       run_id: row.run_id,
@@ -136,7 +136,7 @@ export function getPendingRelationOp(db: Database.Database, pendingRelId: string
       target_name: row.target_name,
       relation_type: row.relation_type,
       rationale: row.rationale,
-      evidence: parseJsonArrayAny(row.evidence_json),
+      evidence: parseJsonArrayRaw(row.evidence_json, "pending_relations.evidence"),
       created_at: row.created_at,
     });
     if (parsed.success) {

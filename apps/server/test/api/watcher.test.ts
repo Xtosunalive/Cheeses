@@ -150,7 +150,7 @@ describe("chokidar 实时监听 (AC-R1-04 / EC-11)：≤2s 自动同步、同哈
   );
 
   it(
-    "compensates event rounds fully dropped inside the 1500ms self-write suppression window (EC-11 + AC-R1-04 liveness): exactly one catch-up sync completes the change and watcher rounds stay bounded (no storm)",
+    "suppresses same-path self-writes inside 1500ms with bounded catch-up while NOT delaying other user .md edits (v2.3 M21 per-path suppression)",
     { timeout: 30000 },
     async () => {
       const vault = createTempVault();
@@ -169,28 +169,41 @@ describe("chokidar 实时监听 (AC-R1-04 / EC-11)：≤2s 自动同步、同哈
       const watcherLogs = (): number =>
         services.store.listRecentSyncLogs(50).filter((entry) => entry.trigger === "watcher").length;
 
-      // 等 boot 的抑制窗彻底关闭，再构造确定性场景：Command 自写（刷新抑制窗）→ 紧随其后的
-      // 真实用户改文——其全部事件必然落在抑制窗内，且此后无任何新事件（活性缺口场景）。
+      // 等 boot 的抑制窗彻底关闭，再分别验证：
+      // 1) 同路径在 1500ms 抑制窗内被丢弃，窗口关闭后由补偿轮唯一收口；
       await waitFor(
         () => Date.now() - services.command.getLastWriteAtMs() >= 1600,
         "suppression window closed",
       );
       await services.command.atomicWriteRel(
         "notes/command-note.md",
-        "# 命令通道笔记\n由 Command 落盘，刷新抑制窗口。\n",
+        "# 命令通道笔记\n由 Command 落盘，刷新该路径抑制窗口。\n",
       );
-      writeVaultFile(vault.realDir, "notes/user-edit.md", "# 用户手改\n提及 [[用户概念]]。\n");
-      const userWriteAt = Date.now();
+      // 紧随 Command 落盘改写同一路径（模拟外部在 1500ms 窗内二次修改）
+      writeVaultFile(
+        vault.realDir,
+        "notes/command-note.md",
+        "# 命令通道笔记\n窗内追加 [[窗内概念]]。\n",
+      );
+      const samePathWriteAt = Date.now();
 
-      // 抑制窗内：立即轮被整轮丢弃（零 watcher 流水，EC-11 不弱化）
       await sleep(700);
       expect(watcherLogs()).toBe(0);
 
-      // 补偿轮：窗口关闭后恰好一轮补跑（轮询到 deadline；定时器在并行负载下可能被推迟）。
-      // 契约 ≤2s 的硬门由 QA E2E 双跑承担，此处放宽为 ≤4s 防退化软上限。
       await waitFor(() => watcherLogs() >= 1, "compensation round sync");
-      const catchUpElapsedMs = Date.now() - userWriteAt;
-      expect(catchUpElapsedMs).toBeLessThan(4000);
+      expect(Date.now() - samePathWriteAt).toBeLessThan(4000);
+
+      // 2) 紧随 Command 写 ontology/ 或 concepts/ 后，用户修改不同路径 .md 不被误抑制（<1200ms 即同步，不等 1500ms 窗口）
+      await services.command.atomicWriteRel(
+        "concepts/test-suppress.md",
+        "# 抑制测试概念\n仅抑制该路径。\n",
+      );
+      const logsBeforeUserEdit = watcherLogs();
+      const userWriteAt = Date.now();
+      writeVaultFile(vault.realDir, "notes/user-edit.md", "# 用户手改\n提及 [[用户概念]]。\n");
+
+      await waitFor(() => watcherLogs() > logsBeforeUserEdit, "immediate user .md sync");
+      expect(Date.now() - userWriteAt).toBeLessThan(1400);
 
       const tree = DocumentsTreeResponseSchema.parse(
         (await jsonRequest(app, "GET", API_PATHS.DOCUMENTS_TREE)).json,
@@ -201,14 +214,10 @@ describe("chokidar 实时监听 (AC-R1-04 / EC-11)：≤2s 自动同步、同哈
         "notes/user-edit.md",
       ]);
 
-      // 无风暴：静置后 watcher 轮次仍恰为 1（有界，不产生自写死循环）
-      await sleep(2500);
-      expect(watcherLogs()).toBe(1);
-      expect(
-        services.store
-          .listRecentSyncLogs(50)
-          .filter((entry) => entry.trigger === "watcher" && entry.status === "ok"),
-      ).toHaveLength(1);
+      // 无风暴：静置后 watcher 轮次有界（不再增长）
+      const logsAfterSettle = watcherLogs();
+      await sleep(2000);
+      expect(watcherLogs()).toBe(logsAfterSettle);
     },
   );
 

@@ -10,56 +10,15 @@ import {
   WikiDraftSchema,
 } from "@cheeses/shared";
 import type Database from "better-sqlite3";
+import { parseJsonArrayRaw, parseJsonObject, parseJsonStringArray } from "./json-helpers.js";
 import { PURGE_EXPIRED_WIKI_DRAFTS_SQL } from "./sqlite-ai-schema.js";
 
 /**
  * `.cheeses/index.sqlite` v1.0 M9 AI 提案（同义归并组 / Wiki 草稿）与 `ai_runs` 写入
  * 原语（契约 06 §5.2；全部仅派生层，绝不写真身；候选关系行原语 M18 拆至
  * `sqlite-pending-relation-ops.ts` 守 ≤ 400 行门禁）。行 ↔ 契约形态的 JSON 列映射
- * 集中在各 `*Row` 解析函数，坏行一律抛错由调用方按需重建（与既有 `listRecent*Op`
- * 的 corrupt 检测同纪律）。
+ * 集中在各 `*Row` 解析函数：JSON 列解析失败记告警日志并回退空集合，坏行由 Schema 校验跳过。
  */
-
-function parseJsonArray(raw: unknown): string[] {
-  if (typeof raw !== "string" || raw.length === 0) {
-    return [];
-  }
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-function parseJsonObjectAny(raw: unknown): Record<string, unknown> {
-  if (typeof raw !== "string" || raw.length === 0) {
-    return {};
-  }
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-      return {};
-    }
-    return { ...(parsed as Record<string, unknown>) };
-  } catch {
-    return {};
-  }
-}
-
-/** 原始 JSON 数组解析（元素形态交由 Schema 校验，绝不预过滤——evidence 是对象数组）；
- * 与 pending_relations 行映射（sqlite-pending-relation-ops.ts）共用。 */
-export function parseJsonArrayAny(raw: unknown): unknown[] {
-  if (typeof raw !== "string" || raw.length === 0) {
-    return [];
-  }
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
 
 // --- pending_concepts 全列回读（重建后回填内存镜像与管线去重共用） ---
 
@@ -73,15 +32,17 @@ export function listAllPendingRowsOp(db: Database.Database): PendingConcept[] {
   for (const row of rows) {
     // 归并采纳的次词别名从保留键 `$aliases` 还原（写入见 sqlite-rows.pendingRowValues）；
     // 其余键仅保留标量值（自由属性建议）。evidence 是对象数组，交由 Schema 整体校验。
-    const { $aliases: draftAliasesRaw, ...propertiesAny } = parseJsonObjectAny(
+    const { $aliases: draftAliasesRaw, ...propertiesAny } = parseJsonObject(
       row.draft_properties_json,
+      "pending_concepts.draft_properties",
     );
     const draftAliases = Array.isArray(draftAliasesRaw)
       ? draftAliasesRaw.filter((alias): alias is string => typeof alias === "string")
       : [];
-    const draftKeyPoints = parseJsonArrayAny(row.draft_key_points_json).filter(
-      (point): point is string => typeof point === "string" && point.trim().length > 0,
-    );
+    const draftKeyPoints = parseJsonArrayRaw(
+      row.draft_key_points_json,
+      "pending_concepts.draft_key_points",
+    ).filter((point): point is string => typeof point === "string" && point.trim().length > 0);
     const properties: Record<string, string | number | boolean> = {};
     for (const [key, value] of Object.entries(propertiesAny)) {
       if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
@@ -98,7 +59,7 @@ export function listAllPendingRowsOp(db: Database.Database): PendingConcept[] {
       draft_key_points: draftKeyPoints,
       draft_properties: properties,
       owner_user_id: typeof row.owner_user_id === "string" ? row.owner_user_id : null,
-      evidence: parseJsonArrayAny(row.evidence_json),
+      evidence: parseJsonArrayRaw(row.evidence_json, "pending_concepts.evidence"),
       discovered_at: row.discovered_at,
     });
     if (parsed.success) {
@@ -150,7 +111,10 @@ export function listSynonymClustersOp(db: Database.Database): SynonymCluster[] {
       run_id: row.run_id,
       target_mode: row.target_mode,
       primary_key: row.primary_key,
-      member_pending_keys: parseJsonArray(row.member_pending_keys_json),
+      member_pending_keys: parseJsonStringArray(
+        row.member_pending_keys_json,
+        "synonym_clusters.member_pending_keys",
+      ),
       rationale: row.rationale,
       created_at: row.created_at,
     });

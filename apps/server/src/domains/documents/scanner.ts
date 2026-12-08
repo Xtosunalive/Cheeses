@@ -1,6 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
-import { type Concept, type IgnorePathEntry, MAX_SOURCE_FILE_BYTES } from "@cheeses/shared";
+import {
+  type Concept,
+  type IgnorePathEntry,
+  MAX_SOURCE_FILE_BYTES,
+  isCertifiedValidConcept,
+} from "@cheeses/shared";
 import {
   assertPathInSandbox,
   isExcludedSourceRelPath,
@@ -58,7 +63,7 @@ export function extractDocumentTitle(markdown: string, relPath: string): string 
 export function listValidCertifiedConcepts(store: ReadModelStore): Concept[] {
   const out: Concept[] = [];
   for (const rec of store.conceptsById.values()) {
-    if (rec.concept.certification === "certified" && rec.concept.format_status === "valid") {
+    if (isCertifiedValidConcept(rec.concept)) {
       out.push(rec.concept);
     }
   }

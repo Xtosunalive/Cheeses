@@ -1,4 +1,9 @@
-import { CheesesError, type Concept, type Relation } from "@cheeses/shared";
+import {
+  CheesesError,
+  type Concept,
+  type Relation,
+  isCertifiedValidConcept,
+} from "@cheeses/shared";
 import { DirectedGraph } from "graphology";
 import { hasCycle } from "graphology-dag";
 
@@ -104,7 +109,7 @@ export function validateRelationEndpoints(
   }
 
   const source = conceptsById.get(sourceId);
-  if (!source || source.certification !== "certified" || source.format_status !== "valid") {
+  if (!source || !isCertifiedValidConcept(source)) {
     throw new CheesesError(
       422,
       "VALIDATION_ERROR",
@@ -123,7 +128,7 @@ export function validateRelationEndpoints(
   }
 
   const target = conceptsById.get(targetId);
-  if (!target || target.certification !== "certified" || target.format_status !== "valid") {
+  if (!target || !isCertifiedValidConcept(target)) {
     throw new CheesesError(
       422,
       "VALIDATION_ERROR",

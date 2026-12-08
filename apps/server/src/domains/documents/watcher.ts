@@ -194,11 +194,15 @@ export class LibraryWatcher implements WatcherControl {
         this.readyHandle?.resolve();
       }, settleMs);
     });
-    watcher.on("add", () => this.scheduleSync());
-    watcher.on("addDir", () => this.scheduleSync());
-    watcher.on("change", () => this.scheduleSync());
-    watcher.on("unlink", () => this.scheduleSync(WATCHER_UNLINK_DEBOUNCE_MS));
-    watcher.on("unlinkDir", () => this.scheduleSync(WATCHER_UNLINK_DEBOUNCE_MS));
+    watcher.on("add", (filePath: string) => this.onFsEvent(filePath));
+    watcher.on("addDir", (filePath: string) => this.onFsEvent(filePath));
+    watcher.on("change", (filePath: string) => this.onFsEvent(filePath));
+    watcher.on("unlink", (filePath: string) =>
+      this.onFsEvent(filePath, WATCHER_UNLINK_DEBOUNCE_MS),
+    );
+    watcher.on("unlinkDir", (filePath: string) =>
+      this.onFsEvent(filePath, WATCHER_UNLINK_DEBOUNCE_MS),
+    );
     watcher.on("error", () => {
       // 单次监听错误不阻断服务（下一轮文件事件会重新触发同步）
     });
@@ -274,6 +278,28 @@ export class LibraryWatcher implements WatcherControl {
   }
 
   /**
+   * 按路径自写抑制（v2.3 M21，契约 06 §三.1）：仅抑制 `CommandService` 刚写过的同路径
+   * （如 `concepts/` 或 `ontology/`），不再误伤紧随扫盘的用户 `.md` 改文/改名。
+   */
+  private onFsEvent(absPath: string, delayMs: number = WATCHER_DEBOUNCE_MS): void {
+    if (this.closed || !this.enabled || !this.watching) {
+      return;
+    }
+    const relPosix = path
+      .relative(this.options.libraryRealDir, absPath)
+      .split(path.sep)
+      .join("/")
+      .replace(/^\/+/, "");
+    const lastPathWriteAt = this.options.command.getPathWriteAtMs(relPosix);
+    const remainingMs = SELF_WRITE_SUPPRESSION_MS - (Date.now() - lastPathWriteAt);
+    if (remainingMs > 0) {
+      this.markDroppedRound(remainingMs);
+      return;
+    }
+    this.scheduleSync(delayMs);
+  }
+
+  /**
    * Event fan-in: every event resets the 300ms debounce window (new events restart it).
    * 只负责排时；是否真正同步由 {@link fireSync} 在触发时统一裁决（抑制/在途/补偿）。
    */
@@ -291,37 +317,27 @@ export class LibraryWatcher implements WatcherControl {
   /**
    * 记一笔「本轮被丢弃，待窗口关闭后补偿」并确保至多排一个补偿轮。
    * 延迟 = 距抑制窗关闭的剩余时间 + 余量：既不提前闯窗重试（EC-11 不弱化），
-   * 又保证真实用户改文在窗口关闭后被立即收口（AC-R1-04 活性，≤2s 内完成同步）。
+   * 又保证同路径在窗口关闭后被立即收口（AC-R1-04 活性，≤2s 内完成同步）。
    */
-  private markDroppedRound(): void {
+  private markDroppedRound(remainingMs: number = SELF_WRITE_SUPPRESSION_MS): void {
     this.dropsPending = true;
     if (this.compensationTimer !== null) {
       return;
     }
-    const remainingMs = Math.max(
-      SELF_WRITE_SUPPRESSION_MS - (Date.now() - this.options.command.getLastWriteAtMs()),
-      0,
-    );
     this.compensationTimer = setTimeout(() => {
       this.compensationTimer = null;
       void this.fireSync();
-    }, remainingMs + COMPENSATION_MARGIN_MS);
+    }, Math.max(remainingMs, 0) + COMPENSATION_MARGIN_MS);
   }
 
   private async fireSync(): Promise<void> {
     if (this.closed || !this.enabled || !this.watching) {
       return;
     }
-    // EC-11 自写抑制：1500ms 窗口内的变动轮次若来自本服务自己的 Command 落盘则丢弃本轮，
-    // 但记录待补偿——窗口关闭后补跑一轮，避免「事件全部落在窗内且此后无新事件」时漂移被无限期延迟。
-    if (Date.now() - this.options.command.getLastWriteAtMs() < SELF_WRITE_SUPPRESSION_MS) {
-      this.markDroppedRound();
-      return;
-    }
     if (this.inFlightSync) {
-      // 上一轮同步仍在串行队列中执行：其落盘会再次刷新抑制窗口，本轮丢弃并排补偿轮；
+      // 上一轮同步仍在串行队列中执行：本轮丢弃并排补偿轮；
       // 若在途同步已覆盖全部积压变动，补偿轮只是一次幂等空扫（轮次恒有界，无风暴）。
-      this.markDroppedRound();
+      this.markDroppedRound(COMPENSATION_MARGIN_MS);
       return;
     }
     // 真正执行的同步覆盖全库积压变动：清掉待补偿状态与已排的补偿轮。

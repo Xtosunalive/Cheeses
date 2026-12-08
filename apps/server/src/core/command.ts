@@ -80,27 +80,23 @@ export interface CommandKernel {
  * The ONLY authoritative write channel to the local truth files (Iron Rule 1).
  */
 export class CommandService implements CommandKernel {
-  readonly libraryRealDir: string;
-  readonly store: ReadModelStore;
-  readonly collab?: CollabSqliteEngine;
-  readonly auditChain?: AuditChainManager;
   private writeQueue: Promise<unknown> = Promise.resolve();
   private lastWriteAtMs = 0;
+  private readonly lastWriteAtByPath = new Map<string, number>();
 
   constructor(
-    libraryRealDir: string,
-    store: ReadModelStore,
-    collab?: CollabSqliteEngine,
-    auditChain?: AuditChainManager,
-  ) {
-    this.libraryRealDir = libraryRealDir;
-    this.store = store;
-    this.collab = collab;
-    this.auditChain = auditChain;
-  }
+    readonly libraryRealDir: string,
+    readonly store: ReadModelStore,
+    readonly collab?: CollabSqliteEngine,
+    readonly auditChain?: AuditChainManager,
+  ) {}
 
   getLastWriteAtMs(): number {
     return this.lastWriteAtMs;
+  }
+
+  getPathWriteAtMs(relPath: string): number {
+    return this.lastWriteAtByPath.get(relPath.replace(/\\/g, "/").replace(/^\/+/, "")) ?? 0;
   }
 
   enqueue<T>(task: () => Promise<T>): Promise<T> {
@@ -109,7 +105,6 @@ export class CommandService implements CommandKernel {
     this.writeQueue = next.then(noop, noop);
     return next;
   }
-
   private auditDeps() {
     return {
       collab: this.collab,
@@ -170,7 +165,9 @@ export class CommandService implements CommandKernel {
     const absPath = assertPathInSandbox(this.libraryRealDir, relPath);
     fs.mkdirSync(path.dirname(absPath), { recursive: true });
     await writeFileAtomic(absPath, content, { encoding: "utf8" });
-    this.lastWriteAtMs = Date.now();
+    const now = Date.now();
+    this.lastWriteAtMs = now;
+    this.lastWriteAtByPath.set(relPath.replace(/\\/g, "/").replace(/^\/+/, ""), now);
     return sha256Hex(content);
   }
 

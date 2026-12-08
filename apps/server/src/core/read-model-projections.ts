@@ -11,6 +11,7 @@ import {
   type OntologyFile,
   type PendingConcept,
   type Relation,
+  isCertifiedValidConcept,
   normalizeTerm,
   relationTypeDisplayName,
 } from "@cheeses/shared";
@@ -157,10 +158,7 @@ export function listConceptsProjection(
     if (status === "pending" && card.certification !== "pending") {
       return false;
     }
-    if (
-      status === "certified" &&
-      (card.certification !== "certified" || card.format_status !== "valid")
-    ) {
+    if (status === "certified" && !isCertifiedValidConcept(card)) {
       return false;
     }
     if (status === "invalid" && card.format_status !== "invalid") {
@@ -234,7 +232,7 @@ export function graphProjection(
 ): GraphResponse {
   const validCertified = new Map<string, Concept>();
   for (const rec of source.conceptsById.values()) {
-    if (rec.concept.certification === "certified" && rec.concept.format_status === "valid") {
+    if (isCertifiedValidConcept(rec.concept)) {
       validCertified.set(rec.concept.id, rec.concept);
     }
   }

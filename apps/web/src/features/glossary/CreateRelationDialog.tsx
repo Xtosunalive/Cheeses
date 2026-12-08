@@ -2,7 +2,12 @@ import { ApiClientError, apiClient } from "@/lib/api-client";
 import { isProposalQueuedResponse } from "@/lib/api-client-m17";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
-import { RELATION_TYPES, RELATION_TYPE_DISPLAY_NAMES, type RelationType } from "@cheeses/shared";
+import {
+  RELATION_TYPES,
+  RELATION_TYPE_DISPLAY_NAMES,
+  type RelationType,
+  isCertifiedValidConcept,
+} from "@cheeses/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Input, Modal, Select, Typography, theme } from "antd";
 import { useMemo, useState } from "react";
@@ -36,12 +41,7 @@ export function CreateRelationDialog({
 
   const targetOptions = useMemo(() => {
     const items = certifiedQuery.data?.items ?? [];
-    return items.filter(
-      (item) =>
-        item.certification === "certified" &&
-        item.format_status === "valid" &&
-        item.id !== sourceConceptId,
-    );
+    return items.filter((item) => isCertifiedValidConcept(item) && item.id !== sourceConceptId);
   }, [certifiedQuery.data, sourceConceptId]);
 
   const effectiveTargetId = targetId || targetOptions[0]?.id || "";

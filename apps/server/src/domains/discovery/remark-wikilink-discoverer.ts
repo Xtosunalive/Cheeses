@@ -6,7 +6,7 @@ import type {
   PendingConcept,
   WikilinkOccurrence,
 } from "@cheeses/shared";
-import { normalizeTerm } from "@cheeses/shared";
+import { isCertifiedValidConcept, normalizeTerm } from "@cheeses/shared";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { isRejectedConcept } from "../../core/normalize.js";
@@ -39,8 +39,7 @@ export class RemarkWikilinkDiscoverer implements DiscovererPort {
     // M6 (ADR-038 / AC-R3-01): Build multi-concept lookup tables so homonymous active
     // certified concepts (e.g. two `token` concepts) never overwrite each other.
     const validCertified = input.certifiedConcepts.filter(
-      (c) =>
-        c.certification === "certified" && c.format_status === "valid" && c.lifecycle === "active",
+      (c) => isCertifiedValidConcept(c) && c.lifecycle === "active",
     );
 
     const certifiedByNameNorm = new Map<string, Concept[]>();

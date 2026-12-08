@@ -16,6 +16,7 @@ function normalizeTagToken(raw: string): string | null {
  * 2. Inline `#tag` outside fenced code blocks and inline code spans
  *
  * Fail-soft on malformed YAML in ordinary user notes so document preview never breaks.
+ * Placed in `core/` (v2.3 M21) so both `documents` and `ontology` consume it without a domain cycle.
  */
 export function extractSourceTags(markdown: string): string[] {
   const normalized = markdown.replace(/\r\n/g, "\n");

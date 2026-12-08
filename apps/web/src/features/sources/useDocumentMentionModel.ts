@@ -1,4 +1,4 @@
-import type { DocumentDetailResponse } from "@cheeses/shared";
+import { type DocumentDetailResponse, isCertifiedValidConcept } from "@cheeses/shared";
 import { useMemo } from "react";
 import type { ExistingConceptOption } from "./SelectionToolbar";
 import type { PlainTextConceptTarget } from "./WikilinkMarkdownPreview";
@@ -76,7 +76,7 @@ export function useDocumentMentionModel(
 
   const existingConceptOptions = useMemo<ExistingConceptOption[]>(() => {
     return certifiedItems
-      .filter((item) => item.certification === "certified" && item.format_status === "valid")
+      .filter((item) => isCertifiedValidConcept(item))
       .map((item) => ({
         id: item.id,
         name: item.name,

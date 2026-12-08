@@ -1,7 +1,7 @@
 import { apiClient } from "@/lib/api-client";
 import { useAuthorDisplay } from "@/lib/author-display";
 import { queryKeys } from "@/lib/query-keys";
-import { normalizeTerm } from "@cheeses/shared";
+import { isCertifiedValidConcept, normalizeTerm } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Typography, theme } from "antd";
 import { CircleAlert } from "lucide-react";
@@ -54,7 +54,7 @@ export function DuplicateNameAlert({
     const found: MatchedDuplicate[] = [];
 
     for (const item of items) {
-      if (item.certification !== "certified" || item.format_status !== "valid") continue;
+      if (!isCertifiedValidConcept(item)) continue;
       if (excludeConceptId && item.id === excludeConceptId) continue;
 
       const existingNameNorm = normalizeTerm(item.name);

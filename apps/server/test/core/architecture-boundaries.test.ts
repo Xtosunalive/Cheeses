@@ -147,6 +147,51 @@ describe("Architecture 0.2 physical modularization red lines (AGENTS §3.4/§3.5
     expect(violations).toEqual([]);
   });
 
+  it("Rule 5c (v2.3 M21): domains/* dependency graph is strictly acyclic", () => {
+    const domainsRoot = path.join(SERVER_SRC, "domains");
+    const adjacency = new Map<string, Set<string>>();
+    for (const file of collectTsFiles(domainsRoot)) {
+      const ownerDomain = path.relative(domainsRoot, path.dirname(file)).split(path.sep)[0]!;
+      if (!adjacency.has(ownerDomain)) {
+        adjacency.set(ownerDomain, new Set());
+      }
+      const source = fs.readFileSync(file, "utf8");
+      for (const imp of extractImports(source)) {
+        const target = resolveRelativeTarget(file, imp.specifier);
+        if (!target?.startsWith("apps/server/src/domains/")) continue;
+        const targetDomain = target.slice("apps/server/src/domains/".length).split("/")[0]!;
+        if (targetDomain !== ownerDomain) {
+          adjacency.get(ownerDomain)!.add(targetDomain);
+        }
+      }
+    }
+
+    const cycles: string[] = [];
+    const state = new Map<string, "visiting" | "visited">();
+    const stack: string[] = [];
+    const dfs = (node: string): void => {
+      state.set(node, "visiting");
+      stack.push(node);
+      for (const next of [...(adjacency.get(node) ?? [])].sort()) {
+        const nextState = state.get(next);
+        if (nextState === "visiting") {
+          const startIdx = stack.indexOf(next);
+          cycles.push([...stack.slice(startIdx), next].join(" -> "));
+        } else if (!nextState) {
+          dfs(next);
+        }
+      }
+      stack.pop();
+      state.set(node, "visited");
+    };
+    for (const domain of [...adjacency.keys()].sort()) {
+      if (!state.has(domain)) {
+        dfs(domain);
+      }
+    }
+    expect(cycles).toEqual([]);
+  });
+
   it("Rule 5b: routes/* NEVER imports fs/better-sqlite3/simple-git directly", () => {
     const violations: string[] = [];
     const forbidden = new Set(["fs", "node:fs", "better-sqlite3", "simple-git"]);

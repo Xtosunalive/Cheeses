@@ -19,7 +19,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "tsx tests/e2e/api-e2e.ts && tsx tests/e2e/mcp-protocols.test.ts && playwright test --config tests/e2e/playwright.config.ts",
-    "verify": "pnpm lint && pnpm typecheck && pnpm check:deadcode && pnpm test && pnpm build"
+    "verify": "pnpm lint && pnpm typecheck && pnpm check:deadcode && pnpm build && pnpm test"
   },
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",

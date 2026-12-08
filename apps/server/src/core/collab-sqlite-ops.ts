@@ -9,6 +9,7 @@ import {
   COLLAB_MIGRATIONS,
   COLLAB_SCHEMA_VERSION,
 } from "./collab-sqlite-schema.js";
+import { parseJsonObject } from "./json-helpers.js";
 
 export interface CollabRevisionInput {
   readonly conceptId: string;
@@ -237,17 +238,7 @@ export function listConceptActivityEvents(
     .all(conceptId, limit) as Array<Record<string, unknown>>;
 
   return rows.map((row) => {
-    let payload: Record<string, unknown> = {};
-    if (typeof row.payload_json === "string" && row.payload_json.length > 0) {
-      try {
-        const parsed: unknown = JSON.parse(row.payload_json);
-        if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
-          payload = parsed as Record<string, unknown>;
-        }
-      } catch {
-        payload = {};
-      }
-    }
+    const payload = parseJsonObject(row.payload_json, "activity_events.payload_json");
     const actorUserId = String(row.actor_user_id);
     const actorDisplay =
       typeof row.actor_name === "string" && row.actor_name.trim().length > 0

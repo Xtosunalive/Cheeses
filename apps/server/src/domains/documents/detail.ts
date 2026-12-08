@@ -18,10 +18,10 @@ import {
 import { canActorSeeAuthor } from "../../core/member-source-dirs.js";
 import { evaluatePolicy } from "../../core/policy.js";
 import type { ReadModelStore } from "../../core/read-model.js";
+import { extractSourceTags } from "../../core/source-tags.js";
 import type { DiscovererPort } from "../discovery/index.js";
 import { listDocumentLinkedConcepts, resolveDocumentDomains } from "../ontology/index.js";
 import { listValidCertifiedConcepts } from "./scanner.js";
-import { extractSourceTags } from "./source-tags.js";
 
 function parseLocatorLine(locator: string): number | null {
   const m = /^L?(\d+)$/i.exec(locator.trim());
@@ -340,6 +340,8 @@ export function getDocumentDetailCore(
     },
   );
 
+  const docError = store.listUnresolvedDiscoveryErrors?.().get(runtimeDoc.document.id);
+
   return {
     document: runtimeDoc.document,
     content_markdown: contentMarkdown,
@@ -351,6 +353,9 @@ export function getDocumentDetailCore(
     ...(runtimeDoc.pii_tagged ? { pii_tagged: true } : {}),
     ...(runtimeDoc.pii_tagged && runtimeDoc.pii_hit_summary
       ? { pii_hit_summary: runtimeDoc.pii_hit_summary }
+      : {}),
+    ...(docError
+      ? { discovery_error: docError.reason, discovery_error_at: docError.failed_at }
       : {}),
     resolved_domains: resolvedDomains,
     ai_policy_decision: { decision: aiPolicy.decision, reasons: aiPolicy.reasons },

@@ -91,7 +91,7 @@ describe("index.sqlite 2.0.0 → 2.1.0 原地升版（契约 06 §6.1 / ADR-099�
       .prepare("SELECT value FROM schema_meta WHERE key = 'schema_version'")
       .get() as { value: string };
     expect(versionRow.value).toBe(SCHEMA_VERSION);
-    expect(SCHEMA_VERSION).toBe("2.1.0");
+    expect(SCHEMA_VERSION).toBe("3.0.0");
     const columnsAfter = (
       check.pragma("table_info('ai_audit_logs')") as Array<{ name: string }>
     ).map((column) => column.name);

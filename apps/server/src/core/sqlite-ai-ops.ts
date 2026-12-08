@@ -11,6 +11,7 @@ import {
 import type Database from "better-sqlite3";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { getCorrelationContext } from "./correlation-context.js";
+import { parseJsonStringArray, parseJsonStringRecord } from "./json-helpers.js";
 import {
   PRUNE_EXPIRED_AUDIT_SQL,
   PRUNE_SUPERSEDED_LLM_PENDING_SQL,
@@ -23,39 +24,6 @@ import { SYNC_LOGS_RETENTION, syncLogsTable } from "./sqlite-schema.js";
  * `.cheeses/index.sqlite` v1.0 AI 提案与审计查询/写入原语（从 `sqlite-engine.ts` 拆出，
  * 保持核心引擎 ≤ 400 行；契约 06 §5.2/§5.3）。
  */
-
-function safeParseJsonArray(raw: unknown): string[] {
-  if (typeof raw !== "string" || raw.length === 0) {
-    return [];
-  }
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-function safeParseJsonObject(raw: unknown): Record<string, string> {
-  if (typeof raw !== "string" || raw.length === 0) {
-    return {};
-  }
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-      return {};
-    }
-    const out: Record<string, string> = {};
-    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
-      if (typeof value === "string") {
-        out[key] = value;
-      }
-    }
-    return out;
-  } catch {
-    return {};
-  }
-}
 
 export function replacePendingAllOp(db: Database.Database, items: readonly PendingConcept[]): void {
   db.prepare(PRUNE_WIKILINK_PENDING_SQL).run();
@@ -178,7 +146,7 @@ export function listRecentAuditLogsOp(
       const { ref_ids_json: _refIdsJson, ...rest } = row;
       const parsed = AiAuditLogSchema.safeParse({
         ...rest,
-        ref_ids: safeParseJsonArray(row.ref_ids_json),
+        ref_ids: parseJsonStringArray(row.ref_ids_json, "ai_audit_logs.ref_ids"),
       });
       if (parsed.success) {
         entries.push(parsed.data);
@@ -250,7 +218,7 @@ export function listRecentAiRunsOp(
   try {
     const rows = db
       .prepare(
-        "SELECT run_id, idempotency_key, task_type, status, scope_doc_ids_json, doc_hashes_json, pii_redacted_count, pii_skipped_count, filtered_hallucination_count, error_message, started_at, finished_at FROM ai_runs ORDER BY started_at DESC, rowid DESC LIMIT ?",
+        "SELECT run_id, idempotency_key, task_type, status, scope_doc_ids_json, doc_hashes_json, pii_redacted_count, pii_skipped_count, filtered_hallucination_count, error_message, job_id, started_at, finished_at FROM ai_runs ORDER BY started_at DESC, rowid DESC LIMIT ?",
       )
       .all(limit) as Array<Record<string, unknown>>;
     const entries: AiRun[] = [];
@@ -259,8 +227,8 @@ export function listRecentAiRunsOp(
       const { scope_doc_ids_json, doc_hashes_json, ...rest } = row;
       const parsed = AiRunSchema.safeParse({
         ...rest,
-        scope_doc_ids: safeParseJsonArray(scope_doc_ids_json),
-        doc_hashes: safeParseJsonObject(doc_hashes_json),
+        scope_doc_ids: parseJsonStringArray(scope_doc_ids_json, "ai_runs.scope_doc_ids"),
+        doc_hashes: parseJsonStringRecord(doc_hashes_json, "ai_runs.doc_hashes"),
       });
       if (parsed.success) {
         entries.push(parsed.data);

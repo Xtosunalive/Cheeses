@@ -1,17 +1,6 @@
 import { type AiRun, AiRunSchema, type AiRunStatus } from "@cheeses/shared";
 import type Database from "better-sqlite3";
-
-function parseJsonArray(raw: unknown): string[] {
-  if (typeof raw !== "string" || raw.length === 0) {
-    return [];
-  }
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : [];
-  } catch {
-    return [];
-  }
-}
+import { parseJsonStringArray, parseJsonStringRecord } from "./json-helpers.js";
 
 /**
  * `.cheeses/index.sqlite` v1.0 `ai_runs` 写入与增量水位原语（契约 06 §5.2/§5.3；
@@ -21,7 +10,7 @@ function parseJsonArray(raw: unknown): string[] {
 
 export function insertAiRunOp(db: Database.Database, run: NewAiRunRow): void {
   db.prepare(
-    "INSERT INTO ai_runs (run_id, idempotency_key, task_type, status, scope_doc_ids_json, doc_hashes_json, pii_redacted_count, pii_skipped_count, filtered_hallucination_count, error_message, started_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO ai_runs (run_id, idempotency_key, task_type, status, scope_doc_ids_json, doc_hashes_json, pii_redacted_count, pii_skipped_count, filtered_hallucination_count, error_message, job_id, started_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   ).run(
     run.run_id,
     run.idempotency_key,
@@ -33,6 +22,7 @@ export function insertAiRunOp(db: Database.Database, run: NewAiRunRow): void {
     run.pii_skipped_count,
     run.filtered_hallucination_count,
     run.error_message,
+    run.job_id ?? null,
     run.started_at,
     run.finished_at,
   );
@@ -49,6 +39,7 @@ export interface NewAiRunRow {
   readonly pii_skipped_count: number;
   readonly filtered_hallucination_count: number;
   readonly error_message: string | null;
+  readonly job_id?: string | null;
   readonly started_at: string;
   readonly finished_at: string | null;
 }
@@ -92,7 +83,7 @@ export function updateAiRunStatusOp(
 function getAiRunOp(db: Database.Database, runId: string): AiRun | null {
   const row = db
     .prepare(
-      "SELECT run_id, idempotency_key, task_type, status, scope_doc_ids_json, doc_hashes_json, pii_redacted_count, pii_skipped_count, filtered_hallucination_count, error_message, started_at, finished_at FROM ai_runs WHERE run_id = ?",
+      "SELECT run_id, idempotency_key, task_type, status, scope_doc_ids_json, doc_hashes_json, pii_redacted_count, pii_skipped_count, filtered_hallucination_count, error_message, job_id, started_at, finished_at FROM ai_runs WHERE run_id = ?",
     )
     .get(runId) as Record<string, unknown> | undefined;
   return row ? parseAiRunRow(row) : null;
@@ -102,7 +93,7 @@ function getAiRunOp(db: Database.Database, runId: string): AiRun | null {
 export function getLatestCompletedRunOp(db: Database.Database, taskType: string): AiRun | null {
   const row = db
     .prepare(
-      "SELECT run_id, idempotency_key, task_type, status, scope_doc_ids_json, doc_hashes_json, pii_redacted_count, pii_skipped_count, filtered_hallucination_count, error_message, started_at, finished_at FROM ai_runs WHERE task_type = ? AND status IN ('completed', 'skipped_pii') ORDER BY started_at DESC, rowid DESC LIMIT 1",
+      "SELECT run_id, idempotency_key, task_type, status, scope_doc_ids_json, doc_hashes_json, pii_redacted_count, pii_skipped_count, filtered_hallucination_count, error_message, job_id, started_at, finished_at FROM ai_runs WHERE task_type = ? AND status IN ('completed', 'skipped_pii') ORDER BY started_at DESC, rowid DESC LIMIT 1",
     )
     .get(taskType) as Record<string, unknown> | undefined;
   return row ? parseAiRunRow(row) : null;
@@ -114,12 +105,13 @@ function parseAiRunRow(row: Record<string, unknown>): AiRun {
     idempotency_key: row.idempotency_key,
     task_type: row.task_type,
     status: row.status,
-    scope_doc_ids: parseJsonArray(row.scope_doc_ids_json),
-    doc_hashes: parseStringRecord(row.doc_hashes_json),
+    scope_doc_ids: parseJsonStringArray(row.scope_doc_ids_json, "ai_runs.scope_doc_ids"),
+    doc_hashes: parseJsonStringRecord(row.doc_hashes_json, "ai_runs.doc_hashes"),
     pii_redacted_count: row.pii_redacted_count,
     pii_skipped_count: row.pii_skipped_count,
     filtered_hallucination_count: row.filtered_hallucination_count,
     error_message: row.error_message ?? null,
+    job_id: row.job_id ?? null,
     started_at: row.started_at,
     finished_at: row.finished_at ?? null,
   });
@@ -127,25 +119,4 @@ function parseAiRunRow(row: Record<string, unknown>): AiRun {
     throw new Error("ai_runs 行 schema 非法（needs_rebuild 交由读通道检测）");
   }
   return parsed.data;
-}
-
-function parseStringRecord(raw: unknown): Record<string, string> {
-  if (typeof raw !== "string" || raw.length === 0) {
-    return {};
-  }
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-      return {};
-    }
-    const out: Record<string, string> = {};
-    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
-      if (typeof value === "string") {
-        out[key] = value;
-      }
-    }
-    return out;
-  } catch {
-    return {};
-  }
 }
