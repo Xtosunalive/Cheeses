@@ -18,6 +18,21 @@ export function nextRowId(prefix: string): string {
   return `${prefix}-${rowCounter}`;
 }
 
+export function mergeSuggestedPropertyKeys(
+  suggestedKeys: ReadonlyArray<string>,
+  knownKeys: ReadonlyArray<string>,
+): string[] {
+  const seen = new Set<string>();
+  const merged: string[] = [];
+  for (const raw of [...suggestedKeys, ...knownKeys]) {
+    const key = raw.trim();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    merged.push(key);
+  }
+  return merged;
+}
+
 export function validateAndBuildConceptInput(input: {
   name: string;
   summary: string;
@@ -25,11 +40,13 @@ export function validateAndBuildConceptInput(input: {
   aliases: string[];
   tags: string[];
   propertyRows: PropertyRow[];
+  type?: string | null;
 }):
   | {
       ok: true;
       data: {
         name: string;
+        type?: string | null;
         summary: string;
         key_points: string[];
         aliases: string[];
@@ -80,11 +97,18 @@ export function validateAndBuildConceptInput(input: {
 
   const aliases = Array.from(new Set(input.aliases.map((a) => a.trim()).filter(Boolean)));
   const tags = Array.from(new Set(input.tags.map((t) => t.trim()).filter(Boolean)));
+  const normalizedType =
+    input.type === undefined
+      ? undefined
+      : input.type === null || input.type.trim() === ""
+        ? null
+        : input.type.trim();
 
   return {
     ok: true,
     data: {
       name,
+      ...(normalizedType !== undefined ? { type: normalizedType } : {}),
       summary,
       key_points: cleanedKeyPoints,
       aliases,

@@ -1,14 +1,18 @@
 import { DetailSectionLabel } from "@/components/shell/DetailPrimitives";
+import { apiClient } from "@/lib/api-client";
 import { type Concept, MAX_KEY_POINTS, MAX_SUMMARY_LENGTH } from "@cheeses/shared";
+import { useQuery } from "@tanstack/react-query";
 import { AutoComplete, Button, Form, Input, Select, Tooltip, theme } from "antd";
 import type { FormInstance } from "antd";
 import { Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { DuplicateNameAlert } from "./DuplicateNameAlert";
 import { useMutedStyle } from "./conceptFieldShared";
+import { mergeSuggestedPropertyKeys } from "./conceptFormLogic";
 
 export interface ConceptEditFormValues {
   name: string;
+  type?: string | null;
   summary: string;
   keyPoints: string[];
   aliases: string[];
@@ -29,6 +33,7 @@ export function conceptEditFormValuesToRows(
 export function buildInitialFormValues(concept: Concept): ConceptEditFormValues {
   return {
     name: concept.name,
+    type: concept.type ?? null,
     summary: concept.summary,
     keyPoints: concept.key_points.length > 0 ? concept.key_points : [""],
     aliases: concept.aliases,
@@ -44,6 +49,7 @@ export function serializeFormValues(values: Partial<ConceptEditFormValues> | und
   const v = values ?? {};
   return JSON.stringify({
     name: v.name ?? "",
+    type: v.type ?? null,
     summary: v.summary ?? "",
     keyPoints: (v.keyPoints ?? []).map((point) => point ?? ""),
     aliases: (v.aliases ?? []).filter((alias) => Boolean(alias)),
@@ -78,7 +84,52 @@ export function ConceptDetailEditForm({
   const { token } = theme.useToken();
   const mutedStyle = useMutedStyle();
   const watchedName = Form.useWatch("name", form) ?? "";
+  const watchedType = Form.useWatch("type", form);
   const watchedAliases = Form.useWatch("aliases", form) ?? [];
+  const watchedPropertyRows = Form.useWatch("propertyRows", form) ?? [];
+
+  // v3.0 M24：读取已注册概念类型（旧库无类型或请求异常均降级为空列表，不阻断编辑）。
+  const conceptTypesQuery = useQuery({
+    queryKey: ["ontology-concept-types"],
+    queryFn: async () => {
+      if (typeof apiClient.listConceptTypes !== "function") {
+        return { items: [], ontology_version: 1 };
+      }
+      try {
+        return await apiClient.listConceptTypes();
+      } catch {
+        return { items: [], ontology_version: 1 };
+      }
+    },
+    staleTime: 30_000,
+    retry: false,
+  });
+
+  const conceptTypes = conceptTypesQuery.data?.items ?? [];
+  const typeOptions = useMemo(() => {
+    const base = conceptTypes.map((item) => ({ value: item.key, label: item.label }));
+    if (watchedType && !conceptTypes.some((item) => item.key === watchedType)) {
+      return [{ value: watchedType, label: watchedType }, ...base];
+    }
+    return base;
+  }, [conceptTypes, watchedType]);
+
+  const suggestedPropertyKeys = useMemo(
+    () => conceptTypes.find((item) => item.key === watchedType)?.suggested_property_keys ?? [],
+    [conceptTypes, watchedType],
+  );
+  const mergedPropertyKeys = useMemo(
+    () => mergeSuggestedPropertyKeys(suggestedPropertyKeys, knownPropertyKeys),
+    [suggestedPropertyKeys, knownPropertyKeys],
+  );
+  const usedPropertyKeys = useMemo(
+    () => new Set(watchedPropertyRows.map((r) => (r?.key ?? "").trim()).filter(Boolean)),
+    [watchedPropertyRows],
+  );
+  const remainingSuggestedKeys = useMemo(
+    () => suggestedPropertyKeys.filter((k) => k.trim() && !usedPropertyKeys.has(k.trim())),
+    [suggestedPropertyKeys, usedPropertyKeys],
+  );
   // AC-R2-01 草稿兜底：tags 模式 + open=false 时，未回车的输入停留在搜索框里，
   // 直接点保存会丢字——用受控 searchValue 在 onBlur 时并入表单字段值。
   const [aliasSearch, setAliasSearch] = useState("");
@@ -114,6 +165,21 @@ export function ConceptDetailEditForm({
           candidateAliases={watchedAliases}
           excludeConceptId={conceptId}
         />
+        <Form.Item
+          label="概念类型"
+          name="type"
+          normalize={(val: string | undefined) => val ?? null}
+          style={{ marginBottom: 16 }}
+        >
+          <Select<string>
+            allowClear
+            placeholder="未分类"
+            notFoundContent="暂无已注册类型"
+            options={typeOptions}
+            aria-label="概念类型"
+            data-testid="edit-type-select"
+          />
+        </Form.Item>
         <Form.Item
           label="简介"
           name="summary"
@@ -246,7 +312,7 @@ export function ConceptDetailEditForm({
                 <div key={field.key} className="grid grid-cols-[1fr_1.4fr_auto] items-center gap-2">
                   <Form.Item name={[field.name, "key"]} noStyle>
                     <AutoComplete
-                      options={knownPropertyKeys.map((key) => ({ value: key }))}
+                      options={mergedPropertyKeys.map((key) => ({ value: key }))}
                       filterOption
                       placeholder="属性名，如：通信协议"
                       data-testid={`edit-property-key-${field.name}`}
@@ -277,6 +343,28 @@ export function ConceptDetailEditForm({
                   data-testid="btn-add-edit-property"
                 />
               </Tooltip>
+              {!disabled && remainingSuggestedKeys.length > 0 ? (
+                <div
+                  className="flex flex-wrap items-center gap-1.5 pt-0.5"
+                  data-testid="edit-property-suggestions"
+                >
+                  <span style={mutedStyle}>推荐属性：</span>
+                  {remainingSuggestedKeys.map((key) => (
+                    <Button
+                      key={key}
+                      type="dashed"
+                      size="small"
+                      onClick={() => {
+                        add({ key, value: "" });
+                        onValuesChange();
+                      }}
+                      data-testid={`btn-suggest-edit-property-${key}`}
+                    >
+                      {key}
+                    </Button>
+                  ))}
+                </div>
+              ) : null}
             </div>
           )}
         </Form.List>

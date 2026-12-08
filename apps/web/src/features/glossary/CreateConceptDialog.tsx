@@ -27,6 +27,7 @@ export function CreateConceptDialog({ open, onClose, onCreated }: CreateConceptD
   const { token } = theme.useToken();
   const { displayAuthor } = useAuthorDisplay();
   const [name, setName] = useState("");
+  const [conceptType, setConceptType] = useState<string | undefined>(undefined);
   const [summary, setSummary] = useState("");
   const [keyPoints, setKeyPoints] = useState<string[]>([""]);
   const [aliases, setAliases] = useState<string[]>([]);
@@ -42,8 +43,31 @@ export function CreateConceptDialog({ open, onClose, onCreated }: CreateConceptD
     staleTime: 30_000,
   });
 
+  // v3.0 M24：读取已注册概念类型（旧库无类型或请求异常均降级为空列表，不阻断新建）。
+  const conceptTypesQuery = useQuery({
+    queryKey: ["ontology-concept-types"],
+    queryFn: async () => {
+      if (typeof apiClient.listConceptTypes !== "function") {
+        return { items: [], ontology_version: 1 };
+      }
+      try {
+        return await apiClient.listConceptTypes();
+      } catch {
+        return { items: [], ontology_version: 1 };
+      }
+    },
+    enabled: open,
+    staleTime: 30_000,
+    retry: false,
+  });
+
+  const conceptTypes = conceptTypesQuery.data?.items ?? [];
+  const suggestedPropertyKeys =
+    conceptTypes.find((item) => item.key === conceptType)?.suggested_property_keys ?? [];
+
   const resetForm = () => {
     setName("");
+    setConceptType(undefined);
     setSummary("");
     setKeyPoints([""]);
     setAliases([]);
@@ -55,6 +79,7 @@ export function CreateConceptDialog({ open, onClose, onCreated }: CreateConceptD
 
   const isDirty =
     name.trim().length > 0 ||
+    Boolean(conceptType) ||
     summary.trim().length > 0 ||
     keyPoints.some((k) => k.trim().length > 0) ||
     aliases.length > 0 ||
@@ -109,6 +134,7 @@ export function CreateConceptDialog({ open, onClose, onCreated }: CreateConceptD
   const handleSubmit = () => {
     const validated = validateAndBuildConceptInput({
       name,
+      type: conceptType,
       summary,
       keyPoints,
       aliases,
@@ -177,6 +203,26 @@ export function CreateConceptDialog({ open, onClose, onCreated }: CreateConceptD
 
         <div className="space-y-1.5">
           <div className="font-medium" style={{ color: token.colorTextSecondary }}>
+            概念类型
+          </div>
+          <Select<string>
+            allowClear
+            className="w-full"
+            value={conceptType}
+            onChange={(val) => setConceptType(val ?? undefined)}
+            placeholder="未分类"
+            notFoundContent="暂无已注册类型"
+            options={conceptTypes.map((item) => ({
+              value: item.key,
+              label: item.label,
+            }))}
+            aria-label="概念类型"
+            data-testid="create-concept-type-select"
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="font-medium" style={{ color: token.colorTextSecondary }}>
             所属知识域
           </div>
           <Select
@@ -218,6 +264,7 @@ export function CreateConceptDialog({ open, onClose, onCreated }: CreateConceptD
         <PropertiesEditor
           rows={propertyRows}
           onChange={setPropertyRows}
+          suggestedKeys={suggestedPropertyKeys}
           testIdPrefix="create-property"
         />
       </div>

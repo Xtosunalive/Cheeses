@@ -203,6 +203,8 @@ export function CertifiedConceptDetail({
       aliases: values.aliases ?? [],
       tags: values.tags ?? [],
       propertyRows: conceptEditFormValuesToRows(values.propertyRows),
+      // v3.0 M24（VAL-13）：概念详情页编辑保存透传可选 type（null = 清为未分类）
+      type: values.type ?? null,
     });
     if (!validated.ok) {
       setFormError(validated.error);

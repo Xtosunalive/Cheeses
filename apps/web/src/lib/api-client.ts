@@ -59,6 +59,7 @@ import { m15ApiClient } from "./api-client-m15";
 import { m16ApiClient } from "./api-client-m16";
 import { m17ApiClient } from "./api-client-m17";
 import { m23ApiClient } from "./api-client-m23";
+import { m24ApiClient } from "./api-client-m24";
 import { mcpApiClient } from "./api-client-mcp";
 
 // 唯一 HTTP 错误类型仍从本模块出口，既有 `import { ApiClientError, apiClient }` 调用方零改动。
@@ -77,6 +78,8 @@ export const apiClient = {
   ...m17ApiClient,
   // v3.0 M23 方法（确定性建库辅助：去重候选 / 建图建议与写入前预览）拆分维护于 api-client-m23.ts。
   ...m23ApiClient,
+  // v3.0 M24 方法（可选概念类型注册表 / 治理清理清单）拆分维护于 api-client-m24.ts。
+  ...m24ApiClient,
 
   getSystemStatus(): Promise<SystemStatusResponse> {
     return requestJson<SystemStatusResponse>(API_PATHS.SYSTEM_STATUS);
@@ -179,6 +182,7 @@ export const apiClient = {
   ): Promise<ConceptWriteResponse | ProposalQueuedResponse> {
     const safePayload: UpdateConceptRequest = {
       name: payload.name,
+      ...(payload.type !== undefined ? { type: payload.type } : {}),
       ...(payload.aliases !== undefined ? { aliases: payload.aliases } : {}),
       summary: payload.summary,
       key_points: payload.key_points,
