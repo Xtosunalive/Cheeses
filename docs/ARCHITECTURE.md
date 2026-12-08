@@ -1,7 +1,7 @@
-# ARCHITECTURE.md — cheeses 单仓架构与技术栈总览（`v2.0 多人协作正式架构、Glossary 换壳与整包容灾`）
+# ARCHITECTURE.md — cheeses 单仓架构与技术栈总览（`v2.1 运行态稳健与可观测收口`）
 
-> **定位与更新节奏**：本文件让**只打开 `cheeses` 单仓的新 AI 会话（如多 Agent 子代理）**无需读取外部控台仓 `D`，即可完整掌握 `v2.0` 产品定位、核心对象与双 SQLite 物理隔离、RBAC × 三档风险治理、原子化物理目录边界、9 条自动化守卫红线与技术选型（显式区分外部开源 / 模式参考 / 自研逻辑）。
-> **单源纪律**：本文件**仅在大版本换版时更新一次**；高频易变的需求剧本、存储 DDL、接口动作、AntD 6 视觉细则与 ADR 台账一律以 [`docs/contracts/`](./contracts/) 4 份活契约与当期版本单 [`docs/releases/v2.0.md`](./releases/v2.0.md) 为唯一真身。
+> **定位与更新节奏**：本文件让**只打开 `cheeses` 单仓的新 AI 会话（如多 Agent 子代理）**无需读取外部控台仓 `D`，即可完整掌握 `v2.1`（承 `v2.0` 多人协作正式架构）产品定位、核心对象与双 SQLite 物理隔离、RBAC × 三档风险治理、原子化物理目录边界、9 条自动化守卫红线与技术选型（显式区分外部开源 / 模式参考 / 自研逻辑）。
+> **单源纪律**：本文件**仅在大版本换版时更新一次**；高频易变的需求剧本、存储 DDL、接口动作、AntD 6 视觉细则与 ADR 台账一律以 [`docs/contracts/`](./contracts/) 4 份活契约与当期版本单 [`docs/releases/v2.1.md`](./releases/v2.1.md) 为唯一真身。
 
 ---
 
@@ -25,10 +25,10 @@
 
 ## 二、核心领域对象、双权威分区与 5 道服务化防线（`02 / 03`）
 
-- **双权威存储分区（`SCHEMA_VERSION = "2.0.0"`）**：
+- **双权威存储分区（`collab.sqlite` 与 `index.sqlite` 均已推进至 `"2.1.0"`）**：
   1. **知识真身权威区（`ontology/*.yaml + concepts/*.md`）**：3 核心对象（`SourceDocument` 增 `author_user_id`、`Concept` 增 `created_by / updated_by`、`Relation` 增双端作者溯源）+ `Domain`（增 `steward_user_ids[]`，零安全开关）+ `access_policy`；
   2. **协作事务权威区（`.cheeses/collab.sqlite` 独立物理文件，10 张持久化表，永不自动删除）**：`org_departments`、`org_users`、`accounts`、`auth_sessions`、`change_proposals`、`activity_events`、`hash_audit_entries`、`mcp_tokens`、`system_change_cursors`、`concept_revisions`（单概念滚动保留 20 个 `Base` 快照支撑严格 3-Way 合并）；
-  3. **派生索引与 AI 缓冲区（`.cheeses/index.sqlite`，随时可丢弃重建）**：`FTS5`、`sync_logs`、`ai_runs / pending_concepts (含 owner_user_id) / synonym_clusters / pending_relations / wiki_drafts / ai_audit_logs`；
+  3. **派生索引与 AI 缓冲区（`.cheeses/index.sqlite`，随时可丢弃重建）**：`FTS5`、`sync_logs`、`ai_runs / pending_concepts (含 owner_user_id) / synonym_clusters / pending_relations / wiki_drafts / ai_audit_logs（含 `correlation_id`，`v2.1` 贯穿日志与审计的关联 ID）`；`v2.1` 起草稿与挂起提案按 TTL 生命周期回收（契约 `06 §5.6`）；
   4. **本机/服务端私有安全与密钥层（`.gitignore`）**：`.cheeses/local-security.json`（`0600`，含 `org_directory_items` 只读派生词源）+ `.env`（`CHEESES_SESSION_SECRET / OIDC / AI`）。
 - **权限上下文 × 三档风险协同模型（`ADR-088 / ADR-091`）**：
   - **`AuthContext`**：`user`（`system_role: owner | contributor` + `steward_domain_ids[]`，兼容单人多域 Steward）与 `ai_consumer`（多命名令牌 + `scoped_domain_ids[]`）；显式环境变量 `CHEESES_AUTH_MODE=required|disabled_local_only`（非回环启动禁关认证）；
@@ -48,7 +48,7 @@
 ### 3.1 文件级原子布局（单业务文件 ≤ 400 行，薄路由 ≤ 200 行，仅经 `index.ts` 暴露门面）
 ```text
 cheeses/
-├── AGENTS.md / docs/ARCHITECTURE.md / docs/releases/v2.0.md / docs/contracts/{01,06,07,12}.md
+├── AGENTS.md / docs/ARCHITECTURE.md / docs/releases/v2.1.md / docs/contracts/{01,06,07,12}.md
 ├── packages/shared/src/                 # Zod v4 共享契约（auth-context / auth / org / governance / activity / backup / audit-chain / api/*）
 ├── apps/server/src/
 │   ├── boot/                            # config.ts / sandbox.ts / local-mounts.ts / bootstrap-owner.ts
@@ -88,7 +88,7 @@ cheeses/
 
 ---
 
-## 四、`v2.0` 技术来源三分法（外部开源 / 模式参考 / 自研逻辑）与质量门禁（`05`）
+## 四、`v2.0–v2.1` 技术来源三分法（外部开源 / 模式参考 / 自研逻辑）与质量门禁（`05`）
 
 - **外部成熟开源依赖**：
   - `openid-client` v6（通用 OIDC Discovery + PKCE + ID Token 验签）；
@@ -97,5 +97,5 @@ cheeses/
 - **模式参考（按 Hono + DI 轻量重写，严禁硬搬 Fastify 单例或免登录语义）**：
   - 认证栈模式（`core/auth-{principal,session,oidc,stack}.ts`）与 `changes-since` 整数游标轮询参考既有内部认证架构模式；`audit-sanitizer.ts` 参考脱敏正则模式；
   - OpenMetadata Glossary 交互范式 1:1 借鉴并 100% 复用 AntD 6 原生组件，延续 `v1.4` 移植的悬停与速收状态机。
-- **自研领域逻辑（最小收敛，严守 Hono + DI）**：`core/risk-policy.ts` 与 `core/action-factory.ts`（按 `cheeses` 三档风险语义自研 Hono 声明表与执行器）、`core/merge.ts`（查 `concept_revisions` 真 `Base` 3-Way 合并）、`core/audit-chain.ts`、`core/backup-fs.ts`（守 `Rule 2`）、`domains/org/*`（`CSV/JSON` 导入 + 标准入站 `JSON/SCIM`）、`domains/backup/*`、`domains/governance/*` 与 `domains/ai/cross-user-growth.ts`。
-- **质量门禁**：`Biome` + `tsc` + `knip` + `Vitest`（`Rule 1–9` + 8 类防假绿夹具 + 并发写压测）+ `Playwright`（`剧本 1–21` 隔离双跑）+ `pnpm verify`。
+- **自研领域逻辑（最小收敛，严守 Hono + DI）**：`core/risk-policy.ts` 与 `core/action-factory.ts`（按 `cheeses` 三档风险语义自研 Hono 声明表与执行器）、`core/merge.ts`（查 `concept_revisions` 真 `Base` 3-Way 合并）、`core/audit-chain.ts`、`core/backup-fs.ts`（守 `Rule 2`）、`domains/org/*`（`CSV/JSON` 导入 + 标准入站 `JSON/SCIM`）、`domains/backup/*`、`domains/governance/*` 与 `domains/ai/cross-user-growth.ts`；`v2.1` 新增 `core/correlation-context.ts`（Node 原生 `AsyncLocalStorage` 承载 `request_id / correlation_id`，零新增外部依赖）、扫盘重建窗口原子替换与草稿/挂起提案 TTL 生命周期回收。
+- **质量门禁**：`Biome` + `tsc` + `knip` + `Vitest`（`Rule 1–9` + 8 类防假绿夹具 + 并发写压测 + 扫盘并发读回归 / TTL 清扫 / 零密钥零绝对路径扫描 / 审计端到端追溯）+ `Playwright`（`剧本 1–21` 隔离双跑）+ `pnpm verify`。
