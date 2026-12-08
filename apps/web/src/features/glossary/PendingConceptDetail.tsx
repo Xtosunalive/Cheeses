@@ -16,6 +16,7 @@ import {
   type PropertyRow,
   validateAndBuildConceptInput,
 } from "./ConceptFormFields";
+import { useConceptTypesQuery } from "./ConceptTypeField";
 import { DuplicateNameAlert } from "./DuplicateNameAlert";
 import { PendingDetailHeaderBar } from "./PendingDetailHeaderBar";
 import { PendingDomainSelect } from "./PendingDomainSelect";
@@ -50,6 +51,7 @@ export function PendingConceptDetail({
   });
 
   const [name, setName] = useState("");
+  const [conceptType, setConceptType] = useState<string | undefined>(undefined);
   const [summary, setSummary] = useState("");
   const [keyPoints, setKeyPoints] = useState<string[]>([""]);
   const [aliases, setAliases] = useState<string[]>([]);
@@ -60,9 +62,15 @@ export function PendingConceptDetail({
   const [domainIds, setDomainIds] = useState<string[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const conceptTypesQuery = useConceptTypesQuery();
+  const conceptTypes = conceptTypesQuery.data?.items ?? [];
+  const suggestedPropertyKeys =
+    conceptTypes.find((item) => item.key === conceptType)?.suggested_property_keys ?? [];
+
   useEffect(() => {
     if (!detailQuery.data) return;
     setName(detailQuery.data.name);
+    setConceptType(undefined);
     setDomainIds(detailQuery.data.suggested_domain_ids ?? []);
     // M9 / v1.4：LLM 发现候选全量预填简介、要点与自由属性草稿（wikilink/手暂存无草稿回落空白）
     setSummary(detailQuery.data.draft_summary ?? "");
@@ -113,6 +121,7 @@ export function PendingConceptDetail({
   const handleConfirm = () => {
     const validated = validateAndBuildConceptInput({
       name,
+      type: conceptType,
       summary,
       keyPoints,
       aliases,
@@ -262,6 +271,10 @@ export function PendingConceptDetail({
         summary={summary}
         onSummaryChange={setSummary}
         summaryTestId="pending-summary-input"
+        conceptType={conceptType}
+        onConceptTypeChange={setConceptType}
+        conceptTypes={conceptTypes}
+        conceptTypeTestId="pending-type-select"
         aliases={aliases}
         onAliasesChange={setAliases}
         aliasTestIdPrefix="pending-alias"
@@ -283,7 +296,12 @@ export function PendingConceptDetail({
 
       <KeyPointsCard items={keyPoints} onChange={setKeyPoints} addTestId="btn-add-keypoint" />
 
-      <PropertiesCard rows={propertyRows} onChange={setPropertyRows} addTestId="btn-add-property" />
+      <PropertiesCard
+        rows={propertyRows}
+        onChange={setPropertyRows}
+        suggestedKeys={suggestedPropertyKeys}
+        addTestId="btn-add-property"
+      />
 
       <EvidenceSection
         evidence={visibleEvidence}

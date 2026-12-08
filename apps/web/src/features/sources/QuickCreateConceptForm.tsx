@@ -1,10 +1,12 @@
 import {
   ChipListEditor,
+  ConceptTypeSelectField,
   DuplicateNameAlert,
   KeyPointsEditor,
   PropertiesEditor,
   type PropertyRow,
   SummaryField,
+  useConceptTypesQuery,
   useDetailTileStyle,
   validateAndBuildConceptInput,
 } from "@/features/glossary";
@@ -48,12 +50,18 @@ export function QuickCreateConceptForm({
   const { displayAuthor } = useAuthorDisplay();
   const tileStyle = useDetailTileStyle();
   const [name, setName] = useState(initialName);
+  const [conceptType, setConceptType] = useState<string | undefined>(undefined);
   const [summary, setSummary] = useState("");
   const [keyPoints, setKeyPoints] = useState<string[]>([""]);
   const [aliases, setAliases] = useState<string[]>([]);
   const [tags, setTags] = useState<string[]>([]);
   const [propertyRows, setPropertyRows] = useState<PropertyRow[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const conceptTypesQuery = useConceptTypesQuery();
+  const conceptTypes = conceptTypesQuery.data?.items ?? [];
+  const suggestedPropertyKeys =
+    conceptTypes.find((item) => item.key === conceptType)?.suggested_property_keys ?? [];
 
   const locator = `L${lineNo}`;
 
@@ -82,6 +90,7 @@ export function QuickCreateConceptForm({
   const handleSubmit = () => {
     const validated = validateAndBuildConceptInput({
       name,
+      type: conceptType,
       summary,
       keyPoints,
       aliases,
@@ -140,6 +149,14 @@ export function QuickCreateConceptForm({
           </div>
 
           <SummaryField value={summary} onChange={setSummary} testId="quick-create-summary-input" />
+
+          <ConceptTypeSelectField
+            value={conceptType}
+            onChange={setConceptType}
+            conceptTypes={conceptTypes}
+            disabled={createMutation.isPending}
+            testId="quick-create-type-select"
+          />
 
           <ChipListEditor
             label="别名"
@@ -228,6 +245,7 @@ export function QuickCreateConceptForm({
           rows={propertyRows}
           onChange={setPropertyRows}
           hideLabel
+          suggestedKeys={suggestedPropertyKeys}
           testIdPrefix="quick-property"
         />
       </Card>

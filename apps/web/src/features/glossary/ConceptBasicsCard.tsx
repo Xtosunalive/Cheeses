@@ -1,6 +1,8 @@
 import { DetailSectionLabel } from "@/components/shell/DetailPrimitives";
+import type { ConceptTypeDef } from "@cheeses/shared";
 import { Input } from "antd";
 import { ChipListEditor, SummaryField } from "./ConceptFormFields";
+import { ConceptTypeSelectField } from "./ConceptTypeField";
 import { RequiredMark, useFieldLabelStyle } from "./conceptFieldShared";
 
 export interface ConceptBasicsCardProps {
@@ -11,6 +13,10 @@ export interface ConceptBasicsCardProps {
   summary: string;
   onSummaryChange: (next: string) => void;
   summaryTestId: string;
+  conceptType?: string | undefined;
+  onConceptTypeChange?: (next: string | undefined) => void;
+  conceptTypes?: ReadonlyArray<ConceptTypeDef>;
+  conceptTypeTestId?: string;
   aliases: string[];
   onAliasesChange: (next: string[]) => void;
   aliasTestIdPrefix: string;
@@ -32,6 +38,10 @@ export function ConceptBasicsCard({
   summary,
   onSummaryChange,
   summaryTestId,
+  conceptType,
+  onConceptTypeChange,
+  conceptTypes,
+  conceptTypeTestId,
   aliases,
   onAliasesChange,
   aliasTestIdPrefix,
@@ -69,6 +79,16 @@ export function ConceptBasicsCard({
           disabled={disabled}
           testId={summaryTestId}
         />
+
+        {onConceptTypeChange ? (
+          <ConceptTypeSelectField
+            value={conceptType}
+            onChange={onConceptTypeChange}
+            conceptTypes={conceptTypes ?? []}
+            disabled={disabled}
+            testId={conceptTypeTestId}
+          />
+        ) : null}
 
         <ChipListEditor
           label="别名"

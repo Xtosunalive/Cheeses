@@ -11,7 +11,6 @@ import {
   Drawer,
   Empty,
   Popconfirm,
-  Result,
   Spin,
   Tag,
   Tooltip,
@@ -31,13 +30,12 @@ export interface ConceptTypesDrawerProps {
   onClose: () => void;
 }
 
-/** 概念类型注册表抽屉（v3.0 M24 / VAL-13）：仅系统所有者可管理，推荐属性键名仅作预填提示。 */
+/** 概念类型注册表抽屉（v3.0 M24 / VAL-13）：全员只读查看，仅系统所有者可增删改；推荐属性键名仅作预填提示。 */
 export function ConceptTypesDrawer({ open, onClose }: ConceptTypesDrawerProps) {
   const { token } = theme.useToken();
   const { modal } = AntApp.useApp();
   const queryClient = useQueryClient();
   const auth = useOptionalAuth();
-  const isAuthPending = Boolean(auth?.isLoading && !auth.status);
   const isOwner = auth === null ? true : auth.status?.account?.system_role === "owner";
 
   const [sessionNonce, setSessionNonce] = useState(0);
@@ -73,13 +71,12 @@ export function ConceptTypesDrawer({ open, onClose }: ConceptTypesDrawerProps) {
   const typesQuery = useQuery({
     queryKey: ["ontology-concept-types"],
     queryFn: () => apiClient.listConceptTypes(),
-    enabled: open && isOwner,
+    enabled: open,
   });
 
   const onWriteError = (err: unknown, fallback: string) => {
     const message = err instanceof ApiClientError ? err.message : fallback;
     setFormError(message);
-    toast.error(message);
   };
 
   const saveMutation = useMutation({
@@ -146,19 +143,19 @@ export function ConceptTypesDrawer({ open, onClose }: ConceptTypesDrawerProps) {
       size={640}
       destroyOnHidden
       extra={
-        isOwner ? (
-          <div className="flex items-center gap-1.5">
-            <Tooltip title="刷新" trigger={["hover", "focus"]}>
-              <Button
-                type="text"
-                size="small"
-                aria-label="刷新"
-                icon={<RefreshCw aria-hidden="true" />}
-                loading={typesQuery.isFetching}
-                onClick={() => void typesQuery.refetch()}
-                data-testid="btn-refresh-concept-types"
-              />
-            </Tooltip>
+        <div className="flex items-center gap-1.5">
+          <Tooltip title="刷新" trigger={["hover", "focus"]}>
+            <Button
+              type="text"
+              size="small"
+              aria-label="刷新"
+              icon={<RefreshCw aria-hidden="true" />}
+              loading={typesQuery.isFetching}
+              onClick={() => void typesQuery.refetch()}
+              data-testid="btn-refresh-concept-types"
+            />
+          </Tooltip>
+          {isOwner ? (
             <Tooltip title="注册新类型" trigger={["hover", "focus"]}>
               <Button
                 type="primary"
@@ -174,19 +171,12 @@ export function ConceptTypesDrawer({ open, onClose }: ConceptTypesDrawerProps) {
                 data-testid="btn-add-concept-type"
               />
             </Tooltip>
-          </div>
-        ) : null
+          ) : null}
+        </div>
       }
     >
       <div key={sessionNonce} className="space-y-3" data-testid="concept-types-drawer">
-        {isAuthPending ? null : !isOwner ? (
-          <Result
-            status="403"
-            title="仅系统所有者可管理概念类型"
-            subTitle="当前账号无权查看或修改概念类型注册表。"
-            data-testid="concept-types-forbidden"
-          />
-        ) : typesQuery.isLoading ? (
+        {typesQuery.isLoading ? (
           <div className="flex justify-center py-12">
             <Spin />
           </div>
@@ -199,7 +189,7 @@ export function ConceptTypesDrawer({ open, onClose }: ConceptTypesDrawerProps) {
           />
         ) : (
           <>
-            {creating ? (
+            {isOwner && creating ? (
               <ConceptTypeInlineForm
                 key={`create-${sessionNonce}`}
                 mode="create"
@@ -212,12 +202,12 @@ export function ConceptTypesDrawer({ open, onClose }: ConceptTypesDrawerProps) {
               />
             ) : null}
             {items.length === 0 ? (
-              !creating ? (
+              !(isOwner && creating) ? (
                 <Empty description="尚未注册概念类型" data-testid="concept-types-empty" />
               ) : null
             ) : (
               items.map((item) =>
-                editingKey === item.key ? (
+                isOwner && editingKey === item.key ? (
                   <ConceptTypeInlineForm
                     key={`edit-${item.key}-${sessionNonce}`}
                     mode="edit"
@@ -255,43 +245,45 @@ export function ConceptTypesDrawer({ open, onClose }: ConceptTypesDrawerProps) {
                           </Typography.Text>
                         ) : null}
                       </div>
-                      <div className="flex shrink-0 items-center gap-1">
-                        <Tooltip title="编辑概念类型" trigger={["hover", "focus"]}>
-                          <Button
-                            type="text"
-                            size="small"
-                            aria-label={`编辑 ${item.label}`}
-                            icon={<Pencil />}
-                            disabled={busy}
-                            onClick={() => {
-                              setCreating(false);
-                              setFormError(null);
-                              setEditingKey(item.key);
-                            }}
-                            data-testid={`btn-edit-concept-type-${item.key}`}
-                          />
-                        </Tooltip>
-                        <Popconfirm
-                          title={`确认删除概念类型「${item.label}」？`}
-                          description="删除后新建或编辑概念将无法再选择该类型，已有概念文件不会被改写。"
-                          okText="确认删除"
-                          cancelText="取消"
-                          okButtonProps={{ danger: true }}
-                          onConfirm={() => deleteMutation.mutate(item.key)}
-                        >
-                          <Tooltip title="删除概念类型" trigger={["hover", "focus"]}>
+                      {isOwner ? (
+                        <div className="flex shrink-0 items-center gap-1">
+                          <Tooltip title="编辑概念类型" trigger={["hover", "focus"]}>
                             <Button
                               type="text"
                               size="small"
-                              danger
-                              aria-label={`删除 ${item.label}`}
-                              icon={<Trash2 />}
+                              aria-label={`编辑 ${item.label}`}
+                              icon={<Pencil />}
                               disabled={busy}
-                              data-testid={`btn-delete-concept-type-${item.key}`}
+                              onClick={() => {
+                                setCreating(false);
+                                setFormError(null);
+                                setEditingKey(item.key);
+                              }}
+                              data-testid={`btn-edit-concept-type-${item.key}`}
                             />
                           </Tooltip>
-                        </Popconfirm>
-                      </div>
+                          <Popconfirm
+                            title={`确认删除概念类型「${item.label}」？`}
+                            description="删除后新建或编辑概念将无法再选择该类型，已有概念文件不会被改写。"
+                            okText="确认删除"
+                            cancelText="取消"
+                            okButtonProps={{ danger: true }}
+                            onConfirm={() => deleteMutation.mutate(item.key)}
+                          >
+                            <Tooltip title="删除概念类型" trigger={["hover", "focus"]}>
+                              <Button
+                                type="text"
+                                size="small"
+                                danger
+                                aria-label={`删除 ${item.label}`}
+                                icon={<Trash2 />}
+                                disabled={busy}
+                                data-testid={`btn-delete-concept-type-${item.key}`}
+                              />
+                            </Tooltip>
+                          </Popconfirm>
+                        </div>
+                      ) : null}
                     </div>
                     {item.suggested_property_keys.length > 0 ? (
                       <div className="flex flex-wrap gap-1.5" data-testid={`type-keys-${item.key}`}>

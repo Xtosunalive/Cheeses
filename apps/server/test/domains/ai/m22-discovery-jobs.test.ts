@@ -314,4 +314,72 @@ describe("v3.0 M22 异步批量发现作业与块级派生缓存（VAL-16 / AC-R
     expect(afterBoot?.status).toBe("interrupted");
     expect(rebooted.services.store.discoveryJobs?.getActiveJob()).toBeNull();
   });
+
+  it("已有双链空草稿待确认概念经 AI 发现后自动回填简介与要点且重扫不丢失", async () => {
+    const { services } = await setupVaultWithLocalModel({
+      "notes/未命名.md": "# 未命名\n\n介绍 [[流式计算]] 与 [[背压控制]] 的协作机制。\n",
+    });
+
+    // 扫盘已先产出 wikilink 空草稿（无简介、无要点）
+    const before = services.store.getPendingConcept("流式计算");
+    expect(before?.origin).toBe("wikilink");
+    expect(before?.draft_summary ?? "").toBe("");
+
+    const callLlm: DiscoveryLlmCaller = async () => ({
+      content: JSON.stringify({
+        concepts: [
+          {
+            name: "流式计算",
+            key_points: ["低延迟逐条处理无界事件流"],
+            properties: { 延迟级别: "毫秒级" },
+            evidence: [
+              { locator: "L3", excerpt: "介绍 [[流式计算]] 与 [[背压控制]] 的协作机制。" },
+            ],
+            summary: "对持续到达的数据流进行实时增量计算的范式。",
+          },
+          {
+            name: "背压控制",
+            key_points: ["下游消费变慢时向上游反馈降速"],
+            properties: {},
+            evidence: [
+              { locator: "L3", excerpt: "介绍 [[流式计算]] 与 [[背压控制]] 的协作机制。" },
+            ],
+            summary: "防止生产者速率超过消费者能力导致内存溢出的流控机制。",
+          },
+        ],
+        clusters: [],
+        relations: [],
+      }),
+      provider: "local",
+      request_model: "qwen2.5:14b",
+      response_model: "qwen2.5:14b",
+      input_tokens: 100,
+      output_tokens: 80,
+      finish_reason: "stop",
+      latency_ms: 15,
+    });
+    const runner = new DiscoveryJobRunner({
+      store: services.store,
+      piiGuard: services.ai.piiGuard,
+      security: services.localSecurity,
+      callLlm,
+      retryDelayMs: 0,
+    });
+
+    const started = runner.startJob({ scope: "incremental_authorized" });
+    const done = await runner.waitForJob(started.job_id);
+    expect(done?.status).toBe("completed");
+
+    const enriched = services.ontology.getPendingConceptDetail("流式计算");
+    expect(enriched.draft_summary).toBe("对持续到达的数据流进行实时增量计算的范式。");
+    expect(enriched.draft_key_points).toEqual(["低延迟逐条处理无界事件流"]);
+    expect(enriched.draft_properties).toEqual({ 延迟级别: "毫秒级" });
+    expect(enriched.ready_to_confirm).toBe(true);
+
+    // 再次扫盘不得清空已回填的 AI 草稿
+    await services.documents.scanLibrary();
+    const afterRescan = services.ontology.getPendingConceptDetail("流式计算");
+    expect(afterRescan.draft_summary).toBe("对持续到达的数据流进行实时增量计算的范式。");
+    expect(afterRescan.draft_key_points).toEqual(["低延迟逐条处理无界事件流"]);
+  });
 });

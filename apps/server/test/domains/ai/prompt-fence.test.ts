@@ -65,6 +65,16 @@ describe("LLM 候选 Schema 键序守卫（ADR-093）", () => {
       }).success,
     ).toBe(false);
 
+    // 空白 summary 必须被拦截（防 trim 后落空简介）
+    expect(
+      LlmConceptCandidateSchema.safeParse({
+        name: "JWT",
+        summary: "   ",
+        key_points: ["要点一"],
+        evidence: [{ locator: "L1", excerpt: "原文行" }],
+      }).success,
+    ).toBe(false);
+
     // evidence 无硬上限（软上限 ≤3 落库截前 3，防止整批误杀）
     const manyEvidence = Array.from({ length: 5 }, (_, i) => ({
       locator: `L${i + 1}`,
@@ -94,6 +104,7 @@ describe("LLM 候选 Schema 键序守卫（ADR-093）", () => {
       expect(DISCOVERY_SYSTEM_PROMPT).toContain(key);
     }
     expect(DISCOVERY_SYSTEM_PROMPT).toContain("最强的 1-3 条证据");
+    expect(DISCOVERY_SYSTEM_PROMPT).toContain("[[概念名]]");
     // 整体输出 Schema 三段均可为空数组（json_object 形态不变）
     expect(LlmDiscoveryOutputSchema.safeParse({}).success).toBe(true);
   });

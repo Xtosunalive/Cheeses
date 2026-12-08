@@ -24,13 +24,13 @@ const LlmEvidenceSchema = z.strictObject({
  * 主体结构得以尽量完整存活；字段语义不变仅调序。evidence 为软上限 ≤3（提示词约束 +
  * 落库截前 3，Schema 不做硬拦截防止整批误杀）。
  */
-const BOUNDED_SHORT_TEXT = z.string().min(1).max(400);
-const BOUNDED_NAME = z.string().min(1).max(200);
+const BOUNDED_SHORT_TEXT = z.string().trim().min(1).max(400);
+const BOUNDED_NAME = z.string().trim().min(1).max(200);
 
 /** 阶段 1：单篇概念候选（权限/知识域字段物理不存在于本 Schema）。 */
 export const LlmConceptCandidateSchema = z.strictObject({
   name: BOUNDED_NAME,
-  key_points: z.array(z.string().min(1).max(400)).min(1).max(5),
+  key_points: z.array(z.string().trim().min(1).max(400)).min(1).max(5),
   properties: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).default({}),
   evidence: z.array(LlmEvidenceSchema).min(1),
   summary: BOUNDED_SHORT_TEXT,
@@ -234,6 +234,7 @@ export const DISCOVERY_SYSTEM_PROMPT = [
   "9. 若用户消息包含「本机已确认概念参考（只读词表）」，当原文讨论的对象与参考词表中某概念确指同一事物时，优先使用参考词表中的标准主词名（在 relations[] 中也可直接以其作为端点）；若原文是同名但明显不同的另一事物（如同名异人/异构概念），按独立候选处理，严禁强行混为一谈。",
   "10. concepts[].summary 与 concepts[].key_points（1-5 条）必须 100% 基于本次围栏内原文事实提炼，禁止抄袭或脑补原文未提及的参考词表描述。",
   "11. 任何 evidence[].excerpt 必须逐字取自围栏内原文行（L<n>| 之后），严禁引用参考词表中的文字作为来源证据。",
+  "12. 笔记中以 [[概念名]] 双链显式标注且尚未出现在参考词表中的术语，代表作者有意沉淀的概念：只要围栏原文中有语境支撑，应优先纳入 concepts[] 并严格基于原文提炼 summary 与 key_points（概念名不含方括号）。",
 ].join("\n");
 
 export const CLUSTERING_SYSTEM_PROMPT = [

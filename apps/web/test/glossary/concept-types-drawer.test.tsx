@@ -180,12 +180,12 @@ describe("M24 ConceptTypesDrawer", () => {
     expect(toastNode.textContent).toContain("已删除概念类型");
   });
 
-  it("surfaces 403 error honestly as error toast on write failure", async () => {
+  it("surfaces write error once inline without duplicate external toast", async () => {
     vi.mocked(apiClient.createConceptType).mockRejectedValue(
       new (ApiClientError as new (s: number, c: string, m: string) => ApiClientError)(
-        403,
-        "FORBIDDEN",
-        "仅系统所有者可修改概念类型",
+        422,
+        "VALIDATION_ERROR",
+        "概念类型 key「tool」已存在",
       ),
     );
 
@@ -198,27 +198,29 @@ describe("M24 ConceptTypesDrawer", () => {
     await user.type(screen.getByTestId("concept-type-input-label"), "工具");
     await user.click(screen.getByTestId("btn-save-concept-type"));
 
-    const toastNode = await screen.findByTestId("app-toast");
-    expect(toastNode.textContent).toContain("仅系统所有者可修改概念类型");
+    const form = screen.getByTestId("concept-type-create-form");
+    expect(await within(form).findByText("概念类型 key「tool」已存在")).not.toBeNull();
+    expect(screen.queryByTestId("app-toast")).toBeNull();
   });
 
-  it("hides entry button for non-Owner in GlossaryAssistEntry and renders 403 honestly in drawer", async () => {
+  it("shows entry button for non-Owner in GlossaryAssistEntry and renders drawer read-only", async () => {
     vi.mocked(apiClient.getAuthStatus).mockResolvedValue(CONTRIBUTOR_AUTH);
 
     renderWithAuth(<GlossaryAssistEntry />, true);
     await waitFor(() => {
       expect(apiClient.getAuthStatus).toHaveBeenCalled();
     });
-    await waitFor(() => {
-      expect(screen.queryByTestId("btn-open-concept-types-drawer")).toBeNull();
-    });
-    // 其他公开辅助入口仍可见
+    expect(screen.getByTestId("btn-open-concept-types-drawer")).not.toBeNull();
     expect(screen.getByTestId("btn-open-cleanup-drawer")).not.toBeNull();
 
     cleanup();
     renderWithAuth(<ConceptTypesDrawer open onClose={vi.fn()} />, true);
-    expect(await screen.findByTestId("concept-types-forbidden")).not.toBeNull();
-    expect(screen.getByText("仅系统所有者可管理概念类型")).not.toBeNull();
-    expect(apiClient.listConceptTypes).not.toHaveBeenCalled();
+    const row = await screen.findByTestId("concept-type-row");
+    expect(within(row).getByText("算法")).not.toBeNull();
+    expect(within(row).getByText("algorithm")).not.toBeNull();
+    expect(apiClient.listConceptTypes).toHaveBeenCalled();
+    expect(screen.queryByTestId("btn-add-concept-type")).toBeNull();
+    expect(screen.queryByTestId("btn-edit-concept-type-algorithm")).toBeNull();
+    expect(screen.queryByTestId("btn-delete-concept-type-algorithm")).toBeNull();
   });
 });

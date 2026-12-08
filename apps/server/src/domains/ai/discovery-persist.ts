@@ -32,6 +32,22 @@ export interface DiscoveryPersistDeps {
   readonly runId: string;
 }
 
+function mergeEvidenceList(
+  existing: readonly Evidence[],
+  incoming: readonly Evidence[],
+): Evidence[] {
+  const seen = new Set(existing.map((ev) => `${ev.document_id}\0${ev.locator}\0${ev.excerpt}`));
+  const merged = [...existing];
+  for (const ev of incoming) {
+    const key = `${ev.document_id}\0${ev.locator}\0${ev.excerpt}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      merged.push(ev);
+    }
+  }
+  return merged;
+}
+
 export function gateAndStoreConcept(
   concept: LlmDiscoveryOutput["concepts"][number],
   unit: ChunkCallUnit,
@@ -68,10 +84,6 @@ export function gateAndStoreConcept(
   if (certifiedHit) {
     return { outcome: "exists", name: restoredName, pendingKey: null };
   }
-  const existingPending = deps.store.getPendingConcept(norm);
-  if (existingPending) {
-    return { outcome: "exists", name: restoredName, pendingKey: existingPending.pending_key };
-  }
   const gated = toGatedConcept(
     concept,
     // M18（ADR-093）：evidence 软上限 ≤3——硬门全量核验后落库截前 3 条（最强证据优先）
@@ -87,6 +99,7 @@ export function gateAndStoreConcept(
         }),
       ),
   );
+  const restoredSummary = deps.piiGuard.restore(gated.draft_summary, unit.restoreMap).trim();
   const restoredProperties: Record<string, string | number | boolean> = {};
   for (const [key, value] of Object.entries(gated.draft_properties)) {
     restoredProperties[key] =
@@ -95,13 +108,42 @@ export function gateAndStoreConcept(
   const restoredKeyPoints = gated.draft_key_points
     .map((point) => deps.piiGuard.restore(point, unit.restoreMap).trim())
     .filter(Boolean);
+
+  const existingPending = deps.store.getPendingConcept(norm);
+  if (existingPending) {
+    // 已有待确认候选（如扫盘双链 wikilink 或划词速收 manual_selection）若缺简介/要点草稿，
+    // 用本轮 AI 提炼结果回填并合并证据；wikilink 同步升级为 llm_discovery 避免重扫清空草稿。
+    const existingSummary = (existingPending.draft_summary ?? "").trim();
+    const existingKeyPoints = (existingPending.draft_key_points ?? [])
+      .map((point) => point.trim())
+      .filter(Boolean);
+    const needsEnrich =
+      (existingSummary.length === 0 && restoredSummary.length > 0) ||
+      (existingKeyPoints.length === 0 && restoredKeyPoints.length > 0);
+    if (needsEnrich) {
+      const enriched: PendingConcept = {
+        ...existingPending,
+        origin: existingPending.origin === "wikilink" ? "llm_discovery" : existingPending.origin,
+        run_id: existingPending.run_id || deps.runId,
+        draft_summary: existingSummary.length > 0 ? existingPending.draft_summary : restoredSummary,
+        draft_key_points: existingKeyPoints.length > 0 ? existingKeyPoints : restoredKeyPoints,
+        draft_properties: {
+          ...restoredProperties,
+          ...(existingPending.draft_properties ?? {}),
+        },
+        evidence: mergeEvidenceList(existingPending.evidence, gated.evidence),
+      };
+      deps.store.upsertPendingConcept(enriched);
+    }
+    return { outcome: "exists", name: restoredName, pendingKey: existingPending.pending_key };
+  }
   const pending: PendingConcept = {
     pending_key: norm,
     origin: "llm_discovery",
     run_id: deps.runId,
     name: restoredName,
     certification: "pending",
-    draft_summary: deps.piiGuard.restore(gated.draft_summary, unit.restoreMap),
+    draft_summary: restoredSummary,
     draft_key_points: restoredKeyPoints,
     draft_properties: restoredProperties,
     evidence: gated.evidence,

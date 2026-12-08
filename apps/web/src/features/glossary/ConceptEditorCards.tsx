@@ -48,11 +48,13 @@ export function PropertiesCard({
   rows,
   onChange,
   disabled,
+  suggestedKeys,
   addTestId,
 }: {
   rows: PropertyRow[];
   onChange: (next: PropertyRow[]) => void;
   disabled?: boolean;
+  suggestedKeys?: ReadonlyArray<string>;
   addTestId: string;
 }) {
   return (
@@ -78,6 +80,7 @@ export function PropertiesCard({
         onChange={onChange}
         disabled={disabled}
         hideLabel
+        suggestedKeys={suggestedKeys}
         testIdPrefix="property"
       />
     </section>
