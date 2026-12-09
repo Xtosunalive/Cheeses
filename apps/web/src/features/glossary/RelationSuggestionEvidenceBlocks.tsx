@@ -1,4 +1,4 @@
-import type { RelationSuggestion } from "@cheeses/shared";
+import type { RelationSuggestion, WindowCooccurrenceHit } from "@cheeses/shared";
 import { Progress, Tooltip, Typography, theme } from "antd";
 
 /**
@@ -6,10 +6,15 @@ import { Progress, Tooltip, Typography, theme } from "antd";
  * 自 RelationSuggestionsDrawer 拆出守单文件 ≤ 400 行红线（AGENTS §3）。
  * 双路得分严格分区：文档共现 ‖ 已确认边图拓扑；窗口级共现仅作段落/行号下钻展示
  * （正交计分，不进综合分）；他人私有文档只显示标题，locator 原样展示。
+ * 返工轮 2 样稿：命中行 `L{n}` 可点（悬停见「在源文档中查看」），跳转由宿主注入。
  */
 export function RelationSuggestionEvidenceBlocks({
   suggestion,
-}: { suggestion: RelationSuggestion }) {
+  onOpenHit,
+}: {
+  suggestion: RelationSuggestion;
+  onOpenHit?: (hit: WindowCooccurrenceHit) => void;
+}) {
   const { token } = theme.useToken();
 
   return (
@@ -75,9 +80,29 @@ export function RelationSuggestionEvidenceBlocks({
           </div>
           <div className="space-y-1.5 rounded-lg p-2.5" style={{ background: token.colorBgLayout }}>
             {suggestion.window_cooccurrence.hits.map((hit) => (
-              <div key={`${hit.document_id}|${hit.locator}|${hit.line}`} className="space-y-0.5">
+              <div
+                key={`${hit.document_id}|${hit.locator}|${hit.line}`}
+                className="space-y-0.5"
+                data-testid={`evidence-hit-${hit.document_id}-${hit.line}`}
+              >
                 <Typography.Text className="micro">
-                  {hit.relative_path ? `${hit.title}（${hit.locator}）` : hit.title}
+                  {hit.relative_path ? (
+                    <>
+                      {hit.title}（
+                      <Tooltip title="在源文档中查看" trigger={["hover", "focus"]}>
+                        <Typography.Text
+                          className="micro cursor-pointer"
+                          style={{ color: token.colorPrimary }}
+                          onClick={() => onOpenHit?.(hit)}
+                        >
+                          {hit.locator}
+                        </Typography.Text>
+                      </Tooltip>
+                      ）
+                    </>
+                  ) : (
+                    hit.title
+                  )}
                 </Typography.Text>
                 <Typography.Paragraph className="mb-0!" type="secondary">
                   {hit.excerpt}

@@ -245,7 +245,7 @@ function AppWorkspace({
             onOpenCertified={openCertifiedConcept}
             onOpenPending={openPendingConcept}
             onOpenCreateConcept={() => setCreateConceptOpen(true)}
-            onOpenDocument={(documentId) => openDocument(documentId)}
+            onOpenDocument={openDocument}
             onJumpTarget={(jump) => navigate(jumpToRoute(jump))}
             onDomainNameResolved={setActiveDomainName}
           />

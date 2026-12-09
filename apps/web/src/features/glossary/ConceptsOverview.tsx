@@ -39,6 +39,8 @@ export interface ConceptsOverviewProps {
   onOpenCreateConcept: () => void;
   /** 组卡头 `jump` 直达（服务端已解析目标，App 层负责路由）。 */
   onJumpTarget: (jump: ConceptGroupJump) => void;
+  /** 建图建议证据 `L{n}` 行下钻（v3.1 返工轮 2；缺省时命中行只展示不跳转）。 */
+  onOpenDocument?: (documentId: string, lineNo?: number) => void;
   domainId?: string;
   embedded?: boolean;
   /** Initial list filters restored from the hash query (AC-R5-04 origin memory). */
@@ -62,6 +64,7 @@ export function ConceptsOverview({
   onOpenPending,
   onOpenCreateConcept,
   onJumpTarget,
+  onOpenDocument,
   domainId,
   embedded = false,
   initialFilters,
@@ -244,7 +247,11 @@ export function ConceptsOverview({
               onGroupByChange={(nextGroupBy) => applyFilter({ groupBy: nextGroupBy })}
               onCreateConcept={onOpenCreateConcept}
             />
-            <GlossaryAssistEntry domainId={domainId} onOpenCertified={onOpenCertified} />
+            <GlossaryAssistEntry
+              domainId={domainId}
+              onOpenCertified={onOpenCertified}
+              onOpenDocument={onOpenDocument}
+            />
           </div>
           <Tabs
             size="small"

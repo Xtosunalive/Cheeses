@@ -29,8 +29,10 @@ import type { OrgDirectory } from "./org-directory.js";
  *   一方名称已出现在另一方别名集（已被归并吸收）或 retired / invalid 项一律跳过；
  * - alias_glossary（v3.1 M25，ADR-104 / VAL-17）：`ontology.yaml#alias_glossary[]` 全局
  *   兜底词典桥接——任一 canonical 与其 aliases 双向归到该 canonical，两实体规范化名称映射到
- *   同一 canonical 即桥接碰撞（与 exact_norm 同级强信号记 1 分）；无表项覆盖的 ≤3 短英文
- *   歧义词仍标 `ambiguous=true` 禁批量合并（VAL-14 不回退）；删表项后桥接对不再命中；
+ *   同一 canonical 即桥接碰撞（与 exact_norm 同级强信号记 1 分）；词典背书对豁免短英文词
+ *   歧义（v3.1 返工轮 2 / #69 Owner 裁决：词典是 Owner 人工预存的确定性等值）；无表项覆盖
+ *   的 ≤3 短英文歧义词仍标 `ambiguous=true` 禁批量合并（VAL-14 不回退）；删表项后桥接对
+ *   不再命中、豁免同步失效；
  * - fts_neighbor：对每个词元经派生 FTS 检索近邻，仅保留「名称对称包含且不等值」的近邻对
  *   （记 0.6 分弱信号）——摘要级命中噪音过大，不进候选集；FTS 异常时静默降级不影响主信号；
  * - 已被 `decisions.yaml`（kind=dedupe）永久忽略的指纹绝不复现；pending 侧按 ADR-094
@@ -176,6 +178,8 @@ function buildCandidates(context: DedupeScanContext): DedupeCandidate[] {
 
   const sides = [...sideByEntity.values()];
   const byFingerprint = new Map<string, DedupeCandidate>();
+  // v3.1 返工轮 2（#69）：词典背书指纹集——短英文词护栏豁免的最终收敛依据
+  const glossaryBacked = new Set<string>();
   const recordCandidate = (
     left: SideRef,
     right: SideRef,
@@ -252,9 +256,26 @@ function buildCandidates(context: DedupeScanContext): DedupeCandidate[] {
           const b = group[j] as SideRef;
           if (a.kind === b.kind && a.id === b.id) continue; // 同实体跳过
           if (isAbsorbed(a, b) || isAbsorbed(b, a)) continue; // 已归并吸收跳过
+          glossaryBacked.add(
+            dedupeCandidateFingerprint(
+              { ref_kind: a.kind, ref_id: a.id },
+              { ref_kind: b.kind, ref_id: b.id },
+            ),
+          );
           recordCandidate(a, b, "alias_glossary", ALIAS_GLOSSARY_SCORE);
         }
       }
+    }
+    // 词典背书豁免：strip 短英文词歧义（跨域等其他原因保留；在全部 pass 结束后收敛，
+    // 覆盖「exact_norm 优先级胜出但词典亦背书」与「fts 弱信号同指纹并存」两类组合）
+    for (const fingerprint of glossaryBacked) {
+      const candidate = byFingerprint.get(fingerprint);
+      if (!candidate) continue;
+      const reasons = candidate.ambiguity_reasons.filter(
+        (reason) => reason !== "short_english_term",
+      );
+      candidate.ambiguity_reasons = reasons;
+      candidate.ambiguous = reasons.length > 0;
     }
   }
 

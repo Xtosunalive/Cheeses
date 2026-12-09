@@ -31,6 +31,8 @@ export interface RelationSuggestionsDrawerProps {
   onClose: () => void;
   /** 域工作区内打开时限定扫描范围（缺省全库）。 */
   domainId?: string;
+  /** 证据命中行 `L{n}` 下钻（v3.1 返工轮 2，App 层路由 source-detail + line）。 */
+  onOpenDocument?: (documentId: string, lineNo?: number) => void;
 }
 
 const STEWARD_WARNING = "涉及跨人或跨知识域，确认后将转目标知识域维护者审批";
@@ -40,6 +42,7 @@ export function RelationSuggestionsDrawer({
   open,
   onClose,
   domainId,
+  onOpenDocument,
 }: RelationSuggestionsDrawerProps) {
   const { token } = theme.useToken();
   const queryClient = useQueryClient();
@@ -240,8 +243,12 @@ export function RelationSuggestionsDrawer({
                       <Typography.Text strong>{suggestion.target.name}</Typography.Text>
                     </div>
 
-                    {/* 双路得分严格分区 + v3.1 窗口级共现第三块（拆分维护于 RelationSuggestionEvidenceBlocks） */}
-                    <RelationSuggestionEvidenceBlocks suggestion={suggestion} />
+                    {/* 双路得分严格分区 + v3.1 窗口级共现第三块（拆分维护于 RelationSuggestionEvidenceBlocks）；
+                        返工轮 2：L{n} 命中行下钻 source-detail 行定位 */}
+                    <RelationSuggestionEvidenceBlocks
+                      suggestion={suggestion}
+                      onOpenHit={(hit) => onOpenDocument?.(hit.document_id, hit.line)}
+                    />
 
                     <Typography.Paragraph className="mb-0!" type="secondary">
                       {suggestion.rationale_draft}

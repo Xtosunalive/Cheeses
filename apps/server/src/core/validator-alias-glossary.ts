@@ -41,8 +41,8 @@ export function validateAliasGlossaryDefs(
     );
   }
 
-  // 第一遍：canonical 非空 + 全表唯一（normalizeTerm 同形判重）
-  const canonicalShapes = new Set<string>();
+  // 第一遍：canonical 非空 + 全表唯一（normalizeTerm 同形判重；报错点名既有词条）
+  const canonicalShapes = new Map<string, string>();
   for (const entry of entries) {
     const canonical = entry.canonical.trim();
     if (canonical.length === 0) {
@@ -58,106 +58,106 @@ export function validateAliasGlossaryDefs(
       });
     }
     const shape = normalizeTerm(canonical);
-    if (canonicalShapes.has(shape)) {
+    const existingCanonical = canonicalShapes.get(shape);
+    if (existingCanonical !== undefined) {
       throw new CheesesError(
         422,
         "VALIDATION_ERROR",
-        `规范词 "${canonical}" 在别名词典中重复（与既有规范词同形，仅大小写/空白差异亦判重）。`,
+        `规范词 "${canonical}" 与词条「${existingCanonical}」同名（仅大小写/空白差异也算同一个词）——请只保留一处登记，其余改挂为它的别名。`,
         {
           details: [
             {
               rule: "VAL-17",
               ...(file ? { file } : {}),
               field: "alias_glossary.canonical",
-              message: `canonical "${canonical}" 必须全表唯一（normalizeTerm 同形判重）`,
+              message: `规范词 "${canonical}" 与词条「${existingCanonical}」同名`,
             },
           ],
-          remediation: "请合并重复规范词，或将其中一条改挂到既有规范词的别名下。",
+          remediation: `请删除其一，只保留「${existingCanonical}」词条。`,
         },
       );
     }
-    canonicalShapes.add(shape);
+    canonicalShapes.set(shape, canonical);
   }
 
-  // 第二遍：别名非空、条内与全表双重去重、不得与任何规范词撞形（召回单 Map 同键防覆盖）
-  const aliasShapes = new Set<string>();
+  // 第二遍：别名非空、条内与全表双重去重、不得与任何规范词撞形（召回单 Map 同键防覆盖；
+  // 报错一律点名既有词条并给出解法，零开发腔）
+  const aliasShapes = new Map<string, { alias: string; canonical: string }>();
   for (const entry of entries) {
+    const canonical = entry.canonical.trim();
     const seenInEntry = new Set<string>();
     for (const rawAlias of entry.aliases) {
       const alias = rawAlias.trim();
       if (alias.length === 0) {
-        throw new CheesesError(
-          422,
-          "VALIDATION_ERROR",
-          `规范词 "${entry.canonical.trim()}" 的别名不能为空。`,
-          {
-            details: [
-              {
-                rule: "VAL-17",
-                ...(file ? { file } : {}),
-                field: "alias_glossary.aliases",
-                message: "aliases 不能包含空白字符串",
-              },
-            ],
-          },
-        );
+        throw new CheesesError(422, "VALIDATION_ERROR", `词条「${canonical}」的别名不能为空。`, {
+          details: [
+            {
+              rule: "VAL-17",
+              ...(file ? { file } : {}),
+              field: "alias_glossary.aliases",
+              message: "aliases 不能包含空白字符串",
+            },
+          ],
+        });
       }
       const shape = normalizeTerm(alias);
       if (seenInEntry.has(shape)) {
         throw new CheesesError(
           422,
           "VALIDATION_ERROR",
-          `规范词 "${entry.canonical.trim()}" 的别名 "${alias}" 条内重复（含大小写/空白变体）。`,
+          `词条「${canonical}」的别名 "${alias}" 在本条内重复（仅大小写/空白差异也算同一个词）——请删掉重复项。`,
           {
             details: [
               {
                 rule: "VAL-17",
                 ...(file ? { file } : {}),
                 field: "alias_glossary.aliases",
-                message: `别名 "${alias}" 必须条内去重（normalizeTerm 同形判重）`,
+                message: `别名 "${alias}" 在词条「${canonical}」内重复`,
               },
             ],
           },
         );
       }
-      if (aliasShapes.has(shape)) {
+      const existingAlias = aliasShapes.get(shape);
+      if (existingAlias !== undefined) {
         throw new CheesesError(
           422,
           "VALIDATION_ERROR",
-          `别名 "${alias}" 与其他条目的别名同形（召回链路单键会被静默覆盖，跨条亦判重）。`,
+          `别名 "${alias}" 已被词条「${existingAlias.canonical}」占用——同一个词只能登记在一处，请保留一处并删除其余。`,
           {
             details: [
               {
                 rule: "VAL-17",
                 ...(file ? { file } : {}),
                 field: "alias_glossary.aliases",
-                message: `别名 "${alias}" 必须全表唯一（normalizeTerm 同形判重）`,
+                message: `别名 "${alias}" 已被词条「${existingAlias.canonical}」占用`,
               },
             ],
-            remediation: "请保留一处登记并删除其余条目中的同形别名。",
+            remediation: `请编辑「${existingAlias.canonical}」词条，把要加的词并入它的别名。`,
           },
         );
       }
-      if (canonicalShapes.has(shape)) {
+      const existingCanonical = canonicalShapes.get(shape);
+      if (existingCanonical !== undefined) {
         throw new CheesesError(
           422,
           "VALIDATION_ERROR",
-          `别名 "${alias}" 与既有规范词撞形（canonical 命名空间唯一，大小写/空白差异亦判重）。`,
+          `别名 "${alias}" 已是词条「${existingCanonical}」的规范词——请编辑「${existingCanonical}」词条添加别名，或换一个写法。`,
           {
             details: [
               {
                 rule: "VAL-17",
                 ...(file ? { file } : {}),
                 field: "alias_glossary.aliases",
-                message: `别名 "${alias}" 不得与任何 canonical 撞形`,
+                message: `别名 "${alias}" 已是词条「${existingCanonical}」的规范词`,
               },
             ],
-            remediation: "请将撞名词直接登记为规范词，或改用其他别名写法。",
+            remediation: `请编辑「${existingCanonical}」词条添加别名，或换一个写法。`,
           },
         );
       }
       seenInEntry.add(shape);
-      aliasShapes.add(shape);
+      aliasShapes.set(shape, { alias, canonical });
     }
     if (seenInEntry.size === 0) {
       throw new CheesesError(

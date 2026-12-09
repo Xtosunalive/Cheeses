@@ -1005,7 +1005,7 @@ test.describe("v3.1 M25 剧本 27④（真浏览器）：图谱分量高亮与�
       await page.getByTestId("graph-component-filter").click();
       const largestOption = page
         .locator(".ant-select-dropdown:visible .ant-select-item-option")
-        .filter({ hasText: "分量 1（6 概念）" })
+        .filter({ hasText: "群组 1" })
         .first();
       await expect(largestOption).toBeVisible();
       await largestOption.click();

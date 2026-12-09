@@ -192,13 +192,13 @@ describe("M25 RelationImpactPreviewModal", () => {
       });
     });
     expect(await screen.findByTestId("relation-impact-preview-modal")).not.toBeNull();
-    // 按跳数分组的受影响节点 + 跳数分布裸数字 + 将被重指的关系清单（弹窗作用域内断言）
+    // Timeline 轴（返工轮 2）：按跳数分组的受影响节点 + 组级裸数字 + 将被重指的关系清单
     const modal = screen.getByTestId("relation-impact-preview-modal");
-    expect(within(modal).getByText("受影响概念 2")).not.toBeNull();
+    expect(within(modal).getByText(/受影响概念 2/)).not.toBeNull();
     expect(within(modal).getByTestId("impact-hop-group-1").textContent).toContain("消息队列");
     expect(within(modal).getByTestId("impact-hop-group-2").textContent).toContain("流处理");
-    expect(within(modal).getByText("第 1 跳 1")).not.toBeNull();
-    expect(within(modal).getByText("采纳后将重新指向的既有关系")).not.toBeNull();
+    expect(within(modal).getByText("第 1 跳")).not.toBeNull();
+    expect(within(modal).getByText("将被重指的关系")).not.toBeNull();
     expect(within(modal).getByText("配合使用")).not.toBeNull();
 
     await user.click(screen.getByTestId("impact-preview-hops-switch"));

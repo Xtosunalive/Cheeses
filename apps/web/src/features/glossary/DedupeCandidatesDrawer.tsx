@@ -4,7 +4,6 @@ import { toast } from "@/lib/toast";
 import type { DedupeCandidate } from "@cheeses/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Alert,
   Button,
   Checkbox,
   Drawer,
@@ -18,6 +17,7 @@ import {
 } from "antd";
 import { ArrowLeftRight, ChevronDown, ChevronUp, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { DedupeAmbiguityNotice, ambiguityNoticeText } from "./DedupeAmbiguityNotice";
 import { DedupeRefBlock } from "./DedupeRefBlock";
 import {
   RelationImpactPreviewModal,
@@ -37,8 +37,6 @@ const MATCH_REASON_LABELS = {
   // v3.1 M25（ADR-104 / VAL-17）：别名词典召回桥接档（Wave 2 Agent-Web 接手抽屉细化）
   alias_glossary: "别名词典召回",
 } as const;
-
-const AMBIGUITY_TOOLTIP = "短英文词或跨知识域候选，禁止批量合并，需展开对比后逐条裁决";
 
 /** 去重候选抽屉（v3.0 M23 / VAL-14）：扫描 → 逐条裁决 / 非歧义批量合并 / 永久忽略。 */
 export function DedupeCandidatesDrawer({ open, onClose, domainId }: DedupeCandidatesDrawerProps) {
@@ -258,7 +256,7 @@ export function DedupeCandidatesDrawer({ open, onClose, domainId }: DedupeCandid
                     </div>
                   </div>
                   {candidate.ambiguous ? (
-                    <Alert type="warning" showIcon title={AMBIGUITY_TOOLTIP} />
+                    <DedupeAmbiguityNotice reasons={candidate.ambiguity_reasons} />
                   ) : null}
                   {evidenceItems.length > 0 || candidate.ambiguous ? (
                     <div className="space-y-1.5">
@@ -342,7 +340,9 @@ export function DedupeCandidatesDrawer({ open, onClose, domainId }: DedupeCandid
                       </Button>
                     ) : null}
                     <Tooltip
-                      title={mergeLocked ? AMBIGUITY_TOOLTIP : undefined}
+                      title={
+                        mergeLocked ? ambiguityNoticeText(candidate.ambiguity_reasons) : undefined
+                      }
                       trigger={["hover", "focus"]}
                     >
                       <span className="inline-flex">

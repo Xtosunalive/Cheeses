@@ -137,7 +137,9 @@ describe("VAL-17 别名词典全表校验（validator-alias-glossary）", () => 
       ]),
     );
     expectVal17(variantCanonical, "alias_glossary.canonical");
-    expect(variantCanonical.message).toContain("同形");
+    // 返工轮 2 报错人话化：点名既有词条（原文「同名（仅大小写/空白差异也算同一个词）」）
+    expect(variantCanonical.message).toContain("同名");
+    expect(variantCanonical.message).toContain("Kafka");
 
     // 跨条别名同形（召回链路单键静默覆盖）→ 全表双重去重拦截
     const crossEntryAlias = capture(() =>
@@ -147,7 +149,8 @@ describe("VAL-17 别名词典全表校验（validator-alias-glossary）", () => 
       ]),
     );
     expectVal17(crossEntryAlias, "alias_glossary.aliases");
-    expect(crossEntryAlias.message).toContain("同形");
+    // 返工轮 2 报错人话化：点名占用词条「Kafka」并指明解法
+    expect(crossEntryAlias.message).toContain("已被词条「Kafka」占用");
 
     // 跨条别名仅大小写差异 → 同形拦截
     const crossEntryCaseVariant = capture(() =>

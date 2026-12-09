@@ -19,7 +19,7 @@ export interface GlossaryWorkspaceProps {
   onOpenCertified: (conceptId: string) => void;
   onOpenPending: (pendingKey: string) => void;
   onOpenCreateConcept: () => void;
-  onOpenDocument: (documentId: string) => void;
+  onOpenDocument: (documentId: string, lineNo?: number) => void;
   onJumpTarget: (jump: ConceptGroupJump) => void;
   onDomainNameResolved?: (name: string) => void;
   initialScope?: GlossaryScope;
@@ -173,6 +173,7 @@ export function GlossaryWorkspace({
                 onOpenPending={onOpenPending}
                 onOpenCreateConcept={onOpenCreateConcept}
                 onJumpTarget={onJumpTarget}
+                onOpenDocument={onOpenDocument}
                 initialFilters={initialFilters}
                 onFiltersChange={(filters) =>
                   // v3.1 M25：本地分组维度（type / lifecycle）不入 URL hash（路由白名单不感知），
@@ -212,6 +213,7 @@ export function GlossaryWorkspace({
             onOpenPending={onOpenPending}
             onOpenCreateConcept={onOpenCreateConcept}
             onJumpTarget={onJumpTarget}
+            onOpenDocument={onOpenDocument}
             initialFilters={initialFilters}
             onFiltersChange={(filters) =>
               // v3.1 M25：本地分组维度（type / lifecycle）不入 URL hash（路由白名单不感知），

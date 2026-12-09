@@ -464,4 +464,87 @@ describe("AssistService.scanDedupe alias_glossary 召回路（v3.1 M25，ADR-104
     closeStore(services.store);
     vault.cleanup();
   });
+
+  it("词典背书豁免短词歧义（v3.1 返工轮 2 / #69）：入表后 exact 碰撞短词对 ambiguous=false 可批量合并；删表即恢复歧义", async () => {
+    const vault = createTempVault("cheeses-assist-dedupe-glossary-waive-");
+    writeVaultFile(vault.realDir, "notes/ai.md", "# AI\n\n见 [[AI]] 双链。\n");
+    const { services } = createApp({ libraryRealDir: vault.realDir, watcherEnabled: false });
+    await services.documents.scanLibrary();
+    // 词典背书：短英文词 AI 归到规范词「人工智能」
+    await services.aliasGlossary.upsertAliasGlossaryEntry(
+      { canonical: "人工智能", aliases: ["AI"] },
+      LOCAL_OWNER,
+    );
+    const concept = await services.command.createConcept({
+      name: "AI",
+      summary: "人工智能总称。",
+      key_points: ["要点一"],
+      aliases: [],
+      tags: [],
+      properties: {},
+      allow_duplicate_name: true,
+    });
+    const doc = services.store.listDocuments()[0]!;
+    const pendingKey = normalizeTerm("AI");
+    services.store.upsertPendingConcept({
+      pending_key: pendingKey,
+      origin: "wikilink",
+      run_id: "",
+      name: "AI",
+      certification: "pending",
+      evidence: [
+        {
+          document_id: doc.document.id,
+          relative_path: doc.document.relative_path,
+          content_hash: doc.document.content_hash,
+          locator: "L3",
+          excerpt: "见 [[AI]] 双链。",
+        },
+      ],
+    });
+
+    const assertPair = () =>
+      services.assist
+        .scanDedupe({})
+        .items.find(
+          (item) =>
+            item.left_ref.ref_id === concept.concept.id && item.right_ref.ref_id === pendingKey,
+        );
+
+    // 入表：exact_norm 优先级仍胜出，但词典背书豁免短词歧义 → 可批量合并
+    const bridged = assertPair();
+    expect(bridged).toBeDefined();
+    expect(bridged!.match_reason).toBe("exact_norm");
+    expect(bridged!.ambiguous).toBe(false);
+    expect(bridged!.ambiguity_reasons).not.toContain("short_english_term");
+
+    // 删表项：背书失效，护栏回归——同名碰撞短词对重新 ambiguous=true
+    await services.aliasGlossary.removeAliasGlossaryEntry("人工智能", LOCAL_OWNER);
+    const stripped = assertPair();
+    expect(stripped).toBeDefined();
+    expect(stripped!.match_reason).toBe("exact_norm");
+    expect(stripped!.ambiguous).toBe(true);
+    expect(stripped!.ambiguity_reasons).toContain("short_english_term");
+
+    // 重新入表后批量合并整批成功（pending 被吸收）
+    await services.aliasGlossary.upsertAliasGlossaryEntry(
+      { canonical: "人工智能", aliases: ["AI"] },
+      LOCAL_OWNER,
+    );
+    const okBatch = await services.assistAdoption.batchAcceptDedupe(
+      [
+        {
+          left_ref_kind: "concept",
+          left_ref_id: concept.concept.id,
+          right_ref_kind: "pending",
+          right_ref_id: pendingKey,
+        },
+      ],
+      LOCAL_OWNER,
+    );
+    expect(okBatch.applied_count).toBe(1);
+    expect(services.store.getPendingConcept(pendingKey)).toBeUndefined();
+    closeStore(services.store);
+    vault.cleanup();
+  });
 });

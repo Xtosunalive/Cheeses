@@ -11,6 +11,8 @@ export interface GlossaryAssistEntryProps {
   domainId?: string;
   /** 清理清单「去处理」直达概念详情。 */
   onOpenCertified?: (conceptId: string) => void;
+  /** 建图建议证据 `L{n}` 行下钻（v3.1 返工轮 2，App 层路由 source-detail + line）。 */
+  onOpenDocument?: (documentId: string, lineNo?: number) => void;
 }
 
 /**
@@ -18,7 +20,11 @@ export interface GlossaryAssistEntryProps {
  * 去重候选 / 建图建议（M23）+ 清理清单 / 概念类型（M24）+ 别名词典（v3.1 M25，
  * 非 Owner 只读查看，Owner 可管理）；全部抽屉打开才发请求，关闭态零 DOM 与零请求。
  */
-export function GlossaryAssistEntry({ domainId, onOpenCertified }: GlossaryAssistEntryProps) {
+export function GlossaryAssistEntry({
+  domainId,
+  onOpenCertified,
+  onOpenDocument,
+}: GlossaryAssistEntryProps) {
   const [dedupeOpen, setDedupeOpen] = useState(false);
   const [relationOpen, setRelationOpen] = useState(false);
   const [cleanupOpen, setCleanupOpen] = useState(false);
@@ -80,6 +86,7 @@ export function GlossaryAssistEntry({ domainId, onOpenCertified }: GlossaryAssis
         open={relationOpen}
         onClose={() => setRelationOpen(false)}
         domainId={domainId}
+        onOpenDocument={onOpenDocument}
       />
       <CleanupListDrawer
         open={cleanupOpen}

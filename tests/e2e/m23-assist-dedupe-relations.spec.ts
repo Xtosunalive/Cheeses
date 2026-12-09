@@ -1475,7 +1475,9 @@ test.describe("v3.0 M23 剧本 23–24：概念库去重抽屉、建图建议双
       const dedupeDrawer = page.getByTestId("dedupe-drawer");
       await expect(dedupeDrawer).toBeVisible();
       await expect(dedupeDrawer.getByTestId("dedupe-candidate-row").first()).toBeVisible();
-      await expect(dedupeDrawer).toContainText("短英文词或跨知识域候选，禁止批量合并");
+      // v3.1 返工轮 2：歧义提示按真实命中原因分项人话展示（此刻抽屉内为短词候选；
+      // 跨域句式由 apps/web/test/glossary/dedupe-drawer.test.tsx 夹具覆盖）
+      await expect(dedupeDrawer).toContainText("短英文词易撞义，禁批量合并，请展开对比后逐条裁决");
       if (captureDir) {
         await waitForOverlaysSettled();
         await page.screenshot({

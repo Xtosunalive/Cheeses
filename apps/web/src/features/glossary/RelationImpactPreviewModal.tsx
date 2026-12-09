@@ -1,8 +1,15 @@
 import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { apiClient } from "@/lib/api-client";
-import { relationTypeDisplayName } from "@cheeses/shared";
+import {
+  type HopCount,
+  type ImpactNode,
+  type RelationImpactPreviewResponse,
+  type RepointedRelation,
+  relationTypeDisplayName,
+} from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Empty, Modal, Segmented, Spin, Typography, theme } from "antd";
+import { Button, Empty, Modal, Segmented, Spin, Timeline, Typography, theme } from "antd";
+import { ArrowRight } from "lucide-react";
 import { useMemo, useState } from "react";
 
 export interface RelationImpactPreviewTarget {
@@ -14,20 +21,176 @@ export interface RelationImpactPreviewTarget {
   relation_type: string;
 }
 
-export interface RelationImpactPreviewModalProps {
-  open: boolean;
-  onClose: () => void;
-  target: RelationImpactPreviewTarget | null;
+const HOP_LABELS: Record<number, string> = { 1: "第 1 跳", 2: "第 2 跳", 3: "第 3 跳" };
+
+/** 重指关系行（树叶子）：源 —类型→ 目标，中文名间以 lucide 箭头衔接（.lucide 单源尺寸）。 */
+function RepointedRelationRow({ rel }: { rel: RepointedRelation }) {
+  return (
+    <span className="inline-flex items-center gap-1">
+      <Typography.Text>{rel.source_name}</Typography.Text>
+      <ArrowRight aria-hidden="true" />
+      <Typography.Text type="secondary">
+        {relationTypeDisplayName(rel.relation_type)}
+      </Typography.Text>
+      <ArrowRight aria-hidden="true" />
+      <Typography.Text>{rel.target_name}</Typography.Text>
+    </span>
+  );
 }
 
-const HOP_LABELS: Record<number, string> = { 1: "第 1 跳", 2: "第 2 跳", 3: "第 3 跳" };
+/**
+ * 预览正文（纯展示，v3.1 返工轮 2 样稿定稿：antd Timeline 轴形态）。
+ * 数据经 props 注入——生产路径由 RelationImpactPreviewBody 接 Query 传入。
+ */
+function RelationImpactPreviewContent({
+  target,
+  maxHops,
+  onMaxHopsChange,
+  loading,
+  error,
+  onRetry,
+  data,
+}: {
+  target: RelationImpactPreviewTarget;
+  maxHops: 2 | 3;
+  onMaxHopsChange: (hops: 2 | 3) => void;
+  loading: boolean;
+  error: unknown | null;
+  onRetry: () => void;
+  data: RelationImpactPreviewResponse | undefined;
+}) {
+  const { token } = theme.useToken();
+
+  const nodesByHop = useMemo(() => {
+    const groups = new Map<number, ImpactNode[]>();
+    for (const node of data?.affected_nodes ?? []) {
+      const bucket = groups.get(node.hop) ?? [];
+      bucket.push(node);
+      groups.set(node.hop, bucket);
+    }
+    return groups;
+  }, [data]);
+
+  const hopCounts = useMemo(() => {
+    const map = new Map<number, number>();
+    for (const item of (data?.hop_distribution ?? []) as HopCount[]) {
+      map.set(item.hop, item.count);
+    }
+    return map;
+  }, [data]);
+
+  const repointed = data?.repointed_relations ?? [];
+  const affectedTotal = data?.affected_nodes.length ?? 0;
+  // 深度口径与当前预览跳数一致（选 2 跳时不预告 3 跳的深度）
+  const deepestHop = [1, 2, 3].slice(0, maxHops).reduce((max, hop) => {
+    const bucket = nodesByHop.get(hop) ?? [];
+    return bucket.length > 0 ? Math.max(max, hop) : max;
+  }, 0);
+
+  const timelineItems = useMemo(() => {
+    const items: { key: string; children: React.ReactNode }[] = [];
+    for (const hop of [1, 2, 3].slice(0, maxHops)) {
+      const bucket = nodesByHop.get(hop) ?? [];
+      if (bucket.length === 0) continue;
+      items.push({
+        key: `hop-${hop}`,
+        children: (
+          <div className="space-y-1" data-testid={`impact-hop-group-${hop}`}>
+            <div className="flex items-center gap-1.5">
+              <Typography.Text strong>{HOP_LABELS[hop]}</Typography.Text>
+              <Typography.Text type="secondary" className="tabular-nums">
+                {bucket.length}
+              </Typography.Text>
+            </div>
+            {bucket.map((node) => (
+              <Typography.Text key={node.concept_id} className="block!">
+                {node.name}
+              </Typography.Text>
+            ))}
+          </div>
+        ),
+      });
+    }
+    if (repointed.length > 0) {
+      items.push({
+        key: "repointed",
+        children: (
+          <div className="space-y-1" data-testid="impact-repointed-list">
+            <div className="flex items-center gap-1.5">
+              <Typography.Text strong>将被重指的关系</Typography.Text>
+              <Typography.Text type="secondary" className="tabular-nums">
+                {repointed.length}
+              </Typography.Text>
+            </div>
+            {repointed.map((rel) => (
+              <div key={`${rel.source_id}|${rel.target_id}|${rel.relation_type}`}>
+                <RepointedRelationRow rel={rel} />
+              </div>
+            ))}
+          </div>
+        ),
+      });
+    }
+    return items;
+  }, [maxHops, nodesByHop, repointed]);
+
+  return (
+    <div className="space-y-3" data-testid="relation-impact-preview-modal">
+      <div className="flex items-center justify-between gap-2">
+        {affectedTotal > 0 || repointed.length > 0 ? (
+          <Typography.Text type="secondary">
+            采纳 {target.source_name} ⇢ {target.target_name} 后：受影响概念 {affectedTotal}
+            、重指关系 {repointed.length}
+            {deepestHop > 0 ? `、最深 ${deepestHop} 跳` : ""}
+          </Typography.Text>
+        ) : (
+          <span />
+        )}
+        <Segmented<2 | 3>
+          size="small"
+          value={maxHops}
+          onChange={onMaxHopsChange}
+          options={[
+            { label: "2 跳", value: 2 },
+            { label: "3 跳", value: 3 },
+          ]}
+          aria-label="预览跳数"
+          data-testid="impact-preview-hops-switch"
+        />
+      </div>
+      {loading ? (
+        <div className="flex justify-center py-8">
+          <Spin />
+        </div>
+      ) : error ? (
+        <QueryErrorState error={error} onRetry={onRetry} compact testId="impact-preview-error" />
+      ) : data ? (
+        <>
+          {data.truncated ? (
+            <Typography.Text type="warning">已超出跳数上限，仅展示前 {maxHops} 跳</Typography.Text>
+          ) : null}
+          {affectedTotal === 0 && repointed.length === 0 ? (
+            <Empty
+              description="该前沿暂不影响其他概念"
+              image={Empty.PRESENTED_IMAGE_SIMPLE}
+              data-testid="impact-preview-empty"
+            />
+          ) : (
+            <div className="pt-1" data-testid="impact-preview-timeline">
+              <Timeline items={timelineItems} />
+            </div>
+          )}
+        </>
+      ) : null}
+    </div>
+  );
+}
 
 /**
  * 弹窗体（仅 open 时挂载）：queryKey 随目标与跳数，挂载即拉取；卸载 + gcTime 0 即弃缓存。
  * 关闭/取消零残留由构造保证——重开是全新挂载，重新拉取、跳数选择复位。
  */
 function RelationImpactPreviewBody({ target }: { target: RelationImpactPreviewTarget }) {
-  const { token } = theme.useToken();
   const [maxHops, setMaxHops] = useState<2 | 3>(2);
 
   const impactQuery = useQuery({
@@ -49,129 +212,16 @@ function RelationImpactPreviewBody({ target }: { target: RelationImpactPreviewTa
     gcTime: 0,
   });
 
-  const nodesByHop = useMemo(() => {
-    const groups = new Map<number, { concept_id: string; name: string }[]>();
-    for (const node of impactQuery.data?.affected_nodes ?? []) {
-      const bucket = groups.get(node.hop) ?? [];
-      bucket.push({ concept_id: node.concept_id, name: node.name });
-      groups.set(node.hop, bucket);
-    }
-    return groups;
-  }, [impactQuery.data]);
-
-  const hopCounts = useMemo(() => {
-    const map = new Map<number, number>();
-    for (const item of impactQuery.data?.hop_distribution ?? []) {
-      map.set(item.hop, item.count);
-    }
-    return map;
-  }, [impactQuery.data]);
-
-  const affectedTotal = impactQuery.data?.affected_nodes.length ?? 0;
-  const truncated = impactQuery.data?.truncated === true;
-  const repointed = impactQuery.data?.repointed_relations ?? [];
-
   return (
-    <div className="space-y-3" data-testid="relation-impact-preview-modal">
-      <Typography.Text type="secondary">
-        沿已确认关系链查看 {target.source_name} 与 {target.target_name} 采纳后的传播范围
-      </Typography.Text>
-      <Segmented<2 | 3>
-        size="small"
-        value={maxHops}
-        onChange={setMaxHops}
-        options={[
-          { label: "2 跳", value: 2 },
-          { label: "3 跳", value: 3 },
-        ]}
-        aria-label="预览跳数"
-        data-testid="impact-preview-hops-switch"
-      />
-      {impactQuery.isLoading ? (
-        <div className="flex justify-center py-8">
-          <Spin />
-        </div>
-      ) : impactQuery.isError ? (
-        <QueryErrorState
-          error={impactQuery.error}
-          onRetry={() => void impactQuery.refetch()}
-          compact
-          testId="impact-preview-error"
-        />
-      ) : impactQuery.data ? (
-        <>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <Typography.Text type="secondary">受影响概念 {affectedTotal}</Typography.Text>
-            {[1, 2, 3].slice(0, maxHops).map((hop) =>
-              hopCounts.has(hop) ? (
-                <Typography.Text key={hop} type="secondary" className="tabular-nums">
-                  {HOP_LABELS[hop]} {hopCounts.get(hop) ?? 0}
-                </Typography.Text>
-              ) : null,
-            )}
-          </div>
-          {truncated ? (
-            <Typography.Text type="warning">已超出跳数上限，仅展示前 {maxHops} 跳</Typography.Text>
-          ) : null}
-          {affectedTotal === 0 && repointed.length === 0 ? (
-            <Empty
-              description="该前沿暂不影响其他概念"
-              image={Empty.PRESENTED_IMAGE_SIMPLE}
-              data-testid="impact-preview-empty"
-            />
-          ) : (
-            <>
-              {[1, 2, 3].slice(0, maxHops).map((hop) => {
-                const bucket = nodesByHop.get(hop) ?? [];
-                if (bucket.length === 0) return null;
-                return (
-                  <div key={hop} className="space-y-1" data-testid={`impact-hop-group-${hop}`}>
-                    <Typography.Text type="secondary">{HOP_LABELS[hop]}</Typography.Text>
-                    <div className="flex flex-wrap gap-1.5">
-                      {bucket.map((node) => (
-                        <Typography.Text
-                          key={node.concept_id}
-                          className="rounded px-1.5 py-px"
-                          style={{
-                            background: token.colorFillQuaternary,
-                            color: token.colorText,
-                          }}
-                        >
-                          {node.name}
-                        </Typography.Text>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })}
-              {repointed.length > 0 ? (
-                <div className="space-y-1" data-testid="impact-repointed-list">
-                  <Typography.Text type="secondary">采纳后将重新指向的既有关系</Typography.Text>
-                  {repointed.map((rel) => (
-                    <div
-                      key={`${rel.source_id}|${rel.target_id}|${rel.relation_type}`}
-                      className="flex flex-wrap items-center gap-1.5"
-                    >
-                      <Typography.Text>{rel.source_name}</Typography.Text>
-                      <span aria-hidden="true" style={{ color: token.colorTextQuaternary }}>
-                        —
-                      </span>
-                      <Typography.Text type="secondary">
-                        {relationTypeDisplayName(rel.relation_type)}
-                      </Typography.Text>
-                      <span aria-hidden="true" style={{ color: token.colorTextQuaternary }}>
-                        —
-                      </span>
-                      <Typography.Text>{rel.target_name}</Typography.Text>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-            </>
-          )}
-        </>
-      ) : null}
-    </div>
+    <RelationImpactPreviewContent
+      target={target}
+      maxHops={maxHops}
+      onMaxHopsChange={setMaxHops}
+      loading={impactQuery.isLoading}
+      error={impactQuery.isError ? impactQuery.error : null}
+      onRetry={() => void impactQuery.refetch()}
+      data={impactQuery.data}
+    />
   );
 }
 
@@ -184,12 +234,16 @@ export function RelationImpactPreviewModal({
   open,
   onClose,
   target,
-}: RelationImpactPreviewModalProps) {
+}: {
+  open: boolean;
+  onClose: () => void;
+  target: RelationImpactPreviewTarget | null;
+}) {
   return (
     <Modal
       open={open}
       onCancel={onClose}
-      title="多跳影响预览"
+      title="影响预览"
       width={640}
       destroyOnHidden
       footer={

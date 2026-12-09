@@ -76,10 +76,17 @@ export function GraphView({
   const resolvedCenterId = graphQuery.data?.center_id ?? effectiveCenterId ?? null;
 
   // v3.1 M25：连通分量只读清单（复用 cleanup-scanner 同源无向连通分量口径；纯只读派生）。
-  // 远簇提示查询收口 FarClusterHintsPanel（气泡打开才拉）。
+  // 远簇提示查询与 FarClusterHintsPanel 共享同一 react-query 缓存键（单请求）：
+  // 工具区计数徽标用其长度，面板气泡打开即取同份缓存。
   const componentsQuery = useQuery({
     queryKey: ["assist-graph-components"],
     queryFn: () => apiClient.fetchGraphComponents(),
+    enabled: nodes.length > 0,
+  });
+
+  const farHintsQuery = useQuery({
+    queryKey: ["assist-far-cluster-hints"],
+    queryFn: () => apiClient.fetchFarClusterHints(),
     enabled: nodes.length > 0,
   });
 
@@ -275,7 +282,7 @@ export function GraphView({
               }
             />
 
-            {/* v3.1 M25：连通分量筛选 + 远簇提示（收口 GraphM25Controls，选中对画布同时高亮两端） */}
+            {/* v3.1 M25 返工轮 2：概念群组筛选 + 远簇提示计数入口（收口 GraphM25Controls，选中对画布同时高亮两端） */}
             <GraphM25Controls
               components={componentsQuery.data?.components ?? []}
               componentFilter={componentFilter}
@@ -288,6 +295,7 @@ export function GraphView({
                 setFarPair(pair);
                 setComponentFilter(null);
               }}
+              farHintCount={farHintsQuery.data?.items.length}
             />
           </div>
         </Card>

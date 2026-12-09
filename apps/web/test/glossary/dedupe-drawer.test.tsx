@@ -50,6 +50,7 @@ function buildRef(
 
 const FP_CLEAN = "fp-kafka-stream";
 const FP_AMBIGUOUS = "fp-ai-ml";
+const FP_CROSS_DOMAIN = "fp-pipeline-cross";
 
 const CLEAN_CANDIDATE: DedupeCandidate = {
   fingerprint: FP_CLEAN,
@@ -106,10 +107,30 @@ const AMBIGUOUS_CANDIDATE: DedupeCandidate = {
   requires_steward_approval: true,
 };
 
+// 返工轮 2：跨知识域歧义候选（分项文案第二句式的夹具覆盖）
+const CROSS_DOMAIN_CANDIDATE: DedupeCandidate = {
+  ...AMBIGUOUS_CANDIDATE,
+  fingerprint: FP_CROSS_DOMAIN,
+  left_ref: buildRef({ ref_kind: "concept", ref_id: "c-pipe-a", name: "数据管道" }),
+  right_ref: buildRef({
+    ref_kind: "concept",
+    ref_id: "c-pipe-b",
+    name: "数据管道",
+    domain_ids: ["d-2"],
+    domain_names: ["数据工程"],
+  }),
+  match_reason: "exact_norm",
+  score: 1,
+  ambiguous: true,
+  ambiguity_reasons: ["cross_domain"],
+  cross_domain: true,
+  requires_steward_approval: true,
+};
+
 const SCAN_RESPONSE: DedupeScanResponse = {
-  items: [CLEAN_CANDIDATE, AMBIGUOUS_CANDIDATE],
-  total: 2,
-  ambiguous_count: 1,
+  items: [CLEAN_CANDIDATE, AMBIGUOUS_CANDIDATE, CROSS_DOMAIN_CANDIDATE],
+  total: 3,
+  ambiguous_count: 2,
   scanned_at: "2026-12-09T00:00:00Z",
 };
 
@@ -165,8 +186,8 @@ describe("M23 DedupeCandidatesDrawer", () => {
     renderDrawer();
 
     const rows = await screen.findAllByTestId("dedupe-candidate-row");
-    expect(rows).toHaveLength(2);
-    expect(screen.getByText("名称归一匹配")).not.toBeNull();
+    expect(rows).toHaveLength(3);
+    expect(screen.getAllByText("名称归一匹配")).toHaveLength(2);
     expect(screen.getByText("近邻召回")).not.toBeNull();
 
     // 歧义候选：复选框恒禁用、未展开证据前单条合并锁定、警示文案出镜；展开证据对比后单条解锁而批量复选框仍禁用
@@ -175,9 +196,9 @@ describe("M23 DedupeCandidatesDrawer", () => {
     expect(
       (screen.getByTestId(`btn-merge-candidate-${FP_AMBIGUOUS}`) as HTMLButtonElement).disabled,
     ).toBe(true);
-    expect(
-      screen.getByText("短英文词或跨知识域候选，禁止批量合并，需展开对比后逐条裁决"),
-    ).not.toBeNull();
+    // 返工轮 2：歧义提示按真实命中原因分项人话展示（短词 / 跨域各显其因）
+    expect(screen.getByText("短英文词易撞义，禁批量合并，请展开对比后逐条裁决")).not.toBeNull();
+    expect(screen.getByText("两端不在同一知识域，禁批量合并，请展开对比后逐条裁决")).not.toBeNull();
     await user.click(screen.getByTestId(`btn-toggle-evidence-${FP_AMBIGUOUS}`));
     expect(
       (screen.getByTestId(`btn-merge-candidate-${FP_AMBIGUOUS}`) as HTMLButtonElement).disabled,

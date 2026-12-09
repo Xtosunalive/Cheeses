@@ -123,16 +123,21 @@ function assertOwner(auth: AuthContext): void {
 }
 
 function duplicateCanonicalError(canonical: string): CheesesError {
-  return new CheesesError(422, "VALIDATION_ERROR", `别名词典规范词 "${canonical}" 已注册。`, {
-    details: [
-      {
-        rule: "VAL-17",
-        field: "alias_glossary.canonical",
-        message: `canonical "${canonical}" 必须全表唯一`,
-      },
-    ],
-    remediation: "请改挂到既有规范词的别名下，或直接更新既有表项的别名集。",
-  });
+  return new CheesesError(
+    422,
+    "VALIDATION_ERROR",
+    `词条「${canonical}」已存在（仅大小写/空白差异也算同一个词）——如需调整请直接编辑该词条。`,
+    {
+      details: [
+        {
+          rule: "VAL-17",
+          field: "alias_glossary.canonical",
+          message: `词条「${canonical}」已存在`,
+        },
+      ],
+      remediation: `请编辑「${canonical}」词条添加别名，或换一个写法。`,
+    },
+  );
 }
 
 function entryNotFoundError(canonical: string): CheesesError {
