@@ -12,6 +12,9 @@ import { Button, Empty, Modal, Segmented, Spin, Timeline, Typography, theme } fr
 import { ArrowRight } from "lucide-react";
 import { useMemo, useState } from "react";
 
+/** 影响预览入口前沿（v3.2 #67）：合并前沿与建图建议前沿的关系区块文案语义不同。 */
+type RelationImpactPreviewEntry = "merge" | "suggestion";
+
 export interface RelationImpactPreviewTarget {
   source_id: string;
   source_name: string;
@@ -19,9 +22,26 @@ export interface RelationImpactPreviewTarget {
   target_name: string;
   /** 已确认边只读 BFS 不消费关系类型语义；调用方按契约必填传入。 */
   relation_type: string;
+  /** 调用方按所在前沿必填传入：去重合并前沿 `merge`、建图建议前沿 `suggestion`。 */
+  entry: RelationImpactPreviewEntry;
 }
 
 const HOP_LABELS: Record<number, string> = { 1: "第 1 跳", 2: "第 2 跳", 3: "第 3 跳" };
+
+/**
+ * 重指关系区块标题按入口前沿区分（v3.2 #67）：合并前沿重指既有关系；
+ * 建图建议前沿采纳的是拟定新边，既有关系仅周边参考，不面向合并。
+ */
+const REPOINTED_SECTION_LABELS: Record<RelationImpactPreviewEntry, string> = {
+  merge: "将被重指的关系",
+  suggestion: "周边既有关系（供参考）",
+};
+
+/** 摘要行用短标签（同一数据两个口径：合并 = 重指关系，建图建议 = 周边既有关系）。 */
+const REPOINTED_SUMMARY_LABELS: Record<RelationImpactPreviewEntry, string> = {
+  merge: "重指关系",
+  suggestion: "周边既有关系",
+};
 
 /** 重指关系行（树叶子）：源 —类型→ 目标，中文名间以 lucide 箭头衔接（.lucide 单源尺寸）。 */
 function RepointedRelationRow({ rel }: { rel: RepointedRelation }) {
@@ -60,6 +80,8 @@ function RelationImpactPreviewContent({
   data: RelationImpactPreviewResponse | undefined;
 }) {
   const { token } = theme.useToken();
+  const repointedLabel = REPOINTED_SECTION_LABELS[target.entry];
+  const repointedSummaryLabel = REPOINTED_SUMMARY_LABELS[target.entry];
 
   const nodesByHop = useMemo(() => {
     const groups = new Map<number, ImpactNode[]>();
@@ -117,7 +139,7 @@ function RelationImpactPreviewContent({
         children: (
           <div className="space-y-1" data-testid="impact-repointed-list">
             <div className="flex items-center gap-1.5">
-              <Typography.Text strong>将被重指的关系</Typography.Text>
+              <Typography.Text strong>{repointedLabel}</Typography.Text>
               <Typography.Text type="secondary" className="tabular-nums">
                 {repointed.length}
               </Typography.Text>
@@ -132,15 +154,15 @@ function RelationImpactPreviewContent({
       });
     }
     return items;
-  }, [maxHops, nodesByHop, repointed]);
+  }, [maxHops, nodesByHop, repointed, repointedLabel]);
 
   return (
     <div className="space-y-3" data-testid="relation-impact-preview-modal">
       <div className="flex items-center justify-between gap-2">
         {affectedTotal > 0 || repointed.length > 0 ? (
           <Typography.Text type="secondary">
-            采纳 {target.source_name} ⇢ {target.target_name} 后：受影响概念 {affectedTotal}
-            、重指关系 {repointed.length}
+            采纳 {target.source_name} ⇢ {target.target_name} 后：受影响概念 {affectedTotal}、
+            {repointedSummaryLabel} {repointed.length}
             {deepestHop > 0 ? `、最深 ${deepestHop} 跳` : ""}
           </Typography.Text>
         ) : (

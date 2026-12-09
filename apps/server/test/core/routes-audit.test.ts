@@ -1,10 +1,12 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { API_PATHS } from "@cheeses/shared";
 import { describe, expect, it } from "vitest";
 import { createTempVault } from "../../../../vitest.setup.js";
 import { type AppType, createApp } from "../../src/app.js";
 import { RISK_POLICY_TABLE } from "../../src/core/risk-policy.js";
+import { loadGuardFacts, parseGuardFacts } from "./guard-ast.js";
 
 const ROUTES_DIR = path.resolve(import.meta.dirname, "../../src/routes");
 
@@ -29,17 +31,17 @@ function collectRouteFiles(dir: string): string[] {
     .sort();
 }
 
-const STRING_LITERAL_RE = /(["'`])((?:\\.|(?!\1)[^\\])*)\1/g;
-
-function findRawApiPathLiterals(source: string): string[] {
-  const hits: string[] = [];
-  for (const match of source.matchAll(STRING_LITERAL_RE)) {
-    const literal = match[2] ?? "";
-    if (literal.startsWith("/api") || literal.includes("/api/")) {
-      hits.push(literal);
+/** AST 字符串字面量扫描：仅代码内字面量（注释/模板插值文本不计），命中裸 /api 路径。 */
+function scanRawApiPathLiterals(routesDir: string): string[] {
+  const violations: string[] = [];
+  for (const file of collectRouteFiles(routesDir)) {
+    for (const literal of loadGuardFacts(file).stringLiterals) {
+      if (literal.startsWith("/api") || literal.includes("/api/")) {
+        violations.push(`${path.relative(routesDir, file)} -> "${literal}"`);
+      }
     }
   }
-  return hits;
+  return violations;
 }
 
 interface MountedRoute {
@@ -96,13 +98,12 @@ const EXPECTED_GET_PATHS = [API_PATHS.SEARCH, API_PATHS.CONCEPT_WAKEUP] as const
 // 「声明即必挂」基线（M8 收口恢复全量）。唯一例外是 M10 过渡期豁免，见下方用例内
 // `M10_TRANSITION_PENDING`：自收紧设计（`routes/mcp.ts` 落地即自动失效），非永久豁免。
 
-/** Scans route files for `API_PATHS.<KEY>` constant references (single-source consumption). */
+/** Scans route files for `API_PATHS.<KEY>` constant references (AST member-access extraction). */
 function collectApiPathKeysReferencedByRouteFiles(): Set<string> {
   const referenced = new Set<string>();
   for (const file of collectRouteFiles(ROUTES_DIR)) {
-    const source = fs.readFileSync(file, "utf8");
-    for (const match of source.matchAll(/\bAPI_PATHS\.([A-Z0-9_]+)\b/g)) {
-      referenced.add(match[1]!);
+    for (const key of loadGuardFacts(file).apiPathKeys) {
+      referenced.add(key);
     }
   }
   return referenced;
@@ -117,14 +118,7 @@ function expectedMountedPaths(): string[] {
 
 describe("routes audit (API_PATHS single source & duplicate mount guard)", () => {
   it("forbids raw /api string literals in route files (must use API_PATHS constants)", () => {
-    const violations: string[] = [];
-    for (const file of collectRouteFiles(ROUTES_DIR)) {
-      const source = fs.readFileSync(file, "utf8");
-      for (const literal of findRawApiPathLiterals(source)) {
-        violations.push(`${path.relative(ROUTES_DIR, file)} -> "${literal}"`);
-      }
-    }
-    expect(violations).toEqual([]);
+    expect(scanRawApiPathLiterals(ROUTES_DIR)).toEqual([]);
   });
 
   it("mounts every method+path at most once", () => {
@@ -271,38 +265,101 @@ describe("Rule 8 write-route & /mcp middleware guard framework (ADR-050/053)", (
   const FORBIDDEN_DIRECT_SPECS =
     /\b(?:core\/command[a-z-]*|core\/sqlite-[a-z-]+|core\/collab-sqlite-[a-z-]+|core\/backup-fs|core\/audit-chain|core\/auth-[a-z-]+)\.(?:js|ts)?$/;
 
-  it("8b-1: write-route files go through a domain service facade and never touch fs/sqlite/atomic-write/core-command", () => {
+  /** 8b-1 扫描原语（目录参数化：真实 routes 与 os.tmpdir() 注入夹具共用判定路径）。 */
+  function scanRule8b1WriteRoutes(routesDir: string): string[] {
     const violations: string[] = [];
-    const forbiddenImports = new Set(["fs", "node:fs", "better-sqlite3", "write-file-atomic"]);
-    for (const file of collectRouteFiles(ROUTES_DIR)) {
-      const source = fs.readFileSync(file, "utf8");
-      const rel = path.relative(ROUTES_DIR, file);
-      const registersWriteRoute = /\.(?:post|patch|delete|put)\s*\(/.test(source);
-      const specifiers = [
-        ...source.matchAll(/(?:\bfrom\s+|\bimport\s*\(\s*)["']([^"']+)["']/g),
-      ].map((match) => match[1]!);
-      for (const specifier of specifiers) {
-        if (forbiddenImports.has(specifier)) {
-          violations.push(`${rel} -> ${specifier}`);
+    const forbiddenImports = new Set([
+      "fs",
+      "node:fs",
+      "fs/promises",
+      "node:fs/promises",
+      "better-sqlite3",
+      "write-file-atomic",
+    ]);
+    for (const file of collectRouteFiles(routesDir)) {
+      const facts = loadGuardFacts(file);
+      const rel = path.relative(routesDir, file);
+      for (const imp of facts.imports) {
+        if (forbiddenImports.has(imp.specifier)) {
+          violations.push(`${rel} -> ${imp.specifier}`);
         }
-        if (FORBIDDEN_DIRECT_SPECS.test(specifier)) {
+        if (FORBIDDEN_DIRECT_SPECS.test(imp.specifier)) {
           violations.push(
-            `${rel} -> ${specifier} (写路由严禁绕过 domain 门面直引 Command/底层存储)`,
+            `${rel} -> ${imp.specifier} (写路由严禁绕过 domain 门面直引 Command/底层存储)`,
           );
         }
       }
-      if (!registersWriteRoute) {
+      if (!facts.registersWriteRoute) {
         continue;
       }
       // 引用任一 domain 模块（index 门面或其内部服务文件）即视为经由 domain 层发起写
-      const importsDomainFacade = specifiers.some(
-        (specifier) => specifier.startsWith(".") && /\/domains\//.test(specifier),
+      const importsDomainFacade = facts.imports.some(
+        (imp) => imp.specifier.startsWith(".") && /\/domains\//.test(imp.specifier),
       );
       if (!importsDomainFacade) {
         violations.push(`${rel} 注册了写路由但未引用任何 domain 服务门面（API 门要求）`);
       }
     }
-    expect(violations).toEqual([]);
+    return violations;
+  }
+
+  it("8b-1: write-route files go through a domain service facade and never touch fs/sqlite/atomic-write/core-command", () => {
+    expect(scanRule8b1WriteRoutes(ROUTES_DIR)).toEqual([]);
+  });
+
+  it("8b-1 AST injection: raw fs-promises import & undeclared /api literal in a fixture route are flagged, comment mentions are not (os.tmpdir())", () => {
+    const fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), "cheeses-routes-audit-fx-"));
+    try {
+      // 注释里的 /api/system/status 只是文档，不得报
+      const commentOnlyRoute = path.join(fixtureDir, "comment-only-route.ts");
+      fs.writeFileSync(
+        commentOnlyRoute,
+        [
+          'import { API_PATHS } from "@cheeses/shared";',
+          "// 历史说明：曾暴露 GET /api/system/status 裸路径，现已统一走常量。",
+          "export const routeRef = API_PATHS.SYSTEM_STATUS;",
+        ].join("\n"),
+        "utf8",
+      );
+      expect(scanRawApiPathLiterals(fixtureDir)).toEqual([]);
+
+      // 代码内裸 /api 字面量（必须拦）
+      const rawLiteralRoute = path.join(fixtureDir, "raw-literal-route.ts");
+      fs.writeFileSync(
+        rawLiteralRoute,
+        'export const legacyPath = "/api/v2/legacy-write";\n',
+        "utf8",
+      );
+      const literalViolations = scanRawApiPathLiterals(fixtureDir);
+      expect(literalViolations).toHaveLength(1);
+      expect(literalViolations[0]).toContain("/api/v2/legacy-write");
+
+      // 直引 node:fs/promises（Rule 5b / 8b-1 必须拦）
+      const fsPromisesRoute = path.join(fixtureDir, "fs-promises-route.ts");
+      fs.writeFileSync(
+        fsPromisesRoute,
+        [
+          'import { writeFile } from "node:fs/promises";',
+          "",
+          "interface RouteApp {",
+          "  post: (path: string, handler: unknown) => void;",
+          "}",
+          "",
+          "export function register(app: RouteApp): void {",
+          '  app.post("/api/legacy", async () => {',
+          '    await writeFile("sidecar.txt", "payload");',
+          "  });",
+          "}",
+        ].join("\n"),
+        "utf8",
+      );
+      const b1Violations = scanRule8b1WriteRoutes(fixtureDir);
+      expect(b1Violations.join("\n")).toContain("fs-promises-route.ts -> node:fs/promises");
+      // 注册了写动作却未引用 domain 门面（同样必须拦）
+      expect(b1Violations.join("\n")).toContain("注册了写路由但未引用任何 domain 服务门面");
+    } finally {
+      fs.rmSync(fixtureDir, { recursive: true, force: true });
+    }
   });
 
   it("8b-2: POST /mcp middleware framework tightens automatically once routes/mcp.ts lands (M10)", () => {

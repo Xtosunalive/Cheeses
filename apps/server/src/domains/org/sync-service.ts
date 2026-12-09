@@ -19,6 +19,7 @@ import {
 } from "@cheeses/shared";
 import type { AuditChainManager } from "../../core/audit-chain.js";
 import type { CollabSqliteEngine } from "../../core/collab-sqlite-ops.js";
+import { parseJsonStringArray } from "../../core/json-helpers.js";
 import type { LocalSecurityManager } from "../../core/local-security.js";
 import { validateNoDepartmentCycle } from "../../core/validator-v2.js";
 import {
@@ -65,15 +66,6 @@ function assertOwnerRole(auth: AuthContext): void {
   }
 }
 
-function parseAliasesJson(raw: string): string[] {
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.map(String) : [];
-  } catch {
-    return [];
-  }
-}
-
 /**
  * 组织主数据与账号服务（ADR-089 / Rule 3：物理零 Command 导入，纯 collab.sqlite 单事务写 + 哈希链）。
  */
@@ -113,7 +105,9 @@ export class OrgService {
       external_ref: row.external_ref,
       employee_code: row.employee_code,
       name: row.name,
-      aliases: parseAliasesJson(row.aliases_json),
+      // v3.2 #65-E：aliases_json 解析兜底收敛 core/json-helpers（非法 JSON 回退空数组并出
+      // 结构化告警，不再静默吞错）。
+      aliases: parseJsonStringArray(row.aliases_json, "org_user_aliases_json"),
       department_id: row.department_id,
       ...(row.department_name ? { department_name: row.department_name } : {}),
       role_title: row.role_title,

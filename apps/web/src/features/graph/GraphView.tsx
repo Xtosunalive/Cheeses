@@ -155,15 +155,19 @@ export function GraphView({
   }, [resolvedCenterId, onUpdateGraphRoute, relationType]);
 
   // Press Escape anywhere in GraphView to clear selection and return to full graph
+  // v3.2 #66：仅激活 farPair（selection 与聚焦中心皆空）时按 Escape 与点击画布空白同等重置
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && (selection !== null || resolvedCenterId !== null)) {
+      if (
+        event.key === "Escape" &&
+        (selection !== null || resolvedCenterId !== null || farPair !== null)
+      ) {
         handleBackgroundReset();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [selection, resolvedCenterId, handleBackgroundReset]);
+  }, [selection, resolvedCenterId, farPair, handleBackgroundReset]);
 
   const expansionTarget: GraphExpansionTarget | null = useMemo(() => {
     if (!selection) return null;

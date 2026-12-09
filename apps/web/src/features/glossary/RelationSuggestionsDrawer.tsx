@@ -289,6 +289,8 @@ export function RelationSuggestionsDrawer({
                             relation_type:
                               selectedTypes[suggestion.fingerprint] ??
                               suggestion.recommended_relation_type,
+                            // v3.2 #67：建图建议前沿（拟定新边）→ 既有关系按周边参考呈现
+                            entry: "suggestion",
                           })
                         }
                         data-testid={`btn-impact-preview-${suggestion.fingerprint}`}

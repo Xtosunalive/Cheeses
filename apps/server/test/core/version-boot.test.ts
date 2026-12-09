@@ -31,7 +31,8 @@ async function spawnServerExpectExit(
   }
 
   return new Promise((resolve, reject) => {
-    const child = spawn(TSX_BIN, [SERVER_ENTRY], {
+    // --conditions=development：vitest 拉起的 tsx 子进程直消费 @cheeses/shared 源码（v3.2 #65-E）
+    const child = spawn(TSX_BIN, ["--conditions=development", SERVER_ENTRY], {
       cwd: REPO_ROOT,
       env,
       stdio: ["ignore", "pipe", "pipe"],

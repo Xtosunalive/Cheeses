@@ -127,4 +127,27 @@ describe("workspace dist export guard (clean-checkout resolution)", () => {
       .map((pkg) => pkg.name);
     expect(withoutSourceEntry).toEqual([]);
   });
+
+  /**
+   * v3.2 #65-E：test:watch / 单文件 vitest run 不经 build:shared，凡是测试期拉起的
+   * tsx 子进程（E2E 夹具起服、stdio 冒烟、boot fail-closed）必须统一带
+   * `--conditions=development` 直消费 @cheeses/shared 源码，绝不跑陈旧 dist。
+   */
+  it("wires --conditions=development into every test-spawned tsx child process", () => {
+    const spawnSites: ReadonlyArray<{ readonly file: string; readonly minHits: number }> = [
+      { file: "tests/e2e/fixtures.ts", minHits: 2 },
+      { file: "tests/e2e/mcp-protocols.test.ts", minHits: 1 },
+      { file: "apps/server/test/core/version-boot.test.ts", minHits: 1 },
+      { file: "apps/server/test/domains/mcp/stdio-entry.test.ts", minHits: 1 },
+    ];
+    for (const { file, minHits } of spawnSites) {
+      const abs = path.join(REPO_ROOT, file);
+      const source = fs.readFileSync(abs, "utf8");
+      const hits = source.match(/--conditions=development/g)?.length ?? 0;
+      expect(
+        hits,
+        `${file} must spawn tsx children with --conditions=development`,
+      ).toBeGreaterThanOrEqual(minHits);
+    }
+  });
 });

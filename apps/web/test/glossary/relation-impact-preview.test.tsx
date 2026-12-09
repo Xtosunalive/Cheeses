@@ -192,13 +192,17 @@ describe("M25 RelationImpactPreviewModal", () => {
       });
     });
     expect(await screen.findByTestId("relation-impact-preview-modal")).not.toBeNull();
-    // Timeline 轴（返工轮 2）：按跳数分组的受影响节点 + 组级裸数字 + 将被重指的关系清单
+    // Timeline 轴（返工轮 2）：按跳数分组的受影响节点 + 组级裸数字 + 关系区块
     const modal = screen.getByTestId("relation-impact-preview-modal");
     expect(within(modal).getByText(/受影响概念 2/)).not.toBeNull();
     expect(within(modal).getByTestId("impact-hop-group-1").textContent).toContain("消息队列");
     expect(within(modal).getByTestId("impact-hop-group-2").textContent).toContain("流处理");
     expect(within(modal).getByText("第 1 跳")).not.toBeNull();
-    expect(within(modal).getByText("将被重指的关系")).not.toBeNull();
+    // v3.2 #67：建图建议前沿（拟定新边）不显示面向合并的「将被重指的关系」，
+    // 改述为「周边既有关系（供参考）」；摘要行同步用「周边既有关系」口径
+    expect(within(modal).getByText("周边既有关系（供参考）")).not.toBeNull();
+    expect(within(modal).getByText(/周边既有关系 1/)).not.toBeNull();
+    expect(modal.textContent).not.toContain("将被重指");
     expect(within(modal).getByText("配合使用")).not.toBeNull();
 
     await user.click(screen.getByTestId("impact-preview-hops-switch"));
@@ -291,6 +295,12 @@ describe("M25 RelationImpactPreviewModal", () => {
       });
     });
     expect(await screen.findByTestId("relation-impact-preview-modal")).not.toBeNull();
+    // v3.2 #67：去重合并前沿 → 关系区块保持合并语义「将被重指的关系」，
+    // 不出现建图建议前沿的「周边既有关系」改述
+    const modal = screen.getByTestId("relation-impact-preview-modal");
+    expect(within(modal).getByText("将被重指的关系")).not.toBeNull();
+    expect(within(modal).getByText(/重指关系 1/)).not.toBeNull();
+    expect(modal.textContent).not.toContain("周边既有关系");
     expect(apiClient.acceptDedupeCandidate).not.toHaveBeenCalled();
     expect(apiClient.batchAcceptDedupeCandidates).not.toHaveBeenCalled();
 

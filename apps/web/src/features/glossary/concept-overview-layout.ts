@@ -21,8 +21,9 @@ export const CONCEPT_STATUS_TABS: ReadonlyArray<{
  * v3.1 M25（ADR-104 / VAL-15）：概念库分组维度扩展——在既有服务端 group_by
  * （domain / dir / file，shared `ConceptGroupBySchema` 已冻结）之外新增两个
  * **前端本地分组**维度：按概念类型 / 按生命周期。本地维度不传 server `group_by`
- * 参数，成员列表由已加载概念本地归组，组头汇总计数取
- * `GET /api/assist/concept-group-summaries` 服务端真值。
+ * 参数，成员列表与组头汇总计数均由已加载概念本地归组（v3.2 #73：计数真值源已切换
+ * 为 `useConceptLocalGrouping` 与成员同源本地聚合，服务端 concept-group-summaries
+ * 仅保留 API 级对账用途，UI 不再消费）。
  */
 const CONCEPT_OVERVIEW_LOCAL_GROUP_DIMENSIONS = ["type", "lifecycle"] as const;
 export type ConceptOverviewLocalGroupBy = (typeof CONCEPT_OVERVIEW_LOCAL_GROUP_DIMENSIONS)[number];
@@ -38,24 +39,41 @@ const UNCATEGORIZED_GROUP_LABEL = "未分类";
 /**
  * 卡片生命周期归属（v3.1 M25）：服务端已投影 `ConceptCard.lifecycle`（缺省「启用中」），
  * 此处防御式读取兼容过期缓存载荷——字段缺失时按「启用中」处理，绝不断言未投影字段。
- * 组头计数始终以服务端 `summarizeConceptGroupCounts` 真值渲染，两端同谓词天然一致。
+ * 组头计数与成员同源本地聚合（v3.2 #73：真值源为 useConceptLocalGrouping，非服务端汇总）。
  */
 function cardLifecycleOf(card: ConceptCard): "active" | "retired" {
   const raw = (card as { lifecycle?: unknown }).lifecycle;
   return raw === "retired" ? "retired" : "active";
 }
 
-const LIFECYCLE_GROUP_LABELS: Record<"active" | "retired", string> = {
+/**
+ * 生命周期维度归组键（v3.2 #72）：待确认候选（`certification === "pending"`）尚无
+ * 生命周期归属，单独成「待确认」组殿前——不再无标注混入「启用中」。
+ */
+type ConceptLifecycleGroupKey = "pending" | "active" | "retired";
+
+function lifecycleGroupKeyOf(card: ConceptCard): ConceptLifecycleGroupKey {
+  return card.certification === "pending" ? "pending" : cardLifecycleOf(card);
+}
+
+const LIFECYCLE_GROUP_LABELS: Record<ConceptLifecycleGroupKey, string> = {
+  pending: "待确认",
   active: "启用中",
   retired: "已退役",
 };
 
+const LIFECYCLE_GROUP_ORDER: Record<ConceptLifecycleGroupKey, number> = {
+  pending: 0,
+  active: 1,
+  retired: 2,
+};
+
 /**
  * 本地分组（v3.1 M25）：按概念类型（`type` 未分类兜底「未分类」组殿后）或生命周期
- * （启用中 / 已退役）把已加载概念归为既有 `ConceptGroup` 形状，供组卡网格 / 紧凑行 /
- * 表格视图三处复用。与既有服务端分组的可见集判定谓词同源（`listConceptsProjection`
- * 与 `summarizeConceptGroupCounts` 均按有效域成员口径过滤）；差异仅在组头计数来源：
- * 服务端汇总只计已确认概念，本地成员含待确认候选。
+ * （v3.2 #72：待确认候选独立「待确认」组殿前，启用中 / 已退役）把已加载概念归为
+ * 既有 `ConceptGroup` 形状，供组卡网格 / 紧凑行 / 表格视图三处复用。组头 `count`
+ * 一律取本组成员数（与组级关系 / 证据汇总同源于 `useConceptLocalGrouping` 的同一
+ * `items` 数组），任何筛选态下组头计数与组内详情严格一致。
  */
 export function groupConceptCardsLocally(
   items: ReadonlyArray<ConceptCard>,
@@ -74,10 +92,10 @@ export function groupConceptCardsLocally(
       buckets.set(key, bucket);
       return;
     }
-    const lifecycle = cardLifecycleOf(card);
+    const lifecycle = lifecycleGroupKeyOf(card);
     const bucket = buckets.get(lifecycle) ?? {
       label: LIFECYCLE_GROUP_LABELS[lifecycle],
-      order: lifecycle === "active" ? 0 : 1,
+      order: LIFECYCLE_GROUP_ORDER[lifecycle],
       items: [],
     };
     bucket.items.push(card);

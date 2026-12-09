@@ -1,240 +1,274 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { MCP_TOOL_NAME_SET } from "@cheeses/shared";
 import { describe, expect, it } from "vitest";
+import {
+  POLICY_DISK_PRIMITIVES,
+  RULE2_WRITE_PRIMITIVES,
+  collectTsFiles,
+  loadGuardFacts,
+  parseGuardFacts,
+} from "./guard-ast.js";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
 const SHARED_SRC = path.join(REPO_ROOT, "packages/shared/src");
 const SERVER_SRC = path.join(REPO_ROOT, "apps/server/src");
 const WEB_SRC = path.join(REPO_ROOT, "apps/web/src");
 
-function collectTsFiles(dir: string): string[] {
-  const results: string[] = [];
-  if (!fs.existsSync(dir)) return results;
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const abs = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      results.push(...collectTsFiles(abs));
-    } else if (entry.isFile() && /\.(ts|tsx)$/.test(entry.name)) {
-      results.push(abs);
+/** 相对 import 目标解析（baseRoot 参数化：真实仓库根 / os.tmpdir() 夹具根共用判定口径）。 */
+function makeTargetResolver(
+  baseRoot: string,
+): (fromFile: string, specifier: string) => string | null {
+  return (fromFile: string, specifier: string): string | null => {
+    if (!specifier.startsWith(".")) return null;
+    const resolved = path.resolve(path.dirname(fromFile), specifier);
+    return path.relative(baseRoot, resolved).split(path.sep).join("/");
+  };
+}
+
+const resolveRelativeTarget = makeTargetResolver(REPO_ROOT);
+
+// ---------------------------------------------------------------------------
+// Rule 扫描原语（目录参数化：真实源码树与 os.tmpdir() 注入夹具共用同一判定路径）
+// ---------------------------------------------------------------------------
+
+/** Rule 1: core/* 永不 import domains/*。 */
+function scanRule1Core(
+  coreDir: string,
+  resolveRelative: (fromFile: string, specifier: string) => string | null = resolveRelativeTarget,
+): string[] {
+  const violations: string[] = [];
+  for (const file of collectTsFiles(coreDir)) {
+    for (const imp of loadGuardFacts(file).imports) {
+      const target = resolveRelative(file, imp.specifier);
+      if (target?.startsWith("apps/server/src/domains/")) {
+        violations.push(`${path.relative(REPO_ROOT, file)} -> ${imp.specifier}`);
+      }
     }
   }
-  return results.sort();
+  return violations;
 }
 
-interface ParsedImport {
-  readonly specifier: string;
-  readonly isTypeOnly: boolean;
-}
-
-function extractImports(source: string): ParsedImport[] {
-  const imports: ParsedImport[] = [];
-  const staticImportRe =
-    /^\s*(?:import|export)\s+(type\s+)?(?:[\s\S]*?\s+from\s+)?["']([^"']+)["']/gm;
-  let match = staticImportRe.exec(source);
-  while (match !== null) {
-    imports.push({
-      isTypeOnly: Boolean(match[1]),
-      specifier: match[2]!,
-    });
-    match = staticImportRe.exec(source);
+/** Rule 2: domains/* 永不绕过 core/command 直接落盘（含 write-file-atomic 直引）。 */
+function scanRule2Domains(domainsDir: string): string[] {
+  const violations: string[] = [];
+  // 流式写、整文件复制/链接、建临时目录同样是落盘：清单缺 createWriteStream 时曾漏掉备份域
+  // 直接写临时归档（现统一经 core/backup-fs 的 withTempUploadArchive 落盘并用完即删）。
+  for (const file of collectTsFiles(domainsDir)) {
+    const facts = loadGuardFacts(file);
+    for (const imp of facts.imports) {
+      if (imp.specifier === "write-file-atomic") {
+        violations.push(`${path.relative(REPO_ROOT, file)} imports write-file-atomic`);
+      }
+    }
+    const hits = facts.diskCallHits
+      .filter((hit) => RULE2_WRITE_PRIMITIVES.has(hit.name))
+      .map((hit) => hit.detail);
+    if (hits.length > 0) {
+      violations.push(`${path.relative(REPO_ROOT, file)} calls ${hits.join(", ")}`);
+    }
   }
-  const dynamicImportRe = /\bimport\(\s*["']([^"']+)["']\s*\)/g;
-  match = dynamicImportRe.exec(source);
-  while (match !== null) {
-    imports.push({
-      isTypeOnly: false,
-      specifier: match[1]!,
-    });
-    match = dynamicImportRe.exec(source);
-  }
-  return imports;
+  return violations;
 }
 
-function resolveRelativeTarget(fromFile: string, specifier: string): string | null {
-  if (!specifier.startsWith(".")) return null;
-  const resolved = path.resolve(path.dirname(fromFile), specifier);
-  return path.relative(REPO_ROOT, resolved).split(path.sep).join("/");
+/** Rule 3: 指定域目录永不 import core/command*（物理零写权限）。 */
+function scanRule3NoCommandImport(
+  serverSrc: string,
+  domainDirs: readonly string[],
+  resolveRelative: (fromFile: string, specifier: string) => string | null = resolveRelativeTarget,
+): string[] {
+  const violations: string[] = [];
+  for (const domainDir of domainDirs) {
+    for (const file of collectTsFiles(path.join(serverSrc, "domains", domainDir))) {
+      for (const imp of loadGuardFacts(file).imports) {
+        const target = resolveRelative(file, imp.specifier);
+        if (target && /apps\/server\/src\/core\/command([a-z-]*)?(\.js|\.ts)?$/.test(target)) {
+          violations.push(`${path.relative(REPO_ROOT, file)} -> ${imp.specifier}`);
+        }
+      }
+    }
+  }
+  return violations;
+}
+
+/** Rule 4: web 永不 import server 运行时代码（type-only 豁免）。 */
+function scanRule4Web(webSrc: string): string[] {
+  const violations: string[] = [];
+  for (const file of collectTsFiles(webSrc)) {
+    for (const imp of loadGuardFacts(file).imports) {
+      if (imp.isTypeOnly) continue;
+      const target = resolveRelativeTarget(file, imp.specifier);
+      if (imp.specifier.startsWith("@cheeses/server") || target?.startsWith("apps/server/")) {
+        violations.push(`${path.relative(REPO_ROOT, file)} -> ${imp.specifier}`);
+      }
+    }
+  }
+  return violations;
+}
+
+/** Rule 5a: domains/<A> 永不深导 domains/<B> 私有文件（仅 index 门面）。 */
+function scanRule5aDomains(
+  domainsRoot: string,
+  resolveRelative: (fromFile: string, specifier: string) => string | null = resolveRelativeTarget,
+): string[] {
+  const violations: string[] = [];
+  for (const file of collectTsFiles(domainsRoot)) {
+    const ownerDomain = path.relative(domainsRoot, path.dirname(file)).split(path.sep)[0]!;
+    for (const imp of loadGuardFacts(file).imports) {
+      const target = resolveRelative(file, imp.specifier);
+      if (!target?.startsWith("apps/server/src/domains/")) continue;
+      const parts = target.slice("apps/server/src/domains/".length).split("/");
+      const targetDomain = parts[0]!;
+      const lastPart = (parts[parts.length - 1] ?? "").replace(/\.(js|ts|tsx)$/, "");
+      const isFacade = parts.length === 1 || (parts.length === 2 && lastPart === "index");
+      if (targetDomain !== ownerDomain && !isFacade) {
+        violations.push(`${path.relative(REPO_ROOT, file)} -> ${imp.specifier}`);
+      }
+    }
+  }
+  return violations;
+}
+
+/** Rule 5b: routes/* 永不直引 fs / fs-promises / better-sqlite3 / simple-git。 */
+const RULE5B_FORBIDDEN_ROUTE_SPECS = new Set([
+  "fs",
+  "node:fs",
+  "fs/promises",
+  "node:fs/promises",
+  "better-sqlite3",
+  "simple-git",
+]);
+
+function scanRule5bRoutes(routesDir: string, forbidden: ReadonlySet<string>): string[] {
+  const violations: string[] = [];
+  for (const file of collectTsFiles(routesDir)) {
+    for (const imp of loadGuardFacts(file).imports) {
+      if (forbidden.has(imp.specifier)) {
+        violations.push(`${path.relative(REPO_ROOT, file)} -> ${imp.specifier}`);
+      }
+    }
+  }
+  return violations;
+}
+
+/** Rule 5b: features/<A> 永不深导 features/<B> 私有文件（仅 index 门面）。 */
+function scanRule5bFeatures(featuresRoot: string): string[] {
+  const violations: string[] = [];
+  for (const file of collectTsFiles(featuresRoot)) {
+    const ownerFeature = path.relative(featuresRoot, path.dirname(file)).split(path.sep)[0]!;
+    for (const imp of loadGuardFacts(file).imports) {
+      let target: string | null = null;
+      const aliasMatch = imp.specifier.match(/^@\/features\/(.+)$/);
+      if (aliasMatch) {
+        target = `apps/web/src/features/${aliasMatch[1]}`;
+      } else if (imp.specifier.startsWith(".")) {
+        target = resolveRelativeTarget(file, imp.specifier);
+      }
+      if (!target?.startsWith("apps/web/src/features/")) continue;
+      const parts = target.slice("apps/web/src/features/".length).split("/");
+      const targetFeature = parts[0]!;
+      const lastPart = (parts[parts.length - 1] ?? "").replace(/\.(js|ts|tsx)$/, "");
+      const isFacade = parts.length === 1 || (parts.length === 2 && lastPart === "index");
+      if (targetFeature !== ownerFeature && !isFacade) {
+        violations.push(`${path.relative(REPO_ROOT, file)} -> ${imp.specifier}`);
+      }
+    }
+  }
+  return violations;
+}
+
+/** Rule 5c: 构建 domains 依赖邻接表（AST import 事实，跨行 import 语句同样正确解析）。 */
+function collectDomainDependencyGraph(
+  domainsRoot: string,
+  resolveRelative: (fromFile: string, specifier: string) => string | null = resolveRelativeTarget,
+): Map<string, Set<string>> {
+  const adjacency = new Map<string, Set<string>>();
+  for (const file of collectTsFiles(domainsRoot)) {
+    const ownerDomain = path.relative(domainsRoot, path.dirname(file)).split(path.sep)[0]!;
+    if (!adjacency.has(ownerDomain)) {
+      adjacency.set(ownerDomain, new Set());
+    }
+    for (const imp of loadGuardFacts(file).imports) {
+      const target = resolveRelative(file, imp.specifier);
+      if (!target?.startsWith("apps/server/src/domains/")) continue;
+      const targetDomain = target.slice("apps/server/src/domains/".length).split("/")[0]!;
+      if (targetDomain !== ownerDomain) {
+        adjacency.get(ownerDomain)!.add(targetDomain);
+      }
+    }
+  }
+  return adjacency;
+}
+
+function detectDomainCycles(adjacency: Map<string, Set<string>>): string[] {
+  const cycles: string[] = [];
+  const state = new Map<string, "visiting" | "visited">();
+  const stack: string[] = [];
+  const dfs = (node: string): void => {
+    state.set(node, "visiting");
+    stack.push(node);
+    for (const next of [...(adjacency.get(node) ?? [])].sort()) {
+      const nextState = state.get(next);
+      if (nextState === "visiting") {
+        const startIdx = stack.indexOf(next);
+        cycles.push([...stack.slice(startIdx), next].join(" -> "));
+      } else if (!nextState) {
+        dfs(next);
+      }
+    }
+    stack.pop();
+    state.set(node, "visited");
+  };
+  for (const domain of [...adjacency.keys()].sort()) {
+    if (!state.has(domain)) {
+      dfs(domain);
+    }
+  }
+  return cycles;
 }
 
 describe("Architecture 4 unidirectional dependency boundaries (docs/04 §四)", () => {
   it("Rule 1: apps/server/src/core/* NEVER imports from domains/*", () => {
-    const violations: string[] = [];
-    for (const file of collectTsFiles(path.join(SERVER_SRC, "core"))) {
-      const source = fs.readFileSync(file, "utf8");
-      for (const imp of extractImports(source)) {
-        const target = resolveRelativeTarget(file, imp.specifier);
-        if (target?.startsWith("apps/server/src/domains/")) {
-          violations.push(`${path.relative(REPO_ROOT, file)} -> ${imp.specifier}`);
-        }
-      }
-    }
-    expect(violations).toEqual([]);
+    expect(scanRule1Core(path.join(SERVER_SRC, "core"))).toEqual([]);
   });
 
   it("Rule 2: apps/server/src/domains/* NEVER bypasses core/command to write/delete on disk", () => {
-    const violations: string[] = [];
-    // 流式写、整文件复制/链接、建临时目录同样是落盘：清单缺 createWriteStream 时曾漏掉备份域
-    // 直接写临时归档（现统一经 core/backup-fs 的 withTempUploadArchive 落盘并用完即删）。
-    const forbiddenWritePattern =
-      /\b(writeFileSync|appendFileSync|renameSync|rmSync|unlinkSync|mkdirSync|writeFile|appendFile|rename|unlink|createWriteStream|cpSync|copyFileSync|symlinkSync|linkSync|truncateSync|mkdtempSync)\s*\(/g;
-
-    for (const file of collectTsFiles(path.join(SERVER_SRC, "domains"))) {
-      const source = fs.readFileSync(file, "utf8");
-      for (const imp of extractImports(source)) {
-        if (imp.specifier === "write-file-atomic") {
-          violations.push(`${path.relative(REPO_ROOT, file)} imports write-file-atomic`);
-        }
-      }
-      const matches = source.match(forbiddenWritePattern);
-      if (matches && matches.length > 0) {
-        violations.push(`${path.relative(REPO_ROOT, file)} calls ${matches.join(", ")}`);
-      }
-    }
-    expect(violations).toEqual([]);
+    expect(scanRule2Domains(path.join(SERVER_SRC, "domains"))).toEqual([]);
   });
 
   it("Rule 3 (1.0/2.0/3.0): domains/{discovery,ai,mcp,org,assist} NEVER import core/command* (physical zero write authority)", () => {
     // 目录尚不存在时断言自然通过（collectTsFiles 返回空集），写法面向「目录出现即生效」。
-    const violations: string[] = [];
-    for (const domainDir of ["discovery", "ai", "mcp", "org", "assist"]) {
-      for (const file of collectTsFiles(path.join(SERVER_SRC, "domains", domainDir))) {
-        const source = fs.readFileSync(file, "utf8");
-        for (const imp of extractImports(source)) {
-          const target = resolveRelativeTarget(file, imp.specifier);
-          if (target && /apps\/server\/src\/core\/command([a-z-]*)?(\.js|\.ts)?$/.test(target)) {
-            violations.push(`${path.relative(REPO_ROOT, file)} -> ${imp.specifier}`);
-          }
-        }
-      }
-    }
-    expect(violations).toEqual([]);
+    expect(
+      scanRule3NoCommandImport(SERVER_SRC, ["discovery", "ai", "mcp", "org", "assist"]),
+    ).toEqual([]);
   });
 
   it("Rule 4: apps/web/src/* NEVER imports non-type runtime code from apps/server", () => {
-    const violations: string[] = [];
-    for (const file of collectTsFiles(WEB_SRC)) {
-      const source = fs.readFileSync(file, "utf8");
-      for (const imp of extractImports(source)) {
-        if (imp.isTypeOnly) continue;
-        const target = resolveRelativeTarget(file, imp.specifier);
-        if (imp.specifier.startsWith("@cheeses/server") || target?.startsWith("apps/server/")) {
-          violations.push(`${path.relative(REPO_ROOT, file)} -> ${imp.specifier}`);
-        }
-      }
-    }
-    expect(violations).toEqual([]);
+    expect(scanRule4Web(WEB_SRC)).toEqual([]);
   });
 });
 
 describe("Architecture 0.2 physical modularization red lines (AGENTS §3.4/§3.5/§3.6)", () => {
   it("Rule 5a: domains/<A> NEVER deep-imports private files of domains/<B> (only via index.ts facade)", () => {
-    const violations: string[] = [];
-    const domainsRoot = path.join(SERVER_SRC, "domains");
-    for (const file of collectTsFiles(domainsRoot)) {
-      const ownerDomain = path.relative(domainsRoot, path.dirname(file)).split(path.sep)[0]!;
-      const source = fs.readFileSync(file, "utf8");
-      for (const imp of extractImports(source)) {
-        const target = resolveRelativeTarget(file, imp.specifier);
-        if (!target?.startsWith("apps/server/src/domains/")) continue;
-        const parts = target.slice("apps/server/src/domains/".length).split("/");
-        const targetDomain = parts[0]!;
-        const lastPart = (parts[parts.length - 1] ?? "").replace(/\.(js|ts|tsx)$/, "");
-        const isFacade = parts.length === 1 || (parts.length === 2 && lastPart === "index");
-        if (targetDomain !== ownerDomain && !isFacade) {
-          violations.push(`${path.relative(REPO_ROOT, file)} -> ${imp.specifier}`);
-        }
-      }
-    }
-    expect(violations).toEqual([]);
+    expect(scanRule5aDomains(path.join(SERVER_SRC, "domains"))).toEqual([]);
   });
 
   it("Rule 5c (v2.3 M21): domains/* dependency graph is strictly acyclic", () => {
-    const domainsRoot = path.join(SERVER_SRC, "domains");
-    const adjacency = new Map<string, Set<string>>();
-    for (const file of collectTsFiles(domainsRoot)) {
-      const ownerDomain = path.relative(domainsRoot, path.dirname(file)).split(path.sep)[0]!;
-      if (!adjacency.has(ownerDomain)) {
-        adjacency.set(ownerDomain, new Set());
-      }
-      const source = fs.readFileSync(file, "utf8");
-      for (const imp of extractImports(source)) {
-        const target = resolveRelativeTarget(file, imp.specifier);
-        if (!target?.startsWith("apps/server/src/domains/")) continue;
-        const targetDomain = target.slice("apps/server/src/domains/".length).split("/")[0]!;
-        if (targetDomain !== ownerDomain) {
-          adjacency.get(ownerDomain)!.add(targetDomain);
-        }
-      }
-    }
-
-    const cycles: string[] = [];
-    const state = new Map<string, "visiting" | "visited">();
-    const stack: string[] = [];
-    const dfs = (node: string): void => {
-      state.set(node, "visiting");
-      stack.push(node);
-      for (const next of [...(adjacency.get(node) ?? [])].sort()) {
-        const nextState = state.get(next);
-        if (nextState === "visiting") {
-          const startIdx = stack.indexOf(next);
-          cycles.push([...stack.slice(startIdx), next].join(" -> "));
-        } else if (!nextState) {
-          dfs(next);
-        }
-      }
-      stack.pop();
-      state.set(node, "visited");
-    };
-    for (const domain of [...adjacency.keys()].sort()) {
-      if (!state.has(domain)) {
-        dfs(domain);
-      }
-    }
-    expect(cycles).toEqual([]);
+    const adjacency = collectDomainDependencyGraph(path.join(SERVER_SRC, "domains"));
+    expect(detectDomainCycles(adjacency)).toEqual([]);
     // v3.0 M23 单向约束：仅允许 governance -> assist，严禁 assist 反向导入 governance
     expect([...(adjacency.get("assist") ?? [])]).not.toContain("governance");
   });
 
-  it("Rule 5b: routes/* NEVER imports fs/better-sqlite3/simple-git directly", () => {
-    const violations: string[] = [];
-    const forbidden = new Set(["fs", "node:fs", "better-sqlite3", "simple-git"]);
-    for (const file of collectTsFiles(path.join(SERVER_SRC, "routes"))) {
-      const source = fs.readFileSync(file, "utf8");
-      for (const imp of extractImports(source)) {
-        if (forbidden.has(imp.specifier)) {
-          violations.push(`${path.relative(REPO_ROOT, file)} -> ${imp.specifier}`);
-        }
-      }
-    }
-    expect(violations).toEqual([]);
+  it("Rule 5b: routes/* NEVER imports fs/fs-promises/better-sqlite3/simple-git directly", () => {
+    expect(scanRule5bRoutes(path.join(SERVER_SRC, "routes"), RULE5B_FORBIDDEN_ROUTE_SPECS)).toEqual(
+      [],
+    );
   });
 
   it("Rule 5b: features/<A> NEVER deep-imports private files of features/<B> (only via index.ts facade)", () => {
-    const violations: string[] = [];
-    const featuresRoot = path.join(WEB_SRC, "features");
-    for (const file of collectTsFiles(featuresRoot)) {
-      const ownerFeature = path.relative(featuresRoot, path.dirname(file)).split(path.sep)[0]!;
-      const source = fs.readFileSync(file, "utf8");
-      for (const imp of extractImports(source)) {
-        let target: string | null = null;
-        const aliasMatch = imp.specifier.match(/^@\/features\/(.+)$/);
-        if (aliasMatch) {
-          target = `apps/web/src/features/${aliasMatch[1]}`;
-        } else if (imp.specifier.startsWith(".")) {
-          target = resolveRelativeTarget(file, imp.specifier);
-        }
-        if (!target?.startsWith("apps/web/src/features/")) continue;
-        const parts = target.slice("apps/web/src/features/".length).split("/");
-        const targetFeature = parts[0]!;
-        const lastPart = (parts[parts.length - 1] ?? "").replace(/\.(js|ts|tsx)$/, "");
-        const isFacade = parts.length === 1 || (parts.length === 2 && lastPart === "index");
-        if (targetFeature !== ownerFeature && !isFacade) {
-          violations.push(`${path.relative(REPO_ROOT, file)} -> ${imp.specifier}`);
-        }
-      }
-    }
-    expect(violations).toEqual([]);
+    expect(scanRule5bFeatures(path.join(WEB_SRC, "features"))).toEqual([]);
   });
 
   it("Rule 6: apps/web/src NEVER contains .t-13/.t-16 legacy classes or -[var(-- token bindings", () => {
@@ -242,14 +276,16 @@ describe("Architecture 0.2 physical modularization red lines (AGENTS §3.4/§3.5
     const legacyClassPattern = /\bt-1[36]\b/;
     const tokenBindingPattern =
       /(?:bg|text|border|ring|from|to|fill|stroke|decoration|outline|shadow)-\[var\(--/;
-    for (const file of collectTsFiles(WEB_SRC)) {
-      const source = fs.readFileSync(file, "utf8");
+    const checkSource = (file: string, source: string): void => {
       if (legacyClassPattern.test(source)) {
         violations.push(`${path.relative(REPO_ROOT, file)} 含废弃字号类 .t-13/.t-16`);
       }
       if (tokenBindingPattern.test(source)) {
         violations.push(`${path.relative(REPO_ROOT, file)} 含 -[var(--] 双套 Token 绑定`);
       }
+    };
+    for (const file of collectTsFiles(WEB_SRC)) {
+      checkSource(file, fs.readFileSync(file, "utf8"));
     }
     const cssFiles: string[] = [];
     const walkCss = (dir: string): void => {
@@ -262,13 +298,7 @@ describe("Architecture 0.2 physical modularization red lines (AGENTS §3.4/§3.5
     };
     walkCss(WEB_SRC);
     for (const file of cssFiles) {
-      const source = fs.readFileSync(file, "utf8");
-      if (legacyClassPattern.test(source)) {
-        violations.push(`${path.relative(REPO_ROOT, file)} 含废弃字号类 .t-13/.t-16`);
-      }
-      if (tokenBindingPattern.test(source)) {
-        violations.push(`${path.relative(REPO_ROOT, file)} 含 -[var(--] 双套 Token 绑定`);
-      }
+      checkSource(file, fs.readFileSync(file, "utf8"));
     }
     expect(violations).toEqual([]);
   });
@@ -415,12 +445,9 @@ describe("Architecture Rule 8 MCP readonly whitelist guard framework (ADR-050/05
           `${path.relative(REPO_ROOT, file)} references removed legacy tool "ask_question"`,
         );
       }
-      // tool-registry 惯用法：`name: "x"` / `name = "x"` / `registerTool("x"`（静态扫描框架）
-      for (const match of source.matchAll(/\bname\s*[:=]\s*["']([A-Za-z0-9_]+)["']/g)) {
-        registeredToolNames.add(match[1]!);
-      }
-      for (const match of source.matchAll(/\bregisterTool\s*\(\s*["']([A-Za-z0-9_]+)["']/g)) {
-        registeredToolNames.add(match[1]!);
+      // tool-registry 惯用法（AST 提取）：`name: "x"` / `name = "x"` / `registerTool("x"`
+      for (const name of loadGuardFacts(file).toolNameLiterals) {
+        registeredToolNames.add(name);
       }
     }
     for (const name of registeredToolNames) {
@@ -468,15 +495,13 @@ describe("Architecture v1.3 policy foundation guards (ADR-073 / AC-R13-03)", () 
     "better-sqlite3",
     "write-file-atomic",
   ]);
-  const DISK_PRIMITIVE_PATTERN =
-    /\b(readFileSync|writeFileSync|appendFileSync|renameSync|rmSync|unlinkSync|mkdirSync|readdirSync|statSync|writeFile|appendFile|rename|unlink|openSync|existsSync)\s*\(/g;
 
   it("core/policy* never imports domains/* and stays pure zero-I/O (no fs/sqlite/atomic-write)", () => {
     const violations: string[] = [];
     for (const file of POLICY_PURE_FILES) {
       expect(fs.existsSync(file), `${file} must exist (v1.3 policy foundation)`).toBe(true);
-      const source = fs.readFileSync(file, "utf8");
-      for (const imp of extractImports(source)) {
+      const facts = loadGuardFacts(file);
+      for (const imp of facts.imports) {
         const target = resolveRelativeTarget(file, imp.specifier);
         if (target?.startsWith("apps/server/src/domains/")) {
           violations.push(`${path.relative(REPO_ROOT, file)} -> ${imp.specifier} (反向导 domains)`);
@@ -485,8 +510,10 @@ describe("Architecture v1.3 policy foundation guards (ADR-073 / AC-R13-03)", () 
           violations.push(`${path.relative(REPO_ROOT, file)} -> ${imp.specifier} (零 I/O 红线)`);
         }
       }
-      const diskCalls = source.match(DISK_PRIMITIVE_PATTERN);
-      if (diskCalls && diskCalls.length > 0) {
+      const diskCalls = facts.diskCallHits
+        .filter((hit) => POLICY_DISK_PRIMITIVES.has(hit.name))
+        .map((hit) => hit.detail);
+      if (diskCalls.length > 0) {
         violations.push(`${path.relative(REPO_ROOT, file)} 调用磁盘原语 ${diskCalls.join(", ")}`);
       }
     }
@@ -515,5 +542,283 @@ describe("Architecture v1.3 policy foundation guards (ADR-073 / AC-R13-03)", () 
       }
     }
     expect(violations).toEqual([]);
+  });
+});
+
+/**
+ * v3.2 #65 子项 A 注入回归夹具（守卫 AST 化）：全部夹具在 os.tmpdir() 一次性生成
+ * （测试隔离红线，绝不写仓库目录），与真实源码走**同一条**扫描判定路径。
+ */
+describe("Architecture guard AST injection fixtures (v3.2 #65-A, os.tmpdir() isolated)", () => {
+  interface FixtureFile {
+    readonly relPath: string;
+    readonly content: string;
+  }
+
+  const FIXTURE_FILES: readonly FixtureFile[] = [
+    // ① 域内直接 fs.writeFileSync（对照：必须拦）
+    {
+      relPath: "domains/alpha/direct-write.ts",
+      content: [
+        'import fs from "node:fs";',
+        "export function writeDirect(target: string): void {",
+        '  fs.writeFileSync(target, "payload");',
+        "}",
+      ].join("\n"),
+    },
+    // ② 别名 import 写盘（必须拦）
+    {
+      relPath: "domains/alpha/alias-write.ts",
+      content: [
+        'import { writeFileSync as wSync } from "node:fs";',
+        "export function writeViaAlias(target: string): void {",
+        '  wSync(target, "payload");',
+        "}",
+      ].join("\n"),
+    },
+    // ③ 方括号访问写盘（必须拦）
+    {
+      relPath: "domains/alpha/bracket-write.ts",
+      content: [
+        'import * as fsx from "node:fs";',
+        "export function writeViaBracket(target: string): void {",
+        '  fsx["writeFileSync"](target, "payload");',
+        "}",
+      ].join("\n"),
+    },
+    // ④ 流式写 + 整文件复制（必须拦）
+    {
+      relPath: "domains/alpha/stream-copy.ts",
+      content: [
+        'import { cpSync, createWriteStream } from "node:fs";',
+        "export function streamAndCopy(): void {",
+        '  createWriteStream("archive.tmp");',
+        '  cpSync("a.src", "b.dst");',
+        "}",
+      ].join("\n"),
+    },
+    // ⑤ 注释误报 + 无关对象同名方法（不得报）
+    {
+      relPath: "domains/alpha/comment-traps.ts",
+      content: [
+        "// 迁移脚本示例：rename(...) 与 writeFileSync(...) 都只出现在本行注释里",
+        "/* 块注释：fs.unlinkSync(oldPath) 也只是文档 */",
+        "interface HistoryEntry {",
+        "  rename: (next: string) => string;",
+        "}",
+        "export function rewriteHistory(next: string): string {",
+        "  const history: HistoryEntry = { rename: (value) => value };",
+        "  return history.rename(next);",
+        "}",
+      ].join("\n"),
+    },
+    // ⑥ 域内读文件（对照：Rule 2 只拦写，不拦读）
+    {
+      relPath: "domains/alpha/reader.ts",
+      content: [
+        'import fs from "node:fs";',
+        "export function readText(file: string): string {",
+        '  return fs.readFileSync(file, "utf8");',
+        "}",
+      ].join("\n"),
+    },
+    // ⑦ 非行首（跨行语句）import 造环：alpha -> beta（跨行 import 语句）
+    {
+      relPath: "domains/alpha/index.ts",
+      content: 'export * from "./direct-write.js";\n',
+    },
+    {
+      relPath: "domains/alpha/cross-domain-ref.ts",
+      content: [
+        'import fs from "node:fs";',
+        "",
+        "import {",
+        "  pullBetaText,",
+        '} from "../beta/index.js";',
+        "",
+        "export function pullCrossDomainText(): string {",
+        '  return fs.readFileSync("beta.txt", "utf8");',
+        "}",
+        "",
+        "export const betaTextRef = pullBetaText;",
+      ].join("\n"),
+    },
+    // ⑧ 行首门面 import 造环（对照）：beta -> alpha（经 index 门面）
+    {
+      relPath: "domains/beta/index.ts",
+      content: 'export * from "./multiline-import-cycle.js";\n',
+    },
+    {
+      relPath: "domains/beta/multiline-import-cycle.ts",
+      content: [
+        'import { pullCrossDomainText } from "../alpha/cross-domain-ref.js";',
+        "",
+        "export function pullBetaText(): string {",
+        "  return pullCrossDomainText();",
+        "}",
+      ].join("\n"),
+    },
+    {
+      relPath: "domains/beta/facade-import-cycle.ts",
+      content: [
+        'import { pullBetaText } from "../alpha/index.js";',
+        "",
+        "export const facadeRef = pullBetaText;",
+      ].join("\n"),
+    },
+    // ⑨ 路由直引 node:fs/promises 并注册写动作（Rule 5b / 8b-1 必须拦）
+    {
+      relPath: "routes/write-route.ts",
+      content: [
+        'import { writeFile } from "node:fs/promises";',
+        "",
+        "interface RouteApp {",
+        "  post: (path: string, handler: unknown) => void;",
+        "}",
+        "",
+        "export function registerWriteRoute(app: RouteApp): void {",
+        '  app.post("/legacy-write", async () => {',
+        '    await writeFile("sidecar.txt", "payload");',
+        "  });",
+        "}",
+      ].join("\n"),
+    },
+    // ⑩ 路由引 node:fs（对照：必须拦）
+    {
+      relPath: "routes/plain-route.ts",
+      content: [
+        'import fs from "node:fs";',
+        "",
+        "interface RouteApp {",
+        "  get: (path: string, handler: unknown) => void;",
+        "}",
+        "",
+        "export function registerReadRoute(app: RouteApp): void {",
+        '  app.get("/plain", () => fs.constants);',
+        "}",
+      ].join("\n"),
+    },
+    // ⑪ 纯净 core（对照：Rule 1 零违规）
+    {
+      relPath: "core/pure.ts",
+      content: 'export const PURE_CONST = "pure";\n',
+    },
+  ];
+
+  function writeFixtureTree(): string {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "cheeses-guard-ast-fx-"));
+    // 夹具树复刻 apps/server/src 结构，使相对 import 目标解析与真实仓库同口径
+    const srcRoot = path.join(root, "apps/server/src");
+    for (const fixture of FIXTURE_FILES) {
+      const abs = path.join(srcRoot, fixture.relPath);
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
+      fs.writeFileSync(abs, fixture.content, "utf8");
+    }
+    return root;
+  }
+
+  const fixtureSrc = (fixtureRoot: string): string => path.join(fixtureRoot, "apps/server/src");
+
+  it("flags aliased import, bracket access, stream/copy writes while spurning comments and unrelated objects (Rule 2)", () => {
+    const fixtureRoot = writeFixtureTree();
+    try {
+      const violations = scanRule2Domains(path.join(fixtureSrc(fixtureRoot), "domains"));
+      const rendered = violations.join("\n");
+
+      // 必须拦：直接写 / 别名 import / 方括号访问 / 流式写 / cpSync
+      expect(rendered).toContain("direct-write.ts");
+      expect(rendered).toContain("writeFileSync()");
+      expect(rendered).toContain("alias-write.ts");
+      expect(rendered).toContain("wSync()");
+      expect(rendered).toContain("bracket-write.ts");
+      expect(rendered).toContain('fsx["writeFileSync"]()');
+      expect(rendered).toContain("stream-copy.ts");
+      expect(rendered).toContain("createWriteStream()");
+      expect(rendered).toContain("cpSync()");
+
+      // 注释里的 rename(...) / writeFileSync(...) 与无关对象的 history.rename() 一律不报
+      expect(violations.some((v) => v.includes("comment-traps.ts"))).toBe(false);
+      // 读文件不是写盘（对照）
+      expect(violations.some((v) => v.includes("reader.ts"))).toBe(false);
+      // 全部命中均落在预期夹具文件上
+      expect(violations).toHaveLength(4);
+    } finally {
+      fs.rmSync(fixtureRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("parses multi-line (non-line-start) imports and facade imports into the same cycle (Rule 5c)", () => {
+    const fixtureRoot = writeFixtureTree();
+    try {
+      const adjacency = collectDomainDependencyGraph(
+        path.join(fixtureSrc(fixtureRoot), "domains"),
+        makeTargetResolver(fixtureRoot),
+      );
+      // 跨行 import 语句与行首门面 import 都必须被 AST 正确解析成边
+      expect(adjacency.get("alpha")).toContain("beta");
+      expect(adjacency.get("beta")).toContain("alpha");
+      expect(detectDomainCycles(adjacency)).toContain("alpha -> beta -> alpha");
+    } finally {
+      fs.rmSync(fixtureRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("flags route files importing node:fs (and node:fs/promises with a write call) (Rule 5b / 8b-1)", () => {
+    const fixtureRoot = writeFixtureTree();
+    try {
+      const violations = scanRule5bRoutes(
+        path.join(fixtureSrc(fixtureRoot), "routes"),
+        RULE5B_FORBIDDEN_ROUTE_SPECS,
+      );
+      expect(violations.join("\n")).toContain("write-route.ts -> node:fs/promises");
+      expect(violations.join("\n")).toContain("plain-route.ts -> node:fs");
+      expect(violations).toHaveLength(2);
+    } finally {
+      fs.rmSync(fixtureRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps a pure core fixture clean (Rule 1) and resolves dynamic imports from fixture sources", () => {
+    const fixtureRoot = writeFixtureTree();
+    try {
+      expect(
+        scanRule1Core(path.join(fixtureSrc(fixtureRoot), "core"), makeTargetResolver(fixtureRoot)),
+      ).toEqual([]);
+      const facts = parseGuardFacts(
+        `${fixtureRoot}/dynamic.ts`,
+        [
+          "async function load(): Promise<unknown> {",
+          '  const mod = await import("./side-module.js");',
+          "  return mod;",
+          "}",
+        ].join("\n"),
+      );
+      expect(facts.imports.map((imp) => imp.specifier)).toContain("./side-module.js");
+    } finally {
+      fs.rmSync(fixtureRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("scans the real 425+ source files with zero false positives (baseline parity with the legacy regex scans)", () => {
+    const realFiles = [
+      ...collectTsFiles(SHARED_SRC),
+      ...collectTsFiles(SERVER_SRC),
+      ...collectTsFiles(WEB_SRC),
+    ];
+    expect(realFiles.length).toBeGreaterThanOrEqual(425);
+
+    expect(scanRule1Core(path.join(SERVER_SRC, "core"))).toEqual([]);
+    expect(scanRule2Domains(path.join(SERVER_SRC, "domains"))).toEqual([]);
+    expect(
+      scanRule3NoCommandImport(SERVER_SRC, ["discovery", "ai", "mcp", "org", "assist"]),
+    ).toEqual([]);
+    expect(scanRule4Web(WEB_SRC)).toEqual([]);
+    expect(scanRule5aDomains(path.join(SERVER_SRC, "domains"))).toEqual([]);
+    expect(scanRule5bRoutes(path.join(SERVER_SRC, "routes"), RULE5B_FORBIDDEN_ROUTE_SPECS)).toEqual(
+      [],
+    );
+    expect(
+      detectDomainCycles(collectDomainDependencyGraph(path.join(SERVER_SRC, "domains"))),
+    ).toEqual([]);
   });
 });

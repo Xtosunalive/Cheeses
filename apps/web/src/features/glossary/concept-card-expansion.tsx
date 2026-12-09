@@ -35,7 +35,8 @@ export function ConceptCardExpansionBody({ card, paths }: ConceptCardExpansionBo
       ) : null}
       {paths.length > 0 ? (
         <div className="truncate" style={{ color: token.colorTextQuaternary }}>
-          {paths.join(" · ")}
+          {/* v3.2 #74：路径串联去中点分隔，改顿号（路径内已含斜杠，不再叠加歧义分隔） */}
+          {paths.join("、")}
         </div>
       ) : null}
     </div>

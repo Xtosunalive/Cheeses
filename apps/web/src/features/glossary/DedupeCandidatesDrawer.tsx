@@ -332,6 +332,8 @@ export function DedupeCandidatesDrawer({ open, onClose, domainId }: DedupeCandid
                             target_id: candidate.right_ref.ref_id,
                             target_name: candidate.right_ref.name,
                             relation_type: "RELATED_TO",
+                            // v3.2 #67：去重合并前沿 → 重指关系区块按合并语义呈现
+                            entry: "merge",
                           })
                         }
                         data-testid={`btn-impact-preview-${candidate.fingerprint}`}

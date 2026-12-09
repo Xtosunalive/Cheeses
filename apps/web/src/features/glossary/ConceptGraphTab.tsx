@@ -50,7 +50,8 @@ export function ConceptGraphTab({
         <div className="flex items-center justify-between gap-2">
           <DetailSectionLabel
             label="局部关系网络"
-            meta={graphQuery.data ? `${nodes.length} 节点 · ${edges.length} 边` : undefined}
+            // v3.2 #74：计数展示去中点分隔（与全站「标签 + 裸数字」惯例一致，斜杠衔接）
+            meta={graphQuery.data ? `节点 ${nodes.length} / 边 ${edges.length}` : undefined}
           />
           {!disabled ? (
             <Button

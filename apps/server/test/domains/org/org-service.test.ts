@@ -85,6 +85,37 @@ describe("OrgService & PII projection & disambiguation (v2.0 M15)", () => {
     }
   });
 
+  it("falls back to an empty alias list (with a structured warn) when a stored aliases_json row is malformed (#65-E json-helpers convergence)", () => {
+    const { collab, orgService } = setupOrgEnv();
+    try {
+      const insertUser = collab.db.prepare(
+        `INSERT INTO org_users (
+           user_id, external_ref, employee_code, name, aliases_json, department_id,
+           role_title, email, phone, status, source, updated_at
+         ) VALUES (?, ?, ?, ?, ?, NULL, '', '', '', 'active', 'local', ?)`,
+      );
+      insertUser.run(
+        "u-bad-json",
+        "ref-bad",
+        "E900",
+        "坏数据",
+        "{not-valid-json",
+        new Date().toISOString(),
+      );
+      insertUser.run("u-empty", "ref-empty", "E901", "空别名", "[]", new Date().toISOString());
+
+      const { users } = orgService.listUsers();
+      const badRow = users.find((user) => user.user_id === "u-bad-json");
+      const emptyRow = users.find((user) => user.user_id === "u-empty");
+      // 非法 JSON 兜底为空数组（不再静默：core/json-helpers 已出结构化告警）
+      expect(badRow?.aliases).toEqual([]);
+      expect(emptyRow?.aliases).toEqual([]);
+      expect(users).toHaveLength(2);
+    } finally {
+      collab.close();
+    }
+  });
+
   it("supports SCIM push, rejects department cycles (VAL-11), and notifies on disabled users", async () => {
     const { collab, orgService, onUsersDisabled } = setupOrgEnv();
     try {

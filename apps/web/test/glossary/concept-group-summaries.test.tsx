@@ -57,6 +57,14 @@ const CARD_RETIRED = {
   lifecycle: "retired",
 } as ConceptCard;
 
+// v3.2 #72：待确认候选在生命周期维度独立成「待确认」组，不混入「启用中」
+const PENDING_CARD = makeCard({
+  id: "p-1",
+  name: "候选戊",
+  certification: "pending",
+  pending_key: "pk-1",
+});
+
 const ALL_LIST: ListConceptsResponse = {
   items: [CARD_ALGO_1, CARD_ALGO_2, CARD_UNFILED, CARD_RETIRED],
   groups: [
@@ -163,6 +171,46 @@ describe("M25 ConceptsOverview local group dimensions (type / lifecycle)", () =>
     // 零底层黑话：不出现 lifecycle / pending / certified 等内部术语
     expect(screen.queryByText(/lifecycle/)).toBeNull();
     expect(screen.queryByText(/certified/)).toBeNull();
+  });
+
+  it("separates pending candidates into a dedicated 待确认 group under the lifecycle dimension (#72)", async () => {
+    // 「全部」页签：已确认 + 待确认候选混排
+    vi.mocked(apiClient.listConcepts).mockResolvedValue({
+      ...ALL_LIST,
+      items: [CARD_ALGO_1, CARD_ALGO_2, PENDING_CARD, CARD_RETIRED],
+      counts: { all: 4, pending: 1, certified: 3, invalid: 0 },
+    });
+    const user = userEvent.setup();
+    renderOverview();
+
+    await screen.findByTestId("concept-group-card");
+    await user.click(screen.getByTestId("concept-group-switcher"));
+    await user.click(await screen.findByRole("menuitem", { name: "按生命周期" }));
+
+    // 组序：待确认殿前 → 启用中 → 已退役；pending 候选不再无标注混入「启用中」
+    const groups = screen
+      .getAllByTestId("concept-group-card")
+      .map((node) => node.getAttribute("data-group-key"));
+    expect(groups).toEqual(["pending", "active", "retired"]);
+
+    // 待确认组组头计数与成员严格同源：成员 1，关系 0 / 证据 1（夹具卡片求和）
+    const pendingGroup = screen
+      .getAllByTestId("concept-group-card")
+      .find((node) => node.getAttribute("data-group-key") === "pending")!;
+    expect(within(pendingGroup).getByTestId("concept-group-count").textContent).toBe("1");
+    const pendingSummary = screen.getByTestId("concept-group-summary-pending");
+    expect(pendingSummary.textContent).toContain("关系 0");
+    expect(pendingSummary.textContent).toContain("证据 1");
+
+    // 启用中组仅剩已确认成员，计数与成员同源（CARD_ALGO_1 + CARD_ALGO_2）
+    const activeGroup = screen
+      .getAllByTestId("concept-group-card")
+      .find((node) => node.getAttribute("data-group-key") === "active")!;
+    expect(within(activeGroup).getByTestId("concept-group-count").textContent).toBe("2");
+
+    // 零底层黑话：组名用「待确认」，不出现 pending 内部术语
+    expect(pendingGroup.textContent).toContain("待确认");
+    expect(screen.queryByText(/pending/)).toBeNull();
   });
 
   it("keeps the view memory compatible with the new local dimensions", async () => {

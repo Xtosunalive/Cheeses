@@ -39,7 +39,8 @@ function spawnStdio(vaultRealDir: string, extraEnv: Record<string, string>): Std
     Object.entries(process.env).filter(([key]) => key !== "CHEESES_MCP_BEARER_TOKEN"),
   );
   Object.assign(env, extraEnv);
-  const child = spawn(process.execPath, [TSX_CLI, STUDIO_ENTRY], {
+  // --conditions=development：vitest 拉起的 tsx 子进程直消费 @cheeses/shared 源码（v3.2 #65-E）
+  const child = spawn(process.execPath, [TSX_CLI, "--conditions=development", STUDIO_ENTRY], {
     cwd: SERVER_DIR,
     env,
     stdio: ["pipe", "pipe", "pipe"],

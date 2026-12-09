@@ -643,7 +643,8 @@ export async function startIsolatedServer(options: {
     ...options.extraEnv,
   };
 
-  const child = spawn(tsxBin, [SERVER_ENTRY], {
+  // --conditions=development：子进程直消费 @cheeses/shared 源码（v3.2 #65-E，杜绝陈旧 dist）
+  const child = spawn(tsxBin, ["--conditions=development", SERVER_ENTRY], {
     cwd: REPO_ROOT,
     env,
     detached: true,
@@ -723,7 +724,8 @@ export async function runServerExpectExit(
     }
   }
 
-  const child = spawn(tsxBin, [SERVER_ENTRY], {
+  // --conditions=development：与 startIsolatedServer 同口径（v3.2 #65-E）
+  const child = spawn(tsxBin, ["--conditions=development", SERVER_ENTRY], {
     cwd: REPO_ROOT,
     env,
     detached: true,

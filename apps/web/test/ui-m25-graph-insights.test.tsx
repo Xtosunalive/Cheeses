@@ -236,6 +236,44 @@ describe("M25 graph component highlight and far-cluster read-only hints", () => 
     ).toBe("false");
   });
 
+  it("clears an active far-cluster pair on Escape and restores the full unhighlighted render (#66)", async () => {
+    const user = userEvent.setup();
+    renderGraphView();
+    const svg = await screen.findByTestId("graph-svg");
+
+    await user.click(screen.getByTestId("graph-far-cluster-button"));
+    await screen.findByTestId("graph-far-cluster-panel");
+    // 激活远簇选中对：两端高亮，其余节点降透明度（此时 selection 与聚焦中心皆空）
+    await user.click(screen.getByTestId("graph-far-cluster-pair-c-kafka-c-flink"));
+    await waitFor(() => {
+      expect(
+        svg
+          .querySelector(`[data-testid="graph-node"][data-node-id="c-mq"]`)
+          ?.getAttribute("data-dimmed"),
+      ).toBe("true");
+    });
+
+    // 按 Escape 与点击画布空白同等重置：全量渲染恢复，无节点降透明度
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(
+        svg
+          .querySelector(`[data-testid="graph-node"][data-node-id="c-mq"]`)
+          ?.getAttribute("data-dimmed"),
+      ).toBe("false");
+    });
+    expect(
+      svg
+        .querySelector(`[data-testid="graph-node"][data-node-id="c-kafka"]`)
+        ?.getAttribute("data-dimmed"),
+    ).toBe("false");
+    expect(
+      svg
+        .querySelector(`[data-testid="graph-node"][data-node-id="c-flink"]`)
+        ?.getAttribute("data-dimmed"),
+    ).toBe("false");
+  });
+
   it("renders true empty state when no far-cluster hints exist", async () => {
     const user = userEvent.setup();
     vi.mocked(apiClient.fetchFarClusterHints).mockResolvedValue({

@@ -11,8 +11,9 @@ export interface ConceptGroupCardProps {
   group: ConceptGroup;
   groupBy: ConceptOverviewGroupBy;
   /**
-   * v3.1 M25 组级汇总（本地分组维度专用）：服务端 `concept-group-summaries` 真值的
-   * 关系数 / 证据数（裸数字）。缺省不渲染——既有服务端分组视角视觉零变化。
+   * v3.1 M25 组级汇总（本地分组维度专用）：与组内成员同源本地聚合的关系数 / 证据数
+   * （裸数字，v3.2 #73：真值源为 useConceptLocalGrouping 逐卡求和，非服务端汇总）。
+   * 缺省不渲染——既有服务端分组视角视觉零变化。
    */
   summaryTotals?: { relationCount: number; evidenceCount: number };
   /** 容器级受控悬停键（提升至 ConceptsOverview：悬停变化让全部兄弟卡重渲染，motion layout 才能补位）。 */

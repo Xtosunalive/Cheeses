@@ -645,7 +645,8 @@ class StdioMcpClient {
 
   static spawn(entryPath: string, envOverrides: Record<string, string>): StdioMcpClient {
     assert.ok(fs.existsSync(entryPath), `stdio 入口不存在: ${entryPath}（待 Agent-Server 汇合）`);
-    const child = spawn(resolveTsxSync(), [entryPath], {
+    // --conditions=development：stdio 子进程直消费 @cheeses/shared 源码（v3.2 #65-E）
+    const child = spawn(resolveTsxSync(), ["--conditions=development", entryPath], {
       cwd: REPO_ROOT,
       env: { ...process.env, ...envOverrides },
       detached: true,
