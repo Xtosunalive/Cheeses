@@ -138,8 +138,9 @@ export function ConceptsOverview({
   const items = listQuery.data?.items ?? [];
   const groups: ConceptGroup[] = listQuery.data?.groups ?? [];
 
-  // v3.1 M25：本地分组维度（type / lifecycle）的成员归组与组头服务端真值汇总（含来源一致性说明）
-  const { summariesQuery, displayGroups, groupSummaryTotalsByKey } = useConceptLocalGrouping({
+  // v3.1 M25：本地分组维度（type / lifecycle）的成员归组与组级汇总——计数一律与成员
+  // 同源本地聚合（终验裁决 #64 硬伤 2），任何筛选态下组头计数与组内详情一致。
+  const { displayGroups, groupSummaryTotalsByKey } = useConceptLocalGrouping({
     groupBy,
     domainId,
     items,
@@ -286,7 +287,6 @@ export function ConceptsOverview({
               items={visibleItems}
               domainNameById={groupDomainNames}
               groupDimension={isLocalGroupBy ? groupBy : undefined}
-              groupSummaries={summariesQuery.data}
               isLoading={listQuery.isLoading}
               isError={listQuery.isError}
               error={listQuery.error}

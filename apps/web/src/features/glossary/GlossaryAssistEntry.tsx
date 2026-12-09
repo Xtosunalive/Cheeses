@@ -27,46 +27,50 @@ export function GlossaryAssistEntry({ domainId, onOpenCertified }: GlossaryAssis
 
   return (
     <>
-      <Button
-        type="text"
-        size="small"
-        onClick={() => setDedupeOpen(true)}
-        data-testid="btn-open-dedupe-drawer"
-      >
-        去重候选
-      </Button>
-      <Button
-        type="text"
-        size="small"
-        onClick={() => setRelationOpen(true)}
-        data-testid="btn-open-relation-drawer"
-      >
-        建图建议
-      </Button>
-      <Button
-        type="text"
-        size="small"
-        onClick={() => setCleanupOpen(true)}
-        data-testid="btn-open-cleanup-drawer"
-      >
-        清理清单
-      </Button>
-      <Button
-        type="text"
-        size="small"
-        onClick={() => setTypesOpen(true)}
-        data-testid="btn-open-concept-types-drawer"
-      >
-        概念类型
-      </Button>
-      <Button
-        type="text"
-        size="small"
-        onClick={() => setAliasGlossaryOpen(true)}
-        data-testid="btn-open-alias-glossary-drawer"
-      >
-        别名词典
-      </Button>
+      {/* 终验裁决 #64 硬伤 3：整组按钮 flex-nowrap + whitespace-nowrap，作为单一
+          弹性单元参与外层排布——任一按钮绝不逐个折行跌落到第二行。 */}
+      <div className="flex flex-nowrap items-center whitespace-nowrap">
+        <Button
+          type="text"
+          size="small"
+          onClick={() => setDedupeOpen(true)}
+          data-testid="btn-open-dedupe-drawer"
+        >
+          去重候选
+        </Button>
+        <Button
+          type="text"
+          size="small"
+          onClick={() => setRelationOpen(true)}
+          data-testid="btn-open-relation-drawer"
+        >
+          建图建议
+        </Button>
+        <Button
+          type="text"
+          size="small"
+          onClick={() => setCleanupOpen(true)}
+          data-testid="btn-open-cleanup-drawer"
+        >
+          清理清单
+        </Button>
+        <Button
+          type="text"
+          size="small"
+          onClick={() => setTypesOpen(true)}
+          data-testid="btn-open-concept-types-drawer"
+        >
+          概念类型
+        </Button>
+        <Button
+          type="text"
+          size="small"
+          onClick={() => setAliasGlossaryOpen(true)}
+          data-testid="btn-open-alias-glossary-drawer"
+        >
+          别名词典
+        </Button>
+      </div>
       <DedupeCandidatesDrawer
         open={dedupeOpen}
         onClose={() => setDedupeOpen(false)}

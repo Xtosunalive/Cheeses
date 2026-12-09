@@ -1,4 +1,4 @@
-import { type AliasGlossaryEntry, CheesesError } from "@cheeses/shared";
+import { type AliasGlossaryEntry, CheesesError, normalizeTerm } from "@cheeses/shared";
 
 /**
  * VAL-17 校验模块（v3.1 M25，契约 06 §二；自 validator.ts 拆出守单文件 ≤ 400 行红线，
@@ -10,11 +10,13 @@ import { type AliasGlossaryEntry, CheesesError } from "@cheeses/shared";
 const MAX_ALIAS_GLOSSARY_ENTRIES = 500;
 
 /**
- * VAL-17（v3.1，契约 06 §二）：`ontology.yaml#alias_glossary[]` 全表校验——
- * canonical（trim 后）全表唯一非空；每条 aliases ≥ 1 且条内去重非空；任一别名不得与
- * 任何规范词撞名（trim 后精确比对，与 VAL-13 同一口径）；全表 ≤ 500 条。违规抛
- * `CheesesError(422, "VALIDATION_ERROR")`，details 带 `rule: "VAL-17"` 与
- * `field: "alias_glossary.canonical | alias_glossary.aliases"`。
+ * VAL-17（v3.1，契约 06 §二）：`ontology.yaml#alias_glossary[]` 全表校验。
+ * 判重口径与去重召回链路（`dedupe-detector.ts` 的 normalizeTerm 单 Map）严格同形——
+ * 全部按 `normalizeTerm`（trim + 空白折叠 + 小写 + NFKC）判形：canonical 全表唯一非空；
+ * 每条别名非空且条内、全表双重去重；任一别名不得与任何规范词撞形。大小写/空白变体
+ * 在召回端本就落入同一键，校验侧不同形判重会静默覆盖（终验裁决 #64 硬伤 4）。
+ * 全表 ≤ 500 条。违规抛 `CheesesError(422, "VALIDATION_ERROR")`，details 带
+ * `rule: "VAL-17"` 与 `field: "alias_glossary.canonical | alias_glossary.aliases"`。
  */
 export function validateAliasGlossaryDefs(
   entries: readonly AliasGlossaryEntry[],
@@ -39,8 +41,8 @@ export function validateAliasGlossaryDefs(
     );
   }
 
-  // 第一遍：canonical 非空 + 全表唯一（trim 后精确比对）
-  const canonicals = new Set<string>();
+  // 第一遍：canonical 非空 + 全表唯一（normalizeTerm 同形判重）
+  const canonicalShapes = new Set<string>();
   for (const entry of entries) {
     const canonical = entry.canonical.trim();
     if (canonical.length === 0) {
@@ -55,25 +57,32 @@ export function validateAliasGlossaryDefs(
         ],
       });
     }
-    if (canonicals.has(canonical)) {
-      throw new CheesesError(422, "VALIDATION_ERROR", `规范词 "${canonical}" 在别名词典中重复。`, {
-        details: [
-          {
-            rule: "VAL-17",
-            ...(file ? { file } : {}),
-            field: "alias_glossary.canonical",
-            message: `canonical "${canonical}" 必须全表唯一`,
-          },
-        ],
-        remediation: "请合并重复规范词，或将其中一条改挂到既有规范词的别名下。",
-      });
+    const shape = normalizeTerm(canonical);
+    if (canonicalShapes.has(shape)) {
+      throw new CheesesError(
+        422,
+        "VALIDATION_ERROR",
+        `规范词 "${canonical}" 在别名词典中重复（与既有规范词同形，仅大小写/空白差异亦判重）。`,
+        {
+          details: [
+            {
+              rule: "VAL-17",
+              ...(file ? { file } : {}),
+              field: "alias_glossary.canonical",
+              message: `canonical "${canonical}" 必须全表唯一（normalizeTerm 同形判重）`,
+            },
+          ],
+          remediation: "请合并重复规范词，或将其中一条改挂到既有规范词的别名下。",
+        },
+      );
     }
-    canonicals.add(canonical);
+    canonicalShapes.add(shape);
   }
 
-  // 第二遍：别名非空、条内去重、不得与任何规范词撞名（对照全表 canonical 集）
+  // 第二遍：别名非空、条内与全表双重去重、不得与任何规范词撞形（召回单 Map 同键防覆盖）
+  const aliasShapes = new Set<string>();
   for (const entry of entries) {
-    const seenAliases = new Set<string>();
+    const seenInEntry = new Set<string>();
     for (const rawAlias of entry.aliases) {
       const alias = rawAlias.trim();
       if (alias.length === 0) {
@@ -93,44 +102,64 @@ export function validateAliasGlossaryDefs(
           },
         );
       }
-      if (seenAliases.has(alias)) {
+      const shape = normalizeTerm(alias);
+      if (seenInEntry.has(shape)) {
         throw new CheesesError(
           422,
           "VALIDATION_ERROR",
-          `规范词 "${entry.canonical.trim()}" 的别名 "${alias}" 条内重复。`,
+          `规范词 "${entry.canonical.trim()}" 的别名 "${alias}" 条内重复（含大小写/空白变体）。`,
           {
             details: [
               {
                 rule: "VAL-17",
                 ...(file ? { file } : {}),
                 field: "alias_glossary.aliases",
-                message: `别名 "${alias}" 必须条内去重`,
+                message: `别名 "${alias}" 必须条内去重（normalizeTerm 同形判重）`,
               },
             ],
           },
         );
       }
-      if (canonicals.has(alias)) {
+      if (aliasShapes.has(shape)) {
         throw new CheesesError(
           422,
           "VALIDATION_ERROR",
-          `别名 "${alias}" 与既有规范词撞名（canonical 命名空间唯一）。`,
+          `别名 "${alias}" 与其他条目的别名同形（召回链路单键会被静默覆盖，跨条亦判重）。`,
           {
             details: [
               {
                 rule: "VAL-17",
                 ...(file ? { file } : {}),
                 field: "alias_glossary.aliases",
-                message: `别名 "${alias}" 不得与任何 canonical 撞名`,
+                message: `别名 "${alias}" 必须全表唯一（normalizeTerm 同形判重）`,
+              },
+            ],
+            remediation: "请保留一处登记并删除其余条目中的同形别名。",
+          },
+        );
+      }
+      if (canonicalShapes.has(shape)) {
+        throw new CheesesError(
+          422,
+          "VALIDATION_ERROR",
+          `别名 "${alias}" 与既有规范词撞形（canonical 命名空间唯一，大小写/空白差异亦判重）。`,
+          {
+            details: [
+              {
+                rule: "VAL-17",
+                ...(file ? { file } : {}),
+                field: "alias_glossary.aliases",
+                message: `别名 "${alias}" 不得与任何 canonical 撞形`,
               },
             ],
             remediation: "请将撞名词直接登记为规范词，或改用其他别名写法。",
           },
         );
       }
-      seenAliases.add(alias);
+      seenInEntry.add(shape);
+      aliasShapes.add(shape);
     }
-    if (seenAliases.size === 0) {
+    if (seenInEntry.size === 0) {
       throw new CheesesError(
         422,
         "VALIDATION_ERROR",

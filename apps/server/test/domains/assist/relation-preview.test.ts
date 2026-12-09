@@ -209,7 +209,7 @@ describe("buildRelationImpactPreview 多跳影响预览（v3.1 M25，纯只读 0
     vault.cleanup();
   });
 
-  it("repointed 清单：与端点无向相邻的既有边全列出，排除与拟定对完全同三元组的边", async () => {
+  it("repointed 清单：与端点无向相邻的既有边零排除全列出（合并前沿占位类型不误伤真实边）", async () => {
     const vault = createTempVault("cheeses-assist-impact-repoint-");
     const { services } = createApp({ libraryRealDir: vault.realDir, watcherEnabled: false });
     const [a, b, c, d] = (await createChain(services, [
@@ -240,19 +240,20 @@ describe("buildRelationImpactPreview 多跳影响预览（v3.1 M25，纯只读 0
       ].sort(),
     );
 
-    // 拟定对 (A, B, RELATED_TO) 与既有边完全同三元组 → 该边被排除；剩 A-D（邻 A）与 B-C（邻 B）
+    // 拟定对 (A, B, RELATED_TO) 与既有边同三元组：合并前沿占位类型下零排除——
+    // A-B 既有边如实列入重指清单（终验裁决 #64 硬伤 1：排除会误伤真实边），共 3 条。
     const exactPreview = services.assist.previewRelationImpact({
       source_id: a,
       target_id: b,
       relation_type: "RELATED_TO",
       max_hops: 2,
     });
-    expect(exactPreview.repointed_relations).toHaveLength(2);
+    expect(exactPreview.repointed_relations).toHaveLength(3);
     expect(
       exactPreview.repointed_relations
         .map((rel) => [rel.source_id, rel.target_id].sort().join("|"))
         .sort(),
-    ).toEqual([[a, d].sort().join("|"), [b, c].sort().join("|")].sort());
+    ).toEqual([[a, b].sort().join("|"), [a, d].sort().join("|"), [b, c].sort().join("|")].sort());
     closeStore(services.store);
     vault.cleanup();
   });

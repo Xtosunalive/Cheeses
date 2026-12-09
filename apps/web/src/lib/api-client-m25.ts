@@ -4,7 +4,6 @@ import {
   type AliasGlossaryEntryUpsertRequest,
   type AliasGlossaryResponse,
   type AliasGlossaryWriteResponse,
-  type ConceptGroupSummariesResponse,
   type FarClusterHintsResponse,
   type GraphComponentsResponse,
   type RelationImpactPreviewQuery,
@@ -82,17 +81,5 @@ export const m25ApiClient = {
   /** GET /api/assist/graph/far-cluster-hints — 最大分量内跨簇远距离弱连接只读提示（零断言零写）。 */
   fetchFarClusterHints(): Promise<FarClusterHintsResponse> {
     return requestJson<FarClusterHintsResponse>(API_PATHS.ASSIST_FAR_CLUSTER_HINTS);
-  },
-
-  /**
-   * GET /api/assist/concept-group-summaries — 概念库按类型 / 生命周期分组汇总计数
-   * （组级纯只读派生）。GET 带 query：`domainId` 提供时拼 `domain_id` 参数限定域范围，
-   * 缺省全库（省略参数）。
-   */
-  fetchConceptGroupSummaries(domainId?: string): Promise<ConceptGroupSummariesResponse> {
-    const url = withQuery(API_PATHS.ASSIST_CONCEPT_GROUP_SUMMARIES, {
-      domain_id: domainId,
-    });
-    return requestJson<ConceptGroupSummariesResponse>(url);
   },
 };

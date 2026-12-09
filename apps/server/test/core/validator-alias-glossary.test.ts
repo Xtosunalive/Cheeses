@@ -117,6 +117,46 @@ describe("VAL-17 别名词典全表校验（validator-alias-glossary）", () => 
     );
     expectVal17(laterCanonical, "alias_glossary.aliases");
     expect(laterCanonical.message).toContain("死信队列");
+
+    // 终验裁决 #64 硬伤 4：normalizeTerm 同形判重——别名与异条 canonical 仅大小写差异亦拒
+    const caseVariantCanonical = capture(() =>
+      validateAliasGlossaryDefs([
+        { canonical: "Kafka", aliases: ["卡夫卡"] },
+        { canonical: "KAFKA 2", aliases: ["kafka"] },
+      ]),
+    );
+    expectVal17(caseVariantCanonical, "alias_glossary.aliases");
+  });
+
+  it("normalizeTerm 同形判重：大小写/空白变体 canonical 与跨条同形别名一律 422（VAL-17）", () => {
+    // canonical 仅大小写/空白差异 → 同形判重
+    const variantCanonical = capture(() =>
+      validateAliasGlossaryDefs([
+        { canonical: "Kafka", aliases: ["卡夫卡"] },
+        { canonical: "kafka", aliases: ["消息队列"] },
+      ]),
+    );
+    expectVal17(variantCanonical, "alias_glossary.canonical");
+    expect(variantCanonical.message).toContain("同形");
+
+    // 跨条别名同形（召回链路单键静默覆盖）→ 全表双重去重拦截
+    const crossEntryAlias = capture(() =>
+      validateAliasGlossaryDefs([
+        { canonical: "Kafka", aliases: ["卡夫卡"] },
+        { canonical: "消息队列", aliases: ["卡夫卡"] },
+      ]),
+    );
+    expectVal17(crossEntryAlias, "alias_glossary.aliases");
+    expect(crossEntryAlias.message).toContain("同形");
+
+    // 跨条别名仅大小写差异 → 同形拦截
+    const crossEntryCaseVariant = capture(() =>
+      validateAliasGlossaryDefs([
+        { canonical: "Kafka", aliases: ["DLQ"] },
+        { canonical: "死信队列", aliases: ["dlq"] },
+      ]),
+    );
+    expectVal17(crossEntryCaseVariant, "alias_glossary.aliases");
   });
 
   it("全表超过 500 条 422（VAL-17 / alias_glossary）", () => {

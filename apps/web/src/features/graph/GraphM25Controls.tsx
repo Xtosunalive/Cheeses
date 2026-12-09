@@ -45,7 +45,7 @@ export function GraphM25Controls({
           placeholder="全部分量"
           options={components.map((component) => ({
             value: component.component_id,
-            label: `分量 ${component.component_id} · ${component.size}`,
+            label: `分量 ${component.component_id}（${component.size} 概念）`,
           }))}
           data-testid="graph-component-filter"
           data-selected-value={componentFilter ?? ""}

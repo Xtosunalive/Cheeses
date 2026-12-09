@@ -144,7 +144,7 @@ describe("M25 graph component highlight and far-cluster read-only hints", () => 
     const selectRoot = screen.getByTestId("graph-component-filter");
     await user.click(selectRoot.querySelector(".ant-select-selector") ?? selectRoot);
     // 分量大小裸数字展示
-    await user.click(await screen.findByTitle("分量 1 · 3"));
+    await user.click(await screen.findByTitle("分量 1（3 概念）"));
 
     await waitFor(() => {
       expect(screen.getByTestId("graph-component-filter").getAttribute("data-selected-value")).toBe(
@@ -169,7 +169,7 @@ describe("M25 graph component highlight and far-cluster read-only hints", () => 
 
     // 选中分量 2（成员 c-kafka / c-mq）→ 非成员节点 c-flink 降透明度
     await user.click(selectRoot.querySelector(".ant-select-selector") ?? selectRoot);
-    await user.click(await screen.findByTitle("分量 2 · 2"));
+    await user.click(await screen.findByTitle("分量 2（2 概念）"));
     await waitFor(() => {
       expect(
         svg
@@ -207,8 +207,8 @@ describe("M25 graph component highlight and far-cluster read-only hints", () => 
 
     await user.click(screen.getByTestId("graph-far-cluster-button"));
     const panel = await screen.findByTestId("graph-far-cluster-panel");
-    // 「A ↔ B · N 跳」纯只读呈现
-    expect(panel.textContent).toContain("Kafka ↔ Flink · 5 跳");
+    // 「A ↔ B（N 跳）」纯只读呈现
+    expect(panel.textContent).toContain("Kafka ↔ Flink（5 跳）");
     // 文案严禁断言类措辞：不出现「应连接」「建议建立关系」「推荐」
     expect(panel.textContent).not.toContain("应连接");
     expect(panel.textContent).not.toContain("建议建立");

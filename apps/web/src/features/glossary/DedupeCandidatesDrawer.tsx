@@ -317,25 +317,30 @@ export function DedupeCandidatesDrawer({ open, onClose, domainId }: DedupeCandid
                       </span>
                     ) : null}
                     {/* v3.1 M25（ADR-104 / VAL-15）：合并前沿多跳影响预览入口。
-                        合并前沿无拟定关系类型，relation_type 传 RELATED_TO 占位——
-                        服务端已确认边 BFS 不消费该字段，仅为契约必填。 */}
-                    <Button
-                      type="text"
-                      size="small"
-                      disabled={busy}
-                      onClick={() =>
-                        setImpactTarget({
-                          source_id: candidate.left_ref.ref_id,
-                          source_name: candidate.left_ref.name,
-                          target_id: candidate.right_ref.ref_id,
-                          target_name: candidate.right_ref.name,
-                          relation_type: "RELATED_TO",
-                        })
-                      }
-                      data-testid={`btn-impact-preview-${candidate.fingerprint}`}
-                    >
-                      影响预览
-                    </Button>
+                        仅双端均为已确认概念时展示——pending 候选不在已确认图内，
+                        预览必 404（终验裁决 #64 硬伤 1）。合并前沿无拟定关系类型，
+                        relation_type 传 RELATED_TO 占位——服务端已确认边 BFS 与
+                        重指清单均不消费该字段（零排除），仅为契约必填。 */}
+                    {candidate.left_ref.ref_kind === "concept" &&
+                    candidate.right_ref.ref_kind === "concept" ? (
+                      <Button
+                        type="text"
+                        size="small"
+                        disabled={busy}
+                        onClick={() =>
+                          setImpactTarget({
+                            source_id: candidate.left_ref.ref_id,
+                            source_name: candidate.left_ref.name,
+                            target_id: candidate.right_ref.ref_id,
+                            target_name: candidate.right_ref.name,
+                            relation_type: "RELATED_TO",
+                          })
+                        }
+                        data-testid={`btn-impact-preview-${candidate.fingerprint}`}
+                      >
+                        影响预览
+                      </Button>
+                    ) : null}
                     <Tooltip
                       title={mergeLocked ? AMBIGUITY_TOOLTIP : undefined}
                       trigger={["hover", "focus"]}

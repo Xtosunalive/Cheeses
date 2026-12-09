@@ -241,32 +241,8 @@ describe("routes audit (API_PATHS single source & duplicate mount guard)", () =>
     if (!systemRouteSrc.includes("SYSTEM_CHANGES_SINCE")) {
       excused.add("SYSTEM_CHANGES_SINCE");
     }
-    // v3.1 M25 Wave 1（Agent-Contract）过渡豁免：别名词典两路 + 只读洞察四路先行声明，
-    // Wave 2（Agent-Server）在 routes/ontology.ts 与 routes/assist.ts 落对应挂载后
-    // 按引用自动收紧（同 M17 内容触发式，零手工清理、零残留假绿）。
-    const V31_TRANSITION_BY_FILE = [
-      {
-        routeFile: "ontology.ts",
-        keys: ["ONTOLOGY_ALIAS_GLOSSARY", "ONTOLOGY_ALIAS_GLOSSARY_BY_CANONICAL"],
-      },
-      {
-        routeFile: "assist.ts",
-        keys: [
-          "ASSIST_RELATION_IMPACT_PREVIEW",
-          "ASSIST_GRAPH_COMPONENTS",
-          "ASSIST_FAR_CLUSTER_HINTS",
-          "ASSIST_CONCEPT_GROUP_SUMMARIES",
-        ],
-      },
-    ] as const;
-    for (const { routeFile, keys } of V31_TRANSITION_BY_FILE) {
-      const routeSrc = fs.readFileSync(path.join(ROUTES_DIR, routeFile), "utf8");
-      for (const key of keys) {
-        if (!routeSrc.includes(key)) {
-          excused.add(key);
-        }
-      }
-    }
+    // v3.1 M25 Wave 1 过渡豁免已于终验裁决（#64 硬伤 5）整段删除：6 条新路由均已挂载，
+    // 保留豁免会构成「误删路由不报警」的永久盲区（零兼容层铁律）。
     const blocking = unreferenced.filter((key) => !excused.has(key));
     expect(blocking).toEqual([]);
   });

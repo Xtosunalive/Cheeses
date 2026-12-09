@@ -77,7 +77,7 @@ export function RelationSuggestionEvidenceBlocks({
             {suggestion.window_cooccurrence.hits.map((hit) => (
               <div key={`${hit.document_id}|${hit.locator}|${hit.line}`} className="space-y-0.5">
                 <Typography.Text className="micro">
-                  {hit.relative_path ? `${hit.title} · ${hit.locator} 行` : hit.title}
+                  {hit.relative_path ? `${hit.title}（${hit.locator}）` : hit.title}
                 </Typography.Text>
                 <Typography.Paragraph className="mb-0!" type="secondary">
                   {hit.excerpt}

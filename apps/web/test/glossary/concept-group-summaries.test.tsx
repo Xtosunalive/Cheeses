@@ -24,7 +24,6 @@ vi.mock("@/lib/api-client", () => ({
   apiClient: {
     listConcepts: vi.fn(),
     listConceptTypes: vi.fn(),
-    fetchConceptGroupSummaries: vi.fn(),
     listOrgUsers: vi.fn(async () => ({ users: [], accounts: [] })),
     listPendingRelations: vi.fn(async () => ({ items: [], total: 0 })),
   },
@@ -72,41 +71,9 @@ const ALL_LIST: ListConceptsResponse = {
   tags: [],
 };
 
-const TYPE_SUMMARIES = {
-  by_type: [
-    {
-      group_key: "algorithm",
-      label: "算法",
-      concept_count: 2,
-      relation_count_total: 5,
-      evidence_count_total: 9,
-    },
-    {
-      group_key: "uncategorized",
-      label: "未分类",
-      concept_count: 2,
-      relation_count_total: 1,
-      evidence_count_total: 2,
-    },
-  ],
-  by_lifecycle: [
-    {
-      group_key: "active",
-      label: "启用中",
-      concept_count: 3,
-      relation_count_total: 6,
-      evidence_count_total: 10,
-    },
-    {
-      group_key: "retired",
-      label: "已退役",
-      concept_count: 1,
-      relation_count_total: 0,
-      evidence_count_total: 1,
-    },
-  ],
-  scanned_at: "2026-12-09T00:00:00Z",
-};
+// 终验裁决 #64 硬伤 2：组级汇总不再消费服务端 concept-group-summaries（其仅按 domain
+// 过滤、不含 pending，与筛选后成员失配）——组头三计数一律由当前加载卡片同源求和。
+// 上述夹具卡片求和：algorithm 组 = 概念 2 / 关系 2 / 证据 2；active 组 = 概念 3 / 关系 2 / 证据 3。
 
 const CONCEPT_TYPES = [{ key: "algorithm", label: "算法", suggested_property_keys: [] }];
 
@@ -135,7 +102,6 @@ describe("M25 ConceptsOverview local group dimensions (type / lifecycle)", () =>
       items: CONCEPT_TYPES,
       ontology_version: 1,
     });
-    vi.mocked(apiClient.fetchConceptGroupSummaries).mockResolvedValue(TYPE_SUMMARIES);
     window.location.hash = "#/concepts";
   });
 
@@ -144,7 +110,7 @@ describe("M25 ConceptsOverview local group dimensions (type / lifecycle)", () =>
     resetConceptViewMemory();
   });
 
-  it("groups locally by concept type with server-truth summary counts and no server group_by param", async () => {
+  it("groups locally by concept type with member-derived summary counts and no server group_by param", async () => {
     const user = userEvent.setup();
     renderOverview();
 
@@ -152,20 +118,20 @@ describe("M25 ConceptsOverview local group dimensions (type / lifecycle)", () =>
     await user.click(screen.getByTestId("concept-group-switcher"));
     await user.click(await screen.findByRole("menuitem", { name: "按概念类型" }));
 
-    // 本地维度不传 server group_by（shared 契约冻结）
+    // 本地维度不传 server group_by（shared 契约冻结），也不再调用服务端分组汇总
     await waitFor(() => {
-      expect(vi.mocked(apiClient.fetchConceptGroupSummaries)).toHaveBeenCalled();
       expect(vi.mocked(apiClient.listConcepts).mock.lastCall?.[0]?.group_by).toBeUndefined();
     });
 
-    // 组头概念数用服务端真值渲染（裸数字），关系数/证据数走组级汇总行
+    // 组头概念数与关系/证据汇总与成员同源本地聚合（裸数字）：
+    // algorithm 组 = CARD_ALGO_1(2 关系 1 证据) + CARD_ALGO_2(0 关系 1 证据)
     const algoGroup = (await screen.findAllByTestId("concept-group-card")).find(
       (node) => node.getAttribute("data-group-key") === "algorithm",
     )!;
     expect(within(algoGroup).getByTestId("concept-group-count").textContent).toBe("2");
     const algoSummary = screen.getByTestId("concept-group-summary-algorithm");
-    expect(algoSummary.textContent).toContain("关系 5");
-    expect(algoSummary.textContent).toContain("证据 9");
+    expect(algoSummary.textContent).toContain("关系 2");
+    expect(algoSummary.textContent).toContain("证据 2");
 
     // 未分类兜底组殿后，以已注册类型显示名为组名
     const labels = screen
@@ -174,17 +140,13 @@ describe("M25 ConceptsOverview local group dimensions (type / lifecycle)", () =>
     expect(labels[labels.length - 1]).toBe("uncategorized");
   });
 
-  it("groups locally by lifecycle into 启用中/已退役 with server-truth counts", async () => {
+  it("groups locally by lifecycle into 启用中/已退役 with member-derived counts", async () => {
     const user = userEvent.setup();
     renderOverview();
 
     await screen.findByTestId("concept-group-card");
     await user.click(screen.getByTestId("concept-group-switcher"));
     await user.click(await screen.findByRole("menuitem", { name: "按生命周期" }));
-
-    await waitFor(() => {
-      expect(vi.mocked(apiClient.fetchConceptGroupSummaries)).toHaveBeenCalled();
-    });
 
     const groups = screen
       .getAllByTestId("concept-group-card")
@@ -222,7 +184,6 @@ describe("M25 ConceptsOverview local group dimensions (type / lifecycle)", () =>
           items={[CARD_ALGO_1, CARD_ALGO_2, CARD_UNFILED]}
           conceptTypes={CONCEPT_TYPES}
           groupDimension="type"
-          groupSummaries={TYPE_SUMMARIES}
           onOpenCertified={vi.fn()}
         />
       </QueryClientProvider>,
@@ -231,11 +192,11 @@ describe("M25 ConceptsOverview local group dimensions (type / lifecycle)", () =>
     const algoSection = await screen.findByTestId("concept-table-group-algorithm");
     // 组头标签「算法」（组内类型列同名格并存，故用 getAllByText）
     expect(within(algoSection).getAllByText("算法").length).toBeGreaterThan(0);
-    // 组级汇总行：概念数 / 关系数 / 证据数服务端真值（裸数字）
+    // 组级汇总行：概念数 / 关系数 / 证据数由本节成员卡片同源聚合（裸数字）
     const summaryText = algoSection.textContent;
     expect(summaryText).toContain("概念 2");
-    expect(summaryText).toContain("关系 5");
-    expect(summaryText).toContain("证据 9");
+    expect(summaryText).toContain("关系 2");
+    expect(summaryText).toContain("证据 2");
     expect(within(algoSection).getAllByTestId("concept-table-row")).toHaveLength(2);
 
     const unfiledSection = screen.getByTestId("concept-table-group-uncategorized");

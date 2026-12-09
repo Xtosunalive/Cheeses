@@ -95,15 +95,30 @@ const SUGGESTIONS_RESPONSE: RelationSuggestionsResponse = {
 const MERGE_CANDIDATE: DedupeCandidate = {
   fingerprint: "fp-kafka-flink",
   left_ref: buildRef({ ref_kind: "concept", ref_id: "c-kafka", name: "Kafka" }),
-  right_ref: buildRef({ ref_kind: "pending", ref_id: "pk-flink", name: "Flink" }),
+  // 终验裁决 #64 硬伤 1：影响预览仅双端已确认概念可用，夹具改为双 concept 正例。
+  right_ref: buildRef({ ref_kind: "concept", ref_id: "c-flink", name: "Flink" }),
   match_reason: "exact_norm",
   score: 0.92,
   ambiguous: false,
   ambiguity_reasons: [],
   cross_author: false,
   cross_domain: false,
-  recommended_action: "attach_pending_to_concept",
+  recommended_action: "merge_certified_alias",
   requires_steward_approval: false,
+};
+
+const PENDING_CANDIDATE: DedupeCandidate = {
+  ...MERGE_CANDIDATE,
+  fingerprint: "fp-kafka-pending",
+  right_ref: buildRef({ ref_kind: "pending", ref_id: "pk-flink", name: "Flink" }),
+  recommended_action: "attach_pending_to_concept",
+};
+
+const DEDUPE_RESPONSE_WITH_PENDING = {
+  items: [MERGE_CANDIDATE, PENDING_CANDIDATE],
+  total: 2,
+  ambiguous_count: 0,
+  scanned_at: "2026-12-09T00:00:00Z",
 };
 
 const DEDUPE_RESPONSE = {
@@ -266,11 +281,11 @@ describe("M25 RelationImpactPreviewModal", () => {
     await screen.findByTestId("dedupe-candidate-row");
     await user.click(screen.getByTestId(`btn-impact-preview-${MERGE_CANDIDATE.fingerprint}`));
 
-    // 合并前沿无拟定类型：relation_type 传 RELATED_TO 占位（服务端 BFS 不消费该字段）
+    // 合并前沿无拟定类型：relation_type 传 RELATED_TO 占位（服务端 BFS 与重指清单零排除，均不消费该字段）
     await waitFor(() => {
       expect(apiClient.previewRelationImpact).toHaveBeenCalledWith({
         source_id: "c-kafka",
-        target_id: "pk-flink",
+        target_id: "c-flink",
         relation_type: "RELATED_TO",
         max_hops: 2,
       });
@@ -289,6 +304,19 @@ describe("M25 RelationImpactPreviewModal", () => {
     await waitFor(() => {
       expect(apiClient.previewRelationImpact).toHaveBeenCalledTimes(2);
     });
+  });
+
+  it("hides the impact preview entry for candidates involving a pending ref (server would 404)", async () => {
+    vi.mocked(apiClient.scanDedupeCandidates).mockResolvedValue(DEDUPE_RESPONSE_WITH_PENDING);
+    renderNode(<DedupeCandidatesDrawer open onClose={vi.fn()} />);
+
+    // 双端已确认候选有入口；含 pending 一端的候选绝不渲染影响预览（终验裁决 #64 硬伤 1）。
+    // 先等两行候选都渲染完成，再断言入口有无（防假通过）。
+    await screen.findByTestId(`btn-merge-candidate-${MERGE_CANDIDATE.fingerprint}`);
+    await screen.findByTestId(`btn-merge-candidate-${PENDING_CANDIDATE.fingerprint}`);
+    expect(screen.getByTestId(`btn-impact-preview-${MERGE_CANDIDATE.fingerprint}`)).not.toBeNull();
+    expect(screen.queryByTestId(`btn-impact-preview-${PENDING_CANDIDATE.fingerprint}`)).toBeNull();
+    expect(apiClient.previewRelationImpact).not.toHaveBeenCalled();
   });
 
   it("renders the window cooccurrence evidence block with L{n} drill-down and privacy fallback", async () => {
@@ -327,7 +355,7 @@ describe("M25 RelationImpactPreviewModal", () => {
     const block = await screen.findByTestId(`window-cooccurrence-${SUGGESTION.fingerprint}`);
     expect(block.textContent).toContain("段落相邻");
     expect(block.textContent).toContain("共同段落 2");
-    expect(block.textContent).toContain("Kafka 笔记 · L42 行");
+    expect(block.textContent).toContain("Kafka 笔记（L42）");
     expect(block.textContent).toContain("Kafka 与 Flink 常在同一段落出现");
     // 他人私有文档只显示标题，不出路径与行号
     expect(block.textContent).toContain("受保护笔记");

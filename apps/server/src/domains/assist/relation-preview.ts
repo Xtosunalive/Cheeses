@@ -171,7 +171,7 @@ export function buildRelationPreview(
  * v3.1 M25 多跳影响预览（2–3 跳已确认边只读传播分析，纯只读 0 写副作用）：
  * 双根（source_id / target_id，hop 0 预置 visited）无向 BFS 至 max_hops；`affected_nodes`
  * 仅含 hop ∈ 1..max_hops 的下游节点（排序 hop 升序 + concept_id 升序）；`repointed_relations`
- * 为与任一端点无向相邻的既有已确认边（排除与拟定对完全同 (source,target,type) 的边）；
+ * 为与任一端点无向相邻的全部既有已确认边（零排除：relation_type 不参与预览语义）；
  * `hop_distribution` 覆盖 1..max_hops 全档（含 0 计数档）；`truncated` 当且仅当第
  * max_hops 层存在仍有未访问邻居的节点。取消无残留：全程零写原语。
  */
@@ -237,19 +237,16 @@ export function buildRelationImpactPreview(
     if (truncated) break;
   }
 
-  // 重指清单：与任一端点无向相邻的既有已确认边，排除与拟定对完全同三元组的边。
-  const isProposedTriple = (rel: Relation) =>
-    rel.source_id === query.source_id &&
-    rel.target_id === query.target_id &&
-    rel.relation_type === query.relation_type;
+  // 重指清单：与任一端点无向相邻的全部既有已确认边，如实回报、零排除——
+  // `relation_type` 不参与本预览语义（合并前沿传占位类型），任何按拟定三元组的
+  // 排除都会在占位类型下误伤真实既有边（终验裁决 #64 硬伤 1）。
   const repointedRelations = confirmedEdges
     .filter(
       (rel) =>
-        !isProposedTriple(rel) &&
-        (rel.source_id === query.source_id ||
-          rel.target_id === query.source_id ||
-          rel.source_id === query.target_id ||
-          rel.target_id === query.target_id),
+        rel.source_id === query.source_id ||
+        rel.target_id === query.source_id ||
+        rel.source_id === query.target_id ||
+        rel.target_id === query.target_id,
     )
     .map((rel) => ({
       source_id: rel.source_id,

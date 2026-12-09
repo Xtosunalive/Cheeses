@@ -749,12 +749,12 @@ test.describe("v3.1 M25 剧本 26（API & 真身）：别名词典、去重桥�
     ]);
     expect(impact3.truncated).toBe(true);
     expect(impact3.affected_nodes.some((n) => n.concept_id === chainIds[5])).toBe(false);
-    expect(impact3.repointed_relations).toHaveLength(1);
-    expect(impact3.repointed_relations[0]).toMatchObject({
-      source_id: chainIds[1],
-      target_id: chainIds[2],
-      relation_type: "RELATED_TO",
-    });
+    // 重指清单零排除（终验裁决 #64 硬伤 1）：与端点相邻的既有边全列出，
+    // 含与查询同三元组的 (c0, c1) 既有边。
+    expect(impact3.repointed_relations).toHaveLength(2);
+    const chainRepointed = impact3.repointed_relations.map((r) => [r.source_id, r.target_id]);
+    expect(chainRepointed).toContainEqual([chainIds[0], chainIds[1]]);
+    expect(chainRepointed).toContainEqual([chainIds[1], chainIds[2]]);
 
     // 2. max_hops=2：截断在第 2 跳，远端节点不入集
     const impact2 = await api.expectSuccess(
@@ -782,8 +782,9 @@ test.describe("v3.1 M25 剧本 26（API & 真身）：别名词典、去重桥�
       { hop: 2, count: 0 },
       { hop: 3, count: 0 },
     ]);
-    expect(impactCycle.repointed_relations).toHaveLength(2);
+    expect(impactCycle.repointed_relations).toHaveLength(3);
     const repointedPairs = impactCycle.repointed_relations.map((r) => [r.source_id, r.target_id]);
+    expect(repointedPairs).toContainEqual([cycleIds[0], cycleIds[1]]);
     expect(repointedPairs).toContainEqual([cycleIds[1], cycleIds[2]]);
     expect(repointedPairs).toContainEqual([cycleIds[2], cycleIds[0]]);
 

@@ -12,7 +12,7 @@ export interface FarClusterHintsPanelProps {
 
 /**
  * 远簇弱连接只读提示面板（v3.1 M25 / ADR-104 / VAL-15，图谱工具区气泡内容）：
- * 懒加载（图谱视图挂载且有节点才拉）；「A ↔ B · N 跳」纯只读呈现——文案严禁
+ * 懒加载（图谱视图挂载且有节点才拉）；「A ↔ B（N 跳）」纯只读呈现——文案严禁
  * 「应连接 / 建议建立关系」类断言、不产出关系类型；诚实四态齐全，数据为空显示
  * 真空态不带解释废话。
  */
@@ -64,7 +64,7 @@ export function FarClusterHintsPanel({ farPair, onSelectPair }: FarClusterHintsP
                   className="truncate"
                   style={{ color: active ? token.colorPrimary : undefined }}
                 >
-                  {hint.left_name} ↔ {hint.right_name} · {hint.shortest_path_hops} 跳
+                  {hint.left_name} ↔ {hint.right_name}（{hint.shortest_path_hops} 跳）
                 </span>
               </Button>
             );

@@ -5,7 +5,6 @@ import { formatLocalDateTime } from "@/lib/format-time";
 import { queryKeys } from "@/lib/query-keys";
 import {
   type ConceptCard,
-  type ConceptGroupSummariesResponse,
   type ConceptTypeDef,
   DEFAULT_DOMAIN_ID,
   DEFAULT_DOMAIN_NAME,
@@ -28,8 +27,6 @@ export interface ConceptTableViewProps {
   domainNameById?: ReadonlyMap<string, string>;
   /** v3.1 M25：本地分组维度（type / lifecycle）；提供时按组分节并渲染组级汇总行。 */
   groupDimension?: ConceptOverviewLocalGroupBy;
-  /** v3.1 M25：组级汇总服务端真值（组头概念数/关系数/证据数，裸数字）。 */
-  groupSummaries?: ConceptGroupSummariesResponse;
   isLoading?: boolean;
   isError?: boolean;
   error?: unknown;
@@ -50,7 +47,6 @@ export function ConceptTableView({
   conceptTypes: conceptTypesProp,
   domainNameById: domainNameByIdProp,
   groupDimension,
-  groupSummaries,
   isLoading = false,
   isError = false,
   error,
@@ -267,22 +263,20 @@ export function ConceptTableView({
     [resolvedDomainNames, typeLabelByKey],
   );
 
-  // v3.1 M25：本地分组维度的组级汇总行——组头概念数/关系数/证据数以服务端
-  // `summarizeConceptGroupCounts` 真值渲染（裸数字）；与概念列表同判定谓词
-  // （有效域成员口径），差异仅在服务端汇总不含待确认候选、本地成员归组含之。
+  // v3.1 M25：本地分组维度的组级汇总行——概念数/关系数/证据数一律由本节成员卡片
+  // 同源聚合（裸数字），任何筛选态下与表格行天然一致（终验裁决 #64 硬伤 2）。
   // （hooks 必须在早退分支之前无条件调用，守 React hook 顺序）
   const groupSections = useMemo(() => {
     if (!groupDimension) return null;
-    const summaries =
-      groupDimension === "type"
-        ? (groupSummaries?.by_type ?? [])
-        : (groupSummaries?.by_lifecycle ?? []);
-    const summaryByKey = new Map(summaries.map((s) => [s.group_key, s]));
     return groupConceptCardsLocally(filteredItems, groupDimension, typeLabelByKey).map((group) => ({
       ...group,
-      summary: summaryByKey.get(group.key),
+      summary: {
+        concept_count: group.items.length,
+        relation_count_total: group.items.reduce((sum, card) => sum + card.relations_count, 0),
+        evidence_count_total: group.items.reduce((sum, card) => sum + card.evidence_count, 0),
+      },
     }));
-  }, [groupDimension, groupSummaries, filteredItems, typeLabelByKey]);
+  }, [groupDimension, filteredItems, typeLabelByKey]);
 
   if (isLoading) {
     return (

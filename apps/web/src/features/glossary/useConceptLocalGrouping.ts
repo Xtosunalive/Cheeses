@@ -1,5 +1,5 @@
 import { apiClient } from "@/lib/api-client";
-import type { ConceptCard, ConceptGroup, ConceptGroupSummary } from "@cheeses/shared";
+import type { ConceptCard, ConceptGroup } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import {
@@ -10,12 +10,14 @@ import {
 
 /**
  * v3.1 M25 本地分组与组级汇总 hook（自 ConceptsOverview 拆出守单文件 ≤ 400 行红线，AGENTS §3）：
- * 「类型 / 生命周期」两个本地分组维度的成员归组 + 组头服务端真值汇总。
+ * 「类型 / 生命周期」两个本地分组维度的成员归组 + 组级汇总计数。
  *
- * 两组来源一致性：组头计数调 `GET /api/assist/concept-group-summaries` 以服务端
- * `summarizeConceptGroupCounts` 真值渲染（概念数/关系数/证据数，裸数字）；该投影与概念列表
- * 同判定谓词（`resolveConceptEffectiveDomainIds` 有效域成员口径）；差异仅在服务端汇总不含
- * 待确认候选、本地成员归组含之——组头概念数恒以服务端真值优先，本地成员数仅作兜底。
+ * 计数一致性（终验裁决 #64 硬伤 2）：组头概念数与关系/证据汇总**一律由当前已加载
+ * 卡片本地聚合**（`relations_count` / `evidence_count` 同源求和）——与成员归组共用
+ * 同一 `items` 数组，状态页签 / 搜索 / 标签筛选 / 待确认候选任何视图态下组头计数
+ * 与组内详情天然一致，绝不引入只按 domain 过滤的服务端汇总造成失配。服务端
+ * `GET /api/assist/concept-group-summaries` 仅保留 API 级对账用途，UI 不再消费。
+ * 「按概念类型」的组显示名仍取已注册类型清单（仅标签展示，与计数无关）。
  */
 export function useConceptLocalGrouping(input: {
   groupBy: ConceptOverviewGroupBy;
@@ -23,14 +25,8 @@ export function useConceptLocalGrouping(input: {
   items: ConceptCard[];
   serverGroups: ConceptGroup[];
 }) {
-  const { groupBy, domainId, items, serverGroups } = input;
+  const { groupBy, items, serverGroups } = input;
   const isLocalGroupBy = isConceptOverviewLocalGroupBy(groupBy);
-
-  const summariesQuery = useQuery({
-    queryKey: ["assist-concept-group-summaries", domainId ?? null],
-    queryFn: () => apiClient.fetchConceptGroupSummaries(domainId),
-    enabled: isLocalGroupBy,
-  });
 
   // 本地「按概念类型」分组的组名用已注册类型显示名（未分类兜底殿后）
   const typeLabelsQuery = useQuery({
@@ -47,39 +43,31 @@ export function useConceptLocalGrouping(input: {
     return map;
   }, [typeLabelsQuery.data]);
 
-  const activeSummaries: ConceptGroupSummary[] = useMemo(() => {
-    if (!isLocalGroupBy) return [];
-    return groupBy === "type"
-      ? (summariesQuery.data?.by_type ?? [])
-      : (summariesQuery.data?.by_lifecycle ?? []);
-  }, [isLocalGroupBy, groupBy, summariesQuery.data]);
+  const displayGroups: ConceptGroup[] = useMemo(
+    () =>
+      isLocalGroupBy ? groupConceptCardsLocally(items, groupBy, localTypeLabels) : serverGroups,
+    [isLocalGroupBy, serverGroups, groupBy, items, localTypeLabels],
+  );
 
-  const displayGroups: ConceptGroup[] = useMemo(() => {
-    if (!isLocalGroupBy) return serverGroups;
-    const summaryByKey = new Map(activeSummaries.map((s) => [s.group_key, s]));
-    const local = groupConceptCardsLocally(items, groupBy, localTypeLabels);
-    return local.map((group) => {
-      const summary = summaryByKey.get(group.key);
-      // 组头概念数以服务端真值优先（组仍出现的前提是本地有成员；服务端多出的组不虚造）
-      return summary ? { ...group, count: summary.concept_count } : group;
-    });
-  }, [isLocalGroupBy, serverGroups, groupBy, activeSummaries, items, localTypeLabels]);
-
+  // 组级关系/证据汇总：与成员同源逐卡求和（裸数字），键与组 key 一致。
   const groupSummaryTotalsByKey = useMemo(() => {
     if (!isLocalGroupBy) return undefined;
     const map = new Map<string, { relationCount: number; evidenceCount: number }>();
-    for (const s of activeSummaries) {
-      map.set(s.group_key, {
-        relationCount: s.relation_count_total,
-        evidenceCount: s.evidence_count_total,
-      });
+    for (const group of displayGroups) {
+      let relationCount = 0;
+      let evidenceCount = 0;
+      for (const card of group.items) {
+        relationCount += card.relations_count;
+        evidenceCount += card.evidence_count;
+      }
+      map.set(group.key, { relationCount, evidenceCount });
     }
     return map;
-  }, [isLocalGroupBy, activeSummaries]);
+  }, [isLocalGroupBy, displayGroups]);
 
   return {
     isLocalGroupBy,
-    summariesQuery,
+    typeLabelsQuery,
     displayGroups,
     groupSummaryTotalsByKey,
   };
