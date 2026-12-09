@@ -21,7 +21,6 @@ import {
  */
 export function useConceptLocalGrouping(input: {
   groupBy: ConceptOverviewGroupBy;
-  domainId?: string;
   items: ConceptCard[];
   serverGroups: ConceptGroup[];
 }) {

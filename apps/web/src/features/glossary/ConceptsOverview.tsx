@@ -142,7 +142,6 @@ export function ConceptsOverview({
   // 同源本地聚合（终验裁决 #64 硬伤 2），任何筛选态下组头计数与组内详情一致。
   const { displayGroups, groupSummaryTotalsByKey } = useConceptLocalGrouping({
     groupBy,
-    domainId,
     items,
     serverGroups: groups,
   });
