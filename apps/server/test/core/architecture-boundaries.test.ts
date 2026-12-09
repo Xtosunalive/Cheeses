@@ -74,8 +74,10 @@ describe("Architecture 4 unidirectional dependency boundaries (docs/04 §四)", 
 
   it("Rule 2: apps/server/src/domains/* NEVER bypasses core/command to write/delete on disk", () => {
     const violations: string[] = [];
+    // 流式写、整文件复制/链接、建临时目录同样是落盘：清单缺 createWriteStream 时曾漏掉备份域
+    // 直接写临时归档（现统一经 core/backup-fs 的 withTempUploadArchive 落盘并用完即删）。
     const forbiddenWritePattern =
-      /\b(writeFileSync|appendFileSync|renameSync|rmSync|unlinkSync|mkdirSync|writeFile|appendFile|rename|unlink)\s*\(/g;
+      /\b(writeFileSync|appendFileSync|renameSync|rmSync|unlinkSync|mkdirSync|writeFile|appendFile|rename|unlink|createWriteStream|cpSync|copyFileSync|symlinkSync|linkSync|truncateSync|mkdtempSync)\s*\(/g;
 
     for (const file of collectTsFiles(path.join(SERVER_SRC, "domains"))) {
       const source = fs.readFileSync(file, "utf8");

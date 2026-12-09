@@ -12,13 +12,15 @@
     "dev:server": "pnpm --filter @cheeses/server dev",
     "dev:web": "pnpm --filter @cheeses/web dev",
     "build": "pnpm -r build",
+    "build:shared": "pnpm --filter @cheeses/shared build",
     "typecheck": "pnpm -r typecheck",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "check:deadcode": "knip",
-    "test": "vitest run",
+    "postinstall": "pnpm run build:shared",
+    "test": "pnpm run build:shared && vitest run",
     "test:watch": "vitest",
-    "test:e2e": "tsx tests/e2e/api-e2e.ts && tsx tests/e2e/mcp-protocols.test.ts && playwright test --config tests/e2e/playwright.config.ts",
+    "test:e2e": "pnpm run build:shared && tsx tests/e2e/api-e2e.ts && tsx tests/e2e/mcp-protocols.test.ts && playwright test --config tests/e2e/playwright.config.ts",
     "verify": "pnpm lint && pnpm typecheck && pnpm check:deadcode && pnpm build && pnpm test"
   },
   "devDependencies": {

@@ -2,6 +2,8 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import {
   type BackupManifest,
   type BackupManifestFile,
@@ -155,6 +157,29 @@ export async function exportBackupToTempArchive(
 export function readAndCleanupTempArchive(archivePath: string): Buffer {
   try {
     return fs.readFileSync(archivePath);
+  } finally {
+    fs.rmSync(archivePath, { force: true });
+  }
+}
+
+/**
+ * 把上传的备份归档落到私有临时文件（0600）并在消费完成后无条件清理：备份磁盘原语只在
+ * `core/backup-fs` 落盘（守 Rule 2），且无论消费成功与否都不让敏感备份残留 os.tmpdir。
+ */
+export async function withTempUploadArchive<T>(
+  bytes: Uint8Array,
+  consume: (archivePath: string) => Promise<T>,
+): Promise<T> {
+  if (bytes.byteLength === 0) {
+    throw new CheesesError(422, "BACKUP_INVALID", "上传的备份归档不能为空。");
+  }
+  const archivePath = path.join(os.tmpdir(), `cheeses-upload-${crypto.randomUUID()}.tar.gz`);
+  await pipeline(
+    Readable.from(Buffer.from(bytes)),
+    fs.createWriteStream(archivePath, { mode: 0o600 }),
+  );
+  try {
+    return await consume(archivePath);
   } finally {
     fs.rmSync(archivePath, { force: true });
   }
