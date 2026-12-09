@@ -22,3 +22,6 @@ docs/reviews/**/*.png
 .claude/
 .zcode/
 CLAUDE.md
+
+# 里程碑评审样稿/截图证据含真实笔记内容，按脱敏红线仅本地留存不入仓
+preview/
