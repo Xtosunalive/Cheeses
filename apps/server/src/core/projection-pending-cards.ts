@@ -1,9 +1,9 @@
 import { type ConceptCard, DEFAULT_DOMAIN_ID, type PendingConcept } from "@cheeses/shared";
 import { isPendingDraftReadyToConfirm } from "./command-pending.js";
+import { alignEvidencePathToLiveDoc } from "./evidence-paths.js";
 import { isPendingEvidenceQuarantined } from "./ignore-paths.js";
 import { type ActorFilter, canActorSeeAuthor } from "./member-source-dirs.js";
 import { resolveSuggestedDomainIds } from "./pending-domain-suggestion.js";
-import { alignEvidencePathToLiveDoc } from "./pending-evidence-paths.js";
 import {
   type CardWithMeta,
   type ProjectionSource,

@@ -10,6 +10,7 @@ import { patchConceptKeyPoints, splitMarkdownFrontmatter } from "./block-patcher
 import { insertActivityEvent } from "./collab-sqlite-ops.js";
 import { authorFieldsForUpdate } from "./command-audit.js";
 import type { CommandKernel } from "./command.js";
+import { alignEvidencePaths } from "./evidence-paths.js";
 import { parseConceptFile, serializeConceptMarkdown } from "./loader-concepts.js";
 import { mergeConceptThreeWay } from "./merge.js";
 import {
@@ -141,7 +142,8 @@ export async function mergeAndApplyConceptUpdateImpl(
     certification: "certified",
     ontology_version: nextVersion,
     properties: merged.properties,
-    evidence: merged.evidence,
+    // 证据路径按活文档现路径落盘（#76）
+    evidence: alignEvidencePaths(merged.evidence, kernel.store),
     lifecycle: merged.lifecycle,
     ...authorFieldsForUpdate(
       currentParsed.concept.created_by_user_id,

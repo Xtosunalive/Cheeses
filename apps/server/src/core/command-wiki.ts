@@ -14,6 +14,7 @@ import {
   splitMarkdownFrontmatter,
 } from "./block-patcher.js";
 import type { CommandKernel } from "./command.js";
+import { alignEvidencePaths } from "./evidence-paths.js";
 import { parseConceptFile, serializeConceptMarkdown } from "./loader-concepts.js";
 import { sha256Hex } from "./loader-truth.js";
 import { verifyWikiDraftCas } from "./validator-ai.js";
@@ -107,7 +108,8 @@ export async function applyWikiDraftImpl(
     certification: runtime.concept.certification,
     ontology_version: nextVersion,
     properties: runtime.concept.properties,
-    evidence: runtime.concept.evidence,
+    // 证据路径按活文档现路径落盘（#76）
+    evidence: alignEvidencePaths(runtime.concept.evidence, kernel.store),
     lifecycle: runtime.concept.lifecycle,
     ...(runtime.concept.created_by_user_id
       ? { created_by_user_id: runtime.concept.created_by_user_id }

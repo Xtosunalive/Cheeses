@@ -21,6 +21,7 @@ import {
 import { assertPathInSandbox } from "../boot/sandbox.js";
 import { splitMarkdownFrontmatter } from "./block-patcher.js";
 import type { CommandKernel } from "./command.js";
+import { alignEvidencePaths } from "./evidence-paths.js";
 import { parseConceptFile, serializeConceptMarkdown } from "./loader-concepts.js";
 import { loadDecisionsFile, loadRelationsFile, sha256Hex } from "./loader-truth.js";
 import { serializeYamlFile } from "./loader-yaml.js";
@@ -220,7 +221,8 @@ async function attachPendingToConceptUnlocked(
 
   const frontmatter = buildUpdatedFrontmatter(concept, nextVersion, actorUserId, {
     aliases: nextAliases,
-    evidence: nextEvidence,
+    // 证据路径按活文档现路径落盘（#76）：候选证据快照可能早于文档移动
+    evidence: alignEvidencePaths(nextEvidence, kernel.store),
   });
   const proposedMarkdown = serializeConceptMarkdown(
     frontmatter,
@@ -268,7 +270,7 @@ async function mergeCertifiedPairUnlocked(
   const primaryMd = serializeConceptMarkdown(
     buildUpdatedFrontmatter(primary.concept, nextVersion, actorUserId, {
       aliases: nextAliases,
-      evidence: nextEvidence,
+      evidence: alignEvidencePaths(nextEvidence, kernel.store),
     }),
     splitMarkdownFrontmatter(primary.diskRaw).bodyRaw,
   );

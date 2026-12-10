@@ -20,6 +20,7 @@ import { assertPathInSandbox } from "../../boot/sandbox.js";
 import { splitMarkdownFrontmatter } from "../../core/block-patcher.js";
 import type { CollabSqliteEngine } from "../../core/collab-sqlite-ops.js";
 import type { CommandService } from "../../core/command.js";
+import { alignEvidencePaths } from "../../core/evidence-paths.js";
 import { parseConceptFile, serializeConceptMarkdown } from "../../core/loader-concepts.js";
 import { loadOntologyFile } from "../../core/loader-truth.js";
 import { parseStrictYaml } from "../../core/loader-yaml.js";
@@ -311,6 +312,8 @@ export class DomainService {
       ...parsed.data,
       domain_ids: [...nextDomainIds],
       ontology_version: nextVersion,
+      // 证据路径按活文档现路径落盘（#76）
+      evidence: alignEvidencePaths(parsed.data.evidence, this.store),
     };
     const markdown = serializeConceptMarkdown(nextFrontmatter, split.bodyRaw);
     await this.command.atomicWriteRel(runtime.concept.note_path, markdown);

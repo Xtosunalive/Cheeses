@@ -24,11 +24,11 @@ import {
 } from "./command-audit.js";
 import { mergeAndApplyConceptUpdateImpl } from "./command-merge.js";
 import type { CommandKernel } from "./command.js";
+import { alignEvidencePathToLiveDoc, alignEvidencePaths } from "./evidence-paths.js";
 import { parseConceptFile, serializeConceptMarkdown } from "./loader-concepts.js";
 import { createDefaultDecisionsFile, loadDecisionsFile, sha256Hex } from "./loader-truth.js";
 import { serializeYamlFile } from "./loader-yaml.js";
 import { buildRejectionDecision } from "./normalize.js";
-import { alignEvidencePathToLiveDoc } from "./pending-evidence-paths.js";
 import {
   validateConceptTagsAndAliases,
   validateDomainIdsExist,
@@ -60,10 +60,8 @@ export async function createConceptImpl(
   validateConceptNameNotEmpty(input.name);
   validateConceptTagsAndAliases(input.tags, input.aliases);
   validateDomainIdsExist(domainIds, kernel.store.getOntology().domains);
-  const sanitizedEvidence = (input.evidence ?? []).map((ev) => {
-    const doc = kernel.store.getDocumentById(ev.document_id);
-    return doc ? { ...ev, relative_path: doc.document.relative_path } : ev;
-  });
+  // 证据路径按活文档现路径落盘（#76）
+  const sanitizedEvidence = alignEvidencePaths(input.evidence ?? [], kernel.store);
   const duplicateWarning = findDuplicateConceptMatches({
     name: input.name,
     aliases: input.aliases,
@@ -143,9 +141,10 @@ export async function confirmConceptImpl(
     domainIds,
     existingConcepts: existingConcepts.values(),
   });
-  // 证据路径按活文档现路径落盘（与 create / update 同口径）：候选证据快照可能早于文档移动（#76）
-  const confirmedEvidence = resolveConfirmedEvidence(pending.evidence, input.evidence).map((ev) =>
-    alignEvidencePathToLiveDoc(ev, kernel.store.documentsById),
+  // 证据路径按活文档现路径落盘：候选证据快照可能早于文档移动（#76）
+  const confirmedEvidence = alignEvidencePaths(
+    resolveConfirmedEvidence(pending.evidence, input.evidence),
+    kernel.store,
   );
   validateConceptKnowledgeGranularity({
     summary: input.summary,
@@ -273,15 +272,14 @@ export async function updateConceptImpl(
   validateConceptTypeKey(nextType, kernel.store.getOntology().concept_types);
 
   const removeKeys = new Set((input.remove_evidence ?? []).map(evidenceIdentityKey));
+  // 存量证据随保存一并保鲜（#76）：真身里的路径快照可能早于文档移动
+  const liveEvidence = alignEvidencePaths(runtime.concept.evidence, kernel.store);
   const nextEvidence =
     removeKeys.size > 0
-      ? runtime.concept.evidence.filter((ev) => !removeKeys.has(evidenceIdentityKey(ev)))
-      : [...runtime.concept.evidence];
+      ? liveEvidence.filter((ev) => !removeKeys.has(evidenceIdentityKey(ev)))
+      : liveEvidence;
   if (input.append_evidence) {
-    const doc = kernel.store.getDocumentById(input.append_evidence.document_id);
-    const candidate = doc
-      ? { ...input.append_evidence, relative_path: doc.document.relative_path }
-      : input.append_evidence;
+    const candidate = alignEvidencePathToLiveDoc(input.append_evidence, kernel.store.documentsById);
     const candidateKey = evidenceIdentityKey(candidate);
     if (!nextEvidence.some((ev) => evidenceIdentityKey(ev) === candidateKey)) {
       nextEvidence.push(candidate);

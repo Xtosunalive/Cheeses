@@ -294,13 +294,16 @@ export async function runAuditedCommandWrite<T>(
   return result;
 }
 
-export function recordExternalConceptSyncTx(
-  deps: { readonly collab?: CollabSqliteEngine; readonly auditChain?: AuditChainManager },
-  removedCount: number,
-): void {
-  if (!deps.collab || !deps.auditChain) return;
-  const now = new Date().toISOString();
+interface ScanSyncAuditDeps {
+  readonly collab?: CollabSqliteEngine;
+  readonly auditChain?: AuditChainManager;
+}
+
+/** 扫描类概念变更留痕：推进系统变更游标（轮询端据此刷新）并以本机 Owner 入审计链。 */
+function recordScanSyncTx(deps: ScanSyncAuditDeps, actionId: string, detailSummary: string): void {
   const { collab, auditChain } = deps;
+  if (!collab || !auditChain) return;
+  const now = new Date().toISOString();
   const head = collab.db.transaction(() => {
     collab.recordSystemChangeCursor({
       family: "concept",
@@ -310,16 +313,38 @@ export function recordExternalConceptSyncTx(
     return auditChain.appendEntryInCurrentTx({
       actorUserId: "local-owner",
       actorRole: "owner",
-      actionId: "library.scan_sync",
+      actionId,
       riskTier: "L1",
       targetRef: "concepts/",
       outcome: "ok",
-      detailSummary:
-        removedCount > 0
-          ? `扫描同步外部概念文件变更（含清理 ${removedCount} 个已删概念）`
-          : "扫描同步外部概念文件增改",
+      detailSummary,
       createdAt: now,
     });
   })();
   auditChain.flushExternalAnchor(head.seq, head.entryHash);
+}
+
+export function recordExternalConceptSyncTx(deps: ScanSyncAuditDeps, removedCount: number): void {
+  recordScanSyncTx(
+    deps,
+    "library.scan_sync",
+    removedCount > 0
+      ? `扫描同步外部概念文件变更（含清理 ${removedCount} 个已删概念）`
+      : "扫描同步外部概念文件增改",
+  );
+}
+
+/**
+ * 扫描对账回写概念页证据路径后的留痕（#76）：系统写动了真身，必须可追溯。只记审计与
+ * 游标，不记修订快照（否则会把概念「更新时间」刷成扫描时刻）。
+ */
+export function recordConceptEvidencePathSyncTx(
+  deps: ScanSyncAuditDeps,
+  rewrittenCount: number,
+): void {
+  recordScanSyncTx(
+    deps,
+    "concept.evidence_path_sync",
+    `扫描同步 ${rewrittenCount} 个概念页的证据路径`,
+  );
 }

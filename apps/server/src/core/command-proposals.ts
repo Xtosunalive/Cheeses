@@ -16,6 +16,7 @@ import { assertPathInSandbox } from "../boot/sandbox.js";
 import { splitMarkdownFrontmatter } from "./block-patcher.js";
 import { cascadeConfirmRelationEndpointsImpl } from "./command-pending.js";
 import type { CommandKernel } from "./command.js";
+import { alignEvidencePaths } from "./evidence-paths.js";
 import { parseConceptFile, serializeConceptMarkdown } from "./loader-concepts.js";
 import { loadDecisionsFile, loadRelationsFile, sha256Hex } from "./loader-truth.js";
 import { serializeYamlFile } from "./loader-yaml.js";
@@ -235,7 +236,7 @@ async function acceptClusterAttachCertified(
     certification: runtime.concept.certification,
     ontology_version: nextVersion,
     properties: runtime.concept.properties,
-    evidence: [...runtime.concept.evidence, ...appendEvidence],
+    evidence: alignEvidencePaths([...runtime.concept.evidence, ...appendEvidence], kernel.store),
     lifecycle: runtime.concept.lifecycle,
   };
   const split = splitMarkdownFrontmatter(diskRaw);

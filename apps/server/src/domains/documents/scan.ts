@@ -14,9 +14,9 @@ import {
   type SourceDocumentBatchUpsert,
   buildScannedSourceEntry,
 } from "../../core/command.js";
+import { realignStoredEvidencePaths } from "../../core/concept-evidence-paths.js";
 import { isPendingEvidenceQuarantined } from "../../core/ignore-paths.js";
 import { loadSourcesFile, sha256Hex } from "../../core/loader-truth.js";
-import { realignPendingEvidencePaths } from "../../core/pending-evidence-paths.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import type { DiscovererPort } from "../discovery/index.js";
 import {
@@ -311,7 +311,7 @@ export async function scanLibraryCore(
       removeIds: remainingMissingIds,
     });
     // 文档移动 / 改名后同步证据路径快照（#76）：证据以 document_id 关联，路径随现位置保鲜
-    realignPendingEvidencePaths(store);
+    await realignStoredEvidencePaths(store, command);
 
     refreshDiscoveryForAllActiveDocuments(libraryRealDir, store, discoverer);
     const orphanedPendingKeys: string[] = [];
