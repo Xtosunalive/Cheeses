@@ -9,9 +9,14 @@ import {
   type SourceDocumentEntry,
 } from "@cheeses/shared";
 import { assertPathInSandbox, assertSourceFilePath } from "../../boot/sandbox.js";
-import type { CommandService, SourceDocumentBatchUpsert } from "../../core/command.js";
+import {
+  type CommandService,
+  type SourceDocumentBatchUpsert,
+  buildScannedSourceEntry,
+} from "../../core/command.js";
 import { isPendingEvidenceQuarantined } from "../../core/ignore-paths.js";
 import { loadSourcesFile, sha256Hex } from "../../core/loader-truth.js";
+import { realignPendingEvidencePaths } from "../../core/pending-evidence-paths.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import type { DiscovererPort } from "../discovery/index.js";
 import {
@@ -26,7 +31,8 @@ import {
  * 2) Evicts missing documents from `ontology/sources.yaml` via Command (ADR-039：黑名单原地
  *    冻结文档文件仍在盘，绝不进入 missing 集合，sources.yaml 条目与 acknowledged_hash 冻结保留)
  * 3) Scans all non-product & non-blacklisted `.md` files, skipping non-md & >10MB；同哈希
- *    改名/移动（含移入黑名单目录）保 UUID——移入黑名单的条目按新路径冻结重挂
+ *    改名/移动（含移入黑名单目录）保 UUID——移入黑名单的条目按新路径冻结重挂。改写条目只
+ *    覆盖扫描字段（路径 / 标题 / 基线 / 时间戳），`author_user_id` 与 `source_root` 原样保留
  * 4) Refreshes AST wikilink discovery for all active documents (filtering `decisions.yaml`,
  *    黑名单文档整份跳过——不产 wikilinks / pending)
  *
@@ -111,7 +117,7 @@ function detectMovedDocuments(
     const status = diskFile.contentHash === entry.acknowledged_hash ? "synced" : "drifted";
     const title = extractDocumentTitle(diskFile.rawMarkdown, diskFile.relPath);
     batchUpserts.push({
-      entry: {
+      entry: buildScannedSourceEntry(entry, {
         id: entry.id,
         relative_path: diskFile.relPath,
         title,
@@ -119,7 +125,7 @@ function detectMovedDocuments(
         ingested_at: entry.ingested_at,
         acknowledged_at: entry.acknowledged_at,
         last_scanned_at: scanNow,
-      },
+      }),
       runtimeInfo: {
         content_hash: diskFile.contentHash,
         status,
@@ -189,12 +195,18 @@ export async function scanLibraryCore(
     let remainingMissingIds = [...rebuildResult.missing_document_ids];
     const scanNow = new Date().toISOString();
 
+    // 真身条目是 `author_user_id` 三态（指派 / 显式 null / 从未指派）与 `source_root` 的唯一
+    // 出处——运行时文档里的作者已是解析后的有效值，改写条目前先按 id 备好原条目。
+    const sourcesLoaded = loadSourcesFile(libraryRealDir);
+    const priorEntriesById = new Map(
+      sourcesLoaded.file.documents.map((entry) => [entry.id, entry] as const),
+    );
+
     if (remainingMissingIds.length > 0) {
-      const sourcesLoaded = loadSourcesFile(libraryRealDir);
       const missingIdSet = new Set(remainingMissingIds);
-      const missingEntries = sourcesLoaded.exists
-        ? sourcesLoaded.file.documents.filter((entry) => missingIdSet.has(entry.id))
-        : [];
+      const missingEntries = sourcesLoaded.file.documents.filter((entry) =>
+        missingIdSet.has(entry.id),
+      );
 
       // ADR-039：同哈希移动候选同时覆盖「未登记的普通文件」与「位于黑名单目录下的文件」
       // （后者已登记条目冻结在 sources.yaml，此处仅用于把移入黑名单的条目按新路径冻结重挂，
@@ -255,7 +267,7 @@ export async function scanLibraryCore(
         const preservedWikilinks =
           contentHash === prev.content_hash ? existingRuntime.wikilinks : [];
         batchUpserts.push({
-          entry: {
+          entry: buildScannedSourceEntry(priorEntriesById.get(prev.id), {
             id: prev.id,
             relative_path: safeRelPath,
             title,
@@ -263,7 +275,7 @@ export async function scanLibraryCore(
             ingested_at: prev.ingested_at,
             acknowledged_at: prev.acknowledged_at,
             last_scanned_at: scanNow,
-          },
+          }),
           runtimeInfo: {
             content_hash: contentHash,
             status,
@@ -298,6 +310,8 @@ export async function scanLibraryCore(
       upserts: batchUpserts,
       removeIds: remainingMissingIds,
     });
+    // 文档移动 / 改名后同步证据路径快照（#76）：证据以 document_id 关联，路径随现位置保鲜
+    realignPendingEvidencePaths(store);
 
     refreshDiscoveryForAllActiveDocuments(libraryRealDir, store, discoverer);
     const orphanedPendingKeys: string[] = [];

@@ -28,6 +28,7 @@ import { parseConceptFile, serializeConceptMarkdown } from "./loader-concepts.js
 import { createDefaultDecisionsFile, loadDecisionsFile, sha256Hex } from "./loader-truth.js";
 import { serializeYamlFile } from "./loader-yaml.js";
 import { buildRejectionDecision } from "./normalize.js";
+import { alignEvidencePathToLiveDoc } from "./pending-evidence-paths.js";
 import {
   validateConceptTagsAndAliases,
   validateDomainIdsExist,
@@ -136,17 +137,16 @@ export async function confirmConceptImpl(
   validateConceptNameNotEmpty(input.name);
   validateConceptTagsAndAliases(input.tags, input.aliases);
   validateDomainIdsExist(domainIds, kernel.store.getOntology().domains);
-  const sanitizedEvidence = (input.evidence ?? []).map((ev) => {
-    const doc = kernel.store.getDocumentById(ev.document_id);
-    return doc ? { ...ev, relative_path: doc.document.relative_path } : ev;
-  });
   const duplicateWarning = findDuplicateConceptMatches({
     name: input.name,
     aliases: input.aliases,
     domainIds,
     existingConcepts: existingConcepts.values(),
   });
-  const confirmedEvidence = resolveConfirmedEvidence(pending.evidence, input.evidence);
+  // 证据路径按活文档现路径落盘（与 create / update 同口径）：候选证据快照可能早于文档移动（#76）
+  const confirmedEvidence = resolveConfirmedEvidence(pending.evidence, input.evidence).map((ev) =>
+    alignEvidencePathToLiveDoc(ev, kernel.store.documentsById),
+  );
   validateConceptKnowledgeGranularity({
     summary: input.summary,
     key_points: input.key_points,

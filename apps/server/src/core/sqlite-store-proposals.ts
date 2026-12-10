@@ -1,6 +1,7 @@
 import {
   type AiRun,
   type DiscoveryJobDocError,
+  type Evidence,
   type PendingConcept,
   type PendingRelation,
   type SynonymCluster,
@@ -51,6 +52,17 @@ export abstract class SqliteProposalStoreBase {
   /** M9：全量 pending 行回读（重建回填内存镜像用，含 `llm_discovery` M9 扩列字段）。 */
   listAllPendingRows(): PendingConcept[] {
     return this.engine.listAllPendingRows();
+  }
+
+  /**
+   * 候选证据路径保鲜（#76）：仅回写 `evidence_json` 并同步内存镜像，发现时间等其余列不动。
+   */
+  updatePendingEvidence(pendingKey: string, evidence: readonly Evidence[]): void {
+    this.engine.updatePendingEvidence(pendingKey, evidence);
+    const pending = this.pendingConcepts.get(pendingKey);
+    if (pending) {
+      this.pendingConcepts.set(pendingKey, { ...pending, evidence: [...evidence] });
+    }
   }
 
   /** 批量删除 pending 候选并级联清理引用它们的归并组与候选关系（单事务），同步内存镜像。 */
@@ -139,6 +151,11 @@ export abstract class SqliteProposalStoreBase {
 
   deletePendingRelation(pendingRelId: string): boolean {
     return this.engine.deletePendingRelation(pendingRelId);
+  }
+
+  /** 候选关系证据路径保鲜（#76）：仅回写 `evidence_json`（关系行读侧现读，无内存镜像）。 */
+  updatePendingRelationEvidence(pendingRelId: string, evidence: readonly Evidence[]): void {
+    this.engine.updatePendingRelationEvidence(pendingRelId, evidence);
   }
 
   upsertWikiDraft(draft: WikiDraft): void {

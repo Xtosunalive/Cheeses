@@ -3,6 +3,7 @@ import { isPendingDraftReadyToConfirm } from "./command-pending.js";
 import { isPendingEvidenceQuarantined } from "./ignore-paths.js";
 import { type ActorFilter, canActorSeeAuthor } from "./member-source-dirs.js";
 import { resolveSuggestedDomainIds } from "./pending-domain-suggestion.js";
+import { alignEvidencePathToLiveDoc } from "./pending-evidence-paths.js";
 import {
   type CardWithMeta,
   type ProjectionSource,
@@ -76,7 +77,11 @@ export function buildPendingEntries(
       ...(pending.evidence[0]
         ? {
             first_evidence_excerpt: pending.evidence[0].excerpt,
-            first_evidence_path: pending.evidence[0].relative_path,
+            // 证据路径快照可能早于文档移动（#76）：与已确认概念卡同口径，按活文档现路径显示
+            first_evidence_path: alignEvidencePathToLiveDoc(
+              pending.evidence[0],
+              source.documentsById,
+            ).relative_path,
           }
         : {}),
       has_drifted_source: hasDriftedSource,

@@ -23,6 +23,23 @@ export interface SourceDocumentBatchUpsert {
   };
 }
 
+/** 扫描有权改写的真身字段：路径 / 标题 / 基线 / 时间戳。 */
+export type ScannedSourceFields = Omit<SourceDocumentEntry, "source_root" | "author_user_id"> & {
+  readonly last_scanned_at: string;
+};
+
+/**
+ * 由既有真身条目合成扫描后的条目：只覆盖扫描维护的字段，`author_user_id` 与 `source_root`
+ * 原样保留（契约 06 §sources.yaml、AC-R17-01：未归成员目录的文档保留指派或显式 `null`
+ * 供认领）。`author_user_id` 一旦缺失，运行时会回退首位主所有者，等同抹掉指派。
+ */
+export function buildScannedSourceEntry(
+  prior: SourceDocumentEntry | undefined,
+  scanned: ScannedSourceFields,
+): SourceDocumentEntry {
+  return { ...prior, ...scanned };
+}
+
 /**
  * ADR-039 三维正交投影装配：sources.yaml 条目 → 运行时 SourceDocument。
  * - `source_root` 缺省按 "default" 解析（真身序列化不注入默认值）；

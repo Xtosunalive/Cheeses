@@ -388,3 +388,4 @@ export class CommandService implements CommandKernel {
 }
 
 export type { SourceDocumentBatchUpsert } from "./command-sources.js";
+export { buildScannedSourceEntry } from "./command-sources.js";

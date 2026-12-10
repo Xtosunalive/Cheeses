@@ -10,6 +10,7 @@ import type {
   ConceptWakeupResponse,
   DecisionEntry,
   DiscoveryJobDocError,
+  Evidence,
   FormatError,
   GraphResponse,
   ListConceptsResponse,
@@ -215,6 +216,8 @@ export interface ReadModelStore {
   listPendingConcepts(actor?: ActorFilter): PendingConcept[];
   setPendingConcepts(items: readonly PendingConcept[]): void;
   upsertPendingConcept(item: PendingConcept): void;
+  /** 证据路径保鲜（#76）：仅回写候选 `evidence_json` 并同步内存镜像，不改发现时间等其余列。 */
+  updatePendingEvidence(pendingKey: string, evidence: readonly Evidence[]): void;
   removePendingConcept(pendingKey: string): void;
   /** M9：全量 pending 行回读（重建回填内存镜像用，含 `llm_discovery` M9 扩列字段）。 */
   listAllPendingRows(): PendingConcept[];
@@ -232,6 +235,8 @@ export interface ReadModelStore {
   listPendingRelations(actor?: ActorFilter): PendingRelation[];
   getPendingRelation(pendingRelId: string): PendingRelation | null;
   deletePendingRelation(pendingRelId: string): boolean;
+  /** 候选关系证据路径保鲜（#76）：仅回写 `evidence_json`。 */
+  updatePendingRelationEvidence(pendingRelId: string, evidence: readonly Evidence[]): void;
   upsertWikiDraft(draft: WikiDraft): void;
   getWikiDraftByConcept(conceptId: string): WikiDraft | null;
   getWikiDraft(draftId: string): WikiDraft | null;

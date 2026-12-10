@@ -324,6 +324,7 @@ export class SqliteIndexEngine {
   listRecentAiRuns = this.proposals.listRecentAiRuns;
   readDocumentPiiMarks = this.proposals.readDocumentPiiMarks;
   listAllPendingRows = this.proposals.listAllPendingRows;
+  updatePendingEvidence = this.proposals.updatePendingEvidence;
   insertPendingWithClusterCleanup = this.proposals.insertPendingWithClusterCleanup;
   removePendingsWithCascade = this.proposals.removePendingsWithCascade;
   promotePendingEndpoint = this.proposals.promotePendingEndpoint;
@@ -336,6 +337,7 @@ export class SqliteIndexEngine {
   listPendingRelations = this.proposals.listPendingRelations;
   getPendingRelation = this.proposals.getPendingRelation;
   deletePendingRelation = this.proposals.deletePendingRelation;
+  updatePendingRelationEvidence = this.proposals.updatePendingRelationEvidence;
   upsertWikiDraft = this.proposals.upsertWikiDraft;
   getWikiDraftByConcept = this.proposals.getWikiDraftByConcept;
   getWikiDraft = this.proposals.getWikiDraft;

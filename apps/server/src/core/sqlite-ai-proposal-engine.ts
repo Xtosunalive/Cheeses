@@ -1,6 +1,7 @@
 import type {
   AiAuditLog,
   AiRun,
+  Evidence,
   NewAiAuditLog,
   PendingConcept,
   PendingRelation,
@@ -32,6 +33,7 @@ import {
   insertPendingRelationOp,
   listPendingRelationsOp,
   promotePendingRelationEndpointOp,
+  updatePendingRelationEvidenceOp,
 } from "./sqlite-pending-relation-ops.js";
 import {
   deleteClustersTouchingPendingsOp,
@@ -43,6 +45,7 @@ import {
   listAllPendingRowsOp,
   listSynonymClustersOp,
   purgeExpiredWikiDraftsOp,
+  updatePendingEvidenceOp,
   upsertWikiDraftOp,
 } from "./sqlite-proposal-ops.js";
 
@@ -103,6 +106,11 @@ export class SqliteAiProposalEngine {
 
   /** 全量 pending 行回读（重建后回填内存镜像 / 管线增量去重共用；含 M9 扩列字段）。 */
   listAllPendingRows = (): PendingConcept[] => listAllPendingRowsOp(this.getDb());
+
+  /** 证据路径保鲜（#76）：仅回写候选 `evidence_json`，发现时间等其余列不动。 */
+  updatePendingEvidence = (pendingKey: string, evidence: readonly Evidence[]): void => {
+    updatePendingEvidenceOp(this.getDb(), pendingKey, JSON.stringify(evidence));
+  };
 
   /** 事务内追加 pending 概念并同步清理指向它的归并组残留（采纳/合并路径共用）。 */
   insertPendingWithClusterCleanup = (
@@ -179,6 +187,11 @@ export class SqliteAiProposalEngine {
 
   deletePendingRelation = (pendingRelId: string): boolean =>
     deletePendingRelationOp(this.getDb(), pendingRelId);
+
+  /** 候选关系证据路径保鲜（#76）：仅回写 `evidence_json`，其余列不动。 */
+  updatePendingRelationEvidence = (pendingRelId: string, evidence: readonly Evidence[]): void => {
+    updatePendingRelationEvidenceOp(this.getDb(), pendingRelId, JSON.stringify(evidence));
+  };
 
   // --- wiki_drafts（LLM Wiki 概念页正文预览草稿，含 CAS 双指纹） ---
 

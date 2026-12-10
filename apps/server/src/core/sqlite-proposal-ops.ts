@@ -82,6 +82,21 @@ export function listAllPendingRowsOp(db: Database.Database): PendingConcept[] {
   return items;
 }
 
+/**
+ * 候选证据路径保鲜（#76）：仅回写 `evidence_json`，`discovered_at` 等其余列不动
+ * （区别于整行替换的 `upsertPendingOp`）。
+ */
+export function updatePendingEvidenceOp(
+  db: Database.Database,
+  pendingKey: string,
+  evidenceJson: string,
+): boolean {
+  const result = db
+    .prepare("UPDATE pending_concepts SET evidence_json = ? WHERE pending_key = ?")
+    .run(evidenceJson, pendingKey);
+  return Number(result.changes) > 0;
+}
+
 // --- synonym_clusters（阶段 2 同义归并建议） ---
 
 export function insertSynonymClusterOp(db: Database.Database, cluster: SynonymCluster): void {

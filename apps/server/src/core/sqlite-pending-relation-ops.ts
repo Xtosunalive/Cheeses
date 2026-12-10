@@ -42,6 +42,18 @@ export function insertPendingRelationOp(db: Database.Database, rel: PendingRelat
   );
 }
 
+/** 候选关系证据路径保鲜（#76）：仅回写 `evidence_json`，其余列不动。 */
+export function updatePendingRelationEvidenceOp(
+  db: Database.Database,
+  pendingRelId: string,
+  evidenceJson: string,
+): boolean {
+  const result = db
+    .prepare("UPDATE pending_relations SET evidence_json = ? WHERE pending_rel_id = ?")
+    .run(evidenceJson, pendingRelId);
+  return Number(result.changes) > 0;
+}
+
 /**
  * v2.0 M18（R18 / 剧本 21 ②）：候选关系归属作者推导——存储层无 owner 列，按 evidence
  * 文档归属推导：按 evidence 顺序取首个有归属（author_user_id 非空）的文档作者（确定性），
