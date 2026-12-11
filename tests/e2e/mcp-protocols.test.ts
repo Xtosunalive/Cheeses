@@ -543,11 +543,7 @@ async function killProcessTree(child: ChildProcess, timeoutMs = 4000): Promise<v
     }
     if (process.platform === "win32") {
       try {
-        if (signal === "SIGKILL") {
-          spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
-        } else {
-          child.kill(signal);
-        }
+        spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
       } catch {
         // already dead
       }

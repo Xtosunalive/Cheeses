@@ -155,7 +155,12 @@ function installProcessCleanupHandlers(): void {
     }
     for (const dir of [...activeTempDirs]) {
       try {
-        fs.rmSync(dir, { recursive: true, force: true });
+        fs.rmSync(dir, {
+          recursive: true,
+          force: true,
+          maxRetries: process.platform === "win32" ? 15 : 0,
+          retryDelay: 50,
+        });
       } catch {
         // best-effort on signal exit
       }
@@ -489,7 +494,12 @@ export function createIsolatedVault(options: CreateVaultOptions = {}): IsolatedV
     }
     cleaned = true;
     activeTempDirs.delete(dir);
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, {
+      recursive: true,
+      force: true,
+      maxRetries: process.platform === "win32" ? 15 : 0,
+      retryDelay: 50,
+    });
   };
 
   return {
@@ -541,11 +551,8 @@ async function killProcessTree(child: ChildProcess, timeoutMs = 4000): Promise<v
     }
     if (process.platform === "win32") {
       try {
-        if (signal === "SIGKILL") {
-          spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
-        } else {
-          child.kill(signal);
-        }
+        // Windows 下 tsx 会拉起子 node 进程，仅 kill(child.pid) 可能残留孙进程占用 SQLite
+        spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
       } catch {
         // already dead
       }
