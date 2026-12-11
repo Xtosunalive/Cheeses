@@ -231,7 +231,7 @@ describe("SPEC version-boot.test.ts (ontology_version rules, power-loss max self
       CHEESES_LIBRARY_DIR: path.join(os.tmpdir(), `cheeses-nonexistent-${Date.now()}`),
     });
     expect(invalidDirExit.exitCode).not.toBe(0);
-  });
+  }, 30_000);
 
   it("enforces loopback-only HOST in disabled_local_only mode and allows non-loopback in required mode", () => {
     const vault = createTempVault();

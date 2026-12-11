@@ -4,6 +4,19 @@ import path from "node:path";
 import { afterAll, afterEach } from "vitest";
 
 const createdTempDirs = new Set<string>();
+const testSqliteCloseHooks = new Set<() => void>();
+(globalThis as Record<string, unknown>).__cheesesTestSqliteCloseHooks = testSqliteCloseHooks;
+
+function closeAllRegisteredSqliteHandles(): void {
+  for (const closeHandle of testSqliteCloseHooks) {
+    try {
+      closeHandle();
+    } catch {
+      // Handle already closed or disposed
+    }
+  }
+  testSqliteCloseHooks.clear();
+}
 
 /**
  * Creates an isolated temporary vault directory strictly under os.tmpdir().
@@ -38,6 +51,7 @@ const defaultSuiteVaultReal = fs.realpathSync(defaultSuiteVault);
 process.env.CHEESES_LIBRARY_DIR = defaultSuiteVaultReal;
 
 afterEach(() => {
+  closeAllRegisteredSqliteHandles();
   for (const dir of [...createdTempDirs]) {
     fs.rmSync(dir, {
       recursive: true,
@@ -51,6 +65,7 @@ afterEach(() => {
 });
 
 afterAll(() => {
+  closeAllRegisteredSqliteHandles();
   for (const dir of [...createdTempDirs]) {
     fs.rmSync(dir, {
       recursive: true,

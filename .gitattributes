@@ -1,12 +1,19 @@
-# Lock shell scripts and git hooks to LF even on Windows Git checkouts
+# Lock shell scripts, git hooks, and source/web files to LF even on Windows Git checkouts
 * text=auto
 .githooks/* text eol=lf
 *.sh text eol=lf
 *.mjs text eol=lf
+*.cjs text eol=lf
+*.mts text eol=lf
+*.cts text eol=lf
 *.ts text eol=lf
 *.tsx text eol=lf
 *.js text eol=lf
+*.jsx text eol=lf
+*.css text eol=lf
+*.html text eol=lf
 *.json text eol=lf
+*.jsonc text eol=lf
 *.yml text eol=lf
 *.yaml text eol=lf
 *.md text eol=lf

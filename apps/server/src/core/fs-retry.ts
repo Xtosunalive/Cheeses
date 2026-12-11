@@ -57,3 +57,19 @@ export function chmod0600BestEffort(filePath: string): void {
     // Filesystems without POSIX chmod support should not block atomic writes
   }
 }
+
+type TestCleanupRegistry = Set<() => void>;
+const TEST_SQLITE_CLOSE_HOOKS_KEY = "__cheesesTestSqliteCloseHooks";
+
+/**
+ * Registers an idempotent SQLite close callback invoked by `vitest.setup.ts`
+ * before cleaning temporary vaults (no-op outside Vitest).
+ */
+export function registerTestSqliteHandle(closeFn: () => void): void {
+  const registry = (globalThis as Record<string, unknown>)[TEST_SQLITE_CLOSE_HOOKS_KEY] as
+    | TestCleanupRegistry
+    | undefined;
+  if (registry) {
+    registry.add(closeFn);
+  }
+}

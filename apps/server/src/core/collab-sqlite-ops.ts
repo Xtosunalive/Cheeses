@@ -9,7 +9,7 @@ import {
   COLLAB_MIGRATIONS,
   COLLAB_SCHEMA_VERSION,
 } from "./collab-sqlite-schema.js";
-import { chmod0600BestEffort, rmSyncWithRetry } from "./fs-retry.js";
+import { chmod0600BestEffort, registerTestSqliteHandle, rmSyncWithRetry } from "./fs-retry.js";
 import { parseJsonObject } from "./json-helpers.js";
 
 export interface CollabRevisionInput {
@@ -50,6 +50,7 @@ export class CollabSqliteEngine {
   private constructor(dbPath: string, db: Database.Database) {
     this.dbPath = dbPath;
     this._db = db;
+    registerTestSqliteHandle(() => this.close());
   }
 
   get db(): Database.Database {

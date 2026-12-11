@@ -4,6 +4,7 @@ import type { PendingConcept, SyncLogEntry } from "@cheeses/shared";
 import type Database from "better-sqlite3";
 import { and, eq } from "drizzle-orm";
 import { type BetterSQLite3Database, drizzle } from "drizzle-orm/better-sqlite3";
+import { registerTestSqliteHandle } from "./fs-retry.js";
 import { logger } from "./logger.js";
 import type { RuntimeConcept, RuntimeDocument, RuntimeRelation } from "./read-model.js";
 import {
@@ -80,6 +81,7 @@ export class SqliteIndexEngine {
     this.db = db;
     this.ddb = drizzle(db);
     this.onCorruptionDetected = onCorruptionDetected;
+    registerTestSqliteHandle(() => this.close());
   }
 
   static open(libraryRealDir: string, onCorruptionDetected?: () => void): SqliteIndexEngine {
@@ -132,7 +134,9 @@ export class SqliteIndexEngine {
   }
 
   close(): void {
-    this.db.close();
+    if (this.db.open) {
+      this.db.close();
+    }
   }
 
   matchConceptIds(matchExpr: string, limit: number, offset = 0): string[] {

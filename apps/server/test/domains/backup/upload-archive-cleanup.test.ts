@@ -51,8 +51,10 @@ describe("BackupService upload archive cleanup (no sensitive residue in os.tmpdi
     const vault = createTempVault();
     const realTmp = os.tmpdir();
     const privateTmp = fs.mkdtempSync(path.join(realTmp, "cheeses-upload-cleanup-"));
-    // 本进程内的 os.tmpdir() 改指私有目录，残留断言才不受并行用例干扰。
+    // 本进程内的 os.tmpdir() 改指私有目录（Windows 优先读 TEMP/TMP，POSIX 读 TMPDIR），残留断言才不受并行用例干扰。
     vi.stubEnv("TMPDIR", privateTmp);
+    vi.stubEnv("TEMP", privateTmp);
+    vi.stubEnv("TMP", privateTmp);
     expect(os.tmpdir()).toBe(privateTmp);
 
     const collab = CollabSqliteEngine.open(vault.realDir);

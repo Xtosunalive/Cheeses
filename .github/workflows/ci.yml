@@ -151,22 +151,29 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Quality gates (lint, typecheck, knip)
-        run: |
-          pnpm lint
-          pnpm typecheck
-          pnpm check:deadcode
+      - name: Lint
+        run: pnpm lint
 
-      - name: Unit & contract tests + Build
-        run: |
-          pnpm test
-          pnpm build
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Dead code (knip)
+        run: pnpm check:deadcode
+
+      - name: Unit & contract tests
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build
 
       - name: Smoke boot dist server (cross-platform)
         run: node scripts/smoke-dist.mjs
 
-      - name: Windows API & MCP protocol E2E
-        run: |
-          pnpm run build:shared
-          pnpm exec tsx tests/e2e/api-e2e.ts
-          pnpm exec tsx tests/e2e/mcp-protocols.test.ts
+      - name: Build shared for E2E
+        run: pnpm run build:shared
+
+      - name: Windows API E2E
+        run: pnpm exec tsx tests/e2e/api-e2e.ts
+
+      - name: Windows MCP protocol E2E
+        run: pnpm exec tsx tests/e2e/mcp-protocols.test.ts
