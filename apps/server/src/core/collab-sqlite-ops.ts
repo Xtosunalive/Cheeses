@@ -9,6 +9,7 @@ import {
   COLLAB_MIGRATIONS,
   COLLAB_SCHEMA_VERSION,
 } from "./collab-sqlite-schema.js";
+import { chmod0600BestEffort, rmSyncWithRetry } from "./fs-retry.js";
 import { parseJsonObject } from "./json-helpers.js";
 
 export interface CollabRevisionInput {
@@ -193,7 +194,7 @@ export class CollabSqliteEngine {
    */
   exportSanitizedSnapshot(destPath: string): void {
     fs.mkdirSync(path.dirname(destPath), { recursive: true });
-    fs.rmSync(destPath, { force: true });
+    rmSyncWithRetry(destPath, { force: true });
     const escaped = destPath.replace(/'/g, "''");
     this.db.exec(`VACUUM INTO '${escaped}'`);
     const snapshotDb = new Database(destPath);
@@ -204,7 +205,7 @@ export class CollabSqliteEngine {
     } finally {
       snapshotDb.close();
     }
-    fs.chmodSync(destPath, 0o600);
+    chmod0600BestEffort(destPath);
   }
 }
 

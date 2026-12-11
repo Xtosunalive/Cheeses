@@ -20,7 +20,12 @@ export function createTempVault(prefix = "cheeses-test-vault-"): {
 
   const cleanup = () => {
     createdTempDirs.delete(realDir);
-    fs.rmSync(realDir, { recursive: true, force: true });
+    fs.rmSync(realDir, {
+      recursive: true,
+      force: true,
+      maxRetries: process.platform === "win32" ? 10 : 0,
+      retryDelay: 50,
+    });
   };
 
   return { dir, realDir, cleanup };
@@ -34,7 +39,12 @@ process.env.CHEESES_LIBRARY_DIR = defaultSuiteVaultReal;
 
 afterEach(() => {
   for (const dir of [...createdTempDirs]) {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, {
+      recursive: true,
+      force: true,
+      maxRetries: process.platform === "win32" ? 10 : 0,
+      retryDelay: 50,
+    });
     createdTempDirs.delete(dir);
   }
   process.env.CHEESES_LIBRARY_DIR = defaultSuiteVaultReal;
@@ -42,8 +52,18 @@ afterEach(() => {
 
 afterAll(() => {
   for (const dir of [...createdTempDirs]) {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, {
+      recursive: true,
+      force: true,
+      maxRetries: process.platform === "win32" ? 10 : 0,
+      retryDelay: 50,
+    });
     createdTempDirs.delete(dir);
   }
-  fs.rmSync(defaultSuiteVaultReal, { recursive: true, force: true });
+  fs.rmSync(defaultSuiteVaultReal, {
+    recursive: true,
+    force: true,
+    maxRetries: process.platform === "win32" ? 10 : 0,
+    retryDelay: 50,
+  });
 });

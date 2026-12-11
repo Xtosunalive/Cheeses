@@ -5,7 +5,7 @@ import { z } from "zod";
  * - MCP 随机 Bearer 令牌（32 字节 hex，首次启动生成）；
  * - 结构化 PII 策略（总开关 / 处置模式 / 4 项内置规则 / 自定义敏感项 / 误报白名单）；
  * - 审计保留天数（1–3650）。
- * 全文件 `.strict()` 校验；本机私有运行层，强制 `.gitignore`，物理权限 `0600`。
+ * 全文件 `.strict()` 校验；本机私有运行层，强制 `.gitignore`，POSIX 权限 `0600`（Windows 依赖用户目录 ACL）。
  */
 
 export const LOCAL_SECURITY_SCHEMA_VERSION = 1 as const;

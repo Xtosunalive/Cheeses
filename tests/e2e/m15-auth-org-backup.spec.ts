@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
+import zlib from "node:zlib";
 import {
   API_PATHS,
   AuditChainVerifyResponseSchema,
@@ -411,11 +412,29 @@ test.describe("cheeses v2.0 M15 E2E（剧本 17–18：服务化认证、组织 
       expect(archiveBytes.length).toBeGreaterThan(100);
 
       // Reject malicious symlink tar at /api/backup/restore/check
-      const evilSrc = fs.mkdtempSync(path.join(tmpArchiveDir, "evil-"));
-      const evilTar = path.join(tmpArchiveDir, "evil-symlink.tar.gz");
-      fs.symlinkSync("/etc/passwd", path.join(evilSrc, "escape"));
-      await tar.create({ gzip: true, file: evilTar, cwd: evilSrc }, ["escape"]);
-      const evilBytes = fs.readFileSync(evilTar);
+      const header = Buffer.alloc(512, 0);
+      header.write("escape", 0, 6, "utf8");
+      header.write("0000777\0", 100, 8, "ascii");
+      header.write("0000000\0", 108, 8, "ascii");
+      header.write("0000000\0", 116, 8, "ascii");
+      header.write(`${"0".padStart(11, "0")}\0`, 124, 12, "ascii");
+      header.write(
+        `${Math.floor(Date.now() / 1000)
+          .toString(8)
+          .padStart(11, "0")}\0`,
+        136,
+        12,
+        "ascii",
+      );
+      header.fill(0x20, 148, 156);
+      header.write("2", 156, 1, "ascii");
+      header.write("../outside/secret.txt", 157, 21, "utf8");
+      header.write("ustar\0", 257, 6, "ascii");
+      header.write("00", 263, 2, "ascii");
+      let checksum = 0;
+      for (let i = 0; i < 512; i += 1) checksum += header[i] ?? 0;
+      header.write(`${checksum.toString(8).padStart(6, "0")}\0 `, 148, 8, "ascii");
+      const evilBytes = zlib.gzipSync(Buffer.concat([header, Buffer.alloc(1024, 0)]));
 
       const evilForm = new FormData();
       evilForm.append("file", new Blob([evilBytes], { type: "application/gzip" }), "evil.tar.gz");

@@ -142,7 +142,7 @@ export class WikiDrafter {
     }
     const guardedSegments = piiDecision.text.split(separator);
     const guardedConceptLabel = guardedSegments[0] ?? runtime.concept.name;
-    const guardedKnowledgeLines = (guardedSegments[1] ?? "").split("\n").filter(Boolean);
+    const guardedKnowledgeLines = (guardedSegments[1] ?? "").split(/\r?\n/).filter(Boolean);
     const fencedSources: FencedDocumentChunk[] = runtime.concept.evidence.map((evidence, idx) => {
       const doc = this.store.getDocumentById(evidence.document_id);
       const sourceLabel = doc?.document.title ?? evidence.relative_path;

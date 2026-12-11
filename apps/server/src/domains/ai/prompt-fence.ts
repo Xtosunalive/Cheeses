@@ -95,7 +95,7 @@ const ZERO_WIDTH_RE = /\u200b|\u200c|\u200d|\u2060|\ufeff/g;
 /** 控制字符清洗：剥离换行/制表以外的 C0/C1 控制字符与零宽注入字符（绝不改写磁盘原文）。 */
 function sanitizeNoteText(text: string): string {
   return text
-    .split("\n")
+    .split(/\r?\n/)
     .map((line) => line.replace(CONTROL_CHARS_RE, "").replace(ZERO_WIDTH_RE, ""))
     .join("\n");
 }

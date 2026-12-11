@@ -1,4 +1,10 @@
-import { type AuthContext, CheesesError, type MemberSourceDir } from "@cheeses/shared";
+import {
+  type AuthContext,
+  CheesesError,
+  type MemberSourceDir,
+  detectUnsafeRelPathReason,
+  toPosixPath,
+} from "@cheeses/shared";
 
 const SYSTEM_HARD_EXCLUDED_TOP_DIRS: ReadonlySet<string> = new Set([
   "concepts",
@@ -40,16 +46,27 @@ export function canActorSeeAuthor(
  * - 拒绝绝对路径、`..` 穿越、空段、`.` 开头隐藏目录及系统硬排除目录。
  */
 export function normalizeMemberSourceDirPrefix(raw: string): string {
-  const unified = raw.normalize("NFC").replace(/\\/g, "/").trim();
+  const unified = toPosixPath(raw.normalize("NFC")).trim();
   if (unified.length === 0) {
     throw new CheesesError(422, "VALIDATION_ERROR", "成员私有目录路径前缀不能为空。", {
       details: [{ field: "path_prefix", message: "path_prefix 不能为空" }],
     });
   }
-  if (unified.startsWith("/") || /^[a-zA-Z]:\//.test(unified)) {
+  if (unified.startsWith("/") || raw.trim().startsWith("\\\\") || /^[a-zA-Z]:/.test(unified)) {
     throw new CheesesError(422, "VALIDATION_ERROR", "成员私有目录严禁使用绝对路径。", {
       details: [{ field: "path_prefix", message: `"${raw}" 为绝对路径` }],
     });
+  }
+  const unsafeReason = detectUnsafeRelPathReason(raw);
+  if (unsafeReason !== null) {
+    throw new CheesesError(
+      422,
+      "VALIDATION_ERROR",
+      `成员私有目录路径非法（${unsafeReason}），已拦截。`,
+      {
+        details: [{ field: "path_prefix", message: unsafeReason }],
+      },
+    );
   }
 
   const stripped = unified.replace(/^(\.\/)+/, "").replace(/\/+$/, "");
@@ -89,7 +106,7 @@ export function normalizeMemberSourceDirPrefix(raw: string): string {
   }
 
   const first = segments[0]!;
-  if (SYSTEM_HARD_EXCLUDED_TOP_DIRS.has(first)) {
+  if (SYSTEM_HARD_EXCLUDED_TOP_DIRS.has(first.toLowerCase())) {
     throw new CheesesError(422, "VALIDATION_ERROR", `成员私有目录严禁覆盖系统目录 "${first}/"。`, {
       details: [{ field: "path_prefix", message: `"${stripped}" 命中系统目录 "${first}"` }],
     });

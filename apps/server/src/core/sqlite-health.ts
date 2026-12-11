@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
+import { rmSyncWithRetry } from "./fs-retry.js";
 import { DISCOVERY_JOBS_DDL_STATEMENTS } from "./sqlite-ai-schema.js";
 import {
   SCHEMA_DDL_STATEMENTS,
@@ -30,7 +31,7 @@ export function indexFilePath(libraryRealDir: string): string {
 
 export function removeIndexFiles(indexPath: string): void {
   for (const suffix of ["", "-wal", "-shm"]) {
-    fs.rmSync(`${indexPath}${suffix}`, { force: true });
+    rmSyncWithRetry(`${indexPath}${suffix}`, { force: true });
   }
 }
 

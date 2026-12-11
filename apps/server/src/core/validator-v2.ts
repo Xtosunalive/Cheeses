@@ -1,4 +1,4 @@
-import { CheesesError, type SharedSystemRole } from "@cheeses/shared";
+import { CheesesError, type SharedSystemRole, detectUnsafeRelPathReason } from "@cheeses/shared";
 import type { CollabSqliteEngine } from "./collab-sqlite-ops.js";
 
 export {
@@ -72,6 +72,10 @@ export function validateArchiveEntrySafety(rawPath: string, entryType: string): 
       "BACKUP_INVALID",
       `备份归档包含非法条目类型（${entryType}），已拒绝恢复。`,
     );
+  }
+  const unsafeReason = detectUnsafeRelPathReason(rawPath);
+  if (unsafeReason !== null) {
+    throw new CheesesError(422, "BACKUP_INVALID", `备份归档包含非法路径（${unsafeReason}）。`);
   }
   const normalized = rawPath.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, "");
   if (!normalized || normalized.startsWith("/") || normalized.includes("\0")) {

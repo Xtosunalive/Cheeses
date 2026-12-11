@@ -101,34 +101,7 @@ jobs:
         run: pnpm build
 
       - name: Smoke boot dist server on isolated vault and port
-        run: |
-          set -euo pipefail
-          SMOKE_VAULT="$(mktemp -d)"
-          SMOKE_PORT=3799
-          CHEESES_LIBRARY_DIR="$SMOKE_VAULT" \
-          CHEESES_AUTH_MODE=disabled_local_only \
-          HOST=127.0.0.1 \
-          PORT="$SMOKE_PORT" \
-          node apps/server/dist/index.js &
-          SERVER_PID=$!
-          cleanup() {
-            kill "$SERVER_PID" 2>/dev/null || true
-            rm -rf "$SMOKE_VAULT"
-          }
-          trap cleanup EXIT
-          SMOKE_OK=0
-          for _ in $(seq 1 60); do
-            if curl -fsS "http://127.0.0.1:${SMOKE_PORT}/api/auth/status" >/dev/null 2>&1; then
-              SMOKE_OK=1
-              break
-            fi
-            sleep 0.5
-          done
-          if [ "$SMOKE_OK" != "1" ]; then
-            echo "::error::dist server failed to become healthy on isolated port ${SMOKE_PORT}"
-            exit 1
-          fi
-          echo "dist server healthy on isolated vault & port (GET /api/auth/status OK)"
+        run: node scripts/smoke-dist.mjs
 
   e2e:
     runs-on: ubuntu-latest
@@ -157,3 +130,43 @@ jobs:
 
       - name: Full E2E suite (API 14 sections + Playwright 20 specs)
         run: pnpm test:e2e
+
+  windows-gate:
+    runs-on: windows-latest
+    needs: [changes]
+    if: needs.changes.outputs.docs_only != 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Quality gates (lint, typecheck, knip)
+        run: |
+          pnpm lint
+          pnpm typecheck
+          pnpm check:deadcode
+
+      - name: Unit & contract tests + Build
+        run: |
+          pnpm test
+          pnpm build
+
+      - name: Smoke boot dist server (cross-platform)
+        run: node scripts/smoke-dist.mjs
+
+      - name: Windows API & MCP protocol E2E
+        run: |
+          pnpm run build:shared
+          pnpm exec tsx tests/e2e/api-e2e.ts
+          pnpm exec tsx tests/e2e/mcp-protocols.test.ts

@@ -65,7 +65,11 @@ describe("OrgService & PII projection & disambiguation (v2.0 M15)", () => {
       expect(patterns).not.toContain("伟");
 
       const secStat = fs.statSync(path.join(vault.realDir, ".cheeses", "local-security.json"));
-      expect(secStat.mode & 0o777).toBe(0o600);
+      if (process.platform !== "win32") {
+        expect(secStat.mode & 0o777).toBe(0o600);
+      } else {
+        expect(secStat.isFile()).toBe(true);
+      }
 
       const guard = new PiiGuard(localSecurity);
       const decision = guard.guard(

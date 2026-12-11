@@ -104,6 +104,11 @@ const PATH_PATTERNS: ScanPattern[] = [
   { name: "Linux 本机绝对路径", re: /\/home\/[A-Za-z0-9._-]+\/?/g },
   // root 家目录绝对路径（字面量形态，占位豁免不适用，写作 /root/<...> 亦会命中）
   { name: "root 目录绝对路径", re: /\/root\//g },
+  // Windows 用户目录绝对路径（含 C:\Users\<user>\ 与 file:///C:/Users/<user>/ 形态）
+  {
+    name: "Windows 本机绝对路径",
+    re: /[A-Za-z]:(?:\\|\/)Users(?:\\|\/)[A-Za-z0-9._-]+(?:\\|\/)?/g,
+  },
 ];
 
 /** 高置信度密钥模式（量词类均以 `[` 开头，源码文本无法形成可匹配字面量） */
@@ -249,11 +254,20 @@ const POSITIVE_FIXTURES: Array<{ text: string; expectedPattern: string }> = [
     expectedPattern: "PEM 私钥块",
   },
   { text: `apiKey: "${"super-secret-value-99"}"`, expectedPattern: "api key 赋值字面量" },
+  {
+    text: `winVault=${"C:\\Users\\" + "alice\\notes"}`,
+    expectedPattern: "Windows 本机绝对路径",
+  },
+  {
+    text: `winUri=file:///${"C:/Users/" + "alice/notes"}`,
+    expectedPattern: "Windows 本机绝对路径",
+  },
 ];
 
 /** 占位符样例：必须全部豁免（零命中） */
 const PLACEHOLDER_FIXTURES: string[] = [
   `docs live under ${"/Us" + "ers/<name>/notes"}`,
+  `docs live under ${"C:\\Us" + "ers\\<name>\\notes"}`,
   `apiKey: "${"your-api-key-here"}`,
   `apiKey: "${"<your-key>"}`,
   `apiKey: "${"xxx placeholder value"}`,

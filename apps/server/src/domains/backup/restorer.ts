@@ -81,12 +81,19 @@ export async function runBackupRestore(
   const existingManagedRelPaths = collectExistingManagedRelPaths(deps.store);
   const restored = await withTempUploadArchive(archiveBytes, (archivePath) =>
     deps.command.runExclusive(async (ctx) => {
-      const result = await executeBackupRestore({
-        libraryRealDir: deps.libraryRealDir,
-        archivePath,
-        expectedArchiveSha256,
-        existingManagedRelPaths,
-      });
+      // Windows 下 better-sqlite3 打开期间禁止覆盖/删除库文件及 WAL 边车，先显式关闭再恢复并在 finally 重开
+      deps.collab.close();
+      let result: { restoredFiles: number; restoredEmptyDirs: number };
+      try {
+        result = await executeBackupRestore({
+          libraryRealDir: deps.libraryRealDir,
+          archivePath,
+          expectedArchiveSha256,
+          existingManagedRelPaths,
+        });
+      } finally {
+        deps.collab.reopen();
+      }
       await deps.store.rebuildFromDisk({
         cleanDanglingRelations: (danglingIds) => ctx.cleanDanglingRelations(danglingIds),
       });
@@ -94,8 +101,6 @@ export async function runBackupRestore(
     }, auth),
   );
 
-  // collab.sqlite 已被恢复替换，重新打开活动连接并追加恢复衔接审计项与外部锚点
-  deps.collab.reopen();
   const audit = new AuditChainManager(deps.libraryRealDir, deps.collab);
   const head = audit.appendAndFlush({
     actorUserId: getActorUserId(auth),

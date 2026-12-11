@@ -1,4 +1,9 @@
-import { CheesesError, type IgnorePathEntry } from "@cheeses/shared";
+import {
+  CheesesError,
+  type IgnorePathEntry,
+  detectUnsafeRelPathReason,
+  normalizePosixRelPath,
+} from "@cheeses/shared";
 
 /**
  * VAL-06 目录黑名单纯函数（契约 06 §三 / §一 EC-05，零 I/O）：
@@ -23,26 +28,39 @@ const SYSTEM_HARD_EXCLUDED_TOP_DIRS: ReadonlySet<string> = new Set([
  * Any `..` segment is rejected fail-closed (VAL-06 穿越禁令) with a 422 CheesesError.
  */
 export function normalizeIgnorePathPrefix(raw: string): string {
-  const unified = raw.normalize("NFC").replace(/\\/g, "/").trim();
-  const stripped = unified
-    .replace(/^(\.\/)+/, "")
-    .replace(/^\/+/, "")
-    .replace(/\/+$/, "");
-  for (const segment of stripped.split("/")) {
-    if (segment === "..") {
-      throw new CheesesError(422, "VALIDATION_ERROR", "排除目录路径严禁包含 .. 穿越段，已拦截。", {
+  const nfc = raw.normalize("NFC").trim();
+  if (nfc.startsWith("\\\\") || nfc.startsWith("//")) {
+    throw new CheesesError(
+      422,
+      "VALIDATION_ERROR",
+      "排除目录路径禁止使用 UNC 或设备路径，已拦截。",
+      {
+        details: [{ rule: "VAL-06", field: "path_prefix", message: `"${raw}" 非法` }],
+        remediation: "请填写知识库内的正常相对目录（如 archive 或 notes/tmp）。",
+      },
+    );
+  }
+  // VAL-06 兼容单个前导 `/`（如 `/lead/` -> `lead`），同时保留对盘符/ADS/保留设备名/`..` 的拦截
+  const candidate = nfc.startsWith("/") ? nfc.slice(1) : nfc;
+  const unsafeReason = detectUnsafeRelPathReason(candidate);
+  if (unsafeReason !== null) {
+    throw new CheesesError(
+      422,
+      "VALIDATION_ERROR",
+      `排除目录路径非法（${unsafeReason}），已拦截。`,
+      {
         details: [
           {
             rule: "VAL-06",
             field: "path_prefix",
-            message: `"${raw}" 含 ".." 穿越段`,
+            message: `"${raw}" 非法：${unsafeReason}`,
           },
         ],
         remediation: "请填写知识库内的正常相对目录（如 archive 或 notes/tmp）。",
-      });
-    }
+      },
+    );
   }
-  return stripped;
+  return normalizePosixRelPath(candidate);
 }
 
 /**
@@ -189,7 +207,7 @@ export function validateIgnorePathEntry(
   }
 
   const first = segments[0]!;
-  if (SYSTEM_HARD_EXCLUDED_TOP_DIRS.has(first)) {
+  if (SYSTEM_HARD_EXCLUDED_TOP_DIRS.has(first.toLowerCase())) {
     throw new CheesesError(
       422,
       "VALIDATION_ERROR",

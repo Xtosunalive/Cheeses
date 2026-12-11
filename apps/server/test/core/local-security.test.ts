@@ -54,8 +54,12 @@ describe("core/local-security (contract 06 §2.4)", () => {
     expect(file.audit_retention_days).toBe(90);
 
     const stat = fs.statSync(filePath);
-    // 0600 = 384（仅当前本机用户可读写）
-    expect(stat.mode & 0o777).toBe(0o600);
+    // 0600 = 384（POSIX 下仅当前本机用户可读写；Windows 依赖用户目录 ACL，ADR-108）
+    if (process.platform !== "win32") {
+      expect(stat.mode & 0o777).toBe(0o600);
+    } else {
+      expect(stat.isFile()).toBe(true);
+    }
 
     // 重复 load 幂等（同一令牌，不重复生成）
     expect(manager.load().mcp_bearer_token).toBe(file.mcp_bearer_token);

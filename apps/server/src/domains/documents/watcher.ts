@@ -244,7 +244,7 @@ export class LibraryWatcher implements WatcherControl {
       return true;
     }
     const segments = relPosix.split("/").filter((s) => s.length > 0);
-    if (segments[0] === "ontology") {
+    if (segments[0]?.toLowerCase() === "ontology") {
       return true;
     }
     for (const seg of segments) {

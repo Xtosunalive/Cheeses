@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import zlib from "node:zlib";
 import { API_PATHS, CheesesError } from "@cheeses/shared";
 import * as tar from "tar";
 import { describe, expect, it } from "vitest";
@@ -17,6 +18,7 @@ import {
   stageAndCheckBackupArchive,
 } from "../../src/core/backup-fs.js";
 import { CollabSqliteEngine } from "../../src/core/collab-sqlite-ops.js";
+import { SqliteFtsReadModelStore } from "../../src/core/sqlite-store.js";
 import {
   validateNoDepartmentCycle,
   validateOwnerRetainedOnAccountUpdate,
@@ -275,12 +277,17 @@ describe("v2.0 M15 Wave 1 foundation (auth, collab.sqlite, audit-chain, backup-f
       expect(check.summary.source_docs_to_restore).toBe(1);
       expect(check.summary.source_docs_skipped_existing).toBe(1);
 
-      await executeBackupRestore({
-        libraryRealDir: vault.realDir,
-        archivePath: exported.archivePath,
-        expectedArchiveSha256: check.archive_sha256,
-        existingManagedRelPaths: ["notes/original.md", "notes/new-after-backup.md"],
-      });
+      services.collab.close();
+      try {
+        await executeBackupRestore({
+          libraryRealDir: vault.realDir,
+          archivePath: exported.archivePath,
+          expectedArchiveSha256: check.archive_sha256,
+          existingManagedRelPaths: ["notes/original.md", "notes/new-after-backup.md"],
+        });
+      } finally {
+        services.collab.reopen();
+      }
       expect(fs.readFileSync(path.join(vault.realDir, "notes/original.md"), "utf8")).toBe(
         "# Original Edited Locally\n",
       );
@@ -295,10 +302,30 @@ describe("v2.0 M15 Wave 1 foundation (auth, collab.sqlite, audit-chain, backup-f
       expect(fs.readFileSync(path.join(vault.realDir, "attachment.png"), "utf8")).toBe("png-bytes");
 
       // Malicious symlink tar must be rejected at check
-      const evilDir = fs.mkdtempSync(path.join(os.tmpdir(), "cheeses-evil-tar-"));
       const evilTar = path.join(os.tmpdir(), `evil-${Date.now()}.tar.gz`);
-      fs.symlinkSync("/etc/passwd", path.join(evilDir, "escape"));
-      await tar.create({ gzip: true, file: evilTar, cwd: evilDir }, ["escape"]);
+      const header = Buffer.alloc(512, 0);
+      header.write("escape", 0, 6, "utf8");
+      header.write("0000777\0", 100, 8, "ascii");
+      header.write("0000000\0", 108, 8, "ascii");
+      header.write("0000000\0", 116, 8, "ascii");
+      header.write(`${"0".padStart(11, "0")}\0`, 124, 12, "ascii");
+      header.write(
+        `${Math.floor(Date.now() / 1000)
+          .toString(8)
+          .padStart(11, "0")}\0`,
+        136,
+        12,
+        "ascii",
+      );
+      header.fill(0x20, 148, 156);
+      header.write("2", 156, 1, "ascii");
+      header.write("../outside/secret.txt", 157, 21, "utf8");
+      header.write("ustar\0", 257, 6, "ascii");
+      header.write("00", 263, 2, "ascii");
+      let checksum = 0;
+      for (let i = 0; i < 512; i += 1) checksum += header[i] ?? 0;
+      header.write(`${checksum.toString(8).padStart(6, "0")}\0 `, 148, 8, "ascii");
+      fs.writeFileSync(evilTar, zlib.gzipSync(Buffer.concat([header, Buffer.alloc(1024, 0)])));
       await expect(
         stageAndCheckBackupArchive({
           libraryRealDir: vault.realDir,
@@ -310,9 +337,11 @@ describe("v2.0 M15 Wave 1 foundation (auth, collab.sqlite, audit-chain, backup-f
 
       fs.rmSync(exported.archivePath, { force: true });
       fs.rmSync(evilTar, { force: true });
-      fs.rmSync(evilDir, { recursive: true, force: true });
     } finally {
       services.collab.close();
+      if (services.store instanceof SqliteFtsReadModelStore) {
+        services.store.close();
+      }
     }
   });
 });

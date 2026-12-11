@@ -54,7 +54,7 @@ export function extractSourceTags(markdown: string): string[] {
   }
 
   let activeFence: string | null = null;
-  for (const line of body.split("\n")) {
+  for (const line of body.split(/\r?\n/)) {
     const trimmed = line.trimStart();
     const fenceMatch = /^(`{3,}|~{3,})/.exec(trimmed);
     const marker = fenceMatch?.[1];

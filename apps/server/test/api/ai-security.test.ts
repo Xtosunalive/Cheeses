@@ -199,7 +199,9 @@ describe("本机安全设置与统一审计流水（契约 07 §2.2，AC-R8-03/0
     ).mcp_bearer_token;
     expect(rawToken).toMatch(/^[0-9a-f]{64}$/);
     expect(JSON.stringify(security)).not.toContain(rawToken); // 0 明文令牌
-    expect((fs.statSync(securityPath).mode & 0o777).toString(8)).toBe("600");
+    if (process.platform !== "win32") {
+      expect((fs.statSync(securityPath).mode & 0o777).toString(8)).toBe("600");
+    }
     closeStore(services.store);
   });
 
@@ -510,9 +512,13 @@ describe("本机安全设置与统一审计流水（契约 07 §2.2，AC-R8-03/0
     expect(savedBody.models.every((m) => m.enabled && m.source === "ui_default")).toBe(true);
     expect(savedBody.ai_models_config.default_model.api_key_masked).toContain("••••");
 
-    // 验证落盘 0600 私有文件
+    // 验证落盘 0600 私有文件（Windows 依赖用户目录 ACL，ADR-108）
     const secPath = path.join(vault.realDir, ".cheeses", "local-security.json");
-    expect(fs.statSync(secPath).mode & 0o777).toBe(0o600);
+    if (process.platform !== "win32") {
+      expect(fs.statSync(secPath).mode & 0o777).toBe(0o600);
+    } else {
+      expect(fs.existsSync(secPath)).toBe(true);
+    }
 
     // 2. 单独覆盖 wiki 任务模型
     const overridden = await jsonRequest(app, "PATCH", API_PATHS.SETTINGS_AI_MODELS, {

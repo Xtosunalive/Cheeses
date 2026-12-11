@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { type BackupManifest, CheesesError } from "@cheeses/shared";
 import writeFileAtomic from "write-file-atomic";
+import { renameSyncWithRetry, rmSyncWithRetry } from "./fs-retry.js";
 
 export const COLLAB_SNAPSHOT_REL = ".cheeses/collab.sqlite";
 
@@ -71,13 +72,13 @@ export async function executeBackupRestoreWithStaging(params: {
       if (fs.existsSync(src)) {
         const dest = path.join(backupDir, rel);
         fs.mkdirSync(path.dirname(dest), { recursive: true });
-        fs.renameSync(src, dest);
+        renameSyncWithRetry(src, dest);
         marker.movedOldRelPaths.push(rel);
       }
     }
     // 清理旧 collab.sqlite 遗留的 WAL/SHM 边车文件，防止新库重放旧事务日志
     for (const suffix of ["-wal", "-shm"]) {
-      fs.rmSync(path.join(params.libraryRealDir, `${COLLAB_SNAPSHOT_REL}${suffix}`), {
+      rmSyncWithRetry(path.join(params.libraryRealDir, `${COLLAB_SNAPSHOT_REL}${suffix}`), {
         force: true,
       });
     }
@@ -90,7 +91,7 @@ export async function executeBackupRestoreWithStaging(params: {
         continue;
       }
       fs.mkdirSync(path.dirname(dest), { recursive: true });
-      fs.renameSync(src, dest);
+      renameSyncWithRetry(src, dest);
       marker.installedRelPaths.push(item.relative_path);
       restoredFiles += 1;
     }
@@ -99,34 +100,34 @@ export async function executeBackupRestoreWithStaging(params: {
     }
     writeFileAtomic.sync(statePath, JSON.stringify(marker));
 
-    fs.rmSync(backupDir, { recursive: true, force: true });
-    fs.rmSync(stageDir, { recursive: true, force: true });
-    fs.rmSync(statePath, { force: true });
+    rmSyncWithRetry(backupDir, { recursive: true, force: true });
+    rmSyncWithRetry(stageDir, { recursive: true, force: true });
+    rmSyncWithRetry(statePath, { force: true });
     return {
       restoredFiles,
       restoredEmptyDirs: manifest.empty_dirs.length,
     };
   } catch (err) {
     rollbackFromMarker(marker);
-    fs.rmSync(stageDir, { recursive: true, force: true });
-    fs.rmSync(statePath, { force: true });
+    rmSyncWithRetry(stageDir, { recursive: true, force: true });
+    rmSyncWithRetry(statePath, { force: true });
     throw err;
   }
 }
 
 function rollbackFromMarker(marker: RestoreStateMarker): void {
   for (const rel of marker.installedRelPaths) {
-    fs.rmSync(path.join(marker.libraryRealDir, rel), { recursive: true, force: true });
+    rmSyncWithRetry(path.join(marker.libraryRealDir, rel), { recursive: true, force: true });
   }
   for (const rel of marker.movedOldRelPaths) {
     const bak = path.join(marker.backupDir, rel);
     const dest = path.join(marker.libraryRealDir, rel);
     if (fs.existsSync(bak)) {
       fs.mkdirSync(path.dirname(dest), { recursive: true });
-      fs.renameSync(bak, dest);
+      renameSyncWithRetry(bak, dest);
     }
   }
-  fs.rmSync(marker.backupDir, { recursive: true, force: true });
+  rmSyncWithRetry(marker.backupDir, { recursive: true, force: true });
 }
 
 export function recoverIncompleteRestoreIfNeeded(libraryRealDir: string): boolean {
@@ -141,7 +142,7 @@ export function recoverIncompleteRestoreIfNeeded(libraryRealDir: string): boolea
       rollbackFromMarker(marker);
     }
   } finally {
-    fs.rmSync(statePath, { force: true });
+    rmSyncWithRetry(statePath, { force: true });
   }
   return true;
 }

@@ -59,11 +59,16 @@ afterEach(() => {
 /**
  * 构造一条原始 POSIX ustar 条目并打包为 `.tar.gz`，用于测试含 `../` 路径穿越的恶意归档。
  */
-function buildRawTarGzWithPath(entryName: string, content: string): Buffer {
-  const payload = Buffer.from(content, "utf8");
+function buildRawTarGzWithPath(
+  entryName: string,
+  content: string,
+  options?: { typeflag?: "0" | "2"; linkTarget?: string },
+): Buffer {
+  const typeflag = options?.typeflag ?? "0";
+  const payload = typeflag === "2" ? Buffer.alloc(0) : Buffer.from(content, "utf8");
   const header = Buffer.alloc(512, 0);
   header.write(entryName, 0, Math.min(entryName.length, 100), "utf8");
-  header.write("0000644\0", 100, 8, "ascii");
+  header.write(typeflag === "2" ? "0000777\0" : "0000644\0", 100, 8, "ascii");
   header.write("0000000\0", 108, 8, "ascii");
   header.write("0000000\0", 116, 8, "ascii");
   header.write(`${payload.length.toString(8).padStart(11, "0")}\0`, 124, 12, "ascii");
@@ -76,7 +81,10 @@ function buildRawTarGzWithPath(entryName: string, content: string): Buffer {
     "ascii",
   );
   header.fill(0x20, 148, 156); // checksum placeholder
-  header.write("0", 156, 1, "ascii"); // regular file
+  header.write(typeflag, 156, 1, "ascii");
+  if (typeflag === "2" && options?.linkTarget) {
+    header.write(options.linkTarget, 157, Math.min(options.linkTarget.length, 100), "utf8");
+  }
   header.write("ustar\0", 257, 6, "ascii");
   header.write("00", 263, 2, "ascii");
 
@@ -86,7 +94,8 @@ function buildRawTarGzWithPath(entryName: string, content: string): Buffer {
   }
   header.write(`${checksum.toString(8).padStart(6, "0")}\0 `, 148, 8, "ascii");
 
-  const dataBlocks = Buffer.alloc(Math.ceil(payload.length / 512) * 512 || 512, 0);
+  const dataBlocks =
+    payload.length > 0 ? Buffer.alloc(Math.ceil(payload.length / 512) * 512, 0) : Buffer.alloc(0);
   payload.copy(dataBlocks, 0);
   const eofBlocks = Buffer.alloc(1024, 0);
   const tarBytes = Buffer.concat([header, dataBlocks, eofBlocks]);
@@ -313,11 +322,16 @@ describe("v2.0 M15 offline eval: org PII guardrails & tar@^8 archive safety", ()
         }),
       ).rejects.toThrowError(CheesesError);
 
-      // 2. Symlink tar.gz
+      // 2. Symlink tar.gz（纯内存构造 ustar SymbolicLink 条目，不依赖 OS symlink 权限或 /etc/passwd）
       const symSrcDir = makeTmpDir("cheeses-eval-tar-sym-");
       const symTar = path.join(symSrcDir, "symlink.tar.gz");
-      fs.symlinkSync("/etc/passwd", path.join(symSrcDir, "sym-link"));
-      await tar.create({ gzip: true, file: symTar, cwd: symSrcDir }, ["sym-link"]);
+      fs.writeFileSync(
+        symTar,
+        buildRawTarGzWithPath("sym-link", "", {
+          typeflag: "2",
+          linkTarget: "../outside/secret.txt",
+        }),
+      );
       await expect(
         stageAndCheckBackupArchive({
           libraryRealDir: vaultDir,

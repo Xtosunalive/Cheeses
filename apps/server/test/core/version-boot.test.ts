@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { CheesesError, normalizeTerm } from "@cheeses/shared";
@@ -12,11 +13,7 @@ import { SqliteFtsReadModelStore } from "../../src/core/sqlite-store.js";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
 const SERVER_ENTRY = path.resolve(REPO_ROOT, "apps/server/src/index.ts");
-const TSX_BIN = path.resolve(
-  REPO_ROOT,
-  "node_modules/.bin",
-  process.platform === "win32" ? "tsx.cmd" : "tsx",
-);
+const TSX_CLI = createRequire(import.meta.url).resolve("tsx/cli");
 
 async function spawnServerExpectExit(
   envOverrides: Record<string, string | undefined>,
@@ -32,7 +29,7 @@ async function spawnServerExpectExit(
 
   return new Promise((resolve, reject) => {
     // --conditions=development：vitest 拉起的 tsx 子进程直消费 @cheeses/shared 源码（v3.2 #65-E）
-    const child = spawn(TSX_BIN, ["--conditions=development", SERVER_ENTRY], {
+    const child = spawn(process.execPath, [TSX_CLI, "--conditions=development", SERVER_ENTRY], {
       cwd: REPO_ROOT,
       env,
       stdio: ["ignore", "pipe", "pipe"],

@@ -362,15 +362,17 @@ export async function runM8ZonesPiiSecuritySuite(runCase: CaseRunner): Promise<v
           "MCP 令牌必须脱敏展示（契约 07 §1.2 形态）",
         );
 
-        // 本机私有文件 0600（契约 06 §2.4）
+        // 本机私有文件 0600（契约 06 §2.4；Windows 依赖用户目录 ACL，ADR-108）
         const securityPath = path.join(vault.dir, ".cheeses/local-security.json");
         assert.ok(fs.existsSync(securityPath), "必须生成 .cheeses/local-security.json");
-        const fileMode = fs.statSync(securityPath).mode & 0o777;
-        assert.equal(
-          fileMode,
-          0o600,
-          `local-security.json 必须为 0600 权限，实际 ${fileMode.toString(8)}`,
-        );
+        if (process.platform !== "win32") {
+          const fileMode = fs.statSync(securityPath).mode & 0o777;
+          assert.equal(
+            fileMode,
+            0o600,
+            `local-security.json 必须为 0600 权限，实际 ${fileMode.toString(8)}`,
+          );
+        }
 
         // 个人信息项 CRUD（id 服务端生成；四条路由复用 SecuritySettingsResponse 形态）
         const created = await api.expectSuccess(

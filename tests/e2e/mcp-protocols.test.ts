@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import {
@@ -525,14 +526,8 @@ interface StdioExitInfo {
   readonly nonJsonStdoutLines: readonly string[];
 }
 
-function resolveTsxSync(): string {
-  for (const base of [REPO_ROOT, path.join(REPO_ROOT, "apps/server")]) {
-    const candidate = path.join(base, "node_modules", ".bin", "tsx");
-    if (fs.existsSync(candidate)) {
-      return candidate;
-    }
-  }
-  return "tsx";
+function resolveTsxCli(): string {
+  return createRequire(import.meta.url).resolve("tsx/cli");
 }
 
 async function killProcessTree(child: ChildProcess, timeoutMs = 4000): Promise<void> {
@@ -544,6 +539,18 @@ async function killProcessTree(child: ChildProcess, timeoutMs = 4000): Promise<v
   });
   const killGroup = (signal: NodeJS.Signals): void => {
     if (child.pid === undefined) {
+      return;
+    }
+    if (process.platform === "win32") {
+      try {
+        if (signal === "SIGKILL") {
+          spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+        } else {
+          child.kill(signal);
+        }
+      } catch {
+        // already dead
+      }
       return;
     }
     try {
@@ -646,12 +653,17 @@ class StdioMcpClient {
   static spawn(entryPath: string, envOverrides: Record<string, string>): StdioMcpClient {
     assert.ok(fs.existsSync(entryPath), `stdio 入口不存在: ${entryPath}（待 Agent-Server 汇合）`);
     // --conditions=development：stdio 子进程直消费 @cheeses/shared 源码（v3.2 #65-E）
-    const child = spawn(resolveTsxSync(), ["--conditions=development", entryPath], {
-      cwd: REPO_ROOT,
-      env: { ...process.env, ...envOverrides },
-      detached: true,
-      stdio: ["pipe", "pipe", "pipe"],
-    });
+    const child = spawn(
+      process.execPath,
+      [resolveTsxCli(), "--conditions=development", entryPath],
+      {
+        cwd: REPO_ROOT,
+        env: { ...process.env, ...envOverrides },
+        detached: process.platform !== "win32",
+        windowsHide: true,
+        stdio: ["pipe", "pipe", "pipe"],
+      },
+    );
     return new StdioMcpClient(child);
   }
 

@@ -301,13 +301,24 @@ describe("core/loader & validator & boot/sandbox", () => {
 
     // Symlink escape inside vault pointing outside
     const symlinkPath = path.join(vault.realDir, "evil-link.md");
-    fs.symlinkSync(outsideFile, symlinkPath);
+    let symlinkCreated = false;
     try {
-      assertSourceFilePath(vault.realDir, "evil-link.md");
-      expect.unreachable("Should block symlink escaping vault");
+      fs.symlinkSync(outsideFile, symlinkPath);
+      symlinkCreated = true;
     } catch (err) {
-      expect(err).toBeInstanceOf(CheesesError);
-      expect((err as CheesesError).status).toBe(403);
+      // Windows 无管理员/开发者模式时文件 symlink 返 EPERM
+      if (process.platform !== "win32" || (err as NodeJS.ErrnoException).code !== "EPERM") {
+        throw err;
+      }
+    }
+    if (symlinkCreated) {
+      try {
+        assertSourceFilePath(vault.realDir, "evil-link.md");
+        expect.unreachable("Should block symlink escaping vault");
+      } catch (err) {
+        expect(err).toBeInstanceOf(CheesesError);
+        expect((err as CheesesError).status).toBe(403);
+      }
     }
 
     // Attempting to register file in concepts/
@@ -318,5 +329,34 @@ describe("core/loader & validator & boot/sandbox", () => {
       expect(err).toBeInstanceOf(CheesesError);
       expect((err as CheesesError).status).toBe(403);
     }
+  });
+
+  it("blocks Windows adversarial paths (drive-relative, UNC, device, ADS, reserved names, case-insensitive excluded dirs)", () => {
+    const vault = createTempVault("cheeses-win-sandbox-");
+    const adversarial = [
+      "D:foo.md",
+      "C:\\Windows\\System32\\drivers\\etc\\hosts",
+      "\\\\server\\share\\secret.md",
+      "//server/share/secret.md",
+      "\\\\?\\C:\\secret.md",
+      "notes/x.md:.md",
+      "notes/a.md:Zone.Identifier",
+      "CON.md",
+      "notes/nul.md",
+      "notes/COM1.md",
+      "notes/LPT9.md",
+      ".CHEESES/local-security.json",
+      "CONCEPTS/Kafka.md",
+      "ONTOLOGY/ontology.yaml",
+    ];
+    for (const candidate of adversarial) {
+      expect(() => assertSourceFilePath(vault.realDir, candidate)).toThrowError(CheesesError);
+    }
+
+    // Backslash relative path normalizes cleanly to POSIX "/" inside vault
+    fs.mkdirSync(path.join(vault.realDir, "notes/中文 目录"), { recursive: true });
+    fs.writeFileSync(path.join(vault.realDir, "notes/中文 目录/test.md"), "# CRLF\r\n", "utf8");
+    const ok = assertSourceFilePath(vault.realDir, "notes\\中文 目录\\test.md");
+    expect(ok.relPath).toBe("notes/中文 目录/test.md");
   });
 });

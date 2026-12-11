@@ -20,6 +20,7 @@ import {
 } from "./backup-restore-fs.js";
 import type { CollabSqliteEngine } from "./collab-sqlite-ops.js";
 import { COLLAB_SCHEMA_VERSION } from "./collab-sqlite-schema.js";
+import { chmod0600BestEffort, rmSyncWithRetry } from "./fs-retry.js";
 import { validateArchiveEntrySafety } from "./validator-v2.js";
 
 export { recoverIncompleteRestoreIfNeeded };
@@ -142,12 +143,12 @@ export async function exportBackupToTempArchive(
 
     const topEntries = fs.readdirSync(stageDir);
     await tar.create({ gzip: true, file: archivePath, cwd: stageDir, portable: true }, topEntries);
-    fs.chmodSync(archivePath, 0o600);
+    chmod0600BestEffort(archivePath);
     const sizeBytes = fs.statSync(archivePath).size;
     const archiveSha256 = computeFileSha256(archivePath);
     return { archivePath, archiveSha256, manifest, sizeBytes };
   } finally {
-    fs.rmSync(stageDir, { recursive: true, force: true });
+    rmSyncWithRetry(stageDir, { recursive: true, force: true });
   }
 }
 
@@ -158,7 +159,7 @@ export function readAndCleanupTempArchive(archivePath: string): Buffer {
   try {
     return fs.readFileSync(archivePath);
   } finally {
-    fs.rmSync(archivePath, { force: true });
+    rmSyncWithRetry(archivePath, { force: true });
   }
 }
 
@@ -181,7 +182,7 @@ export async function withTempUploadArchive<T>(
   try {
     return await consume(archivePath);
   } finally {
-    fs.rmSync(archivePath, { force: true });
+    rmSyncWithRetry(archivePath, { force: true });
   }
 }
 
@@ -320,7 +321,7 @@ export async function stageAndCheckBackupArchive(params: {
       will_revive_revoked_tokens: revokedTokens,
     };
   } finally {
-    fs.rmSync(checkDir, { recursive: true, force: true });
+    rmSyncWithRetry(checkDir, { recursive: true, force: true });
   }
 }
 

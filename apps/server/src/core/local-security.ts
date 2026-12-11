@@ -22,6 +22,7 @@ import {
   maskBearerToken,
 } from "@cheeses/shared";
 import writeFileAtomic from "write-file-atomic";
+import { chmod0600BestEffort } from "./fs-retry.js";
 
 /**
  * `.cheeses/local-security.json` 读写管理（契约 06 §2.4，ADR-050）：
@@ -357,11 +358,7 @@ export class LocalSecurityManager {
     fs.mkdirSync(path.dirname(abs), { recursive: true });
     const payload = `${JSON.stringify(next, null, 2)}\n`;
     writeFileAtomic.sync(abs, payload, { encoding: "utf8", mode: 0o600 });
-    try {
-      fs.chmodSync(abs, 0o600); // 双保险：已存在文件被整体替换后仍强制回收为 0600
-    } catch {
-      // 个别文件系统不支持 chmod 时不阻断（写入已按 0600 创建）
-    }
+    chmod0600BestEffort(abs); // POSIX 双保险回收 0600；Windows 依赖用户目录 ACL（ADR-108）
     this.cache = next;
     return next;
   }

@@ -5,7 +5,9 @@ import {
   type Domain,
   EXCLUDED_SOURCE_TOP_DIRS,
   type RelationTypeDef,
+  detectUnsafeRelPathReason,
   isAcyclicRelationType,
+  normalizePosixRelPath,
   normalizeTerm,
 } from "@cheeses/shared";
 
@@ -15,7 +17,7 @@ import {
  * 违规一律 422（删默认域另返 409 DEFAULT_DOMAIN_LOCKED）。
  */
 
-const EXCLUDED_TOP_DIR_SET = new Set<string>(EXCLUDED_SOURCE_TOP_DIRS);
+const EXCLUDED_TOP_DIR_SET = new Set<string>(EXCLUDED_SOURCE_TOP_DIRS.map((d) => d.toLowerCase()));
 
 /** VAL-07：默认知识域不可删除（409）。 */
 export function assertDefaultDomainNotDeleted(domainId: string): void {
@@ -96,16 +98,18 @@ export function validateMatchTags(matchTags: readonly string[]): void {
 /** VAL-07：`linked_dir_prefixes` 禁 `..` 穿越 / 绝对路径 / 系统硬排除目录 / 隐藏目录段。 */
 export function validateLinkedDirPrefixes(prefixes: readonly string[]): void {
   for (const raw of prefixes) {
-    const prefix = raw
-      .trim()
-      .replace(/^(\.\/)+/, "")
-      .replace(/\/+$/, "");
+    const prefix = normalizePosixRelPath(raw);
     if (prefix.length === 0) {
       throw new CheesesError(422, "VALIDATION_ERROR", "知识域关联目录前缀不能为空。", {
         details: [{ rule: "VAL-07", field: "linked_dir_prefixes", message: "存在空前缀" }],
       });
     }
-    if (prefix.startsWith("/") || /^[A-Za-z]:[\\/]/.test(prefix) || prefix.includes("\0")) {
+    if (
+      prefix.startsWith("/") ||
+      /^[A-Za-z]:/.test(raw.trim()) ||
+      raw.trim().startsWith("\\\\") ||
+      prefix.includes("\0")
+    ) {
       throw new CheesesError(
         422,
         "VALIDATION_ERROR",
@@ -115,6 +119,7 @@ export function validateLinkedDirPrefixes(prefixes: readonly string[]): void {
         },
       );
     }
+    const unsafeReason = detectUnsafeRelPathReason(raw);
     const segments = prefix.split("/");
     for (const segment of segments) {
       if (segment === "..") {
@@ -142,7 +147,7 @@ export function validateLinkedDirPrefixes(prefixes: readonly string[]): void {
           },
         );
       }
-      if (EXCLUDED_TOP_DIR_SET.has(segment)) {
+      if (EXCLUDED_TOP_DIR_SET.has(segment.toLowerCase())) {
         throw new CheesesError(
           422,
           "VALIDATION_ERROR",
@@ -154,6 +159,16 @@ export function validateLinkedDirPrefixes(prefixes: readonly string[]): void {
           },
         );
       }
+    }
+    if (unsafeReason !== null) {
+      throw new CheesesError(
+        422,
+        "VALIDATION_ERROR",
+        `知识域关联目录前缀「${raw}」非法（${unsafeReason}），已拦截。`,
+        {
+          details: [{ rule: "VAL-07", field: "linked_dir_prefixes", message: unsafeReason }],
+        },
+      );
     }
   }
 }

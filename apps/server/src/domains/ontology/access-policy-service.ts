@@ -7,6 +7,7 @@ import {
   type UpdateAccessPolicyRequest,
   type UpdateAccessPolicyResponse,
   assertWriteRole,
+  detectUnsafeRelPathReason,
 } from "@cheeses/shared";
 import type { CommandService } from "../../core/command.js";
 import { stripIgnorePathSlashes } from "../../core/ignore-paths.js";
@@ -175,11 +176,17 @@ function assertLocalOwner(auth: AuthContext): void {
  */
 function normalizePrefixList(raw: readonly string[]): string[] {
   for (const item of raw) {
-    if (item.startsWith("/") || /^[A-Za-z]:[\\/]/.test(item) || item.includes("\0")) {
+    const unsafeReason = detectUnsafeRelPathReason(item);
+    if (
+      unsafeReason !== null ||
+      item.startsWith("/") ||
+      /^[A-Za-z]:/.test(item.trim()) ||
+      item.includes("\0")
+    ) {
       throw new CheesesError(
         422,
         "VALIDATION_ERROR",
-        `允许范围目录前缀「${item}」禁止使用绝对路径，请使用库内相对目录。`,
+        `允许范围目录前缀「${item}」非法（${unsafeReason ?? "禁止使用绝对路径"}），请使用库内相对目录。`,
         {
           details: [
             {

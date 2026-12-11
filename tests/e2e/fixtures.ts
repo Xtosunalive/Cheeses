@@ -1,7 +1,8 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
+import { createRequire } from "node:module";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -538,6 +539,18 @@ async function killProcessTree(child: ChildProcess, timeoutMs = 4000): Promise<v
     if (child.pid === undefined) {
       return;
     }
+    if (process.platform === "win32") {
+      try {
+        if (signal === "SIGKILL") {
+          spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+        } else {
+          child.kill(signal);
+        }
+      } catch {
+        // already dead
+      }
+      return;
+    }
     try {
       process.kill(-child.pid, signal);
     } catch {
@@ -562,14 +575,13 @@ async function killProcessTree(child: ChildProcess, timeoutMs = 4000): Promise<v
   }
 }
 
-function resolveBin(name: string, searchDirs: readonly string[]): string {
-  for (const base of searchDirs) {
-    const candidate = path.join(base, "node_modules", ".bin", name);
-    if (fs.existsSync(candidate)) {
-      return candidate;
-    }
-  }
-  return name;
+function resolveTsxCli(): string {
+  return createRequire(import.meta.url).resolve("tsx/cli");
+}
+
+function resolveViteCli(): string {
+  const vitePkg = createRequire(path.join(WEB_DIR, "package.json")).resolve("vite/package.json");
+  return path.join(path.dirname(vitePkg), "bin/vite.js");
 }
 
 async function waitForHttpReady(
@@ -632,7 +644,7 @@ export async function startIsolatedServer(options: {
   }
 
   const port = options.port ?? (await allocateFreePort());
-  const tsxBin = resolveBin("tsx", [REPO_ROOT, path.join(REPO_ROOT, "apps/server")]);
+  const tsxCli = resolveTsxCli();
 
   const env: NodeJS.ProcessEnv = {
     ...process.env,
@@ -644,10 +656,11 @@ export async function startIsolatedServer(options: {
   };
 
   // --conditions=development：子进程直消费 @cheeses/shared 源码（v3.2 #65-E，杜绝陈旧 dist）
-  const child = spawn(tsxBin, ["--conditions=development", SERVER_ENTRY], {
+  const child = spawn(process.execPath, [tsxCli, "--conditions=development", SERVER_ENTRY], {
     cwd: REPO_ROOT,
     env,
-    detached: true,
+    detached: process.platform !== "win32",
+    windowsHide: true,
     stdio: ["ignore", "pipe", "pipe"],
   });
 
@@ -714,7 +727,7 @@ export async function runServerExpectExit(
     throw new Error(`后端入口文件不存在: ${SERVER_ENTRY}`);
   }
 
-  const tsxBin = resolveBin("tsx", [REPO_ROOT, path.join(REPO_ROOT, "apps/server")]);
+  const tsxCli = resolveTsxCli();
   const env: NodeJS.ProcessEnv = { ...process.env };
   for (const [key, value] of Object.entries(envOverrides)) {
     if (value === undefined) {
@@ -725,10 +738,11 @@ export async function runServerExpectExit(
   }
 
   // --conditions=development：与 startIsolatedServer 同口径（v3.2 #65-E）
-  const child = spawn(tsxBin, ["--conditions=development", SERVER_ENTRY], {
+  const child = spawn(process.execPath, [tsxCli, "--conditions=development", SERVER_ENTRY], {
     cwd: REPO_ROOT,
     env,
-    detached: true,
+    detached: process.platform !== "win32",
+    windowsHide: true,
     stdio: ["ignore", "pipe", "pipe"],
   });
 
@@ -859,11 +873,11 @@ export async function startIsolatedFullStack(
       extraEnv: options.extraEnv,
     });
 
-    const viteBin = resolveBin("vite", [WEB_DIR, REPO_ROOT]);
+    const viteCli = resolveViteCli();
     const viteLogs: string[] = [];
     viteChild = spawn(
-      viteBin,
-      ["--host", "127.0.0.1", "--port", String(vitePort), "--strictPort"],
+      process.execPath,
+      [viteCli, "--host", "127.0.0.1", "--port", String(vitePort), "--strictPort"],
       {
         cwd: WEB_DIR,
         env: {
@@ -871,7 +885,8 @@ export async function startIsolatedFullStack(
           CHEESES_API_TARGET: `http://127.0.0.1:${apiPort}`,
           VITE_API_TARGET: `http://127.0.0.1:${apiPort}`,
         },
-        detached: true,
+        detached: process.platform !== "win32",
+        windowsHide: true,
         stdio: ["ignore", "pipe", "pipe"],
       },
     );
@@ -949,8 +964,19 @@ export function assertNoPathLeakage(
   context: string,
 ): void {
   const serialized = typeof payload === "string" ? payload : JSON.stringify(payload);
+  const expandForms = (raw: string): string[] =>
+    raw ? [raw, raw.replace(/\\/g, "\\\\"), raw.replace(/\\/g, "/")] : [];
   const forbiddenSubstrings = Array.from(
-    new Set([vault.dir, vault.realDir, "/var/folders", "/private/var/folders", "/tmp/"]),
+    new Set([
+      ...expandForms(vault.dir),
+      ...expandForms(vault.realDir),
+      "/var/folders",
+      "/private/var/folders",
+      "/tmp/",
+      "\\AppData\\Local\\Temp",
+      "\\\\AppData\\\\Local\\\\Temp",
+      "/AppData/Local/Temp",
+    ]),
   ).filter((s) => s.length > 0);
 
   for (const needle of forbiddenSubstrings) {

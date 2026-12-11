@@ -1,8 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
-import { CheesesError, EXCLUDED_SOURCE_TOP_DIRS } from "@cheeses/shared";
+import {
+  CheesesError,
+  EXCLUDED_SOURCE_TOP_DIRS,
+  detectUnsafeRelPathReason,
+  normalizePosixRelPath,
+  toPosixPath,
+} from "@cheeses/shared";
 
-const EXCLUDED_TOP_DIR_SET = new Set<string>(EXCLUDED_SOURCE_TOP_DIRS);
+const EXCLUDED_TOP_DIR_SET = new Set<string>(EXCLUDED_SOURCE_TOP_DIRS.map((d) => d.toLowerCase()));
 
 /**
  * Normalizes a relative path into clean POSIX format without leading "./" or trailing "/".
@@ -13,25 +19,19 @@ function normalizeRelPath(rawRelPath: string): string {
       remediation: "请提供合法的知识库内相对路径。",
     });
   }
-  const unified = rawRelPath.replace(/\\/g, "/").trim();
-  const stripped = unified.replace(/^(\.\/)+/, "").replace(/\/+$/, "");
-  return stripped;
+  return normalizePosixRelPath(rawRelPath);
 }
 
 /**
  * Strictly excludes product directories (`concepts/`, `ontology/`), system dirs
- * (`.git/`, `.obsidian/`, `.cheeses/`), and ANY dot-prefixed hidden directory/file segment
- * or traversal segments (`..`) from SourceDocument registration and scanning (EC-05).
+ * (`.git/`, `.obsidian/`, `.cheeses/`), ANY dot-prefixed hidden directory/file segment,
+ * traversal segments (`..`), and Windows adversarial paths from SourceDocument registration/scanning (EC-05).
  */
 export function isExcludedSourceRelPath(rawRelPath: string): boolean {
-  if (!rawRelPath || rawRelPath.includes("\0")) {
+  if (detectUnsafeRelPathReason(rawRelPath) !== null) {
     return true;
   }
-  const normalized = rawRelPath
-    .replace(/\\/g, "/")
-    .trim()
-    .replace(/^(\.\/)+/, "")
-    .replace(/\/+$/, "");
+  const normalized = normalizePosixRelPath(rawRelPath);
   if (!normalized || normalized.startsWith("/")) {
     return true;
   }
@@ -42,7 +42,7 @@ export function isExcludedSourceRelPath(rawRelPath: string): boolean {
   }
 
   const first = segments[0]!;
-  if (EXCLUDED_TOP_DIR_SET.has(first)) {
+  if (EXCLUDED_TOP_DIR_SET.has(first.toLowerCase())) {
     return true;
   }
 
@@ -56,7 +56,10 @@ export function isExcludedSourceRelPath(rawRelPath: string): boolean {
 }
 
 function isInsideRoot(rootRealDir: string, candidateRealPath: string): boolean {
-  const rel = path.relative(rootRealDir, candidateRealPath);
+  const rootCmp = process.platform === "win32" ? rootRealDir.toLowerCase() : rootRealDir;
+  const candCmp =
+    process.platform === "win32" ? candidateRealPath.toLowerCase() : candidateRealPath;
+  const rel = path.relative(rootCmp, candCmp);
   if (rel === "") {
     return true;
   }
@@ -75,6 +78,18 @@ export function assertPathInSandbox(libraryRealDir: string, targetPath: string):
   if (!targetPath || targetPath.includes("\0")) {
     throw new CheesesError(403, "PATH_FORBIDDEN", "目标路径非法。", {
       remediation: "请确保目标路径位于本地知识库根目录之内。",
+    });
+  }
+
+  // Reject Windows drive-relative paths (e.g. `D:foo.md`) and UNC/device paths
+  if (!path.isAbsolute(targetPath) && /^[A-Za-z]:/.test(targetPath.trim())) {
+    throw new CheesesError(403, "PATH_FORBIDDEN", "禁止使用盘符相对路径。", {
+      remediation: "请提供合法的知识库内相对路径或完整绝对路径。",
+    });
+  }
+  if (targetPath.trim().startsWith("\\\\") || targetPath.trim().startsWith("//")) {
+    throw new CheesesError(403, "PATH_FORBIDDEN", "禁止访问 UNC 网络共享或设备路径。", {
+      remediation: "仅支持本机原生盘符目录内的知识库文件。",
     });
   }
 
@@ -127,20 +142,30 @@ export function toSafeRelativePath(libraryRealDir: string, absPath: string): str
   if (rel.startsWith("..") || path.isAbsolute(rel)) {
     throw new CheesesError(403, "PATH_FORBIDDEN", "路径不在知识库根目录范围内。");
   }
-  return rel.split(path.sep).join("/");
+  return toPosixPath(rel.split(path.sep).join("/"));
 }
 
 /**
  * Validates that a candidate SourceDocument relative path:
  * 1) Is not in excluded product/hidden directories (`concepts/`, `ontology/`, `.*`)
- * 2) Stays strictly inside `libraryRealDir` after `realpath` resolution
- * 3) Optionally enforces `.md` extension
+ * 2) Rejects Windows adversarial paths (drive-relative, UNC, ADS `:`, reserved names)
+ * 3) Stays strictly inside `libraryRealDir` after `realpath` resolution
+ * 4) Optionally enforces `.md` extension
  */
 export function assertSourceFilePath(
   libraryRealDir: string,
   rawRelPath: string,
   options?: { requireMarkdown?: boolean },
 ): { absPath: string; relPath: string } {
+  const unsafeReason = detectUnsafeRelPathReason(rawRelPath);
+  if (unsafeReason !== null) {
+    throw new CheesesError(403, "PATH_FORBIDDEN", `原始文档路径非法（${unsafeReason}），已拦截。`, {
+      details: [{ field: "relative_path", message: unsafeReason }],
+      remediation:
+        "请传入相对于 CHEESES_LIBRARY_DIR 的合法 Markdown 文件路径（如 notes/kafka.md）。",
+    });
+  }
+
   const normalizedInput = normalizeRelPath(rawRelPath);
   if (!normalizedInput || path.isAbsolute(rawRelPath)) {
     throw new CheesesError(

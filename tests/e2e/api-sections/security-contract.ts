@@ -95,7 +95,15 @@ export async function runSecurityBoundarySuite(
         // 3. 库内符号链接逃逸到库外：扫描必须跳过（realpath 沙箱），tree 永不入池（EC-05）
         const beforePollution = await getDocumentsTreeViaApi(baseUrl, vault);
         const symlinkRel = "notes/escape-link.md";
-        fs.symlinkSync(externalNotePath, path.join(vault.dir, symlinkRel));
+        let symlinkCreated = false;
+        try {
+          fs.symlinkSync(externalNotePath, path.join(vault.dir, symlinkRel));
+          symlinkCreated = true;
+        } catch (err) {
+          if (process.platform !== "win32" || (err as NodeJS.ErrnoException).code !== "EPERM") {
+            throw err;
+          }
+        }
         const oversizedRel = "notes/oversized-11mb.md";
         fs.writeFileSync(
           path.join(vault.dir, oversizedRel),
@@ -107,10 +115,12 @@ export async function runSecurityBoundarySuite(
           const pollutedPaths = new Set(
             flattenTreeNodes(treeAfterPollution.tree).map((n) => n.path),
           );
-          assert.ok(
-            !pollutedPaths.has(symlinkRel),
-            "越界符号链接文件扫描时必须跳过，绝不得入池（沙箱红线）",
-          );
+          if (symlinkCreated) {
+            assert.ok(
+              !pollutedPaths.has(symlinkRel),
+              "越界符号链接文件扫描时必须跳过，绝不得入池（沙箱红线）",
+            );
+          }
           assert.ok(
             !pollutedPaths.has(oversizedRel),
             "超过 10MB 的文件扫描时必须跳过，不得入池（EC-05）",

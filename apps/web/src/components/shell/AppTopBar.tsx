@@ -8,6 +8,16 @@ export interface BreadcrumbItem {
   onClick?: () => void;
 }
 
+function resolveSearchShortcutLabel(): string {
+  if (typeof navigator === "undefined") {
+    return "搜索（⌘K）";
+  }
+  const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
+  const platform = nav.userAgentData?.platform ?? navigator.platform ?? navigator.userAgent ?? "";
+  const isApple = /(Mac|iPhone|iPad|iPod)/i.test(platform);
+  return isApple ? "搜索（⌘K）" : "搜索（Ctrl+K）";
+}
+
 export interface AppTopBarProps {
   libraryName?: string;
   breadcrumbs: BreadcrumbItem[];
@@ -119,8 +129,8 @@ export function AppTopBar({
           </Tooltip>
         ) : null}
 
-        {/* v1.2（ADR-068 ⑨ / ADR-063）：搜索入口纯图标化，⌘K 热键与全局搜索弹窗零改动 */}
-        <Tooltip title="搜索（⌘K）" trigger={["hover", "focus"]}>
+        {/* v1.2（ADR-068 ⑨ / ADR-063）：搜索入口纯图标化，⌘K / Ctrl+K 热键按平台提示 */}
+        <Tooltip title={resolveSearchShortcutLabel()} trigger={["hover", "focus"]}>
           <Button
             type="text"
             size="middle"

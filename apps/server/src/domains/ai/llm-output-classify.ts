@@ -128,7 +128,7 @@ export function splitChunkTextIntoHalves(
   text: string,
   startLine: number,
 ): Array<{ readonly text: string; readonly start_line: number; readonly end_line: number }> {
-  const lines = text.split("\n");
+  const lines = text.split(/\r?\n/);
   if (lines.length < 2) {
     return [];
   }

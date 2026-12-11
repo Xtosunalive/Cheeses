@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -200,11 +201,13 @@ export class McpService {
     readonly stdio_config: McpStdioConfig;
     readonly http_config: McpHttpConfig;
   } {
+    const stdioEntry = resolveStdioEntryPath();
+    const args = stdioEntry.endsWith(".ts") ? [resolveTxCliEntry(), stdioEntry] : [stdioEntry];
     return {
       stdio_config: {
         type: "stdio",
         command: process.execPath,
-        args: [resolveTxCliEntry(), resolveStdioEntryPath()],
+        args,
         env: {
           CHEESES_LIBRARY_DIR: this.deps.libraryRealDir,
           CHEESES_MCP_BEARER_TOKEN: tokenPlaintext,
@@ -275,9 +278,13 @@ function resolveMcpHttpPort(): number {
   return Number(process.env.PORT?.trim() || "3100");
 }
 
-/** mcp-stdio.ts 入口绝对路径（本模块位于 src/domains/mcp/，入口在 src/ 根）。 */
+/** mcp-stdio 入口绝对路径（源码运行走 .ts，编译产物 dist 运行自动走 .js）。 */
 function resolveStdioEntryPath(): string {
-  return fileURLToPath(new URL("../../mcp-stdio.ts", import.meta.url));
+  const tsEntry = fileURLToPath(new URL("../../mcp-stdio.ts", import.meta.url));
+  if (fs.existsSync(tsEntry)) {
+    return tsEntry;
+  }
+  return fileURLToPath(new URL("../../mcp-stdio.js", import.meta.url));
 }
 
 /** tsx CLI 真身绝对路径（不经 PATH/CWD 假设，spawn 环境无关）。 */
