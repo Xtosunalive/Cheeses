@@ -58,18 +58,22 @@ export function chmod0600BestEffort(filePath: string): void {
   }
 }
 
-type TestCleanupRegistry = Set<() => void>;
+interface TestSqliteHandleEntry {
+  readonly dbPath: string;
+  readonly close: () => void;
+}
+type TestCleanupRegistry = Set<TestSqliteHandleEntry>;
 const TEST_SQLITE_CLOSE_HOOKS_KEY = "__cheesesTestSqliteCloseHooks";
 
 /**
  * Registers an idempotent SQLite close callback invoked by `vitest.setup.ts`
  * before cleaning temporary vaults (no-op outside Vitest).
  */
-export function registerTestSqliteHandle(closeFn: () => void): void {
+export function registerTestSqliteHandle(closeFn: () => void, dbPath = ""): void {
   const registry = (globalThis as Record<string, unknown>)[TEST_SQLITE_CLOSE_HOOKS_KEY] as
     | TestCleanupRegistry
     | undefined;
   if (registry) {
-    registry.add(closeFn);
+    registry.add({ dbPath, close: closeFn });
   }
 }

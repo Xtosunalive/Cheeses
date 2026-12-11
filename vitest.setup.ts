@@ -3,19 +3,65 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach } from "vitest";
 
-const createdTempDirs = new Set<string>();
-const testSqliteCloseHooks = new Set<() => void>();
-(globalThis as Record<string, unknown>).__cheesesTestSqliteCloseHooks = testSqliteCloseHooks;
+interface TestSqliteHandleEntry {
+  readonly dbPath: string;
+  readonly close: () => void;
+}
+
+const GLOBAL_KEYS = {
+  tempDirs: "__cheesesVitestTempDirs",
+  sqliteCloseHooks: "__cheesesTestSqliteCloseHooks",
+  defaultVault: "__cheesesVitestDefaultVault",
+} as const;
+
+const g = globalThis as Record<string, unknown>;
+
+const createdTempDirs = (g[GLOBAL_KEYS.tempDirs] as Set<string> | undefined) ?? new Set<string>();
+g[GLOBAL_KEYS.tempDirs] = createdTempDirs;
+
+const testSqliteCloseHooks =
+  (g[GLOBAL_KEYS.sqliteCloseHooks] as Set<TestSqliteHandleEntry> | undefined) ??
+  new Set<TestSqliteHandleEntry>();
+g[GLOBAL_KEYS.sqliteCloseHooks] = testSqliteCloseHooks;
+
+function closeSqliteHandlesInDir(dir: string): void {
+  const hooks = g[GLOBAL_KEYS.sqliteCloseHooks] as Set<TestSqliteHandleEntry> | undefined;
+  if (!hooks) return;
+  const prefix =
+    process.platform === "win32" ? `${dir.toLowerCase()}${path.sep}` : `${dir}${path.sep}`;
+  for (const entry of [...hooks]) {
+    const cmpPath = process.platform === "win32" ? entry.dbPath.toLowerCase() : entry.dbPath;
+    if (cmpPath.startsWith(prefix)) {
+      try {
+        entry.close();
+      } catch {
+        // Handle already closed or disposed
+      }
+      hooks.delete(entry);
+    }
+  }
+}
 
 function closeAllRegisteredSqliteHandles(): void {
-  for (const closeHandle of testSqliteCloseHooks) {
+  const hooks = g[GLOBAL_KEYS.sqliteCloseHooks] as Set<TestSqliteHandleEntry> | undefined;
+  if (!hooks) return;
+  for (const entry of hooks) {
     try {
-      closeHandle();
+      entry.close();
     } catch {
       // Handle already closed or disposed
     }
   }
-  testSqliteCloseHooks.clear();
+  hooks.clear();
+}
+
+function rmDirSafe(dir: string): void {
+  fs.rmSync(dir, {
+    recursive: true,
+    force: true,
+    maxRetries: process.platform === "win32" ? 10 : 0,
+    retryDelay: 50,
+  });
 }
 
 /**
@@ -32,13 +78,9 @@ export function createTempVault(prefix = "cheeses-test-vault-"): {
   createdTempDirs.add(realDir);
 
   const cleanup = () => {
+    closeSqliteHandlesInDir(realDir);
     createdTempDirs.delete(realDir);
-    fs.rmSync(realDir, {
-      recursive: true,
-      force: true,
-      maxRetries: process.platform === "win32" ? 10 : 0,
-      retryDelay: 50,
-    });
+    rmDirSafe(realDir);
   };
 
   return { dir, realDir, cleanup };
@@ -46,19 +88,18 @@ export function createTempVault(prefix = "cheeses-test-vault-"): {
 
 // Force CHEESES_LIBRARY_DIR during Vitest execution to an isolated os.tmpdir() directory
 // so tests can never accidentally read or mutate any real user notes directory.
-const defaultSuiteVault = fs.mkdtempSync(path.join(os.tmpdir(), "cheeses-vitest-default-"));
-const defaultSuiteVaultReal = fs.realpathSync(defaultSuiteVault);
+let defaultSuiteVaultReal = g[GLOBAL_KEYS.defaultVault] as string | undefined;
+if (!defaultSuiteVaultReal) {
+  const defaultSuiteVault = fs.mkdtempSync(path.join(os.tmpdir(), "cheeses-vitest-default-"));
+  defaultSuiteVaultReal = fs.realpathSync(defaultSuiteVault);
+  g[GLOBAL_KEYS.defaultVault] = defaultSuiteVaultReal;
+}
 process.env.CHEESES_LIBRARY_DIR = defaultSuiteVaultReal;
 
 afterEach(() => {
   closeAllRegisteredSqliteHandles();
   for (const dir of [...createdTempDirs]) {
-    fs.rmSync(dir, {
-      recursive: true,
-      force: true,
-      maxRetries: process.platform === "win32" ? 10 : 0,
-      retryDelay: 50,
-    });
+    rmDirSafe(dir);
     createdTempDirs.delete(dir);
   }
   process.env.CHEESES_LIBRARY_DIR = defaultSuiteVaultReal;
@@ -67,18 +108,10 @@ afterEach(() => {
 afterAll(() => {
   closeAllRegisteredSqliteHandles();
   for (const dir of [...createdTempDirs]) {
-    fs.rmSync(dir, {
-      recursive: true,
-      force: true,
-      maxRetries: process.platform === "win32" ? 10 : 0,
-      retryDelay: 50,
-    });
+    rmDirSafe(dir);
     createdTempDirs.delete(dir);
   }
-  fs.rmSync(defaultSuiteVaultReal, {
-    recursive: true,
-    force: true,
-    maxRetries: process.platform === "win32" ? 10 : 0,
-    retryDelay: 50,
-  });
+  if (defaultSuiteVaultReal) {
+    rmDirSafe(defaultSuiteVaultReal);
+  }
 });

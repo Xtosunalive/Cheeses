@@ -81,7 +81,7 @@ export class SqliteIndexEngine {
     this.db = db;
     this.ddb = drizzle(db);
     this.onCorruptionDetected = onCorruptionDetected;
-    registerTestSqliteHandle(() => this.close());
+    registerTestSqliteHandle(() => this.close(), indexFilePath(this.libraryRealDir));
   }
 
   static open(libraryRealDir: string, onCorruptionDetected?: () => void): SqliteIndexEngine {

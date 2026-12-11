@@ -50,7 +50,7 @@ export class CollabSqliteEngine {
   private constructor(dbPath: string, db: Database.Database) {
     this.dbPath = dbPath;
     this._db = db;
-    registerTestSqliteHandle(() => this.close());
+    registerTestSqliteHandle(() => this.close(), this.dbPath);
   }
 
   get db(): Database.Database {
