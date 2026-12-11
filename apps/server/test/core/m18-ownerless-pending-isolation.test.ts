@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { API_PATHS, type AuthContext, apiPathHelpers } from "@cheeses/shared";
 import { afterEach, describe, expect, it } from "vitest";
-import { createTempVault } from "../../../../vitest.setup.js";
+import { closeSqliteHandlesInDir, createTempVault } from "../../../../vitest.setup.js";
 import { type AppType, createApp } from "../../src/app.js";
 import { canAccessPendingCandidate } from "../../src/core/action-factory.js";
 
@@ -19,6 +19,7 @@ const tmpDirs: string[] = [];
 
 afterEach(() => {
   for (const dir of tmpDirs.splice(0)) {
+    closeSqliteHandlesInDir(dir);
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

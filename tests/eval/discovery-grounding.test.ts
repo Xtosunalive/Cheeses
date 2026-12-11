@@ -9,6 +9,7 @@ import {
   DiscoveryPipeline,
 } from "../../apps/server/src/domains/ai/discovery-pipeline.js";
 import { retrieveGroundingConcepts } from "../../apps/server/src/domains/ai/grounding-retriever.js";
+import { closeSqliteHandlesInDir } from "../../vitest.setup.js";
 
 /**
  * v1.4 本机概念补料（Grounding）四类离线对照夹具（ADR-085 / M14a 准出门禁）：
@@ -44,6 +45,7 @@ afterEach(() => {
     }
   }
   for (const dir of tmpDirs.splice(0)) {
+    closeSqliteHandlesInDir(dir);
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

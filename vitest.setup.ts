@@ -24,11 +24,14 @@ const testSqliteCloseHooks =
   new Set<TestSqliteHandleEntry>();
 g[GLOBAL_KEYS.sqliteCloseHooks] = testSqliteCloseHooks;
 
-function closeSqliteHandlesInDir(dir: string): void {
+export function closeSqliteHandlesInDir(dir: string): void {
   const hooks = g[GLOBAL_KEYS.sqliteCloseHooks] as Set<TestSqliteHandleEntry> | undefined;
   if (!hooks) return;
+  const resolvedDir = fs.existsSync(dir) ? fs.realpathSync(dir) : dir;
   const prefix =
-    process.platform === "win32" ? `${dir.toLowerCase()}${path.sep}` : `${dir}${path.sep}`;
+    process.platform === "win32"
+      ? `${resolvedDir.toLowerCase()}${path.sep}`
+      : `${resolvedDir}${path.sep}`;
   for (const entry of [...hooks]) {
     const cmpPath = process.platform === "win32" ? entry.dbPath.toLowerCase() : entry.dbPath;
     if (cmpPath.startsWith(prefix)) {

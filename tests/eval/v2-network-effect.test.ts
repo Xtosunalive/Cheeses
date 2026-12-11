@@ -11,6 +11,7 @@ import {
 import { collectCrossAuthorSynonymClusters } from "../../apps/server/src/domains/ai/index.js";
 import { routeCrossAuthorSynonymClusterProposals } from "../../apps/server/src/domains/governance/cross-user-routing.js";
 import { formatAuthorDisplayLabel } from "../../apps/server/src/domains/org/disambiguation.js";
+import { closeSqliteHandlesInDir } from "../../vitest.setup.js";
 
 /**
  * v2.0 M18 跨人网络效应 8 类离线对抗夹具（AC-R18-01 / AC-R18-02 / 剧本 21 / ADR-093，
@@ -59,6 +60,7 @@ afterEach(() => {
     }
   }
   for (const dir of tmpDirs.splice(0)) {
+    closeSqliteHandlesInDir(dir);
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

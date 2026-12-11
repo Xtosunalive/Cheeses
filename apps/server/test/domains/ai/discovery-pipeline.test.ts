@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { LOCAL_OWNER_AUTH_CONTEXT, normalizeTerm } from "@cheeses/shared";
 import { afterEach, describe, expect, it } from "vitest";
+import { closeSqliteHandlesInDir } from "../../../../../vitest.setup.js";
 import { createApp } from "../../../src/app.js";
 import { sha256Hex } from "../../../src/core/loader-truth.js";
 import { DiscoveryPipeline } from "../../../src/domains/ai/discovery-pipeline.js";
@@ -35,6 +36,7 @@ afterEach(() => {
     }
   }
   for (const dir of tmpDirs.splice(0)) {
+    closeSqliteHandlesInDir(dir);
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

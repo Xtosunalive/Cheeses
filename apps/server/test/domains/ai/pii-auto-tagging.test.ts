@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { closeSqliteHandlesInDir } from "../../../../../vitest.setup.js";
 import { createApp } from "../../../src/app.js";
 
 function createTempVault(): string {
@@ -15,6 +16,7 @@ describe("ADR-056 auto-ontology 对齐：隐私保护自动附加只读 PII 标�
 
   afterEach(() => {
     for (const dir of tmpDirs.splice(0)) {
+      closeSqliteHandlesInDir(dir);
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });

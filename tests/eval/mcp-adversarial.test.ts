@@ -30,6 +30,7 @@ import {
 } from "@cheeses/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { createApp } from "../../apps/server/src/app.js";
+import { closeSqliteHandlesInDir } from "../../vitest.setup.js";
 
 /**
  * M10 六类离线防假绿对抗夹具（剧本 13 / AC-R10-01~04 / EC-15，契约 07 §2.3）：
@@ -69,6 +70,7 @@ afterEach(async () => {
     }
   }
   for (const dir of tmpDirs.splice(0)) {
+    closeSqliteHandlesInDir(dir);
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

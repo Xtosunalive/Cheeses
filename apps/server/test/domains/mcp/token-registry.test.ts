@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { closeSqliteHandlesInDir } from "../../../../../vitest.setup.js";
 import { CollabSqliteEngine } from "../../../src/core/collab-sqlite-ops.js";
 import { LocalSecurityManager } from "../../../src/core/local-security.js";
 import { McpTokenRegistry } from "../../../src/domains/mcp/token-registry.js";
@@ -16,6 +17,7 @@ const cleanupDirs: string[] = [];
 
 afterEach(() => {
   for (const dir of cleanupDirs.splice(0)) {
+    closeSqliteHandlesInDir(dir);
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

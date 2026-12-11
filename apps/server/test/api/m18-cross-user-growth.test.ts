@@ -165,6 +165,10 @@ async function seedGrowthWorld(prefix: string): Promise<GrowthWorld> {
   return {
     services,
     cleanup: () => {
+      services.collab.close();
+      if ("close" in services.store && typeof services.store.close === "function") {
+        services.store.close();
+      }
       fs.rmSync(vault.dir, { recursive: true, force: true });
     },
   };

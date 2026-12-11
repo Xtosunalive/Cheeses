@@ -11,6 +11,7 @@ import {
   UpdateAiPreferencesResponseSchema,
 } from "@cheeses/shared";
 import { afterEach, describe, expect, it } from "vitest";
+import { closeSqliteHandlesInDir } from "../../../../vitest.setup.js";
 import { createApp } from "../../src/app.js";
 
 /**
@@ -25,6 +26,7 @@ const tmpDirs: string[] = [];
 
 afterEach(() => {
   for (const dir of tmpDirs.splice(0)) {
+    closeSqliteHandlesInDir(dir);
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

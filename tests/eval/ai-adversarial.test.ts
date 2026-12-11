@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createApp } from "../../apps/server/src/app.js";
 import { DiscoveryPipeline } from "../../apps/server/src/domains/ai/discovery-pipeline.js";
 import type { DiscoveryLlmCaller } from "../../apps/server/src/domains/ai/discovery-pipeline.js";
+import { closeSqliteHandlesInDir } from "../../vitest.setup.js";
 
 /**
  * M9 六类离线对抗夹具（ADR-052 / VAL-08 / AC-R9-02，契约 06 §5.2）：
@@ -33,6 +34,7 @@ afterEach(() => {
     }
   }
   for (const dir of tmpDirs.splice(0)) {
+    closeSqliteHandlesInDir(dir);
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
