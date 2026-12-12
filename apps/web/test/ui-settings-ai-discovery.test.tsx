@@ -332,6 +332,29 @@ describe("SPEC settings → 语义编译 panel (M9 / ADR-058 / ADR-064 / ADR-073
     });
   });
 
+  it("prunes stale allowed_doc_ids absent from documents tree before submitting access policy", async () => {
+    const user = userEvent.setup();
+    vi.mocked(apiClient.getAccessPolicy).mockResolvedValue({
+      access_policy: {
+        ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: ["deleted-doc-999"] },
+        mcp_exposure: { allowed_domain_ids: [] },
+      },
+      migrated_from_legacy: false,
+      ontology_version: 2,
+    });
+    mount(<AiDiscoveryPanel />);
+
+    await screen.findByTestId("btn-save-ai-scope");
+    await user.click(screen.getByTestId("zone-dir-toggle-interviews"));
+    await user.click(screen.getByTestId("zone-file-check-interviews/a.md"));
+
+    await user.click(screen.getByTestId("btn-save-ai-scope"));
+    await waitFor(() => expect(apiClient.updateAccessPolicy).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(apiClient.updateAccessPolicy).mock.calls[0]?.[0]).toEqual({
+      ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: ["doc-1"] },
+    });
+  });
+
   it("pref-switch-synonym sends a single-field patch { enable_synonym_clustering: false } on toggle", async () => {
     const user = userEvent.setup();
     mount(<AiDiscoveryPanel />);

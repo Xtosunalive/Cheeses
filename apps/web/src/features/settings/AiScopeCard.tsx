@@ -3,7 +3,7 @@ import { ZoneDocTreePicker } from "@/components/shell/ZoneDocTreePicker";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
-import type { GetAccessPolicyResponse } from "@cheeses/shared";
+import type { DocumentTreeNode, GetAccessPolicyResponse } from "@cheeses/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Card, Spin, Tooltip, theme } from "antd";
 import { Save } from "lucide-react";
@@ -19,6 +19,21 @@ import { useState } from "react";
 interface AiScopeDraft {
   linkedDocIds: string[];
   linkedDirPrefixes: string[];
+}
+
+function collectTreeDocIds(nodes: readonly DocumentTreeNode[]): Set<string> {
+  const ids = new Set<string>();
+  const walk = (list: readonly DocumentTreeNode[]) => {
+    for (const node of list) {
+      if (node.kind === "file" && node.document_id) {
+        ids.add(node.document_id);
+      } else if (node.children) {
+        walk(node.children);
+      }
+    }
+  };
+  walk(nodes);
+  return ids;
 }
 
 function serializeDraft(draft: AiScopeDraft): string {
@@ -55,13 +70,18 @@ export function AiScopeCard() {
   const effective = dirty && draft ? draft : baseline;
 
   const saveMutation = useMutation({
-    mutationFn: (current: AiScopeDraft) =>
-      apiClient.updateAccessPolicy({
+    mutationFn: (current: AiScopeDraft) => {
+      // 剔除文档树中已不存在的陈旧 doc_id（如外部删文/拉黑后遗留在 ontology.yaml 的失效引用），
+      // 防止前端提交隐形失效 ID 被服务端 VAL-07 422 永久锁死。
+      const validDocIds = collectTreeDocIds(treeQuery.data?.tree ?? []);
+      const filteredDocIds = current.linkedDocIds.filter((id) => validDocIds.has(id));
+      return apiClient.updateAccessPolicy({
         ai_processing: {
           allowed_dir_prefixes: current.linkedDirPrefixes,
-          allowed_doc_ids: current.linkedDocIds,
+          allowed_doc_ids: filteredDocIds,
         },
-      }),
+      });
+    },
     onSuccess: (res) => {
       toast.success("已保存");
       setDraft(null);
@@ -75,6 +95,9 @@ export function AiScopeCard() {
       void queryClient.invalidateQueries({ queryKey: queryKeys.aiStatus });
     },
     onError: (err) => {
+      if (err instanceof ApiClientError && err.status === 422) {
+        void queryClient.invalidateQueries({ queryKey: ["documents-tree"] });
+      }
       toast.error(err instanceof ApiClientError ? err.message : "保存允许范围失败，请重试。");
     },
   });
