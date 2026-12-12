@@ -339,4 +339,34 @@ describe("LibrarySwitcher & ManageLibrariesModal", () => {
       expect(fetchMock).toHaveBeenCalledWith(0);
     });
   });
+
+  it("ManageLibrariesModal supports one-step register and switch via activate: true", async () => {
+    const user = userEvent.setup();
+    const client = createInteractiveQueryClient();
+    const clearSpy = vi.spyOn(client, "clear");
+    const genBefore = getLibraryGeneration();
+
+    vi.mocked(apiClient.registerLibrary).mockResolvedValue({
+      library: LIB_BETA,
+      active_library_id: LIB_BETA.id,
+    });
+
+    const { onLibrarySwitched } = renderSwitcher(client);
+
+    await user.click(await screen.findByTestId("library-switcher-trigger"));
+    await user.click(await screen.findByTestId("open-manage-libraries"));
+
+    await user.type(screen.getByTestId("input-library-root-path"), "/tmp/vault-beta");
+    await user.click(screen.getByTestId("btn-register-and-switch-library"));
+
+    await waitFor(() => {
+      expect(apiClient.registerLibrary).toHaveBeenCalledWith({
+        root_path: "/tmp/vault-beta",
+        activate: true,
+      });
+      expect(clearSpy).toHaveBeenCalled();
+      expect(getLibraryGeneration()).toBe(genBefore + 1);
+      expect(onLibrarySwitched).toHaveBeenCalledTimes(1);
+    });
+  });
 });

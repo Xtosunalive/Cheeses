@@ -1,6 +1,7 @@
-import { apiClient } from "@/lib/api-client";
+import { apiClient, bumpLibraryGeneration } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
+import { useUnsavedExitGuard } from "@/lib/unsaved-guard";
 import type { LibraryEntry } from "@cheeses/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -24,6 +25,7 @@ export interface ManageLibrariesModalProps {
   open: boolean;
   onClose: () => void;
   onSwitchLibrary: (id: string) => void;
+  onLibraryActivated?: () => void;
   switchingId: string | null;
 }
 
@@ -36,10 +38,12 @@ export function ManageLibrariesModal({
   open,
   onClose,
   onSwitchLibrary,
+  onLibraryActivated,
   switchingId,
 }: ManageLibrariesModalProps) {
   const { token } = theme.useToken();
   const queryClient = useQueryClient();
+  const { confirmLeaveThrough } = useUnsavedExitGuard();
 
   const [rootPath, setRootPath] = useState("");
   const [displayName, setDisplayName] = useState("");
@@ -60,7 +64,7 @@ export function ManageLibrariesModal({
   const libraries = librariesQuery.data?.libraries ?? [];
   const activeLibraryId = librariesQuery.data?.active_library_id ?? null;
 
-  const handleRegister = async () => {
+  const performRegister = async (activate: boolean) => {
     const trimmedPath = rootPath.trim();
     if (!trimmedPath) {
       toast.error("请输入知识库目录路径。");
@@ -72,16 +76,41 @@ export function ManageLibrariesModal({
       const res = await apiClient.registerLibrary({
         root_path: trimmedPath,
         ...(trimmedName ? { display_name: trimmedName } : {}),
+        ...(activate ? { activate: true } : {}),
       });
       setRootPath("");
       setDisplayName("");
-      await queryClient.invalidateQueries({ queryKey: queryKeys.libraries });
-      toast.success(`已登记知识库「${res.library.display_name}」`);
+      if (activate && res.active_library_id === res.library.id) {
+        bumpLibraryGeneration();
+        await queryClient.cancelQueries();
+        queryClient.clear();
+        onClose();
+        onLibraryActivated?.();
+        toast.success(`已打开并切换至知识库「${res.library.display_name}」`);
+      } else {
+        await queryClient.invalidateQueries({ queryKey: queryKeys.libraries });
+        toast.success(`已登记知识库「${res.library.display_name}」`);
+      }
     } catch (err) {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.libraries });
       toast.error(err instanceof Error ? err.message : "登记知识库失败，请检查路径后重试。");
     } finally {
       setRegistering(false);
     }
+  };
+
+  const handleRegister = (activate = false) => {
+    if (!rootPath.trim()) {
+      toast.error("请输入知识库目录路径。");
+      return;
+    }
+    if (activate) {
+      confirmLeaveThrough(() => {
+        void performRegister(true);
+      });
+      return;
+    }
+    void performRegister(false);
   };
 
   const handleConfirmRename = async (id: string) => {
@@ -319,18 +348,25 @@ export function ManageLibrariesModal({
             <Input
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-              onPressEnter={() => void handleRegister()}
+              onPressEnter={() => handleRegister(true)}
               placeholder="显示名称（可选，默认取目录名）"
               maxLength={80}
               data-testid="input-library-display-name"
             />
             <Button
-              type="primary"
               loading={registering}
-              onClick={() => void handleRegister()}
+              onClick={() => handleRegister(false)}
               data-testid="btn-register-library"
             >
               登记知识库
+            </Button>
+            <Button
+              type="primary"
+              loading={registering}
+              onClick={() => handleRegister(true)}
+              data-testid="btn-register-and-switch-library"
+            >
+              打开并切换
             </Button>
           </div>
         </div>

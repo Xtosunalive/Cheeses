@@ -4,7 +4,7 @@ import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
 import { useUnsavedExitGuard } from "@/lib/unsaved-guard";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Dropdown, type MenuProps, Typography } from "antd";
+import { Button, Dropdown, type MenuProps, Tooltip, Typography } from "antd";
 import { Check, ChevronDown, Settings2 } from "lucide-react";
 import { useState } from "react";
 
@@ -25,6 +25,7 @@ export function LibrarySwitcher({ libraryName, onLibrarySwitched }: LibrarySwitc
   const { confirmLeaveThrough } = useUnsavedExitGuard();
 
   const [manageOpen, setManageOpen] = useState(false);
+  const [dropdownOpen, setDropdownOpen] = useState(false);
   const [switchingId, setSwitchingId] = useState<string | null>(null);
 
   const librariesQuery = useQuery({
@@ -78,15 +79,20 @@ export function LibrarySwitcher({ libraryName, onLibrarySwitched }: LibrarySwitc
       return {
         key: lib.id,
         label: (
-          <span
+          <div
             className="flex max-w-64 min-w-0 items-center justify-between gap-3"
             data-testid={`library-option-${lib.id}`}
           >
-            <Typography.Text ellipsis={{ tooltip: lib.display_name }} className="min-w-0">
-              {lib.display_name}
-            </Typography.Text>
+            <div className="flex min-w-0 flex-1 flex-col">
+              <Typography.Text ellipsis className="min-w-0">
+                {lib.display_name}
+              </Typography.Text>
+              <Typography.Text type="secondary" ellipsis className="min-w-0">
+                {lib.root_path}
+              </Typography.Text>
+            </div>
             {isActive ? <Check className="shrink-0" aria-hidden="true" /> : null}
-          </span>
+          </div>
         ),
       };
     }),
@@ -106,29 +112,45 @@ export function LibrarySwitcher({ libraryName, onLibrarySwitched }: LibrarySwitc
     handleRequestSwitch(key);
   };
 
+  const triggerTooltip = activeLibrary
+    ? `${displayLabel}（${activeLibrary.root_path}）`
+    : displayLabel || "选择知识库";
+
   return (
     <>
-      <Dropdown menu={{ items: menuItems, onClick: handleMenuClick }} trigger={["click"]}>
-        <Button
-          type="text"
-          size="small"
-          loading={switchingId !== null}
-          className="max-w-44 min-w-0 shrink-0"
-          data-testid="library-switcher-trigger"
+      <Dropdown
+        menu={{ items: menuItems, onClick: handleMenuClick }}
+        trigger={["click"]}
+        open={dropdownOpen}
+        onOpenChange={setDropdownOpen}
+      >
+        <Tooltip
+          title={triggerTooltip}
+          trigger={["hover", "focus"]}
+          open={dropdownOpen ? false : undefined}
         >
-          <span className="flex min-w-0 items-center gap-1">
-            <Typography.Text ellipsis={{ tooltip: displayLabel }} className="min-w-0">
-              {displayLabel || "选择知识库"}
-            </Typography.Text>
-            <ChevronDown className="shrink-0" aria-hidden="true" />
-          </span>
-        </Button>
+          <Button
+            type="text"
+            size="small"
+            loading={switchingId !== null}
+            className="max-w-44 min-w-0 shrink-0"
+            data-testid="library-switcher-trigger"
+          >
+            <span className="flex min-w-0 items-center gap-1">
+              <Typography.Text ellipsis className="min-w-0">
+                {displayLabel || "选择知识库"}
+              </Typography.Text>
+              <ChevronDown className="shrink-0" aria-hidden="true" />
+            </span>
+          </Button>
+        </Tooltip>
       </Dropdown>
 
       <ManageLibrariesModal
         open={manageOpen}
         onClose={() => setManageOpen(false)}
         onSwitchLibrary={handleRequestSwitch}
+        onLibraryActivated={onLibrarySwitched}
         switchingId={switchingId}
       />
     </>
