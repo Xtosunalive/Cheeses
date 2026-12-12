@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
@@ -26,7 +27,7 @@ import {
   startIsolatedServer,
   writeTextFile,
 } from "./fixtures.js";
-import { buildChatCompletion, startMockLlmEndpoint } from "./m8-fixtures.js";
+import { buildChatCompletion } from "./m8-fixtures.js";
 
 function makeTempDir(prefix: string, cleanupDirs: string[]): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -346,22 +347,38 @@ async function testAc4ActiveDiscoveryJobBlocksSwitch(cleanupDirs: string[]): Pro
   writeTextFile(vaultA.dir, "notes/job-note.md", "# Job Note\n\n用于触发异步发现作业的笔记。\n");
   const registryPath = makeRegistryPath(cleanupDirs);
 
-  const mockLlm = await startMockLlmEndpoint();
   let releaseLlm!: () => void;
   const llmGate = new Promise<void>((resolve) => {
     releaseLlm = resolve;
   });
-
-  mockLlm.setResponseScript(async () => {
-    await llmGate;
-    return {
-      status: 200,
-      body: buildChatCompletion(
-        JSON.stringify({ concepts: [], clusters: [], relations: [] }),
-        "mock-qwen",
-      ),
-    };
+  let markLlmEntered!: () => void;
+  const llmEntered = new Promise<void>((resolve) => {
+    markLlmEntered = resolve;
   });
+
+  const gatingLlmServer = http.createServer((_req, res) => {
+    markLlmEntered();
+    void llmGate.then(() => {
+      if (res.writableEnded) return;
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify(
+          buildChatCompletion(
+            JSON.stringify({ concepts: [], clusters: [], relations: [] }),
+            "mock-qwen",
+          ),
+        ),
+      );
+    });
+  });
+  await new Promise<void>((resolve) => {
+    gatingLlmServer.listen(0, "127.0.0.1", () => resolve());
+  });
+  const addr = gatingLlmServer.address();
+  if (!addr || typeof addr === "string") {
+    throw new Error("Failed to bind gating LLM server");
+  }
+  const mockLlmBaseUrl = `http://127.0.0.1:${addr.port}/v1`;
 
   let server: IsolatedServerHandle | undefined;
   try {
@@ -374,7 +391,7 @@ async function testAc4ActiveDiscoveryJobBlocksSwitch(cleanupDirs: string[]): Pro
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        default_model: { base_url: mockLlm.baseUrl, model: "mock-qwen", api_key: "local-mock-key" },
+        default_model: { base_url: mockLlmBaseUrl, model: "mock-qwen", api_key: "local-mock-key" },
       }),
     });
 
@@ -393,11 +410,21 @@ async function testAc4ActiveDiscoveryJobBlocksSwitch(cleanupDirs: string[]): Pro
       {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ scope: "incremental_authorized" }),
+        body: JSON.stringify({ scope: "incremental_authorized", force: true }),
       },
     );
     assert.equal(startJob.status, 202);
     assert.equal(startJob.body.job.status, "running");
+
+    await Promise.race([
+      llmEntered,
+      new Promise<never>((_, reject) =>
+        setTimeout(
+          () => reject(new Error("Timed out waiting for discovery job to call mock LLM")),
+          10_000,
+        ),
+      ),
+    ]);
 
     const switchBlocked = await fetchJson<unknown>(
       `${server.baseUrl}${API_PATHS.LIBRARY_SWITCH.replace(":id", regB.library.id)}`,
@@ -424,7 +451,8 @@ async function testAc4ActiveDiscoveryJobBlocksSwitch(cleanupDirs: string[]): Pro
   } finally {
     releaseLlm();
     if (server) await server.stop();
-    await mockLlm.stop();
+    gatingLlmServer.closeAllConnections?.();
+    await new Promise<void>((resolve) => gatingLlmServer.close(() => resolve()));
     vaultA.cleanup();
     vaultB.cleanup();
   }
