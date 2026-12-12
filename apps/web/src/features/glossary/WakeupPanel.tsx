@@ -64,7 +64,11 @@ export function WakeupPanel({ conceptId, detail, onConflict, onOpenDocument }: W
       await queryClient.invalidateQueries({ queryKey: queryKeys.conceptDetail(conceptId) });
     },
     onError: (err) => {
-      if (err instanceof ApiClientError && err.status === 409) {
+      if (
+        err instanceof ApiClientError &&
+        err.status === 409 &&
+        err.code !== "ACTIVE_LIBRARY_CHANGED"
+      ) {
         onConflict();
         return;
       }

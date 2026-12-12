@@ -1,12 +1,17 @@
 import { ManageLibrariesModal } from "@/components/shell/ManageLibrariesModal";
-import { apiClient, bumpLibraryGeneration } from "@/lib/api-client";
+import {
+  apiClient,
+  bumpLibraryGeneration,
+  getExpectedLibraryId,
+  setExpectedLibraryId,
+} from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
 import { useUnsavedExitGuard } from "@/lib/unsaved-guard";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Dropdown, type MenuProps, Tooltip, Typography } from "antd";
 import { Check, ChevronDown, Settings2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 export interface LibrarySwitcherProps {
   libraryName?: string;
@@ -39,6 +44,12 @@ export function LibrarySwitcher({ libraryName, onLibrarySwitched }: LibrarySwitc
   const activeLibrary = libraries.find((lib) => lib.id === activeId) ?? null;
   const displayLabel = activeLibrary?.display_name ?? libraryName ?? "";
 
+  useEffect(() => {
+    if (activeId && getExpectedLibraryId() === null) {
+      setExpectedLibraryId(activeId);
+    }
+  }, [activeId]);
+
   // 静态测试或无注册表数据时，延续原顶栏对默认库名 "cheeses" 的去重约定
   if (
     librariesQuery.data === undefined &&
@@ -51,6 +62,7 @@ export function LibrarySwitcher({ libraryName, onLibrarySwitched }: LibrarySwitc
     setSwitchingId(id);
     try {
       const res = await apiClient.switchLibrary(id);
+      setExpectedLibraryId(res.active_library_id);
       bumpLibraryGeneration();
       await queryClient.cancelQueries();
       queryClient.clear();

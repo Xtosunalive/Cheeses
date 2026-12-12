@@ -25,11 +25,20 @@ export class LibraryControlService {
   async register(input: RegisterLibraryRequest): Promise<RegisterLibraryResponse> {
     const entry = this.registry.registerLibrary(input.root_path, input.display_name, false);
     if (input.activate) {
-      const switched = await this.switchRuntime(entry.id);
-      return {
-        library: switched.library,
-        active_library_id: switched.active_library_id,
-      };
+      try {
+        const switched = await this.switchRuntime(entry.id);
+        return {
+          library: switched.library,
+          active_library_id: switched.active_library_id,
+        };
+      } catch (err) {
+        try {
+          this.registry.removeLibrary(entry.id);
+        } catch {
+          // 回滚清理失败时不掩盖原始切库/初始化错误
+        }
+        throw err;
+      }
     }
     return {
       library: entry,

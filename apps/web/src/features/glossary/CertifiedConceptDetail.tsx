@@ -151,7 +151,11 @@ export function CertifiedConceptDetail({
       exitEditMode();
     },
     onError: (err, payload) => {
-      if (err instanceof ApiClientError && err.status === 409) {
+      if (
+        err instanceof ApiClientError &&
+        err.status === 409 &&
+        err.code !== "ACTIVE_LIBRARY_CHANGED"
+      ) {
         setConflictContext(
           err.code === "MERGE_CONFLICT" && data
             ? {

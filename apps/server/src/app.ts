@@ -4,9 +4,13 @@ import os from "node:os";
 import path from "node:path";
 import {
   type AuthMode,
+  CHEESES_ACTIVE_LIBRARY_HEADER,
+  CHEESES_LIBRARY_ID_HEADER,
   CheesesError,
+  type LibraryEntry,
   type SwitchLibraryResponse,
   createErrorEnvelope,
+  isLibraryScopedWriteRequest,
 } from "@cheeses/shared";
 import { Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
@@ -73,6 +77,31 @@ function buildHonoApp(services: ServerServices, libraryControl: LibraryControlSe
 
   base.use("*", createRequestContextMiddleware());
   base.use("*", createAuthMiddleware(services.authStack));
+  base.use("*", async (c, next) => {
+    const activeLibraryId = libraryControl.list().active_library_id;
+    if (activeLibraryId) {
+      c.header(CHEESES_ACTIVE_LIBRARY_HEADER, activeLibraryId);
+    }
+    if (isLibraryScopedWriteRequest(c.req.method, c.req.path)) {
+      const expectedLibraryId = c.req.header(CHEESES_LIBRARY_ID_HEADER)?.trim();
+      if (expectedLibraryId && expectedLibraryId !== activeLibraryId) {
+        throw new CheesesError(
+          409,
+          "ACTIVE_LIBRARY_CHANGED",
+          "当前服务已切换至其他知识库，本次写入已拦截，请先保存草稿后刷新页面。",
+          {
+            remediation:
+              "请复制或暂存当前未保存内容，刷新页面同步到最新知识库后再决定是否重新提交。",
+          },
+        );
+      }
+    }
+    await next();
+    const latestActiveId = libraryControl.list().active_library_id;
+    if (latestActiveId) {
+      c.header(CHEESES_ACTIVE_LIBRARY_HEADER, latestActiveId);
+    }
+  });
 
   base.onError((err, c) => {
     if (err instanceof CheesesError) {
@@ -225,9 +254,16 @@ export function createApp(options: CreateAppOptions) {
       throw err;
     }
 
+    let activeEntry: LibraryEntry;
+    try {
+      activeEntry = registry.markActive(targetId);
+    } catch (err) {
+      await closeRuntimeSafe(nextRuntime);
+      throw err;
+    }
+
     const prevRuntime = currentRuntime;
     currentRuntime = nextRuntime;
-    const activeEntry = registry.markActive(targetId);
     await closeRuntimeSafe(prevRuntime);
     return { active_library_id: targetId, library: activeEntry };
   };

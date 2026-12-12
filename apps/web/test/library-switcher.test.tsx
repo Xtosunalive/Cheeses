@@ -369,4 +369,37 @@ describe("LibrarySwitcher & ManageLibrariesModal", () => {
       expect(onLibrarySwitched).toHaveBeenCalledTimes(1);
     });
   });
+
+  it("attaches X-Cheeses-Library-Id on mutating requests and does not overwrite expectedLibraryId on background GET", async () => {
+    const { requestJson, setExpectedLibraryId, getExpectedLibraryId } = await import(
+      "@/lib/api-client-core"
+    );
+    setExpectedLibraryId("lib-alpha");
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: {
+          "content-type": "application/json",
+          "x-cheeses-active-library-id": "lib-beta",
+        },
+      });
+    });
+
+    try {
+      await requestJson<{ ok: boolean }>("/api/system/status");
+      expect(getExpectedLibraryId()).toBe("lib-alpha");
+
+      await requestJson<{ ok: boolean }>("/api/concepts", {
+        method: "POST",
+        body: JSON.stringify({ name: "Test" }),
+      });
+      const postCall = fetchSpy.mock.calls[1];
+      const headers = (postCall?.[1]?.headers ?? {}) as Record<string, string>;
+      expect(headers["x-cheeses-library-id"]).toBe("lib-alpha");
+    } finally {
+      setExpectedLibraryId(null);
+      fetchSpy.mockRestore();
+    }
+  });
 });

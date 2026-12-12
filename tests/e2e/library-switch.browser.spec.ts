@@ -228,4 +228,50 @@ test.describe("v3.4 本机单活切库浏览器 E2E (AC-3 / AC-4 / AC-5)", () =>
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
   });
+
+  test("P0: 多标签页切库后，旧标签页未保存表单点击保存被 409 拦截且不写入新库", async ({
+    browser,
+  }) => {
+    if (!stack || !vaultB) throw new Error("Stack not ready");
+
+    const context = await browser.newContext();
+    const page1 = await context.newPage();
+    const page2 = await context.newPage();
+
+    try {
+      await page1.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
+      await page2.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
+      await expect(page1.getByText("ConceptAlphaVaultA").first()).toBeVisible();
+
+      // Tab 1 进入 ConceptAlphaVaultA 编辑态并修改简介（尚未保存）
+      await page1.getByText("ConceptAlphaVaultA").first().click();
+      await page1.getByTestId("btn-edit-concept").click();
+      const summaryField = summaryInput(page1);
+      await summaryField.fill("跨标签页并发测试草稿-MUST-NOT-WRITE-B");
+
+      // Tab 2 切换到 Vault B（Vault B 已在首个用例中登记）
+      await page2.getByTestId("library-switcher-trigger").click();
+      await page2.getByText("Vault B").first().click();
+      await expect(page2.getByText("ConceptBetaVaultB").first()).toBeVisible({ timeout: 15_000 });
+
+      // 回到 Tab 1 点击保存：应被服务端 409 ACTIVE_LIBRARY_CHANGED 拦截，且表单草稿保留
+      const [saveRes] = await Promise.all([
+        page1.waitForResponse(
+          (res) => res.url().includes(API_PATHS.CONCEPTS) && res.request().method() === "PATCH",
+        ),
+        page1.getByTestId("btn-save-concept").click(),
+      ]);
+      expect(saveRes.status()).toBe(409);
+      await expect(page1.getByText(/当前服务已切换至其他知识库/).first()).toBeVisible();
+      await expect(summaryField).toHaveValue("跨标签页并发测试草稿-MUST-NOT-WRITE-B");
+
+      // 确认 Vault B 未被误写
+      const conceptsInB = await page2.request.get(`${stack.apiBaseUrl}${API_PATHS.CONCEPTS}`);
+      expect(conceptsInB.status()).toBe(200);
+      const conceptsText = await conceptsInB.text();
+      expect(conceptsText).not.toContain("跨标签页并发测试草稿-MUST-NOT-WRITE-B");
+    } finally {
+      await context.close();
+    }
+  });
 });

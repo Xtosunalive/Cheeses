@@ -167,7 +167,11 @@ export function WikiDraftSection({
       await queryClient.invalidateQueries();
     },
     onError: (err) => {
-      if (err instanceof ApiClientError && err.status === 409) {
+      if (
+        err instanceof ApiClientError &&
+        err.status === 409 &&
+        err.code !== "ACTIVE_LIBRARY_CHANGED"
+      ) {
         toast.error(err.message);
         onConflict?.();
         return;

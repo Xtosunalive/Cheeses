@@ -42,6 +42,7 @@ export const ErrorCodeSchema = z.enum([
   "DISCOVERY_JOB_ACTIVE",
   // --- v3.4 M31 新增（ADR-109：本机库清单去重、父子嵌套或当前库状态冲突 409） ---
   "LIBRARY_CONFLICT",
+  "ACTIVE_LIBRARY_CHANGED",
 ]);
 
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>;

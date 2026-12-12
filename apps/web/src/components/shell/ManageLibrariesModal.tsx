@@ -1,4 +1,4 @@
-import { apiClient, bumpLibraryGeneration } from "@/lib/api-client";
+import { apiClient, bumpLibraryGeneration, setExpectedLibraryId } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
 import { useUnsavedExitGuard } from "@/lib/unsaved-guard";
@@ -81,6 +81,7 @@ export function ManageLibrariesModal({
       setRootPath("");
       setDisplayName("");
       if (activate && res.active_library_id === res.library.id) {
+        setExpectedLibraryId(res.active_library_id);
         bumpLibraryGeneration();
         await queryClient.cancelQueries();
         queryClient.clear();

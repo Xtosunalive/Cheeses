@@ -13,7 +13,7 @@ import {
   UpdateLibraryResponseSchema,
 } from "@cheeses/shared";
 import { serve } from "@hono/node-server";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTempVault } from "../../../vitest.setup.js";
 import { createApp } from "../src/app.js";
 import { loadServerConfig } from "../src/boot/config.js";
@@ -439,6 +439,137 @@ describe("LibraryRegistry & multi-library hot switching (v3.4)", () => {
       expect(statusRes.status).toBe(200);
       const statusJson = (await statusRes.json()) as { library_name: string };
       expect(statusJson.library_name).toBe(path.basename(vaultA.realDir));
+    } finally {
+      await services.watcher.close();
+      if ("close" in services.store && typeof services.store.close === "function") {
+        services.store.close();
+      }
+      services.collab.close();
+    }
+  });
+
+  it("rolls back runtime switch when registry.markActive fails (no split-brain state)", async () => {
+    const vaultA = createTempVault();
+    const vaultB = createTempVault();
+    const registryPath = makeRegistryPath();
+
+    const { app, services, registry } = createApp({
+      libraryRealDir: vaultA.realDir,
+      registryPath,
+      watcherEnabled: false,
+    });
+    await services.system.initializeOnBoot();
+
+    try {
+      const libAId = registry.getState().active_library_id!;
+      const regRes = await app.request(API_PATHS.LIBRARIES, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ root_path: vaultB.realDir, display_name: "VaultB" }),
+      });
+      expect(regRes.status).toBe(201);
+      const { library: libB } = (await regRes.json()) as { library: { id: string } };
+
+      vi.spyOn(registry, "markActive").mockImplementationOnce(() => {
+        throw new Error("Simulated registry persist failure");
+      });
+
+      const switchRes = await app.request(API_PATHS.LIBRARY_SWITCH.replace(":id", libB.id), {
+        method: "POST",
+      });
+      expect(switchRes.status).toBe(500);
+      expect(registry.getState().active_library_id).toBe(libAId);
+
+      const statusRes = await app.request(API_PATHS.SYSTEM_STATUS);
+      expect(statusRes.status).toBe(200);
+      const statusJson = (await statusRes.json()) as { library_name: string };
+      expect(statusJson.library_name).toBe(path.basename(vaultA.realDir));
+    } finally {
+      await services.watcher.close();
+      if ("close" in services.store && typeof services.store.close === "function") {
+        services.store.close();
+      }
+      services.collab.close();
+    }
+  });
+
+  it("rolls back registered entry when register({ activate: true }) fails to switch", async () => {
+    const vaultA = createTempVault();
+    const vaultB = createTempVault();
+    const registryPath = makeRegistryPath();
+
+    // Break target B before register+activate
+    fs.rmSync(path.join(vaultB.realDir, ".cheeses"), { recursive: true, force: true });
+    fs.writeFileSync(path.join(vaultB.realDir, ".cheeses"), "not-a-directory", "utf8");
+
+    const { app, services } = createApp({
+      libraryRealDir: vaultA.realDir,
+      registryPath,
+      watcherEnabled: false,
+    });
+    await services.system.initializeOnBoot();
+
+    try {
+      const regAndSwitchRes = await app.request(API_PATHS.LIBRARIES, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ root_path: vaultB.realDir, activate: true }),
+      });
+      expect(regAndSwitchRes.status).toBe(500);
+
+      // Registry must not retain the failed entry
+      const listRes = await app.request(API_PATHS.LIBRARIES);
+      expect(listRes.status).toBe(200);
+      const listJson = (await listRes.json()) as { libraries: Array<{ root_path: string }> };
+      expect(listJson.libraries.some((l) => l.root_path === vaultB.realDir)).toBe(false);
+    } finally {
+      await services.watcher.close();
+      if ("close" in services.store && typeof services.store.close === "function") {
+        services.store.close();
+      }
+      services.collab.close();
+    }
+  });
+
+  it("rejects mutating requests carrying a stale X-Cheeses-Library-Id with 409 ACTIVE_LIBRARY_CHANGED", async () => {
+    const vaultA = createTempVault();
+    const vaultB = createTempVault();
+    const registryPath = makeRegistryPath();
+
+    const { app, services, registry } = createApp({
+      libraryRealDir: vaultA.realDir,
+      registryPath,
+      watcherEnabled: false,
+    });
+    await services.system.initializeOnBoot();
+
+    try {
+      const libAId = registry.getState().active_library_id!;
+      const regRes = await app.request(API_PATHS.LIBRARIES, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          root_path: vaultB.realDir,
+          display_name: "VaultB",
+          activate: true,
+        }),
+      });
+      expect(regRes.status).toBe(201);
+
+      const staleWrite = await app.request(API_PATHS.CONCEPTS, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-cheeses-library-id": libAId,
+        },
+        body: JSON.stringify({ name: "ShouldBeBlocked", summary: "Stale tab write" }),
+      });
+      expect(staleWrite.status).toBe(409);
+      const errBody = (await staleWrite.json()) as { error: { code: string } };
+      expect(errBody.error.code).toBe("ACTIVE_LIBRARY_CHANGED");
+      expect(services.store.listConcepts().items.some((c) => c.name === "ShouldBeBlocked")).toBe(
+        false,
+      );
     } finally {
       await services.watcher.close();
       if ("close" in services.store && typeof services.store.close === "function") {

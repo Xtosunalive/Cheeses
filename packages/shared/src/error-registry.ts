@@ -142,4 +142,8 @@ export const ERROR_REGISTRY: Record<ErrorCode, { status: number; userMessage: st
     status: 409,
     userMessage: "知识库路径冲突或当前状态不允许执行该操作，请检查后重试。",
   },
+  ACTIVE_LIBRARY_CHANGED: {
+    status: 409,
+    userMessage: "当前服务已切换至其他知识库，本次写入已拦截，请先保存草稿后刷新页面。",
+  },
 };

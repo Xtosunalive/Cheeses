@@ -92,7 +92,11 @@ export function ConceptTermsTab({
       await queryClient.invalidateQueries();
     },
     onError: (err, nextAliases) => {
-      if (err instanceof ApiClientError && err.status === 409) {
+      if (
+        err instanceof ApiClientError &&
+        err.status === 409 &&
+        err.code !== "ACTIVE_LIBRARY_CHANGED"
+      ) {
         onConflict(
           err.code === "MERGE_CONFLICT"
             ? {

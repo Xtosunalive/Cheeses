@@ -1,5 +1,30 @@
 import { z } from "zod";
 
+/** 前端业务写请求附带的发起端预期知识库 ID 请求头（防多标签页跨库误写）。 */
+export const CHEESES_LIBRARY_ID_HEADER = "x-cheeses-library-id" as const;
+/** 服务端响应回传的当前激活知识库 ID 响应头。 */
+export const CHEESES_ACTIVE_LIBRARY_HEADER = "x-cheeses-active-library-id" as const;
+
+const MUTATING_HTTP_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+/**
+ * 判定请求是否属于需要校验当前激活库一致性的单库业务写操作：
+ * 排除认证路由与多库清单管理路由本身。
+ */
+export function isLibraryScopedWriteRequest(method: string | undefined, rawUrl: string): boolean {
+  const normalizedMethod = (method ?? "GET").toUpperCase();
+  if (!MUTATING_HTTP_METHODS.has(normalizedMethod)) {
+    return false;
+  }
+  const pathname = rawUrl.split("?")[0] ?? rawUrl;
+  return (
+    pathname.startsWith("/api/") &&
+    !pathname.startsWith("/api/auth/") &&
+    pathname !== "/api/libraries" &&
+    !pathname.startsWith("/api/libraries/")
+  );
+}
+
 export const LibraryEntrySchema = z.strictObject({
   id: z.string().min(1),
   display_name: z.string().min(1).max(80),

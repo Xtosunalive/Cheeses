@@ -65,7 +65,13 @@ import { m25ApiClient } from "./api-client-m25";
 import { mcpApiClient } from "./api-client-mcp";
 
 // 唯一 HTTP 错误类型仍从本模块出口，既有 `import { ApiClientError, apiClient }` 调用方零改动。
-export { ApiClientError, bumpLibraryGeneration, getLibraryGeneration } from "./api-client-core";
+export {
+  ApiClientError,
+  bumpLibraryGeneration,
+  getExpectedLibraryId,
+  getLibraryGeneration,
+  setExpectedLibraryId,
+} from "./api-client-core";
 
 export const apiClient = {
   ...librariesApiClient,
