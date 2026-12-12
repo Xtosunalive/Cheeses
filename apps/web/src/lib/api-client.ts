@@ -55,6 +55,7 @@ import {
 } from "@cheeses/shared";
 import { aiApiClient } from "./api-client-ai";
 import { requestJson, withQuery } from "./api-client-core";
+import { librariesApiClient } from "./api-client-libraries";
 import { m15ApiClient } from "./api-client-m15";
 import { m16ApiClient } from "./api-client-m16";
 import { m17ApiClient } from "./api-client-m17";
@@ -64,9 +65,10 @@ import { m25ApiClient } from "./api-client-m25";
 import { mcpApiClient } from "./api-client-mcp";
 
 // 唯一 HTTP 错误类型仍从本模块出口，既有 `import { ApiClientError, apiClient }` 调用方零改动。
-export { ApiClientError } from "./api-client-core";
+export { ApiClientError, bumpLibraryGeneration, getLibraryGeneration } from "./api-client-core";
 
 export const apiClient = {
+  ...librariesApiClient,
   // AI 域方法（发现 / 综述 / 归并建议 / 候选关系）拆分维护于 api-client-ai.ts，此处原样并入。
   ...aiApiClient,
   // MCP 域方法（连接信息 / 令牌重置 / 命中测试）拆分维护于 api-client-mcp.ts，此处原样并入。

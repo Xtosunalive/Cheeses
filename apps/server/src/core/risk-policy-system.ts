@@ -151,4 +151,22 @@ export const SYSTEM_RISK_POLICY_TABLE: readonly RiskPolicyEntry[] = [
     "owner_or_steward",
     "触发目录扫描同步",
   ),
+  sysPolicy("libraries.register", "POST", API_PATHS.LIBRARIES, "L3", "owner", "登记本地知识库"),
+  sysPolicy(
+    "libraries.switch",
+    "POST",
+    API_PATHS.LIBRARY_SWITCH,
+    "L3",
+    "owner",
+    "切换当前激活知识库",
+  ),
+  sysPolicy(
+    "libraries.update",
+    "PATCH",
+    API_PATHS.LIBRARY_BY_ID,
+    "L3",
+    "owner",
+    "重命名已登记知识库",
+  ),
+  sysPolicy("libraries.remove", "DELETE", API_PATHS.LIBRARY_BY_ID, "L3", "owner", "解绑本地知识库"),
 ];

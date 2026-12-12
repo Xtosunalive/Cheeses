@@ -1,0 +1,52 @@
+import type {
+  DeleteLibraryResponse,
+  ListLibrariesResponse,
+  RegisterLibraryRequest,
+  RegisterLibraryResponse,
+  SwitchLibraryResponse,
+  UpdateLibraryRequest,
+  UpdateLibraryResponse,
+} from "@cheeses/shared";
+import type { LibraryRegistry } from "../../core/library-registry.js";
+
+/**
+ * 多知识库注册与热切换门面（v3.4 / Rule 8b-1）。
+ */
+export class LibraryControlService {
+  constructor(
+    private readonly registry: LibraryRegistry,
+    private readonly switchRuntime: (targetId: string) => Promise<SwitchLibraryResponse>,
+  ) {}
+
+  list(): ListLibrariesResponse {
+    return this.registry.getState();
+  }
+
+  async register(input: RegisterLibraryRequest): Promise<RegisterLibraryResponse> {
+    const entry = this.registry.registerLibrary(input.root_path, input.display_name, false);
+    if (input.activate) {
+      const switched = await this.switchRuntime(entry.id);
+      return {
+        library: switched.library,
+        active_library_id: switched.active_library_id,
+      };
+    }
+    return {
+      library: entry,
+      active_library_id: this.registry.getState().active_library_id,
+    };
+  }
+
+  async switchTo(id: string): Promise<SwitchLibraryResponse> {
+    return this.switchRuntime(id);
+  }
+
+  update(id: string, input: UpdateLibraryRequest): UpdateLibraryResponse {
+    const library = this.registry.updateLibrary(id, { display_name: input.display_name });
+    return { library };
+  }
+
+  remove(id: string): DeleteLibraryResponse {
+    return this.registry.removeLibrary(id);
+  }
+}

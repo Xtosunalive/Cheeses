@@ -19,7 +19,6 @@ import { AuthProvider } from "@/lib/auth-context";
 import { queryKeys } from "@/lib/query-keys";
 import {
   type PrimarySection,
-  type SettingsPanel,
   buildRouteBreadcrumbs,
   getPrimarySection,
   glossaryRouteToScope,
@@ -101,6 +100,7 @@ function AppWorkspace({
   // beforeunload 兜底：脏会话存在时阻止直接关闭 / 刷新丢稿
   useEffect(() => installBeforeUnloadGuard(), []);
 
+  const [libraryGeneration, setLibraryGeneration] = useState(0);
   const [actionErrorBanner, setActionErrorBanner] = useState<string | null>(null);
   const [createConceptOpen, setCreateConceptOpen] = useState(false);
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
@@ -158,10 +158,6 @@ function AppWorkspace({
     },
     [navigate],
   );
-  const goSettingsPanel = useCallback(
-    (panel: SettingsPanel) => navigate({ view: "settings", panel }),
-    [navigate],
-  );
   const handleSelectSection = useCallback(
     (section: PrimarySection) => {
       if (section === "glossary") navigate({ view: "glossary" });
@@ -171,7 +167,17 @@ function AppWorkspace({
     },
     [navigate],
   );
-  const activeSection = getPrimarySection(route);
+  const handleLibrarySwitched = useCallback(() => {
+    setLibraryGeneration((g) => g + 1);
+    setActionErrorBanner(null);
+    setCreateConceptOpen(false);
+    setGlobalSearchOpen(false);
+    setActiveConceptTitle("");
+    setActiveDocumentPath("");
+    setActiveDomainName("");
+    rawNavigate({ view: "glossary" });
+  }, [rawNavigate]);
+
   const breadcrumbs = useMemo<BreadcrumbItem[]>(
     () =>
       buildRouteBreadcrumbs({
@@ -192,12 +198,13 @@ function AppWorkspace({
       : "无法获取知识库状态，请检查服务是否可用。"
     : (statusData?.load_error ?? null);
   const counts = statusData?.counts;
-  const isEmptyLibrary =
-    Boolean(counts) &&
-    counts!.docs === 0 &&
-    counts!.concepts === 0 &&
-    counts!.pending_concepts === 0 &&
-    counts!.invalid_concepts === 0;
+  const isEmptyLibrary = Boolean(
+    counts &&
+      counts.docs === 0 &&
+      counts.concepts === 0 &&
+      counts.pending_concepts === 0 &&
+      counts.invalid_concepts === 0,
+  );
 
   const renderMainContent = () => {
     if (loadErrorMessage) {
@@ -298,7 +305,7 @@ function AppWorkspace({
             onOpenInGraph={(conceptId) => navigate({ view: "graph", centerId: conceptId })}
             onDocumentPathResolved={setActiveDocumentPath}
             onOpenZone={openDomain}
-            onOpenLogs={() => goSettingsPanel("logs")}
+            onOpenLogs={() => navigate({ view: "settings", panel: "logs" })}
           />
         );
 
@@ -321,7 +328,7 @@ function AppWorkspace({
         return (
           <SettingsLayout
             panel={route.panel}
-            onPanelChange={goSettingsPanel}
+            onPanelChange={(panel) => navigate({ view: "settings", panel })}
             onBackToGlossary={() => navigate({ view: "glossary" })}
           />
         );
@@ -341,6 +348,7 @@ function AppWorkspace({
     <Layout className="h-screen w-screen overflow-hidden">
       <AppTopBar
         libraryName={libraryName || undefined}
+        onLibrarySwitched={handleLibrarySwitched}
         breadcrumbs={breadcrumbs}
         onBrandClick={() => navigate({ view: "glossary" })}
         onOpenGlobalSearch={() => setGlobalSearchOpen(true)}
@@ -367,8 +375,8 @@ function AppWorkspace({
       ) : null}
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <AppSideNav activeSection={activeSection} onSelect={handleSelectSection} />
-        <Layout.Content className="min-h-0 min-w-0 flex-1 overflow-hidden">
+        <AppSideNav activeSection={getPrimarySection(route)} onSelect={handleSelectSection} />
+        <Layout.Content key={libraryGeneration} className="min-h-0 min-w-0 flex-1 overflow-hidden">
           {renderMainContent()}
         </Layout.Content>
       </div>

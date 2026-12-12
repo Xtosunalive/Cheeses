@@ -20,7 +20,7 @@
     "postinstall": "pnpm run build:shared",
     "test": "pnpm run build:shared && vitest run",
     "test:watch": "vitest",
-    "test:e2e": "pnpm run build:shared && tsx tests/e2e/api-e2e.ts && tsx tests/e2e/mcp-protocols.test.ts && playwright test --config tests/e2e/playwright.config.ts",
+    "test:e2e": "pnpm run build:shared && tsx tests/e2e/api-e2e.ts && tsx tests/e2e/mcp-protocols.test.ts && tsx tests/e2e/library-switch.api.test.ts && playwright test --config tests/e2e/playwright.config.ts",
     "verify": "pnpm lint && pnpm typecheck && pnpm check:deadcode && pnpm build && pnpm test"
   },
   "devDependencies": {

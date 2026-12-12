@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { type AuthMode, AuthModeSchema, CheesesError } from "@cheeses/shared";
+import { LibraryRegistry, resolveDefaultRegistryPath } from "../core/library-registry.js";
 
 export type CookieSecureMode = "auto" | "true" | "false";
 
@@ -234,14 +235,23 @@ function parseOidcConfig(env: NodeJS.ProcessEnv): OidcConfig | null {
  * Fail-closed configuration loader (v2.0: supports LAN/proxy bind when authMode=required).
  */
 export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
-  const rawLibraryDir = env.CHEESES_LIBRARY_DIR?.trim();
+  let rawLibraryDir = env.CHEESES_LIBRARY_DIR?.trim();
+  if (!rawLibraryDir) {
+    const hasRegistryContext = Boolean(
+      env.CHEESES_LIBRARY_REGISTRY_PATH?.trim() || env.HOME?.trim() || env.USERPROFILE?.trim(),
+    );
+    if (hasRegistryContext) {
+      const registry = new LibraryRegistry(resolveDefaultRegistryPath(env));
+      rawLibraryDir = registry.getActiveLibrary()?.root_path;
+    }
+  }
   if (!rawLibraryDir) {
     throw new CheesesError(
       500,
       "CONFIG_ERROR",
-      "缺少必配环境变量 CHEESES_LIBRARY_DIR，服务已拒绝启动（fail-closed）。",
+      "缺少必配环境变量 CHEESES_LIBRARY_DIR，且知识库注册表中无已激活知识库，服务已拒绝启动（fail-closed）。",
       {
-        details: [{ field: "CHEESES_LIBRARY_DIR", message: "环境变量未设置或为空" }],
+        details: [{ field: "CHEESES_LIBRARY_DIR", message: "环境变量未设置且无已激活知识库" }],
         remediation:
           "请设置 CHEESES_LIBRARY_DIR=/path/to/your-knowledge-vault 后重新启动 cheeses。",
       },

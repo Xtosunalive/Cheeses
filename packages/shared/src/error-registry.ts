@@ -138,4 +138,8 @@ export const ERROR_REGISTRY: Record<ErrorCode, { status: number; userMessage: st
     status: 409,
     userMessage: "已有一次批量 AI 发现正在运行，请等待当前任务完成后再试。",
   },
+  LIBRARY_CONFLICT: {
+    status: 409,
+    userMessage: "知识库路径冲突或当前状态不允许执行该操作，请检查后重试。",
+  },
 };

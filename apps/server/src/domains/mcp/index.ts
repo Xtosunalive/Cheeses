@@ -20,7 +20,9 @@ import { McpAnswerabilityService } from "./answerability.js";
 import type { McpProvider } from "./gate-shared.js";
 import { McpAuditWriter } from "./gate-shared.js";
 import { McpReadGate } from "./read-gate.js";
-import type { McpTokenRegistry } from "./token-registry.js";
+import { McpTokenRegistry } from "./token-registry.js";
+
+export { McpTokenRegistry };
 import { createMcpToolServer } from "./tool-registry.js";
 import { connectMcpStdio, createMcpHttpHandler } from "./transport.js";
 

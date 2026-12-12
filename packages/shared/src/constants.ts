@@ -145,6 +145,9 @@ export const EXCLUDED_SOURCE_TOP_DIRS = [
  */
 export const API_PATHS = {
   SYSTEM_STATUS: "/api/system/status",
+  LIBRARIES: "/api/libraries",
+  LIBRARY_BY_ID: "/api/libraries/:id",
+  LIBRARY_SWITCH: "/api/libraries/:id/switch",
   LIBRARY_SCAN: "/api/library/scan",
   LIBRARY_REBUILD_INDEX: "/api/library/rebuild-index",
 

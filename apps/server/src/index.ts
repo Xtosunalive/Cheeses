@@ -5,6 +5,7 @@ import { loadServerConfig } from "./boot/config.js";
 import { runStartupLifecycleSweep } from "./boot/lifecycle-sweep.js";
 import { loadLocalMounts } from "./boot/local-mounts.js";
 import { performGracefulShutdown } from "./boot/shutdown.js";
+import { resolveDefaultRegistryPath } from "./core/library-registry.js";
 
 async function main(): Promise<void> {
   let config: ReturnType<typeof loadServerConfig>;
@@ -28,6 +29,7 @@ async function main(): Promise<void> {
 
   const { app, services } = createApp({
     libraryRealDir: config.libraryRealDir,
+    registryPath: resolveDefaultRegistryPath(),
     watcherEnabled: mounts.watcherEnabled,
     config,
   });
@@ -85,6 +87,13 @@ async function main(): Promise<void> {
     performGracefulShutdown({
       server,
       watcher: services.watcher,
+      store: {
+        close: () => {
+          if ("close" in services.store && typeof services.store.close === "function") {
+            services.store.close();
+          }
+        },
+      },
       collab: services.collab,
       log: (message) => process.stdout.write(`${message}\n`),
       exit: (code) => process.exit(code),

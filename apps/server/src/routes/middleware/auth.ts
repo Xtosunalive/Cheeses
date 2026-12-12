@@ -21,7 +21,7 @@ const PUBLIC_AUTH_PATHS = new Set<string>([
   API_PATHS.AUTH_OIDC_CALLBACK,
 ]);
 
-const OWNER_WRITE_PREFIXES = ["/api/domains", "/api/org"] as const;
+const OWNER_WRITE_PREFIXES = ["/api/domains", "/api/org", "/api/libraries"] as const;
 
 const OWNER_ALL_PREFIXES = ["/api/mcp/", "/api/settings", "/api/audit", "/api/backup"] as const;
 

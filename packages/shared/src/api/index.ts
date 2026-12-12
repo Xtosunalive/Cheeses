@@ -8,6 +8,7 @@ export * from "./domains.js";
 export * from "./glossary.js";
 export * from "./governance.js";
 export * from "./graph.js";
+export * from "./libraries.js";
 export * from "./mcp.js";
 export * from "./mcp-tools.js";
 export * from "./ontology.js";

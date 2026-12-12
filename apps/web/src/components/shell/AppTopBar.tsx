@@ -1,6 +1,7 @@
+import { LibrarySwitcher } from "@/components/shell/LibrarySwitcher";
 import { UserMenu } from "@/components/shell/UserMenu";
 import type { ThemeMode } from "@/lib/theme";
-import { Badge, Breadcrumb, Button, Layout, Tag, Tooltip, Typography, theme } from "antd";
+import { Badge, Breadcrumb, Button, Layout, Tooltip, Typography, theme } from "antd";
 import { Inbox, Moon, Search, Sun } from "lucide-react";
 
 export interface BreadcrumbItem {
@@ -20,6 +21,7 @@ function resolveSearchShortcutLabel(): string {
 
 export interface AppTopBarProps {
   libraryName?: string;
+  onLibrarySwitched?: () => void;
   breadcrumbs: BreadcrumbItem[];
   onBrandClick: () => void;
   onOpenGlobalSearch: () => void;
@@ -37,6 +39,7 @@ export interface AppTopBarProps {
  */
 export function AppTopBar({
   libraryName,
+  onLibrarySwitched,
   breadcrumbs,
   onBrandClick,
   onOpenGlobalSearch,
@@ -104,9 +107,7 @@ export function AppTopBar({
           />
         </button>
 
-        {libraryName && libraryName.trim().toLowerCase() !== "cheeses" ? (
-          <Tag className="hidden sm:inline-flex">{libraryName}</Tag>
-        ) : null}
+        <LibrarySwitcher libraryName={libraryName} onLibrarySwitched={onLibrarySwitched} />
 
         <nav aria-label="面包屑导航" className="min-w-0 overflow-hidden" data-testid="breadcrumbs">
           <Breadcrumb items={antBreadcrumbItems} />

@@ -23,6 +23,7 @@ export interface GracefulShutdownDeps {
   readonly server: GracefulShutdownServer;
   readonly watcher: { readonly close: () => Promise<void> | void };
   readonly collab: { readonly close: () => void };
+  readonly store?: { readonly close?: () => void };
   /** 在途请求排空限时（毫秒），缺省 10_000。 */
   readonly drainTimeoutMs?: number;
   readonly log: (message: string) => void;
@@ -53,6 +54,7 @@ export function performGracefulShutdown(deps: GracefulShutdownDeps): void {
     pushEvent(events, "drained");
     void Promise.resolve(deps.watcher.close()).finally(() => {
       pushEvent(events, "watcher.closed");
+      deps.store?.close?.();
       deps.collab.close();
       pushEvent(events, "collab.closed");
       deps.log("[cheeses] 服务端已优雅关闭（在途请求已排空，collab.sqlite 已安全落盘）");

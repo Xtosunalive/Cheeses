@@ -39,6 +39,18 @@ export class ApiClientError extends Error {
 }
 
 let unauthorizedHandler: (() => void) | null = null;
+let libraryGeneration = 0;
+
+/** 当前知识库代际计数（切库时递增，用于丢弃旧库晚到响应）。 */
+export function getLibraryGeneration(): number {
+  return libraryGeneration;
+}
+
+/** 递增知识库代际计数并返回新代际值。 */
+export function bumpLibraryGeneration(): number {
+  libraryGeneration += 1;
+  return libraryGeneration;
+}
 
 /** 注册全局 401 回调（由 AuthProvider 绑定，非认证接口 401 时立即失效登录态缓存）。 */
 export function registerUnauthorizedHandler(handler: (() => void) | null): void {

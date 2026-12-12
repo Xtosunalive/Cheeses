@@ -40,6 +40,8 @@ export const ErrorCodeSchema = z.enum([
   "AI_OUTPUT_TRUNCATED",
   // --- v3.0 M22 新增（VAL-16 / EC-21：异步批量发现单飞锁冲突 409，details 附当前 job_id） ---
   "DISCOVERY_JOB_ACTIVE",
+  // --- v3.4 M31 新增（ADR-109：本机库清单去重、父子嵌套或当前库状态冲突 409） ---
+  "LIBRARY_CONFLICT",
 ]);
 
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>;
