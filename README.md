@@ -26,8 +26,8 @@ pnpm test:e2e   # 隔离端到端验收：先重建 shared，再跑 API E2E、MC
 
 - **环境要求**：Windows 10/11 + Node.js ≥ 22 + pnpm（可通过 `corepack enable` 启用）；知识库目录须位于**本机原生盘符目录**（例如 `D:\Notes\MyVault`，支持中文与空格路径；不支持 WSL 跨文件系统与 `\\server\share` UNC 网络共享路径）。
 - **一键启动**：
-  - 双击 `scripts\start-windows.cmd`（按提示输入知识库目录，或在 `.env` 中预设 `CHEESES_LIBRARY_DIR`）；
-  - 或在 PowerShell 中指定目录：`powershell -ExecutionPolicy Bypass -File scripts\start-windows.ps1 -LibraryDir "D:\Notes\我的知识库"`（加 `-Prod` 可构建并启动产物版）。
+  - 双击 `scripts\start-windows.cmd`（按提示输入知识库目录，或在 `.env` 中预设 `CHEESES_LIBRARY_DIR`；默认先构建再启动产物版服务端与前端预览）；
+  - 或在 PowerShell 中指定目录：`powershell -ExecutionPolicy Bypass -File scripts\start-windows.ps1 -LibraryDir "D:\Notes\我的知识库"`（默认走产物模式，兼容 `-Prod` 参数；若需开发热重载可加 `-Dev`，若遇 `concurrently + tsx watch` 未监听 3100 可改用双终端分别运行 `pnpm dev:server` 与 `pnpm dev:web`）。
 - **常见排障**：
   - 若 `better-sqlite3` 原生模块在安装时编译失败，请确认已安装 Node.js ≥ 22 LTS 对应架构版本并重新执行 `pnpm install`。
   - Windows 下 `.cheeses\local-security.json` 依赖本机用户目录 ACL 保护（无 POSIX `0600` 位，见 `ADR-108`），请勿将知识库放在公共可写目录。

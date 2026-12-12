@@ -1,8 +1,9 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { CheesesError, normalizeTerm } from "@cheeses/shared";
 import { describe, expect, it } from "vitest";
 import { createTempVault } from "../../../../vitest.setup.js";
@@ -13,7 +14,7 @@ import { SqliteFtsReadModelStore } from "../../src/core/sqlite-store.js";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
 const SERVER_ENTRY = path.resolve(REPO_ROOT, "apps/server/src/index.ts");
-const TSX_CLI = createRequire(import.meta.url).resolve("tsx/cli");
+const TSX_LOADER_URL = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
 
 async function spawnServerExpectExit(
   envOverrides: Record<string, string | undefined>,
@@ -28,12 +29,16 @@ async function spawnServerExpectExit(
   }
 
   return new Promise((resolve, reject) => {
-    // --conditions=development：vitest 拉起的 tsx 子进程直消费 @cheeses/shared 源码（v3.2 #65-E）
-    const child = spawn(process.execPath, [TSX_CLI, "--conditions=development", SERVER_ENTRY], {
-      cwd: REPO_ROOT,
-      env,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    // --import tsx + --conditions=development：单进程加载 @cheeses/shared 源码，避免 Windows 下 tsx/cli 二次派生的 IPC 挂起
+    const child = spawn(
+      process.execPath,
+      ["--import", TSX_LOADER_URL, "--conditions=development", SERVER_ENTRY],
+      {
+        cwd: REPO_ROOT,
+        env,
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
     let output = "";
     child.stdout.on("data", (chunk: Buffer) => {
       output += chunk.toString("utf8");
@@ -42,9 +47,13 @@ async function spawnServerExpectExit(
       output += chunk.toString("utf8");
     });
     const timer = setTimeout(() => {
-      child.kill("SIGKILL");
-      reject(new Error(`Server process did not exit within 10s. Output:\n${output}`));
-    }, 10_000);
+      if (process.platform === "win32" && child.pid) {
+        spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+      } else {
+        child.kill("SIGKILL");
+      }
+      reject(new Error(`Server process did not exit within 15s. Output:\n${output}`));
+    }, 15_000);
     child.on("error", (err) => {
       clearTimeout(timer);
       reject(err);

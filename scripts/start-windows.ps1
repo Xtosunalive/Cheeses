@@ -5,11 +5,12 @@
   1. 校验 Node.js (>= 22) 与 pnpm 是否可用；
   2. 接收 -LibraryDir 参数或读取 CHEESES_LIBRARY_DIR / .env（均未设置时提示输入）；
   3. 缺失依赖时自动执行 pnpm install；
-  4. 启动本地工作台（默认开发模式 pnpm dev；传 -Prod 时先构建再启动产物）。
+  4. 启动本地工作台（默认构建并启动产物版服务端与前端预览；传 -Dev 时走开发模式 pnpm dev）。
 #>
 param(
   [string]$LibraryDir = "",
-  [switch]$Prod
+  [switch]$Prod,
+  [switch]$Dev
 )
 
 $ErrorActionPreference = "Stop"
@@ -72,13 +73,14 @@ if (-not (Test-Path (Join-Path $RepoRoot "node_modules"))) {
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
-if ($Prod) {
+if ($Dev -and -not $Prod) {
+  Write-Host "[cheeses] 正在启动开发工作台 (pnpm dev)..." -ForegroundColor Green
+  Write-Host "[cheeses] 提示：若 Windows 下 concurrently + tsx watch 未监听 3100，请改用默认产物模式（不传 -Dev）或双终端分别运行 dev:server / dev:web。" -ForegroundColor Yellow
+  & pnpm dev
+} else {
   Write-Host "[cheeses] 正在构建产物 (pnpm build)..." -ForegroundColor Yellow
   & pnpm build
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   Write-Host "[cheeses] 启动产物服务端与前端预览..." -ForegroundColor Green
   & pnpm exec concurrently -n server,web -c cyan,magenta "node apps/server/dist/index.js" "pnpm --filter @cheeses/web preview --host 127.0.0.1 --port 5173"
-} else {
-  Write-Host "[cheeses] 正在启动开发工作台 (pnpm dev)..." -ForegroundColor Green
-  & pnpm dev
 }

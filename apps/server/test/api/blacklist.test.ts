@@ -312,7 +312,14 @@ describe("目录黑名单三维正交业务流 (AC-R1-05 / EC-05 / VAL-06)", () 
     const outsideVault = createTempVault("cheeses-outside-");
     const outsideFile = path.join(outsideVault.realDir, "secret.md");
     fs.writeFileSync(outsideFile, "# 库外文件\n", "utf8");
-    fs.symlinkSync(outsideFile, path.join(vault.realDir, "archive/escape.md"));
+    try {
+      fs.symlinkSync(outsideFile, path.join(vault.realDir, "archive/escape.md"));
+    } catch (err) {
+      // Windows 无管理员/开发者模式时文件 symlink 返 EPERM，保留删除正常笔记后的扫盘清退断言
+      if (process.platform !== "win32" || (err as NodeJS.ErrnoException).code !== "EPERM") {
+        throw err;
+      }
+    }
     fs.unlinkSync(path.join(vault.realDir, "notes/normal.md"));
 
     const scanRes = await jsonRequest(app, "POST", API_PATHS.LIBRARY_SCAN);
