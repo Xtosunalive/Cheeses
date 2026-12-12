@@ -58,6 +58,7 @@ export function registerUnauthorizedHandler(handler: (() => void) | null): void 
 }
 
 export async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const requestGeneration = getLibraryGeneration();
   const isFormData = typeof FormData !== "undefined" && init?.body instanceof FormData;
   let response: Response;
   try {
@@ -69,9 +70,16 @@ export async function requestJson<T>(url: string, init?: RequestInit): Promise<T
       },
     });
   } catch {
+    if (getLibraryGeneration() !== requestGeneration) {
+      throw new DOMException("知识库已切换，已丢弃旧库晚到响应。", "AbortError");
+    }
     throw new ApiClientError(0, "NETWORK_ERROR", "无法连接本地服务，请确认服务正在运行后重试。", {
       remediation: "检查本地服务状态后点击重试。",
     });
+  }
+
+  if (getLibraryGeneration() !== requestGeneration) {
+    throw new DOMException("知识库已切换，已丢弃旧库晚到响应。", "AbortError");
   }
 
   let payload: unknown = null;
@@ -82,6 +90,10 @@ export async function requestJson<T>(url: string, init?: RequestInit): Promise<T
     } catch {
       payload = null;
     }
+  }
+
+  if (getLibraryGeneration() !== requestGeneration) {
+    throw new DOMException("知识库已切换，已丢弃旧库晚到响应。", "AbortError");
   }
 
   if (!response.ok) {

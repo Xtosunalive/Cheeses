@@ -160,6 +160,26 @@ export function createApp(options: CreateAppOptions) {
 
   let switchChain: Promise<unknown> = Promise.resolve();
 
+  const closeRuntimeSafe = async (runtime: LibraryRuntime): Promise<void> => {
+    try {
+      await runtime.services.watcher.close();
+    } catch {
+      // ignore cleanup error
+    }
+    try {
+      if ("close" in runtime.services.store && typeof runtime.services.store.close === "function") {
+        runtime.services.store.close();
+      }
+    } catch {
+      // ignore cleanup error
+    }
+    try {
+      runtime.services.collab.close();
+    } catch {
+      // ignore cleanup error
+    }
+  };
+
   const performSwitch = async (targetId: string): Promise<SwitchLibraryResponse> => {
     const target = registry.validateTargetForSwitch(targetId);
     if (targetId === registry.getState().active_library_id) {
@@ -172,15 +192,6 @@ export function createApp(options: CreateAppOptions) {
 
     await currentRuntime.services.command.runExclusive(async () => {});
 
-    await currentRuntime.services.watcher.close();
-    if (
-      "close" in currentRuntime.services.store &&
-      typeof currentRuntime.services.store.close === "function"
-    ) {
-      currentRuntime.services.store.close();
-    }
-    currentRuntime.services.collab.close();
-
     const prevConfig = currentRuntime.services.config;
     const nextConfig: ServerConfig = {
       ...prevConfig,
@@ -192,25 +203,32 @@ export function createApp(options: CreateAppOptions) {
     const nextWatcherEnabled =
       options.watcherEnabled === false ? false : loadLocalMounts(target.root_path).watcherEnabled;
 
+    // 先就绪新库运行时再关旧库并原子切换引用；若新库打开/初始化失败，清理半成品并保持旧库完好（失败零副作用）
     const nextRuntime = createLibraryRuntime(target.root_path, {
       config: nextConfig,
       watcherEnabled: nextWatcherEnabled,
       discoverer: options.discoverer,
       bootstrapToken: options.bootstrapToken,
     });
-
-    await nextRuntime.services.system.initializeOnBoot();
-    await runStartupLifecycleSweep({
-      store: nextRuntime.services.store,
-      collab: nextRuntime.services.collab,
-      auditChain: nextRuntime.services.auditChain,
-    });
-    if (nextRuntime.services.watcher.isEnabled()) {
-      await nextRuntime.services.watcher.start();
+    try {
+      await nextRuntime.services.system.initializeOnBoot();
+      await runStartupLifecycleSweep({
+        store: nextRuntime.services.store,
+        collab: nextRuntime.services.collab,
+        auditChain: nextRuntime.services.auditChain,
+      });
+      if (nextRuntime.services.watcher.isEnabled()) {
+        await nextRuntime.services.watcher.start();
+      }
+    } catch (err) {
+      await closeRuntimeSafe(nextRuntime);
+      throw err;
     }
 
+    const prevRuntime = currentRuntime;
     currentRuntime = nextRuntime;
     const activeEntry = registry.markActive(targetId);
+    await closeRuntimeSafe(prevRuntime);
     return { active_library_id: targetId, library: activeEntry };
   };
 

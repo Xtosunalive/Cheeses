@@ -259,4 +259,30 @@ describe("LibrarySwitcher & ManageLibrariesModal", () => {
 
     expect(await screen.findByTestId("manage-libraries-empty")).not.toBeNull();
   });
+
+  it("requestJson discards stale responses with AbortError when libraryGeneration bumps mid-flight", async () => {
+    const { bumpLibraryGeneration, requestJson } = await import("@/lib/api-client-core");
+    let resolveFetch!: (res: Response) => void;
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFetch = resolve;
+        }),
+    );
+
+    try {
+      const pending = requestJson<{ ok: boolean }>("/api/concepts");
+      bumpLibraryGeneration();
+      resolveFetch(
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+
+      await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
 });

@@ -403,4 +403,48 @@ describe("LibraryRegistry & multi-library hot switching (v3.4)", () => {
       services.collab.close();
     }
   });
+
+  it("keeps currentRuntime intact (zero side effects) when switching to a broken target fails", async () => {
+    const vaultA = createTempVault();
+    const vaultB = createTempVault();
+    const registryPath = makeRegistryPath();
+
+    const { app, services } = createApp({
+      libraryRealDir: vaultA.realDir,
+      registryPath,
+      watcherEnabled: false,
+    });
+    await services.system.initializeOnBoot();
+
+    try {
+      const regRes = await app.request(API_PATHS.LIBRARIES, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ root_path: vaultB.realDir, display_name: "BrokenTarget" }),
+      });
+      expect(regRes.status).toBe(201);
+      const { library: libB } = (await regRes.json()) as { library: { id: string } };
+
+      // Break target B by replacing .cheeses with a regular file so CollabSqliteEngine.open throws
+      fs.rmSync(path.join(vaultB.realDir, ".cheeses"), { recursive: true, force: true });
+      fs.writeFileSync(path.join(vaultB.realDir, ".cheeses"), "not-a-directory", "utf8");
+
+      const switchRes = await app.request(API_PATHS.LIBRARY_SWITCH.replace(":id", libB.id), {
+        method: "POST",
+      });
+      expect(switchRes.status).toBe(500);
+
+      // Current runtime A must still be completely operational
+      const statusRes = await app.request(API_PATHS.SYSTEM_STATUS);
+      expect(statusRes.status).toBe(200);
+      const statusJson = (await statusRes.json()) as { library_name: string };
+      expect(statusJson.library_name).toBe(path.basename(vaultA.realDir));
+    } finally {
+      await services.watcher.close();
+      if ("close" in services.store && typeof services.store.close === "function") {
+        services.store.close();
+      }
+      services.collab.close();
+    }
+  });
 });
