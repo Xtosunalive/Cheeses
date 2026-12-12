@@ -17,7 +17,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTempVault } from "../../../vitest.setup.js";
 import { createApp } from "../src/app.js";
 import { loadServerConfig } from "../src/boot/config.js";
+import { createLibrarySwitchGate } from "../src/boot/library-switch-gate.js";
 import { LibraryRegistry, resolveDefaultRegistryPath } from "../src/core/library-registry.js";
+import { DiscoveryJobRunner } from "../src/domains/ai/index.js";
 
 const cleanupDirs: string[] = [];
 
@@ -570,6 +572,175 @@ describe("LibraryRegistry & multi-library hot switching (v3.4)", () => {
       expect(services.store.listConcepts().items.some((c) => c.name === "ShouldBeBlocked")).toBe(
         false,
       );
+    } finally {
+      await services.watcher.close();
+      if ("close" in services.store && typeof services.store.close === "function") {
+        services.store.close();
+      }
+      services.collab.close();
+    }
+  });
+
+  it("serializes in-flight writes with concurrent library switch so writes never land in the new library", async () => {
+    const vaultA = createTempVault();
+    const vaultB = createTempVault();
+    const registryPath = makeRegistryPath();
+
+    const { app, services, registry } = createApp({
+      libraryRealDir: vaultA.realDir,
+      registryPath,
+      watcherEnabled: false,
+    });
+    await services.system.initializeOnBoot();
+
+    try {
+      const libAId = registry.getState().active_library_id!;
+      const regRes = await app.request(API_PATHS.LIBRARIES, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ root_path: vaultB.realDir, display_name: "VaultB" }),
+      });
+      expect(regRes.status).toBe(201);
+      const { library: libB } = (await regRes.json()) as { library: { id: string } };
+
+      // Pause inside an async Request body stream so the write passes middleware before body parsing finishes
+      let releaseBody!: () => void;
+      const bodyGate = new Promise<void>((resolve) => {
+        releaseBody = resolve;
+      });
+      const encoder = new TextEncoder();
+      const slowBody = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          await bodyGate;
+          controller.enqueue(
+            encoder.encode(
+              JSON.stringify({
+                name: "InFlightConceptA",
+                summary: "Must land in A only",
+                key_points: ["要点一"],
+              }),
+            ),
+          );
+          controller.close();
+        },
+      });
+
+      const writePromise = app.request(
+        new Request(`http://127.0.0.1${API_PATHS.CONCEPTS}`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-cheeses-library-id": libAId,
+          },
+          body: slowBody,
+          duplex: "half",
+        } as RequestInit),
+      );
+
+      // Wait a tick so writePromise is inside runWrite, then trigger switch to B
+      await new Promise((r) => setTimeout(r, 20));
+      const switchPromise = app.request(API_PATHS.LIBRARY_SWITCH.replace(":id", libB.id), {
+        method: "POST",
+      });
+
+      // Allow the in-flight write body to complete; switch must wait for write to finish on A
+      await new Promise((r) => setTimeout(r, 20));
+      releaseBody();
+
+      const [writeRes, switchRes] = await Promise.all([writePromise, switchPromise]);
+      expect(writeRes.status).toBe(200);
+      expect(switchRes.status).toBe(200);
+
+      // Vault B (now active) must NOT have InFlightConceptA
+      expect(services.store.listConcepts().items.some((c) => c.name === "InFlightConceptA")).toBe(
+        false,
+      );
+
+      // Switch back to A and verify InFlightConceptA landed in A
+      const backRes = await app.request(API_PATHS.LIBRARY_SWITCH.replace(":id", libAId), {
+        method: "POST",
+      });
+      expect(backRes.status).toBe(200);
+      expect(services.store.listConcepts().items.some((c) => c.name === "InFlightConceptA")).toBe(
+        true,
+      );
+    } finally {
+      await services.watcher.close();
+      if ("close" in services.store && typeof services.store.close === "function") {
+        services.store.close();
+      }
+      services.collab.close();
+    }
+  });
+
+  it("registers in-flight write synchronously in the same tick before concurrent switch starts", async () => {
+    const gate = createLibrarySwitchGate();
+    const events: string[] = [];
+    let releaseWrite!: () => void;
+    const writeGate = new Promise<void>((resolve) => {
+      releaseWrite = resolve;
+    });
+
+    // Fire runWrite and runSwitch in the exact same synchronous tick
+    const writeP = gate.runWrite(async () => {
+      events.push("write:start");
+      await writeGate;
+      events.push("write:end");
+    });
+    const switchP = gate.runSwitch(async (waitForWritesIdle) => {
+      events.push("switch:before-wait");
+      await waitForWritesIdle();
+      events.push("switch:after-wait");
+    });
+
+    await new Promise((r) => setTimeout(r, 15));
+    expect(events).toEqual(["write:start", "switch:before-wait"]);
+
+    releaseWrite();
+    await Promise.all([writeP, switchP]);
+    expect(events).toEqual(["write:start", "switch:before-wait", "write:end", "switch:after-wait"]);
+  });
+
+  it("re-checks active discovery job after draining in-flight writes (P1)", async () => {
+    const vaultA = createTempVault();
+    const vaultB = createTempVault();
+    const registryPath = makeRegistryPath();
+
+    const { app, services } = createApp({
+      libraryRealDir: vaultA.realDir,
+      registryPath,
+      watcherEnabled: false,
+    });
+    await services.system.initializeOnBoot();
+
+    try {
+      const regRes = await app.request(API_PATHS.LIBRARIES, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ root_path: vaultB.realDir, display_name: "VaultB" }),
+      });
+      expect(regRes.status).toBe(201);
+      const { library: libB } = (await regRes.json()) as { library: { id: string } };
+
+      let callCount = 0;
+      const spy = vi
+        .spyOn(DiscoveryJobRunner.prototype, "assertNoActiveJob")
+        .mockImplementation(() => {
+          callCount += 1;
+          if (callCount >= 2) {
+            throw new CheesesError(409, "DISCOVERY_JOB_ACTIVE", "发现作业已启动");
+          }
+        });
+
+      try {
+        const switchRes = await app.request(API_PATHS.LIBRARY_SWITCH.replace(":id", libB.id), {
+          method: "POST",
+        });
+        expect(switchRes.status).toBe(409);
+        expect(callCount).toBe(2);
+      } finally {
+        spy.mockRestore();
+      }
     } finally {
       await services.watcher.close();
       if ("close" in services.store && typeof services.store.close === "function") {

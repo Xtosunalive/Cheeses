@@ -23,6 +23,7 @@ import {
   createLibraryRuntime,
   createSwappableServices,
 } from "./boot/library-runtime.js";
+import { type LibrarySwitchGate, createLibrarySwitchGate } from "./boot/library-switch-gate.js";
 import { runStartupLifecycleSweep } from "./boot/lifecycle-sweep.js";
 import { loadLocalMounts } from "./boot/local-mounts.js";
 import {
@@ -71,7 +72,11 @@ export interface CreateAppOptions {
   readonly bootstrapToken?: string;
 }
 
-function buildHonoApp(services: ServerServices, libraryControl: LibraryControlService) {
+function buildHonoApp(
+  services: ServerServices,
+  libraryControl: LibraryControlService,
+  switchGate: LibrarySwitchGate,
+) {
   const s = services;
   const base = new Hono<AppEnv>();
 
@@ -83,20 +88,25 @@ function buildHonoApp(services: ServerServices, libraryControl: LibraryControlSe
       c.header(CHEESES_ACTIVE_LIBRARY_HEADER, activeLibraryId);
     }
     if (isLibraryScopedWriteRequest(c.req.method, c.req.path)) {
-      const expectedLibraryId = c.req.header(CHEESES_LIBRARY_ID_HEADER)?.trim();
-      if (expectedLibraryId && expectedLibraryId !== activeLibraryId) {
-        throw new CheesesError(
-          409,
-          "ACTIVE_LIBRARY_CHANGED",
-          "当前服务已切换至其他知识库，本次写入已拦截，请先保存草稿后刷新页面。",
-          {
-            remediation:
-              "请复制或暂存当前未保存内容，刷新页面同步到最新知识库后再决定是否重新提交。",
-          },
-        );
-      }
+      await switchGate.runWrite(async () => {
+        const currentActiveId = libraryControl.list().active_library_id;
+        const expectedLibraryId = c.req.header(CHEESES_LIBRARY_ID_HEADER)?.trim();
+        if (expectedLibraryId && expectedLibraryId !== currentActiveId) {
+          throw new CheesesError(
+            409,
+            "ACTIVE_LIBRARY_CHANGED",
+            "当前服务已切换至其他知识库，本次写入已拦截，请先保存草稿后刷新页面。",
+            {
+              remediation:
+                "请复制或暂存当前未保存内容，刷新页面同步到最新知识库后再决定是否重新提交。",
+            },
+          );
+        }
+        await next();
+      });
+    } else {
+      await next();
     }
-    await next();
     const latestActiveId = libraryControl.list().active_library_id;
     if (latestActiveId) {
       c.header(CHEESES_ACTIVE_LIBRARY_HEADER, latestActiveId);
@@ -188,6 +198,7 @@ export function createApp(options: CreateAppOptions) {
   const services = createSwappableServices(() => currentRuntime.services);
 
   let switchChain: Promise<unknown> = Promise.resolve();
+  const switchGate = createLibrarySwitchGate();
 
   const closeRuntimeSafe = async (runtime: LibraryRuntime): Promise<void> => {
     try {
@@ -209,64 +220,70 @@ export function createApp(options: CreateAppOptions) {
     }
   };
 
-  const performSwitch = async (targetId: string): Promise<SwitchLibraryResponse> => {
-    const target = registry.validateTargetForSwitch(targetId);
-    if (targetId === registry.getState().active_library_id) {
-      const updated = registry.markActive(targetId);
-      return { active_library_id: targetId, library: updated };
-    }
-
-    currentRuntime.services.discoveryJobRunner.assertNoActiveJob();
-    currentRuntime.services.discoveryPipeline.assertNoSyncRun();
-
-    await currentRuntime.services.command.runExclusive(async () => {});
-
-    const prevConfig = currentRuntime.services.config;
-    const nextConfig: ServerConfig = {
-      ...prevConfig,
-      libraryDir: target.root_path,
-      libraryRealDir: target.root_path,
-      libraryName: path.basename(target.root_path) || target.root_path,
-      sessionSecret: "",
-    };
-    const nextWatcherEnabled =
-      options.watcherEnabled === false ? false : loadLocalMounts(target.root_path).watcherEnabled;
-
-    // 先就绪新库运行时再关旧库并原子切换引用；若新库打开/初始化失败，清理半成品并保持旧库完好（失败零副作用）
-    const nextRuntime = createLibraryRuntime(target.root_path, {
-      config: nextConfig,
-      watcherEnabled: nextWatcherEnabled,
-      discoverer: options.discoverer,
-      bootstrapToken: options.bootstrapToken,
-    });
-    try {
-      await nextRuntime.services.system.initializeOnBoot();
-      await runStartupLifecycleSweep({
-        store: nextRuntime.services.store,
-        collab: nextRuntime.services.collab,
-        auditChain: nextRuntime.services.auditChain,
-      });
-      if (nextRuntime.services.watcher.isEnabled()) {
-        await nextRuntime.services.watcher.start();
+  const performSwitch = async (targetId: string): Promise<SwitchLibraryResponse> =>
+    switchGate.runSwitch(async (waitForWritesIdle) => {
+      const target = registry.validateTargetForSwitch(targetId);
+      if (targetId === registry.getState().active_library_id) {
+        const updated = registry.markActive(targetId);
+        return { active_library_id: targetId, library: updated };
       }
-    } catch (err) {
-      await closeRuntimeSafe(nextRuntime);
-      throw err;
-    }
 
-    let activeEntry: LibraryEntry;
-    try {
-      activeEntry = registry.markActive(targetId);
-    } catch (err) {
-      await closeRuntimeSafe(nextRuntime);
-      throw err;
-    }
+      currentRuntime.services.discoveryJobRunner.assertNoActiveJob();
+      currentRuntime.services.discoveryPipeline.assertNoSyncRun();
 
-    const prevRuntime = currentRuntime;
-    currentRuntime = nextRuntime;
-    await closeRuntimeSafe(prevRuntime);
-    return { active_library_id: targetId, library: activeEntry };
-  };
+      await waitForWritesIdle();
+      await currentRuntime.services.command.runExclusive(async () => {});
+
+      // 排空在途写请求后复查：防止等待期间有请求刚启动发现作业或同步发现（P1）
+      currentRuntime.services.discoveryJobRunner.assertNoActiveJob();
+      currentRuntime.services.discoveryPipeline.assertNoSyncRun();
+
+      const prevConfig = currentRuntime.services.config;
+      const nextConfig: ServerConfig = {
+        ...prevConfig,
+        libraryDir: target.root_path,
+        libraryRealDir: target.root_path,
+        libraryName: path.basename(target.root_path) || target.root_path,
+        sessionSecret: "",
+      };
+      const nextWatcherEnabled =
+        options.watcherEnabled === false ? false : loadLocalMounts(target.root_path).watcherEnabled;
+
+      // 先就绪新库运行时再关旧库并原子切换引用；若新库打开/初始化失败，清理半成品并保持旧库完好（失败零副作用）
+      const nextRuntime = createLibraryRuntime(target.root_path, {
+        config: nextConfig,
+        watcherEnabled: nextWatcherEnabled,
+        discoverer: options.discoverer,
+        bootstrapToken: options.bootstrapToken,
+      });
+      try {
+        await nextRuntime.services.system.initializeOnBoot();
+        await runStartupLifecycleSweep({
+          store: nextRuntime.services.store,
+          collab: nextRuntime.services.collab,
+          auditChain: nextRuntime.services.auditChain,
+        });
+        if (nextRuntime.services.watcher.isEnabled()) {
+          await nextRuntime.services.watcher.start();
+        }
+      } catch (err) {
+        await closeRuntimeSafe(nextRuntime);
+        throw err;
+      }
+
+      let activeEntry: LibraryEntry;
+      try {
+        activeEntry = registry.markActive(targetId);
+      } catch (err) {
+        await closeRuntimeSafe(nextRuntime);
+        throw err;
+      }
+
+      const prevRuntime = currentRuntime;
+      currentRuntime = nextRuntime;
+      await closeRuntimeSafe(prevRuntime);
+      return { active_library_id: targetId, library: activeEntry };
+    });
 
   const switchLibrary = (targetId: string): Promise<SwitchLibraryResponse> => {
     const run = switchChain.then(() => performSwitch(targetId));
@@ -275,7 +292,7 @@ export function createApp(options: CreateAppOptions) {
   };
 
   const libraryControl = new LibraryControlService(registry, switchLibrary);
-  const app = buildHonoApp(services, libraryControl);
+  const app = buildHonoApp(services, libraryControl, switchGate);
 
   return { app, services, registry, switchLibrary };
 }
