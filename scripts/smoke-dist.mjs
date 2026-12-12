@@ -16,12 +16,16 @@ async function main() {
     throw new Error(`Missing built server entry: ${SERVER_DIST}. Run "pnpm build" first.`);
   }
 
-  const smokeVault = fs.mkdtempSync(path.join(os.tmpdir(), "cheeses-smoke-vault-"));
+  const smokeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "cheeses-smoke-vault-"));
+  const smokeVault = path.join(smokeRoot, "vault");
+  const smokeRegistry = path.join(smokeRoot, "libraries.json");
+  fs.mkdirSync(smokeVault, { recursive: true });
   const child = spawn(process.execPath, [SERVER_DIST], {
     cwd: REPO_ROOT,
     env: {
       ...process.env,
       CHEESES_LIBRARY_DIR: smokeVault,
+      CHEESES_LIBRARY_REGISTRY_PATH: smokeRegistry,
       CHEESES_AUTH_MODE: "disabled_local_only",
       HOST: "127.0.0.1",
       PORT: String(SMOKE_PORT),
@@ -73,7 +77,7 @@ async function main() {
         }),
       ]);
     }
-    fs.rmSync(smokeVault, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    fs.rmSync(smokeRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
 }
 

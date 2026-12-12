@@ -12,6 +12,7 @@ const GLOBAL_KEYS = {
   tempDirs: "__cheesesVitestTempDirs",
   sqliteCloseHooks: "__cheesesTestSqliteCloseHooks",
   defaultVault: "__cheesesVitestDefaultVault",
+  defaultRegistry: "__cheesesVitestDefaultRegistry",
 } as const;
 
 const g = globalThis as Record<string, unknown>;
@@ -99,6 +100,14 @@ if (!defaultSuiteVaultReal) {
 }
 process.env.CHEESES_LIBRARY_DIR = defaultSuiteVaultReal;
 
+let defaultSuiteRegistryDir = g[GLOBAL_KEYS.defaultRegistry] as string | undefined;
+if (!defaultSuiteRegistryDir) {
+  defaultSuiteRegistryDir = fs.mkdtempSync(path.join(os.tmpdir(), "cheeses-vitest-reg-"));
+  g[GLOBAL_KEYS.defaultRegistry] = defaultSuiteRegistryDir;
+}
+const defaultSuiteRegistryPath = path.join(defaultSuiteRegistryDir, "libraries.json");
+process.env.CHEESES_LIBRARY_REGISTRY_PATH = defaultSuiteRegistryPath;
+
 afterEach(() => {
   closeAllRegisteredSqliteHandles();
   for (const dir of [...createdTempDirs]) {
@@ -106,6 +115,7 @@ afterEach(() => {
     createdTempDirs.delete(dir);
   }
   process.env.CHEESES_LIBRARY_DIR = defaultSuiteVaultReal;
+  process.env.CHEESES_LIBRARY_REGISTRY_PATH = defaultSuiteRegistryPath;
 });
 
 afterAll(() => {
@@ -116,5 +126,8 @@ afterAll(() => {
   }
   if (defaultSuiteVaultReal) {
     rmDirSafe(defaultSuiteVaultReal);
+  }
+  if (defaultSuiteRegistryDir) {
+    rmDirSafe(defaultSuiteRegistryDir);
   }
 });

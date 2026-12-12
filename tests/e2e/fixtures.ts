@@ -653,9 +653,17 @@ export async function startIsolatedServer(options: {
   const port = options.port ?? (await allocateFreePort());
   const tsxCli = resolveTsxCli();
 
+  let isolatedRegistryDir: string | undefined;
+  let registryPath = options.extraEnv?.CHEESES_LIBRARY_REGISTRY_PATH?.trim();
+  if (!registryPath) {
+    isolatedRegistryDir = fs.mkdtempSync(path.join(os.tmpdir(), "cheeses-e2e-reg-"));
+    registryPath = path.join(isolatedRegistryDir, "libraries.json");
+  }
+
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     CHEESES_LIBRARY_DIR: options.vaultDir,
+    CHEESES_LIBRARY_REGISTRY_PATH: registryPath,
     CHEESES_AUTH_MODE: "disabled_local_only",
     HOST: "127.0.0.1",
     PORT: String(port),
@@ -691,6 +699,14 @@ export async function startIsolatedServer(options: {
     stopped = true;
     activeCleanups.delete(stop);
     await killProcessTree(child);
+    if (isolatedRegistryDir) {
+      fs.rmSync(isolatedRegistryDir, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 50,
+      });
+    }
   };
   activeCleanups.add(stop);
 
@@ -744,6 +760,15 @@ export async function runServerExpectExit(
     }
   }
 
+  let isolatedRegistryDir: string | undefined;
+  if (
+    !Object.prototype.hasOwnProperty.call(envOverrides, "CHEESES_LIBRARY_REGISTRY_PATH") &&
+    !env.CHEESES_LIBRARY_REGISTRY_PATH
+  ) {
+    isolatedRegistryDir = fs.mkdtempSync(path.join(os.tmpdir(), "cheeses-e2e-reg-"));
+    env.CHEESES_LIBRARY_REGISTRY_PATH = path.join(isolatedRegistryDir, "libraries.json");
+  }
+
   // --conditions=development：与 startIsolatedServer 同口径（v3.2 #65-E）
   const child = spawn(process.execPath, [tsxCli, "--conditions=development", SERVER_ENTRY], {
     cwd: REPO_ROOT,
@@ -762,30 +787,41 @@ export async function runServerExpectExit(
     stderr += buf.toString("utf8");
   });
 
-  const exited = await Promise.race([
-    new Promise<{ timedOut: false; exitCode: number | null; signal: NodeJS.Signals | null }>(
-      (resolve) => {
-        child.once("exit", (exitCode, signal) => resolve({ timedOut: false, exitCode, signal }));
-      },
-    ),
-    new Promise<{ timedOut: true }>((resolve) =>
-      setTimeout(() => resolve({ timedOut: true }), timeoutMs),
-    ),
-  ]);
+  try {
+    const exited = await Promise.race([
+      new Promise<{ timedOut: false; exitCode: number | null; signal: NodeJS.Signals | null }>(
+        (resolve) => {
+          child.once("exit", (exitCode, signal) => resolve({ timedOut: false, exitCode, signal }));
+        },
+      ),
+      new Promise<{ timedOut: true }>((resolve) =>
+        setTimeout(() => resolve({ timedOut: true }), timeoutMs),
+      ),
+    ]);
 
-  if (exited.timedOut) {
-    await killProcessTree(child);
-    throw new Error(
-      `预期进程非零退出，但 ${timeoutMs}ms 后仍在运行。\nstdout: ${stdout}\nstderr: ${stderr}`,
-    );
+    if (exited.timedOut) {
+      await killProcessTree(child);
+      throw new Error(
+        `预期进程非零退出，但 ${timeoutMs}ms 后仍在运行。\nstdout: ${stdout}\nstderr: ${stderr}`,
+      );
+    }
+
+    return {
+      exitCode: exited.exitCode,
+      signal: exited.signal,
+      stdout,
+      stderr,
+    };
+  } finally {
+    if (isolatedRegistryDir) {
+      fs.rmSync(isolatedRegistryDir, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 50,
+      });
+    }
   }
-
-  return {
-    exitCode: exited.exitCode,
-    signal: exited.signal,
-    stdout,
-    stderr,
-  };
 }
 
 function startLocalGatewayProxy(options: {
