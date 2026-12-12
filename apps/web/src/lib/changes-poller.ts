@@ -41,12 +41,21 @@ export function useChangesPoller(options?: UseChangesPollerOptions): UseChangesP
 
   const [hasRemoteChanges, setHasRemoteChanges] = useState(false);
   const [latestCursor, setLatestCursor] = useState(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const pollOnce = useCallback(async () => {
     if (!enabled || pollingRef.current) return;
     pollingRef.current = true;
     try {
       const res = await apiClient.fetchChangesSince(cursorRef.current);
+      if (!mountedRef.current) return;
       if (!initializedRef.current) {
         initializedRef.current = true;
         cursorRef.current = res.latest_cursor;

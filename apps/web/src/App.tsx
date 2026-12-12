@@ -359,7 +359,7 @@ function AppWorkspace({
         onToggleTheme={onToggleTheme}
       />
 
-      <RemoteChangesNotifier />
+      <RemoteChangesNotifier key={libraryGeneration} />
 
       {actionErrorBanner ? (
         <div className="shrink-0" data-testid="global-error-banner">

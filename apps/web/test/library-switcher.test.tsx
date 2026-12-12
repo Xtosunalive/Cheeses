@@ -27,6 +27,7 @@ vi.mock("@/lib/api-client", async (importOriginal) => {
       switchLibrary: vi.fn(),
       updateLibrary: vi.fn(),
       deleteLibrary: vi.fn(),
+      fetchChangesSince: vi.fn(),
     },
   };
 });
@@ -284,5 +285,58 @@ describe("LibrarySwitcher & ManageLibrariesModal", () => {
     } finally {
       fetchSpy.mockRestore();
     }
+  });
+
+  it("caps long library names on topbar trigger and dropdown items (D2)", async () => {
+    const user = userEvent.setup();
+    const longName = "极长知识库名称".repeat(12).slice(0, 80);
+    vi.mocked(apiClient.listLibraries).mockResolvedValue({
+      active_library_id: "lib-long",
+      libraries: [
+        { id: "lib-long", display_name: longName, root_path: "/tmp/long", last_opened_at: null },
+      ],
+    });
+
+    const client = createInteractiveQueryClient();
+    renderSwitcher(client);
+
+    const trigger = await screen.findByTestId("library-switcher-trigger");
+    expect(trigger.className).toContain("max-w-44");
+    expect(trigger.className).toContain("min-w-0");
+
+    await user.click(trigger);
+    const option = await screen.findByTestId("library-option-lib-long");
+    expect(option.className).toContain("max-w-64");
+    expect(option.className).toContain("min-w-0");
+  });
+
+  it("RemoteChangesNotifier resets polling cursor to 0 when remounted on libraryGeneration change (D1)", async () => {
+    const { RemoteChangesNotifier } = await import("@/components/shell/RemoteChangesBanner");
+    const fetchMock = vi.mocked(apiClient.fetchChangesSince);
+    fetchMock.mockResolvedValue({ cursor: 0, latest_cursor: 42, changes: [] });
+
+    const client = createInteractiveQueryClient();
+    const { rerender } = render(
+      <QueryClientProvider client={client}>
+        <RemoteChangesNotifier key={0} />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(0);
+    });
+
+    fetchMock.mockClear();
+    fetchMock.mockResolvedValue({ cursor: 0, latest_cursor: 3, changes: [] });
+
+    rerender(
+      <QueryClientProvider client={client}>
+        <RemoteChangesNotifier key={1} />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(0);
+    });
   });
 });

@@ -79,11 +79,13 @@ export function LibrarySwitcher({ libraryName, onLibrarySwitched }: LibrarySwitc
         key: lib.id,
         label: (
           <span
-            className="flex items-center justify-between gap-3"
+            className="flex max-w-64 min-w-0 items-center justify-between gap-3"
             data-testid={`library-option-${lib.id}`}
           >
-            <Typography.Text ellipsis>{lib.display_name}</Typography.Text>
-            {isActive ? <Check aria-hidden="true" /> : null}
+            <Typography.Text ellipsis={{ tooltip: lib.display_name }} className="min-w-0">
+              {lib.display_name}
+            </Typography.Text>
+            {isActive ? <Check className="shrink-0" aria-hidden="true" /> : null}
           </span>
         ),
       };
@@ -111,12 +113,14 @@ export function LibrarySwitcher({ libraryName, onLibrarySwitched }: LibrarySwitc
           type="text"
           size="small"
           loading={switchingId !== null}
-          className="hidden sm:inline-flex"
+          className="max-w-44 min-w-0 shrink-0"
           data-testid="library-switcher-trigger"
         >
-          <span className="flex items-center gap-1">
-            <Typography.Text ellipsis>{displayLabel || "选择知识库"}</Typography.Text>
-            <ChevronDown aria-hidden="true" />
+          <span className="flex min-w-0 items-center gap-1">
+            <Typography.Text ellipsis={{ tooltip: displayLabel }} className="min-w-0">
+              {displayLabel || "选择知识库"}
+            </Typography.Text>
+            <ChevronDown className="shrink-0" aria-hidden="true" />
           </span>
         </Button>
       </Dropdown>
