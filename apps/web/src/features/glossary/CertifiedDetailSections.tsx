@@ -9,7 +9,12 @@ import { Alert, Button, Collapse, Tag, Tooltip, theme } from "antd";
 import { ArrowRight, Plus, Trash2 } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 import { DetailSectionLabel } from "./ConceptDetailReadSections";
-import { EvidenceLineRow, parseEvidenceLineNo, useDetailTileStyle } from "./evidence-line";
+import {
+  EvidenceLineRow,
+  RemoveEvidenceButton,
+  parseEvidenceLineNo,
+  useDetailTileStyle,
+} from "./evidence-line";
 
 export function FormatErrorBanner({ formatError }: { formatError: FormatError }) {
   const { token } = theme.useToken();
@@ -240,7 +245,6 @@ export function EvidenceSection({
     evidenceByDocument && evidenceByDocument.length > 0
       ? evidenceByDocument
       : buildFallbackEvidenceGroups(evidence);
-  const reachedMinEvidence = minEvidenceCount > 0 && evidence.length <= minEvidenceCount;
 
   // 4A：文档数 ≤ 3 默认全部展开，> 3 默认展开前 2 篇，避免出处跨多文时页面过长。
   const defaultActiveKeys =
@@ -344,25 +348,13 @@ export function EvidenceSection({
                             group.source_exists &&
                             Boolean(onOpenDocument);
                           const removeAction = onRemoveEvidence ? (
-                            <Tooltip
-                              title={
-                                reachedMinEvidence
-                                  ? `至少保留 ${minEvidenceCount} 条来源证据`
-                                  : "移除此出处"
-                              }
-                              trigger={["hover", "focus"]}
-                            >
-                              <Button
-                                type="text"
-                                size="small"
-                                icon={<Trash2 />}
-                                disabled={removeDisabled || reachedMinEvidence}
-                                onClick={() => onRemoveEvidence(ev)}
-                                aria-label={`移除出处 ${formatLocatorLabel(ev.locator)}`}
-                                data-testid="btn-remove-evidence"
-                                data-locator={ev.locator}
-                              />
-                            </Tooltip>
+                            <RemoveEvidenceButton
+                              evidence={evidence}
+                              ev={ev}
+                              minimum={minEvidenceCount}
+                              disabled={removeDisabled}
+                              onRemove={onRemoveEvidence}
+                            />
                           ) : undefined;
                           return (
                             <EvidenceLineRow

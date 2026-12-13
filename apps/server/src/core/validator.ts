@@ -5,6 +5,7 @@ import {
   type DuplicateConceptNotice,
   type DuplicateWarning,
   type Evidence,
+  type EvidenceRef,
   MAX_KEY_POINTS,
   MAX_SUMMARY_LENGTH,
   MIN_KEY_POINTS,
@@ -238,7 +239,30 @@ export function evidenceIdentityKey(ev: {
   readonly locator: string;
   readonly excerpt: string;
 }): string {
-  return `${ev.document_id}::${ev.locator}::${ev.excerpt}`;
+  return JSON.stringify([ev.document_id, ev.locator, ev.excerpt]);
+}
+
+/** 直写和审批都只允许移除唯一可识别的历史摘录，合并时还要核对基线。 */
+export function validateEvidenceRemoval(
+  current: readonly Evidence[],
+  targets: readonly EvidenceRef[] | undefined,
+  base: readonly Evidence[] = current,
+): void {
+  for (const target of targets ?? []) {
+    const key = evidenceIdentityKey(target);
+    const matches = (ev: Evidence) => evidenceIdentityKey(ev) === key;
+    const live = current.filter(matches);
+    const original = base === current ? live : base.filter(matches);
+    if (
+      live.length !== 1 ||
+      original.length !== 1 ||
+      live[0]?.content_hash !== original[0]?.content_hash
+    ) {
+      if (base !== current)
+        throw new CheesesError(409, "CONFLICT_DISK_MODIFIED", "所选出处已变化，请刷新后重新核对。");
+      throw new CheesesError(422, "VALIDATION_ERROR", "无法唯一确定所选出处，请核对后再移除。");
+    }
+  }
 }
 
 /**

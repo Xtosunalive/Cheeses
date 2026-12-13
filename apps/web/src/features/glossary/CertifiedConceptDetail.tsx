@@ -77,6 +77,7 @@ export function CertifiedConceptDetail({
   const dirty = formDirty || removedEvidenceKeys.length > 0;
 
   const editInitRef = useRef<ConceptEditFormValues | null>(null);
+  const editVersion = useRef("");
   const snapshotRef = useRef("");
 
   const data = detailQuery.data;
@@ -117,6 +118,7 @@ export function CertifiedConceptDetail({
     if (!data) return;
     setFormError(null);
     setRemovedEvidenceKeys([]);
+    editVersion.current = data.file_sha256;
     editInitRef.current = buildInitialFormValues(data.concept);
     snapshotRef.current = serializeFormValues(editInitRef.current);
     setEditMode(true);
@@ -222,8 +224,23 @@ export function CertifiedConceptDetail({
             .filter((ev) => removedSet.has(evidenceKey(ev)))
             .map(({ document_id, locator, excerpt }) => ({ document_id, locator, excerpt }))
         : [];
+    if (
+      removedSet.size &&
+      (data.file_sha256 !== editVersion.current || removeEvidence.length !== removedSet.size)
+    ) {
+      setFormError("概念或所选出处已变化，请重新核对后再移除。");
+      return;
+    }
+    const { name, summary, key_points, properties } = data.concept;
+    if (removeEvidence.length) {
+      // 输入框只显示文本，混合编辑时也不能将未改动的数字或布尔值写成字符串。
+      for (const [key, original] of Object.entries(properties)) {
+        if (validated.data.properties[key] === String(original).trim())
+          validated.data.properties[key] = original;
+      }
+    }
     saveMutation.mutate({
-      ...validated.data,
+      ...(removeEvidence.length && !formDirty ? { name, summary, key_points } : validated.data),
       ...(removeEvidence.length > 0 ? { remove_evidence: removeEvidence } : {}),
       expected_file_sha256: data.file_sha256,
     });
@@ -265,6 +282,7 @@ export function CertifiedConceptDetail({
   const handleConflictReload = async () => {
     const refetched = await detailQuery.refetch();
     if (refetched.data && editMode) {
+      editVersion.current = refetched.data.file_sha256;
       const next = buildInitialFormValues(refetched.data.concept);
       editInitRef.current = next;
       snapshotRef.current = serializeFormValues(next);

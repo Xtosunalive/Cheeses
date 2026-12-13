@@ -127,7 +127,10 @@ export class TalosGovernanceGate {
         target_id: id,
         action_id: "concept.update_l3",
         base_file_sha256: input.expected_file_sha256,
-        base_snapshot: runtime.concept as unknown as Record<string, unknown>,
+        base_snapshot: (input.remove_evidence ? baseConcept : runtime.concept) as unknown as Record<
+          string,
+          unknown
+        >,
         patch_payload: input as unknown as Record<string, unknown>,
         conflict_fields: [],
       },

@@ -45,9 +45,10 @@ async function sha256Hex(text: string): Promise<string> {
     throw new Error("当前环境无法计算微调指纹，请直接应用原文草稿");
   }
   const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(digest))
+  const hex = Array.from(new Uint8Array(digest))
     .map((byte) => byte.toString(16).padStart(2, "0"))
     .join("");
+  return `sha256:${hex}`;
 }
 
 /**

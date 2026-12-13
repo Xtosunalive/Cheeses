@@ -246,8 +246,13 @@ export const apiClient = {
     return requestJson<DocumentsTreeResponse>(url);
   },
 
-  getDocumentDetail(id: string): Promise<DocumentDetailResponse> {
-    return requestJson<DocumentDetailResponse>(apiPathHelpers.documentById(id));
+  getDocumentDetail(id: string, options?: { ifMatch: string }): Promise<DocumentDetailResponse> {
+    return requestJson<DocumentDetailResponse>(
+      apiPathHelpers.documentById(id),
+      options
+        ? { cache: "no-store", headers: { "If-Match": JSON.stringify(options.ifMatch) } }
+        : undefined,
+    );
   },
 
   /** GET /api/settings — 治理配置总览（黑名单、监听开关）。 */

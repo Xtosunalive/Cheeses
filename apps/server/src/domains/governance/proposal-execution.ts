@@ -173,7 +173,8 @@ function buildUpdateConceptPayload(
   currentFileSha256: string,
 ): UpdateConceptRequest {
   const patch = proposal.patch_payload;
-  const base = proposal.base_snapshot;
+  // 旧移除申请可能附带入队时的中间快照，不能把未提交的字段当作修改。
+  const base: Record<string, unknown> = patch.remove_evidence ? {} : proposal.base_snapshot;
   const str = (key: string, fallback: string): string =>
     typeof patch[key] === "string"
       ? patch[key]

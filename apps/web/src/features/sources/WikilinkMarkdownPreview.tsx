@@ -26,6 +26,8 @@ export type {
 
 export interface WikilinkMarkdownPreviewProps {
   documentId?: string;
+  documentHash?: string;
+  onManageEvidence?: (id: string) => void;
   content: string;
   targetConceptMap?: Map<string, DocumentConceptTokenInfo>;
   lineBindingByLine?: Map<number, Map<string, DocumentConceptTokenInfo>>;
@@ -56,6 +58,8 @@ export interface WikilinkMarkdownPreviewProps {
 
 export function WikilinkMarkdownPreview({
   documentId,
+  documentHash,
+  onManageEvidence,
   content,
   targetConceptMap,
   lineBindingByLine,
@@ -355,6 +359,10 @@ export function WikilinkMarkdownPreview({
       onOpenInGraph ? (
         <ConceptHoverCard
           target={hoverTarget}
+          line={hoverTarget ? (rawLines[hoverTarget.lineNo - 1]?.trim() ?? "") : ""}
+          concepts={existingConcepts}
+          documentHash={documentHash}
+          onManageEvidence={onManageEvidence}
           documentId={documentId}
           onMouseEnter={cancelHoverClose}
           onMouseLeave={scheduleHoverClose}

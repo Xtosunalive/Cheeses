@@ -1,6 +1,7 @@
 import { formatLocatorLabel } from "@/lib/obsidian";
-import type { EvidenceRef } from "@cheeses/shared";
-import { theme } from "antd";
+import type { EvidenceRef, EvidenceWithStatus } from "@cheeses/shared";
+import { Button, Tooltip, theme } from "antd";
+import { Trash2 } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 
 /**
@@ -19,7 +20,7 @@ export function useDetailTileStyle(): CSSProperties {
 
 /** 来源证据稳定标识键（document_id + locator + excerpt，与服务端对齐）。 */
 export function evidenceKey(ev: EvidenceRef): string {
-  return `${ev.document_id}::${ev.locator}::${ev.excerpt}`;
+  return JSON.stringify([ev.document_id, ev.locator, ev.excerpt]);
 }
 
 /** 从 `L<n>` 形态 locator 解析行号（无法解析时回退 undefined）。 */
@@ -112,5 +113,45 @@ export function EvidenceLineRow({
     >
       {inner}
     </div>
+  );
+}
+
+export function RemoveEvidenceButton({
+  evidence,
+  ev,
+  minimum,
+  disabled,
+  onRemove,
+}: {
+  evidence: EvidenceWithStatus[];
+  ev: EvidenceWithStatus;
+  minimum: number;
+  disabled: boolean;
+  onRemove: (ev: EvidenceWithStatus) => void;
+}) {
+  const duplicate = evidence.filter((item) => evidenceKey(item) === evidenceKey(ev)).length !== 1;
+  const reachedMin = evidence.length <= minimum;
+  return (
+    <Tooltip
+      title={
+        duplicate
+          ? "存在完全相同的出处，无法单独移除"
+          : reachedMin
+            ? `至少保留 ${minimum} 条来源证据`
+            : "移除此出处"
+      }
+      trigger={["hover", "focus"]}
+    >
+      <Button
+        type="text"
+        size="small"
+        icon={<Trash2 />}
+        disabled={disabled || duplicate || reachedMin}
+        onClick={() => onRemove(ev)}
+        aria-label={`移除出处 ${formatLocatorLabel(ev.locator)}`}
+        data-testid="btn-remove-evidence"
+        data-locator={ev.locator}
+      />
+    </Tooltip>
   );
 }

@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import {
+  type AuthContext,
   CheesesError,
   type ConceptFrontmatter,
   type ConceptWriteResponse,
@@ -17,6 +18,7 @@ import type { CommandKernel } from "./command.js";
 import { alignEvidencePaths } from "./evidence-paths.js";
 import { parseConceptFile, serializeConceptMarkdown } from "./loader-concepts.js";
 import { sha256Hex } from "./loader-truth.js";
+import { verifyWikiSources } from "./loader-wiki-sources.js";
 import { verifyWikiDraftCas } from "./validator-ai.js";
 
 /**
@@ -34,6 +36,7 @@ export async function applyWikiDraftImpl(
   conceptId: string,
   input: WikiApplyRequest,
   actorUserId?: string,
+  auth?: AuthContext,
 ): Promise<ConceptWriteResponse> {
   const runtime = kernel.store.getConceptById(conceptId);
   if (
@@ -108,6 +111,7 @@ export async function applyWikiDraftImpl(
     certification: runtime.concept.certification,
     ontology_version: nextVersion,
     properties: runtime.concept.properties,
+    ...(runtime.concept.type ? { type: runtime.concept.type } : {}),
     // 证据路径按活文档现路径落盘（#76）
     evidence: alignEvidencePaths(runtime.concept.evidence, kernel.store),
     lifecycle: runtime.concept.lifecycle,
@@ -123,6 +127,21 @@ export async function applyWikiDraftImpl(
   const patchedBody = applyWikiToFreeform(split.bodyRaw, finalMarkdown, input.mode);
   const proposedMarkdown = serializeConceptMarkdown(nextFrontmatter, patchedBody);
 
+  if (runtime.file_sha256 !== actualSha256) {
+    throw new CheesesError(409, "CONFLICT_DISK_MODIFIED", "概念版本尚未同步，请刷新后重试。");
+  }
+  verifyWikiSources(kernel.libraryRealDir, kernel.store, runtime.concept, auth);
+  // 核对多份原文可能耗时，不能用核对前的概念快照覆盖期间保存的手写内容。
+  if (
+    runtime.concept.evidence.length &&
+    (!fs.existsSync(absPath) || sha256Hex(fs.readFileSync(absPath)) !== actualSha256)
+  ) {
+    throw new CheesesError(
+      409,
+      "CONFLICT_DISK_MODIFIED",
+      "核对出处期间概念页已变化，请查看最新版本后再应用。",
+    );
+  }
   const newSha256 = await kernel.atomicWriteRel(runtime.concept.note_path, proposedMarkdown);
   await kernel.bumpAndPersistOntologyVersionUnlocked(nextVersion);
 

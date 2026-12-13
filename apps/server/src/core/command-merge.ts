@@ -18,6 +18,7 @@ import {
   validateConceptKnowledgeGranularity,
   validateConceptNameNotEmpty,
   validateConceptTypeKey,
+  validateEvidenceRemoval,
   validateProperties,
 } from "./validator.js";
 
@@ -91,6 +92,11 @@ export async function mergeAndApplyConceptUpdateImpl(
   }
 
   const currentParsed = parseConceptFile(diskRaw, runtime.concept.note_path);
+  validateEvidenceRemoval(
+    currentParsed.concept.evidence,
+    input.remove_evidence,
+    baseConcept.evidence,
+  );
   const mergeResult = mergeConceptThreeWay(baseConcept, currentParsed.concept, input);
   if (mergeResult.conflict) {
     throw new CheesesError(

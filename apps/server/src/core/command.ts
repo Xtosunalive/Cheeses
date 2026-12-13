@@ -316,7 +316,7 @@ export class CommandService implements CommandKernel {
       "L3",
       conceptId,
       auth,
-      (uid) => applyWikiDraftImpl(this, conceptId, input, uid),
+      (uid) => applyWikiDraftImpl(this, conceptId, input, uid, auth),
       conceptRevisionFromWriteResponse,
     );
   }
