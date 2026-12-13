@@ -186,7 +186,6 @@ function buildUpdateConceptPayload(
     if (Array.isArray(base[key])) return base[key].map(String);
     return [...fallback];
   };
-
   return {
     name: str("name", current.name),
     ...(patch.type !== undefined ? { type: patch.type as UpdateConceptRequest["type"] } : {}),
