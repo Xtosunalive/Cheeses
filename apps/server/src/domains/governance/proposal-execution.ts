@@ -189,6 +189,7 @@ function buildUpdateConceptPayload(
 
   return {
     name: str("name", current.name),
+    ...(patch.type !== undefined ? { type: patch.type as UpdateConceptRequest["type"] } : {}),
     summary: str("summary", current.summary),
     key_points: strArr("key_points", current.key_points),
     aliases: strArr("aliases", current.aliases),
