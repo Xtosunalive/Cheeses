@@ -709,15 +709,43 @@ describe("v3.5 M32 概念库信息架构收敛（ADR-110）", () => {
       );
     });
 
-    it("保存失败时提示并恢复原内容，不残留编辑态（失败零副作用）", async () => {
+    it("保存失败时提示并保留编辑态与草稿，原内容不被改写，原样重试即可成功（失败零副作用）", async () => {
       const user = userEvent.setup();
-      vi.mocked(apiClient.updateDomain).mockRejectedValue(new Error("500"));
+      vi.mocked(apiClient.updateDomain).mockRejectedValueOnce(new Error("500"));
       renderWorkspace();
-      await startEditing(user, "注定失败的草稿");
+      await startEditing(user, "第一次失败的草稿");
 
       await user.click(screen.getByTestId("btn-save-domain-description"));
-      expect(await screen.findByText("知识域说明保存失败，已恢复原内容")).toBeTruthy();
-      await waitFor(() => expect(screen.queryByTestId("domain-description-input")).toBeNull());
+      expect(await screen.findByText("知识域说明保存失败，请重试")).toBeTruthy();
+      expect((screen.getByTestId("domain-description-input") as HTMLInputElement).value).toBe(
+        "第一次失败的草稿",
+      );
+      expect(screen.queryByTestId("domain-description-text")).toBeNull();
+      // 失败零副作用：域清单真身仍是原说明，且只发过这一次写请求
+      expect(storedDomains.domains.find((domain) => domain.id === "dom-eng")?.description).toBe(
+        "软件工程与架构规范",
+      );
+      expect(apiClient.updateDomain).toHaveBeenCalledTimes(1);
+
+      // 原样重试走同一写通道：成功后退出编辑态并显示新说明
+      await user.click(screen.getByTestId("btn-save-domain-description"));
+      expect(await screen.findByText("已保存知识域说明")).toBeTruthy();
+      await waitFor(() =>
+        expect(screen.getByTestId("domain-description-text").textContent).toBe("第一次失败的草稿"),
+      );
+      expect(apiClient.updateDomain).toHaveBeenCalledTimes(2);
+    });
+
+    it("保存失败后可「取消」放弃草稿，回到原说明", async () => {
+      const user = userEvent.setup();
+      vi.mocked(apiClient.updateDomain).mockRejectedValueOnce(new Error("500"));
+      renderWorkspace();
+      await startEditing(user, "放弃的草稿");
+      await user.click(screen.getByTestId("btn-save-domain-description"));
+      await screen.findByText("知识域说明保存失败，请重试");
+
+      await user.click(screen.getByTestId("btn-cancel-domain-description"));
+      expect(screen.queryByTestId("domain-description-input")).toBeNull();
       expect(screen.getByTestId("domain-description-text").textContent).toBe("软件工程与架构规范");
     });
 

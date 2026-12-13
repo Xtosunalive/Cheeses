@@ -677,7 +677,7 @@ test.describe("cheeses v2.0 M16 E2E（剧本 19：Glossary 顶层换壳、作者
         "保存成功后的新说明",
       );
 
-      // 保存失败：提示并恢复原内容，服务端零改动（失败零副作用）
+      // 保存失败：提示并保留编辑态与草稿（#106），服务端零改动（失败零副作用）；原样重试走真实接口成功
       const patchPattern = `**/api/domains/${engId}`;
       await page.route(patchPattern, (route) =>
         route.request().method() === "PATCH"
@@ -689,11 +689,10 @@ test.describe("cheeses v2.0 M16 E2E（剧本 19：Glossary 顶层换壳、作者
           : route.continue(),
       );
       await descText.click();
-      await descInput.fill("注定保存失败的草稿");
+      await descInput.fill("重试后保存的新说明");
       await page.getByTestId("btn-save-domain-description").click();
-      await expect(appToast(page)).toContainText("知识域说明保存失败，已恢复原内容");
-      await expect(descText).toHaveText("保存成功后的新说明");
-      await page.unroute(patchPattern);
+      await expect(appToast(page)).toContainText("知识域说明保存失败，请重试");
+      await expect(descInput).toHaveValue("重试后保存的新说明");
       const afterFailure = await api.expectSuccess(
         "GET",
         API_PATHS.DOMAINS,
@@ -702,6 +701,11 @@ test.describe("cheeses v2.0 M16 E2E（剧本 19：Glossary 顶层换壳、作者
       expect(afterFailure.domains.find((domain) => domain.id === engId)?.description).toBe(
         "保存成功后的新说明",
       );
+      await page.unroute(patchPattern);
+
+      await page.getByTestId("btn-save-domain-description").click();
+      await expect(appToast(page)).toContainText("已保存知识域说明");
+      await expect(descText).toHaveText("重试后保存的新说明");
 
       // 离开守卫（检查单 #21）：留在本页保留草稿；放弃并离开切换作用域且不二次确认
       await descText.click();

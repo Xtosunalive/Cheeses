@@ -18,7 +18,8 @@ export interface DomainDescriptionInlineProps {
  * `PATCH /api/domains/:id`（部分更新，只提交 description）；非 Owner 只读。
  * 沿用既有内联表单惯例——尾部「取消」文字按钮 + 纯图标「保存」，有未保存改动时注册脏会话
  * （切作用域 / 切页 / 切库 / 登出统一由离开守卫确认）；空描述时 Owner 见「添加说明」，
- * 非 Owner 不渲染占位。保存成功 / 失败走全站统一 Toast（ADR-037）；失败回滚为编辑前的值（失败零副作用）。
+ * 非 Owner 不渲染占位。保存成功 / 失败走全站统一 Toast（ADR-037）；失败时保留编辑态与草稿供重试或取消，
+ * 不写缓存、不落盘（失败零副作用）。
  */
 export function DomainDescriptionInline({ domain, isOwner }: DomainDescriptionInlineProps) {
   const { token } = theme.useToken();
@@ -49,8 +50,7 @@ export function DomainDescriptionInline({ domain, isOwner }: DomainDescriptionIn
       toast.success("已保存知识域说明");
     },
     onError: () => {
-      setEditing(false);
-      toast.error("知识域说明保存失败，已恢复原内容");
+      toast.error("知识域说明保存失败，请重试");
     },
   });
 
