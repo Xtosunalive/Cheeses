@@ -64,6 +64,26 @@ async function toggleUntilDark(page: Page): Promise<void> {
     .toBe(true);
 }
 
+/** rc-motion 进场类（缩放 / 淡入）：挂着期间浮层内容绕屏幕中心缩放。 */
+const OPEN_MOTION_SELECTOR = ".ant-zoom-appear, .ant-zoom-enter, .ant-fade-appear, .ant-fade-enter";
+
+/**
+ * 等开窗动画彻底结束再驱动指针。antd 的缩放动画在浮层首帧按原尺寸绘制之后才挂上起始态（scale 0.2），
+ * 所以「此刻没有动画类」不等于已静止，须自浮层可见起观察满一个动画周期。动画期间内容绕屏幕中心
+ * 缩放，会让指针下方的卡片换人：悬停展开被清掉后，卡片回到静止指针下时按「卡片移到指针下」不再
+ * 展开（E2E 实证的偶发失效）。
+ */
+async function waitForOpenMotionSettled(page: Page, visibleSince: number): Promise<void> {
+  await expect
+    .poll(
+      async () =>
+        Date.now() - visibleSince >= 500 &&
+        (await page.locator(OPEN_MOTION_SELECTOR).count()) === 0,
+      { timeout: 5_000 },
+    )
+    .toBe(true);
+}
+
 test.describe("cheeses v1.2 M6 浏览器级 E2E（剧本 9 / 剧本 14：按行号消歧同名概念 / 多候选浮条 / 概念库 3 分组视角 / 出处按文档聚合直跳行号）", () => {
   test("11. 剧本 9①+② 完整闭环：L5/L20 同名 token 软提醒落盘独立分色、L30 划词多候选浮条关联、⌘K 与下拉消歧、3 分组视角与出处聚合直跳行号", async ({
     page,
@@ -351,6 +371,7 @@ test.describe("cheeses v1.2 M6 浏览器级 E2E（剧本 9 / 剧本 14：按行�
       // 可见性断言须落在有实体尺寸的 .ant-modal 面板上
       const modal = page.locator('[data-testid="concept-group-modal"] .ant-modal');
       await expect(modal).toBeVisible();
+      const modalVisibleAt = Date.now();
       await expect(modal).toContainText("默认知识域");
       await expect(modal.getByTestId("concept-group-modal-count")).toHaveText("25");
       // 弹窗内不加跳转入口（卡头单入口）；弹窗卡为 ConceptMiniCard modal 变体（与小卡动作一致）
@@ -363,6 +384,7 @@ test.describe("cheeses v1.2 M6 浏览器级 E2E（剧本 9 / 剧本 14：按行�
       await expect(modalFooter.getByRole("button")).toHaveCount(0);
       await expect(modalCards).toHaveCount(25);
       // 弹窗卡与小卡同一就地展开口径（用户裁决 2026-12-05）：悬停展开简介 + 路径
+      await waitForOpenMotionSettled(page, modalVisibleAt);
       await modalCards.first().hover();
       await expect(modalCards.first()).toHaveAttribute("aria-expanded", "true");
       await expect(modalCards.first().getByTestId("concept-card-expansion")).not.toBeEmpty();
