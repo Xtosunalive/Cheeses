@@ -1,6 +1,6 @@
 import type { ConceptGroupBy } from "@cheeses/shared";
-import { Button, Dropdown, Input, Select, Tooltip, theme } from "antd";
-import { Check, ChevronDown, Plus, Search } from "lucide-react";
+import { Button, Dropdown, Input, Select, Typography, theme } from "antd";
+import { Check, ChevronDown, Search } from "lucide-react";
 import { type FocusEvent, useState } from "react";
 import type { ConceptOverviewGroupBy } from "./concept-overview-layout";
 
@@ -15,23 +15,35 @@ export interface ConceptFilterCapsuleProps {
   onTagChange?: (next: string) => void;
   groupBy?: ConceptOverviewGroupBy;
   onGroupByChange?: (next: ConceptOverviewGroupBy) => void;
-  onCreateConcept?: () => void;
+  /** v3.5 M32：具体知识域内隐藏恒为单组的「按知识域」视角。 */
+  inDomain?: boolean;
 }
 
 /** v3.1 M25：新增「按概念类型 / 按生命周期」两个前端本地分组维度（不传 server group_by）。 */
 const GROUP_BY_OPTIONS: ReadonlyArray<{ label: string; value: ConceptOverviewGroupBy }> = [
-  { label: "按知识域（默认）", value: "domain" },
+  { label: "按知识域", value: "domain" },
   { label: "按目录", value: "dir" },
   { label: "按文件", value: "file" },
   { label: "按概念类型", value: "type" },
   { label: "按生命周期", value: "lifecycle" },
 ];
 
+/** v3.5 M32（ADR-110 ②）：域内可选视角，默认视角「按概念类型」置首。 */
+const DOMAIN_GROUP_BY_OPTIONS: ReadonlyArray<{ label: string; value: ConceptOverviewGroupBy }> = [
+  { label: "按概念类型", value: "type" },
+  { label: "按目录", value: "dir" },
+  { label: "按文件", value: "file" },
+  { label: "按生命周期", value: "lifecycle" },
+];
+
 /**
  * 吸顶胶囊控制舱（v1.2 ADR-068 ③ / 契约 07 §三.8）：搜索 + 标签 Select + 分组视角
- * Dropdown 融合为一条胶囊（表头常驻视口顶部，等效吸顶），右侧「新建概念」按钮不动。
+ * Dropdown 融合为一条胶囊（表头常驻视口顶部，等效吸顶）。
  * 聚焦态 colorPrimary 描边 + controlOutline 淡底光晕（token 承担）；搜索 placeholder
  * 对齐 `GET /api/concepts?q=` 实际匹配面；视角下拉当前项带 ✓，选完即查。
+ * v3.5 M32：触发器前加「分组」字样区分于排序控件；默认值随作用域变化，故不再标「（默认）」；
+ * 「新建概念」主按钮与「治理」下拉改由列表层排在工具条右端（主操作居右，ADR-066），
+ * 胶囊自身撑满该行余宽（治理入口收起后不再留空档，搜索框宽度随窗口自适应）。
  */
 export function ConceptFilterCapsule({
   searchText,
@@ -42,7 +54,7 @@ export function ConceptFilterCapsule({
   onTagChange,
   groupBy,
   onGroupByChange,
-  onCreateConcept,
+  inDomain = false,
 }: ConceptFilterCapsuleProps) {
   const { token } = theme.useToken();
   const [capsuleFocused, setCapsuleFocused] = useState(false);
@@ -51,8 +63,9 @@ export function ConceptFilterCapsule({
 
   // 缺省不渲染视角下拉；渲染时以安全值参与比较，避免把 undefined 传给菜单
   const activeGroupBy: ConceptOverviewGroupBy = groupBy ?? "domain";
+  const groupByOptions = inDomain ? DOMAIN_GROUP_BY_OPTIONS : GROUP_BY_OPTIONS;
   const currentGroupByLabel =
-    GROUP_BY_OPTIONS.find((option) => option.value === activeGroupBy)?.label ?? activeGroupBy;
+    groupByOptions.find((option) => option.value === activeGroupBy)?.label ?? activeGroupBy;
 
   const handleCapsuleBlur = (event: FocusEvent<HTMLDivElement>) => {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
@@ -61,7 +74,8 @@ export function ConceptFilterCapsule({
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-2.5">
+    // flex-1：作为工具条行内的弹性单元撑满余宽（搜索框随窗口自适应），窄窗折行时独占一行
+    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
       <div
         className="cheeses-capsule-bar flex min-w-[320px] flex-1 items-center gap-1 rounded-full py-1 pl-4 pr-1.5"
         style={{
@@ -118,10 +132,13 @@ export function ConceptFilterCapsule({
               className="h-5 w-px shrink-0"
               style={{ background: token.colorBorderSecondary }}
             />
+            <Typography.Text type="secondary" className="micro shrink-0">
+              分组
+            </Typography.Text>
             <Dropdown
               trigger={["click"]}
               menu={{
-                items: GROUP_BY_OPTIONS.map((option) => ({
+                items: groupByOptions.map((option) => ({
                   key: option.value,
                   label: (
                     <span className="flex items-center justify-between gap-3">
@@ -152,18 +169,6 @@ export function ConceptFilterCapsule({
           </>
         ) : null}
       </div>
-
-      {onCreateConcept ? (
-        <Tooltip title="新建概念" trigger={["hover", "focus"]}>
-          <Button
-            type="primary"
-            aria-label="新建概念"
-            icon={<Plus />}
-            onClick={onCreateConcept}
-            data-testid="btn-create-concept"
-          />
-        </Tooltip>
-      ) : null}
     </div>
   );
 }

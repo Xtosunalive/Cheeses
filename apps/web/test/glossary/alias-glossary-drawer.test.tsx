@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { AliasGlossaryDrawer } from "@/features/glossary/AliasGlossaryDrawer";
 import { GlossaryAssistEntry } from "@/features/glossary/GlossaryAssistEntry";
+import { GlossaryDomainSidebar } from "@/features/glossary/GlossaryDomainSidebar";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { AuthProvider } from "@/lib/auth-context";
 import { ToastApiBinding } from "@/lib/toast";
@@ -96,9 +97,27 @@ describe("M25 AliasGlossaryDrawer", () => {
     cleanup();
   });
 
-  it("opens from GlossaryAssistEntry and renders the canonical table read-only with zero jargon", async () => {
-    renderWithAuth(<GlossaryAssistEntry />, true);
+  it("opens from the sidebar entry and renders the canonical table read-only with zero jargon", async () => {
+    // v3.5 M32（ADR-110 ①）：别名词典属全库配置，入口自列表工具条下沉到左侧二级栏底部，
+    // 三个作用域位置一致（「待我处理」视图同样可达）
+    renderWithAuth(
+      <GlossaryDomainSidebar
+        domains={[]}
+        scope={{ kind: "pending" }}
+        pendingCount={0}
+        isOwner={true}
+        onSelectScope={vi.fn()}
+        onCreateDomain={vi.fn()}
+        onOpenConceptTypes={vi.fn()}
+        onOpenAliasGlossary={vi.fn()}
+      />,
+      false,
+    );
     expect(screen.getByTestId("btn-open-alias-glossary-drawer")).not.toBeNull();
+
+    cleanup();
+    renderWithAuth(<GlossaryAssistEntry />, false);
+    expect(screen.queryByTestId("btn-open-alias-glossary-drawer")).toBeNull();
 
     cleanup();
     renderWithAuth(<AliasGlossaryDrawer open onClose={vi.fn()} />, true);

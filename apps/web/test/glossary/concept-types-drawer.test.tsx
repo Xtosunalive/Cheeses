@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { ConceptTypesDrawer } from "@/features/glossary/ConceptTypesDrawer";
 import { GlossaryAssistEntry } from "@/features/glossary/GlossaryAssistEntry";
+import { GlossaryDomainSidebar } from "@/features/glossary/GlossaryDomainSidebar";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { AuthProvider } from "@/lib/auth-context";
 import { ToastApiBinding } from "@/lib/toast";
@@ -203,15 +204,33 @@ describe("M24 ConceptTypesDrawer", () => {
     expect(screen.queryByTestId("app-toast")).toBeNull();
   });
 
-  it("shows entry button for non-Owner in GlossaryAssistEntry and renders drawer read-only", async () => {
+  it("shows the sidebar entry for non-Owner (v3.5: moved out of the toolbar) and renders drawer read-only", async () => {
     vi.mocked(apiClient.getAuthStatus).mockResolvedValue(CONTRIBUTOR_AUTH);
 
     renderWithAuth(<GlossaryAssistEntry />, true);
     await waitFor(() => {
       expect(apiClient.getAuthStatus).toHaveBeenCalled();
     });
+    // v3.5 M32（ADR-110 ①）：概念类型属全库配置，入口自列表工具条下沉到左侧二级栏底部
+    expect(screen.queryByTestId("btn-open-concept-types-drawer")).toBeNull();
+    expect(screen.getByTestId("btn-open-governance-menu")).not.toBeNull();
+
+    cleanup();
+    renderWithAuth(
+      <GlossaryDomainSidebar
+        domains={[]}
+        scope={{ kind: "pending" }}
+        pendingCount={0}
+        isOwner={false}
+        onSelectScope={vi.fn()}
+        onCreateDomain={vi.fn()}
+        onOpenConceptTypes={vi.fn()}
+        onOpenAliasGlossary={vi.fn()}
+      />,
+      false,
+    );
+    // 入口不区分角色（全员可看），写权限在抽屉内沿用 Owner 判定
     expect(screen.getByTestId("btn-open-concept-types-drawer")).not.toBeNull();
-    expect(screen.getByTestId("btn-open-cleanup-drawer")).not.toBeNull();
 
     cleanup();
     renderWithAuth(<ConceptTypesDrawer open onClose={vi.fn()} />, true);

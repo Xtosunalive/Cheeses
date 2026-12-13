@@ -10,9 +10,11 @@ import {
   DEFAULT_DOMAIN_NAME,
 } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Card, Empty, Select, Spin, Table, Typography, theme } from "antd";
+import { Card, Select, Spin, Table, Typography, theme } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
+import { ConceptEmptyState } from "./ConceptEmptyState";
+import { useConceptTypesQuery } from "./ConceptTypeField";
 import {
   type ConceptOverviewLocalGroupBy,
   groupConceptCardsLocally,
@@ -31,8 +33,9 @@ export interface ConceptTableViewProps {
   isError?: boolean;
   error?: unknown;
   onRetry?: () => void;
-  hasActiveFilters?: boolean;
   onResetFilters?: () => void;
+  /** v3.5 M32：列表层统一推导的空态（真空 / 筛选无结果 / 待确认候选另页处理）；表格内类型筛选生效时不使用。 */
+  emptyState?: ReactNode;
   onOpenCertified: (conceptId: string) => void;
   onOpenPending?: (pendingKey: string) => void;
 }
@@ -51,30 +54,15 @@ export function ConceptTableView({
   isError = false,
   error,
   onRetry,
-  hasActiveFilters = false,
   onResetFilters,
+  emptyState,
   onOpenCertified,
   onOpenPending,
 }: ConceptTableViewProps) {
   const { token } = theme.useToken();
   const [selectedType, setSelectedType] = useState<string | undefined>(undefined);
 
-  const typesQuery = useQuery({
-    queryKey: ["ontology-concept-types"],
-    queryFn: async () => {
-      if (typeof apiClient.listConceptTypes !== "function") {
-        return { items: [], ontology_version: 1 };
-      }
-      try {
-        return await apiClient.listConceptTypes();
-      } catch {
-        return { items: [], ontology_version: 1 };
-      }
-    },
-    enabled: conceptTypesProp === undefined,
-    staleTime: 30_000,
-    retry: false,
-  });
+  const typesQuery = useConceptTypesQuery(conceptTypesProp === undefined);
 
   const domainsQuery = useQuery({
     queryKey: queryKeys.domains,
@@ -356,13 +344,20 @@ export function ConceptTableView({
 
       {filteredItems.length === 0 ? (
         <Card className="py-8" data-testid="concept-table-empty">
-          <Empty description="没有符合当前筛选条件的概念">
-            {selectedType || hasActiveFilters ? (
-              <Button size="small" onClick={resetAll} data-testid="btn-reset-table-filters">
-                重置筛选
-              </Button>
-            ) : null}
-          </Empty>
+          {selectedType ? (
+            <ConceptEmptyState
+              variant="filtered"
+              onResetFilters={resetAll}
+              resetButtonTestId="btn-reset-table-filters"
+            />
+          ) : (
+            (emptyState ?? (
+              <ConceptEmptyState
+                variant="filtered"
+                onResetFilters={onResetFilters ? resetAll : undefined}
+              />
+            ))
+          )}
         </Card>
       ) : groupSections ? (
         <div className="space-y-4" data-testid="concept-table-grouped">

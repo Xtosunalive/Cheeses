@@ -49,9 +49,11 @@ test.describe("4 core views visual baseline (ADR-101)", () => {
       throw new Error("Isolated stack failed to start");
     }
 
-    // 1. 数据源（收件箱总览）
-    await page.goto(`${stack.webBaseUrl}/#/documents`, { waitUntil: "networkidle" });
-    await expect(page.getByTestId("nav-rail")).toBeVisible();
+    // 1. 数据源（收件箱总览）。原写法访问的 #/documents 不是合法路由，应用会回落到概念库首帧；
+    //    须走 #/sources，并等收件箱指标渲染完成再截（加载态只有一个 Spin，截下来不稳定）
+    await page.goto(`${stack.webBaseUrl}/#/sources`, { waitUntil: "networkidle" });
+    await expect(page.getByTestId("documents-view")).toBeVisible();
+    await expect(page.getByText("已索引文档")).toBeVisible();
     if (process.platform === "darwin") {
       await expect(page).toHaveScreenshot("view-sources.png", {
         animations: "disabled",

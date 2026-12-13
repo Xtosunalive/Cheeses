@@ -146,6 +146,7 @@ describe("SPEC concept group view (v1.2 M12 / 契约 07 §三.8)", () => {
   beforeEach(() => {
     setupDomShims();
     resetConceptViewMemory();
+    window.localStorage.removeItem("cheeses.glossary.groupBy");
     vi.mocked(apiClient.listConcepts).mockReset();
     vi.mocked(apiClient.listConcepts).mockImplementation(async (query) => {
       const status = query?.status ?? "all";
@@ -167,12 +168,17 @@ describe("SPEC concept group view (v1.2 M12 / 契约 07 §三.8)", () => {
     const input = await screen.findByTestId("concept-search-input");
     expect(input.getAttribute("placeholder")).toBe("搜索名称、别名、简介、要点、标签或摘录");
 
+    // v3.5 M32（ADR-110 ②）：默认值随作用域变化，触发器不再标「（默认）」；
+    // 「分组」字样把分组视角与排序控件区分开
+    const capsule = screen.getByTestId("concept-filter-capsule");
+    expect(capsule.textContent).toContain("分组");
+    expect(capsule.textContent).not.toContain("（默认）");
     const switcher = screen.getByTestId("concept-group-switcher");
-    expect(switcher.textContent).toContain("按知识域（默认）");
+    expect(switcher.textContent).toContain("按知识域");
 
     await user.click(switcher);
     const dirItem = await screen.findByRole("menuitem", { name: "按目录" });
-    expect(screen.getByRole("menuitem", { name: /按知识域（默认）/ })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "按知识域" })).toBeTruthy();
     await user.click(dirItem);
 
     await waitFor(() =>
@@ -181,6 +187,8 @@ describe("SPEC concept group view (v1.2 M12 / 契约 07 §三.8)", () => {
       ),
     );
     expect(screen.getByTestId("concept-group-switcher").textContent).toContain("按目录");
+    // 手动选择记入浏览器本地偏好（刷新后保留）
+    expect(window.localStorage.getItem("cheeses.glossary.groupBy")).toBe("dir");
   });
 
   it("group card renders count pill, at most 3 mini cards, no 更多, and jump only when present", async () => {
@@ -301,12 +309,11 @@ describe("SPEC concept group view (v1.2 M12 / 契约 07 §三.8)", () => {
     await user.click(groupCard);
     await screen.findByTestId("concept-group-modal");
     // 进详情前的内存快照：组卡页码 + 打开中的组 + 页码
-    // v3.1 M25：内存扩分组视角字段（默认域视角）
+    // v3.5 M32：分组视角改记入浏览器本地偏好（localStorage），返回态内存不再带分组字段
     expect(readConceptViewMemory()).toEqual({
       groupPage: 1,
       openGroupKey: "d-default",
       openGroupPage: 1,
-      groupBy: "domain",
     });
 
     cleanup();

@@ -310,7 +310,15 @@ describe("SPEC shell, graph and toast-era notification contracts", () => {
     expect(html).toContain('data-testid="concept-search-input"');
     expect(html).toContain('data-testid="concept-tag-filter"');
     expect(html).toContain('data-testid="concept-group-switcher"');
-    expect(html).toContain("按知识域（默认）");
+    // v3.5 M32（ADR-110 ①②）：触发器前带「分组」字样、不再标「（默认）」；
+    // 工具条右端收敛为「治理 ▾」+ 纯图标主操作，概念类型 / 别名词典入口不在工具条
+    expect(html).toContain("分组");
+    expect(html).toContain("按知识域");
+    expect(html).not.toContain("按知识域（默认）");
+    expect(html).toContain('data-testid="btn-open-governance-menu"');
+    expect(html).toContain('data-testid="btn-create-concept"');
+    expect(html).not.toContain('data-testid="btn-open-concept-types-drawer"');
+    expect(html).not.toContain('data-testid="btn-open-alias-glossary-drawer"');
 
     // 组卡：组名 + 计数药丸（总量唯一承担者）+ jump 按钮（无 jump 组不渲染）+ ≤3 张小卡
     expect(html).toContain('data-testid="concept-group-card" data-group-key="notes/安全"');

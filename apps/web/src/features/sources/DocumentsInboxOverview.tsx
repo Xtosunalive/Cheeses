@@ -14,7 +14,6 @@ import { toast } from "@/lib/toast";
 import type { DocumentDetailResponse, DocumentListItem } from "@cheeses/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button, Spin, Typography, theme } from "antd";
-import { CheckCircle2 } from "lucide-react";
 import { useState } from "react";
 import { AiConsentModal } from "./AiConsentModal";
 import { InboxRecentDocCard } from "./InboxRecentDocCard";
@@ -39,6 +38,7 @@ interface InboxTask {
  * - 待处理队列区头右上为统一批量「AI 发现」主按钮（运行中轻量显示 `发现中 X/Y`）；
  * - 队列内失败文档置顶（6px 红点 + 简明原因 +「重试发现」），下方紧接「原文有改动 / 同步」
  *   与「尚未提炼概念 / AI 发现」；无失败时保持原貌安静如鸡。
+ * - 队列为空时该区留空，只保留区头，不显示「已全部完成」说明块与引导文案。
  */
 export function DocumentsInboxOverview({
   items,
@@ -205,29 +205,8 @@ export function DocumentsInboxOverview({
               ) : null}
             </div>
 
-            {queue.length === 0 ? (
-              <div
-                className="flex flex-col items-center gap-2 rounded-[10px] px-6 py-10 text-center"
-                style={{
-                  background: token.colorBgLayout,
-                  border: `1px solid ${token.colorBorderSecondary}`,
-                }}
-                data-testid="inbox-empty"
-              >
-                <span
-                  className="flex h-9 w-9 items-center justify-center rounded-full"
-                  style={{ background: token.colorSuccessBg, color: token.colorSuccess }}
-                >
-                  <CheckCircle2 aria-hidden="true" />
-                </span>
-                <div className="font-medium" style={{ color: token.colorText }}>
-                  所有文档已同步并完成概念提炼
-                </div>
-                <p className="m-0 micro" style={{ color: token.colorTextTertiary }}>
-                  在 Obsidian 中修改或新增笔记后，待处理项会自动出现在这里
-                </p>
-              </div>
-            ) : (
+            {/* 队列为空即留空：不摆「已全部完成」说明块与引导文案（检查单 #14 零解释性废话） */}
+            {queue.length > 0 ? (
               <div
                 className="overflow-hidden rounded-[10px]"
                 style={{ border: `1px solid ${token.colorBorderSecondary}` }}
@@ -322,7 +301,7 @@ export function DocumentsInboxOverview({
                   );
                 })}
               </div>
-            )}
+            ) : null}
           </section>
 
           {recentIds.length > 0 ? (

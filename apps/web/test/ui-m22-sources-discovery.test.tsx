@@ -161,6 +161,23 @@ describe("v3.0 M22 方案 1B「数据源」统一 AI 发现入口与文件级失
     await waitFor(() => expect(batchBtn.textContent).toContain("发现中 7/12"));
   });
 
+  it("leaves the queue area empty when nothing is pending: no done-copy block, no rows", async () => {
+    mount(
+      <DocumentsInboxOverview
+        items={[BASE_DOC]}
+        total={1}
+        isLoading={false}
+        onSelectDocument={() => undefined}
+      />,
+    );
+
+    expect(await screen.findByText("待处理队列")).toBeTruthy();
+    expect(screen.queryAllByTestId("inbox-row")).toHaveLength(0);
+    expect(screen.queryByTestId("inbox-empty")).toBeNull();
+    expect(screen.queryByText("所有文档已同步并完成概念提炼")).toBeNull();
+    expect(screen.queryByText(/在 Obsidian 中修改或新增笔记后/)).toBeNull();
+  });
+
   it("renders 8px red dot on failed tree file nodes and single-line retry banner in document detail header", async () => {
     const user = userEvent.setup();
     const tree: DocumentTreeNode[] = [
