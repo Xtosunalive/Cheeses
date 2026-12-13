@@ -291,6 +291,8 @@ export function DocumentDetailView({
 
           <section>
             <WikilinkMarkdownPreview
+              onManageEvidence={onOpenCertifiedConcept}
+              documentHash={doc.content_hash}
               documentId={doc.id}
               content={content_markdown}
               targetConceptMap={targetConceptMap}

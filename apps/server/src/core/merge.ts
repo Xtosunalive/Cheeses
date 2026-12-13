@@ -138,31 +138,18 @@ function mergeEvidenceSet(
   }
 
   const baseKeys = new Set(baseList.map(evidenceIdentityKey));
-  const currentKeys = new Set(currentList.map(evidenceIdentityKey));
   const incomingKeys = new Set(incoming.items.map(evidenceIdentityKey));
-
-  const removedByCurrent = new Set([...baseKeys].filter((k) => !currentKeys.has(k)));
-  const removedByIncoming = new Set([...baseKeys].filter((k) => !incomingKeys.has(k)));
-
-  const merged: Evidence[] = [];
-  const seen = new Set<string>();
-  const pushUnique = (ev: Evidence) => {
-    const k = evidenceIdentityKey(ev);
-    if (!seen.has(k)) {
-      seen.add(k);
-      merged.push(ev);
-    }
-  };
-
-  for (const ev of currentList) {
-    if (!removedByIncoming.has(evidenceIdentityKey(ev))) {
-      pushUnique(ev);
-    }
-  }
+  // 只应用本次增删差量，当前版本未被选中的重复历史记录也要逐条保留。
+  const merged = currentList.filter((ev) => {
+    const key = evidenceIdentityKey(ev);
+    return !baseKeys.has(key) || incomingKeys.has(key);
+  });
+  const seen = new Set(merged.map(evidenceIdentityKey));
   for (const ev of incoming.items) {
-    const k = evidenceIdentityKey(ev);
-    if (!baseKeys.has(k) && !removedByCurrent.has(k)) {
-      pushUnique(ev);
+    const key = evidenceIdentityKey(ev);
+    if (!baseKeys.has(key) && !seen.has(key)) {
+      seen.add(key);
+      merged.push(ev);
     }
   }
 

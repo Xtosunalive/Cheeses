@@ -6,12 +6,14 @@ import { Button, Popconfirm, Spin, Tag, Typography, theme } from "antd";
 import { X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { HoverEvidence } from "./HoverEvidence";
+import type { ExistingConceptOption } from "./SelectionToolbar";
 import type { ConceptHoverTarget } from "./useConceptHoverCard";
 
 /**
  * 悬停/点击概念浮卡（1:1 移植 MoonBeam NoteHoverCard.tsx 定位与事件隔离逻辑，严守 AntD Token）：
  * - 定位：`useLayoutEffect` 优先锚点上方，空间不足自动翻转下方，左右视口夹紧，`createPortal` 防裁切；
- * - 已确认态：展示名称、别名、简介、前 2 条核心要点、1 跳关系 Tag，支持「编辑」「图谱」「移除此行出处」；
+ * - 已确认态：展示名称、别名、简介、前 2 条核心要点、1 跳关系 Tag，支持「编辑」「图谱」「核对出处」；
  * - 待确认态：展示琥珀点、名称、预填简介与要点（空时回落摘录），满足 VAL-03 显示 1 击「确认并落盘」，
  *   未满足显示「补全并确认」，次按钮均为「忽略」（Popconfirm 永久驳回）。
  */
@@ -19,6 +21,10 @@ import type { ConceptHoverTarget } from "./useConceptHoverCard";
 export interface ConceptHoverCardProps {
   readonly target: ConceptHoverTarget | null;
   readonly documentId: string;
+  readonly documentHash?: string;
+  readonly line: string;
+  readonly concepts: ExistingConceptOption[];
+  readonly onManageEvidence?: (id: string) => void;
   readonly onMouseEnter: () => void;
   readonly onMouseLeave: () => void;
   readonly onClose: () => void;
@@ -30,6 +36,10 @@ export interface ConceptHoverCardProps {
 export function ConceptHoverCard({
   target,
   documentId,
+  documentHash,
+  line,
+  concepts,
+  onManageEvidence,
   onMouseEnter,
   onMouseLeave,
   onClose,
@@ -99,42 +109,6 @@ export function ConceptHoverCard({
     },
   });
 
-  const removeEvidenceMutation = useMutation({
-    mutationFn: () => {
-      const detail = certifiedQuery.data;
-      if (!detail || !target) throw new Error("概念详情未就绪");
-      const locator = `L${target.lineNo}`;
-      const matched = detail.evidence.find(
-        (ev) => ev.document_id === documentId && ev.locator === locator,
-      );
-      if (!matched) throw new Error("此行未绑定显式出处，无需移除");
-      return apiClient.updateConcept(detail.concept.id, {
-        name: detail.concept.name,
-        aliases: detail.concept.aliases,
-        summary: detail.concept.summary,
-        key_points: detail.concept.key_points,
-        tags: detail.concept.tags,
-        properties: detail.concept.properties,
-        remove_evidence: [
-          {
-            document_id: matched.document_id,
-            locator: matched.locator,
-            excerpt: matched.excerpt,
-          },
-        ],
-        expected_file_sha256: detail.file_sha256,
-      });
-    },
-    onSuccess: async () => {
-      onClose();
-      toast.success("已移除此行出处绑定");
-      await queryClient.invalidateQueries();
-    },
-    onError: (err) => {
-      toast.error(err instanceof ApiClientError ? err.message : "移除出处失败，请刷新后重试。");
-    },
-  });
-
   const contentVersion =
     target?.kind === "certified"
       ? `${certifiedQuery.dataUpdatedAt}:${certifiedQuery.isLoading}`
@@ -166,14 +140,7 @@ export function ConceptHoverCard({
   const isLoading = target.kind === "certified" ? certifiedQuery.isLoading : pendingQuery.isLoading;
   const certifiedDetail = target.kind === "certified" ? certifiedQuery.data : undefined;
   const pendingDetail = target.kind === "pending" ? pendingQuery.data : undefined;
-  const matchingCertifiedEvidence = certifiedDetail?.evidence.find(
-    (ev) => ev.document_id === documentId && ev.locator === `L${target.lineNo}`,
-  );
-  const busy =
-    confirmPendingMutation.isPending ||
-    rejectPendingMutation.isPending ||
-    removeEvidenceMutation.isPending;
-
+  const busy = confirmPendingMutation.isPending || rejectPendingMutation.isPending;
   const cardNode = (
     <aside
       ref={cardRef}
@@ -186,6 +153,8 @@ export function ConceptHoverCard({
         left: pos.left,
         top: pos.top,
         width: 320,
+        maxHeight: "calc(100vh - 24px)",
+        overflowY: "auto",
         maxWidth: "calc(100vw - 24px)",
         zIndex: 1060,
         background: token.colorBgElevated,
@@ -296,19 +265,17 @@ export function ConceptHoverCard({
                 图谱
               </Button>
             </div>
-            {matchingCertifiedEvidence ? (
-              <Button
-                size="small"
-                type="text"
-                danger
-                loading={removeEvidenceMutation.isPending}
-                disabled={busy}
-                onClick={() => removeEvidenceMutation.mutate()}
-                data-testid="hover-card-remove-evidence-btn"
-              >
-                移除此行出处
-              </Button>
-            ) : null}
+            <HoverEvidence
+              key={JSON.stringify([documentId, target.ref, target.lineNo])}
+              detail={certifiedDetail}
+              documentId={documentId}
+              lineNo={target.lineNo}
+              line={line}
+              documentHash={documentHash}
+              concepts={concepts}
+              onClose={onClose}
+              onManage={onManageEvidence}
+            />
           </div>
         </>
       ) : pendingDetail ? (

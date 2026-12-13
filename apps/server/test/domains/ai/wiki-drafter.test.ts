@@ -6,7 +6,7 @@ import {
   DEFAULT_DOMAIN_ID,
   LOCAL_OWNER_AUTH_CONTEXT,
 } from "@cheeses/shared";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { closeSqliteHandlesInDir } from "../../../../../vitest.setup.js";
 import { createApp } from "../../../src/app.js";
 import {
@@ -131,6 +131,108 @@ function buildDrafter(services: ReturnType<typeof createApp>["services"], caller
 }
 
 describe("WikiDrafter + applyWikiDraft（双指纹 CAS）", () => {
+  it("已存的历史推荐截断摘录只在原版本且能重现时可应用", async () => {
+    const { services, vaultDir, conceptId } = await seedAuthorizedConcept();
+    const rel = "notes/long.md";
+    const file = path.join(vaultDir, rel);
+    fs.writeFileSync(file, `JWT ${"验证内容。".repeat(48)}`);
+    await services.documents.scanLibrary();
+    const doc = services.store.getDocumentByRelPath(rel)!.document;
+    const hit = services.store.wakeup(conceptId).suggestions[0]!;
+    expect(hit.excerpt.endsWith("…")).toBe(true);
+    const current = services.store.getConceptById(conceptId)!;
+    await services.command.updateConcept(conceptId, {
+      name: current.concept.name,
+      summary: current.concept.summary,
+      key_points: current.concept.key_points,
+      expected_file_sha256: current.file_sha256,
+      append_evidence: {
+        document_id: doc.id,
+        relative_path: rel,
+        content_hash: doc.content_hash,
+        locator: hit.locator,
+        excerpt: hit.excerpt,
+      },
+    });
+    setEnv("CHEESES_AI_WIKI_BASE_URL", "https://cloud.example.com/v1");
+    setEnv("CHEESES_AI_WIKI_MODEL", "mock-wiki");
+    setEnv("CHEESES_AI_WIKI_API_KEY_VAR", "CHEESES_TEST_WIKI_KEY");
+    setEnv("CHEESES_TEST_WIKI_KEY", "k");
+    const draft = await buildDrafter(services, makeFakeLlm(DRAFT_BODY).caller).draftWiki({
+      conceptId,
+      oneTimeConsent: true,
+    });
+    const apply = () =>
+      services.command.applyWikiDraft(conceptId, {
+        draft_id: draft.draft_id,
+        base_file_sha256: draft.base_file_sha256,
+        draft_sha256: draft.draft_sha256,
+        mode: "fill",
+      });
+    const original = fs.readFileSync(file);
+    fs.appendFileSync(file, "改变截断部分。");
+    await expect(apply()).rejects.toMatchObject({ status: 422 });
+    fs.writeFileSync(file, original);
+    await expect(apply()).resolves.toMatchObject({ concept: { id: conceptId } });
+  });
+
+  it("核对来源期间概念被外部改写，仍保护手写内容并保留草稿", async () => {
+    const { services, vaultDir, conceptId, notePath } = await seedAuthorizedConcept();
+    const rel = "notes/source.md";
+    const source = path.join(vaultDir, rel);
+    const note = path.join(vaultDir, notePath);
+    const excerpt = "JWT 示例。";
+    fs.writeFileSync(source, excerpt);
+    await services.documents.scanLibrary();
+    const doc = services.store.getDocumentByRelPath(rel)!.document;
+    const current = services.store.getConceptById(conceptId)!;
+    await services.command.updateConcept(conceptId, {
+      name: current.concept.name,
+      summary: current.concept.summary,
+      key_points: current.concept.key_points,
+      expected_file_sha256: current.file_sha256,
+      append_evidence: {
+        document_id: doc.id,
+        relative_path: rel,
+        content_hash: doc.content_hash,
+        locator: "L1",
+        excerpt,
+      },
+    });
+    setEnv("CHEESES_AI_WIKI_BASE_URL", "https://cloud.example.com/v1");
+    setEnv("CHEESES_AI_WIKI_MODEL", "mock-wiki");
+    setEnv("CHEESES_AI_WIKI_API_KEY_VAR", "CHEESES_TEST_WIKI_KEY");
+    setEnv("CHEESES_TEST_WIKI_KEY", "k");
+    const draft = await buildDrafter(services, makeFakeLlm(DRAFT_BODY).caller).draftWiki({
+      conceptId,
+      oneTimeConsent: true,
+    });
+    const external = `${fs.readFileSync(note, "utf8")}\n外部手写内容。`;
+    const read = fs.readFileSync;
+    const resolved = fs.realpathSync(source);
+    const spy = vi.spyOn(fs, "readFileSync").mockImplementation(((
+      ...args: Parameters<typeof read>
+    ) => {
+      const result = read(...args);
+      if (args[0] === resolved) fs.writeFileSync(note, external);
+      return result;
+    }) as typeof read);
+    try {
+      await expect(
+        services.command.applyWikiDraft(conceptId, {
+          draft_id: draft.draft_id,
+          base_file_sha256: draft.base_file_sha256,
+          draft_sha256: draft.draft_sha256,
+          mode: "fill",
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(fs.readFileSync(note, "utf8")).toBe(external);
+    expect(services.store.getWikiDraft(draft.draft_id)).toBeDefined();
+  });
+
   it("ai.interactive 门禁：范围外 403 AI_CONSENT_REQUIRED；one_time_consent 单次放行 + 审计落账 + ontology.yaml 零改写；黑名单硬拦截；未配置槽位 422；空正文默认 fill", async () => {
     const { services, conceptId, notePath, vaultDir } = await seedAuthorizedConcept();
     const noteAbs = path.join(vaultDir, notePath);

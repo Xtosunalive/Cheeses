@@ -223,4 +223,92 @@ describe("AC-R4-06 evidence pruning on confirm and update", () => {
     expect(updated2.concept.evidence).toHaveLength(0);
     expect(fs.readFileSync(noteAbs, "utf8")).toContain(customFreeNote);
   });
+
+  it("同一目标完全重复或已不存在时，不得整组移除或空写版本", async () => {
+    const { dir } = createTempVault();
+    writeVaultFile(dir, "notes/test.md", "[[试运行]]从小流量开始。");
+    const { app, services } = createApp({ libraryRealDir: dir });
+    await services.system.initializeOnBoot();
+    await jsonRequest(app, "POST", API_PATHS.LIBRARY_SCAN);
+    const fields = { name: "试运行", summary: "上线阶段", key_points: [] };
+    const confirmed = (
+      await jsonRequest(app, "POST", API_PATHS.CONCEPTS_CONFIRM, {
+        ...fields,
+        pending_key: fields.name,
+      })
+    ).json as ConceptWriteResponse;
+    const entry = confirmed.concept.evidence[0]!;
+    const duplicate = (
+      await jsonRequest(app, "POST", API_PATHS.CONCEPTS, {
+        ...fields,
+        name: "双份摘录",
+        evidence: [entry, entry],
+      })
+    ).json as ConceptWriteResponse;
+    expect(duplicate.concept.evidence).toHaveLength(2);
+    for (const item of [confirmed, duplicate]) {
+      const { document_id, locator, excerpt } = entry;
+      const file = path.join(dir, item.concept.note_path);
+      const before = fs.readFileSync(file, "utf8");
+      const res = await jsonRequest(app, "PATCH", apiPathHelpers.conceptById(item.concept.id), {
+        ...fields,
+        name: item.concept.name,
+        expected_file_sha256: item.file_sha256,
+        remove_evidence: [
+          { document_id, locator, excerpt: item === confirmed ? "已不存在" : excerpt },
+        ],
+      });
+      expect(res.status).toBe(422);
+      expect(fs.readFileSync(file, "utf8")).toBe(before);
+    }
+  });
+
+  it("字段含分隔符时不混淆位置与摘录，合并移除不清理未选的历史记录", async () => {
+    const { dir } = createTempVault();
+    writeVaultFile(dir, "notes/test.md", "[[试运行]]::开始。\n第二阶段。");
+    const { app, services } = createApp({ libraryRealDir: dir });
+    await services.system.initializeOnBoot();
+    await jsonRequest(app, "POST", API_PATHS.LIBRARY_SCAN);
+    const fields = { name: "试运行", summary: "上线阶段", key_points: [] };
+    const confirmed = (
+      await jsonRequest(app, "POST", API_PATHS.CONCEPTS_CONFIRM, {
+        ...fields,
+        pending_key: fields.name,
+      })
+    ).json as ConceptWriteResponse;
+    const entry = confirmed.concept.evidence[0]!;
+    const { document_id, locator, excerpt } = entry;
+    const collision = await jsonRequest(
+      app,
+      "PATCH",
+      apiPathHelpers.conceptById(confirmed.concept.id),
+      {
+        ...fields,
+        expected_file_sha256: confirmed.file_sha256,
+        remove_evidence: [{ document_id, locator: `${locator}::[[试运行]]`, excerpt: "开始。" }],
+      },
+    );
+    expect.soft(collision.status).toBe(422);
+    const other = { ...entry, locator: "L2", excerpt: "第二阶段。" };
+    const data = { ...fields, name: "试运行流程" };
+    const base = (
+      await jsonRequest(app, "POST", API_PATHS.CONCEPTS, {
+        ...data,
+        evidence: [other, other, entry],
+      })
+    ).json as ConceptWriteResponse;
+    const url = apiPathHelpers.conceptById(base.concept.id);
+    const patch = { ...data, expected_file_sha256: base.file_sha256 };
+    const concurrent = await jsonRequest(app, "PATCH", url, { ...patch, summary: "另一人的修改" });
+    expect(concurrent.status).toBe(200);
+    const res = await jsonRequest(app, "PATCH", url, {
+      ...patch,
+      remove_evidence: [{ document_id, locator, excerpt }],
+    });
+    expect(res.status).toBe(200);
+    expect((res.json as ConceptWriteResponse).concept).toMatchObject({
+      summary: "另一人的修改",
+      evidence: [other, other],
+    });
+  });
 });

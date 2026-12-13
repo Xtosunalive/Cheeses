@@ -22,7 +22,7 @@ export function createDocumentRoutes(documents: DocumentService) {
     })
     .get(API_PATHS.DOCUMENT_BY_ID, (c) => {
       const id = c.req.param("id");
-      const result = documents.getDocumentDetail(id, c.get("auth"));
+      const result = documents.getDocumentDetail(id, c.get("auth"), c.req.header("if-match"));
       return c.json(result, 200);
     })
     .patch(API_PATHS.DOCUMENT_AUTHOR, async (c) => {

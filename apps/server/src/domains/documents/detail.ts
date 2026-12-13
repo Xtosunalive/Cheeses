@@ -15,6 +15,7 @@ import {
   isPendingEvidenceQuarantined,
   stripIgnorePathSlashes,
 } from "../../core/ignore-paths.js";
+import { loadCurrentSource } from "../../core/loader-current-source.js";
 import { canActorSeeAuthor } from "../../core/member-source-dirs.js";
 import { evaluatePolicy } from "../../core/policy.js";
 import type { ReadModelStore } from "../../core/read-model.js";
@@ -42,6 +43,7 @@ export function getDocumentDetailCore(
   id: string,
   auth?: AuthContext,
   auditChain?: AuditChainManager,
+  ifMatch?: string,
 ): DocumentDetailResponse {
   const runtimeDoc = store.getDocumentById(id);
   if (!runtimeDoc || !canActorSeeAuthor(auth, runtimeDoc.document.author_user_id)) {
@@ -66,7 +68,15 @@ export function getDocumentDetailCore(
   }
 
   let contentMarkdown = runtimeDoc.content_markdown;
-  if (contentMarkdown === undefined) {
+  if (ifMatch !== undefined) {
+    // 浮卡操作前重新核对扫描快照，不把尚未同步的正文与旧行绑定拼在一起。
+    const live = loadCurrentSource(libraryRealDir, runtimeDoc.document.relative_path);
+    live.assertUnchanged();
+    if (live.hash !== runtimeDoc.document.content_hash || ifMatch !== JSON.stringify(live.hash)) {
+      throw new CheesesError(422, "VALIDATION_ERROR", "原文已变化，请同步后核对出处。");
+    }
+    contentMarkdown = live.raw;
+  } else if (contentMarkdown === undefined) {
     const absPath = assertPathInSandbox(libraryRealDir, runtimeDoc.document.relative_path);
     if (fs.existsSync(absPath)) {
       contentMarkdown = fs.readFileSync(absPath, "utf8");

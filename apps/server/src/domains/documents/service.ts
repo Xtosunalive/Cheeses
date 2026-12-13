@@ -223,7 +223,7 @@ export class DocumentService {
     return documentsTreeProjection(this.store, this.discoverer, query, actor);
   }
 
-  getDocumentDetail(id: string, auth?: AuthContext): DocumentDetailResponse {
+  getDocumentDetail(id: string, auth?: AuthContext, ifMatch?: string): DocumentDetailResponse {
     return getDocumentDetailCore(
       this.libraryRealDir,
       this.store,
@@ -231,6 +231,7 @@ export class DocumentService {
       id,
       auth,
       this.auditChain,
+      ifMatch,
     );
   }
 

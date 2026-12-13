@@ -40,6 +40,7 @@ import {
   validateConceptKnowledgeGranularity,
   validateConceptNameNotEmpty,
   validateConceptTypeKey,
+  validateEvidenceRemoval,
   validateProperties,
 } from "./validator.js";
 
@@ -271,6 +272,11 @@ export async function updateConceptImpl(
     input.type === undefined ? runtime.concept.type : input.type?.trim() || undefined;
   validateConceptTypeKey(nextType, kernel.store.getOntology().concept_types);
 
+  if (input.remove_evidence && actualSha256 === input.expected_file_sha256) {
+    if (runtime.file_sha256 !== actualSha256)
+      throw new CheesesError(409, "CONFLICT_DISK_MODIFIED", "概念版本尚未同步，请刷新后重试。");
+    validateEvidenceRemoval(runtime.concept.evidence, input.remove_evidence);
+  }
   const removeKeys = new Set((input.remove_evidence ?? []).map(evidenceIdentityKey));
   // 存量证据随保存一并保鲜（#76）：真身里的路径快照可能早于文档移动
   const liveEvidence = alignEvidencePaths(runtime.concept.evidence, kernel.store);
