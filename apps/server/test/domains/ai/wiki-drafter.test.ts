@@ -15,6 +15,7 @@ import {
 } from "../../../src/core/block-patcher.js";
 import { sha256Hex } from "../../../src/core/loader-truth.js";
 import { parseStrictYaml } from "../../../src/core/loader-yaml.js";
+import { locateInOriginalText } from "../../../src/core/sqlite-fts.js";
 import { WikiDrafter } from "../../../src/domains/ai/wiki-drafter.js";
 import type { WikiLlmCaller } from "../../../src/domains/ai/wiki-drafter.js";
 
@@ -135,11 +136,14 @@ describe("WikiDrafter + applyWikiDraft（双指纹 CAS）", () => {
     const { services, vaultDir, conceptId } = await seedAuthorizedConcept();
     const rel = "notes/long.md";
     const file = path.join(vaultDir, rel);
-    fs.writeFileSync(file, `JWT ${"验证内容。".repeat(48)}`);
+    const rawLine = `JWT ${"验证内容。".repeat(48)}`;
+    fs.writeFileSync(file, rawLine);
     await services.documents.scanLibrary();
     const doc = services.store.getDocumentByRelPath(rel)!.document;
     const hit = services.store.wakeup(conceptId).suggestions[0]!;
-    expect(hit.excerpt.endsWith("…")).toBe(true);
+    expect(hit.excerpt).toBe(rawLine);
+    const legacyClippedExcerpt = locateInOriginalText(rawLine, "JWT", ["JWT"])!.snippet;
+    expect(legacyClippedExcerpt.endsWith("…")).toBe(true);
     const current = services.store.getConceptById(conceptId)!;
     await services.command.updateConcept(conceptId, {
       name: current.concept.name,
@@ -151,7 +155,7 @@ describe("WikiDrafter + applyWikiDraft（双指纹 CAS）", () => {
         relative_path: rel,
         content_hash: doc.content_hash,
         locator: hit.locator,
-        excerpt: hit.excerpt,
+        excerpt: legacyClippedExcerpt,
       },
     });
     setEnv("CHEESES_AI_WIKI_BASE_URL", "https://cloud.example.com/v1");

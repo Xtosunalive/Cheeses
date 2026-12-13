@@ -106,6 +106,8 @@ export interface OriginalTextHit {
   readonly line: number;
   /** Trimmed excerpt of the hit line (may contain ellipsis when clipped). */
   readonly snippet: string;
+  /** Full trimmed original line text without ellipsis clipping (for verifiable evidence adoption). */
+  readonly lineText: string;
 }
 
 const MAX_SNIPPET_CHARS = 160;
@@ -174,12 +176,14 @@ export function locateInOriginalText(
       return {
         line: i + 1,
         snippet: clipSnippet(scored.text, scored.hitIndex, scored.needleLength),
+        lineText: scored.text,
       };
     }
     if (scored.score === 1 && fallback === undefined) {
       fallback = {
         line: i + 1,
         snippet: clipSnippet(scored.text, scored.hitIndex, scored.needleLength),
+        lineText: scored.text,
       };
     }
   }
