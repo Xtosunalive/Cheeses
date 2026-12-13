@@ -237,6 +237,63 @@ describe("M24 ConceptTableView", () => {
     expect(screen.getByText("没有符合当前筛选条件的概念")).not.toBeNull();
   });
 
+  it("keeps the three front-end local sorters 关系数 / 证据数 / 更新时间 (v3.5 M32 验 4)", async () => {
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={createInteractiveQueryClient()}>
+        <ConceptTableView
+          items={CARDS}
+          conceptTypes={CONCEPT_TYPES}
+          domainNameById={DOMAIN_MAP}
+          onOpenCertified={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+
+    const rowIds = () =>
+      screen.getAllByTestId("concept-table-row").map((row) => row.getAttribute("data-concept-id"));
+    // 服务端顺序（按名称）原样呈现：表格既有排序是前端本地列排序，不做列表级排序
+    expect(rowIds()).toEqual(["c-kafka", "c-raft", "c-legacy"]);
+    const sortableHeaders = screen
+      .getAllByRole("columnheader")
+      .filter((th) => th.querySelector(".ant-table-column-sorter"));
+    expect(sortableHeaders.map((th) => th.textContent?.trim())).toEqual([
+      "关系数",
+      "证据数",
+      "更新时间",
+    ]);
+
+    // 关系数 0 / 2 / 4：一击升序，二击降序，三击取消恢复原序
+    const relationsHeader = screen.getByRole("columnheader", { name: "关系数" });
+    await user.click(relationsHeader);
+    await waitFor(() => expect(rowIds()).toEqual(["c-legacy", "c-raft", "c-kafka"]));
+    await user.click(relationsHeader);
+    await waitFor(() => expect(rowIds()).toEqual(["c-kafka", "c-raft", "c-legacy"]));
+    await user.click(relationsHeader);
+    await waitFor(() => expect(rowIds()).toEqual(["c-kafka", "c-raft", "c-legacy"]));
+    expect(relationsHeader.getAttribute("aria-sort")).toBeNull();
+
+    // 证据数 0 / 1 / 3
+    await user.click(screen.getByRole("columnheader", { name: "证据数" }));
+    await waitFor(() => expect(rowIds()).toEqual(["c-legacy", "c-raft", "c-kafka"]));
+    await user.click(screen.getByRole("columnheader", { name: "证据数" }));
+    await waitFor(() => expect(rowIds()).toEqual(["c-kafka", "c-raft", "c-legacy"]));
+    await user.click(screen.getByRole("columnheader", { name: "证据数" }));
+    await waitFor(() => expect(rowIds()).toEqual(["c-kafka", "c-raft", "c-legacy"]));
+
+    // 更新时间：缺失值垫底（旧概念无 updated_at），2026-12-01 < 2026-12-08 < 缺失
+    const updatedHeader = screen.getByRole("columnheader", { name: "更新时间" });
+    await user.click(updatedHeader);
+    await waitFor(() => expect(rowIds()).toEqual(["c-legacy", "c-raft", "c-kafka"]));
+    expect(updatedHeader.getAttribute("aria-sort")).toBe("ascending");
+    await user.click(updatedHeader);
+    await waitFor(() => expect(rowIds()).toEqual(["c-kafka", "c-raft", "c-legacy"]));
+    expect(updatedHeader.getAttribute("aria-sort")).toBe("descending");
+    await user.click(updatedHeader);
+    await waitFor(() => expect(rowIds()).toEqual(["c-kafka", "c-raft", "c-legacy"]));
+    expect(updatedHeader.getAttribute("aria-sort")).toBeNull();
+  });
+
   it("switches ConceptsOverview between 组卡 and 表格 via Segmented control", async () => {
     const listResponse: ListConceptsResponse = {
       items: CARDS,

@@ -425,7 +425,10 @@ describe("SPEC v2.0 M16 Glossary IA, 7 Tabs, Steward & Author Isolation (ADR-090
       "dom-eng",
       DEFAULT_DOMAIN_ID,
     ]);
-    expect(screen.getByText("知识域（2）")).toBeTruthy();
+    // v3.5 M32（ADR-110 ①）：上半组补分组标题「全局视图」，域计数为裸数字（检查单 #16）
+    expect(screen.getByText("全局视图")).toBeTruthy();
+    expect(screen.getByText("知识域 2")).toBeTruthy();
+    expect(screen.queryByText(/知识域（\d+）/)).toBeNull();
     const engBtn = domainBtns.find((el) => el.getAttribute("data-domain-id") === "dom-eng");
     expect(engBtn).toBeDefined();
     await user.click(engBtn!);
@@ -435,6 +438,10 @@ describe("SPEC v2.0 M16 Glossary IA, 7 Tabs, Steward & Author Isolation (ADR-090
     expect(header.textContent).toContain("软件工程与架构规范");
     expect(header.textContent).toContain("李后端");
     expect(screen.getByTestId("btn-assign-stewards")).not.toBeNull();
+    // v3.5 M32（ADR-110 ④）：域头单行——维护者胶囊为中性样式（零彩底 Tag），右上保留纯图标编辑入口
+    expect(header.querySelector(".ant-tag")).toBeNull();
+    expect(screen.getByTestId("btn-edit-domain")).not.toBeNull();
+    expect(header.textContent).not.toContain("暂无知识域描述");
 
     await user.click(screen.getByTestId("glossary-tab-assets"));
     const assetFile = await screen.findByTestId("glossary-asset-file");
@@ -447,7 +454,9 @@ describe("SPEC v2.0 M16 Glossary IA, 7 Tabs, Steward & Author Isolation (ADR-090
     );
     expect(defaultBtn?.textContent).toContain("默认知识域");
     await user.click(defaultBtn!);
-    expect(await screen.findByText("暂无知识域描述")).toBeTruthy();
+    // v3.5 M32：空描述不再出现「暂无知识域描述」占位，Owner 见轻量「添加说明」入口
+    expect(await screen.findByTestId("btn-add-domain-description")).toBeTruthy();
+    expect(screen.queryByText("暂无知识域描述")).toBeNull();
     expect(screen.getByTestId("glossary-tab-concepts")).toBeTruthy();
     expect(screen.getByTestId("glossary-tab-assets")).toBeTruthy();
   });

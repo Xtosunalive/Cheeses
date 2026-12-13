@@ -9,10 +9,13 @@ import type {
   ConceptGroupJump,
   ConceptStatusFilter,
 } from "@cheeses/shared";
+import { DEFAULT_DOMAIN_ID } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Card, Empty, Segmented, Spin, Tabs, theme } from "antd";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Button, Card, Segmented, Spin, Tabs, Tooltip, theme } from "antd";
+import { Plus } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { ConceptCompactList } from "./ConceptCompactList";
+import { ConceptEmptyState, resolveConceptEmptyVariant } from "./ConceptEmptyState";
 import { ConceptFilterCapsule } from "./ConceptFilterCapsule";
 import { ConceptGroupGrid } from "./ConceptGroupGrid";
 import { ConceptGroupModal } from "./ConceptGroupModal";
@@ -23,13 +26,18 @@ import { CentralPendingRelationsPanel } from "./PendingRelationsSection";
 import { SynonymClusterGroups, collectClusterPendingKeys } from "./SynonymClusterGroups";
 import {
   CONCEPT_STATUS_TABS,
-  type ConceptOverviewGroupBy,
   computeGroupGridLayout,
   isConceptOverviewLocalGroupBy,
   isPendingCardIncluded,
+  useGroupModalRestore,
   useMeasuredSize,
 } from "./concept-overview-layout";
 import { installPointerTracker } from "./pointer-tracker";
+import {
+  type ConceptOverviewInitialFilters,
+  type ConceptOverviewRouteFilters,
+  useConceptOverviewFilters,
+} from "./use-concept-overview-filters";
 import { useConceptLocalGrouping } from "./useConceptLocalGrouping";
 import { readConceptViewMemory, writeConceptViewMemory } from "./view-memory";
 
@@ -43,20 +51,15 @@ export interface ConceptsOverviewProps {
   onOpenDocument?: (documentId: string, lineNo?: number) => void;
   domainId?: string;
   embedded?: boolean;
+  /** v3.5 M32：真空态引导——当前用户可见的待确认候选数与切换到「待我处理」的动作。 */
+  pendingCount?: number;
+  /** v3.5 M32：真空态文案中的作用域名；省略即「全部概念」。 */
+  scopeLabel?: string;
+  onGoPending?: () => void;
   /** Initial list filters restored from the hash query (AC-R5-04 origin memory). */
-  initialFilters?: {
-    status?: ConceptStatusFilter;
-    tag?: string;
-    groupBy?: ConceptGroupBy;
-    q?: string;
-  };
+  initialFilters?: ConceptOverviewInitialFilters;
   /** Writes filter changes back so they persist in the hash query. */
-  onFiltersChange?: (filters: {
-    status: ConceptStatusFilter;
-    tag: string;
-    groupBy: ConceptOverviewGroupBy;
-    q: string;
-  }) => void;
+  onFiltersChange?: (filters: ConceptOverviewRouteFilters) => void;
 }
 
 export function ConceptsOverview({
@@ -67,17 +70,13 @@ export function ConceptsOverview({
   onOpenDocument,
   domainId,
   embedded = false,
+  pendingCount = 0,
+  scopeLabel,
+  onGoPending,
   initialFilters,
   onFiltersChange,
 }: ConceptsOverviewProps) {
   const { token } = theme.useToken();
-  const [status, setStatus] = useState<ConceptStatusFilter>(initialFilters?.status ?? "all");
-  const [selectedTag, setSelectedTag] = useState(initialFilters?.tag ?? "");
-  // v3.1 M25：分组维度扩 type / lifecycle（本地分组）；初始值优先 URL hash，回落会话记忆
-  const [groupBy, setGroupBy] = useState<ConceptOverviewGroupBy>(
-    initialFilters?.groupBy ?? readConceptViewMemory().groupBy,
-  );
-  const [searchText, setSearchText] = useState(initialFilters?.q ?? "");
   const [viewMode, setViewMode] = useState<"cards" | "table">("cards");
   const [groupPage, setGroupPage] = useState(() => readConceptViewMemory().groupPage);
   const [openGroup, setOpenGroup] = useState<{ key: string; page: number } | null>(null);
@@ -85,39 +84,19 @@ export function ConceptsOverview({
   useEffect(() => {
     installPointerTracker();
   }, []);
-  const restoreDoneRef = useRef(false);
   const [viewportRef, viewportSize] = useMeasuredSize();
 
   const resetGroupPage = () => {
     setGroupPage(1);
     writeConceptViewMemory({ groupPage: 1 });
   };
-  const applyFilter = (
-    patch: Partial<{
-      status: ConceptStatusFilter;
-      tag: string;
-      groupBy: ConceptOverviewGroupBy;
-      q: string;
-    }>,
-  ) => {
-    const next = {
-      status: patch.status ?? status,
-      tag: patch.tag ?? selectedTag,
-      groupBy: patch.groupBy ?? groupBy,
-      q: patch.q ?? searchText,
-    };
-    if (patch.status !== undefined) setStatus(patch.status);
-    if (patch.tag !== undefined) setSelectedTag(patch.tag);
-    if (patch.groupBy !== undefined) {
-      setGroupBy(patch.groupBy);
-      // v3.1 M25：分组视角记忆兼容本地维度（type / lifecycle，会话级，不入 URL hash）
-      writeConceptViewMemory({ groupBy: patch.groupBy });
-    }
-    if (patch.q !== undefined) setSearchText(patch.q);
-    resetGroupPage();
-    onFiltersChange?.(next);
-  };
-  const resetFilters = () => applyFilter({ status: "all", tag: "", q: "" });
+  const { status, selectedTag, searchText, groupBy, listQueryReady, applyFilter, resetFilters } =
+    useConceptOverviewFilters({
+      domainId,
+      initialFilters,
+      onBeforeChange: resetGroupPage,
+      onFiltersChange,
+    });
 
   const isLocalGroupBy = isConceptOverviewLocalGroupBy(groupBy);
   // v3.1 M25：本地分组维度不传 server group_by（shared 契约冻结，仅 domain/dir/file 合法）
@@ -134,7 +113,12 @@ export function ConceptsOverview({
   const listQuery = useQuery({
     queryKey: queryKeys.concepts(queryParams),
     queryFn: () => apiClient.listConcepts(queryParams),
+    enabled: listQueryReady,
   });
+  // 域内默认视角要先等概念类型清单返回（listQueryReady）才发列表请求；这段门控期查询尚未发出，
+  // `isLoading` 为 false 而数据为空，必须连同首次加载一律按「加载中」呈现，绝不把尚未取回的
+  // 列表渲染成空态（UI-CHECKLIST #19 诚实四态）
+  const listLoading = !listQueryReady || listQuery.isLoading;
 
   const counts = listQuery.data?.counts ?? { all: 0, pending: 0, certified: 0, invalid: 0 };
   const tags = listQuery.data?.tags ?? [];
@@ -178,19 +162,7 @@ export function ConceptsOverview({
     }
   }, [groupPage, totalPages]);
 
-  // 返回态恢复：数据首次就绪时按内存重开弹窗（组不存在则清掉内存，AC-R12-05）。
-  useEffect(() => {
-    if (restoreDoneRef.current || !listQuery.data) return;
-    restoreDoneRef.current = true;
-    const memory = readConceptViewMemory();
-    if (!memory.openGroupKey) return;
-    const exists = displayGroups.some((group) => group.key === memory.openGroupKey);
-    if (exists) {
-      setOpenGroup({ key: memory.openGroupKey, page: memory.openGroupPage });
-    } else {
-      writeConceptViewMemory({ openGroupKey: null, openGroupPage: 1 });
-    }
-  }, [listQuery.data, displayGroups]);
+  useGroupModalRestore(Boolean(listQuery.data), displayGroups, setOpenGroup);
 
   const handlePageChange = (page: number) => {
     setGroupPage(page);
@@ -221,6 +193,23 @@ export function ConceptsOverview({
     ? (displayGroups.find((group) => group.key === openGroup.key) ?? null)
     : null;
 
+  // v3.5 M32（UI-CHECKLIST #19）：三种列表形态共用同一空态推导——真空 / 筛选无结果 / 待确认候选另页处理
+  const emptyState = (
+    <ConceptEmptyState
+      variant={resolveConceptEmptyVariant({
+        totalCount: counts.all,
+        status,
+        hasTag: Boolean(selectedTag),
+        hasQuery: Boolean(searchText.trim()),
+        inCustomDomain: Boolean(domainId) && domainId !== DEFAULT_DOMAIN_ID,
+      })}
+      scopeLabel={scopeLabel}
+      onCreateConcept={onOpenCreateConcept}
+      onGoPending={pendingCount > 0 ? onGoPending : undefined}
+      onResetFilters={resetFilters}
+    />
+  );
+
   return (
     <div
       className="flex h-full min-h-0 flex-col"
@@ -236,6 +225,8 @@ export function ConceptsOverview({
         }}
       >
         <div className="mx-auto max-w-[960px] space-y-2">
+          {/* v3.5 M32：左查右做——胶囊撑满整行余宽，「治理 ▾」与主操作「新建概念」成组贴右（主操作最右，ADR-066）；
+              窄窗折行时该组靠 ml-auto 仍贴右 */}
           <div className="flex flex-wrap items-center gap-2.5">
             <ConceptFilterCapsule
               searchText={searchText}
@@ -245,13 +236,24 @@ export function ConceptsOverview({
               onTagChange={(tag) => applyFilter({ tag })}
               groupBy={groupBy}
               onGroupByChange={(nextGroupBy) => applyFilter({ groupBy: nextGroupBy })}
-              onCreateConcept={onOpenCreateConcept}
+              inDomain={Boolean(domainId)}
             />
-            <GlossaryAssistEntry
-              domainId={domainId}
-              onOpenCertified={onOpenCertified}
-              onOpenDocument={onOpenDocument}
-            />
+            <div className="ml-auto flex flex-nowrap items-center gap-2.5">
+              <GlossaryAssistEntry
+                domainId={domainId}
+                onOpenCertified={onOpenCertified}
+                onOpenDocument={onOpenDocument}
+              />
+              <Tooltip title="新建概念" trigger={["hover", "focus"]}>
+                <Button
+                  type="primary"
+                  aria-label="新建概念"
+                  icon={<Plus />}
+                  onClick={onOpenCreateConcept}
+                  data-testid="btn-create-concept"
+                />
+              </Tooltip>
+            </div>
           </div>
           <Tabs
             size="small"
@@ -293,17 +295,17 @@ export function ConceptsOverview({
               items={visibleItems}
               domainNameById={groupDomainNames}
               groupDimension={isLocalGroupBy ? groupBy : undefined}
-              isLoading={listQuery.isLoading}
+              isLoading={listLoading}
               isError={listQuery.isError}
               error={listQuery.error}
               onRetry={() => void listQuery.refetch()}
-              hasActiveFilters={status !== "all" || Boolean(selectedTag) || Boolean(searchText)}
               onResetFilters={resetFilters}
+              emptyState={emptyState}
               onOpenCertified={onOpenCertified}
               onOpenPending={onOpenPending}
             />
-          ) : listQuery.isLoading ? (
-            <div className="flex justify-center py-12">
+          ) : listLoading ? (
+            <div className="flex justify-center py-12" data-testid="concept-list-loading">
               <Spin />
             </div>
           ) : listQuery.isError ? (
@@ -332,14 +334,8 @@ export function ConceptsOverview({
               />
               {visibleItems.length === 0 ? (
                 showClusters ? null : (
-                  <Card className="py-8">
-                    <Empty description="没有符合当前筛选条件的概念">
-                      {status !== "all" || selectedTag || searchText ? (
-                        <Button size="small" onClick={resetFilters}>
-                          重置筛选
-                        </Button>
-                      ) : null}
-                    </Empty>
+                  <Card className="py-8" data-testid="concept-list-empty">
+                    {emptyState}
                   </Card>
                 )
               ) : isGridTab ? (

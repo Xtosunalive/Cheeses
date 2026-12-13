@@ -40,7 +40,7 @@ import {
   buildAuthModeExtraEnv,
   snapshotVaultFiles,
 } from "./api-e2e-context.js";
-import { navigateToView } from "./browser-helpers.js";
+import { navigateToView, openGovernanceMenuItem } from "./browser-helpers.js";
 import {
   type IsolatedFullStackHandle,
   type IsolatedServerHandle,
@@ -1441,10 +1441,29 @@ test.describe("v3.0 M23 剧本 23–24：概念库去重抽屉、建图建议双
 
     const relationsBefore = snapshotVaultFiles(stack.vault.dir, ["ontology/relations.yaml"]);
 
+    // v3.5 M32（ADR-110 ①）：治理请求全程留痕——进页面与展开菜单均不得触发去重 / 建图扫描
+    const assistRequests: string[] = [];
+    page.on("request", (req) => {
+      const pathname = new URL(req.url()).pathname;
+      if (pathname.startsWith("/api/assist/")) assistRequests.push(pathname);
+    });
+
     await page.goto(`${stack.webBaseUrl}/#/glossary`, { waitUntil: "networkidle" });
     await navigateToView(page, "概念库");
+    // 治理入口收进「治理 ▾」：折叠态 0 待处理角标、菜单项不可见、进页面零治理请求
+    const governanceTrigger = page.getByTestId("btn-open-governance-menu");
+    await expect(governanceTrigger).toBeVisible();
+    await expect(governanceTrigger.locator(".ant-badge")).toHaveCount(0);
+    await expect(page.getByTestId("btn-open-dedupe-drawer")).toBeHidden();
+    expect(assistRequests).toEqual([]);
+    // 展开菜单只查询清理清单计数（守 AC-R3-11），去重 / 建图此刻仍不扫描
+    await governanceTrigger.click();
     await expect(page.getByTestId("btn-open-dedupe-drawer")).toBeVisible();
     await expect(page.getByTestId("btn-open-relation-drawer")).toBeVisible();
+    await expect(page.getByTestId("governance-cleanup-count")).toBeVisible();
+    expect(assistRequests).toEqual([API_PATHS.ASSIST_CLEANUP]);
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("btn-open-dedupe-drawer")).toBeHidden();
 
     const captureDir =
       process.env.M23_CAPTURE_SCREENSHOTS === "1"
@@ -1471,7 +1490,7 @@ test.describe("v3.0 M23 剧本 23–24：概念库去重抽屉、建图建议双
 
     const verifyDrawersForTheme = async (themeLabel: "light" | "dark") => {
       // 1. 去重候选抽屉
-      await page.getByTestId("btn-open-dedupe-drawer").click();
+      await openGovernanceMenuItem(page, "btn-open-dedupe-drawer");
       const dedupeDrawer = page.getByTestId("dedupe-drawer");
       await expect(dedupeDrawer).toBeVisible();
       await expect(dedupeDrawer.getByTestId("dedupe-candidate-row").first()).toBeVisible();
@@ -1489,7 +1508,7 @@ test.describe("v3.0 M23 剧本 23–24：概念库去重抽屉、建图建议双
       await expect(dedupeDrawer).toBeHidden();
 
       // 2. 建图建议抽屉 + 写入前预览弹窗
-      await page.getByTestId("btn-open-relation-drawer").click();
+      await openGovernanceMenuItem(page, "btn-open-relation-drawer");
       const relDrawer = page.getByTestId("relation-suggestion-drawer");
       await expect(relDrawer).toBeVisible();
       const firstRow = relDrawer.getByTestId("relation-suggestion-row").first();

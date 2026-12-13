@@ -31,7 +31,7 @@ import {
   buildAuthModeExtraEnv,
   snapshotVaultFiles,
 } from "./api-e2e-context.js";
-import { navigateToView } from "./browser-helpers.js";
+import { navigateToView, openGovernanceMenuItem } from "./browser-helpers.js";
 import {
   type IsolatedFullStackHandle,
   type IsolatedServerHandle,
@@ -1120,6 +1120,63 @@ test.describe("v3.0 M24 剧本 25（真浏览器）：表格汇总、类型管�
     await expect(kafkaRow.locator("td").nth(relColIdx)).toHaveText(/^\s*1\s*$/);
     await expect(kafkaRow.locator("td").nth(evColIdx)).toHaveText(/^\s*1\s*$/);
 
+    // v3.5 M32（验 4）：表格「关系数 / 证据数 / 更新时间」3 列为前端本地排序（不新增列表级排序）。
+    // 点「关系数」表头：升序后关系数最少的行排首，再点降序后「消息代理」（2 条关系）排首，三击取消恢复原序
+    const sortableHeaders = tableContainer.locator("thead th").filter({
+      has: page.locator(".ant-table-column-sorter"),
+    });
+    await expect(sortableHeaders).toHaveText(["关系数", "证据数", "更新时间"]);
+    const relationsHeader = tableContainer.locator("thead th").filter({ hasText: "关系数" });
+    // scroll.x 开启固定表头时，表体首行是 AntD 的隐形列宽测量行，须排除
+    const bodyRows = tableContainer.locator("tbody tr:not(.ant-table-measure-row)");
+    const firstRowText = () => bodyRows.first().innerText();
+    const firstRowBefore = await firstRowText();
+    const firstRowRelations = () => bodyRows.first().locator("td").nth(relColIdx).innerText();
+    await relationsHeader.click();
+    await expect.poll(firstRowRelations).toMatch(/^\s*0\s*$/);
+    await relationsHeader.click();
+    await expect.poll(firstRowRelations).toMatch(/^\s*2\s*$/);
+    await expect(bodyRows.first()).toContainText("消息代理");
+    await relationsHeader.click();
+    await expect.poll(firstRowText).toBe(firstRowBefore);
+
+    // 「证据数」同为前端本地排序：以「Apache Kafka」（唯一 1 条证据）为锚，升序首行 0、降序首行 1，三击取消恢复原序
+    const evidenceHeader = tableContainer.locator("thead th").filter({ hasText: "证据数" });
+    const firstRowEvidence = () => bodyRows.first().locator("td").nth(evColIdx).innerText();
+    await evidenceHeader.click();
+    await expect.poll(firstRowEvidence).toMatch(/^\s*0\s*$/);
+    await evidenceHeader.click();
+    await expect.poll(firstRowEvidence).toMatch(/^\s*1\s*$/);
+    await expect(bodyRows.first()).toContainText("Apache Kafka");
+    await evidenceHeader.click();
+    await expect.poll(firstRowText).toBe(firstRowBefore);
+
+    // 「更新时间」：降序后首行为列表接口里 updated_at 最新者（并列时保持原序），三击取消恢复原序
+    const listNow = await api.expectSuccess("GET", API_PATHS.CONCEPTS, ListConceptsResponseSchema);
+    const updatedAtById = new Map(
+      listNow.items.map((item) => [
+        item.id,
+        item.updated_at ? Date.parse(item.updated_at) : Number.NEGATIVE_INFINITY,
+      ]),
+    );
+    const rowIds = () =>
+      bodyRows.evaluateAll((rows) => rows.map((row) => row.getAttribute("data-concept-id") ?? ""));
+    const newestId = (await rowIds()).reduce((best, id) =>
+      (updatedAtById.get(id) ?? Number.NEGATIVE_INFINITY) >
+      (updatedAtById.get(best) ?? Number.NEGATIVE_INFINITY)
+        ? id
+        : best,
+    );
+    const updatedHeader = tableContainer.locator("thead th").filter({ hasText: "更新时间" });
+    await updatedHeader.click();
+    await expect(updatedHeader).toHaveAttribute("aria-sort", "ascending");
+    await updatedHeader.click();
+    await expect(updatedHeader).toHaveAttribute("aria-sort", "descending");
+    await expect(bodyRows.first()).toHaveAttribute("data-concept-id", newestId);
+    await updatedHeader.click();
+    await expect(updatedHeader).not.toHaveAttribute("aria-sort");
+    await expect.poll(firstRowText).toBe(firstRowBefore);
+
     const brokerRow = tableContainer.locator("tbody tr").filter({ hasText: "消息代理" }).first();
     await expect(brokerRow).toBeVisible();
     await expect(brokerRow).toContainText("未分类");
@@ -1135,8 +1192,9 @@ test.describe("v3.0 M24 剧本 25（真浏览器）：表格汇总、类型管�
       fs.mkdirSync(captureDir, { recursive: true });
     }
 
+    // v3.5 M32（ADR-110 ①）：概念类型入口下沉至左侧二级栏底部（testid 不变）；
+    // 清理清单收进工具条「治理 ▾」下拉，须经菜单打开
     const openTypesDrawerButton = page.getByTestId("btn-open-concept-types-drawer");
-    const openCleanupDrawerButton = page.getByTestId("btn-open-cleanup-drawer");
 
     const verifyDrawersAndCapture = async (themeLabel: "light" | "dark") => {
       // 表格汇总视图实拍
@@ -1169,8 +1227,7 @@ test.describe("v3.0 M24 剧本 25（真浏览器）：表格汇总、类型管�
       await expect(typesDrawer).toBeHidden();
 
       // 治理清理清单抽屉（在修复前核验三类条目齐全并按需实拍）
-      await expect(openCleanupDrawerButton).toBeVisible();
-      await openCleanupDrawerButton.click();
+      await openGovernanceMenuItem(page, "btn-open-cleanup-drawer");
       const cleanupDrawer = page.getByTestId("cleanup-list-drawer");
       await expect(cleanupDrawer).toBeVisible();
       await expect(cleanupDrawer.getByTestId("cleanup-section-missing_summary")).toContainText(
@@ -1255,8 +1312,7 @@ test.describe("v3.0 M24 剧本 25（真浏览器）：表格汇总、类型管�
     // 5. 治理清理清单「去处理」直达修复 1 个缺简介概念 + 1 个孤立概念，刷新验证消退
     // -------------------------------------------------------------------------
     await navigateToView(page, "概念库");
-    await expect(openCleanupDrawerButton).toBeVisible();
-    await openCleanupDrawerButton.click();
+    await openGovernanceMenuItem(page, "btn-open-cleanup-drawer");
 
     const cleanupDrawer = page.getByTestId("cleanup-list-drawer");
     await expect(cleanupDrawer).toBeVisible();
@@ -1298,8 +1354,7 @@ test.describe("v3.0 M24 剧本 25（真浏览器）：表格汇总、类型管�
 
     // 返回概念库并重开清理清单抽屉 + 点击重新扫描：核验已修复的两项消退
     await navigateToView(page, "概念库");
-    await expect(openCleanupDrawerButton).toBeVisible();
-    await openCleanupDrawerButton.click();
+    await openGovernanceMenuItem(page, "btn-open-cleanup-drawer");
     await expect(cleanupDrawer).toBeVisible();
 
     await page.getByTestId("btn-refresh-cleanup").click();

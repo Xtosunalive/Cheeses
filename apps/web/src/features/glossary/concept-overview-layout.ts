@@ -5,6 +5,7 @@ import type {
   ConceptStatusFilter,
 } from "@cheeses/shared";
 import { type RefObject, useEffect, useRef, useState } from "react";
+import { readConceptViewMemory, writeConceptViewMemory } from "./view-memory";
 
 export const CONCEPT_STATUS_TABS: ReadonlyArray<{
   key: ConceptStatusFilter;
@@ -31,6 +32,26 @@ export type ConceptOverviewGroupBy = ConceptGroupBy | ConceptOverviewLocalGroupB
 
 export function isConceptOverviewLocalGroupBy(value: string): value is ConceptOverviewLocalGroupBy {
   return (CONCEPT_OVERVIEW_LOCAL_GROUP_DIMENSIONS as readonly string[]).includes(value);
+}
+
+/**
+ * v3.5 M32（ADR-110 ②）：具体知识域内列表已按域过滤，「按知识域」恒为单组，故在该作用域不可选。
+ * URL 与本地偏好带来的记忆值若在当前作用域不可用，回落作用域默认值且不覆盖记忆。
+ */
+export function isGroupByAvailableInScope(
+  groupBy: ConceptOverviewGroupBy,
+  inDomain: boolean,
+): boolean {
+  return !inDomain || groupBy !== "domain";
+}
+
+/** 作用域默认视角：全部概念按知识域；具体知识域按概念类型，库内未注册类型时退按目录。 */
+export function defaultGroupByForScope(
+  inDomain: boolean,
+  hasConceptTypes: boolean,
+): ConceptOverviewGroupBy {
+  if (!inDomain) return "domain";
+  return hasConceptTypes ? "type" : "dir";
 }
 
 const UNCATEGORIZED_GROUP_KEY = "uncategorized";
@@ -155,6 +176,26 @@ export function useMeasuredSize(): [
     return () => observer.disconnect();
   }, []);
   return [ref, size];
+}
+
+/** 返回态恢复（AC-R12-05）：数据首次就绪时按返回态内存重开弹窗；组已不存在则清掉内存。 */
+export function useGroupModalRestore(
+  ready: boolean,
+  groups: ReadonlyArray<ConceptGroup>,
+  onRestore: (next: { key: string; page: number } | null) => void,
+): void {
+  const restoreDoneRef = useRef(false);
+  useEffect(() => {
+    if (restoreDoneRef.current || !ready) return;
+    restoreDoneRef.current = true;
+    const memory = readConceptViewMemory();
+    if (!memory.openGroupKey) return;
+    if (groups.some((group) => group.key === memory.openGroupKey)) {
+      onRestore({ key: memory.openGroupKey, page: memory.openGroupPage });
+    } else {
+      writeConceptViewMemory({ openGroupKey: null, openGroupPage: 1 });
+    }
+  }, [ready, groups, onRestore]);
 }
 
 /** 组卡网格视口分页估算（契约 07 §三.8：一屏不滚动，未测得尺寸时走单页全展示兜底）。 */

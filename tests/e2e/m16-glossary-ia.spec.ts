@@ -5,9 +5,11 @@ import {
   AuthSessionResponseSchema,
   ConceptActivityResponseSchema,
   ConceptObservabilityResponseSchema,
+  ConceptTypesWriteResponseSchema,
   ConceptWriteResponseSchema,
   DEFAULT_DOMAIN_ID,
   DocumentsTreeResponseSchema,
+  DomainWriteResponseSchema,
   ListDomainsResponseSchema,
   ListOrgUsersResponseSchema,
   OrgSyncResponseSchema,
@@ -16,7 +18,7 @@ import {
   apiPathHelpers,
 } from "../../packages/shared/src/index.js";
 import { ApiClient, buildAuthModeExtraEnv, openCollabSqlite } from "./api-e2e-context.js";
-import { expect, navigateToView, test } from "./browser-helpers.js";
+import { appToast, expect, navigateToView, test } from "./browser-helpers.js";
 import { type IsolatedFullStackHandle, startIsolatedFullStack, writeTextFile } from "./fixtures.js";
 
 /**
@@ -494,6 +496,258 @@ test.describe("cheeses v2.0 M16 E2E（剧本 19：Glossary 顶层换壳、作者
       // 确认表单「所属知识域」预填建议域
       await expect(page.locator('.ant-select-selection-item[title="工程笔记"]')).toBeVisible();
       await expect(page.getByText("出处摘录将对团队可见").first()).toBeVisible();
+    } finally {
+      await stack.stop();
+    }
+  });
+
+  test("v3.5 M32（ADR-110）：库级入口下沉、域内分组偏好、域说明内联编辑与三种空态的浏览器闭环", async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    page.setDefaultTimeout(12_000);
+    const stack: IsolatedFullStackHandle = await startIsolatedFullStack({
+      seedNotes: false,
+      seedInitialConcept: false,
+      prepareVault: (vaultDir) => {
+        writeTextFile(
+          vaultDir,
+          "notes/wiki-seed.md",
+          "# 待入库摘录\n\n评审时反复提到 [[灰度发布]] 与 [[熔断降级]]，需要各自成条。\n",
+        );
+      },
+    });
+    try {
+      const api = new ApiClient(stack.apiBaseUrl, stack.vault);
+      await api.expectSuccess(
+        "POST",
+        API_PATHS.ONTOLOGY_CONCEPT_TYPES,
+        ConceptTypesWriteResponseSchema,
+        {
+          key: "method",
+          label: "方法",
+          description: "工程方法与算法",
+          suggested_property_keys: [],
+        },
+        [200],
+      );
+      const engRes = await api.expectSuccess(
+        "POST",
+        API_PATHS.DOMAINS,
+        DomainWriteResponseSchema,
+        { name: "工程笔记", color: "blue", description: "工程架构与系统设计域" },
+        [200, 201],
+      );
+      const emptyRes = await api.expectSuccess(
+        "POST",
+        API_PATHS.DOMAINS,
+        DomainWriteResponseSchema,
+        { name: "空域", color: "teal" },
+        [200, 201],
+      );
+      const engId = engRes.domain.id;
+      const emptyId = emptyRes.domain.id;
+      await api.expectSuccess("POST", API_PATHS.LIBRARY_SCAN, ScanLibraryResponseSchema, {});
+      const seeded: Array<[string, string | undefined]> = [
+        ["一致性哈希", "method"],
+        ["限流算法", "method"],
+        ["重试退避", "method"],
+        ["未归类笔记", undefined],
+      ];
+      for (const [name, type] of seeded) {
+        await api.expectSuccess(
+          "POST",
+          API_PATHS.CONCEPTS,
+          ConceptWriteResponseSchema,
+          {
+            name,
+            ...(type ? { type } : {}),
+            summary: `${name} 的简介`,
+            key_points: [`${name} 要点`],
+            domain_ids: [engId],
+          },
+          [200, 201],
+        );
+      }
+
+      const sidebar = page.getByTestId("glossary-domain-sidebar");
+      const domainItem = (id: string) =>
+        sidebar.locator(`[data-testid="glossary-domain-item"][data-domain-id="${id}"]`);
+      const typesEntry = sidebar.getByTestId("btn-open-concept-types-drawer");
+      const aliasEntry = sidebar.getByTestId("btn-open-alias-glossary-drawer");
+      const switcher = page.getByTestId("concept-group-switcher");
+      const storedGroupBy = () =>
+        page.evaluate(() => window.localStorage.getItem("cheeses.glossary.groupBy"));
+      const urlGroupBy = () => new URL(page.url()).searchParams.get("group_by");
+      const closeTopDrawer = async () => {
+        await page.locator(".ant-drawer-close:visible").last().click();
+        await expect(page.locator(".ant-drawer-open")).toHaveCount(0);
+      };
+
+      await page.goto(`${stack.webBaseUrl}/#/glossary`, { waitUntil: "networkidle" });
+      await expect(page.getByTestId("concepts-overview")).toBeVisible();
+
+      // 验 6：上半组分组标题「全局视图」，域计数为裸数字；「全部概念」计数与「全部」页签同源
+      await expect(sidebar.getByText("全局视图")).toBeVisible();
+      await expect(sidebar.getByText("知识域 3")).toBeVisible();
+      await expect(sidebar.getByText(/知识域（\d+）/)).toHaveCount(0);
+      const allCount = (await sidebar.getByTestId("glossary-all-count").innerText()).trim();
+      expect(allCount).toMatch(/^\d+$/);
+      await expect(page.getByRole("tab", { name: /全部/ })).toContainText(allCount);
+
+      // 验 1：工具条不再有概念类型 / 别名词典入口；两个入口在左侧二级栏底部，三个作用域位置一致
+      const overview = page.getByTestId("concepts-overview");
+      await expect(overview.getByTestId("btn-open-concept-types-drawer")).toHaveCount(0);
+      await expect(overview.getByTestId("btn-open-alias-glossary-drawer")).toHaveCount(0);
+      await expect(overview.getByTestId("btn-open-governance-menu")).toBeVisible();
+      await expect(typesEntry).toBeVisible();
+      await expect(aliasEntry).toBeVisible();
+      await typesEntry.click();
+      await expect(page.getByTestId("concept-types-drawer")).toContainText("方法");
+      await closeTopDrawer();
+      await aliasEntry.click();
+      await expect(page.getByTestId("alias-glossary-drawer")).toBeVisible();
+      await closeTopDrawer();
+
+      // 验 7：筛选无结果维持「重置筛选」，点击后清空筛选
+      const searchInput = page.getByTestId("concept-search-input");
+      await searchInput.fill("zzz不存在的词条");
+      await expect(page.getByTestId("concept-empty-filtered")).toContainText(
+        "没有符合当前筛选条件的概念",
+      );
+      await page.getByTestId("btn-empty-reset-filters").click();
+      await expect(searchInput).toHaveValue("");
+      await expect(page.getByTestId("concept-group-grid")).toBeVisible();
+
+      // 验 1：「待我处理」视图不渲染概念列表，侧栏入口同样可达
+      await page.getByTestId("glossary-tree-pending").click();
+      await expect(page.getByTestId("pending-triage-view")).toBeVisible();
+      await expect(overview).toHaveCount(0);
+      await typesEntry.click();
+      await expect(page.getByTestId("concept-types-drawer")).toBeVisible();
+      await closeTopDrawer();
+
+      // 验 3：域内隐藏「按知识域」、默认「按概念类型」；自动默认不写偏好、不进 URL
+      await domainItem(engId).click();
+      const header = page.getByTestId("glossary-domain-header");
+      await expect(header).toBeVisible();
+      await expect(switcher).toContainText("按概念类型");
+      expect(await storedGroupBy()).toBeNull();
+      expect(await urlGroupBy()).toBeNull();
+      await switcher.click();
+      const groupMenu = page.locator(".ant-dropdown:not(.ant-dropdown-hidden)");
+      await expect(groupMenu.getByRole("menuitem", { name: "按知识域" })).toHaveCount(0);
+      await expect(groupMenu.getByRole("menuitem")).toHaveText([
+        "按概念类型",
+        "按目录",
+        "按文件",
+        "按生命周期",
+      ]);
+      // 手选记入浏览器本地偏好：本地维度不进 URL，刷新后保留
+      await groupMenu.getByRole("menuitem", { name: "按生命周期" }).click();
+      await expect(switcher).toContainText("按生命周期");
+      expect(await storedGroupBy()).toBe("lifecycle");
+      expect(await urlGroupBy()).toBeNull();
+      await page.reload({ waitUntil: "networkidle" });
+      await expect(page.getByTestId("concept-group-switcher")).toContainText("按生命周期");
+
+      // 验 5：域头单行——维护者胶囊 + 域说明 + 纯图标编辑入口；无域名大标题、无彩底 Tag、无空描述占位
+      await expect(header).toContainText("工程架构与系统设计域");
+      await expect(header.getByTestId("btn-assign-stewards")).toBeVisible();
+      await expect(header.getByTestId("btn-edit-domain")).toBeVisible();
+      await expect(header.locator(".ant-tag")).toHaveCount(0);
+      await expect(header.locator("h1, h2, h3, h4, h5")).toHaveCount(0);
+      await expect(page.getByText("暂无知识域描述")).toHaveCount(0);
+
+      // 说明内联编辑：Owner 保存落盘 + 统一 Toast
+      const descText = page.getByTestId("domain-description-text");
+      const descInput = page.getByTestId("domain-description-input");
+      await descText.click();
+      await expect(descInput).toHaveValue("工程架构与系统设计域");
+      await descInput.fill("保存成功后的新说明");
+      await page.getByTestId("btn-save-domain-description").click();
+      await expect(appToast(page)).toContainText("已保存知识域说明");
+      await expect(descText).toHaveText("保存成功后的新说明");
+      const savedDomains = await api.expectSuccess(
+        "GET",
+        API_PATHS.DOMAINS,
+        ListDomainsResponseSchema,
+      );
+      expect(savedDomains.domains.find((domain) => domain.id === engId)?.description).toBe(
+        "保存成功后的新说明",
+      );
+
+      // 保存失败：提示并恢复原内容，服务端零改动（失败零副作用）
+      const patchPattern = `**/api/domains/${engId}`;
+      await page.route(patchPattern, (route) =>
+        route.request().method() === "PATCH"
+          ? route.fulfill({
+              status: 500,
+              contentType: "application/json",
+              body: JSON.stringify({ error: "forced_failure" }),
+            })
+          : route.continue(),
+      );
+      await descText.click();
+      await descInput.fill("注定保存失败的草稿");
+      await page.getByTestId("btn-save-domain-description").click();
+      await expect(appToast(page)).toContainText("知识域说明保存失败，已恢复原内容");
+      await expect(descText).toHaveText("保存成功后的新说明");
+      await page.unroute(patchPattern);
+      const afterFailure = await api.expectSuccess(
+        "GET",
+        API_PATHS.DOMAINS,
+        ListDomainsResponseSchema,
+      );
+      expect(afterFailure.domains.find((domain) => domain.id === engId)?.description).toBe(
+        "保存成功后的新说明",
+      );
+
+      // 离开守卫（检查单 #21）：留在本页保留草稿；放弃并离开切换作用域且不二次确认
+      await descText.click();
+      await descInput.fill("未保存的改动");
+      await domainItem(emptyId).click();
+      await expect(page.getByRole("button", { name: "留在本页继续编辑" })).toBeVisible();
+      await page.getByRole("button", { name: "留在本页继续编辑" }).click();
+      await expect(descInput).toBeVisible();
+      await expect(domainItem(engId)).toHaveAttribute("aria-current", "page");
+      await domainItem(emptyId).click();
+      await page.getByRole("button", { name: "放弃修改并离开" }).click();
+      await expect(page).toHaveURL(new RegExp(`domain=${emptyId}`));
+      await expect(page.locator(".ant-modal-confirm")).toHaveCount(0);
+
+      // 验 7：真空态给出「新建概念」与「去待我处理」；空描述无占位，Owner 见「添加说明」
+      await expect(page.getByTestId("concept-empty-vacant")).toContainText("「空域」暂无概念");
+      await expect(header.getByTestId("btn-add-domain-description")).toBeVisible();
+      await page.getByTestId("btn-empty-create-concept").click();
+      await expect(page.getByTestId("create-concept-dialog")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("create-concept-dialog")).toBeHidden();
+      await page.getByTestId("btn-empty-go-pending").click();
+      await expect(page).toHaveURL(/pending=1/);
+      await expect(page.getByTestId("pending-triage-view")).toBeVisible();
+
+      // 验 7：自定义域「待确认」页签恒空（ADR-095 口径）→ 指向「待我处理」，不再提示重置筛选
+      await domainItem(emptyId).click();
+      await page.getByRole("tab", { name: /待确认/ }).click();
+      await expect(page.getByTestId("concept-empty-pending-elsewhere")).toContainText(
+        "待确认候选统一在「待我处理」处理",
+      );
+      await expect(page.getByTestId("btn-empty-reset-filters")).toHaveCount(0);
+
+      // 1024px 窄窗无横向溢出；搜索胶囊撑满工具条余宽，与「治理 ▾」间距收口
+      await page.getByRole("tab", { name: /全部/ }).click();
+      await page.setViewportSize({ width: 1024, height: 768 });
+      await expect(page.getByTestId("concept-filter-capsule")).toBeVisible();
+      const overflowX = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(overflowX).toBe(0);
+      const capsule = await page.getByTestId("concept-filter-capsule").boundingBox();
+      const governance = await page.getByTestId("btn-open-governance-menu").boundingBox();
+      expect(capsule).not.toBeNull();
+      expect(governance).not.toBeNull();
+      expect(governance!.x - (capsule!.x + capsule!.width)).toBeLessThan(24);
     } finally {
       await stack.stop();
     }

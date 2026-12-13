@@ -14,7 +14,6 @@ const LEGACY_COLORED_TAG_ALLOWLIST = new Set<string>([
   "components/shell/ZoneDocTreePicker.tsx",
   "features/glossary/ConceptActivityTab.tsx",
   "features/glossary/ConceptObservabilityTab.tsx",
-  "features/glossary/GlossaryDomainHeader.tsx",
   "features/glossary/WikiDraftSection.tsx",
   "features/governance/CrossUserClusterCard.tsx",
   "features/governance/MergeConflictDiffView.tsx",

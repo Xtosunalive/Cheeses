@@ -1,7 +1,7 @@
 import { DOMAIN_COLOR_HEX } from "@/lib/antd-theme";
 import { DEFAULT_DOMAIN_ID, type Domain } from "@cheeses/shared";
 import { Badge, Button, Divider, Typography, theme } from "antd";
-import { BookOpen, Clock, Folder, Plus } from "lucide-react";
+import { BookA, BookOpen, Clock, Folder, Plus, Shapes } from "lucide-react";
 
 export type GlossaryScope =
   | { kind: "all" }
@@ -12,25 +12,43 @@ export interface GlossaryDomainSidebarProps {
   domains: readonly Domain[];
   scope: GlossaryScope;
   pendingCount: number;
+  /** v3.5 M32：「全部概念」总数（复用工作区已有的概念计数查询，零新增请求）；未返回时不渲染。 */
+  allCount?: number;
   isOwner: boolean;
   onSelectScope: (next: GlossaryScope) => void;
   onCreateDomain: () => void;
+  /** v3.5 M32：全库配置入口（概念类型 / 别名词典），三个作用域位置一致；权限在抽屉内沿用既有 Owner 判定。 */
+  onOpenConceptTypes: () => void;
+  onOpenAliasGlossary: () => void;
+}
+
+function SidebarCount({ value, testId }: { value: number; testId: string }) {
+  const { token } = theme.useToken();
+  return (
+    <span className="tabular-nums" style={{ color: token.colorTextTertiary }} data-testid={testId}>
+      {value}
+    </span>
+  );
 }
 
 /**
  * 概念库左域树（ADR-090）：
- * - 固定视图项：`全部概念` / `待我处理 (N)`（`ADR-095`：撤「未归域」入口，未归域候选并入待我处理）
+ * - 上半组「全局视图」：`全部概念` / `待我处理 (N)`（`ADR-095`：撤「未归域」入口，未归域候选并入待我处理）；
  * - 知识域列表：自定义知识域按注册序 + 默认知识域恒沉底（`ADR-095`，对齐契约 07 §4.1 线框；
- *   `data-testid="glossary-domain-item"`, `data-domain-id={domain.id}`）
- * - Owner 可点击「新建域」打开 CreateZoneModal
+ *   `data-testid="glossary-domain-item"`, `data-domain-id={domain.id}`），Owner 可点「新建域」；
+ * - 底部（v3.5 M32 / ADR-110 ①）：分割线隔出全库配置入口「概念类型 / 别名词典」——两者是库级
+ *   Schema 而非当前列表的操作，沉底后在三个作用域下位置一致；不设分组标题。
  */
 export function GlossaryDomainSidebar({
   domains,
   scope,
   pendingCount,
+  allCount,
   isOwner,
   onSelectScope,
   onCreateDomain,
+  onOpenConceptTypes,
+  onOpenAliasGlossary,
 }: GlossaryDomainSidebarProps) {
   const { token } = theme.useToken();
   const customDomains = domains.filter((d) => d.id !== DEFAULT_DOMAIN_ID);
@@ -81,6 +99,11 @@ export function GlossaryDomainSidebar({
         borderRight: `1px solid ${token.colorBorderSecondary}`,
       }}
     >
+      <div className="mb-1.5 px-2">
+        <Typography.Text type="secondary" className="micro font-medium">
+          全局视图
+        </Typography.Text>
+      </div>
       <div className="space-y-0.5">
         {renderRow({
           key: "all",
@@ -88,6 +111,10 @@ export function GlossaryDomainSidebar({
           active: scope.kind === "all",
           icon: <BookOpen />,
           testId: "glossary-tree-all",
+          trailing:
+            allCount === undefined ? null : (
+              <SidebarCount value={allCount} testId="glossary-all-count" />
+            ),
           onClick: () => onSelectScope({ kind: "all" }),
         })}
         {renderRow({
@@ -108,7 +135,7 @@ export function GlossaryDomainSidebar({
 
       <div className="mb-1.5 flex items-center justify-between px-2">
         <Typography.Text type="secondary" className="micro font-medium">
-          知识域（{treeDomains.length}）
+          知识域 {treeDomains.length}
         </Typography.Text>
         {isOwner ? (
           <Button
@@ -149,6 +176,28 @@ export function GlossaryDomainSidebar({
             }),
           )
         )}
+      </div>
+
+      <div className="mt-auto pt-1" data-testid="glossary-library-config">
+        <Divider className="my-2.5!" />
+        <div className="space-y-0.5">
+          {renderRow({
+            key: "concept-types",
+            label: "概念类型",
+            active: false,
+            icon: <Shapes />,
+            testId: "btn-open-concept-types-drawer",
+            onClick: onOpenConceptTypes,
+          })}
+          {renderRow({
+            key: "alias-glossary",
+            label: "别名词典",
+            active: false,
+            icon: <BookA />,
+            testId: "btn-open-alias-glossary-drawer",
+            onClick: onOpenAliasGlossary,
+          })}
+        </div>
       </div>
     </aside>
   );

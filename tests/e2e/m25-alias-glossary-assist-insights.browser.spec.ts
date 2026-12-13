@@ -29,7 +29,7 @@ import {
   buildAuthModeExtraEnv,
   snapshotVaultFiles,
 } from "./api-e2e-context.js";
-import { navigateToView } from "./browser-helpers.js";
+import { navigateToView, openGovernanceMenuItem } from "./browser-helpers.js";
 import { type IsolatedFullStackHandle, startIsolatedFullStack, writeTextFile } from "./fixtures.js";
 
 /**
@@ -788,14 +788,12 @@ test.describe("v3.1 M25 剧本 27③（真浏览器）：段落相邻行号下�
     await navigateToView(page, "概念库");
     await expect(page.getByTestId("concepts-overview")).toBeVisible();
 
-    const openRelationDrawerButton = page.getByTestId("btn-open-relation-drawer");
     const suggestionDrawer = page.getByTestId("relation-suggestion-drawer");
     const impactModal = page.getByTestId("relation-impact-preview-modal");
 
     const verifyDrawersAndCapture = async (themeLabel: "light" | "dark") => {
-      // 1. 建图建议抽屉：「段落相邻」块渲染 L 行号下钻与摘录
-      await expect(openRelationDrawerButton).toBeVisible();
-      await openRelationDrawerButton.click();
+      // 1. 建图建议抽屉（v3.5 M32：入口收进工具条「治理 ▾」下拉）：「段落相邻」块渲染 L 行号下钻与摘录
+      await openGovernanceMenuItem(page, "btn-open-relation-drawer");
       await expect(suggestionDrawer).toBeVisible();
       const windowBlock = page.getByTestId(`window-cooccurrence-${windowFingerprint}`);
       await expect(windowBlock).toBeVisible();
@@ -852,7 +850,7 @@ test.describe("v3.1 M25 剧本 27③（真浏览器）：段落相邻行号下�
       await expect(suggestionDrawer).toBeHidden();
 
       // 3. 去重抽屉：别名词典召回行 + 合并前沿影响预览入口
-      await page.getByTestId("btn-open-dedupe-drawer").click();
+      await openGovernanceMenuItem(page, "btn-open-dedupe-drawer");
       const dedupeDrawer = page.getByTestId("dedupe-drawer");
       await expect(dedupeDrawer).toBeVisible();
       const bridgedRow = page

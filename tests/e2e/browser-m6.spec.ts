@@ -334,11 +334,11 @@ test.describe("cheeses v1.2 M6 浏览器级 E2E（剧本 9 / 剧本 14：按行�
       ).toHaveAttribute("data-dir-path", "notes");
 
       // —— 6.8 知识域组 jump 直达 Glossary 域视图 #/glossary?domain=<domain_id>
-      // v3.1 M25 起 groupBy 会话记忆跨导航保持（view-memory.groupBy）——6.7 的「按目录」
+      // v3.5 M32 起分组视角记入浏览器本地偏好（跨导航、跨刷新保持）——6.7 的「按目录」
       // 视角会延续，须显式切回知识域视角后再核验 domain jump
       await navigateToView(page, "概念库");
       await page.getByTestId("concept-group-switcher").click();
-      await page.getByRole("menuitem", { name: "按知识域（默认）" }).click();
+      await page.getByRole("menuitem", { name: "按知识域" }).click();
       await expect(grid).toHaveAttribute("data-group-by", "domain");
       await grid.getByTestId("concept-group-card").nth(0).getByTestId("concept-group-jump").click();
       await expect(page).toHaveURL(/#\/glossary\?domain=[0-9a-f-]{36}$/);

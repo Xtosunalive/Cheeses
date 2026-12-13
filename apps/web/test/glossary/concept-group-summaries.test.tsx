@@ -104,6 +104,8 @@ describe("M25 ConceptsOverview local group dimensions (type / lifecycle)", () =>
   beforeEach(() => {
     setupDomShims();
     resetConceptViewMemory();
+    // v3.5 M32：分组视角偏好迁至浏览器本地存储，逐例清空避免串味
+    window.localStorage.clear();
     vi.mocked(apiClient.listConcepts).mockReset();
     vi.mocked(apiClient.listConcepts).mockResolvedValue(ALL_LIST);
     vi.mocked(apiClient.listConceptTypes).mockResolvedValue({
@@ -116,6 +118,7 @@ describe("M25 ConceptsOverview local group dimensions (type / lifecycle)", () =>
   afterEach(() => {
     cleanup();
     resetConceptViewMemory();
+    window.localStorage.clear();
   });
 
   it("groups locally by concept type with member-derived summary counts and no server group_by param", async () => {
@@ -213,7 +216,7 @@ describe("M25 ConceptsOverview local group dimensions (type / lifecycle)", () =>
     expect(screen.queryByText(/pending/)).toBeNull();
   });
 
-  it("keeps the view memory compatible with the new local dimensions", async () => {
+  it("persists the manually chosen local dimension in the browser preference", async () => {
     const user = userEvent.setup();
     renderOverview();
 
@@ -221,7 +224,7 @@ describe("M25 ConceptsOverview local group dimensions (type / lifecycle)", () =>
     await user.click(screen.getByTestId("concept-group-switcher"));
     await user.click(await screen.findByRole("menuitem", { name: "按生命周期" }));
     await waitFor(() => {
-      expect(readConceptViewMemory().groupBy).toBe("lifecycle");
+      expect(window.localStorage.getItem("cheeses.glossary.groupBy")).toBe("lifecycle");
     });
   });
 
