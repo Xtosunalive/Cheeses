@@ -17,6 +17,8 @@ export function buildRouteBreadcrumbs(input: {
     navigate,
   } = input;
   switch (route.view) {
+    case "search":
+      return [{ label: "搜索" }];
     case "glossary":
       if (route.domain && activeDomainName) {
         return [

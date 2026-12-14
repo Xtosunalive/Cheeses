@@ -7,7 +7,13 @@ import type {
 import { RELATION_TYPES } from "@cheeses/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-export type PrimarySection = "sources" | "glossary" | "graph" | "settings" | "governance";
+export type PrimarySection =
+  | "search"
+  | "sources"
+  | "glossary"
+  | "graph"
+  | "settings"
+  | "governance";
 
 /** 设置二级子页（ADR-056 / ADR-090：撤除 `zones` 移入 `glossary`，保留 7 项）。 */
 export type SettingsPanel =
@@ -40,6 +46,7 @@ interface GlossaryRouteFilters {
 }
 
 export type AppRoute =
+  | { view: "search"; q?: string }
   | ({ view: "glossary" } & GlossaryRouteFilters)
   | { view: "concept-detail"; conceptId: string }
   | { view: "concept-pending"; pendingKey: string }
@@ -78,6 +85,12 @@ export function parseHashRoute(rawHash: string): AppRoute {
   const cleaned = rawHash.replace(/^#/, "");
   const [pathPartRaw, queryPart = ""] = cleaned.split("?");
   const pathPart = (pathPartRaw ?? "").replace(/\/+$/, "");
+
+  if (pathPart === "/search") {
+    const params = new URLSearchParams(queryPart);
+    const q = params.get("q") || undefined;
+    return { view: "search", ...(q ? { q } : {}) };
+  }
 
   if (pathPart === "" || pathPart === "/" || pathPart === "/glossary") {
     const params = new URLSearchParams(queryPart);
@@ -182,6 +195,10 @@ export function jumpToRoute(jump: ConceptGroupJump): AppRoute {
 
 export function serializeRoute(route: AppRoute): string {
   switch (route.view) {
+    case "search": {
+      if (route.q) return `#/search?q=${encodeURIComponent(route.q)}`;
+      return "#/search";
+    }
     case "glossary": {
       const params = new URLSearchParams();
       if (route.domain) params.set("domain", route.domain);
@@ -250,7 +267,27 @@ export function glossaryScopeToRoute(next: {
   };
 }
 
+export function primarySectionToRoute(section: PrimarySection): AppRoute {
+  switch (section) {
+    case "search":
+      return { view: "search" };
+    case "sources":
+      return { view: "sources" };
+    case "glossary":
+      return { view: "glossary" };
+    case "graph":
+      return { view: "graph" };
+    case "settings":
+      return { view: "settings", panel: "models" };
+    case "governance":
+      return { view: "governance" };
+  }
+}
+
 export function getPrimarySection(route: AppRoute): PrimarySection {
+  if (route.view === "search") {
+    return "search";
+  }
   if (route.view === "sources" || route.view === "source-detail") {
     return "sources";
   }

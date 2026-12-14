@@ -4,12 +4,13 @@ import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { rememberRecentDoc } from "@/lib/recent-docs";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Splitter, Tooltip, theme } from "antd";
+import { Button, Segmented, Splitter, Tooltip, theme } from "antd";
 import { PanelLeftOpen } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DocumentDetailView } from "./DocumentDetailView";
 import { DocumentTreeSidebar } from "./DocumentTreeSidebar";
 import { DocumentsInboxOverview } from "./DocumentsInboxOverview";
+import { ProblemFilesView } from "./ProblemFilesView";
 
 function normalizeDocPrefix(raw: string): string {
   return raw
@@ -40,7 +41,7 @@ export interface DocumentsViewProps {
   /** 组卡头目录直达深链（ADR-068 ⑩）：挂载 / 路由变化时读取并设为选中目录；缺省零变化。 */
   deepLinkDir?: string;
   libraryName: string;
-  onSelectDocument: (documentId: string) => void;
+  onSelectDocument: (documentId: string, lineNo?: number) => void;
   onBackToOverview: () => void;
   onOpenCertifiedConcept: (conceptId: string) => void;
   onOpenPendingConcept: (pendingKey: string) => void;
@@ -79,6 +80,7 @@ export function DocumentsView({
   const { token } = theme.useToken();
   const [selectedDirPath, setSelectedDirPath] = useState<string | null>(null);
   const [treeCollapsed, setTreeCollapsed] = useState(false);
+  const [overviewTab, setOverviewTab] = useState<"inbox" | "problems">("inbox");
 
   // ADR-079「最近阅读」：会话内存记录最近打开的文档（收件箱快捷入口数据源）
   useEffect(() => {
@@ -163,12 +165,39 @@ export function DocumentsView({
       <QueryErrorState error={treeQuery.error} onRetry={() => void treeQuery.refetch()} />
     </div>
   ) : (
-    <DocumentsInboxOverview
-      items={visibleItems}
-      total={treeQuery.data?.total ?? 0}
-      isLoading={treeQuery.isLoading}
-      onSelectDocument={onSelectDocument}
-    />
+    <div
+      className="flex h-full min-h-0 flex-col overflow-hidden"
+      style={{ background: token.colorBgContainer }}
+    >
+      <div
+        className="shrink-0 px-6 py-3"
+        style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}
+      >
+        <div className="mx-auto flex w-full max-w-[960px] items-center justify-between">
+          <Segmented<"inbox" | "problems">
+            value={overviewTab}
+            onChange={setOverviewTab}
+            options={[
+              { label: "收件箱", value: "inbox" },
+              { label: "问题文件", value: "problems" },
+            ]}
+            data-testid="sources-overview-segmented"
+          />
+        </div>
+      </div>
+      <div className="min-h-0 flex-1 overflow-hidden">
+        {overviewTab === "problems" ? (
+          <ProblemFilesView onOpenDocumentLine={onSelectDocument} />
+        ) : (
+          <DocumentsInboxOverview
+            items={visibleItems}
+            total={treeQuery.data?.total ?? 0}
+            isLoading={treeQuery.isLoading}
+            onSelectDocument={onSelectDocument}
+          />
+        )}
+      </div>
+    </div>
   );
 
   if (treeCollapsed) {

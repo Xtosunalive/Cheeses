@@ -1,6 +1,6 @@
 import type { PrimarySection } from "@/lib/router";
 import { theme } from "antd";
-import { BookOpen, FileText, Network, Settings } from "lucide-react";
+import { BookOpen, FileText, Network, Search, Settings } from "lucide-react";
 import { type FocusEvent, type ReactNode, useState } from "react";
 
 export interface AppSideNavProps {
@@ -14,6 +14,7 @@ const NAV_ITEMS: ReadonlyArray<{
   testId: string;
   icon: ReactNode;
 }> = [
+  { id: "search", label: "搜索", testId: "nav-search", icon: <Search /> },
   { id: "sources", label: "数据源", testId: "nav-sources", icon: <FileText /> },
   { id: "glossary", label: "概念库", testId: "nav-glossary", icon: <BookOpen /> },
   { id: "graph", label: "图谱", testId: "nav-graph", icon: <Network /> },

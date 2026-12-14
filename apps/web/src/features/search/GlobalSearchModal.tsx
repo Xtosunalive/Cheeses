@@ -3,7 +3,7 @@ import { apiClient } from "@/lib/api-client";
 import { useAuthorDisplay } from "@/lib/author-display";
 import type { AppRoute } from "@/lib/router";
 import type { SearchConceptHit, SearchDocumentHit, SearchResponse } from "@cheeses/shared";
-import { Input, List, Modal, Spin, theme } from "antd";
+import { Button, Input, List, Modal, Spin, theme } from "antd";
 import { Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
@@ -342,13 +342,28 @@ export function GlobalSearchModal({ open, onClose, onNavigate }: GlobalSearchMod
       </div>
 
       <div
-        className="mt-2 flex items-center gap-3"
+        className="mt-2 flex items-center justify-between gap-3"
         style={{ color: token.colorTextTertiary }}
         data-testid="global-search-footer-hint"
       >
-        <span>↑↓ 选择</span>
-        <span>Enter 打开</span>
-        <span>Esc 关闭</span>
+        <div className="flex items-center gap-3">
+          <span>↑↓ 选择</span>
+          <span>Enter 打开</span>
+          <span>Esc 关闭</span>
+        </div>
+        <Button
+          type="link"
+          size="small"
+          aria-label="在搜索页查看全部"
+          onClick={() => {
+            const q = query.trim();
+            onClose();
+            onNavigate({ view: "search", ...(q ? { q } : {}) });
+          }}
+          data-testid="global-search-view-all"
+        >
+          全部
+        </Button>
       </div>
     </Modal>
   );

@@ -14,6 +14,7 @@ import { DocumentDetailHeaderBar } from "./DocumentDetailHeaderBar";
 import { DocumentDetailLoadError, DocumentDetailLoading } from "./DocumentDetailStates";
 import { DocumentDomainsSection } from "./DocumentDomainsSection";
 import { DocumentMentionedConceptsPanel } from "./DocumentMentionedConceptsPanel";
+import { DocumentMismatchBanner } from "./DocumentMismatchBanner";
 import { type PlainTextConceptTarget, WikilinkMarkdownPreview } from "./WikilinkMarkdownPreview";
 import { useDocumentDetailActions } from "./useDocumentDetailActions";
 import { useDocumentMentionModel } from "./useDocumentMentionModel";
@@ -32,9 +33,7 @@ export interface DocumentDetailViewProps {
   onOpenInGraph: (conceptId: string) => void;
   onBackToOverview: () => void;
   onTitleResolved?: (relativePath: string) => void;
-  /** 「所属知识域」行点击域名直达 `#/settings/zones/:id`（契约 07 §三.9）。 */
   onOpenZone?: (zoneId: string) => void;
-  /** v3.0 M22：文档页头失败横幅直达「设置 → 运行日志」。 */
   onOpenLogs?: () => void;
 }
 
@@ -76,7 +75,6 @@ export function DocumentDetailView({
   const [activeLineIndex, setActiveLineIndex] = useState(0);
   const [jumpLine, setJumpLine] = useState<number | null>(initialLine ?? null);
   const [drawerTarget, setDrawerTarget] = useState<DocumentConceptDrawerTarget | null>(null);
-  // v1.4（ADR-086）：速收模式仅当前阅读会话生效、默认关，切文档自动复位防误触
   const [quickStashState, setQuickStashState] = useState<{ docId: string; enabled: boolean }>({
     docId: documentId,
     enabled: false,
@@ -208,7 +206,6 @@ export function DocumentDetailView({
     resolved_domains,
     ai_policy_decision,
   } = detailQuery.data;
-  // 根目录文档（无父目录）确认弹窗次按钮降级为「允许本文参与 AI 分析」
 
   const handleToggleDocumentDomain = (domain: Domain, nextLinked: boolean) => {
     const nextIds = nextLinked
@@ -288,6 +285,8 @@ export function DocumentDetailView({
             onRetryDiscovery={() => triggerDiscover()}
             onOpenLogs={onOpenLogs}
           />
+
+          <DocumentMismatchBanner documentId={doc.id} />
 
           <section>
             <WikilinkMarkdownPreview
