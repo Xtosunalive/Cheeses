@@ -15,6 +15,7 @@ export interface BackupServiceOptions {
   readonly collab: CollabSqliteEngine;
   readonly store: ReadModelStore;
   readonly cheesesVersion?: string;
+  readonly onAfterRestore?: () => void;
 }
 
 /**

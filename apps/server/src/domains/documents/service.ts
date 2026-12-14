@@ -98,6 +98,7 @@ export class DocumentService {
   private readonly collab?: CollabSqliteEngine;
   private readonly auditChain?: AuditChainManager;
   private watcherControl: WatcherControl | null = null;
+  private afterScanHook?: () => Promise<void>;
 
   constructor(
     libraryRealDir: string,
@@ -118,6 +119,11 @@ export class DocumentService {
   /** Composition root wires the LibraryWatcher control after construction (no service cycle). */
   setWatcherControl(control: WatcherControl): void {
     this.watcherControl = control;
+  }
+
+  /** Composition root wires post-scan hook (e.g. passage anchor relocation) without domain cycles. */
+  setAfterScanHook(hook: () => Promise<void>): void {
+    this.afterScanHook = hook;
   }
 
   refreshDiscoveryForAllActiveDocuments(): void {
@@ -142,6 +148,7 @@ export class DocumentService {
     const beforeFingerprint = trigger === "watcher" ? computeSyncStateFingerprint(this.store) : "";
     try {
       const result = await this.scanLibrary();
+      await this.afterScanHook?.();
       const hasEffectiveChange =
         trigger !== "watcher" ||
         result.auto_moved_docs.length > 0 ||

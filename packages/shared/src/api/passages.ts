@@ -40,6 +40,8 @@ export const PassageRecordSchema = z.strictObject({
   content: z.string(),
   match_mode: PassageMatchModeSchema.optional(),
   pii_tagged: z.boolean().optional(),
+  links: z.lazy(() => z.array(MountedPassageLinkSchema)).optional(),
+  hidden_link_count: z.number().int().min(0).optional(),
 });
 export type PassageRecord = z.infer<typeof PassageRecordSchema>;
 
@@ -120,3 +122,91 @@ export const PassageLinkSchema = z.strictObject({
   updated_at: z.string().min(1),
 });
 export type PassageLink = z.infer<typeof PassageLinkSchema>;
+
+export const MountedPassageLinkSchema = z.strictObject({
+  link_id: z.string().min(1),
+  relation_type: PassageLinkRelationTypeSchema,
+  origin: PassageLinkOriginSchema,
+  status: PassageLinkStatusSchema,
+  direction: z.enum(["outgoing", "incoming"]),
+  peer_document_id: z.string().min(1),
+  peer_relative_path: z.string().min(1),
+  peer_title: z.string(),
+  peer_block_id: z.string().nullable(),
+  peer_start_line: z.number().int().min(1),
+  peer_end_line: z.number().int().min(1),
+  peer_exact: z.string(),
+  created_by: z.string().min(1),
+  created_at: z.string().min(1),
+  updated_at: z.string().min(1),
+});
+export type MountedPassageLink = z.infer<typeof MountedPassageLinkSchema>;
+
+export const CreatePassageLinkRequestSchema = z.strictObject({
+  relation_type: PassageLinkRelationTypeSchema,
+  source: PassageAnchorSchema,
+  target: PassageAnchorSchema,
+});
+export type CreatePassageLinkRequest = z.infer<typeof CreatePassageLinkRequestSchema>;
+
+export const CreatePassageLinkResponseSchema = z.strictObject({
+  link: PassageLinkSchema,
+});
+export type CreatePassageLinkResponse = z.infer<typeof CreatePassageLinkResponseSchema>;
+
+export const RebindPassageLinkRequestSchema = z.strictObject({
+  side: z.enum(["source", "target"]),
+  anchor: PassageAnchorSchema,
+});
+export type RebindPassageLinkRequest = z.infer<typeof RebindPassageLinkRequestSchema>;
+
+export const RebindPassageLinkResponseSchema = z.strictObject({
+  link: PassageLinkSchema,
+});
+export type RebindPassageLinkResponse = z.infer<typeof RebindPassageLinkResponseSchema>;
+
+export const DeletePassageLinkResponseSchema = z.strictObject({
+  deleted: z.literal(true),
+  id: z.string().min(1),
+});
+export type DeletePassageLinkResponse = z.infer<typeof DeletePassageLinkResponseSchema>;
+
+export const ProblemFileIssueKindSchema = z.enum(["ingest_failure", "pii", "needs_review"]);
+export type ProblemFileIssueKind = z.infer<typeof ProblemFileIssueKindSchema>;
+
+export const ProblemFilePiiHitSchema = z.strictObject({
+  line: z.number().int().min(1),
+  preview: z.string(),
+});
+export type ProblemFilePiiHit = z.infer<typeof ProblemFilePiiHitSchema>;
+
+export const ProblemFileNeedsReviewLinkSchema = z.strictObject({
+  link_id: z.string().min(1),
+  side: z.enum(["source", "target"]),
+  relation_type: PassageLinkRelationTypeSchema,
+  exact: z.string(),
+  last_start_line: z.number().int().min(1),
+  last_end_line: z.number().int().min(1),
+  peer_document_id: z.string().min(1),
+  peer_relative_path: z.string().min(1),
+});
+export type ProblemFileNeedsReviewLink = z.infer<typeof ProblemFileNeedsReviewLinkSchema>;
+
+export const ProblemFileItemSchema = z.strictObject({
+  document_id: z.string().min(1),
+  relative_path: z.string().min(1),
+  title: z.string(),
+  issues: z.array(ProblemFileIssueKindSchema),
+  ingest_error: z.string().nullable(),
+  pii_hits: z.array(ProblemFilePiiHitSchema),
+  needs_review_links: z.array(ProblemFileNeedsReviewLinkSchema),
+  external_exposure_status: z.enum(["exposed_via_domain", "not_exposed", "restricted"]),
+  exposed_domains: z.array(z.string()),
+});
+export type ProblemFileItem = z.infer<typeof ProblemFileItemSchema>;
+
+export const ProblemFilesResponseSchema = z.strictObject({
+  items: z.array(ProblemFileItemSchema),
+  total: z.number().int().min(0),
+});
+export type ProblemFilesResponse = z.infer<typeof ProblemFilesResponseSchema>;

@@ -6,6 +6,7 @@ import { recoverIncompleteRestoreIfNeeded } from "../core/backup-fs.js";
 import { CollabSqliteEngine } from "../core/collab-sqlite-ops.js";
 import { CommandService } from "../core/command.js";
 import { LocalSecurityManager } from "../core/local-security.js";
+import { PassageLinksStore } from "../core/passage-links-store.js";
 import type { ReadModelStore } from "../core/read-model.js";
 import { SqliteFtsReadModelStore } from "../core/sqlite-store.js";
 import {
@@ -36,6 +37,12 @@ import {
   createOntologyProjectionEnricher,
 } from "../domains/ontology/index.js";
 import { OrgService } from "../domains/org/index.js";
+import {
+  PassageAnchorRelocator,
+  PassageIssuesService,
+  PassageLinksService,
+  PassageRetrievalService,
+} from "../domains/passages/index.js";
 import { SearchService } from "../domains/search/index.js";
 import {
   AuditChainService,
@@ -92,6 +99,11 @@ export interface ServerServices {
   readonly org: OrgService;
   readonly backup: BackupService;
   readonly auditChainService: AuditChainService;
+  readonly passageLinksStore: PassageLinksStore;
+  readonly passageRetrieval: PassageRetrievalService;
+  readonly passageLinks: PassageLinksService;
+  readonly passageAnchorRelocator: PassageAnchorRelocator;
+  readonly passageIssues: PassageIssuesService;
 }
 
 export interface LibraryRuntime {
@@ -161,6 +173,11 @@ const SWAPPABLE_SERVICE_KEYS: readonly (keyof ServerServices)[] = [
   "org",
   "backup",
   "auditChainService",
+  "passageLinksStore",
+  "passageRetrieval",
+  "passageLinks",
+  "passageAnchorRelocator",
+  "passageIssues",
 ];
 
 /**
@@ -309,7 +326,24 @@ export function createLibraryRuntime(
       });
     },
   });
-  const backup = new BackupService({ libraryRealDir, command, collab, store });
+  const passageLinksStore = new PassageLinksStore(libraryRealDir, () => store.passages, auditChain);
+  const passageRetrieval = new PassageRetrievalService(store, () => libraryRealDir);
+  const passageLinks = new PassageLinksService(store, passageLinksStore);
+  const passageAnchorRelocator = new PassageAnchorRelocator(store, passageLinksStore);
+  const passageIssues = new PassageIssuesService(store, passageLinksStore, (md) =>
+    ai.piiGuard.findLineHits(md),
+  );
+  documents.setAfterScanHook(async () => {
+    passageLinksStore.reconcileProjection();
+    await passageAnchorRelocator.relocateAffectedLinks();
+  });
+  const backup = new BackupService({
+    libraryRealDir,
+    command,
+    collab,
+    store,
+    onAfterRestore: () => passageLinksStore.reconcileProjection(),
+  });
   const auditChainService = new AuditChainService(auditChain);
 
   return {
@@ -350,6 +384,11 @@ export function createLibraryRuntime(
       org,
       backup,
       auditChainService,
+      passageLinksStore,
+      passageRetrieval,
+      passageLinks,
+      passageAnchorRelocator,
+      passageIssues,
     },
   };
 }

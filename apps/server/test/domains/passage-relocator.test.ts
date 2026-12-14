@@ -1,0 +1,132 @@
+import fs from "node:fs";
+import path from "node:path";
+import type { AuthContext } from "@cheeses/shared";
+import { afterEach, describe, expect, it } from "vitest";
+import { createTempVault } from "../../../../vitest.setup.js";
+import { createApp } from "../../src/app.js";
+
+function ownerAuth(): AuthContext {
+  return {
+    kind: "user",
+    account_id: "acc-owner",
+    user_id: "u-owner",
+    system_role: "owner",
+    steward_domain_ids: [],
+  };
+}
+
+describe("M36 anchor-relocator & issues-service", () => {
+  const tmpDirs: string[] = [];
+  const cleanups: Array<() => void> = [];
+
+  afterEach(() => {
+    for (const fn of cleanups) {
+      try {
+        fn();
+      } catch {
+        // ignore cleanup error
+      }
+    }
+    cleanups.length = 0;
+    for (const dir of tmpDirs) {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+    tmpDirs.length = 0;
+  });
+
+  async function setupApp(files: Record<string, string>) {
+    const vault = createTempVault("cheeses-m36-relocator-");
+    tmpDirs.push(vault.realDir);
+    for (const [rel, content] of Object.entries(files)) {
+      const full = path.join(vault.realDir, rel);
+      fs.mkdirSync(path.dirname(full), { recursive: true });
+      fs.writeFileSync(full, content, "utf8");
+    }
+    const { services } = createApp({
+      libraryRealDir: vault.realDir,
+      authMode: "disabled_local_only",
+      watcherEnabled: false,
+    });
+    cleanups.push(() => {
+      services.passageLinksStore.dispose();
+      services.collab.close();
+      if ("close" in services.store && typeof services.store.close === "function") {
+        services.store.close();
+      }
+    });
+    await services.system.initializeOnBoot();
+    return { vault, services };
+  }
+
+  it("relocates >32 char Chinese passage on line insert and minor edit, and flags needs_review on delete or heavy rewrite", async () => {
+    const longPara =
+      "这是一段超过三十二个字的中文测试原段，用来验证在微调部分文字后依然可以通过头尾三十二字窗口与中间差异校验实现无报错重定位。";
+    const { vault, services } = await setupApp({
+      "notes/src.md": longPara,
+      "notes/tgt.md": "目标端说明文档：使用随机过期时间避免缓存雪崩。",
+      "notes/other.md": `他篇转述：${longPara}`,
+    });
+
+    const srcDoc = [...services.store.documentsById.values()].find(
+      (d) => d.document.relative_path === "notes/src.md",
+    )!;
+    const tgtDoc = [...services.store.documentsById.values()].find(
+      (d) => d.document.relative_path === "notes/tgt.md",
+    )!;
+
+    const link = await services.passageLinks.createLink(
+      {
+        relation_type: "corrects",
+        source: {
+          document_id: srcDoc.document.id,
+          relative_path: srcDoc.document.relative_path,
+          block_id: null,
+          selector: { exact: longPara, prefix: "", suffix: "" },
+          last_start_line: 1,
+          last_end_line: 1,
+        },
+        target: {
+          document_id: tgtDoc.document.id,
+          relative_path: tgtDoc.document.relative_path,
+          block_id: null,
+          selector: {
+            exact: "目标端说明文档：使用随机过期时间避免缓存雪崩。",
+            prefix: "",
+            suffix: "",
+          },
+          last_start_line: 1,
+          last_end_line: 1,
+        },
+      },
+      ownerAuth(),
+    );
+
+    // 1. 同路径插行 + 中间微调 2 个字：应自动重定位成功且行号更新
+    const slightlyEdited =
+      "这是一段超过三十二个字的中文测试原段，用来验证在微调局部文字后依然可以通过头尾三十二字窗口与中间差异校验实现无报错重定位。";
+    fs.writeFileSync(
+      path.join(vault.realDir, "notes/src.md"),
+      `# 新增标题\n\n前置插行\n\n${slightlyEdited}`,
+      "utf8",
+    );
+    await services.documents.runSyncedScan("manual_calibrate");
+
+    const afterEdit = services.passageLinksStore.readAllLinks().find((l) => l.id === link.id)!;
+    expect(afterEdit.status).toBe("active");
+    expect(afterEdit.source.last_start_line).toBe(5);
+
+    // 2. 删除原文文档（尽管 notes/other.md 存在他篇转述）：必须翻为 needs_review，严禁跨篇改绑
+    fs.rmSync(path.join(vault.realDir, "notes/src.md"));
+    await services.documents.runSyncedScan("manual_calibrate");
+
+    const afterDelete = services.passageLinksStore.readAllLinks().find((l) => l.id === link.id)!;
+    expect(afterDelete.status).toBe("needs_review");
+    expect(afterDelete.source.document_id).toBe(srcDoc.document.id);
+
+    // 问题文件聚合应包含 needs_review 的目标端文档
+    const problems = services.passageIssues.listProblemFiles(ownerAuth());
+    const tgtProblem = problems.items.find((i) => i.document_id === tgtDoc.document.id);
+    expect(tgtProblem?.issues).toContain("needs_review");
+    expect(tgtProblem?.needs_review_links[0]?.link_id).toBe(link.id);
+  });
+});

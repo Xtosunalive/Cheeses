@@ -1,8 +1,12 @@
-import type { PassageAnchors, PassageKind } from "@cheeses/shared";
+import type { PassageAnchors, PassageKind, PassageLink } from "@cheeses/shared";
 import type Database from "better-sqlite3";
 import { parseDocumentPassages } from "./passage-parser.js";
 import type { RuntimeDocument } from "./read-model.js";
 import { segmentTextForFts } from "./sqlite-fts.js";
+import {
+  listPassageLinksProjectionStatusOp,
+  replacePassageLinksProjectionOp,
+} from "./sqlite-passage-links.js";
 
 /**
  * `.cheeses/index.sqlite` v3.6 原段增量索引与查询原语（契约 06 §一.3 / §三.8）：
@@ -313,6 +317,18 @@ export class SqlitePassageEngine {
     after: number,
   ): { before: PassageIndexRow[]; after: PassageIndexRow[] } {
     return listAdjacentPassageRowsOp(this.getDb(), documentId, ordinal, before, after);
+  }
+
+  listPassageLinksProjectionStatus(): Array<{
+    link_id: string;
+    updated_at: string;
+    status: string;
+  }> {
+    return listPassageLinksProjectionStatusOp(this.getDb());
+  }
+
+  replacePassageLinksProjection(links: readonly PassageLink[]): void {
+    replacePassageLinksProjectionOp(this.getDb(), links);
   }
 }
 

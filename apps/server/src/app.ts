@@ -52,6 +52,7 @@ import { createMcpRoutes } from "./routes/mcp.js";
 import { createAuthMiddleware } from "./routes/middleware/auth.js";
 import { createOntologyRoutes } from "./routes/ontology.js";
 import { createOrgRoutes } from "./routes/org.js";
+import { createPassagesRoutes } from "./routes/passages.js";
 import { createRelationRoutes } from "./routes/relations.js";
 import { createSearchRoutes } from "./routes/search.js";
 import { createSettingsRoutes } from "./routes/settings.js";
@@ -180,7 +181,8 @@ function buildHonoApp(
     .route("/", createAuthRoutes(s.authStack, s.collab, s.auditChain))
     .route("/", createOrgRoutes(s.org))
     .route("/", createBackupRoutes(s.backup))
-    .route("/", createAuditRoutes(s.auditChainService));
+    .route("/", createAuditRoutes(s.auditChainService))
+    .route("/", createPassagesRoutes(s.passageRetrieval, s.passageLinks, s.passageIssues));
 
   return app;
 }
@@ -210,6 +212,11 @@ export function createApp(options: CreateAppOptions) {
       if ("close" in runtime.services.store && typeof runtime.services.store.close === "function") {
         runtime.services.store.close();
       }
+    } catch {
+      // ignore cleanup error
+    }
+    try {
+      runtime.services.passageLinksStore.dispose();
     } catch {
       // ignore cleanup error
     }

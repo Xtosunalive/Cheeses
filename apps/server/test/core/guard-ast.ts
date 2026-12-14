@@ -221,15 +221,35 @@ function extractFacts(source: string): GuardFileFacts {
   };
   ts.forEachChild(sourceFile, visitImports);
 
-  const isFsBinding = (local: string): boolean => {
-    const bound = bindings.get(local);
-    return bound !== undefined && FS_MODULE_SPECIFIERS.has(bound.specifier);
-  };
-
   const rootIdentifier = (expr: ts.Expression): string | null => {
     if (ts.isIdentifier(expr)) return expr.text;
     if (ts.isPropertyAccessExpression(expr)) return rootIdentifier(expr.expression);
     return null;
+  };
+
+  // Pass 1.5 (#77): 收集 fs / fs.promises 局部变量中转别名（如 `const fsp = fs.promises`）。
+  const fsAliases = new Set<string>();
+  const isDirectFsBinding = (local: string): boolean => {
+    const bound = bindings.get(local);
+    return bound !== undefined && FS_MODULE_SPECIFIERS.has(bound.specifier);
+  };
+  const visitAliases = (node: ts.Node): void => {
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.initializer !== undefined
+    ) {
+      const root = rootIdentifier(node.initializer);
+      if (root !== null && (isDirectFsBinding(root) || fsAliases.has(root))) {
+        fsAliases.add(node.name.text);
+      }
+    }
+    ts.forEachChild(node, visitAliases);
+  };
+  ts.forEachChild(sourceFile, visitAliases);
+
+  const isFsBinding = (local: string): boolean => {
+    return isDirectFsBinding(local) || fsAliases.has(local);
   };
 
   // Pass 2: 调用 / 字面量 / 属性访问扫描。

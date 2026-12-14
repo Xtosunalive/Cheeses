@@ -361,4 +361,19 @@ export class PiiGuard {
     pieces.push(text.slice(cursor));
     return pieces.join("");
   }
+
+  /** 按行实时计算 PII 命中行号与脱敏预览（v3.6 M36 问题文件直达原段）。 */
+  findLineHits(text: string): Array<{ line: number; preview: string }> {
+    const masked = this.maskForDisplay(text);
+    if (masked === text) return [];
+    const origLines = text.replace(/\r\n/g, "\n").split("\n");
+    const maskedLines = masked.replace(/\r\n/g, "\n").split("\n");
+    const hits: Array<{ line: number; preview: string }> = [];
+    for (let i = 0; i < origLines.length; i++) {
+      if (origLines[i] !== maskedLines[i]) {
+        hits.push({ line: i + 1, preview: (maskedLines[i] ?? "").trim().slice(0, 120) });
+      }
+    }
+    return hits;
+  }
 }

@@ -6,6 +6,7 @@ import writeFileAtomic from "write-file-atomic";
 import { renameSyncWithRetry, rmSyncWithRetry } from "./fs-retry.js";
 
 export const COLLAB_SNAPSHOT_REL = ".cheeses/collab.sqlite";
+export const PASSAGE_LINKS_BACKUP_REL = ".cheeses/passage-links.json";
 
 interface RestoreStateMarker {
   readonly state: "swapping";
@@ -43,16 +44,22 @@ export async function executeBackupRestoreWithStaging(params: {
   const statePath = path.join(parentDir, ".cheeses-restore-state.json");
 
   const manifest = await params.extractAndVerifyStaging(params.archivePath, stageDir);
+  const hasPassageLinksInArchive = manifest.files.some(
+    (f) => f.relative_path === PASSAGE_LINKS_BACKUP_REL,
+  );
   const isTruthOrCollab = (p: string): boolean =>
     p === "ontology" ||
     p.startsWith("ontology/") ||
     p === "concepts" ||
     p.startsWith("concepts/") ||
-    p === COLLAB_SNAPSHOT_REL;
+    p === COLLAB_SNAPSHOT_REL ||
+    p === PASSAGE_LINKS_BACKUP_REL;
 
   // VAL-12：仅回滚替换 ontology/、concepts/、.cheeses/collab.sqlite；
-  // 原始 .md 笔记只补不删不覆盖，绝不覆删现网已有或备份后新增的笔记。
-  const uniqueOldRel = ["ontology", "concepts", COLLAB_SNAPSHOT_REL];
+  // 若归档带 .cheeses/passage-links.json 则整体替换，旧 2.0 归档无该文件则保留目标库现有关联不动。
+  const uniqueOldRel = hasPassageLinksInArchive
+    ? ["ontology", "concepts", COLLAB_SNAPSHOT_REL, PASSAGE_LINKS_BACKUP_REL]
+    : ["ontology", "concepts", COLLAB_SNAPSHOT_REL];
   const marker: RestoreStateMarker = {
     state: "swapping",
     libraryRealDir: params.libraryRealDir,

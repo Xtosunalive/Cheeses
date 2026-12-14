@@ -750,6 +750,30 @@ describe("Architecture guard AST injection fixtures (v3.2 #65-A, os.tmpdir() iso
     }
   });
 
+  it("flags fs.promises local variable alias writes (#77 / Rule 2)", () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "cheeses-guard-77-"));
+    try {
+      const domainDir = path.join(tmpRoot, "domains", "sample");
+      fs.mkdirSync(domainDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(domainDir, "alias-promises.ts"),
+        [
+          'import fs from "node:fs";',
+          "export async function leak() {",
+          "  const fsp = fs.promises;",
+          '  await fsp.writeFile("/tmp/x.txt", "bad");',
+          "}",
+        ].join("\n"),
+        "utf8",
+      );
+      const violations = scanRule2Domains(path.join(tmpRoot, "domains"));
+      expect(violations).toHaveLength(1);
+      expect(violations[0]).toContain("fsp.writeFile()");
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
   it("parses multi-line (non-line-start) imports and facade imports into the same cycle (Rule 5c)", () => {
     const fixtureRoot = writeFixtureTree();
     try {

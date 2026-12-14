@@ -263,7 +263,7 @@ describe("routes audit (API_PATHS single source & duplicate mount guard)", () =>
  */
 describe("Rule 8 write-route & /mcp middleware guard framework (ADR-050/053)", () => {
   const FORBIDDEN_DIRECT_SPECS =
-    /\b(?:core\/command[a-z-]*|core\/sqlite-[a-z-]+|core\/collab-sqlite-[a-z-]+|core\/backup-fs|core\/audit-chain|core\/auth-[a-z-]+)\.(?:js|ts)?$/;
+    /\b(?:core\/command[a-z-]*|core\/sqlite-[a-z-]+|core\/collab-sqlite-[a-z-]+|core\/backup-fs|core\/audit-chain|core\/auth-[a-z-]+|core\/passage-links-store)\.(?:js|ts)?$/;
 
   /** 8b-1 扫描原语（目录参数化：真实 routes 与 os.tmpdir() 注入夹具共用判定路径）。 */
   function scanRule8b1WriteRoutes(routesDir: string): string[] {
@@ -608,9 +608,29 @@ describe("Rule 9 service auth & caller audit chain guard (v2.0 M15)", () => {
       API_PATHS.ASSIST_DEDUPE_REJECT,
       API_PATHS.ASSIST_RELATION_ACCEPT,
       API_PATHS.ASSIST_RELATION_REJECT,
+      API_PATHS.PASSAGE_LINKS,
+      API_PATHS.PASSAGE_LINK_BY_ID,
+      API_PATHS.PASSAGE_LINK_REBIND,
     ];
     for (const reqPath of requiredWritePaths) {
       expect(coveredPaths.has(reqPath), `RISK_POLICY_TABLE missing ${reqPath}`).toBe(true);
+    }
+  });
+
+  it("enforces Rule 9 light-write registry for passage-links (L1 audit + store queue, M36)", () => {
+    const storeSource = fs.readFileSync(
+      path.resolve(import.meta.dirname, "../../src/core/passage-links-store.ts"),
+      "utf8",
+    );
+    expect(storeSource).toContain("appendAndFlush");
+    expect(storeSource).toContain('riskTier: "L1"');
+
+    const lightWriteEntries = RISK_POLICY_TABLE.filter((e) =>
+      ["passage_link.create", "passage_link.delete", "passage_link.rebind"].includes(e.action_id),
+    );
+    expect(lightWriteEntries).toHaveLength(3);
+    for (const entry of lightWriteEntries) {
+      expect(entry.risk_tier).toBe("L1");
     }
   });
 });

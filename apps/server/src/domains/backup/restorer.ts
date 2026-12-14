@@ -23,6 +23,7 @@ export interface BackupRestorerDeps {
   readonly command: CommandService;
   readonly collab: CollabSqliteEngine;
   readonly store: ReadModelStore;
+  readonly onAfterRestore?: () => void;
 }
 
 function collectExistingManagedRelPaths(store: ReadModelStore): string[] {
@@ -97,6 +98,7 @@ export async function runBackupRestore(
       await deps.store.rebuildFromDisk({
         cleanDanglingRelations: (danglingIds) => ctx.cleanDanglingRelations(danglingIds),
       });
+      deps.onAfterRestore?.();
       return result;
     }, auth),
   );

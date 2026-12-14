@@ -272,6 +272,14 @@ export const API_PATHS = {
   ASSIST_GRAPH_COMPONENTS: "/api/assist/graph/components",
   ASSIST_FAR_CLUSTER_HINTS: "/api/assist/graph/far-cluster-hints",
   ASSIST_CONCEPT_GROUP_SUMMARIES: "/api/assist/concept-group-summaries",
+
+  // --- v3.6 M35–M37 原段取材、自愿关联与问题文件 ---
+  PASSAGES_SEARCH: "/api/passages/search",
+  PASSAGE_CONTEXT: "/api/passages/:id/context",
+  PASSAGE_LINKS: "/api/passages/links",
+  PASSAGE_LINK_BY_ID: "/api/passages/links/:id",
+  PASSAGE_LINK_REBIND: "/api/passages/links/:id/rebind",
+  PASSAGES_PROBLEM_FILES: "/api/passages/problem-files",
 } as const;
 
 export const apiPathHelpers = {
@@ -313,6 +321,9 @@ export const apiPathHelpers = {
     `/api/governance/proposals/${encodeURIComponent(id)}/withdraw`,
   aiDiscoveryJobById: (jobId: string): string =>
     `/api/ai/discovery/jobs/${encodeURIComponent(jobId)}`,
+  passageContext: (id: string): string => `/api/passages/${encodeURIComponent(id)}/context`,
+  passageLinkById: (id: string): string => `/api/passages/links/${encodeURIComponent(id)}`,
+  passageLinkRebind: (id: string): string => `/api/passages/links/${encodeURIComponent(id)}/rebind`,
 } as const;
 
 /**
