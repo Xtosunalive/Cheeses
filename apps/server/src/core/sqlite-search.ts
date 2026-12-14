@@ -251,7 +251,7 @@ export function wakeupConcept(
         relative_path: row.relative_path,
         title: row.title,
         locator: `L${hit.line}`,
-        excerpt: hit.snippet,
+        excerpt: hit.lineText,
       });
     }
   }
