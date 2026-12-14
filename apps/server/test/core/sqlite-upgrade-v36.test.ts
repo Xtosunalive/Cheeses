@@ -130,5 +130,48 @@ describe("M35 index.sqlite 3.0.0 -> 3.6.0 原地升版与增量解析清理", ()
     check2.close();
     expect(count2).toBe(1);
     expect(ftsCount2).toBe(1);
+
+    // 校验 fts_passages 缺失时 prepareIndexForOpen 拦截并返回 false
+    const dropFts = new Database(dbPath);
+    dropFts.exec("DROP TABLE fts_passages");
+    dropFts.close();
+    expect(prepareIndexForOpen(dbPath)).toBe(false);
+  });
+
+  it("populates empty passages table for unchanged docs on first scan and reflects renames without ghost hits", async () => {
+    const vault = createTempVault("cheeses-v36-rename-");
+    tmpDirs.push(vault.realDir);
+    fs.mkdirSync(path.join(vault.realDir, "notes"), { recursive: true });
+    const md = "# 限流策略\n\n令牌桶算法适合突发流量整形。";
+    const oldPath = path.join(vault.realDir, "notes", "old-name.md");
+    fs.writeFileSync(oldPath, md, "utf8");
+
+    const store = new SqliteFtsReadModelStore(vault.realDir);
+    openStores.push(store);
+    const command = new CommandService(vault.realDir, store);
+    const discoverer = new RemarkWikilinkDiscoverer();
+    await scanLibraryCore(vault.realDir, store, command, discoverer);
+
+    // 模拟空 passages 表 + 未变动文档：清空 passages / fts_passages 后重扫首轮即可查
+    const dbPath = path.join(vault.realDir, ".cheeses", "index.sqlite");
+    const wipe = new Database(dbPath);
+    wipe.exec("DELETE FROM passages; DELETE FROM fts_passages;");
+    wipe.close();
+
+    await store.rebuildFromDisk();
+    const afterRebuild = new Database(dbPath, { readonly: true });
+    const restoredCount = (
+      afterRebuild.prepare("SELECT COUNT(*) AS cnt FROM passages").get() as { cnt: number }
+    ).cnt;
+    afterRebuild.close();
+    expect(restoredCount).toBe(1);
+
+    // 纯改名：同内容改名后 passages 仍保留且 documents 呈新路径
+    const newPath = path.join(vault.realDir, "notes", "renamed.md");
+    fs.renameSync(oldPath, newPath);
+    await scanLibraryCore(vault.realDir, store, command, discoverer);
+    const docs = [...store.documentsById.values()];
+    expect(docs).toHaveLength(1);
+    expect(docs[0]?.document.relative_path).toBe("notes/renamed.md");
   });
 });

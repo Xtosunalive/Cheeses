@@ -90,6 +90,7 @@ const REQUIRED_TABLE_COLUMNS: ReadonlyArray<readonly [string, readonly string[]]
       "event_date",
     ],
   ],
+  ["fts_passages", ["passage_id", "document_id", "heading_text", "body_segmented", "anchors_text"]],
   [
     "passage_links_index",
     ["link_id", "relation_type", "status", "source_document_id", "target_document_id"],

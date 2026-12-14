@@ -239,7 +239,7 @@ test.describe("cheeses v1.4 M14b 浏览器级 E2E（剧本 16①–⑤：低点�
       const db = openIndexSqliteReadonly(stack.vault.dir);
       try {
         const ver = db.prepare("SELECT value FROM schema_meta WHERE key = 'schema_version'").get();
-        expect(ver?.value).toBe("3.0.0");
+        expect(ver?.value).toBe("3.6.0");
         const pendingCols = db.pragma('table_info("pending_concepts")').map((c) => c.name);
         expect(pendingCols).toContain("draft_key_points_json");
       } finally {

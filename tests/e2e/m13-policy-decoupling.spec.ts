@@ -263,7 +263,7 @@ test.describe("cheeses v1.3 M13 浏览器级 E2E（剧本 15：治理分层与�
       const schemaVersion = dbBefore
         .prepare("SELECT value FROM schema_meta WHERE key = 'schema_version'")
         .get();
-      expect(schemaVersion?.value, "SQLite schema_version 必须为 3.0.0").toBe("3.0.0");
+      expect(schemaVersion?.value, "SQLite schema_version 必须为 3.6.0").toBe("3.6.0");
       const mcpGateIndex = dbBefore
         .prepare(
           "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_concepts_mcp_gate'",

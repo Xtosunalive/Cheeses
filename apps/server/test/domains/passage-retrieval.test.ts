@@ -68,9 +68,31 @@ describe("M35 domains/passages/retrieval", () => {
     const tutRes = await service.search({ q: "缓存雪崩", limit: 20, tutorial_mode: true });
     expect(tutRes.items[0]?.relative_path).toBe("notes/quote.md");
 
+    // 显式教程词自动触发教程优先
+    const keywordTutRes = await service.search({
+      q: "缓存雪崩 教程",
+      limit: 20,
+      tutorial_mode: false,
+    });
+    expect(keywordTutRes.items[0]?.relative_path).toBe("notes/quote.md");
+
     const practiceOnly = defaultRes.items.filter((i) => i.passage_kind !== "blockquote");
     expect(practiceOnly[0]?.event_date).toBe("2026-10-01");
     expect(practiceOnly[1]?.event_date).toBeNull();
+  });
+
+  it("distinguishes same_passage vs scattered match_mode", async () => {
+    const store = await setupVault({
+      "notes/same.md": "# 缓存\n\n缓存过期增加随机抖动，避免雪崩。",
+      "notes/partial.md": "# 缓存\n\n缓存集群采用主从双写架构。",
+    });
+    const service = new PassageRetrievalService(store, () => "lib-1");
+
+    const res = await service.search({ q: "缓存 抖动", limit: 20, tutorial_mode: false });
+    const same = res.items.find((i) => i.relative_path === "notes/same.md");
+    const partial = res.items.find((i) => i.relative_path === "notes/partial.md");
+    expect(same?.match_mode).toBe("same_passage");
+    expect(partial?.match_mode).toBe("scattered");
   });
 
   it("supports project_scope filtering, cursor invalidation on library switch, and context lookup", async () => {
