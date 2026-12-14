@@ -12,6 +12,7 @@ export * from "./libraries.js";
 export * from "./mcp.js";
 export * from "./mcp-tools.js";
 export * from "./ontology.js";
+export * from "./passages.js";
 export * from "./policy.js";
 export * from "./relations.js";
 export * from "./search.js";

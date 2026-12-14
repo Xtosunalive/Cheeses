@@ -3,6 +3,7 @@ import path from "node:path";
 import Database from "better-sqlite3";
 import { rmSyncWithRetry } from "./fs-retry.js";
 import { DISCOVERY_JOBS_DDL_STATEMENTS } from "./sqlite-ai-schema.js";
+import { PASSAGE_SCHEMA_DDL_STATEMENTS } from "./sqlite-passage-schema.js";
 import {
   SCHEMA_DDL_STATEMENTS,
   SCHEMA_META_KEYS,
@@ -76,6 +77,23 @@ const REQUIRED_TABLE_COLUMNS: ReadonlyArray<readonly [string, readonly string[]]
   ["ai_audit_logs", ["id", "category", "correlation_id"]],
   ["discovery_jobs", ["job_id", "status", "phase", "committed_docs", "doc_errors_json"]],
   ["discovery_chunk_cache", ["doc_hash", "chunk_index", "model_id", "prompt_ver", "payload_json"]],
+  [
+    "passages",
+    [
+      "passage_id",
+      "document_id",
+      "doc_content_hash",
+      "passage_kind",
+      "start_line",
+      "end_line",
+      "anchors_json",
+      "event_date",
+    ],
+  ],
+  [
+    "passage_links_index",
+    ["link_id", "relation_type", "status", "source_document_id", "target_document_id"],
+  ],
 ];
 
 function tableColumns(db: Database.Database, table: string): Set<string> {
@@ -170,6 +188,10 @@ function upgradeLegacyIndexInPlace(indexPath: string): void {
         db.exec("ALTER TABLE ai_runs ADD COLUMN job_id TEXT");
       }
       for (const ddl of DISCOVERY_JOBS_DDL_STATEMENTS) {
+        db.exec(ddl);
+      }
+      // v3.6 M35（ADR-111）：原地升版补建 passages / fts_passages / passage_links_index。
+      for (const ddl of PASSAGE_SCHEMA_DDL_STATEMENTS) {
         db.exec(ddl);
       }
       db.prepare("UPDATE schema_meta SET value = ? WHERE key = ?").run(

@@ -14,6 +14,7 @@ import type { RuntimeDocument } from "./read-model.js";
 import type { AiRunStatusPatch, NewAiRunRow } from "./sqlite-ai-runs-ops.js";
 import type { SqliteDiscoveryJobEngine } from "./sqlite-discovery-jobs-ops.js";
 import type { SqliteIndexEngine } from "./sqlite-engine.js";
+import type { SqlitePassageEngine } from "./sqlite-passage-ops.js";
 import type { PendingRelationUpsert } from "./sqlite-pending-relation-ops.js";
 import { matchConceptIdsByFts } from "./sqlite-search.js";
 
@@ -30,6 +31,10 @@ export abstract class SqliteProposalStoreBase {
 
   get discoveryJobs(): SqliteDiscoveryJobEngine {
     return this.engine.discoveryJobs;
+  }
+
+  get passages(): SqlitePassageEngine {
+    return this.engine.passages;
   }
 
   /** v3.0 M22：按最近作业与最新非 running 运行水位派生当前未解决的单文档 AI 发现失败映射（P1 #4：部分失败批次中已成功文档即时清退旧错）。 */

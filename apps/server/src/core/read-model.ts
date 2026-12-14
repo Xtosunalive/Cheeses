@@ -31,6 +31,7 @@ import type {
 import type { ActorFilter } from "./member-source-dirs.js";
 import type { NewAiRunRow } from "./sqlite-ai-runs-ops.js";
 import type { SqliteDiscoveryJobEngine } from "./sqlite-discovery-jobs-ops.js";
+import type { SqlitePassageEngine } from "./sqlite-passage-ops.js";
 import type { PendingRelationUpsert } from "./sqlite-pending-relation-ops.js";
 
 export interface RuntimeDocument {
@@ -132,6 +133,7 @@ export interface ReadModelStore {
   readonly pendingConcepts: Map<string, PendingConcept>;
   readonly relationsById: Map<string, RuntimeRelation>;
   readonly meta: ReadModelMeta;
+  readonly passages?: SqlitePassageEngine;
 
   rebuildFromDisk(options?: RebuildFromDiskOptions): Promise<RebuildFromDiskResult>;
 

@@ -23,6 +23,11 @@ import {
   removeIndexFiles,
 } from "./sqlite-health.js";
 import {
+  SqlitePassageEngine,
+  deleteDocumentPassagesOp,
+  upsertDocumentPassagesOp,
+} from "./sqlite-passage-ops.js";
+import {
   conceptChildRows,
   conceptFtsValues,
   conceptRowValues,
@@ -69,8 +74,9 @@ export class SqliteIndexEngine {
     () => this.db,
     (reason) => this.markNeedsRebuild(reason),
   );
-  /** v3.0 M22 异步批量发现作业与块级派生缓存组合件（惰性取当前连接）。 */
+  /** v3.0 M22 异步发现作业与 v3.6 M35 原段索引组合件（惰性取当前连接）。 */
   readonly discoveryJobs = new SqliteDiscoveryJobEngine(() => this.db);
+  readonly passages = new SqlitePassageEngine(() => this.db);
 
   private constructor(
     libraryRealDir: string,
@@ -247,6 +253,7 @@ export class SqliteIndexEngine {
             segmentTextForFts(doc.content_markdown ?? ""),
           );
       }
+      upsertDocumentPassagesOp(this.db, doc);
     });
   }
 
@@ -254,6 +261,7 @@ export class SqliteIndexEngine {
     this.tx(() => {
       this.ddb.delete(documentsTable).where(eq(documentsTable.id, id)).run();
       this.db.prepare("DELETE FROM fts_documents WHERE document_id = ?").run(id);
+      deleteDocumentPassagesOp(this.db, id);
     });
   }
 

@@ -69,7 +69,7 @@ describe("index.sqlite 2.1.0 → 3.0.0 原地前向升版与 M22 派生表（VAL
     const upgraded = new SqliteFtsReadModelStore(vault);
     openStores.push(upgraded);
 
-    expect(SCHEMA_VERSION).toBe("3.0.0");
+    expect(SCHEMA_VERSION).toBe("3.6.0");
     const check = new Database(dbPath, { readonly: true });
     try {
       const version = (
@@ -77,7 +77,7 @@ describe("index.sqlite 2.1.0 → 3.0.0 原地前向升版与 M22 派生表（VAL
           value: string;
         }
       ).value;
-      expect(version).toBe("3.0.0");
+      expect(version).toBe("3.6.0");
       const runCols = (check.pragma("table_info('ai_runs')") as Array<{ name: string }>).map(
         (c) => c.name,
       );

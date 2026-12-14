@@ -1,5 +1,6 @@
 import { index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { AI_SCHEMA_DDL_STATEMENTS } from "./sqlite-ai-schema.js";
+import { PASSAGE_SCHEMA_DDL_STATEMENTS } from "./sqlite-passage-schema.js";
 
 /**
  * `.cheeses/index.sqlite` derived read-model schema (contract 06 §五, sole authority).
@@ -18,7 +19,7 @@ import { AI_SCHEMA_DDL_STATEMENTS } from "./sqlite-ai-schema.js";
  * - M22（3.0.0 / ADR-102 / VAL-16）：`ai_runs` 增 `job_id`，新增派生表 `discovery_jobs`
  *   （运行态与进度唯一真值）与 `discovery_chunk_cache`（块级派生缓存）。
  */
-export const SCHEMA_VERSION = "3.0.0";
+export const SCHEMA_VERSION = "3.6.0";
 
 /** 允许原地升版的历史 schema_version（其余未知旧版仍整文件丢弃重建）。 */
 export const UPGRADABLE_SCHEMA_VERSIONS: readonly string[] = [
@@ -27,6 +28,7 @@ export const UPGRADABLE_SCHEMA_VERSIONS: readonly string[] = [
   "1.4.0",
   "2.0.0",
   "2.1.0",
+  "3.0.0",
 ];
 
 export const SCHEMA_META_KEYS = {
@@ -342,6 +344,8 @@ export const SCHEMA_DDL_STATEMENTS: readonly string[] = [
 )`,
   // 契约 06 §5.2 逐字 DDL：v1.0 新增 5 张本机派生 AI 提案与可过期审计表（sqlite-ai-schema.ts）
   ...AI_SCHEMA_DDL_STATEMENTS,
+  // 契约 06 §一.3：v3.6 新增原段索引与自愿关联投影表（sqlite-passage-schema.ts）
+  ...PASSAGE_SCHEMA_DDL_STATEMENTS,
 ];
 
 const FTS_DOCUMENTS_TABLE = "fts_documents";

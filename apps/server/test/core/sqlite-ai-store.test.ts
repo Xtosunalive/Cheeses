@@ -106,7 +106,7 @@ describe("core/sqlite v1.4.0 schema & rebuild boundary (contract 06 §5.1–§5.
     const { realDir } = makeVault();
     const store = trackedStore(realDir);
 
-    expect(SCHEMA_VERSION).toBe("3.0.0");
+    expect(SCHEMA_VERSION).toBe("3.6.0");
     const db = openRawDb(realDir);
     try {
       expect(tableColumns(db, "documents")).toContain("resolved_domain_ids_json");
@@ -401,7 +401,7 @@ describe("core/sqlite v1.4.0 schema & rebuild boundary (contract 06 §5.1–§5.
             value: string;
           }
         ).value,
-      ).toBe("3.0.0");
+      ).toBe("3.6.0");
       expect((check.prepare("SELECT COUNT(*) n FROM documents").get() as { n: number }).n).toBe(0);
       // 升级是整文件重建（契约 §5.3 唯一允许全清的场景），5 张运行态表已重建为空
       expect((check.prepare("SELECT COUNT(*) n FROM ai_runs").get() as { n: number }).n).toBe(0);

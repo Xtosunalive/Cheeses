@@ -165,6 +165,7 @@ export async function runRebuildFromDisk(
     host.meta.lastSyncedAt = syncedAtIso;
 
     pruneSupersededLlmPendings(host.engine, host.conceptsById, snapshot.decisions);
+    host.engine.passages.syncIncremental(host.documentsById.values());
 
     // 契约 06 §5.3：常规重建保留全部运行态候选（llm_discovery 过期项已剔除；wikilink 候选
     // 全程保留至重发现原子替换）——重建后从派生层回读全部 pending 行回填内存镜像，

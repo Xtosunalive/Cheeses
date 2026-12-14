@@ -237,10 +237,10 @@ describe("Architecture 4 unidirectional dependency boundaries (docs/04 §四)", 
     expect(scanRule2Domains(path.join(SERVER_SRC, "domains"))).toEqual([]);
   });
 
-  it("Rule 3 (1.0/2.0/3.0): domains/{discovery,ai,mcp,org,assist} NEVER import core/command* (physical zero write authority)", () => {
+  it("Rule 3 (1.0/2.0/3.0/3.6): domains/{discovery,ai,mcp,org,assist,passages} NEVER import core/command* (physical zero write authority)", () => {
     // 目录尚不存在时断言自然通过（collectTsFiles 返回空集），写法面向「目录出现即生效」。
     expect(
-      scanRule3NoCommandImport(SERVER_SRC, ["discovery", "ai", "mcp", "org", "assist"]),
+      scanRule3NoCommandImport(SERVER_SRC, ["discovery", "ai", "mcp", "org", "assist", "passages"]),
     ).toEqual([]);
   });
 
@@ -259,6 +259,9 @@ describe("Architecture 0.2 physical modularization red lines (AGENTS §3.4/§3.5
     expect(detectDomainCycles(adjacency)).toEqual([]);
     // v3.0 M23 单向约束：仅允许 governance -> assist，严禁 assist 反向导入 governance
     expect([...(adjacency.get("assist") ?? [])]).not.toContain("governance");
+    // v3.6 M35：passages 严禁反向导入 mcp / governance
+    expect([...(adjacency.get("passages") ?? [])]).not.toContain("mcp");
+    expect([...(adjacency.get("passages") ?? [])]).not.toContain("governance");
   });
 
   it("Rule 5b: routes/* NEVER imports fs/fs-promises/better-sqlite3/simple-git directly", () => {

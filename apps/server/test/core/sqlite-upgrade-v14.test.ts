@@ -148,7 +148,7 @@ function tableColumns(db: Database.Database, table: string): string[] {
 
 describe("SQLite 1.3.0 → 1.4.0 原地无损升版（ADR-085）", () => {
   it("upgrades 1.3.0 in place: adds draft_key_points_json, preserves all runtime tables & pii_tagged, and preserves manual_selection on rescan", async () => {
-    expect(SCHEMA_VERSION).toBe("3.0.0");
+    expect(SCHEMA_VERSION).toBe("3.6.0");
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cheeses-sqlite-upgrade-v14-"));
     tmpDirs.push(dir);
     const realDir = fs.realpathSync(dir);
@@ -182,7 +182,7 @@ describe("SQLite 1.3.0 → 1.4.0 原地无损升版（ADR-085）", () => {
       const versionRow = db
         .prepare("SELECT value FROM schema_meta WHERE key = 'schema_version'")
         .get() as { value: string };
-      expect(versionRow.value).toBe("3.0.0");
+      expect(versionRow.value).toBe("3.6.0");
 
       const pendingCols = tableColumns(db, "pending_concepts");
       expect(pendingCols).toContain("draft_key_points_json");
