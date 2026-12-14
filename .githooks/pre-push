@@ -10,11 +10,19 @@ if [ "${SKIP_PREVIEW_GATE:-0}" != "1" ] && git rev-parse --verify origin/main >/
   NEW_PAGES=$(git diff --name-only --diff-filter=A origin/main...HEAD -- 'apps/web/src/features/*.tsx' 'apps/web/src/features/**/*.tsx' \
     | grep -E '(View|Panel|Page|Overview|Modal)\.tsx$' || true)
   if [ -n "$NEW_PAGES" ]; then
-    APPROVED_TAG=$(git tag --list 'preview/*-approved' | tail -n 1)
+    LATEST_SLICE=$(ls docs/releases/v*.md 2>/dev/null | sort -V | tail -n 1 || true)
+    CURRENT_VER=$(basename "${LATEST_SLICE:-}" .md)
+    if [ -n "$CURRENT_VER" ]; then
+      APPROVED_TAG=$(git tag --list "preview/${CURRENT_VER}*-approved" | tail -n 1)
+      EXPECTED_HINT="preview/${CURRENT_VER}-approved"
+    else
+      APPROVED_TAG=$(git tag --list 'preview/*-approved' | tail -n 1)
+      EXPECTED_HINT="preview/<里程碑>-approved"
+    fi
     if [ -z "$APPROVED_TAG" ]; then
-      echo "❌ 推送拦截（预览签收闸门 / ADR-101）：检测到新增页面组件但尚未打预览签收标签："
+      echo "❌ 推送拦截（预览签收闸门 / ADR-101）：检测到新增页面组件但尚未打当期预览签收标签（${EXPECTED_HINT}）："
       echo "$NEW_PAGES"
-      echo "请先完成浅/深双主题样稿截图签收并执行：git tag preview/<里程碑>-approved"
+      echo "请先完成浅/深双主题样稿截图签收并执行：git tag ${EXPECTED_HINT}"
       exit 1
     fi
   fi
