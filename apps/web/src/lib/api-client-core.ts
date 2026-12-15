@@ -71,7 +71,25 @@ export function registerUnauthorizedHandler(handler: (() => void) | null): void 
   unauthorizedHandler = handler;
 }
 
-export async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+async function readJson(response: Response): Promise<unknown> {
+  if (!response.headers.get("content-type")?.includes("application/json")) return null;
+  try {
+    return await response.json();
+  } catch {
+    return null;
+  }
+}
+
+export function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  return requestWithResponse(url, init, readJson) as Promise<T>;
+}
+
+/** 成功响应按传输格式读取，错误、认证与切库保护共用同一条路径。 */
+export async function requestWithResponse<T>(
+  url: string,
+  init: RequestInit | undefined,
+  readSuccess: (response: Response) => Promise<T>,
+): Promise<T> {
   const requestGeneration = getLibraryGeneration();
   const isFormData = typeof FormData !== "undefined" && init?.body instanceof FormData;
   const attachLibraryId =
@@ -106,16 +124,7 @@ export async function requestJson<T>(url: string, init?: RequestInit): Promise<T
     throw new DOMException("知识库已切换，已丢弃旧库晚到响应。", "AbortError");
   }
 
-  let payload: unknown = null;
-  const contentType = response.headers.get("content-type") ?? "";
-  if (contentType.includes("application/json")) {
-    try {
-      payload = await response.json();
-    } catch {
-      payload = null;
-    }
-  }
-
+  const payload = response.ok ? await readSuccess(response) : await readJson(response);
   if (getLibraryGeneration() !== requestGeneration) {
     throw new DOMException("知识库已切换，已丢弃旧库晚到响应。", "AbortError");
   }

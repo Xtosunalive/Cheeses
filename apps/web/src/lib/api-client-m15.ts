@@ -4,7 +4,7 @@ import {
   type AuditChainVerifyResponse,
   type AuthSessionResponse,
   type AuthStatusResponse,
-  type BackupExportResponse,
+  BackupExportResponseSchema,
   type BackupRestoreCheckResponse,
   type BackupRestoreRunRequest,
   type BackupRestoreRunResponse,
@@ -18,7 +18,28 @@ import {
   type UpdateAccountRequest,
   apiPathHelpers,
 } from "@cheeses/shared";
-import { requestJson } from "./api-client-core";
+import { requestJson, requestWithResponse } from "./api-client-core";
+
+const exportSummary = BackupExportResponseSchema.omit({ created_at: true });
+
+async function readArchive(response: Response) {
+  const headers = response.headers;
+  const filename = headers
+    .get("content-disposition")
+    ?.match(/filename="([^"/\\]+\.tar\.gz)"/i)?.[1];
+  const archive = await response.blob();
+  const summary = exportSummary.safeParse({
+    filename,
+    archive_sha256: headers.get("x-archive-sha256"),
+    file_count: Number(headers.get("x-backup-file-count") ?? Number.NaN),
+    empty_dir_count: Number(headers.get("x-backup-empty-dir-count") ?? Number.NaN),
+    size_bytes: archive.size,
+  });
+  if (!summary.success || archive.type !== "application/gzip" || archive.size === 0) {
+    throw new Error("备份响应不完整，请重新导出。");
+  }
+  return { archive, summary: summary.data };
+}
 
 /**
  * v2.0 M15 API 方法分组（认证与会话 / 账号与组织 / 整包备份恢复 / 审计链校验）：
@@ -78,10 +99,22 @@ export const m15ApiClient = {
     });
   },
 
-  exportBackup(): Promise<BackupExportResponse> {
-    return requestJson<BackupExportResponse>(API_PATHS.BACKUP_EXPORT, {
-      method: "POST",
-    });
+  async exportBackup() {
+    const { archive, summary } = await requestWithResponse(
+      API_PATHS.BACKUP_EXPORT,
+      { method: "POST" },
+      readArchive,
+    );
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(archive);
+    link.download = summary.filename;
+    try {
+      link.click();
+    } finally {
+      // 浏览器异步接管下载，下一轮事件循环再释放对象地址。
+      setTimeout(() => URL.revokeObjectURL(link.href), 0);
+    }
+    return summary;
   },
 
   checkBackupRestore(file: File): Promise<BackupRestoreCheckResponse> {
@@ -93,10 +126,16 @@ export const m15ApiClient = {
     });
   },
 
-  runBackupRestore(payload: BackupRestoreRunRequest): Promise<BackupRestoreRunResponse> {
+  runBackupRestore(
+    file: File,
+    payload: BackupRestoreRunRequest,
+  ): Promise<BackupRestoreRunResponse> {
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("archive_sha256", payload.archive_sha256);
     return requestJson<BackupRestoreRunResponse>(API_PATHS.BACKUP_RESTORE_RUN, {
       method: "POST",
-      body: JSON.stringify(payload),
+      body: formData,
     });
   },
 

@@ -20,13 +20,16 @@ export function BackupRestorePanel() {
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [exportResult, setExportResult] = useState<BackupExportResponse | null>(null);
+  const [exportResult, setExportResult] = useState<Omit<BackupExportResponse, "created_at"> | null>(
+    null,
+  );
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [checkResult, setCheckResult] = useState<BackupRestoreCheckResponse | null>(null);
   const [runResult, setRunResult] = useState<BackupRestoreRunResponse | null>(null);
 
   const exportMutation = useMutation({
     mutationFn: apiClient.exportBackup,
+    onMutate: () => setExportResult(null),
     onSuccess: (res) => {
       setExportResult(res);
       toast.success(`整包备份已生成：${res.filename}`);
@@ -38,9 +41,12 @@ export function BackupRestorePanel() {
 
   const checkMutation = useMutation({
     mutationFn: (file: File) => apiClient.checkBackupRestore(file),
+    onMutate: () => {
+      setCheckResult(null);
+      setRunResult(null);
+    },
     onSuccess: (res) => {
       setCheckResult(res);
-      setRunResult(null);
       toast.success("归档预检通过，请核对摘要后确认恢复");
     },
     onError: (err) => {
@@ -50,9 +56,11 @@ export function BackupRestorePanel() {
   });
 
   const runMutation = useMutation({
-    mutationFn: (archiveSha256: string) =>
-      apiClient.runBackupRestore({ archive_sha256: archiveSha256 }),
+    mutationFn: ({ file, sha }: { file: File; sha: string }) =>
+      apiClient.runBackupRestore(file, { archive_sha256: sha }),
     onSuccess: async (res) => {
+      setCheckResult(null);
+      setSelectedFile(null);
       setRunResult(res);
       toast.success(`恢复完成（审计序号 #${res.audit_seq}）`);
       await queryClient.invalidateQueries();
@@ -61,6 +69,8 @@ export function BackupRestorePanel() {
       toast.error(err instanceof Error ? err.message : "执行恢复失败，请重试。");
     },
   });
+
+  const busy = checkMutation.isPending || runMutation.isPending;
 
   const handleFileSelected = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0] ?? null;
@@ -97,7 +107,7 @@ export function BackupRestorePanel() {
           {exportResult ? (
             <Descriptions size="small" column={1} bordered data-testid="backup-export-result">
               <Descriptions.Item label="归档文件名">{exportResult.filename}</Descriptions.Item>
-              <Descriptions.Item label="archive_sha256">
+              <Descriptions.Item label="归档校验值">
                 <Typography.Text copyable code data-testid="backup-export-sha256">
                   {exportResult.archive_sha256}
                 </Typography.Text>
@@ -116,6 +126,7 @@ export function BackupRestorePanel() {
           <div className="flex flex-wrap items-center gap-2">
             <input
               ref={fileInputRef}
+              disabled={busy}
               type="file"
               accept=".tar.gz,.tgz,application/gzip"
               className="hidden"
@@ -124,6 +135,7 @@ export function BackupRestorePanel() {
             />
             <Button
               size="small"
+              disabled={busy}
               icon={<Upload />}
               onClick={() => fileInputRef.current?.click()}
               data-testid="btn-backup-select-file"
@@ -138,7 +150,7 @@ export function BackupRestorePanel() {
             <Button
               size="small"
               type="primary"
-              disabled={!selectedFile}
+              disabled={!selectedFile || busy}
               loading={checkMutation.isPending}
               onClick={() => {
                 if (selectedFile) checkMutation.mutate(selectedFile);
@@ -149,14 +161,14 @@ export function BackupRestorePanel() {
             </Button>
           </div>
 
-          {checkResult ? (
+          {checkResult && selectedFile ? (
             <div
               className="space-y-3 rounded-[6px] p-3"
               style={{ border: `1px solid ${token.colorBorderSecondary}` }}
               data-testid="backup-check-result"
             >
               <Descriptions size="small" column={2} bordered>
-                <Descriptions.Item label="archive_sha256" span={2}>
+                <Descriptions.Item label="归档校验值" span={2}>
                   <Typography.Text code data-testid="backup-check-sha256">
                     {checkResult.archive_sha256}
                   </Typography.Text>
@@ -213,7 +225,10 @@ export function BackupRestorePanel() {
                   description="将回滚本体、概念与协作库，原始笔记仅补回缺失项且原地保留现网新增与修改。"
                   okText="执行恢复"
                   cancelText="取消"
-                  onConfirm={() => runMutation.mutate(checkResult.archive_sha256)}
+                  disabled={busy}
+                  onConfirm={() =>
+                    runMutation.mutate({ file: selectedFile, sha: checkResult.archive_sha256 })
+                  }
                 >
                   <Button
                     type="primary"

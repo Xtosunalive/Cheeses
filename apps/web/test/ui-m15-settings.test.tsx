@@ -191,7 +191,6 @@ describe("SPEC M15 settings panels (AC-R15-01~03 / AC-R20-01 / 剧本 17-18)", (
       file_count: 12,
       empty_dir_count: 1,
       size_bytes: 4096,
-      created_at: "2026-12-07T00:00:00Z",
     });
     vi.mocked(apiClient.checkBackupRestore).mockResolvedValue({
       archive_sha256: sha,
@@ -246,7 +245,7 @@ describe("SPEC M15 settings panels (AC-R15-01~03 / AC-R20-01 / 剧本 17-18)", (
     const confirmBtn = await screen.findByRole("button", { name: "执行恢复" });
     fireEvent.click(confirmBtn);
     await waitFor(() =>
-      expect(apiClient.runBackupRestore).toHaveBeenCalledWith({ archive_sha256: sha }),
+      expect(apiClient.runBackupRestore).toHaveBeenCalledWith(file, { archive_sha256: sha }),
     );
     await screen.findByTestId("backup-run-result");
   });
