@@ -12,7 +12,7 @@ import type { DocumentConceptDrawerTarget } from "./DocumentConceptDrawerHost";
 import { DocumentConceptDrawers } from "./DocumentConceptDrawers";
 import { DocumentDetailHeaderBar } from "./DocumentDetailHeaderBar";
 import { DocumentDetailLoadError, DocumentDetailLoading } from "./DocumentDetailStates";
-import { DocumentDomainsSection } from "./DocumentDomainsSection";
+import { DocumentFrontmatterSection } from "./DocumentFrontmatterSection";
 import { DocumentMentionedConceptsPanel } from "./DocumentMentionedConceptsPanel";
 import { DocumentMismatchBanner } from "./DocumentMismatchBanner";
 import { type PlainTextConceptTarget, WikilinkMarkdownPreview } from "./WikilinkMarkdownPreview";
@@ -200,12 +200,7 @@ export function DocumentDetailView({
     );
   }
 
-  const {
-    document: doc,
-    content_markdown,
-    resolved_domains,
-    ai_policy_decision,
-  } = detailQuery.data;
+  const { document: doc, content_markdown, resolved_domains } = detailQuery.data;
 
   const handleToggleDocumentDomain = (domain: Domain, nextLinked: boolean) => {
     const nextIds = nextLinked
@@ -221,6 +216,7 @@ export function DocumentDetailView({
         sidePanel={
           <SidePanel ariaLabel="文档信息与操作">
             <DocumentAuthorSection documentId={doc.id} authorUserId={doc.author_user_id} />
+            <DocumentFrontmatterSection contentMarkdown={content_markdown} />
             <DocumentMentionedConceptsPanel
               relativePath={doc.relative_path}
               libraryName={libraryName}

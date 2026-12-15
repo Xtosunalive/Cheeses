@@ -3,26 +3,28 @@ import { type DocumentAmbiguousWikilink, normalizeTerm } from "@cheeses/shared";
 import { theme } from "antd";
 import { type MouseEvent as ReactMouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import { ConceptHoverCard } from "./ConceptHoverCard";
+import { RawFrontmatterToggleBar } from "./DocumentFrontmatterSection";
 import {
   type ExistingConceptOption,
   type SelectionAnchor,
   SelectionToolbar,
 } from "./SelectionToolbar";
+import { isLineInFrontmatter, parseFrontmatterPreview } from "./frontmatter-preview";
 import { useConceptHoverCard } from "./useConceptHoverCard";
 import { renderLineTokens } from "./wikilink-pill";
 import {
-  buildLineEntries,
   buildPlainTextMatcher,
+  buildPreviewLineEntries,
   findEnclosingElement,
   normalizeSelectedTerm,
 } from "./wikilink-utils";
-import type { DocumentConceptTokenInfo, PlainTextConceptTarget } from "./wikilink-utils";
-import type { TextSelectionCreatePayload } from "./wikilink-utils";
-
-export type {
+import type {
+  DocumentConceptTokenInfo,
   PlainTextConceptTarget,
   TextSelectionCreatePayload,
 } from "./wikilink-utils";
+
+export type { PlainTextConceptTarget, TextSelectionCreatePayload } from "./wikilink-utils";
 
 export interface WikilinkMarkdownPreviewProps {
   documentId?: string;
@@ -100,6 +102,13 @@ export function WikilinkMarkdownPreview({
     hasSelectionAnchor: selectionAnchor !== null,
   });
 
+  const frontmatter = useMemo(() => parseFrontmatterPreview(content), [content]);
+  const docToggleKey = `${documentId ?? ""}::${frontmatter.bodyStartLineOffset}`;
+  const [rawToggle, setRawToggle] = useState({ key: docToggleKey, expanded: false });
+  const isRawExpanded = rawToggle.key === docToggleKey && rawToggle.expanded;
+  const showRawFrontmatter =
+    !frontmatter.hasFrontmatter || isRawExpanded || isLineInFrontmatter(frontmatter, focusedLine);
+
   useEffect(() => {
     if (!focusedLine || focusedLine < 1) return;
     const target = containerRef.current?.querySelector<HTMLElement>(
@@ -118,7 +127,10 @@ export function WikilinkMarkdownPreview({
     [plainTextConcepts],
   );
 
-  const entries = useMemo(() => buildLineEntries(rawLines), [rawLines]);
+  const entries = useMemo(
+    () => buildPreviewLineEntries(rawLines, frontmatter.bodyStartLineOffset, showRawFrontmatter),
+    [rawLines, frontmatter.bodyStartLineOffset, showRawFrontmatter],
+  );
 
   const handleMouseUp = (event: ReactMouseEvent<HTMLDivElement>) => {
     if (!onCreateFromSelection || !containerRef.current) return;
@@ -327,6 +339,13 @@ export function WikilinkMarkdownPreview({
       }}
       data-testid="document-preview"
     >
+      {frontmatter.hasFrontmatter ? (
+        <RawFrontmatterToggleBar
+          bodyStartLineOffset={frontmatter.bodyStartLineOffset}
+          showRawFrontmatter={showRawFrontmatter}
+          onToggle={() => setRawToggle({ key: docToggleKey, expanded: !showRawFrontmatter })}
+        />
+      ) : null}
       {renderedLines}
 
       {onCreateFromSelection ? (
