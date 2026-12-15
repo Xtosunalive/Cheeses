@@ -264,7 +264,6 @@ export function ActiveExpansionCard({
                   <span aria-hidden="true">
                     {formatLocatorLabel(target.node.first_evidence.locator)}
                   </span>
-                  <span aria-hidden="true">·</span>
                   <span>{target.node.evidence_count}处</span>
                 </span>
               </div>

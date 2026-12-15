@@ -1,10 +1,10 @@
 import { PiiBadge } from "@/components/shell/StatusBadge";
 import { Button, Tooltip, Typography, theme } from "antd";
 import { ArrowUpRight, ChevronDown, ChevronRight } from "lucide-react";
-import type { MockSearchConceptNode } from "./mock-search-data";
+import type { SearchConceptDisplayNode } from "./search-workbench-helpers";
 
 export interface SearchConceptCardProps {
-  concept: MockSearchConceptNode;
+  concept: SearchConceptDisplayNode;
   selected: boolean;
   expanded: boolean;
   onSelect: () => void;

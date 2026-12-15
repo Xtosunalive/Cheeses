@@ -16,7 +16,7 @@
 1. **阶段 ① 定界**：读当期 `docs/releases/vX.Y.md`，确认轨道 A（架构大版）或轨道 B（单包加固版，不刷 `D` 仓蓝图与 `ARCHITECTURE.md`）。
 2. **阶段 ② 样稿闸门（仅新增页面时）**：先用真实组件 + 占位数据搭样稿并发浅/深双主题截图；用户回「过」并打 `preview/vX.Y-approved`（`vX.Y` 取当期切片文件名）标签后才可推送与接后端（`.githooks/pre-push` 硬拦）。
 3. **阶段 ③ 契约先落代码 → 实现 → 机器守卫**：Wave 1 先改 `packages/shared/src/` 与 `*schema.ts` 跑绿 `tsc`；Wave 2 实现并跑绿 `pnpm verify`（含 `Rule 1–9`、`docs-hygiene`、`knip`、`biome`、`build`）；验收轮不重设计，新想法一律挂账 `后续` Issue。
-4. **阶段 ④ 终验与独立复核**：跑隔离 `pnpm test:e2e` 双跑（含 4 主视图视觉基线，按需复跑 ARE）→ 全新只读 `Agent-Reviewer` 输出复核结论至 GitHub Issue 评论（用户点「采纳 / 忽略」，不再人肉传话）。
+4. **阶段 ④ 终验与独立复核**：跑隔离 `pnpm test:e2e` 双跑（含 5 主视图视觉基线，按需复跑 ARE）→ 全新只读 `Agent-Reviewer` 输出复核结论至 GitHub Issue 评论（用户点「采纳 / 忽略」，不再人肉传话）。
 - **单写会话原则**：一个里程碑同一时间只开 1 个施工会话 + 1 个只读评审会话；并行改动不同分支必须用独立 `git worktree`。
 - **裁决与看板纪律**：改产品语义/安全边界/阶段范围/新依赖必须先请示用户；**严禁 `gh issue close`、关闭 Milestone 或在 commit 写 `fixes/closes/resolves #N`**（只写 `#N`）；零本机绝对路径、零密钥、零真实笔记内容。
 

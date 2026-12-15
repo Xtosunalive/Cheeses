@@ -110,7 +110,7 @@ export function ProposalReviewDrawer({
     <Drawer
       open={Boolean(proposal)}
       onClose={onClose}
-      title={proposal ? `申请单 · ${targetTitle}` : "申请单详情"}
+      title={proposal ? `申请单：${targetTitle}` : "申请单详情"}
       width={540}
       destroyOnHidden
     >

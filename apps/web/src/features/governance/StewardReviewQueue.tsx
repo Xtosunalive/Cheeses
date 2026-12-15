@@ -63,7 +63,7 @@ export function StewardReviewQueue({
                   申请人：{proposal.submitter_name ?? proposal.submitter_user_id}
                 </Typography.Text>
                 <Typography.Text type="secondary">
-                  · {formatLocalDateTime(proposal.created_at)}
+                  {formatLocalDateTime(proposal.created_at)}
                 </Typography.Text>
                 {proposal.conflict_fields.length > 0 ? (
                   <Space size={[4, 4]} wrap>

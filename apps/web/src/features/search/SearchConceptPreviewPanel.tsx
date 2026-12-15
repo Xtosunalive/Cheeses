@@ -5,28 +5,33 @@ import {
 } from "@/components/shell/DetailPrimitives";
 import { SidePanel, SidePanelSection } from "@/components/shell/SidePanel";
 import { PiiBadge } from "@/components/shell/StatusBadge";
-import { Button, Tooltip, Typography, theme } from "antd";
+import type { ConceptDetailResponse } from "@cheeses/shared";
+import { Button, Spin, Tooltip, Typography, theme } from "antd";
 import { ArrowUpRight } from "lucide-react";
 import { useMemo } from "react";
-import type { MockSearchConceptNode } from "./mock-search-data";
+import type { SearchConceptDisplayNode } from "./search-workbench-helpers";
 
 export interface SearchConceptPreviewPanelProps {
-  concept: MockSearchConceptNode | null;
+  concept: SearchConceptDisplayNode | null;
+  detail: ConceptDetailResponse | null;
+  loading?: boolean;
   onOpenConcept: (conceptId: string) => void;
 }
 
 export function SearchConceptPreviewPanel({
   concept,
+  detail,
+  loading = false,
   onOpenConcept,
 }: SearchConceptPreviewPanelProps) {
   const { token } = theme.useToken();
-  const displayProperties = useMemo(
-    () => ({
-      ...(concept && concept.aliases.length > 0 ? { 别名: concept.aliases.join("、") } : {}),
-      ...(concept?.properties ?? {}),
-    }),
-    [concept],
-  );
+  const displayProperties = useMemo(() => {
+    const aliases = detail?.concept.aliases ?? concept?.aliases ?? [];
+    return {
+      ...(aliases.length > 0 ? { 别名: aliases.join("、") } : {}),
+      ...(detail?.concept.properties ?? {}),
+    };
+  }, [concept, detail]);
 
   if (!concept) {
     return (
@@ -40,6 +45,11 @@ export function SearchConceptPreviewPanel({
     );
   }
 
+  const keyPoints = detail?.concept.key_points ?? [];
+  const summary = detail?.concept.summary || concept.summary;
+  const domainName = detail?.concept.domain_ids[0] ?? concept.domainName;
+  const hasPii = detail?.pii_tagged ?? concept.hasPii;
+
   return (
     <SidePanel ariaLabel="概念聚合预览">
       <div className="flex items-start justify-between gap-2 px-1 pb-1">
@@ -48,10 +58,10 @@ export function SearchConceptPreviewPanel({
             <Typography.Title level={5} className="m-0" style={{ color: token.colorText }}>
               {concept.name}
             </Typography.Title>
-            {concept.hasPii ? <PiiBadge /> : null}
+            {hasPii ? <PiiBadge /> : null}
           </div>
           <div className="micro" style={{ color: token.colorTextTertiary }}>
-            {concept.domainName}
+            {domainName}
           </div>
         </div>
         <Tooltip title="在概念库中打开">
@@ -66,52 +76,51 @@ export function SearchConceptPreviewPanel({
         </Tooltip>
       </div>
 
+      {loading ? (
+        <div className="flex justify-center py-6">
+          <Spin size="small" />
+        </div>
+      ) : null}
+
       <SidePanelSection title="简介">
         <Typography.Paragraph className="m-0" style={{ color: token.colorTextSecondary }}>
-          {concept.summary}
+          {summary || "暂无简介"}
         </Typography.Paragraph>
       </SidePanelSection>
 
-      <SidePanelSection title="要点" count={concept.keyPoints.length}>
-        <KeyPointsList keyPoints={concept.keyPoints} />
+      <SidePanelSection title="要点" count={keyPoints.length}>
+        <KeyPointsList keyPoints={keyPoints} />
       </SidePanelSection>
 
       <SidePanelSection title="属性">
         <PropertyList properties={displayProperties} />
       </SidePanelSection>
 
-      <SidePanelSection>
-        <div className="space-y-1.5">
-          <DetailSectionLabel label="关联统计" />
-          <div
-            className="micro flex items-center justify-between"
-            style={{ color: token.colorTextSecondary }}
-          >
-            <span>已关联原段</span>
-            <span className="tabular-nums font-medium" style={{ color: token.colorText }}>
-              {concept.evidenceCount}
-            </span>
+      {detail ? (
+        <SidePanelSection>
+          <div className="space-y-1.5">
+            <DetailSectionLabel label="关联统计" />
+            <div
+              className="micro flex items-center justify-between"
+              style={{ color: token.colorTextSecondary }}
+            >
+              <span>已关联出处</span>
+              <span className="tabular-nums font-medium" style={{ color: token.colorText }}>
+                {detail.evidence.length}
+              </span>
+            </div>
+            <div
+              className="micro flex items-center justify-between"
+              style={{ color: token.colorTextSecondary }}
+            >
+              <span>知识图谱边</span>
+              <span className="tabular-nums font-medium" style={{ color: token.colorText }}>
+                {detail.relations.length}
+              </span>
+            </div>
           </div>
-          <div
-            className="micro flex items-center justify-between"
-            style={{ color: token.colorTextSecondary }}
-          >
-            <span>知识图谱边</span>
-            <span className="tabular-nums font-medium" style={{ color: token.colorText }}>
-              {concept.relationCount}
-            </span>
-          </div>
-          <div
-            className="micro flex items-center justify-between"
-            style={{ color: token.colorTextSecondary }}
-          >
-            <span>最近更新</span>
-            <span className="tabular-nums" style={{ color: token.colorTextTertiary }}>
-              {concept.updatedAt}
-            </span>
-          </div>
-        </div>
-      </SidePanelSection>
+        </SidePanelSection>
+      ) : null}
     </SidePanel>
   );
 }

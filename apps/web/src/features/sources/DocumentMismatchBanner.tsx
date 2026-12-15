@@ -1,8 +1,11 @@
+import { passagesApiClient } from "@/lib/api-client-passages";
+import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Typography, theme } from "antd";
 import { useState } from "react";
 import { MismatchReassignModal } from "./MismatchReassignModal";
-import { MOCK_PROBLEM_FILES } from "./mock-problem-files";
+import type { ReassignCandidate } from "./problem-files-helpers";
 
 export interface DocumentMismatchBannerProps {
   documentId: string;
@@ -10,16 +13,47 @@ export interface DocumentMismatchBannerProps {
 
 export function DocumentMismatchBanner({ documentId }: DocumentMismatchBannerProps) {
   const { token } = theme.useToken();
+  const queryClient = useQueryClient();
   const [modalOpen, setModalOpen] = useState(false);
-  const [resolved, setResolved] = useState(false);
 
-  const mismatchItem = MOCK_PROBLEM_FILES.find(
-    (item) => item.documentId === documentId && item.kind === "link_mismatch",
+  const problemsQuery = useQuery({
+    queryKey: queryKeys.problemFiles,
+    queryFn: () => passagesApiClient.listProblemFiles(),
+  });
+
+  const problemItem = problemsQuery.data?.items.find(
+    (item) => item.document_id === documentId && item.needs_review_links.length > 0,
   );
+  const firstLink = problemItem?.needs_review_links[0] ?? null;
 
-  if (!mismatchItem || resolved) {
+  if (!problemItem || !firstLink) {
     return null;
   }
+
+  const handleConfirm = async (candidate: ReassignCandidate) => {
+    try {
+      await passagesApiClient.rebindPassageLink(firstLink.link_id, {
+        side: firstLink.side,
+        anchor: {
+          document_id: problemItem.document_id,
+          relative_path: problemItem.relative_path,
+          block_id: null,
+          selector: {
+            exact: candidate.excerpt.slice(0, 200) || " ",
+            prefix: "",
+            suffix: "",
+          },
+          last_start_line: candidate.lineStart,
+          last_end_line: candidate.lineEnd,
+        },
+      });
+      setModalOpen(false);
+      toast.success("已重新定位引用段落");
+      await queryClient.invalidateQueries({ queryKey: queryKeys.problemFiles });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "重新定位失败");
+    }
+  };
 
   return (
     <>
@@ -41,14 +75,12 @@ export function DocumentMismatchBanner({ documentId }: DocumentMismatchBannerPro
             <Typography.Text strong style={{ color: token.colorText }}>
               引用失效
             </Typography.Text>
-            {mismatchItem.lineNo ? (
-              <span className="micro" style={{ color: token.colorTextTertiary }}>
-                原位置：第 {mismatchItem.lineNo} 行
-              </span>
-            ) : null}
+            <span className="micro" style={{ color: token.colorTextTertiary }}>
+              原位置：第 {firstLink.last_start_line} 行
+            </span>
           </div>
           <div className="micro" style={{ color: token.colorTextSecondary }}>
-            {mismatchItem.reason}
+            原段内容已变动或移动，请重新指认本篇新段落。
           </div>
         </div>
 
@@ -63,13 +95,11 @@ export function DocumentMismatchBanner({ documentId }: DocumentMismatchBannerPro
       </div>
 
       <MismatchReassignModal
-        item={modalOpen ? mismatchItem : null}
+        open={modalOpen}
+        item={problemItem}
+        link={firstLink}
         onCancel={() => setModalOpen(false)}
-        onConfirm={() => {
-          setResolved(true);
-          setModalOpen(false);
-          toast.success("已重新定位引用段落");
-        }}
+        onConfirm={handleConfirm}
       />
     </>
   );

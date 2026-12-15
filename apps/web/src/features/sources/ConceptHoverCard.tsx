@@ -229,7 +229,7 @@ export function ConceptHoverCard({
             <div className="flex flex-wrap gap-1">
               {certifiedDetail.relations.slice(0, 4).map((rel) => (
                 <Tag key={rel.id} style={{ marginInlineEnd: 0 }}>
-                  {rel.relation_display_name} · {rel.peer_name}
+                  {rel.relation_display_name}：{rel.peer_name}
                 </Tag>
               ))}
             </div>

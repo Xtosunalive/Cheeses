@@ -1,32 +1,62 @@
 import { PiiBadge } from "@/components/shell/StatusBadge";
+import { passagesApiClient } from "@/lib/api-client-passages";
 import { toast } from "@/lib/toast";
-import { Button, Popconfirm, Tooltip, Typography, theme } from "antd";
+import type { PassageLinkRelationType, PassageRecord } from "@cheeses/shared";
+import { Button, Popconfirm, Spin, Tooltip, Typography, theme } from "antd";
 import { ArrowUpRight, ChevronDown, ChevronUp, Undo2 } from "lucide-react";
 import { useState } from "react";
-import type { MockSearchPassageItem, PassageLinkKind } from "./mock-search-data";
+import { PASSAGE_KIND_LABELS, PASSAGE_LINK_RELATION_LABELS } from "./search-workbench-helpers";
 
 export interface SearchPassageCardProps {
-  passage: MockSearchPassageItem;
-  userMark: PassageLinkKind | null;
-  onMarkLink: (passageId: string, kind: PassageLinkKind) => void;
-  onUndoMark: (passageId: string) => void;
+  passage: PassageRecord;
+  canMarkLink: boolean;
+  onMarkLink: (passage: PassageRecord, relationType: PassageLinkRelationType) => Promise<void>;
+  onUndoLink: (linkId: string) => Promise<void>;
   onOpenDocument: (documentId: string, lineNo?: number) => void;
 }
 
-const LINK_ACTIONS: readonly PassageLinkKind[] = ["更正", "后续", "同事件"];
+const LINK_ACTIONS: readonly PassageLinkRelationType[] = ["corrects", "followup", "same_event"];
 
 export function SearchPassageCard({
   passage,
-  userMark,
+  canMarkLink,
   onMarkLink,
-  onUndoMark,
+  onUndoLink,
   onOpenDocument,
 }: SearchPassageCardProps) {
   const { token } = theme.useToken();
   const [contextExpanded, setContextExpanded] = useState(false);
+  const [contextLoading, setContextLoading] = useState(false);
+  const [contextBefore, setContextBefore] = useState<PassageRecord[]>([]);
+  const [contextAfter, setContextAfter] = useState<PassageRecord[]>([]);
+  const [mutating, setMutating] = useState(false);
 
-  const matchLabel = passage.matchMode === "same_passage" ? "同段" : "跨段";
-  const dateLabel = passage.eventDate ?? "无日期";
+  const matchLabel = passage.match_mode === "scattered" ? "分散" : "同段";
+  const dateLabel = passage.event_date ?? "日期未知";
+  const kindLabel = PASSAGE_KIND_LABELS[passage.passage_kind];
+  const mountedLinks = passage.links ?? [];
+
+  const handleToggleContext = async () => {
+    if (contextExpanded) {
+      setContextExpanded(false);
+      return;
+    }
+    setContextExpanded(true);
+    if (contextBefore.length > 0 || contextAfter.length > 0) return;
+    setContextLoading(true);
+    try {
+      const ctx = await passagesApiClient.getPassageContext(passage.passage_id, {
+        before: 1,
+        after: 1,
+      });
+      setContextBefore(ctx.before);
+      setContextAfter(ctx.after);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "加载上下文失败");
+    } finally {
+      setContextLoading(false);
+    }
+  };
 
   return (
     <article
@@ -35,21 +65,24 @@ export function SearchPassageCard({
         background: token.colorBgContainer,
         border: `1px solid ${token.colorBorderSecondary}`,
       }}
-      data-testid={`search-passage-card-${passage.id}`}
+      data-testid={`search-passage-card-${passage.passage_id}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => onOpenDocument(passage.documentId, passage.lineStart)}
+            onClick={() => onOpenDocument(passage.document_id, passage.start_line)}
             className="inline-flex min-w-0 cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-left font-medium hover:underline"
             style={{ color: token.colorText }}
-            data-testid={`passage-doc-jump-${passage.id}`}
+            data-testid={`passage-doc-jump-${passage.passage_id}`}
           >
-            <span className="truncate">{passage.documentTitle}</span>
+            <span className="truncate">{passage.document_title || passage.relative_path}</span>
             <ArrowUpRight aria-hidden="true" />
           </button>
-          {passage.hasPii ? <PiiBadge /> : null}
+          <span className="micro tabular-nums" style={{ color: token.colorTextTertiary }}>
+            L{passage.start_line}
+          </span>
+          {passage.pii_tagged ? <PiiBadge /> : null}
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-1.5">
@@ -57,14 +90,14 @@ export function SearchPassageCard({
             className="micro rounded px-1.5 py-0.5 font-medium"
             style={{
               background:
-                passage.matchMode === "same_passage"
-                  ? token.colorFillSecondary
-                  : token.colorFillQuaternary,
+                passage.match_mode === "scattered"
+                  ? token.colorFillQuaternary
+                  : token.colorFillSecondary,
               color:
-                passage.matchMode === "same_passage" ? token.colorText : token.colorTextSecondary,
+                passage.match_mode === "scattered" ? token.colorTextSecondary : token.colorText,
               border: `1px solid ${token.colorBorderSecondary}`,
             }}
-            data-testid={`passage-match-mode-${passage.id}`}
+            data-testid={`passage-match-mode-${passage.passage_id}`}
           >
             {matchLabel}
           </span>
@@ -75,7 +108,7 @@ export function SearchPassageCard({
               color: token.colorTextTertiary,
             }}
           >
-            {passage.kindLabel}
+            {kindLabel}
           </span>
           <span className="micro tabular-nums" style={{ color: token.colorTextTertiary }}>
             {dateLabel}
@@ -83,18 +116,24 @@ export function SearchPassageCard({
         </div>
       </div>
 
-      {contextExpanded && passage.contextBefore.length > 0 ? (
+      {contextExpanded && contextLoading ? (
+        <div className="flex justify-center py-3">
+          <Spin size="small" />
+        </div>
+      ) : null}
+
+      {contextExpanded && contextBefore.length > 0 ? (
         <div
           className="mt-3 space-y-1 rounded-[6px] px-3 py-2"
           style={{
             background: token.colorFillQuaternary,
             color: token.colorTextTertiary,
           }}
-          data-testid={`passage-context-before-${passage.id}`}
+          data-testid={`passage-context-before-${passage.passage_id}`}
         >
-          {passage.contextBefore.map((line) => (
-            <div key={line} className="micro">
-              {line}
+          {contextBefore.map((item) => (
+            <div key={item.passage_id} className="micro">
+              {item.content}
             </div>
           ))}
         </div>
@@ -104,59 +143,87 @@ export function SearchPassageCard({
         {passage.content}
       </Typography.Paragraph>
 
-      {contextExpanded && passage.contextAfter.length > 0 ? (
+      {contextExpanded && contextAfter.length > 0 ? (
         <div
           className="mt-2 space-y-1 rounded-[6px] px-3 py-2"
           style={{
             background: token.colorFillQuaternary,
             color: token.colorTextTertiary,
           }}
-          data-testid={`passage-context-after-${passage.id}`}
+          data-testid={`passage-context-after-${passage.passage_id}`}
         >
-          {passage.contextAfter.map((line) => (
-            <div key={line} className="micro">
-              {line}
+          {contextAfter.map((item) => (
+            <div key={item.passage_id} className="micro">
+              {item.content}
             </div>
           ))}
         </div>
       ) : null}
 
-      {passage.followUps.length > 0 ? (
+      {mountedLinks.length > 0 ? (
         <div
           className="mt-3 space-y-2 pl-3"
           style={{ borderLeft: `2px solid ${token.colorBorderSecondary}` }}
-          data-testid={`passage-followups-${passage.id}`}
+          data-testid={`passage-followups-${passage.passage_id}`}
         >
           <div className="micro font-medium" style={{ color: token.colorTextSecondary }}>
             关联记录
           </div>
-          {passage.followUps.map((followUp) => (
-            <div key={followUp.id} className="space-y-0.5">
-              <div className="micro flex flex-wrap items-center gap-2">
-                <span
-                  className="rounded px-1.5 py-0.5 font-medium"
-                  style={{
-                    background: token.colorFillQuaternary,
-                    color: token.colorTextSecondary,
-                    border: `1px solid ${token.colorBorderSecondary}`,
+          {mountedLinks.map((link) => (
+            <div key={link.link_id} className="space-y-0.5">
+              <div className="micro flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className="rounded px-1.5 py-0.5 font-medium"
+                    style={{
+                      background: token.colorFillQuaternary,
+                      color: token.colorTextSecondary,
+                      border: `1px solid ${token.colorBorderSecondary}`,
+                    }}
+                  >
+                    {PASSAGE_LINK_RELATION_LABELS[link.relation_type]}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onOpenDocument(link.peer_document_id, link.peer_start_line)}
+                    className="cursor-pointer border-0 bg-transparent p-0 font-medium hover:underline"
+                    style={{ color: token.colorLink }}
+                  >
+                    {link.peer_title || link.peer_relative_path}（L{link.peer_start_line}）
+                  </button>
+                  {link.status === "needs_review" ? (
+                    <span style={{ color: token.colorWarning }}>待核验</span>
+                  ) : null}
+                </div>
+
+                <Popconfirm
+                  title="确认撤销该关联？"
+                  description="撤销后将移除本条关联记录，原文档不受影响。"
+                  okText="确认撤销"
+                  cancelText="取消"
+                  onConfirm={async () => {
+                    setMutating(true);
+                    try {
+                      await onUndoLink(link.link_id);
+                    } finally {
+                      setMutating(false);
+                    }
                   }}
                 >
-                  {followUp.linkKind}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onOpenDocument(followUp.documentId, followUp.lineStart)}
-                  className="cursor-pointer border-0 bg-transparent p-0 font-medium hover:underline"
-                  style={{ color: token.colorLink }}
-                >
-                  {followUp.documentTitle}（L{followUp.lineStart}）
-                </button>
-                <span className="tabular-nums" style={{ color: token.colorTextTertiary }}>
-                  {followUp.eventDate ?? "无日期"}
-                </span>
+                  <Tooltip title="撤销关联">
+                    <Button
+                      size="small"
+                      type="text"
+                      loading={mutating}
+                      icon={<Undo2 />}
+                      aria-label="撤销关联"
+                      data-testid={`passage-undo-mark-${link.link_id}`}
+                    />
+                  </Tooltip>
+                </Popconfirm>
               </div>
               <div className="micro" style={{ color: token.colorTextSecondary }}>
-                {followUp.excerpt}
+                {link.peer_exact}
               </div>
             </div>
           ))}
@@ -174,67 +241,34 @@ export function SearchPassageCard({
               type="text"
               icon={contextExpanded ? <ChevronUp /> : <ChevronDown />}
               aria-label={contextExpanded ? "收起上下文" : "展开上下文"}
-              onClick={() => setContextExpanded((prev) => !prev)}
-              data-testid={`passage-expand-context-${passage.id}`}
+              onClick={() => void handleToggleContext()}
+              data-testid={`passage-expand-context-${passage.passage_id}`}
             />
           </Tooltip>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {userMark ? (
-            <div className="flex items-center gap-1.5">
-              <span
-                className="micro inline-flex items-center gap-1.5 rounded px-2 py-0.5"
-                style={{
-                  background: token.colorFillQuaternary,
-                  color: token.colorText,
-                  border: `1px solid ${token.colorBorderSecondary}`,
-                }}
-                data-testid={`passage-marked-badge-${passage.id}`}
-              >
-                <span
-                  aria-hidden="true"
-                  className="h-1.5 w-1.5 rounded-full"
-                  style={{ background: token.colorSuccess }}
-                />
-                已标为{userMark}
-              </span>
-              <Popconfirm
-                title="确认撤销该关联？"
-                description="撤销后将移除本条关联记录，原文档不受影响。"
-                okText="确认撤销"
-                cancelText="取消"
-                onConfirm={() => {
-                  onUndoMark(passage.id);
-                  toast.success("已撤销关联");
-                }}
-              >
-                <Tooltip title="撤销关联">
-                  <Button
-                    size="small"
-                    type="text"
-                    icon={<Undo2 />}
-                    aria-label="撤销关联"
-                    data-testid={`passage-undo-mark-${passage.id}`}
-                  />
-                </Tooltip>
-              </Popconfirm>
-            </div>
-          ) : (
-            LINK_ACTIONS.map((kind) => (
+          {LINK_ACTIONS.map((kind) => {
+            const label = PASSAGE_LINK_RELATION_LABELS[kind];
+            return (
               <Button
                 key={kind}
                 size="small"
-                onClick={() => {
-                  onMarkLink(passage.id, kind);
-                  toast.success(`已标为${kind}`);
+                disabled={!canMarkLink || mutating}
+                onClick={async () => {
+                  setMutating(true);
+                  try {
+                    await onMarkLink(passage, kind);
+                  } finally {
+                    setMutating(false);
+                  }
                 }}
-                data-testid={`passage-mark-${kind}-${passage.id}`}
+                data-testid={`passage-mark-${kind}-${passage.passage_id}`}
               >
-                标为{kind}
+                标为{label}
               </Button>
-            ))
-          )}
+            );
+          })}
         </div>
       </div>
     </article>

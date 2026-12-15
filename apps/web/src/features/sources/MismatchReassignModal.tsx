@@ -1,78 +1,118 @@
 import { DetailSectionLabel } from "@/components/shell/DetailPrimitives";
-import { Modal, Radio, Typography, theme } from "antd";
-import { useEffect, useState } from "react";
-import type { MockProblemFileItem } from "./mock-problem-files";
+import { apiClient } from "@/lib/api-client";
+import { queryKeys } from "@/lib/query-keys";
+import type { ProblemFileItem, ProblemFileNeedsReviewLink } from "@cheeses/shared";
+import { useQuery } from "@tanstack/react-query";
+import { Empty, Modal, Radio, Spin, Typography, theme } from "antd";
+import { useEffect, useMemo, useState } from "react";
+import {
+  type ReassignCandidate,
+  extractDocumentParagraphCandidates,
+} from "./problem-files-helpers";
 
 export interface MismatchReassignModalProps {
-  item: MockProblemFileItem | null;
+  open: boolean;
+  item: ProblemFileItem;
+  link: ProblemFileNeedsReviewLink;
   onCancel: () => void;
-  onConfirm: (itemId: string, candidateId: string) => void;
+  onConfirm: (candidate: ReassignCandidate) => Promise<void>;
 }
 
-export function MismatchReassignModal({ item, onCancel, onConfirm }: MismatchReassignModalProps) {
+export function MismatchReassignModal({
+  open,
+  item,
+  link,
+  onCancel,
+  onConfirm,
+}: MismatchReassignModalProps) {
   const { token } = theme.useToken();
-  const candidates = item?.candidates ?? [];
-  const [selectedCandidateId, setSelectedCandidateId] = useState<string>(candidates[0]?.id ?? "");
+  const [submitting, setSubmitting] = useState(false);
+
+  const docQuery = useQuery({
+    queryKey: queryKeys.documentDetail(item.document_id),
+    queryFn: () => apiClient.getDocumentDetail(item.document_id),
+    enabled: open,
+  });
+
+  const candidates = useMemo(
+    () => extractDocumentParagraphCandidates(docQuery.data?.content_markdown ?? ""),
+    [docQuery.data?.content_markdown],
+  );
+
+  const [selectedId, setSelectedId] = useState<string>("");
 
   useEffect(() => {
-    setSelectedCandidateId(item?.candidates?.[0]?.id ?? "");
-  }, [item]);
+    setSelectedId(candidates[0]?.id ?? "");
+  }, [candidates]);
+
+  const selectedCandidate = candidates.find((c) => c.id === selectedId) ?? null;
 
   return (
     <Modal
-      open={item !== null}
+      open={open}
       title="重新定位引用"
       onCancel={onCancel}
-      onOk={() => {
-        if (item && selectedCandidateId) {
-          onConfirm(item.id, selectedCandidateId);
+      onOk={async () => {
+        if (!selectedCandidate) return;
+        setSubmitting(true);
+        try {
+          await onConfirm(selectedCandidate);
+        } finally {
+          setSubmitting(false);
         }
       }}
       okText="确认定位"
       cancelText="取消"
-      okButtonProps={{ disabled: !selectedCandidateId }}
+      confirmLoading={submitting}
+      okButtonProps={{ disabled: !selectedCandidate }}
       width={620}
       destroyOnHidden
       modalRender={(node) => <div data-testid="mismatch-reassign-modal">{node}</div>}
     >
-      {item ? (
-        <div className="space-y-4 pt-2">
+      <div className="space-y-4 pt-2">
+        <div
+          className="space-y-2 rounded-[8px] p-3"
+          style={{
+            background: token.colorBgLayout,
+            border: `1px solid ${token.colorBorderSecondary}`,
+          }}
+        >
+          <DetailSectionLabel label="原引用段落" />
           <div
-            className="space-y-2 rounded-[8px] p-3"
-            style={{
-              background: token.colorBgLayout,
-              border: `1px solid ${token.colorBorderSecondary}`,
-            }}
+            className="micro flex flex-wrap items-center gap-3"
+            style={{ color: token.colorTextTertiary }}
           >
-            <DetailSectionLabel label="原引用段落" />
-            <div
-              className="micro flex flex-wrap items-center gap-3"
-              style={{ color: token.colorTextTertiary }}
-            >
-              <span className="font-mono">{item.relativePath}</span>
-              {item.lineNo ? <span>原位置：第 {item.lineNo} 行</span> : null}
-            </div>
-            {item.anchorQuote ? (
-              <Typography.Paragraph className="m-0" style={{ color: token.colorText }}>
-                {item.anchorQuote}
-              </Typography.Paragraph>
-            ) : null}
-            {item.linkedTargetTitle ? (
-              <div className="micro" style={{ color: token.colorTextSecondary }}>
-                关联目标：{item.linkedTargetTitle}
-              </div>
-            ) : null}
+            <span className="font-mono">{item.relative_path}</span>
+            <span>原位置：第 {link.last_start_line} 行</span>
           </div>
+          {link.exact ? (
+            <Typography.Paragraph className="m-0" style={{ color: token.colorText }}>
+              {link.exact}
+            </Typography.Paragraph>
+          ) : null}
+          {!link.peer_hidden && link.peer_relative_path ? (
+            <div className="micro" style={{ color: token.colorTextSecondary }}>
+              关联目标：{link.peer_relative_path}
+            </div>
+          ) : null}
+        </div>
 
-          <div className="space-y-2">
-            <DetailSectionLabel label="选择新段落" meta={candidates.length} />
+        <div className="space-y-2">
+          <DetailSectionLabel label="选择新段落" meta={candidates.length} />
+          {docQuery.isLoading ? (
+            <div className="flex justify-center py-6">
+              <Spin size="small" />
+            </div>
+          ) : candidates.length === 0 ? (
+            <Empty description="当前文档暂无可选段落" />
+          ) : (
             <Radio.Group
-              value={selectedCandidateId}
-              onChange={(event) => setSelectedCandidateId(String(event.target.value))}
-              className="flex w-full flex-col gap-2"
+              value={selectedId}
+              onChange={(event) => setSelectedId(String(event.target.value))}
+              className="flex max-h-[300px] w-full flex-col gap-2 overflow-y-auto"
             >
               {candidates.map((cand) => {
-                const isSelected = cand.id === selectedCandidateId;
+                const isSelected = cand.id === selectedId;
                 return (
                   <div
                     key={cand.id}
@@ -93,15 +133,6 @@ export function MismatchReassignModal({ item, onCancel, onConfirm }: MismatchRea
                           >
                             L{cand.lineStart}–L{cand.lineEnd}
                           </span>
-                          <span
-                            className="rounded px-1.5 py-0.5"
-                            style={{
-                              background: token.colorFillQuaternary,
-                              color: token.colorTextSecondary,
-                            }}
-                          >
-                            {cand.matchHint}
-                          </span>
                         </div>
                         <div style={{ color: token.colorTextSecondary }}>{cand.excerpt}</div>
                       </div>
@@ -110,9 +141,9 @@ export function MismatchReassignModal({ item, onCancel, onConfirm }: MismatchRea
                 );
               })}
             </Radio.Group>
-          </div>
+          )}
         </div>
-      ) : null}
+      </div>
     </Modal>
   );
 }

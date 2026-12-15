@@ -1,18 +1,24 @@
 import { DetailSectionLabel } from "@/components/shell/DetailPrimitives";
+import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
-import { Button, Empty, Input, Segmented, Switch, theme } from "antd";
+import { apiClient } from "@/lib/api-client";
+import { passagesApiClient } from "@/lib/api-client-passages";
+import { queryKeys } from "@/lib/query-keys";
+import { toast } from "@/lib/toast";
+import type { PassageLinkRelationType, PassageRecord, SearchConceptHit } from "@cheeses/shared";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Alert, Button, Empty, Input, Segmented, Spin, Switch, theme } from "antd";
 import { Search } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SearchConceptCard } from "./SearchConceptCard";
 import { SearchConceptPreviewPanel } from "./SearchConceptPreviewPanel";
 import { SearchPassageCard } from "./SearchPassageCard";
 import {
-  MOCK_SEARCH_CONCEPTS,
-  MOCK_SEARCH_PASSAGES_PAGE_1,
-  MOCK_SEARCH_PASSAGES_PAGE_2,
-  type PassageLinkKind,
+  PASSAGE_LINK_RELATION_LABELS,
   type SearchScopeTab,
-} from "./mock-search-data";
+  buildPassageAnchor,
+  hitToConceptDisplayNode,
+} from "./search-workbench-helpers";
 
 export interface SearchWorkbenchViewProps {
   initialQuery?: string;
@@ -20,84 +26,195 @@ export interface SearchWorkbenchViewProps {
   onOpenDocument: (documentId: string, lineNo?: number) => void;
 }
 
+const PAGE_LIMIT = 20;
+
 export function SearchWorkbenchView({
   initialQuery = "",
   onOpenConcept,
   onOpenDocument,
 }: SearchWorkbenchViewProps) {
   const { token } = theme.useToken();
-  const [query, setQuery] = useState(initialQuery || "缓存雪崩");
+  const queryClient = useQueryClient();
+  const [query, setQuery] = useState(initialQuery);
+  const [debouncedQuery, setDebouncedQuery] = useState(initialQuery.trim());
   const [scope, setScope] = useState<SearchScopeTab>("all");
   const [tutorialMode, setTutorialMode] = useState(false);
-  const [hasLoadedMore, setHasLoadedMore] = useState(false);
-  const [selectedConceptId, setSelectedConceptId] = useState<string>(
-    MOCK_SEARCH_CONCEPTS[0]?.id ?? "",
-  );
-  const [expandedConceptIds, setExpandedConceptIds] = useState<Record<string, boolean>>({
-    "concept-cache-avalanche": true,
-  });
-  const [userMarks, setUserMarks] = useState<Record<string, PassageLinkKind>>({});
+  const [selectedConceptId, setSelectedConceptId] = useState<string>("");
+  const [expandedConceptIds, setExpandedConceptIds] = useState<Record<string, boolean>>({});
+
+  const [concepts, setConcepts] = useState<SearchConceptHit[]>([]);
+  const [passages, setPassages] = useState<PassageRecord[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [cursorInvalidated, setCursorInvalidated] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [refreshTick, setRefreshTick] = useState(0);
+  const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     if (initialQuery) {
       setQuery(initialQuery);
+      setDebouncedQuery(initialQuery.trim());
     }
   }, [initialQuery]);
 
-  const normalizedQuery = query.trim().toLowerCase();
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedQuery(query.trim());
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [query]);
 
-  const filteredConcepts = useMemo(() => {
-    if (!normalizedQuery) return MOCK_SEARCH_CONCEPTS;
-    return MOCK_SEARCH_CONCEPTS.filter(
-      (item) =>
-        item.name.toLowerCase().includes(normalizedQuery) ||
-        item.summary.toLowerCase().includes(normalizedQuery) ||
-        item.aliases.some((alias) => alias.toLowerCase().includes(normalizedQuery)) ||
-        item.children.some((child) => child.name.toLowerCase().includes(normalizedQuery)),
-    );
-  }, [normalizedQuery]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refreshTick 用于手工重查刷新
+  useEffect(() => {
+    if (!debouncedQuery) {
+      abortRef.current?.abort();
+      setConcepts([]);
+      setPassages([]);
+      setNextCursor(null);
+      setCursorInvalidated(false);
+      setError(null);
+      setLoading(false);
+      return;
+    }
 
-  const allPassages = useMemo(
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setLoading(true);
+    setError(null);
+    setCursorInvalidated(false);
+
+    Promise.all([
+      apiClient.search(debouncedQuery, PAGE_LIMIT, { signal: controller.signal }),
+      passagesApiClient.searchPassages(
+        { q: debouncedQuery, limit: PAGE_LIMIT, tutorial_mode: tutorialMode },
+        { signal: controller.signal },
+      ),
+    ])
+      .then(([searchRes, passageRes]) => {
+        if (controller.signal.aborted) return;
+        setConcepts(searchRes.concepts);
+        setPassages(passageRes.items);
+        setNextCursor(passageRes.next_cursor);
+        setCursorInvalidated(Boolean(passageRes.cursor_invalidated));
+        const firstConcept = searchRes.concepts[0];
+        setSelectedConceptId((prev) =>
+          searchRes.concepts.some((c) => (c.pending_key ?? c.id) === prev)
+            ? prev
+            : (firstConcept?.pending_key ?? firstConcept?.id ?? ""),
+        );
+      })
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) return;
+        setError(err);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [debouncedQuery, tutorialMode, refreshTick]);
+
+  const activeConceptHit = useMemo(
     () =>
-      hasLoadedMore
-        ? [...MOCK_SEARCH_PASSAGES_PAGE_1, ...MOCK_SEARCH_PASSAGES_PAGE_2]
-        : MOCK_SEARCH_PASSAGES_PAGE_1,
-    [hasLoadedMore],
+      concepts.find((c) => (c.pending_key ?? c.id) === selectedConceptId) ?? concepts[0] ?? null,
+    [concepts, selectedConceptId],
   );
 
-  const filteredPassages = useMemo(() => {
-    const matched = !normalizedQuery
-      ? allPassages
-      : allPassages.filter(
-          (item) =>
-            item.content.toLowerCase().includes(normalizedQuery) ||
-            item.documentTitle.toLowerCase().includes(normalizedQuery) ||
-            item.matchedTerms.some((term) => term.toLowerCase().includes(normalizedQuery)),
-        );
-    return [...matched].sort((a, b) => {
-      if (tutorialMode) {
-        if (a.isTutorialOrQuote !== b.isTutorialOrQuote) {
-          return a.isTutorialOrQuote ? -1 : 1;
-        }
-      } else if (a.isTutorialOrQuote !== b.isTutorialOrQuote) {
-        return a.isTutorialOrQuote ? 1 : -1;
+  const selectedCertifiedId =
+    activeConceptHit && !activeConceptHit.pending_key ? activeConceptHit.id : null;
+
+  const conceptDetailQuery = useQuery({
+    queryKey: queryKeys.conceptDetail(selectedCertifiedId ?? ""),
+    queryFn: () => apiClient.getConceptDetail(selectedCertifiedId ?? ""),
+    enabled: selectedCertifiedId !== null,
+  });
+
+  const conceptNodes = useMemo(
+    () =>
+      concepts.map((hit) =>
+        hitToConceptDisplayNode(
+          hit,
+          hit.id === selectedCertifiedId ? (conceptDetailQuery.data ?? null) : null,
+        ),
+      ),
+    [concepts, selectedCertifiedId, conceptDetailQuery.data],
+  );
+
+  const activeConceptNode =
+    conceptNodes.find(
+      (item) => item.id === (activeConceptHit?.pending_key ?? activeConceptHit?.id),
+    ) ??
+    conceptNodes[0] ??
+    null;
+
+  const handleLoadMore = useCallback(async () => {
+    if (!debouncedQuery || !nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const res = await passagesApiClient.searchPassages({
+        q: debouncedQuery,
+        limit: PAGE_LIMIT,
+        cursor: nextCursor,
+        tutorial_mode: tutorialMode,
+      });
+      if (res.cursor_invalidated) {
+        setCursorInvalidated(true);
+        setNextCursor(null);
+        toast.warning("索引已更新或知识库已切换，请重新查询");
+        return;
       }
-      if (a.matchMode !== b.matchMode) {
-        return a.matchMode === "same_passage" ? -1 : 1;
+      setPassages((prev) => {
+        const seen = new Set(prev.map((p) => p.passage_id));
+        return [...prev, ...res.items.filter((p) => !seen.has(p.passage_id))];
+      });
+      setNextCursor(res.next_cursor);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "加载更多原段失败");
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [debouncedQuery, nextCursor, loadingMore, tutorialMode]);
+
+  const handleMarkLink = useCallback(
+    async (passage: PassageRecord, relationType: PassageLinkRelationType) => {
+      const counterpart = passages.find((p) => p.passage_id !== passage.passage_id);
+      if (!counterpart) {
+        toast.info("当前仅 1 条原段，需至少 2 条不同原段才可建立关联");
+        return;
       }
-      return 0;
-    });
-  }, [allPassages, normalizedQuery, tutorialMode]);
+      await passagesApiClient.createPassageLink({
+        relation_type: relationType,
+        source: buildPassageAnchor(counterpart),
+        target: buildPassageAnchor(passage),
+      });
+      toast.success(`已标为${PASSAGE_LINK_RELATION_LABELS[relationType]}`);
+      setRefreshTick((t) => t + 1);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.problemFiles });
+    },
+    [passages, queryClient],
+  );
+
+  const handleUndoLink = useCallback(
+    async (linkId: string) => {
+      await passagesApiClient.deletePassageLink(linkId);
+      toast.success("已撤销关联");
+      setRefreshTick((t) => t + 1);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.problemFiles });
+    },
+    [queryClient],
+  );
 
   const showConcepts = scope === "all" || scope === "concepts";
   const showPassages = scope === "all" || scope === "passages";
-
-  const activeConcept =
-    filteredConcepts.find((item) => item.id === selectedConceptId) ?? filteredConcepts[0] ?? null;
-
   const isEmptyResult =
-    (!showConcepts || filteredConcepts.length === 0) &&
-    (!showPassages || filteredPassages.length === 0);
+    Boolean(debouncedQuery) &&
+    !loading &&
+    !error &&
+    (!showConcepts || conceptNodes.length === 0) &&
+    (!showPassages || passages.length === 0);
 
   return (
     <div
@@ -152,21 +269,44 @@ export function SearchWorkbenchView({
 
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
           <div className="mx-auto w-full max-w-[920px] space-y-6 pb-8">
-            {isEmptyResult ? (
+            {cursorInvalidated ? (
+              <Alert
+                type="warning"
+                showIcon
+                message="索引已更新或知识库已切换，请重新查询。"
+                action={
+                  <Button size="small" onClick={() => setRefreshTick((t) => t + 1)}>
+                    重新查询
+                  </Button>
+                }
+              />
+            ) : null}
+
+            {!debouncedQuery ? (
+              <div className="py-12">
+                <Empty description="输入关键词、精确编号或问题检索概念与原段" />
+              </div>
+            ) : loading ? (
+              <div className="flex justify-center py-12">
+                <Spin />
+              </div>
+            ) : error ? (
+              <QueryErrorState error={error} onRetry={() => setRefreshTick((t) => t + 1)} compact />
+            ) : isEmptyResult ? (
               <div className="py-12">
                 <Empty description="未找到匹配的概念或原段，可尝试更换关键词" />
               </div>
             ) : null}
 
-            {showConcepts && filteredConcepts.length > 0 ? (
+            {!loading && !error && showConcepts && conceptNodes.length > 0 ? (
               <section className="space-y-3" data-testid="search-concepts-section">
-                <DetailSectionLabel label="概念" meta={filteredConcepts.length} />
+                <DetailSectionLabel label="概念" meta={conceptNodes.length} />
                 <div className="space-y-2.5">
-                  {filteredConcepts.map((concept) => (
+                  {conceptNodes.map((concept) => (
                     <SearchConceptCard
                       key={concept.id}
                       concept={concept}
-                      selected={activeConcept?.id === concept.id}
+                      selected={activeConceptNode?.id === concept.id}
                       expanded={Boolean(expandedConceptIds[concept.id])}
                       onSelect={() => setSelectedConceptId(concept.id)}
                       onToggleExpand={() =>
@@ -182,33 +322,29 @@ export function SearchWorkbenchView({
               </section>
             ) : null}
 
-            {showPassages && filteredPassages.length > 0 ? (
+            {!loading && !error && showPassages && passages.length > 0 ? (
               <section className="space-y-3" data-testid="search-passages-section">
-                <DetailSectionLabel label="原段" meta={filteredPassages.length} />
+                <DetailSectionLabel label="原段" meta={passages.length} />
                 <div className="space-y-3">
-                  {filteredPassages.map((passage) => (
+                  {passages.map((passage) => (
                     <SearchPassageCard
-                      key={passage.id}
+                      key={passage.passage_id}
                       passage={passage}
-                      userMark={userMarks[passage.id] ?? null}
-                      onMarkLink={(passageId, kind) =>
-                        setUserMarks((prev) => ({ ...prev, [passageId]: kind }))
-                      }
-                      onUndoMark={(passageId) =>
-                        setUserMarks((prev) => {
-                          const next = { ...prev };
-                          delete next[passageId];
-                          return next;
-                        })
-                      }
+                      canMarkLink={passages.length >= 2}
+                      onMarkLink={handleMarkLink}
+                      onUndoLink={handleUndoLink}
                       onOpenDocument={onOpenDocument}
                     />
                   ))}
                 </div>
 
-                {!hasLoadedMore ? (
+                {nextCursor ? (
                   <div className="flex justify-center pt-2">
-                    <Button onClick={() => setHasLoadedMore(true)} data-testid="search-load-more">
+                    <Button
+                      loading={loadingMore}
+                      onClick={() => void handleLoadMore()}
+                      data-testid="search-load-more"
+                    >
                       加载更多
                     </Button>
                   </div>
@@ -226,7 +362,12 @@ export function SearchWorkbenchView({
         </div>
       </div>
 
-      <SearchConceptPreviewPanel concept={activeConcept} onOpenConcept={onOpenConcept} />
+      <SearchConceptPreviewPanel
+        concept={activeConceptNode}
+        detail={conceptDetailQuery.data ?? null}
+        loading={selectedCertifiedId !== null && conceptDetailQuery.isLoading}
+        onOpenConcept={onOpenConcept}
+      />
     </div>
   );
 }

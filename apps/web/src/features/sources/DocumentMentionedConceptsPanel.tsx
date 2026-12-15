@@ -94,7 +94,7 @@ export function DocumentMentionedConceptsPanel({
       firstLineNo == null
         ? ""
         : lines.length > 1
-          ? `L${firstLineNo} · ${lines.length}处`
+          ? `L${firstLineNo}（${lines.length}处）`
           : `L${firstLineNo}`;
 
     const openEditDrawer = () => {

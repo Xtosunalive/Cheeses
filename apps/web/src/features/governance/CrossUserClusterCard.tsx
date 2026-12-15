@@ -136,7 +136,7 @@ export function CrossUserClusterCard({
                       {textB ?? "待数据"}
                     </Typography.Text>
                     <Typography.Text type="secondary">
-                      · {formatLocalDateTime(proposal.created_at)}
+                      {formatLocalDateTime(proposal.created_at)}
                     </Typography.Text>
                   </div>
                 </div>
