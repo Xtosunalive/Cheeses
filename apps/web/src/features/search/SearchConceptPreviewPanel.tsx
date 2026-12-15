@@ -5,6 +5,7 @@ import {
 } from "@/components/shell/DetailPrimitives";
 import { SidePanel, SidePanelSection } from "@/components/shell/SidePanel";
 import { PiiBadge } from "@/components/shell/StatusBadge";
+import { formatLocalDate } from "@/lib/format-time";
 import type { ConceptDetailResponse } from "@cheeses/shared";
 import { Button, Spin, Tooltip, Typography, theme } from "antd";
 import { ArrowUpRight, X } from "lucide-react";
@@ -156,7 +157,7 @@ export function SearchConceptPreviewPanel({
               >
                 <span>最近更新</span>
                 <span className="tabular-nums font-medium" style={{ color: token.colorText }}>
-                  {detail.updated_at.slice(0, 10)}
+                  {formatLocalDate(detail.updated_at)}
                 </span>
               </div>
             ) : null}

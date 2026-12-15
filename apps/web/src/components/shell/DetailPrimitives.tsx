@@ -1,6 +1,7 @@
 import type { ConceptProperties } from "@cheeses/shared";
 import { theme } from "antd";
 import type { ReactNode } from "react";
+import { PropertyValue } from "./PropertyValue";
 
 /**
  * 详情页与轻量预览面共享文档流原子原语（ADR-075 / ADR-084）：
@@ -117,12 +118,9 @@ export function PropertyList({
           <span className="shrink-0" style={{ color: token.colorTextTertiary }}>
             {key}
           </span>
-          <span
-            className="min-w-0 break-words text-right font-medium"
-            style={{ color: token.colorText }}
-          >
-            {String(value)}
-          </span>
+          <div className="min-w-0 break-words text-right font-medium">
+            <PropertyValue value={String(value)} />
+          </div>
         </div>
       ))}
     </div>

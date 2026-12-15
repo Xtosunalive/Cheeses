@@ -12,10 +12,10 @@ import type { DocumentConceptDrawerTarget } from "./DocumentConceptDrawerHost";
 import { DocumentConceptDrawers } from "./DocumentConceptDrawers";
 import { DocumentDetailHeaderBar } from "./DocumentDetailHeaderBar";
 import { DocumentDetailLoadError, DocumentDetailLoading } from "./DocumentDetailStates";
-import { DocumentDomainsSection } from "./DocumentDomainsSection";
+import { DocumentFrontmatterSection, MarkdownSourcePreview } from "./DocumentFrontmatterSection";
 import { DocumentMentionedConceptsPanel } from "./DocumentMentionedConceptsPanel";
 import { DocumentMismatchBanner } from "./DocumentMismatchBanner";
-import { type PlainTextConceptTarget, WikilinkMarkdownPreview } from "./WikilinkMarkdownPreview";
+import { WikilinkMarkdownPreview } from "./WikilinkMarkdownPreview";
 import { useDocumentDetailActions } from "./useDocumentDetailActions";
 import { useDocumentMentionModel } from "./useDocumentMentionModel";
 import { useInitialConceptJump } from "./useInitialConceptJump";
@@ -75,11 +75,13 @@ export function DocumentDetailView({
   const [activeLineIndex, setActiveLineIndex] = useState(0);
   const [jumpLine, setJumpLine] = useState<number | null>(initialLine ?? null);
   const [drawerTarget, setDrawerTarget] = useState<DocumentConceptDrawerTarget | null>(null);
-  const [quickStashState, setQuickStashState] = useState<{ docId: string; enabled: boolean }>({
-    docId: documentId,
-    enabled: false,
-  });
-  const quickStashMode = quickStashState.docId === documentId && quickStashState.enabled;
+  const [readerState, setReaderState] = useState<{
+    docId: string;
+    quickStash: boolean;
+    showLineNumbers: boolean;
+    viewMode: "preview" | "source";
+  }>({ docId: documentId, quickStash: false, showLineNumbers: false, viewMode: "preview" });
+  const quickStashMode = readerState.docId === documentId && readerState.quickStash;
 
   const detailQuery = useQuery({
     queryKey: queryKeys.documentDetail(documentId),
@@ -132,14 +134,11 @@ export function DocumentDetailView({
   );
 
   const focusedLine = useMemo(() => {
-    if (activeEntry && activeEntry.lines.length > 0) {
+    if (activeEntry?.lines.length) {
       const clampedIdx = Math.min(activeLineIndex, activeEntry.lines.length - 1);
       return activeEntry.lines[clampedIdx] ?? activeEntry.lines[0] ?? null;
     }
-    if (drawerTarget?.lineNo) {
-      return drawerTarget.lineNo;
-    }
-    return jumpLine;
+    return drawerTarget?.lineNo ?? jumpLine;
   }, [activeEntry, activeLineIndex, drawerTarget, jumpLine]);
 
   const { mutation: linkExistingMutation, linkExistingError } = useLinkExistingConcept(
@@ -177,19 +176,14 @@ export function DocumentDetailView({
   };
 
   const openMentionEditDrawer = (target: DocumentConceptDrawerTarget) => {
-    if (target.kind === "create") {
-      setDrawerTarget(target);
-      return;
+    if (target.kind !== "create") {
+      setActiveEntityKey(target.entityKey);
+      setActiveLineIndex(0);
     }
-    setActiveEntityKey(target.entityKey);
-    setActiveLineIndex(0);
     setDrawerTarget(target);
   };
 
-  if (detailQuery.isLoading) {
-    return <DocumentDetailLoading />;
-  }
-
+  if (detailQuery.isLoading) return <DocumentDetailLoading />;
   if (detailQuery.isError || !detailQuery.data) {
     return (
       <DocumentDetailLoadError
@@ -200,12 +194,7 @@ export function DocumentDetailView({
     );
   }
 
-  const {
-    document: doc,
-    content_markdown,
-    resolved_domains,
-    ai_policy_decision,
-  } = detailQuery.data;
+  const { document: doc, content_markdown, resolved_domains } = detailQuery.data;
 
   const handleToggleDocumentDomain = (domain: Domain, nextLinked: boolean) => {
     const nextIds = nextLinked
@@ -221,6 +210,7 @@ export function DocumentDetailView({
         sidePanel={
           <SidePanel ariaLabel="文档信息与操作">
             <DocumentAuthorSection documentId={doc.id} authorUserId={doc.author_user_id} />
+            <DocumentFrontmatterSection contentMarkdown={content_markdown} />
             <DocumentMentionedConceptsPanel
               relativePath={doc.relative_path}
               libraryName={libraryName}
@@ -250,13 +240,13 @@ export function DocumentDetailView({
               isRejecting={rejectMutation.isPending}
               onOpenEditDrawer={openMentionEditDrawer}
               onJumpLineIndex={setActiveLineIndex}
-              onOpenFullConcept={(entry) => {
-                if (entry.item.kind === "certified" && entry.item.id) {
-                  onOpenCertifiedConcept(entry.item.id);
-                } else if (entry.item.kind === "pending" && entry.item.pending_key) {
-                  onOpenPendingConcept(entry.item.pending_key);
-                }
-              }}
+              onOpenFullConcept={({ item }) =>
+                item.kind === "certified" && item.id
+                  ? onOpenCertifiedConcept(item.id)
+                  : item.kind === "pending" && item.pending_key
+                    ? onOpenPendingConcept(item.pending_key)
+                    : undefined
+              }
               onOpenInGraph={onOpenInGraph}
               onRunDiscovery={() => triggerDiscover()}
               isDiscovering={discoverMutation.isPending}
@@ -279,7 +269,16 @@ export function DocumentDetailView({
             isAcknowledging={acknowledgeMutation.isPending}
             onOpenCertifiedConcept={onOpenCertifiedConcept}
             quickStashMode={quickStashMode}
-            onQuickStashModeChange={(enabled) => setQuickStashState({ docId: documentId, enabled })}
+            onQuickStashModeChange={(quickStash) =>
+              setReaderState((prev) => ({ ...prev, docId: documentId, quickStash }))
+            }
+            contentMarkdown={content_markdown}
+            showLineNumbers={readerState.showLineNumbers}
+            onShowLineNumbersChange={(showLineNumbers) =>
+              setReaderState((prev) => ({ ...prev, showLineNumbers }))
+            }
+            viewMode={readerState.viewMode}
+            onViewModeChange={(viewMode) => setReaderState((prev) => ({ ...prev, viewMode }))}
             discoveryError={detailQuery.data?.discovery_error}
             isRetryingDiscovery={discoverMutation.isPending}
             onRetryDiscovery={() => triggerDiscover()}
@@ -289,85 +288,86 @@ export function DocumentDetailView({
           <DocumentMismatchBanner documentId={doc.id} />
 
           <section>
-            <WikilinkMarkdownPreview
-              onManageEvidence={onOpenCertifiedConcept}
-              documentHash={doc.content_hash}
-              documentId={doc.id}
-              content={content_markdown}
-              targetConceptMap={targetConceptMap}
-              lineBindingByLine={lineBindingByLine}
-              ambiguousWikilinks={ambiguousWikilinks}
-              plainTextConcepts={plainTextConcepts}
-              existingConcepts={existingConceptOptions}
-              isLinkingExisting={linkExistingMutation.isPending}
-              isStashingPending={stashPendingMutation.isPending}
-              linkExistingError={linkExistingError}
-              quickStashMode={quickStashMode}
-              activeEntityKey={activeEntityKey}
-              focusedLine={focusedLine}
-              onSelectConcept={handleSelectConceptEntity}
-              onStashFromSelection={({ text, lineNo, excerpt }) => {
-                stashPendingMutation.mutate({
-                  name: text,
-                  relativePath: doc.relative_path,
-                  contentHash: doc.content_hash,
-                  lineNo,
-                  excerpt,
-                });
-              }}
-              onCreateFromSelection={({ text, lineNo, excerpt, existingConflictName }) => {
-                setActiveEntityKey(null);
-                setDrawerTarget({
-                  kind: "create",
-                  selectedText: text,
-                  lineNo,
-                  excerpt,
-                  existingConflictName,
-                });
-              }}
-              onOpenCertifiedDrawer={(conceptId, name, lineNo) => {
-                openMentionEditDrawer({
-                  kind: "certified",
-                  entityKey: `certified::${conceptId}`,
-                  conceptId,
-                  name,
-                  lineNo,
-                });
-              }}
-              onOpenPendingDrawer={(pendingKey, name, lineNo) => {
-                openMentionEditDrawer({
-                  kind: "pending",
-                  entityKey: `pending::${pendingKey}`,
-                  pendingKey,
-                  name,
-                  lineNo,
-                });
-              }}
-              onOpenInGraph={onOpenInGraph}
-              onInspectExistingFromSelection={(conceptId, lineNo) => {
-                const entityKey = `certified::${conceptId}`;
-                if (docCertifiedEntityById.has(conceptId)) {
-                  handleSelectConceptEntity(entityKey, lineNo);
-                } else {
-                  const found = existingConceptOptions.find((c) => c.id === conceptId);
-                  setDrawerTarget({
-                    kind: "certified",
-                    entityKey,
-                    conceptId,
-                    name: found?.name ?? "概念详情",
+            {readerState.viewMode === "source" ? (
+              <MarkdownSourcePreview
+                content={content_markdown}
+                showLineNumbers={readerState.showLineNumbers}
+              />
+            ) : (
+              <WikilinkMarkdownPreview
+                showLineNumbers={readerState.showLineNumbers}
+                onManageEvidence={onOpenCertifiedConcept}
+                documentHash={doc.content_hash}
+                documentId={doc.id}
+                content={content_markdown}
+                targetConceptMap={targetConceptMap}
+                lineBindingByLine={lineBindingByLine}
+                ambiguousWikilinks={ambiguousWikilinks}
+                plainTextConcepts={plainTextConcepts}
+                existingConcepts={existingConceptOptions}
+                isLinkingExisting={linkExistingMutation.isPending}
+                isStashingPending={stashPendingMutation.isPending}
+                linkExistingError={linkExistingError}
+                quickStashMode={quickStashMode}
+                activeEntityKey={activeEntityKey}
+                focusedLine={focusedLine}
+                onSelectConcept={handleSelectConceptEntity}
+                onStashFromSelection={({ text, lineNo, excerpt }) => {
+                  stashPendingMutation.mutate({
+                    name: text,
+                    relativePath: doc.relative_path,
+                    contentHash: doc.content_hash,
                     lineNo,
+                    excerpt,
                   });
+                }}
+                onCreateFromSelection={({ text, lineNo, excerpt, existingConflictName }) => {
+                  setActiveEntityKey(null);
+                  setDrawerTarget({
+                    kind: "create",
+                    selectedText: text,
+                    lineNo,
+                    excerpt,
+                    existingConflictName,
+                  });
+                }}
+                onOpenCertifiedDrawer={(conceptId, name, lineNo) =>
+                  openMentionEditDrawer({
+                    kind: "certified",
+                    entityKey: `certified::${conceptId}`,
+                    conceptId,
+                    name,
+                    lineNo,
+                  })
                 }
-              }}
-              onLinkExistingFromSelection={async (params) => {
-                try {
-                  await linkExistingMutation.mutateAsync(params);
-                  return true;
-                } catch {
-                  return false;
+                onOpenPendingDrawer={(pendingKey, name, lineNo) =>
+                  openMentionEditDrawer({
+                    kind: "pending",
+                    entityKey: `pending::${pendingKey}`,
+                    pendingKey,
+                    name,
+                    lineNo,
+                  })
                 }
-              }}
-            />
+                onOpenInGraph={onOpenInGraph}
+                onInspectExistingFromSelection={(conceptId, lineNo) => {
+                  const entityKey = `certified::${conceptId}`;
+                  if (docCertifiedEntityById.has(conceptId)) {
+                    handleSelectConceptEntity(entityKey, lineNo);
+                    return;
+                  }
+                  const name =
+                    existingConceptOptions.find((c) => c.id === conceptId)?.name ?? "概念详情";
+                  setDrawerTarget({ kind: "certified", entityKey, conceptId, name, lineNo });
+                }}
+                onLinkExistingFromSelection={async (params) =>
+                  linkExistingMutation.mutateAsync(params).then(
+                    () => true,
+                    () => false,
+                  )
+                }
+              />
+            )}
           </section>
         </div>
       </SinglePageView>

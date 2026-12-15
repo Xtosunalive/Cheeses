@@ -15,7 +15,7 @@
   - **`图谱`**：全库只读 SVG 图谱总览 + 1 跳高亮 + 轻浮卡（严守图谱 0 未确认边）。
   - **`设置`**：`模型 → 隐私保护（含本机只读 org_directory PII 词源）→ 语义编译（纯配置）→ MCP（多命名令牌有效期/域交集；v3.7 补按库目录授权树与助手视角试查）→ 账号与组织 → 备份与恢复（v3.6 纳入 passage-links.json）→ 运行日志`。
   - **外部 AI 客户端（MCP）**：`v3.6` 保持 `stdio` / `POST /mcp` **7 个只读工具白名单零改动**（`Rule 8`）；`v3.7` 预留接入 `domains/passages` 扩至 **9 只读工具**（新增 `search_passages` 400–600 字软上限 + `get_passage_context`）及按库目录授权与主动排除联动（首次默认关闭，排除目录对外同步隐藏存档摘录与关联）。
-- **明确不做**：`v3.7`（MCP 按库目录授权、排除联动、9 只读工具、助手视角试查，留作首期第二阶段 `M38–M39`）；远期（个人百科自动生长、整理规则引擎、跨案例自动诊断与成稿、非 Markdown 格式、ONNX/向量库硬依赖、`v4.0` 多库并发与统一身份、`v4.1` 移动端）；永久不做（AI/概率推测未经人审自动写真身、MCP 写回真身或改写原文、外置独立数据库、强制填表硬模板）。
+- **明确不做**：`v3.7`（MCP 按库目录授权、排除联动、9 只读工具、助手视角试查，留作首期第二阶段 `M39–M40`）；远期（个人百科自动生长、整理规则引擎、跨案例自动诊断与成稿、非 Markdown 格式、ONNX/向量库硬依赖、`v4.0` 多库并发与统一身份、`v4.1` 移动端）；永久不做（AI/概率推测未经人审自动写真身、MCP 写回真身或改写原文、外置独立数据库、强制填表硬模板）。
 
 ---
 
@@ -64,4 +64,4 @@ cheeses/
 ## 四、技术栈与质量门禁（`05`）
 
 - **运行时与依赖（`v3.6` 仅新增 1 个自带类型的轻量依赖 `diff-match-patch-es`，基于既有 `unified/remark-parse` 新增方言解析）**：`Node.js 22`（`>=22.0.0`，生产运行 `node apps/server/dist/index.js`）/ `Hono` / `zod v4` / `better-sqlite3` / `drizzle-orm` / `SQLite FTS5` / `chokidar` / `yaml` / `write-file-atomic` / `unified` + `remark-parse` / `diff-match-patch-es` / `graphology-dag` / `@modelcontextprotocol/sdk` / `tar@^8` / `pino` / `React 19` / `Ant Design 6` / `lucide-react` / `motion` / `Tailwind CSS v4`。
-- **质量门禁**：`Biome` + `tsc` + `knip` + `Vitest`（`Rule 1–9 / 5c` + `docs-hygiene` + `ui-hygiene` + 旧库 3.0.0 原地升版 + 空表首轮/改名新路径 + 对抗夹具）+ `Playwright`（`剧本 1–27` 确定性回归隔离双跑 + 5 主视图视觉基线〔M37 落地第 5 张〕）+ **库外独立实测**（30 道独立留出题首屏 ≥ 27/30、免改词 ≥ 24/30；千篇热查 P95 ≤ 400ms、保存可查 P95 ≤ 2s、记录冷启动首次全量解析耗时）。
+- **质量门禁**：`Biome` + `tsc` + `knip` + `Vitest`（`Rule 1–9 / 5c` + `docs-hygiene` + `ui-hygiene` + 旧库 3.0.0 原地升版 + 空表首轮/改名新路径 + 对抗夹具）+ `Playwright`（`剧本 1–27` 确定性回归隔离双跑 + 5 主视图视觉基线〔M37 落地第 5 张〕）+ **库外独立实测**（按 `AC-R21-02` 实测关键词及原话找回、部分记忆改词和原文核对，完整问句作体验观察（`ADR-114`）；千篇热查 P95 ≤ 400ms、保存可查 P95 ≤ 2s、记录冷启动首次全量解析耗时）。

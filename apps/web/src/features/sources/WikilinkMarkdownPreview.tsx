@@ -3,26 +3,26 @@ import { type DocumentAmbiguousWikilink, normalizeTerm } from "@cheeses/shared";
 import { theme } from "antd";
 import { type MouseEvent as ReactMouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import { ConceptHoverCard } from "./ConceptHoverCard";
+import { RawFrontmatterToggleBar } from "./DocumentFrontmatterSection";
 import {
   type ExistingConceptOption,
   type SelectionAnchor,
   SelectionToolbar,
 } from "./SelectionToolbar";
+import { isLineInFrontmatter, parseFrontmatterPreview } from "./frontmatter-preview";
 import { useConceptHoverCard } from "./useConceptHoverCard";
 import { renderLineTokens } from "./wikilink-pill";
 import {
-  buildLineEntries,
+  type DocumentConceptTokenInfo,
+  type PlainTextConceptTarget,
+  type TextSelectionCreatePayload,
   buildPlainTextMatcher,
+  buildPreviewLineEntries,
   findEnclosingElement,
   normalizeSelectedTerm,
 } from "./wikilink-utils";
-import type { DocumentConceptTokenInfo, PlainTextConceptTarget } from "./wikilink-utils";
-import type { TextSelectionCreatePayload } from "./wikilink-utils";
 
-export type {
-  PlainTextConceptTarget,
-  TextSelectionCreatePayload,
-} from "./wikilink-utils";
+export type { PlainTextConceptTarget, TextSelectionCreatePayload } from "./wikilink-utils";
 
 export interface WikilinkMarkdownPreviewProps {
   documentId?: string;
@@ -40,6 +40,7 @@ export interface WikilinkMarkdownPreviewProps {
   quickStashMode?: boolean;
   activeEntityKey?: string | null;
   focusedLine?: number | null;
+  showLineNumbers?: boolean;
   onSelectConcept?: (entityKey: string, lineNo: number) => void;
   onStashFromSelection?: (payload: TextSelectionCreatePayload) => void;
   onCreateFromSelection?: (payload: TextSelectionCreatePayload) => void;
@@ -72,6 +73,7 @@ export function WikilinkMarkdownPreview({
   quickStashMode = false,
   activeEntityKey,
   focusedLine,
+  showLineNumbers = false,
   onSelectConcept,
   onStashFromSelection,
   onCreateFromSelection,
@@ -100,6 +102,13 @@ export function WikilinkMarkdownPreview({
     hasSelectionAnchor: selectionAnchor !== null,
   });
 
+  const frontmatter = useMemo(() => parseFrontmatterPreview(content), [content]);
+  const docToggleKey = `${documentId ?? ""}::${frontmatter.bodyStartLineOffset}`;
+  const [rawToggle, setRawToggle] = useState({ key: docToggleKey, expanded: false });
+  const isRawExpanded = rawToggle.key === docToggleKey && rawToggle.expanded;
+  const showRawFrontmatter =
+    !frontmatter.hasFrontmatter || isRawExpanded || isLineInFrontmatter(frontmatter, focusedLine);
+
   useEffect(() => {
     if (!focusedLine || focusedLine < 1) return;
     const target = containerRef.current?.querySelector<HTMLElement>(
@@ -118,7 +127,10 @@ export function WikilinkMarkdownPreview({
     [plainTextConcepts],
   );
 
-  const entries = useMemo(() => buildLineEntries(rawLines), [rawLines]);
+  const entries = useMemo(
+    () => buildPreviewLineEntries(rawLines, frontmatter.bodyStartLineOffset, showRawFrontmatter),
+    [rawLines, frontmatter.bodyStartLineOffset, showRawFrontmatter],
+  );
 
   const handleMouseUp = (event: ReactMouseEvent<HTMLDivElement>) => {
     if (!onCreateFromSelection || !containerRef.current) return;
@@ -271,7 +283,11 @@ export function WikilinkMarkdownPreview({
         data-line-no={entry.lineNo}
         data-code-line={entry.isCodeLine ? "true" : undefined}
         data-highlighted={isHighlighted ? "true" : undefined}
-        className="grid grid-cols-[40px_1fr] gap-3 px-3 py-1 transition-colors duration-200"
+        className={
+          showLineNumbers
+            ? "grid grid-cols-[40px_1fr] gap-3 px-3 py-1 transition-colors duration-200"
+            : "px-4 py-1 transition-colors duration-200"
+        }
         style={
           isHighlighted
             ? {
@@ -283,28 +299,28 @@ export function WikilinkMarkdownPreview({
             : undefined
         }
       >
-        <span
-          className="select-none text-right tabular-nums"
-          style={{
-            color: hasActiveConcept
-              ? activePalette.text
-              : isFocusedLine
-                ? token.colorWarning
-                : token.colorTextTertiary,
-            fontWeight: isHighlighted ? 600 : 400,
-          }}
-        >
-          {entry.lineNo}
-        </span>
+        {showLineNumbers ? (
+          <span
+            className="select-none text-right tabular-nums"
+            style={{
+              color: hasActiveConcept
+                ? activePalette.text
+                : isFocusedLine
+                  ? token.colorWarning
+                  : token.colorTextTertiary,
+              fontWeight: isHighlighted ? 600 : 400,
+            }}
+          >
+            {entry.lineNo}
+          </span>
+        ) : null}
         <span
           className={
             entry.isCodeLine
               ? "whitespace-pre-wrap break-words font-mono"
               : "whitespace-pre-wrap break-words"
           }
-          style={{
-            color: entry.isCodeLine ? token.colorTextTertiary : token.colorText,
-          }}
+          style={{ color: entry.isCodeLine ? token.colorTextTertiary : token.colorText }}
         >
           {tokenResult.nodes}
         </span>
@@ -327,6 +343,13 @@ export function WikilinkMarkdownPreview({
       }}
       data-testid="document-preview"
     >
+      {frontmatter.hasFrontmatter ? (
+        <RawFrontmatterToggleBar
+          bodyStartLineOffset={frontmatter.bodyStartLineOffset}
+          showRawFrontmatter={showRawFrontmatter}
+          onToggle={() => setRawToggle({ key: docToggleKey, expanded: !showRawFrontmatter })}
+        />
+      ) : null}
       {renderedLines}
 
       {onCreateFromSelection ? (

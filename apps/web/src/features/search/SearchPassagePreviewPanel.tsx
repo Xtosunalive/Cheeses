@@ -1,94 +1,43 @@
-import { SidePanel, SidePanelSection } from "@/components/shell/SidePanel";
+import { ObsidianFileActions, SidePanel, SidePanelSection } from "@/components/shell/SidePanel";
 import { PiiBadge } from "@/components/shell/StatusBadge";
-import { passagesApiClient } from "@/lib/api-client-passages";
-import type {
-  PassageFollowupCandidate,
-  PassageLinkRelationType,
-  PassageRecord,
-} from "@cheeses/shared";
-import { Alert, Button, Spin, Tooltip, Typography, theme } from "antd";
+import { DocumentDomainsSection, DocumentFrontmatterSection } from "@/features/sources";
+import { apiClient } from "@/lib/api-client";
+import { queryKeys } from "@/lib/query-keys";
+import type { PassageRecord } from "@cheeses/shared";
+import { useQuery } from "@tanstack/react-query";
+import { Alert, Button, Spin, Tag, Tooltip, Typography, theme } from "antd";
 import { ArrowUpRight, X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
-import { SearchPassageFollowups } from "./SearchPassageFollowups";
 import { PASSAGE_KIND_LABELS } from "./search-workbench-helpers";
 
 export interface SearchPassagePreviewPanelProps {
   passage: PassageRecord;
-  onMarkFollowup: (
-    sourcePassage: PassageRecord,
-    targetPassage: PassageRecord,
-    relationType: PassageLinkRelationType,
-  ) => Promise<void>;
-  onUndoLink: (linkId: string) => Promise<void>;
+  libraryName?: string;
   onClose?: () => void;
   onOpenDocument: (documentId: string, lineNo?: number) => void;
+  onOpenConcept?: (conceptId: string) => void;
+  onOpenPendingConcept?: (pendingKey: string) => void;
+  onOpenZone?: (zoneId: string) => void;
 }
 
-const MAX_CONTEXT_RADIUS = 5;
-
+/**
+ * 搜索页右侧「所在文档信息」只读预览栏：
+ * - 左侧原段卡已承担正文、展开上下文与后续记录，右栏不再重复，统一复用数据源文档侧栏的只读信息
+ *   （Obsidian 快捷操作、文档属性 Frontmatter、所属知识域、原文标签、本文概念）。
+ */
 export function SearchPassagePreviewPanel({
   passage,
-  onMarkFollowup,
-  onUndoLink,
+  libraryName,
   onClose,
   onOpenDocument,
+  onOpenConcept,
+  onOpenPendingConcept,
+  onOpenZone,
 }: SearchPassagePreviewPanelProps) {
   const { token } = theme.useToken();
-  const [contextRadius, setContextRadius] = useState(1);
-  const [contextLoading, setContextLoading] = useState(false);
-  const [contextError, setContextError] = useState<unknown>(null);
-  const [contextBefore, setContextBefore] = useState<PassageRecord[]>([]);
-  const [contextAfter, setContextAfter] = useState<PassageRecord[]>([]);
-  const [hasMoreContext, setHasMoreContext] = useState(false);
-
-  const [followupsLoading, setFollowupsLoading] = useState(false);
-  const [followupsError, setFollowupsError] = useState<unknown>(null);
-  const [followups, setFollowups] = useState<PassageFollowupCandidate[]>([]);
-
-  const loadContext = useCallback(
-    async (radius: number) => {
-      setContextLoading(true);
-      setContextError(null);
-      try {
-        const probeRadius = Math.min(MAX_CONTEXT_RADIUS, radius + 1);
-        const ctx = await passagesApiClient.getPassageContext(passage.passage_id, {
-          before: probeRadius,
-          after: probeRadius,
-        });
-        const hasMoreBefore = ctx.before.length > radius;
-        const hasMoreAfter = ctx.after.length > radius;
-        setContextBefore(ctx.before.slice(-radius));
-        setContextAfter(ctx.after.slice(0, radius));
-        setHasMoreContext(radius < MAX_CONTEXT_RADIUS && (hasMoreBefore || hasMoreAfter));
-      } catch (err) {
-        setContextError(err);
-      } finally {
-        setContextLoading(false);
-      }
-    },
-    [passage.passage_id],
-  );
-
-  const loadFollowups = useCallback(async () => {
-    setFollowupsLoading(true);
-    setFollowupsError(null);
-    try {
-      const res = await passagesApiClient.getPassageFollowups(passage.passage_id);
-      setFollowups(res.items);
-    } catch (err) {
-      setFollowupsError(err);
-    } finally {
-      setFollowupsLoading(false);
-    }
-  }, [passage.passage_id]);
-
-  useEffect(() => {
-    void loadContext(contextRadius);
-  }, [loadContext, contextRadius]);
-
-  useEffect(() => {
-    void loadFollowups();
-  }, [loadFollowups]);
+  const detailQuery = useQuery({
+    queryKey: queryKeys.documentDetail(passage.document_id),
+    queryFn: () => apiClient.getDocumentDetail(passage.document_id),
+  });
 
   const anchorTags = [
     ...passage.anchors.codes,
@@ -102,10 +51,17 @@ export function SearchPassagePreviewPanel({
       ? `L${passage.start_line}–L${passage.end_line}`
       : `L${passage.start_line}`;
 
+  const detail = detailQuery.data ?? null;
+  const sourceTags = detail?.source_tags ?? [];
+  const mentionedConcepts = detail?.mentioned_concepts ?? [];
+
   return (
-    <SidePanel ariaLabel="原段与所在文档预览">
+    <SidePanel ariaLabel="原段所在文档信息预览">
       <div data-testid="passage-preview-panel">
-        <div className="flex items-start justify-between gap-2 px-1 pb-1">
+        <div
+          className="flex items-start justify-between gap-2 pb-2.5"
+          style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}
+        >
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-1.5">
               <Typography.Title level={5} className="m-0" style={{ color: token.colorText }}>
@@ -147,7 +103,7 @@ export function SearchPassagePreviewPanel({
           </div>
         </div>
 
-        <SidePanelSection title="元信息">
+        <SidePanelSection title="原段元信息" variant="flush">
           <div className="micro flex flex-wrap items-center gap-1.5">
             <span
               className="rounded px-1.5 py-0.5 tabular-nums"
@@ -205,95 +161,104 @@ export function SearchPassagePreviewPanel({
           </div>
         </SidePanelSection>
 
-        <SidePanelSection title="正文与上下文">
-          {contextLoading && contextBefore.length === 0 && contextAfter.length === 0 ? (
-            <div className="flex justify-center py-3">
-              <Spin size="small" />
+        {libraryName ? (
+          <SidePanelSection variant="flush">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <ObsidianFileActions libraryName={libraryName} relativePath={passage.relative_path} />
             </div>
-          ) : contextError ? (
+          </SidePanelSection>
+        ) : null}
+
+        {detailQuery.isLoading ? (
+          <div className="flex justify-center py-6">
+            <Spin size="small" />
+          </div>
+        ) : detailQuery.isError ? (
+          <SidePanelSection variant="flush">
             <Alert
               type="error"
               showIcon
-              title="加载上下文失败"
+              title="加载所在文档信息失败"
               action={
-                <Button size="small" onClick={() => void loadContext(contextRadius)}>
+                <Button size="small" onClick={() => void detailQuery.refetch()}>
                   重试
                 </Button>
               }
             />
-          ) : (
-            <div className="space-y-2">
-              {contextBefore.map((item) => (
-                <div
-                  key={item.passage_id}
-                  className="micro rounded-[6px] px-2.5 py-2"
-                  style={{
-                    background: token.colorFillQuaternary,
-                    color: token.colorTextTertiary,
-                  }}
-                >
-                  {item.content}
-                </div>
-              ))}
+          </SidePanelSection>
+        ) : detail ? (
+          <>
+            <DocumentFrontmatterSection contentMarkdown={detail.content_markdown} />
 
-              <div
-                className="rounded-[6px] px-3 py-2.5"
-                style={{
-                  background: token.colorPrimaryBg,
-                  border: `1px solid ${token.colorPrimaryBorder}`,
-                }}
-              >
-                <Typography.Paragraph className="m-0" style={{ color: token.colorText }}>
-                  {passage.content}
-                </Typography.Paragraph>
+            <DocumentDomainsSection
+              resolvedDomains={detail.resolved_domains}
+              onOpenZone={onOpenZone}
+              readOnly
+              variant="flush"
+            />
+
+            {sourceTags.length > 0 ? (
+              <SidePanelSection title="原文标签" count={sourceTags.length} variant="flush">
+                <div className="flex flex-wrap gap-1.5" data-testid="passage-preview-source-tags">
+                  {sourceTags.map((tag) => (
+                    <Tag key={tag} style={{ marginInlineEnd: 0 }}>
+                      #{tag}
+                    </Tag>
+                  ))}
+                </div>
+              </SidePanelSection>
+            ) : null}
+
+            <SidePanelSection title="本文概念" count={mentionedConcepts.length} variant="flush">
+              <div data-testid="passage-preview-mentioned-concepts" className="space-y-1.5">
+                {mentionedConcepts.length === 0 ? (
+                  <Typography.Text type="secondary" className="block">
+                    本文暂未发现关联或待确认概念
+                  </Typography.Text>
+                ) : (
+                  mentionedConcepts.map((item) => {
+                    const key =
+                      item.kind === "certified"
+                        ? `c-${item.id ?? item.name}`
+                        : `p-${item.pending_key ?? item.name}`;
+                    const canOpenCertified = item.kind === "certified" && item.id && onOpenConcept;
+                    const canOpenPending =
+                      item.kind === "pending" && item.pending_key && onOpenPendingConcept;
+                    const handleClick = canOpenCertified
+                      ? () => onOpenConcept(item.id!)
+                      : canOpenPending
+                        ? () => onOpenPendingConcept(item.pending_key!)
+                        : undefined;
+                    return (
+                      <div key={key} className="flex items-center justify-between gap-2">
+                        {handleClick ? (
+                          <button
+                            type="button"
+                            onClick={handleClick}
+                            className="min-w-0 flex-1 cursor-pointer truncate border-0 bg-transparent p-0 text-left hover:underline"
+                            style={{ color: token.colorText }}
+                          >
+                            {item.name}
+                          </button>
+                        ) : (
+                          <span
+                            className="min-w-0 flex-1 truncate"
+                            style={{ color: token.colorText }}
+                          >
+                            {item.name}
+                          </span>
+                        )}
+                        {item.kind === "pending" ? (
+                          <Tag style={{ marginInlineEnd: 0 }}>待确认</Tag>
+                        ) : null}
+                      </div>
+                    );
+                  })
+                )}
               </div>
-
-              {contextAfter.map((item) => (
-                <div
-                  key={item.passage_id}
-                  className="micro rounded-[6px] px-2.5 py-2"
-                  style={{
-                    background: token.colorFillQuaternary,
-                    color: token.colorTextTertiary,
-                  }}
-                >
-                  {item.content}
-                </div>
-              ))}
-
-              {hasMoreContext ? (
-                <Button
-                  size="small"
-                  type="text"
-                  loading={contextLoading}
-                  onClick={() => setContextRadius((r) => Math.min(MAX_CONTEXT_RADIUS, r + 2))}
-                  data-testid="passage-preview-more-context"
-                >
-                  展开更多上下文
-                </Button>
-              ) : null}
-            </div>
-          )}
-        </SidePanelSection>
-
-        <SidePanelSection title="后续记录" count={followups.length}>
-          <SearchPassageFollowups
-            basePassage={passage}
-            loading={followupsLoading}
-            error={followupsError}
-            items={followups}
-            onRetry={() => void loadFollowups()}
-            onMarkFollowup={async (source, target, kind) => {
-              await onMarkFollowup(source, target, kind);
-              await loadFollowups();
-            }}
-            onUndoLink={async (linkId) => {
-              await onUndoLink(linkId);
-              await loadFollowups();
-            }}
-            onOpenDocument={onOpenDocument}
-          />
-        </SidePanelSection>
+            </SidePanelSection>
+          </>
+        ) : null}
       </div>
     </SidePanel>
   );

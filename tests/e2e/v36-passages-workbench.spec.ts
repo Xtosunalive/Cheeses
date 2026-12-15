@@ -210,6 +210,10 @@ test.describe("v3.6 M37 passages workbench and problem files (剧本 26-27 / EC-
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("passage-preview-panel")).toBeVisible();
     await expect(page.getByTestId("passage-preview-panel")).toContainText("2026-04-12");
+    await expect(page.getByTestId("document-frontmatter-section")).toBeVisible();
+    await expect(page.getByTestId("document-resolved-domains")).toBeVisible();
+    await expect(page.getByTestId("passage-preview-mentioned-concepts")).toBeVisible();
+    await expect(page.getByTestId("passage-preview-more-context")).toHaveCount(0);
 
     const scopeSeg = page.getByTestId("search-scope-segmented");
     await scopeSeg.getByText("概念").click();

@@ -1,5 +1,6 @@
 import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { apiClient } from "@/lib/api-client";
+import { formatLocalTime } from "@/lib/format-time";
 import { queryKeys } from "@/lib/query-keys";
 import { summarizeRebuild, summarizeScanCleanup } from "@/lib/scan-summary";
 import { toast } from "@/lib/toast";
@@ -72,16 +73,6 @@ const CATEGORY_LABELS: Record<AuditLogItem["category"], string> = {
   mcp_query: "MCP 访问",
 };
 
-function pad2(value: number): string {
-  return String(value).padStart(2, "0");
-}
-
-function formatClock(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return `${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`;
-}
-
 function AuditLogRow({ item }: { item: AuditLogItem }) {
   const label =
     item.source === "sync"
@@ -101,7 +92,7 @@ function AuditLogRow({ item }: { item: AuditLogItem }) {
             <Typography.Text className="min-w-0 truncate">{label}</Typography.Text>
           </Space>
           <Typography.Text type="secondary" className="tabular-nums">
-            {formatClock(item.created_at)}
+            {formatLocalTime(item.created_at)}
           </Typography.Text>
         </div>
         <Typography.Paragraph

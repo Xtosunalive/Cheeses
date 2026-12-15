@@ -14,13 +14,15 @@ const REASON_SHORT_LABEL: Record<DocumentDomainReason["kind"], string> = {
 export interface DocumentDomainsSectionProps {
   /** 文档纯主题归属逐域条目（`GET /api/documents/:id#resolved_domains`，零命中为空数组）。 */
   resolvedDomains: DocumentResolvedDomain[];
-  /** 全部自定义知识域（挂载浮层数据源，不含默认域）。 */
-  customDomains: Domain[];
+  /** 全部自定义知识域（挂载浮层数据源，不含默认域；只读模式下可省略）。 */
+  customDomains?: Domain[];
   /** 正在提交挂载/移出变更的域 ID（行内按钮与浮层勾选进入加载态）。 */
-  domainTogglePendingId: string | null;
-  onOpenZone: (zoneId: string) => void;
+  domainTogglePendingId?: string | null;
+  onOpenZone?: (zoneId: string) => void;
   /** 原地挂载/移出：仅写对应域 `linked_doc_ids`，零安全副作用（AC-R13-05）。 */
-  onToggleDocumentDomain: (domain: Domain, nextLinked: boolean) => void;
+  onToggleDocumentDomain?: (domain: Domain, nextLinked: boolean) => void;
+  /** 只读模式（如搜索页右侧预览）：隐藏挂载与移出动作，仅保留展示与跳转。 */
+  readOnly?: boolean;
   /** v2.0 M18 增补（ADR-098）：文档侧栏轻量形态透传（撤厚卡边框改细分隔线）。 */
   variant?: "flush";
 }
@@ -92,13 +94,15 @@ function MountDomainsPopoverContent({
  */
 export function DocumentDomainsSection({
   resolvedDomains,
-  customDomains,
-  domainTogglePendingId,
+  customDomains = [],
+  domainTogglePendingId = null,
   onOpenZone,
   onToggleDocumentDomain,
+  readOnly = false,
   variant,
 }: DocumentDomainsSectionProps) {
   const { token } = theme.useToken();
+  const canMutate = !readOnly && Boolean(onToggleDocumentDomain);
 
   return (
     <SidePanelSection
@@ -107,28 +111,30 @@ export function DocumentDomainsSection({
       testId="document-resolved-domains"
       variant={variant}
       extra={
-        <Popover
-          trigger={["click"]}
-          placement="bottomRight"
-          content={
-            <MountDomainsPopoverContent
-              customDomains={customDomains}
-              resolvedDomains={resolvedDomains}
-              pendingDomainId={domainTogglePendingId}
-              onToggleDocumentDomain={onToggleDocumentDomain}
-            />
-          }
-        >
-          <Tooltip title="挂载知识域" trigger={["hover", "focus"]}>
-            <Button
-              type="text"
-              size="small"
-              icon={<Plus />}
-              aria-label="挂载知识域"
-              data-testid="btn-mount-document-domain"
-            />
-          </Tooltip>
-        </Popover>
+        canMutate && onToggleDocumentDomain ? (
+          <Popover
+            trigger={["click"]}
+            placement="bottomRight"
+            content={
+              <MountDomainsPopoverContent
+                customDomains={customDomains}
+                resolvedDomains={resolvedDomains}
+                pendingDomainId={domainTogglePendingId}
+                onToggleDocumentDomain={onToggleDocumentDomain}
+              />
+            }
+          >
+            <Tooltip title="挂载知识域" trigger={["hover", "focus"]}>
+              <Button
+                type="text"
+                size="small"
+                icon={<Plus />}
+                aria-label="挂载知识域"
+                data-testid="btn-mount-document-domain"
+              />
+            </Tooltip>
+          </Popover>
+        ) : undefined
       }
     >
       {resolvedDomains.length === 0 ? (
@@ -147,16 +153,22 @@ export function DocumentDomainsSection({
                 data-testid="document-domain-row"
                 data-domain-id={entry.id}
               >
-                <Tooltip title={`打开知识域「${entry.name}」`} trigger={["hover", "focus"]}>
-                  <button
-                    type="button"
-                    onClick={() => onOpenZone(entry.id)}
-                    className="min-w-0 flex-1 cursor-pointer truncate border-0 bg-transparent p-0 text-left hover:underline"
-                    style={{ color: token.colorText }}
-                  >
+                {onOpenZone ? (
+                  <Tooltip title={`打开知识域「${entry.name}」`} trigger={["hover", "focus"]}>
+                    <button
+                      type="button"
+                      onClick={() => onOpenZone(entry.id)}
+                      className="min-w-0 flex-1 cursor-pointer truncate border-0 bg-transparent p-0 text-left hover:underline"
+                      style={{ color: token.colorText }}
+                    >
+                      {entry.name}
+                    </button>
+                  </Tooltip>
+                ) : (
+                  <span className="min-w-0 flex-1 truncate" style={{ color: token.colorText }}>
                     {entry.name}
-                  </button>
-                </Tooltip>
+                  </span>
+                )}
                 {/* ADR-078 圆点语义收敛：域色点移除，来源短词改 12px 极浅灰圆角徽章 */}
                 <Tooltip title={buildReasonsTooltip(entry)} trigger={["hover", "focus"]}>
                   <span
@@ -170,7 +182,7 @@ export function DocumentDomainsSection({
                   </span>
                 </Tooltip>
                 {/* 仅手工挂载行显移出钮；规则命中行零假删除钮（防误删规则命中归属） */}
-                {manual && linkedDomain ? (
+                {canMutate && onToggleDocumentDomain && manual && linkedDomain ? (
                   <Tooltip title={`移出知识域「${entry.name}」`} trigger={["hover", "focus"]}>
                     <Button
                       type="text"
