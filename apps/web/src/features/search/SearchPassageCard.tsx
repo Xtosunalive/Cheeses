@@ -1,26 +1,31 @@
 import { PiiBadge } from "@/components/shell/StatusBadge";
 import { passagesApiClient } from "@/lib/api-client-passages";
 import { toast } from "@/lib/toast";
-import type { PassageLinkRelationType, PassageRecord } from "@cheeses/shared";
+import type {
+  PassageFollowupCandidate,
+  PassageLinkRelationType,
+  PassageRecord,
+} from "@cheeses/shared";
 import { Button, Popconfirm, Spin, Tooltip, Typography, theme } from "antd";
-import { ArrowUpRight, ChevronDown, ChevronUp, Undo2 } from "lucide-react";
-import { useState } from "react";
+import { ArrowUpRight, ChevronDown, ChevronUp, GitBranch, Undo2 } from "lucide-react";
+import { useCallback, useState } from "react";
+import { SearchPassageFollowups } from "./SearchPassageFollowups";
 import { PASSAGE_KIND_LABELS, PASSAGE_LINK_RELATION_LABELS } from "./search-workbench-helpers";
 
 export interface SearchPassageCardProps {
   passage: PassageRecord;
-  canMarkLink: boolean;
-  onMarkLink: (passage: PassageRecord, relationType: PassageLinkRelationType) => Promise<void>;
+  onMarkFollowup: (
+    sourcePassage: PassageRecord,
+    targetPassage: PassageRecord,
+    relationType: PassageLinkRelationType,
+  ) => Promise<void>;
   onUndoLink: (linkId: string) => Promise<void>;
   onOpenDocument: (documentId: string, lineNo?: number) => void;
 }
 
-const LINK_ACTIONS: readonly PassageLinkRelationType[] = ["corrects", "followup", "same_event"];
-
 export function SearchPassageCard({
   passage,
-  canMarkLink,
-  onMarkLink,
+  onMarkFollowup,
   onUndoLink,
   onOpenDocument,
 }: SearchPassageCardProps) {
@@ -29,6 +34,10 @@ export function SearchPassageCard({
   const [contextLoading, setContextLoading] = useState(false);
   const [contextBefore, setContextBefore] = useState<PassageRecord[]>([]);
   const [contextAfter, setContextAfter] = useState<PassageRecord[]>([]);
+  const [followupsExpanded, setFollowupsExpanded] = useState(false);
+  const [followupsLoading, setFollowupsLoading] = useState(false);
+  const [followupsError, setFollowupsError] = useState<unknown>(null);
+  const [followups, setFollowups] = useState<PassageFollowupCandidate[]>([]);
   const [mutating, setMutating] = useState(false);
 
   const matchLabel = passage.match_mode === "scattered" ? "分散" : "同段";
@@ -56,6 +65,28 @@ export function SearchPassageCard({
     } finally {
       setContextLoading(false);
     }
+  };
+
+  const loadFollowups = useCallback(async () => {
+    setFollowupsLoading(true);
+    setFollowupsError(null);
+    try {
+      const res = await passagesApiClient.getPassageFollowups(passage.passage_id);
+      setFollowups(res.items);
+    } catch (err) {
+      setFollowupsError(err);
+    } finally {
+      setFollowupsLoading(false);
+    }
+  }, [passage.passage_id]);
+
+  const handleToggleFollowups = async () => {
+    if (followupsExpanded) {
+      setFollowupsExpanded(false);
+      return;
+    }
+    setFollowupsExpanded(true);
+    await loadFollowups();
   };
 
   return (
@@ -181,7 +212,11 @@ export function SearchPassageCard({
                       border: `1px solid ${token.colorBorderSecondary}`,
                     }}
                   >
-                    {PASSAGE_LINK_RELATION_LABELS[link.relation_type]}
+                    {link.relation_type === "corrects"
+                      ? link.direction === "outgoing"
+                        ? "被更正为"
+                        : "更正自"
+                      : PASSAGE_LINK_RELATION_LABELS[link.relation_type]}
                   </span>
                   <button
                     type="button"
@@ -191,6 +226,9 @@ export function SearchPassageCard({
                   >
                     {link.peer_title || link.peer_relative_path}（L{link.peer_start_line}）
                   </button>
+                  <span className="tabular-nums" style={{ color: token.colorTextTertiary }}>
+                    {link.peer_event_date ?? "日期未知"}
+                  </span>
                   {link.status === "needs_review" ? (
                     <span style={{ color: token.colorWarning }}>待核验</span>
                   ) : null}
@@ -234,7 +272,7 @@ export function SearchPassageCard({
         className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-2.5"
         style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}
       >
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
           <Tooltip title={contextExpanded ? "收起上下文" : "展开上下文"}>
             <Button
               size="small"
@@ -245,32 +283,39 @@ export function SearchPassageCard({
               data-testid={`passage-expand-context-${passage.passage_id}`}
             />
           </Tooltip>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          {LINK_ACTIONS.map((kind) => {
-            const label = PASSAGE_LINK_RELATION_LABELS[kind];
-            return (
-              <Button
-                key={kind}
-                size="small"
-                disabled={!canMarkLink || mutating}
-                onClick={async () => {
-                  setMutating(true);
-                  try {
-                    await onMarkLink(passage, kind);
-                  } finally {
-                    setMutating(false);
-                  }
-                }}
-                data-testid={`passage-mark-${kind}-${passage.passage_id}`}
-              >
-                标为{label}
-              </Button>
-            );
-          })}
+          <Button
+            size="small"
+            type="text"
+            icon={<GitBranch />}
+            onClick={() => void handleToggleFollowups()}
+            data-testid={`passage-toggle-followups-${passage.passage_id}`}
+          >
+            {followupsExpanded
+              ? "收起后续记录"
+              : `后续记录 ${passage.followup_count ?? followups.length}`}
+          </Button>
         </div>
       </div>
+
+      {followupsExpanded ? (
+        <SearchPassageFollowups
+          basePassage={passage}
+          loading={followupsLoading}
+          error={followupsError}
+          items={followups}
+          onRetry={() => void loadFollowups()}
+          onMarkFollowup={async (source, target, kind) => {
+            await onMarkFollowup(source, target, kind);
+            await loadFollowups();
+          }}
+          onUndoLink={async (linkId) => {
+            await onUndoLink(linkId);
+            await loadFollowups();
+          }}
+          onOpenDocument={onOpenDocument}
+        />
+      ) : null}
     </article>
   );
 }

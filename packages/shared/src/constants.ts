@@ -276,6 +276,7 @@ export const API_PATHS = {
   // --- v3.6 M35–M37 原段取材、自愿关联与问题文件 ---
   PASSAGES_SEARCH: "/api/passages/search",
   PASSAGE_CONTEXT: "/api/passages/:id/context",
+  PASSAGE_FOLLOWUPS: "/api/passages/:id/followups",
   PASSAGE_LINKS: "/api/passages/links",
   PASSAGE_LINK_BY_ID: "/api/passages/links/:id",
   PASSAGE_LINK_REBIND: "/api/passages/links/:id/rebind",
@@ -322,6 +323,7 @@ export const apiPathHelpers = {
   aiDiscoveryJobById: (jobId: string): string =>
     `/api/ai/discovery/jobs/${encodeURIComponent(jobId)}`,
   passageContext: (id: string): string => `/api/passages/${encodeURIComponent(id)}/context`,
+  passageFollowups: (id: string): string => `/api/passages/${encodeURIComponent(id)}/followups`,
   passageLinkById: (id: string): string => `/api/passages/links/${encodeURIComponent(id)}`,
   passageLinkRebind: (id: string): string => `/api/passages/links/${encodeURIComponent(id)}/rebind`,
 } as const;

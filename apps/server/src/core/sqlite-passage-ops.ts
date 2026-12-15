@@ -4,6 +4,9 @@ import { parseDocumentPassages } from "./passage-parser.js";
 import type { RuntimeDocument } from "./read-model.js";
 import { segmentTextForFts } from "./sqlite-fts.js";
 import {
+  type ActivePassageLinkIndexRow,
+  findPassageEventDateOp,
+  listActivePassageLinksOp,
   listPassageLinksProjectionStatusOp,
   replacePassageLinksProjectionOp,
 } from "./sqlite-passage-links.js";
@@ -325,6 +328,19 @@ export class SqlitePassageEngine {
     status: string;
   }> {
     return listPassageLinksProjectionStatusOp(this.getDb());
+  }
+
+  listActivePassageLinks(): ActivePassageLinkIndexRow[] {
+    return listActivePassageLinksOp(this.getDb());
+  }
+
+  findPassageEventDate(
+    documentId: string,
+    startLine: number,
+    endLine: number,
+    blockId?: string | null,
+  ): string | null {
+    return findPassageEventDateOp(this.getDb(), documentId, startLine, endLine, blockId);
   }
 
   replacePassageLinksProjection(links: readonly PassageLink[]): void {

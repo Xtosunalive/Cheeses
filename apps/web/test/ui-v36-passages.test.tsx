@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { PassageLinkCounterpartModal } from "@/features/search/PassageLinkCounterpartModal";
 import { SearchPassageCard } from "@/features/search/SearchPassageCard";
+import { SearchPassageFollowups } from "@/features/search/SearchPassageFollowups";
 import { hitToConceptDisplayNode } from "@/features/search/search-workbench-helpers";
 import { DocumentMismatchBanner } from "@/features/sources/DocumentMismatchBanner";
 import { MismatchReassignModal } from "@/features/sources/MismatchReassignModal";
@@ -25,6 +25,7 @@ vi.mock("@/lib/api-client-passages", () => ({
   passagesApiClient: {
     listProblemFiles: vi.fn(),
     getPassageContext: vi.fn(async () => ({ before: [], after: [] })),
+    getPassageFollowups: vi.fn(async () => ({ passage_id: "p-1", items: [], total: 0 })),
     rebindPassageLink: vi.fn(),
   },
 }));
@@ -175,38 +176,111 @@ describe("v3.6 passages UI helpers and components", () => {
     });
   });
 
-  it("SearchPassageCard renders match mode, fallback date, and invokes onMarkLink", async () => {
+  it("SearchPassageCard expands anchor followups and marks candidate with source=basePassage", async () => {
     const passage = {
       passage_id: "p-1",
       document_id: "doc-1",
-      relative_path: "notes/p.md",
-      document_title: "测试文档",
+      relative_path: "notes/old.md",
+      document_title: "旧排查",
       passage_kind: "prose",
       start_line: 4,
       end_line: 5,
-      content: "测试原段正文。",
+      content: "测试原段正文 R72。",
       block_id: null,
       event_date: null,
       match_mode: "scattered",
       score: 1,
       pii_tagged: false,
       links: [],
+      followup_count: 1,
     } as unknown as PassageRecord;
-    const onMarkLink = vi.fn(async () => undefined);
+    const candPassage = {
+      ...passage,
+      passage_id: "p-2",
+      document_id: "doc-2",
+      relative_path: "notes/fix.md",
+      document_title: "复查补记",
+      event_date: "2026-06-10",
+      content: "R72 复查：已更正。",
+    } as unknown as PassageRecord;
+    vi.mocked(passagesApiClient.getPassageFollowups).mockResolvedValue({
+      passage_id: "p-1",
+      total: 1,
+      items: [
+        {
+          passage: candPassage,
+          matched_anchors: [{ kind: "code", value: "r72" }],
+          linked: null,
+        },
+      ],
+    });
+
+    const onMarkFollowup = vi.fn(async () => undefined);
     const user = userEvent.setup();
     render(
       <SearchPassageCard
         passage={passage}
-        canMarkLink
-        onMarkLink={onMarkLink}
+        onMarkFollowup={onMarkFollowup}
         onUndoLink={vi.fn(async () => undefined)}
         onOpenDocument={vi.fn()}
       />,
     );
     expect(screen.getByText("分散")).toBeTruthy();
     expect(screen.getByText("日期未知")).toBeTruthy();
-    await user.click(screen.getByTestId("passage-mark-corrects-p-1"));
-    expect(onMarkLink).toHaveBeenCalledWith(passage, "corrects");
+    expect(screen.getByText("后续记录 1")).toBeTruthy();
+
+    await user.click(screen.getByTestId("passage-toggle-followups-p-1"));
+    await waitFor(() => {
+      expect(screen.getByTestId("followup-mark-corrects-p-2")).toBeTruthy();
+    });
+    expect(screen.getByText("2026-06-10")).toBeTruthy();
+    await user.click(screen.getByTestId("followup-mark-corrects-p-2"));
+    expect(onMarkFollowup).toHaveBeenCalledWith(passage, candPassage, "corrects");
+  });
+
+  it("SearchPassageFollowups renders loading, empty, error, and confirmed undo states", () => {
+    const base = { passage_id: "p-1" } as unknown as PassageRecord;
+    const { rerender } = render(
+      <SearchPassageFollowups
+        basePassage={base}
+        loading
+        error={null}
+        items={[]}
+        onRetry={vi.fn()}
+        onMarkFollowup={vi.fn(async () => undefined)}
+        onUndoLink={vi.fn(async () => undefined)}
+        onOpenDocument={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("passage-followups-loading")).toBeTruthy();
+
+    rerender(
+      <SearchPassageFollowups
+        basePassage={base}
+        loading={false}
+        error={new Error("boom")}
+        items={[]}
+        onRetry={vi.fn()}
+        onMarkFollowup={vi.fn(async () => undefined)}
+        onUndoLink={vi.fn(async () => undefined)}
+        onOpenDocument={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("passage-followups-error")).toBeTruthy();
+
+    rerender(
+      <SearchPassageFollowups
+        basePassage={base}
+        loading={false}
+        error={null}
+        items={[]}
+        onRetry={vi.fn()}
+        onMarkFollowup={vi.fn(async () => undefined)}
+        onUndoLink={vi.fn(async () => undefined)}
+        onOpenDocument={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("passage-followups-empty")).toBeTruthy();
   });
 
   it("ProblemFilesView renders backup_restore action without calling onOpenDocumentLine", async () => {
@@ -240,40 +314,5 @@ describe("v3.6 passages UI helpers and components", () => {
     await user.click(jumpBtn);
     expect(onOpenDocumentLine).not.toHaveBeenCalled();
     expect(window.location.hash).toBe("#/settings/backup");
-  });
-
-  it("PassageLinkCounterpartModal renders relation-specific copy without 来源 or 目标", () => {
-    const target = {
-      passage_id: "p-target",
-      document_id: "doc-1",
-      relative_path: "notes/t.md",
-      document_title: "当前文档",
-      passage_kind: "prose",
-      start_line: 10,
-      end_line: 11,
-      content: "当前原段正文",
-      block_id: null,
-      event_date: null,
-      match_mode: "same_passage",
-      score: 1,
-      pii_tagged: false,
-      links: [],
-    } as unknown as PassageRecord;
-    const cand = { ...target, passage_id: "p-src", start_line: 2, content: "历史记录正文" };
-
-    render(
-      <PassageLinkCounterpartModal
-        open
-        relationType="followup"
-        targetPassage={target}
-        candidates={[cand]}
-        onCancel={vi.fn()}
-        onConfirm={vi.fn(async () => undefined)}
-      />,
-    );
-    expect(screen.getByText("当前原段是哪一段的后续？")).toBeTruthy();
-    expect(screen.getByText("当前原段")).toBeTruthy();
-    expect(screen.getByText("原记录")).toBeTruthy();
-    expect(document.body.textContent).not.toMatch(/来源|目标/);
   });
 });

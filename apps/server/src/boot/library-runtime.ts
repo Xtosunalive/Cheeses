@@ -38,10 +38,12 @@ import {
 } from "../domains/ontology/index.js";
 import { OrgService } from "../domains/org/index.js";
 import {
-  PassageAnchorRelocator,
-  PassageIssuesService,
-  PassageLinksService,
-  PassageRetrievalService,
+  type PassageAnchorRelocator,
+  type PassageFollowupsService,
+  type PassageIssuesService,
+  type PassageLinksService,
+  type PassageRetrievalService,
+  createPassagesStack,
 } from "../domains/passages/index.js";
 import { SearchService } from "../domains/search/index.js";
 import {
@@ -102,6 +104,7 @@ export interface ServerServices {
   readonly auditChainService: AuditChainService;
   readonly passageLinksStore: PassageLinksStore;
   readonly passageRetrieval: PassageRetrievalService;
+  readonly passageFollowups: PassageFollowupsService;
   readonly passageLinks: PassageLinksService;
   readonly passageAnchorRelocator: PassageAnchorRelocator;
   readonly passageIssues: PassageIssuesService;
@@ -176,6 +179,7 @@ const SWAPPABLE_SERVICE_KEYS: readonly (keyof ServerServices)[] = [
   "auditChainService",
   "passageLinksStore",
   "passageRetrieval",
+  "passageFollowups",
   "passageLinks",
   "passageAnchorRelocator",
   "passageIssues",
@@ -328,18 +332,15 @@ export function createLibraryRuntime(
     },
   });
   const passageLinksStore = new PassageLinksStore(libraryRealDir, () => store.passages, auditChain);
-  const passageRetrieval = new PassageRetrievalService(
+  const passagesStack = createPassagesStack(
     store,
+    passageLinksStore,
     options.getLibraryId ?? (() => "default"),
-  );
-  const passageLinks = new PassageLinksService(store, passageLinksStore);
-  const passageAnchorRelocator = new PassageAnchorRelocator(store, passageLinksStore);
-  const passageIssues = new PassageIssuesService(store, passageLinksStore, (md) =>
-    ai.piiGuard.findLineHits(md),
+    (md) => ai.piiGuard.findLineHits(md),
   );
   documents.setAfterScanHook(async () => {
     passageLinksStore.reconcileProjection();
-    await passageAnchorRelocator.relocateAffectedLinks();
+    await passagesStack.passageAnchorRelocator.relocateAffectedLinks();
   });
   const backup = new BackupService({
     libraryRealDir,
@@ -389,10 +390,7 @@ export function createLibraryRuntime(
       backup,
       auditChainService,
       passageLinksStore,
-      passageRetrieval,
-      passageLinks,
-      passageAnchorRelocator,
-      passageIssues,
+      ...passagesStack,
     },
   };
 }

@@ -8,6 +8,7 @@ import {
 } from "@cheeses/shared";
 import { Hono } from "hono";
 import type {
+  PassageFollowupsService,
   PassageIssuesService,
   PassageLinksService,
   PassageRetrievalService,
@@ -21,6 +22,7 @@ import type { AppEnv } from "./helpers.js";
  */
 export function createPassagesRoutes(
   retrieval: PassageRetrievalService,
+  followups: PassageFollowupsService,
   links: PassageLinksService,
   issues: PassageIssuesService,
 ): Hono<AppEnv> {
@@ -33,8 +35,18 @@ export function createPassagesRoutes(
     const result = await retrieval.search(parsed, auth);
     return c.json({
       ...result,
-      items: links.attachLinksToPassages(result.items, auth),
+      items: followups.attachFollowupCounts(links.attachLinksToPassages(result.items, auth), auth),
     });
+  });
+
+  router.get(API_PATHS.PASSAGE_FOLLOWUPS, (c) => {
+    const passageId = c.req.param("id");
+    const auth = c.get("auth");
+    const result = followups.getFollowups(passageId, auth);
+    if (!result) {
+      throw new CheesesError(404, "NOT_FOUND", `未找到原段或无权访问：${passageId}`);
+    }
+    return c.json(result);
   });
 
   router.get(API_PATHS.PASSAGE_CONTEXT, (c) => {

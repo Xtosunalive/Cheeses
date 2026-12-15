@@ -31,14 +31,10 @@ export function useSearchWorkbench(initialQuery: string) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [refreshTick, setRefreshTick] = useState(0);
-  const [pendingLinkRequest, setPendingLinkRequest] = useState<{
-    targetPassage: PassageRecord;
-    relationType: PassageLinkRelationType;
-    candidates: PassageRecord[];
-  } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const loadMoreAbortRef = useRef<AbortController | null>(null);
   const searchEpochRef = useRef(0);
+  const lastQueryKeyRef = useRef<string>("");
 
   useEffect(() => {
     if (initialQuery) {
@@ -61,6 +57,7 @@ export function useSearchWorkbench(initialQuery: string) {
     setLoadingMore(false);
 
     if (!debouncedQuery) {
+      lastQueryKeyRef.current = "";
       abortRef.current?.abort();
       setConcepts([]);
       setPassages([]);
@@ -71,10 +68,16 @@ export function useSearchWorkbench(initialQuery: string) {
       return;
     }
 
+    const queryKey = `${debouncedQuery}\0${tutorialMode ? "1" : "0"}`;
+    const isSameQueryRefresh = lastQueryKeyRef.current === queryKey;
+    lastQueryKeyRef.current = queryKey;
+
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
-    setLoading(true);
+    if (!isSameQueryRefresh) {
+      setLoading(true);
+    }
     setError(null);
     setCursorInvalidated(false);
 
@@ -201,21 +204,21 @@ export function useSearchWorkbench(initialQuery: string) {
     }
   }, [debouncedQuery, nextCursor, loadingMore, tutorialMode]);
 
-  const createLinkBetween = useCallback(
+  const handleMarkFollowup = useCallback(
     async (
-      counterpart: PassageRecord,
+      sourcePassage: PassageRecord,
       targetPassage: PassageRecord,
       relationType: PassageLinkRelationType,
     ) => {
       try {
         await passagesApiClient.createPassageLink({
           relation_type: relationType,
-          source: buildPassageAnchor(counterpart),
+          source: buildPassageAnchor(sourcePassage),
           target: buildPassageAnchor(targetPassage),
         });
-        const peerName = counterpart.document_title || counterpart.relative_path;
+        const peerName = sourcePassage.document_title || sourcePassage.relative_path;
         toast.success(
-          `已标为${PASSAGE_LINK_RELATION_LABELS[relationType]}，原记录：「${peerName} L${counterpart.start_line}」`,
+          `已标为${PASSAGE_LINK_RELATION_LABELS[relationType]}，原记录：「${peerName} L${sourcePassage.start_line}」`,
         );
         setRefreshTick((t) => t + 1);
         await queryClient.invalidateQueries({ queryKey: queryKeys.problemFiles });
@@ -224,40 +227,6 @@ export function useSearchWorkbench(initialQuery: string) {
       }
     },
     [queryClient],
-  );
-
-  const handleMarkLink = useCallback(
-    async (passage: PassageRecord, relationType: PassageLinkRelationType) => {
-      const peers = passages.filter((p) => p.passage_id !== passage.passage_id);
-      if (peers.length === 0) {
-        toast.info("当前仅 1 条原段，需至少 2 条不同原段才可建立关联");
-        return;
-      }
-      if (peers.length === 1) {
-        await createLinkBetween(peers[0]!, passage, relationType);
-        return;
-      }
-      setPendingLinkRequest({
-        targetPassage: passage,
-        relationType,
-        candidates: peers,
-      });
-    },
-    [passages, createLinkBetween],
-  );
-
-  const cancelPendingLink = useCallback(() => {
-    setPendingLinkRequest(null);
-  }, []);
-
-  const confirmPendingLink = useCallback(
-    async (counterpart: PassageRecord) => {
-      if (!pendingLinkRequest) return;
-      const { targetPassage, relationType } = pendingLinkRequest;
-      setPendingLinkRequest(null);
-      await createLinkBetween(counterpart, targetPassage, relationType);
-    },
-    [pendingLinkRequest, createLinkBetween],
   );
 
   const handleUndoLink = useCallback(
@@ -297,10 +266,7 @@ export function useSearchWorkbench(initialQuery: string) {
     error,
     refresh,
     handleLoadMore,
-    handleMarkLink,
+    handleMarkFollowup,
     handleUndoLink,
-    pendingLinkRequest,
-    cancelPendingLink,
-    confirmPendingLink,
   };
 }

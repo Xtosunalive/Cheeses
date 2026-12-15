@@ -182,7 +182,10 @@ function buildHonoApp(
     .route("/", createOrgRoutes(s.org))
     .route("/", createBackupRoutes(s.backup))
     .route("/", createAuditRoutes(s.auditChainService))
-    .route("/", createPassagesRoutes(s.passageRetrieval, s.passageLinks, s.passageIssues));
+    .route(
+      "/",
+      createPassagesRoutes(s.passageRetrieval, s.passageFollowups, s.passageLinks, s.passageIssues),
+    );
 
   return app;
 }

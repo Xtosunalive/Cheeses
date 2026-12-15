@@ -42,6 +42,7 @@ export const PassageRecordSchema = z.strictObject({
   pii_tagged: z.boolean().optional(),
   links: z.lazy(() => z.array(MountedPassageLinkSchema)).optional(),
   hidden_link_count: z.number().int().min(0).optional(),
+  followup_count: z.number().int().min(0).optional(),
 });
 export type PassageRecord = z.infer<typeof PassageRecordSchema>;
 
@@ -136,6 +137,7 @@ export const MountedPassageLinkSchema = z.strictObject({
   peer_start_line: z.number().int().min(1),
   peer_end_line: z.number().int().min(1),
   peer_exact: z.string(),
+  peer_event_date: z.string().nullable().optional(),
   created_by: z.string().min(1),
   created_at: z.string().min(1),
   updated_at: z.string().min(1),
@@ -170,6 +172,26 @@ export const DeletePassageLinkResponseSchema = z.strictObject({
   id: z.string().min(1),
 });
 export type DeletePassageLinkResponse = z.infer<typeof DeletePassageLinkResponseSchema>;
+
+export const PassageFollowupAnchorMatchSchema = z.strictObject({
+  kind: z.enum(["tag", "code", "version", "wikilink"]),
+  value: z.string().min(1),
+});
+export type PassageFollowupAnchorMatch = z.infer<typeof PassageFollowupAnchorMatchSchema>;
+
+export const PassageFollowupCandidateSchema = z.strictObject({
+  passage: PassageRecordSchema,
+  matched_anchors: z.array(PassageFollowupAnchorMatchSchema).min(1),
+  linked: MountedPassageLinkSchema.nullable(),
+});
+export type PassageFollowupCandidate = z.infer<typeof PassageFollowupCandidateSchema>;
+
+export const PassageFollowupsResponseSchema = z.strictObject({
+  passage_id: z.string().min(1),
+  items: z.array(PassageFollowupCandidateSchema),
+  total: z.number().int().min(0),
+});
+export type PassageFollowupsResponse = z.infer<typeof PassageFollowupsResponseSchema>;
 
 export const ProblemFileIssueKindSchema = z.enum(["ingest_failure", "pii", "needs_review"]);
 export type ProblemFileIssueKind = z.infer<typeof ProblemFileIssueKindSchema>;

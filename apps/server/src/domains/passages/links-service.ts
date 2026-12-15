@@ -27,7 +27,7 @@ import { isDocReadable } from "./read-gate.js";
  * - 按双端对当前读者的可读范围取交集挂载到原段（任一端不可读不挂载、不漏对端摘录/路径）。
  */
 
-function anchorMatchesPassage(anchor: PassageAnchor, passage: PassageRecord): boolean {
+export function anchorMatchesPassage(anchor: PassageAnchor, passage: PassageRecord): boolean {
   if (anchor.document_id !== passage.document_id) {
     return false;
   }
@@ -214,6 +214,13 @@ export class PassageLinksService {
 
         const peerAnchor = isSource ? link.target : link.source;
         const peerDoc = isSource ? targetDoc : sourceDoc;
+        const peerEventDate =
+          this.store.passages?.findPassageEventDate(
+            peerAnchor.document_id,
+            peerAnchor.last_start_line,
+            peerAnchor.last_end_line,
+            peerAnchor.block_id,
+          ) ?? null;
         mounted.push({
           link_id: link.id,
           relation_type: link.relation_type,
@@ -227,6 +234,7 @@ export class PassageLinksService {
           peer_start_line: peerAnchor.last_start_line,
           peer_end_line: peerAnchor.last_end_line,
           peer_exact: peerAnchor.selector.exact,
+          peer_event_date: peerEventDate,
           created_by: link.created_by,
           created_at: link.created_at,
           updated_at: link.updated_at,

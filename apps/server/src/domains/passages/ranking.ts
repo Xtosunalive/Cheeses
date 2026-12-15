@@ -73,6 +73,7 @@ export function scorePassageCandidate(
   scoreBoost: number,
   doc: RuntimeDocument,
   parsed: ParsedPassageQuery,
+  hasActiveLink = false,
 ): ScoredPassage | null {
   const content = slicePassageContent(doc.content_markdown, row.start_line, row.end_line);
   const haystackNorm = normalizeTerm(
@@ -101,13 +102,13 @@ export function scorePassageCandidate(
   const allTermsPresent = parsed.rawTerms.every((t) => haystackNorm.includes(t));
   const matchMode: PassageMatchMode = allTermsPresent ? "same_passage" : "scattered";
 
-  // D4 排序：tutorial_mode 优先 blockquote/教程；否则实践/callout 优先于 blockquote
+  // D4 排序：tutorial_mode 优先 blockquote/教程；否则实践/callout 或已有更正/后续优先于普通 blockquote
   const isTutorialBlock = row.passage_kind === "blockquote" || row.anchors.tags.includes("教程");
   const d4Tier = parsed.isTutorialQuery
     ? isTutorialBlock
       ? 2
       : 1
-    : row.passage_kind === "blockquote"
+    : row.passage_kind === "blockquote" && !hasActiveLink
       ? 1
       : 2;
 

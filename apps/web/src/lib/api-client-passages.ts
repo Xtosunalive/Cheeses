@@ -5,6 +5,7 @@ import {
   type DeletePassageLinkResponse,
   type PassageContextQuery,
   type PassageContextResponse,
+  type PassageFollowupsResponse,
   type PassageSearchQuery,
   type PassageSearchResponse,
   type ProblemFilesResponse,
@@ -15,6 +16,10 @@ import { requestJson, withQuery } from "./api-client-core";
 
 function passageContextPath(passageId: string): string {
   return API_PATHS.PASSAGE_CONTEXT.replace(":id", encodeURIComponent(passageId));
+}
+
+function passageFollowupsPath(passageId: string): string {
+  return API_PATHS.PASSAGE_FOLLOWUPS.replace(":id", encodeURIComponent(passageId));
 }
 
 function passageLinkByIdPath(linkId: string): string {
@@ -57,6 +62,16 @@ export const passagesApiClient = {
       after: query?.after !== undefined ? String(query.after) : undefined,
     });
     return requestJson<PassageContextResponse>(url, { signal: options?.signal });
+  },
+
+  /** GET /api/passages/:id/followups — 按锚点跨篇聚合后续原段候选。 */
+  getPassageFollowups(
+    passageId: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<PassageFollowupsResponse> {
+    return requestJson<PassageFollowupsResponse>(passageFollowupsPath(passageId), {
+      signal: options?.signal,
+    });
   },
 
   /** POST /api/passages/links — 新建自愿关联（更正 / 后续 / 同事件）。 */

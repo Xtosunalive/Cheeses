@@ -92,13 +92,47 @@ export class PassageRetrievalService {
       }
     }
 
+    const activeLinks = passagesEngine.listActivePassageLinks();
+    const hasActiveLinkForRow = (row: {
+      document_id: string;
+      block_id: string | null;
+      start_line: number;
+      end_line: number;
+    }): boolean =>
+      activeLinks.some((link) => {
+        if (link.source_document_id === row.document_id) {
+          if (link.source_block_id && row.block_id && link.source_block_id === row.block_id) {
+            return true;
+          }
+          if (!(link.source_end_line < row.start_line || link.source_start_line > row.end_line)) {
+            return true;
+          }
+        }
+        if (link.target_document_id === row.document_id) {
+          if (link.target_block_id && row.block_id && link.target_block_id === row.block_id) {
+            return true;
+          }
+          if (!(link.target_end_line < row.start_line || link.target_start_line > row.end_line)) {
+            return true;
+          }
+        }
+        return false;
+      });
+
     const scored: ScoredPassage[] = [];
     for (const { row, scoreBoost } of candidateMap.values()) {
       const doc = this.store.documentsById.get(row.document_id);
       if (!isDocReadable(doc, actor)) continue;
       if (!matchesPassageFilters(row, doc, query)) continue;
 
-      const candidate = scorePassageCandidate(row, row.bm25_rank, scoreBoost, doc, parsed);
+      const candidate = scorePassageCandidate(
+        row,
+        row.bm25_rank,
+        scoreBoost,
+        doc,
+        parsed,
+        hasActiveLinkForRow(row),
+      );
       if (candidate) {
         scored.push(candidate);
       }

@@ -54,6 +54,32 @@ test.describe("v3.6 M37 passages workbench and problem files (剧本 26-27 / EC-
     );
     writeTextFile(
       stack.vault.dir,
+      "notes/redis-old.md",
+      [
+        "---",
+        "date: 2026-04-12",
+        "project: 结算服务",
+        "---",
+        "# 结算服务 Redis 升级排查",
+        "",
+        "升级后 Redis 内存升高，初判是碎片问题，准备安排重启，编号 R72。",
+      ].join("\n"),
+    );
+    writeTextFile(
+      stack.vault.dir,
+      "notes/redis-fix.md",
+      [
+        "---",
+        "date: 2026-06-10",
+        "project: 结算服务",
+        "---",
+        "# 结算服务 Redis 复查补记",
+        "",
+        "R72 复查：撤回四月的碎片判断，实际是过期时间漏配，补齐后恢复，无需重启。",
+      ].join("\n"),
+    );
+    writeTextFile(
+      stack.vault.dir,
       "notes/mismatch-src.md",
       [
         "# 失配测试文档",
@@ -131,28 +157,38 @@ test.describe("v3.6 M37 passages workbench and problem files (剧本 26-27 / EC-
     await expect(page.getByTestId("search-passages-section")).toBeVisible();
     await page.getByTestId("search-tutorial-switch").click();
 
-    // 4. 展开上下文 + 标更正（多于 2 条时显式选择对端）+ Popconfirm 撤销
-    const firstPassageCard = page.locator('[data-testid^="search-passage-card-"]').first();
-    await expect(firstPassageCard).toBeVisible();
-    await expect(firstPassageCard).toContainText("2026-12-10");
-    const cardTestId = await firstPassageCard.getAttribute("data-testid");
+    // 4. 展开上下文 + 锚点聚合后续原段（搜旧说法即可在原段卡展开 R72 复查补记并 1 键标更正与撤销）
+    await page.getByTestId("search-workbench-input").fill("升级后 Redis 内存升高");
+    const oldPassageCard = page.locator('[data-testid^="search-passage-card-"]').first();
+    await expect(oldPassageCard).toBeVisible();
+    await expect(page.locator('[data-testid^="search-passage-card-"]')).toHaveCount(1);
+    const cardTestId = await oldPassageCard.getAttribute("data-testid");
     const passageId = (cardTestId ?? "").replace("search-passage-card-", "");
 
     await page.getByTestId(`passage-expand-context-${passageId}`).click();
-    await page.getByTestId(`passage-mark-corrects-${passageId}`).click();
-    const counterpartModal = page.getByTestId("passage-counterpart-modal");
-    await expect(counterpartModal).toBeVisible();
-    await expect(counterpartModal.getByText("当前原段更正了哪一段？")).toBeVisible();
-    await expect(counterpartModal.getByRole("button", { name: "确认关联" })).toBeDisabled();
-    await counterpartModal.locator(".ant-radio-wrapper").first().click();
-    await expect(counterpartModal.getByRole("button", { name: "确认关联" })).toBeEnabled();
-    await counterpartModal.getByRole("button", { name: "确认关联" }).click();
-    await expect(page.getByTestId(`passage-followups-${passageId}`)).toBeVisible();
+    const toggleFollowupsBtn = page.getByTestId(`passage-toggle-followups-${passageId}`);
+    await expect(toggleFollowupsBtn).toContainText("后续记录 1");
+    await toggleFollowupsBtn.click();
 
-    const undoBtn = page.locator('[data-testid^="passage-undo-mark-"]').first();
+    const followupCandidates = page.getByTestId(`passage-followups-candidates-${passageId}`);
+    await expect(followupCandidates).toBeVisible();
+    await expect(followupCandidates).toContainText("2026-06-10");
+    await expect(followupCandidates).toContainText("r72");
+
+    await followupCandidates.locator('[data-testid^="followup-mark-corrects-"]').first().click();
+    await expect(page.getByTestId(`passage-followups-${passageId}`)).toBeVisible();
+    await expect(page.getByTestId(`passage-followups-${passageId}`)).toContainText("2026-06-10");
+    await expect(
+      followupCandidates.locator('[data-testid^="followup-confirmed-"]').first(),
+    ).toBeVisible();
+
+    const undoBtn = followupCandidates.locator('[data-testid^="followup-undo-"]').first();
     await undoBtn.click();
     await page.getByRole("button", { name: "确认撤销" }).click();
     await expect(page.getByTestId(`passage-followups-${passageId}`)).toHaveCount(0);
+    await expect(
+      followupCandidates.locator('[data-testid^="followup-mark-corrects-"]').first(),
+    ).toBeVisible();
   });
 
   test("剧本 27 & EC-25~28：数据源问题文件汇总、失配横幅与人工重指认闭环", async ({ page }) => {

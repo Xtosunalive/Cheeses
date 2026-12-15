@@ -22,7 +22,11 @@ export interface SearchResultsListProps {
   onSelectConcept: (conceptId: string) => void;
   onToggleConceptExpand: (conceptId: string) => void;
   onOpenConcept: (conceptId: string) => void;
-  onMarkLink: (passage: PassageRecord, relationType: PassageLinkRelationType) => Promise<void>;
+  onMarkFollowup: (
+    sourcePassage: PassageRecord,
+    targetPassage: PassageRecord,
+    relationType: PassageLinkRelationType,
+  ) => Promise<void>;
   onUndoLink: (linkId: string) => Promise<void>;
   onOpenDocument: (documentId: string, lineNo?: number) => void;
   onLoadMore: () => Promise<void>;
@@ -44,7 +48,7 @@ export function SearchResultsList({
   onSelectConcept,
   onToggleConceptExpand,
   onOpenConcept,
-  onMarkLink,
+  onMarkFollowup,
   onUndoLink,
   onOpenDocument,
   onLoadMore,
@@ -118,8 +122,7 @@ export function SearchResultsList({
                 <SearchPassageCard
                   key={passage.passage_id}
                   passage={passage}
-                  canMarkLink={passages.length >= 2}
-                  onMarkLink={onMarkLink}
+                  onMarkFollowup={onMarkFollowup}
                   onUndoLink={onUndoLink}
                   onOpenDocument={onOpenDocument}
                 />
