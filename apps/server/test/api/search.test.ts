@@ -171,4 +171,94 @@ describe("SPEC search.test.ts (GET /api/search ⌘K 聚合检索，contract 07 �
       expect(envelope.error.code).toBe("VALIDATION_ERROR");
     }
   });
+
+  it("M35：仅文件名命中的《蓝色便签》回源未分词原始路径且不伪造行号，原段检索不造行", async () => {
+    const vault = createTempVault();
+    writeVaultFile(vault.realDir, "随记/蓝色便签.md", "胶卷已送洗");
+    const { app, services } = createApp({ libraryRealDir: vault.realDir });
+    await services.system.initializeOnBoot();
+    await jsonRequest(app, "POST", API_PATHS.LIBRARY_SCAN);
+
+    const res = await jsonRequest(
+      app,
+      "GET",
+      `${API_PATHS.SEARCH}?q=${encodeURIComponent("蓝色便签")}`,
+    );
+    expect(res.status).toBe(200);
+    const parsed = SearchResponseSchema.strict().parse(res.json);
+    expect(parsed.documents).toHaveLength(1);
+    expect(parsed.documents[0]?.relative_path).toBe("随记/蓝色便签.md");
+    expect(parsed.documents[0]?.title).toBe("蓝色便签");
+    expect(parsed.documents[0]?.locator).toBeUndefined();
+    expect(parsed.documents_total).toBe(1);
+
+    const passageRes = await jsonRequest(
+      app,
+      "GET",
+      `${API_PATHS.PASSAGES_SEARCH}?q=${encodeURIComponent("蓝色便签")}`,
+    );
+    expect(passageRes.status).toBe(200);
+    expect((passageRes.json as { items: unknown[]; total: number }).items).toEqual([]);
+  });
+
+  it("M35：文档与概念按类别独立续读、游标不泄露本机路径（#130）、索引变动后旧游标失效", async () => {
+    const vault = createTempVault();
+    for (let i = 1; i <= 5; i++) {
+      writeVaultFile(vault.realDir, `notes/doc-${i}.md`, `排练厅巡检记录第 ${i} 份`);
+    }
+    const { app, services } = createApp({ libraryRealDir: vault.realDir });
+    await services.system.initializeOnBoot();
+    await jsonRequest(app, "POST", API_PATHS.LIBRARY_SCAN);
+
+    const p1Res = await jsonRequest(
+      app,
+      "GET",
+      `${API_PATHS.SEARCH}?q=${encodeURIComponent("排练厅")}&scope=documents&limit=2`,
+    );
+    expect(p1Res.status).toBe(200);
+    const p1 = SearchResponseSchema.strict().parse(p1Res.json);
+    expect(p1.concepts).toEqual([]);
+    expect(p1.documents).toHaveLength(2);
+    expect(p1.documents_total).toBe(5);
+    expect(p1.documents_next_cursor).toBeTruthy();
+
+    // 游标载荷仅含注册库 ID，不含本机磁盘路径
+    const decodedCursor = Buffer.from(p1.documents_next_cursor!, "base64url").toString("utf8");
+    const cursorPayload = JSON.parse(decodedCursor) as { library_id: string };
+    expect(cursorPayload.library_id).toMatch(/^[0-9a-f-]{36}$/i);
+    expect(decodedCursor).not.toContain(vault.realDir);
+
+    const p2Res = await jsonRequest(
+      app,
+      "GET",
+      `${API_PATHS.SEARCH}?q=${encodeURIComponent("排练厅")}&scope=documents&limit=2&cursor=${encodeURIComponent(p1.documents_next_cursor!)}`,
+    );
+    const p2 = SearchResponseSchema.strict().parse(p2Res.json);
+    expect(p2.documents).toHaveLength(2);
+    expect(p2.documents_next_cursor).toBeTruthy();
+
+    const p3Res = await jsonRequest(
+      app,
+      "GET",
+      `${API_PATHS.SEARCH}?q=${encodeURIComponent("排练厅")}&scope=documents&limit=2&cursor=${encodeURIComponent(p2.documents_next_cursor!)}`,
+    );
+    const p3 = SearchResponseSchema.strict().parse(p3Res.json);
+    expect(p3.documents).toHaveLength(1);
+    expect(p3.documents_next_cursor).toBeNull();
+
+    const allIds = [...p1.documents, ...p2.documents, ...p3.documents].map((d) => d.id);
+    expect(new Set(allIds).size).toBe(5);
+
+    // 更换索引批次后旧游标失效并提示重查
+    services.store.setLastSyncedAt("2099-01-01T00:00:00.000Z");
+    const staleRes = await jsonRequest(
+      app,
+      "GET",
+      `${API_PATHS.SEARCH}?q=${encodeURIComponent("排练厅")}&scope=documents&limit=2&cursor=${encodeURIComponent(p1.documents_next_cursor!)}`,
+    );
+    const stale = SearchResponseSchema.strict().parse(staleRes.json);
+    expect(stale.cursor_invalidated).toBe(true);
+    expect(stale.documents).toEqual([]);
+    expect(stale.documents_next_cursor).toBeNull();
+  });
 });

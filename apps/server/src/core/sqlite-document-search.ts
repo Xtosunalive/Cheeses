@@ -21,7 +21,7 @@ export function matchConceptIdsOp(
   try {
     const rows = db
       .prepare(
-        "SELECT concept_id FROM fts_concepts WHERE fts_concepts MATCH ? ORDER BY rank LIMIT ? OFFSET ?",
+        "SELECT concept_id FROM fts_concepts WHERE fts_concepts MATCH ? ORDER BY rank, concept_id ASC LIMIT ? OFFSET ?",
       )
       .all(matchExpr, limit, Math.max(0, offset)) as Array<{ concept_id: unknown }>;
     const validIds = rows
@@ -65,6 +65,32 @@ export function matchDocumentsOp(
       onCorrupt("fts_documents 返回非法坏行");
     }
     return valid;
+  } catch (err) {
+    onCorrupt(err instanceof Error ? err.message : String(err));
+    return [];
+  }
+}
+
+export function matchDocumentIdsOp(
+  db: Pick<Database.Database, "prepare">,
+  matchExpr: string,
+  limit: number,
+  offset: number,
+  onCorrupt: (reason: string) => void,
+): string[] {
+  try {
+    const rows = db
+      .prepare(
+        "SELECT document_id FROM fts_documents WHERE fts_documents MATCH ? ORDER BY rank, document_id ASC LIMIT ? OFFSET ?",
+      )
+      .all(matchExpr, limit, Math.max(0, offset)) as Array<{ document_id: unknown }>;
+    const validIds = rows
+      .map((row) => row?.document_id)
+      .filter((id): id is string => typeof id === "string" && id.length > 0);
+    if (validIds.length !== rows.length) {
+      onCorrupt("fts_documents 返回空或非法 document_id 坏行");
+    }
+    return validIds;
   } catch (err) {
     onCorrupt(err instanceof Error ? err.message : String(err));
     return [];

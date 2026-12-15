@@ -134,6 +134,31 @@ function parseExplicitDateFromUnknown(val: unknown): string | null {
   return null;
 }
 
+/**
+ * 提取文档级事件日期来源（#128 复用同一规则：frontmatter.date > 路径日期 > 段内日期 > null，严禁 mtime）。
+ */
+export function inspectDocumentDateSources(
+  markdown: string,
+  relativePath: string,
+): {
+  readonly fmDate: string | null;
+  readonly pathDate: string | null;
+  readonly extractBodyDate: (text: string) => string | null;
+} {
+  const { data } = splitFrontmatterWithLineOffset(markdown);
+  const fmDate = parseExplicitDateFromUnknown(data.date);
+  const pathDateMatch = ISO_DATE_RE.exec(relativePath);
+  const pathDate = pathDateMatch ? pathDateMatch[0] : null;
+  return {
+    fmDate,
+    pathDate,
+    extractBodyDate: (text: string) => {
+      const m = ISO_DATE_RE.exec(text);
+      return m ? m[0] : null;
+    },
+  };
+}
+
 function extractAnchors(rawText: string, projectScope: string | null): PassageAnchors {
   const normText = rawText.normalize("NFKC");
   const tags = new Set<string>();

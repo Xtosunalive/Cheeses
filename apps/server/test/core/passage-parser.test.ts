@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { parseDocumentPassages } from "../../src/core/passage-parser.js";
+import { createTempVault } from "../../../../vitest.setup.js";
+import {
+  inspectDocumentDateSources,
+  parseDocumentPassages,
+} from "../../src/core/passage-parser.js";
+import { SqliteIndexEngine } from "../../src/core/sqlite-engine.js";
+import { buildFtsMatchExpression } from "../../src/core/sqlite-fts.js";
 
 describe("M35 core/passage-parser", () => {
   it("extracts block_id, callout vs blockquote, heading_path, and explicit event_date", () => {
@@ -71,5 +77,55 @@ describe("M35 core/passage-parser", () => {
     expect(anchors.tags).toContain("缓存");
     expect(passages[0]?.event_date).toBeNull();
     expect(anchors.project_scope).toBeNull();
+  });
+
+  it("#128：纯改名且正文未变时同步刷新文件名事件日期，移去日期后回退段内日期或未知，属性日期优先", () => {
+    const vault = createTempVault();
+    const engine = SqliteIndexEngine.open(vault.realDir);
+    const body = "第一段无日期记录\n\n第二段包含段内日期 2026-03-10 的记录";
+    const baseDoc = (relPath: string, md = body) => ({
+      document: {
+        id: "doc-rename-1",
+        source_root: "notes",
+        relative_path: relPath,
+        title: relPath,
+        content_hash: "same-hash",
+        acknowledged_hash: "same-hash",
+        status: "synced" as const,
+        mount_status: "mounted" as const,
+        excluded_by_blacklist: false,
+        ingested_at: "2026-01-01T00:00:00Z",
+        acknowledged_at: "2026-01-01T00:00:00Z",
+        author_user_id: null,
+      },
+      content_markdown: md,
+      wikilinks: [],
+    });
+
+    const qExpr = buildFtsMatchExpression("记录")!;
+    const qFmExpr = buildFtsMatchExpression("正文记录")!;
+
+    engine.writeDocument(baseDoc("notes/plain.md"));
+    const pInit = [...engine.passages.iterateFts(qExpr)].sort((a, b) => a.ordinal - b.ordinal);
+    expect(pInit.map((p) => p.event_date)).toEqual([null, "2026-03-10"]);
+
+    engine.writeDocument(baseDoc("notes/2026-04-01-plain.md"));
+    const pRenamed1 = [...engine.passages.iterateFts(qExpr)].sort((a, b) => a.ordinal - b.ordinal);
+    expect(pRenamed1.map((p) => p.event_date)).toEqual(["2026-04-01", "2026-04-01"]);
+
+    engine.passages.syncIncremental([baseDoc("notes/2026-05-02-plain.md")]);
+    const pRenamed2 = [...engine.passages.iterateFts(qExpr)].sort((a, b) => a.ordinal - b.ordinal);
+    expect(pRenamed2.map((p) => p.event_date)).toEqual(["2026-05-02", "2026-05-02"]);
+
+    engine.writeDocument(baseDoc("notes/plain.md"));
+    const pRemoved = [...engine.passages.iterateFts(qExpr)].sort((a, b) => a.ordinal - b.ordinal);
+    expect(pRemoved.map((p) => p.event_date)).toEqual([null, "2026-03-10"]);
+
+    const fmMd = "---\ndate: 2025-12-20\n---\n\n正文记录";
+    expect(inspectDocumentDateSources(fmMd, "notes/2026-05-02-fm.md").fmDate).toBe("2025-12-20");
+    engine.writeDocument(baseDoc("notes/2026-05-02-fm.md", fmMd));
+    const pFm = [...engine.passages.iterateFts(qFmExpr)];
+    expect(pFm.map((p) => p.event_date)).toEqual(["2025-12-20"]);
+    engine.close();
   });
 });

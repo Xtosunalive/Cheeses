@@ -16,7 +16,7 @@ import type { SqliteDiscoveryJobEngine } from "./sqlite-discovery-jobs-ops.js";
 import type { SqliteIndexEngine } from "./sqlite-engine.js";
 import type { SqlitePassageEngine } from "./sqlite-passage-ops.js";
 import type { PendingRelationUpsert } from "./sqlite-pending-relation-ops.js";
-import { matchConceptIdsByFts } from "./sqlite-search.js";
+import { matchConceptIdsByFts, matchDocumentIdsByFts } from "./sqlite-search.js";
 
 /**
  * `SqliteFtsReadModelStore` 的 M9 AI 提案原语基类（契约 06 §5.2：全部仅派生层，
@@ -208,5 +208,10 @@ export abstract class SqliteProposalStoreBase {
   /** 分页 FTS5 概念 ID 召回（按 BM25 rank 排序），供 MCP 三路召回跨过未授权概念段（#58）。 */
   matchConceptIdsFts(query: string, limit: number, offset = 0): string[] {
     return matchConceptIdsByFts(this.engine, query, limit, offset);
+  }
+
+  /** 分页 FTS5 文档 ID 召回（按 BM25 rank 排序），供 M35 工作台文档续读跨过不可见文档。 */
+  matchDocumentIdsFts(query: string, limit: number, offset = 0): string[] {
+    return matchDocumentIdsByFts(this.engine, query, limit, offset);
   }
 }

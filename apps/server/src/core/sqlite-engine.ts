@@ -18,6 +18,7 @@ import { SqliteDiscoveryJobEngine } from "./sqlite-discovery-jobs-ops.js";
 import {
   type FtsDocumentMatchRow,
   matchConceptIdsOp,
+  matchDocumentIdsOp,
   matchDocumentsOp,
 } from "./sqlite-document-search.js";
 import { segmentTextForFts } from "./sqlite-fts.js";
@@ -153,6 +154,12 @@ export class SqliteIndexEngine {
     return matchDocumentsOp(this.db, matchExpr, limit, (reason) => this.markNeedsRebuild(reason));
   }
 
+  matchDocumentIds(matchExpr: string, limit: number, offset = 0): string[] {
+    return matchDocumentIdsOp(this.db, matchExpr, limit, offset, (reason) =>
+      this.markNeedsRebuild(reason),
+    );
+  }
+
   setMetaValue(key: string, value: string): void {
     this.ddb
       .insert(schemaMeta)
@@ -189,6 +196,9 @@ export class SqliteIndexEngine {
   writeDocument(doc: RuntimeDocument): void {
     const row = documentRowValues(doc);
     this.tx(() => {
+      const prevRow = this.db
+        .prepare("SELECT relative_path FROM documents WHERE id = ?")
+        .get(row.id) as { relative_path: string } | undefined;
       this.ddb.delete(documentsTable).where(eq(documentsTable.id, row.id)).run();
       this.ddb
         .delete(documentsTable)
@@ -214,7 +224,7 @@ export class SqliteIndexEngine {
             segmentTextForFts(doc.content_markdown ?? ""),
           );
       }
-      upsertDocumentPassagesOp(this.db, doc);
+      upsertDocumentPassagesOp(this.db, doc, prevRow?.relative_path);
     });
   }
 

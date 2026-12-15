@@ -1,6 +1,6 @@
 import type { PassageAnchors, PassageKind, PassageLink } from "@cheeses/shared";
 import type Database from "better-sqlite3";
-import { parseDocumentPassages } from "./passage-parser.js";
+import { inspectDocumentDateSources, parseDocumentPassages } from "./passage-parser.js";
 import type { RuntimeDocument } from "./read-model.js";
 import { segmentTextForFts } from "./sqlite-fts.js";
 import {
@@ -62,6 +62,43 @@ function preparePassageInserts(db: Database.Database) {
 // 原段锚点规则升级时一次性重算派生索引，保持文档哈希、原段 ID 与手动关联稳定。
 const PARSER_REVISION = "2";
 
+function needsEventDateRefresh(
+  db: Database.Database,
+  doc: RuntimeDocument,
+  summary?: { readonly minDate: string | null; readonly maxDate: string | null },
+): boolean {
+  const { fmDate, pathDate, extractBodyDate } = inspectDocumentDateSources(
+    doc.content_markdown ?? "",
+    doc.document.relative_path,
+  );
+  const expectedUniform = fmDate ?? pathDate;
+  if (summary) {
+    if (expectedUniform !== null) {
+      return summary.minDate !== expectedUniform || summary.maxDate !== expectedUniform;
+    }
+    if (summary.maxDate === null) {
+      return false;
+    }
+  }
+  const rows = db
+    .prepare("SELECT start_line, end_line, event_date FROM passages WHERE document_id = ?")
+    .all(doc.document.id) as Array<{
+    start_line: number;
+    end_line: number;
+    event_date: string | null;
+  }>;
+  if (rows.length === 0) return false;
+  const lines = (doc.content_markdown ?? "").replace(/\r\n/g, "\n").split("\n");
+  for (const row of rows) {
+    const slice = lines.slice(row.start_line - 1, row.end_line).join("\n");
+    const expected = expectedUniform ?? extractBodyDate(slice);
+    if (row.event_date !== expected) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function syncPassagesIncrementalOp(
   db: Database.Database,
   activeDocuments: Iterable<RuntimeDocument>,
@@ -79,17 +116,29 @@ function syncPassagesIncrementalOp(
 
   const existingRows = db
     .prepare(
-      "SELECT document_id, MAX(doc_content_hash) AS doc_content_hash FROM passages GROUP BY document_id",
+      "SELECT document_id, MAX(doc_content_hash) AS doc_content_hash, MIN(event_date) AS min_date, MAX(event_date) AS max_date FROM passages GROUP BY document_id",
     )
-    .all() as Array<{ document_id: string; doc_content_hash: string }>;
+    .all() as Array<{
+    document_id: string;
+    doc_content_hash: string;
+    min_date: string | null;
+    max_date: string | null;
+  }>;
 
-  const existingHashByDoc = new Map<string, string>();
+  const existingByDoc = new Map<
+    string,
+    { hash: string; minDate: string | null; maxDate: string | null }
+  >();
   for (const row of existingRows) {
-    existingHashByDoc.set(row.document_id, row.doc_content_hash);
+    existingByDoc.set(row.document_id, {
+      hash: row.doc_content_hash,
+      minDate: row.min_date,
+      maxDate: row.max_date,
+    });
   }
 
   const orphanDocIds: string[] = [];
-  for (const docId of existingHashByDoc.keys()) {
+  for (const docId of existingByDoc.keys()) {
     if (!activeMap.has(docId)) {
       orphanDocIds.push(docId);
     }
@@ -103,8 +152,8 @@ function syncPassagesIncrementalOp(
   const docsToParse: RuntimeDocument[] = [];
   for (const [docId, doc] of activeMap) {
     const currentHash = doc.document.content_hash ?? doc.document.acknowledged_hash;
-    const indexedHash = existingHashByDoc.get(docId);
-    if (needsReindex || indexedHash !== currentHash) {
+    const indexed = existingByDoc.get(docId);
+    if (needsReindex || indexed?.hash !== currentHash || needsEventDateRefresh(db, doc, indexed)) {
       docsToParse.push(doc);
     }
   }
@@ -241,7 +290,11 @@ export class SqlitePassageEngine {
   }
 }
 
-export function upsertDocumentPassagesOp(db: Database.Database, doc: RuntimeDocument): void {
+export function upsertDocumentPassagesOp(
+  db: Database.Database,
+  doc: RuntimeDocument,
+  previousRelPath?: string,
+): void {
   const docId = doc.document.id;
   const contentHash = doc.document.content_hash ?? doc.document.acknowledged_hash;
 
@@ -256,10 +309,22 @@ export function upsertDocumentPassagesOp(db: Database.Database, doc: RuntimeDocu
   }
 
   const existing = db
-    .prepare("SELECT MAX(doc_content_hash) AS hash FROM passages WHERE document_id = ?")
-    .get(docId) as { hash: string | null } | undefined;
+    .prepare(
+      "SELECT MAX(doc_content_hash) AS hash, MIN(event_date) AS min_date, MAX(event_date) AS max_date FROM passages WHERE document_id = ?",
+    )
+    .get(docId) as
+    | { hash: string | null; min_date: string | null; max_date: string | null }
+    | undefined;
   if (existing?.hash === contentHash) {
-    return;
+    const pathChanged =
+      previousRelPath !== undefined && previousRelPath !== doc.document.relative_path;
+    const summary = { minDate: existing.min_date, maxDate: existing.max_date };
+    if (!pathChanged && !needsEventDateRefresh(db, doc, summary)) {
+      return;
+    }
+    if (!needsEventDateRefresh(db, doc, summary)) {
+      return;
+    }
   }
 
   const { insertPassageStmt, insertFtsStmt } = preparePassageInserts(db);

@@ -306,7 +306,9 @@ export function createLibraryRuntime(
   if (store instanceof SqliteFtsReadModelStore) {
     store.setSelfHealHandler(async () => void (await system.runSyncedRebuild()));
   }
-  const search = new SearchService(store);
+  const search = new SearchService(store, options.getLibraryId ?? (() => "default"), (text) =>
+    ai.piiGuard.maskForDisplay(text),
+  );
   const mcp = new McpService({ store, libraryRealDir, localSecurity, collab, auditChain });
   mcp.attachTokenRegistry(new McpTokenRegistry({ collab, auditChain, localSecurity }));
   const org = new OrgService({
