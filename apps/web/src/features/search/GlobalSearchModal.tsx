@@ -2,11 +2,12 @@ import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { apiClient } from "@/lib/api-client";
 import { useAuthorDisplay } from "@/lib/author-display";
 import type { AppRoute } from "@/lib/router";
-import type { SearchConceptHit, SearchDocumentHit, SearchResponse } from "@cheeses/shared";
+import type { SearchResponse } from "@cheeses/shared";
 import { Button, Input, List, Modal, Spin, theme } from "antd";
 import { Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
+import { type SearchRow, buildSearchRows, stepActiveIndex } from "./search-modal-rows";
 
 const SEARCH_DEBOUNCE_MS = 250;
 const SEARCH_LIMIT = 20;
@@ -15,63 +16,6 @@ export interface GlobalSearchModalProps {
   open: boolean;
   onClose: () => void;
   onNavigate: (route: AppRoute) => void;
-}
-
-interface SearchRow {
-  key: string;
-  kind: "concept" | "document";
-  id: string;
-  title: string;
-  detailLine: string;
-  /** v2.0 M18（R18）：命中对象归属作者 user_id（待确认候选/文档；certified 与无主为 null）。 */
-  authorUserId: string | null;
-  snippet: string;
-  route: AppRoute;
-}
-
-function conceptRow(hit: SearchConceptHit): SearchRow {
-  const route: AppRoute = hit.pending_key
-    ? { view: "concept-pending", pendingKey: hit.pending_key }
-    : { view: "concept-detail", conceptId: hit.id };
-  const detailLine =
-    hit.aliases.length > 0
-      ? `别名：${hit.aliases.join("、")}`
-      : hit.match_field !== "name" && hit.summary
-        ? hit.summary
-        : hit.certification === "pending"
-          ? "待确认候选"
-          : "";
-  const snippet =
-    hit.match_field === "name" && hit.summary.trim() ? hit.summary.trim() : hit.snippet;
-  return {
-    key: `concept-${hit.pending_key ?? hit.id}`,
-    kind: "concept",
-    id: hit.pending_key ?? hit.id,
-    title: hit.name,
-    detailLine,
-    authorUserId: hit.owner_user_id ?? null,
-    snippet,
-    route,
-  };
-}
-
-function documentRow(hit: SearchDocumentHit): SearchRow {
-  const lineMatch = hit.locator ? /^L(\d+)$/i.exec(hit.locator) : null;
-  const parsedLine = lineMatch?.[1] ? Number.parseInt(lineMatch[1], 10) : undefined;
-  return {
-    key: `document-${hit.id}`,
-    kind: "document",
-    id: hit.id,
-    title: hit.title || hit.relative_path,
-    detailLine: hit.locator ? `${hit.relative_path}（${hit.locator}）` : hit.relative_path,
-    authorUserId: hit.author_user_id ?? null,
-    snippet: hit.snippet,
-    route: {
-      view: "source-detail",
-      documentId: hit.id,
-      ...(parsedLine ? { line: parsedLine } : {}),
-    },
-  };
 }
 
 /**
@@ -142,10 +86,7 @@ export function GlobalSearchModal({ open, onClose, onNavigate }: GlobalSearchMod
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
-  const rows = useMemo<SearchRow[]>(() => {
-    if (!results) return [];
-    return [...results.concepts.map(conceptRow), ...results.documents.map(documentRow)];
-  }, [results]);
+  const rows = useMemo<SearchRow[]>(() => buildSearchRows(results), [results]);
 
   const conceptRows = useMemo<SearchRow[]>(
     () => rows.filter((row) => row.kind === "concept"),
@@ -166,12 +107,10 @@ export function GlobalSearchModal({ open, onClose, onNavigate }: GlobalSearchMod
   const handleInputKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      setActiveIndex((current) => (rows.length === 0 ? 0 : (current + 1) % rows.length));
+      setActiveIndex((current) => stepActiveIndex(current, rows.length, 1));
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
-      setActiveIndex((current) =>
-        rows.length === 0 ? 0 : (current - 1 + rows.length) % rows.length,
-      );
+      setActiveIndex((current) => stepActiveIndex(current, rows.length, -1));
     } else if (event.key === "Enter") {
       event.preventDefault();
       openRow(rows[activeIndex]);
