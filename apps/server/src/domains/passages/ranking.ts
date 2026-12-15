@@ -10,6 +10,7 @@ import type { ParsedPassageQuery } from "./query-terms.js";
 export interface ScoredPassage {
   readonly record: PassageRecord;
   readonly d4Tier: number;
+  readonly directTier: number;
   readonly hasDate: number;
   readonly eventDate: string;
   readonly coverage: number;
@@ -74,6 +75,7 @@ export function scorePassageCandidate(
   doc: RuntimeDocument,
   parsed: ParsedPassageQuery,
   hasActiveLink = false,
+  isAliasExpanded = false,
 ): ScoredPassage | null {
   const content = slicePassageContent(doc.content_markdown, row.start_line, row.end_line);
   const haystackNorm = normalizeTerm(
@@ -115,6 +117,7 @@ export function scorePassageCandidate(
   return {
     record: hydratePassageRecord(row, doc, content, matchMode),
     d4Tier,
+    directTier: isAliasExpanded ? 0 : 1,
     hasDate: row.event_date ? 1 : 0,
     eventDate: row.event_date ?? "",
     coverage,
@@ -124,6 +127,7 @@ export function scorePassageCandidate(
 
 export function compareScoredPassages(a: ScoredPassage, b: ScoredPassage): number {
   if (b.d4Tier !== a.d4Tier) return b.d4Tier - a.d4Tier;
+  if (b.directTier !== a.directTier) return b.directTier - a.directTier;
   const modeA = a.record.match_mode === "same_passage" ? 1 : 0;
   const modeB = b.record.match_mode === "same_passage" ? 1 : 0;
   if (modeB !== modeA) return modeB - modeA;

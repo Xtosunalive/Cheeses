@@ -180,7 +180,10 @@ export function SearchPassageFollowups({
                 </>
               ) : (
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {LINK_ACTIONS.map((kind) => (
+                  {(basePassage.event_date && p.event_date && p.event_date < basePassage.event_date
+                    ? (["same_event"] as const)
+                    : LINK_ACTIONS
+                  ).map((kind) => (
                     <Button
                       key={kind}
                       size="small"

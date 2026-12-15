@@ -14,6 +14,8 @@ import { PASSAGE_KIND_LABELS, PASSAGE_LINK_RELATION_LABELS } from "./search-work
 
 export interface SearchPassageCardProps {
   passage: PassageRecord;
+  selected?: boolean;
+  onSelect?: () => void;
   onMarkFollowup: (
     sourcePassage: PassageRecord,
     targetPassage: PassageRecord,
@@ -25,6 +27,8 @@ export interface SearchPassageCardProps {
 
 export function SearchPassageCard({
   passage,
+  selected = false,
+  onSelect,
   onMarkFollowup,
   onUndoLink,
   onOpenDocument,
@@ -91,10 +95,17 @@ export function SearchPassageCard({
 
   return (
     <article
-      className="rounded-[10px] p-4"
+      className="cursor-pointer rounded-[10px] p-4 transition-colors duration-150"
       style={{
-        background: token.colorBgContainer,
-        border: `1px solid ${token.colorBorderSecondary}`,
+        background: selected ? token.colorPrimaryBg : token.colorBgContainer,
+        border: `1px solid ${selected ? token.colorPrimaryBorder : token.colorBorderSecondary}`,
+      }}
+      onClick={() => onSelect?.()}
+      onKeyDown={(event) => {
+        if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
+          event.preventDefault();
+          onSelect?.();
+        }
       }}
       data-testid={`search-passage-card-${passage.passage_id}`}
     >
@@ -102,7 +113,10 @@ export function SearchPassageCard({
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => onOpenDocument(passage.document_id, passage.start_line)}
+            onClick={(event) => {
+              event.stopPropagation();
+              onOpenDocument(passage.document_id, passage.start_line);
+            }}
             className="inline-flex min-w-0 cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-left font-medium hover:underline"
             style={{ color: token.colorText }}
             data-testid={`passage-doc-jump-${passage.passage_id}`}
@@ -214,8 +228,8 @@ export function SearchPassageCard({
                   >
                     {link.relation_type === "corrects"
                       ? link.direction === "outgoing"
-                        ? "被更正为"
-                        : "更正自"
+                        ? "被它更正"
+                        : "更正了"
                       : PASSAGE_LINK_RELATION_LABELS[link.relation_type]}
                   </span>
                   <button
@@ -279,7 +293,10 @@ export function SearchPassageCard({
               type="text"
               icon={contextExpanded ? <ChevronUp /> : <ChevronDown />}
               aria-label={contextExpanded ? "收起上下文" : "展开上下文"}
-              onClick={() => void handleToggleContext()}
+              onClick={(event) => {
+                event.stopPropagation();
+                void handleToggleContext();
+              }}
               data-testid={`passage-expand-context-${passage.passage_id}`}
             />
           </Tooltip>
@@ -288,7 +305,10 @@ export function SearchPassageCard({
             size="small"
             type="text"
             icon={<GitBranch />}
-            onClick={() => void handleToggleFollowups()}
+            onClick={(event) => {
+              event.stopPropagation();
+              void handleToggleFollowups();
+            }}
             data-testid={`passage-toggle-followups-${passage.passage_id}`}
           >
             {followupsExpanded

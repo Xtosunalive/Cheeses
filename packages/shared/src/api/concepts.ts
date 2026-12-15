@@ -331,6 +331,7 @@ export const ConceptDetailResponseSchema = z.strictObject({
   evidence_by_document: z.array(EvidenceDocumentGroupSchema).optional(),
   format_error: FormatErrorSchema.optional(),
   all_sources_removed: z.boolean(),
+  updated_at: z.string().min(1).optional(),
   pii_tagged: z.boolean().optional(),
   synonym_clusters: z.array(ConceptSynonymClusterViewSchema).optional(),
   pending_relations: z.array(PendingRelationSchema).optional(),

@@ -138,7 +138,7 @@ export class OntologyService {
     const pendingRelations = listPendingRelationsForConceptDetail(this.store, id, actor);
     const synonymClusters = listConceptSynonymClustersForDetail(this.store, this.collab, id, actor);
     const wikiDraft = this.store.getWikiDraftByConcept(id);
-
+    const updatedAt = this.store.conceptUpdatedAtOf?.(id);
     return {
       concept: runtime.concept,
       file_sha256: runtime.file_sha256,
@@ -148,6 +148,7 @@ export class OntologyService {
       evidence_by_document: groupEvidenceByDocument(enrichedEvidence),
       ...(runtime.format_error ? { format_error: runtime.format_error } : {}),
       all_sources_removed: allSourcesRemoved,
+      ...(updatedAt ? { updated_at: updatedAt } : {}),
       ...(piiTagged ? { pii_tagged: true } : {}),
       ...(synonymClusters.length > 0 ? { synonym_clusters: synonymClusters } : {}),
       ...(pendingRelations.length > 0 ? { pending_relations: pendingRelations } : {}),

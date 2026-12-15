@@ -1,7 +1,10 @@
 // @vitest-environment happy-dom
+import { SearchConceptPreviewPanel } from "@/features/search/SearchConceptPreviewPanel";
 import { SearchPassageCard } from "@/features/search/SearchPassageCard";
 import { SearchPassageFollowups } from "@/features/search/SearchPassageFollowups";
+import { SearchPassagePreviewPanel } from "@/features/search/SearchPassagePreviewPanel";
 import { hitToConceptDisplayNode } from "@/features/search/search-workbench-helpers";
+import { DocumentAuthorSection } from "@/features/sources/DocumentAuthorSection";
 import { DocumentMismatchBanner } from "@/features/sources/DocumentMismatchBanner";
 import { MismatchReassignModal } from "@/features/sources/MismatchReassignModal";
 import { ProblemFilesView } from "@/features/sources/ProblemFilesView";
@@ -281,6 +284,140 @@ describe("v3.6 passages UI helpers and components", () => {
       />,
     );
     expect(screen.getByTestId("passage-followups-empty")).toBeTruthy();
+  });
+
+  it("SearchPassageFollowups hides corrects/followup when candidate is strictly earlier than base", () => {
+    const juneBase = {
+      passage_id: "p-june",
+      document_id: "doc-june",
+      relative_path: "notes/fix.md",
+      document_title: "六月复查",
+      event_date: "2026-06-10",
+    } as unknown as PassageRecord;
+    const aprilCand = {
+      passage_id: "p-april",
+      document_id: "doc-april",
+      relative_path: "notes/old.md",
+      document_title: "四月排查",
+      start_line: 3,
+      end_line: 3,
+      content: "四月初判。",
+      event_date: "2026-04-12",
+      pii_tagged: false,
+    } as unknown as PassageRecord;
+    const undatedCand = {
+      ...aprilCand,
+      passage_id: "p-undated",
+      event_date: null,
+    } as unknown as PassageRecord;
+
+    render(
+      <SearchPassageFollowups
+        basePassage={juneBase}
+        loading={false}
+        error={null}
+        items={[
+          { passage: aprilCand, matched_anchors: [{ kind: "code", value: "r72" }], linked: null },
+          { passage: undatedCand, matched_anchors: [{ kind: "code", value: "r72" }], linked: null },
+        ]}
+        onRetry={vi.fn()}
+        onMarkFollowup={vi.fn(async () => undefined)}
+        onUndoLink={vi.fn(async () => undefined)}
+        onOpenDocument={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByTestId("followup-mark-corrects-p-april")).toBeNull();
+    expect(screen.queryByTestId("followup-mark-followup-p-april")).toBeNull();
+    expect(screen.getByTestId("followup-mark-same_event-p-april")).toBeTruthy();
+
+    expect(screen.getByTestId("followup-mark-corrects-p-undated")).toBeTruthy();
+    expect(screen.getByTestId("followup-mark-followup-p-undated")).toBeTruthy();
+    expect(screen.getByTestId("followup-mark-same_event-p-undated")).toBeTruthy();
+  });
+
+  it("DocumentAuthorSection renders nothing in local single-user mode", () => {
+    const qc = createInteractiveQueryClient();
+    const { container } = render(
+      <QueryClientProvider client={qc}>
+        <DocumentAuthorSection documentId="doc-1" authorUserId={null} />
+      </QueryClientProvider>,
+    );
+    expect(container.textContent).toBe("");
+  });
+
+  it("SearchConceptPreviewPanel renders concept type and updated_at when present", () => {
+    render(
+      <SearchConceptPreviewPanel
+        concept={{
+          id: "c-1",
+          name: "缓存雪崩",
+          domainName: "系统稳定性",
+          summary: "摘要",
+          aliases: ["Cache Avalanche"],
+          hasPii: false,
+          children: [],
+        }}
+        detail={
+          {
+            concept: {
+              id: "c-1",
+              name: "缓存雪崩",
+              aliases: ["Cache Avalanche"],
+              type: "pattern",
+              summary: "摘要",
+              key_points: [],
+              properties: {},
+              domain_ids: ["d-1"],
+            },
+            updated_at: "2026-12-15T10:00:00Z",
+            evidence: [],
+            relations: [],
+            pii_tagged: false,
+          } as never
+        }
+        conceptTypeLabelByKey={new Map([["pattern", "架构模式"]])}
+        onOpenConcept={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("概念类型")).toBeTruthy();
+    expect(screen.getByText("架构模式")).toBeTruthy();
+    expect(screen.getByText("最近更新")).toBeTruthy();
+    expect(screen.getByText("2026-12-15")).toBeTruthy();
+  });
+
+  it("SearchPassagePreviewPanel renders passage metadata, content, and followups", async () => {
+    const passage = {
+      passage_id: "p-1",
+      document_id: "doc-1",
+      relative_path: "notes/redis-old.md",
+      document_title: "结算服务 Redis 升级排查",
+      passage_kind: "prose",
+      start_line: 8,
+      end_line: 8,
+      content: "升级后 Redis 内存升高，编号 R72。",
+      block_id: null,
+      event_date: "2026-04-12",
+      match_mode: "same_passage",
+      anchors: { tags: [], codes: ["r72"], versions: [], wikilinks: [], project_scope: null },
+      pii_tagged: false,
+    } as unknown as PassageRecord;
+
+    render(
+      <SearchPassagePreviewPanel
+        passage={passage}
+        onMarkFollowup={vi.fn(async () => undefined)}
+        onUndoLink={vi.fn(async () => undefined)}
+        onOpenDocument={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("passage-preview-panel")).toBeTruthy();
+    expect(screen.getByText("结算服务 Redis 升级排查")).toBeTruthy();
+    expect(screen.getByText("2026-04-12")).toBeTruthy();
+    expect(screen.getByText("r72")).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.getByTestId("passage-followups-empty")).toBeTruthy();
+    });
   });
 
   it("ProblemFilesView renders backup_restore action without calling onOpenDocumentLine", async () => {

@@ -21,6 +21,7 @@ export function useSearchWorkbench(initialQuery: string) {
   const [scope, setScope] = useState<SearchScopeTab>("all");
   const [tutorialMode, setTutorialMode] = useState(false);
   const [selectedConceptId, setSelectedConceptId] = useState<string>("");
+  const [selectedPassageId, setSelectedPassageId] = useState<string>("");
   const [expandedConceptIds, setExpandedConceptIds] = useState<Record<string, boolean>>({});
 
   const [concepts, setConcepts] = useState<SearchConceptHit[]>([]);
@@ -61,6 +62,7 @@ export function useSearchWorkbench(initialQuery: string) {
       abortRef.current?.abort();
       setConcepts([]);
       setPassages([]);
+      setSelectedPassageId("");
       setNextCursor(null);
       setCursorInvalidated(false);
       setError(null);
@@ -77,6 +79,7 @@ export function useSearchWorkbench(initialQuery: string) {
     abortRef.current = controller;
     if (!isSameQueryRefresh) {
       setLoading(true);
+      setSelectedPassageId("");
     }
     setError(null);
     setCursorInvalidated(false);
@@ -132,9 +135,35 @@ export function useSearchWorkbench(initialQuery: string) {
     queryFn: () => apiClient.listDomains(),
   });
 
+  const conceptTypesQuery = useQuery({
+    queryKey: ["concept-types"] as const,
+    queryFn: () => apiClient.listConceptTypes(),
+  });
+
   const domainNameById = useMemo(
     () => new Map((domainsQuery.data?.domains ?? []).map((d) => [d.id, d.name] as const)),
     [domainsQuery.data?.domains],
+  );
+
+  const conceptTypeLabelByKey = useMemo(
+    () => new Map((conceptTypesQuery.data?.items ?? []).map((t) => [t.key, t.label] as const)),
+    [conceptTypesQuery.data?.items],
+  );
+
+  const selectConcept = useCallback((conceptId: string) => {
+    setSelectedPassageId("");
+    setSelectedConceptId(conceptId);
+  }, []);
+
+  const selectPassage = useCallback((passageId: string) => {
+    setSelectedConceptId("");
+    setSelectedPassageId(passageId);
+  }, []);
+
+  const activePassage = useMemo(
+    () =>
+      selectedPassageId ? (passages.find((p) => p.passage_id === selectedPassageId) ?? null) : null,
+    [passages, selectedPassageId],
   );
 
   const conceptNodes = useMemo(
@@ -253,10 +282,13 @@ export function useSearchWorkbench(initialQuery: string) {
     setTutorialMode,
     expandedConceptIds,
     toggleConceptExpand,
-    setSelectedConceptId,
+    setSelectedConceptId: selectConcept,
+    selectPassage,
     conceptNodes,
-    activeConceptNode,
+    activeConceptNode: activePassage ? null : activeConceptNode,
+    activePassage,
     conceptDetail: conceptDetailQuery.data ?? null,
+    conceptTypeLabelByKey,
     conceptDetailLoading: selectedCertifiedId !== null && conceptDetailQuery.isLoading,
     passages,
     nextCursor,

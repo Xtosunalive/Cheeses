@@ -201,6 +201,7 @@ export interface ReadModelStore {
    * 概念页文件 `mtime`；由组合根注入 domains 侧实现，未注册时卡片不产 `updated_at`。
    */
   setConceptUpdatedAtResolver?(resolver: ((conceptId: string) => string | undefined) | null): void;
+  conceptUpdatedAtOf?(conceptId: string): string | undefined;
 
   listConcepts(filter?: {
     status?: ConceptStatusFilter;

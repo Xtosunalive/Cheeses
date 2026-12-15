@@ -15,11 +15,13 @@ export interface SearchResultsListProps {
   cursorInvalidated: boolean;
   conceptNodes: SearchConceptDisplayNode[];
   activeConceptId: string | null;
+  activePassageId: string | null;
   expandedConceptIds: Record<string, boolean>;
   passages: PassageRecord[];
   nextCursor: string | null;
   onRefresh: () => void;
   onSelectConcept: (conceptId: string) => void;
+  onSelectPassage: (passageId: string) => void;
   onToggleConceptExpand: (conceptId: string) => void;
   onOpenConcept: (conceptId: string) => void;
   onMarkFollowup: (
@@ -41,11 +43,13 @@ export function SearchResultsList({
   cursorInvalidated,
   conceptNodes,
   activeConceptId,
+  activePassageId,
   expandedConceptIds,
   passages,
   nextCursor,
   onRefresh,
   onSelectConcept,
+  onSelectPassage,
   onToggleConceptExpand,
   onOpenConcept,
   onMarkFollowup,
@@ -122,6 +126,8 @@ export function SearchResultsList({
                 <SearchPassageCard
                   key={passage.passage_id}
                   passage={passage}
+                  selected={activePassageId === passage.passage_id}
+                  onSelect={() => onSelectPassage(passage.passage_id)}
                   onMarkFollowup={onMarkFollowup}
                   onUndoLink={onUndoLink}
                   onOpenDocument={onOpenDocument}

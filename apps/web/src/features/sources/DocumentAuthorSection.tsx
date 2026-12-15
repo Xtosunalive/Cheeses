@@ -49,6 +49,9 @@ export function DocumentAuthorSection({ documentId, authorUserId }: DocumentAuth
   });
 
   const users = orgUsersQuery.data?.users ?? [];
+  if (!auth || auth.status?.auth_mode === "disabled_local_only" || !auth.status?.authenticated) {
+    return null;
+  }
   const matchedUser = authorUserId ? users.find((u) => u.user_id === authorUserId) : undefined;
   // v2.0 M18（R18）：优先组织通讯录 `姓名（部门 · 角色）` 消歧形态（与全站单源格式化
   // 一致）；组织数据缺失时退化为既有展示（M15 的「已指定作者」）。

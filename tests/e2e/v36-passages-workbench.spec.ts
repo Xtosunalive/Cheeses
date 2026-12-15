@@ -189,6 +189,29 @@ test.describe("v3.6 M37 passages workbench and problem files (剧本 26-27 / EC-
     await expect(
       followupCandidates.locator('[data-testid^="followup-mark-corrects-"]').first(),
     ).toBeVisible();
+
+    // 5. 点击原段卡选中 → 右栏显示原段与所在文档预览；反向搜 6 月记录 → 4 月候选只提供「标为同事件」
+    await oldPassageCard.click();
+    await expect(page.getByTestId("passage-preview-panel")).toBeVisible();
+    await expect(page.getByTestId("passage-preview-panel")).toContainText("2026-04-12");
+
+    await page.getByTestId("search-workbench-input").fill("撤回四月的碎片判断");
+    const juneCard = page.locator('[data-testid^="search-passage-card-"]').first();
+    await expect(juneCard).toBeVisible();
+    await expect(juneCard).not.toContainText("升级后 Redis 内存升高");
+    await expect(juneCard).toContainText("2026-06-10");
+    const juneId = ((await juneCard.getAttribute("data-testid")) ?? "").replace(
+      "search-passage-card-",
+      "",
+    );
+    await page.getByTestId(`passage-toggle-followups-${juneId}`).click();
+    const juneFollowups = page.getByTestId(`passage-followups-candidates-${juneId}`);
+    await expect(juneFollowups).toBeVisible();
+    await expect(juneFollowups.locator('[data-testid^="followup-mark-corrects-"]')).toHaveCount(0);
+    await expect(juneFollowups.locator('[data-testid^="followup-mark-followup-"]')).toHaveCount(0);
+    await expect(juneFollowups.locator('[data-testid^="followup-mark-same_event-"]')).toHaveCount(
+      1,
+    );
   });
 
   test("剧本 27 & EC-25~28：数据源问题文件汇总、失配横幅与人工重指认闭环", async ({ page }) => {

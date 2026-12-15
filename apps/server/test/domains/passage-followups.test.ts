@@ -179,4 +179,61 @@ describe("domains/passages/followups-service (R22 / AC-R21-02)", () => {
     expect(idxLinked).toBeGreaterThanOrEqual(0);
     expect(idxPlain).toBeGreaterThan(idxLinked);
   });
+
+  it("expands search and passage retrieval bidirectionally via ontology alias_glossary", async () => {
+    const { app } = await setupApp({
+      "notes/prompt-guide.md":
+        "---\ndate: 2026-06-10\n---\n# Prompt Engineering\n\nWrite clear prompt templates for LLM tasks.",
+      "notes/cn-prompt.md":
+        "---\ndate: 2026-04-01\n---\n# 提示词实践\n\n编写清晰的提示词模板可以显著提升输出稳定性。",
+      "notes/p18-prompt.md": "编号 P18：排查 prompt 模板变量未替换问题。",
+    });
+
+    const addAliasRes = await app.request("/api/ontology/alias-glossary", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        canonical: "提示词",
+        aliases: ["prompt"],
+      }),
+    });
+    expect(addAliasRes.status).toBe(200);
+
+    // 口径 B：同 D4 下原词直接命中（即使日期更早）优先于别名扩展命中
+    const passagesCn = await app.request(`/api/passages/search?q=${encodeURIComponent("提示词")}`);
+    expect(passagesCn.status).toBe(200);
+    const passagesCnBody = (await passagesCn.json()) as {
+      items: Array<{ relative_path: string }>;
+    };
+    const cnPaths = passagesCnBody.items.map((i) => i.relative_path);
+    expect(cnPaths).toContain("notes/prompt-guide.md");
+    expect(cnPaths).toContain("notes/cn-prompt.md");
+    expect(cnPaths.indexOf("notes/cn-prompt.md")).toBeLessThan(
+      cnPaths.indexOf("notes/prompt-guide.md"),
+    );
+
+    // 多词 + 精确编号查询不丢弃约束：搜 "P18 提示词" 只命中含 P18 的 prompt 段落，不混入无 P18 段落
+    const exactAliasRes = await app.request(
+      `/api/passages/search?q=${encodeURIComponent("P18 提示词")}`,
+    );
+    expect(exactAliasRes.status).toBe(200);
+    const exactAliasBody = (await exactAliasRes.json()) as {
+      items: Array<{ relative_path: string }>;
+    };
+    expect(exactAliasBody.items.map((i) => i.relative_path)).toEqual(["notes/p18-prompt.md"]);
+
+    const searchCn = await app.request(`/api/search?q=${encodeURIComponent("提示词")}`);
+    expect(searchCn.status).toBe(200);
+    const searchCnBody = (await searchCn.json()) as {
+      documents: Array<{ relative_path: string }>;
+    };
+    expect(searchCnBody.documents.map((d) => d.relative_path)).toContain("notes/prompt-guide.md");
+
+    const passagesEn = await app.request("/api/passages/search?q=prompt");
+    expect(passagesEn.status).toBe(200);
+    const passagesEnBody = (await passagesEn.json()) as {
+      items: Array<{ relative_path: string }>;
+    };
+    expect(passagesEnBody.items.map((i) => i.relative_path)).toContain("notes/cn-prompt.md");
+  });
 });

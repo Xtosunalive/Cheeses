@@ -1,4 +1,5 @@
 import {
+  type AliasGlossaryEntry,
   CheesesError,
   type ConceptWakeupResponse,
   type PendingConcept,
@@ -9,6 +10,7 @@ import {
   type WakeupSuggestion,
   normalizeTerm,
 } from "@cheeses/shared";
+import { expandQueryWithAliasGlossary } from "./alias-glossary-expand.js";
 import { type ActorFilter, canActorSeeAuthor } from "./member-source-dirs.js";
 import type { RuntimeConcept, RuntimeDocument } from "./read-model.js";
 import type { SqliteIndexEngine } from "./sqlite-engine.js";
@@ -29,6 +31,7 @@ export interface SearchableStore {
   readonly documentsById: Map<string, RuntimeDocument>;
   readonly conceptsById: Map<string, RuntimeConcept>;
   readonly pendingConcepts: Map<string, PendingConcept>;
+  readonly getOntology?: () => { readonly alias_glossary: readonly AliasGlossaryEntry[] };
 }
 
 function conceptHitFromRecord(record: RuntimeConcept, rawQuery: string): SearchConceptHit {
@@ -101,29 +104,36 @@ export function searchReadModel(
   if (!matchExpr) {
     return { concepts: [], documents: [] };
   }
-  const tokens = tokenizeQuery(query.q);
+  const glossary = source.getOntology?.().alias_glossary ?? [];
+  const { expandedQueries } = expandQueryWithAliasGlossary(query.q, glossary);
+  const queryVariants = [query.q, ...expandedQueries];
   const limit = query.limit;
 
   // 1) Disk concepts via FTS5 recall (default invariant: lifecycle='active' only).
   const concepts: SearchConceptHit[] = [];
   const seenConceptIds = new Set<string>();
-  for (const conceptId of engine.matchConceptIds(matchExpr, limit)) {
-    if (concepts.length >= limit) {
-      break;
+  for (const variantQ of queryVariants) {
+    const variantExpr = buildFtsMatchExpression(variantQ);
+    if (!variantExpr) continue;
+    for (const conceptId of engine.matchConceptIds(variantExpr, limit)) {
+      if (concepts.length >= limit) {
+        break;
+      }
+      if (seenConceptIds.has(conceptId)) {
+        continue;
+      }
+      const record = source.conceptsById.get(conceptId);
+      if (!record || record.concept.lifecycle !== "active") {
+        continue;
+      }
+      seenConceptIds.add(conceptId);
+      concepts.push(conceptHitFromRecord(record, variantQ));
     }
-    if (seenConceptIds.has(conceptId)) {
-      continue;
-    }
-    const record = source.conceptsById.get(conceptId);
-    if (!record || record.concept.lifecycle !== "active") {
-      continue;
-    }
-    seenConceptIds.add(conceptId);
-    concepts.push(conceptHitFromRecord(record, query.q));
+    if (concepts.length >= limit) break;
   }
 
   // 2) Pending candidates (in-memory derived buffer) join by name; merged with disk hits.
-  const queryLower = query.q.trim().toLowerCase();
+  const variantLowers = queryVariants.map((v) => v.trim().toLowerCase()).filter(Boolean);
   for (const pending of source.pendingConcepts.values()) {
     if (concepts.length >= limit) {
       break;
@@ -131,7 +141,8 @@ export function searchReadModel(
     if (!canActorSeeAuthor(actor, pending.owner_user_id)) {
       continue;
     }
-    if (!pending.name.toLowerCase().includes(queryLower)) {
+    const nameLower = pending.name.toLowerCase();
+    if (!variantLowers.some((qLower) => nameLower.includes(qLower))) {
       continue;
     }
     concepts.push({
@@ -151,30 +162,43 @@ export function searchReadModel(
 
   // 3) Documents via FTS5 recall (fts_documents only holds mounted & non-blacklisted rows).
   const documents: SearchDocumentHit[] = [];
+  const seenDocIds = new Set<string>();
   const docRecallLimit = actor ? Math.max(limit * 4, 50) : limit;
-  for (const row of engine.matchDocuments(matchExpr, docRecallLimit)) {
-    if (documents.length >= limit) {
-      break;
+  for (const variantQ of queryVariants) {
+    const variantExpr = buildFtsMatchExpression(variantQ);
+    if (!variantExpr) continue;
+    const variantTokens = tokenizeQuery(variantQ);
+    for (const row of engine.matchDocuments(variantExpr, docRecallLimit)) {
+      if (documents.length >= limit) {
+        break;
+      }
+      if (seenDocIds.has(row.document_id)) {
+        continue;
+      }
+      const runtimeDoc = source.documentsById.get(row.document_id);
+      if (!canActorSeeAuthor(actor, runtimeDoc?.document.author_user_id)) {
+        continue;
+      }
+      seenDocIds.add(row.document_id);
+      const originalText = runtimeDoc?.content_markdown ?? "";
+      const hit = originalText
+        ? locateInOriginalText(originalText, variantQ, variantTokens)
+        : undefined;
+      const rawSnippet = hit?.snippet ?? runtimeDoc?.document.title ?? row.title;
+      const snippet =
+        runtimeDoc?.pii_tagged && snippetSanitizer ? snippetSanitizer(rawSnippet) : rawSnippet;
+      documents.push({
+        id: row.document_id,
+        source_root: row.source_root,
+        relative_path: row.relative_path,
+        title: row.title,
+        snippet,
+        ...(hit ? { locator: `L${hit.line}` } : {}),
+        // v2.0 M18（R18 / 剧本 21 ②）：文档命中带归属作者 id，仅供消歧联表
+        author_user_id: runtimeDoc?.document.author_user_id ?? null,
+      });
     }
-    const runtimeDoc = source.documentsById.get(row.document_id);
-    if (!canActorSeeAuthor(actor, runtimeDoc?.document.author_user_id)) {
-      continue;
-    }
-    const originalText = runtimeDoc?.content_markdown ?? "";
-    const hit = originalText ? locateInOriginalText(originalText, query.q, tokens) : undefined;
-    const rawSnippet = hit?.snippet ?? runtimeDoc?.document.title ?? row.title;
-    const snippet =
-      runtimeDoc?.pii_tagged && snippetSanitizer ? snippetSanitizer(rawSnippet) : rawSnippet;
-    documents.push({
-      id: row.document_id,
-      source_root: row.source_root,
-      relative_path: row.relative_path,
-      title: row.title,
-      snippet,
-      ...(hit ? { locator: `L${hit.line}` } : {}),
-      // v2.0 M18（R18 / 剧本 21 ②）：文档命中带归属作者 id，仅供消歧联表
-      author_user_id: runtimeDoc?.document.author_user_id ?? null,
-    });
+    if (documents.length >= limit) break;
   }
 
   return {

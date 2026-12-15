@@ -3,11 +3,12 @@ import type {
   PassageSearchQuery,
   PassageSearchResponse,
 } from "@cheeses/shared";
+import { expandQueryWithAliasGlossary } from "../../core/alias-glossary-expand.js";
 import type { ActorFilter } from "../../core/member-source-dirs.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import type { PassageFtsHitRow } from "../../core/sqlite-passage-ops.js";
 import { encodeCursor, resolveCursorOffset } from "./cursor.js";
-import { parsePassageQuery } from "./query-terms.js";
+import { type ParsedPassageQuery, parsePassageQuery } from "./query-terms.js";
 import {
   type ScoredPassage,
   compareScoredPassages,
@@ -60,11 +61,24 @@ export class PassageRetrievalService {
 
     const offset = cursorState.offset;
     const parsed = parsePassageQuery(query.q, query.tutorial_mode);
-    const candidateMap = new Map<string, { row: PassageFtsHitRow; scoreBoost: number }>();
+    const candidateMap = new Map<
+      string,
+      {
+        row: PassageFtsHitRow;
+        scoreBoost: number;
+        matchedParsed: ParsedPassageQuery;
+        isAliasExpanded: boolean;
+      }
+    >();
 
     if (parsed.strictExpr) {
       for (const row of passagesEngine.queryFts(parsed.strictExpr, 200)) {
-        candidateMap.set(row.passage_id, { row, scoreBoost: 1.0 });
+        candidateMap.set(row.passage_id, {
+          row,
+          scoreBoost: 1.0,
+          matchedParsed: parsed,
+          isAliasExpanded: false,
+        });
       }
     }
 
@@ -72,7 +86,43 @@ export class PassageRetrievalService {
     if (candidateMap.size < 200 && parsed.relaxedExpr) {
       for (const row of passagesEngine.queryFts(parsed.relaxedExpr, 200)) {
         if (!candidateMap.has(row.passage_id)) {
-          candidateMap.set(row.passage_id, { row, scoreBoost: 0.4 });
+          candidateMap.set(row.passage_id, {
+            row,
+            scoreBoost: 0.4,
+            matchedParsed: parsed,
+            isAliasExpanded: false,
+          });
+        }
+      }
+    }
+
+    // 全局别名词典（ontology.yaml#alias_glossary[]）双向查询扩展（同 D4 下原词直接命中优先）
+    const glossary = this.store.getOntology().alias_glossary;
+    const { expandedQueries } = expandQueryWithAliasGlossary(query.q, glossary);
+    for (const altQ of expandedQueries) {
+      const altParsed = parsePassageQuery(altQ, query.tutorial_mode);
+      if (altParsed.strictExpr) {
+        for (const row of passagesEngine.queryFts(altParsed.strictExpr, 200)) {
+          if (!candidateMap.has(row.passage_id)) {
+            candidateMap.set(row.passage_id, {
+              row,
+              scoreBoost: 0.9,
+              matchedParsed: altParsed,
+              isAliasExpanded: true,
+            });
+          }
+        }
+      }
+      if (candidateMap.size < 200 && altParsed.relaxedExpr) {
+        for (const row of passagesEngine.queryFts(altParsed.relaxedExpr, 200)) {
+          if (!candidateMap.has(row.passage_id)) {
+            candidateMap.set(row.passage_id, {
+              row,
+              scoreBoost: 0.35,
+              matchedParsed: altParsed,
+              isAliasExpanded: true,
+            });
+          }
         }
       }
     }
@@ -86,6 +136,8 @@ export class PassageRetrievalService {
             candidateMap.set(hit.passage_id, {
               row: { ...row, bm25_rank: -hit.score },
               scoreBoost: 0.5,
+              matchedParsed: parsed,
+              isAliasExpanded: false,
             });
           }
         }
@@ -120,7 +172,7 @@ export class PassageRetrievalService {
       });
 
     const scored: ScoredPassage[] = [];
-    for (const { row, scoreBoost } of candidateMap.values()) {
+    for (const { row, scoreBoost, matchedParsed, isAliasExpanded } of candidateMap.values()) {
       const doc = this.store.documentsById.get(row.document_id);
       if (!isDocReadable(doc, actor)) continue;
       if (!matchesPassageFilters(row, doc, query)) continue;
@@ -130,8 +182,9 @@ export class PassageRetrievalService {
         row.bm25_rank,
         scoreBoost,
         doc,
-        parsed,
+        matchedParsed,
         hasActiveLinkForRow(row),
+        isAliasExpanded,
       );
       if (candidate) {
         scored.push(candidate);

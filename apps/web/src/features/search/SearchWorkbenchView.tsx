@@ -1,7 +1,8 @@
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
-import { Input, Segmented, Switch, theme } from "antd";
+import { Input, Segmented, Switch, Tooltip, theme } from "antd";
 import { Search } from "lucide-react";
 import { SearchConceptPreviewPanel } from "./SearchConceptPreviewPanel";
+import { SearchPassagePreviewPanel } from "./SearchPassagePreviewPanel";
 import { SearchResultsList } from "./SearchResultsList";
 import type { SearchScopeTab } from "./search-workbench-helpers";
 import { useSearchWorkbench } from "./useSearchWorkbench";
@@ -56,18 +57,20 @@ export function SearchWorkbenchView({
               data-testid="search-scope-segmented"
             />
 
-            <div className="flex items-center gap-2">
-              <span className="micro" style={{ color: token.colorTextSecondary }}>
-                找教程
-              </span>
-              <Switch
-                size="small"
-                checked={wb.tutorialMode}
-                onChange={wb.setTutorialMode}
-                aria-label="找教程优先"
-                data-testid="search-tutorial-switch"
-              />
-            </div>
+            <Tooltip title="教程类原段排到最前，不做筛选">
+              <div className="flex items-center gap-2">
+                <span className="micro" style={{ color: token.colorTextSecondary }}>
+                  找教程
+                </span>
+                <Switch
+                  size="small"
+                  checked={wb.tutorialMode}
+                  onChange={wb.setTutorialMode}
+                  aria-label="找教程优先"
+                  data-testid="search-tutorial-switch"
+                />
+              </div>
+            </Tooltip>
           </div>
         </div>
 
@@ -80,11 +83,13 @@ export function SearchWorkbenchView({
           cursorInvalidated={wb.cursorInvalidated}
           conceptNodes={wb.conceptNodes}
           activeConceptId={wb.activeConceptNode?.id ?? null}
+          activePassageId={wb.activePassage?.passage_id ?? null}
           expandedConceptIds={wb.expandedConceptIds}
           passages={wb.passages}
           nextCursor={wb.nextCursor}
           onRefresh={wb.refresh}
           onSelectConcept={wb.setSelectedConceptId}
+          onSelectPassage={wb.selectPassage}
           onToggleConceptExpand={wb.toggleConceptExpand}
           onOpenConcept={onOpenConcept}
           onMarkFollowup={wb.handleMarkFollowup}
@@ -94,12 +99,24 @@ export function SearchWorkbenchView({
         />
       </div>
 
-      <SearchConceptPreviewPanel
-        concept={wb.activeConceptNode}
-        detail={wb.conceptDetail}
-        loading={wb.conceptDetailLoading}
-        onOpenConcept={onOpenConcept}
-      />
+      {wb.activePassage ? (
+        <SearchPassagePreviewPanel
+          key={wb.activePassage.passage_id}
+          passage={wb.activePassage}
+          onMarkFollowup={wb.handleMarkFollowup}
+          onUndoLink={wb.handleUndoLink}
+          onOpenDocument={onOpenDocument}
+        />
+      ) : (
+        <SearchConceptPreviewPanel
+          concept={wb.activeConceptNode}
+          detail={wb.conceptDetail}
+          conceptTypeLabelByKey={wb.conceptTypeLabelByKey}
+          loading={wb.conceptDetailLoading}
+          hasAnyConcepts={wb.conceptNodes.length > 0}
+          onOpenConcept={onOpenConcept}
+        />
+      )}
     </div>
   );
 }

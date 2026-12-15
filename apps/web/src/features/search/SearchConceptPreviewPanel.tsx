@@ -14,31 +14,40 @@ import type { SearchConceptDisplayNode } from "./search-workbench-helpers";
 export interface SearchConceptPreviewPanelProps {
   concept: SearchConceptDisplayNode | null;
   detail: ConceptDetailResponse | null;
+  conceptTypeLabelByKey?: ReadonlyMap<string, string>;
   loading?: boolean;
+  hasAnyConcepts?: boolean;
   onOpenConcept: (conceptId: string) => void;
 }
 
 export function SearchConceptPreviewPanel({
   concept,
   detail,
+  conceptTypeLabelByKey,
   loading = false,
+  hasAnyConcepts = true,
   onOpenConcept,
 }: SearchConceptPreviewPanelProps) {
   const { token } = theme.useToken();
   const displayProperties = useMemo(() => {
     const aliases = detail?.concept.aliases ?? concept?.aliases ?? [];
+    const typeKey = detail?.concept.type;
+    const typeLabel = typeKey ? (conceptTypeLabelByKey?.get(typeKey) ?? typeKey) : undefined;
     return {
       ...(aliases.length > 0 ? { 别名: aliases.join("、") } : {}),
+      ...(typeLabel ? { 概念类型: typeLabel } : {}),
       ...(detail?.concept.properties ?? {}),
     };
-  }, [concept, detail]);
+  }, [concept, detail, conceptTypeLabelByKey]);
 
   if (!concept) {
     return (
-      <SidePanel title="概念聚合预览" ariaLabel="概念聚合预览">
+      <SidePanel title="预览" ariaLabel="搜索结果预览">
         <SidePanelSection>
           <Typography.Text style={{ color: token.colorTextTertiary }}>
-            选择左侧任意概念条目查看只读摘要与核心要点。
+            {hasAnyConcepts
+              ? "选择左侧任意概念或原段查看只读详情。"
+              : "选择左侧任意原段查看上下文与后续记录。"}
           </Typography.Text>
         </SidePanelSection>
       </SidePanel>
@@ -118,6 +127,17 @@ export function SearchConceptPreviewPanel({
                 {detail.relations.length}
               </span>
             </div>
+            {detail.updated_at ? (
+              <div
+                className="micro flex items-center justify-between"
+                style={{ color: token.colorTextSecondary }}
+              >
+                <span>最近更新</span>
+                <span className="tabular-nums font-medium" style={{ color: token.colorText }}>
+                  {detail.updated_at.slice(0, 10)}
+                </span>
+              </div>
+            ) : null}
           </div>
         </SidePanelSection>
       ) : null}
