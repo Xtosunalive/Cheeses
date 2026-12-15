@@ -1,6 +1,8 @@
+import { PropertyValue } from "@/components/shell/PropertyValue";
 import { copyTextToClipboard } from "@/lib/obsidian";
+import { parsePropertyValue } from "@/lib/property-value";
 import { Button, Tooltip, Typography, theme } from "antd";
-import { Check, ChevronDown, ChevronRight, ChevronUp, Code, Copy, FileCode2 } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronUp, Code, FileCode2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { type FrontmatterEntry, parseFrontmatterPreview } from "./frontmatter-preview";
 
@@ -8,109 +10,26 @@ export interface DocumentFrontmatterSectionProps {
   contentMarkdown: string;
 }
 
-const URL_RE = /^https?:\/\/\S+$/i;
-const DATE_OR_NUM_RE =
-  /^(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}(?:[ T]\d{2}:\d{2}(?::\d{2})?)?|-?\d+(?:\.\d+)?)$/;
-const LONG_TEXT_THRESHOLD = 48;
-
-function formatCompactUrl(url: string): string {
-  return url.replace(/^https?:\/\/(?:www\.)?/i, "").replace(/\/$/, "");
-}
-
-function CopyIconButton({ text, title }: { text: string; title: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <Tooltip title={copied ? "已复制" : title} trigger={["hover", "focus"]}>
-      <Button
-        type="text"
-        size="small"
-        icon={copied ? <Check size={12} /> : <Copy size={12} />}
-        aria-label={title}
-        className="h-5! w-5! min-w-0! shrink-0 p-0!"
-        onClick={(event) => {
-          event.stopPropagation();
-          void copyTextToClipboard(text).then(() => {
-            setCopied(true);
-            window.setTimeout(() => setCopied(false), 1500);
-          });
-        }}
-      />
-    </Tooltip>
-  );
-}
-
-function ScalarPropertyValue({
-  value,
-  expanded,
-  onToggleExpand,
-}: {
-  value: string;
-  expanded: boolean;
-  onToggleExpand: () => void;
-}) {
-  const { token } = theme.useToken();
-  if (!value) {
-    return <span style={{ color: token.colorTextQuaternary }}>—</span>;
-  }
-
-  if (URL_RE.test(value)) {
-    return (
-      <div className="flex min-w-0 items-center gap-1">
-        <a
-          href={value}
-          target="_blank"
-          rel="noreferrer"
-          title={value}
-          className="min-w-0 flex-1 truncate hover:underline"
-          style={{ color: token.colorLink }}
-        >
-          {formatCompactUrl(value)}
-        </a>
-        <CopyIconButton text={value} title="复制完整链接" />
-      </div>
-    );
-  }
-
-  if (DATE_OR_NUM_RE.test(value)) {
-    return (
-      <span className="font-mono tabular-nums" style={{ color: token.colorText }}>
-        {value}
-      </span>
-    );
-  }
-
-  if (value.length > LONG_TEXT_THRESHOLD) {
-    return (
-      <div className="leading-[1.55]" style={{ color: token.colorText }}>
-        <p className={expanded ? "m-0 break-words" : "m-0 line-clamp-3 break-words"}>{value}</p>
-        <button
-          type="button"
-          onClick={onToggleExpand}
-          className="micro mt-0.5 cursor-pointer border-0 bg-transparent p-0 font-medium hover:underline"
-          style={{ color: token.colorLink }}
-        >
-          {expanded ? "收起" : "展开"}
-        </button>
-      </div>
-    );
-  }
-
-  return (
-    <span className="block break-words leading-[1.55]" style={{ color: token.colorText }}>
-      {value}
-    </span>
-  );
-}
-
 function renderEntryValue(
   entry: FrontmatterEntry,
-  expanded: boolean,
-  onToggleExpand: () => void,
   token: ReturnType<typeof theme.useToken>["token"],
 ) {
   if (entry.kind === "list") {
     if (entry.items.length === 0) {
       return <span style={{ color: token.colorTextQuaternary }}>—</span>;
+    }
+    const hasLinkOrRich = entry.items.some((item) => {
+      const kind = parsePropertyValue(item).kind;
+      return kind === "link" || kind === "rich_text";
+    });
+    if (hasLinkOrRich) {
+      return (
+        <div className="space-y-1">
+          {entry.items.map((item, idx) => (
+            <PropertyValue key={`${entry.key}-${idx}-${item}`} value={item} />
+          ))}
+        </div>
+      );
     }
     return (
       <div className="flex flex-wrap gap-1 py-0.5">
@@ -140,25 +59,20 @@ function renderEntryValue(
         style={{ borderLeft: `2px solid ${token.colorBorderSecondary}` }}
       >
         {entry.entries.map((sub) => (
-          <div
-            key={`${entry.key}.${sub.key}`}
-            className="flex items-baseline justify-between gap-2"
-          >
-            <span className="micro shrink-0" style={{ color: token.colorTextTertiary }}>
+          <div key={`${entry.key}.${sub.key}`} className="flex items-start justify-between gap-2">
+            <span className="micro shrink-0 pt-[1px]" style={{ color: token.colorTextTertiary }}>
               {sub.key}
             </span>
-            <span className="min-w-0 break-words text-right" style={{ color: token.colorText }}>
-              {sub.value || "—"}
-            </span>
+            <div className="min-w-0 flex-1 text-right">
+              <PropertyValue value={sub.value} />
+            </div>
           </div>
         ))}
       </div>
     );
   }
 
-  return (
-    <ScalarPropertyValue value={entry.value} expanded={expanded} onToggleExpand={onToggleExpand} />
-  );
+  return <PropertyValue value={entry.value} />;
 }
 
 /**
@@ -172,7 +86,6 @@ export function DocumentFrontmatterSection({ contentMarkdown }: DocumentFrontmat
   const [collapsed, setCollapsed] = useState(false);
   const [showYaml, setShowYaml] = useState(false);
   const [copiedYaml, setCopiedYaml] = useState(false);
-  const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
 
   const rawYaml = useMemo(() => {
     if (!parsed.hasFrontmatter || parsed.bodyStartLineOffset <= 0) return "";
@@ -280,18 +193,7 @@ export function DocumentFrontmatterSection({ contentMarkdown }: DocumentFrontmat
               >
                 {entry.key}
               </dt>
-              <dd className="m-0 min-w-0">
-                {renderEntryValue(
-                  entry,
-                  Boolean(expandedKeys[entry.key]),
-                  () =>
-                    setExpandedKeys((prev) => ({
-                      ...prev,
-                      [entry.key]: !prev[entry.key],
-                    })),
-                  token,
-                )}
-              </dd>
+              <dd className="m-0 min-w-0">{renderEntryValue(entry, token)}</dd>
             </div>
           ))}
         </dl>
