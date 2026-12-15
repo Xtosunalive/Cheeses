@@ -116,13 +116,12 @@ describe("docs hygiene guard (ADR-101)", () => {
     try {
       const binDir = path.join(tmpDir, "bin");
       fs.mkdirSync(binDir, { recursive: true });
-      const pnpmStub = path.join(binDir, process.platform === "win32" ? "pnpm.cmd" : "pnpm");
-      fs.writeFileSync(
-        pnpmStub,
-        process.platform === "win32" ? "@echo off\r\nexit /b 0\r\n" : "#!/bin/sh\nexit 0\n",
-        "utf8",
-      );
-      fs.chmodSync(pnpmStub, 0o755);
+      const pnpmShStub = path.join(binDir, "pnpm");
+      fs.writeFileSync(pnpmShStub, "#!/bin/sh\nexit 0\n", "utf8");
+      fs.chmodSync(pnpmShStub, 0o755);
+      if (process.platform === "win32") {
+        fs.writeFileSync(path.join(binDir, "pnpm.cmd"), "@echo off\r\nexit /b 0\r\n", "utf8");
+      }
 
       const repoDir = path.join(tmpDir, "repo");
       fs.mkdirSync(repoDir, { recursive: true });
@@ -137,15 +136,18 @@ describe("docs hygiene guard (ADR-101)", () => {
       runGit(["commit", "-m", "chore: base"]);
       const baseSha = runGit(["rev-parse", "HEAD"]);
 
+      const hookEnv = Object.fromEntries(
+        Object.entries(process.env).filter(([k]) => k.toUpperCase() !== "PATH"),
+      );
+      const existingPath = process.env.PATH ?? process.env.Path ?? "";
+      hookEnv.PATH = `${binDir}${path.delimiter}${existingPath}`;
+
       const runHook = (headSha: string) =>
         spawnSync("sh", [path.join(REPO_ROOT, ".githooks/pre-push")], {
           cwd: repoDir,
           input: `refs/heads/main ${headSha} refs/heads/main ${baseSha}\n`,
           encoding: "utf8",
-          env: {
-            ...process.env,
-            PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ""}`,
-          },
+          env: hookEnv,
         });
 
       // 1. 仅写编号：放行
