@@ -175,24 +175,32 @@ export function useSearchWorkbench(initialQuery: string) {
         toast.info("当前仅 1 条原段，需至少 2 条不同原段才可建立关联");
         return;
       }
-      await passagesApiClient.createPassageLink({
-        relation_type: relationType,
-        source: buildPassageAnchor(counterpart),
-        target: buildPassageAnchor(passage),
-      });
-      toast.success(`已标为${PASSAGE_LINK_RELATION_LABELS[relationType]}`);
-      setRefreshTick((t) => t + 1);
-      await queryClient.invalidateQueries({ queryKey: queryKeys.problemFiles });
+      try {
+        await passagesApiClient.createPassageLink({
+          relation_type: relationType,
+          source: buildPassageAnchor(counterpart),
+          target: buildPassageAnchor(passage),
+        });
+        toast.success(`已标为${PASSAGE_LINK_RELATION_LABELS[relationType]}`);
+        setRefreshTick((t) => t + 1);
+        await queryClient.invalidateQueries({ queryKey: queryKeys.problemFiles });
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "标记原段关联失败");
+      }
     },
     [passages, queryClient],
   );
 
   const handleUndoLink = useCallback(
     async (linkId: string) => {
-      await passagesApiClient.deletePassageLink(linkId);
-      toast.success("已撤销关联");
-      setRefreshTick((t) => t + 1);
-      await queryClient.invalidateQueries({ queryKey: queryKeys.problemFiles });
+      try {
+        await passagesApiClient.deletePassageLink(linkId);
+        toast.success("已撤销关联");
+        setRefreshTick((t) => t + 1);
+        await queryClient.invalidateQueries({ queryKey: queryKeys.problemFiles });
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "撤销原段关联失败");
+      }
     },
     [queryClient],
   );
