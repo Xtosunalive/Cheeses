@@ -196,9 +196,6 @@ export class SqliteIndexEngine {
   writeDocument(doc: RuntimeDocument): void {
     const row = documentRowValues(doc);
     this.tx(() => {
-      const prevRow = this.db
-        .prepare("SELECT relative_path FROM documents WHERE id = ?")
-        .get(row.id) as { relative_path: string } | undefined;
       this.ddb.delete(documentsTable).where(eq(documentsTable.id, row.id)).run();
       this.ddb
         .delete(documentsTable)
@@ -224,7 +221,7 @@ export class SqliteIndexEngine {
             segmentTextForFts(doc.content_markdown ?? ""),
           );
       }
-      upsertDocumentPassagesOp(this.db, doc, prevRow?.relative_path);
+      upsertDocumentPassagesOp(this.db, doc);
     });
   }
 

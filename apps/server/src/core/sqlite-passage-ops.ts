@@ -65,7 +65,11 @@ const PARSER_REVISION = "2";
 function needsEventDateRefresh(
   db: Database.Database,
   doc: RuntimeDocument,
-  summary?: { readonly minDate: string | null; readonly maxDate: string | null },
+  summary?: {
+    readonly minDate: string | null;
+    readonly maxDate: string | null;
+    readonly nullCount: number;
+  },
 ): boolean {
   const { fmDate, pathDate, extractBodyDate } = inspectDocumentDateSources(
     doc.content_markdown ?? "",
@@ -74,7 +78,11 @@ function needsEventDateRefresh(
   const expectedUniform = fmDate ?? pathDate;
   if (summary) {
     if (expectedUniform !== null) {
-      return summary.minDate !== expectedUniform || summary.maxDate !== expectedUniform;
+      return (
+        summary.nullCount > 0 ||
+        summary.minDate !== expectedUniform ||
+        summary.maxDate !== expectedUniform
+      );
     }
     if (summary.maxDate === null) {
       return false;
@@ -116,24 +124,26 @@ function syncPassagesIncrementalOp(
 
   const existingRows = db
     .prepare(
-      "SELECT document_id, MAX(doc_content_hash) AS doc_content_hash, MIN(event_date) AS min_date, MAX(event_date) AS max_date FROM passages GROUP BY document_id",
+      "SELECT document_id, MAX(doc_content_hash) AS doc_content_hash, MIN(event_date) AS min_date, MAX(event_date) AS max_date, COUNT(*) - COUNT(event_date) AS null_count FROM passages GROUP BY document_id",
     )
     .all() as Array<{
     document_id: string;
     doc_content_hash: string;
     min_date: string | null;
     max_date: string | null;
+    null_count: number;
   }>;
 
   const existingByDoc = new Map<
     string,
-    { hash: string; minDate: string | null; maxDate: string | null }
+    { hash: string; minDate: string | null; maxDate: string | null; nullCount: number }
   >();
   for (const row of existingRows) {
     existingByDoc.set(row.document_id, {
       hash: row.doc_content_hash,
       minDate: row.min_date,
       maxDate: row.max_date,
+      nullCount: row.null_count,
     });
   }
 
@@ -290,11 +300,7 @@ export class SqlitePassageEngine {
   }
 }
 
-export function upsertDocumentPassagesOp(
-  db: Database.Database,
-  doc: RuntimeDocument,
-  previousRelPath?: string,
-): void {
+export function upsertDocumentPassagesOp(db: Database.Database, doc: RuntimeDocument): void {
   const docId = doc.document.id;
   const contentHash = doc.document.content_hash ?? doc.document.acknowledged_hash;
 
@@ -310,18 +316,17 @@ export function upsertDocumentPassagesOp(
 
   const existing = db
     .prepare(
-      "SELECT MAX(doc_content_hash) AS hash, MIN(event_date) AS min_date, MAX(event_date) AS max_date FROM passages WHERE document_id = ?",
+      "SELECT MAX(doc_content_hash) AS hash, MIN(event_date) AS min_date, MAX(event_date) AS max_date, COUNT(*) - COUNT(event_date) AS null_count FROM passages WHERE document_id = ?",
     )
     .get(docId) as
-    | { hash: string | null; min_date: string | null; max_date: string | null }
+    | { hash: string | null; min_date: string | null; max_date: string | null; null_count: number }
     | undefined;
   if (existing?.hash === contentHash) {
-    const pathChanged =
-      previousRelPath !== undefined && previousRelPath !== doc.document.relative_path;
-    const summary = { minDate: existing.min_date, maxDate: existing.max_date };
-    if (!pathChanged && !needsEventDateRefresh(db, doc, summary)) {
-      return;
-    }
+    const summary = {
+      minDate: existing.min_date,
+      maxDate: existing.max_date,
+      nullCount: existing.null_count,
+    };
     if (!needsEventDateRefresh(db, doc, summary)) {
       return;
     }

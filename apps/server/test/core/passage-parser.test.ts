@@ -109,6 +109,20 @@ describe("M35 core/passage-parser", () => {
     const pInit = [...engine.passages.iterateFts(qExpr)].sort((a, b) => a.ordinal - b.ordinal);
     expect(pInit.map((p) => p.event_date)).toEqual([null, "2026-03-10"]);
 
+    // 回归 [硬伤-1]：文件名日期恰好等于已有段内日期时，原无日期段（NULL）也须刷新
+    engine.writeDocument(baseDoc("notes/2026-03-10-plain.md"));
+    const pSameAsBody = [...engine.passages.iterateFts(qExpr)].sort(
+      (a, b) => a.ordinal - b.ordinal,
+    );
+    expect(pSameAsBody.map((p) => p.event_date)).toEqual(["2026-03-10", "2026-03-10"]);
+
+    engine.writeDocument(baseDoc("notes/plain.md"));
+    engine.passages.syncIncremental([baseDoc("notes/2026-03-10-plain.md")]);
+    const pSameAsBodySync = [...engine.passages.iterateFts(qExpr)].sort(
+      (a, b) => a.ordinal - b.ordinal,
+    );
+    expect(pSameAsBodySync.map((p) => p.event_date)).toEqual(["2026-03-10", "2026-03-10"]);
+
     engine.writeDocument(baseDoc("notes/2026-04-01-plain.md"));
     const pRenamed1 = [...engine.passages.iterateFts(qExpr)].sort((a, b) => a.ordinal - b.ordinal);
     expect(pRenamed1.map((p) => p.event_date)).toEqual(["2026-04-01", "2026-04-01"]);
