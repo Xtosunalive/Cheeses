@@ -356,10 +356,15 @@ describe("M36 anchor-relocator & issues-service", () => {
     expect(after.source.relative_path).toBe("notes/moved/new-name.md");
   });
 
-  it("degrades gracefully without 500 when .cheeses/passage-links.json is corrupted", async () => {
+  it("degrades reads cleanly and returns 409 PASSAGE_LINKS_CORRUPT on writes when .cheeses/passage-links.json is corrupted", async () => {
     const { app, services, vault } = await setupApp({
       "notes/a.md": "损坏降级测试段落 alpha。",
+      "notes/b.md": "损坏降级测试段落 beta。",
     });
+    const docs = [...services.store.documentsById.values()];
+    const docA = docs.find((d) => d.document.relative_path === "notes/a.md")!;
+    const docB = docs.find((d) => d.document.relative_path === "notes/b.md")!;
+
     const linksPath = path.join(vault.realDir, ".cheeses/passage-links.json");
     fs.mkdirSync(path.dirname(linksPath), { recursive: true });
     fs.writeFileSync(linksPath, "{ invalid json", "utf8");
@@ -373,11 +378,73 @@ describe("M36 anchor-relocator & issues-service", () => {
     const problemsRes = await app.request("/api/passages/problem-files");
     expect(problemsRes.status).toBe(200);
     const problemsBody = (await problemsRes.json()) as {
-      items: Array<{ relative_path: string; issues: string[] }>;
+      items: Array<{
+        relative_path: string;
+        title: string;
+        ingest_error: string | null;
+        issues: string[];
+        target_action?: string;
+      }>;
     };
     const corruptItem = problemsBody.items.find(
       (i) => i.relative_path === ".cheeses/passage-links.json",
     );
     expect(corruptItem?.issues).toContain("ingest_failure");
+    expect(corruptItem?.title).toBe("原段关联索引文件");
+    expect(corruptItem?.target_action).toBe("backup_restore");
+    expect(corruptItem?.ingest_error).not.toMatch(/SyntaxError|Unexpected/i);
+
+    const createRes = await app.request("/api/passages/links", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        relation_type: "corrects",
+        source: {
+          document_id: docA.document.id,
+          relative_path: docA.document.relative_path,
+          block_id: null,
+          selector: { exact: "alpha", prefix: "", suffix: "" },
+          last_start_line: 1,
+          last_end_line: 1,
+        },
+        target: {
+          document_id: docB.document.id,
+          relative_path: docB.document.relative_path,
+          block_id: null,
+          selector: { exact: "beta", prefix: "", suffix: "" },
+          last_start_line: 1,
+          last_end_line: 1,
+        },
+      }),
+    });
+    expect(createRes.status).toBe(409);
+    const createBody = (await createRes.json()) as { error: { code: string } };
+    expect(createBody.error.code).toBe("PASSAGE_LINKS_CORRUPT");
+
+    const deleteRes = await app.request("/api/passages/links/missing-id", { method: "DELETE" });
+    expect(deleteRes.status).toBe(409);
+    const deleteBody = (await deleteRes.json()) as { error: { code: string } };
+    expect(deleteBody.error.code).toBe("PASSAGE_LINKS_CORRUPT");
+
+    const rebindRes = await app.request("/api/passages/links/missing-id/rebind", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        side: "source",
+        anchor: {
+          document_id: docA.document.id,
+          relative_path: docA.document.relative_path,
+          block_id: null,
+          selector: { exact: "alpha", prefix: "", suffix: "" },
+          last_start_line: 1,
+          last_end_line: 1,
+        },
+      }),
+    });
+    expect(rebindRes.status).toBe(409);
+    const rebindBody = (await rebindRes.json()) as { error: { code: string } };
+    expect(rebindBody.error.code).toBe("PASSAGE_LINKS_CORRUPT");
+
+    expect(fs.readFileSync(linksPath, "utf8")).toBe("{ invalid json");
   });
 });

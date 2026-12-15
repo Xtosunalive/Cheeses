@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { type PassageLink, PassageLinkSchema } from "@cheeses/shared";
+import { CheesesError, type PassageLink, PassageLinkSchema } from "@cheeses/shared";
 import writeFileAtomic from "write-file-atomic";
 import { z } from "zod";
 import type { AuditChainManager } from "./audit-chain.js";
@@ -125,8 +125,18 @@ export class PassageLinksStore {
         return null;
       }
 
+      const { links: prevLinks, corruptError } = this.readAllLinksSafe();
+      if (corruptError !== null) {
+        throw new CheesesError(
+          409,
+          "PASSAGE_LINKS_CORRUPT",
+          "原段关联文件已损坏，暂不能建立、撤销或重指认关联。",
+          {
+            remediation: "请到「数据源 → 问题文件」查看提示，修复关联文件或从备份恢复后再试。",
+          },
+        );
+      }
       const prevRaw = fs.existsSync(this.filePath) ? fs.readFileSync(this.filePath, "utf8") : null;
-      const prevLinks = this.readAllLinks();
       const { nextLinks, audit, result } = mutator(prevLinks);
 
       if (!this.assertActiveInstance()) {

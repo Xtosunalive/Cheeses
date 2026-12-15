@@ -2,7 +2,12 @@ import { DetailSectionLabel } from "@/components/shell/DetailPrimitives";
 import type { PassageLinkRelationType, PassageRecord } from "@cheeses/shared";
 import { Modal, Radio, Typography, theme } from "antd";
 import { useEffect, useState } from "react";
-import { PASSAGE_LINK_RELATION_LABELS } from "./search-workbench-helpers";
+
+const COUNTERPART_MODAL_TITLES: Record<PassageLinkRelationType, string> = {
+  corrects: "当前原段更正了哪一段？",
+  followup: "当前原段是哪一段的后续？",
+  same_event: "当前原段与哪一段是同一事件？",
+};
 
 export interface PassageLinkCounterpartModalProps {
   open: boolean;
@@ -32,12 +37,12 @@ export function PassageLinkCounterpartModal({
   }, [open]);
 
   const selectedPeer = candidates.find((c) => c.passage_id === selectedId) ?? null;
-  const relationLabel = relationType ? PASSAGE_LINK_RELATION_LABELS[relationType] : "关联";
+  const modalTitle = relationType ? COUNTERPART_MODAL_TITLES[relationType] : "选择原记录";
 
   return (
     <Modal
       open={open}
-      title={`选择被「${relationLabel}」的原段`}
+      title={modalTitle}
       onCancel={onCancel}
       onOk={async () => {
         if (!selectedPeer) return;
@@ -65,7 +70,7 @@ export function PassageLinkCounterpartModal({
               border: `1px solid ${token.colorBorderSecondary}`,
             }}
           >
-            <DetailSectionLabel label="当前原段（目标）" />
+            <DetailSectionLabel label="当前原段" />
             <div className="micro font-mono" style={{ color: token.colorTextTertiary }}>
               {targetPassage.document_title || targetPassage.relative_path} L
               {targetPassage.start_line}
@@ -77,7 +82,7 @@ export function PassageLinkCounterpartModal({
         ) : null}
 
         <div className="space-y-2">
-          <DetailSectionLabel label="选择对端原段（来源）" meta={candidates.length} />
+          <DetailSectionLabel label="原记录" meta={candidates.length} />
           <Radio.Group
             value={selectedId}
             onChange={(event) => setSelectedId(String(event.target.value))}

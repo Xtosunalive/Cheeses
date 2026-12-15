@@ -136,16 +136,19 @@ export class PassageIssuesService {
 
     items.sort((a, b) => a.relative_path.localeCompare(b.relative_path));
     if (corruptError) {
+      console.warn("[PassageIssuesService] passage-links.json corrupt:", corruptError);
       items.unshift({
         document_id: "__cheeses_passage_links__",
         relative_path: ".cheeses/passage-links.json",
-        title: "原段关联索引文件 (.cheeses/passage-links.json)",
+        title: "原段关联索引文件",
         issues: ["ingest_failure"],
-        ingest_error: `${corruptError}（原段检索已降级为无关联模式，请修复或从备份恢复）`,
+        ingest_error:
+          "关联文件已损坏，无法解析；原段检索已降级为无关联模式，请修复该文件或从备份恢复",
         pii_hits: [],
         needs_review_links: [],
         external_exposure_status: "not_exposed",
         exposed_domains: [],
+        target_action: "backup_restore",
       });
     }
     return { items, total: items.length };

@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
+import { PassageLinkCounterpartModal } from "@/features/search/PassageLinkCounterpartModal";
 import { SearchPassageCard } from "@/features/search/SearchPassageCard";
 import { hitToConceptDisplayNode } from "@/features/search/search-workbench-helpers";
 import { DocumentMismatchBanner } from "@/features/sources/DocumentMismatchBanner";
 import { MismatchReassignModal } from "@/features/sources/MismatchReassignModal";
+import { ProblemFilesView } from "@/features/sources/ProblemFilesView";
 import { extractDocumentParagraphCandidates } from "@/features/sources/problem-files-helpers";
 import { apiClient } from "@/lib/api-client";
 import { passagesApiClient } from "@/lib/api-client-passages";
@@ -205,5 +207,73 @@ describe("v3.6 passages UI helpers and components", () => {
     expect(screen.getByText("日期未知")).toBeTruthy();
     await user.click(screen.getByTestId("passage-mark-corrects-p-1"));
     expect(onMarkLink).toHaveBeenCalledWith(passage, "corrects");
+  });
+
+  it("ProblemFilesView renders backup_restore action without calling onOpenDocumentLine", async () => {
+    const item: ProblemFileItem = {
+      document_id: "__cheeses_passage_links__",
+      relative_path: ".cheeses/passage-links.json",
+      title: "原段关联索引文件",
+      issues: ["ingest_failure"],
+      ingest_error:
+        "关联文件已损坏，无法解析；原段检索已降级为无关联模式，请修复该文件或从备份恢复",
+      pii_hits: [],
+      needs_review_links: [],
+      external_exposure_status: "not_exposed",
+      exposed_domains: [],
+      target_action: "backup_restore",
+    };
+    vi.mocked(passagesApiClient.listProblemFiles).mockResolvedValueOnce({
+      items: [item],
+      total: 1,
+    });
+    const onOpenDocumentLine = vi.fn();
+    const qc = createInteractiveQueryClient();
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={qc}>
+        <ProblemFilesView onOpenDocumentLine={onOpenDocumentLine} />
+      </QueryClientProvider>,
+    );
+    const jumpBtn = await screen.findByTestId("problem-file-jump-__cheeses_passage_links__");
+    expect(jumpBtn.textContent).toContain("前往备份与恢复");
+    await user.click(jumpBtn);
+    expect(onOpenDocumentLine).not.toHaveBeenCalled();
+    expect(window.location.hash).toBe("#/settings/backup");
+  });
+
+  it("PassageLinkCounterpartModal renders relation-specific copy without 来源 or 目标", () => {
+    const target = {
+      passage_id: "p-target",
+      document_id: "doc-1",
+      relative_path: "notes/t.md",
+      document_title: "当前文档",
+      passage_kind: "prose",
+      start_line: 10,
+      end_line: 11,
+      content: "当前原段正文",
+      block_id: null,
+      event_date: null,
+      match_mode: "same_passage",
+      score: 1,
+      pii_tagged: false,
+      links: [],
+    } as unknown as PassageRecord;
+    const cand = { ...target, passage_id: "p-src", start_line: 2, content: "历史记录正文" };
+
+    render(
+      <PassageLinkCounterpartModal
+        open
+        relationType="followup"
+        targetPassage={target}
+        candidates={[cand]}
+        onCancel={vi.fn()}
+        onConfirm={vi.fn(async () => undefined)}
+      />,
+    );
+    expect(screen.getByText("当前原段是哪一段的后续？")).toBeTruthy();
+    expect(screen.getByText("当前原段")).toBeTruthy();
+    expect(screen.getByText("原记录")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/来源|目标/);
   });
 });

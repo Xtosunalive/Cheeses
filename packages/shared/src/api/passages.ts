@@ -203,6 +203,7 @@ export const ProblemFileItemSchema = z.strictObject({
   needs_review_links: z.array(ProblemFileNeedsReviewLinkSchema),
   external_exposure_status: z.enum(["exposed_via_domain", "not_exposed", "restricted"]),
   exposed_domains: z.array(z.string()),
+  target_action: z.enum(["document", "backup_restore"]).optional(),
 });
 export type ProblemFileItem = z.infer<typeof ProblemFileItemSchema>;
 

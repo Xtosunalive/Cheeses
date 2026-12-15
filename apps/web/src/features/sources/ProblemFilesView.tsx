@@ -182,14 +182,27 @@ export function ProblemFilesView({ onOpenDocumentLine }: ProblemFilesViewProps) 
                     </div>
 
                     <div className="flex shrink-0 items-center gap-2">
-                      <Button
-                        size="small"
-                        type="text"
-                        onClick={() => onOpenDocumentLine(item.document_id, primaryLine)}
-                        data-testid={`problem-file-jump-${item.document_id}`}
-                      >
-                        {primaryLine ? `定位第 ${primaryLine} 行` : "打开文档"}
-                      </Button>
+                      {item.target_action === "backup_restore" ? (
+                        <Button
+                          size="small"
+                          type="text"
+                          onClick={() => {
+                            window.location.hash = "#/settings/backup";
+                          }}
+                          data-testid={`problem-file-jump-${item.document_id}`}
+                        >
+                          前往备份与恢复
+                        </Button>
+                      ) : (
+                        <Button
+                          size="small"
+                          type="text"
+                          onClick={() => onOpenDocumentLine(item.document_id, primaryLine)}
+                          data-testid={`problem-file-jump-${item.document_id}`}
+                        >
+                          {primaryLine ? `定位第 ${primaryLine} 行` : "打开文档"}
+                        </Button>
+                      )}
                     </div>
                   </div>
                 );

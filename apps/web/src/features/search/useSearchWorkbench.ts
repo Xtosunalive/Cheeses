@@ -215,7 +215,7 @@ export function useSearchWorkbench(initialQuery: string) {
         });
         const peerName = counterpart.document_title || counterpart.relative_path;
         toast.success(
-          `已标为${PASSAGE_LINK_RELATION_LABELS[relationType]}（关联「${peerName} L${counterpart.start_line}」→ 当前原段）`,
+          `已标为${PASSAGE_LINK_RELATION_LABELS[relationType]}，原记录：「${peerName} L${counterpart.start_line}」`,
         );
         setRefreshTick((t) => t + 1);
         await queryClient.invalidateQueries({ queryKey: queryKeys.problemFiles });

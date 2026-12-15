@@ -1,4 +1,6 @@
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -107,5 +109,66 @@ describe("docs hygiene guard (ADR-101)", () => {
       }
     }
     expect(unbound).toEqual([]);
+  });
+
+  it("blocks commits containing GitHub closing keywords + #N in .githooks/pre-push while allowing plain #N", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "cheeses-prepush-"));
+    try {
+      const binDir = path.join(tmpDir, "bin");
+      fs.mkdirSync(binDir, { recursive: true });
+      const pnpmStub = path.join(binDir, process.platform === "win32" ? "pnpm.cmd" : "pnpm");
+      fs.writeFileSync(
+        pnpmStub,
+        process.platform === "win32" ? "@echo off\r\nexit /b 0\r\n" : "#!/bin/sh\nexit 0\n",
+        "utf8",
+      );
+      fs.chmodSync(pnpmStub, 0o755);
+
+      const repoDir = path.join(tmpDir, "repo");
+      fs.mkdirSync(repoDir, { recursive: true });
+      const runGit = (args: string[]) =>
+        execFileSync("git", args, { cwd: repoDir, encoding: "utf8" }).trim();
+
+      runGit(["init"]);
+      runGit(["config", "user.email", "test@example.com"]);
+      runGit(["config", "user.name", "Test User"]);
+      fs.writeFileSync(path.join(repoDir, "a.txt"), "1\n", "utf8");
+      runGit(["add", "a.txt"]);
+      runGit(["commit", "-m", "chore: base"]);
+      const baseSha = runGit(["rev-parse", "HEAD"]);
+
+      const runHook = (headSha: string) =>
+        spawnSync("sh", [path.join(REPO_ROOT, ".githooks/pre-push")], {
+          cwd: repoDir,
+          input: `refs/heads/main ${headSha} refs/heads/main ${baseSha}\n`,
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ""}`,
+          },
+        });
+
+      // 1. 仅写编号：放行
+      fs.writeFileSync(path.join(repoDir, "a.txt"), "2\n", "utf8");
+      runGit(["add", "a.txt"]);
+      runGit(["commit", "-m", "fix(web): handle edge case (#127)"]);
+      expect(runHook(runGit(["rev-parse", "HEAD"])).status).toBe(0);
+
+      // 2. 中文「参考 #12」：放行
+      fs.writeFileSync(path.join(repoDir, "a.txt"), "3\n", "utf8");
+      runGit(["add", "a.txt"]);
+      runGit(["commit", "-m", "docs: 参考 #12 补充说明"]);
+      expect(runHook(runGit(["rev-parse", "HEAD"])).status).toBe(0);
+
+      // 3. 含关闭关键字：拦截
+      fs.writeFileSync(path.join(repoDir, "a.txt"), "4\n", "utf8");
+      runGit(["add", "a.txt"]);
+      runGit(["commit", "-m", "fix: resolve issue", "-m", "Closes #127"]);
+      const blocked = runHook(runGit(["rev-parse", "HEAD"]));
+      expect(blocked.status).not.toBe(0);
+      expect(`${blocked.stdout}${blocked.stderr}`).toContain("看板关闭纪律");
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

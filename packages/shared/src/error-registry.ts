@@ -146,4 +146,8 @@ export const ERROR_REGISTRY: Record<ErrorCode, { status: number; userMessage: st
     status: 409,
     userMessage: "当前服务已切换至其他知识库，本次写入已拦截，请先保存草稿后刷新页面。",
   },
+  PASSAGE_LINKS_CORRUPT: {
+    status: 409,
+    userMessage: "原段关联文件已损坏，暂不能建立、撤销或重指认关联。",
+  },
 };

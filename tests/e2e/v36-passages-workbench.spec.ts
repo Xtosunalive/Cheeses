@@ -141,10 +141,12 @@ test.describe("v3.6 M37 passages workbench and problem files (剧本 26-27 / EC-
     await page.getByTestId(`passage-expand-context-${passageId}`).click();
     await page.getByTestId(`passage-mark-corrects-${passageId}`).click();
     const counterpartModal = page.getByTestId("passage-counterpart-modal");
-    if (await counterpartModal.isVisible().catch(() => false)) {
-      await counterpartModal.locator(".ant-radio-wrapper").first().click();
-      await counterpartModal.getByRole("button", { name: "确认关联" }).click();
-    }
+    await expect(counterpartModal).toBeVisible();
+    await expect(counterpartModal.getByText("当前原段更正了哪一段？")).toBeVisible();
+    await expect(counterpartModal.getByRole("button", { name: "确认关联" })).toBeDisabled();
+    await counterpartModal.locator(".ant-radio-wrapper").first().click();
+    await expect(counterpartModal.getByRole("button", { name: "确认关联" })).toBeEnabled();
+    await counterpartModal.getByRole("button", { name: "确认关联" }).click();
     await expect(page.getByTestId(`passage-followups-${passageId}`)).toBeVisible();
 
     const undoBtn = page.locator('[data-testid^="passage-undo-mark-"]').first();

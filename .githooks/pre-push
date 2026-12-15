@@ -6,6 +6,34 @@
 
 set -e
 
+ZERO_SHA="0000000000000000000000000000000000000000"
+CLOSING_KEYWORD_RE='\b(fix(es|ed)?|close(s|d)?|resolve(s|d)?)\s*:?\s+#\d+'
+
+while read -r _local_ref local_sha _remote_ref remote_sha; do
+  [ -z "$local_sha" ] && continue
+  [ "$local_sha" = "$ZERO_SHA" ] && continue
+
+  if [ "$remote_sha" = "$ZERO_SHA" ]; then
+    COMMITS=$(git rev-list "$local_sha" --not --remotes || true)
+  else
+    COMMITS=$(git rev-list "${remote_sha}..${local_sha}" || true)
+  fi
+
+  for sha in $COMMITS; do
+    MSG=$(git log -n 1 --format=%B "$sha")
+    if printf '%s' "$MSG" | node -e '
+      const fs = require("node:fs");
+      const msg = fs.readFileSync(0, "utf8");
+      const re = new RegExp(process.argv[1], "i");
+      process.exit(re.test(msg) ? 0 : 1);
+    ' "$CLOSING_KEYWORD_RE"; then
+      echo "❌ 推送拦截（看板关闭纪律）：提交 ${sha} 的提交信息包含会自动关闭 Issue 的关键字 + #编号。"
+      echo "请改写提交信息（仅写 #编号，如 (#127)，不要写 fixes/closes/resolves #N）后再推送。"
+      exit 1
+    fi
+  done
+done
+
 if [ "${SKIP_PREVIEW_GATE:-0}" != "1" ] && git rev-parse --verify origin/main >/dev/null 2>&1; then
   NEW_PAGES=$(git diff --name-only --diff-filter=A origin/main...HEAD -- 'apps/web/src/features/*.tsx' 'apps/web/src/features/**/*.tsx' \
     | grep -E '(View|Panel|Page|Overview|Modal)\.tsx$' || true)
