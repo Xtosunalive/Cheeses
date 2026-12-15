@@ -106,6 +106,16 @@ describe("别名词典参与检索（ADR-113 / AC-R21-01 / AC-R21-02）", () => 
     expect(searchBody.documents.map((d) => d.relative_path)).toContain("notes/prompt-guide.md");
   });
 
+  it("keeps the complete code when a glossary entry matches its prefix", async () => {
+    const { app } = await setupApp({
+      "notes/code.md": "工单 HX-09",
+      "notes/noise.md": "盒芯-090",
+    });
+    await addAlias(app, "盒芯", ["HX"]);
+    const rows = await searchPassages(app, "HX-09");
+    expect(rows.map((row) => row.relative_path)).toEqual(["notes/code.md"]);
+  });
+
   it("does not trigger short ASCII aliases inside other words", async () => {
     const { app } = await setupApp({
       "notes/email.md": "Send the weekly email digest every Monday.",

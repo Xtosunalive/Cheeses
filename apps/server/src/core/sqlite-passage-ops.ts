@@ -10,6 +10,11 @@ import {
   listPassageLinksProjectionStatusOp,
   replacePassageLinksProjectionOp,
 } from "./sqlite-passage-links.js";
+import {
+  getPassageRowByIdOp,
+  iteratePassagesFtsOp,
+  listAdjacentPassageRowsOp,
+} from "./sqlite-passage-rows.js";
 
 /**
  * `.cheeses/index.sqlite` v3.6 原段增量索引与查询原语（契约 06 §一.3 / §三.8）：
@@ -37,70 +42,25 @@ export interface PassageFtsHitRow extends PassageIndexRow {
   readonly bm25_rank: number;
 }
 
-interface RawPassageRow {
-  passage_id: string;
-  document_id: string;
-  heading_path_json: string;
-  passage_kind: string;
-  block_id: string | null;
-  start_line: number;
-  end_line: number;
-  char_count: number;
-  passage_hash: string;
-  anchors_json: string;
-  event_date: string | null;
-  ordinal: number;
-  bm25_rank?: number;
+function preparePassageInserts(db: Database.Database) {
+  const insertPassageStmt = db.prepare(
+    `INSERT INTO passages (
+      passage_id, document_id, doc_content_hash, heading_path_json, passage_kind,
+      block_id, start_line, end_line, char_count, passage_hash,
+      anchors_json, event_date, ordinal
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  );
+  const insertFtsStmt = db.prepare(
+    `INSERT INTO fts_passages (
+      passage_id, document_id, heading_text, body_segmented, anchors_text
+    ) VALUES (?, ?, ?, ?, ?)`,
+  );
+
+  return { insertPassageStmt, insertFtsStmt };
 }
 
-function hydratePassageRow(raw: RawPassageRow): PassageIndexRow {
-  let headingPath: string[] = [];
-  try {
-    const parsed = JSON.parse(raw.heading_path_json);
-    if (Array.isArray(parsed)) {
-      headingPath = parsed.filter((item): item is string => typeof item === "string");
-    }
-  } catch {
-    headingPath = [];
-  }
-
-  let anchors: PassageAnchors = {
-    tags: [],
-    codes: [],
-    versions: [],
-    wikilinks: [],
-    project_scope: null,
-  };
-  try {
-    const parsed = JSON.parse(raw.anchors_json) as Partial<PassageAnchors> | null;
-    if (parsed && typeof parsed === "object") {
-      anchors = {
-        tags: Array.isArray(parsed.tags) ? parsed.tags : [],
-        codes: Array.isArray(parsed.codes) ? parsed.codes : [],
-        versions: Array.isArray(parsed.versions) ? parsed.versions : [],
-        wikilinks: Array.isArray(parsed.wikilinks) ? parsed.wikilinks : [],
-        project_scope: typeof parsed.project_scope === "string" ? parsed.project_scope : null,
-      };
-    }
-  } catch {
-    // fallback to empty anchors
-  }
-
-  return {
-    passage_id: raw.passage_id,
-    document_id: raw.document_id,
-    heading_path: headingPath,
-    passage_kind: raw.passage_kind as PassageKind,
-    block_id: raw.block_id,
-    start_line: raw.start_line,
-    end_line: raw.end_line,
-    char_count: raw.char_count,
-    passage_hash: raw.passage_hash,
-    anchors,
-    event_date: raw.event_date,
-    ordinal: raw.ordinal,
-  };
-}
+// 原段锚点规则升级时一次性重算派生索引，保持文档哈希、原段 ID 与手动关联稳定。
+const PARSER_REVISION = "2";
 
 function syncPassagesIncrementalOp(
   db: Database.Database,
@@ -135,33 +95,32 @@ function syncPassagesIncrementalOp(
     }
   }
 
+  const needsReindex =
+    db
+      .prepare("SELECT value FROM schema_meta WHERE key = 'passage_parser_revision'")
+      .pluck()
+      .get() !== PARSER_REVISION;
   const docsToParse: RuntimeDocument[] = [];
   for (const [docId, doc] of activeMap) {
     const currentHash = doc.document.content_hash ?? doc.document.acknowledged_hash;
     const indexedHash = existingHashByDoc.get(docId);
-    if (indexedHash === undefined || indexedHash !== currentHash) {
+    if (needsReindex || indexedHash !== currentHash) {
       docsToParse.push(doc);
     }
   }
 
-  if (orphanDocIds.length === 0 && docsToParse.length === 0) {
+  if (!needsReindex && orphanDocIds.length === 0 && docsToParse.length === 0) {
     return { updatedDocs: 0, prunedDocs: 0 };
   }
 
-  const insertPassageStmt = db.prepare(
-    `INSERT INTO passages (
-      passage_id, document_id, doc_content_hash, heading_path_json, passage_kind,
-      block_id, start_line, end_line, char_count, passage_hash,
-      anchors_json, event_date, ordinal
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  );
-  const insertFtsStmt = db.prepare(
-    `INSERT INTO fts_passages (
-      passage_id, document_id, heading_text, body_segmented, anchors_text
-    ) VALUES (?, ?, ?, ?, ?)`,
-  );
+  const { insertPassageStmt, insertFtsStmt } = preparePassageInserts(db);
 
   const tx = db.transaction(() => {
+    if (needsReindex) {
+      db.prepare(
+        "INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('passage_parser_revision', ?)",
+      ).run(PARSER_REVISION);
+    }
     for (const orphanId of orphanDocIds) {
       deleteDocumentPassagesOp(db, orphanId);
     }
@@ -218,81 +177,11 @@ function writePassagesWithStatements(
     insertFtsStmt.run(
       p.passage_id,
       p.document_id,
-      segmentTextForFts(p.heading_path.join(" ")),
-      segmentTextForFts(p.raw_text),
+      segmentTextForFts(p.heading_path.join(" ").normalize("NFKC")),
+      segmentTextForFts(p.raw_text.normalize("NFKC")),
       segmentTextForFts(anchorsText),
     );
   }
-}
-
-function queryPassagesFtsOp(
-  db: Database.Database,
-  matchExpr: string,
-  limit = 200,
-): PassageFtsHitRow[] {
-  if (!matchExpr) return [];
-  const rows = db
-    .prepare(
-      `SELECT p.*, bm25(fts_passages, 0.0, 0.0, 2.0, 1.0, 2.5) AS bm25_rank
-       FROM fts_passages f
-       JOIN passages p ON p.passage_id = f.passage_id
-       WHERE fts_passages MATCH ?
-       ORDER BY bm25_rank ASC
-       LIMIT ?`,
-    )
-    .all(matchExpr, limit) as RawPassageRow[];
-
-  return rows.map((row) => ({
-    ...hydratePassageRow(row),
-    bm25_rank: typeof row.bm25_rank === "number" ? row.bm25_rank : 0,
-  }));
-}
-
-function getPassageRowByIdOp(db: Database.Database, passageId: string): PassageIndexRow | null {
-  const row = db.prepare("SELECT * FROM passages WHERE passage_id = ?").get(passageId) as
-    | RawPassageRow
-    | undefined;
-  return row ? hydratePassageRow(row) : null;
-}
-
-function listAdjacentPassageRowsOp(
-  db: Database.Database,
-  documentId: string,
-  ordinal: number,
-  before: number,
-  after: number,
-): { before: PassageIndexRow[]; after: PassageIndexRow[] } {
-  const beforeRows =
-    before > 0
-      ? (
-          db
-            .prepare(
-              `SELECT * FROM passages
-             WHERE document_id = ? AND ordinal < ?
-             ORDER BY ordinal DESC
-             LIMIT ?`,
-            )
-            .all(documentId, ordinal, before) as RawPassageRow[]
-        )
-          .reverse()
-          .map(hydratePassageRow)
-      : [];
-
-  const afterRows =
-    after > 0
-      ? (
-          db
-            .prepare(
-              `SELECT * FROM passages
-             WHERE document_id = ? AND ordinal > ?
-             ORDER BY ordinal ASC
-             LIMIT ?`,
-            )
-            .all(documentId, ordinal, after) as RawPassageRow[]
-        ).map(hydratePassageRow)
-      : [];
-
-  return { before: beforeRows, after: afterRows };
 }
 
 export class SqlitePassageEngine {
@@ -305,8 +194,12 @@ export class SqlitePassageEngine {
     return syncPassagesIncrementalOp(this.getDb(), activeDocuments);
   }
 
-  queryFts(matchExpr: string, limit = 200): PassageFtsHitRow[] {
-    return queryPassagesFtsOp(this.getDb(), matchExpr, limit);
+  iterateFts(matchExpr: string) {
+    return iteratePassagesFtsOp(this.getDb(), matchExpr);
+  }
+
+  queryFts(matchExpr: string, limit: number): PassageFtsHitRow[] {
+    return [...iteratePassagesFtsOp(this.getDb(), matchExpr, limit)];
   }
 
   getById(passageId: string): PassageIndexRow | null {
@@ -369,18 +262,7 @@ export function upsertDocumentPassagesOp(db: Database.Database, doc: RuntimeDocu
     return;
   }
 
-  const insertPassageStmt = db.prepare(
-    `INSERT INTO passages (
-      passage_id, document_id, doc_content_hash, heading_path_json, passage_kind,
-      block_id, start_line, end_line, char_count, passage_hash,
-      anchors_json, event_date, ordinal
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  );
-  const insertFtsStmt = db.prepare(
-    `INSERT INTO fts_passages (
-      passage_id, document_id, heading_text, body_segmented, anchors_text
-    ) VALUES (?, ?, ?, ?, ?)`,
-  );
+  const { insertPassageStmt, insertFtsStmt } = preparePassageInserts(db);
   writePassagesWithStatements(db, doc, insertPassageStmt, insertFtsStmt);
 }
 

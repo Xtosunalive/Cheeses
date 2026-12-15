@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type {
   PassageContextResponse,
   PassageSearchQuery,
@@ -43,7 +44,31 @@ export class PassageRetrievalService {
 
   async search(query: PassageSearchQuery, actor?: ActorFilter): Promise<PassageSearchResponse> {
     const libraryId = this.getLibraryId();
-    const indexEpoch = this.getIndexEpoch();
+    const passagesEngine = this.store.passages;
+    if (!passagesEngine) {
+      return { items: [], next_cursor: null, total: 0 };
+    }
+
+    const activeLinks = passagesEngine
+      .listActivePassageLinks()
+      .filter(
+        (link) =>
+          isDocReadable(this.store.documentsById.get(link.source_document_id), actor) &&
+          isDocReadable(this.store.documentsById.get(link.target_document_id), actor),
+      );
+    // 读者或关联改变会重排可见条目。游标只带摘要，不写入身份、查询或关联明文。
+    const reader = actor && "user_id" in actor ? [actor.user_id, actor.system_role] : actor?.kind;
+    const scope = [
+      reader,
+      query.q,
+      query.tutorial_mode,
+      query.project_scope,
+      query.dir_prefix,
+      query.passage_kind,
+      activeLinks,
+    ];
+    const scopeHash = createHash("sha256").update(JSON.stringify(scope)).digest("base64url");
+    const indexEpoch = `${this.getIndexEpoch()}:${scopeHash}`;
     const cursorState = resolveCursorOffset(query.cursor, libraryId, indexEpoch);
     if (!cursorState.ok) {
       return {
@@ -54,93 +79,8 @@ export class PassageRetrievalService {
       };
     }
 
-    const passagesEngine = this.store.passages;
-    if (!passagesEngine) {
-      return { items: [], next_cursor: null, total: 0 };
-    }
-
     const offset = cursorState.offset;
     const parsed = parsePassageQuery(query.q, query.tutorial_mode);
-    const candidateMap = new Map<
-      string,
-      {
-        row: PassageFtsHitRow;
-        scoreBoost: number;
-        matchedParsed: ParsedPassageQuery;
-        matchedAlias?: string;
-      }
-    >();
-
-    if (parsed.strictExpr) {
-      for (const row of passagesEngine.queryFts(parsed.strictExpr, 200)) {
-        candidateMap.set(row.passage_id, {
-          row,
-          scoreBoost: 1.0,
-          matchedParsed: parsed,
-        });
-      }
-    }
-
-    // 中文双字覆盖率放宽部分匹配（触发条件独立于 offset，保证游标翻页确定性）
-    if (candidateMap.size < 200 && parsed.relaxedExpr) {
-      for (const row of passagesEngine.queryFts(parsed.relaxedExpr, 200)) {
-        if (!candidateMap.has(row.passage_id)) {
-          candidateMap.set(row.passage_id, {
-            row,
-            scoreBoost: 0.4,
-            matchedParsed: parsed,
-          });
-        }
-      }
-    }
-
-    // 全局别名词典双向查询扩展（ADR-113：同 D4 下原词直接命中优先，别名命中带 matched_alias）
-    const glossary = this.store.getOntology().alias_glossary;
-    for (const { query: altQ, via } of expandQueryWithAliasGlossary(query.q, glossary)) {
-      const altParsed = parsePassageQuery(altQ, query.tutorial_mode);
-      if (altParsed.strictExpr) {
-        for (const row of passagesEngine.queryFts(altParsed.strictExpr, 200)) {
-          if (!candidateMap.has(row.passage_id)) {
-            candidateMap.set(row.passage_id, {
-              row,
-              scoreBoost: 0.9,
-              matchedParsed: altParsed,
-              matchedAlias: via,
-            });
-          }
-        }
-      }
-      if (candidateMap.size < 200 && altParsed.relaxedExpr) {
-        for (const row of passagesEngine.queryFts(altParsed.relaxedExpr, 200)) {
-          if (!candidateMap.has(row.passage_id)) {
-            candidateMap.set(row.passage_id, {
-              row,
-              scoreBoost: 0.35,
-              matchedParsed: altParsed,
-              matchedAlias: via,
-            });
-          }
-        }
-      }
-    }
-
-    if (this.vectorProvider) {
-      const vecHits = await this.vectorProvider.recall(query.q, 50);
-      for (const hit of vecHits) {
-        if (!candidateMap.has(hit.passage_id)) {
-          const row = passagesEngine.getById(hit.passage_id);
-          if (row) {
-            candidateMap.set(hit.passage_id, {
-              row: { ...row, bm25_rank: -hit.score },
-              scoreBoost: 0.5,
-              matchedParsed: parsed,
-            });
-          }
-        }
-      }
-    }
-
-    const activeLinks = passagesEngine.listActivePassageLinks();
     const hasActiveLinkForRow = (row: {
       document_id: string;
       block_id: string | null;
@@ -168,28 +108,71 @@ export class PassageRetrievalService {
       });
 
     const scored: ScoredPassage[] = [];
-    for (const { row, scoreBoost, matchedParsed, matchedAlias } of candidateMap.values()) {
+    const seen = new Set<string>();
+    const pageEnd = offset + query.limit;
+    let lastDocumentId: string | undefined;
+    let lines: string[] = [];
+    const consider = (
+      row: PassageFtsHitRow,
+      scoreBoost: number,
+      terms: ParsedPassageQuery,
+      alias?: string,
+    ) => {
+      if (seen.has(row.passage_id)) return;
       const doc = this.store.documentsById.get(row.document_id);
-      if (!isDocReadable(doc, actor)) continue;
-      if (!matchesPassageFilters(row, doc, query)) continue;
-
+      if (!isDocReadable(doc, actor) || !matchesPassageFilters(row, doc, query)) return;
+      if (lastDocumentId !== row.document_id) {
+        lines = (doc.content_markdown ?? "").split(/\r?\n/);
+        lastDocumentId = row.document_id;
+      }
       const candidate = scorePassageCandidate(
         row,
         row.bm25_rank,
         scoreBoost,
         doc,
-        matchedParsed,
+        terms,
         hasActiveLinkForRow(row),
-        matchedAlias,
+        alias,
+        lines
+          .slice(row.start_line - 1, row.end_line)
+          .join("\n")
+          .trim(),
       );
-      if (candidate) {
-        scored.push(candidate);
+      if (!candidate) return;
+      seen.add(row.passage_id);
+      scored.push(candidate);
+      // 全量计数，分批只保留可能进入本页的记录，避免宽泛查询常驻所有原文。
+      if (scored.length >= pageEnd + Math.max(256, pageEnd)) {
+        scored.sort(compareScoredPassages);
+        scored.length = pageEnd;
+      }
+    };
+
+    const collect = (terms: ParsedPassageQuery, alias?: string) => {
+      for (const row of passagesEngine.iterateFts(terms.strictExpr)) {
+        consider(row, alias ? 0.9 : 1, terms, alias);
+      }
+      for (const row of passagesEngine.iterateFts(terms.relaxedExpr)) {
+        consider(row, alias ? 0.35 : 0.4, terms, alias);
+      }
+    };
+    collect(parsed);
+    const glossary = this.store.getOntology().alias_glossary;
+    for (const { query: altQ, via } of expandQueryWithAliasGlossary(query.q, glossary)) {
+      const alternate = parsePassageQuery(altQ, query.tutorial_mode);
+      if (parsed.exactTokens.every((token) => alternate.exactTokens.includes(token))) {
+        collect(alternate, via);
+      }
+    }
+    if (this.vectorProvider) {
+      for (const hit of await this.vectorProvider.recall(query.q, 50)) {
+        const row = passagesEngine.getById(hit.passage_id);
+        if (row) consider({ ...row, bm25_rank: -hit.score }, 0.5, parsed);
       }
     }
 
     scored.sort(compareScoredPassages);
-
-    const total = scored.length;
+    const total = seen.size;
     const pageItems = scored.slice(offset, offset + query.limit).map((item) => item.record);
     const nextOffset = offset + pageItems.length;
     const nextCursor =

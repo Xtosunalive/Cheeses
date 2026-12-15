@@ -146,6 +146,9 @@ describe("domains/passages/followups-service (R22 / AC-R21-02)", () => {
     const linkedDoc = docs.find((d) => d.document.relative_path === "notes/quote-linked.md")!;
     const followupDoc = docs.find((d) => d.document.relative_path === "notes/followup-doc.md")!;
 
+    const query = { q: "锚点Q1", limit: 1, tutorial_mode: false };
+    const first = await services.passageRetrieval.search(query);
+    expect(first.next_cursor).toBeTruthy();
     await services.passageLinks.createLink(
       {
         relation_type: "followup",
@@ -169,6 +172,8 @@ describe("domains/passages/followups-service (R22 / AC-R21-02)", () => {
       ownerAuth(),
     );
 
+    const stale = await services.passageRetrieval.search({ ...query, cursor: first.next_cursor! });
+    expect(stale.cursor_invalidated).toBe(true);
     const res = await app.request(`/api/passages/search?q=${encodeURIComponent("锚点Q1")}`);
     expect(res.status).toBe(200);
     const body = (await res.json()) as {

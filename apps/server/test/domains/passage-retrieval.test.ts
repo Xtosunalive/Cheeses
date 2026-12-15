@@ -52,6 +52,63 @@ describe("M35 domains/passages/retrieval", () => {
     expect(resVer.items.map((i) => i.relative_path)).toEqual(["notes/p18.md"]);
   });
 
+  it("checks hyphenated codes and dotted versions against their complete original spelling", async () => {
+    const store = await setupVault({
+      "notes/target.md": "处理 HX-09，光盒 3.8.",
+      "notes/near.md": "HX-090、AC-HX-09、HX-09-B、HX 09。光盒 3.80、3.8.1、3-8、v3.8。",
+      "notes/other.md": "HX-09 更新后使用 v3.8。",
+    });
+    const service = new PassageRetrievalService(store);
+    const find = (q: string) => service.search({ q, limit: 20, tutorial_mode: false });
+    const exact = await find("ＨＸ-０９");
+    expect(exact.items.map((item) => item.relative_path)).toEqual([
+      "notes/other.md",
+      "notes/target.md",
+    ]);
+    expect(exact.items[0]?.anchors.codes).toEqual(["hx-09"]);
+    expect((await find("处理HX-09")).total).toBe(1);
+    for (const q of ["3.8", "光盒 3.8", "光盒3.8"]) {
+      const version = await find(q);
+      expect(version.items.map((item) => item.relative_path)).toEqual(["notes/target.md"]);
+      expect(version.items[0]?.anchors.versions).toEqual([]);
+    }
+    expect((await find("v3.8")).total).toBe(2);
+    expect((await find("HX-09 3.80")).total).toBe(0);
+  });
+
+  it("normalizes ordinary fullwidth words and excludes hyphenated format anchors", async () => {
+    const store = await setupVault({ "notes/format.md": "ＡＢＣ UTF-8 SHA-256 MP-4 HX-09" });
+    const service = new PassageRetrievalService(store);
+    for (const q of ["ＡＢＣ", "abc"]) {
+      const result = await service.search({ q, limit: 10, tutorial_mode: false });
+      expect(result.items[0]?.anchors.codes).toEqual(["hx-09"]);
+    }
+  });
+
+  it("pages all eligible hits including relaxed matches beyond 200 and filters before counting", async () => {
+    const paragraphs = Array.from({ length: 540 }, (_, i) => `归还 核对 第${i}项`);
+    const store = await setupVault({
+      "notes/a.md": paragraphs.join("\n\n"),
+      "notes/b.md":
+        "---\nproject: West\ndate: 2026-01-01\n---\n归还 核对 额外说明。\n\n归还 另一次。",
+    });
+    const service = new PassageRetrievalService(store);
+    const query = { q: "归还 核对", limit: 20, tutorial_mode: false };
+    const selected = await service.search({ ...query, project_scope: "West" });
+    expect(selected.total).toBe(2);
+    const ids = new Set<string>();
+    let cursor: string | undefined;
+    for (let page = 0; page < 28; page++) {
+      const result = await service.search({ ...query, cursor });
+      expect(result.total).toBe(542);
+      if (page === 0) expect(result.items[0]?.relative_path).toBe("notes/b.md");
+      for (const item of result.items) ids.add(item.passage_id);
+      expect(result.next_cursor === null).toBe(page === 27);
+      cursor = result.next_cursor ?? undefined;
+    }
+    expect(ids.size).toBe(542);
+  });
+
   it("applies D4 ranking (practice/callout over blockquote by default, tutorial mode reverses) and date ordering", async () => {
     const store = await setupVault({
       "notes/quote.md": "---\ndate: 2026-12-01\n---\n> 缓存雪崩经典教材定义摘录。",
@@ -119,6 +176,11 @@ describe("M35 domains/passages/retrieval", () => {
 
     const page1 = await service.search({ q: "缓存击穿", limit: 1, tutorial_mode: false });
     expect(page1.next_cursor).toBeTruthy();
+    const switched = await service.search(
+      { q: "缓存击穿", limit: 1, cursor: page1.next_cursor!, tutorial_mode: false },
+      { user_id: "other", system_role: "owner" },
+    );
+    expect(switched.cursor_invalidated).toBe(true);
     activeLib = "lib-b";
     const page2 = await service.search({
       q: "缓存击穿",

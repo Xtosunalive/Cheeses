@@ -138,6 +138,35 @@ describe("M35 index.sqlite 3.0.0 -> 3.6.0 原地升版与增量解析清理", ()
     expect(prepareIndexForOpen(dbPath)).toBe(false);
   });
 
+  it("refreshes legacy anchors once on unchanged documents without changing passage IDs", async () => {
+    const vault = createTempVault("cheeses-v36-anchors-");
+    tmpDirs.push(vault.realDir);
+    fs.writeFileSync(path.join(vault.realDir, "event.md"), "故障 HX-09。");
+    const store = new SqliteFtsReadModelStore(vault.realDir);
+    openStores.push(store);
+    await scanLibraryCore(
+      vault.realDir,
+      store,
+      new CommandService(vault.realDir, store),
+      new RemarkWikilinkDiscoverer(),
+    );
+    const db = new Database(path.join(vault.realDir, ".cheeses", "index.sqlite"));
+    try {
+      const id = db.prepare("SELECT passage_id FROM passages").pluck().get() as string;
+      db.exec(`DELETE FROM schema_meta WHERE key = 'passage_parser_revision';
+        UPDATE passages SET anchors_json = '{}';
+        DELETE FROM fts_passages;`);
+      await store.rebuildFromDisk();
+      expect(store.passages.getById(id)?.anchors.codes).toEqual(["hx-09"]);
+      expect(
+        store.passages.queryFts('anchors_text : "hx-09"', 10).map((row) => row.passage_id),
+      ).toEqual([id]);
+      expect(store.passages.syncIncremental(store.documentsById.values()).updatedDocs).toBe(0);
+    } finally {
+      db.close();
+    }
+  });
+
   it("populates empty passages table for unchanged docs on first scan and reflects renames without ghost hits", async () => {
     const vault = createTempVault("cheeses-v36-rename-");
     tmpDirs.push(vault.realDir);
