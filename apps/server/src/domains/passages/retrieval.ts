@@ -61,23 +61,26 @@ export class PassageRetrievalService {
 
     const offset = cursorState.offset;
     const parsed = parsePassageQuery(query.q, query.tutorial_mode);
-    const candidateMap = new Map<
-      string,
-      {
-        row: PassageFtsHitRow;
-        scoreBoost: number;
-        matchedParsed: ParsedPassageQuery;
-        matchedAlias?: string;
+    interface CandidateAttempt {
+      row: PassageFtsHitRow;
+      scoreBoost: number;
+      matchedParsed: ParsedPassageQuery;
+      matchedAlias?: string;
+    }
+    // 同一原段允许保留多路召回尝试（如原词放宽命中未达 50% 覆盖率时，仍可由别名扩展命中接住）
+    const candidateMap = new Map<string, CandidateAttempt[]>();
+    const addCandidate = (attempt: CandidateAttempt) => {
+      const list = candidateMap.get(attempt.row.passage_id);
+      if (list) {
+        list.push(attempt);
+      } else {
+        candidateMap.set(attempt.row.passage_id, [attempt]);
       }
-    >();
+    };
 
     if (parsed.strictExpr) {
       for (const row of passagesEngine.queryFts(parsed.strictExpr, 200)) {
-        candidateMap.set(row.passage_id, {
-          row,
-          scoreBoost: 1.0,
-          matchedParsed: parsed,
-        });
+        addCandidate({ row, scoreBoost: 1.0, matchedParsed: parsed });
       }
     }
 
@@ -85,11 +88,7 @@ export class PassageRetrievalService {
     if (candidateMap.size < 200 && parsed.relaxedExpr) {
       for (const row of passagesEngine.queryFts(parsed.relaxedExpr, 200)) {
         if (!candidateMap.has(row.passage_id)) {
-          candidateMap.set(row.passage_id, {
-            row,
-            scoreBoost: 0.4,
-            matchedParsed: parsed,
-          });
+          addCandidate({ row, scoreBoost: 0.4, matchedParsed: parsed });
         }
       }
     }
@@ -100,26 +99,22 @@ export class PassageRetrievalService {
       const altParsed = parsePassageQuery(altQ, query.tutorial_mode);
       if (altParsed.strictExpr) {
         for (const row of passagesEngine.queryFts(altParsed.strictExpr, 200)) {
-          if (!candidateMap.has(row.passage_id)) {
-            candidateMap.set(row.passage_id, {
-              row,
-              scoreBoost: 0.9,
-              matchedParsed: altParsed,
-              matchedAlias: via,
-            });
-          }
+          addCandidate({
+            row,
+            scoreBoost: 0.9,
+            matchedParsed: altParsed,
+            matchedAlias: via,
+          });
         }
       }
       if (candidateMap.size < 200 && altParsed.relaxedExpr) {
         for (const row of passagesEngine.queryFts(altParsed.relaxedExpr, 200)) {
-          if (!candidateMap.has(row.passage_id)) {
-            candidateMap.set(row.passage_id, {
-              row,
-              scoreBoost: 0.35,
-              matchedParsed: altParsed,
-              matchedAlias: via,
-            });
-          }
+          addCandidate({
+            row,
+            scoreBoost: 0.35,
+            matchedParsed: altParsed,
+            matchedAlias: via,
+          });
         }
       }
     }
@@ -130,7 +125,7 @@ export class PassageRetrievalService {
         if (!candidateMap.has(hit.passage_id)) {
           const row = passagesEngine.getById(hit.passage_id);
           if (row) {
-            candidateMap.set(hit.passage_id, {
+            addCandidate({
               row: { ...row, bm25_rank: -hit.score },
               scoreBoost: 0.5,
               matchedParsed: parsed,
@@ -168,22 +163,29 @@ export class PassageRetrievalService {
       });
 
     const scored: ScoredPassage[] = [];
-    for (const { row, scoreBoost, matchedParsed, matchedAlias } of candidateMap.values()) {
-      const doc = this.store.documentsById.get(row.document_id);
+    for (const attempts of candidateMap.values()) {
+      const firstRow = attempts[0]?.row;
+      if (!firstRow) continue;
+      const doc = this.store.documentsById.get(firstRow.document_id);
       if (!isDocReadable(doc, actor)) continue;
-      if (!matchesPassageFilters(row, doc, query)) continue;
+      if (!matchesPassageFilters(firstRow, doc, query)) continue;
 
-      const candidate = scorePassageCandidate(
-        row,
-        row.bm25_rank,
-        scoreBoost,
-        doc,
-        matchedParsed,
-        hasActiveLinkForRow(row),
-        matchedAlias,
-      );
-      if (candidate) {
-        scored.push(candidate);
+      const hasLink = hasActiveLinkForRow(firstRow);
+      // 按召回优先级依次打分，首个通过覆盖率与精确编号校验的尝试生效（原词优先于别名）
+      for (const { row, scoreBoost, matchedParsed, matchedAlias } of attempts) {
+        const candidate = scorePassageCandidate(
+          row,
+          row.bm25_rank,
+          scoreBoost,
+          doc,
+          matchedParsed,
+          hasLink,
+          matchedAlias,
+        );
+        if (candidate) {
+          scored.push(candidate);
+          break;
+        }
       }
     }
 
