@@ -7,7 +7,7 @@ import type {
   PassageRecord,
 } from "@cheeses/shared";
 import { Alert, Button, Spin, Tooltip, Typography, theme } from "antd";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { SearchPassageFollowups } from "./SearchPassageFollowups";
 import { PASSAGE_KIND_LABELS } from "./search-workbench-helpers";
@@ -20,6 +20,7 @@ export interface SearchPassagePreviewPanelProps {
     relationType: PassageLinkRelationType,
   ) => Promise<void>;
   onUndoLink: (linkId: string) => Promise<void>;
+  onClose?: () => void;
   onOpenDocument: (documentId: string, lineNo?: number) => void;
 }
 
@@ -29,6 +30,7 @@ export function SearchPassagePreviewPanel({
   passage,
   onMarkFollowup,
   onUndoLink,
+  onClose,
   onOpenDocument,
 }: SearchPassagePreviewPanelProps) {
   const { token } = theme.useToken();
@@ -119,16 +121,30 @@ export function SearchPassagePreviewPanel({
               <span>{lineRange}</span>
             </div>
           </div>
-          <Tooltip title="打开原文定位" trigger={["hover", "focus"]}>
-            <Button
-              type="text"
-              size="small"
-              icon={<ArrowUpRight />}
-              aria-label="打开原文定位"
-              onClick={() => onOpenDocument(passage.document_id, passage.start_line)}
-              data-testid="passage-preview-open-doc"
-            />
-          </Tooltip>
+          <div className="flex shrink-0 items-center gap-0.5">
+            <Tooltip title="打开原文定位" trigger={["hover", "focus"]}>
+              <Button
+                type="text"
+                size="small"
+                icon={<ArrowUpRight />}
+                aria-label="打开原文定位"
+                onClick={() => onOpenDocument(passage.document_id, passage.start_line)}
+                data-testid="passage-preview-open-doc"
+              />
+            </Tooltip>
+            {onClose ? (
+              <Tooltip title="关闭预览" trigger={["hover", "focus"]}>
+                <Button
+                  type="text"
+                  size="small"
+                  icon={<X />}
+                  aria-label="关闭预览"
+                  onClick={onClose}
+                  data-testid="search-preview-close"
+                />
+              </Tooltip>
+            ) : null}
+          </div>
         </div>
 
         <SidePanelSection title="元信息">

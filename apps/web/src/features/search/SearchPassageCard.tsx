@@ -192,9 +192,12 @@ export function SearchPassageCard({
 
       <button
         type="button"
-        onClick={() => onSelect?.()}
+        onClick={() => {
+          if (window.getSelection()?.toString()) return;
+          onSelect?.();
+        }}
         aria-pressed={selected}
-        className="mt-2.5 block w-full cursor-pointer border-0 bg-transparent p-0 text-left"
+        className="mt-2.5 block w-full cursor-pointer select-text border-0 bg-transparent p-0 text-left"
         data-testid={`passage-select-${passage.passage_id}`}
       >
         <Typography.Paragraph className="m-0" style={{ color: token.colorText }}>

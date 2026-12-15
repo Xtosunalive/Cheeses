@@ -1,6 +1,7 @@
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import { Input, Segmented, Switch, Tooltip, theme } from "antd";
 import { Search } from "lucide-react";
+import { useEffect } from "react";
 import { SearchConceptPreviewPanel } from "./SearchConceptPreviewPanel";
 import { SearchPassagePreviewPanel } from "./SearchPassagePreviewPanel";
 import { SearchResultsList } from "./SearchResultsList";
@@ -20,10 +21,24 @@ export function SearchWorkbenchView({
 }: SearchWorkbenchViewProps) {
   const { token } = theme.useToken();
   const wb = useSearchWorkbench(initialQuery);
-  const showConcepts = wb.scope === "all" || wb.scope === "concepts";
-  const showPassages = wb.scope === "all" || wb.scope === "passages";
-  const hasVisibleConcepts = showConcepts && wb.conceptNodes.length > 0;
-  const hasVisiblePassages = showPassages && wb.passages.length > 0;
+  const hasActivePreview = Boolean(wb.activePassage || wb.activeConceptNode);
+
+  useEffect(() => {
+    if (!hasActivePreview) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (
+        document.querySelector(
+          ".ant-modal-root .ant-modal-wrap:not([style*='display: none']), .ant-popover:not(.ant-popover-hidden)",
+        )
+      ) {
+        return;
+      }
+      wb.clearSelection();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [hasActivePreview, wb.clearSelection]);
 
   return (
     <div
@@ -107,21 +122,21 @@ export function SearchWorkbenchView({
         <SearchPassagePreviewPanel
           key={wb.activePassage.passage_id}
           passage={wb.activePassage}
+          onClose={wb.clearSelection}
           onMarkFollowup={wb.handleMarkFollowup}
           onUndoLink={wb.handleUndoLink}
           onOpenDocument={onOpenDocument}
         />
-      ) : (
+      ) : wb.activeConceptNode ? (
         <SearchConceptPreviewPanel
           concept={wb.activeConceptNode}
           detail={wb.conceptDetail}
           conceptTypeLabelByKey={wb.conceptTypeLabelByKey}
           loading={wb.conceptDetailLoading}
-          hasAnyConcepts={hasVisibleConcepts}
-          hasAnyPassages={hasVisiblePassages}
+          onClose={wb.clearSelection}
           onOpenConcept={onOpenConcept}
         />
-      )}
+      ) : null}
     </div>
   );
 }

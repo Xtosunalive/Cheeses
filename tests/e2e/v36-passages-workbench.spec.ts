@@ -190,8 +190,22 @@ test.describe("v3.6 M37 passages workbench and problem files (剧本 26-27 / EC-
       followupCandidates.locator('[data-testid^="followup-mark-corrects-"]').first(),
     ).toBeVisible();
 
-    // 5. 键盘选中原段卡 → 右栏显示原段与所在文档预览；切范围页签清理残留；零结果真空态；反向搜 6 月记录 → 4 月候选只提供「标为同事件」
+    // 5. 默认未点击不展开右栏；正文支持拖选复制且不误触选中；键盘选中展开 → 关闭/切范围收起；零结果不展开右栏；反向搜 6 月记录 → 4 月候选只提供「标为同事件」
+    await expect(page.getByTestId("side-panel")).toHaveCount(0);
     const oldPassageSelectBtn = page.getByTestId(`passage-select-${passageId}`);
+    const box = await oldPassageSelectBtn.boundingBox();
+    if (!box) throw new Error("Missing passage select button bounding box");
+    await page.mouse.move(box.x + 8, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + Math.min(180, box.width - 8), box.y + box.height / 2, {
+      steps: 6,
+    });
+    await page.mouse.up();
+    const draggedText = await page.evaluate(() => window.getSelection()?.toString() ?? "");
+    expect(draggedText.length).toBeGreaterThan(0);
+    await expect(page.getByTestId("side-panel")).toHaveCount(0);
+    await page.evaluate(() => window.getSelection()?.removeAllRanges());
+
     await oldPassageSelectBtn.focus();
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("passage-preview-panel")).toBeVisible();
@@ -199,12 +213,13 @@ test.describe("v3.6 M37 passages workbench and problem files (剧本 26-27 / EC-
 
     const scopeSeg = page.getByTestId("search-scope-segmented");
     await scopeSeg.getByText("概念").click();
-    await expect(page.getByTestId("passage-preview-panel")).toHaveCount(0);
+    await expect(page.getByTestId("side-panel")).toHaveCount(0);
     await scopeSeg.getByText("全部").click();
-    await expect(page.getByTestId("passage-preview-panel")).toHaveCount(0);
+    await expect(page.getByTestId("side-panel")).toHaveCount(0);
 
     await page.getByTestId("search-workbench-input").fill("zzzz不存在的词");
-    await expect(page.getByText("没有匹配的概念或原段")).toBeVisible();
+    await expect(page.getByText("未找到匹配的概念或原段，可尝试更换关键词")).toBeVisible();
+    await expect(page.getByTestId("side-panel")).toHaveCount(0);
 
     await page.getByTestId("search-workbench-input").fill("撤回四月的碎片判断");
     const juneCard = page.locator('[data-testid^="search-passage-card-"]').first();

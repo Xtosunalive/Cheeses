@@ -62,6 +62,7 @@ export function useSearchWorkbench(initialQuery: string) {
       abortRef.current?.abort();
       setConcepts([]);
       setPassages([]);
+      setSelectedConceptId("");
       setSelectedPassageId("");
       setNextCursor(null);
       setCursorInvalidated(false);
@@ -79,6 +80,7 @@ export function useSearchWorkbench(initialQuery: string) {
     abortRef.current = controller;
     if (!isSameQueryRefresh) {
       setLoading(true);
+      setSelectedConceptId("");
       setSelectedPassageId("");
     }
     setError(null);
@@ -97,11 +99,8 @@ export function useSearchWorkbench(initialQuery: string) {
         setPassages(passageRes.items);
         setNextCursor(passageRes.next_cursor);
         setCursorInvalidated(Boolean(passageRes.cursor_invalidated));
-        const firstConcept = searchRes.concepts[0];
         setSelectedConceptId((prev) =>
-          searchRes.concepts.some((c) => (c.pending_key ?? c.id) === prev)
-            ? prev
-            : (firstConcept?.pending_key ?? firstConcept?.id ?? ""),
+          prev && searchRes.concepts.some((c) => (c.pending_key ?? c.id) === prev) ? prev : "",
         );
       })
       .catch((err: unknown) => {
@@ -158,14 +157,19 @@ export function useSearchWorkbench(initialQuery: string) {
     }
   }, []);
 
+  const clearSelection = useCallback(() => {
+    setSelectedConceptId("");
+    setSelectedPassageId("");
+  }, []);
+
   const selectConcept = useCallback((conceptId: string) => {
     setSelectedPassageId("");
-    setSelectedConceptId(conceptId);
+    setSelectedConceptId((prev) => (prev === conceptId ? "" : conceptId));
   }, []);
 
   const selectPassage = useCallback((passageId: string) => {
     setSelectedConceptId("");
-    setSelectedPassageId(passageId);
+    setSelectedPassageId((prev) => (prev === passageId ? "" : passageId));
   }, []);
 
   const activePassage = useMemo(() => {
@@ -291,6 +295,7 @@ export function useSearchWorkbench(initialQuery: string) {
     toggleConceptExpand,
     setSelectedConceptId: selectConcept,
     selectPassage,
+    clearSelection,
     conceptNodes,
     activeConceptNode: activePassage ? null : activeConceptNode,
     activePassage,

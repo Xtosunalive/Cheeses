@@ -704,23 +704,39 @@ describe("v3.6 passages UI helpers and components", () => {
     );
 
     const passageBtn = await screen.findByTestId("passage-select-p-scope");
+    // 默认未点击任何条目时不展开右侧预览栏
+    expect(screen.queryByTestId("side-panel")).toBeNull();
+
+    // 点击原段展开右栏，再次点击取消选中并自动收起
+    await user.click(passageBtn);
+    expect(await screen.findByTestId("passage-preview-panel")).toBeTruthy();
+    await user.click(passageBtn);
+    expect(screen.queryByTestId("side-panel")).toBeNull();
+
+    // 再次展开后切换范围页签清理残留并收起右栏
     await user.click(passageBtn);
     expect(await screen.findByTestId("passage-preview-panel")).toBeTruthy();
 
     const scopeSeg = screen.getByTestId("search-scope-segmented");
     await user.click(within(scopeSeg).getByText("概念"));
     expect(screen.queryByTestId("passage-preview-panel")).toBeNull();
-    expect(screen.getByText("选择左侧任意概念查看只读摘要与核心要点。")).toBeTruthy();
+    expect(screen.queryByTestId("side-panel")).toBeNull();
 
     await user.click(within(scopeSeg).getByText("全部"));
-    expect(screen.queryByTestId("passage-preview-panel")).toBeNull();
+    expect(screen.queryByTestId("side-panel")).toBeNull();
 
+    // 点击概念展开右栏，点关闭按钮收起
     await user.click(screen.getByText("缓存策略"));
     expect(await screen.findByTestId("preview-open-concept")).toBeTruthy();
+    await user.click(screen.getByTestId("search-preview-close"));
+    expect(screen.queryByTestId("side-panel")).toBeNull();
 
+    // 再次点击概念后切到「原段」自动收起
+    await user.click(screen.getByText("缓存策略"));
+    expect(await screen.findByTestId("preview-open-concept")).toBeTruthy();
     await user.click(within(scopeSeg).getByText("原段"));
     expect(screen.queryByTestId("preview-open-concept")).toBeNull();
-    expect(screen.getByText("选择左侧任意原段查看上下文与后续记录。")).toBeTruthy();
+    expect(screen.queryByTestId("side-panel")).toBeNull();
 
     const tutorialSwitch = screen.getByTestId("search-tutorial-switch");
     tutorialSwitch.focus();

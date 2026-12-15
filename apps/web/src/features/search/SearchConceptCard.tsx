@@ -34,8 +34,12 @@ export function SearchConceptCard({
       <div className="flex items-start justify-between gap-3">
         <button
           type="button"
-          onClick={onSelect}
-          className="min-w-0 flex-1 cursor-pointer border-0 bg-transparent p-0 text-left"
+          onClick={() => {
+            if (window.getSelection()?.toString()) return;
+            onSelect();
+          }}
+          aria-pressed={selected}
+          className="min-w-0 flex-1 cursor-pointer select-text border-0 bg-transparent p-0 text-left"
         >
           <div className="flex flex-wrap items-center gap-2">
             <Typography.Text strong style={{ color: token.colorText }}>

@@ -7,7 +7,7 @@ import { SidePanel, SidePanelSection } from "@/components/shell/SidePanel";
 import { PiiBadge } from "@/components/shell/StatusBadge";
 import type { ConceptDetailResponse } from "@cheeses/shared";
 import { Button, Spin, Tooltip, Typography, theme } from "antd";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, X } from "lucide-react";
 import { useMemo } from "react";
 import type { SearchConceptDisplayNode } from "./search-workbench-helpers";
 
@@ -18,6 +18,7 @@ export interface SearchConceptPreviewPanelProps {
   loading?: boolean;
   hasAnyConcepts?: boolean;
   hasAnyPassages?: boolean;
+  onClose?: () => void;
   onOpenConcept: (conceptId: string) => void;
 }
 
@@ -28,6 +29,7 @@ export function SearchConceptPreviewPanel({
   loading = false,
   hasAnyConcepts = true,
   hasAnyPassages = true,
+  onClose,
   onOpenConcept,
 }: SearchConceptPreviewPanelProps) {
   const { token } = theme.useToken();
@@ -79,16 +81,30 @@ export function SearchConceptPreviewPanel({
             {domainName}
           </div>
         </div>
-        <Tooltip title="在概念库中打开" trigger={["hover", "focus"]}>
-          <Button
-            type="text"
-            size="small"
-            icon={<ArrowUpRight />}
-            aria-label={`在概念库中打开 ${concept.name}`}
-            onClick={() => onOpenConcept(concept.id)}
-            data-testid="preview-open-concept"
-          />
-        </Tooltip>
+        <div className="flex shrink-0 items-center gap-0.5">
+          <Tooltip title="在概念库中打开" trigger={["hover", "focus"]}>
+            <Button
+              type="text"
+              size="small"
+              icon={<ArrowUpRight />}
+              aria-label={`在概念库中打开 ${concept.name}`}
+              onClick={() => onOpenConcept(concept.id)}
+              data-testid="preview-open-concept"
+            />
+          </Tooltip>
+          {onClose ? (
+            <Tooltip title="关闭预览" trigger={["hover", "focus"]}>
+              <Button
+                type="text"
+                size="small"
+                icon={<X />}
+                aria-label="关闭预览"
+                onClick={onClose}
+                data-testid="search-preview-close"
+              />
+            </Tooltip>
+          ) : null}
+        </div>
       </div>
 
       {loading ? (
