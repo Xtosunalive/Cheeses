@@ -608,29 +608,45 @@ describe("Rule 9 service auth & caller audit chain guard (v2.0 M15)", () => {
       API_PATHS.ASSIST_DEDUPE_REJECT,
       API_PATHS.ASSIST_RELATION_ACCEPT,
       API_PATHS.ASSIST_RELATION_REJECT,
-      API_PATHS.PASSAGE_LINKS,
-      API_PATHS.PASSAGE_LINK_BY_ID,
-      API_PATHS.PASSAGE_LINK_REBIND,
     ];
     for (const reqPath of requiredWritePaths) {
       expect(coveredPaths.has(reqPath), `RISK_POLICY_TABLE missing ${reqPath}`).toBe(true);
     }
   });
 
-  it("enforces Rule 9 light-write registry for passage-links (L1 audit + store queue, M36)", () => {
-    const storeSource = fs.readFileSync(
-      path.resolve(import.meta.dirname, "../../src/core/passage-links-store.ts"),
-      "utf8",
-    );
-    expect(storeSource).toContain("appendAndFlush");
-    expect(storeSource).toContain('riskTier: "L1"');
-
-    const lightWriteEntries = RISK_POLICY_TABLE.filter((e) =>
+  it("verifies retired manual passage-link write routes are unmounted and absent from RISK_POLICY_TABLE (M36 D22)", async () => {
+    const retiredEntries = RISK_POLICY_TABLE.filter((e) =>
       ["passage_link.create", "passage_link.delete", "passage_link.rebind"].includes(e.action_id),
     );
-    expect(lightWriteEntries).toHaveLength(3);
-    for (const entry of lightWriteEntries) {
-      expect(entry.risk_tier).toBe("L1");
+    expect(retiredEntries).toHaveLength(0);
+
+    const vault = createTempVault("cheeses-retired-links-");
+    const { app, services } = createApp({
+      libraryRealDir: vault.realDir,
+      authMode: "disabled_local_only",
+      watcherEnabled: false,
+    });
+    await services.system.initializeOnBoot();
+    try {
+      const postRes = await app.request("/api/passages/links", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const delRes = await app.request("/api/passages/links/any-id", { method: "DELETE" });
+      const patchRes = await app.request("/api/passages/links/any-id/rebind", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      expect(postRes.status).toBe(404);
+      expect(delRes.status).toBe(404);
+      expect(patchRes.status).toBe(404);
+    } finally {
+      services.collab.close();
+      if ("close" in services.store && typeof services.store.close === "function") {
+        services.store.close();
+      }
     }
   });
 });

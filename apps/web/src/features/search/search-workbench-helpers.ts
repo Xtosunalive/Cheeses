@@ -1,11 +1,4 @@
-import type {
-  ConceptDetailResponse,
-  PassageAnchor,
-  PassageKind,
-  PassageLinkRelationType,
-  PassageRecord,
-  SearchConceptHit,
-} from "@cheeses/shared";
+import type { ConceptDetailResponse, PassageKind, SearchConceptHit } from "@cheeses/shared";
 
 export type SearchScopeTab = "all" | "passages" | "concepts";
 
@@ -15,12 +8,6 @@ export const PASSAGE_KIND_LABELS: Record<PassageKind, string> = {
   code: "代码",
   blockquote: "引语",
   callout: "提示块",
-};
-
-export const PASSAGE_LINK_RELATION_LABELS: Record<PassageLinkRelationType, string> = {
-  corrects: "更正",
-  followup: "后续",
-  same_event: "同事件",
 };
 
 interface SearchConceptChild {
@@ -65,20 +52,5 @@ export function hitToConceptDisplayNode(
     aliases: detail?.concept.aliases ?? hit.aliases,
     hasPii: detail?.pii_tagged ?? false,
     children,
-  };
-}
-
-export function buildPassageAnchor(passage: PassageRecord): PassageAnchor {
-  return {
-    document_id: passage.document_id,
-    relative_path: passage.relative_path,
-    block_id: passage.block_id,
-    selector: {
-      exact: (passage.content.trim() || " ").slice(0, 200),
-      prefix: "",
-      suffix: "",
-    },
-    last_start_line: passage.start_line,
-    last_end_line: passage.end_line,
   };
 }

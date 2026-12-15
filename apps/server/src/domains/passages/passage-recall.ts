@@ -26,12 +26,6 @@ export interface PassageRecallInput {
   readonly parsed: ParsedPassageQuery;
   readonly actor?: ActorFilter;
   readonly pageEnd: number;
-  readonly hasActiveLinkForRow: (row: {
-    document_id: string;
-    block_id: string | null;
-    start_line: number;
-    end_line: number;
-  }) => boolean;
 }
 
 export interface PassageRecallResult {
@@ -51,7 +45,6 @@ export async function recallAndMergePassages(
     parsed,
     actor,
     pageEnd,
-    hasActiveLinkForRow,
   } = input;
 
   const scored: ScoredPassage[] = [];
@@ -78,7 +71,6 @@ export async function recallAndMergePassages(
       scoreBoost,
       doc,
       terms,
-      hasActiveLinkForRow(row),
       alias,
       lines
         .slice(row.start_line - 1, row.end_line)

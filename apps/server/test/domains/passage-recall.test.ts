@@ -71,7 +71,6 @@ describe("domains/passages/passage-recall（无数据库纯单测）", () => {
       query,
       parsed,
       pageEnd: 10,
-      hasActiveLinkForRow: () => false,
     });
 
     expect(result.total).toBe(2);

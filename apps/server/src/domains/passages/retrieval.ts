@@ -42,14 +42,7 @@ export class PassageRetrievalService {
       return { items: [], next_cursor: null, total: 0 };
     }
 
-    const activeLinks = passagesEngine
-      .listActivePassageLinks()
-      .filter(
-        (link) =>
-          isDocReadable(this.store.documentsById.get(link.source_document_id), actor) &&
-          isDocReadable(this.store.documentsById.get(link.target_document_id), actor),
-      );
-    // 读者或关联改变会重排可见条目。游标只带摘要，不写入身份、查询或关联明文。
+    // 读者、查询或过滤条件改变会重排可见条目。游标只带摘要，不写入身份或查询明文。
     const reader = actor && "user_id" in actor ? [actor.user_id, actor.system_role] : actor?.kind;
     const scope = [
       reader,
@@ -58,7 +51,6 @@ export class PassageRetrievalService {
       query.project_scope,
       query.dir_prefix,
       query.passage_kind,
-      activeLinks,
     ];
     const scopeHash = createHash("sha256").update(JSON.stringify(scope)).digest("base64url");
     const indexEpoch = `${this.getIndexEpoch()}:${scopeHash}`;
@@ -74,32 +66,6 @@ export class PassageRetrievalService {
 
     const offset = cursorState.offset;
     const parsed = parsePassageQuery(query.q, query.tutorial_mode);
-    const hasActiveLinkForRow = (row: {
-      document_id: string;
-      block_id: string | null;
-      start_line: number;
-      end_line: number;
-    }): boolean =>
-      activeLinks.some((link) => {
-        if (link.source_document_id === row.document_id) {
-          if (link.source_block_id && row.block_id && link.source_block_id === row.block_id) {
-            return true;
-          }
-          if (!(link.source_end_line < row.start_line || link.source_start_line > row.end_line)) {
-            return true;
-          }
-        }
-        if (link.target_document_id === row.document_id) {
-          if (link.target_block_id && row.block_id && link.target_block_id === row.block_id) {
-            return true;
-          }
-          if (!(link.target_end_line < row.start_line || link.target_start_line > row.end_line)) {
-            return true;
-          }
-        }
-        return false;
-      });
-
     const pageEnd = offset + query.limit;
     const { scored, total } = await recallAndMergePassages({
       documentsById: this.store.documentsById,
@@ -110,7 +76,6 @@ export class PassageRetrievalService {
       parsed,
       actor,
       pageEnd,
-      hasActiveLinkForRow,
     });
     const pageItems = scored.slice(offset, offset + query.limit).map((item) => item.record);
     const nextOffset = offset + pageItems.length;

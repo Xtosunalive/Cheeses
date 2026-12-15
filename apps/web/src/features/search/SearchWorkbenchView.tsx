@@ -117,8 +117,6 @@ export function SearchWorkbenchView({
           onSelectPassage={wb.selectPassage}
           onToggleConceptExpand={wb.toggleConceptExpand}
           onOpenConcept={onOpenConcept}
-          onMarkFollowup={wb.handleMarkFollowup}
-          onUndoLink={wb.handleUndoLink}
           onOpenDocument={onOpenDocument}
           onLoadMore={wb.handleLoadMore}
         />

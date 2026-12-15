@@ -70,7 +70,6 @@ export function scorePassageCandidate(
   scoreBoost: number,
   doc: RuntimeDocument,
   parsed: ParsedPassageQuery,
-  hasActiveLink = false,
   matchedAlias?: string,
   content = slicePassageContent(doc.content_markdown, row.start_line, row.end_line),
 ): ScoredPassage | null {
@@ -106,7 +105,7 @@ export function scorePassageCandidate(
     ? isTutorialBlock
       ? 2
       : 1
-    : row.passage_kind === "blockquote" && !hasActiveLink
+    : row.passage_kind === "blockquote"
       ? 1
       : 2;
 

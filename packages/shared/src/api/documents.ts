@@ -158,10 +158,87 @@ export const AiPolicyDecisionSchema = z.strictObject({
 });
 export type AiPolicyDecision = z.infer<typeof AiPolicyDecisionSchema>;
 
+export const DocumentLinkKindSchema = z.enum(["wikilink", "markdown"]);
+export type DocumentLinkKind = z.infer<typeof DocumentLinkKindSchema>;
+
+export const DocumentLinkSubpathKindSchema = z.enum(["heading", "block"]);
+export type DocumentLinkSubpathKind = z.infer<typeof DocumentLinkSubpathKindSchema>;
+
+export const DocumentLinkResolutionStatusSchema = z.enum(["resolved", "ambiguous", "unresolved"]);
+export type DocumentLinkResolutionStatus = z.infer<typeof DocumentLinkResolutionStatusSchema>;
+
+/** M36：当前文档正文内解析出的自然链接（双链 + 本地相对 Markdown 链接）。 */
+export const DocumentResolvedLinkSchema = z.strictObject({
+  link_kind: DocumentLinkKindSchema,
+  line: z.number().int().min(1),
+  column: z.number().int().min(1),
+  offset: z.number().int().min(0),
+  raw_target: z.string().min(1),
+  display_text: z.string().nullable(),
+  status: DocumentLinkResolutionStatusSchema,
+  target_document_id: z.string().min(1).nullable(),
+  target_relative_path: z.string().min(1).nullable(),
+  target_title: z.string().nullable(),
+  target_line: z.number().int().min(1).nullable(),
+  subpath_kind: DocumentLinkSubpathKindSchema.nullable(),
+  subpath: z.string().nullable(),
+  target_subpath_missing: z.boolean(),
+});
+export type DocumentResolvedLink = z.infer<typeof DocumentResolvedLinkSchema>;
+
+export const DocumentReferencesDirectionSchema = z.enum(["incoming", "outgoing"]);
+export type DocumentReferencesDirection = z.infer<typeof DocumentReferencesDirectionSchema>;
+
+// GET /api/documents/:id/references?direction=incoming|outgoing&limit=&cursor=
+export const DocumentReferencesQuerySchema = z.strictObject({
+  direction: DocumentReferencesDirectionSchema,
+  limit: z.coerce.number().int().min(1).max(50).optional().default(20),
+  cursor: z.string().min(1).optional(),
+});
+export type DocumentReferencesQuery = z.infer<typeof DocumentReferencesQuerySchema>;
+
+export const DocumentReferenceOccurrenceSchema = z.strictObject({
+  link_kind: DocumentLinkKindSchema,
+  source_line: z.number().int().min(1),
+  source_column: z.number().int().min(1),
+  source_offset: z.number().int().min(0),
+  raw_target: z.string().min(1),
+  display_text: z.string().nullable(),
+  excerpt: z.string(),
+  subpath_kind: DocumentLinkSubpathKindSchema.nullable(),
+  subpath: z.string().nullable(),
+  target_line: z.number().int().min(1).nullable(),
+  target_subpath_missing: z.boolean(),
+});
+export type DocumentReferenceOccurrence = z.infer<typeof DocumentReferenceOccurrenceSchema>;
+
+export const DocumentReferenceGroupSchema = z.strictObject({
+  document_id: z.string().min(1),
+  relative_path: z.string().min(1),
+  title: z.string(),
+  dir_path: z.string(),
+  author_user_id: z.string().min(1).nullable().optional(),
+  occurrences: z.array(DocumentReferenceOccurrenceSchema).min(1),
+});
+export type DocumentReferenceGroup = z.infer<typeof DocumentReferenceGroupSchema>;
+
+export const DocumentReferencesResponseSchema = z.strictObject({
+  document_id: z.string().min(1),
+  direction: DocumentReferencesDirectionSchema,
+  document_count: z.number().int().min(0),
+  occurrence_count: z.number().int().min(0),
+  items: z.array(DocumentReferenceGroupSchema),
+  next_cursor: z.string().nullable(),
+  cursor_invalidated: z.boolean().optional(),
+});
+export type DocumentReferencesResponse = z.infer<typeof DocumentReferencesResponseSchema>;
+
 export const DocumentDetailResponseSchema = z.strictObject({
   document: SourceDocumentSchema,
   content_markdown: z.string(),
   wikilinks: z.array(WikilinkOccurrenceSchema),
+  /** M36：正文自然链接（双链 + 本地相对 Markdown 链接）及其可读目标定位。 */
+  document_links: z.array(DocumentResolvedLinkSchema).optional(),
   mentioned_concepts: z.array(DocumentMentionedConceptSchema),
   line_bindings: z.record(z.string(), z.array(DocumentLineBindingSchema)).optional(),
   ambiguous_wikilinks: z.array(DocumentAmbiguousWikilinkSchema).optional(),

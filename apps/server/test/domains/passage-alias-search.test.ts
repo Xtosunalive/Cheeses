@@ -35,7 +35,7 @@ async function setupApp(files: Record<string, string>) {
     watcherEnabled: false,
   });
   cleanups.push(() => {
-    services.passageLinksStore.dispose();
+    services.documentLinkIndex.clear();
     services.collab.close();
     if ("close" in services.store && typeof services.store.close === "function") {
       services.store.close();

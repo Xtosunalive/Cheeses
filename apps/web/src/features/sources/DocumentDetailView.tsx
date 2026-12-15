@@ -14,7 +14,6 @@ import { DocumentDetailHeaderBar } from "./DocumentDetailHeaderBar";
 import { DocumentDetailLoadError, DocumentDetailLoading } from "./DocumentDetailStates";
 import { DocumentFrontmatterSection, MarkdownSourcePreview } from "./DocumentFrontmatterSection";
 import { DocumentMentionedConceptsPanel } from "./DocumentMentionedConceptsPanel";
-import { DocumentMismatchBanner } from "./DocumentMismatchBanner";
 import { WikilinkMarkdownPreview } from "./WikilinkMarkdownPreview";
 import { useDocumentDetailActions } from "./useDocumentDetailActions";
 import { useDocumentMentionModel } from "./useDocumentMentionModel";
@@ -284,8 +283,6 @@ export function DocumentDetailView({
             onRetryDiscovery={() => triggerDiscover()}
             onOpenLogs={onOpenLogs}
           />
-
-          <DocumentMismatchBanner documentId={doc.id} />
 
           <section>
             {readerState.viewMode === "source" ? (

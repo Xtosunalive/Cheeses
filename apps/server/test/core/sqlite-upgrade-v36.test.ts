@@ -77,7 +77,7 @@ describe("M35 index.sqlite 3.0.0 -> 3.6.0 原地升版与增量解析清理", ()
       );
       expect(tables.has("passages")).toBe(true);
       expect(tables.has("fts_passages")).toBe(true);
-      expect(tables.has("passage_links_index")).toBe(true);
+      expect(tables.has("passage_links_index")).toBe(false);
 
       const runRow = check.prepare("SELECT run_id FROM ai_runs WHERE run_id = 'run-v30'").get() as {
         run_id: string;
@@ -86,6 +86,9 @@ describe("M35 index.sqlite 3.0.0 -> 3.6.0 原地升版与增量解析清理", ()
     } finally {
       check.close();
     }
+
+    // 重复打开升级后的库不应误报损坏
+    expect(prepareIndexForOpen(dbPath)).toBe(true);
   });
 
   it("incrementally parses documents and prunes orphan passages when documents are deleted", async () => {

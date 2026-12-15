@@ -4,6 +4,7 @@ import { createLibraryReadServices } from "../../src/boot/library-read-services.
 describe("boot/library-read-services（无数据库纯单测）", () => {
   it("装配读服务并注册扫描后钩子", () => {
     const setAfterScanHook = vi.fn();
+    const setDocumentLinksResolver = vi.fn();
     const res = createLibraryReadServices({
       libraryRealDir: "/tmp/cheeses-unit-read-services",
       store: {} as never,
@@ -12,7 +13,7 @@ describe("boot/library-read-services（无数据库纯单测）", () => {
       auditChain: {} as never,
       localSecurity: {} as never,
       ai: { piiGuard: { maskForDisplay: (t: string) => t, findLineHits: () => [] } } as never,
-      documents: { setAfterScanHook } as never,
+      documents: { setAfterScanHook, setDocumentLinksResolver } as never,
       getLibraryId: () => "lib-test",
     });
 
@@ -21,7 +22,10 @@ describe("boot/library-read-services（无数据库纯单测）", () => {
     expect(res.backup).toBeDefined();
     expect(res.auditChainService).toBeDefined();
     expect(res.passageRetrieval).toBeDefined();
+    expect(res.documentLinkIndex).toBeDefined();
+    expect(res.documentReferences).toBeDefined();
     expect(setAfterScanHook).toHaveBeenCalledTimes(1);
-    res.passageLinksStore.dispose();
+    expect(setDocumentLinksResolver).toHaveBeenCalledTimes(1);
+    res.documentLinkIndex.clear();
   });
 });

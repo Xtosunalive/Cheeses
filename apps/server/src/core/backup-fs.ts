@@ -19,7 +19,6 @@ import {
 } from "./backup-members.js";
 import {
   COLLAB_SNAPSHOT_REL,
-  PASSAGE_LINKS_BACKUP_REL,
   executeBackupRestoreWithStaging,
   recoverIncompleteRestoreIfNeeded,
 } from "./backup-restore-fs.js";
@@ -105,9 +104,6 @@ export async function exportBackupToTempArchive(
     const collabSnapDest = path.join(stageDir, COLLAB_SNAPSHOT_REL);
     params.collab.exportSanitizedSnapshot(collabSnapDest);
     fileRelPaths.push(COLLAB_SNAPSHOT_REL);
-    if (fs.existsSync(path.join(params.libraryRealDir, PASSAGE_LINKS_BACKUP_REL))) {
-      fileRelPaths.push(PASSAGE_LINKS_BACKUP_REL);
-    }
 
     const manifestFiles: BackupManifestFile[] = [];
     for (const rel of [...new Set(fileRelPaths)].sort()) {
@@ -199,16 +195,11 @@ export async function stageAndCheckBackupArchive(params: {
   try {
     const manifest = await extractAndVerifyStaging(params.archivePath, checkDir);
     const isTruthOrCollab = (p: string): boolean =>
-      p.startsWith("ontology/") ||
-      p.startsWith("concepts/") ||
-      p === COLLAB_SNAPSHOT_REL ||
-      p === PASSAGE_LINKS_BACKUP_REL;
+      p.startsWith("ontology/") || p.startsWith("concepts/") || p === COLLAB_SNAPSHOT_REL;
     const currentTruthSet = new Set(params.existingManagedRelPaths.filter(isTruthOrCollab));
     const nextTruthFiles = manifest.files
       .map((f) => f.relative_path)
-      .filter(
-        (p) => isTruthOrCollab(p) && p !== COLLAB_SNAPSHOT_REL && p !== PASSAGE_LINKS_BACKUP_REL,
-      );
+      .filter((p) => isTruthOrCollab(p) && p !== COLLAB_SNAPSHOT_REL);
     const nextTruthSet = new Set(nextTruthFiles);
 
     let filesToReplace = 0;

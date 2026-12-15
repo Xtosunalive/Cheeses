@@ -4,6 +4,7 @@ import {
   type AuthContext,
   CheesesError,
   type DocumentDetailResponse,
+  type DocumentResolvedLink,
   type DocumentsTreeQuery,
   type DocumentsTreeResponse,
   type DomainAssetsTreeResponse,
@@ -99,6 +100,7 @@ export class DocumentService {
   private readonly auditChain?: AuditChainManager;
   private watcherControl: WatcherControl | null = null;
   private afterScanHook?: () => Promise<void>;
+  private documentLinksResolver?: (docId: string, actor?: ActorFilter) => DocumentResolvedLink[];
 
   constructor(
     libraryRealDir: string,
@@ -121,9 +123,16 @@ export class DocumentService {
     this.watcherControl = control;
   }
 
-  /** Composition root wires post-scan hook (e.g. passage anchor relocation) without domain cycles. */
+  /** Composition root wires post-scan hook (e.g. document link index refresh) without domain cycles. */
   setAfterScanHook(hook: () => Promise<void>): void {
     this.afterScanHook = hook;
+  }
+
+  /** Composition root wires document link resolver for GET /api/documents/:id. */
+  setDocumentLinksResolver(
+    resolver: (docId: string, actor?: ActorFilter) => DocumentResolvedLink[],
+  ): void {
+    this.documentLinksResolver = resolver;
   }
 
   refreshDiscoveryForAllActiveDocuments(): void {
@@ -231,7 +240,7 @@ export class DocumentService {
   }
 
   getDocumentDetail(id: string, auth?: AuthContext, ifMatch?: string): DocumentDetailResponse {
-    return getDocumentDetailCore(
+    const detail = getDocumentDetailCore(
       this.libraryRealDir,
       this.store,
       this.discoverer,
@@ -240,6 +249,13 @@ export class DocumentService {
       this.auditChain,
       ifMatch,
     );
+    if (this.documentLinksResolver) {
+      return {
+        ...detail,
+        document_links: this.documentLinksResolver(id, auth),
+      };
+    }
+    return detail;
   }
 
   /** `PATCH /api/documents/:id/author`（ADR-094：未归私有目录文档作者认领或 Owner 指派）。 */

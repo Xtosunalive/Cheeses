@@ -41,7 +41,6 @@ export function ProblemFilesView({ onOpenDocumentLine }: ProblemFilesViewProps) 
   const items = query.data?.items ?? [];
   const ingestFailedCount = items.filter((item) => item.issues.includes("ingest_failure")).length;
   const piiCount = items.filter((item) => item.issues.includes("pii")).length;
-  const mismatchCount = items.filter((item) => item.issues.includes("needs_review")).length;
 
   const metrics: Array<{
     label: string;
@@ -58,11 +57,6 @@ export function ProblemFilesView({ onOpenDocumentLine }: ProblemFilesViewProps) 
       value: piiCount,
       tone: piiCount > 0 ? "warning" : undefined,
     },
-    {
-      label: "引用失效",
-      value: mismatchCount,
-      tone: mismatchCount > 0 ? "warning" : undefined,
-    },
   ];
 
   return (
@@ -73,7 +67,7 @@ export function ProblemFilesView({ onOpenDocumentLine }: ProblemFilesViewProps) 
     >
       <div className="mx-auto w-full max-w-[960px] px-6 py-6">
         <div
-          className="grid grid-cols-3 py-4"
+          className="grid grid-cols-2 py-4"
           style={{
             borderTop: `1px solid ${token.colorBorderSecondary}`,
             borderBottom: `1px solid ${token.colorBorderSecondary}`,
@@ -193,7 +187,7 @@ export function ProblemFilesView({ onOpenDocumentLine }: ProblemFilesViewProps) 
                         >
                           前往备份与恢复
                         </Button>
-                      ) : (
+                      ) : item.readable ? (
                         <Button
                           size="small"
                           type="text"
@@ -202,7 +196,7 @@ export function ProblemFilesView({ onOpenDocumentLine }: ProblemFilesViewProps) 
                         >
                           {primaryLine ? `定位第 ${primaryLine} 行` : "打开文档"}
                         </Button>
-                      )}
+                      ) : null}
                     </div>
                   </div>
                 );

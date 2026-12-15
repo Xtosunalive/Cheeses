@@ -1,15 +1,8 @@
-import type { PassageAnchors, PassageKind, PassageLink } from "@cheeses/shared";
+import type { PassageAnchors, PassageKind } from "@cheeses/shared";
 import type Database from "better-sqlite3";
 import { inspectDocumentDateSources, parseDocumentPassages } from "./passage-parser.js";
 import type { RuntimeDocument } from "./read-model.js";
 import { segmentTextForFts } from "./sqlite-fts.js";
-import {
-  type ActivePassageLinkIndexRow,
-  findPassageEventDateOp,
-  listActivePassageLinksOp,
-  listPassageLinksProjectionStatusOp,
-  replacePassageLinksProjectionOp,
-} from "./sqlite-passage-links.js";
 import {
   getPassageRowByIdOp,
   iteratePassagesFtsOp,
@@ -273,31 +266,6 @@ export class SqlitePassageEngine {
   ): { before: PassageIndexRow[]; after: PassageIndexRow[] } {
     return listAdjacentPassageRowsOp(this.getDb(), documentId, ordinal, before, after);
   }
-
-  listPassageLinksProjectionStatus(): Array<{
-    link_id: string;
-    updated_at: string;
-    status: string;
-  }> {
-    return listPassageLinksProjectionStatusOp(this.getDb());
-  }
-
-  listActivePassageLinks(): ActivePassageLinkIndexRow[] {
-    return listActivePassageLinksOp(this.getDb());
-  }
-
-  findPassageEventDate(
-    documentId: string,
-    startLine: number,
-    endLine: number,
-    blockId?: string | null,
-  ): string | null {
-    return findPassageEventDateOp(this.getDb(), documentId, startLine, endLine, blockId);
-  }
-
-  replacePassageLinksProjection(links: readonly PassageLink[]): void {
-    replacePassageLinksProjectionOp(this.getDb(), links);
-  }
 }
 
 export function upsertDocumentPassagesOp(db: Database.Database, doc: RuntimeDocument): void {
@@ -339,10 +307,4 @@ export function upsertDocumentPassagesOp(db: Database.Database, doc: RuntimeDocu
 export function deleteDocumentPassagesOp(db: Database.Database, docId: string): void {
   db.prepare("DELETE FROM passages WHERE document_id = ?").run(docId);
   db.prepare("DELETE FROM fts_passages WHERE document_id = ?").run(docId);
-  db.prepare(
-    "UPDATE passage_links_index SET status = 'needs_review' WHERE source_document_id = ? AND status = 'active'",
-  ).run(docId);
-  db.prepare(
-    "UPDATE passage_links_index SET status = 'needs_review' WHERE target_document_id = ? AND status = 'active'",
-  ).run(docId);
 }

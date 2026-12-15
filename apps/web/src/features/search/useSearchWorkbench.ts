@@ -2,20 +2,14 @@ import { apiClient } from "@/lib/api-client";
 import { passagesApiClient } from "@/lib/api-client-passages";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
-import type { PassageLinkRelationType, PassageRecord, SearchConceptHit } from "@cheeses/shared";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { PassageRecord, SearchConceptHit } from "@cheeses/shared";
+import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  PASSAGE_LINK_RELATION_LABELS,
-  type SearchScopeTab,
-  buildPassageAnchor,
-  hitToConceptDisplayNode,
-} from "./search-workbench-helpers";
+import { type SearchScopeTab, hitToConceptDisplayNode } from "./search-workbench-helpers";
 
 const PAGE_LIMIT = 20;
 
 export function useSearchWorkbench(initialQuery: string) {
-  const queryClient = useQueryClient();
   const [query, setQuery] = useState(initialQuery);
   const [debouncedQuery, setDebouncedQuery] = useState(initialQuery.trim());
   const [scope, setScope] = useState<SearchScopeTab>("all");
@@ -244,45 +238,6 @@ export function useSearchWorkbench(initialQuery: string) {
     }
   }, [debouncedQuery, nextCursor, loadingMore, tutorialMode]);
 
-  const handleMarkFollowup = useCallback(
-    async (
-      sourcePassage: PassageRecord,
-      targetPassage: PassageRecord,
-      relationType: PassageLinkRelationType,
-    ) => {
-      try {
-        await passagesApiClient.createPassageLink({
-          relation_type: relationType,
-          source: buildPassageAnchor(sourcePassage),
-          target: buildPassageAnchor(targetPassage),
-        });
-        const peerName = sourcePassage.document_title || sourcePassage.relative_path;
-        toast.success(
-          `已标为${PASSAGE_LINK_RELATION_LABELS[relationType]}，原记录：「${peerName} L${sourcePassage.start_line}」`,
-        );
-        setRefreshTick((t) => t + 1);
-        await queryClient.invalidateQueries({ queryKey: queryKeys.problemFiles });
-      } catch (err) {
-        toast.error(err instanceof Error ? err.message : "标记原段关联失败");
-      }
-    },
-    [queryClient],
-  );
-
-  const handleUndoLink = useCallback(
-    async (linkId: string) => {
-      try {
-        await passagesApiClient.deletePassageLink(linkId);
-        toast.success("已撤销关联");
-        setRefreshTick((t) => t + 1);
-        await queryClient.invalidateQueries({ queryKey: queryKeys.problemFiles });
-      } catch (err) {
-        toast.error(err instanceof Error ? err.message : "撤销原段关联失败");
-      }
-    },
-    [queryClient],
-  );
-
   return {
     query,
     setQuery,
@@ -310,7 +265,5 @@ export function useSearchWorkbench(initialQuery: string) {
     error,
     refresh,
     handleLoadMore,
-    handleMarkFollowup,
-    handleUndoLink,
   };
 }

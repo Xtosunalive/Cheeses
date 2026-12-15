@@ -1,19 +1,23 @@
 import {
   API_PATHS,
+  DocumentReferencesQuerySchema,
   DocumentsTreeQuerySchema,
   PatchDocumentAuthorRequestSchema,
 } from "@cheeses/shared";
 import { Hono } from "hono";
+import type { DocumentReferencesService } from "../domains/documents/document-references.js";
 import type { DocumentService } from "../domains/documents/service.js";
 import { type AppEnv, parseJsonBody, parseQuery } from "./helpers.js";
 import { requireLocalOwner } from "./middleware/auth.js";
 
 /**
- * Documents routes (ADR-039, M5): the legacy flat document list and the manual register
- * endpoint are REMOVED (zero compatibility layer, replaced by the documents tree query +
- * watcher auto sync). Only the tree query, per-document detail, and acknowledge remain.
+ * Documents routes (ADR-039, M5 / M36): documents tree, per-document detail,
+ * bidirectional natural references (`GET /api/documents/:id/references`), author, and acknowledge.
  */
-export function createDocumentRoutes(documents: DocumentService) {
+export function createDocumentRoutes(
+  documents: DocumentService,
+  documentReferences: DocumentReferencesService,
+) {
   return new Hono<AppEnv>()
     .get(API_PATHS.DOCUMENTS_TREE, (c) => {
       const query = parseQuery(c, DocumentsTreeQuerySchema);
@@ -23,6 +27,12 @@ export function createDocumentRoutes(documents: DocumentService) {
     .get(API_PATHS.DOCUMENT_BY_ID, (c) => {
       const id = c.req.param("id");
       const result = documents.getDocumentDetail(id, c.get("auth"), c.req.header("if-match"));
+      return c.json(result, 200);
+    })
+    .get(API_PATHS.DOCUMENT_REFERENCES, (c) => {
+      const id = c.req.param("id");
+      const query = parseQuery(c, DocumentReferencesQuerySchema);
+      const result = documentReferences.queryReferences(id, query, c.get("auth"));
       return c.json(result, 200);
     })
     .patch(API_PATHS.DOCUMENT_AUTHOR, async (c) => {

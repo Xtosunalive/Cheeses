@@ -6,7 +6,6 @@ import { recoverIncompleteRestoreIfNeeded } from "../core/backup-fs.js";
 import { CollabSqliteEngine } from "../core/collab-sqlite-ops.js";
 import { CommandService } from "../core/command.js";
 import { LocalSecurityManager } from "../core/local-security.js";
-import type { PassageLinksStore } from "../core/passage-links-store.js";
 import type { ReadModelStore } from "../core/read-model.js";
 import { SqliteFtsReadModelStore } from "../core/sqlite-store.js";
 import {
@@ -17,7 +16,12 @@ import {
 } from "../domains/ai/index.js";
 import type { BackupService } from "../domains/backup/index.js";
 import { type DiscovererPort, RemarkWikilinkDiscoverer } from "../domains/discovery/index.js";
-import { DocumentService, LibraryWatcher } from "../domains/documents/index.js";
+import {
+  type DocumentLinkIndex,
+  type DocumentReferencesService,
+  DocumentService,
+  LibraryWatcher,
+} from "../domains/documents/index.js";
 import {
   ActivityService,
   ChangeProposalService,
@@ -38,10 +42,8 @@ import {
 } from "../domains/ontology/index.js";
 import { OrgService } from "../domains/org/index.js";
 import type {
-  PassageAnchorRelocator,
-  PassageFollowupsService,
   PassageIssuesService,
-  PassageLinksService,
+  PassageRelatedRecordsService,
   PassageRetrievalService,
 } from "../domains/passages/index.js";
 import type { SearchService } from "../domains/search/index.js";
@@ -102,11 +104,10 @@ export interface ServerServices {
   readonly org: OrgService;
   readonly backup: BackupService;
   readonly auditChainService: AuditChainService;
-  readonly passageLinksStore: PassageLinksStore;
+  readonly documentLinkIndex: DocumentLinkIndex;
+  readonly documentReferences: DocumentReferencesService;
   readonly passageRetrieval: PassageRetrievalService;
-  readonly passageFollowups: PassageFollowupsService;
-  readonly passageLinks: PassageLinksService;
-  readonly passageAnchorRelocator: PassageAnchorRelocator;
+  readonly passageFollowups: PassageRelatedRecordsService;
   readonly passageIssues: PassageIssuesService;
 }
 
@@ -177,11 +178,10 @@ const SWAPPABLE_SERVICE_KEYS: readonly (keyof ServerServices)[] = [
   "org",
   "backup",
   "auditChainService",
-  "passageLinksStore",
+  "documentLinkIndex",
+  "documentReferences",
   "passageRetrieval",
   "passageFollowups",
-  "passageLinks",
-  "passageAnchorRelocator",
   "passageIssues",
 ];
 

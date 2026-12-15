@@ -1,27 +1,17 @@
 import { PiiBadge } from "@/components/shell/StatusBadge";
 import { passagesApiClient } from "@/lib/api-client-passages";
 import { toast } from "@/lib/toast";
-import type {
-  PassageFollowupCandidate,
-  PassageLinkRelationType,
-  PassageRecord,
-} from "@cheeses/shared";
-import { Button, Popconfirm, Spin, Tooltip, Typography, theme } from "antd";
-import { ArrowUpRight, ChevronDown, ChevronUp, GitBranch, Undo2 } from "lucide-react";
+import type { PassageFollowupCandidate, PassageRecord } from "@cheeses/shared";
+import { Button, Spin, Tooltip, Typography, theme } from "antd";
+import { ArrowUpRight, ChevronDown, ChevronUp, GitBranch } from "lucide-react";
 import { useCallback, useState } from "react";
 import { SearchPassageFollowups } from "./SearchPassageFollowups";
-import { PASSAGE_KIND_LABELS, PASSAGE_LINK_RELATION_LABELS } from "./search-workbench-helpers";
+import { PASSAGE_KIND_LABELS } from "./search-workbench-helpers";
 
 export interface SearchPassageCardProps {
   passage: PassageRecord;
   selected?: boolean;
   onSelect?: () => void;
-  onMarkFollowup: (
-    sourcePassage: PassageRecord,
-    targetPassage: PassageRecord,
-    relationType: PassageLinkRelationType,
-  ) => Promise<void>;
-  onUndoLink: (linkId: string) => Promise<void>;
   onOpenDocument: (documentId: string, lineNo?: number) => void;
 }
 
@@ -29,8 +19,6 @@ export function SearchPassageCard({
   passage,
   selected = false,
   onSelect,
-  onMarkFollowup,
-  onUndoLink,
   onOpenDocument,
 }: SearchPassageCardProps) {
   const { token } = theme.useToken();
@@ -42,12 +30,10 @@ export function SearchPassageCard({
   const [followupsLoading, setFollowupsLoading] = useState(false);
   const [followupsError, setFollowupsError] = useState<unknown>(null);
   const [followups, setFollowups] = useState<PassageFollowupCandidate[]>([]);
-  const [mutating, setMutating] = useState(false);
 
   const matchLabel = passage.match_mode === "scattered" ? "分散" : "同段";
   const dateLabel = passage.event_date ?? "日期未知";
   const kindLabel = PASSAGE_KIND_LABELS[passage.passage_kind];
-  const mountedLinks = passage.links ?? [];
 
   const handleToggleContext = async () => {
     if (contextExpanded) {
@@ -222,83 +208,6 @@ export function SearchPassageCard({
         </div>
       ) : null}
 
-      {mountedLinks.length > 0 ? (
-        <div
-          className="mt-3 space-y-2 pl-3"
-          style={{ borderLeft: `2px solid ${token.colorBorderSecondary}` }}
-          data-testid={`passage-followups-${passage.passage_id}`}
-        >
-          <div className="micro font-medium" style={{ color: token.colorTextSecondary }}>
-            关联记录
-          </div>
-          {mountedLinks.map((link) => (
-            <div key={link.link_id} className="space-y-0.5">
-              <div className="micro flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span
-                    className="rounded px-1.5 py-0.5 font-medium"
-                    style={{
-                      background: token.colorFillQuaternary,
-                      color: token.colorTextSecondary,
-                      border: `1px solid ${token.colorBorderSecondary}`,
-                    }}
-                  >
-                    {link.relation_type === "corrects"
-                      ? link.direction === "outgoing"
-                        ? "被它更正"
-                        : "更正了"
-                      : PASSAGE_LINK_RELATION_LABELS[link.relation_type]}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => onOpenDocument(link.peer_document_id, link.peer_start_line)}
-                    className="cursor-pointer border-0 bg-transparent p-0 font-medium hover:underline"
-                    style={{ color: token.colorLink }}
-                  >
-                    {link.peer_title || link.peer_relative_path}（L{link.peer_start_line}）
-                  </button>
-                  <span className="tabular-nums" style={{ color: token.colorTextTertiary }}>
-                    {link.peer_event_date ?? "日期未知"}
-                  </span>
-                  {link.status === "needs_review" ? (
-                    <span style={{ color: token.colorWarning }}>待核验</span>
-                  ) : null}
-                </div>
-
-                <Popconfirm
-                  title="确认撤销该关联？"
-                  description="撤销后将移除本条关联记录，原文档不受影响。"
-                  okText="确认撤销"
-                  cancelText="取消"
-                  onConfirm={async () => {
-                    setMutating(true);
-                    try {
-                      await onUndoLink(link.link_id);
-                    } finally {
-                      setMutating(false);
-                    }
-                  }}
-                >
-                  <Tooltip title="撤销关联" trigger={["hover", "focus"]}>
-                    <Button
-                      size="small"
-                      type="text"
-                      loading={mutating}
-                      icon={<Undo2 />}
-                      aria-label="撤销关联"
-                      data-testid={`passage-undo-mark-${link.link_id}`}
-                    />
-                  </Tooltip>
-                </Popconfirm>
-              </div>
-              <div className="micro" style={{ color: token.colorTextSecondary }}>
-                {link.peer_exact}
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : null}
-
       <div
         className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-2.5"
         style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}
@@ -345,14 +254,6 @@ export function SearchPassageCard({
           error={followupsError}
           items={followups}
           onRetry={() => void loadFollowups()}
-          onMarkFollowup={async (source, target, kind) => {
-            await onMarkFollowup(source, target, kind);
-            await loadFollowups();
-          }}
-          onUndoLink={async (linkId) => {
-            await onUndoLink(linkId);
-            await loadFollowups();
-          }}
           onOpenDocument={onOpenDocument}
         />
       ) : null}

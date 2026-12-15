@@ -1,6 +1,6 @@
 import { DetailSectionLabel } from "@/components/shell/DetailPrimitives";
 import { QueryErrorState } from "@/components/shell/QueryErrorState";
-import type { PassageLinkRelationType, PassageRecord } from "@cheeses/shared";
+import type { PassageRecord } from "@cheeses/shared";
 import { Alert, Button, Empty, Spin, theme } from "antd";
 import { SearchConceptCard } from "./SearchConceptCard";
 import { SearchPassageCard } from "./SearchPassageCard";
@@ -24,12 +24,6 @@ export interface SearchResultsListProps {
   onSelectPassage: (passageId: string) => void;
   onToggleConceptExpand: (conceptId: string) => void;
   onOpenConcept: (conceptId: string) => void;
-  onMarkFollowup: (
-    sourcePassage: PassageRecord,
-    targetPassage: PassageRecord,
-    relationType: PassageLinkRelationType,
-  ) => Promise<void>;
-  onUndoLink: (linkId: string) => Promise<void>;
   onOpenDocument: (documentId: string, lineNo?: number) => void;
   onLoadMore: () => Promise<void>;
 }
@@ -52,8 +46,6 @@ export function SearchResultsList({
   onSelectPassage,
   onToggleConceptExpand,
   onOpenConcept,
-  onMarkFollowup,
-  onUndoLink,
   onOpenDocument,
   onLoadMore,
 }: SearchResultsListProps) {
@@ -128,8 +120,6 @@ export function SearchResultsList({
                   passage={passage}
                   selected={activePassageId === passage.passage_id}
                   onSelect={() => onSelectPassage(passage.passage_id)}
-                  onMarkFollowup={onMarkFollowup}
-                  onUndoLink={onUndoLink}
                   onOpenDocument={onOpenDocument}
                 />
               ))}

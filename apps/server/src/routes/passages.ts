@@ -1,29 +1,25 @@
 import {
   API_PATHS,
   CheesesError,
-  CreatePassageLinkRequestSchema,
   PassageContextQuerySchema,
   PassageSearchQuerySchema,
-  RebindPassageLinkRequestSchema,
 } from "@cheeses/shared";
 import { Hono } from "hono";
 import type {
-  PassageFollowupsService,
   PassageIssuesService,
-  PassageLinksService,
+  PassageRelatedRecordsService,
   PassageRetrievalService,
 } from "../domains/passages/index.js";
 import type { AppEnv } from "./helpers.js";
 
 /**
- * 原段取材、自愿关联与问题文件薄路由（v3.6 M36 / ≤ 200 行）：
- * - 严守 Rule 8b-1 / Rule 9：仅经 domains/passages 门面发起读写，零直引 core/passage-links-store；
- * - 全局 AuthStack + `X-Cheeses-Library-Id` 错库 `409` 由组合根 `app.ts` 统一把守。
+ * 原段取材、共同线索相关记录与问题文件只读薄路由（v3.6 M36 D22 / ≤ 200 行）：
+ * - 已按 ADR-115 退出手工原段关系写入口（POST/DELETE/PATCH /api/passages/links*）；
+ * - 全部端点均为只读查询，由全局 AuthStack 统一把守。
  */
 export function createPassagesRoutes(
   retrieval: PassageRetrievalService,
-  followups: PassageFollowupsService,
-  links: PassageLinksService,
+  relatedRecords: PassageRelatedRecordsService,
   issues: PassageIssuesService,
 ): Hono<AppEnv> {
   const router = new Hono<AppEnv>();
@@ -35,14 +31,14 @@ export function createPassagesRoutes(
     const result = await retrieval.search(parsed, auth);
     return c.json({
       ...result,
-      items: followups.attachFollowupCounts(links.attachLinksToPassages(result.items, auth), auth),
+      items: relatedRecords.attachRelatedCounts(result.items, auth),
     });
   });
 
   router.get(API_PATHS.PASSAGE_FOLLOWUPS, (c) => {
     const passageId = c.req.param("id");
     const auth = c.get("auth");
-    const result = followups.getFollowups(passageId, auth);
+    const result = relatedRecords.getRelatedRecords(passageId, auth);
     if (!result) {
       throw new CheesesError(404, "NOT_FOUND", `未找到原段或无权访问：${passageId}`);
     }
@@ -57,43 +53,7 @@ export function createPassagesRoutes(
     if (!ctx) {
       throw new CheesesError(404, "NOT_FOUND", `未找到原段或无权访问：${passageId}`);
     }
-    const [target] = links.attachLinksToPassages([ctx.target], auth);
-    return c.json({
-      target: target ?? ctx.target,
-      before: links.attachLinksToPassages(ctx.before, auth),
-      after: links.attachLinksToPassages(ctx.after, auth),
-    });
-  });
-
-  router.post(API_PATHS.PASSAGE_LINKS, async (c) => {
-    const body = CreatePassageLinkRequestSchema.parse(await c.req.json());
-    const auth = c.get("auth");
-    if (!auth) {
-      throw new CheesesError(401, "UNAUTHORIZED", "需要登录后才可创建原段关联。");
-    }
-    const link = await links.createLink(body, auth);
-    return c.json({ link }, 201);
-  });
-
-  router.delete(API_PATHS.PASSAGE_LINK_BY_ID, async (c) => {
-    const id = c.req.param("id");
-    const auth = c.get("auth");
-    if (!auth) {
-      throw new CheesesError(401, "UNAUTHORIZED", "需要登录后才可撤销原段关联。");
-    }
-    const res = await links.deleteLink(id, auth);
-    return c.json(res);
-  });
-
-  router.patch(API_PATHS.PASSAGE_LINK_REBIND, async (c) => {
-    const id = c.req.param("id");
-    const body = RebindPassageLinkRequestSchema.parse(await c.req.json());
-    const auth = c.get("auth");
-    if (!auth) {
-      throw new CheesesError(401, "UNAUTHORIZED", "需要登录后才可重指认原段关联。");
-    }
-    const link = await links.rebindLink(id, body, auth);
-    return c.json({ link });
+    return c.json(ctx);
   });
 
   router.get(API_PATHS.PASSAGES_PROBLEM_FILES, (c) => {
