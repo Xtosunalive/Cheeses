@@ -58,7 +58,10 @@ export function SearchPassagePreviewPanel({
   return (
     <SidePanel ariaLabel="原段所在文档信息预览">
       <div data-testid="passage-preview-panel">
-        <div className="flex items-start justify-between gap-2 px-1 pb-2">
+        <div
+          className="flex items-start justify-between gap-2 pb-2.5"
+          style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}
+        >
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-1.5">
               <Typography.Title level={5} className="m-0" style={{ color: token.colorText }}>

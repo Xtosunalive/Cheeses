@@ -13,15 +13,13 @@ import { isLineInFrontmatter, parseFrontmatterPreview } from "./frontmatter-prev
 import { useConceptHoverCard } from "./useConceptHoverCard";
 import { renderLineTokens } from "./wikilink-pill";
 import {
+  type DocumentConceptTokenInfo,
+  type PlainTextConceptTarget,
+  type TextSelectionCreatePayload,
   buildPlainTextMatcher,
   buildPreviewLineEntries,
   findEnclosingElement,
   normalizeSelectedTerm,
-} from "./wikilink-utils";
-import type {
-  DocumentConceptTokenInfo,
-  PlainTextConceptTarget,
-  TextSelectionCreatePayload,
 } from "./wikilink-utils";
 
 export type { PlainTextConceptTarget, TextSelectionCreatePayload } from "./wikilink-utils";
@@ -42,6 +40,7 @@ export interface WikilinkMarkdownPreviewProps {
   quickStashMode?: boolean;
   activeEntityKey?: string | null;
   focusedLine?: number | null;
+  showLineNumbers?: boolean;
   onSelectConcept?: (entityKey: string, lineNo: number) => void;
   onStashFromSelection?: (payload: TextSelectionCreatePayload) => void;
   onCreateFromSelection?: (payload: TextSelectionCreatePayload) => void;
@@ -74,6 +73,7 @@ export function WikilinkMarkdownPreview({
   quickStashMode = false,
   activeEntityKey,
   focusedLine,
+  showLineNumbers = false,
   onSelectConcept,
   onStashFromSelection,
   onCreateFromSelection,
@@ -283,7 +283,11 @@ export function WikilinkMarkdownPreview({
         data-line-no={entry.lineNo}
         data-code-line={entry.isCodeLine ? "true" : undefined}
         data-highlighted={isHighlighted ? "true" : undefined}
-        className="grid grid-cols-[40px_1fr] gap-3 px-3 py-1 transition-colors duration-200"
+        className={
+          showLineNumbers
+            ? "grid grid-cols-[40px_1fr] gap-3 px-3 py-1 transition-colors duration-200"
+            : "px-4 py-1 transition-colors duration-200"
+        }
         style={
           isHighlighted
             ? {
@@ -295,28 +299,28 @@ export function WikilinkMarkdownPreview({
             : undefined
         }
       >
-        <span
-          className="select-none text-right tabular-nums"
-          style={{
-            color: hasActiveConcept
-              ? activePalette.text
-              : isFocusedLine
-                ? token.colorWarning
-                : token.colorTextTertiary,
-            fontWeight: isHighlighted ? 600 : 400,
-          }}
-        >
-          {entry.lineNo}
-        </span>
+        {showLineNumbers ? (
+          <span
+            className="select-none text-right tabular-nums"
+            style={{
+              color: hasActiveConcept
+                ? activePalette.text
+                : isFocusedLine
+                  ? token.colorWarning
+                  : token.colorTextTertiary,
+              fontWeight: isHighlighted ? 600 : 400,
+            }}
+          >
+            {entry.lineNo}
+          </span>
+        ) : null}
         <span
           className={
             entry.isCodeLine
               ? "whitespace-pre-wrap break-words font-mono"
               : "whitespace-pre-wrap break-words"
           }
-          style={{
-            color: entry.isCodeLine ? token.colorTextTertiary : token.colorText,
-          }}
+          style={{ color: entry.isCodeLine ? token.colorTextTertiary : token.colorText }}
         >
           {tokenResult.nodes}
         </span>

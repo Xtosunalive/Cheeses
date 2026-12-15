@@ -62,7 +62,7 @@ export function DocumentAuthorSection({ documentId, authorUserId }: DocumentAuth
     : "未认领";
 
   return (
-    <SidePanelSection title="文档归属">
+    <SidePanelSection title="文档归属" variant="flush">
       <div className="space-y-2" data-testid="document-author-section">
         <div className="flex items-center justify-between gap-2">
           <Typography.Text type={authorUserId ? undefined : "secondary"} className="truncate">

@@ -1,5 +1,7 @@
 import { DocumentStatusBadge, PiiBadge } from "@/components/shell/StatusBadge";
-import { Alert, Button, Switch, Tooltip, Typography, theme } from "antd";
+import { Alert, Button, Segmented, Switch, Tooltip, Typography, theme } from "antd";
+import { Code2, Eye } from "lucide-react";
+import { countMarkdownWords } from "./DocumentFrontmatterSection";
 
 /**
  * 文档详情页头横幅与标题条（从 DocumentDetailView 拆出保持单组件 ≤400 行）：
@@ -21,6 +23,14 @@ export function DocumentDetailHeaderBar(props: {
   /** v1.4（ADR-086）：速收模式（会话级，默认关；开启后划词松手即暂存待确认概念，不弹工具条）。 */
   readonly quickStashMode?: boolean;
   readonly onQuickStashModeChange?: (next: boolean) => void;
+  /** 正文 Markdown（用于统计不含 Frontmatter 的约字数）。 */
+  readonly contentMarkdown?: string;
+  /** 是否显示正文左侧原始行号槽（默认关，保持 Obsidian 纯净阅读态）。 */
+  readonly showLineNumbers?: boolean;
+  readonly onShowLineNumbersChange?: (next: boolean) => void;
+  /** 阅读视图模式：实时预览 / Markdown 源码。 */
+  readonly viewMode?: "preview" | "source";
+  readonly onViewModeChange?: (next: "preview" | "source") => void;
   /** v3.0 M22（方案 1）：本文最近一次语义发现失败的简明原因；有值时页头呈单行告警并支持原地重跑。 */
   readonly discoveryError?: string | null;
   readonly isRetryingDiscovery?: boolean;
@@ -28,6 +38,8 @@ export function DocumentDetailHeaderBar(props: {
   readonly onOpenLogs?: () => void;
 }) {
   const { token } = theme.useToken();
+  const wordCount =
+    props.contentMarkdown !== undefined ? countMarkdownWords(props.contentMarkdown) : undefined;
   return (
     <>
       {props.docStatus === "drifted" ? (
@@ -94,42 +106,54 @@ export function DocumentDetailHeaderBar(props: {
       ) : null}
 
       <div
-        className="flex items-center justify-between gap-3 pb-3"
+        className="space-y-2.5 pb-3"
         style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}
       >
-        <div className="flex min-w-0 items-center gap-2.5">
-          {props.fromConceptId ? (
-            <Button
-              size="small"
-              onClick={() => props.onOpenCertifiedConcept(props.fromConceptId!)}
-              data-testid="btn-back-to-source-concept"
-            >
-              {props.fromConceptName ? `返回概念「${props.fromConceptName}」` : "返回原概念"}
-            </Button>
-          ) : null}
-          <Typography.Title level={3} className="truncate">
-            {props.docTitle}
-          </Typography.Title>
-          <DocumentStatusBadge status={props.docStatus} testId="doc-detail-status-badge" />
-          {props.piiTagged ? (
-            <PiiBadge
-              tooltip={
-                props.piiHitSummary
-                  ? `含敏感信息：${props.piiHitSummary}`
-                  : "含敏感信息（系统只读标记）"
-              }
-              testId="document-detail-pii-tag"
-            />
-          ) : null}
-          {props.onQuickStashModeChange ? (
-            <>
-              <span
-                className="mx-0.5 h-3.5 w-px shrink-0"
-                style={{ background: token.colorBorderSecondary }}
-                aria-hidden="true"
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div
+            className="micro flex items-center gap-3 select-none"
+            style={{ color: token.colorTextTertiary }}
+          >
+            <span>Markdown 笔记</span>
+            {wordCount !== undefined ? (
+              <span className="tabular-nums" data-testid="document-word-count">
+                约 {wordCount.toLocaleString()} 字
+              </span>
+            ) : null}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <DocumentStatusBadge status={props.docStatus} testId="doc-detail-status-badge" />
+            {props.piiTagged ? (
+              <PiiBadge
+                tooltip={
+                  props.piiHitSummary
+                    ? `含敏感信息：${props.piiHitSummary}`
+                    : "含敏感信息（系统只读标记）"
+                }
+                testId="document-detail-pii-tag"
               />
-              <Tooltip title="速收模式：划词松手即暂存为待确认概念，不弹工具条（仅本次阅读生效）">
-                <span className="inline-flex shrink-0 items-center gap-1.5 select-none">
+            ) : null}
+            {props.onShowLineNumbersChange ? (
+              <Tooltip title="显示或隐藏正文左侧原始行号" trigger={["hover", "focus"]}>
+                <span className="micro inline-flex shrink-0 items-center gap-1.5 select-none">
+                  <Switch
+                    size="small"
+                    checked={props.showLineNumbers === true}
+                    onChange={props.onShowLineNumbersChange}
+                    aria-label="显示行号"
+                    data-testid="toggle-line-numbers"
+                  />
+                  <span style={{ color: token.colorTextSecondary }}>行号</span>
+                </span>
+              </Tooltip>
+            ) : null}
+            {props.onQuickStashModeChange ? (
+              <Tooltip
+                title="速收模式：划词松手即暂存为待确认概念，不弹工具条（仅本次阅读生效）"
+                trigger={["hover", "focus"]}
+              >
+                <span className="micro inline-flex shrink-0 items-center gap-1.5 select-none">
                   <Switch
                     size="small"
                     checked={props.quickStashMode === true}
@@ -140,8 +164,51 @@ export function DocumentDetailHeaderBar(props: {
                   <span style={{ color: token.colorTextSecondary }}>速收</span>
                 </span>
               </Tooltip>
-            </>
+            ) : null}
+            {props.onViewModeChange ? (
+              <Segmented<"preview" | "source">
+                size="small"
+                value={props.viewMode ?? "preview"}
+                onChange={props.onViewModeChange}
+                options={[
+                  {
+                    value: "preview",
+                    label: (
+                      <span className="inline-flex items-center gap-1">
+                        <Eye size={13} aria-hidden="true" />
+                        <span>实时预览</span>
+                      </span>
+                    ),
+                  },
+                  {
+                    value: "source",
+                    label: (
+                      <span className="inline-flex items-center gap-1">
+                        <Code2 size={13} aria-hidden="true" />
+                        <span>Markdown 源码</span>
+                      </span>
+                    ),
+                  },
+                ]}
+                data-testid="document-view-mode-segmented"
+              />
+            ) : null}
+          </div>
+        </div>
+
+        <div className="flex min-w-0 items-center gap-2.5">
+          {props.fromConceptId ? (
+            <Button
+              size="small"
+              onClick={() => props.onOpenCertifiedConcept(props.fromConceptId!)}
+              data-testid="btn-back-to-source-concept"
+            >
+              {props.fromConceptName ? `返回概念「${props.fromConceptName}」` : "返回原概念"}
+            </Button>
           ) : null}
+          <Typography.Title level={3} className="m-0 truncate">
+            {props.docTitle}
+          </Typography.Title>
         </div>
       </div>
     </>

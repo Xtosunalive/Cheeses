@@ -1,8 +1,11 @@
 // @vitest-environment happy-dom
 import { DocumentDetailView } from "@/features/sources/DocumentDetailView";
+import { DocumentFrontmatterSection } from "@/features/sources/DocumentFrontmatterSection";
 import { WikilinkMarkdownPreview } from "@/features/sources/WikilinkMarkdownPreview";
 import { queryKeys } from "@/lib/query-keys";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   buildDocumentDetail,
@@ -127,5 +130,79 @@ describe("Document frontmatter sidebar & raw toggle (v3.6 验 7.5)", () => {
     expect(line3).not.toBeNull();
     expect(line3?.textContent).toContain("project: cheeses");
     expect(line3?.getAttribute("data-highlighted")).toBe("true");
+  });
+
+  it("renders Obsidian-style compact links, collapsible long text, section collapse, and inline YAML toggle", () => {
+    const longDesc =
+      "这是一段超过七十二个字符的详细说明文本，用于在侧栏属性表里验证默认三行截断与行内展开收起交互，避免长段描述一次性撑爆整个右侧属性面板高度。";
+    const md = [
+      "---",
+      "来源: https://github.com/example/cheeses-skills",
+      "更新: 2026-12-15",
+      `说明: "${longDesc}"`,
+      "---",
+      "# 正文",
+    ].join("\n");
+
+    render(<DocumentFrontmatterSection contentMarkdown={md} />);
+
+    // 链接去协议头精简展示且可点击
+    const link = screen.getByRole("link", { name: "github.com/example/cheeses-skills" });
+    expect(link.getAttribute("href")).toBe("https://github.com/example/cheeses-skills");
+
+    // 长文本默认折行，点「展开 / 收起」切换
+    const expandBtn = screen.getByRole("button", { name: "展开" });
+    fireEvent.click(expandBtn);
+    expect(screen.getByRole("button", { name: "收起" })).toBeTruthy();
+
+    // 点击 </> 切换为原始 YAML 源码视图
+    fireEvent.click(screen.getByTestId("frontmatter-toggle-yaml"));
+    const yamlView = screen.getByTestId("frontmatter-yaml-view");
+    expect(yamlView.textContent).toContain("Frontmatter YAML");
+    expect(yamlView.textContent).toContain("https://github.com/example/cheeses-skills");
+
+    // 折叠整个区块后隐藏内容
+    fireEvent.click(screen.getByTestId("frontmatter-collapse-toggle"));
+    expect(screen.queryByTestId("frontmatter-yaml-view")).toBeNull();
+  });
+
+  it("renders Obsidian document header controls (word count, line-number switch, and preview/source Segmented)", async () => {
+    const client = createStaticQueryClient();
+    const docId = "doc-fm-header";
+    client.setQueryData(
+      queryKeys.documentDetail(docId),
+      buildDocumentDetail({
+        documentId: docId,
+        contentMarkdown: SAMPLE_MD,
+      }),
+    );
+
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={client}>
+        <DocumentDetailView
+          documentId={docId}
+          libraryName="demo-vault"
+          onOpenCertifiedConcept={() => undefined}
+          onOpenPendingConcept={() => undefined}
+          onOpenInGraph={() => undefined}
+          onBackToOverview={() => undefined}
+        />
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByText("Markdown 笔记")).toBeTruthy();
+    expect(screen.getByTestId("document-word-count").textContent).toContain("约");
+    expect(screen.getByTestId("toggle-line-numbers")).toBeTruthy();
+    expect(screen.getByTestId("toggle-quick-stash-mode")).toBeTruthy();
+
+    // 默认实时预览模式，切到 Markdown 源码显示原文
+    const seg = screen.getByTestId("document-view-mode-segmented");
+    await user.click(within(seg).getByText("Markdown 源码"));
+    expect(screen.getByTestId("document-markdown-source").textContent).toContain("Kafka 实践");
+
+    // 切回实时预览
+    await user.click(within(seg).getByText("实时预览"));
+    expect(screen.getByTestId("document-preview")).toBeTruthy();
   });
 });
