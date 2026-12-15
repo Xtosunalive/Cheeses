@@ -15,6 +15,11 @@ import {
 } from "./sqlite-ai-ops.js";
 import { SqliteAiProposalEngine } from "./sqlite-ai-proposal-engine.js";
 import { SqliteDiscoveryJobEngine } from "./sqlite-discovery-jobs-ops.js";
+import {
+  type FtsDocumentMatchRow,
+  matchConceptIdsOp,
+  matchDocumentsOp,
+} from "./sqlite-document-search.js";
 import { segmentTextForFts } from "./sqlite-fts.js";
 import {
   indexFilePath,
@@ -46,13 +51,6 @@ import {
   relationsTable,
   schemaMeta,
 } from "./sqlite-schema.js";
-
-interface FtsDocumentMatchRow {
-  document_id: string;
-  source_root: string;
-  relative_path: string;
-  title: string;
-}
 
 /**
  * Physical `.cheeses/index.sqlite` access layer (contract 06 §五 / ADR-041):
@@ -146,50 +144,13 @@ export class SqliteIndexEngine {
   }
 
   matchConceptIds(matchExpr: string, limit: number, offset = 0): string[] {
-    try {
-      const rows = this.db
-        .prepare(
-          "SELECT concept_id FROM fts_concepts WHERE fts_concepts MATCH ? ORDER BY rank LIMIT ? OFFSET ?",
-        )
-        .all(matchExpr, limit, Math.max(0, offset)) as Array<{ concept_id: unknown }>;
-      const validIds = rows
-        .map((row) => row?.concept_id)
-        .filter((id): id is string => typeof id === "string" && id.length > 0);
-      if (validIds.length !== rows.length) {
-        this.markNeedsRebuild("fts_concepts 返回空或非法 concept_id 坏行");
-      }
-      return validIds;
-    } catch (err) {
-      this.markNeedsRebuild(err instanceof Error ? err.message : String(err));
-      return [];
-    }
+    return matchConceptIdsOp(this.db, matchExpr, limit, offset, (reason) =>
+      this.markNeedsRebuild(reason),
+    );
   }
 
   matchDocuments(matchExpr: string, limit: number): FtsDocumentMatchRow[] {
-    try {
-      const rows = this.db
-        .prepare(
-          "SELECT document_id, source_root, relative_path, title FROM fts_documents WHERE fts_documents MATCH ? ORDER BY rank LIMIT ?",
-        )
-        .all(matchExpr, limit) as Array<Record<string, unknown>>;
-      const valid: FtsDocumentMatchRow[] = [];
-      for (const row of rows) {
-        if (
-          typeof row?.document_id === "string" &&
-          row.document_id.length > 0 &&
-          typeof row.source_root === "string" &&
-          typeof row.relative_path === "string" &&
-          typeof row.title === "string"
-        ) {
-          valid.push(row as unknown as FtsDocumentMatchRow);
-        }
-      }
-      if (valid.length !== rows.length) this.markNeedsRebuild("fts_documents 返回非法坏行");
-      return valid;
-    } catch (err) {
-      this.markNeedsRebuild(err instanceof Error ? err.message : String(err));
-      return [];
-    }
+    return matchDocumentsOp(this.db, matchExpr, limit, (reason) => this.markNeedsRebuild(reason));
   }
 
   setMetaValue(key: string, value: string): void {

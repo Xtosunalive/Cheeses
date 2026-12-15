@@ -4,20 +4,13 @@ import type {
   PassageSearchQuery,
   PassageSearchResponse,
 } from "@cheeses/shared";
-import { expandQueryWithAliasGlossary } from "../../core/alias-glossary-expand.js";
 import type { ActorFilter } from "../../core/member-source-dirs.js";
 import type { ReadModelStore } from "../../core/read-model.js";
-import type { PassageFtsHitRow } from "../../core/sqlite-passage-ops.js";
 import { encodeCursor, resolveCursorOffset } from "./cursor.js";
-import { type ParsedPassageQuery, parsePassageQuery } from "./query-terms.js";
-import {
-  type ScoredPassage,
-  compareScoredPassages,
-  hydratePassageRecord,
-  scorePassageCandidate,
-  slicePassageContent,
-} from "./ranking.js";
-import { isDocReadable, matchesPassageFilters } from "./read-gate.js";
+import { recallAndMergePassages } from "./passage-recall.js";
+import { parsePassageQuery } from "./query-terms.js";
+import { hydratePassageRecord, slicePassageContent } from "./ranking.js";
+import { isDocReadable } from "./read-gate.js";
 
 /**
  * v3.6 双端共用原段取材内核编排入口（`domains/passages/retrieval.ts`，契约 06 / 07）：
@@ -107,72 +100,18 @@ export class PassageRetrievalService {
         return false;
       });
 
-    const scored: ScoredPassage[] = [];
-    const seen = new Set<string>();
     const pageEnd = offset + query.limit;
-    let lastDocumentId: string | undefined;
-    let lines: string[] = [];
-    const consider = (
-      row: PassageFtsHitRow,
-      scoreBoost: number,
-      terms: ParsedPassageQuery,
-      alias?: string,
-    ) => {
-      if (seen.has(row.passage_id)) return;
-      const doc = this.store.documentsById.get(row.document_id);
-      if (!isDocReadable(doc, actor) || !matchesPassageFilters(row, doc, query)) return;
-      if (lastDocumentId !== row.document_id) {
-        lines = (doc.content_markdown ?? "").split(/\r?\n/);
-        lastDocumentId = row.document_id;
-      }
-      const candidate = scorePassageCandidate(
-        row,
-        row.bm25_rank,
-        scoreBoost,
-        doc,
-        terms,
-        hasActiveLinkForRow(row),
-        alias,
-        lines
-          .slice(row.start_line - 1, row.end_line)
-          .join("\n")
-          .trim(),
-      );
-      if (!candidate) return;
-      seen.add(row.passage_id);
-      scored.push(candidate);
-      // 全量计数，分批只保留可能进入本页的记录，避免宽泛查询常驻所有原文。
-      if (scored.length >= pageEnd + Math.max(256, pageEnd)) {
-        scored.sort(compareScoredPassages);
-        scored.length = pageEnd;
-      }
-    };
-
-    const collect = (terms: ParsedPassageQuery, alias?: string) => {
-      for (const row of passagesEngine.iterateFts(terms.strictExpr)) {
-        consider(row, alias ? 0.9 : 1, terms, alias);
-      }
-      for (const row of passagesEngine.iterateFts(terms.relaxedExpr)) {
-        consider(row, alias ? 0.35 : 0.4, terms, alias);
-      }
-    };
-    collect(parsed);
-    const glossary = this.store.getOntology().alias_glossary;
-    for (const { query: altQ, via } of expandQueryWithAliasGlossary(query.q, glossary)) {
-      const alternate = parsePassageQuery(altQ, query.tutorial_mode);
-      if (parsed.exactTokens.every((token) => alternate.exactTokens.includes(token))) {
-        collect(alternate, via);
-      }
-    }
-    if (this.vectorProvider) {
-      for (const hit of await this.vectorProvider.recall(query.q, 50)) {
-        const row = passagesEngine.getById(hit.passage_id);
-        if (row) consider({ ...row, bm25_rank: -hit.score }, 0.5, parsed);
-      }
-    }
-
-    scored.sort(compareScoredPassages);
-    const total = seen.size;
+    const { scored, total } = await recallAndMergePassages({
+      documentsById: this.store.documentsById,
+      aliasGlossary: this.store.getOntology().alias_glossary,
+      passagesEngine,
+      vectorProvider: this.vectorProvider,
+      query,
+      parsed,
+      actor,
+      pageEnd,
+      hasActiveLinkForRow,
+    });
     const pageItems = scored.slice(offset, offset + query.limit).map((item) => item.record);
     const nextOffset = offset + pageItems.length;
     const nextCursor =

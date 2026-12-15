@@ -42,6 +42,11 @@ import type {
   RuntimeRelation,
 } from "./read-model.js";
 import { SqliteIndexEngine } from "./sqlite-engine.js";
+import {
+  removePendingProjection,
+  replacePendingProjection,
+  upsertPendingProjection,
+} from "./sqlite-pending-projection.js";
 import { loadReadOnlySnapshotIntoHost, runRebuildFromDisk } from "./sqlite-rebuild.js";
 import { SCHEMA_META_KEYS, SYNC_LOGS_DEFAULT_LIMIT } from "./sqlite-schema.js";
 import { searchReadModel, wakeupConcept } from "./sqlite-search.js";
@@ -205,31 +210,8 @@ export class SqliteFtsReadModelStore extends SqliteProposalStoreBase implements 
 
   // --- Rebuild from disk truth (核心编排见 sqlite-rebuild.ts) ---
 
-  async rebuildFromDisk(options?: RebuildFromDiskOptions): Promise<RebuildFromDiskResult> {
-    return runRebuildFromDisk(
-      {
-        libraryRealDir: this.libraryRealDir,
-        engine: this.engine,
-        documentsById: this.documentsById,
-        conceptsById: this.conceptsById,
-        pendingConcepts: this.pendingConcepts,
-        relationsById: this.relationsById,
-        meta: this.meta,
-        // 统一经 setOntology 装载（v1.3 旧库内存派生 access_policy + migrated 标记随装载置位）
-        setSnapshotState: (ontology, decisions) => {
-          this.setOntology(ontology);
-          this.decisions = decisions;
-        },
-        enrichDocument: (doc) => enrichDocument(doc, this.projectionEnricher, this.documentsById),
-        enrichConcept: (rec) => enrichConcept(rec, this.projectionEnricher),
-      },
-      options,
-    );
-  }
-
-  /** 纯只读磁盘快照刷新内存镜像（零真身写、零 SQLite 重写，供 stdio 只读消费进程使用）。 */
-  loadReadOnlySnapshotFromDisk(): { load_error: string | null } {
-    return loadReadOnlySnapshotIntoHost({
+  private createSnapshotHost() {
+    return {
       libraryRealDir: this.libraryRealDir,
       engine: this.engine,
       documentsById: this.documentsById,
@@ -237,14 +219,23 @@ export class SqliteFtsReadModelStore extends SqliteProposalStoreBase implements 
       pendingConcepts: this.pendingConcepts,
       relationsById: this.relationsById,
       meta: this.meta,
-      // 统一经 setOntology 装载（与 rebuild 同一派生口径，stdio 长连接保鲜零漂移）
-      setSnapshotState: (ontology, decisions) => {
+      setSnapshotState: (ontology: OntologyFile, decisions: DecisionEntry[]) => {
         this.setOntology(ontology);
         this.decisions = decisions;
       },
-      enrichDocument: (doc) => enrichDocument(doc, this.projectionEnricher, this.documentsById),
-      enrichConcept: (rec) => enrichConcept(rec, this.projectionEnricher),
-    });
+      enrichDocument: (doc: RuntimeDocument) =>
+        enrichDocument(doc, this.projectionEnricher, this.documentsById),
+      enrichConcept: (rec: RuntimeConcept) => enrichConcept(rec, this.projectionEnricher),
+    };
+  }
+
+  async rebuildFromDisk(options?: RebuildFromDiskOptions): Promise<RebuildFromDiskResult> {
+    return runRebuildFromDisk(this.createSnapshotHost(), options);
+  }
+
+  /** 纯只读磁盘快照刷新内存镜像（零真身写、零 SQLite 重写，供 stdio 只读消费进程使用）。 */
+  loadReadOnlySnapshotFromDisk(): { load_error: string | null } {
+    return loadReadOnlySnapshotIntoHost(this.createSnapshotHost());
   }
 
   // --- Concepts ---
@@ -294,30 +285,16 @@ export class SqliteFtsReadModelStore extends SqliteProposalStoreBase implements 
     return listPendingConceptsProjection(this, actor);
   }
 
-  private withDerivedPendingOwner(item: PendingConcept): PendingConcept {
-    if (item.owner_user_id !== undefined) return item;
-    const docId = item.evidence[0]?.document_id;
-    const owner = docId ? (this.documentsById.get(docId)?.document.author_user_id ?? null) : null;
-    return { ...item, owner_user_id: owner };
-  }
-
   setPendingConcepts(items: readonly PendingConcept[]): void {
-    this.engine.replacePendingAll(items.map((item) => this.withDerivedPendingOwner(item)));
-    this.pendingConcepts.clear();
-    for (const pending of this.engine.listAllPendingRows()) {
-      this.pendingConcepts.set(pending.pending_key, pending);
-    }
+    replacePendingProjection(this.createSnapshotHost(), items);
   }
 
   upsertPendingConcept(item: PendingConcept): void {
-    const resolved = this.withDerivedPendingOwner(item);
-    this.engine.upsertPending(resolved);
-    this.pendingConcepts.set(resolved.pending_key, resolved);
+    upsertPendingProjection(this.createSnapshotHost(), item);
   }
 
   removePendingConcept(pendingKey: string): void {
-    this.engine.deletePending(pendingKey);
-    this.pendingConcepts.delete(pendingKey);
+    removePendingProjection(this.createSnapshotHost(), pendingKey);
   }
 
   listDocuments(filter?: {
