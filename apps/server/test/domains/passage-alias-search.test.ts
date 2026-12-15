@@ -137,4 +137,21 @@ describe("别名词典参与检索（ADR-113 / AC-R21-01 / AC-R21-02）", () => 
     });
     expect(await searchPassages(app, "提示词")).toEqual([]);
   });
+
+  it("does not silently drop alias hits when canonical and alias share Chinese bigrams", async () => {
+    const { app } = await setupApp({
+      "notes/order-delay.md": "支付回调慢导致订单延时，需要检查上游网关队列。",
+      "notes/cache-collapse.md": "热点 key 同时过期触发缓存崩塌，引发数据库打满。",
+    });
+    await addAlias(app, "订单超时", ["订单延时"]);
+    await addAlias(app, "缓存雪崩", ["缓存崩塌"]);
+
+    const orderHits = await searchPassages(app, "订单超时");
+    expect(orderHits.map((i) => i.relative_path)).toEqual(["notes/order-delay.md"]);
+    expect(orderHits[0]?.matched_alias).toBe("订单延时");
+
+    const cacheHits = await searchPassages(app, "缓存雪崩");
+    expect(cacheHits.map((i) => i.relative_path)).toEqual(["notes/cache-collapse.md"]);
+    expect(cacheHits[0]?.matched_alias).toBe("缓存崩塌");
+  });
 });
