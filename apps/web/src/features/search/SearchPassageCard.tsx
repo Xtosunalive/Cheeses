@@ -139,6 +139,19 @@ export function SearchPassageCard({
           >
             {matchLabel}
           </span>
+          {passage.matched_alias ? (
+            <span
+              className="micro rounded px-1.5 py-0.5"
+              style={{
+                background: token.colorFillQuaternary,
+                color: token.colorTextSecondary,
+                border: `1px dashed ${token.colorBorder}`,
+              }}
+              data-testid={`passage-matched-alias-${passage.passage_id}`}
+            >
+              别名：{passage.matched_alias}
+            </span>
+          ) : null}
           <span
             className="micro rounded px-1.5 py-0.5"
             style={{

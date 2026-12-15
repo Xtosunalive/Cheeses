@@ -105,7 +105,7 @@ export function searchReadModel(
     return { concepts: [], documents: [] };
   }
   const glossary = source.getOntology?.().alias_glossary ?? [];
-  const { expandedQueries } = expandQueryWithAliasGlossary(query.q, glossary);
+  const expandedQueries = expandQueryWithAliasGlossary(query.q, glossary).map((e) => e.query);
   const queryVariants = [query.q, ...expandedQueries];
   const limit = query.limit;
 

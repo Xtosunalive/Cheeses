@@ -543,6 +543,46 @@ describe("v3.6 passages UI helpers and components", () => {
     await user.keyboard("{Enter}");
     await user.keyboard(" ");
     expect(onSelect).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId("passage-matched-alias-p-kb")).toBeNull();
+  });
+
+  it("SearchPassageCard and preview panel mark alias-only hits with the matched form (ADR-113)", () => {
+    const passage = {
+      passage_id: "p-alias",
+      document_id: "doc-1",
+      relative_path: "notes/prompt-guide.md",
+      document_title: "Prompt Engineering",
+      passage_kind: "prose",
+      start_line: 5,
+      end_line: 5,
+      content: "Write clear prompt templates for LLM tasks.",
+      block_id: null,
+      event_date: "2026-06-10",
+      match_mode: "same_passage",
+      matched_alias: "prompt",
+      anchors: { tags: [], codes: [], versions: [], wikilinks: [], project_scope: null },
+      pii_tagged: false,
+    } as unknown as PassageRecord;
+    render(
+      <SearchPassageCard
+        passage={passage}
+        selected={false}
+        onMarkFollowup={vi.fn(async () => undefined)}
+        onUndoLink={vi.fn(async () => undefined)}
+        onOpenDocument={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("passage-matched-alias-p-alias").textContent).toBe("别名：prompt");
+    cleanup();
+    render(
+      <SearchPassagePreviewPanel
+        passage={passage}
+        onMarkFollowup={vi.fn(async () => undefined)}
+        onUndoLink={vi.fn(async () => undefined)}
+        onOpenDocument={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("passage-preview-matched-alias").textContent).toBe("别名：prompt");
   });
 
   it("SearchPassagePreviewPanel hides expand-context button when both sides are exhausted and expands when lookahead finds more", async () => {

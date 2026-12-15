@@ -67,7 +67,7 @@ export class PassageRetrievalService {
         row: PassageFtsHitRow;
         scoreBoost: number;
         matchedParsed: ParsedPassageQuery;
-        isAliasExpanded: boolean;
+        matchedAlias?: string;
       }
     >();
 
@@ -77,7 +77,6 @@ export class PassageRetrievalService {
           row,
           scoreBoost: 1.0,
           matchedParsed: parsed,
-          isAliasExpanded: false,
         });
       }
     }
@@ -90,16 +89,14 @@ export class PassageRetrievalService {
             row,
             scoreBoost: 0.4,
             matchedParsed: parsed,
-            isAliasExpanded: false,
           });
         }
       }
     }
 
-    // 全局别名词典（ontology.yaml#alias_glossary[]）双向查询扩展（同 D4 下原词直接命中优先）
+    // 全局别名词典双向查询扩展（ADR-113：同 D4 下原词直接命中优先，别名命中带 matched_alias）
     const glossary = this.store.getOntology().alias_glossary;
-    const { expandedQueries } = expandQueryWithAliasGlossary(query.q, glossary);
-    for (const altQ of expandedQueries) {
+    for (const { query: altQ, via } of expandQueryWithAliasGlossary(query.q, glossary)) {
       const altParsed = parsePassageQuery(altQ, query.tutorial_mode);
       if (altParsed.strictExpr) {
         for (const row of passagesEngine.queryFts(altParsed.strictExpr, 200)) {
@@ -108,7 +105,7 @@ export class PassageRetrievalService {
               row,
               scoreBoost: 0.9,
               matchedParsed: altParsed,
-              isAliasExpanded: true,
+              matchedAlias: via,
             });
           }
         }
@@ -120,7 +117,7 @@ export class PassageRetrievalService {
               row,
               scoreBoost: 0.35,
               matchedParsed: altParsed,
-              isAliasExpanded: true,
+              matchedAlias: via,
             });
           }
         }
@@ -137,7 +134,6 @@ export class PassageRetrievalService {
               row: { ...row, bm25_rank: -hit.score },
               scoreBoost: 0.5,
               matchedParsed: parsed,
-              isAliasExpanded: false,
             });
           }
         }
@@ -172,7 +168,7 @@ export class PassageRetrievalService {
       });
 
     const scored: ScoredPassage[] = [];
-    for (const { row, scoreBoost, matchedParsed, isAliasExpanded } of candidateMap.values()) {
+    for (const { row, scoreBoost, matchedParsed, matchedAlias } of candidateMap.values()) {
       const doc = this.store.documentsById.get(row.document_id);
       if (!isDocReadable(doc, actor)) continue;
       if (!matchesPassageFilters(row, doc, query)) continue;
@@ -184,7 +180,7 @@ export class PassageRetrievalService {
         doc,
         matchedParsed,
         hasActiveLinkForRow(row),
-        isAliasExpanded,
+        matchedAlias,
       );
       if (candidate) {
         scored.push(candidate);

@@ -75,7 +75,7 @@ export function scorePassageCandidate(
   doc: RuntimeDocument,
   parsed: ParsedPassageQuery,
   hasActiveLink = false,
-  isAliasExpanded = false,
+  matchedAlias?: string,
 ): ScoredPassage | null {
   const content = slicePassageContent(doc.content_markdown, row.start_line, row.end_line);
   const haystackNorm = normalizeTerm(
@@ -114,10 +114,11 @@ export function scorePassageCandidate(
       ? 1
       : 2;
 
+  const record = hydratePassageRecord(row, doc, content, matchMode);
   return {
-    record: hydratePassageRecord(row, doc, content, matchMode),
+    record: matchedAlias ? { ...record, matched_alias: matchedAlias } : record,
     d4Tier,
-    directTier: isAliasExpanded ? 0 : 1,
+    directTier: matchedAlias ? 0 : 1,
     hasDate: row.event_date ? 1 : 0,
     eventDate: row.event_date ?? "",
     coverage,

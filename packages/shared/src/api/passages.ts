@@ -39,6 +39,8 @@ export const PassageRecordSchema = z.strictObject({
   ordinal: z.number().int().min(0),
   content: z.string(),
   match_mode: PassageMatchModeSchema.optional(),
+  /** 仅经别名词典（`alias_glossary[]`）扩展命中时填写命中所用写法；原词直接命中时省略（ADR-113） */
+  matched_alias: z.string().min(1).optional(),
   pii_tagged: z.boolean().optional(),
   links: z.lazy(() => z.array(MountedPassageLinkSchema)).optional(),
   hidden_link_count: z.number().int().min(0).optional(),

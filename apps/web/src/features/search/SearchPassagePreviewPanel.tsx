@@ -160,6 +160,19 @@ export function SearchPassagePreviewPanel({
             >
               {matchLabel}
             </span>
+            {passage.matched_alias ? (
+              <span
+                className="rounded px-1.5 py-0.5"
+                style={{
+                  background: token.colorFillQuaternary,
+                  color: token.colorTextSecondary,
+                  border: `1px dashed ${token.colorBorder}`,
+                }}
+                data-testid="passage-preview-matched-alias"
+              >
+                别名：{passage.matched_alias}
+              </span>
+            ) : null}
             {anchorTags.map((tag) => (
               <span
                 key={tag}
