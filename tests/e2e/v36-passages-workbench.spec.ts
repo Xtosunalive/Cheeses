@@ -31,7 +31,7 @@ test.describe("v3.6 M37 passages workbench and problem files (剧本 26-27 / EC-
       "notes/cache-practice.md",
       [
         "---",
-        "event_date: 2026-12-10",
+        "date: 2026-12-10",
         "---",
         "# 缓存雪崩排查记录",
         "",
@@ -45,7 +45,7 @@ test.describe("v3.6 M37 passages workbench and problem files (剧本 26-27 / EC-
       "notes/cache-tutorial.md",
       [
         "---",
-        "event_date: 2026-12-01",
+        "date: 2026-12-01",
         "---",
         "# 缓存雪崩入门教程",
         "",
@@ -116,19 +116,35 @@ test.describe("v3.6 M37 passages workbench and problem files (剧本 26-27 / EC-
     await expect(page.getByTestId("search-concepts-section")).toBeVisible();
     await expect(page.getByTestId("search-passages-section")).toBeVisible();
 
-    // 3. 找教程开关 & Segmented 切换
+    // 3. Segmented 切换 + 找教程开关
+    const segmented = page.getByTestId("search-scope-segmented");
+    await segmented.getByText("原段").click();
+    await expect(page.getByTestId("search-concepts-section")).toHaveCount(0);
+    await expect(page.getByTestId("search-passages-section")).toBeVisible();
+    await segmented.getByText("概念").click();
+    await expect(page.getByTestId("search-passages-section")).toHaveCount(0);
+    await expect(page.getByTestId("search-concepts-section")).toBeVisible();
+    await segmented.getByText("全部").click();
+    await expect(page.getByTestId("search-passages-section")).toBeVisible();
+
     await page.getByTestId("search-tutorial-switch").click();
     await expect(page.getByTestId("search-passages-section")).toBeVisible();
     await page.getByTestId("search-tutorial-switch").click();
 
-    // 4. 展开上下文 + 1 键标更正 + Popconfirm 撤销
+    // 4. 展开上下文 + 标更正（多于 2 条时显式选择对端）+ Popconfirm 撤销
     const firstPassageCard = page.locator('[data-testid^="search-passage-card-"]').first();
     await expect(firstPassageCard).toBeVisible();
+    await expect(firstPassageCard).toContainText("2026-12-10");
     const cardTestId = await firstPassageCard.getAttribute("data-testid");
     const passageId = (cardTestId ?? "").replace("search-passage-card-", "");
 
     await page.getByTestId(`passage-expand-context-${passageId}`).click();
     await page.getByTestId(`passage-mark-corrects-${passageId}`).click();
+    const counterpartModal = page.getByTestId("passage-counterpart-modal");
+    if (await counterpartModal.isVisible().catch(() => false)) {
+      await counterpartModal.locator(".ant-radio-wrapper").first().click();
+      await counterpartModal.getByRole("button", { name: "确认关联" }).click();
+    }
     await expect(page.getByTestId(`passage-followups-${passageId}`)).toBeVisible();
 
     const undoBtn = page.locator('[data-testid^="passage-undo-mark-"]').first();
@@ -208,8 +224,70 @@ test.describe("v3.6 M37 passages workbench and problem files (剧本 26-27 / EC-
     await expect(page.getByTestId("doc-mismatch-banner")).toBeVisible();
     await page.getByTestId("doc-mismatch-reassign-btn").click();
     await expect(page.getByTestId("mismatch-reassign-modal")).toBeVisible();
-
-    await page.getByRole("button", { name: "确认定位" }).click();
+    const modal = page.getByTestId("mismatch-reassign-modal");
+    await expect(modal.getByText("# 失配测试文档")).toHaveCount(0);
+    await expect(modal.getByRole("button", { name: "确认定位" })).toBeDisabled();
+    await modal.getByText("本篇保留的第二段内容，用于人工重新指认目标。").click();
+    await modal.getByRole("button", { name: "确认定位" }).click();
     await expect(page.getByTestId("doc-mismatch-banner")).toHaveCount(0);
+
+    // EC-25 & EC-27 & EC-28 端到端回归：游标分页、错库 409、禁止自指
+    const p1Res = await fetch(`${stack.apiBaseUrl}${API_PATHS.PASSAGES_SEARCH}?q=缓存雪崩&limit=2`);
+    expect(p1Res.status).toBe(200);
+    const p1Json = (await p1Res.json()) as { next_cursor: string | null };
+    expect(p1Json.next_cursor).toBeTruthy();
+
+    const wrongLibRes = await fetch(`${stack.apiBaseUrl}${API_PATHS.PASSAGE_LINKS}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-cheeses-library-id": "wrong-library-id",
+      },
+      body: JSON.stringify({
+        relation_type: "corrects",
+        source: {
+          document_id: srcDoc.id,
+          relative_path: srcDoc.relative_path,
+          block_id: null,
+          selector: { exact: "a", prefix: "", suffix: "" },
+          last_start_line: 1,
+          last_end_line: 1,
+        },
+        target: {
+          document_id: tgtDoc.id,
+          relative_path: tgtDoc.relative_path,
+          block_id: null,
+          selector: { exact: "b", prefix: "", suffix: "" },
+          last_start_line: 1,
+          last_end_line: 1,
+        },
+      }),
+    });
+    expect(wrongLibRes.status).toBe(409);
+
+    const selfRefRes = await fetch(`${stack.apiBaseUrl}${API_PATHS.PASSAGE_LINKS}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        relation_type: "corrects",
+        source: {
+          document_id: srcDoc.id,
+          relative_path: srcDoc.relative_path,
+          block_id: null,
+          selector: { exact: "a", prefix: "", suffix: "" },
+          last_start_line: 5,
+          last_end_line: 5,
+        },
+        target: {
+          document_id: srcDoc.id,
+          relative_path: srcDoc.relative_path,
+          block_id: null,
+          selector: { exact: "a", prefix: "", suffix: "" },
+          last_start_line: 5,
+          last_end_line: 5,
+        },
+      }),
+    });
+    expect(selfRefRes.status).toBe(422);
   });
 });

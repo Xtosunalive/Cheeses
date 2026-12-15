@@ -4,7 +4,7 @@ import { buildFtsMatchExpression, segmentTextForFts } from "../../core/sqlite-ft
 /**
  * 原段取材查询词解析、精确编号/版本识别与 FTS 表达式构造。
  */
-const TUTORIAL_QUERY_RE = /(教程|入门|指南|上手|tutorial)/i;
+const TUTORIAL_QUERY_RE = /(教程|入门|指南|怎么用|步骤|tutorial|guide)/i;
 const EXACT_CODE_RE = /^[A-Za-zＰ-Ｚａ-ｚ]+[0-9０-９]+[A-Za-z0-9Ｐ-Ｚａ-ｚ０-９_-]*$/u;
 const EXACT_VERSION_RE = /^(?:[vV]?\d+\.\d+\.\d+|[vV]\d+\.\d+)$/;
 const CJK_SEQ_RE = /[\u4e00-\u9fff]{2,}/g;

@@ -47,7 +47,7 @@ export function SearchConceptPreviewPanel({
 
   const keyPoints = detail?.concept.key_points ?? [];
   const summary = detail?.concept.summary || concept.summary;
-  const domainName = detail?.concept.domain_ids[0] ?? concept.domainName;
+  const domainName = concept.domainName;
   const hasPii = detail?.pii_tagged ?? concept.hasPii;
 
   return (

@@ -23,8 +23,11 @@ describe("domains/passages/query-terms (pure)", () => {
     expect(buildRelaxedOrExpr(["缓存", "雪崩"])).toContain("OR");
   });
 
-  it("detects tutorial intent from query keywords or tutorialMode flag", () => {
-    expect(parsePassageQuery("缓存 入门", false).isTutorialQuery).toBe(true);
+  it("detects tutorial intent from query keywords (AC-R21-02) or tutorialMode flag", () => {
+    for (const kw of ["教程", "入门", "指南", "怎么用", "步骤", "tutorial", "guide"]) {
+      expect(parsePassageQuery(`缓存 ${kw}`, false).isTutorialQuery).toBe(true);
+    }
+    expect(parsePassageQuery("缓存 上手", false).isTutorialQuery).toBe(false);
     expect(parsePassageQuery("缓存", true).isTutorialQuery).toBe(true);
     expect(parsePassageQuery("缓存", false).isTutorialQuery).toBe(false);
   });

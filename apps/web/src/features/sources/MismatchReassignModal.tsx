@@ -3,7 +3,7 @@ import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import type { ProblemFileItem, ProblemFileNeedsReviewLink } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Empty, Modal, Radio, Spin, Typography, theme } from "antd";
+import { Alert, Button, Empty, Modal, Radio, Spin, Typography, theme } from "antd";
 import { useEffect, useMemo, useState } from "react";
 import {
   type ReassignCandidate,
@@ -42,8 +42,10 @@ export function MismatchReassignModal({
   const [selectedId, setSelectedId] = useState<string>("");
 
   useEffect(() => {
-    setSelectedId(candidates[0]?.id ?? "");
-  }, [candidates]);
+    if (!open) {
+      setSelectedId("");
+    }
+  }, [open]);
 
   const selectedCandidate = candidates.find((c) => c.id === selectedId) ?? null;
 
@@ -103,6 +105,19 @@ export function MismatchReassignModal({
             <div className="flex justify-center py-6">
               <Spin size="small" />
             </div>
+          ) : docQuery.isError ? (
+            <Alert
+              type="error"
+              showIcon
+              title="读取文档内容失败"
+              description={docQuery.error instanceof Error ? docQuery.error.message : "请重试"}
+              action={
+                <Button size="small" onClick={() => void docQuery.refetch()}>
+                  重试
+                </Button>
+              }
+              data-testid="mismatch-reassign-error"
+            />
           ) : candidates.length === 0 ? (
             <Empty description="当前文档暂无可选段落" />
           ) : (

@@ -31,7 +31,14 @@ export function useSearchWorkbench(initialQuery: string) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [refreshTick, setRefreshTick] = useState(0);
+  const [pendingLinkRequest, setPendingLinkRequest] = useState<{
+    targetPassage: PassageRecord;
+    relationType: PassageLinkRelationType;
+    candidates: PassageRecord[];
+  } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const loadMoreAbortRef = useRef<AbortController | null>(null);
+  const searchEpochRef = useRef(0);
 
   useEffect(() => {
     if (initialQuery) {
@@ -49,6 +56,10 @@ export function useSearchWorkbench(initialQuery: string) {
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: refreshTick 用于手工重查刷新
   useEffect(() => {
+    searchEpochRef.current += 1;
+    loadMoreAbortRef.current?.abort();
+    setLoadingMore(false);
+
     if (!debouncedQuery) {
       abortRef.current?.abort();
       setConcepts([]);
@@ -113,15 +124,26 @@ export function useSearchWorkbench(initialQuery: string) {
     enabled: selectedCertifiedId !== null,
   });
 
+  const domainsQuery = useQuery({
+    queryKey: queryKeys.domains,
+    queryFn: () => apiClient.listDomains(),
+  });
+
+  const domainNameById = useMemo(
+    () => new Map((domainsQuery.data?.domains ?? []).map((d) => [d.id, d.name] as const)),
+    [domainsQuery.data?.domains],
+  );
+
   const conceptNodes = useMemo(
     () =>
       concepts.map((hit) =>
         hitToConceptDisplayNode(
           hit,
           hit.id === selectedCertifiedId ? (conceptDetailQuery.data ?? null) : null,
+          domainNameById,
         ),
       ),
-    [concepts, selectedCertifiedId, conceptDetailQuery.data],
+    [concepts, selectedCertifiedId, conceptDetailQuery.data, domainNameById],
   );
 
   const activeConceptNode =
@@ -142,14 +164,22 @@ export function useSearchWorkbench(initialQuery: string) {
 
   const handleLoadMore = useCallback(async () => {
     if (!debouncedQuery || !nextCursor || loadingMore) return;
+    const epoch = searchEpochRef.current;
+    loadMoreAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadMoreAbortRef.current = controller;
     setLoadingMore(true);
     try {
-      const res = await passagesApiClient.searchPassages({
-        q: debouncedQuery,
-        limit: PAGE_LIMIT,
-        cursor: nextCursor,
-        tutorial_mode: tutorialMode,
-      });
+      const res = await passagesApiClient.searchPassages(
+        {
+          q: debouncedQuery,
+          limit: PAGE_LIMIT,
+          cursor: nextCursor,
+          tutorial_mode: tutorialMode,
+        },
+        { signal: controller.signal },
+      );
+      if (controller.signal.aborted || epoch !== searchEpochRef.current) return;
       if (res.cursor_invalidated) {
         setCursorInvalidated(true);
         setNextCursor(null);
@@ -162,33 +192,72 @@ export function useSearchWorkbench(initialQuery: string) {
       });
       setNextCursor(res.next_cursor);
     } catch (err) {
+      if (controller.signal.aborted || epoch !== searchEpochRef.current) return;
       toast.error(err instanceof Error ? err.message : "加载更多原段失败");
     } finally {
-      setLoadingMore(false);
+      if (!controller.signal.aborted && epoch === searchEpochRef.current) {
+        setLoadingMore(false);
+      }
     }
   }, [debouncedQuery, nextCursor, loadingMore, tutorialMode]);
 
-  const handleMarkLink = useCallback(
-    async (passage: PassageRecord, relationType: PassageLinkRelationType) => {
-      const counterpart = passages.find((p) => p.passage_id !== passage.passage_id);
-      if (!counterpart) {
-        toast.info("当前仅 1 条原段，需至少 2 条不同原段才可建立关联");
-        return;
-      }
+  const createLinkBetween = useCallback(
+    async (
+      counterpart: PassageRecord,
+      targetPassage: PassageRecord,
+      relationType: PassageLinkRelationType,
+    ) => {
       try {
         await passagesApiClient.createPassageLink({
           relation_type: relationType,
           source: buildPassageAnchor(counterpart),
-          target: buildPassageAnchor(passage),
+          target: buildPassageAnchor(targetPassage),
         });
-        toast.success(`已标为${PASSAGE_LINK_RELATION_LABELS[relationType]}`);
+        const peerName = counterpart.document_title || counterpart.relative_path;
+        toast.success(
+          `已标为${PASSAGE_LINK_RELATION_LABELS[relationType]}（关联「${peerName} L${counterpart.start_line}」→ 当前原段）`,
+        );
         setRefreshTick((t) => t + 1);
         await queryClient.invalidateQueries({ queryKey: queryKeys.problemFiles });
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "标记原段关联失败");
       }
     },
-    [passages, queryClient],
+    [queryClient],
+  );
+
+  const handleMarkLink = useCallback(
+    async (passage: PassageRecord, relationType: PassageLinkRelationType) => {
+      const peers = passages.filter((p) => p.passage_id !== passage.passage_id);
+      if (peers.length === 0) {
+        toast.info("当前仅 1 条原段，需至少 2 条不同原段才可建立关联");
+        return;
+      }
+      if (peers.length === 1) {
+        await createLinkBetween(peers[0]!, passage, relationType);
+        return;
+      }
+      setPendingLinkRequest({
+        targetPassage: passage,
+        relationType,
+        candidates: peers,
+      });
+    },
+    [passages, createLinkBetween],
+  );
+
+  const cancelPendingLink = useCallback(() => {
+    setPendingLinkRequest(null);
+  }, []);
+
+  const confirmPendingLink = useCallback(
+    async (counterpart: PassageRecord) => {
+      if (!pendingLinkRequest) return;
+      const { targetPassage, relationType } = pendingLinkRequest;
+      setPendingLinkRequest(null);
+      await createLinkBetween(counterpart, targetPassage, relationType);
+    },
+    [pendingLinkRequest, createLinkBetween],
   );
 
   const handleUndoLink = useCallback(
@@ -230,5 +299,8 @@ export function useSearchWorkbench(initialQuery: string) {
     handleLoadMore,
     handleMarkLink,
     handleUndoLink,
+    pendingLinkRequest,
+    cancelPendingLink,
+    confirmPendingLink,
   };
 }

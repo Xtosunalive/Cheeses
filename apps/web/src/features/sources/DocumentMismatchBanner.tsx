@@ -2,7 +2,7 @@ import { passagesApiClient } from "@/lib/api-client-passages";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Typography, theme } from "antd";
+import { Alert, Button, Typography, theme } from "antd";
 import { useState } from "react";
 import { MismatchReassignModal } from "./MismatchReassignModal";
 import type { ReassignCandidate } from "./problem-files-helpers";
@@ -25,6 +25,22 @@ export function DocumentMismatchBanner({ documentId }: DocumentMismatchBannerPro
     (item) => item.document_id === documentId && item.needs_review_links.length > 0,
   );
   const firstLink = problemItem?.needs_review_links[0] ?? null;
+
+  if (problemsQuery.isError) {
+    return (
+      <Alert
+        type="error"
+        showIcon
+        title="检查引用失配状态失败"
+        action={
+          <Button size="small" onClick={() => void problemsQuery.refetch()}>
+            重试
+          </Button>
+        }
+        data-testid="doc-mismatch-banner-error"
+      />
+    );
+  }
 
   if (!problemItem || !firstLink) {
     return null;

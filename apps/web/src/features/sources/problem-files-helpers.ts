@@ -38,11 +38,16 @@ export function extractDocumentParagraphCandidates(markdown: string): ReassignCa
   const candidates: ReassignCandidate[] = [];
   let blockStart: number | null = null;
   let buffer: string[] = [];
+  let inFrontmatter = false;
 
   const flush = (endLine: number) => {
-    if (blockStart === null || buffer.length === 0) return;
+    if (blockStart === null || buffer.length === 0) {
+      blockStart = null;
+      buffer = [];
+      return;
+    }
     const text = buffer.join("\n").trim();
-    if (text.length > 0) {
+    if (text.length > 0 && !/^#{1,6}(?:\s|$)/.test(text)) {
       candidates.push({
         id: `L${blockStart}-L${endLine}`,
         lineStart: blockStart,
@@ -56,7 +61,18 @@ export function extractDocumentParagraphCandidates(markdown: string): ReassignCa
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? "";
-    if (line.trim().length === 0) {
+    const trimmed = line.trim();
+    if (i === 0 && trimmed === "---") {
+      inFrontmatter = true;
+      continue;
+    }
+    if (inFrontmatter) {
+      if (trimmed === "---") {
+        inFrontmatter = false;
+      }
+      continue;
+    }
+    if (trimmed.length === 0 || /^#{1,6}(?:\s|$)/.test(trimmed)) {
       flush(i);
     } else {
       if (blockStart === null) blockStart = i + 1;

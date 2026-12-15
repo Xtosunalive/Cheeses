@@ -125,7 +125,7 @@ function tryExactQuoteRelocate(
   doc: RuntimeDocument,
   markdown: string,
 ): { matched: true; anchor: PassageAnchor } | { matched: false; ambiguous: boolean } {
-  const exact = anchor.selector.exact;
+  const exact = anchor.selector.exact.replace(/\r\n/g, "\n");
   const positions = findAllOccurrences(markdown, exact);
   if (positions.length === 0) {
     return { matched: false, ambiguous: false };
@@ -173,7 +173,7 @@ function tryDmpWindowRelocate(
   doc: RuntimeDocument,
   markdown: string,
 ): PassageAnchor | null {
-  const exact = anchor.selector.exact;
+  const exact = anchor.selector.exact.replace(/\r\n/g, "\n");
   if (!exact) return null;
 
   const lines = splitLines(markdown);
@@ -237,8 +237,9 @@ function relocateAnchorInDocument(
   anchor: PassageAnchor,
   doc: RuntimeDocument,
 ): PassageAnchor | null {
-  const markdown = doc.content_markdown;
-  if (!markdown) return null;
+  const rawMarkdown = doc.content_markdown;
+  if (!rawMarkdown) return null;
+  const markdown = rawMarkdown.replace(/\r\n/g, "\n");
 
   const byBlock = tryBlockIdRelocate(anchor, doc, markdown);
   if (byBlock) return byBlock;
@@ -270,8 +271,8 @@ export class PassageAnchorRelocator {
   ) {}
 
   async relocateAffectedLinks(changedDocumentIds?: ReadonlySet<string>): Promise<RelocationResult> {
-    const existing = this.linksStore.readAllLinks();
-    if (existing.length === 0) {
+    const { links: existing, corruptError } = this.linksStore.readAllLinksSafe();
+    if (corruptError || existing.length === 0) {
       return { checked: 0, updated: 0, flaggedNeedsReview: 0 };
     }
 

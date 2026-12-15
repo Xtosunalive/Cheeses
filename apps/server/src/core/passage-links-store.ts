@@ -69,12 +69,36 @@ export class PassageLinksStore {
     return parsed.data.links;
   }
 
+  /** 容错读取关联文件：文件损坏时返回空列表与错误信息，不阻断原段检索、扫盘与问题文件列表。 */
+  readAllLinksSafe(): { links: PassageLink[]; corruptError: string | null } {
+    if (!fs.existsSync(this.filePath)) {
+      return { links: [], corruptError: null };
+    }
+    try {
+      const raw = fs.readFileSync(this.filePath, "utf8");
+      const parsed = PassageLinksFileSchema.safeParse(JSON.parse(raw));
+      if (!parsed.success) {
+        return {
+          links: [],
+          corruptError: `关联索引文件校验失败：${parsed.error.issues[0]?.message ?? parsed.error.message}`,
+        };
+      }
+      return { links: parsed.data.links, corruptError: null };
+    } catch (err) {
+      return {
+        links: [],
+        corruptError: `关联索引文件 JSON 解析失败：${err instanceof Error ? err.message : String(err)}`,
+      };
+    }
+  }
+
   /** 启动或备份恢复后核对 JSON 与 SQLite 投影一致性，失配则自动重建。 */
   reconcileProjection(): void {
     if (!this.assertActiveInstance()) return;
     const engine = this.getPassagesEngine();
     if (!engine) return;
-    const links = this.readAllLinks();
+    const { links, corruptError } = this.readAllLinksSafe();
+    if (corruptError) return;
     const rows = engine.listPassageLinksProjectionStatus();
 
     const matches =

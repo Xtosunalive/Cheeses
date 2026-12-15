@@ -1,6 +1,7 @@
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import { Input, Segmented, Switch, theme } from "antd";
 import { Search } from "lucide-react";
+import { PassageLinkCounterpartModal } from "./PassageLinkCounterpartModal";
 import { SearchConceptPreviewPanel } from "./SearchConceptPreviewPanel";
 import { SearchResultsList } from "./SearchResultsList";
 import type { SearchScopeTab } from "./search-workbench-helpers";
@@ -99,6 +100,15 @@ export function SearchWorkbenchView({
         detail={wb.conceptDetail}
         loading={wb.conceptDetailLoading}
         onOpenConcept={onOpenConcept}
+      />
+
+      <PassageLinkCounterpartModal
+        open={wb.pendingLinkRequest !== null}
+        relationType={wb.pendingLinkRequest?.relationType ?? null}
+        targetPassage={wb.pendingLinkRequest?.targetPassage ?? null}
+        candidates={wb.pendingLinkRequest?.candidates ?? []}
+        onCancel={wb.cancelPendingLink}
+        onConfirm={wb.confirmPendingLink}
       />
     </div>
   );

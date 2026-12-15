@@ -68,8 +68,8 @@ export class PassageRetrievalService {
       }
     }
 
-    // 中文双字覆盖率放宽部分匹配（严格匹配不足且不含精确编号锁定）
-    if (candidateMap.size < query.limit + offset && parsed.relaxedExpr) {
+    // 中文双字覆盖率放宽部分匹配（触发条件独立于 offset，保证游标翻页确定性）
+    if (candidateMap.size < 200 && parsed.relaxedExpr) {
       for (const row of passagesEngine.queryFts(parsed.relaxedExpr, 200)) {
         if (!candidateMap.has(row.passage_id)) {
           candidateMap.set(row.passage_id, { row, scoreBoost: 0.4 });

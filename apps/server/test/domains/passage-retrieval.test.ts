@@ -129,4 +129,34 @@ describe("M35 domains/passages/retrieval", () => {
     expect(page2.cursor_invalidated).toBe(true);
     expect(page2.items).toHaveLength(0);
   });
+
+  it("paginates deterministically without duplicates or skipped items when strict and relaxed hits mix (EC-25)", async () => {
+    const files: Record<string, string> = {};
+    for (let i = 1; i <= 25; i++) {
+      files[`notes/strict-${String(i).padStart(2, "0")}.md`] = `严格命中记录 ${i}：缓存雪崩。`;
+    }
+    for (let i = 1; i <= 5; i++) {
+      files[`notes/relaxed-${i}.md`] = `放宽命中记录 ${i}：缓存与雪崩的拆词。`;
+    }
+    const store = await setupVault(files);
+    const service = new PassageRetrievalService(store, () => "lib-ec25");
+
+    const p1 = await service.search({ q: "缓存雪崩", limit: 20, tutorial_mode: false });
+    expect(p1.items).toHaveLength(20);
+    expect(p1.total).toBe(30);
+    expect(p1.next_cursor).toBeTruthy();
+
+    const p2 = await service.search({
+      q: "缓存雪崩",
+      limit: 20,
+      cursor: p1.next_cursor!,
+      tutorial_mode: false,
+    });
+    expect(p2.total).toBe(30);
+    expect(p2.items).toHaveLength(10);
+    expect(p2.next_cursor).toBeNull();
+
+    const allIds = [...p1.items, ...p2.items].map((item) => item.passage_id);
+    expect(new Set(allIds).size).toBe(30);
+  });
 });

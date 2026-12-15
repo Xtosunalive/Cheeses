@@ -44,6 +44,7 @@ export interface SearchConceptDisplayNode {
 export function hitToConceptDisplayNode(
   hit: SearchConceptHit,
   detail?: ConceptDetailResponse | null,
+  domainNameById?: ReadonlyMap<string, string>,
 ): SearchConceptDisplayNode {
   const children: SearchConceptChild[] = detail
     ? detail.relations.slice(0, 5).map((rel) => ({
@@ -53,12 +54,13 @@ export function hitToConceptDisplayNode(
         summary: rel.direction === "outgoing" ? "出向关联" : "入向关联",
       }))
     : [];
+  const primaryDomainId = detail?.concept.domain_ids[0];
+  const resolvedDomainName = primaryDomainId ? domainNameById?.get(primaryDomainId) : undefined;
   return {
     id: hit.pending_key ?? hit.id,
     pendingKey: hit.pending_key,
     name: hit.name,
-    domainName:
-      detail?.concept.domain_ids[0] ?? (hit.certification === "pending" ? "待确认候选" : "概念库"),
+    domainName: resolvedDomainName ?? (hit.certification === "pending" ? "待确认候选" : "概念库"),
     summary: detail?.concept.summary || hit.summary || hit.snippet,
     aliases: detail?.concept.aliases ?? hit.aliases,
     hasPii: detail?.pii_tagged ?? false,

@@ -189,7 +189,7 @@ export class PassageLinksService {
    */
   attachLinksToPassages(passages: readonly PassageRecord[], actor?: ActorFilter): PassageRecord[] {
     if (passages.length === 0) return [];
-    const allLinks = this.linksStore.readAllLinks();
+    const { links: allLinks } = this.linksStore.readAllLinksSafe();
     if (allLinks.length === 0) {
       return [...passages];
     }

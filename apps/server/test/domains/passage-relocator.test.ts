@@ -256,4 +256,128 @@ describe("M36 anchor-relocator & issues-service", () => {
     expect(decoded.library_id).toBe(activeLibraryId);
     expect(decoded.library_id).not.toContain(vault.realDir);
   });
+
+  it("preserves multiline passage anchor on CRLF documents across scans", async () => {
+    const prefixLines = Array.from({ length: 60 }, (_, idx) => `前置第 ${idx + 1} 行内容`);
+    const targetL1 = "CRLF 多行原段第一行内容，用于验证换行规范化不会偏移。";
+    const targetL2 = "CRLF 多行原段第二行内容，扫描后行号与摘录必须保持一致。";
+    const crlfContent = [...prefixLines, "", targetL1, targetL2].join("\r\n");
+
+    const { services } = await setupApp({
+      "notes/crlf.md": crlfContent,
+      "notes/peer.md": "对端说明段落。",
+    });
+    const srcDoc = [...services.store.documentsById.values()].find(
+      (d) => d.document.relative_path === "notes/crlf.md",
+    )!;
+    const tgtDoc = [...services.store.documentsById.values()].find(
+      (d) => d.document.relative_path === "notes/peer.md",
+    )!;
+
+    const link = await services.passageLinks.createLink(
+      {
+        relation_type: "followup",
+        source: {
+          document_id: srcDoc.document.id,
+          relative_path: srcDoc.document.relative_path,
+          block_id: null,
+          selector: { exact: `${targetL1}\n${targetL2}`, prefix: "", suffix: "" },
+          last_start_line: 62,
+          last_end_line: 63,
+        },
+        target: {
+          document_id: tgtDoc.document.id,
+          relative_path: tgtDoc.document.relative_path,
+          block_id: null,
+          selector: { exact: "对端说明段落。", prefix: "", suffix: "" },
+          last_start_line: 1,
+          last_end_line: 1,
+        },
+      },
+      ownerAuth(),
+    );
+
+    await services.documents.runSyncedScan("manual_calibrate");
+    const after = services.passageLinksStore.readAllLinks().find((l) => l.id === link.id)!;
+    expect(after.status).toBe("active");
+    expect(after.source.last_start_line).toBe(62);
+    expect(after.source.last_end_line).toBe(63);
+    expect(after.source.selector.exact).toBe(`${targetL1}\n${targetL2}`);
+  });
+
+  it("relocates anchor automatically on pure file move/rename while preserving active status", async () => {
+    const { services, vault } = await setupApp({
+      "notes/old-name.md": "纯移动改名测试段落，正文一字不改用于验证路径自动更新。",
+      "notes/peer.md": "对端段落。",
+    });
+    const srcDoc = [...services.store.documentsById.values()].find(
+      (d) => d.document.relative_path === "notes/old-name.md",
+    )!;
+    const tgtDoc = [...services.store.documentsById.values()].find(
+      (d) => d.document.relative_path === "notes/peer.md",
+    )!;
+
+    const link = await services.passageLinks.createLink(
+      {
+        relation_type: "same_event",
+        source: {
+          document_id: srcDoc.document.id,
+          relative_path: "notes/old-name.md",
+          block_id: null,
+          selector: {
+            exact: "纯移动改名测试段落，正文一字不改用于验证路径自动更新。",
+            prefix: "",
+            suffix: "",
+          },
+          last_start_line: 1,
+          last_end_line: 1,
+        },
+        target: {
+          document_id: tgtDoc.document.id,
+          relative_path: "notes/peer.md",
+          block_id: null,
+          selector: { exact: "对端段落。", prefix: "", suffix: "" },
+          last_start_line: 1,
+          last_end_line: 1,
+        },
+      },
+      ownerAuth(),
+    );
+
+    fs.mkdirSync(path.join(vault.realDir, "notes/moved"), { recursive: true });
+    fs.renameSync(
+      path.join(vault.realDir, "notes/old-name.md"),
+      path.join(vault.realDir, "notes/moved/new-name.md"),
+    );
+    await services.documents.runSyncedScan("manual_calibrate");
+
+    const after = services.passageLinksStore.readAllLinks().find((l) => l.id === link.id)!;
+    expect(after.status).toBe("active");
+    expect(after.source.relative_path).toBe("notes/moved/new-name.md");
+  });
+
+  it("degrades gracefully without 500 when .cheeses/passage-links.json is corrupted", async () => {
+    const { app, services, vault } = await setupApp({
+      "notes/a.md": "损坏降级测试段落 alpha。",
+    });
+    const linksPath = path.join(vault.realDir, ".cheeses/passage-links.json");
+    fs.mkdirSync(path.dirname(linksPath), { recursive: true });
+    fs.writeFileSync(linksPath, "{ invalid json", "utf8");
+
+    const searchRes = await app.request("/api/passages/search?q=alpha");
+    expect(searchRes.status).toBe(200);
+
+    const scanRes = await services.documents.runSyncedScan("manual_calibrate");
+    expect(scanRes).toBeDefined();
+
+    const problemsRes = await app.request("/api/passages/problem-files");
+    expect(problemsRes.status).toBe(200);
+    const problemsBody = (await problemsRes.json()) as {
+      items: Array<{ relative_path: string; issues: string[] }>;
+    };
+    const corruptItem = problemsBody.items.find(
+      (i) => i.relative_path === ".cheeses/passage-links.json",
+    );
+    expect(corruptItem?.issues).toContain("ingest_failure");
+  });
 });
