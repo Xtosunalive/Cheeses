@@ -190,10 +190,21 @@ test.describe("v3.6 M37 passages workbench and problem files (剧本 26-27 / EC-
       followupCandidates.locator('[data-testid^="followup-mark-corrects-"]').first(),
     ).toBeVisible();
 
-    // 5. 点击原段卡选中 → 右栏显示原段与所在文档预览；反向搜 6 月记录 → 4 月候选只提供「标为同事件」
-    await oldPassageCard.click();
+    // 5. 键盘选中原段卡 → 右栏显示原段与所在文档预览；切范围页签清理残留；零结果真空态；反向搜 6 月记录 → 4 月候选只提供「标为同事件」
+    const oldPassageSelectBtn = page.getByTestId(`passage-select-${passageId}`);
+    await oldPassageSelectBtn.focus();
+    await page.keyboard.press("Enter");
     await expect(page.getByTestId("passage-preview-panel")).toBeVisible();
     await expect(page.getByTestId("passage-preview-panel")).toContainText("2026-04-12");
+
+    const scopeSeg = page.getByTestId("search-scope-segmented");
+    await scopeSeg.getByText("概念").click();
+    await expect(page.getByTestId("passage-preview-panel")).toHaveCount(0);
+    await scopeSeg.getByText("全部").click();
+    await expect(page.getByTestId("passage-preview-panel")).toHaveCount(0);
+
+    await page.getByTestId("search-workbench-input").fill("zzzz不存在的词");
+    await expect(page.getByText("没有匹配的概念或原段")).toBeVisible();
 
     await page.getByTestId("search-workbench-input").fill("撤回四月的碎片判断");
     const juneCard = page.locator('[data-testid^="search-passage-card-"]').first();

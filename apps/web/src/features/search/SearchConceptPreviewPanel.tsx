@@ -17,6 +17,7 @@ export interface SearchConceptPreviewPanelProps {
   conceptTypeLabelByKey?: ReadonlyMap<string, string>;
   loading?: boolean;
   hasAnyConcepts?: boolean;
+  hasAnyPassages?: boolean;
   onOpenConcept: (conceptId: string) => void;
 }
 
@@ -26,6 +27,7 @@ export function SearchConceptPreviewPanel({
   conceptTypeLabelByKey,
   loading = false,
   hasAnyConcepts = true,
+  hasAnyPassages = true,
   onOpenConcept,
 }: SearchConceptPreviewPanelProps) {
   const { token } = theme.useToken();
@@ -41,14 +43,18 @@ export function SearchConceptPreviewPanel({
   }, [concept, detail, conceptTypeLabelByKey]);
 
   if (!concept) {
+    const emptyHint =
+      hasAnyConcepts && hasAnyPassages
+        ? "选择左侧任意概念或原段查看只读详情。"
+        : hasAnyConcepts
+          ? "选择左侧任意概念查看只读摘要与核心要点。"
+          : hasAnyPassages
+            ? "选择左侧任意原段查看上下文与后续记录。"
+            : "没有匹配的概念或原段";
     return (
       <SidePanel title="预览" ariaLabel="搜索结果预览">
         <SidePanelSection>
-          <Typography.Text style={{ color: token.colorTextTertiary }}>
-            {hasAnyConcepts
-              ? "选择左侧任意概念或原段查看只读详情。"
-              : "选择左侧任意原段查看上下文与后续记录。"}
-          </Typography.Text>
+          <Typography.Text style={{ color: token.colorTextTertiary }}>{emptyHint}</Typography.Text>
         </SidePanelSection>
       </SidePanel>
     );
@@ -73,7 +79,7 @@ export function SearchConceptPreviewPanel({
             {domainName}
           </div>
         </div>
-        <Tooltip title="在概念库中打开">
+        <Tooltip title="在概念库中打开" trigger={["hover", "focus"]}>
           <Button
             type="text"
             size="small"

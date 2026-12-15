@@ -115,11 +115,10 @@ export function useSearchWorkbench(initialQuery: string) {
     return () => controller.abort();
   }, [debouncedQuery, tutorialMode, refreshTick]);
 
-  const activeConceptHit = useMemo(
-    () =>
-      concepts.find((c) => (c.pending_key ?? c.id) === selectedConceptId) ?? concepts[0] ?? null,
-    [concepts, selectedConceptId],
-  );
+  const activeConceptHit = useMemo(() => {
+    if (scope === "passages" || !selectedConceptId) return null;
+    return concepts.find((c) => (c.pending_key ?? c.id) === selectedConceptId) ?? null;
+  }, [concepts, scope, selectedConceptId]);
 
   const selectedCertifiedId =
     activeConceptHit && !activeConceptHit.pending_key ? activeConceptHit.id : null;
@@ -150,6 +149,15 @@ export function useSearchWorkbench(initialQuery: string) {
     [conceptTypesQuery.data?.items],
   );
 
+  const handleScopeChange = useCallback((nextScope: SearchScopeTab) => {
+    setScope(nextScope);
+    if (nextScope === "concepts") {
+      setSelectedPassageId("");
+    } else if (nextScope === "passages") {
+      setSelectedConceptId("");
+    }
+  }, []);
+
   const selectConcept = useCallback((conceptId: string) => {
     setSelectedPassageId("");
     setSelectedConceptId(conceptId);
@@ -160,11 +168,10 @@ export function useSearchWorkbench(initialQuery: string) {
     setSelectedPassageId(passageId);
   }, []);
 
-  const activePassage = useMemo(
-    () =>
-      selectedPassageId ? (passages.find((p) => p.passage_id === selectedPassageId) ?? null) : null,
-    [passages, selectedPassageId],
-  );
+  const activePassage = useMemo(() => {
+    if (scope === "concepts" || !selectedPassageId) return null;
+    return passages.find((p) => p.passage_id === selectedPassageId) ?? null;
+  }, [passages, scope, selectedPassageId]);
 
   const conceptNodes = useMemo(
     () =>
@@ -179,11 +186,11 @@ export function useSearchWorkbench(initialQuery: string) {
   );
 
   const activeConceptNode =
-    conceptNodes.find(
-      (item) => item.id === (activeConceptHit?.pending_key ?? activeConceptHit?.id),
-    ) ??
-    conceptNodes[0] ??
-    null;
+    scope === "passages" || !activeConceptHit
+      ? null
+      : (conceptNodes.find(
+          (item) => item.id === (activeConceptHit.pending_key ?? activeConceptHit.id),
+        ) ?? null);
 
   const refresh = useCallback(() => setRefreshTick((t) => t + 1), []);
 
@@ -277,7 +284,7 @@ export function useSearchWorkbench(initialQuery: string) {
     setQuery,
     debouncedQuery,
     scope,
-    setScope,
+    setScope: handleScopeChange,
     tutorialMode,
     setTutorialMode,
     expandedConceptIds,

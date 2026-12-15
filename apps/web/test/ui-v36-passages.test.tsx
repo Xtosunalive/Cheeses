@@ -3,6 +3,7 @@ import { SearchConceptPreviewPanel } from "@/features/search/SearchConceptPrevie
 import { SearchPassageCard } from "@/features/search/SearchPassageCard";
 import { SearchPassageFollowups } from "@/features/search/SearchPassageFollowups";
 import { SearchPassagePreviewPanel } from "@/features/search/SearchPassagePreviewPanel";
+import { SearchWorkbenchView } from "@/features/search/SearchWorkbenchView";
 import { hitToConceptDisplayNode } from "@/features/search/search-workbench-helpers";
 import { DocumentAuthorSection } from "@/features/sources/DocumentAuthorSection";
 import { DocumentMismatchBanner } from "@/features/sources/DocumentMismatchBanner";
@@ -13,7 +14,7 @@ import { apiClient } from "@/lib/api-client";
 import { passagesApiClient } from "@/lib/api-client-passages";
 import type { PassageRecord, ProblemFileItem, ProblemFileNeedsReviewLink } from "@cheeses/shared";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createInteractiveQueryClient, setupDomShims } from "./helpers/ui-test-utils";
@@ -21,12 +22,22 @@ import { createInteractiveQueryClient, setupDomShims } from "./helpers/ui-test-u
 vi.mock("@/lib/api-client", () => ({
   apiClient: {
     getDocumentDetail: vi.fn(),
+    search: vi.fn(async () => ({ concepts: [], documents: [] })),
+    listDomains: vi.fn(async () => ({ domains: [] })),
+    listConceptTypes: vi.fn(async () => ({ items: [] })),
+    getConceptDetail: vi.fn(async () => null),
   },
 }));
 
 vi.mock("@/lib/api-client-passages", () => ({
   passagesApiClient: {
     listProblemFiles: vi.fn(),
+    searchPassages: vi.fn(async () => ({
+      items: [],
+      total: 0,
+      next_cursor: null,
+      cursor_invalidated: false,
+    })),
     getPassageContext: vi.fn(async () => ({ before: [], after: [] })),
     getPassageFollowups: vi.fn(async () => ({ passage_id: "p-1", items: [], total: 0 })),
     rebindPassageLink: vi.fn(),
@@ -451,5 +462,228 @@ describe("v3.6 passages UI helpers and components", () => {
     await user.click(jumpBtn);
     expect(onOpenDocumentLine).not.toHaveBeenCalled();
     expect(window.location.hash).toBe("#/settings/backup");
+  });
+
+  it("SearchConceptPreviewPanel shows honest empty states for zero, passage-only, concept-only, and mixed results", () => {
+    const { rerender } = render(
+      <SearchConceptPreviewPanel
+        concept={null}
+        detail={null}
+        hasAnyConcepts={false}
+        hasAnyPassages={false}
+        onOpenConcept={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("没有匹配的概念或原段")).toBeTruthy();
+
+    rerender(
+      <SearchConceptPreviewPanel
+        concept={null}
+        detail={null}
+        hasAnyConcepts={false}
+        hasAnyPassages={true}
+        onOpenConcept={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("选择左侧任意原段查看上下文与后续记录。")).toBeTruthy();
+
+    rerender(
+      <SearchConceptPreviewPanel
+        concept={null}
+        detail={null}
+        hasAnyConcepts={true}
+        hasAnyPassages={false}
+        onOpenConcept={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("选择左侧任意概念查看只读摘要与核心要点。")).toBeTruthy();
+
+    rerender(
+      <SearchConceptPreviewPanel
+        concept={null}
+        detail={null}
+        hasAnyConcepts={true}
+        hasAnyPassages={true}
+        onOpenConcept={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("选择左侧任意概念或原段查看只读详情。")).toBeTruthy();
+  });
+
+  it("SearchPassageCard supports keyboard selection via Enter and Space on its body button", async () => {
+    const onSelect = vi.fn();
+    const passage = {
+      passage_id: "p-kb",
+      document_id: "doc-1",
+      relative_path: "notes/kb.md",
+      document_title: "键盘可达测试",
+      passage_kind: "prose",
+      start_line: 3,
+      end_line: 3,
+      content: "支持键盘选中这条原段。",
+      block_id: null,
+      event_date: "2026-04-12",
+      match_mode: "same_passage",
+      anchors: { tags: [], codes: [], versions: [], wikilinks: [], project_scope: null },
+      pii_tagged: false,
+    } as unknown as PassageRecord;
+    const user = userEvent.setup();
+    render(
+      <SearchPassageCard
+        passage={passage}
+        selected={false}
+        onSelect={onSelect}
+        onMarkFollowup={vi.fn(async () => undefined)}
+        onUndoLink={vi.fn(async () => undefined)}
+        onOpenDocument={vi.fn()}
+      />,
+    );
+    const selectBtn = screen.getByTestId("passage-select-p-kb");
+    selectBtn.focus();
+    await user.keyboard("{Enter}");
+    await user.keyboard(" ");
+    expect(onSelect).toHaveBeenCalledTimes(2);
+  });
+
+  it("SearchPassagePreviewPanel hides expand-context button when both sides are exhausted and expands when lookahead finds more", async () => {
+    const makeRecord = (id: string, content: string) =>
+      ({
+        passage_id: id,
+        document_id: "doc-1",
+        relative_path: "notes/ctx.md",
+        document_title: "短文档测试",
+        passage_kind: "prose",
+        start_line: 2,
+        end_line: 2,
+        content,
+        block_id: null,
+        event_date: "2026-04-12",
+        match_mode: "same_passage",
+        anchors: { tags: [], codes: [], versions: [], wikilinks: [], project_scope: null },
+        pii_tagged: false,
+      }) as unknown as PassageRecord;
+
+    const target = makeRecord("p-short", "中间段");
+    vi.mocked(passagesApiClient.getPassageContext).mockResolvedValueOnce({
+      target,
+      before: [makeRecord("p-b1", "前一段")],
+      after: [makeRecord("p-a1", "后一段")],
+    });
+
+    const { unmount } = render(
+      <SearchPassagePreviewPanel
+        passage={target}
+        onMarkFollowup={vi.fn(async () => undefined)}
+        onUndoLink={vi.fn(async () => undefined)}
+        onOpenDocument={vi.fn()}
+      />,
+    );
+    await waitFor(() => {
+      expect(screen.getByText("前一段")).toBeTruthy();
+      expect(screen.getByText("后一段")).toBeTruthy();
+    });
+    expect(screen.queryByTestId("passage-preview-more-context")).toBeNull();
+    unmount();
+
+    const targetLong = makeRecord("p-long", "长文档中间段");
+    vi.mocked(passagesApiClient.getPassageContext)
+      .mockResolvedValueOnce({
+        target: targetLong,
+        before: [makeRecord("p-b0", "更早一段"), makeRecord("p-b1", "紧邻前一段")],
+        after: [],
+      })
+      .mockResolvedValueOnce({
+        target: targetLong,
+        before: [makeRecord("p-b0", "更早一段"), makeRecord("p-b1", "紧邻前一段")],
+        after: [],
+      });
+
+    const user = userEvent.setup();
+    render(
+      <SearchPassagePreviewPanel
+        passage={targetLong}
+        onMarkFollowup={vi.fn(async () => undefined)}
+        onUndoLink={vi.fn(async () => undefined)}
+        onOpenDocument={vi.fn()}
+      />,
+    );
+    const moreBtn = await screen.findByTestId("passage-preview-more-context");
+    expect(screen.getByText("紧邻前一段")).toBeTruthy();
+    expect(screen.queryByText("更早一段")).toBeNull();
+    await user.click(moreBtn);
+    await waitFor(() => {
+      expect(screen.getByText("更早一段")).toBeTruthy();
+      expect(screen.queryByTestId("passage-preview-more-context")).toBeNull();
+    });
+  });
+
+  it("SearchWorkbenchView clears hidden selection on scope change and shows focus tooltips", async () => {
+    const passage = {
+      passage_id: "p-scope",
+      document_id: "doc-1",
+      relative_path: "notes/scope.md",
+      document_title: "范围切换文档",
+      passage_kind: "prose",
+      start_line: 4,
+      end_line: 4,
+      content: "范围切换原段正文。",
+      block_id: null,
+      event_date: "2026-05-01",
+      match_mode: "same_passage",
+      anchors: { tags: [], codes: [], versions: [], wikilinks: [], project_scope: null },
+      pii_tagged: false,
+    } as unknown as PassageRecord;
+
+    vi.mocked(apiClient.search).mockResolvedValue({
+      concepts: [
+        {
+          id: "c-scope",
+          name: "缓存策略",
+          domain_id: "d-1",
+          summary: "缓存摘要",
+          aliases: [],
+          has_pii: false,
+          pending_key: null,
+        },
+      ],
+      documents: [],
+    } as never);
+    vi.mocked(passagesApiClient.searchPassages).mockResolvedValue({
+      items: [passage],
+      total: 1,
+      next_cursor: null,
+      cursor_invalidated: false,
+    });
+
+    const qc = createInteractiveQueryClient();
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={qc}>
+        <SearchWorkbenchView initialQuery="缓存" onOpenConcept={vi.fn()} onOpenDocument={vi.fn()} />
+      </QueryClientProvider>,
+    );
+
+    const passageBtn = await screen.findByTestId("passage-select-p-scope");
+    await user.click(passageBtn);
+    expect(await screen.findByTestId("passage-preview-panel")).toBeTruthy();
+
+    const scopeSeg = screen.getByTestId("search-scope-segmented");
+    await user.click(within(scopeSeg).getByText("概念"));
+    expect(screen.queryByTestId("passage-preview-panel")).toBeNull();
+    expect(screen.getByText("选择左侧任意概念查看只读摘要与核心要点。")).toBeTruthy();
+
+    await user.click(within(scopeSeg).getByText("全部"));
+    expect(screen.queryByTestId("passage-preview-panel")).toBeNull();
+
+    await user.click(screen.getByText("缓存策略"));
+    expect(await screen.findByTestId("preview-open-concept")).toBeTruthy();
+
+    await user.click(within(scopeSeg).getByText("原段"));
+    expect(screen.queryByTestId("preview-open-concept")).toBeNull();
+    expect(screen.getByText("选择左侧任意原段查看上下文与后续记录。")).toBeTruthy();
+
+    const tutorialSwitch = screen.getByTestId("search-tutorial-switch");
+    tutorialSwitch.focus();
+    expect(await screen.findByText("教程类原段排到最前，不做筛选")).toBeTruthy();
   });
 });

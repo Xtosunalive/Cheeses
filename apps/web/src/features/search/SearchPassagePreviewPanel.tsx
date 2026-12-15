@@ -23,6 +23,8 @@ export interface SearchPassagePreviewPanelProps {
   onOpenDocument: (documentId: string, lineNo?: number) => void;
 }
 
+const MAX_CONTEXT_RADIUS = 5;
+
 export function SearchPassagePreviewPanel({
   passage,
   onMarkFollowup,
@@ -35,6 +37,7 @@ export function SearchPassagePreviewPanel({
   const [contextError, setContextError] = useState<unknown>(null);
   const [contextBefore, setContextBefore] = useState<PassageRecord[]>([]);
   const [contextAfter, setContextAfter] = useState<PassageRecord[]>([]);
+  const [hasMoreContext, setHasMoreContext] = useState(false);
 
   const [followupsLoading, setFollowupsLoading] = useState(false);
   const [followupsError, setFollowupsError] = useState<unknown>(null);
@@ -45,12 +48,16 @@ export function SearchPassagePreviewPanel({
       setContextLoading(true);
       setContextError(null);
       try {
+        const probeRadius = Math.min(MAX_CONTEXT_RADIUS, radius + 1);
         const ctx = await passagesApiClient.getPassageContext(passage.passage_id, {
-          before: radius,
-          after: radius,
+          before: probeRadius,
+          after: probeRadius,
         });
-        setContextBefore(ctx.before);
-        setContextAfter(ctx.after);
+        const hasMoreBefore = ctx.before.length > radius;
+        const hasMoreAfter = ctx.after.length > radius;
+        setContextBefore(ctx.before.slice(-radius));
+        setContextAfter(ctx.after.slice(0, radius));
+        setHasMoreContext(radius < MAX_CONTEXT_RADIUS && (hasMoreBefore || hasMoreAfter));
       } catch (err) {
         setContextError(err);
       } finally {
@@ -112,7 +119,7 @@ export function SearchPassagePreviewPanel({
               <span>{lineRange}</span>
             </div>
           </div>
-          <Tooltip title="打开原文定位">
+          <Tooltip title="打开原文定位" trigger={["hover", "focus"]}>
             <Button
               type="text"
               size="small"
@@ -225,12 +232,12 @@ export function SearchPassagePreviewPanel({
                 </div>
               ))}
 
-              {contextRadius < 5 ? (
+              {hasMoreContext ? (
                 <Button
                   size="small"
                   type="text"
                   loading={contextLoading}
-                  onClick={() => setContextRadius((r) => Math.min(5, r + 2))}
+                  onClick={() => setContextRadius((r) => Math.min(MAX_CONTEXT_RADIUS, r + 2))}
                   data-testid="passage-preview-more-context"
                 >
                   展开更多上下文

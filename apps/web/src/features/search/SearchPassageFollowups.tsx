@@ -166,7 +166,7 @@ export function SearchPassageFollowups({
                       }
                     }}
                   >
-                    <Tooltip title="撤销关联">
+                    <Tooltip title="撤销关联" trigger={["hover", "focus"]}>
                       <Button
                         size="small"
                         type="text"

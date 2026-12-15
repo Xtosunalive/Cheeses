@@ -20,6 +20,10 @@ export function SearchWorkbenchView({
 }: SearchWorkbenchViewProps) {
   const { token } = theme.useToken();
   const wb = useSearchWorkbench(initialQuery);
+  const showConcepts = wb.scope === "all" || wb.scope === "concepts";
+  const showPassages = wb.scope === "all" || wb.scope === "passages";
+  const hasVisibleConcepts = showConcepts && wb.conceptNodes.length > 0;
+  const hasVisiblePassages = showPassages && wb.passages.length > 0;
 
   return (
     <div
@@ -57,7 +61,7 @@ export function SearchWorkbenchView({
               data-testid="search-scope-segmented"
             />
 
-            <Tooltip title="教程类原段排到最前，不做筛选">
+            <Tooltip title="教程类原段排到最前，不做筛选" trigger={["hover", "focus"]}>
               <div className="flex items-center gap-2">
                 <span className="micro" style={{ color: token.colorTextSecondary }}>
                   找教程
@@ -113,7 +117,8 @@ export function SearchWorkbenchView({
           detail={wb.conceptDetail}
           conceptTypeLabelByKey={wb.conceptTypeLabelByKey}
           loading={wb.conceptDetailLoading}
-          hasAnyConcepts={wb.conceptNodes.length > 0}
+          hasAnyConcepts={hasVisibleConcepts}
+          hasAnyPassages={hasVisiblePassages}
           onOpenConcept={onOpenConcept}
         />
       )}

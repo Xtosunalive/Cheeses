@@ -63,7 +63,10 @@ export function SearchConceptCard({
 
         <div className="flex shrink-0 items-center gap-1">
           {concept.children.length > 0 ? (
-            <Tooltip title={expanded ? "收起关联子概念" : "展开关联子概念"}>
+            <Tooltip
+              title={expanded ? "收起关联子概念" : "展开关联子概念"}
+              trigger={["hover", "focus"]}
+            >
               <Button
                 type="text"
                 size="small"
@@ -74,7 +77,7 @@ export function SearchConceptCard({
               />
             </Tooltip>
           ) : null}
-          <Tooltip title="在概念库中打开">
+          <Tooltip title="在概念库中打开" trigger={["hover", "focus"]}>
             <Button
               type="text"
               size="small"

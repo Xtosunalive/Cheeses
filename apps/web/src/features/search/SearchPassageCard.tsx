@@ -95,17 +95,10 @@ export function SearchPassageCard({
 
   return (
     <article
-      className="cursor-pointer rounded-[10px] p-4 transition-colors duration-150"
+      className="rounded-[10px] p-4 transition-colors duration-150"
       style={{
         background: selected ? token.colorPrimaryBg : token.colorBgContainer,
         border: `1px solid ${selected ? token.colorPrimaryBorder : token.colorBorderSecondary}`,
-      }}
-      onClick={() => onSelect?.()}
-      onKeyDown={(event) => {
-        if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
-          event.preventDefault();
-          onSelect?.();
-        }
       }}
       data-testid={`search-passage-card-${passage.passage_id}`}
     >
@@ -184,9 +177,17 @@ export function SearchPassageCard({
         </div>
       ) : null}
 
-      <Typography.Paragraph className="m-0 mt-2.5" style={{ color: token.colorText }}>
-        {passage.content}
-      </Typography.Paragraph>
+      <button
+        type="button"
+        onClick={() => onSelect?.()}
+        aria-pressed={selected}
+        className="mt-2.5 block w-full cursor-pointer border-0 bg-transparent p-0 text-left"
+        data-testid={`passage-select-${passage.passage_id}`}
+      >
+        <Typography.Paragraph className="m-0" style={{ color: token.colorText }}>
+          {passage.content}
+        </Typography.Paragraph>
+      </button>
 
       {contextExpanded && contextAfter.length > 0 ? (
         <div
@@ -262,7 +263,7 @@ export function SearchPassageCard({
                     }
                   }}
                 >
-                  <Tooltip title="撤销关联">
+                  <Tooltip title="撤销关联" trigger={["hover", "focus"]}>
                     <Button
                       size="small"
                       type="text"
@@ -287,7 +288,10 @@ export function SearchPassageCard({
         style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}
       >
         <div className="flex flex-wrap items-center gap-2">
-          <Tooltip title={contextExpanded ? "收起上下文" : "展开上下文"}>
+          <Tooltip
+            title={contextExpanded ? "收起上下文" : "展开上下文"}
+            trigger={["hover", "focus"]}
+          >
             <Button
               size="small"
               type="text"
