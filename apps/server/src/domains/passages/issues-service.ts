@@ -8,6 +8,7 @@ import type {
 import { type ActorFilter, canActorSeeAuthor } from "../../core/member-source-dirs.js";
 import type { PassageLinksStore } from "../../core/passage-links-store.js";
 import type { ReadModelStore, RuntimeDocument } from "../../core/read-model.js";
+import { isDocReadable } from "./read-gate.js";
 
 /**
  * 「数据源 → 问题文件」聚合服务（v3.6 M36 / R23 / `domains/passages/issues-service.ts`）：
@@ -54,6 +55,7 @@ export class PassageIssuesService {
       const tgtDoc = this.store.documentsById.get(link.target.document_id);
 
       if (srcDoc && canActorSeeAuthor(actor, srcDoc.document.author_user_id)) {
+        const peerReadable = isDocReadable(tgtDoc, actor);
         const list = needsReviewByDoc.get(link.source.document_id) ?? [];
         list.push({
           link_id: link.id,
@@ -62,13 +64,17 @@ export class PassageIssuesService {
           exact: link.source.selector.exact,
           last_start_line: link.source.last_start_line,
           last_end_line: link.source.last_end_line,
-          peer_document_id: link.target.document_id,
-          peer_relative_path: tgtDoc?.document.relative_path ?? link.target.relative_path,
+          peer_document_id: peerReadable ? link.target.document_id : null,
+          peer_relative_path: peerReadable
+            ? (tgtDoc?.document.relative_path ?? link.target.relative_path)
+            : null,
+          peer_hidden: !peerReadable,
         });
         needsReviewByDoc.set(link.source.document_id, list);
       }
 
       if (tgtDoc && canActorSeeAuthor(actor, tgtDoc.document.author_user_id)) {
+        const peerReadable = isDocReadable(srcDoc, actor);
         const list = needsReviewByDoc.get(link.target.document_id) ?? [];
         list.push({
           link_id: link.id,
@@ -77,8 +83,11 @@ export class PassageIssuesService {
           exact: link.target.selector.exact,
           last_start_line: link.target.last_start_line,
           last_end_line: link.target.last_end_line,
-          peer_document_id: link.source.document_id,
-          peer_relative_path: srcDoc?.document.relative_path ?? link.source.relative_path,
+          peer_document_id: peerReadable ? link.source.document_id : null,
+          peer_relative_path: peerReadable
+            ? (srcDoc?.document.relative_path ?? link.source.relative_path)
+            : null,
+          peer_hidden: !peerReadable,
         });
         needsReviewByDoc.set(link.target.document_id, list);
       }

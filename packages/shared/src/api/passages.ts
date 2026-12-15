@@ -187,8 +187,9 @@ export const ProblemFileNeedsReviewLinkSchema = z.strictObject({
   exact: z.string(),
   last_start_line: z.number().int().min(1),
   last_end_line: z.number().int().min(1),
-  peer_document_id: z.string().min(1),
-  peer_relative_path: z.string().min(1),
+  peer_document_id: z.string().min(1).nullable(),
+  peer_relative_path: z.string().min(1).nullable(),
+  peer_hidden: z.boolean(),
 });
 export type ProblemFileNeedsReviewLink = z.infer<typeof ProblemFileNeedsReviewLinkSchema>;
 

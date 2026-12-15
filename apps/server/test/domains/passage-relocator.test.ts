@@ -123,10 +123,68 @@ describe("M36 anchor-relocator & issues-service", () => {
     expect(afterDelete.status).toBe("needs_review");
     expect(afterDelete.source.document_id).toBe(srcDoc.document.id);
 
-    // 问题文件聚合应包含 needs_review 的目标端文档
+    // 问题文件聚合应包含 needs_review 的目标端文档；且因源端已删不可读，对端路径必须脱敏隐藏
     const problems = services.passageIssues.listProblemFiles(ownerAuth());
     const tgtProblem = problems.items.find((i) => i.document_id === tgtDoc.document.id);
     expect(tgtProblem?.issues).toContain("needs_review");
     expect(tgtProblem?.needs_review_links[0]?.link_id).toBe(link.id);
+    expect(tgtProblem?.needs_review_links[0]?.peer_hidden).toBe(true);
+    expect(tgtProblem?.needs_review_links[0]?.peer_document_id).toBeNull();
+    expect(tgtProblem?.needs_review_links[0]?.peer_relative_path).toBeNull();
+  });
+
+  it("masks peer_document_id and peer_relative_path in problem files when peer belongs to another user", async () => {
+    const { services } = await setupApp({
+      "notes/alice.md": "Alice 的受影响原段。",
+      "notes/bob-secret.md": "Bob 的私有原段。",
+    });
+    const aliceDoc = [...services.store.documentsById.values()].find(
+      (d) => d.document.relative_path === "notes/alice.md",
+    )!;
+    const bobDoc = [...services.store.documentsById.values()].find(
+      (d) => d.document.relative_path === "notes/bob-secret.md",
+    )!;
+    aliceDoc.document.author_user_id = "u-alice";
+    bobDoc.document.author_user_id = "u-bob";
+
+    await services.passageLinks.createLink(
+      {
+        relation_type: "followup",
+        source: {
+          document_id: aliceDoc.document.id,
+          relative_path: aliceDoc.document.relative_path,
+          block_id: null,
+          selector: { exact: "Alice 的受影响原段。", prefix: "", suffix: "" },
+          last_start_line: 1,
+          last_end_line: 1,
+        },
+        target: {
+          document_id: bobDoc.document.id,
+          relative_path: bobDoc.document.relative_path,
+          block_id: null,
+          selector: { exact: "Bob 的私有原段。", prefix: "", suffix: "" },
+          last_start_line: 1,
+          last_end_line: 1,
+        },
+      },
+      ownerAuth(),
+    );
+
+    // 模拟 Bob 文档被移入黑名单触发 needs_review
+    bobDoc.document.excluded_by_blacklist = true;
+    await services.passageAnchorRelocator.relocateAffectedLinks();
+
+    const aliceProblems = services.passageIssues.listProblemFiles({
+      kind: "user",
+      account_id: "acc-alice",
+      user_id: "u-alice",
+      system_role: "contributor",
+      steward_domain_ids: [],
+    });
+    const item = aliceProblems.items.find((i) => i.document_id === aliceDoc.document.id);
+    expect(item?.needs_review_links).toHaveLength(1);
+    expect(item?.needs_review_links[0]?.peer_hidden).toBe(true);
+    expect(item?.needs_review_links[0]?.peer_document_id).toBeNull();
+    expect(item?.needs_review_links[0]?.peer_relative_path).toBeNull();
   });
 });
