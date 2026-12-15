@@ -196,7 +196,11 @@ export function createApp(options: CreateAppOptions) {
   const registry = new LibraryRegistry(resolvedRegistryPath);
   registry.ensureRegisteredAndActive(libraryRealDir);
 
-  let currentRuntime: LibraryRuntime = createLibraryRuntime(libraryRealDir, options);
+  const getLibraryId = () => registry.getState().active_library_id ?? "default";
+  let currentRuntime: LibraryRuntime = createLibraryRuntime(libraryRealDir, {
+    ...options,
+    getLibraryId,
+  });
   const services = createSwappableServices(() => currentRuntime.services);
 
   let switchChain: Promise<unknown> = Promise.resolve();
@@ -262,6 +266,7 @@ export function createApp(options: CreateAppOptions) {
         watcherEnabled: nextWatcherEnabled,
         discoverer: options.discoverer,
         bootstrapToken: options.bootstrapToken,
+        getLibraryId,
       });
       try {
         await nextRuntime.services.system.initializeOnBoot();

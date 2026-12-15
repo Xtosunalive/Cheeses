@@ -61,6 +61,7 @@ export interface LibraryRuntimeOptions {
   readonly authMode?: AuthMode;
   readonly collab?: CollabSqliteEngine;
   readonly bootstrapToken?: string;
+  readonly getLibraryId?: () => string;
 }
 
 export interface ServerServices {
@@ -327,7 +328,10 @@ export function createLibraryRuntime(
     },
   });
   const passageLinksStore = new PassageLinksStore(libraryRealDir, () => store.passages, auditChain);
-  const passageRetrieval = new PassageRetrievalService(store, () => libraryRealDir);
+  const passageRetrieval = new PassageRetrievalService(
+    store,
+    options.getLibraryId ?? (() => "default"),
+  );
   const passageLinks = new PassageLinksService(store, passageLinksStore);
   const passageAnchorRelocator = new PassageAnchorRelocator(store, passageLinksStore);
   const passageIssues = new PassageIssuesService(store, passageLinksStore, (md) =>

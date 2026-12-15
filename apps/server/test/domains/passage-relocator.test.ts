@@ -42,7 +42,7 @@ describe("M36 anchor-relocator & issues-service", () => {
       fs.mkdirSync(path.dirname(full), { recursive: true });
       fs.writeFileSync(full, content, "utf8");
     }
-    const { services } = createApp({
+    const { app, services } = createApp({
       libraryRealDir: vault.realDir,
       authMode: "disabled_local_only",
       watcherEnabled: false,
@@ -55,7 +55,7 @@ describe("M36 anchor-relocator & issues-service", () => {
       }
     });
     await services.system.initializeOnBoot();
-    return { vault, services };
+    return { vault, services, app };
   }
 
   it("relocates >32 char Chinese passage on line insert and minor edit, and flags needs_review on delete or heavy rewrite", async () => {
@@ -186,5 +186,74 @@ describe("M36 anchor-relocator & issues-service", () => {
     expect(item?.needs_review_links[0]?.peer_hidden).toBe(true);
     expect(item?.needs_review_links[0]?.peer_document_id).toBeNull();
     expect(item?.needs_review_links[0]?.peer_relative_path).toBeNull();
+  });
+
+  it("marks link needs_review when fuzzy head/tail window matches >1 candidate in same document (#131)", async () => {
+    const head = "头窗口三十二个以上字符用于测试同篇多候选唯一性校验避免模糊误绑前缀：";
+    const tail = "：尾窗口三十二个以上字符用于确认同篇多候选必然进入待核验状态。";
+    const originalPara = `${head}第一处原始中间内容${tail}`;
+    const { services, vault } = await setupApp({
+      "notes/multi.md": originalPara,
+      "notes/target.md": "目标端说明。",
+    });
+    const srcDoc = [...services.store.documentsById.values()].find(
+      (d) => d.document.relative_path === "notes/multi.md",
+    )!;
+    const tgtDoc = [...services.store.documentsById.values()].find(
+      (d) => d.document.relative_path === "notes/target.md",
+    )!;
+
+    const link = await services.passageLinks.createLink(
+      {
+        relation_type: "corrects",
+        source: {
+          document_id: srcDoc.document.id,
+          relative_path: srcDoc.document.relative_path,
+          block_id: null,
+          selector: { exact: originalPara, prefix: "", suffix: "" },
+          last_start_line: 1,
+          last_end_line: 1,
+        },
+        target: {
+          document_id: tgtDoc.document.id,
+          relative_path: tgtDoc.document.relative_path,
+          block_id: null,
+          selector: { exact: "目标端说明。", prefix: "", suffix: "" },
+          last_start_line: 1,
+          last_end_line: 1,
+        },
+      },
+      ownerAuth(),
+    );
+
+    // 改写原文并在同篇出现两处相同头尾窗口（>1 次命中），按 VAL-19 必须进 needs_review
+    fs.writeFileSync(
+      path.join(vault.realDir, "notes/multi.md"),
+      `${head}改写后的第一段${tail}\n\n${head}改写后的第二段${tail}`,
+      "utf8",
+    );
+    await services.documents.runSyncedScan("manual_calibrate");
+
+    const after = services.passageLinksStore.readAllLinks().find((l) => l.id === link.id)!;
+    expect(after.status).toBe("needs_review");
+  });
+
+  it("encodes registry active_library_id instead of local directory path in retrieval cursor (#130)", async () => {
+    const { app, vault } = await setupApp({
+      "notes/a.md": "检索关键字 alpha 第一段。",
+      "notes/b.md": "检索关键字 alpha 第二段。",
+    });
+    const res = await app.request("/api/passages/search?q=alpha&limit=1");
+    expect(res.status).toBe(200);
+    const activeLibraryId = res.headers.get("x-cheeses-active-library-id");
+    expect(activeLibraryId).toBeTruthy();
+
+    const body = (await res.json()) as { next_cursor: string | null };
+    expect(body.next_cursor).toBeTruthy();
+    const decoded = JSON.parse(Buffer.from(body.next_cursor!, "base64url").toString("utf8")) as {
+      library_id: string;
+    };
+    expect(decoded.library_id).toBe(activeLibraryId);
+    expect(decoded.library_id).not.toContain(vault.realDir);
   });
 });
