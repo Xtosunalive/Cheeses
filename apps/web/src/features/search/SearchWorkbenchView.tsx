@@ -10,14 +10,20 @@ import { useSearchWorkbench } from "./useSearchWorkbench";
 
 export interface SearchWorkbenchViewProps {
   initialQuery?: string;
+  libraryName?: string;
   onOpenConcept: (conceptId: string) => void;
+  onOpenPendingConcept?: (pendingKey: string) => void;
   onOpenDocument: (documentId: string, lineNo?: number) => void;
+  onOpenZone?: (zoneId: string) => void;
 }
 
 export function SearchWorkbenchView({
   initialQuery = "",
+  libraryName,
   onOpenConcept,
+  onOpenPendingConcept,
   onOpenDocument,
+  onOpenZone,
 }: SearchWorkbenchViewProps) {
   const { token } = theme.useToken();
   const wb = useSearchWorkbench(initialQuery);
@@ -122,10 +128,12 @@ export function SearchWorkbenchView({
         <SearchPassagePreviewPanel
           key={wb.activePassage.passage_id}
           passage={wb.activePassage}
+          libraryName={libraryName}
           onClose={wb.clearSelection}
-          onMarkFollowup={wb.handleMarkFollowup}
-          onUndoLink={wb.handleUndoLink}
           onOpenDocument={onOpenDocument}
+          onOpenConcept={onOpenConcept}
+          onOpenPendingConcept={onOpenPendingConcept}
+          onOpenZone={onOpenZone}
         />
       ) : wb.activeConceptNode ? (
         <SearchConceptPreviewPanel

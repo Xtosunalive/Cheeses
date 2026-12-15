@@ -192,8 +192,11 @@ export function AppWorkspace({
         return (
           <SearchWorkbenchView
             initialQuery={route.q}
+            libraryName={libraryName}
             onOpenConcept={openCertifiedConcept}
+            onOpenPendingConcept={openPendingConcept}
             onOpenDocument={openDocument}
+            onOpenZone={openDomain}
           />
         );
 

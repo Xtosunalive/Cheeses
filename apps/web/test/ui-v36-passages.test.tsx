@@ -397,7 +397,7 @@ describe("v3.6 passages UI helpers and components", () => {
     expect(screen.getByText("2026-12-15")).toBeTruthy();
   });
 
-  it("SearchPassagePreviewPanel renders passage metadata, content, and followups", async () => {
+  it("SearchPassagePreviewPanel reuses read-only document sidebar sections without duplicating context or followups", async () => {
     const passage = {
       passage_id: "p-1",
       document_id: "doc-1",
@@ -414,21 +414,75 @@ describe("v3.6 passages UI helpers and components", () => {
       pii_tagged: false,
     } as unknown as PassageRecord;
 
+    vi.mocked(apiClient.getDocumentDetail).mockResolvedValueOnce({
+      document: { id: "doc-1", relative_path: "notes/redis-old.md" },
+      content_markdown: "---\nowner: ops\ntags:\n  - redis\n---\n# 结算服务 Redis 升级排查\n\n正文",
+      wikilinks: [],
+      mentioned_concepts: [
+        {
+          kind: "certified",
+          id: "c-redis",
+          name: "Redis 内存治理",
+          locator: "L8",
+          excerpt: "Redis",
+        },
+        {
+          kind: "pending",
+          pending_key: "pk-r72",
+          name: "缓存碎片",
+          locator: "L8",
+          excerpt: "碎片",
+        },
+      ],
+      source_tags: ["redis"],
+      resolved_domains: [
+        {
+          id: "dom-1",
+          name: "基础架构",
+          reasons: [{ kind: "source_tag", detail: "#redis" }],
+        },
+      ],
+      ai_policy_decision: { allowed: true },
+    } as never);
+
+    const onOpenConcept = vi.fn();
+    const onOpenZone = vi.fn();
+    const qc = createInteractiveQueryClient();
+    const user = userEvent.setup();
     render(
-      <SearchPassagePreviewPanel
-        passage={passage}
-        onMarkFollowup={vi.fn(async () => undefined)}
-        onUndoLink={vi.fn(async () => undefined)}
-        onOpenDocument={vi.fn()}
-      />,
+      <QueryClientProvider client={qc}>
+        <SearchPassagePreviewPanel
+          passage={passage}
+          libraryName="demo-vault"
+          onOpenDocument={vi.fn()}
+          onOpenConcept={onOpenConcept}
+          onOpenZone={onOpenZone}
+        />
+      </QueryClientProvider>,
     );
     expect(screen.getByTestId("passage-preview-panel")).toBeTruthy();
     expect(screen.getByText("结算服务 Redis 升级排查")).toBeTruthy();
     expect(screen.getByText("2026-04-12")).toBeTruthy();
     expect(screen.getByText("r72")).toBeTruthy();
     await waitFor(() => {
-      expect(screen.getByTestId("passage-followups-empty")).toBeTruthy();
+      expect(screen.getByTestId("document-frontmatter-section")).toBeTruthy();
+      expect(screen.getByText("ops")).toBeTruthy();
+      expect(screen.getByTestId("document-resolved-domains")).toBeTruthy();
+      expect(screen.getByText("基础架构")).toBeTruthy();
+      expect(screen.getByTestId("passage-preview-source-tags")).toBeTruthy();
+      expect(screen.getByTestId("passage-preview-mentioned-concepts")).toBeTruthy();
+      expect(screen.getByText("Redis 内存治理")).toBeTruthy();
+      expect(screen.getByText("缓存碎片")).toBeTruthy();
     });
+    // 搜索右栏保持只读且不重复展开上下文/后续记录
+    expect(screen.queryByTestId("btn-mount-document-domain")).toBeNull();
+    expect(screen.queryByTestId("passage-preview-more-context")).toBeNull();
+    expect(screen.queryByTestId("passage-followups-empty")).toBeNull();
+
+    await user.click(screen.getByText("Redis 内存治理"));
+    expect(onOpenConcept).toHaveBeenCalledWith("c-redis");
+    await user.click(screen.getByText("基础架构"));
+    expect(onOpenZone).toHaveBeenCalledWith("dom-1");
   });
 
   it("ProblemFilesView renders backup_restore action without calling onOpenDocumentLine", async () => {
@@ -574,87 +628,22 @@ describe("v3.6 passages UI helpers and components", () => {
     );
     expect(screen.getByTestId("passage-matched-alias-p-alias").textContent).toBe("别名：prompt");
     cleanup();
+    const qc = createInteractiveQueryClient();
+    vi.mocked(apiClient.getDocumentDetail).mockResolvedValueOnce({
+      document: { id: "doc-1", relative_path: "notes/prompt-guide.md" },
+      content_markdown: "# Prompt Engineering\n\nWrite clear prompt templates.",
+      wikilinks: [],
+      mentioned_concepts: [],
+      source_tags: [],
+      resolved_domains: [],
+      ai_policy_decision: { allowed: true },
+    } as never);
     render(
-      <SearchPassagePreviewPanel
-        passage={passage}
-        onMarkFollowup={vi.fn(async () => undefined)}
-        onUndoLink={vi.fn(async () => undefined)}
-        onOpenDocument={vi.fn()}
-      />,
+      <QueryClientProvider client={qc}>
+        <SearchPassagePreviewPanel passage={passage} onOpenDocument={vi.fn()} />
+      </QueryClientProvider>,
     );
     expect(screen.getByTestId("passage-preview-matched-alias").textContent).toBe("别名：prompt");
-  });
-
-  it("SearchPassagePreviewPanel hides expand-context button when both sides are exhausted and expands when lookahead finds more", async () => {
-    const makeRecord = (id: string, content: string) =>
-      ({
-        passage_id: id,
-        document_id: "doc-1",
-        relative_path: "notes/ctx.md",
-        document_title: "短文档测试",
-        passage_kind: "prose",
-        start_line: 2,
-        end_line: 2,
-        content,
-        block_id: null,
-        event_date: "2026-04-12",
-        match_mode: "same_passage",
-        anchors: { tags: [], codes: [], versions: [], wikilinks: [], project_scope: null },
-        pii_tagged: false,
-      }) as unknown as PassageRecord;
-
-    const target = makeRecord("p-short", "中间段");
-    vi.mocked(passagesApiClient.getPassageContext).mockResolvedValueOnce({
-      target,
-      before: [makeRecord("p-b1", "前一段")],
-      after: [makeRecord("p-a1", "后一段")],
-    });
-
-    const { unmount } = render(
-      <SearchPassagePreviewPanel
-        passage={target}
-        onMarkFollowup={vi.fn(async () => undefined)}
-        onUndoLink={vi.fn(async () => undefined)}
-        onOpenDocument={vi.fn()}
-      />,
-    );
-    await waitFor(() => {
-      expect(screen.getByText("前一段")).toBeTruthy();
-      expect(screen.getByText("后一段")).toBeTruthy();
-    });
-    expect(screen.queryByTestId("passage-preview-more-context")).toBeNull();
-    unmount();
-
-    const targetLong = makeRecord("p-long", "长文档中间段");
-    vi.mocked(passagesApiClient.getPassageContext)
-      .mockResolvedValueOnce({
-        target: targetLong,
-        before: [makeRecord("p-b0", "更早一段"), makeRecord("p-b1", "紧邻前一段")],
-        after: [],
-      })
-      .mockResolvedValueOnce({
-        target: targetLong,
-        before: [makeRecord("p-b0", "更早一段"), makeRecord("p-b1", "紧邻前一段")],
-        after: [],
-      });
-
-    const user = userEvent.setup();
-    render(
-      <SearchPassagePreviewPanel
-        passage={targetLong}
-        onMarkFollowup={vi.fn(async () => undefined)}
-        onUndoLink={vi.fn(async () => undefined)}
-        onOpenDocument={vi.fn()}
-      />,
-    );
-    const moreBtn = await screen.findByTestId("passage-preview-more-context");
-    expect(screen.getByText("紧邻前一段")).toBeTruthy();
-    expect(screen.queryByText("更早一段")).toBeNull();
-    await user.click(moreBtn);
-    await waitFor(() => {
-      expect(screen.getByText("更早一段")).toBeTruthy();
-      expect(screen.queryByTestId("passage-preview-more-context")).toBeNull();
-    });
   });
 
   it("SearchWorkbenchView clears hidden selection on scope change and shows focus tooltips", async () => {
