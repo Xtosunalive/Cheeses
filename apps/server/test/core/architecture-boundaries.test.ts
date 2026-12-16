@@ -365,7 +365,6 @@ describe("Architecture 0.2 physical modularization red lines (AGENTS §3.4/§3.5
 
   it("enforces <= 200 lines per function/component with a shrink-only frozen baseline", () => {
     const FROZEN_FUNCTIONS_OVER_200 = new Set([
-      "apps/server/src/domains/discovery/remark-wikilink-discoverer.ts#discover",
       "apps/server/src/domains/documents/document-mentions.ts#buildDocumentMentionsProjection",
       "apps/web/src/AppWorkspace.tsx#AppWorkspace",
       "apps/web/src/components/shell/ActiveExpansionCard.tsx#ActiveExpansionCard",
@@ -768,7 +767,6 @@ describe("Architecture v1.3 policy foundation guards (ADR-073 / AC-R13-03)", () 
 
   it("enforces <= 200 lines per function/component with a shrink-only frozen baseline", () => {
     const FROZEN_FUNCTIONS_OVER_200 = new Set([
-      "apps/server/src/domains/discovery/remark-wikilink-discoverer.ts#discover",
       "apps/server/src/domains/documents/document-mentions.ts#buildDocumentMentionsProjection",
       "apps/web/src/AppWorkspace.tsx#AppWorkspace",
       "apps/web/src/components/shell/ActiveExpansionCard.tsx#ActiveExpansionCard",
