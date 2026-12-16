@@ -261,7 +261,7 @@ export function RawFrontmatterToggleBar({
   const { token } = theme.useToken();
   return (
     <div className="mb-1 flex items-center justify-end gap-2 px-3">
-      <Typography.Text className="micro" style={{ color: token.colorTextQuaternary }}>
+      <Typography.Text className="micro" style={{ color: token.colorTextTertiary }}>
         {showRawFrontmatter
           ? `L1–L${bodyStartLineOffset}`
           : `正文自 L${bodyStartLineOffset + 1} 起`}
