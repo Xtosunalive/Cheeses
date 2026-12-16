@@ -9,14 +9,14 @@ describe("command-concept-update (pure gate checks, zero DB/scan)", () => {
       store: { getConceptById: () => undefined },
     } as unknown as CommandKernel;
 
-    await expect(
-      updateConceptImpl(kernel, "missing-id", {
-        name: "A",
-        summary: "S",
-        key_points: ["K1", "K2"],
-        expected_file_sha256: "sha",
-      }),
-    ).rejects.toThrowError(CheesesError);
+    const pending = updateConceptImpl(kernel, "missing-id", {
+      name: "A",
+      summary: "S",
+      key_points: ["K1", "K2"],
+      expected_file_sha256: "sha",
+    });
+    await expect(pending).rejects.toThrowError(CheesesError);
+    await expect(pending).rejects.toMatchObject({ status: 404, code: "NOT_FOUND" });
   });
 
   it("throws 422 when concept format_status is invalid", async () => {

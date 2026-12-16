@@ -89,6 +89,33 @@ describe("F8 AST wikilink cache & behavioral invariants", () => {
     expect(third.pendingConcepts[0]?.evidence[0]?.relative_path).toBe("archive/new.md");
   });
 
+  it("updates pending concept evidence relative_path on cache hit when only path moves (same id, content, hash)", () => {
+    const discoverer = new RemarkWikilinkDiscoverer();
+    const extractSpy = vi.spyOn(discoverer, "extractWikilinks");
+    const content = "讨论 [[MovedConcept]] 的证据路径。";
+    const docBefore = makeDoc("doc-move", "notes/before.md", content);
+
+    const first = discoverer.discover({
+      documents: [{ document: docBefore, content_markdown: content }],
+      certifiedConcepts: [],
+      decisions: [],
+    });
+    expect(extractSpy).toHaveBeenCalledTimes(1);
+    expect(first.pendingConcepts).toHaveLength(1);
+    expect(first.pendingConcepts[0]?.evidence[0]?.relative_path).toBe("notes/before.md");
+
+    const docAfter = makeDoc("doc-move", "archive/after.md", content, docBefore.content_hash);
+    const second = discoverer.discover({
+      documents: [{ document: docAfter, content_markdown: content }],
+      certifiedConcepts: [],
+      decisions: [],
+    });
+    expect(extractSpy).toHaveBeenCalledTimes(1);
+    expect(second.pendingConcepts).toHaveLength(1);
+    expect(second.pendingConcepts[0]?.name).toBe("MovedConcept");
+    expect(second.pendingConcepts[0]?.evidence[0]?.relative_path).toBe("archive/after.md");
+  });
+
   it("skips cache when content_hash is empty and clears cache at 5000 entries", () => {
     const discoverer = new RemarkWikilinkDiscoverer();
     const extractSpy = vi.spyOn(discoverer, "extractWikilinks");
