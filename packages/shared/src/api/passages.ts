@@ -53,11 +53,22 @@ export const PassageCursorPayloadSchema = z.strictObject({
 });
 export type PassageCursorPayload = z.infer<typeof PassageCursorPayloadSchema>;
 
+const StrictQueryBooleanSchema = z.preprocess((value) => {
+  if (value === undefined) return false;
+  if (typeof value === "boolean") return value;
+  if (typeof value === "string") {
+    const lowered = value.trim().toLowerCase();
+    if (lowered === "true" || lowered === "1") return true;
+    if (lowered === "false" || lowered === "0") return false;
+  }
+  return value;
+}, z.boolean());
+
 export const PassageSearchQuerySchema = z.strictObject({
   q: z.string().trim().min(1, "搜索关键词不能为空"),
   limit: z.coerce.number().int().min(1).max(50).optional().default(20),
   cursor: z.string().min(1).optional(),
-  tutorial_mode: z.coerce.boolean().optional().default(false),
+  tutorial_mode: StrictQueryBooleanSchema.default(false),
   project_scope: z.string().trim().min(1).optional(),
   dir_prefix: z.string().trim().min(1).optional(),
   passage_kind: PassageKindSchema.optional(),
