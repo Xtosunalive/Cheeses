@@ -15,7 +15,14 @@ import { buildDocumentSearchHit } from "./document-search-hits.js";
 import { type ActorFilter, canActorSeeAuthor } from "./member-source-dirs.js";
 import type { RuntimeConcept, RuntimeDocument } from "./read-model.js";
 import type { SqliteIndexEngine } from "./sqlite-engine.js";
-import { buildFtsMatchExpression, locateInOriginalText, tokenizeQuery } from "./sqlite-fts.js";
+import {
+  buildDocumentExactHaystack,
+  buildDocumentFtsMatchExpression,
+  buildFtsMatchExpression,
+  locateInOriginalText,
+  matchesExactQueryTokens,
+  tokenizeQuery,
+} from "./sqlite-fts.js";
 
 /**
  * ⌘K aggregate search (contract 07 §2.2) and FTS5 reverse wakeup (AC-R4-05), both
@@ -100,7 +107,7 @@ export function matchDocumentIdsByFts(
   limit: number,
   offset = 0,
 ): string[] {
-  const matchExpr = buildFtsMatchExpression(rawQuery);
+  const matchExpr = buildDocumentFtsMatchExpression(rawQuery);
   if (!matchExpr || limit <= 0) {
     return [];
   }
@@ -179,7 +186,7 @@ export function searchReadModel(
   const seenDocIds = new Set<string>();
   const docRecallLimit = actor ? Math.max(limit * 4, 50) : limit;
   for (const variantQ of queryVariants) {
-    const variantExpr = buildFtsMatchExpression(variantQ);
+    const variantExpr = buildDocumentFtsMatchExpression(variantQ);
     if (!variantExpr) continue;
     const variantTokens = tokenizeQuery(variantQ);
     for (const row of engine.matchDocuments(variantExpr, docRecallLimit)) {
@@ -191,6 +198,18 @@ export function searchReadModel(
       }
       const runtimeDoc = source.documentsById.get(row.document_id);
       if (!runtimeDoc || !canActorSeeAuthor(actor, runtimeDoc.document.author_user_id)) {
+        continue;
+      }
+      if (
+        !matchesExactQueryTokens(
+          buildDocumentExactHaystack(
+            runtimeDoc.document.title,
+            runtimeDoc.document.relative_path,
+            runtimeDoc.content_markdown,
+          ),
+          variantQ,
+        )
+      ) {
         continue;
       }
       seenDocIds.add(row.document_id);

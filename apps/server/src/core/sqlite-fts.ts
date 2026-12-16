@@ -11,6 +11,9 @@
  * (they store segmented text); they are always recomputed by scanning the ORIGINAL text.
  */
 
+import { normalizeTerm } from "@cheeses/shared";
+import { exactPassageTokens } from "./passage-tokens.js";
+
 const CJK_CHAR_RE =
   /[\u1100-\u11FF\u2E80-\uA4CF\uA960-\uA97F\uAC00-\uD7FF\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFFEF\u{20000}-\u{3FFFD}]/u;
 const WORD_TOKEN_RE = /^[A-Za-z0-9_]+$/;
@@ -101,6 +104,47 @@ export function buildFtsMatchExpression(rawQuery: string): string {
   return tokens.map((token, i) => (i === last ? `"${token}"*` : `"${token}"`)).join(" ");
 }
 
+/**
+ * 文档检索 FTS5 表达式构造（F3 / AC-R21-01）：
+ * 含精确编号/版本（如 `P18`、`1.12.5`）时取消末词元 `*` 通配，防止混入 `P180` / `1.12.50`；
+ * 普通词查询完整保留 `buildFtsMatchExpression` 的前缀召回语义。
+ */
+export function buildDocumentFtsMatchExpression(rawQuery: string): string {
+  const exactTokens = exactPassageTokens(normalizeTerm(rawQuery));
+  if (exactTokens.length === 0) {
+    return buildFtsMatchExpression(rawQuery);
+  }
+  const tokens = tokenizeQuery(rawQuery)
+    .map((token) => token.replace(/"/g, ""))
+    .filter((token) => token.length > 0);
+  if (tokens.length === 0) {
+    return "";
+  }
+  return tokens.map((token) => `"${token}"`).join(" ");
+}
+
+/**
+ * 校验文本是否按完整词边界命中查询中的所有精确编号/版本（无精确编号时恒为 true）。
+ * 对路径做 `.md` 尾缀剥离，避免 `P18.md` 的 `.m` 触发点分数字前瞻误拒。
+ */
+export function matchesExactQueryTokens(text: string, rawQuery: string): boolean {
+  const exactTokens = exactPassageTokens(normalizeTerm(rawQuery));
+  if (exactTokens.length === 0) {
+    return true;
+  }
+  const present = new Set(exactPassageTokens(normalizeTerm(text)));
+  return exactTokens.every((token) => present.has(token));
+}
+
+export function buildDocumentExactHaystack(
+  title: string,
+  relativePath: string,
+  contentMarkdown?: string,
+): string {
+  const pathWithoutExt = relativePath.replace(/\.md$/i, "");
+  return `${title} ${pathWithoutExt} ${contentMarkdown ?? ""}`;
+}
+
 export interface OriginalTextHit {
   /** 1-based absolute line number in the original file. */
   readonly line: number;
@@ -134,8 +178,17 @@ interface LineScore {
   readonly needleLength: number;
 }
 
-function scoreLine(lineText: string, fullQuery: string, tokens: readonly string[]): LineScore {
+function scoreLine(
+  lineText: string,
+  fullQuery: string,
+  tokens: readonly string[],
+  hasExactTokens: boolean,
+  rawQuery: string,
+): LineScore {
   const trimmed = lineText.trim();
+  if (hasExactTokens && !matchesExactQueryTokens(trimmed, rawQuery)) {
+    return { text: trimmed, score: 0, hitIndex: 0, needleLength: 0 };
+  }
   const lowered = trimmed.toLowerCase();
   const directIdx = lowered.indexOf(fullQuery);
   if (directIdx !== -1) {
@@ -167,11 +220,12 @@ export function locateInOriginalText(
   tokens: readonly string[],
 ): OriginalTextHit | undefined {
   const fullQuery = rawQuery.trim().toLowerCase();
+  const hasExactTokens = exactPassageTokens(normalizeTerm(rawQuery)).length > 0;
   const lines = originalText.split(/\r?\n/);
   let fallback: OriginalTextHit | undefined;
 
   for (let i = 0; i < lines.length; i++) {
-    const scored = scoreLine(lines[i] ?? "", fullQuery, tokens);
+    const scored = scoreLine(lines[i] ?? "", fullQuery, tokens, hasExactTokens, rawQuery);
     if (scored.score >= 2) {
       return {
         line: i + 1,
