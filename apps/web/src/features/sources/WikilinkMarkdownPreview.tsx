@@ -1,9 +1,9 @@
-import { getConceptPaletteVars } from "@/lib/concept-palette";
 import { type DocumentAmbiguousWikilink, normalizeTerm } from "@cheeses/shared";
 import { theme } from "antd";
 import { type MouseEvent as ReactMouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import { ConceptHoverCard } from "./ConceptHoverCard";
 import { RawFrontmatterToggleBar } from "./DocumentFrontmatterSection";
+import { DocumentReadingLine } from "./DocumentReadingLine";
 import {
   type ExistingConceptOption,
   type SelectionAnchor,
@@ -272,59 +272,16 @@ export function WikilinkMarkdownPreview({
       ? { nodes: [entry.text || "\u00A0"], matchedActiveColorIndex: null }
       : renderLineTokens(entry.text, entry.lineNo, targetConceptMap, plainTextMatcher, pillDeps);
 
-    const hasActiveConcept = tokenResult.matchedActiveColorIndex !== null;
-    const isFocusedLine = Boolean(focusedLine && entry.lineNo === focusedLine);
-    const isHighlighted = hasActiveConcept || isFocusedLine;
-    const activePalette = getConceptPaletteVars(tokenResult.matchedActiveColorIndex ?? 0);
-
     return (
-      <div
+      <DocumentReadingLine
         key={`line-${entry.lineNo}`}
-        data-line-no={entry.lineNo}
-        data-code-line={entry.isCodeLine ? "true" : undefined}
-        data-highlighted={isHighlighted ? "true" : undefined}
-        className={
-          showLineNumbers
-            ? "grid grid-cols-[40px_1fr] gap-3 px-3 py-1 transition-colors duration-200"
-            : "px-4 py-1 transition-colors duration-200"
-        }
-        style={
-          isHighlighted
-            ? {
-                backgroundColor: hasActiveConcept ? activePalette.line : token.colorWarningBg,
-                boxShadow: `inset 3px 0 0 ${
-                  hasActiveConcept ? activePalette.dot : token.colorWarning
-                }`,
-              }
-            : undefined
-        }
-      >
-        {showLineNumbers ? (
-          <span
-            className="select-none text-right tabular-nums"
-            style={{
-              color: hasActiveConcept
-                ? activePalette.text
-                : isFocusedLine
-                  ? token.colorWarning
-                  : token.colorTextTertiary,
-              fontWeight: isHighlighted ? 600 : 400,
-            }}
-          >
-            {entry.lineNo}
-          </span>
-        ) : null}
-        <span
-          className={
-            entry.isCodeLine
-              ? "whitespace-pre-wrap break-words font-mono"
-              : "whitespace-pre-wrap break-words"
-          }
-          style={{ color: entry.isCodeLine ? token.colorTextTertiary : token.colorText }}
-        >
-          {tokenResult.nodes}
-        </span>
-      </div>
+        lineNo={entry.lineNo}
+        isCodeLine={entry.isCodeLine}
+        nodes={tokenResult.nodes}
+        matchedActiveColorIndex={tokenResult.matchedActiveColorIndex}
+        isFocusedLine={Boolean(focusedLine && entry.lineNo === focusedLine)}
+        showLineNumbers={showLineNumbers}
+      />
     );
   });
 
