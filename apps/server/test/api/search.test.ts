@@ -171,4 +171,178 @@ describe("SPEC search.test.ts (GET /api/search ⌘K 聚合检索，contract 07 �
       expect(envelope.error.code).toBe("VALIDATION_ERROR");
     }
   });
+
+  it("M35：仅文件名命中的《蓝色便签》回源未分词原始路径且不伪造行号，原段检索不造行", async () => {
+    const vault = createTempVault();
+    writeVaultFile(vault.realDir, "随记/蓝色便签.md", "胶卷已送洗");
+    const { app, services } = createApp({ libraryRealDir: vault.realDir });
+    await services.system.initializeOnBoot();
+    await jsonRequest(app, "POST", API_PATHS.LIBRARY_SCAN);
+
+    const res = await jsonRequest(
+      app,
+      "GET",
+      `${API_PATHS.SEARCH}?q=${encodeURIComponent("蓝色便签")}`,
+    );
+    expect(res.status).toBe(200);
+    const parsed = SearchResponseSchema.strict().parse(res.json);
+    expect(parsed.documents).toHaveLength(1);
+    expect(parsed.documents[0]?.relative_path).toBe("随记/蓝色便签.md");
+    expect(parsed.documents[0]?.title).toBe("蓝色便签");
+    expect(parsed.documents[0]?.locator).toBeUndefined();
+    expect(parsed.documents_total).toBe(1);
+
+    const passageRes = await jsonRequest(
+      app,
+      "GET",
+      `${API_PATHS.PASSAGES_SEARCH}?q=${encodeURIComponent("蓝色便签")}`,
+    );
+    expect(passageRes.status).toBe(200);
+    expect((passageRes.json as { items: unknown[]; total: number }).items).toEqual([]);
+  });
+
+  it("M35：文档与概念按类别独立续读、游标不泄露本机路径（#130）、索引变动后旧游标失效", async () => {
+    const vault = createTempVault();
+    for (let i = 1; i <= 5; i++) {
+      writeVaultFile(vault.realDir, `notes/doc-${i}.md`, `排练厅巡检记录第 ${i} 份`);
+    }
+    const { app, services } = createApp({ libraryRealDir: vault.realDir });
+    await services.system.initializeOnBoot();
+    await jsonRequest(app, "POST", API_PATHS.LIBRARY_SCAN);
+
+    const p1Res = await jsonRequest(
+      app,
+      "GET",
+      `${API_PATHS.SEARCH}?q=${encodeURIComponent("排练厅")}&scope=documents&limit=2`,
+    );
+    expect(p1Res.status).toBe(200);
+    const p1 = SearchResponseSchema.strict().parse(p1Res.json);
+    expect(p1.concepts).toEqual([]);
+    expect(p1.documents).toHaveLength(2);
+    expect(p1.documents_total).toBe(5);
+    expect(p1.documents_next_cursor).toBeTruthy();
+
+    // 游标载荷仅含注册库 ID，不含本机磁盘路径
+    const decodedCursor = Buffer.from(p1.documents_next_cursor!, "base64url").toString("utf8");
+    const cursorPayload = JSON.parse(decodedCursor) as { library_id: string };
+    expect(cursorPayload.library_id).toMatch(/^[0-9a-f-]{36}$/i);
+    expect(decodedCursor).not.toContain(vault.realDir);
+
+    const p2Res = await jsonRequest(
+      app,
+      "GET",
+      `${API_PATHS.SEARCH}?q=${encodeURIComponent("排练厅")}&scope=documents&limit=2&cursor=${encodeURIComponent(p1.documents_next_cursor!)}`,
+    );
+    const p2 = SearchResponseSchema.strict().parse(p2Res.json);
+    expect(p2.documents).toHaveLength(2);
+    expect(p2.documents_next_cursor).toBeTruthy();
+
+    const p3Res = await jsonRequest(
+      app,
+      "GET",
+      `${API_PATHS.SEARCH}?q=${encodeURIComponent("排练厅")}&scope=documents&limit=2&cursor=${encodeURIComponent(p2.documents_next_cursor!)}`,
+    );
+    const p3 = SearchResponseSchema.strict().parse(p3Res.json);
+    expect(p3.documents).toHaveLength(1);
+    expect(p3.documents_next_cursor).toBeNull();
+
+    const allIds = [...p1.documents, ...p2.documents, ...p3.documents].map((d) => d.id);
+    expect(new Set(allIds).size).toBe(5);
+
+    // 更换索引批次后旧游标失效并提示重查
+    services.store.setLastSyncedAt("2099-01-01T00:00:00.000Z");
+    const staleRes = await jsonRequest(
+      app,
+      "GET",
+      `${API_PATHS.SEARCH}?q=${encodeURIComponent("排练厅")}&scope=documents&limit=2&cursor=${encodeURIComponent(p1.documents_next_cursor!)}`,
+    );
+    const stale = SearchResponseSchema.strict().parse(staleRes.json);
+    expect(stale.cursor_invalidated).toBe(true);
+    expect(stale.documents).toEqual([]);
+    expect(stale.documents_next_cursor).toBeNull();
+  });
+
+  it("F3（AC-R21-01）：精确编号/版本（P18/P180、1.12.5/1.12.50）在标题、正文、不同先后、仅长编号与跨页下均不混错，且保留普通前缀召回", async () => {
+    const vault = createTempVault();
+    // 故意先写长编号再写短编号，覆盖标题、正文、仅文件名命中以及多篇跨页
+    writeVaultFile(vault.realDir, "notes/01-故障 P180.md", "# 故障 P180\n\n处理 P180 超时。\n");
+    writeVaultFile(vault.realDir, "notes/02-故障 P18.md", "# 故障 P18\n\n处理 P18 电源。\n");
+    writeVaultFile(
+      vault.realDir,
+      "notes/03-正文含 P18.md",
+      "# 巡检记录\n\n先记 P180，\n再定位 P18 复现。\n",
+    );
+    writeVaultFile(vault.realDir, "notes/04-故障 1.12.50.md", "# 升级 1.12.50\n\n回滚 1.12.50。\n");
+    writeVaultFile(vault.realDir, "notes/05-故障 1.12.5.md", "# 升级 1.12.5\n\n验证 1.12.5。\n");
+    writeVaultFile(vault.realDir, "notes/06-only-long-code.md", "# 仅长编号\n\n只有 Q990 记录。\n");
+    writeVaultFile(vault.realDir, "notes/07-prefix-normal.md", "# 词元化说明\n\n普通前缀保留。\n");
+
+    const { app, services } = createApp({ libraryRealDir: vault.realDir });
+    await services.system.initializeOnBoot();
+    await jsonRequest(app, "POST", API_PATHS.LIBRARY_SCAN);
+
+    // 1) P18：shortcut (default scope) 与 scope=documents 均不混入 P180，且正文定位落到 P18 所在行
+    const p18Quick = SearchResponseSchema.strict().parse(
+      (await jsonRequest(app, "GET", `${API_PATHS.SEARCH}?q=P18`)).json,
+    );
+    expect(p18Quick.documents.map((d) => d.relative_path).sort()).toEqual([
+      "notes/02-故障 P18.md",
+      "notes/03-正文含 P18.md",
+    ]);
+    const bodyDoc = p18Quick.documents.find((d) => d.relative_path === "notes/03-正文含 P18.md");
+    expect(bodyDoc?.locator).toBe("L4");
+
+    // 2) P18 跨页续读（limit=1）：两页总数=2，不混入 P180
+    const p18Page1 = SearchResponseSchema.strict().parse(
+      (await jsonRequest(app, "GET", `${API_PATHS.SEARCH}?q=P18&scope=documents&limit=1`)).json,
+    );
+    expect(p18Page1.documents_total).toBe(2);
+    expect(p18Page1.documents).toHaveLength(1);
+    expect(p18Page1.documents_next_cursor).toBeTruthy();
+    const p18Page2 = SearchResponseSchema.strict().parse(
+      (
+        await jsonRequest(
+          app,
+          "GET",
+          `${API_PATHS.SEARCH}?q=P18&scope=documents&limit=1&cursor=${encodeURIComponent(p18Page1.documents_next_cursor!)}`,
+        )
+      ).json,
+    );
+    expect(p18Page2.documents).toHaveLength(1);
+    expect(p18Page2.documents_next_cursor).toBeNull();
+    expect(
+      [...p18Page1.documents, ...p18Page2.documents].map((d) => d.relative_path).sort(),
+    ).toEqual(["notes/02-故障 P18.md", "notes/03-正文含 P18.md"]);
+
+    // 3) 1.12.5 不混入 1.12.50（默认入口与文档栏一致）
+    const verQuick = SearchResponseSchema.strict().parse(
+      (await jsonRequest(app, "GET", `${API_PATHS.SEARCH}?q=1.12.5`)).json,
+    );
+    expect(verQuick.documents.map((d) => d.relative_path)).toEqual(["notes/05-故障 1.12.5.md"]);
+    const verScoped = SearchResponseSchema.strict().parse(
+      (await jsonRequest(app, "GET", `${API_PATHS.SEARCH}?q=1.12.5&scope=documents`)).json,
+    );
+    expect(verScoped.documents.map((d) => d.relative_path)).toEqual(["notes/05-故障 1.12.5.md"]);
+
+    // 4) 仅存在长编号 Q990 时，搜 Q99 不得误命中
+    const onlyLong = SearchResponseSchema.strict().parse(
+      (await jsonRequest(app, "GET", `${API_PATHS.SEARCH}?q=Q99&scope=documents`)).json,
+    );
+    expect(onlyLong.documents).toEqual([]);
+    expect(onlyLong.documents_total).toBe(0);
+
+    // 5) 普通非编号前缀词仍保留前缀召回（词元 -> 词元化）
+    const normalPrefix = SearchResponseSchema.strict().parse(
+      (
+        await jsonRequest(
+          app,
+          "GET",
+          `${API_PATHS.SEARCH}?q=${encodeURIComponent("词元")}&scope=documents`,
+        )
+      ).json,
+    );
+    expect(normalPrefix.documents.map((d) => d.relative_path)).toEqual([
+      "notes/07-prefix-normal.md",
+    ]);
+  });
 });

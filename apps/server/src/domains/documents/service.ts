@@ -4,6 +4,7 @@ import {
   type AuthContext,
   CheesesError,
   type DocumentDetailResponse,
+  type DocumentResolvedLink,
   type DocumentsTreeQuery,
   type DocumentsTreeResponse,
   type DomainAssetsTreeResponse,
@@ -98,7 +99,8 @@ export class DocumentService {
   private readonly collab?: CollabSqliteEngine;
   private readonly auditChain?: AuditChainManager;
   private watcherControl: WatcherControl | null = null;
-  private afterScanHook?: () => Promise<void>;
+  private afterScanHook?: () => void | Promise<void>;
+  private documentLinksResolver?: (docId: string, actor?: ActorFilter) => DocumentResolvedLink[];
 
   constructor(
     libraryRealDir: string,
@@ -121,13 +123,21 @@ export class DocumentService {
     this.watcherControl = control;
   }
 
-  /** Composition root wires post-scan hook (e.g. passage anchor relocation) without domain cycles. */
-  setAfterScanHook(hook: () => Promise<void>): void {
+  /** Composition root wires post-scan/refresh hook (e.g. document link index refresh) without domain cycles. */
+  setAfterScanHook(hook: () => void | Promise<void>): void {
     this.afterScanHook = hook;
+  }
+
+  /** Composition root wires document link resolver for GET /api/documents/:id. */
+  setDocumentLinksResolver(
+    resolver: (docId: string, actor?: ActorFilter) => DocumentResolvedLink[],
+  ): void {
+    this.documentLinksResolver = resolver;
   }
 
   refreshDiscoveryForAllActiveDocuments(): void {
     refreshDiscoveryForAllActiveDocuments(this.libraryRealDir, this.store, this.discoverer);
+    void this.afterScanHook?.();
   }
 
   /**
@@ -145,17 +155,19 @@ export class DocumentService {
   async runSyncedScan(trigger: SyncLogTrigger): Promise<ScanLibraryResponse> {
     const startedAt = new Date().toISOString();
     const startMs = Date.now();
-    const beforeFingerprint = trigger === "watcher" ? computeSyncStateFingerprint(this.store) : "";
+    const beforeFingerprint = trigger !== "boot" ? computeSyncStateFingerprint(this.store) : "";
     try {
       const result = await this.scanLibrary();
       await this.afterScanHook?.();
-      const hasEffectiveChange =
-        trigger !== "watcher" ||
-        result.auto_moved_docs.length > 0 ||
-        result.auto_removed_docs.length > 0 ||
-        result.auto_removed_concepts.length > 0 ||
-        result.auto_cleaned_relations.length > 0 ||
-        computeSyncStateFingerprint(this.store) !== beforeFingerprint;
+      const hasDataMutation =
+        trigger !== "boot" &&
+        (trigger === "blacklist_change" ||
+          result.auto_moved_docs.length > 0 ||
+          result.auto_removed_docs.length > 0 ||
+          result.auto_removed_concepts.length > 0 ||
+          result.auto_cleaned_relations.length > 0 ||
+          computeSyncStateFingerprint(this.store) !== beforeFingerprint);
+      const hasEffectiveChange = trigger !== "watcher" || hasDataMutation;
       if (hasEffectiveChange) {
         this.store.appendSyncLog({
           trigger,
@@ -163,6 +175,13 @@ export class DocumentService {
           duration_ms: Date.now() - startMs,
           status: "ok",
           summary: formatSyncSummary(trigger, result),
+        });
+      }
+      if (hasDataMutation) {
+        this.collab?.recordSystemChangeCursor({
+          family: "document",
+          entityId: "sync",
+          updatedAt: startedAt,
         });
       }
       this.store.setLastSyncedAt(startedAt);
@@ -231,7 +250,7 @@ export class DocumentService {
   }
 
   getDocumentDetail(id: string, auth?: AuthContext, ifMatch?: string): DocumentDetailResponse {
-    return getDocumentDetailCore(
+    const detail = getDocumentDetailCore(
       this.libraryRealDir,
       this.store,
       this.discoverer,
@@ -240,6 +259,13 @@ export class DocumentService {
       this.auditChain,
       ifMatch,
     );
+    if (this.documentLinksResolver) {
+      return {
+        ...detail,
+        document_links: this.documentLinksResolver(id, auth),
+      };
+    }
+    return detail;
   }
 
   /** `PATCH /api/documents/:id/author`（ADR-094：未归私有目录文档作者认领或 Owner 指派）。 */

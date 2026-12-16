@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -7,33 +6,29 @@ import { pipeline } from "node:stream/promises";
 import {
   type BackupManifest,
   type BackupManifestFile,
-  BackupManifestSchema,
   type BackupRestoreCheckResponse,
   CheesesError,
 } from "@cheeses/shared";
 import Database from "better-sqlite3";
 import * as tar from "tar";
 import {
+  MANIFEST_FILENAME,
+  collectUserEmptyDirs,
+  computeFileSha256,
+  extractAndVerifyStaging,
+} from "./backup-members.js";
+import {
   COLLAB_SNAPSHOT_REL,
-  PASSAGE_LINKS_BACKUP_REL,
   executeBackupRestoreWithStaging,
   recoverIncompleteRestoreIfNeeded,
 } from "./backup-restore-fs.js";
 import type { CollabSqliteEngine } from "./collab-sqlite-ops.js";
 import { COLLAB_SCHEMA_VERSION } from "./collab-sqlite-schema.js";
 import { chmod0600BestEffort, rmSyncWithRetry } from "./fs-retry.js";
-import { validateArchiveEntrySafety } from "./validator-v2.js";
 
 export { recoverIncompleteRestoreIfNeeded };
 
-const MANIFEST_FILENAME = "backup-manifest.json";
 const EXCLUDED_DIRS_ON_EXPORT = new Set([".git", ".obsidian", ".cheeses", "concepts", "ontology"]);
-
-function computeFileSha256(filePath: string): string {
-  const hash = crypto.createHash("sha256");
-  hash.update(fs.readFileSync(filePath));
-  return hash.digest("hex");
-}
 
 function collectFilesAndEmptyDirs(
   rootDir: string,
@@ -109,9 +104,6 @@ export async function exportBackupToTempArchive(
     const collabSnapDest = path.join(stageDir, COLLAB_SNAPSHOT_REL);
     params.collab.exportSanitizedSnapshot(collabSnapDest);
     fileRelPaths.push(COLLAB_SNAPSHOT_REL);
-    if (fs.existsSync(path.join(params.libraryRealDir, PASSAGE_LINKS_BACKUP_REL))) {
-      fileRelPaths.push(PASSAGE_LINKS_BACKUP_REL);
-    }
 
     const manifestFiles: BackupManifestFile[] = [];
     for (const rel of [...new Set(fileRelPaths)].sort()) {
@@ -190,79 +182,6 @@ export async function withTempUploadArchive<T>(
   }
 }
 
-function collectUserEmptyDirs(rootDir: string, relBase: string, emptyDirsOut: string[]): void {
-  const absDir = path.join(rootDir, relBase);
-  const entries = fs.readdirSync(absDir, { withFileTypes: true });
-  if (entries.length === 0) {
-    emptyDirsOut.push(relBase);
-    return;
-  }
-  for (const entry of entries) {
-    if (entry.isDirectory() && !entry.name.startsWith(".")) {
-      collectUserEmptyDirs(rootDir, `${relBase}/${entry.name}`, emptyDirsOut);
-    }
-  }
-}
-
-async function extractAndVerifyStaging(
-  archivePath: string,
-  stageDir: string,
-): Promise<BackupManifest> {
-  const archiveEntries: { path: string; type: string }[] = [];
-  await tar.list({
-    file: archivePath,
-    strict: true,
-    onReadEntry: (entry) => {
-      const safePath = validateArchiveEntrySafety(entry.path, entry.type);
-      archiveEntries.push({ path: safePath, type: entry.type });
-    },
-  });
-
-  if (archiveEntries.length === 0) {
-    throw new CheesesError(422, "BACKUP_INVALID", "备份归档为空。");
-  }
-
-  fs.mkdirSync(stageDir, { recursive: true });
-  await tar.extract({
-    file: archivePath,
-    cwd: stageDir,
-    strict: true,
-    preservePaths: false,
-  });
-
-  const manifestPath = path.join(stageDir, MANIFEST_FILENAME);
-  if (!fs.existsSync(manifestPath)) {
-    throw new CheesesError(422, "BACKUP_INVALID", "备份归档缺少 backup-manifest.json 清单。");
-  }
-  const parsed = BackupManifestSchema.safeParse(JSON.parse(fs.readFileSync(manifestPath, "utf8")));
-  if (!parsed.success) {
-    throw new CheesesError(422, "BACKUP_INVALID", "备份清单格式无效或版本不兼容。");
-  }
-  const manifest = parsed.data;
-
-  for (const item of manifest.files) {
-    validateArchiveEntrySafety(item.relative_path, "File");
-    const target = path.join(stageDir, item.relative_path);
-    if (!fs.existsSync(target) || !fs.statSync(target).isFile()) {
-      throw new CheesesError(422, "BACKUP_INVALID", `备份缺少清单文件：${item.relative_path}`);
-    }
-    const stat = fs.statSync(target);
-    if (stat.size !== item.size || computeFileSha256(target) !== item.sha256) {
-      throw new CheesesError(422, "BACKUP_INVALID", `备份文件校验失败：${item.relative_path}`);
-    }
-  }
-
-  for (const dirRel of manifest.empty_dirs) {
-    validateArchiveEntrySafety(dirRel, "Directory");
-    const targetDir = path.join(stageDir, dirRel);
-    if (!fs.existsSync(targetDir) || !fs.statSync(targetDir).isDirectory()) {
-      throw new CheesesError(422, "BACKUP_INVALID", `备份缺少空目录：${dirRel}`);
-    }
-  }
-
-  return manifest;
-}
-
 export async function stageAndCheckBackupArchive(params: {
   readonly libraryRealDir: string;
   readonly collab: CollabSqliteEngine;
@@ -276,16 +195,11 @@ export async function stageAndCheckBackupArchive(params: {
   try {
     const manifest = await extractAndVerifyStaging(params.archivePath, checkDir);
     const isTruthOrCollab = (p: string): boolean =>
-      p.startsWith("ontology/") ||
-      p.startsWith("concepts/") ||
-      p === COLLAB_SNAPSHOT_REL ||
-      p === PASSAGE_LINKS_BACKUP_REL;
+      p.startsWith("ontology/") || p.startsWith("concepts/") || p === COLLAB_SNAPSHOT_REL;
     const currentTruthSet = new Set(params.existingManagedRelPaths.filter(isTruthOrCollab));
     const nextTruthFiles = manifest.files
       .map((f) => f.relative_path)
-      .filter(
-        (p) => isTruthOrCollab(p) && p !== COLLAB_SNAPSHOT_REL && p !== PASSAGE_LINKS_BACKUP_REL,
-      );
+      .filter((p) => isTruthOrCollab(p) && p !== COLLAB_SNAPSHOT_REL);
     const nextTruthSet = new Set(nextTruthFiles);
 
     let filesToReplace = 0;

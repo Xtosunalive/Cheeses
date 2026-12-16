@@ -1,5 +1,3 @@
-import fs from "node:fs";
-import path from "node:path";
 import { API_PATHS, DEFAULT_DOMAIN_ID } from "../../packages/shared/src/index.js";
 import { expect, test } from "./browser-helpers.js";
 import {
@@ -10,12 +8,12 @@ import {
 } from "./fixtures.js";
 
 /**
- * v3.6 M37 浏览器闭环回归（剧本 26–27 / EC-25~28）：
- * - 默认落地页保持概念库 + NavRail 第一主入口「搜索」+ ⌘K「全部」带入搜索工作台；
- * - 搜索工作台：Segmented、找教程开关、展开上下文、1 键标更正与 Popconfirm 撤销；
- * - 数据源「问题文件」汇总、文档失配横幅与人工重指认弹窗。
+ * v3.6 浏览器闭环回归（剧本 26 / 问题文件与只读相关记录）：
+ * - 默认落地页保持概念库 + NavRail 主入口「搜索」+ ⌘K「全部」带入搜索工作台；
+ * - 搜索工作台：Segmented、找教程开关、展开上下文、共同线索相关记录（无人工标更正按钮）；
+ * - 数据源「问题文件」汇总（PII 定位）与退场接口 404 / 错库 409。
  */
-test.describe("v3.6 M37 passages workbench and problem files (剧本 26-27 / EC-25~28)", () => {
+test.describe("v3.6 passages workbench and problem files", () => {
   let stack: IsolatedFullStackHandle | undefined;
 
   test.beforeAll(async () => {
@@ -80,15 +78,40 @@ test.describe("v3.6 M37 passages workbench and problem files (剧本 26-27 / EC-
     );
     writeTextFile(
       stack.vault.dir,
-      "notes/mismatch-src.md",
+      "notes/pii-sample.md",
+      ["# 联系记录", "", "客服回访记录：联系邮箱 ops-alert@example.com 确认处理结果。"].join("\n"),
+    );
+
+    // 剧本 27 自然引用 E2E 夹具
+    writeTextFile(
+      stack.vault.dir,
+      "ops/checklist-ref.md",
+      ["# 回滚检查单", "", "## 执行步骤", "", "第一步切流量。 ^step-1"].join("\n"),
+    );
+    writeTextFile(
+      stack.vault.dir,
+      "notes/scene-ref.md",
       [
-        "# 失配测试文档",
+        "# 现场记录",
         "",
-        "这是一段用于验证失配重指认的原始段落，稍后将被大幅改写以触发待核验状态。",
-        "",
-        "本篇保留的第二段内容，用于人工重新指认目标。",
+        "第一次看 [[checklist-ref#执行步骤]]。",
+        "第二次看 [[checklist-ref#^step-1]]。",
       ].join("\n"),
     );
+    writeTextFile(
+      stack.vault.dir,
+      "notes/review-ref.md",
+      ["# 复查记录", "", "核对 [检查单](../ops/checklist-ref.md) 后确认任务被重复投递。"].join(
+        "\n",
+      ),
+    );
+
+    // #132 游标分页与失效重查 E2E 夹具（25 条同词原段，覆盖 20/页 翻页）
+    const paginationLines = ["# 分页批量记录", ""];
+    for (let i = 1; i <= 25; i++) {
+      paginationLines.push(`分页回归词 PGBATCH 第 ${String(i).padStart(2, "0")} 条记录。`, "");
+    }
+    writeTextFile(stack.vault.dir, "notes/pagination-batch.md", paginationLines.join("\n"));
 
     await scanLibraryViaApi(stack.apiBaseUrl);
 
@@ -114,7 +137,7 @@ test.describe("v3.6 M37 passages workbench and problem files (剧本 26-27 / EC-
     }
   });
 
-  test("剧本 26：默认落地概念库，⌘K 带入搜索页，支持切换、上下文展开、标更正与撤销", async ({
+  test("剧本 26：默认落地概念库，⌘K 带入搜索页，支持切换、上下文展开与共同线索相关记录", async ({
     page,
   }) => {
     if (!stack) throw new Error("Isolated stack not started");
@@ -142,8 +165,11 @@ test.describe("v3.6 M37 passages workbench and problem files (剧本 26-27 / EC-
     await expect(page.getByTestId("search-concepts-section")).toBeVisible();
     await expect(page.getByTestId("search-passages-section")).toBeVisible();
 
-    // 3. Segmented 切换 + 找教程开关
+    // 3. Segmented 四态切换（含「文档」Tab 直达原文）+ 找教程开关
     const segmented = page.getByTestId("search-scope-segmented");
+    await segmented.getByText("文档").click();
+    await expect(page.getByTestId("search-documents-section")).toBeVisible();
+    await expect(page.getByTestId("search-passages-section")).toHaveCount(0);
     await segmented.getByText("原段").click();
     await expect(page.getByTestId("search-concepts-section")).toHaveCount(0);
     await expect(page.getByTestId("search-passages-section")).toBeVisible();
@@ -174,23 +200,9 @@ test.describe("v3.6 M37 passages workbench and problem files (剧本 26-27 / EC-
     await expect(followupCandidates).toBeVisible();
     await expect(followupCandidates).toContainText("2026-06-10");
     await expect(followupCandidates).toContainText("r72");
+    await expect(followupCandidates.locator('[data-testid^="followup-mark-"]')).toHaveCount(0);
 
-    await followupCandidates.locator('[data-testid^="followup-mark-corrects-"]').first().click();
-    await expect(page.getByTestId(`passage-followups-${passageId}`)).toBeVisible();
-    await expect(page.getByTestId(`passage-followups-${passageId}`)).toContainText("2026-06-10");
-    await expect(
-      followupCandidates.locator('[data-testid^="followup-confirmed-"]').first(),
-    ).toBeVisible();
-
-    const undoBtn = followupCandidates.locator('[data-testid^="followup-undo-"]').first();
-    await undoBtn.click();
-    await page.getByRole("button", { name: "确认撤销" }).click();
-    await expect(page.getByTestId(`passage-followups-${passageId}`)).toHaveCount(0);
-    await expect(
-      followupCandidates.locator('[data-testid^="followup-mark-corrects-"]').first(),
-    ).toBeVisible();
-
-    // 5. 默认未点击不展开右栏；正文支持拖选复制且不误触选中；键盘选中展开 → 关闭/切范围收起；零结果不展开右栏；反向搜 6 月记录 → 4 月候选只提供「标为同事件」
+    // 5. 默认未点击不展开右栏；正文支持拖选复制且不误触选中；键盘选中展开 → 关闭/切范围收起；零结果不展开右栏；反向搜 6 月记录 → 4 月候选只读展示
     await expect(page.getByTestId("side-panel")).toHaveCount(0);
     const oldPassageSelectBtn = page.getByTestId(`passage-select-${passageId}`);
     const box = await oldPassageSelectBtn.boundingBox();
@@ -222,7 +234,7 @@ test.describe("v3.6 M37 passages workbench and problem files (剧本 26-27 / EC-
     await expect(page.getByTestId("side-panel")).toHaveCount(0);
 
     await page.getByTestId("search-workbench-input").fill("zzzz不存在的词");
-    await expect(page.getByText("未找到匹配的概念或原段，可尝试更换关键词")).toBeVisible();
+    await expect(page.getByText("未找到匹配的文档、概念或原段，可尝试更换关键词")).toBeVisible();
     await expect(page.getByTestId("side-panel")).toHaveCount(0);
 
     await page.getByTestId("search-workbench-input").fill("撤回四月的碎片判断");
@@ -237,148 +249,168 @@ test.describe("v3.6 M37 passages workbench and problem files (剧本 26-27 / EC-
     await page.getByTestId(`passage-toggle-followups-${juneId}`).click();
     const juneFollowups = page.getByTestId(`passage-followups-candidates-${juneId}`);
     await expect(juneFollowups).toBeVisible();
-    await expect(juneFollowups.locator('[data-testid^="followup-mark-corrects-"]')).toHaveCount(0);
-    await expect(juneFollowups.locator('[data-testid^="followup-mark-followup-"]')).toHaveCount(0);
-    await expect(juneFollowups.locator('[data-testid^="followup-mark-same_event-"]')).toHaveCount(
-      1,
-    );
+    await expect(juneFollowups).toContainText("2026-04-12");
+    await expect(juneFollowups.locator('[data-testid^="followup-mark-"]')).toHaveCount(0);
   });
 
-  test("剧本 27 & EC-25~28：数据源问题文件汇总、失配横幅与人工重指认闭环", async ({ page }) => {
+  test("数据源问题文件汇总（PII 定位）、游标分页、错库 409 与退场接口 404", async ({ page }) => {
     if (!stack) throw new Error("Isolated stack not started");
 
     const treeRes = await fetch(`${stack.apiBaseUrl}${API_PATHS.DOCUMENTS_TREE}`);
     const treeJson = (await treeRes.json()) as {
       items: Array<{ id: string; relative_path: string }>;
     };
-    const srcDoc = treeJson.items.find((d) => d.relative_path === "notes/mismatch-src.md");
-    const tgtDoc = treeJson.items.find((d) => d.relative_path === "notes/cache-practice.md");
-    if (!srcDoc || !tgtDoc) {
-      throw new Error("Missing fixture documents");
+    const piiDoc = treeJson.items.find((d) => d.relative_path === "notes/pii-sample.md");
+    if (!piiDoc) {
+      throw new Error("Missing PII fixture document");
     }
-
-    const createLinkRes = await fetch(`${stack.apiBaseUrl}${API_PATHS.PASSAGE_LINKS}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        relation_type: "followup",
-        source: {
-          document_id: srcDoc.id,
-          relative_path: srcDoc.relative_path,
-          block_id: null,
-          selector: {
-            exact: "这是一段用于验证失配重指认的原始段落，稍后将被大幅改写以触发待核验状态。",
-            prefix: "",
-            suffix: "",
-          },
-          last_start_line: 3,
-          last_end_line: 3,
-        },
-        target: {
-          document_id: tgtDoc.id,
-          relative_path: tgtDoc.relative_path,
-          block_id: null,
-          selector: {
-            exact: "后续补充：已在网关层加上局部降级开关。",
-            prefix: "",
-            suffix: "",
-          },
-          last_start_line: 8,
-          last_end_line: 8,
-        },
-      }),
-    });
-    expect(createLinkRes.status).toBe(201);
-
-    // 改写源文档并触发扫库，使关联进入 needs_review
-    fs.writeFileSync(
-      path.join(stack.vault.dir, "notes/mismatch-src.md"),
-      [
-        "# 失配测试文档",
-        "",
-        "完全重写的全新章节内容，与原摘录彻底无关。",
-        "",
-        "本篇保留的第二段内容，用于人工重新指认目标。",
-      ].join("\n"),
-      "utf8",
-    );
-    await scanLibraryViaApi(stack.apiBaseUrl);
 
     // 打开数据源 → 问题文件页签
     await page.goto(`${stack.webBaseUrl}/#/sources`, { waitUntil: "networkidle" });
     await page.getByTestId("sources-overview-segmented").getByText("问题文件").click();
     await expect(page.getByTestId("problem-files-view")).toBeVisible();
-    await expect(page.getByTestId(`problem-file-row-${srcDoc.id}`)).toBeVisible();
+    await expect(page.getByTestId(`problem-file-row-${piiDoc.id}`)).toBeVisible();
 
-    // 跳转文档详情 → 出现失配横幅 → 人工重指认
-    await page.getByTestId(`problem-file-jump-${srcDoc.id}`).click();
-    await expect(page.getByTestId("doc-mismatch-banner")).toBeVisible();
-    await page.getByTestId("doc-mismatch-reassign-btn").click();
-    await expect(page.getByTestId("mismatch-reassign-modal")).toBeVisible();
-    const modal = page.getByTestId("mismatch-reassign-modal");
-    await expect(modal.getByText("# 失配测试文档")).toHaveCount(0);
-    await expect(modal.getByRole("button", { name: "确认定位" })).toBeDisabled();
-    await modal.getByText("本篇保留的第二段内容，用于人工重新指认目标。").click();
-    await modal.getByRole("button", { name: "确认定位" }).click();
-    await expect(page.getByTestId("doc-mismatch-banner")).toHaveCount(0);
-
-    // EC-25 & EC-27 & EC-28 端到端回归：游标分页、错库 409、禁止自指
+    // 游标分页、错库 409、退场 /api/passage-links 404
     const p1Res = await fetch(`${stack.apiBaseUrl}${API_PATHS.PASSAGES_SEARCH}?q=缓存雪崩&limit=2`);
     expect(p1Res.status).toBe(200);
     const p1Json = (await p1Res.json()) as { next_cursor: string | null };
     expect(p1Json.next_cursor).toBeTruthy();
 
-    const wrongLibRes = await fetch(`${stack.apiBaseUrl}${API_PATHS.PASSAGE_LINKS}`, {
+    const wrongLibRes = await fetch(`${stack.apiBaseUrl}${API_PATHS.LIBRARY_SCAN}`, {
       method: "POST",
       headers: {
-        "content-type": "application/json",
         "x-cheeses-library-id": "wrong-library-id",
       },
-      body: JSON.stringify({
-        relation_type: "corrects",
-        source: {
-          document_id: srcDoc.id,
-          relative_path: srcDoc.relative_path,
-          block_id: null,
-          selector: { exact: "a", prefix: "", suffix: "" },
-          last_start_line: 1,
-          last_end_line: 1,
-        },
-        target: {
-          document_id: tgtDoc.id,
-          relative_path: tgtDoc.relative_path,
-          block_id: null,
-          selector: { exact: "b", prefix: "", suffix: "" },
-          last_start_line: 1,
-          last_end_line: 1,
-        },
-      }),
     });
     expect(wrongLibRes.status).toBe(409);
 
-    const selfRefRes = await fetch(`${stack.apiBaseUrl}${API_PATHS.PASSAGE_LINKS}`, {
+    const retiredRes = await fetch(`${stack.apiBaseUrl}/api/passage-links`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        relation_type: "corrects",
-        source: {
-          document_id: srcDoc.id,
-          relative_path: srcDoc.relative_path,
-          block_id: null,
-          selector: { exact: "a", prefix: "", suffix: "" },
-          last_start_line: 5,
-          last_end_line: 5,
-        },
-        target: {
-          document_id: srcDoc.id,
-          relative_path: srcDoc.relative_path,
-          block_id: null,
-          selector: { exact: "a", prefix: "", suffix: "" },
-          last_start_line: 5,
-          last_end_line: 5,
-        },
-      }),
+      body: JSON.stringify({}),
     });
-    expect(selfRefRes.status).toBe(422);
+    expect(retiredRes.status).toBe(404);
+  });
+
+  test("#132 浏览器 E2E：游标分页加载更多无重复、索引变化后失效提示与一键重查", async ({
+    page,
+  }) => {
+    if (!stack) throw new Error("Isolated stack not started");
+
+    await page.goto(`${stack.webBaseUrl}/#/search?q=PGBATCH`, { waitUntil: "networkidle" });
+    await expect(page.getByTestId("search-passages-section")).toBeVisible();
+    const cards = page.locator('[data-testid^="search-passage-card-"]');
+    await expect(cards).toHaveCount(20);
+    await expect(page.getByTestId("search-load-more")).toBeVisible();
+
+    // 正常翻页：20 -> 25，且无重复 passage_id
+    await page.getByTestId("search-load-more").click();
+    await expect(cards).toHaveCount(25);
+    const ids = await cards.evaluateAll((els) => els.map((el) => el.getAttribute("data-testid")));
+    expect(new Set(ids).size).toBe(25);
+
+    // 重新加载第一页并修改文件+扫库令当前游标失效，点「加载更多」应弹出失效提示并可一键重查
+    await page.reload({ waitUntil: "networkidle" });
+    await expect(cards).toHaveCount(20);
+    writeTextFile(
+      stack.vault.dir,
+      "notes/pagination-extra.md",
+      "# 分页追加\n\n分页回归词 PGBATCH 索引更新触发游标失效。",
+    );
+    await scanLibraryViaApi(stack.apiBaseUrl);
+
+    await page.getByTestId("search-load-more").click();
+    await expect(page.getByTestId("search-cursor-invalidated-alert")).toBeVisible();
+    await page.getByTestId("search-cursor-refresh-btn").click();
+    await expect(page.getByTestId("search-cursor-invalidated-alert")).toHaveCount(0);
+    await expect(cards).toHaveCount(20);
+  });
+
+  test("剧本 27 浏览器 E2E：正文自然链接开目标文档、检查器正反向引用计数与按行往返", async ({
+    page,
+  }) => {
+    if (!stack) throw new Error("Isolated stack not started");
+
+    const treeRes = await fetch(`${stack.apiBaseUrl}${API_PATHS.DOCUMENTS_TREE}`);
+    const treeJson = (await treeRes.json()) as {
+      items: Array<{ id: string; relative_path: string }>;
+    };
+    const sceneDoc = treeJson.items.find((d) => d.relative_path === "notes/scene-ref.md");
+    const checklistDoc = treeJson.items.find((d) => d.relative_path === "ops/checklist-ref.md");
+    if (!sceneDoc || !checklistDoc) {
+      throw new Error("Missing Script 27 fixture documents");
+    }
+
+    await page.goto(`${stack.webBaseUrl}/#/sources/${sceneDoc.id}`, {
+      waitUntil: "networkidle",
+    });
+    await expect(page.getByTestId("doc-references-outgoing")).toBeVisible();
+    await expect(page.getByTestId("doc-references-outgoing")).toContainText("1 篇 2 处");
+
+    // 点击正文自然链接直开《回滚检查单》
+    await page.getByTestId("doc-link-inline").first().click();
+    await expect(page).toHaveURL(new RegExp(`/sources/${checklistDoc.id}`));
+    await expect(page.getByTestId("doc-references-incoming")).toBeVisible();
+    await expect(page.getByTestId("doc-references-incoming")).toContainText("2 篇 3 处");
+
+    // 从反向引用点《现场记录》第 4 行出处跳回来源行
+    await page.getByTestId(`doc-ref-occ-incoming-${sceneDoc.id}-4`).click();
+    await expect(page).toHaveURL(new RegExp(`/sources/${sceneDoc.id}`));
+    await expect(page.locator('[data-line-no="4"][data-highlighted="true"]')).toBeVisible();
+
+    // 验证《复查记录》中的本地相对 Markdown 链接在正文可直接点击打开《回滚检查单》
+    const reviewDoc = treeJson.items.find((d) => d.relative_path === "notes/review-ref.md");
+    if (!reviewDoc) throw new Error("Missing review-ref document");
+    await page.goto(`${stack.webBaseUrl}/#/sources/${reviewDoc.id}`, {
+      waitUntil: "networkidle",
+    });
+    await page.getByTestId("doc-link-inline").first().click();
+    await expect(page).toHaveURL(new RegExp(`/sources/${checklistDoc.id}`));
+  });
+
+  test("#127 第 4 项浏览器 E2E：慢响应 A 晚于新查询 B 返回时不得覆盖 B 结果与状态", async ({
+    page,
+  }) => {
+    if (!stack) throw new Error("Isolated stack not started");
+
+    const releaseSlowA: Array<() => void> = [];
+    let interceptedACount = 0;
+
+    await page.route("**/api/{search,passages/search}*", async (route) => {
+      const url = new URL(route.request().url());
+      const q = url.searchParams.get("q") ?? "";
+      if (q === "缓存雪崩") {
+        interceptedACount += 1;
+        await new Promise<void>((resolve) => {
+          releaseSlowA.push(resolve);
+        });
+      }
+      await route.continue();
+    });
+
+    await page.goto(`${stack.webBaseUrl}/#/search`, { waitUntil: "networkidle" });
+    const input = page.getByTestId("search-workbench-input");
+
+    // 1) 输入慢查询 A，等待请求进入拦截队列
+    await input.fill("缓存雪崩");
+    await expect.poll(() => interceptedACount).toBeGreaterThanOrEqual(1);
+
+    // 2) 立刻改为快查询 B，验证 B 结果先稳定呈现
+    await input.fill("撤回四月的碎片判断");
+    const cards = page.locator('[data-testid^="search-passage-card-"]');
+    await expect(cards.first()).toBeVisible();
+    await expect(cards.first()).toContainText("2026-06-10");
+    await expect(cards.first()).not.toContainText("升级后 Redis 内存升高");
+
+    // 3) 放行迟到的 A 响应，验证页面仍保持 B 结果、无旧结果覆盖、无游标失效/报错
+    for (const release of releaseSlowA) {
+      release();
+    }
+    await page.waitForTimeout(300);
+    await expect(cards.first()).toContainText("2026-06-10");
+    await expect(cards.first()).not.toContainText("升级后 Redis 内存升高");
+    await expect(page.getByTestId("search-cursor-invalidated-alert")).toHaveCount(0);
+    await page.unroute("**/api/{search,passages/search}*");
   });
 });

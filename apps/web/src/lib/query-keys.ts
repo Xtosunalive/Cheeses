@@ -53,8 +53,8 @@ export const queryKeys = {
   governanceProposals: (query?: { scope?: string; status?: string }) =>
     ["governance-proposals", query ?? {}] as const,
   changesSince: (cursor?: number) => ["changes-since", cursor ?? 0] as const,
-  // --- v3.6 M37（原段取材与问题文件） ---
-  passageSearch: (query: { q: string; tutorial_mode?: boolean }) =>
-    ["passage-search", query] as const,
+  // --- v3.6 M37（文档自然引用与问题文件，#134 已清理零使用的 passageSearch） ---
+  documentReferences: (documentId: string, direction: "outgoing" | "incoming") =>
+    ["document-references", documentId, direction] as const,
   problemFiles: ["problem-files"] as const,
 };

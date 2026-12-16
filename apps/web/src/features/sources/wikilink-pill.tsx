@@ -1,6 +1,11 @@
 import { getConceptPaletteVars } from "@/lib/concept-palette";
-import { type DocumentAmbiguousWikilink, normalizeTerm } from "@cheeses/shared";
+import {
+  type DocumentAmbiguousWikilink,
+  type DocumentResolvedLink,
+  normalizeTerm,
+} from "@cheeses/shared";
 import type { ReactNode } from "react";
+import { renderDocumentLinkPill } from "./document-link-pill";
 import {
   type DocumentConceptTokenInfo,
   type PlainTextMatcher,
@@ -8,12 +13,16 @@ import {
   extractWikilinkTarget,
 } from "./wikilink-utils";
 
+const MD_LINK_REGEX = /\[([^\]]+)\]\((?:<([^>\r\n]+)>|([^)\r\n]+))\)/g;
+
 export interface RenderConceptPillDeps {
   activeEntityKey?: string | null;
   onSelectConcept?: (entityKey: string, lineNo: number) => void;
   lineBindingByLine?: Map<number, Map<string, DocumentConceptTokenInfo>>;
   ambiguousByLineTarget?: Map<string, DocumentAmbiguousWikilink>;
   onSelectAmbiguousWikilink?: (item: DocumentAmbiguousWikilink, element: HTMLElement) => void;
+  documentLinksByLine?: Map<number, DocumentResolvedLink[]>;
+  onOpenDocumentLink?: (link: DocumentResolvedLink) => void;
 }
 
 interface PillResult {
@@ -140,6 +149,64 @@ function renderPlainSegment(
   deps: RenderConceptPillDeps,
   onMatchedActive: (colorIdx: number) => void,
 ): ReactNode[] {
+  const mdLinks = deps.documentLinksByLine
+    ?.get(lineNo)
+    ?.filter((l) => l.link_kind === "markdown" && l.status === "resolved" && l.target_document_id);
+  if (mdLinks && mdLinks.length > 0 && deps.onOpenDocumentLink) {
+    const out: ReactNode[] = [];
+    let last = 0;
+    MD_LINK_REGEX.lastIndex = 0;
+    for (let m = MD_LINK_REGEX.exec(segment); m; m = MD_LINK_REGEX.exec(segment)) {
+      const col = segOffset + m.index + 1;
+      const resolved = mdLinks.find((l) => l.column === col);
+      if (!resolved) continue;
+      if (m.index > last) {
+        out.push(
+          ...renderPlainTextConcepts(
+            segment.slice(last, m.index),
+            lineNo,
+            segOffset + last,
+            matcher,
+            deps,
+            onMatchedActive,
+          ),
+        );
+      }
+      out.push(
+        renderDocumentLinkPill(
+          `mdlink-${lineNo}-${segOffset}-${m.index}`,
+          m[1] || m[0],
+          resolved,
+          deps.onOpenDocumentLink,
+        ),
+      );
+      last = m.index + m[0].length;
+    }
+    if (last < segment.length) {
+      out.push(
+        ...renderPlainTextConcepts(
+          segment.slice(last),
+          lineNo,
+          segOffset + last,
+          matcher,
+          deps,
+          onMatchedActive,
+        ),
+      );
+    }
+    return out;
+  }
+  return renderPlainTextConcepts(segment, lineNo, segOffset, matcher, deps, onMatchedActive);
+}
+
+function renderPlainTextConcepts(
+  segment: string,
+  lineNo: number,
+  segOffset: number,
+  matcher: PlainTextMatcher | null,
+  deps: RenderConceptPillDeps,
+  onMatchedActive: (colorIdx: number) => void,
+): ReactNode[] {
   if (!matcher || !segment) return [segment];
 
   const out: ReactNode[] = [];
@@ -210,6 +277,7 @@ export function renderLineTokens(
   let match: RegExpExecArray | null = null;
   WIKILINK_REGEX.lastIndex = 0;
   const lineMap = deps.lineBindingByLine?.get(lineNo);
+  const consumedDocLinkOffsets = new Set<number>();
 
   const trackActive = (colorIdx: number) => {
     matchedActiveColorIndex = colorIdx;
@@ -226,6 +294,41 @@ export function renderLineTokens(
 
     const fullToken = match[0];
     const rawInner = match[1] ?? "";
+    const rawTargetPart = rawInner.split("|")[0]?.trim() ?? "";
+    const lineDocLinks = deps.documentLinksByLine?.get(lineNo);
+    const resolvedDocLink =
+      lineDocLinks?.find(
+        (l) =>
+          l.link_kind === "wikilink" &&
+          l.status === "resolved" &&
+          l.target_document_id &&
+          !consumedDocLinkOffsets.has(l.offset) &&
+          l.column === match!.index + 1,
+      ) ??
+      lineDocLinks?.find(
+        (l) =>
+          l.link_kind === "wikilink" &&
+          l.status === "resolved" &&
+          l.target_document_id &&
+          !consumedDocLinkOffsets.has(l.offset) &&
+          rawTargetPart.length > 0 &&
+          l.raw_target === rawTargetPart,
+      );
+
+    if (resolvedDocLink && deps.onOpenDocumentLink) {
+      consumedDocLinkOffsets.add(resolvedDocLink.offset);
+      parts.push(
+        renderDocumentLinkPill(
+          `docwl-${lineNo}-${match.index}`,
+          resolvedDocLink.display_text || fullToken,
+          resolvedDocLink,
+          deps.onOpenDocumentLink,
+        ),
+      );
+      lastIndex = match.index + fullToken.length;
+      continue;
+    }
+
     const targetName = extractWikilinkTarget(rawInner);
     const normKey = normalizeTerm(targetName);
     const lineExactInfo = normKey ? lineMap?.get(normKey) : undefined;

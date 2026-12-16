@@ -76,6 +76,7 @@ export function SearchWorkbenchView({
               onChange={(value) => wb.setScope(value)}
               options={[
                 { label: "全部", value: "all" },
+                { label: "文档", value: "documents" },
                 { label: "原段", value: "passages" },
                 { label: "概念", value: "concepts" },
               ]}
@@ -104,9 +105,14 @@ export function SearchWorkbenchView({
           scope={wb.scope}
           loading={wb.loading}
           loadingMore={wb.loadingMore}
+          documentsLoadingMore={wb.documentsLoadingMore}
+          conceptsLoadingMore={wb.conceptsLoadingMore}
           error={wb.error}
           cursorInvalidated={wb.cursorInvalidated}
+          documents={wb.documents}
+          documentsNextCursor={wb.documentsNextCursor}
           conceptNodes={wb.conceptNodes}
+          conceptsNextCursor={wb.conceptsNextCursor}
           activeConceptId={wb.activeConceptNode?.id ?? null}
           activePassageId={wb.activePassage?.passage_id ?? null}
           expandedConceptIds={wb.expandedConceptIds}
@@ -117,10 +123,10 @@ export function SearchWorkbenchView({
           onSelectPassage={wb.selectPassage}
           onToggleConceptExpand={wb.toggleConceptExpand}
           onOpenConcept={onOpenConcept}
-          onMarkFollowup={wb.handleMarkFollowup}
-          onUndoLink={wb.handleUndoLink}
           onOpenDocument={onOpenDocument}
           onLoadMore={wb.handleLoadMore}
+          onLoadMoreDocuments={wb.handleLoadMoreDocuments}
+          onLoadMoreConcepts={wb.handleLoadMoreConcepts}
         />
       </div>
 

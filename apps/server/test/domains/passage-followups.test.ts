@@ -46,7 +46,7 @@ async function setupApp(files: Record<string, string>) {
     watcherEnabled: false,
   });
   cleanups.push(() => {
-    services.passageLinksStore.dispose();
+    services.documentLinkIndex.clear();
     services.collab.close();
     if ("close" in services.store && typeof services.store.close === "function") {
       services.store.close();
@@ -132,51 +132,22 @@ describe("domains/passages/followups-service (R22 / AC-R21-02)", () => {
     expect(followupsBody.items[0]?.passage.event_date).toBe("2026-06-10");
     expect(followupsBody.items[1]?.passage.event_date).toBeNull();
     expect(followupsBody.items[0]?.matched_anchors).toContainEqual({ kind: "code", value: "r72" });
-    expect(followupsBody.items[0]?.linked).toBeNull();
   });
 
-  it("ranks blockquote with active link alongside practice tier above unlinked blockquote (AC-R21-02)", async () => {
-    const { app, services } = await setupApp({
-      "notes/quote-linked.md": "> 锚点Q1 引语记录一，随后被证实有效。",
-      "notes/quote-plain.md": "> 锚点Q1 引语记录二，普通引用无关联。",
-      "notes/followup-doc.md": "锚点Q1 后续实证记录。",
+  it("keeps practice passages ranked above blockquote passages without manual link promotion (D22)", async () => {
+    const { app } = await setupApp({
+      "notes/quote-plain.md": "> 锚点Q1 引语记录，普通教程摘录。",
+      "notes/practice-doc.md": "锚点Q1 本人实践记录。",
     });
-
-    const docs = [...services.store.documentsById.values()];
-    const linkedDoc = docs.find((d) => d.document.relative_path === "notes/quote-linked.md")!;
-    const followupDoc = docs.find((d) => d.document.relative_path === "notes/followup-doc.md")!;
-
-    await services.passageLinks.createLink(
-      {
-        relation_type: "followup",
-        source: {
-          document_id: linkedDoc.document.id,
-          relative_path: linkedDoc.document.relative_path,
-          block_id: null,
-          selector: { exact: "锚点Q1 引语记录一，随后被证实有效。", prefix: "", suffix: "" },
-          last_start_line: 1,
-          last_end_line: 1,
-        },
-        target: {
-          document_id: followupDoc.document.id,
-          relative_path: followupDoc.document.relative_path,
-          block_id: null,
-          selector: { exact: "锚点Q1 后续实证记录。", prefix: "", suffix: "" },
-          last_start_line: 1,
-          last_end_line: 1,
-        },
-      },
-      ownerAuth(),
-    );
 
     const res = await app.request(`/api/passages/search?q=${encodeURIComponent("锚点Q1")}`);
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
       items: Array<{ relative_path: string }>;
     };
-    const idxLinked = body.items.findIndex((i) => i.relative_path === "notes/quote-linked.md");
-    const idxPlain = body.items.findIndex((i) => i.relative_path === "notes/quote-plain.md");
-    expect(idxLinked).toBeGreaterThanOrEqual(0);
-    expect(idxPlain).toBeGreaterThan(idxLinked);
+    const idxPractice = body.items.findIndex((i) => i.relative_path === "notes/practice-doc.md");
+    const idxQuote = body.items.findIndex((i) => i.relative_path === "notes/quote-plain.md");
+    expect(idxPractice).toBeGreaterThanOrEqual(0);
+    expect(idxQuote).toBeGreaterThan(idxPractice);
   });
 });

@@ -1,7 +1,7 @@
 import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 /**
- * `.cheeses/index.sqlite` v3.6 原段取材与关联投影表（契约 06 §一.3）。
+ * `.cheeses/index.sqlite` v3.6 原段取材派生表（契约 06 §一.3，D22 修订：手工关联投影表已退出）。
  * 独立拆出以保持 `sqlite-schema.ts` ≤ 400 行。
  */
 
@@ -29,32 +29,7 @@ const passagesTable = sqliteTable(
   ],
 );
 
-const passageLinksIndexTable = sqliteTable(
-  "passage_links_index",
-  {
-    linkId: text("link_id").primaryKey(),
-    relationType: text("relation_type").notNull(),
-    origin: text("origin").notNull(),
-    status: text("status").notNull(),
-    sourceDocumentId: text("source_document_id").notNull(),
-    sourceBlockId: text("source_block_id"),
-    sourceStartLine: integer("source_start_line").notNull(),
-    sourceEndLine: integer("source_end_line").notNull(),
-    sourceExact: text("source_exact").notNull(),
-    targetDocumentId: text("target_document_id").notNull(),
-    targetBlockId: text("target_block_id"),
-    targetStartLine: integer("target_start_line").notNull(),
-    targetEndLine: integer("target_end_line").notNull(),
-    targetExact: text("target_exact").notNull(),
-    createdBy: text("created_by").notNull(),
-    createdAt: text("created_at").notNull(),
-    updatedAt: text("updated_at").notNull(),
-  },
-  (t) => [
-    index("idx_passage_links_source").on(t.sourceDocumentId, t.status),
-    index("idx_passage_links_target").on(t.targetDocumentId, t.status),
-  ],
-);
+void passagesTable;
 
 export const PASSAGE_SCHEMA_DDL_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS passages (
@@ -83,25 +58,4 @@ export const PASSAGE_SCHEMA_DDL_STATEMENTS: readonly string[] = [
   anchors_text,
   tokenize = 'unicode61'
 )`,
-  `CREATE TABLE IF NOT EXISTS passage_links_index (
-  link_id TEXT PRIMARY KEY,
-  relation_type TEXT NOT NULL,
-  origin TEXT NOT NULL,
-  status TEXT NOT NULL,
-  source_document_id TEXT NOT NULL,
-  source_block_id TEXT,
-  source_start_line INTEGER NOT NULL,
-  source_end_line INTEGER NOT NULL,
-  source_exact TEXT NOT NULL,
-  target_document_id TEXT NOT NULL,
-  target_block_id TEXT,
-  target_start_line INTEGER NOT NULL,
-  target_end_line INTEGER NOT NULL,
-  target_exact TEXT NOT NULL,
-  created_by TEXT NOT NULL,
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
-)`,
-  "CREATE INDEX IF NOT EXISTS idx_passage_links_source ON passage_links_index(source_document_id, status)",
-  "CREATE INDEX IF NOT EXISTS idx_passage_links_target ON passage_links_index(target_document_id, status)",
 ];

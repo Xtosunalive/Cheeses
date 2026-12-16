@@ -113,10 +113,11 @@ export function refreshDiscoveryForAllActiveDocuments(
     decisions: store.getDecisions(),
   });
 
+  // wikilinks 仅驻留内存读模型、不落 SQLite 派生表；就地刷新内存映射避免对千篇未变文档重复触发 FTS5 事务写（F8）。
   for (const { runtimeDoc, markdown } of discoverInputs) {
     const discovered = output.documents.get(runtimeDoc.document.id);
-    store.setRuntimeDocument({
-      document: runtimeDoc.document,
+    store.documentsById.set(runtimeDoc.document.id, {
+      ...runtimeDoc,
       content_markdown: markdown,
       wikilinks: discovered?.wikilinks ?? [],
     });
@@ -138,15 +139,23 @@ export function walkEligibleSourceFiles(
   eligibleRelPaths: string[];
   blacklistedRelPaths: string[];
   skipped: SkippedScanFile[];
+  catalogComplete: boolean;
 } {
   const eligibleRelPaths: string[] = [];
   const blacklistedRelPaths: string[] = [];
   const skipped: SkippedScanFile[] = [];
+  let catalogComplete = true;
 
   const walkDir = (currentAbsDir: string): void => {
-    const entries = fs
-      .readdirSync(currentAbsDir, { withFileTypes: true })
-      .sort((a, b) => a.name.localeCompare(b.name));
+    let entries: fs.Dirent[];
+    try {
+      entries = fs
+        .readdirSync(currentAbsDir, { withFileTypes: true })
+        .sort((a, b) => a.name.localeCompare(b.name));
+    } catch {
+      catalogComplete = false;
+      return;
+    }
 
     for (const entry of entries) {
       const childAbs = path.join(currentAbsDir, entry.name);
@@ -264,6 +273,7 @@ export function walkEligibleSourceFiles(
     try {
       entries = fs.readdirSync(absDir, { withFileTypes: true });
     } catch {
+      catalogComplete = false;
       return;
     }
     for (const entry of entries) {
@@ -281,5 +291,5 @@ export function walkEligibleSourceFiles(
   };
 
   walkDir(libraryRealDir);
-  return { eligibleRelPaths, blacklistedRelPaths, skipped };
+  return { eligibleRelPaths, blacklistedRelPaths, skipped, catalogComplete };
 }

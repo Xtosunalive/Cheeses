@@ -91,10 +91,6 @@ const REQUIRED_TABLE_COLUMNS: ReadonlyArray<readonly [string, readonly string[]]
     ],
   ],
   ["fts_passages", ["passage_id", "document_id", "heading_text", "body_segmented", "anchors_text"]],
-  [
-    "passage_links_index",
-    ["link_id", "relation_type", "status", "source_document_id", "target_document_id"],
-  ],
 ];
 
 function tableColumns(db: Database.Database, table: string): Set<string> {
@@ -191,7 +187,7 @@ function upgradeLegacyIndexInPlace(indexPath: string): void {
       for (const ddl of DISCOVERY_JOBS_DDL_STATEMENTS) {
         db.exec(ddl);
       }
-      // v3.6 M35（ADR-111）：原地升版补建 passages / fts_passages / passage_links_index。
+      // v3.6 M35–M36（ADR-111 / ADR-116）：原地升版补建 passages / fts_passages。
       for (const ddl of PASSAGE_SCHEMA_DDL_STATEMENTS) {
         db.exec(ddl);
       }

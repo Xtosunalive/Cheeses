@@ -11,10 +11,18 @@ import {
   normalizeTerm,
 } from "@cheeses/shared";
 import { expandQueryWithAliasGlossary } from "./alias-glossary-expand.js";
+import { buildDocumentSearchHit } from "./document-search-hits.js";
 import { type ActorFilter, canActorSeeAuthor } from "./member-source-dirs.js";
 import type { RuntimeConcept, RuntimeDocument } from "./read-model.js";
 import type { SqliteIndexEngine } from "./sqlite-engine.js";
-import { buildFtsMatchExpression, locateInOriginalText, tokenizeQuery } from "./sqlite-fts.js";
+import {
+  buildDocumentExactHaystack,
+  buildDocumentFtsMatchExpression,
+  buildFtsMatchExpression,
+  locateInOriginalText,
+  matchesExactQueryTokens,
+  tokenizeQuery,
+} from "./sqlite-fts.js";
 
 /**
  * ⌘K aggregate search (contract 07 §2.2) and FTS5 reverse wakeup (AC-R4-05), both
@@ -34,7 +42,7 @@ export interface SearchableStore {
   readonly getOntology?: () => { readonly alias_glossary: readonly AliasGlossaryEntry[] };
 }
 
-function conceptHitFromRecord(record: RuntimeConcept, rawQuery: string): SearchConceptHit {
+export function conceptHitFromRecord(record: RuntimeConcept, rawQuery: string): SearchConceptHit {
   const c = record.concept;
   const q = rawQuery.trim().toLowerCase();
   const contains = (value: string): boolean => value.toLowerCase().includes(q);
@@ -91,6 +99,19 @@ export function matchConceptIdsByFts(
     return [];
   }
   return engine.matchConceptIds(matchExpr, limit, Math.max(0, offset));
+}
+
+export function matchDocumentIdsByFts(
+  engine: SqliteIndexEngine,
+  rawQuery: string,
+  limit: number,
+  offset = 0,
+): string[] {
+  const matchExpr = buildDocumentFtsMatchExpression(rawQuery);
+  if (!matchExpr || limit <= 0) {
+    return [];
+  }
+  return engine.matchDocumentIds(matchExpr, limit, Math.max(0, offset));
 }
 
 export function searchReadModel(
@@ -165,7 +186,7 @@ export function searchReadModel(
   const seenDocIds = new Set<string>();
   const docRecallLimit = actor ? Math.max(limit * 4, 50) : limit;
   for (const variantQ of queryVariants) {
-    const variantExpr = buildFtsMatchExpression(variantQ);
+    const variantExpr = buildDocumentFtsMatchExpression(variantQ);
     if (!variantExpr) continue;
     const variantTokens = tokenizeQuery(variantQ);
     for (const row of engine.matchDocuments(variantExpr, docRecallLimit)) {
@@ -176,27 +197,23 @@ export function searchReadModel(
         continue;
       }
       const runtimeDoc = source.documentsById.get(row.document_id);
-      if (!canActorSeeAuthor(actor, runtimeDoc?.document.author_user_id)) {
+      if (!runtimeDoc || !canActorSeeAuthor(actor, runtimeDoc.document.author_user_id)) {
+        continue;
+      }
+      if (
+        !matchesExactQueryTokens(
+          buildDocumentExactHaystack(
+            runtimeDoc.document.title,
+            runtimeDoc.document.relative_path,
+            runtimeDoc.content_markdown,
+          ),
+          variantQ,
+        )
+      ) {
         continue;
       }
       seenDocIds.add(row.document_id);
-      const originalText = runtimeDoc?.content_markdown ?? "";
-      const hit = originalText
-        ? locateInOriginalText(originalText, variantQ, variantTokens)
-        : undefined;
-      const rawSnippet = hit?.snippet ?? runtimeDoc?.document.title ?? row.title;
-      const snippet =
-        runtimeDoc?.pii_tagged && snippetSanitizer ? snippetSanitizer(rawSnippet) : rawSnippet;
-      documents.push({
-        id: row.document_id,
-        source_root: row.source_root,
-        relative_path: row.relative_path,
-        title: row.title,
-        snippet,
-        ...(hit ? { locator: `L${hit.line}` } : {}),
-        // v2.0 M18（R18 / 剧本 21 ②）：文档命中带归属作者 id，仅供消歧联表
-        author_user_id: runtimeDoc?.document.author_user_id ?? null,
-      });
+      documents.push(buildDocumentSearchHit(runtimeDoc, variantQ, variantTokens, snippetSanitizer));
     }
     if (documents.length >= limit) break;
   }

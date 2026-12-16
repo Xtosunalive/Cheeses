@@ -150,7 +150,7 @@ function buildHonoApp(
   const app = base
     .route("/", createSystemRoutes(s.system, s.documents, s.security, s.changesCursor))
     .route("/", createLibraryRoutes(libraryControl))
-    .route("/", createDocumentRoutes(s.documents))
+    .route("/", createDocumentRoutes(s.documents, s.documentReferences))
     .route(
       "/",
       createSettingsRoutes(s.ontology, s.documents, s.watcher, s.proposals, s.accessPolicy),
@@ -182,10 +182,7 @@ function buildHonoApp(
     .route("/", createOrgRoutes(s.org))
     .route("/", createBackupRoutes(s.backup))
     .route("/", createAuditRoutes(s.auditChainService))
-    .route(
-      "/",
-      createPassagesRoutes(s.passageRetrieval, s.passageFollowups, s.passageLinks, s.passageIssues),
-    );
+    .route("/", createPassagesRoutes(s.passageRetrieval, s.passageFollowups, s.passageIssues));
 
   return app;
 }
@@ -223,7 +220,7 @@ export function createApp(options: CreateAppOptions) {
       // ignore cleanup error
     }
     try {
-      runtime.services.passageLinksStore.dispose();
+      runtime.services.documentLinkIndex.clear();
     } catch {
       // ignore cleanup error
     }

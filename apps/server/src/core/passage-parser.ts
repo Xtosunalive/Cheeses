@@ -3,6 +3,7 @@ import { type PassageAnchors, type PassageKind, normalizeTerm } from "@cheeses/s
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 import YAML from "yaml";
+import { exactPassageTokens } from "./passage-tokens.js";
 
 /**
  * v3.6 M35 原段解析器（契约 06 §三.8）：
@@ -80,11 +81,6 @@ const BLOCK_ID_SUFFIX_RE = /\s+\^([A-Za-z0-9-]+)\s*$/;
 const ISO_DATE_RE = /\b(20\d{2}|19\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\b/;
 const TAG_RE = /(?:^|[\s(,（，、；：])#([A-Za-z0-9_\-\u4e00-\u9fff/]+)/gu;
 const WIKILINK_RE = /\[\[([^\]|]+?)(?:\|[^\]]+?)?\]\]/g;
-const CODE_TOKEN_RE =
-  /(?:^|[^A-Za-z0-9_])([A-Za-zＰ-Ｚａ-ｚ]+[0-9０-９]+[A-Za-z0-9Ｐ-Ｚａ-ｚ０-９_-]*)/gu;
-const V_VERSION_RE = /(?:^|[^A-Za-z0-9_.])([vV]\d+\.\d+(?:\.\d+)?)(?=$|[^A-Za-z0-9_.])/g;
-const SEMVER_RE = /(?:^|[^A-Za-z0-9_.])(\d+\.\d+\.\d+)(?=$|[^A-Za-z0-9_.])/g;
-
 function sha256Hex(input: string): string {
   return crypto.createHash("sha256").update(input, "utf8").digest("hex");
 }
@@ -138,6 +134,31 @@ function parseExplicitDateFromUnknown(val: unknown): string | null {
   return null;
 }
 
+/**
+ * 提取文档级事件日期来源（#128 复用同一规则：frontmatter.date > 路径日期 > 段内日期 > null，严禁 mtime）。
+ */
+export function inspectDocumentDateSources(
+  markdown: string,
+  relativePath: string,
+): {
+  readonly fmDate: string | null;
+  readonly pathDate: string | null;
+  readonly extractBodyDate: (text: string) => string | null;
+} {
+  const { data } = splitFrontmatterWithLineOffset(markdown);
+  const fmDate = parseExplicitDateFromUnknown(data.date);
+  const pathDateMatch = ISO_DATE_RE.exec(relativePath);
+  const pathDate = pathDateMatch ? pathDateMatch[0] : null;
+  return {
+    fmDate,
+    pathDate,
+    extractBodyDate: (text: string) => {
+      const m = ISO_DATE_RE.exec(text);
+      return m ? m[0] : null;
+    },
+  };
+}
+
 function extractAnchors(rawText: string, projectScope: string | null): PassageAnchors {
   const normText = rawText.normalize("NFKC");
   const tags = new Set<string>();
@@ -159,28 +180,13 @@ function extractAnchors(rawText: string, projectScope: string | null): PassageAn
     }
   }
 
-  for (const match of normText.matchAll(V_VERSION_RE)) {
-    const ver = normalizeTerm(match[1] ?? "");
-    if (ver) {
-      versions.add(ver);
-    }
-  }
-
-  for (const match of normText.matchAll(SEMVER_RE)) {
-    const ver = normalizeTerm(match[1] ?? "");
-    if (!ver) continue;
-    // 排除 YYYY.MM.DD 点分日期
-    if (/^(19|20)\d{2}\.\d{1,2}\.\d{1,2}$/.test(ver)) continue;
-    versions.add(ver);
-  }
-
-  for (const match of normText.matchAll(CODE_TOKEN_RE)) {
-    const rawCode = match[1] ?? "";
-    // 排除带 v 前缀的版本号被重复当成编号
-    if (/^[vV]\d/.test(rawCode)) continue;
-    const code = normalizeTerm(rawCode);
-    if (code && !CODE_STOPWORDS.has(code)) {
-      codes.add(code);
+  for (const token of exactPassageTokens(normalizeTerm(normText))) {
+    if (token.includes(".")) {
+      // 裸两段小数可精确查，但不用于跨篇聚合；点分日期同样排除。
+      if (/^\d+\.\d+$|^(19|20)\d{2}\.\d{1,2}\.\d{1,2}$/.test(token)) continue;
+      versions.add(token);
+    } else if (!/^v\d/.test(token) && !CODE_STOPWORDS.has(token.replace("-", ""))) {
+      codes.add(token);
     }
   }
 

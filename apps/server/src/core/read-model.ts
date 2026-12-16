@@ -293,6 +293,9 @@ export interface ReadModelStore {
   /** Paginated FTS5 concept-id recall in BM25 rank order (used by MCP recall to scan past unauthorized rows). */
   matchConceptIdsFts(query: string, limit: number, offset?: number): string[];
 
+  /** Paginated FTS5 document-id recall in BM25 rank order (M35: independent document search pagination). */
+  matchDocumentIdsFts?(query: string, limit: number, offset?: number): string[];
+
   /** FTS5 reverse wakeup: historical unlinked document fragments matching a concept (AC-R4-05). */
   wakeup(conceptId: string, actor?: ActorFilter): ConceptWakeupResponse;
 }

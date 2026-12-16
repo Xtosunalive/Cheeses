@@ -6,7 +6,6 @@ import { recoverIncompleteRestoreIfNeeded } from "../core/backup-fs.js";
 import { CollabSqliteEngine } from "../core/collab-sqlite-ops.js";
 import { CommandService } from "../core/command.js";
 import { LocalSecurityManager } from "../core/local-security.js";
-import { PassageLinksStore } from "../core/passage-links-store.js";
 import type { ReadModelStore } from "../core/read-model.js";
 import { SqliteFtsReadModelStore } from "../core/sqlite-store.js";
 import {
@@ -15,9 +14,14 @@ import {
   DiscoveryPipeline,
   WikiDrafter,
 } from "../domains/ai/index.js";
-import { BackupService } from "../domains/backup/index.js";
+import type { BackupService } from "../domains/backup/index.js";
 import { type DiscovererPort, RemarkWikilinkDiscoverer } from "../domains/discovery/index.js";
-import { DocumentService, LibraryWatcher } from "../domains/documents/index.js";
+import {
+  type DocumentLinkIndex,
+  type DocumentReferencesService,
+  DocumentService,
+  LibraryWatcher,
+} from "../domains/documents/index.js";
 import {
   ActivityService,
   ChangeProposalService,
@@ -25,7 +29,7 @@ import {
   TriageQueueService,
   createAssistStack,
 } from "../domains/governance/index.js";
-import { McpService, McpTokenRegistry } from "../domains/mcp/index.js";
+import type { McpService } from "../domains/mcp/index.js";
 import {
   AccessPolicyService,
   AliasGlossaryService,
@@ -37,23 +41,21 @@ import {
   createOntologyProjectionEnricher,
 } from "../domains/ontology/index.js";
 import { OrgService } from "../domains/org/index.js";
-import {
-  type PassageAnchorRelocator,
-  type PassageFollowupsService,
-  type PassageIssuesService,
-  type PassageLinksService,
-  type PassageRetrievalService,
-  createPassagesStack,
+import type {
+  PassageIssuesService,
+  PassageRelatedRecordsService,
+  PassageRetrievalService,
 } from "../domains/passages/index.js";
-import { SearchService } from "../domains/search/index.js";
+import type { SearchService } from "../domains/search/index.js";
 import {
-  AuditChainService,
+  type AuditChainService,
   ChangesCursorService,
   SecuritySettingsService,
   SystemService,
 } from "../domains/system/index.js";
 import { BootstrapOwnerManager } from "./bootstrap-owner.js";
 import { type ServerConfig, loadServerConfig } from "./config.js";
+import { createLibraryReadServices } from "./library-read-services.js";
 
 export interface LibraryRuntimeOptions {
   readonly store?: ReadModelStore;
@@ -102,11 +104,10 @@ export interface ServerServices {
   readonly org: OrgService;
   readonly backup: BackupService;
   readonly auditChainService: AuditChainService;
-  readonly passageLinksStore: PassageLinksStore;
+  readonly documentLinkIndex: DocumentLinkIndex;
+  readonly documentReferences: DocumentReferencesService;
   readonly passageRetrieval: PassageRetrievalService;
-  readonly passageFollowups: PassageFollowupsService;
-  readonly passageLinks: PassageLinksService;
-  readonly passageAnchorRelocator: PassageAnchorRelocator;
+  readonly passageFollowups: PassageRelatedRecordsService;
   readonly passageIssues: PassageIssuesService;
 }
 
@@ -177,11 +178,10 @@ const SWAPPABLE_SERVICE_KEYS: readonly (keyof ServerServices)[] = [
   "org",
   "backup",
   "auditChainService",
-  "passageLinksStore",
+  "documentLinkIndex",
+  "documentReferences",
   "passageRetrieval",
   "passageFollowups",
-  "passageLinks",
-  "passageAnchorRelocator",
   "passageIssues",
 ];
 
@@ -306,9 +306,6 @@ export function createLibraryRuntime(
   if (store instanceof SqliteFtsReadModelStore) {
     store.setSelfHealHandler(async () => void (await system.runSyncedRebuild()));
   }
-  const search = new SearchService(store);
-  const mcp = new McpService({ store, libraryRealDir, localSecurity, collab, auditChain });
-  mcp.attachTokenRegistry(new McpTokenRegistry({ collab, auditChain, localSecurity }));
   const org = new OrgService({
     collab,
     auditChain,
@@ -331,25 +328,17 @@ export function createLibraryRuntime(
       });
     },
   });
-  const passageLinksStore = new PassageLinksStore(libraryRealDir, () => store.passages, auditChain);
-  const passagesStack = createPassagesStack(
-    store,
-    passageLinksStore,
-    options.getLibraryId ?? (() => "default"),
-    (md) => ai.piiGuard.findLineHits(md),
-  );
-  documents.setAfterScanHook(async () => {
-    passageLinksStore.reconcileProjection();
-    await passagesStack.passageAnchorRelocator.relocateAffectedLinks();
-  });
-  const backup = new BackupService({
+  const readServices = createLibraryReadServices({
     libraryRealDir,
+    store,
     command,
     collab,
-    store,
-    onAfterRestore: () => passageLinksStore.reconcileProjection(),
+    auditChain,
+    localSecurity,
+    ai,
+    documents,
+    getLibraryId: options.getLibraryId ?? (() => "default"),
   });
-  const auditChainService = new AuditChainService(auditChain);
 
   return {
     libraryRealDir,
@@ -382,15 +371,10 @@ export function createLibraryRuntime(
       discoveryPipeline,
       discoveryJobRunner,
       wikiDrafter,
-      search,
       watcher,
       localSecurity,
-      mcp,
       org,
-      backup,
-      auditChainService,
-      passageLinksStore,
-      ...passagesStack,
+      ...readServices,
     },
   };
 }

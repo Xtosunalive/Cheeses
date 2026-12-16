@@ -1,5 +1,6 @@
 import path from "node:path";
 import { type PassageMatchMode, type PassageRecord, normalizeTerm } from "@cheeses/shared";
+import { exactPassageTokens } from "../../core/passage-tokens.js";
 import type { RuntimeDocument } from "../../core/read-model.js";
 import type { PassageIndexRow } from "../../core/sqlite-passage-ops.js";
 import type { ParsedPassageQuery } from "./query-terms.js";
@@ -29,13 +30,8 @@ export function slicePassageContent(
   return lines.slice(from, to).join("\n").trim();
 }
 
-function escapeRegExp(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 export function hasExactTokenMatch(haystackNorm: string, exactTokenNorm: string): boolean {
-  const re = new RegExp(`(?:^|[^a-z0-9_.])${escapeRegExp(exactTokenNorm)}(?=$|[^a-z0-9_.])`);
-  return re.test(haystackNorm);
+  return exactPassageTokens(haystackNorm).includes(exactTokenNorm);
 }
 
 export function hydratePassageRecord(
@@ -74,10 +70,9 @@ export function scorePassageCandidate(
   scoreBoost: number,
   doc: RuntimeDocument,
   parsed: ParsedPassageQuery,
-  hasActiveLink = false,
   matchedAlias?: string,
+  content = slicePassageContent(doc.content_markdown, row.start_line, row.end_line),
 ): ScoredPassage | null {
-  const content = slicePassageContent(doc.content_markdown, row.start_line, row.end_line);
   const haystackNorm = normalizeTerm(
     `${row.heading_path.join(" ")} ${content} ${row.anchors.codes.join(" ")} ${row.anchors.versions.join(" ")} ${row.anchors.tags.join(" ")} ${row.anchors.wikilinks.join(" ")}`,
   );
@@ -110,7 +105,7 @@ export function scorePassageCandidate(
     ? isTutorialBlock
       ? 2
       : 1
-    : row.passage_kind === "blockquote" && !hasActiveLink
+    : row.passage_kind === "blockquote"
       ? 1
       : 2;
 
@@ -142,5 +137,5 @@ export function compareScoredPassages(a: ScoredPassage, b: ScoredPassage): numbe
     return a.record.start_line - b.record.start_line;
   }
   if (b.coverage !== a.coverage) return b.coverage - a.coverage;
-  return a.bm25 - b.bm25;
+  return a.bm25 - b.bm25 || a.record.passage_id.localeCompare(b.record.passage_id);
 }

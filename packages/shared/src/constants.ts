@@ -153,6 +153,7 @@ export const API_PATHS = {
 
   DOCUMENTS_TREE: "/api/documents/tree",
   DOCUMENT_BY_ID: "/api/documents/:id",
+  DOCUMENT_REFERENCES: "/api/documents/:id/references",
   DOCUMENT_ACKNOWLEDGE: "/api/documents/:id/acknowledge",
 
   SETTINGS: "/api/settings",
@@ -273,18 +274,16 @@ export const API_PATHS = {
   ASSIST_FAR_CLUSTER_HINTS: "/api/assist/graph/far-cluster-hints",
   ASSIST_CONCEPT_GROUP_SUMMARIES: "/api/assist/concept-group-summaries",
 
-  // --- v3.6 M35–M37 原段取材、自愿关联与问题文件 ---
+  // --- v3.6 M35–M37 原段取材、相关记录与问题文件 ---
   PASSAGES_SEARCH: "/api/passages/search",
   PASSAGE_CONTEXT: "/api/passages/:id/context",
   PASSAGE_FOLLOWUPS: "/api/passages/:id/followups",
-  PASSAGE_LINKS: "/api/passages/links",
-  PASSAGE_LINK_BY_ID: "/api/passages/links/:id",
-  PASSAGE_LINK_REBIND: "/api/passages/links/:id/rebind",
   PASSAGES_PROBLEM_FILES: "/api/passages/problem-files",
 } as const;
 
 export const apiPathHelpers = {
   documentById: (id: string): string => `/api/documents/${encodeURIComponent(id)}`,
+  documentReferences: (id: string): string => `/api/documents/${encodeURIComponent(id)}/references`,
   documentAcknowledge: (id: string): string =>
     `/api/documents/${encodeURIComponent(id)}/acknowledge`,
   conceptById: (id: string): string => `/api/concepts/${encodeURIComponent(id)}`,
@@ -324,8 +323,6 @@ export const apiPathHelpers = {
     `/api/ai/discovery/jobs/${encodeURIComponent(jobId)}`,
   passageContext: (id: string): string => `/api/passages/${encodeURIComponent(id)}/context`,
   passageFollowups: (id: string): string => `/api/passages/${encodeURIComponent(id)}/followups`,
-  passageLinkById: (id: string): string => `/api/passages/links/${encodeURIComponent(id)}`,
-  passageLinkRebind: (id: string): string => `/api/passages/links/${encodeURIComponent(id)}/rebind`,
 } as const;
 
 /**

@@ -1,15 +1,21 @@
-import { getConceptPaletteVars } from "@/lib/concept-palette";
-import { type DocumentAmbiguousWikilink, normalizeTerm } from "@cheeses/shared";
+import {
+  type DocumentAmbiguousWikilink,
+  type DocumentResolvedLink,
+  normalizeTerm,
+} from "@cheeses/shared";
 import { theme } from "antd";
 import { type MouseEvent as ReactMouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import { ConceptHoverCard } from "./ConceptHoverCard";
 import { RawFrontmatterToggleBar } from "./DocumentFrontmatterSection";
+import { DocumentReadingLine } from "./DocumentReadingLine";
 import {
   type ExistingConceptOption,
   type SelectionAnchor,
   SelectionToolbar,
 } from "./SelectionToolbar";
+import { buildDocumentLinksByLine, openResolvedDocumentLink } from "./document-link-pill";
 import { isLineInFrontmatter, parseFrontmatterPreview } from "./frontmatter-preview";
+import { buildAmbiguousWikilinkAnchor, resolvePreviewMouseUpSelection } from "./preview-selection";
 import { useConceptHoverCard } from "./useConceptHoverCard";
 import { renderLineTokens } from "./wikilink-pill";
 import {
@@ -18,8 +24,6 @@ import {
   type TextSelectionCreatePayload,
   buildPlainTextMatcher,
   buildPreviewLineEntries,
-  findEnclosingElement,
-  normalizeSelectedTerm,
 } from "./wikilink-utils";
 
 export type { PlainTextConceptTarget, TextSelectionCreatePayload } from "./wikilink-utils";
@@ -32,6 +36,8 @@ export interface WikilinkMarkdownPreviewProps {
   targetConceptMap?: Map<string, DocumentConceptTokenInfo>;
   lineBindingByLine?: Map<number, Map<string, DocumentConceptTokenInfo>>;
   ambiguousWikilinks?: DocumentAmbiguousWikilink[];
+  documentLinks?: DocumentResolvedLink[];
+  onOpenDocument?: (documentId: string, lineNo?: number) => void;
   plainTextConcepts?: PlainTextConceptTarget[];
   existingConcepts?: ExistingConceptOption[];
   isLinkingExisting?: boolean;
@@ -57,6 +63,102 @@ export interface WikilinkMarkdownPreviewProps {
   onOpenInGraph?: (conceptId: string) => void;
 }
 
+function PreviewOverlays({
+  selectionAnchor,
+  existingConcepts,
+  isLinkingExisting,
+  isStashingPending,
+  linkExistingError,
+  onClearSelection,
+  onStashFromSelection,
+  onCreateFromSelection,
+  onInspectExistingFromSelection,
+  onLinkExistingFromSelection,
+  hoverCardEnabled,
+  documentId,
+  documentHash,
+  onManageEvidence,
+  hoverTarget,
+  rawLines,
+  cancelHoverClose,
+  scheduleHoverClose,
+  closeCard,
+  onOpenCertifiedDrawer,
+  onOpenPendingDrawer,
+  onOpenInGraph,
+}: {
+  selectionAnchor: SelectionAnchor | null;
+  existingConcepts: ExistingConceptOption[];
+  isLinkingExisting: boolean;
+  isStashingPending: boolean;
+  linkExistingError: string | null;
+  onClearSelection: () => void;
+  onStashFromSelection?: (payload: TextSelectionCreatePayload) => void;
+  onCreateFromSelection?: (payload: TextSelectionCreatePayload) => void;
+  onInspectExistingFromSelection?: (conceptId: string, lineNo: number) => void;
+  onLinkExistingFromSelection?: WikilinkMarkdownPreviewProps["onLinkExistingFromSelection"];
+  hoverCardEnabled: boolean;
+  documentId?: string;
+  documentHash?: string;
+  onManageEvidence?: (id: string) => void;
+  hoverTarget: ReturnType<typeof useConceptHoverCard>["hoverTarget"];
+  rawLines: readonly string[];
+  cancelHoverClose: () => void;
+  scheduleHoverClose: () => void;
+  closeCard: () => void;
+  onOpenCertifiedDrawer?: (conceptId: string, name: string, lineNo: number) => void;
+  onOpenPendingDrawer?: (pendingKey: string, name: string, lineNo: number) => void;
+  onOpenInGraph?: (conceptId: string) => void;
+}) {
+  return (
+    <>
+      {onCreateFromSelection ? (
+        <SelectionToolbar
+          anchor={selectionAnchor}
+          existingConcepts={existingConcepts}
+          isLinking={isLinkingExisting}
+          isStashing={isStashingPending}
+          linkError={linkExistingError}
+          onClose={onClearSelection}
+          onStashSelection={onStashFromSelection}
+          onCreateConcept={onCreateFromSelection}
+          onInspectExistingConcept={(conceptId, lineNo) => {
+            onInspectExistingFromSelection?.(conceptId, lineNo);
+          }}
+          onLinkExistingConcept={async (params) => {
+            const ok = await onLinkExistingFromSelection?.(params);
+            if (ok !== false) {
+              window.getSelection()?.removeAllRanges();
+              onClearSelection();
+            }
+          }}
+        />
+      ) : null}
+
+      {hoverCardEnabled &&
+      documentId &&
+      onOpenCertifiedDrawer &&
+      onOpenPendingDrawer &&
+      onOpenInGraph ? (
+        <ConceptHoverCard
+          target={hoverTarget}
+          line={hoverTarget ? (rawLines[hoverTarget.lineNo - 1]?.trim() ?? "") : ""}
+          concepts={existingConcepts}
+          documentHash={documentHash}
+          onManageEvidence={onManageEvidence}
+          documentId={documentId}
+          onMouseEnter={cancelHoverClose}
+          onMouseLeave={scheduleHoverClose}
+          onClose={closeCard}
+          onOpenCertifiedDrawer={onOpenCertifiedDrawer}
+          onOpenPendingDrawer={onOpenPendingDrawer}
+          onOpenInGraph={onOpenInGraph}
+        />
+      ) : null}
+    </>
+  );
+}
+
 export function WikilinkMarkdownPreview({
   documentId,
   documentHash,
@@ -65,6 +167,8 @@ export function WikilinkMarkdownPreview({
   targetConceptMap,
   lineBindingByLine,
   ambiguousWikilinks = [],
+  documentLinks = [],
+  onOpenDocument,
   plainTextConcepts,
   existingConcepts = [],
   isLinkingExisting = false,
@@ -133,97 +237,19 @@ export function WikilinkMarkdownPreview({
   );
 
   const handleMouseUp = (event: ReactMouseEvent<HTMLDivElement>) => {
-    if (!onCreateFromSelection || !containerRef.current) return;
-    // Ignore React portal events bubbling from SelectionToolbar
-    if (event.target instanceof Node && !containerRef.current.contains(event.target)) {
-      return;
-    }
-    const sel = window.getSelection();
-    if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
-      setSelectionAnchor(null);
-      return;
-    }
-
-    const rawSelected = sel.toString().trim();
-    if (!rawSelected || /[\r\n]/.test(rawSelected)) {
-      setSelectionAnchor(null);
-      return;
-    }
-
-    const selectedText = normalizeSelectedTerm(rawSelected);
-    if (
-      selectedText.length < 1 ||
-      selectedText.length > 40 ||
-      selectedText.includes("[[") ||
-      selectedText.includes("]]")
-    ) {
-      setSelectionAnchor(null);
-      return;
-    }
-
-    const anchorLineEl = findEnclosingElement(sel.anchorNode, "[data-line-no]");
-    const focusLineEl = findEnclosingElement(sel.focusNode, "[data-line-no]");
-    if (
-      !anchorLineEl ||
-      !focusLineEl ||
-      anchorLineEl !== focusLineEl ||
-      !containerRef.current.contains(anchorLineEl) ||
-      anchorLineEl.dataset.codeLine === "true"
-    ) {
-      setSelectionAnchor(null);
-      return;
-    }
-
-    const lineNo = Number.parseInt(anchorLineEl.dataset.lineNo ?? "", 10);
-    if (!Number.isFinite(lineNo) || lineNo < 1) {
-      setSelectionAnchor(null);
-      return;
-    }
-
-    const excerpt = (rawLines[lineNo - 1] ?? selectedText).trim();
-    // v1.4（ADR-086，直抄 read-frog 标注模式无浮条分支）：开启速收模式时，未命中已有已确认概念的
-    // 选词松手即暂存待确认概念，绝不弹工具条；若命中同名已确认概念，仍走工具条提示「关联此句 / 另建」。
-    if (quickStashMode && onStashFromSelection) {
-      const norm = normalizeTerm(selectedText);
-      const matchesCertified =
-        norm.length > 0 &&
-        existingConcepts.some(
-          (c) =>
-            normalizeTerm(c.name) === norm ||
-            c.aliases.some((alias) => normalizeTerm(alias) === norm),
-        );
-      if (!matchesCertified) {
-        sel.removeAllRanges();
-        setSelectionAnchor(null);
-        closeCard();
-        onStashFromSelection({ text: selectedText, lineNo, excerpt });
-        return;
-      }
-    }
-
-    const range = sel.getRangeAt(0);
-    const domRect = range.getBoundingClientRect();
-    if (domRect.width === 0 && domRect.height === 0) {
-      setSelectionAnchor(null);
-      return;
-    }
-
-    const containerRect = containerRef.current.getBoundingClientRect();
-    setSelectionAnchor({
-      text: selectedText,
-      lineNo,
-      excerpt,
-      rect: {
-        left: domRect.left,
-        top: domRect.top,
-        right: domRect.right,
-        bottom: domRect.bottom,
-        width: domRect.width,
-        height: domRect.height,
-      },
-      containerLeft: containerRect.left,
-      containerRight: containerRect.right,
+    const nextAnchor = resolvePreviewMouseUpSelection({
+      event,
+      container: containerRef.current,
+      rawLines,
+      quickStashMode,
+      existingConcepts,
+      onCreateFromSelection,
+      onStashFromSelection,
+      onCloseHoverCard: closeCard,
     });
+    if (nextAnchor !== undefined) {
+      setSelectionAnchor(nextAnchor);
+    }
   };
 
   const ambiguousByLineTarget = useMemo(() => {
@@ -238,26 +264,14 @@ export function WikilinkMarkdownPreview({
   }, [ambiguousWikilinks]);
 
   const handleSelectAmbiguousWikilink = (item: DocumentAmbiguousWikilink, element: HTMLElement) => {
-    if (!containerRef.current) return;
-    const domRect = element.getBoundingClientRect();
-    const containerRect = containerRef.current.getBoundingClientRect();
-    const excerpt = (rawLines[item.line - 1] ?? item.target).trim();
-    setSelectionAnchor({
-      text: item.target,
-      lineNo: item.line,
-      excerpt,
-      rect: {
-        left: domRect.left,
-        top: domRect.top,
-        right: domRect.right,
-        bottom: domRect.bottom,
-        width: domRect.width,
-        height: domRect.height,
-      },
-      containerLeft: containerRect.left,
-      containerRight: containerRect.right,
-    });
+    const anchor = buildAmbiguousWikilinkAnchor(item, element, containerRef.current, rawLines);
+    if (anchor) setSelectionAnchor(anchor);
   };
+
+  const documentLinksByLine = useMemo(
+    () => buildDocumentLinksByLine(documentLinks),
+    [documentLinks],
+  );
 
   const pillDeps = {
     activeEntityKey,
@@ -265,6 +279,10 @@ export function WikilinkMarkdownPreview({
     lineBindingByLine,
     ambiguousByLineTarget,
     onSelectAmbiguousWikilink: handleSelectAmbiguousWikilink,
+    documentLinksByLine,
+    onOpenDocumentLink: onOpenDocument
+      ? (link: DocumentResolvedLink) => openResolvedDocumentLink(link, onOpenDocument)
+      : undefined,
   };
 
   const renderedLines = entries.map((entry) => {
@@ -272,59 +290,16 @@ export function WikilinkMarkdownPreview({
       ? { nodes: [entry.text || "\u00A0"], matchedActiveColorIndex: null }
       : renderLineTokens(entry.text, entry.lineNo, targetConceptMap, plainTextMatcher, pillDeps);
 
-    const hasActiveConcept = tokenResult.matchedActiveColorIndex !== null;
-    const isFocusedLine = Boolean(focusedLine && entry.lineNo === focusedLine);
-    const isHighlighted = hasActiveConcept || isFocusedLine;
-    const activePalette = getConceptPaletteVars(tokenResult.matchedActiveColorIndex ?? 0);
-
     return (
-      <div
+      <DocumentReadingLine
         key={`line-${entry.lineNo}`}
-        data-line-no={entry.lineNo}
-        data-code-line={entry.isCodeLine ? "true" : undefined}
-        data-highlighted={isHighlighted ? "true" : undefined}
-        className={
-          showLineNumbers
-            ? "grid grid-cols-[40px_1fr] gap-3 px-3 py-1 transition-colors duration-200"
-            : "px-4 py-1 transition-colors duration-200"
-        }
-        style={
-          isHighlighted
-            ? {
-                backgroundColor: hasActiveConcept ? activePalette.line : token.colorWarningBg,
-                boxShadow: `inset 3px 0 0 ${
-                  hasActiveConcept ? activePalette.dot : token.colorWarning
-                }`,
-              }
-            : undefined
-        }
-      >
-        {showLineNumbers ? (
-          <span
-            className="select-none text-right tabular-nums"
-            style={{
-              color: hasActiveConcept
-                ? activePalette.text
-                : isFocusedLine
-                  ? token.colorWarning
-                  : token.colorTextTertiary,
-              fontWeight: isHighlighted ? 600 : 400,
-            }}
-          >
-            {entry.lineNo}
-          </span>
-        ) : null}
-        <span
-          className={
-            entry.isCodeLine
-              ? "whitespace-pre-wrap break-words font-mono"
-              : "whitespace-pre-wrap break-words"
-          }
-          style={{ color: entry.isCodeLine ? token.colorTextTertiary : token.colorText }}
-        >
-          {tokenResult.nodes}
-        </span>
-      </div>
+        lineNo={entry.lineNo}
+        isCodeLine={entry.isCodeLine}
+        nodes={tokenResult.nodes}
+        matchedActiveColorIndex={tokenResult.matchedActiveColorIndex}
+        isFocusedLine={Boolean(focusedLine && entry.lineNo === focusedLine)}
+        showLineNumbers={showLineNumbers}
+      />
     );
   });
 
@@ -352,49 +327,30 @@ export function WikilinkMarkdownPreview({
       ) : null}
       {renderedLines}
 
-      {onCreateFromSelection ? (
-        <SelectionToolbar
-          anchor={selectionAnchor}
-          existingConcepts={existingConcepts}
-          isLinking={isLinkingExisting}
-          isStashing={isStashingPending}
-          linkError={linkExistingError}
-          onClose={() => setSelectionAnchor(null)}
-          onStashSelection={onStashFromSelection}
-          onCreateConcept={onCreateFromSelection}
-          onInspectExistingConcept={(conceptId, lineNo) => {
-            onInspectExistingFromSelection?.(conceptId, lineNo);
-          }}
-          onLinkExistingConcept={async (params) => {
-            const ok = await onLinkExistingFromSelection?.(params);
-            if (ok !== false) {
-              window.getSelection()?.removeAllRanges();
-              setSelectionAnchor(null);
-            }
-          }}
-        />
-      ) : null}
-
-      {hoverCardEnabled &&
-      documentId &&
-      onOpenCertifiedDrawer &&
-      onOpenPendingDrawer &&
-      onOpenInGraph ? (
-        <ConceptHoverCard
-          target={hoverTarget}
-          line={hoverTarget ? (rawLines[hoverTarget.lineNo - 1]?.trim() ?? "") : ""}
-          concepts={existingConcepts}
-          documentHash={documentHash}
-          onManageEvidence={onManageEvidence}
-          documentId={documentId}
-          onMouseEnter={cancelHoverClose}
-          onMouseLeave={scheduleHoverClose}
-          onClose={closeCard}
-          onOpenCertifiedDrawer={onOpenCertifiedDrawer}
-          onOpenPendingDrawer={onOpenPendingDrawer}
-          onOpenInGraph={onOpenInGraph}
-        />
-      ) : null}
+      <PreviewOverlays
+        selectionAnchor={selectionAnchor}
+        existingConcepts={existingConcepts}
+        isLinkingExisting={isLinkingExisting}
+        isStashingPending={isStashingPending}
+        linkExistingError={linkExistingError}
+        onClearSelection={() => setSelectionAnchor(null)}
+        onStashFromSelection={onStashFromSelection}
+        onCreateFromSelection={onCreateFromSelection}
+        onInspectExistingFromSelection={onInspectExistingFromSelection}
+        onLinkExistingFromSelection={onLinkExistingFromSelection}
+        hoverCardEnabled={hoverCardEnabled}
+        documentId={documentId}
+        documentHash={documentHash}
+        onManageEvidence={onManageEvidence}
+        hoverTarget={hoverTarget}
+        rawLines={rawLines}
+        cancelHoverClose={cancelHoverClose}
+        scheduleHoverClose={scheduleHoverClose}
+        closeCard={closeCard}
+        onOpenCertifiedDrawer={onOpenCertifiedDrawer}
+        onOpenPendingDrawer={onOpenPendingDrawer}
+        onOpenInGraph={onOpenInGraph}
+      />
     </div>
   );
 }
