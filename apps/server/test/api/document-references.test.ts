@@ -194,7 +194,11 @@ describe("M36 natural document references & problem files API", () => {
     const vaultDir = createVault("cheeses-doc-refs-vis-");
     writeDoc(vaultDir, "team-a/guide.md", "# 指南 A\n\n团队 A 专属指南。");
     writeDoc(vaultDir, "team-b/guide.md", "# 指南 B\n\n团队 B 专属指南。");
-    writeDoc(vaultDir, "notes/use-a.md", "# 使用 A\n\n参考 [[team-a/guide|指南]]，确认流程。");
+    writeDoc(
+      vaultDir,
+      "notes/use-a.md",
+      "# 使用 A\n\n参考 [[team-a/guide|指南]] 与自链 [[use-a]]，确认流程。",
+    );
     writeDoc(vaultDir, "notes/use-b.md", "# 使用 B\n\n参考 [[team-b/guide|指南]]，确认流程。");
     writeDoc(vaultDir, "notes/pii.md", "# 敏感文件\n\n联系邮箱 admin-secret@example.com 处理。");
 
@@ -211,7 +215,7 @@ describe("M36 natural document references & problem files API", () => {
       (d) => d.document.relative_path === "team-a/guide.md",
     )!;
 
-    // 1. 详情返回 document_links，且指向不同目标文档的同文案链接不会产生误聚线索
+    // 1. 详情返回 document_links（且不包含指向自身的自链），指向不同目标文档的同文案链接不会产生误聚线索
     const detailRes = await reqJson(app, "GET", apiPathHelpers.documentById(useADoc.document.id));
     expect(detailRes.status).toBe(200);
     const detail = DocumentDetailResponseSchema.parse(detailRes.json);
@@ -220,6 +224,9 @@ describe("M36 natural document references & problem files API", () => {
       status: "resolved",
       target_document_id: guideADoc.document.id,
     });
+    expect(detail.document_links?.every((l) => l.target_document_id !== useADoc.document.id)).toBe(
+      true,
+    );
 
     const pSearch = await reqJson(
       app,

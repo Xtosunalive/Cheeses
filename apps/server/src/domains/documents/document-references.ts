@@ -49,6 +49,7 @@ export class DocumentReferencesService {
     const out: DocumentResolvedLink[] = [];
 
     for (const link of rawLinks) {
+      if (link.target_document_id === docId) continue;
       if (link.status === "resolved" && link.target_document_id) {
         const targetDoc = this.store.documentsById.get(link.target_document_id);
         if (isDocumentVisibleToActor(targetDoc, actor, ignorePaths)) {
