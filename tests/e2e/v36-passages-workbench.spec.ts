@@ -165,8 +165,11 @@ test.describe("v3.6 passages workbench and problem files", () => {
     await expect(page.getByTestId("search-concepts-section")).toBeVisible();
     await expect(page.getByTestId("search-passages-section")).toBeVisible();
 
-    // 3. Segmented 切换 + 找教程开关
+    // 3. Segmented 四态切换（含「文档」Tab 直达原文）+ 找教程开关
     const segmented = page.getByTestId("search-scope-segmented");
+    await segmented.getByText("文档").click();
+    await expect(page.getByTestId("search-documents-section")).toBeVisible();
+    await expect(page.getByTestId("search-passages-section")).toHaveCount(0);
     await segmented.getByText("原段").click();
     await expect(page.getByTestId("search-concepts-section")).toHaveCount(0);
     await expect(page.getByTestId("search-passages-section")).toBeVisible();
@@ -355,5 +358,14 @@ test.describe("v3.6 passages workbench and problem files", () => {
     await page.getByTestId(`doc-ref-occ-incoming-${sceneDoc.id}-4`).click();
     await expect(page).toHaveURL(new RegExp(`/sources/${sceneDoc.id}`));
     await expect(page.locator('[data-line-no="4"][data-highlighted="true"]')).toBeVisible();
+
+    // 验证《复查记录》中的本地相对 Markdown 链接在正文可直接点击打开《回滚检查单》
+    const reviewDoc = treeJson.items.find((d) => d.relative_path === "notes/review-ref.md");
+    if (!reviewDoc) throw new Error("Missing review-ref document");
+    await page.goto(`${stack.webBaseUrl}/#/sources/${reviewDoc.id}`, {
+      waitUntil: "networkidle",
+    });
+    await page.getByTestId("doc-link-inline").first().click();
+    await expect(page).toHaveURL(new RegExp(`/sources/${checklistDoc.id}`));
   });
 });

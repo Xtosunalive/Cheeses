@@ -64,6 +64,8 @@ describe("DocumentInspector (M37 Step 0 pure split)", () => {
 
     expect(screen.getByTestId("side-panel")).toBeTruthy();
     expect(screen.getByTestId("document-frontmatter-section")).toBeTruthy();
+    expect(screen.getByTestId("doc-references-outgoing")).toBeTruthy();
+    expect(screen.getByTestId("doc-references-incoming")).toBeTruthy();
     expect(screen.getByText("ops")).toBeTruthy();
   });
 });

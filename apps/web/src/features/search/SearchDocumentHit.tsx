@@ -35,7 +35,6 @@ export function SearchDocumentHit({ hit, onOpenDocument }: SearchDocumentHitProp
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <FileText
-            size={14}
             aria-hidden="true"
             className="shrink-0"
             style={{ color: token.colorTextTertiary }}

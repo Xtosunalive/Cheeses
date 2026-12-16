@@ -13,7 +13,7 @@ import {
   extractWikilinkTarget,
 } from "./wikilink-utils";
 
-const MD_LINK_REGEX = /\[([^\]]+)\]\(([^)\s]+)\)/g;
+const MD_LINK_REGEX = /\[([^\]]+)\]\((?:<([^>\r\n]+)>|([^)\r\n]+))\)/g;
 
 export interface RenderConceptPillDeps {
   activeEntityKey?: string | null;
@@ -277,6 +277,7 @@ export function renderLineTokens(
   let match: RegExpExecArray | null = null;
   WIKILINK_REGEX.lastIndex = 0;
   const lineMap = deps.lineBindingByLine?.get(lineNo);
+  const consumedDocLinkOffsets = new Set<number>();
 
   const trackActive = (colorIdx: number) => {
     matchedActiveColorIndex = colorIdx;
@@ -293,17 +294,29 @@ export function renderLineTokens(
 
     const fullToken = match[0];
     const rawInner = match[1] ?? "";
-    const resolvedDocLink = deps.documentLinksByLine
-      ?.get(lineNo)
-      ?.find(
+    const rawTargetPart = rawInner.split("|")[0]?.trim() ?? "";
+    const lineDocLinks = deps.documentLinksByLine?.get(lineNo);
+    const resolvedDocLink =
+      lineDocLinks?.find(
         (l) =>
           l.link_kind === "wikilink" &&
           l.status === "resolved" &&
           l.target_document_id &&
+          !consumedDocLinkOffsets.has(l.offset) &&
           l.column === match!.index + 1,
+      ) ??
+      lineDocLinks?.find(
+        (l) =>
+          l.link_kind === "wikilink" &&
+          l.status === "resolved" &&
+          l.target_document_id &&
+          !consumedDocLinkOffsets.has(l.offset) &&
+          rawTargetPart.length > 0 &&
+          l.raw_target === rawTargetPart,
       );
 
     if (resolvedDocLink && deps.onOpenDocumentLink) {
+      consumedDocLinkOffsets.add(resolvedDocLink.offset);
       parts.push(
         renderDocumentLinkPill(
           `docwl-${lineNo}-${match.index}`,

@@ -48,7 +48,7 @@ export function renderDocumentLinkPill(
       }}
       title={hint}
       className="inline cursor-pointer rounded-[4px] px-1 py-0 font-medium underline decoration-dotted underline-offset-2 align-baseline select-text"
-      style={{ color: "var(--ant-color-primary, #1677ff)" }}
+      style={{ color: "var(--ant-color-primary)" }}
       data-testid="doc-link-inline"
       data-target-doc-id={link.target_document_id ?? undefined}
     >
