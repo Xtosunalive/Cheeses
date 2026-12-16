@@ -113,10 +113,11 @@ export function refreshDiscoveryForAllActiveDocuments(
     decisions: store.getDecisions(),
   });
 
+  // wikilinks 仅驻留内存读模型、不落 SQLite 派生表；就地刷新内存映射避免对千篇未变文档重复触发 FTS5 事务写（F8）。
   for (const { runtimeDoc, markdown } of discoverInputs) {
     const discovered = output.documents.get(runtimeDoc.document.id);
-    store.setRuntimeDocument({
-      document: runtimeDoc.document,
+    store.documentsById.set(runtimeDoc.document.id, {
+      ...runtimeDoc,
       content_markdown: markdown,
       wikilinks: discovered?.wikilinks ?? [],
     });

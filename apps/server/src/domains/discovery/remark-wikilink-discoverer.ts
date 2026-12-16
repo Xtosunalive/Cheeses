@@ -30,6 +30,11 @@ import { extractWikilinksFromMarkdown } from "./wikilink-ast-extract.js";
  */
 export class RemarkWikilinkDiscoverer implements DiscovererPort {
   private readonly parser = unified().use(remarkParse);
+  /** 按 (document_id, content_hash) 缓存纯 AST 双链提取结果，每轮 discover 原子替换防内存泄漏（F8）。 */
+  private wikilinkCache = new Map<
+    string,
+    { readonly content_hash: string; readonly wikilinks: WikilinkOccurrence[] }
+  >();
 
   extractWikilinks(markdown: string): WikilinkOccurrence[] {
     return extractWikilinksFromMarkdown(this.parser, markdown);
@@ -103,7 +108,17 @@ export class RemarkWikilinkDiscoverer implements DiscovererPort {
 
     for (const docInput of input.documents) {
       const { document: doc, content_markdown: markdown } = docInput;
-      const wikilinks = this.extractWikilinks(markdown);
+      const cached = this.wikilinkCache.get(doc.id);
+      const wikilinks =
+        cached && cached.content_hash === doc.content_hash && doc.content_hash.length > 0
+          ? cached.wikilinks
+          : this.extractWikilinks(markdown);
+      if (doc.content_hash.length > 0) {
+        if (this.wikilinkCache.size >= 5000 && !this.wikilinkCache.has(doc.id)) {
+          this.wikilinkCache.clear();
+        }
+        this.wikilinkCache.set(doc.id, { content_hash: doc.content_hash, wikilinks });
+      }
       const ambiguousWikilinks: DocumentAmbiguousWikilink[] = [];
       const seenAmbiguous = new Set<string>();
       const mentionsByEntity = new Map<
