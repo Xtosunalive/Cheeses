@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { MCP_TOOL_NAME_SET } from "@cheeses/shared";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import {
   POLICY_DISK_PRIMITIVES,
@@ -305,6 +306,173 @@ describe("Architecture 0.2 physical modularization red lines (AGENTS §3.4/§3.5
     }
     expect(violations).toEqual([]);
   });
+
+  it("freezes files over 380 lines (shrink-only; remove entries once split)", () => {
+    const FROZEN_FILES_OVER_380 = new Set([
+      "packages/shared/src/entities.ts",
+      "apps/server/src/core/block-patcher.ts",
+      "apps/server/src/core/command-assist.ts",
+      "apps/server/src/core/command-concepts.ts",
+      "apps/server/src/core/command-proposals.ts",
+      "apps/server/src/core/command.ts",
+      "apps/server/src/core/local-security.ts",
+      "apps/server/src/core/validator.ts",
+      "apps/server/src/domains/ai/discovery-job-runner.ts",
+      "apps/server/src/domains/ai/discovery-pipeline.ts",
+      "apps/server/src/domains/assist/relation-suggester.ts",
+      "apps/server/src/domains/governance/change-proposal-service.ts",
+      "apps/server/src/domains/governance/proposal-execution.ts",
+      "apps/server/src/domains/ontology/service.ts",
+      "apps/web/src/features/glossary/CertifiedConceptDetail.tsx",
+      "apps/web/src/features/glossary/CertifiedDetailSections.tsx",
+      "apps/web/src/features/glossary/ConceptFormFields.tsx",
+      "apps/web/src/features/glossary/ConceptTableView.tsx",
+      "apps/web/src/features/glossary/ConceptsOverview.tsx",
+      "apps/web/src/features/glossary/DedupeCandidatesDrawer.tsx",
+      "apps/web/src/features/glossary/RelationSuggestionsDrawer.tsx",
+      "apps/web/src/features/sources/SelectionToolbar.tsx",
+      "apps/web/src/features/sources/frontmatter-preview.ts",
+      "apps/web/src/lib/api-client.ts",
+    ]);
+
+    const actualOver380 = new Map<string, number>();
+    for (const file of [
+      ...collectTsFiles(SHARED_SRC),
+      ...collectTsFiles(SERVER_SRC),
+      ...collectTsFiles(WEB_SRC),
+    ]) {
+      const rel = path.relative(REPO_ROOT, file).split(path.sep).join("/");
+      const lineCount = fs
+        .readFileSync(file, "utf8")
+        .replace(/\r?\n$/, "")
+        .split(/\r?\n/).length;
+      if (lineCount > 380) {
+        actualOver380.set(rel, lineCount);
+      }
+    }
+
+    const violations: string[] = [];
+    for (const [rel, lineCount] of actualOver380) {
+      if (!FROZEN_FILES_OVER_380.has(rel)) {
+        violations.push(`新增超过 380 行文件（禁止新增）: ${rel} (${lineCount} lines)`);
+      }
+    }
+    for (const rel of FROZEN_FILES_OVER_380) {
+      if (!actualOver380.has(rel)) {
+        violations.push(`文件已 ≤ 380 行或已移除，请从 FROZEN_FILES_OVER_380 同步移除: ${rel}`);
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it("enforces <= 200 lines per function/component with a shrink-only frozen baseline", () => {
+    const FROZEN_FUNCTIONS_OVER_200 = new Set([
+      "apps/server/src/domains/ai/discovery-pipeline.ts#runDiscovery",
+      "apps/server/src/domains/discovery/remark-wikilink-discoverer.ts#discover",
+      "apps/server/src/domains/documents/document-mentions.ts#buildDocumentMentionsProjection",
+      "apps/server/src/domains/documents/scan.ts#scanLibraryCore",
+      "apps/server/src/domains/documents/scan.ts#(anonymous)",
+      "apps/web/src/AppWorkspace.tsx#AppWorkspace",
+      "apps/web/src/components/shell/ActiveExpansionCard.tsx#ActiveExpansionCard",
+      "apps/web/src/components/shell/AuthGate.tsx#AuthGate",
+      "apps/web/src/components/shell/ManageLibrariesModal.tsx#ManageLibrariesModal",
+      "apps/web/src/components/shell/ZoneDocTreePicker.tsx#ZoneDocTreePicker",
+      "apps/web/src/features/glossary/AliasGlossaryDrawer.tsx#AliasGlossaryDrawer",
+      "apps/web/src/features/glossary/CertifiedConceptDetail.tsx#CertifiedConceptDetail",
+      "apps/web/src/features/glossary/CertifiedDetailMainSections.tsx#CertifiedDetailMainSections",
+      "apps/web/src/features/glossary/ConceptDetailEditForm.tsx#ConceptDetailEditForm",
+      "apps/web/src/features/glossary/ConceptTableView.tsx#ConceptTableView",
+      "apps/web/src/features/glossary/ConceptTypesDrawer.tsx#ConceptTypesDrawer",
+      "apps/web/src/features/glossary/ConceptsOverview.tsx#ConceptsOverview",
+      "apps/web/src/features/glossary/CreateConceptDialog.tsx#CreateConceptDialog",
+      "apps/web/src/features/glossary/DedupeCandidatesDrawer.tsx#DedupeCandidatesDrawer",
+      "apps/web/src/features/glossary/GlossaryWorkspace.tsx#GlossaryWorkspace",
+      "apps/web/src/features/glossary/PendingConceptDetail.tsx#PendingConceptDetail",
+      "apps/web/src/features/glossary/PendingGroupSection.tsx#PendingGroupSection",
+      "apps/web/src/features/glossary/PendingRelationsSection.tsx#PendingRelationsSection",
+      "apps/web/src/features/glossary/RelationSuggestionsDrawer.tsx#RelationSuggestionsDrawer",
+      "apps/web/src/features/glossary/SynonymClusterGroups.tsx#SynonymClusterGroups",
+      "apps/web/src/features/glossary/WikiDraftSection.tsx#WikiDraftSection",
+      "apps/web/src/features/glossary/ZoneDetailPage.tsx#ZoneDetailPage",
+      "apps/web/src/features/glossary/ZoneFormCards.tsx#ZoneFormCards",
+      "apps/web/src/features/governance/ProposalReviewDrawer.tsx#ProposalReviewDrawer",
+      "apps/web/src/features/graph/GraphCanvas.tsx#GraphCanvas",
+      "apps/web/src/features/graph/GraphView.tsx#GraphView",
+      "apps/web/src/features/graph/graph-layout.ts#computeFullGraphLayout",
+      "apps/web/src/features/search/GlobalSearchModal.tsx#GlobalSearchModal",
+      "apps/web/src/features/search/SearchPassageCard.tsx#SearchPassageCard",
+      "apps/web/src/features/search/SearchPassagePreviewPanel.tsx#SearchPassagePreviewPanel",
+      "apps/web/src/features/settings/AiModelRow.tsx#AiModelRow",
+      "apps/web/src/features/settings/BackupRestorePanel.tsx#BackupRestorePanel",
+      "apps/web/src/features/settings/LogsPanel.tsx#LogsPanel",
+      "apps/web/src/features/settings/McpTokensCard.tsx#McpTokensCard",
+      "apps/web/src/features/settings/OrgDirectoryPanel.tsx#OrgDirectoryPanel",
+      "apps/web/src/features/sources/ConceptHoverCard.tsx#ConceptHoverCard",
+      "apps/web/src/features/sources/DocumentConceptReadingCard.tsx#DocumentConceptReadingCard",
+      "apps/web/src/features/sources/DocumentDetailHeaderBar.tsx#DocumentDetailHeaderBar",
+      "apps/web/src/features/sources/DocumentMentionedConceptsPanel.tsx#DocumentMentionedConceptsPanel",
+      "apps/web/src/features/sources/DocumentTreeRows.tsx#DocumentTreeRows",
+      "apps/web/src/features/sources/DocumentsInboxOverview.tsx#DocumentsInboxOverview",
+      "apps/web/src/features/sources/ExcludedDirsCollapse.tsx#ExcludedDirsCollapse",
+      "apps/web/src/features/sources/QuickCreateConceptForm.tsx#QuickCreateConceptForm",
+      "apps/web/src/features/sources/SelectionToolbar.tsx#SelectionToolbar",
+    ]);
+
+    const actualOver200 = new Map<string, number>();
+    for (const file of [
+      ...collectTsFiles(SHARED_SRC),
+      ...collectTsFiles(SERVER_SRC),
+      ...collectTsFiles(WEB_SRC),
+    ]) {
+      const rel = path.relative(REPO_ROOT, file).split(path.sep).join("/");
+      const text = fs.readFileSync(file, "utf8");
+      const sf = ts.createSourceFile(
+        rel,
+        text,
+        ts.ScriptTarget.Latest,
+        true,
+        file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+      );
+      const visit = (node: ts.Node) => {
+        if (
+          (ts.isFunctionDeclaration(node) ||
+            ts.isFunctionExpression(node) ||
+            ts.isArrowFunction(node) ||
+            ts.isMethodDeclaration(node)) &&
+          node.body
+        ) {
+          const start = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+          const end = sf.getLineAndCharacterOfPosition(node.getEnd()).line + 1;
+          const span = end - start + 1;
+          if (span > 200) {
+            let name = "(anonymous)";
+            if (node.name && ts.isIdentifier(node.name)) name = node.name.text;
+            else if (ts.isVariableDeclaration(node.parent) && ts.isIdentifier(node.parent.name)) {
+              name = node.parent.name.text;
+            } else if (ts.isPropertyAssignment(node.parent) && ts.isIdentifier(node.parent.name)) {
+              name = node.parent.name.text;
+            }
+            actualOver200.set(`${rel}#${name}`, span);
+          }
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+    }
+
+    const violations: string[] = [];
+    for (const [key, span] of actualOver200) {
+      if (!FROZEN_FUNCTIONS_OVER_200.has(key)) {
+        violations.push(`新增超过 200 行函数（禁止新增）: ${key} (${span} lines)`);
+      }
+    }
+    for (const key of FROZEN_FUNCTIONS_OVER_200) {
+      if (!actualOver200.has(key)) {
+        violations.push(`函数已 ≤ 200 行或已移除，请从 FROZEN_FUNCTIONS_OVER_200 同步移除: ${key}`);
+      }
+    }
+    expect(violations).toEqual([]);
+  });
 });
 
 /**
@@ -542,6 +710,173 @@ describe("Architecture v1.3 policy foundation guards (ADR-073 / AC-R13-03)", () 
         .split(/\r?\n/).length;
       if (lineCount > limit) {
         violations.push(`${rel}: ${lineCount} lines > ${limit}`);
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it("freezes files over 380 lines (shrink-only; remove entries once split)", () => {
+    const FROZEN_FILES_OVER_380 = new Set([
+      "packages/shared/src/entities.ts",
+      "apps/server/src/core/block-patcher.ts",
+      "apps/server/src/core/command-assist.ts",
+      "apps/server/src/core/command-concepts.ts",
+      "apps/server/src/core/command-proposals.ts",
+      "apps/server/src/core/command.ts",
+      "apps/server/src/core/local-security.ts",
+      "apps/server/src/core/validator.ts",
+      "apps/server/src/domains/ai/discovery-job-runner.ts",
+      "apps/server/src/domains/ai/discovery-pipeline.ts",
+      "apps/server/src/domains/assist/relation-suggester.ts",
+      "apps/server/src/domains/governance/change-proposal-service.ts",
+      "apps/server/src/domains/governance/proposal-execution.ts",
+      "apps/server/src/domains/ontology/service.ts",
+      "apps/web/src/features/glossary/CertifiedConceptDetail.tsx",
+      "apps/web/src/features/glossary/CertifiedDetailSections.tsx",
+      "apps/web/src/features/glossary/ConceptFormFields.tsx",
+      "apps/web/src/features/glossary/ConceptTableView.tsx",
+      "apps/web/src/features/glossary/ConceptsOverview.tsx",
+      "apps/web/src/features/glossary/DedupeCandidatesDrawer.tsx",
+      "apps/web/src/features/glossary/RelationSuggestionsDrawer.tsx",
+      "apps/web/src/features/sources/SelectionToolbar.tsx",
+      "apps/web/src/features/sources/frontmatter-preview.ts",
+      "apps/web/src/lib/api-client.ts",
+    ]);
+
+    const actualOver380 = new Map<string, number>();
+    for (const file of [
+      ...collectTsFiles(SHARED_SRC),
+      ...collectTsFiles(SERVER_SRC),
+      ...collectTsFiles(WEB_SRC),
+    ]) {
+      const rel = path.relative(REPO_ROOT, file).split(path.sep).join("/");
+      const lineCount = fs
+        .readFileSync(file, "utf8")
+        .replace(/\r?\n$/, "")
+        .split(/\r?\n/).length;
+      if (lineCount > 380) {
+        actualOver380.set(rel, lineCount);
+      }
+    }
+
+    const violations: string[] = [];
+    for (const [rel, lineCount] of actualOver380) {
+      if (!FROZEN_FILES_OVER_380.has(rel)) {
+        violations.push(`新增超过 380 行文件（禁止新增）: ${rel} (${lineCount} lines)`);
+      }
+    }
+    for (const rel of FROZEN_FILES_OVER_380) {
+      if (!actualOver380.has(rel)) {
+        violations.push(`文件已 ≤ 380 行或已移除，请从 FROZEN_FILES_OVER_380 同步移除: ${rel}`);
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it("enforces <= 200 lines per function/component with a shrink-only frozen baseline", () => {
+    const FROZEN_FUNCTIONS_OVER_200 = new Set([
+      "apps/server/src/domains/ai/discovery-pipeline.ts#runDiscovery",
+      "apps/server/src/domains/discovery/remark-wikilink-discoverer.ts#discover",
+      "apps/server/src/domains/documents/document-mentions.ts#buildDocumentMentionsProjection",
+      "apps/server/src/domains/documents/scan.ts#scanLibraryCore",
+      "apps/server/src/domains/documents/scan.ts#(anonymous)",
+      "apps/web/src/AppWorkspace.tsx#AppWorkspace",
+      "apps/web/src/components/shell/ActiveExpansionCard.tsx#ActiveExpansionCard",
+      "apps/web/src/components/shell/AuthGate.tsx#AuthGate",
+      "apps/web/src/components/shell/ManageLibrariesModal.tsx#ManageLibrariesModal",
+      "apps/web/src/components/shell/ZoneDocTreePicker.tsx#ZoneDocTreePicker",
+      "apps/web/src/features/glossary/AliasGlossaryDrawer.tsx#AliasGlossaryDrawer",
+      "apps/web/src/features/glossary/CertifiedConceptDetail.tsx#CertifiedConceptDetail",
+      "apps/web/src/features/glossary/CertifiedDetailMainSections.tsx#CertifiedDetailMainSections",
+      "apps/web/src/features/glossary/ConceptDetailEditForm.tsx#ConceptDetailEditForm",
+      "apps/web/src/features/glossary/ConceptTableView.tsx#ConceptTableView",
+      "apps/web/src/features/glossary/ConceptTypesDrawer.tsx#ConceptTypesDrawer",
+      "apps/web/src/features/glossary/ConceptsOverview.tsx#ConceptsOverview",
+      "apps/web/src/features/glossary/CreateConceptDialog.tsx#CreateConceptDialog",
+      "apps/web/src/features/glossary/DedupeCandidatesDrawer.tsx#DedupeCandidatesDrawer",
+      "apps/web/src/features/glossary/GlossaryWorkspace.tsx#GlossaryWorkspace",
+      "apps/web/src/features/glossary/PendingConceptDetail.tsx#PendingConceptDetail",
+      "apps/web/src/features/glossary/PendingGroupSection.tsx#PendingGroupSection",
+      "apps/web/src/features/glossary/PendingRelationsSection.tsx#PendingRelationsSection",
+      "apps/web/src/features/glossary/RelationSuggestionsDrawer.tsx#RelationSuggestionsDrawer",
+      "apps/web/src/features/glossary/SynonymClusterGroups.tsx#SynonymClusterGroups",
+      "apps/web/src/features/glossary/WikiDraftSection.tsx#WikiDraftSection",
+      "apps/web/src/features/glossary/ZoneDetailPage.tsx#ZoneDetailPage",
+      "apps/web/src/features/glossary/ZoneFormCards.tsx#ZoneFormCards",
+      "apps/web/src/features/governance/ProposalReviewDrawer.tsx#ProposalReviewDrawer",
+      "apps/web/src/features/graph/GraphCanvas.tsx#GraphCanvas",
+      "apps/web/src/features/graph/GraphView.tsx#GraphView",
+      "apps/web/src/features/graph/graph-layout.ts#computeFullGraphLayout",
+      "apps/web/src/features/search/GlobalSearchModal.tsx#GlobalSearchModal",
+      "apps/web/src/features/search/SearchPassageCard.tsx#SearchPassageCard",
+      "apps/web/src/features/search/SearchPassagePreviewPanel.tsx#SearchPassagePreviewPanel",
+      "apps/web/src/features/settings/AiModelRow.tsx#AiModelRow",
+      "apps/web/src/features/settings/BackupRestorePanel.tsx#BackupRestorePanel",
+      "apps/web/src/features/settings/LogsPanel.tsx#LogsPanel",
+      "apps/web/src/features/settings/McpTokensCard.tsx#McpTokensCard",
+      "apps/web/src/features/settings/OrgDirectoryPanel.tsx#OrgDirectoryPanel",
+      "apps/web/src/features/sources/ConceptHoverCard.tsx#ConceptHoverCard",
+      "apps/web/src/features/sources/DocumentConceptReadingCard.tsx#DocumentConceptReadingCard",
+      "apps/web/src/features/sources/DocumentDetailHeaderBar.tsx#DocumentDetailHeaderBar",
+      "apps/web/src/features/sources/DocumentMentionedConceptsPanel.tsx#DocumentMentionedConceptsPanel",
+      "apps/web/src/features/sources/DocumentTreeRows.tsx#DocumentTreeRows",
+      "apps/web/src/features/sources/DocumentsInboxOverview.tsx#DocumentsInboxOverview",
+      "apps/web/src/features/sources/ExcludedDirsCollapse.tsx#ExcludedDirsCollapse",
+      "apps/web/src/features/sources/QuickCreateConceptForm.tsx#QuickCreateConceptForm",
+      "apps/web/src/features/sources/SelectionToolbar.tsx#SelectionToolbar",
+    ]);
+
+    const actualOver200 = new Map<string, number>();
+    for (const file of [
+      ...collectTsFiles(SHARED_SRC),
+      ...collectTsFiles(SERVER_SRC),
+      ...collectTsFiles(WEB_SRC),
+    ]) {
+      const rel = path.relative(REPO_ROOT, file).split(path.sep).join("/");
+      const text = fs.readFileSync(file, "utf8");
+      const sf = ts.createSourceFile(
+        rel,
+        text,
+        ts.ScriptTarget.Latest,
+        true,
+        file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+      );
+      const visit = (node: ts.Node) => {
+        if (
+          (ts.isFunctionDeclaration(node) ||
+            ts.isFunctionExpression(node) ||
+            ts.isArrowFunction(node) ||
+            ts.isMethodDeclaration(node)) &&
+          node.body
+        ) {
+          const start = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+          const end = sf.getLineAndCharacterOfPosition(node.getEnd()).line + 1;
+          const span = end - start + 1;
+          if (span > 200) {
+            let name = "(anonymous)";
+            if (node.name && ts.isIdentifier(node.name)) name = node.name.text;
+            else if (ts.isVariableDeclaration(node.parent) && ts.isIdentifier(node.parent.name)) {
+              name = node.parent.name.text;
+            } else if (ts.isPropertyAssignment(node.parent) && ts.isIdentifier(node.parent.name)) {
+              name = node.parent.name.text;
+            }
+            actualOver200.set(`${rel}#${name}`, span);
+          }
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+    }
+
+    const violations: string[] = [];
+    for (const [key, span] of actualOver200) {
+      if (!FROZEN_FUNCTIONS_OVER_200.has(key)) {
+        violations.push(`新增超过 200 行函数（禁止新增）: ${key} (${span} lines)`);
+      }
+    }
+    for (const key of FROZEN_FUNCTIONS_OVER_200) {
+      if (!actualOver200.has(key)) {
+        violations.push(`函数已 ≤ 200 行或已移除，请从 FROZEN_FUNCTIONS_OVER_200 同步移除: ${key}`);
       }
     }
     expect(violations).toEqual([]);
