@@ -318,7 +318,6 @@ describe("Architecture 0.2 physical modularization red lines (AGENTS §3.4/§3.5
       "apps/server/src/core/local-security.ts",
       "apps/server/src/core/validator.ts",
       "apps/server/src/domains/ai/discovery-job-runner.ts",
-      "apps/server/src/domains/ai/discovery-pipeline.ts",
       "apps/server/src/domains/assist/relation-suggester.ts",
       "apps/server/src/domains/governance/change-proposal-service.ts",
       "apps/server/src/domains/governance/proposal-execution.ts",
@@ -367,7 +366,6 @@ describe("Architecture 0.2 physical modularization red lines (AGENTS §3.4/§3.5
 
   it("enforces <= 200 lines per function/component with a shrink-only frozen baseline", () => {
     const FROZEN_FUNCTIONS_OVER_200 = new Set([
-      "apps/server/src/domains/ai/discovery-pipeline.ts#runDiscovery",
       "apps/server/src/domains/discovery/remark-wikilink-discoverer.ts#discover",
       "apps/server/src/domains/documents/document-mentions.ts#buildDocumentMentionsProjection",
       "apps/web/src/AppWorkspace.tsx#AppWorkspace",
@@ -724,7 +722,6 @@ describe("Architecture v1.3 policy foundation guards (ADR-073 / AC-R13-03)", () 
       "apps/server/src/core/local-security.ts",
       "apps/server/src/core/validator.ts",
       "apps/server/src/domains/ai/discovery-job-runner.ts",
-      "apps/server/src/domains/ai/discovery-pipeline.ts",
       "apps/server/src/domains/assist/relation-suggester.ts",
       "apps/server/src/domains/governance/change-proposal-service.ts",
       "apps/server/src/domains/governance/proposal-execution.ts",
@@ -773,7 +770,6 @@ describe("Architecture v1.3 policy foundation guards (ADR-073 / AC-R13-03)", () 
 
   it("enforces <= 200 lines per function/component with a shrink-only frozen baseline", () => {
     const FROZEN_FUNCTIONS_OVER_200 = new Set([
-      "apps/server/src/domains/ai/discovery-pipeline.ts#runDiscovery",
       "apps/server/src/domains/discovery/remark-wikilink-discoverer.ts#discover",
       "apps/server/src/domains/documents/document-mentions.ts#buildDocumentMentionsProjection",
       "apps/web/src/AppWorkspace.tsx#AppWorkspace",
