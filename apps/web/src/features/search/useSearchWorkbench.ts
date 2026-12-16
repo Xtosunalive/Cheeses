@@ -1,108 +1,16 @@
 import { apiClient } from "@/lib/api-client";
 import { passagesApiClient } from "@/lib/api-client-passages";
-import { queryKeys } from "@/lib/query-keys";
 import type { PassageRecord, SearchConceptHit, SearchDocumentHit } from "@cheeses/shared";
-import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type SearchScopeTab, hitToConceptDisplayNode } from "./search-workbench-helpers";
 import { useSearchWorkbenchPagination } from "./useSearchWorkbenchPagination";
+import {
+  buildSearchQueryKey,
+  useSearchMetadataLookups,
+  useSearchWorkbenchSelection,
+} from "./useSearchWorkbenchSelection";
 
 const PAGE_LIMIT = 20;
-
-function useSearchMetadataLookups(selectedCertifiedId: string | null) {
-  const conceptDetailQuery = useQuery({
-    queryKey: queryKeys.conceptDetail(selectedCertifiedId ?? ""),
-    queryFn: () => apiClient.getConceptDetail(selectedCertifiedId ?? ""),
-    enabled: selectedCertifiedId !== null,
-  });
-  const domainsQuery = useQuery({
-    queryKey: queryKeys.domains,
-    queryFn: () => apiClient.listDomains(),
-  });
-  const conceptTypesQuery = useQuery({
-    queryKey: ["concept-types"] as const,
-    queryFn: () => apiClient.listConceptTypes(),
-  });
-
-  const domainNameById = useMemo(
-    () => new Map((domainsQuery.data?.domains ?? []).map((d) => [d.id, d.name] as const)),
-    [domainsQuery.data?.domains],
-  );
-  const conceptTypeLabelByKey = useMemo(
-    () => new Map((conceptTypesQuery.data?.items ?? []).map((t) => [t.key, t.label] as const)),
-    [conceptTypesQuery.data?.items],
-  );
-
-  return {
-    conceptDetail: conceptDetailQuery.data ?? null,
-    conceptDetailLoading: selectedCertifiedId !== null && conceptDetailQuery.isLoading,
-    domainNameById,
-    conceptTypeLabelByKey,
-  };
-}
-
-function useSearchWorkbenchSelection(
-  scope: SearchScopeTab,
-  concepts: SearchConceptHit[],
-  passages: PassageRecord[],
-  setScope: (next: SearchScopeTab) => void,
-) {
-  const [selectedConceptId, setSelectedConceptId] = useState<string>("");
-  const [selectedPassageId, setSelectedPassageId] = useState<string>("");
-  const [expandedConceptIds, setExpandedConceptIds] = useState<Record<string, boolean>>({});
-
-  const activeConceptHit = useMemo(() => {
-    if (scope === "passages" || scope === "documents" || !selectedConceptId) return null;
-    return concepts.find((c) => (c.pending_key ?? c.id) === selectedConceptId) ?? null;
-  }, [concepts, scope, selectedConceptId]);
-
-  const activePassage = useMemo(() => {
-    if (scope === "concepts" || scope === "documents" || !selectedPassageId) return null;
-    return passages.find((p) => p.passage_id === selectedPassageId) ?? null;
-  }, [passages, scope, selectedPassageId]);
-
-  const handleScopeChange = useCallback(
-    (nextScope: SearchScopeTab) => {
-      setScope(nextScope);
-      if (nextScope === "concepts") setSelectedPassageId("");
-      else if (nextScope === "passages") setSelectedConceptId("");
-      else if (nextScope === "documents") {
-        setSelectedConceptId("");
-        setSelectedPassageId("");
-      }
-    },
-    [setScope],
-  );
-
-  const clearSelection = useCallback(() => {
-    setSelectedConceptId("");
-    setSelectedPassageId("");
-  }, []);
-  const selectConcept = useCallback((conceptId: string) => {
-    setSelectedPassageId("");
-    setSelectedConceptId((prev) => (prev === conceptId ? "" : conceptId));
-  }, []);
-  const selectPassage = useCallback((passageId: string) => {
-    setSelectedConceptId("");
-    setSelectedPassageId((prev) => (prev === passageId ? "" : passageId));
-  }, []);
-  const toggleConceptExpand = useCallback((conceptId: string) => {
-    setExpandedConceptIds((prev) => ({ ...prev, [conceptId]: !prev[conceptId] }));
-  }, []);
-
-  return {
-    setSelectedConceptId,
-    setSelectedPassageId,
-    expandedConceptIds,
-    activeConceptHit,
-    activePassage,
-    handleScopeChange,
-    clearSelection,
-    selectConcept,
-    selectPassage,
-    toggleConceptExpand,
-  };
-}
 
 export function useSearchWorkbench(initialQuery: string) {
   const [query, setQuery] = useState(initialQuery);
@@ -178,7 +86,7 @@ export function useSearchWorkbench(initialQuery: string) {
       return;
     }
 
-    const queryKey = `${debouncedQuery}\0${tutorialMode ? "1" : "0"}`;
+    const queryKey = buildSearchQueryKey(debouncedQuery, tutorialMode);
     const isSameQueryRefresh = lastQueryKeyRef.current === queryKey;
     lastQueryKeyRef.current = queryKey;
 
