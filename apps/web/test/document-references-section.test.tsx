@@ -1,10 +1,17 @@
 // @vitest-environment happy-dom
 import { DocumentReferencesSection } from "@/features/sources/DocumentReferencesSection";
 import { passagesApiClient } from "@/lib/api-client-passages";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setupDomShims } from "./helpers/ui-test-utils";
+
+function renderWithQuery(ui: ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+}
 
 vi.mock("@/lib/api-client-passages", () => ({
   passagesApiClient: {
@@ -138,7 +145,9 @@ describe("DocumentReferencesSection (M37 / 剧本 27)", () => {
 
     const onOpenDocument = vi.fn();
     const user = userEvent.setup();
-    render(<DocumentReferencesSection documentId="doc-focus" onOpenDocument={onOpenDocument} />);
+    renderWithQuery(
+      <DocumentReferencesSection documentId="doc-focus" onOpenDocument={onOpenDocument} />,
+    );
 
     await waitFor(() => {
       expect(screen.getByTestId("doc-ref-group-outgoing-doc-target")).toBeTruthy();
@@ -176,7 +185,7 @@ describe("DocumentReferencesSection (M37 / 剧本 27)", () => {
       };
     });
 
-    render(<DocumentReferencesSection documentId="doc-focus" />);
+    renderWithQuery(<DocumentReferencesSection documentId="doc-focus" />);
     await waitFor(() => {
       expect(screen.getByTestId("doc-ref-empty-incoming")).toBeTruthy();
     });
@@ -266,7 +275,9 @@ describe("DocumentReferencesSection (M37 / 剧本 27)", () => {
 
     const onOpenDocument = vi.fn();
     const user = userEvent.setup();
-    render(<DocumentReferencesSection documentId="doc-focus" onOpenDocument={onOpenDocument} />);
+    renderWithQuery(
+      <DocumentReferencesSection documentId="doc-focus" onOpenDocument={onOpenDocument} />,
+    );
 
     await waitFor(() => {
       expect(screen.getByTestId("doc-ref-occ-outgoing-doc-target-3")).toBeTruthy();

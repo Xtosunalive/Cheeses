@@ -13,10 +13,16 @@ import { buildWikilinkLookupIndex } from "./wikilink-lookup-index.js";
 
 /**
  * 0.1 read-only AST wikilink discoverer built on `unified` + `remark-parse`.
- * 入口仅保留 parser 实例与编排；查找表与逐篇扫描分别在 `wikilink-lookup-index.ts` 与 `wikilink-doc-scanner.ts`。
+ * 入口仅保留 parser 实例、按 `(document_id, content_hash)` 复用的纯 AST 提取缓存与编排；
+ * 查找表与逐篇扫描分别在 `wikilink-lookup-index.ts` 与 `wikilink-doc-scanner.ts`。
  */
 export class RemarkWikilinkDiscoverer implements DiscovererPort {
   private readonly parser = unified().use(remarkParse);
+  /** 按 (document_id, content_hash) 缓存纯 AST 双链提取结果，超 5000 条清缓存防泄漏（F8）。 */
+  private wikilinkCache = new Map<
+    string,
+    { readonly content_hash: string; readonly wikilinks: WikilinkOccurrence[] }
+  >();
 
   extractWikilinks(markdown: string): WikilinkOccurrence[] {
     return extractWikilinksFromMarkdown(this.parser, markdown);
@@ -28,11 +34,22 @@ export class RemarkWikilinkDiscoverer implements DiscovererPort {
     const pendingByKey = new Map<string, PendingBucket>();
 
     for (const docInput of input.documents) {
-      const wikilinks = this.extractWikilinks(docInput.content_markdown);
+      const { document: doc, content_markdown: markdown } = docInput;
+      const cached = this.wikilinkCache.get(doc.id);
+      const wikilinks =
+        cached && cached.content_hash === doc.content_hash && doc.content_hash.length > 0
+          ? cached.wikilinks
+          : this.extractWikilinks(markdown);
+      if (doc.content_hash.length > 0) {
+        if (this.wikilinkCache.size >= 5000 && !this.wikilinkCache.has(doc.id)) {
+          this.wikilinkCache.clear();
+        }
+        this.wikilinkCache.set(doc.id, { content_hash: doc.content_hash, wikilinks });
+      }
       documentsResult.set(
-        docInput.document.id,
+        doc.id,
         scanDocumentWikilinks({
-          doc: docInput.document,
+          doc,
           wikilinks,
           lookupIndex,
           decisions: input.decisions,

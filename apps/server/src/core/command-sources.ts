@@ -136,6 +136,32 @@ export async function syncSourcesBatchImpl(
       item.runtimeInfo.content_hash,
       item.runtimeInfo.status,
     );
+    const existing = kernel.store.documentsById.get(sourceDoc.id);
+    const unchangedIndexFields =
+      existing !== undefined &&
+      existing.document.source_root === sourceDoc.source_root &&
+      existing.document.relative_path === sourceDoc.relative_path &&
+      existing.document.title === sourceDoc.title &&
+      existing.document.content_hash === sourceDoc.content_hash &&
+      existing.document.acknowledged_hash === sourceDoc.acknowledged_hash &&
+      existing.document.status === sourceDoc.status &&
+      existing.document.mount_status === sourceDoc.mount_status &&
+      existing.document.excluded_by_blacklist === sourceDoc.excluded_by_blacklist &&
+      existing.document.author_user_id === sourceDoc.author_user_id &&
+      existing.document.ingested_at === sourceDoc.ingested_at &&
+      existing.document.acknowledged_at === sourceDoc.acknowledged_at;
+
+    if (unchangedIndexFields) {
+      // 除 last_scanned_at 外全部索引与权限字段一致：仅刷新内存快照，避免对未变文档重复执行单篇 SQLite/FTS5 写事务（F8）。
+      kernel.store.documentsById.set(sourceDoc.id, {
+        ...existing,
+        document: sourceDoc,
+        content_markdown: item.runtimeInfo.content_markdown ?? existing.content_markdown,
+        wikilinks: item.runtimeInfo.wikilinks ?? existing.wikilinks,
+      });
+      continue;
+    }
+
     kernel.store.setRuntimeDocument({
       document: sourceDoc,
       content_markdown: item.runtimeInfo.content_markdown,

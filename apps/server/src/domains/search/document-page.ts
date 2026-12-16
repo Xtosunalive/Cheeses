@@ -3,7 +3,12 @@ import { expandQueryWithAliasGlossary } from "../../core/alias-glossary-expand.j
 import { buildDocumentSearchHit } from "../../core/document-search-hits.js";
 import { type ActorFilter, canActorSeeAuthor } from "../../core/member-source-dirs.js";
 import type { RuntimeDocument } from "../../core/read-model.js";
-import { buildFtsMatchExpression, tokenizeQuery } from "../../core/sqlite-fts.js";
+import {
+  buildDocumentExactHaystack,
+  buildDocumentFtsMatchExpression,
+  matchesExactQueryTokens,
+  tokenizeQuery,
+} from "../../core/sqlite-fts.js";
 import { buildSearchIndexEpoch, encodeSearchCursor, resolveSearchCursorOffset } from "./cursor.js";
 
 /**
@@ -76,13 +81,25 @@ export function paginateDocumentSearch(input: {
     if (seenDocIds.has(docId)) return;
     const runtimeDoc = store.documentsById.get(docId);
     if (!isReadableMountedDoc(runtimeDoc, actor)) return;
+    if (
+      !matchesExactQueryTokens(
+        buildDocumentExactHaystack(
+          runtimeDoc.document.title,
+          runtimeDoc.document.relative_path,
+          runtimeDoc.content_markdown,
+        ),
+        variantQ,
+      )
+    ) {
+      return;
+    }
     seenDocIds.add(docId);
     allHits.push(buildDocumentSearchHit(runtimeDoc, variantQ, variantTokens, snippetSanitizer));
   };
 
   for (const variantQ of queryVariants) {
     const variantTokens = tokenizeQuery(variantQ);
-    if (store.matchDocumentIdsFts && buildFtsMatchExpression(variantQ)) {
+    if (store.matchDocumentIdsFts && buildDocumentFtsMatchExpression(variantQ)) {
       let batchOffset = 0;
       while (true) {
         const batch = store.matchDocumentIdsFts(variantQ, DOC_FTS_BATCH_SIZE, batchOffset);

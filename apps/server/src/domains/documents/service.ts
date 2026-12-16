@@ -155,17 +155,19 @@ export class DocumentService {
   async runSyncedScan(trigger: SyncLogTrigger): Promise<ScanLibraryResponse> {
     const startedAt = new Date().toISOString();
     const startMs = Date.now();
-    const beforeFingerprint = trigger === "watcher" ? computeSyncStateFingerprint(this.store) : "";
+    const beforeFingerprint = trigger !== "boot" ? computeSyncStateFingerprint(this.store) : "";
     try {
       const result = await this.scanLibrary();
       await this.afterScanHook?.();
-      const hasEffectiveChange =
-        trigger !== "watcher" ||
-        result.auto_moved_docs.length > 0 ||
-        result.auto_removed_docs.length > 0 ||
-        result.auto_removed_concepts.length > 0 ||
-        result.auto_cleaned_relations.length > 0 ||
-        computeSyncStateFingerprint(this.store) !== beforeFingerprint;
+      const hasDataMutation =
+        trigger !== "boot" &&
+        (trigger === "blacklist_change" ||
+          result.auto_moved_docs.length > 0 ||
+          result.auto_removed_docs.length > 0 ||
+          result.auto_removed_concepts.length > 0 ||
+          result.auto_cleaned_relations.length > 0 ||
+          computeSyncStateFingerprint(this.store) !== beforeFingerprint);
+      const hasEffectiveChange = trigger !== "watcher" || hasDataMutation;
       if (hasEffectiveChange) {
         this.store.appendSyncLog({
           trigger,
@@ -173,6 +175,13 @@ export class DocumentService {
           duration_ms: Date.now() - startMs,
           status: "ok",
           summary: formatSyncSummary(trigger, result),
+        });
+      }
+      if (hasDataMutation) {
+        this.collab?.recordSystemChangeCursor({
+          family: "document",
+          entityId: "sync",
+          updatedAt: startedAt,
         });
       }
       this.store.setLastSyncedAt(startedAt);

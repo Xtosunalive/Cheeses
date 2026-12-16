@@ -368,4 +368,49 @@ test.describe("v3.6 passages workbench and problem files", () => {
     await page.getByTestId("doc-link-inline").first().click();
     await expect(page).toHaveURL(new RegExp(`/sources/${checklistDoc.id}`));
   });
+
+  test("#127 第 4 项浏览器 E2E：慢响应 A 晚于新查询 B 返回时不得覆盖 B 结果与状态", async ({
+    page,
+  }) => {
+    if (!stack) throw new Error("Isolated stack not started");
+
+    const releaseSlowA: Array<() => void> = [];
+    let interceptedACount = 0;
+
+    await page.route("**/api/{search,passages/search}*", async (route) => {
+      const url = new URL(route.request().url());
+      const q = url.searchParams.get("q") ?? "";
+      if (q === "缓存雪崩") {
+        interceptedACount += 1;
+        await new Promise<void>((resolve) => {
+          releaseSlowA.push(resolve);
+        });
+      }
+      await route.continue();
+    });
+
+    await page.goto(`${stack.webBaseUrl}/#/search`, { waitUntil: "networkidle" });
+    const input = page.getByTestId("search-workbench-input");
+
+    // 1) 输入慢查询 A，等待请求进入拦截队列
+    await input.fill("缓存雪崩");
+    await expect.poll(() => interceptedACount).toBeGreaterThanOrEqual(1);
+
+    // 2) 立刻改为快查询 B，验证 B 结果先稳定呈现
+    await input.fill("撤回四月的碎片判断");
+    const cards = page.locator('[data-testid^="search-passage-card-"]');
+    await expect(cards.first()).toBeVisible();
+    await expect(cards.first()).toContainText("2026-06-10");
+    await expect(cards.first()).not.toContainText("升级后 Redis 内存升高");
+
+    // 3) 放行迟到的 A 响应，验证页面仍保持 B 结果、无旧结果覆盖、无游标失效/报错
+    for (const release of releaseSlowA) {
+      release();
+    }
+    await page.waitForTimeout(300);
+    await expect(cards.first()).toContainText("2026-06-10");
+    await expect(cards.first()).not.toContainText("升级后 Redis 内存升高");
+    await expect(page.getByTestId("search-cursor-invalidated-alert")).toHaveCount(0);
+    await page.unroute("**/api/{search,passages/search}*");
+  });
 });
