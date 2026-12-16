@@ -25,12 +25,15 @@ export class DocumentReferencesService {
     private readonly store: ReadModelStore,
     private readonly linkIndex: DocumentLinkIndex,
     private readonly getLibraryId: () => string = () => "default",
+    private readonly libraryRealDir?: string,
   ) {}
 
   private ensureSnapshot() {
     const snap = this.linkIndex.getSnapshot();
     if (snap.batchVersion === 0 && this.store.documentsById.size > 0) {
-      return refreshDocumentLinkIndex(this.linkIndex, this.store);
+      return refreshDocumentLinkIndex(this.linkIndex, this.store, {
+        libraryRealDir: this.libraryRealDir,
+      });
     }
     return snap;
   }

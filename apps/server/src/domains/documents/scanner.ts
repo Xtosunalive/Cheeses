@@ -138,15 +138,23 @@ export function walkEligibleSourceFiles(
   eligibleRelPaths: string[];
   blacklistedRelPaths: string[];
   skipped: SkippedScanFile[];
+  catalogComplete: boolean;
 } {
   const eligibleRelPaths: string[] = [];
   const blacklistedRelPaths: string[] = [];
   const skipped: SkippedScanFile[] = [];
+  let catalogComplete = true;
 
   const walkDir = (currentAbsDir: string): void => {
-    const entries = fs
-      .readdirSync(currentAbsDir, { withFileTypes: true })
-      .sort((a, b) => a.name.localeCompare(b.name));
+    let entries: fs.Dirent[];
+    try {
+      entries = fs
+        .readdirSync(currentAbsDir, { withFileTypes: true })
+        .sort((a, b) => a.name.localeCompare(b.name));
+    } catch {
+      catalogComplete = false;
+      return;
+    }
 
     for (const entry of entries) {
       const childAbs = path.join(currentAbsDir, entry.name);
@@ -264,6 +272,7 @@ export function walkEligibleSourceFiles(
     try {
       entries = fs.readdirSync(absDir, { withFileTypes: true });
     } catch {
+      catalogComplete = false;
       return;
     }
     for (const entry of entries) {
@@ -281,5 +290,5 @@ export function walkEligibleSourceFiles(
   };
 
   walkDir(libraryRealDir);
-  return { eligibleRelPaths, blacklistedRelPaths, skipped };
+  return { eligibleRelPaths, blacklistedRelPaths, skipped, catalogComplete };
 }

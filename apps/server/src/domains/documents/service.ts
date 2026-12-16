@@ -99,7 +99,7 @@ export class DocumentService {
   private readonly collab?: CollabSqliteEngine;
   private readonly auditChain?: AuditChainManager;
   private watcherControl: WatcherControl | null = null;
-  private afterScanHook?: () => Promise<void>;
+  private afterScanHook?: () => void | Promise<void>;
   private documentLinksResolver?: (docId: string, actor?: ActorFilter) => DocumentResolvedLink[];
 
   constructor(
@@ -123,8 +123,8 @@ export class DocumentService {
     this.watcherControl = control;
   }
 
-  /** Composition root wires post-scan hook (e.g. document link index refresh) without domain cycles. */
-  setAfterScanHook(hook: () => Promise<void>): void {
+  /** Composition root wires post-scan/refresh hook (e.g. document link index refresh) without domain cycles. */
+  setAfterScanHook(hook: () => void | Promise<void>): void {
     this.afterScanHook = hook;
   }
 
@@ -137,6 +137,7 @@ export class DocumentService {
 
   refreshDiscoveryForAllActiveDocuments(): void {
     refreshDiscoveryForAllActiveDocuments(this.libraryRealDir, this.store, this.discoverer);
+    void this.afterScanHook?.();
   }
 
   /**

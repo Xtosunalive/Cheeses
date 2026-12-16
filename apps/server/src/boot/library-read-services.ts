@@ -47,12 +47,17 @@ export function createLibraryReadServices(deps: {
   mcp.attachTokenRegistry(new McpTokenRegistry({ collab, auditChain, localSecurity }));
 
   const documentLinkIndex = new DocumentLinkIndex();
-  const documentReferences = new DocumentReferencesService(store, documentLinkIndex, getLibraryId);
+  const documentReferences = new DocumentReferencesService(
+    store,
+    documentLinkIndex,
+    getLibraryId,
+    libraryRealDir,
+  );
   documents.setDocumentLinksResolver((docId, actor) =>
     documentReferences.getResolvedLinksForDocument(docId, actor),
   );
-  documents.setAfterScanHook(async () => {
-    refreshDocumentLinkIndex(documentLinkIndex, store);
+  documents.setAfterScanHook(() => {
+    refreshDocumentLinkIndex(documentLinkIndex, store, { libraryRealDir });
   });
 
   const resolveReadableTargets = (
@@ -60,9 +65,9 @@ export function createLibraryReadServices(deps: {
     startLine: number,
     endLine: number,
     actor?: Parameters<DocumentReferencesService["getResolvedLinksForDocument"]>[1],
-  ): ReadonlySet<string> => {
+  ): ReadonlyMap<string, string> => {
     const links = documentReferences.getResolvedLinksForDocument(sourceDocId, actor);
-    const ids = new Set<string>();
+    const targets = new Map<string, string>();
     for (const link of links) {
       if (
         link.status === "resolved" &&
@@ -70,10 +75,15 @@ export function createLibraryReadServices(deps: {
         link.line >= startLine &&
         link.line <= endLine
       ) {
-        ids.add(link.target_document_id);
+        if (!targets.has(link.target_document_id)) {
+          targets.set(
+            link.target_document_id,
+            link.target_title || link.target_relative_path || link.raw_target,
+          );
+        }
       }
     }
-    return ids;
+    return targets;
   };
 
   const passagesStack = createPassagesStack(
@@ -89,7 +99,7 @@ export function createLibraryReadServices(deps: {
     collab,
     store,
     onAfterRestore: () => {
-      refreshDocumentLinkIndex(documentLinkIndex, store);
+      refreshDocumentLinkIndex(documentLinkIndex, store, { libraryRealDir });
     },
   });
   const auditChainService = new AuditChainService(auditChain);

@@ -276,5 +276,139 @@ describe("M36 natural document references & problem files API", () => {
     expect(piiItem?.readable).toBe(true);
     expect(piiItem?.issues).toContain("pii");
     expect(piiItem?.pii_hits.length).toBeGreaterThan(0);
+
+    // 5. ingest_failure 问题文件返回 readable=false（不可跳转正文）
+    services.store.setRuntimeDocument({
+      ...useBDoc,
+      document: { ...useBDoc.document, mount_status: "unmounted" },
+      content_markdown: undefined,
+    });
+    const probAfterDelete = ProblemFilesResponseSchema.parse(
+      (await reqJson(app, "GET", API_PATHS.PASSAGES_PROBLEM_FILES)).json,
+    );
+    const brokenItem = probAfterDelete.items.find((i) => i.relative_path === "notes/use-b.md");
+    expect(brokenItem).toBeTruthy();
+    expect(brokenItem?.issues).toContain("ingest_failure");
+    expect(brokenItem?.readable).toBe(false);
+  });
+
+  it("blocks short-name rebinding when duplicate exists in pre-blacklisted directory (VAL-19)", async () => {
+    const vaultDir = createVault("cheeses-doc-refs-preignore-");
+    writeDoc(vaultDir, "ops/checklist.md", "# 回滚检查单\n\n标准步骤。");
+    writeDoc(vaultDir, "notes/caller.md", "# 调用方\n\n直接短名 [[checklist]]。");
+
+    const { app, services } = createApp({ libraryRealDir: vaultDir, watcherEnabled: false });
+    await reqJson(app, "POST", API_PATHS.LIBRARY_SCAN);
+
+    // 先拉黑 preignored/ 目录，再在其中写入同名文件（该文件从未进入 store.documentsById）
+    const ignoreRes = await reqJson(app, "POST", API_PATHS.SETTINGS_IGNORE_PATHS, {
+      path_prefix: "preignored",
+    });
+    expect(ignoreRes.status).toBe(200);
+    writeDoc(vaultDir, "preignored/checklist.md", "# 被排除目录中的同名检查单\n\n同名。");
+    await reqJson(app, "POST", API_PATHS.LIBRARY_SCAN);
+
+    expect(
+      [...services.store.documentsById.values()].some(
+        (d) => d.document.relative_path === "preignored/checklist.md",
+      ),
+    ).toBe(false);
+
+    const checklistDoc = [...services.store.documentsById.values()].find(
+      (d) => d.document.relative_path === "ops/checklist.md",
+    )!;
+    const callerDoc = [...services.store.documentsById.values()].find(
+      (d) => d.document.relative_path === "notes/caller.md",
+    )!;
+
+    const refs = DocumentReferencesResponseSchema.parse(
+      (
+        await reqJson(
+          app,
+          "GET",
+          `${apiPathHelpers.documentReferences(checklistDoc.document.id)}?direction=incoming`,
+        )
+      ).json,
+    );
+    expect(refs.document_count).toBe(0);
+
+    const callerDetail = DocumentDetailResponseSchema.parse(
+      (await reqJson(app, "GET", apiPathHelpers.documentById(callerDoc.document.id))).json,
+    );
+    expect(callerDetail.document_links?.[0]?.status).toBe("ambiguous");
+  });
+
+  it("refreshes DocumentLinkIndex on rebuild-index & acknowledge and aligns related-record wikilink clues by target_document_id", async () => {
+    const vaultDir = createVault("cheeses-doc-refs-refresh-");
+    writeDoc(vaultDir, "ops/checklist.md", "# 回滚检查单\n\n检查单正文。");
+    writeDoc(vaultDir, "notes/a.md", "# 记录 A\n\n参考 [[ops/checklist]] 与 [[Broken]]，待核对。");
+    writeDoc(vaultDir, "notes/b.md", "# 记录 B\n\n参考 [[checklist]] 与 [[Broken]]，待核对。");
+
+    const { app, services } = createApp({ libraryRealDir: vaultDir, watcherEnabled: false });
+    await reqJson(app, "POST", API_PATHS.LIBRARY_SCAN);
+
+    const checklistDoc = [...services.store.documentsById.values()].find(
+      (d) => d.document.relative_path === "ops/checklist.md",
+    )!;
+    const docA = [...services.store.documentsById.values()].find(
+      (d) => d.document.relative_path === "notes/a.md",
+    )!;
+    const docB = [...services.store.documentsById.values()].find(
+      (d) => d.document.relative_path === "notes/b.md",
+    )!;
+
+    // 1. 共同线索：[[ops/checklist]] 与 [[checklist]] 指向同篇可读目标 → 命中；未解析 [[Broken]] 不得混入 matched_anchors
+    const pSearch = await reqJson(
+      app,
+      "GET",
+      `${API_PATHS.PASSAGES_SEARCH}?q=${encodeURIComponent("待核对")}`,
+    );
+    const pA = (
+      pSearch.json as { items: Array<{ passage_id: string; document_id: string }> }
+    ).items.find((p) => p.document_id === docA.document.id)!;
+    const fRes = await reqJson(app, "GET", apiPathHelpers.passageFollowups(pA.passage_id));
+    expect(fRes.status).toBe(200);
+    const fItems = (
+      fRes.json as {
+        items: Array<{
+          passage: { document_id: string };
+          matched_anchors: Array<{ kind: string; value: string }>;
+        }>;
+      }
+    ).items;
+    const matchB = fItems.find((i) => i.passage.document_id === docB.document.id);
+    expect(matchB).toBeTruthy();
+    expect(matchB?.matched_anchors).toEqual([{ kind: "wikilink", value: "回滚检查单" }]);
+
+    // 2. 改盘移除 notes/a.md 中的链接后，仅调 POST /api/documents/:id/acknowledge 即刻刷新引用索引
+    writeDoc(vaultDir, "notes/a.md", "# 记录 A\n\n已移除全部引用。");
+    const ackRes = await reqJson(app, "POST", apiPathHelpers.documentAcknowledge(docA.document.id));
+    expect(ackRes.status).toBe(200);
+    const refsAfterAck = DocumentReferencesResponseSchema.parse(
+      (
+        await reqJson(
+          app,
+          "GET",
+          `${apiPathHelpers.documentReferences(checklistDoc.document.id)}?direction=incoming`,
+        )
+      ).json,
+    );
+    expect(refsAfterAck.document_count).toBe(1);
+    expect(refsAfterAck.items[0]?.relative_path).toBe("notes/b.md");
+
+    // 3. 再改盘移除 notes/b.md 中的链接后，仅调 POST /api/library/rebuild-index 即刻刷新引用索引
+    writeDoc(vaultDir, "notes/b.md", "# 记录 B\n\n也已移除引用。");
+    const rebuildRes = await reqJson(app, "POST", API_PATHS.LIBRARY_REBUILD_INDEX);
+    expect(rebuildRes.status).toBe(200);
+    const refsAfterRebuild = DocumentReferencesResponseSchema.parse(
+      (
+        await reqJson(
+          app,
+          "GET",
+          `${apiPathHelpers.documentReferences(checklistDoc.document.id)}?direction=incoming`,
+        )
+      ).json,
+    );
+    expect(refsAfterRebuild.document_count).toBe(0);
   });
 });

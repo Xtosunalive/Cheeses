@@ -13,22 +13,44 @@ import {
   buildLinkTargetCatalog,
   resolveDocumentLinkTarget,
 } from "./document-link-target.js";
+import { walkEligibleSourceFiles } from "./scanner.js";
 
 /**
- * 内存文档引用索引增量刷新与原子发布（M36 / ADR-116）：
+ * 内存文档引用索引增量刷新与原子发布（M36 / ADR-116 / VAL-19）：
  * - 未变文档复用解析缓存，仅重解析变化来源；
+ * - 传入 `libraryRealDir` 时同步采集磁盘上已排除目录的 `.md` 安全清单与目录完整度 `catalogComplete`；
  * - 目标改名、删除或新增同名/排除目录时对所有来源重新消歧，并原子发布正反向两个方向。
  */
+export interface RefreshDocumentLinkIndexOptions {
+  readonly libraryRealDir?: string;
+  readonly extraExcludedRelPaths?: Iterable<string>;
+  readonly catalogComplete?: boolean;
+}
+
 export function refreshDocumentLinkIndex(
   index: DocumentLinkIndex,
   store: Pick<ReadModelStore, "documentsById" | "getOntology">,
-  extraExcludedRelPaths: Iterable<string> = [],
-  catalogComplete = true,
+  options: RefreshDocumentLinkIndexOptions = {},
 ): DocumentLinkSnapshot {
   const ignorePaths: readonly IgnorePathEntry[] = store.getOntology().ignore_paths ?? [];
   const nextCache = new Map<string, ParsedDocCacheEntry>();
   const catalogEntries: LinkTargetCatalogEntry[] = [];
-  const excludedRelPaths = new Set<string>(extraExcludedRelPaths);
+  const excludedRelPaths = new Set<string>(options.extraExcludedRelPaths ?? []);
+  let catalogComplete = options.catalogComplete ?? true;
+
+  if (options.libraryRealDir) {
+    try {
+      const walked = walkEligibleSourceFiles(options.libraryRealDir, ignorePaths);
+      for (const rel of walked.blacklistedRelPaths) {
+        excludedRelPaths.add(rel);
+      }
+      if (!walked.catalogComplete) {
+        catalogComplete = false;
+      }
+    } catch {
+      catalogComplete = false;
+    }
+  }
 
   const activeSources: Array<{
     readonly docId: string;

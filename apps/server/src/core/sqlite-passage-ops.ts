@@ -12,8 +12,7 @@ import {
 /**
  * `.cheeses/index.sqlite` v3.6 原段增量索引与查询原语（契约 06 §一.3 / §三.8）：
  * - 按「无段落行 / content_hash 变化」增量触发 `parseDocumentPassages`，未变文档零重解析；
- * - 每轮同步清理已不在当前活跃 `documents` 中的孤立 `passages / fts_passages` 行，
- *   并将 `passage_links_index` 中指向已删文档的 `active` 关联翻为 `needs_review`。
+ * - 每轮同步清理已不在当前活跃 `documents` 中的孤立 `passages / fts_passages` 行。
  */
 
 export interface PassageIndexRow {

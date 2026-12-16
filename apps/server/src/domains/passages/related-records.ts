@@ -27,7 +27,7 @@ export type PassageLinkTargetLookup = (
   startLine: number,
   endLine: number,
   actor?: ActorFilter,
-) => ReadonlySet<string>;
+) => ReadonlyMap<string, string>;
 
 function collectAnchors(anchors: PassageAnchors): PassageFollowupAnchorMatch[] {
   const out: PassageFollowupAnchorMatch[] = [];
@@ -51,8 +51,8 @@ function buildAnchorFtsExpr(value: string): string {
 function matchCommonClues(
   baseAnchors: PassageAnchors,
   candAnchors: PassageAnchors,
-  baseReadableTargets?: ReadonlySet<string>,
-  candReadableTargets?: ReadonlySet<string>,
+  baseReadableTargets?: ReadonlyMap<string, string>,
+  candReadableTargets?: ReadonlyMap<string, string>,
 ): PassageFollowupAnchorMatch[] {
   const matched: PassageFollowupAnchorMatch[] = [];
   const check = (kind: "code" | "version" | "tag", a: readonly string[], b: readonly string[]) => {
@@ -66,16 +66,16 @@ function matchCommonClues(
   check("version", baseAnchors.versions, candAnchors.versions);
   check("tag", baseAnchors.tags, candAnchors.tags);
 
-  if (baseAnchors.wikilinks.length > 0 && candAnchors.wikilinks.length > 0) {
-    const hasTargetCheck = baseReadableTargets !== undefined && candReadableTargets !== undefined;
-    const hasSharedReadableTarget = hasTargetCheck
-      ? [...baseReadableTargets].some((id) => candReadableTargets.has(id))
-      : true;
-    if (hasSharedReadableTarget) {
-      const setB = new Set(candAnchors.wikilinks);
-      for (const v of baseAnchors.wikilinks) {
-        if (setB.has(v)) matched.push({ kind: "wikilink", value: v });
+  if (baseReadableTargets !== undefined && candReadableTargets !== undefined) {
+    for (const [targetDocId, label] of baseReadableTargets) {
+      if (candReadableTargets.has(targetDocId)) {
+        matched.push({ kind: "wikilink", value: label });
       }
+    }
+  } else if (baseAnchors.wikilinks.length > 0 && candAnchors.wikilinks.length > 0) {
+    const setB = new Set(candAnchors.wikilinks);
+    for (const v of baseAnchors.wikilinks) {
+      if (setB.has(v)) matched.push({ kind: "wikilink", value: v });
     }
   }
   return matched;
