@@ -1,4 +1,8 @@
-import { type DocumentAmbiguousWikilink, normalizeTerm } from "@cheeses/shared";
+import {
+  type DocumentAmbiguousWikilink,
+  type DocumentResolvedLink,
+  normalizeTerm,
+} from "@cheeses/shared";
 import { theme } from "antd";
 import { type MouseEvent as ReactMouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import { ConceptHoverCard } from "./ConceptHoverCard";
@@ -9,6 +13,7 @@ import {
   type SelectionAnchor,
   SelectionToolbar,
 } from "./SelectionToolbar";
+import { buildDocumentLinksByLine, openResolvedDocumentLink } from "./document-link-pill";
 import { isLineInFrontmatter, parseFrontmatterPreview } from "./frontmatter-preview";
 import { useConceptHoverCard } from "./useConceptHoverCard";
 import { renderLineTokens } from "./wikilink-pill";
@@ -32,6 +37,8 @@ export interface WikilinkMarkdownPreviewProps {
   targetConceptMap?: Map<string, DocumentConceptTokenInfo>;
   lineBindingByLine?: Map<number, Map<string, DocumentConceptTokenInfo>>;
   ambiguousWikilinks?: DocumentAmbiguousWikilink[];
+  documentLinks?: DocumentResolvedLink[];
+  onOpenDocument?: (documentId: string, lineNo?: number) => void;
   plainTextConcepts?: PlainTextConceptTarget[];
   existingConcepts?: ExistingConceptOption[];
   isLinkingExisting?: boolean;
@@ -65,6 +72,8 @@ export function WikilinkMarkdownPreview({
   targetConceptMap,
   lineBindingByLine,
   ambiguousWikilinks = [],
+  documentLinks = [],
+  onOpenDocument,
   plainTextConcepts,
   existingConcepts = [],
   isLinkingExisting = false,
@@ -259,12 +268,21 @@ export function WikilinkMarkdownPreview({
     });
   };
 
+  const documentLinksByLine = useMemo(
+    () => buildDocumentLinksByLine(documentLinks),
+    [documentLinks],
+  );
+
   const pillDeps = {
     activeEntityKey,
     onSelectConcept,
     lineBindingByLine,
     ambiguousByLineTarget,
     onSelectAmbiguousWikilink: handleSelectAmbiguousWikilink,
+    documentLinksByLine,
+    onOpenDocumentLink: onOpenDocument
+      ? (link: DocumentResolvedLink) => openResolvedDocumentLink(link, onOpenDocument)
+      : undefined,
   };
 
   const renderedLines = entries.map((entry) => {

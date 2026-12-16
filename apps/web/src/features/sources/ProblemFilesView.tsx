@@ -173,6 +173,21 @@ export function ProblemFilesView({ onOpenDocumentLine }: ProblemFilesViewProps) 
                           {formatProblemReason(item)}
                         </span>
                       </div>
+                      {item.readable && item.pii_hits.length > 0 ? (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                          {item.pii_hits.map((hit, hitIdx) => (
+                            <Button
+                              key={`${hit.line}-${hitIdx}`}
+                              size="small"
+                              title={hit.preview}
+                              onClick={() => onOpenDocumentLine(item.document_id, hit.line)}
+                              data-testid={`problem-file-pii-line-${item.document_id}-${hit.line}`}
+                            >
+                              第 {hit.line} 行
+                            </Button>
+                          ))}
+                        </div>
+                      ) : null}
                     </div>
 
                     <div className="flex shrink-0 items-center gap-2">

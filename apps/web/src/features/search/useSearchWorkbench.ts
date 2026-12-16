@@ -2,7 +2,7 @@ import { apiClient } from "@/lib/api-client";
 import { passagesApiClient } from "@/lib/api-client-passages";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
-import type { PassageRecord, SearchConceptHit } from "@cheeses/shared";
+import type { PassageRecord, SearchConceptHit, SearchDocumentHit } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type SearchScopeTab, hitToConceptDisplayNode } from "./search-workbench-helpers";
@@ -18,7 +18,14 @@ export function useSearchWorkbench(initialQuery: string) {
   const [selectedPassageId, setSelectedPassageId] = useState<string>("");
   const [expandedConceptIds, setExpandedConceptIds] = useState<Record<string, boolean>>({});
 
+  const [documents, setDocuments] = useState<SearchDocumentHit[]>([]);
+  const [documentsNextCursor, setDocumentsNextCursor] = useState<string | null>(null);
+  const [documentsLoadingMore, setDocumentsLoadingMore] = useState(false);
+
   const [concepts, setConcepts] = useState<SearchConceptHit[]>([]);
+  const [conceptsNextCursor, setConceptsNextCursor] = useState<string | null>(null);
+  const [conceptsLoadingMore, setConceptsLoadingMore] = useState(false);
+
   const [passages, setPassages] = useState<PassageRecord[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [cursorInvalidated, setCursorInvalidated] = useState(false);
@@ -26,8 +33,11 @@ export function useSearchWorkbench(initialQuery: string) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [refreshTick, setRefreshTick] = useState(0);
+
   const abortRef = useRef<AbortController | null>(null);
   const loadMoreAbortRef = useRef<AbortController | null>(null);
+  const loadMoreDocsAbortRef = useRef<AbortController | null>(null);
+  const loadMoreConceptsAbortRef = useRef<AbortController | null>(null);
   const searchEpochRef = useRef(0);
   const lastQueryKeyRef = useRef<string>("");
 
@@ -48,13 +58,21 @@ export function useSearchWorkbench(initialQuery: string) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: refreshTick 用于手工重查刷新
   useEffect(() => {
     searchEpochRef.current += 1;
+    const epoch = searchEpochRef.current;
     loadMoreAbortRef.current?.abort();
+    loadMoreDocsAbortRef.current?.abort();
+    loadMoreConceptsAbortRef.current?.abort();
     setLoadingMore(false);
+    setDocumentsLoadingMore(false);
+    setConceptsLoadingMore(false);
 
     if (!debouncedQuery) {
       lastQueryKeyRef.current = "";
       abortRef.current?.abort();
+      setDocuments([]);
+      setDocumentsNextCursor(null);
       setConcepts([]);
+      setConceptsNextCursor(null);
       setPassages([]);
       setSelectedConceptId("");
       setSelectedPassageId("");
@@ -80,36 +98,48 @@ export function useSearchWorkbench(initialQuery: string) {
     setError(null);
     setCursorInvalidated(false);
 
+    const searchCall = passagesApiClient.searchScoped
+      ? passagesApiClient.searchScoped(
+          { q: debouncedQuery, scope: "all", limit: PAGE_LIMIT },
+          { signal: controller.signal },
+        )
+      : apiClient.search(debouncedQuery, PAGE_LIMIT, { signal: controller.signal });
+
     Promise.all([
-      apiClient.search(debouncedQuery, PAGE_LIMIT, { signal: controller.signal }),
+      searchCall,
       passagesApiClient.searchPassages(
         { q: debouncedQuery, limit: PAGE_LIMIT, tutorial_mode: tutorialMode },
         { signal: controller.signal },
       ),
     ])
       .then(([searchRes, passageRes]) => {
-        if (controller.signal.aborted) return;
-        setConcepts(searchRes.concepts);
+        if (controller.signal.aborted || epoch !== searchEpochRef.current) return;
+        setDocuments(searchRes.documents ?? []);
+        setDocumentsNextCursor(searchRes.documents_next_cursor ?? null);
+        setConcepts(searchRes.concepts ?? []);
+        setConceptsNextCursor(searchRes.concepts_next_cursor ?? null);
         setPassages(passageRes.items);
         setNextCursor(passageRes.next_cursor);
-        setCursorInvalidated(Boolean(passageRes.cursor_invalidated));
+        setCursorInvalidated(
+          Boolean(searchRes.cursor_invalidated || passageRes.cursor_invalidated),
+        );
         setSelectedConceptId((prev) =>
           prev && searchRes.concepts.some((c) => (c.pending_key ?? c.id) === prev) ? prev : "",
         );
       })
       .catch((err: unknown) => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || epoch !== searchEpochRef.current) return;
         setError(err);
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!controller.signal.aborted && epoch === searchEpochRef.current) setLoading(false);
       });
 
     return () => controller.abort();
   }, [debouncedQuery, tutorialMode, refreshTick]);
 
   const activeConceptHit = useMemo(() => {
-    if (scope === "passages" || !selectedConceptId) return null;
+    if (scope === "passages" || scope === "documents" || !selectedConceptId) return null;
     return concepts.find((c) => (c.pending_key ?? c.id) === selectedConceptId) ?? null;
   }, [concepts, scope, selectedConceptId]);
 
@@ -148,6 +178,9 @@ export function useSearchWorkbench(initialQuery: string) {
       setSelectedPassageId("");
     } else if (nextScope === "passages") {
       setSelectedConceptId("");
+    } else if (nextScope === "documents") {
+      setSelectedConceptId("");
+      setSelectedPassageId("");
     }
   }, []);
 
@@ -167,7 +200,7 @@ export function useSearchWorkbench(initialQuery: string) {
   }, []);
 
   const activePassage = useMemo(() => {
-    if (scope === "concepts" || !selectedPassageId) return null;
+    if (scope === "concepts" || scope === "documents" || !selectedPassageId) return null;
     return passages.find((p) => p.passage_id === selectedPassageId) ?? null;
   }, [passages, scope, selectedPassageId]);
 
@@ -184,7 +217,7 @@ export function useSearchWorkbench(initialQuery: string) {
   );
 
   const activeConceptNode =
-    scope === "passages" || !activeConceptHit
+    scope === "passages" || scope === "documents" || !activeConceptHit
       ? null
       : (conceptNodes.find(
           (item) => item.id === (activeConceptHit.pending_key ?? activeConceptHit.id),
@@ -198,6 +231,74 @@ export function useSearchWorkbench(initialQuery: string) {
       [conceptId]: !prev[conceptId],
     }));
   }, []);
+
+  const handleLoadMoreDocuments = useCallback(async () => {
+    if (!debouncedQuery || !documentsNextCursor || documentsLoadingMore) return;
+    const epoch = searchEpochRef.current;
+    loadMoreDocsAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadMoreDocsAbortRef.current = controller;
+    setDocumentsLoadingMore(true);
+    try {
+      const res = await passagesApiClient.searchScoped(
+        { q: debouncedQuery, scope: "documents", limit: PAGE_LIMIT, cursor: documentsNextCursor },
+        { signal: controller.signal },
+      );
+      if (controller.signal.aborted || epoch !== searchEpochRef.current) return;
+      if (res.cursor_invalidated) {
+        setCursorInvalidated(true);
+        setDocumentsNextCursor(null);
+        toast.warning("索引已更新或知识库已切换，请重新查询");
+        return;
+      }
+      setDocuments((prev) => {
+        const seen = new Set(prev.map((d) => d.id));
+        return [...prev, ...res.documents.filter((d) => !seen.has(d.id))];
+      });
+      setDocumentsNextCursor(res.documents_next_cursor ?? null);
+    } catch (err) {
+      if (controller.signal.aborted || epoch !== searchEpochRef.current) return;
+      toast.error(err instanceof Error ? err.message : "加载更多文档失败");
+    } finally {
+      if (!controller.signal.aborted && epoch === searchEpochRef.current) {
+        setDocumentsLoadingMore(false);
+      }
+    }
+  }, [debouncedQuery, documentsNextCursor, documentsLoadingMore]);
+
+  const handleLoadMoreConcepts = useCallback(async () => {
+    if (!debouncedQuery || !conceptsNextCursor || conceptsLoadingMore) return;
+    const epoch = searchEpochRef.current;
+    loadMoreConceptsAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadMoreConceptsAbortRef.current = controller;
+    setConceptsLoadingMore(true);
+    try {
+      const res = await passagesApiClient.searchScoped(
+        { q: debouncedQuery, scope: "concepts", limit: PAGE_LIMIT, cursor: conceptsNextCursor },
+        { signal: controller.signal },
+      );
+      if (controller.signal.aborted || epoch !== searchEpochRef.current) return;
+      if (res.cursor_invalidated) {
+        setCursorInvalidated(true);
+        setConceptsNextCursor(null);
+        toast.warning("索引已更新或知识库已切换，请重新查询");
+        return;
+      }
+      setConcepts((prev) => {
+        const seen = new Set(prev.map((c) => c.pending_key ?? c.id));
+        return [...prev, ...res.concepts.filter((c) => !seen.has(c.pending_key ?? c.id))];
+      });
+      setConceptsNextCursor(res.concepts_next_cursor ?? null);
+    } catch (err) {
+      if (controller.signal.aborted || epoch !== searchEpochRef.current) return;
+      toast.error(err instanceof Error ? err.message : "加载更多概念失败");
+    } finally {
+      if (!controller.signal.aborted && epoch === searchEpochRef.current) {
+        setConceptsLoadingMore(false);
+      }
+    }
+  }, [debouncedQuery, conceptsNextCursor, conceptsLoadingMore]);
 
   const handleLoadMore = useCallback(async () => {
     if (!debouncedQuery || !nextCursor || loadingMore) return;
@@ -251,7 +352,14 @@ export function useSearchWorkbench(initialQuery: string) {
     setSelectedConceptId: selectConcept,
     selectPassage,
     clearSelection,
+    documents,
+    documentsNextCursor,
+    documentsLoadingMore,
+    handleLoadMoreDocuments,
     conceptNodes,
+    conceptsNextCursor,
+    conceptsLoadingMore,
+    handleLoadMoreConcepts,
     activeConceptNode: activePassage ? null : activeConceptNode,
     activePassage,
     conceptDetail: conceptDetailQuery.data ?? null,

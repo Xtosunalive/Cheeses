@@ -82,6 +82,37 @@ test.describe("v3.6 passages workbench and problem files", () => {
       ["# 联系记录", "", "客服回访记录：联系邮箱 ops-alert@example.com 确认处理结果。"].join("\n"),
     );
 
+    // 剧本 27 自然引用 E2E 夹具
+    writeTextFile(
+      stack.vault.dir,
+      "ops/checklist-ref.md",
+      ["# 回滚检查单", "", "## 执行步骤", "", "第一步切流量。 ^step-1"].join("\n"),
+    );
+    writeTextFile(
+      stack.vault.dir,
+      "notes/scene-ref.md",
+      [
+        "# 现场记录",
+        "",
+        "第一次看 [[checklist-ref#执行步骤]]。",
+        "第二次看 [[checklist-ref#^step-1]]。",
+      ].join("\n"),
+    );
+    writeTextFile(
+      stack.vault.dir,
+      "notes/review-ref.md",
+      ["# 复查记录", "", "核对 [检查单](../ops/checklist-ref.md) 后确认任务被重复投递。"].join(
+        "\n",
+      ),
+    );
+
+    // #132 游标分页与失效重查 E2E 夹具（25 条同词原段，覆盖 20/页 翻页）
+    const paginationLines = ["# 分页批量记录", ""];
+    for (let i = 1; i <= 25; i++) {
+      paginationLines.push(`分页回归词 PGBATCH 第 ${String(i).padStart(2, "0")} 条记录。`, "");
+    }
+    writeTextFile(stack.vault.dir, "notes/pagination-batch.md", paginationLines.join("\n"));
+
     await scanLibraryViaApi(stack.apiBaseUrl);
 
     await fetch(`${stack.apiBaseUrl}${API_PATHS.CONCEPTS}`, {
@@ -200,7 +231,7 @@ test.describe("v3.6 passages workbench and problem files", () => {
     await expect(page.getByTestId("side-panel")).toHaveCount(0);
 
     await page.getByTestId("search-workbench-input").fill("zzzz不存在的词");
-    await expect(page.getByText("未找到匹配的概念或原段，可尝试更换关键词")).toBeVisible();
+    await expect(page.getByText("未找到匹配的文档、概念或原段，可尝试更换关键词")).toBeVisible();
     await expect(page.getByTestId("side-panel")).toHaveCount(0);
 
     await page.getByTestId("search-workbench-input").fill("撤回四月的碎片判断");
@@ -257,5 +288,72 @@ test.describe("v3.6 passages workbench and problem files", () => {
       body: JSON.stringify({}),
     });
     expect(retiredRes.status).toBe(404);
+  });
+
+  test("#132 浏览器 E2E：游标分页加载更多无重复、索引变化后失效提示与一键重查", async ({
+    page,
+  }) => {
+    if (!stack) throw new Error("Isolated stack not started");
+
+    await page.goto(`${stack.webBaseUrl}/#/search?q=PGBATCH`, { waitUntil: "networkidle" });
+    await expect(page.getByTestId("search-passages-section")).toBeVisible();
+    const cards = page.locator('[data-testid^="search-passage-card-"]');
+    await expect(cards).toHaveCount(20);
+    await expect(page.getByTestId("search-load-more")).toBeVisible();
+
+    // 正常翻页：20 -> 25，且无重复 passage_id
+    await page.getByTestId("search-load-more").click();
+    await expect(cards).toHaveCount(25);
+    const ids = await cards.evaluateAll((els) => els.map((el) => el.getAttribute("data-testid")));
+    expect(new Set(ids).size).toBe(25);
+
+    // 重新加载第一页并修改文件+扫库令当前游标失效，点「加载更多」应弹出失效提示并可一键重查
+    await page.reload({ waitUntil: "networkidle" });
+    await expect(cards).toHaveCount(20);
+    writeTextFile(
+      stack.vault.dir,
+      "notes/pagination-extra.md",
+      "# 分页追加\n\n分页回归词 PGBATCH 索引更新触发游标失效。",
+    );
+    await scanLibraryViaApi(stack.apiBaseUrl);
+
+    await page.getByTestId("search-load-more").click();
+    await expect(page.getByTestId("search-cursor-invalidated-alert")).toBeVisible();
+    await page.getByTestId("search-cursor-refresh-btn").click();
+    await expect(page.getByTestId("search-cursor-invalidated-alert")).toHaveCount(0);
+    await expect(cards).toHaveCount(20);
+  });
+
+  test("剧本 27 浏览器 E2E：正文自然链接开目标文档、检查器正反向引用计数与按行往返", async ({
+    page,
+  }) => {
+    if (!stack) throw new Error("Isolated stack not started");
+
+    const treeRes = await fetch(`${stack.apiBaseUrl}${API_PATHS.DOCUMENTS_TREE}`);
+    const treeJson = (await treeRes.json()) as {
+      items: Array<{ id: string; relative_path: string }>;
+    };
+    const sceneDoc = treeJson.items.find((d) => d.relative_path === "notes/scene-ref.md");
+    const checklistDoc = treeJson.items.find((d) => d.relative_path === "ops/checklist-ref.md");
+    if (!sceneDoc || !checklistDoc) {
+      throw new Error("Missing Script 27 fixture documents");
+    }
+
+    await page.goto(`${stack.webBaseUrl}/#/sources/${sceneDoc.id}`, {
+      waitUntil: "networkidle",
+    });
+    await expect(page.getByTestId("doc-references-outgoing")).toBeVisible();
+    await expect(page.getByTestId("doc-references-outgoing")).toContainText("1 篇 2 处");
+
+    // 点击正文自然链接直开《回滚检查单》
+    await page.getByTestId("doc-link-inline").first().click();
+    await expect(page).toHaveURL(new RegExp(`/sources/${checklistDoc.id}`));
+    await expect(page.getByTestId("doc-references-incoming")).toBeVisible();
+    await expect(page.getByTestId("doc-references-incoming")).toContainText("2 篇 3 处");
+
+    // 从反向引用点《现场记录》第 4 行出处跳回来源行
+    await page.getByTestId(`doc-ref-occ-incoming-${sceneDoc.id}-4`).click();
+    await expect(page).toHaveURL(new RegExp(`/sources/${sceneDoc.id}`));
+    await expect(page.locator('[data-line-no="4"][data-highlighted="true"]')).toBeVisible();
   });
 });

@@ -5,6 +5,21 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createInteractiveQueryClient, setupDomShims } from "./helpers/ui-test-utils";
 
+vi.mock("@/lib/api-client-passages", () => ({
+  passagesApiClient: {
+    getDocumentReferences: vi.fn(
+      async (_id: string, query: { direction: "outgoing" | "incoming" }) => ({
+        document_id: "doc-1",
+        direction: query.direction,
+        document_count: 0,
+        occurrence_count: 0,
+        items: [],
+        next_cursor: null,
+      }),
+    ),
+  },
+}));
+
 describe("DocumentInspector (M37 Step 0 pure split)", () => {
   afterEach(() => {
     cleanup();

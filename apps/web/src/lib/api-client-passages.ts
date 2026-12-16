@@ -1,11 +1,15 @@
 import {
   API_PATHS,
+  type DocumentReferencesDirection,
+  type DocumentReferencesResponse,
   type PassageContextQuery,
   type PassageContextResponse,
   type PassageFollowupsResponse,
   type PassageSearchQuery,
   type PassageSearchResponse,
   type ProblemFilesResponse,
+  type SearchResponse,
+  apiPathHelpers,
 } from "@cheeses/shared";
 import { requestJson, withQuery } from "./api-client-core";
 
@@ -66,5 +70,42 @@ export const passagesApiClient = {
     return requestJson<ProblemFilesResponse>(API_PATHS.PASSAGES_PROBLEM_FILES, {
       signal: options?.signal,
     });
+  },
+
+  /** GET /api/search — 工作台按类别（全部/文档/概念）分页续读。 */
+  searchScoped(
+    query: {
+      q: string;
+      scope?: "all" | "documents" | "concepts";
+      limit?: number;
+      cursor?: string;
+    },
+    options?: { signal?: AbortSignal },
+  ): Promise<SearchResponse> {
+    const url = withQuery(API_PATHS.SEARCH, {
+      q: query.q,
+      scope: query.scope,
+      limit: query.limit !== undefined ? String(query.limit) : undefined,
+      cursor: query.cursor,
+    });
+    return requestJson<SearchResponse>(url, { signal: options?.signal });
+  },
+
+  /** GET /api/documents/:id/references — 按方向（本文引用/反向引用）分页读取自然引用。 */
+  getDocumentReferences(
+    documentId: string,
+    query: {
+      direction: DocumentReferencesDirection;
+      limit?: number;
+      cursor?: string;
+    },
+    options?: { signal?: AbortSignal },
+  ): Promise<DocumentReferencesResponse> {
+    const url = withQuery(apiPathHelpers.documentReferences(documentId), {
+      direction: query.direction,
+      limit: query.limit !== undefined ? String(query.limit) : undefined,
+      cursor: query.cursor,
+    });
+    return requestJson<DocumentReferencesResponse>(url, { signal: options?.signal });
   },
 };

@@ -4,6 +4,7 @@ import { DocumentAuthorSection } from "./DocumentAuthorSection";
 import type { DocumentConceptDrawerTarget } from "./DocumentConceptDrawerHost";
 import { DocumentFrontmatterSection } from "./DocumentFrontmatterSection";
 import { DocumentMentionedConceptsPanel } from "./DocumentMentionedConceptsPanel";
+import { DocumentReferencesSection } from "./DocumentReferencesSection";
 import type { DocumentMentionEntry } from "./document-mentions";
 
 export interface DocumentInspectorProps {
@@ -32,6 +33,8 @@ export interface DocumentInspectorProps {
   onJumpLineIndex: (index: number) => void;
   onOpenFullConcept: (entry: DocumentMentionEntry) => void;
   onOpenInGraph: (conceptId: string) => void;
+  onOpenDocument?: (documentId: string, lineNo?: number) => void;
+  onJumpCurrentLine?: (lineNo: number) => void;
   onRunDiscovery: () => void;
   isDiscovering: boolean;
 }
@@ -66,6 +69,8 @@ export function DocumentInspector({
   onJumpLineIndex,
   onOpenFullConcept,
   onOpenInGraph,
+  onOpenDocument,
+  onJumpCurrentLine,
   onRunDiscovery,
   isDiscovering,
 }: DocumentInspectorProps) {
@@ -73,6 +78,11 @@ export function DocumentInspector({
     <SidePanel ariaLabel="文档信息与操作">
       <DocumentAuthorSection documentId={documentId} authorUserId={authorUserId} />
       <DocumentFrontmatterSection contentMarkdown={contentMarkdown} />
+      <DocumentReferencesSection
+        documentId={documentId}
+        onOpenDocument={onOpenDocument}
+        onJumpCurrentLine={onJumpCurrentLine}
+      />
       <DocumentMentionedConceptsPanel
         relativePath={relativePath}
         libraryName={libraryName}

@@ -23,7 +23,7 @@ export interface DocumentDetailViewProps {
   fromConceptId?: string;
   fromConceptName?: string;
   libraryName: string;
-  onSelectDocument?: (documentId: string) => void;
+  onSelectDocument?: (documentId: string, lineNo?: number) => void;
   onOpenCertifiedConcept: (conceptId: string) => void;
   onOpenPendingConcept: (pendingKey: string) => void;
   onOpenInGraph: (conceptId: string) => void;
@@ -95,6 +95,7 @@ export function DocumentDetailView({
     setActiveEntityKey,
     activeLineIndex,
     setActiveLineIndex,
+    setJumpLine,
     drawerTarget,
     setDrawerTarget,
     focusedLine,
@@ -196,6 +197,11 @@ export function DocumentDetailView({
                   : undefined
             }
             onOpenInGraph={onOpenInGraph}
+            onOpenDocument={onSelectDocument}
+            onJumpCurrentLine={(lineNo) => {
+              setActiveEntityKey(null);
+              setJumpLine(lineNo);
+            }}
             onRunDiscovery={() => triggerDiscover()}
             isDiscovering={discoverMutation.isPending}
           />
@@ -248,6 +254,8 @@ export function DocumentDetailView({
                 targetConceptMap={targetConceptMap}
                 lineBindingByLine={lineBindingByLine}
                 ambiguousWikilinks={ambiguousWikilinks}
+                documentLinks={detailQuery.data.document_links}
+                onOpenDocument={onSelectDocument}
                 plainTextConcepts={plainTextConcepts}
                 existingConcepts={existingConceptOptions}
                 isLinkingExisting={linkExistingMutation.isPending}

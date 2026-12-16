@@ -1,6 +1,6 @@
 import type { ConceptDetailResponse, PassageKind, SearchConceptHit } from "@cheeses/shared";
 
-export type SearchScopeTab = "all" | "passages" | "concepts";
+export type SearchScopeTab = "all" | "documents" | "passages" | "concepts";
 
 export const PASSAGE_KIND_LABELS: Record<PassageKind, string> = {
   prose: "正文",
