@@ -1,6 +1,5 @@
 import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { SidePanelSection } from "@/components/shell/SidePanel";
-import { passagesApiClient } from "@/lib/api-client-passages";
 import { toast } from "@/lib/toast";
 import type {
   DocumentReferenceGroup,
@@ -8,137 +7,16 @@ import type {
   DocumentReferencesDirection,
 } from "@cheeses/shared";
 import { Alert, Button, Spin, Typography, theme } from "antd";
-import { useCallback, useEffect, useRef, useState } from "react";
-
-const REF_PAGE_LIMIT = 20;
-
-interface DirectionState {
-  groups: DocumentReferenceGroup[];
-  documentCount: number;
-  occurrenceCount: number;
-  nextCursor: string | null;
-  cursorInvalidated: boolean;
-  loading: boolean;
-  loadingMore: boolean;
-  error: unknown;
-}
-
-const EMPTY_STATE: DirectionState = {
-  groups: [],
-  documentCount: 0,
-  occurrenceCount: 0,
-  nextCursor: null,
-  cursorInvalidated: false,
-  loading: true,
-  loadingMore: false,
-  error: null,
-};
-
-function useDocumentReferencesDirection(
-  documentId: string,
-  direction: DocumentReferencesDirection,
-) {
-  const [state, setState] = useState<DirectionState>(EMPTY_STATE);
-  const [refreshTick, setRefreshTick] = useState(0);
-  const epochRef = useRef(0);
-  const loadMoreAbortRef = useRef<AbortController | null>(null);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: refreshTick 用于手工重试/重查
-  useEffect(() => {
-    epochRef.current += 1;
-    const epoch = epochRef.current;
-    loadMoreAbortRef.current?.abort();
-    const controller = new AbortController();
-    setState((prev) => ({
-      ...prev,
-      loading: true,
-      loadingMore: false,
-      error: null,
-      cursorInvalidated: false,
-    }));
-
-    passagesApiClient
-      .getDocumentReferences(
-        documentId,
-        { direction, limit: REF_PAGE_LIMIT },
-        { signal: controller.signal },
-      )
-      .then((res) => {
-        if (controller.signal.aborted || epoch !== epochRef.current) return;
-        setState({
-          groups: res.items,
-          documentCount: res.document_count,
-          occurrenceCount: res.occurrence_count,
-          nextCursor: res.next_cursor,
-          cursorInvalidated: Boolean(res.cursor_invalidated),
-          loading: false,
-          loadingMore: false,
-          error: null,
-        });
-      })
-      .catch((err: unknown) => {
-        if (controller.signal.aborted || epoch !== epochRef.current) return;
-        setState({
-          ...EMPTY_STATE,
-          loading: false,
-          error: err,
-        });
-      });
-
-    return () => controller.abort();
-  }, [documentId, direction, refreshTick]);
-
-  const loadMore = useCallback(async () => {
-    if (!state.nextCursor || state.loadingMore) return;
-    const epoch = epochRef.current;
-    loadMoreAbortRef.current?.abort();
-    const controller = new AbortController();
-    loadMoreAbortRef.current = controller;
-    setState((prev) => ({ ...prev, loadingMore: true }));
-    try {
-      const res = await passagesApiClient.getDocumentReferences(
-        documentId,
-        { direction, limit: REF_PAGE_LIMIT, cursor: state.nextCursor },
-        { signal: controller.signal },
-      );
-      if (controller.signal.aborted || epoch !== epochRef.current) return;
-      if (res.cursor_invalidated) {
-        setState((prev) => ({
-          ...prev,
-          nextCursor: null,
-          cursorInvalidated: true,
-          loadingMore: false,
-        }));
-        toast.warning("引用列表已更新，请重新加载");
-        return;
-      }
-      setState((prev) => {
-        const seen = new Set(prev.groups.map((g) => g.document_id));
-        return {
-          ...prev,
-          groups: [...prev.groups, ...res.items.filter((g) => !seen.has(g.document_id))],
-          documentCount: res.document_count,
-          occurrenceCount: res.occurrence_count,
-          nextCursor: res.next_cursor,
-          loadingMore: false,
-        };
-      });
-    } catch (err) {
-      if (controller.signal.aborted || epoch !== epochRef.current) return;
-      setState((prev) => ({ ...prev, loadingMore: false }));
-      toast.error(err instanceof Error ? err.message : "加载更多引用失败");
-    }
-  }, [documentId, direction, state.nextCursor, state.loadingMore]);
-
-  const refresh = useCallback(() => setRefreshTick((t) => t + 1), []);
-  return { state, loadMore, refresh };
-}
+import {
+  type DocumentReferencesDirectionState,
+  useDocumentReferencesDirection,
+} from "./useDocumentReferencesDirection";
 
 interface ReferenceDirectionBlockProps {
   title: string;
   emptyText: string;
   direction: DocumentReferencesDirection;
-  state: DirectionState;
+  state: DocumentReferencesDirectionState;
   onRetry: () => void;
   onLoadMore: () => Promise<void>;
   onOpenDocument?: (documentId: string, lineNo?: number) => void;
