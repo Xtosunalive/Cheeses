@@ -123,10 +123,21 @@ describe("docs hygiene guard (ADR-101)", () => {
         fs.writeFileSync(path.join(binDir, "pnpm.cmd"), "@echo off\r\nexit /b 0\r\n", "utf8");
       }
 
+      const stripGitEnv = (source: NodeJS.ProcessEnv, excludePath = false) =>
+        Object.fromEntries(
+          Object.entries(source).filter(([k]) => {
+            const upper = k.toUpperCase();
+            if (upper.startsWith("GIT_")) return false;
+            if (excludePath && upper === "PATH") return false;
+            return true;
+          }),
+        );
+
       const repoDir = path.join(tmpDir, "repo");
       fs.mkdirSync(repoDir, { recursive: true });
+      const gitEnv = stripGitEnv(process.env);
       const runGit = (args: string[]) =>
-        execFileSync("git", args, { cwd: repoDir, encoding: "utf8" }).trim();
+        execFileSync("git", args, { cwd: repoDir, encoding: "utf8", env: gitEnv }).trim();
 
       runGit(["init"]);
       runGit(["config", "user.email", "test@example.com"]);
@@ -136,9 +147,7 @@ describe("docs hygiene guard (ADR-101)", () => {
       runGit(["commit", "-m", "chore: base"]);
       const baseSha = runGit(["rev-parse", "HEAD"]);
 
-      const hookEnv = Object.fromEntries(
-        Object.entries(process.env).filter(([k]) => k.toUpperCase() !== "PATH"),
-      );
+      const hookEnv = stripGitEnv(process.env, true);
       const existingPath = process.env.PATH ?? process.env.Path ?? "";
       hookEnv.PATH = `${binDir}${path.delimiter}${existingPath}`;
 

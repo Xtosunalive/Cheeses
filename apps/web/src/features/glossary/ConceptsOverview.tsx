@@ -1,64 +1,34 @@
-import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
-import { apiClient } from "@/lib/api-client";
-import { queryKeys } from "@/lib/query-keys";
-import type {
-  ConceptCard,
-  ConceptGroup,
-  ConceptGroupBy,
-  ConceptGroupJump,
-  ConceptStatusFilter,
-} from "@cheeses/shared";
+import type { ConceptGroupJump, ConceptStatusFilter } from "@cheeses/shared";
 import { DEFAULT_DOMAIN_ID } from "@cheeses/shared";
-import { useQuery } from "@tanstack/react-query";
-import { Button, Card, Segmented, Spin, Tabs, Tooltip, theme } from "antd";
+import { Button, Segmented, Tabs, Tooltip, theme } from "antd";
 import { Plus } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
-import { ConceptCompactList } from "./ConceptCompactList";
 import { ConceptEmptyState, resolveConceptEmptyVariant } from "./ConceptEmptyState";
 import { ConceptFilterCapsule } from "./ConceptFilterCapsule";
-import { ConceptGroupGrid } from "./ConceptGroupGrid";
 import { ConceptGroupModal } from "./ConceptGroupModal";
 import { ConceptTableView } from "./ConceptTableView";
+import { ConceptsOverviewGroups } from "./ConceptsOverviewGroups";
 import { GlossaryAssistEntry } from "./GlossaryAssistEntry";
-import { PendingGroupList } from "./PendingGroupList";
-import { CentralPendingRelationsPanel } from "./PendingRelationsSection";
-import { SynonymClusterGroups, collectClusterPendingKeys } from "./SynonymClusterGroups";
-import {
-  CONCEPT_STATUS_TABS,
-  computeGroupGridLayout,
-  isConceptOverviewLocalGroupBy,
-  isPendingCardIncluded,
-  useGroupModalRestore,
-  useMeasuredSize,
-} from "./concept-overview-layout";
-import { installPointerTracker } from "./pointer-tracker";
-import {
-  type ConceptOverviewInitialFilters,
-  type ConceptOverviewRouteFilters,
-  useConceptOverviewFilters,
+import { CONCEPT_STATUS_TABS } from "./concept-overview-layout";
+import type {
+  ConceptOverviewInitialFilters,
+  ConceptOverviewRouteFilters,
 } from "./use-concept-overview-filters";
-import { useConceptLocalGrouping } from "./useConceptLocalGrouping";
-import { readConceptViewMemory, writeConceptViewMemory } from "./view-memory";
+import { useConceptsOverviewState } from "./useConceptsOverviewState";
+import { writeConceptViewMemory } from "./view-memory";
 
 export interface ConceptsOverviewProps {
   onOpenCertified: (conceptId: string) => void;
   onOpenPending: (pendingKey: string) => void;
   onOpenCreateConcept: () => void;
-  /** 组卡头 `jump` 直达（服务端已解析目标，App 层负责路由）。 */
   onJumpTarget: (jump: ConceptGroupJump) => void;
-  /** 建图建议证据 `L{n}` 行下钻（v3.1 返工轮 2；缺省时命中行只展示不跳转）。 */
   onOpenDocument?: (documentId: string, lineNo?: number) => void;
   domainId?: string;
   embedded?: boolean;
-  /** v3.5 M32：真空态引导——当前用户可见的待确认候选数与切换到「待我处理」的动作。 */
   pendingCount?: number;
-  /** v3.5 M32：真空态文案中的作用域名；省略即「全部概念」。 */
   scopeLabel?: string;
   onGoPending?: () => void;
-  /** Initial list filters restored from the hash query (AC-R5-04 origin memory). */
   initialFilters?: ConceptOverviewInitialFilters;
-  /** Writes filter changes back so they persist in the hash query. */
   onFiltersChange?: (filters: ConceptOverviewRouteFilters) => void;
 }
 
@@ -77,136 +47,28 @@ export function ConceptsOverview({
   onFiltersChange,
 }: ConceptsOverviewProps) {
   const { token } = theme.useToken();
-  const [viewMode, setViewMode] = useState<"cards" | "table">("cards");
-  const [groupPage, setGroupPage] = useState(() => readConceptViewMemory().groupPage);
-  const [openGroup, setOpenGroup] = useState<{ key: string; page: number } | null>(null);
-  const [hoveredCardKey, setHoveredCardKey] = useState<string | null>(null);
-  useEffect(() => {
-    installPointerTracker();
-  }, []);
-  const [viewportRef, viewportSize] = useMeasuredSize();
-
-  const resetGroupPage = () => {
-    setGroupPage(1);
-    writeConceptViewMemory({ groupPage: 1 });
-  };
-  const { status, selectedTag, searchText, groupBy, listQueryReady, applyFilter, resetFilters } =
-    useConceptOverviewFilters({
-      domainId,
-      initialFilters,
-      onBeforeChange: resetGroupPage,
-      onFiltersChange,
-    });
-
-  const isLocalGroupBy = isConceptOverviewLocalGroupBy(groupBy);
-  // v3.1 M25：本地分组维度不传 server group_by（shared 契约冻结，仅 domain/dir/file 合法）
-  const serverGroupBy: ConceptGroupBy | undefined =
-    groupBy === "dir" || groupBy === "file" ? groupBy : undefined;
-  const queryParams = {
-    status,
-    tag: selectedTag || undefined,
-    ...(domainId ? { domain_id: domainId } : {}),
-    ...(serverGroupBy ? { group_by: serverGroupBy } : {}),
-    q: searchText.trim() || undefined,
-  };
-
-  const listQuery = useQuery({
-    queryKey: queryKeys.concepts(queryParams),
-    queryFn: () => apiClient.listConcepts(queryParams),
-    enabled: listQueryReady,
+  const state = useConceptsOverviewState({
+    domainId,
+    initialFilters,
+    onFiltersChange,
+    onOpenCertified,
+    onOpenPending,
+    onJumpTarget,
   });
-  // 域内默认视角要先等概念类型清单返回（listQueryReady）才发列表请求；这段门控期查询尚未发出，
-  // `isLoading` 为 false 而数据为空，必须连同首次加载一律按「加载中」呈现，绝不把尚未取回的
-  // 列表渲染成空态（UI-CHECKLIST #19 诚实四态）
-  const listLoading = !listQueryReady || listQuery.isLoading;
 
-  const counts = listQuery.data?.counts ?? { all: 0, pending: 0, certified: 0, invalid: 0 };
-  const tags = listQuery.data?.tags ?? [];
-  const items = listQuery.data?.items ?? [];
-  const groups: ConceptGroup[] = listQuery.data?.groups ?? [];
-
-  // v3.1 M25：本地分组维度（type / lifecycle）的成员归组与组级汇总——计数一律与成员
-  // 同源本地聚合（终验裁决 #64 硬伤 2），任何筛选态下组头计数与组内详情一致。
-  const { displayGroups, groupSummaryTotalsByKey } = useConceptLocalGrouping({
-    groupBy,
-    items,
-    serverGroups: groups,
-  });
-  // M9：待确认页签顶部的同义归并建议组（仅 status=pending 且存在建议时渲染）。
-  const clusters = listQuery.data?.clusters ?? [];
-  const showClusters = status === "pending" && clusters.length > 0;
-  const excludedPendingKeys = useMemo(() => collectClusterPendingKeys(clusters), [clusters]);
-  const visibleItems = useMemo(
-    () => items.filter(isPendingCardIncluded(excludedPendingKeys)),
-    [items, excludedPendingKeys],
-  );
-  const groupDomainNames = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const g of groups) {
-      if (g.jump?.kind === "domain") map.set(g.jump.domain_id, g.label);
-    }
-    return map;
-  }, [groups]);
-
-  const isGridTab = status === "all" || status === "certified";
-  const { cols, pageSize, totalPages, displayPage } = computeGroupGridLayout(
-    viewportSize,
-    displayGroups.length,
-    groupPage,
-  );
-
-  useEffect(() => {
-    if (groupPage > totalPages) {
-      setGroupPage(totalPages);
-      writeConceptViewMemory({ groupPage: totalPages });
-    }
-  }, [groupPage, totalPages]);
-
-  useGroupModalRestore(Boolean(listQuery.data), displayGroups, setOpenGroup);
-
-  const handlePageChange = (page: number) => {
-    setGroupPage(page);
-    writeConceptViewMemory({ groupPage: page });
-  };
-
-  const openGroupModal = (group: ConceptGroup) => {
-    setOpenGroup({ key: group.key, page: 1 });
-    writeConceptViewMemory({ openGroupKey: group.key, openGroupPage: 1 });
-  };
-
-  const closeGroupModal = () => {
-    setOpenGroup(null);
-    writeConceptViewMemory({ openGroupKey: null, openGroupPage: 1 });
-  };
-  const openCard = (card: ConceptCard) => {
-    if (card.certification === "pending") {
-      onOpenPending(card.pending_key ?? card.id);
-    } else {
-      onOpenCertified(card.id);
-    }
-  };
-  const handleJumpTarget = (jump: ConceptGroupJump) => {
-    writeConceptViewMemory({ openGroupKey: null, openGroupPage: 1 });
-    onJumpTarget(jump);
-  };
-  const openGroupData = openGroup
-    ? (displayGroups.find((group) => group.key === openGroup.key) ?? null)
-    : null;
-
-  // v3.5 M32（UI-CHECKLIST #19）：三种列表形态共用同一空态推导——真空 / 筛选无结果 / 待确认候选另页处理
   const emptyState = (
     <ConceptEmptyState
       variant={resolveConceptEmptyVariant({
-        totalCount: counts.all,
-        status,
-        hasTag: Boolean(selectedTag),
-        hasQuery: Boolean(searchText.trim()),
+        totalCount: state.counts.all,
+        status: state.status,
+        hasTag: Boolean(state.selectedTag),
+        hasQuery: Boolean(state.searchText.trim()),
         inCustomDomain: Boolean(domainId) && domainId !== DEFAULT_DOMAIN_ID,
       })}
       scopeLabel={scopeLabel}
       onCreateConcept={onOpenCreateConcept}
       onGoPending={pendingCount > 0 ? onGoPending : undefined}
-      onResetFilters={resetFilters}
+      onResetFilters={state.resetFilters}
     />
   );
 
@@ -225,17 +87,15 @@ export function ConceptsOverview({
         }}
       >
         <div className="mx-auto max-w-[960px] space-y-2">
-          {/* v3.5 M32：左查右做——胶囊撑满整行余宽，「治理 ▾」与主操作「新建概念」成组贴右（主操作最右，ADR-066）；
-              窄窗折行时该组靠 ml-auto 仍贴右 */}
           <div className="flex flex-wrap items-center gap-2.5">
             <ConceptFilterCapsule
-              searchText={searchText}
-              onSearchChange={(q) => applyFilter({ q })}
-              tags={tags}
-              selectedTag={selectedTag}
-              onTagChange={(tag) => applyFilter({ tag })}
-              groupBy={groupBy}
-              onGroupByChange={(nextGroupBy) => applyFilter({ groupBy: nextGroupBy })}
+              searchText={state.searchText}
+              onSearchChange={(q) => state.applyFilter({ q })}
+              tags={state.tags}
+              selectedTag={state.selectedTag}
+              onTagChange={(tag) => state.applyFilter({ tag })}
+              groupBy={state.groupBy}
+              onGroupByChange={(nextGroupBy) => state.applyFilter({ groupBy: nextGroupBy })}
               inDomain={Boolean(domainId)}
             />
             <div className="ml-auto flex flex-nowrap items-center gap-2.5">
@@ -257,14 +117,14 @@ export function ConceptsOverview({
           </div>
           <Tabs
             size="small"
-            activeKey={status}
-            onChange={(key) => applyFilter({ status: key as ConceptStatusFilter })}
+            activeKey={state.status}
+            onChange={(key) => state.applyFilter({ status: key as ConceptStatusFilter })}
             tabBarStyle={{ marginBottom: 0 }}
             tabBarExtraContent={
               <Segmented<"cards" | "table">
                 size="small"
-                value={viewMode}
-                onChange={setViewMode}
+                value={state.viewMode}
+                onChange={state.setViewMode}
                 options={[
                   { label: "组卡", value: "cards" },
                   { label: "表格", value: "table" },
@@ -279,7 +139,7 @@ export function ConceptsOverview({
                 <span data-testid={tab.testId} className="inline-flex items-center gap-1.5">
                   <span>{tab.label}</span>
                   <span className="tabular-nums" style={{ color: token.colorTextTertiary }}>
-                    {counts[tab.key]}
+                    {state.counts[tab.key]}
                   </span>
                 </span>
               ),
@@ -288,100 +148,67 @@ export function ConceptsOverview({
         </div>
       </div>
 
-      <div ref={viewportRef} className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+      <div ref={state.viewportRef} className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
         <div className="mx-auto flex max-w-[960px] flex-col gap-3">
-          {viewMode === "table" ? (
+          {state.viewMode === "table" ? (
             <ConceptTableView
-              items={visibleItems}
-              domainNameById={groupDomainNames}
-              groupDimension={isLocalGroupBy ? groupBy : undefined}
-              isLoading={listLoading}
-              isError={listQuery.isError}
-              error={listQuery.error}
-              onRetry={() => void listQuery.refetch()}
-              onResetFilters={resetFilters}
+              items={state.visibleItems}
+              domainNameById={state.groupDomainNames}
+              groupDimension={
+                state.isLocalGroupBy ? (state.groupBy as "type" | "lifecycle") : undefined
+              }
+              isLoading={state.listLoading}
+              isError={state.listQuery.isError}
+              error={state.listQuery.error}
+              onRetry={() => void state.listQuery.refetch()}
+              onResetFilters={state.resetFilters}
               emptyState={emptyState}
               onOpenCertified={onOpenCertified}
               onOpenPending={onOpenPending}
             />
-          ) : listLoading ? (
-            <div className="flex justify-center py-12" data-testid="concept-list-loading">
-              <Spin />
-            </div>
-          ) : listQuery.isError ? (
-            <Card size="small">
-              {/* AC-R7-07 诚实四态：就近重试，绝不伪装空列表 */}
-              <QueryErrorState
-                error={listQuery.error}
-                onRetry={() => void listQuery.refetch()}
-                compact
-              />
-            </Card>
           ) : (
-            <>
-              {showClusters ? (
-                <SynonymClusterGroups
-                  clusters={clusters}
-                  items={items}
-                  onOpenPending={onOpenPending}
-                  onOpenConcept={onOpenCertified}
-                />
-              ) : null}
-              <CentralPendingRelationsPanel
-                enabled={status === "pending" && !domainId}
-                onOpenPending={onOpenPending}
-                onOpenConcept={onOpenCertified}
-              />
-              {visibleItems.length === 0 ? (
-                showClusters ? null : (
-                  <Card className="py-8" data-testid="concept-list-empty">
-                    {emptyState}
-                  </Card>
-                )
-              ) : isGridTab ? (
-                <ConceptGroupGrid
-                  groups={displayGroups}
-                  groupBy={groupBy}
-                  groupSummaryTotalsByKey={groupSummaryTotalsByKey}
-                  cols={cols}
-                  pageSize={pageSize}
-                  page={displayPage}
-                  onPageChange={handlePageChange}
-                  hoveredCardKey={hoveredCardKey}
-                  onHoverCardKeyChange={setHoveredCardKey}
-                  onOpenGroup={openGroupModal}
-                  onOpenCard={openCard}
-                  onJump={handleJumpTarget}
-                />
-              ) : status === "pending" ? (
-                // ADR-095：待确认候选按分节隔离选择，每个分组头带本组全选与批量操作
-                <PendingGroupList
-                  groups={displayGroups}
-                  excludedPendingKeys={excludedPendingKeys}
-                  onOpenCard={openCard}
-                />
-              ) : (
-                <ConceptCompactList
-                  groups={displayGroups}
-                  groupBy={groupBy}
-                  excludedPendingKeys={excludedPendingKeys}
-                  onOpenCard={openCard}
-                />
-              )}
-            </>
+            <ConceptsOverviewGroups
+              listLoading={state.listLoading}
+              isError={state.listQuery.isError}
+              error={state.listQuery.error}
+              onRetry={() => void state.listQuery.refetch()}
+              showClusters={state.showClusters}
+              clusters={state.clusters}
+              items={state.items}
+              visibleItems={state.visibleItems}
+              status={state.status}
+              domainId={domainId}
+              isGridTab={state.isGridTab}
+              displayGroups={state.displayGroups}
+              groupBy={state.groupBy}
+              groupSummaryTotalsByKey={state.groupSummaryTotalsByKey}
+              cols={state.cols}
+              pageSize={state.pageSize}
+              displayPage={state.displayPage}
+              hoveredCardKey={state.hoveredCardKey}
+              excludedPendingKeys={state.excludedPendingKeys}
+              emptyState={emptyState}
+              onPageChange={state.handlePageChange}
+              onHoverCardKeyChange={state.setHoveredCardKey}
+              onOpenGroup={state.openGroupModal}
+              onOpenCard={state.openCard}
+              onJump={state.handleJumpTarget}
+              onOpenPending={onOpenPending}
+              onOpenCertified={onOpenCertified}
+            />
           )}
         </div>
       </div>
 
       <ConceptGroupModal
-        open={Boolean(openGroup)}
-        group={openGroupData}
-        groupBy={groupBy}
-        initialPage={openGroup?.page ?? 1}
-        onClose={closeGroupModal}
-        hoveredCardKey={hoveredCardKey}
-        onHoverCardKeyChange={setHoveredCardKey}
-        onOpenCard={openCard}
+        open={Boolean(state.openGroup)}
+        group={state.openGroupData}
+        groupBy={state.groupBy}
+        initialPage={state.openGroup?.page ?? 1}
+        onClose={state.closeGroupModal}
+        hoveredCardKey={state.hoveredCardKey}
+        onHoverCardKeyChange={state.setHoveredCardKey}
+        onOpenCard={state.openCard}
         onPageChange={(page) => writeConceptViewMemory({ openGroupPage: page })}
       />
     </div>

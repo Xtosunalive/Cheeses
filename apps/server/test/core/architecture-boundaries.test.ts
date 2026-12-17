@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { MCP_TOOL_NAME_SET } from "@cheeses/shared";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import {
   POLICY_DISK_PRIMITIVES,
@@ -545,6 +546,435 @@ describe("Architecture v1.3 policy foundation guards (ADR-073 / AC-R13-03)", () 
       }
     }
     expect(violations).toEqual([]);
+  });
+
+  function evaluateFrozenFilesOverLimit(
+    sources: ReadonlyArray<{ rel: string; text: string }>,
+    frozenFiles: ReadonlySet<string>,
+    limit = 380,
+  ): string[] {
+    const actualOver = new Map<string, number>();
+    for (const { rel, text } of sources) {
+      const lineCount = text.replace(/\r?\n$/, "").split(/\r?\n/).length;
+      if (lineCount > limit) {
+        actualOver.set(rel, lineCount);
+      }
+    }
+
+    const violations: string[] = [];
+    for (const [rel, lineCount] of actualOver) {
+      if (!frozenFiles.has(rel)) {
+        violations.push(`新增超过 ${limit} 行文件（禁止新增）: ${rel} (${lineCount} lines)`);
+      }
+    }
+    for (const rel of frozenFiles) {
+      if (!actualOver.has(rel)) {
+        violations.push(
+          `文件已 ≤ ${limit} 行或已移除，请从 FROZEN_FILES_OVER_380 同步移除: ${rel}`,
+        );
+      }
+    }
+    return violations;
+  }
+
+  function evaluateFrozenFunctionsOverLimit(
+    sources: ReadonlyArray<{ rel: string; text: string }>,
+    frozenFunctions: ReadonlySet<string>,
+    limit = 200,
+  ): string[] {
+    const occurrences: Array<{
+      key: string;
+      span: number;
+      line: number;
+      canMatchFrozen: boolean;
+    }> = [];
+    for (const { rel, text } of sources) {
+      const sf = ts.createSourceFile(
+        rel,
+        text,
+        ts.ScriptTarget.Latest,
+        true,
+        rel.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+      );
+      const visit = (node: ts.Node) => {
+        if (
+          (ts.isFunctionDeclaration(node) ||
+            ts.isFunctionExpression(node) ||
+            ts.isArrowFunction(node) ||
+            ts.isMethodDeclaration(node) ||
+            ts.isConstructorDeclaration(node) ||
+            ts.isGetAccessorDeclaration(node) ||
+            ts.isSetAccessorDeclaration(node)) &&
+          node.body
+        ) {
+          const start = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+          const end = sf.getLineAndCharacterOfPosition(node.getEnd()).line + 1;
+          const span = end - start + 1;
+          if (span > limit) {
+            let name = "(anonymous)";
+            if (ts.isConstructorDeclaration(node)) name = "constructor";
+            else if (node.name && ts.isIdentifier(node.name)) name = node.name.text;
+            else if (ts.isVariableDeclaration(node.parent) && ts.isIdentifier(node.parent.name)) {
+              name = node.parent.name.text;
+            } else if (ts.isPropertyAssignment(node.parent) && ts.isIdentifier(node.parent.name)) {
+              name = node.parent.name.text;
+            }
+            const canMatchFrozen =
+              ts.isFunctionDeclaration(node) &&
+              Boolean(node.name && ts.isIdentifier(node.name)) &&
+              node.parent === sf;
+            occurrences.push({ key: `${rel}#${name}`, span, line: start, canMatchFrozen });
+          }
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+    }
+
+    const frozenMatchedCounts = new Map<string, number>();
+    const violations: string[] = [];
+    for (const occ of occurrences) {
+      if (!occ.canMatchFrozen || !frozenFunctions.has(occ.key)) {
+        violations.push(
+          `新增超过 ${limit} 行函数（禁止新增）: ${occ.key} (${occ.span} lines, line ${occ.line})`,
+        );
+        continue;
+      }
+      const nextCount = (frozenMatchedCounts.get(occ.key) ?? 0) + 1;
+      frozenMatchedCounts.set(occ.key, nextCount);
+      if (nextCount > 1) {
+        violations.push(
+          `同文件存在同名或重复超限函数（禁止复用冻结豁免）: ${occ.key} (${occ.span} lines, line ${occ.line})`,
+        );
+      }
+    }
+    for (const key of frozenFunctions) {
+      if ((frozenMatchedCounts.get(key) ?? 0) === 0) {
+        violations.push(
+          `函数已 ≤ ${limit} 行或已移除，请从 FROZEN_FUNCTIONS_OVER_200 同步移除: ${key}`,
+        );
+      }
+    }
+    return violations;
+  }
+
+  it("freezes files over 380 lines (shrink-only; remove entries once split)", () => {
+    const FROZEN_FILES_OVER_380 = new Set([
+      "packages/shared/src/entities.ts",
+      "apps/server/src/core/block-patcher.ts",
+      "apps/server/src/core/command-assist.ts",
+      "apps/server/src/core/command-proposals.ts",
+      "apps/server/src/core/command.ts",
+      "apps/server/src/core/local-security.ts",
+      "apps/server/src/core/validator.ts",
+      "apps/server/src/domains/ai/discovery-job-runner.ts",
+      "apps/server/src/domains/assist/relation-suggester.ts",
+      "apps/server/src/domains/governance/change-proposal-service.ts",
+      "apps/server/src/domains/governance/proposal-execution.ts",
+      "apps/server/src/domains/ontology/service.ts",
+      "apps/web/src/features/glossary/CertifiedDetailSections.tsx",
+      "apps/web/src/features/glossary/ConceptFormFields.tsx",
+      "apps/web/src/features/glossary/ConceptTableView.tsx",
+      "apps/web/src/features/glossary/DedupeCandidatesDrawer.tsx",
+      "apps/web/src/features/glossary/RelationSuggestionsDrawer.tsx",
+      "apps/web/src/features/sources/SelectionToolbar.tsx",
+      "apps/web/src/features/sources/frontmatter-preview.ts",
+      "apps/web/src/lib/api-client.ts",
+    ]);
+
+    const sources = [
+      ...collectTsFiles(SHARED_SRC),
+      ...collectTsFiles(SERVER_SRC),
+      ...collectTsFiles(WEB_SRC),
+    ].map((file) => ({
+      rel: path.relative(REPO_ROOT, file).split(path.sep).join("/"),
+      text: fs.readFileSync(file, "utf8"),
+    }));
+
+    expect(evaluateFrozenFilesOverLimit(sources, FROZEN_FILES_OVER_380, 380)).toEqual([]);
+  });
+
+  it("enforces <= 200 lines per function/component with a shrink-only frozen baseline", () => {
+    const FROZEN_FUNCTIONS_OVER_200 = new Set([
+      "apps/server/src/domains/documents/document-mentions.ts#buildDocumentMentionsProjection",
+      "apps/web/src/AppWorkspace.tsx#AppWorkspace",
+      "apps/web/src/components/shell/ActiveExpansionCard.tsx#ActiveExpansionCard",
+      "apps/web/src/components/shell/AuthGate.tsx#AuthGate",
+      "apps/web/src/components/shell/ManageLibrariesModal.tsx#ManageLibrariesModal",
+      "apps/web/src/components/shell/ZoneDocTreePicker.tsx#ZoneDocTreePicker",
+      "apps/web/src/features/glossary/AliasGlossaryDrawer.tsx#AliasGlossaryDrawer",
+      "apps/web/src/features/glossary/CertifiedDetailMainSections.tsx#CertifiedDetailMainSections",
+      "apps/web/src/features/glossary/ConceptDetailEditForm.tsx#ConceptDetailEditForm",
+      "apps/web/src/features/glossary/ConceptTableView.tsx#ConceptTableView",
+      "apps/web/src/features/glossary/ConceptTypesDrawer.tsx#ConceptTypesDrawer",
+      "apps/web/src/features/glossary/CreateConceptDialog.tsx#CreateConceptDialog",
+      "apps/web/src/features/glossary/DedupeCandidatesDrawer.tsx#DedupeCandidatesDrawer",
+      "apps/web/src/features/glossary/GlossaryWorkspace.tsx#GlossaryWorkspace",
+      "apps/web/src/features/glossary/PendingConceptDetail.tsx#PendingConceptDetail",
+      "apps/web/src/features/glossary/PendingGroupSection.tsx#PendingGroupSection",
+      "apps/web/src/features/glossary/PendingRelationsSection.tsx#PendingRelationsSection",
+      "apps/web/src/features/glossary/RelationSuggestionsDrawer.tsx#RelationSuggestionsDrawer",
+      "apps/web/src/features/glossary/SynonymClusterGroups.tsx#SynonymClusterGroups",
+      "apps/web/src/features/glossary/WikiDraftSection.tsx#WikiDraftSection",
+      "apps/web/src/features/glossary/ZoneDetailPage.tsx#ZoneDetailPage",
+      "apps/web/src/features/glossary/ZoneFormCards.tsx#ZoneFormCards",
+      "apps/web/src/features/governance/ProposalReviewDrawer.tsx#ProposalReviewDrawer",
+      "apps/web/src/features/graph/GraphCanvas.tsx#GraphCanvas",
+      "apps/web/src/features/graph/graph-layout.ts#computeFullGraphLayout",
+      "apps/web/src/features/search/GlobalSearchModal.tsx#GlobalSearchModal",
+      "apps/web/src/features/search/SearchPassageCard.tsx#SearchPassageCard",
+      "apps/web/src/features/search/SearchPassagePreviewPanel.tsx#SearchPassagePreviewPanel",
+      "apps/web/src/features/settings/AiModelRow.tsx#AiModelRow",
+      "apps/web/src/features/settings/BackupRestorePanel.tsx#BackupRestorePanel",
+      "apps/web/src/features/settings/LogsPanel.tsx#LogsPanel",
+      "apps/web/src/features/settings/McpTokensCard.tsx#McpTokensCard",
+      "apps/web/src/features/settings/OrgDirectoryPanel.tsx#OrgDirectoryPanel",
+      "apps/web/src/features/sources/ConceptHoverCard.tsx#ConceptHoverCard",
+      "apps/web/src/features/sources/DocumentConceptReadingCard.tsx#DocumentConceptReadingCard",
+      "apps/web/src/features/sources/DocumentDetailHeaderBar.tsx#DocumentDetailHeaderBar",
+      "apps/web/src/features/sources/DocumentMentionedConceptsPanel.tsx#DocumentMentionedConceptsPanel",
+      "apps/web/src/features/sources/DocumentTreeRows.tsx#DocumentTreeRows",
+      "apps/web/src/features/sources/DocumentsInboxOverview.tsx#DocumentsInboxOverview",
+      "apps/web/src/features/sources/ExcludedDirsCollapse.tsx#ExcludedDirsCollapse",
+      "apps/web/src/features/sources/QuickCreateConceptForm.tsx#QuickCreateConceptForm",
+      "apps/web/src/features/sources/SelectionToolbar.tsx#SelectionToolbar",
+    ]);
+
+    const sources = [
+      ...collectTsFiles(SHARED_SRC),
+      ...collectTsFiles(SERVER_SRC),
+      ...collectTsFiles(WEB_SRC),
+    ].map((file) => ({
+      rel: path.relative(REPO_ROOT, file).split(path.sep).join("/"),
+      text: fs.readFileSync(file, "utf8"),
+    }));
+
+    expect(evaluateFrozenFunctionsOverLimit(sources, FROZEN_FUNCTIONS_OVER_200, 200)).toEqual([]);
+  });
+
+  it("validates 200/201 function AST kinds, 380/381 file limits, overload skipping, scope collisions, and frozen removal on synthetic sources", () => {
+    const pad = (n: number) =>
+      Array.from({ length: n }, (_, i) => `  const _v${i} = ${i};`).join("\n");
+
+    // 1. File line limit: 380 passes, 381 fails, stale frozen entry flagged
+    const file380 = Array.from({ length: 380 }, (_, i) => `export const f${i} = ${i};`).join("\n");
+    const file381 = Array.from({ length: 381 }, (_, i) => `export const f${i} = ${i};`).join("\n");
+    expect(
+      evaluateFrozenFilesOverLimit(
+        [
+          { rel: "ok.ts", text: file380 },
+          { rel: "bad.ts", text: file381 },
+        ],
+        new Set(["stale.ts"]),
+        380,
+      ),
+    ).toEqual([
+      "新增超过 380 行文件（禁止新增）: bad.ts (381 lines)",
+      "文件已 ≤ 380 行或已移除，请从 FROZEN_FILES_OVER_380 同步移除: stale.ts",
+    ]);
+
+    // 2. Function line limit: 200 passes across all 7 AST kinds + overloads/interfaces without bodies
+    const ok200Ts = `
+export interface ServiceApi {
+  compute(a: string): number;
+  get value(): number;
+}
+export function overloaded(x: string): string;
+export function overloaded(x: number): number;
+export function overloaded(x: string | number): string | number {
+${pad(197)}
+  return x;
+}
+export const fnExprOk = function fnExprNamed() {
+${pad(198)}
+};
+export class OkClass {
+  constructor(a: string);
+  constructor(a?: string) {
+${pad(197)}
+    void a;
+  }
+  methodOk() {
+${pad(198)}
+  }
+  get propOk(): number {
+${pad(197)}
+    return 1;
+  }
+  set propOk(v: number) {
+${pad(197)}
+    void v;
+  }
+}
+`;
+    const ok200Jsx = `
+export const OkCard = () => {
+${pad(197)}
+  return <div>ok</div>;
+};
+`;
+    expect(
+      evaluateFrozenFunctionsOverLimit(
+        [
+          { rel: "ok.ts", text: ok200Ts },
+          { rel: "OkCard.tsx", text: ok200Jsx },
+        ],
+        new Set(),
+        200,
+      ),
+    ).toEqual([]);
+
+    // 3. 201-line violations across all 7 AST kinds + same-file scope collision + multiple anonymous + frozen reuse + stale frozen entry
+    const bad201Ts = `
+export function fnDeclBad() {
+${pad(199)}
+}
+export const fnExprBad = function () {
+${pad(199)}
+};
+export class BadClassA {
+  constructor() {
+${pad(199)}
+  }
+  methodBad() {
+${pad(199)}
+  }
+  get accBad(): number {
+${pad(198)}
+    return 1;
+  }
+  set accBad(v: number) {
+${pad(198)}
+    void v;
+  }
+}
+export class BadClassB {
+  methodBad() {
+${pad(199)}
+  }
+}
+export const anonList = [
+  () => {
+${pad(199)}
+  },
+  () => {
+${pad(199)}
+  },
+];
+`;
+    const bad201Jsx = `
+export const BadCard = () => {
+${pad(198)}
+  return <div>bad</div>;
+};
+`;
+    const resBad = evaluateFrozenFunctionsOverLimit(
+      [
+        { rel: "bad.ts", text: bad201Ts },
+        { rel: "BadCard.tsx", text: bad201Jsx },
+      ],
+      new Set(["bad.ts#fnDeclBad", "bad.ts#staleRemoved"]),
+      200,
+    );
+    expect(resBad).toEqual([
+      expect.stringContaining("bad.ts#fnExprBad (201 lines"),
+      expect.stringContaining("bad.ts#constructor (201 lines"),
+      expect.stringContaining("bad.ts#methodBad (201 lines"),
+      expect.stringContaining("bad.ts#accBad (201 lines"),
+      expect.stringContaining("bad.ts#accBad (201 lines"),
+      expect.stringContaining("bad.ts#methodBad (201 lines"),
+      expect.stringContaining("bad.ts#(anonymous) (201 lines"),
+      expect.stringContaining("bad.ts#(anonymous) (201 lines"),
+      expect.stringContaining("BadCard.tsx#BadCard (201 lines"),
+      "函数已 ≤ 200 行或已移除，请从 FROZEN_FUNCTIONS_OVER_200 同步移除: bad.ts#staleRemoved",
+    ]);
+
+    // 4. 冻结豁免防同名接替：仅源文件顶层有名 FunctionDeclaration 可匹配 FROZEN_FUNCTIONS_OVER_200
+    const frozenKey = "apps/web/src/AppWorkspace.tsx#AppWorkspace";
+    const frozenSet = new Set([frozenKey]);
+    const fileRel = "apps/web/src/AppWorkspace.tsx";
+
+    // 4a. 旧顶层 AppWorkspace 缩至 <= 200，同文件 Other.AppWorkspace() 新增 201 行 -> 同时报新方法超限与旧豁免应移除
+    const methodTakeoverSrc = `
+export function AppWorkspace() {
+  return null;
+}
+export class Other {
+  AppWorkspace() {
+${pad(199)}
+  }
+}
+`;
+    expect(
+      evaluateFrozenFunctionsOverLimit([{ rel: fileRel, text: methodTakeoverSrc }], frozenSet, 200),
+    ).toEqual([
+      expect.stringContaining(`新增超过 200 行函数（禁止新增）: ${frozenKey} (201 lines`),
+      `函数已 ≤ 200 行或已移除，请从 FROZEN_FUNCTIONS_OVER_200 同步移除: ${frozenKey}`,
+    ]);
+
+    // 4b. 同名嵌套函数接替（确保仅判断 FunctionDeclaration 节点类型也会被拦住）
+    const nestedTakeoverSrc = `
+export function AppWorkspace() {
+  return null;
+}
+export function outerWrapper() {
+  function AppWorkspace() {
+${pad(199)}
+  }
+  return AppWorkspace;
+}
+`;
+    expect(
+      evaluateFrozenFunctionsOverLimit(
+        [{ rel: fileRel, text: nestedTakeoverSrc }],
+        new Set([frozenKey, `${fileRel}#outerWrapper`]),
+        200,
+      ),
+    ).toEqual([
+      expect.stringContaining(`新增超过 200 行函数（禁止新增）: ${frozenKey} (201 lines`),
+      `函数已 ≤ 200 行或已移除，请从 FROZEN_FUNCTIONS_OVER_200 同步移除: ${frozenKey}`,
+    ]);
+
+    // 4c. 原函数与同名方法同时超限 -> 原函数豁免，同名方法仍拦截
+    const bothOverSrc = `
+export function AppWorkspace() {
+${pad(199)}
+}
+export class Other {
+  AppWorkspace() {
+${pad(199)}
+  }
+}
+`;
+    expect(
+      evaluateFrozenFunctionsOverLimit([{ rel: fileRel, text: bothOverSrc }], frozenSet, 200),
+    ).toEqual([
+      expect.stringContaining(`新增超过 200 行函数（禁止新增）: ${frozenKey} (201 lines`),
+    ]);
+
+    // 4d. 旧项单独缩短 -> 仅报旧豁免应移除
+    const shrunkOnlySrc = `
+export function AppWorkspace() {
+  return null;
+}
+`;
+    expect(
+      evaluateFrozenFunctionsOverLimit([{ rel: fileRel, text: shrunkOnlySrc }], frozenSet, 200),
+    ).toEqual([`函数已 ≤ 200 行或已移除，请从 FROZEN_FUNCTIONS_OVER_200 同步移除: ${frozenKey}`]);
+
+    // 4e. 普通行号移动（上方增删注释/空行）-> 仍匹配顶层豁免且零违规
+    const shiftedSrc = `
+// header line 1
+// header line 2
+// header line 3
+
+export function AppWorkspace() {
+${pad(199)}
+}
+`;
+    expect(
+      evaluateFrozenFunctionsOverLimit([{ rel: fileRel, text: shiftedSrc }], frozenSet, 200),
+    ).toEqual([]);
   });
 });
 

@@ -1,21 +1,14 @@
 import fs from "node:fs";
-import {
-  type AuthContext,
-  CheesesError,
-  DEFAULT_DOMAIN_ID,
-  type DocumentDetailResponse,
-  type DocumentResolvedDomain,
-} from "@cheeses/shared";
+import { type AuthContext, CheesesError, type DocumentDetailResponse } from "@cheeses/shared";
 import { assertPathInSandbox } from "../../boot/sandbox.js";
 import type { AuditChainManager } from "../../core/audit-chain.js";
-import { isBlacklistedRelPath, stripIgnorePathSlashes } from "../../core/ignore-paths.js";
+import { isBlacklistedRelPath } from "../../core/ignore-paths.js";
 import { loadCurrentSource } from "../../core/loader-current-source.js";
 import { canActorSeeAuthor } from "../../core/member-source-dirs.js";
-import { evaluatePolicy } from "../../core/policy.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import { extractSourceTags } from "../../core/source-tags.js";
 import type { DiscovererPort } from "../discovery/index.js";
-import { listDocumentLinkedConcepts, resolveDocumentDomains } from "../ontology/index.js";
+import { resolveDocumentDetailDomainAndPolicy } from "./detail-domain-policy.js";
 import { buildDocumentMentionsProjection } from "./document-mentions.js";
 import { listValidCertifiedConcepts } from "./scanner.js";
 
@@ -106,51 +99,14 @@ export function getDocumentDetailCore(
   //（零缓存零过期：本函数不走任何派生列缓存，直接以当前 store 快照实时解析）。
   const ontology = store.getOntology();
   const { access_policy } = store.getAccessPolicyState();
-  const linkedConcepts = listDocumentLinkedConcepts(
-    [...store.conceptsById.values()].map((record) => record.concept),
-    runtimeDoc.document.id,
-  );
-  const resolution = resolveDocumentDomains({
+  const { resolvedDomains, aiPolicyDecision } = resolveDocumentDetailDomainAndPolicy({
     document: runtimeDoc.document,
-    docTags: extractSourceTags(contentMarkdown),
-    conceptTags: collectDocumentConceptTags(store, runtimeDoc.document.id),
-    linkedConcepts,
+    contentMarkdown,
+    concepts: [...store.conceptsById.values()].map((record) => record.concept),
     domains: ontology.domains,
+    accessPolicy: access_policy,
+    ignorePaths: ontology.ignore_paths,
   });
-  const domainById = new Map(ontology.domains.map((domain) => [domain.id, domain]));
-  const resolvedDomains: DocumentResolvedDomain[] = resolution.domain_hits.flatMap((hit) => {
-    const domain = domainById.get(hit.domain_id);
-    if (!domain) {
-      return [];
-    }
-    return [
-      {
-        id: domain.id,
-        name: domain.name,
-        color: domain.color,
-        is_default: domain.id === DEFAULT_DOMAIN_ID,
-        reasons: hit.reasons.map((reason) => ({ ...reason })),
-      },
-    ];
-  });
-  // 前台单篇「AI 发现」策略预告统一取云端口径（ai.interactive × cloud_api）：
-  // 本机回环模型在真实触发时会经 evaluatePolicy 免白名单直通，此处按最保守口径预告。
-  const aiPolicy = evaluatePolicy(
-    { kind: "local_owner" },
-    "ai.interactive",
-    {
-      kind: "document",
-      document_id: runtimeDoc.document.id,
-      relative_path: runtimeDoc.document.relative_path,
-    },
-    "cloud_api",
-    {
-      access_policy,
-      ignore_path_prefixes: ontology.ignore_paths.map((entry) =>
-        stripIgnorePathSlashes(entry.path_prefix),
-      ),
-    },
-  );
 
   const docError = store.listUnresolvedDiscoveryErrors?.().get(runtimeDoc.document.id);
 
@@ -170,27 +126,6 @@ export function getDocumentDetailCore(
       ? { discovery_error: docError.reason, discovery_error_at: docError.failed_at }
       : {}),
     resolved_domains: resolvedDomains,
-    ai_policy_decision: { decision: aiPolicy.decision, reasons: aiPolicy.reasons },
+    ai_policy_decision: aiPolicyDecision,
   };
-}
-
-/** 该文关联（active + valid）概念 tags 并集（match_tags 命中数据源，零缓存现取）。 */
-function collectDocumentConceptTags(store: ReadModelStore, docId: string): string[] {
-  const tags = new Set<string>();
-  for (const record of store.conceptsById.values()) {
-    if (
-      record.concept.lifecycle !== "active" ||
-      record.concept.format_status !== "valid" ||
-      !record.concept.evidence.some((ev) => ev.document_id === docId)
-    ) {
-      continue;
-    }
-    for (const tag of record.concept.tags) {
-      const cleaned = tag.trim();
-      if (cleaned.length > 0) {
-        tags.add(cleaned);
-      }
-    }
-  }
-  return [...tags];
 }
