@@ -582,7 +582,12 @@ describe("Architecture v1.3 policy foundation guards (ADR-073 / AC-R13-03)", () 
     frozenFunctions: ReadonlySet<string>,
     limit = 200,
   ): string[] {
-    const occurrences: Array<{ key: string; span: number; line: number }> = [];
+    const occurrences: Array<{
+      key: string;
+      span: number;
+      line: number;
+      canMatchFrozen: boolean;
+    }> = [];
     for (const { rel, text } of sources) {
       const sf = ts.createSourceFile(
         rel,
@@ -614,7 +619,11 @@ describe("Architecture v1.3 policy foundation guards (ADR-073 / AC-R13-03)", () 
             } else if (ts.isPropertyAssignment(node.parent) && ts.isIdentifier(node.parent.name)) {
               name = node.parent.name.text;
             }
-            occurrences.push({ key: `${rel}#${name}`, span, line: start });
+            const canMatchFrozen =
+              ts.isFunctionDeclaration(node) &&
+              Boolean(node.name && ts.isIdentifier(node.name)) &&
+              node.parent === sf;
+            occurrences.push({ key: `${rel}#${name}`, span, line: start, canMatchFrozen });
           }
         }
         ts.forEachChild(node, visit);
@@ -622,23 +631,25 @@ describe("Architecture v1.3 policy foundation guards (ADR-073 / AC-R13-03)", () 
       visit(sf);
     }
 
-    const counts = new Map<string, number>();
+    const frozenMatchedCounts = new Map<string, number>();
     const violations: string[] = [];
     for (const occ of occurrences) {
-      const nextCount = (counts.get(occ.key) ?? 0) + 1;
-      counts.set(occ.key, nextCount);
-      if (!frozenFunctions.has(occ.key)) {
+      if (!occ.canMatchFrozen || !frozenFunctions.has(occ.key)) {
         violations.push(
           `新增超过 ${limit} 行函数（禁止新增）: ${occ.key} (${occ.span} lines, line ${occ.line})`,
         );
-      } else if (nextCount > 1) {
+        continue;
+      }
+      const nextCount = (frozenMatchedCounts.get(occ.key) ?? 0) + 1;
+      frozenMatchedCounts.set(occ.key, nextCount);
+      if (nextCount > 1) {
         violations.push(
           `同文件存在同名或重复超限函数（禁止复用冻结豁免）: ${occ.key} (${occ.span} lines, line ${occ.line})`,
         );
       }
     }
     for (const key of frozenFunctions) {
-      if ((counts.get(key) ?? 0) === 0) {
+      if ((frozenMatchedCounts.get(key) ?? 0) === 0) {
         violations.push(
           `函数已 ≤ ${limit} 行或已移除，请从 FROZEN_FUNCTIONS_OVER_200 同步移除: ${key}`,
         );
@@ -862,23 +873,108 @@ ${pad(198)}
         { rel: "bad.ts", text: bad201Ts },
         { rel: "BadCard.tsx", text: bad201Jsx },
       ],
-      new Set(["bad.ts#methodBad", "bad.ts#staleRemoved"]),
+      new Set(["bad.ts#fnDeclBad", "bad.ts#staleRemoved"]),
       200,
     );
     expect(resBad).toEqual([
-      expect.stringContaining("bad.ts#fnDeclBad (201 lines"),
       expect.stringContaining("bad.ts#fnExprBad (201 lines"),
       expect.stringContaining("bad.ts#constructor (201 lines"),
+      expect.stringContaining("bad.ts#methodBad (201 lines"),
       expect.stringContaining("bad.ts#accBad (201 lines"),
       expect.stringContaining("bad.ts#accBad (201 lines"),
-      expect.stringContaining(
-        "同文件存在同名或重复超限函数（禁止复用冻结豁免）: bad.ts#methodBad (201 lines",
-      ),
+      expect.stringContaining("bad.ts#methodBad (201 lines"),
       expect.stringContaining("bad.ts#(anonymous) (201 lines"),
       expect.stringContaining("bad.ts#(anonymous) (201 lines"),
       expect.stringContaining("BadCard.tsx#BadCard (201 lines"),
       "函数已 ≤ 200 行或已移除，请从 FROZEN_FUNCTIONS_OVER_200 同步移除: bad.ts#staleRemoved",
     ]);
+
+    // 4. 冻结豁免防同名接替：仅源文件顶层有名 FunctionDeclaration 可匹配 FROZEN_FUNCTIONS_OVER_200
+    const frozenKey = "apps/web/src/AppWorkspace.tsx#AppWorkspace";
+    const frozenSet = new Set([frozenKey]);
+    const fileRel = "apps/web/src/AppWorkspace.tsx";
+
+    // 4a. 旧顶层 AppWorkspace 缩至 <= 200，同文件 Other.AppWorkspace() 新增 201 行 -> 同时报新方法超限与旧豁免应移除
+    const methodTakeoverSrc = `
+export function AppWorkspace() {
+  return null;
+}
+export class Other {
+  AppWorkspace() {
+${pad(199)}
+  }
+}
+`;
+    expect(
+      evaluateFrozenFunctionsOverLimit([{ rel: fileRel, text: methodTakeoverSrc }], frozenSet, 200),
+    ).toEqual([
+      expect.stringContaining(`新增超过 200 行函数（禁止新增）: ${frozenKey} (201 lines`),
+      `函数已 ≤ 200 行或已移除，请从 FROZEN_FUNCTIONS_OVER_200 同步移除: ${frozenKey}`,
+    ]);
+
+    // 4b. 同名嵌套函数接替（确保仅判断 FunctionDeclaration 节点类型也会被拦住）
+    const nestedTakeoverSrc = `
+export function AppWorkspace() {
+  return null;
+}
+export function outerWrapper() {
+  function AppWorkspace() {
+${pad(199)}
+  }
+  return AppWorkspace;
+}
+`;
+    expect(
+      evaluateFrozenFunctionsOverLimit(
+        [{ rel: fileRel, text: nestedTakeoverSrc }],
+        new Set([frozenKey, `${fileRel}#outerWrapper`]),
+        200,
+      ),
+    ).toEqual([
+      expect.stringContaining(`新增超过 200 行函数（禁止新增）: ${frozenKey} (201 lines`),
+      `函数已 ≤ 200 行或已移除，请从 FROZEN_FUNCTIONS_OVER_200 同步移除: ${frozenKey}`,
+    ]);
+
+    // 4c. 原函数与同名方法同时超限 -> 原函数豁免，同名方法仍拦截
+    const bothOverSrc = `
+export function AppWorkspace() {
+${pad(199)}
+}
+export class Other {
+  AppWorkspace() {
+${pad(199)}
+  }
+}
+`;
+    expect(
+      evaluateFrozenFunctionsOverLimit([{ rel: fileRel, text: bothOverSrc }], frozenSet, 200),
+    ).toEqual([
+      expect.stringContaining(`新增超过 200 行函数（禁止新增）: ${frozenKey} (201 lines`),
+    ]);
+
+    // 4d. 旧项单独缩短 -> 仅报旧豁免应移除
+    const shrunkOnlySrc = `
+export function AppWorkspace() {
+  return null;
+}
+`;
+    expect(
+      evaluateFrozenFunctionsOverLimit([{ rel: fileRel, text: shrunkOnlySrc }], frozenSet, 200),
+    ).toEqual([`函数已 ≤ 200 行或已移除，请从 FROZEN_FUNCTIONS_OVER_200 同步移除: ${frozenKey}`]);
+
+    // 4e. 普通行号移动（上方增删注释/空行）-> 仍匹配顶层豁免且零违规
+    const shiftedSrc = `
+// header line 1
+// header line 2
+// header line 3
+
+export function AppWorkspace() {
+${pad(199)}
+}
+`;
+    expect(
+      evaluateFrozenFunctionsOverLimit([{ rel: fileRel, text: shiftedSrc }], frozenSet, 200),
+    ).toEqual([]);
   });
 });
 

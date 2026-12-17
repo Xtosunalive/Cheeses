@@ -143,6 +143,36 @@ function SearchHooksHarness() {
   );
 }
 
+function mountSearchHooks() {
+  const detailSpy = vi.spyOn(apiClient, "getConceptDetail").mockResolvedValue(stubDetail);
+  vi.spyOn(apiClient, "listDomains").mockResolvedValue({
+    domains: [
+      {
+        id: DEFAULT_DOMAIN_ID,
+        name: "默认域",
+        color: "sky",
+        match_tags: [],
+        linked_doc_ids: [],
+        linked_dir_prefixes: [],
+        description: "",
+      },
+    ],
+    ontology_version: 1,
+  });
+  vi.spyOn(apiClient, "listConceptTypes").mockResolvedValue({
+    items: [{ key: "term", label: "术语", suggested_property_keys: [], description: "" }],
+    ontology_version: 1,
+  });
+
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <SearchHooksHarness />
+    </QueryClientProvider>,
+  );
+  return { detailSpy };
+}
+
 describe("useSearchMetadataLookups & useSearchWorkbenchSelection (mounted hooks)", () => {
   it("handles concept detail query gating, expand/collapse, mutual exclusion, toggle-off, and scope cleanup", async () => {
     const detailSpy = vi.spyOn(apiClient, "getConceptDetail").mockResolvedValue(stubDetail);
@@ -257,5 +287,63 @@ describe("useSearchMetadataLookups & useSearchWorkbenchSelection (mounted hooks)
     });
     expect(screen.getByTestId("active-passage").textContent).toBe("none");
     expect(screen.getByTestId("active-concept").textContent).toBe("none");
+  });
+
+  it("clears selected passage when selecting a concept in all scope (reverse mutual exclusion)", async () => {
+    mountSearchHooks();
+
+    act(() => {
+      screen.getByText("select-passage").click();
+    });
+    expect(screen.getByTestId("active-passage").textContent).toBe("pas-1");
+
+    act(() => {
+      screen.getByText("select-cert").click();
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("active-concept").textContent).toBe("c-cert-1");
+      expect(screen.getByTestId("detail-name").textContent).toBe("JWT");
+    });
+    expect(screen.getByTestId("active-passage").textContent).toBe("none");
+  });
+
+  it("toggles off passage selection when clicking the same passage twice", () => {
+    mountSearchHooks();
+
+    act(() => {
+      screen.getByText("select-passage").click();
+    });
+    expect(screen.getByTestId("active-passage").textContent).toBe("pas-1");
+
+    act(() => {
+      screen.getByText("select-passage").click();
+    });
+    expect(screen.getByTestId("active-passage").textContent).toBe("none");
+  });
+
+  it("clears selected concept and detail when switching to documents scope and returning to all", async () => {
+    mountSearchHooks();
+
+    act(() => {
+      screen.getByText("select-cert").click();
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("active-concept").textContent).toBe("c-cert-1");
+      expect(screen.getByTestId("detail-name").textContent).toBe("JWT");
+    });
+
+    act(() => {
+      screen.getByText("scope-documents").click();
+    });
+    expect(screen.getByTestId("scope").textContent).toBe("documents");
+    expect(screen.getByTestId("active-concept").textContent).toBe("none");
+    expect(screen.getByTestId("detail-name").textContent).toBe("none");
+
+    act(() => {
+      screen.getByText("scope-all").click();
+    });
+    expect(screen.getByTestId("scope").textContent).toBe("all");
+    expect(screen.getByTestId("active-concept").textContent).toBe("none");
+    expect(screen.getByTestId("detail-name").textContent).toBe("none");
   });
 });
