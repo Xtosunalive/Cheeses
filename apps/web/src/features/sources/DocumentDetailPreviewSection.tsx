@@ -22,12 +22,15 @@ export interface DocumentDetailPreviewSectionProps {
   docCertifiedEntityById: Map<string, { entityKey: string; colorIndex: number; name: string }>;
   activeEntityKey: string | null;
   focusedLine: number | null;
+  /** M41 验收修订：侧栏概念清单导航请求（滚动落定后词旁固定浮卡）。 */
+  locateRequest?: { entityKey: string; lineNo: number; nonce: number } | null;
   isLinkingExisting: boolean;
   isStashingPending: boolean;
   linkExistingError: string | null;
   onSelectConcept: (entityKey: string, lineNo: number) => void;
   onSelectDocument?: (documentId: string, lineNo?: number) => void;
   onOpenCertifiedConcept: (conceptId: string) => void;
+  onOpenPendingConcept: (pendingKey: string) => void;
   onOpenInGraph: (conceptId: string) => void;
   onStashPending: (payload: {
     name: string;
@@ -68,12 +71,14 @@ export function DocumentDetailPreviewSection({
   docCertifiedEntityById,
   activeEntityKey,
   focusedLine,
+  locateRequest = null,
   isLinkingExisting,
   isStashingPending,
   linkExistingError,
   onSelectConcept,
   onSelectDocument,
   onOpenCertifiedConcept,
+  onOpenPendingConcept,
   onOpenInGraph,
   onStashPending,
   onSetActiveEntityKey,
@@ -105,6 +110,7 @@ export function DocumentDetailPreviewSection({
           quickStashMode={quickStashMode}
           activeEntityKey={activeEntityKey}
           focusedLine={focusedLine}
+          locateRequest={locateRequest}
           onSelectConcept={onSelectConcept}
           onStashFromSelection={({ text, lineNo, excerpt }) => {
             onStashPending({
@@ -144,6 +150,8 @@ export function DocumentDetailPreviewSection({
             })
           }
           onOpenInGraph={onOpenInGraph}
+          onOpenCertifiedConcept={onOpenCertifiedConcept}
+          onOpenPendingConcept={onOpenPendingConcept}
           onInspectExistingFromSelection={(conceptId, lineNo) => {
             const entityKey = `certified::${conceptId}`;
             if (docCertifiedEntityById.has(conceptId)) {

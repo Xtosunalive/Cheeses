@@ -115,6 +115,7 @@ function detailResponse(overrides?: {
   resolvedDomains?: DocumentResolvedDomain[];
   decision?: "allow" | "confirm" | "deny";
   sourceTags?: string[];
+  contentMarkdown?: string;
 }): DocumentDetailResponse {
   return {
     document: {
@@ -130,7 +131,7 @@ function detailResponse(overrides?: {
       ingested_at: "2026-12-02T00:00:00Z",
       acknowledged_at: "2026-12-02T00:00:00Z",
     },
-    content_markdown: "# Kafka 实践笔记\n使用 [[Apache Kafka]]。",
+    content_markdown: overrides?.contentMarkdown ?? "# Kafka 实践笔记\n使用 [[Apache Kafka]]。",
     wikilinks: [],
     mentioned_concepts: [],
     resolved_domains: overrides?.resolvedDomains ?? RESOLVED_DOMAINS,
@@ -255,22 +256,29 @@ describe("SPEC document detail 所属知识域 section & one-time AI consent (v1
     flushModalMotion();
   });
 
-  it("places status badge in page header and SidePanel order as Obsidian → 所属知识域 → 原文标签 → 本文概念 without hint bar (ADR-084)", () => {
+  it("groups 属性 tab rows as 文档属性 → 原文路径 → 所属知识域, drops the duplicate tags section, and keeps concepts on its own tab (M41 Tabs)", () => {
     const html = renderDetailStatic(
       "doc-dir-1",
-      detailResponse({ documentId: "doc-dir-1", sourceTags: ["架构"] }),
+      detailResponse({
+        documentId: "doc-dir-1",
+        sourceTags: ["架构"],
+        contentMarkdown: "---\ntags: [架构]\n---\n# Kafka 实践笔记\n使用 [[Apache Kafka]]。",
+      }),
     );
 
     const statusIdx = html.indexOf('data-testid="doc-detail-status-badge"');
-    const obsidianIdx = html.indexOf('data-testid="obsidian-file-actions"');
+    const frontmatterIdx = html.indexOf('data-testid="document-frontmatter-section"');
+    const pathIdx = html.indexOf('data-testid="document-path-row"');
     const domainsIdx = html.indexOf('data-testid="document-resolved-domains"');
-    const tagsIdx = html.indexOf('data-testid="document-source-tags"');
-    const conceptsIdx = html.indexOf('data-testid="document-mentioned-concepts"');
     expect(statusIdx).toBeGreaterThan(-1);
-    expect(obsidianIdx).toBeGreaterThan(statusIdx);
-    expect(domainsIdx).toBeGreaterThan(obsidianIdx);
-    expect(tagsIdx).toBeGreaterThan(domainsIdx);
-    expect(conceptsIdx).toBeGreaterThan(tagsIdx);
+    expect(frontmatterIdx).toBeGreaterThan(-1);
+    expect(pathIdx).toBeGreaterThan(frontmatterIdx);
+    expect(domainsIdx).toBeGreaterThan(pathIdx);
+    // v3.6.2 / M41 信息去重：原文标签节退役（正文行内标签与文档属性已承载同一信息）
+    expect(html).not.toContain('data-testid="document-source-tags"');
+    expect(html).not.toContain('data-testid="obsidian-file-actions"');
+    // 概念独立页签：默认激活属性页时不挂载本文概念
+    expect(html).not.toContain('data-testid="document-mentioned-concepts"');
     expect(html).not.toContain(">文档信息<");
     expect(html).not.toContain("划词新建概念");
   });
@@ -386,6 +394,8 @@ describe("SPEC document detail 所属知识域 section & one-time AI consent (v1
     const user = userEvent.setup();
     render(<DetailHarness documentId="doc-dir-1" />);
 
+    // M41：「AI 发现」收进检查器「概念」页签
+    await user.click(await screen.findByRole("tab", { name: "概念" }));
     await user.click(await screen.findByTestId("action-ai-discover"));
     const modal = await screen.findByTestId("ai-consent-modal");
     // 纯原子单次确认：仅「取消」+「仅本次分析本文」+ 轻链接，零改策略按钮
@@ -424,6 +434,8 @@ describe("SPEC document detail 所属知识域 section & one-time AI consent (v1
     const user = userEvent.setup();
     render(<DetailHarness documentId="doc-dir-1" />);
 
+    // M41：「AI 发现」收进检查器「概念」页签
+    await user.click(await screen.findByRole("tab", { name: "概念" }));
     const btn = await screen.findByTestId("action-ai-discover");
     expect(btn.getAttribute("disabled")).toBeNull();
     await user.click(btn);
@@ -444,6 +456,8 @@ describe("SPEC document detail 所属知识域 section & one-time AI consent (v1
     const user = userEvent.setup();
     render(<DetailHarness documentId="doc-dir-1" />);
 
+    // M41：「AI 发现」收进检查器「概念」页签
+    await user.click(await screen.findByRole("tab", { name: "概念" }));
     await user.click(await screen.findByTestId("action-ai-discover"));
     await waitFor(() => expect(apiClient.runAiDiscovery).toHaveBeenCalledTimes(1));
     // 黑名单 deny 裁决：就地硬拦截错误态，绝不弹单次确认窗

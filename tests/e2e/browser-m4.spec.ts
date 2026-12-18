@@ -272,9 +272,10 @@ test.describe("cheeses 0.2 M4 浏览器级 E2E（⌘K 搜索 / 反向唤醒 / �
         .locator('[data-testid="wikilink-highlight"]', { hasText: "[[Apache Kafka]]" })
         .first();
       await kafkaPill.click();
-      const readingCard = page.getByTestId("doc-concept-reading-card");
-      await expect(readingCard).toBeVisible();
-      await readingCard.getByTestId("btn-reading-card-full-concept").click();
+      // M41 验收修订：详情由正文词旁浮卡承载（右侧清单与详情互斥），卡头直达概念详情
+      const hoverCard = page.getByTestId("concept-hover-card");
+      await expect(hoverCard).toBeVisible();
+      await hoverCard.getByTestId("hover-card-detail-btn").click();
       await expect(readMode.first()).toBeVisible();
       await page.getByTestId("btn-back-to-origin").click();
       await expect(page).toHaveURL(documentUrl);

@@ -120,7 +120,9 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
       // Open notes/kafka.md detail preview and verify per-concept color coding + alias color sharing + bidirectional click reading card (0.1.5)
       await page.getByText(/kafka/).first().click();
       await expect(page.getByText(/已同步/).first()).toBeVisible();
+      // M41：本文概念收进检查器「概念」页签
       const docSidePanel = page.getByTestId("side-panel");
+      await docSidePanel.getByRole("tab", { name: "概念" }).click();
       await expect(docSidePanel.getByTestId("document-mentioned-concepts")).toBeVisible();
       await expect(docSidePanel.getByText("死信队列")).toBeVisible();
       await expect(docSidePanel.getByText("Apache Kafka")).toBeVisible();
@@ -151,12 +153,13 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
       await kafkaAliasToken.click();
       await expect(kafkaToken).toHaveAttribute("data-active", "true");
       await expect(kafkaAliasToken).toHaveAttribute("data-active", "true");
-      await expect(docSidePanel.getByTestId("doc-concept-reading-card")).toBeVisible();
-      await expect(docSidePanel.getByTestId("reading-card-summary")).toContainText(
-        "高吞吐分布式消息系统",
-      );
-      await expect(docSidePanel.getByTestId("btn-reading-card-graph")).toBeVisible();
+      // M41 验收修订：详情由正文词旁浮卡承载（互斥），右侧概念 Tab 仅导航清单
+      const conceptHoverCard = page.getByTestId("concept-hover-card");
+      await expect(conceptHoverCard).toBeVisible();
+      await expect(conceptHoverCard).toContainText("高吞吐分布式消息系统");
+      await expect(conceptHoverCard.getByTestId("hover-card-graph-btn")).toBeVisible();
       await docSidePanel.getByTestId("btn-clear-concept-highlight").click();
+      await expect(conceptHoverCard).toHaveCount(0);
 
       // 0.1.8: Detached Floating Selection Toolbar -> verify zero overlap with selected text, test "关联已有" (link to Apache Kafka without editing source .md) AND "新建概念"
       const kafkaDiskBeforeQuickCreate = fs.readFileSync(
@@ -664,13 +667,16 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
       const sidePanel = page.getByTestId("side-panel");
       await expect(preview).toBeVisible();
 
-      // 1. AC-R1-03: Source tags rendered cleanly in SidePanel (YAML + inline #tag, skipping code block)
-      const sourceTagsBox = sidePanel.getByTestId("document-source-tags");
-      await expect(sourceTagsBox).toBeVisible();
-      await expect(sourceTagsBox).toContainText("#架构实践");
-      await expect(sourceTagsBox).toContainText("#中间件");
-      await expect(sourceTagsBox).toContainText("#高吞吐");
-      await expect(sourceTagsBox).not.toContainText("代码块假标签");
+      // 1. AC-R1-03 (M41 修订): 原文标签节随信息去重退役——YAML 标签归「文档属性」，
+      // 行内 #tag 保留在用户正文；代码块内假标签不进任何属性聚合
+      await expect(sidePanel.getByTestId("document-source-tags")).toHaveCount(0);
+      const frontmatterSection = sidePanel.getByTestId("document-frontmatter-section");
+      await expect(frontmatterSection).toBeVisible();
+      await expect(frontmatterSection).toContainText("架构实践");
+      await expect(frontmatterSection).toContainText("中间件");
+      await expect(frontmatterSection).not.toContainText("代码块假标签");
+      await expect(frontmatterSection).not.toContainText("高吞吐");
+      await expect(preview).toContainText("#高吞吐");
 
       // 2. AC-R5-02: Per-concept color coding (alias shares exact color) + inline reading card
       const kafkaFull = preview
@@ -688,10 +694,12 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
       expect(await dlqToken.getAttribute("data-color-index")).not.toBe(kafkaColor);
 
       await kafkaFull.click();
-      await expect(sidePanel.getByTestId("doc-concept-reading-card")).toBeVisible();
-      await expect(sidePanel.getByTestId("reading-card-summary")).toContainText("高吞吐");
-      await expect(sidePanel.getByTestId("btn-reading-card-graph")).toBeVisible();
+      const kafkaHoverCard = page.getByTestId("concept-hover-card");
+      await expect(kafkaHoverCard).toBeVisible();
+      await expect(kafkaHoverCard).toContainText("高吞吐");
+      await expect(kafkaHoverCard.getByTestId("hover-card-graph-btn")).toBeVisible();
       await sidePanel.getByTestId("btn-clear-concept-highlight").click();
+      await expect(kafkaHoverCard).toHaveCount(0);
 
       // 3. AC-R3-02: Text selection -> side toolbar -> "关联已有" (zero flash-close + evidence highlight)
       const selectPhraseOnLine = async (lineNo: number, phrase: string) => {

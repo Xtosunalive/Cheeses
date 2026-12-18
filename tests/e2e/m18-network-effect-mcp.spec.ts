@@ -2216,6 +2216,7 @@ test.describe("cheeses v2.0 M18 E2E（剧本 21：跨人网络效应、截断处
         await page.goto(`${stack.webBaseUrl}/#/sources/${encodeURIComponent(truncDocItem.id)}`, {
           waitUntil: "networkidle",
         });
+        await page.getByRole("tab", { name: "概念" }).click();
         await expect(page.getByTestId("action-ai-discover")).toBeVisible();
         await page.getByTestId("action-ai-discover").click();
         await expect(

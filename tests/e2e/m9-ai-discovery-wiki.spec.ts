@@ -223,6 +223,7 @@ test.describe("cheeses v1.0 M9 浏览器级 E2E（剧本 11 + 12：AI 发现全�
       const discoveryResponse = page.waitForResponse(
         (res) => res.url().includes("/api/ai/discovery/run") && res.request().method() === "POST",
       );
+      await page.getByRole("tab", { name: "概念" }).click();
       await page.getByTestId("action-ai-discover").click();
       const discoveryJson = (await (await discoveryResponse).json()) as {
         status?: string;

@@ -258,8 +258,11 @@ test.describe("cheeses v1.4 M14b 浏览器级 E2E（剧本 16①–⑤：低点�
       await expect(page.locator('[data-concept-key="pending::背压机制"]').first()).toBeVisible();
       expect(fs.readFileSync(path.join(stack.vault.dir, noteRel), "utf8")).toBe(originalContent);
 
-      // ② 开启「速收模式」：连划 2 个新词松手即暂存、绝不弹浮条；划已有已确认词「死信队列」仍弹工具条不造重复 pending
+      // ② 开启「速收模式」（M41：开关收进页头「···」更多面板）：连划 2 个新词松手即暂存、
+      // 绝不弹浮条；划已有已确认词「死信队列」仍弹工具条不造重复 pending
+      await page.getByTestId("document-header-more").click();
       await page.getByTestId("toggle-quick-stash-mode").click();
+      await page.keyboard.press("Escape");
       await selectTermInLine(page, 3, "令牌桶");
       await expect(page.getByTestId("selection-floating-toolbar")).toBeHidden();
       await expect(page.locator('[data-concept-key="pending::令牌桶"]').first()).toBeVisible();
@@ -275,7 +278,9 @@ test.describe("cheeses v1.4 M14b 浏览器级 E2E（剧本 16①–⑤：低点�
       await expect(page.getByTestId("selection-floating-toolbar")).toBeHidden();
 
       // 关闭速收模式
+      await page.getByTestId("document-header-more").click();
       await page.getByTestId("toggle-quick-stash-mode").click();
+      await page.keyboard.press("Escape");
 
       // ③ 悬停防抖与点击固定概念浮卡（浅色主题 + 深色主题）
       // 3a. 悬停已确认词「死信队列」→ 120ms 后自动浮出概念卡，移入浮卡不关闭

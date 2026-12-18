@@ -3,21 +3,16 @@ import {
   type DocumentResolvedLink,
   normalizeTerm,
 } from "@cheeses/shared";
-import { theme } from "antd";
 import { type MouseEvent as ReactMouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import { ConceptHoverCard } from "./ConceptHoverCard";
-import { RawFrontmatterToggleBar } from "./DocumentFrontmatterSection";
-import { DocumentReadingLine } from "./DocumentReadingLine";
-import {
-  type ExistingConceptOption,
-  type SelectionAnchor,
-  SelectionToolbar,
-} from "./SelectionToolbar";
+import type { ExistingConceptOption, SelectionAnchor } from "./SelectionToolbar";
 import { buildDocumentLinksByLine, openResolvedDocumentLink } from "./document-link-pill";
 import { isLineInFrontmatter, parseFrontmatterPreview } from "./frontmatter-preview";
+import { buildPreviewLines, buildPreviewPillDeps } from "./preview-lines";
+import { PreviewOverlays } from "./preview-overlays";
 import { buildAmbiguousWikilinkAnchor, resolvePreviewMouseUpSelection } from "./preview-selection";
+import { classifyReadingLines } from "./reading-line-kind";
 import { useConceptHoverCard } from "./useConceptHoverCard";
-import { renderLineTokens } from "./wikilink-pill";
 import {
   type DocumentConceptTokenInfo,
   type PlainTextConceptTarget,
@@ -46,6 +41,11 @@ export interface WikilinkMarkdownPreviewProps {
   quickStashMode?: boolean;
   activeEntityKey?: string | null;
   focusedLine?: number | null;
+  /**
+   * M41 验收修订：侧栏概念清单点击联动请求（entityKey + 目标行 + 递增 nonce）。
+   * 正文滚动由 focusedLine 驱动，本组件在滚动落定后在词旁固定浮卡。
+   */
+  locateRequest?: { entityKey: string; lineNo: number; nonce: number } | null;
   showLineNumbers?: boolean;
   onSelectConcept?: (entityKey: string, lineNo: number) => void;
   onStashFromSelection?: (payload: TextSelectionCreatePayload) => void;
@@ -61,102 +61,9 @@ export interface WikilinkMarkdownPreviewProps {
   onOpenCertifiedDrawer?: (conceptId: string, name: string, lineNo: number) => void;
   onOpenPendingDrawer?: (pendingKey: string, name: string, lineNo: number) => void;
   onOpenInGraph?: (conceptId: string) => void;
-}
-
-function PreviewOverlays({
-  selectionAnchor,
-  existingConcepts,
-  isLinkingExisting,
-  isStashingPending,
-  linkExistingError,
-  onClearSelection,
-  onStashFromSelection,
-  onCreateFromSelection,
-  onInspectExistingFromSelection,
-  onLinkExistingFromSelection,
-  hoverCardEnabled,
-  documentId,
-  documentHash,
-  onManageEvidence,
-  hoverTarget,
-  rawLines,
-  cancelHoverClose,
-  scheduleHoverClose,
-  closeCard,
-  onOpenCertifiedDrawer,
-  onOpenPendingDrawer,
-  onOpenInGraph,
-}: {
-  selectionAnchor: SelectionAnchor | null;
-  existingConcepts: ExistingConceptOption[];
-  isLinkingExisting: boolean;
-  isStashingPending: boolean;
-  linkExistingError: string | null;
-  onClearSelection: () => void;
-  onStashFromSelection?: (payload: TextSelectionCreatePayload) => void;
-  onCreateFromSelection?: (payload: TextSelectionCreatePayload) => void;
-  onInspectExistingFromSelection?: (conceptId: string, lineNo: number) => void;
-  onLinkExistingFromSelection?: WikilinkMarkdownPreviewProps["onLinkExistingFromSelection"];
-  hoverCardEnabled: boolean;
-  documentId?: string;
-  documentHash?: string;
-  onManageEvidence?: (id: string) => void;
-  hoverTarget: ReturnType<typeof useConceptHoverCard>["hoverTarget"];
-  rawLines: readonly string[];
-  cancelHoverClose: () => void;
-  scheduleHoverClose: () => void;
-  closeCard: () => void;
-  onOpenCertifiedDrawer?: (conceptId: string, name: string, lineNo: number) => void;
-  onOpenPendingDrawer?: (pendingKey: string, name: string, lineNo: number) => void;
-  onOpenInGraph?: (conceptId: string) => void;
-}) {
-  return (
-    <>
-      {onCreateFromSelection ? (
-        <SelectionToolbar
-          anchor={selectionAnchor}
-          existingConcepts={existingConcepts}
-          isLinking={isLinkingExisting}
-          isStashing={isStashingPending}
-          linkError={linkExistingError}
-          onClose={onClearSelection}
-          onStashSelection={onStashFromSelection}
-          onCreateConcept={onCreateFromSelection}
-          onInspectExistingConcept={(conceptId, lineNo) => {
-            onInspectExistingFromSelection?.(conceptId, lineNo);
-          }}
-          onLinkExistingConcept={async (params) => {
-            const ok = await onLinkExistingFromSelection?.(params);
-            if (ok !== false) {
-              window.getSelection()?.removeAllRanges();
-              onClearSelection();
-            }
-          }}
-        />
-      ) : null}
-
-      {hoverCardEnabled &&
-      documentId &&
-      onOpenCertifiedDrawer &&
-      onOpenPendingDrawer &&
-      onOpenInGraph ? (
-        <ConceptHoverCard
-          target={hoverTarget}
-          line={hoverTarget ? (rawLines[hoverTarget.lineNo - 1]?.trim() ?? "") : ""}
-          concepts={existingConcepts}
-          documentHash={documentHash}
-          onManageEvidence={onManageEvidence}
-          documentId={documentId}
-          onMouseEnter={cancelHoverClose}
-          onMouseLeave={scheduleHoverClose}
-          onClose={closeCard}
-          onOpenCertifiedDrawer={onOpenCertifiedDrawer}
-          onOpenPendingDrawer={onOpenPendingDrawer}
-          onOpenInGraph={onOpenInGraph}
-        />
-      ) : null}
-    </>
-  );
+  /** M41 验收修订：浮卡卡头直达概念详情（保持文档来路返回链路 AC-R5-04）。 */
+  onOpenCertifiedConcept?: (conceptId: string) => void;
+  onOpenPendingConcept?: (pendingKey: string) => void;
 }
 
 export function WikilinkMarkdownPreview({
@@ -177,6 +84,7 @@ export function WikilinkMarkdownPreview({
   quickStashMode = false,
   activeEntityKey,
   focusedLine,
+  locateRequest = null,
   showLineNumbers = false,
   onSelectConcept,
   onStashFromSelection,
@@ -186,42 +94,68 @@ export function WikilinkMarkdownPreview({
   onOpenCertifiedDrawer,
   onOpenPendingDrawer,
   onOpenInGraph,
+  onOpenCertifiedConcept,
+  onOpenPendingConcept,
 }: WikilinkMarkdownPreviewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [selectionAnchor, setSelectionAnchor] = useState<SelectionAnchor | null>(null);
-  const { token } = theme.useToken();
   const hoverCardEnabled = Boolean(
     documentId && onOpenCertifiedDrawer && onOpenPendingDrawer && onOpenInGraph,
   );
   const {
     hoverTarget,
     closeCard,
+    beginProgrammaticScroll,
     cancelHoverClose,
     scheduleHoverClose,
     handleContainerMouseMove,
     handleContainerMouseLeave,
     pinConceptFromClick,
+    pinConceptByPill,
   } = useConceptHoverCard({
     enabled: hoverCardEnabled,
     hasSelectionAnchor: selectionAnchor !== null,
   });
 
+  // 清除高亮（activeEntityKey 归空）时同步收起浮卡，保持清单 / 浮卡 / 正文高亮同一裁决态
+  useEffect(() => {
+    if (!activeEntityKey) {
+      closeCard();
+    }
+  }, [activeEntityKey, closeCard]);
+
   const frontmatter = useMemo(() => parseFrontmatterPreview(content), [content]);
-  const docToggleKey = `${documentId ?? ""}::${frontmatter.bodyStartLineOffset}`;
-  const [rawToggle, setRawToggle] = useState({ key: docToggleKey, expanded: false });
-  const isRawExpanded = rawToggle.key === docToggleKey && rawToggle.expanded;
+  // v3.6.2 / M41：阅读态默认直接进入正文（无常驻原始属性行与切换条，#153）。
+  // 仅当行号定位（L<n>）落在前属性行内时临时展开原始行，保留真实行号核对能力。
   const showRawFrontmatter =
-    !frontmatter.hasFrontmatter || isRawExpanded || isLineInFrontmatter(frontmatter, focusedLine);
+    !frontmatter.hasFrontmatter || isLineInFrontmatter(frontmatter, focusedLine);
 
   useEffect(() => {
     if (!focusedLine || focusedLine < 1) return;
+    beginProgrammaticScroll();
     const target = containerRef.current?.querySelector<HTMLElement>(
       `[data-line-no="${focusedLine}"]`,
     );
     if (target && typeof target.scrollIntoView === "function") {
       target.scrollIntoView({ block: "center", behavior: "smooth" });
     }
-  }, [focusedLine]);
+  }, [focusedLine, beginProgrammaticScroll]);
+
+  // M41 验收修订（#151）：侧栏概念清单点击联动——正文平滑滚动由 focusedLine 驱动，
+  // 滚动落定后在该行概念词旁固定轻量浮卡；词形不在该行时仅保留滚动与高亮。
+  useEffect(() => {
+    if (!locateRequest || locateRequest.nonce <= 0) return;
+    beginProgrammaticScroll();
+    const timer = window.setTimeout(() => {
+      const pill = containerRef.current?.querySelector<HTMLElement>(
+        `[data-line-no="${locateRequest.lineNo}"] [data-concept-key="${locateRequest.entityKey}"]`,
+      );
+      if (pill) {
+        pinConceptByPill(pill);
+      }
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [locateRequest, pinConceptByPill, beginProgrammaticScroll]);
 
   const rawLines = useMemo(() => content.replace(/\r\n/g, "\n").split("\n"), [content]);
 
@@ -252,55 +186,36 @@ export function WikilinkMarkdownPreview({
     }
   };
 
-  const ambiguousByLineTarget = useMemo(() => {
-    const map = new Map<string, DocumentAmbiguousWikilink>();
-    for (const item of ambiguousWikilinks) {
-      const norm = normalizeTerm(item.target);
-      if (norm) {
-        map.set(`${item.line}::${norm}`, item);
-      }
-    }
-    return map;
-  }, [ambiguousWikilinks]);
-
   const handleSelectAmbiguousWikilink = (item: DocumentAmbiguousWikilink, element: HTMLElement) => {
     const anchor = buildAmbiguousWikilinkAnchor(item, element, containerRef.current, rawLines);
     if (anchor) setSelectionAnchor(anchor);
   };
 
-  const documentLinksByLine = useMemo(
-    () => buildDocumentLinksByLine(documentLinks),
-    [documentLinks],
-  );
-
-  const pillDeps = {
+  const pillDeps = buildPreviewPillDeps({
+    ambiguousWikilinks,
+    documentLinks,
+    onOpenDocument,
     activeEntityKey,
     onSelectConcept,
     lineBindingByLine,
-    ambiguousByLineTarget,
     onSelectAmbiguousWikilink: handleSelectAmbiguousWikilink,
-    documentLinksByLine,
-    onOpenDocumentLink: onOpenDocument
-      ? (link: DocumentResolvedLink) => openResolvedDocumentLink(link, onOpenDocument)
-      : undefined,
-  };
+  });
 
-  const renderedLines = entries.map((entry) => {
-    const tokenResult = entry.isCodeLine
-      ? { nodes: [entry.text || "\u00A0"], matchedActiveColorIndex: null }
-      : renderLineTokens(entry.text, entry.lineNo, targetConceptMap, plainTextMatcher, pillDeps);
+  const lineClassInfos = useMemo(
+    () =>
+      classifyReadingLines(
+        entries.map((entry) => entry.text),
+        (index) => entries[index]?.isCodeLine === true,
+      ),
+    [entries],
+  );
 
-    return (
-      <DocumentReadingLine
-        key={`line-${entry.lineNo}`}
-        lineNo={entry.lineNo}
-        isCodeLine={entry.isCodeLine}
-        nodes={tokenResult.nodes}
-        matchedActiveColorIndex={tokenResult.matchedActiveColorIndex}
-        isFocusedLine={Boolean(focusedLine && entry.lineNo === focusedLine)}
-        showLineNumbers={showLineNumbers}
-      />
-    );
+  const renderedLines = buildPreviewLines(entries, lineClassInfos, {
+    targetConceptMap,
+    plainTextMatcher,
+    pillDeps,
+    focusedLine,
+    showLineNumbers,
   });
 
   return (
@@ -311,20 +226,9 @@ export function WikilinkMarkdownPreview({
       onMouseMove={handleContainerMouseMove}
       onMouseLeave={handleContainerMouseLeave}
       onClick={pinConceptFromClick}
-      className="overflow-x-auto rounded-[10px] py-2.5"
-      style={{
-        background: token.colorBgContainer,
-        border: `1px solid ${token.colorBorderSecondary}`,
-      }}
+      className="overflow-x-auto py-2.5"
       data-testid="document-preview"
     >
-      {frontmatter.hasFrontmatter ? (
-        <RawFrontmatterToggleBar
-          bodyStartLineOffset={frontmatter.bodyStartLineOffset}
-          showRawFrontmatter={showRawFrontmatter}
-          onToggle={() => setRawToggle({ key: docToggleKey, expanded: !showRawFrontmatter })}
-        />
-      ) : null}
       {renderedLines}
 
       <PreviewOverlays
@@ -350,6 +254,8 @@ export function WikilinkMarkdownPreview({
         onOpenCertifiedDrawer={onOpenCertifiedDrawer}
         onOpenPendingDrawer={onOpenPendingDrawer}
         onOpenInGraph={onOpenInGraph}
+        onOpenCertifiedConcept={onOpenCertifiedConcept}
+        onOpenPendingConcept={onOpenPendingConcept}
       />
     </div>
   );

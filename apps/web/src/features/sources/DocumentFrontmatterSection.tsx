@@ -2,7 +2,7 @@ import { PropertyValue } from "@/components/shell/PropertyValue";
 import { copyTextToClipboard } from "@/lib/obsidian";
 import { parsePropertyValue } from "@/lib/property-value";
 import { Button, Tooltip, Typography, theme } from "antd";
-import { ChevronDown, ChevronRight, ChevronUp, Code, FileCode2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Code } from "lucide-react";
 import { useMemo, useState } from "react";
 import { type FrontmatterEntry, parseFrontmatterPreview } from "./frontmatter-preview";
 
@@ -245,37 +245,6 @@ export function MarkdownSourcePreview({
       ) : (
         <pre className="m-0 whitespace-pre-wrap break-words px-4 font-mono">{content}</pre>
       )}
-    </div>
-  );
-}
-
-export function RawFrontmatterToggleBar({
-  bodyStartLineOffset,
-  showRawFrontmatter,
-  onToggle,
-}: {
-  bodyStartLineOffset: number;
-  showRawFrontmatter: boolean;
-  onToggle: () => void;
-}) {
-  const { token } = theme.useToken();
-  return (
-    <div className="mb-1 flex items-center justify-end gap-2 px-3">
-      <Typography.Text className="micro" style={{ color: token.colorTextTertiary }}>
-        {showRawFrontmatter
-          ? `L1–L${bodyStartLineOffset}`
-          : `正文自 L${bodyStartLineOffset + 1} 起`}
-      </Typography.Text>
-      <Button
-        type="text"
-        size="small"
-        icon={showRawFrontmatter ? <ChevronUp size={13} /> : <FileCode2 size={13} />}
-        onClick={onToggle}
-        style={{ color: token.colorTextTertiary }}
-        data-testid="toggle-raw-frontmatter"
-      >
-        {showRawFrontmatter ? "收起原始属性行" : "查看原始属性行"}
-      </Button>
     </div>
   );
 }

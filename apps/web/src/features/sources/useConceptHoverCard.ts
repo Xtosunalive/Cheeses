@@ -77,6 +77,48 @@ function hasActiveTextSelection(): boolean {
   return Boolean(sel && !sel.isCollapsed && sel.toString().trim().length > 0);
 }
 
+/** 浮卡消隐监听（Esc / 外部点击 / 滚动关闭；M41 增补程序化滚动豁免，纯拆出主状态机）。 */
+function useCardDismissListeners(
+  target: ConceptHoverTarget | null,
+  closeCard: () => void,
+  programmaticScrollUntilRef: { readonly current: number },
+) {
+  useEffect(() => {
+    if (!target) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        closeCard();
+      }
+    };
+    const handleMouseDown = (event: MouseEvent) => {
+      const el = event.target as HTMLElement | null;
+      if (!el) return;
+      if (el.closest('[data-testid="concept-hover-card"]')) return;
+      if (el.closest(".ant-popover")) return;
+      if (el.closest("[data-concept-key]")) return;
+      closeCard();
+    };
+    const handleScroll = (event: Event) => {
+      const el = event.target;
+      if (el instanceof HTMLElement && el.closest('[data-testid="concept-hover-card"]')) {
+        return;
+      }
+      if (Date.now() < programmaticScrollUntilRef.current) {
+        return;
+      }
+      closeCard();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("mousedown", handleMouseDown, true);
+    window.addEventListener("scroll", handleScroll, true);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("mousedown", handleMouseDown, true);
+      window.removeEventListener("scroll", handleScroll, true);
+    };
+  }, [target, closeCard, programmaticScrollUntilRef]);
+}
+
 export function useConceptHoverCard(options: {
   readonly enabled: boolean;
   readonly hasSelectionAnchor: boolean;
@@ -87,6 +129,9 @@ export function useConceptHoverCard(options: {
   const pendingKeyRef = useRef<string | null>(null);
   const targetRef = useRef<ConceptHoverTarget | null>(null);
   targetRef.current = target;
+  // 程序化滚动豁免窗口：侧栏定位 / 行号跳转的 scrollIntoView 不视为用户滚动，
+  // 避免「点击概念词 → 平滑滚动落定」链路把刚固定的浮卡立刻关闭（M41 验收修订）。
+  const programmaticScrollUntilRef = useRef(0);
 
   const clearOpenTimer = useCallback(() => {
     if (openTimerRef.current !== null) {
@@ -128,38 +173,8 @@ export function useConceptHoverCard(options: {
     }
   }, [options.enabled, options.hasSelectionAnchor, closeCard]);
 
-  // Esc / 滚动 / 外部点击关闭
-  useEffect(() => {
-    if (!target) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        closeCard();
-      }
-    };
-    const handleMouseDown = (event: MouseEvent) => {
-      const el = event.target as HTMLElement | null;
-      if (!el) return;
-      if (el.closest('[data-testid="concept-hover-card"]')) return;
-      if (el.closest(".ant-popover")) return;
-      if (el.closest("[data-concept-key]")) return;
-      closeCard();
-    };
-    const handleScroll = (event: Event) => {
-      const el = event.target;
-      if (el instanceof HTMLElement && el.closest('[data-testid="concept-hover-card"]')) {
-        return;
-      }
-      closeCard();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    window.addEventListener("mousedown", handleMouseDown, true);
-    window.addEventListener("scroll", handleScroll, true);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-      window.removeEventListener("mousedown", handleMouseDown, true);
-      window.removeEventListener("scroll", handleScroll, true);
-    };
-  }, [target, closeCard]);
+  // Esc / 滚动 / 外部点击关闭（监听装配见 useCardDismissListeners）
+  useCardDismissListeners(target, closeCard, programmaticScrollUntilRef);
 
   // 卸载清理定时器
   useEffect(
@@ -241,13 +256,36 @@ export function useConceptHoverCard(options: {
     [options.enabled, options.hasSelectionAnchor, clearOpenTimer, cancelHoverClose],
   );
 
+  /**
+   * 侧栏清单联动固定（M41 验收修订）：正文行内查找概念词药丸并立即固定浮卡。
+   * 滚动定位完成后再调用（rect 需取最终位置）；找不到该行该词时返回 false，仅保留正文高亮。
+   */
+  const pinConceptByPill = useCallback(
+    (pill: HTMLElement): boolean => {
+      if (!options.enabled || options.hasSelectionAnchor) return false;
+      const fakeTarget = readPillTarget(pill);
+      if (!fakeTarget) return false;
+      clearOpenTimer();
+      cancelHoverClose();
+      setTarget({ ...fakeTarget, pinned: true });
+      return true;
+    },
+    [options.enabled, options.hasSelectionAnchor, clearOpenTimer, cancelHoverClose],
+  );
+
+  const beginProgrammaticScroll = useCallback(() => {
+    programmaticScrollUntilRef.current = Date.now() + 1200;
+  }, []);
+
   return {
     hoverTarget: target,
+    beginProgrammaticScroll,
     closeCard,
     cancelHoverClose,
     scheduleHoverClose,
     handleContainerMouseMove,
     handleContainerMouseLeave,
     pinConceptFromClick,
+    pinConceptByPill,
   };
 }

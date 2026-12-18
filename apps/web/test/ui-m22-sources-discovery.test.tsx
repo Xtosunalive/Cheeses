@@ -208,7 +208,6 @@ describe("v3.0 M22 方案 1B「数据源」统一 AI 发现入口与文件级失
           onDirDragEnd={() => undefined}
         />
         <DocumentDetailHeaderBar
-          docTitle="服务端写通道与串行队列"
           docStatus="synced"
           discoveryError="模型请求超时"
           onRetryDiscovery={onRetry}

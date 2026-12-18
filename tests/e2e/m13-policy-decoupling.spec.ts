@@ -596,6 +596,8 @@ test.describe("cheeses v1.3 M13 浏览器级 E2E（剧本 15：治理分层与�
       await page.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
       await navigateToView(page, "数据源");
       await page.locator('[data-testid="doc-tree-file"][data-doc-path="面试/算法.md"]').click();
+      // M41：「AI 发现」收进检查器「概念」页签
+      await page.getByRole("tab", { name: "概念" }).click();
       const directRun = page.waitForResponse(
         (res) => res.url().includes("/api/ai/discovery/run") && res.request().method() === "POST",
       );
@@ -706,22 +708,24 @@ test.describe("cheeses v1.3 M13 浏览器级 E2E（剧本 15：治理分层与�
         .locator('[data-testid="doc-tree-file"][data-doc-path="notes/复盘架构.md"]')
         .click();
 
-      // ④-1 ADR-084 统一布局断言：同步状态在页头，右侧 SidePanel 节序为 外部动作(Obsidian) → 所属知识域 → 原文标签 → 本文概念
+      // ④-1 M41 修订：同步状态在页头；「属性」页节序为 文档属性 → 原文路径 → 所属知识域，
+      // 原文标签节已随信息去重退役，本文概念移至「概念」页签
       const statusBadge = page.getByTestId("doc-detail-status-badge");
-      const obsidianActions = page.getByTestId("obsidian-file-actions");
+      const pathRow = page.getByTestId("document-path-row");
       const domainsSection = page.getByTestId("document-resolved-domains");
-      const sourceTags = page.getByTestId("document-source-tags");
-      const mentionedConcepts = page.getByTestId("document-mentioned-concepts");
       await expect(statusBadge).toBeVisible();
       await expect(domainsSection).toBeVisible();
-      const yObsidian = (await obsidianActions.boundingBox())?.y ?? 0;
+      await expect(page.getByTestId("obsidian-file-actions")).toHaveCount(0);
+      await expect(page.getByTestId("document-source-tags")).toHaveCount(0);
+      const yPath = (await pathRow.boundingBox())?.y ?? 0;
       const yDomains = (await domainsSection.boundingBox())?.y ?? 0;
-      const yTags = (await sourceTags.boundingBox())?.y ?? Number.MAX_SAFE_INTEGER;
-      const yMentioned = (await mentionedConcepts.boundingBox())?.y ?? 0;
       expect(
-        yObsidian < yDomains && yDomains < yTags && yTags < yMentioned,
-        `SidePanel 节序必须为 Obsidian → 所属知识域 → 原文标签 → 本文概念（实测 ${yObsidian} < ${yDomains} < ${yTags} < ${yMentioned}）`,
+        yPath < yDomains,
+        `「属性」页节序必须为 原文路径 → 所属知识域（实测 ${yPath} < ${yDomains}）`,
       ).toBe(true);
+      await page.getByRole("tab", { name: "概念" }).click();
+      await expect(page.getByTestId("document-mentioned-concepts")).toBeVisible();
+      await page.getByRole("tab", { name: "属性" }).click();
 
       // ④-2 规则命中行：工程笔记（来源短词「标签」）且无移出钮（规则命中零假删除钮）
       const engRow = page.locator(
@@ -756,8 +760,8 @@ test.describe("cheeses v1.3 M13 浏览器级 E2E（剧本 15：治理分层与�
         interviewRow.getByTestId(`btn-unmount-document-domain-${interviewDomain.domain.id}`),
       ).toBeVisible();
       // 收起挂载浮层（AntD Popover 不响应 Escape，改点文档标题空白处关闭），避免浮层
-      // 遮挡后续行内移出钮点击
-      await page.getByRole("heading", { name: "架构复盘", level: 3 }).click();
+      // 遮挡后续行内移出钮点击（M41：正文内容标题承担可见标题层）
+      await page.getByRole("heading", { name: "架构复盘", level: 2 }).click();
       await expect(
         page.getByTestId(`mount-domain-checkbox-${interviewDomain.domain.id}`),
       ).toBeHidden();
@@ -797,6 +801,8 @@ test.describe("cheeses v1.3 M13 浏览器级 E2E（剧本 15：治理分层与�
 
       // ④-5 范围外单篇发现：403 AI_CONSENT_REQUIRED → 就地弹窗 →「仅本次分析本文」跑通
       mock.clearRequests();
+      // M41：「AI 发现」收进检查器「概念」页签
+      await page.getByRole("tab", { name: "概念" }).click();
       const consentRejected = page.waitForResponse(
         (res) => res.url().includes("/api/ai/discovery/run") && res.request().method() === "POST",
       );
@@ -866,6 +872,8 @@ test.describe("cheeses v1.3 M13 浏览器级 E2E（剧本 15：治理分层与�
       await page.goto(`${stack.webBaseUrl}#/sources/${archiveDoc.id}`, {
         waitUntil: "networkidle",
       });
+      // M41：「AI 发现」收进检查器「概念」页签
+      await page.getByRole("tab", { name: "概念" }).click();
       const blacklistRun = page.waitForResponse(
         (res) => res.url().includes("/api/ai/discovery/run") && res.request().method() === "POST",
       );
@@ -919,6 +927,8 @@ test.describe("cheeses v1.3 M13 浏览器级 E2E（剧本 15：治理分层与�
       await page.goto(`${stack.webBaseUrl}#/sources/${reviewDoc.id}`, {
         waitUntil: "networkidle",
       });
+      // M41：「AI 发现」收进检查器「概念」页签
+      await page.getByRole("tab", { name: "概念" }).click();
       const loopbackRun = page.waitForResponse(
         (res) => res.url().includes("/api/ai/discovery/run") && res.request().method() === "POST",
       );

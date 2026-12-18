@@ -179,15 +179,21 @@ test.describe("cheeses v1.2 M6 浏览器级 E2E（剧本 9 / 剧本 14：按行�
       expect(l5Key).not.toBe(l20Key);
       expect(l5Color).not.toBe(l20Color);
 
-      // 清除高亮收起阅读卡后，侧栏「本文概念」同名两行均展示简介消歧副行
+      // M41 验收修订：概念 Tab 为纯导航清单（同名概念两行，无内嵌详情/消歧副行），
+      // 清除高亮同时收起正文词旁浮卡
       await page.getByTestId("btn-clear-concept-highlight").click();
-      await expect(page.getByTestId("mentioned-concept-disambiguation-summary")).toHaveCount(2);
+      await expect(page.getByTestId("mentioned-concept-disambiguation-summary")).toHaveCount(0);
+      await expect(page.getByTestId("concept-hover-card")).toHaveCount(0);
+      const conceptRows = page.getByTestId("mentioned-concept-row").filter({
+        hasText: "token",
+      });
+      await expect(conceptRows).toHaveCount(2);
 
-      // 点击 L5 高亮词 → 阅读卡显示词元简介；点击 L20 高亮词 → 阅读卡显示令牌简介
+      // 点击 L5 高亮词 → 词旁浮卡显示词元简介；点击 L20 高亮词 → 浮卡显示令牌简介
       await l5Pill.click();
-      await expect(page.getByTestId("reading-card-summary")).toContainText("词元");
+      await expect(page.getByTestId("concept-hover-card")).toContainText("词元");
       await l20Pill.click();
-      await expect(page.getByTestId("reading-card-summary")).toContainText("令牌");
+      await expect(page.getByTestId("concept-hover-card")).toContainText("令牌");
 
       // 点击 L28 未绑定 [[token]] 歧义双链 → 弹出多候选浮条且不冲突 [data-line-no="28"]（P1 回归）
       const ambiguousPill = preview.getByTestId("ambiguous-wikilink-highlight").first();
