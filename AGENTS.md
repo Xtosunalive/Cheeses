@@ -33,6 +33,20 @@
 
 ---
 
-## 4. 提交前门禁与《独立复核卡》必查 6 项
-- **本地必跑**：`pnpm verify` + 隔离 `pnpm test:e2e`（双跑 0 失败）。
+## 4. 开工前 4 问、黄金样例与改动→必测速查
+- **动键盘前 4 问提纲（≤10 行，用户点头再写业务代码）**：① 改哪些文件（近 380 行或串多阶段者先拆后加）；② 照哪个黄金样例写、Wave 1 先动哪些契约；③ 明确不改什么；④ 补哪几条测试。
+- **黄金样例指针（照结构写，不凭空发明）**：
+  - 后端域门面：`apps/server/src/domains/passages/index.ts` ｜ 薄路由：`apps/server/src/routes/passages.ts`
+  - MCP 只读工具：`apps/server/src/domains/mcp/tool-registry.ts` ｜ 前端视图：`apps/web/src/features/search/SearchWorkbenchView.tsx`
+- **改动目录 → 必补测试速查**：
+  - `packages/shared/src/` 或 `*schema.ts`：先跑 `tsc`，改表必补旧库无损升级测试
+  - `apps/server/src/routes/`：必过 `apps/server/test/core/architecture-boundaries.test.ts`（Rule 9 鉴权审计）+ API E2E
+  - `apps/web/src/features/`：必过 `apps/server/test/core/ui-hygiene.test.ts` + 浅/深双主题截图核验
+  - `apps/server/src/domains/mcp/`：必跑 `tests/eval/mcp-adversarial.test.ts`
+  - `.githooks/` 或 `docs/contracts/`：必跑 `apps/server/test/core/docs-hygiene.test.ts`
+
+---
+
+## 5. 提交前门禁与《独立复核卡》必查 6 项
+- **本地必跑**：`pnpm verify` + 隔离 `pnpm test:e2e`（双跑 0 失败）；PR 须按 `.github/pull_request_template.md` 填齐验证证据与「本次未验什么」。
 - **`Agent-Reviewer`（全新只读上下文）必查 6 项**：① 写动作三问闭环（物明确 / 状态合法 / 失败零副作用）；② 架构与隔离不变量；③ 对照 `docs/UI-CHECKLIST.md` 核验浅/深双主题截图；④ 范围纯净与零兼容层；⑤ 实证分级与「本次未验什么」；⑥ 脱敏与看板纪律。
