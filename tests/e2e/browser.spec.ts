@@ -153,12 +153,13 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
       await kafkaAliasToken.click();
       await expect(kafkaToken).toHaveAttribute("data-active", "true");
       await expect(kafkaAliasToken).toHaveAttribute("data-active", "true");
-      await expect(docSidePanel.getByTestId("doc-concept-reading-card")).toBeVisible();
-      await expect(docSidePanel.getByTestId("reading-card-summary")).toContainText(
-        "高吞吐分布式消息系统",
-      );
-      await expect(docSidePanel.getByTestId("btn-reading-card-graph")).toBeVisible();
+      // M41 验收修订：详情由正文词旁浮卡承载（互斥），右侧概念 Tab 仅导航清单
+      const conceptHoverCard = page.getByTestId("concept-hover-card");
+      await expect(conceptHoverCard).toBeVisible();
+      await expect(conceptHoverCard).toContainText("高吞吐分布式消息系统");
+      await expect(conceptHoverCard.getByTestId("hover-card-graph-btn")).toBeVisible();
       await docSidePanel.getByTestId("btn-clear-concept-highlight").click();
+      await expect(conceptHoverCard).toHaveCount(0);
 
       // 0.1.8: Detached Floating Selection Toolbar -> verify zero overlap with selected text, test "关联已有" (link to Apache Kafka without editing source .md) AND "新建概念"
       const kafkaDiskBeforeQuickCreate = fs.readFileSync(
@@ -693,10 +694,12 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
       expect(await dlqToken.getAttribute("data-color-index")).not.toBe(kafkaColor);
 
       await kafkaFull.click();
-      await expect(sidePanel.getByTestId("doc-concept-reading-card")).toBeVisible();
-      await expect(sidePanel.getByTestId("reading-card-summary")).toContainText("高吞吐");
-      await expect(sidePanel.getByTestId("btn-reading-card-graph")).toBeVisible();
+      const kafkaHoverCard = page.getByTestId("concept-hover-card");
+      await expect(kafkaHoverCard).toBeVisible();
+      await expect(kafkaHoverCard).toContainText("高吞吐");
+      await expect(kafkaHoverCard.getByTestId("hover-card-graph-btn")).toBeVisible();
       await sidePanel.getByTestId("btn-clear-concept-highlight").click();
+      await expect(kafkaHoverCard).toHaveCount(0);
 
       // 3. AC-R3-02: Text selection -> side toolbar -> "关联已有" (zero flash-close + evidence highlight)
       const selectPhraseOnLine = async (lineNo: number, phrase: string) => {

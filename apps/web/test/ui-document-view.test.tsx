@@ -1,16 +1,13 @@
 // @vitest-environment happy-dom
-import { DocumentConceptReadingCard } from "@/features/sources/DocumentConceptReadingCard";
 import { DocumentDetailView } from "@/features/sources/DocumentDetailView";
 import { QuickCreateConceptForm } from "@/features/sources/QuickCreateConceptForm";
 import { queryKeys } from "@/lib/query-keys";
-import type { ConceptDetailResponse } from "@cheeses/shared";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   buildDocumentDetail,
-  buildKafkaConceptDetail,
   createStaticQueryClient,
   renderWithQueryClient,
   setupDomShims,
@@ -90,7 +87,7 @@ describe("SPEC document view contracts (SidePanel placement, 8-color disambiguat
     expect(certifiedIdx).toBeGreaterThan(pendingIdx);
   });
 
-  it("DocumentDetailView assigns distinct colors per concept while sharing color across aliases, and DocumentConceptReadingCard separates in-doc vs cross-doc relations", async () => {
+  it("DocumentDetailView assigns distinct colors per concept while sharing color across aliases, and the concepts tab renders a pure navigation list without an inline detail card", async () => {
     const client = createStaticQueryClient();
     const docId = "doc-color-1";
     client.setQueryData(
@@ -134,77 +131,12 @@ describe("SPEC document view contracts (SidePanel placement, 8-color disambiguat
     // Sidebar row + [[Apache Kafka]] + [[Kafka]] = 3 matches with identical colorIndex 1
     expect(kafkaColorMatches?.length).toBe(3);
 
-    // Inline Reading Card separates in-doc relations from cross-doc relations
-    const readingDetail: ConceptDetailResponse = {
-      ...buildKafkaConceptDetail({
-        keyPoints: ["顺序写盘", "零拷贝传输"],
-        properties: { 通信协议: "TCP" },
-      }),
-      file_sha256: "sha256:abc",
-      relations: [
-        {
-          id: "r1",
-          source_id: "c-kafka",
-          target_id: "c-dlq",
-          relation_type: "DEPENDS_ON",
-          rationale: "消费失败转入死信队列",
-          evidence: [],
-          assertion_origin: "explicit_human",
-          certification: "certified",
-          lifecycle: "active",
-          direction: "outgoing",
-          peer_id: "c-dlq",
-          peer_name: "死信队列",
-          relation_display_name: "依赖",
-        },
-        {
-          id: "r2",
-          source_id: "c-kafka",
-          target_id: "c-zk",
-          relation_type: "RELATED_TO",
-          rationale: "历史版本依赖协调服务",
-          evidence: [],
-          assertion_origin: "explicit_human",
-          certification: "certified",
-          lifecycle: "active",
-          direction: "outgoing",
-          peer_id: "c-zk",
-          peer_name: "ZooKeeper",
-          relation_display_name: "相关",
-        },
-      ] as ConceptDetailResponse["relations"],
-    };
-    client.setQueryData(queryKeys.conceptDetail("c-kafka"), readingDetail);
-
-    const cardHtml = renderWithQueryClient(
-      client,
-      <DocumentConceptReadingCard
-        kind="certified"
-        conceptId="c-kafka"
-        lines={[3, 12]}
-        activeLineIndex={0}
-        docCertifiedEntityById={
-          new Map([
-            ["c-kafka", { entityKey: "certified::c-kafka", colorIndex: 1, name: "Apache Kafka" }],
-            ["c-dlq", { entityKey: "certified::c-dlq", colorIndex: 0, name: "死信队列" }],
-          ])
-        }
-        onJumpLineIndex={() => undefined}
-        onSelectPeerConcept={() => undefined}
-        onOpenEditDrawer={() => undefined}
-        onOpenFullConcept={() => undefined}
-        onOpenInGraph={() => undefined}
-      />,
-    );
-
-    // ADR-098：定位跳转器紧凑化「第 i / N 处」
-    expect(cardHtml).toContain("第 1 / 2 处");
-    expect(cardHtml).toContain("高吞吐分布式消息系统。");
-    expect(cardHtml).toContain("同文关系");
-    expect(cardHtml).toContain("死信队列");
-    expect(cardHtml).toContain("另有 1 条跨文档关系");
-    expect(cardHtml).toContain('data-testid="btn-reading-card-crossdoc-graph"');
-    expect(cardHtml).not.toContain("·");
+    // M41 验收修订：概念 Tab = 纯导航清单（单行 + 右对齐 L 行号），无内嵌展开详情卡，
+    // 详情统一由正文词旁浮卡承载（互斥原则）
+    expect(docHtml).toContain('data-testid="mentioned-concept-row"');
+    expect(docHtml).toContain('data-testid="mentioned-concept-locator"');
+    expect(docHtml).not.toContain('data-testid="doc-concept-reading-card"');
+    expect(docHtml).toContain('data-testid="btn-locate-mentioned-concept"');
   });
 
   it("DocumentDetailView renders source_tags and highlights evidence-linked plain-text concepts; QuickCreateConceptForm shows suggested source tags", () => {

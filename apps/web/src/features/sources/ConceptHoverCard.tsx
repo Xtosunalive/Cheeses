@@ -2,11 +2,11 @@ import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Popconfirm, Spin, Tag, Typography, theme } from "antd";
-import { X } from "lucide-react";
+import { Button, Popconfirm, Spin, Tooltip, Typography, theme } from "antd";
+import { ArrowUpRight, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { HoverEvidence } from "./HoverEvidence";
+import { ConceptHoverCardCertifiedSection } from "./ConceptHoverCardCertifiedSection";
 import type { ExistingConceptOption } from "./SelectionToolbar";
 import type { ConceptHoverTarget } from "./useConceptHoverCard";
 
@@ -31,6 +31,9 @@ export interface ConceptHoverCardProps {
   readonly onOpenCertifiedDrawer: (conceptId: string, name: string, lineNo: number) => void;
   readonly onOpenPendingDrawer: (pendingKey: string, name: string, lineNo: number) => void;
   readonly onOpenInGraph: (conceptId: string) => void;
+  /** M41 验收修订：浮卡卡头直达概念详情页（保持文档来路返回链路 AC-R5-04）。 */
+  readonly onOpenCertifiedConcept?: (conceptId: string) => void;
+  readonly onOpenPendingConcept?: (pendingKey: string) => void;
 }
 
 export function ConceptHoverCard({
@@ -46,6 +49,8 @@ export function ConceptHoverCard({
   onOpenCertifiedDrawer,
   onOpenPendingDrawer,
   onOpenInGraph,
+  onOpenCertifiedConcept,
+  onOpenPendingConcept,
 }: ConceptHoverCardProps) {
   const { token } = theme.useToken();
   const queryClient = useQueryClient();
@@ -197,14 +202,46 @@ export function ConceptHoverCard({
             </Typography.Text>
           ) : null}
         </div>
-        <Button
-          type="text"
-          size="small"
-          aria-label="关闭浮卡"
-          icon={<X />}
-          onClick={onClose}
-          data-testid="hover-card-close-btn"
-        />
+        <div className="flex shrink-0 items-center gap-0.5">
+          {target.kind === "certified" && certifiedDetail && onOpenCertifiedConcept ? (
+            <Tooltip title="打开概念详情" trigger={["hover", "focus"]}>
+              <Button
+                type="text"
+                size="small"
+                aria-label="打开概念详情"
+                icon={<ArrowUpRight />}
+                onClick={() => {
+                  onClose();
+                  onOpenCertifiedConcept(certifiedDetail.concept.id);
+                }}
+                data-testid="hover-card-detail-btn"
+              />
+            </Tooltip>
+          ) : null}
+          {target.kind === "pending" && pendingDetail && onOpenPendingConcept ? (
+            <Tooltip title="打开概念详情" trigger={["hover", "focus"]}>
+              <Button
+                type="text"
+                size="small"
+                aria-label="打开概念详情"
+                icon={<ArrowUpRight />}
+                onClick={() => {
+                  onClose();
+                  onOpenPendingConcept(pendingDetail.pending_key);
+                }}
+                data-testid="hover-card-detail-btn"
+              />
+            </Tooltip>
+          ) : null}
+          <Button
+            type="text"
+            size="small"
+            aria-label="关闭浮卡"
+            icon={<X />}
+            onClick={onClose}
+            data-testid="hover-card-close-btn"
+          />
+        </div>
       </div>
 
       {isLoading ? (
@@ -212,72 +249,18 @@ export function ConceptHoverCard({
           <Spin size="small" />
         </div>
       ) : certifiedDetail ? (
-        <>
-          <p className="m-0 line-clamp-3" style={{ color: token.colorTextSecondary }}>
-            {certifiedDetail.concept.summary}
-          </p>
-          {certifiedDetail.concept.key_points.length > 0 ? (
-            <ul className="m-0 list-disc space-y-1 pl-4" style={{ color: token.colorText }}>
-              {certifiedDetail.concept.key_points.slice(0, 2).map((point) => (
-                <li key={point} className="line-clamp-2">
-                  {point}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          {certifiedDetail.relations.length > 0 ? (
-            <div className="flex flex-wrap gap-1">
-              {certifiedDetail.relations.slice(0, 4).map((rel) => (
-                <Tag key={rel.id} style={{ marginInlineEnd: 0 }}>
-                  {rel.relation_display_name}：{rel.peer_name}
-                </Tag>
-              ))}
-            </div>
-          ) : null}
-          <div
-            className="flex flex-wrap items-center justify-between gap-1.5 pt-2"
-            style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}
-          >
-            <div className="flex items-center gap-1">
-              <Button
-                size="small"
-                type="primary"
-                onClick={() => {
-                  onClose();
-                  onOpenCertifiedDrawer(
-                    certifiedDetail.concept.id,
-                    certifiedDetail.concept.name,
-                    target.lineNo,
-                  );
-                }}
-                data-testid="hover-card-edit-btn"
-              >
-                编辑
-              </Button>
-              <Button
-                size="small"
-                onClick={() => {
-                  onClose();
-                  onOpenInGraph(certifiedDetail.concept.id);
-                }}
-                data-testid="hover-card-graph-btn"
-              >
-                图谱
-              </Button>
-            </div>
-            <HoverEvidence
-              key={JSON.stringify([documentId, target.ref, target.lineNo])}
-              detail={certifiedDetail}
-              documentId={documentId}
-              lineNo={target.lineNo}
-              line={line}
-              documentHash={documentHash}
-              concepts={concepts}
-              onClose={onClose}
-              onManage={onManageEvidence}
-            />
-          </div>
-        </>
+        <ConceptHoverCardCertifiedSection
+          detail={certifiedDetail}
+          targetLineNo={target.lineNo}
+          documentId={documentId}
+          documentHash={documentHash}
+          line={line}
+          concepts={concepts}
+          onManageEvidence={onManageEvidence}
+          onClose={onClose}
+          onOpenCertifiedDrawer={onOpenCertifiedDrawer}
+          onOpenInGraph={onOpenInGraph}
+        />
       ) : pendingDetail ? (
         <>
           {pendingDetail.draft_summary ? (

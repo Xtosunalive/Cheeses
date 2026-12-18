@@ -154,7 +154,7 @@ describe("Document frontmatter sidebar & raw toggle (v3.6 验 7.5)", () => {
     expect(screen.queryByTestId("frontmatter-yaml-view")).toBeNull();
   });
 
-  it("renders Obsidian document header controls (word count, line-number switch, and icon-only preview/source Segmented)", async () => {
+  it("renders header without duplicate title, icon-only preview/source Segmented, and low-frequency switches in the more menu", async () => {
     const client = createStaticQueryClient();
     const docId = "doc-fm-header";
     client.setQueryData(
@@ -179,20 +179,23 @@ describe("Document frontmatter sidebar & raw toggle (v3.6 验 7.5)", () => {
       </QueryClientProvider>,
     );
 
-    // v3.6.2 / M41：「Markdown 笔记」类型标签并入信息去重；字数保留在页头
+    // M41 验收修订：正文 H1 承担标题——页头不再重复显示粗体标题（唯一可见标题在正文）
     expect(screen.queryByText("Markdown 笔记")).toBeNull();
-    expect(screen.getByTestId("document-word-count").textContent).toContain("约");
-    expect(screen.getByTestId("toggle-line-numbers")).toBeTruthy();
-    expect(screen.getByTestId("toggle-quick-stash-mode")).toBeTruthy();
+    expect(document.querySelector('[data-testid="document-detail-header-bar"] h3')).toBeNull();
 
-    // 阅读与源码切换为纯图标：aria-label / title 表达模式，Tooltip 由悬停触发
+    // 阅读与源码切换为纯图标：title 表达模式
     const seg = screen.getByTestId("document-view-mode-segmented");
     expect(within(seg).getByTitle("实时预览")).toBeTruthy();
     await user.click(within(seg).getByTitle("Markdown 源码"));
     expect(screen.getByTestId("document-markdown-source").textContent).toContain("Kafka 实践");
-
-    // 切回实时预览
     await user.click(within(seg).getByTitle("实时预览"));
     expect(screen.getByTestId("document-preview")).toBeTruthy();
+
+    // 低频开关收纳进右上角 ··· 更多面板：打开后才可访问字数 / 行号 / 速收
+    await user.click(screen.getByTestId("document-header-more"));
+    const wordCount = await screen.findByTestId("document-word-count");
+    expect(wordCount.textContent).toContain("约");
+    expect(screen.getByTestId("toggle-line-numbers")).toBeTruthy();
+    expect(screen.getByTestId("toggle-quick-stash-mode")).toBeTruthy();
   });
 });

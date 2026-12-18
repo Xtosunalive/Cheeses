@@ -11,6 +11,7 @@ import { DocumentDetailHeaderBar } from "./DocumentDetailHeaderBar";
 import { DocumentDetailPreviewSection } from "./DocumentDetailPreviewSection";
 import { DocumentDetailLoadError, DocumentDetailLoading } from "./DocumentDetailStates";
 import { DocumentInspector } from "./DocumentInspector";
+import { useConceptLocateRequest } from "./useConceptLocateRequest";
 import { useDocumentDetailActions } from "./useDocumentDetailActions";
 import { useDocumentLocation } from "./useDocumentLocation";
 import { useDocumentMentionModel } from "./useDocumentMentionModel";
@@ -62,6 +63,11 @@ export function DocumentDetailView(props: DocumentDetailViewProps) {
     viewMode: "preview" | "source";
   }>({ docId: documentId, quickStash: false, showLineNumbers: false, viewMode: "preview" });
   const quickStashMode = readerState.docId === documentId && readerState.quickStash;
+  // M41 验收修订：侧栏概念清单导航（滚动落定后词旁弹浮卡），状态机见 useConceptLocateRequest
+  const { locateRequest, locateConcept } = useConceptLocateRequest();
+  const handleLocateConcept = (entityKey: string, lineNo: number) => {
+    locateConcept(entityKey, lineNo, loc.handleSelectConceptEntity, loc.setJumpLine);
+  };
 
   const { detailQuery, certifiedListQuery, customDomains } = useDocumentDetailQueries(documentId);
   const mentionModel = useDocumentMentionModel(
@@ -114,56 +120,8 @@ export function DocumentDetailView(props: DocumentDetailViewProps) {
       <SinglePageView
         rightInsetPx={loc.drawerTarget ? 164 : 0}
         contentMaxWidth={680}
-        sidePanel={
-          <DocumentInspector
-            documentId={doc.id}
-            authorUserId={doc.author_user_id}
-            contentMarkdown={content_markdown}
-            relativePath={doc.relative_path}
-            libraryName={libraryName}
-            resolvedDomains={resolved_domains}
-            customDomains={customDomains}
-            domainTogglePendingId={
-              actions.domainLinkMutation.isPending
-                ? (actions.domainLinkMutation.variables?.domainId ?? null)
-                : null
-            }
-            onOpenZone={(zoneId) => props.onOpenZone?.(zoneId)}
-            onToggleDocumentDomain={handleToggleDocumentDomain}
-            enrichedMentions={mentionModel.enrichedMentions}
-            pendingMentions={mentionModel.pendingMentions}
-            certifiedMentions={mentionModel.certifiedMentions}
-            activeEntityKey={loc.activeEntityKey}
-            activeLineIndex={loc.activeLineIndex}
-            docCertifiedEntityById={mentionModel.docCertifiedEntityById}
-            onSelectConceptEntity={loc.handleSelectConceptEntity}
-            onClearHighlight={loc.clearHighlight}
-            onRejectPending={(pendingKey) => actions.rejectMutation.mutate(pendingKey)}
-            isRejecting={actions.rejectMutation.isPending}
-            onOpenEditDrawer={loc.openMentionEditDrawer}
-            onJumpLineIndex={loc.setActiveLineIndex}
-            onOpenFullConcept={({ item }) =>
-              item.kind === "certified" && item.id
-                ? props.onOpenCertifiedConcept(item.id)
-                : item.kind === "pending" && item.pending_key
-                  ? props.onOpenPendingConcept(item.pending_key)
-                  : undefined
-            }
-            onOpenInGraph={props.onOpenInGraph}
-            onOpenDocument={props.onSelectDocument}
-            onJumpCurrentLine={(lineNo) => {
-              loc.setActiveEntityKey(null);
-              loc.setJumpLine(lineNo);
-            }}
-            onRunDiscovery={() => actions.triggerDiscover()}
-            isDiscovering={actions.discoverMutation.isPending}
-          />
-        }
-      >
-        <div className="flex flex-col gap-7" data-testid="document-detail-view">
-          <SemanticPageTitle title={doc.title || "文档详情"} />
+        header={
           <DocumentDetailHeaderBar
-            docTitle={doc.title}
             docStatus={doc.status}
             piiTagged={detailQuery.data?.pii_tagged}
             piiHitSummary={detailQuery.data?.pii_hit_summary}
@@ -190,6 +148,44 @@ export function DocumentDetailView(props: DocumentDetailViewProps) {
             onRetryDiscovery={() => actions.triggerDiscover()}
             onOpenLogs={props.onOpenLogs}
           />
+        }
+        sidePanel={
+          <DocumentInspector
+            documentId={doc.id}
+            authorUserId={doc.author_user_id}
+            contentMarkdown={content_markdown}
+            relativePath={doc.relative_path}
+            libraryName={libraryName}
+            resolvedDomains={resolved_domains}
+            customDomains={customDomains}
+            domainTogglePendingId={
+              actions.domainLinkMutation.isPending
+                ? (actions.domainLinkMutation.variables?.domainId ?? null)
+                : null
+            }
+            onOpenZone={(zoneId) => props.onOpenZone?.(zoneId)}
+            onToggleDocumentDomain={handleToggleDocumentDomain}
+            enrichedMentions={mentionModel.enrichedMentions}
+            pendingMentions={mentionModel.pendingMentions}
+            certifiedMentions={mentionModel.certifiedMentions}
+            activeEntityKey={loc.activeEntityKey}
+            onClearHighlight={loc.clearHighlight}
+            onRejectPending={(pendingKey) => actions.rejectMutation.mutate(pendingKey)}
+            isRejecting={actions.rejectMutation.isPending}
+            onOpenEditDrawer={loc.openMentionEditDrawer}
+            onLocateConcept={handleLocateConcept}
+            onOpenDocument={props.onSelectDocument}
+            onJumpCurrentLine={(lineNo) => {
+              loc.setActiveEntityKey(null);
+              loc.setJumpLine(lineNo);
+            }}
+            onRunDiscovery={() => actions.triggerDiscover()}
+            isDiscovering={actions.discoverMutation.isPending}
+          />
+        }
+      >
+        <div className="flex flex-col gap-5" data-testid="document-detail-view">
+          <SemanticPageTitle title={doc.title || "文档详情"} />
           <DocumentDetailPreviewSection
             viewMode={readerState.viewMode}
             showLineNumbers={readerState.showLineNumbers}
@@ -207,12 +203,14 @@ export function DocumentDetailView(props: DocumentDetailViewProps) {
             docCertifiedEntityById={mentionModel.docCertifiedEntityById}
             activeEntityKey={loc.activeEntityKey}
             focusedLine={loc.focusedLine}
+            locateRequest={locateRequest}
             isLinkingExisting={linkExistingMutation.isPending}
             isStashingPending={actions.stashPendingMutation.isPending}
             linkExistingError={linkExistingError}
             onSelectConcept={loc.handleSelectConceptEntity}
             onSelectDocument={props.onSelectDocument}
             onOpenCertifiedConcept={props.onOpenCertifiedConcept}
+            onOpenPendingConcept={props.onOpenPendingConcept}
             onOpenInGraph={props.onOpenInGraph}
             onStashPending={(payload) => actions.stashPendingMutation.mutate(payload)}
             onSetActiveEntityKey={loc.setActiveEntityKey}

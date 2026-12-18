@@ -9,6 +9,11 @@ export interface SidePanelProps {
   /** Accessible name for the aside landmark; falls back to `title` when omitted. */
   ariaLabel?: string;
   widthClass?: string;
+  /**
+   * v3.6.2 / M41 验收修订：贴顶形态——撤内边距，children 直接从面板顶部排布
+   * （文档检查器 Tabs 头与树栏/阅读页头 48px 顶对齐）；缺省形态零变化。
+   */
+  flush?: boolean;
   children: ReactNode;
 }
 
@@ -16,13 +21,14 @@ export function SidePanel({
   title,
   ariaLabel,
   widthClass = "w-[300px]",
+  flush = false,
   children,
 }: SidePanelProps) {
   const { token } = theme.useToken();
 
   return (
     <aside
-      className={`${widthClass} shrink-0 overflow-y-auto p-3`}
+      className={`${widthClass} shrink-0 overflow-y-auto ${flush ? "" : "p-3"}`}
       style={{
         background: token.colorBgLayout,
         borderLeft: `1px solid ${token.colorBorderSecondary}`,
@@ -37,7 +43,7 @@ export function SidePanel({
           </h2>
         </div>
       ) : null}
-      <div className="space-y-2.5">{children}</div>
+      {flush ? children : <div className="space-y-2.5">{children}</div>}
     </aside>
   );
 }

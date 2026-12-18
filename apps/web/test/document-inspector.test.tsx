@@ -40,16 +40,11 @@ function InspectorHarness() {
         pendingMentions={[]}
         certifiedMentions={[]}
         activeEntityKey={null}
-        activeLineIndex={0}
-        docCertifiedEntityById={new Map()}
-        onSelectConceptEntity={vi.fn()}
         onClearHighlight={vi.fn()}
         onRejectPending={vi.fn()}
         isRejecting={false}
         onOpenEditDrawer={vi.fn()}
-        onJumpLineIndex={vi.fn()}
-        onOpenFullConcept={vi.fn()}
-        onOpenInGraph={vi.fn()}
+        onLocateConcept={vi.fn()}
         onRunDiscovery={vi.fn()}
         isDiscovering={false}
       />

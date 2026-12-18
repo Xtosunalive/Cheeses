@@ -17,9 +17,9 @@ export interface DocumentReadingLineProps {
 }
 
 const QUOTE_EDGE_CLASS: Record<NonNullable<DocumentReadingLineProps["quoteEdge"]>, string> = {
-  start: "rounded-t-[6px] pt-2 pb-1",
-  middle: "py-0.5",
-  end: "rounded-b-[6px] pt-1 pb-2",
+  start: "rounded-t-[6px] pt-2",
+  middle: "",
+  end: "rounded-b-[6px] pb-2",
   single: "rounded-[6px] py-2",
 };
 
@@ -53,8 +53,8 @@ export function DocumentReadingLine({
       data-highlighted={isHighlighted ? "true" : undefined}
       className={
         showLineNumbers
-          ? "grid grid-cols-[40px_1fr] gap-3 px-3 py-1 transition-colors duration-200"
-          : "px-4 py-1 transition-colors duration-200"
+          ? `grid grid-cols-[40px_1fr] gap-3 px-3 transition-colors duration-200 ${isQuote ? "py-0" : "py-1"}`
+          : `px-4 transition-colors duration-200 ${isQuote ? "py-0" : "py-1"}`
       }
       style={
         isHighlighted

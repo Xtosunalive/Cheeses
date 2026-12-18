@@ -1,86 +1,61 @@
 import { SidePanelSection } from "@/components/shell/SidePanel";
-import { getConceptPaletteVars } from "@/lib/concept-palette";
 import { normalizeTerm } from "@cheeses/shared";
-import { Button, Popconfirm, Tooltip, Typography, theme } from "antd";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { Button, Popconfirm, Tooltip, theme } from "antd";
 import { useMemo } from "react";
 import type { DocumentConceptDrawerTarget } from "./DocumentConceptDrawerHost";
-import { DocumentConceptReadingCard } from "./DocumentConceptReadingCard";
 import type { DocumentMentionEntry } from "./document-mentions";
 
 export interface DocumentMentionedConceptsPanelProps {
   enrichedMentions: DocumentMentionEntry[];
   pendingMentions: DocumentMentionEntry[];
   certifiedMentions: DocumentMentionEntry[];
+  /** 当前正文选中/定位的概念（正文高亮唯一数据源；清单行仅作轻量定位指示）。 */
   activeEntityKey: string | null;
-  activeLineIndex: number;
-  docCertifiedEntityById: Map<string, { entityKey: string; colorIndex: number; name: string }>;
-  onSelectConceptEntity: (entityKey: string, clickedLineNo?: number) => void;
   onClearHighlight: () => void;
   onRejectPending: (pendingKey: string) => void;
   isRejecting: boolean;
   onOpenEditDrawer: (target: DocumentConceptDrawerTarget) => void;
-  onJumpLineIndex: (nextIndex: number) => void;
-  onOpenFullConcept: (entry: DocumentMentionEntry) => void;
-  onOpenInGraph: (conceptId: string) => void;
-  /** 「AI 发现」收进「本文概念」卡头右上（状态与触发动作同卡，对齐「编译状态 + 立即扫描」先例）。 */
+  /**
+   * M41 验收修订：清单即导航——点击行滚动正文至对应行并在词旁弹出轻量浮卡；
+   * 详情展示与清单互斥，右侧不再内嵌展开详情卡。
+   */
+  onLocateConcept: (entityKey: string, lineNo: number) => void;
+  /** 「AI 发现」收进「本文概念」节头右上（状态与触发动作同节）。 */
   onRunDiscovery: () => void;
   isDiscovering: boolean;
 }
 
 /**
- * 「本文概念」分区（v3.6.2 / M41 收口为检查器「概念」页唯一内容）：
- * 文档归属 / 文档属性 / 原文路径 / 所属知识域 / 原文标签已迁至「属性」页或与文档属性
- * 去重归并；本组件只承载本文概念行（含 AI 发现与清除高亮）。
+ * 「本文概念」分区（v3.6.2 / M41 验收修订为纯概念导航清单）：
+ * 单行 = 6px 确认状态圆点 + 概念名 + 右对齐 `L<n>` 行号；点击滚动正文并在词旁弹浮卡，
+ * 概念详情（简介 / 要点 / 自由属性 / 图谱）统一由浮卡承载，右侧清单零内嵌详情；
+ * 待确认行保留悬停「确认 / 忽略」决策位（ADR-098 轻量动作，浏览与决策分离）。
  */
 export function DocumentMentionedConceptsPanel({
   enrichedMentions,
   pendingMentions,
   certifiedMentions,
   activeEntityKey,
-  activeLineIndex,
-  docCertifiedEntityById,
-  onSelectConceptEntity,
   onClearHighlight,
   onRejectPending,
   isRejecting,
   onOpenEditDrawer,
-  onJumpLineIndex,
-  onOpenFullConcept,
-  onOpenInGraph,
+  onLocateConcept,
   onRunDiscovery,
   isDiscovering,
 }: DocumentMentionedConceptsPanelProps) {
   const { token } = theme.useToken();
 
-  // 1A：仅当本文出现同名概念时在折叠行展示截断简介，无重名保持单行清爽。
-  const duplicateNameSet = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const entry of enrichedMentions) {
-      const norm = normalizeTerm(entry.item.name);
-      if (!norm) continue;
-      counts.set(norm, (counts.get(norm) ?? 0) + 1);
-    }
-    const dups = new Set<string>();
-    for (const [norm, count] of counts) {
-      if (count >= 2) dups.add(norm);
-    }
-    return dups;
-  }, [enrichedMentions]);
-
   const renderMentionRow = (entry: DocumentMentionEntry) => {
     const { item, entityKey, colorIndex, lines } = entry;
-    const palette = getConceptPaletteVars(colorIndex);
-    const isExpanded = activeEntityKey === entityKey;
-    const showDisambiguationSummary =
-      !isExpanded && Boolean(item.summary) && duplicateNameSet.has(normalizeTerm(item.name));
+    const isActive = activeEntityKey === entityKey;
     const firstLineNo = lines[0] ?? null;
-    // ADR-098：位置摘要弱灰小字 `L<行> · N处`（单处仅 `L<行>`），废「共 X 处」长句式。
+    // ADR-098：位置摘要弱灰等宽 `L<行> · N处`（单处仅 `L<行>`），右对齐裸数字语义。
     const locatorText =
       firstLineNo == null
         ? ""
         : lines.length > 1
-          ? `L${firstLineNo}（${lines.length}处）`
+          ? `L${firstLineNo}·${lines.length}`
           : `L${firstLineNo}`;
 
     const openEditDrawer = () => {
@@ -106,138 +81,82 @@ export function DocumentMentionedConceptsPanel({
     return (
       <div
         key={entityKey}
-        className="group relative rounded-[8px] px-2.5 py-2 transition-all"
-        style={
-          // ADR-078 行内去卡：默认态零边框零底色，展开态保留调色环（与正文 8 色高亮同源映射）
-          isExpanded
-            ? { border: `1px solid ${palette.dot}`, boxShadow: `0 0 0 1px ${palette.border}` }
-            : undefined
-        }
+        className="group relative flex min-h-7 items-center gap-1.5 rounded-md px-1 py-0.5 transition-colors"
+        style={isActive ? { background: token.colorFillTertiary } : undefined}
         data-testid="mentioned-concept-row"
         data-concept-name={item.name}
         data-concept-kind={item.kind}
         data-concept-key={entityKey}
         data-color-index={colorIndex}
-        data-expanded={isExpanded ? "true" : "false"}
+        data-active={isActive ? "true" : undefined}
       >
-        {/* ADR-098：单行两层信息 + 行尾轻量动作，待确认与已确认行高对齐；已确认行置灰归档 */}
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => onSelectConceptEntity(entityKey)}
-            aria-expanded={isExpanded}
-            aria-controls={isExpanded ? `mentioned-reading-card-${entityKey}` : undefined}
-            className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 border-0 bg-transparent p-0 text-left"
-            data-testid="btn-toggle-mentioned-concept"
+        {/* ADR-078 圆点全站唯一语义 = 确认状态（已确认柔和绿 / 待确认琥珀） */}
+        <button
+          type="button"
+          onClick={() => firstLineNo != null && onLocateConcept(entityKey, firstLineNo)}
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left"
+          data-testid="btn-locate-mentioned-concept"
+        >
+          <span
+            role="img"
+            title={item.kind === "certified" ? "已确认" : "待确认"}
+            aria-label={item.kind === "certified" ? "已确认" : "待确认"}
+            className="h-1.5 w-1.5 shrink-0 rounded-full"
+            style={{
+              backgroundColor: item.kind === "certified" ? token.colorSuccess : token.colorWarning,
+            }}
+          />
+          <span
+            className="truncate"
+            style={{ color: isActive ? token.colorText : token.colorTextSecondary }}
           >
-            <span className="flex min-w-0 items-center gap-2">
-              {/* ADR-078 圆点全站唯一语义 = 确认状态（已确认柔和绿 / 待确认琥珀），8px 对齐 §三.8；
-              正文高亮的 8 色映射仍由 data-color-index 与展开态调色环承载 */}
-              <span
-                role="img"
-                title={item.kind === "certified" ? "已确认" : "待确认"}
-                aria-label={item.kind === "certified" ? "已确认" : "待确认"}
-                className="h-2 w-2 shrink-0 rounded-full"
-                style={{
-                  backgroundColor:
-                    item.kind === "certified" ? token.colorSuccess : token.colorWarning,
-                }}
-              />
-              <span
-                className="truncate font-medium"
-                style={{
-                  color: item.kind === "certified" ? token.colorTextSecondary : token.colorText,
-                }}
-              >
-                {item.name}
-              </span>
-            </span>
-            <span className="flex shrink-0 items-center gap-1.5">
-              <span
-                className="font-mono tabular-nums micro"
-                style={{ color: token.colorTextTertiary }}
-                data-testid="mentioned-concept-locator"
-              >
-                {locatorText}
-              </span>
-              {isExpanded ? (
-                <ChevronDown style={{ color: token.colorTextTertiary }} aria-hidden="true" />
-              ) : (
-                <ChevronRight style={{ color: token.colorTextTertiary }} aria-hidden="true" />
-              )}
-            </span>
-          </button>
-          {/* ADR-098 二轮修订：浏览/决策拆开——确认/忽略为悬停/键盘焦点浮现的极轻文字操作，
-          右缘覆盖定位区、零布局位移；平时安静如纯文本列表 */}
-          {!isExpanded && item.kind === "pending" && item.pending_key ? (
-            <div
-              className="absolute inset-y-0 right-0 flex items-center gap-0.5 pl-8 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100"
-              style={{ background: token.colorBgContainer }}
+            {item.name}
+          </span>
+        </button>
+        {firstLineNo != null ? (
+          <span
+            className="micro shrink-0 font-mono tabular-nums"
+            style={{ color: token.colorTextTertiary }}
+            data-testid="mentioned-concept-locator"
+          >
+            {locatorText}
+          </span>
+        ) : null}
+        {/* ADR-098：确认/忽略为悬停/键盘焦点浮现的极轻文字操作，右缘覆盖定位区 */}
+        {item.kind === "pending" && item.pending_key ? (
+          <div
+            className="absolute inset-y-0 right-0 flex items-center gap-0.5 pl-8 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100"
+            style={{ background: token.colorBgContainer }}
+          >
+            <Button
+              type="text"
+              size="small"
+              className="px-1.5"
+              onClick={openEditDrawer}
+              data-testid="btn-confirm-mentioned-concept"
+            >
+              确认
+            </Button>
+            {/* AC-R7-07：永久忽略统一 Popconfirm，明确写清「以后不会再出现」 */}
+            <Popconfirm
+              title="确认永久忽略该待确认概念？"
+              description="忽略后写入永久驳回记录，该候选以后不会再出现。"
+              okText="永久忽略"
+              cancelText="取消"
+              okButtonProps={{ danger: true }}
+              onConfirm={() => onRejectPending(item.pending_key!)}
             >
               <Button
                 type="text"
                 size="small"
                 className="px-1.5"
-                onClick={openEditDrawer}
-                data-testid="btn-confirm-mentioned-concept"
+                disabled={isRejecting}
+                data-testid="btn-reject-mentioned-concept"
               >
-                确认
+                忽略
               </Button>
-              {/* AC-R7-07：永久忽略统一 Popconfirm，明确写清「以后不会再出现」 */}
-              <Popconfirm
-                title="确认永久忽略该待确认概念？"
-                description="忽略后写入永久驳回记录，该候选以后不会再出现。"
-                okText="永久忽略"
-                cancelText="取消"
-                okButtonProps={{ danger: true }}
-                onConfirm={() => onRejectPending(item.pending_key!)}
-              >
-                <Button
-                  type="text"
-                  size="small"
-                  className="px-1.5"
-                  disabled={isRejecting}
-                  data-testid="btn-reject-mentioned-concept"
-                >
-                  忽略
-                </Button>
-              </Popconfirm>
-            </div>
-          ) : null}
-        </div>
-
-        {showDisambiguationSummary && item.summary ? (
-          <Typography.Text
-            type="secondary"
-            ellipsis={{ tooltip: item.summary }}
-            className="mt-0.5 block pl-[18px]"
-            data-testid="mentioned-concept-disambiguation-summary"
-          >
-            {item.summary}
-          </Typography.Text>
-        ) : null}
-
-        {isExpanded ? (
-          <DocumentConceptReadingCard
-            kind={item.kind}
-            conceptId={item.id}
-            pendingKey={item.pending_key}
-            containerId={`mentioned-reading-card-${entityKey}`}
-            lines={lines}
-            activeLineIndex={activeLineIndex}
-            docCertifiedEntityById={docCertifiedEntityById}
-            onJumpLineIndex={onJumpLineIndex}
-            onSelectPeerConcept={(peerKey) => onSelectConceptEntity(peerKey)}
-            onOpenEditDrawer={openEditDrawer}
-            onOpenFullConcept={() => onOpenFullConcept(entry)}
-            onOpenInGraph={onOpenInGraph}
-            onRejectPending={
-              item.kind === "pending" && item.pending_key
-                ? () => onRejectPending(item.pending_key!)
-                : undefined
-            }
-            isRejecting={isRejecting}
-          />
+            </Popconfirm>
+          </div>
         ) : null}
       </div>
     );
@@ -278,7 +197,7 @@ export function DocumentMentionedConceptsPanel({
         </div>
       }
     >
-      <div data-testid="document-mentioned-concepts" className="space-y-3">
+      <div data-testid="document-mentioned-concepts" className="space-y-0.5">
         {enrichedMentions.length === 0 ? (
           <p className="m-0" style={{ color: token.colorTextTertiary }}>
             本文暂未发现关联或待确认概念
@@ -286,16 +205,16 @@ export function DocumentMentionedConceptsPanel({
         ) : (
           <>
             {pendingMentions.length > 0 ? (
-              <div className="space-y-1.5" data-testid="mentioned-group-pending">
+              <div className="space-y-0.5" data-testid="mentioned-group-pending">
                 {/* 用户裁决（2026-12-05）：分组头计数与状态灯一并退役——总量由节标题
-                「本文概念（N）」唯一承担，待确认行以「确认 / 忽略」动作自明（ADR-098 单行化） */}
-                <div className="space-y-1.5">{pendingMentions.map(renderMentionRow)}</div>
+                「本文概念（N）」唯一承担，待确认行以「确认 / 忽略」动作自明 */}
+                <div className="space-y-0.5">{pendingMentions.map(renderMentionRow)}</div>
               </div>
             ) : null}
 
             {certifiedMentions.length > 0 ? (
-              <div className="space-y-1.5" data-testid="mentioned-group-certified">
-                <div className="space-y-1.5">{certifiedMentions.map(renderMentionRow)}</div>
+              <div className="space-y-0.5" data-testid="mentioned-group-certified">
+                <div className="space-y-0.5">{certifiedMentions.map(renderMentionRow)}</div>
               </div>
             ) : null}
           </>

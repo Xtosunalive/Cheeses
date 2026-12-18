@@ -26,32 +26,36 @@ export interface DocumentInspectorProps {
   pendingMentions: DocumentMentionEntry[];
   certifiedMentions: DocumentMentionEntry[];
   activeEntityKey: string | null;
-  activeLineIndex: number;
-  docCertifiedEntityById: Map<string, { entityKey: string; colorIndex: number; name: string }>;
-  onSelectConceptEntity: (entityKey: string, clickedLineNo?: number) => void;
   onClearHighlight: () => void;
   onRejectPending: (pendingKey: string) => void;
   isRejecting: boolean;
   onOpenEditDrawer: (target: DocumentConceptDrawerTarget) => void;
-  onJumpLineIndex: (index: number) => void;
-  onOpenFullConcept: (entry: DocumentMentionEntry) => void;
-  onOpenInGraph: (conceptId: string) => void;
+  /** 概念清单导航：滚动正文至对应行并在词旁弹出轻量浮卡（M41 验收修订）。 */
+  onLocateConcept: (entityKey: string, lineNo: number) => void;
   onOpenDocument?: (documentId: string, lineNo?: number) => void;
   onJumpCurrentLine?: (lineNo: number) => void;
   onRunDiscovery: () => void;
   isDiscovering: boolean;
 }
 
-/**
- * 文档详情右侧检查器编排组件（M37 Step 0 纯拆自 `DocumentDetailView.tsx`）。
- * v3.6.2 / M41（#151 / #153）：改组为 AntD 原生 Tabs「属性｜引用｜概念」，
- * 页签头与文档树顶栏、阅读页头同为 48px 顶对齐行；属性页集中承载文档归属、
- * 文档属性（含原「原文标签」去重归并）、原文路径与所属知识域；引用页承载
- * 本文引用与反向引用；概念页承载本文概念与「AI 发现」。
- * 正文点击概念联动选中态时自动切到「概念」页签，保持既有「正文药丸 → 侧栏阅读卡」链路。
- */
 const CONCEPTS_TAB_KEY = "concepts";
 
+/**
+ * 页签标签与文档树顶栏 / 阅读页头同高（48px nav）：antd 线型页签自带 12px 垂直内边距，
+ * 标签内容取 24px（h-6）居中，二者合成 48px 页签行，且零 CSS 覆盖。
+ */
+function TabLabel({ text }: { readonly text: string }) {
+  return <span className="inline-flex h-6 items-center">{text}</span>;
+}
+
+/**
+ * 文档详情右侧检查器编排组件（M37 Step 0 纯拆自 `DocumentDetailView.tsx`）。
+ * v3.6.2 / M41（#151 / #153）：AntD 原生 Tabs「属性｜引用｜概念」，页签头与文档树顶栏、
+ * 阅读页头同为贴顶 48px 行（SidePanel flush 形态）；属性页集中承载文档归属、文档属性
+ * （含原「原文标签」去重归并）、原文路径与所属知识域；引用页承载本文引用与反向引用；
+ * 概念页承载纯导航清单 +「AI 发现」——详情统一由正文词旁浮卡承载，清单与详情互斥。
+ * 正文药丸点击联动选中态时自动切到「概念」页签，保持「正文药丸 → 清单定位」链路。
+ */
 export function DocumentInspector({
   documentId,
   authorUserId,
@@ -67,16 +71,11 @@ export function DocumentInspector({
   pendingMentions,
   certifiedMentions,
   activeEntityKey,
-  activeLineIndex,
-  docCertifiedEntityById,
-  onSelectConceptEntity,
   onClearHighlight,
   onRejectPending,
   isRejecting,
   onOpenEditDrawer,
-  onJumpLineIndex,
-  onOpenFullConcept,
-  onOpenInGraph,
+  onLocateConcept,
   onOpenDocument,
   onJumpCurrentLine,
   onRunDiscovery,
@@ -92,7 +91,7 @@ export function DocumentInspector({
   }, [activeEntityKey]);
 
   const propertiesTab = (
-    <>
+    <div className="px-3 pb-3">
       <DocumentAuthorSection documentId={documentId} authorUserId={authorUserId} />
       <DocumentFrontmatterSection contentMarkdown={contentMarkdown} />
       <DocumentPathRow libraryName={libraryName} relativePath={relativePath} />
@@ -104,49 +103,49 @@ export function DocumentInspector({
         onToggleDocumentDomain={onToggleDocumentDomain}
         variant="flush"
       />
-    </>
+    </div>
   );
 
   return (
-    <SidePanel ariaLabel="文档信息与操作">
+    <SidePanel ariaLabel="文档信息与操作" flush>
       <Tabs
         activeKey={activeTabKey}
         onChange={setActiveTabKey}
+        tabBarStyle={{ margin: 0, padding: "0 12px" }}
         items={[
-          { key: "properties", label: "属性", children: propertiesTab },
+          { key: "properties", label: <TabLabel text="属性" />, children: propertiesTab },
           {
             key: "references",
-            label: "引用",
+            label: <TabLabel text="引用" />,
             children: (
-              <DocumentReferencesSection
-                documentId={documentId}
-                onOpenDocument={onOpenDocument}
-                onJumpCurrentLine={onJumpCurrentLine}
-              />
+              <div className="px-3 pb-3">
+                <DocumentReferencesSection
+                  documentId={documentId}
+                  onOpenDocument={onOpenDocument}
+                  onJumpCurrentLine={onJumpCurrentLine}
+                />
+              </div>
             ),
           },
           {
             key: "concepts",
-            label: "概念",
+            label: <TabLabel text="概念" />,
             children: (
-              <DocumentMentionedConceptsPanel
-                enrichedMentions={enrichedMentions}
-                pendingMentions={pendingMentions}
-                certifiedMentions={certifiedMentions}
-                activeEntityKey={activeEntityKey}
-                activeLineIndex={activeLineIndex}
-                docCertifiedEntityById={docCertifiedEntityById}
-                onSelectConceptEntity={onSelectConceptEntity}
-                onClearHighlight={onClearHighlight}
-                onRejectPending={onRejectPending}
-                isRejecting={isRejecting}
-                onOpenEditDrawer={onOpenEditDrawer}
-                onJumpLineIndex={onJumpLineIndex}
-                onOpenFullConcept={onOpenFullConcept}
-                onOpenInGraph={onOpenInGraph}
-                onRunDiscovery={onRunDiscovery}
-                isDiscovering={isDiscovering}
-              />
+              <div className="px-3 pb-3">
+                <DocumentMentionedConceptsPanel
+                  enrichedMentions={enrichedMentions}
+                  pendingMentions={pendingMentions}
+                  certifiedMentions={certifiedMentions}
+                  activeEntityKey={activeEntityKey}
+                  onClearHighlight={onClearHighlight}
+                  onRejectPending={onRejectPending}
+                  isRejecting={isRejecting}
+                  onOpenEditDrawer={onOpenEditDrawer}
+                  onLocateConcept={onLocateConcept}
+                  onRunDiscovery={onRunDiscovery}
+                  isDiscovering={isDiscovering}
+                />
+              </div>
             ),
           },
         ]}
