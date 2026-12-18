@@ -6,17 +6,23 @@
 
 set -e
 
-ZERO_SHA="0000000000000000000000000000000000000000"
 CLOSING_KEYWORD_RE='\b(fix(es|ed)?|close(s|d)?|resolve(s|d)?)\s*:?\s+#\d+'
+
+is_zero_sha() {
+  case "$1" in
+    ""|*[!0]*) return 1 ;;
+    *) return 0 ;;
+  esac
+}
 
 while read -r _local_ref local_sha _remote_ref remote_sha; do
   [ -z "$local_sha" ] && continue
-  [ "$local_sha" = "$ZERO_SHA" ] && continue
+  is_zero_sha "$local_sha" && continue
 
-  if [ "$remote_sha" = "$ZERO_SHA" ]; then
-    COMMITS=$(git rev-list "$local_sha" --not --remotes || true)
+  if is_zero_sha "$remote_sha"; then
+    COMMITS=$(git rev-list "$local_sha" --not --remotes)
   else
-    COMMITS=$(git rev-list "${remote_sha}..${local_sha}" || true)
+    COMMITS=$(git rev-list "${remote_sha}..${local_sha}")
   fi
 
   for sha in $COMMITS; do

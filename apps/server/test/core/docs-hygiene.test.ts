@@ -182,4 +182,59 @@ describe("docs hygiene guard (ADR-101)", () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it("blocks GitHub closing keywords when pushing a new branch in a SHA-256 repository", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "cheeses-prepush-sha256-"));
+    try {
+      const binDir = path.join(tmpDir, "bin");
+      fs.mkdirSync(binDir, { recursive: true });
+      const pnpmShStub = path.join(binDir, "pnpm");
+      fs.writeFileSync(pnpmShStub, "#!/bin/sh\nexit 0\n", "utf8");
+      fs.chmodSync(pnpmShStub, 0o755);
+      if (process.platform === "win32") {
+        fs.writeFileSync(path.join(binDir, "pnpm.cmd"), "@echo off\r\nexit /b 0\r\n", "utf8");
+      }
+
+      const stripGitEnv = (source: NodeJS.ProcessEnv, excludePath = false) =>
+        Object.fromEntries(
+          Object.entries(source).filter(([k]) => {
+            const upper = k.toUpperCase();
+            if (upper.startsWith("GIT_")) return false;
+            if (excludePath && upper === "PATH") return false;
+            return true;
+          }),
+        );
+
+      const repoDir = path.join(tmpDir, "repo");
+      fs.mkdirSync(repoDir, { recursive: true });
+      const gitEnv = stripGitEnv(process.env);
+      const runGit = (args: string[]) =>
+        execFileSync("git", args, { cwd: repoDir, encoding: "utf8", env: gitEnv }).trim();
+
+      runGit(["init", "--object-format=sha256"]);
+      runGit(["config", "user.email", "test@example.com"]);
+      runGit(["config", "user.name", "Test User"]);
+      fs.writeFileSync(path.join(repoDir, "a.txt"), "1\n", "utf8");
+      runGit(["add", "a.txt"]);
+      runGit(["commit", "-m", "fix: auto-close attempt", "-m", "Closes #155"]);
+      const headSha = runGit(["rev-parse", "HEAD"]);
+      expect(headSha).toHaveLength(64);
+
+      const hookEnv = stripGitEnv(process.env, true);
+      const existingPath = process.env.PATH ?? process.env.Path ?? "";
+      hookEnv.PATH = `${binDir}${path.delimiter}${existingPath}`;
+
+      const zeroSha256 = "0".repeat(64);
+      const blocked = spawnSync("sh", [path.join(REPO_ROOT, ".githooks/pre-push")], {
+        cwd: repoDir,
+        input: `refs/heads/feat/new ${headSha} refs/heads/feat/new ${zeroSha256}\n`,
+        encoding: "utf8",
+        env: hookEnv,
+      });
+      expect(blocked.status).not.toBe(0);
+      expect(`${blocked.stdout}${blocked.stderr}`).toContain("看板关闭纪律");
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
