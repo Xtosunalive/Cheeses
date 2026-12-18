@@ -1,25 +1,14 @@
-import { ObsidianFileActions, SidePanelSection } from "@/components/shell/SidePanel";
+import { SidePanelSection } from "@/components/shell/SidePanel";
 import { getConceptPaletteVars } from "@/lib/concept-palette";
-import type { DocumentResolvedDomain, Domain } from "@cheeses/shared";
 import { normalizeTerm } from "@cheeses/shared";
-import { Button, Popconfirm, Tag, Tooltip, Typography, theme } from "antd";
+import { Button, Popconfirm, Tooltip, Typography, theme } from "antd";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useMemo } from "react";
 import type { DocumentConceptDrawerTarget } from "./DocumentConceptDrawerHost";
 import { DocumentConceptReadingCard } from "./DocumentConceptReadingCard";
-import { DocumentDomainsSection } from "./DocumentDomainsSection";
 import type { DocumentMentionEntry } from "./document-mentions";
 
 export interface DocumentMentionedConceptsPanelProps {
-  relativePath: string;
-  libraryName: string;
-  sourceTags: string[];
-  /** v1.3「所属知识域」节：逐域命中来源明细（恒在节，零命中显「未归类」）。 */
-  resolvedDomains: DocumentResolvedDomain[];
-  customDomains: Domain[];
-  domainTogglePendingId: string | null;
-  onOpenZone: (zoneId: string) => void;
-  onToggleDocumentDomain: (domain: Domain, nextLinked: boolean) => void;
   enrichedMentions: DocumentMentionEntry[];
   pendingMentions: DocumentMentionEntry[];
   certifiedMentions: DocumentMentionEntry[];
@@ -39,15 +28,12 @@ export interface DocumentMentionedConceptsPanelProps {
   isDiscovering: boolean;
 }
 
+/**
+ * 「本文概念」分区（v3.6.2 / M41 收口为检查器「概念」页唯一内容）：
+ * 文档归属 / 文档属性 / 原文路径 / 所属知识域 / 原文标签已迁至「属性」页或与文档属性
+ * 去重归并；本组件只承载本文概念行（含 AI 发现与清除高亮）。
+ */
 export function DocumentMentionedConceptsPanel({
-  relativePath,
-  libraryName,
-  sourceTags,
-  resolvedDomains,
-  customDomains,
-  domainTogglePendingId,
-  onOpenZone,
-  onToggleDocumentDomain,
   enrichedMentions,
   pendingMentions,
   certifiedMentions,
@@ -258,95 +244,63 @@ export function DocumentMentionedConceptsPanel({
   };
 
   return (
-    <>
-      {/* ① 外部动作：与概念详情右侧栏第 1 节对齐（同步状态已收进页头，ADR-084）；flush 形态见 ADR-098 */}
-      <SidePanelSection variant="flush">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <ObsidianFileActions libraryName={libraryName} relativePath={relativePath} />
-        </div>
-      </SidePanelSection>
-
-      {/* ② 所属知识域 */}
-      <DocumentDomainsSection
-        resolvedDomains={resolvedDomains}
-        customDomains={customDomains}
-        domainTogglePendingId={domainTogglePendingId}
-        onOpenZone={onOpenZone}
-        onToggleDocumentDomain={onToggleDocumentDomain}
-        variant="flush"
-      />
-
-      {/* ③ 原文标签（裸数字计数，无则隐藏） */}
-      {sourceTags.length > 0 ? (
-        <SidePanelSection title="原文标签" count={sourceTags.length} variant="flush">
-          <div className="flex flex-wrap gap-1.5" data-testid="document-source-tags">
-            {sourceTags.map((tag) => (
-              <Tag key={tag} style={{ marginInlineEnd: 0 }}>
-                #{tag}
-              </Tag>
-            ))}
-          </div>
-        </SidePanelSection>
-      ) : null}
-
-      {/* ④ 本文概念（裸数字计数，按状态分组与行号升序） */}
-      <SidePanelSection
-        title="本文概念"
-        count={enrichedMentions.length}
-        variant="flush"
-        extra={
-          <div className="flex items-center gap-2">
-            <Tooltip
-              title="识别本文中的候选概念并进入待确认；不在「语义编译 → 允许范围」内时将就地请求单次确认"
-              trigger={["hover", "focus"]}
+    <SidePanelSection
+      title="本文概念"
+      count={enrichedMentions.length}
+      variant="flush"
+      testId="document-mentioned-concepts-section"
+      extra={
+        <div className="flex items-center gap-2">
+          <Tooltip
+            title="识别本文中的候选概念并进入待确认；不在「语义编译 → 允许范围」内时将就地请求单次确认"
+            trigger={["hover", "focus"]}
+          >
+            <Button
+              size="small"
+              onClick={onRunDiscovery}
+              loading={isDiscovering}
+              data-testid="action-ai-discover"
             >
-              <Button
-                size="small"
-                onClick={onRunDiscovery}
-                loading={isDiscovering}
-                data-testid="action-ai-discover"
-              >
-                AI 发现
-              </Button>
-            </Tooltip>
-            {activeEntityKey ? (
-              <button
-                type="button"
-                onClick={onClearHighlight}
-                className="cursor-pointer border-0 bg-transparent p-0 hover:underline"
-                style={{ color: token.colorPrimary }}
-                data-testid="btn-clear-concept-highlight"
-              >
-                清除高亮
-              </button>
-            ) : null}
-          </div>
-        }
-      >
-        <div data-testid="document-mentioned-concepts" className="space-y-3">
-          {enrichedMentions.length === 0 ? (
-            <p className="m-0" style={{ color: token.colorTextTertiary }}>
-              本文暂未发现关联或待确认概念
-            </p>
-          ) : (
-            <>
-              {pendingMentions.length > 0 ? (
-                <div className="space-y-1.5" data-testid="mentioned-group-pending">
-                  {/* 用户裁决（2026-12-05）：分组头计数与状态灯一并退役——总量由节标题
-                  「本文概念（N）」唯一承担，待确认行以「确认 / 忽略」动作自明（ADR-098 单行化） */}
-                  <div className="space-y-1.5">{pendingMentions.map(renderMentionRow)}</div>
-                </div>
-              ) : null}
-
-              {certifiedMentions.length > 0 ? (
-                <div className="space-y-1.5" data-testid="mentioned-group-certified">
-                  <div className="space-y-1.5">{certifiedMentions.map(renderMentionRow)}</div>
-                </div>
-              ) : null}
-            </>
-          )}
+              AI 发现
+            </Button>
+          </Tooltip>
+          {activeEntityKey ? (
+            <button
+              type="button"
+              onClick={onClearHighlight}
+              className="cursor-pointer border-0 bg-transparent p-0 hover:underline"
+              style={{ color: token.colorPrimary }}
+              data-testid="btn-clear-concept-highlight"
+            >
+              清除高亮
+            </button>
+          ) : null}
         </div>
-      </SidePanelSection>
-    </>
+      }
+    >
+      <div data-testid="document-mentioned-concepts" className="space-y-3">
+        {enrichedMentions.length === 0 ? (
+          <p className="m-0" style={{ color: token.colorTextTertiary }}>
+            本文暂未发现关联或待确认概念
+          </p>
+        ) : (
+          <>
+            {pendingMentions.length > 0 ? (
+              <div className="space-y-1.5" data-testid="mentioned-group-pending">
+                {/* 用户裁决（2026-12-05）：分组头计数与状态灯一并退役——总量由节标题
+                「本文概念（N）」唯一承担，待确认行以「确认 / 忽略」动作自明（ADR-098 单行化） */}
+                <div className="space-y-1.5">{pendingMentions.map(renderMentionRow)}</div>
+              </div>
+            ) : null}
+
+            {certifiedMentions.length > 0 ? (
+              <div className="space-y-1.5" data-testid="mentioned-group-certified">
+                <div className="space-y-1.5">{certifiedMentions.map(renderMentionRow)}</div>
+              </div>
+            ) : null}
+          </>
+        )}
+      </div>
+    </SidePanelSection>
   );
 }

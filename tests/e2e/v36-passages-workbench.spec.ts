@@ -345,12 +345,15 @@ test.describe("v3.6 passages workbench and problem files", () => {
     await page.goto(`${stack.webBaseUrl}/#/sources/${sceneDoc.id}`, {
       waitUntil: "networkidle",
     });
+    // M41：引用收进检查器「引用」页签
+    await page.getByRole("tab", { name: "引用" }).click();
     await expect(page.getByTestId("doc-references-outgoing")).toBeVisible();
     await expect(page.getByTestId("doc-references-outgoing")).toContainText("1 篇 2 处");
 
     // 点击正文自然链接直开《回滚检查单》
     await page.getByTestId("doc-link-inline").first().click();
     await expect(page).toHaveURL(new RegExp(`/sources/${checklistDoc.id}`));
+    await page.getByRole("tab", { name: "引用" }).click();
     await expect(page.getByTestId("doc-references-incoming")).toBeVisible();
     await expect(page.getByTestId("doc-references-incoming")).toContainText("2 篇 3 处");
 

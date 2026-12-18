@@ -3,11 +3,8 @@ import {
   type DocumentResolvedLink,
   normalizeTerm,
 } from "@cheeses/shared";
-import { theme } from "antd";
 import { type MouseEvent as ReactMouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import { ConceptHoverCard } from "./ConceptHoverCard";
-import { RawFrontmatterToggleBar } from "./DocumentFrontmatterSection";
-import { DocumentReadingLine } from "./DocumentReadingLine";
 import {
   type ExistingConceptOption,
   type SelectionAnchor,
@@ -15,9 +12,10 @@ import {
 } from "./SelectionToolbar";
 import { buildDocumentLinksByLine, openResolvedDocumentLink } from "./document-link-pill";
 import { isLineInFrontmatter, parseFrontmatterPreview } from "./frontmatter-preview";
+import { buildPreviewLines } from "./preview-lines";
 import { buildAmbiguousWikilinkAnchor, resolvePreviewMouseUpSelection } from "./preview-selection";
+import { classifyReadingLines } from "./reading-line-kind";
 import { useConceptHoverCard } from "./useConceptHoverCard";
-import { renderLineTokens } from "./wikilink-pill";
 import {
   type DocumentConceptTokenInfo,
   type PlainTextConceptTarget,
@@ -189,7 +187,6 @@ export function WikilinkMarkdownPreview({
 }: WikilinkMarkdownPreviewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [selectionAnchor, setSelectionAnchor] = useState<SelectionAnchor | null>(null);
-  const { token } = theme.useToken();
   const hoverCardEnabled = Boolean(
     documentId && onOpenCertifiedDrawer && onOpenPendingDrawer && onOpenInGraph,
   );
@@ -207,11 +204,10 @@ export function WikilinkMarkdownPreview({
   });
 
   const frontmatter = useMemo(() => parseFrontmatterPreview(content), [content]);
-  const docToggleKey = `${documentId ?? ""}::${frontmatter.bodyStartLineOffset}`;
-  const [rawToggle, setRawToggle] = useState({ key: docToggleKey, expanded: false });
-  const isRawExpanded = rawToggle.key === docToggleKey && rawToggle.expanded;
+  // v3.6.2 / M41：阅读态默认直接进入正文（无常驻原始属性行与切换条，#153）。
+  // 仅当行号定位（L<n>）落在前属性行内时临时展开原始行，保留真实行号核对能力。
   const showRawFrontmatter =
-    !frontmatter.hasFrontmatter || isRawExpanded || isLineInFrontmatter(frontmatter, focusedLine);
+    !frontmatter.hasFrontmatter || isLineInFrontmatter(frontmatter, focusedLine);
 
   useEffect(() => {
     if (!focusedLine || focusedLine < 1) return;
@@ -285,22 +281,21 @@ export function WikilinkMarkdownPreview({
       : undefined,
   };
 
-  const renderedLines = entries.map((entry) => {
-    const tokenResult = entry.isCodeLine
-      ? { nodes: [entry.text || "\u00A0"], matchedActiveColorIndex: null }
-      : renderLineTokens(entry.text, entry.lineNo, targetConceptMap, plainTextMatcher, pillDeps);
+  const lineClassInfos = useMemo(
+    () =>
+      classifyReadingLines(
+        entries.map((entry) => entry.text),
+        (index) => entries[index]?.isCodeLine === true,
+      ),
+    [entries],
+  );
 
-    return (
-      <DocumentReadingLine
-        key={`line-${entry.lineNo}`}
-        lineNo={entry.lineNo}
-        isCodeLine={entry.isCodeLine}
-        nodes={tokenResult.nodes}
-        matchedActiveColorIndex={tokenResult.matchedActiveColorIndex}
-        isFocusedLine={Boolean(focusedLine && entry.lineNo === focusedLine)}
-        showLineNumbers={showLineNumbers}
-      />
-    );
+  const renderedLines = buildPreviewLines(entries, lineClassInfos, {
+    targetConceptMap,
+    plainTextMatcher,
+    pillDeps,
+    focusedLine,
+    showLineNumbers,
   });
 
   return (
@@ -311,20 +306,9 @@ export function WikilinkMarkdownPreview({
       onMouseMove={handleContainerMouseMove}
       onMouseLeave={handleContainerMouseLeave}
       onClick={pinConceptFromClick}
-      className="overflow-x-auto rounded-[10px] py-2.5"
-      style={{
-        background: token.colorBgContainer,
-        border: `1px solid ${token.colorBorderSecondary}`,
-      }}
+      className="overflow-x-auto py-2.5"
       data-testid="document-preview"
     >
-      {frontmatter.hasFrontmatter ? (
-        <RawFrontmatterToggleBar
-          bodyStartLineOffset={frontmatter.bodyStartLineOffset}
-          showRawFrontmatter={showRawFrontmatter}
-          onToggle={() => setRawToggle({ key: docToggleKey, expanded: !showRawFrontmatter })}
-        />
-      ) : null}
       {renderedLines}
 
       <PreviewOverlays

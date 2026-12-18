@@ -91,34 +91,22 @@ describe("Document frontmatter sidebar & raw toggle (v3.6 验 7.5)", () => {
     expect(brokenHtml).toContain("broken line without colon");
   });
 
-  it("hides frontmatter by default with body starting at L{N+1}, toggles L1-LN raw lines, and preserves focusedLine", () => {
+  it("hides frontmatter by default with body starting at L{N+1}, shows no in-canvas toggle bar, and preserves focusedLine raw expansion", () => {
     const { container } = render(
       <WikilinkMarkdownPreview documentId="doc-fm-2" content={SAMPLE_MD} focusedLine={9} />,
     );
 
-    // 默认隐藏 L1-L7，正文首行为 L8，focusedLine=9 精准高亮 L9
+    // v3.6.2 / M41（#153）：阅读态无常驻原始属性切换条，属性核对收口右侧检查器
+    expect(screen.queryByTestId("toggle-raw-frontmatter")).toBeNull();
+
+    // 默认隐藏 L1-L7，正文首行为 L8（H1 行剥掉 `#` 标记展示），focusedLine=9 精准高亮 L9
     expect(container.querySelector('[data-line-no="1"]')).toBeNull();
     expect(container.querySelector('[data-line-no="7"]')).toBeNull();
     const line8 = container.querySelector('[data-line-no="8"]');
     const line9 = container.querySelector('[data-line-no="9"]');
-    expect(line8?.textContent).toContain("# 正文标题");
+    expect(line8?.textContent).toContain("正文标题");
+    expect(line8?.querySelector("h2")?.textContent).toContain("正文标题");
     expect(line9?.getAttribute("data-highlighted")).toBe("true");
-
-    // 点击「查看原始属性行」展开 L1-L7
-    const toggleBtn = screen.getByTestId("toggle-raw-frontmatter");
-    expect(toggleBtn.textContent).toContain("查看原始属性行");
-    fireEvent.click(toggleBtn);
-
-    expect(container.querySelector('[data-line-no="1"]')?.textContent).toContain("---");
-    expect(container.querySelector('[data-line-no="2"]')?.textContent).toContain("Kafka 实践");
-    expect(container.querySelector('[data-line-no="7"]')?.textContent).toContain("---");
-    expect(container.querySelector('[data-line-no="8"]')?.textContent).toContain("# 正文标题");
-    expect(toggleBtn.textContent).toContain("收起原始属性行");
-
-    // 再次点击收起，恢复隐藏 L1-L7 且正文仍从 L8 起算
-    fireEvent.click(toggleBtn);
-    expect(container.querySelector('[data-line-no="1"]')).toBeNull();
-    expect(container.querySelector('[data-line-no="8"]')?.textContent).toContain("# 正文标题");
   });
 
   it("auto-expands raw frontmatter lines when focusedLine falls inside L1-LN", () => {
@@ -166,7 +154,7 @@ describe("Document frontmatter sidebar & raw toggle (v3.6 验 7.5)", () => {
     expect(screen.queryByTestId("frontmatter-yaml-view")).toBeNull();
   });
 
-  it("renders Obsidian document header controls (word count, line-number switch, and preview/source Segmented)", async () => {
+  it("renders Obsidian document header controls (word count, line-number switch, and icon-only preview/source Segmented)", async () => {
     const client = createStaticQueryClient();
     const docId = "doc-fm-header";
     client.setQueryData(
@@ -191,18 +179,20 @@ describe("Document frontmatter sidebar & raw toggle (v3.6 验 7.5)", () => {
       </QueryClientProvider>,
     );
 
-    expect(screen.getByText("Markdown 笔记")).toBeTruthy();
+    // v3.6.2 / M41：「Markdown 笔记」类型标签并入信息去重；字数保留在页头
+    expect(screen.queryByText("Markdown 笔记")).toBeNull();
     expect(screen.getByTestId("document-word-count").textContent).toContain("约");
     expect(screen.getByTestId("toggle-line-numbers")).toBeTruthy();
     expect(screen.getByTestId("toggle-quick-stash-mode")).toBeTruthy();
 
-    // 默认实时预览模式，切到 Markdown 源码显示原文
+    // 阅读与源码切换为纯图标：aria-label / title 表达模式，Tooltip 由悬停触发
     const seg = screen.getByTestId("document-view-mode-segmented");
-    await user.click(within(seg).getByText("Markdown 源码"));
+    expect(within(seg).getByTitle("实时预览")).toBeTruthy();
+    await user.click(within(seg).getByTitle("Markdown 源码"));
     expect(screen.getByTestId("document-markdown-source").textContent).toContain("Kafka 实践");
 
     // 切回实时预览
-    await user.click(within(seg).getByText("实时预览"));
+    await user.click(within(seg).getByTitle("实时预览"));
     expect(screen.getByTestId("document-preview")).toBeTruthy();
   });
 });

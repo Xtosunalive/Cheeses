@@ -7,6 +7,8 @@ import { countMarkdownWords } from "./DocumentFrontmatterSection";
  * 文档详情页头横幅与标题条（从 DocumentDetailView 拆出保持单组件 ≤400 行）：
  * 漂移核对横幅（已核对更新基线）、动作错误就地呈现（绝不弹窗）、返回原概念与
  * PII 系统只读标记；「AI 发现」入口收进侧栏「本文概念」卡头（状态与触发动作同卡）。
+ * v3.6.2 / M41：标题条收口为 48px 顶对齐行（与文档树顶栏、右侧检查器 Tabs 头同高），
+ * 阅读与源码切换改纯图标（Tooltip + aria 名称 + 键盘可达），信息元并入行尾。
  */
 export function DocumentDetailHeaderBar(props: {
   readonly docTitle: string;
@@ -106,109 +108,118 @@ export function DocumentDetailHeaderBar(props: {
       ) : null}
 
       <div
-        className="space-y-2.5 pb-3"
+        className="flex h-12 shrink-0 items-center gap-2.5"
         style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}
+        data-testid="document-detail-header-bar"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div
-            className="micro flex items-center gap-3 select-none"
-            style={{ color: token.colorTextTertiary }}
+        {props.fromConceptId ? (
+          <Button
+            size="small"
+            className="shrink-0"
+            onClick={() => props.onOpenCertifiedConcept(props.fromConceptId!)}
+            data-testid="btn-back-to-source-concept"
           >
-            <span>Markdown 笔记</span>
-            {wordCount !== undefined ? (
-              <span className="tabular-nums" data-testid="document-word-count">
-                约 {wordCount.toLocaleString()} 字
-              </span>
-            ) : null}
-          </div>
+            {props.fromConceptName ? `返回「${props.fromConceptName}」` : "返回原概念"}
+          </Button>
+        ) : null}
+        <Typography.Title level={3} className="m-0 min-w-0 flex-1 truncate">
+          {props.docTitle}
+        </Typography.Title>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <DocumentStatusBadge status={props.docStatus} testId="doc-detail-status-badge" />
-            {props.piiTagged ? (
-              <PiiBadge
-                tooltip={
-                  props.piiHitSummary
-                    ? `含敏感信息：${props.piiHitSummary}`
-                    : "含敏感信息（系统只读标记）"
-                }
-                testId="document-detail-pii-tag"
-              />
-            ) : null}
-            {props.onShowLineNumbersChange ? (
-              <Tooltip title="显示或隐藏正文左侧原始行号" trigger={["hover", "focus"]}>
-                <span className="micro inline-flex shrink-0 items-center gap-1.5 select-none">
-                  <Switch
-                    size="small"
-                    checked={props.showLineNumbers === true}
-                    onChange={props.onShowLineNumbersChange}
-                    aria-label="显示行号"
-                    data-testid="toggle-line-numbers"
-                  />
-                  <span style={{ color: token.colorTextSecondary }}>行号</span>
-                </span>
-              </Tooltip>
-            ) : null}
-            {props.onQuickStashModeChange ? (
-              <Tooltip
-                title="速收模式：划词松手即暂存为待确认概念，不弹工具条（仅本次阅读生效）"
-                trigger={["hover", "focus"]}
-              >
-                <span className="micro inline-flex shrink-0 items-center gap-1.5 select-none">
-                  <Switch
-                    size="small"
-                    checked={props.quickStashMode === true}
-                    onChange={props.onQuickStashModeChange}
-                    aria-label="速收模式"
-                    data-testid="toggle-quick-stash-mode"
-                  />
-                  <span style={{ color: token.colorTextSecondary }}>速收</span>
-                </span>
-              </Tooltip>
-            ) : null}
-            {props.onViewModeChange ? (
-              <Segmented<"preview" | "source">
-                size="small"
-                value={props.viewMode ?? "preview"}
-                onChange={props.onViewModeChange}
-                options={[
-                  {
-                    value: "preview",
-                    label: (
-                      <span className="inline-flex items-center gap-1">
-                        <Eye size={13} aria-hidden="true" />
-                        <span>实时预览</span>
-                      </span>
-                    ),
-                  },
-                  {
-                    value: "source",
-                    label: (
-                      <span className="inline-flex items-center gap-1">
-                        <Code2 size={13} aria-hidden="true" />
-                        <span>Markdown 源码</span>
-                      </span>
-                    ),
-                  },
-                ]}
-                data-testid="document-view-mode-segmented"
-              />
-            ) : null}
-          </div>
-        </div>
-
-        <div className="flex min-w-0 items-center gap-2.5">
-          {props.fromConceptId ? (
-            <Button
-              size="small"
-              onClick={() => props.onOpenCertifiedConcept(props.fromConceptId!)}
-              data-testid="btn-back-to-source-concept"
+        <div className="flex shrink-0 items-center gap-2.5">
+          {wordCount !== undefined ? (
+            <span
+              className="micro tabular-nums select-none max-[1180px]:hidden"
+              style={{ color: token.colorTextTertiary }}
+              data-testid="document-word-count"
             >
-              {props.fromConceptName ? `返回概念「${props.fromConceptName}」` : "返回原概念"}
-            </Button>
+              约 {wordCount.toLocaleString()} 字
+            </span>
           ) : null}
-          <Typography.Title level={3} className="m-0 truncate">
-            {props.docTitle}
-          </Typography.Title>
+          <DocumentStatusBadge status={props.docStatus} testId="doc-detail-status-badge" />
+          {props.piiTagged ? (
+            <PiiBadge
+              tooltip={
+                props.piiHitSummary
+                  ? `含敏感信息：${props.piiHitSummary}`
+                  : "含敏感信息（系统只读标记）"
+              }
+              testId="document-detail-pii-tag"
+            />
+          ) : null}
+          {props.onShowLineNumbersChange ? (
+            <Tooltip title="显示或隐藏正文左侧原始行号" trigger={["hover", "focus"]}>
+              <span className="micro inline-flex shrink-0 items-center gap-1.5 select-none">
+                <Switch
+                  size="small"
+                  checked={props.showLineNumbers === true}
+                  onChange={props.onShowLineNumbersChange}
+                  aria-label="显示行号"
+                  data-testid="toggle-line-numbers"
+                />
+                <span className="max-[1180px]:hidden" style={{ color: token.colorTextSecondary }}>
+                  行号
+                </span>
+              </span>
+            </Tooltip>
+          ) : null}
+          {props.onQuickStashModeChange ? (
+            <Tooltip
+              title="速收模式：划词松手即暂存为待确认概念，不弹工具条（仅本次阅读生效）"
+              trigger={["hover", "focus"]}
+            >
+              <span className="micro inline-flex shrink-0 items-center gap-1.5 select-none">
+                <Switch
+                  size="small"
+                  checked={props.quickStashMode === true}
+                  onChange={props.onQuickStashModeChange}
+                  aria-label="速收模式"
+                  data-testid="toggle-quick-stash-mode"
+                />
+                <span className="max-[1180px]:hidden" style={{ color: token.colorTextSecondary }}>
+                  速收
+                </span>
+              </span>
+            </Tooltip>
+          ) : null}
+          {props.onViewModeChange ? (
+            <Segmented<"preview" | "source">
+              size="small"
+              value={props.viewMode ?? "preview"}
+              onChange={props.onViewModeChange}
+              options={[
+                {
+                  value: "preview",
+                  label: (
+                    <Tooltip title="阅读：实时预览" trigger={["hover", "focus"]}>
+                      <span
+                        aria-label="实时预览"
+                        title="实时预览"
+                        className="lead inline-flex h-6 cursor-pointer items-center justify-center px-1"
+                      >
+                        <Eye aria-hidden="true" />
+                      </span>
+                    </Tooltip>
+                  ),
+                },
+                {
+                  value: "source",
+                  label: (
+                    <Tooltip title="源码：Markdown 原文" trigger={["hover", "focus"]}>
+                      <span
+                        aria-label="Markdown 源码"
+                        title="Markdown 源码"
+                        className="lead inline-flex h-6 cursor-pointer items-center justify-center px-1"
+                      >
+                        <Code2 aria-hidden="true" />
+                      </span>
+                    </Tooltip>
+                  ),
+                },
+              ]}
+              data-testid="document-view-mode-segmented"
+            />
+          ) : null}
         </div>
       </div>
     </>

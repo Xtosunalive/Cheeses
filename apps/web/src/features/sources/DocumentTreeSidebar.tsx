@@ -233,7 +233,7 @@ export function DocumentTreeSidebar({
       style={{ background: token.colorBgContainer }}
     >
       <div
-        className="flex h-10 shrink-0 items-center justify-between gap-1 px-2.5"
+        className="flex h-12 shrink-0 items-center justify-between gap-1 px-2.5"
         style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}
       >
         <Button

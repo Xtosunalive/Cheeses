@@ -404,6 +404,7 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
       const discoverResponse403 = page.waitForResponse(
         (res) => res.url().includes("/api/ai/discovery/run") && res.request().method() === "POST",
       );
+      await page.getByRole("tab", { name: "概念" }).click();
       await page.getByTestId("action-ai-discover").click();
       const rejected = await discoverResponse403;
       expect(rejected.status()).toBe(403);
@@ -431,6 +432,7 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
       const discoverResponse403b = page.waitForResponse(
         (res) => res.url().includes("/api/ai/discovery/run") && res.request().method() === "POST",
       );
+      await page.getByRole("tab", { name: "概念" }).click();
       await page.getByTestId("action-ai-discover").click();
       expect((await discoverResponse403b).status()).toBe(403);
       await expect(page.getByRole("dialog", { name: "允许本次发往云端分析？" })).toBeVisible();
@@ -679,6 +681,7 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
       const skipResponse = page.waitForResponse(
         (res) => res.url().includes("/api/ai/discovery/run") && res.request().method() === "POST",
       );
+      await page.getByRole("tab", { name: "概念" }).click();
       await page.getByTestId("action-ai-discover").click();
       const skipJson = (await (await skipResponse).json()) as { pii_skipped_count?: number };
       expect(skipJson.pii_skipped_count).toBeGreaterThanOrEqual(1);
@@ -702,6 +705,7 @@ test.describe("cheeses v1.0 M8 浏览器级 E2E（剧本 10：知识域 / 模型
       const redactResponse = page.waitForResponse(
         (res) => res.url().includes("/api/ai/discovery/run") && res.request().method() === "POST",
       );
+      await page.getByRole("tab", { name: "概念" }).click();
       await page.getByTestId("action-ai-discover").click();
       const redactRes = await redactResponse;
       expect(redactRes.status()).toBe(200);

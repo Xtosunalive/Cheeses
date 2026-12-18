@@ -733,7 +733,6 @@ describe("Architecture v1.3 policy foundation guards (ADR-073 / AC-R13-03)", () 
       "apps/web/src/features/sources/DocumentConceptReadingCard.tsx#DocumentConceptReadingCard",
       "apps/web/src/features/sources/DocumentDetailHeaderBar.tsx#DocumentDetailHeaderBar",
       "apps/web/src/features/sources/DocumentMentionedConceptsPanel.tsx#DocumentMentionedConceptsPanel",
-      "apps/web/src/features/sources/DocumentTreeRows.tsx#DocumentTreeRows",
       "apps/web/src/features/sources/DocumentsInboxOverview.tsx#DocumentsInboxOverview",
       "apps/web/src/features/sources/ExcludedDirsCollapse.tsx#ExcludedDirsCollapse",
       "apps/web/src/features/sources/QuickCreateConceptForm.tsx#QuickCreateConceptForm",

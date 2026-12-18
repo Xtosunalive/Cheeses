@@ -113,6 +113,7 @@ export function DocumentDetailView(props: DocumentDetailViewProps) {
     <div className="relative flex h-full w-full min-h-0 flex-1 overflow-hidden">
       <SinglePageView
         rightInsetPx={loc.drawerTarget ? 164 : 0}
+        contentMaxWidth={680}
         sidePanel={
           <DocumentInspector
             documentId={doc.id}
@@ -120,7 +121,6 @@ export function DocumentDetailView(props: DocumentDetailViewProps) {
             contentMarkdown={content_markdown}
             relativePath={doc.relative_path}
             libraryName={libraryName}
-            sourceTags={mentionModel.sourceTags}
             resolvedDomains={resolved_domains}
             customDomains={customDomains}
             domainTogglePendingId={
