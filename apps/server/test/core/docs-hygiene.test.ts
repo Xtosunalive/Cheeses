@@ -237,4 +237,84 @@ describe("docs hygiene guard (ADR-101)", () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it("blocks new page components when only historical preview tags exist on origin/main, and allows branch-scoped preview tag", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "cheeses-prepush-preview-"));
+    try {
+      const binDir = path.join(tmpDir, "bin");
+      fs.mkdirSync(binDir, { recursive: true });
+      const pnpmShStub = path.join(binDir, "pnpm");
+      fs.writeFileSync(pnpmShStub, "#!/bin/sh\nexit 0\n", "utf8");
+      fs.chmodSync(pnpmShStub, 0o755);
+      if (process.platform === "win32") {
+        fs.writeFileSync(path.join(binDir, "pnpm.cmd"), "@echo off\r\nexit /b 0\r\n", "utf8");
+      }
+
+      const stripGitEnv = (source: NodeJS.ProcessEnv, excludePath = false) =>
+        Object.fromEntries(
+          Object.entries(source).filter(([k]) => {
+            const upper = k.toUpperCase();
+            if (upper.startsWith("GIT_")) return false;
+            if (excludePath && upper === "PATH") return false;
+            return true;
+          }),
+        );
+
+      const repoDir = path.join(tmpDir, "repo");
+      fs.mkdirSync(repoDir, { recursive: true });
+      const gitEnv = stripGitEnv(process.env);
+      const runGit = (args: string[]) =>
+        execFileSync("git", args, { cwd: repoDir, encoding: "utf8", env: gitEnv }).trim();
+
+      runGit(["init", "-b", "main"]);
+      runGit(["config", "user.email", "test@example.com"]);
+      runGit(["config", "user.name", "Test User"]);
+      fs.mkdirSync(path.join(repoDir, "docs/releases"), { recursive: true });
+      fs.writeFileSync(path.join(repoDir, "docs/releases/v3.6.md"), "# v3.6\n", "utf8");
+      runGit(["add", "."]);
+      runGit(["commit", "-m", "chore: base"]);
+      const baseSha = runGit(["rev-parse", "HEAD"]);
+      // 模拟历史已合入 main 的旧签收标签 + origin/main 追踪引用
+      runGit(["tag", "preview/v3.6-approved"]);
+      runGit(["update-ref", "refs/remotes/origin/main", baseSha]);
+
+      // 新分支新增页面组件，但未在当前分支打签收标签 -> 必须被拦截（历史标签无效）
+      runGit(["checkout", "-b", "feat/new-page"]);
+      fs.mkdirSync(path.join(repoDir, "apps/web/src/features/demo"), { recursive: true });
+      fs.writeFileSync(
+        path.join(repoDir, "apps/web/src/features/demo/DemoView.tsx"),
+        "export const DemoView = () => null;\n",
+        "utf8",
+      );
+      runGit(["add", "."]);
+      runGit(["commit", "-m", "feat(web): add demo view"]);
+      const headSha = runGit(["rev-parse", "HEAD"]);
+
+      const hookEnv = stripGitEnv(process.env, true);
+      const existingPath = process.env.PATH ?? process.env.Path ?? "";
+      hookEnv.PATH = `${binDir}${path.delimiter}${existingPath}`;
+
+      const zeroSha = "0".repeat(headSha.length);
+      const blocked = spawnSync("sh", [path.join(REPO_ROOT, ".githooks/pre-push")], {
+        cwd: repoDir,
+        input: `refs/heads/feat/new-page ${headSha} refs/heads/feat/new-page ${zeroSha}\n`,
+        encoding: "utf8",
+        env: hookEnv,
+      });
+      expect(blocked.status).not.toBe(0);
+      expect(`${blocked.stdout}${blocked.stderr}`).toContain("预览签收闸门");
+
+      // 在当前分支提交上打签收标签后 -> 放行
+      runGit(["tag", "preview/demo-approved"]);
+      const allowed = spawnSync("sh", [path.join(REPO_ROOT, ".githooks/pre-push")], {
+        cwd: repoDir,
+        input: `refs/heads/feat/new-page ${headSha} refs/heads/feat/new-page ${zeroSha}\n`,
+        encoding: "utf8",
+        env: hookEnv,
+      });
+      expect(allowed.status).toBe(0);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

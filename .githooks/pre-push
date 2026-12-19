@@ -44,19 +44,12 @@ if [ "${SKIP_PREVIEW_GATE:-0}" != "1" ] && git rev-parse --verify origin/main >/
   NEW_PAGES=$(git diff --name-only --diff-filter=A origin/main...HEAD -- 'apps/web/src/features/*.tsx' 'apps/web/src/features/**/*.tsx' \
     | grep -E '(View|Panel|Page|Overview|Modal)\.tsx$' || true)
   if [ -n "$NEW_PAGES" ]; then
-    LATEST_SLICE=$(ls docs/releases/v*.md 2>/dev/null | sort -V | tail -n 1 || true)
-    CURRENT_VER=$(basename "${LATEST_SLICE:-}" .md)
-    if [ -n "$CURRENT_VER" ]; then
-      APPROVED_TAG=$(git tag --list "preview/${CURRENT_VER}*-approved" | tail -n 1)
-      EXPECTED_HINT="preview/${CURRENT_VER}-approved"
-    else
-      APPROVED_TAG=$(git tag --list 'preview/*-approved' | tail -n 1)
-      EXPECTED_HINT="preview/<里程碑>-approved"
-    fi
+    # 仅认指向当前分支新增提交区间（origin/main..HEAD）的签收标签，历史已合入 main 的旧标签绝不放行新分支。
+    APPROVED_TAG=$(git tag --merged HEAD --no-merged origin/main --list 'preview/*-approved' | tail -n 1 || true)
     if [ -z "$APPROVED_TAG" ]; then
-      echo "❌ 推送拦截（预览签收闸门 / ADR-101）：检测到新增页面组件但尚未打当期预览签收标签（${EXPECTED_HINT}）："
+      echo "❌ 推送拦截（预览签收闸门 / ADR-101）：检测到当前分支新增页面组件，但本分支提交尚未打预览签收标签（preview/<任务>-approved）："
       echo "$NEW_PAGES"
-      echo "请先完成浅/深双主题样稿截图签收并执行：git tag ${EXPECTED_HINT}"
+      echo "请先完成浅/深双主题样稿截图签收并在当前分支提交上执行：git tag preview/<任务>-approved"
       exit 1
     fi
   fi
