@@ -5,7 +5,7 @@
 ---
 
 ## 1. 单仓文档路由（只维护 3 份核心文档 + 检查单）
-- **`docs/releases/vX.Y.md`**（≤ 150 行，旧版永久冻结只读）：当期唯一施工范围、不做清单与验收单（每行必绑定自动化测试或标「人工」）。
+- **`docs/releases/vX.Y.md`**（≤ 150 行，旧版永久冻结只读）：**中大特性**当期范围、不做清单与验收单（每行必绑定自动化测试或标「人工」；小改/补丁不建切片，以 GitHub Issue 为准）。
 - **`docs/contracts/{01,06,07,12}.md`**（合计 ≤ 80KB）：精简语义边界与重大 ADR（仅存储/安全/依赖/范围变化入 ADR；**文案/间距/普通 bugfix 绝不回抄 `07/12`**）。
 - **`docs/UI-CHECKLIST.md`**：24 条界面硬检查单（新页面预览、施工与评审必查）。
 - **`docs/ARCHITECTURE.md`**：大版本架构总览（仅架构大版更新）；**`docs/archive/`**：永久只读历史归档。
@@ -14,9 +14,9 @@
 
 ## 2. 单仓闭环、自动发版与并发纪律
 1. **两档路径（先定边界再写代码）**：**小改/补丁**直接走 `Issue（目标+不做项）→ 分支 + PR → CI 全绿 → 人工 Merge`（不建切片、不回写 D 仓）；**中大特性**先落 1 页 Spec 或当期 `docs/releases/vX.Y.md`，用户拍板后拆小 PR 逐个合并。
-2. **样稿闸门（仅新增页面时）**：先用真实组件 + 占位数据搭样稿并发浅/深双主题截图；用户回「过」并打 `preview/vX.Y-approved` 标签后才可推送与接后端（`.githooks/pre-push` 硬拦）。
+2. **样稿闸门（仅新增页面时）**：先用真实组件 + 占位数据搭样稿并发浅/深双主题截图；用户回「过」后，本地在当前分支提交打 `preview/<任务>-approved` 标签（`.githooks/pre-push` 只认本分支新提交标签，历史旧标签无效），PR 贴 `preview-approved` 标签（CI `quality` 硬拦）。
 3. **契约先落代码 → 实现 → 机器守卫**：Wave 1 先改 `packages/shared/src/` 与 `*schema.ts` 跑绿 `tsc`；Wave 2 实现并跑绿 `pnpm verify`（含 `Rule 1–9`、`docs-hygiene`、`knip`、`biome`、`build`）；验收轮不重设计，新想法一律挂账 `后续` Issue。
-4. **终验、只读复核与自动发版**：跑隔离 `pnpm test:e2e` 双跑（按需复跑 ARE）→ 全新只读 `Agent-Reviewer` 直接返回 3 栏复核意见供人裁决（**不改代码、不直接写 GitHub 评论，由唯一施工窗按裁决回填**）→ 用户在 GitHub 合并 PR。合并标题遵循 Conventional Commits（`fix:` 升补丁、`feat:` 升次版本、`chore:/docs:/test:` 不发版），由 `release-please` 自动维护 `package.json`、`CHANGELOG.md`、Git Tag 与 GitHub Release。
+4. **终验、只读复核与自动发版**：跑隔离 `pnpm test:e2e` 双跑（按需复跑 ARE）→ 全新只读 `Agent-Reviewer` 直接返回 3 栏复核意见供人裁决（**不改代码、不直接写 GitHub 评论，由唯一施工窗按裁决回填**）→ 用户在 GitHub 统一用 **Squash 合并** PR。PR 标题遵循 Conventional Commits（`fix:` 升补丁、`feat:` 升次版本、`chore:/docs:/test:` 不发版），由 `release-please` 自动维护 `package.json`、`CHANGELOG.md`、Git Tag 与 GitHub Release。
 - **单写会话原则**：一个里程碑同一时间只开 1 个施工会话 + 1 个只读评审会话；并行改动不同分支必须用独立 `git worktree`。
 - **裁决与看板纪律**：改产品语义/安全边界/阶段范围/新依赖必须先请示用户；**严禁 `gh issue close`、关闭 Milestone 或在 commit 写 `fixes/closes/resolves #N`**（只写 `#N`）；零本机绝对路径、零密钥、零真实笔记内容。
 
@@ -27,7 +27,7 @@
 2. **SSOT 与双区保护**：关系唯一存 `relations.yaml`，概念主键为不可变 UUID，Web 保存概念只做区块级替换（`block-patcher`）。
 3. **物理模块化与守卫**：业务文件 ≤ 400 行、薄路由 ≤ 200 行；模块禁深导私有文件；路由禁直引存储；`architecture-boundaries.test.ts` 与 `docs-hygiene.test.ts` 全绿。
 4. **原生组件与 UI 硬红线**：优先 AntD 6 原生组件 + `antd-theme.ts` 单源主题 + `lucide-react` 图标；严格遵守 `docs/UI-CHECKLIST.md`（零彩底状态 Tag、通用动词纯图标、零解释性废话）。
-5. **零兼容层与范围守界**：废弃接口/样式/依赖整链删净；严格按当期 `vX.Y.md` 边界施工。
+5. **零兼容层与范围守界**：废弃接口/样式/依赖整链删净；严格按当期 Issue / Spec（或 `vX.Y.md`）边界施工。
 6. **测试隔离与实证分级**：全部测试跑在 `os.tmpdir()` 与隔离端口；严禁单测冒充 E2E，交付必附「本次未验什么」。
 7. **契约冲突即停**：发现与活契约或已签收 ADR 冲突，立即停手汇报。
 
