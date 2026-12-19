@@ -48,5 +48,5 @@
 ---
 
 ## 5. 提交前门禁与《独立复核卡》必查 6 项
-- **本地必跑**：代码/行为变更必跑 `pnpm verify` + 隔离 `pnpm test:e2e`（双跑 0 失败）；纯文档/配置变更跑 `pnpm verify` 并在 PR「本次未验什么」写明跳过 E2E（与 `ci.yml` 的 `docs_only` 一致）。PR 须按 `.github/pull_request_template.md` 填齐证据。
+- **本地必跑**：代码/配置/行为变更必跑 `pnpm verify` + 隔离 `pnpm test:e2e`（双跑 0 失败）；纯文档变更（`docs/**`、`*.md`、`.env.example`）跑 `pnpm verify` 并在 PR「本次未验什么」写明跳过 E2E（与 `ci.yml` 的 `docs_only` 一致）。PR 须按 `.github/pull_request_template.md` 填齐证据。
 - **`Agent-Reviewer`（全新只读上下文）必查 6 项**：① 写动作三问闭环（物明确 / 状态合法 / 失败零副作用）；② 架构与隔离不变量；③ 对照 `docs/UI-CHECKLIST.md` 核验浅/深双主题截图；④ 范围纯净与零兼容层；⑤ 实证分级与「本次未验什么」；⑥ 脱敏与看板纪律。
