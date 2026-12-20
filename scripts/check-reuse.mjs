@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { ensure, loadCatalog } from "./reuse/catalog.mjs";
 import { inspectChanges } from "./reuse/changes.mjs";
-import { git, snapshot, tagOnBranch } from "./reuse/git.mjs";
+import { git, snapshot, tagCommit, tagOnBranch } from "./reuse/git.mjs";
 import { evaluateSpec, parseReuseManifest } from "./reuse/spec.mjs";
 
 export { parseReuseManifest, parseDerivationManifest } from "./reuse/spec.mjs";
@@ -143,14 +143,26 @@ export function checkReuse({ repoRoot, base = "origin/main", changedFiles, dRoot
     result.touched_capabilities = [...new Set(result.changes.protected.map((item) => item.id))];
     // A spec that requires preview approval holds web code and W1 until the exact tag sits on
     // a commit of this branch. CI also needs the preview-approved PR label when label_required.
+    // Once preview.signed names the commit of that tag, locally or on origin, the approval
+    // holds for every branch and no branch tag or PR label is needed.
     const preview = report?.preview;
     const webChanged = state.files.some((file) => file.startsWith("apps/web/src/"));
+    const signedCommit = preview?.signed ? tagCommit(repoRoot, preview.tag) : null;
+    const signedVerified = Boolean(preview?.signed) && signedCommit === preview.signed;
+    if (preview?.signed && !signedVerified)
+      errors.push(
+        signedCommit
+          ? `预览签收标签 ${preview.tag} 指向 ${signedCommit}，与 preview.signed ${preview.signed} 不符`
+          : `预览签收标签 ${preview.tag} 在本地和 origin 都不存在，preview.signed ${preview.signed} 无法核对`,
+      );
     // Post-merge runs on main skip the tag check: a squash merge leaves the tagged branch
     // commit off main, and the PR run already enforced it.
-    const previewHeld = Boolean(selected?.preview.required) && options.previewGate !== false;
+    const previewHeld =
+      Boolean(selected?.preview.required) && !signedVerified && options.previewGate !== false;
     if (preview) {
       result.preview = {
         ...preview,
+        signed_verified: signedVerified,
         tag_on_branch: tagOnBranch(repoRoot, state.base, preview.tag),
         label_required: previewHeld && webChanged,
       };
@@ -226,10 +238,11 @@ function run() {
     );
     if (result.spec) {
       console.log(`${result.spec} stage=${result.stage} blockers=${result.blockers.length}`);
-      if (result.preview?.required)
-        console.log(
-          `预览签收 ${result.preview.tag} ${result.preview.tag_on_branch ? "已打在本分支提交上" : "本分支未打标签"}`,
-        );
+      if (result.preview?.required) {
+        let status = result.preview.tag_on_branch ? "已打在本分支提交上" : "本分支未打标签";
+        if (result.preview.signed_verified) status = `已签收 ${result.preview.signed}`;
+        console.log(`预览签收 ${result.preview.tag} ${status}`);
+      }
       const counts = result.capability_counts;
       console.log(
         `能力目录 ${counts.catalog} 项，必核 ${counts.required} 项（需求映射与闭包 ${counts.closure} 项，主动声明 ${counts.declared_only} 项）`,

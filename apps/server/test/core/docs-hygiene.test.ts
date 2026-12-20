@@ -271,6 +271,13 @@ describe("docs hygiene guard (ADR-101)", () => {
       runGit(["config", "user.name", "Test User"]);
       fs.mkdirSync(path.join(repoDir, "docs/releases"), { recursive: true });
       fs.writeFileSync(path.join(repoDir, "docs/releases/v3.6.md"), "# v3.6\n", "utf8");
+      // 复用门禁桩：报告没有活跃规格，钩子按原规则接受任意 preview/*-approved。
+      fs.mkdirSync(path.join(repoDir, "scripts"), { recursive: true });
+      fs.writeFileSync(
+        path.join(repoDir, "scripts/check-reuse.mjs"),
+        "console.log(JSON.stringify({ ok: true, active_specs: [] }));\n",
+        "utf8",
+      );
       runGit(["add", "."]);
       runGit(["commit", "-m", "chore: base"]);
       const baseSha = runGit(["rev-parse", "HEAD"]);

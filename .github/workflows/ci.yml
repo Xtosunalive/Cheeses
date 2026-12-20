@@ -146,7 +146,7 @@ jobs:
             "",
             "触及能力：" + (if (.touched_capabilities // []) == [] then "无" else ((.touched_capabilities // []) | map("`" + . + "`") | join("、")) end),
             "",
-            (if .preview.required then "预览签收：`" + .preview.tag + "` " + (if .preview.tag_on_branch then "已打在本分支提交上" else "本分支未打标签" end) + (if .preview.label_required then "，PR 须带 `preview-approved` 标签" else "" end) else empty end),
+            (if .preview.required then "预览签收：`" + .preview.tag + "` " + (if .preview.signed_verified then "已签收" elif .preview.tag_on_branch then "已打在本分支提交上" else "本分支未打标签" end) + (if .preview.label_required then "，PR 须带 `preview-approved` 标签" else "" end) else empty end),
             ((.residual_risks // [])[] | "- 残余风险：" + .),
             ((.errors // [])[] | "- 错误：" + .)
           ' "$RUNNER_TEMP/reuse.json" >> "$GITHUB_STEP_SUMMARY" || true

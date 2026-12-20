@@ -49,7 +49,7 @@ export function checkPath(file, label = "仓内") {
 }
 
 // Check the resolved path as well so symlinks cannot point outside the root.
-export function resolveFile(root, file, label = "仓内") {
+function resolveFile(root, file, label = "仓内") {
   checkPath(file, label);
   const full = path.join(root, file);
   ensure(fs.statSync(full, { throwIfNoEntry: false })?.isFile(), `${label}文件不存在 ${file}`);

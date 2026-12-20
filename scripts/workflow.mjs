@@ -148,7 +148,10 @@ function recover() {
     // A failed ready gate whose only cause is the spec's own blockers adds nothing new. A missing
     // preview tag on this branch is a cause of its own.
     const previewMissing =
-      report.preview?.required === true && report.preview.tag_on_branch !== true && !onMain;
+      report.preview?.required === true &&
+      report.preview.signed_verified !== true &&
+      report.preview.tag_on_branch !== true &&
+      !onMain;
     if (unverified)
       state.blockers.push(`D 来源 ${unverified} 条未核验，请设置 D_ROOT 指向 D 根目录后复查。`);
     else if (

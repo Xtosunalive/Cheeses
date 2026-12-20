@@ -14,17 +14,41 @@ export function git(root, args) {
   }
 }
 
-// A preview approval tag counts only when it names a commit of this branch: reachable from
-// HEAD and not from the base. Tags on main or on other branches do not count.
-export function tagOnBranch(root, base, tag) {
-  const status = (args) => spawnSync("git", args, { cwd: root, stdio: "ignore" }).status;
+function localTagCommit(root, tag) {
   const resolved = spawnSync(
     "git",
     ["rev-parse", "--verify", "--quiet", "--end-of-options", `refs/tags/${tag}^{commit}`],
     { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
   );
-  if (resolved.status !== 0) return false;
-  const commit = resolved.stdout.trim();
+  return resolved.status === 0 ? resolved.stdout.trim() : null;
+}
+
+// The commit a tag names, from the local tag first and then the origin remote. An annotated
+// tag resolves to the commit it peels to. Returns null when neither side has the tag.
+export function tagCommit(root, tag) {
+  const local = localTagCommit(root, tag);
+  if (local) return local;
+  const listing = spawnSync(
+    "git",
+    ["ls-remote", "--tags", "origin", `refs/tags/${tag}`, `refs/tags/${tag}^{}`],
+    { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10000 },
+  );
+  if (listing.status !== 0) return null;
+  const refs = listing.stdout
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => line.split("\t"));
+  const peeled = refs.find(([, ref]) => ref === `refs/tags/${tag}^{}`);
+  const direct = refs.find(([, ref]) => ref === `refs/tags/${tag}`);
+  return (peeled ?? direct)?.[0] ?? null;
+}
+
+// A preview approval tag counts only when it names a commit of this branch: reachable from
+// HEAD and not from the base. Tags on main or on other branches do not count.
+export function tagOnBranch(root, base, tag) {
+  const status = (args) => spawnSync("git", args, { cwd: root, stdio: "ignore" }).status;
+  const commit = localTagCommit(root, tag);
+  if (!commit) return false;
   return (
     status(["merge-base", "--is-ancestor", commit, "HEAD"]) === 0 &&
     status(["merge-base", "--is-ancestor", commit, base]) !== 0

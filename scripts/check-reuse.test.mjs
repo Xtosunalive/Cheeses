@@ -305,10 +305,14 @@ function sha256(body) {
   return createHash("sha256").update(body).digest("hex");
 }
 
+// D root as a Git repo whose origin/main holds the committed files.
 function createDRoot(t, files) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "cheeses-d-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  git(root, "init", "-q", "-b", "main");
   for (const [file, body] of Object.entries(files)) writeFile(root, file, body);
+  commitAll(root, "d fixture");
+  git(root, "update-ref", "refs/remotes/origin/main", "HEAD");
   return root;
 }
 
@@ -1149,8 +1153,9 @@ test("D sources are hash-checked with D_ROOT and stay unverified without it", (t
   assertCliOk(viaEnv);
   assert.equal(viaEnv.result.ready, true);
 
+  // The D working tree does not count, only the committed file on D's origin/main.
   writeFile(dRoot, dFile, "# 06 存储边界（已改）\n");
-  assertError(check(root, { dRoot }), `D 来源哈希不符 ${dFile}`);
+  assertOk(check(root, { dRoot }));
 
   const hash = sha256(body);
   const cases = [
@@ -1168,7 +1173,59 @@ test("D sources are hash-checked with D_ROOT and stay unverified without it", (t
     SPEC,
     specMarkdown({ derivation: derivationWithSource(`D:06-数据结构/缺失.md@sha256:${hash}`) }),
   );
-  assertError(check(root, { dRoot }), "D 来源文件不存在 06-数据结构/缺失.md");
+  assertError(check(root, { dRoot }), "D 来源未提交 06-数据结构/缺失.md");
+});
+
+test("D sources are hashed from D's origin/main, never from the D working tree", (t) => {
+  const dFile = "01-需求/需求清单.md";
+  const committed = "# 需求清单\n";
+  const edited = "# 需求清单（本地未提交）\n";
+  const dRoot = createDRoot(t, { [dFile]: committed });
+  const sourceOf = (body) => `D:${dFile}@sha256:${sha256(body)}`;
+  const root = createRepo(t, {
+    spec: {
+      derivation: derivationWithSource(sourceOf(committed)),
+      reuse: buildReuse({ stage: "ready" }),
+    },
+  });
+  const ok = check(root, { dRoot, ready: true });
+  assertOk(ok);
+  assert.equal(ok.ready, true);
+  assert.deepEqual(ok.uncommitted_external_sources, []);
+
+  // The hash matches only an uncommitted edit, origin/main still holds the old content.
+  writeFile(dRoot, dFile, edited);
+  writeFile(
+    root,
+    SPEC,
+    specMarkdown({
+      derivation: derivationWithSource(sourceOf(edited)),
+      reuse: buildReuse({ stage: "ready" }),
+    }),
+  );
+  const worktreeOnly = check(root, { dRoot });
+  assertError(worktreeOnly, `D 来源哈希不符 ${dFile}（按 D 的 origin/main 核对）`);
+  assertError(worktreeOnly, "D 来源须先提交并推送到 D 的 main");
+
+  // Committed locally but not on origin/main yet.
+  const newFile = "01-需求/新增.md";
+  writeFile(dRoot, newFile, committed);
+  commitAll(dRoot, "local only");
+  const notOnMain = `D:${newFile}@sha256:${sha256(committed)}`;
+  writeFile(root, SPEC, specMarkdown({ derivation: derivationWithSource(notOnMain) }));
+  const missing = check(root, { dRoot });
+  assertError(
+    missing,
+    `D 来源未提交 ${newFile}：D_ROOT 的 origin/main 上读不到该文件，D 来源须先提交并推送到 D 的 main`,
+  );
+  assert.deepEqual(missing.uncommitted_external_sources, [notOnMain]);
+
+  // A D_ROOT that is not a Git repo cannot supply committed content.
+  const plain = fs.mkdtempSync(path.join(os.tmpdir(), "cheeses-d-plain-"));
+  t.after(() => fs.rmSync(plain, { recursive: true, force: true }));
+  writeFile(plain, dFile, committed);
+  writeFile(root, SPEC, specMarkdown({ derivation: derivationWithSource(sourceOf(committed)) }));
+  assertError(check(root, { dRoot: plain }), `D 来源未提交 ${dFile}`);
 });
 
 const WEB_FILE = "apps/web/src/features/search/evidence.ts";
@@ -1208,7 +1265,12 @@ test("preview approval holds apps/web/src until the exact tag sits on a branch c
   const root = previewRepo(t);
   const missing = check(root);
   assertError(missing, "preview/v3.7-approved 未打在本分支提交上，预览签收前不能改动 apps/web/src");
-  assert.deepEqual(missing.preview, { ...PREVIEW, tag_on_branch: false, label_required: true });
+  assert.deepEqual(missing.preview, {
+    ...PREVIEW,
+    signed_verified: false,
+    tag_on_branch: false,
+    label_required: true,
+  });
   assertError(check(root, { ready: true }), "缺少本分支提交上的预览签收标签 preview/v3.7-approved");
 
   git(root, "tag", "preview/m25r2-approved", "HEAD");
@@ -1223,7 +1285,12 @@ test("preview approval holds apps/web/src until the exact tag sits on a branch c
   const approved = check(root, { ready: true });
   assertOk(approved);
   assert.equal(approved.ready, true);
-  assert.deepEqual(approved.preview, { ...PREVIEW, tag_on_branch: true, label_required: true });
+  assert.deepEqual(approved.preview, {
+    ...PREVIEW,
+    signed_verified: false,
+    tag_on_branch: true,
+    label_required: true,
+  });
   assert.match(runCliText(root), /预览签收 preview\/v3\.7-approved 已打在本分支提交上/);
 });
 
@@ -1263,6 +1330,7 @@ test("preview.tag must follow the spec file version", (t) => {
   assert.deepEqual(check(root).preview, {
     required: false,
     tag: PREVIEW.tag,
+    signed_verified: false,
     tag_on_branch: false,
     label_required: false,
   });
@@ -1317,4 +1385,102 @@ test("CI requires the preview-approved PR label whenever the gate reports label_
     /\.preview\.label_required \/\/ false.*== true && "\$HAS_PREVIEW_LABEL" != true/,
   );
   assert.match(ci, /refs\/heads\/main[\s\S]*REUSE_PREVIEW_GATE=0/);
+});
+
+// Sign the preview on a branch commit, then land the spec with preview.signed on main, as the
+// approval PR would after a squash merge. The tagged commit stays off main.
+function signedRepo(t) {
+  const root = createRepo(t, {
+    catalog: catalogWith("passage.retrieval", "apps/web/src/features/search"),
+    spec: { reuse: buildReuse({ stage: "ready", preview: PREVIEW }) },
+  });
+  writeFile(root, WEB_FILE, "export const evidence = [];\n");
+  commitAll(root, "web fixture");
+  git(root, "switch", "-q", "-c", "approval");
+  writeFile(root, "docs/reviews/preview.md", "签收截图\n");
+  commitAll(root, "preview");
+  git(root, "tag", PREVIEW.tag);
+  const signed = git(root, "rev-parse", "HEAD").trim();
+  git(root, "switch", "-q", "main");
+  const reuse = buildReuse({ stage: "ready", preview: { ...PREVIEW, signed } });
+  writeFile(root, SPEC, specMarkdown({ reuse }));
+  commitAll(root, "sign preview");
+  git(root, "tag", "-f", "base");
+  return { root, signed, reuse };
+}
+
+test("a signed preview lets any later branch change apps/web/src without its own tag", (t) => {
+  const { root, signed } = signedRepo(t);
+  git(root, "switch", "-q", "-c", "w1");
+  writeFile(root, WEB_FILE, "export const evidence = [1];\n");
+  commitAll(root, "w1 web change");
+  const w1 = check(root, { ready: true });
+  assertOk(w1);
+  assert.equal(w1.ready, true);
+  assert.deepEqual(w1.preview, {
+    ...PREVIEW,
+    signed,
+    signed_verified: true,
+    tag_on_branch: false,
+    label_required: false,
+  });
+  assert.match(runCliText(root), new RegExp(`预览签收 preview/v3\\.7-approved 已签收 ${signed}`));
+});
+
+test("preview.signed fails when the tag is missing or names another commit", (t) => {
+  const { root, signed, reuse } = signedRepo(t);
+  git(root, "tag", "-d", PREVIEW.tag);
+  const missing = check(root);
+  assertError(
+    missing,
+    `预览签收标签 ${PREVIEW.tag} 在本地和 origin 都不存在，preview.signed ${signed} 无法核对`,
+  );
+  assert.equal(missing.preview.signed_verified, false);
+
+  git(root, "tag", PREVIEW.tag, "empty");
+  const other = git(root, "rev-parse", "empty").trim();
+  assertError(
+    check(root),
+    `预览签收标签 ${PREVIEW.tag} 指向 ${other}，与 preview.signed ${signed} 不符`,
+  );
+
+  writeFile(
+    root,
+    SPEC,
+    specMarkdown({ reuse: { ...reuse, preview: { ...PREVIEW, signed: "abc" } } }),
+  );
+  assertError(check(root), "reuse-check preview.signed 必须为标签指向的完整小写提交号");
+});
+
+test("pre-push blocks new pages when the reuse gate cannot run instead of accepting any tag", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "cheeses-prepush-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const bin = path.join(root, "bin");
+  writeFile(root, "bin/pnpm", "#!/bin/sh\nexit 0\n");
+  fs.chmodSync(path.join(bin, "pnpm"), 0o755);
+  const repo = path.join(root, "repo");
+  git(root, "init", "-q", "-b", "main", repo);
+  writeFile(repo, "README.md", "# fixture\n");
+  writeFile(repo, "scripts/check-reuse.mjs", 'throw new Error("门禁坏了");\n');
+  commitAll(repo, "base");
+  git(repo, "update-ref", "refs/remotes/origin/main", "HEAD");
+  git(repo, "switch", "-q", "-c", "feat/page");
+  writeFile(
+    repo,
+    "apps/web/src/features/demo/DemoView.tsx",
+    "export const DemoView = () => null;\n",
+  );
+  commitAll(repo, "add page");
+  git(repo, "tag", "preview/demo-approved");
+  const head = git(repo, "rev-parse", "HEAD").trim();
+  const hook = fileURLToPath(new URL("../.githooks/pre-push", import.meta.url));
+  const push = spawnSync("sh", [hook], {
+    cwd: repo,
+    input: `refs/heads/feat/page ${head} refs/heads/feat/page ${"0".repeat(head.length)}\n`,
+    encoding: "utf8",
+    env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` },
+  });
+  assert.equal(push.status, 1, push.stdout + push.stderr);
+  assert.match(push.stdout, /复用门禁运行失败，无法确认签收标签/);
+  assert.match(push.stdout, /请先修好门禁/);
 });

@@ -1,5 +1,5 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import fs from "node:fs";
 import {
   D_LAYERS,
   TEST_FILE,
@@ -8,7 +8,6 @@ import {
   indexById,
   readFile,
   required,
-  resolveFile,
   strings,
 } from "./catalog.mjs";
 
@@ -57,8 +56,27 @@ export function parseDerivationManifest(markdown) {
   return parseBlock(markdown, "derivation-check");
 }
 
+// Read a D file as committed on D_ROOT's local origin/main. Hook-exported GIT_* variables are
+// dropped so the read stays in D_ROOT. Returns null when D_ROOT is not a Git repo, has no
+// origin/main, or the file is not on it.
+function committedDSource(dRoot, file) {
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !key.toUpperCase().startsWith("GIT_")),
+  );
+  try {
+    return execFileSync("git", ["-C", dRoot, "cat-file", "blob", `origin/main:${file}`], {
+      env,
+      stdio: ["ignore", "pipe", "ignore"],
+      maxBuffer: 64 * 1024 * 1024,
+    });
+  } catch {
+    return null;
+  }
+}
+
 // D files live outside this repo. Without D_ROOT only the format and path are checked,
-// and the source is recorded as unverified so --ready can refuse it.
+// and the source is recorded as unverified so --ready can refuse it. With D_ROOT the hash is
+// checked against the committed file on D's origin/main, never the D working tree.
 function readSource(sources, source) {
   if (!source.startsWith("D:")) {
     readFile(sources.root, source);
@@ -67,14 +85,24 @@ function readSource(sources, source) {
   const match = source.match(D_SOURCE);
   ensure(match, `D 来源格式必须为 D:<D 根目录内相对路径>@sha256:<64 位小写十六进制> ${source}`);
   const [, file, expected] = match;
+  checkPath(file, D_LABEL);
   if (!sources.dRoot) {
-    checkPath(file, D_LABEL);
     sources.unverified.add(source);
     return;
   }
-  const body = fs.readFileSync(resolveFile(sources.dRoot, file, D_LABEL));
+  const body = committedDSource(sources.dRoot, file);
+  if (!body) {
+    sources.uncommitted.add(source);
+    sources.errors.push(
+      `D 来源未提交 ${file}：D_ROOT 的 origin/main 上读不到该文件，D 来源须先提交并推送到 D 的 main`,
+    );
+    return;
+  }
   const actual = createHash("sha256").update(body).digest("hex");
-  ensure(actual === expected, `D 来源哈希不符 ${file} 期望 ${expected} 实际 ${actual}`);
+  if (actual !== expected)
+    sources.errors.push(
+      `D 来源哈希不符 ${file}（按 D 的 origin/main 核对）期望 ${expected} 实际 ${actual}，D 来源须先提交并推送到 D 的 main`,
+    );
 }
 
 function validateLayers(sources, layers, order, field) {
@@ -247,7 +275,7 @@ function validateAcceptance(root, markdown, catalog, decisions) {
 export function evaluateSpec(root, file, catalog, errors, dRoot) {
   const markdown = readFile(root, file);
   const derivation = parseDerivationManifest(markdown);
-  const sources = { root, dRoot, unverified: new Set() };
+  const sources = { root, dRoot, errors, unverified: new Set(), uncommitted: new Set() };
   validateDerivation(sources, derivation);
   const manifest = parseReuseManifest(markdown);
   const decisions = decisionsFor(manifest, catalog);
@@ -267,13 +295,14 @@ export function evaluateSpec(root, file, catalog, errors, dRoot) {
     manifest,
     derivation,
     unverified_external_sources: [...sources.unverified],
+    uncommitted_external_sources: [...sources.uncommitted],
     ...impact,
     mapped_size: decisions.size,
   };
 }
 
 // The approval tag name is derived from the spec file name, so a tag from another version
-// cannot stand in for this one.
+// cannot stand in for this one. signed records the full commit the tag names once approved.
 function validatePreview(preview, version) {
   const tag = `preview/v${version}-approved`;
   if (preview === undefined) return { required: false, tag };
@@ -282,10 +311,15 @@ function validatePreview(preview, version) {
     "reuse-check preview 必须为对象",
   );
   for (const key of Object.keys(preview))
-    ensure(["required", "tag"].includes(key), `reuse-check preview 多余字段 ${key}`);
+    ensure(["required", "tag", "signed"].includes(key), `reuse-check preview 多余字段 ${key}`);
   ensure(typeof preview.required === "boolean", "reuse-check preview.required 必须为布尔值");
   ensure(preview.tag === tag, `reuse-check preview.tag 必须为 ${tag}`);
-  return { required: preview.required, tag };
+  if (preview.signed === undefined) return { required: preview.required, tag };
+  ensure(
+    typeof preview.signed === "string" && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(preview.signed),
+    "reuse-check preview.signed 必须为标签指向的完整小写提交号",
+  );
+  return { required: preview.required, tag, signed: preview.signed };
 }
 
 // A blocker that names 本人 waits for the user. It needs a confirmation package with the six

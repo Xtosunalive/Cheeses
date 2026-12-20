@@ -15,8 +15,7 @@
 ## 2. 单仓闭环、自动发版与并发纪律
 - **唯一事实源**。执行状态只认 origin/main 上的 `docs/releases/vX.Y.md` 与 GitHub 的 PR/CI。D 仓手填字段（控制塔治理阶段、治理分支等）只做展示，不参与选择分支或工作树。本地主目录必须与 origin/main 同一提交且工作树干净，`node scripts/workflow.mjs --json` 的 `in_sync` 为 false 时恢复结果不可信。
 1. **两档路径**。普通补丁按 Issue → 分支 → PR → CI → 人工合并，沿用原单验收。中大特性读 `docs/DERIVATION-TRACE.md`，从 00 章程、01 需求、02 领域、02.5 交互、03 流程推到 04 架构、05 职责、06 存储和 07 接口。轨道 A 说明变化，B 引用蓝图和沿用层。仅在 `docs/releases/vX.Y.md` 写增量裁决和验收。产品范围由用户确认，执行状态由工作包和 PR/CI 承载。治理演练停在 W1 前。
-2. **预览签收**。先用真实组件加占位数据搭样稿，发浅/深双主题截图。用户回「过」后，在本分支提交上打并推送 `preview/vX.Y-approved`（版本取规格文件名），PR 贴 `preview-approved`。规格 `reuse-check` 声明 `preview.required=true` 时，未打该标签不能 W1，也不能改 `apps/web/src`，`check-reuse --ready` 核对标签，CI `quality` 核对 PR 标签。新增页面由 `.githooks/pre-push` 拦截，标签须等于活跃规格的版本，没有活跃规格时接受任意 `preview/*-approved`。只认本分支新提交上的标签，历史标签不改不删。
-   **确认包**。需要本人确认的 blocker 在 `reuse-check.confirmations` 登记 `docs/reviews/vX.Y-确认包.md`，含六个二级标题：这一版解决什么、交付的能力、你会在哪里看到、预览元素对照、你需要判断的内容、流程位置。`check-reuse` 校验文件与标题。
+2. **样稿闸门与预览签收**。先用真实组件加占位数据搭样稿，发浅/深双主题截图。需要本人确认的 blocker 在 `reuse-check.confirmations` 登记 `docs/reviews/vX.Y-确认包.md`，含六个二级标题：这一版解决什么、交付的能力、你会在哪里看到、预览元素对照、你需要判断的内容、流程位置，`check-reuse` 校验文件与标题。用户回「过」后，施工窗在本分支提交上打并推送 `preview/vX.Y-approved`（版本取规格文件名），同一 PR 删掉预览 blocker，把 `preview` 写成 `{"required":true,"tag":"preview/vX.Y-approved","signed":"<标签指向的完整提交号>"}`。门禁在本地或 origin 找到同名标签且指向 `signed` 才算已签收，之后任何分支改 `apps/web/src` 都不再需要本分支标签或 PR 的 `preview-approved`。标签缺失或指向别的提交即拦截。未签收且 `required=true` 时，未在本分支打标签不能 W1，也不能改 `apps/web/src`，`check-reuse --ready` 核对标签，CI `quality` 核对 PR 标签。新增页面由 `.githooks/pre-push` 拦截，标签须等于活跃规格的版本，没有活跃规格时接受任意 `preview/*-approved`，门禁运行失败时直接拦截。历史标签不改不删。
 3. **契约先落代码 → 实现 → 机器守卫**：Wave 1 先改 `packages/shared/src/` 与 `*schema.ts` 跑绿 `tsc`；Wave 2 实现并跑绿 `pnpm verify`（含 `Rule 1–9`、`docs-hygiene`、`knip`、`biome`、`build`）；验收轮不重设计，新想法一律挂账 `后续` Issue。
 4. **终验、只读复核与自动发版**：代码/行为变更跑隔离 `pnpm test:e2e` 双跑（按需复跑 ARE）→ 全新只读 `Agent-Reviewer` 按「`1. 必改硬伤｜2. 超出范围·挂后续｜3. 已过滤`」3 栏直接返回意见供人裁决（**不改代码、不直接写 GitHub 评论，由唯一施工窗按裁决回填至对应 PR / Issue 评论**）→ 用户在 GitHub 统一用 **Squash 合并** PR。PR 标题遵循 Conventional Commits（`fix:` 升补丁、`feat:` 升次版本、`chore:/docs:/test:` 不发版），由 `release-please` 自动维护 `package.json`、`CHANGELOG.md`、Git Tag 与 GitHub Release。
 - **单写会话原则**：一个里程碑同一时间只开 1 个施工会话 + 1 个只读评审会话；并行改动不同分支必须用独立 `git worktree`。
@@ -37,7 +36,7 @@
 
 ## 4. 开工前 4 问、黄金样例与改动→必测速查
 - **从一个入口恢复**。在目标工作树运行 `node scripts/workflow.mjs`，核对当前分支、提交、规格、阻塞、`in_sync` 及远端证据。已登记产品任务从原单定位工作分支，治理从治理 PR 进入。负责人派发独立复核并接回结论。缺证、工作树与远端不一致或契约冲突时停止放行。
-- **开工前**。由 `docs/capability-catalog.json` 生成既有能力对照，版本规格只保留 `derivation-check` 和 `reuse-check`。`pnpm check:reuse` 验证结构和改动。推导来源可写 `D:<D 根目录内相对路径>@sha256:<64 位小写十六进制>`。中大特性另跑 `D_ROOT=<D 根目录> node scripts/check-reuse.mjs --spec docs/releases/vX.Y.md --base origin/main --ready`，未设 `D_ROOT` 时 D 来源记为未核验，`--ready` 失败。之后再核对用户批准、任务登记和未决裁决。CI 只检查 D 来源格式，单凭 CI 通过不能进入 W1。
+- **开工前**。由 `docs/capability-catalog.json` 生成既有能力对照，版本规格只保留 `derivation-check` 和 `reuse-check`。`pnpm check:reuse` 验证结构和改动。推导来源可写 `D:<D 根目录内相对路径>@sha256:<64 位小写十六进制>`，设了 `D_ROOT` 时按 D 仓 origin/main 上已提交的内容核对哈希，D 来源须先提交并推送到 D 的 main。中大特性另跑 `D_ROOT=<D 根目录> node scripts/check-reuse.mjs --spec docs/releases/vX.Y.md --base origin/main --ready`，未设 `D_ROOT` 时 D 来源记为未核验，`--ready` 失败。之后再核对用户批准、任务登记和未决裁决。CI 只检查 D 来源格式，单凭 CI 通过不能进入 W1。
 - **动键盘前 4 问提纲（≤10 行，用户点头再写业务代码）**：① 改哪些文件（近 380 行或串多阶段者先拆后加）；② 照哪个黄金样例写、Wave 1 先动哪些契约；③ 明确不改什么；④ 补哪几条测试。
 - **黄金样例指针（照结构写，不凭空发明）**：
   - 后端域门面：`apps/server/src/domains/passages/index.ts` ｜ 薄路由：`apps/server/src/routes/passages.ts`
