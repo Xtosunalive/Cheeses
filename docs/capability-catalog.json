@@ -1,0 +1,2753 @@
+{
+  "schema_version": 2,
+  "baseline_id": "cheeses.v3.6.2",
+  "description": "v3.6.2 已实现能力。requirements 对应 01 现行需求行，depends_on 指向所需能力，co_review 补充共用资源或生命周期上必须联审的能力。测试路径指向已有回归证据，执行结果以受验提交为准。",
+  "d_layers": [
+    "00",
+    "01",
+    "02",
+    "02.5",
+    "03",
+    "04",
+    "05",
+    "06",
+    "07"
+  ],
+  "domains": [
+    {
+      "id": "documents",
+      "role": "来源收录、身份、扫描、监听和文档引用"
+    },
+    {
+      "id": "discovery",
+      "role": "双链语法树提取、消歧与候选发现"
+    },
+    {
+      "id": "search",
+      "role": "文档与概念全文检索、反向唤醒"
+    },
+    {
+      "id": "passages",
+      "role": "原段解析、检索、上下文和相关记录"
+    },
+    {
+      "id": "ontology",
+      "role": "概念、知识域、关系和本体校验"
+    },
+    {
+      "id": "ai",
+      "role": "模型配置、发现运行、缓存和候选产物"
+    },
+    {
+      "id": "assist",
+      "role": "去重、关系建议和清理辅助"
+    },
+    {
+      "id": "governance",
+      "role": "提案、审阅、风险门和治理队列"
+    },
+    {
+      "id": "system",
+      "role": "单活库、存储、系统状态、审计查询与工程守卫"
+    },
+    {
+      "id": "backup",
+      "role": "备份、恢复和恢复前检查"
+    },
+    {
+      "id": "mcp",
+      "role": "授权的只读外部消费"
+    },
+    {
+      "id": "org",
+      "role": "组织、账号与身份认证"
+    },
+    {
+      "id": "web",
+      "role": "搜索、来源、概念库、图谱和设置工作区"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "source.identity",
+      "name": "来源身份与移动复用",
+      "status": "implemented",
+      "domain": "documents",
+      "requirements": [
+        "R1",
+        "R5"
+      ],
+      "d_elements": [
+        "00",
+        "01",
+        "03",
+        "04",
+        "06"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/src/domains/documents/scan-entries.ts",
+          "text": "crypto.randomUUID()"
+        },
+        {
+          "file": "apps/server/src/domains/documents/scan-moves.ts",
+          "text": "detectMovedDocuments"
+        },
+        {
+          "file": "apps/server/src/core/command-sources.ts",
+          "text": "buildScannedSourceEntry"
+        },
+        {
+          "file": "apps/server/src/core/loader-truth.ts",
+          "text": "loadSourcesFile"
+        },
+        {
+          "file": "packages/shared/src/entities.ts",
+          "text": "SourceDocumentEntrySchema"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/domains/documents/author-attribution.ts",
+        "apps/server/src/domains/documents/scan-entries.ts",
+        "apps/server/src/domains/documents/scan-moves.ts",
+        "apps/server/src/core/command-sources.ts",
+        "apps/server/src/core/loader-truth.ts",
+        "packages/shared/src/entities.ts"
+      ],
+      "tests": [
+        "apps/server/test/domains/scan-moves.test.ts",
+        "apps/server/test/api/scan-tree.test.ts",
+        "apps/server/test/api/document-author-survives-scan.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/06-数据结构与存储.md"
+      ],
+      "invariants": [
+        "原始 Markdown 只读，来源登记以 sources.yaml 为准",
+        "已登记路径改写沿用文档 ID，区分当前哈希与已确认哈希",
+        "同哈希移动先匹配同名再匹配改名，每个目标只认领一次，沿用身份和归属"
+      ],
+      "depends_on": []
+    },
+    {
+      "id": "source.sync",
+      "name": "来源监听与统一同步",
+      "status": "implemented",
+      "domain": "documents",
+      "requirements": [
+        "R1",
+        "R5",
+        "R19"
+      ],
+      "d_elements": [
+        "01",
+        "03",
+        "04",
+        "05",
+        "06",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/src/domains/documents/watcher.ts",
+          "text": "export class LibraryWatcher"
+        },
+        {
+          "file": "apps/server/src/domains/documents/service.ts",
+          "text": "async runSyncedScan"
+        },
+        {
+          "file": "apps/server/src/domains/documents/scan.ts",
+          "text": "scanLibraryCore"
+        },
+        {
+          "file": "apps/server/src/domains/system/service.ts",
+          "text": "runSyncedScan(\"boot\")"
+        },
+        {
+          "file": "apps/server/src/boot/library-read-services.ts",
+          "text": "setAfterScanHook"
+        },
+        {
+          "file": "packages/shared/src/api/settings.ts",
+          "text": "SyncLogEntrySchema"
+        },
+        {
+          "file": "packages/shared/src/api/system.ts",
+          "text": "ScanLibraryResponseSchema"
+        },
+        {
+          "file": "apps/server/src/domains/documents/service.ts",
+          "text": "setAfterScanHook("
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/domains/documents/index.ts",
+        "apps/server/src/domains/documents/scan-summary.ts",
+        "apps/server/src/domains/documents/scanner.ts",
+        "apps/server/src/routes/settings.ts",
+        "apps/server/src/routes/system.ts",
+        "apps/server/src/boot/local-mounts.ts",
+        "apps/server/src/domains/documents/watcher.ts",
+        "apps/server/src/domains/documents/service.ts",
+        "apps/server/src/domains/documents/scan.ts",
+        "apps/server/src/domains/system/service.ts",
+        "apps/server/src/boot/library-read-services.ts",
+        "packages/shared/src/api/settings.ts",
+        "packages/shared/src/api/system.ts",
+        "apps/server/src/core/fs-retry.ts"
+      ],
+      "tests": [
+        "apps/server/test/api/watcher.test.ts",
+        "apps/server/test/api/scan-tree.test.ts",
+        "apps/server/test/api/settings.test.ts",
+        "apps/server/test/boot/library-read-services.test.ts",
+        "apps/server/test/core/sqlite-store.test.ts",
+        "apps/server/test/api/document-sync-cursor.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/06-数据结构与存储.md",
+        "docs/contracts/07-交互动作与接口视觉.md"
+      ],
+      "invariants": [
+        "每库复用既有监听，启动、监听、手动校准走统一扫描和同步日志",
+        "扫盘与正式写串行，刷新发现结果并保留扫描后引用刷新"
+      ],
+      "depends_on": [
+        "source.identity",
+        "storage.index",
+        "command.audit"
+      ],
+      "co_review": [
+        "library.isolation",
+        "document.references",
+        "discovery.wikilinks",
+        "source.issues",
+        "mcp.read",
+        "search.global"
+      ]
+    },
+    {
+      "id": "source.visibility",
+      "name": "作者隔离、挂载与排除目录",
+      "status": "implemented",
+      "domain": "documents",
+      "requirements": [
+        "R5",
+        "R16",
+        "R21",
+        "R22"
+      ],
+      "d_elements": [
+        "01",
+        "02",
+        "03",
+        "04",
+        "06",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/src/core/document-visibility.ts",
+          "text": "isDocumentVisibleToActor"
+        },
+        {
+          "file": "apps/server/src/core/member-source-dirs.ts",
+          "text": "canActorSeeAuthor"
+        },
+        {
+          "file": "apps/server/src/domains/documents/scanner.ts",
+          "text": "walkEligibleSourceFiles"
+        },
+        {
+          "file": "apps/server/src/domains/documents/author-attribution.ts",
+          "text": "updateDocumentAuthorCore"
+        },
+        {
+          "file": "packages/shared/src/api/settings.ts",
+          "text": "AddIgnorePathRequestSchema"
+        },
+        {
+          "file": "apps/server/src/core/ignore-paths.ts",
+          "text": "isBlacklistedRelPath"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/core/ignore-paths.ts",
+        "apps/server/src/domains/documents/tree.ts",
+        "apps/server/src/domains/documents/assets-tree.ts",
+        "apps/server/src/routes/documents.ts",
+        "packages/shared/src/api/glossary.ts",
+        "apps/server/src/core/document-visibility.ts",
+        "apps/server/src/core/member-source-dirs.ts",
+        "apps/server/src/domains/documents/scanner.ts",
+        "apps/server/src/domains/documents/author-attribution.ts",
+        "packages/shared/src/api/settings.ts"
+      ],
+      "tests": [
+        "apps/server/test/api/m16-glossary-and-isolation.test.ts",
+        "apps/server/test/api/blacklist.test.ts",
+        "apps/server/test/api/document-ignore-quarantine.test.ts",
+        "apps/server/test/api/document-author-survives-scan.test.ts",
+        "apps/server/test/api/document-references.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/06-数据结构与存储.md",
+        "docs/contracts/07-交互动作与接口视觉.md"
+      ],
+      "invariants": [
+        "发现和引用剔除排除路径，移出后按当前可见性重算",
+        "引用两端都检查挂载、排除与作者，过滤先于计数",
+        "本机有权用户仍可只读查看被排除文档的详情"
+      ],
+      "depends_on": [
+        "source.identity",
+        "org-security"
+      ]
+    },
+    {
+      "id": "source.current",
+      "name": "文档详情、逐行消歧与实时回源",
+      "status": "implemented",
+      "domain": "documents",
+      "requirements": [
+        "R1",
+        "R6",
+        "R14",
+        "R16",
+        "R21"
+      ],
+      "d_elements": [
+        "01",
+        "02.5",
+        "03",
+        "04",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/src/domains/documents/detail.ts",
+          "text": "getDocumentDetailCore"
+        },
+        {
+          "file": "apps/server/src/core/loader-current-source.ts",
+          "text": "loadCurrentSource"
+        },
+        {
+          "file": "apps/server/src/domains/documents/document-mentions.ts",
+          "text": "buildDocumentMentionsProjection"
+        },
+        {
+          "file": "apps/server/src/routes/documents.ts",
+          "text": "c.req.header(\"if-match\")"
+        },
+        {
+          "file": "packages/shared/src/api/documents.ts",
+          "text": "DocumentDetailResponseSchema"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/boot/sandbox.ts",
+        "apps/server/src/domains/documents/detail-domain-policy.ts",
+        "apps/server/src/core/source-tags.ts",
+        "apps/server/src/core/loader-wiki-sources.ts",
+        "apps/server/src/domains/documents/detail.ts",
+        "apps/server/src/core/loader-current-source.ts",
+        "apps/server/src/domains/documents/document-mentions.ts",
+        "apps/server/src/routes/documents.ts",
+        "packages/shared/src/api/documents.ts",
+        "packages/shared/src/paths.ts"
+      ],
+      "tests": [
+        "apps/server/test/api/m6-disambiguation-and-grouping.test.ts",
+        "apps/server/test/api/document-detail-pending.test.ts",
+        "apps/server/test/api/m16-glossary-and-isolation.test.ts",
+        "apps/server/test/domains/ai/wiki-drafter.test.ts",
+        "apps/server/test/domains/document-mentions.test.ts",
+        "apps/server/test/core/loader-validator.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/07-交互动作与接口视觉.md"
+      ],
+      "invariants": [
+        "直访先核作者，越权隐藏，Owner 跨作者读取记审计",
+        "详情按行区分同名提及，带 If-Match 时核对当前文件与扫描哈希，冲突拒绝拼接"
+      ],
+      "depends_on": [
+        "source.visibility",
+        "discovery.wikilinks",
+        "command.audit"
+      ]
+    },
+    {
+      "id": "storage.index",
+      "name": "派生索引升级、自愈与扫盘重建",
+      "status": "implemented",
+      "domain": "system",
+      "requirements": [
+        "R6",
+        "R19"
+      ],
+      "d_elements": [
+        "01",
+        "03",
+        "04",
+        "05",
+        "06"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/src/core/sqlite-engine.ts",
+          "text": "removeIndexFiles(indexPath)"
+        },
+        {
+          "file": "apps/server/src/core/sqlite-health.ts",
+          "text": "prepareIndexForOpen"
+        },
+        {
+          "file": "apps/server/src/core/sqlite-rebuild.ts",
+          "text": "runRebuildFromDisk"
+        },
+        {
+          "file": "apps/server/src/core/sqlite-schema.ts",
+          "text": "UPGRADABLE_SCHEMA_VERSIONS"
+        },
+        {
+          "file": "apps/server/src/core/sqlite-store.ts",
+          "text": "SqliteFtsReadModelStore"
+        },
+        {
+          "file": "apps/server/src/domains/system/service.ts",
+          "text": "runSyncedRebuild"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/core/sqlite-rows.ts",
+        "apps/server/src/core/sqlite-truth-loader.ts",
+        "apps/server/src/core/read-model.ts",
+        "apps/server/src/core/read-model-projections.ts",
+        "apps/server/src/routes/system.ts",
+        "apps/server/src/domains/system/index.ts",
+        "apps/server/src/core/sqlite-engine.ts",
+        "apps/server/src/core/sqlite-health.ts",
+        "apps/server/src/core/sqlite-rebuild.ts",
+        "apps/server/src/core/sqlite-schema.ts",
+        "apps/server/src/core/sqlite-store.ts",
+        "apps/server/src/domains/system/service.ts",
+        "apps/server/src/core/json-helpers.ts"
+      ],
+      "tests": [
+        "apps/server/test/core/sqlite-store.test.ts",
+        "apps/server/test/core/sqlite-rebuild-window.test.ts",
+        "apps/server/test/core/sqlite-upgrade-v36.test.ts",
+        "apps/server/test/core/sqlite-ai-store.test.ts",
+        "apps/server/test/core/v23-json-and-predicate.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/06-数据结构与存储.md",
+        "docs/contracts/12-决策台账ADR.md"
+      ],
+      "invariants": [
+        "index.sqlite 损坏可丢弃重建，支持的旧版本原地升级",
+        "正常扫盘保留双链候选至重发现原子替换，区别于损坏后重建"
+      ],
+      "depends_on": []
+    },
+    {
+      "id": "source.index",
+      "name": "文档与原段索引投影",
+      "status": "implemented",
+      "domain": "passages",
+      "requirements": [
+        "R19",
+        "R21"
+      ],
+      "d_elements": [
+        "01",
+        "02",
+        "03",
+        "04",
+        "06"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/src/core/sqlite-passage-ops.ts",
+          "text": "upsertDocumentPassagesOp"
+        },
+        {
+          "file": "apps/server/src/core/passage-parser.ts",
+          "text": "parseDocumentPassages"
+        },
+        {
+          "file": "apps/server/src/core/sqlite-passage-schema.ts",
+          "text": "doc_content_hash"
+        },
+        {
+          "file": "apps/server/src/core/sqlite-passage-rows.ts",
+          "text": "listAdjacentPassageRowsOp"
+        },
+        {
+          "file": "packages/shared/src/api/passages.ts",
+          "text": "PassageRecordSchema"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/core/read-model.ts",
+        "apps/server/src/core/passage-tokens.ts",
+        "apps/server/src/core/sqlite-schema.ts",
+        "apps/server/src/core/sqlite-passage-ops.ts",
+        "apps/server/src/core/passage-parser.ts",
+        "apps/server/src/core/sqlite-passage-schema.ts",
+        "apps/server/src/core/sqlite-passage-rows.ts",
+        "packages/shared/src/api/passages.ts"
+      ],
+      "tests": [
+        "apps/server/test/core/passage-parser.test.ts",
+        "apps/server/test/core/sqlite-upgrade-v36.test.ts",
+        "apps/server/test/core/sqlite-rebuild-window.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/06-数据结构与存储.md",
+        "docs/contracts/12-决策台账ADR.md"
+      ],
+      "invariants": [
+        "当前原段按文档 ID 回源，缺行或哈希变化触发解析",
+        "清除已删文档的孤立段落，同一身份移动后按当前路径展示"
+      ],
+      "depends_on": [
+        "source.sync",
+        "storage.index"
+      ],
+      "co_review": [
+        "library.isolation",
+        "backup.restore"
+      ]
+    },
+    {
+      "id": "passage.retrieval",
+      "name": "原段检索与上下文读取",
+      "status": "implemented",
+      "domain": "passages",
+      "requirements": [
+        "R6",
+        "R21"
+      ],
+      "d_elements": [
+        "01",
+        "02.5",
+        "03",
+        "04",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/src/domains/passages/retrieval.ts",
+          "text": "PassageRetrievalService"
+        },
+        {
+          "file": "apps/server/src/domains/passages/read-gate.ts",
+          "text": "isDocReadable"
+        },
+        {
+          "file": "apps/server/src/domains/passages/cursor.ts",
+          "text": "resolveCursorOffset"
+        },
+        {
+          "file": "apps/server/src/routes/passages.ts",
+          "text": "API_PATHS.PASSAGE_CONTEXT"
+        },
+        {
+          "file": "packages/shared/src/api/passages.ts",
+          "text": "PassageSearchResponseSchema"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/domains/passages",
+        "apps/server/src/core/alias-glossary-expand.ts",
+        "apps/server/src/core/sqlite-fts.ts",
+        "apps/server/src/routes/passages.ts",
+        "packages/shared/src/api/passages.ts"
+      ],
+      "tests": [
+        "apps/server/test/domains/passage-retrieval.test.ts",
+        "apps/server/test/domains/passage-cursor.test.ts",
+        "apps/server/test/domains/passage-read-gate.test.ts",
+        "apps/server/test/domains/passage-ranking.test.ts",
+        "apps/server/test/domains/passage-alias-search.test.ts",
+        "apps/server/test/api/passages-search.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/06-数据结构与存储.md",
+        "docs/contracts/07-交互动作与接口视觉.md"
+      ],
+      "invariants": [
+        "按挂载、黑名单和作者过滤后分页，区分同段命中与分散命中",
+        "精确编号防前缀混淆，原段可展开上下文",
+        "库、读者查询范围或索引代次变化使旧游标失效"
+      ],
+      "depends_on": [
+        "source.index",
+        "source.visibility",
+        "library.isolation"
+      ],
+      "co_review": [
+        "passage.related"
+      ]
+    },
+    {
+      "id": "search.global",
+      "name": "全文检索与概念反向唤醒",
+      "status": "implemented",
+      "domain": "search",
+      "requirements": [
+        "R4",
+        "R6",
+        "R21"
+      ],
+      "d_elements": [
+        "01",
+        "02.5",
+        "03",
+        "04",
+        "05",
+        "06",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/src/domains/search/service.ts",
+          "text": "export class SearchService"
+        },
+        {
+          "file": "apps/server/src/routes/search.ts",
+          "text": "createSearchRoutes"
+        },
+        {
+          "file": "apps/server/src/routes/concepts.ts",
+          "text": "search.wakeup"
+        },
+        {
+          "file": "apps/server/src/core/sqlite-search.ts",
+          "text": "wakeupConcept"
+        },
+        {
+          "file": "apps/server/src/core/sqlite-document-search.ts",
+          "text": "matchDocumentsOp"
+        },
+        {
+          "file": "packages/shared/src/api/search.ts",
+          "text": "SearchResponseSchema"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/domains/search",
+        "apps/server/src/core/sqlite-fts.ts",
+        "apps/server/src/core/document-search-hits.ts",
+        "apps/server/src/core/alias-glossary-expand.ts",
+        "apps/server/src/routes/search.ts",
+        "apps/server/src/routes/concepts.ts",
+        "apps/server/src/core/sqlite-search.ts",
+        "apps/server/src/core/sqlite-document-search.ts",
+        "packages/shared/src/api/search.ts"
+      ],
+      "tests": [
+        "apps/server/test/api/search.test.ts",
+        "apps/server/test/api/wakeup.test.ts",
+        "apps/server/test/api/m34-wakeup-long-line.test.ts",
+        "apps/server/test/domains/search-document-page.test.ts",
+        "apps/server/test/domains/search-concept-page.test.ts",
+        "apps/server/test/core/sqlite-document-search.test.ts",
+        "apps/server/test/core/alias-glossary-expand.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/07-交互动作与接口视觉.md",
+        "docs/contracts/12-决策台账ADR.md"
+      ],
+      "invariants": [
+        "文档与概念分别分页，路径命中保留真实路径，纯文件名命中不造行号",
+        "反向唤醒排除已绑定文档，按原文定位未关联命中"
+      ],
+      "depends_on": [
+        "storage.index",
+        "source.visibility",
+        "ontology.concepts",
+        "library.isolation"
+      ],
+      "co_review": [
+        "passage.retrieval"
+      ]
+    },
+    {
+      "id": "document.references",
+      "name": "自然链接、正向引用与反向引用",
+      "status": "implemented",
+      "domain": "documents",
+      "requirements": [
+        "R5",
+        "R22"
+      ],
+      "d_elements": [
+        "01",
+        "02",
+        "02.5",
+        "03",
+        "04",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/src/domains/documents/document-references.ts",
+          "text": "DocumentReferencesService"
+        },
+        {
+          "file": "apps/server/src/domains/documents/document-link-index.ts",
+          "text": "DocumentLinkIndex"
+        },
+        {
+          "file": "apps/server/src/domains/documents/document-link-refresh.ts",
+          "text": "refreshDocumentLinkIndex"
+        },
+        {
+          "file": "apps/server/src/boot/library-read-services.ts",
+          "text": "refreshDocumentLinkIndex"
+        },
+        {
+          "file": "packages/shared/src/api/documents.ts",
+          "text": "DocumentReferencesResponseSchema"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/domains/documents/document-link-extract.ts",
+        "apps/server/src/domains/documents/document-link-target.ts",
+        "apps/server/src/domains/documents/reference-page.ts",
+        "apps/server/src/routes/documents.ts",
+        "apps/server/src/domains/documents/document-references.ts",
+        "apps/server/src/domains/documents/document-link-index.ts",
+        "apps/server/src/domains/documents/document-link-refresh.ts",
+        "apps/server/src/boot/library-read-services.ts",
+        "packages/shared/src/api/documents.ts"
+      ],
+      "tests": [
+        "apps/server/test/api/document-references.test.ts",
+        "apps/server/test/domains/document-link-extract.test.ts",
+        "apps/server/test/domains/document-link-target.test.ts",
+        "apps/server/test/domains/reference-page.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/06-数据结构与存储.md",
+        "docs/contracts/07-交互动作与接口视觉.md",
+        "docs/contracts/12-决策台账ADR.md"
+      ],
+      "invariants": [
+        "同名歧义不强行跳转，目标变化时重新消歧并同步更新正反向索引",
+        "先核双端可见性，再按文档分组并保留每处行号"
+      ],
+      "depends_on": [
+        "source.identity",
+        "source.visibility",
+        "library.isolation"
+      ]
+    },
+    {
+      "id": "passage.related",
+      "name": "跨文档相关记录与共同线索",
+      "status": "implemented",
+      "domain": "passages",
+      "requirements": [
+        "R21",
+        "R22"
+      ],
+      "d_elements": [
+        "01",
+        "02",
+        "02.5",
+        "03",
+        "04",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/src/domains/passages/related-records.ts",
+          "text": "PassageRelatedRecordsService"
+        },
+        {
+          "file": "apps/server/src/routes/passages.ts",
+          "text": "API_PATHS.PASSAGE_FOLLOWUPS"
+        },
+        {
+          "file": "packages/shared/src/api/passages.ts",
+          "text": "PassageFollowupsResponseSchema"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/domains/passages/ranking.ts",
+        "apps/server/src/domains/passages/related-records.ts",
+        "apps/server/src/routes/passages.ts",
+        "packages/shared/src/api/passages.ts"
+      ],
+      "tests": [
+        "apps/server/test/domains/passage-followups.test.ts",
+        "apps/server/test/api/document-references.test.ts",
+        "tests/e2e/v36-passages-workbench.spec.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/07-交互动作与接口视觉.md",
+        "docs/contracts/12-决策台账ADR.md"
+      ],
+      "invariants": [
+        "只取可读的其他文档，遵守显式项目范围，展示共同线索",
+        "日期缺失保留未知，共同链接核实目标，不凭时间或词面判定纠正"
+      ],
+      "depends_on": [
+        "source.index",
+        "document.references"
+      ]
+    },
+    {
+      "id": "source.issues",
+      "name": "数据源问题文件与敏感行定位",
+      "status": "implemented",
+      "domain": "passages",
+      "requirements": [
+        "R8",
+        "R16",
+        "R23"
+      ],
+      "d_elements": [
+        "01",
+        "02.5",
+        "03",
+        "04",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/src/domains/passages/issues-service.ts",
+          "text": "PassageIssuesService"
+        },
+        {
+          "file": "apps/server/src/routes/passages.ts",
+          "text": "API_PATHS.PASSAGES_PROBLEM_FILES"
+        },
+        {
+          "file": "packages/shared/src/api/passages.ts",
+          "text": "ProblemFilesResponseSchema"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/boot/library-read-services.ts",
+        "apps/server/src/domains/passages/issues-service.ts",
+        "apps/server/src/routes/passages.ts",
+        "packages/shared/src/api/passages.ts"
+      ],
+      "tests": [
+        "tests/e2e/v36-passages-workbench.spec.ts",
+        "apps/server/test/domains/ai/pii-auto-tagging.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/07-交互动作与接口视觉.md"
+      ],
+      "invariants": [
+        "按作者和排除范围汇总收录失败与敏感标记，缺正文时不提供行跳转",
+        "可读敏感文件按需扫描行号，对外状态取域授权与敏感限制"
+      ],
+      "depends_on": [
+        "source.visibility",
+        "access.policy",
+        "ontology.domains",
+        "privacy.pii"
+      ]
+    },
+    {
+      "id": "discovery.wikilinks",
+      "name": "双链语法树发现与候选生成",
+      "status": "implemented",
+      "domain": "discovery",
+      "requirements": [
+        "R4",
+        "R5",
+        "R6"
+      ],
+      "d_elements": [
+        "01",
+        "02",
+        "03",
+        "04",
+        "05",
+        "06"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/src/domains/discovery/remark-wikilink-discoverer.ts",
+          "text": "RemarkWikilinkDiscoverer"
+        },
+        {
+          "file": "apps/server/src/domains/discovery/wikilink-ast-extract.ts",
+          "text": "extractWikilinksFromMarkdown"
+        },
+        {
+          "file": "apps/server/src/domains/discovery/wikilink-doc-scanner.ts",
+          "text": "scanDocumentWikilinks"
+        },
+        {
+          "file": "apps/server/src/domains/documents/scanner.ts",
+          "text": "refreshDiscoveryForAllActiveDocuments"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/domains/discovery",
+        "apps/server/src/core/normalize.ts",
+        "apps/server/src/domains/documents/scanner.ts",
+        "packages/shared/src/normalize.ts"
+      ],
+      "tests": [
+        "apps/server/test/api/discovery.test.ts",
+        "apps/server/test/domains/discovery/wikilink-doc-scanner.test.ts",
+        "apps/server/test/domains/discovery/wikilink-lookup-index.test.ts",
+        "apps/server/test/domains/discovery/f8-cache-and-links.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/06-数据结构与存储.md",
+        "docs/contracts/12-决策台账ADR.md"
+      ],
+      "invariants": [
+        "跳过代码区，按行定位双链与别名，应用驳回记录",
+        "缓存命中仍重算概念匹配与路径，发现器无正式写权"
+      ],
+      "depends_on": [
+        "source.visibility",
+        "candidates.pending"
+      ]
+    },
+    {
+      "id": "candidates.pending",
+      "name": "待确认概念、关系与划词暂存",
+      "status": "implemented",
+      "domain": "ontology",
+      "requirements": [
+        "R2",
+        "R4",
+        "R9",
+        "R14",
+        "R16"
+      ],
+      "d_elements": [
+        "01",
+        "02",
+        "02.5",
+        "03",
+        "04",
+        "06",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/src/core/command-pending.ts",
+          "text": "stashPendingConceptImpl"
+        },
+        {
+          "file": "apps/server/src/core/command-batch-pending.ts",
+          "text": "batchConfirmPendingConceptsImpl"
+        },
+        {
+          "file": "apps/server/src/core/sqlite-pending-projection.ts",
+          "text": "replacePendingProjection"
+        },
+        {
+          "file": "packages/shared/src/entities.ts",
+          "text": "PendingConceptSchema"
+        },
+        {
+          "file": "packages/shared/src/ai-proposals.ts",
+          "text": "PendingRelationSchema"
+        },
+        {
+          "file": "packages/shared/src/api/concepts.ts",
+          "text": "StashPendingConceptRequestSchema"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/core/sqlite-pending-relation-ops.ts",
+        "apps/server/src/core/sqlite-store-proposals.ts",
+        "apps/server/src/core/projection-pending-cards.ts",
+        "apps/server/src/core/pending-domain-suggestion.ts",
+        "apps/server/src/domains/ontology/proposal-service.ts",
+        "apps/server/src/routes/concepts.ts",
+        "apps/server/src/routes/relations.ts",
+        "packages/shared/src/api/relations.ts",
+        "apps/server/src/core/command-pending.ts",
+        "apps/server/src/core/command-batch-pending.ts",
+        "apps/server/src/core/sqlite-pending-projection.ts",
+        "packages/shared/src/entities.ts",
+        "packages/shared/src/ai-proposals.ts",
+        "packages/shared/src/api/concepts.ts",
+        "apps/server/src/domains/ontology/synonym-cluster-visibility.ts"
+      ],
+      "tests": [
+        "apps/server/test/api/m14b-stash-and-relations.test.ts",
+        "apps/server/test/api/m14c-batch-pending.test.ts",
+        "apps/server/test/core/sqlite-pending-projection.test.ts",
+        "apps/server/test/core/m18-ownerless-pending-isolation.test.ts",
+        "apps/server/test/api/document-ignore-quarantine.test.ts",
+        "apps/server/test/api/m9-proposals.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/06-数据结构与存储.md",
+        "docs/contracts/07-交互动作与接口视觉.md"
+      ],
+      "invariants": [
+        "划词暂存只入候选，重复操作幂等，候选关系集中审阅",
+        "候选按作者及排除范围隔离，批量确认和驳回经过命令层"
+      ],
+      "depends_on": [
+        "source.visibility",
+        "storage.index",
+        "command.audit"
+      ],
+      "co_review": [
+        "ontology.relations"
+      ]
+    },
+    {
+      "id": "ontology.concepts",
+      "name": "正式概念、双区保护与生命周期",
+      "status": "implemented",
+      "domain": "ontology",
+      "requirements": [
+        "R1",
+        "R2",
+        "R4"
+      ],
+      "d_elements": [
+        "00",
+        "01",
+        "02",
+        "02.5",
+        "03",
+        "04",
+        "06",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "packages/shared/src/entities.ts",
+          "text": "ConceptSchema"
+        },
+        {
+          "file": "apps/server/src/core/command-concepts.ts",
+          "text": "createConceptImpl"
+        },
+        {
+          "file": "apps/server/src/core/block-patcher.ts",
+          "text": "patchConceptKeyPoints"
+        },
+        {
+          "file": "apps/server/src/domains/ontology/service.ts",
+          "text": "OntologyService"
+        },
+        {
+          "file": "packages/shared/src/api/concepts.ts",
+          "text": "ConceptWriteResponseSchema"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/core/loader-concepts.ts",
+        "apps/server/src/core/command-concept-update.ts",
+        "apps/server/src/core/command-concept-lifecycle.ts",
+        "apps/server/src/core/command-merge.ts",
+        "apps/server/src/core/validator-concept-inputs.ts",
+        "apps/server/src/domains/ontology/index.ts",
+        "apps/server/src/domains/ontology/evidence-enrichment.ts",
+        "apps/server/src/domains/ontology/observability-service.ts",
+        "apps/server/src/routes/concepts.ts",
+        "packages/shared/src/entities.ts",
+        "apps/server/src/core/command-concepts.ts",
+        "apps/server/src/core/block-patcher.ts",
+        "apps/server/src/domains/ontology/service.ts",
+        "packages/shared/src/api/concepts.ts",
+        "apps/server/src/domains/ontology/concept-updated-at.ts",
+        "apps/server/src/core/loader-yaml.ts",
+        "apps/server/src/core/validator.ts"
+      ],
+      "tests": [
+        "apps/server/test/core/command-concepts-pure.test.ts",
+        "apps/server/test/core/command-concept-update-pure.test.ts",
+        "apps/server/test/core/block-patcher.test.ts",
+        "apps/server/test/api/evidence-pruning.test.ts",
+        "apps/server/test/api/m6-disambiguation-and-grouping.test.ts",
+        "apps/server/test/api/m24-concept-updated-at.test.ts",
+        "apps/server/test/core/loader-validator.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/06-数据结构与存储.md",
+        "docs/contracts/12-决策台账ADR.md"
+      ],
+      "invariants": [
+        "正式概念使用不可变 UUID，同名按短 ID 消歧",
+        "更新要点保留自由正文，候选须经确认才成为正式概念"
+      ],
+      "depends_on": [
+        "command.audit",
+        "evidence.validation"
+      ]
+    },
+    {
+      "id": "ontology.relations",
+      "name": "正式关系与图谱",
+      "status": "implemented",
+      "domain": "ontology",
+      "requirements": [
+        "R3",
+        "R4"
+      ],
+      "d_elements": [
+        "01",
+        "02",
+        "03",
+        "04",
+        "06",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "packages/shared/src/entities.ts",
+          "text": "RelationSchema"
+        },
+        {
+          "file": "apps/server/src/core/loader-truth.ts",
+          "text": "loadRelationsFile"
+        },
+        {
+          "file": "apps/server/src/core/command-relations.ts",
+          "text": "createRelationImpl"
+        },
+        {
+          "file": "apps/server/src/core/validator-relations.ts",
+          "text": "validateAcyclicRelation"
+        },
+        {
+          "file": "apps/server/src/core/projection-graph.ts",
+          "text": "graphProjection"
+        },
+        {
+          "file": "packages/shared/src/api/graph.ts",
+          "text": "GraphResponseSchema"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/routes/relations.ts",
+        "apps/server/src/routes/graph.ts",
+        "packages/shared/src/api/relations.ts",
+        "packages/shared/src/entities.ts",
+        "apps/server/src/core/loader-truth.ts",
+        "apps/server/src/core/command-relations.ts",
+        "apps/server/src/core/validator-relations.ts",
+        "apps/server/src/core/projection-graph.ts",
+        "packages/shared/src/api/graph.ts"
+      ],
+      "tests": [
+        "apps/server/test/core/validator.test.ts",
+        "apps/server/test/core/projection-graph.test.ts",
+        "apps/server/test/core/command-store.test.ts",
+        "apps/server/test/api/m14b-stash-and-relations.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/06-数据结构与存储.md",
+        "docs/contracts/07-交互动作与接口视觉.md",
+        "docs/contracts/12-决策台账ADR.md"
+      ],
+      "invariants": [
+        "显式关系唯一真身为 relations.yaml，写前验证端点与无环约束",
+        "图谱只投影有效且已确认的概念及显式关系，候选不生成图边"
+      ],
+      "depends_on": [
+        "ontology.concepts",
+        "command.audit"
+      ]
+    },
+    {
+      "id": "ontology.domains",
+      "name": "知识域解析、资产归属与维护人",
+      "status": "implemented",
+      "domain": "ontology",
+      "requirements": [
+        "R8",
+        "R13",
+        "R16"
+      ],
+      "d_elements": [
+        "01",
+        "02",
+        "03",
+        "04",
+        "06",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "packages/shared/src/entities-governance.ts",
+          "text": "DomainSchema"
+        },
+        {
+          "file": "apps/server/src/domains/ontology/domain-service.ts",
+          "text": "DomainService"
+        },
+        {
+          "file": "apps/server/src/domains/ontology/domain-resolution.ts",
+          "text": "resolveDocumentDomains"
+        },
+        {
+          "file": "packages/shared/src/api/domains.ts",
+          "text": "DomainWriteResponseSchema"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/domains/ontology/domain-projection.ts",
+        "apps/server/src/domains/ontology/steward-service.ts",
+        "apps/server/src/routes/domains.ts",
+        "apps/server/src/core/validator-domain.ts",
+        "packages/shared/src/api/glossary.ts",
+        "packages/shared/src/entities-governance.ts",
+        "apps/server/src/domains/ontology/domain-service.ts",
+        "apps/server/src/domains/ontology/domain-resolution.ts",
+        "packages/shared/src/api/domains.ts",
+        "apps/server/src/core/projection-enrich.ts"
+      ],
+      "tests": [
+        "apps/server/test/core/validator-domain.test.ts",
+        "apps/server/test/domains/ontology/domain-resolution.test.ts",
+        "apps/server/test/domains/ontology/domain-crud.test.ts",
+        "apps/server/test/api/document-domains.test.ts",
+        "apps/server/test/api/m16-glossary-and-isolation.test.ts",
+        "apps/server/test/api/domain-assets-concept-ref-freshness.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/06-数据结构与存储.md",
+        "docs/contracts/07-交互动作与接口视觉.md"
+      ],
+      "invariants": [
+        "标签、目录、文档及关联概念用于解析知识域",
+        "归属与访问策略分开，知识域归属不授予他人文档读权"
+      ],
+      "depends_on": [
+        "source.visibility",
+        "command.audit"
+      ]
+    },
+    {
+      "id": "ontology.metadata",
+      "name": "可选概念类型、推荐属性与别名词典",
+      "status": "implemented",
+      "domain": "ontology",
+      "requirements": [
+        "R1",
+        "R2",
+        "R6"
+      ],
+      "d_elements": [
+        "01",
+        "02",
+        "03",
+        "06",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/src/domains/ontology/concept-types-service.ts",
+          "text": "ConceptTypesService"
+        },
+        {
+          "file": "apps/server/src/domains/ontology/alias-glossary-service.ts",
+          "text": "AliasGlossaryService"
+        },
+        {
+          "file": "apps/server/src/core/alias-glossary-expand.ts",
+          "text": "expandQueryWithAliasGlossary"
+        },
+        {
+          "file": "packages/shared/src/api/ontology.ts",
+          "text": "ConceptTypesResponseSchema"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/core/command-ontology.ts",
+        "apps/server/src/core/validator-concept-types.ts",
+        "apps/server/src/core/validator-alias-glossary.ts",
+        "apps/server/src/routes/ontology.ts",
+        "apps/server/src/domains/ontology/concept-types-service.ts",
+        "apps/server/src/domains/ontology/alias-glossary-service.ts",
+        "apps/server/src/core/alias-glossary-expand.ts",
+        "packages/shared/src/api/ontology.ts"
+      ],
+      "tests": [
+        "apps/server/test/api/ontology-concept-types.test.ts",
+        "apps/server/test/domains/ontology/alias-glossary-service.test.ts",
+        "apps/server/test/core/alias-glossary-expand.test.ts",
+        "tests/e2e/m24-concept-types-table-cleanup.spec.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/06-数据结构与存储.md",
+        "docs/contracts/12-决策台账ADR.md"
+      ],
+      "invariants": [
+        "缺省类型的旧库可读，推荐属性可留空",
+        "别名词典按词边界扩展查询，空词典保留原查询"
+      ],
+      "depends_on": [
+        "command.audit"
+      ]
+    },
+    {
+      "id": "evidence.validation",
+      "name": "逐行摘录校验与证据路径刷新",
+      "status": "implemented",
+      "domain": "documents",
+      "requirements": [
+        "R1",
+        "R4",
+        "R9",
+        "R21"
+      ],
+      "d_elements": [
+        "01",
+        "02",
+        "03",
+        "04",
+        "06",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "packages/shared/src/entities.ts",
+          "text": "EvidenceSchema"
+        },
+        {
+          "file": "apps/server/src/core/validator-ai.ts",
+          "text": "verifyEvidenceByteLevel"
+        },
+        {
+          "file": "apps/server/src/core/evidence-paths.ts",
+          "text": "realignPendingEvidencePaths"
+        },
+        {
+          "file": "apps/server/src/core/concept-evidence-paths.ts",
+          "text": "realignStoredEvidencePaths"
+        },
+        {
+          "file": "apps/server/src/domains/ai/discovery-gates.ts",
+          "text": "checkLlmEvidence"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/domains/documents/scan.ts",
+        "apps/server/src/core/loader-wiki-sources.ts",
+        "packages/shared/src/entities.ts",
+        "apps/server/src/core/validator-ai.ts",
+        "apps/server/src/core/evidence-paths.ts",
+        "apps/server/src/core/concept-evidence-paths.ts",
+        "apps/server/src/domains/ai/discovery-gates.ts"
+      ],
+      "tests": [
+        "apps/server/test/core/validator-ai.test.ts",
+        "apps/server/test/core/concept-evidence-paths.test.ts",
+        "apps/server/test/api/concept-evidence-path-refresh.test.ts",
+        "apps/server/test/api/pending-evidence-path-refresh.test.ts",
+        "apps/server/test/api/evidence-pruning.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/06-数据结构与存储.md"
+      ],
+      "invariants": [
+        "单行校验要求非空摘录逐字出现在指定行，函数本身只接收上下文和定位等输入",
+        "同身份移动按文档 ID 校正正式与候选证据路径，保留其余正文"
+      ],
+      "depends_on": [
+        "source.identity"
+      ]
+    },
+    {
+      "id": "org-security",
+      "name": "组织、账号、认证与访问角色",
+      "status": "implemented",
+      "domain": "org",
+      "requirements": [
+        "R15",
+        "R16",
+        "R18"
+      ],
+      "d_elements": [
+        "01",
+        "02",
+        "03",
+        "04",
+        "05",
+        "06",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/src/core/auth-stack.ts",
+          "text": "AuthStack"
+        },
+        {
+          "file": "apps/server/src/domains/org/auth-service.ts",
+          "text": "AuthDomainService"
+        },
+        {
+          "file": "apps/server/src/domains/org/sync-service.ts",
+          "text": "OrgService"
+        },
+        {
+          "file": "packages/shared/src/auth.ts",
+          "text": "AuthModeSchema"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/domains/org",
+        "apps/server/src/core/auth-principal.ts",
+        "apps/server/src/core/auth-session.ts",
+        "apps/server/src/core/auth-password.ts",
+        "apps/server/src/routes/middleware/auth.ts",
+        "apps/server/src/routes/auth.ts",
+        "apps/server/src/routes/org.ts",
+        "apps/server/src/boot/bootstrap-owner.ts",
+        "packages/shared/src/auth-context.ts",
+        "packages/shared/src/org.ts",
+        "apps/server/src/core/auth-stack.ts",
+        "packages/shared/src/auth.ts",
+        "apps/server/src/core/validator-v2.ts"
+      ],
+      "tests": [
+        "apps/server/test/core/v2-foundation.test.ts",
+        "apps/server/test/api/v2-auth-org-backup-audit.test.ts",
+        "apps/server/test/domains/org/org-service.test.ts",
+        "apps/server/test/core/routes-audit.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/06-数据结构与存储.md",
+        "docs/contracts/07-交互动作与接口视觉.md"
+      ],
+      "invariants": [
+        "区分本机虚拟 Owner 与服务会话，服务写操作核角色和会话",
+        "组织同步检查部门循环，账号管理保护最后一位 Owner"
+      ],
+      "depends_on": [
+        "storage.collab"
+      ]
+    },
+    {
+      "id": "access.policy",
+      "name": "模型处理与 MCP 对外策略",
+      "status": "implemented",
+      "domain": "ontology",
+      "requirements": [
+        "R8",
+        "R9",
+        "R10",
+        "R13"
+      ],
+      "d_elements": [
+        "01",
+        "02",
+        "03",
+        "04",
+        "06",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/src/core/policy.ts",
+          "text": "evaluatePolicy"
+        },
+        {
+          "file": "apps/server/src/domains/ontology/access-policy-service.ts",
+          "text": "AccessPolicyService"
+        },
+        {
+          "file": "packages/shared/src/api/policy.ts",
+          "text": "UpdateAccessPolicyRequestSchema"
+        },
+        {
+          "file": "packages/shared/src/entities-governance.ts",
+          "text": "AccessPolicySchema"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/core/policy-migration.ts",
+        "apps/server/src/core/command-ontology.ts",
+        "apps/server/src/routes/settings.ts",
+        "apps/server/src/core/policy.ts",
+        "apps/server/src/domains/ontology/access-policy-service.ts",
+        "packages/shared/src/api/policy.ts",
+        "packages/shared/src/entities-governance.ts"
+      ],
+      "tests": [
+        "apps/server/test/core/policy.test.ts",
+        "apps/server/test/core/loader-policy-migration.test.ts",
+        "apps/server/test/api/access-policy.test.ts",
+        "tests/e2e/m13-policy-decoupling.spec.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/06-数据结构与存储.md",
+        "docs/contracts/07-交互动作与接口视觉.md"
+      ],
+      "invariants": [
+        "模型处理范围与 MCP 开放域分别判定，旧策略保守迁移",
+        "策略保存同步刷新门禁列，单次同意不改持久授权"
+      ],
+      "depends_on": [
+        "ontology.domains"
+      ]
+    },
+    {
+      "id": "privacy.pii",
+      "name": "敏感标记、出域脱敏与本机安全配置",
+      "status": "implemented",
+      "domain": "ai",
+      "requirements": [
+        "R8",
+        "R9",
+        "R15",
+        "R23"
+      ],
+      "d_elements": [
+        "01",
+        "03",
+        "04",
+        "05",
+        "06",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/src/domains/ai/pii-guard.ts",
+          "text": "PiiGuard"
+        },
+        {
+          "file": "packages/shared/src/api/security.ts",
+          "text": "SecuritySettingsResponseSchema"
+        },
+        {
+          "file": "packages/shared/src/api/ai.ts",
+          "text": "TestAiModelRequestSchema"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/domains/ai/org-pii-bridge.ts",
+        "apps/server/src/domains/org/pii-projection.ts",
+        "apps/server/src/domains/ai/model-config.ts",
+        "apps/server/src/core/local-security.ts",
+        "apps/server/src/domains/system/security.ts",
+        "apps/server/src/routes/settings.ts",
+        "packages/shared/src/local-security.ts",
+        "packages/shared/src/ai-models.ts",
+        "apps/server/src/domains/ai/pii-guard.ts",
+        "packages/shared/src/api/security.ts",
+        "packages/shared/src/api/ai.ts"
+      ],
+      "tests": [
+        "apps/server/test/domains/ai/pii-guard.test.ts",
+        "apps/server/test/domains/ai/pii-auto-tagging.test.ts",
+        "apps/server/test/api/ai-security.test.ts",
+        "apps/server/test/core/local-security.test.ts",
+        "apps/server/test/domains/org/org-service.test.ts",
+        "apps/server/test/core/v214-security-hardening.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/06-数据结构与存储.md",
+        "docs/contracts/07-交互动作与接口视觉.md"
+      ],
+      "invariants": [
+        "区分回环与云端处理，按策略跳过敏感文档或用独立占位符脱敏",
+        "敏感标记跨扫描保留，安全设置与模型测试响应隐藏明文凭据"
+      ],
+      "depends_on": [
+        "org-security"
+      ]
+    },
+    {
+      "id": "ai.scope",
+      "name": "内置 AI 范围、同意与补料",
+      "status": "implemented",
+      "domain": "ai",
+      "requirements": [
+        "R8",
+        "R9",
+        "R13"
+      ],
+      "d_elements": [
+        "01",
+        "03",
+        "04",
+        "05",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/src/domains/ai/discovery-scope-resolve.ts",
+          "text": "resolveAuthorizedScopeDocuments"
+        },
+        {
+          "file": "apps/server/src/domains/ai/grounding-retriever.ts",
+          "text": "retrieveGroundingConcepts"
+        },
+        {
+          "file": "packages/shared/src/api/ai.ts",
+          "text": "DiscoveryRunRequestSchema"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/domains/ai/discovery-stage-scope.ts",
+        "apps/server/src/domains/ai/llm-client.ts",
+        "apps/server/src/domains/ai/prompt-fence.ts",
+        "apps/server/src/routes/ai.ts",
+        "apps/server/src/domains/ai/discovery-scope-resolve.ts",
+        "apps/server/src/domains/ai/grounding-retriever.ts",
+        "packages/shared/src/api/ai.ts"
+      ],
+      "tests": [
+        "apps/server/test/domains/ai/discovery-scope-stage.test.ts",
+        "apps/server/test/api/access-policy.test.ts",
+        "apps/server/test/domains/ai/prompt-fence.test.ts",
+        "tests/eval/discovery-grounding.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/07-交互动作与接口视觉.md",
+        "docs/contracts/12-决策台账ADR.md"
+      ],
+      "invariants": [
+        "增量范围仅接纳允许项，交互请求需要确认时校验本次同意",
+        "云端补料剔除黑名单、未授权及应跳过的敏感概念，补料文本不能代替原文证据"
+      ],
+      "depends_on": [
+        "access.policy",
+        "privacy.pii",
+        "source.visibility"
+      ]
+    },
+    {
+      "id": "ai.discovery",
+      "name": "模型发现作业、水位、缓存与候选持久化",
+      "status": "implemented",
+      "domain": "ai",
+      "requirements": [
+        "R4",
+        "R9",
+        "R19"
+      ],
+      "d_elements": [
+        "01",
+        "02",
+        "03",
+        "04",
+        "05",
+        "06",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/src/domains/ai/discovery-pipeline.ts",
+          "text": "DiscoveryPipeline"
+        },
+        {
+          "file": "apps/server/src/domains/ai/discovery-job-runner.ts",
+          "text": "DiscoveryJobRunner"
+        },
+        {
+          "file": "apps/server/src/domains/ai/discovery-stage-watermarks.ts",
+          "text": "filterDiscoveryCandidates"
+        },
+        {
+          "file": "apps/server/src/domains/ai/discovery-chunk-cache.ts",
+          "text": "computeDiscoveryPromptVer"
+        },
+        {
+          "file": "apps/server/src/domains/ai/discovery-persist.ts",
+          "text": "gateAndStoreConcept"
+        },
+        {
+          "file": "apps/server/src/core/sqlite-ai-schema.ts",
+          "text": "CREATE TABLE IF NOT EXISTS ai_runs"
+        },
+        {
+          "file": "packages/shared/src/api/ai.ts",
+          "text": "DiscoveryJobResponseSchema"
+        },
+        {
+          "file": "apps/server/src/domains/ai/watermark.ts",
+          "text": "classifyDocCompileState"
+        },
+        {
+          "file": "apps/server/src/core/sqlite-ai-schema.ts",
+          "text": "CREATE TABLE IF NOT EXISTS discovery_chunk_cache"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/domains/ai",
+        "apps/server/src/core/sqlite-ai-ops.ts",
+        "apps/server/src/core/sqlite-ai-runs-ops.ts",
+        "apps/server/src/core/sqlite-ai-proposal-engine.ts",
+        "apps/server/src/core/sqlite-discovery-jobs-ops.ts",
+        "apps/server/src/routes/ai.ts",
+        "packages/shared/src/discovery-jobs.ts",
+        "packages/shared/src/ai-proposals.ts",
+        "apps/server/src/core/sqlite-ai-schema.ts",
+        "packages/shared/src/api/ai.ts"
+      ],
+      "tests": [
+        "apps/server/test/domains/ai/discovery-pipeline.test.ts",
+        "apps/server/test/domains/ai/discovery-stages.test.ts",
+        "apps/server/test/domains/ai/m22-discovery-jobs.test.ts",
+        "apps/server/test/api/m22-discovery-jobs-route.test.ts",
+        "apps/server/test/core/sqlite-ai-store.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/06-数据结构与存储.md",
+        "docs/contracts/07-交互动作与接口视觉.md",
+        "docs/contracts/12-决策台账ADR.md"
+      ],
+      "invariants": [
+        "异步作业单飞，只计已提交进度，失败有限重试，重启中断遗留任务",
+        "按现有发现水位过滤，块缓存区分内容、模型和提示版本",
+        "模型候选经证据及端点校验写派生区，保留运行审计"
+      ],
+      "depends_on": [
+        "ai.scope",
+        "candidates.pending",
+        "evidence.validation",
+        "source.sync"
+      ],
+      "co_review": [
+        "governance.lifecycle"
+      ]
+    },
+    {
+      "id": "ai.wiki",
+      "name": "Wiki 草稿生成、核源与应用",
+      "status": "implemented",
+      "domain": "ai",
+      "requirements": [
+        "R1",
+        "R9"
+      ],
+      "d_elements": [
+        "01",
+        "02",
+        "03",
+        "04",
+        "06",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/src/domains/ai/wiki-drafter.ts",
+          "text": "WikiDrafter"
+        },
+        {
+          "file": "apps/server/src/core/loader-wiki-sources.ts",
+          "text": "verifyWikiSources"
+        },
+        {
+          "file": "packages/shared/src/api/wiki.ts",
+          "text": "WikiApplyRequestSchema"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/domains/ai/wiki-drafter-support.ts",
+        "apps/server/src/core/command-wiki.ts",
+        "apps/server/src/routes/ai.ts",
+        "apps/server/src/routes/concepts.ts",
+        "apps/server/src/domains/ai/wiki-drafter.ts",
+        "apps/server/src/core/loader-wiki-sources.ts",
+        "packages/shared/src/api/wiki.ts"
+      ],
+      "tests": [
+        "apps/server/test/domains/ai/wiki-drafter.test.ts",
+        "apps/server/test/core/validator-ai.test.ts",
+        "tests/e2e/m9-ai-discovery-wiki.spec.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/06-数据结构与存储.md",
+        "docs/contracts/07-交互动作与接口视觉.md"
+      ],
+      "invariants": [
+        "生成前核对交互授权，草稿独立于正式概念页",
+        "应用时核来源、草稿和文件指纹，冲突保留手写正文"
+      ],
+      "depends_on": [
+        "access.policy",
+        "privacy.pii",
+        "ontology.concepts"
+      ],
+      "co_review": [
+        "governance.lifecycle"
+      ]
+    },
+    {
+      "id": "assist.governance",
+      "name": "去重、建图建议、预览和清理",
+      "status": "implemented",
+      "domain": "assist",
+      "requirements": [
+        "R2",
+        "R3",
+        "R4",
+        "R12",
+        "R17",
+        "R18"
+      ],
+      "d_elements": [
+        "01",
+        "02",
+        "02.5",
+        "03",
+        "04",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/src/domains/assist/index.ts",
+          "text": "AssistService"
+        },
+        {
+          "file": "apps/server/src/domains/assist/dedupe-detector.ts",
+          "text": "scanDedupeCandidates"
+        },
+        {
+          "file": "apps/server/src/domains/assist/relation-suggester.ts",
+          "text": "scanRelationSuggestions"
+        },
+        {
+          "file": "apps/server/src/domains/assist/cleanup-scanner.ts",
+          "text": "scanCleanupItems"
+        },
+        {
+          "file": "apps/server/src/domains/governance/assist-adoption-service.ts",
+          "text": "AssistAdoptionService"
+        },
+        {
+          "file": "packages/shared/src/api/assist.ts",
+          "text": "DedupeCandidateSchema"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/domains/assist",
+        "apps/server/src/routes/assist.ts",
+        "apps/server/src/core/command-assist.ts",
+        "packages/shared/src/api/assist-insights.ts",
+        "apps/server/src/domains/governance/assist-adoption-service.ts",
+        "packages/shared/src/api/assist.ts"
+      ],
+      "tests": [
+        "apps/server/test/domains/assist/dedupe-detector.test.ts",
+        "apps/server/test/domains/assist/relation-preview.test.ts",
+        "apps/server/test/domains/assist/relation-suggester.test.ts",
+        "apps/server/test/domains/assist/cleanup-scanner.test.ts",
+        "apps/server/test/domains/governance/assist-adoption.test.ts",
+        "apps/server/test/api/assist-routes.test.ts",
+        "apps/server/test/api/assist-cleanup-route.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/07-交互动作与接口视觉.md",
+        "docs/contracts/12-决策台账ADR.md"
+      ],
+      "invariants": [
+        "确定性扫描只给建议，歧义对不得静默合并，建图先预览",
+        "采纳按风险分流到命令或提案，跨人沿用审批"
+      ],
+      "depends_on": [
+        "ontology.relations",
+        "candidates.pending",
+        "governance.proposals"
+      ]
+    },
+    {
+      "id": "governance.proposals",
+      "name": "协同合并、跨人提案与审批",
+      "status": "implemented",
+      "domain": "governance",
+      "requirements": [
+        "R13",
+        "R17",
+        "R18"
+      ],
+      "d_elements": [
+        "01",
+        "02",
+        "03",
+        "04",
+        "06",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/src/domains/governance/change-proposal-service.ts",
+          "text": "ChangeProposalService"
+        },
+        {
+          "file": "apps/server/src/domains/governance/talos-gate.ts",
+          "text": "TalosGovernanceGate"
+        },
+        {
+          "file": "apps/server/src/domains/governance/cross-user-routing.ts",
+          "text": "routeCrossAuthorSynonymClusterProposals"
+        },
+        {
+          "file": "packages/shared/src/api/governance.ts",
+          "text": "ReviewProposalRequestSchema"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/domains/governance",
+        "apps/server/src/domains/ai/cross-user-growth.ts",
+        "apps/server/src/domains/ontology/concept-cross-user-projection.ts",
+        "apps/server/src/core/command-proposals.ts",
+        "apps/server/src/core/collab-proposal-ops.ts",
+        "apps/server/src/core/merge.ts",
+        "apps/server/src/core/risk-policy.ts",
+        "apps/server/src/routes/governance.ts",
+        "packages/shared/src/governance.ts",
+        "packages/shared/src/api/governance.ts",
+        "apps/server/src/core/action-factory.ts"
+      ],
+      "tests": [
+        "apps/server/test/core/m17-merge-and-risk.test.ts",
+        "apps/server/test/api/m17-governance.test.ts",
+        "apps/server/test/api/m17-security-and-validation.test.ts",
+        "apps/server/test/api/m18-cross-user-growth.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/06-数据结构与存储.md",
+        "docs/contracts/07-交互动作与接口视觉.md",
+        "docs/contracts/12-决策台账ADR.md"
+      ],
+      "invariants": [
+        "可合并字段按三方基线合并，冲突和高风险写按策略进入提案",
+        "跨作者同义归并经域维护人审批，作者消歧不生成语义边"
+      ],
+      "depends_on": [
+        "command.audit",
+        "ontology.domains"
+      ]
+    },
+    {
+      "id": "governance.lifecycle",
+      "name": "草稿回收、提案过期与运行恢复",
+      "status": "implemented",
+      "domain": "governance",
+      "requirements": [
+        "R9",
+        "R17",
+        "R19"
+      ],
+      "d_elements": [
+        "01",
+        "03",
+        "04",
+        "06"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/src/boot/lifecycle-sweep.ts",
+          "text": "runStartupLifecycleSweep"
+        },
+        {
+          "file": "apps/server/src/domains/governance/lifecycle-expiry.ts",
+          "text": "expireStaleProposalsWithAudit"
+        }
+      ],
+      "protected_paths": [
+        "packages/shared/src/lifecycle.ts",
+        "apps/server/src/core/sqlite-proposal-ops.ts",
+        "apps/server/src/boot/lifecycle-sweep.ts",
+        "apps/server/src/domains/governance/lifecycle-expiry.ts"
+      ],
+      "tests": [
+        "apps/server/test/core/lifecycle-sweep.test.ts",
+        "apps/server/test/api/m19-lifecycle-expired.test.ts",
+        "apps/server/test/domains/ai/m22-discovery-jobs.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/06-数据结构与存储.md",
+        "docs/contracts/12-决策台账ADR.md"
+      ],
+      "invariants": [
+        "启动清理超期草稿，过期提案保留终态及审计，读取时也核期",
+        "重启把运行中发现作业标为中断，不自动重跑"
+      ],
+      "depends_on": [
+        "storage.index",
+        "storage.collab",
+        "command.audit"
+      ]
+    },
+    {
+      "id": "command.audit",
+      "name": "正式写队列、风险门与审计链",
+      "status": "implemented",
+      "domain": "governance",
+      "requirements": [
+        "R1",
+        "R13",
+        "R17",
+        "R19"
+      ],
+      "d_elements": [
+        "00",
+        "01",
+        "03",
+        "04",
+        "05",
+        "06",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/src/core/command.ts",
+          "text": "async runExclusive"
+        },
+        {
+          "file": "apps/server/src/core/risk-policy.ts",
+          "text": "RISK_POLICY_TABLE"
+        },
+        {
+          "file": "apps/server/src/core/audit-chain.ts",
+          "text": "AuditChainManager"
+        },
+        {
+          "file": "apps/server/src/domains/system/audit-chain-service.ts",
+          "text": "AuditChainService"
+        },
+        {
+          "file": "apps/server/src/domains/system/changes-cursor.ts",
+          "text": "ChangesCursorService"
+        },
+        {
+          "file": "packages/shared/src/api/governance.ts",
+          "text": "ChangesSinceResponseSchema"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/core/command-audit.ts",
+        "apps/server/src/core/risk-policy-system.ts",
+        "apps/server/src/core/audit-sanitizer.ts",
+        "apps/server/src/core/correlation-context.ts",
+        "apps/server/src/boot/request-context-middleware.ts",
+        "apps/server/src/domains/governance/activity-service.ts",
+        "apps/server/src/routes/audit.ts",
+        "apps/server/src/routes/system.ts",
+        "packages/shared/src/audit-chain.ts",
+        "apps/server/src/core/command.ts",
+        "apps/server/src/core/risk-policy.ts",
+        "apps/server/src/core/audit-chain.ts",
+        "apps/server/src/domains/system/audit-chain-service.ts",
+        "apps/server/src/domains/system/changes-cursor.ts",
+        "packages/shared/src/api/governance.ts"
+      ],
+      "tests": [
+        "apps/server/test/core/command-auth.test.ts",
+        "apps/server/test/core/command-store.test.ts",
+        "apps/server/test/core/routes-audit.test.ts",
+        "apps/server/test/api/m19-audit-correlation.test.ts",
+        "apps/server/test/api/m17-governance.test.ts",
+        "tests/e2e/m19-audit-trace.spec.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/06-数据结构与存储.md",
+        "docs/contracts/12-决策台账ADR.md"
+      ],
+      "invariants": [
+        "正式写经 CommandService 串行，校验调用人和风险级别，磁盘冲突拒绝覆盖",
+        "审计链保留操作者与动作，请求关联标识支持追查"
+      ],
+      "depends_on": [
+        "org-security",
+        "storage.collab"
+      ]
+    },
+    {
+      "id": "storage.collab",
+      "name": "协作权威库与前向迁移",
+      "status": "implemented",
+      "domain": "system",
+      "requirements": [
+        "R10",
+        "R15",
+        "R17",
+        "R19"
+      ],
+      "d_elements": [
+        "01",
+        "03",
+        "04",
+        "05",
+        "06"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/src/core/collab-sqlite-ops.ts",
+          "text": "CollabSqliteEngine"
+        },
+        {
+          "file": "apps/server/src/core/collab-sqlite-schema.ts",
+          "text": "COLLAB_MIGRATIONS"
+        },
+        {
+          "file": "apps/server/src/core/collab-sqlite-schema.ts",
+          "text": "COLLAB_DDL_STATEMENTS"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/core/collab-token-ops.ts",
+        "apps/server/src/core/collab-proposal-ops.ts",
+        "apps/server/src/core/collab-sqlite-ops.ts",
+        "apps/server/src/core/collab-sqlite-schema.ts"
+      ],
+      "tests": [
+        "apps/server/test/core/m18-collab-tokens.test.ts",
+        "apps/server/test/core/v22-collab-tokens-expiry.test.ts",
+        "apps/server/test/core/v2-foundation.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/06-数据结构与存储.md",
+        "docs/contracts/12-决策台账ADR.md"
+      ],
+      "invariants": [
+        "协作权威数据与派生索引物理分离，collab.sqlite 不随索引自愈删除",
+        "旧库原地迁移保留令牌行，令牌只持久化摘要"
+      ],
+      "depends_on": []
+    },
+    {
+      "id": "backup.restore",
+      "name": "备份、恢复与恢复检查",
+      "status": "implemented",
+      "domain": "backup",
+      "requirements": [
+        "R11",
+        "R19"
+      ],
+      "d_elements": [
+        "01",
+        "03",
+        "04",
+        "05",
+        "06",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/src/domains/backup/index.ts",
+          "text": "BackupService"
+        },
+        {
+          "file": "apps/server/src/domains/backup/restorer.ts",
+          "text": "runBackupRestore"
+        },
+        {
+          "file": "apps/server/src/core/backup-fs.ts",
+          "text": "COLLAB_SNAPSHOT_REL"
+        },
+        {
+          "file": "packages/shared/src/backup.ts",
+          "text": "BackupManifestSchema"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/domains/backup",
+        "apps/server/src/core/backup-restore-fs.ts",
+        "apps/server/src/core/backup-members.ts",
+        "apps/server/src/routes/backup.ts",
+        "apps/server/src/core/backup-fs.ts",
+        "packages/shared/src/backup.ts"
+      ],
+      "tests": [
+        "apps/server/test/domains/backup/backup-service.test.ts",
+        "apps/server/test/core/backup-members.test.ts",
+        "apps/server/test/core/v2-foundation.test.ts",
+        "apps/server/test/api/v2-auth-org-backup-audit.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/06-数据结构与存储.md",
+        "docs/contracts/12-决策台账ADR.md"
+      ],
+      "invariants": [
+        "R11 已并入 R19，整包含真身与协作快照，派生索引不在恢复清单内",
+        "Owner 恢复核对预检指纹并串行执行，保留较新的原始笔记，重建读模型"
+      ],
+      "depends_on": [
+        "storage.collab",
+        "storage.index",
+        "command.audit"
+      ]
+    },
+    {
+      "id": "library.isolation",
+      "name": "库注册、切换与运行态隔离",
+      "status": "implemented",
+      "domain": "system",
+      "requirements": [
+        "R5",
+        "R19",
+        "R21"
+      ],
+      "d_elements": [
+        "01",
+        "03",
+        "04",
+        "06",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/src/core/library-registry.ts",
+          "text": "LibraryRegistry"
+        },
+        {
+          "file": "apps/server/src/domains/system/library-control.ts",
+          "text": "LibraryControlService"
+        },
+        {
+          "file": "apps/server/src/app.ts",
+          "text": "await nextRuntime.services.system.initializeOnBoot()"
+        },
+        {
+          "file": "apps/server/src/boot/library-runtime.ts",
+          "text": "createLibraryRuntime"
+        },
+        {
+          "file": "apps/server/src/boot/library-switch-gate.ts",
+          "text": "createLibrarySwitchGate"
+        },
+        {
+          "file": "packages/shared/src/api/libraries.ts",
+          "text": "SwitchLibraryResponseSchema"
+        },
+        {
+          "file": "apps/server/src/app.ts",
+          "text": "activeEntry = registry.markActive(targetId)"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/boot/shutdown.ts",
+        "apps/server/src/domains/system/service.ts",
+        "apps/server/src/routes/libraries.ts",
+        "apps/web/src/components/shell/LibrarySwitcher.tsx",
+        "apps/server/src/core/library-registry.ts",
+        "apps/server/src/domains/system/library-control.ts",
+        "apps/server/src/app.ts",
+        "apps/server/src/boot/library-runtime.ts",
+        "apps/server/src/boot/library-switch-gate.ts",
+        "packages/shared/src/api/libraries.ts"
+      ],
+      "tests": [
+        "apps/server/test/library-registry.test.ts",
+        "tests/e2e/library-switch.api.test.ts",
+        "tests/e2e/library-switch.browser.spec.ts",
+        "apps/server/test/core/m18-shutdown-and-isolation.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/06-数据结构与存储.md",
+        "docs/contracts/12-决策台账ADR.md"
+      ],
+      "invariants": [
+        "本机一次单活，真实路径去重防重叠，解绑保留笔记",
+        "切换排空写请求并检查发现任务，目标初始化成功后才标活动并切换，失败清理目标",
+        "切库后隔离旧令牌、游标与晚到响应"
+      ],
+      "depends_on": [
+        "storage.collab"
+      ]
+    },
+    {
+      "id": "mcp.read",
+      "name": "七工具只读 MCP 与存档摘录",
+      "status": "implemented",
+      "domain": "mcp",
+      "requirements": [
+        "R3",
+        "R10",
+        "R13",
+        "R19",
+        "R23"
+      ],
+      "d_elements": [
+        "00",
+        "01",
+        "02",
+        "03",
+        "04",
+        "05",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "packages/shared/src/constants.ts",
+          "text": "MCP_TOOL_NAMES"
+        },
+        {
+          "file": "apps/server/src/domains/mcp/read-gate.ts",
+          "text": "McpReadGate"
+        },
+        {
+          "file": "apps/server/src/domains/mcp/tool-registry.ts",
+          "text": "createMcpToolServer"
+        },
+        {
+          "file": "apps/server/src/domains/mcp/token-registry.ts",
+          "text": "McpTokenRegistry"
+        },
+        {
+          "file": "packages/shared/src/api/mcp-tools.ts",
+          "text": "McpGetSourceExcerptOutputSchema"
+        },
+        {
+          "file": "packages/shared/src/api/mcp.ts",
+          "text": "McpTokenCreateRequestSchema"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/domains/mcp",
+        "apps/server/src/routes/mcp.ts",
+        "apps/server/src/routes/mcp-tokens.ts",
+        "apps/server/src/mcp-stdio.ts",
+        "apps/server/src/core/collab-token-ops.ts",
+        "packages/shared/src/constants.ts",
+        "packages/shared/src/api/mcp-tools.ts",
+        "packages/shared/src/api/mcp.ts"
+      ],
+      "tests": [
+        "apps/server/test/domains/mcp/read-gate.test.ts",
+        "apps/server/test/domains/mcp/tool-registry.test.ts",
+        "apps/server/test/domains/mcp/m22-three-way-recall.test.ts",
+        "apps/server/test/api/mcp-gateway.test.ts",
+        "apps/server/test/api/m18-mcp-tokens.test.ts",
+        "tests/eval/mcp-adversarial.test.ts",
+        "tests/e2e/mcp-protocols.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/06-数据结构与存储.md",
+        "docs/contracts/07-交互动作与接口视觉.md"
+      ],
+      "invariants": [
+        "stdio 与 HTTP 只开放七个只读工具，按令牌和域交集筛选已确认有效概念，越权同未找到",
+        "get_source_excerpt 核对登记及黑名单后读取确认时存档摘录，标记漂移，不重读当前原段",
+        "工具调用记脱敏审计，隐藏未授权端点和数量"
+      ],
+      "depends_on": [
+        "library.isolation",
+        "ontology.concepts",
+        "ontology.relations",
+        "ontology.domains",
+        "storage.collab",
+        "access.policy"
+      ],
+      "co_review": [
+        "source.visibility"
+      ]
+    },
+    {
+      "id": "web.workspaces",
+      "name": "工作区导航、双主题与未保存守卫",
+      "status": "implemented",
+      "domain": "web",
+      "requirements": [
+        "R7",
+        "R14",
+        "R16",
+        "R21",
+        "R22",
+        "R23"
+      ],
+      "d_elements": [
+        "01",
+        "02.5",
+        "03",
+        "04",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "apps/web/src/features/search/SearchWorkbenchView.tsx",
+          "text": "SearchWorkbenchView"
+        },
+        {
+          "file": "apps/web/src/features/sources/DocumentReferencesSection.tsx",
+          "text": "DocumentReferencesSection"
+        },
+        {
+          "file": "apps/web/src/features/sources/DocumentReadingLine.tsx",
+          "text": "DocumentReadingLine"
+        },
+        {
+          "file": "apps/web/src/lib/unsaved-guard.ts",
+          "text": "useUnsavedExitGuard"
+        },
+        {
+          "file": "apps/web/src/lib/antd-theme.ts",
+          "text": "buildAppTheme"
+        }
+      ],
+      "protected_paths": [
+        "apps/web/src/features/search",
+        "apps/web/src/features/sources",
+        "apps/web/src/features/graph",
+        "apps/web/src/features/settings",
+        "apps/web/src/components/shell",
+        "apps/web/src/lib/unsaved-guard.ts",
+        "apps/web/src/lib/antd-theme.ts"
+      ],
+      "tests": [
+        "apps/server/test/core/ui-hygiene.test.ts",
+        "tests/e2e/visual-baseline.spec.ts",
+        "tests/e2e/library-switch.browser.spec.ts",
+        "tests/e2e/m14-reading-flow-and-grounding.spec.ts",
+        "tests/e2e/v36-passages-workbench.spec.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/07-交互动作与接口视觉.md",
+        "docs/UI-CHECKLIST.md"
+      ],
+      "invariants": [
+        "浅深主题共用主题入口，切库拦截未保存编辑，晚到响应不得覆盖新查询",
+        "搜索与数据源保留按行回源、自然引用往返和问题文件定位"
+      ],
+      "depends_on": [
+        "search.global",
+        "passage.retrieval",
+        "passage.related",
+        "source.current",
+        "source.issues"
+      ]
+    },
+    {
+      "id": "web.glossary",
+      "name": "概念库分组、表格与集中审阅",
+      "status": "implemented",
+      "domain": "web",
+      "requirements": [
+        "R7",
+        "R12",
+        "R14",
+        "R16",
+        "R17"
+      ],
+      "d_elements": [
+        "01",
+        "02.5",
+        "03",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "apps/web/src/features/glossary/GlossaryDomainHeader.tsx",
+          "text": "GlossaryDomainHeader"
+        },
+        {
+          "file": "apps/web/src/features/glossary/ConceptTableView.tsx",
+          "text": "ConceptTableView"
+        },
+        {
+          "file": "apps/server/src/core/projection-groups.ts",
+          "text": "buildConceptGroups"
+        },
+        {
+          "file": "packages/shared/src/api/concepts.ts",
+          "text": "ListConceptsResponseSchema"
+        }
+      ],
+      "protected_paths": [
+        "apps/web/src/features/glossary",
+        "apps/web/src/features/governance",
+        "apps/server/src/core/projection-concept-list.ts",
+        "apps/server/src/core/projection-group-summaries.ts",
+        "apps/server/src/core/projection-groups.ts",
+        "packages/shared/src/api/concepts.ts"
+      ],
+      "tests": [
+        "apps/server/test/api/m6-disambiguation-and-grouping.test.ts",
+        "tests/e2e/m16-glossary-ia.spec.ts",
+        "tests/e2e/m24-concept-types-table-cleanup.spec.ts",
+        "tests/e2e/m14-reading-flow-and-grounding.spec.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/07-交互动作与接口视觉.md"
+      ],
+      "invariants": [
+        "按域、目录、文件分组，表格按类型与状态筛选",
+        "候选与正式概念分开审阅，批量操作核对可选状态"
+      ],
+      "depends_on": [
+        "ontology.concepts",
+        "ontology.domains",
+        "ontology.metadata",
+        "candidates.pending"
+      ]
+    },
+    {
+      "id": "web.shell",
+      "name": "前端外壳、路由与 API 客户端",
+      "status": "implemented",
+      "domain": "web",
+      "requirements": [
+        "R7",
+        "R16"
+      ],
+      "d_elements": [
+        "01",
+        "02.5",
+        "04",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "apps/web/src/App.tsx",
+          "text": "export function App()"
+        },
+        {
+          "file": "apps/web/src/AppWorkspace.tsx",
+          "text": "export function AppWorkspace"
+        },
+        {
+          "file": "apps/web/src/lib/router.ts",
+          "text": "export function useHashRouter"
+        },
+        {
+          "file": "apps/web/src/lib/api-client-core.ts",
+          "text": "export async function requestWithResponse"
+        }
+      ],
+      "protected_paths": [
+        "apps/web/src/App.tsx",
+        "apps/web/src/AppWorkspace.tsx",
+        "apps/web/src/main.tsx",
+        "apps/web/src/index.css",
+        "apps/web/src/styles",
+        "apps/web/src/lib"
+      ],
+      "tests": [
+        "apps/web/test/router-codec.test.ts",
+        "apps/web/test/ui-m15-auth.test.tsx",
+        "apps/web/test/library-switcher.test.tsx",
+        "apps/web/test/ui-theme-bg.test.tsx"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/07-交互动作与接口视觉.md",
+        "docs/UI-CHECKLIST.md"
+      ],
+      "invariants": [
+        "登录门、主题入口与哈希路由由外壳统一装配，路由参数往返不丢失",
+        "API 客户端共用错误、认证与切库保护，切库后丢弃旧库晚到响应"
+      ],
+      "depends_on": [
+        "api.errors",
+        "library.isolation"
+      ]
+    },
+    {
+      "id": "api.errors",
+      "name": "请求校验、错误信封与日志脱敏",
+      "status": "implemented",
+      "domain": "system",
+      "requirements": [
+        "R19",
+        "R20"
+      ],
+      "d_elements": [
+        "01",
+        "04",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/src/routes/helpers.ts",
+          "text": "parseJsonBody"
+        },
+        {
+          "file": "apps/server/src/boot/error-format.ts",
+          "text": "zodErrorEnvelope"
+        },
+        {
+          "file": "packages/shared/src/errors.ts",
+          "text": "ApiErrorEnvelopeSchema"
+        },
+        {
+          "file": "packages/shared/src/error-registry.ts",
+          "text": "ERROR_REGISTRY"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/core/logger.ts",
+        "apps/server/src/boot/request-context-middleware.ts",
+        "apps/server/src/routes/helpers.ts",
+        "apps/server/src/boot/error-format.ts",
+        "packages/shared/src/errors.ts",
+        "packages/shared/src/error-registry.ts"
+      ],
+      "tests": [
+        "apps/server/test/core/error-registry.test.ts",
+        "apps/server/test/core/logger.test.ts",
+        "apps/server/test/api/m19-audit-correlation.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/07-交互动作与接口视觉.md"
+      ],
+      "invariants": [
+        "错误码与 HTTP 状态对应，错误响应携带请求标识",
+        "日志脱敏凭据及请求正文，关联查询只返回同链条目"
+      ],
+      "depends_on": []
+    },
+    {
+      "id": "server.boot",
+      "name": "服务启动、配置加载与失败即停",
+      "status": "implemented",
+      "domain": "system",
+      "requirements": [
+        "R15",
+        "R19"
+      ],
+      "d_elements": [
+        "01",
+        "04",
+        "05"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/src/index.ts",
+          "text": "config = loadServerConfig()"
+        },
+        {
+          "file": "apps/server/src/boot/config.ts",
+          "text": "export function loadServerConfig"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/index.ts",
+        "apps/server/src/boot/config.ts"
+      ],
+      "tests": [
+        "apps/server/test/core/version-boot.test.ts",
+        "apps/server/test/core/dotenv.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/ARCHITECTURE.md"
+      ],
+      "invariants": [
+        "缺失或无效的库目录在启动时失败即停，免登录本机模式只允许回环 HOST",
+        ".env 只补缺省环境变量，不覆盖已有值"
+      ],
+      "depends_on": [
+        "library.isolation",
+        "governance.lifecycle"
+      ]
+    },
+    {
+      "id": "quality.gates",
+      "name": "架构、契约、路由与验收守卫",
+      "status": "implemented",
+      "domain": "system",
+      "requirements": [
+        "R20"
+      ],
+      "d_elements": [
+        "00",
+        "01",
+        "04",
+        "05",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "package.json",
+          "text": "\"verify\":"
+        },
+        {
+          "file": ".github/workflows/ci.yml",
+          "text": "pnpm test:e2e"
+        },
+        {
+          "file": "packages/shared/src/constants.ts",
+          "text": "API_PATHS"
+        },
+        {
+          "file": "packages/shared/src/index.ts",
+          "text": "export * from \"./api/index.js\""
+        },
+        {
+          "file": "packages/shared/src/api/index.ts",
+          "text": "export * from \"./passages.js\""
+        }
+      ],
+      "protected_paths": [
+        "apps/server/test/core/architecture-boundaries.test.ts",
+        "apps/server/test/core/routes-audit.test.ts",
+        "apps/server/test/core/docs-hygiene.test.ts",
+        "tests/e2e/api-e2e.ts",
+        "tests/e2e/playwright.config.ts",
+        "package.json",
+        ".github/workflows/ci.yml",
+        "packages/shared/src/constants.ts",
+        "packages/shared/src/index.ts",
+        "packages/shared/src/api/index.ts"
+      ],
+      "tests": [
+        "apps/server/test/core/architecture-boundaries.test.ts",
+        "apps/server/test/core/docs-hygiene.test.ts",
+        "apps/server/test/core/routes-audit.test.ts",
+        "apps/server/test/core/ui-hygiene.test.ts",
+        "tests/eval/ai-adversarial.test.ts",
+        "tests/eval/mcp-adversarial.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/07-交互动作与接口视觉.md",
+        "AGENTS.md"
+      ],
+      "invariants": [
+        "架构测试限制模块依赖和正式写入口，路由审计检查鉴权与只读工具约束",
+        "版本切片限 150 行，每条勾选项绑定测试或人工，隔离 E2E 与对抗评估单列取证"
+      ],
+      "depends_on": [
+        "api.errors"
+      ]
+    }
+  ]
+}

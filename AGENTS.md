@@ -13,7 +13,7 @@
 ---
 
 ## 2. 单仓闭环、自动发版与并发纪律
-1. **两档路径（先定边界再写代码）**：**小改/补丁**直接走 `Issue（目标+不做项）→ 分支 + PR → CI 全绿 → 人工 Merge`（不建切片、不回写 D 仓）；**中大特性**先落 1 页 Spec（放在 `docs/releases/vX.Y.md` 或对应 Issue/PR 正文，写清目标/影响/不做项/拆分 PR），用户明确回复确认后再开工拆小 PR。
+1. **两档路径**。普通补丁按 Issue → 分支 → PR → CI → 人工合并，沿用原单验收。中大特性读 `docs/DERIVATION-TRACE.md`，从 00 章程、01 需求、02 领域、02.5 交互、03 流程推到 04 架构、05 职责、06 存储和 07 接口。轨道 A 说明变化，B 引用蓝图和沿用层。仅在 `docs/releases/vX.Y.md` 写增量裁决和验收。产品范围由用户确认，执行状态由工作包和 PR/CI 承载。治理演练停在 W1 前。
 2. **样稿闸门（仅新增页面时）**：先用真实组件 + 占位数据搭样稿并发浅/深双主题截图；用户回「过」后，本地在当前分支提交打 `preview/<任务>-approved` 标签（`.githooks/pre-push` 只认本分支新提交标签，历史旧标签无效），PR 贴 `preview-approved` 标签（CI `quality` 硬拦）。
 3. **契约先落代码 → 实现 → 机器守卫**：Wave 1 先改 `packages/shared/src/` 与 `*schema.ts` 跑绿 `tsc`；Wave 2 实现并跑绿 `pnpm verify`（含 `Rule 1–9`、`docs-hygiene`、`knip`、`biome`、`build`）；验收轮不重设计，新想法一律挂账 `后续` Issue。
 4. **终验、只读复核与自动发版**：代码/行为变更跑隔离 `pnpm test:e2e` 双跑（按需复跑 ARE）→ 全新只读 `Agent-Reviewer` 按「`1. 必改硬伤｜2. 超出范围·挂后续｜3. 已过滤`」3 栏直接返回意见供人裁决（**不改代码、不直接写 GitHub 评论，由唯一施工窗按裁决回填至对应 PR / Issue 评论**）→ 用户在 GitHub 统一用 **Squash 合并** PR。PR 标题遵循 Conventional Commits（`fix:` 升补丁、`feat:` 升次版本、`chore:/docs:/test:` 不发版），由 `release-please` 自动维护 `package.json`、`CHANGELOG.md`、Git Tag 与 GitHub Release。
@@ -34,6 +34,8 @@
 ---
 
 ## 4. 开工前 4 问、黄金样例与改动→必测速查
+- **从一个入口恢复**。在目标工作树运行 `node scripts/workflow.mjs`，核对当前分支、提交、规格、阻塞及远端证据。已登记产品任务从原单定位工作分支，治理从治理 PR 进入。负责人派发独立复核并接回结论。缺证、工作树与远端不一致或契约冲突时停止放行。
+- **开工前**。由 `docs/capability-catalog.json` 生成既有能力对照，版本规格只保留 `derivation-check` 和 `reuse-check`。`pnpm check:reuse` 验证结构和改动。推导来源可写 `D:<D 根目录内相对路径>@sha256:<64 位小写十六进制>`。中大特性另跑 `D_ROOT=<D 根目录> node scripts/check-reuse.mjs --spec docs/releases/vX.Y.md --base origin/main --ready`，未设 `D_ROOT` 时 D 来源记为未核验，`--ready` 失败。之后再核对用户批准、任务登记和未决裁决。CI 只检查 D 来源格式，单凭 CI 通过不能进入 W1。
 - **动键盘前 4 问提纲（≤10 行，用户点头再写业务代码）**：① 改哪些文件（近 380 行或串多阶段者先拆后加）；② 照哪个黄金样例写、Wave 1 先动哪些契约；③ 明确不改什么；④ 补哪几条测试。
 - **黄金样例指针（照结构写，不凭空发明）**：
   - 后端域门面：`apps/server/src/domains/passages/index.ts` ｜ 薄路由：`apps/server/src/routes/passages.ts`
@@ -44,6 +46,8 @@
   - `apps/web/src/features/`：必过 `apps/server/test/core/ui-hygiene.test.ts` + 浅/深双主题截图核验
   - `apps/server/src/domains/mcp/`：必跑 `tests/eval/mcp-adversarial.test.ts`
   - `.githooks/` 或 `docs/contracts/`：必跑 `apps/server/test/core/docs-hygiene.test.ts`
+- **持续检查**。受影响的能力、真实入口、不变量与回归证据在同一 PR 更新。合并、退役或排除需有依据并经独立复核。由 `quality` 执行复用校验与接手测试。CI 的复用校验按 PR 标题定路线，push 与手动重跑按 HEAD 提交标题，改标题会重跑。`fix:`、`chore(deps):`、`build(deps):`、`chore(main): release` 以 `REUSE_PATCH=1` 走补丁路线，可改既有受保护文件。其余标题按切片改动走 spec 或 check。存在 preflight 或有 blockers 的切片时，check 路线不能改 `apps/*/src` 与 `packages/*/src`，补丁路线不能在其中新增文件。spec 路线只有在基线 main 上该切片已是 ready 且无 blockers 时才放行产品代码，开工授权须先单独合入。新表、新共享 Schema、新文档 ID、新 watcher 与未归属能力目录的产品文件在任何路线都会被拦。
+- **残余风险**。门禁无法判断补丁路线里的改动是修复还是新功能。CI 摘要列出本次触及的受保护能力，合并前由人核对。门禁也只能确认 ready 已落在 main，授权是否经用户批准由合并人负责。
 
 ---
 
