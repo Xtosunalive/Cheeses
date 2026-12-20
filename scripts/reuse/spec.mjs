@@ -16,6 +16,14 @@ const SUMMARY = ["goal", "capabilities", "domain", "flow", "contract", "slice"];
 const MODES = ["reuse", "extend", "replace", "regression", "exclude"];
 const D_SOURCE = /^D:(.+)@sha256:([0-9a-f]{64})$/;
 const D_LABEL = "D 来源";
+const CONFIRMATION_HEADINGS = [
+  "这一版解决什么",
+  "交付的能力",
+  "你会在哪里看到",
+  "预览元素对照",
+  "你需要判断的内容",
+  "流程位置",
+];
 
 function parseBlock(markdown, name) {
   const start = `<!-- ${name}:start -->`;
@@ -246,6 +254,7 @@ export function evaluateSpec(root, file, catalog, errors, dRoot) {
   const acceptance = validateAcceptance(root, markdown, catalog, decisions);
   const impact = resolveImpact(catalog, manifest, decisions, errors);
   const { baseline, stage, blockers, next } = manifest;
+  const version = file.match(/v(\d+\.\d+)\.md$/)[1];
   return {
     spec: file,
     ...acceptance,
@@ -253,10 +262,60 @@ export function evaluateSpec(root, file, catalog, errors, dRoot) {
     stage,
     blockers,
     next,
+    preview: validatePreview(manifest.preview, version),
+    confirmations: validateConfirmations(root, manifest, version),
     manifest,
     derivation,
     unverified_external_sources: [...sources.unverified],
     ...impact,
     mapped_size: decisions.size,
   };
+}
+
+// The approval tag name is derived from the spec file name, so a tag from another version
+// cannot stand in for this one.
+function validatePreview(preview, version) {
+  const tag = `preview/v${version}-approved`;
+  if (preview === undefined) return { required: false, tag };
+  ensure(
+    preview !== null && typeof preview === "object" && !Array.isArray(preview),
+    "reuse-check preview 必须为对象",
+  );
+  for (const key of Object.keys(preview))
+    ensure(["required", "tag"].includes(key), `reuse-check preview 多余字段 ${key}`);
+  ensure(typeof preview.required === "boolean", "reuse-check preview.required 必须为布尔值");
+  ensure(preview.tag === tag, `reuse-check preview.tag 必须为 ${tag}`);
+  return { required: preview.required, tag };
+}
+
+// A blocker that names 本人 waits for the user. It needs a confirmation package with the six
+// fixed sections, so the user reads one document instead of the spec.
+function validateConfirmations(root, manifest, version) {
+  const confirmations = manifest.confirmations ?? [];
+  ensure(Array.isArray(confirmations), "reuse-check confirmations 必须为数组");
+  const packagePath = new RegExp(`^docs/reviews/v${version.replace(".", "\\.")}-[^/]*确认包\\.md$`);
+  for (const item of confirmations) {
+    ensure(item !== null && typeof item === "object", "confirmations 项必须为对象");
+    for (const key of Object.keys(item))
+      ensure(["blocker", "package"].includes(key), `confirmations 多余字段 ${key}`);
+    required(item.blocker, "confirmations.blocker");
+    ensure(
+      packagePath.test(required(item.package, "confirmations.package")),
+      `确认包路径必须为 docs/reviews/v${version}-<名称>确认包.md ${item.package}`,
+    );
+    const titles = new Set(
+      Array.from(
+        readFile(root, item.package).matchAll(/^##\s+(?:[一二三四五六七八九十]+、)?(.+?)\s*$/gm),
+        (match) => match[1],
+      ),
+    );
+    for (const heading of CONFIRMATION_HEADINGS)
+      ensure(titles.has(heading), `确认包 ${item.package} 缺少二级标题 ${heading}`);
+  }
+  for (const blocker of manifest.blockers.filter((text) => text.includes("本人")))
+    ensure(
+      confirmations.some((item) => item.blocker === blocker),
+      `需要本人确认的 blocker 缺少确认包 ${blocker}`,
+    );
+  return confirmations;
 }

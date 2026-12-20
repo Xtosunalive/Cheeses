@@ -265,7 +265,7 @@ function assertOk(result) {
 
 function runCli(root, args, extraEnv = {}) {
   const env = { ...process.env, ...extraEnv };
-  for (const key of ["REUSE_PATCH", "REUSE_SPEC", "D_ROOT"]) {
+  for (const key of ["REUSE_PATCH", "REUSE_SPEC", "D_ROOT", "REUSE_PREVIEW_GATE"]) {
     if (!(key in extraEnv)) delete env[key];
   }
   const child = spawnSync(process.execPath, [SCRIPT, "--base", "base", "--json", ...args], {
@@ -1169,4 +1169,152 @@ test("D sources are hash-checked with D_ROOT and stay unverified without it", (t
     specMarkdown({ derivation: derivationWithSource(`D:06-数据结构/缺失.md@sha256:${hash}`) }),
   );
   assertError(check(root, { dRoot }), "D 来源文件不存在 06-数据结构/缺失.md");
+});
+
+const WEB_FILE = "apps/web/src/features/search/evidence.ts";
+const PREVIEW = { required: true, tag: "preview/v3.7-approved" };
+const CONFIRMATION = "docs/reviews/v3.7-确认包.md";
+const CONFIRMATION_HEADINGS = [
+  "这一版解决什么",
+  "交付的能力",
+  "你会在哪里看到",
+  "预览元素对照",
+  "你需要判断的内容",
+  "流程位置",
+];
+
+function confirmationPackage(headings = CONFIRMATION_HEADINGS) {
+  return ["# v3.7 本人确认包", ...headings.map((heading) => `\n## ${heading}\n\n内容`), ""].join(
+    "\n",
+  );
+}
+
+// Ready spec at the base that requires preview approval, with a web file owned by an extended
+// capability. The branch then edits that web file in its own commit.
+function previewRepo(t) {
+  const root = createRepo(t, {
+    catalog: catalogWith("passage.retrieval", "apps/web/src/features/search"),
+    spec: { reuse: buildReuse({ stage: "ready", preview: PREVIEW }) },
+  });
+  writeFile(root, WEB_FILE, "export const evidence = [];\n");
+  commitAll(root, "web fixture");
+  git(root, "tag", "-f", "base");
+  writeFile(root, WEB_FILE, "export const evidence = [1];\n");
+  commitAll(root, "web change");
+  return root;
+}
+
+test("preview approval holds apps/web/src until the exact tag sits on a branch commit", (t) => {
+  const root = previewRepo(t);
+  const missing = check(root);
+  assertError(missing, "preview/v3.7-approved 未打在本分支提交上，预览签收前不能改动 apps/web/src");
+  assert.deepEqual(missing.preview, { ...PREVIEW, tag_on_branch: false, label_required: true });
+  assertError(check(root, { ready: true }), "缺少本分支提交上的预览签收标签 preview/v3.7-approved");
+
+  git(root, "tag", "preview/m25r2-approved", "HEAD");
+  assertError(check(root), "preview/v3.7-approved 未打在本分支提交上");
+
+  git(root, "tag", "preview/v3.7-approved", "base");
+  const onBase = check(root);
+  assertError(onBase, "preview/v3.7-approved 未打在本分支提交上");
+  assert.equal(onBase.preview.tag_on_branch, false);
+
+  git(root, "tag", "-f", "preview/v3.7-approved", "HEAD");
+  const approved = check(root, { ready: true });
+  assertOk(approved);
+  assert.equal(approved.ready, true);
+  assert.deepEqual(approved.preview, { ...PREVIEW, tag_on_branch: true, label_required: true });
+  assert.match(runCliText(root), /预览签收 preview\/v3\.7-approved 已打在本分支提交上/);
+});
+
+test("preview approval leaves server code alone and main post-merge runs skip the tag", (t) => {
+  const root = previewRepo(t);
+  git(root, "reset", "-q", "--soft", "base");
+  git(root, "restore", "--staged", "--worktree", WEB_FILE);
+  writeFile(root, RETRIEVAL_FILE, `${SOURCE_FILES[RETRIEVAL_FILE]}export const feature = 1;\n`);
+  const server = check(root);
+  assertOk(server);
+  assert.equal(server.preview.label_required, false);
+
+  const web = previewRepo(t);
+  const skipped = runCli(web, [], { REUSE_PREVIEW_GATE: "0" });
+  assertCliOk(skipped);
+  assert.equal(skipped.result.preview.label_required, false);
+  assertCliError(runCli(web, []), "preview/v3.7-approved 未打在本分支提交上");
+});
+
+test("preview.tag must follow the spec file version", (t) => {
+  const root = createRepo(t);
+  writeFile(
+    root,
+    SPEC,
+    specMarkdown({
+      reuse: buildReuse({ preview: { required: true, tag: "preview/m25r2-approved" } }),
+    }),
+  );
+  assertError(check(root), "reuse-check preview.tag 必须为 preview/v3.7-approved");
+  writeFile(
+    root,
+    SPEC,
+    specMarkdown({ reuse: buildReuse({ preview: { required: "yes", tag: PREVIEW.tag } }) }),
+  );
+  assertError(check(root), "reuse-check preview.required 必须为布尔值");
+  writeFile(root, SPEC, specMarkdown());
+  assert.deepEqual(check(root).preview, {
+    required: false,
+    tag: PREVIEW.tag,
+    tag_on_branch: false,
+    label_required: false,
+  });
+});
+
+test("a blocker that waits for 本人 needs a confirmation package with all six sections", (t) => {
+  const blocker = "证据区预览待本人确认";
+  const root = createRepo(t);
+  writeFile(root, SPEC, specMarkdown({ reuse: buildReuse({ blockers: [blocker] }) }));
+  assertError(check(root), `需要本人确认的 blocker 缺少确认包 ${blocker}`);
+
+  const confirmations = [{ blocker, package: CONFIRMATION }];
+  writeFile(
+    root,
+    SPEC,
+    specMarkdown({ reuse: buildReuse({ blockers: [blocker], confirmations }) }),
+  );
+  assertError(check(root), CONFIRMATION);
+
+  writeFile(
+    root,
+    CONFIRMATION,
+    confirmationPackage(CONFIRMATION_HEADINGS.filter((h) => h !== "预览元素对照")),
+  );
+  assertError(check(root), `确认包 ${CONFIRMATION} 缺少二级标题 预览元素对照`);
+
+  writeFile(root, CONFIRMATION, confirmationPackage());
+  const complete = check(root);
+  assertOk(complete);
+  assert.deepEqual(complete.confirmations, confirmations);
+
+  const misplaced = [{ blocker, package: "docs/reviews/v3.6-确认包.md" }];
+  writeFile(
+    root,
+    SPEC,
+    specMarkdown({ reuse: buildReuse({ blockers: [blocker], confirmations: misplaced }) }),
+  );
+  assertError(check(root), "确认包路径必须为 docs/reviews/v3.7-<名称>确认包.md");
+
+  writeFile(root, SPEC, specMarkdown({ reuse: buildReuse({ blockers: ["等待负责人排期"] }) }));
+  assertOk(check(root));
+});
+
+test("CI requires the preview-approved PR label whenever the gate reports label_required", () => {
+  const ci = fs.readFileSync(CI_WORKFLOW, "utf8");
+  assert.match(
+    ci,
+    /HAS_PREVIEW_LABEL: \$\{\{ contains\(github\.event\.pull_request\.labels\.\*\.name, 'preview-approved'\) \}\}/,
+  );
+  assert.match(
+    ci,
+    /\.preview\.label_required \/\/ false.*== true && "\$HAS_PREVIEW_LABEL" != true/,
+  );
+  assert.match(ci, /refs\/heads\/main[\s\S]*REUSE_PREVIEW_GATE=0/);
 });

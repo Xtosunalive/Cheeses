@@ -24,6 +24,9 @@ const state = {
   issue: null,
   valid: false,
   d_sources: null,
+  // Added fields only. in_sync is true when HEAD equals local origin/main and the tree is clean.
+  origin_main: null,
+  in_sync: false,
 };
 
 // Never forward diagnostics, paths, branch names or raw GitHub responses to the dashboard.
@@ -257,6 +260,8 @@ state.head = run("git", ["rev-parse", "--verify", "HEAD"]);
 state.baseline.local = run("git", ["rev-parse", "--verify", "origin/main^{commit}"]);
 const status = run("git", ["status", "--porcelain", "--untracked-files=normal"]);
 state.dirty = status !== "";
+state.origin_main = state.baseline.local;
+state.in_sync = Boolean(state.head && state.head === state.origin_main && status === "");
 if (!state.head || status === null) {
   state.blockers.push("无法核实 Git 提交和工作树状态。");
 } else {
@@ -286,6 +291,7 @@ if (flags.includes("--json")) {
   console.log(state.spec ?? "无唯一活跃规格", state.stage ?? "", state.track ?? "");
   console.log("HEAD", state.head, state.dirty ? "工作树有变动" : "工作树干净");
   console.log("origin/main", state.baseline.local ?? "—", "远端", state.baseline.remote ?? "—");
+  console.log("与 origin/main 一致且干净", state.in_sync ? "是" : "否");
   console.log("PR", state.pr?.url ?? "—", state.pr?.headRefOid ?? "", "CI", state.ci);
   console.log("Issue", state.issue?.url ?? "—");
   console.log(state.valid ? "规格校验通过" : "规格校验失败", state.ready ? "可以开工" : "禁止开工");

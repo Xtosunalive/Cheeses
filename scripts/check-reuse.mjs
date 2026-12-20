@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { ensure, loadCatalog } from "./reuse/catalog.mjs";
 import { inspectChanges } from "./reuse/changes.mjs";
-import { git, snapshot } from "./reuse/git.mjs";
+import { git, snapshot, tagOnBranch } from "./reuse/git.mjs";
 import { evaluateSpec, parseReuseManifest } from "./reuse/spec.mjs";
 
 export { parseReuseManifest, parseDerivationManifest } from "./reuse/spec.mjs";
@@ -141,6 +141,22 @@ export function checkReuse({ repoRoot, base = "origin/main", changedFiles, dRoot
       errors,
     );
     result.touched_capabilities = [...new Set(result.changes.protected.map((item) => item.id))];
+    // A spec that requires preview approval holds web code and W1 until the exact tag sits on
+    // a commit of this branch. CI also needs the preview-approved PR label when label_required.
+    const preview = report?.preview;
+    const webChanged = state.files.some((file) => file.startsWith("apps/web/src/"));
+    // Post-merge runs on main skip the tag check: a squash merge leaves the tagged branch
+    // commit off main, and the PR run already enforced it.
+    const previewHeld = Boolean(selected?.preview.required) && options.previewGate !== false;
+    if (preview) {
+      result.preview = {
+        ...preview,
+        tag_on_branch: tagOnBranch(repoRoot, state.base, preview.tag),
+        label_required: previewHeld && webChanged,
+      };
+      if (result.preview.label_required && !result.preview.tag_on_branch)
+        errors.push(`${preview.tag} 未打在本分支提交上，预览签收前不能改动 apps/web/src`);
+    }
     result.residual_risks = [
       ...(route.route === "patch" ? [PATCH_RISK] : []),
       ...[...state.partial].map(PARTIAL_RISK),
@@ -150,12 +166,16 @@ export function checkReuse({ repoRoot, base = "origin/main", changedFiles, dRoot
         !errors.length &&
         selected.stage === "ready" &&
         !selected.blockers.length &&
-        !selected.unverified_external_sources.length,
+        !selected.unverified_external_sources.length &&
+        (!previewHeld || result.preview.tag_on_branch),
     );
     if (options.ready && selected && !result.ready) {
       errors.push(
         `未满足开工条件，stage=${selected.stage}`,
         ...selected.blockers,
+        ...(previewHeld && !result.preview.tag_on_branch
+          ? [`缺少本分支提交上的预览签收标签 ${selected.preview.tag}`]
+          : []),
         ...selected.unverified_external_sources.map(
           (source) => `未核验 D 来源 ${source}，请设置 D_ROOT 指向 D 根目录后重跑`,
         ),
@@ -189,6 +209,7 @@ function run() {
       specPath: values.spec ?? (process.env.REUSE_SPEC || undefined),
       patch: values.patch || process.env.REUSE_PATCH === "1",
       ready: values.ready,
+      previewGate: process.env.REUSE_PREVIEW_GATE !== "0",
       dRoot: process.env.D_ROOT || undefined,
     });
   } catch (error) {
@@ -205,6 +226,10 @@ function run() {
     );
     if (result.spec) {
       console.log(`${result.spec} stage=${result.stage} blockers=${result.blockers.length}`);
+      if (result.preview?.required)
+        console.log(
+          `预览签收 ${result.preview.tag} ${result.preview.tag_on_branch ? "已打在本分支提交上" : "本分支未打标签"}`,
+        );
       const counts = result.capability_counts;
       console.log(
         `能力目录 ${counts.catalog} 项，必核 ${counts.required} 项（需求映射与闭包 ${counts.closure} 项，主动声明 ${counts.declared_only} 项）`,

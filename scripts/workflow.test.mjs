@@ -168,6 +168,8 @@ test("offline discovery uses stage, exact checker arguments and full SHA without
     issue: null,
     valid: true,
     d_sources: { status: "none", total: 0, unverified: 0 },
+    origin_main: head,
+    in_sync: true,
   });
   assert.match(run(["--offline"]), /规格校验通过.*禁止开工/);
   assert.deepEqual(run(["--offline", "--require-ready", "--json"], {}, 1), state);
@@ -232,6 +234,28 @@ test("baseline reports local origin/main and blocks only when a readable remote 
   assert.equal(behind.baseline.remote, "b".repeat(40));
   assert.match(behind.blockers.join(), /本地基线落后，请 fetch/);
   assert.equal(online().baseline.remote, null);
+});
+
+test("in_sync holds only when HEAD equals local origin/main and the tree is clean", (t) => {
+  const { git, write, commit, local, run, head } = fixture(t);
+  assert.match(run(["--offline"]), /与 origin\/main 一致且干净 是/);
+
+  write("docs/later.md", "# later");
+  const ahead = commit();
+  git("update-ref", "refs/remotes/origin/main", ahead);
+  git("reset", "-q", "--hard", head);
+  const behind = local();
+  assert.equal(behind.head, head);
+  assert.equal(behind.origin_main, ahead);
+  assert.equal(behind.in_sync, false);
+  assert.match(run(["--offline"]), /与 origin\/main 一致且干净 否/);
+
+  git("update-ref", "refs/remotes/origin/main", head);
+  write("docs/local.md", "# local");
+  const dirty = local();
+  assert.equal(dirty.origin_main, head);
+  assert.equal(dirty.dirty, true);
+  assert.equal(dirty.in_sync, false);
 });
 
 test("missing baseline and gate failures preserve local context without emitting diagnostics", (t) => {

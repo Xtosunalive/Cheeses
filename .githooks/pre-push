@@ -1,6 +1,7 @@
 #!/bin/sh
 # cheeses pre-push hook:
-# 1. Preview approval gate (ADR-101): adding new page/view files requires a `preview/*-approved` git tag.
+# 1. Preview approval gate (ADR-101): adding new page/view files requires a branch-scoped
+#    `preview/vX.Y-approved` tag for the active spec version, or any `preview/*-approved` when no spec is active.
 # 2. Full one-shot verification gate (`pnpm verify`).
 # Activated locally via: git config core.hooksPath .githooks
 
@@ -44,12 +45,29 @@ if [ "${SKIP_PREVIEW_GATE:-0}" != "1" ] && git rev-parse --verify origin/main >/
   NEW_PAGES=$(git diff --name-only --diff-filter=A origin/main...HEAD -- 'apps/web/src/features/*.tsx' 'apps/web/src/features/**/*.tsx' \
     | grep -E '(View|Panel|Page|Overview|Modal)\.tsx$' || true)
   if [ -n "$NEW_PAGES" ]; then
+    # 活跃规格的签收标签名由 check-reuse 按规格文件名给出，读不到门禁时视为没有活跃规格。
+    ACTIVE_TAGS=$(node scripts/check-reuse.mjs --base origin/main --json 2>/dev/null | node -e '
+      let text = "";
+      process.stdin.on("data", (chunk) => (text += chunk)).on("end", () => {
+        let specs = [];
+        try { specs = JSON.parse(text).active_specs ?? []; } catch {}
+        for (const spec of specs) {
+          const version = /v(\d+\.\d+)\.md$/.exec(spec)?.[1];
+          if (version) console.log(`preview/v${version}-approved`);
+        }
+      });
+    ' || true)
     # 仅认指向当前分支新增提交区间（origin/main..HEAD）的签收标签，历史已合入 main 的旧标签绝不放行新分支。
-    APPROVED_TAG=$(git tag --merged HEAD --no-merged origin/main --list 'preview/*-approved' | tail -n 1 || true)
+    APPROVED_TAG=""
+    for tag in $(git tag --merged HEAD --no-merged origin/main --list 'preview/*-approved' || true); do
+      if [ -z "$ACTIVE_TAGS" ] || printf '%s\n' "$ACTIVE_TAGS" | grep -Fxq "$tag"; then
+        APPROVED_TAG="$tag"
+      fi
+    done
     if [ -z "$APPROVED_TAG" ]; then
-      echo "❌ 推送拦截（预览签收闸门 / ADR-101）：检测到当前分支新增页面组件，但本分支提交尚未打预览签收标签（preview/<任务>-approved）："
+      echo "❌ 推送拦截（预览签收闸门 / ADR-101）：检测到当前分支新增页面组件，但本分支提交尚未打预览签收标签（${ACTIVE_TAGS:-preview/<任务>-approved}）："
       echo "$NEW_PAGES"
-      echo "请先完成浅/深双主题样稿截图签收并在当前分支提交上执行：git tag preview/<任务>-approved"
+      echo "请先完成浅/深双主题样稿截图签收并在当前分支提交上执行：git tag ${ACTIVE_TAGS:-preview/<任务>-approved}"
       exit 1
     fi
   fi

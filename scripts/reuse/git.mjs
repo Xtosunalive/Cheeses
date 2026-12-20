@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { ensure } from "./catalog.mjs";
 
 export function git(root, args) {
@@ -12,6 +12,23 @@ export function git(root, args) {
   } catch {
     throw new Error(`Git ${args[0]} 读取失败，请检查基线与完整提交历史`);
   }
+}
+
+// A preview approval tag counts only when it names a commit of this branch: reachable from
+// HEAD and not from the base. Tags on main or on other branches do not count.
+export function tagOnBranch(root, base, tag) {
+  const status = (args) => spawnSync("git", args, { cwd: root, stdio: "ignore" }).status;
+  const resolved = spawnSync(
+    "git",
+    ["rev-parse", "--verify", "--quiet", "--end-of-options", `refs/tags/${tag}^{commit}`],
+    { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+  );
+  if (resolved.status !== 0) return false;
+  const commit = resolved.stdout.trim();
+  return (
+    status(["merge-base", "--is-ancestor", commit, "HEAD"]) === 0 &&
+    status(["merge-base", "--is-ancestor", commit, base]) !== 0
+  );
 }
 
 export function snapshot(root, ref) {
