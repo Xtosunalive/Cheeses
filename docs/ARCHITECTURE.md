@@ -13,9 +13,9 @@
   - **`数据源`**：按 `member_source_dirs[]` 与作者隔离（直访他人 `404`，`Owner` 读记审计）、按路径自写抑制、按域剪枝目录树、划词 1 击暂存/速收模式、`ConceptHoverCard`、统一批量/单篇「AI 发现」与失败红点原地重试；**`v3.6` 新增按文件汇总的「问题文件」视图**（路径 / 原因 / 原段直达〔PII 点击时实时定位行号〕 / 现有域级对外状态：聚合收录失败和 PII 标记。文档检查器保留属性与本文概念，并增加本文引用和反向引用。点击正文文件链接优先打开文档）。
   - **`概念库`（Glossary 工作区）**：左域树（含底部全库配置入口「概念类型 / 别名词典」`v3.5`）+ 右侧「概念｜关联资产」双 Tab + 概念详情 7 个实质 Tab + 表格汇总视图 + 「治理 ▾」下拉（去重候选 / 建图建议 / 清理清单）。
   - **`图谱`**：全库只读 SVG 图谱总览 + 1 跳高亮 + 轻浮卡（严守图谱 0 未确认边）。
-  - **`设置`**：`模型 → 隐私保护（含本机只读 org_directory PII 词源）→ 语义编译（纯配置）→ MCP（多命名令牌有效期/域交集；v3.7 补按库目录授权树与助手视角试查）→ 账号与组织 → 备份与恢复→ 运行日志`。
-  - **外部 AI 客户端（MCP）**：`v3.6` 保持 `stdio` / `POST /mcp` **7 个只读工具白名单零改动**（`Rule 8`）；`v3.7` 预留接入 `domains/passages` 扩至 **9 只读工具**（新增 `search_passages` 400–600 字软上限 + `get_passage_context`）及按库目录授权与主动排除联动（首次默认关闭，排除目录对外同步隐藏存档摘录与关联）。
-- **明确不做**：`v3.7`（MCP 按库目录授权、排除联动、9 只读工具、助手视角试查，留作首期第二阶段 `M39–M40`）；远期（个人百科自动生长、整理规则引擎、跨案例自动诊断与成稿、非 Markdown 格式、ONNX/向量库硬依赖、`v4.0` 多库并发与统一身份、`v4.1` 移动端）；永久不做（AI/概率推测未经人审自动写真身、MCP 写回真身或改写原文、外置独立数据库、强制填表硬模板）。
+  - **`设置`**：`模型 → 隐私保护（含本机只读 org_directory PII 词源）→ 语义编译（纯配置）→ MCP（多命名令牌有效期/域交集；后续版本（ADR-117）补按库目录授权树与助手视角试查）→ 账号与组织 → 备份与恢复→ 运行日志`。
+  - **外部 AI 客户端（MCP）**：`v3.6` 保持 `stdio` / `POST /mcp` **7 个只读工具白名单零改动**（`Rule 8`）；后续版本（ADR-117）预留接入 `domains/passages` 扩至 **9 只读工具**（新增 `search_passages` 400–600 字软上限 + `get_passage_context`）及按库目录授权与主动排除联动（首次默认关闭，排除目录对外同步隐藏存档摘录与关联）。
+- **明确不做**：后续版本（ADR-117，MCP 按库目录授权、排除联动、9 只读工具、助手视角试查，原首期第二阶段 `M39–M40`）；远期（个人百科自动生长、整理规则引擎、跨案例自动诊断与成稿、非 Markdown 格式、ONNX/向量库硬依赖、`v4.0` 多库并发与统一身份、`v4.1` 移动端）；永久不做（AI/概率推测未经人审自动写真身、MCP 写回真身或改写原文、外置独立数据库、强制填表硬模板）。
 
 ---
 
@@ -29,7 +29,7 @@
   5. **本机私有安全层（`.gitignore`）**：`.cheeses/local-security.json`（`0600`，存模型密钥、脱敏开关与 `org_directory_items` 本机只读词源缓存，零出域；人员权威仍在 `collab.sqlite` 的 `org_users`，`org-pii-bridge.ts` 只读查询消歧）+ `.env`。
 ### 读取与变更
 
-- **统一原段取材流水线（`domains/passages/PassageRetrievalService`，双端共用）**：`Stage 0` 查前可见性门禁（`v3.6` 作者+黑名单 / `v3.7` +库级目录授权与排除）→ `Stage 1` 精确无 `*` 编号 + 中文双字覆盖率 FTS5 + 预留 `VectorRecallProvider` 空插槽 → `Stage 2` 词边界核验 + 同段/分散判定 + D4 实践优先校准 → `Stage 3` 可核对的相关线索 + 读模型按行切片/PII 遮蔽 + 含 `library_id` 的稳定游标分页（`v3.7` 注入 400–600 字软上限）。
+- **统一原段取材流水线（`domains/passages/PassageRetrievalService`，双端共用）**：`Stage 0` 查前可见性门禁（`v3.6` 作者+黑名单 / 后续版本 +库级目录授权与排除，ADR-117）→ `Stage 1` 精确无 `*` 编号 + 中文双字覆盖率 FTS5 + 预留 `VectorRecallProvider` 空插槽 → `Stage 2` 词边界核验 + 同段/分散判定 + D4 实践优先校准 → `Stage 3` 可核对的相关线索 + 读模型按行切片/PII 遮蔽 + 含 `library_id` 的稳定游标分页（后续版本注入 400–600 字软上限）。
 
 ### v3.6 文档检索与引用读取
 
@@ -76,7 +76,7 @@ cheeses/
 │   │   ├── passages/                    # 检索、共同线索和问题文件，禁止调用写命令
 │   │   ├── assist/                      # 【v3.0 新，Rule 3 禁导 command】dedupe-detector / relation-suggester / cleanup-scanner / index
 │   │   ├── ai/                          # 【Rule 3 禁导 command】原有 + discovery-job-runner / discovery-chunk-cache
-│   │   ├── mcp/                         # 【Rule 3 禁导 command】read-gate（三路召回；v3.7 接 passages）+ tool-registry + token-registry
+│   │   ├── mcp/                         # 【Rule 3 禁导 command】read-gate（三路召回；后续版本接 passages，ADR-117）+ tool-registry + token-registry
 │   │   ├── governance/                  # TALOS / Steward 审批 / 去重与建图采纳编排（VAL-14 + concept_revisions + decisions.yaml）
 │   │   └── {org,documents,ontology,backup,discovery,search,system}/
 │   └── routes/                          # 薄 Hono 路由（≤200 行，全过 Rule 9）：passages.ts + assist.ts + 原有路由
@@ -87,8 +87,8 @@ cheeses/
 - **单文件上限**：业务源码 ≤ 400 行、薄路由 ≤ 200 行。
 - **`Rule 1–2`**：`core/` 禁反向导 `domains/*`；真身与备份磁盘操作仍经 `core/command` / `core/backup-fs`。
 - **`Rule 3`（`v3.6` 扩列）**：`domains/{discovery,ai,mcp,org,assist,passages}` 物理禁导 `core/command*.ts`。
-- **`Rule 5 / 5c`**：跨切片仅经 `index.ts`；`domains/*` 有向依赖图严格无环（`domains/governance → domains/assist` 单向；`v3.6` `passages` 严禁反向导 `mcp / governance`；`v3.7` 预留 `domains/mcp → domains/passages` 只读单向边）。
-- **`Rule 6–9`**：AntD 主题与 `UI-CHECKLIST.md` 守卫（`ui-hygiene`）；MCP 只读工具白名单（`Rule 8`：`v3.6` 锁死 7 只读工具，`v3.7` 扩至 9 只读工具仍 0 写工具）；全路由认证 + TALOS 风险档，保留正式写操作审计。检索及引用只读。文档体积与路径继续由 `docs-hygiene` 校验。
+- **`Rule 5 / 5c`**：跨切片仅经 `index.ts`；`domains/*` 有向依赖图严格无环（`domains/governance → domains/assist` 单向；`v3.6` `passages` 严禁反向导 `mcp / governance`；后续版本（ADR-117）预留 `domains/mcp → domains/passages` 只读单向边）。
+- **`Rule 6–9`**：AntD 主题与 `UI-CHECKLIST.md` 守卫（`ui-hygiene`）；MCP 只读工具白名单（`Rule 8`：`v3.6` 锁死 7 只读工具，后续版本（ADR-117）扩至 9 只读工具仍 0 写工具）；全路由认证 + TALOS 风险档，保留正式写操作审计。检索及引用只读。文档体积与路径继续由 `docs-hygiene` 校验。
 
 ---
 
