@@ -1,0 +1,400 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+
+const repo = "Xtosunalive/Cheeses";
+const url = `https://github.com/${repo}`;
+const spec = "docs/releases/v3.7.md";
+const manifest = {
+  schema_version: 2,
+  stage: "preflight",
+  next: "复核范围及历史保留承诺",
+  blockers: ["等待裁决"],
+};
+
+function release(reuse = manifest, track = "A") {
+  function block(name, data) {
+    return [
+      `<!-- ${name}:start -->`,
+      "\x60\x60\x60json",
+      JSON.stringify(data),
+      "\x60\x60\x60",
+      `<!-- ${name}:end -->`,
+    ].join("\n");
+  }
+  return [
+    block("derivation-check", { schema_version: 2, track }),
+    block("reuse-check", reuse),
+  ].join("\n");
+}
+
+// Intercept gh (and git ls-remote when the fixture supplies a remote) before loading the CLI,
+// including on Windows. Other Git commands and the checker run as subprocesses.
+function mockGitHub() {
+  const child = require("node:child_process");
+  const spawn = child.spawnSync;
+  child.spawnSync = (command, args, options) => {
+    const github = JSON.parse(process.env.FIXTURE_GITHUB);
+    if (command === "git" && args[0] === "ls-remote" && "remote" in github) {
+      return github.remote === null
+        ? { status: 128, stderr: "PRIVATE_OUTPUT" }
+        : { status: 0, stdout: `${github.remote}\trefs/heads/main\n` };
+    }
+    if (command !== "gh") return spawn(command, args, options);
+    const { prs, issue } = github;
+    const isPr = args.slice(0, 6).join(" ") === "pr list --state open --head rehearsal";
+    const isIssue = args.slice(0, 3).join(" ") === "issue view 42";
+    const data = isPr ? prs : issue;
+    if (
+      (!isPr && !isIssue) ||
+      args[args.indexOf("--repo") + 1] !== "Xtosunalive/Cheeses" ||
+      data === undefined
+    ) {
+      process.exit(99);
+    }
+    return data === null
+      ? { status: 1, stderr: "PRIVATE_OUTPUT" }
+      : { status: 0, stdout: JSON.stringify(data) };
+  };
+  require("node:module").syncBuiltinESMExports();
+}
+
+function fixture(t, objectFormat = "sha1") {
+  const cwd = mkdtempSync(join(tmpdir(), "workflow-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const write = (file, text) => writeFileSync(join(cwd, file), text);
+  const env = {
+    PATH: process.env.PATH,
+    SystemRoot: process.env.SystemRoot,
+    HOME: cwd,
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: join(cwd, "empty.config"),
+  };
+  const git = (...args) => execFileSync("git", args, { cwd, env, encoding: "utf8" }).trim();
+  mkdirSync(join(cwd, "docs/releases"), { recursive: true });
+  mkdirSync(join(cwd, "scripts"));
+  copyFileSync(new URL("./workflow.mjs", import.meta.url), join(cwd, "scripts/workflow.mjs"));
+  write("mock.cjs", `(${mockGitHub.toString()})()`);
+  // FIXTURE_D_SOURCES D sources stay unverified unless D_ROOT reaches the checker.
+  write(
+    "scripts/check-reuse.mjs",
+    [
+      'import { readFileSync } from "node:fs";',
+      'console.error("PRIVATE_OUTPUT", process.cwd());',
+      'const ready = readFileSync("docs/releases/v3.7.md", "utf8").includes(\'"stage":"ready"\');',
+      'const expected = "--spec docs/releases/v3.7.md --base origin/main --json";',
+      'if (process.argv.slice(2).join(" ") !== expected) process.exit(2);',
+      'const sources = Array.from({ length: Number(process.env.FIXTURE_D_SOURCES ?? 0) }, (_, index) => `D:d${index}.md@sha256:${"0".repeat(64)}`);',
+      "const unverified = process.env.D_ROOT ? [] : sources;",
+      "console.log(JSON.stringify({",
+      "  ok: true,",
+      "  ready: ready && !unverified.length,",
+      "  errors: [],",
+      "  private: `PRIVATE_OUTPUT ${process.cwd()}`,",
+      "  derivation: { d_layers: [{ id: '06', sources: ['docs/a.md', ...sources] }], layers: [] },",
+      "  unverified_external_sources: unverified,",
+      "}));",
+    ].join("\n"),
+  );
+  write("package.json", JSON.stringify({ version: "3.6.2" }));
+  write(spec, release());
+  write("docs/releases/v3.6.md", release());
+  write("docs/releases/v3.0.md", "# frozen");
+  write("docs/releases/template.md", release());
+  git("init", "-q", "-b", "rehearsal", `--object-format=${objectFormat}`);
+  function commit() {
+    git("add", ".");
+    git(
+      "-c",
+      "user.name=Fixture",
+      "-c",
+      "user.email=test@example.invalid",
+      "commit",
+      "-qm",
+      "fixture",
+    );
+    return git("rev-parse", "HEAD");
+  }
+  const head = commit();
+  git("update-ref", "refs/remotes/origin/main", head);
+
+  function run(flags, github = {}, expected = 0, extraEnv = {}) {
+    const result = spawnSync(
+      process.execPath,
+      ["--require", "./mock.cjs", "scripts/workflow.mjs", ...flags],
+      {
+        cwd,
+        encoding: "utf8",
+        env: { ...env, ...extraEnv, FIXTURE_GITHUB: JSON.stringify(github) },
+      },
+    );
+    assert.equal(result.status, expected, result.stderr + result.stdout);
+    assert.equal(result.stderr, "");
+    assert.ok(!result.stdout.includes(cwd));
+    assert.doesNotMatch(result.stdout, /PRIVATE_OUTPUT|ghp_|github_pat_/);
+    return flags.includes("--json") ? JSON.parse(result.stdout) : result.stdout;
+  }
+  const local = (expected, extraEnv) => run(["--offline", "--json"], {}, expected, extraEnv);
+  const online = (prs, issue, remote = null, extraEnv = {}) =>
+    run(["--json"], { prs, issue, remote }, 0, extraEnv);
+  return { git, write, commit, run, local, online, head };
+}
+
+test("offline discovery uses stage, exact checker arguments and full SHA without a remote", (t) => {
+  const { local, run, head, git } = fixture(t);
+  const state = local();
+  assert.deepEqual(state, {
+    spec,
+    version: "3.7",
+    head,
+    baseline: { local: head, remote: null },
+    stage: "preflight",
+    track: "A",
+    next: manifest.next,
+    blockers: [...manifest.blockers, "preflight 演练停在 W1 前，W1/F1 尚未授权。"],
+    ready: false,
+    dirty: false,
+    pr: null,
+    ci: "offline",
+    issue: null,
+    valid: true,
+    d_sources: { status: "none", total: 0, unverified: 0 },
+  });
+  assert.match(run(["--offline"]), /规格校验通过.*禁止开工/);
+  assert.deepEqual(run(["--offline", "--require-ready", "--json"], {}, 1), state);
+  assert.equal(git("status", "--porcelain"), "");
+});
+
+test("even zero blockers and a passing checker cannot authorize W1", (t) => {
+  const { write, local, run } = fixture(t);
+  write(spec, release({ ...manifest, blockers: [] }, "B"));
+  const state = local();
+  assert.equal(state.track, "B");
+  assert.equal(state.dirty, true);
+  assert.equal(state.ready, false);
+  assert.match(run(["--offline", "--require-ready"], {}, 1), /W1/);
+});
+
+test("no active release, conflicting stages, ambiguous JSON and invalid metadata fail closed", (t) => {
+  const { git, write, commit, local } = fixture(t);
+  write("docs/releases/v3.8.md", release());
+  assert.match(local(1).blockers.join(), /多个/);
+  rmSync(join(git("rev-parse", "--show-toplevel"), "docs/releases/v3.8.md"));
+  for (const content of [
+    `# preflight\n${release({ schema_version: 1 })}`,
+    "# draft",
+    release() + release(),
+    release().replace('"preflight"', "{"),
+    release({ ...manifest, stage: "approved" }),
+    release({ ...manifest, next: "" }),
+    release({ ...manifest, blockers: "none" }),
+    release(manifest, "X"),
+  ]) {
+    write(spec, content);
+    assert.equal(local(1).valid, false);
+  }
+  write(spec, release());
+  write("package.json", JSON.stringify({ version: "3.7.0" }));
+  git("update-ref", "refs/remotes/origin/main", commit());
+  const released = local(1);
+  assert.equal(released.spec, null);
+  assert.match(released.blockers.join(), /未找到活跃规格/);
+});
+
+test("a patch release on main keeps the next minor spec active, matching check-reuse", (t) => {
+  const { git, write, commit, local } = fixture(t);
+  write("package.json", JSON.stringify({ version: "3.6.9" }));
+  git("update-ref", "refs/remotes/origin/main", commit());
+  const state = local();
+  assert.equal(state.spec, spec);
+  assert.equal(state.valid, true);
+});
+
+test("baseline reports local origin/main and blocks only when a readable remote differs", (t) => {
+  const { git, head, local, online, run } = fixture(t);
+  const bare = `${git("rev-parse", "--show-toplevel")}/remote.git`;
+  git("init", "-q", "--bare", bare);
+  git("remote", "add", "origin", bare);
+  git("push", "-q", bare, "HEAD:refs/heads/main");
+  assert.deepEqual(local().baseline, { local: head, remote: null });
+  assert.deepEqual(run(["--json"]).baseline, { local: head, remote: head });
+  assert.doesNotMatch(run(["--json"]).blockers.join(), /fetch/);
+  const behind = online(undefined, undefined, "b".repeat(40));
+  assert.equal(behind.baseline.remote, "b".repeat(40));
+  assert.match(behind.blockers.join(), /本地基线落后，请 fetch/);
+  assert.equal(online().baseline.remote, null);
+});
+
+test("missing baseline and gate failures preserve local context without emitting diagnostics", (t) => {
+  const { git, write, local, run } = fixture(t);
+  git("update-ref", "-d", "refs/remotes/origin/main");
+  assert.match(local(1).blockers.join(), /origin\/main/);
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  write("scripts/check-reuse.mjs", 'throw new Error("PRIVATE_OUTPUT");');
+  const state = local(1);
+  assert.equal(state.spec, spec);
+  assert.equal(state.ready, false);
+  assert.match(run(["--offline"], {}, 1), /check-reuse/);
+});
+
+test("private paths and tokens in free text stay out of dashboard and console", (t) => {
+  const { write, local, run } = fixture(t);
+  for (const secret of [
+    join(tmpdir(), "PRIVATE_OUTPUT"),
+    "ghp_PRIVATE_OUTPUT",
+    "C:\\PRIVATE_OUTPUT",
+  ]) {
+    write(spec, release({ ...manifest, next: secret }));
+    assert.equal(local(1).valid, false);
+    write(spec, release({ ...manifest, blockers: [secret] }));
+    run(["--offline"], {}, 1);
+  }
+});
+
+function githubFixture(t) {
+  const fixtureRepo = fixture(t);
+  fixtureRepo.git("remote", "add", "origin", `git@github.com:${repo}.git`);
+  const jobs = ["changes", "quality", "unit-build", "e2e", "windows-gate"].map((name) => ({
+    name,
+    workflowName: "CI",
+    status: "COMPLETED",
+    conclusion: "SUCCESS",
+  }));
+  const pr = {
+    headRefName: "rehearsal",
+    headRefOid: fixtureRepo.head,
+    isCrossRepository: false,
+    url: `${url}/pull/7`,
+    statusCheckRollup: jobs,
+    body: "PRIVATE_OUTPUT #99\n- 关联 Issue（仅写 #N）：",
+  };
+  return { ...fixtureRepo, jobs, pr };
+}
+
+test("offline, failed GitHub, no PR, forks and detached HEAD still allow local recovery", (t) => {
+  const { online, local, pr, git } = githubFixture(t);
+  assert.equal(local().ci, "offline");
+  assert.equal(online(null).ci, "unknown");
+  assert.equal(online([]).ci, "no-pr");
+  assert.equal(
+    online([
+      { ...pr, isCrossRepository: true },
+      { ...pr, headRefName: "main" },
+    ]).pr,
+    null,
+  );
+  assert.equal(online([pr, { ...pr, url: `${url}/pull/8` }]).pr, null);
+  git("remote", "set-url", "origin", `https://example.invalid/${repo}`);
+  assert.equal(online().pr, null);
+  git("remote", "set-url", "origin", url);
+  git("switch", "--quiet", "--detach");
+  assert.equal(online().valid, true);
+});
+
+test("SHA-256 repositories match 64-character PR heads", (t) => {
+  const { git, head, online } = fixture(t, "sha256");
+  git("remote", "add", "origin", url);
+  assert.equal(head.length, 64);
+  const pr = {
+    headRefName: "rehearsal",
+    headRefOid: head,
+    isCrossRepository: false,
+    url: `${url}/pull/7`,
+    statusCheckRollup: ["changes", "quality", "unit-build", "e2e", "windows-gate"].map((name) => ({
+      name,
+      workflowName: "CI",
+      status: "COMPLETED",
+      conclusion: "SUCCESS",
+    })),
+  };
+  const state = online([pr]);
+  assert.deepEqual(state.pr, { url: pr.url, headRefOid: head });
+  assert.equal(state.ci, "success");
+  assert.equal(online([{ ...pr, headRefOid: "c".repeat(64) }]).ci, "stale");
+  assert.equal(online([{ ...pr, headRefOid: "c".repeat(63) }]).pr, null);
+});
+
+test("ready stage passes --ready and authorizes only a clean, matching, green PR", (t) => {
+  const { write, commit, local, online, run, pr, jobs } = githubFixture(t);
+  write(spec, release({ ...manifest, stage: "ready", blockers: [] }));
+  const head = commit();
+  const current = { ...pr, headRefOid: head };
+  const state = online([current]);
+  assert.equal(state.stage, "ready");
+  assert.equal(state.valid, true);
+  assert.equal(state.ci, "success");
+  assert.deepEqual(state.blockers, []);
+  assert.equal(state.ready, true);
+  assert.match(run(["--require-ready"], { prs: [current], remote: null }), /可以开工/);
+  assert.equal(local().ready, false);
+  assert.equal(online([pr]).ready, false);
+  assert.equal(online([{ ...current, statusCheckRollup: jobs.slice(1) }]).ready, false);
+  assert.equal(online([current], undefined, "d".repeat(40)).ready, false);
+  write("untracked", "dirty");
+  const dirty = online([current]);
+  assert.equal(dirty.ready, false);
+  assert.match(dirty.blockers.join(), /未提交/);
+});
+
+test("unverified D sources keep the spec valid, block W1 and clear once D_ROOT is inherited", (t) => {
+  const { write, commit, online, run, pr } = githubFixture(t);
+  write(spec, release({ ...manifest, stage: "ready", blockers: [] }));
+  const head = commit();
+  const current = { ...pr, headRefOid: head };
+  const withSources = { FIXTURE_D_SOURCES: "3" };
+  const unverified = online([current], undefined, null, withSources);
+  assert.equal(unverified.valid, true);
+  assert.equal(unverified.ready, false);
+  assert.deepEqual(unverified.d_sources, { status: "unverified", total: 3, unverified: 3 });
+  assert.match(unverified.blockers.join(), /D 来源 3 条未核验，请设置 D_ROOT/);
+  assert.match(run(["--offline"], {}, 0, withSources), /D 来源 unverified 3\/3 未核验/);
+
+  const verified = online([current], undefined, null, { ...withSources, D_ROOT: "d-root" });
+  assert.deepEqual(verified.d_sources, { status: "verified", total: 3, unverified: 0 });
+  assert.deepEqual(verified.blockers, []);
+  assert.equal(verified.ready, true);
+});
+
+test("only verified PR links supply issue state, never arbitrary mentions or template fields", (t) => {
+  const { online, pr } = githubFixture(t);
+  const issue = { url: `${url}/issues/42`, state: "OPEN" };
+  assert.equal(online([pr]).issue, null);
+  assert.equal(
+    online([{ ...pr, closingIssuesReferences: [{ url: "https://example.invalid/issues/42" }] }])
+      .issue,
+    null,
+  );
+  const linked = { ...pr, body: `${pr.body} #42` };
+  const result = online([linked], issue);
+  assert.deepEqual(result.issue, { url: issue.url });
+  assert.deepEqual(result.pr, { url: pr.url, headRefOid: pr.headRefOid });
+  assert.equal(result.ci, "success");
+  assert.equal(result.ready, false);
+  const closed = online([{ ...pr, closingIssuesReferences: [issue] }], {
+    ...issue,
+    state: "CLOSED",
+  });
+  assert.match(closed.blockers.join(), /已关闭/);
+  assert.equal(online([linked], null).issue, null);
+  assert.equal(online([linked], { ...issue, url: `${url}/issues/43` }).issue, null);
+});
+
+test("stale, incomplete, pending, failed and dirty checks cannot report current success", (t) => {
+  const { online, pr, jobs, git, write } = githubFixture(t);
+  const previous = "a".repeat(40);
+  assert.equal(online([{ ...pr, headRefOid: previous }]).ci, "stale");
+  const ci = (statusCheckRollup) => online([{ ...pr, statusCheckRollup }]).ci;
+  assert.equal(ci([]), "unknown");
+  assert.equal(ci(jobs.slice(1)), "partial");
+  assert.equal(ci([...jobs, { ...jobs[0], headSha: previous }]), "stale");
+  assert.equal(ci([...jobs, { ...jobs[0], status: "QUEUED" }]), "pending");
+  assert.equal(ci([...jobs, { ...jobs[0], conclusion: "FAILURE" }]), "failure");
+  assert.equal(ci([...jobs, { ...jobs[0], conclusion: "SKIPPED" }]), "partial");
+  write("untracked", "PRIVATE_OUTPUT");
+  assert.equal(ci(jobs), "dirty");
+  git("add", "untracked");
+  assert.equal(ci(jobs), "dirty");
+});

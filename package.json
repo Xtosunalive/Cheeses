@@ -21,7 +21,9 @@
     "test": "pnpm run build:shared && vitest run",
     "test:watch": "vitest",
     "test:e2e": "pnpm run build:shared && tsx tests/e2e/api-e2e.ts && tsx tests/e2e/mcp-protocols.test.ts && tsx tests/e2e/library-switch.api.test.ts && playwright test --config tests/e2e/playwright.config.ts",
-    "verify": "pnpm lint && pnpm typecheck && pnpm check:deadcode && pnpm build && pnpm test"
+    "check:reuse": "node scripts/check-reuse.mjs --base origin/main && node --test scripts/check-reuse.test.mjs scripts/workflow.test.mjs",
+    "verify": "pnpm check:reuse && pnpm lint && pnpm typecheck && pnpm check:deadcode && pnpm build && pnpm test",
+    "workflow": "node scripts/workflow.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",

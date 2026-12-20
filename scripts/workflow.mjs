@@ -1,0 +1,301 @@
+import { spawnSync } from "node:child_process";
+import { readFileSync, readdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const repo = "Xtosunalive/Cheeses";
+const flags = process.argv.slice(2);
+const offline = flags.includes("--offline");
+const SHA = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
+const RELEASE = /^v(\d+)\.(\d+)\.md$/;
+const state = {
+  spec: null,
+  version: null,
+  head: null,
+  baseline: { local: null, remote: null },
+  stage: null,
+  track: null,
+  next: "核对 docs/releases 下唯一活跃规格的 reuse-check.stage。",
+  blockers: [],
+  ready: false,
+  dirty: true,
+  pr: null,
+  ci: offline ? "offline" : "unknown",
+  issue: null,
+  valid: false,
+  d_sources: null,
+};
+
+// Never forward diagnostics, paths, branch names or raw GitHub responses to the dashboard.
+function run(command, argv) {
+  const result = spawnSync(command, argv, {
+    cwd: root,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+    env: {
+      ...process.env,
+      GIT_OPTIONAL_LOCKS: "0",
+      GH_HOST: "github.com",
+      GH_PROMPT_DISABLED: "1",
+    },
+    timeout: command === "gh" || argv[0] === "ls-remote" ? 10000 : 30000,
+  });
+  return result.status === 0 ? result.stdout.trim() : null;
+}
+
+function block(source, name) {
+  const parts = source.split(`<!-- ${name}:start -->`);
+  const end = `<!-- ${name}:end -->`;
+  if (parts.length !== 2 || source.split(end).length !== 2 || !parts[1].includes(end)) return null;
+  const match = parts[1]
+    .split(end)[0]
+    .trim()
+    .match(/^\x60{3}json\s+([\s\S]+?)\s*\x60{3}$/);
+  return match && JSON.parse(match[1]);
+}
+
+// Mirror check-reuse: only releases above the fork point's package.json major.minor are active,
+// so patch releases on main never freeze the next minor's spec.
+function activeSpecs() {
+  const base = run("git", ["merge-base", "origin/main", "HEAD"]);
+  const { version } = JSON.parse(run("git", ["show", `${base}:package.json`]));
+  const [major, minor] = /^(\d+)\.(\d+)\.\d+$/.exec(version).slice(1).map(Number);
+  const active = [];
+  for (const name of readdirSync(`${root}docs/releases`)) {
+    const match = RELEASE.exec(name);
+    if (!match) continue;
+    const [specMajor, specMinor] = match.slice(1).map(Number);
+    if (specMajor < major || (specMajor === major && specMinor <= minor)) continue;
+    active.push({ spec: `docs/releases/${name}`, version: `${specMajor}.${specMinor}` });
+  }
+  return active;
+}
+
+function safeText(value) {
+  const privateText =
+    /file:\/\/|(?:^|[^\w.])(?:[a-z]:)?[\\/]|gh[pousr]_|github_pat_|sk-|bearer\s|(?:key|token|password|secret)\s*[:=]/i;
+  const hasControlCharacter = [...String(value)].some((character) => {
+    const code = character.charCodeAt(0);
+    return code <= 31 || code === 127;
+  });
+  return (
+    typeof value === "string" && value.trim() && !hasControlCharacter && !privateText.test(value)
+  );
+}
+
+function recover() {
+  const active = activeSpecs();
+  if (active.length !== 1) {
+    state.blockers.push(
+      active.length ? "多个活跃规格冲突，请确认唯一 stage。" : "未找到活跃规格。",
+    );
+    return;
+  }
+  const [{ spec, version }] = active;
+  const source = readFileSync(root + spec, "utf8");
+  const manifest = block(source, "reuse-check");
+  state.spec = spec;
+  state.version = version;
+  const derivation = block(source, "derivation-check");
+  if (derivation?.schema_version === 2 && ["A", "B"].includes(derivation.track)) {
+    state.track = derivation.track;
+  }
+  if (["preflight", "ready"].includes(manifest?.stage)) state.stage = manifest.stage;
+  if (
+    manifest?.schema_version !== 2 ||
+    !state.stage ||
+    !state.track ||
+    !safeText(manifest.next) ||
+    !Array.isArray(manifest.blockers) ||
+    !manifest.blockers.every(safeText)
+  ) {
+    state.blockers.push("请核对 v2 规格的阶段、轨道、阻塞和下一步，并移除敏感内容。");
+    return;
+  }
+  state.next = manifest.next;
+  state.blockers = [...manifest.blockers];
+  // The structure check decides valid. Unverified D sources are their own status: D_ROOT is
+  // inherited from this process when set, otherwise the sources stay unverified and W1 stays closed.
+  const gate = ["scripts/check-reuse.mjs", "--spec", spec, "--base", "origin/main", "--json"];
+  let report = null;
+  try {
+    report = JSON.parse(run(process.execPath, gate));
+  } catch {
+    report = null;
+  }
+  if (report?.ok !== true) {
+    state.blockers.push("check-reuse 校验失败，请用当前规格和 origin/main 复查。");
+  } else {
+    state.valid = true;
+    const layers = [...(report.derivation?.d_layers ?? []), ...(report.derivation?.layers ?? [])];
+    const total = new Set(
+      layers.flatMap((layer) => layer.sources ?? []).filter((source) => source.startsWith("D:")),
+    ).size;
+    const unverified = Array.isArray(report.unverified_external_sources)
+      ? report.unverified_external_sources.length
+      : total;
+    const status = total === 0 ? "none" : unverified ? "unverified" : "verified";
+    state.d_sources = { status, total, unverified };
+    if (unverified)
+      state.blockers.push(`D 来源 ${unverified} 条未核验，请设置 D_ROOT 指向 D 根目录后复查。`);
+    else if (state.stage === "ready" && report.ready !== true)
+      state.blockers.push("check-reuse 开工条件未通过，请用 --ready 复查。");
+  }
+  // Preflight is a rehearsal even when the list of design blockers is empty.
+  if (state.stage === "preflight")
+    state.blockers.push("preflight 演练停在 W1 前，W1/F1 尚未授权。");
+}
+
+function observeBaseline() {
+  const listing = run("git", ["ls-remote", "origin", "refs/heads/main"]) ?? "";
+  const remote = /^([a-f0-9]{40}|[a-f0-9]{64})\trefs\/heads\/main$/.exec(listing)?.[1];
+  if (!remote) return;
+  state.baseline.remote = remote;
+  if (remote !== state.baseline.local) state.blockers.push("本地基线落后，请 fetch。");
+}
+
+// Only a passing --ready gate on a clean HEAD that matches the PR head with green CI may authorize W1.
+function decideReady() {
+  if (state.stage !== "ready" || !state.valid) return;
+  if (state.dirty) state.blockers.push("工作树有未提交改动，请提交并推送后复查。");
+  if (state.ci !== "success" || state.pr?.headRefOid !== state.head) {
+    state.blockers.push("PR 头须与 HEAD 一致且 CI 全部通过。");
+  }
+  state.ready = state.blockers.length === 0;
+}
+
+function gh(argv, fields) {
+  return JSON.parse(run("gh", [...argv, "--repo", repo, "--json", fields]));
+}
+
+function linkedIssue(pr) {
+  const numbers = new Set();
+  for (const issue of pr.closingIssuesReferences ?? []) {
+    const id = /^https:\/\/github\.com\/Xtosunalive\/Cheeses\/issues\/([1-9]\d*)$/i.exec(
+      issue.url,
+    )?.[1];
+    if (id) numbers.add(id);
+  }
+  // The PR template uses plain #N without auto-closing keywords.
+  const field = /^\s*[-*]?\s*关联\s*(?:Issue|单号)(?:（[^）\n]*）)?\s*[:：]\s*#([1-9]\d*)\s*$/gim;
+  for (const match of (pr.body ?? "").matchAll(field)) numbers.add(match[1]);
+  if (numbers.size === 0) return;
+  if (numbers.size > 1) {
+    state.blockers.push("PR 关联多张单，请核对接续目标。");
+    return;
+  }
+  const [number] = numbers;
+  const issue = gh(["issue", "view", number], "url,state");
+  const url = `https://github.com/${repo}/issues/${number}`;
+  if (
+    issue?.url?.toLowerCase() !== url.toLowerCase() ||
+    !["OPEN", "CLOSED"].includes(issue.state)
+  ) {
+    state.blockers.push("无法核实 PR 关联单。");
+    return;
+  }
+  state.issue = { url };
+  if (issue.state === "CLOSED") state.blockers.push("PR 关联单已关闭，请核对接续目标。");
+}
+
+// Read the rollup and headRefOid together so a later push cannot mix two PR snapshots.
+function ciStatus(pr) {
+  if (pr.headRefOid !== state.head) return "stale";
+  if (state.dirty) return "dirty";
+  const jobs = (pr.statusCheckRollup ?? []).filter((job) => job.workflowName === "CI");
+  if (!jobs.length) return "unknown";
+  if (jobs.some((job) => job.headSha && job.headSha !== state.head)) return "stale";
+  if (
+    jobs.some((job) =>
+      ["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED"].includes(job.conclusion),
+    )
+  )
+    return "failure";
+  if (jobs.some((job) => job.status !== "COMPLETED")) return "pending";
+  const required = ["changes", "quality", "unit-build", "e2e", "windows-gate"];
+  if (
+    !required.every((name) => jobs.some((job) => job.name === name)) ||
+    jobs.some((job) => job.conclusion !== "SUCCESS")
+  )
+    return "partial";
+  return "success";
+}
+
+function observeGitHub() {
+  const branch = run("git", ["branch", "--show-current"]);
+  const origin = run("git", ["remote", "get-url", "origin"]);
+  if (
+    !branch ||
+    !/^(?:https:\/\/github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])Xtosunalive\/Cheeses(?:\.git)?$/i.test(
+      origin,
+    )
+  )
+    return;
+  const prs = gh(
+    ["pr", "list", "--state", "open", "--head", branch],
+    "url,headRefName,headRefOid,isCrossRepository,statusCheckRollup,closingIssuesReferences,body",
+  );
+  const matches = prs.filter(
+    (pr) =>
+      pr.headRefName === branch &&
+      pr.isCrossRepository === false &&
+      /^https:\/\/github\.com\/Xtosunalive\/Cheeses\/pull\/[1-9]\d*$/i.test(pr.url) &&
+      SHA.test(pr.headRefOid),
+  );
+  if (matches.length !== 1) {
+    if (!matches.length) state.ci = "no-pr";
+    else state.blockers.push("当前分支有多个开放 PR，请核对接续目标。");
+    return;
+  }
+  const [pr] = matches;
+  state.pr = { url: pr.url, headRefOid: pr.headRefOid };
+  state.ci = ciStatus(pr);
+  linkedIssue(pr);
+}
+
+state.head = run("git", ["rev-parse", "--verify", "HEAD"]);
+state.baseline.local = run("git", ["rev-parse", "--verify", "origin/main^{commit}"]);
+const status = run("git", ["status", "--porcelain", "--untracked-files=normal"]);
+state.dirty = status !== "";
+if (!state.head || status === null) {
+  state.blockers.push("无法核实 Git 提交和工作树状态。");
+} else {
+  if (!state.baseline.local) {
+    state.blockers.push("本地缺少可读的 origin/main，无法核对基线。");
+  } else {
+    try {
+      recover();
+    } catch {
+      state.blockers.push("无法读取版本规格或基线版本，请检查 JSON 区块及 package.json。");
+    }
+  }
+  if (!offline) {
+    observeBaseline();
+    try {
+      observeGitHub();
+    } catch {
+      state.blockers.push("GitHub 查询失败，仅供本地接续。");
+    }
+  }
+  decideReady();
+}
+
+if (flags.includes("--json")) {
+  console.log(JSON.stringify(state));
+} else {
+  console.log(state.spec ?? "无唯一活跃规格", state.stage ?? "", state.track ?? "");
+  console.log("HEAD", state.head, state.dirty ? "工作树有变动" : "工作树干净");
+  console.log("origin/main", state.baseline.local ?? "—", "远端", state.baseline.remote ?? "—");
+  console.log("PR", state.pr?.url ?? "—", state.pr?.headRefOid ?? "", "CI", state.ci);
+  console.log("Issue", state.issue?.url ?? "—");
+  console.log(state.valid ? "规格校验通过" : "规格校验失败", state.ready ? "可以开工" : "禁止开工");
+  if (state.d_sources)
+    console.log(
+      "D 来源",
+      state.d_sources.status,
+      `${state.d_sources.unverified}/${state.d_sources.total} 未核验`,
+    );
+  for (const reason of state.blockers) console.log("-", reason);
+  console.log("下一步", state.next);
+}
+if (!state.valid || (flags.includes("--require-ready") && !state.ready)) process.exitCode = 1;
