@@ -50,12 +50,14 @@ function mockGitHub() {
         : { status: 0, stdout: `${github.remote}\trefs/heads/main\n` };
     }
     if (command !== "gh") return spawn(command, args, options);
-    const { prs, issue } = github;
+    const { prs, issue, runs } = github;
     const isPr = args.slice(0, 6).join(" ") === "pr list --state open --head rehearsal";
     const isIssue = args.slice(0, 3).join(" ") === "issue view 42";
-    const data = isPr ? prs : issue;
+    const isRun =
+      args.slice(0, 8).join(" ") === "run list --workflow CI --branch main --event push";
+    const data = isPr ? prs : isIssue ? issue : runs;
     if (
-      (!isPr && !isIssue) ||
+      (!isPr && !isIssue && !isRun) ||
       args[args.indexOf("--repo") + 1] !== "Xtosunalive/Cheeses" ||
       data === undefined
     ) {
@@ -90,14 +92,16 @@ function fixture(t, objectFormat = "sha1") {
     [
       'import { readFileSync } from "node:fs";',
       'console.error("PRIVATE_OUTPUT", process.cwd());',
-      'const ready = readFileSync("docs/releases/v3.7.md", "utf8").includes(\'"stage":"ready"\');',
+      'const release = readFileSync("docs/releases/v3.7.md", "utf8");',
+      'const ready = release.includes(\'"stage":"ready"\');',
+      "const blocked = !release.includes('\"blockers\":[]');",
       'const expected = "--spec docs/releases/v3.7.md --base origin/main --json";',
       'if (process.argv.slice(2).join(" ") !== expected) process.exit(2);',
       'const sources = Array.from({ length: Number(process.env.FIXTURE_D_SOURCES ?? 0) }, (_, index) => `D:d${index}.md@sha256:${"0".repeat(64)}`);',
       "const unverified = process.env.D_ROOT ? [] : sources;",
       "console.log(JSON.stringify({",
       "  ok: true,",
-      "  ready: ready && !unverified.length,",
+      "  ready: ready && !blocked && !unverified.length,",
       "  errors: [],",
       "  private: `PRIVATE_OUTPUT ${process.cwd()}`,",
       "  derivation: { d_layers: [{ id: '06', sources: ['docs/a.md', ...sources] }], layers: [] },",
@@ -146,7 +150,8 @@ function fixture(t, objectFormat = "sha1") {
   const local = (expected, extraEnv) => run(["--offline", "--json"], {}, expected, extraEnv);
   const online = (prs, issue, remote = null, extraEnv = {}) =>
     run(["--json"], { prs, issue, remote }, 0, extraEnv);
-  return { git, write, commit, run, local, online, head };
+  const onMain = (runs) => run(["--json"], { remote: null, runs });
+  return { git, write, commit, run, local, online, onMain, head };
 }
 
 test("offline discovery uses stage, exact checker arguments and full SHA without a remote", (t) => {
@@ -367,6 +372,37 @@ test("ready stage passes --ready and authorizes only a clean, matching, green PR
   const dirty = online([current]);
   assert.equal(dirty.ready, false);
   assert.match(dirty.blockers.join(), /未提交/);
+});
+
+test("a clean main in sync with origin/main reads push CI and keeps only the spec blockers", (t) => {
+  const { git, write, commit, onMain } = githubFixture(t);
+  const blockers = ["证据区预览待本人确认"];
+  write(spec, release({ ...manifest, stage: "ready", blockers }));
+  const head = commit();
+  git("update-ref", "refs/remotes/origin/main", head);
+  git("switch", "-q", "-c", "main");
+  const pushRun = { headSha: head, status: "completed", conclusion: "success" };
+  const state = onMain([pushRun]);
+  assert.equal(state.in_sync, true);
+  assert.equal(state.ci, "success");
+  assert.equal(state.pr, null);
+  assert.deepEqual(state.blockers, blockers);
+  assert.equal(state.ready, false);
+
+  const failed = onMain([{ ...pushRun, conclusion: "failure" }]);
+  assert.equal(failed.ci, "failure");
+  assert.deepEqual(failed.blockers, [...blockers, "main 当前提交的 push CI 须全部通过。"]);
+});
+
+test("off main the PR head blocker still appears for a ready spec with blockers", (t) => {
+  const { write, commit, online, pr } = githubFixture(t);
+  const blockers = ["证据区预览待本人确认"];
+  write(spec, release({ ...manifest, stage: "ready", blockers }));
+  commit();
+  const state = online([pr]);
+  assert.equal(state.in_sync, false);
+  assert.equal(state.ci, "stale");
+  assert.deepEqual(state.blockers, [...blockers, "PR 头须与 HEAD 一致且 CI 全部通过。"]);
 });
 
 test("unverified D sources keep the spec valid, block W1 and clear once D_ROOT is inherited", (t) => {

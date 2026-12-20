@@ -29,14 +29,19 @@ const state = {
   in_sync: false,
 };
 
+// True on a main checkout that equals origin/main and is clean. There is no PR there, so CI comes
+// from the push run on main and branch-scoped preview tags do not apply.
+let onMain = false;
+
 // Never forward diagnostics, paths, branch names or raw GitHub responses to the dashboard.
-function run(command, argv) {
+function run(command, argv, extraEnv = {}) {
   const result = spawnSync(command, argv, {
     cwd: root,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
     env: {
       ...process.env,
+      ...extraEnv,
       GIT_OPTIONAL_LOCKS: "0",
       GH_HOST: "github.com",
       GH_PROMPT_DISABLED: "1",
@@ -122,7 +127,8 @@ function recover() {
   const gate = ["scripts/check-reuse.mjs", "--spec", spec, "--base", "origin/main", "--json"];
   let report = null;
   try {
-    report = JSON.parse(run(process.execPath, gate));
+    // Main skips the branch-scoped preview tag check, as the post-merge CI run on main does.
+    report = JSON.parse(run(process.execPath, gate, onMain ? { REUSE_PREVIEW_GATE: "0" } : {}));
   } catch {
     report = null;
   }
@@ -139,9 +145,17 @@ function recover() {
       : total;
     const status = total === 0 ? "none" : unverified ? "unverified" : "verified";
     state.d_sources = { status, total, unverified };
+    // A failed ready gate whose only cause is the spec's own blockers adds nothing new. A missing
+    // preview tag on this branch is a cause of its own.
+    const previewMissing =
+      report.preview?.required === true && report.preview.tag_on_branch !== true && !onMain;
     if (unverified)
       state.blockers.push(`D 来源 ${unverified} 条未核验，请设置 D_ROOT 指向 D 根目录后复查。`);
-    else if (state.stage === "ready" && report.ready !== true)
+    else if (
+      state.stage === "ready" &&
+      report.ready !== true &&
+      (previewMissing || !manifest.blockers.length)
+    )
       state.blockers.push("check-reuse 开工条件未通过，请用 --ready 复查。");
   }
   // Preflight is a rehearsal even when the list of design blockers is empty.
@@ -161,7 +175,9 @@ function observeBaseline() {
 function decideReady() {
   if (state.stage !== "ready" || !state.valid) return;
   if (state.dirty) state.blockers.push("工作树有未提交改动，请提交并推送后复查。");
-  if (state.ci !== "success" || state.pr?.headRefOid !== state.head) {
+  if (onMain) {
+    if (state.ci !== "success") state.blockers.push("main 当前提交的 push CI 须全部通过。");
+  } else if (state.ci !== "success" || state.pr?.headRefOid !== state.head) {
     state.blockers.push("PR 头须与 HEAD 一致且 CI 全部通过。");
   }
   state.ready = state.blockers.length === 0;
@@ -224,6 +240,32 @@ function ciStatus(pr) {
   return "success";
 }
 
+// The latest push run of CI for HEAD on main. Jobs are not listed, the run conclusion covers them.
+function mainCiStatus() {
+  const runs = gh(
+    [
+      "run",
+      "list",
+      "--workflow",
+      "CI",
+      "--branch",
+      "main",
+      "--event",
+      "push",
+      "--commit",
+      state.head,
+      "--limit",
+      "1",
+    ],
+    "headSha,status,conclusion",
+  );
+  const [latest] = runs;
+  if (!latest) return "unknown";
+  if (latest.headSha !== state.head) return "stale";
+  if (latest.status !== "completed") return "pending";
+  return latest.conclusion === "success" ? "success" : "failure";
+}
+
 function observeGitHub() {
   const branch = run("git", ["branch", "--show-current"]);
   const origin = run("git", ["remote", "get-url", "origin"]);
@@ -234,6 +276,10 @@ function observeGitHub() {
     )
   )
     return;
+  if (onMain) {
+    state.ci = mainCiStatus();
+    return;
+  }
   const prs = gh(
     ["pr", "list", "--state", "open", "--head", branch],
     "url,headRefName,headRefOid,isCrossRepository,statusCheckRollup,closingIssuesReferences,body",
@@ -262,6 +308,7 @@ const status = run("git", ["status", "--porcelain", "--untracked-files=normal"])
 state.dirty = status !== "";
 state.origin_main = state.baseline.local;
 state.in_sync = Boolean(state.head && state.head === state.origin_main && status === "");
+onMain = state.in_sync && run("git", ["branch", "--show-current"]) === "main";
 if (!state.head || status === null) {
   state.blockers.push("无法核实 Git 提交和工作树状态。");
 } else {
