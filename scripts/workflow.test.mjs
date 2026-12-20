@@ -86,7 +86,8 @@ function fixture(t, objectFormat = "sha1") {
   mkdirSync(join(cwd, "scripts"));
   copyFileSync(new URL("./workflow.mjs", import.meta.url), join(cwd, "scripts/workflow.mjs"));
   write("mock.cjs", `(${mockGitHub.toString()})()`);
-  // FIXTURE_D_SOURCES D sources stay unverified unless D_ROOT reaches the checker.
+  // FIXTURE_D_SOURCES D sources stay unverified unless D_ROOT reaches the checker. With D_ROOT,
+  // FIXTURE_D_MISMATCH and FIXTURE_D_UNCOMMITTED list paths that differ from D origin/main.
   write(
     "scripts/check-reuse.mjs",
     [
@@ -97,15 +98,20 @@ function fixture(t, objectFormat = "sha1") {
       "const blocked = !release.includes('\"blockers\":[]');",
       'const expected = "--spec docs/releases/v3.7.md --base origin/main --json";',
       'if (process.argv.slice(2).join(" ") !== expected) process.exit(2);',
-      'const sources = Array.from({ length: Number(process.env.FIXTURE_D_SOURCES ?? 0) }, (_, index) => `D:d${index}.md@sha256:${"0".repeat(64)}`);',
-      "const unverified = process.env.D_ROOT ? [] : sources;",
+      "const total = Number(process.env.FIXTURE_D_SOURCES ?? 0);",
+      "const list = (name) => (process.env.D_ROOT ? (process.env[name] ?? '').split(',').filter(Boolean) : []);",
+      "const uncommitted = list('FIXTURE_D_UNCOMMITTED');",
+      "const mismatch = list('FIXTURE_D_MISMATCH');",
+      "let status = 'verified';",
+      "if (total && !process.env.D_ROOT) status = 'unverified';",
+      "else if (uncommitted.length) status = 'uncommitted';",
+      "else if (mismatch.length) status = 'mismatch';",
       "console.log(JSON.stringify({",
       "  ok: true,",
-      "  ready: ready && !blocked && !unverified.length,",
+      "  ready: ready && !blocked && status === 'verified',",
       "  errors: [],",
       "  private: `PRIVATE_OUTPUT ${process.cwd()}`,",
-      "  derivation: { d_layers: [{ id: '06', sources: ['docs/a.md', ...sources] }], layers: [] },",
-      "  unverified_external_sources: unverified,",
+      "  d_sources: { status, total, uncommitted, mismatch },",
       "}));",
     ].join("\n"),
   );
@@ -172,7 +178,7 @@ test("offline discovery uses stage, exact checker arguments and full SHA without
     ci: "offline",
     issue: null,
     valid: true,
-    d_sources: { status: "none", total: 0, unverified: 0 },
+    d_sources: { status: "verified", total: 0, uncommitted: [], mismatch: [] },
     origin_main: head,
     in_sync: true,
   });
@@ -414,14 +420,67 @@ test("unverified D sources keep the spec valid, block W1 and clear once D_ROOT i
   const unverified = online([current], undefined, null, withSources);
   assert.equal(unverified.valid, true);
   assert.equal(unverified.ready, false);
-  assert.deepEqual(unverified.d_sources, { status: "unverified", total: 3, unverified: 3 });
+  assert.deepEqual(unverified.d_sources, {
+    status: "unverified",
+    total: 3,
+    uncommitted: [],
+    mismatch: [],
+  });
   assert.match(unverified.blockers.join(), /D 来源 3 条未核验，请设置 D_ROOT/);
-  assert.match(run(["--offline"], {}, 0, withSources), /D 来源 unverified 3\/3 未核验/);
+  assert.match(
+    run(["--offline"], {}, 0, withSources),
+    /D 来源 unverified 共 3 条 未提交 0 不一致 0/,
+  );
 
   const verified = online([current], undefined, null, { ...withSources, D_ROOT: "d-root" });
-  assert.deepEqual(verified.d_sources, { status: "verified", total: 3, unverified: 0 });
+  assert.deepEqual(verified.d_sources, {
+    status: "verified",
+    total: 3,
+    uncommitted: [],
+    mismatch: [],
+  });
   assert.deepEqual(verified.blockers, []);
   assert.equal(verified.ready, true);
+});
+
+test("mismatched or uncommitted D sources are forwarded as is and block W1 with one blocker", (t) => {
+  const { write, commit, online, pr } = githubFixture(t);
+  write(spec, release({ ...manifest, stage: "ready", blockers: [] }));
+  const head = commit();
+  const current = { ...pr, headRefOid: head };
+  const mismatchFile = "01-产品目标与需求〔大版改·小版读〕/01-需求分析/需求清单.md";
+  const env = {
+    FIXTURE_D_SOURCES: "3",
+    D_ROOT: "d-root",
+    FIXTURE_D_MISMATCH: mismatchFile,
+    FIXTURE_D_UNCOMMITTED: "02/新增.md",
+  };
+  const state = online([current], undefined, null, env);
+  assert.equal(state.valid, true);
+  assert.equal(state.ready, false);
+  assert.deepEqual(state.d_sources, {
+    status: "uncommitted",
+    total: 3,
+    uncommitted: ["02/新增.md"],
+    mismatch: [mismatchFile],
+  });
+  assert.deepEqual(state.blockers, [
+    "D 来源 2 条与 D 的 origin/main 不一致或未提交，须先提交并推送到 D 的 main",
+  ]);
+
+  const mismatchOnly = online([current], undefined, null, { ...env, FIXTURE_D_UNCOMMITTED: "" });
+  assert.equal(mismatchOnly.d_sources.status, "mismatch");
+  assert.deepEqual(mismatchOnly.blockers, [
+    "D 来源 1 条与 D 的 origin/main 不一致或未提交，须先提交并推送到 D 的 main",
+  ]);
+
+  // Absolute or escaping paths are never forwarded.
+  const unsafe = online([current], undefined, null, {
+    ...env,
+    FIXTURE_D_MISMATCH: "../outside.md",
+  });
+  assert.equal(unsafe.d_sources, null);
+  assert.match(unsafe.blockers.join(), /未给出有效的 D 来源状态/);
 });
 
 test("only verified PR links supply issue state, never arbitrary mentions or template fields", (t) => {

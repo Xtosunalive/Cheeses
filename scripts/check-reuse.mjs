@@ -58,13 +58,18 @@ function selectSpecs(root, snapshot, { specPath, patch, ready }, baseline) {
   return { active, selected, route: selected ? "spec" : "check" };
 }
 
-// A spec authorizes product code only once its ready stage without blockers is on the base commit.
+// A spec authorizes product code only once its ready stage without blockers, and with a signed
+// preview when one is required, is on the base commit.
 function authorizedAtBase(root, state, spec) {
   if (!state.tracked.has(spec)) return false;
   try {
     const manifest = parseReuseManifest(git(root, ["show", `${state.base}:${spec}`]));
+    const unsignedPreview = manifest.preview?.required === true && !manifest.preview.signed;
     return (
-      manifest.stage === "ready" && Array.isArray(manifest.blockers) && !manifest.blockers.length
+      manifest.stage === "ready" &&
+      Array.isArray(manifest.blockers) &&
+      !manifest.blockers.length &&
+      !unsignedPreview
     );
   } catch {
     return false;
@@ -141,10 +146,9 @@ export function checkReuse({ repoRoot, base = "origin/main", changedFiles, dRoot
       errors,
     );
     result.touched_capabilities = [...new Set(result.changes.protected.map((item) => item.id))];
-    // A spec that requires preview approval holds web code and W1 until the exact tag sits on
-    // a commit of this branch. CI also needs the preview-approved PR label when label_required.
-    // Once preview.signed names the commit of that tag, locally or on origin, the approval
-    // holds for every branch and no branch tag or PR label is needed.
+    // preview.required holds W1 and apps/web/src on every route and branch until preview.signed
+    // names the commit of the preview tag, locally or on origin. A tag on this branch, a
+    // post-merge run on main or the patch route never stand in for the signature.
     const preview = report?.preview;
     const webChanged = state.files.some((file) => file.startsWith("apps/web/src/"));
     const signedCommit = preview?.signed ? tagCommit(repoRoot, preview.tag) : null;
@@ -155,19 +159,18 @@ export function checkReuse({ repoRoot, base = "origin/main", changedFiles, dRoot
           ? `预览签收标签 ${preview.tag} 指向 ${signedCommit}，与 preview.signed ${preview.signed} 不符`
           : `预览签收标签 ${preview.tag} 在本地和 origin 都不存在，preview.signed ${preview.signed} 无法核对`,
       );
-    // Post-merge runs on main skip the tag check: a squash merge leaves the tagged branch
-    // commit off main, and the PR run already enforced it.
-    const previewHeld =
-      Boolean(selected?.preview.required) && !signedVerified && options.previewGate !== false;
+    const unsigned = Boolean(preview?.required) && !signedVerified;
+    if (unsigned && webChanged)
+      errors.push(`${preview.tag} 未签收，预览签收并写入 preview.signed 前不能改动 apps/web/src`);
     if (preview) {
+      // label_required asks CI for the preview-approved PR label. Main has no PR label, so
+      // post-merge runs on main set REUSE_PREVIEW_GATE=0 to skip only this label check.
       result.preview = {
         ...preview,
         signed_verified: signedVerified,
         tag_on_branch: tagOnBranch(repoRoot, state.base, preview.tag),
-        label_required: previewHeld && webChanged,
+        label_required: unsigned && webChanged && options.previewGate !== false,
       };
-      if (result.preview.label_required && !result.preview.tag_on_branch)
-        errors.push(`${preview.tag} 未打在本分支提交上，预览签收前不能改动 apps/web/src`);
     }
     result.residual_risks = [
       ...(route.route === "patch" ? [PATCH_RISK] : []),
@@ -178,18 +181,24 @@ export function checkReuse({ repoRoot, base = "origin/main", changedFiles, dRoot
         !errors.length &&
         selected.stage === "ready" &&
         !selected.blockers.length &&
-        !selected.unverified_external_sources.length &&
-        (!previewHeld || result.preview.tag_on_branch),
+        selected.d_sources.status === "verified" &&
+        !unsigned,
     );
     if (options.ready && selected && !result.ready) {
       errors.push(
         `未满足开工条件，stage=${selected.stage}`,
         ...selected.blockers,
-        ...(previewHeld && !result.preview.tag_on_branch
-          ? [`缺少本分支提交上的预览签收标签 ${selected.preview.tag}`]
+        ...(unsigned
+          ? [`预览未签收，缺少核对通过的 preview.signed（${selected.preview.tag}）`]
           : []),
         ...selected.unverified_external_sources.map(
           (source) => `未核验 D 来源 ${source}，请设置 D_ROOT 指向 D 根目录后重跑`,
+        ),
+        ...selected.d_sources.uncommitted.map(
+          (file) => `D 来源未提交 ${file}，须先提交并推送到 D 的 main`,
+        ),
+        ...selected.d_sources.mismatch.map(
+          (file) => `D 来源与 D 的 origin/main 不一致 ${file}，须先提交并推送到 D 的 main`,
         ),
         `下一步 ${selected.next}`,
       );
@@ -239,10 +248,15 @@ function run() {
     if (result.spec) {
       console.log(`${result.spec} stage=${result.stage} blockers=${result.blockers.length}`);
       if (result.preview?.required) {
-        let status = result.preview.tag_on_branch ? "已打在本分支提交上" : "本分支未打标签";
-        if (result.preview.signed_verified) status = `已签收 ${result.preview.signed}`;
+        const status = result.preview.signed_verified
+          ? `已签收 ${result.preview.signed}`
+          : "未签收";
         console.log(`预览签收 ${result.preview.tag} ${status}`);
       }
+      const d = result.d_sources;
+      console.log(
+        `D 来源 ${d.status} 共 ${d.total} 条，未提交 ${d.uncommitted.length} 条，与 origin/main 不一致 ${d.mismatch.length} 条`,
+      );
       const counts = result.capability_counts;
       console.log(
         `能力目录 ${counts.catalog} 项，必核 ${counts.required} 项（需求映射与闭包 ${counts.closure} 项，主动声明 ${counts.declared_only} 项）`,

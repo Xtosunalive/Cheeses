@@ -91,6 +91,36 @@ function safeText(value) {
   );
 }
 
+const D_STATUSES = ["verified", "unverified", "uncommitted", "mismatch"];
+
+// D paths are relative to the D root. Anything absolute, escaping or token-like is rejected.
+function dPath(file) {
+  const hasControlCharacter = [...String(file)].some((character) => {
+    const code = character.charCodeAt(0);
+    return code <= 31 || code === 127;
+  });
+  return (
+    typeof file === "string" &&
+    file.trim() !== "" &&
+    !file.startsWith("/") &&
+    !file.split("/").includes("..") &&
+    !/[\\:]|gh[pousr]_|github_pat_|sk-/i.test(file) &&
+    !hasControlCharacter
+  );
+}
+
+function validDSources(d) {
+  return (
+    D_STATUSES.includes(d?.status) &&
+    Number.isInteger(d.total) &&
+    d.total >= 0 &&
+    Array.isArray(d.uncommitted) &&
+    d.uncommitted.every(dPath) &&
+    Array.isArray(d.mismatch) &&
+    d.mismatch.every(dPath)
+  );
+}
+
 function recover() {
   const active = activeSpecs();
   if (active.length !== 1) {
@@ -122,12 +152,12 @@ function recover() {
   }
   state.next = manifest.next;
   state.blockers = [...manifest.blockers];
-  // The structure check decides valid. Unverified D sources are their own status: D_ROOT is
-  // inherited from this process when set, otherwise the sources stay unverified and W1 stays closed.
+  // The structure check decides valid. D sources are their own status: D_ROOT is inherited from
+  // this process when set, otherwise the sources stay unverified and W1 stays closed.
   const gate = ["scripts/check-reuse.mjs", "--spec", spec, "--base", "origin/main", "--json"];
   let report = null;
   try {
-    // Main skips the branch-scoped preview tag check, as the post-merge CI run on main does.
+    // Main has no PR label to check, as in the post-merge CI run on main.
     report = JSON.parse(run(process.execPath, gate, onMain ? { REUSE_PREVIEW_GATE: "0" } : {}));
   } catch {
     report = null;
@@ -136,30 +166,27 @@ function recover() {
     state.blockers.push("check-reuse 校验失败，请用当前规格和 origin/main 复查。");
   } else {
     state.valid = true;
-    const layers = [...(report.derivation?.d_layers ?? []), ...(report.derivation?.layers ?? [])];
-    const total = new Set(
-      layers.flatMap((layer) => layer.sources ?? []).filter((source) => source.startsWith("D:")),
-    ).size;
-    const unverified = Array.isArray(report.unverified_external_sources)
-      ? report.unverified_external_sources.length
-      : total;
-    const status = total === 0 ? "none" : unverified ? "unverified" : "verified";
-    state.d_sources = { status, total, unverified };
-    // A failed ready gate whose only cause is the spec's own blockers adds nothing new. A missing
-    // preview tag on this branch is a cause of its own.
-    const previewMissing =
-      report.preview?.required === true &&
-      report.preview.signed_verified !== true &&
-      report.preview.tag_on_branch !== true &&
-      !onMain;
-    if (unverified)
-      state.blockers.push(`D 来源 ${unverified} 条未核验，请设置 D_ROOT 指向 D 根目录后复查。`);
-    else if (
-      state.stage === "ready" &&
-      report.ready !== true &&
-      (previewMissing || !manifest.blockers.length)
-    )
-      state.blockers.push("check-reuse 开工条件未通过，请用 --ready 复查。");
+    // d_sources is forwarded from the checker as is, once its shape and paths check out.
+    const d = report.d_sources;
+    if (!validDSources(d)) {
+      state.blockers.push("check-reuse 未给出有效的 D 来源状态，请复查。");
+    } else {
+      state.d_sources = {
+        status: d.status,
+        total: d.total,
+        uncommitted: d.uncommitted,
+        mismatch: d.mismatch,
+      };
+      if (d.status === "unverified")
+        state.blockers.push(`D 来源 ${d.total} 条未核验，请设置 D_ROOT 指向 D 根目录后复查。`);
+      else if (d.status !== "verified")
+        state.blockers.push(
+          `D 来源 ${d.uncommitted.length + d.mismatch.length} 条与 D 的 origin/main 不一致或未提交，须先提交并推送到 D 的 main`,
+        );
+      // A failed ready gate whose only cause is the spec's own blockers adds nothing new.
+      else if (state.stage === "ready" && report.ready !== true && !manifest.blockers.length)
+        state.blockers.push("check-reuse 开工条件未通过，请用 --ready 复查。");
+    }
   }
   // Preflight is a rehearsal even when the list of design blockers is empty.
   if (state.stage === "preflight")
@@ -349,7 +376,9 @@ if (flags.includes("--json")) {
     console.log(
       "D 来源",
       state.d_sources.status,
-      `${state.d_sources.unverified}/${state.d_sources.total} 未核验`,
+      `共 ${state.d_sources.total} 条`,
+      `未提交 ${state.d_sources.uncommitted.length}`,
+      `不一致 ${state.d_sources.mismatch.length}`,
     );
   for (const reason of state.blockers) console.log("-", reason);
   console.log("下一步", state.next);

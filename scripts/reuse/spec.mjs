@@ -74,9 +74,10 @@ function committedDSource(dRoot, file) {
   }
 }
 
-// D files live outside this repo. Without D_ROOT only the format and path are checked,
-// and the source is recorded as unverified so --ready can refuse it. With D_ROOT the hash is
-// checked against the committed file on D's origin/main, never the D working tree.
+// D files live outside this repo. Without D_ROOT only the format and path are checked and the
+// source is unverified. With D_ROOT the hash is checked against the committed file on D's
+// origin/main, never the D working tree. Mismatched or uncommitted sources are recorded as
+// status for d_sources and never fail the structure check.
 function readSource(sources, source) {
   if (!source.startsWith("D:")) {
     readFile(sources.root, source);
@@ -86,23 +87,26 @@ function readSource(sources, source) {
   ensure(match, `D 来源格式必须为 D:<D 根目录内相对路径>@sha256:<64 位小写十六进制> ${source}`);
   const [, file, expected] = match;
   checkPath(file, D_LABEL);
+  sources.d.add(source);
   if (!sources.dRoot) {
     sources.unverified.add(source);
     return;
   }
   const body = committedDSource(sources.dRoot, file);
-  if (!body) {
-    sources.uncommitted.add(source);
-    sources.errors.push(
-      `D 来源未提交 ${file}：D_ROOT 的 origin/main 上读不到该文件，D 来源须先提交并推送到 D 的 main`,
-    );
-    return;
-  }
-  const actual = createHash("sha256").update(body).digest("hex");
-  if (actual !== expected)
-    sources.errors.push(
-      `D 来源哈希不符 ${file}（按 D 的 origin/main 核对）期望 ${expected} 实际 ${actual}，D 来源须先提交并推送到 D 的 main`,
-    );
+  if (!body) sources.uncommitted.add(file);
+  else if (createHash("sha256").update(body).digest("hex") !== expected) sources.mismatch.add(file);
+}
+
+// One status for the whole spec. Unverified wins because nothing was compared, then
+// uncommitted, then mismatch. A spec without D sources has nothing left to verify.
+function dSourceStatus(sources) {
+  const uncommitted = [...sources.uncommitted];
+  const mismatch = [...sources.mismatch];
+  let status = "verified";
+  if (sources.unverified.size) status = "unverified";
+  else if (uncommitted.length) status = "uncommitted";
+  else if (mismatch.length) status = "mismatch";
+  return { status, total: sources.d.size, uncommitted, mismatch };
 }
 
 function validateLayers(sources, layers, order, field) {
@@ -275,7 +279,14 @@ function validateAcceptance(root, markdown, catalog, decisions) {
 export function evaluateSpec(root, file, catalog, errors, dRoot) {
   const markdown = readFile(root, file);
   const derivation = parseDerivationManifest(markdown);
-  const sources = { root, dRoot, errors, unverified: new Set(), uncommitted: new Set() };
+  const sources = {
+    root,
+    dRoot,
+    d: new Set(),
+    unverified: new Set(),
+    uncommitted: new Set(),
+    mismatch: new Set(),
+  };
   validateDerivation(sources, derivation);
   const manifest = parseReuseManifest(markdown);
   const decisions = decisionsFor(manifest, catalog);
@@ -283,6 +294,7 @@ export function evaluateSpec(root, file, catalog, errors, dRoot) {
   const impact = resolveImpact(catalog, manifest, decisions, errors);
   const { baseline, stage, blockers, next } = manifest;
   const version = file.match(/v(\d+\.\d+)\.md$/)[1];
+  const preview = validatePreview(manifest.preview, version);
   return {
     spec: file,
     ...acceptance,
@@ -290,12 +302,12 @@ export function evaluateSpec(root, file, catalog, errors, dRoot) {
     stage,
     blockers,
     next,
-    preview: validatePreview(manifest.preview, version),
-    confirmations: validateConfirmations(root, manifest, version),
+    preview,
+    confirmations: validateConfirmations(root, manifest, version, preview),
     manifest,
     derivation,
     unverified_external_sources: [...sources.unverified],
-    uncommitted_external_sources: [...sources.uncommitted],
+    d_sources: dSourceStatus(sources),
     ...impact,
     mapped_size: decisions.size,
   };
@@ -322,9 +334,27 @@ function validatePreview(preview, version) {
   return { required: preview.required, tag, signed: preview.signed };
 }
 
-// A blocker that names 本人 waits for the user. It needs a confirmation package with the six
-// fixed sections, so the user reads one document instead of the spec.
-function validateConfirmations(root, manifest, version) {
+// Text under each ## heading of a confirmation package, keyed by heading without its number.
+function confirmationSections(markdown) {
+  const sections = new Map();
+  let current = null;
+  for (const line of markdown.split("\n")) {
+    const heading = /^##\s+(?:[一二三四五六七八九十]+、)?(.+?)\s*$/.exec(line);
+    if (heading) {
+      current = heading[1];
+      sections.set(current, sections.get(current) ?? "");
+    } else if (/^#\s/.test(line)) {
+      current = null;
+    } else if (current) {
+      sections.set(current, sections.get(current) + line.trim());
+    }
+  }
+  return sections;
+}
+
+// The user reads one confirmation package instead of the spec. It is needed while the preview
+// is required and unsigned, and for every blocker that waits for the user, whatever its wording.
+function validateConfirmations(root, manifest, version, preview) {
   const confirmations = manifest.confirmations ?? [];
   ensure(Array.isArray(confirmations), "reuse-check confirmations 必须为数组");
   const packagePath = new RegExp(`^docs/reviews/v${version.replace(".", "\\.")}-[^/]*确认包\\.md$`);
@@ -334,19 +364,24 @@ function validateConfirmations(root, manifest, version) {
       ensure(["blocker", "package"].includes(key), `confirmations 多余字段 ${key}`);
     required(item.blocker, "confirmations.blocker");
     ensure(
+      manifest.blockers.includes(item.blocker),
+      `confirmations.blocker 不在 blockers 中 ${item.blocker}`,
+    );
+    ensure(
       packagePath.test(required(item.package, "confirmations.package")),
       `确认包路径必须为 docs/reviews/v${version}-<名称>确认包.md ${item.package}`,
     );
-    const titles = new Set(
-      Array.from(
-        readFile(root, item.package).matchAll(/^##\s+(?:[一二三四五六七八九十]+、)?(.+?)\s*$/gm),
-        (match) => match[1],
-      ),
-    );
-    for (const heading of CONFIRMATION_HEADINGS)
-      ensure(titles.has(heading), `确认包 ${item.package} 缺少二级标题 ${heading}`);
+    const sections = confirmationSections(readFile(root, item.package));
+    for (const heading of CONFIRMATION_HEADINGS) {
+      ensure(sections.has(heading), `确认包 ${item.package} 缺少二级标题 ${heading}`);
+      ensure(sections.get(heading), `确认包 ${item.package} 二级标题 ${heading} 下没有正文`);
+    }
   }
-  for (const blocker of manifest.blockers.filter((text) => text.includes("本人")))
+  ensure(
+    !(preview.required && !preview.signed) || confirmations.length,
+    "preview.required=true 且未签收，须在 confirmations 登记确认包",
+  );
+  for (const blocker of manifest.blockers.filter((text) => /本人|用户|确认|签收/.test(text)))
     ensure(
       confirmations.some((item) => item.blocker === blocker),
       `需要本人确认的 blocker 缺少确认包 ${blocker}`,
