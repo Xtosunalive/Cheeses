@@ -5,6 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
+// Git hooks export GIT_DIR and similar variables. Drop them so no child process reaches the real repo.
+for (const key of Object.keys(process.env)) {
+  if (key.startsWith("GIT_")) delete process.env[key];
+}
+process.env.GIT_CONFIG_NOSYSTEM = "1";
+
 const repo = "Xtosunalive/Cheeses";
 const url = `https://github.com/${repo}`;
 const spec = "docs/releases/v3.7.md";

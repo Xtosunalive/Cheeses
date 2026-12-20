@@ -8,6 +8,13 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { checkReuse } from "./check-reuse.mjs";
 
+// Git hooks export GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE and similar variables. Drop them so
+// fixture commands, the CLI and the in-process gate only touch their throwaway repos.
+for (const key of Object.keys(process.env)) {
+  if (key.startsWith("GIT_")) delete process.env[key];
+}
+process.env.GIT_CONFIG_NOSYSTEM = "1";
+
 const SCRIPT = fileURLToPath(new URL("./check-reuse.mjs", import.meta.url));
 const CI_WORKFLOW = fileURLToPath(new URL("../.github/workflows/ci.yml", import.meta.url));
 const FENCE = "`".repeat(3);
@@ -338,6 +345,48 @@ test("preflight spec passes the structure check but fails --ready", (t) => {
   const ready = check(root, { ready: true });
   assertError(ready, "stage=preflight");
   assertError(ready, "下一步");
+});
+
+// Simulates a pre-push hook. The hook repo must keep its refs, HEAD, index and working tree.
+test("fixtures stay in their own repos when GIT_DIR points at another repo", (t) => {
+  const hook = fs.mkdtempSync(path.join(os.tmpdir(), "cheeses-hook-"));
+  t.after(() => fs.rmSync(hook, { recursive: true, force: true }));
+  git(hook, "init", "-q", "-b", "main");
+  writeFile(hook, "README.md", "# hook repo\n");
+  commitAll(hook, "hook base");
+  writeFile(hook, "README.md", "# hook repo, unstaged edit\n");
+  const state = () => ({
+    refs: git(hook, "for-each-ref", "--format=%(refname) %(objectname)"),
+    head: git(hook, "rev-parse", "HEAD"),
+    status: git(hook, "status", "--porcelain=v1", "-uall"),
+  });
+  const before = state();
+  // NODE_TEST_CONTEXT would make the nested runner report to this runner instead of stdout.
+  const inherited = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => key !== "NODE_TEST_CONTEXT"),
+  );
+  const child = spawnSync(
+    process.execPath,
+    [
+      "--test",
+      "--test-reporter=tap",
+      "--test-name-pattern=^(preflight spec passes|unstaged, staged, committed)",
+      fileURLToPath(import.meta.url),
+    ],
+    {
+      cwd: hook,
+      encoding: "utf8",
+      env: {
+        ...inherited,
+        GIT_DIR: path.join(hook, ".git"),
+        GIT_WORK_TREE: hook,
+        GIT_INDEX_FILE: path.join(hook, ".git", "index"),
+      },
+    },
+  );
+  assert.equal(child.status, 0, child.stdout + child.stderr);
+  assert.match(child.stdout, /# pass 2\b/);
+  assert.deepEqual(state(), before);
 });
 
 test("ready spec without blockers passes --ready, blockers keep it closed", (t) => {
