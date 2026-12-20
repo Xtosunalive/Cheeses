@@ -35,10 +35,19 @@ export function snapshot(root, ref) {
   ]);
   // A change that exists only in the index is read from the index, not the reverted working tree.
   const staged = new Set(cached.filter((file) => !worktree.has(file)));
-  // A file whose working tree differs from both the base and the index is checked as the
-  // working tree has it, so the committed content may differ.
+  // A file staged against HEAD and edited again in the working tree is checked as the working
+  // tree has it, so the committed content may differ. Edits on top of a commit are not partial.
+  const stagedAtHead = paths([
+    "diff",
+    "--cached",
+    "--no-renames",
+    "--name-only",
+    "-z",
+    "HEAD",
+    "--",
+  ]);
   const unstaged = new Set(paths(["diff", "--no-renames", "--name-only", "-z", "--"]));
-  const partial = new Set(cached.filter((file) => worktree.has(file) && unstaged.has(file)));
+  const partial = new Set(stagedAtHead.filter((file) => unstaged.has(file)));
   const indexed = new Set(paths(["ls-files", "--cached", "-z"]));
   return { base, tracked, files: [...files], staged, partial, indexed };
 }

@@ -1036,6 +1036,22 @@ test("partially staged files are checked from the working tree and listed as a r
 
   git(root, "add", PLAIN_FILE);
   assert.ok(!check(root, { patch: true }).residual_risks.some((risk) => risk.includes(PLAIN_FILE)));
+
+  // Committed on the branch and edited again in the working tree: the index matches HEAD.
+  commitAll(root, "branch fix");
+  writeFile(root, PLAIN_FILE, `${SOURCE_FILES[PLAIN_FILE]}export const again = 1;\n`);
+  const edited = check(root, { patch: true });
+  assert.ok(edited.changes.protected.some((item) => item.file === PLAIN_FILE));
+  assert.ok(!edited.residual_risks.some((risk) => risk.includes(PLAIN_FILE)));
+
+  // Staged on top of that commit and edited once more is partial again.
+  git(root, "add", PLAIN_FILE);
+  writeFile(root, PLAIN_FILE, `${SOURCE_FILES[PLAIN_FILE]}export const third = 1;\n`);
+  assert.ok(
+    check(root, { patch: true }).residual_risks.some((risk) =>
+      risk.startsWith(`${PLAIN_FILE} 在索引与工作区都有改动`),
+    ),
+  );
 });
 
 test("acceptance catalog regressions expand capability tests and counts come from the gate", (t) => {
