@@ -135,12 +135,13 @@ const PRODUCT_CODE = /^(?:apps|packages)\/[^/]+\/src\//;
 // gated lists active specs still in preflight or with blockers. While any exists, only the
 // patch route may touch product code, and only files that already exist at the base.
 // The spec route also needs the selected spec authorized at the base commit; authorization
-// holds the reason when it is not. Every changed product file must belong to a capability.
+// holds the reason when it is not. The preview route may change apps/web/src only, and adds
+// no tables or schemas. Every changed product file must belong to a capability.
 export function inspectChanges(
   root,
   snapshot,
   catalog,
-  { selected, patch, gated, authorization },
+  { selected, patch, preview, gated, authorization },
   errors,
 ) {
   const { files, base, tracked, staged, indexed } = snapshot;
@@ -149,7 +150,10 @@ export function inspectChanges(
   );
   const changes = { protected: [], tables: [], schemas: [] };
   for (const file of files) {
-    if (PRODUCT_CODE.test(file) && selected) {
+    if (PRODUCT_CODE.test(file) && preview) {
+      if (!file.startsWith("apps/web/src/"))
+        errors.push(`${file} 不在 apps/web/src，样稿分支只能改动前端，后端与共享包须在签收后施工`);
+    } else if (PRODUCT_CODE.test(file) && selected) {
       if (gated.includes(selected.spec)) errors.push(`${file} 切片尚未获准开工，禁止产品代码变更`);
       else if (authorization)
         errors.push(`${file} ${authorization}，开工授权须先单独合入 main 再改产品代码`);
@@ -202,7 +206,8 @@ export function inspectChanges(
         if (before[kind].includes(name)) continue;
         changes[kind].push({ file, name });
         const field = `declared_${kind}`;
-        if (!selected?.manifest[field].includes(name))
+        if (preview) errors.push(`${file} 新增 ${name}，样稿分支不能新增表或 Schema`);
+        else if (!selected?.manifest[field].includes(name))
           errors.push(`${file} 新增 ${name} 未在 D 06 ${field} 登记`);
       }
     }

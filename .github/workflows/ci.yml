@@ -114,8 +114,14 @@ jobs:
             ROUTE="spec/check"
           fi
           echo "Reuse route $ROUTE from $ROUTE_SOURCE: $ROUTE_TITLE"
+          # 样稿分支 codex/vX.Y-preview 由门禁按分支名走 preview 路线，PR 一律不可合入 main。
+          REUSE_BRANCH="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
+          REUSE_PULL_REQUEST=0
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            REUSE_PULL_REQUEST=1
+          fi
           REUSE_STATUS=0
-          REUSE_PATCH="$REUSE_PATCH" node scripts/check-reuse.mjs --base "$BASE_SHA" --json > "$RUNNER_TEMP/reuse.json" || REUSE_STATUS=$?
+          REUSE_PATCH="$REUSE_PATCH" REUSE_BRANCH="$REUSE_BRANCH" REUSE_PULL_REQUEST="$REUSE_PULL_REQUEST" node scripts/check-reuse.mjs --base "$BASE_SHA" --json > "$RUNNER_TEMP/reuse.json" || REUSE_STATUS=$?
           cat "$RUNNER_TEMP/reuse.json"
           # 合并前人工核对：路线、触及能力和残余风险写进 job summary。
           jq -r --arg route "$ROUTE" '

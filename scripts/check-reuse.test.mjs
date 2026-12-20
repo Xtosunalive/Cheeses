@@ -265,7 +265,7 @@ function assertOk(result) {
 
 function runCli(root, args, extraEnv = {}) {
   const env = { ...process.env, ...extraEnv };
-  for (const key of ["REUSE_PATCH", "REUSE_SPEC", "D_ROOT"]) {
+  for (const key of ["REUSE_PATCH", "REUSE_SPEC", "D_ROOT", "REUSE_BRANCH", "REUSE_PULL_REQUEST"]) {
     if (!(key in extraEnv)) delete env[key];
   }
   const child = spawnSync(process.execPath, [SCRIPT, "--base", "base", "--json", ...args], {
@@ -1477,6 +1477,166 @@ test("preview.signed fails when the tag is missing or names another commit", (t)
     specMarkdown({ reuse: { ...reuse, preview: { ...PREVIEW, signed: "abc" } } }),
   );
   assertError(check(root), "reuse-check preview.signed 必须为标签指向的完整小写提交号");
+});
+
+const PAGE_FILE = "apps/web/src/features/search/EvidencePanel.tsx";
+const PAGE_BODY = "export const EvidencePanel = () => null;\n";
+
+test("a new page needs an active spec with a required and signed preview", (t) => {
+  const catalog = catalogWith("passage.retrieval", "apps/web/src/features/search");
+  const noSpec = createRepo(t, { version: "3.7.0", catalog });
+  writeFile(noSpec, PAGE_FILE, PAGE_BODY);
+  const missing = check(noSpec);
+  assert.deepEqual(missing.active_specs, []);
+  assertError(missing, `新增页面组件 ${PAGE_FILE} 缺少活跃规格，须先登记规格并完成预览签收`);
+  assert.deepEqual(missing.pages.added, [PAGE_FILE]);
+
+  const notRequired = createRepo(t, { catalog });
+  writeFile(notRequired, PAGE_FILE, PAGE_BODY);
+  assertError(
+    check(notRequired),
+    `新增页面组件 ${PAGE_FILE} 所属规格 ${SPEC} 未要求预览签收，须设 preview.required=true 并签收`,
+  );
+
+  const unsigned = unsignedRepo(t);
+  writeFile(unsigned, PAGE_FILE, PAGE_BODY);
+  const pending = runCli(unsigned, [], ciRoute("fix: 加证据面板"));
+  assertCliError(
+    pending,
+    `新增页面组件 ${PAGE_FILE} 所属规格 ${SPEC} 的预览 ${PREVIEW.tag} 未签收`,
+  );
+  assert.equal(pending.result.pages.errors.length, 1);
+
+  // Editing a page that already exists is not a new page.
+  writeFile(unsigned, PAGE_FILE, PAGE_BODY);
+  commitAll(unsigned, "page at base");
+  git(unsigned, "tag", "-f", "base");
+  writeFile(unsigned, PAGE_FILE, `${PAGE_BODY}export const more = 1;\n`);
+  assert.deepEqual(check(unsigned).pages, { added: [], errors: [] });
+});
+
+test("a signed preview lets a W1 branch add a page", (t) => {
+  const { root } = signedRepo(t);
+  git(root, "switch", "-q", "-c", "w1");
+  writeFile(root, PAGE_FILE, PAGE_BODY);
+  const w1 = check(root);
+  assertOk(w1);
+  assert.deepEqual(w1.pages, { added: [PAGE_FILE], errors: [] });
+});
+
+test("a codex/vX.Y-preview branch may change apps/web/src only, and its PR never merges", (t) => {
+  const root = unsignedRepo(t);
+  git(root, "switch", "-q", "-c", "codex/v3.7-preview");
+  writeFile(root, WEB_FILE, "export const evidence = [1];\n");
+  writeFile(root, PAGE_FILE, PAGE_BODY);
+  const preview = check(root);
+  assertOk(preview);
+  assert.equal(preview.route, "preview");
+  assert.equal(preview.ready, false);
+  assert.deepEqual(preview.pages, { added: [PAGE_FILE], errors: [] });
+  // A fix: title does not turn the preview branch into the patch route.
+  assertCliOk(runCli(root, [], ciRoute("fix: 证据区样稿")));
+
+  const pullRequest =
+    "样稿分支 codex/v3.7-preview 不可合入 main，签收后另开规格 PR 写入 preview.signed";
+  assertCliError(runCli(root, [], { REUSE_PULL_REQUEST: "1" }), pullRequest);
+  assertCliError(
+    runCli(root, [], { ...ciRoute("fix: 证据区样稿"), REUSE_PULL_REQUEST: "1" }),
+    pullRequest,
+  );
+
+  writeFile(root, RETRIEVAL_FILE, `${SOURCE_FILES[RETRIEVAL_FILE]}export const extra = 1;\n`);
+  assertError(
+    check(root),
+    `${RETRIEVAL_FILE} 不在 apps/web/src，样稿分支只能改动前端，后端与共享包须在签收后施工`,
+  );
+  git(root, "checkout", "--", RETRIEVAL_FILE);
+  writeFile(root, SHARED_FILE, "export const EvidenceRecordSchema = {};\n");
+  assertError(check(root), `${SHARED_FILE} 新增 EvidenceRecordSchema，样稿分支不能新增表或 Schema`);
+  fs.rmSync(path.join(root, SHARED_FILE));
+  writeFile(root, WEB_FILE, 'export const evidence = "CREATE TABLE evidence_drafts (id TEXT)";\n');
+  assertError(check(root), `${WEB_FILE} 新增 evidence_drafts，样稿分支不能新增表或 Schema`);
+});
+
+test("CI names the head branch and marks pull requests for the gate", () => {
+  const ci = fs.readFileSync(CI_WORKFLOW, "utf8");
+  assert.match(ci, /REUSE_BRANCH="\$\{GITHUB_HEAD_REF:-\$GITHUB_REF_NAME\}"/);
+  assert.match(
+    ci,
+    /if \[\[ "\$GITHUB_EVENT_NAME" == pull_request \]\]; then\n\s+REUSE_PULL_REQUEST=1/,
+  );
+  assert.match(
+    ci,
+    /REUSE_BRANCH="\$REUSE_BRANCH" REUSE_PULL_REQUEST="\$REUSE_PULL_REQUEST" node scripts\/check-reuse\.mjs/,
+  );
+});
+
+test("the preview branch must match an active, unsigned spec that requires a preview", (t) => {
+  const root = unsignedRepo(t);
+  git(root, "switch", "-q", "-c", "codex/v3.8-preview");
+  writeFile(root, PAGE_FILE, PAGE_BODY);
+  const mismatch = check(root);
+  assertError(
+    mismatch,
+    "样稿分支 codex/v3.8-preview 的版本与活跃规格不一致，docs/releases/v3.8.md 不是活跃规格（活跃规格 docs/releases/v3.7.md）",
+  );
+  assert.equal(mismatch.route, "preview");
+
+  const { root: signed } = signedRepo(t);
+  git(signed, "switch", "-q", "-c", "codex/v3.7-preview");
+  assertError(
+    check(signed),
+    `样稿分支 codex/v3.7-preview 只在 ${SPEC} 的 preview.required=true 且未签收时可用`,
+  );
+});
+
+// The real hook against a fixture repo that carries the real gate scripts.
+function hookRepo(t) {
+  const root = unsignedRepo(t);
+  fs.cpSync(path.dirname(SCRIPT), path.join(root, "scripts"), { recursive: true });
+  commitAll(root, "gate scripts");
+  git(root, "tag", "-f", "base");
+  git(root, "update-ref", "refs/remotes/origin/main", "HEAD");
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "cheeses-prepush-bin-"));
+  t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
+  writeFile(bin, "pnpm", "#!/bin/sh\nexit 0\n");
+  fs.chmodSync(path.join(bin, "pnpm"), 0o755);
+  const push = (branch) => {
+    const head = git(root, "rev-parse", "HEAD").trim();
+    return spawnSync("sh", [fileURLToPath(new URL("../.githooks/pre-push", import.meta.url))], {
+      cwd: root,
+      input: `refs/heads/${branch} ${head} refs/heads/${branch} ${"0".repeat(head.length)}\n`,
+      encoding: "utf8",
+      env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` },
+    });
+  };
+  return { root, push };
+}
+
+test("pre-push takes the page and preview branch decisions from check-reuse", (t) => {
+  const { root, push } = hookRepo(t);
+  git(root, "switch", "-q", "-c", "feat/page");
+  writeFile(root, PAGE_FILE, PAGE_BODY);
+  commitAll(root, "add page");
+  git(root, "tag", PREVIEW.tag);
+  const blocked = push("feat/page");
+  assert.equal(blocked.status, 1, blocked.stdout + blocked.stderr);
+  assert.match(blocked.stdout, /预览签收闸门/);
+  assert.match(
+    blocked.stdout,
+    /EvidencePanel\.tsx 所属规格 docs\/releases\/v3\.7\.md 的预览 preview\/v3\.7-approved 未签收/,
+  );
+  git(root, "tag", "-d", PREVIEW.tag);
+
+  git(root, "switch", "-q", "-c", "codex/v3.7-preview");
+  const allowed = push("codex/v3.7-preview");
+  assert.equal(allowed.status, 0, allowed.stdout + allowed.stderr);
+
+  writeFile(root, RETRIEVAL_FILE, `${SOURCE_FILES[RETRIEVAL_FILE]}export const extra = 1;\n`);
+  commitAll(root, "server change");
+  const server = push("codex/v3.7-preview");
+  assert.equal(server.status, 1, server.stdout + server.stderr);
+  assert.match(server.stdout, /retrieval\.ts 不在 apps\/web\/src，样稿分支只能改动前端/);
 });
 
 test("pre-push blocks new pages when the reuse gate cannot run instead of accepting any tag", (t) => {

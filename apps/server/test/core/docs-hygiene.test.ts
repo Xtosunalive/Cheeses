@@ -238,7 +238,7 @@ describe("docs hygiene guard (ADR-101)", () => {
     }
   });
 
-  it("blocks new page components when only historical preview tags exist on origin/main, and allows branch-scoped preview tag", () => {
+  it("blocks new page components exactly when check-reuse reports page errors, whatever preview tags exist", () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "cheeses-prepush-preview-"));
     try {
       const binDir = path.join(tmpDir, "bin");
@@ -271,13 +271,21 @@ describe("docs hygiene guard (ADR-101)", () => {
       runGit(["config", "user.name", "Test User"]);
       fs.mkdirSync(path.join(repoDir, "docs/releases"), { recursive: true });
       fs.writeFileSync(path.join(repoDir, "docs/releases/v3.6.md"), "# v3.6\n", "utf8");
-      // 复用门禁桩：报告没有活跃规格，钩子按原规则接受任意 preview/*-approved。
+      // 复用门禁桩：报告新增页面缺少活跃规格。钩子只按 check-reuse 的 pages.errors 判定。
+      const gateStub = (errors: string[]) =>
+        fs.writeFileSync(
+          path.join(repoDir, "scripts/check-reuse.mjs"),
+          `console.log(JSON.stringify(${JSON.stringify({
+            ok: errors.length === 0,
+            route: "check",
+            active_specs: [],
+            errors,
+            pages: { added: ["apps/web/src/features/demo/DemoView.tsx"], errors },
+          })}));\n`,
+          "utf8",
+        );
       fs.mkdirSync(path.join(repoDir, "scripts"), { recursive: true });
-      fs.writeFileSync(
-        path.join(repoDir, "scripts/check-reuse.mjs"),
-        "console.log(JSON.stringify({ ok: true, active_specs: [] }));\n",
-        "utf8",
-      );
+      gateStub(["新增页面组件 apps/web/src/features/demo/DemoView.tsx 缺少活跃规格"]);
       runGit(["add", "."]);
       runGit(["commit", "-m", "chore: base"]);
       const baseSha = runGit(["rev-parse", "HEAD"]);
@@ -285,7 +293,7 @@ describe("docs hygiene guard (ADR-101)", () => {
       runGit(["tag", "preview/v3.6-approved"]);
       runGit(["update-ref", "refs/remotes/origin/main", baseSha]);
 
-      // 新分支新增页面组件，但未在当前分支打签收标签 -> 必须被拦截（历史标签无效）
+      // 新分支新增页面组件，门禁报页面错误 -> 拦截，历史标签和分支标签都不能代替签收
       runGit(["checkout", "-b", "feat/new-page"]);
       fs.mkdirSync(path.join(repoDir, "apps/web/src/features/demo"), { recursive: true });
       fs.writeFileSync(
@@ -310,9 +318,19 @@ describe("docs hygiene guard (ADR-101)", () => {
       });
       expect(blocked.status).not.toBe(0);
       expect(`${blocked.stdout}${blocked.stderr}`).toContain("预览签收闸门");
+      expect(blocked.stdout).toContain("DemoView.tsx 缺少活跃规格");
 
-      // 在当前分支提交上打签收标签后 -> 放行
       runGit(["tag", "preview/demo-approved"]);
+      const tagged = spawnSync("sh", [path.join(REPO_ROOT, ".githooks/pre-push")], {
+        cwd: repoDir,
+        input: `refs/heads/feat/new-page ${headSha} refs/heads/feat/new-page ${zeroSha}\n`,
+        encoding: "utf8",
+        env: hookEnv,
+      });
+      expect(tagged.status).not.toBe(0);
+
+      // 门禁不再报页面错误（规格已签收）-> 放行
+      gateStub([]);
       const allowed = spawnSync("sh", [path.join(REPO_ROOT, ".githooks/pre-push")], {
         cwd: repoDir,
         input: `refs/heads/feat/new-page ${headSha} refs/heads/feat/new-page ${zeroSha}\n`,
