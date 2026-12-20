@@ -265,7 +265,7 @@ function assertOk(result) {
 
 function runCli(root, args, extraEnv = {}) {
   const env = { ...process.env, ...extraEnv };
-  for (const key of ["REUSE_PATCH", "REUSE_SPEC", "D_ROOT"]) {
+  for (const key of ["REUSE_PATCH", "REUSE_SPEC", "D_ROOT", "REUSE_BRANCH", "REUSE_PULL_REQUEST"]) {
     if (!(key in extraEnv)) delete env[key];
   }
   const child = spawnSync(process.execPath, [SCRIPT, "--base", "base", "--json", ...args], {
@@ -305,10 +305,14 @@ function sha256(body) {
   return createHash("sha256").update(body).digest("hex");
 }
 
+// D root as a Git repo whose origin/main holds the committed files.
 function createDRoot(t, files) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "cheeses-d-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  git(root, "init", "-q", "-b", "main");
   for (const [file, body] of Object.entries(files)) writeFile(root, file, body);
+  commitAll(root, "d fixture");
+  git(root, "update-ref", "refs/remotes/origin/main", "HEAD");
   return root;
 }
 
@@ -1138,19 +1142,31 @@ test("D sources are hash-checked with D_ROOT and stay unverified without it", (t
   const unverified = check(root);
   assertOk(unverified);
   assert.deepEqual(unverified.unverified_external_sources, [source]);
+  assert.deepEqual(unverified.d_sources, {
+    status: "unverified",
+    total: 1,
+    uncommitted: [],
+    mismatch: [],
+  });
   assert.equal(unverified.ready, false);
   assertError(check(root, { ready: true }), `未核验 D 来源 ${source}`);
 
   const verified = check(root, { dRoot, ready: true });
   assertOk(verified);
   assert.equal(verified.ready, true);
-  assert.deepEqual(verified.unverified_external_sources, []);
+  assert.deepEqual(verified.d_sources, {
+    status: "verified",
+    total: 1,
+    uncommitted: [],
+    mismatch: [],
+  });
   const viaEnv = runCli(root, ["--spec", SPEC, "--ready"], { D_ROOT: dRoot });
   assertCliOk(viaEnv);
   assert.equal(viaEnv.result.ready, true);
 
+  // The D working tree does not count, only the committed file on D's origin/main.
   writeFile(dRoot, dFile, "# 06 存储边界（已改）\n");
-  assertError(check(root, { dRoot }), `D 来源哈希不符 ${dFile}`);
+  assert.equal(check(root, { dRoot, ready: true }).ready, true);
 
   const hash = sha256(body);
   const cases = [
@@ -1163,10 +1179,495 @@ test("D sources are hash-checked with D_ROOT and stay unverified without it", (t
     writeFile(root, SPEC, specMarkdown({ derivation: derivationWithSource(badSource) }));
     assertError(check(root), fragment);
   }
+});
+
+test("D sources are hashed from D's origin/main and reported as status, never as errors", (t) => {
+  const dFile = "01-需求/需求清单.md";
+  const committed = "# 需求清单\n";
+  const edited = "# 需求清单（本地未提交）\n";
+  const dRoot = createDRoot(t, { [dFile]: committed });
+  const sourceOf = (body) => `D:${dFile}@sha256:${sha256(body)}`;
+  const specWith = (source) =>
+    specMarkdown({
+      derivation: derivationWithSource(source),
+      reuse: buildReuse({ stage: "ready" }),
+    });
+  const root = createRepo(t, {
+    spec: {
+      derivation: derivationWithSource(sourceOf(committed)),
+      reuse: buildReuse({ stage: "ready" }),
+    },
+  });
+  const ok = check(root, { dRoot, ready: true });
+  assertOk(ok);
+  assert.equal(ok.ready, true);
+  assert.deepEqual(ok.d_sources, { status: "verified", total: 1, uncommitted: [], mismatch: [] });
+
+  // The hash matches only an uncommitted edit, origin/main still holds the old content.
+  writeFile(dRoot, dFile, edited);
+  writeFile(root, SPEC, specWith(sourceOf(edited)));
+  const worktreeOnly = check(root, { dRoot });
+  assertOk(worktreeOnly);
+  assert.equal(worktreeOnly.ready, false);
+  assert.deepEqual(worktreeOnly.d_sources, {
+    status: "mismatch",
+    total: 1,
+    uncommitted: [],
+    mismatch: [dFile],
+  });
+  assertError(
+    check(root, { dRoot, ready: true }),
+    `D 来源与 D 的 origin/main 不一致 ${dFile}，须先提交并推送到 D 的 main`,
+  );
+
+  // Committed locally but not on origin/main yet.
+  const newFile = "01-需求/新增.md";
+  writeFile(dRoot, newFile, committed);
+  commitAll(dRoot, "local only");
+  writeFile(root, SPEC, specWith(`D:${newFile}@sha256:${sha256(committed)}`));
+  const missing = check(root, { dRoot });
+  assertOk(missing);
+  assert.deepEqual(missing.d_sources, {
+    status: "uncommitted",
+    total: 1,
+    uncommitted: [newFile],
+    mismatch: [],
+  });
+  assertError(
+    check(root, { dRoot, ready: true }),
+    `D 来源未提交 ${newFile}，须先提交并推送到 D 的 main`,
+  );
+
+  // A D_ROOT that is not a Git repo cannot supply committed content.
+  const plain = fs.mkdtempSync(path.join(os.tmpdir(), "cheeses-d-plain-"));
+  t.after(() => fs.rmSync(plain, { recursive: true, force: true }));
+  writeFile(plain, dFile, committed);
+  writeFile(root, SPEC, specWith(sourceOf(committed)));
+  const notGit = check(root, { dRoot: plain });
+  assertOk(notGit);
+  assert.deepEqual(notGit.d_sources.uncommitted, [dFile]);
+});
+
+const WEB_FILE = "apps/web/src/features/search/evidence.ts";
+const PREVIEW = { required: true, tag: "preview/v3.7-approved" };
+const CONFIRMATION = "docs/reviews/v3.7-确认包.md";
+const PREVIEW_BLOCKER = "证据区预览待本人确认";
+const CONFIRMATIONS = [{ blocker: PREVIEW_BLOCKER, package: CONFIRMATION }];
+const CONFIRMATION_HEADINGS = [
+  "这一版解决什么",
+  "交付的能力",
+  "你会在哪里看到",
+  "预览元素对照",
+  "你需要判断的内容",
+  "流程位置",
+];
+
+function confirmationPackage(headings = CONFIRMATION_HEADINGS, empty = "") {
+  const section = (heading) => `\n## ${heading}\n\n${heading === empty ? "" : "内容"}`;
+  return ["# v3.7 本人确认包", ...headings.map(section), ""].join("\n");
+}
+
+// Ready spec at the base that requires an unsigned preview and keeps the preview blocker with
+// its confirmation package. A web file belongs to an extended capability.
+function unsignedRepo(t) {
+  const root = createRepo(t, {
+    catalog: catalogWith("passage.retrieval", "apps/web/src/features/search"),
+    spec: {
+      reuse: buildReuse({
+        stage: "ready",
+        blockers: [PREVIEW_BLOCKER],
+        preview: PREVIEW,
+        confirmations: CONFIRMATIONS,
+      }),
+    },
+  });
+  writeFile(root, CONFIRMATION, confirmationPackage());
+  writeFile(root, WEB_FILE, "export const evidence = [];\n");
+  commitAll(root, "web fixture");
+  git(root, "tag", "-f", "base");
+  return root;
+}
+
+test("an unsigned preview blocks apps/web/src on every route, even with a branch tag", (t) => {
+  const root = unsignedRepo(t);
+  writeFile(root, WEB_FILE, "export const evidence = [1];\n");
+  commitAll(root, "web change");
+  git(root, "tag", PREVIEW.tag, "HEAD");
+  const blocked =
+    "preview/v3.7-approved 未签收，预览签收并写入 preview.signed 前不能改动 apps/web/src";
+  const specRoute = check(root);
+  assertError(specRoute, blocked);
+  assert.equal(specRoute.preview.tag_on_branch, true);
+  assert.equal(specRoute.preview.signed_verified, false);
+  assertCliError(runCli(root, [], ciRoute("fix: 修正证据区文案")), blocked);
+  assertCliError(runCli(root, [], ciRoute("feat: x")), blocked);
+
+  // Server code is outside the preview hold, the gated spec still stops it on the check route.
+  git(root, "reset", "-q", "--hard", "base");
+  writeFile(root, RETRIEVAL_FILE, `${SOURCE_FILES[RETRIEVAL_FILE]}export const fix = 1;\n`);
+  const server = runCli(root, [], ciRoute("fix: 修正检索"));
+  assertCliOk(server);
+});
+
+test("deleting the preview blocker without a signature fails on every route", (t) => {
+  const root = unsignedRepo(t);
+  // Blocker and package both removed: the unsigned preview still needs a package.
+  writeFile(root, SPEC, specMarkdown({ reuse: buildReuse({ stage: "ready", preview: PREVIEW }) }));
+  const noPackage = "preview.required=true 且未签收，须在 confirmations 登记确认包";
+  assertCliError(runCli(root, [], ciRoute("docs(v3.7): 签收预览")), noPackage);
+  assertCliError(runCli(root, []), noPackage);
+
+  // Only the blocker removed: the package now points at a blocker that is gone.
+  const reuse = buildReuse({ stage: "ready", preview: PREVIEW, confirmations: CONFIRMATIONS });
+  writeFile(root, SPEC, specMarkdown({ reuse }));
+  const stale = `confirmations.blocker 不在 blockers 中 ${PREVIEW_BLOCKER}`;
+  assertCliError(runCli(root, [], ciRoute("docs(v3.7): 签收预览")), stale);
+  assertCliError(runCli(root, []), stale);
+
+  // With the blocker kept, --ready names the missing signature.
+  git(root, "checkout", "--", SPEC);
+  const ready = check(root, { ready: true });
+  assertError(ready, "预览未签收，缺少核对通过的 preview.signed（preview/v3.7-approved）");
+  assert.equal(ready.ready, false);
+});
+
+test("preview.tag must follow the spec file version", (t) => {
+  const root = createRepo(t);
   writeFile(
     root,
     SPEC,
-    specMarkdown({ derivation: derivationWithSource(`D:06-数据结构/缺失.md@sha256:${hash}`) }),
+    specMarkdown({
+      reuse: buildReuse({ preview: { required: true, tag: "preview/m25r2-approved" } }),
+    }),
   );
-  assertError(check(root, { dRoot }), "D 来源文件不存在 06-数据结构/缺失.md");
+  assertError(check(root), "reuse-check preview.tag 必须为 preview/v3.7-approved");
+  writeFile(
+    root,
+    SPEC,
+    specMarkdown({ reuse: buildReuse({ preview: { required: "yes", tag: PREVIEW.tag } }) }),
+  );
+  assertError(check(root), "reuse-check preview.required 必须为布尔值");
+  writeFile(root, SPEC, specMarkdown());
+  assert.deepEqual(check(root).preview, {
+    required: false,
+    tag: PREVIEW.tag,
+    signed_verified: false,
+    tag_on_branch: false,
+  });
+});
+
+test("confirmation packages are required by an unsigned preview and by wording, with full sections", (t) => {
+  const root = createRepo(t);
+  const reuseWith = (fields) => specMarkdown({ reuse: buildReuse(fields) });
+
+  // An unsigned required preview needs a package whatever the blocker says.
+  writeFile(root, SPEC, reuseWith({ blockers: ["等待排期"], preview: PREVIEW }));
+  assertError(check(root), "preview.required=true 且未签收，须在 confirmations 登记确认包");
+
+  for (const word of ["本人", "用户", "确认", "签收"]) {
+    const blocker = `截图待${word}后放行`;
+    writeFile(root, SPEC, reuseWith({ blockers: [blocker] }));
+    assertError(check(root), `需要本人确认的 blocker 缺少确认包 ${blocker}`);
+  }
+
+  writeFile(root, SPEC, reuseWith({ blockers: [PREVIEW_BLOCKER], confirmations: CONFIRMATIONS }));
+  assertError(check(root), CONFIRMATION);
+  writeFile(
+    root,
+    CONFIRMATION,
+    confirmationPackage(CONFIRMATION_HEADINGS.filter((h) => h !== "预览元素对照")),
+  );
+  assertError(check(root), `确认包 ${CONFIRMATION} 缺少二级标题 预览元素对照`);
+  writeFile(root, CONFIRMATION, confirmationPackage(CONFIRMATION_HEADINGS, "流程位置"));
+  assertError(check(root), `确认包 ${CONFIRMATION} 二级标题 流程位置 下没有正文`);
+
+  writeFile(root, CONFIRMATION, confirmationPackage());
+  const complete = check(root);
+  assertOk(complete);
+  assert.deepEqual(complete.confirmations, CONFIRMATIONS);
+
+  const stale = [{ blocker: "已删除的 blocker", package: CONFIRMATION }];
+  writeFile(
+    root,
+    SPEC,
+    reuseWith({ blockers: [PREVIEW_BLOCKER], confirmations: [...CONFIRMATIONS, ...stale] }),
+  );
+  assertError(check(root), "confirmations.blocker 不在 blockers 中 已删除的 blocker");
+
+  const misplaced = [{ blocker: PREVIEW_BLOCKER, package: "docs/reviews/v3.6-确认包.md" }];
+  writeFile(root, SPEC, reuseWith({ blockers: [PREVIEW_BLOCKER], confirmations: misplaced }));
+  assertError(check(root), "确认包路径必须为 docs/reviews/v3.7-<名称>确认包.md");
+
+  writeFile(root, SPEC, reuseWith({ blockers: ["等待负责人排期"] }));
+  assertOk(check(root));
+});
+
+test("CI checks preview signing only through the gate, with no PR label", () => {
+  const ci = fs.readFileSync(CI_WORKFLOW, "utf8");
+  for (const removed of [
+    "preview-approved",
+    "HAS_PREVIEW_LABEL",
+    "label_required",
+    "REUSE_PREVIEW_GATE",
+  ]) {
+    assert.equal(ci.includes(removed), false, `ci.yml still mentions ${removed}`);
+  }
+  assert.match(ci, /\.preview\.signed_verified/);
+});
+
+// Sign the preview on a branch commit, then land the spec with preview.signed on main, as the
+// approval PR would after a squash merge. The tagged commit stays off main.
+function signedRepo(t) {
+  const root = createRepo(t, {
+    catalog: catalogWith("passage.retrieval", "apps/web/src/features/search"),
+    spec: { reuse: buildReuse({ stage: "ready", preview: PREVIEW }) },
+  });
+  writeFile(root, WEB_FILE, "export const evidence = [];\n");
+  commitAll(root, "web fixture");
+  git(root, "switch", "-q", "-c", "approval");
+  writeFile(root, "docs/reviews/preview.md", "签收截图\n");
+  commitAll(root, "preview");
+  git(root, "tag", PREVIEW.tag);
+  const signed = git(root, "rev-parse", "HEAD").trim();
+  git(root, "switch", "-q", "main");
+  const reuse = buildReuse({ stage: "ready", preview: { ...PREVIEW, signed } });
+  writeFile(root, SPEC, specMarkdown({ reuse }));
+  commitAll(root, "sign preview");
+  git(root, "tag", "-f", "base");
+  return { root, signed, reuse };
+}
+
+test("a signed preview lets any later branch change apps/web/src without its own tag", (t) => {
+  const { root, signed } = signedRepo(t);
+  git(root, "switch", "-q", "-c", "w1");
+  writeFile(root, WEB_FILE, "export const evidence = [1];\n");
+  commitAll(root, "w1 web change");
+  const w1 = check(root, { ready: true });
+  assertOk(w1);
+  assert.equal(w1.ready, true);
+  assert.deepEqual(w1.preview, {
+    ...PREVIEW,
+    signed,
+    signed_verified: true,
+    tag_on_branch: false,
+  });
+  assert.match(runCliText(root), new RegExp(`预览签收 preview/v3\\.7-approved 已签收 ${signed}`));
+});
+
+test("preview.signed fails when the tag is missing or names another commit", (t) => {
+  const { root, signed, reuse } = signedRepo(t);
+  git(root, "tag", "-d", PREVIEW.tag);
+  const missing = check(root);
+  assertError(
+    missing,
+    `预览签收标签 ${PREVIEW.tag} 在本地和 origin 都不存在，preview.signed ${signed} 无法核对`,
+  );
+  assert.equal(missing.preview.signed_verified, false);
+
+  git(root, "tag", PREVIEW.tag, "empty");
+  const other = git(root, "rev-parse", "empty").trim();
+  assertError(
+    check(root),
+    `预览签收标签 ${PREVIEW.tag} 指向 ${other}，与 preview.signed ${signed} 不符`,
+  );
+
+  writeFile(
+    root,
+    SPEC,
+    specMarkdown({ reuse: { ...reuse, preview: { ...PREVIEW, signed: "abc" } } }),
+  );
+  assertError(check(root), "reuse-check preview.signed 必须为标签指向的完整小写提交号");
+});
+
+const PAGE_FILE = "apps/web/src/features/search/EvidencePanel.tsx";
+const PAGE_BODY = "export const EvidencePanel = () => null;\n";
+
+test("a new page needs an active spec with a required and signed preview", (t) => {
+  const catalog = catalogWith("passage.retrieval", "apps/web/src/features/search");
+  const noSpec = createRepo(t, { version: "3.7.0", catalog });
+  writeFile(noSpec, PAGE_FILE, PAGE_BODY);
+  const missing = check(noSpec);
+  assert.deepEqual(missing.active_specs, []);
+  assertError(missing, `新增页面组件 ${PAGE_FILE} 缺少活跃规格，须先登记规格并完成预览签收`);
+  assert.deepEqual(missing.pages.added, [PAGE_FILE]);
+
+  const notRequired = createRepo(t, { catalog });
+  writeFile(notRequired, PAGE_FILE, PAGE_BODY);
+  assertError(
+    check(notRequired),
+    `新增页面组件 ${PAGE_FILE} 所属规格 ${SPEC} 未要求预览签收，须设 preview.required=true 并签收`,
+  );
+
+  const unsigned = unsignedRepo(t);
+  writeFile(unsigned, PAGE_FILE, PAGE_BODY);
+  const pending = runCli(unsigned, [], ciRoute("fix: 加证据面板"));
+  assertCliError(
+    pending,
+    `新增页面组件 ${PAGE_FILE} 所属规格 ${SPEC} 的预览 ${PREVIEW.tag} 未签收`,
+  );
+  assert.equal(pending.result.pages.errors.length, 1);
+
+  // Editing a page that already exists is not a new page.
+  writeFile(unsigned, PAGE_FILE, PAGE_BODY);
+  commitAll(unsigned, "page at base");
+  git(unsigned, "tag", "-f", "base");
+  writeFile(unsigned, PAGE_FILE, `${PAGE_BODY}export const more = 1;\n`);
+  assert.deepEqual(check(unsigned).pages, { added: [], errors: [] });
+});
+
+test("a signed preview lets a W1 branch add a page", (t) => {
+  const { root } = signedRepo(t);
+  git(root, "switch", "-q", "-c", "w1");
+  writeFile(root, PAGE_FILE, PAGE_BODY);
+  const w1 = check(root);
+  assertOk(w1);
+  assert.deepEqual(w1.pages, { added: [PAGE_FILE], errors: [] });
+});
+
+test("a codex/vX.Y-preview branch may change apps/web/src only, and its PR never merges", (t) => {
+  const root = unsignedRepo(t);
+  git(root, "switch", "-q", "-c", "codex/v3.7-preview");
+  writeFile(root, WEB_FILE, "export const evidence = [1];\n");
+  writeFile(root, PAGE_FILE, PAGE_BODY);
+  const preview = check(root);
+  assertOk(preview);
+  assert.equal(preview.route, "preview");
+  assert.equal(preview.ready, false);
+  assert.deepEqual(preview.pages, { added: [PAGE_FILE], errors: [] });
+  // A fix: title does not turn the preview branch into the patch route.
+  assertCliOk(runCli(root, [], ciRoute("fix: 证据区样稿")));
+
+  const pullRequest =
+    "样稿分支 codex/v3.7-preview 不可合入 main，签收后另开规格 PR 写入 preview.signed";
+  assertCliError(runCli(root, [], { REUSE_PULL_REQUEST: "1" }), pullRequest);
+  assertCliError(
+    runCli(root, [], { ...ciRoute("fix: 证据区样稿"), REUSE_PULL_REQUEST: "1" }),
+    pullRequest,
+  );
+
+  writeFile(root, RETRIEVAL_FILE, `${SOURCE_FILES[RETRIEVAL_FILE]}export const extra = 1;\n`);
+  assertError(
+    check(root),
+    `${RETRIEVAL_FILE} 不在 apps/web/src，样稿分支只能改动前端，后端与共享包须在签收后施工`,
+  );
+  git(root, "checkout", "--", RETRIEVAL_FILE);
+  writeFile(root, SHARED_FILE, "export const EvidenceRecordSchema = {};\n");
+  assertError(check(root), `${SHARED_FILE} 新增 EvidenceRecordSchema，样稿分支不能新增表或 Schema`);
+  fs.rmSync(path.join(root, SHARED_FILE));
+  writeFile(root, WEB_FILE, 'export const evidence = "CREATE TABLE evidence_drafts (id TEXT)";\n');
+  assertError(check(root), `${WEB_FILE} 新增 evidence_drafts，样稿分支不能新增表或 Schema`);
+});
+
+test("CI names the head branch and marks pull requests for the gate", () => {
+  const ci = fs.readFileSync(CI_WORKFLOW, "utf8");
+  assert.match(ci, /REUSE_BRANCH="\$\{GITHUB_HEAD_REF:-\$GITHUB_REF_NAME\}"/);
+  assert.match(
+    ci,
+    /if \[\[ "\$GITHUB_EVENT_NAME" == pull_request \]\]; then\n\s+REUSE_PULL_REQUEST=1/,
+  );
+  assert.match(
+    ci,
+    /REUSE_BRANCH="\$REUSE_BRANCH" REUSE_PULL_REQUEST="\$REUSE_PULL_REQUEST" node scripts\/check-reuse\.mjs/,
+  );
+});
+
+test("the preview branch must match an active, unsigned spec that requires a preview", (t) => {
+  const root = unsignedRepo(t);
+  git(root, "switch", "-q", "-c", "codex/v3.8-preview");
+  writeFile(root, PAGE_FILE, PAGE_BODY);
+  const mismatch = check(root);
+  assertError(
+    mismatch,
+    "样稿分支 codex/v3.8-preview 的版本与活跃规格不一致，docs/releases/v3.8.md 不是活跃规格（活跃规格 docs/releases/v3.7.md）",
+  );
+  assert.equal(mismatch.route, "preview");
+
+  const { root: signed } = signedRepo(t);
+  git(signed, "switch", "-q", "-c", "codex/v3.7-preview");
+  assertError(
+    check(signed),
+    `样稿分支 codex/v3.7-preview 只在 ${SPEC} 的 preview.required=true 且未签收时可用`,
+  );
+});
+
+// The real hook against a fixture repo that carries the real gate scripts.
+function hookRepo(t) {
+  const root = unsignedRepo(t);
+  fs.cpSync(path.dirname(SCRIPT), path.join(root, "scripts"), { recursive: true });
+  commitAll(root, "gate scripts");
+  git(root, "tag", "-f", "base");
+  git(root, "update-ref", "refs/remotes/origin/main", "HEAD");
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "cheeses-prepush-bin-"));
+  t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
+  writeFile(bin, "pnpm", "#!/bin/sh\nexit 0\n");
+  fs.chmodSync(path.join(bin, "pnpm"), 0o755);
+  const push = (branch) => {
+    const head = git(root, "rev-parse", "HEAD").trim();
+    return spawnSync("sh", [fileURLToPath(new URL("../.githooks/pre-push", import.meta.url))], {
+      cwd: root,
+      input: `refs/heads/${branch} ${head} refs/heads/${branch} ${"0".repeat(head.length)}\n`,
+      encoding: "utf8",
+      env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` },
+    });
+  };
+  return { root, push };
+}
+
+test("pre-push takes the page and preview branch decisions from check-reuse", (t) => {
+  const { root, push } = hookRepo(t);
+  git(root, "switch", "-q", "-c", "feat/page");
+  writeFile(root, PAGE_FILE, PAGE_BODY);
+  commitAll(root, "add page");
+  git(root, "tag", PREVIEW.tag);
+  const blocked = push("feat/page");
+  assert.equal(blocked.status, 1, blocked.stdout + blocked.stderr);
+  assert.match(blocked.stdout, /预览签收闸门/);
+  assert.match(
+    blocked.stdout,
+    /EvidencePanel\.tsx 所属规格 docs\/releases\/v3\.7\.md 的预览 preview\/v3\.7-approved 未签收/,
+  );
+  git(root, "tag", "-d", PREVIEW.tag);
+
+  git(root, "switch", "-q", "-c", "codex/v3.7-preview");
+  const allowed = push("codex/v3.7-preview");
+  assert.equal(allowed.status, 0, allowed.stdout + allowed.stderr);
+
+  writeFile(root, RETRIEVAL_FILE, `${SOURCE_FILES[RETRIEVAL_FILE]}export const extra = 1;\n`);
+  commitAll(root, "server change");
+  const server = push("codex/v3.7-preview");
+  assert.equal(server.status, 1, server.stdout + server.stderr);
+  assert.match(server.stdout, /retrieval\.ts 不在 apps\/web\/src，样稿分支只能改动前端/);
+});
+
+test("pre-push blocks new pages when the reuse gate cannot run instead of accepting any tag", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "cheeses-prepush-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const bin = path.join(root, "bin");
+  writeFile(root, "bin/pnpm", "#!/bin/sh\nexit 0\n");
+  fs.chmodSync(path.join(bin, "pnpm"), 0o755);
+  const repo = path.join(root, "repo");
+  git(root, "init", "-q", "-b", "main", repo);
+  writeFile(repo, "README.md", "# fixture\n");
+  writeFile(repo, "scripts/check-reuse.mjs", 'throw new Error("门禁坏了");\n');
+  commitAll(repo, "base");
+  git(repo, "update-ref", "refs/remotes/origin/main", "HEAD");
+  git(repo, "switch", "-q", "-c", "feat/page");
+  writeFile(
+    repo,
+    "apps/web/src/features/demo/DemoView.tsx",
+    "export const DemoView = () => null;\n",
+  );
+  commitAll(repo, "add page");
+  git(repo, "tag", "preview/demo-approved");
+  const head = git(repo, "rev-parse", "HEAD").trim();
+  const hook = fileURLToPath(new URL("../.githooks/pre-push", import.meta.url));
+  const push = spawnSync("sh", [hook], {
+    cwd: repo,
+    input: `refs/heads/feat/page ${head} refs/heads/feat/page ${"0".repeat(head.length)}\n`,
+    encoding: "utf8",
+    env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` },
+  });
+  assert.equal(push.status, 1, push.stdout + push.stderr);
+  assert.match(push.stdout, /复用门禁运行失败，无法确认签收标签/);
+  assert.match(push.stdout, /请先修好门禁/);
 });

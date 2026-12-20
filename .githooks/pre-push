@@ -1,6 +1,8 @@
 #!/bin/sh
 # cheeses pre-push hook:
-# 1. Preview approval gate (ADR-101): adding new page/view files requires a `preview/*-approved` git tag.
+# 1. Preview approval gate (ADR-101): check-reuse decides. A new page/view file needs an active spec
+#    with preview.required=true and a preview.signed that checks out. A codex/vX.Y-preview branch
+#    is blocked by any gate error. A failed gate blocks the push.
 # 2. Full one-shot verification gate (`pnpm verify`).
 # Activated locally via: git config core.hooksPath .githooks
 
@@ -41,17 +43,36 @@ while read -r _local_ref local_sha _remote_ref remote_sha; do
 done
 
 if [ "${SKIP_PREVIEW_GATE:-0}" != "1" ] && git rev-parse --verify origin/main >/dev/null 2>&1; then
-  NEW_PAGES=$(git diff --name-only --diff-filter=A origin/main...HEAD -- 'apps/web/src/features/*.tsx' 'apps/web/src/features/**/*.tsx' \
-    | grep -E '(View|Panel|Page|Overview|Modal)\.tsx$' || true)
-  if [ -n "$NEW_PAGES" ]; then
-    # 仅认指向当前分支新增提交区间（origin/main..HEAD）的签收标签，历史已合入 main 的旧标签绝不放行新分支。
-    APPROVED_TAG=$(git tag --merged HEAD --no-merged origin/main --list 'preview/*-approved' | tail -n 1 || true)
-    if [ -z "$APPROVED_TAG" ]; then
-      echo "❌ 推送拦截（预览签收闸门 / ADR-101）：检测到当前分支新增页面组件，但本分支提交尚未打预览签收标签（preview/<任务>-approved）："
-      echo "$NEW_PAGES"
-      echo "请先完成浅/深双主题样稿截图签收并在当前分支提交上执行：git tag preview/<任务>-approved"
-      exit 1
-    fi
+  # 新增页面与样稿分支都按 check-reuse 判定，和 CI 用同一套逻辑。签收以规格 preview.signed 为准。
+  # 普通分支只看 pages.errors，样稿分支（codex/vX.Y-preview）任何门禁错误都拦截。门禁跑不出结果时直接拦截。
+  PREVIEW_STATE=$( (node scripts/check-reuse.mjs --base origin/main --json 2>/dev/null || true) | node -e '
+    let text = "";
+    process.stdin.on("data", (chunk) => (text += chunk)).on("end", () => {
+      let result;
+      try { result = JSON.parse(text); } catch {}
+      if (!result || !Array.isArray(result.pages?.errors)) {
+        console.log("gate-failed");
+        for (const error of result?.errors ?? []) console.log(`- ${error}`);
+        return;
+      }
+      const errors = result.route === "preview" ? result.errors : result.pages.errors;
+      console.log(errors.length ? "blocked" : "ok");
+      for (const error of errors) console.log(`- ${error}`);
+    });
+  ' 2>/dev/null || true)
+  PREVIEW_STATUS=$(printf '%s\n' "$PREVIEW_STATE" | head -n 1)
+  PREVIEW_DETAIL=$(printf '%s\n' "$PREVIEW_STATE" | tail -n +2)
+  if [ "$PREVIEW_STATUS" = "blocked" ]; then
+    echo "❌ 推送拦截（预览签收闸门 / ADR-101）："
+    echo "$PREVIEW_DETAIL"
+    echo "新增页面须有活跃规格且 preview.required=true、preview.signed 核对通过。样稿只在 codex/vX.Y-preview 分支改动 apps/web/src。"
+    exit 1
+  fi
+  if [ "$PREVIEW_STATUS" != "ok" ]; then
+    echo "❌ 推送拦截（预览签收闸门 / ADR-101）：复用门禁运行失败，无法确认签收标签。"
+    [ -n "$PREVIEW_DETAIL" ] && echo "$PREVIEW_DETAIL"
+    echo "请先修好门禁，确认 node scripts/check-reuse.mjs --base origin/main --json 能输出结果后再推送。"
+    exit 1
   fi
 fi
 

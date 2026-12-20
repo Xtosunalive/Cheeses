@@ -24,7 +24,14 @@ const state = {
   issue: null,
   valid: false,
   d_sources: null,
+  // Added fields only. in_sync is true when HEAD equals local origin/main and the tree is clean.
+  origin_main: null,
+  in_sync: false,
 };
+
+// True on a main checkout that equals origin/main and is clean. There is no PR there, so CI comes
+// from the push run on main.
+let onMain = false;
 
 // Never forward diagnostics, paths, branch names or raw GitHub responses to the dashboard.
 function run(command, argv) {
@@ -83,6 +90,36 @@ function safeText(value) {
   );
 }
 
+const D_STATUSES = ["verified", "unverified", "uncommitted", "mismatch"];
+
+// D paths are relative to the D root. Anything absolute, escaping or token-like is rejected.
+function dPath(file) {
+  const hasControlCharacter = [...String(file)].some((character) => {
+    const code = character.charCodeAt(0);
+    return code <= 31 || code === 127;
+  });
+  return (
+    typeof file === "string" &&
+    file.trim() !== "" &&
+    !file.startsWith("/") &&
+    !file.split("/").includes("..") &&
+    !/[\\:]|gh[pousr]_|github_pat_|sk-/i.test(file) &&
+    !hasControlCharacter
+  );
+}
+
+function validDSources(d) {
+  return (
+    D_STATUSES.includes(d?.status) &&
+    Number.isInteger(d.total) &&
+    d.total >= 0 &&
+    Array.isArray(d.uncommitted) &&
+    d.uncommitted.every(dPath) &&
+    Array.isArray(d.mismatch) &&
+    d.mismatch.every(dPath)
+  );
+}
+
 function recover() {
   const active = activeSpecs();
   if (active.length !== 1) {
@@ -114,8 +151,8 @@ function recover() {
   }
   state.next = manifest.next;
   state.blockers = [...manifest.blockers];
-  // The structure check decides valid. Unverified D sources are their own status: D_ROOT is
-  // inherited from this process when set, otherwise the sources stay unverified and W1 stays closed.
+  // The structure check decides valid. D sources are their own status: D_ROOT is inherited from
+  // this process when set, otherwise the sources stay unverified and W1 stays closed.
   const gate = ["scripts/check-reuse.mjs", "--spec", spec, "--base", "origin/main", "--json"];
   let report = null;
   try {
@@ -127,19 +164,27 @@ function recover() {
     state.blockers.push("check-reuse 校验失败，请用当前规格和 origin/main 复查。");
   } else {
     state.valid = true;
-    const layers = [...(report.derivation?.d_layers ?? []), ...(report.derivation?.layers ?? [])];
-    const total = new Set(
-      layers.flatMap((layer) => layer.sources ?? []).filter((source) => source.startsWith("D:")),
-    ).size;
-    const unverified = Array.isArray(report.unverified_external_sources)
-      ? report.unverified_external_sources.length
-      : total;
-    const status = total === 0 ? "none" : unverified ? "unverified" : "verified";
-    state.d_sources = { status, total, unverified };
-    if (unverified)
-      state.blockers.push(`D 来源 ${unverified} 条未核验，请设置 D_ROOT 指向 D 根目录后复查。`);
-    else if (state.stage === "ready" && report.ready !== true)
-      state.blockers.push("check-reuse 开工条件未通过，请用 --ready 复查。");
+    // d_sources is forwarded from the checker as is, once its shape and paths check out.
+    const d = report.d_sources;
+    if (!validDSources(d)) {
+      state.blockers.push("check-reuse 未给出有效的 D 来源状态，请复查。");
+    } else {
+      state.d_sources = {
+        status: d.status,
+        total: d.total,
+        uncommitted: d.uncommitted,
+        mismatch: d.mismatch,
+      };
+      if (d.status === "unverified")
+        state.blockers.push(`D 来源 ${d.total} 条未核验，请设置 D_ROOT 指向 D 根目录后复查。`);
+      else if (d.status !== "verified")
+        state.blockers.push(
+          `D 来源 ${d.uncommitted.length + d.mismatch.length} 条与 D 的 origin/main 不一致或未提交，须先提交并推送到 D 的 main`,
+        );
+      // A failed ready gate whose only cause is the spec's own blockers adds nothing new.
+      else if (state.stage === "ready" && report.ready !== true && !manifest.blockers.length)
+        state.blockers.push("check-reuse 开工条件未通过，请用 --ready 复查。");
+    }
   }
   // Preflight is a rehearsal even when the list of design blockers is empty.
   if (state.stage === "preflight")
@@ -158,7 +203,9 @@ function observeBaseline() {
 function decideReady() {
   if (state.stage !== "ready" || !state.valid) return;
   if (state.dirty) state.blockers.push("工作树有未提交改动，请提交并推送后复查。");
-  if (state.ci !== "success" || state.pr?.headRefOid !== state.head) {
+  if (onMain) {
+    if (state.ci !== "success") state.blockers.push("main 当前提交的 push CI 须全部通过。");
+  } else if (state.ci !== "success" || state.pr?.headRefOid !== state.head) {
     state.blockers.push("PR 头须与 HEAD 一致且 CI 全部通过。");
   }
   state.ready = state.blockers.length === 0;
@@ -221,6 +268,32 @@ function ciStatus(pr) {
   return "success";
 }
 
+// The latest push run of CI for HEAD on main. Jobs are not listed, the run conclusion covers them.
+function mainCiStatus() {
+  const runs = gh(
+    [
+      "run",
+      "list",
+      "--workflow",
+      "CI",
+      "--branch",
+      "main",
+      "--event",
+      "push",
+      "--commit",
+      state.head,
+      "--limit",
+      "1",
+    ],
+    "headSha,status,conclusion",
+  );
+  const [latest] = runs;
+  if (!latest) return "unknown";
+  if (latest.headSha !== state.head) return "stale";
+  if (latest.status !== "completed") return "pending";
+  return latest.conclusion === "success" ? "success" : "failure";
+}
+
 function observeGitHub() {
   const branch = run("git", ["branch", "--show-current"]);
   const origin = run("git", ["remote", "get-url", "origin"]);
@@ -231,6 +304,10 @@ function observeGitHub() {
     )
   )
     return;
+  if (onMain) {
+    state.ci = mainCiStatus();
+    return;
+  }
   const prs = gh(
     ["pr", "list", "--state", "open", "--head", branch],
     "url,headRefName,headRefOid,isCrossRepository,statusCheckRollup,closingIssuesReferences,body",
@@ -257,6 +334,9 @@ state.head = run("git", ["rev-parse", "--verify", "HEAD"]);
 state.baseline.local = run("git", ["rev-parse", "--verify", "origin/main^{commit}"]);
 const status = run("git", ["status", "--porcelain", "--untracked-files=normal"]);
 state.dirty = status !== "";
+state.origin_main = state.baseline.local;
+state.in_sync = Boolean(state.head && state.head === state.origin_main && status === "");
+onMain = state.in_sync && run("git", ["branch", "--show-current"]) === "main";
 if (!state.head || status === null) {
   state.blockers.push("无法核实 Git 提交和工作树状态。");
 } else {
@@ -286,6 +366,7 @@ if (flags.includes("--json")) {
   console.log(state.spec ?? "无唯一活跃规格", state.stage ?? "", state.track ?? "");
   console.log("HEAD", state.head, state.dirty ? "工作树有变动" : "工作树干净");
   console.log("origin/main", state.baseline.local ?? "—", "远端", state.baseline.remote ?? "—");
+  console.log("与 origin/main 一致且干净", state.in_sync ? "是" : "否");
   console.log("PR", state.pr?.url ?? "—", state.pr?.headRefOid ?? "", "CI", state.ci);
   console.log("Issue", state.issue?.url ?? "—");
   console.log(state.valid ? "规格校验通过" : "规格校验失败", state.ready ? "可以开工" : "禁止开工");
@@ -293,7 +374,9 @@ if (flags.includes("--json")) {
     console.log(
       "D 来源",
       state.d_sources.status,
-      `${state.d_sources.unverified}/${state.d_sources.total} 未核验`,
+      `共 ${state.d_sources.total} 条`,
+      `未提交 ${state.d_sources.uncommitted.length}`,
+      `不一致 ${state.d_sources.mismatch.length}`,
     );
   for (const reason of state.blockers) console.log("-", reason);
   console.log("下一步", state.next);

@@ -50,12 +50,14 @@ function mockGitHub() {
         : { status: 0, stdout: `${github.remote}\trefs/heads/main\n` };
     }
     if (command !== "gh") return spawn(command, args, options);
-    const { prs, issue } = github;
+    const { prs, issue, runs } = github;
     const isPr = args.slice(0, 6).join(" ") === "pr list --state open --head rehearsal";
     const isIssue = args.slice(0, 3).join(" ") === "issue view 42";
-    const data = isPr ? prs : issue;
+    const isRun =
+      args.slice(0, 8).join(" ") === "run list --workflow CI --branch main --event push";
+    const data = isPr ? prs : isIssue ? issue : runs;
     if (
-      (!isPr && !isIssue) ||
+      (!isPr && !isIssue && !isRun) ||
       args[args.indexOf("--repo") + 1] !== "Xtosunalive/Cheeses" ||
       data === undefined
     ) {
@@ -84,24 +86,32 @@ function fixture(t, objectFormat = "sha1") {
   mkdirSync(join(cwd, "scripts"));
   copyFileSync(new URL("./workflow.mjs", import.meta.url), join(cwd, "scripts/workflow.mjs"));
   write("mock.cjs", `(${mockGitHub.toString()})()`);
-  // FIXTURE_D_SOURCES D sources stay unverified unless D_ROOT reaches the checker.
+  // FIXTURE_D_SOURCES D sources stay unverified unless D_ROOT reaches the checker. With D_ROOT,
+  // FIXTURE_D_MISMATCH and FIXTURE_D_UNCOMMITTED list paths that differ from D origin/main.
   write(
     "scripts/check-reuse.mjs",
     [
       'import { readFileSync } from "node:fs";',
       'console.error("PRIVATE_OUTPUT", process.cwd());',
-      'const ready = readFileSync("docs/releases/v3.7.md", "utf8").includes(\'"stage":"ready"\');',
+      'const release = readFileSync("docs/releases/v3.7.md", "utf8");',
+      'const ready = release.includes(\'"stage":"ready"\');',
+      "const blocked = !release.includes('\"blockers\":[]');",
       'const expected = "--spec docs/releases/v3.7.md --base origin/main --json";',
       'if (process.argv.slice(2).join(" ") !== expected) process.exit(2);',
-      'const sources = Array.from({ length: Number(process.env.FIXTURE_D_SOURCES ?? 0) }, (_, index) => `D:d${index}.md@sha256:${"0".repeat(64)}`);',
-      "const unverified = process.env.D_ROOT ? [] : sources;",
+      "const total = Number(process.env.FIXTURE_D_SOURCES ?? 0);",
+      "const list = (name) => (process.env.D_ROOT ? (process.env[name] ?? '').split(',').filter(Boolean) : []);",
+      "const uncommitted = list('FIXTURE_D_UNCOMMITTED');",
+      "const mismatch = list('FIXTURE_D_MISMATCH');",
+      "let status = 'verified';",
+      "if (total && !process.env.D_ROOT) status = 'unverified';",
+      "else if (uncommitted.length) status = 'uncommitted';",
+      "else if (mismatch.length) status = 'mismatch';",
       "console.log(JSON.stringify({",
       "  ok: true,",
-      "  ready: ready && !unverified.length,",
+      "  ready: ready && !blocked && status === 'verified',",
       "  errors: [],",
       "  private: `PRIVATE_OUTPUT ${process.cwd()}`,",
-      "  derivation: { d_layers: [{ id: '06', sources: ['docs/a.md', ...sources] }], layers: [] },",
-      "  unverified_external_sources: unverified,",
+      "  d_sources: { status, total, uncommitted, mismatch },",
       "}));",
     ].join("\n"),
   );
@@ -146,7 +156,8 @@ function fixture(t, objectFormat = "sha1") {
   const local = (expected, extraEnv) => run(["--offline", "--json"], {}, expected, extraEnv);
   const online = (prs, issue, remote = null, extraEnv = {}) =>
     run(["--json"], { prs, issue, remote }, 0, extraEnv);
-  return { git, write, commit, run, local, online, head };
+  const onMain = (runs) => run(["--json"], { remote: null, runs });
+  return { git, write, commit, run, local, online, onMain, head };
 }
 
 test("offline discovery uses stage, exact checker arguments and full SHA without a remote", (t) => {
@@ -167,7 +178,9 @@ test("offline discovery uses stage, exact checker arguments and full SHA without
     ci: "offline",
     issue: null,
     valid: true,
-    d_sources: { status: "none", total: 0, unverified: 0 },
+    d_sources: { status: "verified", total: 0, uncommitted: [], mismatch: [] },
+    origin_main: head,
+    in_sync: true,
   });
   assert.match(run(["--offline"]), /规格校验通过.*禁止开工/);
   assert.deepEqual(run(["--offline", "--require-ready", "--json"], {}, 1), state);
@@ -232,6 +245,28 @@ test("baseline reports local origin/main and blocks only when a readable remote 
   assert.equal(behind.baseline.remote, "b".repeat(40));
   assert.match(behind.blockers.join(), /本地基线落后，请 fetch/);
   assert.equal(online().baseline.remote, null);
+});
+
+test("in_sync holds only when HEAD equals local origin/main and the tree is clean", (t) => {
+  const { git, write, commit, local, run, head } = fixture(t);
+  assert.match(run(["--offline"]), /与 origin\/main 一致且干净 是/);
+
+  write("docs/later.md", "# later");
+  const ahead = commit();
+  git("update-ref", "refs/remotes/origin/main", ahead);
+  git("reset", "-q", "--hard", head);
+  const behind = local();
+  assert.equal(behind.head, head);
+  assert.equal(behind.origin_main, ahead);
+  assert.equal(behind.in_sync, false);
+  assert.match(run(["--offline"]), /与 origin\/main 一致且干净 否/);
+
+  git("update-ref", "refs/remotes/origin/main", head);
+  write("docs/local.md", "# local");
+  const dirty = local();
+  assert.equal(dirty.origin_main, head);
+  assert.equal(dirty.dirty, true);
+  assert.equal(dirty.in_sync, false);
 });
 
 test("missing baseline and gate failures preserve local context without emitting diagnostics", (t) => {
@@ -345,6 +380,37 @@ test("ready stage passes --ready and authorizes only a clean, matching, green PR
   assert.match(dirty.blockers.join(), /未提交/);
 });
 
+test("a clean main in sync with origin/main reads push CI and keeps only the spec blockers", (t) => {
+  const { git, write, commit, onMain } = githubFixture(t);
+  const blockers = ["证据区预览待本人确认"];
+  write(spec, release({ ...manifest, stage: "ready", blockers }));
+  const head = commit();
+  git("update-ref", "refs/remotes/origin/main", head);
+  git("switch", "-q", "-c", "main");
+  const pushRun = { headSha: head, status: "completed", conclusion: "success" };
+  const state = onMain([pushRun]);
+  assert.equal(state.in_sync, true);
+  assert.equal(state.ci, "success");
+  assert.equal(state.pr, null);
+  assert.deepEqual(state.blockers, blockers);
+  assert.equal(state.ready, false);
+
+  const failed = onMain([{ ...pushRun, conclusion: "failure" }]);
+  assert.equal(failed.ci, "failure");
+  assert.deepEqual(failed.blockers, [...blockers, "main 当前提交的 push CI 须全部通过。"]);
+});
+
+test("off main the PR head blocker still appears for a ready spec with blockers", (t) => {
+  const { write, commit, online, pr } = githubFixture(t);
+  const blockers = ["证据区预览待本人确认"];
+  write(spec, release({ ...manifest, stage: "ready", blockers }));
+  commit();
+  const state = online([pr]);
+  assert.equal(state.in_sync, false);
+  assert.equal(state.ci, "stale");
+  assert.deepEqual(state.blockers, [...blockers, "PR 头须与 HEAD 一致且 CI 全部通过。"]);
+});
+
 test("unverified D sources keep the spec valid, block W1 and clear once D_ROOT is inherited", (t) => {
   const { write, commit, online, run, pr } = githubFixture(t);
   write(spec, release({ ...manifest, stage: "ready", blockers: [] }));
@@ -354,14 +420,67 @@ test("unverified D sources keep the spec valid, block W1 and clear once D_ROOT i
   const unverified = online([current], undefined, null, withSources);
   assert.equal(unverified.valid, true);
   assert.equal(unverified.ready, false);
-  assert.deepEqual(unverified.d_sources, { status: "unverified", total: 3, unverified: 3 });
+  assert.deepEqual(unverified.d_sources, {
+    status: "unverified",
+    total: 3,
+    uncommitted: [],
+    mismatch: [],
+  });
   assert.match(unverified.blockers.join(), /D 来源 3 条未核验，请设置 D_ROOT/);
-  assert.match(run(["--offline"], {}, 0, withSources), /D 来源 unverified 3\/3 未核验/);
+  assert.match(
+    run(["--offline"], {}, 0, withSources),
+    /D 来源 unverified 共 3 条 未提交 0 不一致 0/,
+  );
 
   const verified = online([current], undefined, null, { ...withSources, D_ROOT: "d-root" });
-  assert.deepEqual(verified.d_sources, { status: "verified", total: 3, unverified: 0 });
+  assert.deepEqual(verified.d_sources, {
+    status: "verified",
+    total: 3,
+    uncommitted: [],
+    mismatch: [],
+  });
   assert.deepEqual(verified.blockers, []);
   assert.equal(verified.ready, true);
+});
+
+test("mismatched or uncommitted D sources are forwarded as is and block W1 with one blocker", (t) => {
+  const { write, commit, online, pr } = githubFixture(t);
+  write(spec, release({ ...manifest, stage: "ready", blockers: [] }));
+  const head = commit();
+  const current = { ...pr, headRefOid: head };
+  const mismatchFile = "01-产品目标与需求〔大版改·小版读〕/01-需求分析/需求清单.md";
+  const env = {
+    FIXTURE_D_SOURCES: "3",
+    D_ROOT: "d-root",
+    FIXTURE_D_MISMATCH: mismatchFile,
+    FIXTURE_D_UNCOMMITTED: "02/新增.md",
+  };
+  const state = online([current], undefined, null, env);
+  assert.equal(state.valid, true);
+  assert.equal(state.ready, false);
+  assert.deepEqual(state.d_sources, {
+    status: "uncommitted",
+    total: 3,
+    uncommitted: ["02/新增.md"],
+    mismatch: [mismatchFile],
+  });
+  assert.deepEqual(state.blockers, [
+    "D 来源 2 条与 D 的 origin/main 不一致或未提交，须先提交并推送到 D 的 main",
+  ]);
+
+  const mismatchOnly = online([current], undefined, null, { ...env, FIXTURE_D_UNCOMMITTED: "" });
+  assert.equal(mismatchOnly.d_sources.status, "mismatch");
+  assert.deepEqual(mismatchOnly.blockers, [
+    "D 来源 1 条与 D 的 origin/main 不一致或未提交，须先提交并推送到 D 的 main",
+  ]);
+
+  // Absolute or escaping paths are never forwarded.
+  const unsafe = online([current], undefined, null, {
+    ...env,
+    FIXTURE_D_MISMATCH: "../outside.md",
+  });
+  assert.equal(unsafe.d_sources, null);
+  assert.match(unsafe.blockers.join(), /未给出有效的 D 来源状态/);
 });
 
 test("only verified PR links supply issue state, never arbitrary mentions or template fields", (t) => {

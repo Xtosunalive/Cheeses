@@ -54,23 +54,6 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Preview approval gate for new page components (PR)
-        if: github.event_name == 'pull_request'
-        env:
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.sha }}
-          HAS_PREVIEW_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'preview-approved') }}
-        run: |
-          set -euo pipefail
-          NEW_PAGES=$(git diff --name-only --diff-filter=A "$PR_BASE_SHA" "$HEAD_SHA" -- 'apps/web/src/features/*.tsx' 'apps/web/src/features/**/*.tsx' \
-            | grep -E '(View|Panel|Page|Overview|Modal)\.tsx$' || true)
-          if [ -n "$NEW_PAGES" ] && [ "$HAS_PREVIEW_LABEL" != "true" ]; then
-            echo "❌ CI 拦截（预览签收闸门）：检测到新增页面组件，但 PR 未贴 \`preview-approved\` 标签："
-            echo "$NEW_PAGES"
-            echo "请先完成浅/深双主题样稿截图签收并由负责人为 PR 贴上 \`preview-approved\` 标签后重跑 CI。"
-            exit 1
-          fi
-
       - name: Setup pnpm
         uses: pnpm/action-setup@v6
 
@@ -131,8 +114,14 @@ jobs:
             ROUTE="spec/check"
           fi
           echo "Reuse route $ROUTE from $ROUTE_SOURCE: $ROUTE_TITLE"
+          # 样稿分支 codex/vX.Y-preview 由门禁按分支名走 preview 路线，PR 一律不可合入 main。
+          REUSE_BRANCH="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
+          REUSE_PULL_REQUEST=0
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            REUSE_PULL_REQUEST=1
+          fi
           REUSE_STATUS=0
-          REUSE_PATCH="$REUSE_PATCH" node scripts/check-reuse.mjs --base "$BASE_SHA" --json > "$RUNNER_TEMP/reuse.json" || REUSE_STATUS=$?
+          REUSE_PATCH="$REUSE_PATCH" REUSE_BRANCH="$REUSE_BRANCH" REUSE_PULL_REQUEST="$REUSE_PULL_REQUEST" node scripts/check-reuse.mjs --base "$BASE_SHA" --json > "$RUNNER_TEMP/reuse.json" || REUSE_STATUS=$?
           cat "$RUNNER_TEMP/reuse.json"
           # 合并前人工核对：路线、触及能力和残余风险写进 job summary。
           jq -r --arg route "$ROUTE" '
@@ -140,6 +129,7 @@ jobs:
             "",
             "触及能力：" + (if (.touched_capabilities // []) == [] then "无" else ((.touched_capabilities // []) | map("`" + . + "`") | join("、")) end),
             "",
+            (if .preview.required then "预览签收：`" + .preview.tag + "` " + (if .preview.signed_verified then "已签收" else "未签收，不能 W1，也不能改动 apps/web/src" end) else empty end),
             ((.residual_risks // [])[] | "- 残余风险：" + .),
             ((.errors // [])[] | "- 错误：" + .)
           ' "$RUNNER_TEMP/reuse.json" >> "$GITHUB_STEP_SUMMARY" || true
