@@ -147,8 +147,8 @@ export function checkReuse({ repoRoot, base = "origin/main", changedFiles, dRoot
     );
     result.touched_capabilities = [...new Set(result.changes.protected.map((item) => item.id))];
     // preview.required holds W1 and apps/web/src on every route and branch until preview.signed
-    // names the commit of the preview tag, locally or on origin. A tag on this branch, a
-    // post-merge run on main or the patch route never stand in for the signature.
+    // names the commit of the preview tag, locally or on origin. A tag alone or the patch route
+    // never stands in for the signature.
     const preview = report?.preview;
     const webChanged = state.files.some((file) => file.startsWith("apps/web/src/"));
     const signedCommit = preview?.signed ? tagCommit(repoRoot, preview.tag) : null;
@@ -163,13 +163,10 @@ export function checkReuse({ repoRoot, base = "origin/main", changedFiles, dRoot
     if (unsigned && webChanged)
       errors.push(`${preview.tag} 未签收，预览签收并写入 preview.signed 前不能改动 apps/web/src`);
     if (preview) {
-      // label_required asks CI for the preview-approved PR label. Main has no PR label, so
-      // post-merge runs on main set REUSE_PREVIEW_GATE=0 to skip only this label check.
       result.preview = {
         ...preview,
         signed_verified: signedVerified,
         tag_on_branch: tagOnBranch(repoRoot, state.base, preview.tag),
-        label_required: unsigned && webChanged && options.previewGate !== false,
       };
     }
     result.residual_risks = [
@@ -230,7 +227,6 @@ function run() {
       specPath: values.spec ?? (process.env.REUSE_SPEC || undefined),
       patch: values.patch || process.env.REUSE_PATCH === "1",
       ready: values.ready,
-      previewGate: process.env.REUSE_PREVIEW_GATE !== "0",
       dRoot: process.env.D_ROOT || undefined,
     });
   } catch (error) {

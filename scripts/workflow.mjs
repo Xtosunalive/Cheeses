@@ -30,18 +30,17 @@ const state = {
 };
 
 // True on a main checkout that equals origin/main and is clean. There is no PR there, so CI comes
-// from the push run on main and branch-scoped preview tags do not apply.
+// from the push run on main.
 let onMain = false;
 
 // Never forward diagnostics, paths, branch names or raw GitHub responses to the dashboard.
-function run(command, argv, extraEnv = {}) {
+function run(command, argv) {
   const result = spawnSync(command, argv, {
     cwd: root,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
     env: {
       ...process.env,
-      ...extraEnv,
       GIT_OPTIONAL_LOCKS: "0",
       GH_HOST: "github.com",
       GH_PROMPT_DISABLED: "1",
@@ -157,8 +156,7 @@ function recover() {
   const gate = ["scripts/check-reuse.mjs", "--spec", spec, "--base", "origin/main", "--json"];
   let report = null;
   try {
-    // Main has no PR label to check, as in the post-merge CI run on main.
-    report = JSON.parse(run(process.execPath, gate, onMain ? { REUSE_PREVIEW_GATE: "0" } : {}));
+    report = JSON.parse(run(process.execPath, gate));
   } catch {
     report = null;
   }

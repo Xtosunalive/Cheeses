@@ -265,7 +265,7 @@ function assertOk(result) {
 
 function runCli(root, args, extraEnv = {}) {
   const env = { ...process.env, ...extraEnv };
-  for (const key of ["REUSE_PATCH", "REUSE_SPEC", "D_ROOT", "REUSE_PREVIEW_GATE"]) {
+  for (const key of ["REUSE_PATCH", "REUSE_SPEC", "D_ROOT"]) {
     if (!(key in extraEnv)) delete env[key];
   }
   const child = spawnSync(process.execPath, [SCRIPT, "--base", "base", "--json", ...args], {
@@ -1300,30 +1300,29 @@ test("an unsigned preview blocks apps/web/src on every route, even with a branch
   assert.equal(specRoute.preview.tag_on_branch, true);
   assert.equal(specRoute.preview.signed_verified, false);
   assertCliError(runCli(root, [], ciRoute("fix: 修正证据区文案")), blocked);
-  assertCliError(runCli(root, [], { ...ciRoute("feat: x"), REUSE_PREVIEW_GATE: "0" }), blocked);
+  assertCliError(runCli(root, [], ciRoute("feat: x")), blocked);
 
   // Server code is outside the preview hold, the gated spec still stops it on the check route.
   git(root, "reset", "-q", "--hard", "base");
   writeFile(root, RETRIEVAL_FILE, `${SOURCE_FILES[RETRIEVAL_FILE]}export const fix = 1;\n`);
   const server = runCli(root, [], ciRoute("fix: 修正检索"));
   assertCliOk(server);
-  assert.equal(server.result.preview.label_required, false);
 });
 
-test("deleting the preview blocker without a signature fails, also in the main post-merge run", (t) => {
+test("deleting the preview blocker without a signature fails on every route", (t) => {
   const root = unsignedRepo(t);
   // Blocker and package both removed: the unsigned preview still needs a package.
   writeFile(root, SPEC, specMarkdown({ reuse: buildReuse({ stage: "ready", preview: PREVIEW }) }));
   const noPackage = "preview.required=true 且未签收，须在 confirmations 登记确认包";
   assertCliError(runCli(root, [], ciRoute("docs(v3.7): 签收预览")), noPackage);
-  assertCliError(runCli(root, [], { REUSE_PREVIEW_GATE: "0" }), noPackage);
+  assertCliError(runCli(root, []), noPackage);
 
   // Only the blocker removed: the package now points at a blocker that is gone.
   const reuse = buildReuse({ stage: "ready", preview: PREVIEW, confirmations: CONFIRMATIONS });
   writeFile(root, SPEC, specMarkdown({ reuse }));
   const stale = `confirmations.blocker 不在 blockers 中 ${PREVIEW_BLOCKER}`;
   assertCliError(runCli(root, [], ciRoute("docs(v3.7): 签收预览")), stale);
-  assertCliError(runCli(root, [], { REUSE_PREVIEW_GATE: "0" }), stale);
+  assertCliError(runCli(root, []), stale);
 
   // With the blocker kept, --ready names the missing signature.
   git(root, "checkout", "--", SPEC);
@@ -1354,7 +1353,6 @@ test("preview.tag must follow the spec file version", (t) => {
     tag: PREVIEW.tag,
     signed_verified: false,
     tag_on_branch: false,
-    label_required: false,
   });
 });
 
@@ -1404,17 +1402,17 @@ test("confirmation packages are required by an unsigned preview and by wording, 
   assertOk(check(root));
 });
 
-test("CI requires the preview-approved PR label whenever the gate reports label_required", () => {
+test("CI checks preview signing only through the gate, with no PR label", () => {
   const ci = fs.readFileSync(CI_WORKFLOW, "utf8");
-  assert.match(
-    ci,
-    /HAS_PREVIEW_LABEL: \$\{\{ contains\(github\.event\.pull_request\.labels\.\*\.name, 'preview-approved'\) \}\}/,
-  );
-  assert.match(
-    ci,
-    /\.preview\.label_required \/\/ false.*== true && "\$HAS_PREVIEW_LABEL" != true/,
-  );
-  assert.match(ci, /refs\/heads\/main[\s\S]*REUSE_PREVIEW_GATE=0/);
+  for (const removed of [
+    "preview-approved",
+    "HAS_PREVIEW_LABEL",
+    "label_required",
+    "REUSE_PREVIEW_GATE",
+  ]) {
+    assert.equal(ci.includes(removed), false, `ci.yml still mentions ${removed}`);
+  }
+  assert.match(ci, /\.preview\.signed_verified/);
 });
 
 // Sign the preview on a branch commit, then land the spec with preview.signed on main, as the
@@ -1452,7 +1450,6 @@ test("a signed preview lets any later branch change apps/web/src without its own
     signed,
     signed_verified: true,
     tag_on_branch: false,
-    label_required: false,
   });
   assert.match(runCliText(root), new RegExp(`预览签收 preview/v3\\.7-approved 已签收 ${signed}`));
 });
