@@ -23,11 +23,11 @@ export interface EvidenceMemberPreview {
   /** 当前原段（A 处标「本段」）。B 处按文档名判定「本文」，见 PREVIEW_CURRENT_DOCUMENT。 */
   isCurrent: boolean;
   relations: EvidenceRelation[];
-  /** 原句不属于当前源版本（契约 07 E12）。 */
+  /** 原句不属于当前源版本（确认包 E12）。 */
   historical?: boolean;
   /** 所在目录已排除，片段原文已删除，只剩哈希与序号（ADR-120）。 */
   snippetDeleted?: boolean;
-  /** 原文定位已失效（契约 07 E10）。 */
+  /** 原文定位已失效（确认包 E10）。 */
   locationLost?: boolean;
 }
 
@@ -107,9 +107,9 @@ const REVIEW_GROUP: EvidenceGroupPreview = {
       documentTitle: "批量导入回执",
       date: "2026-12-15",
       quote: "单批超时阈值暂定 30 秒。",
-      startLine: 12,
-      endLine: 12,
-      isCurrent: false,
+      startLine: 7,
+      endLine: 7,
+      isCurrent: true,
       relations: [],
     },
     {
@@ -136,9 +136,9 @@ const PENDING_GROUP: EvidenceGroupPreview = {
       documentTitle: "批量导入回执",
       date: "2026-12-15",
       quote: "旧版导入脚本先保留一周，确认新流程稳定后再下线。",
-      startLine: 15,
-      endLine: 15,
-      isCurrent: false,
+      startLine: 8,
+      endLine: 8,
+      isCurrent: true,
       relations: [],
     },
     {
@@ -165,21 +165,31 @@ const STALE_REWRITTEN_GROUP: EvidenceGroupPreview = {
       documentTitle: "批量导入回执",
       date: "2026-12-15",
       quote: "待导入文件统一放在 inbox 目录，按日期建子目录。",
-      startLine: 3,
-      endLine: 3,
-      isCurrent: false,
+      startLine: 9,
+      endLine: 9,
+      isCurrent: true,
       relations: [],
-      historical: true,
     },
     {
       seq: 2,
       documentTitle: "导入复核记录",
       date: "2026-12-16",
-      quote: "目录按日期分开后，复核时更容易找到当天的回执。",
-      startLine: 21,
-      endLine: 21,
+      quote: "复核时发现日期子目录要补零，统一写成 2026-12-05 这样的格式。",
+      startLine: 12,
+      endLine: 12,
       isCurrent: false,
       relations: [{ kind: "supplements", ref: 1 }],
+      historical: true,
+    },
+    {
+      seq: 3,
+      documentTitle: "导入复验记录",
+      date: "2026-12-17",
+      quote: "复验时按日期子目录取件，没有漏件。",
+      startLine: 6,
+      endLine: 6,
+      isCurrent: false,
+      relations: [{ kind: "retest" }],
       locationLost: true,
     },
   ],
@@ -207,9 +217,9 @@ const STALE_EXCLUDED_GROUP: EvidenceGroupPreview = {
       documentTitle: "批量导入回执",
       date: "2026-12-15",
       quote: "样例数据只用于本次导入演练，演练结束后删除。",
-      startLine: 18,
-      endLine: 18,
-      isCurrent: false,
+      startLine: 12,
+      endLine: 12,
+      isCurrent: true,
       relations: [],
     },
   ],
@@ -226,9 +236,9 @@ const INVALID_GROUP: EvidenceGroupPreview = {
       documentTitle: "批量导入回执",
       date: "2026-12-15",
       quote: "导入文件一律使用 UTF-8 编码。",
-      startLine: 9,
-      endLine: 9,
-      isCurrent: false,
+      startLine: 10,
+      endLine: 10,
+      isCurrent: true,
       relations: [],
     },
   ],
@@ -247,17 +257,17 @@ const NO_AI_GROUP: EvidenceGroupPreview = {
     {
       seq: 1,
       documentTitle: "批量导入回执",
-      date: null,
+      date: "2026-12-15",
       quote: "导入失败时先在值班群里同步，再补写回执。",
-      startLine: 20,
-      endLine: 20,
-      isCurrent: false,
+      startLine: 11,
+      endLine: 11,
+      isCurrent: true,
       relations: [],
     },
     {
       seq: 2,
       documentTitle: "值班约定",
-      date: "2026-12-10",
+      date: null,
       quote: "值班期间的导入失败由当班人补写回执。",
       startLine: 5,
       endLine: 5,
@@ -267,7 +277,7 @@ const NO_AI_GROUP: EvidenceGroupPreview = {
   ],
 };
 
-/** 已按契约 07 E4 排好序：有效、待核对、待分析、「未分析，无 AI 授权」、无效、已失效。 */
+/** 已按确认包 E4 排好序：有效、待核对、待分析、「未分析，无 AI 授权」、无效、已失效。 */
 export const EVIDENCE_PREVIEW_GROUPS: Record<
   "valid" | "stale" | "analysis" | "empty",
   EvidenceGroupPreview[]

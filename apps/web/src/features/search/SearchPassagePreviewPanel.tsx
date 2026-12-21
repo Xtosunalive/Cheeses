@@ -59,7 +59,7 @@ export function SearchPassagePreviewPanel({
   const detail = detailQuery.data ?? null;
   const sourceTags = detail?.source_tags ?? [];
   const mentionedConcepts = detail?.mentioned_concepts ?? [];
-  // v3.7 相关证据区样稿（契约 07 E1）：推荐放在 Obsidian 操作之下，after-meta 为位置对照稿。
+  // v3.7 相关证据区样稿（确认包 E1）：推荐放在 Obsidian 操作之下，after-meta 为位置对照稿。
   const evidencePlacement = readEvidencePreviewPlacement();
   const evidenceSection = (
     <RelatedEvidenceSection

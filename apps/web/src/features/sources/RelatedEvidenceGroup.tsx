@@ -50,7 +50,7 @@ function GapBox({ gaps }: { gaps: string[] }) {
 }
 
 /**
- * 一组相关证据（契约 07 E5–E12）：组头主题与状态、元信息、分析原因或失效原因、缺口与成员行。
+ * 一组相关证据（确认包 E5–E12）：组头主题与状态、元信息、分析原因或失效原因、缺口与成员行。
  * 已失效组默认收起，展开后说明原因并把原句置灰。
  */
 export function RelatedEvidenceGroup({

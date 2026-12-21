@@ -15,7 +15,7 @@ import {
 
 const GROUP_LIMIT = 3;
 
-/** 契约 07 E4 排序名次：有效、待核对、待分析、「未分析，无 AI 授权」、无效、已失效。 */
+/** 确认包 E4 排序名次：有效、待核对、待分析、「未分析，无 AI 授权」、无效、已失效。 */
 function stateRank(group: EvidenceGroupPreview): number {
   if (group.state.kind === "status") {
     return { valid: 0, needs_review: 1, stale: 5 }[group.state.status];
@@ -98,7 +98,7 @@ function EvidenceGroupList({
 }
 
 /**
- * v3.7 相关证据区（契约 07 E1–E15，ADR-101 预览样稿）：A 处搜索原段预览右栏与 B 处
+ * v3.7 相关证据区（确认包 E1–E15，ADR-101 预览样稿）：A 处搜索原段预览右栏与 B 处
  * 数据源文档「引用」页签共用。样稿只读占位数据，场景由 `cheeses.preview.evidence` 切换。
  */
 export function RelatedEvidenceSection({

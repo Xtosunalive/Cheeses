@@ -111,16 +111,10 @@ export function DocumentStatusBadge({
 
 export type EvidenceGroupStatus = "valid" | "needs_review" | "stale";
 
-const EVIDENCE_GROUP_STATUS_SPEC: Record<
-  EvidenceGroupStatus,
-  { dotToken: StatusDotToken; textTone: StatusTextTone; label: string }
-> = {
-  valid: { dotToken: "colorSuccess", textTone: "secondary", label: "有效" },
-  needs_review: { dotToken: "colorWarning", textTone: "primary", label: "待核对" },
-  stale: { dotToken: "colorError", textTone: "secondary", label: "已失效" },
-};
-
-/** v3.7 相关证据区组状态（契约 07 E5）：沿用 6px 功能色点 + 中性文字，三值固定。 */
+/**
+ * v3.7 相关证据区组状态（确认包 E5）：有效与待核对沿用 6px 功能色点 + 中性文字。
+ * 已失效不加点（检查单第 5 条，红点只表示格式异常），只写次级灰文字。
+ */
 export function EvidenceGroupStatusBadge({
   status,
   testId,
@@ -128,14 +122,18 @@ export function EvidenceGroupStatusBadge({
   status: EvidenceGroupStatus;
   testId?: string;
 }) {
-  const spec = EVIDENCE_GROUP_STATUS_SPEC[status];
-  return (
-    <StatusLight
-      dotToken={spec.dotToken}
-      textTone={spec.textTone}
-      label={spec.label}
-      testId={testId}
-    />
+  const { token } = theme.useToken();
+  if (status === "stale") {
+    return (
+      <span style={{ color: token.colorTextSecondary }} data-testid={testId}>
+        已失效
+      </span>
+    );
+  }
+  return status === "valid" ? (
+    <StatusLight dotToken="colorSuccess" textTone="secondary" label="有效" testId={testId} />
+  ) : (
+    <StatusLight dotToken="colorWarning" textTone="primary" label="待核对" testId={testId} />
   );
 }
 

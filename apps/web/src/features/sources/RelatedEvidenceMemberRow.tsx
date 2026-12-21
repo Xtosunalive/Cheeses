@@ -7,7 +7,7 @@ import {
 
 export type RelatedEvidenceContext = "passage" | "document";
 
-/** A 处成员属于当前原段，B 处成员属于当前文档时为真（契约 07 E9 本段或本文）。 */
+/** A 处成员属于当前原段，B 处成员属于当前文档时为真（确认包 E9 本段或本文）。 */
 export function isCurrentMember(
   member: EvidenceMemberPreview,
   context: RelatedEvidenceContext,
@@ -91,7 +91,7 @@ function SourceAction({
 }
 
 /**
- * 相关证据组成员行（契约 07 E9、E10、E12）：观察顺序号、文档名、日期、原句至多 3 行，
+ * 相关证据组成员行（确认包 E9、E10、E12）：观察顺序号、文档名、日期、原句至多 3 行，
  * 中性关系标签与行尾回原文。分析状态组（E6）不显示关系标签。
  */
 export function RelatedEvidenceMemberRow({
@@ -104,7 +104,7 @@ export function RelatedEvidenceMemberRow({
   member: EvidenceMemberPreview;
   context: RelatedEvidenceContext;
   showRelations: boolean;
-  /** 已失效组原句置灰（契约 07 E11）。 */
+  /** 已失效组文档名与原句置灰（确认包 E11）。 */
   muted: boolean;
   onOpenSource: (member: EvidenceMemberPreview, lineNo?: number) => void;
 }) {
@@ -124,7 +124,10 @@ export function RelatedEvidenceMemberRow({
       </span>
       <div className="min-w-0 flex-1 space-y-1">
         <div className="micro flex min-w-0 items-center gap-2">
-          <span className="min-w-0 truncate" style={{ color: token.colorText }}>
+          <span
+            className="min-w-0 truncate"
+            style={{ color: muted ? token.colorTextSecondary : token.colorText }}
+          >
             {member.documentTitle}
           </span>
           <span className="shrink-0 tabular-nums" style={{ color: token.colorTextSecondary }}>
