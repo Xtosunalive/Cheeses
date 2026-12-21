@@ -12,6 +12,7 @@ import {
   type EvidencePreviewScenario,
   readEvidencePreviewScenario,
 } from "./mock-related-evidence";
+import { type ReaderEvidenceGroup, readerViewOf } from "./related-evidence-reader";
 
 const GROUP_LIMIT = 3;
 
@@ -23,41 +24,46 @@ function stateRank(group: EvidenceGroupPreview): number {
   return { 待分析: 2, "未分析，无 AI 授权": 3, 无效: 4 }[group.state.label];
 }
 
-function latestDate(group: EvidenceGroupPreview): string {
-  return group.members.reduce((latest, member) => {
+function latestDate(view: ReaderEvidenceGroup): string {
+  return view.members.reduce((latest, member) => {
     const date = member.date ?? "";
     return date > latest ? date : latest;
   }, "");
 }
 
-function sortGroups(groups: EvidenceGroupPreview[]): EvidenceGroupPreview[] {
-  return [...groups].sort(
-    (left, right) =>
-      stateRank(left) - stateRank(right) || latestDate(right).localeCompare(latestDate(left)),
-  );
+/** 按当前读者重算各组，成员全部不可见的组不显示也不计数（确认包 E14），再按 E4 排序。 */
+function readerGroups(groups: EvidenceGroupPreview[]): ReaderEvidenceGroup[] {
+  return groups
+    .map(readerViewOf)
+    .filter((view) => view.members.length > 0)
+    .sort(
+      (left, right) =>
+        stateRank(left.group) - stateRank(right.group) ||
+        latestDate(right).localeCompare(latestDate(left)),
+    );
 }
 
 function isStale(group: EvidenceGroupPreview): boolean {
   return group.state.kind === "status" && group.state.status === "stale";
 }
 
-function initialExpanded(groups: EvidenceGroupPreview[]): Set<string> {
-  const first = groups[0];
-  return first && !isStale(first) ? new Set([first.id]) : new Set();
+function initialExpanded(views: ReaderEvidenceGroup[]): Set<string> {
+  const first = views[0];
+  return first && !isStale(first.group) ? new Set([first.group.id]) : new Set();
 }
 
 function EvidenceGroupList({
-  groups,
+  views,
   context,
   onOpenSource,
 }: {
-  groups: EvidenceGroupPreview[];
+  views: ReaderEvidenceGroup[];
   context: RelatedEvidenceContext;
   onOpenSource: (member: EvidenceMemberPreview, lineNo?: number) => void;
 }) {
-  const [expandedIds, setExpandedIds] = useState(() => initialExpanded(groups));
+  const [expandedIds, setExpandedIds] = useState(() => initialExpanded(views));
   const [showAllGroups, setShowAllGroups] = useState(false);
-  const shownGroups = showAllGroups ? groups : groups.slice(0, GROUP_LIMIT);
+  const shownViews = showAllGroups ? views : views.slice(0, GROUP_LIMIT);
 
   const toggleGroup = (groupId: string) => {
     setExpandedIds((prev) => {
@@ -73,17 +79,17 @@ function EvidenceGroupList({
 
   return (
     <div className="space-y-2">
-      {shownGroups.map((group) => (
+      {shownViews.map((view) => (
         <RelatedEvidenceGroup
-          key={group.id}
-          group={group}
+          key={view.group.id}
+          view={view}
           context={context}
-          expanded={expandedIds.has(group.id)}
-          onToggle={() => toggleGroup(group.id)}
+          expanded={expandedIds.has(view.group.id)}
+          onToggle={() => toggleGroup(view.group.id)}
           onOpenSource={onOpenSource}
         />
       ))}
-      {groups.length > shownGroups.length ? (
+      {views.length > shownViews.length ? (
         <Button
           type="link"
           size="small"
@@ -118,15 +124,15 @@ export function RelatedEvidenceSection({
     toast.info(`样稿未接后端，正式版在此打开「${member.documentTitle}」${target}`);
   };
   const [scenario, setScenario] = useState<EvidencePreviewScenario>(readEvidencePreviewScenario);
-  const groups =
+  const views =
     scenario === "loading" || scenario === "error"
       ? []
-      : sortGroups(EVIDENCE_PREVIEW_GROUPS[scenario]);
+      : readerGroups(EVIDENCE_PREVIEW_GROUPS[scenario]);
 
   return (
     <SidePanelSection
       title="相关证据"
-      count={groups.length}
+      count={views.length}
       variant="flush"
       testId={`related-evidence-${context}`}
     >
@@ -141,14 +147,14 @@ export function RelatedEvidenceSection({
           onRetry={() => setScenario("valid")}
           testId="related-evidence-error"
         />
-      ) : groups.length === 0 ? (
+      ) : views.length === 0 ? (
         <Typography.Text type="secondary" className="block">
           暂无相关证据
         </Typography.Text>
       ) : (
         <EvidenceGroupList
           key={scenario}
-          groups={groups}
+          views={views}
           context={context}
           onOpenSource={handleOpenSource}
         />

@@ -1,9 +1,6 @@
 import { Button, Tag, Tooltip, Typography, theme } from "antd";
-import {
-  type EvidenceMemberPreview,
-  type EvidenceRelation,
-  PREVIEW_CURRENT_DOCUMENT,
-} from "./mock-related-evidence";
+import { type EvidenceMemberPreview, PREVIEW_CURRENT_DOCUMENT } from "./mock-related-evidence";
+import { relationLabelOf } from "./related-evidence-reader";
 
 export type RelatedEvidenceContext = "passage" | "document";
 
@@ -15,21 +12,6 @@ export function isCurrentMember(
   return context === "passage"
     ? member.isCurrent
     : member.documentTitle === PREVIEW_CURRENT_DOCUMENT;
-}
-
-function relationLabel(relation: EvidenceRelation): string {
-  switch (relation.kind) {
-    case "corrected_by":
-      return `被第 ${relation.ref} 条更正`;
-    case "corrects":
-      return `更正第 ${relation.ref} 条`;
-    case "supplements":
-      return `补充第 ${relation.ref} 条`;
-    case "conflicts":
-      return `与第 ${relation.ref} 条冲突`;
-    case "retest":
-      return "后续复验";
-  }
 }
 
 function lineLabel(member: EvidenceMemberPreview): string {
@@ -48,6 +30,13 @@ function SourceAction({
   const { token } = theme.useToken();
   if (member.snippetDeleted) {
     return null;
+  }
+  if (member.sourceGone) {
+    return (
+      <span className="micro block" style={{ color: token.colorTextSecondary }}>
+        {member.sourceGone === "deleted" ? "原文已删除" : "原文读取权限已撤销"}
+      </span>
+    );
   }
   if (member.historical) {
     return (
@@ -91,17 +80,22 @@ function SourceAction({
 }
 
 /**
- * 相关证据组成员行（确认包 E9、E10、E12）：观察顺序号、文档名、日期、原句至多 3 行，
- * 中性关系标签与行尾回原文。分析状态组（E6）不显示关系标签。
+ * 相关证据组成员行（确认包 E9、E10、E12）：读者可见编号、文档名、日期、原句至多 3 行，
+ * 中性关系标签，原句下方另起一行回原文。分析状态组（E6）不显示关系标签。
  */
 export function RelatedEvidenceMemberRow({
   member,
+  number,
+  numberOf,
   context,
   showRelations,
   muted,
   onOpenSource,
 }: {
   member: EvidenceMemberPreview;
+  /** 当前读者可见的编号（确认包 E14）。 */
+  number: number;
+  numberOf: Map<number, number>;
   context: RelatedEvidenceContext;
   showRelations: boolean;
   /** 已失效组文档名与原句置灰（确认包 E11）。 */
@@ -111,7 +105,11 @@ export function RelatedEvidenceMemberRow({
   const { token } = theme.useToken();
   const labels = [
     ...(isCurrentMember(member, context) ? [context === "passage" ? "本段" : "本文"] : []),
-    ...(showRelations ? member.relations.map(relationLabel) : []),
+    ...(showRelations
+      ? member.relations
+          .map((relation) => relationLabelOf(relation, numberOf))
+          .filter((label): label is string => label !== null)
+      : []),
   ];
 
   return (
@@ -120,7 +118,7 @@ export function RelatedEvidenceMemberRow({
         className="micro w-4 shrink-0 pt-0.5 text-right tabular-nums"
         style={{ color: token.colorTextSecondary }}
       >
-        {member.seq}
+        {number}
       </span>
       <div className="min-w-0 flex-1 space-y-1">
         <div className="micro flex min-w-0 items-center gap-2">

@@ -112,8 +112,8 @@ export function DocumentStatusBadge({
 export type EvidenceGroupStatus = "valid" | "needs_review" | "stale";
 
 /**
- * v3.7 相关证据区组状态（确认包 E5）：有效与待核对沿用 6px 功能色点 + 中性文字。
- * 已失效不加点（检查单第 5 条，红点只表示格式异常），只写次级灰文字。
+ * v3.7 相关证据区组状态（确认包 E5）：三值统一用次级灰文字，有效加绿色 6px 点、
+ * 待核对加琥珀色 6px 点，已失效不加点（检查单第 5 条，红点只表示格式异常）。
  */
 export function EvidenceGroupStatusBadge({
   status,
@@ -133,7 +133,7 @@ export function EvidenceGroupStatusBadge({
   return status === "valid" ? (
     <StatusLight dotToken="colorSuccess" textTone="secondary" label="有效" testId={testId} />
   ) : (
-    <StatusLight dotToken="colorWarning" textTone="primary" label="待核对" testId={testId} />
+    <StatusLight dotToken="colorWarning" textTone="secondary" label="待核对" testId={testId} />
   );
 }
 

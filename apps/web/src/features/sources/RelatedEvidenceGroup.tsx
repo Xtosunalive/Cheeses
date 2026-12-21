@@ -3,13 +3,15 @@ import { Button, Tooltip, Typography, theme } from "antd";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { type RelatedEvidenceContext, RelatedEvidenceMemberRow } from "./RelatedEvidenceMemberRow";
-import type { EvidenceGroupPreview, EvidenceMemberPreview } from "./mock-related-evidence";
+import type { EvidenceMemberPreview } from "./mock-related-evidence";
+import type { ReaderEvidenceGroup } from "./related-evidence-reader";
 
 const MEMBER_LIMIT = 5;
 const GAP_LIMIT = 3;
+const MODEL_SOURCE_TIP = "由内置 AI 提出，程序已核对原句、顺序与权限";
 
-function dateRangeLabel(group: EvidenceGroupPreview): string {
-  const dates = group.members
+function dateRangeLabel(members: EvidenceMemberPreview[]): string {
+  const dates = members
     .map((member) => member.date)
     .filter((date): date is string => date !== null)
     .sort();
@@ -21,12 +23,13 @@ function dateRangeLabel(group: EvidenceGroupPreview): string {
   return first === last ? first : `${first} 至 ${last}`;
 }
 
-function GroupStateLabel({ group }: { group: EvidenceGroupPreview }) {
+function GroupStateLabel({ view }: { view: ReaderEvidenceGroup }) {
   const { token } = theme.useToken();
-  if (group.state.kind === "status") {
-    return <EvidenceGroupStatusBadge status={group.state.status} />;
+  const { state } = view.group;
+  if (state.kind === "status") {
+    return <EvidenceGroupStatusBadge status={state.status} />;
   }
-  return <span style={{ color: token.colorTextSecondary }}>{group.state.label}</span>;
+  return <span style={{ color: token.colorTextSecondary }}>{state.label}</span>;
 }
 
 function GapBox({ gaps }: { gaps: string[] }) {
@@ -50,17 +53,17 @@ function GapBox({ gaps }: { gaps: string[] }) {
 }
 
 /**
- * 一组相关证据（确认包 E5–E12）：组头主题与状态、元信息、分析原因或失效原因、缺口与成员行。
- * 已失效组默认收起，展开后说明原因并把原句置灰。
+ * 一组相关证据（确认包 E5–E12、E14）：组头主题、模型来源标记与状态，元信息、分析原因
+ * 或失效原因、缺口与成员行。全部内容按当前读者重算，已失效组默认收起。
  */
 export function RelatedEvidenceGroup({
-  group,
+  view,
   context,
   expanded,
   onToggle,
   onOpenSource,
 }: {
-  group: EvidenceGroupPreview;
+  view: ReaderEvidenceGroup;
   context: RelatedEvidenceContext;
   expanded: boolean;
   onToggle: () => void;
@@ -68,11 +71,13 @@ export function RelatedEvidenceGroup({
 }) {
   const { token } = theme.useToken();
   const [showAllMembers, setShowAllMembers] = useState(false);
+  const { group, topic, numberOf } = view;
   const isAnalysis = group.state.kind === "analysis";
-  const isStale = group.state.kind === "status" && group.state.status === "stale";
-  const topic = group.topic ?? "相关原句";
-  const members = showAllMembers ? group.members : group.members.slice(0, MEMBER_LIMIT);
-  const hiddenMemberCount = group.members.length - members.length;
+  const staleReason =
+    group.state.kind === "status" && group.state.status === "stale"
+      ? group.state.staleReason
+      : undefined;
+  const members = showAllMembers ? view.members : view.members.slice(0, MEMBER_LIMIT);
 
   return (
     <div
@@ -83,30 +88,47 @@ export function RelatedEvidenceGroup({
       }}
       data-testid={`evidence-group-${group.id}`}
     >
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={expanded}
-        className="flex w-full min-w-0 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left"
-      >
-        <span className="inline-flex shrink-0" style={{ color: token.colorTextQuaternary }}>
-          {expanded ? <ChevronDown /> : <ChevronRight />}
-        </span>
-        <Tooltip title={topic} trigger={["hover", "focus"]}>
-          <span className="min-w-0 flex-1 truncate font-medium" style={{ color: token.colorText }}>
-            {topic}
+      <div className="flex min-w-0 items-center gap-1.5">
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={expanded}
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left"
+        >
+          <span className="inline-flex shrink-0" style={{ color: token.colorTextQuaternary }}>
+            {expanded ? <ChevronDown /> : <ChevronRight />}
           </span>
-        </Tooltip>
+          <Tooltip title={topic} trigger={["hover", "focus"]}>
+            <span
+              className="min-w-0 flex-1 truncate font-medium"
+              style={{ color: token.colorText }}
+            >
+              {topic}
+            </span>
+          </Tooltip>
+        </button>
+        {view.fromModel ? (
+          <Tooltip title={MODEL_SOURCE_TIP}>
+            <span
+              className="micro shrink-0"
+              style={{ color: token.colorTextTertiary }}
+              aria-label={MODEL_SOURCE_TIP}
+              data-testid="evidence-model-source"
+            >
+              AI 整理
+            </span>
+          </Tooltip>
+        ) : null}
         <span className="micro shrink-0">
-          <GroupStateLabel group={group} />
+          <GroupStateLabel view={view} />
         </span>
-      </button>
+      </div>
       <div
         className="micro mt-1 flex flex-wrap items-center gap-2 pl-5 tabular-nums"
         style={{ color: token.colorTextSecondary }}
       >
-        <span>原句 {group.members.length}</span>
-        <span>{dateRangeLabel(group)}</span>
+        <span>原句 {view.members.length}</span>
+        <span>{dateRangeLabel(view.members)}</span>
       </div>
       {group.state.kind === "analysis" ? (
         <Typography.Text type="secondary" className="micro mt-1 block pl-5">
@@ -115,17 +137,17 @@ export function RelatedEvidenceGroup({
       ) : null}
       {expanded ? (
         <div className="mt-2 space-y-1 pl-5">
-          {isStale && group.state.kind === "status" ? (
+          {staleReason ? (
             <div className="space-y-0.5" data-testid="evidence-stale-reason">
               <Typography.Text className="block" style={{ color: token.colorText }}>
                 原文已变化，等待重新整理
               </Typography.Text>
               <Typography.Text type="secondary" className="micro block">
-                原因：{group.state.staleReason}
+                原因：{staleReason}
               </Typography.Text>
             </div>
           ) : null}
-          {!isAnalysis && group.gaps.length > 0 ? <GapBox gaps={group.gaps} /> : null}
+          {!isAnalysis && view.gaps.length > 0 ? <GapBox gaps={view.gaps} /> : null}
           <ul
             className="m-0 list-none p-0"
             style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}
@@ -134,14 +156,16 @@ export function RelatedEvidenceGroup({
               <RelatedEvidenceMemberRow
                 key={member.seq}
                 member={member}
+                number={numberOf.get(member.seq) ?? member.seq}
+                numberOf={numberOf}
                 context={context}
                 showRelations={!isAnalysis}
-                muted={isStale}
+                muted={staleReason !== undefined}
                 onOpenSource={onOpenSource}
               />
             ))}
           </ul>
-          {hiddenMemberCount > 0 ? (
+          {view.members.length > members.length ? (
             <Button
               type="link"
               size="small"
