@@ -20,13 +20,11 @@ import {
 /** 事件状态（确认包 E9）：structurally_valid 正常显示，proposed 与 needs_review 加「待核对」，rejected 不显示。 */
 type EvidenceEventStatus = "structurally_valid" | "proposed" | "needs_review" | "rejected";
 
-export type EvidenceRelation =
-  | {
-      kind: "corrected_by" | "corrects" | "supplements" | "conflicts";
-      ref: number;
-      status: EvidenceEventStatus;
-    }
-  | { kind: "retest"; status: EvidenceEventStatus };
+export interface EvidenceRelation {
+  kind: "corrected_by" | "corrects" | "supplements" | "conflicts" | "retest";
+  ref: number;
+  status: EvidenceEventStatus;
+}
 
 export interface EvidenceMemberPreview {
   seq: number;

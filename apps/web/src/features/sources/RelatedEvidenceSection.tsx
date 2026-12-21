@@ -17,7 +17,7 @@ import { type ReaderEvidenceGroup, readerViewOf } from "./related-evidence-reade
 const GROUP_LIMIT = 3;
 
 /** 确认包 E4 排序名次：有效、待核对、待分析、「未分析，无 AI 授权」、无效、已失效。 */
-function stateRank(group: EvidenceGroupPreview): number {
+function stateRank(group: ReaderEvidenceGroup["group"]): number {
   if (group.state.kind === "status") {
     return { valid: 0, needs_review: 1, stale: 5 }[group.state.status];
   }
@@ -43,7 +43,7 @@ function readerGroups(groups: EvidenceGroupPreview[]): ReaderEvidenceGroup[] {
     );
 }
 
-function isStale(group: EvidenceGroupPreview): boolean {
+function isStale(group: ReaderEvidenceGroup["group"]): boolean {
   return group.state.kind === "status" && group.state.status === "stale";
 }
 

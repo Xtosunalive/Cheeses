@@ -6,7 +6,7 @@ import type {
 
 /** 按当前读者重算后的一组证据（确认包 E5、E8、E9、E14）。 */
 export interface ReaderEvidenceGroup {
-  group: EvidenceGroupPreview;
+  group: Pick<EvidenceGroupPreview, "id" | "state">;
   /** 可见成员，按观察顺序。 */
   members: EvidenceMemberPreview[];
   /** 成员序号到读者可见编号的映射，不可见成员不在其中。 */
@@ -20,19 +20,33 @@ export interface ReaderEvidenceGroup {
 }
 
 export function readerViewOf(group: EvidenceGroupPreview): ReaderEvidenceGroup {
-  const members = group.members.filter((member) => !member.hiddenFromReader);
+  const members = group.members.filter(
+    (member) =>
+      !member.hiddenFromReader && !member.snippetDeleted && member.sourceGone !== "unreadable",
+  );
   const numberOf = new Map(members.map((member, index) => [member.seq, index + 1]));
   const fromModel = group.state.kind === "status";
   const allVisible = members.length === group.members.length;
+  const { state } = group;
+  const readerState = allVisible
+    ? state
+    : state.kind === "analysis"
+      ? { ...state, reason: "仅显示可见原句" }
+      : { kind: state.kind, status: state.status };
   return {
-    group,
+    group: { id: group.id, state: readerState },
     members,
     numberOf,
     topic: fromModel && allVisible && group.topic ? group.topic : "相关原句",
     gaps: group.gaps
       .filter((gap) => gap.involves.every((seq) => numberOf.has(seq)))
       .map((gap) => gap.text),
-    fromModel,
+    fromModel:
+      fromModel &&
+      (allVisible ||
+        members.some((member) =>
+          member.relations.some((relation) => relationLabelOf(relation, numberOf) !== null),
+        )),
   };
 }
 
@@ -48,14 +62,12 @@ export function relationLabelOf(
     return null;
   }
   const suffix = relation.status === "structurally_valid" ? "" : "（待核对）";
-  if (relation.kind === "retest") {
-    return `后续复验${suffix}`;
-  }
   const ref = numberOf.get(relation.ref);
   if (ref === undefined) {
     return null;
   }
   const text = {
+    retest: "后续复验",
     corrected_by: `被第 ${ref} 条更正`,
     corrects: `更正第 ${ref} 条`,
     supplements: `补充第 ${ref} 条`,

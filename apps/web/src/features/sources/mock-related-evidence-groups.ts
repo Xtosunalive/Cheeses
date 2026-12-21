@@ -46,7 +46,7 @@ export const CORRECTION_GROUP: EvidenceGroupPreview = {
       endLine: 4,
       isCurrent: false,
       relations: [
-        { kind: "retest", status: "structurally_valid" },
+        { kind: "retest", ref: 1, status: "structurally_valid" },
         // 程序核对未通过的事件不显示（确认包 E9）。
         { kind: "corrects", ref: 1, status: "rejected" },
       ],
@@ -201,7 +201,7 @@ export const STALE_REWRITTEN_GROUP: EvidenceGroupPreview = {
       startLine: 6,
       endLine: 6,
       isCurrent: false,
-      relations: [{ kind: "retest", status: "structurally_valid" }],
+      relations: [{ kind: "retest", ref: 1, status: "structurally_valid" }],
       locationLost: true,
     },
   ],

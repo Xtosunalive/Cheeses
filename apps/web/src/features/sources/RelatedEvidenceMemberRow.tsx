@@ -28,13 +28,10 @@ function SourceAction({
   onOpenSource: (member: EvidenceMemberPreview, lineNo?: number) => void;
 }) {
   const { token } = theme.useToken();
-  if (member.snippetDeleted) {
-    return null;
-  }
-  if (member.sourceGone) {
+  if (member.sourceGone === "deleted") {
     return (
       <span className="micro block" style={{ color: token.colorTextSecondary }}>
-        {member.sourceGone === "deleted" ? "原文已删除" : "原文读取权限已撤销"}
+        原文已删除
       </span>
     );
   }
@@ -132,19 +129,13 @@ export function RelatedEvidenceMemberRow({
             {member.date ?? "日期未知"}
           </span>
         </div>
-        {member.snippetDeleted ? (
-          <Typography.Text type="secondary" className="block">
-            片段已删除
-          </Typography.Text>
-        ) : (
-          <Typography.Paragraph
-            className="m-0"
-            ellipsis={{ rows: 3 }}
-            style={{ color: muted ? token.colorTextSecondary : token.colorText }}
-          >
-            {member.quote}
-          </Typography.Paragraph>
-        )}
+        <Typography.Paragraph
+          className="m-0"
+          ellipsis={{ rows: 3 }}
+          style={{ color: muted ? token.colorTextSecondary : token.colorText }}
+        >
+          {member.quote}
+        </Typography.Paragraph>
         {labels.length > 0 || member.historical ? (
           <div className="flex flex-wrap items-center gap-1">
             {labels.map((label) => (

@@ -72,11 +72,9 @@ export function RelatedEvidenceGroup({
   const { token } = theme.useToken();
   const [showAllMembers, setShowAllMembers] = useState(false);
   const { group, topic, numberOf } = view;
-  const isAnalysis = group.state.kind === "analysis";
-  const staleReason =
-    group.state.kind === "status" && group.state.status === "stale"
-      ? group.state.staleReason
-      : undefined;
+  const { state } = group;
+  const isAnalysis = state.kind === "analysis";
+  const isStale = state.kind === "status" && state.status === "stale";
   const members = showAllMembers ? view.members : view.members.slice(0, MEMBER_LIMIT);
 
   return (
@@ -130,21 +128,23 @@ export function RelatedEvidenceGroup({
         <span>原句 {view.members.length}</span>
         <span>{dateRangeLabel(view.members)}</span>
       </div>
-      {group.state.kind === "analysis" ? (
+      {state.kind === "analysis" ? (
         <Typography.Text type="secondary" className="micro mt-1 block pl-5">
-          {group.state.reason}
+          {state.reason}
         </Typography.Text>
       ) : null}
       {expanded ? (
         <div className="mt-2 space-y-1 pl-5">
-          {staleReason ? (
+          {isStale ? (
             <div className="space-y-0.5" data-testid="evidence-stale-reason">
               <Typography.Text className="block" style={{ color: token.colorText }}>
-                原文已变化，等待重新整理
+                {state.staleReason ? "原文已变化，等待重新整理" : "仅显示可见原句"}
               </Typography.Text>
-              <Typography.Text type="secondary" className="micro block">
-                原因：{staleReason}
-              </Typography.Text>
+              {state.staleReason ? (
+                <Typography.Text type="secondary" className="micro block">
+                  原因：{state.staleReason}
+                </Typography.Text>
+              ) : null}
             </div>
           ) : null}
           {!isAnalysis && view.gaps.length > 0 ? <GapBox gaps={view.gaps} /> : null}
@@ -160,7 +160,7 @@ export function RelatedEvidenceGroup({
                 numberOf={numberOf}
                 context={context}
                 showRelations={!isAnalysis}
-                muted={staleReason !== undefined}
+                muted={isStale}
                 onOpenSource={onOpenSource}
               />
             ))}
