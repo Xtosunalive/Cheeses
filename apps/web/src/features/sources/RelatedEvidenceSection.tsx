@@ -131,8 +131,7 @@ export function RelatedEvidenceSection({
 
   return (
     <SidePanelSection
-      title="相关证据"
-      count={views.length}
+      title={views.length > 0 ? `相关证据 ${views.length}` : "相关证据"}
       variant="flush"
       testId={`related-evidence-${context}`}
     >
