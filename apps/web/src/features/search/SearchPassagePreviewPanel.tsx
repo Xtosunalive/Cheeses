@@ -1,6 +1,11 @@
 import { ObsidianFileActions, SidePanel, SidePanelSection } from "@/components/shell/SidePanel";
 import { PiiBadge } from "@/components/shell/StatusBadge";
-import { DocumentDomainsSection, DocumentFrontmatterSection } from "@/features/sources";
+import {
+  DocumentDomainsSection,
+  DocumentFrontmatterSection,
+  RelatedEvidenceSection,
+  readEvidencePreviewPlacement,
+} from "@/features/sources";
 import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import type { PassageRecord } from "@cheeses/shared";
@@ -54,6 +59,14 @@ export function SearchPassagePreviewPanel({
   const detail = detailQuery.data ?? null;
   const sourceTags = detail?.source_tags ?? [];
   const mentionedConcepts = detail?.mentioned_concepts ?? [];
+  // v3.7 相关证据区样稿（契约 07 E1）：推荐放在 Obsidian 操作之下，after-meta 为位置对照稿。
+  const evidencePlacement = readEvidencePreviewPlacement();
+  const evidenceSection = (
+    <RelatedEvidenceSection
+      context="passage"
+      onOpenCurrentSource={(lineNo) => onOpenDocument(passage.document_id, lineNo)}
+    />
+  );
 
   return (
     <SidePanel ariaLabel="原段所在文档信息预览">
@@ -161,6 +174,8 @@ export function SearchPassagePreviewPanel({
           </div>
         </SidePanelSection>
 
+        {evidencePlacement === "after-meta" ? evidenceSection : null}
+
         {libraryName ? (
           <SidePanelSection variant="flush">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -168,6 +183,8 @@ export function SearchPassagePreviewPanel({
             </div>
           </SidePanelSection>
         ) : null}
+
+        {evidencePlacement === "below-actions" ? evidenceSection : null}
 
         {detailQuery.isLoading ? (
           <div className="flex justify-center py-6">
