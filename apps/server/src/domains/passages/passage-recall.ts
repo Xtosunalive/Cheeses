@@ -26,6 +26,12 @@ export interface PassageRecallInput {
   readonly parsed: ParsedPassageQuery;
   readonly actor?: ActorFilter;
   readonly pageEnd: number;
+  /**
+   * v3.7 W3（UI-R24-05 修复）可选前置谓词：在**评分与截断之前**逐候选调用（可读性
+   * 与既有过滤之后）；返回 false 的候选不进入候选池、不占截断名额。省略时行为与
+   * 旧版完全一致（证据召回注入可见性/授权范围/项目谓词，检索内核本身零改动）。
+   */
+  readonly candidatePredicate?: (row: PassageFtsHitRow, doc: RuntimeDocument) => boolean;
 }
 
 export interface PassageRecallResult {
@@ -45,6 +51,7 @@ export async function recallAndMergePassages(
     parsed,
     actor,
     pageEnd,
+    candidatePredicate,
   } = input;
 
   const scored: ScoredPassage[] = [];
@@ -61,6 +68,8 @@ export async function recallAndMergePassages(
     if (seen.has(row.passage_id)) return;
     const doc = documentsById.get(row.document_id);
     if (!isDocReadable(doc, actor) || !matchesPassageFilters(row, doc, query)) return;
+    // 前置谓词在评分与截断之前：范围外/不可见候选不占截断名额（可选，缺省零改动）。
+    if (candidatePredicate && !candidatePredicate(row, doc!)) return;
     if (lastDocumentId !== row.document_id) {
       lines = (doc.content_markdown ?? "").split(/\r?\n/);
       lastDocumentId = row.document_id;

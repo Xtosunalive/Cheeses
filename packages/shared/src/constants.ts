@@ -204,6 +204,12 @@ export const API_PATHS = {
   // --- v1.3 新增（ADR-073 / 契约 07 §2.1：独立访问策略 ai_processing 与 mcp_exposure） ---
   SETTINGS_ACCESS_POLICY: "/api/settings/access-policy",
 
+  // --- v3.7 W3 新增（ADR-122 / AC-R13-07：自动整理新笔记持续许可，仅本人 Owner） ---
+  SETTINGS_EVIDENCE_ORGANIZE: "/api/settings/evidence-organize",
+  SETTINGS_EVIDENCE_ORGANIZE_ENABLE: "/api/settings/evidence-organize/enable",
+  SETTINGS_EVIDENCE_ORGANIZE_DISABLE: "/api/settings/evidence-organize/disable",
+  SETTINGS_EVIDENCE_ORGANIZE_RUN_ONCE: "/api/settings/evidence-organize/run-once",
+
   // --- v1.0 M10 新增（契约 07 §2.2/§2.3：本机 MCP 安全接入，仅 LocalOwner 管理 + /mcp 数据门） ---
   /** MCP Streamable HTTP 双传输数据门（127.0.0.1 回环，Origin/Host + Bearer 双校验）。 */
   MCP_HTTP_ENDPOINT: "/mcp",

@@ -1,5 +1,10 @@
 import type { PiiConfig, PiiCustomItem, PiiOrgDirectoryItem } from "@cheeses/shared";
 import type { LocalSecurityManager } from "../../core/local-security.js";
+import {
+  findLineHits as findLineHitsHelper,
+  inspectForTagging as inspectForTaggingHelper,
+  maskForDisplay as maskForDisplayHelper,
+} from "./pii-guard-display.js";
 
 /**
  * PII 出域守卫（ADR-051，契约 06 §2.4 / §2.2）：云端发送前按 `.cheeses/local-security.json`
@@ -47,7 +52,7 @@ const BUILTIN_PATTERNS: ReadonlyArray<{
   },
 ];
 
-interface PiiFinding {
+export interface PiiFinding {
   readonly start: number;
   readonly end: number;
   readonly original: string;
@@ -77,7 +82,7 @@ export function isLoopbackEndpoint(baseUrl: string): boolean {
   }
 }
 
-function collectBuiltinFindings(text: string, config: PiiConfig): PiiFinding[] {
+export function collectBuiltinFindings(text: string, config: PiiConfig): PiiFinding[] {
   const findings: PiiFinding[] = [];
   for (const rule of BUILTIN_PATTERNS) {
     if (!config.builtin_categories[rule.key]) {
@@ -101,7 +106,7 @@ function collectBuiltinFindings(text: string, config: PiiConfig): PiiFinding[] {
   return findings;
 }
 
-function collectCustomFindings(text: string, items: readonly PiiCustomItem[]): PiiFinding[] {
+export function collectCustomFindings(text: string, items: readonly PiiCustomItem[]): PiiFinding[] {
   const findings: PiiFinding[] = [];
   for (const item of items) {
     if (!item.enabled) {
@@ -165,7 +170,35 @@ export class PiiGuard {
     if (!config.enabled_for_cloud || isLoopbackEndpoint(endpointBaseUrl)) {
       return allowPlain;
     }
+    return this.guardByPolicy(text, config, allowPlain);
+  }
 
+  /**
+   * v3.7 W3 fix5（证据整理管线专用）：**忽略回环豁免**、按当前 PII 策略逐成员整篇
+   * 判定——skip_document / redact 规则须见真实原句（本机模型也要有同意，UI-R9-01）。
+   * 原文仅存在于本次调用内存；出站文本由调用方使用返回的 redact 结果。
+   */
+  guardIgnoringLoopback(text: string): PiiGuardDecision {
+    const config = this.security.getPiiConfig();
+    const allowPlain: PiiGuardDecision = {
+      action: "allow_plain",
+      text,
+      hit_count: 0,
+      hit_summary: "",
+      restore_map: [],
+    };
+    if (!config.enabled_for_cloud) {
+      return allowPlain;
+    }
+    return this.guardByPolicy(text, config, allowPlain);
+  }
+
+  /** 策略判定主体（guard / guardIgnoringLoopback 共用；输入为已核验的真实原句）。 */
+  private guardByPolicy(
+    text: string,
+    config: PiiConfig,
+    allowPlain: PiiGuardDecision,
+  ): PiiGuardDecision {
     const allowlist = new Set(config.allowlist);
     const orgItems: readonly PiiCustomItem[] = (config.org_directory_items ?? []).map(
       (item: PiiOrgDirectoryItem) => ({
@@ -279,50 +312,12 @@ export class PiiGuard {
     }
     return output;
   }
-
-  /**
-   * 扫描/导入期自动附加系统级只读 `PII` 标签（ADR-056，对齐 auto-ontology）：
-   * - 开启时（`enabled_for_cloud=true`）按 4 项内置规则 + 自定义保护项 − 例外放行白名单
-   *   检测文档正文并返回 `{ enabled: true, pii_tagged, pii_hit_summary }`；
-   * - 关闭时返回 `{ enabled: false, pii_tagged: false, pii_hit_summary: "" }`，调用方跳过检测
-   *   并原样保留已有 PII 标记。
-   */
   inspectForTagging(text: string): {
     readonly enabled: boolean;
     readonly pii_tagged: boolean;
     readonly pii_hit_summary: string;
   } {
-    const config = this.security.getPiiConfig();
-    if (!config.enabled_for_cloud) {
-      return { enabled: false, pii_tagged: false, pii_hit_summary: "" };
-    }
-    const allowlist = new Set(config.allowlist);
-    const orgItems: readonly PiiCustomItem[] = (config.org_directory_items ?? []).map(
-      (item: PiiOrgDirectoryItem) => ({
-        id: item.id,
-        name: item.name,
-        match_type: item.match_type,
-        pattern: item.pattern,
-        placeholder: item.placeholder,
-        enabled: item.enabled,
-      }),
-    );
-    const findings = [
-      ...collectBuiltinFindings(text, config),
-      ...collectCustomFindings(text, config.custom_items),
-      ...collectCustomFindings(text, orgItems),
-    ].filter((finding) => !allowlist.has(finding.original));
-    if (findings.length === 0) {
-      return { enabled: true, pii_tagged: false, pii_hit_summary: "" };
-    }
-    const categoryCounts = new Map<string, number>();
-    for (const finding of findings) {
-      categoryCounts.set(finding.category, (categoryCounts.get(finding.category) ?? 0) + 1);
-    }
-    const hitSummary = [...categoryCounts.entries()]
-      .map(([category, count]) => `${category}×${count}`)
-      .join("、");
-    return { enabled: true, pii_tagged: true, pii_hit_summary: hitSummary };
+    return inspectForTaggingHelper(this.security, text);
   }
 
   /**
@@ -330,50 +325,11 @@ export class PiiGuard {
    * 始终用占位符隐去敏感值原文（即便总开关后续关闭，既有 PII 标记仍保持摘要遮蔽）。
    */
   maskForDisplay(text: string): string {
-    const config = this.security.getPiiConfig();
-    const allowlist = new Set(config.allowlist);
-    const orgItems: readonly PiiCustomItem[] = (config.org_directory_items ?? []).map(
-      (item: PiiOrgDirectoryItem) => ({
-        id: item.id,
-        name: item.name,
-        match_type: item.match_type,
-        pattern: item.pattern,
-        placeholder: item.placeholder,
-        enabled: item.enabled,
-      }),
-    );
-    const findings = [
-      ...collectBuiltinFindings(text, config),
-      ...collectCustomFindings(text, config.custom_items),
-      ...collectCustomFindings(text, orgItems),
-    ].filter((finding) => !allowlist.has(finding.original));
-    if (findings.length === 0) {
-      return text;
-    }
-    const ordered = [...findings].sort((a, b) => a.start - b.start || b.end - a.end);
-    const pieces: string[] = [];
-    let cursor = 0;
-    for (const finding of ordered) {
-      if (finding.start < cursor) continue;
-      pieces.push(text.slice(cursor, finding.start), finding.placeholder);
-      cursor = finding.end;
-    }
-    pieces.push(text.slice(cursor));
-    return pieces.join("");
+    return maskForDisplayHelper(this.security, text);
   }
 
   /** 按行实时计算 PII 命中行号与脱敏预览（v3.6 M36 问题文件直达原段）。 */
   findLineHits(text: string): Array<{ line: number; preview: string }> {
-    const masked = this.maskForDisplay(text);
-    if (masked === text) return [];
-    const origLines = text.replace(/\r\n/g, "\n").split("\n");
-    const maskedLines = masked.replace(/\r\n/g, "\n").split("\n");
-    const hits: Array<{ line: number; preview: string }> = [];
-    for (let i = 0; i < origLines.length; i++) {
-      if (origLines[i] !== maskedLines[i]) {
-        hits.push({ line: i + 1, preview: (maskedLines[i] ?? "").trim().slice(0, 120) });
-      }
-    }
-    return hits;
+    return findLineHitsHelper(this.security, text);
   }
 }

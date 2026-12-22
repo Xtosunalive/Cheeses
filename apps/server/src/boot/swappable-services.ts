@@ -70,6 +70,8 @@ const SWAPPABLE_SERVICE_KEYS: readonly (keyof ServerServices)[] = [
   "documentLinkIndex",
   "documentReferences",
   "evidenceReadBack",
+  "evidenceConsent",
+  "evidenceOrganizeRunner",
   "passageRetrieval",
   "passageFollowups",
   "passageIssues",

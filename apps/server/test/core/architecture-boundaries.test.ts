@@ -665,7 +665,6 @@ describe("Architecture v1.3 policy foundation guards (ADR-073 / AC-R13-03)", () 
       "apps/server/src/core/command-assist.ts",
       "apps/server/src/core/command-proposals.ts",
       "apps/server/src/core/command.ts",
-      "apps/server/src/core/local-security.ts",
       "apps/server/src/core/validator.ts",
       "apps/server/src/domains/ai/discovery-job-runner.ts",
       "apps/server/src/domains/assist/relation-suggester.ts",

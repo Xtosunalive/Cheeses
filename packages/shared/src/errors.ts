@@ -48,6 +48,11 @@ export const ErrorCodeSchema = z.enum([
   "EVIDENCE_RANGE_INVALID",
   "EVIDENCE_RANGE_CHANGED",
   "EVIDENCE_CAPTURE_PARTIAL",
+  // --- v3.7 W3 新增（ADR-120：候选组完成条件与成员硬检，UI-R9-02） ---
+  "EVIDENCE_COMPLETION_INVALID",
+  "EVIDENCE_GROUP_TOO_SMALL",
+  "EVIDENCE_MEMBER_FORGED",
+  "EVIDENCE_TARGET_INVALID",
 ]);
 
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>;

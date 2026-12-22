@@ -28,6 +28,12 @@ interface LlmCallOptions {
   readonly timeoutMs?: number;
   /** M9：结构化输出开关（`{"type":"json_object"}`，ADR-052）；省略不携带该字段。 */
   readonly responseFormat?: { readonly type: "json_object" };
+  /**
+   * v3.7 W3（可选私密开关，默认关闭不改其他调用方）：开启后错误消息只含固定安全
+   * 文案与状态码（**不含端点返回体文本**），debug 日志不记录响应全文——证据整理
+   * 管线调用时开启（端点错误体可能含用户原句，模型输出隔离失效防线）。
+   */
+  readonly quietErrors?: boolean;
 }
 
 interface LlmCallResult {
@@ -227,7 +233,10 @@ export async function callChatCompletion(options: LlmCallOptions): Promise<LlmCa
     httpStatus = response.status;
 
     const rawText = await response.text();
-    logger.debug({ provider, task: slot.task, status: httpStatus, body: rawText }, "LLM 响应");
+    // 私密开关（证据管线）：开启时不记录响应全文（端点错误体可能含用户原句）。
+    if (!options.quietErrors) {
+      logger.debug({ provider, task: slot.task, status: httpStatus, body: rawText }, "LLM 响应");
+    }
 
     if (httpStatus < 200 || httpStatus >= 300) {
       let errDetail = `HTTP ${httpStatus}`;
@@ -238,10 +247,13 @@ export async function callChatCompletion(options: LlmCallOptions): Promise<LlmCa
       } catch {
         // 非 JSON 错误体保持状态码摘要
       }
+      // 私密开关：对外消息只保留状态码与固定文案（errDetail 可能含端点回显文本）。
       throwEndpointError(
         502,
         "AI_ENDPOINT_ERROR",
-        `模型服务返回异常（${errDetail}），已中止本次调用。`,
+        options.quietErrors
+          ? `模型服务返回异常（HTTP ${httpStatus}），已中止本次调用。`
+          : `模型服务返回异常（${errDetail}），已中止本次调用。`,
         slot,
         errDetail,
       );

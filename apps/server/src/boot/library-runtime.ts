@@ -8,18 +8,16 @@ import { CommandService } from "../core/command.js";
 import { LocalSecurityManager } from "../core/local-security.js";
 import type { ReadModelStore } from "../core/read-model.js";
 import { SqliteFtsReadModelStore } from "../core/sqlite-store.js";
-import {
-  AiService,
-  DiscoveryJobRunner,
-  DiscoveryPipeline,
-  WikiDrafter,
-} from "../domains/ai/index.js";
+import { AiService, WikiDrafter } from "../domains/ai/index.js";
+import type { DiscoveryJobRunner, DiscoveryPipeline } from "../domains/ai/index.js";
 import type { BackupService } from "../domains/backup/index.js";
 import { type DiscovererPort, RemarkWikilinkDiscoverer } from "../domains/discovery/index.js";
 import {
   type DocumentLinkIndex,
   type DocumentReferencesService,
   DocumentService,
+  type EvidenceConsentService,
+  type EvidenceOrganizeRunner,
   type EvidenceReadBack,
   LibraryWatcher,
 } from "../domains/documents/index.js";
@@ -54,6 +52,7 @@ import {
   SecuritySettingsService,
   SystemService,
 } from "../domains/system/index.js";
+import { wireDiscoverySingleFlight } from "./ai-discovery-wiring.js";
 import { BootstrapOwnerManager } from "./bootstrap-owner.js";
 import { type ServerConfig, loadServerConfig } from "./config.js";
 import { createLibraryReadServices } from "./library-read-services.js";
@@ -114,6 +113,10 @@ export interface ServerServices {
   readonly documentReferences: DocumentReferencesService;
   /** v3.7 本机「对照原文」读入口（运行态装配，无 HTTP；ADR-118/120）。 */
   readonly evidenceReadBack: { readBack: EvidenceReadBack };
+  /** v3.7 W3 自动整理持续许可服务（设置路由真身；ADR-122）。 */
+  readonly evidenceConsent: EvidenceConsentService;
+  /** v3.7 W3 证据整理作业执行器（与概念发现双向互斥；实扫变化排队）。 */
+  readonly evidenceOrganizeRunner: EvidenceOrganizeRunner;
   readonly passageRetrieval: PassageRetrievalService;
   readonly passageFollowups: PassageRelatedRecordsService;
   readonly passageIssues: PassageIssuesService;
@@ -192,20 +195,14 @@ export function createLibraryRuntime(
   const aliasGlossary = new AliasGlossaryService(store, command);
   const domains = new DomainService(store, command, collab);
   const accessPolicy = new AccessPolicyService(store, command);
-  const discoveryPipeline = new DiscoveryPipeline({
+  // 概念发现与证据整理的单飞接线（含双向互斥；真身 boot/ai-discovery-wiring.ts）。
+  const discoveryWiring = wireDiscoverySingleFlight({
     store,
     piiGuard: ai.piiGuard,
     security: localSecurity,
   });
-  discoveryPipeline.setAuditRetentionResolver(() => localSecurity.getAuditRetentionDays());
-  const discoveryJobRunner = new DiscoveryJobRunner({
-    store,
-    piiGuard: ai.piiGuard,
-    security: localSecurity,
-  });
-  discoveryJobRunner.setAuditRetentionResolver(() => localSecurity.getAuditRetentionDays());
-  discoveryPipeline.setSharedSingleFlightProbe(() => discoveryJobRunner.assertNoActiveJob());
-  discoveryJobRunner.setSharedSyncRunProbe(() => discoveryPipeline.assertNoSyncRun());
+  const discoveryPipeline = discoveryWiring.pipeline;
+  const discoveryJobRunner = discoveryWiring.jobRunner;
   const wikiDrafter = new WikiDrafter({ store, piiGuard: ai.piiGuard, security: localSecurity });
   wikiDrafter.setAuditRetentionResolver(() => localSecurity.getAuditRetentionDays());
   const proposals = new ProposalService(store, command);
@@ -273,6 +270,23 @@ export function createLibraryRuntime(
     documents,
     getLibraryId: options.getLibraryId ?? (() => "default"),
     libraryId: boundLibraryId,
+    assertDiscoveryIdle: () => {
+      // 双向互斥：概念发现批量作业与同步单篇管线任一运行中，证据整理作业都不取件。
+      discoveryJobRunner.assertNoActiveJob();
+      discoveryPipeline.assertNoSyncRun();
+    },
+    isLocalOnlyMode: () => resolvedConfig.authMode === "disabled_local_only",
+  });
+  // 双向互斥另一半：证据整理作业运行中时概念发现批量/同步被拒（组合根注入探针）。
+  discoveryWiring.setEvidenceOrganizeProbe(() =>
+    readServices.evidenceOrganizeRunner.assertNoActiveJob(),
+  );
+  // v3.7 W3（ADR-122）：云端白名单保存即核对持续许可——扩大（新增条目）立即持久作废
+  // （恢复旧范围也不复活）；回调经许可文件存取（local-security-evidence）落地。
+  // fix4：白名单保存无论持续许可存在与否都推进单次失效计数（ABA 防线）。
+  accessPolicy.setOnAccessPolicyChanged((current) => {
+    localSecurity.bumpEvidenceInvalidation();
+    localSecurity.evidenceFiles.invalidateOnCloudScopeChange(current);
   });
 
   return {

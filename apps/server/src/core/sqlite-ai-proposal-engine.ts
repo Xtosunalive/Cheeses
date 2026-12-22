@@ -23,6 +23,7 @@ import {
   type NewAiRunRow,
   getLatestCompletedRunOp,
   insertAiRunOp,
+  markEvidenceRunsInterruptedOp,
   updateAiRunStatusOp,
 } from "./sqlite-ai-runs-ops.js";
 import {
@@ -223,4 +224,7 @@ export class SqliteAiProposalEngine {
   updateAiRunStatus = (runId: string, patch: AiRunStatusPatch): void => {
     updateAiRunStatusOp(this.getDb(), runId, patch);
   };
+
+  /** v3.7 W3：启动清扫把遗留 running 的证据整理作业标中断（绝不自动续跑）。 */
+  markEvidenceRunsInterrupted = (): number => markEvidenceRunsInterruptedOp(this.getDb());
 }

@@ -29,10 +29,27 @@ import { validateLinkedDirPrefixes } from "../../core/validator-domain.js";
 export class AccessPolicyService {
   private readonly store: ReadModelStore;
   private readonly command: CommandService;
+  /** v3.7 W3：策略保存后回调（组合根注入；云端白名单扩大即持久作废自动整理许可）。 */
+  private onPolicyChanged:
+    | ((policy: {
+        allowed_dir_prefixes: readonly string[];
+        allowed_doc_ids: readonly string[];
+      }) => void)
+    | null = null;
 
   constructor(store: ReadModelStore, command: CommandService) {
     this.store = store;
     this.command = command;
+  }
+
+  /** 组合根注入范围变化回调（可选；不注入时无副作用）。 */
+  setOnAccessPolicyChanged(
+    callback: (policy: {
+      allowed_dir_prefixes: readonly string[];
+      allowed_doc_ids: readonly string[];
+    }) => void,
+  ): void {
+    this.onPolicyChanged = callback;
   }
 
   /** `GET /api/settings/access-policy`：生效态策略 + 旧库派生标记 + 当前本体版本。 */
@@ -144,7 +161,14 @@ export class AccessPolicyService {
       // 经 Command 升级原语原子写盘：旧库缺 access_policy 时同一原子写内升级 v1.3 格式
       // （写入 access_policy + 剔除全部 domain.ai_accessible），不递增 ontology_version。
       const next: OntologyFile = { ...current, access_policy: merged };
-      return this.command.persistOntologyUnlocked(next);
+      const result = this.command.persistOntologyUnlocked(next);
+      // v3.7 W3（ADR-122）：云端允许范围保存即核对持续许可——扩大（新增条目）立即
+      // 持久作废（恢复旧范围也不复活，须重新允许）。回调由组合根注入，本体域零耦合。
+      this.onPolicyChanged?.({
+        allowed_dir_prefixes: merged.ai_processing.allowed_dir_prefixes,
+        allowed_doc_ids: merged.ai_processing.allowed_doc_ids,
+      });
+      return result;
     });
 
     // 同事务重算两张派生门禁列（enricher 现读生效态策略全量回写）
