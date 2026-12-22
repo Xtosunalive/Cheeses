@@ -1,7 +1,9 @@
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
+import { comparisonReturn, consumeComparison, rememberComparison } from "@/features/sources";
+import { useQueryClient } from "@tanstack/react-query";
 import { Input, Segmented, Switch, Tooltip, theme } from "antd";
 import { Search } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SearchConceptPreviewPanel } from "./SearchConceptPreviewPanel";
 import { SearchPassagePreviewPanel } from "./SearchPassagePreviewPanel";
 import { SearchResultsList } from "./SearchResultsList";
@@ -26,7 +28,67 @@ export function SearchWorkbenchView({
   onOpenZone,
 }: SearchWorkbenchViewProps) {
   const { token } = theme.useToken();
-  const wb = useSearchWorkbench(initialQuery);
+  const client = useQueryClient();
+  const [returning] = useState(() => Boolean(comparisonReturn(client, libraryName)));
+  const wb = useSearchWorkbench(returning ? "排练厅" : initialQuery);
+  const waiting = useRef(returning);
+  const initialResults = useRef(wb.passages);
+  const [restored, setRestored] = useState<{ passageId: string; scene: string }>();
+
+  useEffect(() => {
+    if (!waiting.current) return;
+    if (
+      wb.query.trim() !== "排练厅" ||
+      wb.error ||
+      wb.cursorInvalidated ||
+      wb.tutorialMode ||
+      wb.scope !== "all"
+    ) {
+      waiting.current = false;
+      consumeComparison(client, libraryName, []);
+      return;
+    }
+    if (wb.loading || wb.passages === initialResults.current) return;
+    waiting.current = false;
+    const saved = consumeComparison(client, libraryName, wb.passages);
+    if (!saved) return;
+    if (saved.passagesOnly) wb.setScope("passages");
+    wb.selectPassage(saved.passageId);
+    setRestored({ passageId: saved.passageId, scene: saved.scene });
+  }, [
+    client,
+    libraryName,
+    wb.query,
+    wb.error,
+    wb.cursorInvalidated,
+    wb.tutorialMode,
+    wb.scope,
+    wb.loading,
+    wb.passages,
+    wb.setScope,
+    wb.selectPassage,
+  ]);
+
+  useEffect(() => {
+    if (!restored) return;
+    if (wb.activePassage?.passage_id !== restored.passageId) {
+      setRestored(undefined);
+      return;
+    }
+    document.getElementById("comparison-selected-passage")?.scrollIntoView({ block: "center" });
+  }, [restored, wb.activePassage]);
+
+  function openComparison(id: string, line?: number) {
+    if (
+      wb.activePassage &&
+      wb.query.trim() === "排练厅" &&
+      wb.debouncedQuery === "排练厅" &&
+      !wb.tutorialMode
+    ) {
+      rememberComparison(client, libraryName, wb.activePassage, id, wb.scope === "passages");
+    }
+    onOpenDocument(id, line);
+  }
   const hasActivePreview = Boolean(wb.activePassage || wb.activeConceptNode);
 
   useEffect(() => {
@@ -134,6 +196,8 @@ export function SearchWorkbenchView({
         <SearchPassagePreviewPanel
           key={wb.activePassage.passage_id}
           passage={wb.activePassage}
+          restoreScene={restored?.scene}
+          onOpenComparison={openComparison}
           libraryName={libraryName}
           onClose={wb.clearSelection}
           onOpenDocument={onOpenDocument}

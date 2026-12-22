@@ -3,8 +3,7 @@ import { PiiBadge } from "@/components/shell/StatusBadge";
 import {
   DocumentDomainsSection,
   DocumentFrontmatterSection,
-  RelatedEvidenceSection,
-  readEvidencePreviewPlacement,
+  OriginalComparison,
 } from "@/features/sources";
 import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
@@ -16,6 +15,8 @@ import { PASSAGE_KIND_LABELS } from "./search-workbench-helpers";
 
 export interface SearchPassagePreviewPanelProps {
   passage: PassageRecord;
+  restoreScene?: string;
+  onOpenComparison?: (id: string, line?: number) => void;
   libraryName?: string;
   onClose?: () => void;
   onOpenDocument: (documentId: string, lineNo?: number) => void;
@@ -31,6 +32,8 @@ export interface SearchPassagePreviewPanelProps {
  */
 export function SearchPassagePreviewPanel({
   passage,
+  restoreScene,
+  onOpenComparison,
   libraryName,
   onClose,
   onOpenDocument,
@@ -59,14 +62,6 @@ export function SearchPassagePreviewPanel({
   const detail = detailQuery.data ?? null;
   const sourceTags = detail?.source_tags ?? [];
   const mentionedConcepts = detail?.mentioned_concepts ?? [];
-  // v3.7 相关证据区样稿（确认包 E1）：推荐放在 Obsidian 操作之下，after-meta 为位置对照稿。
-  const evidencePlacement = readEvidencePreviewPlacement();
-  const evidenceSection = (
-    <RelatedEvidenceSection
-      context="passage"
-      onOpenCurrentSource={(lineNo) => onOpenDocument(passage.document_id, lineNo)}
-    />
-  );
 
   return (
     <SidePanel ariaLabel="原段所在文档信息预览">
@@ -174,8 +169,6 @@ export function SearchPassagePreviewPanel({
           </div>
         </SidePanelSection>
 
-        {evidencePlacement === "after-meta" ? evidenceSection : null}
-
         {libraryName ? (
           <SidePanelSection variant="flush">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -184,7 +177,19 @@ export function SearchPassagePreviewPanel({
           </SidePanelSection>
         ) : null}
 
-        {evidencePlacement === "below-actions" ? evidenceSection : null}
+        <OriginalComparison
+          libraryName={libraryName}
+          documentId={passage.document_id}
+          path={passage.relative_path}
+          passage={passage}
+          content={
+            detailQuery.isError || (restoreScene && detailQuery.isFetching)
+              ? undefined
+              : detail?.content_markdown
+          }
+          restoreScene={restoreScene}
+          onOpenDocument={onOpenComparison ?? onOpenDocument}
+        />
 
         {detailQuery.isLoading ? (
           <div className="flex justify-center py-6">

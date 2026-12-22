@@ -1,4 +1,5 @@
 import { PiiBadge } from "@/components/shell/StatusBadge";
+import { useComparisonSample } from "@/features/sources";
 import { passagesApiClient } from "@/lib/api-client-passages";
 import { toast } from "@/lib/toast";
 import type { PassageFollowupCandidate, PassageRecord } from "@cheeses/shared";
@@ -31,6 +32,7 @@ export function SearchPassageCard({
   const [followupsError, setFollowupsError] = useState<unknown>(null);
   const [followups, setFollowups] = useState<PassageFollowupCandidate[]>([]);
 
+  const recordsLabel = useComparisonSample(passage) ? "相关记录" : "后续记录";
   const matchLabel = passage.match_mode === "scattered" ? "分散" : "同段";
   const dateLabel = passage.event_date ?? "日期未知";
   const kindLabel = PASSAGE_KIND_LABELS[passage.passage_kind];
@@ -182,6 +184,7 @@ export function SearchPassageCard({
           if (window.getSelection()?.toString()) return;
           onSelect?.();
         }}
+        id={selected && recordsLabel === "相关记录" ? "comparison-selected-passage" : undefined}
         aria-pressed={selected}
         className="mt-2.5 block w-full cursor-pointer select-text border-0 bg-transparent p-0 text-left"
         data-testid={`passage-select-${passage.passage_id}`}
@@ -241,8 +244,8 @@ export function SearchPassageCard({
             data-testid={`passage-toggle-followups-${passage.passage_id}`}
           >
             {followupsExpanded
-              ? "收起后续记录"
-              : `后续记录 ${passage.followup_count ?? followups.length}`}
+              ? `收起${recordsLabel}`
+              : `${recordsLabel} ${passage.followup_count ?? followups.length}`}
           </Button>
         </div>
       </div>

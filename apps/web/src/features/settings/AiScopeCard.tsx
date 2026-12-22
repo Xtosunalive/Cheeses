@@ -16,7 +16,7 @@ import { useState } from "react";
  * + Tooltip（ADR-065/066），脏态才启用；提供的子块整块替换，未提供的 `mcp_exposure` 不动。
  */
 
-interface AiScopeDraft {
+export interface AiScopeDraft {
   linkedDocIds: string[];
   linkedDirPrefixes: string[];
 }
@@ -43,29 +43,42 @@ function serializeDraft(draft: AiScopeDraft): string {
   });
 }
 
-export function AiScopeCard() {
+interface PreviewScope {
+  tree: DocumentTreeNode[];
+  saved: AiScopeDraft;
+  draft: AiScopeDraft | null;
+  onChange: (draft: AiScopeDraft) => void;
+  onSave: (draft: AiScopeDraft) => void;
+}
+
+export function AiScopeCard({ preview }: { preview?: PreviewScope } = {}) {
   const { token } = theme.useToken();
   const queryClient = useQueryClient();
 
   const policyQuery = useQuery({
     queryKey: queryKeys.accessPolicy,
+    enabled: !preview,
     queryFn: apiClient.getAccessPolicy,
   });
 
   const treeQuery = useQuery({
     queryKey: queryKeys.documentsTree(),
+    enabled: !preview,
     queryFn: () => apiClient.getDocumentsTree(),
   });
 
   // null = 与服务端基线一致（未进入脏态）；进入脏态后外部刷新不覆盖正在编辑的草稿。
-  const [draft, setDraft] = useState<AiScopeDraft | null>(null);
+  const [edit, setDraft] = useState<AiScopeDraft | null>(null);
 
-  const baseline: AiScopeDraft | null = policyQuery.data
-    ? {
-        linkedDocIds: [...policyQuery.data.access_policy.ai_processing.allowed_doc_ids],
-        linkedDirPrefixes: [...policyQuery.data.access_policy.ai_processing.allowed_dir_prefixes],
-      }
-    : null;
+  const draft = preview ? preview.draft : edit;
+  const baseline: AiScopeDraft | null = preview
+    ? preview.saved
+    : policyQuery.data
+      ? {
+          linkedDocIds: [...policyQuery.data.access_policy.ai_processing.allowed_doc_ids],
+          linkedDirPrefixes: [...policyQuery.data.access_policy.ai_processing.allowed_dir_prefixes],
+        }
+      : null;
   const dirty = Boolean(draft && baseline && serializeDraft(draft) !== serializeDraft(baseline));
   const effective = dirty && draft ? draft : baseline;
 
@@ -115,40 +128,42 @@ export function AiScopeCard() {
             icon={<Save />}
             disabled={!dirty || !effective}
             loading={saveMutation.isPending}
-            onClick={() => effective && saveMutation.mutate(effective)}
+            onClick={() => {
+              if (!effective) return;
+              if (preview) preview.onSave(effective);
+              else saveMutation.mutate(effective);
+            }}
             data-testid="btn-save-ai-scope"
           />
         </Tooltip>
       }
       data-testid="ai-scope-card"
     >
-      {policyQuery.isLoading || treeQuery.isLoading ? (
+      {!preview && (policyQuery.isLoading || treeQuery.isLoading) ? (
         <div className="flex justify-center py-6">
           <Spin />
         </div>
-      ) : policyQuery.isError || !effective ? (
+      ) : (!preview && policyQuery.isError) || !effective ? (
         <QueryErrorState
           error={policyQuery.error}
           onRetry={() => void policyQuery.refetch()}
           compact
         />
-      ) : treeQuery.isError ? (
+      ) : !preview && treeQuery.isError ? (
         <QueryErrorState error={treeQuery.error} onRetry={() => void treeQuery.refetch()} compact />
       ) : (
         <div className="space-y-2">
-          <p className="m-0" style={{ color: token.colorTextTertiary }}>
+          <p
+            className="m-0"
+            style={{ color: preview ? token.colorTextSecondary : token.colorTextTertiary }}
+          >
             勾选允许云端 AI 加工的目录或文档
           </p>
           <ZoneDocTreePicker
-            tree={treeQuery.data?.tree ?? []}
+            tree={preview?.tree ?? treeQuery.data?.tree ?? []}
             linkedDocIds={effective.linkedDocIds}
             linkedDirPrefixes={effective.linkedDirPrefixes}
-            onChange={(next) =>
-              setDraft({
-                linkedDocIds: next.linkedDocIds,
-                linkedDirPrefixes: next.linkedDirPrefixes,
-              })
-            }
+            onChange={preview ? preview.onChange : setDraft}
           />
         </div>
       )}

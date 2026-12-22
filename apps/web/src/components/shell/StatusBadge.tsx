@@ -109,34 +109,6 @@ export function DocumentStatusBadge({
   );
 }
 
-export type EvidenceGroupStatus = "valid" | "needs_review" | "stale";
-
-/**
- * v3.7 相关证据区组状态（确认包 E5）：三值统一用次级灰文字，有效加绿色 6px 点、
- * 待核对加琥珀色 6px 点，已失效不加点（检查单第 5 条，红点只表示格式异常）。
- */
-export function EvidenceGroupStatusBadge({
-  status,
-  testId,
-}: {
-  status: EvidenceGroupStatus;
-  testId?: string;
-}) {
-  const { token } = theme.useToken();
-  if (status === "stale") {
-    return (
-      <span style={{ color: token.colorTextSecondary }} data-testid={testId}>
-        已失效
-      </span>
-    );
-  }
-  return status === "valid" ? (
-    <StatusLight dotToken="colorSuccess" textTone="secondary" label="有效" testId={testId} />
-  ) : (
-    <StatusLight dotToken="colorWarning" textTone="secondary" label="待核对" testId={testId} />
-  );
-}
-
 /**
  * 全站唯一 PII 只读标记（ADR-080 / ADR-084）：6px 琥珀点 + 中性极浅灰胶囊，零彩底；
  * 统一用于概念详情、待确认概念、文档详情、概念小卡与紧凑行列表，替代旧黄底 Tag 与洋红点。

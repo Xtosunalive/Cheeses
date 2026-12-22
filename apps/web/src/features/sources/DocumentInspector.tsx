@@ -9,7 +9,7 @@ import { DocumentFrontmatterSection } from "./DocumentFrontmatterSection";
 import { DocumentMentionedConceptsPanel } from "./DocumentMentionedConceptsPanel";
 import { DocumentPathRow } from "./DocumentPathRow";
 import { DocumentReferencesSection } from "./DocumentReferencesSection";
-import { RelatedEvidenceSection } from "./RelatedEvidenceSection";
+import { OriginalComparison } from "./OriginalComparison";
 import type { DocumentMentionEntry } from "./document-mentions";
 
 export interface DocumentInspectorProps {
@@ -120,19 +120,21 @@ export function DocumentInspector({
             label: <TabLabel text="引用" />,
             children: (
               <div className="px-3 pb-3">
-                <RelatedEvidenceSection
-                  context="document"
-                  onOpenCurrentSource={(lineNo) =>
-                    lineNo === undefined
-                      ? onOpenDocument?.(documentId)
-                      : onJumpCurrentLine?.(lineNo)
-                  }
-                />
                 <DocumentReferencesSection
                   documentId={documentId}
                   onOpenDocument={onOpenDocument}
                   onJumpCurrentLine={onJumpCurrentLine}
                 />
+                {activeTabKey === "references" ? (
+                  <OriginalComparison
+                    libraryName={libraryName}
+                    documentId={documentId}
+                    path={relativePath}
+                    content={contentMarkdown}
+                    onOpenDocument={onOpenDocument}
+                    onJumpCurrentLine={onJumpCurrentLine}
+                  />
+                ) : null}
               </div>
             ),
           },
