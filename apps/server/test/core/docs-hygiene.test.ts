@@ -10,7 +10,9 @@ const RELEASES_DIR = path.join(REPO_ROOT, "docs/releases");
 const AGENTS_MD = path.join(REPO_ROOT, "AGENTS.md");
 const UI_CHECKLIST_MD = path.join(REPO_ROOT, "docs/UI-CHECKLIST.md");
 
-const MAX_CONTRACTS_TOTAL_BYTES = 80 * 1024;
+const MAX_REQUIREMENT_BYTES = 80 * 1024;
+const REQUIREMENTS = "01-需求与黄金剧本.md";
+const INTERACTIONS = "07-交互动作与接口视觉.md";
 const MAX_AGENTS_LINES = 100;
 const MAX_ACTIVE_RELEASE_LINES = 150;
 
@@ -21,6 +23,16 @@ function listMarkdownFiles(dir: string): string[] {
     .sort()
     .map((f) => path.join(dir, f));
 }
+
+const contextScript = path.join(REPO_ROOT, "scripts/reuse/context.mjs");
+type Contracts = Record<string, string>;
+const {
+  contractReadBytes,
+  selectContext,
+}: {
+  contractReadBytes(contracts: Contracts): Map<string, number>;
+  selectContext(contracts: Contracts, id: string, full?: boolean): string;
+} = await import(contextScript);
 
 function getLatestReleaseSlice(): string {
   const files = fs
@@ -40,20 +52,121 @@ function getLatestReleaseSlice(): string {
 
 /**
  * 文档工程守卫（ADR-101）：
- * 1. `AGENTS.md` ≤ 100 行，活契约总计 ≤ 80KB，防文档回涨拖垮上下文；
+ * 1. `AGENTS.md` ≤ 100 行，多需求逐个装载，每次公共基线与单个需求合计 ≤ 80 KiB；
  * 2. `12-决策台账ADR.md` 表格内 ADR 编号严格唯一，防并发撞号；
  * 3. 核心文档反引号引用的仓内路径必须真实存在，防死链接漂移；
  * 4. 当期版本切片 ≤ 150 行且每条验收项必须绑定真实测试路径或显式标「人工」。
  */
 describe("docs hygiene guard (ADR-101)", () => {
-  it("keeps AGENTS.md <= 100 lines and live contracts total <= 80KB", () => {
+  it("keeps AGENTS.md <= 100 lines", () => {
     const agentsLines = fs.readFileSync(AGENTS_MD, "utf8").split("\n").length;
     expect(agentsLines).toBeLessThanOrEqual(MAX_AGENTS_LINES);
+  });
 
+  it("keeps each requirement's live contract read within 80 KiB", () => {
     const contractFiles = listMarkdownFiles(CONTRACTS_DIR);
     expect(contractFiles.length).toBeGreaterThan(0);
-    const totalBytes = contractFiles.reduce((sum, f) => sum + fs.statSync(f).size, 0);
-    expect(totalBytes).toBeLessThanOrEqual(MAX_CONTRACTS_TOTAL_BYTES);
+    const contracts = Object.fromEntries(
+      contractFiles.map((file) => [path.basename(file), fs.readFileSync(file, "utf8")]),
+    );
+    for (const [id, bytes] of contractReadBytes(contracts)) {
+      expect(bytes, id).toBeLessThanOrEqual(MAX_REQUIREMENT_BYTES);
+    }
+  });
+
+  it("prints selected rows, includes the baseline on request and rejects unknown IDs", () => {
+    const run = (...args: string[]) => spawnSync(process.execPath, [contextScript, ...args]);
+    const selected = run("R24");
+    expect(selected.status).toBe(0);
+    expect(selected.stdout.toString().startsWith("| `R24` |")).toBe(true);
+    const full = run("R24", "--full");
+    expect(full.status).toBe(0);
+    expect(full.stdout.length).toBeGreaterThan(selected.stdout.length);
+    expect(full.stdout.length).toBeLessThanOrEqual(MAX_REQUIREMENT_BYTES);
+    const invalid = run("R99999", "--full");
+    expect(invalid.status).toBe(1);
+    expect(invalid.stdout.length).toBe(0);
+  });
+
+  it("counts all six AC and fifteen UI rows together but loads other requirements separately", () => {
+    const header = "| 编号 | 能力域 | 边界 |\n| :--- | :--- | :--- |\n";
+    const summary = "| `R24` | 证据 | 记录 |\n";
+    const ac = Array.from(
+      { length: 6 },
+      (_, i) => `| AC-R24-0${i + 1} | 用户场景 | 预期结果 | 异常边界 |\r\n`,
+    ).join("");
+    const ui = Array.from(
+      { length: 15 },
+      (_, i) =>
+        `| UI-R24-${String(i + 1).padStart(2, "0")} | AC-R24-01, AC-R24-02,AC-R24-03 | 入口 | 动作 | 反馈 |`,
+    ).join("\n");
+    const other = "| `R123` | 搜索 | 检索 |\n| AC-R123-01 | 搜索 | 命中 | 无结果 |\n";
+    const padding = MAX_REQUIREMENT_BYTES - Buffer.byteLength(header + summary + ac + ui);
+    const fixture = (extra: number) => ({
+      [REQUIREMENTS]: header + summary + other + ac,
+      [INTERACTIONS]: ui,
+      "06.md": "x".repeat(padding + extra),
+    });
+    const read = (extra: number) => contractReadBytes(fixture(extra));
+    expect(selectContext(fixture(0), "R24")).toBe(summary + ac + ui);
+    expect(selectContext(fixture(0), "R123", true)).toBe(header + other + "x".repeat(padding));
+    expect(read(0).get("R24")).toBe(MAX_REQUIREMENT_BYTES);
+    expect(read(0).get("R123")).toBe(padding + Buffer.byteLength(header + other));
+    expect(read(1).get("R24")).toBe(MAX_REQUIREMENT_BYTES + 1);
+  });
+
+  it("preserves design table formatting and charges mixed AC lists only to their requirement", () => {
+    const header = "|编号|能力域|边界|\n|---|---|---|\n";
+    const summary = " |R24|证据|记录|\n";
+    const ac = "|`AC-R24-01`|查看|显示|异常|\n|AC-R24-02|搜索|返回|失败|\n";
+    const ui =
+      "  |\t`UI-R24-01`　|`AC-R24-01`， `AC-R24-02`|入口页|查看\\|搜索|显示结果|  \r\n" +
+      "|UI-R24-02|`AC-R24-01，AC-R24-02`|首页|检索|显示结果|";
+    const contracts = { [REQUIREMENTS]: header + summary + ac, [INTERACTIONS]: ui };
+    expect(selectContext(contracts, "R24")).toBe(summary + ac + ui);
+    expect(contractReadBytes(contracts).get("公共基线")).toBe(Buffer.byteLength(header));
+  });
+
+  it("requires a unique visible summary even when AC and UI rows exist", () => {
+    const header = "| 编号 | 能力域 | 边界 |\n";
+    const summary = "| `R1` | A | B |\n";
+    const ac = "| AC-R1-01 | 搜索 | 返回 | 失败 |\n";
+    const ui = "| UI-R1-01 | AC-R1-01 | 首页 | 查询 | 结果 |";
+    for (const rows of [
+      "",
+      `${summary}|R1|C|D|\n`,
+      `<!--\n${summary}-->\n`,
+      `~~~\n${header}${summary}~~~\n`,
+    ]) {
+      const contracts = { [REQUIREMENTS]: header + rows + ac, [INTERACTIONS]: ui };
+      expect(() => selectContext(contracts, "R1")).toThrow(/未知需求/);
+      expect(() => selectContext(contracts, "R1", true)).toThrow(/未知需求/);
+      expect(contractReadBytes(contracts)).toEqual(
+        new Map([["公共基线", Buffer.byteLength(header + rows + ac + ui)]]),
+      );
+    }
+  });
+
+  it("keeps duplicate summaries, malformed rows, prose and misplaced IDs in the baseline", () => {
+    const ac = "| AC-R1-01 | 场景 | 结果 | 异常 |\n";
+    const contracts = {
+      [REQUIREMENTS]: [
+        "| 编号 | 能力域 | 边界 |",
+        "| :--- | :--- | :--- |",
+        "| `R1` | A | B |",
+        "| `R1` | C | D |",
+        "",
+        "| `R2` | A | B |",
+        `引用 ${ac}`,
+        "| AC-R1-02 | A |  | B |",
+        "| AC-R1-03 | A | B | C | D |",
+        "| UI-R1-01 | AC-R1-01 | A | B | C |",
+      ].join("\n"),
+      [INTERACTIONS]: `${ac}| UI-R1-02 | AC-R2-01 | A | B | C |`,
+      "12.md": ac,
+    };
+    const total = Buffer.byteLength(Object.values(contracts).join(""));
+    expect(contractReadBytes(contracts)).toEqual(new Map([["公共基线", total]]));
   });
 
   it("enforces unique ADR IDs in docs/contracts/12-决策台账ADR.md", () => {

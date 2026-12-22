@@ -2,10 +2,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { ensure, loadCatalog } from "./reuse/catalog.mjs";
+import { CATALOG, checkInheritedRequirements, ensure, loadCatalog } from "./reuse/catalog.mjs";
 import { inspectChanges } from "./reuse/changes.mjs";
-import { git, snapshot, tagCommit, tagOnBranch } from "./reuse/git.mjs";
-import { evaluateSpec, parseReuseManifest } from "./reuse/spec.mjs";
+import { git, snapshot, tagOnBranch } from "./reuse/git.mjs";
+import { baseStatus, checkPreview, previewHolds } from "./reuse/preview.mjs";
+import { checkCarryover, evaluateSpec } from "./reuse/spec.mjs";
 
 export { parseReuseManifest, parseDerivationManifest } from "./reuse/spec.mjs";
 
@@ -51,6 +52,7 @@ function selectSpecs(root, snapshot, { specPath, patch, ready, previewVersion },
         (Number(match[1]) > major || (Number(match[1]) === major && Number(match[2]) > minor))
       );
     });
+  for (const file of changed) ensure(active.includes(file), `切片缺失或已冻结 ${file}`);
   // A codex/vX.Y-preview branch builds the preview of the active spec vX.Y. selected stays
   // empty when vX.Y is not active.
   if (previewVersion) {
@@ -59,30 +61,11 @@ function selectSpecs(root, snapshot, { specPath, patch, ready, previewVersion },
     return { active, selected, previewSpec, route: "preview" };
   }
   if (patch) return { active, route: "patch" };
-  for (const file of changed) ensure(active.includes(file), `切片缺失或已冻结 ${file}`);
   if (spec) ensure(active.includes(spec), `--spec 切片缺失或已冻结 ${spec}`);
   ensure(changed.length <= 1 || spec, "同时改动多个切片，请用 --spec 指定本次变更归属");
   const selected = spec ?? changed[0] ?? (ready && active.length === 1 ? active[0] : undefined);
   if (ready) ensure(selected, "--ready 需要唯一活跃切片或 --spec 显式选择");
   return { active, selected, route: selected ? "spec" : "check" };
-}
-
-// A spec authorizes product code only once its ready stage without blockers, and with a signed
-// preview when one is required, is on the base commit.
-function authorizedAtBase(root, state, spec) {
-  if (!state.tracked.has(spec)) return false;
-  try {
-    const manifest = parseReuseManifest(git(root, ["show", `${state.base}:${spec}`]));
-    const unsignedPreview = manifest.preview?.required === true && !manifest.preview.signed;
-    return (
-      manifest.stage === "ready" &&
-      Array.isArray(manifest.blockers) &&
-      !manifest.blockers.length &&
-      !unsignedPreview
-    );
-  } catch {
-    return false;
-  }
 }
 
 export function checkReuse({ repoRoot, base = "origin/main", changedFiles, dRoot, ...options }) {
@@ -108,11 +91,13 @@ export function checkReuse({ repoRoot, base = "origin/main", changedFiles, dRoot
       { ...options, patch: options.patch && !previewVersion, previewVersion },
       `v${version}`,
     );
+    const bases = new Map(route.active.map((spec) => [spec, baseStatus(repoRoot, state, spec)]));
+    const authorized = new Set(route.active.filter((spec) => bases.get(spec).authorized));
     // Without spec edits every active spec is unchanged from the base, so one spec authorized
     // at the base with no other active spec means nothing else is gated.
     const specChanged = state.files.some((file) => RELEASE.test(file));
     if (route.route === "check" && !specChanged) {
-      const candidates = route.active.filter((spec) => authorizedAtBase(repoRoot, state, spec));
+      const candidates = [...authorized];
       if (candidates.length === 1 && route.active.length === 1) {
         route.selected = candidates[0];
         route.route = "spec";
@@ -130,10 +115,35 @@ export function checkReuse({ repoRoot, base = "origin/main", changedFiles, dRoot
       errors.push(
         `样稿分支 ${branch} 不可合入 main，签收后另开规格 PR 写入 preview.signed 并删除预览 blocker`,
       );
-    if (route.active.length) ensureCatalogLine(catalog.baseline, version);
+    if (state.tracked.has(CATALOG))
+      checkInheritedRequirements(
+        JSON.parse(git(repoRoot, ["show", `${state.base}:${CATALOG}`])),
+        catalog,
+        errors,
+      );
+    if (route.active.length) {
+      ensureCatalogLine(catalog.baseline, version);
+      const [, major, minor] = VERSION.exec(version);
+      const frozen = `docs/releases/v${major}.${minor}.md`;
+      if (state.tracked.has(frozen))
+        checkCarryover(git(repoRoot, ["show", `${state.base}:${frozen}`]), frozen, catalog, errors);
+    }
     const evaluated = new Map();
     for (const file of route.active) {
-      evaluated.set(file, evaluateSpec(repoRoot, file, catalog, errors, dRoot));
+      const item = evaluateSpec(repoRoot, file, catalog, errors, dRoot);
+      const baseSpec = bases.get(file);
+      checkPreview(repoRoot, state, item, baseSpec, errors);
+      if (item.preview.signed && baseSpec.signed !== item.preview.signed) authorized.delete(file);
+      if (
+        route.selected === file &&
+        (previewRoute || options.ready) &&
+        !item.preview.signed &&
+        item.design?.complete === false
+      )
+        errors.push(`${file} ${item.next}`, ...item.design.missing);
+      if (options.ready && route.selected === file && item.preview.signed && !authorized.has(file))
+        errors.push(`${file} 基线提交中尚未获准开工`);
+      evaluated.set(file, item);
     }
     const selected = evaluated.get(route.selected);
     const report = selected ?? (evaluated.size === 1 ? evaluated.values().next().value : undefined);
@@ -143,11 +153,15 @@ export function checkReuse({ repoRoot, base = "origin/main", changedFiles, dRoot
       ...new Set(reports.flatMap((item) => item.unverified_external_sources)),
     ];
     const gated = reports
-      .filter((item) => item.stage === "preflight" || item.blockers.length)
+      .filter(
+        (item) =>
+          item.stage === "preflight" ||
+          item.blockers.length ||
+          item.design?.complete === false ||
+          (item.preview.signed && !selected && !authorized.has(item.spec)),
+      )
       .map((item) => item.spec);
-    const authorized = new Set(
-      route.active.filter((spec) => authorizedAtBase(repoRoot, state, spec)),
-    );
+
     const holding = route.active.filter(
       (spec) => state.tracked.has(spec) && (gated.includes(spec) || !authorized.has(spec)),
     );
@@ -171,27 +185,15 @@ export function checkReuse({ repoRoot, base = "origin/main", changedFiles, dRoot
       errors,
     );
     result.touched_capabilities = [...new Set(result.changes.protected.map((item) => item.id))];
-    // preview.required holds W1 and apps/web/src on every route and branch until preview.signed
-    // names the commit of the preview tag, locally or on origin. A tag alone or the patch route
-    // never stands in for the signature. Only the preview route of an unsigned spec may change
-    // apps/web/src, and its PR never merges.
     const preview = report?.preview;
-    const webChanged = state.files.some((file) => file.startsWith("apps/web/src/"));
-    const signedCommit = preview?.signed ? tagCommit(repoRoot, preview.tag) : null;
-    const signedVerified = Boolean(preview?.signed) && signedCommit === preview.signed;
-    if (preview?.signed && !signedVerified)
-      errors.push(
-        signedCommit
-          ? `预览签收标签 ${preview.tag} 指向 ${signedCommit}，与 preview.signed ${preview.signed} 不符`
-          : `预览签收标签 ${preview.tag} 在本地和 origin 都不存在，preview.signed ${preview.signed} 无法核对`,
-      );
-    const unsigned = Boolean(preview?.required) && !signedVerified;
-    if (previewRoute && route.selected && !unsigned)
+    const signedVerified = preview?.signed_verified;
+    const holds = previewHolds(reports, route, state.files, errors);
+    const unsigned = holds.length > 0;
+    const otherHold = holds.find((item) => item !== report);
+    if (previewRoute && route.selected && !holds.includes(selected))
       errors.push(
         `样稿分支 ${branch} 只在 ${route.selected} 的 preview.required=true 且未签收时可用`,
       );
-    if (unsigned && webChanged && !previewRoute)
-      errors.push(`${preview.tag} 未签收，预览签收并写入 preview.signed 前不能改动 apps/web/src`);
     // A new page component needs an active spec whose preview is required and signed, on every
     // route except the preview branch. pre-push reads pages.errors from this same check.
     const added = state.files.filter((file) => NEW_PAGE.test(file) && !state.tracked.has(file));
@@ -200,8 +202,12 @@ export function checkReuse({ repoRoot, base = "origin/main", changedFiles, dRoot
       : added.map((file) => {
           if (!report)
             return `新增页面组件 ${file} 缺少活跃规格，须先登记规格并完成预览签收（多个活跃规格时用 --spec 选择）`;
+          if (otherHold) return `${file} 受 ${otherHold.spec} 未签收预览限制`;
           if (preview?.required !== true)
             return `新增页面组件 ${file} 所属规格 ${report.spec} 未要求预览签收，须设 preview.required=true 并签收`;
+          if (report.design?.complete === false) return `${file} 设计不完整，先补01/07`;
+          if (signedVerified && !authorized.has(report.spec))
+            return `${file} 基线提交中尚未获准开工`;
           return signedVerified
             ? null
             : `新增页面组件 ${file} 所属规格 ${report.spec} 的预览 ${preview.tag} 未签收`;
@@ -211,7 +217,6 @@ export function checkReuse({ repoRoot, base = "origin/main", changedFiles, dRoot
     if (preview) {
       result.preview = {
         ...preview,
-        signed_verified: signedVerified,
         tag_on_branch: tagOnBranch(repoRoot, state.base, preview.tag),
       };
     }
@@ -225,15 +230,17 @@ export function checkReuse({ repoRoot, base = "origin/main", changedFiles, dRoot
         selected.stage === "ready" &&
         !selected.blockers.length &&
         selected.d_sources.status === "verified" &&
+        (!selected.preview.signed || authorized.has(selected.spec)) &&
+        selected.design?.complete !== false &&
         !unsigned,
     );
     if (options.ready && selected && !result.ready) {
       errors.push(
         `未满足开工条件，stage=${selected.stage}`,
         ...selected.blockers,
-        ...(unsigned
-          ? [`预览未签收，缺少核对通过的 preview.signed（${selected.preview.tag}）`]
-          : []),
+        ...holds.map(
+          ({ preview }) => `预览未签收，缺少核对通过的 preview.signed（${preview.tag}）`,
+        ),
         ...selected.unverified_external_sources.map(
           (source) => `未核验 D 来源 ${source}，请设置 D_ROOT 指向 D 根目录后重跑`,
         ),
@@ -248,6 +255,7 @@ export function checkReuse({ repoRoot, base = "origin/main", changedFiles, dRoot
     }
     result.ok = !errors.length;
   } catch (error) {
+    if (error.recovery) result.recovery = error.recovery;
     errors.push(error.message);
   }
   return result;
@@ -291,6 +299,7 @@ function run() {
     );
     if (result.spec) {
       console.log(`${result.spec} stage=${result.stage} blockers=${result.blockers.length}`);
+      if (result.design?.complete === false) console.log(result.next, ...result.design.missing);
       if (result.preview?.required) {
         const status = result.preview.signed_verified
           ? `已签收 ${result.preview.signed}`
