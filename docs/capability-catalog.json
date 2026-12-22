@@ -2246,6 +2246,108 @@
       ]
     },
     {
+      "id": "evidence.groups",
+      "name": "候选证据组召回、送模与写入",
+      "status": "implemented",
+      "domain": "documents",
+      "requirements": [
+        "R24",
+        "R9"
+      ],
+      "d_elements": [
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/src/domains/documents/evidence-recall.ts",
+          "text": "buildEvidenceStartInputs"
+        },
+        {
+          "file": "apps/server/src/domains/documents/evidence-group-llm.ts",
+          "text": "callEvidenceGroupProposals"
+        },
+        {
+          "file": "apps/server/src/domains/documents/evidence-group-validate.ts",
+          "text": "validateEvidenceProposals"
+        },
+        {
+          "file": "apps/server/src/domains/documents/evidence-analyze.ts",
+          "text": "analyzeEvidenceInput"
+        },
+        {
+          "file": "apps/server/src/core/collab-evidence-group-ops.ts",
+          "text": "createEvidenceGroupStore"
+        },
+        {
+          "file": "apps/server/src/domains/documents/evidence-consent-service.ts",
+          "text": "EvidenceConsentService"
+        },
+        {
+          "file": "apps/server/src/domains/documents/evidence-job-runner.ts",
+          "text": "EvidenceOrganizeRunner"
+        },
+        {
+          "file": "apps/server/src/domains/documents/evidence-recall-compose.ts",
+          "text": "createEvidenceRecallDeps"
+        },
+        {
+          "file": "apps/server/src/boot/evidence-organize-wiring.ts",
+          "text": "createEvidenceOrganizeWiring"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/core/collab-evidence-group-ops.ts",
+        "apps/server/src/domains/documents/evidence-recall.ts",
+        "apps/server/src/domains/documents/evidence-group-llm.ts",
+        "apps/server/src/domains/documents/evidence-group-validate.ts",
+        "apps/server/src/domains/documents/evidence-analyze.ts",
+        "apps/server/src/domains/documents/evidence-consent-service.ts",
+        "apps/server/src/domains/documents/evidence-one-shot.ts",
+        "apps/server/src/domains/documents/evidence-job-runner.ts",
+        "apps/server/src/domains/documents/evidence-scope-check.ts",
+        "apps/server/src/domains/documents/evidence-recall-compose.ts",
+        "apps/server/src/boot/evidence-organize-wiring.ts",
+        "apps/server/src/boot/ai-discovery-wiring.ts",
+        "apps/server/src/domains/documents/evidence-job-queue.ts",
+        "apps/server/src/domains/documents/evidence-job-execute.ts",
+        "apps/server/src/domains/documents/evidence-prompt-budget.ts",
+        "apps/server/src/domains/documents/evidence-send-guard.ts",
+        "apps/server/src/domains/documents/evidence-pii-gate.ts",
+        "apps/server/src/core/local-security-helpers.ts",
+        "apps/server/src/core/local-security-pii.ts",
+        "apps/server/src/core/local-security-evidence.ts",
+        "packages/shared/src/api/evidence-organize.ts"
+      ],
+      "tests": [
+        "apps/server/test/core/v37-evidence-group-ops.test.ts",
+        "apps/server/test/domains/documents/v37-evidence-recall.test.ts",
+        "apps/server/test/domains/documents/v37-evidence-group-flow.test.ts",
+        "apps/server/test/domains/documents/v37-evidence-consent-runner.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/06-数据结构与存储.md",
+        "docs/contracts/07-交互动作与接口视觉.md",
+        "docs/contracts/12-决策台账ADR.md"
+      ],
+      "invariants": [
+        "召回、送模、校验与落库全程复用既有检索内核、callChatCompletion、围栏与 PiiGuard，程序按实际送模集合硬检，绝不按词重合自动归组",
+        "伪造编号、错摘录（多行范围哈希复算）、越权隐藏、显式项目冲突、错误目标、不足两成员逐项留机器原因；重复提案按成员快照+目标静默去重不算故障",
+        "组、成员与完成水位同一事务提交失败整体回滚；完成水位按输入集合哈希+输出版本独立判定，换模型或提示词自动重算；合法无组记完成，任何故障或伪造不写成功",
+        "送模前与落库前经注入重查函数核验授权、范围与原文实时状态，异常零发送零写入；模型只提候选，候选组落 needs_review，生效事件零写入（W4 未授权）",
+        "主题与理由不拼存原文，不持久化原句；候选单元只存定位、哈希与登记编号，文本仅存在于本次送模内存",
+        "持续许可存 local-security.json 可选字段（缺失默认关，0600 原子更新，零新表/文件/迁移，不存 ontology）；绑定库运行态代次/本人/去向端点含路径与模型摘要/许可代次/范围快照，切库、换模型、范围扩大、撤权后重开、授权账号停用均持久作废；无模型、缺密钥、空范围、单次授权、仅白名单、回环直通均不构成持续许可；每起点一份独立输入一次送模（≤9 段、跨篇 ≤6、同作业 ≤20 份且同显式项目），发送前含每次重试、落库前、排队时逐级重查，任何失败零发送或丢弃在途旧回答；复用 ai_runs 且 doc_hashes 透传基线（旧概念水位零影响），四类结果保留原因"
+      ],
+      "depends_on": [
+        "evidence.history",
+        "evidence.validation",
+        "passage.retrieval",
+        "ai.discovery",
+        "source.visibility",
+        "privacy.pii"
+      ]
+    },
+    {
       "id": "backup.restore",
       "name": "备份、恢复与恢复检查",
       "status": "implemented",

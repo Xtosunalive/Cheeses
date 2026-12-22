@@ -131,7 +131,7 @@ function deriveOrgDirectoryPiiItems(
 }
 
 interface LocalSecurityPersister {
-  persist(next: LocalSecurityFile): LocalSecurityFile;
+  persistFile(next: LocalSecurityFile): LocalSecurityFile;
 }
 
 export function syncOrgDirectoryPiiProjection(
@@ -147,6 +147,6 @@ export function syncOrgDirectoryPiiProjection(
       org_directory_items: derived,
     },
   };
-  (localSecurity as unknown as LocalSecurityPersister).persist(next);
+  (localSecurity as unknown as LocalSecurityPersister).persistFile(next);
   return derived;
 }

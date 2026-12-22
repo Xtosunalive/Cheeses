@@ -1,18 +1,15 @@
-import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import {
   AUDIT_RETENTION_MAX_DAYS,
   AUDIT_RETENTION_MIN_DAYS,
-  type AiModelEntryPatch,
   type AiTask,
   CheesesError,
+  type EvidenceOrganizeConsent,
   type LocalSecurityFile,
   LocalSecurityFileSchema,
-  MCP_BEARER_TOKEN_BYTES,
   type PiiBuiltinCategories,
   type PiiConfig,
-  type PiiCustomItem,
   type PiiMatchType,
   type PiiMode,
   type StoredAiModelEntry,
@@ -23,6 +20,15 @@ import {
 } from "@cheeses/shared";
 import writeFileAtomic from "write-file-atomic";
 import { chmod0600BestEffort } from "./fs-retry.js";
+import { EvidenceConsentFileStore } from "./local-security-evidence.js";
+import { generateBearerToken, mergeStoredAiModelEntry } from "./local-security-helpers.js";
+import {
+  createPiiItem as createPiiItemHelper,
+  removePiiItem as removePiiItemHelper,
+  setBuiltinCategoryEnabled as setBuiltinCategoryEnabledHelper,
+  setPiiAllowlist as setPiiAllowlistHelper,
+  updatePiiItem as updatePiiItemHelper,
+} from "./local-security-pii.js";
 
 /**
  * `.cheeses/local-security.json` 读写管理（契约 06 §2.4，ADR-050）：
@@ -40,35 +46,29 @@ const LOCAL_SECURITY_FILE_NAME = "local-security.json";
 const PII_BUILTIN_KEYS = ["api_key", "cn_id_card", "cn_phone", "email"] as const;
 type PiiBuiltinKey = (typeof PII_BUILTIN_KEYS)[number];
 
-function assertPiiPatternValid(pattern: string, matchType: PiiMatchType): void {
-  if (pattern.trim().length === 0) {
-    throw new CheesesError(422, "PII_PATTERN_INVALID", "个人信息项的匹配内容不能为空。", {
-      details: [{ field: "pattern", message: "pattern 不能为空" }],
-      remediation: "请填写要匹配的具体内容或合法正则。",
-    });
-  }
-  if (matchType !== "regex") {
-    return;
-  }
-  try {
-    new RegExp(pattern);
-  } catch (err) {
-    throw new CheesesError(422, "PII_PATTERN_INVALID", "个人信息项的正则表达式语法不合法。", {
-      details: [
-        {
-          field: "pattern",
-          message: err instanceof Error ? err.message : String(err),
-        },
-      ],
-      remediation: "请修正正则语法后再保存。",
-    });
-  }
-}
-
 export class LocalSecurityManager {
   private cache: LocalSecurityFile | null = null;
 
+  /** v3.7 W3：许可文件存取（真身 `local-security-evidence.ts`；本类仅薄委托）。 */
+  readonly evidenceFiles = new EvidenceConsentFileStore(this);
+  /**
+   * v3.7 W3 fix4：单次许可失效计数（本进程、每库实例内存单调递增；无需持久——重启
+   * 本来不恢复旧批）。触发点：撤销（无记录/已撤销也 ++）、启用、模型配置更新（即便
+   * 无持续许可）、云端白名单保存、切库、运行态关闭。单次授权快照持有创建时计数，
+   * 排队/发送/落库前核对——任何配置变化即废止旧批（ABA 改回也不复活）。
+   */
+  private evidenceInvalidationCounter = 0;
+
   constructor(private readonly libraryRealDir: string) {}
+
+  getEvidenceInvalidationCounter(): number {
+    return this.evidenceInvalidationCounter;
+  }
+
+  bumpEvidenceInvalidation(): number {
+    this.evidenceInvalidationCounter += 1;
+    return this.evidenceInvalidationCounter;
+  }
 
   private filePath(): string {
     return path.join(
@@ -88,7 +88,7 @@ export class LocalSecurityManager {
     }
     const abs = this.filePath();
     if (!fs.existsSync(abs)) {
-      return this.persist(createDefaultLocalSecurityFile(generateBearerToken()));
+      return this.persistFile(createDefaultLocalSecurityFile(generateBearerToken()));
     }
 
     let rawText: string;
@@ -165,7 +165,7 @@ export class LocalSecurityManager {
     const current = this.load();
     if (current.session_secret) return current.session_secret;
     const secret = generateBearerToken();
-    this.persist({ ...current, session_secret: secret });
+    this.persistFile({ ...current, session_secret: secret });
     return secret;
   }
 
@@ -211,7 +211,13 @@ export class LocalSecurityManager {
       ...(nextDefault ? { default_model: nextDefault } : {}),
       overrides: nextOverrides,
     };
-    this.persist({ ...current, ai_models: nextAiModels });
+    this.persistFile({ ...current, ai_models: nextAiModels });
+    // v3.7 W3（ADR-122）：模型配置更新即核对持续许可——端点（含大小写路径）、模型摘要
+    // 或去向任一变化立即持久作废（A→B→A 回设旧模型也不复活）。真身在
+    // `local-security-evidence.ts`（本类保持编排薄壳）。
+    this.evidenceFiles.invalidateConsentOnModelChange(nextAiModels);
+    // fix4：模型配置更新即便无持续许可也推进失效计数（单次授权 ABA 防线）。
+    this.bumpEvidenceInvalidation();
     return nextAiModels;
   }
 
@@ -219,9 +225,31 @@ export class LocalSecurityManager {
     return maskBearerToken(this.load().mcp_bearer_token);
   }
 
+  // --- v3.7 W3（ADR-122）：自动整理持续许可与库运行态代次（委托给许可文件存取） ---
+
+  /** 当前库运行态代次（缺省 0；切库时由组合根前移，初始启动不前移）。 */
+  getEvidenceConsentEpoch(): number {
+    return this.evidenceFiles.getEpoch();
+  }
+
+  /** 切库后运行态代次前移并持久化（A→B→A 回到原库同样前移，旧许可一律失效）。 */
+  bumpEvidenceConsentEpoch(): number {
+    return this.evidenceFiles.bumpEpoch();
+  }
+
+  /** 读取持续许可记录（未开启返回 null；撤销保留记录仅 enabled=false）。 */
+  getEvidenceOrganizeConsent(): EvidenceOrganizeConsent | null {
+    return this.evidenceFiles.getConsent();
+  }
+
+  /** 原子写入/清除持续许可（null 即整字段移除；0600 原子更新）。 */
+  setEvidenceOrganizeConsent(record: EvidenceOrganizeConsent | null): void {
+    this.evidenceFiles.setConsent(record);
+  }
+
   /** 重置本机 MCP Bearer 令牌（设置页「重置令牌」）。 */
   rotateToken(): LocalSecurityFile {
-    return this.persist({ ...this.load(), mcp_bearer_token: generateBearerToken() });
+    return this.persistFile({ ...this.load(), mcp_bearer_token: generateBearerToken() });
   }
 
   /** 更新 PII 总开关与处置模式（契约 07 §2.2 PATCH /api/settings/pii）。 */
@@ -230,7 +258,7 @@ export class LocalSecurityManager {
     readonly mode?: PiiMode;
   }): LocalSecurityFile {
     const current = this.load();
-    return this.persist({
+    return this.persistFile({
       ...current,
       pii: {
         ...current.pii,
@@ -244,9 +272,7 @@ export class LocalSecurityManager {
 
   /** 开关单条内置规则。 */
   setBuiltinCategoryEnabled(key: PiiBuiltinKey, enabled: boolean): LocalSecurityFile {
-    const current = this.load();
-    const builtin: PiiBuiltinCategories = { ...current.pii.builtin_categories, [key]: enabled };
-    return this.persist({ ...current, pii: { ...current.pii, builtin_categories: builtin } });
+    return setBuiltinCategoryEnabledHelper(this, key, enabled);
   }
 
   /** 新建个人敏感项（id 服务端生成；正则写入前校验，非法返 422）。 */
@@ -257,20 +283,7 @@ export class LocalSecurityManager {
     readonly placeholder: string;
     readonly enabled?: boolean;
   }): LocalSecurityFile {
-    assertPiiPatternValid(input.pattern, input.match_type);
-    const current = this.load();
-    const item: PiiCustomItem = {
-      id: `pii-item-${crypto.randomUUID().slice(0, 8)}`,
-      name: input.name,
-      match_type: input.match_type,
-      pattern: input.pattern,
-      placeholder: input.placeholder,
-      enabled: input.enabled ?? true,
-    };
-    return this.persist({
-      ...current,
-      pii: { ...current.pii, custom_items: [...current.pii.custom_items, item] },
-    });
+    return createPiiItemHelper(this, input);
   }
 
   /** 按 id 局部更新单项（改 pattern 时同样先校验正则）。 */
@@ -282,50 +295,17 @@ export class LocalSecurityManager {
     readonly placeholder?: string;
     readonly enabled?: boolean;
   }): LocalSecurityFile {
-    const current = this.load();
-    const index = current.pii.custom_items.findIndex((item) => item.id === patch.id);
-    if (index === -1) {
-      throw new CheesesError(404, "NOT_FOUND", "未找到对应的个人信息项。");
-    }
-    const existing = current.pii.custom_items[index]!;
-    const matchType = patch.match_type ?? existing.match_type;
-    const pattern = patch.pattern ?? existing.pattern;
-    assertPiiPatternValid(pattern, matchType);
-    const updated: PiiCustomItem = {
-      ...existing,
-      ...(patch.name !== undefined ? { name: patch.name } : {}),
-      ...(patch.match_type !== undefined ? { match_type: patch.match_type } : {}),
-      ...(patch.pattern !== undefined ? { pattern: patch.pattern } : {}),
-      ...(patch.placeholder !== undefined ? { placeholder: patch.placeholder } : {}),
-      ...(patch.enabled !== undefined ? { enabled: patch.enabled } : {}),
-      match_type: matchType,
-      pattern,
-    };
-    const customItems = [...current.pii.custom_items];
-    customItems[index] = updated;
-    return this.persist({ ...current, pii: { ...current.pii, custom_items: customItems } });
+    return updatePiiItemHelper(this, patch);
   }
 
   /** 删除个人敏感项（未命中返 404）。 */
   removePiiItem(id: string): LocalSecurityFile {
-    const current = this.load();
-    if (!current.pii.custom_items.some((item) => item.id === id)) {
-      throw new CheesesError(404, "NOT_FOUND", "未找到对应的个人信息项。");
-    }
-    return this.persist({
-      ...current,
-      pii: {
-        ...current.pii,
-        custom_items: current.pii.custom_items.filter((item) => item.id !== id),
-      },
-    });
+    return removePiiItemHelper(this, id);
   }
 
   /** 整表替换误报白名单（设置页「+ 添加 / 移除」逐条调用亦可）。 */
   setAllowlist(entries: readonly string[]): LocalSecurityFile {
-    const current = this.load();
-    const unique = [...new Set(entries.map((entry) => entry.trim()).filter((e) => e.length > 0))];
-    return this.persist({ ...current, pii: { ...current.pii, allowlist: unique } });
+    return setPiiAllowlistHelper(this, entries);
   }
 
   /** 调整审计保留天数（1–3650；越界由 shared Schema 拦截返 422）。 */
@@ -345,15 +325,24 @@ export class LocalSecurityManager {
         },
       );
     }
-    return this.persist({ ...this.load(), audit_retention_days: days });
+    return this.persistFile({ ...this.load(), audit_retention_days: days });
   }
 
   /**
    * 原子落盘：`write-file-atomic` + 0600。先确保 `.cheeses/` 目录存在；
    * tmp 文件按 0600 创建，rename 原子替换（中断绝不留半写坏 JSON）。
    */
-  private persist(next: LocalSecurityFile): LocalSecurityFile {
+  /** 原子落盘（0600；供本类与 `local-security-evidence.ts` 许可存取共用）。 */
+  persistFile(next: LocalSecurityFile): LocalSecurityFile {
     LocalSecurityFileSchema.parse(next); // 写前自校验（防御式：任何路径都绝不落非法配置）
+    // fix5（P0）：PII 策略持久保存点——前后策略（含组织目录投影）不一致即推进单次
+    // 许可失效计数（内存代次）：单次/持续任务按排队时快照核对，ABA 改回不复活；
+    // 策略稳定后按新策略重算新水位（输出版本含 piiPolicyHash）。
+    const prevPii = JSON.stringify(this.cache?.pii ?? null);
+    const nextPii = JSON.stringify(next.pii ?? null);
+    if (prevPii !== nextPii) {
+      this.evidenceInvalidationCounter += 1;
+    }
     const abs = this.filePath();
     fs.mkdirSync(path.dirname(abs), { recursive: true });
     const payload = `${JSON.stringify(next, null, 2)}\n`;
@@ -362,35 +351,4 @@ export class LocalSecurityManager {
     this.cache = next;
     return next;
   }
-}
-
-function mergeStoredAiModelEntry(
-  prev: StoredAiModelEntry | undefined,
-  patch: AiModelEntryPatch,
-  fieldPrefix: string,
-): StoredAiModelEntry {
-  const baseUrl = (patch.base_url ?? prev?.base_url ?? "").trim();
-  if (baseUrl.length > 0) {
-    let parsed: URL | null = null;
-    try {
-      parsed = new URL(baseUrl);
-    } catch {
-      parsed = null;
-    }
-    if (!parsed || (parsed.protocol !== "http:" && parsed.protocol !== "https:")) {
-      throw new CheesesError(422, "VALIDATION_ERROR", "模型接口地址必须是合法的 http(s) URL。", {
-        details: [{ field: `${fieldPrefix}.base_url`, message: "仅允许合法 http/https URL" }],
-        remediation:
-          "请填写完整地址，例如 https://api.openai.com/v1 或 http://127.0.0.1:11434/v1。",
-      });
-    }
-  }
-  const model = (patch.model ?? prev?.model ?? "").trim();
-  const nextKey = patch.api_key?.trim() ?? "";
-  const apiKey = patch.clear_api_key ? "" : nextKey.length > 0 ? nextKey : (prev?.api_key ?? "");
-  return { base_url: baseUrl, model, api_key: apiKey };
-}
-
-function generateBearerToken(): string {
-  return crypto.randomBytes(MCP_BEARER_TOKEN_BYTES).toString("hex");
 }

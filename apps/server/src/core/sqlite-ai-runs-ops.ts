@@ -120,3 +120,17 @@ function parseAiRunRow(row: Record<string, unknown>): AiRun {
   }
   return parsed.data;
 }
+
+/**
+ * v3.7 W3：启动清扫把遗留 running 的证据整理作业原子标 failed/interrupted
+ * （幂等键前缀 evidence-organize-；绝不自动续跑，重启不偷跑）。返回中断条数。
+ */
+export function markEvidenceRunsInterruptedOp(db: Database.Database): number {
+  const now = new Date().toISOString();
+  const result = db
+    .prepare(
+      "UPDATE ai_runs SET status = 'failed', error_message = '启动中断，遗留运行已停止；请用「单次明确补跑」重试', finished_at = ? WHERE idempotency_key LIKE 'evidence-organize-%' AND status = 'running'",
+    )
+    .run(now);
+  return result.changes;
+}

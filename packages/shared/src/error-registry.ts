@@ -162,4 +162,20 @@ export const ERROR_REGISTRY: Record<ErrorCode, { status: number; userMessage: st
     status: 422,
     userMessage: "历史记录采集部分失败，将在下次有效扫描按幂等规则补缺。",
   },
+  EVIDENCE_COMPLETION_INVALID: {
+    status: 422,
+    userMessage: "本次分析缺少完成所需的版本信息，未记录为已完成。",
+  },
+  EVIDENCE_GROUP_TOO_SMALL: {
+    status: 422,
+    userMessage: "候选组可用材料不足，已整组作废。",
+  },
+  EVIDENCE_MEMBER_FORGED: {
+    status: 422,
+    userMessage: "候选组成员引用了不存在的材料编号，该组已拒绝。",
+  },
+  EVIDENCE_TARGET_INVALID: {
+    status: 422,
+    userMessage: "候选组的指向不在其成员范围内，该组已拒绝。",
+  },
 };

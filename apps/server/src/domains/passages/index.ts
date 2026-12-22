@@ -4,6 +4,9 @@ import { type PassageLinkTargetLookup, PassageRelatedRecordsService } from "./re
 import { PassageRetrievalService } from "./retrieval.js";
 
 export { PassageIssuesService, PassageRelatedRecordsService, PassageRetrievalService };
+// v3.7 W3 证据召回复用既有原段检索内核（UI-R24-01：短句调用既有原段检索，不另建通道）。
+export { recallAndMergePassages } from "./passage-recall.js";
+export { parsePassageQuery } from "./query-terms.js";
 
 export function createPassagesStack(
   store: ReadModelStore,

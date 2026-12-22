@@ -325,6 +325,8 @@ export class SqliteIndexEngine {
   insertAiRun = this.proposals.insertAiRun;
   getLatestCompletedRun = this.proposals.getLatestCompletedRun;
   updateAiRunStatus = this.proposals.updateAiRunStatus;
+  /** v3.7 W3：启动清扫把遗留 running 的证据整理 ai_runs 标中断（绝不自动续跑）。 */
+  markEvidenceRunsInterrupted = this.proposals.markEvidenceRunsInterrupted;
   /** v2.1 M19：清退超龄 Wiki 草稿（契约 06 §5.6）。 */
   purgeExpiredWikiDrafts = this.proposals.purgeExpiredWikiDrafts;
 

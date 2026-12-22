@@ -36,6 +36,8 @@ export interface EvidenceCaptureSummary {
   readonly reopened: number;
   readonly sanitized: number;
   readonly failed: number;
+  /** v3.7 W3：本次新观察/重开文档 ID（自动整理排队的输入起点来源，派生刷新零采集故恒不含）。 */
+  readonly changedDocIds: readonly string[];
 }
 
 interface RawRangeLines {
@@ -209,6 +211,7 @@ export function captureEvidenceForScan(input: {
   let sanitized = 0;
   let failed = 0;
   const failedDocIds: string[] = [];
+  const changedDocIds: string[] = [];
 
   for (const doc of store.listDocuments()) {
     const documentId = doc.document.id;
@@ -266,6 +269,7 @@ export function captureEvidenceForScan(input: {
       } else {
         observed += 1;
       }
+      changedDocIds.push(documentId);
     } catch {
       failed += 1;
       failedDocIds.push(documentId);
@@ -279,7 +283,7 @@ export function captureEvidenceForScan(input: {
       `历史记录采集部分失败（${failed} 篇：${failedDocIds.join(",")}），将在下次有效扫描按幂等规则补缺。`,
     );
   }
-  return { observed, skipped, moved, reopened, sanitized, failed: 0 };
+  return { observed, skipped, moved, reopened, sanitized, failed: 0, changedDocIds };
 }
 
 /** 用解析器产出全部允许原段并按统一口径取范围哈希（行数组 split 一次复用）。 */

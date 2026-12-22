@@ -285,3 +285,8 @@ export {
 export { readOrgUserDirectory } from "./org-pii-bridge.js";
 export { DiscoveryJobRunner } from "./discovery-job-runner.js";
 export { computeDiscoveryPromptVer } from "./discovery-chunk-cache.js";
+// v3.7 W3 证据组适配复用围栏与模型指纹（UI-R9-02；经门面消费，Rule 5a 禁深导私有文件）。
+export { fenceUntrustedDocument } from "./prompt-fence.js";
+export { computeDiscoveryModelFingerprint, computePiiPolicyHash } from "./watermark.js";
+export { resolveEffectiveModelConfig } from "./model-config.js";
+export { callChatCompletion } from "./llm-client.js";
