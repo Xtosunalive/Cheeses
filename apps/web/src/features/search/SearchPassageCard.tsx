@@ -32,7 +32,8 @@ export function SearchPassageCard({
   const [followupsError, setFollowupsError] = useState<unknown>(null);
   const [followups, setFollowups] = useState<PassageFollowupCandidate[]>([]);
 
-  const recordsLabel = useComparisonSample(passage) ? "相关记录" : "后续记录";
+  const sample = useComparisonSample(passage);
+  const recordsLabel = sample ? "相关记录" : "后续记录";
   const matchLabel = passage.match_mode === "scattered" ? "分散" : "同段";
   const dateLabel = passage.event_date ?? "日期未知";
   const kindLabel = PASSAGE_KIND_LABELS[passage.passage_kind];
@@ -184,7 +185,7 @@ export function SearchPassageCard({
           if (window.getSelection()?.toString()) return;
           onSelect?.();
         }}
-        id={selected && recordsLabel === "相关记录" ? "comparison-selected-passage" : undefined}
+        id={selected && sample ? "comparison-selected-passage" : undefined}
         aria-pressed={selected}
         className="mt-2.5 block w-full cursor-pointer select-text border-0 bg-transparent p-0 text-left"
         data-testid={`passage-select-${passage.passage_id}`}

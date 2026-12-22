@@ -19,18 +19,17 @@ export interface SearchWorkbenchViewProps {
   onOpenZone?: (zoneId: string) => void;
 }
 
-export function SearchWorkbenchView({
-  initialQuery = "",
-  libraryName,
-  onOpenConcept,
-  onOpenPendingConcept,
-  onOpenDocument,
-  onOpenZone,
-}: SearchWorkbenchViewProps) {
-  const { token } = theme.useToken();
+function useComparisonNavigation(
+  initialQuery: string,
+  libraryName: string | undefined,
+  onOpenDocument: SearchWorkbenchViewProps["onOpenDocument"],
+) {
   const client = useQueryClient();
   const [returning] = useState(() => Boolean(comparisonReturn(client, libraryName)));
-  const wb = useSearchWorkbench(returning ? "排练厅" : initialQuery);
+  const originalRouteQuery = useRef(initialQuery);
+  const wb = useSearchWorkbench(
+    returning && initialQuery === originalRouteQuery.current ? "排练厅" : initialQuery,
+  );
   const waiting = useRef(returning);
   const initialResults = useRef(wb.passages);
   const [restored, setRestored] = useState<{ passageId: string; scene: string }>();
@@ -89,6 +88,23 @@ export function SearchWorkbenchView({
     }
     onOpenDocument(id, line);
   }
+  return { wb, restored, openComparison };
+}
+
+export function SearchWorkbenchView({
+  initialQuery = "",
+  libraryName,
+  onOpenConcept,
+  onOpenPendingConcept,
+  onOpenDocument,
+  onOpenZone,
+}: SearchWorkbenchViewProps) {
+  const { token } = theme.useToken();
+  const { wb, restored, openComparison } = useComparisonNavigation(
+    initialQuery,
+    libraryName,
+    onOpenDocument,
+  );
   const hasActivePreview = Boolean(wb.activePassage || wb.activeConceptNode);
 
   useEffect(() => {

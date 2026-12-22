@@ -25,13 +25,11 @@ export interface AiDiscoveryPanelProps {
   onNavigatePanel?: (panel: SettingsPanel) => void;
 }
 
-export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
-  const { token } = theme.useToken();
-  const queryClient = useQueryClient();
+function useAiSettingsPreview() {
   const fixture = readSettingsPreview();
   const libraries = useQuery({
     queryKey: queryKeys.libraries,
-    queryFn: apiClient.listLibraries,
+    queryFn: () => apiClient.listLibraries(),
     enabled: Boolean(fixture),
   });
   const preview =
@@ -44,6 +42,13 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
     )
       ? fixture
       : null;
+  return { preview, previewPending: Boolean(fixture && libraries.isPending) };
+}
+
+export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
+  const { token } = theme.useToken();
+  const queryClient = useQueryClient();
+  const { preview, previewPending } = useAiSettingsPreview();
   const aiStatusQuery = useQuery({
     queryKey: queryKeys.aiStatus,
     queryFn: apiClient.getAiStatus,
@@ -52,7 +57,7 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
   const policyQuery = useQuery({
     queryKey: queryKeys.accessPolicy,
     queryFn: apiClient.getAccessPolicy,
-    enabled: !preview && (!fixture || !libraries.isPending),
+    enabled: !preview && !previewPending,
   });
 
   const prefsMutation = useMutation({
@@ -142,7 +147,7 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
     );
   }
 
-  if (fixture && libraries.isPending) return <Spin />;
+  if (previewPending) return <Spin />;
   const policyRows = (
     <div className="flex flex-col gap-3">
       <div className="flex items-start justify-between gap-4">

@@ -20,7 +20,7 @@ interface ComparisonReturn {
 let pending: ComparisonReturn | undefined;
 
 function context(client: QueryClient, libraryName?: string) {
-  const scene = demoScene();
+  const scene = demoScene(client);
   if (!scene || !libraryName) return;
   const auth = client.getQueryData<AuthStatusResponse>(queryKeys.authStatus);
   if (!auth?.authenticated || !auth.user?.user_id) return;
@@ -42,7 +42,8 @@ export function rememberComparison(
 ) {
   const key = context(client, libraryName);
   if (!key) return;
-  const token = crypto.randomUUID();
+  const token = crypto.randomUUID?.();
+  if (!token) return;
   window.history.replaceState({ ...window.history.state, chez37Return: token }, "");
   pending = {
     token,
@@ -53,7 +54,7 @@ export function rememberComparison(
     root: passage.source_root,
     targetId,
     passagesOnly,
-    scene: demoScene(),
+    scene: demoScene(client),
   };
 }
 
@@ -91,12 +92,21 @@ export function consumeComparison(
     current.quote !== match.content.trim()
   )
     return;
-  const group = compareNotes(current, demoScene());
+  const group = compareNotes(current, demoScene(client));
   const target = group?.members.find((item) => demoId(item) === saved.targetId);
   if (!target) return;
   for (const item of [current, target]) {
     const id = demoId(item);
-    if (!id) return;
+    // 拍摄集的所有出处都命中“排练厅”。旧详情缓存不能代替本轮可见结果。
+    const visible = passages.some(
+      (passage) =>
+        passage.document_id === id &&
+        passage.relative_path === item.path &&
+        passage.start_line === item.line &&
+        passage.end_line === item.line &&
+        passage.content.trim() === item.quote,
+    );
+    if (!id || !visible) return;
     const detail = client.getQueryState<DocumentDetailResponse>(queryKeys.documentDetail(id));
     if (
       detail?.status !== "success" ||

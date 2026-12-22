@@ -1,3 +1,8 @@
+import { getExpectedLibraryId, getLibraryGeneration } from "@/lib/api-client";
+import { queryKeys } from "@/lib/query-keys";
+import type { ListLibrariesResponse } from "@cheeses/shared";
+import type { QueryClient } from "@tanstack/react-query";
+
 // 仅用于 v3.7 隔离拍摄。行号按原始 Markdown 计算，包含属性和空行。
 function note(index: number, path: string, body: string) {
   const lines = body.split("\n");
@@ -101,10 +106,29 @@ const scenes = new Set([
   "tooLong",
 ]);
 
-export function demoScene() {
+export function demoScene(client: QueryClient) {
   try {
     const scene = window.localStorage.getItem("chez37.demo") ?? "";
-    return scenes.has(scene) ? scene : "";
+    if (!scenes.has(scene) || getLibraryGeneration() !== 0) return "";
+    const binding = JSON.parse(window.localStorage.getItem("chez37.binding") ?? "null");
+    const id = binding?.libraryId;
+    if (
+      binding?.fixture !== "chez37-isolated" ||
+      typeof id !== "string" ||
+      !id ||
+      getExpectedLibraryId() !== id
+    )
+      return "";
+    // 只信任顶栏读取的当前库登记。拍摄脚本单独替换隔离库的 GET 响应。
+    const registry = client.getQueryState<ListLibrariesResponse>(queryKeys.libraries);
+    if (
+      registry?.status !== "success" ||
+      registry.isInvalidated ||
+      registry.data?.active_library_id !== id
+    )
+      return "";
+    const library = registry.data.libraries.find((entry) => entry.id === id);
+    return library?.root_path === `/chez37-isolated/${id}` ? scene : "";
   } catch {
     return "";
   }

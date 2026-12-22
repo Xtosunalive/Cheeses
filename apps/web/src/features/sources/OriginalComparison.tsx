@@ -1,9 +1,9 @@
 import { SidePanelSection } from "@/components/shell/SidePanel";
 import { queryKeys } from "@/lib/query-keys";
 import type { DocumentDetailResponse, PassageRecord } from "@cheeses/shared";
-import { useQueryClient } from "@tanstack/react-query";
+import { QueryClientContext, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Collapse, Spin, Typography, theme } from "antd";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { type DemoNote, compareNotes, demoId, demoScene, selectedNote } from "./comparison-demo";
 
 interface ComparisonProps {
@@ -17,19 +17,38 @@ interface ComparisonProps {
   onJumpCurrentLine?: (line: number) => void;
 }
 
-function subscribe(refresh: () => void) {
-  window.addEventListener("storage", refresh);
-  window.addEventListener("chez37.demo", refresh);
-  window.addEventListener("focus", refresh);
-  return () => {
-    window.removeEventListener("storage", refresh);
-    window.removeEventListener("chez37.demo", refresh);
-    window.removeEventListener("focus", refresh);
-  };
+function useDemoScene() {
+  const client = useContext(QueryClientContext);
+  const subscribe = useCallback(
+    (refresh: () => void) => {
+      const unsubscribe = client?.getQueryCache().subscribe((event) => {
+        if (
+          event.query.queryKey[0] === queryKeys.libraries[0] &&
+          (event.type === "updated" || event.type === "removed")
+        )
+          refresh();
+      });
+      window.addEventListener("storage", refresh);
+      window.addEventListener("chez37.demo", refresh);
+      window.addEventListener("focus", refresh);
+      return () => {
+        unsubscribe?.();
+        window.removeEventListener("storage", refresh);
+        window.removeEventListener("chez37.demo", refresh);
+        window.removeEventListener("focus", refresh);
+      };
+    },
+    [client],
+  );
+  return useSyncExternalStore(
+    subscribe,
+    () => (client ? demoScene(client) : ""),
+    () => "",
+  );
 }
 
 export function useComparisonSample(passage: PassageRecord) {
-  const scene = useSyncExternalStore(subscribe, demoScene, () => "");
+  const scene = useDemoScene();
   if (!scene) return false;
   const current = selectedNote(passage.relative_path, passage.document_id);
   return current?.quote === passage.content.trim() && current.line === passage.start_line;
@@ -41,7 +60,7 @@ const collapseStyles = {
 };
 
 export function OriginalComparison(props: ComparisonProps) {
-  const scene = useSyncExternalStore(subscribe, demoScene, () => "");
+  const scene = useDemoScene();
   if (!scene) return null;
   const { path, documentId, content, passage, libraryName } = props;
   const current = selectedNote(path, documentId);
@@ -160,7 +179,7 @@ function ComparisonRead({
     const body = cached?.content_markdown ?? item.body;
     if (
       scene === "stale" ||
-      demoScene() !== scene ||
+      demoScene(client) !== scene ||
       !id ||
       demoId(current) !== props.documentId ||
       (cached && cached.document.relative_path !== item.path) ||
