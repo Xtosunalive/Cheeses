@@ -2,8 +2,16 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import {
+  PREVIEW_BRANCH,
+  attribute,
+  fetchIssue,
+  fetchOpenMilestones,
+  looksLikeWorkPackage,
+  parseLinkedIssues,
+} from "./reuse/attribution.mjs";
 import { CATALOG, checkInheritedRequirements, ensure, loadCatalog } from "./reuse/catalog.mjs";
-import { inspectChanges } from "./reuse/changes.mjs";
+import { PRODUCT_CODE, inspectChanges } from "./reuse/changes.mjs";
 import { git, snapshot, tagOnBranch } from "./reuse/git.mjs";
 import { baseStatus, checkPreview, previewHolds } from "./reuse/preview.mjs";
 import { checkCarryover, evaluateSpec } from "./reuse/spec.mjs";
@@ -12,7 +20,6 @@ export { parseReuseManifest, parseDerivationManifest } from "./reuse/spec.mjs";
 
 const RELEASE = /^docs\/releases\/v(\d+)\.(\d+)\.md$/;
 const VERSION = /^v?(\d+)\.(\d+)\.(\d+)$/;
-const PREVIEW_BRANCH = /^codex\/v(\d+\.\d+)-preview$/;
 const NEW_PAGE = /^apps\/web\/src\/features\/.+(?:View|Panel|Page|Overview|Modal)\.tsx$/;
 const PATCH_RISK =
   "补丁路线无法静态判断改动是修复还是新功能，合并前须人工核对 touched_capabilities 中的触及能力";
@@ -68,7 +75,23 @@ function selectSpecs(root, snapshot, { specPath, patch, ready, previewVersion },
   return { active, selected, route: selected ? "spec" : "check" };
 }
 
-export function checkReuse({ repoRoot, base = "origin/main", changedFiles, dRoot, ...options }) {
+// Milestone attribution runs only where GitHub metadata is already in play: a CI pull request or
+// an explicit --issue verification. Local gates and pre-push never query GitHub. The fetchers are
+// injectable so tests stay hermetic; defaults do read-only gh calls and fail closed on errors.
+export function checkReuse({
+  repoRoot,
+  base = "origin/main",
+  changedFiles,
+  dRoot,
+  issueNumber,
+  issueData,
+  prMilestone,
+  prBody,
+  openMilestones,
+  issueFetch = fetchIssue,
+  milestonesFetch = fetchOpenMilestones,
+  ...options
+}) {
   const errors = [];
   const result = { ok: false, ready: false, errors };
   try {
@@ -185,6 +208,78 @@ export function checkReuse({ repoRoot, base = "origin/main", changedFiles, dRoot
       errors,
     );
     result.touched_capabilities = [...new Set(result.changes.protected.map((item) => item.id))];
+    result.product_code = state.files.some((file) => PRODUCT_CODE.test(file));
+    result.milestone = null;
+    // Attribution only ever names a version from a unique active slice; an explicit --spec or a
+    // spec edit must not pick one out of several, neither for a PR nor for --issue.
+    const specVersion =
+      route.active.length === 1 ? /v(\d+\.\d+)\.md$/.exec(route.active[0])?.[1] : undefined;
+    const milestoneListing = () =>
+      openMilestones === undefined ? milestonesFetch() : openMilestones;
+    // Milestone attribution on a pull request, two triggers behind one rule: product construction
+    // on the active slice, or a link to the registered work package (label or full header,
+    // whatever its version, fix and docs included), so titles and routes cannot bypass it. A
+    // malformed linkage blocks, the empty template placeholder passes governance, and preview
+    // sketches stay exempt. A single linked issue must resolve, never skip silently.
+    if (options.pullRequest === true && route.route !== "preview") {
+      const { numbers: issues, malformed } = parseLinkedIssues({ body: prBody });
+      if (malformed)
+        errors.push(
+          "关联 Issue 填写格式有误，请按模板只填一个 #编号（可带注记，如 #168 （W1））。",
+        );
+      if (issues.length > 1) errors.push("PR 关联多张单，请核对接续目标。");
+      let linked;
+      if (issues.length === 1) linked = issueData ?? issueFetch(issues[0]);
+      const linksWorkPackage = Boolean(linked) && looksLikeWorkPackage(linked);
+      const productConstruction = route.route !== "patch" && result.product_code;
+      if (productConstruction || linksWorkPackage) {
+        // Zero or several active slices can never be attributed: fail closed instead of letting
+        // product construction without a linked issue slip through on the ambiguity either.
+        if (specVersion === undefined) {
+          errors.push(
+            "无法解析唯一活跃版本规格，产品施工与已识别的工作包均无法核对里程碑归属，请先唯一登记或冻结规格。",
+          );
+        } else {
+          const verdict = attribute({
+            version: specVersion,
+            open: milestoneListing(),
+            prMilestone,
+            workPackage:
+              issues.length > 1
+                ? null
+                : { linked: issues.length === 1, issue: linked, skipState: false },
+          });
+          result.milestone = {
+            expected: verdict.expected,
+            status: verdict.status,
+            number: verdict.number,
+          };
+          errors.push(...verdict.errors);
+        }
+      } else if (issues.length === 1 && !linked) {
+        errors.push("无法核实版本工作包 Issue，请复查关联单与只读查询。");
+      }
+    } else if (issueNumber !== undefined) {
+      if (!Number.isInteger(issueNumber) || issueNumber < 1)
+        errors.push("--issue 需要正整数 Issue 编号");
+      else if (specVersion === undefined)
+        errors.push("--issue 核验需要唯一活跃规格，请先唯一登记或冻结规格");
+      else {
+        const verdict = attribute({
+          version: specVersion,
+          open: milestoneListing(),
+          checkPr: false,
+          workPackage: { linked: true, issue: issueData ?? issueFetch(issueNumber) },
+        });
+        result.milestone = {
+          expected: verdict.expected,
+          status: verdict.status,
+          number: verdict.number,
+          issue: issueNumber,
+        };
+        errors.push(...verdict.errors);
+      }
+    }
     const preview = report?.preview;
     const signedVerified = preview?.signed_verified;
     const holds = previewHolds(reports, route, state.files, errors);
@@ -261,6 +356,17 @@ export function checkReuse({ repoRoot, base = "origin/main", changedFiles, dRoot
   return result;
 }
 
+// PR milestone metadata reaches the gate through the environment, never through a shell string.
+function envJson(name) {
+  const raw = process.env[name];
+  if (raw === undefined) return undefined;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+}
+
 function run() {
   const args = process.argv.slice(2);
   let result;
@@ -273,6 +379,7 @@ function run() {
         ready: { type: "boolean" },
         json: { type: "boolean" },
         patch: { type: "boolean" },
+        issue: { type: "string" },
       },
     });
     result = checkReuse({
@@ -284,6 +391,9 @@ function run() {
       branch: process.env.REUSE_BRANCH || undefined,
       pullRequest: process.env.REUSE_PULL_REQUEST === "1",
       dRoot: process.env.D_ROOT || undefined,
+      issueNumber: values.issue === undefined ? undefined : Number(values.issue),
+      prMilestone: envJson("REUSE_PR_MILESTONE"),
+      prBody: process.env.REUSE_PR_BODY,
     });
   } catch (error) {
     result = { ok: false, ready: false, errors: [error.message] };
@@ -310,6 +420,10 @@ function run() {
       console.log(
         `D 来源 ${d.status} 共 ${d.total} 条，未提交 ${d.uncommitted.length} 条，与 origin/main 不一致 ${d.mismatch.length} 条`,
       );
+      if (result.milestone) {
+        const { expected, status, number } = result.milestone;
+        console.log(`里程碑归属 ${status} ${expected ?? "—"}${number ? `（#${number}）` : ""}`);
+      }
       const counts = result.capability_counts;
       console.log(
         `能力目录 ${counts.catalog} 项，必核 ${counts.required} 项（需求映射与闭包 ${counts.closure} 项，主动声明 ${counts.declared_only} 项）`,

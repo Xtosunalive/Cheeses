@@ -55,15 +55,18 @@ function mockGitHub() {
         : { status: 0, stdout: `${github.remote}\trefs/heads/main\n` };
     }
     if (command !== "gh") return spawn(command, args, options);
-    const { prs, issue, runs } = github;
+    const { prs, issue, runs, milestones } = github;
     const isPr = args.slice(0, 6).join(" ") === "pr list --state open --head rehearsal";
-    const isIssue = args.slice(0, 3).join(" ") === "issue view 42";
+    const isIssue = /^issue view [1-9]\d*$/.test(args.slice(0, 3).join(" "));
     const isRun =
       args.slice(0, 8).join(" ") === "run list --workflow CI --branch main --event push";
-    const data = isPr ? prs : isIssue ? issue : runs;
+    const isApi =
+      args[0] === "api" &&
+      /^repos\/Xtosunalive\/Cheeses\/milestones\?state=open/.test(args[1] ?? "");
+    const data = isPr ? prs : isIssue ? issue : isRun ? runs : milestones;
     if (
-      (!isPr && !isIssue && !isRun) ||
-      args[args.indexOf("--repo") + 1] !== "Xtosunalive/Cheeses" ||
+      (!isPr && !isIssue && !isRun && !isApi) ||
+      (!isApi && args[args.indexOf("--repo") + 1] !== "Xtosunalive/Cheeses") ||
       data === undefined
     ) {
       process.exit(99);
@@ -93,6 +96,10 @@ function fixture(t, objectFormat = "sha1") {
     new URL("./reuse/design-report.mjs", import.meta.url),
     join(cwd, "scripts/reuse/design-report.mjs"),
   );
+  copyFileSync(
+    new URL("./reuse/attribution.mjs", import.meta.url),
+    join(cwd, "scripts/reuse/attribution.mjs"),
+  );
   copyFileSync(new URL("./workflow.mjs", import.meta.url), join(cwd, "scripts/workflow.mjs"));
   write("mock.cjs", `(${mockGitHub.toString()})()`);
   // FIXTURE_D_SOURCES D sources stay unverified unless D_ROOT reaches the checker. With D_ROOT,
@@ -117,6 +124,7 @@ function fixture(t, objectFormat = "sha1") {
       "else if (mismatch.length) status = 'mismatch';",
       "console.log(JSON.stringify({",
       "  ok: true,",
+      '  product_code: process.env.FIXTURE_PRODUCT === "1",',
       "  design: JSON.parse(process.env.FIXTURE_DESIGN ?? 'null'),",
       "  ready: ready && !blocked && status === 'verified',",
       "  errors: [],",
@@ -164,8 +172,8 @@ function fixture(t, objectFormat = "sha1") {
     return flags.includes("--json") ? JSON.parse(result.stdout) : result.stdout;
   }
   const local = (expected, extraEnv) => run(["--offline", "--json"], {}, expected, extraEnv);
-  const online = (prs, issue, remote = null, extraEnv = {}) =>
-    run(["--json"], { prs, issue, remote }, 0, extraEnv);
+  const online = (prs, issue, remote = null, extraEnv = {}, milestones = undefined) =>
+    run(["--json"], { prs, issue, remote, milestones }, 0, extraEnv);
   const onMain = (runs) => run(["--json"], { remote: null, runs });
   return { git, write, commit, run, local, online, onMain, head };
 }
@@ -191,6 +199,7 @@ test("offline discovery uses stage, exact checker arguments and full SHA without
     d_sources: { status: "verified", total: 0, uncommitted: [], mismatch: [] },
     origin_main: head,
     in_sync: true,
+    milestone: null,
   });
   assert.match(run(["--offline"]), /规格校验通过.*禁止开工/);
   assert.deepEqual(run(["--offline", "--require-ready", "--json"], {}, 1), state);
@@ -320,6 +329,8 @@ function githubFixture(t) {
     isCrossRepository: false,
     url: `${url}/pull/7`,
     statusCheckRollup: jobs,
+    title: "feat: 证据历史",
+    milestone: null,
     body: "PRIVATE_OUTPUT #99\n- 关联 Issue（仅写 #N）：",
   };
   return { ...fixtureRepo, jobs, pr };
@@ -515,6 +526,208 @@ test("only verified PR links supply issue state, never arbitrary mentions or tem
   assert.match(closed.blockers.join(), /已关闭/);
   assert.equal(online([linked], null).issue, null);
   assert.equal(online([linked], { ...issue, url: `${url}/issues/43` }).issue, null);
+});
+
+const MILESTONE = { number: 24, title: "3.7 证据复用最小闭环", state: "open" };
+const WORK_PACKAGE = {
+  url: `${url}/issues/168`,
+  state: "OPEN",
+  title: "[v3.7][M42][W1] 历史证据共享契约与协作库无损升级",
+  labels: [{ name: "工作包" }],
+  milestone: MILESTONE,
+};
+
+test("product PRs carry the open version milestone and a registered work package", (t) => {
+  const { write, commit, online, run, pr } = githubFixture(t);
+  write(spec, release({ ...manifest, stage: "ready", blockers: [] }));
+  const head = commit();
+  const linked = {
+    ...pr,
+    headRefOid: head,
+    milestone: MILESTONE,
+    body: `${pr.body}\n关联 Issue：#168`,
+  };
+  const env = { FIXTURE_PRODUCT: "1" };
+  const ok = online([linked], WORK_PACKAGE, null, env, [MILESTONE]);
+  assert.deepEqual(ok.milestone, { expected: "3.7", status: "ok", number: 24 });
+  assert.deepEqual(ok.blockers, []);
+  assert.equal(ok.ready, true);
+  assert.match(
+    run(
+      [""],
+      { prs: [linked], issue: WORK_PACKAGE, remote: null, milestones: [MILESTONE] },
+      0,
+      env,
+    ),
+    /里程碑 ok 3\.7 #24/,
+  );
+
+  const noMilestone = online([{ ...linked, milestone: null }], WORK_PACKAGE, null, env, [
+    MILESTONE,
+  ]);
+  assert.equal(noMilestone.milestone.status, "pr-missing");
+  assert.match(noMilestone.blockers.join(), /PR 未设置里程碑/);
+  const wrong = online(
+    [{ ...linked, milestone: { number: 22, title: "3.6 自然引用", state: "open" } }],
+    WORK_PACKAGE,
+    null,
+    env,
+    [MILESTONE],
+  );
+  assert.equal(wrong.milestone.status, "pr-wrong");
+  assert.match(wrong.blockers.join(), /不是本版 3\.7/);
+  const closedPr = online(
+    [{ ...linked, milestone: { ...MILESTONE, number: 23, state: "closed" } }],
+    WORK_PACKAGE,
+    null,
+    env,
+    [MILESTONE],
+  );
+  assert.equal(closedPr.milestone.status, "pr-closed");
+  const absent = online([linked], WORK_PACKAGE, null, env, []);
+  assert.equal(absent.milestone.status, "missing");
+  assert.match(absent.blockers.join(), /缺少题名以 3\.7 开头/);
+  const ambiguous = online([linked], WORK_PACKAGE, null, env, [
+    MILESTONE,
+    { number: 25, title: "v3.7 重开" },
+  ]);
+  assert.equal(ambiguous.milestone.status, "ambiguous");
+  const failed = online([linked], WORK_PACKAGE, null, env, null);
+  assert.equal(failed.milestone.status, "unavailable");
+  assert.match(failed.blockers.join(), /查询失败/);
+  // 3.7.1, 3.70 and 3.6.1 never stand in for 3.7, and no v3.7.0 title is demanded.
+  const decoys = online([linked], WORK_PACKAGE, null, env, [
+    { number: 26, title: "3.7.1 后续修复" },
+    { number: 27, title: "3.70 备注" },
+    { number: 28, title: "v3.6.1 大文件与超长函数限范围治理" },
+  ]);
+  assert.equal(decoys.milestone.status, "missing");
+
+  // A PR without a linked issue cannot bypass attribution.
+  const unlinked = online([{ ...linked, body: "没有关联单" }], WORK_PACKAGE, null, env, [
+    MILESTONE,
+  ]);
+  assert.equal(unlinked.milestone.status, "unlinked");
+  assert.match(unlinked.blockers.join(), /关联单不能绕过归属核对/);
+
+  // Incomplete work package registration blocks too.
+  const unlabeled = online([linked], { ...WORK_PACKAGE, labels: [] }, null, env, [MILESTONE]);
+  assert.match(unlabeled.blockers.join(), /「工作包」标签/);
+  const titled = online([linked], { ...WORK_PACKAGE, title: "历史证据工作包" }, null, env, [
+    MILESTONE,
+  ]);
+  assert.match(titled.blockers.join(), /题头/);
+  const offMilestone = online([linked], { ...WORK_PACKAGE, milestone: { number: 22 } }, null, env, [
+    MILESTONE,
+  ]);
+  assert.match(offMilestone.blockers.join(), /版本工作包未归属/);
+  // A closed linked work package is blocked and never reads as attributed.
+  const closedIssue = online([linked], { ...WORK_PACKAGE, state: "CLOSED" }, null, env, [
+    MILESTONE,
+  ]);
+  assert.equal(closedIssue.milestone.status, "closed");
+  assert.match(closedIssue.blockers.join(), /已关闭/);
+  // A trailing note on the template field is parsed.
+  const noted = online(
+    [{ ...linked, body: `${pr.body}\n关联 Issue：#168 （W1）` }],
+    WORK_PACKAGE,
+    null,
+    env,
+    [MILESTONE],
+  );
+  assert.equal(noted.milestone.status, "ok");
+  // A filled but malformed linkage blocks.
+  const malformed = online(
+    [{ ...linked, body: `${pr.body}\n关联 Issue：168 （W1）` }],
+    WORK_PACKAGE,
+    null,
+    env,
+    [MILESTONE],
+  );
+  assert.match(malformed.blockers.join(), /关联 Issue 填写格式有误/);
+});
+
+test("fix titles linking the work package are verified, plain patches stay exempt", (t) => {
+  const { write, commit, online, pr } = githubFixture(t);
+  write(spec, release({ ...manifest, stage: "ready", blockers: [] }));
+  const head = commit();
+  const linked = {
+    ...pr,
+    headRefOid: head,
+    milestone: MILESTONE,
+    body: `${pr.body}\n关联 Issue：#168`,
+  };
+  const env = { FIXTURE_PRODUCT: "1" };
+  const verified = online([{ ...linked, title: "fix: 修正证据记录" }], WORK_PACKAGE, null, env, [
+    MILESTONE,
+  ]);
+  assert.equal(verified.milestone.status, "ok");
+  const fixMissing = online(
+    [{ ...linked, title: "fix: 修正证据记录", milestone: null }],
+    WORK_PACKAGE,
+    null,
+    env,
+    [MILESTONE],
+  );
+  assert.equal(fixMissing.milestone.status, "pr-missing");
+  assert.match(fixMissing.blockers.join(), /PR 未设置里程碑/);
+  const docs = online([{ ...linked, title: "docs(v3.7): 登记" }], WORK_PACKAGE, null, env, [
+    MILESTONE,
+  ]);
+  assert.equal(docs.milestone.status, "ok");
+  // A mis-versioned work package linked from a fix PR is verified and blocked, never bypassed.
+  const stale = online(
+    [{ ...linked, title: "fix: 修正证据记录" }],
+    { ...WORK_PACKAGE, title: "[v3.6][M9][W2] 大文件治理", milestone: { number: 22 } },
+    null,
+    env,
+    [MILESTONE],
+  );
+  assert.equal(stale.milestone.status, "title");
+  assert.ok(stale.blockers.length > 0);
+
+  // A plain patch without a work package link (label or full header) is not milestone-gated;
+  // a bare [v3.7] title prefix on a normal issue does not trigger the gate either.
+  const ordinary = {
+    url: `${url}/issues/170`,
+    state: "OPEN",
+    title: "[v3.7] 普通问题单",
+    labels: [],
+  };
+  const patch = online(
+    [{ ...linked, title: "fix: 修正检索", body: "没有关联单", milestone: null }],
+    undefined,
+    null,
+    env,
+  );
+  assert.equal(patch.milestone, null);
+  assert.equal(patch.blockers.length, 0);
+  const ordinaryIssue = online(
+    [{ ...linked, title: "fix: 修正检索", milestone: null, body: `${pr.body}\n关联 Issue：#170` }],
+    ordinary,
+    null,
+    env,
+    [MILESTONE],
+  );
+  assert.equal(ordinaryIssue.milestone, null);
+  assert.equal(ordinaryIssue.blockers.length, 0);
+});
+
+test("an identified work package fails closed when no unique version resolves", (t) => {
+  const { git, write, commit, run, pr } = githubFixture(t);
+  write("package.json", JSON.stringify({ version: "3.7.0" }));
+  git("update-ref", "refs/remotes/origin/main", commit());
+  const linked = { ...pr, body: `${pr.body}\n关联 Issue：#168` };
+  const noSpec = run(["--json"], { prs: [linked], issue: WORK_PACKAGE, remote: null }, 1);
+  assert.match(noSpec.blockers.join(), /无法解析唯一活跃版本规格/);
+  // A patch PR that links no work package is not milestone-gated here.
+  const patch = run(
+    ["--json"],
+    { prs: [{ ...linked, body: "没有关联单", title: "fix: 修补" }], remote: null },
+    1,
+  );
+  assert.equal(patch.milestone, null);
+  assert.equal(patch.blockers.join(), "未找到活跃规格。");
 });
 
 test("stale, incomplete, pending, failed and dirty checks cannot report current success", (t) => {
