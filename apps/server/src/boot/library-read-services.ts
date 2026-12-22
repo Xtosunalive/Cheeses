@@ -9,6 +9,8 @@ import {
   DocumentLinkIndex,
   DocumentReferencesService,
   type DocumentService,
+  captureEvidenceForScan,
+  createEvidenceReadBack,
   refreshDocumentLinkIndex,
 } from "../domains/documents/index.js";
 import { McpService, McpTokenRegistry } from "../domains/mcp/index.js";
@@ -29,6 +31,8 @@ export function createLibraryReadServices(deps: {
   readonly ai: AiService;
   readonly documents: DocumentService;
   readonly getLibraryId: () => string;
+  /** 运行态创建时一次性绑定的目标库 ID（ADR-119）：历史采集与恢复起点只认它，不读全局。 */
+  readonly libraryId: string;
 }) {
   const {
     libraryRealDir,
@@ -40,6 +44,7 @@ export function createLibraryReadServices(deps: {
     ai,
     documents,
     getLibraryId,
+    libraryId,
   } = deps;
 
   const search = new SearchService(store, getLibraryId, (text) => ai.piiGuard.maskForDisplay(text));
@@ -59,6 +64,30 @@ export function createLibraryReadServices(deps: {
   documents.setAfterScanHook(() => {
     refreshDocumentLinkIndex(documentLinkIndex, store, { libraryRealDir });
   });
+  // v3.7 W2（UI-R24-01）：实扫引用刷新入有序隔离回调列表第一位，历史采集第二位；
+  // 派生刷新只走 setAfterScanHook（只刷引用，零采集），回调失败由 DocumentService 隔离记录。
+  documents.addAfterScanCallback({
+    name: "document-links",
+    run: () => {
+      refreshDocumentLinkIndex(documentLinkIndex, store, { libraryRealDir });
+    },
+  });
+  documents.addAfterScanCallback({
+    name: "evidence-capture",
+    run: () => {
+      captureEvidenceForScan({ collab, store, libraryRealDir, libraryId });
+    },
+  });
+  // 本机「对照原文」读入口：运行态装配，复用既有 PII 脱敏器，无新增 HTTP（ADR-118/120）。
+  const evidenceReadBack = {
+    readBack: createEvidenceReadBack({
+      store,
+      collab,
+      libraryId,
+      libraryRealDir,
+      maskText: (text) => ai.piiGuard.maskForDisplay(text),
+    }),
+  };
 
   const resolveReadableTargets = (
     sourceDocId: string,
@@ -98,6 +127,7 @@ export function createLibraryReadServices(deps: {
     command,
     collab,
     store,
+    libraryId,
     onAfterRestore: () => {
       refreshDocumentLinkIndex(documentLinkIndex, store, { libraryRealDir });
     },
@@ -111,6 +141,7 @@ export function createLibraryReadServices(deps: {
     auditChainService,
     documentLinkIndex,
     documentReferences,
+    evidenceReadBack,
     ...passagesStack,
   };
 }

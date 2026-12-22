@@ -14,6 +14,8 @@ export interface BackupServiceOptions {
   readonly command: CommandService;
   readonly collab: CollabSqliteEngine;
   readonly store: ReadModelStore;
+  /** 绑定目标库 ID（ADR-119）：恢复后历史起点按该库写入。 */
+  readonly libraryId: string;
   readonly cheesesVersion?: string;
   readonly onAfterRestore?: () => void;
 }
