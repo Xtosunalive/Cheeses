@@ -8,6 +8,11 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { checkReuse } from "./check-reuse.mjs";
 
+// Fixtures select their own CI route, including child processes launched outside runCli.
+for (const key of ["REUSE_PATCH", "REUSE_SPEC", "REUSE_BRANCH", "REUSE_PULL_REQUEST"]) {
+  delete process.env[key];
+}
+
 // Git hooks export GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE and similar variables. Drop them so
 // fixture commands, the CLI and the in-process gate only touch their throwaway repos.
 for (const key of Object.keys(process.env)) {
@@ -264,10 +269,7 @@ function assertOk(result) {
 }
 
 function runCli(root, args, extraEnv = {}) {
-  const env = { ...process.env, ...extraEnv };
-  for (const key of ["REUSE_PATCH", "REUSE_SPEC", "D_ROOT", "REUSE_BRANCH", "REUSE_PULL_REQUEST"]) {
-    if (!(key in extraEnv)) delete env[key];
-  }
+  const env = { ...process.env, D_ROOT: undefined, ...extraEnv };
   const child = spawnSync(process.execPath, [SCRIPT, "--base", "base", "--json", ...args], {
     cwd: root,
     env,
@@ -1250,6 +1252,11 @@ test("D sources are hashed from D's origin/main and reported as status, never as
 
 const WEB_FILE = "apps/web/src/features/search/evidence.ts";
 const PREVIEW = { required: true, tag: "preview/v3.7-approved" };
+const AC_FILE = "docs/contracts/01-需求与黄金剧本.md";
+const UI_FILE = "docs/contracts/07-交互动作与接口视觉.md";
+const AC_ROW = "| AC-R3-01 | 检索原段 | 显示证据 | 失效时提示重查 |\n";
+const UI_ROW = "| UI-R3-01 | AC-R3-01 | 搜索右栏 | 展开 | 显示证据组 |\n";
+const INDEX_ROW = "| UI-R3-01 | 展开证据 | 浅深两图 |\n";
 const CONFIRMATION = "docs/reviews/v3.7-确认包.md";
 const PREVIEW_BLOCKER = "证据区预览待本人确认";
 const CONFIRMATIONS = [{ blocker: PREVIEW_BLOCKER, package: CONFIRMATION }];
@@ -1263,12 +1270,14 @@ const CONFIRMATION_HEADINGS = [
 ];
 
 function confirmationPackage(headings = CONFIRMATION_HEADINGS, empty = "") {
-  const section = (heading) => `\n## ${heading}\n\n${heading === empty ? "" : "内容"}`;
+  const section = (heading) => `\n## ${heading}\n\n${heading === empty ? "" : "核对原段证据"}`;
   return ["# v3.7 本人确认包", ...headings.map(section), ""].join("\n");
 }
 
-// Ready spec at the base that requires an unsigned preview and keeps the preview blocker with
-// its confirmation package. A web file belongs to an extended capability.
+function indexedPackage(index = INDEX_ROW) {
+  return confirmationPackage().replace("## 预览元素对照", `## 预览元素对照\n${index}`);
+}
+
 function unsignedRepo(t) {
   const root = createRepo(t, {
     catalog: catalogWith("passage.retrieval", "apps/web/src/features/search"),
@@ -1277,11 +1286,14 @@ function unsignedRepo(t) {
         stage: "ready",
         blockers: [PREVIEW_BLOCKER],
         preview: PREVIEW,
+        design_requirements: ["R3"],
         confirmations: CONFIRMATIONS,
       }),
     },
   });
-  writeFile(root, CONFIRMATION, confirmationPackage());
+  fs.appendFileSync(path.join(root, AC_FILE), AC_ROW);
+  writeFile(root, UI_FILE, UI_ROW);
+  writeFile(root, CONFIRMATION, indexedPackage());
   writeFile(root, WEB_FILE, "export const evidence = [];\n");
   commitAll(root, "web fixture");
   git(root, "tag", "-f", "base");
@@ -1396,7 +1408,7 @@ test("confirmation packages are required by an unsigned preview and by wording, 
 
   const misplaced = [{ blocker: PREVIEW_BLOCKER, package: "docs/reviews/v3.6-确认包.md" }];
   writeFile(root, SPEC, reuseWith({ blockers: [PREVIEW_BLOCKER], confirmations: misplaced }));
-  assertError(check(root), "确认包路径必须为 docs/reviews/v3.7-<名称>确认包.md");
+  assertError(check(root), "确认包路径必须为 docs/reviews/v3.7-确认包.md");
 
   writeFile(root, SPEC, reuseWith({ blockers: ["等待负责人排期"] }));
   assertOk(check(root));
@@ -1418,19 +1430,19 @@ test("CI checks preview signing only through the gate, with no PR label", () => 
 // Sign the preview on a branch commit, then land the spec with preview.signed on main, as the
 // approval PR would after a squash merge. The tagged commit stays off main.
 function signedRepo(t) {
-  const root = createRepo(t, {
-    catalog: catalogWith("passage.retrieval", "apps/web/src/features/search"),
-    spec: { reuse: buildReuse({ stage: "ready", preview: PREVIEW }) },
-  });
-  writeFile(root, WEB_FILE, "export const evidence = [];\n");
-  commitAll(root, "web fixture");
+  const root = unsignedRepo(t);
   git(root, "switch", "-q", "-c", "approval");
   writeFile(root, "docs/reviews/preview.md", "签收截图\n");
   commitAll(root, "preview");
   git(root, "tag", PREVIEW.tag);
   const signed = git(root, "rev-parse", "HEAD").trim();
   git(root, "switch", "-q", "main");
-  const reuse = buildReuse({ stage: "ready", preview: { ...PREVIEW, signed } });
+  fs.unlinkSync(path.join(root, CONFIRMATION));
+  const reuse = buildReuse({
+    stage: "ready",
+    design_requirements: ["R3"],
+    preview: { ...PREVIEW, signed },
+  });
   writeFile(root, SPEC, specMarkdown({ reuse }));
   commitAll(root, "sign preview");
   git(root, "tag", "-f", "base");
@@ -1670,4 +1682,422 @@ test("pre-push blocks new pages when the reuse gate cannot run instead of accept
   assert.equal(push.status, 1, push.stdout + push.stderr);
   assert.match(push.stdout, /复用门禁运行失败，无法确认签收标签/);
   assert.match(push.stdout, /请先修好门禁/);
+});
+
+const previewRoute = { branch: "codex/v3.7-preview" };
+
+function unsignedManifest(design_requirements) {
+  return buildReuse({
+    stage: "ready",
+    blockers: [PREVIEW_BLOCKER],
+    preview: PREVIEW,
+    confirmations: CONFIRMATIONS,
+    design_requirements,
+  });
+}
+
+test("missing scope allows governance and ordinary fixes only, never a preview or ready", (t) => {
+  const root = unsignedRepo(t);
+  writeFile(root, SPEC, specMarkdown({ reuse: unsignedManifest(undefined) }));
+  commitAll(root, "legacy unsigned spec");
+  git(root, "tag", "-f", "base");
+  const governance = check(root);
+  assertOk(governance);
+  assert.equal(governance.ready, false);
+  assert.equal(governance.design.complete, false);
+  assert.match(governance.design.missing.join(), /design_requirements/);
+  assertError(check(root, { ready: true }), "设计不完整，先补01/07");
+  assertError(check(root, previewRoute), "design_requirements");
+  writeFile(root, RETRIEVAL_FILE, `${SOURCE_FILES[RETRIEVAL_FILE]}// patch\n`);
+  assertOk(check(root, { patch: true }));
+  writeFile(root, SPEC, specMarkdown({ reuse: buildReuse({ stage: "ready" }) }));
+  assertError(check(root), "不能移除基线");
+});
+
+test("preview checks the selected scope, complete AC rows, UI references and every index", (t) => {
+  const root = unsignedRepo(t);
+  for (const scope of [[], ["R1"], ["R3", "R3"], [3], "R3"]) {
+    writeFile(root, SPEC, specMarkdown({ reuse: unsignedManifest(scope) }));
+    assertError(check(root, previewRoute), "design_requirements");
+  }
+  writeFile(root, SPEC, specMarkdown({ reuse: unsignedManifest(["R3"]) }));
+  const original = fs.readFileSync(path.join(root, AC_FILE), "utf8");
+  writeFile(root, WEB_FILE, "export const mock = true;\n");
+  git(root, "switch", "-q", "-c", previewRoute.branch);
+  for (const invalid of [
+    "",
+    AC_ROW + AC_ROW,
+    AC_ROW.replace("显示证据", ""),
+    AC_ROW.replace("显示证据", "待补"),
+    `~~~\n${AC_ROW}~~~`,
+  ]) {
+    writeFile(root, AC_FILE, original.replace(AC_ROW, invalid));
+    assertError(check(root, { patch: true }), AC_FILE);
+  }
+  writeFile(root, AC_FILE, original);
+  for (const invalid of [
+    "",
+    UI_ROW + UI_ROW,
+    UI_ROW.replace("搜索右栏", "TODO"),
+    UI_ROW.replace("AC-R3-01", "AC-R3-02"),
+    UI_ROW.replace("AC-R3-01", "AC-R3-01,AC-R3-01"),
+    UI_ROW.replace("AC-R3-01", "AC-R3-01,AC-R1-01"),
+  ]) {
+    writeFile(root, UI_FILE, invalid);
+    assertError(check(root), UI_FILE);
+  }
+  writeFile(root, UI_FILE, UI_ROW + UI_ROW.replace("UI-R3-01", "UI-R3-02"));
+  assertError(check(root), "缺少确认包索引 UI-R3-02");
+  writeFile(root, UI_FILE, UI_ROW);
+  for (const invalid of [
+    INDEX_ROW + INDEX_ROW,
+    INDEX_ROW.replace("展开证据", "待定"),
+    INDEX_ROW.replace("UI-R3-01", "UI-R3-99"),
+  ]) {
+    writeFile(root, CONFIRMATION, indexedPackage(invalid));
+    assertError(check(root), CONFIRMATION);
+  }
+  writeFile(root, CONFIRMATION, indexedPackage().replace("核对原段证据", "正文待补"));
+  assertError(check(root), "这一版解决什么 下没有正文");
+});
+
+test("design JSON returns only matching rows and tracks multiple ACs per interaction", (t) => {
+  const root = unsignedRepo(t);
+  fs.appendFileSync(
+    path.join(root, AC_FILE),
+    AC_ROW.replace("R3", "R1") + AC_ROW.replace("01", "02"),
+  );
+  for (const separator of [", ", "，"]) {
+    writeFile(
+      root,
+      UI_FILE,
+      `# 交互\n${UI_ROW.replace("AC-R3-01", `AC-R3-01${separator}AC-R3-02`)}`,
+    );
+    const cli = runCli(root, ["--spec", SPEC], { REUSE_BRANCH: previewRoute.branch });
+    assertCliOk(cli);
+    const { design } = cli.result;
+    assert.equal(design.complete, true);
+    assert.deepEqual(design.requirements, ["R3"]);
+    assert.deepEqual(
+      design.ac.map((item) => item.id),
+      ["AC-R3-01", "AC-R3-02"],
+    );
+    assert.deepEqual(design.ac[0], {
+      id: "AC-R3-01",
+      requirement: "R3",
+      scenario: "检索原段",
+      expected: "显示证据",
+      exception: "失效时提示重查",
+      file: AC_FILE,
+      line: 8,
+    });
+    assert.deepEqual(design.ui, [
+      {
+        id: "UI-R3-01",
+        ac: ["AC-R3-01", "AC-R3-02"],
+        entry: "搜索右栏",
+        action: "展开",
+        feedback: "显示证据组",
+        file: UI_FILE,
+        line: 2,
+      },
+    ]);
+    assert.deepEqual(design.index, [
+      {
+        ui: "UI-R3-01",
+        scenario: "展开证据",
+        file: CONFIRMATION,
+        locator: "浅深两图",
+        line: indexedPackage().split("\n").indexOf(INDEX_ROW.trim()) + 1,
+      },
+    ]);
+  }
+});
+
+test("a signed spec keeps the tagged index and requires valid live and baseline contracts", (t) => {
+  const { root, signed } = signedRepo(t);
+  const ready = check(root, { ready: true });
+  assertOk(ready);
+  assert.equal(ready.design.index[0].commit, signed);
+  assert.equal(ready.design.index[0].scenario, "展开证据");
+  writeFile(root, UI_FILE, "# 07\n");
+  assertError(check(root, { ready: true }), UI_FILE);
+  commitAll(root, "invalid baseline");
+  git(root, "tag", "-f", "base");
+  writeFile(root, UI_FILE, UI_ROW);
+  writeFile(root, WEB_FILE, "export const feature = true;\n");
+  assertError(check(root, { specPath: SPEC }), "基线提交中尚未获准开工");
+  assertError(check(root), "尚未获准开工");
+});
+
+test("a tag on an unchecked preview cannot sign a missing AC even after a local repair", (t) => {
+  const root = unsignedRepo(t);
+  const original = fs.readFileSync(path.join(root, AC_FILE), "utf8");
+  writeFile(root, AC_FILE, original.replace(AC_ROW, ""));
+  commitAll(root, "unchecked preview");
+  git(root, "tag", PREVIEW.tag);
+  const signed = git(root, "rev-parse", "HEAD").trim();
+  writeFile(root, AC_FILE, original);
+  writeFile(
+    root,
+    SPEC,
+    specMarkdown({
+      reuse: buildReuse({
+        stage: "ready",
+        design_requirements: ["R3"],
+        preview: { ...PREVIEW, signed },
+      }),
+    }),
+  );
+  const unchecked = check(root);
+  assertError(unchecked, "签收提交的设计不完整");
+  assert.equal(unchecked.preview.signed_verified, false);
+});
+
+test("signing binds requirement, AC and UI content by ID, independent of positions", (t) => {
+  const { root } = signedRepo(t);
+  for (const [file, from, id] of [
+    [AC_FILE, "passage.retrieval", "R3"],
+    [AC_FILE, "检索原段", "AC-R3-01"],
+    [UI_FILE, "显示证据组", "UI-R3-01"],
+  ]) {
+    const original = fs.readFileSync(path.join(root, file), "utf8");
+    writeFile(root, file, original.replace(from, "内容调换"));
+    assertError(check(root), `${id} 与签收提交内容不一致`);
+    writeFile(root, file, `\n\n${original}`);
+    assertOk(check(root, { ready: true }));
+  }
+});
+
+function nextRelease(t, frozen) {
+  const catalog = buildCatalog();
+  catalog.baseline_id = "cheeses.v3.7.0";
+  const root = createRepo(t, {
+    version: "3.7.0",
+    catalog,
+    specFile: "docs/releases/v3.8.md",
+    spec: { reuse: buildReuse({ baseline: "v3.7.0" }) },
+  });
+  writeFile(root, SPEC, frozen);
+  writeFile(
+    root,
+    "docs/releases/v3.6.md",
+    jsonBlock("reuse-check", buildReuse({ new_capabilities: [{ id: "unrelated" }] })),
+  );
+  commitAll(root, "freeze 3.7 and register 3.8");
+  git(root, "tag", "-f", "base");
+  return { root, catalog };
+}
+
+test("v3.8 must carry all v3.7 additions and their explicit dependencies from Git into the catalog", (t) => {
+  const additions = [
+    { id: "evidence.history", depends_on: ["source.identity", "source.sync"] },
+    { id: "evidence.groups", depends_on: ["evidence.history"] },
+    { id: "evidence.events", depends_on: ["evidence.groups", "evidence.history"] },
+    { id: "knowledge.pack", depends_on: ["evidence.events", "evidence.groups"] },
+  ];
+  const frozen = `HISTORICAL_BODY\n${jsonBlock("reuse-check", buildReuse({ new_capabilities: additions }))}`;
+  const { root, catalog } = nextRelease(t, frozen);
+  const missing = check(root);
+  assert.equal(missing.errors.length, 4);
+  for (const item of additions) assertError(missing, item.id);
+  assert.doesNotMatch(JSON.stringify(missing), /HISTORICAL_BODY/);
+  writeFile(root, SPEC, "# rewritten locally\n");
+  assertError(check(root), "切片缺失或已冻结");
+  assertError(check(root, { changedFiles: [] }), "evidence.history");
+  writeFile(root, SPEC, frozen);
+  const additionsInCatalog = additions.map((item) => ({
+    ...catalog.capabilities[0],
+    ...item,
+    requirements: ["R5"],
+  }));
+  catalog.capabilities.push(...additionsInCatalog);
+  const save = () => writeFile(root, "docs/capability-catalog.json", JSON.stringify(catalog));
+  additionsInCatalog[2].depends_on = ["evidence.groups"];
+  save();
+  assertError(check(root), "evidence.events.depends_on → evidence.history");
+  additionsInCatalog[2].depends_on = additions[2].depends_on;
+  save();
+  assertOk(check(root));
+});
+
+test("frozen releases without a v2 reuse block stay compatible", (t) => {
+  for (const body of [
+    "# old spec",
+    jsonBlock("reuse-check", { schema_version: 1, new_capabilities: [{ id: "old" }] }),
+  ]) {
+    const { root } = nextRelease(t, body);
+    assertOk(check(root));
+  }
+});
+
+test("all active slices enforce unsigned web holds, including patch, explicit selection and W1", (t) => {
+  const root = unsignedRepo(t);
+  const next = "docs/releases/v3.8.md";
+  writeFile(root, next, specMarkdown({ reuse: buildReuse({ stage: "ready" }) }));
+  commitAll(root, "second active release");
+  git(root, "tag", "-f", "base");
+  assertOk(check(root));
+  assertError(check(root, { specPath: next, ready: true }), "preview/v3.7-approved");
+  fs.appendFileSync(path.join(root, WEB_FILE), "// patch\n");
+  for (const options of [{ patch: true }, { specPath: next }, {}])
+    assertError(check(root, options), "preview/v3.7-approved 未签收");
+  assertOk(check(root, previewRoute));
+  git(root, "restore", WEB_FILE);
+  fs.appendFileSync(path.join(root, RETRIEVAL_FILE), "// fix\n");
+  assertOk(check(root, { patch: true }));
+  assertError(check(root, { specPath: next }), "不能借用");
+});
+
+test("a missing approval tag in an unselected slice fails even on the patch route", (t) => {
+  const { root } = signedRepo(t);
+  const next = "docs/releases/v3.8.md";
+  writeFile(root, next, specMarkdown());
+  commitAll(root, "second active release");
+  git(root, "tag", "-f", "base");
+  assertOk(check(root, { patch: true }));
+  git(root, "tag", "-d", PREVIEW.tag);
+  for (const options of [{ patch: true }, { specPath: next }, {}])
+    assertError(
+      check(root, options),
+      "预览签收标签 preview/v3.7-approved 在本地和 origin 都不存在",
+    );
+});
+
+test("only the canonical preview section supplies a two- or three-column index", (t) => {
+  const root = unsignedRepo(t);
+  writeFile(root, CONFIRMATION, confirmationPackage() + INDEX_ROW);
+  assertError(check(root, previewRoute), "确认包索引须放在「预览元素对照」节");
+  writeFile(root, CONFIRMATION, indexedPackage(INDEX_ROW.replace("浅深两图", "浅深两图 | 反馈")));
+  assertError(check(root, previewRoute), "列数错误");
+  writeFile(root, CONFIRMATION, indexedPackage("| UI-R3-01 | 展开证据 |\n"));
+  const two = check(root, previewRoute);
+  assertOk(two);
+  assert.equal(two.design.index[0].locator, undefined);
+  const other = "docs/reviews/v3.7-other确认包.md";
+  writeFile(root, other, indexedPackage());
+  writeFile(root, CONFIRMATION, confirmationPackage());
+  writeFile(
+    root,
+    SPEC,
+    specMarkdown({
+      reuse: {
+        ...unsignedManifest(["R3"]),
+        blockers: [PREVIEW_BLOCKER, "用户确认范围"],
+        confirmations: [...CONFIRMATIONS, { blocker: "用户确认范围", package: other }],
+      },
+    }),
+  );
+  assertError(check(root, previewRoute), "确认包路径必须为 docs/reviews/v3.7-确认包.md");
+});
+
+test("signed design cannot hide staged changes behind a clean-looking working copy", (t) => {
+  const { root } = signedRepo(t);
+  for (const file of [AC_FILE, UI_FILE, SPEC]) {
+    const original = fs.readFileSync(path.join(root, file), "utf8");
+    writeFile(root, file, original.replace(/检索原段|显示证据组|负责人确认范围/, "暂存版本"));
+    git(root, "add", file);
+    writeFile(root, file, original);
+    const result = check(root, { patch: file !== SPEC });
+    assertError(result, "签收设计存在部分暂存冲突");
+    assert.equal(result.preview.signed_verified, false);
+    git(root, "restore", "--staged", file);
+  }
+  assertOk(check(root, { ready: true }));
+});
+
+test("carryover preserves the inherited capability's Git requirement links even with alternate coverage", (t) => {
+  const id = "fixture.extra";
+  const { root, catalog } = nextRelease(
+    t,
+    jsonBlock(
+      "reuse-check",
+      buildReuse({ new_capabilities: [{ id, depends_on: ["source.identity"] }] }),
+    ),
+  );
+  const inherited = {
+    ...catalog.capabilities[0],
+    id,
+    requirements: ["R3", "R5"],
+    depends_on: ["source.identity"],
+  };
+  catalog.capabilities.push(inherited);
+  const save = () => writeFile(root, "docs/capability-catalog.json", JSON.stringify(catalog));
+  save();
+  const reuse = buildReuse({ baseline: "v3.7.0" });
+  reuse.affected_capabilities.push({ id, mode: "reuse", reason: "保留检索关联" });
+  writeFile(root, "docs/releases/v3.8.md", specMarkdown({ reuse }));
+  commitAll(root, "baseline includes inherited capability and both links");
+  git(root, "tag", "-f", "base");
+  assertOk(check(root));
+  inherited.requirements = ["R5"];
+  save();
+  assertError(check(root), "fixture.extra.requirements → R3");
+  inherited.requirements = ["R5", "R3", "R1"];
+  save();
+  assertOk(check(root));
+});
+
+test("real recovery replaces a stale drawing instruction on missing package, index, scope and history", (t) => {
+  const root = unsignedRepo(t);
+  fs.cpSync(path.dirname(SCRIPT), path.join(root, "scripts"), { recursive: true });
+  git(root, "update-ref", "refs/remotes/origin/main", "HEAD");
+  const recover = (status, expected) => {
+    const cli = spawnSync(process.execPath, ["scripts/workflow.mjs", "--offline", "--json"], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    assert.equal(cli.status, status, cli.stderr + cli.stdout);
+    const result = JSON.parse(cli.stdout);
+    assert.equal(result.ready, false);
+    assert.doesNotMatch(result.next, /开始制图/);
+    assert.match(result.next, expected);
+  };
+  const reuse = { ...unsignedManifest(["R3"]), next: "开始制图" };
+  writeFile(root, SPEC, specMarkdown({ reuse }));
+  fs.unlinkSync(path.join(root, CONFIRMATION));
+  recover(1, /v3.7-确认包.md.*六节正文/);
+  writeFile(root, CONFIRMATION, confirmationPackage());
+  recover(0, /预览元素对照.*索引/);
+  writeFile(root, CONFIRMATION, indexedPackage());
+  writeFile(root, UI_FILE, "");
+  recover(0, /补01\/07/);
+  writeFile(root, UI_FILE, UI_ROW);
+  writeFile(root, SPEC, specMarkdown({ reuse: { ...reuse, design_requirements: [] } }));
+  recover(0, /设计范围.*design_requirements/);
+  writeFile(
+    root,
+    SPEC,
+    specMarkdown({
+      reuse: {
+        ...reuse,
+        preview: { ...PREVIEW, signed: "a".repeat(40) },
+        blockers: [],
+        confirmations: [],
+      },
+    }),
+  );
+  recover(1, /签收.*历史/);
+});
+
+test("check and patch preserve Git requirement links between frozen and active releases", (t) => {
+  const catalog = buildCatalog();
+  catalog.baseline_id = "cheeses.v3.7.0";
+  const root = createRepo(t, { version: "3.7.0", catalog });
+  const extra = { ...catalog.capabilities[0], id: "fixture.extra", requirements: ["R3"] };
+  catalog.capabilities.push(extra);
+  const save = () => writeFile(root, "docs/capability-catalog.json", JSON.stringify(catalog));
+  save();
+  assertOk(check(root));
+  assertOk(check(root, { patch: true }));
+  commitAll(root, "first registration after freeze");
+  git(root, "tag", "-f", "base");
+  extra.requirements = ["R5"];
+  save();
+  for (const patch of [false, true]) {
+    const result = check(root, { patch });
+    assert.deepEqual(result.active_specs, []);
+    assert.equal(result.route, patch ? "patch" : "check");
+    assertError(result, "fixture.extra.requirements → R3");
+  }
 });

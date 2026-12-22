@@ -5,6 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
+// Fixtures select their own CI route, including child processes launched outside runCli.
+for (const key of ["REUSE_PATCH", "REUSE_SPEC", "REUSE_BRANCH", "REUSE_PULL_REQUEST"]) {
+  delete process.env[key];
+}
+
 // Git hooks export GIT_DIR and similar variables. Drop them so no child process reaches the real repo.
 for (const key of Object.keys(process.env)) {
   if (key.startsWith("GIT_")) delete process.env[key];
@@ -83,7 +88,11 @@ function fixture(t, objectFormat = "sha1") {
   };
   const git = (...args) => execFileSync("git", args, { cwd, env, encoding: "utf8" }).trim();
   mkdirSync(join(cwd, "docs/releases"), { recursive: true });
-  mkdirSync(join(cwd, "scripts"));
+  mkdirSync(join(cwd, "scripts/reuse"), { recursive: true });
+  copyFileSync(
+    new URL("./reuse/design-report.mjs", import.meta.url),
+    join(cwd, "scripts/reuse/design-report.mjs"),
+  );
   copyFileSync(new URL("./workflow.mjs", import.meta.url), join(cwd, "scripts/workflow.mjs"));
   write("mock.cjs", `(${mockGitHub.toString()})()`);
   // FIXTURE_D_SOURCES D sources stay unverified unless D_ROOT reaches the checker. With D_ROOT,
@@ -108,6 +117,7 @@ function fixture(t, objectFormat = "sha1") {
       "else if (mismatch.length) status = 'mismatch';",
       "console.log(JSON.stringify({",
       "  ok: true,",
+      "  design: JSON.parse(process.env.FIXTURE_DESIGN ?? 'null'),",
       "  ready: ready && !blocked && status === 'verified',",
       "  errors: [],",
       "  private: `PRIVATE_OUTPUT ${process.cwd()}`,",
@@ -522,4 +532,84 @@ test("stale, incomplete, pending, failed and dirty checks cannot report current 
   assert.equal(ci(jobs), "dirty");
   git("add", "untracked");
   assert.equal(ci(jobs), "dirty");
+});
+
+test("recovery prioritizes missing design over the preview instruction and exposes a single lookup", (t) => {
+  const { write, run, local } = fixture(t);
+  write(
+    spec,
+    release({
+      ...manifest,
+      stage: "ready",
+      preview: { required: true },
+      blockers: [],
+      next: "开始样稿",
+    }),
+  );
+  const env = {
+    FIXTURE_DESIGN: JSON.stringify({
+      complete: false,
+      requirement_rows: [],
+      ac: [],
+      ui: [],
+      index: [],
+      missing: ["docs/contracts/07.md:4 缺少 UI-R3-01", "ghp_private"],
+    }),
+  };
+  const state = local(0, env);
+  assert.equal(state.next, "设计不完整，先补01/07");
+  assert.equal(state.valid, true);
+  assert.equal(state.ready, false);
+  assert.match(state.blockers.join(), /07.md:4 缺少 UI-R3-01/);
+  assert.match(run(["--offline"], {}, 0, env), /node scripts\/workflow.mjs --design/);
+});
+
+test("--design projects the checker report including signed locations, without dumping the JSON", (t) => {
+  const { write, run } = fixture(t);
+  write(spec, release({ ...manifest, preview: { required: true } }));
+  const design = {
+    complete: true,
+    missing: [],
+    requirements: ["R3"],
+    requirement_rows: [{ id: "R3", text: "原段回查", file: "docs/contracts/01.md", line: 4 }],
+    ac: [
+      {
+        id: "AC-R3-01",
+        requirement: "R3",
+        scenario: "搜索",
+        expected: "出现证据",
+        exception: "失效",
+        file: "docs/contracts/01.md",
+        line: 6,
+      },
+    ],
+    ui: [
+      {
+        id: "UI-R3-01",
+        ac: ["AC-R3-01"],
+        entry: "右栏",
+        action: "展开",
+        feedback: "显示原段",
+        file: "docs/contracts/07.md",
+        line: 8,
+      },
+    ],
+    index: [
+      {
+        ui: "UI-R3-01",
+        scenario: "证据组",
+        locator: "S1、S3",
+        file: "docs/reviews/v3.7-确认包.md",
+        line: 12,
+        commit: "a".repeat(40),
+      },
+    ],
+  };
+  const env = { FIXTURE_DESIGN: JSON.stringify(design) };
+  assert.doesNotMatch(run(["--offline"], {}, 0, env), /原段回查/);
+  const output = run(["--offline", "--design"], {}, 0, env);
+  assert.match(
+    output,
+    /需求 R3 原段回查 docs\/contracts\/01.md:4.*验收 AC-R3-01 搜索.*预期 出现证据 异常 失效.*交互 UI-R3-01 右栏 → 展开 → 显示原段 docs\/contracts\/07.md:8.*样稿场景 证据组 S1、S3 a{40}:docs\/reviews\/v3.7-确认包.md:12/s,
+  );
 });

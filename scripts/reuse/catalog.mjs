@@ -2,9 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 
 export const D_LAYERS = ["00", "01", "02", "02.5", "03", "04", "05", "06", "07"];
-const CATALOG = "docs/capability-catalog.json";
+export const CATALOG = "docs/capability-catalog.json";
 export const TEST_FILE = /(?:\.test|\.spec)\.[cm]?[jt]sx?$|^tests\//;
-const REQUIREMENTS = "docs/contracts/01-需求与黄金剧本.md";
+export const REQUIREMENTS = "docs/contracts/01-需求与黄金剧本.md";
 
 export function ensure(condition, message) {
   if (!condition) throw new Error(message);
@@ -132,4 +132,16 @@ export function loadCatalog(root) {
   }
   for (const ref of requirements) ensure(byRequirement.has(ref), `目录未覆盖 01 需求 ${ref}`);
   return { capabilities, byRequirement, baseline: catalog.baseline_id.slice("cheeses.".length) };
+}
+
+// Existing IDs retain their direct requirement mappings even if another capability covers the same R.
+export function checkInheritedRequirements(previous, catalog, errors) {
+  if (previous.schema_version !== 2) return;
+  for (const { id, requirements } of previous.capabilities) {
+    const current = catalog.capabilities.get(id);
+    for (const ref of requirements) {
+      if (!current?.requirements.includes(ref))
+        errors.push(`现行目录丢失基线关联 ${id}.requirements → ${ref}`);
+    }
+  }
 }

@@ -10,23 +10,17 @@ import {
   required,
   strings,
 } from "./catalog.mjs";
+import { validateConfirmations } from "./design.mjs";
 
 const SUMMARY = ["goal", "capabilities", "domain", "flow", "contract", "slice"];
 const MODES = ["reuse", "extend", "replace", "regression", "exclude"];
 const D_SOURCE = /^D:(.+)@sha256:([0-9a-f]{64})$/;
 const D_LABEL = "D 来源";
-const CONFIRMATION_HEADINGS = [
-  "这一版解决什么",
-  "交付的能力",
-  "你会在哪里看到",
-  "预览元素对照",
-  "你需要判断的内容",
-  "流程位置",
-];
 
-function parseBlock(markdown, name) {
+function parseBlock(markdown, name, frozen = false) {
   const start = `<!-- ${name}:start -->`;
   const end = `<!-- ${name}:end -->`;
+  if (frozen && !markdown.includes(start)) return null;
   const parts = markdown.split(start);
   ensure(
     parts.length === 2 && markdown.split(end).length === 2 && parts[1].includes(end),
@@ -43,8 +37,26 @@ function parseBlock(markdown, name) {
   } catch {
     throw new Error(`${name} JSON 无效`);
   }
+  if (frozen && data?.schema_version !== 2) return null;
   ensure(data?.schema_version === 2, `${name} schema_version 必须为 2`);
   return data;
+}
+
+export function checkCarryover(markdown, file, catalog, errors) {
+  const frozen = parseBlock(markdown, "reuse-check", true);
+  if (!frozen) return;
+  for (const [id, item] of indexById(frozen.new_capabilities, "new_capabilities", true)) {
+    const current = catalog.capabilities.get(id);
+    if (!current) {
+      errors.push(`现行目录缺少 ${file} 新增能力 ${id}`);
+      continue;
+    }
+    if (item.depends_on === undefined) continue;
+    for (const dependency of strings(item.depends_on, `${id}.depends_on`, true)) {
+      if (!current.depends_on.includes(dependency))
+        errors.push(`现行目录缺少 ${file} 的 ${id}.depends_on → ${dependency}`);
+    }
+  }
 }
 
 export function parseReuseManifest(markdown) {
@@ -295,6 +307,18 @@ export function evaluateSpec(root, file, catalog, errors, dRoot) {
   const { baseline, stage, blockers, next } = manifest;
   const version = file.match(/v(\d+\.\d+)\.md$/)[1];
   const preview = validatePreview(manifest.preview, version);
+  let confirmations;
+  try {
+    confirmations = validateConfirmations(
+      (path) => readFile(root, path),
+      manifest,
+      version,
+      preview,
+    );
+  } catch (error) {
+    error.recovery = "confirmation";
+    throw error;
+  }
   return {
     spec: file,
     ...acceptance,
@@ -303,7 +327,7 @@ export function evaluateSpec(root, file, catalog, errors, dRoot) {
     blockers,
     next,
     preview,
-    confirmations: validateConfirmations(root, manifest, version, preview),
+    confirmations,
     manifest,
     derivation,
     unverified_external_sources: [...sources.unverified],
@@ -315,7 +339,7 @@ export function evaluateSpec(root, file, catalog, errors, dRoot) {
 
 // The approval tag name is derived from the spec file name, so a tag from another version
 // cannot stand in for this one. signed records the full commit the tag names once approved.
-function validatePreview(preview, version) {
+export function validatePreview(preview, version) {
   const tag = `preview/v${version}-approved`;
   if (preview === undefined) return { required: false, tag };
   ensure(
@@ -332,59 +356,4 @@ function validatePreview(preview, version) {
     "reuse-check preview.signed 必须为标签指向的完整小写提交号",
   );
   return { required: preview.required, tag, signed: preview.signed };
-}
-
-// Text under each ## heading of a confirmation package, keyed by heading without its number.
-function confirmationSections(markdown) {
-  const sections = new Map();
-  let current = null;
-  for (const line of markdown.split("\n")) {
-    const heading = /^##\s+(?:[一二三四五六七八九十]+、)?(.+?)\s*$/.exec(line);
-    if (heading) {
-      current = heading[1];
-      sections.set(current, sections.get(current) ?? "");
-    } else if (/^#\s/.test(line)) {
-      current = null;
-    } else if (current) {
-      sections.set(current, sections.get(current) + line.trim());
-    }
-  }
-  return sections;
-}
-
-// The user reads one confirmation package instead of the spec. It is needed while the preview
-// is required and unsigned, and for every blocker that waits for the user, whatever its wording.
-function validateConfirmations(root, manifest, version, preview) {
-  const confirmations = manifest.confirmations ?? [];
-  ensure(Array.isArray(confirmations), "reuse-check confirmations 必须为数组");
-  const packagePath = new RegExp(`^docs/reviews/v${version.replace(".", "\\.")}-[^/]*确认包\\.md$`);
-  for (const item of confirmations) {
-    ensure(item !== null && typeof item === "object", "confirmations 项必须为对象");
-    for (const key of Object.keys(item))
-      ensure(["blocker", "package"].includes(key), `confirmations 多余字段 ${key}`);
-    required(item.blocker, "confirmations.blocker");
-    ensure(
-      manifest.blockers.includes(item.blocker),
-      `confirmations.blocker 不在 blockers 中 ${item.blocker}`,
-    );
-    ensure(
-      packagePath.test(required(item.package, "confirmations.package")),
-      `确认包路径必须为 docs/reviews/v${version}-<名称>确认包.md ${item.package}`,
-    );
-    const sections = confirmationSections(readFile(root, item.package));
-    for (const heading of CONFIRMATION_HEADINGS) {
-      ensure(sections.has(heading), `确认包 ${item.package} 缺少二级标题 ${heading}`);
-      ensure(sections.get(heading), `确认包 ${item.package} 二级标题 ${heading} 下没有正文`);
-    }
-  }
-  ensure(
-    !(preview.required && !preview.signed) || confirmations.length,
-    "preview.required=true 且未签收，须在 confirmations 登记确认包",
-  );
-  for (const blocker of manifest.blockers.filter((text) => /本人|用户|确认|签收/.test(text)))
-    ensure(
-      confirmations.some((item) => item.blocker === blocker),
-      `需要本人确认的 blocker 缺少确认包 ${blocker}`,
-    );
-  return confirmations;
 }
