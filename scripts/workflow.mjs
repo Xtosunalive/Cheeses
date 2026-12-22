@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { designNext, showDesign } from "./reuse/design-report.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const repo = "Xtosunalive/Cheeses";
@@ -32,9 +33,10 @@ const state = {
 // True on a main checkout that equals origin/main and is clean. There is no PR there, so CI comes
 // from the push run on main.
 let onMain = false;
+let design;
 
 // Never forward diagnostics, paths, branch names or raw GitHub responses to the dashboard.
-function run(command, argv) {
+function run(command, argv, allowFailure = false) {
   const result = spawnSync(command, argv, {
     cwd: root,
     encoding: "utf8",
@@ -47,7 +49,10 @@ function run(command, argv) {
     },
     timeout: command === "gh" || argv[0] === "ls-remote" ? 10000 : 30000,
   });
-  return result.status === 0 ? result.stdout.trim() : null;
+  if (result.status === 0) return result.stdout.trim();
+  if (allowFailure && result.status === 1 && JSON.parse(result.stdout)?.ok === false)
+    return result.stdout.trim();
+  return null;
 }
 
 function block(source, name) {
@@ -149,16 +154,25 @@ function recover() {
     state.blockers.push("请核对 v2 规格的阶段、轨道、阻塞和下一步，并移除敏感内容。");
     return;
   }
-  state.next = manifest.next;
+  state.next = "先修复规格校验错误，再运行 node scripts/workflow.mjs 复查。";
   state.blockers = [...manifest.blockers];
-  // The structure check decides valid. D sources are their own status: D_ROOT is inherited from
-  // this process when set, otherwise the sources stay unverified and W1 stays closed.
+  // The checker inherits D_ROOT and reports D verification separately from structure.
   const gate = ["scripts/check-reuse.mjs", "--spec", spec, "--base", "origin/main", "--json"];
-  let report = null;
+  let report;
   try {
-    report = JSON.parse(run(process.execPath, gate));
+    report = JSON.parse(run(process.execPath, gate, true));
   } catch {
     report = null;
+  }
+  if (report?.ok === true) state.next = manifest.next;
+  if (manifest.preview?.required === true) {
+    design = report?.design;
+    const next = designNext(report, version);
+    if (next) {
+      state.next = next;
+      state.blockers.unshift(state.next);
+      if (Array.isArray(design?.missing)) state.blockers.push(...design.missing.filter(safeText));
+    }
   }
   if (report?.ok !== true) {
     state.blockers.push("check-reuse 校验失败，请用当前规格和 origin/main 复查。");
@@ -186,7 +200,6 @@ function recover() {
         state.blockers.push("check-reuse 开工条件未通过，请用 --ready 复查。");
     }
   }
-  // Preflight is a rehearsal even when the list of design blockers is empty.
   if (state.stage === "preflight")
     state.blockers.push("preflight 演练停在 W1 前，W1/F1 尚未授权。");
 }
@@ -378,6 +391,8 @@ if (flags.includes("--json")) {
       `未提交 ${state.d_sources.uncommitted.length}`,
       `不一致 ${state.d_sources.mismatch.length}`,
     );
+  if (design && flags.includes("--design")) showDesign(design);
+  else if (design) console.log("查看设计明细 node scripts/workflow.mjs --design");
   for (const reason of state.blockers) console.log("-", reason);
   console.log("下一步", state.next);
 }
