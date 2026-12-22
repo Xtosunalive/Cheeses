@@ -26,7 +26,12 @@ export async function executeBackupRestoreWithStaging(params: {
     archivePath: string,
     stageDir: string,
   ) => Promise<BackupManifest>;
-}): Promise<{ restoredFiles: number; restoredEmptyDirs: number }> {
+}): Promise<{
+  restoredFiles: number;
+  restoredEmptyDirs: number;
+  /** 已验证清单声明的协作库 schema 版本（历史起点按它判定，不按表空否猜测）。 */
+  restoredCollabSchemaVersion: string;
+}> {
   const actualSha = params.computeFileSha256(params.archivePath);
   if (actualSha !== params.expectedArchiveSha256) {
     throw new CheesesError(
@@ -105,6 +110,7 @@ export async function executeBackupRestoreWithStaging(params: {
     return {
       restoredFiles,
       restoredEmptyDirs: manifest.empty_dirs.length,
+      restoredCollabSchemaVersion: manifest.collab_schema_version,
     };
   } catch (err) {
     rollbackFromMarker(marker);

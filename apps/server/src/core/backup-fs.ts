@@ -296,7 +296,11 @@ export async function executeBackupRestore(params: {
   readonly archivePath: string;
   readonly expectedArchiveSha256: string;
   readonly existingManagedRelPaths: readonly string[];
-}): Promise<{ restoredFiles: number; restoredEmptyDirs: number }> {
+}): Promise<{
+  restoredFiles: number;
+  restoredEmptyDirs: number;
+  restoredCollabSchemaVersion: string;
+}> {
   return executeBackupRestoreWithStaging({
     ...params,
     computeFileSha256,

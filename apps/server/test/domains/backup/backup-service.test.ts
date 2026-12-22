@@ -65,6 +65,7 @@ describe("BackupService export / check / lossless restore (VAL-12 / AC-R20-01)",
         command,
         collab,
         store,
+        libraryId: "default",
       });
 
       let capturedArchivePath = "";
@@ -146,6 +147,7 @@ describe("BackupService export / check / lossless restore (VAL-12 / AC-R20-01)",
       command,
       collab,
       store,
+      libraryId: "default",
     });
 
     try {

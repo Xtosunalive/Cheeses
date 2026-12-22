@@ -30,6 +30,7 @@ import {
   createRequestContextMiddleware,
   finalizeErrorEnvelope,
 } from "./boot/request-context-middleware.js";
+import { appendSyncLogToClosedLibrary } from "./core/closed-library-sync-log.js";
 import type { CollabSqliteEngine } from "./core/collab-sqlite-ops.js";
 import { LibraryRegistry } from "./core/library-registry.js";
 import type { ReadModelStore } from "./core/read-model.js";
@@ -197,9 +198,12 @@ export function createApp(options: CreateAppOptions) {
   registry.ensureRegisteredAndActive(libraryRealDir);
 
   const getLibraryId = () => registry.getState().active_library_id ?? "default";
+  // ADR-119：初始运行态绑定注册时的目标库 ID（求值一次），历史证据写入不读全局活动 ID。
+  const boundLibraryId = registry.getState().active_library_id ?? "default";
   let currentRuntime: LibraryRuntime = createLibraryRuntime(libraryRealDir, {
     ...options,
     getLibraryId,
+    libraryId: boundLibraryId,
   });
   const services = createSwappableServices(() => currentRuntime.services);
 
@@ -207,6 +211,32 @@ export function createApp(options: CreateAppOptions) {
   const switchGate = createLibrarySwitchGate();
 
   const closeRuntimeSafe = async (runtime: LibraryRuntime): Promise<void> => {
+    // 先置运行态关闭标记并注入延迟日志通道（ADR-119）：挂起的同步/回调释放后，错误流水
+    // 仍写**原库** sync_logs——当前活动库即原库时用当前新 store，否则经 core 对原库现有
+    // index.sqlite 极小写入；绝不写另一库、绝不重开采集运行态、绝不创建文件。
+    runtime.services.documents.markRuntimeClosed((entry) => {
+      const state = registry.getState();
+      const activeRoot = state.libraries.find(
+        (lib) => lib.id === state.active_library_id,
+      )?.root_path;
+      let activeIsSame = false;
+      try {
+        activeIsSame =
+          activeRoot != null &&
+          fs.realpathSync(activeRoot) === fs.realpathSync(runtime.libraryRealDir);
+      } catch {
+        activeIsSame = false;
+      }
+      if (activeIsSame) {
+        try {
+          services.store.appendSyncLog(entry);
+          return;
+        } catch {
+          // 当前 store 不可用时落到原库文件极小写入
+        }
+      }
+      appendSyncLogToClosedLibrary(runtime.libraryRealDir, entry);
+    });
     try {
       await runtime.services.watcher.close();
     } catch {
@@ -267,6 +297,8 @@ export function createApp(options: CreateAppOptions) {
         discoverer: options.discoverer,
         bootstrapToken: options.bootstrapToken,
         getLibraryId,
+        // ADR-119：显式绑定切换目标 ID——切换期间/之后旧运行态晚到写入按各自绑定 ID 落库或拒绝。
+        libraryId: targetId,
       });
       try {
         await nextRuntime.services.system.initializeOnBoot();

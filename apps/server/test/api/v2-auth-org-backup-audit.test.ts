@@ -47,6 +47,7 @@ function buildTestHarness(authMode: "required" | "disabled_local_only" = "requir
     command,
     collab,
     store,
+    libraryId: "default",
   });
   const auditChainService = new AuditChainService(auditChain);
 

@@ -20,6 +20,7 @@ import {
   type DocumentLinkIndex,
   type DocumentReferencesService,
   DocumentService,
+  type EvidenceReadBack,
   LibraryWatcher,
 } from "../domains/documents/index.js";
 import {
@@ -66,6 +67,11 @@ export interface LibraryRuntimeOptions {
   readonly collab?: CollabSqliteEngine;
   readonly bootstrapToken?: string;
   readonly getLibraryId?: () => string;
+  /**
+   * v3.7（ADR-119）：本运行态一次性绑定的目标库 ID。历史证据采集、恢复起点等权威写入
+   * 只认该绑定值（创建时求值一次），绝不读全局活动库；切库时由组合根显式传目标 ID。
+   */
+  readonly libraryId?: string;
 }
 
 export interface ServerServices {
@@ -106,6 +112,8 @@ export interface ServerServices {
   readonly auditChainService: AuditChainService;
   readonly documentLinkIndex: DocumentLinkIndex;
   readonly documentReferences: DocumentReferencesService;
+  /** v3.7 本机「对照原文」读入口（运行态装配，无 HTTP；ADR-118/120）。 */
+  readonly evidenceReadBack: { readBack: EvidenceReadBack };
   readonly passageRetrieval: PassageRetrievalService;
   readonly passageFollowups: PassageRelatedRecordsService;
   readonly passageIssues: PassageIssuesService;
@@ -116,85 +124,8 @@ export interface LibraryRuntime {
   readonly services: ServerServices;
 }
 
-function createServiceProxy<T extends object>(getTarget: () => T): T {
-  return new Proxy({} as T, {
-    get(_target, prop) {
-      const real = getTarget();
-      const value = Reflect.get(real, prop, real);
-      return typeof value === "function" ? value.bind(real) : value;
-    },
-    set(_target, prop, value) {
-      const real = getTarget();
-      return Reflect.set(real, prop, value, real);
-    },
-    has(_target, prop) {
-      return Reflect.has(getTarget(), prop);
-    },
-    ownKeys() {
-      return Reflect.ownKeys(getTarget());
-    },
-    getOwnPropertyDescriptor(_target, prop) {
-      return Reflect.getOwnPropertyDescriptor(getTarget(), prop);
-    },
-    getPrototypeOf() {
-      return Reflect.getPrototypeOf(getTarget());
-    },
-  });
-}
-
-const SWAPPABLE_SERVICE_KEYS: readonly (keyof ServerServices)[] = [
-  "config",
-  "collab",
-  "auditChain",
-  "bootstrapOwner",
-  "authStack",
-  "store",
-  "command",
-  "discoverer",
-  "documents",
-  "ontology",
-  "conceptTypes",
-  "aliasGlossary",
-  "domains",
-  "accessPolicy",
-  "proposals",
-  "activity",
-  "triageQueue",
-  "governanceProposals",
-  "assist",
-  "assistAdoption",
-  "talosGate",
-  "system",
-  "changesCursor",
-  "security",
-  "ai",
-  "discoveryPipeline",
-  "discoveryJobRunner",
-  "wikiDrafter",
-  "search",
-  "watcher",
-  "localSecurity",
-  "mcp",
-  "org",
-  "backup",
-  "auditChainService",
-  "documentLinkIndex",
-  "documentReferences",
-  "passageRetrieval",
-  "passageFollowups",
-  "passageIssues",
-];
-
-/**
- * 为每个单库服务构建可热替换 Proxy 包装：Hono 路由仅在启动时挂载一次，切换知识库时原子换绑底层实例。
- */
-export function createSwappableServices(getServices: () => ServerServices): ServerServices {
-  const result = {} as Record<keyof ServerServices, unknown>;
-  for (const key of SWAPPABLE_SERVICE_KEYS) {
-    result[key] = createServiceProxy(() => getServices()[key] as object);
-  }
-  return result as unknown as ServerServices;
-}
+/** 兼容导出：热替换 Proxy 构建已拆至 `boot/swappable-services.ts`。 */
+export { createSwappableServices } from "./swappable-services.js";
 
 export function createLibraryRuntime(
   rawLibraryDir: string,
@@ -202,6 +133,9 @@ export function createLibraryRuntime(
 ): LibraryRuntime {
   const libraryRealDir = fs.realpathSync(rawLibraryDir);
   recoverIncompleteRestoreIfNeeded(libraryRealDir);
+  // ADR-119：绑定库 ID 在运行态创建时求值一次（切库时组合根显式传目标 ID），
+  // 此后历史证据等权威写入只认该绑定值，不读全局活动库。
+  const boundLibraryId = options.libraryId ?? options.getLibraryId?.() ?? "default";
   const config =
     options.config ??
     loadServerConfig({
@@ -338,6 +272,7 @@ export function createLibraryRuntime(
     ai,
     documents,
     getLibraryId: options.getLibraryId ?? (() => "default"),
+    libraryId: boundLibraryId,
   });
 
   return {

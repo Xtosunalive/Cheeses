@@ -66,6 +66,7 @@ describe("BackupService upload archive cleanup (no sensitive residue in os.tmpdi
       command,
       collab,
       store,
+      libraryId: "default",
     });
     const leftovers = (): string[] => fs.readdirSync(privateTmp).sort();
 

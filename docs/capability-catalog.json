@@ -181,6 +181,14 @@
         {
           "file": "apps/server/src/domains/documents/service.ts",
           "text": "setAfterScanHook("
+        },
+        {
+          "file": "apps/server/src/domains/documents/scan-callback-log.ts",
+          "text": "recordScanCallbackFailure"
+        },
+        {
+          "file": "apps/server/src/domains/documents/sync-log-summary.ts",
+          "text": "computeSyncStateFingerprint"
         }
       ],
       "protected_paths": [
@@ -193,6 +201,8 @@
         "apps/server/src/domains/documents/watcher.ts",
         "apps/server/src/domains/documents/service.ts",
         "apps/server/src/domains/documents/scan.ts",
+        "apps/server/src/domains/documents/scan-callback-log.ts",
+        "apps/server/src/domains/documents/sync-log-summary.ts",
         "apps/server/src/domains/system/service.ts",
         "apps/server/src/boot/library-read-services.ts",
         "packages/shared/src/api/settings.ts",
@@ -2167,6 +2177,75 @@
       "depends_on": []
     },
     {
+      "id": "evidence.history",
+      "name": "历史证据采集与留存",
+      "status": "implemented",
+      "domain": "documents",
+      "requirements": [
+        "R24"
+      ],
+      "d_elements": [
+        "01",
+        "03",
+        "04",
+        "05",
+        "06"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/src/domains/documents/evidence-capture.ts",
+          "text": "captureEvidenceForScan"
+        },
+        {
+          "file": "apps/server/src/core/collab-evidence-ops.ts",
+          "text": "createEvidenceWriter"
+        },
+        {
+          "file": "apps/server/src/core/collab-evidence-sanitize.ts",
+          "text": "sanitizeExcludedDocumentInTx"
+        },
+        {
+          "file": "apps/server/src/core/closed-library-sync-log.ts",
+          "text": "appendSyncLogToClosedLibrary"
+        },
+        {
+          "file": "apps/server/src/domains/documents/service.ts",
+          "text": "addAfterScanCallback"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/core/collab-evidence-ops.ts",
+        "apps/server/src/core/collab-evidence-sanitize.ts",
+        "apps/server/src/core/closed-library-sync-log.ts",
+        "apps/server/src/domains/documents/evidence-capture.ts"
+      ],
+      "tests": [
+        "apps/server/test/core/v37-evidence-capture-ops.test.ts",
+        "apps/server/test/api/v37-evidence-capture.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/06-数据结构与存储.md",
+        "docs/contracts/12-决策台账ADR.md"
+      ],
+      "invariants": [
+        "历史写入器在 createLibraryRuntime 绑定目标库 ID 与该库句柄，不读全局活动库；组合根关库注入延迟日志通道，挂起同步与晚到写入被拒且错误流水仍写原库 sync_logs（当前同库用当前 store，否则 core 对原库现有 index.sqlite 极小写入），一次挂起同步去重单条，不重开采集",
+        "幂等只比同库同身份最新观察哈希，A→B→A 记新观察，序号与观察和片段同事务提交失败整体回滚",
+        "初始批边界在采集遍历前按库一次性持久化 evidence_history_starts（首采尝试即登记），补采按 ingested_at 归回同批，新文件不混入",
+        "排除清理经 SQL 子查询按文档定位（无 IN 参数拼接），覆盖全部片段行（含仅定位）、组主题/目标/理由/指纹、同组全部事件与受影响组各 output_ver 水位，未挂载/缺失不与主动排除混淆，重开同哈希仍重采一次",
+        "W2 全部合法原段只存定位与哈希（excerpt 恒空串）；对照原文走运行态装配入口，仅限本机登录用户，核验最新观察、evidence_records 六元组、可见性与实时全文及范围哈希，复用既有 PII 脱敏器，无新增 HTTP",
+        "恢复起点按已验证备份清单 collab_schema_version 判定（< 2.3.0 才记一行），空 2.3.0 不误记",
+        "派生刷新与索引重建零采集，扫描完成回调列表先刷新引用再采集，回调失败只记固定描述与安全错误码（store 已关经延迟通道写原库 sync_logs，无日志文件）"
+      ],
+      "depends_on": [
+        "source.identity",
+        "source.sync",
+        "storage.collab",
+        "library.isolation",
+        "source.visibility"
+      ]
+    },
+    {
       "id": "backup.restore",
       "name": "备份、恢复与恢复检查",
       "status": "implemented",
@@ -2214,7 +2293,8 @@
         "apps/server/test/core/backup-members.test.ts",
         "apps/server/test/core/v2-foundation.test.ts",
         "apps/server/test/api/v2-auth-org-backup-audit.test.ts",
-        "apps/server/test/core/v37-collab-evidence-schema.test.ts"
+        "apps/server/test/core/v37-collab-evidence-schema.test.ts",
+        "apps/server/test/domains/backup/v37-evidence-restore.test.ts"
       ],
       "contracts": [
         "docs/contracts/01-需求与黄金剧本.md",
@@ -2677,11 +2757,16 @@
         {
           "file": "apps/server/src/boot/config.ts",
           "text": "export function loadServerConfig"
+        },
+        {
+          "file": "apps/server/src/boot/swappable-services.ts",
+          "text": "createSwappableServices"
         }
       ],
       "protected_paths": [
         "apps/server/src/index.ts",
-        "apps/server/src/boot/config.ts"
+        "apps/server/src/boot/config.ts",
+        "apps/server/src/boot/swappable-services.ts"
       ],
       "tests": [
         "apps/server/test/core/version-boot.test.ts",

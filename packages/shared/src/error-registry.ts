@@ -146,4 +146,20 @@ export const ERROR_REGISTRY: Record<ErrorCode, { status: number; userMessage: st
     status: 409,
     userMessage: "当前服务已切换至其他知识库，本次写入已拦截，请先保存草稿后刷新页面。",
   },
+  EVIDENCE_RUNTIME_CLOSED: {
+    status: 409,
+    userMessage: "历史记录运行态已关闭，本次晚到写入已拒绝，将在下次有效扫描补记。",
+  },
+  EVIDENCE_RANGE_INVALID: {
+    status: 422,
+    userMessage: "证据范围超出原文行数，无法按定位核对。",
+  },
+  EVIDENCE_RANGE_CHANGED: {
+    status: 422,
+    userMessage: "原文对应范围已改写，与记录的定位哈希不一致，已拒绝回读。",
+  },
+  EVIDENCE_CAPTURE_PARTIAL: {
+    status: 422,
+    userMessage: "历史记录采集部分失败，将在下次有效扫描按幂等规则补缺。",
+  },
 };

@@ -14,6 +14,7 @@ import {
   stageAndCheckBackupArchive,
   withTempUploadArchive,
 } from "../../core/backup-fs.js";
+import { createEvidenceWriter } from "../../core/collab-evidence-ops.js";
 import type { CollabSqliteEngine } from "../../core/collab-sqlite-ops.js";
 import type { CommandService } from "../../core/command.js";
 import type { ReadModelStore } from "../../core/read-model.js";
@@ -23,6 +24,8 @@ export interface BackupRestorerDeps {
   readonly command: CommandService;
   readonly collab: CollabSqliteEngine;
   readonly store: ReadModelStore;
+  /** 绑定目标库 ID（ADR-119）：恢复后历史起点按该库写入，不读全局活动库。 */
+  readonly libraryId: string;
   readonly onAfterRestore?: () => void;
 }
 
@@ -41,6 +44,18 @@ function collectExistingManagedRelPaths(store: ReadModelStore): string[] {
     }
   }
   return [...rels];
+}
+
+/** 历史证据八表自 collab.sqlite 2.3.0 起（ADR-118）：更早版本（2.2.x）恢复才记历史起点。 */
+function isPreEvidenceCollabSchema(version: string): boolean {
+  const tuple = (value: string): number[] =>
+    value
+      .split(".")
+      .map((part) => Number.parseInt(part, 10))
+      .map((n) => (Number.isFinite(n) ? n : 0));
+  const [a = 0, b = 0, c = 0] = tuple(version);
+  const [x = 2, y = 3, z = 0] = tuple("2.3.0");
+  return a * 10000 + b * 100 + c < x * 10000 + y * 100 + z;
 }
 
 export async function checkBackupArchive(
@@ -84,7 +99,11 @@ export async function runBackupRestore(
     deps.command.runExclusive(async (ctx) => {
       // Windows 下 better-sqlite3 打开期间禁止覆盖/删除库文件及 WAL 边车，先显式关闭再恢复并在 finally 重开
       deps.collab.close();
-      let result: { restoredFiles: number; restoredEmptyDirs: number };
+      let result: {
+        restoredFiles: number;
+        restoredEmptyDirs: number;
+        restoredCollabSchemaVersion: string;
+      };
       try {
         result = await executeBackupRestore({
           libraryRealDir: deps.libraryRealDir,
@@ -98,6 +117,15 @@ export async function runBackupRestore(
       await deps.store.rebuildFromDisk({
         cleanDanglingRelations: (danglingIds) => ctx.cleanDanglingRelations(danglingIds),
       });
+      // 历史起点按已验证清单的 collab_schema_version 判定——仅证据八表出现前
+      // （< 2.3.0，即 2.2.x 旧包）的恢复才记一行起点，实扫再记；恢复 2.3.0 新包（含实际
+      // 空库）零插入，序号随快照连续，不补造过去（ADR-118）。
+      if (isPreEvidenceCollabSchema(result.restoredCollabSchemaVersion)) {
+        createEvidenceWriter({
+          collab: deps.collab,
+          libraryId: deps.libraryId,
+        }).recordHistoryStartIfEmpty("restore", new Date().toISOString());
+      }
       deps.onAfterRestore?.();
       return result;
     }, auth),
