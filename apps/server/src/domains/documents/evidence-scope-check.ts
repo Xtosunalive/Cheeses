@@ -1,4 +1,6 @@
-import { CheesesError } from "@cheeses/shared";
+import { CheesesError, type IgnorePathEntry } from "@cheeses/shared";
+import { isDocumentVisibleToActor } from "../../core/document-visibility.js";
+import { isBlacklistedRelPath } from "../../core/ignore-paths.js";
 import { classifyEgress, evaluatePolicy } from "../../core/policy.js";
 import type { RuntimeDocument } from "../../core/read-model.js";
 import { computeDiscoveryModelFingerprint, resolveEffectiveModelConfig } from "../ai/index.js";
@@ -165,6 +167,22 @@ export function documentInAuthorizedScope(
 }
 
 /**
+ * fix7 建议1：成员可见性/黑名单核对（挂载、主动排除、ignore_paths 黑名单、作者隔离）
+ * ——排队后成员被加入黑名单或隐藏 → 本机与云端去向都在出站前拦截。
+ */
+function assertMemberVisible(doc: RuntimeDocument, ignorePaths: readonly IgnorePathEntry[]): void {
+  if (doc.document.mount_status !== "mounted" || doc.document.excluded_by_blacklist) {
+    throw new CheesesError(403, "ROLE_FORBIDDEN", "成员文档已被排除或未挂载，零发送。");
+  }
+  if (isBlacklistedRelPath(doc.document.relative_path, ignorePaths)) {
+    throw new CheesesError(403, "ROLE_FORBIDDEN", "成员文档位于黑名单目录，零发送。");
+  }
+  if (!isDocumentVisibleToActor(doc, undefined, ignorePaths)) {
+    throw new CheesesError(403, "ROLE_FORBIDDEN", "成员文档对当前身份不可见，零发送。");
+  }
+}
+
+/**
  * 成员级活体核对（发送前含每次重试 / 落库前；执行器经注入调用）：
  * - 持续许可任务：许可代次与**排队时相等**（撤销再开/重新允许 → 代次变化 → 在途旧
  *   任务一律丢弃）；逐成员核许可本体、范围快照与实时白名单；
@@ -275,9 +293,12 @@ export function assertMembersLiveForSend(params: {
     }
   }
   const memberDocIds = new Set(input.units.map((unit) => unit.documentId));
+  // fix7 建议1：可见性/黑名单并入发送前成员重查（本机与云端一律，出站前拦截）。
+  const ignorePaths = consentDeps.store.getOntology().ignore_paths;
   for (const documentId of memberDocIds) {
     const doc = getDocumentById(documentId);
     if (!doc) throw new CheesesError(404, "NOT_FOUND", "成员文档已不存在，零发送。");
+    assertMemberVisible(doc, ignorePaths);
     if (oneShot && oneShotAuthorization) {
       // 单次补跑：逐成员按一次性授权范围核对（云端另核实时白名单与密钥）。
       if (

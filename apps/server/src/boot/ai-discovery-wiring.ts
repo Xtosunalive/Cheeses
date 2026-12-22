@@ -32,8 +32,13 @@ export function wireDiscoverySingleFlight(deps: {
     security: deps.security,
   });
   jobRunner.setAuditRetentionResolver(() => deps.security.getAuditRetentionDays());
-  pipeline.setSharedSingleFlightProbe(() => jobRunner.assertNoActiveJob());
+  // fix7 必改2：单飞**双向**互斥对齐——证据作业探针同时并入批量侧（pipeline 共享
+  // 探针）与同步侧（jobRunner 共享同步探针）；证据侧探针由组合根回填。
   let evidenceOrganizeProbe: (() => void) | null = null;
+  pipeline.setSharedSingleFlightProbe(() => {
+    jobRunner.assertNoActiveJob();
+    evidenceOrganizeProbe?.();
+  });
   jobRunner.setSharedSyncRunProbe(() => {
     pipeline.assertNoSyncRun();
     evidenceOrganizeProbe?.();

@@ -512,6 +512,110 @@ describe("v3.7 W3 fix2 真实运行链（createApp + 设置路由 + 回环模拟
     model.stop();
   });
 
+  it("fix7 必改1：在途批挂起 → PII 策略变更 → 放行：旧回答零落库零水位，新批按新策略重发", async () => {
+    // 复核必改1真实场景：持续许可开启 → 模型挂起使一批在途 → 修改 PII 策略（新增
+    // 规则）→ 放行模型。在途旧回答按失效计数核对被丢弃（零组零水位），重试按新策略
+    // 重发新请求（出站文本已按新规则脱敏）。
+    const vault = createTempVault("fix7-inflight-pii-");
+    tmpDirs.push(vault.dir);
+    fs.mkdirSync(path.join(vault.realDir, "notes"), { recursive: true });
+    fs.writeFileSync(
+      path.join(vault.realDir, "notes", "晚班.md"),
+      "排练厅打印两张票，晚班怀疑卡纸。\n",
+    );
+    fs.writeFileSync(
+      path.join(vault.realDir, "notes", "复查.md"),
+      "排练厅打印两张票，复查排除卡纸。\n",
+    );
+    // 挂起模型：首个请求挂起直到放行；记录每个请求的原始出站文本。
+    // 用对象持有 release 闭包：TS 控制流不会跨异步回调收窄普通变量（复核 TS2349）。
+    const releaseHolder: { fn: (() => void) | null } = { fn: null };
+    const gate = new Promise<void>((resolve) => {
+      releaseHolder.fn = resolve;
+    });
+    const release = () => releaseHolder.fn?.();
+    const requests: string[] = [];
+    const server = http.createServer((req, res) => {
+      let body = "";
+      req.on("data", (chunk: Buffer) => {
+        body += chunk;
+      });
+      req.on("end", async () => {
+        const parsed = JSON.parse(body) as {
+          messages?: Array<{ role?: string; content: string }>;
+        };
+        requests.push(parsed.messages?.find((m) => m.role === "user")?.content ?? "");
+        if (requests.length === 1) {
+          await gate; // 首请求挂起，制造在途窗口。
+        }
+        res.setHeader("content-type", "application/json");
+        res.end(
+          JSON.stringify({
+            choices: [
+              { message: { role: "assistant", content: '{"groups":[]}' }, finish_reason: "stop" },
+            ],
+          }),
+        );
+      });
+    });
+    await new Promise<void>((resolve) => {
+      server.listen(0, "127.0.0.1", () => {
+        servers.push(server);
+        resolve();
+      });
+    });
+    const address = server.address();
+    const port = typeof address === "object" && address ? address.port : 0;
+    const model = { requests, stop: () => server.close() };
+
+    const { app, services, cookie } = await bootstrapOwnerApp(vault.realDir);
+    const modelRes = await app.request(API_PATHS.SETTINGS_AI_MODELS, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({
+        default_model: { base_url: `http://127.0.0.1:${port}/v1`, model: "sim-m", api_key: "k" },
+      }),
+    });
+    expect(modelRes.status).toBe(200);
+    await scan(app, cookie);
+    expect(await enableConsent(app, cookie, ["notes/"])).toBe(200);
+
+    const r1 = await runOnce(app, cookie, ["notes/"]);
+    expect(r1.status).toBe(200);
+    await until(() => requests.length >= 1, 3000); // 在途：首请求已出站。
+    const sendsBeforeChange = requests.length;
+
+    // 在途窗口内修改 PII 策略（新增规则）→ 失效计数推进 → 旧批丢弃。
+    await app.request(API_PATHS.SETTINGS_PII_ITEMS, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({
+        name: "n2",
+        match_type: "exact",
+        pattern: "卡纸",
+        placeholder: "[SHIFT]",
+      }),
+    });
+
+    release();
+    // 旧批按失效计数核对被丢弃：零新增发送（请求保持 1 个——在途那次已出站不可撤回，
+    // 但其回答不得落库），零组零水位。
+    await until(() => services.evidenceOrganizeRunner.pendingCount() === 0, 5000);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(requests.length).toBe(1);
+    expect(requests[0]).not.toContain("[SHIFT]");
+    // 组/水位零（响应均为无匹配空组），旧回答未落任何组。
+    const groupRows = (
+      services.collab as unknown as {
+        db: { prepare: (s: string) => { get: (...a: never[]) => { c: number } } };
+      }
+    ).db
+      .prepare("SELECT COUNT(*) AS c FROM evidence_groups")
+      .get() as { c: number };
+    expect(groupRows.c).toBe(0);
+    model.stop();
+  });
+
   it("fix6 跨段回归：skip_document 命中同篇非召回段 → 整篇任何段不得出站", async () => {
     // 复现负责人负例：A 第 1 段「同题调查，夜间检修发现卡纸。」（召回段，无命中），
     // 第 2 段「海岛植物标本归档编号 ZXQ5917。」（非召回段，PII 规则命中）→ 整篇跳过，

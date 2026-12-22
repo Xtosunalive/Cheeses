@@ -19,11 +19,13 @@ import {
   currentConsentStamp,
   verifyEvidenceConsent,
 } from "../../../src/domains/documents/evidence-consent-service.js";
+import { EvidenceJobQueue } from "../../../src/domains/documents/evidence-job-queue.js";
 import { EvidenceOrganizeRunner } from "../../../src/domains/documents/evidence-job-runner.js";
 import {
   createEvidenceRangeVerifier,
   createEvidenceRecallDeps,
 } from "../../../src/domains/documents/evidence-recall-compose.js";
+import { buildEvidenceStartInputs } from "../../../src/domains/documents/evidence-recall.js";
 import { checkConsentForDocument } from "../../../src/domains/documents/evidence-scope-check.js";
 
 /**
@@ -65,6 +67,7 @@ function makeStubStore(overrides?: {
   readonly documents?: Array<{ id: string; relative_path: string; content: string }>;
   readonly cloudPrefixes?: readonly string[];
   readonly passageHits?: readonly string[];
+  readonly ignorePaths?: Array<{ source_root: string; path_prefix: string }>;
 }) {
   const documentsById = new Map(
     (overrides?.documents ?? []).map((doc) => [
@@ -116,7 +119,10 @@ function makeStubStore(overrides?: {
       },
       getById: () => null,
     },
-    getOntology: () => ({ ignore_paths: [], alias_glossary: [] }),
+    getOntology: () => ({
+      ignore_paths: overrides?.ignorePaths ?? [],
+      alias_glossary: [],
+    }),
     getAccessPolicyState: () => ({
       access_policy: {
         ai_processing: {
@@ -435,12 +441,14 @@ describe("domains/documents/evidence-job-runner（证据整理执行器）", () 
     collab: CollabSqliteEngine,
     docName: string,
     index: number,
+    contentOverride?: string,
   ): { evidenceId: string; rangeHash: string } {
     fs.mkdirSync(`${realDir}/notes`, { recursive: true });
-    fs.writeFileSync(
-      `${realDir}/notes/${docName}.md`,
-      `# ${docName}\n排练厅打印两张票第${index}版。\n复查补充行。\n`,
-    );
+    const body =
+      contentOverride !== undefined
+        ? `# ${docName}\n${contentOverride}\n`
+        : `# ${docName}\n排练厅打印两张票第${index}版。\n复查补充行。\n`;
+    fs.writeFileSync(`${realDir}/notes/${docName}.md`, body);
     const raw = fs.readFileSync(`${realDir}/notes/${docName}.md`, "utf8");
     const rangeHash = hashRangeLines(raw.split("\n"), 2, 3);
     const writer = createEvidenceWriter({ collab, libraryId: LIB });
@@ -1084,5 +1092,128 @@ describe("domains/documents/evidence-job-runner（证据整理执行器）", () 
     expect(receipt.queued).toBe(0);
     expect(receipt.reason).toContain("切换知识库");
     expect(llmCalls).toBe(0);
+  });
+
+  it("fix7 建议3：队列分片 20+1：21 份同项目输入 → 首作业 20、末批 1（takeJob 直接断言）", () => {
+    // fix7 建议3：takeJob 分片直接断言（作业 ≤20 份、末批数量与续批行为）。
+    const mk = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        input: {
+          start: { documentId: `doc${i}`, startLine: 2, endLine: 3 },
+          startProject: null,
+          // 单成员假单元（evidenceId 互异 → 去重哈希互异，纯分片断言）。
+          units: [
+            {
+              evidenceId: `u${i}`,
+              documentId: `doc${i}`,
+              sourceSequence: 1,
+              contentHash: `h${i}`,
+              startLine: 2,
+              endLine: 3,
+              rangeHash: `r${i}`,
+              projectScope: null,
+              text: "",
+              existingGroupIds: [],
+            },
+          ],
+        },
+        doc: { document: { id: `doc${i}` } },
+        projectKey: null as string | null,
+        oneShot: false,
+        generationAtEnqueue: 1,
+        invalidationAtEnqueue: 1,
+        attempts: 0,
+      })) as never;
+    const queue = new EvidenceJobQueue();
+    const all = mk(21);
+    // oneShot 绕过全局去重占位：纯分片断言与去重语义解耦。
+    const first = queue.enqueue(all, true);
+    expect(first.queued).toBe(21);
+    expect(first.deduplicated).toBe(0);
+
+    const job1 = queue.takeJob();
+    expect(job1).not.toBeNull();
+    expect(job1!.inputs).toHaveLength(20);
+    // 末批：剩余 1 份输入续批。
+    expect(queue.depth).toBe(1);
+    const job2 = queue.takeJob();
+    expect(job2).not.toBeNull();
+    expect(job2!.inputs).toHaveLength(1);
+    expect(queue.depth).toBe(0);
+    expect(queue.takeJob()).toBeNull();
+  });
+
+  it("fix7 建议1：排队后成员被加入黑名单/隐藏 → 出站前拦截零发送", async () => {
+    const vault = createTempVault("fix7-blacklist-");
+    tmpDirs.push(vault.dir);
+    const engine = CollabSqliteEngine.open(vault.realDir);
+    engines.push(engine);
+    seedLibrary(vault.realDir, engine, "晚班", 0);
+    seedLibrary(vault.realDir, engine, "复查", 1);
+    const security = makeSecurity();
+    const ignorePaths: Array<{ source_root: string; path_prefix: string }> = [];
+    const store = makeStubStore({
+      documents: [
+        { id: "晚班", relative_path: "notes/晚班.md", content: "排练厅打印两张票。" },
+        { id: "复查", relative_path: "notes/复查.md", content: "排练厅打印两张票复查。" },
+      ],
+      passageHits: ["晚班", "复查"],
+      ignorePaths,
+    });
+    const groupStore = createEvidenceGroupStore({ collab: engine, libraryId: LIB });
+    const recallDeps = createEvidenceRecallDeps({
+      store,
+      libraryRealDir: vault.realDir,
+      groupStore,
+      inAuthorizedScope: () => true,
+    });
+    const consentDeps = makeConsentDeps(security, store);
+    new EvidenceConsentService(consentDeps).enable(OWNER_AUTH, {
+      destination: "local_loopback",
+      local_dir_prefixes: ["notes/"],
+    });
+    let llmCalls = 0;
+    // fix7 建议1：忙时门控保证「排队 → 加黑名单 → 释放」的真实顺序（发送前拦截）。
+    let discoveryBusy = true;
+    const runner = new EvidenceOrganizeRunner({
+      store,
+      security,
+      groupStore,
+      libraryId: LIB,
+      consentDeps,
+      recallDeps,
+      buildAnalysisDeps: (slot, apiKey) => ({
+        groupStore,
+        slot,
+        apiKey,
+        modelFingerprint: "fp-x",
+        promptVer: "pv-x",
+        callLlm: async () => {
+          llmCalls += 1;
+          return { content: '{"groups":[]}', finish_reason: "stop" };
+        },
+        recheckBeforeSend: () => {},
+        recheckBeforePersist: () => {},
+        verifyMemberRange: () => true,
+        isVisible: () => true,
+        guardText: () => ({ action: "allow_plain", text: "", hit_summary: "" }),
+      }),
+      assertDiscoveryIdle: () => {
+        if (discoveryBusy) throw new Error("DISCOVERY_JOB_ACTIVE");
+      },
+      retryDelayMs: 0,
+    });
+    const receipt = await runner.enqueueRunOnce(makeOneShotAuth(consentDeps, security));
+    expect(receipt.queued).toBeGreaterThan(0);
+    await until(() => runner.pendingCount() >= 1 && llmCalls === 0, 500);
+    // 排队后把成员文档加入黑名单（ignore_paths 命中 notes/）→ 释放后发送前拦截。
+    ignorePaths.push({ source_root: "default", path_prefix: "notes/" });
+    discoveryBusy = false;
+    await until(() => runner.pendingCount() === 0, 1500);
+    expect(llmCalls).toBe(0);
+    const watermark = engine.db
+      .prepare("SELECT COUNT(*) AS c FROM evidence_watermarks WHERE library_id = ?")
+      .get(LIB) as { c: number };
+    expect(watermark.c).toBe(0);
   });
 });
