@@ -10,6 +10,7 @@ export * from "./discovery-jobs.js";
 export * from "./entities.js";
 export * from "./error-registry.js";
 export * from "./errors.js";
+export * from "./evidence.js";
 export * from "./governance.js";
 export * from "./lifecycle.js";
 export * from "./local-security.js";

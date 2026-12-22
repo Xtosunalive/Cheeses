@@ -51,8 +51,8 @@ function mcpTokensColumns(engine: CollabSqliteEngine): string[] {
 }
 
 describe("collab.sqlite 2.1.0 升版（M18 / mcp_tokens.last_used_at）", () => {
-  it("creates fresh v2.2.0 databases with last_used_at and expires_at and records the migration row", () => {
-    expect(COLLAB_SCHEMA_VERSION).toBe("2.2.0");
+  it("creates fresh v2.3.0 databases with last_used_at and expires_at and records the migration row", () => {
+    expect(COLLAB_SCHEMA_VERSION).toBe("2.3.0");
     expect(COLLAB_MIGRATIONS.map((migration) => migration.version)).toContain("2.1.0");
     expect(COLLAB_MIGRATIONS.map((migration) => migration.version)).toContain("2.2.0");
     const vault = createTempVault("cheeses-m18-collab-fresh-");
@@ -63,7 +63,7 @@ describe("collab.sqlite 2.1.0 升版（M18 / mcp_tokens.last_used_at）", () => 
     const versions = engine.db
       .prepare("SELECT version FROM collab_schema_migrations ORDER BY version")
       .all() as Array<{ version: string }>;
-    expect(versions.map((row) => row.version)).toContain("2.2.0");
+    expect(versions.map((row) => row.version)).toContain("2.3.0");
   });
 
   it("upgrades a legacy 2.0.0 collab.sqlite in place without losing existing token rows", () => {
@@ -106,7 +106,7 @@ describe("collab.sqlite 2.1.0 升版（M18 / mcp_tokens.last_used_at）", () => 
     const versions = engine.db
       .prepare("SELECT version FROM collab_schema_migrations ORDER BY version")
       .all() as Array<{ version: string }>;
-    expect(versions.map((row) => row.version)).toEqual(["2.0.0", "2.2.0"]);
+    expect(versions.map((row) => row.version)).toEqual(["2.0.0", "2.3.0"]);
     // 升版后旧行仍可经门面读取并正常吊销 / touch
     const record = getMcpTokenById(engine, "legacy-token");
     expect(record?.status).toBe("active");
