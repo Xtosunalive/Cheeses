@@ -1,10 +1,19 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import {
+  PREVIEW_BRANCH,
+  REPO,
+  attribute,
+  fetchOpenMilestones,
+  looksLikeWorkPackage,
+  parseLinkedIssues,
+  requiresAttribution,
+} from "./reuse/attribution.mjs";
 import { designNext, showDesign } from "./reuse/design-report.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const repo = "Xtosunalive/Cheeses";
+const repo = REPO;
 const flags = process.argv.slice(2);
 const offline = flags.includes("--offline");
 const SHA = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
@@ -28,12 +37,15 @@ const state = {
   // Added fields only. in_sync is true when HEAD equals local origin/main and the tree is clean.
   origin_main: null,
   in_sync: false,
+  // Milestone attribution of the linked PR, only observed for product construction on the slice.
+  milestone: null,
 };
 
 // True on a main checkout that equals origin/main and is clean. There is no PR there, so CI comes
 // from the push run on main.
 let onMain = false;
 let design;
+let gateReport;
 
 // Never forward diagnostics, paths, branch names or raw GitHub responses to the dashboard.
 function run(command, argv, allowFailure = false) {
@@ -164,6 +176,8 @@ function recover() {
   } catch {
     report = null;
   }
+  // The checker report tells recovery whether this change is product construction at all.
+  gateReport = report;
   if (report?.ok === true) state.next = manifest.next;
   if (manifest.preview?.required === true) {
     design = report?.design;
@@ -228,34 +242,88 @@ function gh(argv, fields) {
   return JSON.parse(run("gh", [...argv, "--repo", repo, "--json", fields]));
 }
 
+// Same parsing as check-reuse: verified closing references plus the template's plain #N field,
+// allowing trailing notes, blocking filled-but-malformed fields and passing the empty placeholder.
+// Returns how the link resolved so milestone attribution can tell "no link" from "unresolvable".
 function linkedIssue(pr) {
-  const numbers = new Set();
-  for (const issue of pr.closingIssuesReferences ?? []) {
-    const id = /^https:\/\/github\.com\/Xtosunalive\/Cheeses\/issues\/([1-9]\d*)$/i.exec(
-      issue.url,
-    )?.[1];
-    if (id) numbers.add(id);
+  const { numbers, malformed } = parseLinkedIssues(pr);
+  if (malformed) {
+    state.blockers.push(
+      "关联 Issue 填写格式有误，请按模板只填一个 #编号（可带注记，如 #168 （W1））。",
+    );
+    return { linked: true, resolved: false, issue: null };
   }
-  // The PR template uses plain #N without auto-closing keywords.
-  const field = /^\s*[-*]?\s*关联\s*(?:Issue|单号)(?:（[^）\n]*）)?\s*[:：]\s*#([1-9]\d*)\s*$/gim;
-  for (const match of (pr.body ?? "").matchAll(field)) numbers.add(match[1]);
-  if (numbers.size === 0) return;
-  if (numbers.size > 1) {
+  if (numbers.length === 0) return { linked: false, resolved: false, issue: null };
+  if (numbers.length > 1) {
     state.blockers.push("PR 关联多张单，请核对接续目标。");
-    return;
+    return { linked: true, resolved: false, issue: null };
   }
   const [number] = numbers;
-  const issue = gh(["issue", "view", number], "url,state");
+  const issue = gh(["issue", "view", number], "url,state,title,labels,milestone");
   const url = `https://github.com/${repo}/issues/${number}`;
   if (
     issue?.url?.toLowerCase() !== url.toLowerCase() ||
     !["OPEN", "CLOSED"].includes(issue.state)
   ) {
     state.blockers.push("无法核实 PR 关联单。");
-    return;
+    return { linked: true, resolved: false, issue: null };
   }
   state.issue = { url };
   if (issue.state === "CLOSED") state.blockers.push("PR 关联单已关闭，请核对接续目标。");
+  return { linked: true, resolved: true, issue };
+}
+
+// The same milestone rule CI quality enforces, fed from local GitHub reads. Two triggers behind one
+// rule: product construction on the active slice, or a link to the registered work package (label
+// or full header, whatever its version, fix and docs included), so titles and routes cannot bypass
+// it. A PR without a linked issue cannot bypass it either. Preview sketches stay exempt.
+function observeMilestone(pr, branch, linked) {
+  const linksWorkPackage =
+    linked.resolved && !PREVIEW_BRANCH.test(branch) && looksLikeWorkPackage(linked.issue);
+  if (!state.version) {
+    // Zero or several active slices can never name the version's milestone: an identified work
+    // package must fail closed here instead of passing silently.
+    if (linksWorkPackage)
+      state.blockers.push(
+        "无法解析唯一活跃版本规格，已识别的工作包无法核对里程碑归属，请先唯一登记或冻结规格。",
+      );
+    return;
+  }
+  if (
+    !(
+      linksWorkPackage ||
+      requiresAttribution({
+        productCode: gateReport?.product_code === true,
+        prTitle: pr.title,
+        branch,
+      })
+    )
+  )
+    return;
+  const verdict = attribute({
+    version: state.version,
+    open: fetchOpenMilestones(),
+    prMilestone: pr.milestone,
+    // Multi-issue and unresolvable links are already blocked above; a missing link is not.
+    workPackage:
+      linked.linked && !linked.resolved
+        ? null
+        : {
+            linked: linked.linked,
+            issue: linked.resolved ? linked.issue : undefined,
+            skipState: true,
+          },
+  });
+  state.blockers.push(...verdict.errors);
+  state.milestone = {
+    expected: verdict.expected,
+    // A closed linked issue is blocked above; it must not read as attributed anyway.
+    status:
+      verdict.status === "ok" && linked.resolved && linked.issue?.state !== "OPEN"
+        ? "closed"
+        : verdict.status,
+    number: verdict.number,
+  };
 }
 
 // Read the rollup and headRefOid together so a later push cannot mix two PR snapshots.
@@ -323,7 +391,7 @@ function observeGitHub() {
   }
   const prs = gh(
     ["pr", "list", "--state", "open", "--head", branch],
-    "url,headRefName,headRefOid,isCrossRepository,statusCheckRollup,closingIssuesReferences,body",
+    "url,headRefName,headRefOid,isCrossRepository,statusCheckRollup,closingIssuesReferences,body,title,milestone",
   );
   const matches = prs.filter(
     (pr) =>
@@ -340,7 +408,7 @@ function observeGitHub() {
   const [pr] = matches;
   state.pr = { url: pr.url, headRefOid: pr.headRefOid };
   state.ci = ciStatus(pr);
-  linkedIssue(pr);
+  observeMilestone(pr, branch, linkedIssue(pr));
 }
 
 state.head = run("git", ["rev-parse", "--verify", "HEAD"]);
@@ -382,6 +450,12 @@ if (flags.includes("--json")) {
   console.log("与 origin/main 一致且干净", state.in_sync ? "是" : "否");
   console.log("PR", state.pr?.url ?? "—", state.pr?.headRefOid ?? "", "CI", state.ci);
   console.log("Issue", state.issue?.url ?? "—");
+  console.log(
+    "里程碑",
+    state.milestone
+      ? `${state.milestone.status} ${state.milestone.expected} #${state.milestone.number ?? "—"}`
+      : "—",
+  );
   console.log(state.valid ? "规格校验通过" : "规格校验失败", state.ready ? "可以开工" : "禁止开工");
   if (state.d_sources)
     console.log(

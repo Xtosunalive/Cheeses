@@ -130,7 +130,8 @@ function signals(file, source) {
   return { tables, schemas, documentIds: documentIds.length, watchers: countWatchers(text) };
 }
 
-const PRODUCT_CODE = /^(?:apps|packages)\/[^/]+\/src\//;
+// Milestone attribution keys on the same definition of product construction as this module.
+export const PRODUCT_CODE = /^(?:apps|packages)\/[^/]+\/src\//;
 
 // gated lists active specs still in preflight or with blockers. While any exists, only the
 // patch route may touch product code, and only files that already exist at the base.

@@ -7,6 +7,18 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { checkReuse } from "./check-reuse.mjs";
+import {
+  PATCH_TITLE as PATCH_TITLE_RE,
+  evaluatePrMilestone,
+  evaluateWorkPackage,
+  expectedVersion,
+  issueReadable,
+  looksLikeWorkPackage,
+  milestoneTitleVersion,
+  parseLinkedIssues,
+  requiresAttribution,
+  resolveOpenMilestone,
+} from "./reuse/attribution.mjs";
 
 // Fixtures select their own CI route, including child processes launched outside runCli.
 for (const key of ["REUSE_PATCH", "REUSE_SPEC", "REUSE_BRANCH", "REUSE_PULL_REQUEST"]) {
@@ -2100,4 +2112,505 @@ test("check and patch preserve Git requirement links between frozen and active r
     assert.equal(result.route, patch ? "patch" : "check");
     assertError(result, "fixture.extra.requirements → R3");
   }
+});
+
+// --- GitHub Milestone attribution (scripts/reuse/attribution.mjs) ---
+
+const MILESTONE = { number: 24, title: "3.7 证据复用最小闭环", state: "open" };
+const MILESTONES = [MILESTONE, { number: 22, title: "3.6 自然引用", state: "open" }];
+const WORK_PACKAGE = {
+  state: "OPEN",
+  title: "[v3.7][M42][W1] 历史证据共享契约与协作库无损升级",
+  labels: [{ name: "工作包" }],
+  milestone: MILESTONE,
+};
+
+// A pull-request gate run with every attribution input already resolved, so tests stay hermetic.
+function attributed(root, overrides = {}) {
+  return check(root, {
+    pullRequest: true,
+    prMilestone: MILESTONE,
+    prBody: "关联 Issue：#168",
+    openMilestones: MILESTONES,
+    issueData: WORK_PACKAGE,
+    ...overrides,
+  });
+}
+
+function readyRepo(t) {
+  return createRepo(t, { spec: { reuse: buildReuse({ stage: "ready" }) } });
+}
+
+test("milestone titles match only the leading full version token, v optional", () => {
+  assert.equal(milestoneTitleVersion("3.7 证据复用最小闭环"), "3.7");
+  assert.equal(milestoneTitleVersion("v3.7 证据复用"), "3.7");
+  assert.equal(milestoneTitleVersion("V3.7 收口"), "3.7");
+  assert.equal(milestoneTitleVersion("3.7"), "3.7");
+  assert.equal(milestoneTitleVersion("3.7.1 后续修复"), "3.7.1");
+  assert.equal(milestoneTitleVersion("3.70 备注"), "3.70");
+  assert.equal(milestoneTitleVersion("3.6.1 大文件与超长函数限范围治理"), "3.6.1");
+  assert.equal(milestoneTitleVersion("里程碑 3.7"), null);
+  assert.equal(milestoneTitleVersion(""), null);
+  assert.equal(expectedVersion("3.7"), "3.7");
+  assert.equal(expectedVersion("v3.7"), null);
+  // 3.7.1 and 3.70 never stand in for 3.7, and no v3.7.0 title is demanded.
+  assert.notEqual(milestoneTitleVersion("3.7 证据复用最小闭环"), "3.7.0");
+});
+
+test("exactly one open milestone may carry the expected version", () => {
+  assert.deepEqual(resolveOpenMilestone(MILESTONES, "3.7"), {
+    status: "ok",
+    number: 24,
+    errors: [],
+  });
+  assert.equal(resolveOpenMilestone(MILESTONES, "3.8").status, "missing");
+  assert.equal(resolveOpenMilestone(null, "3.7").status, "unavailable");
+  assert.equal(
+    resolveOpenMilestone(
+      [
+        { number: 24, title: "3.7 a" },
+        { number: 25, title: "v3.7 b" },
+      ],
+      "3.7",
+    ).status,
+    "ambiguous",
+  );
+  assert.equal(
+    resolveOpenMilestone(
+      [
+        { number: 26, title: "3.7.1 修复" },
+        { number: 27, title: "3.70 备注" },
+      ],
+      "3.7",
+    ).status,
+    "missing",
+  );
+});
+
+test("the PR and the work package must sit on the same open milestone", () => {
+  assert.deepEqual(evaluatePrMilestone(MILESTONE, "3.7", 24), { status: "ok", errors: [] });
+  assert.equal(evaluatePrMilestone(null, "3.7", 24).status, "pr-missing");
+  assert.equal(
+    evaluatePrMilestone({ number: 22, title: "3.6 自然引用" }, "3.7", 24).status,
+    "pr-wrong",
+  );
+  assert.equal(
+    evaluatePrMilestone({ number: 23, title: "3.7 证据复用最小闭环", state: "closed" }, "3.7", 24)
+      .status,
+    "pr-closed",
+  );
+  assert.deepEqual(
+    evaluateWorkPackage({
+      linked: true,
+      issue: WORK_PACKAGE,
+      version: "3.7",
+      expected: "3.7",
+      number: 24,
+    }),
+    { status: "ok", errors: [] },
+  );
+  assert.equal(
+    evaluateWorkPackage({ linked: false, version: "3.7", expected: "3.7", number: 24 }).status,
+    "unlinked",
+  );
+  assert.equal(
+    evaluateWorkPackage({ linked: true, issue: null, version: "3.7", expected: "3.7", number: 24 })
+      .status,
+    "unavailable",
+  );
+  assert.equal(
+    evaluateWorkPackage({
+      linked: true,
+      issue: { ...WORK_PACKAGE, state: "CLOSED" },
+      skipState: true,
+      version: "3.7",
+      expected: "3.7",
+      number: 24,
+    }).status,
+    "ok",
+  );
+  assert.equal(
+    evaluateWorkPackage({
+      linked: true,
+      issue: { ...WORK_PACKAGE, state: "CLOSED" },
+      version: "3.7",
+      expected: "3.7",
+      number: 24,
+    }).status,
+    "closed",
+  );
+  for (const [mutated, expected] of [
+    [{ title: "工作包" }, "title"],
+    [{ title: "[v3.7] 缺 M/W" }, "title"],
+    [{ title: "[v3.6][M9][W2] 错版包" }, "title"],
+    [{ labels: [] }, "label"],
+    [{ milestone: { number: 22 } }, "milestone"],
+  ]) {
+    assert.equal(
+      evaluateWorkPackage({
+        linked: true,
+        issue: { ...WORK_PACKAGE, ...mutated },
+        version: "3.7",
+        expected: "3.7",
+        number: 24,
+      }).status,
+      expected,
+    );
+  }
+  assert.deepEqual(parseLinkedIssues({ body: "- 关联 Issue（仅写 #N）：#168" }), {
+    numbers: ["168"],
+    malformed: false,
+  });
+  // A trailing note is allowed.
+  assert.deepEqual(parseLinkedIssues({ body: "关联 Issue：#168 （W1）" }), {
+    numbers: ["168"],
+    malformed: false,
+  });
+  // The untouched template placeholder and an empty field pass governance unlinked.
+  assert.deepEqual(parseLinkedIssues({ body: "- 关联 Issue：#N" }), {
+    numbers: [],
+    malformed: false,
+  });
+  assert.deepEqual(parseLinkedIssues({ body: "- 关联 Issue：\n关联单号：" }), {
+    numbers: [],
+    malformed: false,
+  });
+  assert.deepEqual(parseLinkedIssues({ body: "提到 #168 与 #169" }), {
+    numbers: [],
+    malformed: false,
+  });
+  // A clearly filled but malformed field blocks, including garbage glued to the number.
+  assert.deepEqual(parseLinkedIssues({ body: "关联 Issue：168 （W1）" }).malformed, true);
+  assert.deepEqual(parseLinkedIssues({ body: "关联 Issue：#168、#169" }).malformed, true);
+  assert.deepEqual(parseLinkedIssues({ body: "关联 Issue：见 #168" }).malformed, true);
+  assert.deepEqual(parseLinkedIssues({ body: "关联 Issue：#168garbage" }).malformed, true);
+  // Content on the next line never belongs to an empty field; the placeholder stays a pass.
+  assert.deepEqual(
+    parseLinkedIssues({ body: "- 关联 Issue：\n- 版本规格：docs/releases/v3.7.md" }),
+    { numbers: [], malformed: false },
+  );
+  assert.deepEqual(parseLinkedIssues({ body: "- 关联 Issue：\n#168" }), {
+    numbers: [],
+    malformed: false,
+  });
+  // gh issue view also answers pull requests; only a same-repo /issues/<N> URL with a readable
+  // state verifies, so a PR response or a wrong number fails closed.
+  assert.equal(issueReadable(WORK_PACKAGE, 168), false); // no url/state fields
+  assert.equal(
+    issueReadable(
+      { ...WORK_PACKAGE, url: "https://github.com/Xtosunalive/Cheeses/issues/168", state: "OPEN" },
+      168,
+    ),
+    true,
+  );
+  assert.equal(
+    issueReadable(
+      { ...WORK_PACKAGE, url: "https://github.com/Xtosunalive/Cheeses/pull/169", state: "OPEN" },
+      169,
+    ),
+    false,
+  );
+  assert.equal(
+    issueReadable(
+      { ...WORK_PACKAGE, url: "https://github.com/Xtosunalive/Cheeses/issues/169", state: "OPEN" },
+      168,
+    ),
+    false,
+  );
+  assert.equal(
+    issueReadable(
+      {
+        ...WORK_PACKAGE,
+        url: "https://github.com/Xtosunalive/Cheeses/issues/168",
+        state: undefined,
+      },
+      168,
+    ),
+    false,
+  );
+  assert.deepEqual(
+    parseLinkedIssues({
+      closingIssuesReferences: [{ url: "https://github.com/Xtosunalive/Cheeses/issues/42" }],
+    }).numbers,
+    ["42"],
+  );
+  // The work package trigger is the label or the full header, never a bare version prefix.
+  assert.equal(looksLikeWorkPackage(WORK_PACKAGE), true);
+  assert.equal(looksLikeWorkPackage({ ...WORK_PACKAGE, labels: [] }), true);
+  assert.equal(looksLikeWorkPackage({ ...WORK_PACKAGE, title: "[v3.6][M9][W2] 治理包" }), true);
+  assert.equal(
+    looksLikeWorkPackage({ ...WORK_PACKAGE, title: "[v3.7] 普通问题单", labels: [] }),
+    false,
+  );
+  assert.equal(looksLikeWorkPackage({ state: "OPEN", title: "普通问题单", labels: [] }), false);
+  assert.equal(
+    requiresAttribution({ productCode: true, prTitle: "feat: 证据", branch: "w1" }),
+    true,
+  );
+  assert.equal(
+    requiresAttribution({ productCode: true, prTitle: "fix: 修补", branch: "w1" }),
+    false,
+  );
+  assert.equal(
+    requiresAttribution({ productCode: true, prTitle: "feat: 证据", branch: "codex/v3.7-preview" }),
+    false,
+  );
+  assert.equal(
+    requiresAttribution({ productCode: false, prTitle: "feat: 证据", branch: "w1" }),
+    false,
+  );
+});
+
+test("the shared patch-title regex stays identical to the one CI routes with", () => {
+  assert.equal(PATCH_TITLE_RE.source, PATCH_TITLE);
+});
+
+test("a product PR carries the open version milestone and a registered work package", (t) => {
+  const root = readyRepo(t);
+  writeFile(root, RETRIEVAL_FILE, `${SOURCE_FILES[RETRIEVAL_FILE]}export const attributed = 1;\n`);
+  const good = attributed(root);
+  assertOk(good);
+  assert.equal(good.product_code, true);
+  assert.deepEqual(good.milestone, { expected: "3.7", status: "ok", number: 24 });
+
+  assert.equal(attributed(root, { prMilestone: null }).milestone.status, "pr-missing");
+  assertError(attributed(root, { prMilestone: null }), "PR 未设置里程碑");
+  assert.equal(
+    attributed(root, { prMilestone: { number: 22, title: "3.6 自然引用", state: "open" } })
+      .milestone.status,
+    "pr-wrong",
+  );
+  assert.equal(
+    attributed(root, {
+      prMilestone: { number: 23, title: "3.7 证据复用最小闭环", state: "closed" },
+    }).milestone.status,
+    "pr-closed",
+  );
+  assert.equal(attributed(root, { openMilestones: [] }).milestone.status, "missing");
+  assertError(attributed(root, { openMilestones: [] }), "缺少题名以 3.7 开头的开放里程碑");
+  assert.equal(attributed(root, { openMilestones: null }).milestone.status, "unavailable");
+  assert.equal(
+    attributed(root, { openMilestones: [MILESTONE, { number: 25, title: "v3.7 重开" }] }).milestone
+      .status,
+    "ambiguous",
+  );
+  // 3.7.1 and 3.70 titles never stand in for 3.7.
+  assert.equal(
+    attributed(root, {
+      openMilestones: [
+        { number: 26, title: "3.7.1 修复" },
+        { number: 27, title: "3.70 备注" },
+      ],
+    }).milestone.status,
+    "missing",
+  );
+
+  // A PR without a linked issue cannot bypass attribution.
+  const unlinked = attributed(root, { prBody: "没有关联单" });
+  assert.equal(unlinked.milestone.status, "unlinked");
+  assertError(unlinked, "关联单不能绕过归属核对");
+
+  // Incomplete work package registration blocks too.
+  assert.equal(
+    attributed(root, { issueData: { ...WORK_PACKAGE, labels: [] } }).milestone.status,
+    "label",
+  );
+  assertError(attributed(root, { issueData: { ...WORK_PACKAGE, labels: [] } }), "「工作包」标签");
+  assert.equal(
+    attributed(root, { issueData: { ...WORK_PACKAGE, title: "工作包" } }).milestone.status,
+    "title",
+  );
+  assert.equal(
+    attributed(root, { issueData: { ...WORK_PACKAGE, milestone: { number: 22 } } }).milestone
+      .status,
+    "milestone",
+  );
+  assert.equal(
+    attributed(root, { issueData: { ...WORK_PACKAGE, state: "CLOSED" } }).milestone.status,
+    "closed",
+  );
+  // A failed read of the linked issue fails closed instead of skipping the check.
+  assert.equal(
+    attributed(root, { issueData: null, issueFetch: () => null }).milestone.status,
+    "unavailable",
+  );
+
+  const multi = attributed(root, { prBody: "关联 Issue：#168\n关联 Issue：#169" });
+  assertError(multi, "PR 关联多张单");
+});
+
+test("fix and docs PRs linking the work package are verified, plain patches stay exempt", (t) => {
+  const root = readyRepo(t);
+  writeFile(root, RETRIEVAL_FILE, `${SOURCE_FILES[RETRIEVAL_FILE]}export const patched = 1;\n`);
+  assert.equal(attributed(root, { patch: true, prMilestone: null }).milestone.status, "pr-missing");
+  assertOk(attributed(root, { patch: true }));
+  assert.equal(
+    attributed(root, { patch: true, issueData: { ...WORK_PACKAGE, labels: [] } }).milestone.status,
+    "label",
+  );
+  // A closed linked work package must not read as ok either.
+  assert.equal(
+    attributed(root, { patch: true, issueData: { ...WORK_PACKAGE, state: "CLOSED" } }).milestone
+      .status,
+    "closed",
+  );
+  // A mis-versioned work package (label or full header) is verified and blocked, never bypassed.
+  const misVersioned = {
+    ...WORK_PACKAGE,
+    title: "[v3.6][M9][W2] 大文件治理",
+    milestone: { number: 22 },
+  };
+  const stale = attributed(root, { patch: true, prMilestone: MILESTONE, issueData: misVersioned });
+  assert.equal(stale.milestone.status, "title");
+  assertError(stale, "完整 [v3.7][M数字][W数字] 题头");
+  // A labeled issue whose title misses the M/W parts is registered incompletely and blocks too.
+  const incomplete = attributed(root, {
+    patch: true,
+    prMilestone: MILESTONE,
+    issueData: { ...WORK_PACKAGE, title: "[v3.7] 缺 M/W" },
+  });
+  assert.equal(incomplete.milestone.status, "title");
+  assertError(incomplete, "完整 [v3.7][M数字][W数字] 题头");
+
+  const calm = readyRepo(t);
+  writeFile(calm, "docs/notes.md", "# 笔记\n");
+  const docs = attributed(calm);
+  assert.equal(docs.product_code, false);
+  assert.equal(docs.milestone.status, "ok");
+  const exempt = attributed(calm, { prBody: "没有关联单" });
+  assertOk(exempt);
+  assert.equal(exempt.milestone, null);
+  // A patch PR linking an ordinary issue without label or full header is not milestone-gated —
+  // a bare [v3.7] title prefix alone does not turn a normal issue into a work package.
+  const ordinary = { state: "OPEN", title: "[v3.7] 普通问题单", labels: [] };
+  const plain = attributed(calm, { prBody: "关联 Issue：#170", issueData: ordinary, patch: true });
+  assertOk(plain);
+  assert.equal(plain.milestone, null);
+  // A filled but malformed linkage blocks even on governance-shaped PRs.
+  const malformed = attributed(calm, { prBody: "关联 Issue：168 （W1）", issueData: ordinary });
+  assertError(malformed, "关联 Issue 填写格式有误");
+  const note = attributed(calm, { prBody: "关联 Issue：#168 （W1）" });
+  assert.equal(note.milestone.status, "ok");
+});
+
+test("preview sketches stay exempt from the milestone gate", (t) => {
+  const root = readyRepo(t);
+  writeFile(root, WEB_FILE, "export const evidence = [1];\n");
+  const preview = attributed(root, {
+    branch: "codex/v3.7-preview",
+    prMilestone: null,
+    prBody: "关联 Issue：#168",
+  });
+  assert.equal(preview.route, "preview");
+  assert.equal(preview.milestone, null);
+});
+
+test("--issue verifies a registered work package without any PR", (t) => {
+  const root = createRepo(t);
+  const good = check(root, {
+    issueNumber: 168,
+    issueData: WORK_PACKAGE,
+    openMilestones: MILESTONES,
+  });
+  assertOk(good);
+  assert.deepEqual(good.milestone, { expected: "3.7", status: "ok", number: 24, issue: 168 });
+  const bad = check(root, {
+    issueNumber: 168,
+    issueData: { ...WORK_PACKAGE, labels: [] },
+    openMilestones: MILESTONES,
+  });
+  assert.equal(bad.milestone.status, "label");
+  const incomplete = check(root, {
+    issueNumber: 168,
+    issueData: { ...WORK_PACKAGE, title: "[v3.7] 缺 M/W" },
+    openMilestones: MILESTONES,
+  });
+  assert.equal(incomplete.milestone.status, "title");
+  assertError(check(root, { issueNumber: 0 }), "--issue 需要正整数");
+  const noSpec = createRepo(t, { version: "3.7.0" });
+  assertError(check(noSpec, { issueNumber: 168, issueData: WORK_PACKAGE }), "唯一活跃规格");
+  // Local gates and pre-push never query GitHub for milestones.
+  assert.equal(check(root).milestone, null);
+});
+
+test("an identified work package fails closed when no unique active version resolves", (t) => {
+  const noSpec = createRepo(t, { version: "3.7.0" });
+  // A fix PR linking the labeled work package with zero active slices cannot be attributed.
+  const fix = check(noSpec, {
+    pullRequest: true,
+    patch: true,
+    prBody: "关联 Issue：#168",
+    issueData: WORK_PACKAGE,
+  });
+  assertError(fix, "无法解析唯一活跃版本规格");
+  // Several active slices are just as unresolvable when the change names none of them.
+  const both = createRepo(t);
+  writeFile(both, "docs/releases/v3.8.md", specMarkdown({}));
+  commitAll(both, "second slice");
+  git(both, "tag", "-f", "base");
+  const multi = check(both, {
+    pullRequest: true,
+    patch: true,
+    prBody: "关联 Issue：#168",
+    issueData: WORK_PACKAGE,
+  });
+  assertError(multi, "无法解析唯一活跃版本规格");
+});
+
+test("a spec edit cannot pick a version out of several active slices for attribution", (t) => {
+  const both = createRepo(t);
+  writeFile(both, "docs/releases/v3.8.md", specMarkdown({}));
+  commitAll(both, "second slice");
+  git(both, "tag", "-f", "base");
+  // The reviewer's case: 3.7 and 3.8 both active, the PR edits the v3.7 slice and links the
+  // registered work package with the correct milestone. Attribution must still fail closed
+  // instead of reading version 3.7 out of the edited spec.
+  writeFile(both, SPEC, specMarkdown({ reuse: buildReuse({ stage: "ready" }) }));
+  const edited = check(both, {
+    pullRequest: true,
+    prMilestone: MILESTONE,
+    prBody: "关联 Issue：#168",
+    openMilestones: MILESTONES,
+    issueData: WORK_PACKAGE,
+  });
+  assertError(edited, "无法解析唯一活跃版本规格");
+  assert.equal(edited.milestone, null);
+  // Product construction without a linked issue cannot slip through on the ambiguity either;
+  // the slice is still gated at the base, so the product file is rejected on its own merits.
+  writeFile(both, RETRIEVAL_FILE, `${SOURCE_FILES[RETRIEVAL_FILE]}export const built = 1;\n`);
+  const product = check(both, { pullRequest: true, prBody: "没有关联单" });
+  assertError(product, "无法解析唯一活跃版本规格");
+  assertError(product, "尚未获准开工");
+  // Even an explicit --spec cannot name the version for --issue out of several active slices.
+  const pinned = check(both, { specPath: SPEC, issueNumber: 168, issueData: WORK_PACKAGE });
+  assertError(pinned, "--issue 核验需要唯一活跃规格");
+  // Governance without a work package link keeps its original, non-milestone behavior.
+  const calm = createRepo(t);
+  writeFile(calm, "docs/notes.md", "# 笔记\n");
+  const governance = check(calm, { pullRequest: true, prBody: "没有关联单" });
+  assertOk(governance);
+  assert.equal(governance.milestone, null);
+});
+
+test("CI re-runs on milestone changes and passes PR metadata through the environment", () => {
+  const ci = fs.readFileSync(CI_WORKFLOW, "utf8");
+  assert.match(ci, /types: \[[^\]]*\bmilestoned\b[^\]]*\bdemilestoned\b[^\]]*\]/);
+  const stepStart = ci.indexOf("Check reuse and capability impact");
+  const stepEnd = ci.indexOf("- name: Test reuse and workflow recovery");
+  const step = ci.slice(stepStart, stepEnd);
+  assert.match(
+    step,
+    /REUSE_PR_MILESTONE: \$\{\{ toJSON\(github\.event\.pull_request\.milestone\) \}\}/,
+  );
+  assert.match(step, /REUSE_PR_BODY: \$\{\{ github\.event\.pull_request\.body \}\}/);
+  // The read-only token is scoped to this single step, never to the job or other steps.
+  assert.equal((ci.match(/GH_TOKEN:/g) ?? []).length, 1);
+  assert.match(step, /GH_TOKEN: \$\{\{ github\.token \}\}/);
+  // The quality job holds only the read-only metadata permissions the gate needs.
+  const quality = ci.slice(ci.indexOf("  quality:"), ci.indexOf("  unit-build:"));
+  assert.match(quality, /permissions:/);
+  assert.match(quality, /contents: read/);
+  assert.match(quality, /issues: read/);
+  assert.match(quality, /pull-requests: read/);
+  assert.match(step, /里程碑归属/);
 });

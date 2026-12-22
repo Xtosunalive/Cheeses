@@ -21,6 +21,7 @@
 4. **终验、只读复核与自动发版**：代码/行为变更跑隔离 `pnpm test:e2e` 双跑（按需复跑 ARE）→ 全新只读 `Agent-Reviewer` 按「`1. 必改硬伤｜2. 超出范围·挂后续｜3. 已过滤`」3 栏直接返回意见供人裁决（**不改代码、不直接写 GitHub 评论，由唯一施工窗按裁决回填至对应 PR / Issue 评论**）→ 用户在 GitHub 统一用 **Squash 合并** PR。PR 标题遵循 Conventional Commits（`fix:` 升补丁、`feat:` 升次版本、`chore:/docs:/test:` 不发版），由 `release-please` 自动维护 `package.json`、`CHANGELOG.md`、Git Tag 与 GitHub Release。
 - **单写会话原则**：一个里程碑同一时间只开 1 个施工会话 + 1 个只读评审会话；并行改动不同分支必须用独立 `git worktree`。
 - **裁决与看板纪律**：改产品语义/安全边界/阶段范围/新依赖必须先请示用户；**严禁 `gh issue close`、关闭 Milestone 或在 commit 写 `fixes/closes/resolves #N`**（只写 `#N`）；零本机绝对路径、零密钥、零真实笔记内容。
+- **里程碑归属**。版本工作包 Issue 带「工作包」标签与完整 `[vX.Y][M数字][W数字]` 题头（只有 `[vX.Y]` 前缀的普通问题单不算），并归属到题名以当版开头的开放里程碑（如 `3.7`，可选 v；`3.7.1`/`3.70` 不算）。登记后用 `node scripts/check-reuse.mjs --issue <编号>` 独立只读核验。关联 PR 后，CI `quality` 与 `workflow.mjs` 恢复按 `scripts/reuse/attribution.mjs` 强制同一规则：产品施工 PR、或关联工作包的任何 PR（含 fix/docs）都必须与工作包同归该开放里程碑，工作包与 PR 同号；缺失、错版、已关、查询失败、歧义及关联单格式有误即拦截，空模板占位放行治理。普通补丁（未关联工作包）、内部治理、样稿与 main push 不核对。只改 Issue 归属不会触发 PR 的新 CI 事件，也不能只重跑旧事件；合并前须本地实时运行 `node scripts/workflow.mjs` 复查归属。
 
 ---
 
@@ -48,7 +49,7 @@
   - `apps/web/src/features/`：必过 `apps/server/test/core/ui-hygiene.test.ts` + 浅/深双主题截图核验
   - `apps/server/src/domains/mcp/`：必跑 `tests/eval/mcp-adversarial.test.ts`
   - `.githooks/` 或 `docs/contracts/`：必跑 `apps/server/test/core/docs-hygiene.test.ts`
-- **持续检查**。受影响的能力、真实入口、不变量与回归证据在同一 PR 更新。合并、退役或排除需有依据并经独立复核。由 `quality` 执行复用校验与接手测试。CI 的复用校验按 PR 标题定路线，push 与手动重跑按 HEAD 提交标题，改标题会重跑。`fix:`、`chore(deps):`、`build(deps):`、`chore(main): release` 以 `REUSE_PATCH=1` 走补丁路线，可改既有受保护文件。其余标题按切片改动走 spec 或 check。分支名为 `codex/vX.Y-preview` 时不看标题，走 preview 路线。存在 preflight 或有 blockers 的切片时，check 路线不能改 `apps/*/src` 与 `packages/*/src`，补丁路线不能在其中新增文件。spec 路线只有在基线 main 上该切片已是 ready 且无 blockers 时才放行产品代码，开工授权须先单独合入。新表、新共享 Schema、新文档 ID、新 watcher 与未归属能力目录的产品文件在任何路线都会被拦。
+- **持续检查**。受影响的能力、真实入口、不变量与回归证据在同一 PR 更新。合并、退役或排除需有依据并经独立复核。由 `quality` 执行复用校验与接手测试。CI 的复用校验按 PR 标题定路线，push 与手动重跑按 HEAD 提交标题，改标题会重跑。`fix:`、`chore(deps):`、`build(deps):`、`chore(main): release` 以 `REUSE_PATCH=1` 走补丁路线，可改既有受保护文件。其余标题按切片改动走 spec 或 check。分支名为 `codex/vX.Y-preview` 时不看标题，走 preview 路线。存在 preflight 或有 blockers 的切片时，check 路线不能改 `apps/*/src` 与 `packages/*/src`，补丁路线不能在其中新增文件。spec 路线只有在基线 main 上该切片已是 ready 且无 blockers 时才放行产品代码，开工授权须先单独合入。新表、新共享 Schema、新文档 ID、新 watcher 与未归属能力目录的产品文件在任何路线都会被拦。产品施工或关联工作包的 PR 另按 `scripts/reuse/attribution.mjs` 核对里程碑归属，合并前重验。
 - **残余风险**。门禁无法判断补丁路线里的改动是修复还是新功能。CI 摘要列出本次触及的受保护能力，合并前由人核对。门禁也只能确认 ready 已落在 main，授权是否经用户批准由合并人负责。
 
 ---
