@@ -613,6 +613,32 @@ describe("v3.7 W3 fix2 真实运行链（createApp + 设置路由 + 回环模拟
       .prepare("SELECT COUNT(*) AS c FROM evidence_groups")
       .get() as { c: number };
     expect(groupRows.c).toBe(0);
+    // fix7 复核补充：机制失效时这里会写 1 行完成水位（旧回答落库）——修复后必须为 0。
+    const staleWatermarkRows = (
+      services.collab as unknown as {
+        db: { prepare: (s: string) => { get: (...a: never[]) => { c: number } } };
+      }
+    ).db
+      .prepare("SELECT COUNT(*) AS c FROM evidence_watermarks")
+      .get() as { c: number };
+    expect(staleWatermarkRows.c).toBe(0);
+
+    // 标题后半段：再发起一次 runOnce → 新批按新策略真实重发（载荷含 [SHIFT]、零原文）。
+    const r2 = await runOnce(app, cookie, ["notes/"]);
+    expect(r2.status).toBe(200);
+    await until(() => requests.length >= 2, 5000);
+    expect(requests[1]).toContain("[SHIFT]");
+    expect(requests[1]).not.toContain("卡纸");
+    // 新批完成：按新输出版本记 1 行完成水位；组仍为零（空组响应）。
+    await until(() => services.evidenceOrganizeRunner.pendingCount() === 0, 3000);
+    const finalWatermarkRows = (
+      services.collab as unknown as {
+        db: { prepare: (s: string) => { get: (...a: never[]) => { c: number } } };
+      }
+    ).db
+      .prepare("SELECT COUNT(*) AS c FROM evidence_watermarks")
+      .get() as { c: number };
+    expect(finalWatermarkRows.c).toBe(1);
     model.stop();
   });
 
