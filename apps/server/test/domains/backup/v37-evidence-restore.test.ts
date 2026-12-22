@@ -17,32 +17,34 @@ import { BackupService } from "../../../src/domains/backup/index.js";
  * - 2.2.x 旧包（证据八表出现前）恢复 → 恰好一行 `restore` 起点，实扫再记；
  * - 2.3.0 新包（含实际证据表为空的空库）恢复 → 零插入，不误记 2.2 起点。
  * 归档手工合成（manifest + .cheeses/collab.sqlite，逐文件 sha256 校验口径一致），
- * 全部夹具跑 `os.tmpdir()`。
+ * 全部夹具跑 `os.tmpdir()`。Windows 兼容：所有 SQLite 句柄在 afterEach 目录清理前
+ * 可靠关闭（仓库既有 openEngines/openStores 模式），测试体不做提前 rmSync。
  */
 
 const engines: CollabSqliteEngine[] = [];
+const stores: SqliteFtsReadModelStore[] = [];
 const tmpDirs: string[] = [];
 
 afterEach(() => {
   for (const engine of engines.splice(0)) {
     engine.close();
   }
+  for (const store of stores.splice(0)) {
+    store.close();
+  }
   for (const dir of tmpDirs.splice(0)) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-function makeTargetVault(): {
-  realDir: string;
-  service: BackupService;
-  collab: CollabSqliteEngine;
-} {
+function makeTargetVault(): { service: BackupService; collab: CollabSqliteEngine } {
   const vault = createTempVault("cheeses-evidence-restore-");
   tmpDirs.push(vault.dir);
   const collab = CollabSqliteEngine.open(vault.realDir);
   engines.push(collab);
   const auditChain = new AuditChainManager(vault.realDir, collab);
   const store = new SqliteFtsReadModelStore(vault.realDir);
+  stores.push(store);
   const command = new CommandService(vault.realDir, store, collab, auditChain);
   const service = new BackupService({
     libraryRealDir: vault.realDir,
@@ -51,7 +53,7 @@ function makeTargetVault(): {
     store,
     libraryId: "lib-target",
   });
-  return { realDir: vault.realDir, service, collab };
+  return { service, collab };
 }
 
 /** 合成最小备份归档：空 collab 快照 + 指定 schema 版本的清单。 */
@@ -89,7 +91,7 @@ async function buildArchive(collabSchemaVersion: string): Promise<Buffer> {
 
 describe("v3.7 W2 恢复历史起点按清单版本判定", () => {
   it("恢复 2.2.0 旧包：恰有一行 restore 历史起点", async () => {
-    const { realDir, service, collab } = makeTargetVault();
+    const { service, collab } = makeTargetVault();
     const archive = await buildArchive("2.2.0");
     const sha = crypto.createHash("sha256").update(archive).digest("hex");
     const result = await service.runRestore(new Uint8Array(archive), sha, LOCAL_OWNER_AUTH_CONTEXT);
@@ -101,11 +103,10 @@ describe("v3.7 W2 恢复历史起点按清单版本判定", () => {
       .all() as Array<{ reason: string; started_at: string }>;
     expect(rows).toHaveLength(1);
     expect(rows[0]?.reason).toBe("restore");
-    fs.rmSync(realDir, { recursive: true, force: true });
   });
 
   it("恢复实际为空的 2.3.0 新包：零历史起点插入", async () => {
-    const { realDir, service, collab } = makeTargetVault();
+    const { service, collab } = makeTargetVault();
     const archive = await buildArchive("2.3.0");
     const sha = crypto.createHash("sha256").update(archive).digest("hex");
     const result = await service.runRestore(new Uint8Array(archive), sha, LOCAL_OWNER_AUTH_CONTEXT);
@@ -120,6 +121,5 @@ describe("v3.7 W2 恢复历史起点按清单版本判定", () => {
         .prepare("SELECT COUNT(*) AS count FROM collab_schema_migrations WHERE version = '2.3.0'")
         .get(),
     ).toEqual({ count: 1 });
-    fs.rmSync(realDir, { recursive: true, force: true });
   });
 });
