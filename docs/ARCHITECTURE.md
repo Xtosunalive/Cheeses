@@ -23,7 +23,7 @@
 
 - **双权威物理隔离**：
   1. **知识真身（`ontology/*.yaml + concepts/*.md`）**：`ontology.yaml` 增可选 `concept_types[]`；`concepts/*.md` 增可选 `type?`（省略 = 未分类，旧库零迁移）；`decisions.yaml`（`DecisionEntrySchema.kind`）扩至 `concept | relation | dedupe | relation_suggestion`（缺省 `concept`）。
-  2. **协作事务权威库（`.cheeses/collab.sqlite`，永不自动删除）**：`org_* / accounts / auth_sessions / change_proposals (含 withdrawn/expired) / concept_revisions / activity_events / hash_audit_entries / mcp_tokens / system_change_cursors`；`v3.0` 采纳写盘完整复用 `change_proposals / concept_revisions / activity_events / hash_audit_entries`。
+  2. **协作事务权威库（`.cheeses/collab.sqlite`，永不自动删除）**：`org_* / accounts / auth_sessions / change_proposals (含 withdrawn/expired) / concept_revisions / activity_events / hash_audit_entries / mcp_tokens / system_change_cursors`；`v3.0` 采纳写盘完整复用 `change_proposals / concept_revisions / activity_events / hash_audit_entries`；`v3.7` 前向迁移至 `2.3.0` 新增历史证据八表（`source_versions / evidence_records / evidence_groups / evidence_group_members / evidence_events / evidence_watermarks / source_sequence_counters / evidence_history_starts`，ADR-118–120）：每库观察序号与源版本、只存片段的证据记录、候选证据组与事件候选（程序校验，不进正式区）、独立水位与历史起点，随整库快照进备份；历史写入由扫描回调自动执行，不经正式写队列、不写正式真身，审计归属 `collab.sqlite`；`index.sqlite` 不承载历史，重建不碰。
   3. **派生索引与缓冲库**。`.cheeses/index.sqlite` 保留既有检索、发现任务与运行缓冲职责。文档正文从已有读模型按原始行读取，原段与全文索引按内容变化增量更新。双链与本地 Markdown 链接依原文重建，正反向读取同一份结果。
   4. **文档引用的来源**。按 ADR-116，活动库内的正反向读取共享每处链接记录，按目标建立反查索引。服务重启从当前笔记重建，切库释放。保持常规备份恢复，不新增持久关系表或历史数据处理。
   5. **本机私有安全层（`.gitignore`）**：`.cheeses/local-security.json`（`0600`，存模型密钥、脱敏开关与 `org_directory_items` 本机只读词源缓存，零出域；人员权威仍在 `collab.sqlite` 的 `org_users`，`org-pii-bridge.ts` 只读查询消歧）+ `.env`。
@@ -68,10 +68,10 @@
 
 ```text
 cheeses/
-├── packages/shared/src/                 # Zod v4 共享契约（entities〔含 isCertifiedValidConcept 与可选 type?〕/ entities-governance / discovery-jobs / passages / api/*）
+├── packages/shared/src/                 # Zod v4 共享契约（entities〔含 isCertifiedValidConcept 与可选 type?〕/ entities-governance / evidence〔v3.7 历史证据七 Schema〕/ discovery-jobs / passages / api/*）
 ├── apps/server/src/
 │   ├── boot/                            # 启动自检（遗留 running DiscoveryJob → interrupted 原子回收；library-switch-gate 单活切库并发门）
-│   ├── core/                            # 【Rule 1 禁导 domains/*】auth-* / policy / risk-policy / action-factory / merge / validator* / collab-sqlite-* / sqlite-* / command* / audit-chain / backup-fs / passage-parser
+│   ├── core/                            # 【Rule 1 禁导 domains/*】auth-* / policy / risk-policy / action-factory / merge / validator* / collab-sqlite-*（含 v3.7 collab-evidence-schema 历史证据 DDL）/ sqlite-* / command* / audit-chain / backup-fs / passage-parser
 │   ├── domains/                         # 【Rule 5 门面隔离 + Rule 5c 域间无环】
 │   │   ├── passages/                    # 检索、共同线索和问题文件，禁止调用写命令
 │   │   ├── assist/                      # 【v3.0 新，Rule 3 禁导 command】dedupe-detector / relation-suggester / cleanup-scanner / index

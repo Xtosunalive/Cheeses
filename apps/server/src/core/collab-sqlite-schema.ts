@@ -3,13 +3,19 @@
  * - `2.0.0`：M15 初版（10 张权威表）；
  * - `2.1.0`：M18（ADR-094）`mcp_tokens` 增 `last_used_at` 列；
  * - `2.2.0`：M20（ADR-100 / MCP-L2-A1）`mcp_tokens` 增 `expires_at TEXT` 可空列
- *   （旧令牌默认 `NULL` 永不过期，经 openRaw 内的 pragma 守卫原地无损前向迁移）。
+ *   （旧令牌默认 `NULL` 永不过期，经 openRaw 内的 pragma 守卫原地无损前向迁移）；
+ * - `2.3.0`：v3.7（ADR-118–120）历史证据八表（DDL 真身见 `collab-evidence-schema.ts`，
+ *   幂等 `CREATE IF NOT EXISTS`，旧 2.2.0 库原地无损前向迁移）。
  */
-export const COLLAB_SCHEMA_VERSION = "2.2.0" as const;
+import { COLLAB_EVIDENCE_DDL_STATEMENTS } from "./collab-evidence-schema.js";
+
+export const COLLAB_SCHEMA_VERSION = "2.3.0" as const;
 
 /**
- * 前向迁移清单（旧库 `mcp_tokens` 表已存在时 `CREATE TABLE IF NOT EXISTS` 为 no-op，
- * 需 pragma 守卫补列；新库 DDL 已含列时幂等跳过）。
+ * 前向迁移注册清单（版本账元数据）：`statements` 记录该版本引入的 DDL 归属，供追溯核对；
+ * 实际建表唯一路径是 `COLLAB_DDL_STATEMENTS`（openRaw 单事务执行一次，幂等 CREATE IF
+ * NOT EXISTS），因此 statements 不在 openRaw 重复执行。`columnPresentGuards` 为唯一例外：
+ * 旧表已存在时 `CREATE TABLE IF NOT EXISTS` 不会补列，须 pragma 守卫原地无损 ALTER。
  */
 export const COLLAB_MIGRATIONS: readonly {
   readonly version: string;
@@ -41,6 +47,11 @@ export const COLLAB_MIGRATIONS: readonly {
         statement: "ALTER TABLE mcp_tokens ADD COLUMN expires_at TEXT",
       },
     ],
+  },
+  {
+    version: "2.3.0",
+    statements: COLLAB_EVIDENCE_DDL_STATEMENTS,
+    columnPresentGuards: [],
   },
 ];
 
@@ -167,4 +178,6 @@ END`,
   version TEXT PRIMARY KEY,
   applied_at TEXT NOT NULL
 )`,
+  // v3.7（ADR-118–120）历史证据八表：新库直建；旧库经 2.3.0 迁移补建（同一批幂等 DDL）。
+  ...COLLAB_EVIDENCE_DDL_STATEMENTS,
 ];

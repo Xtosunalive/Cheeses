@@ -83,7 +83,7 @@ describe("collab.sqlite 2.2.0 升版与命名令牌有效期（M20 / MCP-L2-A1�
     const versions = engine.db
       .prepare("SELECT version FROM collab_schema_migrations ORDER BY version")
       .all() as Array<{ version: string }>;
-    expect(versions.map((r) => r.version)).toEqual(["2.1.0", "2.2.0"]);
+    expect(versions.map((r) => r.version)).toEqual(["2.1.0", "2.3.0"]);
   });
 
   it("enforces expires_at in findActiveMcpTokenByHash while allowing NULL (never expires)", () => {

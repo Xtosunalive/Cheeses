@@ -63,23 +63,34 @@ export class CollabSqliteEngine {
     db.pragma("synchronous = NORMAL");
     db.pragma("busy_timeout = 5000");
     db.pragma("foreign_keys = ON");
-    for (const ddl of COLLAB_DDL_STATEMENTS) {
-      db.exec(ddl);
-    }
-    // 前向迁移（collab.sqlite 永不自动删除，旧库原地无损升版）：pragma 守卫幂等补列。
-    for (const migration of COLLAB_MIGRATIONS) {
-      for (const guard of migration.columnPresentGuards) {
-        const columns = (db.pragma(`table_info("${guard.table}")`) as Array<{ name: string }>).map(
-          (column) => column.name,
-        );
-        if (!columns.includes(guard.column)) {
-          db.exec(guard.statement);
+    // 建表与前向迁移合并为单事务（DDL 在 SQLite 中可回滚）：任何语句失败（如旧库存在
+    // 冲突表结构）都整体回滚——新表、补列与迁移账一并撤销；失败即关库避免悬置句柄，
+    // 下次打开按原库形态重试；collab.sqlite 永不自动删除，旧库原地无损升版（ADR-118）。
+    // DDL 唯一创建路径：全部建表语句只由 COLLAB_DDL_STATEMENTS 在此执行一次；
+    // COLLAB_MIGRATIONS[].statements 仅为版本注册清单（元数据），不再重复执行。
+    try {
+      db.transaction(() => {
+        for (const ddl of COLLAB_DDL_STATEMENTS) {
+          db.exec(ddl);
         }
-      }
+        for (const migration of COLLAB_MIGRATIONS) {
+          for (const guard of migration.columnPresentGuards) {
+            const columns = (
+              db.pragma(`table_info("${guard.table}")`) as Array<{ name: string }>
+            ).map((column) => column.name);
+            if (!columns.includes(guard.column)) {
+              db.exec(guard.statement);
+            }
+          }
+        }
+        db.prepare(
+          "INSERT OR IGNORE INTO collab_schema_migrations (version, applied_at) VALUES (?, ?)",
+        ).run(COLLAB_SCHEMA_VERSION, new Date().toISOString());
+      })();
+    } catch (error) {
+      db.close();
+      throw error;
     }
-    db.prepare(
-      "INSERT OR IGNORE INTO collab_schema_migrations (version, applied_at) VALUES (?, ?)",
-    ).run(COLLAB_SCHEMA_VERSION, new Date().toISOString());
     return db;
   }
 

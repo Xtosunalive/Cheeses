@@ -1341,6 +1341,10 @@
           "text": "EvidenceSchema"
         },
         {
+          "file": "packages/shared/src/evidence.ts",
+          "text": "EvidenceRecordSchema"
+        },
+        {
           "file": "apps/server/src/core/validator-ai.ts",
           "text": "verifyEvidenceByteLevel"
         },
@@ -1361,6 +1365,7 @@
         "apps/server/src/domains/documents/scan.ts",
         "apps/server/src/core/loader-wiki-sources.ts",
         "packages/shared/src/entities.ts",
+        "packages/shared/src/evidence.ts",
         "apps/server/src/core/validator-ai.ts",
         "apps/server/src/core/evidence-paths.ts",
         "apps/server/src/core/concept-evidence-paths.ts",
@@ -1371,7 +1376,8 @@
         "apps/server/test/core/concept-evidence-paths.test.ts",
         "apps/server/test/api/concept-evidence-path-refresh.test.ts",
         "apps/server/test/api/pending-evidence-path-refresh.test.ts",
-        "apps/server/test/api/evidence-pruning.test.ts"
+        "apps/server/test/api/evidence-pruning.test.ts",
+        "packages/shared/test/evidence.test.ts"
       ],
       "contracts": [
         "docs/contracts/01-需求与黄金剧本.md",
@@ -1379,7 +1385,8 @@
       ],
       "invariants": [
         "单行校验要求非空摘录逐字出现在指定行，函数本身只接收上下文和定位等输入",
-        "同身份移动按文档 ID 校正正式与候选证据路径，保留其余正文"
+        "同身份移动按文档 ID 校正正式与候选证据路径，保留其余正文",
+        "历史证据 Schema 拒绝缺字段、非法状态与重复越权成员，旧 EvidenceSchema 保持兼容"
       ],
       "depends_on": [
         "source.identity"
@@ -2088,7 +2095,8 @@
       ],
       "invariants": [
         "正式写经 CommandService 串行，校验调用人和风险级别，磁盘冲突拒绝覆盖",
-        "审计链保留操作者与动作，请求关联标识支持追查"
+        "审计链保留操作者与动作，请求关联标识支持追查",
+        "历史证据自动写入不经正式写队列与 CommandService、不改写正式真身，审计归属 collab 权威库"
       ],
       "depends_on": [
         "org-security",
@@ -2126,18 +2134,24 @@
         {
           "file": "apps/server/src/core/collab-sqlite-schema.ts",
           "text": "COLLAB_DDL_STATEMENTS"
+        },
+        {
+          "file": "apps/server/src/core/collab-evidence-schema.ts",
+          "text": "COLLAB_EVIDENCE_DDL_STATEMENTS"
         }
       ],
       "protected_paths": [
         "apps/server/src/core/collab-token-ops.ts",
         "apps/server/src/core/collab-proposal-ops.ts",
         "apps/server/src/core/collab-sqlite-ops.ts",
-        "apps/server/src/core/collab-sqlite-schema.ts"
+        "apps/server/src/core/collab-sqlite-schema.ts",
+        "apps/server/src/core/collab-evidence-schema.ts"
       ],
       "tests": [
         "apps/server/test/core/m18-collab-tokens.test.ts",
         "apps/server/test/core/v22-collab-tokens-expiry.test.ts",
-        "apps/server/test/core/v2-foundation.test.ts"
+        "apps/server/test/core/v2-foundation.test.ts",
+        "apps/server/test/core/v37-collab-evidence-schema.test.ts"
       ],
       "contracts": [
         "docs/contracts/01-需求与黄金剧本.md",
@@ -2146,7 +2160,9 @@
       ],
       "invariants": [
         "协作权威数据与派生索引物理分离，collab.sqlite 不随索引自愈删除",
-        "旧库原地迁移保留令牌行，令牌只持久化摘要"
+        "旧库原地迁移保留令牌行，令牌只持久化摘要",
+        "历史证据八表只存片段且为权威数据，建表与迁移单事务失败整体回滚可重试",
+        "观察序号每库单调递增按 (library_id, source_sequence) 唯一，成员与事件引用不得跨库或伪造"
       ],
       "depends_on": []
     },
@@ -2197,7 +2213,8 @@
         "apps/server/test/domains/backup/backup-service.test.ts",
         "apps/server/test/core/backup-members.test.ts",
         "apps/server/test/core/v2-foundation.test.ts",
-        "apps/server/test/api/v2-auth-org-backup-audit.test.ts"
+        "apps/server/test/api/v2-auth-org-backup-audit.test.ts",
+        "apps/server/test/core/v37-collab-evidence-schema.test.ts"
       ],
       "contracts": [
         "docs/contracts/01-需求与黄金剧本.md",
@@ -2206,7 +2223,8 @@
       ],
       "invariants": [
         "R11 已并入 R19，整包含真身与协作快照，派生索引不在恢复清单内",
-        "Owner 恢复核对预检指纹并串行执行，保留较新的原始笔记，重建读模型"
+        "Owner 恢复核对预检指纹并串行执行，保留较新的原始笔记，重建读模型",
+        "整库快照含历史证据八表并剔除 auth_sessions（恢复链与重验 W2 起另行验收）"
       ],
       "depends_on": [
         "storage.collab",
