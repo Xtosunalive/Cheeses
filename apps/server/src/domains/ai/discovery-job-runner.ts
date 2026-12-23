@@ -22,6 +22,8 @@ import {
 } from "./discovery-job-worker.js";
 import type { DiscoveryLlmCaller } from "./discovery-llm-call.js";
 import {
+  type DiscoveryHistorySupplementRef,
+  type DiscoveryHistorySupplementService,
   type RunTotals,
   emptyRunTotals,
   resolveAuthorizedScopeDocuments,
@@ -30,17 +32,14 @@ import { callChatCompletion } from "./llm-client.js";
 import { resolveEffectiveModelConfig } from "./model-config.js";
 import type { PiiGuard } from "./pii-guard.js";
 import {
-  classifyDocCompileState,
   computeDiscoveryModelFingerprint,
   computePiiPolicyHash,
+  isDiscoveryRunCandidate,
 } from "./watermark.js";
 
 /**
- * v3.0 M22 单飞异步批量发现作业执行器（`VAL-16` / `AC-R9-11~13` / `EC-21~22`）：
- * - 单飞硬锁（P1 #3 与同步管线共享互斥）：运行中重入抛 `409 DISCOVERY_JOB_ACTIVE`；
- * - 块级并发上限 2、运行期单文档瞬时故障自动重试上限 2 次、进度仅提交后递增；
- * - 块级缓存 `(doc_hash, chunk_index, model_id, prompt_ver)` 命中跳过 LLM；
- * - 终态回写 `ai_runs` 历史审计并以 `job_id` 关联，禁止双表竞争真值。
+ * v3.0 M22 单飞异步批量发现作业执行器（VAL-16 / EC-21~22）：单飞硬锁；块级并发 2、
+ * 瞬时故障重试 ≤2、块缓存命中跳过 LLM；终态回写 ai_runs，禁止双表竞争真值。
  */
 
 export interface DiscoveryJobRunnerDeps {
@@ -50,14 +49,15 @@ export interface DiscoveryJobRunnerDeps {
   readonly callLlm?: DiscoveryLlmCaller;
   readonly clusteringLlm?: DiscoveryLlmCaller;
   readonly retryDelayMs?: number;
+  /** v3.7 W5：历史补料服务（与直接管线共用同一组合根实例；缺省零补料）。 */
+  readonly historySupplement?: DiscoveryHistorySupplementService;
 }
-
+/** 水位基线：最新终态运行的 doc_hashes（与直接管线同口径）。 */
 function resolveBaselineWatermarks(store: ReadModelStore): Readonly<Record<string, string>> {
   const latest = store.getLatestAiRun();
-  if (latest && latest.status !== "running") {
-    return latest.doc_hashes;
-  }
-  return store.getLatestCompletedRun("discovery")?.doc_hashes ?? {};
+  return latest && latest.status !== "running"
+    ? latest.doc_hashes
+    : (store.getLatestCompletedRun("discovery")?.doc_hashes ?? {});
 }
 
 export class DiscoveryJobRunner {
@@ -68,6 +68,7 @@ export class DiscoveryJobRunner {
   private readonly clusteringLlm: DiscoveryLlmCaller;
   private readonly auditor: DiscoveryRunAuditor;
   private readonly retryDelayMs: number;
+  private historySupplement: DiscoveryHistorySupplementService | null;
   private activeJobId: string | null = null;
   private readonly runningPromises = new Map<string, Promise<DiscoveryJob>>();
   /** P1 #3（复核修订）：同步管线运行中探针（组合根注入，运行中抛 409 DISCOVERY_JOB_ACTIVE）。 */
@@ -81,8 +82,13 @@ export class DiscoveryJobRunner {
     this.clusteringLlm = deps.clusteringLlm ?? this.callLlm;
     this.auditor = new DiscoveryRunAuditLog(deps.store);
     this.retryDelayMs = deps.retryDelayMs ?? 150;
+    this.historySupplement = deps.historySupplement ?? null;
   }
 
+  /** 组合根注入历史补料服务（documents 域实现；传 null 即停用补料）。 */
+  setHistorySupplementProvider(provider: DiscoveryHistorySupplementService | null): void {
+    this.historySupplement = provider;
+  }
   setAuditRetentionResolver(resolver: (() => number) | null): void {
     this.auditor.setRetentionResolver(resolver);
   }
@@ -163,18 +169,21 @@ export class DiscoveryJobRunner {
     const piiPolicyHash = this.security ? computePiiPolicyHash(this.security.getPiiConfig()) : "";
     const modelFingerprint = computeDiscoveryModelFingerprint(slot);
     const processedHashes = input.force ? {} : resolveBaselineWatermarks(this.store);
+    // 单篇任务沿用「显式指定即处理」；增量任务走共享候选判定（历史资格指纹一致即复用缓存）。
     const candidates = documents.filter(
       (doc) =>
-        doc.content_markdown !== undefined &&
-        (input.force === true ||
-          input.scope === "document" ||
-          classifyDocCompileState(
-            doc.document.id,
-            doc.document.content_hash,
-            processedHashes,
-            piiPolicyHash,
-            modelFingerprint,
-          ) === "pending"),
+        input.scope === "document" ||
+        isDiscoveryRunCandidate({
+          documentId: doc.document.id,
+          contentHash: doc.document.content_hash,
+          hasContent: doc.content_markdown !== undefined,
+          force: input.force === true,
+          processedHashes,
+          piiPolicyHash,
+          modelFingerprint,
+          historyFingerprint:
+            this.historySupplement?.historyWatermarkFor?.(doc.document.id) ?? null,
+        }),
     );
 
     const now = new Date().toISOString();
@@ -273,7 +282,7 @@ export class DiscoveryJobRunner {
         piiConfig?.enabled_for_cloud && piiConfig.mode === "skip_document",
       );
 
-      const { plans, skippedOrEmptyDocs } = buildCandidateDocumentPlans({
+      const { plans, skippedOrEmptyDocs } = await buildCandidateDocumentPlans({
         store: this.store,
         candidates: params.candidates,
         certified,
@@ -285,6 +294,8 @@ export class DiscoveryJobRunner {
         auditor: this.auditor,
         totals,
         skippedPlanHashes,
+        historySupplement: this.historySupplement?.resolve,
+        historyWatermarkFor: this.historySupplement?.historyWatermarkFor,
       });
       committedDocs += skippedOrEmptyDocs;
 
@@ -314,6 +325,8 @@ export class DiscoveryJobRunner {
           promptVer,
           bypassRead: params.input.force === true,
         },
+        historyRecheck: async (supplement: DiscoveryHistorySupplementRef) =>
+          (await this.historySupplement?.recheck(supplement)) ?? null,
       };
 
       const pushProgress = () => {

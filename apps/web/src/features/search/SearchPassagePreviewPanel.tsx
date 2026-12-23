@@ -1,6 +1,10 @@
 import { ObsidianFileActions, SidePanel, SidePanelSection } from "@/components/shell/SidePanel";
 import { PiiBadge } from "@/components/shell/StatusBadge";
-import { DocumentDomainsSection, DocumentFrontmatterSection } from "@/features/sources";
+import {
+  DocumentDomainsSection,
+  DocumentFrontmatterSection,
+  OriginalComparison,
+} from "@/features/sources";
 import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import type { PassageRecord } from "@cheeses/shared";
@@ -11,6 +15,10 @@ import { PASSAGE_KIND_LABELS } from "./search-workbench-helpers";
 
 export interface SearchPassagePreviewPanelProps {
   passage: PassageRecord;
+  /** v3.7 W5：出处返回态——对照原句折叠直接展开（返回可接着看原结果）。 */
+  expandComparisonQuotes?: boolean;
+  /** v3.7 W5：对照原文出处跳转（包装记忆返回标记后再走常规打开）。 */
+  onOpenComparisonTarget?: (documentId: string, lineNo?: number) => void;
   libraryName?: string;
   onClose?: () => void;
   onOpenDocument: (documentId: string, lineNo?: number) => void;
@@ -26,6 +34,8 @@ export interface SearchPassagePreviewPanelProps {
  */
 export function SearchPassagePreviewPanel({
   passage,
+  expandComparisonQuotes,
+  onOpenComparisonTarget,
   libraryName,
   onClose,
   onOpenDocument,
@@ -168,6 +178,19 @@ export function SearchPassagePreviewPanel({
             </div>
           </SidePanelSection>
         ) : null}
+
+        {/*
+          v3.7 W5（UI-R21-01）：原段元信息与 Obsidian 操作之后的「对照原文」。
+          零组按签收样稿呈现真空态；回源复核失败在原处提示；切对象随 key 丢弃旧内容。
+        */}
+        <OriginalComparison
+          documentId={passage.document_id}
+          path={passage.relative_path}
+          passage={passage}
+          expandQuotes={expandComparisonQuotes}
+          onOpenDocument={onOpenComparisonTarget ?? onOpenDocument}
+          onJumpCurrentLine={undefined}
+        />
 
         {detailQuery.isLoading ? (
           <div className="flex justify-center py-6">

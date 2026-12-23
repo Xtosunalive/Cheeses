@@ -1,23 +1,32 @@
 import crypto from "node:crypto";
 import { CheesesError } from "@cheeses/shared";
 import {
-  type EvidenceEventMemberFacts,
-  evaluateEvidenceEventCandidate,
-} from "./collab-evidence-event-state.js";
+  type EvidenceEventReverifyRow,
+  getMemberFacts,
+  listLivePriorPairEvents,
+  reverifyEventRowsInTx,
+} from "./collab-evidence-event-reverify.js";
+import { evaluateEvidenceEventCandidate } from "./collab-evidence-event-state.js";
 import type { CollabSqliteEngine } from "./collab-sqlite-ops.js";
 import type { SqlitePassageEngine } from "./sqlite-passage-ops.js";
 
 /**
  * v3.7 W4 F3 事件候选写入层（UI-R24-03 / ADR-120；纯状态机真身见
- * `collab-evidence-event-state.ts`，失效降级引擎见 `collab-evidence-event-invalidate.ts`）：
+ * `collab-evidence-event-state.ts`，失效降级引擎见 `collab-evidence-event-invalidate.ts`，
+ * 行级复验真身见 `collab-evidence-event-reverify.ts`）：
  * - **落库**：候选组完成（共享 Schema、成员哈希、指纹、水位四条件齐备，W3 闸门）时，
  *   组事务内写入模型建议的事件候选：source/target 解析为本组成员的 evidence_id 与
  *   source_sequence；同一来源+类型+目标只记一次且**库级跨组生效**（UI-R24-02 /
  *   AC-R24-03「各句只列一次」）——同库任一组既有存活事件即重复，重复候选落 rejected 行
  *   `EVIDENCE_EVENT_DUPLICATE:<id>` 可追溯，存活事件只记一次；
- * - 目标可具体到先前一对：组内恰有一条 structurally_valid 前序事件以新事件目标为源时
- *   自动接 `depends_on_event_id`（歧义不接；争议/失效事件不作依据，AC-R24-03）；
+ * - 目标可具体到先前一对：库级恰有一条 structurally_valid 前序事件以新事件目标为源
+ *   且在本组时自动接 `depends_on_event_id`；库级 ≥2 条即归属不唯一——新事件落
+ *   needs_review（TARGET_AMBIGUOUS）且不绑定（争议/失效事件不作依据，UI-R24-02
+ *   「归属不唯一留待核对」，禁止以序号/文本/先后盲选某一对）；
  *   前序依赖只指向事务内已写入的事件，天然无环；
+ * - **晚到第二对即时降级**（v3.7 B fix，#177）：新存活前序对落库时立即以其 source
+ *   为目标重核库内非终态事件——原「唯一绑定」不再唯一即刻退回待核，不依赖下一次
+ *   无关失效触发（行级复验真身见 `collab-evidence-event-reverify.ts`）。
  * - 模型 topic/rationale 不落库，事件 rationale 恒空串；「批内正文日期分先后」由
  *   注入的 passages 日期解析器提供（缺省日期未知 → 初始批内更正一律待核对，绝不猜测）；
  * - 成员/组伪造在事务内直接抛错（与 W3 同口径：任一失败整体回滚，绝不留半组）；
@@ -60,65 +69,6 @@ export function createPassageEventDateResolver(
     }
     return dates.size === 1 ? (dates.values().next().value as string) : null;
   };
-}
-
-interface MemberFactRow {
-  readonly document_id: string;
-  readonly source_sequence: number;
-  readonly start_line: number;
-  readonly end_line: number;
-  readonly initial_batch: number;
-}
-
-/** 成员事实装配：记录行 + 观察行（初始批标识）+ 正文日期（解析器可选）。 */
-export function getMemberFacts(
-  collab: CollabSqliteEngine,
-  libraryId: string,
-  evidenceId: string,
-  resolveDate?: EvidenceEventDateResolver,
-): EvidenceEventMemberFacts | null {
-  const row = collab.db
-    .prepare(
-      `SELECT r.document_id, r.source_sequence, r.start_line, r.end_line, v.initial_batch
-       FROM evidence_records r
-       JOIN source_versions v
-         ON v.library_id = r.library_id AND v.document_id = r.document_id
-        AND v.source_sequence = r.source_sequence AND v.content_hash = r.content_hash
-       WHERE r.library_id = ? AND r.evidence_id = ?`,
-    )
-    .get(libraryId, evidenceId) as MemberFactRow | undefined;
-  if (!row) return null;
-  const eventDate = resolveDate ? resolveDate(row.document_id, row.start_line, row.end_line) : null;
-  return {
-    evidenceId,
-    sourceSequence: Number(row.source_sequence),
-    initialBatch: Number(row.initial_batch) === 1,
-    eventDate: eventDate ?? null,
-  };
-}
-
-interface LiveEventRow {
-  readonly event_id: string;
-  readonly event_type: string;
-  readonly status: string;
-  readonly source_evidence_id: string;
-  readonly target_evidence_id: string | null;
-}
-
-/** 组内存活事件（proposed / structurally_valid / needs_review）：depends_on 依赖解析依据。 */
-function listLiveEvents(
-  collab: CollabSqliteEngine,
-  libraryId: string,
-  groupId: string,
-): LiveEventRow[] {
-  return collab.db
-    .prepare(
-      `SELECT event_id, event_type, status, source_evidence_id, target_evidence_id
-       FROM evidence_events
-       WHERE library_id = ? AND group_id = ?
-         AND status IN ('proposed', 'structurally_valid', 'needs_review')`,
-    )
-    .all(libraryId, groupId) as LiveEventRow[];
 }
 
 /**
@@ -248,6 +198,7 @@ export function insertGroupEventCandidatesInTx(
         `事件目标未登记为真实证据片段（事务回滚）：${targetId}`,
       );
     }
+    const targetPriorPairs = targetId ? listLivePriorPairEvents(collab, libraryId, targetId) : [];
     const duplicateOfEventId = findLiveDuplicateEventId(
       collab,
       libraryId,
@@ -255,23 +206,24 @@ export function insertGroupEventCandidatesInTx(
       candidate.eventType,
       targetId,
     );
+    // 「目标可具体到先前一对」的可绑定性与归属唯一性同判：depends_on 是同组外键，
+    // 跨组唯一前序不可绑定——依赖无法确定，与多目标同口径保守明确待核
+    //（UI-R24-02/03；绝不盲选绑定，也绝不把依赖未定的事件当无依赖已定事件落存活）。
+    const targetPriorPairBindable =
+      targetPriorPairs.length === 1 && targetPriorPairs[0]!.group_id === candidate.groupId;
     const verdict = evaluateEvidenceEventCandidate({
       eventType: candidate.eventType,
       source: sourceFacts,
       target: targetFacts,
       duplicateOfEventId,
+      targetPriorPairCount: targetPriorPairs.length,
+      targetPriorPairBindable,
     });
     let dependsOnEventId: string | null = null;
-    if (targetId != null && verdict.status !== "rejected") {
-      // 「目标可具体到先前一对」：前序依赖只认带成对 target 的存活可追溯事件
-      //（observed 基线不是一对；争议与失效事件不作依据，AC-R24-03）。
-      const priorPairEvents = listLiveEvents(collab, libraryId, candidate.groupId).filter(
-        (event) =>
-          event.status === "structurally_valid" &&
-          event.target_evidence_id != null &&
-          event.source_evidence_id === targetId,
-      );
-      if (priorPairEvents.length === 1) dependsOnEventId = priorPairEvents[0]!.event_id;
+    if (targetId != null && verdict.status !== "rejected" && targetPriorPairs.length === 1) {
+      // 唯一前序可绑定（恰一条且在本组）才接 depends_on；不可绑定/归属不唯一绝不绑定。
+      const prior = targetPriorPairs[0]!;
+      if (targetPriorPairBindable) dependsOnEventId = prior.event_id;
     }
     const eventId = `ee_${crypto.randomUUID()}`;
     collab.db
@@ -292,6 +244,22 @@ export function insertGroupEventCandidatesInTx(
       );
     if (verdict.status === "rejected") rejectedCount += 1;
     else insertedCount += 1;
+    if (verdict.status === "structurally_valid" && targetId != null) {
+      // v3.7 B fix（#177 晚到第二对即时降级）：新存活前序对（source→target）落库即重核
+      // 全库以其 source 为目标成员的非终态事件——第二对到达使原「唯一绑定」不再唯一，
+      // 不等下一次无关失效才暴露。与失效引擎共用同一行级复验真身（同组/跨组、目标
+      // 先后次序一律按当前事实重算；只降不升护栏防后续撤销反向提升）。
+      const targetingRows = collab.db
+        .prepare(
+          `SELECT event_id, group_id, event_type, status, status_reason,
+                  source_evidence_id, target_evidence_id, depends_on_event_id
+           FROM evidence_events
+           WHERE library_id = ? AND status NOT IN ('stale', 'rejected')
+             AND target_evidence_id = ?`,
+        )
+        .all(libraryId, candidate.sourceEvidenceId) as EvidenceEventReverifyRow[];
+      reverifyEventRowsInTx(collab, libraryId, targetingRows, new Set(), deps.resolveEventDate, []);
+    }
   }
   return { insertedCount, rejectedCount };
 }

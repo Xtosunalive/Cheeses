@@ -5,6 +5,7 @@ import {
   classifyDocCompileState,
   computeDiscoveryModelFingerprint,
   computePiiPolicyHash,
+  isDiscoveryRunCandidate,
 } from "./watermark.js";
 
 /**
@@ -61,6 +62,8 @@ export function resolveDiscoveryWatermarkStage(input: {
   readonly slot: ReturnType<typeof resolveEffectiveModelConfig>["slot"];
   readonly documents: readonly RuntimeDocument[];
   readonly force: boolean;
+  /** v3.7 W5：本轮历史资格指纹（按文档判定补料资格；缺省零补料，既有行为零变化）。 */
+  readonly historyWatermarkFor?: (documentId: string) => string | null;
 }): {
   readonly piiPolicyHash: string;
   readonly modelFingerprint: string;
@@ -71,12 +74,19 @@ export function resolveDiscoveryWatermarkStage(input: {
   const modelFingerprint = computeDiscoveryModelFingerprint(input.slot);
   const baseline = input.force ? null : resolveBaselineWatermarks(input.store);
   const processedHashes = baseline?.doc_hashes ?? {};
-  const candidates = filterDiscoveryCandidates({
-    documents: input.documents,
-    force: input.force,
-    processedHashes,
-    piiPolicyHash,
-    modelFingerprint,
-  });
+  // 增量语义与既有四态一致；具备补料资格的「已完成」文档仅在水位未携带本次历史
+  // 资格指纹时回流一次（指纹一致即复用缓存，无资格文档保持既有增量与旧缓存不变）。
+  const candidates = input.documents.filter((doc) =>
+    isDiscoveryRunCandidate({
+      documentId: doc.document.id,
+      contentHash: doc.document.content_hash,
+      hasContent: doc.content_markdown !== undefined,
+      force: input.force,
+      processedHashes,
+      piiPolicyHash,
+      modelFingerprint,
+      historyFingerprint: input.historyWatermarkFor?.(doc.document.id) ?? null,
+    }),
+  );
   return { piiPolicyHash, modelFingerprint, processedHashes, candidates };
 }

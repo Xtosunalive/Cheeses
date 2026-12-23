@@ -17,12 +17,31 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createInteractiveQueryClient, setupDomShims } from "./helpers/ui-test-utils";
 
 vi.mock("@/lib/api-client", () => ({
+  ApiClientError: class ApiClientError extends Error {
+    constructor(
+      public status: number,
+      public code: string,
+      message: string,
+    ) {
+      super(message);
+    }
+  },
   apiClient: {
     getDocumentDetail: vi.fn(),
     search: vi.fn(async () => ({ concepts: [], documents: [] })),
     listDomains: vi.fn(async () => ({ domains: [] })),
     listConceptTypes: vi.fn(async () => ({ items: [] })),
     getConceptDetail: vi.fn(async () => null),
+    // v3.7 W5「对照原文」：本用例不涉证据组，返回空包即可（零组整块不渲染）。
+    getDocumentEvidencePack: vi.fn(async () => ({
+      pack: {
+        library_id: "lib",
+        generated_at: "2026-01-01T00:00:00.000Z",
+        history_started_at: null,
+        groups: [],
+        events: [],
+      },
+    })),
   },
 }));
 

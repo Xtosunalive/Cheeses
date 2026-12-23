@@ -9,6 +9,7 @@ import { DocumentFrontmatterSection } from "./DocumentFrontmatterSection";
 import { DocumentMentionedConceptsPanel } from "./DocumentMentionedConceptsPanel";
 import { DocumentPathRow } from "./DocumentPathRow";
 import { DocumentReferencesSection } from "./DocumentReferencesSection";
+import { OriginalComparison } from "./OriginalComparison";
 import type { DocumentMentionEntry } from "./document-mentions";
 
 export interface DocumentInspectorProps {
@@ -121,6 +122,17 @@ export function DocumentInspector({
               <div className="px-3 pb-3">
                 <DocumentReferencesSection
                   documentId={documentId}
+                  onOpenDocument={onOpenDocument}
+                  onJumpCurrentLine={onJumpCurrentLine}
+                />
+                {/*
+                  v3.7 W5（UI-R22-01）：本文引用与反向引用之后的「对照原文」——默认仅一行
+                  折叠控件，展开才请求；换文档随 key 恢复收起；零组时不渲染展开内容。
+                */}
+                <OriginalComparison
+                  key={documentId}
+                  documentId={documentId}
+                  path={relativePath}
                   onOpenDocument={onOpenDocument}
                   onJumpCurrentLine={onJumpCurrentLine}
                 />

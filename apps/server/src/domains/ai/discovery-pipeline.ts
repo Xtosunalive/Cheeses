@@ -10,6 +10,8 @@ import type { ReadModelStore } from "../../core/read-model.js";
 import { DiscoveryRunAuditLog, type DiscoveryRunAuditor } from "./discovery-audit.js";
 import type { DiscoveryLlmCaller } from "./discovery-llm-call.js";
 import {
+  type DiscoveryHistorySupplementRef,
+  type DiscoveryHistorySupplementService,
   type RunTotals,
   buildDiscoveryResponse,
   emptyRunTotals,
@@ -40,6 +42,11 @@ export interface DiscoveryPipelineDeps {
   readonly callLlm?: DiscoveryLlmCaller;
   /** 跨篇归并独立调用口（测试替身缝）；缺省回落 callLlm。 */
   readonly clusteringLlm?: DiscoveryLlmCaller;
+  /**
+   * v3.7 W5（UI-R9-03）：内置发现历史补料服务（组合根经 documents 域装配注入；
+   * 直接与后台作业共用同一实现）。缺省零补料，既有行为零变化。
+   */
+  readonly historySupplement?: DiscoveryHistorySupplementService;
 }
 
 export class DiscoveryPipeline {
@@ -50,6 +57,8 @@ export class DiscoveryPipeline {
   private readonly clusteringLlm: DiscoveryLlmCaller;
   private readonly auditor: DiscoveryRunAuditor;
   private currentRunId: string | null = null;
+  /** v3.7 W5：历史补料服务（组合根注入；缺省零补料）。 */
+  private historySupplement: DiscoveryHistorySupplementService | null;
   /** P1 #3（复核修订）：与 `DiscoveryJobRunner` 共享的单飞互斥锁（回调由组合根注入）。 */
   private assertNoActiveExternalJob: (() => void) | null = null;
 
@@ -59,7 +68,13 @@ export class DiscoveryPipeline {
     this.security = deps.security;
     this.callLlm = deps.callLlm ?? callChatCompletion;
     this.clusteringLlm = deps.clusteringLlm ?? this.callLlm;
+    this.historySupplement = deps.historySupplement ?? null;
     this.auditor = new DiscoveryRunAuditLog(deps.store);
+  }
+
+  /** 组合根注入历史补料服务（documents 域实现；传 null 即停用补料）。 */
+  setHistorySupplementProvider(provider: DiscoveryHistorySupplementService | null): void {
+    this.historySupplement = provider;
   }
 
   /** 组合根注入共享单飞锁探针：异步批量作业运行中时抛 `409 DISCOVERY_JOB_ACTIVE`。 */
@@ -85,6 +100,12 @@ export class DiscoveryPipeline {
   setAuditRetentionResolver(resolver: (() => number) | null): void {
     this.auditor.setRetentionResolver(resolver);
   }
+
+  /** W5：逐次重查并返回最新脱敏出站块；无服务即 null（携带补料的调用终止）。 */
+  private historyRecheck = async (
+    supplement: DiscoveryHistorySupplementRef,
+  ): Promise<DiscoveryHistorySupplementRef | null> =>
+    (await this.historySupplement?.recheck(supplement)) ?? null;
 
   /** 按需触发两阶段发现（路由入口）。全部提案仅落派生层。 */
   async runDiscovery(input: DiscoveryRunRequest): Promise<DiscoveryRunResponse> {
@@ -123,6 +144,7 @@ export class DiscoveryPipeline {
         slot,
         documents,
         force: input.force === true,
+        historyWatermarkFor: this.historySupplement?.historyWatermarkFor,
       });
 
     const runId = crypto.randomUUID();
@@ -163,8 +185,8 @@ export class DiscoveryPipeline {
       (def) => `- ${def.key}（${def.display_name}）`,
     );
 
-    // 3. 逐篇出域计划
-    const { plans, skippedPlanHashes } = buildDiscoveryChunkPlansStage({
+    // 3. 逐篇出域计划（含 W5 历史补料资格判定——计划期即本轮开始前快照）
+    const { plans, skippedPlanHashes } = await buildDiscoveryChunkPlansStage({
       store: this.store,
       security: this.security,
       piiGuard: this.piiGuard,
@@ -175,6 +197,8 @@ export class DiscoveryPipeline {
       egress,
       piiPolicyHash,
       totals,
+      historySupplement: this.historySupplement?.resolve,
+      historyWatermarkFor: this.historySupplement?.historyWatermarkFor,
     });
 
     // 4. 并发 2 执行块级调用 + 块缓存复用 + VAL-08 校验门 + 派生层落库
@@ -198,6 +222,7 @@ export class DiscoveryPipeline {
         certified,
         relationTypeLines,
         modelFingerprint,
+        historyRecheck: this.historyRecheck,
       });
     } catch (err) {
       this.currentRunId = null;

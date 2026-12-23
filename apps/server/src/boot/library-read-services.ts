@@ -1,4 +1,5 @@
 import type { AuditChainManager } from "../core/audit-chain.js";
+import { createPassageEventDateResolver } from "../core/collab-evidence-event-ops.js";
 import type { CollabSqliteEngine } from "../core/collab-sqlite-ops.js";
 import type { CommandService } from "../core/command.js";
 import type { LocalSecurityManager } from "../core/local-security.js";
@@ -10,6 +11,7 @@ import {
   DocumentReferencesService,
   type DocumentService,
   captureEvidenceForScan,
+  createEvidenceKnowledgePackService,
   createEvidenceReadBack,
   refreshDocumentLinkIndex,
 } from "../domains/documents/index.js";
@@ -122,6 +124,17 @@ export function createLibraryReadServices(deps: {
     }),
   };
 
+  // v3.7 W5（knowledge.pack / UI-R21-01 / UI-R22-01）：按读者动态构造的只读知识包
+  // （两处「对照原文」共用；逐请求投影，零组零存储写入；沿用 passages 事件日期解析）。
+  const evidencePack = createEvidenceKnowledgePackService({
+    store,
+    collab,
+    libraryId,
+    libraryRealDir,
+    maskText: (text) => ai.piiGuard.maskForDisplay(text),
+    resolveEventDate: createPassageEventDateResolver(store.passages),
+  });
+
   const resolveReadableTargets = (
     sourceDocId: string,
     startLine: number,
@@ -175,11 +188,15 @@ export function createLibraryReadServices(deps: {
     documentLinkIndex,
     documentReferences,
     evidenceReadBack,
+    evidencePack,
     get evidenceConsent() {
       return evidenceWiring.consent;
     },
     get evidenceOrganizeRunner() {
       return evidenceWiring.runner;
+    },
+    get evidenceHistorySupplement() {
+      return evidenceWiring.historySupplement;
     },
     ...passagesStack,
   };

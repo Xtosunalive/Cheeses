@@ -5,9 +5,10 @@ import type { SettingsPanel } from "@/lib/router";
 import { toast } from "@/lib/toast";
 import type { AiStatusResponse, UpdateAiPreferencesRequest } from "@cheeses/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, Empty, Spin, Switch, Typography, theme } from "antd";
+import { Alert, Button, Card, Divider, Empty, Spin, Switch, Typography, theme } from "antd";
 import { AiPromptCard } from "./AiPromptCard";
 import { AiScopeCard } from "./AiScopeCard";
+import { EvidenceOrganizeCard } from "./EvidenceOrganizeCard";
 
 /**
  * 设置 → 语义编译（ADR-058 / v1.3 ADR-073 / v3.0 M22 方案 1B 回归纯配置页）：
@@ -36,6 +37,19 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
     queryKey: queryKeys.accessPolicy,
     queryFn: apiClient.getAccessPolicy,
   });
+  // v3.7 W5（UI-R13-01）：自动整理新笔记真实接线——库显示名与目录树供卡片展示。
+  const librariesQuery = useQuery({
+    queryKey: queryKeys.libraries,
+    queryFn: () => apiClient.listLibraries(),
+  });
+  const treeQuery = useQuery({
+    queryKey: queryKeys.documentsTree(),
+    queryFn: () => apiClient.getDocumentsTree(),
+  });
+  const activeLibraryName =
+    librariesQuery.data?.libraries.find(
+      (library) => library.id === librariesQuery.data?.active_library_id,
+    )?.display_name ?? "";
 
   const prefsMutation = useMutation({
     mutationFn: (patch: UpdateAiPreferencesRequest) => apiClient.updateAiPreferences(patch),
@@ -140,6 +154,16 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
 
       <Card size="small" title="策略开关" data-testid="ai-preferences-card">
         <div className="flex flex-col gap-3">
+          {/*
+            v3.7 W5（UI-R13-01）：两种已配置模型共用一处的「自动整理新笔记」——
+            靠近允许范围（云端在 AiScopeCard 之下；本机独立选本库目录，绝不写云端范围）。
+          */}
+          <EvidenceOrganizeCard
+            destination={isLocalLoopback ? "local_loopback" : "cloud_api"}
+            directoryTree={treeQuery.data?.tree ?? []}
+            libraryName={activeLibraryName}
+          />
+          <Divider style={{ margin: 0 }} />
           <div className="flex items-start justify-between gap-4">
             <div className="space-y-0.5">
               <Typography.Text strong className="block">

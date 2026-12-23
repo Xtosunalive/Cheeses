@@ -29,10 +29,10 @@ function makeRuntimeDoc() {
 }
 
 describe("discovery-stage-plan & discovery-stage-execute (pure, zero DB/scan)", () => {
-  it("records skippedPlanHashes and pii audit when piiGuard skips document", () => {
+  it("records skippedPlanHashes and pii audit when piiGuard skips document", async () => {
     const appendPiiAudit = vi.fn();
     const totals = emptyRunTotals();
-    const res = buildDiscoveryChunkPlansStage({
+    const res = await buildDiscoveryChunkPlansStage({
       store: {
         conceptsById: new Map(),
         documentsById: new Map(),

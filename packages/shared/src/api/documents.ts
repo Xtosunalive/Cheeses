@@ -5,12 +5,35 @@ import {
   SourceDocumentSchema,
   WikilinkOccurrenceSchema,
 } from "../entities.js";
+import { KnowledgePackSchema } from "../evidence.js";
 
 // POST /api/documents/:id/acknowledge
 export const AcknowledgeDocumentResponseSchema = z.strictObject({
   document: SourceDocumentSchema,
 });
 export type AcknowledgeDocumentResponse = z.infer<typeof AcknowledgeDocumentResponseSchema>;
+
+/**
+ * v3.7 W5（UI-R21-01 / UI-R22-01 / knowledge.pack）：按读者动态构造的「对照原文」只读
+ * 知识包查询。`start_line`/`end_line` 同时提供时只聚合含该原段对应证据记录的组
+ * （搜索原段右栏），省略时聚合含本文任一原段的组（文档引用折叠区）。
+ */
+export const DocumentEvidencePackQuerySchema = z.strictObject({
+  start_line: z.coerce.number().int().min(1).optional(),
+  end_line: z.coerce.number().int().min(1).optional(),
+});
+export type DocumentEvidencePackQuery = z.infer<typeof DocumentEvidencePackQuerySchema>;
+
+export const DocumentEvidencePackResponseSchema = z.strictObject({
+  pack: KnowledgePackSchema,
+  /**
+   * UI-R9-01「整理失败」：仅本人（Owner / local-only）可为 true——当前文档最近一次自动
+   * 整理作业以失败收场（含启动中断）。非本人恒为 false（不外泄本人作业状态）；不携带
+   * 失败原因、其他文档或模型信息。零组时界面据此提示「整理失败」并就近重试。
+   */
+  organize_failed: z.boolean(),
+});
+export type DocumentEvidencePackResponse = z.infer<typeof DocumentEvidencePackResponseSchema>;
 
 // GET /api/documents/tree (contract 07 §2.2: 文档源 → 目录 → .md 三层钻取树)
 // ADR-039：旧 GET /api/documents 平铺列表接口与 POST /api/documents/register 已于 M5 废除，

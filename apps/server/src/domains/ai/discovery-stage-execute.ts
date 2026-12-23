@@ -6,7 +6,7 @@ import {
   recordSingleDocDiscoveryOutcome,
   summarizeDocFailureReason,
 } from "./discovery-chunk-cache.js";
-import { executeDocumentPlan } from "./discovery-document-plan.js";
+import { type DocumentPlanContext, executeDocumentPlan } from "./discovery-document-plan.js";
 import type { DiscoveryLlmCaller } from "./discovery-llm-call.js";
 import {
   type DocumentProcessPlan,
@@ -38,6 +38,8 @@ export async function executeDiscoveryPlansStage(input: {
   readonly certified: Concept[];
   readonly relationTypeLines: string[];
   readonly modelFingerprint: string;
+  /** v3.7 W5：历史补料发送/重试前重查（组合根注入；缺省视为通过）。 */
+  readonly historyRecheck?: DocumentPlanContext["historyRecheck"];
 }): Promise<{
   readonly succeededPlanHashes: Record<string, string>;
   readonly truncatedPlanHashes: Record<string, string>;
@@ -64,6 +66,7 @@ export async function executeDiscoveryPlansStage(input: {
       promptVer,
       bypassRead: input.request.force === true,
     },
+    historyRecheck: input.historyRecheck,
   };
   const planQueue = [...input.plans];
   const succeededPlanHashes: Record<string, string> = {};
@@ -85,7 +88,8 @@ export async function executeDiscoveryPlansStage(input: {
           input.totals.repairedBatches += result.repairedBatches;
           input.totals.truncatedBatches += result.truncatedBatches;
           if (result.failedBatches === 0) {
-            succeededPlanHashes[plan.documentId] = plan.contentHash;
+            // 完成水位携带本次历史资格指纹（无补料任务与既有 plain contentHash 语义一致）。
+            succeededPlanHashes[plan.documentId] = plan.historyWatermarkHash ?? plan.contentHash;
             succeededPlansCount += 1;
           } else if (result.truncatedBatches > 0) {
             truncatedPlanHashes[plan.documentId] = encodeTruncatedWatermark(

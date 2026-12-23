@@ -7,7 +7,13 @@ export {
   createEvidenceReadBack,
 } from "./evidence-capture.js";
 export { EvidenceConsentService, createPrincipalResolver } from "./evidence-consent-service.js";
+export type { DiscoveryHistorySupplement } from "./evidence-discovery-supplement.js";
+export type { SupplementLineMapping } from "./evidence-discovery-supplement.js";
 export { computeEvidenceGroupPromptVer } from "./evidence-group-llm.js";
+export {
+  createEvidenceKnowledgePackService,
+  type EvidenceKnowledgePackService,
+} from "./evidence-knowledge-pack.js";
 export { EvidenceOrganizeRunner } from "./evidence-job-runner.js";
 export {
   createEvidenceRangeVerifier,

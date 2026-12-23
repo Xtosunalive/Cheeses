@@ -296,6 +296,8 @@ export async function executeBackupRestore(params: {
   readonly archivePath: string;
   readonly expectedArchiveSha256: string;
   readonly existingManagedRelPaths: readonly string[];
+  /** 安装完成、备份清理之前的落盘收尾（异常即整体回滚；见 backup-restore-fs）。 */
+  readonly finalizeInstalled?: () => Promise<void> | void;
 }): Promise<{
   restoredFiles: number;
   restoredEmptyDirs: number;
