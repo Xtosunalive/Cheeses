@@ -73,15 +73,18 @@ function seedRecord(
 
 const DOC_NAMES = ["晚班", "复查", "复验"] as const;
 
-function makeUnits(records: readonly SeededRecord[]): EvidenceCandidateUnit[] {
+function makeUnits(
+  records: readonly SeededRecord[],
+  docNames: readonly string[] = DOC_NAMES,
+): EvidenceCandidateUnit[] {
   return records.map((record, index) => ({
     evidenceId: record.evidenceId,
-    documentId: DOC_NAMES[index]!,
+    documentId: docNames[index]!,
     sourceSequence: record.sequence,
-    contentHash: `hash-${DOC_NAMES[index]}`,
+    contentHash: `hash-${docNames[index]}`,
     startLine: 2,
     endLine: 3,
-    rangeHash: `range-${DOC_NAMES[index]}`,
+    rangeHash: `range-${docNames[index]}`,
     projectScope: null,
     text: `候选材料 ${index} 的原文文本。`,
     existingGroupIds: [],
@@ -327,6 +330,83 @@ describe("domains/documents/evidence-event-flow（事件候选编排）", () => 
       .get() as { c: number };
     expect(liveCorrected.c).toBe(1);
     // 每轮输出版本独立记水位（同组更新也记完成）
+    const watermarks = engine.db
+      .prepare("SELECT COUNT(*) AS c FROM evidence_watermarks WHERE library_id = ?")
+      .get(LIB) as { c: number };
+    expect(watermarks.c).toBe(3);
+  });
+
+  it("同组更新与建组同口径：不含变更起点的既有组复算只记水位零事件，重试零抛错", async () => {
+    const vault = createTempVault("cheeses-evidence-event-flow-4-");
+    tmpDirs.push(vault.dir);
+    const engine = CollabSqliteEngine.open(vault.realDir);
+    engines.push(engine);
+    // 四份输入：模型合法提案两个组——{E2,E3}（不含起点 E1）与 {E1,E4}（含起点）
+    const fourDocs = ["晚班", "复查", "复验", "再查"];
+    const records = fourDocs.map((doc) => seedRecord(engine, doc));
+    const input = makeInput(makeUnits(records, fourDocs));
+    const twoGroups = (eventTypeNoAnchor: string, eventTypeAnchor: string) =>
+      llmReturning(
+        [
+          { members: [1, 2], target: 2, eventType: eventTypeNoAnchor },
+          { members: [0, 3], target: 3, eventType: eventTypeAnchor },
+        ],
+        4,
+      );
+
+    // 首轮：两组落库；{E2,E3} 不含起点 → 建组路径本就不带事件种子
+    await analyzeEvidenceInput(
+      input,
+      makeDeps(engine, { callLlm: twoGroups("supplemented", "observed") }),
+    );
+    const groupsAfterFirst = listGroupRows(engine);
+    expect(groupsAfterFirst).toHaveLength(2);
+    const eventsAfterFirst = listEvents(engine);
+    expect(eventsAfterFirst).toHaveLength(1);
+    expect(eventsAfterFirst[0]).toMatchObject({
+      event_type: "observed",
+      status: "structurally_valid",
+      source_evidence_id: records[0]!.evidenceId,
+    });
+    const groupWithoutAnchor = groupsAfterFirst.find(
+      (group) => group.group_id !== eventsAfterFirst[0]!.group_id,
+    )!;
+    const noAnchorEvents = () =>
+      listEvents(engine).filter((event) => event.group_id === groupWithoutAnchor.group_id);
+
+    // 次轮（换模型复算，快照命中既有组走 updates）：不含起点的组不得因越组 source 抛错
+    await analyzeEvidenceInput(
+      input,
+      makeDeps(engine, {
+        modelFingerprint: "fp-2",
+        callLlm: twoGroups("supplemented", "retested"),
+      }),
+    );
+    expect(listGroupRows(engine)).toEqual(groupsAfterFirst);
+    expect(noAnchorEvents()).toHaveLength(0); // 零事件（只记完成水位）
+    expect(listEvents(engine)).toHaveLength(2); // 含起点的组补入复验事件
+
+    // 同版本重试：水位命中 already_completed，不抛错
+    const retry = await analyzeEvidenceInput(
+      input,
+      makeDeps(engine, {
+        modelFingerprint: "fp-2",
+        callLlm: twoGroups("supplemented", "retested"),
+      }),
+    );
+    expect(retry.status).toBe("already_completed");
+
+    // 再换模型第三次复算：同样零抛错，不含起点的组依旧零事件
+    await analyzeEvidenceInput(
+      input,
+      makeDeps(engine, {
+        modelFingerprint: "fp-3",
+        callLlm: twoGroups("supplemented", "retested"),
+      }),
+    );
+    expect(listGroupRows(engine)).toEqual(groupsAfterFirst);
+    expect(noAnchorEvents()).toHaveLength(0);
+    // 三轮输出版本各自记水位（次轮同版本重试命中已 completed 不再记）
     const watermarks = engine.db
       .prepare("SELECT COUNT(*) AS c FROM evidence_watermarks WHERE library_id = ?")
       .get(LIB) as { c: number };

@@ -12,8 +12,9 @@ import type { SqlitePassageEngine } from "./sqlite-passage-ops.js";
  * `collab-evidence-event-state.ts`，失效降级引擎见 `collab-evidence-event-invalidate.ts`）：
  * - **落库**：候选组完成（共享 Schema、成员哈希、指纹、水位四条件齐备，W3 闸门）时，
  *   组事务内写入模型建议的事件候选：source/target 解析为本组成员的 evidence_id 与
- *   source_sequence；同一来源+类型+目标只记一次——既有存活事件或本批已写的重复候选
- *   落 rejected 行 `EVIDENCE_EVENT_DUPLICATE:<id>` 可追溯，存活事件只记一次；
+ *   source_sequence；同一来源+类型+目标只记一次且**库级跨组生效**（UI-R24-02 /
+ *   AC-R24-03「各句只列一次」）——同库任一组既有存活事件即重复，重复候选落 rejected 行
+ *   `EVIDENCE_EVENT_DUPLICATE:<id>` 可追溯，存活事件只记一次；
  * - 目标可具体到先前一对：组内恰有一条 structurally_valid 前序事件以新事件目标为源时
  *   自动接 `depends_on_event_id`（歧义不接；争议/失效事件不作依据，AC-R24-03）；
  *   前序依赖只指向事务内已写入的事件，天然无环；
@@ -104,7 +105,7 @@ interface LiveEventRow {
   readonly target_evidence_id: string | null;
 }
 
-/** 组内存活事件（proposed / structurally_valid / needs_review）：重复判定与依赖解析依据。 */
+/** 组内存活事件（proposed / structurally_valid / needs_review）：depends_on 依赖解析依据。 */
 function listLiveEvents(
   collab: CollabSqliteEngine,
   libraryId: string,
@@ -118,6 +119,43 @@ function listLiveEvents(
          AND status IN ('proposed', 'structurally_valid', 'needs_review')`,
     )
     .all(libraryId, groupId) as LiveEventRow[];
+}
+
+/**
+ * 库级重复判定（UI-R24-02 / AC-R24-03「同一来源、类型、目标只记一次」，跨组生效）：
+ * 同库同（来源,类型,目标）三元组的既有存活事件（任一组）即重复；rejected/stale 不阻断
+ * （终态历史不得冒充存活依据）。本事务内已写入的行同样可见（同连接同事务）。
+ */
+function findLiveDuplicateEventId(
+  collab: CollabSqliteEngine,
+  libraryId: string,
+  sourceEvidenceId: string,
+  eventType: string,
+  targetEvidenceId: string | null,
+): string | null {
+  const row =
+    targetEvidenceId == null
+      ? (collab.db
+          .prepare(
+            `SELECT event_id FROM evidence_events
+       WHERE library_id = ? AND source_evidence_id = ? AND event_type = ?
+         AND target_evidence_id IS NULL
+         AND status IN ('proposed', 'structurally_valid', 'needs_review')
+       ORDER BY rowid LIMIT 1`,
+          )
+          .get(libraryId, sourceEvidenceId, eventType) as { event_id: string } | undefined)
+      : (collab.db
+          .prepare(
+            `SELECT event_id FROM evidence_events
+       WHERE library_id = ? AND source_evidence_id = ? AND event_type = ?
+         AND target_evidence_id = ?
+         AND status IN ('proposed', 'structurally_valid', 'needs_review')
+       ORDER BY rowid LIMIT 1`,
+          )
+          .get(libraryId, sourceEvidenceId, eventType, targetEvidenceId) as
+          | { event_id: string }
+          | undefined);
+  return row?.event_id ?? null;
 }
 
 function assertGroupExists(collab: CollabSqliteEngine, libraryId: string, groupId: string): void {
@@ -171,7 +209,6 @@ export function insertGroupEventCandidatesInTx(
 ): EvidenceEventInsertSummary {
   let insertedCount = 0;
   let rejectedCount = 0;
-  const batchPairIds = new Map<string, string>();
   for (const candidate of candidates) {
     assertGroupExists(collab, libraryId, candidate.groupId);
     assertMember(collab, libraryId, candidate.groupId, candidate.sourceEvidenceId);
@@ -208,16 +245,13 @@ export function insertGroupEventCandidatesInTx(
         `事件目标未登记为真实证据片段（事务回滚）：${targetId}`,
       );
     }
-    const batchPairKey = `${candidate.groupId}|${candidate.sourceEvidenceId}|${candidate.eventType}|${targetId ?? ""}`;
-    const duplicateOfEventId =
-      listLiveEvents(collab, libraryId, candidate.groupId).find(
-        (event) =>
-          event.source_evidence_id === candidate.sourceEvidenceId &&
-          event.event_type === candidate.eventType &&
-          (event.target_evidence_id ?? "") === (targetId ?? ""),
-      )?.event_id ??
-      batchPairIds.get(batchPairKey) ??
-      null;
+    const duplicateOfEventId = findLiveDuplicateEventId(
+      collab,
+      libraryId,
+      candidate.sourceEvidenceId,
+      candidate.eventType,
+      targetId,
+    );
     const verdict = evaluateEvidenceEventCandidate({
       eventType: candidate.eventType,
       source: sourceFacts,
@@ -253,7 +287,6 @@ export function insertGroupEventCandidatesInTx(
         dependsOnEventId,
         now,
       );
-    if (duplicateOfEventId == null) batchPairIds.set(batchPairKey, eventId);
     if (verdict.status === "rejected") rejectedCount += 1;
     else insertedCount += 1;
   }

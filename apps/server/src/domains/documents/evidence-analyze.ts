@@ -239,12 +239,16 @@ export async function analyzeEvidenceInput(
       const snapshotKey = [...group.memberEvidenceIds].sort().join("|");
       const existingGroupId = snapshotMap.get(snapshotKey);
       if (existingGroupId != null) {
-        updates.push({
-          groupId: existingGroupId,
-          eventType: group.eventType,
-          sourceEvidenceId: anchorEvidenceId,
-          targetEvidenceId: group.eventType === "observed" ? null : group.targetEvidenceId,
-        });
+        // 与 completions 同口径：起点不在成员内的组（合法提案，不含 E1）没有新观察主张，
+        // 不补事件只随本轮记完成水位——绝不以越组 source 触发伪造拒绝卡死该输入集合。
+        if (anchorEvidenceId !== "" && group.memberEvidenceIds.includes(anchorEvidenceId)) {
+          updates.push({
+            groupId: existingGroupId,
+            eventType: group.eventType,
+            sourceEvidenceId: anchorEvidenceId,
+            targetEvidenceId: group.eventType === "observed" ? null : group.targetEvidenceId,
+          });
+        }
         continue;
       }
       completions.push({

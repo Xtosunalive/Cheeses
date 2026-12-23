@@ -234,6 +234,8 @@ export function insertGroupsTx(
 /**
  * W4 同组更新事务：水位复查（同集合同版本已完成 → 幂等跳过）→ 事件候选写入 →
  * 记完成水位；不另开组、不改组成员，任一失败整体回滚。
+ * 返回事件行计数：`insertedCount` 为存活新事件，`rejectedCount` 为重复拒绝行（两者语义
+ * 分开，rejected 不是「更新生效」）。
  */
 export function recordEventUpdatesTx(
   ctx: GroupWriteContext,
@@ -241,7 +243,7 @@ export function recordEventUpdatesTx(
   inputSetHash: string,
   outputVer: string,
   now: string,
-): { updated: number } {
+): { insertedCount: number; rejectedCount: number } {
   const { collab, libraryId } = ctx;
   if (inputSetHash === "" || outputVer === "") {
     throw new CheesesError(
@@ -254,7 +256,9 @@ export function recordEventUpdatesTx(
     "INSERT OR IGNORE INTO evidence_watermarks (library_id, input_set_hash, output_ver, completed_at) VALUES (?, ?, ?, ?)",
   );
   const tx = collab.db.transaction(() => {
-    if (hasCompletionWatermark(collab, libraryId, inputSetHash, outputVer)) return { updated: 0 };
+    if (hasCompletionWatermark(collab, libraryId, inputSetHash, outputVer)) {
+      return { insertedCount: 0, rejectedCount: 0 };
+    }
     const summary = insertGroupEventCandidatesInTx(
       collab,
       libraryId,
@@ -268,7 +272,7 @@ export function recordEventUpdatesTx(
       { resolveEventDate: ctx.resolveEventDate },
     );
     insertWatermark.run(libraryId, inputSetHash, outputVer, now);
-    return { updated: summary.insertedCount + summary.rejectedCount };
+    return { insertedCount: summary.insertedCount, rejectedCount: summary.rejectedCount };
   });
   return tx();
 }

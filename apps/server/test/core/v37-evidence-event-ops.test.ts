@@ -330,6 +330,87 @@ describe("core/collab-evidence-event-ops（事件候选写入）", () => {
     expect(batchRows[1]!.status_reason).toBe(`EVIDENCE_EVENT_DUPLICATE:${batchRows[0]!.event_id}`);
   });
 
+  it("跨组重复同对落 rejected 引用行：库级「同一来源、类型、目标只记一次」", () => {
+    const engine = makeEngine();
+    const a = seedRecord(engine, "lib-a", "d1");
+    const b = seedRecord(engine, "lib-a", "d2");
+    const c = seedRecord(engine, "lib-a", "d3");
+    seedGroup(engine, "lib-a", "g1", [a.evidenceId, b.evidenceId]);
+    seedGroup(engine, "lib-a", "g2", [a.evidenceId, b.evidenceId, c.evidenceId]);
+    const dates = { d1: "2026-01-01", d2: "2026-02-01", d3: "2026-03-01" };
+    // g1 先落 corrected b→a 与 observed b（均存活）
+    runInTx(
+      engine,
+      "lib-a",
+      [
+        {
+          groupId: "g1",
+          eventType: "corrected",
+          sourceEvidenceId: b.evidenceId,
+          targetEvidenceId: a.evidenceId,
+        },
+        {
+          groupId: "g1",
+          eventType: "observed",
+          sourceEvidenceId: b.evidenceId,
+          targetEvidenceId: null,
+        },
+      ],
+      dateResolver(dates),
+    );
+    const g1Events = listEvents(engine, "g1");
+    expect(g1Events.map((row) => row.status)).toEqual(["structurally_valid", "structurally_valid"]);
+
+    // g2（不同快照）再提同对 corrected b→a 与 observed b → 库级判重落 rejected 引用行
+    const summary = runInTx(
+      engine,
+      "lib-a",
+      [
+        {
+          groupId: "g2",
+          eventType: "corrected",
+          sourceEvidenceId: b.evidenceId,
+          targetEvidenceId: a.evidenceId,
+        },
+        {
+          groupId: "g2",
+          eventType: "observed",
+          sourceEvidenceId: b.evidenceId,
+          targetEvidenceId: null,
+        },
+        {
+          groupId: "g2",
+          eventType: "corrected",
+          sourceEvidenceId: c.evidenceId,
+          targetEvidenceId: a.evidenceId,
+        },
+      ],
+      dateResolver(dates),
+    );
+    expect(summary).toEqual({ insertedCount: 1, rejectedCount: 2 });
+    const g2Events = listEvents(engine, "g2");
+    // listEvents 已按 group_id 过滤，行必然落 g2
+    expect(g2Events[0]).toMatchObject({
+      status: "rejected",
+      status_reason: `EVIDENCE_EVENT_DUPLICATE:${g1Events[0]!.event_id}`,
+      source_evidence_id: b.evidenceId,
+      target_evidence_id: a.evidenceId,
+    });
+    expect(g2Events[1]).toMatchObject({
+      status: "rejected",
+      status_reason: `EVIDENCE_EVENT_DUPLICATE:${g1Events[1]!.event_id}`,
+    });
+    // 不同对（c→a）不受牵连，正常存活
+    expect(g2Events[2]).toMatchObject({ status: "structurally_valid" });
+    // 库级存活（非 rejected）同对只记一次
+    const livePair = engine.db
+      .prepare(
+        "SELECT COUNT(*) AS c FROM evidence_events WHERE library_id = 'lib-a' AND event_type = 'corrected' AND source_evidence_id = ? AND target_evidence_id = ? AND status <> 'rejected'",
+      )
+      .get(b.evidenceId, a.evidenceId) as { c: number };
+    expect(livePair.c).toBe(1);
+  });
+
   it("依赖歧义不接（两条以目标为源的先前一对）；争议事件不作依据", () => {
     const engine = makeEngine();
     const a = seedRecord(engine, "lib-a", "d1");

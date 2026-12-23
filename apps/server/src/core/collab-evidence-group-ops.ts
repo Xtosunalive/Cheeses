@@ -92,14 +92,15 @@ export interface EvidenceGroupStore {
   ): string[];
   /**
    * W4 同组更新：向既有组补写事件候选并记完成水位（同一事务；不另开组、不改组成员）。
-   * 水位已存在（同集合同版本已完成）时幂等跳过；端点伪造经事件写入层抛错整体回滚。
+   * 水位已存在（同集合同版本已完成）时幂等跳过（计数全零）；端点伪造经事件写入层抛错
+   * 整体回滚。计数分开返回：`insertedCount` 存活新事件，`rejectedCount` 重复拒绝行。
    */
   recordGroupEventUpdates(
     updates: readonly EvidenceGroupEventUpdate[],
     inputSetHash: string,
     outputVer: string,
     now: string,
-  ): { readonly updated: number };
+  ): { readonly insertedCount: number; readonly rejectedCount: number };
 }
 
 /** 组写入层组合根：绑定目标库 ID 与该库句柄；事件日期解析器随 W4 透传事件状态机。 */
