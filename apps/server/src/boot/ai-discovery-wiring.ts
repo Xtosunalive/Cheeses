@@ -1,6 +1,10 @@
 import type { LocalSecurityManager } from "../core/local-security.js";
 import type { ReadModelStore } from "../core/read-model.js";
-import { DiscoveryJobRunner, DiscoveryPipeline } from "../domains/ai/index.js";
+import {
+  type DiscoveryHistorySupplementService,
+  DiscoveryJobRunner,
+  DiscoveryPipeline,
+} from "../domains/ai/index.js";
 
 /**
  * 概念发现与证据整理的单飞接线（v3.7 W3；自 `library-runtime.ts` 拆出以守函数红线）：
@@ -13,6 +17,23 @@ export interface DiscoveryWiring {
   readonly jobRunner: DiscoveryJobRunner;
   /** 组合根回填：证据整理作业活跃探针（概念发现侧调用）。 */
   setEvidenceOrganizeProbe(probe: (() => void) | null): void;
+}
+
+/**
+ * v3.7 W5（UI-R9-03 / AC-R9-15）：把证据侧历史补料服务懒桥接进两条发现路径——
+ * getter 仅在首次发送时求值，保持证据装配的延迟初始化语义（ai 域零反向依赖）。
+ */
+export function bridgeHistorySupplement(
+  wiring: Pick<DiscoveryWiring, "pipeline" | "jobRunner">,
+  get: () => DiscoveryHistorySupplementService,
+): void {
+  const lazy: DiscoveryHistorySupplementService = {
+    resolve: (input) => get().resolve(input),
+    recheck: (supplement) => get().recheck(supplement),
+    historyWatermarkFor: (documentId) => get().historyWatermarkFor?.(documentId) ?? null,
+  };
+  wiring.pipeline.setHistorySupplementProvider(lazy);
+  wiring.jobRunner.setHistorySupplementProvider(lazy);
 }
 
 export function wireDiscoverySingleFlight(deps: {

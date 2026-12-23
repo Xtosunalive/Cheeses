@@ -154,6 +154,8 @@ export const API_PATHS = {
   DOCUMENTS_TREE: "/api/documents/tree",
   DOCUMENT_BY_ID: "/api/documents/:id",
   DOCUMENT_REFERENCES: "/api/documents/:id/references",
+  /** v3.7 W5（knowledge.pack）：按读者动态构造的「对照原文」只读知识包（零组返回空包）。 */
+  DOCUMENT_EVIDENCE_PACK: "/api/documents/:id/evidence-pack",
   DOCUMENT_ACKNOWLEDGE: "/api/documents/:id/acknowledge",
 
   SETTINGS: "/api/settings",
@@ -290,6 +292,8 @@ export const API_PATHS = {
 export const apiPathHelpers = {
   documentById: (id: string): string => `/api/documents/${encodeURIComponent(id)}`,
   documentReferences: (id: string): string => `/api/documents/${encodeURIComponent(id)}/references`,
+  documentEvidencePack: (id: string): string =>
+    `/api/documents/${encodeURIComponent(id)}/evidence-pack`,
   documentAcknowledge: (id: string): string =>
     `/api/documents/${encodeURIComponent(id)}/acknowledge`,
   conceptById: (id: string): string => `/api/concepts/${encodeURIComponent(id)}`,

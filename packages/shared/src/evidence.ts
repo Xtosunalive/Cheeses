@@ -237,7 +237,12 @@ export type EvidenceEvent = z.infer<typeof EvidenceEventSchema>;
 const KnowledgePackGroupShape = z.strictObject({
   group_id: z.string().min(1),
   topic: z.string().min(1),
-  target_ref: z.string().min(1),
+  /**
+   * 模型提案目标解析的真实证据编号；W5 起组被读者过滤（成员不可见或失配剔除）时统一
+   * 置空串——过滤后的组不外泄目标角色（可见与否均不区分，防侧信号），投影也绝不伪造
+   * 编号（UI-R22-03 / AC-R22-04）。存储层不变。
+   */
+  target_ref: z.string(),
   rationale: z.string(),
   status: z.enum(EVIDENCE_GROUP_STATUSES),
   status_reason: z.string(),
@@ -254,6 +259,8 @@ const KnowledgePackGroupShape = z.strictObject({
       range_hash: z.string().min(1),
       event_date: z.string().nullable(),
       excerpt: z.string(),
+      /** 显式 frontmatter.project（缺省 null；UI 以「可能相关」明示无项目关联）。 */
+      project_scope: z.string().nullable().default(null),
     }),
   ),
 });

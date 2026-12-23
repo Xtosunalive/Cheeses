@@ -11,14 +11,25 @@ import type { ReadModelStore, RuntimeDocument } from "../../core/read-model.js";
 import type { DiscoveryRunAuditor } from "./discovery-audit.js";
 import { isRetryableEndpointError, summarizeDocFailureReason } from "./discovery-chunk-cache.js";
 import { type DocumentPlanContext, executeDocumentPlan } from "./discovery-document-plan.js";
+import type { DiscoveryHistorySupplementProvider } from "./discovery-run-types.js";
 import {
   type DocumentProcessPlan,
   type RunTotals,
+  oncePerRunSupplementProvider,
   planDocumentChunks,
+} from "./discovery-run-types.js";
+import {
+  type DiscoveryHistorySupplementRef,
+  resolveAuthorizedScopeDocuments,
 } from "./discovery-run-types.js";
 import { retrieveGroundingConcepts } from "./grounding-retriever.js";
 import type { PiiGuard } from "./pii-guard.js";
-import { encodePiiSkippedWatermark, encodeTruncatedWatermark } from "./watermark.js";
+import { chunkMarkdownByHeadings } from "./prompt-fence.js";
+import {
+  encodeHistorySupplementWatermark,
+  encodePiiSkippedWatermark,
+  encodeTruncatedWatermark,
+} from "./watermark.js";
 
 /** 异步作业终态落库入参（ai_runs 历史审计 + discovery_jobs 终态单点真值合并语义）。 */
 export interface FinalizeJobArgs {
@@ -129,7 +140,7 @@ export function createInitialDiscoveryJob(
   };
 }
 
-export function buildCandidateDocumentPlans(args: {
+export async function buildCandidateDocumentPlans(args: {
   readonly store: ReadModelStore;
   readonly candidates: readonly RuntimeDocument[];
   readonly certified: readonly Concept[];
@@ -141,10 +152,30 @@ export function buildCandidateDocumentPlans(args: {
   readonly auditor: DiscoveryRunAuditor;
   readonly totals: RunTotals;
   readonly skippedPlanHashes: Record<string, string>;
-}): { readonly plans: DocumentProcessPlan[]; readonly skippedOrEmptyDocs: number } {
+  /** v3.7 W5：历史补料提供器（与直接管线共用；缺省零补料）。 */
+  readonly historySupplement?: DiscoveryHistorySupplementProvider;
+  /** v3.7 W5：本轮历史资格指纹（按文档判定；完成水位携带，授权状态变化回流一次）。 */
+  readonly historyWatermarkFor?: (documentId: string) => string | null;
+}): Promise<{ readonly plans: DocumentProcessPlan[]; readonly skippedOrEmptyDocs: number }> {
   const plans: DocumentProcessPlan[] = [];
   let skippedOrEmptyDocs = 0;
+  // 整轮只允许一个短编号映射（跨文档跨块）：计划期顺序解析，首个命中即整轮唯一。
+  const resolveHistorySupplement = args.historySupplement
+    ? oncePerRunSupplementProvider(args.historySupplement)
+    : null;
   for (const runtime of args.candidates) {
+    // 补料提供器按块预解析（计划期顺序执行），再以同步查表进入切块计划。
+    const historyByStartLine = new Map<number, DiscoveryHistorySupplementRef>();
+    if (resolveHistorySupplement) {
+      for (const chunk of chunkMarkdownByHeadings(runtime.content_markdown ?? "")) {
+        const resolved = await resolveHistorySupplement({
+          documentId: runtime.document.id,
+          chunkText: chunk.text,
+          chunkStartLine: chunk.start_line,
+        });
+        if (resolved) historyByStartLine.set(chunk.start_line, resolved);
+      }
+    }
     const plan = planDocumentChunks(runtime, args.baseUrl, args.piiGuard, {
       resolveForChunk: (chunkText) =>
         retrieveGroundingConcepts({
@@ -155,6 +186,7 @@ export function buildCandidateDocumentPlans(args: {
           egress: args.egress,
           piiSkipForCloud: args.piiSkipForCloud,
         }).referenceBlock,
+      resolveHistory: ({ chunkStartLine }) => historyByStartLine.get(chunkStartLine) ?? null,
     });
     if (plan.skipped) {
       args.totals.piiSkipped += 1;
@@ -173,7 +205,17 @@ export function buildCandidateDocumentPlans(args: {
       continue;
     }
     if (plan.plan) {
-      plans.push(plan.plan);
+      const historyFingerprint = args.historyWatermarkFor?.(runtime.document.id) ?? null;
+      const planWithWatermark: DocumentProcessPlan = historyFingerprint
+        ? {
+            ...plan.plan,
+            historyWatermarkHash: encodeHistorySupplementWatermark(
+              historyFingerprint,
+              plan.plan.contentHash,
+            ),
+          }
+        : plan.plan;
+      plans.push(planWithWatermark);
       args.totals.piiRedacted += plan.plan.piiRedactedCount;
       if (plan.plan.piiRedactedCount > 0) {
         args.auditor.appendPiiAudit(
@@ -251,7 +293,9 @@ async function runSinglePlanWithRetry(args: {
       args.totals.repairedBatches += res.repairedBatches;
       args.totals.truncatedBatches += res.truncatedBatches;
       if (res.failedBatches === 0) {
-        args.succeededPlanHashes[args.plan.documentId] = args.plan.contentHash;
+        // 完成水位携带本次历史资格指纹（无补料任务与既有 plain contentHash 语义一致）。
+        args.succeededPlanHashes[args.plan.documentId] =
+          args.plan.historyWatermarkHash ?? args.plan.contentHash;
         args.onDocumentCommitted(res.cachedChunks);
         return;
       }

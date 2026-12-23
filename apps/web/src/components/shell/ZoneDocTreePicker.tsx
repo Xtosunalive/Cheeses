@@ -17,8 +17,15 @@ export interface ZoneDocTreePickerProps {
   onOpenDocument?: (documentId: string) => void;
 }
 
+/**
+ * 目录前缀匹配：容忍持久化配置里手写的尾斜杠（如 `值守/`，契约 06 §2.1 同口径），
+ * 回显按树内真实路径核对——`值守/` 与树路径 `值守` 视为同一目录，已存范围必须
+ * 如实勾选显示（UI-R13-01：初始、保存成功和失败都显示实际已存范围）。
+ */
 function isUnderDir(targetPath: string, dirPrefix: string): boolean {
-  return targetPath === dirPrefix || targetPath.startsWith(`${dirPrefix}/`);
+  const prefix = dirPrefix.replace(/\/+$/, "");
+  if (prefix.length === 0) return false;
+  return targetPath === prefix || targetPath.startsWith(`${prefix}/`);
 }
 
 function collectDescendantDocIds(node: DocumentTreeNode): string[] {
@@ -93,8 +100,17 @@ export function ZoneDocTreePicker({
   const [openDirs, setOpenDirs] = useState<Record<string, boolean>>({});
   const [hoveredPath, setHoveredPath] = useState<string | null>(null);
 
+  // 持久化前缀统一规范化（去尾斜杠）后再参与勾选联动与增量输出：已存 `值守/` 与树路径
+  // `值守` 同一目录（UI-R13-01 回显实际已存范围），草稿输出恒为规范形便于保存比对。
+  const linkedDirPrefixSet = useMemo(
+    () =>
+      linkedDirPrefixes
+        .map((prefix) => prefix.replace(/\/+$/, ""))
+        .filter((prefix) => prefix.length > 0),
+    [linkedDirPrefixes],
+  );
   const docSet = useMemo(() => new Set(linkedDocIds), [linkedDocIds]);
-  const dirSet = useMemo(() => new Set(linkedDirPrefixes), [linkedDirPrefixes]);
+  const dirSet = useMemo(() => new Set(linkedDirPrefixSet), [linkedDirPrefixSet]);
   const effectiveDocIds = useMemo(
     () => buildEffectiveSelectedDocIds(tree, docSet, dirSet),
     [tree, docSet, dirSet],
@@ -105,7 +121,7 @@ export function ZoneDocTreePicker({
   };
 
   const handleToggleDir = (node: DocumentTreeNode, nextChecked: boolean) => {
-    const nextDirs = new Set(linkedDirPrefixes);
+    const nextDirs = new Set(linkedDirPrefixSet);
     const nextDocs = new Set(linkedDocIds);
     const descendants = new Set(collectDescendantDocIds(node));
 
@@ -145,7 +161,7 @@ export function ZoneDocTreePicker({
 
   const handleToggleFile = (node: DocumentTreeNode, nextChecked: boolean) => {
     if (!node.document_id) return;
-    const nextDirs = new Set(linkedDirPrefixes);
+    const nextDirs = new Set(linkedDirPrefixSet);
     const nextDocs = new Set(linkedDocIds);
 
     if (nextChecked) {

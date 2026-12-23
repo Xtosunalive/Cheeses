@@ -44,21 +44,28 @@ interface SeededRecord {
   readonly sequence: number;
 }
 
-/** 预置一条初始批片段（与观察行 FK 对齐），返回真实 evidence_id 与观察序号。 */
+/** 预置一条片段（与观察行 FK 对齐），返回真实 evidence_id 与观察序号。 */
 function seedRecord(
   engine: CollabSqliteEngine,
   libraryId: string,
   documentId: string,
-  options: { readonly initialBatch?: boolean; readonly contentHash?: string } = {},
+  options: {
+    readonly initialBatch?: boolean;
+    readonly contentHash?: string;
+    /** 采集批次标识（非初始批可指定；同批成员须同 batch_id 才能复现「同批不判先后」）。 */
+    readonly batchId?: string;
+  } = {},
 ): SeededRecord {
   const contentHash = options.contentHash ?? `hash-${documentId}`;
+  const initialBatch = options.initialBatch !== false;
+  const batchId = options.batchId ?? (initialBatch ? "initial" : "scan-x");
   const writer = createEvidenceWriter({ collab: engine, libraryId });
   const { sourceSequence } = writer.recordObservation({
     documentId,
     relativePath: `notes/${documentId}.md`,
     contentHash,
-    batchId: options.initialBatch === false ? "scan-x" : "initial",
-    initialBatch: options.initialBatch !== false,
+    batchId,
+    initialBatch,
     fragments: [
       {
         documentId,
@@ -562,6 +569,364 @@ describe("core/collab-evidence-event-ops（事件候选写入）", () => {
     ).toThrow(/候选组不存在/);
     expect(listEvents(engine, "g1")).toHaveLength(0);
   });
+
+  it("同批后续观察（batch_id 相同、非初始批）不得以序号定向：两支说法并存待核对", () => {
+    const engine = makeEngine();
+    // 同一次实扫加入无日期 C、D：两支交换文件顺序后 batch_id 相同、initial_batch=0。
+    const c = seedRecord(engine, "lib-a", "d3", { initialBatch: false, batchId: "scan-2" });
+    const d = seedRecord(engine, "lib-a", "d4", { initialBatch: false, batchId: "scan-2" });
+    seedGroup(engine, "lib-a", "g1", [c.evidenceId, d.evidenceId]);
+    // 第一支文件序：D→C
+    runInTx(engine, "lib-a", [
+      {
+        groupId: "g1",
+        eventType: "corrected",
+        sourceEvidenceId: d.evidenceId,
+        targetEvidenceId: c.evidenceId,
+      },
+    ]);
+    // 第二支（另一组、文件序相反）：C→D
+    seedGroup(engine, "lib-a", "g2", [c.evidenceId, d.evidenceId]);
+    runInTx(engine, "lib-a", [
+      {
+        groupId: "g2",
+        eventType: "corrected",
+        sourceEvidenceId: c.evidenceId,
+        targetEvidenceId: d.evidenceId,
+      },
+    ]);
+    const first = listEvents(engine, "g1")[0]!;
+    const second = listEvents(engine, "g2")[0]!;
+    // 两支都必须待核对（先后不明），绝不按序号得到 ORDER_BY_SEQUENCE / REVERSED_ORDER。
+    expect(first).toMatchObject({
+      status: "needs_review",
+      status_reason: "EVIDENCE_EVENT_ORDER_MISSING",
+      depends_on_event_id: null,
+    });
+    expect(second).toMatchObject({
+      status: "needs_review",
+      status_reason: "EVIDENCE_EVENT_ORDER_MISSING",
+    });
+
+    // 对照：跨批（batch_id 不同）后续观察仍按序号可比——晚批改早批可追溯，反向倒序拒绝。
+    const cross = makeEngine();
+    const c1 = seedRecord(cross, "lib-b", "x1", { initialBatch: false, batchId: "scan-1" });
+    const d1 = seedRecord(cross, "lib-b", "x2", { initialBatch: false, batchId: "scan-2" });
+    seedGroup(cross, "lib-b", "g1", [c1.evidenceId, d1.evidenceId]);
+    runInTx(cross, "lib-b", [
+      {
+        groupId: "g1",
+        eventType: "corrected",
+        sourceEvidenceId: d1.evidenceId,
+        targetEvidenceId: c1.evidenceId,
+      },
+    ]);
+    expect(listEvents(cross, "g1")[0]).toMatchObject({
+      status: "structurally_valid",
+      status_reason: "EVIDENCE_EVENT_ORDER_BY_SEQUENCE",
+    });
+  });
+
+  it("跨组归属不唯一（目标在别组已有两条存活先前一对）→ 待核不绑定；前序消失不自动提升（保守待核）", () => {
+    const engine = makeEngine();
+    const a = seedRecord(engine, "lib-a", "d1");
+    const b = seedRecord(engine, "lib-a", "d2");
+    const c = seedRecord(engine, "lib-a", "d3");
+    const d = seedRecord(engine, "lib-a", "d4");
+    const dates = { d1: "2026-01-01", d2: "2026-02-01", d3: "2026-03-01", d4: "2026-04-01" };
+    // 生产队列补跑组 g2：确有 C→A、C→B（均存活可追溯）
+    seedGroup(engine, "lib-a", "g2", [a.evidenceId, b.evidenceId, c.evidenceId]);
+    runInTx(
+      engine,
+      "lib-a",
+      [
+        {
+          groupId: "g2",
+          eventType: "corrected",
+          sourceEvidenceId: c.evidenceId,
+          targetEvidenceId: a.evidenceId,
+        },
+        {
+          groupId: "g2",
+          eventType: "corrected",
+          sourceEvidenceId: c.evidenceId,
+          targetEvidenceId: b.evidenceId,
+        },
+      ],
+      dateResolver(dates),
+    );
+    // 另一组 g1（不同成员快照）再加 D→C：库级以 C 为源的先前一对有两条 → 归属不唯一
+    seedGroup(engine, "lib-a", "g1", [c.evidenceId, d.evidenceId]);
+    runInTx(
+      engine,
+      "lib-a",
+      [
+        {
+          groupId: "g1",
+          eventType: "corrected",
+          sourceEvidenceId: d.evidenceId,
+          targetEvidenceId: c.evidenceId,
+        },
+      ],
+      dateResolver(dates),
+    );
+    const dcEvent = listEvents(engine, "g1")[0]!;
+    // 明确待核（TARGET_AMBIGUOUS），绝不盲选绑定任何一对，也绝不是 structurally_valid。
+    expect(dcEvent).toMatchObject({
+      status: "needs_review",
+      status_reason: "EVIDENCE_EVENT_TARGET_AMBIGUOUS",
+      depends_on_event_id: null,
+    });
+
+    // 前序消失（A 段失效 → C→A 终态）只减少可选依据，绝不把之前未确定的依赖自动
+    // 提升为已定（fix3b B：归属未定家族只降不升，避免旧对消失后选错）。
+    seedRecord(engine, "lib-a", "d1", { initialBatch: false, contentHash: "hash-d1-v2" });
+    const result = runInvalidate(engine, "lib-a", "d1", "new_observation", dateResolver(dates));
+    const g2Events = listEvents(engine, "g2");
+    expect(g2Events.find((row) => row.target_evidence_id === a.evidenceId)).toMatchObject({
+      status: "stale",
+    });
+    expect(result.revalidatedEventIds).not.toContain(dcEvent.event_id);
+    expect(listEvents(engine, "g1").find((row) => row.event_id === dcEvent.event_id)).toMatchObject(
+      {
+        status: "needs_review",
+        status_reason: "EVIDENCE_EVENT_TARGET_AMBIGUOUS",
+        depends_on_event_id: null,
+      },
+    );
+  });
+
+  it("跨组唯一前序不可绑定：D→C 依赖未定保守待核，旧对（C→A）消失后仍待核不提升", () => {
+    const engine = makeEngine();
+    const a = seedRecord(engine, "lib-a", "d1");
+    const c = seedRecord(engine, "lib-a", "d3");
+    const d = seedRecord(engine, "lib-a", "d4");
+    const dates = { d1: "2026-01-01", d3: "2026-03-01", d4: "2026-04-01" };
+    // 实扫先 C→A（g2），后新增 D→C（g1，不同成员快照）——depends_on 是同组外键。
+    seedGroup(engine, "lib-a", "g2", [a.evidenceId, c.evidenceId]);
+    runInTx(
+      engine,
+      "lib-a",
+      [
+        {
+          groupId: "g2",
+          eventType: "corrected",
+          sourceEvidenceId: c.evidenceId,
+          targetEvidenceId: a.evidenceId,
+        },
+      ],
+      dateResolver(dates),
+    );
+    seedGroup(engine, "lib-a", "g1", [c.evidenceId, d.evidenceId]);
+    runInTx(
+      engine,
+      "lib-a",
+      [
+        {
+          groupId: "g1",
+          eventType: "corrected",
+          sourceEvidenceId: d.evidenceId,
+          targetEvidenceId: c.evidenceId,
+        },
+      ],
+      dateResolver(dates),
+    );
+    const dcEvent = listEvents(engine, "g1")[0]!;
+    // 跨组唯一前序也不能当已绑定：明确待核（UNBINDABLE）、零绑定、绝非 structurally_valid。
+    expect(dcEvent).toMatchObject({
+      status: "needs_review",
+      status_reason: "EVIDENCE_EVENT_TARGET_UNBINDABLE",
+      depends_on_event_id: null,
+    });
+    // 删除 A（来源删除失效 C→A）：D→C 不因旧对消失自动提升，也不被级联误伤。
+    runInvalidate(engine, "lib-a", "d1", "source_deleted", dateResolver(dates));
+    expect(listEvents(engine, "g2")[0]).toMatchObject({ status: "stale" });
+    expect(listEvents(engine, "g1")[0]).toMatchObject({
+      status: "needs_review",
+      status_reason: "EVIDENCE_EVENT_TARGET_UNBINDABLE",
+    });
+  });
+
+  it("同组第二对晚到：原绑定不再唯一，重查退回待核（避免选错）；已有明确依赖在其唯一时可沿用", () => {
+    const engine = makeEngine();
+    const a = seedRecord(engine, "lib-a", "d1");
+    const b = seedRecord(engine, "lib-a", "d2");
+    const c = seedRecord(engine, "lib-a", "d3");
+    const d = seedRecord(engine, "lib-a", "d4");
+    const dates = { d1: "2026-01-01", d2: "2026-02-01", d3: "2026-03-01", d4: "2026-04-01" };
+    // 同组 g1：先 C→A（D 的唯一可绑定前序），再 D→C（自动接 depends_on）。
+    seedGroup(engine, "lib-a", "g1", [a.evidenceId, c.evidenceId, d.evidenceId]);
+    runInTx(
+      engine,
+      "lib-a",
+      [
+        {
+          groupId: "g1",
+          eventType: "corrected",
+          sourceEvidenceId: c.evidenceId,
+          targetEvidenceId: a.evidenceId,
+        },
+        {
+          groupId: "g1",
+          eventType: "corrected",
+          sourceEvidenceId: d.evidenceId,
+          targetEvidenceId: c.evidenceId,
+        },
+      ],
+      dateResolver(dates),
+    );
+    const caEvent = listEvents(engine, "g1").find(
+      (row) => row.source_evidence_id === c.evidenceId,
+    )!;
+    const dcEvent = listEvents(engine, "g1").find(
+      (row) => row.source_evidence_id === d.evidenceId,
+    )!;
+    expect(caEvent.status).toBe("structurally_valid");
+    // 已有明确依赖可沿用：唯一可绑定前序照常自动接。
+    expect(dcEvent).toMatchObject({
+      status: "structurally_valid",
+      depends_on_event_id: caEvent.event_id,
+    });
+    // 同组第二对晚到（C→B）：W3 同组更新口径补成员后按对补事件，原绑定不再唯一——
+    // 经组内未上事件的成员（F）新观察触发全组重验：D→C 退回待核（避免选错）。
+    const f = seedRecord(engine, "lib-a", "d5");
+    engine.db
+      .prepare(
+        "INSERT INTO evidence_group_members (group_id, library_id, evidence_id) VALUES ('g1', 'lib-a', ?)",
+      )
+      .run(b.evidenceId);
+    runInTx(
+      engine,
+      "lib-a",
+      [
+        {
+          groupId: "g1",
+          eventType: "corrected",
+          sourceEvidenceId: c.evidenceId,
+          targetEvidenceId: b.evidenceId,
+        },
+      ],
+      dateResolver(dates),
+    );
+    engine.db
+      .prepare(
+        "INSERT INTO evidence_group_members (group_id, library_id, evidence_id) VALUES ('g1', 'lib-a', ?)",
+      )
+      .run(f.evidenceId);
+    runInvalidate(engine, "lib-a", "d5", "new_observation", dateResolver(dates));
+    expect(listEvents(engine, "g1").find((row) => row.event_id === dcEvent.event_id)).toMatchObject(
+      {
+        status: "needs_review",
+        status_reason: "EVIDENCE_EVENT_REVALIDATED:EVIDENCE_EVENT_TARGET_AMBIGUOUS",
+      },
+    );
+    // 原绑定字段保留（协议与表零变更），状态为待核。
+    expect(
+      listEvents(engine, "g1").find((row) => row.event_id === dcEvent.event_id)
+        ?.depends_on_event_id,
+    ).toBe(caEvent.event_id);
+  });
+
+  it("来源删除（source_deleted）持久失效：被删端点相关对转 stale 并级联下游，独立部分保留", () => {
+    const engine = makeEngine();
+    const a = seedRecord(engine, "lib-a", "d1");
+    const b = seedRecord(engine, "lib-a", "d2");
+    const c = seedRecord(engine, "lib-a", "d3");
+    const d = seedRecord(engine, "lib-a", "d4");
+    const dates = { d1: "2026-01-01", d2: "2026-02-01", d3: "2026-03-01", d4: "2026-04-01" };
+    seedGroup(engine, "lib-a", "g1", [a.evidenceId, b.evidenceId, c.evidenceId, d.evidenceId]);
+    runInTx(
+      engine,
+      "lib-a",
+      [
+        {
+          groupId: "g1",
+          eventType: "corrected",
+          sourceEvidenceId: c.evidenceId,
+          targetEvidenceId: a.evidenceId,
+        },
+        {
+          groupId: "g1",
+          eventType: "corrected",
+          sourceEvidenceId: c.evidenceId,
+          targetEvidenceId: b.evidenceId,
+        },
+        {
+          groupId: "g1",
+          eventType: "corrected",
+          sourceEvidenceId: d.evidenceId,
+          targetEvidenceId: c.evidenceId,
+        },
+      ],
+      dateResolver(dates),
+    );
+    const [caPair, cbPair] = listEvents(engine, "g1");
+    expect(caPair!.status).toBe("structurally_valid");
+    expect(cbPair!.status).toBe("structurally_valid");
+
+    // 删除 B：只有 B 相关的 C→B 转 stale（终态），其余保留（晚班独立判断不连坐）。
+    const deleteB = runInvalidate(engine, "lib-a", "d2", "source_deleted", dateResolver(dates));
+    expect(deleteB.staledEventIds).toEqual([cbPair!.event_id]);
+    expect(listEvents(engine, "g1").find((row) => row.event_id === cbPair!.event_id)).toMatchObject(
+      {
+        status: "stale",
+        status_reason: "EVIDENCE_EVENT_SOURCE_CHANGED:source_deleted:d2",
+      },
+    );
+    expect(listEvents(engine, "g1").find((row) => row.event_id === caPair!.event_id)).toMatchObject(
+      { status: "structurally_valid" },
+    );
+    // 幂等：重复触发零变化（终态不重写）。
+    expect(runInvalidate(engine, "lib-a", "d2", "source_deleted", dateResolver(dates))).toEqual({
+      staledEventIds: [],
+      revalidatedEventIds: [],
+      downgradedGroupIds: [],
+    });
+
+    // 删除 A：C→A 转 stale；唯一存活前序归一后，原待核 D→C 按当前事实重验解除待核。
+    const deleteA = runInvalidate(engine, "lib-a", "d1", "source_deleted", dateResolver(dates));
+    expect(deleteA.staledEventIds).toEqual([caPair!.event_id]);
+    expect(listEvents(engine, "g1").find((row) => row.event_id === caPair!.event_id)).toMatchObject(
+      {
+        status: "stale",
+        status_reason: "EVIDENCE_EVENT_SOURCE_CHANGED:source_deleted:d1",
+      },
+    );
+
+    // 单成员组随来源删除整组降级（存活成员不足两成员，保留机器原因可追溯）。
+    const solo = makeEngine();
+    const p = seedRecord(solo, "lib-b", "p1");
+    const q = seedRecord(solo, "lib-b", "p2");
+    const soloDates = { p1: "2026-01-01", p2: "2026-02-01" };
+    seedGroup(solo, "lib-b", "g-solo", [p.evidenceId, q.evidenceId]);
+    runInTx(
+      solo,
+      "lib-b",
+      [
+        {
+          groupId: "g-solo",
+          eventType: "corrected",
+          sourceEvidenceId: q.evidenceId,
+          targetEvidenceId: p.evidenceId,
+        },
+      ],
+      dateResolver(soloDates),
+    );
+    const soloResult = runInvalidate(
+      solo,
+      "lib-b",
+      "p2",
+      "source_deleted",
+      dateResolver(soloDates),
+    );
+    expect(soloResult.downgradedGroupIds).toEqual(["g-solo"]);
+    const soloGroup = solo.db
+      .prepare("SELECT status, status_reason, topic FROM evidence_groups WHERE group_id = 'g-solo'")
+      .get() as { status: string; status_reason: string; topic: string };
+    expect(soloGroup.status).toBe("stale");
+    expect(soloGroup.status_reason).toBe("EVIDENCE_GROUP_SOURCE_CHANGED:source_deleted:p2");
+    expect(soloGroup.topic).toBe("主题");
+  });
 });
 
 describe("core/collab-evidence-event-invalidate（源变化失效降级）", () => {
@@ -886,7 +1251,7 @@ function runInvalidate(
   engine: CollabSqliteEngine,
   libraryId: string,
   documentId: string,
-  trigger: "new_observation" | "visibility_revoked" | "excluded",
+  trigger: "new_observation" | "visibility_revoked" | "excluded" | "source_deleted",
   resolveEventDate?: EvidenceEventDateResolver,
 ) {
   const tx = engine.db.transaction(() =>

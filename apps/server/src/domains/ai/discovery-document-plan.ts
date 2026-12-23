@@ -16,6 +16,7 @@ import {
   gateAndStoreRelations,
 } from "./discovery-persist.js";
 import type { DocumentProcessPlan } from "./discovery-run-types.js";
+import type { DiscoveryHistorySupplementRef } from "./discovery-run-types.js";
 import type { PiiGuard } from "./pii-guard.js";
 import type { LlmDiscoveryOutput } from "./prompt-fence.js";
 
@@ -42,6 +43,13 @@ export interface DocumentPlanContext {
     /** true（如 force 强制重跑）时跳过缓存读，但成功结果仍刷新缓存。 */
     readonly bypassRead?: boolean;
   };
+  /**
+   * v3.7 W5：历史补料发送/重试前重查（许可/源/范围/隐私）；false 即本次剥除补料发送。
+   * 真实装配由组合根注入（documents 域实现）；纯单测缺省视为通过（计划期已核）。
+   */
+  readonly historyRecheck?: (
+    supplement: DiscoveryHistorySupplementRef,
+  ) => Promise<DiscoveryHistorySupplementRef | null>;
 }
 
 export async function executeDocumentPlan(
@@ -91,7 +99,9 @@ export async function executeDocumentPlan(
       : null;
 
     let parsed: LlmDiscoveryOutput | null =
-      cacheKey && !ctx.chunkCache?.bypassRead ? readCachedChunkOutput(ctx.store, cacheKey) : null;
+      cacheKey && !ctx.chunkCache?.bypassRead && !unit.historySupplement
+        ? readCachedChunkOutput(ctx.store, cacheKey)
+        : null;
     if (parsed) {
       result.cachedChunks += 1;
     } else {
@@ -102,6 +112,7 @@ export async function executeDocumentPlan(
           apiKey: ctx.apiKey,
           relationTypeLines: ctx.relationTypeLines,
           preferencePrefix: ctx.preferencePrefix,
+          historyRecheck: ctx.historyRecheck,
         },
         ctx.llm,
       );
@@ -112,11 +123,22 @@ export async function executeDocumentPlan(
         }
         continue;
       }
+      // W5（采纳前复核）：携带补料的块在写入/水位前最后一次复核；失效即本块
+      // 失败（零写入零缓存零水位），旧响应绝不在授权变化后被采纳。
+      if (unit.historySupplement) {
+        const prePersist = (await ctx.historyRecheck?.(unit.historySupplement)) ?? null;
+        if (prePersist == null) {
+          result.failedBatches += 1;
+          continue;
+        }
+      }
       if (outcome.status === "repaired") {
         result.repairedBatches += 1;
       }
       parsed = outcome.output;
-      if (cacheKey) {
+      // W5（UI-R9-03）：携带历史补料的请求旁路块缓存**读写**——旧分块缓存与文档完成
+      // 标记不得证明本次已核，补料内容随许可/源实时变化，绝不可被后续无补料请求复用。
+      if (cacheKey && !unit.historySupplement) {
         writeCachedChunkOutput(ctx.store, cacheKey, parsed);
       }
     }

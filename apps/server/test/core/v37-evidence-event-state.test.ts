@@ -12,6 +12,8 @@ import {
  * - structurally_valid：observed 基线、序号可比、批内正文日期、批次边界；
  * - 初始批内序号不判先后（批内行序、文件名、扫描顺序、修改时间一律不作为输入——
  *   状态机入参只有序号、初始批标识与正文日期，结构上无法充当更正依据）；
+ *   同批后续观察同口径（批次标识相同时序号无资格，两支说法并存待核对，AC-R24-04）；
+ * - 归属不唯一（目标 ≥2 条库级存活先前一对）→ TARGET_AMBIGUOUS 明确待核，不盲选绑定；
  * - 复验（retested）与其他类型同一核验口径，无任何升级特权；
  * - 失效级联闭包：依赖失效事件精确撤下游，独立部分不在闭包内。
  */
@@ -21,8 +23,11 @@ function member(
   sourceSequence: number,
   initialBatch: boolean,
   eventDate: string | null = null,
+  batchId?: string,
 ): EvidenceEventMemberFacts {
-  return { evidenceId, sourceSequence, initialBatch, eventDate };
+  return batchId == null
+    ? { evidenceId, sourceSequence, initialBatch, eventDate }
+    : { evidenceId, sourceSequence, initialBatch, batchId, eventDate };
 }
 
 function evaluate(
@@ -30,8 +35,17 @@ function evaluate(
   source: EvidenceEventMemberFacts,
   target: EvidenceEventMemberFacts | null,
   duplicateOfEventId: string | null = null,
+  targetPriorPairCount?: number,
+  targetPriorPairBindable?: boolean,
 ) {
-  return evaluateEvidenceEventCandidate({ eventType, source, target, duplicateOfEventId });
+  return evaluateEvidenceEventCandidate({
+    eventType,
+    source,
+    target,
+    duplicateOfEventId,
+    targetPriorPairCount,
+    targetPriorPairBindable,
+  });
 }
 
 describe("core/collab-evidence-event-state（程序状态机）", () => {
@@ -152,6 +166,106 @@ describe("core/collab-evidence-event-state（程序状态机）", () => {
     expect(evaluate("corrected", later, earlier)).toEqual({
       status: "needs_review",
       statusReason: "EVIDENCE_EVENT_TIME_CONTRADICTION",
+    });
+  });
+
+  it("同批后续观察序号不判先后（AC-R24-04）：两支说法并存待核对，绝不以序号定向", () => {
+    // 同一次扫描加入的无日期 C、D（batch_id 相同、initial_batch=0）：交换文件顺序后
+    // 两支的 D→C 说法都必须待核对——序号只是批内行序/扫描顺序，不是更正依据。
+    const c = member("c", 7, false, null, "scan-2");
+    const d = member("d", 9, false, null, "scan-2");
+    expect(evaluate("corrected", d, c)).toEqual({
+      status: "needs_review",
+      statusReason: "EVIDENCE_EVENT_ORDER_MISSING",
+    });
+    expect(evaluate("corrected", c, d)).toEqual({
+      status: "needs_review",
+      statusReason: "EVIDENCE_EVENT_ORDER_MISSING",
+    });
+    for (const eventType of ["supplemented", "retested", "conflicted"]) {
+      expect(evaluate(eventType, d, c).statusReason).toBe("EVIDENCE_EVENT_ORDER_MISSING");
+    }
+    // 同批只有正文明确日期能分先后：可证 → valid；同日 → 待核；矛盾 → 待核。
+    const cDated = member("c", 7, false, "2026-03-01", "scan-2");
+    const dDated = member("d", 9, false, "2026-04-01", "scan-2");
+    expect(evaluate("corrected", dDated, cDated)).toEqual({
+      status: "structurally_valid",
+      statusReason: "EVIDENCE_EVENT_ORDER_BY_DATE",
+    });
+    expect(evaluate("corrected", member("d", 9, false, "2026-03-01", "scan-2"), cDated)).toEqual({
+      status: "needs_review",
+      statusReason: "EVIDENCE_EVENT_ORDER_UNPROVABLE",
+    });
+    expect(evaluate("corrected", member("d", 9, false, "2026-02-01", "scan-2"), cDated)).toEqual({
+      status: "needs_review",
+      statusReason: "EVIDENCE_EVENT_TIME_CONTRADICTION",
+    });
+  });
+
+  it("跨批后续观察仍按序号可比：批次事实不同不作同批处理", () => {
+    const earlierScan = member("c", 7, false, null, "scan-1");
+    const laterScan = member("d", 9, false, null, "scan-2");
+    expect(evaluate("corrected", laterScan, earlierScan)).toEqual({
+      status: "structurally_valid",
+      statusReason: "EVIDENCE_EVENT_ORDER_BY_SEQUENCE",
+    });
+    expect(evaluate("corrected", earlierScan, laterScan)).toEqual({
+      status: "rejected",
+      statusReason: "EVIDENCE_EVENT_REVERSED_ORDER",
+    });
+  });
+
+  it("归属不唯一（目标 ≥2 条存活先前一对）→ needs_review 明确待核；倒序等结构硬伤仍拒绝", () => {
+    // D 修正 C：库里 C→A、C→B 均存活可追溯，无法唯一确定修正哪一对 → 保留原句明确待核。
+    const c = member("c", 5, false, null, "scan-1");
+    const d = member("d", 9, false, null, "scan-2");
+    expect(evaluate("corrected", d, c, null, 2)).toEqual({
+      status: "needs_review",
+      statusReason: "EVIDENCE_EVENT_TARGET_AMBIGUOUS",
+    });
+    // 归属不唯一但顺序缺证：同样以 TARGET_AMBIGUOUS 明确待核（比「先后不明」更具体）。
+    expect(evaluate("corrected", member("d", 9, true), member("c", 5, true), null, 2)).toEqual({
+      status: "needs_review",
+      statusReason: "EVIDENCE_EVENT_TARGET_AMBIGUOUS",
+    });
+    // 结构硬伤优先：倒序（target 不早于 source）拒绝，绝不降级成「待人工」。
+    expect(evaluate("corrected", c, d, null, 2)).toEqual({
+      status: "rejected",
+      statusReason: "EVIDENCE_EVENT_REVERSED_ORDER",
+    });
+    // 唯一前序（1 条）不触发归属待核，按顺序口径正常核验。
+    expect(evaluate("corrected", d, c, null, 1)).toEqual({
+      status: "structurally_valid",
+      statusReason: "EVIDENCE_EVENT_ORDER_BY_SEQUENCE",
+    });
+    // 未提供归属事实（缺省）保持既有口径。
+    expect(evaluate("corrected", d, c)).toEqual({
+      status: "structurally_valid",
+      statusReason: "EVIDENCE_EVENT_ORDER_BY_SEQUENCE",
+    });
+  });
+
+  it("唯一前序不可绑定（跨组，depends_on 同组外键）→ TARGET_UNBINDABLE 明确待核；缺省可绑定保持既有口径", () => {
+    // 跨组唯一前序：依赖无法确定，与多目标同口径保守明确待核，绝不当作无依赖已定事件。
+    const c = member("c", 5, false, null, "scan-1");
+    const d = member("d", 9, false, null, "scan-2");
+    expect(evaluate("corrected", d, c, null, 1, false)).toEqual({
+      status: "needs_review",
+      statusReason: "EVIDENCE_EVENT_TARGET_UNBINDABLE",
+    });
+    // 唯一且可绑定（恰一条且在本组）：按顺序口径正常核验（birth 侧自动接 depends_on）。
+    expect(evaluate("corrected", d, c, null, 1, true)).toEqual({
+      status: "structurally_valid",
+      statusReason: "EVIDENCE_EVENT_ORDER_BY_SEQUENCE",
+    });
+    // 结构硬伤仍优先于待核；缺省（未传 bindable）保持既有用例零变化。
+    expect(evaluate("corrected", c, d, null, 1, false)).toEqual({
+      status: "rejected",
+      statusReason: "EVIDENCE_EVENT_REVERSED_ORDER",
+    });
+    expect(evaluate("corrected", d, c, null, 1)).toEqual({
+      status: "structurally_valid",
+      statusReason: "EVIDENCE_EVENT_ORDER_BY_SEQUENCE",
     });
   });
 

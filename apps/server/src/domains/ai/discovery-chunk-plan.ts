@@ -1,6 +1,60 @@
 import type { PiiGuard } from "./pii-guard.js";
 import { chunkMarkdownByHeadings, fenceUntrustedDocument } from "./prompt-fence.js";
 
+/**
+ * v3.7 W5（UI-R9-03 / AC-R9-15）：内置发现历史补料引用（组合根注入 documents 域实现，
+ * ai 域只定义结构类型；历史段绝不做当前文档引文核验或关系候选名）。
+ */
+export interface DiscoveryHistorySupplementRef {
+  readonly evidenceId: string;
+  readonly shortId: string;
+  readonly startLine: number;
+  readonly endLine: number;
+  /** 已脱敏并围栏的实际发送块（documents 域装配；零落盘零日志）。 */
+  readonly referenceBlock: string;
+}
+
+export type DiscoveryHistorySupplementProvider = (input: {
+  readonly documentId: string;
+  readonly chunkText: string;
+  readonly chunkStartLine: number;
+}) => Promise<DiscoveryHistorySupplementRef | null>;
+
+/**
+ * 运行轮补料解析器（直接管线与后台作业共用）：整轮（跨文档跨块）只允许一个短编号
+ * 映射——本轮首个命中生效，其后一律返回 null；计划期顺序解析，首块命中即确定。
+ */
+export function oncePerRunSupplementProvider(
+  provider: DiscoveryHistorySupplementProvider,
+): DiscoveryHistorySupplementProvider {
+  let assigned = false;
+  return async (input) => {
+    if (assigned) return null;
+    const resolved = await provider(input);
+    if (resolved) assigned = true;
+    return resolved;
+  };
+}
+
+/**
+ * v3.7 W5 补料服务（组合根注入 documents 域实现）：resolve 计划期资格判定与装配；
+ * recheck 每次**实际调用前/返回后/采纳前**重查（许可、策略、读者、源与段落），返回
+ * 重新脱敏的最新出站块；任一失效返回 null → 携带补料的调用**终止任务段**（旧响应与
+ * 一切重试不可再用），无重核器时携带补料的单元一律不得发送（fail-closed）。
+ */
+export interface DiscoveryHistorySupplementService {
+  readonly resolve: DiscoveryHistorySupplementProvider;
+  readonly recheck: (
+    supplement: DiscoveryHistorySupplementRef,
+  ) => Promise<DiscoveryHistorySupplementRef | null>;
+  /**
+   * 本轮历史资格指纹（水位判定用）：文档具备补料资格时返回授权状态指纹（许可代次 +
+   * 失效计数 + 库代次 + 模型/隐私策略），否则 null。指纹一致的水位照常复用缓存，
+   * 授权状态变化后回流一次，绝不因资格存在而每轮全库重跑。
+   */
+  readonly historyWatermarkFor?: (documentId: string) => string | null;
+}
+
 export interface ChunkCallUnit {
   readonly documentId: string;
   readonly chunk: {
@@ -12,6 +66,12 @@ export interface ChunkCallUnit {
   /** v1.4（ADR-085）：与本块共用同一 PiiGuard 轮次的只读本机概念参考词表（0 命中时为空串）。 */
   readonly groundingReferenceBlock: string;
   readonly restoreMap: ReadonlyArray<{ readonly placeholder: string; readonly original: string }>;
+  /**
+   * v3.7 W5：历史补料（独立不可信资料段，已单独脱敏；发送/重试前经 historyRecheck
+   * 重查，携带补料的请求旁路块级派生缓存读写——旧分块缓存不得证明本次已核）。
+   */
+  readonly historyReferenceBlock?: string;
+  readonly historySupplement?: DiscoveryHistorySupplementRef;
 }
 
 export interface DocumentProcessPlan {
@@ -19,6 +79,11 @@ export interface DocumentProcessPlan {
   readonly contentHash: string;
   readonly units: readonly ChunkCallUnit[];
   readonly piiRedactedCount: number;
+  /**
+   * v3.7 W5：完成水位携带本次历史资格指纹（具备补料资格的文档）——授权状态变化后
+   * 自动回流一次，资格不变时缓存照常复用；无补料任务省略（既有水位语义零变化）。
+   */
+  readonly historyWatermarkHash?: string;
 }
 
 /** 切块（~6000 字保留 L<n>）→ PII 策略守卫（skip / redact）→ 围栏块计划。 */
@@ -29,7 +94,18 @@ export function planDocumentChunks(
   },
   endpointBaseUrl: string,
   piiGuard: PiiGuard,
-  grounding?: { readonly resolveForChunk: (chunkText: string) => string },
+  grounding?: {
+    readonly resolveForChunk: (chunkText: string) => string;
+    /**
+     * v3.7 W5：本块历史补料（同步查询；异步预解析后的结果由调用方按 chunkStartLine
+     * 预先装配，单任务最多一段，找不到省略）。
+     */
+    readonly resolveHistory?: (input: {
+      readonly documentId: string;
+      readonly chunkText: string;
+      readonly chunkStartLine: number;
+    }) => DiscoveryHistorySupplementRef | null;
+  },
 ): { skipped: true; piiHitSummary: string } | { skipped: false; plan: DocumentProcessPlan | null } {
   const chunks = chunkMarkdownByHeadings(runtime.content_markdown ?? "");
   const units: ChunkCallUnit[] = [];
@@ -105,6 +181,13 @@ export function planDocumentChunks(
       document_label: `笔记《${runtime.document.title}》`,
       start_line: chunk.start_line,
     });
+    const historySupplement = grounding?.resolveHistory
+      ? grounding.resolveHistory({
+          documentId: runtime.document.id,
+          chunkText: chunk.text,
+          chunkStartLine: chunk.start_line,
+        })
+      : null;
     units.push({
       documentId: runtime.document.id,
       chunk: {
@@ -115,6 +198,12 @@ export function planDocumentChunks(
       },
       groundingReferenceBlock: guardedGrounding,
       restoreMap,
+      ...(historySupplement
+        ? {
+            historyReferenceBlock: historySupplement.referenceBlock,
+            historySupplement,
+          }
+        : {}),
     });
     if (redactedCount > 0) {
       redactedTotal += redactedCount;

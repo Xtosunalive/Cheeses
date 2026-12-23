@@ -190,4 +190,8 @@ export const ERROR_REGISTRY: Record<ErrorCode, { status: number; userMessage: st
     status: 422,
     userMessage: "事件候选缺少成对的目标成员，写入已拒绝。",
   },
+  EVIDENCE_PACK_INCONSISTENT: {
+    status: 422,
+    userMessage: "对照原文知识包一致性校验失败，已拒绝返回。",
+  },
 };

@@ -13,13 +13,16 @@ import type { DiscoveryJobRunner, DiscoveryPipeline } from "../domains/ai/index.
 import type { BackupService } from "../domains/backup/index.js";
 import { type DiscovererPort, RemarkWikilinkDiscoverer } from "../domains/discovery/index.js";
 import {
+  type DiscoveryHistorySupplement,
   type DocumentLinkIndex,
   type DocumentReferencesService,
   DocumentService,
   type EvidenceConsentService,
+  type EvidenceKnowledgePackService,
   type EvidenceOrganizeRunner,
   type EvidenceReadBack,
   LibraryWatcher,
+  type SupplementLineMapping,
 } from "../domains/documents/index.js";
 import {
   ActivityService,
@@ -52,7 +55,7 @@ import {
   SecuritySettingsService,
   SystemService,
 } from "../domains/system/index.js";
-import { wireDiscoverySingleFlight } from "./ai-discovery-wiring.js";
+import { bridgeHistorySupplement, wireDiscoverySingleFlight } from "./ai-discovery-wiring.js";
 import { BootstrapOwnerManager } from "./bootstrap-owner.js";
 import { type ServerConfig, loadServerConfig } from "./config.js";
 import { createLibraryReadServices } from "./library-read-services.js";
@@ -113,6 +116,23 @@ export interface ServerServices {
   readonly documentReferences: DocumentReferencesService;
   /** v3.7 本机「对照原文」读入口（运行态装配，无 HTTP；ADR-118/120）。 */
   readonly evidenceReadBack: { readBack: EvidenceReadBack };
+  /** v3.7 W5（knowledge.pack）：按读者动态构造的「对照原文」只读知识包服务。 */
+  readonly evidencePack: EvidenceKnowledgePackService;
+  /** v3.7 W5（UI-R9-03）：内置发现历史补料服务（直接与后台发现共用同一实例）。 */
+  readonly evidenceHistorySupplement: {
+    readonly resolve: (input: {
+      readonly documentId: string;
+      readonly chunkText: string;
+      readonly chunkStartLine: number;
+    }) => Promise<DiscoveryHistorySupplement | null>;
+    readonly recheck: (
+      supplement: DiscoveryHistorySupplement,
+    ) => Promise<DiscoveryHistorySupplement | null>;
+    readonly historyWatermarkFor: (documentId: string) => string | null;
+    readonly verifyLineMapping: (
+      supplement: DiscoveryHistorySupplement,
+    ) => SupplementLineMapping | null;
+  };
   /** v3.7 W3 自动整理持续许可服务（设置路由真身；ADR-122）。 */
   readonly evidenceConsent: EvidenceConsentService;
   /** v3.7 W3 证据整理作业执行器（与概念发现双向互斥；实扫变化排队）。 */
@@ -281,6 +301,8 @@ export function createLibraryRuntime(
   discoveryWiring.setEvidenceOrganizeProbe(() =>
     readServices.evidenceOrganizeRunner.assertNoActiveJob(),
   );
+  // v3.7 W5（UI-R9-03 / AC-R9-15）：直接与后台发现共用同一历史补料服务（懒桥接）。
+  bridgeHistorySupplement(discoveryWiring, () => readServices.evidenceHistorySupplement);
   // v3.7 W3（ADR-122）：云端白名单保存即核对持续许可——扩大（新增条目）立即持久作废
   // （恢复旧范围也不复活）；回调经许可文件存取（local-security-evidence）落地。
   // fix4：白名单保存无论持续许可存在与否都推进单次失效计数（ABA 防线）。

@@ -57,6 +57,8 @@ export const ErrorCodeSchema = z.enum([
   "EVIDENCE_EVENT_GROUP_MISSING",
   "EVIDENCE_EVENT_MEMBER_FORGED",
   "EVIDENCE_EVENT_TARGET_REQUIRED",
+  // --- v3.7 W5 新增（ADR-120：知识包投影一致性 fail-closed，knowledge.pack） ---
+  "EVIDENCE_PACK_INCONSISTENT",
 ]);
 
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>;

@@ -2370,8 +2370,16 @@
           "text": "insertGroupEventCandidatesInTx"
         },
         {
+          "file": "apps/server/src/core/collab-evidence-event-reverify.ts",
+          "text": "reverifyEventRowsInTx"
+        },
+        {
           "file": "apps/server/src/core/collab-evidence-event-invalidate.ts",
           "text": "invalidateEventsForChangedDocumentInTx"
+        },
+        {
+          "file": "apps/server/src/core/collab-evidence-removal-hook.ts",
+          "text": "invalidateEventsOnSourceRemoval"
         },
         {
           "file": "apps/server/src/core/collab-evidence-sanitize.ts",
@@ -2393,7 +2401,9 @@
       "protected_paths": [
         "apps/server/src/core/collab-evidence-event-state.ts",
         "apps/server/src/core/collab-evidence-event-ops.ts",
+        "apps/server/src/core/collab-evidence-event-reverify.ts",
         "apps/server/src/core/collab-evidence-event-invalidate.ts",
+        "apps/server/src/core/collab-evidence-removal-hook.ts",
         "apps/server/src/core/collab-evidence-group-tx.ts",
         "apps/server/src/core/collab-evidence-group-ops.ts"
       ],
@@ -2413,8 +2423,8 @@
         "事件候选随候选组完成同事务落库，source 为变更起点、target 为模型目标解析的本组成员，端点解析为 evidence_id+source_sequence，伪造在事务内抛错整体回滚；模型 topic/rationale 不落库，事件 rationale 恒空串",
         "程序状态机一次核验落定 structurally_valid（只表可追溯）/needs_review/rejected 并留固定机器原因：倒序（可比场合 target 不早于 source）、自指、重复、未注册类型拒绝；缺序（初始批无日期不可比）、同日不明、时间矛盾待核对",
         "初始批内序号不判先后（ADR-119）：批内行序、文件名、扫描顺序、修改时间不进状态机入参，只有正文明确日期（passages event_date）能分先后；日期未知绝不猜测先后",
-        "同一来源+类型+目标只记一次：既有存活事件或本批重复落 rejected 行 EVIDENCE_EVENT_DUPLICATE 可追溯；depends_on 只接组内唯一以目标为源的 structurally_valid 先前一对（歧义不接、争议不作依据）；同组更新沿用成员快照判同只补事件不另开组",
-        "失效全部程序判定零模型调用：新观察/哈希变化、可见性撤销、主动排除后受影响事件转 stale 并按 depends_on 精确级联下游，独立部分按当前事实重验并留 EVIDENCE_EVENT_REVALIDATED 原因，rejected/stale 终态不重写；重验日期解析器必须透传，未知事实不充当降级依据",
+        "同一来源+类型+目标只记一次：既有存活事件或本批重复落 rejected 行 EVIDENCE_EVENT_DUPLICATE 可追溯；depends_on 只接组内唯一以目标为源的 structurally_valid 先前一对（歧义不接、争议不作依据）；跨组唯一前序不可绑定（depends_on 同组外键）同样保守待核 TARGET_UNBINDABLE，绝不把依赖未定的事件当无依赖已定事件；同组更新沿用成员快照判同只补事件不另开组",
+        "失效全部程序判定零模型调用：新观察/哈希变化、可见性撤销、主动排除后受影响事件转 stale 并按 depends_on 精确级联下游，独立部分按当前事实重验并留 EVIDENCE_EVENT_REVALIDATED 原因，rejected/stale 终态不重写；重验日期解析器必须透传，未知事实不充当降级依据；归属未定家族（TARGET_AMBIGUOUS / TARGET_UNBINDABLE）重验只降不升——旧对消失不自动提升，同组第二对晚到使原绑定不再唯一时重查退回待核（depends_on 字段保留，协议与表零变更）",
         "组存活成员（非排除脱敏、仍为所在文档最新观察、非本次变化文档）不足两成员整组降级：排除触发按 W2 口径清空组内容，其余触发保留主题只置 stale 并留机器原因；复验（retested）只证明复验当时，不倒推历史观察成立"
       ],
       "depends_on": [
@@ -2471,6 +2481,7 @@
         "apps/server/test/core/v2-foundation.test.ts",
         "apps/server/test/api/v2-auth-org-backup-audit.test.ts",
         "apps/server/test/core/v37-collab-evidence-schema.test.ts",
+        "apps/server/test/core/v37-restore-interrupt.test.ts",
         "apps/server/test/domains/backup/v37-evidence-restore.test.ts"
       ],
       "contracts": [
@@ -2481,7 +2492,9 @@
       "invariants": [
         "R11 已并入 R19，整包含真身与协作快照，派生索引不在恢复清单内",
         "Owner 恢复核对预检指纹并串行执行，保留较新的原始笔记，重建读模型",
-        "整库快照含历史证据八表并剔除 auth_sessions（恢复链与重验 W2 起另行验收）"
+        "整库快照含历史证据八表并剔除 auth_sessions（恢复链与重验 W2 起另行验收）",
+        "恢复前排除限制的更严范围合并与持久化在物理替换安全窗口内执行（backup-restore-fs finalizeInstalled：备份仍在、交换标记未清），失败整体回滚——不存在「新内容已替换、限制未落盘」中间态；包内无 ontology.yaml 时以恢复前 ontology 真身为底稿落盘，重启读盘不丢排除，异常后已排除资料不进任何读取与送模范围（AC-R24-06 / S6）",
+        "恢复中断回滚内容安全（#177）：回滚意图先于任何物理交换持久化且可重入——每类受管根（ontology/concepts/collab）仅当对应备份仍在才清理换入根并回移，备份已不在绝不删除尚未移出或已回移的唯一原件（预登记意图≠已安装）；提交点（committed 标记）在全部材料与更严范围策略完整落盘后、不可逆清理前原子落定，清理失败绝不回滚已提交恢复；旧格式 swapping 标记在备份目录已不在时零接触只清标记；整根先清后回移避免 ENOTEMPTY，绝不触碰其他资料或其他库"
       ],
       "depends_on": [
         "storage.collab",
@@ -3030,6 +3043,136 @@
       ],
       "depends_on": [
         "api.errors"
+      ]
+    },
+    {
+      "id": "knowledge.pack",
+      "name": "按读者动态构造的对照原文知识包与内置发现历史取材",
+      "status": "implemented",
+      "domain": "documents",
+      "requirements": [
+        "R9",
+        "R21",
+        "R22",
+        "R24"
+      ],
+      "d_elements": [
+        "01",
+        "03",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "packages/shared/src/evidence.ts",
+          "text": "KnowledgePackSchema"
+        },
+        {
+          "file": "apps/server/src/core/collab-evidence-read-ops.ts",
+          "text": "listEvidenceGroupMembers"
+        },
+        {
+          "file": "apps/server/src/domains/documents/evidence-knowledge-pack.ts",
+          "text": "createEvidenceKnowledgePackService"
+        },
+        {
+          "file": "apps/server/src/domains/documents/evidence-pack-projection.ts",
+          "text": "recomputedGroupStatus"
+        },
+        {
+          "file": "apps/server/src/domains/documents/evidence-discovery-supplement.ts",
+          "text": "createDiscoverySupplementService"
+        },
+        {
+          "file": "apps/server/src/routes/documents.ts",
+          "text": "DOCUMENT_EVIDENCE_PACK"
+        },
+        {
+          "file": "apps/web/src/features/sources/OriginalComparison.tsx",
+          "text": "OriginalComparison"
+        },
+        {
+          "file": "apps/web/src/features/settings/EvidenceOrganizeCard.tsx",
+          "text": "EvidenceOrganizeCard"
+        },
+        {
+          "file": "apps/server/src/boot/ai-discovery-wiring.ts",
+          "text": "bridgeHistorySupplement"
+        },
+        {
+          "file": "apps/server/src/boot/evidence-supplement-wiring.ts",
+          "text": "buildSupplementDeps"
+        },
+        {
+          "file": "apps/web/src/features/sources/comparison-empty.tsx",
+          "text": "comparisonEmptyHint"
+        },
+        {
+          "file": "apps/server/src/core/collab-evidence-visibility-hook.ts",
+          "text": "invalidateEventsOnAuthorChange"
+        },
+        {
+          "file": "apps/server/src/domains/documents/evidence-supplement-qualify.ts",
+          "text": "qualifySupplementCandidate"
+        },
+        {
+          "file": "apps/server/src/domains/documents/evidence-supplement-context.ts",
+          "text": "followingParagraphsIndependent"
+        },
+        {
+          "file": "apps/server/src/domains/ai/discovery-history-ground.ts",
+          "text": "groundDiscoveryOutputForHistory"
+        },
+        {
+          "file": "apps/web/src/features/sources/comparison-topic.ts",
+          "text": "groupHeadline"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/core/collab-evidence-read-ops.ts",
+        "apps/server/src/domains/documents/evidence-knowledge-pack.ts",
+        "apps/server/src/domains/documents/evidence-discovery-supplement.ts",
+        "apps/server/src/domains/documents/evidence-supplement-qualify.ts",
+        "apps/server/src/domains/documents/evidence-supplement-context.ts",
+        "apps/server/src/core/collab-evidence-visibility-hook.ts",
+        "apps/server/src/boot/evidence-organize-wiring.ts",
+        "apps/server/src/boot/evidence-supplement-wiring.ts",
+        "apps/server/src/domains/documents/evidence-pack-projection.ts"
+      ],
+      "tests": [
+        "apps/server/test/api/v37-evidence-pack.test.ts",
+        "apps/server/test/domains/documents/v37-evidence-discovery-supplement.test.ts",
+        "apps/server/test/domains/ai/v37-discovery-supplement-flow.test.ts",
+        "apps/server/test/domains/ai/v37-history-ground.test.ts",
+        "apps/server/test/domains/ai/v37-history-recheck-abort.test.ts",
+        "apps/server/test/core/v37-mcp-no-evidence.test.ts",
+        "apps/web/test/ui-v37-comparison.test.tsx",
+        "apps/web/test/ui-v37-organize-settings.test.tsx"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/06-数据结构与存储.md",
+        "docs/contracts/07-交互动作与接口视觉.md",
+        "docs/contracts/12-决策台账ADR.md"
+      ],
+      "invariants": [
+        "知识包按库、读者、当前文档（可选原段范围）逐请求投影，不落任何表；成员须仍为所在文档最新观察、非排除脱敏、路径一致，并实时回读核全文哈希与多行范围哈希，失配成员剔除绝不回改存储；摘录按 PII 脱敏器遮蔽后仅存于本次响应",
+        "按读者重算：成员逐个过 isDocumentVisibleToActor（挂载、作者隔离、实时 ignore_paths），全部不可见与从无结果表现一致（整组不出现）；事件仅保留源与目标均为可见成员者，depends_on 悬空连带剔除；输出经共享 KnowledgePackSchema 严校，不一致 fail-closed 拒绝返回",
+        "零条等同无结果：知识包零组时前端按签收样稿呈现真空态；一条只呈原段；组状态固定三态文案（可查看原句/先后不明·说法不同/原文已变化），历史起点（reason<>initial_batch）非空时提示「历史记录无法从原文重建」",
+        "内置发现历史取材只收「计划外已发生的完整试验」正向结构（零写死样本词/篇名/项目）：本轮开始前已登记、同库、同一显式 project、非当前文档自身、已属候选组（组只用于找原段，组状态与事件类型不放行）、实时源可定位可读、AI 使用权在范围内、脱敏可通过；任务正文其他段换对象/否决/跨段限定一律不补（未知结构退人工），绝不截取肯定半句",
+        "整轮（跨文档跨块）最多一段与短编号（H1，经 verifyLineMapping 实时可回唯一原句）：只给完整、经脱敏的原句；模型理由、组名、摘要、事件推论与过去回答一律不进补料；历史段不进当前文档引文核验范围与关系候选名集合",
+        "直接与后台发现共用同一补料装配：许可、真实源及隐私策略在发送与重试（含缩量重试）前重查（recheck），撤权、源改写、范围外、PII skip 任一失效即剥除补料；携带补料的请求旁路块级派生缓存读写，旧分块缓存与文档完成标记不得证明本次已核；撤权后阻止重发与旧响应生效",
+        "MCP 七只读工具零历史证据读取（结构性守卫锁定）；自动整理开关默认关，只撤 AI 授权保留本机对读",
+        "作者归属仅在原归属读者失去可读性时即时失效受影响事件（visibility_revoked 精确级联；sources.yaml 先提交、collab.sqlite 独立事务随后执行，失败整体回滚零残留；Owner 归属永不失去可读性，同值重试零误伤），终态不重写——重新授权绝不复活旧判断（AC-R24-05）",
+        "补料准入为正向完整句法（未知结构退人工，全部语法闭集零写死样本词/行业/项目）：任务恰两分句全消费＝完整对象短句+求询结构「求询动词前缀+操作+时间助词+（的）+结果名词+句号」；范围去 YAML/标题后恰一完整句（不裁剪偷发）；候选＝对象短句逐字相同（仅封闭尾缀，不命中子地点/后半段）+操作分句零附加前缀紧接时间助词+明确试验计数+观察结果分句含频率/序次/结果极性标记（含失败观察，纯计数即拒）+试验次数数字归一两端一致+操作全文唯一；相邻段语境按同一已验哈希文件范围之后核验（evidence-supplement-context.ts：提及对象/操作、词面重叠或指代/承接词开头整段退回人工对读，词面零重叠独立事务段不拦）；全部合格原段去重后必须恰好一条，否则零补料",
+        "出站含历史补料时在缓存/聚类/持久化前做确定性核验（discovery-history-ground.ts，采纳于 discovery-llm-history.ts）：概念名/摘要/每条要点/每个属性键值/关系端点与理由/归并成员与理由逐字段需当前笔记原文逐字支持（按标点切段后每段为原文逐字子串），无据候选丢弃并落审计绝不静默；伪造摘录仍走既有 VAL-08 证据门；只有提问的当前笔记输出空三数组；结构错误不经本核验吞掉（Schema 不合仍走回喂重试与作废）；无补料块零变化；历史参考段仅对照（H1 无 L 行号前缀，与当前笔记围栏行号空间隔离），系统提示明示摘录/行号/结论一律禁止取自历史段",
+        "携带补料的发现调用每次实际调用前/返回后/采纳前逐次重核并取最新脱敏出站块（保留 resolve 时刻授权绑定：许可代次+单次失效计数+库代次+模型/隐私策略指纹+当前任务原文哈希逐项核对），失效即终止本段（history_blocked：水位不推进零写入零缓存，回喂/缩量重试不再发起）；缺重核器零发送；完成水位携带本次历史资格指纹（许可代次/失效计数/库代次/模型与隐私策略），指纹一致照常复用缓存、授权状态变化回流一次，绝不因补料资格存在而每轮全库重跑，无补料任务增量与旧缓存语义零变化",
+        "知识包组提示以可见成员共同短语/可读文名组成，不照搬存储占位主题；target_ref 指向不可见成员时置空；状态原因中的不可见文档/事件 ID 后缀剥离；同一可见成员集合的重复组只投影一次（单段组与包含该段的非单段组成员集合不同，各自照常投影）；跨显式项目与被拒绝的事件不外发"
+      ],
+      "depends_on": [
+        "evidence.events",
+        "evidence.groups",
+        "source.visibility",
+        "web.workspaces"
       ]
     }
   ]

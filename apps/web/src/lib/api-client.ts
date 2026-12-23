@@ -63,6 +63,7 @@ import { m23ApiClient } from "./api-client-m23";
 import { m24ApiClient } from "./api-client-m24";
 import { m25ApiClient } from "./api-client-m25";
 import { mcpApiClient } from "./api-client-mcp";
+import { v37ApiClient } from "./api-client-v37";
 
 // 唯一 HTTP 错误类型仍从本模块出口，既有 `import { ApiClientError, apiClient }` 调用方零改动。
 export {
@@ -91,6 +92,8 @@ export const apiClient = {
   ...m24ApiClient,
   // v3.1 M25 方法（全局别名词典 / 多跳影响预览 / 图谱分量与远簇提示 / 概念分组汇总）拆分维护于 api-client-m25.ts。
   ...m25ApiClient,
+  // v3.7 方法（自动整理持续许可 / 对照原文知识包）拆分维护于 api-client-v37.ts。
+  ...v37ApiClient,
 
   getSystemStatus(): Promise<SystemStatusResponse> {
     return requestJson<SystemStatusResponse>(API_PATHS.SYSTEM_STATUS);

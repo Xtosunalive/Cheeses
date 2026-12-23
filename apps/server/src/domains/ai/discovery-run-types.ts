@@ -2,7 +2,11 @@ import type { DiscoveryRunResponse } from "@cheeses/shared";
 
 export {
   type ChunkCallUnit,
+  type DiscoveryHistorySupplementProvider,
+  type DiscoveryHistorySupplementRef,
+  type DiscoveryHistorySupplementService,
   type DocumentProcessPlan,
+  oncePerRunSupplementProvider,
   planDocumentChunks,
 } from "./discovery-chunk-plan.js";
 export { resolveAuthorizedScopeDocuments } from "./discovery-scope-resolve.js";

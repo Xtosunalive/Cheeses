@@ -57,4 +57,10 @@ export const queryKeys = {
   documentReferences: (documentId: string, direction: "outgoing" | "incoming") =>
     ["document-references", documentId, direction] as const,
   problemFiles: ["problem-files"] as const,
+  // --- v3.7 W5（ADR-122 / knowledge.pack：自动整理许可与对照原文知识包） ---
+  evidenceOrganizeStatus: ["evidence-organize-status"] as const,
+  documentEvidencePack: (
+    documentId: string,
+    range?: { readonly startLine?: number; readonly endLine?: number },
+  ) => ["document-evidence-pack", documentId, range ?? {}] as const,
 };

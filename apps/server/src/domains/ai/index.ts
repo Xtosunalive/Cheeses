@@ -267,6 +267,7 @@ export class AiService {
 // 仅导出跨域/组合根真实消费的公共面（knip 0 死导出纪律；pii-guard / llm-client /
 // model-config 的内部工具由本域内部与镜像单测直接消费，不经门面二次转出）。
 export { DiscoveryPipeline } from "./discovery-pipeline.js";
+export type { DiscoveryHistorySupplementService } from "./discovery-run-types.js";
 export { WikiDrafter } from "./wiki-drafter.js";
 export {
   aiProviderDisplay,
@@ -286,7 +287,7 @@ export { readOrgUserDirectory } from "./org-pii-bridge.js";
 export { DiscoveryJobRunner } from "./discovery-job-runner.js";
 export { computeDiscoveryPromptVer } from "./discovery-chunk-cache.js";
 // v3.7 W3 证据组适配复用围栏与模型指纹（UI-R9-02；经门面消费，Rule 5a 禁深导私有文件）。
-export { fenceUntrustedDocument } from "./prompt-fence.js";
+export { fenceUntrustedDocument, fenceReferenceOnlyDocument } from "./prompt-fence.js";
 export { computeDiscoveryModelFingerprint, computePiiPolicyHash } from "./watermark.js";
 export { resolveEffectiveModelConfig } from "./model-config.js";
 export { callChatCompletion } from "./llm-client.js";

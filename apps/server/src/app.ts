@@ -151,7 +151,7 @@ function buildHonoApp(
   const app = base
     .route("/", createSystemRoutes(s.system, s.documents, s.security, s.changesCursor))
     .route("/", createLibraryRoutes(libraryControl))
-    .route("/", createDocumentRoutes(s.documents, s.documentReferences))
+    .route("/", createDocumentRoutes(s.documents, s.documentReferences, s.evidencePack))
     .route(
       "/",
       createSettingsRoutes(

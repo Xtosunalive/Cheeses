@@ -1,7 +1,10 @@
-import { type EvidenceEventDateResolver, getMemberFacts } from "./collab-evidence-event-ops.js";
+import type { EvidenceEventDateResolver } from "./collab-evidence-event-ops.js";
+import {
+  type EvidenceEventReverifyRow,
+  reverifyEventRowsInTx,
+} from "./collab-evidence-event-reverify.js";
 import {
   type EventDependencyEdge,
-  evaluateEvidenceEventCandidate,
   planEventInvalidationClosure,
 } from "./collab-evidence-event-state.js";
 import { isExcludedMaskedPath } from "./collab-evidence-ops.js";
@@ -10,7 +13,8 @@ import type { CollabSqliteEngine } from "./collab-sqlite-ops.js";
 /**
  * v3.7 W4 F3 失效降级引擎（UI-R24-03 / AC-R24-03 / ADR-120；全部判定由程序完成，
  * 不调用模型；须在 collab.sqlite 事务内调用，与源变化写入原子提交）：
- * - **触发**：源变化——新观察/哈希变化（采集层）、可见性撤销、主动排除（清理层）；
+ * - **触发**：源变化——新观察/哈希变化（采集层）、可见性撤销、主动排除（清理层）、
+ *   来源删除（命令层 sources.yaml 移除路径，AC-R24-05「来源删除停止回引」）；
  * - **精确到对**：只有源或目标引用该文档记录的非终态事件转 stale，级联按
  *   `depends_on_event_id` 的逆向边传递——A 失效只撤其相关事件；C 失效撤 C 参与的
  *   事件及依赖 C→X 的下游事件（闭包见状态机 `planEventInvalidationClosure`）；
@@ -22,8 +26,15 @@ import type { CollabSqliteEngine } from "./collab-sqlite-ops.js";
  *  （原文已清除不可复原），其余触发仅置 stale 并留机器原因（主题与指纹保留可追溯）。
  */
 
-/** 源变化触发原因（机器原因后缀；新观察/哈希变化在采集层接线，排除在清理层接线）。 */
-export type EvidenceSourceChangeTrigger = "new_observation" | "visibility_revoked" | "excluded";
+/**
+ * 源变化触发原因（机器原因后缀；新观察/哈希变化在采集层接线，排除在清理层接线，
+ * 来源删除在命令层 sources.yaml 移除路径接线——AC-R24-05「来源删除停止回引」）。
+ */
+export type EvidenceSourceChangeTrigger =
+  | "new_observation"
+  | "visibility_revoked"
+  | "excluded"
+  | "source_deleted";
 
 export interface EvidenceInvalidationResult {
   readonly staledEventIds: readonly string[];
@@ -40,10 +51,14 @@ interface NonTerminalEventRow {
   readonly group_id: string;
   readonly event_type: string;
   readonly status: string;
+  readonly status_reason: string;
   readonly source_evidence_id: string;
   readonly target_evidence_id: string | null;
   readonly depends_on_event_id: string | null;
 }
+
+const NON_TERMINAL_EVENT_COLUMNS = `event_id, group_id, event_type, status, status_reason,
+       source_evidence_id, target_evidence_id, depends_on_event_id`;
 
 /**
  * 源变化失效降级（调用方须已处于 collab.sqlite 事务中）：受影响事件转 stale 并级联
@@ -75,8 +90,7 @@ export function invalidateEventsForChangedDocumentInTx(
   }
   const rows = collab.db
     .prepare(
-      `SELECT event_id, group_id, event_type, status, source_evidence_id,
-              target_evidence_id, depends_on_event_id
+      `SELECT ${NON_TERMINAL_EVENT_COLUMNS}
        FROM evidence_events
        WHERE library_id = ? AND status NOT IN ('stale', 'rejected')
          AND group_id IN (${AFFECTED_GROUPS_SUBQUERY})`,
@@ -124,6 +138,32 @@ export function invalidateEventsForChangedDocumentInTx(
     deps.resolveEventDate,
     revalidatedEventIds,
   );
+  // 归属唯一性级联重验（UI-R24-02「归属不唯一留待核对」的解除侧）：本次失效若使某成员
+  // 的存活先前一对归一（TARGET_AMBIGUOUS 待核的依据变化），全库以该成员为目标的非终态
+  // 事件按当前事实重验（含跨组；终态不重写）。逐来源参数查询，不拼历史 ID 的 IN 参数。
+  const priorSourcesAffected = new Set(
+    rows
+      .filter((row) => affected.has(row.event_id) && row.target_evidence_id != null)
+      .map((row) => row.source_evidence_id),
+  );
+  for (const sourceEvidenceId of priorSourcesAffected) {
+    const targetingRows = collab.db
+      .prepare(
+        `SELECT ${NON_TERMINAL_EVENT_COLUMNS}
+         FROM evidence_events
+         WHERE library_id = ? AND status NOT IN ('stale', 'rejected')
+           AND target_evidence_id = ?`,
+      )
+      .all(libraryId, sourceEvidenceId) as NonTerminalEventRow[];
+    reverifySurvivingEvents(
+      collab,
+      libraryId,
+      targetingRows,
+      affected,
+      deps.resolveEventDate,
+      revalidatedEventIds,
+    );
+  }
   downgradeGroupsBelowLiveQuorum(
     collab,
     libraryId,
@@ -136,43 +176,20 @@ export function invalidateEventsForChangedDocumentInTx(
   return { staledEventIds, revalidatedEventIds, downgradedGroupIds };
 }
 
-/** 独立部分重验：按当前事实重跑状态机，状态变化才改写并留机器原因。 */
+/**
+ * 独立部分重验（行级真身 `reverifyEventRowsInTx` 已收敛到写入层，与「晚到第二对即时
+ * 降级」共用同一口径，防两处判定漂移）：按当前事实重跑状态机，状态变化才改写并留
+ * 机器原因；依赖未定家族只降不升（UI-R24-02/03）。
+ */
 function reverifySurvivingEvents(
   collab: CollabSqliteEngine,
   libraryId: string,
-  rows: readonly NonTerminalEventRow[],
+  rows: readonly EvidenceEventReverifyRow[],
   affected: ReadonlySet<string>,
   resolveEventDate: EvidenceEventDateResolver | undefined,
   revalidatedEventIds: string[],
 ): void {
-  for (const row of rows) {
-    if (affected.has(row.event_id)) continue;
-    const sourceFacts = getMemberFacts(collab, libraryId, row.source_evidence_id, resolveEventDate);
-    if (!sourceFacts) continue;
-    const targetFacts =
-      row.target_evidence_id != null
-        ? getMemberFacts(collab, libraryId, row.target_evidence_id, resolveEventDate)
-        : null;
-    if (row.target_evidence_id != null && !targetFacts) continue;
-    const verdict = evaluateEvidenceEventCandidate({
-      eventType: row.event_type,
-      source: sourceFacts,
-      target: targetFacts,
-      duplicateOfEventId: null,
-    });
-    if (verdict.status === row.status) continue;
-    collab.db
-      .prepare(
-        "UPDATE evidence_events SET status = ?, status_reason = ? WHERE library_id = ? AND event_id = ?",
-      )
-      .run(
-        verdict.status,
-        `EVIDENCE_EVENT_REVALIDATED:${verdict.statusReason}`,
-        libraryId,
-        row.event_id,
-      );
-    revalidatedEventIds.push(row.event_id);
-  }
+  reverifyEventRowsInTx(collab, libraryId, rows, affected, resolveEventDate, revalidatedEventIds);
 }
 
 /** 组降级：存活成员（非排除、仍为所在文档最新观察、非本次变化文档）不足两成员整组降级。 */
