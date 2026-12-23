@@ -7,6 +7,7 @@ import {
   getPassageRowByIdOp,
   iteratePassagesFtsOp,
   listAdjacentPassageRowsOp,
+  listPassageRowsInRangeOp,
 } from "./sqlite-passage-rows.js";
 
 /**
@@ -264,6 +265,11 @@ export class SqlitePassageEngine {
     after: number,
   ): { before: PassageIndexRow[]; after: PassageIndexRow[] } {
     return listAdjacentPassageRowsOp(this.getDb(), documentId, ordinal, before, after);
+  }
+
+  /** v3.7 W4：文档内与行范围相交的原段行（事件候选正文日期解析，只读）。 */
+  listByDocumentRange(documentId: string, startLine: number, endLine: number): PassageIndexRow[] {
+    return listPassageRowsInRangeOp(this.getDb(), documentId, startLine, endLine);
   }
 }
 

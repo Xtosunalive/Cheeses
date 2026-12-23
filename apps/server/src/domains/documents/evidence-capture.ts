@@ -1,4 +1,6 @@
 import { type AuthContext, CheesesError, isUserAuth } from "@cheeses/shared";
+import { invalidateEventsForChangedDocumentInTx } from "../../core/collab-evidence-event-invalidate.js";
+import { createPassageEventDateResolver } from "../../core/collab-evidence-event-ops.js";
 import {
   EVIDENCE_INITIAL_BATCH_ID,
   createEvidenceWriter,
@@ -26,6 +28,9 @@ import type { ReadModelStore, RuntimeDocument } from "../../core/read-model.js";
  * - 扫描→采集竞态：仅新增/更新观察重新 `loadCurrentSource` 读取实时原文，全文哈希须
  *   与扫描登记一致且写入前 `assertUnchanged`，否则本篇跳过、下次实扫补采，绝不记录
  *   缓存旧版本；行切片只 split 一次，避免逐段 O(n²)；
+ * - W4 源变化失效：新观察（含哈希变化与排除后重开）与受影响事件的失效降级**同一事务**
+ *   提交（`invalidateEventsForChangedDocumentInTx`，级联按 depends_on 精确到对、独立
+ *   部分重验、组存活成员不足两成员整组降级，全部程序判定零模型调用）；
  * - W2 全部合法原段只存定位与哈希：`excerpt` 恒空串，范围按原始行含换行取哈希。
  */
 
@@ -201,6 +206,9 @@ export function captureEvidenceForScan(input: {
   const scanNow = input.scanNow ?? new Date().toISOString();
   const ignorePaths = store.getOntology().ignore_paths;
   const scanBatchId = `scan-${scanNow}`;
+  // W4：事件候选「批内正文日期分先后」的解析器（passages 投影；缺省库零引擎时日期未知，
+  // 初始批内更正一律待核对，绝不猜测先后）。
+  const eventDateResolver = createPassageEventDateResolver(store.passages);
   // 首批边界按库一次性取定：即使本扫全部失败，边界也已持久化，重启后新文件不混入初始批。
   const initialBoundary = writer.getInitialBoundary(scanNow);
 
@@ -217,7 +225,9 @@ export function captureEvidenceForScan(input: {
     const documentId = doc.document.id;
     try {
       if (isActivelyExcluded(doc, ignorePaths)) {
-        sanitized += writer.sanitizeExcludedDocument(documentId, scanNow);
+        sanitized += writer.sanitizeExcludedDocument(documentId, scanNow, {
+          resolveEventDate: eventDateResolver,
+        });
         continue;
       }
       // 未挂载等其他不可见态：仅跳过采集，不与主动排除混淆（定位与既有记录原样保留）。
@@ -255,15 +265,28 @@ export function captureEvidenceForScan(input: {
       source.assertUnchanged();
 
       const joinsInitialBatch = latest == null && doc.document.ingested_at <= initialBoundary;
-      writer.recordObservation({
-        documentId,
-        relativePath: doc.document.relative_path,
-        contentHash,
-        batchId: joinsInitialBatch ? EVIDENCE_INITIAL_BATCH_ID : scanBatchId,
-        initialBatch: joinsInitialBatch,
-        fragments,
-        observedAt: scanNow,
+      // W4：新观察与事件失效降级同一事务（源变化即失效；观察已提交而失效中断会因
+      // 同哈希幂等跳过补跑，故必须原子）。
+      const recordObservationAndInvalidate = collab.db.transaction(() => {
+        writer.recordObservation({
+          documentId,
+          relativePath: doc.document.relative_path,
+          contentHash,
+          batchId: joinsInitialBatch ? EVIDENCE_INITIAL_BATCH_ID : scanBatchId,
+          initialBatch: joinsInitialBatch,
+          fragments,
+          observedAt: scanNow,
+        });
+        invalidateEventsForChangedDocumentInTx(
+          collab,
+          libraryId,
+          documentId,
+          "new_observation",
+          scanNow,
+          { resolveEventDate: eventDateResolver },
+        );
       });
+      recordObservationAndInvalidate();
       if (reOpen) {
         reopened += 1;
       } else {

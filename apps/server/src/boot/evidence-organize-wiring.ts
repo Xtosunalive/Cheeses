@@ -1,3 +1,4 @@
+import { createPassageEventDateResolver } from "../core/collab-evidence-event-ops.js";
 import { createEvidenceGroupStore } from "../core/collab-evidence-group-ops.js";
 import type { CollabSqliteEngine } from "../core/collab-sqlite-ops.js";
 import type { LocalSecurityManager } from "../core/local-security.js";
@@ -54,7 +55,13 @@ export function createEvidenceOrganizeWiring(deps: {
 
   function ensureWired() {
     if (wired) return wired;
-    const groupStore = createEvidenceGroupStore({ collab, libraryId });
+    // W4：事件候选「批内正文日期分先后」解析器（passages 投影只读；无引擎时日期未知，
+    // 初始批内更正一律待核对）。
+    const groupStore = createEvidenceGroupStore({
+      collab,
+      libraryId,
+      resolveEventDate: createPassageEventDateResolver(store.passages),
+    });
     const consentDeps = {
       security: localSecurity,
       store,

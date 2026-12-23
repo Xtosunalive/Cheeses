@@ -1,4 +1,4 @@
-import type { EvidenceGroupProposal } from "@cheeses/shared";
+import type { EVIDENCE_EVENT_TYPES, EvidenceGroupProposal } from "@cheeses/shared";
 import type { EvidenceCandidateUnit } from "./evidence-recall.js";
 
 /**
@@ -9,7 +9,8 @@ import type { EvidenceCandidateUnit } from "./evidence-recall.js";
  * - 跨库混组由写入层复合外键兜底，映射集合本身同库，程序侧仍按编号解析时复核；
  * - 重排与跨起点重复提案按「排序后成员快照 + 目标」静默去重（程序归一化，不算故障）；
  * - 事件类型合法性已由 `EvidenceGroupProposalSchema` 硬拦（未注册类型在 Schema 拒绝）；
- *   程序绝不执行纠正或任何替代动作（W4 未授权，生效事件零写入）。
+ *   程序绝不执行纠正或任何替代动作——W4 起事件候选随组落库，但只经程序状态机
+ *   核验留痕（structurally_valid 只表可追溯），不据模型说法改写任何记录。
  */
 
 /** 机器可读拒绝原因（固定枚举，写入作业结果与日志，不含任何原句内容）。 */
@@ -39,7 +40,7 @@ interface AcceptedEvidenceGroup {
   readonly targetEvidenceId: string;
   readonly rationale: string;
   readonly memberEvidenceIds: readonly string[];
-  readonly eventType: string;
+  readonly eventType: (typeof EVIDENCE_EVENT_TYPES)[number];
 }
 
 interface RejectedEvidenceProposal {

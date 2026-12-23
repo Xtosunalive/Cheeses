@@ -2297,6 +2297,7 @@
       ],
       "protected_paths": [
         "apps/server/src/core/collab-evidence-group-ops.ts",
+        "apps/server/src/core/collab-evidence-group-tx.ts",
         "apps/server/src/domains/documents/evidence-recall.ts",
         "apps/server/src/domains/documents/evidence-group-llm.ts",
         "apps/server/src/domains/documents/evidence-group-validate.ts",
@@ -2345,6 +2346,80 @@
         "ai.discovery",
         "source.visibility",
         "privacy.pii"
+      ]
+    },
+    {
+      "id": "evidence.events",
+      "name": "事件候选程序状态机与失效降级",
+      "status": "implemented",
+      "domain": "documents",
+      "requirements": [
+        "R24"
+      ],
+      "d_elements": [
+        "03",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/src/core/collab-evidence-event-state.ts",
+          "text": "evaluateEvidenceEventCandidate"
+        },
+        {
+          "file": "apps/server/src/core/collab-evidence-event-ops.ts",
+          "text": "insertGroupEventCandidatesInTx"
+        },
+        {
+          "file": "apps/server/src/core/collab-evidence-event-invalidate.ts",
+          "text": "invalidateEventsForChangedDocumentInTx"
+        },
+        {
+          "file": "apps/server/src/core/collab-evidence-sanitize.ts",
+          "text": "sanitizeExcludedDocumentInTx"
+        },
+        {
+          "file": "apps/server/src/domains/documents/evidence-analyze.ts",
+          "text": "analyzeEvidenceInput"
+        },
+        {
+          "file": "apps/server/src/domains/documents/evidence-capture.ts",
+          "text": "captureEvidenceForScan"
+        },
+        {
+          "file": "apps/server/src/boot/evidence-organize-wiring.ts",
+          "text": "createEvidenceOrganizeWiring"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/core/collab-evidence-event-state.ts",
+        "apps/server/src/core/collab-evidence-event-ops.ts",
+        "apps/server/src/core/collab-evidence-event-invalidate.ts",
+        "apps/server/src/core/collab-evidence-group-tx.ts",
+        "apps/server/src/core/collab-evidence-group-ops.ts"
+      ],
+      "tests": [
+        "apps/server/test/core/v37-evidence-event-state.test.ts",
+        "apps/server/test/core/v37-evidence-event-ops.test.ts",
+        "apps/server/test/domains/documents/v37-evidence-event-flow.test.ts",
+        "apps/server/test/api/v37-evidence-capture.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/06-数据结构与存储.md",
+        "docs/contracts/07-交互动作与接口视觉.md",
+        "docs/contracts/12-决策台账ADR.md"
+      ],
+      "invariants": [
+        "事件候选随候选组完成同事务落库，source 为变更起点、target 为模型目标解析的本组成员，端点解析为 evidence_id+source_sequence，伪造在事务内抛错整体回滚；模型 topic/rationale 不落库，事件 rationale 恒空串",
+        "程序状态机一次核验落定 structurally_valid（只表可追溯）/needs_review/rejected 并留固定机器原因：倒序（可比场合 target 不早于 source）、自指、重复、未注册类型拒绝；缺序（初始批无日期不可比）、同日不明、时间矛盾待核对",
+        "初始批内序号不判先后（ADR-119）：批内行序、文件名、扫描顺序、修改时间不进状态机入参，只有正文明确日期（passages event_date）能分先后；日期未知绝不猜测先后",
+        "同一来源+类型+目标只记一次：既有存活事件或本批重复落 rejected 行 EVIDENCE_EVENT_DUPLICATE 可追溯；depends_on 只接组内唯一以目标为源的 structurally_valid 先前一对（歧义不接、争议不作依据）；同组更新沿用成员快照判同只补事件不另开组",
+        "失效全部程序判定零模型调用：新观察/哈希变化、可见性撤销、主动排除后受影响事件转 stale 并按 depends_on 精确级联下游，独立部分按当前事实重验并留 EVIDENCE_EVENT_REVALIDATED 原因，rejected/stale 终态不重写；重验日期解析器必须透传，未知事实不充当降级依据",
+        "组存活成员（非排除脱敏、仍为所在文档最新观察、非本次变化文档）不足两成员整组降级：排除触发按 W2 口径清空组内容，其余触发保留主题只置 stale 并留机器原因；复验（retested）只证明复验当时，不倒推历史观察成立"
+      ],
+      "depends_on": [
+        "evidence.groups",
+        "evidence.history"
       ]
     },
     {

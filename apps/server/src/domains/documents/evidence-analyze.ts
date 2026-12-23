@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { CheesesError } from "@cheeses/shared";
+import { CheesesError, type EVIDENCE_EVENT_TYPES } from "@cheeses/shared";
 import type { EvidenceGroupStore } from "../../core/collab-evidence-group-ops.js";
 import {
   EVIDENCE_GROUP_FIXED_RATIONALE,
@@ -22,6 +22,8 @@ export { computeEvidenceInputSetHash };
 import { fitUnitsToPromptBudget } from "./evidence-prompt-budget.js";
 import type { EvidenceCandidateUnit, EvidenceStartInput } from "./evidence-recall.js";
 
+type EvidenceEventType = (typeof EVIDENCE_EVENT_TYPES)[number];
+
 /**
  * v3.7 W3 F2 证据组分析编排（UI-R9-02 / ADR-120 / ADR-122 接缝）：
  * - **每起点一份独立输入一次送模**（UI-R24-05）：每次调用（含重试）前经注入重查函数
@@ -32,8 +34,9 @@ import type { EvidenceCandidateUnit, EvidenceStartInput } from "./evidence-recal
  *   排序后哈希）；完成水位按 `(集合哈希, 输出版本)` 独立判定，旧文档水位与分块缓存
  *   不可代替，换模型或提示词自动重算；
  * - 已有完成水位 → 零重发；模型输出作废或校验存在伪造/错摘 → 不写完成水位；
- *   合法无组（显式 `{"groups":[]}`）记完成；组、成员与水位同一事务（故障整体回滚）；
- * - 事件候选零写入（W4 未授权）；撤权或变化的输入不得借旧回答落库（落库前重查）。
+ *   合法无组（显式 `{"groups":[]}`）记完成；组、成员、事件候选与水位同一事务（故障整体
+ *   回滚）；W4 起完成的组随模型建议落事件候选（程序状态机核验），同成员快照的重复
+ *   提案走同组更新只补事件不另开组；撤权或变化的输入不得借旧回答落库（落库前重查）。
  */
 
 /** PII 守卫判定（与 `PiiGuard.guard` 判别联合同形；经注入避免跨域深导）。 */
@@ -221,31 +224,50 @@ export async function analyzeEvidenceInput(
 
   // 6. **整份退回**：本轮存在任何拒绝（伪造/错摘/越权/冲突/目标错误）→ 不落组也不记
   // 完成水位（脏组绝不能标 analyzed；含真编号与未送编号的混合响应整份作废），留待
-  // 清洁响应补跑。仅全清洁时同事务写组 + 成员 + 完成水位（合法无组只记完成水位）。
-  // fix5：先验后去重的**库内集合精确判同**——与既有组同成员快照的提案不重复建组
-  //（换模型复算/跨响应重复均被既有组吸收；完成水位仍按本集合输出版本独立记录）。
+  // 清洁响应补跑。仅全清洁时同事务写组 + 成员 + 事件候选 + 完成水位（合法无组只记
+  // 完成水位）。
+  // fix5：先验后去重的**库内集合精确判同**——与既有组同成员快照的提案走 **W4 同组更新**
+  //（同一观察的补充更新原组不另开组，只按对去重补事件并记完成水位）；新成员快照才建组。
   const completed = validation.rejected.length === 0;
   let groupIds: string[] = [];
   if (completed) {
-    const existingSnapshots = deps.groupStore.listGroupMemberSnapshotKeys();
-    // 主题与理由用程序固定安全文字（模型文本不落库：不拼存、不留可拼接原句）。
-    const completions: EvidenceGroupStoreRecord[] = validation.accepted
-      .filter((group) => {
-        const key = [...group.memberEvidenceIds].sort().join("|");
-        return !existingSnapshots.has(key);
-      })
-      .map((group) => ({
+    const snapshotMap = deps.groupStore.listGroupMemberSnapshotMap();
+    const anchorEvidenceId = units[0]?.evidenceId ?? "";
+    const completions: EvidenceGroupStoreRecord[] = [];
+    const updates: EvidenceGroupStoreUpdate[] = [];
+    for (const group of validation.accepted) {
+      const snapshotKey = [...group.memberEvidenceIds].sort().join("|");
+      const existingGroupId = snapshotMap.get(snapshotKey);
+      if (existingGroupId != null) {
+        updates.push({
+          groupId: existingGroupId,
+          eventType: group.eventType,
+          sourceEvidenceId: anchorEvidenceId,
+          targetEvidenceId: group.eventType === "observed" ? null : group.targetEvidenceId,
+        });
+        continue;
+      }
+      completions.push({
         topic: EVIDENCE_GROUP_FIXED_TOPIC,
         target_evidence_id: group.targetEvidenceId,
         rationale: EVIDENCE_GROUP_FIXED_RATIONALE,
         member_evidence_ids: group.memberEvidenceIds,
         model_id: deps.modelFingerprint,
         prompt_ver: deps.promptVer,
-      }));
+        event:
+          anchorEvidenceId !== "" && group.memberEvidenceIds.includes(anchorEvidenceId)
+            ? { event_type: group.eventType, source_evidence_id: anchorEvidenceId }
+            : null,
+      });
+    }
     if (completions.length > 0) {
       groupIds = deps.groupStore.recordGroupCompletions(completions, inputSetHash, outputVer, now);
-    } else {
-      // 合法无组（或全部与既有组判同）：只记完成水位（重发零次）。
+    }
+    if (updates.length > 0) {
+      deps.groupStore.recordGroupEventUpdates(updates, inputSetHash, outputVer, now);
+    }
+    if (completions.length === 0 && updates.length === 0) {
+      // 合法无组（或全部与既有组判同且无可补事件）：只记完成水位（重发零次）。
       deps.groupStore.recordCompletionOnly(inputSetHash, outputVer, now);
     }
   }
@@ -268,6 +290,14 @@ type EvidenceGroupStoreRecord = {
   member_evidence_ids: readonly string[];
   model_id: string;
   prompt_ver: string;
+  event: { event_type: EvidenceEventType; source_evidence_id: string } | null;
+};
+
+type EvidenceGroupStoreUpdate = {
+  groupId: string;
+  eventType: EvidenceEventType;
+  sourceEvidenceId: string;
+  targetEvidenceId: string | null;
 };
 
 /** 结果四分类（契约 01 AC-R9-16 / UI-R9-01；原因脱敏，不含原句）。 */
