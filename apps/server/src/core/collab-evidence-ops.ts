@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { CheesesError } from "@cheeses/shared";
+import type { EvidenceEventDateResolver } from "./collab-evidence-event-ops.js";
 import { sanitizeExcludedDocumentInTx } from "./collab-evidence-sanitize.js";
 import type { CollabSqliteEngine } from "./collab-sqlite-ops.js";
 
@@ -84,7 +85,12 @@ export interface EvidenceWriter {
     excerptCount: number;
   };
   updateObservationLocation(documentId: string, relativePath: string): void;
-  sanitizeExcludedDocument(documentId: string, clearedAt: string): number;
+  /** W4：`deps.resolveEventDate` 透传失效引擎，供独立事件重验使用（缺省日期未知）。 */
+  sanitizeExcludedDocument(
+    documentId: string,
+    clearedAt: string,
+    deps?: { readonly resolveEventDate?: EvidenceEventDateResolver },
+  ): number;
   recordHistoryStartIfEmpty(reason: string, startedAt: string): boolean;
 }
 
@@ -299,7 +305,7 @@ export function createEvidenceWriter(deps: WriterDeps): EvidenceWriter {
         )
         .run(relativePath, libraryId, documentId, maskedExcludedPath(documentId));
     },
-    sanitizeExcludedDocument: (documentId, clearedAt) => {
+    sanitizeExcludedDocument: (documentId, clearedAt, sanitizeDeps) => {
       assertWriterOpen(collab);
       return sanitizeExcludedDocumentInTx(
         collab,
@@ -307,6 +313,7 @@ export function createEvidenceWriter(deps: WriterDeps): EvidenceWriter {
         documentId,
         maskedExcludedPath(documentId),
         clearedAt,
+        sanitizeDeps,
       );
     },
     /** 八表为空（2.2.0 旧包恢复 / 新表空）时记一行历史起点；已有数据零插入。 */

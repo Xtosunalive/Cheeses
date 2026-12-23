@@ -685,4 +685,137 @@ describe("v3.7 W2 历史证据采集（扫描完成回调列表）", () => {
     vaultA.cleanup();
     vaultB.cleanup();
   });
+
+  it("W4 源变化失效：新观察与受影响事件失效同事务提交，精确到对级联、独立事件保留", async () => {
+    const vault = createTempVault("cheeses-evidence-event-capture-");
+    writeVaultFile(vault.realDir, "notes/早班.md", "# 早班\n\n排练厅打印两张票，早班怀疑卡纸。\n");
+    writeVaultFile(vault.realDir, "notes/复查.md", "# 复查\n\n复查补充行。\n");
+    writeVaultFile(vault.realDir, "notes/晚班.md", "# 晚班\n\n晚班独立判断行。\n");
+
+    const { services } = createApp({ libraryRealDir: vault.realDir, watcherEnabled: false });
+    await services.system.initializeOnBoot();
+    await services.documents.runSyncedScan("boot");
+
+    const collab = services.collab as unknown as CollabSqliteEngine;
+    const libraryId = actualLibraryId(collab);
+    const latestRecord = (
+      relativePath: string,
+    ): { evidence_id: string; source_sequence: number; document_id: string } => {
+      const row = collab.db
+        .prepare(
+          `SELECT r.evidence_id, r.source_sequence, r.document_id FROM evidence_records r
+           JOIN source_versions v ON v.library_id = r.library_id AND v.document_id = r.document_id
+            AND v.source_sequence = r.source_sequence AND v.content_hash = r.content_hash
+           WHERE r.library_id = ? AND v.relative_path = ?
+           ORDER BY r.source_sequence DESC LIMIT 1`,
+        )
+        .get(libraryId, relativePath) as {
+        evidence_id: string;
+        source_sequence: number;
+        document_id: string;
+      };
+      expect(row).toBeTruthy();
+      return row;
+    };
+    const morning = latestRecord("notes/早班.md");
+    const review = latestRecord("notes/复查.md");
+    const evening = latestRecord("notes/晚班.md");
+
+    // 预置候选组（早班+复查+晚班三成员）与事件：c→a（引用早班）、b→c（独立）、observed c
+    collab.db
+      .prepare(
+        `INSERT INTO evidence_groups (
+           group_id, library_id, topic, target_ref, rationale, status, status_reason,
+           analysis_status, analysis_reason, model_id, prompt_ver, input_set_hash, output_ver,
+           created_at, updated_at
+         ) VALUES ('eg-w4', ?, '主题', ?, '', 'needs_review', '', 'analyzed', '', 'fp-1', 'pv-1', 'set-w4', 'out-w4', ?, ?)`,
+      )
+      .run(libraryId, morning.evidence_id, "2026-12-22T00:00:00.000Z", "2026-12-22T00:00:00.000Z");
+    for (const member of [morning, review, evening]) {
+      collab.db
+        .prepare(
+          "INSERT INTO evidence_group_members (group_id, library_id, evidence_id) VALUES ('eg-w4', ?, ?)",
+        )
+        .run(libraryId, member.evidence_id);
+    }
+    const insertEvent = collab.db.prepare(
+      `INSERT INTO evidence_events (
+         event_id, library_id, group_id, event_type, status, status_reason,
+         source_evidence_id, source_sequence, target_evidence_id, target_sequence, created_at
+       ) VALUES (?, ?, 'eg-w4', ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    const eventCA = "ee-w4-ca";
+    insertEvent.run(
+      eventCA,
+      libraryId,
+      "corrected",
+      "needs_review",
+      "EVIDENCE_EVENT_ORDER_MISSING",
+      evening.evidence_id,
+      evening.source_sequence,
+      morning.evidence_id,
+      morning.source_sequence,
+      "2026-12-22T00:00:00.000Z",
+    );
+    const eventBC = "ee-w4-bc";
+    insertEvent.run(
+      eventBC,
+      libraryId,
+      "corrected",
+      "needs_review",
+      "EVIDENCE_EVENT_ORDER_MISSING",
+      review.evidence_id,
+      review.source_sequence,
+      evening.evidence_id,
+      evening.source_sequence,
+      "2026-12-22T00:00:00.000Z",
+    );
+    const eventObservedC = "ee-w4-oc";
+    insertEvent.run(
+      eventObservedC,
+      libraryId,
+      "observed",
+      "structurally_valid",
+      "EVIDENCE_EVENT_BASELINE_OBSERVED",
+      evening.evidence_id,
+      evening.source_sequence,
+      null,
+      null,
+      "2026-12-22T00:00:00.000Z",
+    );
+
+    // 早班原文改写 → 重扫记新观察；失效与观察同事务完成
+    writeVaultFile(
+      vault.realDir,
+      "notes/早班.md",
+      "# 早班\n\n排练厅打印两张票，早班怀疑卡纸。\n\n追加的新观察行。\n",
+    );
+    await services.documents.runSyncedScan("watcher");
+    expect(listObservations(collab, libraryId)).toHaveLength(4); // 三文档初扫 + 早班新观察
+
+    const statuses = collab.db
+      .prepare(
+        "SELECT event_id, status, status_reason FROM evidence_events WHERE group_id = 'eg-w4'",
+      )
+      .all() as Array<{ event_id: string; status: string; status_reason: string }>;
+    const byId = new Map(statuses.map((row) => [row.event_id, row]));
+    // 引用早班记录的事件转 stale 并留机器原因（documentId 为库内真实文档 ID）
+    expect(byId.get(eventCA)).toMatchObject({
+      status: "stale",
+      status_reason: `EVIDENCE_EVENT_SOURCE_CHANGED:new_observation:${morning.document_id}`,
+    });
+    // 独立事件（复查→晚班）保留原状态（未被连坐）
+    expect(byId.get(eventBC)).toMatchObject({ status: "needs_review" });
+    expect(byId.get(eventObservedC)).toMatchObject({ status: "structurally_valid" });
+    // 存活成员复查、晚班 = 2 → 组不降级
+    const group = collab.db
+      .prepare("SELECT status, topic FROM evidence_groups WHERE group_id = 'eg-w4'")
+      .get() as { status: string; topic: string };
+    expect(group).toEqual({ status: "needs_review", topic: "主题" });
+
+    // 幂等：同哈希重扫零新增，事件状态不重写
+    await services.documents.runSyncedScan("watcher");
+    expect(listObservations(collab, libraryId)).toHaveLength(4);
+    vault.cleanup();
+  });
 });

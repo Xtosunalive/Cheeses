@@ -53,6 +53,10 @@ export const ErrorCodeSchema = z.enum([
   "EVIDENCE_GROUP_TOO_SMALL",
   "EVIDENCE_MEMBER_FORGED",
   "EVIDENCE_TARGET_INVALID",
+  // --- v3.7 W4 新增（ADR-120：事件候选落库端点硬检，UI-R24-03） ---
+  "EVIDENCE_EVENT_GROUP_MISSING",
+  "EVIDENCE_EVENT_MEMBER_FORGED",
+  "EVIDENCE_EVENT_TARGET_REQUIRED",
 ]);
 
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>;

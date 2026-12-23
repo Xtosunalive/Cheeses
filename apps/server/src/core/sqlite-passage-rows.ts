@@ -96,6 +96,27 @@ export function getPassageRowByIdOp(
   return row ? hydratePassageRow(row) : null;
 }
 
+/**
+ * v3.7 W4 事件候选日期解析用只读查询：文档内与给定行范围相交的全部原段行
+ * （原段按行范围分区；相交即覆盖）。供证据事件取正文明确日期，不做任何写入。
+ */
+export function listPassageRowsInRangeOp(
+  db: Database.Database,
+  documentId: string,
+  startLine: number,
+  endLine: number,
+): PassageIndexRow[] {
+  return (
+    db
+      .prepare(
+        `SELECT * FROM passages
+       WHERE document_id = ? AND start_line <= ? AND end_line >= ?
+       ORDER BY ordinal ASC`,
+      )
+      .all(documentId, startLine, endLine) as RawPassageRow[]
+  ).map(hydratePassageRow);
+}
+
 export function listAdjacentPassageRowsOp(
   db: Database.Database,
   documentId: string,
