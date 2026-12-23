@@ -264,13 +264,18 @@ export async function analyzeEvidenceInput(
             : null,
       });
     }
-    if (completions.length > 0) {
-      groupIds = deps.groupStore.recordGroupCompletions(completions, inputSetHash, outputVer, now);
-    }
-    if (updates.length > 0) {
-      deps.groupStore.recordGroupEventUpdates(updates, inputSetHash, outputVer, now);
-    }
-    if (completions.length === 0 && updates.length === 0) {
+    if (completions.length > 0 || updates.length > 0) {
+      // 复核返修：整轮单事务、**水位只写一次**——此前混合响应同轮先后走两个事务，
+      // 先写的水位让更新路径复查命中、更新事件被静默丢弃（同版本重试永远补不上）。
+      const round = deps.groupStore.recordGroupRound(
+        completions,
+        updates,
+        inputSetHash,
+        outputVer,
+        now,
+      );
+      groupIds = [...round.groupIds];
+    } else {
       // 合法无组（或全部与既有组判同且无可补事件）：只记完成水位（重发零次）。
       deps.groupStore.recordCompletionOnly(inputSetHash, outputVer, now);
     }

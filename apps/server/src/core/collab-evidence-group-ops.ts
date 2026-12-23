@@ -9,6 +9,7 @@ import {
   insertGroupsTx,
   listLatestEvidenceRecords,
   recordEventUpdatesTx,
+  recordGroupRoundTx,
 } from "./collab-evidence-group-tx.js";
 import type { CollabSqliteEngine } from "./collab-sqlite-ops.js";
 
@@ -101,6 +102,22 @@ export interface EvidenceGroupStore {
     outputVer: string,
     now: string,
   ): { readonly insertedCount: number; readonly rejectedCount: number };
+  /**
+   * W4 整轮写入（编排层统一入口）：新建组 + 同组更新 + 完成**水位只写一次**，单事务
+   * 原子提交——混合响应同轮此前先后走两个事务会互踩水位、更新事件被静默丢弃。
+   * 水位已存在时幂等跳过（零组、零事件）；任一端点伪造整体回滚。
+   */
+  recordGroupRound(
+    groups: readonly EvidenceGroupCompletion[],
+    updates: readonly EvidenceGroupEventUpdate[],
+    inputSetHash: string,
+    outputVer: string,
+    now: string,
+  ): {
+    readonly groupIds: readonly string[];
+    readonly insertedCount: number;
+    readonly rejectedCount: number;
+  };
 }
 
 /** 组写入层组合根：绑定目标库 ID 与该库句柄；事件日期解析器随 W4 透传事件状态机。 */
@@ -162,6 +179,10 @@ export function createEvidenceGroupStore(deps: {
     recordGroupEventUpdates: (updates, inputSetHash, outputVer, now) => {
       assertGroupStoreOpen(collab);
       return recordEventUpdatesTx(ctx, updates, inputSetHash, outputVer, now);
+    },
+    recordGroupRound: (groups, updates, inputSetHash, outputVer, now) => {
+      assertGroupStoreOpen(collab);
+      return recordGroupRoundTx(ctx, groups, updates, inputSetHash, outputVer, now);
     },
   };
   return store;

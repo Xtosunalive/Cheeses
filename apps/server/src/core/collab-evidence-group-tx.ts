@@ -131,8 +131,90 @@ export interface GroupWriteContext {
 }
 
 /**
+ * 组 + 成员 + 事件候选写入核心（无自有事务、无水位写入；供各类事务包装复用）。
+ * `withWatermark` 由调用方在自身事务内择一执行——全轮水位只写一次。
+ */
+function insertGroupsCore(
+  ctx: GroupWriteContext,
+  groups: readonly EvidenceGroupCompletion[],
+  inputSetHash: string,
+  outputVer: string,
+  now: string,
+): string[] {
+  const { collab, libraryId } = ctx;
+  const insertGroup = collab.db.prepare(
+    `INSERT INTO evidence_groups (
+       group_id, library_id, topic, target_ref, rationale,
+       status, status_reason, analysis_status, analysis_reason,
+       model_id, prompt_ver, input_set_hash, output_ver, created_at, updated_at
+     ) VALUES (?, ?, ?, ?, ?, 'needs_review', '模型候选,待人工核对', 'analyzed', '', ?, ?, ?, ?, ?, ?)`,
+  );
+  const insertMember = collab.db.prepare(
+    "INSERT INTO evidence_group_members (group_id, library_id, evidence_id) VALUES (?, ?, ?)",
+  );
+  const groupIds: string[] = [];
+  const eventSeeds: EvidenceEventCandidateSeed[] = [];
+  for (const group of groups) {
+    if (group.member_evidence_ids.length < 2) {
+      throw new CheesesError(422, "EVIDENCE_GROUP_TOO_SMALL", "候选组不足两个成员，拒绝写入。");
+    }
+    for (const evidenceId of group.member_evidence_ids) {
+      if (!getEvidenceRecord(collab, libraryId, evidenceId)) {
+        throw new CheesesError(
+          422,
+          "EVIDENCE_MEMBER_FORGED",
+          `成员编号未登记为真实证据片段（事务回滚）：${evidenceId}`,
+        );
+      }
+    }
+    if (!group.member_evidence_ids.includes(group.target_evidence_id)) {
+      throw new CheesesError(422, "EVIDENCE_TARGET_INVALID", "候选组目标不在成员集合内。");
+    }
+    const groupId = `eg_${crypto.randomUUID()}`;
+    insertGroup.run(
+      groupId,
+      libraryId,
+      group.topic,
+      group.target_evidence_id,
+      group.rationale,
+      group.model_id,
+      group.prompt_ver,
+      inputSetHash,
+      outputVer,
+      now,
+      now,
+    );
+    for (const evidenceId of group.member_evidence_ids) {
+      insertMember.run(groupId, libraryId, evidenceId);
+    }
+    // W4：模型建议的事件种子随组同事务落库；端点不在成员集合内的组不带种子
+    //（该组不含本次变更起点，没有新观察主张可记）。
+    const seed = group.event;
+    if (
+      seed &&
+      seed.source_evidence_id !== "" &&
+      group.member_evidence_ids.includes(seed.source_evidence_id)
+    ) {
+      eventSeeds.push({
+        groupId,
+        eventType: seed.event_type,
+        sourceEvidenceId: seed.source_evidence_id,
+        targetEvidenceId: seed.event_type === "observed" ? null : group.target_evidence_id,
+      });
+    }
+    groupIds.push(groupId);
+  }
+  if (eventSeeds.length > 0) {
+    insertGroupEventCandidatesInTx(collab, libraryId, eventSeeds, now, {
+      resolveEventDate: ctx.resolveEventDate,
+    });
+  }
+  return groupIds;
+}
+
+/**
  * 校验 + 组 + 成员 + 事件候选 + 完成水位**同一事务**提交（任一失败整体回滚，绝不留半组）；
- * `withWatermark` 时事务内先查水位（并发同集合已完成则幂等跳过）再插入。
+ * 事务内先查水位（并发同集合已完成则幂等跳过）再插入。仅新建组路径使用。
  */
 export function insertGroupsTx(
   ctx: GroupWriteContext,
@@ -150,79 +232,14 @@ export function insertGroupsTx(
       "完成水位缺少输入集合哈希或输出版本，拒绝写入候选组。",
     );
   }
-  const insertGroup = collab.db.prepare(
-    `INSERT INTO evidence_groups (
-       group_id, library_id, topic, target_ref, rationale,
-       status, status_reason, analysis_status, analysis_reason,
-       model_id, prompt_ver, input_set_hash, output_ver, created_at, updated_at
-     ) VALUES (?, ?, ?, ?, ?, 'needs_review', '模型候选,待人工核对', 'analyzed', '', ?, ?, ?, ?, ?, ?)`,
-  );
-  const insertMember = collab.db.prepare(
-    "INSERT INTO evidence_group_members (group_id, library_id, evidence_id) VALUES (?, ?, ?)",
-  );
   const insertWatermark = collab.db.prepare(
     "INSERT OR IGNORE INTO evidence_watermarks (library_id, input_set_hash, output_ver, completed_at) VALUES (?, ?, ?, ?)",
   );
   const tx = collab.db.transaction(() => {
-    if (withWatermark && hasCompletionWatermark(collab, libraryId, inputSetHash, outputVer))
+    if (withWatermark && hasCompletionWatermark(collab, libraryId, inputSetHash, outputVer)) {
       return [];
-    const groupIds: string[] = [];
-    const eventSeeds: EvidenceEventCandidateSeed[] = [];
-    for (const group of groups) {
-      if (group.member_evidence_ids.length < 2) {
-        throw new CheesesError(422, "EVIDENCE_GROUP_TOO_SMALL", "候选组不足两个成员，拒绝写入。");
-      }
-      for (const evidenceId of group.member_evidence_ids) {
-        if (!getEvidenceRecord(collab, libraryId, evidenceId)) {
-          throw new CheesesError(
-            422,
-            "EVIDENCE_MEMBER_FORGED",
-            `成员编号未登记为真实证据片段（事务回滚）：${evidenceId}`,
-          );
-        }
-      }
-      if (!group.member_evidence_ids.includes(group.target_evidence_id)) {
-        throw new CheesesError(422, "EVIDENCE_TARGET_INVALID", "候选组目标不在成员集合内。");
-      }
-      const groupId = `eg_${crypto.randomUUID()}`;
-      insertGroup.run(
-        groupId,
-        libraryId,
-        group.topic,
-        group.target_evidence_id,
-        group.rationale,
-        group.model_id,
-        group.prompt_ver,
-        inputSetHash,
-        outputVer,
-        now,
-        now,
-      );
-      for (const evidenceId of group.member_evidence_ids) {
-        insertMember.run(groupId, libraryId, evidenceId);
-      }
-      // W4：模型建议的事件种子随组同事务落库；端点不在成员集合内的组不带种子
-      //（该组不含本次变更起点，没有新观察主张可记）。
-      const seed = group.event;
-      if (
-        seed &&
-        seed.source_evidence_id !== "" &&
-        group.member_evidence_ids.includes(seed.source_evidence_id)
-      ) {
-        eventSeeds.push({
-          groupId,
-          eventType: seed.event_type,
-          sourceEvidenceId: seed.source_evidence_id,
-          targetEvidenceId: seed.event_type === "observed" ? null : group.target_evidence_id,
-        });
-      }
-      groupIds.push(groupId);
     }
-    if (eventSeeds.length > 0) {
-      insertGroupEventCandidatesInTx(collab, libraryId, eventSeeds, now, {
-        resolveEventDate: ctx.resolveEventDate,
-      });
-    }
+    const groupIds = insertGroupsCore(ctx, groups, inputSetHash, outputVer, now);
     if (withWatermark) {
       insertWatermark.run(libraryId, inputSetHash, outputVer, now);
     }
@@ -231,9 +248,30 @@ export function insertGroupsTx(
   return tx();
 }
 
+/** 同组更新事件写入核心（无自有事务、无水位；供 recordEventUpdatesTx / recordGroupRoundTx 复用）。 */
+function insertEventUpdatesCore(
+  ctx: GroupWriteContext,
+  updates: readonly EvidenceGroupEventUpdate[],
+  now: string,
+): { insertedCount: number; rejectedCount: number } {
+  const summary = insertGroupEventCandidatesInTx(
+    ctx.collab,
+    ctx.libraryId,
+    updates.map((update) => ({
+      groupId: update.groupId,
+      eventType: update.eventType,
+      sourceEvidenceId: update.sourceEvidenceId,
+      targetEvidenceId: update.targetEvidenceId,
+    })),
+    now,
+    { resolveEventDate: ctx.resolveEventDate },
+  );
+  return { insertedCount: summary.insertedCount, rejectedCount: summary.rejectedCount };
+}
+
 /**
- * W4 同组更新事务：水位复查（同集合同版本已完成 → 幂等跳过）→ 事件候选写入 →
- * 记完成水位；不另开组、不改组成员，任一失败整体回滚。
+ * W4 同组更新事务（仅更新路径使用）：水位复查（同集合同版本已完成 → 幂等跳过）→
+ * 事件候选写入 → 记完成水位；不另开组、不改组成员，任一失败整体回滚。
  * 返回事件行计数：`insertedCount` 为存活新事件，`rejectedCount` 为重复拒绝行（两者语义
  * 分开，rejected 不是「更新生效」）。
  */
@@ -259,20 +297,46 @@ export function recordEventUpdatesTx(
     if (hasCompletionWatermark(collab, libraryId, inputSetHash, outputVer)) {
       return { insertedCount: 0, rejectedCount: 0 };
     }
-    const summary = insertGroupEventCandidatesInTx(
-      collab,
-      libraryId,
-      updates.map((update) => ({
-        groupId: update.groupId,
-        eventType: update.eventType,
-        sourceEvidenceId: update.sourceEvidenceId,
-        targetEvidenceId: update.targetEvidenceId,
-      })),
-      now,
-      { resolveEventDate: ctx.resolveEventDate },
-    );
+    const summary = insertEventUpdatesCore(ctx, updates, now);
     insertWatermark.run(libraryId, inputSetHash, outputVer, now);
-    return { insertedCount: summary.insertedCount, rejectedCount: summary.rejectedCount };
+    return summary;
+  });
+  return tx();
+}
+
+/**
+ * W4 整轮事务：新建组 + 同组更新 + 完成**水位只写一次**（复核返修：混合响应同轮此前
+ * 先后走两个事务，先写水位导致更新路径水位复查命中、更新事件被静默丢弃且同版本重试
+ * 永远补不上）。单事务内：水位复查（幂等跳过）→ 新建组（含事件种子）→ 同组更新事件 →
+ * 记水位；任一失败整体回滚。两组写入顺序不影响对级判重（库级判重本事务内可见）。
+ */
+export function recordGroupRoundTx(
+  ctx: GroupWriteContext,
+  groups: readonly EvidenceGroupCompletion[],
+  updates: readonly EvidenceGroupEventUpdate[],
+  inputSetHash: string,
+  outputVer: string,
+  now: string,
+): { groupIds: string[]; insertedCount: number; rejectedCount: number } {
+  const { collab, libraryId } = ctx;
+  if (inputSetHash === "" || outputVer === "") {
+    throw new CheesesError(
+      422,
+      "EVIDENCE_COMPLETION_INVALID",
+      "完成水位缺少输入集合哈希或输出版本，拒绝整轮写入。",
+    );
+  }
+  const insertWatermark = collab.db.prepare(
+    "INSERT OR IGNORE INTO evidence_watermarks (library_id, input_set_hash, output_ver, completed_at) VALUES (?, ?, ?, ?)",
+  );
+  const tx = collab.db.transaction(() => {
+    if (hasCompletionWatermark(collab, libraryId, inputSetHash, outputVer)) {
+      return { groupIds: [], insertedCount: 0, rejectedCount: 0 };
+    }
+    const groupIds = insertGroupsCore(ctx, groups, inputSetHash, outputVer, now);
+    const summary = insertEventUpdatesCore(ctx, updates, now);
+    insertWatermark.run(libraryId, inputSetHash, outputVer, now);
+    return { groupIds, insertedCount: summary.insertedCount, rejectedCount: summary.rejectedCount };
   });
   return tx();
 }

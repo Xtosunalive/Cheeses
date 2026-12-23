@@ -411,6 +411,67 @@ describe("core/collab-evidence-event-ops（事件候选写入）", () => {
     expect(livePair.c).toBe(1);
   });
 
+  it("终态原件不阻断：原件 stale 后重提同对正常存活并重新核验", () => {
+    const engine = makeEngine();
+    const a = seedRecord(engine, "lib-a", "d1");
+    const b = seedRecord(engine, "lib-a", "d2");
+    seedGroup(engine, "lib-a", "g1", [a.evidenceId, b.evidenceId]);
+    const dates = { d1: "2026-01-01", d2: "2026-02-01" };
+    runInTx(
+      engine,
+      "lib-a",
+      [
+        {
+          groupId: "g1",
+          eventType: "corrected",
+          sourceEvidenceId: b.evidenceId,
+          targetEvidenceId: a.evidenceId,
+        },
+      ],
+      dateResolver(dates),
+    );
+    const original = listEvents(engine, "g1")[0]!;
+    expect(original.status).toBe("structurally_valid");
+
+    // 源变化：d1 新观察 → 该事件 stale（终态）
+    seedRecord(engine, "lib-a", "d1", { initialBatch: false, contentHash: "hash-d1-v2" });
+    const invalidated = runInvalidate(
+      engine,
+      "lib-a",
+      "d1",
+      "new_observation",
+      dateResolver(dates),
+    );
+    expect(invalidated.staledEventIds).toEqual([original.event_id]);
+    expect(listEvents(engine, "g1")[0]!.status).toBe("stale");
+
+    // 重提同对：终态原件不阻断 → 走完整机器核验落存活新行（非 rejected 重复行）
+    const reproposed = runInTx(
+      engine,
+      "lib-a",
+      [
+        {
+          groupId: "g1",
+          eventType: "corrected",
+          sourceEvidenceId: b.evidenceId,
+          targetEvidenceId: a.evidenceId,
+        },
+      ],
+      dateResolver(dates),
+    );
+    expect(reproposed).toEqual({ insertedCount: 1, rejectedCount: 0 });
+    const rows = listEvents(engine, "g1");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({ status: "stale" });
+    // 重提行走完整机器核验（正文日期可证先后 → 可追溯存活），绝非 rejected 重复行
+    expect(rows[1]).toMatchObject({
+      status: "structurally_valid",
+      status_reason: "EVIDENCE_EVENT_ORDER_BY_DATE",
+      source_evidence_id: b.evidenceId,
+      target_evidence_id: a.evidenceId,
+    });
+  });
+
   it("依赖歧义不接（两条以目标为源的先前一对）；争议事件不作依据", () => {
     const engine = makeEngine();
     const a = seedRecord(engine, "lib-a", "d1");

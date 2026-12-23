@@ -412,4 +412,88 @@ describe("domains/documents/evidence-event-flow（事件候选编排）", () => 
       .get(LIB) as { c: number };
     expect(watermarks.c).toBe(3);
   });
+
+  it("混合轮（新建组+同组更新）整轮单事务：水位只写一次、更新事件不丢、重试零遗漏", async () => {
+    const vault = createTempVault("cheeses-evidence-event-flow-5-");
+    tmpDirs.push(vault.dir);
+    const engine = CollabSqliteEngine.open(vault.realDir);
+    engines.push(engine);
+    const fourDocs = ["晚班", "复查", "复验", "再查"];
+    const records = fourDocs.map((doc) => seedRecord(engine, doc));
+    const input = makeInput(makeUnits(records, fourDocs));
+
+    // 首轮：单组 {E1,E2} 更正事件落库
+    await analyzeEvidenceInput(
+      input,
+      makeDeps(engine, {
+        callLlm: llmReturning([{ members: [0, 1], target: 1, eventType: "corrected" }], 4),
+      }),
+    );
+    const groupsAfterFirst = listGroupRows(engine);
+    expect(groupsAfterFirst).toHaveLength(1);
+    const anchorGroup = groupsAfterFirst[0]!.group_id;
+    expect(listEvents(engine)).toHaveLength(1);
+
+    // 次轮混合响应：{E1,E2} 快照命中既有组（同组更新，补复验事件）+ {E3,E4} 新建组
+    await analyzeEvidenceInput(
+      input,
+      makeDeps(engine, {
+        modelFingerprint: "fp-2",
+        callLlm: llmReturning(
+          [
+            { members: [0, 1], target: 1, eventType: "retested" },
+            { members: [2, 3], target: 3, eventType: "supplemented" },
+          ],
+          4,
+        ),
+      }),
+    );
+    const groupsAfterMixed = listGroupRows(engine);
+    expect(groupsAfterMixed).toHaveLength(2);
+    // 关键回归：同组更新的复验事件必须真实落库（此前被先写的水位静默吞掉）
+    const anchorEvents = listEvents(engine).filter((event) => event.group_id === anchorGroup);
+    expect(anchorEvents).toHaveLength(2);
+    expect(anchorEvents[0]).toMatchObject({ event_type: "corrected", status: "needs_review" });
+    expect(anchorEvents[1]).toMatchObject({
+      event_type: "retested",
+      status: "needs_review",
+      status_reason: "EVIDENCE_EVENT_ORDER_MISSING",
+    });
+    // 新建组完整落库（analyzed 指纹齐备）
+    const freshGroup = engine.db
+      .prepare(
+        "SELECT analysis_status, model_id, input_set_hash FROM evidence_groups WHERE group_id <> ?",
+      )
+      .get(anchorGroup) as { analysis_status: string; model_id: string; input_set_hash: string };
+    expect(freshGroup.analysis_status).toBe("analyzed");
+    expect(freshGroup.model_id).toBe("fp-2");
+    expect(freshGroup.input_set_hash).not.toBe("");
+    // 整轮水位只写一次：两轮共两条
+    const watermarks = engine.db
+      .prepare("SELECT COUNT(*) AS c FROM evidence_watermarks WHERE library_id = ?")
+      .get(LIB) as { c: number };
+    expect(watermarks.c).toBe(2);
+
+    // 同版本重试：already_completed，零遗漏（组、事件、水位零变化）
+    const retry = await analyzeEvidenceInput(
+      input,
+      makeDeps(engine, {
+        modelFingerprint: "fp-2",
+        callLlm: llmReturning(
+          [
+            { members: [0, 1], target: 1, eventType: "retested" },
+            { members: [2, 3], target: 3, eventType: "supplemented" },
+          ],
+          4,
+        ),
+      }),
+    );
+    expect(retry.status).toBe("already_completed");
+    expect(listGroupRows(engine)).toEqual(groupsAfterMixed);
+    expect(listEvents(engine).filter((event) => event.group_id === anchorGroup)).toHaveLength(2);
+    const watermarksAfterRetry = engine.db
+      .prepare("SELECT COUNT(*) AS c FROM evidence_watermarks WHERE library_id = ?")
+      .get(LIB) as { c: number };
+    expect(watermarksAfterRetry.c).toBe(2);
+  });
 });
