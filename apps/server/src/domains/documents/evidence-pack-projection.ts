@@ -43,7 +43,7 @@ export function memberIdentityKey(member: {
 }
 
 /** 状态原因脱敏：引用不可见文档/事件 ID 的机器后缀剥离（编号与状态不外泄）。 */
-export function scrubReason(
+function scrubReason(
   reason: string,
   visibleDocIds: ReadonlySet<string>,
   visibleEventIds: ReadonlySet<string>,
@@ -122,7 +122,10 @@ export function visibleEventsFor(
  * 与界面对照区组提示同口径），无公共短语时退回首个可见成员的可读文名。只由当前读者
  * 可见内容组成，绝不回传含隐藏材料衍生描述的存储主题（存量自由文本覆盖，UI-R22-03）。
  */
-export function visibleGroupTopic(members: KnowledgePack["groups"][number]["members"]): string {
+/** 公共短语首尾标点清理（与前端 comparison-topic 同口径）。 */
+const EDGE_PUNCTUATION_RE = /^[，。、；：！？,.;:!?]+|[，。、；：！？,.;:!?]+$/g;
+
+function visibleGroupTopic(members: KnowledgePack["groups"][number]["members"]): string {
   const normalize = (text: string) => text.replace(/\s+/g, "");
   const first = normalize(members[0]?.excerpt ?? "");
   if (first.length >= 4) {
@@ -130,7 +133,8 @@ export function visibleGroupTopic(members: KnowledgePack["groups"][number]["memb
       for (let start = 0; start + size <= first.length; start += 1) {
         const candidate = first.slice(start, start + size);
         if (members.every((member) => normalize(member.excerpt).includes(candidate))) {
-          return candidate;
+          const trimmed = candidate.replace(EDGE_PUNCTUATION_RE, "");
+          if (trimmed.length >= 4) return trimmed;
         }
       }
     }
@@ -145,7 +149,7 @@ export function visibleGroupTopic(members: KnowledgePack["groups"][number]["memb
  * 任一可见事件已失效 → stale；否则任一可见事件待核对 → needs_review；否则 valid。
  * 隐藏成员引起的存储状态迁移（只改 H 使组 needs_review→stale）绝不带出（AC-R22-04）。
  */
-export function recomputedGroupStatus(
+function recomputedGroupStatus(
   events: readonly EvidenceEventReadRow[],
 ): "valid" | "needs_review" | "stale" {
   let needsReview = false;
@@ -154,4 +158,96 @@ export function recomputedGroupStatus(
     if (event.status === "needs_review") needsReview = true;
   }
   return needsReview ? "needs_review" : "valid";
+}
+
+/** 投影草稿形态（由 evidence-knowledge-pack 收集，本模块统一做锚位残留吸收与两轮装配）。 */
+export interface PackGroupDraft {
+  readonly row: {
+    readonly group_id: string;
+    readonly topic: string;
+    readonly target_ref: string;
+    readonly rationale: string;
+    readonly status: string;
+    readonly status_reason: string;
+    readonly analysis_status: string;
+    readonly analysis_reason: string;
+  };
+  readonly members: KnowledgePack["groups"][number]["members"];
+  readonly memberMap: ReadonlyMap<string, number>;
+  readonly reduced: boolean;
+  readonly hiddenReduced: boolean;
+  readonly visibleSourceChanged: boolean;
+  readonly events: readonly EvidenceEventReadRow[];
+}
+
+/**
+ * 锚位残留吸收与两轮装配（纯函数，守 evidence-knowledge-pack 文件与函数行数红线）：
+ * - 已过滤组若所有可见成员都已被其他组带出则不再投影（零计数侧信号）；
+ * - 组展示状态统一按可见事件推导（UI-R24-03），读者可见成员改写或非隐藏组 stale 时保留 stale。
+ */
+export function assembleProjectedPack(drafts: readonly PackGroupDraft[]): {
+  readonly groups: KnowledgePack["groups"];
+  readonly events: KnowledgePack["events"];
+} {
+  const anchorCountByEvidence = new Map<string, number>();
+  for (const draft of drafts) {
+    for (const member of draft.members) {
+      anchorCountByEvidence.set(
+        member.evidence_id,
+        (anchorCountByEvidence.get(member.evidence_id) ?? 0) + 1,
+      );
+    }
+  }
+  const projected = drafts.filter(
+    (draft) =>
+      !draft.reduced ||
+      !draft.members.every((member) => (anchorCountByEvidence.get(member.evidence_id) ?? 0) >= 2),
+  );
+  const eventIdsInPack = new Set<string>();
+  const memberDocIdsInPack = new Set<string>();
+  for (const draft of projected) {
+    for (const event of draft.events) eventIdsInPack.add(event.event_id);
+    for (const member of draft.members) memberDocIdsInPack.add(member.document_id);
+  }
+  const groups: KnowledgePack["groups"] = [];
+  const events: KnowledgePack["events"] = [];
+  for (const draft of projected) {
+    const reduced = draft.reduced;
+    const projectedStatus: KnowledgePack["groups"][number]["status"] =
+      draft.visibleSourceChanged || (!draft.hiddenReduced && draft.row.status === "stale")
+        ? "stale"
+        : recomputedGroupStatus(draft.events);
+    groups.push({
+      group_id: draft.row.group_id,
+      topic: reduced ? visibleGroupTopic(draft.members) : draft.row.topic,
+      target_ref: reduced || !draft.memberMap.has(draft.row.target_ref) ? "" : draft.row.target_ref,
+      rationale: reduced ? "" : draft.row.rationale,
+      status: projectedStatus,
+      status_reason: reduced
+        ? ""
+        : scrubReason(draft.row.status_reason, memberDocIdsInPack, eventIdsInPack),
+      analysis_status: draft.row
+        .analysis_status as KnowledgePack["groups"][number]["analysis_status"],
+      analysis_reason: draft.row.analysis_reason,
+      members: draft.members,
+    });
+    for (const event of draft.events) {
+      events.push({
+        event_id: event.event_id,
+        group_id: draft.row.group_id,
+        event_type: event.event_type as KnowledgePack["events"][number]["event_type"],
+        status: event.status as KnowledgePack["events"][number]["status"],
+        status_reason: reduced
+          ? ""
+          : scrubReason(event.status_reason, memberDocIdsInPack, eventIdsInPack),
+        source_evidence_id: event.source_evidence_id,
+        source_sequence: event.source_sequence,
+        target_evidence_id: event.target_evidence_id ?? null,
+        target_sequence: event.target_sequence ?? null,
+        depends_on_event_id: event.depends_on_event_id ?? null,
+        rationale: reduced ? "" : event.rationale,
+      });
+    }
+  }
+  return { groups, events };
 }

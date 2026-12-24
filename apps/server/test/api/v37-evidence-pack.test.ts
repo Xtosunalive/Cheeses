@@ -1032,6 +1032,8 @@ describe("v3.7 W5 知识包（knowledge.pack）", () => {
     };
     // 初始无失败运行记录 → false。
     expect((await fetchPack({ cookie })).organize_failed).toBe(false);
+    // 使用相对当前时间往后偏移的时间戳，确保必晚于 seedOrganizedVault 的真实运行记录（防跨时区/跨日时钟漂移）。
+    const baseMs = Date.now();
     // 记录一次覆盖当前文档的自动整理失败运行 → 本人返 true，非本人恒 false。
     services.store.insertAiRun({
       run_id: "run-organize-fail-1",
@@ -1045,8 +1047,8 @@ describe("v3.7 W5 知识包（knowledge.pack）", () => {
       filtered_hallucination_count: 0,
       error_message: "1 份输入整理失败：整理作业执行异常",
       job_id: "job-fail-1",
-      started_at: "2026-12-24T01:00:00.000Z",
-      finished_at: "2026-12-24T01:00:01.000Z",
+      started_at: new Date(baseMs + 60_000).toISOString(),
+      finished_at: new Date(baseMs + 61_000).toISOString(),
     });
     expect((await fetchPack({ cookie })).organize_failed).toBe(true);
     const contribAuth = {
@@ -1070,9 +1072,92 @@ describe("v3.7 W5 知识包（knowledge.pack）", () => {
       filtered_hallucination_count: 0,
       error_message: null,
       job_id: "job-ok-2",
-      started_at: "2026-12-24T02:00:00.000Z",
-      finished_at: "2026-12-24T02:00:01.000Z",
+      started_at: new Date(baseMs + 120_000).toISOString(),
+      finished_at: new Date(baseMs + 121_000).toISOString(),
     });
     expect((await fetchPack({ cookie })).organize_failed).toBe(false);
+  });
+
+  it("走查硬伤回归（UI-R24-03/04）：完整可见基线组返 valid；改写后不足两条撤组、存活≥2条返 stale", async () => {
+    const { vaultRealDir, app, services, cookie } = await seedOrganizedVault();
+    const inspectionId = documentIdByPath(services, "东馆/巡检.md");
+    const retestId = documentIdByPath(services, "东馆/复验.md");
+    // ① 真实管线成组（事件为 observed / structurally_valid）：读侧投影状态须为 valid（「可查看原句」）。
+    const initialPack = services.evidencePack.getPack(LOCAL_OWNER_AUTH_CONTEXT, inspectionId);
+    expect(initialPack.groups.length).toBeGreaterThan(0);
+    expect(initialPack.groups[0]?.status).toBe("valid");
+
+    // 补充第三篇同项目文档，构造 3 成员组验证「改写 1 篇后存活 ≥ 2 条 → stale」。
+    fs.writeFileSync(
+      path.join(vaultRealDir, "东馆", "补记.md"),
+      "---\nproject: 东馆\n---\n排练厅打印两张票，补记确认已稳定。\n",
+    );
+    await scan(app, cookie);
+    const noteId = documentIdByPath(services, "东馆/补记.md");
+    const evOf = (docId: string) =>
+      services.collab.db
+        .prepare(
+          "SELECT evidence_id, source_sequence FROM evidence_records WHERE document_id = ? LIMIT 1",
+        )
+        .get(docId) as { evidence_id: string; source_sequence: number };
+    const ev1 = evOf(inspectionId);
+    const ev2 = evOf(retestId);
+    const ev3 = evOf(noteId);
+    const now = new Date().toISOString();
+    // 清理原 2 成员基线组，单独构造 3 成员组验证「改写 1 篇后存活 ≥ 2 条 → stale」（避免与原 2 成员全可见组同集合去重）。
+    services.collab.db.prepare("DELETE FROM evidence_events").run();
+    services.collab.db.prepare("DELETE FROM evidence_group_members").run();
+    services.collab.db.prepare("DELETE FROM evidence_groups").run();
+    services.collab.db
+      .prepare(
+        "INSERT INTO evidence_groups (group_id, library_id, topic, target_ref, rationale, status, status_reason, analysis_status, analysis_reason, model_id, prompt_ver, input_set_hash, output_ver, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .run(
+        "eg_three_member_stale",
+        initialPack.library_id,
+        "排练厅打印两张票",
+        ev2.evidence_id,
+        "三篇同题",
+        "needs_review",
+        "",
+        "analyzed",
+        "",
+        "m",
+        "p",
+        "h3",
+        "v1",
+        now,
+        now,
+      );
+    for (const ev of [ev1, ev2, ev3]) {
+      services.collab.db
+        .prepare(
+          "INSERT INTO evidence_group_members (group_id, library_id, evidence_id) VALUES (?, ?, ?)",
+        )
+        .run("eg_three_member_stale", initialPack.library_id, ev.evidence_id);
+    }
+    // 改写《补记》并扫盘：3 成员组剩余 2 条可见有效成员 → 必须保留组且状态为 stale（「原文已变化」）。
+    fs.writeFileSync(
+      path.join(vaultRealDir, "东馆", "补记.md"),
+      "---\nproject: 东馆\n---\n补记已改写为其他内容。\n",
+    );
+    await scan(app, cookie);
+    const afterThirdChanged = services.evidencePack.getPack(LOCAL_OWNER_AUTH_CONTEXT, inspectionId);
+    const threeGroup = afterThirdChanged.groups.find((g) => g.group_id === "eg_three_member_stale");
+    expect(threeGroup).toBeDefined();
+    expect(threeGroup?.members.length).toBe(2);
+    expect(threeGroup?.status).toBe("stale");
+
+    // ② 再改写《复验》并扫盘：所有组剩余有效成员均不足 2 条 → 按 UI-R24-04 撤组，绝不把单段当对照。
+    fs.writeFileSync(
+      path.join(vaultRealDir, "东馆", "复验.md"),
+      "---\nproject: 东馆\n---\n复验已改写为完全不同的段落。\n",
+    );
+    await scan(app, cookie);
+    const afterSecondChanged = services.evidencePack.getPack(
+      LOCAL_OWNER_AUTH_CONTEXT,
+      inspectionId,
+    );
+    expect(afterSecondChanged.groups).toEqual([]);
   });
 });

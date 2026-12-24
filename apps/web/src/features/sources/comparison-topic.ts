@@ -26,7 +26,10 @@ export function titleOf(relativePath: string): string {
   return base.endsWith(".md") ? base.slice(0, -3) : base;
 }
 
-/** 可见成员共同且可核的原文短语（≥4 字公共连续子串；无则 null）。 */
+/** 公共短语首尾标点清理（避免展示「排练厅打印两张票，」这类尾随标点）。 */
+const EDGE_PUNCTUATION_RE = /^[，。、；：！？,.;:!?]+|[，。、；：！？,.;:!?]+$/g;
+
+/** 可见成员共同且可核的原文短语（≥4 字公共连续子串，去首尾标点；无则 null）。 */
 function commonPhraseOf(excerpts: readonly string[]): string | null {
   if (excerpts.length === 0) return null;
   const normalize = (text: string) => text.replace(/\s+/g, "");
@@ -36,8 +39,11 @@ function commonPhraseOf(excerpts: readonly string[]): string | null {
     for (let start = 0; start + size <= first.length; start++) {
       const candidate = first.slice(start, start + size);
       if (excerpts.every((excerpt) => normalize(excerpt).includes(candidate))) {
-        best = candidate;
-        break;
+        const trimmed = candidate.replace(EDGE_PUNCTUATION_RE, "");
+        if (trimmed.length >= 4) {
+          best = trimmed;
+          break;
+        }
       }
     }
     if (best) break;

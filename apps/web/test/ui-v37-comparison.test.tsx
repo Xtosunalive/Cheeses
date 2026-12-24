@@ -525,4 +525,26 @@ describe("OriginalComparison（v3.7 W5 真实知识包）", () => {
     expect(restricted.container.textContent).not.toContain("整理失败");
     authState.current = null;
   });
+
+  it("组状态文案（UI-R24-03）：valid 显「可查看原句」，stale 显「原文已变化，查看原句」", async () => {
+    const validBase = twoMemberPack();
+    validBase.pack.groups[0]!.status = "valid";
+    vi.mocked(apiClient.getDocumentEvidencePack).mockResolvedValue(validBase);
+    renderWithQuery(
+      <OriginalComparison documentId="doc-a" path="东馆/巡检.md" passage={passage} />,
+    );
+    await waitFor(() => {
+      expect(screen.getByText("可查看原句")).toBeDefined();
+    });
+    cleanup();
+    const staleBase = twoMemberPack();
+    staleBase.pack.groups[0]!.status = "stale";
+    vi.mocked(apiClient.getDocumentEvidencePack).mockResolvedValue(staleBase);
+    renderWithQuery(
+      <OriginalComparison documentId="doc-a" path="东馆/巡检.md" passage={passage} />,
+    );
+    await waitFor(() => {
+      expect(screen.getByText("原文已变化，查看原句")).toBeDefined();
+    });
+  });
 });
