@@ -4,8 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import { LOCAL_OWNER_AUTH_CONTEXT } from "@cheeses/shared";
 import { afterEach, describe, expect, it } from "vitest";
+import { closeSqliteHandlesInDir } from "../../../../vitest.setup.js";
 import { createApp } from "../../src/app.js";
 import { getVaultRuntimePaths } from "../../src/boot/sandbox.js";
+import { rmSyncWithRetry } from "../../src/core/fs-retry.js";
 import type { SqliteFtsReadModelStore } from "../../src/core/sqlite-store.js";
 import { VectorsSqliteEngine } from "../../src/core/vectors-sqlite-ops.js";
 import { EmbeddingQueueService } from "../../src/domains/ai/embedding-queue.js";
@@ -58,7 +60,8 @@ afterEach(async () => {
     await close();
   }
   for (const dir of tempDirs.splice(0)) {
-    fs.rmSync(dir, { recursive: true, force: true });
+    closeSqliteHandlesInDir(dir);
+    rmSyncWithRetry(dir, { recursive: true, force: true });
   }
 });
 

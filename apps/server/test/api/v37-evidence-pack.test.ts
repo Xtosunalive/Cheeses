@@ -3,8 +3,9 @@ import http from "node:http";
 import path from "node:path";
 import { LOCAL_OWNER_AUTH_CONTEXT } from "@cheeses/shared";
 import { afterEach, describe, expect, it } from "vitest";
-import { createTempVault } from "../../../../vitest.setup.js";
+import { closeSqliteHandlesInDir, createTempVault } from "../../../../vitest.setup.js";
 import { createApp } from "../../src/app.js";
+import { rmSyncWithRetry } from "../../src/core/fs-retry.js";
 
 /**
  * v3.7 W5 知识包（knowledge.pack）集成回归（UI-R21-01/02/03、UI-R22-03/04、AC-R22-04）：
@@ -28,7 +29,10 @@ afterEach(() => {
       // 已关闭跳过
     }
   }
-  for (const dir of tmpDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  for (const dir of tmpDirs.splice(0)) {
+    closeSqliteHandlesInDir(dir);
+    rmSyncWithRetry(dir, { recursive: true, force: true });
+  }
 });
 
 /** 回环模拟模型：按 user 消息动态产出——证据组请求分组全部编号，发现请求返回空输出。 */

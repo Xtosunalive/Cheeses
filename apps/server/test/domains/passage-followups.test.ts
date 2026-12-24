@@ -2,8 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 import type { AuthContext } from "@cheeses/shared";
 import { afterEach, describe, expect, it } from "vitest";
-import { createTempVault } from "../../../../vitest.setup.js";
+import { closeSqliteHandlesInDir, createTempVault } from "../../../../vitest.setup.js";
 import { createApp } from "../../src/app.js";
+import { rmSyncWithRetry } from "../../src/core/fs-retry.js";
 
 const tmpDirs: string[] = [];
 const cleanups: Array<() => void> = [];
@@ -18,7 +19,10 @@ afterEach(() => {
   }
   while (tmpDirs.length > 0) {
     const dir = tmpDirs.pop();
-    if (dir) fs.rmSync(dir, { recursive: true, force: true });
+    if (dir) {
+      closeSqliteHandlesInDir(dir);
+      rmSyncWithRetry(dir, { recursive: true, force: true });
+    }
   }
 });
 
