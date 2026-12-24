@@ -27,6 +27,75 @@ const DETAIL_LEVEL_LABELS: Record<"l0" | "l1" | "l2", string> = {
   l2: "完整",
 };
 
+function V38AiSettingsTab({
+  queueEnabled,
+  onQueueEnabledChange,
+  queueInterrupted,
+  onResumeQueue,
+}: {
+  queueEnabled: boolean;
+  onQueueEnabledChange: (next: boolean) => void;
+  queueInterrupted: boolean;
+  onResumeQueue: () => void;
+}) {
+  return (
+    <>
+      <Card
+        size="small"
+        title="模型配置"
+        extra={
+          <Tooltip title="保存模型配置">
+            <Button type="primary" size="small" icon={<Save />} aria-label="保存模型配置" />
+          </Tooltip>
+        }
+      >
+        <Form layout="vertical" size="small">
+          <Form.Item label="向量模型（Embedding）" extra="用于支持换词搜索">
+            <Space.Compact className="w-full">
+              <Input defaultValue="http://127.0.0.1:11434/v1" />
+              <Input defaultValue="bge-m3" />
+            </Space.Compact>
+          </Form.Item>
+          <Form.Item label="摘要模型（可选）" extra="留空则复用默认对话模型">
+            <Input placeholder="留空则复用默认对话模型" />
+          </Form.Item>
+        </Form>
+      </Card>
+
+      <Card
+        size="small"
+        title="自动更新语义索引与摘要"
+        extra={<Switch checked={queueEnabled} onChange={onQueueEnabledChange} />}
+      >
+        <Space direction="vertical" size="middle" className="w-full">
+          <Text type="secondary">
+            打开后，新增或修改笔记时自动更新改动段落的语义索引与 AI
+            摘要；关闭后立即停止后台模型请求，已生成内容保留。
+          </Text>
+          {queueInterrupted ? (
+            <Alert
+              type="warning"
+              showIcon
+              message="上次重启时有未完成的更新任务，已暂停等待手动继续"
+              action={
+                <Button size="small" icon={<Play />} onClick={onResumeQueue}>
+                  继续更新
+                </Button>
+              }
+            />
+          ) : (
+            <Alert
+              type="info"
+              showIcon
+              message={queueEnabled ? "已开启自动更新" : "当前已关闭自动更新"}
+            />
+          )}
+        </Space>
+      </Card>
+    </>
+  );
+}
+
 export function V38SettingsScene({
   initialTab = "mcp",
   degradedPreview = false,
@@ -73,64 +142,12 @@ export function V38SettingsScene({
         style={{ backgroundColor: token.colorBgContainer }}
       >
         {subTab === "ai" ? (
-          <>
-            <Card
-              size="small"
-              title="模型配置"
-              extra={
-                <Tooltip title="保存模型配置">
-                  <Button type="primary" size="small" icon={<Save />} aria-label="保存模型配置" />
-                </Tooltip>
-              }
-            >
-              <Form layout="vertical" size="small">
-                <Form.Item label="向量模型（Embedding）" extra="用于支持换词搜索">
-                  <Space.Compact className="w-full">
-                    <Input defaultValue="http://127.0.0.1:11434/v1" />
-                    <Input defaultValue="bge-m3" />
-                  </Space.Compact>
-                </Form.Item>
-                <Form.Item label="摘要模型（可选）" extra="留空则复用默认对话模型">
-                  <Input placeholder="留空则复用默认对话模型" />
-                </Form.Item>
-              </Form>
-            </Card>
-
-            <Card
-              size="small"
-              title="自动更新语义索引与摘要"
-              extra={<Switch checked={queueEnabled} onChange={setQueueEnabled} />}
-            >
-              <Space direction="vertical" size="middle" className="w-full">
-                <Text type="secondary">
-                  打开后，新增或修改笔记时自动更新改动段落的语义索引与 AI
-                  摘要；关闭后立即停止后台模型请求，已生成内容保留。
-                </Text>
-                {queueInterrupted ? (
-                  <Alert
-                    type="warning"
-                    showIcon
-                    message="上次重启时有未完成的更新任务，已暂停等待手动继续"
-                    action={
-                      <Button
-                        size="small"
-                        icon={<Play />}
-                        onClick={() => setQueueInterrupted(false)}
-                      >
-                        继续更新
-                      </Button>
-                    }
-                  />
-                ) : (
-                  <Alert
-                    type="info"
-                    showIcon
-                    message={queueEnabled ? "已开启自动更新" : "当前已关闭自动更新"}
-                  />
-                )}
-              </Space>
-            </Card>
-          </>
+          <V38AiSettingsTab
+            queueEnabled={queueEnabled}
+            onQueueEnabledChange={setQueueEnabled}
+            queueInterrupted={queueInterrupted}
+            onResumeQueue={() => setQueueInterrupted(false)}
+          />
         ) : (
           <>
             <Card
