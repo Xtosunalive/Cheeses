@@ -1,4 +1,5 @@
 import { AuthGate } from "@/components/shell/AuthGate";
+import { type PreviewScene, V38PreviewWorkbench } from "@/features/search";
 import { buildAppTheme } from "@/lib/antd-theme";
 import { AuthProvider } from "@/lib/auth-context";
 import { useTheme } from "@/lib/theme";
@@ -6,8 +7,25 @@ import { ToastApiBinding } from "@/lib/toast";
 import { App as AntApp, ConfigProvider } from "antd";
 import zhCN from "antd/locale/zh_CN";
 import { MotionConfig } from "motion/react";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { AppWorkspace } from "./AppWorkspace";
+
+function readPreviewParams(): {
+  active: boolean;
+  scene: PreviewScene;
+  forcedTheme?: "light" | "dark";
+} {
+  const params = new URLSearchParams(window.location.search);
+  const active = params.get("preview") === "v38";
+  const rawScene = params.get("scene");
+  const scene: PreviewScene =
+    rawScene === "cleanup" || rawScene === "settings-ai" || rawScene === "settings-mcp"
+      ? rawScene
+      : "search";
+  const rawTheme = params.get("theme");
+  const forcedTheme = rawTheme === "dark" || rawTheme === "light" ? rawTheme : undefined;
+  return { active, scene, forcedTheme };
+}
 
 /**
  * App 组合根。⚠️ 结构约定（QA P0 回归修复）：`<AntApp>` 由本组件自身渲染且 `main.tsx`
@@ -16,22 +34,35 @@ import { AppWorkspace } from "./AppWorkspace";
  */
 export function App() {
   const { mode: themeMode, resolvedDark, cycleTheme } = useTheme();
-  const appTheme = useMemo(() => buildAppTheme(resolvedDark), [resolvedDark]);
+  const preview = useMemo(() => readPreviewParams(), []);
+  const [previewDark, setPreviewDark] = useState(() =>
+    preview.forcedTheme ? preview.forcedTheme === "dark" : resolvedDark,
+  );
+  const effectiveDark = preview.active ? previewDark : resolvedDark;
+  const appTheme = useMemo(() => buildAppTheme(effectiveDark), [effectiveDark]);
 
   return (
     <ConfigProvider locale={zhCN} theme={appTheme}>
       <MotionConfig reducedMotion="user">
         <AntApp className="h-full w-full">
           <ToastApiBinding />
-          <AuthProvider>
-            <AuthGate>
-              <AppWorkspace
-                themeMode={themeMode}
-                resolvedDark={resolvedDark}
-                onToggleTheme={cycleTheme}
-              />
-            </AuthGate>
-          </AuthProvider>
+          {preview.active ? (
+            <V38PreviewWorkbench
+              initialScene={preview.scene}
+              isDark={effectiveDark}
+              onToggleDark={() => setPreviewDark((prev) => !prev)}
+            />
+          ) : (
+            <AuthProvider>
+              <AuthGate>
+                <AppWorkspace
+                  themeMode={themeMode}
+                  resolvedDark={resolvedDark}
+                  onToggleTheme={cycleTheme}
+                />
+              </AuthGate>
+            </AuthProvider>
+          )}
         </AntApp>
       </MotionConfig>
     </ConfigProvider>
