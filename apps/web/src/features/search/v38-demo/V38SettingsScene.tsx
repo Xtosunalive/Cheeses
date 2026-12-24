@@ -21,7 +21,19 @@ import { DEMO_MCP_PREVIEW_RESULTS, DEMO_MCP_TREE } from "./v38-demo-data";
 
 const { Text, Paragraph } = Typography;
 
-export function V38SettingsScene({ initialTab = "mcp" }: { initialTab?: "ai" | "mcp" }) {
+const DETAIL_LEVEL_LABELS: Record<"l0" | "l1" | "l2", string> = {
+  l0: "精简",
+  l1: "标准",
+  l2: "完整",
+};
+
+export function V38SettingsScene({
+  initialTab = "mcp",
+  degradedPreview = false,
+}: {
+  initialTab?: "ai" | "mcp";
+  degradedPreview?: boolean;
+}) {
   const { token } = theme.useToken();
   const [subTab, setSubTab] = useState<"ai" | "mcp">(initialTab);
   const [queueEnabled, setQueueEnabled] = useState(false);
@@ -30,7 +42,6 @@ export function V38SettingsScene({ initialTab = "mcp" }: { initialTab?: "ai" | "
   const [checkedKeys, setCheckedKeys] = useState<string[]>(["摄影笔记", "运维排障"]);
   const [previewQuery, setPreviewQuery] = useState("排练厅重复出票");
   const [detailLevel, setDetailLevel] = useState<"l0" | "l1" | "l2">("l1");
-  const [degradedPreview, setDegradedPreview] = useState(false);
 
   return (
     <div className="flex h-full min-h-0 flex-1">
@@ -46,14 +57,14 @@ export function V38SettingsScene({ initialTab = "mcp" }: { initialTab?: "ai" | "
           className="justify-start"
           onClick={() => setSubTab("ai")}
         >
-          模型与语义编译
+          模型与后台索引
         </Button>
         <Button
           type={subTab === "mcp" ? "primary" : "text"}
           className="justify-start"
           onClick={() => setSubTab("mcp")}
         >
-          MCP 目录授权与试查
+          MCP 外部助手
         </Button>
       </aside>
 
@@ -65,7 +76,7 @@ export function V38SettingsScene({ initialTab = "mcp" }: { initialTab?: "ai" | "
           <>
             <Card
               size="small"
-              title="模型槽位配置"
+              title="模型配置"
               extra={
                 <Tooltip title="保存模型配置">
                   <Button type="primary" size="small" icon={<Save />} aria-label="保存模型配置" />
@@ -73,39 +84,40 @@ export function V38SettingsScene({ initialTab = "mcp" }: { initialTab?: "ai" | "
               }
             >
               <Form layout="vertical" size="small">
-                <Form.Item label="语义检索模型（Embedding）">
+                <Form.Item label="向量模型（Embedding）" extra="用于支持换词搜索">
                   <Space.Compact className="w-full">
                     <Input defaultValue="http://127.0.0.1:11434/v1" />
                     <Input defaultValue="bge-m3" />
                   </Space.Compact>
                 </Form.Item>
-                <Form.Item label="分层摘要模型覆写（可选，留空复用通用对话模型）">
-                  <Input placeholder="默认复用已配置的通用对话模型" />
+                <Form.Item label="摘要模型（可选）" extra="留空则复用默认对话模型">
+                  <Input placeholder="留空则复用默认对话模型" />
                 </Form.Item>
               </Form>
             </Card>
 
             <Card
               size="small"
-              title="L0 / L1 增量生成与向量化队列（按库独立许可）"
+              title="自动更新语义索引与摘要"
               extra={<Switch checked={queueEnabled} onChange={setQueueEnabled} />}
             >
               <Space direction="vertical" size="middle" className="w-full">
                 <Text type="secondary">
-                  本库默认关闭；本机模型优先，云端出站前强制过脱敏保护，删除重建索引不销毁已算向量。
+                  打开后，新增或修改笔记时自动更新改动段落的语义索引与 AI
+                  摘要；关闭后立即停止后台模型请求，已生成内容保留。
                 </Text>
                 {queueInterrupted ? (
                   <Alert
                     type="warning"
                     showIcon
-                    message="上次服务重启已将未完成队列标记为中断，绝不自动偷跑"
+                    message="上次重启时有未完成的更新任务，已暂停等待手动继续"
                     action={
                       <Button
                         size="small"
                         icon={<Play />}
                         onClick={() => setQueueInterrupted(false)}
                       >
-                        手动续跑
+                        继续更新
                       </Button>
                     }
                   />
@@ -113,7 +125,7 @@ export function V38SettingsScene({ initialTab = "mcp" }: { initialTab?: "ai" | "
                   <Alert
                     type="info"
                     showIcon
-                    message={queueEnabled ? "增量队列已开启（单飞保护中）" : "当前已关闭增量生成"}
+                    message={queueEnabled ? "已开启自动更新" : "当前已关闭自动更新"}
                   />
                 )}
               </Space>
@@ -123,7 +135,7 @@ export function V38SettingsScene({ initialTab = "mcp" }: { initialTab?: "ai" | "
           <>
             <Card
               size="small"
-              title="MCP 原段目录授权树"
+              title="开放给外部助手的目录"
               extra={
                 <Space size="small">
                   <Switch checked={mcpExposureEnabled} onChange={setMcpExposureEnabled} />
@@ -135,7 +147,7 @@ export function V38SettingsScene({ initialTab = "mcp" }: { initialTab?: "ai" | "
             >
               <Space direction="vertical" size="small" className="w-full">
                 <Text type="secondary">
-                  新装与升级默认关闭。排除目录恒覆盖开放目录，对外同步隐藏原段、存档摘录与分层摘要。
+                  默认关闭。已排除的隐私目录不可勾选，对外同步隐藏原文、摘录与摘要。
                 </Text>
                 <Tree
                   checkable
@@ -152,16 +164,7 @@ export function V38SettingsScene({ initialTab = "mcp" }: { initialTab?: "ai" | "
               </Space>
             </Card>
 
-            <Card
-              size="small"
-              title="助手视角试查（只读预演，9 工具一致权限）"
-              extra={
-                <Space size="small">
-                  <Text type="secondary">模拟降级</Text>
-                  <Switch size="small" checked={degradedPreview} onChange={setDegradedPreview} />
-                </Space>
-              }
-            >
+            <Card size="small" title="测试外部助手搜索">
               <Space direction="vertical" size="middle" className="w-full">
                 <div className="flex flex-wrap items-center gap-2">
                   <Input
@@ -175,20 +178,16 @@ export function V38SettingsScene({ initialTab = "mcp" }: { initialTab?: "ai" | "
                     value={detailLevel}
                     onChange={(v) => setDetailLevel(v as "l0" | "l1" | "l2")}
                     options={[
-                      { label: "L0 极短", value: "l0" },
-                      { label: "L1 概览与缺口", value: "l1" },
-                      { label: "L2 原文行号", value: "l2" },
+                      { label: "精简（仅摘要）", value: "l0" },
+                      { label: "标准（要点与提醒）", value: "l1" },
+                      { label: "完整（原文片段）", value: "l2" },
                     ]}
                   />
-                  <Button icon={<RefreshCw />}>运行试查</Button>
+                  <Button icon={<RefreshCw />}>测试搜索</Button>
                 </div>
 
                 {degradedPreview ? (
-                  <Alert
-                    type="warning"
-                    showIcon
-                    message="语义检索不可用，试查结果已显式降级为关键词匹配"
-                  />
+                  <Alert type="warning" showIcon message="语义搜索暂时不可用，当前仅按关键词匹配" />
                 ) : null}
 
                 {!mcpExposureEnabled || checkedKeys.length === 0 ? (
@@ -206,8 +205,8 @@ export function V38SettingsScene({ initialTab = "mcp" }: { initialTab?: "ai" | "
                             <Text type="secondary">{res.lineRange}</Text>
                           </Space>
                           <Space size="small">
-                            <Tag bordered>{detailLevel.toUpperCase()}</Tag>
-                            {res.truncated ? <Tag bordered>已按软上限截断</Tag> : null}
+                            <Tag bordered>{DETAIL_LEVEL_LABELS[detailLevel]}</Tag>
+                            {res.truncated ? <Tag bordered>内容较长已自动截断</Tag> : null}
                           </Space>
                         </div>
                         <Divider className="my-2" />

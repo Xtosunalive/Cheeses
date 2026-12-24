@@ -8,7 +8,6 @@ import {
   Segmented,
   Space,
   Spin,
-  Switch,
   Tag,
   Typography,
   theme,
@@ -48,7 +47,7 @@ function LayerStateBlock({
     return (
       <Space size="small">
         <Spin size="small" />
-        <Text type="secondary">摘要生成中，不影响查看原文</Text>
+        <Text type="secondary">正在生成摘要，不影响查看原文</Text>
       </Space>
     );
   }
@@ -57,7 +56,7 @@ function LayerStateBlock({
       <Alert
         type="warning"
         showIcon
-        message="摘要生成失败（模型响应超时）"
+        message="摘要生成失败（请求超时）"
         action={
           <Button size="small" icon={<RefreshCw />} onClick={onRetry}>
             重试
@@ -67,19 +66,19 @@ function LayerStateBlock({
     );
   }
   if (state === "empty") {
-    return <Text type="secondary">尚未生成分层摘要，开启增量队列后自动补齐</Text>;
+    return <Text type="secondary">尚未生成摘要</Text>;
   }
   if (state === "unauthorized") {
-    return <Text type="secondary">未开启本库增量摘要许可，当前仅展示原文片段</Text>;
+    return <Text type="secondary">未开启自动摘要</Text>;
   }
   return (
     <Space direction="vertical" size="small" className="w-full">
       <div>
-        <Text strong>L0 极短摘要：</Text>
+        <Text strong>一句话摘要：</Text>
         <Text>{item.l0Summary}</Text>
       </div>
       <div>
-        <Text strong>L1 事实概览：</Text>
+        <Text strong>要点：</Text>
         <Text type="secondary">{item.l1Overview}</Text>
       </div>
       {item.l1Gap ? (
@@ -101,12 +100,18 @@ function LayerStateBlock({
   );
 }
 
-export function V38SearchScene() {
+export function V38SearchScene({
+  degraded = false,
+  summaryStateOverride = "auto",
+  onResetSummaryOverride,
+}: {
+  degraded?: boolean;
+  summaryStateOverride?: LayerState | "auto";
+  onResetSummaryOverride?: () => void;
+}) {
   const { token } = theme.useToken();
   const [query, setQuery] = useState("晚上暖光拍人像脸发黄怎么调");
   const [tab, setTab] = useState<string>("原段");
-  const [degraded, setDegraded] = useState(false);
-  const [overrideState, setOverrideState] = useState<LayerState | "auto">("auto");
   const [selectedId, setSelectedId] = useState<string>(DEMO_PASSAGES[0]?.id ?? "");
 
   const selected = DEMO_PASSAGES.find((p) => p.id === selectedId) ?? null;
@@ -122,7 +127,7 @@ export function V38SearchScene() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             prefix={<Search />}
-            placeholder="搜索精确编号、原话或自然回忆"
+            placeholder="搜索编号、原话或想找的内容"
             className="max-w-md flex-1"
             allowClear
           />
@@ -131,35 +136,17 @@ export function V38SearchScene() {
             onChange={(v) => setTab(String(v))}
             options={["全部", "文档", "原段", "概念"]}
           />
-          <Space size="small" className="ml-auto">
-            <Text type="secondary">模拟向量降级</Text>
-            <Switch size="small" checked={degraded} onChange={setDegraded} />
-            <Segmented
-              size="small"
-              value={overrideState}
-              onChange={(v) => setOverrideState(v as LayerState | "auto")}
-              options={[
-                { label: "默认混合态", value: "auto" },
-                { label: "未生成", value: "empty" },
-                { label: "未授权", value: "unauthorized" },
-              ]}
-            />
-          </Space>
         </div>
 
         {degraded ? (
-          <Alert
-            type="warning"
-            showIcon
-            message="语义检索端点不可达，已自动降级为关键词检索（零静默失败）"
-          />
+          <Alert type="warning" showIcon message="语义搜索暂时不可用，已切换为关键词匹配" />
         ) : null}
 
         <div className="flex flex-col gap-3">
           {DEMO_PASSAGES.map((item) => {
             const isSelected = item.id === selectedId;
             const effectiveState: LayerState =
-              overrideState === "auto" ? item.layerState : overrideState;
+              summaryStateOverride === "auto" ? item.layerState : summaryStateOverride;
             return (
               <Card
                 key={item.id}
@@ -201,14 +188,14 @@ export function V38SearchScene() {
                                     : token.colorWarning
                               }
                             />
-                            <Text type="secondary">L0 / L1 折叠摘要与缺口</Text>
+                            <Text type="secondary">AI 摘要</Text>
                           </Space>
                         ),
                         children: (
                           <LayerStateBlock
                             state={effectiveState}
                             item={item}
-                            onRetry={() => setOverrideState("auto")}
+                            onRetry={() => onResetSummaryOverride?.()}
                           />
                         ),
                       },
@@ -230,7 +217,7 @@ export function V38SearchScene() {
           }}
         >
           <div className="flex items-center justify-between">
-            <Title level={5}>L2 原文回源</Title>
+            <Title level={5}>原文</Title>
             <Button type="text" size="small" icon={<ArrowUpRight />} aria-label="打开原文档" />
           </div>
           <Text type="secondary">{selected.relPath}</Text>
