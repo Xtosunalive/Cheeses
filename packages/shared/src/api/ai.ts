@@ -2,8 +2,6 @@ import { z } from "zod";
 import {
   AiModelSlotSchema,
   AiModelsConfigViewSchema,
-  type AiPreferences,
-  AiPreferencesSchema,
   type AiTask,
   AiTaskSchema,
 } from "../ai-models.js";
@@ -15,7 +13,7 @@ import { AiRunStatusSchema } from "../ai-proposals.js";
  * MCP 相关路径一律不在本期注册（M10）。
  */
 
-// --- GET /api/ai/status（脱敏槽位状态 + 页面配置视图 + 上次编译 + 待扫描授权笔记数 + ai_preferences） ---
+// --- GET /api/ai/status（脱敏槽位状态 + 页面配置视图 + 上次编译 + 待扫描授权笔记数） ---
 
 export const AiLastRunSummarySchema = z.strictObject({
   run_id: z.string().min(1),
@@ -35,26 +33,8 @@ export const AiStatusResponseSchema = z.strictObject({
   authorized_docs_count: z.number().int().min(0).optional(),
   /** ADR-083：当前发现模型槽位的实际出网通道分类（唯一由服务端 core/policy 产出，前端零重复判定）。 */
   discovery_egress: z.enum(["local_loopback", "cloud_api"]).optional(),
-  ai_preferences: AiPreferencesSchema,
 });
 export type AiStatusResponse = z.infer<typeof AiStatusResponseSchema>;
-
-// --- PATCH /api/settings/ai-preferences（M9 契约 07 §2.1：原子更新 ontology.yaml#ai_preferences） ---
-
-export const UpdateAiPreferencesRequestSchema = z.strictObject({
-  enable_synonym_clustering: z.boolean().optional(),
-  enable_relation_candidates: z.boolean().optional(),
-  /** 可选自定义发现提示词前缀（覆盖发现偏好；纯文本，最长 500 字）。 */
-  discovery_prompt_prefix: z.string().max(500).optional(),
-  /** 可选自定义 Wiki 综述风格前缀。 */
-  wiki_prompt_prefix: z.string().max(500).optional(),
-});
-export type UpdateAiPreferencesRequest = z.infer<typeof UpdateAiPreferencesRequestSchema>;
-
-export const UpdateAiPreferencesResponseSchema = z.strictObject({
-  ai_preferences: AiPreferencesSchema,
-});
-export type UpdateAiPreferencesResponse = z.infer<typeof UpdateAiPreferencesResponseSchema>;
 
 // --- POST /api/ai/models/test（实测单任务连通性，绝不静默回落） ---
 

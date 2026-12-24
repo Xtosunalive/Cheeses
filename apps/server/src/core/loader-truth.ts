@@ -2,7 +2,6 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import {
   CheesesError,
-  DEFAULT_AI_PREFERENCES,
   DEFAULT_DOMAIN_DESCRIPTION,
   DEFAULT_DOMAIN_ID,
   DEFAULT_DOMAIN_NAME,
@@ -52,8 +51,6 @@ export function createDefaultOntologyFile(): OntologyFile {
     concept_types: [],
     // v3.1 M25（ADR-104 / VAL-17）：可选全局别名词典，新库默认空（旧库省略零迁移）
     alias_glossary: [],
-    // 1.0 新增：AI 偏好可选块（省略时全部取默认值，契约 06 §2.1）
-    ai_preferences: { ...DEFAULT_AI_PREFERENCES },
     // v1.3 新增（ADR-073）：独立访问策略块，新库默认全空 Fail-Closed
     access_policy: {
       ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },

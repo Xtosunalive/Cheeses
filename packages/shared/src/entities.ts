@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { AiPreferencesSchema } from "./ai-models.js";
 import {
   MAX_SUMMARY_LENGTH,
   RELATION_TYPES,
@@ -339,8 +338,8 @@ export const OntologyFileSchema = z.strictObject({
   concept_types: z.array(ConceptTypeDefSchema).default([]),
   // v3.1 M25（ADR-104 / VAL-17）新增可选块：全局别名词典，缺省 []（旧库省略零迁移）。
   alias_glossary: z.array(AliasGlossaryEntrySchema).default([]),
-  // 1.0 新增可选块（契约 06 §2.1）：省略时全部取默认值（prefault 经内层 schema 解析补齐）。
-  ai_preferences: AiPreferencesSchema.optional().prefault({}),
+  // v3.8 W1 退役字段：仅容错旧库 ontology.yaml 残留，不再写入或对外回显
+  ai_preferences: z.unknown().optional(),
   // v1.3 新增独立访问策略块（ADR-073，契约 06 §2.1）：保持 optional——缺省即旧库
   // 「待保守迁移」信号，服务端 Loader 仅内存派生兼容态，绝不静默补写磁盘真身。
   access_policy: AccessPolicySchema.optional(),

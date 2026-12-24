@@ -5,8 +5,6 @@ import {
   type TestAiModelResponse,
   type UpdateAiModelsRequest,
   type UpdateAiModelsResponse,
-  type UpdateAiPreferencesRequest,
-  type UpdateAiPreferencesResponse,
 } from "@cheeses/shared";
 import { requestJson } from "./api-client-core";
 
@@ -21,14 +19,6 @@ export const aiApiClient = {
   testAiModel(payload: TestAiModelRequest): Promise<TestAiModelResponse> {
     return requestJson<TestAiModelResponse>(API_PATHS.AI_MODELS_TEST, {
       method: "POST",
-      body: JSON.stringify(payload),
-    });
-  },
-
-  /** PATCH /api/settings/ai-preferences（M9：策略开关与自定义系统提示词，原子落盘）。 */
-  updateAiPreferences(payload: UpdateAiPreferencesRequest): Promise<UpdateAiPreferencesResponse> {
-    return requestJson<UpdateAiPreferencesResponse>(API_PATHS.SETTINGS_AI_PREFERENCES, {
-      method: "PATCH",
       body: JSON.stringify(payload),
     });
   },

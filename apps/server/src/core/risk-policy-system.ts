@@ -67,14 +67,6 @@ export const SYSTEM_RISK_POLICY_TABLE: readonly RiskPolicyEntry[] = [
     "修改审计日志保留天数",
   ),
   sysPolicy(
-    "settings.ai_preferences",
-    "PATCH",
-    API_PATHS.SETTINGS_AI_PREFERENCES,
-    "L3",
-    "owner",
-    "修改 AI 偏好设置",
-  ),
-  sysPolicy(
     "settings.ai_models",
     "PATCH",
     API_PATHS.SETTINGS_AI_MODELS,
