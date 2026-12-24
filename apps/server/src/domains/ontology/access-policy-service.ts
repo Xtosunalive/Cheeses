@@ -5,7 +5,6 @@ import {
   DEFAULT_DOMAIN_ID,
   type GetAccessPolicyResponse,
   type OntologyFile,
-  type PassageExposurePolicy,
   type UpdateAccessPolicyRequest,
   type UpdateAccessPolicyResponse,
   assertWriteRole,
@@ -42,7 +41,6 @@ export class AccessPolicyService {
         allowed_doc_ids: readonly string[];
       }) => void)
     | null = null;
-  private onPassageExposureChanged: ((policy: PassageExposurePolicy) => void) | null = null;
 
   constructor(store: ReadModelStore, command: CommandService) {
     this.store = store;
@@ -57,11 +55,6 @@ export class AccessPolicyService {
     }) => void,
   ): void {
     this.onPolicyChanged = callback;
-  }
-
-  /** 组合根注入原段 MCP 暴露策略变化回调（可选；不注入时无副作用）。 */
-  setOnPassageExposureChanged(callback: (policy: PassageExposurePolicy) => void): void {
-    this.onPassageExposureChanged = callback;
   }
 
   /** `GET /api/settings/access-policy`：生效态策略 + 旧库派生标记 + 当前本体版本。 */
@@ -193,9 +186,6 @@ export class AccessPolicyService {
         allowed_dir_prefixes: merged.ai_processing.allowed_dir_prefixes,
         allowed_doc_ids: merged.ai_processing.allowed_doc_ids,
       });
-      if (input.passage_exposure !== undefined && nextPassageExposure !== undefined) {
-        this.onPassageExposureChanged?.(nextPassageExposure);
-      }
       return result;
     });
 

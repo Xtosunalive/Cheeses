@@ -2530,6 +2530,10 @@
         {
           "file": "apps/server/src/routes/mcp-preview.ts",
           "text": "createMcpPreviewRoutes"
+        },
+        {
+          "file": "apps/server/src/boot/mcp-stdio-services.ts",
+          "text": "createMcpStdioPassageManager"
         }
       ],
       "protected_paths": [
@@ -2537,7 +2541,8 @@
         "packages/shared/src/api/mcp-passages.ts",
         "apps/server/src/core/passage-exposure.ts",
         "apps/server/src/domains/mcp/passage-gate.ts",
-        "apps/server/src/routes/mcp-preview.ts"
+        "apps/server/src/routes/mcp-preview.ts",
+        "apps/server/src/boot/mcp-stdio-services.ts"
       ],
       "tests": [
         "apps/server/test/core/passage-exposure.test.ts",

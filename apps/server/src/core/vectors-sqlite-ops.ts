@@ -68,6 +68,23 @@ export class VectorsSqliteEngine {
     return new VectorsSqliteEngine(vectorsSqlitePath, db);
   }
 
+  /**
+   * 仅供 MCP stdio 等纯只读入口使用：文件不存在返回 `null`（绝不创建库文件），
+   * 存在时以 SQLite `readonly: true` 打开（物理零写副作用）。
+   */
+  static openReadOnly(libraryRealDir: string): VectorsSqliteEngine | null {
+    const { vectorsSqlitePath } = getVaultRuntimePaths(libraryRealDir);
+    if (!fs.existsSync(vectorsSqlitePath)) return null;
+    const db = new Database(vectorsSqlitePath, { readonly: true, fileMustExist: true });
+    try {
+      db.pragma("busy_timeout = 5000");
+    } catch (error) {
+      db.close();
+      throw error;
+    }
+    return new VectorsSqliteEngine(vectorsSqlitePath, db);
+  }
+
   get db(): Database.Database {
     return this._db;
   }
@@ -286,11 +303,17 @@ export class VectorsSqliteEngine {
     if (this._closed || limit <= 0 || queryVector.length === 0) return [];
     const normalizedQuery = l2Normalize(queryVector);
     const dims = normalizedQuery.length;
-    const rows = this._db
-      .prepare(
-        "SELECT passage_id, vector_blob FROM passage_embeddings WHERE model_id = ? AND dimensions = ?",
-      )
-      .all(modelId, dims) as Array<{ passage_id: string; vector_blob: Buffer }>;
+    let rows: Array<{ passage_id: string; vector_blob: Buffer }>;
+    try {
+      rows = this._db
+        .prepare(
+          "SELECT passage_id, vector_blob FROM passage_embeddings WHERE model_id = ? AND dimensions = ?",
+        )
+        .all(modelId, dims) as Array<{ passage_id: string; vector_blob: Buffer }>;
+    } catch (error) {
+      if (error instanceof Error && error.message.includes("no such table")) return [];
+      throw error;
+    }
 
     const hits: VectorSimilarityHit[] = [];
     for (const row of rows) {

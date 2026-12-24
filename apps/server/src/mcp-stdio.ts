@@ -64,9 +64,9 @@ async function main(): Promise<void> {
   const { CheesesError } = await import("@cheeses/shared");
   const { LocalSecurityManager } = await import("./core/local-security.js");
   const { SqliteFtsReadModelStore } = await import("./core/sqlite-store.js");
+  const { createMcpStdioPassageManager } = await import("./boot/mcp-stdio-services.js");
   const { createOntologyProjectionEnricher } = await import("./domains/ontology/index.js");
   const { McpService } = await import("./domains/mcp/index.js");
-  const { PassageRetrievalService } = await import("./domains/passages/index.js");
 
   loadDotEnv();
   let config: ReturnType<typeof loadServerConfig>;
@@ -122,6 +122,14 @@ async function main(): Promise<void> {
     process.stderr.write(`[cheeses-mcp] 警告：知识库加载异常：${initial.load_error}\n`);
   }
 
+  let activeSecurity = localSecurity;
+  const passageManager = createMcpStdioPassageManager({
+    libraryRealDir: config.libraryRealDir,
+    store,
+    collab,
+    localSecurity: activeSecurity,
+  });
+
   let lastStamp = computeDiskFreshnessStamp(config.libraryRealDir, store);
   let lastSecurityStamp = statStamp(
     path.join(config.libraryRealDir, ".cheeses/local-security.json"),
@@ -129,6 +137,14 @@ async function main(): Promise<void> {
   let tokenRevoked = false;
   let mcpRef: InstanceType<typeof McpService> | null = null;
   const beforeRead = (): void => {
+    const securityStamp = statStamp(
+      path.join(config.libraryRealDir, ".cheeses/local-security.json"),
+    );
+    const securityChanged = securityStamp !== lastSecurityStamp;
+    if (securityChanged) {
+      activeSecurity = new LocalSecurityManager(config.libraryRealDir);
+    }
+
     // M18：命名令牌会话每次读前经注册表复核（吊销即时失效）；legacy 会话保持安全文件比对。
     if (session.mode === "token") {
       if (tokenRevoked || registry.authenticateStdioBearer(bearer) === null) {
@@ -142,6 +158,7 @@ async function main(): Promise<void> {
         );
       }
       tokenRevoked = false;
+      lastSecurityStamp = securityStamp;
     } else {
       // M18 fail-closed：一旦服务端签发任意命名令牌切入多令牌模式，既有 legacy stdio 长连接必须立即失效。
       if (tokenRevoked || registry.hasAnyTokens()) {
@@ -154,12 +171,8 @@ async function main(): Promise<void> {
           { remediation: "请在本机设置页「MCP」签发或复制命名令牌 stdio 配置后再启动。" },
         );
       }
-      const securityStamp = statStamp(
-        path.join(config.libraryRealDir, ".cheeses/local-security.json"),
-      );
-      if (securityStamp !== lastSecurityStamp) {
-        const freshToken = new LocalSecurityManager(config.libraryRealDir).getSecurityFile()
-          .mcp_bearer_token;
+      if (securityChanged) {
+        const freshToken = activeSecurity.getSecurityFile().mcp_bearer_token;
         lastSecurityStamp = securityStamp;
         if (freshToken !== bearer) {
           tokenRevoked = true;
@@ -179,15 +192,19 @@ async function main(): Promise<void> {
       store.loadReadOnlySnapshotFromDisk();
       lastStamp = computeDiskFreshnessStamp(config.libraryRealDir, store);
     }
+    const refreshed = passageManager.refreshIfNeeded(activeSecurity, securityChanged);
+    if (refreshed) {
+      mcpRef?.attachPassageServices(refreshed);
+    }
   };
 
-  const passageRetrieval = new PassageRetrievalService(store);
   const mcp = new McpService({
     store,
     libraryRealDir: config.libraryRealDir,
-    localSecurity,
+    localSecurity: activeSecurity,
     beforeRead,
-    passageRetrieval,
+    passageRetrieval: passageManager.current.passageRetrieval,
+    summaryProjection: passageManager.current.summaryProjection,
   });
   mcpRef = mcp;
 

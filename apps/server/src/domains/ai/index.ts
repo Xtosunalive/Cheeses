@@ -315,3 +315,5 @@ export { fenceUntrustedDocument } from "./prompt-fence.js";
 export { computeDiscoveryModelFingerprint, computePiiPolicyHash } from "./watermark.js";
 export { resolveEffectiveModelConfig } from "./model-config.js";
 export { callChatCompletion } from "./llm-client.js";
+export { PiiGuard } from "./pii-guard.js";
+export { EmbeddingQueueService } from "./embedding-queue.js";

@@ -31,13 +31,14 @@ import {
 import type { SummaryQueueService } from "./summary-queue.js";
 
 export interface SummaryProjectionDeps {
-  readonly summaryOps: VectorsSummaryOps;
+  readonly summaryOps: VectorsSummaryOps | null;
   readonly store: ReadModelStore;
   readonly localSecurity: LocalSecurityManager;
   readonly consentService: SummaryConsentService;
-  readonly queueService: SummaryQueueService;
+  readonly queueService?: Pick<SummaryQueueService, "isPassageGenerating">;
   readonly evidencePack: EvidenceKnowledgePackService;
   readonly libraryRealDir: string;
+  readonly readOnly?: boolean;
 }
 
 function extractControlledGaps(
@@ -247,7 +248,7 @@ export class SummaryProjectionService {
 
     const piiPolicyHash = computePiiPolicyHash(this.deps.localSecurity.getPiiConfig());
     const cached =
-      authAllowed && modelId && !this.deps.summaryOps.isClosed()
+      authAllowed && modelId && this.deps.summaryOps && !this.deps.summaryOps.isClosed()
         ? this.deps.summaryOps.getSummary(passageId, modelId, promptVer)
         : null;
     const identityMatches =
@@ -286,7 +287,7 @@ export class SummaryProjectionService {
       groundTruthValid: true,
       cacheFresh,
       cachedStatus,
-      isGenerating: this.deps.queueService.isPassageGenerating(passageId),
+      isGenerating: this.deps.queueService?.isPassageGenerating(passageId) ?? false,
       summaryEnabled: authAllowed,
     });
     return { cached, status, modelId };
@@ -311,7 +312,7 @@ export class SummaryProjectionService {
   }
 
   private delPassage(passageId: string, onlyIfPresent = false): void {
-    if (this.deps.summaryOps.isClosed()) return;
+    if (this.deps.readOnly || !this.deps.summaryOps || this.deps.summaryOps.isClosed()) return;
     if (onlyIfPresent && !this.deps.summaryOps.getLatestSummaryForPassage(passageId)) return;
     this.deps.summaryOps.deleteByPassageIds([passageId]);
   }
