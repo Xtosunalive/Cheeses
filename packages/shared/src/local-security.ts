@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SummaryConsentSchema } from "./summary.js";
 
 /**
  * `.cheeses/local-security.json` 本机私有安全配置 Schema（契约 06 §2.4，ADR-050）：
@@ -113,6 +114,7 @@ export const StoredAiModelsConfigSchema = z.strictObject({
     .strictObject({
       discovery: StoredAiModelEntrySchema.optional(),
       embedding: StoredAiModelEntrySchema.optional(),
+      summary: StoredAiModelEntrySchema.optional(),
     })
     .optional()
     .default({}),
@@ -143,6 +145,10 @@ export const LocalSecurityFileSchema = z.strictObject({
   evidence_consent_epoch: z.number().int().min(0).optional(),
   /** v3.8 W2/W3（AC-R9-17 / UI-R9-04）：按库显式开启后台向量化与增量索引（默认关闭）。 */
   embedding_index_enabled: z.boolean().optional(),
+  /** v3.8 W3：L0/L1/L2 增量摘要持续许可（ADR-122；缺失即默认关）。 */
+  summary_auto_generate: SummaryConsentSchema.optional(),
+  /** 摘要许可库运行态代次：切库时前移。 */
+  summary_consent_epoch: z.number().int().min(0).optional(),
 });
 
 export type LocalSecurityFile = z.infer<typeof LocalSecurityFileSchema>;

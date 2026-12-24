@@ -257,6 +257,15 @@ export const API_PATHS = {
   PASSAGE_CONTEXT: "/api/passages/:id/context",
   PASSAGE_FOLLOWUPS: "/api/passages/:id/followups",
   PASSAGES_PROBLEM_FILES: "/api/passages/problem-files",
+
+  // --- v3.8 W3（L0/L1/L2 只读分层投影与增量摘要后台队列） ---
+  PASSAGE_SUMMARY: "/api/passages/:id/summary",
+  SETTINGS_SUMMARY_CONSENT: "/api/settings/summary-consent",
+  SETTINGS_SUMMARY_CONSENT_ENABLE: "/api/settings/summary-consent/enable",
+  SETTINGS_SUMMARY_CONSENT_DISABLE: "/api/settings/summary-consent/disable",
+  SUMMARY_QUEUE_STATUS: "/api/summary/queue/status",
+  SUMMARY_QUEUE_RUN: "/api/summary/queue/run",
+  SUMMARY_QUEUE_RETRY: "/api/summary/queue/retry",
 } as const;
 
 export const apiPathHelpers = {
@@ -290,6 +299,7 @@ export const apiPathHelpers = {
     `/api/governance/proposals/${encodeURIComponent(id)}/withdraw`,
   passageContext: (id: string): string => `/api/passages/${encodeURIComponent(id)}/context`,
   passageFollowups: (id: string): string => `/api/passages/${encodeURIComponent(id)}/followups`,
+  passageSummary: (id: string): string => `/api/passages/${encodeURIComponent(id)}/summary`,
 } as const;
 
 /**
