@@ -15,6 +15,7 @@ function readPreviewParams(): {
   scene: PreviewScene;
   forcedTheme?: "light" | "dark";
 } {
+  if (typeof window === "undefined") return { active: false, scene: "search" };
   const params = new URLSearchParams(window.location.search);
   const active = params.get("preview") === "v38";
   const rawScene = params.get("scene");
