@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { DOMAIN_COLORS, LEGACY_DOMAIN_COLOR_MAP } from "./constants.js";
+import { PassageExposurePolicySchema } from "./passage-exposure.js";
 
 /** 知识域颜色：6 色枚举，旧库 "blue"/"purple" 在解析期自动映射为 "sky"/"violet"。 */
 export const DomainColorSchema = z.preprocess((raw) => {
@@ -66,6 +67,7 @@ export type McpExposurePolicy = z.infer<typeof McpExposurePolicySchema>;
 export const AccessPolicySchema = z.strictObject({
   ai_processing: AiProcessingPolicySchema.prefault({}),
   mcp_exposure: McpExposurePolicySchema.prefault({}),
+  passage_exposure: PassageExposurePolicySchema.optional(),
 });
 export type AccessPolicy = z.infer<typeof AccessPolicySchema>;
 

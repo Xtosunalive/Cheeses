@@ -185,7 +185,7 @@ describe("MCP 管理端点（仅 LocalOwner，契约 07 §2.2 / AC-R10-01）", (
     expect(info.http_config.headers.Authorization).toBe(`Bearer ${token}`);
     expect(info.authorized_domains_count).toBeGreaterThanOrEqual(0);
     expect(info.authorized_concepts_count).toBe(0);
-    expect(info.tools).toHaveLength(7);
+    expect(info.tools).toHaveLength(9);
     expect([...info.tools].sort()).toEqual(
       [
         "check_readiness",
@@ -195,6 +195,8 @@ describe("MCP 管理端点（仅 LocalOwner，契约 07 §2.2 / AC-R10-01）", (
         "get_concept_relations",
         "get_concept_evidence",
         "get_source_excerpt",
+        "search_passages",
+        "get_passage_context",
       ].sort(),
     );
     harness.close();
@@ -387,13 +389,13 @@ describe("合法令牌 Streamable HTTP 全链路（真实监听隔离 ephemeral 
     expect(instructions).toContain("covered 仅表示");
     expect(instructions).toContain("NOT_FOUND");
 
-    // 2) tools/list：严格 7 只读工具；工具 description 携带 v3.0 三路确定性排序语义
+    // 2) tools/list：严格 9 只读工具；工具 description 携带 v3.0 三路确定性排序语义
     const list = await rpc({ jsonrpc: "2.0", id: 2, method: "tools/list" });
     expect(list.status).toBe(200);
     const tools =
       (list.json.result as { tools: Array<{ name: string; description?: string }> }).tools ?? [];
     const toolNames = tools.map((tool) => tool.name);
-    expect(toolNames).toHaveLength(7);
+    expect(toolNames).toHaveLength(9);
     expect(JSON.stringify(toolNames)).not.toContain("ask_question");
     const searchTool = tools.find((tool) => tool.name === "search_concepts");
     expect(searchTool?.description).toContain("三路确定性排序");

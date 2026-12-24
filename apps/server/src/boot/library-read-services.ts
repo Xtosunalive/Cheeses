@@ -192,6 +192,11 @@ export function createLibraryReadServices(deps: {
     vectorRecallProvider,
   );
 
+  mcp.attachPassageServices({
+    passageRetrieval: passagesStack.passageRetrieval,
+    summaryProjection: summaryServices.summaryProjection,
+  });
+
   const backup = new BackupService({
     libraryRealDir,
     command,

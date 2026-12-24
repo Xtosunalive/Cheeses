@@ -1,4 +1,6 @@
 import type {
+  AccessPolicy,
+  IgnorePathEntry,
   ProblemFileIssueKind,
   ProblemFileItem,
   ProblemFilePiiHit,
@@ -6,6 +8,7 @@ import type {
 } from "@cheeses/shared";
 import { isBlacklistedRelPath } from "../../core/ignore-paths.js";
 import { type ActorFilter, canActorSeeAuthor } from "../../core/member-source-dirs.js";
+import { isPassageDocAuthorizedForMcp } from "../../core/passage-exposure.js";
 import type { ReadModelStore, RuntimeDocument } from "../../core/read-model.js";
 
 /**
@@ -69,7 +72,14 @@ export class PassageIssuesService {
 
       if (issues.length === 0) continue;
 
-      const exposure = this.computeExposure(doc, docDomainIds, allowedDomainIds, domainNameById);
+      const exposure = this.computeExposure(
+        doc,
+        docDomainIds,
+        allowedDomainIds,
+        domainNameById,
+        accessPolicy,
+        ignorePaths,
+      );
       items.push({
         document_id: doc.document.id,
         relative_path: doc.document.relative_path,
@@ -92,6 +102,8 @@ export class PassageIssuesService {
     docDomainIds: Map<string, Set<string>>,
     allowedDomainIds: Set<string>,
     domainNameById: Map<string, string>,
+    accessPolicy: AccessPolicy,
+    ignorePaths: readonly IgnorePathEntry[],
   ): {
     status: ProblemFileItem["external_exposure_status"];
     domains: string[];
@@ -99,15 +111,21 @@ export class PassageIssuesService {
     if (doc.pii_tagged) {
       return { status: "restricted", domains: [] };
     }
-    const docDomains = docDomainIds.get(doc.document.id);
-    if (!docDomains || docDomains.size === 0) {
-      return { status: "not_exposed", domains: [] };
-    }
     const exposedNames: string[] = [];
-    for (const dId of docDomains) {
-      if (allowedDomainIds.has(dId)) {
-        exposedNames.push(domainNameById.get(dId) ?? dId);
+    const docDomains = docDomainIds.get(doc.document.id);
+    if (docDomains) {
+      for (const dId of docDomains) {
+        if (allowedDomainIds.has(dId)) {
+          exposedNames.push(domainNameById.get(dId) ?? dId);
+        }
       }
+    }
+    const passageLabel = "MCP 目录原段授权";
+    if (
+      isPassageDocAuthorizedForMcp(doc.document, accessPolicy, ignorePaths) &&
+      !exposedNames.includes(passageLabel)
+    ) {
+      exposedNames.push(passageLabel);
     }
     if (exposedNames.length === 0) {
       return { status: "not_exposed", domains: [] };

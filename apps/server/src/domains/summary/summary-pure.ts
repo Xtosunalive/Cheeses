@@ -1,4 +1,12 @@
 import { createHash } from "node:crypto";
+import {
+  type ContextLayerCitation,
+  type ContextLayerDetailLevel,
+  type ContextLayerGap,
+  type ContextLayerSummary,
+  ContextLayerSummarySchema,
+  type KnowledgePack,
+} from "@cheeses/shared";
 
 export const SUMMARY_PROMPT_VERSION = "v3.8-summary-1" as const;
 
@@ -201,4 +209,94 @@ export function deriveContextLayerStatus(input: DeriveContextLayerInput): PureCo
   if (input.cachedStatus === "failed") return "failed";
   if (!input.summaryEnabled) return "not_generated";
   return "not_generated";
+}
+
+export function filterAuthorizedMcpGaps<
+  T extends { readonly citations: ReadonlyArray<{ readonly document_id: string }> },
+>(gaps: readonly T[], isCitationDocAllowed: (documentId: string) => boolean): T[] {
+  return gaps.filter(
+    (gap) =>
+      gap.citations.length > 0 && gap.citations.every((c) => isCitationDocAllowed(c.document_id)),
+  );
+}
+
+export function parseFactsJson(raw: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === "string" && item.length > 0)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function mapPackToControlledGaps(pack: KnowledgePack): ContextLayerGap[] {
+  const gaps: ContextLayerGap[] = [];
+  const citationsByGroup = new Map<string, ContextLayerCitation[]>();
+  for (const group of pack.groups) {
+    const citations = group.members.map((m) => ({
+      document_id: m.document_id,
+      relative_path: m.relative_path,
+      start_line: m.start_line,
+      end_line: m.end_line,
+      passage_hash: m.range_hash,
+    }));
+    citationsByGroup.set(group.group_id, citations);
+    if (group.status === "stale" || group.status === "needs_review") {
+      gaps.push({
+        kind: group.status,
+        summary: group.status_reason || `证据组「${group.topic}」状态：${group.status}`,
+        citations,
+      });
+    }
+  }
+  for (const ev of pack.events) {
+    const citations = citationsByGroup.get(ev.group_id) ?? [];
+    const kind: ContextLayerGap["kind"] | null =
+      ev.event_type === "conflicted"
+        ? "conflict"
+        : ev.status === "stale"
+          ? "stale"
+          : ev.status === "needs_review"
+            ? /order|序|missing_order/i.test(ev.status_reason)
+              ? "missing_order"
+              : "needs_review"
+            : null;
+    if (kind) {
+      gaps.push({
+        kind,
+        summary: ev.status_reason || ev.rationale || `证据事件：${kind}`,
+        citations,
+      });
+    }
+  }
+  return gaps;
+}
+
+export function buildEmptyContextLayerSummary(
+  passageId: string,
+  status: "no_match" | "unauthorized",
+  detailLevel: ContextLayerDetailLevel,
+): ContextLayerSummary {
+  return ContextLayerSummarySchema.parse({
+    passage_id: passageId,
+    document_id: null,
+    relative_path: null,
+    start_line: null,
+    end_line: null,
+    content_hash: null,
+    passage_hash: null,
+    status,
+    l0: null,
+    l1_facts: [],
+    l1_gaps: [],
+    ...(detailLevel === "l2" ? { l2_excerpt: null } : {}),
+    citations: [],
+    model_id: null,
+    prompt_ver: null,
+    updated_at: null,
+    error_message: null,
+    retryable: false,
+  });
 }

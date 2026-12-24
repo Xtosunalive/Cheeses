@@ -8,6 +8,7 @@ export * from "./governance.js";
 export * from "./graph.js";
 export * from "./libraries.js";
 export * from "./mcp.js";
+export * from "./mcp-passages.js";
 export * from "./mcp-tools.js";
 export * from "./ontology.js";
 export * from "./passages.js";

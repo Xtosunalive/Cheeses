@@ -1,5 +1,6 @@
 import { type AccessPolicy, DEFAULT_DOMAIN_ID } from "@cheeses/shared";
 import { matchesIgnorePath } from "./ignore-paths.js";
+import { isPathExposedToMcpPassages, resolvePassageExposurePolicy } from "./passage-exposure.js";
 
 /**
  * v1.3 统一策略裁决底座（ADR-073，契约 06 §2.1 / 契约 07 §2.1-§2.2）：
@@ -27,7 +28,12 @@ import { matchesIgnorePath } from "./ignore-paths.js";
  * TALOS 动态风险档位预留——现役裁决只消费上文列出的字段。
  */
 
-export const POLICY_CAPABILITIES = ["ai.batch_compile", "ai.interactive", "mcp.read"] as const;
+export const POLICY_CAPABILITIES = [
+  "ai.batch_compile",
+  "ai.interactive",
+  "mcp.read",
+  "mcp.passages",
+] as const;
 export type PolicyCapability = (typeof POLICY_CAPABILITIES)[number];
 
 export const POLICY_EGRESS_KINDS = ["local_loopback", "cloud_api"] as const;
@@ -86,6 +92,11 @@ const DENY_NOT_IN_MCP_SCOPE: PolicyDecision = {
   decision: "deny",
   reasons: ["概念所属知识域未全部对 MCP 开放（未勾选或含默认域）。"],
   remediation: "如需开放，请到「设置 → MCP → 开放范围」勾选对应知识域（默认域不可开放）。",
+};
+const DENY_NOT_IN_MCP_PASSAGE_SCOPE: PolicyDecision = {
+  decision: "deny",
+  reasons: ["原段直达 MCP 暴露未开启或目标目录不在开放目录范围内。"],
+  remediation: "如需开放原段检索，请到「设置 → MCP → 原段暴露范围」开启并勾选对应目录。",
 };
 const DENY_BATCH_OUT_OF_SCOPE: PolicyDecision = {
   decision: "deny",
@@ -162,6 +173,25 @@ export function evaluatePolicy(
       !domainIds.includes(DEFAULT_DOMAIN_ID) &&
       domainIds.every((id) => allowed.has(id));
     return pass ? ALLOW : DENY_NOT_IN_MCP_SCOPE;
+  }
+
+  if (capability === "mcp.passages") {
+    if (target.kind !== "document") {
+      return DENY_NOT_IN_MCP_PASSAGE_SCOPE;
+    }
+    if (isPathBlacklisted(target.relative_path, facts)) {
+      return denyBlacklist();
+    }
+    const ignorePaths = facts.ignore_path_prefixes.map((path_prefix) => ({
+      source_root: "default",
+      path_prefix,
+    }));
+    const allowed = isPathExposedToMcpPassages(
+      target.relative_path,
+      resolvePassageExposurePolicy(facts.access_policy),
+      ignorePaths,
+    );
+    return allowed ? ALLOW : DENY_NOT_IN_MCP_PASSAGE_SCOPE;
   }
 
   // ai 双通道：客体收敛为「文档路径 + 文档 ID」事实（概念取其全部证据文档引用，

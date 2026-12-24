@@ -430,14 +430,14 @@ describe("Architecture Rule 7 visual typography guard (ADR-043 / M5 / ADR-084)",
 });
 
 /**
- * Rule 8 MCP 白名单与鉴权防漏框架（1.0 新增，ADR-050 / ADR-053，contract 07 §2.3）：
- * - 8a：`domains/mcp` 静态扫描到的每一个工具名必须严格 ⊆ 7 只读工具白名单常量，
+ * Rule 8 MCP 白名单与鉴权防漏框架（1.0 新增，ADR-050 / ADR-053，v3.8 W4 扩至 9 只读工具，contract 07 §2.3）：
+ * - 8a：`domains/mcp` 静态扫描到的每一个工具名必须严格 ⊆ 9 只读工具白名单常量，
  *   且 0 写工具、0 旧稿 `ask_question` 残留；
  * - 框架形态：`domains/mcp` 目录尚不存在（M10 前）时断言自然通过，写法面向
  *   「目录出现即生效」；`POST /mcp` 中间件与写路由巡检框架见 routes-audit.test.ts。
  */
 describe("Architecture Rule 8 MCP readonly whitelist guard framework (ADR-050/053)", () => {
-  it("8a: every statically registered MCP tool name stays within the 7-tool readonly whitelist", () => {
+  it("8a: every statically registered MCP tool name stays within the 9-tool readonly whitelist", () => {
     const violations: string[] = [];
     const registeredToolNames = new Set<string>();
     for (const file of collectTsFiles(path.join(SERVER_SRC, "domains/mcp"))) {
@@ -454,13 +454,13 @@ describe("Architecture Rule 8 MCP readonly whitelist guard framework (ADR-050/05
     }
     for (const name of registeredToolNames) {
       if (!MCP_TOOL_NAME_SET.has(name)) {
-        violations.push(`MCP tool "${name}" is outside the 7-tool readonly whitelist`);
+        violations.push(`MCP tool "${name}" is outside the 9-tool readonly whitelist`);
       }
     }
     expect(violations).toEqual([]);
   });
 
-  it("8a: the shared whitelist constant is exactly the 7 readonly tools (0 write tools)", () => {
+  it("8a: the shared whitelist constant is exactly the 9 readonly tools (0 write tools)", () => {
     expect([...MCP_TOOL_NAME_SET].sort()).toEqual(
       [
         "check_readiness",
@@ -470,6 +470,8 @@ describe("Architecture Rule 8 MCP readonly whitelist guard framework (ADR-050/05
         "get_concept_relations",
         "get_concept_evidence",
         "get_source_excerpt",
+        "search_passages",
+        "get_passage_context",
       ].sort(),
     );
   });
@@ -487,6 +489,7 @@ describe("Architecture v1.3 policy foundation guards (ADR-073 / AC-R13-03)", () 
   const POLICY_PURE_FILES = [
     path.join(SERVER_SRC, "core/policy.ts"),
     path.join(SERVER_SRC, "core/policy-migration.ts"),
+    path.join(SERVER_SRC, "core/passage-exposure.ts"),
   ];
   const FORBIDDEN_POLICY_IMPORTS = new Set([
     "fs",

@@ -13,7 +13,7 @@ import { LocalSecurityManager } from "../../../src/core/local-security.js";
  * M10 stdio 独立入口真机冒烟（契约 07 §2.3 / AC-R10-01 / 复核切片 C P1-2 回归）：
  * - P1-2：外部注入 `CHEESES_LOG_LEVEL=debug`（shell/.env 传递形态）绝不能击穿
  *   stdout 零噪声——stdout 必须恰为 JSON-RPC 协议帧（initialize 握手 + tools/list
- *   恰 7 只读工具），日志行一律不得出现（入口无条件锁静默，pino 默认出口是 stdout）；
+ *   恰 9 只读工具），日志行一律不得出现（入口无条件锁静默，pino 默认出口是 stdout）；
  * - fail-closed：`CHEESES_MCP_BEARER_TOKEN` 与安全文件令牌不一致 → 非零码退出且
  *   stdout 0 字节。
  * 全程 os.tmpdir() 隔离一次性库，绝不触碰真实笔记库；子进程显式回收防僵尸
@@ -119,7 +119,7 @@ async function killChild(handle: StdioChild): Promise<void> {
 }
 
 describe("mcp-stdio 独立入口真机冒烟（P1-2 回归 + fail-closed）", () => {
-  it("外部注入 CHEESES_LOG_LEVEL=debug 时 stdout 仍恰为 JSON-RPC 帧（initialize + tools/list 7 工具）", async () => {
+  it("外部注入 CHEESES_LOG_LEVEL=debug 时 stdout 仍恰为 JSON-RPC 帧（initialize + tools/list 9 工具）", async () => {
     const vault = createTempVault("cheeses-stdio-debug-");
     fs.mkdirSync(path.join(vault.realDir, "notes"), { recursive: true });
     fs.writeFileSync(path.join(vault.realDir, "notes/a.md"), "第一行\n正文第二行\n", "utf8");
@@ -159,7 +159,10 @@ describe("mcp-stdio 独立入口真机冒烟（P1-2 回归 + fail-closed）", ()
       expect(initialized.id).toBe(1);
       expect(initialized.result.serverInfo.name).toBe("cheeses-mcp");
       const tools = JSON.parse(frames[1]!) as { result: { tools: Array<{ name: string }> } };
-      expect(tools.result.tools).toHaveLength(7);
+      expect(tools.result.tools).toHaveLength(9);
+      const toolNames = tools.result.tools.map((t) => t.name);
+      expect(toolNames).toContain("search_passages");
+      expect(toolNames).toContain("get_passage_context");
       // 先杀子进程（stdin 不关则入口长驻），再断言诊断全在 stderr
       await killChild(handle);
       expect(handle.stderrText).toContain("cheeses-mcp");

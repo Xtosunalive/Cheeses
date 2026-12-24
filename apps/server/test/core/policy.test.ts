@@ -71,7 +71,7 @@ const BLACKLISTED_DOC = {
 describe("策略底座注册表（三通道 × 双出网 × 三裁决，ADR-073 接缝真身）", () => {
   it("capability / egress / decision 枚举集严格与契约一致", () => {
     expect([...POLICY_CAPABILITIES].sort()).toEqual(
-      ["ai.batch_compile", "ai.interactive", "mcp.read"].sort(),
+      ["ai.batch_compile", "ai.interactive", "mcp.passages", "mcp.read"].sort(),
     );
     expect([...POLICY_EGRESS_KINDS].sort()).toEqual(["cloud_api", "local_loopback"].sort());
     expect([...POLICY_DECISIONS].sort()).toEqual(["allow", "confirm", "deny"].sort());

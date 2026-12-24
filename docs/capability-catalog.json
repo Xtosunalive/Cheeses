@@ -1607,7 +1607,7 @@
         "docs/contracts/07-交互动作与接口视觉.md"
       ],
       "invariants": [
-        "模型处理范围与 MCP 开放域分别判定，旧策略保守迁移",
+        "模型处理范围、MCP 开放域与 passage_exposure 目录级原段授权分别判定，旧策略保守迁移",
         "策略保存同步刷新门禁列，单次同意不改持久授权"
       ],
       "depends_on": [
@@ -2404,7 +2404,7 @@
     },
     {
       "id": "mcp.read",
-      "name": "七工具只读 MCP 与存档摘录",
+      "name": "九工具只读 MCP 与存档摘录",
       "status": "implemented",
       "domain": "mcp",
       "requirements": [
@@ -2474,7 +2474,7 @@
         "docs/contracts/07-交互动作与接口视觉.md"
       ],
       "invariants": [
-        "stdio 与 HTTP 只开放七个只读工具，按令牌和域交集筛选已确认有效概念，越权同未找到",
+        "stdio 与 HTTP 只开放九个只读工具，按令牌、域交集与目录授权筛选已确认概念及授权原段，越权同未找到",
         "get_source_excerpt 核对登记及黑名单后读取确认时存档摘录，标记漂移，不重读当前原段",
         "工具调用记脱敏审计，隐藏未授权端点和数量"
       ],
@@ -2487,6 +2487,83 @@
         "access.policy"
       ],
       "co_review": [
+        "source.visibility",
+        "mcp.passages"
+      ]
+    },
+    {
+      "id": "mcp.passages",
+      "name": "MCP 原段检索、分层上下文与目录级授权",
+      "status": "implemented",
+      "domain": "mcp",
+      "requirements": [
+        "R6",
+        "R10",
+        "R13",
+        "R21"
+      ],
+      "d_elements": [
+        "01",
+        "02.5",
+        "03",
+        "04",
+        "06",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "packages/shared/src/passage-exposure.ts",
+          "text": "PassageExposurePolicySchema"
+        },
+        {
+          "file": "packages/shared/src/api/mcp-passages.ts",
+          "text": "McpSearchPassagesInputSchema"
+        },
+        {
+          "file": "apps/server/src/core/passage-exposure.ts",
+          "text": "isPassageDocAuthorizedForMcp"
+        },
+        {
+          "file": "apps/server/src/domains/mcp/passage-gate.ts",
+          "text": "McpPassageGate"
+        },
+        {
+          "file": "apps/server/src/routes/mcp-preview.ts",
+          "text": "createMcpPreviewRoutes"
+        }
+      ],
+      "protected_paths": [
+        "packages/shared/src/passage-exposure.ts",
+        "packages/shared/src/api/mcp-passages.ts",
+        "apps/server/src/core/passage-exposure.ts",
+        "apps/server/src/domains/mcp/passage-gate.ts",
+        "apps/server/src/routes/mcp-preview.ts"
+      ],
+      "tests": [
+        "apps/server/test/core/passage-exposure.test.ts",
+        "apps/server/test/domains/mcp/v38-w4-mcp-passages.test.ts",
+        "tests/eval/mcp-adversarial.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/06-数据结构与存储.md",
+        "docs/contracts/07-交互动作与接口视觉.md"
+      ],
+      "invariants": [
+        "passage_exposure 目录级授权默认关闭，排除路径与未授权文档对 MCP 彻底隐藏",
+        "search_passages 遵循 400-600 字软上限，get_passage_context 支持 L0/L1/L2 与有条件 L1 缺口且禁直查证据八表",
+        "助手视角试查与实际 MCP 工具复用同一权限与脱敏门禁"
+      ],
+      "depends_on": [
+        "library.isolation",
+        "source.visibility",
+        "access.policy",
+        "context.layers",
+        "mcp.read"
+      ],
+      "co_review": [
+        "mcp.read",
+        "access.policy",
         "source.visibility"
       ]
     },

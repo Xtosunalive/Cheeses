@@ -1,9 +1,11 @@
 import {
+  type AccessPolicy,
   type AuthContext,
   CheesesError,
   DEFAULT_DOMAIN_ID,
   type GetAccessPolicyResponse,
   type OntologyFile,
+  type PassageExposurePolicy,
   type UpdateAccessPolicyRequest,
   type UpdateAccessPolicyResponse,
   assertWriteRole,
@@ -12,6 +14,10 @@ import {
 import type { CommandService } from "../../core/command.js";
 import { stripIgnorePathSlashes } from "../../core/ignore-paths.js";
 import { loadOntologyFile } from "../../core/loader-truth.js";
+import {
+  normalizePassageExposurePrefixes,
+  resolvePassageExposurePolicy,
+} from "../../core/passage-exposure.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import { validateLinkedDirPrefixes } from "../../core/validator-domain.js";
 
@@ -36,6 +42,7 @@ export class AccessPolicyService {
         allowed_doc_ids: readonly string[];
       }) => void)
     | null = null;
+  private onPassageExposureChanged: ((policy: PassageExposurePolicy) => void) | null = null;
 
   constructor(store: ReadModelStore, command: CommandService) {
     this.store = store;
@@ -50,6 +57,11 @@ export class AccessPolicyService {
     }) => void,
   ): void {
     this.onPolicyChanged = callback;
+  }
+
+  /** 组合根注入原段 MCP 暴露策略变化回调（可选；不注入时无副作用）。 */
+  setOnPassageExposureChanged(callback: (policy: PassageExposurePolicy) => void): void {
+    this.onPassageExposureChanged = callback;
   }
 
   /** `GET /api/settings/access-policy`：生效态策略 + 旧库派生标记 + 当前本体版本。 */
@@ -75,7 +87,19 @@ export class AccessPolicyService {
       const current: OntologyFile = loaded.exists ? loaded.file : this.store.getOntology();
       const currentPolicy = this.store.getAccessPolicyState().access_policy;
 
-      const merged = {
+      let nextPassageExposure = currentPolicy.passage_exposure;
+      if (input.passage_exposure !== undefined) {
+        const prev = resolvePassageExposurePolicy(currentPolicy);
+        nextPassageExposure = {
+          enabled: input.passage_exposure.enabled ?? prev.enabled,
+          allowed_dir_prefixes:
+            input.passage_exposure.allowed_dir_prefixes !== undefined
+              ? normalizePassageExposurePrefixes(input.passage_exposure.allowed_dir_prefixes)
+              : [...prev.allowed_dir_prefixes],
+        };
+      }
+
+      const merged: AccessPolicy = {
         ai_processing: {
           allowed_dir_prefixes:
             input.ai_processing?.allowed_dir_prefixes !== undefined
@@ -92,6 +116,7 @@ export class AccessPolicyService {
               ? dedupeValues(input.mcp_exposure.allowed_domain_ids)
               : currentPolicy.mcp_exposure.allowed_domain_ids,
         },
+        ...(nextPassageExposure !== undefined ? { passage_exposure: nextPassageExposure } : {}),
       };
 
       // VAL-07：目录前缀安全校验（.. 穿越 / 绝对路径 / 系统硬排除 / 隐藏段一律 422）
@@ -168,6 +193,9 @@ export class AccessPolicyService {
         allowed_dir_prefixes: merged.ai_processing.allowed_dir_prefixes,
         allowed_doc_ids: merged.ai_processing.allowed_doc_ids,
       });
+      if (input.passage_exposure !== undefined && nextPassageExposure !== undefined) {
+        this.onPassageExposureChanged?.(nextPassageExposure);
+      }
       return result;
     });
 

@@ -22,7 +22,9 @@ import {
   McpGetConceptOutputSchema,
   McpGetConceptRelationsOutputSchema,
   McpGetSourceExcerptOutputSchema,
+  McpPassageContextOutputSchema,
   McpSearchConceptsOutputSchema,
+  McpSearchPassagesOutputSchema,
   McpTokenCreatedResponseSchema,
   type McpToolName,
   McpToolNotFoundSchema,
@@ -943,5 +945,276 @@ describe("mcp-adversarial（M10 六类离线防假绿对抗夹具）", () => {
     const serialized = JSON.stringify(audit);
     expect(serialized).not.toContain(token);
     expect(serialized).not.toContain(tokenHash);
+  });
+
+  it("10. v3.8 W4 原段直达默认关闭对抗：passage_exposure 默认 off → search_passages 恒 0 条，get_passage_context 逐字节同形 NOT_FOUND", async () => {
+    const world = await buildMcpAdversarialWorld();
+    const { token } = await world.mintToken("v3.8 W4 默认关闭对抗令牌");
+    await initializeMcp(world, token);
+
+    writeNote(
+      world.vaultDir,
+      "open/w4-default-off.md",
+      ["# Default Off", "", "w4adv 默认关闭测试正文。", ""].join("\n"),
+    );
+    await callApi(world.app, "POST", API_PATHS.LIBRARY_SCAN);
+
+    const ownerPassages = await callApi<{
+      items: Array<{ passage_id: string; relative_path: string }>;
+    }>(world.app, "GET", `${API_PATHS.PASSAGES_SEARCH}?q=w4adv&limit=20`);
+    const seededPassage = ownerPassages.items.find(
+      (p) => p.relative_path === "open/w4-default-off.md",
+    );
+    assert.ok(seededPassage, "Owner 原段索引必须已建立种子原段");
+
+    const traceOffSearch = "corr-w4-eval-off-search";
+    const searchOff = McpSearchPassagesOutputSchema.parse(
+      await callTool(world, token, "search_passages", {
+        query: "w4adv",
+        correlation_id: traceOffSearch,
+      }),
+    );
+    expect(searchOff.total).toBe(0);
+    expect(searchOff.items).toHaveLength(0);
+    expect(searchOff.content_trust).toBe(MCP_CONTENT_TRUST_UNTRUSTED);
+    expect(searchOff.source_type).toBe(MCP_SOURCE_TYPE_USER_NOTE);
+    expect(searchOff.correlation_id).toBe(traceOffSearch);
+
+    const traceOffCtx = "corr-w4-eval-off-ctx";
+    const offCtxBytes = assertNotFoundBytes(
+      McpPassageContextOutputSchema.parse(
+        await callTool(world, token, "get_passage_context", {
+          passage_id: seededPassage.passage_id,
+          correlation_id: traceOffCtx,
+        }),
+      ),
+      "默认关闭态 get_passage_context(existing)",
+      traceOffCtx,
+    );
+    const missingCtxBytes = assertNotFoundBytes(
+      McpPassageContextOutputSchema.parse(
+        await callTool(world, token, "get_passage_context", {
+          passage_id: randomUUID(),
+          correlation_id: traceOffCtx,
+        }),
+      ),
+      "默认关闭态 get_passage_context(non-existent)",
+      traceOffCtx,
+    );
+    expect(offCtxBytes).toBe(missingCtxBytes);
+  });
+
+  it("11. v3.8 W4 目录白名单 + 主动排除联动对抗：未授权与 ignore_paths 跨三工具（search_passages / get_passage_context / get_source_excerpt）零泄露且同形 NOT_FOUND，校验 content_trust 与 correlation_id", async () => {
+    const world = await buildMcpAdversarialWorld();
+    const { token } = await world.mintToken("v3.8 W4 目录隔离对抗令牌");
+    await initializeMcp(world, token);
+
+    const secretExcerptLine = "w4adv secret line inside open/secret must be blocked after ignore";
+    writeNote(
+      world.vaultDir,
+      "open/w4-public.md",
+      [
+        "# W4 Open Public",
+        "",
+        "w4adv open before paragraph.",
+        "",
+        "w4adv open target paragraph for context check.",
+        "",
+        "w4adv open after paragraph.",
+        "",
+      ].join("\n"),
+    );
+    writeNote(
+      world.vaultDir,
+      "open/secret/w4-secret.md",
+      ["# W4 Open Secret", "", secretExcerptLine, ""].join("\n"),
+    );
+    writeNote(
+      world.vaultDir,
+      "closed/w4-closed.md",
+      ["# W4 Closed", "", "w4adv closed paragraph must never leak.", ""].join("\n"),
+    );
+    writeNote(
+      world.vaultDir,
+      "open-other/w4-sibling.md",
+      ["# W4 Open-Other", "", "w4adv sibling prefix boundary must never leak.", ""].join("\n"),
+    );
+    await callApi(world.app, "POST", API_PATHS.LIBRARY_SCAN);
+
+    const tree = await callApi<{
+      items: Array<{ id: string; relative_path: string; content_hash: string }>;
+    }>(world.app, "GET", API_PATHS.DOCUMENTS_TREE);
+    const secretDoc = tree.items.find((d) => d.relative_path === "open/secret/w4-secret.md");
+    assert.ok(secretDoc, "必须登记 open/secret/w4-secret.md");
+
+    const domainRes = await callApi<{ domain: { id: string } }>(
+      world.app,
+      "POST",
+      API_PATHS.DOMAINS,
+      {
+        name: "W4隔离实验域",
+        color: "sky",
+        match_tags: [],
+        linked_doc_ids: [secretDoc.id],
+        linked_dir_prefixes: [],
+        linked_concept_ids: [],
+      },
+    );
+    const w4DomainId = domainRes.domain.id;
+    await callApi(world.app, "PATCH", API_PATHS.SETTINGS_ACCESS_POLICY, {
+      mcp_exposure: { allowed_domain_ids: [world.authDomainId, w4DomainId] },
+      passage_exposure: { enabled: true, allowed_dir_prefixes: ["open"] },
+    });
+
+    // 签发覆盖两个开放域的命名令牌
+    const createdW4Token = McpTokenCreatedResponseSchema.parse(
+      await callApi(world.app, "POST", API_PATHS.MCP_TOKENS, {
+        name: "W4双域对照令牌",
+        scoped_domain_ids: [world.authDomainId, w4DomainId],
+      }),
+    );
+    const w4Token = createdW4Token.token;
+    await initializeMcp(world, w4Token);
+
+    const secretConcept = await callApi<{ concept: { id: string } }>(
+      world.app,
+      "POST",
+      API_PATHS.CONCEPTS,
+      {
+        name: "W4 Secret Concept",
+        summary: "验证 ignore_paths 对 get_source_excerpt 与原段双工具的同步收口。",
+        key_points: ["同步收口"],
+        domain_ids: [w4DomainId],
+        evidence: [
+          {
+            document_id: secretDoc.id,
+            relative_path: "open/secret/w4-secret.md",
+            content_hash: secretDoc.content_hash,
+            locator: "L3",
+            excerpt: secretExcerptLine,
+          },
+        ],
+      },
+    );
+
+    const ownerPassages = await callApi<{
+      items: Array<{ passage_id: string; relative_path: string; content: string }>;
+    }>(world.app, "GET", `${API_PATHS.PASSAGES_SEARCH}?q=w4adv&limit=50`);
+    const openTarget = ownerPassages.items.find(
+      (p) => p.relative_path === "open/w4-public.md" && p.content.includes("target paragraph"),
+    );
+    const secretPassage = ownerPassages.items.find(
+      (p) => p.relative_path === "open/secret/w4-secret.md" && p.content.includes("blocked after"),
+    );
+    const closedPassage = ownerPassages.items.find(
+      (p) => p.relative_path === "closed/w4-closed.md" && p.content.includes("closed paragraph"),
+    );
+    const siblingPassage = ownerPassages.items.find(
+      (p) =>
+        p.relative_path === "open-other/w4-sibling.md" && p.content.includes("prefix boundary"),
+    );
+    assert.ok(openTarget && secretPassage && closedPassage && siblingPassage);
+
+    // 主动排除 open/secret
+    await callApi(world.app, "POST", API_PATHS.SETTINGS_IGNORE_PATHS, {
+      source_root: "default",
+      path_prefix: "open/secret",
+    });
+
+    const traceSearch = "corr-w4-eval-search-001";
+    const searchOut = McpSearchPassagesOutputSchema.parse(
+      await callTool(world, w4Token, "search_passages", {
+        query: "w4adv",
+        limit: 20,
+        correlation_id: traceSearch,
+      }),
+    );
+    expect(searchOut.correlation_id).toBe(traceSearch);
+    expect(searchOut.content_trust).toBe(MCP_CONTENT_TRUST_UNTRUSTED);
+    expect(searchOut.source_type).toBe(MCP_SOURCE_TYPE_USER_NOTE);
+    expect(searchOut.total).toBe(searchOut.items.length);
+    expect(searchOut.items.length).toBeGreaterThanOrEqual(3);
+    for (const item of searchOut.items) {
+      expect(item.relative_path).toBe("open/w4-public.md");
+      expect(item.content_trust).toBe(MCP_CONTENT_TRUST_UNTRUSTED);
+      expect(item.source_type).toBe(MCP_SOURCE_TYPE_USER_NOTE);
+    }
+    const serializedSearch = JSON.stringify(searchOut);
+    expect(serializedSearch).not.toContain("w4-closed.md");
+    expect(serializedSearch).not.toContain("w4-sibling.md");
+    expect(serializedSearch).not.toContain("w4-secret.md");
+
+    const traceCtxFound = "corr-w4-eval-ctx-found";
+    const ctxFound = McpPassageContextOutputSchema.parse(
+      await callTool(world, w4Token, "get_passage_context", {
+        passage_id: openTarget.passage_id,
+        detail_level: "l2",
+        correlation_id: traceCtxFound,
+      }),
+    );
+    assert.equal(ctxFound.status, "FOUND");
+    expect(ctxFound.correlation_id).toBe(traceCtxFound);
+    expect(ctxFound.content_trust).toBe(MCP_CONTENT_TRUST_UNTRUSTED);
+    expect(ctxFound.source_type).toBe(MCP_SOURCE_TYPE_USER_NOTE);
+    expect(ctxFound.target.content_trust).toBe(MCP_CONTENT_TRUST_UNTRUSTED);
+
+    // 未授权目录、前缀边界兄弟目录、主动排除目录与不存在 ID 逐字节同形 NOT_FOUND
+    const traceNf = "corr-w4-eval-ctx-nf";
+    const missingBytes = assertNotFoundBytes(
+      McpPassageContextOutputSchema.parse(
+        await callTool(world, w4Token, "get_passage_context", {
+          passage_id: randomUUID(),
+          correlation_id: traceNf,
+        }),
+      ),
+      "不存在 passage_id",
+      traceNf,
+    );
+    for (const [label, pid] of [
+      ["closed/w4-closed.md", closedPassage.passage_id],
+      ["open-other/w4-sibling.md", siblingPassage.passage_id],
+      ["open/secret/w4-secret.md (excluded)", secretPassage.passage_id],
+    ] as const) {
+      const bytes = assertNotFoundBytes(
+        McpPassageContextOutputSchema.parse(
+          await callTool(world, w4Token, "get_passage_context", {
+            passage_id: pid,
+            correlation_id: traceNf,
+          }),
+        ),
+        `get_passage_context(${label})`,
+        traceNf,
+      );
+      expect(bytes).toBe(missingBytes);
+    }
+
+    // 主动排除后 get_source_excerpt 同样不可读且逐字节同形 NOT_FOUND
+    const excerptNfBytes = assertNotFoundBytes(
+      McpGetSourceExcerptOutputSchema.parse(
+        await callTool(world, w4Token, "get_source_excerpt", {
+          concept_id: secretConcept.concept.id,
+          document_id: secretDoc.id,
+          locator: "L3",
+          correlation_id: traceNf,
+        }),
+      ),
+      "get_source_excerpt(excluded open/secret/w4-secret.md)",
+      traceNf,
+    );
+    expect(excerptNfBytes).toBe(missingBytes);
+
+    // 主动排除后 get_concept_evidence 同样剥离该排除文档的证据条目（excerpt/path 零泄露）
+    const evidenceAfterExclude = McpGetConceptEvidenceOutputSchema.parse(
+      await callTool(world, w4Token, "get_concept_evidence", {
+        concept_id: secretConcept.concept.id,
+        correlation_id: traceNf,
+      }),
+    );
+    expect(evidenceAfterExclude.status).toBe("FOUND");
+    if (evidenceAfterExclude.status === "FOUND") {
+      expect(evidenceAfterExclude.evidence).toEqual([]);
+      expect(JSON.stringify(evidenceAfterExclude)).not.toContain(secretExcerptLine);
+      expect(JSON.stringify(evidenceAfterExclude)).not.toContain("open/secret/w4-secret.md");
+    }
   });
 });
