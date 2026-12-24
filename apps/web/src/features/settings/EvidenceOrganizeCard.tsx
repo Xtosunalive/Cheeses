@@ -140,9 +140,9 @@ export function EvidenceOrganizeCard({
     ? scopeDirty
       ? "范围已修改，保存并允许后生效。"
       : status?.valid
-        ? "从下次扫描起整理新增和改动的笔记；范围内的旧笔记可用「AI 发现」补跑。"
+        ? "从下次扫描起整理新增和改动的笔记；范围内的旧笔记可点「补跑存量」补跑。"
         : (status?.status_reason ?? "")
-    : "从下次扫描起整理新增和改动的笔记。范围内的旧笔记可供对照，也可用「AI 发现」补跑。";
+    : "从下次扫描起整理新增和改动的笔记。范围内的旧笔记可供对照，也可点「补跑存量」补跑。";
 
   return (
     <div className="flex flex-col gap-3" data-testid="evidence-organize-card">

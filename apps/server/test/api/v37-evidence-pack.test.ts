@@ -1032,6 +1032,8 @@ describe("v3.7 W5 知识包（knowledge.pack）", () => {
     };
     // 初始无失败运行记录 → false。
     expect((await fetchPack({ cookie })).organize_failed).toBe(false);
+    // 使用相对当前时间往后偏移的时间戳，确保必晚于 seedOrganizedVault 的真实运行记录（防跨时区/跨日时钟漂移）。
+    const baseMs = Date.now();
     // 记录一次覆盖当前文档的自动整理失败运行 → 本人返 true，非本人恒 false。
     services.store.insertAiRun({
       run_id: "run-organize-fail-1",
@@ -1045,8 +1047,8 @@ describe("v3.7 W5 知识包（knowledge.pack）", () => {
       filtered_hallucination_count: 0,
       error_message: "1 份输入整理失败：整理作业执行异常",
       job_id: "job-fail-1",
-      started_at: "2026-12-24T01:00:00.000Z",
-      finished_at: "2026-12-24T01:00:01.000Z",
+      started_at: new Date(baseMs + 60_000).toISOString(),
+      finished_at: new Date(baseMs + 61_000).toISOString(),
     });
     expect((await fetchPack({ cookie })).organize_failed).toBe(true);
     const contribAuth = {
@@ -1070,8 +1072,8 @@ describe("v3.7 W5 知识包（knowledge.pack）", () => {
       filtered_hallucination_count: 0,
       error_message: null,
       job_id: "job-ok-2",
-      started_at: "2026-12-24T02:00:00.000Z",
-      finished_at: "2026-12-24T02:00:01.000Z",
+      started_at: new Date(baseMs + 120_000).toISOString(),
+      finished_at: new Date(baseMs + 121_000).toISOString(),
     });
     expect((await fetchPack({ cookie })).organize_failed).toBe(false);
   });

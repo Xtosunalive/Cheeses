@@ -122,6 +122,9 @@ export function visibleEventsFor(
  * 与界面对照区组提示同口径），无公共短语时退回首个可见成员的可读文名。只由当前读者
  * 可见内容组成，绝不回传含隐藏材料衍生描述的存储主题（存量自由文本覆盖，UI-R22-03）。
  */
+/** 公共短语首尾标点清理（与前端 comparison-topic 同口径）。 */
+const EDGE_PUNCTUATION_RE = /^[，。、；：！？,.;:!?]+|[，。、；：！？,.;:!?]+$/g;
+
 export function visibleGroupTopic(members: KnowledgePack["groups"][number]["members"]): string {
   const normalize = (text: string) => text.replace(/\s+/g, "");
   const first = normalize(members[0]?.excerpt ?? "");
@@ -130,7 +133,8 @@ export function visibleGroupTopic(members: KnowledgePack["groups"][number]["memb
       for (let start = 0; start + size <= first.length; start += 1) {
         const candidate = first.slice(start, start + size);
         if (members.every((member) => normalize(member.excerpt).includes(candidate))) {
-          return candidate;
+          const trimmed = candidate.replace(EDGE_PUNCTUATION_RE, "");
+          if (trimmed.length >= 4) return trimmed;
         }
       }
     }
