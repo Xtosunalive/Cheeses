@@ -36,9 +36,9 @@ afterEach(() => {
 });
 
 describe("resolveAiModelSlots / resolveAiModelSlotFromTask（env 现读解析）", () => {
-  it("三槽位齐备：全未配置时 enabled=false 且 api_key_configured=false（0 明文回显）", () => {
+  it("槽位齐备：全未配置时 enabled=false 且 api_key_configured=false（0 明文回显）", () => {
     const slots = resolveAiModelSlots({});
-    expect(slots.map((s) => s.task)).toEqual(["discovery", "clustering", "wiki"]);
+    expect(slots.map((s) => s.task)).toEqual(["discovery"]);
     for (const slot of slots) {
       expect(slot.enabled).toBe(false);
       expect(slot.api_key_configured).toBe(false);
@@ -92,10 +92,10 @@ describe("resolveAiModelSlots / resolveAiModelSlotFromTask（env 现读解析）
 
 describe("describeSlotConfigGap / aiProviderDisplay / resolveAiTimeoutMs", () => {
   it("缺失键位文案明确报出 env 键名（绝不暴露密钥值）", () => {
-    const missing = describeSlotConfigGap(resolveAiModelSlotFromTask("wiki", {}));
-    expect(missing).toContain(AI_MODEL_ENV_KEYS.wiki.base_url);
-    expect(missing).toContain(AI_MODEL_ENV_KEYS.wiki.model);
-    expect(missing).toContain(AI_MODEL_ENV_KEYS.wiki.api_key_var);
+    const missing = describeSlotConfigGap(resolveAiModelSlotFromTask("discovery", {}));
+    expect(missing).toContain(AI_MODEL_ENV_KEYS.discovery.base_url);
+    expect(missing).toContain(AI_MODEL_ENV_KEYS.discovery.model);
+    expect(missing).toContain(AI_MODEL_ENV_KEYS.discovery.api_key_var);
     expect(missing.join("；")).not.toMatch(/sk-/i);
   });
 

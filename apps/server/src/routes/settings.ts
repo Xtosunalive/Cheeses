@@ -5,7 +5,6 @@ import {
   RemoveIgnorePathRequestSchema,
   RunOnceEvidenceOrganizeRequestSchema,
   UpdateAccessPolicyRequestSchema,
-  UpdateAiPreferencesRequestSchema,
   UpdateWatcherRequestSchema,
 } from "@cheeses/shared";
 import { Hono } from "hono";
@@ -22,8 +21,7 @@ import { requireLocalOwner } from "./middleware/auth.js";
 
 /**
  * Settings routes (contract 07 §2.1/§2.2, M5 + M9 + v1.3 ADR-073)：治理配置总览、目录
- * 黑名单增删、实时监听开关、M9 `ai_preferences` 原子更新（不递增 ontology_version）与
- * v1.3 独立访问策略（SETTINGS_ACCESS_POLICY 路由：LocalOwner + `.strict()`
+ * 黑名单增删、实时监听开关与 v1.3 独立访问策略（SETTINGS_ACCESS_POLICY 路由：LocalOwner + `.strict()`
  * + Command，PATCH 同事务重算 `ai_batch_allowed / mcp_accessible` 并完成旧字段升级清理）。
  * - POST/DELETE ignore-paths 后自动触发一次 `blacklist_change` 全量同步（AC-R1-05）；
  * - PATCH watcher 写 `.cheeses/local-mounts.yaml` 偏好并实时启停 chokidar。
@@ -77,14 +75,6 @@ export function createSettingsRoutes(
       .patch(API_PATHS.SETTINGS_WATCHER, async (c) => {
         const body = await parseJsonBody(c, UpdateWatcherRequestSchema);
         const result = await documents.setWatcherEnabled(body.enabled);
-        return c.json(result, 200);
-      })
-      .patch(API_PATHS.SETTINGS_AI_PREFERENCES, async (c) => {
-        const body = await parseJsonBody(c, UpdateAiPreferencesRequestSchema);
-        const result = await accessPolicy.updateAiPreferences(
-          body,
-          requireLocalOwner(c.get("auth")),
-        );
         return c.json(result, 200);
       })
       // --- v3.7 W3（ADR-122 / AC-R13-07）：自动整理持续许可（本人显式开/查/撤/单次补跑） ---

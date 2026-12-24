@@ -126,6 +126,7 @@ export class LocalSecurityManager {
       );
     }
 
+    stripRetiredAiOverrideKeys(parsedJson);
     const parsed = LocalSecurityFileSchema.safeParse(parsedJson);
     if (!parsed.success) {
       const first = parsed.error.issues[0];
@@ -184,7 +185,7 @@ export class LocalSecurityManager {
         : prev.default_model;
     const nextOverrides: Partial<Record<AiTask, StoredAiModelEntry>> = { ...prev.overrides };
     if (patch.overrides) {
-      for (const task of ["discovery", "clustering", "wiki"] as const) {
+      for (const task of ["discovery"] as const) {
         if (!(task in patch.overrides)) continue;
         const entryPatch = patch.overrides[task];
         if (entryPatch === null) {
@@ -351,4 +352,15 @@ export class LocalSecurityManager {
     this.cache = next;
     return next;
   }
+}
+
+function stripRetiredAiOverrideKeys(raw: unknown): void {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+  const aiModels = (raw as { ai_models?: unknown }).ai_models;
+  if (!aiModels || typeof aiModels !== "object" || Array.isArray(aiModels)) return;
+  const overrides = (aiModels as { overrides?: unknown }).overrides;
+  if (!overrides || typeof overrides !== "object" || Array.isArray(overrides)) return;
+  const record = overrides as Record<string, unknown>;
+  Reflect.deleteProperty(record, "clustering");
+  Reflect.deleteProperty(record, "wiki");
 }

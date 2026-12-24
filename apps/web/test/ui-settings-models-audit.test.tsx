@@ -63,23 +63,9 @@ const AI_STATUS: AiStatusResponse = {
       api_key_configured: true,
       enabled: true,
     },
-    {
-      task: "clustering",
-      base_url: "",
-      model: "",
-      api_key_var: "",
-      api_key_configured: false,
-      enabled: false,
-    },
   ],
   last_run: null,
   pending_delta_docs_count: 3,
-  ai_preferences: {
-    enable_synonym_clustering: true,
-    enable_relation_candidates: true,
-    discovery_prompt_prefix: "",
-    wiki_prompt_prefix: "",
-  },
 };
 
 const AUDIT_LOGS: AuditLogsResponse = {
@@ -190,9 +176,8 @@ describe("SPEC settings → 模型 & 运行日志 independent panels (ADR-054①
     expect(within(taskModelsCard).getByTestId("ai-model-row-discovery")).toBe(discoveryRow);
     expect(within(taskModelsCard).queryByTestId("default-model-name")).toBeNull();
 
-    const clusteringRow = screen.getByTestId("ai-model-row-clustering");
-    expect(clusteringRow.getAttribute("data-task-enabled")).toBe("false");
-    expect(clusteringRow.textContent).toContain("未配置");
+    expect(screen.queryByTestId("ai-model-row-clustering")).toBeNull();
+    expect(screen.queryByTestId("ai-model-row-wiki")).toBeNull();
 
     expect(screen.queryByTestId("audit-logs-panel")).toBeNull();
 

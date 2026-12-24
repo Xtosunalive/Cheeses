@@ -493,7 +493,7 @@ describe("core/sqlite v1.4.0 schema & rebuild boundary (contract 06 §5.1–§5.
     insertRun.run(
       "run-new",
       "idem-2",
-      "wiki",
+      "discovery",
       "running",
       "[]",
       "{}",

@@ -8,27 +8,9 @@ import { z } from "zod";
  *   Schema（零 I/O，可直接被 HTTP / MCP / LLM 三处共享契约复用）。
  */
 
-// --- ontology.yaml#ai_preferences（契约 06 §2.1，1.0 新增可选块，省略取默认值） ---
+// --- AI 任务槽位（v3.8 W1 退役 clustering/wiki，保留 discovery 供 v3.7 证据自动整理复用） ---
 
-export const AiPreferencesSchema = z.strictObject({
-  enable_synonym_clustering: z.boolean().optional().default(true),
-  enable_relation_candidates: z.boolean().optional().default(true),
-  discovery_prompt_prefix: z.string().optional().default(""),
-  wiki_prompt_prefix: z.string().optional().default(""),
-});
-
-export type AiPreferences = z.infer<typeof AiPreferencesSchema>;
-
-export const DEFAULT_AI_PREFERENCES: AiPreferences = {
-  enable_synonym_clustering: true,
-  enable_relation_candidates: true,
-  discovery_prompt_prefix: "",
-  wiki_prompt_prefix: "",
-};
-
-// --- AI 任务槽位 ---
-
-export const AI_TASKS = ["discovery", "clustering", "wiki"] as const;
+export const AI_TASKS = ["discovery"] as const;
 
 export const AiTaskSchema = z.enum(AI_TASKS);
 export type AiTask = z.infer<typeof AiTaskSchema>;
@@ -100,8 +82,6 @@ export const AiModelsConfigViewSchema = z.strictObject({
   default_model: AiModelEntryViewSchema,
   overrides: z.strictObject({
     discovery: AiModelEntryViewSchema.optional(),
-    clustering: AiModelEntryViewSchema.optional(),
-    wiki: AiModelEntryViewSchema.optional(),
   }),
 });
 export type AiModelsConfigView = z.infer<typeof AiModelsConfigViewSchema>;
@@ -120,8 +100,6 @@ export const UpdateAiModelsRequestSchema = z.strictObject({
   overrides: z
     .strictObject({
       discovery: AiModelEntryPatchSchema.nullable().optional(),
-      clustering: AiModelEntryPatchSchema.nullable().optional(),
-      wiki: AiModelEntryPatchSchema.nullable().optional(),
     })
     .optional(),
 });

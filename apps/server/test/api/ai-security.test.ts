@@ -118,7 +118,8 @@ describe("AI 状态与模型连通测试（契约 07 §2.2，AC-R8-02 / EC-12）
     const res = await jsonRequest(app, "GET", API_PATHS.AI_STATUS);
     expect(res.status).toBe(200);
     const status = AiStatusResponseSchema.parse(res.json);
-    expect(status.models).toHaveLength(3);
+    expect(status.models).toHaveLength(1);
+    expect("ai_preferences" in status).toBe(false);
     expect(status.last_run).toBeNull();
     expect(status.pending_delta_docs_count).toBe(0);
     expect(JSON.stringify(status)).not.toContain("sk-");
@@ -162,19 +163,17 @@ describe("AI 状态与模型连通测试（契约 07 §2.2，AC-R8-02 / EC-12）
     const vault = createTempVault("cheeses-api-ai-unset-");
     const mock = await startMockLlm();
     openMocks.push(mock);
-    setEnv("CHEESES_AI_DISCOVERY_BASE_URL", mock.baseUrl);
-    setEnv("CHEESES_AI_DISCOVERY_MODEL", "mirror-mock-model");
-    setEnv("CHEESES_AI_DISCOVERY_API_KEY_VAR", MOCK_KEY_ENV_VAR);
-    setEnv(MOCK_KEY_ENV_VAR, MOCK_API_KEY);
+    setEnv("CHEESES_AI_DISCOVERY_BASE_URL", "");
+    setEnv("CHEESES_AI_DISCOVERY_MODEL", "");
     const { app, services } = createApp({ libraryRealDir: vault.realDir, watcherEnabled: false });
     await services.system.initializeOnBoot();
 
     const requestsBefore = mock.requests.length;
-    const res = await jsonRequest(app, "POST", API_PATHS.AI_MODELS_TEST, { task: "wiki" });
+    const res = await jsonRequest(app, "POST", API_PATHS.AI_MODELS_TEST, { task: "discovery" });
     expect(res.status).toBe(200);
     const tested = TestAiModelResponseSchema.parse(res.json);
     expect(tested.ok).toBe(false);
-    expect(tested.error ?? "").toContain("CHEESES_AI_WIKI_BASE_URL");
+    expect(tested.error ?? "").toContain("CHEESES_AI_DISCOVERY_BASE_URL");
     expect(mock.requests.length).toBe(requestsBefore); // 未配置严禁出网回落
     closeStore(services.store);
   });
@@ -520,10 +519,10 @@ describe("本机安全设置与统一审计流水（契约 07 §2.2，AC-R8-03/0
       expect(fs.existsSync(secPath)).toBe(true);
     }
 
-    // 2. 单独覆盖 wiki 任务模型
+    // 2. 单独覆盖 discovery 任务模型
     const overridden = await jsonRequest(app, "PATCH", API_PATHS.SETTINGS_AI_MODELS, {
       overrides: {
-        wiki: {
+        discovery: {
           base_url: "https://api.deepseek.com/v1",
           model: "deepseek-chat",
           api_key: secretWiki,
@@ -535,20 +534,19 @@ describe("本机安全设置与统一审计流水（契约 07 §2.2，AC-R8-03/0
     const overriddenModels = (
       overridden.json as { models: Array<{ task: string; model: string; source?: string }> }
     ).models;
-    expect(overriddenModels.find((m) => m.task === "wiki")?.source).toBe("ui_override");
-    expect(overriddenModels.find((m) => m.task === "wiki")?.model).toBe("deepseek-chat");
-    expect(overriddenModels.find((m) => m.task === "discovery")?.source).toBe("ui_default");
+    expect(overriddenModels.find((m) => m.task === "discovery")?.source).toBe("ui_override");
+    expect(overriddenModels.find((m) => m.task === "discovery")?.model).toBe("deepseek-chat");
 
-    // 3. 清除 wiki 覆盖 → 回退到统一默认模型
+    // 3. 清除 discovery 覆盖 → 回退到统一默认模型
     const cleared = await jsonRequest(app, "PATCH", API_PATHS.SETTINGS_AI_MODELS, {
-      overrides: { wiki: null },
+      overrides: { discovery: null },
     });
     expect(cleared.status).toBe(200);
     const clearedModels = (
       cleared.json as { models: Array<{ task: string; model: string; source?: string }> }
     ).models;
-    expect(clearedModels.find((m) => m.task === "wiki")?.source).toBe("ui_default");
-    expect(clearedModels.find((m) => m.task === "wiki")?.model).toBe("gpt-4o-mini");
+    expect(clearedModels.find((m) => m.task === "discovery")?.source).toBe("ui_default");
+    expect(clearedModels.find((m) => m.task === "discovery")?.model).toBe("gpt-4o-mini");
 
     // 4. 非法 URL 返回 422
     const badUrl = await jsonRequest(app, "PATCH", API_PATHS.SETTINGS_AI_MODELS, {

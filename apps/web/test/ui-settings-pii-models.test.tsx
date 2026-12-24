@@ -76,12 +76,6 @@ describe("SPEC settings → 隐私保护 panel (ADR-051 / ADR-056 / ADR-064)", (
       last_run: null,
       pending_delta_docs_count: 0,
       discovery_egress: "cloud_api",
-      ai_preferences: {
-        enable_synonym_clustering: true,
-        enable_relation_candidates: true,
-        discovery_prompt_prefix: "",
-        wiki_prompt_prefix: "",
-      },
     });
     vi.mocked(apiClient.updatePiiSettings).mockReset();
     vi.mocked(apiClient.updatePiiSettings).mockResolvedValue(SECURITY);
@@ -254,12 +248,6 @@ describe("SPEC settings → 隐私保护 panel (ADR-051 / ADR-056 / ADR-064)", (
       last_run: null,
       pending_delta_docs_count: 0,
       discovery_egress: "local_loopback",
-      ai_preferences: {
-        enable_synonym_clustering: true,
-        enable_relation_candidates: true,
-        discovery_prompt_prefix: "",
-        wiki_prompt_prefix: "",
-      },
     });
     render(
       <Harness>
