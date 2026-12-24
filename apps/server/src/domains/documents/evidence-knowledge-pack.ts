@@ -126,7 +126,10 @@ function resolvePackMember(
   const { store, libraryRealDir, maskText, resolveEventDate, latestSeqByDoc, getProject } = deps;
   if (isExcludedMaskedPath(member.relative_path)) return { kind: "hidden" };
   const doc = store.getDocumentById(member.document_id);
-  if (!doc || !isDocumentVisibleToActor(doc, auth, store.getOntology().ignore_paths)) {
+  // 文档已删除（非排除脱敏且不在当前文档表）：Owner 具有全库读权，确定为来源失效（stale）；
+  // 非 Owner 无法核对生前作者权限，按保守零侧信号仍作 hidden。
+  if (!doc) return isOwnerAuth(auth) ? { kind: "stale" } : { kind: "hidden" };
+  if (!isDocumentVisibleToActor(doc, auth, store.getOntology().ignore_paths)) {
     return { kind: "hidden" };
   }
   if (latestSeqByDoc.get(member.document_id) !== Number(member.source_sequence)) {

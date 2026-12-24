@@ -1160,4 +1160,70 @@ describe("v3.7 W5 知识包（knowledge.pack）", () => {
     );
     expect(afterSecondChanged.groups).toEqual([]);
   });
+
+  it("E3/E4 删除场景回归（UI-R24-03/04）：删除成员文档后 3 成员组返 stale、2 成员组撤组不剩单段", async () => {
+    const { vaultRealDir, app, services, cookie } = await seedOrganizedVault();
+    const inspectionId = documentIdByPath(services, "东馆/巡检.md");
+    const retestId = documentIdByPath(services, "东馆/复验.md");
+    const notePath = path.join(vaultRealDir, "东馆", "待删补记.md");
+    fs.writeFileSync(notePath, "---\nproject: 东馆\n---\n排练厅打印两张票，待删补记。\n");
+    await scan(app, cookie);
+    const noteId = documentIdByPath(services, "东馆/待删补记.md");
+    const evOf = (docId: string) =>
+      services.collab.db
+        .prepare("SELECT evidence_id FROM evidence_records WHERE document_id = ? LIMIT 1")
+        .get(docId) as { evidence_id: string };
+    const ev1 = evOf(inspectionId);
+    const ev2 = evOf(retestId);
+    const ev3 = evOf(noteId);
+    const libId = services.evidencePack.getPack(LOCAL_OWNER_AUTH_CONTEXT, inspectionId).library_id;
+    const now = new Date().toISOString();
+    services.collab.db.prepare("DELETE FROM evidence_events").run();
+    services.collab.db.prepare("DELETE FROM evidence_group_members").run();
+    services.collab.db.prepare("DELETE FROM evidence_groups").run();
+    services.collab.db
+      .prepare(
+        "INSERT INTO evidence_groups (group_id, library_id, topic, target_ref, rationale, status, status_reason, analysis_status, analysis_reason, model_id, prompt_ver, input_set_hash, output_ver, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .run(
+        "eg_three_member_delete",
+        libId,
+        "排练厅打印两张票",
+        ev2.evidence_id,
+        "三篇同题",
+        "needs_review",
+        "",
+        "analyzed",
+        "",
+        "m",
+        "p",
+        "hd3",
+        "v1",
+        now,
+        now,
+      );
+    for (const ev of [ev1, ev2, ev3]) {
+      services.collab.db
+        .prepare(
+          "INSERT INTO evidence_group_members (group_id, library_id, evidence_id) VALUES (?, ?, ?)",
+        )
+        .run("eg_three_member_delete", libId, ev.evidence_id);
+    }
+    // 删除《待删补记》并扫盘：3 成员组剩余 2 条有效成员 → 必须保留组且状态为 stale（「原文已变化」）。
+    fs.rmSync(notePath, { force: true });
+    await scan(app, cookie);
+    const afterFirstDelete = services.evidencePack.getPack(LOCAL_OWNER_AUTH_CONTEXT, inspectionId);
+    const groupAfterDelete = afterFirstDelete.groups.find(
+      (g) => g.group_id === "eg_three_member_delete",
+    );
+    expect(groupAfterDelete).toBeDefined();
+    expect(groupAfterDelete?.members.length).toBe(2);
+    expect(groupAfterDelete?.status).toBe("stale");
+
+    // 再删除《复验》并扫盘：剩余有效成员不足 2 条 → 撤组空包，绝不剩当前段指向自己的一行。
+    fs.rmSync(path.join(vaultRealDir, "东馆", "复验.md"), { force: true });
+    await scan(app, cookie);
+    const afterSecondDelete = services.evidencePack.getPack(LOCAL_OWNER_AUTH_CONTEXT, inspectionId);
+    expect(afterSecondDelete.groups).toEqual([]);
+  });
 });
