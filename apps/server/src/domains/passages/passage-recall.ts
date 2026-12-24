@@ -1,4 +1,10 @@
-import type { AliasGlossaryEntry, PassageSearchQuery } from "@cheeses/shared";
+import type {
+  AliasGlossaryEntry,
+  PassageRecallRoute,
+  PassageRecallSource,
+  PassageSearchDegradedReason,
+  PassageSearchQuery,
+} from "@cheeses/shared";
 import { expandQueryWithAliasGlossary } from "../../core/alias-glossary-expand.js";
 import type { ActorFilter } from "../../core/member-source-dirs.js";
 import type { RuntimeDocument } from "../../core/read-model.js";
@@ -37,6 +43,8 @@ export interface PassageRecallInput {
 export interface PassageRecallResult {
   readonly scored: ScoredPassage[];
   readonly total: number;
+  readonly recallRoute: PassageRecallRoute;
+  readonly degradedReason?: PassageSearchDegradedReason;
 }
 
 export async function recallAndMergePassages(
@@ -64,6 +72,7 @@ export async function recallAndMergePassages(
     scoreBoost: number,
     terms: ParsedPassageQuery,
     alias?: string,
+    recallSource: PassageRecallSource = "fts",
   ) => {
     if (seen.has(row.passage_id)) return;
     const doc = documentsById.get(row.document_id);
@@ -85,6 +94,7 @@ export async function recallAndMergePassages(
         .slice(row.start_line - 1, row.end_line)
         .join("\n")
         .trim(),
+      recallSource,
     );
     if (!candidate) return;
     seen.add(row.passage_id);
@@ -112,13 +122,26 @@ export async function recallAndMergePassages(
       collect(alternate, via);
     }
   }
-  if (vectorProvider) {
-    for (const hit of await vectorProvider.recall(query.q, 50)) {
-      const row = passagesEngine.getById(hit.passage_id);
-      if (row) consider({ ...row, bm25_rank: -hit.score }, 0.5, parsed);
+  let recallRoute: PassageRecallRoute = "fts_only";
+  let degradedReason: PassageSearchDegradedReason | undefined;
+
+  // ADR-124：精确编号/版本（exactTokens.length > 0）硬短路走 FTS（100% 零噪零幻觉）
+  if (parsed.exactTokens.length > 0) {
+    recallRoute = "exact_fts";
+  } else if (vectorProvider) {
+    const vecRes = await vectorProvider.recall(query.q, 50);
+    if (vecRes.degraded_reason) {
+      recallRoute = "fts_only";
+      degradedReason = vecRes.degraded_reason;
+    } else {
+      recallRoute = "hybrid_semantic";
+      for (const hit of vecRes.hits) {
+        const row = passagesEngine.getById(hit.passage_id);
+        if (row) consider({ ...row, bm25_rank: -hit.score }, 0.5, parsed, undefined, "semantic");
+      }
     }
   }
 
   scored.sort(compareScoredPassages);
-  return { scored, total: seen.size };
+  return { scored, total: seen.size, recallRoute, degradedReason };
 }

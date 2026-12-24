@@ -20,6 +20,7 @@ import { createPassagesStack } from "../domains/passages/index.js";
 import { SearchService } from "../domains/search/index.js";
 import { AuditChainService } from "../domains/system/index.js";
 import { createEvidenceOrganizeWiring } from "./evidence-organize-wiring.js";
+import { createVectorServices } from "./vector-services.js";
 
 /**
  * 当前活动库的只读查询、文档引用索引、MCP、原段与备份读服务装配（M36 D22）。
@@ -161,11 +162,20 @@ export function createLibraryReadServices(deps: {
     return targets;
   };
 
+  const { vectors, embeddingQueue, vectorRecallProvider } = createVectorServices({
+    libraryRealDir,
+    store,
+    localSecurity,
+    ai,
+    documents,
+  });
+
   const passagesStack = createPassagesStack(
     store,
     getLibraryId,
     (md) => ai.piiGuard.findLineHits(md),
     resolveReadableTargets,
+    vectorRecallProvider,
   );
 
   const backup = new BackupService({
@@ -176,11 +186,14 @@ export function createLibraryReadServices(deps: {
     libraryId,
     onAfterRestore: () => {
       refreshDocumentLinkIndex(documentLinkIndex, store, { libraryRealDir });
+      embeddingQueue.pruneToActiveDocuments();
     },
   });
   const auditChainService = new AuditChainService(auditChain);
 
   return {
+    vectors,
+    embeddingQueue,
     search,
     mcp,
     backup,

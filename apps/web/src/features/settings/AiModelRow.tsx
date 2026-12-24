@@ -15,6 +15,7 @@ import { useState } from "react";
 
 const TASK_LABELS: Record<AiTask, string> = {
   discovery: "证据自动整理",
+  embedding: "语义检索模型",
 };
 
 const SOURCE_LABELS: Record<NonNullable<AiModelSlot["source"]>, string> = {
@@ -140,7 +141,9 @@ export function AiModelRow({ slot, overrideEntry }: AiModelRowProps) {
             >
               {slot.enabled
                 ? `${slot.base_url}｜${slot.model}`
-                : "填写统一默认模型，或点「指定模型」"}
+                : slot.task === "embedding"
+                  ? "点「指定模型」配置语义检索模型"
+                  : "填写统一默认模型，或点「指定模型」"}
             </Typography.Text>
           ) : null}
           {keyStatus ? (
@@ -169,82 +172,21 @@ export function AiModelRow({ slot, overrideEntry }: AiModelRowProps) {
       </div>
 
       {editing ? (
-        <div
-          className="space-y-2 rounded-[6px] p-3"
-          style={{
-            background: token.colorBgContainer,
-            border: `1px solid ${token.colorBorderSecondary}`,
-          }}
-          data-testid={`ai-model-override-form-${slot.task}`}
-        >
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <Input
-              size="small"
-              value={baseUrl}
-              onChange={(e) => setBaseUrl(e.target.value)}
-              placeholder="接口地址，如 https://api.openai.com/v1"
-              aria-label={`${TASK_LABELS[slot.task]}接口地址`}
-              data-testid={`override-base-url-${slot.task}`}
-            />
-            <Input
-              size="small"
-              value={model}
-              onChange={(e) => setModel(e.target.value)}
-              placeholder="模型名称，如 gpt-4o-mini"
-              aria-label={`${TASK_LABELS[slot.task]}模型名称`}
-              data-testid={`override-model-${slot.task}`}
-            />
-          </div>
-          <Input.Password
-            size="small"
-            value={apiKey}
-            onChange={(e) => setApiKey(e.target.value)}
-            placeholder={
-              overrideEntry?.api_key_configured
-                ? `已保存（${overrideEntry.api_key_masked}），留空保持不变`
-                : "API Key（本机 Ollama 等无鉴权服务可留空）"
-            }
-            aria-label={`${TASK_LABELS[slot.task]} API Key`}
-            data-testid={`override-api-key-${slot.task}`}
-          />
-          <div className="flex flex-wrap items-center gap-2">
-            <Tooltip title="保存模型" trigger={["hover", "focus"]}>
-              <Button
-                size="small"
-                type="primary"
-                aria-label="保存模型"
-                icon={<Save />}
-                loading={saveOverrideMutation.isPending}
-                onClick={() =>
-                  saveOverrideMutation.mutate({
-                    overrides: {
-                      [slot.task]: {
-                        base_url: baseUrl.trim(),
-                        model: model.trim(),
-                        ...(apiKey.trim() ? { api_key: apiKey.trim() } : {}),
-                      },
-                    },
-                  })
-                }
-                data-testid={`btn-save-override-${slot.task}`}
-              />
-            </Tooltip>
-            {hasOverride ? (
-              <Button
-                size="small"
-                loading={saveOverrideMutation.isPending}
-                onClick={() =>
-                  saveOverrideMutation.mutate({
-                    overrides: { [slot.task]: null },
-                  })
-                }
-                data-testid={`btn-clear-override-${slot.task}`}
-              >
-                恢复默认
-              </Button>
-            ) : null}
-          </div>
-        </div>
+        <AiModelOverrideForm
+          slot={slot}
+          overrideEntry={overrideEntry}
+          hasOverride={hasOverride}
+          baseUrl={baseUrl}
+          model={model}
+          apiKey={apiKey}
+          onBaseUrlChange={setBaseUrl}
+          onModelChange={setModel}
+          onApiKeyChange={setApiKey}
+          saving={saveOverrideMutation.isPending}
+          onSave={(payload) => saveOverrideMutation.mutate(payload)}
+          borderColor={token.colorBorderSecondary}
+          bgColor={token.colorBgContainer}
+        />
       ) : null}
 
       {rowOk ? (
@@ -265,6 +207,102 @@ export function AiModelRow({ slot, overrideEntry }: AiModelRowProps) {
           {rowError}
         </Typography.Text>
       ) : null}
+    </div>
+  );
+}
+
+function AiModelOverrideForm(props: {
+  slot: AiModelSlot;
+  overrideEntry?: AiModelEntryView;
+  hasOverride: boolean;
+  baseUrl: string;
+  model: string;
+  apiKey: string;
+  onBaseUrlChange: (value: string) => void;
+  onModelChange: (value: string) => void;
+  onApiKeyChange: (value: string) => void;
+  saving: boolean;
+  onSave: (payload: UpdateAiModelsRequest) => void;
+  borderColor: string;
+  bgColor: string;
+}) {
+  const { slot, overrideEntry, hasOverride, baseUrl, model, apiKey, saving } = props;
+  return (
+    <div
+      className="space-y-2 rounded-[6px] p-3"
+      style={{
+        background: props.bgColor,
+        border: `1px solid ${props.borderColor}`,
+      }}
+      data-testid={`ai-model-override-form-${slot.task}`}
+    >
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <Input
+          size="small"
+          value={baseUrl}
+          onChange={(e) => props.onBaseUrlChange(e.target.value)}
+          placeholder="接口地址，如 https://api.openai.com/v1"
+          aria-label={`${TASK_LABELS[slot.task]}接口地址`}
+          data-testid={`override-base-url-${slot.task}`}
+        />
+        <Input
+          size="small"
+          value={model}
+          onChange={(e) => props.onModelChange(e.target.value)}
+          placeholder="模型名称，如 gpt-4o-mini"
+          aria-label={`${TASK_LABELS[slot.task]}模型名称`}
+          data-testid={`override-model-${slot.task}`}
+        />
+      </div>
+      <Input.Password
+        size="small"
+        value={apiKey}
+        onChange={(e) => props.onApiKeyChange(e.target.value)}
+        placeholder={
+          overrideEntry?.api_key_configured
+            ? `已保存（${overrideEntry.api_key_masked}），留空保持不变`
+            : "API Key（本机 Ollama 等无鉴权服务可留空）"
+        }
+        aria-label={`${TASK_LABELS[slot.task]} API Key`}
+        data-testid={`override-api-key-${slot.task}`}
+      />
+      <div className="flex flex-wrap items-center gap-2">
+        <Tooltip title="保存模型" trigger={["hover", "focus"]}>
+          <Button
+            size="small"
+            type="primary"
+            aria-label="保存模型"
+            icon={<Save />}
+            loading={saving}
+            onClick={() =>
+              props.onSave({
+                overrides: {
+                  [slot.task]: {
+                    base_url: baseUrl.trim(),
+                    model: model.trim(),
+                    ...(apiKey.trim() ? { api_key: apiKey.trim() } : {}),
+                  },
+                },
+              })
+            }
+            data-testid={`btn-save-override-${slot.task}`}
+          />
+        </Tooltip>
+        {hasOverride ? (
+          <Button
+            size="small"
+            loading={saving}
+            onClick={() =>
+              props.onSave({
+                overrides: { [slot.task]: null },
+              })
+            }
+            data-testid={`btn-clear-override-${slot.task}`}
+          >
+            恢复默认
+          </Button>
+        ) : null}
+      </div>
     </div>
   );
 }

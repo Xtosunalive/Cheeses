@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
+  AI_TASKS,
   AUDIT_RETENTION_MAX_DAYS,
   AUDIT_RETENTION_MIN_DAYS,
   type AiTask,
@@ -185,7 +186,7 @@ export class LocalSecurityManager {
         : prev.default_model;
     const nextOverrides: Partial<Record<AiTask, StoredAiModelEntry>> = { ...prev.overrides };
     if (patch.overrides) {
-      for (const task of ["discovery"] as const) {
+      for (const task of AI_TASKS) {
         if (!(task in patch.overrides)) continue;
         const entryPatch = patch.overrides[task];
         if (entryPatch === null) {
@@ -212,7 +213,14 @@ export class LocalSecurityManager {
       ...(nextDefault ? { default_model: nextDefault } : {}),
       overrides: nextOverrides,
     };
-    this.persistFile({ ...current, ai_models: nextAiModels });
+    const nextEmbeddingEnabled = patch.embedding_index_enabled ?? current.embedding_index_enabled;
+    this.persistFile({
+      ...current,
+      ai_models: nextAiModels,
+      ...(nextEmbeddingEnabled !== undefined
+        ? { embedding_index_enabled: nextEmbeddingEnabled }
+        : {}),
+    });
     // v3.7 W3（ADR-122）：模型配置更新即核对持续许可——端点（含大小写路径）、模型摘要
     // 或去向任一变化立即持久作废（A→B→A 回设旧模型也不复活）。真身在
     // `local-security-evidence.ts`（本类保持编排薄壳）。
@@ -224,6 +232,11 @@ export class LocalSecurityManager {
 
   maskToken(): string {
     return maskBearerToken(this.load().mcp_bearer_token);
+  }
+
+  /** v3.8 W2（AC-R9-17）：读取当前库是否显式开启后台向量索引（默认关闭 false）。 */
+  isEmbeddingIndexEnabled(): boolean {
+    return this.load().embedding_index_enabled === true;
   }
 
   // --- v3.7 W3（ADR-122）：自动整理持续许可与库运行态代次（委托给许可文件存取） ---
@@ -355,12 +368,9 @@ export class LocalSecurityManager {
 }
 
 function stripRetiredAiOverrideKeys(raw: unknown): void {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
-  const aiModels = (raw as { ai_models?: unknown }).ai_models;
-  if (!aiModels || typeof aiModels !== "object" || Array.isArray(aiModels)) return;
-  const overrides = (aiModels as { overrides?: unknown }).overrides;
+  const overrides = (raw as { ai_models?: { overrides?: Record<string, unknown> } })?.ai_models
+    ?.overrides;
   if (!overrides || typeof overrides !== "object" || Array.isArray(overrides)) return;
-  const record = overrides as Record<string, unknown>;
-  Reflect.deleteProperty(record, "clustering");
-  Reflect.deleteProperty(record, "wiki");
+  Reflect.deleteProperty(overrides, "clustering");
+  Reflect.deleteProperty(overrides, "wiki");
 }

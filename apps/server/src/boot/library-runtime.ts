@@ -8,6 +8,8 @@ import { CommandService } from "../core/command.js";
 import { LocalSecurityManager } from "../core/local-security.js";
 import type { ReadModelStore } from "../core/read-model.js";
 import { SqliteFtsReadModelStore } from "../core/sqlite-store.js";
+import type { VectorsSqliteEngine } from "../core/vectors-sqlite-ops.js";
+import type { EmbeddingQueueService } from "../domains/ai/embedding-queue.js";
 import { AiService } from "../domains/ai/index.js";
 import type { BackupService } from "../domains/backup/index.js";
 import { type DiscovererPort, RemarkWikilinkDiscoverer } from "../domains/discovery/index.js";
@@ -73,6 +75,8 @@ export interface LibraryRuntimeOptions {
 export interface ServerServices {
   readonly config: ServerConfig;
   readonly collab: CollabSqliteEngine;
+  readonly vectors: VectorsSqliteEngine;
+  readonly embeddingQueue: EmbeddingQueueService;
   readonly auditChain: AuditChainManager;
   readonly bootstrapOwner: BootstrapOwnerManager;
   readonly authStack: AuthStack;

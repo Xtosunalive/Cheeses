@@ -10,7 +10,7 @@ import { z } from "zod";
 
 // --- AI 任务槽位（v3.8 W1 退役 clustering/wiki，保留 discovery 供 v3.7 证据自动整理复用） ---
 
-export const AI_TASKS = ["discovery"] as const;
+export const AI_TASKS = ["discovery", "embedding"] as const;
 
 export const AiTaskSchema = z.enum(AI_TASKS);
 export type AiTask = z.infer<typeof AiTaskSchema>;
@@ -78,10 +78,14 @@ export const AiModelEntryViewSchema = z.strictObject({
 });
 export type AiModelEntryView = z.infer<typeof AiModelEntryViewSchema>;
 
+export const EmbeddingModelConfigSchema = AiModelEntryViewSchema.extend({});
+export type EmbeddingModelConfig = z.infer<typeof EmbeddingModelConfigSchema>;
+
 export const AiModelsConfigViewSchema = z.strictObject({
   default_model: AiModelEntryViewSchema,
   overrides: z.strictObject({
     discovery: AiModelEntryViewSchema.optional(),
+    embedding: EmbeddingModelConfigSchema.optional(),
   }),
 });
 export type AiModelsConfigView = z.infer<typeof AiModelsConfigViewSchema>;
@@ -100,14 +104,18 @@ export const UpdateAiModelsRequestSchema = z.strictObject({
   overrides: z
     .strictObject({
       discovery: AiModelEntryPatchSchema.nullable().optional(),
+      embedding: AiModelEntryPatchSchema.nullable().optional(),
     })
     .optional(),
+  /** v3.8 W2（AC-R9-17）：按库显式开启/关闭后台向量索引（默认关闭）。 */
+  embedding_index_enabled: z.boolean().optional(),
 });
 export type UpdateAiModelsRequest = z.infer<typeof UpdateAiModelsRequestSchema>;
 
 export const UpdateAiModelsResponseSchema = z.strictObject({
   models: z.array(AiModelSlotSchema),
   ai_models_config: AiModelsConfigViewSchema,
+  embedding_index_enabled: z.boolean().optional(),
 });
 export type UpdateAiModelsResponse = z.infer<typeof UpdateAiModelsResponseSchema>;
 

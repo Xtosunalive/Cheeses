@@ -3,8 +3,9 @@ import http from "node:http";
 import path from "node:path";
 import { API_PATHS } from "@cheeses/shared";
 import { afterEach, describe, expect, it } from "vitest";
-import { createTempVault } from "../../../../vitest.setup.js";
+import { closeSqliteHandlesInDir, createTempVault } from "../../../../vitest.setup.js";
 import { createApp } from "../../src/app.js";
+import { rmSyncWithRetry } from "../../src/core/fs-retry.js";
 
 /**
  * v3.7 W3 fix2 真实运行链回归（负责人仓外复验对应负例；真实 createApp + 设置路由 +
@@ -34,7 +35,10 @@ afterEach(() => {
       // 已关闭/未打开跳过
     }
   }
-  for (const dir of tmpDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  for (const dir of tmpDirs.splice(0)) {
+    closeSqliteHandlesInDir(dir);
+    rmSyncWithRetry(dir, { recursive: true, force: true });
+  }
 });
 
 /** 回环模拟模型：记录收到的 user 消息；content 可切换（固定 JSON / 非法输出）。 */

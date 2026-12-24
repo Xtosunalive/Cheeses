@@ -34,6 +34,8 @@ function createServiceProxy<T extends object>(getTarget: () => T): T {
 const SWAPPABLE_SERVICE_KEYS: readonly (keyof ServerServices)[] = [
   "config",
   "collab",
+  "vectors",
+  "embeddingQueue",
   "auditChain",
   "bootstrapOwner",
   "authStack",

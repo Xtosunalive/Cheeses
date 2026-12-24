@@ -112,6 +112,7 @@ export const StoredAiModelsConfigSchema = z.strictObject({
   overrides: z
     .strictObject({
       discovery: StoredAiModelEntrySchema.optional(),
+      embedding: StoredAiModelEntrySchema.optional(),
     })
     .optional()
     .default({}),
@@ -140,6 +141,8 @@ export const LocalSecurityFileSchema = z.strictObject({
   evidence_auto_organize: EvidenceOrganizeConsentSchema.optional(),
   /** 库运行态代次：切库时前移（初始运行态不前移，重启保持持续许可）。 */
   evidence_consent_epoch: z.number().int().min(0).optional(),
+  /** v3.8 W2/W3（AC-R9-17 / UI-R9-04）：按库显式开启后台向量化与增量索引（默认关闭）。 */
+  embedding_index_enabled: z.boolean().optional(),
 });
 
 export type LocalSecurityFile = z.infer<typeof LocalSecurityFileSchema>;

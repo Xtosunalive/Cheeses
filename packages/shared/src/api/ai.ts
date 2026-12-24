@@ -33,6 +33,12 @@ export const AiStatusResponseSchema = z.strictObject({
   authorized_docs_count: z.number().int().min(0).optional(),
   /** ADR-083：当前发现模型槽位的实际出网通道分类（唯一由服务端 core/policy 产出，前端零重复判定）。 */
   discovery_egress: z.enum(["local_loopback", "cloud_api"]).optional(),
+  /** v3.8 W2（AC-R9-17）：当前库后台向量索引显式开关状态（默认 false）。 */
+  embedding_index_enabled: z.boolean().optional(),
+  /** v3.8 W2：vectors.sqlite 持久隔离的坏段数量（同一 passage_hash 不重复外发）。 */
+  embedding_isolated_count: z.number().int().min(0).optional(),
+  /** v3.8 W2：最近一次后台向量化整体错误摘要（无错误为 null）。 */
+  embedding_last_error: z.string().nullable().optional(),
 });
 export type AiStatusResponse = z.infer<typeof AiStatusResponseSchema>;
 

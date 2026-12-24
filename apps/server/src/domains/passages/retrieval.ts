@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type {
   PassageContextResponse,
+  PassageSearchDegradedReason,
   PassageSearchQuery,
   PassageSearchResponse,
 } from "@cheeses/shared";
@@ -16,11 +17,13 @@ import { isDocReadable } from "./read-gate.js";
  * v3.6 双端共用原段取材内核编排入口（`domains/passages/retrieval.ts`，契约 06 / 07）：
  * - 只保留流水线编排，纯逻辑分别下沉至 `cursor` / `query-terms` / `read-gate` / `ranking`。
  */
+export interface VectorRecallResult {
+  readonly hits: ReadonlyArray<{ readonly passage_id: string; readonly score: number }>;
+  readonly degraded_reason?: PassageSearchDegradedReason;
+}
+
 export interface VectorRecallProvider {
-  recall(
-    query: string,
-    limit: number,
-  ): Promise<ReadonlyArray<{ readonly passage_id: string; readonly score: number }>>;
+  recall(query: string, limit: number): Promise<VectorRecallResult>;
 }
 
 export class PassageRetrievalService {
@@ -67,7 +70,7 @@ export class PassageRetrievalService {
     const offset = cursorState.offset;
     const parsed = parsePassageQuery(query.q, query.tutorial_mode);
     const pageEnd = offset + query.limit;
-    const { scored, total } = await recallAndMergePassages({
+    const { scored, total, recallRoute, degradedReason } = await recallAndMergePassages({
       documentsById: this.store.documentsById,
       aliasGlossary: this.store.getOntology().alias_glossary,
       passagesEngine,
@@ -92,6 +95,8 @@ export class PassageRetrievalService {
       items: pageItems,
       next_cursor: nextCursor,
       total,
+      recall_route: recallRoute,
+      ...(degradedReason ? { degraded_reason: degradedReason } : {}),
     };
   }
 

@@ -11,6 +11,25 @@ export type PassageKind = z.infer<typeof PassageKindSchema>;
 export const PassageMatchModeSchema = z.enum(["same_passage", "scattered"]);
 export type PassageMatchMode = z.infer<typeof PassageMatchModeSchema>;
 
+/** v3.8 W2（ADR-124 / ADR-127）：原段召回来源标识（界面仅作「精准匹配 / 语义补全」区分，不暴露裸分值）。 */
+const PassageRecallSourceSchema = z.enum(["fts", "semantic"]);
+export type PassageRecallSource = z.infer<typeof PassageRecallSourceSchema>;
+
+/** v3.8 W2（ADR-124）：原段检索路由标识。 */
+const PassageRecallRouteSchema = z.enum(["exact_fts", "hybrid_semantic", "fts_only"]);
+export type PassageRecallRoute = z.infer<typeof PassageRecallRouteSchema>;
+
+/** v3.8 W2（ADR-124）：向量召回降级原因码（端点故障/未配置/隐私阻断均显式告知，零静默失败）。 */
+const PassageSearchDegradedReasonSchema = z.enum([
+  "embedding_not_configured",
+  "embedding_not_enabled",
+  "embedding_endpoint_unreachable",
+  "embedding_endpoint_timeout",
+  "embedding_endpoint_error",
+  "embedding_pii_blocked",
+]);
+export type PassageSearchDegradedReason = z.infer<typeof PassageSearchDegradedReasonSchema>;
+
 export const PassageAnchorsSchema = z.strictObject({
   tags: z.array(z.string()),
   codes: z.array(z.string()),
@@ -39,6 +58,7 @@ export const PassageRecordSchema = z.strictObject({
   ordinal: z.number().int().min(0),
   content: z.string(),
   match_mode: PassageMatchModeSchema.optional(),
+  recall_source: PassageRecallSourceSchema.optional(),
   /** 仅经别名词典（`alias_glossary[]`）扩展命中时填写命中所用写法；原词直接命中时省略（ADR-113） */
   matched_alias: z.string().min(1).optional(),
   pii_tagged: z.boolean().optional(),
@@ -80,6 +100,8 @@ export const PassageSearchResponseSchema = z.strictObject({
   next_cursor: z.string().nullable(),
   total: z.number().int().min(0),
   cursor_invalidated: z.boolean().optional(),
+  recall_route: PassageRecallRouteSchema.optional(),
+  degraded_reason: PassageSearchDegradedReasonSchema.optional(),
 });
 export type PassageSearchResponse = z.infer<typeof PassageSearchResponseSchema>;
 

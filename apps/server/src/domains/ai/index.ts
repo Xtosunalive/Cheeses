@@ -11,6 +11,7 @@ import { isBlacklistedRelPath } from "../../core/ignore-paths.js";
 import type { LocalSecurityManager } from "../../core/local-security.js";
 import { classifyEgress, evaluatePolicy } from "../../core/policy.js";
 import type { ReadModelStore } from "../../core/read-model.js";
+import { callEmbeddings } from "./embedding-client.js";
 import { callChatCompletion } from "./llm-client.js";
 import {
   aiProviderDisplay,
@@ -43,11 +44,21 @@ export class AiService {
   private readonly store: ReadModelStore;
   private readonly security: LocalSecurityManager;
   readonly piiGuard: PiiGuard;
+  private embeddingStatusReader?: () => {
+    readonly isolated_count: number;
+    readonly last_error: string | null;
+  };
 
   constructor(store: ReadModelStore, security: LocalSecurityManager) {
     this.store = store;
     this.security = security;
     this.piiGuard = new PiiGuard(security);
+  }
+
+  setEmbeddingStatusReader(
+    reader: () => { readonly isolated_count: number; readonly last_error: string | null },
+  ): void {
+    this.embeddingStatusReader = reader;
   }
 
   getStatus(): AiStatusResponse {
@@ -122,6 +133,7 @@ export class AiService {
       }
     }
 
+    const embSummary = this.embeddingStatusReader?.();
     return {
       models,
       ai_models_config,
@@ -130,6 +142,13 @@ export class AiService {
       pii_skipped_docs_count: piiSkippedDocsCount,
       authorized_docs_count: authorizedDocs.length,
       discovery_egress: discoveryEgress,
+      embedding_index_enabled: this.security.isEmbeddingIndexEnabled(),
+      ...(embSummary
+        ? {
+            embedding_isolated_count: embSummary.isolated_count,
+            embedding_last_error: embSummary.last_error,
+          }
+        : {}),
     };
   }
 
@@ -139,6 +158,7 @@ export class AiService {
     return {
       models: resolveAiModelSlotsWithStorage(stored),
       ai_models_config: toAiModelsConfigView(stored),
+      embedding_index_enabled: this.security.isEmbeddingIndexEnabled(),
     };
   }
 
@@ -169,6 +189,33 @@ export class AiService {
     }
 
     try {
+      if (input.task === "embedding") {
+        const embResult = await callEmbeddings({
+          slot,
+          apiKey,
+          timeoutMs: resolveAiTimeoutMs(),
+          inputs: ["cheeses embedding connectivity check"],
+        });
+        this.appendTestAudit({
+          operation: input.task,
+          provider,
+          requestModel: slot.model,
+          responseModel: embResult.model,
+          inputTokens: embResult.input_tokens,
+          outputTokens: null,
+          finishReason: "ok",
+          status: "ok",
+          detailSummary: "连通测试成功",
+          durationMs: embResult.latency_ms,
+        });
+        return {
+          ok: true,
+          provider,
+          model: embResult.model,
+          latency_ms: embResult.latency_ms,
+        };
+      }
+
       const result = await callChatCompletion({
         slot,
         apiKey,
