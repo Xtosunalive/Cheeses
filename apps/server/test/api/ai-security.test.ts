@@ -118,7 +118,7 @@ describe("AI 状态与模型连通测试（契约 07 §2.2，AC-R8-02 / EC-12）
     const res = await jsonRequest(app, "GET", API_PATHS.AI_STATUS);
     expect(res.status).toBe(200);
     const status = AiStatusResponseSchema.parse(res.json);
-    expect(status.models).toHaveLength(2);
+    expect(status.models).toHaveLength(3);
     expect("ai_preferences" in status).toBe(false);
     expect(status.last_run).toBeNull();
     expect(status.pending_delta_docs_count).toBe(0);

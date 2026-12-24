@@ -5,6 +5,7 @@ import { AuthStack } from "../core/auth-stack.js";
 import { recoverIncompleteRestoreIfNeeded } from "../core/backup-fs.js";
 import { CollabSqliteEngine } from "../core/collab-sqlite-ops.js";
 import { CommandService } from "../core/command.js";
+import type { SummaryConsentFileStore } from "../core/local-security-summary.js";
 import { LocalSecurityManager } from "../core/local-security.js";
 import type { ReadModelStore } from "../core/read-model.js";
 import { SqliteFtsReadModelStore } from "../core/sqlite-store.js";
@@ -46,6 +47,11 @@ import type {
   PassageRetrievalService,
 } from "../domains/passages/index.js";
 import type { SearchService } from "../domains/search/index.js";
+import type {
+  SummaryConsentService,
+  SummaryProjectionService,
+  SummaryQueueService,
+} from "../domains/summary/index.js";
 import {
   type AuditChainService,
   ChangesCursorService,
@@ -117,6 +123,10 @@ export interface ServerServices {
   readonly passageRetrieval: PassageRetrievalService;
   readonly passageFollowups: PassageRelatedRecordsService;
   readonly passageIssues: PassageIssuesService;
+  readonly summaryConsentStore: SummaryConsentFileStore;
+  readonly summaryConsent: SummaryConsentService;
+  readonly summaryQueue: SummaryQueueService;
+  readonly summaryProjection: SummaryProjectionService;
 }
 
 export interface LibraryRuntime {
@@ -258,6 +268,7 @@ export function createLibraryRuntime(
   accessPolicy.setOnAccessPolicyChanged((current) => {
     localSecurity.bumpEvidenceInvalidation();
     localSecurity.evidenceFiles.invalidateOnCloudScopeChange(current);
+    readServices.summaryConsentStore.invalidateOnCloudScopeChange(current);
   });
 
   return {

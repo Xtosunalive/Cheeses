@@ -10,7 +10,7 @@ import { z } from "zod";
 
 // --- AI 任务槽位（v3.8 W1 退役 clustering/wiki，保留 discovery 供 v3.7 证据自动整理复用） ---
 
-export const AI_TASKS = ["discovery", "embedding"] as const;
+export const AI_TASKS = ["discovery", "embedding", "summary"] as const;
 
 export const AiTaskSchema = z.enum(AI_TASKS);
 export type AiTask = z.infer<typeof AiTaskSchema>;
@@ -86,6 +86,7 @@ export const AiModelsConfigViewSchema = z.strictObject({
   overrides: z.strictObject({
     discovery: AiModelEntryViewSchema.optional(),
     embedding: EmbeddingModelConfigSchema.optional(),
+    summary: AiModelEntryViewSchema.optional(),
   }),
 });
 export type AiModelsConfigView = z.infer<typeof AiModelsConfigViewSchema>;
@@ -105,6 +106,7 @@ export const UpdateAiModelsRequestSchema = z.strictObject({
     .strictObject({
       discovery: AiModelEntryPatchSchema.nullable().optional(),
       embedding: AiModelEntryPatchSchema.nullable().optional(),
+      summary: AiModelEntryPatchSchema.nullable().optional(),
     })
     .optional(),
   /** v3.8 W2（AC-R9-17）：按库显式开启/关闭后台向量索引（默认关闭）。 */

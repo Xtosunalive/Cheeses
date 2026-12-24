@@ -56,6 +56,7 @@ import { createPassagesRoutes } from "./routes/passages.js";
 import { createRelationRoutes } from "./routes/relations.js";
 import { createSearchRoutes } from "./routes/search.js";
 import { createSettingsRoutes } from "./routes/settings.js";
+import { createSummaryRoutes } from "./routes/summary.js";
 import { createSystemRoutes } from "./routes/system.js";
 
 export type { ServerServices } from "./boot/library-runtime.js";
@@ -185,7 +186,8 @@ function buildHonoApp(
     .route("/", createOrgRoutes(s.org))
     .route("/", createBackupRoutes(s.backup))
     .route("/", createAuditRoutes(s.auditChainService))
-    .route("/", createPassagesRoutes(s.passageRetrieval, s.passageFollowups, s.passageIssues));
+    .route("/", createPassagesRoutes(s.passageRetrieval, s.passageFollowups, s.passageIssues))
+    .route("/", createSummaryRoutes(s.summaryProjection, s.summaryConsent, s.summaryQueue));
 
   return app;
 }
@@ -245,6 +247,11 @@ export function createApp(options: CreateAppOptions) {
       await runtime.services.watcher.close();
     } catch {
       // ignore cleanup error
+    }
+    try {
+      runtime.services.summaryQueue.dispose();
+    } catch {
+      /* ignore */
     }
     try {
       runtime.services.embeddingQueue.dispose();
@@ -308,6 +315,7 @@ export function createApp(options: CreateAppOptions) {
       // A→B→A 回到原库同样前移；初始启动不前移，重启保持持续许可。
       try {
         nextRuntime.services.localSecurity.bumpEvidenceConsentEpoch();
+        nextRuntime.services.summaryConsentStore.bumpEpoch();
       } catch (err) {
         // fix4：代次前移失败不阻断切库，但**禁止该库继续自动发送**——推进失效计数并
         // 保留错误于 sync_logs 通道之外（单次/持续任务均按计数/代次拦截）。

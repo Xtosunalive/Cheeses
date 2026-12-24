@@ -31,6 +31,10 @@
       "role": "原段解析、检索、上下文和相关记录"
     },
     {
+      "id": "summary",
+      "role": "L0/L1/L2 只读分层上下文投影与按库异步增量队列"
+    },
+    {
       "id": "ontology",
       "role": "概念、知识域、关系和本体校验"
     },
@@ -621,6 +625,81 @@
       ],
       "co_review": [
         "passage.related"
+      ]
+    },
+    {
+      "id": "context.layers",
+      "name": "原段 L0/L1/L2 上下文分层摘要与后台增量队列",
+      "status": "implemented",
+      "domain": "summary",
+      "requirements": [
+        "R6",
+        "R13",
+        "R21"
+      ],
+      "d_elements": [
+        "01",
+        "02.5",
+        "03",
+        "04",
+        "06",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/src/domains/summary/summary-projection.ts",
+          "text": "SummaryProjectionService"
+        },
+        {
+          "file": "apps/server/src/domains/summary/summary-queue.ts",
+          "text": "SummaryQueueService"
+        },
+        {
+          "file": "apps/server/src/domains/summary/summary-consent.ts",
+          "text": "SummaryConsentService"
+        },
+        {
+          "file": "apps/server/src/routes/summary.ts",
+          "text": "createSummaryRoutes"
+        },
+        {
+          "file": "packages/shared/src/summary.ts",
+          "text": "ContextLayerSummarySchema"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/domains/summary",
+        "apps/server/src/core/vectors-summary-schema.ts",
+        "apps/server/src/core/vectors-summary-ops.ts",
+        "apps/server/src/core/local-security-summary.ts",
+        "apps/server/src/boot/summary-services.ts",
+        "apps/server/src/routes/summary.ts",
+        "packages/shared/src/summary.ts"
+      ],
+      "tests": [
+        "apps/server/test/domains/summary-pure.test.ts",
+        "apps/server/test/domains/v38-w3-summary-queue-projection.test.ts",
+        "apps/server/test/api/v38-w3-summary-routes.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/06-数据结构与存储.md",
+        "docs/contracts/07-交互动作与接口视觉.md"
+      ],
+      "invariants": [
+        "未授权与不存在原段绝不越权泄漏摘要或触发模型",
+        "后台增量摘要仅在 Owner 显式许可与配置模型后按实扫增量运行",
+        "行号锚定真身校验失败或缓存指纹漂移即实时失效"
+      ],
+      "depends_on": [
+        "source.index",
+        "source.visibility",
+        "library.isolation",
+        "passage.retrieval"
+      ],
+      "co_review": [
+        "passage.retrieval",
+        "evidence.history"
       ]
     },
     {

@@ -30,6 +30,7 @@ import {
   setPiiAllowlist as setPiiAllowlistHelper,
   updatePiiItem as updatePiiItemHelper,
 } from "./local-security-pii.js";
+import { SummaryConsentFileStore } from "./local-security-summary.js";
 
 /**
  * `.cheeses/local-security.json` 读写管理（契约 06 §2.4，ADR-050）：
@@ -52,6 +53,7 @@ export class LocalSecurityManager {
 
   /** v3.7 W3：许可文件存取（真身 `local-security-evidence.ts`；本类仅薄委托）。 */
   readonly evidenceFiles = new EvidenceConsentFileStore(this);
+  readonly summaryFiles = new SummaryConsentFileStore(this);
   /**
    * v3.7 W3 fix4：单次许可失效计数（本进程、每库实例内存单调递增；无需持久——重启
    * 本来不恢复旧批）。触发点：撤销（无记录/已撤销也 ++）、启用、模型配置更新（即便
@@ -225,6 +227,7 @@ export class LocalSecurityManager {
     // 或去向任一变化立即持久作废（A→B→A 回设旧模型也不复活）。真身在
     // `local-security-evidence.ts`（本类保持编排薄壳）。
     this.evidenceFiles.invalidateConsentOnModelChange(nextAiModels);
+    this.summaryFiles.invalidateConsentOnModelChange(nextAiModels);
     // fix4：模型配置更新即便无持续许可也推进失效计数（单次授权 ABA 防线）。
     this.bumpEvidenceInvalidation();
     return nextAiModels;

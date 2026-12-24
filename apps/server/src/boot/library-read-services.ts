@@ -20,7 +20,35 @@ import { createPassagesStack } from "../domains/passages/index.js";
 import { SearchService } from "../domains/search/index.js";
 import { AuditChainService } from "../domains/system/index.js";
 import { createEvidenceOrganizeWiring } from "./evidence-organize-wiring.js";
+import { createSummaryServices } from "./summary-services.js";
 import { createVectorServices } from "./vector-services.js";
+
+function createResolveReadableTargets(documentReferences: DocumentReferencesService) {
+  return (
+    sourceDocId: string,
+    startLine: number,
+    endLine: number,
+    actor?: Parameters<DocumentReferencesService["getResolvedLinksForDocument"]>[1],
+  ): ReadonlyMap<string, string> => {
+    const links = documentReferences.getResolvedLinksForDocument(sourceDocId, actor);
+    const targets = new Map<string, string>();
+    for (const link of links) {
+      if (
+        link.status === "resolved" &&
+        link.target_document_id &&
+        link.line >= startLine &&
+        link.line <= endLine &&
+        !targets.has(link.target_document_id)
+      ) {
+        targets.set(
+          link.target_document_id,
+          link.target_title || link.target_relative_path || link.raw_target,
+        );
+      }
+    }
+    return targets;
+  };
+}
 
 /**
  * 当前活动库的只读查询、文档引用索引、MCP、原段与备份读服务装配（M36 D22）。
@@ -136,31 +164,7 @@ export function createLibraryReadServices(deps: {
     resolveEventDate: createPassageEventDateResolver(store.passages),
   });
 
-  const resolveReadableTargets = (
-    sourceDocId: string,
-    startLine: number,
-    endLine: number,
-    actor?: Parameters<DocumentReferencesService["getResolvedLinksForDocument"]>[1],
-  ): ReadonlyMap<string, string> => {
-    const links = documentReferences.getResolvedLinksForDocument(sourceDocId, actor);
-    const targets = new Map<string, string>();
-    for (const link of links) {
-      if (
-        link.status === "resolved" &&
-        link.target_document_id &&
-        link.line >= startLine &&
-        link.line <= endLine
-      ) {
-        if (!targets.has(link.target_document_id)) {
-          targets.set(
-            link.target_document_id,
-            link.target_title || link.target_relative_path || link.raw_target,
-          );
-        }
-      }
-    }
-    return targets;
-  };
+  const resolveReadableTargets = createResolveReadableTargets(documentReferences);
 
   const { vectors, embeddingQueue, vectorRecallProvider } = createVectorServices({
     libraryRealDir,
@@ -168,6 +172,16 @@ export function createLibraryReadServices(deps: {
     localSecurity,
     ai,
     documents,
+  });
+
+  const summaryServices = createSummaryServices({
+    libraryRealDir,
+    vectors,
+    store,
+    localSecurity,
+    ai,
+    documents,
+    evidencePack,
   });
 
   const passagesStack = createPassagesStack(
@@ -187,6 +201,7 @@ export function createLibraryReadServices(deps: {
     onAfterRestore: () => {
       refreshDocumentLinkIndex(documentLinkIndex, store, { libraryRealDir });
       embeddingQueue.pruneToActiveDocuments();
+      summaryServices.summaryQueue.pruneToActiveDocuments();
     },
   });
   const auditChainService = new AuditChainService(auditChain);
@@ -194,6 +209,10 @@ export function createLibraryReadServices(deps: {
   return {
     vectors,
     embeddingQueue,
+    summaryConsentStore: summaryServices.summaryConsentStore,
+    summaryConsent: summaryServices.summaryConsent,
+    summaryQueue: summaryServices.summaryQueue,
+    summaryProjection: summaryServices.summaryProjection,
     search,
     mcp,
     backup,

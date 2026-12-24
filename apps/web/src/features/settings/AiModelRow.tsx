@@ -16,6 +16,7 @@ import { useState } from "react";
 const TASK_LABELS: Record<AiTask, string> = {
   discovery: "证据自动整理",
   embedding: "语义检索模型",
+  summary: "L0/L1 分层摘要",
 };
 
 const SOURCE_LABELS: Record<NonNullable<AiModelSlot["source"]>, string> = {
