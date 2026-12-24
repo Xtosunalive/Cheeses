@@ -9,10 +9,16 @@ import {
 import { isDocumentVisibleToActor } from "../../core/document-visibility.js";
 import { loadCurrentSource } from "../../core/loader-current-source.js";
 import type { LocalSecurityManager } from "../../core/local-security.js";
+import { logger } from "../../core/logger.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import type { PassageIndexRow } from "../../core/sqlite-passage-ops.js";
 import type { VectorsSummaryOps } from "../../core/vectors-summary-ops.js";
-import { type AiService, callChatCompletion, computePiiPolicyHash } from "../ai/index.js";
+import {
+  type AiService,
+  callChatCompletion,
+  computePiiPolicyHash,
+  fenceUntrustedDocument,
+} from "../ai/index.js";
 import type { SummaryConsentService } from "./summary-consent.js";
 import {
   SUMMARY_PROMPT_VERSION,
@@ -96,6 +102,9 @@ export class SummaryQueueService {
   }
   invalidateForDocuments(documentIds: readonly string[]): number {
     return this.isDisposed() ? 0 : this.deps.summaryOps.deleteByDocumentIds(documentIds);
+  }
+  clearAllSummaries(): void {
+    if (!this.deps.summaryOps.isClosed()) this.deps.summaryOps.deleteAllSummaries();
   }
   pruneToActiveDocuments(): number {
     if (this.isDisposed()) return 0;
@@ -183,7 +192,7 @@ export class SummaryQueueService {
     this._inFlight = this.runJob(
       { jobId, slot, apiKey, gen: consent.generation, epoch: consent.epoch, pii },
       candidates,
-    );
+    ).catch(() => {});
     return { accepted: true, job_id: jobId, state: "running", reason: null };
   }
 
@@ -216,6 +225,16 @@ export class SummaryQueueService {
       }
       if (!this.isDisposed())
         finish(failedCount > 0 ? "failed" : "completed", failedCount > 0 ? lastError : null);
+    } catch (err) {
+      logger.warn(
+        { err: err instanceof Error ? err.message : String(err), jobId: ctx.jobId },
+        "Summary background job failed unexpectedly",
+      );
+      try {
+        finish("failed", err instanceof Error ? err.message.slice(0, 120) : "summary_job_error");
+      } catch {
+        /* db may be full/closed */
+      }
     } finally {
       for (const c of candidates) this._generatingIds.delete(c.row.passage_id);
       if (this._activeJobId === ctx.jobId) this._activeJobId = null;
@@ -226,11 +245,17 @@ export class SummaryQueueService {
   private async processCandidate(ctx: RunCtx, c: Cand): Promise<StepRes> {
     const { row, contentHash } = c;
     const verified = readExcerpt(this.deps, row, contentHash);
-    if (!verified) return null;
+    if (!verified) return this.put(ctx, c, "source_mismatch");
     let stage: "pii" | "llm" = "pii";
     try {
-      const d = this.deps.piiGuard.guard(verified.excerpt, ctx.slot.base_url);
-      if (d.action === "skip") return null;
+      const combined = `文档路径：${verified.relativePath}\n标题链：${row.heading_path.join(" / ") || "无"}\n正文：\n${verified.excerpt}`;
+      const d = this.deps.piiGuard.guard(combined, ctx.slot.base_url);
+      if (d.action === "skip") return this.put(ctx, c, "pii_blocked");
+      const fencedRedactedContent = fenceUntrustedDocument({
+        content: d.text,
+        document_label: "待摘要原段",
+        start_line: row.start_line,
+      }).fenced_text;
       stage = "llm";
       const res = await (this.deps.chatCompletion ?? callChatCompletion)({
         slot: ctx.slot,
@@ -238,18 +263,16 @@ export class SummaryQueueService {
         responseFormat: { type: "json_object" },
         quietErrors: true,
         messages: buildSummaryPromptMessages({
-          relativePath: verified.relativePath,
-          headingPath: row.heading_path.join(" / "),
           startLine: row.start_line,
           endLine: row.end_line,
-          redactedText: d.text,
+          fencedRedactedContent,
         }),
       });
       const abort = this.abortReason(ctx);
       if (abort !== null) return { abort };
       const parsed = parseAndValidateSummaryOutput(res.content);
       if (!parsed.ok) return this.put(ctx, c, `invalid_summary_output:${parsed.reason}`);
-      if (!readExcerpt(this.deps, row, contentHash)) return null;
+      if (!readExcerpt(this.deps, row, contentHash)) return this.put(ctx, c, "source_mismatch");
       return this.put(ctx, c, null, parsed.l0, parsed.l1Facts);
     } catch (err) {
       if (stage === "pii") return this.put(ctx, c, "pii_guard_failed");

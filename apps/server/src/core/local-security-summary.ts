@@ -1,13 +1,47 @@
 import crypto from "node:crypto";
-import type { StoredAiModelsConfig, SummaryConsent } from "@cheeses/shared";
+import {
+  type StoredAiModelsConfig,
+  type SummaryConsent,
+  resolveAiModelSlotFromEnv,
+} from "@cheeses/shared";
 import type { LocalSecurityManager } from "./local-security.js";
+import { classifyEgress } from "./policy.js";
+
+function resolveSummaryModelCandidate(
+  nextAiModels: StoredAiModelsConfig,
+  env: NodeJS.ProcessEnv = process.env,
+): { readonly enabled: boolean; readonly baseUrl: string; readonly model: string } {
+  const override = nextAiModels.overrides?.summary;
+  if (override && (override.base_url.trim().length > 0 || override.model.trim().length > 0)) {
+    const baseUrl = override.base_url.trim();
+    const model = override.model.trim();
+    return { enabled: baseUrl.length > 0 && model.length > 0, baseUrl, model };
+  }
+  const def = nextAiModels.default_model;
+  if (def && def.base_url.trim().length > 0 && def.model.trim().length > 0) {
+    return { enabled: true, baseUrl: def.base_url.trim(), model: def.model.trim() };
+  }
+  const envSlot = resolveAiModelSlotFromEnv("summary", env);
+  return { enabled: envSlot.enabled, baseUrl: envSlot.base_url, model: envSlot.model };
+}
 
 /**
  * v3.8 W3（ADR-122 / ADR-128）：后台增量摘要持续许可的文件存取与模型变更联动
  * （镜像 `core/local-security-evidence.ts`，复用 `LocalSecurityManager.persistFile` 0600 原子通道）。
  */
 export class SummaryConsentFileStore {
-  constructor(private readonly security: LocalSecurityManager) {}
+  private onDisabled?: () => void;
+
+  constructor(
+    private readonly security: LocalSecurityManager,
+    onDisabled?: () => void,
+  ) {
+    this.onDisabled = onDisabled;
+  }
+
+  setOnDisabled(cb: () => void): void {
+    this.onDisabled = cb;
+  }
 
   getEpoch(): number {
     return this.security.getSecurityFile().summary_consent_epoch ?? 0;
@@ -16,6 +50,7 @@ export class SummaryConsentFileStore {
   bumpEpoch(): number {
     const next = this.getEpoch() + 1;
     this.security.persistFile({ ...this.security.getSecurityFile(), summary_consent_epoch: next });
+    this.onDisabled?.();
     return next;
   }
 
@@ -36,7 +71,10 @@ export class SummaryConsentFileStore {
 
   disable(): void {
     const record = this.getConsent();
-    if (record?.enabled) this.setConsent({ ...record, enabled: false });
+    if (record?.enabled) {
+      this.setConsent({ ...record, enabled: false });
+      this.onDisabled?.();
+    }
   }
 
   invalidateOnCloudScopeChange(current: {
@@ -57,19 +95,17 @@ export class SummaryConsentFileStore {
   invalidateConsentOnModelChange(nextAiModels: StoredAiModelsConfig): void {
     const consent = this.getConsent();
     if (!consent?.enabled) return;
-    const override = nextAiModels.overrides?.summary;
-    const effective =
-      override && (override.base_url.trim().length > 0 || override.model.trim().length > 0)
-        ? override
-        : nextAiModels.default_model;
-    const baseUrl = (effective?.base_url ?? "").trim();
-    const model = (effective?.model ?? "").trim();
+    const { enabled, baseUrl, model } = resolveSummaryModelCandidate(nextAiModels);
+    if (!enabled) {
+      this.disable();
+      return;
+    }
     const digest = crypto
       .createHash("sha256")
       .update(`${baseUrl.toLowerCase()}|${model}`)
       .digest("hex")
       .slice(0, 16);
-    const destination = isLoopbackBaseUrl(baseUrl) ? "local_loopback" : "cloud_api";
+    const destination = classifyEgress(baseUrl);
     if (
       consent.endpoint !== baseUrl ||
       consent.model_digest !== digest ||
@@ -77,15 +113,5 @@ export class SummaryConsentFileStore {
     ) {
       this.disable();
     }
-  }
-}
-
-/** 与 core/policy.classifyEgress 同口径的极简回环判定（core 内联，避免跨层导入）。 */
-function isLoopbackBaseUrl(baseUrl: string): boolean {
-  try {
-    const hostname = new URL(baseUrl).hostname.toLowerCase();
-    return hostname === "127.0.0.1" || hostname === "localhost" || hostname === "::1";
-  } catch {
-    return false;
   }
 }

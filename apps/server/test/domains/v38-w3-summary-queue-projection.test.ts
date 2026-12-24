@@ -171,7 +171,7 @@ describe("v3.8 W3 summary boot, queue, and projection", () => {
       LOCAL_OWNER_AUTH_CONTEXT,
       "l2",
     );
-    expect(ungenerated.status).toBe("not_generated");
+    expect(ungenerated.status).toBe("unauthorized");
     expect(ungenerated.l2_excerpt).toContain("body content for summary.");
 
     services.ai.updateAiModels({
@@ -239,13 +239,13 @@ describe("v3.8 W3 summary boot, queue, and projection", () => {
     expect(missing.l2_excerpt).toBeNull();
     expect(missing.citations).toEqual([]);
 
-    // 2. Unauthorized reader (contributor reading another author's doc) -> unauthorized, zero leak
+    // 2. Unauthorized reader (contributor reading another author's doc) -> no_match (Option 1), zero leak
     const unauthorized = projectionService.getPassageSummary(
       target.passage_id,
       CONTRIBUTOR_BOB,
       "l2",
     );
-    expect(unauthorized.status).toBe("unauthorized");
+    expect(unauthorized.status).toBe("no_match");
     expect(unauthorized.document_id).toBeNull();
     expect(unauthorized.relative_path).toBeNull();
     expect(unauthorized.l0).toBeNull();
@@ -425,7 +425,7 @@ describe("v3.8 W3 summary boot, queue, and projection", () => {
     expect(afterDelete.l0).toBeNull();
     expect(summaryOps.getLatestSummaryForPassage(delPassage.passage_id)).toBeNull();
 
-    // 3. Exclude directory via ignore_paths -> immediate unauthorized & cache deleted
+    // 3. Exclude directory via ignore_paths -> immediate no_match (Option 1) & cache deleted
     await services.ontology.addIgnorePath({
       source_root: "default",
       path_prefix: "notes/secret/",
@@ -434,11 +434,11 @@ describe("v3.8 W3 summary boot, queue, and projection", () => {
       secretPassage.passage_id,
       LOCAL_OWNER_AUTH_CONTEXT,
     );
-    expect(afterExclude.status).toBe("unauthorized");
+    expect(afterExclude.status).toBe("no_match");
     expect(afterExclude.l0).toBeNull();
     expect(summaryOps.getLatestSummaryForPassage(secretPassage.passage_id)).toBeNull();
 
-    // 4. Revoke consent -> cached summary no longer served as ready
+    // 4. Revoke consent -> cached summary cleared and status becomes unauthorized (Option 1)
     fs.writeFileSync(path.join(vaultDir, "notes/revoke.md"), "# 撤回测试\n\n正常段落。\n", "utf8");
     await services.documents.runSyncedScan("manual_calibrate");
     const revokePassage = findPassage("revoke.md");
@@ -454,8 +454,9 @@ describe("v3.8 W3 summary boot, queue, and projection", () => {
       revokePassage.passage_id,
       LOCAL_OWNER_AUTH_CONTEXT,
     );
-    expect(afterRevoke.status).toBe("not_generated");
+    expect(afterRevoke.status).toBe("unauthorized");
     expect(afterRevoke.l0).toBeNull();
+    expect(summaryOps.getLatestSummaryForPassage(revokePassage.passage_id)).toBeNull();
   });
 
   it("enforces single-flight concurrency guard when a job is already running", async () => {

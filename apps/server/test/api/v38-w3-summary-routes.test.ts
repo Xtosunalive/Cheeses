@@ -145,7 +145,7 @@ describe("v3.8 W3 summary routes & Rule 9 auth", () => {
     expect(readerRes.status).toBe(200);
     const parsed = ContextLayerSummarySchema.parse(await readerRes.json());
     expect(parsed.passage_id).toBe(passageId);
-    expect(parsed.status).toBe("not_generated");
+    expect(parsed.status).toBe("unauthorized");
     expect(parsed.l2_excerpt).toContain("first passage line.");
   });
 
