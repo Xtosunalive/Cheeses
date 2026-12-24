@@ -52,12 +52,22 @@ export interface SummaryJobRow {
 
 /** `.cheeses/vectors.sqlite` 派生分层摘要与后台任务表操作（v3.8 W3，Rule 1 合规）。 */
 export class VectorsSummaryOps {
-  constructor(private readonly vectors: VectorsSqliteEngine) {
-    if (!vectors.isClosed()) {
+  private readonly readOnly: boolean;
+
+  constructor(
+    private readonly vectors: VectorsSqliteEngine,
+    options?: { readonly readOnly?: boolean },
+  ) {
+    this.readOnly = options?.readOnly === true;
+    if (!this.readOnly && !vectors.isClosed()) {
       vectors.db.transaction(() => {
         for (const ddl of VECTORS_SUMMARY_DDL_STATEMENTS) vectors.db.exec(ddl);
       })();
     }
+  }
+
+  private isMissingTableError(error: unknown): boolean {
+    return error instanceof Error && error.message.includes("no such table");
   }
 
   isClosed(): boolean {
@@ -66,26 +76,36 @@ export class VectorsSummaryOps {
 
   getSummary(passageId: string, modelId: string, promptVer: string): PassageSummaryRow | null {
     if (this.vectors.isClosed()) return null;
-    const row = this.vectors.db
-      .prepare(
-        "SELECT * FROM passage_summaries WHERE passage_id = ? AND model_id = ? AND prompt_ver = ?",
-      )
-      .get(passageId, modelId, promptVer) as PassageSummaryRow | undefined;
-    return row ?? null;
+    try {
+      const row = this.vectors.db
+        .prepare(
+          "SELECT * FROM passage_summaries WHERE passage_id = ? AND model_id = ? AND prompt_ver = ?",
+        )
+        .get(passageId, modelId, promptVer) as PassageSummaryRow | undefined;
+      return row ?? null;
+    } catch (error) {
+      if (this.isMissingTableError(error)) return null;
+      throw error;
+    }
   }
 
   getLatestSummaryForPassage(passageId: string): PassageSummaryRow | null {
     if (this.vectors.isClosed()) return null;
-    const row = this.vectors.db
-      .prepare(
-        "SELECT * FROM passage_summaries WHERE passage_id = ? ORDER BY updated_at DESC LIMIT 1",
-      )
-      .get(passageId) as PassageSummaryRow | undefined;
-    return row ?? null;
+    try {
+      const row = this.vectors.db
+        .prepare(
+          "SELECT * FROM passage_summaries WHERE passage_id = ? ORDER BY updated_at DESC LIMIT 1",
+        )
+        .get(passageId) as PassageSummaryRow | undefined;
+      return row ?? null;
+    } catch (error) {
+      if (this.isMissingTableError(error)) return null;
+      throw error;
+    }
   }
 
   upsertSummary(entry: PassageSummaryUpsert): boolean {
-    if (this.vectors.isClosed()) return false;
+    if (this.readOnly || this.vectors.isClosed()) return false;
     const now = entry.updatedAt ?? new Date().toISOString();
     const res = this.vectors.db
       .prepare(
@@ -130,7 +150,7 @@ export class VectorsSummaryOps {
   }
 
   private deleteByColumnIds(column: "document_id" | "passage_id", ids: readonly string[]): number {
-    if (this.vectors.isClosed() || ids.length === 0) return 0;
+    if (this.readOnly || this.vectors.isClosed() || ids.length === 0) return 0;
     let total = 0;
     const stmt = this.vectors.db.prepare(`DELETE FROM passage_summaries WHERE ${column} = ?`);
     this.vectors.db.transaction(() => {

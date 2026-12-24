@@ -1,19 +1,31 @@
 import { type ChildProcess, spawn } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  LOCAL_OWNER_AUTH_CONTEXT,
+  McpPassageContextOutputSchema,
+  McpSearchPassagesOutputSchema,
+  McpToolNotFoundSchema,
+} from "@cheeses/shared";
 import { describe, expect, it } from "vitest";
 import { createTempVault } from "../../../../../vitest.setup.js";
+import { createApp } from "../../../src/app.js";
 import { createDefaultOntologyFile } from "../../../src/core/loader-truth.js";
 import { serializeYamlFile } from "../../../src/core/loader-yaml.js";
 import { LocalSecurityManager } from "../../../src/core/local-security.js";
+import { SqliteFtsReadModelStore } from "../../../src/core/sqlite-store.js";
+import { VectorsSummaryOps } from "../../../src/core/vectors-summary-ops.js";
+import { computePiiPolicyHash } from "../../../src/domains/ai/index.js";
+import { SUMMARY_PROMPT_VERSION } from "../../../src/domains/summary/summary-pure.js";
 
 /**
  * M10 stdio 独立入口真机冒烟（契约 07 §2.3 / AC-R10-01 / 复核切片 C P1-2 回归）：
  * - P1-2：外部注入 `CHEESES_LOG_LEVEL=debug`（shell/.env 传递形态）绝不能击穿
  *   stdout 零噪声——stdout 必须恰为 JSON-RPC 协议帧（initialize 握手 + tools/list
- *   恰 7 只读工具），日志行一律不得出现（入口无条件锁静默，pino 默认出口是 stdout）；
+ *   恰 9 只读工具），日志行一律不得出现（入口无条件锁静默，pino 默认出口是 stdout）；
  * - fail-closed：`CHEESES_MCP_BEARER_TOKEN` 与安全文件令牌不一致 → 非零码退出且
  *   stdout 0 字节。
  * 全程 os.tmpdir() 隔离一次性库，绝不触碰真实笔记库；子进程显式回收防僵尸
@@ -119,7 +131,7 @@ async function killChild(handle: StdioChild): Promise<void> {
 }
 
 describe("mcp-stdio 独立入口真机冒烟（P1-2 回归 + fail-closed）", () => {
-  it("外部注入 CHEESES_LOG_LEVEL=debug 时 stdout 仍恰为 JSON-RPC 帧（initialize + tools/list 7 工具）", async () => {
+  it("外部注入 CHEESES_LOG_LEVEL=debug 时 stdout 仍恰为 JSON-RPC 帧（initialize + tools/list 9 工具）", async () => {
     const vault = createTempVault("cheeses-stdio-debug-");
     fs.mkdirSync(path.join(vault.realDir, "notes"), { recursive: true });
     fs.writeFileSync(path.join(vault.realDir, "notes/a.md"), "第一行\n正文第二行\n", "utf8");
@@ -159,11 +171,16 @@ describe("mcp-stdio 独立入口真机冒烟（P1-2 回归 + fail-closed）", ()
       expect(initialized.id).toBe(1);
       expect(initialized.result.serverInfo.name).toBe("cheeses-mcp");
       const tools = JSON.parse(frames[1]!) as { result: { tools: Array<{ name: string }> } };
-      expect(tools.result.tools).toHaveLength(7);
+      expect(tools.result.tools).toHaveLength(9);
+      const toolNames = tools.result.tools.map((t) => t.name);
+      expect(toolNames).toContain("search_passages");
+      expect(toolNames).toContain("get_passage_context");
       // 先杀子进程（stdin 不关则入口长驻），再断言诊断全在 stderr
       await killChild(handle);
       expect(handle.stderrText).toContain("cheeses-mcp");
       expect(handle.stderrText).toContain("未设置 CHEESES_MCP_BEARER_TOKEN");
+      // 零建库保证：vectors.sqlite 不存在时 stdio 绝不创建
+      expect(fs.existsSync(path.join(vault.realDir, ".cheeses/vectors.sqlite"))).toBe(false);
     } finally {
       handle.child.stdin?.end();
       await killChild(handle);
@@ -325,6 +342,212 @@ describe("mcp-stdio 独立入口真机冒烟（P1-2 回归 + fail-closed）", ()
         error?: unknown;
       };
       expect(thirdFrame.error !== undefined || thirdFrame.result?.isError === true).toBe(true);
+    } finally {
+      handle.child.stdin?.end();
+      await killChild(handle);
+    }
+  }, 60_000);
+
+  it("W4 回归：真实 stdio 子进程与 HTTP 同口径返回 L0/L1 摘要、not_generated、degraded_reason 且对 vectors.sqlite 零写入", async () => {
+    const vault = createTempVault("cheeses-stdio-passages-");
+    const writeNote = (rel: string, content: string) => {
+      const abs = path.join(vault.realDir, rel);
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
+      fs.writeFileSync(abs, content, "utf8");
+    };
+    writeNote(
+      "open/guide.md",
+      [
+        "# Open Guide",
+        "",
+        "stdiopasskey summarized passage content here.",
+        "",
+        "stdiopasskey unsummarized passage content here.",
+        "",
+      ].join("\n"),
+    );
+    writeNote(
+      "closed/secret.md",
+      ["# Closed Secret", "", "stdiopasskey closed secret passage must never leak.", ""].join("\n"),
+    );
+
+    const { services } = createApp({
+      libraryRealDir: vault.realDir,
+      watcherEnabled: false,
+      authMode: "disabled_local_only",
+    });
+    await services.system.initializeOnBoot();
+
+    const openDoc = services.store.getDocumentByRelPath("open/guide.md")!;
+    const closedDoc = services.store.getDocumentByRelPath("closed/secret.md")!;
+    const openPassages = [...(services.store.passages?.iterateAll() ?? [])]
+      .filter((p) => p.document_id === openDoc.document.id)
+      .sort((a, b) => a.start_line - b.start_line);
+    const summarizedPassage = openPassages.find((p) => p.start_line === 3)!;
+    const unsummarizedPassage = openPassages.find((p) => p.start_line === 5)!;
+    const closedPassage = [...(services.store.passages?.iterateAll() ?? [])].find(
+      (p) => p.document_id === closedDoc.document.id && p.start_line === 3,
+    )!;
+
+    services.ai.updateAiModels({
+      overrides: {
+        summary: { base_url: "http://127.0.0.1:11434/v1", model: "qwen2.5:7b", api_key: "" },
+      },
+    });
+    services.summaryConsent.enable(LOCAL_OWNER_AUTH_CONTEXT, { local_dir_prefixes: ["open"] });
+    await services.accessPolicy.updateAccessPolicy(
+      { passage_exposure: { enabled: true, allowed_dir_prefixes: ["open"] } },
+      LOCAL_OWNER_AUTH_CONTEXT,
+    );
+
+    const summaryOps = new VectorsSummaryOps(services.vectors);
+    summaryOps.upsertSummary({
+      passageId: summarizedPassage.passage_id,
+      documentId: openDoc.document.id,
+      contentHash: openDoc.document.content_hash,
+      passageHash: summarizedPassage.passage_hash,
+      startLine: summarizedPassage.start_line,
+      endLine: summarizedPassage.end_line,
+      modelId: "qwen2.5:7b",
+      promptVer: SUMMARY_PROMPT_VERSION,
+      piiPolicyHash: computePiiPolicyHash(services.localSecurity.getPiiConfig()),
+      l0Text: "stdio L0 摘要：已授权摘要",
+      l1Facts: ["事实A：stdio 与 HTTP 共享 L0/L1 投影"],
+      status: "ready",
+    });
+
+    const token = services.localSecurity.getSecurityFile().mcp_bearer_token;
+    services.summaryQueue.dispose();
+    services.embeddingQueue.dispose();
+    if (services.store instanceof SqliteFtsReadModelStore) {
+      services.store.close();
+    }
+    services.collab.close();
+
+    const vectorsPath = path.join(vault.realDir, ".cheeses/vectors.sqlite");
+    const vectorsBytesBefore = fs.readFileSync(vectorsPath);
+    const vectorsHashBefore = crypto.createHash("sha256").update(vectorsBytesBefore).digest("hex");
+    const vectorsMtimeBefore = fs.statSync(vectorsPath).mtimeMs;
+
+    const handle = spawnStdio(vault.realDir, {
+      CHEESES_LIBRARY_DIR: vault.realDir,
+      CHEESES_MCP_BEARER_TOKEN: token,
+    });
+    try {
+      const send = (payload: unknown) => {
+        handle.child.stdin?.write(`${JSON.stringify(payload)}\n`);
+      };
+      send({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: {
+          protocolVersion: "2025-11-25",
+          capabilities: {},
+          clientInfo: { name: "vitest-stdio-passages", version: "0.0.0" },
+        },
+      });
+      send({
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: {
+          name: "search_passages",
+          arguments: { query: "stdiopasskey", detail_level: "l1", limit: 10 },
+        },
+      });
+      send({
+        jsonrpc: "2.0",
+        id: 3,
+        method: "tools/call",
+        params: {
+          name: "get_passage_context",
+          arguments: {
+            passage_id: summarizedPassage.passage_id,
+            detail_level: "l1",
+            before: 0,
+            after: 1,
+          },
+        },
+      });
+      send({
+        jsonrpc: "2.0",
+        id: 4,
+        method: "tools/call",
+        params: {
+          name: "get_passage_context",
+          arguments: {
+            passage_id: closedPassage.passage_id,
+            detail_level: "l1",
+            before: 0,
+            after: 0,
+          },
+        },
+      });
+
+      const stdout = await waitForStdoutLines(handle, 4);
+      const frames = stdout
+        .split("\n")
+        .map((l) => l.trim())
+        .filter((l) => l.length > 0)
+        .map(
+          (l) =>
+            JSON.parse(l) as {
+              id: number;
+              result: { structuredContent?: unknown; content: Array<{ text: string }> };
+            },
+        );
+      const parseStructured = (id: number) => {
+        const frame = frames.find((f) => f.id === id)!;
+        return frame.result.structuredContent ?? JSON.parse(frame.result.content[0]!.text);
+      };
+
+      const searchOut = McpSearchPassagesOutputSchema.parse(parseStructured(2));
+      expect(searchOut.total).toBe(2);
+      expect(searchOut.recall_route).toBe("fts_only");
+      expect(searchOut.degraded_reason).toBe("embedding_not_configured");
+      expect(JSON.stringify(searchOut)).not.toContain("closed/secret.md");
+
+      const readyItem = searchOut.items.find(
+        (item) => item.passage_id === summarizedPassage.passage_id,
+      );
+      expect(readyItem?.excerpt).toBe("stdio L0 摘要：已授权摘要");
+      expect(readyItem?.summary_status).toBe("ready");
+      expect(readyItem?.l0).toBe("stdio L0 摘要：已授权摘要");
+      expect(readyItem?.l1_facts).toEqual(["事实A：stdio 与 HTTP 共享 L0/L1 投影"]);
+
+      const unsumItem = searchOut.items.find(
+        (item) => item.passage_id === unsummarizedPassage.passage_id,
+      );
+      expect(unsumItem?.summary_status).toBe("not_generated");
+      expect(unsumItem?.l0).toBeNull();
+      expect(unsumItem?.l1_facts).toEqual([]);
+
+      const foundCtx = McpPassageContextOutputSchema.parse(parseStructured(3));
+      expect(foundCtx.status).toBe("FOUND");
+      if (foundCtx.status === "FOUND") {
+        expect(foundCtx.target.passage_id).toBe(summarizedPassage.passage_id);
+        expect(foundCtx.target.summary_status).toBe("ready");
+        expect(foundCtx.target.l0).toBe("stdio L0 摘要：已授权摘要");
+        expect(foundCtx.after).toHaveLength(1);
+        expect(foundCtx.after[0]?.passage_id).toBe(unsummarizedPassage.passage_id);
+        expect(foundCtx.after[0]?.summary_status).toBe("not_generated");
+      }
+
+      const closedCtx = McpToolNotFoundSchema.parse(parseStructured(4));
+      expect(closedCtx.status).toBe("NOT_FOUND");
+
+      await killChild(handle);
+      const vectorsHashAfter = crypto
+        .createHash("sha256")
+        .update(fs.readFileSync(vectorsPath))
+        .digest("hex");
+      expect(vectorsHashAfter).toBe(vectorsHashBefore);
+      expect(fs.statSync(vectorsPath).mtimeMs).toBe(vectorsMtimeBefore);
+      const walPath = `${vectorsPath}-wal`;
+      if (fs.existsSync(walPath)) {
+        expect(fs.statSync(walPath).size).toBe(0);
+      }
     } finally {
       handle.child.stdin?.end();
       await killChild(handle);

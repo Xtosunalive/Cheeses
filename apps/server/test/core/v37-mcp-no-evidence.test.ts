@@ -3,10 +3,12 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
- * v3.7 W5 守卫（ADR-117 / 契约 01 §R24「本版 MCP 不读取历史证据」/ knowledge.pack
- * 测试计划「MCP 零读取」）：MCP 域绝不引用历史证据表与证据模块——七只读工具的
- * 输出零历史证据行、零知识包投影。结构性扫描（新文件即生效），行为回归由既有
- * MCP 契约测试覆盖（get_source_excerpt 只读确认快照）。
+ * v3.7 W5 / v3.8 W4 守卫（ADR-117 & ADR-126 / 契约 01 §R24「MCP 不直接读取历史证据」）：
+ * - ADR-126：MCP 仅允许通过 `SummaryProjectionService` 受控只读投影暴露条件化 L1 缺口
+ *   （经域授权与成员隔离过滤），绝不直接触达历史证据存储；
+ * - `domains/mcp/*` 仍严格禁止 import 任何历史证据模块或引用历史证据 8 表
+ *   （SQL 与字符串零命中）。结构性扫描（新文件即生效），行为回归由既有
+ *   MCP 契约测试覆盖（`get_source_excerpt` 只读确认快照）。
  */
 
 const MCP_DIR = path.resolve(import.meta.dirname, "../../src/domains/mcp");
@@ -51,7 +53,7 @@ const FORBIDDEN_TABLES = [
   "source_sequence_counters",
 ] as const;
 
-describe("v3.7 MCP 零历史证据读取守卫（ADR-117）", () => {
+describe("v3.7/v3.8 MCP 零历史证据直读守卫（ADR-117 / ADR-126：仅允许经 SummaryProjectionService 受控投影 L1 缺口）", () => {
   it("domains/mcp 不 import 任何证据模块（新文件即生效）", () => {
     const violations: string[] = [];
     for (const file of collectTsFiles(MCP_DIR)) {

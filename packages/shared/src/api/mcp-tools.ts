@@ -1,10 +1,16 @@
 import { z } from "zod";
 import type { McpToolName } from "../constants.js";
 import { EvidenceSchema, PropertiesSchema } from "../entities.js";
+import {
+  McpPassageContextFoundOutputSchema,
+  McpPassageContextInputSchema,
+  McpSearchPassagesInputSchema,
+  McpSearchPassagesOutputSchema,
+} from "./mcp-passages.js";
 import { CheckAnswerableRequestSchema, CheckAnswerableResponseSchema } from "./mcp.js";
 
 /**
- * M10 本机 MCP 唯一白名单 7 个只读工具的输入/输出 Zod 契约（契约 07 §2.3 / R10 /
+ * M10 本机 MCP 唯一白名单 9 个只读工具的输入/输出 Zod 契约（契约 07 §2.3 / R10 /
  * AC-R10-01~04 / EC-15 / 契约 06 §5.4 读侧单点查前过滤 SQL 规范）。
  * 硬边界（Agent-Server `domains/mcp` 实现必须逐条兑现）：
  * - 结构性 0 写工具，工具名必须严格 ⊆ `constants.ts#MCP_TOOL_NAMES`
@@ -242,7 +248,13 @@ export const McpGetSourceExcerptOutputSchema = z.union([
 ]);
 export type McpGetSourceExcerptOutput = z.infer<typeof McpGetSourceExcerptOutputSchema>;
 
-// --- 7 工具输入/输出 Schema 注册表（结构性对齐 MCP_TOOL_NAMES，供 domains/mcp 注册与守卫复用） ---
+// --- 9 工具输入/输出 Schema 注册表（结构性对齐 MCP_TOOL_NAMES，供 domains/mcp 注册与守卫复用） ---
+
+export const McpPassageContextOutputSchema = z.union([
+  McpPassageContextFoundOutputSchema,
+  McpToolNotFoundSchema,
+]);
+export type McpPassageContextOutput = z.infer<typeof McpPassageContextOutputSchema>;
 
 export const MCP_TOOL_IO_SCHEMAS = {
   check_readiness: {
@@ -272,6 +284,14 @@ export const MCP_TOOL_IO_SCHEMAS = {
   get_source_excerpt: {
     input: McpGetSourceExcerptInputSchema,
     output: McpGetSourceExcerptOutputSchema,
+  },
+  search_passages: {
+    input: McpSearchPassagesInputSchema,
+    output: McpSearchPassagesOutputSchema,
+  },
+  get_passage_context: {
+    input: McpPassageContextInputSchema,
+    output: McpPassageContextOutputSchema,
   },
 } as const satisfies Record<McpToolName, { input: z.ZodType; output: z.ZodType }>;
 

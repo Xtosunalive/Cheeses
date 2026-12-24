@@ -759,8 +759,8 @@ describe("packages/shared contracts", () => {
     ]);
   });
 
-  it("locks the MCP readonly whitelist to exactly the 7 tools (0 write tools, no ask_question)", () => {
-    expect([...MCP_TOOL_NAME_SET]).toHaveLength(7);
+  it("locks the MCP readonly whitelist to exactly the 9 tools (0 write tools, no ask_question)", () => {
+    expect([...MCP_TOOL_NAME_SET]).toHaveLength(9);
     expect(MCP_TOOL_NAME_SET.has("ask_question")).toBe(false);
     expect(MCP_TOOL_NAMES).toEqual([
       "check_readiness",
@@ -770,6 +770,8 @@ describe("packages/shared contracts", () => {
       "get_concept_relations",
       "get_concept_evidence",
       "get_source_excerpt",
+      "search_passages",
+      "get_passage_context",
     ]);
   });
 

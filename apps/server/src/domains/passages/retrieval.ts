@@ -6,7 +6,7 @@ import type {
   PassageSearchResponse,
 } from "@cheeses/shared";
 import type { ActorFilter } from "../../core/member-source-dirs.js";
-import type { ReadModelStore } from "../../core/read-model.js";
+import type { ReadModelStore, RuntimeDocument } from "../../core/read-model.js";
 import { encodeCursor, resolveCursorOffset } from "./cursor.js";
 import { recallAndMergePassages } from "./passage-recall.js";
 import { parsePassageQuery } from "./query-terms.js";
@@ -38,7 +38,14 @@ export class PassageRetrievalService {
     return `${meta.currentOntologyVersion}:${meta.lastSyncedAt ?? ""}`;
   }
 
-  async search(query: PassageSearchQuery, actor?: ActorFilter): Promise<PassageSearchResponse> {
+  async search(
+    query: PassageSearchQuery,
+    actor?: ActorFilter,
+    options?: {
+      readonly candidatePredicate?: (doc: RuntimeDocument) => boolean;
+      readonly offsetOverride?: number;
+    },
+  ): Promise<PassageSearchResponse> {
     const libraryId = this.getLibraryId();
     const passagesEngine = this.store.passages;
     if (!passagesEngine) {
@@ -57,19 +64,23 @@ export class PassageRetrievalService {
     ];
     const scopeHash = createHash("sha256").update(JSON.stringify(scope)).digest("base64url");
     const indexEpoch = `${this.getIndexEpoch()}:${scopeHash}`;
-    const cursorState = resolveCursorOffset(query.cursor, libraryId, indexEpoch);
-    if (!cursorState.ok) {
-      return {
-        items: [],
-        next_cursor: null,
-        total: 0,
-        cursor_invalidated: true,
-      };
+    let offset = options?.offsetOverride;
+    if (offset === undefined) {
+      const cursorState = resolveCursorOffset(query.cursor, libraryId, indexEpoch);
+      if (!cursorState.ok) {
+        return {
+          items: [],
+          next_cursor: null,
+          total: 0,
+          cursor_invalidated: true,
+        };
+      }
+      offset = cursorState.offset;
     }
 
-    const offset = cursorState.offset;
     const parsed = parsePassageQuery(query.q, query.tutorial_mode);
     const pageEnd = offset + query.limit;
+    const candidatePredicate = options?.candidatePredicate;
     const { scored, total, recallRoute, degradedReason } = await recallAndMergePassages({
       documentsById: this.store.documentsById,
       aliasGlossary: this.store.getOntology().alias_glossary,
@@ -79,6 +90,7 @@ export class PassageRetrievalService {
       parsed,
       actor,
       pageEnd,
+      ...(candidatePredicate ? { candidatePredicate: (_row, doc) => candidatePredicate(doc) } : {}),
     });
     const pageItems = scored.slice(offset, offset + query.limit).map((item) => item.record);
     const nextOffset = offset + pageItems.length;

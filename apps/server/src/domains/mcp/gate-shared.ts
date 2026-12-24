@@ -1,6 +1,7 @@
 import { MCP_TOOL_NOT_FOUND_MESSAGE, isCertifiedValidConcept } from "@cheeses/shared";
 import type { McpConceptSummary, McpToolNotFound } from "@cheeses/shared";
 import { getCorrelationContext, newCorrelationId } from "../../core/correlation-context.js";
+import { isBlacklistedRelPath } from "../../core/ignore-paths.js";
 import type { ReadModelStore, RuntimeConcept, RuntimeRelation } from "../../core/read-model.js";
 
 /**
@@ -97,6 +98,22 @@ export function passesReadGate(record: RuntimeConcept): boolean {
     concept.lifecycle === "active" &&
     isCertifiedValidConcept(concept) &&
     (record.mcp_accessible ?? 0) === 1
+  );
+}
+
+/** 证据来源文档主动排除/失效判定（未登记/卸载/黑名单/ignore_paths 一律拒绝）。 */
+export function isEvidenceSourceExcluded(
+  store: ReadModelStore,
+  evidence: { readonly document_id: string; readonly relative_path: string },
+): boolean {
+  const registeredDoc = store.getDocumentById(evidence.document_id);
+  const ignorePaths = store.getOntology().ignore_paths;
+  return (
+    !registeredDoc ||
+    registeredDoc.document.mount_status !== "mounted" ||
+    registeredDoc.document.excluded_by_blacklist ||
+    isBlacklistedRelPath(registeredDoc.document.relative_path, ignorePaths) ||
+    isBlacklistedRelPath(evidence.relative_path, ignorePaths)
   );
 }
 

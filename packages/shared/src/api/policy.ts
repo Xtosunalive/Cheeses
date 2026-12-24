@@ -32,6 +32,12 @@ export const UpdateAccessPolicyRequestSchema = z.strictObject({
       allowed_domain_ids: z.array(z.string().min(1)).optional(),
     })
     .optional(),
+  passage_exposure: z
+    .strictObject({
+      enabled: z.boolean().optional(),
+      allowed_dir_prefixes: z.array(z.string().trim().min(1)).optional(),
+    })
+    .optional(),
 });
 export type UpdateAccessPolicyRequest = z.infer<typeof UpdateAccessPolicyRequestSchema>;
 

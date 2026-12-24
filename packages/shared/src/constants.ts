@@ -207,6 +207,7 @@ export const API_PATHS = {
   MCP_CONNECTION_INFO: "/api/mcp/connection-info",
   MCP_TOKEN_ROTATE: "/api/mcp/token/rotate",
   MCP_CHECK_ANSWERABLE: "/api/mcp/check-answerable",
+  MCP_PREVIEW_QUERY: "/api/mcp/preview-query",
 
   // --- v2.0 M18 新增（契约 07 §4.2 / R19 / AC-R19-01：多命名 Bearer 令牌管理，仅 Owner） ---
   MCP_TOKENS: "/api/mcp/tokens",
@@ -304,7 +305,7 @@ export const apiPathHelpers = {
 
 /**
  * MCP 只读工具唯一白名单（契约 07 §2.3 / Rule 8，ADR-053）。`domains/mcp` 与 M10
- * 共用本常量做结构性注册校验：严格仅注册这 7 个只读工具，0 写工具、无 `ask_question`。
+ * 共用本常量做结构性注册校验：严格仅注册这 9 个只读工具，0 写工具、无 `ask_question`。
  */
 export const MCP_TOOL_NAMES = [
   "check_readiness",
@@ -314,6 +315,8 @@ export const MCP_TOOL_NAMES = [
   "get_concept_relations",
   "get_concept_evidence",
   "get_source_excerpt",
+  "search_passages",
+  "get_passage_context",
 ] as const;
 
 export type McpToolName = (typeof MCP_TOOL_NAMES)[number];

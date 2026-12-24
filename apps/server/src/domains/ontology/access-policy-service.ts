@@ -1,4 +1,5 @@
 import {
+  type AccessPolicy,
   type AuthContext,
   CheesesError,
   DEFAULT_DOMAIN_ID,
@@ -12,6 +13,10 @@ import {
 import type { CommandService } from "../../core/command.js";
 import { stripIgnorePathSlashes } from "../../core/ignore-paths.js";
 import { loadOntologyFile } from "../../core/loader-truth.js";
+import {
+  normalizePassageExposurePrefixes,
+  resolvePassageExposurePolicy,
+} from "../../core/passage-exposure.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import { validateLinkedDirPrefixes } from "../../core/validator-domain.js";
 
@@ -75,7 +80,19 @@ export class AccessPolicyService {
       const current: OntologyFile = loaded.exists ? loaded.file : this.store.getOntology();
       const currentPolicy = this.store.getAccessPolicyState().access_policy;
 
-      const merged = {
+      let nextPassageExposure = currentPolicy.passage_exposure;
+      if (input.passage_exposure !== undefined) {
+        const prev = resolvePassageExposurePolicy(currentPolicy);
+        nextPassageExposure = {
+          enabled: input.passage_exposure.enabled ?? prev.enabled,
+          allowed_dir_prefixes:
+            input.passage_exposure.allowed_dir_prefixes !== undefined
+              ? normalizePassageExposurePrefixes(input.passage_exposure.allowed_dir_prefixes)
+              : [...prev.allowed_dir_prefixes],
+        };
+      }
+
+      const merged: AccessPolicy = {
         ai_processing: {
           allowed_dir_prefixes:
             input.ai_processing?.allowed_dir_prefixes !== undefined
@@ -92,6 +109,7 @@ export class AccessPolicyService {
               ? dedupeValues(input.mcp_exposure.allowed_domain_ids)
               : currentPolicy.mcp_exposure.allowed_domain_ids,
         },
+        ...(nextPassageExposure !== undefined ? { passage_exposure: nextPassageExposure } : {}),
       };
 
       // VAL-07：目录前缀安全校验（.. 穿越 / 绝对路径 / 系统硬排除 / 隐藏段一律 422）

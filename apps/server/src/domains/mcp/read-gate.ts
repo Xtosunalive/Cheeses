@@ -11,13 +11,13 @@ import {
   type McpSearchConceptsOutput,
   SPEC_VERSION,
 } from "@cheeses/shared";
-import { isBlacklistedRelPath } from "../../core/ignore-paths.js";
 import type { ReadModelStore, RuntimeConcept } from "../../core/read-model.js";
 import {
   type McpAuditIdentity,
   McpAuditWriter,
   buildMcpNotFoundResult,
   isActiveCertifiedEdge,
+  isEvidenceSourceExcluded,
   latestScannedAt,
   normalizeText,
   passesReadGate,
@@ -250,18 +250,21 @@ export class McpReadGate {
       this.auditDetailQuery(identity, "get_concept_evidence", startedAt, conceptId);
       return buildMcpNotFoundResult();
     }
+    const visibleEvidence = record.concept.evidence.filter(
+      (entry) => !isEvidenceSourceExcluded(this.store, entry),
+    );
     this.audit(
       identity,
       "get_concept_evidence",
       startedAt,
       "ok",
       [record.concept.id],
-      `出处证据 ${record.concept.evidence.length} 条`,
+      `出处证据 ${visibleEvidence.length} 条`,
     );
     return {
       status: "FOUND",
       concept_id: record.concept.id,
-      evidence: record.concept.evidence.map((entry) => ({
+      evidence: visibleEvidence.map((entry) => ({
         ...entry,
         content_trust: MCP_CONTENT_TRUST_UNTRUSTED,
         source_type: MCP_SOURCE_TYPE_USER_NOTE,
@@ -296,13 +299,7 @@ export class McpReadGate {
 
     // v1.3 P0-2 数据门沿用（M18 快照化后仍纯 store 判定、零文件读取）：证据来源文档
     // 已拉黑/排除 → 与原文读取时代同口径 NOT_FOUND；登记文档已删除（证据成孤儿）同口径。
-    const registeredDoc = this.store.getDocumentById(evidence.document_id);
-    const ignorePaths = this.store.getOntology().ignore_paths;
-    const sourceBlacklisted =
-      !registeredDoc ||
-      registeredDoc.document.excluded_by_blacklist ||
-      isBlacklistedRelPath(registeredDoc.document.relative_path, ignorePaths);
-    if (sourceBlacklisted) {
+    if (isEvidenceSourceExcluded(this.store, evidence)) {
       this.audit(
         identity,
         "get_source_excerpt",

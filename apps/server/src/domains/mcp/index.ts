@@ -9,6 +9,8 @@ import {
   MCP_TOOL_NAMES,
   type McpConnectionInfoResponse,
   type McpHttpConfig,
+  type McpPreviewQueryRequest,
+  type McpPreviewQueryResponse,
   type McpStdioConfig,
   type McpToolName,
 } from "@cheeses/shared";
@@ -16,9 +18,12 @@ import type { AuditChainManager } from "../../core/audit-chain.js";
 import type { CollabSqliteEngine } from "../../core/collab-sqlite-ops.js";
 import type { LocalSecurityManager } from "../../core/local-security.js";
 import type { ReadModelStore } from "../../core/read-model.js";
+import type { PassageRetrievalService } from "../passages/index.js";
+import type { SummaryProjectionService } from "../summary/index.js";
 import { McpAnswerabilityService } from "./answerability.js";
 import type { McpProvider } from "./gate-shared.js";
 import { McpAuditWriter } from "./gate-shared.js";
+import { McpPassageGate } from "./passage-gate.js";
 import { McpReadGate } from "./read-gate.js";
 import { McpTokenRegistry } from "./token-registry.js";
 
@@ -29,7 +34,7 @@ import { connectMcpStdio, createMcpHttpHandler } from "./transport.js";
 /**
  * MCP 域门面（M10 / ADR-053 / 契约 07 §2.2-§2.3；v2.0 M18 ADR-094）：组合根只经本门面
  * 消费 MCP 能力。
- * - 只读工具层：7 工具白名单（`MCP_TOOL_NAMES`），读侧单点门禁先滤再计数；服务级
+ * - 只读工具层：9 工具白名单（`MCP_TOOL_NAMES`），读侧单点门禁先滤再计数；服务级
  *   `instructions` 与工具入参字段说明见 tool-registry（HTTP 网关与 stdio 共用）；
  * - 双传输：`handleHttpRequest`（POST /mcp 无状态 Streamable HTTP）与 `connectStdio`
  *   （独立只读入口）共用同一工具层，审计 provider 分别记 `mcp_http` / `mcp_stdio`；
@@ -53,17 +58,25 @@ export interface McpServiceDeps {
   readonly auditChain?: AuditChainManager;
   /** 可选读前保鲜/令牌复核钩子（stdio 长连接保鲜与撤权用）。 */
   readonly beforeRead?: () => void;
+  /** 可选原段检索与分层摘要服务（v3.8 W4 原段直达 MCP 工具与暴露试查用）。 */
+  readonly passageRetrieval?: PassageRetrievalService;
+  readonly summaryProjection?: SummaryProjectionService;
 }
 
 export class McpService {
   private readonly gate: McpReadGate;
+  private readonly passageGate: McpPassageGate;
   private readonly answerability: McpAnswerabilityService;
   private readonly auditWriter: McpAuditWriter;
   private readonly deps: McpServiceDeps;
   private tokenRegistry: McpTokenRegistry | null = null;
+  private passageRetrieval?: PassageRetrievalService;
+  private summaryProjection?: SummaryProjectionService;
 
   constructor(deps: McpServiceDeps) {
     this.deps = deps;
+    this.passageRetrieval = deps.passageRetrieval;
+    this.summaryProjection = deps.summaryProjection;
     const resolveRetentionDays = () => deps.localSecurity.getAuditRetentionDays();
     this.auditWriter = new McpAuditWriter(deps.store, resolveRetentionDays);
     this.gate = new McpReadGate({
@@ -71,10 +84,30 @@ export class McpService {
       resolveRetentionDays,
       beforeRead: deps.beforeRead,
     });
+    this.passageGate = new McpPassageGate({
+      store: deps.store,
+      auditWriter: this.auditWriter,
+      beforeRead: deps.beforeRead,
+      getPassageRetrieval: () => this.passageRetrieval,
+      getSummaryProjection: () => this.summaryProjection,
+    });
     this.answerability = new McpAnswerabilityService({
       gate: this.gate,
       auditWriter: this.auditWriter,
     });
+  }
+
+  /** 注入原段检索与分层摘要服务（组合根装配完成后调用，供 2 个原段工具与试查共用）。 */
+  attachPassageServices(services: {
+    readonly passageRetrieval?: PassageRetrievalService;
+    readonly summaryProjection?: SummaryProjectionService;
+  }): void {
+    if (services.passageRetrieval !== undefined) {
+      this.passageRetrieval = services.passageRetrieval;
+    }
+    if (services.summaryProjection !== undefined) {
+      this.summaryProjection = services.summaryProjection;
+    }
   }
 
   /**
@@ -105,7 +138,7 @@ export class McpService {
     return connectMcpStdio(this.toolContext("mcp_stdio", auth));
   }
 
-  /** 构建装载 7 只读工具的 MCP 服务端实例（stdio 会话/镜像单测共用同一工具层）。 */
+  /** 构建装载 9 只读工具的 MCP 服务端实例（stdio 会话/镜像单测共用同一工具层）。 */
   buildToolServer(provider: McpProvider, auth?: AiConsumerAuthContext) {
     return createMcpToolServer(this.toolContext(provider, auth));
   }
@@ -120,6 +153,7 @@ export class McpService {
       // stdio 与 HTTP MCP 传输统一绑定 AIConsumer 只读身份（ADR-050/053）。
       return {
         gate: this.gate,
+        passageGate: this.passageGate,
         answerability: this.answerability,
         identity: { provider, actor: "AIConsumer" as const, token_id: "default" },
       };
@@ -133,6 +167,7 @@ export class McpService {
     });
     return {
       gate,
+      passageGate: this.passageGate,
       answerability: new McpAnswerabilityService({ gate, auditWriter: this.auditWriter }),
       identity: { provider, actor: "AIConsumer" as const, token_id: auth.token_id },
     };
@@ -229,6 +264,11 @@ export class McpService {
       { provider: "mcp_http", actor: "LocalOwner" },
       question,
     );
+  }
+
+  /** 目录原段暴露试查入口（与 `search_passages` 共用同一门禁实现）。 */
+  previewPassageQuery(input: McpPreviewQueryRequest): Promise<McpPreviewQueryResponse> {
+    return this.passageGate.previewPassages(input);
   }
 
   // --- 网关门辅助（routes/mcp.ts 薄路由消费，防存在性/令牌语义泄漏进路由） ---

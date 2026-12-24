@@ -47,6 +47,7 @@ import { createGovernanceRoutes } from "./routes/governance.js";
 import { createGraphRoutes } from "./routes/graph.js";
 import type { AppEnv } from "./routes/helpers.js";
 import { createLibraryRoutes } from "./routes/libraries.js";
+import { createMcpPreviewRoutes } from "./routes/mcp-preview.js";
 import { createMcpTokenRoutes } from "./routes/mcp-tokens.js";
 import { createMcpRoutes } from "./routes/mcp.js";
 import { createAuthMiddleware } from "./routes/middleware/auth.js";
@@ -172,6 +173,7 @@ function buildHonoApp(
     .route("/", createGraphRoutes(s.ontology))
     .route("/", createSearchRoutes(s.search))
     .route("/", createMcpRoutes(s.mcp, s.config))
+    .route("/", createMcpPreviewRoutes(s.mcp))
     .route(
       "/",
       createMcpTokenRoutes({

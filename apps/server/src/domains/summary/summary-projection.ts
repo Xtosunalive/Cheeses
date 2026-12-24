@@ -5,7 +5,8 @@ import {
   type ContextLayerGap,
   type ContextLayerSummary,
   ContextLayerSummarySchema,
-  type KnowledgePack,
+  type IgnorePathEntry,
+  LOCAL_OWNER_AUTH_CONTEXT,
   isUserAuth,
 } from "@cheeses/shared";
 import { isDocumentVisibleToActor } from "../../core/document-visibility.js";
@@ -19,31 +20,25 @@ import type { EvidenceKnowledgePackService } from "../documents/index.js";
 import type { SummaryConsentService } from "./summary-consent.js";
 import {
   SUMMARY_PROMPT_VERSION,
+  buildEmptyContextLayerSummary,
   deriveContextLayerStatus,
+  filterAuthorizedMcpGaps,
   isSummaryCacheFresh,
+  mapPackToControlledGaps,
+  parseFactsJson,
   verifyLineRangeGroundTruth,
 } from "./summary-pure.js";
 import type { SummaryQueueService } from "./summary-queue.js";
 
 export interface SummaryProjectionDeps {
-  readonly summaryOps: VectorsSummaryOps;
+  readonly summaryOps: VectorsSummaryOps | null;
   readonly store: ReadModelStore;
   readonly localSecurity: LocalSecurityManager;
   readonly consentService: SummaryConsentService;
-  readonly queueService: SummaryQueueService;
+  readonly queueService?: Pick<SummaryQueueService, "isPassageGenerating">;
   readonly evidencePack: EvidenceKnowledgePackService;
   readonly libraryRealDir: string;
-}
-
-function parseFactsJson(raw: string): string[] {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed)
-      ? parsed.filter((item): item is string => typeof item === "string" && item.length > 0)
-      : [];
-  } catch {
-    return [];
-  }
+  readonly readOnly?: boolean;
 }
 
 function extractControlledGaps(
@@ -54,80 +49,11 @@ function extractControlledGaps(
   endLine: number,
 ): ContextLayerGap[] {
   if (!isUserAuth(auth)) return [];
-  let pack: KnowledgePack;
   try {
-    pack = evidencePack.getPack(auth, documentId, { startLine, endLine });
+    return mapPackToControlledGaps(evidencePack.getPack(auth, documentId, { startLine, endLine }));
   } catch {
     return [];
   }
-
-  const gaps: ContextLayerGap[] = [];
-  const citationsByGroup = new Map<string, ContextLayerCitation[]>();
-  for (const group of pack.groups) {
-    const citations = group.members.map((m) => ({
-      document_id: m.document_id,
-      relative_path: m.relative_path,
-      start_line: m.start_line,
-      end_line: m.end_line,
-      passage_hash: m.range_hash,
-    }));
-    citationsByGroup.set(group.group_id, citations);
-    if (group.status === "stale" || group.status === "needs_review") {
-      gaps.push({
-        kind: group.status,
-        summary: group.status_reason || `证据组「${group.topic}」状态：${group.status}`,
-        citations,
-      });
-    }
-  }
-
-  for (const ev of pack.events) {
-    const citations = citationsByGroup.get(ev.group_id) ?? [];
-    const kind: ContextLayerGap["kind"] | null =
-      ev.event_type === "conflicted"
-        ? "conflict"
-        : ev.status === "stale"
-          ? "stale"
-          : ev.status === "needs_review"
-            ? /order|序|missing_order/i.test(ev.status_reason)
-              ? "missing_order"
-              : "needs_review"
-            : null;
-    if (kind)
-      gaps.push({
-        kind,
-        summary: ev.status_reason || ev.rationale || `证据事件：${kind}`,
-        citations,
-      });
-  }
-  return gaps;
-}
-
-function buildEmptySummary(
-  passageId: string,
-  status: "no_match" | "unauthorized",
-  detailLevel: ContextLayerDetailLevel,
-): ContextLayerSummary {
-  return ContextLayerSummarySchema.parse({
-    passage_id: passageId,
-    document_id: null,
-    relative_path: null,
-    start_line: null,
-    end_line: null,
-    content_hash: null,
-    passage_hash: null,
-    status,
-    l0: null,
-    l1_facts: [],
-    l1_gaps: [],
-    ...(detailLevel === "l2" ? { l2_excerpt: null } : {}),
-    citations: [],
-    model_id: null,
-    prompt_ver: null,
-    updated_at: null,
-    error_message: null,
-    retryable: false,
-  });
 }
 
 export class SummaryProjectionService {
@@ -138,13 +64,89 @@ export class SummaryProjectionService {
     auth: AuthContext,
     detailLevel: ContextLayerDetailLevel = "l1",
   ): ContextLayerSummary {
+    const resolved = this.resolveVerifiedPassage(passageId, (doc, ignorePaths) =>
+      isDocumentVisibleToActor(doc, auth, ignorePaths),
+    );
+    if (resolved.status !== "ok") {
+      return buildEmptyContextLayerSummary(passageId, resolved.status, detailLevel);
+    }
+    const { citation, source, cached, summaryStatus, modelId } = resolved;
+    const isReady = summaryStatus === "ready" && cached !== null;
+    const l1Gaps =
+      isReady && detailLevel !== "l0"
+        ? extractControlledGaps(
+            this.deps.evidencePack,
+            auth,
+            citation.document_id,
+            citation.start_line,
+            citation.end_line,
+          )
+        : [];
+    return this.buildSummaryPayload({
+      passageId,
+      citation,
+      source,
+      cached,
+      status: summaryStatus,
+      modelId,
+      detailLevel,
+      l1Gaps,
+    });
+  }
+
+  getMcpPassageSummary(
+    passageId: string,
+    detailLevel: ContextLayerDetailLevel,
+    isDocAllowed: (relativePath: string, docId: string) => boolean,
+  ): ContextLayerSummary | null {
+    const resolved = this.resolveVerifiedPassage(
+      passageId,
+      (doc) =>
+        !doc.document.author_user_id && isDocAllowed(doc.document.relative_path, doc.document.id),
+    );
+    if (resolved.status !== "ok") return null;
+
+    const { citation, source, cached, summaryStatus, modelId, ignorePaths } = resolved;
+    const isReady = summaryStatus === "ready" && cached !== null;
+    const l1Gaps =
+      isReady && detailLevel !== "l0"
+        ? filterAuthorizedMcpGaps(
+            extractControlledGaps(
+              this.deps.evidencePack,
+              LOCAL_OWNER_AUTH_CONTEXT,
+              citation.document_id,
+              citation.start_line,
+              citation.end_line,
+            ),
+            (docId) => this.isMcpDocVisible(docId, ignorePaths, isDocAllowed),
+          )
+        : [];
+    return this.buildSummaryPayload({
+      passageId,
+      citation,
+      source,
+      cached,
+      status: summaryStatus,
+      modelId,
+      detailLevel,
+      l1Gaps,
+    });
+  }
+
+  private resolveVerifiedPassage(
+    passageId: string,
+    isVisible: (
+      doc: NonNullable<ReturnType<ReadModelStore["getDocumentById"]>>,
+      ignorePaths: readonly IgnorePathEntry[],
+    ) => boolean,
+  ) {
     const passage = this.deps.store.passages?.getById(passageId) ?? null;
-    if (!passage) return buildEmptySummary(passageId, "no_match", detailLevel);
+    if (!passage) return { status: "no_match" as const };
 
     const runtimeDoc = this.deps.store.getDocumentById(passage.document_id);
     if (!runtimeDoc) {
       this.delPassage(passageId);
-      return buildEmptySummary(passageId, "no_match", detailLevel);
+      return { status: "no_match" as const };
     }
 
     const ignorePaths = this.deps.store.getOntology().ignore_paths;
@@ -152,22 +154,21 @@ export class SummaryProjectionService {
       runtimeDoc.document.mount_status !== "mounted" ||
       runtimeDoc.document.excluded_by_blacklist ||
       isBlacklistedRelPath(runtimeDoc.document.relative_path, ignorePaths);
-    if (!isDocumentVisibleToActor(runtimeDoc, auth, ignorePaths)) {
+    if (isExcluded || !isVisible(runtimeDoc, ignorePaths)) {
       if (isExcluded) this.delPassage(passageId);
-      return buildEmptySummary(passageId, "unauthorized", detailLevel);
+      return { status: "unauthorized" as const };
     }
 
-    const expectedContentHash =
-      runtimeDoc.document.content_hash ?? runtimeDoc.document.acknowledged_hash;
+    const expectedHash = runtimeDoc.document.content_hash ?? runtimeDoc.document.acknowledged_hash;
     const source = this.loadAndVerifyPassage(
       runtimeDoc.document.relative_path,
       passage.start_line,
       passage.end_line,
-      expectedContentHash,
+      expectedHash,
     );
     if (!source) {
       this.delPassage(passageId);
-      return buildEmptySummary(passageId, "no_match", detailLevel);
+      return { status: "no_match" as const };
     }
 
     const citation: ContextLayerCitation = {
@@ -177,15 +178,41 @@ export class SummaryProjectionService {
       end_line: passage.end_line,
       passage_hash: passage.passage_hash,
     };
-    const { cached, status, modelId } = this.evaluateSummaryState(
-      passageId,
-      runtimeDoc,
-      citation,
-      source.contentHash,
-    );
+    const {
+      cached,
+      status: summaryStatus,
+      modelId,
+    } = this.evaluateSummaryState(passageId, runtimeDoc, citation, source.contentHash);
+    return { status: "ok" as const, citation, source, cached, summaryStatus, modelId, ignorePaths };
+  }
+
+  private isMcpDocVisible(
+    docId: string,
+    ignorePaths: readonly IgnorePathEntry[],
+    isDocAllowed: (relativePath: string, docId: string) => boolean,
+  ): boolean {
+    const doc = this.deps.store.getDocumentById(docId);
+    if (!doc) return false;
+    const d = doc.document;
+    if (d.mount_status !== "mounted" || d.excluded_by_blacklist) return false;
+    if (isBlacklistedRelPath(d.relative_path, ignorePaths)) return false;
+    if (d.author_user_id) return false;
+    return isDocAllowed(d.relative_path, d.id);
+  }
+
+  private buildSummaryPayload(params: {
+    readonly passageId: string;
+    readonly citation: ContextLayerCitation;
+    readonly source: { readonly contentHash: string; readonly excerpt: string };
+    readonly cached: ReturnType<VectorsSummaryOps["getSummary"]>;
+    readonly status: ContextLayerSummary["status"];
+    readonly modelId: string;
+    readonly detailLevel: ContextLayerDetailLevel;
+    readonly l1Gaps: readonly ContextLayerGap[];
+  }): ContextLayerSummary {
+    const { passageId, citation, source, cached, status, modelId, detailLevel, l1Gaps } = params;
     const isReady = status === "ready" && cached !== null;
     const isFailed = status === "failed";
-
     return ContextLayerSummarySchema.parse({
       passage_id: passageId,
       document_id: citation.document_id,
@@ -197,16 +224,7 @@ export class SummaryProjectionService {
       status,
       l0: isReady ? cached.l0_text : null,
       l1_facts: isReady && detailLevel !== "l0" ? parseFactsJson(cached.l1_facts_json) : [],
-      l1_gaps:
-        isReady && detailLevel !== "l0"
-          ? extractControlledGaps(
-              this.deps.evidencePack,
-              auth,
-              citation.document_id,
-              citation.start_line,
-              citation.end_line,
-            )
-          : [],
+      l1_gaps: l1Gaps,
       ...(detailLevel === "l2" ? { l2_excerpt: source.excerpt } : {}),
       citations: [citation],
       model_id: cached?.model_id ?? (modelId || null),
@@ -230,7 +248,7 @@ export class SummaryProjectionService {
 
     const piiPolicyHash = computePiiPolicyHash(this.deps.localSecurity.getPiiConfig());
     const cached =
-      authAllowed && modelId && !this.deps.summaryOps.isClosed()
+      authAllowed && modelId && this.deps.summaryOps && !this.deps.summaryOps.isClosed()
         ? this.deps.summaryOps.getSummary(passageId, modelId, promptVer)
         : null;
     const identityMatches =
@@ -269,7 +287,7 @@ export class SummaryProjectionService {
       groundTruthValid: true,
       cacheFresh,
       cachedStatus,
-      isGenerating: this.deps.queueService.isPassageGenerating(passageId),
+      isGenerating: this.deps.queueService?.isPassageGenerating(passageId) ?? false,
       summaryEnabled: authAllowed,
     });
     return { cached, status, modelId };
@@ -294,7 +312,7 @@ export class SummaryProjectionService {
   }
 
   private delPassage(passageId: string, onlyIfPresent = false): void {
-    if (this.deps.summaryOps.isClosed()) return;
+    if (this.deps.readOnly || !this.deps.summaryOps || this.deps.summaryOps.isClosed()) return;
     if (onlyIfPresent && !this.deps.summaryOps.getLatestSummaryForPassage(passageId)) return;
     this.deps.summaryOps.deleteByPassageIds([passageId]);
   }

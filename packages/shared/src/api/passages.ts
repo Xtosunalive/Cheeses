@@ -12,15 +12,15 @@ export const PassageMatchModeSchema = z.enum(["same_passage", "scattered"]);
 export type PassageMatchMode = z.infer<typeof PassageMatchModeSchema>;
 
 /** v3.8 W2（ADR-124 / ADR-127）：原段召回来源标识（界面仅作「精准匹配 / 语义补全」区分，不暴露裸分值）。 */
-const PassageRecallSourceSchema = z.enum(["fts", "semantic"]);
+export const PassageRecallSourceSchema = z.enum(["fts", "semantic"]);
 export type PassageRecallSource = z.infer<typeof PassageRecallSourceSchema>;
 
 /** v3.8 W2（ADR-124）：原段检索路由标识。 */
-const PassageRecallRouteSchema = z.enum(["exact_fts", "hybrid_semantic", "fts_only"]);
+export const PassageRecallRouteSchema = z.enum(["exact_fts", "hybrid_semantic", "fts_only"]);
 export type PassageRecallRoute = z.infer<typeof PassageRecallRouteSchema>;
 
 /** v3.8 W2（ADR-124）：向量召回降级原因码（端点故障/未配置/隐私阻断均显式告知，零静默失败）。 */
-const PassageSearchDegradedReasonSchema = z.enum([
+export const PassageSearchDegradedReasonSchema = z.enum([
   "embedding_not_configured",
   "embedding_not_enabled",
   "embedding_endpoint_unreachable",

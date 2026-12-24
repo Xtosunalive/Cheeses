@@ -15,5 +15,6 @@ export * from "./lifecycle.js";
 export * from "./local-security.js";
 export * from "./normalize.js";
 export * from "./org.js";
+export * from "./passage-exposure.js";
 export * from "./paths.js";
 export * from "./summary.js";
