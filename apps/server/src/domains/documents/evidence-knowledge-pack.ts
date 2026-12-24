@@ -9,7 +9,6 @@ import {
 import type { EvidenceEventDateResolver } from "../../core/collab-evidence-event-ops.js";
 import { isExcludedMaskedPath } from "../../core/collab-evidence-ops.js";
 import {
-  type EvidenceEventReadRow,
   type EvidenceGroupMemberReadRow,
   getEvidenceGroupRows,
   getEvidenceHistoryStart,
@@ -25,12 +24,11 @@ import { parseDocumentPassages } from "../../core/passage-parser.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import { hashRangeLines } from "./evidence-capture.js";
 import {
+  type PackGroupDraft,
+  assembleProjectedPack,
   latestOrganizeRunFailed,
   memberIdentityKey,
-  recomputedGroupStatus,
-  scrubReason,
   visibleEventsFor,
-  visibleGroupTopic,
 } from "./evidence-pack-projection.js";
 
 /**
@@ -106,7 +104,13 @@ function explicitProjectOfDoc(store: ReadModelStore, documentId: string): string
   return project != null && project !== "" ? project : null;
 }
 
-/** 单名成员实时核验与脱敏摘录装配；任何失配返回 null（剔除，绝不回改存储）。 */
+/** 单名成员实时核验结果：区分权限隐藏（零侧信号）与读者可见但原文失配（可显原文已变化）。 */
+type ResolveMemberResult =
+  | { readonly kind: "ok"; readonly member: ResolvedPackMember }
+  | { readonly kind: "hidden" }
+  | { readonly kind: "stale" };
+
+/** 单名成员实时核验与脱敏摘录装配；区分无权隐藏与可见改写失配（绝不回改存储）。 */
 function resolvePackMember(
   deps: {
     readonly store: ReadModelStore;
@@ -118,40 +122,47 @@ function resolvePackMember(
   },
   auth: AuthContext,
   member: EvidenceGroupMemberReadRow,
-): ResolvedPackMember | null {
+): ResolveMemberResult {
   const { store, libraryRealDir, maskText, resolveEventDate, latestSeqByDoc, getProject } = deps;
-  if (isExcludedMaskedPath(member.relative_path)) return null;
-  if (latestSeqByDoc.get(member.document_id) !== Number(member.source_sequence)) return null;
+  if (isExcludedMaskedPath(member.relative_path)) return { kind: "hidden" };
   const doc = store.getDocumentById(member.document_id);
-  if (!doc || !isDocumentVisibleToActor(doc, auth, store.getOntology().ignore_paths)) return null;
-  if (doc.document.relative_path !== member.relative_path) return null;
+  if (!doc || !isDocumentVisibleToActor(doc, auth, store.getOntology().ignore_paths)) {
+    return { kind: "hidden" };
+  }
+  if (latestSeqByDoc.get(member.document_id) !== Number(member.source_sequence)) {
+    return { kind: "stale" };
+  }
+  if (doc.document.relative_path !== member.relative_path) return { kind: "stale" };
   let raw: string;
   try {
     const source = loadCurrentSource(libraryRealDir, member.relative_path);
-    if (source.hash !== member.content_hash) return null;
+    if (source.hash !== member.content_hash) return { kind: "stale" };
     const lines = source.raw.split("\n");
     if (hashRangeLines(lines, member.start_line, member.end_line) !== member.range_hash) {
-      return null;
+      return { kind: "stale" };
     }
     raw = lines.slice(member.start_line - 1, member.end_line).join("\n");
     source.assertUnchanged();
   } catch {
-    return null;
+    return { kind: "stale" };
   }
   const eventDate = resolveEventDate
     ? resolveEventDate(member.document_id, member.start_line, member.end_line)
     : null;
   return {
-    evidenceId: member.evidence_id,
-    documentId: member.document_id,
-    relativePath: member.relative_path,
-    sourceSequence: Number(member.source_sequence),
-    startLine: member.start_line,
-    endLine: member.end_line,
-    rangeHash: member.range_hash,
-    eventDate: eventDate ?? null,
-    excerpt: maskText(raw),
-    projectScope: getProject(member.document_id),
+    kind: "ok",
+    member: {
+      evidenceId: member.evidence_id,
+      documentId: member.document_id,
+      relativePath: member.relative_path,
+      sourceSequence: Number(member.source_sequence),
+      startLine: member.start_line,
+      endLine: member.end_line,
+      rangeHash: member.range_hash,
+      eventDate: eventDate ?? null,
+      excerpt: maskText(raw),
+      projectScope: getProject(member.document_id),
+    },
   };
 }
 
@@ -191,23 +202,7 @@ export function createEvidenceKnowledgePackService(deps: {
       // SQL 先定位含当前文档记录的组（禁止全库逐组/逐文件扫描）。
       const candidateGroupIds = listGroupIdsContainingDocument(collab, libraryId, documentId);
       const groupRows = getEvidenceGroupRows(collab, libraryId, candidateGroupIds);
-      const groups: KnowledgePack["groups"] = [];
-      const events: KnowledgePack["events"] = [];
-      const eventIdsInPack = new Set<string>();
-      const memberDocIdsInPack = new Set<string>();
-      type GroupRowWithTime = ReturnType<typeof getEvidenceGroupRows> extends Map<string, infer R>
-        ? R
-        : never;
-      type Draft = {
-        readonly row: GroupRowWithTime;
-        readonly members: KnowledgePack["groups"][number]["members"];
-        readonly memberMap: Map<string, number>;
-        readonly projectByMember: Map<string, string | null>;
-        /** 存储成员集与可见成员集不一致（隐藏成员或失配剔除）：组级语义按可见内容重算。 */
-        readonly reduced: boolean;
-        readonly events: EvidenceEventReadRow[];
-      };
-      const draftsByIdentity = new Map<string, Draft>();
+      const draftsByIdentity = new Map<string, PackGroupDraft>();
       const currentProject = explicitProjectOfDoc(store, documentId);
       for (const [groupId, groupRow] of groupRows) {
         // 排除清理降级组（topic/target_ref 已按 W2 口径清空）无内容可投影。
@@ -217,13 +212,23 @@ export function createEvidenceKnowledgePackService(deps: {
         const projectByMember = new Map<string, string | null>();
         const packMembers: KnowledgePack["groups"][number]["members"] = [];
         let currentDocAnchor: ResolvedPackMember | null = null;
+        let hiddenReduced = false;
+        let visibleSourceChanged = false;
         for (const member of rawMembers) {
-          const resolved = resolvePackMember(
+          const outcome = resolvePackMember(
             { store, libraryRealDir, maskText, resolveEventDate, latestSeqByDoc, getProject },
             auth,
             member,
           );
-          if (!resolved) continue;
+          if (outcome.kind === "hidden") {
+            hiddenReduced = true;
+            continue;
+          }
+          if (outcome.kind === "stale") {
+            visibleSourceChanged = true;
+            continue;
+          }
+          const resolved = outcome.member;
           memberMap.set(resolved.evidenceId, resolved.sourceSequence);
           projectByMember.set(resolved.evidenceId, resolved.projectScope);
           packMembers.push({
@@ -239,7 +244,6 @@ export function createEvidenceKnowledgePackService(deps: {
             project_scope: resolved.projectScope,
           });
           if (resolved.documentId === documentId) {
-            // 过滤后再确认当前定位仍在（范围查询还须落在该范围）。
             const inRange =
               range?.startLine == null ||
               range.endLine == null ||
@@ -247,13 +251,11 @@ export function createEvidenceKnowledgePackService(deps: {
             if (inRange) currentDocAnchor = resolved;
           }
         }
-        // 全不可见与从无结果表现一致；当前文档自身成员未通过核验的组绝不带出别组。
         if (packMembers.length === 0 || currentDocAnchor == null) continue;
-        // 可见成员身份完全相同的重复组只投影一次（A→B→A 平行组、隐藏成员不造重复）；
-        // 若先遇到含隐藏成员的降级组、后遇到同可见成员全可见组，必须用非降级组覆盖，
-        // 避免隐藏成员抹掉合法组的真实主题/目标或造成遍历序侧信号（AC-R22-04）。
+        // 读者本可见全部成员、仅因原文改写/失配导致存活不足两条时按 UI-R24-04 撤组。
+        if (!hiddenReduced && visibleSourceChanged && packMembers.length < 2) continue;
         const identity = [...packMembers].map(memberIdentityKey).sort().join("|");
-        const reduced = rawMembers.length !== packMembers.length;
+        const reduced = hiddenReduced || visibleSourceChanged;
         const existing = draftsByIdentity.get(identity);
         if (existing && (!existing.reduced || reduced)) continue;
         const draftEvents = visibleEventsFor(
@@ -265,75 +267,13 @@ export function createEvidenceKnowledgePackService(deps: {
           row: groupRow,
           members: packMembers,
           memberMap,
-          projectByMember,
           reduced,
+          hiddenReduced,
+          visibleSourceChanged,
           events: draftEvents,
         });
       }
-      const drafts = [...draftsByIdentity.values()];
-      // 锚位残留吸收：已过滤组的组级内容已全部按可见内容重算或省略，若其所有可见成员
-      // 都已被其他组带出，整组不再投影——不新增「所选原段」重复行，组计数与提示在隐藏
-      // 成员加入前后保持不变（AC-R9-16 / AC-R22-04「不能从计数猜出隐藏资料」）。仅剩
-      // 锚位自身的已过滤组（无其他组带出）照常投影，按单条原文呈现（AC-R22-04）。
-      const anchorCountByEvidence = new Map<string, number>();
-      for (const draft of drafts) {
-        for (const member of draft.members) {
-          anchorCountByEvidence.set(
-            member.evidence_id,
-            (anchorCountByEvidence.get(member.evidence_id) ?? 0) + 1,
-          );
-        }
-      }
-      const projected = drafts.filter(
-        (draft) =>
-          !draft.reduced ||
-          !draft.members.every(
-            (member) => (anchorCountByEvidence.get(member.evidence_id) ?? 0) >= 2,
-          ),
-      );
-      // 两轮装配：先收集可见事件 ID 与可见文档 ID，再统一脱敏原因（编号不外泄）。
-      for (const draft of projected) {
-        for (const event of draft.events) eventIdsInPack.add(event.event_id);
-        for (const member of draft.members) memberDocIdsInPack.add(member.document_id);
-      }
-      for (const draft of projected) {
-        const reduced = draft.reduced;
-        groups.push({
-          group_id: draft.row.group_id,
-          // 已过滤组：主题按可见成员重算，理由/状态原因/目标角色省略（存量自由文本覆盖）。
-          topic: reduced ? visibleGroupTopic(draft.members) : draft.row.topic,
-          target_ref:
-            reduced || !draft.memberMap.has(draft.row.target_ref) ? "" : draft.row.target_ref,
-          rationale: reduced ? "" : draft.row.rationale,
-          status: (reduced
-            ? recomputedGroupStatus(draft.events)
-            : draft.row.status) as KnowledgePack["groups"][number]["status"],
-          status_reason: reduced
-            ? ""
-            : scrubReason(draft.row.status_reason, memberDocIdsInPack, eventIdsInPack),
-          analysis_status: draft.row
-            .analysis_status as KnowledgePack["groups"][number]["analysis_status"],
-          analysis_reason: draft.row.analysis_reason,
-          members: draft.members,
-        });
-        for (const event of draft.events) {
-          events.push({
-            event_id: event.event_id,
-            group_id: draft.row.group_id,
-            event_type: event.event_type as KnowledgePack["events"][number]["event_type"],
-            status: event.status as KnowledgePack["events"][number]["status"],
-            status_reason: reduced
-              ? ""
-              : scrubReason(event.status_reason, memberDocIdsInPack, eventIdsInPack),
-            source_evidence_id: event.source_evidence_id,
-            source_sequence: event.source_sequence,
-            target_evidence_id: event.target_evidence_id ?? null,
-            target_sequence: event.target_sequence ?? null,
-            depends_on_event_id: event.depends_on_event_id ?? null,
-            rationale: reduced ? "" : event.rationale,
-          });
-        }
-      }
+      const { groups, events } = assembleProjectedPack([...draftsByIdentity.values()]);
       const pack = {
         library_id: libraryId,
         generated_at: new Date().toISOString(),
