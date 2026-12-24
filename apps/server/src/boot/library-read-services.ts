@@ -4,8 +4,6 @@ import type { CollabSqliteEngine } from "../core/collab-sqlite-ops.js";
 import type { CommandService } from "../core/command.js";
 import type { LocalSecurityManager } from "../core/local-security.js";
 import type { ReadModelStore } from "../core/read-model.js";
-import { VectorsSqliteEngine } from "../core/vectors-sqlite-ops.js";
-import { EmbeddingQueueService } from "../domains/ai/embedding-queue.js";
 import type { AiService } from "../domains/ai/index.js";
 import { BackupService } from "../domains/backup/index.js";
 import {
@@ -22,6 +20,7 @@ import { createPassagesStack } from "../domains/passages/index.js";
 import { SearchService } from "../domains/search/index.js";
 import { AuditChainService } from "../domains/system/index.js";
 import { createEvidenceOrganizeWiring } from "./evidence-organize-wiring.js";
+import { createVectorServices } from "./vector-services.js";
 
 /**
  * 当前活动库的只读查询、文档引用索引、MCP、原段与备份读服务装配（M36 D22）。
@@ -163,23 +162,21 @@ export function createLibraryReadServices(deps: {
     return targets;
   };
 
-  const vectors = VectorsSqliteEngine.open(libraryRealDir);
-  const embeddingQueue = new EmbeddingQueueService(vectors, store, localSecurity, ai.piiGuard);
+  const { vectors, embeddingQueue, vectorRecallProvider } = createVectorServices({
+    libraryRealDir,
+    store,
+    localSecurity,
+    ai,
+    documents,
+  });
 
   const passagesStack = createPassagesStack(
     store,
     getLibraryId,
     (md) => ai.piiGuard.findLineHits(md),
     resolveReadableTargets,
-    embeddingQueue.createVectorRecallProvider(),
+    vectorRecallProvider,
   );
-  documents.addAfterScanCallback({
-    name: "vector-embeddings",
-    run: () => {
-      embeddingQueue.pruneToActiveDocuments();
-      void embeddingQueue.syncIncremental().catch(() => undefined);
-    },
-  });
 
   const backup = new BackupService({
     libraryRealDir,

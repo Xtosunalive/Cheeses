@@ -2,6 +2,7 @@ import fs from "node:fs";
 import Database from "better-sqlite3";
 import { getVaultRuntimePaths } from "../boot/sandbox.js";
 import { registerTestSqliteHandle } from "./fs-retry.js";
+import { dotProduct, fromVectorBlob, l2Normalize, toVectorBlob } from "./vector-math.js";
 import { VECTORS_DDL_STATEMENTS, VECTORS_SCHEMA_VERSION } from "./vectors-sqlite-schema.js";
 
 export interface PassageEmbeddingUpsert {
@@ -17,40 +18,6 @@ export interface PassageEmbeddingUpsert {
 export interface VectorSimilarityHit {
   readonly passage_id: string;
   readonly score: number;
-}
-
-function l2Normalize(vec: Float32Array): Float32Array {
-  let sumSq = 0;
-  for (let i = 0; i < vec.length; i++) {
-    const v = vec[i]!;
-    sumSq += v * v;
-  }
-  if (sumSq <= 0) return vec;
-  const invNorm = 1 / Math.sqrt(sumSq);
-  const out = new Float32Array(vec.length);
-  for (let i = 0; i < vec.length; i++) {
-    out[i] = vec[i]! * invNorm;
-  }
-  return out;
-}
-
-function dotProduct(a: Float32Array, b: Float32Array): number {
-  const len = Math.min(a.length, b.length);
-  let sum = 0;
-  for (let i = 0; i < len; i++) {
-    sum += a[i]! * b[i]!;
-  }
-  return sum;
-}
-
-function toBlobBuffer(vec: Float32Array): Buffer {
-  return Buffer.from(vec.buffer, vec.byteOffset, vec.byteLength);
-}
-
-function fromBlobBuffer(buf: Buffer): Float32Array {
-  const copy = new Uint8Array(buf.byteLength);
-  copy.set(buf);
-  return new Float32Array(copy.buffer);
 }
 
 /**
@@ -125,7 +92,7 @@ export class VectorsSqliteEngine {
           entry.passageHash,
           entry.modelId,
           normalized.length,
-          toBlobBuffer(normalized),
+          toVectorBlob(normalized),
           entry.updatedAt ?? now,
         );
         written += 1;
@@ -235,7 +202,7 @@ export class VectorsSqliteEngine {
 
     const hits: VectorSimilarityHit[] = [];
     for (const row of rows) {
-      const vec = fromBlobBuffer(row.vector_blob);
+      const vec = fromVectorBlob(row.vector_blob);
       const score = dotProduct(normalizedQuery, vec);
       if (Number.isFinite(score) && score > 0) {
         hits.push({ passage_id: row.passage_id, score });
