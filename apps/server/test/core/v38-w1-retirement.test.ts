@@ -91,12 +91,13 @@ describe("v3.8 W1 整链退役回归（ADR-123）", () => {
         ["GET", "/api/assist/graph/components"],
         ["GET", "/api/assist/graph/far-cluster-hints"],
         ["GET", "/api/assist/concept-group-summaries"],
+        ["PATCH", "/api/settings/ai-preferences"],
       ];
 
       for (const [method, url] of retiredRequests) {
         const res = await app.request(url, {
           method,
-          ...(method === "POST"
+          ...(method === "POST" || method === "PATCH"
             ? { headers: { "content-type": "application/json" }, body: "{}" }
             : {}),
         });

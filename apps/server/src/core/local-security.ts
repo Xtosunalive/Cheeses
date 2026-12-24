@@ -127,6 +127,7 @@ export class LocalSecurityManager {
       );
     }
 
+    stripRetiredAiOverrideKeys(parsedJson);
     const parsed = LocalSecurityFileSchema.safeParse(parsedJson);
     if (!parsed.success) {
       const first = parsed.error.issues[0];
@@ -212,10 +213,7 @@ export class LocalSecurityManager {
       ...(nextDefault ? { default_model: nextDefault } : {}),
       overrides: nextOverrides,
     };
-    const nextEmbeddingEnabled =
-      patch.embedding_index_enabled !== undefined
-        ? patch.embedding_index_enabled
-        : current.embedding_index_enabled;
+    const nextEmbeddingEnabled = patch.embedding_index_enabled ?? current.embedding_index_enabled;
     this.persistFile({
       ...current,
       ai_models: nextAiModels,
@@ -239,13 +237,6 @@ export class LocalSecurityManager {
   /** v3.8 W2（AC-R9-17）：读取当前库是否显式开启后台向量索引（默认关闭 false）。 */
   isEmbeddingIndexEnabled(): boolean {
     return this.load().embedding_index_enabled === true;
-  }
-
-  /** v3.8 W2（AC-R9-17）：按库显式开启/关闭后台向量索引，0600 落盘。 */
-  setEmbeddingIndexEnabled(enabled: boolean): boolean {
-    const current = this.load();
-    this.persistFile({ ...current, embedding_index_enabled: enabled });
-    return enabled;
   }
 
   // --- v3.7 W3（ADR-122）：自动整理持续许可与库运行态代次（委托给许可文件存取） ---
@@ -374,4 +365,12 @@ export class LocalSecurityManager {
     this.cache = next;
     return next;
   }
+}
+
+function stripRetiredAiOverrideKeys(raw: unknown): void {
+  const overrides = (raw as { ai_models?: { overrides?: Record<string, unknown> } })?.ai_models
+    ?.overrides;
+  if (!overrides || typeof overrides !== "object" || Array.isArray(overrides)) return;
+  Reflect.deleteProperty(overrides, "clustering");
+  Reflect.deleteProperty(overrides, "wiki");
 }

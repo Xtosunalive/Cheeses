@@ -33,7 +33,7 @@ function clearEnv(env: Record<string, string>): void {
 }
 
 describe("AiService.getStatus（M8 诚实态）", () => {
-  it("models 三槽位、last_run=null、pending_delta 计数、ai_preferences 缺省", async () => {
+  it("models 单槽位（discovery）、last_run=null、pending_delta 计数（无 ai_preferences）", async () => {
     const vault = createTempVault("cheeses-ai-status-");
     const store = new SqliteFtsReadModelStore(vault.realDir);
     const security = new LocalSecurityManager(vault.realDir);
@@ -42,17 +42,11 @@ describe("AiService.getStatus（M8 诚实态）", () => {
       const env = makeSlotEnv();
       applyEnv(env);
       const status = ai.getStatus();
-      expect(status.models.length).toBe(4);
+      expect(status.models.length).toBe(2);
       expect(status.models.find((m) => m.task === "discovery")?.enabled).toBe(true);
-      expect(status.models.find((m) => m.task === "clustering")?.enabled).toBe(false);
       expect(status.last_run).toBeNull(); // M8 期发现管线未上线：null 是诚实态
       expect(status.pending_delta_docs_count).toBe(0);
-      expect(status.ai_preferences).toEqual({
-        enable_synonym_clustering: true,
-        enable_relation_candidates: true,
-        discovery_prompt_prefix: "",
-        wiki_prompt_prefix: "",
-      });
+      expect("ai_preferences" in status).toBe(false);
       // 0 明文密钥
       expect(JSON.stringify(status)).not.toContain("sk-test-do-not-use");
       clearEnv(env);

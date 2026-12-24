@@ -737,7 +737,6 @@ describe("packages/shared contracts", () => {
       CHEESES_AI_DISCOVERY_MODEL: "qwen2.5:14b",
       CHEESES_AI_DISCOVERY_API_KEY_VAR: "LOCAL_KEY",
       LOCAL_KEY: "secret-value",
-      CHEESES_AI_WIKI_BASE_URL: "https://api.openai.com/v1",
       CHEESES_AI_TIMEOUT_MS: "30000",
     };
     expect(resolveAiModelSlotFromEnv("discovery", env)).toEqual({
@@ -748,8 +747,8 @@ describe("packages/shared contracts", () => {
       api_key_configured: true,
       enabled: true,
     });
-    expect(resolveAiModelSlotFromEnv("clustering", env).enabled).toBe(false);
-    expect(resolveAiModelSlotFromEnv("wiki", env).api_key_configured).toBe(false);
+    expect(resolveAiModelSlotFromEnv("discovery", {}).enabled).toBe(false);
+    expect(resolveAiModelSlotFromEnv("discovery", {}).api_key_configured).toBe(false);
     expect(readAiTimeoutMs(env)).toBe(30000);
     expect(readAiTimeoutMs({})).toBe(DEFAULT_AI_TIMEOUT_MS);
     expect(readAiTimeoutMs({ CHEESES_AI_TIMEOUT_MS: "abc" })).toBe(DEFAULT_AI_TIMEOUT_MS);
@@ -852,7 +851,6 @@ describe("packages/shared contracts", () => {
         models: [],
         last_run: null,
         pending_delta_docs_count: 0,
-        ai_preferences: {},
       }).success,
     ).toBe(true);
 

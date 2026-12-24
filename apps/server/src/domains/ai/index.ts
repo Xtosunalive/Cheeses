@@ -1,9 +1,7 @@
 import {
   type AiLastRunSummary,
-  type AiPreferences,
   type AiStatusResponse,
   CheesesError,
-  DEFAULT_AI_PREFERENCES,
   type TestAiModelRequest,
   type TestAiModelResponse,
   type UpdateAiModelsRequest,
@@ -35,7 +33,7 @@ import {
  * AI 引擎域门面（M8：模型槽位状态 + 连通实测；ADR-051 / 契约 07 §2.2）：
  * - `GET /api/ai/status`：`.env` 脱敏槽位（每次现读 env）+ `last_run`（M8 期
  *   发现管线未上线，返回 null 是诚实态）+ `pending_delta_docs_count`
- *   （`sync_status='drifted' && ai_batch_allowed=1` 计数）+ `ai_preferences`；
+ *   （`sync_status='drifted' && ai_batch_allowed=1` 计数）；
  * - `POST /api/ai/models/test`：按任务实测连通，**绝不静默回落**；未配置/端点错误
  *   均以 200 契约形态 `{ ok:false, error }` 明确报出缺失/出错键位（UI 单形态消费）；
  *   两次连通测试调用（无论成败）均写 `ai_audit_logs`（category llm_call，不含正文）。
@@ -135,8 +133,6 @@ export class AiService {
       }
     }
 
-    const aiPreferences: AiPreferences =
-      this.store.getOntology().ai_preferences ?? DEFAULT_AI_PREFERENCES;
     const embSummary = this.embeddingStatusReader?.();
     return {
       models,
@@ -153,7 +149,6 @@ export class AiService {
             embedding_last_error: embSummary.last_error,
           }
         : {}),
-      ai_preferences: aiPreferences,
     };
   }
 

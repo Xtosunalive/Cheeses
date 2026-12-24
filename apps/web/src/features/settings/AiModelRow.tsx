@@ -14,9 +14,7 @@ import { Save } from "lucide-react";
 import { useState } from "react";
 
 const TASK_LABELS: Record<AiTask, string> = {
-  discovery: "概念提炼",
-  clustering: "同义归并",
-  wiki: "综述起草",
+  discovery: "证据自动整理",
   embedding: "语义检索模型",
 };
 

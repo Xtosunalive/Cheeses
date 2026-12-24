@@ -94,7 +94,7 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
         <Alert
           type="warning"
           showIcon
-          title="发现模型未配置，请先在「模型」页填写。"
+          title="自动整理模型未配置，请先在「模型」页填写。"
           action={
             onNavigatePanel ? (
               <Button

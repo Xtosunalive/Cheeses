@@ -190,7 +190,6 @@ export const API_PATHS = {
   SETTINGS_AUDIT_RETENTION: "/api/settings/audit-retention",
   AUDIT_LOGS: "/api/audit/logs",
 
-  SETTINGS_AI_PREFERENCES: "/api/settings/ai-preferences",
   SETTINGS_AI_MODELS: "/api/settings/ai-models",
 
   // --- v1.3 新增（ADR-073 / 契约 07 §2.1：独立访问策略 ai_processing 与 mcp_exposure） ---

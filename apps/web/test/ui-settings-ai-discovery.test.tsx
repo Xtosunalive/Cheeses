@@ -33,7 +33,6 @@ vi.mock("@/lib/api-client", () => ({
   apiClient: {
     getAiStatus: vi.fn(),
     runAiDiscovery: vi.fn(),
-    updateAiPreferences: vi.fn(),
     getAccessPolicy: vi.fn(),
     updateAccessPolicy: vi.fn(),
     getDocumentsTree: vi.fn(),
@@ -50,31 +49,9 @@ const AI_STATUS_READY: AiStatusResponse = {
       api_key_configured: true,
       enabled: true,
     },
-    {
-      task: "clustering",
-      base_url: "",
-      model: "",
-      api_key_var: "",
-      api_key_configured: false,
-      enabled: false,
-    },
-    {
-      task: "wiki",
-      base_url: "",
-      model: "",
-      api_key_var: "",
-      api_key_configured: false,
-      enabled: false,
-    },
   ],
   last_run: null,
   pending_delta_docs_count: 3,
-  ai_preferences: {
-    enable_synonym_clustering: true,
-    enable_relation_candidates: true,
-    discovery_prompt_prefix: "",
-    wiki_prompt_prefix: "",
-  },
 };
 
 const AI_STATUS_SLOT_DISABLED: AiStatusResponse = {
@@ -156,10 +133,6 @@ describe("SPEC settings → 语义编译 panel (M9 / ADR-058 / ADR-064 / ADR-073
     setupDomShims();
     vi.mocked(apiClient.getAiStatus).mockReset();
     vi.mocked(apiClient.getAiStatus).mockResolvedValue(AI_STATUS_READY);
-    vi.mocked(apiClient.updateAiPreferences).mockReset();
-    vi.mocked(apiClient.updateAiPreferences).mockImplementation(async (patch) => ({
-      ai_preferences: { ...AI_STATUS_READY.ai_preferences, ...patch },
-    }));
     vi.mocked(apiClient.getAccessPolicy).mockReset();
     vi.mocked(apiClient.getAccessPolicy).mockResolvedValue(accessPolicyResponse());
     vi.mocked(apiClient.updateAccessPolicy).mockReset();
@@ -219,7 +192,7 @@ describe("SPEC settings → 语义编译 panel (M9 / ADR-058 / ADR-064 / ADR-073
     mount(<AiDiscoveryPanel onNavigatePanel={onNavigatePanel} />);
 
     const hint = await screen.findByTestId("ai-discovery-slot-disabled-hint");
-    expect(hint.textContent).toContain("发现模型未配置");
+    expect(hint.textContent).toContain("自动整理模型未配置");
     const panel = screen.getByTestId("settings-ai-discovery-panel");
     // 对齐 auto-ontology SemanticCompilationForm：上游未配模型时隐藏下游全部卡片
     expect(within(panel).queryByTestId("ai-scope-card")).toBeNull();
