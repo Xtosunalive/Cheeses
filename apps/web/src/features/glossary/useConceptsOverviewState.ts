@@ -9,11 +9,9 @@ import type {
 } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { collectClusterPendingKeys } from "./SynonymClusterGroups";
 import {
   computeGroupGridLayout,
   isConceptOverviewLocalGroupBy,
-  isPendingCardIncluded,
   useGroupModalRestore,
   useMeasuredSize,
 } from "./concept-overview-layout";
@@ -109,13 +107,7 @@ export function useConceptsOverviewState(params: {
     items,
     serverGroups: groups,
   });
-  const clusters = listQuery.data?.clusters ?? [];
-  const showClusters = status === "pending" && clusters.length > 0;
-  const excludedPendingKeys = useMemo(() => collectClusterPendingKeys(clusters), [clusters]);
-  const visibleItems = useMemo(
-    () => items.filter(isPendingCardIncluded(excludedPendingKeys)),
-    [items, excludedPendingKeys],
-  );
+  const visibleItems = items;
   const groupDomainNames = useMemo(() => resolveGroupDomainNames(groups), [groups]);
 
   const isGridTab = status === "all" || status === "certified";
@@ -187,9 +179,6 @@ export function useConceptsOverviewState(params: {
     items,
     displayGroups,
     groupSummaryTotalsByKey,
-    clusters,
-    showClusters,
-    excludedPendingKeys,
     visibleItems,
     groupDomainNames,
     isGridTab,

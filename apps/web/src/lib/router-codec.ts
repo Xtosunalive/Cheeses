@@ -85,13 +85,13 @@ export function parseHashRoute(rawHash: string): AppRoute {
   const [pathPartRaw, queryPart = ""] = cleaned.split("?");
   const pathPart = (pathPartRaw ?? "").replace(/\/+$/, "");
 
-  if (pathPart === "/search") {
+  if (pathPart === "" || pathPart === "/" || pathPart === "/search") {
     const params = new URLSearchParams(queryPart);
     const q = params.get("q") || undefined;
     return { view: "search", ...(q ? { q } : {}) };
   }
 
-  if (pathPart === "" || pathPart === "/" || pathPart === "/glossary") {
+  if (pathPart === "/glossary") {
     const params = new URLSearchParams(queryPart);
     const domain = params.get("domain") || undefined;
     const pending = params.get("pending") === "1" ? true : undefined;
@@ -174,7 +174,7 @@ export function parseHashRoute(rawHash: string): AppRoute {
     return { view: "governance", ...(tab ? { tab } : {}) };
   }
 
-  return { view: "glossary" };
+  return { view: "search" };
 }
 
 /**

@@ -21,7 +21,6 @@ export const queryKeys = {
   conceptDetail: (id: string) => ["concept-detail", id] as const,
   conceptWakeup: (id: string) => ["concept-wakeup", id] as const,
   pendingConceptDetail: (pendingKey: string) => ["pending-concept-detail", pendingKey] as const,
-  pendingRelations: ["pending-relations"] as const,
   /** GET /api/documents/tree：键含 dir_path / drifted_only / include_blacklisted 全量筛选。 */
   documentsTree: (query?: DocumentsTreeQueryKey) => ["documents-tree", query ?? {}] as const,
   documentDetail: (id: string) => ["document-detail", id] as const,
@@ -32,7 +31,6 @@ export const queryKeys = {
   /** v1.3（ADR-073）：GET/PATCH /api/settings/access-policy 生效态访问策略。 */
   accessPolicy: ["access-policy"] as const,
   aiStatus: ["ai-status"] as const,
-  discoveryJobLatest: ["discovery-job-latest"] as const,
   securitySettings: ["security-settings"] as const,
   auditLogs: (query?: AuditLogsQueryKey) => ["audit-logs", query ?? {}] as const,
   // --- v1.0 M10 本机 MCP（连接信息 / 单行可答性预检试测） ---

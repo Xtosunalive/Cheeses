@@ -14,7 +14,6 @@ import {
   upsertPendingOp,
 } from "./sqlite-ai-ops.js";
 import { SqliteAiProposalEngine } from "./sqlite-ai-proposal-engine.js";
-import { SqliteDiscoveryJobEngine } from "./sqlite-discovery-jobs-ops.js";
 import {
   type FtsDocumentMatchRow,
   matchConceptIdsOp,
@@ -73,8 +72,7 @@ export class SqliteIndexEngine {
     () => this.db,
     (reason) => this.markNeedsRebuild(reason),
   );
-  /** v3.0 M22 异步发现作业与 v3.6 M35 原段索引组合件（惰性取当前连接）。 */
-  readonly discoveryJobs = new SqliteDiscoveryJobEngine(() => this.db);
+  /** v3.6 M35 原段索引组合件（惰性取当前连接）。 */
   readonly passages = new SqlitePassageEngine(() => this.db);
 
   private constructor(
@@ -297,7 +295,6 @@ export class SqliteIndexEngine {
 
   // --- v1.0 AI 提案与审计 + M9 提案写读原语（自绑定别名转发，方法名与行为不变） ---
 
-  pruneSupersededLlmPendings = this.proposals.pruneSupersededLlmPendings;
   pruneExpiredAuditLogs = this.proposals.pruneExpiredAuditLogs;
   appendAiAuditLog = this.proposals.appendAiAuditLog;
   listRecentAuditLogs = this.proposals.listRecentAuditLogs;
@@ -305,30 +302,12 @@ export class SqliteIndexEngine {
   readDocumentPiiMarks = this.proposals.readDocumentPiiMarks;
   listAllPendingRows = this.proposals.listAllPendingRows;
   updatePendingEvidence = this.proposals.updatePendingEvidence;
-  insertPendingWithClusterCleanup = this.proposals.insertPendingWithClusterCleanup;
   removePendingsWithCascade = this.proposals.removePendingsWithCascade;
-  promotePendingEndpoint = this.proposals.promotePendingEndpoint;
-  /** P2 归并采纳原子化（单事务），store 层 / command-proposals 经此调用。 */
-  applyClusterMergePending = this.proposals.applyClusterMergePending;
-  insertSynonymCluster = this.proposals.insertSynonymCluster;
-  listSynonymClusters = this.proposals.listSynonymClusters;
-  deleteSynonymCluster = this.proposals.deleteSynonymCluster;
-  insertPendingRelation = this.proposals.insertPendingRelation;
-  listPendingRelations = this.proposals.listPendingRelations;
-  getPendingRelation = this.proposals.getPendingRelation;
-  deletePendingRelation = this.proposals.deletePendingRelation;
-  updatePendingRelationEvidence = this.proposals.updatePendingRelationEvidence;
-  upsertWikiDraft = this.proposals.upsertWikiDraft;
-  getWikiDraftByConcept = this.proposals.getWikiDraftByConcept;
-  getWikiDraft = this.proposals.getWikiDraft;
-  deleteWikiDraft = this.proposals.deleteWikiDraft;
   insertAiRun = this.proposals.insertAiRun;
   getLatestCompletedRun = this.proposals.getLatestCompletedRun;
   updateAiRunStatus = this.proposals.updateAiRunStatus;
   /** v3.7 W3：启动清扫把遗留 running 的证据整理 ai_runs 标中断（绝不自动续跑）。 */
   markEvidenceRunsInterrupted = this.proposals.markEvidenceRunsInterrupted;
-  /** v2.1 M19：清退超龄 Wiki 草稿（契约 06 §5.6）。 */
-  purgeExpiredWikiDrafts = this.proposals.purgeExpiredWikiDrafts;
 
   /**
    * Full rebuild: wipes truth-projection tables (preserving `sync_logs` on healthy cycles);

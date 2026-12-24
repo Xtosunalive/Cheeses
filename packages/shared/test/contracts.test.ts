@@ -23,7 +23,6 @@ import {
   DOMAIN_COLORS,
   DecisionEntrySchema,
   DeletePiiItemRequestSchema,
-  DiscoveryRunRequestSchema,
   DocumentDetailResponseSchema,
   DocumentResolvedDomainSchema,
   DocumentsTreeQuerySchema,
@@ -43,7 +42,6 @@ import {
   MCP_TOOL_NAME_SET,
   OntologyFileSchema,
   PendingConceptOriginSchema,
-  PendingRelationSchema,
   PiiConfigSchema,
   PiiCustomItemSchema,
   RelationTypeDefSchema,
@@ -54,7 +52,6 @@ import {
   SecuritySettingsResponseSchema,
   SourceDocumentSchema,
   SyncLogEntrySchema,
-  SynonymClusterSchema,
   SystemStatusResponseSchema,
   TagDefSchema,
   TestAiModelRequestSchema,
@@ -67,8 +64,6 @@ import {
   UpdatePiiSettingsRequestSchema,
   UpdateWatcherRequestSchema,
   WakeupSuggestionSchema,
-  WikiDraftRequestSchema,
-  WikiDraftSchema,
   acyclicRelationTypeKeys,
   apiPathHelpers,
   assertWriteRole,
@@ -892,46 +887,6 @@ describe("packages/shared contracts", () => {
       "skipped_pii",
     ]);
 
-    const cluster = SynonymClusterSchema.parse({
-      cluster_id: "cl-1",
-      run_id: "run-1",
-      target_mode: "merge_pending",
-      primary_key: "p-1",
-      member_pending_keys: ["p-1"],
-      created_at: "2026-12-03T00:00:00.000Z",
-    });
-    expect(cluster.rationale).toBe("");
-    expect(SynonymClusterSchema.safeParse({ ...cluster, target_mode: "retire" }).success).toBe(
-      false,
-    );
-
-    const relation = PendingRelationSchema.parse({
-      pending_rel_id: "pr-1",
-      run_id: "run-1",
-      source_ref_kind: "concept",
-      source_ref: "c-1",
-      source_name: "Kafka",
-      target_ref_kind: "pending",
-      target_ref: "p-1",
-      target_name: "死信队列",
-      relation_type: "DEPENDS_ON",
-      rationale: "占位",
-      created_at: "2026-12-03T00:00:00.000Z",
-    });
-    expect(relation.evidence).toEqual([]);
-
-    const draft = WikiDraftSchema.parse({
-      draft_id: "wd-1",
-      concept_id: "c-1",
-      run_id: "run-1",
-      draft_markdown: "草稿",
-      draft_sha256: "sha256:d",
-      base_file_sha256: "sha256:b",
-      suggested_mode: "fill",
-      created_at: "2026-12-03T00:00:00.000Z",
-    });
-    expect(WikiDraftSchema.safeParse({ ...draft, suggested_mode: "replace" }).success).toBe(false);
-
     const audit = AiAuditLogSchema.parse({
       id: 1,
       category: "llm_call",
@@ -1131,28 +1086,7 @@ describe("packages/shared contracts", () => {
     expect(UpdateAccessPolicyResponseSchema.parse(patchResp)).toEqual(patchResp);
   });
 
-  it("adds one_time_consent to discovery/wiki requests and AI_CONSENT_REQUIRED to the error registry (v1.3)", () => {
-    const discovery = DiscoveryRunRequestSchema.parse({
-      scope: "document",
-      document_id: "doc-1",
-      one_time_consent: true,
-    });
-    expect(discovery.one_time_consent).toBe(true);
-    // 缺省合法（白名单内直通不需要确认）。
-    expect(
-      DiscoveryRunRequestSchema.parse({ scope: "incremental_authorized" }).one_time_consent,
-    ).toBeUndefined();
-    expect(
-      DiscoveryRunRequestSchema.safeParse({ scope: "document", one_time_consent: "yes" }).success,
-    ).toBe(false);
-
-    const wiki = WikiDraftRequestSchema.parse({ concept_id: "c-1", one_time_consent: true });
-    expect(wiki.one_time_consent).toBe(true);
-    expect(WikiDraftRequestSchema.parse({ concept_id: "c-1" }).one_time_consent).toBeUndefined();
-    expect(
-      WikiDraftRequestSchema.safeParse({ concept_id: "c-1", one_time_consent: 1 }).success,
-    ).toBe(false);
-
+  it("keeps AI_CONSENT_REQUIRED in the error registry (v1.3)", () => {
     // 错误码全量覆盖：新增 AI_CONSENT_REQUIRED（403）后注册表仍与枚举严格对齐。
     expect(ErrorCodeSchema.options).toContain("AI_CONSENT_REQUIRED");
     expect(Object.keys(ERROR_REGISTRY).sort()).toEqual([...ErrorCodeSchema.options].sort());

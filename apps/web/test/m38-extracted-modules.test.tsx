@@ -37,7 +37,6 @@ const stubDetail: ConceptDetailResponse = {
   all_sources_removed: false,
   evidence: [],
   relations: [],
-  pending_relations: [],
 };
 
 function EditorHarness(props: { onTitleResolved: (t: string) => void }) {

@@ -364,7 +364,6 @@
         "apps/server/src/boot/sandbox.ts",
         "apps/server/src/domains/documents/detail-domain-policy.ts",
         "apps/server/src/core/source-tags.ts",
-        "apps/server/src/core/loader-wiki-sources.ts",
         "apps/server/src/domains/documents/detail.ts",
         "apps/server/src/core/loader-current-source.ts",
         "apps/server/src/domains/documents/document-mentions.ts",
@@ -376,7 +375,6 @@
         "apps/server/test/api/m6-disambiguation-and-grouping.test.ts",
         "apps/server/test/api/document-detail-pending.test.ts",
         "apps/server/test/api/m16-glossary-and-isolation.test.ts",
-        "apps/server/test/domains/ai/wiki-drafter.test.ts",
         "apps/server/test/domains/document-mentions.test.ts",
         "apps/server/test/core/loader-validator.test.ts"
       ],
@@ -449,7 +447,10 @@
         "apps/server/src/core/sqlite-schema.ts",
         "apps/server/src/core/sqlite-store.ts",
         "apps/server/src/domains/system/service.ts",
-        "apps/server/src/core/json-helpers.ts"
+        "apps/server/src/core/json-helpers.ts",
+        "apps/server/src/core/sqlite-ai-ops.ts",
+        "apps/server/src/core/sqlite-ai-proposal-engine.ts",
+        "apps/server/src/core/sqlite-ai-schema.ts"
       ],
       "tests": [
         "apps/server/test/core/sqlite-store.test.ts",
@@ -982,20 +983,14 @@
           "text": "PendingConceptSchema"
         },
         {
-          "file": "packages/shared/src/ai-proposals.ts",
-          "text": "PendingRelationSchema"
-        },
-        {
           "file": "packages/shared/src/api/concepts.ts",
           "text": "StashPendingConceptRequestSchema"
         }
       ],
       "protected_paths": [
-        "apps/server/src/core/sqlite-pending-relation-ops.ts",
         "apps/server/src/core/sqlite-store-proposals.ts",
         "apps/server/src/core/projection-pending-cards.ts",
         "apps/server/src/core/pending-domain-suggestion.ts",
-        "apps/server/src/domains/ontology/proposal-service.ts",
         "apps/server/src/routes/concepts.ts",
         "apps/server/src/routes/relations.ts",
         "packages/shared/src/api/relations.ts",
@@ -1005,15 +1000,14 @@
         "packages/shared/src/entities.ts",
         "packages/shared/src/ai-proposals.ts",
         "packages/shared/src/api/concepts.ts",
-        "apps/server/src/domains/ontology/synonym-cluster-visibility.ts"
+        "apps/server/src/domains/ontology/pending-concepts-service.ts"
       ],
       "tests": [
         "apps/server/test/api/m14b-stash-and-relations.test.ts",
         "apps/server/test/api/m14c-batch-pending.test.ts",
         "apps/server/test/core/sqlite-pending-projection.test.ts",
         "apps/server/test/core/m18-ownerless-pending-isolation.test.ts",
-        "apps/server/test/api/document-ignore-quarantine.test.ts",
-        "apps/server/test/api/m9-proposals.test.ts"
+        "apps/server/test/api/document-ignore-quarantine.test.ts"
       ],
       "contracts": [
         "docs/contracts/01-需求与黄金剧本.md",
@@ -1366,21 +1360,15 @@
         {
           "file": "apps/server/src/core/concept-evidence-paths.ts",
           "text": "realignStoredEvidencePaths"
-        },
-        {
-          "file": "apps/server/src/domains/ai/discovery-gates.ts",
-          "text": "checkLlmEvidence"
         }
       ],
       "protected_paths": [
         "apps/server/src/domains/documents/scan.ts",
-        "apps/server/src/core/loader-wiki-sources.ts",
         "packages/shared/src/entities.ts",
         "packages/shared/src/evidence.ts",
         "apps/server/src/core/validator-ai.ts",
         "apps/server/src/core/evidence-paths.ts",
-        "apps/server/src/core/concept-evidence-paths.ts",
-        "apps/server/src/domains/ai/discovery-gates.ts"
+        "apps/server/src/core/concept-evidence-paths.ts"
       ],
       "tests": [
         "apps/server/test/core/validator-ai.test.ts",
@@ -1523,8 +1511,7 @@
       "tests": [
         "apps/server/test/core/policy.test.ts",
         "apps/server/test/core/loader-policy-migration.test.ts",
-        "apps/server/test/api/access-policy.test.ts",
-        "tests/e2e/m13-policy-decoupling.spec.ts"
+        "apps/server/test/api/access-policy.test.ts"
       ],
       "contracts": [
         "docs/contracts/01-需求与黄金剧本.md",
@@ -1573,7 +1560,6 @@
         }
       ],
       "protected_paths": [
-        "apps/server/src/domains/ai/org-pii-bridge.ts",
         "apps/server/src/domains/org/pii-projection.ts",
         "apps/server/src/domains/ai/model-config.ts",
         "apps/server/src/core/local-security.ts",
@@ -1626,32 +1612,27 @@
       ],
       "anchors": [
         {
-          "file": "apps/server/src/domains/ai/discovery-scope-resolve.ts",
-          "text": "resolveAuthorizedScopeDocuments"
+          "file": "packages/shared/src/ai-models.ts",
+          "text": "AI_TASKS"
         },
         {
-          "file": "apps/server/src/domains/ai/grounding-retriever.ts",
-          "text": "retrieveGroundingConcepts"
+          "file": "apps/server/src/domains/ai/model-config.ts",
+          "text": "resolveEffectiveModelConfig"
         },
         {
-          "file": "packages/shared/src/api/ai.ts",
-          "text": "DiscoveryRunRequestSchema"
+          "file": "apps/server/src/domains/ai/index.ts",
+          "text": "AiService"
         }
       ],
       "protected_paths": [
-        "apps/server/src/domains/ai/discovery-stage-scope.ts",
         "apps/server/src/domains/ai/llm-client.ts",
         "apps/server/src/domains/ai/prompt-fence.ts",
         "apps/server/src/routes/ai.ts",
-        "apps/server/src/domains/ai/discovery-scope-resolve.ts",
-        "apps/server/src/domains/ai/grounding-retriever.ts",
-        "packages/shared/src/api/ai.ts"
+        "packages/shared/src/api/ai.ts",
+        "apps/server/src/domains/ai/watermark.ts"
       ],
       "tests": [
-        "apps/server/test/domains/ai/discovery-scope-stage.test.ts",
-        "apps/server/test/api/access-policy.test.ts",
-        "apps/server/test/domains/ai/prompt-fence.test.ts",
-        "tests/eval/discovery-grounding.test.ts"
+        "apps/server/test/api/access-policy.test.ts"
       ],
       "contracts": [
         "docs/contracts/01-需求与黄金剧本.md",
@@ -1666,245 +1647,6 @@
         "access.policy",
         "privacy.pii",
         "source.visibility"
-      ]
-    },
-    {
-      "id": "ai.discovery",
-      "name": "模型发现作业、水位、缓存与候选持久化",
-      "status": "implemented",
-      "domain": "ai",
-      "requirements": [
-        "R4",
-        "R9",
-        "R19"
-      ],
-      "d_elements": [
-        "01",
-        "02",
-        "03",
-        "04",
-        "05",
-        "06",
-        "07"
-      ],
-      "anchors": [
-        {
-          "file": "apps/server/src/domains/ai/discovery-pipeline.ts",
-          "text": "DiscoveryPipeline"
-        },
-        {
-          "file": "apps/server/src/domains/ai/discovery-job-runner.ts",
-          "text": "DiscoveryJobRunner"
-        },
-        {
-          "file": "apps/server/src/domains/ai/discovery-stage-watermarks.ts",
-          "text": "filterDiscoveryCandidates"
-        },
-        {
-          "file": "apps/server/src/domains/ai/discovery-chunk-cache.ts",
-          "text": "computeDiscoveryPromptVer"
-        },
-        {
-          "file": "apps/server/src/domains/ai/discovery-persist.ts",
-          "text": "gateAndStoreConcept"
-        },
-        {
-          "file": "apps/server/src/core/sqlite-ai-schema.ts",
-          "text": "CREATE TABLE IF NOT EXISTS ai_runs"
-        },
-        {
-          "file": "packages/shared/src/api/ai.ts",
-          "text": "DiscoveryJobResponseSchema"
-        },
-        {
-          "file": "apps/server/src/domains/ai/watermark.ts",
-          "text": "classifyDocCompileState"
-        },
-        {
-          "file": "apps/server/src/core/sqlite-ai-schema.ts",
-          "text": "CREATE TABLE IF NOT EXISTS discovery_chunk_cache"
-        }
-      ],
-      "protected_paths": [
-        "apps/server/src/domains/ai",
-        "apps/server/src/core/sqlite-ai-ops.ts",
-        "apps/server/src/core/sqlite-ai-runs-ops.ts",
-        "apps/server/src/core/sqlite-ai-proposal-engine.ts",
-        "apps/server/src/core/sqlite-discovery-jobs-ops.ts",
-        "apps/server/src/routes/ai.ts",
-        "packages/shared/src/discovery-jobs.ts",
-        "packages/shared/src/ai-proposals.ts",
-        "apps/server/src/core/sqlite-ai-schema.ts",
-        "packages/shared/src/api/ai.ts"
-      ],
-      "tests": [
-        "apps/server/test/domains/ai/discovery-pipeline.test.ts",
-        "apps/server/test/domains/ai/discovery-stages.test.ts",
-        "apps/server/test/domains/ai/m22-discovery-jobs.test.ts",
-        "apps/server/test/api/m22-discovery-jobs-route.test.ts",
-        "apps/server/test/core/sqlite-ai-store.test.ts"
-      ],
-      "contracts": [
-        "docs/contracts/01-需求与黄金剧本.md",
-        "docs/contracts/06-数据结构与存储.md",
-        "docs/contracts/07-交互动作与接口视觉.md",
-        "docs/contracts/12-决策台账ADR.md"
-      ],
-      "invariants": [
-        "异步作业单飞，只计已提交进度，失败有限重试，重启中断遗留任务",
-        "按现有发现水位过滤，块缓存区分内容、模型和提示版本",
-        "模型候选经证据及端点校验写派生区，保留运行审计"
-      ],
-      "depends_on": [
-        "ai.scope",
-        "candidates.pending",
-        "evidence.validation",
-        "source.sync"
-      ],
-      "co_review": [
-        "governance.lifecycle"
-      ]
-    },
-    {
-      "id": "ai.wiki",
-      "name": "Wiki 草稿生成、核源与应用",
-      "status": "implemented",
-      "domain": "ai",
-      "requirements": [
-        "R1",
-        "R9"
-      ],
-      "d_elements": [
-        "01",
-        "02",
-        "03",
-        "04",
-        "06",
-        "07"
-      ],
-      "anchors": [
-        {
-          "file": "apps/server/src/domains/ai/wiki-drafter.ts",
-          "text": "WikiDrafter"
-        },
-        {
-          "file": "apps/server/src/core/loader-wiki-sources.ts",
-          "text": "verifyWikiSources"
-        },
-        {
-          "file": "packages/shared/src/api/wiki.ts",
-          "text": "WikiApplyRequestSchema"
-        }
-      ],
-      "protected_paths": [
-        "apps/server/src/domains/ai/wiki-drafter-support.ts",
-        "apps/server/src/core/command-wiki.ts",
-        "apps/server/src/routes/ai.ts",
-        "apps/server/src/routes/concepts.ts",
-        "apps/server/src/domains/ai/wiki-drafter.ts",
-        "apps/server/src/core/loader-wiki-sources.ts",
-        "packages/shared/src/api/wiki.ts"
-      ],
-      "tests": [
-        "apps/server/test/domains/ai/wiki-drafter.test.ts",
-        "apps/server/test/core/validator-ai.test.ts",
-        "tests/e2e/m9-ai-discovery-wiki.spec.ts"
-      ],
-      "contracts": [
-        "docs/contracts/01-需求与黄金剧本.md",
-        "docs/contracts/06-数据结构与存储.md",
-        "docs/contracts/07-交互动作与接口视觉.md"
-      ],
-      "invariants": [
-        "生成前核对交互授权，草稿独立于正式概念页",
-        "应用时核来源、草稿和文件指纹，冲突保留手写正文"
-      ],
-      "depends_on": [
-        "access.policy",
-        "privacy.pii",
-        "ontology.concepts"
-      ],
-      "co_review": [
-        "governance.lifecycle"
-      ]
-    },
-    {
-      "id": "assist.governance",
-      "name": "去重、建图建议、预览和清理",
-      "status": "implemented",
-      "domain": "assist",
-      "requirements": [
-        "R2",
-        "R3",
-        "R4",
-        "R12",
-        "R17",
-        "R18"
-      ],
-      "d_elements": [
-        "01",
-        "02",
-        "02.5",
-        "03",
-        "04",
-        "07"
-      ],
-      "anchors": [
-        {
-          "file": "apps/server/src/domains/assist/index.ts",
-          "text": "AssistService"
-        },
-        {
-          "file": "apps/server/src/domains/assist/dedupe-detector.ts",
-          "text": "scanDedupeCandidates"
-        },
-        {
-          "file": "apps/server/src/domains/assist/relation-suggester.ts",
-          "text": "scanRelationSuggestions"
-        },
-        {
-          "file": "apps/server/src/domains/assist/cleanup-scanner.ts",
-          "text": "scanCleanupItems"
-        },
-        {
-          "file": "apps/server/src/domains/governance/assist-adoption-service.ts",
-          "text": "AssistAdoptionService"
-        },
-        {
-          "file": "packages/shared/src/api/assist.ts",
-          "text": "DedupeCandidateSchema"
-        }
-      ],
-      "protected_paths": [
-        "apps/server/src/domains/assist",
-        "apps/server/src/routes/assist.ts",
-        "apps/server/src/core/command-assist.ts",
-        "packages/shared/src/api/assist-insights.ts",
-        "apps/server/src/domains/governance/assist-adoption-service.ts",
-        "packages/shared/src/api/assist.ts"
-      ],
-      "tests": [
-        "apps/server/test/domains/assist/dedupe-detector.test.ts",
-        "apps/server/test/domains/assist/relation-preview.test.ts",
-        "apps/server/test/domains/assist/relation-suggester.test.ts",
-        "apps/server/test/domains/assist/cleanup-scanner.test.ts",
-        "apps/server/test/domains/governance/assist-adoption.test.ts",
-        "apps/server/test/api/assist-routes.test.ts",
-        "apps/server/test/api/assist-cleanup-route.test.ts"
-      ],
-      "contracts": [
-        "docs/contracts/01-需求与黄金剧本.md",
-        "docs/contracts/07-交互动作与接口视觉.md",
-        "docs/contracts/12-决策台账ADR.md"
-      ],
-      "invariants": [
-        "确定性扫描只给建议，歧义对不得静默合并，建图先预览",
-        "采纳按风险分流到命令或提案，跨人沿用审批"
-      ],
-      "depends_on": [
-        "ontology.relations",
-        "candidates.pending",
-        "governance.proposals"
       ]
     },
     {
@@ -1935,19 +1677,12 @@
           "text": "TalosGovernanceGate"
         },
         {
-          "file": "apps/server/src/domains/governance/cross-user-routing.ts",
-          "text": "routeCrossAuthorSynonymClusterProposals"
-        },
-        {
           "file": "packages/shared/src/api/governance.ts",
           "text": "ReviewProposalRequestSchema"
         }
       ],
       "protected_paths": [
         "apps/server/src/domains/governance",
-        "apps/server/src/domains/ai/cross-user-growth.ts",
-        "apps/server/src/domains/ontology/concept-cross-user-projection.ts",
-        "apps/server/src/core/command-proposals.ts",
         "apps/server/src/core/collab-proposal-ops.ts",
         "apps/server/src/core/merge.ts",
         "apps/server/src/core/risk-policy.ts",
@@ -1959,8 +1694,7 @@
       "tests": [
         "apps/server/test/core/m17-merge-and-risk.test.ts",
         "apps/server/test/api/m17-governance.test.ts",
-        "apps/server/test/api/m17-security-and-validation.test.ts",
-        "apps/server/test/api/m18-cross-user-growth.test.ts"
+        "apps/server/test/api/m17-security-and-validation.test.ts"
       ],
       "contracts": [
         "docs/contracts/01-需求与黄金剧本.md",
@@ -2011,8 +1745,7 @@
       ],
       "tests": [
         "apps/server/test/core/lifecycle-sweep.test.ts",
-        "apps/server/test/api/m19-lifecycle-expired.test.ts",
-        "apps/server/test/domains/ai/m22-discovery-jobs.test.ts"
+        "apps/server/test/api/m19-lifecycle-expired.test.ts"
       ],
       "contracts": [
         "docs/contracts/01-需求与黄金剧本.md",
@@ -2310,7 +2043,6 @@
         "apps/server/src/domains/documents/evidence-scope-check.ts",
         "apps/server/src/domains/documents/evidence-recall-compose.ts",
         "apps/server/src/boot/evidence-organize-wiring.ts",
-        "apps/server/src/boot/ai-discovery-wiring.ts",
         "apps/server/src/domains/documents/evidence-job-queue.ts",
         "apps/server/src/domains/documents/evidence-job-execute.ts",
         "apps/server/src/domains/documents/evidence-prompt-budget.ts",
@@ -2345,7 +2077,6 @@
         "evidence.history",
         "evidence.validation",
         "passage.retrieval",
-        "ai.discovery",
         "source.visibility",
         "privacy.pii"
       ]
@@ -2786,7 +2517,6 @@
         "apps/web/src/features/glossary",
         "apps/web/src/features/governance",
         "apps/server/src/core/projection-concept-list.ts",
-        "apps/server/src/core/projection-group-summaries.ts",
         "apps/server/src/core/projection-groups.ts",
         "packages/shared/src/api/concepts.ts"
       ],
@@ -3031,7 +2761,6 @@
         "apps/server/test/core/docs-hygiene.test.ts",
         "apps/server/test/core/routes-audit.test.ts",
         "apps/server/test/core/ui-hygiene.test.ts",
-        "tests/eval/ai-adversarial.test.ts",
         "tests/eval/mcp-adversarial.test.ts"
       ],
       "contracts": [
@@ -3082,10 +2811,6 @@
           "text": "recomputedGroupStatus"
         },
         {
-          "file": "apps/server/src/domains/documents/evidence-discovery-supplement.ts",
-          "text": "createDiscoverySupplementService"
-        },
-        {
           "file": "apps/server/src/routes/documents.ts",
           "text": "DOCUMENT_EVIDENCE_PACK"
         },
@@ -3098,32 +2823,12 @@
           "text": "EvidenceOrganizeCard"
         },
         {
-          "file": "apps/server/src/boot/ai-discovery-wiring.ts",
-          "text": "bridgeHistorySupplement"
-        },
-        {
-          "file": "apps/server/src/boot/evidence-supplement-wiring.ts",
-          "text": "buildSupplementDeps"
-        },
-        {
           "file": "apps/web/src/features/sources/comparison-empty.tsx",
           "text": "comparisonEmptyHint"
         },
         {
           "file": "apps/server/src/core/collab-evidence-visibility-hook.ts",
           "text": "invalidateEventsOnAuthorChange"
-        },
-        {
-          "file": "apps/server/src/domains/documents/evidence-supplement-qualify.ts",
-          "text": "qualifySupplementCandidate"
-        },
-        {
-          "file": "apps/server/src/domains/documents/evidence-supplement-context.ts",
-          "text": "followingParagraphsIndependent"
-        },
-        {
-          "file": "apps/server/src/domains/ai/discovery-history-ground.ts",
-          "text": "groundDiscoveryOutputForHistory"
         },
         {
           "file": "apps/web/src/features/sources/comparison-topic.ts",
@@ -3133,20 +2838,12 @@
       "protected_paths": [
         "apps/server/src/core/collab-evidence-read-ops.ts",
         "apps/server/src/domains/documents/evidence-knowledge-pack.ts",
-        "apps/server/src/domains/documents/evidence-discovery-supplement.ts",
-        "apps/server/src/domains/documents/evidence-supplement-qualify.ts",
-        "apps/server/src/domains/documents/evidence-supplement-context.ts",
         "apps/server/src/core/collab-evidence-visibility-hook.ts",
         "apps/server/src/boot/evidence-organize-wiring.ts",
-        "apps/server/src/boot/evidence-supplement-wiring.ts",
         "apps/server/src/domains/documents/evidence-pack-projection.ts"
       ],
       "tests": [
         "apps/server/test/api/v37-evidence-pack.test.ts",
-        "apps/server/test/domains/documents/v37-evidence-discovery-supplement.test.ts",
-        "apps/server/test/domains/ai/v37-discovery-supplement-flow.test.ts",
-        "apps/server/test/domains/ai/v37-history-ground.test.ts",
-        "apps/server/test/domains/ai/v37-history-recheck-abort.test.ts",
         "apps/server/test/core/v37-mcp-no-evidence.test.ts",
         "apps/web/test/ui-v37-comparison.test.tsx",
         "apps/web/test/ui-v37-organize-settings.test.tsx"
@@ -3177,6 +2874,133 @@
         "source.visibility",
         "web.workspaces"
       ]
+    },
+    {
+      "id": "ai.discovery",
+      "name": "模型发现作业、水位、缓存与候选持久化",
+      "status": "retired",
+      "domain": "ai",
+      "requirements": [
+        "R4",
+        "R9",
+        "R19"
+      ],
+      "d_elements": [
+        "01",
+        "02",
+        "03",
+        "04",
+        "05",
+        "06",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/test/core/v38-w1-retirement.test.ts",
+          "text": "v3.8 W1 整链退役回归"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/test/core/v38-w1-retirement.test.ts"
+      ],
+      "tests": [
+        "apps/server/test/core/v38-w1-retirement.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/06-数据结构与存储.md",
+        "docs/contracts/07-交互动作与接口视觉.md",
+        "docs/contracts/12-决策台账ADR.md"
+      ],
+      "invariants": [
+        "v3.8 W1 (ADR-123) 已整链退役，相关路由返 404"
+      ],
+      "depends_on": [],
+      "co_review": []
+    },
+    {
+      "id": "ai.wiki",
+      "name": "Wiki 草稿生成、核源与应用",
+      "status": "retired",
+      "domain": "ai",
+      "requirements": [
+        "R1",
+        "R9"
+      ],
+      "d_elements": [
+        "01",
+        "02",
+        "03",
+        "04",
+        "06",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/test/core/v38-w1-retirement.test.ts",
+          "text": "v3.8 W1 整链退役回归"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/test/core/v38-w1-retirement.test.ts"
+      ],
+      "tests": [
+        "apps/server/test/core/v38-w1-retirement.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/06-数据结构与存储.md",
+        "docs/contracts/07-交互动作与接口视觉.md"
+      ],
+      "invariants": [
+        "v3.8 W1 (ADR-123) 已整链退役，相关路由返 404"
+      ],
+      "depends_on": [],
+      "co_review": []
+    },
+    {
+      "id": "assist.governance",
+      "name": "去重、建图建议、预览和清理",
+      "status": "retired",
+      "domain": "assist",
+      "requirements": [
+        "R2",
+        "R3",
+        "R4",
+        "R12",
+        "R17",
+        "R18"
+      ],
+      "d_elements": [
+        "01",
+        "02",
+        "02.5",
+        "03",
+        "04",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/test/core/v38-w1-retirement.test.ts",
+          "text": "v3.8 W1 整链退役回归"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/test/core/v38-w1-retirement.test.ts"
+      ],
+      "tests": [
+        "apps/server/test/core/v38-w1-retirement.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/07-交互动作与接口视觉.md",
+        "docs/contracts/12-决策台账ADR.md"
+      ],
+      "invariants": [
+        "v3.8 W1 (ADR-123) 已整链退役，相关路由返 404"
+      ],
+      "depends_on": [],
+      "co_review": []
     }
   ]
 }

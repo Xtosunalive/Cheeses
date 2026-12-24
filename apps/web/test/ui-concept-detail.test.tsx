@@ -236,7 +236,7 @@ describe("SPEC concept detail contracts (button mutual exclusion, anti-fake-zero
       load_error: null,
     });
     const emptyHtml = renderWithQueryClient(emptyClient, <App />);
-    expect(emptyHtml).toContain('data-testid="empty-library-state"');
+    expect(emptyHtml).toContain('data-testid="search-workbench-view"');
     expect(emptyHtml).not.toContain('data-testid="load-error-state"');
   });
 });

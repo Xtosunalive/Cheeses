@@ -45,8 +45,6 @@ function InspectorHarness() {
         isRejecting={false}
         onOpenEditDrawer={vi.fn()}
         onLocateConcept={vi.fn()}
-        onRunDiscovery={vi.fn()}
-        isDiscovering={false}
       />
     </QueryClientProvider>
   );
@@ -83,7 +81,7 @@ describe("DocumentInspector (M37 Step 0 pure split; M41 Tabs 组版)", () => {
     expect(screen.getByTestId("doc-references-incoming")).toBeTruthy();
   });
 
-  it("renders the 概念 tab with mentioned concepts section and AI discovery action", async () => {
+  it("renders the 概念 tab with mentioned concepts section", async () => {
     setupDomShims();
     const user = userEvent.setup();
     render(<InspectorHarness />);
@@ -91,6 +89,6 @@ describe("DocumentInspector (M37 Step 0 pure split; M41 Tabs 组版)", () => {
     await user.click(screen.getByRole("tab", { name: "概念" }));
 
     expect(screen.getByTestId("document-mentioned-concepts")).toBeTruthy();
-    expect(screen.getByTestId("action-ai-discover")).toBeTruthy();
+    expect(screen.queryByTestId("action-ai-discover")).toBeNull();
   });
 });

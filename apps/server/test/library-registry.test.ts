@@ -19,7 +19,6 @@ import { createApp } from "../src/app.js";
 import { loadServerConfig } from "../src/boot/config.js";
 import { createLibrarySwitchGate } from "../src/boot/library-switch-gate.js";
 import { LibraryRegistry, resolveDefaultRegistryPath } from "../src/core/library-registry.js";
-import { DiscoveryJobRunner } from "../src/domains/ai/index.js";
 
 const cleanupDirs: string[] = [];
 
@@ -236,70 +235,6 @@ describe("LibraryRegistry & multi-library hot switching (v3.4)", () => {
       expect((err as CheesesError).status).toBe(422);
       expect((err as CheesesError).code).toBe("VALIDATION_ERROR");
       expect((err as CheesesError).message).not.toContain(missingDir);
-    }
-  });
-
-  it("blocks library switch with 409 DISCOVERY_JOB_ACTIVE when a discovery job is running", async () => {
-    const vaultA = createTempVault("cheeses-job-a-");
-    const vaultB = createTempVault("cheeses-job-b-");
-    const registryPath = makeRegistryPath();
-
-    const { app, services } = createApp({
-      libraryRealDir: vaultA.realDir,
-      registryPath,
-      watcherEnabled: false,
-    });
-    await services.system.initializeOnBoot();
-
-    try {
-      const regRes = await app.request(API_PATHS.LIBRARIES, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ root_path: vaultB.realDir }),
-      });
-      expect(regRes.status).toBe(201);
-      const { library: libB } = RegisterLibraryResponseSchema.parse(await regRes.json());
-
-      const now = new Date().toISOString();
-      services.store.discoveryJobs?.insertJob({
-        job_id: "job_block_switch",
-        run_id: null,
-        scope: "incremental_authorized",
-        document_id: null,
-        status: "running",
-        phase: "extracting",
-        total_docs: 1,
-        committed_docs: 0,
-        failed_docs: 0,
-        cached_chunks: 0,
-        total_chunks: 1,
-        pending_concepts_added: 0,
-        clusters_added: 0,
-        pending_relations_added: 0,
-        pii_redacted_count: 0,
-        pii_skipped_count: 0,
-        filtered_hallucination_count: 0,
-        incomplete_batches: 0,
-        doc_errors: [],
-        error_message: null,
-        started_at: now,
-        updated_at: now,
-        finished_at: null,
-      });
-
-      const switchRes = await app.request(API_PATHS.LIBRARY_SWITCH.replace(":id", libB.id), {
-        method: "POST",
-      });
-      expect(switchRes.status).toBe(409);
-      const errBody = (await switchRes.json()) as { error: { code: string } };
-      expect(errBody.error.code).toBe("DISCOVERY_JOB_ACTIVE");
-      expect(services.config.libraryRealDir).toBe(vaultA.realDir);
-    } finally {
-      await services.watcher.close();
-      if ("close" in services.store && typeof services.store.close === "function") {
-        services.store.close();
-      }
-      services.collab.close();
     }
   });
 
@@ -699,54 +634,5 @@ describe("LibraryRegistry & multi-library hot switching (v3.4)", () => {
     releaseWrite();
     await Promise.all([writeP, switchP]);
     expect(events).toEqual(["write:start", "switch:before-wait", "write:end", "switch:after-wait"]);
-  });
-
-  it("re-checks active discovery job after draining in-flight writes (P1)", async () => {
-    const vaultA = createTempVault();
-    const vaultB = createTempVault();
-    const registryPath = makeRegistryPath();
-
-    const { app, services } = createApp({
-      libraryRealDir: vaultA.realDir,
-      registryPath,
-      watcherEnabled: false,
-    });
-    await services.system.initializeOnBoot();
-
-    try {
-      const regRes = await app.request(API_PATHS.LIBRARIES, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ root_path: vaultB.realDir, display_name: "VaultB" }),
-      });
-      expect(regRes.status).toBe(201);
-      const { library: libB } = (await regRes.json()) as { library: { id: string } };
-
-      let callCount = 0;
-      const spy = vi
-        .spyOn(DiscoveryJobRunner.prototype, "assertNoActiveJob")
-        .mockImplementation(() => {
-          callCount += 1;
-          if (callCount >= 2) {
-            throw new CheesesError(409, "DISCOVERY_JOB_ACTIVE", "发现作业已启动");
-          }
-        });
-
-      try {
-        const switchRes = await app.request(API_PATHS.LIBRARY_SWITCH.replace(":id", libB.id), {
-          method: "POST",
-        });
-        expect(switchRes.status).toBe(409);
-        expect(callCount).toBe(2);
-      } finally {
-        spy.mockRestore();
-      }
-    } finally {
-      await services.watcher.close();
-      if ("close" in services.store && typeof services.store.close === "function") {
-        services.store.close();
-      }
-      services.collab.close();
-    }
   });
 });

@@ -1,34 +1,24 @@
 import {
   CheesesError,
-  type Concept,
   type DecisionEntry,
   type DuplicateConceptNotice,
   MAX_KEY_POINTS,
   MAX_SUMMARY_LENGTH,
   type PendingConcept,
-  type PendingRelation,
   SPEC_VERSION,
   type StashPendingConceptRequest,
   type StashPendingConceptResponse,
-  acyclicRelationTypeKeys,
-  isAiCandidateRelationType,
   normalizeTerm,
 } from "@cheeses/shared";
-import { confirmConceptImpl } from "./command-concepts.js";
 import type { CommandKernel } from "./command.js";
 import { isBlacklistedRelPath } from "./ignore-paths.js";
 import { loadDecisionsFile } from "./loader-truth.js";
 import { serializeYamlFile } from "./loader-yaml.js";
-import type { ActorFilter } from "./member-source-dirs.js";
-import { suggestedDomainIdsForConfirm } from "./pending-domain-suggestion.js";
 import { verifyEvidenceByteLevel } from "./validator-ai.js";
-import { validateDomainIdsExist } from "./validator-concept-inputs.js";
-import { validateAcyclicRelation, validateRelationEndpoints } from "./validator-relations.js";
 import {
   validateConceptKnowledgeGranularity,
   validateConceptNameNotEmpty,
   validateProperties,
-  validateRelationRationale,
 } from "./validator.js";
 
 /**
@@ -185,138 +175,4 @@ export function isPendingDraftReadyToConfirm(pending: PendingConcept | undefined
     points.length <= MAX_KEY_POINTS &&
     pending.evidence.length >= 1
   );
-}
-
-/**
- * 候选关系端点联动确认（ADR-087）：先 0 写盘预校验全部 pending 端点与目标关系，
- * 任一失败即 422 中止且 0 文件落盘；全部通过后再依次落盘缺失端点并返回新 Concept ID。
- */
-export async function cascadeConfirmRelationEndpointsImpl(
-  kernel: CommandKernel,
-  pendingRel: PendingRelation,
-  relationType: string,
-  rationale: string,
-  actor?: ActorFilter,
-): Promise<{
-  readonly sourceId: string;
-  readonly targetId: string;
-  readonly confirmedConcepts: Concept[];
-}> {
-  const ontology = kernel.store.getOntology();
-  const registeredType = ontology.relation_types.find((def) => def.key === relationType);
-  if (!registeredType || !isAiCandidateRelationType(relationType, ontology.relation_types)) {
-    throw new CheesesError(
-      422,
-      "VALIDATION_ERROR",
-      `关系类型「${relationType}」未注册或未开放给 AI 候选关系。`,
-    );
-  }
-  validateRelationRationale(rationale);
-
-  // 收集去重后的待转正端点
-  const pendingEndpoints = new Map<string, { readonly key: string; readonly label: string }>();
-  if (pendingRel.source_ref_kind === "pending") {
-    pendingEndpoints.set(pendingRel.source_ref, {
-      key: pendingRel.source_ref,
-      label: pendingRel.source_name,
-    });
-  }
-  if (pendingRel.target_ref_kind === "pending") {
-    pendingEndpoints.set(pendingRel.target_ref, {
-      key: pendingRel.target_ref,
-      label: pendingRel.target_name,
-    });
-  }
-
-  // Phase 1：全量预校验（0 写盘）
-  const simConcepts = new Map<string, Concept>(kernel.getCurrentConcepts());
-  const pendingRowsToConfirm: PendingConcept[] = [];
-  for (const { key, label } of pendingEndpoints.values()) {
-    const row = kernel.store.getPendingConcept(key);
-    if (!row) {
-      throw new CheesesError(
-        422,
-        "VALIDATION_ERROR",
-        `待确认端点「${label}」已不存在或已被处理，请刷新后重试。`,
-      );
-    }
-    const summary = (row.draft_summary ?? "").trim();
-    const keyPoints = (row.draft_key_points ?? []).map((p) => p.trim()).filter(Boolean);
-    validateConceptNameNotEmpty(row.name);
-    validateConceptKnowledgeGranularity({
-      summary,
-      key_points: keyPoints,
-      requireEvidence: true,
-      evidence: row.evidence,
-    });
-    validateProperties(row.draft_properties ?? {});
-    // ADR-095 ④：联动确认同样采用各自首个建议域（无建议落默认域），与读侧「建议归入」组头同口径
-    const domainIds = suggestedDomainIdsForConfirm(kernel.store, row.evidence, actor);
-    validateDomainIdsExist(domainIds, ontology.domains);
-    pendingRowsToConfirm.push(row);
-
-    const simId = `sim-pending:${key}`;
-    simConcepts.set(simId, {
-      id: simId,
-      name: row.name.trim(),
-      aliases: row.draft_aliases ?? [],
-      summary,
-      key_points: keyPoints,
-      tags: [],
-      domain_ids: domainIds,
-      properties: row.draft_properties ?? {},
-      certification: "certified",
-      lifecycle: "active",
-      format_status: "valid",
-      note_path: `concepts/${row.name.trim()}.md`,
-      ontology_version: kernel.store.getMeta().currentOntologyVersion + 1,
-      evidence: row.evidence,
-    });
-  }
-
-  const simSourceId =
-    pendingRel.source_ref_kind === "pending"
-      ? `sim-pending:${pendingRel.source_ref}`
-      : pendingRel.source_ref;
-  const simTargetId =
-    pendingRel.target_ref_kind === "pending"
-      ? `sim-pending:${pendingRel.target_ref}`
-      : pendingRel.target_ref;
-  const existingRelations = kernel.store.listRelations();
-  validateRelationEndpoints(simSourceId, simTargetId, relationType, simConcepts, existingRelations);
-  validateAcyclicRelation(
-    existingRelations,
-    { source_id: simSourceId, target_id: simTargetId, relation_type: relationType },
-    acyclicRelationTypeKeys(ontology.relation_types),
-  );
-
-  // Phase 2：全部前置校验通过后，依次落盘缺失端点概念页
-  const confirmedByKey = new Map<string, Concept>();
-  const confirmedConcepts: Concept[] = [];
-  for (const row of pendingRowsToConfirm) {
-    const res = await confirmConceptImpl(kernel, {
-      pending_key: row.pending_key,
-      name: row.name.trim(),
-      aliases: row.draft_aliases ?? [],
-      summary: (row.draft_summary ?? "").trim(),
-      key_points: (row.draft_key_points ?? []).map((p) => p.trim()).filter(Boolean),
-      tags: [],
-      properties: row.draft_properties ?? {},
-      evidence: row.evidence,
-      domain_ids: suggestedDomainIdsForConfirm(kernel.store, row.evidence, actor),
-    });
-    confirmedByKey.set(row.pending_key, res.concept);
-    confirmedConcepts.push(res.concept);
-  }
-
-  const sourceId =
-    pendingRel.source_ref_kind === "pending"
-      ? confirmedByKey.get(pendingRel.source_ref)!.id
-      : pendingRel.source_ref;
-  const targetId =
-    pendingRel.target_ref_kind === "pending"
-      ? confirmedByKey.get(pendingRel.target_ref)!.id
-      : pendingRel.target_ref;
-
-  return { sourceId, targetId, confirmedConcepts };
 }

@@ -59,7 +59,6 @@ import { librariesApiClient } from "./api-client-libraries";
 import { m15ApiClient } from "./api-client-m15";
 import { m16ApiClient } from "./api-client-m16";
 import { m17ApiClient } from "./api-client-m17";
-import { m23ApiClient } from "./api-client-m23";
 import { m24ApiClient } from "./api-client-m24";
 import { m25ApiClient } from "./api-client-m25";
 import { mcpApiClient } from "./api-client-mcp";
@@ -86,9 +85,7 @@ export const apiClient = {
   ...m16ApiClient,
   // v2.0 M17 方法（协同治理提案与增量游标轮询）拆分维护于 api-client-m17.ts。
   ...m17ApiClient,
-  // v3.0 M23 方法（确定性建库辅助：去重候选 / 建图建议与写入前预览）拆分维护于 api-client-m23.ts。
-  ...m23ApiClient,
-  // v3.0 M24 方法（可选概念类型注册表 / 治理清理清单）拆分维护于 api-client-m24.ts。
+  // v3.0 M24 方法（可选概念类型注册表）拆分维护于 api-client-m24.ts。
   ...m24ApiClient,
   // v3.1 M25 方法（全局别名词典 / 多跳影响预览 / 图谱分量与远簇提示 / 概念分组汇总）拆分维护于 api-client-m25.ts。
   ...m25ApiClient,

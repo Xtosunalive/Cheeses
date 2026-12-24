@@ -52,12 +52,6 @@ export class SystemService {
         // 私有安全文件损坏或数据库重建期不阻断启动（安全读口仍保持 fail-closed）
       }
     }
-    // v3.0 M22（VAL-16 / AC-R9-13 / EC-22）：启动自检原子将遗留 running 发现作业置 interrupted，绝不自动续跑。
-    try {
-      this.store.discoveryJobs?.markRunningJobsInterrupted();
-    } catch {
-      // 数据库重建窗口期不阻断启动
-    }
   }
 
   /**

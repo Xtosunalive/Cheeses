@@ -161,7 +161,6 @@ export async function confirmConceptImpl(
 
   const parsed = parseConceptFile(fullMarkdown, notePath);
   kernel.store.setRuntimeConcept(parsed);
-  kernel.store.promotePendingEndpoint?.(input.pending_key, parsed.concept.id, parsed.concept.name);
   kernel.store.removePendingConcept(input.pending_key);
 
   return {

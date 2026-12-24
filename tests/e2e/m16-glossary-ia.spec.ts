@@ -599,7 +599,7 @@ test.describe("cheeses v2.0 M16 E2E（剧本 19：Glossary 顶层换壳、作者
       const overview = page.getByTestId("concepts-overview");
       await expect(overview.getByTestId("btn-open-concept-types-drawer")).toHaveCount(0);
       await expect(overview.getByTestId("btn-open-alias-glossary-drawer")).toHaveCount(0);
-      await expect(overview.getByTestId("btn-open-governance-menu")).toBeVisible();
+      await expect(overview.getByTestId("btn-open-governance-menu")).toHaveCount(0);
       await expect(typesEntry).toBeVisible();
       await expect(aliasEntry).toBeVisible();
       await typesEntry.click();
@@ -748,10 +748,7 @@ test.describe("cheeses v2.0 M16 E2E（剧本 19：Glossary 顶层换壳、作者
       );
       expect(overflowX).toBe(0);
       const capsule = await page.getByTestId("concept-filter-capsule").boundingBox();
-      const governance = await page.getByTestId("btn-open-governance-menu").boundingBox();
       expect(capsule).not.toBeNull();
-      expect(governance).not.toBeNull();
-      expect(governance!.x - (capsule!.x + capsule!.width)).toBeLessThan(24);
     } finally {
       await stack.stop();
     }

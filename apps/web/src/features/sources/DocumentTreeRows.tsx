@@ -12,8 +12,6 @@ export interface DocumentTreeRowsProps {
   selectedDirPath: string | null;
   openDirs: Readonly<Record<string, boolean>>;
   isExcluding: boolean;
-  /** v3.0 M22：最近一次语义发现失败的文档错误摘要（按 document_id 映射），树行尾呈 8px 红点。 */
-  discoveryErrorByDocId?: Readonly<Record<string, string>>;
   onToggleDir: (dirPath: string) => void;
   onSelectDir: (dirPath: string) => void;
   onSelectDocument: (documentId: string) => void;
@@ -148,7 +146,6 @@ interface DocumentTreeFileRowProps {
   isSelected: boolean;
   rowStyle: React.CSSProperties;
   token: ReturnType<typeof theme.useToken>["token"];
-  discoveryErrorByDocId?: Readonly<Record<string, string>>;
   onSelectDocument: (documentId: string) => void;
   onHoverChange: (path: string | null) => void;
 }
@@ -159,7 +156,6 @@ function DocumentTreeFileRow({
   isSelected,
   rowStyle,
   token,
-  discoveryErrorByDocId,
   onSelectDocument,
   onHoverChange,
 }: DocumentTreeFileRowProps) {
@@ -208,36 +204,16 @@ function DocumentTreeFileRow({
           </span>
         </Tooltip>
       ) : null}
-      {(() => {
-        const discoveryError =
-          node.discovery_error ??
-          (node.document_id ? discoveryErrorByDocId?.[node.document_id] : undefined);
-        if (discoveryError) {
-          return (
-            <Tooltip title={`AI 发现失败：${discoveryError}`}>
-              <span
-                data-testid="doc-tree-discovery-failed-dot"
-                aria-label={`AI 发现失败：${discoveryError}`}
-                className="h-2 w-2 shrink-0 rounded-full"
-                style={{ background: token.colorError }}
-              />
-            </Tooltip>
-          );
-        }
-        if (node.status === "drifted") {
-          return (
-            <Tooltip title="原文有改动">
-              <span
-                data-testid="doc-tree-drifted-dot"
-                aria-label="原文有改动"
-                className="h-2 w-2 shrink-0 rounded-full"
-                style={{ background: token.colorWarning }}
-              />
-            </Tooltip>
-          );
-        }
-        return null;
-      })()}
+      {node.status === "drifted" ? (
+        <Tooltip title="原文有改动">
+          <span
+            data-testid="doc-tree-drifted-dot"
+            aria-label="原文有改动"
+            className="h-2 w-2 shrink-0 rounded-full"
+            style={{ background: token.colorWarning }}
+          />
+        </Tooltip>
+      ) : null}
     </button>
   );
 }
@@ -259,7 +235,6 @@ export function DocumentTreeRows({
   selectedDirPath,
   openDirs,
   isExcluding,
-  discoveryErrorByDocId,
   onToggleDir,
   onSelectDir,
   onSelectDocument,
@@ -340,7 +315,6 @@ export function DocumentTreeRows({
                   selectedDirPath={selectedDirPath}
                   openDirs={openDirs}
                   isExcluding={isExcluding}
-                  discoveryErrorByDocId={discoveryErrorByDocId}
                   onToggleDir={onToggleDir}
                   onSelectDir={onSelectDir}
                   onSelectDocument={onSelectDocument}
@@ -360,7 +334,6 @@ export function DocumentTreeRows({
             isSelected={isSelected}
             rowStyle={rowStyle}
             token={token}
-            discoveryErrorByDocId={discoveryErrorByDocId}
             onSelectDocument={onSelectDocument}
             onHoverChange={(path) =>
               path

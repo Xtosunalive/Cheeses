@@ -11,7 +11,6 @@ import {
 import { describe, expect, it } from "vitest";
 import { createTempVault } from "../../../../vitest.setup.js";
 import { createApp } from "../../src/app.js";
-import { verifyWikiSources } from "../../src/core/loader-wiki-sources.js";
 
 function writeVaultFile(vaultDir: string, relPath: string, content: string): void {
   const abs = path.join(vaultDir, relPath);
@@ -205,33 +204,6 @@ describe("M34 #119: 历史推荐长行首次收录使用可核实原文", () => 
     expect(fs.readFileSync(path.join(vault.realDir, created.concept.note_path), "utf8")).toBe(
       conceptDiskBeforeForged,
     );
-
-    // 后续综述来源核验闭环：同时包含本次收录的完整长行与历史已存裁切摘录均可通过 verifyWikiSources
-    const detail = (await jsonRequest(app, "GET", apiPathHelpers.conceptById(conceptId)))
-      .json as unknown as ConceptDetailResponse;
-    expect(() => verifyWikiSources(vault.realDir, services.store, detail.concept)).not.toThrow();
-
-    // 历史已存裁切摘录（带省略号）仍可通过 verifyWikiSources
-    const clippedLegacyExcerpt = `…${lineMiddle.slice(10, 60)}…`;
-    const legacyConcept = {
-      ...detail.concept,
-      evidence: [
-        ...detail.concept.evidence,
-        {
-          document_id: middleSuggestion.document_id,
-          relative_path: middleSuggestion.relative_path,
-          content_hash: middleDoc.document.content_hash,
-          locator: middleSuggestion.locator,
-          excerpt:
-            (await import("../../src/core/sqlite-fts.js")).locateInOriginalText(
-              lineMiddle,
-              "知识底座架构",
-              ["知识底座架构"],
-            )?.snippet ?? clippedLegacyExcerpt,
-        },
-      ],
-    };
-    expect(() => verifyWikiSources(vault.realDir, services.store, legacyConcept)).not.toThrow();
   });
 
   it("无权访问他人私有文档时拒写 403 且文件不变", async () => {

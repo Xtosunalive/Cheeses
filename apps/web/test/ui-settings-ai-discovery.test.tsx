@@ -40,9 +40,6 @@ vi.mock("@/lib/api-client", () => ({
   },
 }));
 
-const DISCOVERY_BUILTIN = "你是概念提炼器：只输出 JSON，逐条给出概念名、别名与出处定位。";
-const WIKI_BUILTIN = "你是综述起草器：先给一句话定义，再列适用场景与常见误区。";
-
 const AI_STATUS_READY: AiStatusResponse = {
   models: [
     {
@@ -78,7 +75,6 @@ const AI_STATUS_READY: AiStatusResponse = {
     discovery_prompt_prefix: "",
     wiki_prompt_prefix: "",
   },
-  builtin_prompts: { discovery: DISCOVERY_BUILTIN, wiki: WIKI_BUILTIN },
 };
 
 const AI_STATUS_SLOT_DISABLED: AiStatusResponse = {
@@ -160,7 +156,6 @@ describe("SPEC settings → 语义编译 panel (M9 / ADR-058 / ADR-064 / ADR-073
     setupDomShims();
     vi.mocked(apiClient.getAiStatus).mockReset();
     vi.mocked(apiClient.getAiStatus).mockResolvedValue(AI_STATUS_READY);
-    vi.mocked(apiClient.runAiDiscovery).mockReset();
     vi.mocked(apiClient.updateAiPreferences).mockReset();
     vi.mocked(apiClient.updateAiPreferences).mockImplementation(async (patch) => ({
       ai_preferences: { ...AI_STATUS_READY.ai_preferences, ...patch },
@@ -181,7 +176,7 @@ describe("SPEC settings → 语义编译 panel (M9 / ADR-058 / ADR-064 / ADR-073
     flushModalMotion();
   });
 
-  it("renders the four ADR-083 pure-config cards in dependency order (allowlist → prefs → prompts) with zero status-machine card (v3.0 M22 方案 1B)", async () => {
+  it("renders the two W1 pure-config cards in dependency order (allowlist → prefs) with retired switches/prompts removed", async () => {
     mount(<AiDiscoveryPanel />);
 
     const panel = screen.getByTestId("settings-ai-discovery-panel");
@@ -189,21 +184,19 @@ describe("SPEC settings → 语义编译 panel (M9 / ADR-058 / ADR-064 / ADR-073
     expectSettingsPanelBlocks(panel, [
       ["ai-scope-card", "允许范围"],
       ["ai-preferences-card", "策略开关"],
-      ["ai-prompt-card-discovery", "概念提炼指令"],
-      ["ai-prompt-card-wiki", "概念综述指令"],
     ]);
+    expect(within(panel).queryByTestId("ai-prompt-card-discovery")).toBeNull();
+    expect(within(panel).queryByTestId("ai-prompt-card-wiki")).toBeNull();
+    expect(within(panel).queryByTestId("pref-switch-synonym")).toBeNull();
+    expect(within(panel).queryByTestId("pref-switch-relations")).toBeNull();
     expect(within(panel).queryByTestId("ai-status-card")).toBeNull();
     expect(within(panel).queryByTestId("btn-run-incremental-discovery")).toBeNull();
     expect(screen.queryByTestId("ai-discovery-slot-disabled-hint")).toBeNull();
     expect(screen.queryByTestId("ai-scope-migrated-hint")).toBeNull();
     expect(screen.queryByTestId("ai-models-card")).toBeNull();
-    expect(within(panel).getByTestId("ai-preferences-card").textContent).toContain(
-      "同义词归并建议",
-    );
-    expect(within(panel).getByTestId("ai-preferences-card").textContent).toContain("候选关系抽取");
   });
 
-  it("hides ai-scope-card structurally for local_loopback model leaving three pure-config cards (ADR-083 / M22)", async () => {
+  it("hides ai-scope-card structurally for local_loopback model leaving only prefs card (ADR-083 / W1)", async () => {
     vi.mocked(apiClient.getAiStatus).mockResolvedValue({
       ...AI_STATUS_READY,
       pending_delta_docs_count: 0,
@@ -213,14 +206,10 @@ describe("SPEC settings → 语义编译 panel (M9 / ADR-058 / ADR-064 / ADR-073
     mount(<AiDiscoveryPanel />);
 
     const panel = screen.getByTestId("settings-ai-discovery-panel");
-    await within(panel).findByTestId("pref-switch-synonym");
+    await within(panel).findByText("策略开关");
     expect(within(panel).queryByTestId("ai-scope-card")).toBeNull();
     expect(within(panel).queryByTestId("ai-status-card")).toBeNull();
-    expectSettingsPanelBlocks(panel, [
-      ["ai-preferences-card", "策略开关"],
-      ["ai-prompt-card-discovery", "概念提炼指令"],
-      ["ai-prompt-card-wiki", "概念综述指令"],
-    ]);
+    expectSettingsPanelBlocks(panel, [["ai-preferences-card", "策略开关"]]);
   });
 
   it("hides all downstream cards and shows only the model-setup guidance when the discovery model is not configured (ADR-083)", async () => {
@@ -241,7 +230,6 @@ describe("SPEC settings → 语义编译 panel (M9 / ADR-058 / ADR-064 / ADR-073
 
     await user.click(within(panel).getByTestId("link-goto-models"));
     expect(onNavigatePanel).toHaveBeenCalledWith("models");
-    expect(apiClient.runAiDiscovery).not.toHaveBeenCalled();
   });
 
   it("shows a closable migrated hint above the cards when GET access-policy reports migrated_from_legacy", async () => {
@@ -353,152 +341,5 @@ describe("SPEC settings → 语义编译 panel (M9 / ADR-058 / ADR-064 / ADR-073
     expect(vi.mocked(apiClient.updateAccessPolicy).mock.calls[0]?.[0]).toEqual({
       ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: ["doc-1"] },
     });
-  });
-
-  it("pref-switch-synonym sends a single-field patch { enable_synonym_clustering: false } on toggle", async () => {
-    const user = userEvent.setup();
-    mount(<AiDiscoveryPanel />);
-
-    const synonymSwitch = await screen.findByTestId("pref-switch-synonym");
-    expect(synonymSwitch.getAttribute("aria-checked")).toBe("true");
-    await user.click(synonymSwitch);
-
-    await waitFor(() =>
-      expect(apiClient.updateAiPreferences).toHaveBeenCalledWith({
-        enable_synonym_clustering: false,
-      }),
-    );
-    expect(await screen.findByTestId("app-toast").then((node) => node.textContent)).toContain(
-      "已保存",
-    );
-    // 单一变更来源：本次切换绝不夹带其他字段
-    expect(apiClient.updateAiPreferences).toHaveBeenCalledTimes(1);
-  });
-
-  it("btn-save-ai-preferences persists only the discovery prompt prefix and only when that card is dirty", async () => {
-    const user = userEvent.setup();
-    mount(<AiDiscoveryPanel />);
-
-    const saveButton = await screen.findByTestId("btn-save-ai-preferences");
-    expect(saveButton.getAttribute("disabled")).not.toBeNull();
-
-    await user.type(screen.getByTestId("ai-discovery-prefix-input"), "优先使用论文原文措辞");
-
-    expect(saveButton.getAttribute("disabled")).toBeNull();
-    // 只改了提炼卡：综述卡的保存保持不可点（两张指令卡脏态彼此独立）
-    expect(screen.getByTestId("btn-save-wiki-prompt").getAttribute("disabled")).not.toBeNull();
-    await user.click(saveButton);
-
-    await waitFor(() =>
-      expect(apiClient.updateAiPreferences).toHaveBeenCalledWith({
-        discovery_prompt_prefix: "优先使用论文原文措辞",
-      }),
-    );
-    expect(await screen.findByTestId("app-toast").then((node) => node.textContent)).toContain(
-      "已保存",
-    );
-    // 保存只提交本卡字段：绝不夹带另一张指令卡的内容
-    expect(apiClient.updateAiPreferences).toHaveBeenCalledTimes(1);
-    // 保存成功后基线更新：按钮回到不可点（无未保存修改）
-    await waitFor(() =>
-      expect(screen.getByTestId("btn-save-ai-preferences").getAttribute("disabled")).not.toBeNull(),
-    );
-  });
-
-  it("btn-save-wiki-prompt persists only the wiki prompt prefix with its own dirty state", async () => {
-    const user = userEvent.setup();
-    mount(<AiDiscoveryPanel />);
-
-    const discoverySave = await screen.findByTestId("btn-save-ai-preferences");
-    const wikiSave = screen.getByTestId("btn-save-wiki-prompt");
-    expect(wikiSave.getAttribute("disabled")).not.toBeNull();
-
-    await user.type(screen.getByTestId("ai-wiki-prefix-input"), "控制在 200 字以内");
-
-    expect(wikiSave.getAttribute("disabled")).toBeNull();
-    expect(discoverySave.getAttribute("disabled")).not.toBeNull();
-    await user.click(wikiSave);
-
-    await waitFor(() =>
-      expect(apiClient.updateAiPreferences).toHaveBeenCalledWith({
-        wiki_prompt_prefix: "控制在 200 字以内",
-      }),
-    );
-    expect(apiClient.updateAiPreferences).toHaveBeenCalledTimes(1);
-    await waitFor(() =>
-      expect(screen.getByTestId("btn-save-wiki-prompt").getAttribute("disabled")).not.toBeNull(),
-    );
-  });
-
-  it.each([
-    {
-      card: "概念提炼指令",
-      inputTestId: "ai-discovery-prefix-input",
-      saveTestId: "btn-save-ai-preferences",
-      otherCardSubject: /概念综述指令」的未保存修改/,
-    },
-    {
-      card: "概念综述指令",
-      inputTestId: "ai-wiki-prefix-input",
-      saveTestId: "btn-save-wiki-prompt",
-      otherCardSubject: /概念提炼指令」的未保存修改/,
-    },
-  ])(
-    "registers an unsaved guard naming only the $card card when only that card is dirty",
-    async ({ card, inputTestId, saveTestId, otherCardSubject }) => {
-      const user = userEvent.setup();
-      mount(
-        <>
-          <AiDiscoveryPanel />
-          <LeaveProbe />
-        </>,
-      );
-
-      await screen.findByTestId(saveTestId);
-      await user.type(screen.getByTestId(inputTestId), "草稿");
-      await user.click(screen.getByRole("button", { name: "probe-leave" }));
-
-      // 两张指令卡各自注册未保存守卫：提示语写明是哪张卡，且不牵连另一张
-      expect(await screen.findByText(new RegExp(`语义编译「${card}」的未保存修改`))).not.toBeNull();
-      expect(screen.queryByText(otherCardSubject)).toBeNull();
-    },
-  );
-
-  it("renders each card's own builtin system rules behind its own collapse", async () => {
-    const user = userEvent.setup();
-    mount(<AiDiscoveryPanel />);
-
-    const discoveryCard = await screen.findByTestId("ai-prompt-card-discovery");
-    const wikiCard = screen.getByTestId("ai-prompt-card-wiki");
-    // 原合并折叠区已退役，两张指令卡各带一个「内置系统规则」折叠
-    expect(screen.queryByTestId("builtin-prompts-collapse")).toBeNull();
-    expect(within(discoveryCard).getByTestId("builtin-prompt-collapse-discovery")).not.toBeNull();
-    expect(within(wikiCard).getByTestId("builtin-prompt-collapse-wiki")).not.toBeNull();
-
-    // 各自独立：展开提炼卡只显示提炼内置文本，综述卡保持折叠
-    await user.click(within(discoveryCard).getByText("内置系统规则"));
-    expect(await within(discoveryCard).findByText(DISCOVERY_BUILTIN)).not.toBeNull();
-    expect(within(discoveryCard).queryByText(WIKI_BUILTIN)).toBeNull();
-    expect(within(wikiCard).queryByText(DISCOVERY_BUILTIN)).toBeNull();
-    expect(within(wikiCard).queryByText(WIKI_BUILTIN)).toBeNull();
-
-    // 展开综述卡后两段内置文本各只出现一次，且各自只在自己的卡内
-    await user.click(within(wikiCard).getByText("内置系统规则"));
-    expect(await within(wikiCard).findByText(WIKI_BUILTIN)).not.toBeNull();
-    expect(within(wikiCard).queryByText(DISCOVERY_BUILTIN)).toBeNull();
-    expect(screen.getAllByText(DISCOVERY_BUILTIN)).toHaveLength(1);
-    expect(screen.getAllByText(WIKI_BUILTIN)).toHaveLength(1);
-  });
-
-  it("omits both builtin collapses when the server sends no builtin prompts", async () => {
-    vi.mocked(apiClient.getAiStatus).mockResolvedValue({
-      ...AI_STATUS_READY,
-      builtin_prompts: undefined,
-    });
-    mount(<AiDiscoveryPanel />);
-
-    await screen.findByTestId("btn-save-ai-preferences");
-    expect(screen.queryByTestId("builtin-prompt-collapse-discovery")).toBeNull();
-    expect(screen.queryByTestId("builtin-prompt-collapse-wiki")).toBeNull();
   });
 });

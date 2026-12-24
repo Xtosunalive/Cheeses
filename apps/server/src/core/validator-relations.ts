@@ -1,9 +1,7 @@
 import {
   CheesesError,
   type Concept,
-  type DedupeAmbiguityReason,
   type Relation,
-  type RelationTypeDef,
   isCertifiedValidConcept,
 } from "@cheeses/shared";
 import { DirectedGraph } from "graphology";
@@ -198,80 +196,5 @@ export function validateRelationEndpoints(
         });
       }
     }
-  }
-}
-
-/**
- * VAL-14（v3.0 M23 / EC-23）：短英文词（长度 <= 3）或跨知识域去重候选强制标 `ambiguous=true`，
- * 禁止通过批量合并接口一次性提交；强传任意歧义项时整批拦截返 422（零写副作用）。
- */
-export function validateDedupeBatchNotAmbiguous(
-  items: ReadonlyArray<{
-    readonly fingerprint: string;
-    readonly ambiguous: boolean;
-    readonly ambiguity_reasons: readonly DedupeAmbiguityReason[];
-  }>,
-): void {
-  const ambiguousItems = items.filter((item) => item.ambiguous);
-  if (ambiguousItems.length === 0) {
-    return;
-  }
-  throw new CheesesError(
-    422,
-    "VALIDATION_ERROR",
-    "批量合并包含存在歧义的去重候选（短英文词或跨知识域），已拦截。请展开对比后逐条裁决。",
-    {
-      details: ambiguousItems.map((item) => ({
-        rule: "VAL-14",
-        field: "items",
-        message: `候选 ${item.fingerprint} 含歧义（${item.ambiguity_reasons.join("、") || "ambiguous"}），禁止批量合并`,
-      })),
-      remediation: "请取消勾选带歧义警示的候选，或在展开证据对比后使用单条合并。",
-    },
-  );
-}
-
-/**
- * VAL-15（v3.0 M23 / EC-24）：建图建议仅允许提交 `ontology.yaml#relation_types` 中已注册
- * 且 `ai_candidate: true` 的关系类型；未注册或 `ai_candidate: false` 一律拦截返 422。
- */
-export function validateRelationTypeForSuggestion(
-  relationType: string,
-  relationTypeDefs: readonly RelationTypeDef[],
-): void {
-  const def = relationTypeDefs.find((entry) => entry.key === relationType);
-  if (!def) {
-    throw new CheesesError(
-      422,
-      "VALIDATION_ERROR",
-      `关系类型「${relationType}」未在知识库配置中注册，不能通过建图建议落盘。`,
-      {
-        details: [
-          {
-            rule: "VAL-15",
-            field: "relation_type",
-            message: `未注册的关系类型 "${relationType}"`,
-          },
-        ],
-        remediation: "请选择已注册且允许建议的关系类型。",
-      },
-    );
-  }
-  if (def.ai_candidate === false) {
-    throw new CheesesError(
-      422,
-      "VALIDATION_ERROR",
-      `关系类型「${def.display_name}（${def.key}）」已禁止作为建议候选，不能通过建图建议落盘。`,
-      {
-        details: [
-          {
-            rule: "VAL-15",
-            field: "relation_type",
-            message: `关系类型 "${relationType}" 声明了 ai_candidate=false`,
-          },
-        ],
-        remediation: "请切换为允许建议的关系类型，或由维护者手工建立关系。",
-      },
-    );
   }
 }

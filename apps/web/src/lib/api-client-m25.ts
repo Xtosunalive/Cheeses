@@ -4,12 +4,8 @@ import {
   type AliasGlossaryEntryUpsertRequest,
   type AliasGlossaryResponse,
   type AliasGlossaryWriteResponse,
-  type FarClusterHintsResponse,
-  type GraphComponentsResponse,
-  type RelationImpactPreviewQuery,
-  type RelationImpactPreviewResponse,
 } from "@cheeses/shared";
-import { requestJson, withQuery } from "./api-client-core";
+import { requestJson } from "./api-client-core";
 
 function aliasGlossaryByCanonicalPath(canonical: string): string {
   return API_PATHS.ONTOLOGY_ALIAS_GLOSSARY_BY_CANONICAL.replace(
@@ -56,30 +52,5 @@ export const m25ApiClient = {
     return requestJson<AliasGlossaryWriteResponse>(aliasGlossaryByCanonicalPath(canonical), {
       method: "DELETE",
     });
-  },
-
-  /**
-   * GET /api/assist/relations/impact-preview — 多跳影响预览（certified + active 边受限 BFS，
-   * 预览阶段 0 写副作用）。GET 带 query：自行拼 URL 参数（`max_hops` 仅接受 2 | 3，
-   * 缺省 2 时省略参数走服务端默认值）。
-   */
-  previewRelationImpact(query: RelationImpactPreviewQuery): Promise<RelationImpactPreviewResponse> {
-    const url = withQuery(API_PATHS.ASSIST_RELATION_IMPACT_PREVIEW, {
-      source_id: query.source_id,
-      target_id: query.target_id,
-      relation_type: query.relation_type,
-      max_hops: query.max_hops !== undefined ? String(query.max_hops) : undefined,
-    });
-    return requestJson<RelationImpactPreviewResponse>(url);
-  },
-
-  /** GET /api/assist/graph/components — 图谱独立连通分量只读清单（懒加载：打开图谱才拉）。 */
-  fetchGraphComponents(): Promise<GraphComponentsResponse> {
-    return requestJson<GraphComponentsResponse>(API_PATHS.ASSIST_GRAPH_COMPONENTS);
-  },
-
-  /** GET /api/assist/graph/far-cluster-hints — 最大分量内跨簇远距离弱连接只读提示（零断言零写）。 */
-  fetchFarClusterHints(): Promise<FarClusterHintsResponse> {
-    return requestJson<FarClusterHintsResponse>(API_PATHS.ASSIST_FAR_CLUSTER_HINTS);
   },
 };

@@ -1,11 +1,5 @@
 import { z } from "zod";
-import { PendingRelationSchema } from "../ai-proposals.js";
-import {
-  ConceptSchema,
-  EvidenceSchema,
-  RelationSchema,
-  RelationTypeIdentifierSchema,
-} from "../entities.js";
+import { EvidenceSchema, RelationSchema, RelationTypeIdentifierSchema } from "../entities.js";
 
 // POST /api/relations
 export const CreateRelationRequestSchema = z.strictObject({
@@ -30,33 +24,3 @@ export const DeleteRelationResponseSchema = z.strictObject({
   ontology_version: z.number().int().min(1),
 });
 export type DeleteRelationResponse = z.infer<typeof DeleteRelationResponseSchema>;
-
-// --- M9 / v1.4：AI 待确认候选关系集中审阅与联动确认（契约 07 §2.1/§2.2） ---
-
-export { PendingRelationConfirmRequestSchema } from "./concepts.js";
-export type { PendingRelationConfirmRequest } from "./concepts.js";
-
-export const PendingRelationConfirmResponseSchema = z.strictObject({
-  relation: RelationSchema,
-  confirmed_concepts: z.array(ConceptSchema).optional(),
-  ontology_version: z.number().int().min(1),
-});
-export type PendingRelationConfirmResponse = z.infer<typeof PendingRelationConfirmResponseSchema>;
-
-export const PendingRelationReviewItemSchema = PendingRelationSchema.extend({
-  source_ready_to_confirm: z.boolean(),
-  target_ready_to_confirm: z.boolean(),
-});
-export type PendingRelationReviewItem = z.infer<typeof PendingRelationReviewItemSchema>;
-
-export const ListPendingRelationsResponseSchema = z.strictObject({
-  items: z.array(PendingRelationReviewItemSchema),
-  total: z.number().int().min(0),
-});
-export type ListPendingRelationsResponse = z.infer<typeof ListPendingRelationsResponseSchema>;
-
-// POST /api/relations/pending/:id/reject（写关系永久驳回指纹 decisions.yaml 并清派生项）
-export const PendingRelationRejectResponseSchema = z.strictObject({
-  rejected: z.literal(true),
-});
-export type PendingRelationRejectResponse = z.infer<typeof PendingRelationRejectResponseSchema>;

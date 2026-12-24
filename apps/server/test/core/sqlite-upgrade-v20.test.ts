@@ -58,16 +58,6 @@ describe("index.sqlite 2.0.0 → 2.1.0 原地升版（契约 06 §6.1 / ADR-099�
       detail_summary: "升版前审计行",
       duration_ms: 5,
     });
-    store.upsertWikiDraft({
-      draft_id: "draft-legacy",
-      concept_id: "c-legacy",
-      run_id: "run-legacy",
-      draft_markdown: "旧草稿正文",
-      draft_sha256: `sha256:${"b".repeat(64)}`,
-      base_file_sha256: `sha256:${"c".repeat(64)}`,
-      suggested_mode: "fill",
-      created_at: new Date().toISOString(),
-    });
     store.close();
     openStores.pop();
 
@@ -106,10 +96,6 @@ describe("index.sqlite 2.0.0 → 2.1.0 原地升版（契约 06 §6.1 / ADR-099�
       n: number;
     };
     expect(auditCount.n).toBe(1);
-    const draftCount = check.prepare("SELECT COUNT(*) AS n FROM wiki_drafts").get() as {
-      n: number;
-    };
-    expect(draftCount.n).toBe(1);
     check.close();
 
     // ④ 升版后功能可用：显式关联 ID 落库并可按其过滤回读。

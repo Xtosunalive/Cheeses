@@ -95,19 +95,6 @@ export async function clickCapsuleCalibrate(page: Page): Promise<void> {
 }
 
 /**
- * v3.5 M32（ADR-110 ①）：治理入口收进列表工具条「治理 ▾」下拉，折叠态 0 待处理角标——
- * 去重候选 / 建图建议 / 清理清单三个菜单项须先展开菜单才可见可点（菜单项 testid 不变）。
- */
-export async function openGovernanceMenuItem(page: Page, itemTestId: string): Promise<void> {
-  const item = page.getByTestId(itemTestId);
-  if (!(await item.isVisible())) {
-    await page.getByTestId("btn-open-governance-menu").click();
-  }
-  await expect(item).toBeVisible();
-  await item.click();
-}
-
-/**
  * ADR-054①：顶栏同步状态图标正式退役断言（sync-* 挂点全站 0 匹配，仅留 ⌘K 与主题切换）。
  */
 export async function expectSyncIconRetired(page: Page): Promise<void> {

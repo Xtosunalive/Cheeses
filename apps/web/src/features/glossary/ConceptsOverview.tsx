@@ -8,7 +8,6 @@ import { ConceptFilterCapsule } from "./ConceptFilterCapsule";
 import { ConceptGroupModal } from "./ConceptGroupModal";
 import { ConceptTableView } from "./ConceptTableView";
 import { ConceptsOverviewGroups } from "./ConceptsOverviewGroups";
-import { GlossaryAssistEntry } from "./GlossaryAssistEntry";
 import { CONCEPT_STATUS_TABS } from "./concept-overview-layout";
 import type {
   ConceptOverviewInitialFilters,
@@ -99,11 +98,6 @@ export function ConceptsOverview({
               inDomain={Boolean(domainId)}
             />
             <div className="ml-auto flex flex-nowrap items-center gap-2.5">
-              <GlossaryAssistEntry
-                domainId={domainId}
-                onOpenCertified={onOpenCertified}
-                onOpenDocument={onOpenDocument}
-              />
               <Tooltip title="新建概念" trigger={["hover", "focus"]}>
                 <Button
                   type="primary"
@@ -172,21 +166,18 @@ export function ConceptsOverview({
               isError={state.listQuery.isError}
               error={state.listQuery.error}
               onRetry={() => void state.listQuery.refetch()}
-              showClusters={state.showClusters}
-              clusters={state.clusters}
               items={state.items}
               visibleItems={state.visibleItems}
               status={state.status}
               domainId={domainId}
               isGridTab={state.isGridTab}
               displayGroups={state.displayGroups}
-              groupBy={state.groupBy}
               groupSummaryTotalsByKey={state.groupSummaryTotalsByKey}
+              groupBy={state.groupBy}
               cols={state.cols}
               pageSize={state.pageSize}
               displayPage={state.displayPage}
               hoveredCardKey={state.hoveredCardKey}
-              excludedPendingKeys={state.excludedPendingKeys}
               emptyState={emptyState}
               onPageChange={state.handlePageChange}
               onHoverCardKeyChange={state.setHoveredCardKey}

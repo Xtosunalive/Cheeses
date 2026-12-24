@@ -5,7 +5,6 @@ import { queryKeys } from "@/lib/query-keys";
 import { DEFAULT_DOMAIN_ID, type Domain } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { AiConsentModal } from "./AiConsentModal";
 import { DocumentConceptDrawers } from "./DocumentConceptDrawers";
 import { DocumentDetailHeaderBar } from "./DocumentDetailHeaderBar";
 import { DocumentDetailPreviewSection } from "./DocumentDetailPreviewSection";
@@ -143,10 +142,6 @@ export function DocumentDetailView(props: DocumentDetailViewProps) {
             }
             viewMode={readerState.viewMode}
             onViewModeChange={(viewMode) => setReaderState((prev) => ({ ...prev, viewMode }))}
-            discoveryError={detailQuery.data?.discovery_error}
-            isRetryingDiscovery={actions.discoverMutation.isPending}
-            onRetryDiscovery={() => actions.triggerDiscover()}
-            onOpenLogs={props.onOpenLogs}
           />
         }
         sidePanel={
@@ -179,8 +174,6 @@ export function DocumentDetailView(props: DocumentDetailViewProps) {
               loc.setActiveEntityKey(null);
               loc.setJumpLine(lineNo);
             }}
-            onRunDiscovery={() => actions.triggerDiscover()}
-            isDiscovering={actions.discoverMutation.isPending}
           />
         }
       >
@@ -225,12 +218,6 @@ export function DocumentDetailView(props: DocumentDetailViewProps) {
           />
         </div>
       </SinglePageView>
-      <AiConsentModal
-        open={actions.consentRequired}
-        confirming={actions.discoverMutation.isPending}
-        onConsentOnce={() => actions.triggerDiscover({ oneTimeConsent: true })}
-        onCancel={actions.dismissConsentRequired}
-      />
       <DocumentConceptDrawers
         drawerTarget={loc.drawerTarget}
         setActiveEntityKey={loc.setActiveEntityKey}

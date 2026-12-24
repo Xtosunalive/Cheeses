@@ -108,8 +108,6 @@ export function getDocumentDetailCore(
     ignorePaths: ontology.ignore_paths,
   });
 
-  const docError = store.listUnresolvedDiscoveryErrors?.().get(runtimeDoc.document.id);
-
   return {
     document: runtimeDoc.document,
     content_markdown: contentMarkdown,
@@ -121,9 +119,6 @@ export function getDocumentDetailCore(
     ...(runtimeDoc.pii_tagged ? { pii_tagged: true } : {}),
     ...(runtimeDoc.pii_tagged && runtimeDoc.pii_hit_summary
       ? { pii_hit_summary: runtimeDoc.pii_hit_summary }
-      : {}),
-    ...(docError
-      ? { discovery_error: docError.reason, discovery_error_at: docError.failed_at }
       : {}),
     resolved_domains: resolvedDomains,
     ai_policy_decision: aiPolicyDecision,

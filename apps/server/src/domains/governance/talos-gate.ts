@@ -1,39 +1,24 @@
 import {
   type AuthContext,
   CheesesError,
-  type ClusterAcceptRequest,
   type CreateConceptRequest,
   type CreateRelationRequest,
-  type DiscoveryRunRequest,
   type ProposalQueuedResponse,
   type UpdateConceptRequest,
-  type WikiApplyRequest,
 } from "@cheeses/shared";
 import {
   type RiskDecision,
-  canAccessPendingCandidate,
   canDirectExecuteConceptWrite,
   classifyConceptUpdateRisk,
   evaluateRiskAction,
-  isStewardForDomains,
 } from "../../core/action-factory.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import {
   validateConceptCreateInput,
   validateConceptUpdateInput,
 } from "../../core/validator-concept-inputs.js";
-import {
-  buildRelationProvenanceBaseSnapshot,
-  resolvePendingRelationCrossUserProvenance,
-} from "../ai/index.js";
 import type { ChangeProposalService } from "./change-proposal-service.js";
-import {
-  assertIncrementalDiscoveryAccess,
-  assertPendingEndpointAccessible,
-  assertSingleDocDiscoveryAccess,
-  assertWikiDraftConsentAccess,
-  resolveConceptPairDomains,
-} from "./talos-helpers.js";
+import { resolveConceptPairDomains } from "./talos-helpers.js";
 
 export type GateResult = { readonly queued: false } | ProposalQueuedResponse;
 
@@ -139,101 +124,6 @@ export class TalosGovernanceGate {
     return { queued: true, proposal };
   }
 
-  gateWikiApply(id: string, input: WikiApplyRequest, auth: AuthContext): GateResult {
-    const runtime = this.store.getConceptById(id);
-    if (!runtime) {
-      return { queued: false };
-    }
-    const decision = evaluateRiskAction({
-      auth,
-      actionId: "concept.wiki_apply",
-      targetDomainIds: runtime.concept.domain_ids,
-      domains: this.store.getOntology().domains,
-    });
-    return this.handleDecision(
-      decision,
-      () => ({
-        target_kind: "concept",
-        target_id: id,
-        action_id: "concept.wiki_apply",
-        base_file_sha256: input.base_file_sha256,
-        base_snapshot: runtime.concept as unknown as Record<string, unknown>,
-        patch_payload: input as unknown as Record<string, unknown>,
-        conflict_fields: [],
-      }),
-      auth,
-    );
-  }
-
-  gateClusterAccept(clusterId: string, input: ClusterAcceptRequest, auth: AuthContext): GateResult {
-    const user = this.assertUser(auth);
-    const cluster = this.store.listSynonymClusters().find((c) => c.cluster_id === clusterId);
-    const domainSet = new Set<string>();
-    let allPendingOwnedByMe = true;
-    for (const key of cluster?.member_pending_keys ?? []) {
-      const pending = this.store.getPendingConcept(key);
-      if (!pending) continue;
-      if (!canAccessPendingCandidate(user, pending.owner_user_id)) {
-        throw new CheesesError(
-          403,
-          "ROLE_FORBIDDEN",
-          "仅文档归属作者或系统所有者可处理该待确认同义归并组。",
-        );
-      }
-      if (pending.owner_user_id !== user.user_id) allPendingOwnedByMe = false;
-      for (const ev of pending.evidence ?? []) {
-        for (const d of this.store.getDocumentById(ev.document_id)?.resolved_domain_ids ?? []) {
-          domainSet.add(d);
-        }
-      }
-    }
-    let targetDomainIds = [...domainSet];
-    let isCrossAuthor = !allPendingOwnedByMe;
-
-    const targetConceptId = input.primary_key ?? cluster?.primary_key;
-    if (input.mode === "attach_certified" && targetConceptId) {
-      const target = this.store.getConceptById(targetConceptId)?.concept;
-      if (target) {
-        targetDomainIds = [...new Set([...targetDomainIds, ...target.domain_ids])];
-        const sameCreator = target.created_by_user_id === user.user_id;
-        const sameUpdater =
-          !target.updated_by_user_id || target.updated_by_user_id === user.user_id;
-        isCrossAuthor = !allPendingOwnedByMe || !sameCreator || !sameUpdater;
-      } else {
-        isCrossAuthor = true;
-      }
-    }
-
-    const decision = evaluateRiskAction({
-      auth: user,
-      actionId: "cluster.accept",
-      targetDomainIds,
-      domains: this.store.getOntology().domains,
-      isCrossAuthor,
-    });
-    return this.handleDecision(
-      decision,
-      () => ({
-        target_kind: "cluster",
-        target_id: clusterId,
-        action_id: "cluster.accept",
-        base_file_sha256: "",
-        base_snapshot: {},
-        patch_payload: input as unknown as Record<string, unknown>,
-        conflict_fields: [],
-      }),
-      user,
-    );
-  }
-
-  /**
-   * M18（R18 / AC-R18-01）：Stage 2 跨作者同义归并 → 路由 Steward 提案，复用治理
-   * 服务同一提案机制（幂等，同组已有 pending 提案不重建）；返回新建提案数。
-   */
-  routeCrossAuthorSynonymClusters(auth: AuthContext): number {
-    return this.proposals.routeCrossAuthorSynonymClusters(auth);
-  }
-
   private resolveConceptPairDomains(srcId?: string, tgtId?: string): string[] {
     return resolveConceptPairDomains(this.store, srcId, tgtId);
   }
@@ -291,78 +181,5 @@ export class TalosGovernanceGate {
       }),
       auth,
     );
-  }
-
-  gatePendingRelationAction(
-    pendingRelId: string,
-    actionId: "relation.confirm_pending" | "relation.reject_pending",
-    payload: Record<string, unknown>,
-    auth: AuthContext,
-  ): GateResult {
-    const user = this.assertUser(auth);
-    const pending = this.store.getPendingRelation(pendingRelId);
-    if (!pending) {
-      return { queued: false };
-    }
-    assertPendingEndpointAccessible(user, this.store, pending.source_ref_kind, pending.source_ref);
-    assertPendingEndpointAccessible(user, this.store, pending.target_ref_kind, pending.target_ref);
-    const hasMyPendingEndpoint =
-      pending.source_ref_kind === "pending" || pending.target_ref_kind === "pending";
-    const allEvidenceOwnedByMe =
-      pending.evidence.length > 0 &&
-      pending.evidence.every(
-        (ev) =>
-          this.store.getDocumentById(ev.document_id)?.document.author_user_id === user.user_id,
-      );
-    const isSelfOwned =
-      user.system_role === "owner" || hasMyPendingEndpoint || allEvidenceOwnedByMe;
-
-    const targetDomainIds = this.resolveConceptPairDomains(
-      pending.source_ref_kind === "concept" ? pending.source_ref : undefined,
-      pending.target_ref_kind === "concept" ? pending.target_ref : undefined,
-    );
-    const decision = evaluateRiskAction({
-      auth: user,
-      actionId,
-      targetDomainIds,
-      domains: this.store.getOntology().domains,
-      isSelfOwned,
-    });
-    // M18（R18 / AC-R18-01）：跨作者候选关系转 Steward 申请（202 推审）时叠加双端
-    // 作者出处标注（base_snapshot.cross_user_provenance；非跨作者保持空快照不变）
-    const provenanceSnapshot = buildRelationProvenanceBaseSnapshot(
-      resolvePendingRelationCrossUserProvenance(this.store, pending),
-    );
-    return this.handleDecision(
-      decision,
-      () => ({
-        target_kind: "relation",
-        target_id: pendingRelId,
-        action_id: actionId,
-        base_file_sha256: "",
-        base_snapshot: provenanceSnapshot,
-        patch_payload: payload,
-        conflict_fields: [],
-      }),
-      user,
-    );
-  }
-
-  assertAiDiscoveryAccess(input: DiscoveryRunRequest, auth: AuthContext): void {
-    const user = this.assertUser(auth);
-    if (input.scope === "incremental_authorized") {
-      assertIncrementalDiscoveryAccess(user, this.store.getOntology().domains);
-      return;
-    }
-    assertSingleDocDiscoveryAccess(this.store, input, auth);
-  }
-
-  assertAiWikiDraftAccess(
-    conceptId: string,
-    oneTimeConsent: boolean | undefined,
-    auth: AuthContext,
-  ): void {
-    this.assertUser(auth);
-    assertWikiDraftConsentAccess(this.store, conceptId, oneTimeConsent === true, auth);
   }
 }

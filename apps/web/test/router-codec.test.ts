@@ -10,14 +10,9 @@ import {
 import { describe, expect, it } from "vitest";
 
 describe("router-codec (pure)", () => {
-  it("keeps glossary as default landing route and round-trips /search with query", () => {
+  it("uses search as default landing route (ADR-123) and round-trips /search with query", () => {
     expect(parseHashRoute("")).toEqual({
-      view: "glossary",
-      domain: undefined,
-      pending: undefined,
-      status: undefined,
-      tag: undefined,
-      groupBy: undefined,
+      view: "search",
       q: undefined,
     });
 

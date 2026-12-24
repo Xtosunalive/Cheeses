@@ -9,7 +9,6 @@ import type {
   ConceptStatusFilter,
   ConceptWakeupResponse,
   DecisionEntry,
-  DiscoveryJobDocError,
   Evidence,
   FormatError,
   GraphResponse,
@@ -17,22 +16,17 @@ import type {
   NewAiAuditLog,
   OntologyFile,
   PendingConcept,
-  PendingRelation,
   RebuildIndexResponse,
   Relation,
   SearchQuery,
   SearchResponse,
   SourceDocument,
   SyncLogEntry,
-  SynonymCluster,
-  WikiDraft,
   WikilinkOccurrence,
 } from "@cheeses/shared";
 import type { ActorFilter } from "./member-source-dirs.js";
 import type { NewAiRunRow } from "./sqlite-ai-runs-ops.js";
-import type { SqliteDiscoveryJobEngine } from "./sqlite-discovery-jobs-ops.js";
 import type { SqlitePassageEngine } from "./sqlite-passage-ops.js";
-import type { PendingRelationUpsert } from "./sqlite-pending-relation-ops.js";
 
 export interface RuntimeDocument {
   readonly document: SourceDocument;
@@ -176,11 +170,6 @@ export interface ReadModelStore {
   listRecentAuditLogs(limit: number, correlationId?: string): AiAuditLog[];
   /** 审计过期清理（启动时 / 修改保留天数时调用，契约 06 §5.3）；返回删除行数。 */
   pruneExpiredAuditLogs(retentionDays: number): number;
-  /**
-   * v2.1 M19（ARE `DRAFT_LIFECYCLE`，契约 06 §5.6）：清退超龄 Wiki 草稿，返回删除行数。
-   * 派生 SQLite 存储实现；其余实现可省略（生命周期清扫按需降级为空操作）。
-   */
-  purgeExpiredWikiDrafts?(ttlDays: number): number;
 
   /** 最近 AI 运行记录（started_at DESC），`GET /api/ai/status` 的 last_run 数据源。 */
   listRecentAiRuns(limit: number): AiRun[];
@@ -227,23 +216,8 @@ export interface ReadModelStore {
 
   // --- M9 AI 提案原语（契约 06 §5.2：全部仅驻留 .cheeses/index.sqlite，绝不写真身） ---
 
-  /** 批量删除 pending 候选并级联清理引用它们的归并组与候选关系（单事务）。 */
+  /** 批量删除 pending 候选（单事务）。 */
   removePendingsWithCascade(pendingKeys: readonly string[]): void;
-  /** 候选概念确认落盘后将 pending_relations 端点升级为正式概念 ID，并清理关联归并组。 */
-  promotePendingEndpoint?(pendingKey: string, conceptId: string, conceptName: string): void;
-  insertSynonymCluster(cluster: SynonymCluster): void;
-  listSynonymClusters(actor?: ActorFilter): SynonymCluster[];
-  deleteSynonymCluster(clusterId: string): boolean;
-  insertPendingRelation(rel: PendingRelationUpsert): void;
-  listPendingRelations(actor?: ActorFilter): PendingRelation[];
-  getPendingRelation(pendingRelId: string): PendingRelation | null;
-  deletePendingRelation(pendingRelId: string): boolean;
-  /** 候选关系证据路径保鲜（#76）：仅回写 `evidence_json`。 */
-  updatePendingRelationEvidence(pendingRelId: string, evidence: readonly Evidence[]): void;
-  upsertWikiDraft(draft: WikiDraft): void;
-  getWikiDraftByConcept(conceptId: string): WikiDraft | null;
-  getWikiDraft(draftId: string): WikiDraft | null;
-  deleteWikiDraft(draftId: string): boolean;
   insertAiRun(run: NewAiRunRow): void;
   /** v3.7 W3：启动清扫把遗留 running 的证据整理作业标中断（sqlite 实现提供）。 */
   markEvidenceRunsInterrupted?: () => number;
@@ -261,11 +235,6 @@ export interface ReadModelStore {
       readonly finishedAt?: string | null;
     },
   ): void;
-
-  /** v3.0 M22（VAL-16）：异步发现作业与块级缓存原语（仅派生 SQLite 层）。 */
-  readonly discoveryJobs?: SqliteDiscoveryJobEngine;
-  /** v3.0 M22：派生当前未解决的单文档 AI 发现失败映射（按 document_id 索引）。 */
-  listUnresolvedDiscoveryErrors?(): Map<string, DiscoveryJobDocError>;
 
   listDocuments(filter?: {
     drifted_only?: boolean;

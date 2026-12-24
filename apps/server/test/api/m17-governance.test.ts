@@ -432,14 +432,6 @@ describe("v2.0 M17: TALOS Risk Gate, Change Proposals, 3-Way Merge & Changes Cur
       });
       expect(bobRelRes.status).toBe(202);
 
-      // 12. AI incremental_authorized by Contributor -> 403 ROLE_FORBIDDEN
-      const bobAiRes = await app.request(API_PATHS.AI_DISCOVERY_RUN, {
-        method: "POST",
-        headers: { "content-type": "application/json", cookie: bobCookie },
-        body: JSON.stringify({ scope: "incremental_authorized" }),
-      });
-      expect(bobAiRes.status).toBe(403);
-
       // 13. Changes-since incremental cursor increased
       const cursorAfterRes = await app.request(
         `${API_PATHS.SYSTEM_CHANGES_SINCE}?cursor=${cursorBefore}`,
@@ -499,33 +491,6 @@ describe("v2.0 M17: TALOS Risk Gate, Change Proposals, 3-Way Merge & Changes Cur
         headers: { cookie: ownerCookie },
       });
       expect(ownerRebuildRes.status).toBe(200);
-
-      // 16. AI pending relation: author self-manages L1 directly, other users (even Steward) get 403
-      services.store.insertPendingRelation({
-        pending_rel_id: "pending-rel-bob-1",
-        run_id: "run-bob-1",
-        source_ref_kind: "pending",
-        source_ref: "zerotruststash",
-        source_name: "ZeroTrustStash",
-        target_ref_kind: "concept",
-        target_ref: conceptId,
-        target_name: "ZeroTrustCore",
-        relation_type: "depends_on",
-        rationale: "Bob 文档中的候选关系",
-        evidence: [sampleEvidence],
-        created_at: new Date().toISOString(),
-      });
-      const carolRejectPendingRelRes = await app.request(
-        API_PATHS.RELATION_PENDING_REJECT.replace(":id", "pending-rel-bob-1"),
-        { method: "POST", headers: { cookie: carolCookie } },
-      );
-      expect(carolRejectPendingRelRes.status).toBe(403);
-
-      const bobRejectPendingRelRes = await app.request(
-        API_PATHS.RELATION_PENDING_REJECT.replace(":id", "pending-rel-bob-1"),
-        { method: "POST", headers: { cookie: bobCookie } },
-      );
-      expect(bobRejectPendingRelRes.status).toBe(200);
     } finally {
       services.collab.close();
     }

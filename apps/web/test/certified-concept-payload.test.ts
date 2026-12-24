@@ -42,7 +42,6 @@ const baseDetail: ConceptDetailResponse = {
     },
   ],
   relations: [],
-  pending_relations: [],
 };
 
 describe("buildCertifiedConceptUpdatePayload (pure, zero DB/scan)", () => {

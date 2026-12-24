@@ -7,14 +7,13 @@ import { Button, Spin, Tag, Typography, theme } from "antd";
 import { Network } from "lucide-react";
 import { RelationsSection } from "./CertifiedDetailSections";
 import { DetailSectionLabel } from "./ConceptDetailReadSections";
-import { PendingRelationsSection } from "./PendingRelationsSection";
 
 export interface ConceptGraphTabProps {
   data: ConceptDetailResponse;
   disabled: boolean;
   deleteRelationPending: boolean;
   onOpenConcept: (conceptId: string) => void;
-  onOpenPendingConcept: (pendingKey: string) => void;
+  onOpenPendingConcept?: (pendingKey: string) => void;
   onOpenInGraph: (conceptId: string) => void;
   onDeleteRelation: (relationId: string) => void;
   onOpenCreateRelation: () => void;
@@ -22,14 +21,13 @@ export interface ConceptGraphTabProps {
 
 /**
  * 概念详情 Tab 4「关系图谱」（ADR-090）：
- * 1–2 跳局部图谱预览 + 显式关联与 AI 待确认候选关系审阅。
+ * 1–2 跳局部图谱预览 + 显式关联。
  */
 export function ConceptGraphTab({
   data,
   disabled,
   deleteRelationPending,
   onOpenConcept,
-  onOpenPendingConcept,
   onOpenInGraph,
   onDeleteRelation,
   onOpenCreateRelation,
@@ -98,12 +96,6 @@ export function ConceptGraphTab({
         onOpenConcept={onOpenConcept}
         onDeleteRelation={onDeleteRelation}
         onOpenCreateRelation={onOpenCreateRelation}
-      />
-
-      <PendingRelationsSection
-        pendingRelations={data.pending_relations ?? []}
-        onOpenPending={onOpenPendingConcept}
-        onOpenConcept={onOpenConcept}
       />
     </div>
   );

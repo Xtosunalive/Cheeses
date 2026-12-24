@@ -173,7 +173,6 @@ export const API_PATHS = {
   CONCEPT_WAKEUP: "/api/concepts/:id/wakeup",
 
   RELATIONS: "/api/relations",
-  RELATIONS_PENDING: "/api/relations/pending",
   RELATION_BY_ID: "/api/relations/:id",
 
   GRAPH: "/api/graph",
@@ -191,15 +190,6 @@ export const API_PATHS = {
   SETTINGS_AUDIT_RETENTION: "/api/settings/audit-retention",
   AUDIT_LOGS: "/api/audit/logs",
 
-  // --- v1.0 M9 新增（契约 07 §2.1/§2.2：两阶段发现 / Wiki 起草 / 归并与候选关系落盘） ---
-  AI_DISCOVERY_RUN: "/api/ai/discovery/run",
-  AI_WIKI_DRAFT: "/api/ai/wiki/draft",
-  AI_WIKI_DRAFT_BY_CONCEPT: "/api/ai/wiki/draft/:concept_id",
-  CONCEPT_WIKI_APPLY: "/api/concepts/:id/wiki-apply",
-  CONCEPT_CLUSTER_ACCEPT: "/api/concepts/clusters/:cluster_id/accept",
-  CONCEPT_CLUSTER_SPLIT: "/api/concepts/clusters/:cluster_id/split",
-  RELATION_PENDING_CONFIRM: "/api/relations/pending/:id/confirm",
-  RELATION_PENDING_REJECT: "/api/relations/pending/:id/reject",
   SETTINGS_AI_PREFERENCES: "/api/settings/ai-preferences",
   SETTINGS_AI_MODELS: "/api/settings/ai-models",
 
@@ -255,32 +245,13 @@ export const API_PATHS = {
   GOVERNANCE_PROPOSAL_WITHDRAW: "/api/governance/proposals/:id/withdraw",
   SYSTEM_CHANGES_SINCE: "/api/system/changes-since",
 
-  // --- v3.0 M22 新增（VAL-16：单飞异步批量发现作业启动与只读轮询） ---
-  AI_DISCOVERY_JOBS: "/api/ai/discovery/jobs",
-  AI_DISCOVERY_JOB_BY_ID: "/api/ai/discovery/jobs/:job_id",
-
-  // --- v3.0 M23 新增（VAL-14 / VAL-15：确定性去重候选与共现/拓扑建图建议预览） ---
-  ASSIST_DEDUPE: "/api/assist/dedupe",
-  ASSIST_DEDUPE_ACCEPT: "/api/assist/dedupe/accept",
-  ASSIST_DEDUPE_BATCH_ACCEPT: "/api/assist/dedupe/batch-accept",
-  ASSIST_DEDUPE_REJECT: "/api/assist/dedupe/reject",
-  ASSIST_RELATION_SUGGESTIONS: "/api/assist/relations/suggestions",
-  ASSIST_RELATION_PREVIEW: "/api/assist/relations/preview",
-  ASSIST_RELATION_ACCEPT: "/api/assist/relations/accept",
-  ASSIST_RELATION_REJECT: "/api/assist/relations/reject",
-
-  // --- v3.0 M24 新增（VAL-13：概念类型 C 档系统配置 + 治理清理清单只读派生） ---
+  // --- v3.0 M24 新增（VAL-13：概念类型 C 档系统配置） ---
   ONTOLOGY_CONCEPT_TYPES: "/api/ontology/concept-types",
   ONTOLOGY_CONCEPT_TYPE_BY_KEY: "/api/ontology/concept-types/:key",
-  ASSIST_CLEANUP: "/api/assist/cleanup",
 
-  // --- v3.1 M25 新增（ADR-104 / VAL-17：别名词典 C 档系统配置 + 只读洞察投影） ---
+  // --- v3.1 M25 新增（ADR-104 / VAL-17：别名词典 C 档系统配置） ---
   ONTOLOGY_ALIAS_GLOSSARY: "/api/ontology/alias-glossary",
   ONTOLOGY_ALIAS_GLOSSARY_BY_CANONICAL: "/api/ontology/alias-glossary/:canonical",
-  ASSIST_RELATION_IMPACT_PREVIEW: "/api/assist/relations/impact-preview",
-  ASSIST_GRAPH_COMPONENTS: "/api/assist/graph/components",
-  ASSIST_FAR_CLUSTER_HINTS: "/api/assist/graph/far-cluster-hints",
-  ASSIST_CONCEPT_GROUP_SUMMARIES: "/api/assist/concept-group-summaries",
 
   // --- v3.6 M35–M37 原段取材、相关记录与问题文件 ---
   PASSAGES_SEARCH: "/api/passages/search",
@@ -297,23 +268,12 @@ export const apiPathHelpers = {
   documentAcknowledge: (id: string): string =>
     `/api/documents/${encodeURIComponent(id)}/acknowledge`,
   conceptById: (id: string): string => `/api/concepts/${encodeURIComponent(id)}`,
-  conceptWikiApply: (id: string): string => `/api/concepts/${encodeURIComponent(id)}/wiki-apply`,
   conceptPendingByKey: (pendingKey: string): string =>
     `/api/concepts/pending/${encodeURIComponent(pendingKey)}`,
   conceptWakeupById: (id: string): string => `/api/concepts/${encodeURIComponent(id)}/wakeup`,
-  clusterAccept: (clusterId: string): string =>
-    `/api/concepts/clusters/${encodeURIComponent(clusterId)}/accept`,
-  clusterSplit: (clusterId: string): string =>
-    `/api/concepts/clusters/${encodeURIComponent(clusterId)}/split`,
   relationById: (id: string): string => `/api/relations/${encodeURIComponent(id)}`,
-  relationPendingConfirm: (pendingRelId: string): string =>
-    `/api/relations/pending/${encodeURIComponent(pendingRelId)}/confirm`,
-  relationPendingReject: (pendingRelId: string): string =>
-    `/api/relations/pending/${encodeURIComponent(pendingRelId)}/reject`,
   domainById: (id: string): string => `/api/domains/${encodeURIComponent(id)}`,
   mcpTokenById: (tokenId: string): string => `/api/mcp/tokens/${encodeURIComponent(tokenId)}`,
-  aiWikiDraftByConcept: (conceptId: string): string =>
-    `/api/ai/wiki/draft/${encodeURIComponent(conceptId)}`,
   orgAccountById: (id: string): string => `/api/org/accounts/${encodeURIComponent(id)}`,
   documentAuthor: (id: string): string => `/api/documents/${encodeURIComponent(id)}/author`,
   domainStewards: (id: string): string => `/api/domains/${encodeURIComponent(id)}/stewards`,
@@ -329,8 +289,6 @@ export const apiPathHelpers = {
     `/api/governance/proposals/${encodeURIComponent(id)}/reject`,
   governanceProposalWithdraw: (id: string): string =>
     `/api/governance/proposals/${encodeURIComponent(id)}/withdraw`,
-  aiDiscoveryJobById: (jobId: string): string =>
-    `/api/ai/discovery/jobs/${encodeURIComponent(jobId)}`,
   passageContext: (id: string): string => `/api/passages/${encodeURIComponent(id)}/context`,
   passageFollowups: (id: string): string => `/api/passages/${encodeURIComponent(id)}/followups`,
 } as const;

@@ -121,22 +121,6 @@ describe("v1.4 M14c API: 批量确认与批量忽略（POST /api/concepts/batch-
         evidence: [ev],
       });
 
-      // 挂一条指向「零拷贝」的候选关系，验证批量忽略时级联清空
-      services.store.insertPendingRelation({
-        pending_rel_id: "pr-zc",
-        run_id: "run-1",
-        source_ref_kind: "pending",
-        source_ref: "零拷贝",
-        source_name: "零拷贝",
-        target_ref_kind: "pending",
-        target_ref: "待补全词",
-        target_name: "待补全词",
-        relation_type: "RELATED_TO",
-        rationale: "同句提及。",
-        evidence: [ev],
-        created_at: new Date().toISOString(),
-      });
-
       // 1. 列表接口带出 ready_to_confirm
       const listRes = await app.request(`${API_PATHS.CONCEPTS}?status=pending`);
       const listBody = (await listRes.json()) as {
@@ -195,7 +179,6 @@ describe("v1.4 M14c API: 批量确认与批量忽略（POST /api/concepts/batch-
       expect(rejectBody.rejected_keys).toEqual(["零拷贝", "待补全词"]);
       expect(rejectBody.skipped.map((s) => s.pending_key)).toEqual(["已消失词"]);
       expect(services.store.getMeta().currentOntologyVersion).toBe(versionBeforeReject);
-      expect(services.store.listPendingRelations()).toHaveLength(0);
       expect(services.store.getDecisions().some((d) => d.fingerprint === "concept:零拷贝")).toBe(
         true,
       );

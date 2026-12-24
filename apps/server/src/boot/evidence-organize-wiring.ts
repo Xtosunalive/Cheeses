@@ -10,11 +10,6 @@ import {
   computePiiPolicyHash,
   resolveAiTimeoutMs,
 } from "../domains/ai/index.js";
-import {
-  type DiscoveryHistorySupplement,
-  type SupplementLineMapping,
-  createDiscoverySupplementService,
-} from "../domains/documents/evidence-discovery-supplement.js";
 import { documentInAuthorizedScope } from "../domains/documents/evidence-scope-check.js";
 import {
   EvidenceConsentService,
@@ -25,7 +20,6 @@ import {
   createPrincipalResolver,
   createWholeDocPiiSkipGate,
 } from "../domains/documents/index.js";
-import { buildSupplementDeps } from "./evidence-supplement-wiring.js";
 
 /**
  * v3.7 W3 自动整理装配（ADR-122 / AC-R13-07；boot 组合层专用薄模块）：
@@ -44,17 +38,6 @@ export interface EvidenceOrganizeWiring {
   onScanChangedDocIds(changedDocIds: readonly string[]): void;
   readonly consent: EvidenceConsentService;
   readonly runner: EvidenceOrganizeRunner;
-  /** v3.7 W5：内置发现历史补料服务（resolve + recheck + 资格指纹 + 回行核验）。 */
-  readonly historySupplement: {
-    resolve: (input: {
-      readonly documentId: string;
-      readonly chunkText: string;
-      readonly chunkStartLine: number;
-    }) => Promise<DiscoveryHistorySupplement | null>;
-    recheck: (supplement: DiscoveryHistorySupplement) => Promise<DiscoveryHistorySupplement | null>;
-    historyWatermarkFor: (documentId: string) => string | null;
-    verifyLineMapping: (supplement: DiscoveryHistorySupplement) => SupplementLineMapping | null;
-  };
 }
 
 export function createEvidenceOrganizeWiring(deps: {
@@ -71,7 +54,6 @@ export function createEvidenceOrganizeWiring(deps: {
   let wired: {
     readonly consent: EvidenceConsentService;
     readonly runner: EvidenceOrganizeRunner;
-    readonly historySupplement: EvidenceOrganizeWiring["historySupplement"];
   } | null = null;
 
   function ensureWired() {
@@ -168,20 +150,7 @@ export function createEvidenceOrganizeWiring(deps: {
       assertDiscoveryIdle: deps.assertDiscoveryIdle,
     });
 
-    // v3.7 W5：补料服务装配（依赖工厂见 evidence-supplement-wiring.ts）。
-    const supplementService = createDiscoverySupplementService(
-      buildSupplementDeps(deps, {
-        store,
-        collab,
-        libraryId,
-        libraryRealDir,
-        groupStore,
-        recallDeps,
-        consentDeps,
-        piiWholeDocSkip,
-      }),
-    );
-    wired = { consent, runner, historySupplement: supplementService };
+    wired = { consent, runner };
     return wired;
   }
 
@@ -196,9 +165,6 @@ export function createEvidenceOrganizeWiring(deps: {
     },
     get runner() {
       return ensureWired().runner;
-    },
-    get historySupplement() {
-      return ensureWired().historySupplement;
     },
   };
 }

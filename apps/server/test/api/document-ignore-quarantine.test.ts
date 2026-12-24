@@ -110,16 +110,6 @@ describe("已排除目录 × AI 候选隔离（前向门禁 + 存量隔离 + 可
     const hidden = docs.get("archive/hidden.md")!;
     seedLlmPending(services, "可见候选", keep, "L3", "正文提到 [[保留概念]] 双链。");
     seedLlmPending(services, "归档候选", hidden, "L3", "归档提到 [[隐藏概念]] 双链。");
-    // 归并组：成员含归档候选（排除后须整组隔离）
-    services.store.insertSynonymCluster({
-      cluster_id: "cluster-1",
-      run_id: "run-1",
-      target_mode: "merge_pending" as const,
-      primary_key: normalizeTerm("可见候选"),
-      member_pending_keys: [normalizeTerm("可见候选"), normalizeTerm("归档候选")],
-      rationale: "同义。",
-      created_at: new Date().toISOString(),
-    });
 
     // 排除 archive/（触发 blacklist_change 全量同步）
     const addRes = await jsonRequest(app, "POST", API_PATHS.SETTINGS_IGNORE_PATHS, {
@@ -144,8 +134,6 @@ describe("已排除目录 × AI 候选隔离（前向门禁 + 存量隔离 + 可
     expect(pendingNames).not.toContain("隐藏概念");
     expect(pendingNames).not.toContain("归档候选");
     expect(list.counts.pending).toBe(2);
-    // ③ 归并折叠组 Fail-Closed：任一成员被隔离即整组隐藏
-    expect(list.clusters ?? []).toHaveLength(0);
 
     // ④ 文档列表 pending_count 同口径（归档文档不进默认列表，可见文档只计可见候选）
     const treeRes = await jsonRequest(app, "GET", API_PATHS.DOCUMENTS_TREE);
@@ -191,6 +179,5 @@ describe("已排除目录 × AI 候选隔离（前向门禁 + 存量隔离 + 可
       .sort();
     expect(namesAfter).toContain("隐藏概念");
     expect(namesAfter).toContain("归档候选");
-    expect(listAfter.clusters ?? []).toHaveLength(1);
   });
 });

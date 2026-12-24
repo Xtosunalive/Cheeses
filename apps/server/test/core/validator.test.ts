@@ -7,7 +7,6 @@ import {
   type Concept,
   DEFAULT_DOMAIN_ID,
   type Relation,
-  type RelationTypeDef,
   acyclicRelationTypeKeys,
   apiPathHelpers,
   isShortEnglishTerm,
@@ -19,9 +18,7 @@ import { createApp } from "../../src/app.js";
 import { parseConceptFile } from "../../src/core/loader-concepts.js";
 import {
   validateAcyclicRelation,
-  validateDedupeBatchNotAmbiguous,
   validateRelationEndpoints,
-  validateRelationTypeForSuggestion,
   wouldCreateAcyclicCycle,
 } from "../../src/core/validator-relations.js";
 import {
@@ -430,69 +427,8 @@ describe("SPEC validator.test.ts (VAL-01 ~ VAL-05)", () => {
 
 // --- v3.0 M23（VAL-14 / VAL-15 / 纯只读判环辅助）---
 
-describe("SPEC validator.test.ts (v3.0 VAL-14 / VAL-15)", () => {
+describe("SPEC validator.test.ts (纯只读判环辅助)", () => {
   const acyclicKeys = new Set(["BROADER"]);
-
-  it("VAL-14: validateDedupeBatchNotAmbiguous passes clean batch and throws 422 with VAL-14 rule on any ambiguous item", () => {
-    // 全非歧义：直行放行
-    expect(() =>
-      validateDedupeBatchNotAmbiguous([
-        { fingerprint: "dedupe:a|b", ambiguous: false, ambiguity_reasons: [] },
-        { fingerprint: "dedupe:c|d", ambiguous: false, ambiguity_reasons: [] },
-      ]),
-    ).not.toThrow();
-
-    // 含歧义项（短英文词 / 跨域）：整批拦截 422 且逐项列出 rule=VAL-14
-    try {
-      validateDedupeBatchNotAmbiguous([
-        { fingerprint: "dedupe:a|b", ambiguous: false, ambiguity_reasons: [] },
-        {
-          fingerprint: "dedupe:sql|structured-query",
-          ambiguous: true,
-          ambiguity_reasons: ["short_english_term"],
-        },
-        {
-          fingerprint: "dedupe:e|f",
-          ambiguous: true,
-          ambiguity_reasons: ["cross_domain"],
-        },
-      ]);
-      expect.unreachable("Expected 422 CheesesError for ambiguous batch");
-    } catch (err) {
-      expect(err).toBeInstanceOf(CheesesError);
-      const cheeseErr = err as CheesesError;
-      expect(cheeseErr.status).toBe(422);
-      expect(cheeseErr.toEnvelope().error.details?.every((d) => d.rule === "VAL-14")).toBe(true);
-      expect(cheeseErr.toEnvelope().error.details?.length).toBe(2);
-    }
-  });
-
-  it("VAL-15: validateRelationTypeForSuggestion rejects unregistered and ai_candidate:false types with 422", () => {
-    const defs: RelationTypeDef[] = [
-      { key: "BROADER", display_name: "上位", acyclic: true, ai_candidate: true },
-      { key: "RELATED_TO", display_name: "相关", acyclic: false, ai_candidate: false },
-    ];
-    // 已注册且 ai_candidate=true：放行
-    expect(() => validateRelationTypeForSuggestion("BROADER", defs)).not.toThrow();
-    // ai_candidate=false：422
-    try {
-      validateRelationTypeForSuggestion("RELATED_TO", defs);
-      expect.unreachable("Expected 422 for ai_candidate=false type");
-    } catch (err) {
-      expect(err).toBeInstanceOf(CheesesError);
-      expect((err as CheesesError).status).toBe(422);
-      expect((err as CheesesError).toEnvelope().error.details?.[0]?.rule).toBe("VAL-15");
-    }
-    // 未注册：422
-    try {
-      validateRelationTypeForSuggestion("NOT_REGISTERED", defs);
-      expect.unreachable("Expected 422 for unregistered type");
-    } catch (err) {
-      expect(err).toBeInstanceOf(CheesesError);
-      expect((err as CheesesError).status).toBe(422);
-      expect((err as CheesesError).toEnvelope().error.details?.[0]?.rule).toBe("VAL-15");
-    }
-  });
 
   it("wouldCreateAcyclicCycle stays pure: detects self/cycle only for acyclic types and ignores uncontrolled types", () => {
     const existing: Relation[] = [

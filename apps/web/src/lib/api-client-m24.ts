@@ -1,6 +1,5 @@
 import {
   API_PATHS,
-  type CleanupListResponse,
   type ConceptTypeUpdateRequest,
   type ConceptTypeUpsertRequest,
   type ConceptTypesResponse,
@@ -46,10 +45,5 @@ export const m24ApiClient = {
     return requestJson<ConceptTypesWriteResponse>(conceptTypeByKeyPath(key), {
       method: "DELETE",
     });
-  },
-
-  /** GET /api/assist/cleanup — 实时只读扫描 5 类规则治理清理清单（零写入副作用）。 */
-  fetchCleanupList(): Promise<CleanupListResponse> {
-    return requestJson<CleanupListResponse>(API_PATHS.ASSIST_CLEANUP);
   },
 };

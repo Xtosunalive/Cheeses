@@ -142,8 +142,10 @@ test.describe("v3.6 passages workbench and problem files", () => {
   }) => {
     if (!stack) throw new Error("Isolated stack not started");
 
-    // 1. 默认落地页保持概念库不变
+    // 1. ADR-123: 默认落地页为「搜索」，切至「概念库」可见全部概念树
     await page.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
+    await expect(page.getByTestId("search-workbench-view")).toBeVisible();
+    await page.goto(`${stack.webBaseUrl}#/glossary`, { waitUntil: "networkidle" });
     await expect(page.getByTestId("glossary-tree-all")).toBeVisible();
 
     // 2. ⌘K 搜索弹窗输入「缓存雪崩」并点「全部」带入搜索工作台

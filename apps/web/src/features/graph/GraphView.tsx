@@ -5,7 +5,6 @@ import { Card, theme } from "antd";
 import type { CSSProperties } from "react";
 import { GraphCanvas } from "./GraphCanvas";
 import { GraphFilterControls } from "./GraphFilterControls";
-import { GraphM25Controls } from "./GraphM25Controls";
 import { GraphEmptyState, GraphErrorState, GraphLoadingState } from "./GraphViewStates";
 import { useGraphViewState } from "./useGraphViewState";
 
@@ -85,21 +84,6 @@ export function GraphView({
               onSelectCenter={(nextId) =>
                 state.setSelection(nextId ? { kind: "node", id: nextId } : null)
               }
-            />
-
-            <GraphM25Controls
-              components={state.componentsQuery.data?.components ?? []}
-              componentFilter={state.componentFilter}
-              onComponentFilterChange={(componentId) => {
-                state.setComponentFilter(componentId);
-                state.setFarPair(null);
-              }}
-              farPair={state.farPair}
-              onSelectPair={(pair) => {
-                state.setFarPair(pair);
-                state.setComponentFilter(null);
-              }}
-              farHintCount={state.farHintsQuery.data?.items.length}
             />
           </div>
         </Card>

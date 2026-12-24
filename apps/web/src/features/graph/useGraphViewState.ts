@@ -75,31 +75,7 @@ export function useGraphViewState(params: {
   const edges = graphQuery.data?.edges ?? [];
   const resolvedCenterId = graphQuery.data?.center_id ?? centerId ?? null;
 
-  const componentsQuery = useQuery({
-    queryKey: ["assist-graph-components"],
-    queryFn: () => apiClient.fetchGraphComponents(),
-    enabled: nodes.length > 0,
-  });
-
-  const farHintsQuery = useQuery({
-    queryKey: ["assist-far-cluster-hints"],
-    queryFn: () => apiClient.fetchFarClusterHints(),
-    enabled: nodes.length > 0,
-  });
-
-  const selectedComponent = useMemo(
-    () =>
-      componentFilter === null
-        ? null
-        : (componentsQuery.data?.components.find((c) => c.component_id === componentFilter) ??
-          null),
-    [componentFilter, componentsQuery.data],
-  );
-
-  const emphasisNodeIds = useMemo(
-    () => resolveGraphEmphasisNodeIds(farPair, selectedComponent?.concept_ids ?? null),
-    [farPair, selectedComponent],
-  );
+  const emphasisNodeIds = useMemo(() => resolveGraphEmphasisNodeIds(farPair, null), [farPair]);
 
   const prevCenterRef = useRef<string | null>(null);
   useEffect(() => {
@@ -171,8 +147,6 @@ export function useGraphViewState(params: {
     nodes,
     edges,
     resolvedCenterId,
-    componentsQuery,
-    farHintsQuery,
     emphasisNodeIds,
     expansionTarget,
     handleBackgroundReset,

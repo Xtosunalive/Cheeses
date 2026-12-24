@@ -91,7 +91,6 @@ describe("v2.0 ADR-095 UI:「待我处理」候选专属视图", () => {
   beforeEach(() => {
     setupDomShims();
     vi.clearAllMocks();
-    vi.mocked(apiClient.listPendingRelations).mockResolvedValue({ items: [], total: 0 });
   });
 
   afterEach(() => {
@@ -130,22 +129,6 @@ describe("v2.0 ADR-095 UI:「待我处理」候选专属视图", () => {
 
     await user.click(within(sections[1]!).getByTestId("concept-row"));
     expect(onOpenPending).toHaveBeenCalledWith("滑动窗口");
-  });
-
-  it("excludes candidates already covered by a synonym cluster from the group rows", async () => {
-    const cluster: NonNullable<ListConceptsResponse["clusters"]>[number] = {
-      cluster_id: "sc-1",
-      run_id: "run-1",
-      target_mode: "merge_pending",
-      primary_key: "布隆过滤器",
-      member_pending_keys: ["布隆过滤器"],
-      rationale: "同名候选。",
-      created_at: "2026-12-07T00:00:00.000Z",
-    };
-    vi.mocked(apiClient.listConcepts).mockResolvedValue(listResponse({ clusters: [cluster] }));
-    renderView();
-    const rows = await screen.findAllByTestId("concept-row");
-    expect(rows.map((row) => row.getAttribute("data-concept-name"))).toEqual(["滑动窗口"]);
   });
 
   it("passes the search text to the query and reports it to the host", async () => {

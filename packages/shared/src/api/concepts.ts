@@ -1,9 +1,4 @@
 import { z } from "zod";
-import {
-  ConceptSynonymClusterViewSchema,
-  PendingRelationSchema,
-  SynonymClusterSchema,
-} from "../ai-proposals.js";
 import { MAX_KEY_POINTS, MAX_SUMMARY_LENGTH } from "../constants.js";
 import {
   CertificationSchema,
@@ -305,21 +300,8 @@ export const ListConceptsResponseSchema = z.strictObject({
   tags: z.array(z.string()),
   // Existing free-property keys for AutoComplete completion (M4 Agent-Server fills from stage 2).
   known_property_keys: z.array(z.string()).optional(),
-  // M9（契约 07 §2.2）：待确认页签的同义归并建议折叠组（仅 status=pending 且存在建议时非空）。
-  clusters: z.array(SynonymClusterSchema).optional(),
 });
 export type ListConceptsResponse = z.infer<typeof ListConceptsResponseSchema>;
-// --- M9：AI 待确认候选关系审核（契约 07 §2.1 `POST /api/relations/pending/:id/confirm|reject`） ---
-
-export const PendingRelationConfirmRequestSchema = z.strictObject({
-  /** 缺省沿用候选登记的成立依据；传入时覆盖（VAL-03 非空）。 */
-  rationale: z.string().trim().min(1).optional(),
-  /** 缺省沿用候选登记的关系类型；传入时覆盖（须已注册且 `ai_candidate: true`）。 */
-  relation_type: z.string().min(1).optional(),
-  /** v1.4（ADR-087）：为 true 时在单次 Command 队列任务内先预校验并联动确认缺失的 pending 端点。 */
-  cascade_confirm_endpoints: z.boolean().optional(),
-});
-export type PendingRelationConfirmRequest = z.infer<typeof PendingRelationConfirmRequestSchema>;
 
 // GET /api/concepts/:id（M9 契约 07 §2.2；M18 附同义归并候选与双端作者标注候选关系）
 export const ConceptDetailResponseSchema = z.strictObject({
@@ -333,18 +315,6 @@ export const ConceptDetailResponseSchema = z.strictObject({
   all_sources_removed: z.boolean(),
   updated_at: z.string().min(1).optional(),
   pii_tagged: z.boolean().optional(),
-  synonym_clusters: z.array(ConceptSynonymClusterViewSchema).optional(),
-  pending_relations: z.array(PendingRelationSchema).optional(),
-  wiki_draft: z
-    .strictObject({
-      draft_id: z.string().min(1),
-      draft_markdown: z.string().min(1),
-      draft_sha256: z.string().min(1),
-      base_file_sha256: z.string().min(1),
-      suggested_mode: z.enum(["fill", "append"]),
-      created_at: z.string().min(1),
-    })
-    .optional(),
 });
 export type ConceptDetailResponse = z.infer<typeof ConceptDetailResponseSchema>;
 

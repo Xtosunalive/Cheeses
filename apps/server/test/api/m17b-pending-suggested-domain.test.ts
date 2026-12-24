@@ -229,30 +229,6 @@ describe("v2.0 M17 增补: 候选建议知识域推导、候选分组与确认�
         evidence: crossAuthorEvidence,
         ownerUserId: bobUserId,
       });
-      seedPending({
-        key: "关系甲",
-        summary: "候选关系源端术语。",
-        evidence: [evidenceOf("notes/arch.md")],
-      });
-      seedPending({
-        key: "关系乙",
-        summary: "候选关系目标端术语。",
-        evidence: [evidenceOf("notes/none.md")],
-      });
-      services.store.insertPendingRelation({
-        pending_rel_id: "pr-m17b",
-        run_id: "run-m17b",
-        source_ref_kind: "pending",
-        source_ref: "关系甲",
-        source_name: "关系甲",
-        target_ref_kind: "pending",
-        target_ref: "关系乙",
-        target_name: "关系乙",
-        relation_type: "RELATED_TO",
-        rationale: "同段提及。",
-        evidence: [evidenceOf("notes/arch.md")],
-        created_at: new Date().toISOString(),
-      });
 
       const listConcepts = async (cookie: string, query: string) =>
         json<ListConceptsResponse>(
@@ -273,16 +249,16 @@ describe("v2.0 M17 增补: 候选建议知识域推导、候选分组与确认�
         "未归域",
       ]);
       expect(namesOf(ownerView, "建议归入：工程笔记")).toEqual(
-        sorted(["布隆过滤器", "零拷贝", "BobTerm", "关系甲"]),
+        sorted(["布隆过滤器", "零拷贝", "BobTerm"]),
       );
       expect(ownerView.groups[0]).toMatchObject({
-        count: 4,
+        count: 3,
         suggested_domain_id: engDomainId,
       });
       expect(ownerView.groups[0]!.jump).toBeUndefined();
       expect(namesOf(ownerView, "建议归入：面试")).toEqual(["MixedTerm", "MixedTerm2"]);
       expect(ownerView.groups[1]).toMatchObject({ suggested_domain_id: interviewDomainId });
-      expect(namesOf(ownerView, "未归域")).toEqual(sorted(["滑动窗口", "关系乙"]));
+      expect(namesOf(ownerView, "未归域")).toEqual(["滑动窗口"]);
       expect(ownerView.groups[2]).not.toHaveProperty("suggested_domain_id");
       expect(ownerView.groups[2]!.jump).toBeUndefined();
       // 卡片读侧字段：多文档 / 多域命中取并集并按注册序；零命中为空数组
@@ -317,7 +293,7 @@ describe("v2.0 M17 增补: 候选建议知识域推导、候选分组与确认�
         ownerCookie,
         `status=pending&group_by=domain&domain_id=${DEFAULT_DOMAIN_ID}`,
       );
-      expect(byDefault.items).toHaveLength(8);
+      expect(byDefault.items).toHaveLength(6);
       const byEng = await listConcepts(
         ownerCookie,
         `status=pending&group_by=domain&domain_id=${engDomainId}`,
@@ -382,9 +358,7 @@ describe("v2.0 M17 增补: 候选建议知识域推导、候选分组与确认�
       expect(domainIdsOfConcept(confirmedId("MixedTerm2"))).toEqual([interviewDomainId]);
       // 落盘后候选退出待确认，概念出现在对应知识域（待确认候选不再计入未归域）
       const afterBatch = await listConcepts(ownerCookie, "status=pending&group_by=domain");
-      expect(afterBatch.items.map((i) => i.name)).toEqual(
-        sorted(["BobTerm", "MixedTerm", "关系甲", "关系乙"]),
-      );
+      expect(afterBatch.items.map((i) => i.name)).toEqual(["BobTerm", "MixedTerm"]);
       const engScoped = await listConcepts(ownerCookie, `group_by=domain&domain_id=${engDomainId}`);
       expect(engScoped.items.map((i) => i.name)).toEqual(sorted(["布隆过滤器", "零拷贝"]));
 
@@ -414,25 +388,6 @@ describe("v2.0 M17 增补: 候选建议知识域推导、候选分组与确认�
       expect(
         domainIdsOfConcept((await json<{ concept: { id: string } }>(explicitRes)).concept.id),
       ).toEqual([interviewDomainId]);
-
-      // 13. 候选关系联动确认：缺失端点同样采用各自建议域
-      const cascadeRes = await app.request(apiPathHelpers.relationPendingConfirm("pr-m17b"), {
-        method: "POST",
-        headers: { "content-type": "application/json", cookie: ownerCookie },
-        body: JSON.stringify({ cascade_confirm_endpoints: true }),
-      });
-      expect(cascadeRes.status).toBe(200);
-      const cascade = await json<{
-        confirmed_concepts: Array<{ name: string; domain_ids: string[] }>;
-      }>(cascadeRes);
-      expect(cascade.confirmed_concepts).toEqual([
-        expect.objectContaining({ name: "关系甲", domain_ids: [engDomainId] }),
-        // #55 投影保鲜后：MixedTerm2（面试域）确认即时把 none.md 的 concept_ref 通道
-        // 更新为 [面试]，同文档的关系乙建议域随之如实推导为面试域——与重扫后口径
-        // 一致，不再滞留默认域兜底（滞留正是「域关联资产为空」同族缺陷）。
-        expect.objectContaining({ name: "关系乙", domain_ids: [interviewDomainId] }),
-      ]);
-      expect(services.store.listPendingRelations()).toHaveLength(0);
 
       // 14. 建议跟随知识域规则（零重建索引）：新文档只带「面经」标签，初始无域命中
       writeDoc("carol-notes/carol-follow.md", ["面经"], "只带面经标签的新文档。");

@@ -40,33 +40,6 @@ export interface RebuildStoreHost {
   enrichConcept(record: RuntimeConcept): RuntimeConcept;
 }
 
-function pruneSupersededLlmPendings(
-  engine: SqliteIndexEngine,
-  conceptsById: ReadonlyMap<string, RuntimeConcept>,
-  decisions: readonly DecisionEntry[],
-): void {
-  const certifiedNorms = new Set<string>();
-  for (const rec of conceptsById.values()) {
-    if (rec.concept.certification !== "certified") {
-      continue;
-    }
-    certifiedNorms.add(normalizeTerm(rec.concept.name));
-    for (const alias of rec.concept.aliases) {
-      const norm = normalizeTerm(alias);
-      if (norm.length > 0) {
-        certifiedNorms.add(norm);
-      }
-    }
-  }
-  const rejectedNorms = new Set<string>();
-  for (const entry of decisions) {
-    if (entry.kind === "concept" && entry.fingerprint.startsWith("concept:")) {
-      rejectedNorms.add(entry.fingerprint.slice("concept:".length));
-    }
-  }
-  engine.pruneSupersededLlmPendings(certifiedNorms, rejectedNorms);
-}
-
 export async function runRebuildFromDisk(
   host: RebuildStoreHost,
   options?: RebuildFromDiskOptions,
@@ -164,7 +137,6 @@ export async function runRebuildFromDisk(
     );
     host.meta.lastSyncedAt = syncedAtIso;
 
-    pruneSupersededLlmPendings(host.engine, host.conceptsById, snapshot.decisions);
     host.engine.passages.syncIncremental(host.documentsById.values());
 
     // 契约 06 §5.3：常规重建保留全部运行态候选（llm_discovery 过期项已剔除；wikilink 候选

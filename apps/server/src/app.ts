@@ -37,7 +37,6 @@ import type { ReadModelStore } from "./core/read-model.js";
 import type { DiscovererPort } from "./domains/discovery/index.js";
 import { LibraryControlService } from "./domains/system/index.js";
 import { createAiRoutes } from "./routes/ai.js";
-import { createAssistRoutes } from "./routes/assist.js";
 import { createAuditRoutes } from "./routes/audit.js";
 import { createAuthRoutes } from "./routes/auth.js";
 import { createBackupRoutes } from "./routes/backup.js";
@@ -158,7 +157,6 @@ function buildHonoApp(
         s.ontology,
         s.documents,
         s.watcher,
-        s.proposals,
         s.accessPolicy,
         s.evidenceConsent,
         s.evidenceOrganizeRunner,
@@ -166,14 +164,10 @@ function buildHonoApp(
     )
     .route("/", createDomainRoutes(s.domains, s.documents))
     .route("/", createOntologyRoutes(s.conceptTypes, s.aliasGlossary))
-    .route(
-      "/",
-      createAiRoutes(s.ai, s.discoveryPipeline, s.wikiDrafter, s.talosGate, s.discoveryJobRunner),
-    )
-    .route("/", createConceptRoutes(s.ontology, s.search, s.proposals, s.activity, s.talosGate))
-    .route("/", createRelationRoutes(s.ontology, s.proposals, s.talosGate))
+    .route("/", createAiRoutes(s.ai))
+    .route("/", createConceptRoutes(s.ontology, s.search, s.activity, s.talosGate))
+    .route("/", createRelationRoutes(s.ontology, s.talosGate))
     .route("/", createGovernanceRoutes(s.triageQueue, s.governanceProposals))
-    .route("/", createAssistRoutes(s.assist, s.assistAdoption))
     .route("/", createGraphRoutes(s.ontology))
     .route("/", createSearchRoutes(s.search))
     .route("/", createMcpRoutes(s.mcp, s.config))
@@ -279,15 +273,8 @@ export function createApp(options: CreateAppOptions) {
         return { active_library_id: targetId, library: updated };
       }
 
-      currentRuntime.services.discoveryJobRunner.assertNoActiveJob();
-      currentRuntime.services.discoveryPipeline.assertNoSyncRun();
-
       await waitForWritesIdle();
       await currentRuntime.services.command.runExclusive(async () => {});
-
-      // 排空在途写请求后复查：防止等待期间有请求刚启动发现作业或同步发现（P1）
-      currentRuntime.services.discoveryJobRunner.assertNoActiveJob();
-      currentRuntime.services.discoveryPipeline.assertNoSyncRun();
 
       const prevConfig = currentRuntime.services.config;
       const nextConfig: ServerConfig = {

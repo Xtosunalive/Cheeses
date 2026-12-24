@@ -64,12 +64,5 @@ export function realignPendingEvidencePaths(store: ReadModelStore): number {
       changed += 1;
     }
   }
-  for (const relation of store.listPendingRelations()) {
-    const next = alignAll(relation.evidence, store);
-    if (next) {
-      store.updatePendingRelationEvidence(relation.pending_rel_id, next);
-      changed += 1;
-    }
-  }
   return changed;
 }

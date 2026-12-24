@@ -5,7 +5,6 @@ import {
   API_PATHS,
   AuditChainVerifyResponseSchema,
   AuthSessionResponseSchema,
-  CleanupListResponseSchema,
   ConceptDetailResponseSchema,
   ConceptTypesResponseSchema,
   ConceptTypesWriteResponseSchema,
@@ -31,7 +30,7 @@ import {
   buildAuthModeExtraEnv,
   snapshotVaultFiles,
 } from "./api-e2e-context.js";
-import { navigateToView, openGovernanceMenuItem } from "./browser-helpers.js";
+import { navigateToView } from "./browser-helpers.js";
 import {
   type IsolatedFullStackHandle,
   type IsolatedServerHandle,
@@ -213,11 +212,11 @@ test.describe("v3.0 M24 剧本 25（API & 真身）：旧库零迁移、可选�
   const noteRelPaths = ["notes/m24-architecture.md", "notes/m24-observability.md"] as const;
   let noteSnapshots: Map<string, FileSnapshot> = new Map();
 
-  let brokerConceptId = "";
-  let partitionConceptId = "";
-  let isolatedConceptId = "";
-  let fragmentAConceptId = "";
-  let fragmentBConceptId = "";
+  const brokerConceptId = "";
+  const partitionConceptId = "";
+  const isolatedConceptId = "";
+  const fragmentAConceptId = "";
+  const fragmentBConceptId = "";
   let typedConceptId = "";
   let typedConceptNotePath = "";
   let untypedConceptId = "";
@@ -565,165 +564,6 @@ test.describe("v3.0 M24 剧本 25（API & 真身）：旧库零迁移、可选�
     expect(extractFreeBodyFromDisk(diskAfterNull)).toBe(LEGACY_FREE_BODY);
 
     assertSnapshotsUnchanged(vault.dir, noteSnapshots, "编辑旧库概念切换类型后");
-  });
-
-  test("治理清理清单检出缺简介/孤立点/碎片子图且 size=1 与 size>=2 严格互斥，修复后对应条目消退 (AC-R2-12)", async () => {
-    const createNode = async (name: string, summary: string) => {
-      const res = await api.expectSuccess(
-        "POST",
-        API_PATHS.CONCEPTS,
-        ConceptWriteResponseSchema,
-        {
-          name,
-          summary,
-          key_points: [`${name}核心说明`],
-          domain_ids: [DEFAULT_DOMAIN_ID],
-        },
-        [200, 201],
-      );
-      return res.concept.id;
-    };
-
-    // 构造主连通分量（size = 3）：Apache Kafka -- 消息代理 -- 分区副本
-    brokerConceptId = await createNode("消息代理", "负责接收、持久化与分发消息的中间节点。");
-    partitionConceptId = await createNode("分区副本", "保障高可用与容错的分区多副本复制机制。");
-    await api.expectSuccess("POST", API_PATHS.RELATIONS, CreateRelationResponseSchema, {
-      source_id: LEGACY_KAFKA_ID,
-      target_id: brokerConceptId,
-      relation_type: "RELATED_TO",
-      rationale: "Kafka 集群由多个消息代理组成",
-    });
-    await api.expectSuccess("POST", API_PATHS.RELATIONS, CreateRelationResponseSchema, {
-      source_id: brokerConceptId,
-      target_id: partitionConceptId,
-      relation_type: "RELATED_TO",
-      rationale: "消息代理承载各分区的副本状态",
-    });
-
-    // 构造 2 节点孤立连通子图（size = 2 < 3）：碎片节点甲 -- 碎片节点乙
-    fragmentAConceptId = await createNode("碎片节点甲", "独立子图中的节点甲。");
-    fragmentBConceptId = await createNode("碎片节点乙", "独立子图中的节点乙。");
-    await api.expectSuccess("POST", API_PATHS.RELATIONS, CreateRelationResponseSchema, {
-      source_id: fragmentAConceptId,
-      target_id: fragmentBConceptId,
-      relation_type: "RELATED_TO",
-      rationale: "碎片子图内部互联关系",
-    });
-
-    // 构造孤立概念（size = 1，度 = 0）
-    isolatedConceptId = await createNode("孤立待连概念", "尚未与任何其他概念建立关系的概念。");
-
-    // 只读扫描清理清单
-    const cleanupBefore = await api.expectSuccess(
-      "GET",
-      API_PATHS.ASSIST_CLEANUP,
-      CleanupListResponseSchema,
-    );
-    expect(cleanupBefore.total).toBe(cleanupBefore.items.length);
-
-    expect(
-      cleanupBefore.items.some(
-        (item) => item.kind === "missing_summary" && item.concept_id === LEGACY_MISSING_SUMMARY_ID,
-      ),
-      "清理清单必须检出缺简介概念",
-    ).toBe(true);
-    expect(
-      cleanupBefore.items.some(
-        (item) => item.kind === "isolated_node" && item.concept_id === isolatedConceptId,
-      ),
-      "清理清单必须检出零关系孤立点",
-    ).toBe(true);
-    expect(
-      cleanupBefore.items.some(
-        (item) =>
-          item.kind === "isolated_subgraph" &&
-          (item.concept_id === fragmentAConceptId || item.concept_id === fragmentBConceptId),
-      ),
-      "清理清单必须检出 2 节点孤立连通子图",
-    ).toBe(true);
-    expect(
-      cleanupBefore.items.some((item) => item.kind === "missing_evidence"),
-      "无证据概念应计入缺证据清理项",
-    ).toBe(true);
-
-    // AC-R2-12 互斥口径：size=1 孤立点与 size>=2 碎片子图零重叠
-    const isolatedNodeIds = new Set(
-      cleanupBefore.items
-        .filter((item) => item.kind === "isolated_node")
-        .map((item) => item.concept_id),
-    );
-    const subgraphIds = new Set(
-      cleanupBefore.items
-        .filter((item) => item.kind === "isolated_subgraph")
-        .map((item) => item.concept_id),
-    );
-    for (const id of isolatedNodeIds) {
-      expect(subgraphIds.has(id), `概念 ${id} 不得同时出现在孤立点与碎片子图`).toBe(false);
-    }
-    expect(isolatedNodeIds.has(fragmentAConceptId)).toBe(false);
-    expect(isolatedNodeIds.has(fragmentBConceptId)).toBe(false);
-
-    // 直达修复 1：补齐缺简介概念的 summary
-    const missingDetail = await api.expectSuccess(
-      "GET",
-      apiPathHelpers.conceptById(LEGACY_MISSING_SUMMARY_ID),
-      ConceptDetailResponseSchema,
-    );
-    await api.expectSuccess(
-      "PATCH",
-      apiPathHelpers.conceptById(LEGACY_MISSING_SUMMARY_ID),
-      ConceptWriteResponseSchema,
-      {
-        name: missingDetail.concept.name,
-        summary: "已通过治理清理清单直达补齐的清晰概念简介。",
-        key_points: ["补齐后应从缺简介清理项消退"],
-        expected_file_sha256: missingDetail.file_sha256,
-      },
-      [200],
-    );
-
-    // 直达修复 2：为孤立概念建立 1 条已确认关系连入主连通分量
-    await api.expectSuccess("POST", API_PATHS.RELATIONS, CreateRelationResponseSchema, {
-      source_id: isolatedConceptId,
-      target_id: LEGACY_KAFKA_ID,
-      relation_type: "RELATED_TO",
-      rationale: "清理孤立点并挂入消息系统主簇",
-    });
-
-    // 刷新清理清单：已修复的缺简介与孤立点必须消退，未修复的碎片子图仍在
-    const cleanupAfter = await api.expectSuccess(
-      "GET",
-      API_PATHS.ASSIST_CLEANUP,
-      CleanupListResponseSchema,
-    );
-    expect(
-      cleanupAfter.items.some(
-        (item) => item.kind === "missing_summary" && item.concept_id === LEGACY_MISSING_SUMMARY_ID,
-      ),
-      "补齐简介后对应缺简介项必须消退",
-    ).toBe(false);
-    expect(
-      cleanupAfter.items.some(
-        (item) => item.kind === "isolated_node" && item.concept_id === isolatedConceptId,
-      ),
-      "建边连入主簇后对应孤立点项必须消退",
-    ).toBe(false);
-    expect(
-      cleanupAfter.items.some(
-        (item) =>
-          item.kind === "isolated_subgraph" &&
-          (item.concept_id === fragmentAConceptId || item.concept_id === fragmentBConceptId),
-      ),
-      "未修复的 2 节点碎片子图仍应保留在清理清单中",
-    ).toBe(true);
-
-    const audit = await api.expectSuccess(
-      "GET",
-      API_PATHS.AUDIT_CHAIN_VERIFY,
-      AuditChainVerifyResponseSchema,
-    );
-    expect(audit.valid).toBe(true);
-    assertSnapshotsUnchanged(vault.dir, noteSnapshots, "清理清单扫描与修复闭环后");
   });
 });
 
@@ -1225,27 +1065,6 @@ test.describe("v3.0 M24 剧本 25（真浏览器）：表格汇总、类型管�
       }
       await page.locator(".ant-drawer-close:visible").last().click();
       await expect(typesDrawer).toBeHidden();
-
-      // 治理清理清单抽屉（在修复前核验三类条目齐全并按需实拍）
-      await openGovernanceMenuItem(page, "btn-open-cleanup-drawer");
-      const cleanupDrawer = page.getByTestId("cleanup-list-drawer");
-      await expect(cleanupDrawer).toBeVisible();
-      await expect(cleanupDrawer.getByTestId("cleanup-section-missing_summary")).toContainText(
-        "缺简介旧概念",
-      );
-      await expect(cleanupDrawer.getByTestId("cleanup-section-isolated_node")).toContainText(
-        "孤立待修概念",
-      );
-      await expect(cleanupDrawer.getByTestId("cleanup-section-isolated_subgraph")).toBeVisible();
-      if (captureDir) {
-        await waitForOverlaysSettled(page);
-        await page.screenshot({
-          path: path.join(captureDir, `m24-cleanup-drawer-${themeLabel}.png`),
-          animations: "disabled",
-        });
-      }
-      await page.locator(".ant-drawer-close:visible").last().click();
-      await expect(cleanupDrawer).toBeHidden();
     };
 
     await verifyDrawersAndCapture("light");
@@ -1307,67 +1126,6 @@ test.describe("v3.0 M24 剧本 25（真浏览器）：表格汇总、类型管�
     await expect(page.getByText("高吞吐分布式事件流与顺序日志消息系统")).toBeVisible({
       timeout: 10_000,
     });
-
-    // -------------------------------------------------------------------------
-    // 5. 治理清理清单「去处理」直达修复 1 个缺简介概念 + 1 个孤立概念，刷新验证消退
-    // -------------------------------------------------------------------------
-    await navigateToView(page, "概念库");
-    await openGovernanceMenuItem(page, "btn-open-cleanup-drawer");
-
-    const cleanupDrawer = page.getByTestId("cleanup-list-drawer");
-    await expect(cleanupDrawer).toBeVisible();
-
-    const fixMissingBtn = cleanupDrawer.getByTestId(
-      `btn-cleanup-fix-missing_summary-${LEGACY_MISSING_SUMMARY_ID}`,
-    );
-    await expect(fixMissingBtn).toBeVisible();
-    await fixMissingBtn.click();
-    await expect(cleanupDrawer).toBeHidden();
-
-    // 断言已跳转至缺简介旧概念详情页
-    await expect(page.getByText("缺简介旧概念").first()).toBeVisible({ timeout: 10_000 });
-
-    // 执行修复：补齐缺简介旧概念的 summary + 为孤立待修概念建立关系
-    const missingDetail = await api.expectSuccess(
-      "GET",
-      apiPathHelpers.conceptById(LEGACY_MISSING_SUMMARY_ID),
-      ConceptDetailResponseSchema,
-    );
-    await api.expectSuccess(
-      "PATCH",
-      apiPathHelpers.conceptById(LEGACY_MISSING_SUMMARY_ID),
-      ConceptWriteResponseSchema,
-      {
-        name: missingDetail.concept.name,
-        summary: "经清理清单直达入口补齐后的正式简介。",
-        key_points: ["补齐简介完成治理闭环"],
-        expected_file_sha256: missingDetail.file_sha256,
-      },
-      [200],
-    );
-    await api.expectSuccess("POST", API_PATHS.RELATIONS, CreateRelationResponseSchema, {
-      source_id: isolatedId,
-      target_id: kafkaId,
-      relation_type: "RELATED_TO",
-      rationale: "经清理清单修复孤立点并连入主簇",
-    });
-
-    // 返回概念库并重开清理清单抽屉 + 点击重新扫描：核验已修复的两项消退
-    await navigateToView(page, "概念库");
-    await openGovernanceMenuItem(page, "btn-open-cleanup-drawer");
-    await expect(cleanupDrawer).toBeVisible();
-
-    await page.getByTestId("btn-refresh-cleanup").click();
-
-    await expect(
-      cleanupDrawer.locator(
-        `[data-cleanup-kind="missing_summary"][data-concept-id="${LEGACY_MISSING_SUMMARY_ID}"]`,
-      ),
-    ).toHaveCount(0);
-    await expect(
-      cleanupDrawer.locator(`[data-cleanup-kind="isolated_node"][data-concept-id="${isolatedId}"]`),
-    ).toHaveCount(0);
-    await expect(cleanupDrawer.getByTestId("cleanup-section-isolated_subgraph")).toBeVisible();
 
     assertSnapshotsUnchanged(stack.vault.dir, noteSnapshots, "真浏览器剧本 25 全流程结束后");
   });

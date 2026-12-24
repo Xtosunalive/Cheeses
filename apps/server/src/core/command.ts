@@ -14,12 +14,6 @@ import { classifyConceptUpdateRisk } from "./action-factory.js";
 import type { AuditChainManager } from "./audit-chain.js";
 import type { CollabSqliteEngine } from "./collab-sqlite-ops.js";
 import {
-  acceptDedupeMergeImpl,
-  conceptRevisionFromDedupeResult,
-  createSuggestedRelationImpl,
-  recordAssistDecisionImpl,
-} from "./command-assist.js";
-import {
   type AuditedWriteMeta,
   batchConfirmActivityEvents,
   bumpAndPersistOntologyVersion,
@@ -41,11 +35,6 @@ import {
 } from "./command-concepts.js";
 import { stashPendingConceptImpl } from "./command-pending.js";
 import {
-  acceptClusterImpl,
-  confirmPendingRelationImpl,
-  rejectPendingRelationImpl,
-} from "./command-proposals.js";
-import {
   cleanDanglingRelationsImpl,
   createRelationImpl,
   deleteRelationImpl,
@@ -58,7 +47,6 @@ import {
   updateSourceDocumentAuthorImpl,
   upsertSourceDocumentImpl,
 } from "./command-sources.js";
-import { applyWikiDraftImpl } from "./command-wiki.js";
 import { createDefaultOntologyFile, loadOntologyFile, sha256Hex } from "./loader-truth.js";
 import type { ReadModelStore } from "./read-model.js";
 
@@ -280,47 +268,6 @@ export class CommandService implements CommandKernel {
     return this.audited("relation.delete", "L3", id, auth, () => deleteRelationImpl(this, id));
   }
 
-  acceptCluster(clusterId: string, input: Shared.ClusterAcceptRequest, auth?: AuthContext) {
-    return this.audited(
-      "cluster.accept",
-      "L2",
-      clusterId,
-      auth,
-      () => acceptClusterImpl(this, clusterId, input),
-      (res) =>
-        res.concept && res.file_sha256
-          ? { conceptId: res.concept.id, fileSha256: res.file_sha256, snapshot: res.concept }
-          : null,
-    );
-  }
-
-  confirmPendingRelation(
-    pendingRelId: string,
-    input: Shared.PendingRelationConfirmRequest,
-    auth?: AuthContext,
-  ) {
-    return this.audited("relation.confirm_pending", "L2", pendingRelId, auth, () =>
-      confirmPendingRelationImpl(this, pendingRelId, input, auth),
-    );
-  }
-
-  rejectPendingRelation(pendingRelId: string, auth?: AuthContext) {
-    return this.audited("relation.reject_pending", "L2", pendingRelId, auth, () =>
-      rejectPendingRelationImpl(this, pendingRelId),
-    );
-  }
-
-  applyWikiDraft(conceptId: string, input: Shared.WikiApplyRequest, auth?: AuthContext) {
-    return this.audited(
-      "concept.wiki_apply",
-      "L3",
-      conceptId,
-      auth,
-      (uid) => applyWikiDraftImpl(this, conceptId, input, uid, auth),
-      conceptRevisionFromWriteResponse,
-    );
-  }
-
   cleanDanglingRelations(danglingIds: readonly string[]): Promise<Shared.AutoCleanedRelation[]> {
     return this.enqueue(() => cleanDanglingRelationsImpl(this, danglingIds));
   }
@@ -346,35 +293,6 @@ export class CommandService implements CommandKernel {
 
   removeMissingSourceDocuments(missingIds: readonly string[]): Promise<string[]> {
     return this.enqueue(() => removeMissingSourceDocumentsImpl(this, missingIds));
-  }
-
-  acceptDedupeMerge(input: Shared.DedupeAcceptRequest, auth?: AuthContext) {
-    const ref = `${input.left_ref_kind}:${input.left_ref_id}|${input.right_ref_kind}:${input.right_ref_id}`;
-    return this.audited(
-      "assist.dedupe_accept",
-      "L2",
-      ref,
-      auth,
-      (uid) => acceptDedupeMergeImpl(this, input, uid),
-      conceptRevisionFromDedupeResult,
-    );
-  }
-
-  createSuggestedRelation(input: Shared.RelationSuggestionAcceptRequest, auth?: AuthContext) {
-    return this.audited(
-      "assist.relation_accept",
-      "L2",
-      `${input.source_id}->${input.target_id}`,
-      auth,
-      (uid) => createSuggestedRelationImpl(this, input, uid),
-    );
-  }
-
-  recordAssistDecision(entry: Shared.DecisionEntry, auth?: AuthContext) {
-    const actionId = entry.kind === "dedupe" ? "assist.dedupe_reject" : "assist.relation_reject";
-    return this.audited(actionId, "L1", entry.fingerprint, auth, () =>
-      recordAssistDecisionImpl(this, entry),
-    );
   }
 
   ensureDefaultOntologyFile() {
