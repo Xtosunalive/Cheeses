@@ -8,6 +8,8 @@ const CONFIRMATION_HEADINGS = [
   "你需要判断的内容",
   "流程位置",
 ];
+const TRACK_A_CONFIRMATION_HEADINGS = ["技术架构与数据流", "外部事实与假设核验"];
+const EVIDENCE_LEVEL = /^(?:已实测|官方文档|待测\s*unknown)$/i;
 
 export const INTERACTIONS = "docs/contracts/07-交互动作与接口视觉.md";
 const ID = /^(AC|UI)-(R[1-9]\d*)-\d{2}$/;
@@ -254,9 +256,90 @@ function confirmationSections(markdown) {
   return sections;
 }
 
+function rawSections(markdown) {
+  const sections = new Map();
+  let current = null;
+  let fence;
+  const cleaned = markdown.replace(/<!--[\s\S]*?(?:-->|$)/g, (part) => part.replace(/[^\n]/g, ""));
+  for (const line of cleaned.split(/\r?\n/)) {
+    const marker = /^ {0,3}(\x60{3,}|~{3,})/.exec(line)?.[1];
+    if (!fence && marker) {
+      fence = marker;
+      if (current) sections.get(current).push(line);
+      continue;
+    }
+    if (fence) {
+      if (current) sections.get(current).push(line);
+      if (marker?.startsWith(fence) && line.trim() === marker) fence = undefined;
+      continue;
+    }
+    const heading = headingOf(line);
+    if (heading) {
+      current = heading;
+      if (!sections.has(current)) sections.set(current, []);
+    } else if (/^ {0,3}#\s/.test(line)) {
+      current = null;
+    } else if (current) {
+      sections.get(current).push(line);
+    }
+  }
+  return sections;
+}
+
+function countNonEmptyMermaidBlocks(lines) {
+  let count = 0;
+  let inMermaid = false;
+  let fence = "";
+  let hasContent = false;
+  for (const line of lines) {
+    if (!inMermaid) {
+      const open = /^ {0,3}(\x60{3,}|~{3,})\s*mermaid\b/i.exec(line);
+      if (open) {
+        inMermaid = true;
+        fence = open[1];
+        hasContent = false;
+      }
+      continue;
+    }
+    const close = /^ {0,3}(\x60{3,}|~{3,})\s*$/.exec(line);
+    if (close?.[1].startsWith(fence) && close[1].length >= fence.length) {
+      if (hasContent) count++;
+      inMermaid = false;
+      fence = "";
+      continue;
+    }
+    if (line.trim()) hasContent = true;
+  }
+  return count;
+}
+
+function validateExternalFactsTable(lines, packagePath) {
+  const tableLines = lines.filter((line) => /^ {0,3}\|.*\|/.test(line.trim()));
+  let dataRows = 0;
+  for (const line of tableLines) {
+    const cells = cellsOf(line);
+    if (cells.every((cell) => /^:?-{3,}:?$/.test(cell))) continue;
+    if (cells.length === 4 && cells[0].includes("核验项") && cells[2].includes("证据等级"))
+      continue;
+    ensure(
+      cells.length === 4 && cells.every(meaningful),
+      `轨道 A 确认包 ${packagePath}「外部事实与假设核验」须使用 4 列非空表格（核验项 | 当前结论 | 证据等级 | 兜底与可配置策略）`,
+    );
+    ensure(
+      EVIDENCE_LEVEL.test(cells[2]),
+      `轨道 A 确认包 ${packagePath}「外部事实与假设核验」证据等级仅允许「已实测」「官方文档」或「待测 unknown」，当前为：${cells[2]}`,
+    );
+    dataRows++;
+  }
+  ensure(
+    dataRows >= 1,
+    `轨道 A 确认包 ${packagePath}「外部事实与假设核验」至少需要 1 行核验记录（无新增外部依赖时须显式填写一行并标「已实测」）`,
+  );
+}
+
 // The user reads one confirmation package instead of the spec. It is needed while the preview
 // is required and unsigned, and for every blocker that waits for the user, whatever its wording.
-export function validateConfirmations(read, manifest, version, preview) {
+export function validateConfirmations(read, manifest, version, preview, track) {
   const confirmations = manifest.confirmations ?? [];
   ensure(Array.isArray(confirmations), "reuse-check confirmations 必须为数组");
   const packagePath = `docs/reviews/v${version}-确认包.md`;
@@ -275,10 +358,23 @@ export function validateConfirmations(read, manifest, version, preview) {
     );
   }
   if (confirmations.length) {
-    const sections = confirmationSections(read(packagePath));
+    const markdown = read(packagePath);
+    const sections = confirmationSections(markdown);
     for (const heading of CONFIRMATION_HEADINGS) {
       ensure(sections.has(heading), `确认包 ${packagePath} 缺少二级标题 ${heading}`);
       ensure(sections.get(heading), `确认包 ${packagePath} 二级标题 ${heading} 下没有正文`);
+    }
+    if (track === "A") {
+      const raw = rawSections(markdown);
+      for (const heading of TRACK_A_CONFIRMATION_HEADINGS) {
+        ensure(sections.has(heading), `轨道 A 确认包 ${packagePath} 缺少二级标题 ${heading}`);
+      }
+      const mermaidCount = countNonEmptyMermaidBlocks(raw.get("技术架构与数据流") ?? []);
+      ensure(
+        mermaidCount >= 3,
+        `轨道 A 确认包 ${packagePath}「技术架构与数据流」须包含至少 3 个非空 mermaid 代码块（拓扑图、数据流/权限时序图、Wave 依赖图），当前 ${mermaidCount} 个`,
+      );
+      validateExternalFactsTable(raw.get("外部事实与假设核验") ?? [], packagePath);
     }
   }
   ensure(

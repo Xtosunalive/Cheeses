@@ -288,6 +288,41 @@ function validateAcceptance(root, markdown, catalog, decisions) {
   };
 }
 
+function validateWaveTable(markdown, file, track) {
+  if (track !== "A") return;
+  const lines = markdown
+    .replace(/^\s*(?:\x60{3}|~~~)[^\n]*\n[\s\S]*?^\s*(?:\x60{3}|~~~)\s*$/gm, "")
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^ {0,3}\|\s*Wave\s*\|/i.test(lines[i])) continue;
+    const headers = lines[i]
+      .trim()
+      .slice(1, -1)
+      .split(/(?<!\\)\|/)
+      .map((cell) => cell.trim());
+    const colIndex = headers.findIndex((h) => /体量|规模|模型/.test(h));
+    ensure(colIndex !== -1, `轨道 A 规格 ${file} 的 Wave 表须包含「体量与模型分层」估算列`);
+    let rows = 0;
+    for (let j = i + 1; j < lines.length; j++) {
+      const row = lines[j].trim();
+      if (!row.startsWith("|") || !row.endsWith("|")) break;
+      const cells = row
+        .slice(1, -1)
+        .split(/(?<!\\)\|/)
+        .map((cell) => cell.trim());
+      if (cells.every((cell) => /^:?-{3,}:?$/.test(cell))) continue;
+      ensure(
+        cells[colIndex] && !/^(?:todo|tbd|待定|待补|略|-)$/i.test(cells[colIndex]),
+        `轨道 A 规格 ${file} 的 Wave 表第 ${rows + 1} 行缺少体量与模型分层估算`,
+      );
+      rows++;
+    }
+    ensure(rows >= 1, `轨道 A 规格 ${file} 的 Wave 表不能为空`);
+    return;
+  }
+}
+
 export function evaluateSpec(root, file, catalog, errors, dRoot) {
   const markdown = readFile(root, file);
   const derivation = parseDerivationManifest(markdown);
@@ -300,6 +335,7 @@ export function evaluateSpec(root, file, catalog, errors, dRoot) {
     mismatch: new Set(),
   };
   validateDerivation(sources, derivation);
+  validateWaveTable(markdown, file, derivation.track);
   const manifest = parseReuseManifest(markdown);
   const decisions = decisionsFor(manifest, catalog);
   const acceptance = validateAcceptance(root, markdown, catalog, decisions);
@@ -314,6 +350,7 @@ export function evaluateSpec(root, file, catalog, errors, dRoot) {
       manifest,
       version,
       preview,
+      derivation.track,
     );
   } catch (error) {
     error.recovery = "confirmation";

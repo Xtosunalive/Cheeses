@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "baseline_id": "cheeses.v3.6.2",
-  "description": "v3.6.2 已实现能力。requirements 对应 01 现行需求行，depends_on 指向所需能力，co_review 补充共用资源或生命周期上必须联审的能力。测试路径指向已有回归证据，执行结果以受验提交为准。",
+  "baseline_id": "cheeses.v3.7.0",
+  "description": "v3.7.0 已实现能力。requirements 对应 01 现行需求行，depends_on 指向所需能力，co_review 补充共用资源或生命周期上必须联审的能力。测试路径指向已有回归证据，执行结果以受验提交为准。",
   "d_layers": [
     "00",
     "01",
@@ -547,7 +547,8 @@
       "domain": "passages",
       "requirements": [
         "R6",
-        "R21"
+        "R21",
+        "R25"
       ],
       "d_elements": [
         "01",
@@ -1613,7 +1614,8 @@
       "requirements": [
         "R8",
         "R9",
-        "R13"
+        "R13",
+        "R25"
       ],
       "d_elements": [
         "01",
@@ -3054,7 +3056,8 @@
         "R9",
         "R21",
         "R22",
-        "R24"
+        "R24",
+        "R25"
       ],
       "d_elements": [
         "01",

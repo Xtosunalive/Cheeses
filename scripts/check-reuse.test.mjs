@@ -1281,9 +1281,39 @@ const CONFIRMATION_HEADINGS = [
   "流程位置",
 ];
 
-function confirmationPackage(headings = CONFIRMATION_HEADINGS, empty = "") {
+const TRACK_A_ARCH_BODY = [
+  "```mermaid",
+  "flowchart LR",
+  "  A[搜索] --> B[vectors.sqlite]",
+  "```",
+  "```mermaid",
+  "sequenceDiagram",
+  "  User->>API: query",
+  "```",
+  "```mermaid",
+  "flowchart TD",
+  "  W1 --> W2",
+  "```",
+].join("\n");
+const TRACK_A_FACTS_BODY = [
+  "| 核验项 | 当前结论 | 证据等级 | 兜底与可配置策略 |",
+  "|---|---|---|---|",
+  "| 向量点积延迟 | 本机小库毫秒级 | 已实测 | 可关闭语义补位回退 FTS |",
+].join("\n");
+
+function confirmationPackage(headings = CONFIRMATION_HEADINGS, empty = "", trackA = true) {
   const section = (heading) => `\n## ${heading}\n\n${heading === empty ? "" : "核对原段证据"}`;
-  return ["# v3.7 本人确认包", ...headings.map(section), ""].join("\n");
+  const list = headings.map(section);
+  if (trackA) {
+    const insertAt = headings.includes("流程位置") ? list.length - 1 : list.length;
+    list.splice(
+      insertAt,
+      0,
+      `\n## 技术架构与数据流\n\n${TRACK_A_ARCH_BODY}`,
+      `\n## 外部事实与假设核验\n\n${TRACK_A_FACTS_BODY}`,
+    );
+  }
+  return ["# v3.7 本人确认包", ...list, ""].join("\n");
 }
 
 function indexedPackage(index = INDEX_ROW) {
@@ -2613,4 +2643,74 @@ test("CI re-runs on milestone changes and passes PR metadata through the environ
   assert.match(quality, /issues: read/);
   assert.match(quality, /pull-requests: read/);
   assert.match(step, /里程碑归属/);
+});
+
+test("Track A enforces 3 mermaid diagrams, 4-col external facts table, and Wave estimation column", (t) => {
+  const root = unsignedRepo(t);
+  // Missing Track A architecture section
+  writeFile(root, CONFIRMATION, confirmationPackage(CONFIRMATION_HEADINGS, "", false));
+  assertError(
+    check(root),
+    "轨道 A 确认包 docs/reviews/v3.7-确认包.md 缺少二级标题 技术架构与数据流",
+  );
+
+  // Fewer than 3 mermaid blocks
+  writeFile(
+    root,
+    CONFIRMATION,
+    indexedPackage().replace(TRACK_A_ARCH_BODY, "```mermaid\nflowchart LR\n  A-->B\n```"),
+  );
+  assertError(check(root), "须包含至少 3 个非空 mermaid 代码块");
+
+  // Invalid evidence level in external facts table
+  writeFile(root, CONFIRMATION, indexedPackage().replace("已实测", "口头猜测"));
+  assertError(check(root), "证据等级仅允许「已实测」「官方文档」或「待测 unknown」");
+
+  // Valid Track A confirmation package passes
+  writeFile(root, CONFIRMATION, indexedPackage());
+  assertOk(check(root));
+
+  // Track A Wave table missing effort/model column is rejected
+  const badWave = [
+    "",
+    "## 技术切片",
+    "| Wave | 范围 | 停止条件 |",
+    "|---|---|---|",
+    "| W1 | 清旧 | 全绿 |",
+  ];
+  writeFile(root, SPEC, specMarkdown({ reuse: unsignedManifest(["R3"]), extra: badWave }));
+  assertError(check(root), "Wave 表须包含「体量与模型分层」估算列");
+
+  // Track A Wave table with effort/model column passes
+  const goodWave = [
+    "",
+    "## 技术切片",
+    "| Wave | 范围 | 体量与模型分层 | 停止条件 |",
+    "|---|---|---|---|",
+    "| W1 | 清旧 | ~15文件 / 串行 / 快速模型清理+强模型复核 | 全绿 |",
+  ];
+  writeFile(root, SPEC, specMarkdown({ reuse: unsignedManifest(["R3"]), extra: goodWave }));
+  assertOk(check(root));
+
+  // Track B does NOT require Track A extra confirmation sections
+  const trackBDerivation = {
+    ...buildDerivation(),
+    track: "B",
+    blueprint: "docs/contracts/01-需求与黄金剧本.md",
+    unchanged_layers: ["00", "02"],
+  };
+  writeFile(
+    root,
+    SPEC,
+    specMarkdown({ derivation: trackBDerivation, reuse: unsignedManifest(["R3"]) }),
+  );
+  writeFile(
+    root,
+    CONFIRMATION,
+    confirmationPackage(CONFIRMATION_HEADINGS, "", false).replace(
+      "## 预览元素对照",
+      `## 预览元素对照\n${INDEX_ROW}`,
+    ),
+  );
+  assertOk(check(root));
 });
