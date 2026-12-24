@@ -1,5 +1,6 @@
 import { SummaryConsentFileStore } from "../core/local-security-summary.js";
 import type { LocalSecurityManager } from "../core/local-security.js";
+import { logger } from "../core/logger.js";
 import type { ReadModelStore } from "../core/read-model.js";
 import type { VectorsSqliteEngine } from "../core/vectors-sqlite-ops.js";
 import { VectorsSummaryOps } from "../core/vectors-summary-ops.js";
@@ -24,11 +25,17 @@ export function createSummaryServices(deps: {
   readonly evidencePack: EvidenceKnowledgePackService;
 }) {
   const summaryOps = new VectorsSummaryOps(deps.vectors);
-  const summaryConsentStore = new SummaryConsentFileStore(deps.localSecurity);
+  const clearAllSummaries = () => {
+    if (!summaryOps.isClosed()) summaryOps.deleteAllSummaries();
+  };
+  const summaryConsentStore =
+    deps.localSecurity.summaryFiles ?? new SummaryConsentFileStore(deps.localSecurity);
+  summaryConsentStore.setOnDisabled(clearAllSummaries);
   const summaryConsent = new SummaryConsentService({
     store: deps.store,
     localSecurity: deps.localSecurity,
     consentStore: summaryConsentStore,
+    onInvalidated: clearAllSummaries,
   });
   const summaryQueue = new SummaryQueueService({
     summaryOps,
@@ -52,8 +59,15 @@ export function createSummaryServices(deps: {
   deps.documents.addAfterScanCallback({
     name: "summary-layers",
     run: () => {
-      summaryQueue.pruneToActiveDocuments();
-      summaryQueue.triggerRun({ triggerKind: "scan" });
+      try {
+        summaryQueue.pruneToActiveDocuments();
+        summaryQueue.triggerRun({ triggerKind: "scan" });
+      } catch (err) {
+        logger.warn(
+          { err: err instanceof Error ? err.message : String(err) },
+          "Background summary scan callback failed",
+        );
+      }
     },
   });
 

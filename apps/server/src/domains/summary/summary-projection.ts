@@ -156,7 +156,7 @@ export class SummaryProjectionService {
       isBlacklistedRelPath(runtimeDoc.document.relative_path, ignorePaths);
     if (isExcluded || !isVisible(runtimeDoc, ignorePaths)) {
       if (isExcluded) this.delPassage(passageId);
-      return { status: "unauthorized" as const };
+      return { status: "no_match" as const };
     }
 
     const expectedHash = runtimeDoc.document.content_hash ?? runtimeDoc.document.acknowledged_hash;
@@ -231,7 +231,7 @@ export class SummaryProjectionService {
       prompt_ver: cached?.prompt_ver ?? SUMMARY_PROMPT_VERSION,
       updated_at: isReady || isFailed ? (cached?.updated_at ?? null) : null,
       error_message: isFailed ? (cached?.error_message ?? "summary_generation_failed") : null,
-      retryable: isFailed,
+      retryable: isFailed && cached?.error_message !== "pii_blocked",
     });
   }
 
@@ -244,7 +244,6 @@ export class SummaryProjectionService {
     const modelId = this.deps.consentService.resolveModel().slot.model;
     const promptVer = SUMMARY_PROMPT_VERSION;
     const authAllowed = this.deps.consentService.isDocumentAuthorized(runtimeDoc).allowed;
-    if (!authAllowed) this.delPassage(passageId, true);
 
     const piiPolicyHash = computePiiPolicyHash(this.deps.localSecurity.getPiiConfig());
     const cached =
@@ -311,9 +310,8 @@ export class SummaryProjectionService {
     }
   }
 
-  private delPassage(passageId: string, onlyIfPresent = false): void {
+  private delPassage(passageId: string): void {
     if (this.deps.readOnly || !this.deps.summaryOps || this.deps.summaryOps.isClosed()) return;
-    if (onlyIfPresent && !this.deps.summaryOps.getLatestSummaryForPassage(passageId)) return;
     this.deps.summaryOps.deleteByPassageIds([passageId]);
   }
 }

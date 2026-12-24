@@ -61,7 +61,7 @@ export function createSummaryRoutes(
   router.post(API_PATHS.SETTINGS_SUMMARY_CONSENT_DISABLE, (c) => {
     requireOwner(c.get("auth"));
     const view = consent.disable();
-    queue.pruneToActiveDocuments();
+    queue.clearAllSummaries();
     return c.json(view);
   });
 

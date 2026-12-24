@@ -23,6 +23,7 @@ export interface SummaryConsentDeps {
   readonly localSecurity: LocalSecurityManager;
   readonly consentStore: SummaryConsentFileStore;
   readonly readOnly?: boolean;
+  readonly onInvalidated?: () => void;
 }
 
 export interface DocumentSummaryAuthResult {
@@ -87,6 +88,7 @@ export class SummaryConsentService {
     const driftReason = this.detectDriftReason(record, slot.enabled, slot.base_url, slot.model);
     if (!this.deps.readOnly && record.enabled && driftReason !== null) {
       this.deps.consentStore.disable();
+      this.deps.onInvalidated?.();
     }
     const effectiveEnabled = record.enabled && driftReason === null;
 
@@ -169,6 +171,7 @@ export class SummaryConsentService {
 
   disable(): SummaryConsentView {
     this.deps.consentStore.disable();
+    this.deps.onInvalidated?.();
     return this.getView();
   }
 
