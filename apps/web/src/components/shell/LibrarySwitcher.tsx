@@ -5,6 +5,7 @@ import {
   getExpectedLibraryId,
   setExpectedLibraryId,
 } from "@/lib/api-client";
+import { useOptionalAuth } from "@/lib/auth-context";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
 import { useUnsavedExitGuard } from "@/lib/unsaved-guard";
@@ -27,6 +28,7 @@ const MANAGE_LIBRARIES_KEY = "__manage_libraries__";
  */
 export function LibrarySwitcher({ libraryName, onLibrarySwitched }: LibrarySwitcherProps) {
   const queryClient = useQueryClient();
+  const auth = useOptionalAuth();
   const { confirmLeaveThrough } = useUnsavedExitGuard();
 
   const [manageOpen, setManageOpen] = useState(false);
@@ -66,6 +68,8 @@ export function LibrarySwitcher({ libraryName, onLibrarySwitched }: LibrarySwitc
       bumpLibraryGeneration();
       await queryClient.cancelQueries();
       queryClient.clear();
+      // 切库后经 AuthProvider observer 立即重拉新库认证态，防清缓存后滞留主工作区吃 401。
+      await auth?.refetchStatus();
       setManageOpen(false);
       onLibrarySwitched?.();
       toast.success(`已切换至知识库「${res.library.display_name}」`);

@@ -8,7 +8,15 @@ import type {
   LoginRequest,
 } from "@cheeses/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, createContext, useCallback, useContext, useEffect, useMemo } from "react";
+import {
+  type ReactNode,
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+} from "react";
 
 const FALLBACK_LOCAL_STATUS: AuthStatusResponse = {
   auth_mode: "disabled_local_only",
@@ -58,6 +66,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     staleTime: 30_000,
   });
 
+  const refetchRef = useRef(statusQuery.refetch);
+  refetchRef.current = statusQuery.refetch;
+
   useEffect(() => {
     if (!hasAuthEndpoint) return;
     registerUnauthorizedHandler(() => {
@@ -67,6 +78,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           : prev,
       );
       void queryClient.invalidateQueries({ queryKey: queryKeys.authStatus });
+      // 若缓存刚被 queryClient.clear() 清空，须经 observer 强制 refetch 才能把 AuthGate 拉回登录页。
+      void refetchRef.current();
     });
     return () => registerUnauthorizedHandler(null);
   }, [hasAuthEndpoint, queryClient]);

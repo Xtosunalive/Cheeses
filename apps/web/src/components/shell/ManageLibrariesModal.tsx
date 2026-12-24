@@ -1,4 +1,5 @@
 import { apiClient, bumpLibraryGeneration, setExpectedLibraryId } from "@/lib/api-client";
+import { useOptionalAuth } from "@/lib/auth-context";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
 import { useUnsavedExitGuard } from "@/lib/unsaved-guard";
@@ -29,11 +30,7 @@ export interface ManageLibrariesModalProps {
   switchingId: string | null;
 }
 
-/**
- * 知识库管理弹窗（多知识库登记 / 切换 / 重命名 / 解绑）：
- * - 诚实四态（加载中 / 失败可重试 / 空态 / 列表）
- * - 解绑仅从注册表移除，不删除磁盘文件，且受 Popconfirm 二次确认保护
- */
+/** 知识库管理弹窗（多知识库登记 / 切换 / 重命名 / 解绑，Popconfirm 二次确认）。 */
 export function ManageLibrariesModal({
   open,
   onClose,
@@ -43,6 +40,7 @@ export function ManageLibrariesModal({
 }: ManageLibrariesModalProps) {
   const { token } = theme.useToken();
   const queryClient = useQueryClient();
+  const auth = useOptionalAuth();
   const { confirmLeaveThrough } = useUnsavedExitGuard();
 
   const [rootPath, setRootPath] = useState("");
@@ -85,6 +83,7 @@ export function ManageLibrariesModal({
         bumpLibraryGeneration();
         await queryClient.cancelQueries();
         queryClient.clear();
+        await auth?.refetchStatus();
         onClose();
         onLibraryActivated?.();
         toast.success(`已打开并切换至知识库「${res.library.display_name}」`);
