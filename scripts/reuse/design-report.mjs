@@ -4,7 +4,7 @@ export function designNext(report, version) {
   if (design?.complete === true && !report.recovery) return null;
   const instructions = {
     scope: "设计不完整，先补01/07。先在规格中补齐设计范围 design_requirements。",
-    confirmation: `先核对并补齐 docs/reviews/v${version}-确认包.md 的登记、六节正文和「预览元素对照」索引。`,
+    confirmation: `先核对并补齐 docs/reviews/v${version}-确认包.md 的登记、六节正文（轨道 A 另须补齐「技术架构与数据流」3 张 Mermaid 图与「外部事实与假设核验」4 列表）和「预览元素对照」索引。`,
     index: `先补 docs/reviews/v${version}-确认包.md「预览元素对照」节的 UI 索引。`,
     history: "先核对签收标签与签收提交历史，恢复原确认包索引并复查 01/07。",
     partial: "先消除签收设计的部分暂存冲突，再复查 01/07。",
