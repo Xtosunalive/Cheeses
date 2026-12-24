@@ -42,7 +42,7 @@ describe("AiService.getStatus（M8 诚实态）", () => {
       const env = makeSlotEnv();
       applyEnv(env);
       const status = ai.getStatus();
-      expect(status.models.length).toBe(3);
+      expect(status.models.length).toBe(4);
       expect(status.models.find((m) => m.task === "discovery")?.enabled).toBe(true);
       expect(status.models.find((m) => m.task === "clustering")?.enabled).toBe(false);
       expect(status.last_run).toBeNull(); // M8 期发现管线未上线：null 是诚实态

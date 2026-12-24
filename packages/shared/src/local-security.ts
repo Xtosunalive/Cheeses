@@ -114,6 +114,7 @@ export const StoredAiModelsConfigSchema = z.strictObject({
       discovery: StoredAiModelEntrySchema.optional(),
       clustering: StoredAiModelEntrySchema.optional(),
       wiki: StoredAiModelEntrySchema.optional(),
+      embedding: StoredAiModelEntrySchema.optional(),
     })
     .optional()
     .default({}),

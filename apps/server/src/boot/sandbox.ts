@@ -221,6 +221,7 @@ export interface VaultRuntimePaths {
   readonly cheesesDir: string;
   readonly indexSqlitePath: string;
   readonly collabSqlitePath: string;
+  readonly vectorsSqlitePath: string;
   readonly localSecurityPath: string;
   readonly writeIntentPath: string;
   readonly auditChainHeadPath: string;
@@ -235,6 +236,7 @@ export function getVaultRuntimePaths(libraryRealDir: string): VaultRuntimePaths 
     cheesesDir,
     indexSqlitePath: path.join(cheesesDir, "index.sqlite"),
     collabSqlitePath: path.join(cheesesDir, "collab.sqlite"),
+    vectorsSqlitePath: path.join(cheesesDir, "vectors.sqlite"),
     localSecurityPath: path.join(cheesesDir, "local-security.json"),
     writeIntentPath: path.join(cheesesDir, "write-intent.json"),
     auditChainHeadPath: path.join(cheesesDir, "audit-chain-head.json"),

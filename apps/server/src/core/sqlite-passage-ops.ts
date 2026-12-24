@@ -5,6 +5,7 @@ import type { RuntimeDocument } from "./read-model.js";
 import { segmentTextForFts } from "./sqlite-fts.js";
 import {
   getPassageRowByIdOp,
+  iterateAllPassagesOp,
   iteratePassagesFtsOp,
   listAdjacentPassageRowsOp,
   listPassageRowsInRangeOp,
@@ -248,6 +249,10 @@ export class SqlitePassageEngine {
 
   iterateFts(matchExpr: string) {
     return iteratePassagesFtsOp(this.getDb(), matchExpr);
+  }
+
+  iterateAll() {
+    return iterateAllPassagesOp(this.getDb());
   }
 
   queryFts(matchExpr: string, limit: number): PassageFtsHitRow[] {

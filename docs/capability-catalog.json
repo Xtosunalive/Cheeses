@@ -584,6 +584,10 @@
         "apps/server/src/domains/passages",
         "apps/server/src/core/alias-glossary-expand.ts",
         "apps/server/src/core/sqlite-fts.ts",
+        "apps/server/src/core/vectors-sqlite-schema.ts",
+        "apps/server/src/core/vectors-sqlite-ops.ts",
+        "apps/server/src/domains/ai/embedding-client.ts",
+        "apps/server/src/domains/ai/embedding-queue.ts",
         "apps/server/src/routes/passages.ts",
         "packages/shared/src/api/passages.ts"
       ],
@@ -593,6 +597,7 @@
         "apps/server/test/domains/passage-read-gate.test.ts",
         "apps/server/test/domains/passage-ranking.test.ts",
         "apps/server/test/domains/passage-alias-search.test.ts",
+        "apps/server/test/domains/v38-w2-hybrid-vector.test.ts",
         "apps/server/test/api/passages-search.test.ts"
       ],
       "contracts": [

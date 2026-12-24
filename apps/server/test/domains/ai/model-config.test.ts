@@ -38,7 +38,7 @@ afterEach(() => {
 describe("resolveAiModelSlots / resolveAiModelSlotFromTask（env 现读解析）", () => {
   it("三槽位齐备：全未配置时 enabled=false 且 api_key_configured=false（0 明文回显）", () => {
     const slots = resolveAiModelSlots({});
-    expect(slots.map((s) => s.task)).toEqual(["discovery", "clustering", "wiki"]);
+    expect(slots.map((s) => s.task)).toEqual(["discovery", "clustering", "wiki", "embedding"]);
     for (const slot of slots) {
       expect(slot.enabled).toBe(false);
       expect(slot.api_key_configured).toBe(false);

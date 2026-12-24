@@ -88,7 +88,8 @@ export function resolveEffectiveModelConfig(
     };
   }
 
-  const def = stored?.default_model;
+  // 独立 embedding 槽位绝不静默回落到通用对话 default_model（ADR-127）
+  const def = task === "embedding" ? undefined : stored?.default_model;
   if (def && def.base_url.trim().length > 0 && def.model.trim().length > 0) {
     const baseUrl = def.base_url.trim();
     const model = def.model.trim();

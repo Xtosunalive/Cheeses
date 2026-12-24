@@ -1,0 +1,257 @@
+import fs from "node:fs";
+import Database from "better-sqlite3";
+import { getVaultRuntimePaths } from "../boot/sandbox.js";
+import { registerTestSqliteHandle } from "./fs-retry.js";
+import { VECTORS_DDL_STATEMENTS, VECTORS_SCHEMA_VERSION } from "./vectors-sqlite-schema.js";
+
+export interface PassageEmbeddingUpsert {
+  readonly passageId: string;
+  readonly documentId: string;
+  readonly contentHash: string;
+  readonly passageHash: string;
+  readonly modelId: string;
+  readonly vector: Float32Array;
+  readonly updatedAt?: string;
+}
+
+export interface VectorSimilarityHit {
+  readonly passage_id: string;
+  readonly score: number;
+}
+
+function l2Normalize(vec: Float32Array): Float32Array {
+  let sumSq = 0;
+  for (let i = 0; i < vec.length; i++) {
+    const v = vec[i]!;
+    sumSq += v * v;
+  }
+  if (sumSq <= 0) return vec;
+  const invNorm = 1 / Math.sqrt(sumSq);
+  const out = new Float32Array(vec.length);
+  for (let i = 0; i < vec.length; i++) {
+    out[i] = vec[i]! * invNorm;
+  }
+  return out;
+}
+
+function dotProduct(a: Float32Array, b: Float32Array): number {
+  const len = Math.min(a.length, b.length);
+  let sum = 0;
+  for (let i = 0; i < len; i++) {
+    sum += a[i]! * b[i]!;
+  }
+  return sum;
+}
+
+function toBlobBuffer(vec: Float32Array): Buffer {
+  return Buffer.from(vec.buffer, vec.byteOffset, vec.byteLength);
+}
+
+function fromBlobBuffer(buf: Buffer): Float32Array {
+  const copy = new Uint8Array(buf.byteLength);
+  copy.set(buf);
+  return new Float32Array(copy.buffer);
+}
+
+/**
+ * `.cheeses/vectors.sqlite` 独立派生向量库引擎（ADR-124）：
+ * - 按 `LibraryRuntime` 实例隔离；`close()` 后拒绝一切晚到写入；
+ * - 删除/重建 `index.sqlite` 时本库完全不受影响。
+ */
+export class VectorsSqliteEngine {
+  readonly dbPath: string;
+  private _db: Database.Database;
+  private _closed = false;
+
+  private constructor(dbPath: string, db: Database.Database) {
+    this.dbPath = dbPath;
+    this._db = db;
+    registerTestSqliteHandle(() => this.close(), this.dbPath);
+  }
+
+  static open(libraryRealDir: string): VectorsSqliteEngine {
+    const { cheesesDir, vectorsSqlitePath } = getVaultRuntimePaths(libraryRealDir);
+    fs.mkdirSync(cheesesDir, { recursive: true });
+    const db = new Database(vectorsSqlitePath);
+    db.pragma("journal_mode = WAL");
+    db.pragma("synchronous = NORMAL");
+    db.pragma("busy_timeout = 5000");
+    try {
+      db.transaction(() => {
+        for (const ddl of VECTORS_DDL_STATEMENTS) {
+          db.exec(ddl);
+        }
+        db.pragma(`user_version = ${VECTORS_SCHEMA_VERSION}`);
+      })();
+    } catch (error) {
+      db.close();
+      throw error;
+    }
+    return new VectorsSqliteEngine(vectorsSqlitePath, db);
+  }
+
+  get db(): Database.Database {
+    return this._db;
+  }
+
+  isClosed(): boolean {
+    return this._closed;
+  }
+
+  upsertEmbeddings(entries: readonly PassageEmbeddingUpsert[]): number {
+    if (this._closed || entries.length === 0) return 0;
+    const stmt = this._db.prepare(
+      `INSERT INTO passage_embeddings
+        (passage_id, document_id, content_hash, passage_hash, model_id, dimensions, vector_blob, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(passage_id, model_id) DO UPDATE SET
+        document_id = excluded.document_id,
+        content_hash = excluded.content_hash,
+        passage_hash = excluded.passage_hash,
+        dimensions = excluded.dimensions,
+        vector_blob = excluded.vector_blob,
+        updated_at = excluded.updated_at`,
+    );
+    let written = 0;
+    const now = new Date().toISOString();
+    this._db.transaction(() => {
+      if (this._closed) return;
+      for (const entry of entries) {
+        const normalized = l2Normalize(entry.vector);
+        stmt.run(
+          entry.passageId,
+          entry.documentId,
+          entry.contentHash,
+          entry.passageHash,
+          entry.modelId,
+          normalized.length,
+          toBlobBuffer(normalized),
+          entry.updatedAt ?? now,
+        );
+        written += 1;
+      }
+    })();
+    return written;
+  }
+
+  deleteByDocumentId(documentId: string): number {
+    if (this._closed) return 0;
+    const res = this._db
+      .prepare("DELETE FROM passage_embeddings WHERE document_id = ?")
+      .run(documentId);
+    return res.changes;
+  }
+
+  deleteByDocumentIds(documentIds: readonly string[]): number {
+    if (this._closed || documentIds.length === 0) return 0;
+    let total = 0;
+    const stmt = this._db.prepare("DELETE FROM passage_embeddings WHERE document_id = ?");
+    this._db.transaction(() => {
+      if (this._closed) return;
+      for (const id of documentIds) {
+        total += stmt.run(id).changes;
+      }
+    })();
+    return total;
+  }
+
+  /** 清理已不在当前有效列表中的旧文档向量（如文件被删除或加入黑名单排除）。 */
+  pruneAbsentDocuments(activeDocumentIds: ReadonlySet<string>): number {
+    if (this._closed) return 0;
+    const rows = this._db
+      .prepare("SELECT DISTINCT document_id FROM passage_embeddings")
+      .all() as Array<{ document_id: string }>;
+    const toDelete = rows.map((r) => r.document_id).filter((id) => !activeDocumentIds.has(id));
+    return this.deleteByDocumentIds(toDelete);
+  }
+
+  /** 清理单模型下已失效的孤立原段向量（如原段被删除、重切或 PII 策略切为 skip）。 */
+  pruneToPassageIds(activePassageIds: ReadonlySet<string>, modelId: string): number {
+    if (this._closed) return 0;
+    const rows = this._db
+      .prepare("SELECT passage_id FROM passage_embeddings WHERE model_id = ?")
+      .all(modelId) as Array<{ passage_id: string }>;
+    const toDelete = rows.map((r) => r.passage_id).filter((id) => !activePassageIds.has(id));
+    if (toDelete.length === 0) return 0;
+    let deleted = 0;
+    const stmt = this._db.prepare(
+      "DELETE FROM passage_embeddings WHERE passage_id = ? AND model_id = ?",
+    );
+    this._db.transaction(() => {
+      if (this._closed) return;
+      for (const passageId of toDelete) {
+        deleted += stmt.run(passageId, modelId).changes;
+      }
+    })();
+    return deleted;
+  }
+
+  /** 筛选尚未向量化或 passage_hash 已变化（原段已改写）的 passageId。 */
+  filterStaleOrMissing(
+    candidates: ReadonlyArray<{ readonly passageId: string; readonly passageHash: string }>,
+    modelId: string,
+  ): Set<string> {
+    if (this._closed || candidates.length === 0) return new Set();
+    const existing = new Map<string, string>();
+    const rows = this._db
+      .prepare("SELECT passage_id, passage_hash FROM passage_embeddings WHERE model_id = ?")
+      .all(modelId) as Array<{ passage_id: string; passage_hash: string }>;
+    for (const row of rows) {
+      existing.set(row.passage_id, row.passage_hash);
+    }
+    const missing = new Set<string>();
+    for (const c of candidates) {
+      if (existing.get(c.passageId) !== c.passageHash) {
+        missing.add(c.passageId);
+      }
+    }
+    return missing;
+  }
+
+  countByModel(modelId?: string): number {
+    if (this._closed) return 0;
+    if (modelId) {
+      const row = this._db
+        .prepare("SELECT COUNT(*) AS n FROM passage_embeddings WHERE model_id = ?")
+        .get(modelId) as { n: number };
+      return row.n;
+    }
+    const row = this._db.prepare("SELECT COUNT(*) AS n FROM passage_embeddings").get() as {
+      n: number;
+    };
+    return row.n;
+  }
+
+  /** Node 进程内余弦点积 Top-K 召回（零 Python / 零 sqlite-vec）。 */
+  searchTopK(queryVector: Float32Array, modelId: string, limit: number): VectorSimilarityHit[] {
+    if (this._closed || limit <= 0 || queryVector.length === 0) return [];
+    const normalizedQuery = l2Normalize(queryVector);
+    const dims = normalizedQuery.length;
+    const rows = this._db
+      .prepare(
+        "SELECT passage_id, vector_blob FROM passage_embeddings WHERE model_id = ? AND dimensions = ?",
+      )
+      .all(modelId, dims) as Array<{ passage_id: string; vector_blob: Buffer }>;
+
+    const hits: VectorSimilarityHit[] = [];
+    for (const row of rows) {
+      const vec = fromBlobBuffer(row.vector_blob);
+      const score = dotProduct(normalizedQuery, vec);
+      if (Number.isFinite(score) && score > 0) {
+        hits.push({ passage_id: row.passage_id, score });
+      }
+    }
+    hits.sort((a, b) => b.score - a.score || a.passage_id.localeCompare(b.passage_id));
+    return hits.slice(0, limit);
+  }
+
+  close(): void {
+    if (this._closed) return;
+    this._closed = true;
+    try {
+      this._db.close();
+    } catch {
+      // already closed
+    }
+  }
+}

@@ -156,3 +156,10 @@ export function listAdjacentPassageRowsOp(
 
   return { before: beforeRows, after: afterRows };
 }
+
+export function* iterateAllPassagesOp(db: Database.Database): Iterable<PassageIndexRow> {
+  const stmt = db.prepare("SELECT * FROM passages ORDER BY document_id ASC, ordinal ASC");
+  for (const row of stmt.iterate() as Iterable<RawPassageRow>) {
+    yield hydratePassageRow(row);
+  }
+}

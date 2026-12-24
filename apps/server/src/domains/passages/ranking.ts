@@ -1,5 +1,10 @@
 import path from "node:path";
-import { type PassageMatchMode, type PassageRecord, normalizeTerm } from "@cheeses/shared";
+import {
+  type PassageMatchMode,
+  type PassageRecallSource,
+  type PassageRecord,
+  normalizeTerm,
+} from "@cheeses/shared";
 import { exactPassageTokens } from "../../core/passage-tokens.js";
 import type { RuntimeDocument } from "../../core/read-model.js";
 import type { PassageIndexRow } from "../../core/sqlite-passage-ops.js";
@@ -10,6 +15,7 @@ import type { ParsedPassageQuery } from "./query-terms.js";
  */
 export interface ScoredPassage {
   readonly record: PassageRecord;
+  readonly semanticTier: number;
   readonly d4Tier: number;
   readonly directTier: number;
   readonly hasDate: number;
@@ -39,6 +45,7 @@ export function hydratePassageRecord(
   doc: RuntimeDocument,
   content: string,
   matchMode?: PassageMatchMode,
+  recallSource?: PassageRecallSource,
 ): PassageRecord {
   const rawDir = path.posix.dirname(doc.document.relative_path);
   return {
@@ -60,6 +67,7 @@ export function hydratePassageRecord(
     ordinal: row.ordinal,
     content,
     match_mode: matchMode,
+    ...(recallSource ? { recall_source: recallSource } : {}),
     pii_tagged: doc.pii_tagged,
   };
 }
@@ -72,6 +80,7 @@ export function scorePassageCandidate(
   parsed: ParsedPassageQuery,
   matchedAlias?: string,
   content = slicePassageContent(doc.content_markdown, row.start_line, row.end_line),
+  recallSource: PassageRecallSource = "fts",
 ): ScoredPassage | null {
   const haystackNorm = normalizeTerm(
     `${row.heading_path.join(" ")} ${content} ${row.anchors.codes.join(" ")} ${row.anchors.versions.join(" ")} ${row.anchors.tags.join(" ")} ${row.anchors.wikilinks.join(" ")}`,
@@ -88,12 +97,12 @@ export function scorePassageCandidate(
     if (!allExactMatched) return null;
   }
 
-  // 中文双字覆盖率过滤（对宽松召回过滤低于 50% 覆盖的噪声）
+  // 中文双字覆盖率过滤（仅对 FTS 宽松召回过滤低于 50% 覆盖的噪声；语义向量补位豁免此过滤，ADR-124）
   let coverage = 1.0;
   if (parsed.bigrams.length > 0) {
     const matched = parsed.bigrams.filter((bg) => haystackNorm.includes(bg)).length;
     coverage = matched / parsed.bigrams.length;
-    if (scoreBoost < 1.0 && coverage < 0.5) return null;
+    if (recallSource === "fts" && scoreBoost < 1.0 && coverage < 0.5) return null;
   }
 
   const allTermsPresent = parsed.rawTerms.every((t) => haystackNorm.includes(t));
@@ -109,9 +118,16 @@ export function scorePassageCandidate(
       ? 1
       : 2;
 
-  const record = hydratePassageRecord(row, doc, content, matchMode);
+  const record = hydratePassageRecord(
+    row,
+    doc,
+    content,
+    matchMode,
+    recallSource === "semantic" ? "semantic" : undefined,
+  );
   return {
     record: matchedAlias ? { ...record, matched_alias: matchedAlias } : record,
+    semanticTier: recallSource === "semantic" ? 0 : 1,
     d4Tier,
     directTier: matchedAlias ? 0 : 1,
     hasDate: row.event_date ? 1 : 0,
@@ -122,6 +138,10 @@ export function scorePassageCandidate(
 }
 
 export function compareScoredPassages(a: ScoredPassage, b: ScoredPassage): number {
+  if (b.semanticTier !== a.semanticTier) return b.semanticTier - a.semanticTier;
+  if (a.semanticTier === 0 && b.semanticTier === 0) {
+    return a.bm25 - b.bm25 || a.record.passage_id.localeCompare(b.record.passage_id);
+  }
   if (b.d4Tier !== a.d4Tier) return b.d4Tier - a.d4Tier;
   if (b.directTier !== a.directTier) return b.directTier - a.directTier;
   const modeA = a.record.match_mode === "same_passage" ? 1 : 0;

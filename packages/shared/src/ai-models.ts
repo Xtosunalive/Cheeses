@@ -28,7 +28,7 @@ export const DEFAULT_AI_PREFERENCES: AiPreferences = {
 
 // --- AI 任务槽位 ---
 
-export const AI_TASKS = ["discovery", "clustering", "wiki"] as const;
+export const AI_TASKS = ["discovery", "clustering", "wiki", "embedding"] as const;
 
 export const AiTaskSchema = z.enum(AI_TASKS);
 export type AiTask = z.infer<typeof AiTaskSchema>;
@@ -96,12 +96,16 @@ export const AiModelEntryViewSchema = z.strictObject({
 });
 export type AiModelEntryView = z.infer<typeof AiModelEntryViewSchema>;
 
+export const EmbeddingModelConfigSchema = AiModelEntryViewSchema.extend({});
+export type EmbeddingModelConfig = z.infer<typeof EmbeddingModelConfigSchema>;
+
 export const AiModelsConfigViewSchema = z.strictObject({
   default_model: AiModelEntryViewSchema,
   overrides: z.strictObject({
     discovery: AiModelEntryViewSchema.optional(),
     clustering: AiModelEntryViewSchema.optional(),
     wiki: AiModelEntryViewSchema.optional(),
+    embedding: EmbeddingModelConfigSchema.optional(),
   }),
 });
 export type AiModelsConfigView = z.infer<typeof AiModelsConfigViewSchema>;
@@ -122,6 +126,7 @@ export const UpdateAiModelsRequestSchema = z.strictObject({
       discovery: AiModelEntryPatchSchema.nullable().optional(),
       clustering: AiModelEntryPatchSchema.nullable().optional(),
       wiki: AiModelEntryPatchSchema.nullable().optional(),
+      embedding: AiModelEntryPatchSchema.nullable().optional(),
     })
     .optional(),
 });

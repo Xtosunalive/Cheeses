@@ -17,6 +17,7 @@ const TASK_LABELS: Record<AiTask, string> = {
   discovery: "概念提炼",
   clustering: "同义归并",
   wiki: "综述起草",
+  embedding: "语义检索模型",
 };
 
 const SOURCE_LABELS: Record<NonNullable<AiModelSlot["source"]>, string> = {
@@ -142,7 +143,9 @@ export function AiModelRow({ slot, overrideEntry }: AiModelRowProps) {
             >
               {slot.enabled
                 ? `${slot.base_url}｜${slot.model}`
-                : "填写统一默认模型，或点「指定模型」"}
+                : slot.task === "embedding"
+                  ? "点「指定模型」配置语义检索模型"
+                  : "填写统一默认模型，或点「指定模型」"}
             </Typography.Text>
           ) : null}
           {keyStatus ? (

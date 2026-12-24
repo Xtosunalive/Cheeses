@@ -4,6 +4,8 @@ import type { CollabSqliteEngine } from "../core/collab-sqlite-ops.js";
 import type { CommandService } from "../core/command.js";
 import type { LocalSecurityManager } from "../core/local-security.js";
 import type { ReadModelStore } from "../core/read-model.js";
+import { VectorsSqliteEngine } from "../core/vectors-sqlite-ops.js";
+import { EmbeddingQueueService } from "../domains/ai/embedding-queue.js";
 import type { AiService } from "../domains/ai/index.js";
 import { BackupService } from "../domains/backup/index.js";
 import {
@@ -161,12 +163,23 @@ export function createLibraryReadServices(deps: {
     return targets;
   };
 
+  const vectors = VectorsSqliteEngine.open(libraryRealDir);
+  const embeddingQueue = new EmbeddingQueueService(vectors, store, localSecurity, ai.piiGuard);
+
   const passagesStack = createPassagesStack(
     store,
     getLibraryId,
     (md) => ai.piiGuard.findLineHits(md),
     resolveReadableTargets,
+    embeddingQueue.createVectorRecallProvider(),
   );
+  documents.addAfterScanCallback({
+    name: "vector-embeddings",
+    run: () => {
+      embeddingQueue.pruneToActiveDocuments();
+      void embeddingQueue.syncIncremental().catch(() => undefined);
+    },
+  });
 
   const backup = new BackupService({
     libraryRealDir,
@@ -176,11 +189,14 @@ export function createLibraryReadServices(deps: {
     libraryId,
     onAfterRestore: () => {
       refreshDocumentLinkIndex(documentLinkIndex, store, { libraryRealDir });
+      embeddingQueue.pruneToActiveDocuments();
     },
   });
   const auditChainService = new AuditChainService(auditChain);
 
   return {
+    vectors,
+    embeddingQueue,
     search,
     mcp,
     backup,

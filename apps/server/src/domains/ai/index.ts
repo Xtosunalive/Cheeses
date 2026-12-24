@@ -13,6 +13,7 @@ import { isBlacklistedRelPath } from "../../core/ignore-paths.js";
 import type { LocalSecurityManager } from "../../core/local-security.js";
 import { classifyEgress, evaluatePolicy } from "../../core/policy.js";
 import type { ReadModelStore } from "../../core/read-model.js";
+import { callEmbeddings } from "./embedding-client.js";
 import { callChatCompletion } from "./llm-client.js";
 import {
   aiProviderDisplay,
@@ -174,6 +175,33 @@ export class AiService {
     }
 
     try {
+      if (input.task === "embedding") {
+        const embResult = await callEmbeddings({
+          slot,
+          apiKey,
+          timeoutMs: resolveAiTimeoutMs(),
+          inputs: ["cheeses embedding connectivity check"],
+        });
+        this.appendTestAudit({
+          operation: input.task,
+          provider,
+          requestModel: slot.model,
+          responseModel: embResult.model,
+          inputTokens: embResult.input_tokens,
+          outputTokens: null,
+          finishReason: "ok",
+          status: "ok",
+          detailSummary: "连通测试成功",
+          durationMs: embResult.latency_ms,
+        });
+        return {
+          ok: true,
+          provider,
+          model: embResult.model,
+          latency_ms: embResult.latency_ms,
+        };
+      }
+
       const result = await callChatCompletion({
         slot,
         apiKey,

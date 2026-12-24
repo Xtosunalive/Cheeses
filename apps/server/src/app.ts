@@ -247,6 +247,11 @@ export function createApp(options: CreateAppOptions) {
       // ignore cleanup error
     }
     try {
+      runtime.services.embeddingQueue.dispose();
+    } catch {
+      // ignore cleanup error
+    }
+    try {
       if ("close" in runtime.services.store && typeof runtime.services.store.close === "function") {
         runtime.services.store.close();
       }

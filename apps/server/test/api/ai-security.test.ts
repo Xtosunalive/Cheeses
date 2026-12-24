@@ -118,7 +118,7 @@ describe("AI 状态与模型连通测试（契约 07 §2.2，AC-R8-02 / EC-12）
     const res = await jsonRequest(app, "GET", API_PATHS.AI_STATUS);
     expect(res.status).toBe(200);
     const status = AiStatusResponseSchema.parse(res.json);
-    expect(status.models).toHaveLength(3);
+    expect(status.models).toHaveLength(4);
     expect(status.last_run).toBeNull();
     expect(status.pending_delta_docs_count).toBe(0);
     expect(JSON.stringify(status)).not.toContain("sk-");
@@ -509,7 +509,14 @@ describe("本机安全设置与统一审计流水（契约 07 §2.2，AC-R8-03/0
       }>;
       ai_models_config: { default_model: { api_key_masked: string } };
     };
-    expect(savedBody.models.every((m) => m.enabled && m.source === "ui_default")).toBe(true);
+    expect(
+      savedBody.models
+        .filter((m) => m.task !== "embedding")
+        .every((m) => m.enabled && m.source === "ui_default"),
+    ).toBe(true);
+    const embeddingSlot = savedBody.models.find((m) => m.task === "embedding");
+    expect(embeddingSlot?.enabled).toBe(false);
+    expect(embeddingSlot?.source).toBe("none");
     expect(savedBody.ai_models_config.default_model.api_key_masked).toContain("••••");
 
     // 验证落盘 0600 私有文件（Windows 依赖用户目录 ACL，ADR-108）

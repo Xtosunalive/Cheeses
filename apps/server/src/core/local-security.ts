@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
+  AI_TASKS,
   AUDIT_RETENTION_MAX_DAYS,
   AUDIT_RETENTION_MIN_DAYS,
   type AiTask,
@@ -184,7 +185,7 @@ export class LocalSecurityManager {
         : prev.default_model;
     const nextOverrides: Partial<Record<AiTask, StoredAiModelEntry>> = { ...prev.overrides };
     if (patch.overrides) {
-      for (const task of ["discovery", "clustering", "wiki"] as const) {
+      for (const task of AI_TASKS) {
         if (!(task in patch.overrides)) continue;
         const entryPatch = patch.overrides[task];
         if (entryPatch === null) {
