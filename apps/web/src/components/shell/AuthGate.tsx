@@ -39,7 +39,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
   } = useAuth();
   const [submitError, setSubmitError] = useState<string | null>(null);
 
-  if (isLoading) {
+  // 切库清缓存后 status 短暂为 undefined，必须保持加载门卫，绝不放行主工作区裸奔吃 401。
+  if (isLoading || (!status && !isError)) {
     return (
       <div
         className="flex h-screen w-screen items-center justify-center"

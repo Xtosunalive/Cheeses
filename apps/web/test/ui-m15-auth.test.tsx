@@ -232,4 +232,49 @@ describe("SPEC M15 AuthGate & UserMenu (AC-R15-01 / 剧本 17)", () => {
     expect(screen.queryByTestId("user-menu")).toBeNull();
     expect(screen.queryByTestId("user-menu-local-mode")).toBeNull();
   });
+
+  it("blocks workspace and transitions to login when auth cache is cleared on library switch (#186)", async () => {
+    const client = createInteractiveQueryClient();
+    vi.mocked(apiClient.getAuthStatus)
+      .mockResolvedValueOnce({
+        auth_mode: "required",
+        authenticated: true,
+        needs_bootstrap: false,
+        oidc_enabled: false,
+        account: { account_id: "acc-1", username: "owner", system_role: "owner" },
+        user: {
+          user_id: "usr-1",
+          name: "所有者",
+          department_id: null,
+          role_title: "Owner",
+          email: "",
+        },
+        steward_domain_ids: [],
+      })
+      .mockResolvedValueOnce({
+        auth_mode: "required",
+        authenticated: false,
+        needs_bootstrap: false,
+        oidc_enabled: false,
+        account: null,
+        user: null,
+        steward_domain_ids: [],
+      });
+
+    render(
+      <QueryClientProvider client={client}>
+        <AuthProvider>
+          <AuthGate>
+            <div data-testid="app-ready">ok</div>
+          </AuthGate>
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await screen.findByTestId("app-ready");
+    // 模拟切库：清空全部缓存并重拉新库认证态，AuthGate 必须切回登录页而非继续滞留主工作区。
+    await client.resetQueries();
+    await screen.findByTestId("auth-login-card");
+    expect(screen.queryByTestId("app-ready")).toBeNull();
+  });
 });
