@@ -506,6 +506,10 @@ describe("v3.8 W3 review fixes regression & real scan callback", () => {
     expect(summary.error_message).toBe("pii_blocked");
     expect(summary.retryable).toBe(false);
 
+    const queueStatus = queueService.getStatus();
+    expect(queueStatus.failed_count).toBe(0);
+    expect(queueStatus.can_retry).toBe(false);
+
     const countJobs = () =>
       (
         services.vectors.db.prepare("SELECT COUNT(*) AS cnt FROM summary_jobs").get() as {
@@ -518,6 +522,10 @@ describe("v3.8 W3 review fixes regression & real scan callback", () => {
     const second = queueService.triggerRun();
     expect(second.accepted).toBe(false);
     expect(second.reason).toBe("no_candidates");
+
+    const retryRun = queueService.triggerRun({ triggerKind: "retry", forceRetryFailed: true });
+    expect(retryRun.accepted).toBe(false);
+    expect(retryRun.reason).toBe("no_candidates");
     expect(countJobs()).toBe(jobsAfterFirst);
   });
 
@@ -716,5 +724,242 @@ describe("v3.8 W3 review fixes regression & real scan callback", () => {
     );
     expect(ready.status).toBe("ready");
     expect(ready.l0).toBe("扫描回调触发生成 L0");
+  });
+
+  it("Fix A: rewriting first 64 chars + real scan prunes orphan ready & failed passage_summaries and clears failed_count/can_retry", async () => {
+    let failNext = false;
+    const server = http.createServer((_req, res) => {
+      if (failNext) {
+        res.writeHead(502, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: { message: "upstream 502" } }));
+        return;
+      }
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          model: "local-stub-model",
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({ l0: "正常摘要", l1_facts: ["事实 1"] }),
+              },
+              finish_reason: "stop",
+            },
+          ],
+        }),
+      );
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    const addr = server.address();
+    if (!addr || typeof addr === "string") throw new Error("Failed to bind stub server");
+    const stubUrl = `http://127.0.0.1:${addr.port}/v1`;
+
+    const vault = createTempVault("cheeses-w3-fixA-");
+    const notePath = path.join(vault.realDir, "notes/prune.md");
+    fs.mkdirSync(path.dirname(notePath), { recursive: true });
+    fs.writeFileSync(
+      notePath,
+      "# Prune Test\n\n第一版前六十四字内容，用于生成初始的 passage_id 并验证改写前六十四字后孤儿行清理。\n",
+      "utf8",
+    );
+
+    const { app, services } = createApp({
+      libraryRealDir: vault.realDir,
+      watcherEnabled: false,
+      authMode: "disabled_local_only",
+    });
+    registerAppCleanup(
+      vault.realDir,
+      services,
+      () => new Promise<void>((r) => server.close(() => r())),
+    );
+    await services.system.initializeOnBoot();
+    services.ai.updateAiModels({
+      overrides: { summary: { base_url: stubUrl, model: "prune-model", api_key: "" } },
+    });
+    services.summaryConsent.enable(LOCAL_OWNER_AUTH_CONTEXT, { local_dir_prefixes: ["notes"] });
+
+    // 1. Ready passage -> rewrite first 64 chars + real scan -> old passage_id orphan deleted
+    await services.summaryQueue.waitForIdle();
+    const readyRun = await app.request(API_PATHS.SUMMARY_QUEUE_RUN, { method: "POST" });
+    expect(readyRun.status).toBe(200);
+    await services.summaryQueue.waitForIdle();
+
+    const oldReadyId = [...services.store.passages!.iterateAll()][0]!.passage_id;
+    const listRowIds = () =>
+      (
+        services.vectors.db.prepare("SELECT passage_id FROM passage_summaries").all() as Array<{
+          passage_id: string;
+        }>
+      ).map((r) => r.passage_id);
+    expect(listRowIds()).toEqual([oldReadyId]);
+
+    fs.writeFileSync(
+      notePath,
+      "# Prune Test\n\n第二版完全不同的前六十四字正文内容，确保 passage_id 发生变更并且旧的就绪孤儿摘要行必须被删除。\n",
+      "utf8",
+    );
+    const scan1 = await app.request(API_PATHS.LIBRARY_SCAN, { method: "POST" });
+    expect(scan1.status).toBe(200);
+    await services.summaryQueue.waitForIdle();
+
+    const secondId = [...services.store.passages!.iterateAll()][0]!.passage_id;
+    expect(secondId).not.toBe(oldReadyId);
+    expect(listRowIds()).toEqual([secondId]);
+
+    // 2. Failed passage -> rewrite first 64 chars + real scan -> failed_count === 0 & can_retry === false
+    failNext = true;
+    fs.writeFileSync(
+      notePath,
+      "# Prune Test\n\n第三版触发上游失败的前六十四字正文，验证失败行同样在改写前六十四字实扫后被清理且不卡死重试。\n",
+      "utf8",
+    );
+    const scan2 = await app.request(API_PATHS.LIBRARY_SCAN, { method: "POST" });
+    expect(scan2.status).toBe(200);
+    await services.summaryQueue.waitForIdle();
+
+    const oldFailedId = [...services.store.passages!.iterateAll()][0]!.passage_id;
+    expect(oldFailedId).not.toBe(secondId);
+    expect(services.summaryQueue.getStatus().failed_count).toBe(1);
+    expect(services.summaryQueue.getStatus().can_retry).toBe(true);
+
+    // Rewrite first 64 chars while consent is disabled (only scan callback prune runs, or re-enabled)
+    services.summaryConsentStore.setConsent({
+      ...services.summaryConsentStore.getConsent()!,
+      enabled: false,
+    });
+    fs.writeFileSync(
+      notePath,
+      "# Prune Test\n\n第四版改写后的全新前六十四字正文，实扫后旧失败行必须消失且队列状态归零。\n",
+      "utf8",
+    );
+    const scan3 = await app.request(API_PATHS.LIBRARY_SCAN, { method: "POST" });
+    expect(scan3.status).toBe(200);
+    await services.summaryQueue.waitForIdle();
+
+    expect(listRowIds()).not.toContain(oldFailedId);
+    expect(listRowIds()).toEqual([]);
+    const statusAfterRewrite = services.summaryQueue.getStatus();
+    expect(statusAfterRewrite.failed_count).toBe(0);
+    expect(statusAfterRewrite.can_retry).toBe(false);
+  });
+
+  it("Fix C: A→B→A library switch invalidates consent with reason but keeps passage_summaries cache for zero-cost hash reuse; manual disable still clears cache", async () => {
+    const stub = await startLocalLlmStub(() => ({
+      l0: "切库保留复用的 L0 摘要",
+      l1_facts: ["保留缓存事实"],
+    }));
+    const vaultA = createTempVault("cheeses-w3-fixC-a-");
+    const vaultB = createTempVault("cheeses-w3-fixC-b-");
+    const regDir = createTempVault("cheeses-w3-fixC-reg-");
+    fs.mkdirSync(path.join(vaultA.realDir, "notes"), { recursive: true });
+    fs.writeFileSync(
+      path.join(vaultA.realDir, "notes/keep.md"),
+      "# Keep Cache\n\n切库往返期间未改动内容应直接复用旧摘要。\n",
+      "utf8",
+    );
+
+    const { app, services } = createApp({
+      libraryRealDir: vaultA.realDir,
+      registryPath: path.join(regDir.realDir, "libraries.json"),
+      watcherEnabled: false,
+      authMode: "disabled_local_only",
+    });
+    cleanups.push({
+      dir: vaultA.realDir,
+      close: async () => {
+        await stub.close();
+        services.summaryQueue.dispose();
+        services.embeddingQueue.dispose();
+      },
+    });
+    cleanups.push({ dir: vaultB.realDir, close: () => {} });
+    cleanups.push({ dir: regDir.realDir, close: () => {} });
+
+    await services.system.initializeOnBoot();
+    services.ai.updateAiModels({
+      overrides: { summary: { base_url: stub.url, model: "keep-model", api_key: "" } },
+    });
+    services.summaryConsent.enable(LOCAL_OWNER_AUTH_CONTEXT, { local_dir_prefixes: ["notes"] });
+
+    const run1 = await app.request(API_PATHS.SUMMARY_QUEUE_RUN, { method: "POST" });
+    expect(TriggerSummaryQueueResponseSchema.parse(await run1.json()).accepted).toBe(true);
+    await services.summaryQueue.waitForIdle();
+    const callsAfterInitial = stub.getCallCount();
+    expect(callsAfterInitial).toBeGreaterThanOrEqual(1);
+
+    const passageId = [...services.store.passages!.iterateAll()][0]!.passage_id;
+    const summaryUrl = API_PATHS.PASSAGE_SUMMARY.replace(":id", encodeURIComponent(passageId));
+    expect(
+      ContextLayerSummarySchema.parse(await (await app.request(summaryUrl)).json()).status,
+    ).toBe("ready");
+
+    // Register Vault B and switch A -> B -> A
+    const regRes = await app.request("/api/libraries", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ root_path: vaultB.realDir, display_name: "Vault B" }),
+    });
+    expect(regRes.status).toBe(201);
+    const idB = ((await regRes.json()) as { library: { id: string } }).library.id;
+    const idA = (
+      (await (await app.request("/api/libraries")).json()) as { active_library_id: string }
+    ).active_library_id;
+
+    expect(
+      (await app.request(`/api/libraries/${encodeURIComponent(idB)}/switch`, { method: "POST" }))
+        .status,
+    ).toBe(200);
+    expect(
+      (await app.request(`/api/libraries/${encodeURIComponent(idA)}/switch`, { method: "POST" }))
+        .status,
+    ).toBe(200);
+
+    // Consent is invalidated with reason, summary projection is unauthorized, BUT passage_summaries cache is preserved
+    const viewAfterSwitch = SummaryConsentViewSchema.parse(
+      await (await app.request(API_PATHS.SETTINGS_SUMMARY_CONSENT)).json(),
+    );
+    expect(viewAfterSwitch.enabled).toBe(false);
+    expect(viewAfterSwitch.invalidation_reason).not.toBeNull();
+    expect(viewAfterSwitch.invalidation_reason).toContain("切换知识库");
+
+    expect(
+      ContextLayerSummarySchema.parse(await (await app.request(summaryUrl)).json()).status,
+    ).toBe("unauthorized");
+
+    const countRowsAfterSwitch = () =>
+      (
+        services.vectors.db.prepare("SELECT COUNT(*) AS cnt FROM passage_summaries").get() as {
+          cnt: number;
+        }
+      ).cnt;
+    expect(countRowsAfterSwitch()).toBeGreaterThan(0);
+
+    // Re-enable consent -> cached summary verifies content hash and returns ready with 0 LLM calls
+    const reEnable = await app.request(API_PATHS.SETTINGS_SUMMARY_CONSENT_ENABLE, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ local_dir_prefixes: ["notes"] }),
+    });
+    expect(reEnable.status).toBe(200);
+    expect(SummaryConsentViewSchema.parse(await reEnable.json()).enabled).toBe(true);
+
+    const reused = ContextLayerSummarySchema.parse(await (await app.request(summaryUrl)).json());
+    expect(reused.status).toBe("ready");
+    expect(reused.l0).toBe("切库保留复用的 L0 摘要");
+
+    const runAfterReenable = TriggerSummaryQueueResponseSchema.parse(
+      await (await app.request(API_PATHS.SUMMARY_QUEUE_RUN, { method: "POST" })).json(),
+    );
+    expect(runAfterReenable.accepted).toBe(false);
+    expect(runAfterReenable.reason).toBe("no_candidates");
+    expect(stub.getCallCount()).toBe(callsAfterInitial);
+
+    // Manual disable MUST still clear passage_summaries
+    const disableRes = await app.request(API_PATHS.SETTINGS_SUMMARY_CONSENT_DISABLE, {
+      method: "POST",
+    });
+    expect(disableRes.status).toBe(200);
+    expect(countRowsAfterSwitch()).toBe(0);
   });
 });

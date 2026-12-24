@@ -161,13 +161,46 @@ export class VectorsSummaryOps {
   }
 
   pruneAbsentDocuments(activeDocIds: ReadonlySet<string>): number {
-    if (this.vectors.isClosed()) return 0;
+    if (this.readOnly || this.vectors.isClosed()) return 0;
     const rows = this.vectors.db
       .prepare("SELECT DISTINCT document_id FROM passage_summaries")
       .all() as Array<{ document_id: string }>;
     return this.deleteByDocumentIds(
       rows.map((r) => r.document_id).filter((id) => !activeDocIds.has(id)),
     );
+  }
+
+  /** 清理已不在当前活跃原段集合中的孤儿摘要行（含 ready 与 failed 态）。 */
+  pruneOrphanSummaries(activePassageIds: ReadonlySet<string>): number {
+    if (this.readOnly || this.vectors.isClosed()) return 0;
+    const rows = this.vectors.db
+      .prepare("SELECT DISTINCT passage_id FROM passage_summaries")
+      .all() as Array<{ passage_id: string }>;
+    return this.deleteByPassageIds(
+      rows.map((r) => r.passage_id).filter((id) => !activePassageIds.has(id)),
+    );
+  }
+
+  /** 清理单篇文档下已不在当前活跃原段集合中的孤儿摘要行（如改写前 64 字或标题导致 passage_id 变化）。 */
+  pruneOrphanSummariesForDocument(
+    documentId: string,
+    activePassageIds: ReadonlySet<string>,
+  ): number {
+    if (this.readOnly || this.vectors.isClosed()) return 0;
+    const rows = this.vectors.db
+      .prepare("SELECT DISTINCT passage_id FROM passage_summaries WHERE document_id = ?")
+      .all(documentId) as Array<{ passage_id: string }>;
+    const stale = rows.map((r) => r.passage_id).filter((id) => !activePassageIds.has(id));
+    if (stale.length === 0) return 0;
+    let total = 0;
+    const stmt = this.vectors.db.prepare(
+      "DELETE FROM passage_summaries WHERE document_id = ? AND passage_id = ?",
+    );
+    this.vectors.db.transaction(() => {
+      if (this.vectors.isClosed()) return;
+      for (const pid of stale) total += stmt.run(documentId, pid).changes;
+    })();
+    return total;
   }
 
   deleteAllSummaries(): number {
@@ -269,23 +302,39 @@ export class VectorsSummaryOps {
     return row.cnt;
   }
 
-  countFailedSummaries(modelId: string, promptVer: string): number {
-    if (this.vectors.isClosed()) return 0;
-    const row = this.vectors.db
-      .prepare(
-        "SELECT COUNT(*) AS cnt FROM passage_summaries WHERE model_id = ? AND prompt_ver = ? AND status = 'failed'",
-      )
-      .get(modelId, promptVer) as { cnt: number };
-    return row.cnt;
+  countFailedSummaries(
+    modelId: string,
+    promptVer: string,
+    options?: {
+      readonly activePassageIds?: ReadonlySet<string>;
+      readonly includePiiBlocked?: boolean;
+    },
+  ): number {
+    const ids = this.listFailedPassageIds(modelId, promptVer, {
+      includePiiBlocked: options?.includePiiBlocked,
+    });
+    const active = options?.activePassageIds;
+    if (!active) return ids.length;
+    let count = 0;
+    for (const id of ids) {
+      if (active.has(id)) count += 1;
+    }
+    return count;
   }
 
-  listFailedPassageIds(modelId: string, promptVer: string): string[] {
+  listFailedPassageIds(
+    modelId: string,
+    promptVer: string,
+    options?: { readonly includePiiBlocked?: boolean },
+  ): string[] {
     if (this.vectors.isClosed()) return [];
-    const rows = this.vectors.db
-      .prepare(
-        "SELECT passage_id FROM passage_summaries WHERE model_id = ? AND prompt_ver = ? AND status = 'failed'",
-      )
-      .all(modelId, promptVer) as Array<{ passage_id: string }>;
+    const sql =
+      options?.includePiiBlocked === true
+        ? "SELECT passage_id FROM passage_summaries WHERE model_id = ? AND prompt_ver = ? AND status = 'failed'"
+        : "SELECT passage_id FROM passage_summaries WHERE model_id = ? AND prompt_ver = ? AND status = 'failed' AND COALESCE(error_message, '') != 'pii_blocked'";
+    const rows = this.vectors.db.prepare(sql).all(modelId, promptVer) as Array<{
+      passage_id: string;
+    }>;
     return rows.map((r) => r.passage_id);
   }
 }
