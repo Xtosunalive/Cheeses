@@ -135,6 +135,7 @@ export class AiService {
       pii_skipped_docs_count: piiSkippedDocsCount,
       authorized_docs_count: authorizedDocs.length,
       discovery_egress: discoveryEgress,
+      embedding_index_enabled: this.security.isEmbeddingIndexEnabled(),
       ai_preferences: aiPreferences,
     };
   }
@@ -145,6 +146,7 @@ export class AiService {
     return {
       models: resolveAiModelSlotsWithStorage(stored),
       ai_models_config: toAiModelsConfigView(stored),
+      embedding_index_enabled: this.security.isEmbeddingIndexEnabled(),
     };
   }
 

@@ -1,4 +1,5 @@
 import type { LocalSecurityManager } from "../core/local-security.js";
+import { logger } from "../core/logger.js";
 import type { ReadModelStore } from "../core/read-model.js";
 import { VectorsSqliteEngine } from "../core/vectors-sqlite-ops.js";
 import { EmbeddingQueueService } from "../domains/ai/embedding-queue.js";
@@ -26,7 +27,12 @@ export function createVectorServices(deps: {
     name: "vector-embeddings",
     run: () => {
       embeddingQueue.pruneToActiveDocuments();
-      void embeddingQueue.syncIncremental().catch(() => undefined);
+      void embeddingQueue.syncIncremental().catch((err) => {
+        logger.warn(
+          { err: err instanceof Error ? err.message : String(err) },
+          "Background vector embedding sync failed",
+        );
+      });
     },
   });
   return {

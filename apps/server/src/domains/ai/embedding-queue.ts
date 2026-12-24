@@ -1,37 +1,89 @@
 import type { PassageSearchDegradedReason } from "@cheeses/shared";
 import { isBlacklistedRelPath } from "../../core/ignore-paths.js";
 import type { LocalSecurityManager } from "../../core/local-security.js";
+import { logger } from "../../core/logger.js";
 import { classifyEgress, evaluatePolicy } from "../../core/policy.js";
 import type { ReadModelStore } from "../../core/read-model.js";
-import type { PassageEmbeddingUpsert, VectorsSqliteEngine } from "../../core/vectors-sqlite-ops.js";
+import type { VectorsSqliteEngine } from "../../core/vectors-sqlite-ops.js";
 import {
   type VectorRecallProvider,
   type VectorRecallResult,
   slicePassageContent,
 } from "../passages/index.js";
+import {
+  type EmbeddingCandidate,
+  type EmbeddingSyncStats,
+  type IsolatedEmbeddingPassage,
+  upsertBatchWithIsolation,
+} from "./embedding-batch.js";
 import { EmbeddingClientError, callEmbeddings } from "./embedding-client.js";
 import { resolveEffectiveModelConfig } from "./model-config.js";
 import type { PiiGuard } from "./pii-guard.js";
 
 const DEFAULT_BATCH_SIZE = 16;
+const DEFAULT_EMBEDDING_QUERY_TIMEOUT_MS = 3000;
+const DEFAULT_EMBEDDING_QUERY_COOLDOWN_MS = 30_000;
+
+function resolvePositiveMs(raw: string | undefined, fallback: number): number {
+  if (!raw) return fallback;
+  const parsed = Number.parseInt(raw.trim(), 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
 
 /**
  * 按库运行态隔离的原段向量化增量队列与召回提供者（v3.8 W2，ADR-124 / ADR-127）：
  * - 绑定单一 `LibraryRuntime` 的 `VectorsSqliteEngine`；切库 `dispose()` 后立即拒收任何晚到写入；
- * - 单飞防重入；PII 送模前经 `PiiGuard` 脱敏/拦截（`skip` fail-closed）；
- * - 向量召回端点未配置或故障时显式返回 `degraded_reason`，绝不静默吞错或阻断 FTS。
+ * - 默认按库关闭（`embedding_index_enabled === true` 才外发）；单飞防重入；
+ * - 批失败不中止整轮：自动退化逐条并隔离坏段，告警记录绝不静默吞错；
+ * - 查询路径短超时（3000ms）+ 失败冷却熔断（30s），端点卡死时即时降级 FTS。
  */
 export class EmbeddingQueueService {
   private _disposed = false;
   private _inFlight: Promise<number> | null = null;
   private _pendingDocIds: Set<string> | "all" | null = null;
+  private _queryCooldownUntil = 0;
+  private _queryCooldownReason: PassageSearchDegradedReason = "embedding_endpoint_unreachable";
+  private _cooldownSlotKey = "";
+  private _lastSyncStats: EmbeddingSyncStats = {
+    written: 0,
+    failedCount: 0,
+    isolatedPassages: [],
+  };
 
   constructor(
     private readonly vectors: VectorsSqliteEngine,
     private readonly store: ReadModelStore,
     private readonly localSecurity: LocalSecurityManager,
     private readonly piiGuard: PiiGuard,
+    private readonly options: {
+      readonly queryTimeoutMs?: number;
+      readonly queryCooldownMs?: number;
+    } = {},
   ) {}
+
+  getLastSyncStats(): EmbeddingSyncStats {
+    return this._lastSyncStats;
+  }
+
+  private getQueryTimeoutMs(): number {
+    return (
+      this.options.queryTimeoutMs ??
+      resolvePositiveMs(
+        process.env.CHEESES_EMBEDDING_QUERY_TIMEOUT_MS,
+        DEFAULT_EMBEDDING_QUERY_TIMEOUT_MS,
+      )
+    );
+  }
+
+  private getQueryCooldownMs(): number {
+    return (
+      this.options.queryCooldownMs ??
+      resolvePositiveMs(
+        process.env.CHEESES_EMBEDDING_QUERY_COOLDOWN_MS,
+        DEFAULT_EMBEDDING_QUERY_COOLDOWN_MS,
+      )
+    );
+  }
 
   dispose(): void {
     this._disposed = true;
@@ -113,6 +165,10 @@ export class EmbeddingQueueService {
     if (!passagesEngine) return 0;
 
     this.pruneToActiveDocuments();
+
+    if (!this.localSecurity.isEmbeddingIndexEnabled()) {
+      return 0;
+    }
 
     const { slot, apiKey } = resolveEffectiveModelConfig(
       "embedding",
@@ -202,27 +258,24 @@ export class EmbeddingQueueService {
     if (pending.length === 0) return 0;
 
     let written = 0;
+    const isolatedPassages: IsolatedEmbeddingPassage[] = [];
     for (let offset = 0; offset < pending.length; offset += DEFAULT_BATCH_SIZE) {
       if (this.isDisposed()) break;
       const batch = pending.slice(offset, offset + DEFAULT_BATCH_SIZE);
-      const result = await callEmbeddings({
+      written += await upsertBatchWithIsolation({
+        batch,
         slot,
         apiKey,
-        inputs: batch.map((b) => b.text),
-        quietErrors: true,
+        vectors: this.vectors,
+        isDisposed: () => this.isDisposed(),
+        isolatedPassages,
       });
-      // 切库保护：异步等待返回后若当前运行态已关闭，绝不写入旧库或串库
-      if (this.isDisposed()) break;
-      const upserts: PassageEmbeddingUpsert[] = batch.map((item, idx) => ({
-        passageId: item.passageId,
-        documentId: item.documentId,
-        contentHash: item.contentHash,
-        passageHash: item.passageHash,
-        modelId: result.model,
-        vector: result.vectors[idx]!,
-      }));
-      written += this.vectors.upsertEmbeddings(upserts);
     }
+    this._lastSyncStats = {
+      written,
+      failedCount: isolatedPassages.length,
+      isolatedPassages,
+    };
     return written;
   }
 
@@ -238,6 +291,17 @@ export class EmbeddingQueueService {
         );
         if (!slot.enabled) {
           return { hits: [], degraded_reason: "embedding_not_configured" };
+        }
+        if (!this.localSecurity.isEmbeddingIndexEnabled()) {
+          return { hits: [], degraded_reason: "embedding_not_enabled" };
+        }
+        const slotKey = `${slot.base_url}|${slot.model}`;
+        if (slotKey !== this._cooldownSlotKey) {
+          this._queryCooldownUntil = 0;
+          this._cooldownSlotKey = slotKey;
+        }
+        if (Date.now() < this._queryCooldownUntil) {
+          return { hits: [], degraded_reason: this._queryCooldownReason };
         }
         let guardedQuery = query;
         try {
@@ -255,11 +319,13 @@ export class EmbeddingQueueService {
             slot,
             apiKey,
             inputs: [guardedQuery],
+            timeoutMs: this.getQueryTimeoutMs(),
             quietErrors: true,
           });
           if (this.isDisposed()) {
             return { hits: [], degraded_reason: "embedding_not_configured" };
           }
+          this._queryCooldownUntil = 0;
           const queryVec = result.vectors[0];
           if (!queryVec) {
             return { hits: [], degraded_reason: "embedding_endpoint_error" };
@@ -272,6 +338,12 @@ export class EmbeddingQueueService {
             error instanceof EmbeddingClientError
               ? error.degradedReason
               : "embedding_endpoint_error";
+          this._queryCooldownUntil = Date.now() + this.getQueryCooldownMs();
+          this._queryCooldownReason = degraded;
+          logger.warn(
+            { degraded_reason: degraded, cooldown_ms: this.getQueryCooldownMs() },
+            "Embedding query recall degraded; entering short cooldown",
+          );
           return { hits: [], degraded_reason: degraded };
         }
       },

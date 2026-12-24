@@ -22,6 +22,7 @@ export type PassageRecallRoute = z.infer<typeof PassageRecallRouteSchema>;
 /** v3.8 W2（ADR-124）：向量召回降级原因码（端点故障/未配置/隐私阻断均显式告知，零静默失败）。 */
 const PassageSearchDegradedReasonSchema = z.enum([
   "embedding_not_configured",
+  "embedding_not_enabled",
   "embedding_endpoint_unreachable",
   "embedding_endpoint_timeout",
   "embedding_endpoint_error",

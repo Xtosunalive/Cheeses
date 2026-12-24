@@ -5,6 +5,17 @@ import { registerTestSqliteHandle } from "./fs-retry.js";
 import { dotProduct, fromVectorBlob, l2Normalize, toVectorBlob } from "./vector-math.js";
 import { VECTORS_DDL_STATEMENTS, VECTORS_SCHEMA_VERSION } from "./vectors-sqlite-schema.js";
 
+const DEFAULT_MIN_VECTOR_SIMILARITY = 0.25;
+
+function resolveMinVectorSimilarity(env: Record<string, string | undefined> = process.env): number {
+  const raw = env.CHEESES_EMBEDDING_MIN_SCORE?.trim();
+  if (!raw) return DEFAULT_MIN_VECTOR_SIMILARITY;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed >= 0 && parsed <= 1
+    ? parsed
+    : DEFAULT_MIN_VECTOR_SIMILARITY;
+}
+
 export interface PassageEmbeddingUpsert {
   readonly passageId: string;
   readonly documentId: string;
@@ -189,8 +200,13 @@ export class VectorsSqliteEngine {
     return row.n;
   }
 
-  /** Node 进程内余弦点积 Top-K 召回（零 Python / 零 sqlite-vec）。 */
-  searchTopK(queryVector: Float32Array, modelId: string, limit: number): VectorSimilarityHit[] {
+  /** Node 进程内余弦点积 Top-K 召回（零 Python / 零 sqlite-vec，带最低相似度阈值）。 */
+  searchTopK(
+    queryVector: Float32Array,
+    modelId: string,
+    limit: number,
+    minScore = resolveMinVectorSimilarity(),
+  ): VectorSimilarityHit[] {
     if (this._closed || limit <= 0 || queryVector.length === 0) return [];
     const normalizedQuery = l2Normalize(queryVector);
     const dims = normalizedQuery.length;
@@ -204,7 +220,7 @@ export class VectorsSqliteEngine {
     for (const row of rows) {
       const vec = fromVectorBlob(row.vector_blob);
       const score = dotProduct(normalizedQuery, vec);
-      if (Number.isFinite(score) && score > 0) {
+      if (Number.isFinite(score) && score >= minScore) {
         hits.push({ passage_id: row.passage_id, score });
       }
     }

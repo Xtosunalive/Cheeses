@@ -196,6 +196,7 @@ describe("v3.8 W2 hybrid semantic retrieval, vectors.sqlite & /embeddings", () =
     // 使用 0.0.0.0 触发云端 classifyEgress + PiiGuard（redact_and_restore），验证实测可达回环
     const cloudFormUrl = mock.baseUrl.replace("http://127.0.0.1", "http://0.0.0.0");
     services.ai.updateAiModels({
+      embedding_index_enabled: true,
       overrides: {
         embedding: {
           base_url: cloudFormUrl,
@@ -256,6 +257,7 @@ describe("v3.8 W2 hybrid semantic retrieval, vectors.sqlite & /embeddings", () =
       res.end(JSON.stringify({ error: { message: "boom" } }));
     });
     services.ai.updateAiModels({
+      embedding_index_enabled: true,
       overrides: {
         embedding: { base_url: errServer.baseUrl, model: "mock-embed", api_key: "sk-1" },
       },
@@ -363,6 +365,7 @@ describe("v3.8 W2 hybrid semantic retrieval, vectors.sqlite & /embeddings", () =
     });
 
     services.ai.updateAiModels({
+      embedding_index_enabled: true,
       overrides: {
         embedding: { base_url: mock.baseUrl, model: "mock-embed-rank", api_key: "sk-1" },
       },

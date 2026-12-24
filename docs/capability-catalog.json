@@ -589,6 +589,7 @@
         "apps/server/src/core/vector-math.ts",
         "apps/server/src/boot/vector-services.ts",
         "apps/server/src/domains/ai/embedding-client.ts",
+        "apps/server/src/domains/ai/embedding-batch.ts",
         "apps/server/src/domains/ai/embedding-queue.ts",
         "apps/server/src/routes/passages.ts",
         "packages/shared/src/api/passages.ts"

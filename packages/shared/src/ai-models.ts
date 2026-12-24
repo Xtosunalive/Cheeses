@@ -129,12 +129,15 @@ export const UpdateAiModelsRequestSchema = z.strictObject({
       embedding: AiModelEntryPatchSchema.nullable().optional(),
     })
     .optional(),
+  /** v3.8 W2（AC-R9-17）：按库显式开启/关闭后台向量索引（默认关闭）。 */
+  embedding_index_enabled: z.boolean().optional(),
 });
 export type UpdateAiModelsRequest = z.infer<typeof UpdateAiModelsRequestSchema>;
 
 export const UpdateAiModelsResponseSchema = z.strictObject({
   models: z.array(AiModelSlotSchema),
   ai_models_config: AiModelsConfigViewSchema,
+  embedding_index_enabled: z.boolean().optional(),
 });
 export type UpdateAiModelsResponse = z.infer<typeof UpdateAiModelsResponseSchema>;
 
