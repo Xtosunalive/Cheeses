@@ -148,6 +148,49 @@ describe("v3.8 W2 review fixes: opt-in switch, batch isolation, minScore, query 
     expect(stats.failedCount).toBe(1);
     expect(stats.isolatedPassages).toHaveLength(1);
     expect(stats.isolatedPassages[0]!.reason).toContain("400");
+    expect(services.ai.getStatus().embedding_isolated_count).toBe(1);
+
+    // b. 第二次扫描：持久隔离的毒段不再重发（0 次新增请求）
+    const requestsBeforeSecondScan = mock.requests.length;
+    const secondWritten = await services.embeddingQueue.syncIncremental();
+    expect(secondWritten).toBe(0);
+    expect(mock.requests.length).toBe(requestsBeforeSecondScan);
+  });
+
+  it("aborts background round immediately on 500 endpoint-wide failure without 22x fan-out", async () => {
+    const vaultDir = makeVault();
+    for (let i = 1; i <= 20; i += 1) {
+      fs.writeFileSync(path.join(vaultDir, `notes/doc-${i}.md`), `整库故障测试段落 ${i}\n`, "utf8");
+    }
+    const mock = await startMockEmbeddingsServer((_body, res) => {
+      res.writeHead(500, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: { message: "server down" } }));
+    });
+
+    const { services } = createApp({
+      libraryRealDir: vaultDir,
+      authMode: "disabled_local_only",
+      watcherEnabled: false,
+    });
+    await services.system.initializeOnBoot();
+    closeables.push(async () => {
+      await services.watcher.close();
+      services.embeddingQueue.dispose();
+      (services.store as SqliteFtsReadModelStore).close();
+    });
+
+    services.ai.updateAiModels({
+      embedding_index_enabled: true,
+      overrides: {
+        embedding: { base_url: mock.baseUrl, model: "mock-embed", api_key: "sk-1" },
+      },
+    });
+
+    const written = await services.embeddingQueue.syncIncremental();
+    expect(written).toBe(0);
+    expect(mock.requests.length).toBe(1);
+    expect(services.ai.getStatus().embedding_last_error).toContain("500");
+    expect(services.ai.getStatus().embedding_isolated_count).toBe(0);
   });
 
   it("filters weak positive cosine matches below minScore threshold (0.25)", () => {

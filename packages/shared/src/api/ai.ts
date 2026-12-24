@@ -37,6 +37,10 @@ export const AiStatusResponseSchema = z.strictObject({
   discovery_egress: z.enum(["local_loopback", "cloud_api"]).optional(),
   /** v3.8 W2（AC-R9-17）：当前库后台向量索引显式开关状态（默认 false）。 */
   embedding_index_enabled: z.boolean().optional(),
+  /** v3.8 W2：vectors.sqlite 持久隔离的坏段数量（同一 passage_hash 不重复外发）。 */
+  embedding_isolated_count: z.number().int().min(0).optional(),
+  /** v3.8 W2：最近一次后台向量化整体错误摘要（无错误为 null）。 */
+  embedding_last_error: z.string().nullable().optional(),
   ai_preferences: AiPreferencesSchema,
 });
 export type AiStatusResponse = z.infer<typeof AiStatusResponseSchema>;

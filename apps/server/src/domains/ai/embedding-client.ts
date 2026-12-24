@@ -32,17 +32,19 @@ export interface EmbeddingCallResult {
 
 export class EmbeddingClientError extends CheesesError {
   readonly degradedReason: PassageSearchDegradedReason;
+  readonly upstreamStatus?: number;
 
   constructor(
     status: number,
     code: ErrorCode,
     message: string,
     degradedReason: PassageSearchDegradedReason,
-    options?: { remediation?: string },
+    options?: { remediation?: string; upstreamStatus?: number },
   ) {
     super(status, code, message, options);
     this.name = "EmbeddingClientError";
     this.degradedReason = degradedReason;
+    this.upstreamStatus = options?.upstreamStatus;
   }
 }
 
@@ -217,6 +219,7 @@ export async function callEmbeddings(options: EmbeddingCallOptions): Promise<Emb
       "AI_ENDPOINT_ERROR",
       `Embedding 端点返回错误（${detail}）。`,
       "embedding_endpoint_error",
+      { upstreamStatus: res.status },
     );
   }
 

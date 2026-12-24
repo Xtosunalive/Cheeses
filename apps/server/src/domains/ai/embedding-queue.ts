@@ -48,6 +48,7 @@ export class EmbeddingQueueService {
     written: 0,
     failedCount: 0,
     isolatedPassages: [],
+    lastError: null,
   };
 
   constructor(
@@ -63,6 +64,13 @@ export class EmbeddingQueueService {
 
   getLastSyncStats(): EmbeddingSyncStats {
     return this._lastSyncStats;
+  }
+
+  getStatusSummary(): { readonly isolated_count: number; readonly last_error: string | null } {
+    return {
+      isolated_count: this.vectors.countIsolatedPassages(),
+      last_error: this._lastSyncStats.lastError,
+    };
   }
 
   private getQueryTimeoutMs(): number {
@@ -258,11 +266,12 @@ export class EmbeddingQueueService {
     if (pending.length === 0) return 0;
 
     let written = 0;
+    let lastError: string | null = null;
     const isolatedPassages: IsolatedEmbeddingPassage[] = [];
     for (let offset = 0; offset < pending.length; offset += DEFAULT_BATCH_SIZE) {
       if (this.isDisposed()) break;
       const batch = pending.slice(offset, offset + DEFAULT_BATCH_SIZE);
-      written += await upsertBatchWithIsolation({
+      const outcome = await upsertBatchWithIsolation({
         batch,
         slot,
         apiKey,
@@ -270,11 +279,17 @@ export class EmbeddingQueueService {
         isDisposed: () => this.isDisposed(),
         isolatedPassages,
       });
+      written += outcome.written;
+      if (outcome.abortRound) {
+        lastError = outcome.roundError;
+        break;
+      }
     }
     this._lastSyncStats = {
       written,
       failedCount: isolatedPassages.length,
       isolatedPassages,
+      lastError,
     };
     return written;
   }

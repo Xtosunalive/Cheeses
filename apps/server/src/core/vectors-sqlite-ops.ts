@@ -117,6 +117,9 @@ export class VectorsSqliteEngine {
     const res = this._db
       .prepare("DELETE FROM passage_embeddings WHERE document_id = ?")
       .run(documentId);
+    this._db
+      .prepare("DELETE FROM embedding_isolated_passages WHERE document_id = ?")
+      .run(documentId);
     return res.changes;
   }
 
@@ -124,10 +127,14 @@ export class VectorsSqliteEngine {
     if (this._closed || documentIds.length === 0) return 0;
     let total = 0;
     const stmt = this._db.prepare("DELETE FROM passage_embeddings WHERE document_id = ?");
+    const isoStmt = this._db.prepare(
+      "DELETE FROM embedding_isolated_passages WHERE document_id = ?",
+    );
     this._db.transaction(() => {
       if (this._closed) return;
       for (const id of documentIds) {
         total += stmt.run(id).changes;
+        isoStmt.run(id);
       }
     })();
     return total;
@@ -143,28 +150,85 @@ export class VectorsSqliteEngine {
     return this.deleteByDocumentIds(toDelete);
   }
 
-  /** 清理单模型下已失效的孤立原段向量（如原段被删除、重切或 PII 策略切为 skip）。 */
+  /** 清理单模型下已失效的孤立原段向量与隔离记录（如原段被删除、重切或 PII 策略切为 skip）。 */
   pruneToPassageIds(activePassageIds: ReadonlySet<string>, modelId: string): number {
     if (this._closed) return 0;
     const rows = this._db
       .prepare("SELECT passage_id FROM passage_embeddings WHERE model_id = ?")
       .all(modelId) as Array<{ passage_id: string }>;
-    const toDelete = rows.map((r) => r.passage_id).filter((id) => !activePassageIds.has(id));
-    if (toDelete.length === 0) return 0;
+    const isoRows = this._db
+      .prepare("SELECT passage_id FROM embedding_isolated_passages WHERE model_id = ?")
+      .all(modelId) as Array<{ passage_id: string }>;
+    const toDelete = new Set<string>();
+    for (const r of rows) {
+      if (!activePassageIds.has(r.passage_id)) toDelete.add(r.passage_id);
+    }
+    for (const r of isoRows) {
+      if (!activePassageIds.has(r.passage_id)) toDelete.add(r.passage_id);
+    }
+    if (toDelete.size === 0) return 0;
     let deleted = 0;
     const stmt = this._db.prepare(
       "DELETE FROM passage_embeddings WHERE passage_id = ? AND model_id = ?",
+    );
+    const isoStmt = this._db.prepare(
+      "DELETE FROM embedding_isolated_passages WHERE passage_id = ? AND model_id = ?",
     );
     this._db.transaction(() => {
       if (this._closed) return;
       for (const passageId of toDelete) {
         deleted += stmt.run(passageId, modelId).changes;
+        isoStmt.run(passageId, modelId);
       }
     })();
     return deleted;
   }
 
-  /** 筛选尚未向量化或 passage_hash 已变化（原段已改写）的 passageId。 */
+  /** 持久化隔离坏段：同 passage_hash + model_id 下次扫描不再重复外发。 */
+  upsertIsolatedPassage(entry: {
+    readonly passageId: string;
+    readonly documentId: string;
+    readonly passageHash: string;
+    readonly modelId: string;
+    readonly reason: string;
+  }): void {
+    if (this._closed) return;
+    this._db
+      .prepare(
+        `INSERT INTO embedding_isolated_passages (
+          passage_id, document_id, passage_hash, model_id, reason, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(passage_id, model_id) DO UPDATE SET
+          document_id = excluded.document_id,
+          passage_hash = excluded.passage_hash,
+          reason = excluded.reason,
+          updated_at = excluded.updated_at`,
+      )
+      .run(
+        entry.passageId,
+        entry.documentId,
+        entry.passageHash,
+        entry.modelId,
+        entry.reason.slice(0, 300),
+        new Date().toISOString(),
+      );
+  }
+
+  countIsolatedPassages(modelId?: string): number {
+    if (this._closed) return 0;
+    if (modelId) {
+      const row = this._db
+        .prepare("SELECT COUNT(*) AS n FROM embedding_isolated_passages WHERE model_id = ?")
+        .get(modelId) as { n: number };
+      return row.n;
+    }
+    const row = this._db.prepare("SELECT COUNT(*) AS n FROM embedding_isolated_passages").get() as {
+      n: number;
+    };
+    return row.n;
+  }
+
+  /** 筛选尚未向量化、passage_hash 已变化、且未被持久隔离的 passageId。 */
   filterStaleOrMissing(
     candidates: ReadonlyArray<{ readonly passageId: string; readonly passageHash: string }>,
     modelId: string,
@@ -177,9 +241,21 @@ export class VectorsSqliteEngine {
     for (const row of rows) {
       existing.set(row.passage_id, row.passage_hash);
     }
+    const isolated = new Map<string, string>();
+    const isoRows = this._db
+      .prepare(
+        "SELECT passage_id, passage_hash FROM embedding_isolated_passages WHERE model_id = ?",
+      )
+      .all(modelId) as Array<{ passage_id: string; passage_hash: string }>;
+    for (const row of isoRows) {
+      isolated.set(row.passage_id, row.passage_hash);
+    }
     const missing = new Set<string>();
     for (const c of candidates) {
-      if (existing.get(c.passageId) !== c.passageHash) {
+      if (
+        existing.get(c.passageId) !== c.passageHash &&
+        isolated.get(c.passageId) !== c.passageHash
+      ) {
         missing.add(c.passageId);
       }
     }

@@ -46,11 +46,21 @@ export class AiService {
   private readonly store: ReadModelStore;
   private readonly security: LocalSecurityManager;
   readonly piiGuard: PiiGuard;
+  private embeddingStatusReader?: () => {
+    readonly isolated_count: number;
+    readonly last_error: string | null;
+  };
 
   constructor(store: ReadModelStore, security: LocalSecurityManager) {
     this.store = store;
     this.security = security;
     this.piiGuard = new PiiGuard(security);
+  }
+
+  setEmbeddingStatusReader(
+    reader: () => { readonly isolated_count: number; readonly last_error: string | null },
+  ): void {
+    this.embeddingStatusReader = reader;
   }
 
   getStatus(): AiStatusResponse {
@@ -127,6 +137,7 @@ export class AiService {
 
     const aiPreferences: AiPreferences =
       this.store.getOntology().ai_preferences ?? DEFAULT_AI_PREFERENCES;
+    const embSummary = this.embeddingStatusReader?.();
     return {
       models,
       ai_models_config,
@@ -136,6 +147,12 @@ export class AiService {
       authorized_docs_count: authorizedDocs.length,
       discovery_egress: discoveryEgress,
       embedding_index_enabled: this.security.isEmbeddingIndexEnabled(),
+      ...(embSummary
+        ? {
+            embedding_isolated_count: embSummary.isolated_count,
+            embedding_last_error: embSummary.last_error,
+          }
+        : {}),
       ai_preferences: aiPreferences,
     };
   }

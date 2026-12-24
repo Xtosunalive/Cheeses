@@ -1,7 +1,7 @@
 import type { AiModelSlot } from "@cheeses/shared";
 import { logger } from "../../core/logger.js";
 import type { PassageEmbeddingUpsert, VectorsSqliteEngine } from "../../core/vectors-sqlite-ops.js";
-import { callEmbeddings } from "./embedding-client.js";
+import { EmbeddingClientError, callEmbeddings } from "./embedding-client.js";
 
 export interface IsolatedEmbeddingPassage {
   readonly passageId: string;
@@ -13,6 +13,7 @@ export interface EmbeddingSyncStats {
   readonly written: number;
   readonly failedCount: number;
   readonly isolatedPassages: readonly IsolatedEmbeddingPassage[];
+  readonly lastError: string | null;
 }
 
 export interface EmbeddingCandidate {
@@ -23,10 +24,21 @@ export interface EmbeddingCandidate {
   readonly text: string;
 }
 
+const INPUT_REJECTION_STATUSES = new Set([400, 413, 422]);
+
+/** 仅客户端输入拒收（400/413/422）才值得退化逐条隔离；5xx/超时/断网属端点整体故障，必须立刻中止本轮。 */
+function isPerInputRejection(err: unknown): boolean {
+  return (
+    err instanceof EmbeddingClientError &&
+    err.upstreamStatus !== undefined &&
+    INPUT_REJECTION_STATUSES.has(err.upstreamStatus)
+  );
+}
+
 /**
  * 向量化批次写入与单段故障隔离（v3.8 W2）：
- * - 整批失败不中止其余批次，自动退化为逐条请求；
- * - 单段失败记录 warn 并隔离，其余合法段落照常入库。
+ * - 端点整体故障（5xx/超时/不可达）立即中止本轮，绝不放大调用；
+ * - 仅批内输入拒收（400/413/422）退化逐条，并将坏段持久化写入 `vectors.sqlite` 隔离表。
  */
 export async function upsertBatchWithIsolation(params: {
   readonly batch: readonly EmbeddingCandidate[];
@@ -35,15 +47,20 @@ export async function upsertBatchWithIsolation(params: {
   readonly vectors: VectorsSqliteEngine;
   readonly isDisposed: () => boolean;
   readonly isolatedPassages: IsolatedEmbeddingPassage[];
-}): Promise<number> {
+}): Promise<{
+  readonly written: number;
+  readonly abortRound: boolean;
+  readonly roundError: string | null;
+}> {
   const { batch, slot, apiKey, vectors, isDisposed, isolatedPassages } = params;
   try {
     const result = await callEmbeddings({
       slot,
       apiKey,
       inputs: batch.map((b) => b.text),
+      quietErrors: true,
     });
-    if (isDisposed()) return 0;
+    if (isDisposed()) return { written: 0, abortRound: true, roundError: null };
     const upserts: PassageEmbeddingUpsert[] = batch.map((item, idx) => ({
       passageId: item.passageId,
       documentId: item.documentId,
@@ -52,13 +69,20 @@ export async function upsertBatchWithIsolation(params: {
       modelId: result.model,
       vector: result.vectors[idx]!,
     }));
-    return vectors.upsertEmbeddings(upserts);
+    return { written: vectors.upsertEmbeddings(upserts), abortRound: false, roundError: null };
   } catch (batchErr) {
-    if (isDisposed()) return 0;
+    if (isDisposed()) return { written: 0, abortRound: true, roundError: null };
     const batchReason = batchErr instanceof Error ? batchErr.message : String(batchErr);
+    if (!isPerInputRejection(batchErr)) {
+      logger.warn(
+        { batch_size: batch.length, err: batchReason },
+        "Embedding endpoint error; aborting background sync round",
+      );
+      return { written: 0, abortRound: true, roundError: batchReason };
+    }
     logger.warn(
       { batch_size: batch.length, err: batchReason },
-      "Embedding batch failed; falling back to per-passage isolation",
+      "Embedding batch rejected input; falling back to per-passage isolation",
     );
     let written = 0;
     for (const item of batch) {
@@ -68,6 +92,7 @@ export async function upsertBatchWithIsolation(params: {
           slot,
           apiKey,
           inputs: [item.text],
+          quietErrors: true,
         });
         if (isDisposed()) break;
         const vec = single.vectors[0];
@@ -86,6 +111,20 @@ export async function upsertBatchWithIsolation(params: {
         ]);
       } catch (itemErr) {
         const reason = itemErr instanceof Error ? itemErr.message : String(itemErr);
+        if (!isPerInputRejection(itemErr)) {
+          logger.warn(
+            { passage_id: item.passageId, err: reason },
+            "Embedding endpoint failed during per-passage isolation; aborting round",
+          );
+          return { written, abortRound: true, roundError: reason };
+        }
+        vectors.upsertIsolatedPassage({
+          passageId: item.passageId,
+          documentId: item.documentId,
+          passageHash: item.passageHash,
+          modelId: slot.model,
+          reason,
+        });
         isolatedPassages.push({
           passageId: item.passageId,
           documentId: item.documentId,
@@ -93,10 +132,10 @@ export async function upsertBatchWithIsolation(params: {
         });
         logger.warn(
           { passage_id: item.passageId, document_id: item.documentId, err: reason },
-          "Embedding passage isolated after failure",
+          "Embedding passage persisted to isolation table after failure",
         );
       }
     }
-    return written;
+    return { written, abortRound: false, roundError: null };
   }
 }

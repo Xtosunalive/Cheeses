@@ -23,4 +23,15 @@ export const VECTORS_DDL_STATEMENTS: readonly string[] = [
     ON passage_embeddings(document_id)`,
   `CREATE INDEX IF NOT EXISTS idx_passage_embeddings_model
     ON passage_embeddings(model_id)`,
+  `CREATE TABLE IF NOT EXISTS embedding_isolated_passages (
+    passage_id TEXT NOT NULL,
+    document_id TEXT NOT NULL,
+    passage_hash TEXT NOT NULL,
+    model_id TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (passage_id, model_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_embedding_isolated_doc
+    ON embedding_isolated_passages(document_id)`,
 ];

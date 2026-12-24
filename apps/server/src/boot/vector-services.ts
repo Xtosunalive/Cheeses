@@ -23,6 +23,7 @@ export function createVectorServices(deps: {
     deps.localSecurity,
     deps.ai.piiGuard,
   );
+  deps.ai.setEmbeddingStatusReader?.(() => embeddingQueue.getStatusSummary());
   deps.documents.addAfterScanCallback({
     name: "vector-embeddings",
     run: () => {
