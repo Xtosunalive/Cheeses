@@ -14,10 +14,11 @@ import {
 } from "@cheeses/shared";
 import { serve } from "@hono/node-server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createTempVault } from "../../../vitest.setup.js";
+import { closeSqliteHandlesInDir, createTempVault } from "../../../vitest.setup.js";
 import { createApp } from "../src/app.js";
 import { loadServerConfig } from "../src/boot/config.js";
 import { createLibrarySwitchGate } from "../src/boot/library-switch-gate.js";
+import { rmSyncWithRetry } from "../src/core/fs-retry.js";
 import { LibraryRegistry, resolveDefaultRegistryPath } from "../src/core/library-registry.js";
 
 const cleanupDirs: string[] = [];
@@ -39,7 +40,8 @@ function sha256File(filePath: string): string {
 
 afterEach(() => {
   for (const dir of cleanupDirs.splice(0)) {
-    fs.rmSync(dir, { recursive: true, force: true });
+    closeSqliteHandlesInDir(dir);
+    rmSyncWithRetry(dir, { recursive: true, force: true });
   }
 });
 
@@ -150,6 +152,7 @@ describe("LibraryRegistry & multi-library hot switching (v3.4)", () => {
       if ("close" in services.store && typeof services.store.close === "function") {
         services.store.close();
       }
+      services.embeddingQueue.dispose();
       services.collab.close();
     }
   });
@@ -337,6 +340,7 @@ describe("LibraryRegistry & multi-library hot switching (v3.4)", () => {
       if ("close" in services.store && typeof services.store.close === "function") {
         services.store.close();
       }
+      services.embeddingQueue.dispose();
       services.collab.close();
     }
   });
@@ -363,7 +367,8 @@ describe("LibraryRegistry & multi-library hot switching (v3.4)", () => {
       const { library: libB } = (await regRes.json()) as { library: { id: string } };
 
       // Break target B by replacing .cheeses with a regular file so CollabSqliteEngine.open throws
-      fs.rmSync(path.join(vaultB.realDir, ".cheeses"), { recursive: true, force: true });
+      closeSqliteHandlesInDir(vaultB.realDir);
+      rmSyncWithRetry(path.join(vaultB.realDir, ".cheeses"), { recursive: true, force: true });
       fs.writeFileSync(path.join(vaultB.realDir, ".cheeses"), "not-a-directory", "utf8");
 
       const switchRes = await app.request(API_PATHS.LIBRARY_SWITCH.replace(":id", libB.id), {
@@ -381,6 +386,7 @@ describe("LibraryRegistry & multi-library hot switching (v3.4)", () => {
       if ("close" in services.store && typeof services.store.close === "function") {
         services.store.close();
       }
+      services.embeddingQueue.dispose();
       services.collab.close();
     }
   });
@@ -426,6 +432,7 @@ describe("LibraryRegistry & multi-library hot switching (v3.4)", () => {
       if ("close" in services.store && typeof services.store.close === "function") {
         services.store.close();
       }
+      services.embeddingQueue.dispose();
       services.collab.close();
     }
   });
@@ -436,7 +443,8 @@ describe("LibraryRegistry & multi-library hot switching (v3.4)", () => {
     const registryPath = makeRegistryPath();
 
     // Break target B before register+activate
-    fs.rmSync(path.join(vaultB.realDir, ".cheeses"), { recursive: true, force: true });
+    closeSqliteHandlesInDir(vaultB.realDir);
+    rmSyncWithRetry(path.join(vaultB.realDir, ".cheeses"), { recursive: true, force: true });
     fs.writeFileSync(path.join(vaultB.realDir, ".cheeses"), "not-a-directory", "utf8");
 
     const { app, services } = createApp({
@@ -464,6 +472,7 @@ describe("LibraryRegistry & multi-library hot switching (v3.4)", () => {
       if ("close" in services.store && typeof services.store.close === "function") {
         services.store.close();
       }
+      services.embeddingQueue.dispose();
       services.collab.close();
     }
   });
@@ -512,6 +521,7 @@ describe("LibraryRegistry & multi-library hot switching (v3.4)", () => {
       if ("close" in services.store && typeof services.store.close === "function") {
         services.store.close();
       }
+      services.embeddingQueue.dispose();
       services.collab.close();
     }
   });
@@ -604,6 +614,7 @@ describe("LibraryRegistry & multi-library hot switching (v3.4)", () => {
       if ("close" in services.store && typeof services.store.close === "function") {
         services.store.close();
       }
+      services.embeddingQueue.dispose();
       services.collab.close();
     }
   });
