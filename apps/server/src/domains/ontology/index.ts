@@ -9,5 +9,4 @@ export {
   matchesDomainDirPrefix,
   resolveDocumentDomains,
 } from "./domain-resolution.js";
-export { ProposalService } from "./proposal-service.js";
 export { OntologyService } from "./service.js";

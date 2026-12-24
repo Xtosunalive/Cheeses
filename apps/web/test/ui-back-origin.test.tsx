@@ -222,12 +222,12 @@ describe("SPEC back-to-origin navigation with hash filter memory (AC-R5-04)", ()
     await waitFor(() => expect(window.location.hash).toBe("#/sources/doc-1"));
   });
 
-  it("falls back to the concept list when the detail page was opened directly from a URL", async () => {
+  it("falls back to the default landing route when the detail page was opened directly from a URL", async () => {
     const user = userEvent.setup();
     window.location.hash = "#/glossary/c-kafka";
     render(renderApp());
     await screen.findByTestId("certified-concept-detail");
     await user.click(screen.getByTestId("btn-back-to-origin"));
-    await waitFor(() => expect(window.location.hash).toBe("#/glossary"));
+    await waitFor(() => expect(window.location.hash).toBe("#/search"));
   });
 });

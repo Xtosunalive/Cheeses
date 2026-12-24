@@ -35,8 +35,6 @@ export interface DocumentInspectorProps {
   onLocateConcept: (entityKey: string, lineNo: number) => void;
   onOpenDocument?: (documentId: string, lineNo?: number) => void;
   onJumpCurrentLine?: (lineNo: number) => void;
-  onRunDiscovery: () => void;
-  isDiscovering: boolean;
 }
 
 const CONCEPTS_TAB_KEY = "concepts";
@@ -79,8 +77,6 @@ export function DocumentInspector({
   onLocateConcept,
   onOpenDocument,
   onJumpCurrentLine,
-  onRunDiscovery,
-  isDiscovering,
 }: DocumentInspectorProps) {
   const [activeTabKey, setActiveTabKey] = useState("properties");
 
@@ -154,8 +150,6 @@ export function DocumentInspector({
                   isRejecting={isRejecting}
                   onOpenEditDrawer={onOpenEditDrawer}
                   onLocateConcept={onLocateConcept}
-                  onRunDiscovery={onRunDiscovery}
-                  isDiscovering={isDiscovering}
                 />
               </div>
             ),

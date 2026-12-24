@@ -350,30 +350,6 @@ describe("v2.0 M16 Wave 1 contracts, member_source_dirs, author isolation & acti
         ],
       });
 
-      services.store.insertSynonymCluster({
-        cluster_id: "cl-bob",
-        run_id: "run-1",
-        target_mode: "merge_pending",
-        primary_key: "bob-term",
-        member_pending_keys: ["bob-term"],
-        rationale: "test",
-        created_at: now,
-      });
-      services.store.insertPendingRelation({
-        pending_rel_id: "pr-bob",
-        run_id: "run-1",
-        source_ref_kind: "pending",
-        source_ref: "bob-term",
-        source_name: "BobTerm",
-        target_ref_kind: "pending",
-        target_ref: "alice-term",
-        target_name: "AliceTerm",
-        relation_type: "RELATED_TO",
-        rationale: "test",
-        evidence: [],
-        created_at: now,
-      });
-
       expect(services.store.listDocuments({ actor: aliceAuth }).map((d) => d.document.id)).toEqual([
         "doc-a",
       ]);
@@ -384,11 +360,6 @@ describe("v2.0 M16 Wave 1 contracts, member_source_dirs, author isolation & acti
       ]);
       expect(services.store.listConcepts({ actor: aliceAuth }).counts.pending).toBe(1);
       expect(services.store.listConcepts({ actor: ownerAuth }).counts.pending).toBe(2);
-
-      expect(services.store.listSynonymClusters(aliceAuth)).toHaveLength(0);
-      expect(services.store.listSynonymClusters(bobAuth)).toHaveLength(1);
-      expect(services.store.listPendingRelations(aliceAuth)).toHaveLength(0);
-      expect(services.store.listPendingRelations(ownerAuth)).toHaveLength(1);
 
       const aliceSearch = services.store.search({ q: "领域驱动设计", limit: 10 }, aliceAuth);
       expect(aliceSearch.documents.map((d) => d.id)).toEqual(["doc-a"]);

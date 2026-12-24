@@ -227,14 +227,6 @@ test.describe("cheeses v1.4 M14b 浏览器级 E2E（剧本 16①–⑤：低点�
         ],
       });
 
-      // 触发一次本机回环 AI 发现（带本机补料），产出「指数退避」「告警探针」两个带完整 draft_key_points 的候选 + 1 条候选关系
-      const discRes = await fetch(`${stack.apiBaseUrl}${API_PATHS.AI_DISCOVERY_RUN}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ scope: "document", document_id: doc!.id }),
-      });
-      expect(discRes.status).toBe(200);
-
       // ⑤ 核验 SQLite 运行态 Schema（v2.1 M19 升位 "2.1.0"）与 draft_key_points_json 列
       const db = openIndexSqliteReadonly(stack.vault.dir);
       try {
@@ -301,17 +293,6 @@ test.describe("cheeses v1.4 M14b 浏览器级 E2E（剧本 16①–⑤：低点�
       await page.getByTestId("hover-card-remove-evidence-btn").click();
       await expect(hoverCard).toBeHidden();
 
-      // 3c. 点击带完整 AI 草稿的待确认词「指数退避」→ 浮卡展示草稿要点并 1 击「确认并落盘」原地转正
-      const backoffPill = page.locator('[data-concept-key="pending::指数退避"]').first();
-      await backoffPill.click();
-      await expect(hoverCard).toBeVisible();
-      await expect(hoverCard).toHaveAttribute("data-pinned", "true");
-      await expect(hoverCard).toContainText("避免故障恢复期重试风暴");
-      await page.getByTestId("hover-card-confirm-btn").click();
-      await expect(hoverCard).toBeHidden();
-      // 转正后 L5 仍有正式概念高亮（不再是 pending::指数退避）
-      await expect(page.locator('[data-concept-key="pending::指数退避"]')).toHaveCount(0);
-
       // 3d. 点击手动暂存（草稿未补全）的「断路器」→ 浮卡显示「补全并确认」并点「忽略」当场消隐
       const breakerPill = page.locator('[data-concept-key="pending::断路器"]').first();
       await breakerPill.click();
@@ -335,23 +316,6 @@ test.describe("cheeses v1.4 M14b 浏览器级 E2E（剧本 16①–⑤：低点�
       expect(box!.y + box!.height).toBeLessThanOrEqual(900);
       await page.keyboard.press("Escape");
       await expect(hoverCard).toBeHidden();
-
-      // ④ 进概念库「待确认」页签 → 见到集中待确认候选关系区 → 对「死信队列 -> 告警探针」执行「联动确认」
-      await navigateToView(page, "概念库");
-      await page.getByTestId("concept-tab-pending").click();
-      const centralRelSection = page.getByTestId("central-pending-relations-section");
-      await expect(centralRelSection).toBeVisible();
-      await expect(centralRelSection).toContainText("死信队列");
-      await expect(centralRelSection).toContainText("告警探针");
-
-      await page.getByTestId("btn-cascade-confirm-pending-relation").click();
-      await page.locator(".ant-popconfirm-buttons .ant-btn-primary").click();
-      await expect(centralRelSection).toBeHidden();
-
-      // 核验后端图谱已包含显式边，且原始文档逐字节 0 改动
-      const graphRes = await fetch(`${stack.apiBaseUrl}${API_PATHS.GRAPH}`);
-      const graphBody = (await graphRes.json()) as { edges: Array<{ relation_type: string }> };
-      expect(graphBody.edges.some((e) => e.relation_type === "PAIRS_WITH")).toBe(true);
       expect(fs.readFileSync(path.join(stack.vault.dir, noteRel), "utf8")).toBe(originalContent);
 
       // 核验「死信队列」已成功移除 L5 出处
@@ -360,178 +324,6 @@ test.describe("cheeses v1.4 M14b 浏览器级 E2E（剧本 16①–⑤：低点�
       );
       const dlqAfter = (await dlqAfterRes.json()) as { evidence: unknown[] };
       expect(dlqAfter.evidence).toHaveLength(0);
-
-      expect(consoleErrors).toEqual([]);
-      expect(pageErrors).toEqual([]);
-    } finally {
-      await stack.stop();
-      await mockLlm.stop();
-    }
-  });
-
-  test("剧本 16⑥ 批量确认与批量忽略闭环（缺简介项置灰禁选、完整草稿一键落盘与原子驳回）", async ({
-    page,
-  }) => {
-    const consoleErrors: string[] = [];
-    const pageErrors: string[] = [];
-    page.on("console", (msg) => {
-      if (msg.type() === "error" && !msg.text().startsWith("Warning: [antd:")) {
-        consoleErrors.push(msg.text());
-      }
-    });
-    page.on("pageerror", (err) => {
-      pageErrors.push(err.message);
-    });
-
-    const mockLlm: MockLlmEndpoint = await startMockLlmEndpoint();
-    mockLlm.setResponseScript(() => ({
-      status: 200,
-      body: buildChatCompletion(
-        JSON.stringify({
-          concepts: [
-            {
-              name: "布隆过滤器",
-              summary: "低内存拦截不存在键的概率型数据结构。",
-              key_points: ["前置拦截缓存穿透"],
-              properties: {},
-              evidence: [{ locator: "L3", excerpt: "架构采用布隆过滤器、滑动窗口与零拷贝。" }],
-            },
-            {
-              name: "滑动窗口",
-              summary: "按细粒度时间片统计请求率的限流算法。",
-              key_points: ["平滑固定窗口边界毛刺"],
-              properties: {},
-              evidence: [{ locator: "L3", excerpt: "架构采用布隆过滤器、滑动窗口与零拷贝。" }],
-            },
-            {
-              name: "零拷贝",
-              summary: "跳过用户态拷贝提升吞吐的内核传输机制。",
-              key_points: ["降低上下文切换开销"],
-              properties: {},
-              evidence: [{ locator: "L3", excerpt: "架构采用布隆过滤器、滑动窗口与零拷贝。" }],
-            },
-          ],
-          relations: [],
-          clusters: [],
-        }),
-      ),
-    }));
-
-    const stack: IsolatedFullStackHandle = await startIsolatedFullStack({
-      seedNotes: false,
-      seedInitialConcept: false,
-      seedExcludedNoise: false,
-      extraEnv: buildMockAiEnvForTasks(mockLlm, ["discovery"]),
-    });
-
-    try {
-      const noteRel = "notes/batch-review.md";
-      const lines = [
-        "# 批量审阅笔记",
-        "",
-        "架构采用布隆过滤器、滑动窗口与零拷贝。",
-        "另附手工词。",
-        "",
-      ];
-      writeNote(stack.vault.dir, noteRel, lines.join("\n"));
-
-      await scanLibraryViaApi(stack.apiBaseUrl);
-      const tree = await getDocumentsTreeViaApi(stack.apiBaseUrl, stack.vault);
-      const doc = tree.items.find((d) => d.relative_path === noteRel)!;
-
-      // 产出 3 个带完整草稿（ready_to_confirm=true）的 LLM 候选
-      const discRes = await fetch(`${stack.apiBaseUrl}${API_PATHS.AI_DISCOVERY_RUN}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ scope: "document", document_id: doc.id }),
-      });
-      expect(discRes.status).toBe(200);
-
-      // 手动暂存 1 个未补全草稿（ready_to_confirm=false）的候选
-      const stashRes = await fetch(`${stack.apiBaseUrl}${API_PATHS.CONCEPTS_PENDING}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          name: "手工词",
-          evidence: {
-            document_id: doc.id,
-            relative_path: doc.relative_path,
-            content_hash: doc.content_hash,
-            locator: "L4",
-            excerpt: "另附手工词。",
-          },
-        }),
-      });
-      expect(stashRes.status).toBe(200);
-
-      // ADR-095：把来源文档挂到一个知识域 → 候选建议域 = 该域，在「待我处理」归入「建议归入：<域名>」组
-      const domainRes = await fetch(`${stack.apiBaseUrl}${API_PATHS.DOMAINS}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: "传输与缓存", linked_doc_ids: [doc.id] }),
-      });
-      expect(domainRes.status).toBe(200);
-      const domainId = ((await domainRes.json()) as { domain: { id: string } }).domain.id;
-
-      await page.goto(`${stack.webBaseUrl}/#/glossary?pending=1`);
-      const triage = page.getByTestId("pending-triage-view");
-      await expect(triage).toBeVisible();
-      await expect(page.getByTestId("glossary-tree-unassigned")).toHaveCount(0);
-      const candidateGroup = triage.locator(
-        `[data-testid="pending-group-section"][data-group-key="__pending_suggested__:${domainId}"]`,
-      );
-      await expect(candidateGroup).toContainText("建议归入：传输与缓存");
-      // 未选中时组头不出现批量操作区
-      await expect(candidateGroup.getByTestId("pending-group-actions")).toHaveCount(0);
-      // 两级就绪分段：3 个完整草稿 + 1 个未补全
-      await expect(candidateGroup.locator('[data-readiness="可直接确认"]')).toContainText("3");
-      await expect(candidateGroup.locator('[data-readiness="需先补全"]')).toContainText("1");
-
-      // 未补全的「手工词」置灰禁选
-      const disabledCheckboxes = page.getByTestId("pending-batch-checkbox-disabled");
-      await expect(disabledCheckboxes).toHaveCount(1);
-      await expect(disabledCheckboxes.first()).toBeDisabled();
-
-      // 组头「全选本组」只选本组可直接确认的条目（不含置灰项），取消后清空本组选择
-      await candidateGroup.getByTestId("pending-group-select-all").click();
-      await expect(candidateGroup.getByTestId("btn-batch-confirm-concepts")).toContainText(
-        "批量确认 (3)",
-      );
-      await candidateGroup.getByTestId("btn-batch-clear-selection").click();
-      await expect(candidateGroup.getByTestId("pending-group-actions")).toHaveCount(0);
-
-      // 勾选「布隆过滤器」与「滑动窗口」→ 一键批量确认 (2)
-      await page.getByRole("checkbox", { name: "选择 布隆过滤器" }).click();
-      await page.getByRole("checkbox", { name: "选择 滑动窗口" }).click();
-      await expect(page.getByTestId("btn-batch-confirm-concepts")).toContainText("批量确认 (2)");
-      await page.getByTestId("btn-batch-confirm-concepts").click();
-
-      await expect(page.locator('[data-concept-name="布隆过滤器"]')).toHaveCount(0);
-      await expect(page.locator('[data-concept-name="滑动窗口"]')).toHaveCount(0);
-
-      // 批量确认逐条采用建议域：两个概念落在「传输与缓存」域，而不是默认域
-      const engScopedRes = await fetch(
-        `${stack.apiBaseUrl}${API_PATHS.CONCEPTS}?domain_id=${encodeURIComponent(domainId)}`,
-      );
-      const engScoped = (await engScopedRes.json()) as { items: Array<{ name: string }> };
-      expect(engScoped.items.map((i) => i.name).sort()).toEqual(["布隆过滤器", "滑动窗口"].sort());
-
-      // 勾选「零拷贝」→ 批量忽略 (1) + Popconfirm
-      await page.getByRole("checkbox", { name: "选择 零拷贝" }).click();
-      await page.getByTestId("btn-batch-reject-concepts").click();
-      await page.locator(".ant-popconfirm-buttons .ant-btn-primary").click();
-      await expect(page.locator('[data-concept-name="零拷贝"]')).toHaveCount(0);
-
-      // 验证真身落盘与永久驳回记录
-      const conceptsDir = path.join(stack.vault.dir, "concepts");
-      const conceptFiles = fs.readdirSync(conceptsDir);
-      expect(conceptFiles.some((f) => f.includes("布隆过滤器"))).toBe(true);
-      expect(conceptFiles.some((f) => f.includes("滑动窗口"))).toBe(true);
-      const decisionsYaml = fs.readFileSync(
-        path.join(stack.vault.dir, "ontology/decisions.yaml"),
-        "utf8",
-      );
-      expect(decisionsYaml).toContain("concept:零拷贝");
 
       expect(consoleErrors).toEqual([]);
       expect(pageErrors).toEqual([]);

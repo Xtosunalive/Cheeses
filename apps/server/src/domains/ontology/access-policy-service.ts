@@ -1,11 +1,15 @@
 import {
+  type AiPreferences,
   type AuthContext,
   CheesesError,
+  DEFAULT_AI_PREFERENCES,
   DEFAULT_DOMAIN_ID,
   type GetAccessPolicyResponse,
   type OntologyFile,
   type UpdateAccessPolicyRequest,
   type UpdateAccessPolicyResponse,
+  type UpdateAiPreferencesRequest,
+  type UpdateAiPreferencesResponse,
   assertWriteRole,
   detectUnsafeRelPathReason,
 } from "@cheeses/shared";
@@ -186,6 +190,37 @@ export class AccessPolicyService {
       },
       ontology_version: this.store.getMeta().currentOntologyVersion,
     };
+  }
+
+  async updateAiPreferences(
+    input: UpdateAiPreferencesRequest,
+    auth: AuthContext,
+  ): Promise<UpdateAiPreferencesResponse> {
+    assertLocalOwner(auth);
+    const next = await this.command.enqueue(async () => {
+      const loaded = loadOntologyFile(this.command.libraryRealDir);
+      const current: OntologyFile = loaded.exists ? loaded.file : this.store.getOntology();
+      const merged: AiPreferences = {
+        ...DEFAULT_AI_PREFERENCES,
+        ...current.ai_preferences,
+        ...(input.enable_synonym_clustering !== undefined
+          ? { enable_synonym_clustering: input.enable_synonym_clustering }
+          : {}),
+        ...(input.enable_relation_candidates !== undefined
+          ? { enable_relation_candidates: input.enable_relation_candidates }
+          : {}),
+        ...(input.discovery_prompt_prefix !== undefined
+          ? { discovery_prompt_prefix: input.discovery_prompt_prefix }
+          : {}),
+        ...(input.wiki_prompt_prefix !== undefined
+          ? { wiki_prompt_prefix: input.wiki_prompt_prefix }
+          : {}),
+      };
+      const updated: OntologyFile = { ...current, ai_preferences: merged };
+      await this.command.persistOntologyUnlocked(updated);
+      return merged;
+    });
+    return { ai_preferences: next };
   }
 }
 

@@ -2,25 +2,18 @@ import crypto from "node:crypto";
 import type {
   AuthContext,
   ChangeProposal,
-  ClusterAcceptRequest,
   Concept,
   ConceptWriteResponse,
   CreateConceptRequest,
   CreateRelationRequest,
-  PendingRelationConfirmRequest,
   ProposalTargetKind,
   UpdateConceptRequest,
-  WikiApplyRequest,
 } from "@cheeses/shared";
 import { CheesesError, getActorRole, getActorUserId, normalizeTerm } from "@cheeses/shared";
 import type { AuditChainManager } from "../../core/audit-chain.js";
 import type { CollabSqliteEngine } from "../../core/collab-sqlite-ops.js";
 import type { CommandService } from "../../core/command.js";
 import type { ReadModelStore } from "../../core/read-model.js";
-import {
-  executeAssistProposal,
-  resolveAssistProposalDomainIds,
-} from "./proposal-assist-execution.js";
 
 function uniqueStrings(items: readonly string[]): string[] {
   return [...new Set(items.filter((x) => typeof x === "string" && x.length > 0))];
@@ -57,10 +50,6 @@ export function resolveTargetDomainIds(
   patchPayload: Record<string, unknown>,
   baseSnapshot: Record<string, unknown>,
 ): string[] {
-  // v3.0 M23 去重归并提案：派单域 = 双端域并集（concept 取概念域；pending 取证据文档推导域）。
-  const assistDomains = resolveAssistProposalDomainIds(store, patchPayload);
-  if (assistDomains) return assistDomains;
-
   if (targetKind === "concept") {
     const existing = store.getConceptById(targetId)?.concept;
     if (existing) {
@@ -76,14 +65,11 @@ export function resolveTargetDomainIds(
 
   if (targetKind === "relation") {
     const existingRel = store.getRelationById(targetId);
-    const pendingRel = store.getPendingRelation(targetId);
     const sourceId =
       existingRel?.source_id ??
-      (pendingRel?.source_ref_kind === "concept" ? pendingRel.source_ref : undefined) ??
       (typeof patchPayload.source_id === "string" ? patchPayload.source_id : undefined);
     const targetConceptId =
       existingRel?.target_id ??
-      (pendingRel?.target_ref_kind === "concept" ? pendingRel.target_ref : undefined) ??
       (typeof patchPayload.target_id === "string" ? patchPayload.target_id : undefined);
     const srcDomains = sourceId ? (store.getConceptById(sourceId)?.concept.domain_ids ?? []) : [];
     const tgtDomains = targetConceptId
@@ -92,35 +78,6 @@ export function resolveTargetDomainIds(
     return uniqueStrings([...srcDomains, ...tgtDomains]);
   }
 
-  // cluster
-  const targetConceptId =
-    typeof patchPayload.target_concept_id === "string" ? patchPayload.target_concept_id : undefined;
-  if (targetConceptId) {
-    const target = store.getConceptById(targetConceptId)?.concept;
-    if (target) return uniqueStrings(target.domain_ids);
-  }
-  // M18（R18）：归并提案派单域 = attach_certified 目标概念域 ∪ 候选证据文档 resolved_domain_ids 并集。
-  const cluster = store.listSynonymClusters().find((entry) => entry.cluster_id === targetId);
-  if (cluster) {
-    const domainIds = new Set<string>();
-    if (cluster.target_mode === "attach_certified") {
-      for (const id of store.getConceptById(cluster.primary_key)?.concept.domain_ids ?? []) {
-        domainIds.add(id);
-      }
-    }
-    for (const key of [cluster.primary_key, ...cluster.member_pending_keys]) {
-      const pending = store.getPendingConcept(key);
-      if (!pending) continue;
-      for (const ev of pending.evidence) {
-        for (const id of store.getDocumentById(ev.document_id)?.resolved_domain_ids ?? []) {
-          domainIds.add(id);
-        }
-      }
-    }
-    if (domainIds.size > 0) {
-      return uniqueStrings([...domainIds]);
-    }
-  }
   return uniqueStrings(stringArrayFromRecord(patchPayload, "domain_ids"));
 }
 
@@ -249,23 +206,12 @@ export async function executeApprovedProposal(
     return { writeResponse, mergedFromStaleBase: false };
   }
 
-  if (proposal.action_id === "concept.wiki_apply") {
-    const writeResponse = await command.applyWikiDraft(
-      proposal.target_id,
-      payload as unknown as WikiApplyRequest,
-      auth,
-    );
-    return { writeResponse, mergedFromStaleBase: false };
-  }
-
-  // v3.0 M23 建库辅助采纳（B 档审批落盘）：须先于 target_kind === "concept" 的通用更新
-  // 分支拦截，避免 `assist.dedupe_accept` 误走 3-Way 概念更新。
-  const assistOutcome = await executeAssistProposal(store, command, proposal, auth);
-  if (assistOutcome) {
-    return { ...assistOutcome, mergedFromStaleBase: false };
-  }
-
-  if (proposal.target_kind === "concept") {
+  if (
+    proposal.target_kind === "concept" &&
+    (proposal.action_id === "concept.update" ||
+      proposal.action_id === "concept.update_l1" ||
+      proposal.action_id === "concept.update_l3")
+  ) {
     const runtime = store.getConceptById(proposal.target_id);
     if (!runtime) {
       throw new CheesesError(409, "PROPOSAL_SUPERSEDED", "目标概念已不存在，申请已过期。");
@@ -277,25 +223,6 @@ export async function executeApprovedProposal(
     return { writeResponse, mergedFromStaleBase };
   }
 
-  if (proposal.action_id === "cluster.accept") {
-    const res = await command.acceptCluster(
-      proposal.target_id,
-      payload as unknown as ClusterAcceptRequest,
-      auth,
-    );
-    return {
-      writeResponse:
-        res.concept && res.file_sha256 && res.ontology_version
-          ? {
-              concept: res.concept,
-              file_sha256: res.file_sha256,
-              ontology_version: res.ontology_version,
-            }
-          : undefined,
-      mergedFromStaleBase: false,
-    };
-  }
-
   if (proposal.action_id === "relation.create") {
     await command.createRelation(payload as unknown as CreateRelationRequest, auth);
     return { mergedFromStaleBase: false };
@@ -303,20 +230,6 @@ export async function executeApprovedProposal(
 
   if (proposal.action_id === "relation.delete") {
     await command.deleteRelation(proposal.target_id, auth);
-    return { mergedFromStaleBase: false };
-  }
-
-  if (proposal.action_id === "relation.confirm_pending") {
-    await command.confirmPendingRelation(
-      proposal.target_id,
-      payload as unknown as PendingRelationConfirmRequest,
-      auth,
-    );
-    return { mergedFromStaleBase: false };
-  }
-
-  if (proposal.action_id === "relation.reject_pending") {
-    await command.rejectPendingRelation(proposal.target_id, auth);
     return { mergedFromStaleBase: false };
   }
 

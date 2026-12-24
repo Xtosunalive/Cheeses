@@ -149,16 +149,6 @@ const TWO_COL_MIN_WIDTH = 640;
 const PAGE_VERTICAL_PADDING = 32;
 const PAGINATION_RESERVE = 48;
 
-/** 归并建议已涉及的 pending 卡不在下方列表重复呈现。 */
-export function isPendingCardIncluded(excludedPendingKeys: ReadonlySet<string>) {
-  return (card: ConceptCard): boolean =>
-    !(
-      card.certification === "pending" &&
-      card.pending_key &&
-      excludedPendingKeys.has(card.pending_key)
-    );
-}
-
 /** 滚动容器级一次测量（ResizeObserver；未测得前返回 0，由调用方走「展示全部」兜底）。 */
 export function useMeasuredSize(): [
   RefObject<HTMLDivElement | null>,

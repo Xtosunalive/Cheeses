@@ -20,9 +20,6 @@ export interface DocumentMentionedConceptsPanelProps {
    * 详情展示与清单互斥，右侧不再内嵌展开详情卡。
    */
   onLocateConcept: (entityKey: string, lineNo: number) => void;
-  /** 「AI 发现」收进「本文概念」节头右上（状态与触发动作同节）。 */
-  onRunDiscovery: () => void;
-  isDiscovering: boolean;
 }
 
 /**
@@ -41,8 +38,6 @@ export function DocumentMentionedConceptsPanel({
   isRejecting,
   onOpenEditDrawer,
   onLocateConcept,
-  onRunDiscovery,
-  isDiscovering,
 }: DocumentMentionedConceptsPanelProps) {
   const { token } = theme.useToken();
 
@@ -169,32 +164,17 @@ export function DocumentMentionedConceptsPanel({
       variant="flush"
       testId="document-mentioned-concepts-section"
       extra={
-        <div className="flex items-center gap-2">
-          <Tooltip
-            title="识别本文中的候选概念并进入待确认；不在「语义编译 → 允许范围」内时将就地请求单次确认"
-            trigger={["hover", "focus"]}
+        activeEntityKey ? (
+          <button
+            type="button"
+            onClick={onClearHighlight}
+            className="cursor-pointer border-0 bg-transparent p-0 hover:underline"
+            style={{ color: token.colorPrimary }}
+            data-testid="btn-clear-concept-highlight"
           >
-            <Button
-              size="small"
-              onClick={onRunDiscovery}
-              loading={isDiscovering}
-              data-testid="action-ai-discover"
-            >
-              AI 发现
-            </Button>
-          </Tooltip>
-          {activeEntityKey ? (
-            <button
-              type="button"
-              onClick={onClearHighlight}
-              className="cursor-pointer border-0 bg-transparent p-0 hover:underline"
-              style={{ color: token.colorPrimary }}
-              data-testid="btn-clear-concept-highlight"
-            >
-              清除高亮
-            </button>
-          ) : null}
-        </div>
+            清除高亮
+          </button>
+        ) : undefined
       }
     >
       <div data-testid="document-mentioned-concepts" className="space-y-0.5">

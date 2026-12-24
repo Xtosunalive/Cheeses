@@ -238,10 +238,10 @@ describe("Architecture 4 unidirectional dependency boundaries (docs/04 §四)", 
     expect(scanRule2Domains(path.join(SERVER_SRC, "domains"))).toEqual([]);
   });
 
-  it("Rule 3 (1.0/2.0/3.0/3.6): domains/{discovery,ai,mcp,org,assist,passages} NEVER import core/command* (physical zero write authority)", () => {
+  it("Rule 3 (1.0/2.0/3.0/3.6): domains/{discovery,ai,mcp,org,passages} NEVER import core/command* (physical zero write authority)", () => {
     // 目录尚不存在时断言自然通过（collectTsFiles 返回空集），写法面向「目录出现即生效」。
     expect(
-      scanRule3NoCommandImport(SERVER_SRC, ["discovery", "ai", "mcp", "org", "assist", "passages"]),
+      scanRule3NoCommandImport(SERVER_SRC, ["discovery", "ai", "mcp", "org", "passages"]),
     ).toEqual([]);
   });
 
@@ -258,8 +258,6 @@ describe("Architecture 0.2 physical modularization red lines (AGENTS §3.4/§3.5
   it("Rule 5c (v2.3 M21): domains/* dependency graph is strictly acyclic", () => {
     const adjacency = collectDomainDependencyGraph(path.join(SERVER_SRC, "domains"));
     expect(detectDomainCycles(adjacency)).toEqual([]);
-    // v3.0 M23 单向约束：仅允许 governance -> assist，严禁 assist 反向导入 governance
-    expect([...(adjacency.get("assist") ?? [])]).not.toContain("governance");
     // v3.6 M35：passages 严禁反向导入 mcp / governance
     expect([...(adjacency.get("passages") ?? [])]).not.toContain("mcp");
     expect([...(adjacency.get("passages") ?? [])]).not.toContain("governance");
@@ -661,21 +659,12 @@ describe("Architecture v1.3 policy foundation guards (ADR-073 / AC-R13-03)", () 
   it("freezes files over 380 lines (shrink-only; remove entries once split)", () => {
     const FROZEN_FILES_OVER_380 = new Set([
       "packages/shared/src/entities.ts",
-      "apps/server/src/core/block-patcher.ts",
-      "apps/server/src/core/command-assist.ts",
-      "apps/server/src/core/command-proposals.ts",
-      "apps/server/src/core/command.ts",
       "apps/server/src/core/validator.ts",
-      "apps/server/src/domains/ai/discovery-job-runner.ts",
-      "apps/server/src/domains/assist/relation-suggester.ts",
       "apps/server/src/domains/governance/change-proposal-service.ts",
-      "apps/server/src/domains/governance/proposal-execution.ts",
       "apps/server/src/domains/ontology/service.ts",
       "apps/web/src/features/glossary/CertifiedDetailSections.tsx",
       "apps/web/src/features/glossary/ConceptFormFields.tsx",
       "apps/web/src/features/glossary/ConceptTableView.tsx",
-      "apps/web/src/features/glossary/DedupeCandidatesDrawer.tsx",
-      "apps/web/src/features/glossary/RelationSuggestionsDrawer.tsx",
       "apps/web/src/features/sources/SelectionToolbar.tsx",
       "apps/web/src/features/sources/frontmatter-preview.ts",
       "apps/web/src/lib/api-client.ts",
@@ -707,14 +696,9 @@ describe("Architecture v1.3 policy foundation guards (ADR-073 / AC-R13-03)", () 
       "apps/web/src/features/glossary/ConceptTableView.tsx#ConceptTableView",
       "apps/web/src/features/glossary/ConceptTypesDrawer.tsx#ConceptTypesDrawer",
       "apps/web/src/features/glossary/CreateConceptDialog.tsx#CreateConceptDialog",
-      "apps/web/src/features/glossary/DedupeCandidatesDrawer.tsx#DedupeCandidatesDrawer",
       "apps/web/src/features/glossary/GlossaryWorkspace.tsx#GlossaryWorkspace",
       "apps/web/src/features/glossary/PendingConceptDetail.tsx#PendingConceptDetail",
       "apps/web/src/features/glossary/PendingGroupSection.tsx#PendingGroupSection",
-      "apps/web/src/features/glossary/PendingRelationsSection.tsx#PendingRelationsSection",
-      "apps/web/src/features/glossary/RelationSuggestionsDrawer.tsx#RelationSuggestionsDrawer",
-      "apps/web/src/features/glossary/SynonymClusterGroups.tsx#SynonymClusterGroups",
-      "apps/web/src/features/glossary/WikiDraftSection.tsx#WikiDraftSection",
       "apps/web/src/features/glossary/ZoneDetailPage.tsx#ZoneDetailPage",
       "apps/web/src/features/glossary/ZoneFormCards.tsx#ZoneFormCards",
       "apps/web/src/features/governance/ProposalReviewDrawer.tsx#ProposalReviewDrawer",
@@ -730,7 +714,6 @@ describe("Architecture v1.3 policy foundation guards (ADR-073 / AC-R13-03)", () 
       "apps/web/src/features/settings/OrgDirectoryPanel.tsx#OrgDirectoryPanel",
       "apps/web/src/features/sources/ConceptHoverCard.tsx#ConceptHoverCard",
       "apps/web/src/features/sources/DocumentDetailHeaderBar.tsx#DocumentDetailHeaderBar",
-      "apps/web/src/features/sources/DocumentsInboxOverview.tsx#DocumentsInboxOverview",
       "apps/web/src/features/sources/ExcludedDirsCollapse.tsx#ExcludedDirsCollapse",
       "apps/web/src/features/sources/QuickCreateConceptForm.tsx#QuickCreateConceptForm",
       "apps/web/src/features/sources/SelectionToolbar.tsx#SelectionToolbar",
@@ -1262,9 +1245,7 @@ describe("Architecture guard AST injection fixtures (v3.2 #65-A, os.tmpdir() iso
 
     expect(scanRule1Core(path.join(SERVER_SRC, "core"))).toEqual([]);
     expect(scanRule2Domains(path.join(SERVER_SRC, "domains"))).toEqual([]);
-    expect(
-      scanRule3NoCommandImport(SERVER_SRC, ["discovery", "ai", "mcp", "org", "assist"]),
-    ).toEqual([]);
+    expect(scanRule3NoCommandImport(SERVER_SRC, ["discovery", "ai", "mcp", "org"])).toEqual([]);
     expect(scanRule4Web(WEB_SRC)).toEqual([]);
     expect(scanRule5aDomains(path.join(SERVER_SRC, "domains"))).toEqual([]);
     expect(scanRule5bRoutes(path.join(SERVER_SRC, "routes"), RULE5B_FORBIDDEN_ROUTE_SPECS)).toEqual(

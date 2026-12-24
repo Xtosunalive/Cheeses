@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { CentralPendingRelationsPanel } from "@/features/glossary/PendingRelationsSection";
 import { SelectionToolbar } from "@/features/sources/SelectionToolbar";
 import { WikilinkMarkdownPreview } from "@/features/sources/WikilinkMarkdownPreview";
 import { HOVER_CLOSE_DELAY_MS, HOVER_OPEN_DELAY_MS } from "@/features/sources/useConceptHoverCard";
@@ -225,88 +224,5 @@ describe("v1.4 M14b UI: 概念浮卡（悬停防抖 + 点击固定）、1 击暂
       excerpt: "网关使用令牌桶限流。",
     });
     expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it("renders centralized pending relations with cascade confirm for ready endpoints and disabled hint for incomplete endpoints", async () => {
-    vi.mocked(apiClient.listPendingRelations).mockResolvedValue({
-      total: 2,
-      items: [
-        {
-          pending_rel_id: "pr-1",
-          run_id: "run-1",
-          source_ref_kind: "concept",
-          source_ref: KAFKA_CONCEPT_ID,
-          source_name: "Apache Kafka",
-          target_ref_kind: "pending",
-          target_ref: "背压机制",
-          target_name: "背压机制",
-          relation_type: "PAIRS_WITH",
-          rationale: "共同保障流式吞吐稳定性。",
-          evidence: [],
-          created_at: "2026-12-06T00:00:00Z",
-          source_ready_to_confirm: true,
-          target_ready_to_confirm: true,
-        },
-        {
-          pending_rel_id: "pr-2",
-          run_id: "run-1",
-          source_ref_kind: "concept",
-          source_ref: KAFKA_CONCEPT_ID,
-          source_name: "Apache Kafka",
-          target_ref_kind: "pending",
-          target_ref: "空白词",
-          target_name: "空白词",
-          relation_type: "RELATED_TO",
-          rationale: "提及关联。",
-          evidence: [],
-          created_at: "2026-12-06T00:00:00Z",
-          source_ready_to_confirm: true,
-          target_ready_to_confirm: false,
-        },
-      ],
-    });
-    vi.mocked(apiClient.confirmPendingRelation).mockResolvedValue({
-      relation: {
-        id: "rel-1",
-        source_id: KAFKA_CONCEPT_ID,
-        target_id: "c-bp",
-        relation_type: "PAIRS_WITH",
-        rationale: "共同保障流式吞吐稳定性。",
-        assertion_origin: "ai_confirmed",
-        certification: "certified",
-        evidence: [],
-        lifecycle: "active",
-        ontology_version: 2,
-        created_at: "2026-12-06T00:00:00Z",
-      },
-      confirmed_concepts: [buildCertifiedDetail().concept],
-      ontology_version: 2,
-    });
-
-    const qc = createInteractiveQueryClient();
-    const user = userEvent.setup();
-
-    render(
-      <QueryClientProvider client={qc}>
-        <AntApp>
-          <ToastApiBinding />
-          <CentralPendingRelationsPanel enabled onOpenPending={vi.fn()} onOpenConcept={vi.fn()} />
-        </AntApp>
-      </QueryClientProvider>,
-    );
-
-    const cascadeBtn = await screen.findByTestId("btn-cascade-confirm-pending-relation");
-    const incompleteBtn = screen.getByTestId("btn-pending-relation-incomplete");
-    expect((incompleteBtn as HTMLButtonElement).disabled).toBe(true);
-
-    await user.click(cascadeBtn);
-    const okBtns = await screen.findAllByRole("button", { name: /关\s*联/ });
-    await user.click(okBtns[okBtns.length - 1]!);
-
-    await waitFor(() => {
-      expect(apiClient.confirmPendingRelation).toHaveBeenCalledWith("pr-1", {
-        cascade_confirm_endpoints: true,
-      });
-    });
   });
 });

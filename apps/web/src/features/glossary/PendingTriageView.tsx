@@ -6,8 +6,6 @@ import { Card, Empty, Spin, theme } from "antd";
 import { useMemo, useState } from "react";
 import { ConceptFilterCapsule } from "./ConceptFilterCapsule";
 import { PendingGroupList } from "./PendingGroupList";
-import { CentralPendingRelationsPanel } from "./PendingRelationsSection";
-import { SynonymClusterGroups, collectClusterPendingKeys } from "./SynonymClusterGroups";
 
 export interface PendingTriageViewProps {
   onOpenPending: (pendingKey: string) => void;
@@ -40,10 +38,9 @@ export function PendingTriageView({
     queryFn: () => apiClient.listConcepts(queryParams),
   });
 
-  const clusters = listQuery.data?.clusters ?? [];
   const items = listQuery.data?.items ?? [];
   const groups = listQuery.data?.groups ?? [];
-  const excludedPendingKeys = useMemo(() => collectClusterPendingKeys(clusters), [clusters]);
+  const excludedPendingKeys = useMemo(() => new Set<string>(), []);
 
   const changeSearchText = (next: string) => {
     setSearchText(next);
@@ -58,7 +55,7 @@ export function PendingTriageView({
     }
   };
 
-  const isEmpty = items.length === 0 && clusters.length === 0;
+  const isEmpty = items.length === 0;
 
   return (
     <div
@@ -106,27 +103,12 @@ export function PendingTriageView({
               />
             </Card>
           ) : (
-            <>
-              {clusters.length > 0 ? (
-                <SynonymClusterGroups
-                  clusters={clusters}
-                  items={items}
-                  onOpenPending={onOpenPending}
-                  onOpenConcept={onOpenConcept}
-                />
-              ) : null}
-              <CentralPendingRelationsPanel
-                enabled
-                onOpenPending={onOpenPending}
-                onOpenConcept={onOpenConcept}
-              />
-              <PendingGroupList
-                groups={groups}
-                excludedPendingKeys={excludedPendingKeys}
-                splitByReadiness
-                onOpenCard={openCard}
-              />
-            </>
+            <PendingGroupList
+              groups={groups}
+              excludedPendingKeys={excludedPendingKeys}
+              splitByReadiness
+              onOpenCard={openCard}
+            />
           )}
         </div>
       </div>

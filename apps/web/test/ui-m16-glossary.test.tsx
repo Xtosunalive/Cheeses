@@ -283,7 +283,6 @@ const CONCEPT_DETAIL: ConceptDetailResponse = {
       relation_display_name: "上位概念",
     },
   ],
-  pending_relations: [],
 };
 
 const ACTIVITY: ConceptActivityResponse = {
@@ -389,7 +388,6 @@ describe("SPEC v2.0 M16 Glossary IA, 7 Tabs, Steward & Author Isolation (ADR-090
       name: "Token",
       suggestions: [],
     });
-    vi.mocked(apiClient.listPendingRelations).mockResolvedValue({ items: [], total: 0 });
   });
 
   afterEach(() => {

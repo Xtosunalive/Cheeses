@@ -1,5 +1,8 @@
 import {
   type AuthContext,
+  type BatchConfirmConceptsResponse,
+  type BatchPendingKeysRequest,
+  type BatchRejectConceptsResponse,
   CheesesError,
   type ConceptDetailResponse,
   type ConceptObservabilityResponse,
@@ -20,8 +23,9 @@ import {
   type PendingConceptDetailResponse,
   type RejectConceptRequest,
   type RejectConceptResponse,
+  type StashPendingConceptRequest,
+  type StashPendingConceptResponse,
   type UpdateConceptRequest,
-  type WikiApplyRequest,
   normalizeTerm,
   relationTypeDisplayName,
 } from "@cheeses/shared";
@@ -34,13 +38,13 @@ import { type ActorFilter, canActorSeeAuthor } from "../../core/member-source-di
 import { resolveSuggestedDomainIds } from "../../core/pending-domain-suggestion.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import { normalizeIgnorePathPrefix, validateIgnorePathEntry } from "../../core/validator.js";
-import {
-  listConceptSynonymClustersForDetail,
-  listPendingRelationsForConceptDetail,
-} from "./concept-cross-user-projection.js";
 import { enrichConceptEvidence, groupEvidenceByDocument } from "./evidence-enrichment.js";
 import { getConceptObservabilityCore } from "./observability-service.js";
-import { listVisibleSynonymClusters } from "./synonym-cluster-visibility.js";
+import {
+  batchConfirmPendingConceptsAction,
+  batchRejectPendingConceptsAction,
+  stashPendingConceptAction,
+} from "./pending-concepts-service.js";
 
 export class OntologyService {
   private readonly store: ReadModelStore;
@@ -96,12 +100,9 @@ export class OntologyService {
     }
     const known_property_keys = [...propertyKeySet].sort((a, b) => a.localeCompare(b));
 
-    // M9：待确认页签同义归并折叠组（ADR-071 ② Fail-Closed 跟随成员隔离，独立 helper）。
-    const clusters = listVisibleSynonymClusters(this.store, actor);
     return {
       ...response,
       known_property_keys,
-      ...(clusters.length > 0 ? { clusters } : {}),
     };
   }
 
@@ -135,9 +136,6 @@ export class OntologyService {
       (ev) => this.store.getDocumentById(ev.document_id)?.pii_tagged === true,
     );
 
-    const pendingRelations = listPendingRelationsForConceptDetail(this.store, id, actor);
-    const synonymClusters = listConceptSynonymClustersForDetail(this.store, this.collab, id, actor);
-    const wikiDraft = this.store.getWikiDraftByConcept(id);
     const updatedAt = this.store.conceptUpdatedAtOf?.(id);
     return {
       concept: runtime.concept,
@@ -150,20 +148,6 @@ export class OntologyService {
       all_sources_removed: allSourcesRemoved,
       ...(updatedAt ? { updated_at: updatedAt } : {}),
       ...(piiTagged ? { pii_tagged: true } : {}),
-      ...(synonymClusters.length > 0 ? { synonym_clusters: synonymClusters } : {}),
-      ...(pendingRelations.length > 0 ? { pending_relations: pendingRelations } : {}),
-      ...(wikiDraft
-        ? {
-            wiki_draft: {
-              draft_id: wikiDraft.draft_id,
-              draft_markdown: wikiDraft.draft_markdown,
-              draft_sha256: wikiDraft.draft_sha256,
-              base_file_sha256: wikiDraft.base_file_sha256,
-              suggested_mode: wikiDraft.suggested_mode,
-              created_at: wikiDraft.created_at,
-            },
-          }
-        : {}),
     };
   }
 
@@ -277,16 +261,25 @@ export class OntologyService {
     return this.command.deleteRelation(id, auth);
   }
 
-  /**
-   * M9：LLM Wiki 正文落盘（契约 07 §2.1 `POST /api/concepts/:id/wiki-apply`）——
-   * 双指纹 CAS（409 硬拦截）+ `block-patcher` 仅写 `## 说明与思考`，Command 串行队列。
-   */
-  async applyWikiDraft(
-    id: string,
-    input: WikiApplyRequest,
-    auth?: AuthContext,
-  ): Promise<ConceptWriteResponse> {
-    return this.command.applyWikiDraft(id, input, auth);
+  stashPendingConcept(
+    input: StashPendingConceptRequest,
+    auth: AuthContext,
+  ): Promise<StashPendingConceptResponse> {
+    return stashPendingConceptAction(this.store, this.command, input, auth);
+  }
+
+  batchConfirmPendingConcepts(
+    input: BatchPendingKeysRequest,
+    auth: AuthContext,
+  ): Promise<BatchConfirmConceptsResponse> {
+    return batchConfirmPendingConceptsAction(this.store, this.command, input, auth);
+  }
+
+  batchRejectPendingConcepts(
+    input: BatchPendingKeysRequest,
+    auth: AuthContext,
+  ): Promise<BatchRejectConceptsResponse> {
+    return batchRejectPendingConceptsAction(this.store, this.command, input, auth);
   }
 
   getGraph(query?: GraphQuery, actor?: AuthContext): GraphResponse {

@@ -1,8 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { PENDING_PROPOSAL_TTL_DAYS, WIKI_DRAFT_TTL_DAYS } from "@cheeses/shared";
-import Database from "better-sqlite3";
+import { PENDING_PROPOSAL_TTL_DAYS } from "@cheeses/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { runStartupLifecycleSweep } from "../../src/boot/lifecycle-sweep.js";
 import { AuditChainManager } from "../../src/core/audit-chain.js";
@@ -49,44 +48,7 @@ function daysAgoIso(days: number): string {
   return new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
 }
 
-function backdateWikiDraft(vault: string, draftId: string, createdAtIso: string): void {
-  const raw = new Database(path.join(vault, ".cheeses", "index.sqlite"));
-  try {
-    raw
-      .prepare("UPDATE wiki_drafts SET created_at = ? WHERE draft_id = ?")
-      .run(createdAtIso, draftId);
-  } finally {
-    raw.close();
-  }
-}
-
 describe("生命周期回收（契约 06 §5.6 / ARE DRAFT_LIFECYCLE）", () => {
-  it("wiki_drafts 按 14 天 TTL 清退：启动清扫、写入时清扫、未到期保留", async () => {
-    const vault = makeVault();
-    const store = new SqliteFtsReadModelStore(vault);
-    openStores.push(store);
-    const baseDraft = {
-      run_id: "run-1",
-      draft_markdown: "草稿正文",
-      draft_sha256: `sha256:${"d".repeat(64)}`,
-      base_file_sha256: `sha256:${"e".repeat(64)}`,
-      suggested_mode: "fill" as const,
-      created_at: new Date().toISOString(),
-    };
-    store.upsertWikiDraft({ ...baseDraft, draft_id: "draft-old", concept_id: "c-old" });
-    backdateWikiDraft(vault, "draft-old", daysAgoIso(WIKI_DRAFT_TTL_DAYS + 5));
-
-    expect(store.purgeExpiredWikiDrafts(WIKI_DRAFT_TTL_DAYS)).toBe(1);
-    expect(store.getWikiDraft("draft-old")).toBeNull();
-
-    // 写入时同步清扫：超龄草稿在新草稿落库时被一并清退。
-    store.upsertWikiDraft({ ...baseDraft, draft_id: "draft-aged", concept_id: "c-aged" });
-    backdateWikiDraft(vault, "draft-aged", daysAgoIso(WIKI_DRAFT_TTL_DAYS + 1));
-    store.upsertWikiDraft({ ...baseDraft, draft_id: "draft-fresh", concept_id: "c-fresh" });
-    expect(store.getWikiDraft("draft-aged")).toBeNull();
-    expect(store.getWikiDraft("draft-fresh")).not.toBeNull();
-  });
-
   it("挂起提案 30 天过期：expired + resolved_at + 活动流/游标/审计链，终态不回收", async () => {
     const vault = makeVault();
     const store = new SqliteFtsReadModelStore(vault);
@@ -120,7 +82,6 @@ describe("生命周期回收（契约 06 §5.6 / ARE DRAFT_LIFECYCLE）", () => 
     const sweep = await runStartupLifecycleSweep({ store, collab, auditChain });
 
     expect(sweep.expiredProposals.map((p) => p.proposal_id)).toEqual(["p-stale"]);
-    expect(sweep.purgedWikiDrafts).toBe(0);
     const stale = collab.db
       .prepare("SELECT status, resolved_at FROM change_proposals WHERE proposal_id = 'p-stale'")
       .get() as { status: string; resolved_at: string | null };
@@ -184,7 +145,6 @@ describe("生命周期回收（契约 06 §5.6 / ARE DRAFT_LIFECYCLE）", () => 
 
     const sweep = await runStartupLifecycleSweep({ store, collab, auditChain });
     expect(sweep.expiredProposals).toHaveLength(0);
-    expect(sweep.purgedWikiDrafts).toBe(0);
     const auditRow = collab.db
       .prepare("SELECT seq FROM hash_audit_entries WHERE action_id = 'lifecycle.sweep'")
       .get();

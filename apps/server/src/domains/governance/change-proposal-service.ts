@@ -22,7 +22,6 @@ import {
 import type { CommandService } from "../../core/command.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import { findRiskPolicyByActionId } from "../../core/risk-policy.js";
-import { routeCrossAuthorSynonymClusterProposals } from "./cross-user-routing.js";
 import { expireStaleProposalsWithAudit } from "./lifecycle-expiry.js";
 import {
   assertGovernanceUserAuth,
@@ -62,16 +61,6 @@ export class ChangeProposalService {
     this.command = command;
     this.collab = collab;
     this.auditChain = auditChain;
-  }
-
-  /** M18（R18/AC-R18-01）：跨作者 Stage 2 归并 → 路由 Steward 提案（幂等，返回新建数）。 */
-  routeCrossAuthorSynonymClusters(auth: AuthContext): number {
-    return routeCrossAuthorSynonymClusterProposals({
-      store: this.store,
-      collab: this.collab,
-      auth,
-      createProposal: (input) => this.createProposal(input, auth),
-    });
   }
 
   txCommit(params: Parameters<typeof commitGovernanceTx>[2]): void {

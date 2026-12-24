@@ -205,28 +205,8 @@ describe("GET/PATCH /api/settings/access-policy（契约 07 §2.1/§2.2）", () 
     void services;
   });
 
-  it("AI 与 MCP 正交：AI 允许「面试/」+ MCP 不勾「面试」域 → AI 发现 200、MCP total=0 且按 ID 查 NOT_FOUND", async () => {
-    const { app, services, conceptId, interviewDocId } = await seedInterviewWorld();
-    // AI 允许「面试/」，MCP 不勾任何域
-    const patchRes = await jsonRequest(app, "PATCH", "/api/settings/access-policy", {
-      ai_processing: { allowed_dir_prefixes: ["面试"] },
-      mcp_exposure: { allowed_domain_ids: [] },
-    });
-    expect(patchRes.status).toBe(200);
-
-    // 模型端点配置为本回环 mock（AI 发现 200；候选零产出）
-    const baseUrl = await startLoopbackMock();
-    services.ai.updateAiModels({
-      default_model: { base_url: baseUrl, model: "mock-model", api_key: "sk-local-mock" },
-    });
-    const runRes = await jsonRequest(app, "POST", "/api/ai/discovery/run", {
-      scope: "document",
-      document_id: interviewDocId,
-      force: true,
-    });
-    expect(runRes.status).toBe(200);
-
-    // MCP 同一概念：total=0 且按 ID 查 NOT_FOUND（越权与不存在同形，零存在性泄露）
+  it("MCP 不勾「面试」域 → MCP total=0 且按 ID 查 NOT_FOUND", async () => {
+    const { services, conceptId } = await seedInterviewWorld();
     const mcp = await connectMcpClient(services);
     try {
       const search = (await mcp.client.callTool({
@@ -243,69 +223,6 @@ describe("GET/PATCH /api/settings/access-policy（契约 07 §2.1/§2.2）", () 
     } finally {
       await mcp.close();
     }
-  });
-
-  it("范围外不传 one_time_consent 必 403 AI_CONSENT_REQUIRED（HTTP 全链 0 出网）", async () => {
-    const { app, services, interviewDocId } = await seedInterviewWorld();
-    // 允许范围收窄为 其他/（面试/ 一律范围外），配置云端形态端点（策略门先拦，无网络调用）
-    await jsonRequest(app, "PATCH", "/api/settings/access-policy", {
-      ai_processing: { allowed_dir_prefixes: ["其他"] },
-    });
-    services.ai.updateAiModels({
-      default_model: {
-        base_url: "https://cloud.example.com/v1",
-        model: "mock-model",
-        api_key: "sk-unreachable",
-      },
-    });
-    const res = await jsonRequest(app, "POST", "/api/ai/discovery/run", {
-      scope: "document",
-      document_id: interviewDocId,
-    });
-    expect(res.status).toBe(403);
-    const envelope = res.json as { error: { code: string; remediation?: string } };
-    expect(envelope.error.code).toBe("AI_CONSENT_REQUIRED");
-    expect(envelope.error.remediation).toContain("仅本次分析");
-    // 审计零 llm_call 落账（0 出网）
-    const audits = services.store.listRecentAuditLogs(50);
-    expect(audits.some((log) => log.category === "llm_call" && log.operation === "discovery")).toBe(
-      false,
-    );
-  });
-
-  it("one_time_consent=true HTTP 全链放行：执行成功、审计落账、ontology.yaml 零改写", async () => {
-    const { app, services, vault, interviewDocId } = await seedInterviewWorld();
-    await jsonRequest(app, "PATCH", "/api/settings/access-policy", {
-      ai_processing: { allowed_dir_prefixes: ["其他"] },
-    });
-    const ontologyAbs = path.join(vault.realDir, "ontology/ontology.yaml");
-    const ontologyBefore = fs.readFileSync(ontologyAbs, "utf8");
-    // 0.0.0.0 形态端点：classifyEgress 判 cloud_api（防 SSRF——0.0.0.0 绝不当本机放行），
-    // 因此范围外文档先 403 门禁；带 one_time_consent 后本次执行真实打到达的回环 mock。
-    const cloudFormUrl = (await startLoopbackMock()).replace("http://127.0.0.1", "http://0.0.0.0");
-    services.ai.updateAiModels({
-      default_model: { base_url: cloudFormUrl, model: "mock-model", api_key: "sk-local-mock" },
-    });
-    // 未带确认：403（0 出网）
-    const refused = await jsonRequest(app, "POST", "/api/ai/discovery/run", {
-      scope: "document",
-      document_id: interviewDocId,
-    });
-    expect(refused.status).toBe(403);
-    expect((refused.json as { error: { code: string } }).error.code).toBe("AI_CONSENT_REQUIRED");
-
-    // 带确认：单次放行执行成功 + 审计落账 + 策略真身零改写
-    const res = await jsonRequest(app, "POST", "/api/ai/discovery/run", {
-      scope: "document",
-      document_id: interviewDocId,
-      one_time_consent: true,
-    });
-    expect(res.status).toBe(200);
-    const consentAudit = services.store
-      .listRecentAuditLogs(50)
-      .find((log) => log.detail_summary.includes("单次确认"));
-    expect(consentAudit?.ref_ids).toContain(interviewDocId);
-    expect(fs.readFileSync(ontologyAbs, "utf8")).toBe(ontologyBefore);
   });
 
   it("删自定义域同步从 mcp_exposure.allowed_domain_ids 清理", async () => {

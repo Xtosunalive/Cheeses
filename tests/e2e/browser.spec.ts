@@ -33,6 +33,9 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
 
     try {
       await page.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
+      // ADR-123: 默认落地页切至「搜索」
+      await expect(page.getByTestId("search-workbench-view")).toBeVisible();
+      await page.goto(`${stack.webBaseUrl}#/glossary`, { waitUntil: "networkidle" });
 
       // ADR-054①：顶栏同步状态图标正式退役删除（sync-* 挂点 0 匹配），仅留 ⌘K 与主题切换；
       // M5 撤除的手动 [扫描目录]/[重建索引] 按钮同样不得在顶栏复活
@@ -97,8 +100,8 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
     });
 
     try {
-      // Open empty vault first to verify real empty -> seeded transition
-      await page.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
+      // Open empty glossary first to verify real empty -> seeded transition
+      await page.goto(`${stack.webBaseUrl}#/glossary`, { waitUntil: "networkidle" });
       await expect(page.getByTestId("empty-library-state")).toBeVisible();
 
       // Drop 3 pure MD notes + existing concept + excluded noise into isolated vault

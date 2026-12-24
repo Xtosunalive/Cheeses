@@ -35,16 +35,16 @@ async function main(): Promise<void> {
   });
   await services.system.initializeOnBoot();
 
-  // v2.1 M19（ARE DRAFT_LIFECYCLE / 契约 06 §5.6）：启动遗留清扫——过龄 Wiki 草稿与
-  // 挂起提案过期；实际回收条目时以 system 身份入哈希审计链（lifecycle.sweep）。
+  // v2.1 M19（ARE DRAFT_LIFECYCLE / 契约 06 §5.6）：启动遗留清扫——挂起提案过期；
+  // 实际回收条目时以 system 身份入哈希审计链（lifecycle.sweep）。
   const lifecycleSweep = await runStartupLifecycleSweep({
     store: services.store,
     collab: services.collab,
     auditChain: services.auditChain,
   });
-  if (lifecycleSweep.expiredProposals.length > 0 || lifecycleSweep.purgedWikiDrafts > 0) {
+  if (lifecycleSweep.expiredProposals.length > 0) {
     process.stdout.write(
-      `[cheeses] 生命周期清扫：过期挂起提案 ${lifecycleSweep.expiredProposals.length} 条、过龄 Wiki 草稿 ${lifecycleSweep.purgedWikiDrafts} 条已回收\n`,
+      `[cheeses] 生命周期清扫：过期挂起提案 ${lifecycleSweep.expiredProposals.length} 条已回收\n`,
     );
   }
 

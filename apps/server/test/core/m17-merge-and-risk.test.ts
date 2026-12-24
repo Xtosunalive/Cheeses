@@ -352,26 +352,6 @@ describe("M17 TALOS risk policy & action factory", () => {
       expect(proposalDecision.assignee_steward_ids).toEqual(["user-steward"]);
     }
 
-    // 同作者归并 L1 直行；跨作者归并对 Contributor 转提案
-    expect(
-      evaluateRiskAction({
-        auth: CONTRIBUTOR_A,
-        actionId: "cluster.accept",
-        targetDomainIds: ["dom-1"],
-        domains: DOMAINS,
-        isCrossAuthor: false,
-      }).decision,
-    ).toBe("allow");
-    expect(
-      evaluateRiskAction({
-        auth: CONTRIBUTOR_A,
-        actionId: "cluster.accept",
-        targetDomainIds: ["dom-1"],
-        domains: DOMAINS,
-        isCrossAuthor: true,
-      }).decision,
-    ).toBe("create_proposal");
-
     // 未在声明表列出的写端点默认仅 Owner
     const fallbackPolicy = findRiskPolicyByRoute("POST", "/api/unknown/write");
     expect(fallbackPolicy.min_role).toBe("owner");
@@ -403,35 +383,6 @@ describe("M17 TALOS risk policy & action factory", () => {
     expect(canAccessPendingCandidate(OWNER_AUTH, undefined)).toBe(true);
     expect(canAccessPendingCandidate(CONTRIBUTOR_A, null)).toBe(false);
     expect(canAccessPendingCandidate(STEWARD_AUTH, undefined)).toBe(false);
-
-    // AI 候选关系：作者本人产出直行，非本人已确认端点对 Contributor 转提案
-    expect(
-      evaluateRiskAction({
-        auth: CONTRIBUTOR_A,
-        actionId: "relation.confirm_pending",
-        targetDomainIds: ["dom-1"],
-        domains: DOMAINS,
-        isSelfOwned: true,
-      }).decision,
-    ).toBe("allow");
-    expect(
-      evaluateRiskAction({
-        auth: CONTRIBUTOR_A,
-        actionId: "relation.reject_pending",
-        targetDomainIds: ["dom-1"],
-        domains: DOMAINS,
-        isSelfOwned: true,
-      }).decision,
-    ).toBe("allow");
-    expect(
-      evaluateRiskAction({
-        auth: CONTRIBUTOR_A,
-        actionId: "relation.confirm_pending",
-        targetDomainIds: ["dom-1"],
-        domains: DOMAINS,
-        isSelfOwned: false,
-      }).decision,
-    ).toBe("create_proposal");
   });
 
   it("supports change_proposals CRUD, system_change_cursors queries, and shared schemas", () => {

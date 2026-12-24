@@ -3,9 +3,6 @@
  * 契约 06 §5.6）。TTL 为产品语义定值：本版不提供配置 UI/API，调整须先定版再改。
  */
 
-/** `wiki_drafts` 最大存活期（自 `created_at` 起算；到期整行清退）。 */
-export const WIKI_DRAFT_TTL_DAYS = 14;
-
 /** 挂起 `change_proposals`（`status='pending'`）最大存活期；到期置 `expired`。 */
 export const PENDING_PROPOSAL_TTL_DAYS = 30;
 

@@ -340,124 +340,6 @@ async function testAc3DataIsolation(cleanupDirs: string[]): Promise<void> {
   }
 }
 
-/** AC-4: 存在 running 异步发现作业时切库被 409 DISCOVERY_JOB_ACTIVE 拒绝 */
-async function testAc4ActiveDiscoveryJobBlocksSwitch(cleanupDirs: string[]): Promise<void> {
-  const vaultA = createIsolatedVault({ seedInitialConcept: false, seedSampleNotes: false });
-  const vaultB = createIsolatedVault({ seedInitialConcept: false, seedSampleNotes: false });
-  writeTextFile(vaultA.dir, "notes/job-note.md", "# Job Note\n\n用于触发异步发现作业的笔记。\n");
-  const registryPath = makeRegistryPath(cleanupDirs);
-
-  let releaseLlm!: () => void;
-  const llmGate = new Promise<void>((resolve) => {
-    releaseLlm = resolve;
-  });
-  let markLlmEntered!: () => void;
-  const llmEntered = new Promise<void>((resolve) => {
-    markLlmEntered = resolve;
-  });
-
-  const gatingLlmServer = http.createServer((_req, res) => {
-    markLlmEntered();
-    void llmGate.then(() => {
-      if (res.writableEnded) return;
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(
-        JSON.stringify(
-          buildChatCompletion(
-            JSON.stringify({ concepts: [], clusters: [], relations: [] }),
-            "mock-qwen",
-          ),
-        ),
-      );
-    });
-  });
-  await new Promise<void>((resolve) => {
-    gatingLlmServer.listen(0, "127.0.0.1", () => resolve());
-  });
-  const addr = gatingLlmServer.address();
-  if (!addr || typeof addr === "string") {
-    throw new Error("Failed to bind gating LLM server");
-  }
-  const mockLlmBaseUrl = `http://127.0.0.1:${addr.port}/v1`;
-
-  let server: IsolatedServerHandle | undefined;
-  try {
-    server = await startIsolatedServer({
-      vaultDir: vaultA.dir,
-      extraEnv: { CHEESES_LIBRARY_REGISTRY_PATH: registryPath },
-    });
-    await scanLibraryViaApi(server.baseUrl);
-    await fetchJson(`${server.baseUrl}${API_PATHS.SETTINGS_AI_MODELS}`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        default_model: { base_url: mockLlmBaseUrl, model: "mock-qwen", api_key: "local-mock-key" },
-      }),
-    });
-
-    const regB = RegisterLibraryResponseSchema.parse(
-      (
-        await fetchJson<unknown>(`${server.baseUrl}${API_PATHS.LIBRARIES}`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ root_path: vaultB.realDir }),
-        })
-      ).body,
-    );
-
-    const startJob = await fetchJson<{ job: { job_id: string; status: string } }>(
-      `${server.baseUrl}${API_PATHS.AI_DISCOVERY_JOBS}`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ scope: "incremental_authorized", force: true }),
-      },
-    );
-    assert.equal(startJob.status, 202);
-    assert.equal(startJob.body.job.status, "running");
-
-    await Promise.race([
-      llmEntered,
-      new Promise<never>((_, reject) =>
-        setTimeout(
-          () => reject(new Error("Timed out waiting for discovery job to call mock LLM")),
-          10_000,
-        ),
-      ),
-    ]);
-
-    const switchBlocked = await fetchJson<unknown>(
-      `${server.baseUrl}${API_PATHS.LIBRARY_SWITCH.replace(":id", regB.library.id)}`,
-      { method: "POST" },
-    );
-    assert.equal(switchBlocked.status, 409);
-    const err = ApiErrorEnvelopeSchema.parse(switchBlocked.body);
-    assert.equal(err.error.code, "DISCOVERY_JOB_ACTIVE");
-
-    releaseLlm();
-    for (let i = 0; i < 30; i += 1) {
-      const poll = await fetchJson<{ job: { status: string } | null }>(
-        `${server.baseUrl}${API_PATHS.AI_DISCOVERY_JOBS}`,
-      );
-      if (poll.body.job && poll.body.job.status !== "running") break;
-      await new Promise((r) => setTimeout(r, 100));
-    }
-
-    const switchAfter = await fetchJson<unknown>(
-      `${server.baseUrl}${API_PATHS.LIBRARY_SWITCH.replace(":id", regB.library.id)}`,
-      { method: "POST" },
-    );
-    assert.equal(switchAfter.status, 200);
-  } finally {
-    releaseLlm();
-    if (server) await server.stop();
-    gatingLlmServer.closeAllConnections?.();
-    await new Promise<void>((resolve) => gatingLlmServer.close(() => resolve()));
-    vaultA.cleanup();
-    vaultB.cleanup();
-  }
-}
-
 /** AC-5: 切库后旧库 MCP Token 被拒 (401 MCP_UNAUTHORIZED)，新库 MCP Token 正常工作 */
 async function testAc5McpTokenIsolation(cleanupDirs: string[]): Promise<void> {
   const vaultA = createIsolatedVault({ seedInitialConcept: false, seedSampleNotes: false });
@@ -534,7 +416,6 @@ export async function runLibrarySwitchApiSuite(): Promise<void> {
     await testAc1LifecycleAndRestartRecovery(cleanupDirs);
     await testAc2PathGuardrails(cleanupDirs);
     await testAc3DataIsolation(cleanupDirs);
-    await testAc4ActiveDiscoveryJobBlocksSwitch(cleanupDirs);
     await testAc5McpTokenIsolation(cleanupDirs);
     console.log("library-switch.api.test.ts: 全部 AC-1 ~ AC-5 断言通过");
   } finally {

@@ -68,61 +68,6 @@ export function listGroupIdsContainingDocument(
   ).map((row) => row.group_id);
 }
 
-/**
- * 按命中定位批量取「仍为最新观察」的片段记录（取材候选发现专用：只按检索命中的
- * 具体定位逐点查询，绝不逐块读取全库清单）。
- */
-export function findLatestEvidenceRecordsAtLocations(
-  collab: CollabSqliteEngine,
-  libraryId: string,
-  locations: ReadonlyArray<{
-    readonly documentId: string;
-    readonly startLine: number;
-    readonly endLine: number;
-  }>,
-): EvidenceGroupMemberReadRow[] {
-  const stmt = collab.db.prepare(
-    `SELECT r.evidence_id, r.document_id, r.source_sequence, r.content_hash,
-            v.relative_path, r.start_line, r.end_line, r.range_hash,
-            v.initial_batch, v.observed_at
-     FROM evidence_records r
-     JOIN source_versions v
-       ON v.library_id = r.library_id AND v.document_id = r.document_id
-      AND v.source_sequence = r.source_sequence AND v.content_hash = r.content_hash
-     WHERE r.library_id = ? AND r.document_id = ? AND r.start_line = ? AND r.end_line = ?
-       AND r.source_sequence = (
-         SELECT MAX(latest.source_sequence) FROM source_versions latest
-         WHERE latest.library_id = r.library_id AND latest.document_id = r.document_id
-       )`,
-  );
-  const out: EvidenceGroupMemberReadRow[] = [];
-  for (const location of locations) {
-    for (const row of stmt.all(
-      libraryId,
-      location.documentId,
-      location.startLine,
-      location.endLine,
-    )) {
-      out.push(row as EvidenceGroupMemberReadRow);
-    }
-  }
-  return out;
-}
-
-/** 单文档最新观察序号（取材重核用：按具体身份点查，不做全库聚合）。 */
-export function latestSequenceForDocument(
-  collab: CollabSqliteEngine,
-  libraryId: string,
-  documentId: string,
-): number | null {
-  const row = collab.db
-    .prepare(
-      "SELECT MAX(source_sequence) AS max_seq FROM source_versions WHERE library_id = ? AND document_id = ?",
-    )
-    .get(libraryId, documentId) as { max_seq: number | null } | undefined;
-  return row?.max_seq == null ? null : Number(row.max_seq);
-}
-
 /** 组 ID → 组行（含状态；取材侧排除 stale 组与自证组用）。 */
 export function getEvidenceGroupRows(
   collab: CollabSqliteEngine,

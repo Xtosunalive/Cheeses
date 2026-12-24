@@ -28,7 +28,7 @@ export function useHashRouter(options?: HashRouterOptions): {
     parseHashRoute(typeof window !== "undefined" ? window.location.hash : ""),
   );
   const committedHashRef = useRef<string>(
-    typeof window !== "undefined" ? window.location.hash || "#/glossary" : "#/glossary",
+    typeof window !== "undefined" ? window.location.hash || "#/search" : "#/search",
   );
   const bypassHashGuardRef = useRef(false);
   const onExternalRef = useRef(options?.onExternalHashChange);
@@ -36,7 +36,7 @@ export function useHashRouter(options?: HashRouterOptions): {
 
   useEffect(() => {
     const onHashChange = () => {
-      const nextHash = window.location.hash || "#/glossary";
+      const nextHash = window.location.hash || "#/search";
       if (bypassHashGuardRef.current) {
         bypassHashGuardRef.current = false;
         committedHashRef.current = nextHash;
@@ -94,7 +94,7 @@ const DETAIL_VIEW_SET: ReadonlySet<AppRoute["view"]> = new Set([
  * `← 返回上一页` can restore the origin page with its original filter state.
  */
 export function useOriginRoute(route: AppRoute): AppRoute {
-  const originRef = useRef<AppRoute>({ view: "glossary" });
+  const originRef = useRef<AppRoute>({ view: "search" });
 
   useEffect(() => {
     if (!DETAIL_VIEW_SET.has(route.view)) {

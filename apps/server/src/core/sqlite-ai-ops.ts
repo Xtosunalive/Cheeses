@@ -12,11 +12,7 @@ import type Database from "better-sqlite3";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { getCorrelationContext } from "./correlation-context.js";
 import { parseJsonStringArray, parseJsonStringRecord } from "./json-helpers.js";
-import {
-  PRUNE_EXPIRED_AUDIT_SQL,
-  PRUNE_SUPERSEDED_LLM_PENDING_SQL,
-  PRUNE_WIKILINK_PENDING_SQL,
-} from "./sqlite-ai-schema.js";
+import { PRUNE_EXPIRED_AUDIT_SQL, PRUNE_WIKILINK_PENDING_SQL } from "./sqlite-ai-schema.js";
 import { pendingRowValues } from "./sqlite-rows.js";
 import { SYNC_LOGS_RETENTION, syncLogsTable } from "./sqlite-schema.js";
 
@@ -68,20 +64,6 @@ export function upsertPendingOp(db: Database.Database, item: PendingConcept): vo
     row.evidenceJson,
     row.discoveredAt,
   );
-}
-
-export function pruneSupersededLlmPendingsOp(
-  db: Database.Database,
-  certifiedNormalizedNames: ReadonlySet<string>,
-  rejectedConceptNormalizedNames: ReadonlySet<string>,
-): number {
-  const result = db
-    .prepare(PRUNE_SUPERSEDED_LLM_PENDING_SQL)
-    .run(
-      JSON.stringify([...certifiedNormalizedNames]),
-      JSON.stringify([...rejectedConceptNormalizedNames]),
-    );
-  return Number(result.changes);
 }
 
 export function pruneExpiredAuditLogsOp(db: Database.Database, retentionDays: number): number {

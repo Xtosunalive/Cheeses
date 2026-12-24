@@ -19,9 +19,7 @@ import { ConceptObservabilityTab } from "./ConceptObservabilityTab";
 import { ConceptPropertiesTab } from "./ConceptPropertiesTab";
 import { ConceptTermsTab } from "./ConceptTermsTab";
 import type { ConflictProposalContext } from "./ConflictDialog";
-import { PendingRelationsSection } from "./PendingRelationsSection";
 import { WakeupPanel } from "./WakeupPanel";
-import { WikiDraftSection } from "./WikiDraftSection";
 import { evidenceKey } from "./evidence-line";
 
 export interface CertifiedDetailMainSectionsProps {
@@ -123,81 +121,59 @@ export function CertifiedDetailMainSections({
         onOpenCreateRelation={onOpenCreateRelation}
       />
 
-      <PendingRelationsSection
-        pendingRelations={data.pending_relations ?? []}
-        onOpenPending={onOpenPendingConcept}
-        onOpenConcept={onOpenConcept}
-      />
-
       {mode === "page" ? (
-        <>
-          <EvidenceSection
-            evidence={
-              editMode && removedEvidenceKeys.length > 0
-                ? data.evidence.filter((ev) => !removedEvidenceKeys.includes(evidenceKey(ev)))
-                : data.evidence
-            }
-            evidenceByDocument={
-              editMode && removedEvidenceKeys.length > 0 ? undefined : data.evidence_by_document
-            }
-            allSourcesRemoved={data.all_sources_removed}
-            onOpenDocument={(docId, lineNo) =>
-              onOpenDocument(docId, lineNo, { id: data.concept.id, name: data.concept.name })
-            }
-            onRemoveEvidence={editMode ? (ev) => onRemoveEvidenceKey(evidenceKey(ev)) : undefined}
-            removeDisabled={savePending}
-            emptyText={
-              editMode && removedEvidenceKeys.length > 0
-                ? "已移除全部来源证据（保存后将保留为独立概念）"
-                : undefined
-            }
-            titleExtra={
-              editMode && removedEvidenceKeys.length > 0 ? (
-                <Button
-                  type="link"
-                  size="small"
-                  className="h-auto! px-0! py-0!"
-                  onClick={onRestoreEvidence}
-                  data-testid="btn-restore-edit-evidence"
-                >
-                  恢复已移除（{removedEvidenceKeys.length}）
-                </Button>
-              ) : undefined
-            }
-            extraContent={
-              <WakeupPanel
-                conceptId={data.concept.id}
-                detail={data}
-                onConflict={onConflict}
-                onOpenDocument={(docId, lineNo) =>
-                  onOpenDocument(docId, lineNo, { id: data.concept.id, name: data.concept.name })
-                }
-              />
-            }
-          />
-          <WikiDraftSection
-            conceptId={data.concept.id}
-            conceptName={data.concept.name}
-            fileSha256={data.file_sha256}
-            freeBodyMarkdown={data.free_body_markdown}
-            isCertified={true}
-            initialDraft={data.wiki_draft}
-            onConflict={onConflict}
-            showFreeBody={true}
-            evidenceCount={data.evidence.length}
-          />
-        </>
-      ) : (
-        <WikiDraftSection
-          conceptId={data.concept.id}
-          conceptName={data.concept.name}
-          fileSha256={data.file_sha256}
-          freeBodyMarkdown={data.free_body_markdown}
-          isCertified={true}
-          initialDraft={data.wiki_draft}
-          onConflict={onConflict}
+        <EvidenceSection
+          evidence={
+            editMode && removedEvidenceKeys.length > 0
+              ? data.evidence.filter((ev) => !removedEvidenceKeys.includes(evidenceKey(ev)))
+              : data.evidence
+          }
+          evidenceByDocument={
+            editMode && removedEvidenceKeys.length > 0 ? undefined : data.evidence_by_document
+          }
+          allSourcesRemoved={data.all_sources_removed}
+          onOpenDocument={(docId, lineNo) =>
+            onOpenDocument(docId, lineNo, { id: data.concept.id, name: data.concept.name })
+          }
+          onRemoveEvidence={editMode ? (ev) => onRemoveEvidenceKey(evidenceKey(ev)) : undefined}
+          removeDisabled={savePending}
+          emptyText={
+            editMode && removedEvidenceKeys.length > 0
+              ? "已移除全部来源证据（保存后将保留为独立概念）"
+              : undefined
+          }
+          titleExtra={
+            editMode && removedEvidenceKeys.length > 0 ? (
+              <Button
+                type="link"
+                size="small"
+                className="h-auto! px-0! py-0!"
+                onClick={onRestoreEvidence}
+                data-testid="btn-restore-edit-evidence"
+              >
+                恢复已移除（{removedEvidenceKeys.length}）
+              </Button>
+            ) : undefined
+          }
+          extraContent={
+            <WakeupPanel
+              conceptId={data.concept.id}
+              detail={data}
+              onConflict={onConflict}
+              onOpenDocument={(docId, lineNo) =>
+                onOpenDocument(docId, lineNo, { id: data.concept.id, name: data.concept.name })
+              }
+            />
+          }
         />
-      )}
+      ) : null}
+
+      {data.free_body_markdown?.trim() ? (
+        <section className="space-y-2" data-testid="free-body-readonly">
+          <DetailSectionLabel label="说明与思考" />
+          <div className="whitespace-pre-wrap">{data.free_body_markdown}</div>
+        </section>
+      ) : null}
     </div>
   );
 

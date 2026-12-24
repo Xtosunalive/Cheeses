@@ -60,8 +60,6 @@ describe("index.sqlite 2.1.0 → 3.0.0 原地前向升版与 M22 派生表（VAL
     init.close();
 
     const raw = new Database(dbPath);
-    raw.exec("DROP TABLE discovery_jobs");
-    raw.exec("DROP TABLE discovery_chunk_cache");
     raw.exec("ALTER TABLE ai_runs DROP COLUMN job_id");
     raw.prepare("UPDATE schema_meta SET value = '2.1.0' WHERE key = 'schema_version'").run();
     raw.close();
@@ -82,13 +80,6 @@ describe("index.sqlite 2.1.0 → 3.0.0 原地前向升版与 M22 派生表（VAL
         (c) => c.name,
       );
       expect(runCols).toContain("job_id");
-      const tables = (
-        check.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{
-          name: string;
-        }>
-      ).map((r) => r.name);
-      expect(tables).toContain("discovery_jobs");
-      expect(tables).toContain("discovery_chunk_cache");
       expect((check.prepare("SELECT COUNT(*) n FROM ai_runs").get() as { n: number }).n).toBe(1);
       expect((check.prepare("SELECT COUNT(*) n FROM ai_audit_logs").get() as { n: number }).n).toBe(
         1,
@@ -96,92 +87,5 @@ describe("index.sqlite 2.1.0 → 3.0.0 原地前向升版与 M22 派生表（VAL
     } finally {
       check.close();
     }
-  });
-
-  it("supports discovery_jobs lifecycle, atomic boot interrupted marking, chunk cache PK, and unresolved doc error clearing", () => {
-    const vault = createVaultDir("cheeses-m22-jobs-");
-    const store = new SqliteFtsReadModelStore(vault);
-    openStores.push(store);
-
-    const now = "2026-12-08T12:00:00.000Z";
-    store.discoveryJobs.insertJob({
-      job_id: "job-1",
-      run_id: null,
-      scope: "incremental_authorized",
-      document_id: null,
-      status: "running",
-      phase: "extracting",
-      total_docs: 4,
-      committed_docs: 1,
-      failed_docs: 1,
-      cached_chunks: 2,
-      total_chunks: 6,
-      pending_concepts_added: 2,
-      clusters_added: 0,
-      pending_relations_added: 0,
-      pii_redacted_count: 0,
-      pii_skipped_count: 0,
-      filtered_hallucination_count: 0,
-      incomplete_batches: 0,
-      doc_errors: [
-        {
-          document_id: "doc-a",
-          relative_path: "notes/a.md",
-          reason: "模型请求超时",
-          failed_at: now,
-          attempts: 3,
-        },
-      ],
-      error_message: null,
-      started_at: now,
-      updated_at: now,
-      finished_at: null,
-    });
-
-    expect(store.discoveryJobs.getActiveJob()?.job_id).toBe("job-1");
-    // 模拟重启遗留 running → 原子置 interrupted，绝不自动续跑
-    expect(store.discoveryJobs.markRunningJobsInterrupted("2026-12-08T12:05:00.000Z")).toBe(1);
-    expect(store.discoveryJobs.getActiveJob()).toBeNull();
-    expect(store.discoveryJobs.getJob("job-1")?.status).toBe("interrupted");
-
-    // 块缓存主键 (doc_hash, chunk_index, model_id, prompt_ver)
-    store.discoveryJobs.upsertChunkCache({
-      doc_hash: "h-doc-1",
-      chunk_index: 0,
-      model_id: "fp-model-1",
-      prompt_ver: "0123456789ab",
-      payload_json: JSON.stringify({ concepts: [], relations: [] }),
-      created_at: now,
-    });
-    expect(
-      store.discoveryJobs.getChunkCache({
-        doc_hash: "h-doc-1",
-        chunk_index: 0,
-        model_id: "fp-model-1",
-        prompt_ver: "0123456789ab",
-      }),
-    ).not.toBeNull();
-    // prompt_ver 变化自动失效
-    expect(
-      store.discoveryJobs.getChunkCache({
-        doc_hash: "h-doc-1",
-        chunk_index: 0,
-        model_id: "fp-model-1",
-        prompt_ver: "fedcba987654",
-      }),
-    ).toBeNull();
-
-    // 未解决单文档失败投影，及单篇重试成功后的清退
-    const errorsBefore = store.discoveryJobs.listUnresolvedDocumentErrors(
-      {},
-      new Map([["doc-a", "hash-a"]]),
-    );
-    expect(errorsBefore.get("doc-a")?.reason).toBe("模型请求超时");
-
-    const errorsClearedByWatermark = store.discoveryJobs.listUnresolvedDocumentErrors(
-      { "doc-a": "hash-a" },
-      new Map([["doc-a", "hash-a"]]),
-    );
-    expect(errorsClearedByWatermark.has("doc-a")).toBe(false);
   });
 });

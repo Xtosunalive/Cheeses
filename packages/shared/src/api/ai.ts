@@ -8,7 +8,6 @@ import {
   AiTaskSchema,
 } from "../ai-models.js";
 import { AiRunStatusSchema } from "../ai-proposals.js";
-import { DiscoveryJobSchema } from "../discovery-jobs.js";
 
 /**
  * AI 引擎接口契约（契约 07 §2.2「1.0 新」，仅 LocalOwner；AI/PII 严禁写真身）。
@@ -37,97 +36,8 @@ export const AiStatusResponseSchema = z.strictObject({
   /** ADR-083：当前发现模型槽位的实际出网通道分类（唯一由服务端 core/policy 产出，前端零重复判定）。 */
   discovery_egress: z.enum(["local_loopback", "cloud_api"]).optional(),
   ai_preferences: AiPreferencesSchema,
-  /** 只读内置系统规则（供设置页折叠查看，单源真身来自服务端 prompt-fence）。 */
-  builtin_prompts: z
-    .strictObject({
-      discovery: z.string(),
-      wiki: z.string(),
-    })
-    .optional(),
 });
 export type AiStatusResponse = z.infer<typeof AiStatusResponseSchema>;
-
-// --- POST /api/ai/discovery/run（M9 契约 07 §2.2：按需两阶段发现，仅写 .cheeses/index.sqlite） ---
-
-export const DiscoveryRunScopeSchema = z.enum(["document", "incremental_authorized"]);
-export type DiscoveryRunScope = z.infer<typeof DiscoveryRunScopeSchema>;
-
-export const DiscoveryRunRequestSchema = z.strictObject({
-  scope: DiscoveryRunScopeSchema,
-  /** `scope="document"` 时必填；其余范围忽略。 */
-  document_id: z.string().min(1).optional(),
-  /** true 时忽略 `(document_id, content_hash, pii_policy_hash)` 增量水位，强制全量重跑。 */
-  force: z.boolean().optional(),
-  /**
-   * v1.3（ADR-073）：云端模型命中 `ai_processing` 范围外时的就地单次确认——仅放行当次
-   * 执行并记入 `ai_audit_logs`，绝不改写 `ontology.yaml#access_policy`（AC-R13-06）。
-   */
-  one_time_consent: z.boolean().optional(),
-});
-export type DiscoveryRunRequest = z.infer<typeof DiscoveryRunRequestSchema>;
-
-export const DiscoveryRunResponseSchema = z.strictObject({
-  run_id: z.string().min(1),
-  status: AiRunStatusSchema,
-  processed_docs: z.number().int().min(0),
-  pending_concepts_added: z.number().int().min(0),
-  clusters_added: z.number().int().min(0),
-  pending_relations_added: z.number().int().min(0),
-  pii_redacted_count: z.number().int().min(0),
-  pii_skipped_count: z.number().int().min(0),
-  filtered_hallucination_count: z.number().int().min(0),
-  /**
-   * v2.0 M18（ADR-093 / 契约 07 §4.2「AI 输出健壮化扩展」）：本次运行中「正常未闭合经补齐
-   * 重过硬门」与「截断缩量重试后仍截断被诚实作废」的批次总数（非负整数）。缺省语义为 0
-   * （完全健康的运行）；非零时前端改弹警告、`status="failed"` 时弹错误，绝不静默。
-   * optional 兼容既有响应构造方（发现管线在 Wave 2 补齐产出），消费侧按「缺省即 0」处理。
-   */
-  incomplete_batches: z.number().int().min(0).optional(),
-});
-export type DiscoveryRunResponse = z.infer<typeof DiscoveryRunResponseSchema>;
-
-// --- POST /api/ai/discovery/jobs & GET /api/ai/discovery/jobs[/:job_id]（v3.0 M22 / VAL-16） ---
-
-export type StartDiscoveryJobRequest = DiscoveryRunRequest;
-
-export const DiscoveryJobResponseSchema = z.strictObject({
-  job: DiscoveryJobSchema,
-});
-export type DiscoveryJobResponse = z.infer<typeof DiscoveryJobResponseSchema>;
-
-export const LatestDiscoveryJobResponseSchema = z.strictObject({
-  job: DiscoveryJobSchema.nullable(),
-});
-export type LatestDiscoveryJobResponse = z.infer<typeof LatestDiscoveryJobResponseSchema>;
-
-// --- POST /api/ai/wiki/draft（M9 契约 07 §2.2：为已确认概念生成只读预览草稿，磁盘零改动） ---
-
-export const WikiDraftRequestSchema = z.strictObject({
-  concept_id: z.string().min(1),
-  /**
-   * v1.3（ADR-073）：云端模型范围外的就地单次确认（`ai.interactive` 门禁）——仅放行当次
-   * 起草并记审计，绝不改写 `ontology.yaml#access_policy`（AC-R13-06）。
-   */
-  one_time_consent: z.boolean().optional(),
-});
-export type WikiDraftRequest = z.infer<typeof WikiDraftRequestSchema>;
-
-export const WikiDraftResponseSchema = z.strictObject({
-  draft_id: z.string().min(1),
-  draft_markdown: z.string().min(1),
-  draft_sha256: z.string().min(1),
-  base_file_sha256: z.string().min(1),
-  /** 原自由正文为空默认 `fill`，非空默认 `append`。 */
-  suggested_mode: z.enum(["fill", "append"]),
-});
-export type WikiDraftResponse = z.infer<typeof WikiDraftResponseSchema>;
-
-// --- DELETE /api/ai/wiki/draft/:concept_id（放弃并删除未落盘草稿，仅改 SQLite） ---
-
-export const WikiDraftDiscardResponseSchema = z.strictObject({
-  discarded: z.literal(true),
-});
-export type WikiDraftDiscardResponse = z.infer<typeof WikiDraftDiscardResponseSchema>;
 
 // --- PATCH /api/settings/ai-preferences（M9 契约 07 §2.1：原子更新 ontology.yaml#ai_preferences） ---
 

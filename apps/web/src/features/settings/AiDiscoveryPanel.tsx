@@ -2,21 +2,17 @@ import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import type { SettingsPanel } from "@/lib/router";
-import { toast } from "@/lib/toast";
-import type { AiStatusResponse, UpdateAiPreferencesRequest } from "@cheeses/shared";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, Divider, Empty, Spin, Switch, Typography, theme } from "antd";
-import { AiPromptCard } from "./AiPromptCard";
+import { useQuery } from "@tanstack/react-query";
+import { Alert, Button, Card, Empty, Spin, theme } from "antd";
 import { AiScopeCard } from "./AiScopeCard";
 import { EvidenceOrganizeCard } from "./EvidenceOrganizeCard";
 
 /**
- * 设置 → 语义编译（ADR-058 / v1.3 ADR-073 / v3.0 M22 方案 1B 回归纯配置页）：
+ * 设置 → 语义编译（ADR-058 / v1.3 ADR-073 / v3.0 M22 方案 1B / v3.8 W1 切线 1）：
  * - 页顶警示条（不占卡）：发现模型未配置时引导直跳「模型」页；旧库授权配置保守迁移时
  *   引导核对「允许范围」并保存一次（`migrated_from_legacy`）；
- * - 纯配置卡序（一卡一类，ADR-064 / ADR-083）：允许范围（本机回环隐藏）→ 策略开关 →
- *   概念提炼指令 → 概念综述指令；
- * - 批量与单篇「AI 发现」运行入口统一收口「数据源」，本页不再常驻编译状态控制卡。
+ * - 纯配置卡序（一卡一类）：允许范围（本机回环隐藏）→ 自动整理新笔记（v3.7 W5）；
+ * - v3.8 W1（ADR-123 / 活契约 07 §一）：移除已退役的同义词归并/候选关系开关与概念提炼/综述指令卡。
  */
 
 const AI_STATUS_STALE_TIME_MS = 15_000;
@@ -27,7 +23,6 @@ export interface AiDiscoveryPanelProps {
 
 export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
   const { token } = theme.useToken();
-  const queryClient = useQueryClient();
   const aiStatusQuery = useQuery({
     queryKey: queryKeys.aiStatus,
     queryFn: apiClient.getAiStatus,
@@ -50,26 +45,6 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
     librariesQuery.data?.libraries.find(
       (library) => library.id === librariesQuery.data?.active_library_id,
     )?.display_name ?? "";
-
-  const prefsMutation = useMutation({
-    mutationFn: (patch: UpdateAiPreferencesRequest) => apiClient.updateAiPreferences(patch),
-    onMutate: async (patch) => {
-      await queryClient.cancelQueries({ queryKey: queryKeys.aiStatus });
-      queryClient.setQueryData<AiStatusResponse>(queryKeys.aiStatus, (prev) =>
-        prev ? { ...prev, ai_preferences: { ...prev.ai_preferences, ...patch } } : prev,
-      );
-    },
-    onSuccess: (res) => {
-      toast.success("已保存");
-      queryClient.setQueryData<AiStatusResponse>(queryKeys.aiStatus, (prev) =>
-        prev ? { ...prev, ai_preferences: res.ai_preferences } : prev,
-      );
-    },
-    onError: async (err) => {
-      toast.error(err instanceof ApiClientError ? err.message : "保存失败，请重试。");
-      await queryClient.invalidateQueries({ queryKey: queryKeys.aiStatus });
-    },
-  });
 
   if (aiStatusQuery.isLoading) {
     return (
@@ -163,58 +138,8 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
             directoryTree={treeQuery.data?.tree ?? []}
             libraryName={activeLibraryName}
           />
-          <Divider style={{ margin: 0 }} />
-          <div className="flex items-start justify-between gap-4">
-            <div className="space-y-0.5">
-              <Typography.Text strong className="block">
-                同义词归并建议
-              </Typography.Text>
-              <Typography.Text type="secondary" className="block">
-                识别不同笔记中的近义写法（如 JWT 与 JSON Web Token），在待确认页签顶部提示合并。
-              </Typography.Text>
-            </div>
-            <Switch
-              checked={aiStatus.ai_preferences.enable_synonym_clustering}
-              loading={prefsMutation.isPending}
-              aria-label="同义词归并建议"
-              onChange={(next) => prefsMutation.mutate({ enable_synonym_clustering: next })}
-              data-testid="pref-switch-synonym"
-            />
-          </div>
-
-          <div
-            className="flex items-start justify-between gap-4 pt-3"
-            style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}
-          >
-            <div className="space-y-0.5">
-              <Typography.Text strong className="block">
-                候选关系抽取
-              </Typography.Text>
-              <Typography.Text type="secondary" className="block">
-                扫描时一并识别概念间关联，挂在概念详情页待确认，确认落盘后才进入图谱。
-              </Typography.Text>
-            </div>
-            <Switch
-              checked={aiStatus.ai_preferences.enable_relation_candidates}
-              loading={prefsMutation.isPending}
-              aria-label="候选关系抽取"
-              onChange={(next) => prefsMutation.mutate({ enable_relation_candidates: next })}
-              data-testid="pref-switch-relations"
-            />
-          </div>
         </div>
       </Card>
-
-      <AiPromptCard
-        kind="discovery"
-        preferences={aiStatus.ai_preferences}
-        builtinPrompt={aiStatus.builtin_prompts?.discovery}
-      />
-      <AiPromptCard
-        kind="wiki"
-        preferences={aiStatus.ai_preferences}
-        builtinPrompt={aiStatus.builtin_prompts?.wiki}
-      />
     </div>
   );
 }

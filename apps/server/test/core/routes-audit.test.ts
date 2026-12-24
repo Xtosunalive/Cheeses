@@ -210,20 +210,6 @@ describe("routes audit (API_PATHS single source & duplicate mount guard)", () =>
         routeFile: "mcp-tokens.ts",
         keys: ["MCP_TOKENS", "MCP_TOKEN_BY_ID"],
       },
-      {
-        // M23 Wave 1 先行声明，Wave 2 落 routes/assist.ts 后自动取消豁免恢复「声明即必挂」
-        routeFile: "assist.ts",
-        keys: [
-          "ASSIST_DEDUPE",
-          "ASSIST_DEDUPE_ACCEPT",
-          "ASSIST_DEDUPE_BATCH_ACCEPT",
-          "ASSIST_DEDUPE_REJECT",
-          "ASSIST_RELATION_SUGGESTIONS",
-          "ASSIST_RELATION_PREVIEW",
-          "ASSIST_RELATION_ACCEPT",
-          "ASSIST_RELATION_REJECT",
-        ],
-      },
     ];
     const excused = new Set<string>(
       TRANSITION_ROUTE_EXEMPTIONS.flatMap(({ routeFile, keys }) =>
@@ -415,17 +401,13 @@ describe("Rule 8 v1.3 access-policy route gate (ADR-073)", () => {
 const RULE9_AUDIT_CHAIN_EXEMPTIONS = new Set<string>([
   `POST ${API_PATHS.AUTH_LOGIN}`,
   `POST ${API_PATHS.AUTH_LOGOUT}`,
-  `POST ${API_PATHS.AI_DISCOVERY_RUN}`,
-  `POST ${API_PATHS.AI_WIKI_DRAFT}`,
-  `DELETE ${API_PATHS.AI_WIKI_DRAFT_BY_CONCEPT}`,
   `POST ${API_PATHS.AI_MODELS_TEST}`,
   `POST ${API_PATHS.CONCEPTS_PENDING}`,
-  `POST ${API_PATHS.CONCEPT_CLUSTER_SPLIT}`,
 ]);
 
 describe("Rule 9 service auth & caller audit chain guard (v2.0 M15)", () => {
   it("keeps the explicit Rule 9 audit-chain exemption table exact", () => {
-    expect(RULE9_AUDIT_CHAIN_EXEMPTIONS.size).toBe(8);
+    expect(RULE9_AUDIT_CHAIN_EXEMPTIONS.size).toBe(4);
   });
 
   it("mounts AuthStack globally and rejects unauthenticated protected requests in required mode", async () => {
@@ -483,14 +465,7 @@ describe("Rule 9 service auth & caller audit chain guard (v2.0 M15)", () => {
      * 两层互不豁免、不可互相替代）。
      */
     const routesDir = path.resolve(import.meta.dirname, "../../src/routes");
-    const checkedFiles = [
-      "documents.ts",
-      "search.ts",
-      "concepts.ts",
-      "graph.ts",
-      "domains.ts",
-      "assist.ts",
-    ];
+    const checkedFiles = ["documents.ts", "search.ts", "concepts.ts", "graph.ts", "domains.ts"];
     for (const fileName of checkedFiles) {
       const src = fs.readFileSync(path.join(routesDir, fileName), "utf8");
       expect(
@@ -593,8 +568,6 @@ describe("Rule 9 service auth & caller audit chain guard (v2.0 M15)", () => {
       API_PATHS.CONCEPTS_BATCH_CONFIRM,
       API_PATHS.CONCEPTS_REJECT,
       API_PATHS.CONCEPTS_BATCH_REJECT,
-      API_PATHS.CONCEPT_WIKI_APPLY,
-      API_PATHS.CONCEPT_CLUSTER_ACCEPT,
       API_PATHS.RELATIONS,
       API_PATHS.RELATION_BY_ID,
       API_PATHS.DOMAINS,
@@ -603,11 +576,6 @@ describe("Rule 9 service auth & caller audit chain guard (v2.0 M15)", () => {
       API_PATHS.BACKUP_EXPORT,
       API_PATHS.GOVERNANCE_PROPOSALS,
       API_PATHS.GOVERNANCE_PROPOSAL_APPROVE,
-      API_PATHS.ASSIST_DEDUPE_ACCEPT,
-      API_PATHS.ASSIST_DEDUPE_BATCH_ACCEPT,
-      API_PATHS.ASSIST_DEDUPE_REJECT,
-      API_PATHS.ASSIST_RELATION_ACCEPT,
-      API_PATHS.ASSIST_RELATION_REJECT,
     ];
     for (const reqPath of requiredWritePaths) {
       expect(coveredPaths.has(reqPath), `RISK_POLICY_TABLE missing ${reqPath}`).toBe(true);

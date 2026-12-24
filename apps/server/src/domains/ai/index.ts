@@ -24,7 +24,6 @@ import {
   toAiModelsConfigView,
 } from "./model-config.js";
 import { PiiGuard } from "./pii-guard.js";
-import { DISCOVERY_SYSTEM_PROMPT, WIKI_SYSTEM_PROMPT } from "./prompt-fence.js";
 import {
   classifyDocCompileState,
   computeDiscoveryModelFingerprint,
@@ -136,10 +135,6 @@ export class AiService {
       authorized_docs_count: authorizedDocs.length,
       discovery_egress: discoveryEgress,
       ai_preferences: aiPreferences,
-      builtin_prompts: {
-        discovery: DISCOVERY_SYSTEM_PROMPT,
-        wiki: WIKI_SYSTEM_PROMPT,
-      },
     };
   }
 
@@ -266,9 +261,6 @@ export class AiService {
 
 // 仅导出跨域/组合根真实消费的公共面（knip 0 死导出纪律；pii-guard / llm-client /
 // model-config 的内部工具由本域内部与镜像单测直接消费，不经门面二次转出）。
-export { DiscoveryPipeline } from "./discovery-pipeline.js";
-export type { DiscoveryHistorySupplementService } from "./discovery-run-types.js";
-export { WikiDrafter } from "./wiki-drafter.js";
 export {
   aiProviderDisplay,
   describeSlotConfigGap,
@@ -276,18 +268,8 @@ export {
   resolveAiModelSlots,
   resolveAiTimeoutMs,
 } from "./model-config.js";
-// M18 跨人网络效应公共面（domains/governance 经门面消费，Rule 5a 禁深导私有文件）：
-export {
-  buildCrossAuthorClusterProposalInput,
-  buildRelationProvenanceBaseSnapshot,
-  collectCrossAuthorSynonymClusters,
-  resolvePendingRelationCrossUserProvenance,
-} from "./cross-user-growth.js";
-export { readOrgUserDirectory } from "./org-pii-bridge.js";
-export { DiscoveryJobRunner } from "./discovery-job-runner.js";
-export { computeDiscoveryPromptVer } from "./discovery-chunk-cache.js";
 // v3.7 W3 证据组适配复用围栏与模型指纹（UI-R9-02；经门面消费，Rule 5a 禁深导私有文件）。
-export { fenceUntrustedDocument, fenceReferenceOnlyDocument } from "./prompt-fence.js";
+export { fenceUntrustedDocument } from "./prompt-fence.js";
 export { computeDiscoveryModelFingerprint, computePiiPolicyHash } from "./watermark.js";
 export { resolveEffectiveModelConfig } from "./model-config.js";
 export { callChatCompletion } from "./llm-client.js";

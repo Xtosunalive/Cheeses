@@ -112,7 +112,7 @@ test.describe("v3.4 本机单活切库浏览器 E2E (AC-3 / AC-4 / AC-5)", () =>
       pageErrors.push(err.message);
     });
 
-    await page.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
+    await page.goto(`${stack.webBaseUrl}#/glossary`, { waitUntil: "networkidle" });
     await expect(page.getByText("ConceptAlphaVaultA").first()).toBeVisible();
 
     // AC-3: 打开切库器 -> 管理知识库 -> 登记 Vault B
@@ -239,8 +239,8 @@ test.describe("v3.4 本机单活切库浏览器 E2E (AC-3 / AC-4 / AC-5)", () =>
     const page2 = await context.newPage();
 
     try {
-      await page1.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
-      await page2.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
+      await page1.goto(`${stack.webBaseUrl}#/glossary`, { waitUntil: "networkidle" });
+      await page2.goto(`${stack.webBaseUrl}#/glossary`, { waitUntil: "networkidle" });
       await expect(page1.getByText("ConceptAlphaVaultA").first()).toBeVisible();
 
       // Tab 1 进入 ConceptAlphaVaultA 编辑态并修改简介（尚未保存）

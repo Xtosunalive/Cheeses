@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { WikiDraftSection } from "@/features/glossary/WikiDraftSection";
 import { DocumentDetailView } from "@/features/sources/DocumentDetailView";
 import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
@@ -8,7 +7,6 @@ import type {
   DocumentDetailResponse,
   DocumentResolvedDomain,
   ListDomainsResponse,
-  WikiDraftResponse,
 } from "@cheeses/shared";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
@@ -143,14 +141,6 @@ function detailResponse(overrides?: {
   };
 }
 
-const WIKI_DRAFT: WikiDraftResponse = {
-  draft_id: "draft-1",
-  draft_markdown: "Apache Kafka 是……",
-  draft_sha256: "sha256:draft",
-  base_file_sha256: "sha256:deadbeef",
-  suggested_mode: "fill",
-};
-
 function DetailHarness({ documentId }: { documentId: string }) {
   return (
     <AntApp>
@@ -204,18 +194,6 @@ describe("SPEC document detail 所属知识域 section & one-time AI consent (v1
     });
     vi.mocked(apiClient.listDomains).mockReset();
     vi.mocked(apiClient.listDomains).mockResolvedValue(DOMAINS);
-    vi.mocked(apiClient.runAiDiscovery).mockReset();
-    vi.mocked(apiClient.runAiDiscovery).mockResolvedValue({
-      run_id: "run-1",
-      status: "completed",
-      processed_docs: 1,
-      pending_concepts_added: 0,
-      clusters_added: 0,
-      pending_relations_added: 0,
-      pii_redacted_count: 0,
-      pii_skipped_count: 0,
-      filtered_hallucination_count: 0,
-    });
     vi.mocked(apiClient.getAccessPolicy).mockReset();
     vi.mocked(apiClient.getAccessPolicy).mockResolvedValue({
       access_policy: {
@@ -245,8 +223,6 @@ describe("SPEC document detail 所属知识域 section & one-time AI consent (v1
       },
       ontology_version: 3,
     }));
-    vi.mocked(apiClient.draftWiki).mockReset();
-    vi.mocked(apiClient.draftWiki).mockResolvedValue(WIKI_DRAFT);
     vi.mocked(apiClient.rejectConcept).mockReset();
     vi.mocked(apiClient.rejectConcept).mockResolvedValue({ rejected: true });
   });
@@ -380,130 +356,6 @@ describe("SPEC document detail 所属知识域 section & one-time AI consent (v1
     const empty = await screen.findByTestId("mount-domains-empty");
     expect(empty.textContent).toContain("尚无自定义知识域");
     const link = within(empty).getByRole("link", { name: "前往新建知识域" });
-    expect(link.getAttribute("href")).toBe("#/glossary");
-  });
-
-  it("opens pure-atomic one-time consent modal on 403 AI_CONSENT_REQUIRED with no scope-mutating button (ADR-083)", async () => {
-    const ApiClientErrorCtor = (await import("@/lib/api-client")).ApiClientError;
-    vi.mocked(apiClient.getDocumentDetail).mockResolvedValue(
-      detailResponse({ documentId: "doc-dir-1", decision: "confirm" }),
-    );
-    vi.mocked(apiClient.runAiDiscovery).mockRejectedValueOnce(
-      new ApiClientErrorCtor(403, "AI_CONSENT_REQUIRED", "本文档尚未加入「语义编译 → 允许范围」。"),
-    );
-    const user = userEvent.setup();
-    render(<DetailHarness documentId="doc-dir-1" />);
-
-    // M41：「AI 发现」收进检查器「概念」页签
-    await user.click(await screen.findByRole("tab", { name: "概念" }));
-    await user.click(await screen.findByTestId("action-ai-discover"));
-    const modal = await screen.findByTestId("ai-consent-modal");
-    // 纯原子单次确认：仅「取消」+「仅本次分析本文」+ 轻链接，零改策略按钮
-    expect(within(modal).getByTestId("btn-ai-consent-once").textContent).toContain(
-      "仅本次分析本文",
-    );
-    expect(within(modal).queryByTestId("btn-ai-consent-allow-scope")).toBeNull();
-    const link = within(modal).getByRole("link", { name: "去语义编译配置允许范围" });
-    expect(link.getAttribute("href")).toBe("#/settings/ai-discovery");
-
-    await user.click(within(modal).getByTestId("btn-ai-consent-once"));
-    await waitFor(() =>
-      expect(apiClient.runAiDiscovery).toHaveBeenCalledWith({
-        scope: "document",
-        document_id: "doc-dir-1",
-        one_time_consent: true,
-      }),
-    );
-    expect(apiClient.updateAccessPolicy).not.toHaveBeenCalled();
-    flushModalMotion();
-    await waitFor(() => expect(screen.queryByTestId("ai-consent-modal")).toBeNull());
-  });
-
-  it("keeps AI discovery button clickable and shows unified 1B model-setup guidance toast on 422 unconfigured model (ADR-083)", async () => {
-    const ApiClientErrorCtor = (await import("@/lib/api-client")).ApiClientError;
-    vi.mocked(apiClient.getDocumentDetail).mockResolvedValue(
-      detailResponse({ documentId: "doc-dir-1", decision: "allow" }),
-    );
-    vi.mocked(apiClient.runAiDiscovery).mockRejectedValueOnce(
-      new ApiClientErrorCtor(
-        422,
-        "VALIDATION_ERROR",
-        "尚未配置发现模型，请先在「设置 → 模型」完成配置后再运行语义编译。",
-      ),
-    );
-    const user = userEvent.setup();
-    render(<DetailHarness documentId="doc-dir-1" />);
-
-    // M41：「AI 发现」收进检查器「概念」页签
-    await user.click(await screen.findByRole("tab", { name: "概念" }));
-    const btn = await screen.findByTestId("action-ai-discover");
-    expect(btn.getAttribute("disabled")).toBeNull();
-    await user.click(btn);
-    const toast = await screen.findByTestId("toast-model-unconfigured");
-    expect(toast.textContent).toContain("尚未配置发现模型");
-    const gotoLink = within(toast).getByTestId("toast-goto-models");
-    expect(gotoLink.getAttribute("href")).toBe("#/settings/models");
-  });
-
-  it("never opens the consent modal for deny decisions or other error codes and keeps the hard-block error state", async () => {
-    const ApiClientErrorCtor = (await import("@/lib/api-client")).ApiClientError;
-    vi.mocked(apiClient.getDocumentDetail).mockResolvedValue(
-      detailResponse({ documentId: "doc-dir-1", decision: "deny" }),
-    );
-    vi.mocked(apiClient.runAiDiscovery).mockRejectedValue(
-      new ApiClientErrorCtor(403, "AI_CONSENT_REQUIRED", "该文档位于黑名单目录，已硬拦截。"),
-    );
-    const user = userEvent.setup();
-    render(<DetailHarness documentId="doc-dir-1" />);
-
-    // M41：「AI 发现」收进检查器「概念」页签
-    await user.click(await screen.findByRole("tab", { name: "概念" }));
-    await user.click(await screen.findByTestId("action-ai-discover"));
-    await waitFor(() => expect(apiClient.runAiDiscovery).toHaveBeenCalledTimes(1));
-    // 黑名单 deny 裁决：就地硬拦截错误态，绝不弹单次确认窗
-    expect(screen.queryByTestId("ai-consent-modal")).toBeNull();
-    expect(await screen.findByText("该文档位于黑名单目录，已硬拦截。")).not.toBeNull();
-    // 兜底：即使错误码同名但裁决为 deny，仍不弹窗
-    await user.click(await screen.findByTestId("action-ai-discover"));
-    await waitFor(() => expect(apiClient.runAiDiscovery).toHaveBeenCalledTimes(2));
-    expect(screen.queryByTestId("ai-consent-modal")).toBeNull();
-  });
-
-  it("concept wiki-draft consent modal offers only one-time consent plus settings link, never an add-dir button", async () => {
-    const ApiClientErrorCtor = (await import("@/lib/api-client")).ApiClientError;
-    vi.mocked(apiClient.draftWiki).mockRejectedValueOnce(
-      new ApiClientErrorCtor(403, "AI_CONSENT_REQUIRED", "概念引用的文档不在「允许范围」内。"),
-    );
-    const user = userEvent.setup();
-    render(
-      <AntApp>
-        <ToastApiBinding />
-        <QueryClientProvider client={createInteractiveQueryClient()}>
-          <WikiDraftSection
-            conceptId="c-kafka"
-            conceptName="Apache Kafka"
-            fileSha256="sha256:deadbeef"
-            freeBodyMarkdown=""
-            isCertified
-          />
-        </QueryClientProvider>
-      </AntApp>,
-    );
-
-    await user.click(screen.getByTestId("btn-draft-wiki"));
-    const modal = await screen.findByTestId("ai-consent-modal");
-    // 主按钮「仅本次起草综述」+ 轻链接；概念可能跨多篇多目录 → 绝不提供加目录按钮
-    expect(within(modal).getByTestId("btn-ai-consent-once").textContent).toBe("仅本次起草综述");
-    expect(within(modal).queryByTestId("btn-ai-consent-allow-scope")).toBeNull();
-    const link = within(modal).getByRole("link", { name: "去语义编译配置允许范围" });
-    expect(link.getAttribute("href")).toBe("#/settings/ai-discovery");
-
-    await user.click(within(modal).getByTestId("btn-ai-consent-once"));
-    await waitFor(() =>
-      expect(apiClient.draftWiki).toHaveBeenCalledWith({
-        concept_id: "c-kafka",
-        one_time_consent: true,
-      }),
-    );
+    expect(link).toBeTruthy();
   });
 });

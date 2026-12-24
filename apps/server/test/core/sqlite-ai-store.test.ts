@@ -139,8 +139,6 @@ describe("core/sqlite v1.4.0 schema & rebuild boundary (contract 06 §5.1–§5.
       expect(indexNames).toContain("idx_concepts_mcp_gate");
       expect(indexNames).toContain("idx_pending_origin");
       expect(indexNames).toContain("idx_ai_runs_task_started");
-      expect(indexNames).toContain("idx_pending_rel_source");
-      expect(indexNames).toContain("idx_pending_rel_target");
       expect(indexNames).toContain("idx_ai_audit_created_at");
 
       const tableNames = (
@@ -200,21 +198,6 @@ describe("core/sqlite v1.4.0 schema & rebuild boundary (contract 06 §5.1–§5.
         "INSERT INTO ai_runs (run_id, idempotency_key, task_type, status, started_at) VALUES ('run-1', 'idem-1', 'discovery', 'completed', '2026-12-03T00:00:00.000Z')",
       )
       .run();
-    seed
-      .prepare(
-        "INSERT INTO synonym_clusters (cluster_id, run_id, target_mode, primary_key, member_pending_keys_json, created_at) VALUES ('cl-1', 'run-1', 'merge_pending', 'llm-1', '[\"llm-1\"]', '2026-12-03T00:00:00.000Z')",
-      )
-      .run();
-    seed
-      .prepare(
-        "INSERT INTO pending_relations (pending_rel_id, run_id, source_ref_kind, source_ref, source_name, target_ref_kind, target_ref, target_name, relation_type, rationale, created_at) VALUES ('pr-1', 'run-1', 'pending', 'llm-1', '云端候选', 'pending', 'llm-1', '云端候选', 'RELATED_TO', '同候选自相关占位', '2026-12-03T00:00:00.000Z')",
-      )
-      .run();
-    seed
-      .prepare(
-        "INSERT INTO wiki_drafts (draft_id, concept_id, run_id, draft_markdown, draft_sha256, base_file_sha256, suggested_mode, created_at) VALUES ('wd-1', 'concept-1', 'run-1', '草稿', 'sha256:draft', 'sha256:base', 'fill', '2026-12-03T00:00:00.000Z')",
-      )
-      .run();
     seed.close();
 
     store.appendAiAuditLog({
@@ -251,57 +234,11 @@ describe("core/sqlite v1.4.0 schema & rebuild boundary (contract 06 §5.1–§5.
       expect(countByOrigin.llm_discovery ?? 0).toBe(1);
 
       expect((check.prepare("SELECT COUNT(*) n FROM ai_runs").get() as { n: number }).n).toBe(1);
-      expect(
-        (check.prepare("SELECT COUNT(*) n FROM synonym_clusters").get() as { n: number }).n,
-      ).toBe(1);
-      expect(
-        (check.prepare("SELECT COUNT(*) n FROM pending_relations").get() as { n: number }).n,
-      ).toBe(1);
-      expect((check.prepare("SELECT COUNT(*) n FROM wiki_drafts").get() as { n: number }).n).toBe(
-        1,
-      );
       expect((check.prepare("SELECT COUNT(*) n FROM ai_audit_logs").get() as { n: number }).n).toBe(
         1,
       );
       // 运行流水（sync_logs）跨重建保留
       expect((check.prepare("SELECT COUNT(*) n FROM sync_logs").get() as { n: number }).n).toBe(1);
-    } finally {
-      check.close();
-    }
-  });
-
-  it("prunes superseded llm_discovery pending on rebuild (confirmed names/aliases and rejected fingerprints)", async () => {
-    const { realDir } = makeVault();
-    seedCertifiedConceptPage(realDir, "Apache Kafka", ["卡夫卡"]);
-    seedDecisions(realDir, "噪音词");
-    const store = trackedStore(realDir);
-    await store.rebuildFromDisk();
-
-    const seed = openRawDb(realDir);
-    const insertLlm = seed.prepare(
-      "INSERT INTO pending_concepts (pending_key, origin, run_id, name, normalized_name, evidence_json, discovered_at) VALUES (?, 'llm_discovery', 'run-1', ?, ?, '[]', '2026-12-03T00:00:00.000Z')",
-    );
-    insertLlm.run("llm-confirmed", "apache   kafka", normalizeTerm("apache   kafka"));
-    insertLlm.run("llm-alias", "卡夫卡", normalizeTerm("卡夫卡"));
-    insertLlm.run(
-      "llm-fullwidth",
-      "ＡＰＡＣＨＥ　ＫＡＦＫＡ",
-      normalizeTerm("ＡＰＡＣＨＥ　ＫＡＦＫＡ"),
-    );
-    insertLlm.run("llm-rejected", "噪音词", normalizeTerm("噪音词"));
-    insertLlm.run("llm-fresh", "死信队列", normalizeTerm("死信队列"));
-    seed.close();
-
-    await store.rebuildFromDisk();
-
-    const check = openRawDb(realDir);
-    try {
-      const remaining = (
-        check
-          .prepare("SELECT pending_key FROM pending_concepts WHERE origin = 'llm_discovery'")
-          .all() as Array<{ pending_key: string }>
-      ).map((row) => row.pending_key);
-      expect(remaining).toEqual(["llm-fresh"]);
     } finally {
       check.close();
     }

@@ -1,18 +1,15 @@
 import {
   API_PATHS,
   BatchPendingKeysRequestSchema,
-  ClusterAcceptRequestSchema,
   ConfirmConceptRequestSchema,
   CreateConceptRequestSchema,
   ListConceptsQuerySchema,
   RejectConceptRequestSchema,
   StashPendingConceptRequestSchema,
   UpdateConceptRequestSchema,
-  WikiApplyRequestSchema,
 } from "@cheeses/shared";
 import { Hono } from "hono";
 import type { ActivityService, TalosGovernanceGate } from "../domains/governance/index.js";
-import type { ProposalService } from "../domains/ontology/proposal-service.js";
 import type { OntologyService } from "../domains/ontology/service.js";
 import type { SearchService } from "../domains/search/service.js";
 import { type AppEnv, parseJsonBody, parseQuery } from "./helpers.js";
@@ -21,7 +18,6 @@ import { requireLocalOwner } from "./middleware/auth.js";
 export function createConceptRoutes(
   ontology: OntologyService,
   search: SearchService,
-  proposals: ProposalService,
   activity: ActivityService,
   talos?: TalosGovernanceGate,
 ) {
@@ -44,7 +40,7 @@ export function createConceptRoutes(
     })
     .post(API_PATHS.CONCEPTS_PENDING, async (c) => {
       const body = await parseJsonBody(c, StashPendingConceptRequestSchema);
-      const result = await proposals.stashPendingConcept(body, requireLocalOwner(c.get("auth")));
+      const result = await ontology.stashPendingConcept(body, requireLocalOwner(c.get("auth")));
       return c.json(result, 200);
     })
     .get(API_PATHS.CONCEPT_PENDING_BY_KEY, (c) => {
@@ -64,7 +60,7 @@ export function createConceptRoutes(
     })
     .post(API_PATHS.CONCEPTS_BATCH_CONFIRM, async (c) => {
       const body = await parseJsonBody(c, BatchPendingKeysRequestSchema);
-      const result = await proposals.batchConfirmPendingConcepts(
+      const result = await ontology.batchConfirmPendingConcepts(
         body,
         requireLocalOwner(c.get("auth")),
       );
@@ -72,33 +68,10 @@ export function createConceptRoutes(
     })
     .post(API_PATHS.CONCEPTS_BATCH_REJECT, async (c) => {
       const body = await parseJsonBody(c, BatchPendingKeysRequestSchema);
-      const result = await proposals.batchRejectPendingConcepts(
+      const result = await ontology.batchRejectPendingConcepts(
         body,
         requireLocalOwner(c.get("auth")),
       );
-      return c.json(result, 200);
-    })
-    .post(API_PATHS.CONCEPT_CLUSTER_ACCEPT, async (c) => {
-      const auth = requireLocalOwner(c.get("auth"));
-      const clusterId = c.req.param("cluster_id");
-      const body = await parseJsonBody(c, ClusterAcceptRequestSchema);
-      const gate = talos?.gateClusterAccept(clusterId, body, auth);
-      if (gate?.queued) return c.json(gate, 202);
-      const result = await proposals.acceptCluster(clusterId, body, auth);
-      return c.json(result, 200);
-    })
-    .post(API_PATHS.CONCEPT_CLUSTER_SPLIT, async (c) => {
-      const clusterId = c.req.param("cluster_id");
-      const result = await proposals.splitCluster(clusterId, requireLocalOwner(c.get("auth")));
-      return c.json(result, 200);
-    })
-    .post(API_PATHS.CONCEPT_WIKI_APPLY, async (c) => {
-      const auth = requireLocalOwner(c.get("auth"));
-      const id = c.req.param("id");
-      const body = await parseJsonBody(c, WikiApplyRequestSchema);
-      const gate = talos?.gateWikiApply(id, body, auth);
-      if (gate?.queued) return c.json(gate, 202);
-      const result = await ontology.applyWikiDraft(id, body, auth);
       return c.json(result, 200);
     })
     .get(API_PATHS.CONCEPT_WAKEUP, (c) => {

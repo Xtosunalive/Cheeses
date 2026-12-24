@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { resolveConceptEmptyVariant } from "@/features/glossary/ConceptEmptyState";
 import { ConceptsOverview } from "@/features/glossary/ConceptsOverview";
-import { GlossaryAssistEntry } from "@/features/glossary/GlossaryAssistEntry";
 import { GlossaryWorkspace } from "@/features/glossary/GlossaryWorkspace";
 import { apiClient } from "@/lib/api-client";
 import { AuthProvider } from "@/lib/auth-context";
@@ -221,14 +220,6 @@ function renderOverview(props?: Partial<ComponentProps<typeof ConceptsOverview>>
   return { onFiltersChange };
 }
 
-function renderAssistEntry(domainId?: string) {
-  render(
-    <Harness>
-      <GlossaryAssistEntry domainId={domainId} onOpenCertified={vi.fn()} />
-    </Harness>,
-  );
-}
-
 async function openGroupMenu(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByTestId("concept-group-switcher"));
   return screen.findByRole("menu");
@@ -275,29 +266,11 @@ describe("v3.5 M32 概念库信息架构收敛（ADR-110）", () => {
       return { domain, ontology_version: storedDomains.ontology_version };
     });
     vi.mocked(apiClient.listOrgUsers).mockResolvedValue({ users: [], accounts: [] });
-    vi.mocked(apiClient.listPendingRelations).mockResolvedValue({ items: [], total: 0 });
     vi.mocked(apiClient.listConceptTypes).mockResolvedValue({
       items: CONCEPT_TYPES,
       ontology_version: 2,
     });
     vi.mocked(apiClient.listAliasGlossary).mockResolvedValue({ items: [], ontology_version: 1 });
-    vi.mocked(apiClient.fetchCleanupList).mockResolvedValue({
-      items: [],
-      total: 7,
-      scanned_at: SCANNED_AT,
-    });
-    vi.mocked(apiClient.scanDedupeCandidates).mockResolvedValue({
-      items: [],
-      total: 0,
-      ambiguous_count: 0,
-      scanned_at: SCANNED_AT,
-    });
-    vi.mocked(apiClient.fetchRelationSuggestions).mockResolvedValue({
-      items: [],
-      total: 0,
-      allowed_relation_types: [],
-      scanned_at: SCANNED_AT,
-    });
     vi.mocked(apiClient.listConcepts).mockImplementation(async (query) => {
       if (query?.domain_id === "dom-empty") return EMPTY_RESPONSE;
       // 搜索词不命中任何概念（计数不受 q 影响）
@@ -370,68 +343,6 @@ describe("v3.5 M32 概念库信息架构收敛（ADR-110）", () => {
       expect(screen.queryByTestId("concepts-overview")).toBeNull();
       await user.click(screen.getByTestId("btn-open-concept-types-drawer"));
       expect(await screen.findByTestId("concept-types-drawer")).toBeTruthy();
-    });
-  });
-
-  describe("验 2：工具栏「治理 ▾」", () => {
-    it("折叠态 0 角标；进页面与展开菜单均不触发去重 / 建图扫描；清理清单计数仅在菜单展开时查询", async () => {
-      const user = userEvent.setup();
-      renderAssistEntry();
-
-      const trigger = screen.getByTestId("btn-open-governance-menu");
-      expect(trigger.querySelector(".ant-badge")).toBeNull();
-      expect(apiClient.fetchCleanupList).not.toHaveBeenCalled();
-      expect(apiClient.scanDedupeCandidates).not.toHaveBeenCalled();
-      expect(apiClient.fetchRelationSuggestions).not.toHaveBeenCalled();
-
-      await user.click(trigger);
-      expect((await screen.findByTestId("governance-cleanup-count")).textContent).toBe("7");
-      await waitFor(() => expect(apiClient.fetchCleanupList).toHaveBeenCalledTimes(1));
-      expect(apiClient.scanDedupeCandidates).not.toHaveBeenCalled();
-      expect(apiClient.fetchRelationSuggestions).not.toHaveBeenCalled();
-
-      // 计数与清理清单抽屉共用同一查询缓存键
-      expect(vi.mocked(apiClient.fetchCleanupList).mock.calls).toHaveLength(1);
-
-      // 去重仍只在点开面板时扫描
-      await user.click(screen.getByTestId("btn-open-dedupe-drawer"));
-      expect(await screen.findByTestId("dedupe-drawer")).toBeTruthy();
-      await waitFor(() => expect(apiClient.scanDedupeCandidates).toHaveBeenCalledTimes(1));
-      expect(apiClient.fetchRelationSuggestions).not.toHaveBeenCalled();
-    });
-
-    it("域内菜单行标「按需扫描 / 当前域」，清理清单标「全库」加计数；全部概念下不标作用域；文案无算法表述", async () => {
-      const user = userEvent.setup();
-      renderAssistEntry("dom-eng");
-      await user.click(screen.getByTestId("btn-open-governance-menu"));
-      const menu = await screen.findByRole("menu");
-      expect(within(menu).getAllByText("按需扫描")).toHaveLength(2);
-      expect(within(menu).getAllByText("当前域")).toHaveLength(2);
-      expect(within(menu).getAllByText("全库")).toHaveLength(1);
-      expect(within(menu).getByTestId("governance-cleanup-count").textContent).toBe("7");
-      expect(menu.textContent).not.toMatch(/智能|向量|置信度|相似度/);
-
-      cleanup();
-      renderAssistEntry();
-      await user.click(screen.getByTestId("btn-open-governance-menu"));
-      const globalMenu = await screen.findByRole("menu");
-      expect(within(globalMenu).getAllByText("按需扫描")).toHaveLength(2);
-      expect(within(globalMenu).queryByText("当前域")).toBeNull();
-      expect(within(globalMenu).queryByText("全库")).toBeNull();
-    });
-
-    it("清理清单请求失败时不显示数字（不伪装 0）", async () => {
-      vi.mocked(apiClient.fetchCleanupList).mockRejectedValue(new Error("网络异常"));
-      const user = userEvent.setup();
-      renderAssistEntry();
-
-      await user.click(screen.getByTestId("btn-open-governance-menu"));
-      await screen.findByTestId("btn-open-cleanup-drawer");
-      await waitFor(() => expect(apiClient.fetchCleanupList).toHaveBeenCalledTimes(1));
-      await waitFor(() =>
-        expect(vi.mocked(apiClient.fetchCleanupList).mock.results[0]?.value).rejects.toThrow(),
-      );
-      expect(screen.queryByTestId("governance-cleanup-count")).toBeNull();
     });
   });
 

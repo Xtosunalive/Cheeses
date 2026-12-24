@@ -19,8 +19,6 @@ import { runM4SearchSuite } from "./api-sections/m4-search.js";
 import { runM4WakeupSuite } from "./api-sections/m4-wakeup.js";
 import { runM5SyncBlacklistSuite } from "./api-sections/m5-sync-blacklist.js";
 import { runM6HomonymGroupingSmokeSuite } from "./api-sections/m6-homonym-grouping-smoke.js";
-import { runM8ZonesPiiSecuritySuite } from "./api-sections/m8-zones-pii-security.js";
-import { runM9AiDiscoveryWikiSuite } from "./api-sections/m9-ai-discovery-wiki.js";
 import {
   runIncrementalContractSuite,
   runSecurityBoundarySuite,
@@ -166,19 +164,6 @@ export async function runApiE2E(): Promise<{
   // 与 200 篇脱敏笔记轻量冒烟验证（漂移 ≤ 2s、⌘K ≤ 200ms）
   // -------------------------------------------------------------------------
   await runM6HomonymGroupingSmokeSuite(runCase);
-
-  // -------------------------------------------------------------------------
-  // M8新增段（剧本 10 / GitHub #11）：生长型逻辑知识域授权、模型连通 0 明文、
-  // 统一审计流水与 PII 双模式对抗（未授权 403 / 自动跳过 / 自动脱敏还原）
-  // -------------------------------------------------------------------------
-  await runM8ZonesPiiSecuritySuite(runCase);
-
-  // -------------------------------------------------------------------------
-  // M9新增段（剧本 11 + 12 / GitHub #12）：两阶段 LLM 发现全链（围栏出域 / 防幻觉门 /
-  // decisions.yaml 指纹 / 坏 JSON 回喂 / PII 双模式 / 增量水位）、同义归并与候选关系审核、
-  // Wiki 起草 CAS 双指纹落盘与 AI 偏好契约（各自独立隔离库）
-  // -------------------------------------------------------------------------
-  await runM9AiDiscoveryWikiSuite(runCase);
 
   const passed = results.filter((r) => r.passed).length;
   const failed = results.length - passed;

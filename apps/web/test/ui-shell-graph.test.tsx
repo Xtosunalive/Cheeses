@@ -315,7 +315,6 @@ describe("SPEC shell, graph and toast-era notification contracts", () => {
     expect(html).toContain("分组");
     expect(html).toContain("按知识域");
     expect(html).not.toContain("按知识域（默认）");
-    expect(html).toContain('data-testid="btn-open-governance-menu"');
     expect(html).toContain('data-testid="btn-create-concept"');
     expect(html).not.toContain('data-testid="btn-open-concept-types-drawer"');
     expect(html).not.toContain('data-testid="btn-open-alias-glossary-drawer"');

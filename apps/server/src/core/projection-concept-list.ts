@@ -50,7 +50,7 @@ export function resolveConceptEffectiveDomainIds(
   return effectiveDomainIds;
 }
 
-export function relationsForConcept(
+function relationsForConcept(
   source: Pick<ProjectionSource, "relationsById">,
   conceptId: string,
 ): RuntimeRelation[] {

@@ -3,7 +3,6 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import {
   API_PATHS,
-  DiscoveryRunResponseSchema,
   ERROR_REGISTRY,
   ErrorCodeSchema,
   McpTokenCreateRequestSchema,
@@ -323,28 +322,6 @@ describe("M18 shared 契约面自检（Wave 2 消费面）", () => {
     expect(ErrorCodeSchema.options).toContain("AI_OUTPUT_TRUNCATED");
     expect(ERROR_REGISTRY.AI_OUTPUT_TRUNCATED.status).toBe(502);
     expect(ERROR_REGISTRY.AI_OUTPUT_TRUNCATED.userMessage.length).toBeGreaterThan(0);
-  });
-
-  it("adds optional non-negative incomplete_batches to DiscoveryRunResponse", () => {
-    const base = {
-      run_id: "run-1",
-      status: "completed",
-      processed_docs: 1,
-      pending_concepts_added: 0,
-      clusters_added: 0,
-      pending_relations_added: 0,
-      pii_redacted_count: 0,
-      pii_skipped_count: 0,
-      filtered_hallucination_count: 0,
-    };
-    // 缺省语义为 0（既有响应构造方零破坏）
-    expect(DiscoveryRunResponseSchema.parse({ ...base }).incomplete_batches).toBeUndefined();
-    expect(
-      DiscoveryRunResponseSchema.parse({ ...base, incomplete_batches: 2 }).incomplete_batches,
-    ).toBe(2);
-    expect(DiscoveryRunResponseSchema.safeParse({ ...base, incomplete_batches: -1 }).success).toBe(
-      false,
-    );
   });
 
   it("locks the multi-named MCP token API contract schemas", () => {

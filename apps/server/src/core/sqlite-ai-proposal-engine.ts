@@ -1,20 +1,10 @@
-import type {
-  AiAuditLog,
-  AiRun,
-  Evidence,
-  NewAiAuditLog,
-  PendingConcept,
-  PendingRelation,
-  SynonymCluster,
-  WikiDraft,
-} from "@cheeses/shared";
+import type { AiAuditLog, AiRun, Evidence, NewAiAuditLog, PendingConcept } from "@cheeses/shared";
 import type Database from "better-sqlite3";
 import {
   appendAiAuditLogOp,
   listRecentAiRunsOp,
   listRecentAuditLogsOp,
   pruneExpiredAuditLogsOp,
-  pruneSupersededLlmPendingsOp,
   readDocumentPiiMarksOp,
   upsertPendingOp,
 } from "./sqlite-ai-ops.js";
@@ -26,29 +16,7 @@ import {
   markEvidenceRunsInterruptedOp,
   updateAiRunStatusOp,
 } from "./sqlite-ai-runs-ops.js";
-import {
-  type PendingRelationUpsert,
-  deletePendingRelationOp,
-  deletePendingRelationsTouchingRefOp,
-  getPendingRelationOp,
-  insertPendingRelationOp,
-  listPendingRelationsOp,
-  promotePendingRelationEndpointOp,
-  updatePendingRelationEvidenceOp,
-} from "./sqlite-pending-relation-ops.js";
-import {
-  deleteClustersTouchingPendingsOp,
-  deleteSynonymClusterOp,
-  deleteWikiDraftOp,
-  getWikiDraftByConceptOp,
-  getWikiDraftOp,
-  insertSynonymClusterOp,
-  listAllPendingRowsOp,
-  listSynonymClustersOp,
-  purgeExpiredWikiDraftsOp,
-  updatePendingEvidenceOp,
-  upsertWikiDraftOp,
-} from "./sqlite-proposal-ops.js";
+import { listAllPendingRowsOp, updatePendingEvidenceOp } from "./sqlite-proposal-ops.js";
 
 /**
  * `.cheeses/index.sqlite` M9 AI 提案与 AI 运行态写读原语组合件（契约 06 §5.2/§5.3）：
@@ -92,17 +60,6 @@ export class SqliteAiProposalEngine {
   /** 已持久化文档 PII 系统标记（ADR-056：关闭检测/重启重建时保留既有标记）。 */
   readDocumentPiiMarks = () => readDocumentPiiMarksOp(this.getDb());
 
-  /** 重建后剔除已被确认/驳回覆盖的 llm_discovery 候选；返回删除行数。 */
-  pruneSupersededLlmPendings = (
-    certifiedNormalizedNames: ReadonlySet<string>,
-    rejectedConceptNormalizedNames: ReadonlySet<string>,
-  ): number =>
-    pruneSupersededLlmPendingsOp(
-      this.getDb(),
-      certifiedNormalizedNames,
-      rejectedConceptNormalizedNames,
-    );
-
   // --- pending_concepts 全量回读与事务级清理 ---
 
   /** 全量 pending 行回读（重建后回填内存镜像 / 管线增量去重共用；含 M9 扩列字段）。 */
@@ -113,103 +70,14 @@ export class SqliteAiProposalEngine {
     updatePendingEvidenceOp(this.getDb(), pendingKey, JSON.stringify(evidence));
   };
 
-  /** 事务内追加 pending 概念并同步清理指向它的归并组残留（采纳/合并路径共用）。 */
-  insertPendingWithClusterCleanup = (
-    item: PendingConcept,
-    pendingKeysToCleanup: readonly string[],
-  ): void => {
-    this.tx(() => {
-      upsertPendingOp(this.getDb(), item);
-      deleteClustersTouchingPendingsOp(this.getDb(), pendingKeysToCleanup);
-    });
-  };
-
-  /** 事务内批量删除 pending 候选并清理引用它们的归并组与候选关系（防悬空引用）。 */
+  /** 事务内批量删除 pending 候选（防悬空引用）。 */
   removePendingsWithCascade = (pendingKeys: readonly string[]): void => {
     this.tx(() => {
       for (const key of pendingKeys) {
         this.getDb().prepare("DELETE FROM pending_concepts WHERE pending_key = ?").run(key);
-        deletePendingRelationsTouchingRefOp(this.getDb(), key);
       }
-      deleteClustersTouchingPendingsOp(this.getDb(), pendingKeys);
     });
   };
-
-  /** 候选概念确认落盘后升级 pending_relations 端点为正式概念 ID 并清理涉及的归并组（单事务）。 */
-  promotePendingEndpoint = (pendingKey: string, conceptId: string, conceptName: string): void => {
-    this.tx(() => {
-      promotePendingRelationEndpointOp(this.getDb(), pendingKey, conceptId, conceptName);
-      deleteClustersTouchingPendingsOp(this.getDb(), [pendingKey]);
-    });
-  };
-
-  /**
-   * P2（评审项）归并采纳原子化：成员候选级联清理 → 涉及归并组清理 → 合并主词回写 →
-   * 本集群删除，全部包进单个事务（任一步失败整体回滚，杜绝「成员已删、主词未回写」
-   * 的中间态假空）。
-   */
-  applyClusterMergePending = (
-    merged: PendingConcept,
-    memberKeys: readonly string[],
-    clusterId: string,
-  ): void => {
-    this.tx(() => {
-      for (const key of memberKeys) {
-        this.getDb().prepare("DELETE FROM pending_concepts WHERE pending_key = ?").run(key);
-        deletePendingRelationsTouchingRefOp(this.getDb(), key);
-      }
-      deleteClustersTouchingPendingsOp(this.getDb(), memberKeys);
-      upsertPendingOp(this.getDb(), merged);
-      deleteSynonymClusterOp(this.getDb(), clusterId);
-    });
-  };
-
-  // --- synonym_clusters（阶段 2 同义归并建议） ---
-
-  insertSynonymCluster = (cluster: SynonymCluster): void => {
-    insertSynonymClusterOp(this.getDb(), cluster);
-  };
-
-  listSynonymClusters = (): SynonymCluster[] => listSynonymClustersOp(this.getDb());
-
-  deleteSynonymCluster = (clusterId: string): boolean =>
-    deleteSynonymClusterOp(this.getDb(), clusterId);
-
-  // --- pending_relations（AI 待确认候选关系；图谱主画布 0 渲染） ---
-
-  insertPendingRelation = (rel: PendingRelationUpsert): void => {
-    insertPendingRelationOp(this.getDb(), rel);
-  };
-
-  listPendingRelations = (): PendingRelation[] => listPendingRelationsOp(this.getDb());
-
-  getPendingRelation = (pendingRelId: string): PendingRelation | null =>
-    getPendingRelationOp(this.getDb(), pendingRelId);
-
-  deletePendingRelation = (pendingRelId: string): boolean =>
-    deletePendingRelationOp(this.getDb(), pendingRelId);
-
-  /** 候选关系证据路径保鲜（#76）：仅回写 `evidence_json`，其余列不动。 */
-  updatePendingRelationEvidence = (pendingRelId: string, evidence: readonly Evidence[]): void => {
-    updatePendingRelationEvidenceOp(this.getDb(), pendingRelId, JSON.stringify(evidence));
-  };
-
-  // --- wiki_drafts（LLM Wiki 概念页正文预览草稿，含 CAS 双指纹） ---
-
-  upsertWikiDraft = (draft: WikiDraft): void => {
-    upsertWikiDraftOp(this.getDb(), draft);
-  };
-
-  getWikiDraftByConcept = (conceptId: string): WikiDraft | null =>
-    getWikiDraftByConceptOp(this.getDb(), conceptId);
-
-  getWikiDraft = (draftId: string): WikiDraft | null => getWikiDraftOp(this.getDb(), draftId);
-
-  deleteWikiDraft = (draftId: string): boolean => deleteWikiDraftOp(this.getDb(), draftId);
-
-  /** v2.1 M19：清退超龄 Wiki 草稿（契约 06 §5.6），返回删除行数。 */
-  purgeExpiredWikiDrafts = (ttlDays: number): number =>
-    purgeExpiredWikiDraftsOp(this.getDb(), ttlDays);
 
   // --- ai_runs 写入与增量水位 ---
 

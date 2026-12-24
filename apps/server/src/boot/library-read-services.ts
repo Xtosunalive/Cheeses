@@ -195,9 +195,6 @@ export function createLibraryReadServices(deps: {
     get evidenceOrganizeRunner() {
       return evidenceWiring.runner;
     },
-    get evidenceHistorySupplement() {
-      return evidenceWiring.historySupplement;
-    },
     ...passagesStack,
   };
 }

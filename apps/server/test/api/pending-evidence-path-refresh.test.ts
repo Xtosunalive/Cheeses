@@ -61,20 +61,6 @@ describe("pending evidence path stays aligned with the live source document (#76
       };
       seedPending(services.store, "产品化自我介绍框架", snapshot);
       seedPending(services.store, "面试复盘方法", snapshot);
-      services.store.insertPendingRelation({
-        pending_rel_id: "pr-evidence-path",
-        run_id: "run-evidence-path",
-        source_ref_kind: "pending",
-        source_ref: "产品化自我介绍框架",
-        source_name: "产品化自我介绍框架",
-        target_ref_kind: "pending",
-        target_ref: "面试复盘方法",
-        target_name: "面试复盘方法",
-        relation_type: "RELATED_TO",
-        rationale: "同篇材料的语义关联。",
-        evidence: [{ ...snapshot, locator: "L3", excerpt: EXCERPT }],
-        created_at: "2026-01-01T00:00:00.000Z",
-      });
 
       // 移动前再扫一轮：无路径变化，不得产生任何回写（发现时间保持不变）
       await services.documents.scanLibrary();
@@ -103,11 +89,6 @@ describe("pending evidence path stays aligned with the live source document (#76
         },
       ]);
       expect(row.discovered_at).toBe(discoveredBefore);
-      expect(
-        db
-          .prepare("SELECT evidence_json FROM pending_relations WHERE pending_rel_id = ?")
-          .get("pr-evidence-path"),
-      ).toMatchObject({ evidence_json: expect.stringContaining(NEW_REL) });
 
       // 内存镜像与派生读表同源
       expect(services.store.getPendingConcept("产品化自我介绍框架")?.evidence[0]).toMatchObject({
@@ -115,9 +96,6 @@ describe("pending evidence path stays aligned with the live source document (#76
         content_hash: snapshot.content_hash,
         locator: "L3",
         excerpt: EXCERPT,
-      });
-      expect(services.store.getPendingRelation("pr-evidence-path")?.evidence[0]).toMatchObject({
-        relative_path: NEW_REL,
       });
 
       // 幂等：再扫一轮不再改动发现时间

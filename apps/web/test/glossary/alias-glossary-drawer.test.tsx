@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 import { AliasGlossaryDrawer } from "@/features/glossary/AliasGlossaryDrawer";
-import { GlossaryAssistEntry } from "@/features/glossary/GlossaryAssistEntry";
 import { GlossaryDomainSidebar } from "@/features/glossary/GlossaryDomainSidebar";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { AuthProvider } from "@/lib/auth-context";
@@ -114,10 +113,6 @@ describe("M25 AliasGlossaryDrawer", () => {
       false,
     );
     expect(screen.getByTestId("btn-open-alias-glossary-drawer")).not.toBeNull();
-
-    cleanup();
-    renderWithAuth(<GlossaryAssistEntry />, false);
-    expect(screen.queryByTestId("btn-open-alias-glossary-drawer")).toBeNull();
 
     cleanup();
     renderWithAuth(<AliasGlossaryDrawer open onClose={vi.fn()} />, true);

@@ -17,7 +17,6 @@ import type {
 } from "../domains/documents/index.js";
 import type { AccessPolicyService } from "../domains/ontology/access-policy-service.js";
 import type { OntologyService } from "../domains/ontology/index.js";
-import type { ProposalService } from "../domains/ontology/proposal-service.js";
 import { type AppEnv, parseJsonBody } from "./helpers.js";
 import { requireLocalOwner } from "./middleware/auth.js";
 
@@ -33,7 +32,6 @@ export function createSettingsRoutes(
   ontology: OntologyService,
   documents: DocumentService,
   watcher: WatcherControl,
-  proposals: ProposalService,
   accessPolicy: AccessPolicyService,
   evidenceConsent: EvidenceConsentService,
   evidenceOrganizeRunner: EvidenceOrganizeRunner,
@@ -83,7 +81,10 @@ export function createSettingsRoutes(
       })
       .patch(API_PATHS.SETTINGS_AI_PREFERENCES, async (c) => {
         const body = await parseJsonBody(c, UpdateAiPreferencesRequestSchema);
-        const result = await proposals.updateAiPreferences(body, requireLocalOwner(c.get("auth")));
+        const result = await accessPolicy.updateAiPreferences(
+          body,
+          requireLocalOwner(c.get("auth")),
+        );
         return c.json(result, 200);
       })
       // --- v3.7 W3（ADR-122 / AC-R13-07）：自动整理持续许可（本人显式开/查/撤/单次补跑） ---

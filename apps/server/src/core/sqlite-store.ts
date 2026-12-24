@@ -197,10 +197,6 @@ export class SqliteFtsReadModelStore extends SqliteProposalStoreBase implements 
   pruneExpiredAuditLogs(retentionDays: number): number {
     return this.engine.pruneExpiredAuditLogs(retentionDays);
   }
-  /** v2.1 M19（契约 06 §5.6）：清退超龄 Wiki 草稿，返回删除行数。 */
-  purgeExpiredWikiDrafts(ttlDays: number): number {
-    return this.engine.purgeExpiredWikiDrafts(ttlDays);
-  }
   listRecentAiRuns(limit: number): AiRun[] {
     return this.engine.listRecentAiRuns(limit);
   }
