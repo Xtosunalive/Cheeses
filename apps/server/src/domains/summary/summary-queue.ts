@@ -76,6 +76,8 @@ export class SummaryQueueService {
   private _disposed = false;
   private _inFlight: Promise<void> | null = null;
   private _activeJobId: string | null = null;
+  private _pauseRequested = false;
+  private _currentRelativePath: string | null = null;
   private readonly _generatingIds = new Set<string>();
 
   constructor(private readonly deps: SummaryQueueDeps) {}
@@ -106,18 +108,19 @@ export class SummaryQueueService {
   clearAllSummaries(): void {
     if (!this.deps.summaryOps.isClosed()) this.deps.summaryOps.deleteAllSummaries();
   }
+  private collectActiveDocIds(): Set<string> {
+    const ignore = this.deps.store.getOntology().ignore_paths;
+    const docs = new Set<string>();
+    for (const [id, doc] of this.deps.store.documentsById) {
+      if (isDocumentVisibleToActor(doc, undefined, ignore)) docs.add(id);
+    }
+    return docs;
+  }
+
   private collectActivePassageIds(activeDocIds?: ReadonlySet<string>): Set<string> {
     const active = new Set<string>();
     if (!this.deps.store.passages) return active;
-    let docs = activeDocIds;
-    if (!docs) {
-      const ignore = this.deps.store.getOntology().ignore_paths;
-      const visible = new Set<string>();
-      for (const [id, doc] of this.deps.store.documentsById) {
-        if (isDocumentVisibleToActor(doc, undefined, ignore)) visible.add(id);
-      }
-      docs = visible;
-    }
+    const docs = activeDocIds ?? this.collectActiveDocIds();
     for (const r of this.deps.store.passages.iterateAll()) {
       if (docs.has(r.document_id)) active.add(r.passage_id);
     }
@@ -125,20 +128,14 @@ export class SummaryQueueService {
   }
 
   private pruneOrphansForTrigger(target: ReadonlySet<string> | null): void {
-    if (!target) {
-      this.pruneToActiveDocuments();
-      return;
-    }
+    if (!target) return void this.pruneToActiveDocuments();
     if (!this.deps.store.passages) return;
     const ignore = this.deps.store.getOntology().ignore_paths;
     const activeByDoc = new Map<string, Set<string>>();
     for (const docId of target) {
       const doc = this.deps.store.getDocumentById(docId);
-      if (isDocumentVisibleToActor(doc, undefined, ignore)) {
-        activeByDoc.set(docId, new Set());
-      } else {
-        this.deps.summaryOps.deleteByDocumentIds([docId]);
-      }
+      if (isDocumentVisibleToActor(doc, undefined, ignore)) activeByDoc.set(docId, new Set());
+      else this.deps.summaryOps.deleteByDocumentIds([docId]);
     }
     if (activeByDoc.size === 0) return;
     for (const r of this.deps.store.passages.iterateAll()) {
@@ -151,15 +148,10 @@ export class SummaryQueueService {
 
   pruneToActiveDocuments(): number {
     if (this.isDisposed()) return 0;
-    const ignore = this.deps.store.getOntology().ignore_paths;
-    const activeDocs = new Set<string>();
-    for (const [id, doc] of this.deps.store.documentsById) {
-      if (isDocumentVisibleToActor(doc, undefined, ignore)) activeDocs.add(id);
-    }
+    const activeDocs = this.collectActiveDocIds();
     let pruned = this.deps.summaryOps.pruneAbsentDocuments(activeDocs);
     if (this.deps.store.passages) {
-      const activePassages = this.collectActivePassageIds(activeDocs);
-      pruned += this.deps.summaryOps.pruneOrphanSummaries(activePassages);
+      pruned += this.deps.summaryOps.pruneOrphanSummaries(this.collectActivePassageIds(activeDocs));
     }
     return pruned;
   }
@@ -190,7 +182,15 @@ export class SummaryQueueService {
       can_resume: view.enabled && !this._inFlight && state === "interrupted",
       can_retry: view.enabled && !this._inFlight && failedDb > 0,
       updated_at: job?.updated_at ?? null,
+      current_relative_path: this._inFlight ? this._currentRelativePath : null,
     };
+  }
+
+  pauseRun(): TriggerSummaryQueueResponse {
+    if (this.isDisposed()) return rej("runtime_disposed");
+    if (!this._inFlight || !this._activeJobId) return rej("not_running", this.getStatus().state);
+    this._pauseRequested = true;
+    return { accepted: true, job_id: this._activeJobId, state: "interrupted", reason: null };
   }
 
   triggerRun(opts?: {
@@ -222,19 +222,16 @@ export class SummaryQueueService {
       const contentHash = doc.document.content_hash ?? doc.document.acknowledged_hash;
       const ex = this.deps.summaryOps.getSummary(r.passage_id, slot.model, SUMMARY_PROMPT_VERSION);
       const same =
-        ex &&
-        ex.content_hash === contentHash &&
+        ex?.content_hash === contentHash &&
         ex.passage_hash === r.passage_hash &&
         ex.start_line === r.start_line &&
         ex.end_line === r.end_line &&
         ex.pii_policy_hash === pii;
-      if (
+      const skip =
         same &&
         (ex.status === "ready" ||
-          (ex.status === "failed" && (!retry || ex.error_message === "pii_blocked")))
-      ) {
-        continue;
-      }
+          (ex.status === "failed" && (!retry || ex.error_message === "pii_blocked")));
+      if (skip) continue;
       candidates.push({ row: r, contentHash });
     }
     if (candidates.length === 0) return rej("no_candidates", this.getStatus().state);
@@ -249,6 +246,7 @@ export class SummaryQueueService {
     if (!ok) return rej("job_create_failed");
 
     this._activeJobId = jobId;
+    this._pauseRequested = false;
     for (const c of candidates) this._generatingIds.add(c.row.passage_id);
     this._inFlight = this.runJob(
       { jobId, slot, apiKey, gen: consent.generation, epoch: consent.epoch, pii },
@@ -259,6 +257,7 @@ export class SummaryQueueService {
 
   private abortReason(ctx: RunCtx): string | null {
     if (this.isDisposed()) return "runtime_disposed";
+    if (this._pauseRequested) return "user_paused";
     const c = this.deps.consentService.getActiveConsent();
     if (!c || c.generation !== ctx.gen || c.epoch !== ctx.epoch)
       return "consent_revoked_or_changed";
@@ -276,6 +275,8 @@ export class SummaryQueueService {
     try {
       await Promise.resolve();
       for (const c of candidates) {
+        this._currentRelativePath =
+          this.deps.store.getDocumentById(c.row.document_id)?.document.relative_path ?? null;
         const abort = this.abortReason(ctx);
         const res = abort !== null ? { abort } : await this.processCandidate(ctx, c);
         if (res?.abort) return void finish("interrupted", res.abort);
@@ -299,6 +300,8 @@ export class SummaryQueueService {
     } finally {
       for (const c of candidates) this._generatingIds.delete(c.row.passage_id);
       if (this._activeJobId === ctx.jobId) this._activeJobId = null;
+      this._pauseRequested = false;
+      this._currentRelativePath = null;
       this._inFlight = null;
     }
   }

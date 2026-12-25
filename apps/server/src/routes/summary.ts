@@ -101,5 +101,10 @@ export function createSummaryRoutes(
     );
   });
 
+  router.post(API_PATHS.SUMMARY_QUEUE_PAUSE, (c) => {
+    requireOwner(c.get("auth"));
+    return c.json(queue.pauseRun());
+  });
+
   return router;
 }

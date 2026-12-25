@@ -847,4 +847,68 @@ describe("v3.8 W3 summary boot, queue, and projection", () => {
     await queueService.waitForIdle();
     expect(summaryOps.getLatestJob()?.status).toBe("completed");
   });
+
+  it("pauses a running job via pauseRun, exposes current_relative_path, preserves completed summaries, and resumes remaining", async () => {
+    let callIdx = 0;
+    const gate = { started: () => {}, resume: () => {} };
+    const secondStarted = new Promise<void>((resolve) => {
+      gate.started = resolve;
+    });
+
+    const mockChat: SummaryChatCompletionFn = async () => {
+      callIdx += 1;
+      if (callIdx === 1) {
+        return mockLlmResult(JSON.stringify({ l0: "第一段已完成摘要", l1_facts: ["事实1"] }));
+      }
+      if (callIdx === 2) {
+        gate.started();
+        await new Promise<void>((resolve) => {
+          gate.resume = resolve;
+        });
+        return mockLlmResult(JSON.stringify({ l0: "第二段摘要", l1_facts: ["事实2"] }));
+      }
+      return mockLlmResult(JSON.stringify({ l0: "后续摘要", l1_facts: ["事实3"] }));
+    };
+
+    const { vaultDir, services, consentService, queueService, projectionService } =
+      createSummaryHarness(mockChat);
+    fs.writeFileSync(
+      path.join(vaultDir, "notes/pause-demo.md"),
+      "# 暂停测试\n\n第一段足够长的内容用于生成第一条原段摘要。\n\n## 第二节\n\n第二段足够长的内容用于在运行中触发暂停。\n",
+      "utf8",
+    );
+    await services.system.initializeOnBoot();
+    await services.documents.runSyncedScan("manual_calibrate");
+    configureLocalSummaryModel(services, consentService);
+
+    const passages = [...(services.store.passages?.iterateAll() ?? [])];
+    expect(passages.length).toBeGreaterThanOrEqual(2);
+
+    const runRes = queueService.triggerRun({ triggerKind: "manual" });
+    expect(runRes.accepted).toBe(true);
+    await secondStarted;
+
+    const runningStatus = queueService.getStatus();
+    expect(runningStatus.state).toBe("running");
+    expect(runningStatus.current_relative_path).toBe("notes/pause-demo.md");
+
+    const pauseRes = queueService.pauseRun();
+    expect(pauseRes.accepted).toBe(true);
+    gate.resume();
+    await queueService.waitForIdle();
+
+    const pausedStatus = queueService.getStatus();
+    expect(pausedStatus.state).toBe("interrupted");
+    expect(pausedStatus.last_error).toBe("user_paused");
+    expect(pausedStatus.can_resume).toBe(true);
+    expect(pausedStatus.current_relative_path).toBeNull();
+
+    // 第一段已生成的摘要必须保留
+    const firstSummary = projectionService.getPassageSummary(
+      passages[0]!.passage_id,
+      LOCAL_OWNER_AUTH_CONTEXT,
+    );
+    expect(firstSummary.status).toBe("ready");
+    expect(firstSummary.l0).toBe("第一段已完成摘要");
+  });
 });

@@ -1,6 +1,10 @@
 import { ZoneDocTreePicker } from "@/components/shell/ZoneDocTreePicker";
 import { ApiClientError, apiClient } from "@/lib/api-client";
-import { formatSummaryQueueRejectReason, v38ApiClient } from "@/lib/api-client-v38";
+import {
+  formatSummaryErrorMessage,
+  formatSummaryQueueRejectReason,
+  v38ApiClient,
+} from "@/lib/api-client-v38";
 import { queryKeys } from "@/lib/query-keys";
 import type { SettingsPanel } from "@/lib/router";
 import { toast } from "@/lib/toast";
@@ -201,13 +205,21 @@ export function SummaryQueueSection({
   const { token } = theme.useToken();
   const queryClient = useQueryClient();
   const queueAction = useMutation({
-    mutationFn: (mode: "run" | "retry") =>
-      mode === "retry"
-        ? v38ApiClient.retrySummaryQueue({ force_retry_failed: true })
-        : v38ApiClient.runSummaryQueue(),
+    mutationFn: (mode: "run" | "retry" | "pause") =>
+      mode === "pause"
+        ? v38ApiClient.pauseSummaryQueue()
+        : mode === "retry"
+          ? v38ApiClient.retrySummaryQueue({ force_retry_failed: true })
+          : v38ApiClient.runSummaryQueue(),
     onSuccess: async (res, mode) => {
       if (res.accepted)
-        toast.success(mode === "retry" ? "已重新提交失败片段" : "已启动分层摘要更新");
+        toast.success(
+          mode === "pause"
+            ? "已暂停分层摘要更新，已生成的摘要已保留"
+            : mode === "retry"
+              ? "已重新提交失败片段"
+              : "已启动分层摘要更新",
+        );
       else toast.info(formatSummaryQueueRejectReason(res.reason));
       await queryClient.invalidateQueries({ queryKey: queryKeys.summaryQueueStatus });
     },
@@ -215,9 +227,11 @@ export function SummaryQueueSection({
       toast.error(
         err instanceof ApiClientError
           ? err.message
-          : mode === "retry"
-            ? "重试失败，请稍后再试。"
-            : "启动摘要更新失败，请重试。",
+          : mode === "pause"
+            ? "暂停失败，请重试。"
+            : mode === "retry"
+              ? "重试失败，请稍后再试。"
+              : "启动摘要更新失败，请重试。",
       ),
   });
 
@@ -231,12 +245,25 @@ export function SummaryQueueSection({
     );
   }
   if (queue.state === "running") {
+    const docHint = queue.current_relative_path ? ` · ${queue.current_relative_path}` : "";
     return (
-      <StatusDot
-        color={token.colorWarning}
-        label={`生成中（${queue.processed_count} / ${queue.total_count}）`}
-        testId="summary-queue-running"
-      />
+      <div
+        className="flex flex-wrap items-center justify-between gap-2"
+        data-testid="summary-queue-running"
+      >
+        <StatusDot
+          color={token.colorWarning}
+          label={`生成中（${queue.processed_count} / ${queue.total_count}）${docHint}`}
+        />
+        <Button
+          size="small"
+          loading={queueAction.isPending}
+          onClick={() => queueAction.mutate("pause")}
+          data-testid="btn-pause-summary-queue"
+        >
+          暂停
+        </Button>
+      </div>
     );
   }
   if (
@@ -246,15 +273,15 @@ export function SummaryQueueSection({
     Boolean(queue.last_error)
   ) {
     const isInterrupted = queue.state === "interrupted";
+    const interruptedTitle =
+      queue.last_error === "user_paused"
+        ? "已暂停，已生成的摘要已保留，可随时继续更新"
+        : "上次重启时有未完成的更新任务，已暂停等待手动继续";
     return (
       <Alert
         type={isInterrupted ? "warning" : "error"}
         showIcon
-        title={
-          isInterrupted
-            ? "上次重启时有未完成的更新任务，已暂停等待手动继续"
-            : queue.last_error || "摘要更新失败"
-        }
+        title={isInterrupted ? interruptedTitle : formatSummaryErrorMessage(queue.last_error)}
         description={
           !isInterrupted && queue.failed_count > 0 ? `失败片段：${queue.failed_count}` : undefined
         }

@@ -159,6 +159,7 @@ describe("v3.8 W3 summary routes & Rule 9 auth", () => {
       { method: "GET", path: API_PATHS.SUMMARY_QUEUE_STATUS },
       { method: "POST", path: API_PATHS.SUMMARY_QUEUE_RUN },
       { method: "POST", path: API_PATHS.SUMMARY_QUEUE_RETRY },
+      { method: "POST", path: API_PATHS.SUMMARY_QUEUE_PAUSE },
     ];
 
     for (const ep of ownerOnlyEndpoints) {
@@ -197,6 +198,15 @@ describe("v3.8 W3 summary routes & Rule 9 auth", () => {
     });
     expect(retryRes.status).toBe(200);
     expect(TriggerSummaryQueueResponseSchema.parse(await retryRes.json()).accepted).toBe(false);
+
+    const pauseRes = await app.request(API_PATHS.SUMMARY_QUEUE_PAUSE, {
+      method: "POST",
+      headers: { cookie: ownerCookie },
+    });
+    expect(pauseRes.status).toBe(200);
+    const pauseJson = TriggerSummaryQueueResponseSchema.parse(await pauseRes.json());
+    expect(pauseJson.accepted).toBe(false);
+    expect(pauseJson.reason).toBe("not_running");
 
     const disableRes = await app.request(API_PATHS.SETTINGS_SUMMARY_CONSENT_DISABLE, {
       method: "POST",

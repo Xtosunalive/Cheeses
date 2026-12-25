@@ -56,6 +56,7 @@ vi.mock("@/lib/api-client-v38", async (importOriginal) => {
       getSummaryQueueStatus: vi.fn(),
       runSummaryQueue: vi.fn(),
       retrySummaryQueue: vi.fn(),
+      pauseSummaryQueue: vi.fn(),
     },
   };
 });
@@ -226,6 +227,7 @@ describe("v3.8 W5 Stage 2A: ModelsPanel + SemanticSummaryCard", () => {
     vi.mocked(v38ApiClient.disableSummaryConsent).mockReset();
     vi.mocked(v38ApiClient.runSummaryQueue).mockReset();
     vi.mocked(v38ApiClient.retrySummaryQueue).mockReset();
+    vi.mocked(v38ApiClient.pauseSummaryQueue).mockReset();
   });
 
   afterEach(() => {
@@ -692,5 +694,59 @@ describe("v3.8 W5 Stage 2A: ModelsPanel + SemanticSummaryCard", () => {
     expect(mutedDot.style.backgroundColor).toBeTruthy();
     expect(mutedDot.style.backgroundColor).toBe(disabledDot.style.backgroundColor);
     expect(mutedDot.style.backgroundColor).not.toBe(errorDot.style.backgroundColor);
+  });
+
+  it("shows current document path and pause button while summary queue is running, and localizes user_paused and AI_ENDPOINT_ERROR", async () => {
+    const user = userEvent.setup();
+    vi.mocked(v38ApiClient.getSummaryConsent).mockResolvedValue(makeConsent({ enabled: true }));
+    vi.mocked(v38ApiClient.getSummaryQueueStatus).mockResolvedValue(
+      makeQueue({
+        enabled: true,
+        state: "running",
+        processed_count: 12,
+        total_count: 100,
+        current_relative_path: "notes/guide.md",
+      }),
+    );
+    vi.mocked(v38ApiClient.pauseSummaryQueue).mockResolvedValueOnce({
+      accepted: true,
+      job_id: "job-1",
+      state: "interrupted",
+      reason: null,
+    });
+
+    mount(<SemanticSummaryCard />);
+    const runningNode = await screen.findByTestId("summary-queue-running");
+    expect(runningNode.textContent).toContain("notes/guide.md");
+    await user.click(screen.getByTestId("btn-pause-summary-queue"));
+    expect(v38ApiClient.pauseSummaryQueue).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    vi.mocked(v38ApiClient.getSummaryQueueStatus).mockResolvedValue(
+      makeQueue({
+        enabled: true,
+        state: "interrupted",
+        last_error: "user_paused",
+        can_resume: true,
+      }),
+    );
+    mount(<SemanticSummaryCard />);
+    const pausedAlert = await screen.findByTestId("summary-queue-interrupted");
+    expect(pausedAlert.textContent).toContain("已暂停，已生成的摘要已保留");
+    expect(pausedAlert.textContent).not.toContain("user_paused");
+    cleanup();
+
+    vi.mocked(v38ApiClient.getSummaryQueueStatus).mockResolvedValue(
+      makeQueue({
+        enabled: true,
+        state: "failed",
+        failed_count: 2,
+        last_error: "AI_ENDPOINT_ERROR (502)",
+      }),
+    );
+    mount(<SemanticSummaryCard />);
+    const failedAlert = await screen.findByTestId("summary-queue-failed");
+    expect(failedAlert.textContent).toContain("摘要模型接口返回错误");
+    expect(failedAlert.textContent).not.toContain("AI_ENDPOINT_ERROR");
   });
 });
