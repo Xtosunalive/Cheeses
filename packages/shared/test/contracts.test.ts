@@ -15,7 +15,6 @@ import {
   CheesesError,
   ConceptFrontmatterSchema,
   ConceptGroupSchema,
-  ConceptWakeupResponseSchema,
   CreateDomainRequestSchema,
   CreatePiiItemRequestSchema,
   DEFAULT_AI_TIMEOUT_MS,
@@ -63,7 +62,6 @@ import {
   UpdatePiiItemRequestSchema,
   UpdatePiiSettingsRequestSchema,
   UpdateWatcherRequestSchema,
-  WakeupSuggestionSchema,
   acyclicRelationTypeKeys,
   apiPathHelpers,
   assertWriteRole,
@@ -169,13 +167,8 @@ describe("packages/shared contracts", () => {
     expect(API_PATHS.GRAPH).toBe("/api/graph");
   });
 
-  it("registers the M4 search & wakeup API paths and helpers without route drift", () => {
+  it("registers the M4 search API path without route drift", () => {
     expect(API_PATHS.SEARCH).toBe("/api/search");
-    expect(API_PATHS.CONCEPT_WAKEUP).toBe("/api/concepts/:id/wakeup");
-    expect(apiPathHelpers.conceptWakeupById("c-123")).toBe("/api/concepts/c-123/wakeup");
-    expect(apiPathHelpers.conceptWakeupById("需要 编码")).toBe(
-      `/api/concepts/${encodeURIComponent("需要 编码")}/wakeup`,
-    );
   });
 
   it("keeps ERROR_REGISTRY covering every ErrorCode with 4xx/5xx statuses", () => {
@@ -270,31 +263,6 @@ describe("packages/shared contracts", () => {
       }).success,
     ).toBe(false);
     expect(SearchResponseSchema.safeParse({ ...response, extra: true }).success).toBe(false);
-  });
-
-  it("parses strict ConceptWakeupResponseSchema suggestions", () => {
-    const response = {
-      concept_id: "c0000001-0000-4000-8000-000000000001",
-      name: "Apache Kafka",
-      suggestions: [
-        {
-          document_id: "doc-9",
-          source_root: "default",
-          relative_path: "notes/old.md",
-          title: "旧笔记",
-          locator: "L20",
-          excerpt: "…Kafka 集群吞吐…",
-        },
-      ],
-    };
-    expect(ConceptWakeupResponseSchema.parse(response)).toEqual(response);
-    expect(
-      WakeupSuggestionSchema.safeParse({ ...response.suggestions[0], locator: "5" }).success,
-    ).toBe(false);
-    expect(WakeupSuggestionSchema.safeParse({ ...response.suggestions[0], extra: 1 }).success).toBe(
-      false,
-    );
-    expect(ConceptWakeupResponseSchema.safeParse({ ...response, unknown: [] }).success).toBe(false);
   });
 
   it("carries optional known_property_keys on ListConceptsResponseSchema for AutoComplete", () => {

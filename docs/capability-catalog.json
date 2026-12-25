@@ -24,7 +24,7 @@
     },
     {
       "id": "search",
-      "role": "文档与概念全文检索、反向唤醒"
+      "role": "文档与概念全文检索"
     },
     {
       "id": "passages",
@@ -772,7 +772,7 @@
     },
     {
       "id": "search.global",
-      "name": "全文检索与概念反向唤醒",
+      "name": "全文检索",
       "status": "implemented",
       "domain": "search",
       "requirements": [
@@ -799,14 +799,6 @@
           "text": "createSearchRoutes"
         },
         {
-          "file": "apps/server/src/routes/concepts.ts",
-          "text": "search.wakeup"
-        },
-        {
-          "file": "apps/server/src/core/sqlite-search.ts",
-          "text": "wakeupConcept"
-        },
-        {
           "file": "apps/server/src/core/sqlite-document-search.ts",
           "text": "matchDocumentsOp"
         },
@@ -821,15 +813,12 @@
         "apps/server/src/core/document-search-hits.ts",
         "apps/server/src/core/alias-glossary-expand.ts",
         "apps/server/src/routes/search.ts",
-        "apps/server/src/routes/concepts.ts",
         "apps/server/src/core/sqlite-search.ts",
         "apps/server/src/core/sqlite-document-search.ts",
         "packages/shared/src/api/search.ts"
       ],
       "tests": [
         "apps/server/test/api/search.test.ts",
-        "apps/server/test/api/wakeup.test.ts",
-        "apps/server/test/api/m34-wakeup-long-line.test.ts",
         "apps/server/test/domains/search-document-page.test.ts",
         "apps/server/test/domains/search-concept-page.test.ts",
         "apps/server/test/core/sqlite-document-search.test.ts",
@@ -841,8 +830,7 @@
         "docs/contracts/12-决策台账ADR.md"
       ],
       "invariants": [
-        "文档与概念分别分页，路径命中保留真实路径，纯文件名命中不造行号",
-        "反向唤醒排除已绑定文档，按原文定位未关联命中"
+        "文档与概念分别分页，路径命中保留真实路径，纯文件名命中不造行号"
       ],
       "depends_on": [
         "storage.index",
@@ -1072,19 +1060,25 @@
         {
           "file": "apps/server/src/domains/documents/scanner.ts",
           "text": "refreshDiscoveryForAllActiveDocuments"
+        },
+        {
+          "file": "apps/server/src/domains/documents/document-link-predicate.ts",
+          "text": "createDocumentLinkTargetPredicate"
         }
       ],
       "protected_paths": [
         "apps/server/src/domains/discovery",
         "apps/server/src/core/normalize.ts",
         "apps/server/src/domains/documents/scanner.ts",
+        "apps/server/src/domains/documents/document-link-predicate.ts",
         "packages/shared/src/normalize.ts"
       ],
       "tests": [
         "apps/server/test/api/discovery.test.ts",
         "apps/server/test/domains/discovery/wikilink-doc-scanner.test.ts",
         "apps/server/test/domains/discovery/wikilink-lookup-index.test.ts",
-        "apps/server/test/domains/discovery/f8-cache-and-links.test.ts"
+        "apps/server/test/domains/discovery/f8-cache-and-links.test.ts",
+        "apps/server/test/domains/discovery/wikilink-denoise.test.ts"
       ],
       "contracts": [
         "docs/contracts/01-需求与黄金剧本.md",

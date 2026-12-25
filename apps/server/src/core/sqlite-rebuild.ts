@@ -19,7 +19,7 @@ import { loadDiskTruthSnapshot } from "./sqlite-truth-loader.js";
 
 /**
  * `SqliteFtsReadModelStore.rebuildFromDisk` 核心编排（从 `sqlite-store.ts` 拆出，保持主类 ≤ 400 行）：
- * - 重建前快照同 `content_hash` 文档的 `wikilinks`，消除扫盘/监听窗口期无锁读（如 wakeup）
+ * - 重建前快照同 `content_hash` 文档的 `wikilinks`，消除扫盘/监听窗口期无锁读
  *   短暂读到 `wikilinks: []` 的竞态回归；
  * - 概念先入池再补全文档投影（enricher 直收 `content_markdown`），确保 `rebuild-index`
  *   完整保留基于 `match_tags` 的逻辑知识域与策略门禁列（`ai_batch_allowed / mcp_accessible`）投影；

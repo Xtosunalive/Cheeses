@@ -11,18 +11,16 @@ import {
 import { Hono } from "hono";
 import type { ActivityService, TalosGovernanceGate } from "../domains/governance/index.js";
 import type { OntologyService } from "../domains/ontology/service.js";
-import type { SearchService } from "../domains/search/service.js";
 import { type AppEnv, parseJsonBody, parseQuery } from "./helpers.js";
 import { requireLocalOwner } from "./middleware/auth.js";
 
 export function createConceptRoutes(
   ontology: OntologyService,
-  search: SearchService,
   activity: ActivityService,
   talos?: TalosGovernanceGate,
 ) {
   // NOTE: Static / specific routes (`/pending/:pending_key`, `/confirm`, `/reject`,
-  // `/:id/wakeup`, `/:id/wiki-apply`, `/:id/observability`, `/:id/activity`) MUST be
+  // `/:id/wiki-apply`, `/:id/observability`, `/:id/activity`) MUST be
   // registered BEFORE `/:id` to prevent route shadowing.
   return new Hono<AppEnv>()
     .get(API_PATHS.CONCEPTS, (c) => {
@@ -72,11 +70,6 @@ export function createConceptRoutes(
         body,
         requireLocalOwner(c.get("auth")),
       );
-      return c.json(result, 200);
-    })
-    .get(API_PATHS.CONCEPT_WAKEUP, (c) => {
-      const id = c.req.param("id");
-      const result = search.wakeup(id, c.get("auth"));
       return c.json(result, 200);
     })
     .get(API_PATHS.CONCEPT_OBSERVABILITY, (c) => {

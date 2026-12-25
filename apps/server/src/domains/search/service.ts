@@ -1,13 +1,12 @@
-import type { ConceptWakeupResponse, SearchQuery, SearchResponse } from "@cheeses/shared";
+import type { SearchQuery, SearchResponse } from "@cheeses/shared";
 import type { ActorFilter } from "../../core/member-source-dirs.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import { paginateConceptSearch } from "./concept-page.js";
 import { paginateDocumentSearch } from "./document-page.js";
 
 /**
- * Query-side facade for read-only search and wakeup queries (contract 07 §2.2 / M35):
- * - `search`: 编排快捷聚合短列表（scope="all"）与工作台文档/概念独立续读（scope="documents"|"concepts"）；
- * - `wakeup`: FTS5 reverse wakeup of historical unlinked document fragments (AC-R4-05).
+ * Query-side facade for read-only search queries (contract 07 §2.2 / M35):
+ * - `search`: 编排快捷聚合短列表（scope="all"）与工作台文档/概念独立续读（scope="documents"|"concepts"）。
  */
 export class SearchService {
   constructor(
@@ -80,9 +79,5 @@ export class SearchService {
       concepts_next_cursor: conceptPage.next_cursor,
       concepts_total: conceptPage.total,
     };
-  }
-
-  wakeup(conceptId: string, actor?: ActorFilter): ConceptWakeupResponse {
-    return this.store.wakeup(conceptId, actor);
   }
 }

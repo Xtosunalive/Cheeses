@@ -167,4 +167,19 @@ describe("domains/discovery RemarkWikilinkDiscoverer", () => {
     const doc2Mentions = output.documents.get(doc2.id)!.mentioned_concepts;
     expect(doc2Mentions.some((m) => m.kind === "certified" && m.id === "c-kafka")).toBe(true);
   });
+
+  it("skips embeds and # subpath wikilinks without shifting subsequent offsets", () => {
+    const markdown = "![[嵌入.md]] [[#小节]] [[文档#小节]] [[文档#^block]] 之后是 [[真实概念]]。";
+    const links = discoverer.extractWikilinks(markdown);
+    expect(links).toHaveLength(1);
+    expect(links[0]).toMatchObject({
+      raw: "[[真实概念]]",
+      target: "真实概念",
+      line: 1,
+    });
+    const expectedOffset = markdown.indexOf("[[真实概念]]");
+    expect(links[0]?.start_offset).toBe(expectedOffset);
+    expect(links[0]?.end_offset).toBe(expectedOffset + "[[真实概念]]".length);
+    expect(links[0]?.column).toBe(expectedOffset + 1);
+  });
 });

@@ -14,6 +14,7 @@ import {
 import type { ActorFilter } from "../../core/member-source-dirs.js";
 import type { ReadModelStore, RuntimeDocument } from "../../core/read-model.js";
 import type { DiscovererPort } from "../discovery/index.js";
+import { createDocumentLinkTargetPredicate } from "./document-link-predicate.js";
 import { listValidCertifiedConcepts } from "./scanner.js";
 
 /**
@@ -164,6 +165,7 @@ export function buildDocumentListItems(
 
   const certifiedConcepts = listValidCertifiedConcepts(store);
   const decisions = store.getDecisions();
+  const isDocumentLinkTarget = createDocumentLinkTargetPredicate(store);
 
   return docs.map((runtimeDoc) => {
     const doc = runtimeDoc.document;
@@ -176,6 +178,7 @@ export function buildDocumentListItems(
           documents: [{ document: doc, content_markdown: runtimeDoc.content_markdown }],
           certifiedConcepts,
           decisions,
+          isDocumentLinkTarget,
         })
         .documents.get(doc.id);
       if (discovered) {

@@ -54,6 +54,7 @@ export class RemarkWikilinkDiscoverer implements DiscovererPort {
           lookupIndex,
           decisions: input.decisions,
           pendingByKey,
+          isDocumentLinkTarget: input.isDocumentLinkTarget,
         }),
       );
     }

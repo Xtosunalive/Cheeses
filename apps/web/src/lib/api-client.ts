@@ -8,7 +8,6 @@ import {
   type BatchPendingKeysRequest,
   type BatchRejectConceptsResponse,
   type ConceptDetailResponse,
-  type ConceptWakeupResponse,
   type ConceptWriteResponse,
   type ConfirmConceptRequest,
   type CreateConceptRequest,
@@ -133,11 +132,6 @@ export const apiClient = {
   search(q: string, limit = 20, init?: RequestInit): Promise<SearchResponse> {
     const url = withQuery(API_PATHS.SEARCH, { q, limit: String(limit) });
     return requestJson<SearchResponse>(url, init);
-  },
-
-  /** FTS5 reverse wakeup suggestions of unlinked historical fragments (read-only). */
-  wakeup(id: string, init?: RequestInit): Promise<ConceptWakeupResponse> {
-    return requestJson<ConceptWakeupResponse>(apiPathHelpers.conceptWakeupById(id), init);
   },
 
   createConcept(

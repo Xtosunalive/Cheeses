@@ -136,7 +136,7 @@ export const EXCLUDED_SOURCE_TOP_DIRS = [
 ] as const;
 
 /**
- * Single source of truth for all HTTP API paths (0.1 baseline + 0.2 M4 search/wakeup + M5).
+ * Single source of truth for all HTTP API paths (0.1 baseline + 0.2 M4 search + M5).
  * Shared by server routes, web client, and E2E tests to prevent route drift.
  * M5 起（ADR-039）：`POST /api/documents/register` 库内手动登记废除（实时监听取代），
  * 旧 `GET /api/documents` 平铺列表由 `GET /api/documents/tree` 三层钻取树取代；
@@ -170,7 +170,6 @@ export const API_PATHS = {
   CONCEPTS_REJECT: "/api/concepts/reject",
   CONCEPTS_BATCH_CONFIRM: "/api/concepts/batch-confirm",
   CONCEPTS_BATCH_REJECT: "/api/concepts/batch-reject",
-  CONCEPT_WAKEUP: "/api/concepts/:id/wakeup",
 
   RELATIONS: "/api/relations",
   RELATION_BY_ID: "/api/relations/:id",
@@ -279,7 +278,6 @@ export const apiPathHelpers = {
   conceptById: (id: string): string => `/api/concepts/${encodeURIComponent(id)}`,
   conceptPendingByKey: (pendingKey: string): string =>
     `/api/concepts/pending/${encodeURIComponent(pendingKey)}`,
-  conceptWakeupById: (id: string): string => `/api/concepts/${encodeURIComponent(id)}/wakeup`,
   relationById: (id: string): string => `/api/relations/${encodeURIComponent(id)}`,
   domainById: (id: string): string => `/api/domains/${encodeURIComponent(id)}`,
   mcpTokenById: (tokenId: string): string => `/api/mcp/tokens/${encodeURIComponent(tokenId)}`,

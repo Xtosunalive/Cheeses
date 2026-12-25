@@ -167,7 +167,7 @@ function buildHonoApp(
     .route("/", createDomainRoutes(s.domains, s.documents))
     .route("/", createOntologyRoutes(s.conceptTypes, s.aliasGlossary))
     .route("/", createAiRoutes(s.ai))
-    .route("/", createConceptRoutes(s.ontology, s.search, s.activity, s.talosGate))
+    .route("/", createConceptRoutes(s.ontology, s.activity, s.talosGate))
     .route("/", createRelationRoutes(s.ontology, s.talosGate))
     .route("/", createGovernanceRoutes(s.triageQueue, s.governanceProposals))
     .route("/", createGraphRoutes(s.ontology))

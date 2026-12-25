@@ -27,7 +27,6 @@ vi.mock("@/lib/api-client", () => ({
   },
   apiClient: {
     search: vi.fn(),
-    wakeup: vi.fn(),
     getSystemStatus: vi.fn(),
     scanLibrary: vi.fn(),
     rebuildIndex: vi.fn(),

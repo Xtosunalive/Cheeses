@@ -1,14 +1,10 @@
-import {
-  type AliasGlossaryEntry,
-  CheesesError,
-  type ConceptWakeupResponse,
-  type PendingConcept,
-  type SearchConceptHit,
-  type SearchDocumentHit,
-  type SearchQuery,
-  type SearchResponse,
-  type WakeupSuggestion,
-  normalizeTerm,
+import type {
+  AliasGlossaryEntry,
+  PendingConcept,
+  SearchConceptHit,
+  SearchDocumentHit,
+  SearchQuery,
+  SearchResponse,
 } from "@cheeses/shared";
 import { expandQueryWithAliasGlossary } from "./alias-glossary-expand.js";
 import { buildDocumentSearchHit } from "./document-search-hits.js";
@@ -19,22 +15,18 @@ import {
   buildDocumentExactHaystack,
   buildDocumentFtsMatchExpression,
   buildFtsMatchExpression,
-  locateInOriginalText,
   matchesExactQueryTokens,
   tokenizeQuery,
 } from "./sqlite-fts.js";
 
 /**
- * ⌘K aggregate search (contract 07 §2.2) and FTS5 reverse wakeup (AC-R4-05), both
- * read-only over the derived index. FTS5 only RECALLS candidate ids; snippets, excerpts
- * and `L{n}` locators are always recomputed from the ORIGINAL text/fields by line scan —
- * never from the segmented FTS content columns.
+ * ⌘K aggregate search (contract 07 §2.2), read-only over the derived index.
+ * FTS5 only RECALLS candidate ids; snippets, excerpts and `L{n}` locators are
+ * always recomputed from the ORIGINAL text/fields by line scan — never from
+ * the segmented FTS content columns.
  */
 
-const WAKEUP_MAX_SUGGESTIONS = 10;
-const WAKEUP_FTS_RECALL_LIMIT = 50;
-
-/** Minimal read surface the search/wakeup algorithms need from the store. */
+/** Minimal read surface the search algorithms need from the store. */
 export interface SearchableStore {
   readonly documentsById: Map<string, RuntimeDocument>;
   readonly conceptsById: Map<string, RuntimeConcept>;
@@ -221,85 +213,5 @@ export function searchReadModel(
   return {
     concepts: concepts.slice(0, limit),
     documents: documents.slice(0, limit),
-  };
-}
-
-export function wakeupConcept(
-  source: SearchableStore,
-  engine: SqliteIndexEngine,
-  conceptId: string,
-  actor?: ActorFilter,
-): ConceptWakeupResponse {
-  const record = source.conceptsById.get(conceptId);
-  if (!record) {
-    throw new CheesesError(404, "NOT_FOUND", "未找到概念，请刷新后重试。", {
-      remediation: "请刷新概念列表后重试，或先确认该概念存在。",
-    });
-  }
-  const concept = record.concept;
-
-  // Exclude documents already bound via evidence[] ...
-  const boundDocumentIds = new Set(concept.evidence.map((ev) => ev.document_id));
-  // ... and documents whose wikilinks already point at the concept name/aliases.
-  // M4 deterministic approximation of 「未建双链」: a document linking [[name]] or an
-  // alias is treated as already associated and never suggested again (M6 adds the
-  // per-line evidence-level refinement).
-  const linkedTerms = new Set(
-    [concept.name, ...concept.aliases]
-      .map((term) => normalizeTerm(term))
-      .filter((term) => term.length > 0),
-  );
-
-  const suggestions: WakeupSuggestion[] = [];
-  const seenDocumentIds = new Set<string>();
-  const terms = [concept.name, ...concept.aliases].filter((term) => term.trim().length > 0);
-
-  for (const term of terms) {
-    if (suggestions.length >= WAKEUP_MAX_SUGGESTIONS) {
-      break;
-    }
-    const matchExpr = buildFtsMatchExpression(term);
-    if (!matchExpr) {
-      continue;
-    }
-    const tokens = tokenizeQuery(term);
-    for (const row of engine.matchDocuments(matchExpr, WAKEUP_FTS_RECALL_LIMIT)) {
-      if (suggestions.length >= WAKEUP_MAX_SUGGESTIONS) {
-        break;
-      }
-      if (seenDocumentIds.has(row.document_id) || boundDocumentIds.has(row.document_id)) {
-        continue;
-      }
-      const runtimeDoc = source.documentsById.get(row.document_id);
-      if (!runtimeDoc || !canActorSeeAuthor(actor, runtimeDoc.document.author_user_id)) {
-        continue;
-      }
-      const alreadyLinked = runtimeDoc.wikilinks.some((wl) =>
-        linkedTerms.has(normalizeTerm(wl.target)),
-      );
-      if (alreadyLinked) {
-        continue;
-      }
-      const markdown = runtimeDoc.content_markdown ?? "";
-      const hit = locateInOriginalText(markdown, term, tokens);
-      if (!hit) {
-        continue;
-      }
-      seenDocumentIds.add(row.document_id);
-      suggestions.push({
-        document_id: row.document_id,
-        source_root: row.source_root,
-        relative_path: row.relative_path,
-        title: row.title,
-        locator: `L${hit.line}`,
-        excerpt: hit.lineText,
-      });
-    }
-  }
-
-  return {
-    concept_id: concept.id,
-    name: concept.name,
-    suggestions,
   };
 }

@@ -7,7 +7,6 @@ import type {
   Concept,
   ConceptGroupBy,
   ConceptStatusFilter,
-  ConceptWakeupResponse,
   DecisionEntry,
   Evidence,
   FormatError,
@@ -118,8 +117,8 @@ export interface RebuildFromDiskResult extends RebuildIndexResponse {
  * 0.2 swaps the 0.1 pure in-memory store for `SqliteFtsReadModelStore`
  * with zero changes to domain services or HTTP routes.
  *
- * M4 additions: `search` (⌘K aggregate search) and `wakeup` (FTS5 reverse wakeup,
- * AC-R4-05) are read-only queries served from the derived SQLite/FTS5 index.
+ * M4 additions: `search` (⌘K aggregate search) is a read-only query served from
+ * the derived SQLite/FTS5 index.
  */
 export interface ReadModelStore {
   readonly documentsById: Map<string, RuntimeDocument>;
@@ -266,7 +265,4 @@ export interface ReadModelStore {
 
   /** Paginated FTS5 document-id recall in BM25 rank order (M35: independent document search pagination). */
   matchDocumentIdsFts?(query: string, limit: number, offset?: number): string[];
-
-  /** FTS5 reverse wakeup: historical unlinked document fragments matching a concept (AC-R4-05). */
-  wakeup(conceptId: string, actor?: ActorFilter): ConceptWakeupResponse;
 }

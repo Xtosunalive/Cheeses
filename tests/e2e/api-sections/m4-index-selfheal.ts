@@ -4,11 +4,9 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import {
   API_PATHS,
-  ConceptWakeupResponseSchema,
   ScanLibraryResponseSchema,
   SearchResponseSchema,
   SystemStatusResponseSchema,
-  apiPathHelpers,
 } from "../../../packages/shared/src/index.js";
 import { ApiClient, type CaseRunner } from "../api-e2e-context.js";
 import {
@@ -56,14 +54,6 @@ async function assertSearchWorks(api: ApiClient): Promise<void> {
   assert.ok(
     res.concepts.some((c) => c.name === "Apache Kafka" && c.certification === "certified"),
     "索引自愈重建后 ⌘K 搜索必须能命中已确认概念 Apache Kafka",
-  );
-  // 反向唤醒同源索引，必须同批可用（严格 Schema 校验即契约校验）
-  const kafkaId = res.concepts.find((c) => c.name === "Apache Kafka")?.id;
-  assert.ok(kafkaId, "搜索结果必须携带 Apache Kafka 的概念 ID");
-  await api.expectSuccess(
-    "GET",
-    apiPathHelpers.conceptWakeupById(kafkaId!),
-    ConceptWakeupResponseSchema,
   );
 }
 

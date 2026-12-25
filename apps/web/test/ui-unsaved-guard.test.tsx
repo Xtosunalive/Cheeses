@@ -41,7 +41,6 @@ vi.mock("@/lib/api-client", () => ({
     listDomains: vi.fn(),
     updateConcept: vi.fn(),
     search: vi.fn(),
-    wakeup: vi.fn(),
     getDocumentDetail: vi.fn(),
     createRelation: vi.fn(),
     deleteRelation: vi.fn(),

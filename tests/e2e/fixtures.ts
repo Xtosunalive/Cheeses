@@ -10,7 +10,6 @@ import {
   API_PATHS,
   type ConceptDetailResponse,
   ConceptDetailResponseSchema,
-  ConceptWakeupResponseSchema,
   type ConceptWriteResponse,
   ConceptWriteResponseSchema,
   DEFAULT_DOMAIN_ID,
@@ -235,20 +234,6 @@ export function seedExcludedNoiseFiles(vaultDir: string): void {
 }
 
 /**
- * M4 seeds: a history note that plain-mentions a term (never wikilinked), used by the
- * reverse-wakeup browser scenario; and an RFC-7519-flavored note body for ⌘K property search.
- */
-export function seedPlainMentionNote(vaultDir: string, term: string): string {
-  const relPath = "notes/wakeup-history.md";
-  writeTextFile(
-    vaultDir,
-    relPath,
-    ["# 历史唤醒草稿", "", `早期架构草稿里已经讨论过 ${term} 的雏形与降级策略。`, ""].join("\n"),
-  );
-  return relPath;
-}
-
-/**
  * M4 API seeding helpers (browser scenarios create certified concepts through the same
  * Command endpoints the UI uses, so no business source code is ever written by QA).
  */
@@ -442,16 +427,6 @@ export async function patchWatcherViaApi(
     (raw) => UpdateWatcherResponseSchema.parse(raw),
     { enabled },
   );
-}
-
-export async function fetchConceptWakeupViaApi(apiBaseUrl: string, conceptId: string) {
-  const res = await fetch(`${apiBaseUrl}${apiPathHelpers.conceptWakeupById(conceptId)}`, {
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!res.ok) {
-    throw new Error(`GET wakeup 失败: HTTP ${res.status}`);
-  }
-  return ConceptWakeupResponseSchema.parse(await res.json());
 }
 
 export async function fetchConceptDetailViaApi(

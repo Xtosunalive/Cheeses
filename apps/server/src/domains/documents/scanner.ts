@@ -15,6 +15,7 @@ import { splitMarkdownFrontmatter } from "../../core/block-patcher.js";
 import { isBlacklistedRelPath } from "../../core/ignore-paths.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import type { DiscovererPort } from "../discovery/index.js";
+import { createDocumentLinkTargetPredicate } from "./document-link-predicate.js";
 
 /**
  * Scanning kernel of the documents domain: eligible-file walk (with user blacklist),
@@ -111,6 +112,7 @@ export function refreshDiscoveryForAllActiveDocuments(
     })),
     certifiedConcepts: listValidCertifiedConcepts(store),
     decisions: store.getDecisions(),
+    isDocumentLinkTarget: createDocumentLinkTargetPredicate(store),
   });
 
   // wikilinks 仅驻留内存读模型、不落 SQLite 派生表；就地刷新内存映射避免对千篇未变文档重复触发 FTS5 事务写（F8）。
