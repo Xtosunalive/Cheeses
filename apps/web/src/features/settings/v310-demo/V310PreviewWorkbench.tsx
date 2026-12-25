@@ -14,9 +14,9 @@ export interface V310PreviewWorkbenchProps {
 }
 
 const SCENE_OPTIONS: Array<{ label: string; value: V310PreviewScene }> = [
-  { label: "设置页瘦身（6 项）", value: "settings-models" },
-  { label: "1A 按需 L0 预填", value: "ondemand-prefill" },
-  { label: "搜索按需摘要", value: "search-summary" },
+  { label: "设置 · 模型与索引", value: "settings-models" },
+  { label: "概念简介生成", value: "ondemand-prefill" },
+  { label: "搜索原段摘要", value: "search-summary" },
 ];
 
 const RAIL_ITEMS: Array<{ id: string; label: string; icon: ReactNode; scene?: V310PreviewScene }> =

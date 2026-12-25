@@ -4,16 +4,13 @@ import { useState } from "react";
 import { DEMO_SEARCH_PASSAGES, type DemoPassageCard } from "./v310-demo-data";
 
 function SummaryBody({ item }: { item: DemoPassageCard }) {
-  const { token } = theme.useToken();
   const [retried, setRetried] = useState(false);
 
   if (item.summaryState === "generating") {
     return (
       <div className="flex items-center gap-2 py-1">
         <Spin size="small" />
-        <Typography.Text type="secondary">
-          缓存未命中，正在按需生成当前原段 L0/L1 摘要（1–2 秒）…
-        </Typography.Text>
+        <Typography.Text type="secondary">正在生成摘要…</Typography.Text>
       </div>
     );
   }
@@ -34,16 +31,12 @@ function SummaryBody({ item }: { item: DemoPassageCard }) {
   }
 
   if (item.summaryState === "excluded") {
-    return (
-      <Typography.Text type="secondary">
-        当前文档位于全局排除目录内，遵循 2A 黑名单规则零外发，不生成 AI 摘要。
-      </Typography.Text>
-    );
+    return <Typography.Text type="secondary">已排除文档，未启用 AI 摘要。</Typography.Text>;
   }
 
   const l0Text =
     retried && item.summaryState === "failed"
-      ? "切库时即时清空旧游标并丢弃晚到响应，备份恢复前校验归档路径防穿越。"
+      ? "切库时清空旧游标并丢弃晚到响应，备份恢复前校验归档路径安全。"
       : item.l0;
   const facts =
     retried && item.summaryState === "failed"
@@ -53,7 +46,7 @@ function SummaryBody({ item }: { item: DemoPassageCard }) {
   return (
     <div className="space-y-2">
       <div>
-        <Typography.Text strong>一句话摘要：</Typography.Text>
+        <Typography.Text strong>摘要：</Typography.Text>
         <Typography.Text>{l0Text}</Typography.Text>
       </div>
       {facts.length > 0 ? (
@@ -70,9 +63,6 @@ function SummaryBody({ item }: { item: DemoPassageCard }) {
           出处：
         </Typography.Text>
         <Typography.Link className="micro tabular-nums">{item.lineRange}</Typography.Link>
-        <Typography.Text type="secondary" className="micro" style={{ color: token.colorSuccess }}>
-          · 已写入哈希缓存（零 l1_gaps）
-        </Typography.Text>
       </div>
     </div>
   );
@@ -98,7 +88,7 @@ export function V310SearchSummaryScene() {
             />
             <Segmented
               size="small"
-              defaultValue="passages"
+              defaultValue="原段"
               options={["全部", "文档", "原段", "概念"]}
             />
           </div>
@@ -182,17 +172,6 @@ export function V310SearchSummaryScene() {
         <Button size="small" icon={<ExternalLink />}>
           在 Obsidian 中打开
         </Button>
-        <div
-          className="rounded-[6px] px-3 py-2"
-          style={{
-            backgroundColor: token.colorBgContainer,
-            border: `1px solid ${token.colorBorderSecondary}`,
-          }}
-        >
-          <Typography.Text type="secondary" className="micro">
-            已整链移除 v3.7「对照原文」区块，右栏保持纯粹文档信息与回源入口。
-          </Typography.Text>
-        </div>
       </aside>
     </div>
   );

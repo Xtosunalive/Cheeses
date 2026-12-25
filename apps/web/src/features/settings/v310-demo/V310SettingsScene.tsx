@@ -1,5 +1,4 @@
 import {
-  Alert,
   Button,
   Card,
   Checkbox,
@@ -11,7 +10,7 @@ import {
   Typography,
   theme,
 } from "antd";
-import { RefreshCw, Save, ShieldCheck } from "lucide-react";
+import { RefreshCw, Save } from "lucide-react";
 import { useState } from "react";
 import { DEMO_MCP_TREE_ITEMS } from "./v310-demo-data";
 
@@ -50,8 +49,8 @@ export function V310SettingsScene() {
   return (
     <div className="flex h-full min-h-0 flex-1 overflow-hidden">
       <aside
-        aria-label="设置二级导航"
-        className="flex w-44 shrink-0 flex-col gap-2 p-2.5"
+        aria-label="设置导航"
+        className="flex w-44 shrink-0 flex-col p-2.5"
         style={{
           backgroundColor: token.colorBgLayout,
           borderRight: `1px solid ${token.colorBorderSecondary}`,
@@ -64,20 +63,6 @@ export function V310SettingsScene() {
           items={SETTINGS_NAV_ITEMS}
           style={{ borderInlineEnd: "none", background: "transparent" }}
         />
-        <div
-          className="mt-auto rounded-[6px] px-2.5 py-2"
-          style={{
-            backgroundColor: token.colorBgContainer,
-            border: `1px solid ${token.colorBorderSecondary}`,
-          }}
-        >
-          <Typography.Text type="secondary" className="micro block">
-            已移除「语义编译」子页
-          </Typography.Text>
-          <Typography.Text type="secondary" className="micro block">
-            设置项由 7 项收敛为 6 项
-          </Typography.Text>
-        </div>
       </aside>
 
       <main
@@ -88,46 +73,22 @@ export function V310SettingsScene() {
           {activeKey === "mcp" ? (
             <Card
               size="small"
-              title="MCP 目录授权树（独立保留）"
+              title="目录访问授权"
               extra={<Switch size="small" checked={mcpEnabled} onChange={setMcpEnabled} />}
             >
-              <div className="flex flex-col gap-2.5">
-                <Typography.Text type="secondary" className="micro">
-                  仅控制外部 AI 助手经 MCP 9 个只读工具可访问的目录；与全站 AI 黑名单相互独立。
-                </Typography.Text>
-                <div className="flex flex-col gap-1.5">
-                  {DEMO_MCP_TREE_ITEMS.map((item) => (
-                    <Checkbox key={item.key} defaultChecked={item.checked} disabled={item.excluded}>
-                      {item.title}
-                    </Checkbox>
-                  ))}
-                </div>
+              <div className="flex flex-col gap-1.5">
+                {DEMO_MCP_TREE_ITEMS.map((item) => (
+                  <Checkbox key={item.key} defaultChecked={item.checked} disabled={item.excluded}>
+                    {item.title}
+                  </Checkbox>
+                ))}
               </div>
             </Card>
           ) : (
             <>
-              <div
-                className="flex items-center justify-between gap-3 rounded-[6px] px-3 py-2"
-                style={{
-                  backgroundColor: token.colorBgLayout,
-                  border: `1px solid ${token.colorBorderSecondary}`,
-                }}
-              >
-                <div className="flex items-center gap-2">
-                  <ShieldCheck />
-                  <Typography.Text type="secondary" className="micro">
-                    2A 黑名单制：全站 AI 送模统一遵循「全局排除目录 + PII
-                    隐私脱敏」，无需维护云端白名单或持续许可开关。
-                  </Typography.Text>
-                </div>
-                <Button size="small" type="link" onClick={() => setActiveKey("mcp")}>
-                  查看 MCP 授权树
-                </Button>
-              </div>
-
               <Card
                 size="small"
-                title="对话模型（按需摘要与概念简介生成）"
+                title="对话模型"
                 extra={
                   <Tooltip title="保存对话模型配置" trigger={["hover", "focus"]}>
                     <Button
@@ -178,13 +139,13 @@ export function V310SettingsScene() {
 
               <Card
                 size="small"
-                title="语义检索模型（Embedding）与向量索引"
+                title="向量模型（Embedding）"
                 extra={
-                  <Tooltip title="保存语义检索模型配置" trigger={["hover", "focus"]}>
+                  <Tooltip title="保存向量模型配置" trigger={["hover", "focus"]}>
                     <Button
                       size="small"
                       type="primary"
-                      aria-label="保存语义检索模型配置"
+                      aria-label="保存向量模型配置"
                       icon={<Save />}
                     />
                   </Tooltip>
@@ -211,7 +172,7 @@ export function V310SettingsScene() {
                   <div className="flex items-center justify-between gap-3">
                     <Input.Password
                       defaultValue=""
-                      placeholder="本机 Ollama 可留空"
+                      placeholder="本机服务可留空"
                       aria-label="向量模型 API Key"
                       className="max-w-md"
                     />
@@ -228,15 +189,10 @@ export function V310SettingsScene() {
                   <Divider style={{ margin: "4px 0" }} />
 
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex flex-wrap items-center gap-3">
-                      <StatusDot
-                        color={syncing ? token.colorWarning : token.colorSuccess}
-                        label={syncing ? "静默增量更新中…" : "已索引 148 段 · 保存即自动静默增量"}
-                      />
-                      <Typography.Text type="secondary" className="micro">
-                        排除目录：私人草稿（不送模）
-                      </Typography.Text>
-                    </div>
+                    <StatusDot
+                      color={syncing ? token.colorWarning : token.colorSuccess}
+                      label={syncing ? "索引更新中…" : "已索引 148 段"}
+                    />
                     <Button
                       size="small"
                       loading={syncing}
@@ -249,14 +205,6 @@ export function V310SettingsScene() {
                       立即更新
                     </Button>
                   </div>
-
-                  {activeKey !== "models" ? (
-                    <Alert
-                      type="info"
-                      showIcon
-                      title="当前样稿聚焦「模型与索引」与「MCP」两项收敛改动。"
-                    />
-                  ) : null}
                 </div>
               </Card>
             </>

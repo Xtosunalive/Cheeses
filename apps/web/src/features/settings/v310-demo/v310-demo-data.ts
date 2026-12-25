@@ -46,7 +46,7 @@ export const DEMO_SEARCH_PASSAGES: readonly DemoPassageCard[] = [
     excerpt:
       "切换知识库时丢弃旧库晚到响应并清空旧游标，整包备份恢复前核验归档清单与路径防穿越边界。",
     summaryState: "failed",
-    errorText: "对话模型连接超时（15s），未写入缓存，请检查模型服务后重试。",
+    errorText: "模型连接超时，请检查模型配置后重试。",
   },
   {
     id: "p-excluded",
@@ -54,7 +54,7 @@ export const DEMO_SEARCH_PASSAGES: readonly DemoPassageCard[] = [
     relativePath: "私人草稿/待整理清单.md",
     lineRange: "L3–L8",
     routeLabel: "精准匹配",
-    excerpt: "本目录已加入全局排除目录，仅本机只读查看，不参与向量索引与按需 AI 摘要。",
+    excerpt: "个人草稿与未整理备忘录。",
     summaryState: "excluded",
   },
 ];
@@ -63,7 +63,7 @@ export const DEMO_MCP_TREE_ITEMS = [
   { key: "运维笔记", title: "运维笔记", checked: true, excluded: false },
   { key: "架构记录", title: "架构记录", checked: true, excluded: false },
   { key: "读书摘录", title: "读书摘录", checked: false, excluded: false },
-  { key: "私人草稿", title: "私人草稿（全局排除，对外隐藏）", checked: false, excluded: true },
+  { key: "私人草稿", title: "私人草稿（已排除）", checked: false, excluded: true },
 ] as const;
 
 export const DEMO_PENDING_CONCEPT = {
