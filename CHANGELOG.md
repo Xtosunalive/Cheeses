@@ -1,5 +1,21 @@
 # Changelog
 
+## [3.9.0](https://github.com/Xtosunalive/Cheeses/compare/v3.8.0...v3.9.0) (2026-12-25)
+
+
+### Features
+
+* **v3.9:** W1 清噪去冗——AST 双链去噪与整链退役 WakeupPanel ([#209](https://github.com/Xtosunalive/Cheeses/issues/209)) ([#210](https://github.com/Xtosunalive/Cheeses/issues/210)) ([94360c1](https://github.com/Xtosunalive/Cheeses/commit/94360c1912b31cb015e68d21cf5d6158252d976e035a850a3588f657b6d5733d))
+* **v3.9:** W2 文档只读富渲染——unified + remark-parse + remark-gfm（[#145](https://github.com/Xtosunalive/Cheeses/issues/145) / [#212](https://github.com/Xtosunalive/Cheeses/issues/212)） ([#213](https://github.com/Xtosunalive/Cheeses/issues/213)) ([f2adbfd](https://github.com/Xtosunalive/Cheeses/commit/f2adbfddb130e5be510d3f5fb16d01d4c2e4005cd684c4ce8a497c7123f7f012))
+* **v3.9:** W3 L0 简介预填与终验收官（ADR-129 / AC-R2-13 / [#215](https://github.com/Xtosunalive/Cheeses/issues/215)） ([#216](https://github.com/Xtosunalive/Cheeses/issues/216)) ([c32df7d](https://github.com/Xtosunalive/Cheeses/commit/c32df7d6c59f5e5be5117222ac240e0649a0b483a8ddd1b019a7e5717f2f5f45))
+
+
+### Bug Fixes
+
+* **v3.9:** W1 复核必改清零——按读者可见性过滤双链与路径形态语法去噪 ([#209](https://github.com/Xtosunalive/Cheeses/issues/209)) ([#214](https://github.com/Xtosunalive/Cheeses/issues/214)) ([74099b8](https://github.com/Xtosunalive/Cheeses/commit/74099b802ed26d09a9054761a2261cad4fd1ab73599eb72e0ae4f744dc4b94c7))
+* **v3.9:** 消除待确认概念确认后卸载前重拉 404 竞态（[#215](https://github.com/Xtosunalive/Cheeses/issues/215)） ([#217](https://github.com/Xtosunalive/Cheeses/issues/217)) ([a620dd0](https://github.com/Xtosunalive/Cheeses/commit/a620dd0c7f5c81fff954f2dff3e6dcdd611ff533085f089a67bbea8f826cf15f))
+* **v3.9:** 非 .md 文件后缀双链去噪、摘要错误码中文化与分层摘要暂停保留缓存（[#218](https://github.com/Xtosunalive/Cheeses/issues/218)） ([#219](https://github.com/Xtosunalive/Cheeses/issues/219)) ([18c04d9](https://github.com/Xtosunalive/Cheeses/commit/18c04d9a83862c858495c867401a00943517fdb297c464f01959ed7c345bb33f))
+
 ## [3.8.0](https://github.com/Xtosunalive/Cheeses/compare/v3.7.0...v3.8.0) (2026-12-25)
 
 
