@@ -1,17 +1,12 @@
 // @vitest-environment happy-dom
 import { AiDiscoveryPanel } from "@/features/settings/AiDiscoveryPanel";
 import { apiClient } from "@/lib/api-client";
-import { v38ApiClient } from "@/lib/api-client-v38";
 import { ToastApiBinding } from "@/lib/toast";
-import { useUnsavedExitGuard } from "@/lib/unsaved-guard";
 import type {
   AiStatusResponse,
   DocumentsTreeResponse,
   GetAccessPolicyResponse,
-  GetEvidenceOrganizeStatusResponse,
   ListLibrariesResponse,
-  SummaryConsentView,
-  SummaryQueueStatus,
 } from "@cheeses/shared";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
@@ -42,25 +37,9 @@ vi.mock("@/lib/api-client", () => ({
     updateAccessPolicy: vi.fn(),
     getDocumentsTree: vi.fn(),
     listLibraries: vi.fn(),
-    getEvidenceOrganizeStatus: vi.fn(),
     updateAiModels: vi.fn(),
   },
 }));
-
-vi.mock("@/lib/api-client-v38", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/api-client-v38")>();
-  return {
-    ...actual,
-    v38ApiClient: {
-      getSummaryConsent: vi.fn(),
-      enableSummaryConsent: vi.fn(),
-      disableSummaryConsent: vi.fn(),
-      getSummaryQueueStatus: vi.fn(),
-      runSummaryQueue: vi.fn(),
-      retrySummaryQueue: vi.fn(),
-    },
-  };
-});
 
 const AI_STATUS_READY: AiStatusResponse = {
   models: [
@@ -115,54 +94,6 @@ const LIBRARIES_FIXTURE: ListLibrariesResponse = {
       last_opened_at: "2026-12-20T00:00:00Z",
     },
   ],
-};
-
-const EVIDENCE_ORGANIZE_DEFAULT: GetEvidenceOrganizeStatusResponse = {
-  status: {
-    enabled: false,
-    valid: false,
-    status_reason: "",
-    destination: null,
-    endpoint: null,
-    model_digest: null,
-    generation: null,
-    granted_at: null,
-    epoch: 0,
-    consent_epoch: 0,
-    local_dir_prefixes: [],
-    cloud_dir_prefixes: [],
-    cloud_doc_ids_count: 0,
-    granted_by: null,
-  },
-};
-
-const SUMMARY_CONSENT_DEFAULT: SummaryConsentView = {
-  enabled: false,
-  destination: null,
-  endpoint: null,
-  model_digest: null,
-  granted_at: null,
-  local_dir_prefixes: [],
-  cloud_dir_prefixes: [],
-  cloud_doc_ids: [],
-  model_configured: true,
-  active_destination: "cloud_api",
-  active_model: "qwen2.5:14b",
-  invalidation_reason: null,
-};
-
-const SUMMARY_QUEUE_DEFAULT: SummaryQueueStatus = {
-  enabled: false,
-  state: "idle",
-  active_job_id: null,
-  total_count: 0,
-  processed_count: 0,
-  failed_count: 0,
-  interrupted_count: 0,
-  last_error: null,
-  can_resume: false,
-  can_retry: false,
-  updated_at: null,
 };
 
 /** v1.3 生效态访问策略夹具（ADR-073；migrated_from_legacy 按用例覆盖）。 */
@@ -222,16 +153,6 @@ function mount(node: React.ReactNode) {
   return render(<Harness>{node}</Harness>);
 }
 
-/** 触发一次受守卫的路由跳转：离开确认文案即逐项列出当前脏会话的提示语。 */
-function LeaveProbe() {
-  const { guardRoute } = useUnsavedExitGuard();
-  return (
-    <button type="button" onClick={() => guardRoute(() => undefined, null)}>
-      probe-leave
-    </button>
-  );
-}
-
 describe("SPEC settings → 语义编译 panel (M9 / ADR-058 / ADR-064 / ADR-073 / 契约 07 §2.2)", () => {
   beforeEach(() => {
     setupDomShims();
@@ -248,12 +169,6 @@ describe("SPEC settings → 语义编译 panel (M9 / ADR-058 / ADR-064 / ADR-073
     vi.mocked(apiClient.getDocumentsTree).mockResolvedValue(DOC_TREE);
     vi.mocked(apiClient.listLibraries).mockReset();
     vi.mocked(apiClient.listLibraries).mockResolvedValue(LIBRARIES_FIXTURE);
-    vi.mocked(apiClient.getEvidenceOrganizeStatus).mockReset();
-    vi.mocked(apiClient.getEvidenceOrganizeStatus).mockResolvedValue(EVIDENCE_ORGANIZE_DEFAULT);
-    vi.mocked(v38ApiClient.getSummaryConsent).mockReset();
-    vi.mocked(v38ApiClient.getSummaryConsent).mockResolvedValue(SUMMARY_CONSENT_DEFAULT);
-    vi.mocked(v38ApiClient.getSummaryQueueStatus).mockReset();
-    vi.mocked(v38ApiClient.getSummaryQueueStatus).mockResolvedValue(SUMMARY_QUEUE_DEFAULT);
   });
 
   afterEach(() => {
@@ -261,7 +176,7 @@ describe("SPEC settings → 语义编译 panel (M9 / ADR-058 / ADR-064 / ADR-073
     flushModalMotion();
   });
 
-  it("renders the three pure-config cards in dependency order (allowlist → prefs → semantic-summary) with retired switches/prompts removed", async () => {
+  it("renders the pure-config cards in dependency order (allowlist → semantic-summary) with retired switches/prompts removed", async () => {
     mount(<AiDiscoveryPanel />);
 
     const panel = screen.getByTestId("settings-ai-discovery-panel");
@@ -269,7 +184,6 @@ describe("SPEC settings → 语义编译 panel (M9 / ADR-058 / ADR-064 / ADR-073
     await within(panel).findByTestId("semantic-summary-card");
     expectSettingsPanelBlocks(panel, [
       ["ai-scope-card", "允许范围"],
-      ["ai-preferences-card", "策略开关"],
       ["semantic-summary-card", "语义索引与分层摘要"],
     ]);
     expect(within(panel).queryByTestId("ai-prompt-card-discovery")).toBeNull();
@@ -283,49 +197,20 @@ describe("SPEC settings → 语义编译 panel (M9 / ADR-058 / ADR-064 / ADR-073
     expect(screen.queryByTestId("ai-models-card")).toBeNull();
   });
 
-  it("hides ai-scope-card structurally for local_loopback model leaving prefs and semantic-summary cards (ADR-083 / W1+W5)", async () => {
+  it("hides ai-scope-card structurally for local_loopback model leaving semantic-summary card (ADR-083 / W1+W5)", async () => {
     vi.mocked(apiClient.getAiStatus).mockResolvedValue({
       ...AI_STATUS_READY,
       pending_delta_docs_count: 0,
       pii_skipped_docs_count: 2,
       discovery_egress: "local_loopback",
     });
-    vi.mocked(v38ApiClient.getSummaryConsent).mockResolvedValue({
-      ...SUMMARY_CONSENT_DEFAULT,
-      active_destination: "local_loopback",
-    });
     mount(<AiDiscoveryPanel />);
 
     const panel = screen.getByTestId("settings-ai-discovery-panel");
-    await within(panel).findByText("策略开关");
     await within(panel).findByTestId("semantic-summary-card");
     expect(within(panel).queryByTestId("ai-scope-card")).toBeNull();
     expect(within(panel).queryByTestId("ai-status-card")).toBeNull();
-    expectSettingsPanelBlocks(panel, [
-      ["ai-preferences-card", "策略开关"],
-      ["semantic-summary-card", "语义索引与分层摘要"],
-    ]);
-  });
-
-  it("renders ai-scope-card when discovery is local_loopback but summary is overridden to cloud_api", async () => {
-    vi.mocked(apiClient.getAiStatus).mockResolvedValue({
-      ...AI_STATUS_READY,
-      discovery_egress: "local_loopback",
-    });
-    vi.mocked(v38ApiClient.getSummaryConsent).mockResolvedValue({
-      ...SUMMARY_CONSENT_DEFAULT,
-      active_destination: "cloud_api",
-    });
-    mount(<AiDiscoveryPanel />);
-
-    const panel = screen.getByTestId("settings-ai-discovery-panel");
-    await within(panel).findByTestId("ai-scope-card");
-    await within(panel).findByTestId("semantic-summary-card");
-    expectSettingsPanelBlocks(panel, [
-      ["ai-scope-card", "允许范围"],
-      ["ai-preferences-card", "策略开关"],
-      ["semantic-summary-card", "语义索引与分层摘要"],
-    ]);
+    expectSettingsPanelBlocks(panel, [["semantic-summary-card", "语义索引与分层摘要"]]);
   });
 
   it("hides all downstream cards and shows only the model-setup guidance when all semantic models are not configured (ADR-083)", async () => {
@@ -355,12 +240,6 @@ describe("SPEC settings → 语义编译 panel (M9 / ADR-058 / ADR-064 / ADR-073
       models: AI_STATUS_READY.models.map((slot) =>
         slot.task === "embedding" ? slot : { ...slot, enabled: false },
       ),
-    });
-    vi.mocked(v38ApiClient.getSummaryConsent).mockResolvedValue({
-      ...SUMMARY_CONSENT_DEFAULT,
-      model_configured: false,
-      active_destination: null,
-      active_model: null,
     });
     mount(<AiDiscoveryPanel />);
 

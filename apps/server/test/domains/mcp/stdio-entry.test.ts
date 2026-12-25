@@ -394,7 +394,6 @@ describe("mcp-stdio 独立入口真机冒烟（P1-2 回归 + fail-closed）", ()
         summary: { base_url: "http://127.0.0.1:11434/v1", model: "qwen2.5:7b", api_key: "" },
       },
     });
-    services.summaryConsent.enable(LOCAL_OWNER_AUTH_CONTEXT, { local_dir_prefixes: ["open"] });
     await services.accessPolicy.updateAccessPolicy(
       { passage_exposure: { enabled: true, allowed_dir_prefixes: ["open"] } },
       LOCAL_OWNER_AUTH_CONTEXT,
@@ -417,7 +416,6 @@ describe("mcp-stdio 独立入口真机冒烟（P1-2 回归 + fail-closed）", ()
     });
 
     const token = services.localSecurity.getSecurityFile().mcp_bearer_token;
-    services.summaryQueue.dispose();
     services.embeddingQueue.dispose();
     if (services.store instanceof SqliteFtsReadModelStore) {
       services.store.close();

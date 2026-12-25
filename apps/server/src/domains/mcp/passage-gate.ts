@@ -324,9 +324,6 @@ export class McpPassageGate {
       source_type: MCP_SOURCE_TYPE_USER_NOTE,
       ...(summary ? { l0: summary.l0, summary_status: summary.status } : {}),
       ...(detailLevel !== "l0" && summary ? { l1_facts: summary.l1_facts } : {}),
-      ...(detailLevel !== "l0" && summary && summary.l1_gaps.length > 0
-        ? { l1_gaps: summary.l1_gaps }
-        : {}),
       ...(item.recall_source ? { recall_source: item.recall_source } : {}),
     };
   }

@@ -130,13 +130,6 @@ function makePreviewResponse(
         source_type: "user_note",
         l0: "P18 重复出票根因为任务重发，关闭重发后复验通过。",
         l1_facts: ["早晚班均复现 P18 重复出票", "关闭自动重发后连续试打十次通过"],
-        l1_gaps: [
-          {
-            kind: "needs_review",
-            summary: "《再查》对早班原因另有补充，建议按行号回读原文核实。",
-            citations: [],
-          },
-        ],
         summary_status: "ready",
       },
       {
@@ -267,8 +260,6 @@ describe("SPEC settings → MCP passage exposure & preview query (v3.8 W5 / UI-R
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.accessPolicy });
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.mcpConnectionInfo });
     expect(removeSpy).toHaveBeenCalledWith({ queryKey: queryKeys.passageSummaryRoot });
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.summaryConsent });
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.summaryQueueStatus });
   });
 
   it("UI-R10-01: renders honest loading, error-retry, and empty states", async () => {
@@ -288,7 +279,7 @@ describe("SPEC settings → MCP passage exposure & preview query (v3.8 W5 / UI-R
     expect(emptyBox.textContent).toContain("暂无可选目录");
   });
 
-  it("UI-R10-03: switches L0/L1/L2 levels, renders truncation tags, L1 gaps with warning dot (no colored Tag), and degraded alert", async () => {
+  it("UI-R10-03: switches L0/L1/L2 levels, renders truncation tags and degraded alert", async () => {
     const user = userEvent.setup();
     vi.mocked(v38ApiClient.previewMcpQuery)
       .mockResolvedValueOnce(
@@ -305,7 +296,6 @@ describe("SPEC settings → MCP passage exposure & preview query (v3.8 W5 / UI-R
               ...makePreviewResponse().items[0]!,
               detail_level: "l0",
               l1_facts: undefined,
-              l1_gaps: undefined,
             },
           ],
           truncated: false,
@@ -353,12 +343,6 @@ describe("SPEC settings → MCP passage exposure & preview query (v3.8 W5 / UI-R
     expect(item1.textContent).toContain("L14–L18");
     expect(item1.textContent).toContain("标准");
     expect(item1.textContent).toContain("关闭自动重发后连续试打十次通过");
-
-    // L1 受控缺口（6px 圆点 + 摘要，零彩底 Tag）
-    const gapsBox = within(item1).getByTestId("mcp-preview-gaps-p-1");
-    expect(gapsBox.textContent).toContain("《再查》对早班原因另有补充");
-    expect(gapsBox.querySelector(".ant-tag")).toBeNull();
-    expect(gapsBox.querySelector(".rounded-full")).not.toBeNull();
 
     // 条目截断标记
     const item2 = within(card).getByTestId("mcp-preview-item-p-2");

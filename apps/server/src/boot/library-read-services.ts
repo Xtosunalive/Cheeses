@@ -1,5 +1,4 @@
 import type { AuditChainManager } from "../core/audit-chain.js";
-import { createPassageEventDateResolver } from "../core/collab-evidence-event-ops.js";
 import type { CollabSqliteEngine } from "../core/collab-sqlite-ops.js";
 import type { CommandService } from "../core/command.js";
 import type { LocalSecurityManager } from "../core/local-security.js";
@@ -10,16 +9,12 @@ import {
   DocumentLinkIndex,
   DocumentReferencesService,
   type DocumentService,
-  captureEvidenceForScan,
-  createEvidenceKnowledgePackService,
-  createEvidenceReadBack,
   refreshDocumentLinkIndex,
 } from "../domains/documents/index.js";
 import { McpService, McpTokenRegistry } from "../domains/mcp/index.js";
 import { createPassagesStack } from "../domains/passages/index.js";
 import { SearchService } from "../domains/search/index.js";
 import { AuditChainService } from "../domains/system/index.js";
-import { createEvidenceOrganizeWiring } from "./evidence-organize-wiring.js";
 import { createSummaryServices } from "./summary-services.js";
 import { createVectorServices } from "./vector-services.js";
 
@@ -63,12 +58,8 @@ export function createLibraryReadServices(deps: {
   readonly ai: AiService;
   readonly documents: DocumentService;
   readonly getLibraryId: () => string;
-  /** 运行态创建时一次性绑定的目标库 ID（ADR-119）：历史采集与恢复起点只认它，不读全局。 */
+  /** 运行态创建时一次性绑定的目标库 ID（ADR-119）：恢复起点只认它，不读全局。 */
   readonly libraryId: string;
-  /** v3.7 W3：概念发现单飞探针（证据整理作业与其双向互斥；缺省空探针仅供既有测试）。 */
-  readonly assertDiscoveryIdle?: () => void;
-  /** v3.7 W3：当前认证是否 local-only（local_only 沿用既有有效本人；缺省按真实账号模式）。 */
-  readonly isLocalOnlyMode?: () => boolean;
 }) {
   const {
     libraryRealDir,
@@ -81,11 +72,7 @@ export function createLibraryReadServices(deps: {
     documents,
     getLibraryId,
     libraryId,
-    assertDiscoveryIdle,
-    isLocalOnlyMode,
   } = deps;
-  /** 本次实扫历史采集登记的变更文档（evidence-organize 回调消费后清空）。 */
-  let lastChangedDocIds: readonly string[] = [];
 
   const search = new SearchService(store, getLibraryId, (text) => ai.piiGuard.maskForDisplay(text));
   const mcp = new McpService({ store, libraryRealDir, localSecurity, collab, auditChain });
@@ -112,57 +99,6 @@ export function createLibraryReadServices(deps: {
       refreshDocumentLinkIndex(documentLinkIndex, store, { libraryRealDir });
     },
   });
-  documents.addAfterScanCallback({
-    name: "evidence-capture",
-    run: () => {
-      const summary = captureEvidenceForScan({ collab, store, libraryRealDir, libraryId });
-      lastChangedDocIds = summary.changedDocIds;
-    },
-  });
-
-  // v3.7 W3（ADR-122 / AC-R13-07）：自动整理排队回调——按本次实扫变化起点排队；
-  // 排队即核许可与范围，未许可/未配模型零排队；队列在内存，重启不偷跑。
-  // 装配细节下沉至 boot/evidence-organize-wiring.ts（本函数保持编排薄壳）。
-  const evidenceWiring = createEvidenceOrganizeWiring({
-    store,
-    collab,
-    libraryRealDir,
-    libraryId,
-    localSecurity,
-    ai,
-    assertDiscoveryIdle: assertDiscoveryIdle ?? (() => {}),
-    isLocalOnlyMode: isLocalOnlyMode ?? (() => false),
-  });
-  documents.addAfterScanCallback({
-    name: "evidence-organize",
-    run: () => {
-      if (lastChangedDocIds.length > 0) {
-        evidenceWiring.onScanChangedDocIds(lastChangedDocIds);
-        lastChangedDocIds = [];
-      }
-    },
-  });
-  // 本机「对照原文」读入口：运行态装配，复用既有 PII 脱敏器，无新增 HTTP（ADR-118/120）。
-  const evidenceReadBack = {
-    readBack: createEvidenceReadBack({
-      store,
-      collab,
-      libraryId,
-      libraryRealDir,
-      maskText: (text) => ai.piiGuard.maskForDisplay(text),
-    }),
-  };
-
-  // v3.7 W5（knowledge.pack / UI-R21-01 / UI-R22-01）：按读者动态构造的只读知识包
-  // （两处「对照原文」共用；逐请求投影，零组零存储写入；沿用 passages 事件日期解析）。
-  const evidencePack = createEvidenceKnowledgePackService({
-    store,
-    collab,
-    libraryId,
-    libraryRealDir,
-    maskText: (text) => ai.piiGuard.maskForDisplay(text),
-    resolveEventDate: createPassageEventDateResolver(store.passages),
-  });
 
   const resolveReadableTargets = createResolveReadableTargets(documentReferences);
 
@@ -179,9 +115,6 @@ export function createLibraryReadServices(deps: {
     vectors,
     store,
     localSecurity,
-    ai,
-    documents,
-    evidencePack,
   });
 
   const passagesStack = createPassagesStack(
@@ -206,7 +139,9 @@ export function createLibraryReadServices(deps: {
     onAfterRestore: () => {
       refreshDocumentLinkIndex(documentLinkIndex, store, { libraryRealDir });
       embeddingQueue.clearAllEmbeddings();
-      summaryServices.summaryQueue.clearAllSummaries();
+      if (!summaryServices.summaryOps.isClosed()) {
+        summaryServices.summaryOps.deleteAllSummaries();
+      }
     },
   });
   const auditChainService = new AuditChainService(auditChain);
@@ -214,9 +149,6 @@ export function createLibraryReadServices(deps: {
   return {
     vectors,
     embeddingQueue,
-    summaryConsentStore: summaryServices.summaryConsentStore,
-    summaryConsent: summaryServices.summaryConsent,
-    summaryQueue: summaryServices.summaryQueue,
     summaryProjection: summaryServices.summaryProjection,
     search,
     mcp,
@@ -224,14 +156,6 @@ export function createLibraryReadServices(deps: {
     auditChainService,
     documentLinkIndex,
     documentReferences,
-    evidenceReadBack,
-    evidencePack,
-    get evidenceConsent() {
-      return evidenceWiring.consent;
-    },
-    get evidenceOrganizeRunner() {
-      return evidenceWiring.runner;
-    },
     ...passagesStack,
   };
 }

@@ -33,16 +33,11 @@ describe("boot/library-read-services（无数据库纯单测）", () => {
       expect(res.documentReferences).toBeDefined();
       expect(setAfterScanHook).toHaveBeenCalledTimes(1);
       expect(setDocumentLinksResolver).toHaveBeenCalledTimes(1);
-      // v3.7 W2：回调列表第一位引用刷新、第二位历史采集；BackupService 按绑定库 ID 记恢复起点。
-      // v3.7 W3：第三位自动整理排队；v3.8 W2：第四位向量增量排队；v3.8 W3：第五位分层摘要排队。
-      expect(addAfterScanCallback).toHaveBeenCalledTimes(5);
+      // v3.10 W1：回调列表第一位引用刷新、第二位向量增量排队。
+      expect(addAfterScanCallback).toHaveBeenCalledTimes(2);
       expect(addAfterScanCallback.mock.calls[0]?.[0]).toMatchObject({ name: "document-links" });
-      expect(addAfterScanCallback.mock.calls[1]?.[0]).toMatchObject({ name: "evidence-capture" });
-      expect(addAfterScanCallback.mock.calls[2]?.[0]).toMatchObject({ name: "evidence-organize" });
-      expect(addAfterScanCallback.mock.calls[3]?.[0]).toMatchObject({ name: "vector-embeddings" });
-      expect(addAfterScanCallback.mock.calls[4]?.[0]).toMatchObject({ name: "summary-layers" });
+      expect(addAfterScanCallback.mock.calls[1]?.[0]).toMatchObject({ name: "vector-embeddings" });
       res.documentLinkIndex.clear();
-      res.summaryQueue.dispose();
       res.embeddingQueue.dispose();
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });

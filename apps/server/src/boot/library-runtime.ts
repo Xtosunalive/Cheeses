@@ -5,7 +5,6 @@ import { AuthStack } from "../core/auth-stack.js";
 import { recoverIncompleteRestoreIfNeeded } from "../core/backup-fs.js";
 import { CollabSqliteEngine } from "../core/collab-sqlite-ops.js";
 import { CommandService } from "../core/command.js";
-import type { SummaryConsentFileStore } from "../core/local-security-summary.js";
 import { LocalSecurityManager } from "../core/local-security.js";
 import type { ReadModelStore } from "../core/read-model.js";
 import { SqliteFtsReadModelStore } from "../core/sqlite-store.js";
@@ -18,10 +17,6 @@ import {
   type DocumentLinkIndex,
   type DocumentReferencesService,
   DocumentService,
-  type EvidenceConsentService,
-  type EvidenceKnowledgePackService,
-  type EvidenceOrganizeRunner,
-  type EvidenceReadBack,
   LibraryWatcher,
 } from "../domains/documents/index.js";
 import {
@@ -48,11 +43,7 @@ import type {
   PassageRetrievalService,
 } from "../domains/passages/index.js";
 import type { SearchService } from "../domains/search/index.js";
-import type {
-  SummaryConsentService,
-  SummaryProjectionService,
-  SummaryQueueService,
-} from "../domains/summary/index.js";
+import type { SummaryProjectionService } from "../domains/summary/index.js";
 import {
   type AuditChainService,
   ChangesCursorService,
@@ -113,20 +104,9 @@ export interface ServerServices {
   readonly auditChainService: AuditChainService;
   readonly documentLinkIndex: DocumentLinkIndex;
   readonly documentReferences: DocumentReferencesService;
-  /** v3.7 本机「对照原文」读入口（运行态装配，无 HTTP；ADR-118/120）。 */
-  readonly evidenceReadBack: { readBack: EvidenceReadBack };
-  /** v3.7 W5（knowledge.pack）：按读者动态构造的「对照原文」只读知识包服务。 */
-  readonly evidencePack: EvidenceKnowledgePackService;
-  /** v3.7 W3 自动整理持续许可服务（设置路由真身；ADR-122）。 */
-  readonly evidenceConsent: EvidenceConsentService;
-  /** v3.7 W3 证据整理作业执行器（与概念发现双向互斥；实扫变化排队）。 */
-  readonly evidenceOrganizeRunner: EvidenceOrganizeRunner;
   readonly passageRetrieval: PassageRetrievalService;
   readonly passageFollowups: PassageRelatedRecordsService;
   readonly passageIssues: PassageIssuesService;
-  readonly summaryConsentStore: SummaryConsentFileStore;
-  readonly summaryConsent: SummaryConsentService;
-  readonly summaryQueue: SummaryQueueService;
   readonly summaryProjection: SummaryProjectionService;
 }
 
@@ -260,20 +240,10 @@ export function createLibraryRuntime(
     documents,
     getLibraryId: options.getLibraryId ?? (() => "default"),
     libraryId: boundLibraryId,
-    assertDiscoveryIdle: () => {},
-    isLocalOnlyMode: () => resolvedConfig.authMode === "disabled_local_only",
   });
   const lookupReadyL0: ReadyL0AtLineLookup = (documentId, lineNo, actor) =>
     readServices.summaryProjection.getReadyL0AtLine(documentId, lineNo, actor);
   ontology.setReadyL0AtLineLookup(lookupReadyL0);
-  // v3.7 W3（ADR-122）：云端白名单保存即核对持续许可——扩大（新增条目）立即持久作废
-  // （恢复旧范围也不复活）；回调经许可文件存取（local-security-evidence）落地。
-  // fix4：白名单保存无论持续许可存在与否都推进单次失效计数（ABA 防线）。
-  accessPolicy.setOnAccessPolicyChanged((current) => {
-    localSecurity.bumpEvidenceInvalidation();
-    localSecurity.evidenceFiles.invalidateOnCloudScopeChange(current);
-    readServices.summaryConsentStore.invalidateOnCloudScopeChange(current);
-  });
 
   return {
     libraryRealDir,

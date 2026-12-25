@@ -1,12 +1,10 @@
 import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { apiClient } from "@/lib/api-client";
-import { v38ApiClient } from "@/lib/api-client-v38";
 import { queryKeys } from "@/lib/query-keys";
 import type { SettingsPanel } from "@/lib/router";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, Button, Card, Empty, Spin } from "antd";
 import { AiScopeCard } from "./AiScopeCard";
-import { EvidenceOrganizeCard } from "./EvidenceOrganizeCard";
 import { SemanticSummaryCard } from "./SemanticSummaryCard";
 
 /**
@@ -51,11 +49,6 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
   const discoverySlotReady = models.some((slot) => slot.task === "discovery" && slot.enabled);
   const embeddingSlotReady = models.some((slot) => slot.task === "embedding" && slot.enabled);
   const summarySlotReady = models.some((slot) => slot.task === "summary" && slot.enabled);
-  const summaryConsentQuery = useQuery({
-    queryKey: queryKeys.summaryConsent,
-    queryFn: v38ApiClient.getSummaryConsent,
-    enabled: summarySlotReady,
-  });
 
   if (aiStatusQuery.isLoading) {
     return (
@@ -96,9 +89,7 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
 
   const anySlotReady = discoverySlotReady || embeddingSlotReady || summarySlotReady;
   const isLocalLoopback = aiStatus.discovery_egress === "local_loopback";
-  const showScopeCard =
-    (discoverySlotReady && !isLocalLoopback) ||
-    (summarySlotReady && summaryConsentQuery.data?.active_destination === "cloud_api");
+  const showScopeCard = discoverySlotReady && !isLocalLoopback;
 
   // ADR-083：上游语义模型全部未配置时隐藏下游全部配置卡片
   if (!anySlotReady) {
@@ -139,22 +130,6 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
       ) : null}
 
       {showScopeCard ? <AiScopeCard /> : null}
-
-      {discoverySlotReady ? (
-        <Card size="small" title="策略开关" data-testid="ai-preferences-card">
-          <div className="flex flex-col gap-3">
-            {/*
-              v3.7 W5（UI-R13-01）：两种已配置模型共用一处的「自动整理新笔记」——
-              靠近允许范围（云端在 AiScopeCard 之下；本机独立选本库目录，绝不写云端范围）。
-            */}
-            <EvidenceOrganizeCard
-              destination={isLocalLoopback ? "local_loopback" : "cloud_api"}
-              directoryTree={treeQuery.data?.tree ?? []}
-              libraryName={activeLibraryName}
-            />
-          </div>
-        </Card>
-      ) : null}
 
       <SemanticSummaryCard
         libraryName={activeLibraryName}

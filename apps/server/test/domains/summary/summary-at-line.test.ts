@@ -44,7 +44,6 @@ async function setupRequiredSummaryApp() {
   cleanups.push({
     dir: vault.realDir,
     close: () => {
-      services.summaryQueue.dispose();
       services.embeddingQueue.dispose();
       (services.store as unknown as { close?: () => void }).close?.();
       services.collab.close();
@@ -133,9 +132,6 @@ async function setupRequiredSummaryApp() {
     overrides: {
       summary: { base_url: "http://127.0.0.1:11434/v1", model: "qwen2.5:7b", api_key: "" },
     },
-  });
-  services.summaryConsent.enable(LOCAL_OWNER_AUTH_CONTEXT, {
-    local_dir_prefixes: ["open", "private"],
   });
 
   const publicDoc = [...services.store.documentsById.values()].find(

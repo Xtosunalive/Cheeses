@@ -25,9 +25,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { closeSqliteHandlesInDir, createTempVault } from "../../../../../vitest.setup.js";
 import { createApp } from "../../../src/app.js";
-import { resolveBoundLibraryId } from "../../../src/core/collab-evidence-read-ops.js";
 import { rmSyncWithRetry } from "../../../src/core/fs-retry.js";
-import { isPassageDocAuthorizedForMcp } from "../../../src/core/passage-exposure.js";
 import { SqliteFtsReadModelStore } from "../../../src/core/sqlite-store.js";
 import { VectorsSummaryOps } from "../../../src/core/vectors-summary-ops.js";
 import { computePiiPolicyHash } from "../../../src/domains/ai/index.js";
@@ -176,7 +174,6 @@ async function setupPassageVault(options?: { authMode?: "disabled_local_only" | 
   cleanups.push({
     dir: vault.realDir,
     close: () => {
-      services.summaryQueue.dispose();
       services.embeddingQueue.dispose();
       if (services.store instanceof SqliteFtsReadModelStore) {
         services.store.close();
@@ -297,7 +294,6 @@ describe("v3.8 W4 原段直达 MCP 集成测试（search_passages / get_passage_
         expect(item.source_type).toBe(MCP_SOURCE_TYPE_USER_NOTE);
         if (detailLevel === "l0") {
           expect(item.l1_facts).toBeUndefined();
-          expect(item.l1_gaps).toBeUndefined();
         }
       }
 
@@ -595,7 +591,6 @@ describe("v3.8 W4 原段直达 MCP 集成测试（search_passages / get_passage_
     cleanups.push({
       dir: vault.realDir,
       close: () => {
-        services.summaryQueue.dispose();
         services.embeddingQueue.dispose();
         if (services.store instanceof SqliteFtsReadModelStore) {
           services.store.close();
@@ -634,177 +629,6 @@ describe("v3.8 W4 原段直达 MCP 集成测试（search_passages / get_passage_
     expect(paged.total).toBe(2);
     expect(paged.truncated).toBe(true);
     expect(paged.items).toHaveLength(1);
-  });
-
-  it("条件化 L1 缺口投影：全开放引用在 l1 下透出而在 l0 下省略；含越权/排除/成员私有引用的缺口整条剥离", async () => {
-    const vault = createTempVault("cheeses-w4-l1-gaps-");
-    writeNote(vault.realDir, "open/main.md", "# Main\n\nw4gapkey 主段内容用于摘要与缺口测试。\n");
-    writeNote(
-      vault.realDir,
-      "open/partner.md",
-      "# Partner\n\n开放协作文档内容，全开放组应可透出。\n",
-    );
-    writeNote(
-      vault.realDir,
-      "open/excluded-sub/note.md",
-      "# Excluded Sub\n\n命中排除目录的文档不得泄露缺口。\n",
-    );
-    writeNote(
-      vault.realDir,
-      "open/member-priv.md",
-      "# Member Private\n\n成员私有文档不得在 MCP 缺口中泄露。\n",
-    );
-    writeNote(
-      vault.realDir,
-      "closed/hidden.md",
-      "# Closed Hidden\n\n未开放目录文档不得在 MCP 缺口中泄露。\n",
-    );
-
-    const { app, services } = createApp({
-      libraryRealDir: vault.realDir,
-      watcherEnabled: false,
-      authMode: "disabled_local_only",
-    });
-    await services.system.initializeOnBoot();
-    cleanups.push({
-      dir: vault.realDir,
-      close: () => {
-        services.summaryQueue.dispose();
-        services.embeddingQueue.dispose();
-        services.vectors.close();
-        if (services.store instanceof SqliteFtsReadModelStore) {
-          services.store.close();
-        }
-        services.collab.close();
-      },
-    });
-    const mcp = await connectMcpInMemory(services);
-    cleanups.push({ dir: "", close: mcp.close });
-
-    services.ai.updateAiModels({
-      overrides: {
-        summary: { base_url: "http://127.0.0.1:11434/v1", model: "qwen2.5:7b", api_key: "" },
-      },
-    });
-    services.summaryConsent.enable(LOCAL_OWNER_AUTH_CONTEXT, { local_dir_prefixes: ["open"] });
-    await jsonReq(app, "PATCH", API_PATHS.SETTINGS_ACCESS_POLICY, {
-      passage_exposure: { enabled: true, allowed_dir_prefixes: ["open"] },
-    });
-
-    const mainDoc = services.store.getDocumentByRelPath("open/main.md")!;
-    const partnerDoc = services.store.getDocumentByRelPath("open/partner.md")!;
-    const excludedDoc = services.store.getDocumentByRelPath("open/excluded-sub/note.md")!;
-    const memberDoc = services.store.getDocumentByRelPath("open/member-priv.md")!;
-    const closedDoc = services.store.getDocumentByRelPath("closed/hidden.md")!;
-
-    const mainPassage = [...(services.store.passages?.iterateAll() ?? [])].find(
-      (p) => p.document_id === mainDoc.document.id && p.start_line >= 3,
-    )!;
-    const summaryOps = new VectorsSummaryOps(services.vectors);
-    summaryOps.upsertSummary({
-      passageId: mainPassage.passage_id,
-      documentId: mainDoc.document.id,
-      contentHash: mainDoc.document.content_hash,
-      passageHash: mainPassage.passage_hash,
-      startLine: mainPassage.start_line,
-      endLine: mainPassage.end_line,
-      modelId: "qwen2.5:7b",
-      promptVer: SUMMARY_PROMPT_VERSION,
-      piiPolicyHash: computePiiPolicyHash(services.localSecurity.getPiiConfig()),
-      l0Text: "w4gapkey 主段 L0 摘要",
-      l1Facts: ["事实一：支持条件化缺口投影"],
-      status: "ready",
-    });
-
-    const libraryId = resolveBoundLibraryId(services.collab) ?? "default";
-    const evIdFor = (docId: string) => {
-      const row = services.collab.db
-        .prepare(
-          "SELECT evidence_id FROM evidence_records WHERE library_id = ? AND document_id = ? ORDER BY start_line DESC LIMIT 1",
-        )
-        .get(libraryId, docId) as { evidence_id: string } | undefined;
-      expect(row).toBeDefined();
-      return row!.evidence_id;
-    };
-    const mainEv = evIdFor(mainDoc.document.id);
-    const partnerEv = evIdFor(partnerDoc.document.id);
-    const excludedEv = evIdFor(excludedDoc.document.id);
-    const memberEv = evIdFor(memberDoc.document.id);
-    const closedEv = evIdFor(closedDoc.document.id);
-    const now = new Date().toISOString();
-
-    const insertGapGroup = (groupId: string, reason: string, memberEvIds: readonly string[]) => {
-      services.collab.db
-        .prepare(
-          `INSERT INTO evidence_groups (
-             group_id, library_id, topic, target_ref, rationale, status, status_reason,
-             analysis_status, analysis_reason, model_id, prompt_ver, input_set_hash,
-             output_ver, created_at, updated_at
-           ) VALUES (?, ?, ?, ?, '组理由', 'stale', ?, 'pending', '', '', '', '', '', ?, ?)`,
-        )
-        .run(groupId, libraryId, `${groupId}-topic`, mainEv, reason, now, now);
-      for (const evId of memberEvIds) {
-        services.collab.db
-          .prepare(
-            "INSERT INTO evidence_group_members (group_id, library_id, evidence_id) VALUES (?, ?, ?)",
-          )
-          .run(groupId, libraryId, evId);
-      }
-    };
-
-    insertGapGroup("eg-w4-open", "OPEN_GAP_REASON", [mainEv, partnerEv]);
-    insertGapGroup("eg-w4-closed", "CLOSED_GAP_SECRET", [mainEv, closedEv]);
-    insertGapGroup("eg-w4-member", "MEMBER_GAP_SECRET", [mainEv, memberEv]);
-    insertGapGroup("eg-w4-excluded", "EXCLUDED_GAP_SECRET", [mainEv, excludedEv]);
-
-    await jsonReq(app, "POST", API_PATHS.SETTINGS_IGNORE_PATHS, {
-      source_root: "default",
-      path_prefix: "open/excluded-sub",
-    });
-
-    // ignore-paths 会触发重扫，故在重扫后将 open/member-priv.md 标为成员私有文档
-    const currentMemberDoc = services.store.getDocumentById(memberDoc.document.id)!;
-    services.store.setRuntimeDocument({
-      ...currentMemberDoc,
-      document: { ...currentMemberDoc.document, author_user_id: "user-bob" },
-    });
-    expect(services.store.getDocumentById(memberDoc.document.id)?.document.author_user_id).toBe(
-      "user-bob",
-    );
-
-    const l0Res = McpSearchPassagesOutputSchema.parse(
-      await mcp.call("search_passages", { query: "w4gapkey", detail_level: "l0", limit: 10 }),
-    );
-    expect(l0Res.items).toHaveLength(1);
-    expect(l0Res.items[0]?.l1_gaps).toBeUndefined();
-
-    const l1Res = McpSearchPassagesOutputSchema.parse(
-      await mcp.call("search_passages", { query: "w4gapkey", detail_level: "l1", limit: 10 }),
-    );
-    expect(l1Res.items).toHaveLength(1);
-    const gaps = l1Res.items[0]?.l1_gaps ?? [];
-    expect(gaps.map((g) => g.summary)).toEqual(["OPEN_GAP_REASON"]);
-    const serialized = JSON.stringify(l1Res);
-    expect(serialized).not.toContain("CLOSED_GAP_SECRET");
-    expect(serialized).not.toContain("MEMBER_GAP_SECRET");
-    expect(serialized).not.toContain("EXCLUDED_GAP_SECRET");
-    expect(serialized).not.toContain("closed/hidden.md");
-    expect(serialized).not.toContain("open/member-priv.md");
-    expect(serialized).not.toContain("open/excluded-sub/note.md");
-
-    const policy = services.store.getAccessPolicyState().access_policy;
-    const ignores = services.store.getOntology().ignore_paths;
-    const directSummary = services.summaryProjection.getMcpPassageSummary(
-      mainPassage.passage_id,
-      "l1",
-      (_rel, docId) =>
-        isPassageDocAuthorizedForMcp(
-          services.store.getDocumentById(docId)?.document,
-          policy,
-          ignores,
-        ),
-    );
-    expect(directSummary?.l1_gaps.map((g) => g.summary)).toEqual(["OPEN_GAP_REASON"]);
   });
 
   it("POST /api/mcp/preview-query：Owner 与真实 MCP 口径一致、关闭立即归零、AI consumer/非 Owner 401/403", async () => {

@@ -5,7 +5,6 @@ import {
   buildSummaryPromptMessages,
   computePassageLineHash,
   deriveContextLayerStatus,
-  filterAuthorizedMcpGaps,
   isSummaryCacheFresh,
   parseAndValidateSummaryOutput,
   verifyLineRangeGroundTruth,
@@ -244,57 +243,6 @@ describe("summary-pure", () => {
       ).toBe("generating");
       expect(deriveContextLayerStatus({ ...base, cachedStatus: "failed" })).toBe("failed");
       expect(deriveContextLayerStatus(base)).toBe("not_generated");
-    });
-  });
-
-  describe("filterAuthorizedMcpGaps", () => {
-    const allowedDocIds = new Set(["doc-open-1", "doc-open-2"]);
-    const isCitationAuthorized = (docId: string) => allowedDocIds.has(docId);
-
-    it("drops gaps with empty citations", () => {
-      const result = filterAuthorizedMcpGaps(
-        [{ kind: "stale", summary: "empty", citations: [] }],
-        isCitationAuthorized,
-      );
-      expect(result).toEqual([]);
-    });
-
-    it("keeps gaps when ALL citations pass isCitationAuthorized", () => {
-      const gap = {
-        kind: "needs_review",
-        summary: "all open",
-        citations: [{ document_id: "doc-open-1" }, { document_id: "doc-open-2" }],
-      };
-      const result = filterAuthorizedMcpGaps([gap], isCitationAuthorized);
-      expect(result).toEqual([gap]);
-    });
-
-    it("drops entire gap if ANY citation fails isCitationAuthorized", () => {
-      const kept = {
-        kind: "needs_review",
-        summary: "open only",
-        citations: [{ document_id: "doc-open-1" }],
-      };
-      const mixedClosed = {
-        kind: "conflict",
-        summary: "1 open + 1 closed",
-        citations: [{ document_id: "doc-open-1" }, { document_id: "doc-closed" }],
-      };
-      const mixedExcluded = {
-        kind: "stale",
-        summary: "1 open + 1 excluded",
-        citations: [{ document_id: "doc-open-2" }, { document_id: "doc-excluded" }],
-      };
-      const mixedPrivate = {
-        kind: "needs_review",
-        summary: "1 open + 1 member-private",
-        citations: [{ document_id: "doc-open-1" }, { document_id: "doc-member-private" }],
-      };
-      const result = filterAuthorizedMcpGaps(
-        [kept, mixedClosed, mixedExcluded, mixedPrivate],
-        isCitationAuthorized,
-      );
-      expect(result).toEqual([kept]);
     });
   });
 });

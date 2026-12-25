@@ -152,18 +152,8 @@ function buildHonoApp(
   const app = base
     .route("/", createSystemRoutes(s.system, s.documents, s.security, s.changesCursor))
     .route("/", createLibraryRoutes(libraryControl))
-    .route("/", createDocumentRoutes(s.documents, s.documentReferences, s.evidencePack))
-    .route(
-      "/",
-      createSettingsRoutes(
-        s.ontology,
-        s.documents,
-        s.watcher,
-        s.accessPolicy,
-        s.evidenceConsent,
-        s.evidenceOrganizeRunner,
-      ),
-    )
+    .route("/", createDocumentRoutes(s.documents, s.documentReferences))
+    .route("/", createSettingsRoutes(s.ontology, s.documents, s.watcher, s.accessPolicy))
     .route("/", createDomainRoutes(s.domains, s.documents))
     .route("/", createOntologyRoutes(s.conceptTypes, s.aliasGlossary))
     .route("/", createAiRoutes(s.ai))
@@ -189,7 +179,7 @@ function buildHonoApp(
     .route("/", createBackupRoutes(s.backup))
     .route("/", createAuditRoutes(s.auditChainService))
     .route("/", createPassagesRoutes(s.passageRetrieval, s.passageFollowups, s.passageIssues))
-    .route("/", createSummaryRoutes(s.summaryProjection, s.summaryConsent, s.summaryQueue));
+    .route("/", createSummaryRoutes(s.summaryProjection));
 
   return app;
 }
@@ -217,8 +207,6 @@ export function createApp(options: CreateAppOptions) {
   const switchGate = createLibrarySwitchGate();
 
   const closeRuntimeSafe = async (runtime: LibraryRuntime): Promise<void> => {
-    // fix4：运行态关闭推进该库单次失效计数（原运行态在途单次任务按计数丢弃）。
-    runtime.services.localSecurity.bumpEvidenceInvalidation();
     // 先置运行态关闭标记并注入延迟日志通道（ADR-119）：挂起的同步/回调释放后，错误流水
     // 仍写**原库** sync_logs——当前活动库即原库时用当前新 store，否则经 core 对原库现有
     // index.sqlite 极小写入；绝不写另一库、绝不重开采集运行态、绝不创建文件。
@@ -249,11 +237,6 @@ export function createApp(options: CreateAppOptions) {
       await runtime.services.watcher.close();
     } catch {
       // ignore cleanup error
-    }
-    try {
-      runtime.services.summaryQueue.dispose();
-    } catch {
-      /* ignore */
     }
     try {
       runtime.services.embeddingQueue.dispose();
@@ -311,22 +294,6 @@ export function createApp(options: CreateAppOptions) {
         // ADR-119：显式绑定切换目标 ID——切换期间/之后旧运行态晚到写入按各自绑定 ID 落库或拒绝。
         libraryId: targetId,
       });
-      // v3.7 W3（ADR-122）：切库即前移目标库运行态代次并持久化——必须在 initializeOnBoot
-      // / 启动清扫 / watcher 启动（可能触发切入扫描→自动整理排队）**之前**完成，
-      // 杜绝「切回后旧许可先送模一次、随后才失效」的过晚时机（fix3 switchBack 负例）。
-      // A→B→A 回到原库同样前移；初始启动不前移，重启保持持续许可。
-      try {
-        nextRuntime.services.localSecurity.bumpEvidenceConsentEpoch();
-        nextRuntime.services.summaryConsentStore.bumpEpoch();
-      } catch (err) {
-        // fix4：代次前移失败不阻断切库，但**禁止该库继续自动发送**——推进失效计数并
-        // 保留错误于 sync_logs 通道之外（单次/持续任务均按计数/代次拦截）。
-        nextRuntime.services.localSecurity.bumpEvidenceInvalidation();
-        nextRuntime.services.documents.markRuntimeClosed(() => undefined);
-        void err;
-      }
-      // fix4：切库本身推进单次失效计数（A→B→A、modelABA、egressABA 防线之一）。
-      nextRuntime.services.localSecurity.bumpEvidenceInvalidation();
       try {
         await nextRuntime.services.system.initializeOnBoot();
         await runStartupLifecycleSweep({

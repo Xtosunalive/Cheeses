@@ -154,8 +154,6 @@ export const API_PATHS = {
   DOCUMENTS_TREE: "/api/documents/tree",
   DOCUMENT_BY_ID: "/api/documents/:id",
   DOCUMENT_REFERENCES: "/api/documents/:id/references",
-  /** v3.7 W5（knowledge.pack）：按读者动态构造的「对照原文」只读知识包（零组返回空包）。 */
-  DOCUMENT_EVIDENCE_PACK: "/api/documents/:id/evidence-pack",
   /** v3.9 W3（ADR-129 / AC-R2-13）：按文档行号只读查询原段已就绪 L0 摘要（零额外调模）。 */
   DOCUMENT_SUMMARY_AT_LINE: "/api/documents/:id/summary-at-line",
   DOCUMENT_ACKNOWLEDGE: "/api/documents/:id/acknowledge",
@@ -195,12 +193,6 @@ export const API_PATHS = {
 
   // --- v1.3 新增（ADR-073 / 契约 07 §2.1：独立访问策略 ai_processing 与 mcp_exposure） ---
   SETTINGS_ACCESS_POLICY: "/api/settings/access-policy",
-
-  // --- v3.7 W3 新增（ADR-122 / AC-R13-07：自动整理新笔记持续许可，仅本人 Owner） ---
-  SETTINGS_EVIDENCE_ORGANIZE: "/api/settings/evidence-organize",
-  SETTINGS_EVIDENCE_ORGANIZE_ENABLE: "/api/settings/evidence-organize/enable",
-  SETTINGS_EVIDENCE_ORGANIZE_DISABLE: "/api/settings/evidence-organize/disable",
-  SETTINGS_EVIDENCE_ORGANIZE_RUN_ONCE: "/api/settings/evidence-organize/run-once",
 
   // --- v1.0 M10 新增（契约 07 §2.2/§2.3：本机 MCP 安全接入，仅 LocalOwner 管理 + /mcp 数据门） ---
   /** MCP Streamable HTTP 双传输数据门（127.0.0.1 回环，Origin/Host + Bearer 双校验）。 */
@@ -260,22 +252,13 @@ export const API_PATHS = {
   PASSAGE_FOLLOWUPS: "/api/passages/:id/followups",
   PASSAGES_PROBLEM_FILES: "/api/passages/problem-files",
 
-  // --- v3.8 W3（L0/L1/L2 只读分层投影与增量摘要后台队列） ---
+  // --- v3.8 W3（L0/L1/L2 只读分层投影） ---
   PASSAGE_SUMMARY: "/api/passages/:id/summary",
-  SETTINGS_SUMMARY_CONSENT: "/api/settings/summary-consent",
-  SETTINGS_SUMMARY_CONSENT_ENABLE: "/api/settings/summary-consent/enable",
-  SETTINGS_SUMMARY_CONSENT_DISABLE: "/api/settings/summary-consent/disable",
-  SUMMARY_QUEUE_STATUS: "/api/summary/queue/status",
-  SUMMARY_QUEUE_RUN: "/api/summary/queue/run",
-  SUMMARY_QUEUE_RETRY: "/api/summary/queue/retry",
-  SUMMARY_QUEUE_PAUSE: "/api/summary/queue/pause",
 } as const;
 
 export const apiPathHelpers = {
   documentById: (id: string): string => `/api/documents/${encodeURIComponent(id)}`,
   documentReferences: (id: string): string => `/api/documents/${encodeURIComponent(id)}/references`,
-  documentEvidencePack: (id: string): string =>
-    `/api/documents/${encodeURIComponent(id)}/evidence-pack`,
   documentSummaryAtLine: (id: string): string =>
     `/api/documents/${encodeURIComponent(id)}/summary-at-line`,
   documentAcknowledge: (id: string): string =>

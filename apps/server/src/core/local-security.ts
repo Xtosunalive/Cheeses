@@ -6,7 +6,6 @@ import {
   AUDIT_RETENTION_MIN_DAYS,
   type AiTask,
   CheesesError,
-  type EvidenceOrganizeConsent,
   type LocalSecurityFile,
   LocalSecurityFileSchema,
   type PiiBuiltinCategories,
@@ -21,7 +20,6 @@ import {
 } from "@cheeses/shared";
 import writeFileAtomic from "write-file-atomic";
 import { chmod0600BestEffort } from "./fs-retry.js";
-import { EvidenceConsentFileStore } from "./local-security-evidence.js";
 import { generateBearerToken, mergeStoredAiModelEntry } from "./local-security-helpers.js";
 import {
   createPiiItem as createPiiItemHelper,
@@ -30,7 +28,6 @@ import {
   setPiiAllowlist as setPiiAllowlistHelper,
   updatePiiItem as updatePiiItemHelper,
 } from "./local-security-pii.js";
-import { SummaryConsentFileStore } from "./local-security-summary.js";
 
 /**
  * `.cheeses/local-security.json` 读写管理（契约 06 §2.4，ADR-050）：
@@ -51,27 +48,7 @@ type PiiBuiltinKey = (typeof PII_BUILTIN_KEYS)[number];
 export class LocalSecurityManager {
   private cache: LocalSecurityFile | null = null;
 
-  /** v3.7 W3：许可文件存取（真身 `local-security-evidence.ts`；本类仅薄委托）。 */
-  readonly evidenceFiles = new EvidenceConsentFileStore(this);
-  readonly summaryFiles = new SummaryConsentFileStore(this);
-  /**
-   * v3.7 W3 fix4：单次许可失效计数（本进程、每库实例内存单调递增；无需持久——重启
-   * 本来不恢复旧批）。触发点：撤销（无记录/已撤销也 ++）、启用、模型配置更新（即便
-   * 无持续许可）、云端白名单保存、切库、运行态关闭。单次授权快照持有创建时计数，
-   * 排队/发送/落库前核对——任何配置变化即废止旧批（ABA 改回也不复活）。
-   */
-  private evidenceInvalidationCounter = 0;
-
   constructor(private readonly libraryRealDir: string) {}
-
-  getEvidenceInvalidationCounter(): number {
-    return this.evidenceInvalidationCounter;
-  }
-
-  bumpEvidenceInvalidation(): number {
-    this.evidenceInvalidationCounter += 1;
-    return this.evidenceInvalidationCounter;
-  }
 
   private filePath(): string {
     return path.join(
@@ -129,7 +106,7 @@ export class LocalSecurityManager {
       );
     }
 
-    stripRetiredAiOverrideKeys(parsedJson);
+    stripRetiredLocalSecurityKeys(parsedJson);
     const parsed = LocalSecurityFileSchema.safeParse(parsedJson);
     if (!parsed.success) {
       const first = parsed.error.issues[0];
@@ -223,13 +200,6 @@ export class LocalSecurityManager {
         ? { embedding_index_enabled: nextEmbeddingEnabled }
         : {}),
     });
-    // v3.7 W3（ADR-122）：模型配置更新即核对持续许可——端点（含大小写路径）、模型摘要
-    // 或去向任一变化立即持久作废（A→B→A 回设旧模型也不复活）。真身在
-    // `local-security-evidence.ts`（本类保持编排薄壳）。
-    this.evidenceFiles.invalidateConsentOnModelChange(nextAiModels);
-    this.summaryFiles.invalidateConsentOnModelChange(nextAiModels);
-    // fix4：模型配置更新即便无持续许可也推进失效计数（单次授权 ABA 防线）。
-    this.bumpEvidenceInvalidation();
     return nextAiModels;
   }
 
@@ -240,28 +210,6 @@ export class LocalSecurityManager {
   /** v3.8 W2（AC-R9-17）：读取当前库是否显式开启后台向量索引（默认关闭 false）。 */
   isEmbeddingIndexEnabled(): boolean {
     return this.load().embedding_index_enabled === true;
-  }
-
-  // --- v3.7 W3（ADR-122）：自动整理持续许可与库运行态代次（委托给许可文件存取） ---
-
-  /** 当前库运行态代次（缺省 0；切库时由组合根前移，初始启动不前移）。 */
-  getEvidenceConsentEpoch(): number {
-    return this.evidenceFiles.getEpoch();
-  }
-
-  /** 切库后运行态代次前移并持久化（A→B→A 回到原库同样前移，旧许可一律失效）。 */
-  bumpEvidenceConsentEpoch(): number {
-    return this.evidenceFiles.bumpEpoch();
-  }
-
-  /** 读取持续许可记录（未开启返回 null；撤销保留记录仅 enabled=false）。 */
-  getEvidenceOrganizeConsent(): EvidenceOrganizeConsent | null {
-    return this.evidenceFiles.getConsent();
-  }
-
-  /** 原子写入/清除持续许可（null 即整字段移除；0600 原子更新）。 */
-  setEvidenceOrganizeConsent(record: EvidenceOrganizeConsent | null): void {
-    this.evidenceFiles.setConsent(record);
   }
 
   /** 重置本机 MCP Bearer 令牌（设置页「重置令牌」）。 */
@@ -349,17 +297,9 @@ export class LocalSecurityManager {
    * 原子落盘：`write-file-atomic` + 0600。先确保 `.cheeses/` 目录存在；
    * tmp 文件按 0600 创建，rename 原子替换（中断绝不留半写坏 JSON）。
    */
-  /** 原子落盘（0600；供本类与 `local-security-evidence.ts` 许可存取共用）。 */
+  /** 原子落盘（0600）。 */
   persistFile(next: LocalSecurityFile): LocalSecurityFile {
     LocalSecurityFileSchema.parse(next); // 写前自校验（防御式：任何路径都绝不落非法配置）
-    // fix5（P0）：PII 策略持久保存点——前后策略（含组织目录投影）不一致即推进单次
-    // 许可失效计数（内存代次）：单次/持续任务按排队时快照核对，ABA 改回不复活；
-    // 策略稳定后按新策略重算新水位（输出版本含 piiPolicyHash）。
-    const prevPii = JSON.stringify(this.cache?.pii ?? null);
-    const nextPii = JSON.stringify(next.pii ?? null);
-    if (prevPii !== nextPii) {
-      this.evidenceInvalidationCounter += 1;
-    }
     const abs = this.filePath();
     fs.mkdirSync(path.dirname(abs), { recursive: true });
     const payload = `${JSON.stringify(next, null, 2)}\n`;
@@ -370,8 +310,14 @@ export class LocalSecurityManager {
   }
 }
 
-function stripRetiredAiOverrideKeys(raw: unknown): void {
-  const overrides = (raw as { ai_models?: { overrides?: Record<string, unknown> } })?.ai_models
+function stripRetiredLocalSecurityKeys(raw: unknown): void {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+  const obj = raw as Record<string, unknown>;
+  Reflect.deleteProperty(obj, "evidence_auto_organize");
+  Reflect.deleteProperty(obj, "evidence_consent_epoch");
+  Reflect.deleteProperty(obj, "summary_auto_generate");
+  Reflect.deleteProperty(obj, "summary_consent_epoch");
+  const overrides = (obj.ai_models as { overrides?: Record<string, unknown> } | undefined)
     ?.overrides;
   if (!overrides || typeof overrides !== "object" || Array.isArray(overrides)) return;
   Reflect.deleteProperty(overrides, "clustering");

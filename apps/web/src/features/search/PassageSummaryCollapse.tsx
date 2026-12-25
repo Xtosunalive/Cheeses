@@ -1,10 +1,5 @@
-import {
-  formatSummaryErrorMessage,
-  formatSummaryQueueRejectReason,
-  v38ApiClient,
-} from "@/lib/api-client-v38";
+import { formatSummaryErrorMessage, v38ApiClient } from "@/lib/api-client-v38";
 import { queryKeys } from "@/lib/query-keys";
-import { toast } from "@/lib/toast";
 import type {
   ContextLayerCitation,
   ContextLayerStatus,
@@ -77,7 +72,6 @@ function ReadySummaryContent({
   data,
   onOpenDocument,
 }: { passageId: string; data: ContextLayerSummary; onOpenDocument: OpenDocFn }) {
-  const { token } = theme.useToken();
   return (
     <div className="space-y-2" data-testid={`passage-summary-ready-${passageId}`}>
       {data.l0 ? (
@@ -96,37 +90,6 @@ function ReadySummaryContent({
               </li>
             ))}
           </ul>
-        </div>
-      ) : null}
-      {data.l1_gaps.length > 0 ? (
-        <div className="space-y-1.5">
-          {data.l1_gaps.map((gap, idx) => (
-            <div
-              key={`${gap.kind}-${idx}-${gap.summary}`}
-              className="flex items-start gap-2 rounded-[6px] px-2.5 py-1.5"
-              style={{
-                border: `1px solid ${token.colorBorderSecondary}`,
-                backgroundColor: token.colorBgLayout,
-              }}
-              data-testid={`passage-summary-gap-${passageId}-${idx}`}
-            >
-              <span
-                aria-hidden="true"
-                className={`${DOT_CLS} mt-1.5`}
-                style={{ backgroundColor: token.colorWarning }}
-              />
-              <div className="min-w-0 flex-1 space-y-1">
-                <Text type="secondary">{gap.summary}</Text>
-                {gap.citations.length > 0 ? (
-                  <CitationLinks
-                    citations={gap.citations}
-                    onOpenDocument={onOpenDocument}
-                    testIdPrefix={`passage-summary-gap-cite-${passageId}-${idx}`}
-                  />
-                ) : null}
-              </div>
-            </div>
-          ))}
         </div>
       ) : null}
       {data.citations.length > 0 ? (
@@ -156,7 +119,6 @@ function SummaryStatusContent({
   onOpenDocument: OpenDocFn;
   onDotStateChange: (next: DotState) => void;
 }) {
-  const [retrying, setRetrying] = useState(false);
   const summaryQuery = useQuery({
     queryKey: queryKeys.passageSummary(passageId, "l1"),
     queryFn: () => v38ApiClient.getPassageSummary(passageId, "l1"),
@@ -167,25 +129,6 @@ function SummaryStatusContent({
     if (summaryQuery.isError) onDotStateChange("error");
     else if (summaryQuery.data) onDotStateChange(summaryQuery.data.status);
   }, [summaryQuery.isError, summaryQuery.data, onDotStateChange]);
-
-  const handleRetryFailed = async (documentId: string | null) => {
-    setRetrying(true);
-    try {
-      const res = await v38ApiClient.retrySummaryQueue({
-        document_ids: documentId ? [documentId] : undefined,
-        force_retry_failed: true,
-      });
-      if (!res.accepted) {
-        toast.info(formatSummaryQueueRejectReason(res.reason));
-      } else {
-        await summaryQuery.refetch();
-      }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "重试摘要生成失败");
-    } finally {
-      setRetrying(false);
-    }
-  };
 
   const renderSpinner = (text: string, testId: string) => (
     <Space size="small" data-testid={testId}>
@@ -239,8 +182,7 @@ function SummaryStatusContent({
       formatSummaryErrorMessage(data.error_message),
       `passage-summary-failed-${passageId}`,
       `passage-summary-retry-failed-${passageId}`,
-      () => void handleRetryFailed(data.document_id),
-      retrying,
+      () => void summaryQuery.refetch(),
     );
   }
   const plainMeta = PLAIN_STATUS_META[data.status];
