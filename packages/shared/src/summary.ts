@@ -123,6 +123,7 @@ export const SummaryQueueStatusSchema = z.strictObject({
   can_resume: z.boolean(),
   can_retry: z.boolean(),
   updated_at: z.string().nullable(),
+  current_relative_path: z.string().nullable().optional(),
 });
 export type SummaryQueueStatus = z.infer<typeof SummaryQueueStatusSchema>;
 

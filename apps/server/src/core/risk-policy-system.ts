@@ -193,4 +193,12 @@ export const SYSTEM_RISK_POLICY_TABLE: readonly RiskPolicyEntry[] = [
     "owner",
     "重试失败的后台增量摘要任务",
   ),
+  sysPolicy(
+    "summary.queue_pause",
+    "POST",
+    API_PATHS.SUMMARY_QUEUE_PAUSE,
+    "L3",
+    "owner",
+    "暂停运行中的后台增量摘要任务（保留已生成缓存）",
+  ),
 ];

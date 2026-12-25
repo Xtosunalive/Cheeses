@@ -3,17 +3,51 @@ import type { WikilinkOccurrence } from "@cheeses/shared";
 const MAX_EXCERPT_CHARS = 300;
 const WIKILINK_REGEX = /(!?)\[\[([^[\]\r\n|]+?)(?:\|([^[\]\r\n]+?))?\]\]/g;
 
+const NON_CONCEPT_FILE_EXTENSIONS = new Set([
+  ".md",
+  ".base",
+  ".canvas",
+  ".excalidraw",
+  ".pdf",
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".gif",
+  ".webp",
+  ".svg",
+  ".bmp",
+  ".ico",
+  ".mp3",
+  ".wav",
+  ".m4a",
+  ".mp4",
+  ".mov",
+  ".webm",
+  ".doc",
+  ".docx",
+  ".xls",
+  ".xlsx",
+  ".ppt",
+  ".pptx",
+  ".csv",
+  ".zip",
+  ".rar",
+  ".7z",
+  ".tar",
+  ".gz",
+]);
+
 /**
- * 语法层纯判断：显式非概念双链目标（锚点/子路径 `#`、显式路径 `/` 或 `\`、显式 `.md` 后缀）
- * 直接归回引用/渲染层，永不进入概念发现候选。
+ * 语法层纯判断：显式非概念双链目标（锚点/子路径 `#`、显式路径 `/` 或 `\`、显式非概念文件后缀如 `.md`/`.base`/`.canvas`/附件）
+ * 直接归回引用/渲染层，永不进入概念发现候选；不误伤 `Node.js`、`Vue.js` 等真实技术概念。
  */
 function isNonConceptWikilinkTarget(rawTarget: string): boolean {
-  return (
-    rawTarget.includes("#") ||
-    rawTarget.includes("/") ||
-    rawTarget.includes("\\") ||
-    rawTarget.toLowerCase().endsWith(".md")
-  );
+  if (rawTarget.includes("#") || rawTarget.includes("/") || rawTarget.includes("\\")) {
+    return true;
+  }
+  const dotIdx = rawTarget.lastIndexOf(".");
+  if (dotIdx <= 0 || dotIdx === rawTarget.length - 1) return false;
+  return NON_CONCEPT_FILE_EXTENSIONS.has(rawTarget.slice(dotIdx).toLowerCase());
 }
 
 interface MdastPoint {

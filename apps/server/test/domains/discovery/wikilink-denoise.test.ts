@@ -99,6 +99,14 @@ describe("AC-R4-12 / AC-R22-05: AST 双链去噪与文档互链消歧", () => {
     expect(links[0]?.end_offset).toBe(expectedOffset + "[[现有笔记]]".length);
   });
 
+  it("纯单测：过滤 .base/.canvas/.pdf/图片等非 Markdown 文件后缀，不误伤 Node.js / Vue.js 等技术概念", () => {
+    const discoverer = new RemarkWikilinkDiscoverer();
+    const md =
+      "核心入口：[[设计进度.base]]、[[架构图.canvas]]、[[白皮书.pdf]]、[[截图.PNG]]、[[Node.js]]、[[Vue.js]]、[[术语表]]。";
+    const links = discoverer.extractWikilinks(md);
+    expect(links.map((l) => l.target)).toEqual(["Node.js", "Vue.js", "术语表"]);
+  });
+
   it("纯单测：库内唯一 .md 不进 pending，重名歧义短名与排除目录不误绑不泄漏，已确认与行级消歧优先零回归", () => {
     const documentsById = new Map<string, RuntimeDocument>();
     const sourceMd = [

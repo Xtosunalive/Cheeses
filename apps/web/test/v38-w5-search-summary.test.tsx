@@ -619,4 +619,44 @@ describe("v3.8 W5 搜索路由标识、向量降级提示与 L0/L1 折叠摘要"
       vi.clearAllMocks();
     }
   });
+
+  it("localizes raw backend summary error codes like AI_ENDPOINT_ERROR (502) and pii_blocked into Chinese", async () => {
+    const errorCases = [
+      { raw: "AI_ENDPOINT_ERROR (502)", expected: "摘要模型接口返回错误" },
+      { raw: "pii_blocked", expected: "命中隐私保护规则" },
+      { raw: "invalid_summary_output:bad_json", expected: "返回格式不符合要求" },
+    ] as const;
+
+    for (const { raw, expected } of errorCases) {
+      const qc = createInteractiveQueryClient();
+      vi.mocked(v38ApiClient.getPassageSummary).mockResolvedValueOnce(
+        makeSummary({
+          passage_id: `p-err-${raw}`,
+          document_id: "doc-err",
+          status: "failed",
+          l0: null,
+          l1_facts: [],
+          l1_gaps: [],
+          citations: [],
+          error_message: raw,
+        }),
+      );
+      const user = userEvent.setup();
+      render(
+        <QueryClientProvider client={qc}>
+          <PassageSummaryCollapse passageId={`p-err-${raw}`} onOpenDocument={vi.fn()} />
+        </QueryClientProvider>,
+      );
+
+      await user.click(screen.getByTestId(`passage-summary-trigger-p-err-${raw}`));
+      const alert = await screen.findByTestId(`passage-summary-failed-p-err-${raw}`);
+      expect(alert.textContent).toContain(expected);
+      expect(alert.textContent).not.toContain("AI_ENDPOINT_ERROR");
+      expect(alert.textContent).not.toContain("pii_blocked");
+      expect(alert.textContent).not.toContain("invalid_summary_output");
+
+      cleanup();
+      vi.clearAllMocks();
+    }
+  });
 });

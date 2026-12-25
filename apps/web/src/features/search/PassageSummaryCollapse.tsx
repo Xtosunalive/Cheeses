@@ -1,4 +1,8 @@
-import { formatSummaryQueueRejectReason, v38ApiClient } from "@/lib/api-client-v38";
+import {
+  formatSummaryErrorMessage,
+  formatSummaryQueueRejectReason,
+  v38ApiClient,
+} from "@/lib/api-client-v38";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
 import type {
@@ -232,7 +236,7 @@ function SummaryStatusContent({
   }
   if (data.status === "failed") {
     return renderRetryAlert(
-      data.error_message || "摘要生成失败",
+      formatSummaryErrorMessage(data.error_message),
       `passage-summary-failed-${passageId}`,
       `passage-summary-retry-failed-${passageId}`,
       () => void handleRetryFailed(data.document_id),

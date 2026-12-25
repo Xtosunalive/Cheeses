@@ -268,6 +268,7 @@ export const API_PATHS = {
   SUMMARY_QUEUE_STATUS: "/api/summary/queue/status",
   SUMMARY_QUEUE_RUN: "/api/summary/queue/run",
   SUMMARY_QUEUE_RETRY: "/api/summary/queue/retry",
+  SUMMARY_QUEUE_PAUSE: "/api/summary/queue/pause",
 } as const;
 
 export const apiPathHelpers = {
