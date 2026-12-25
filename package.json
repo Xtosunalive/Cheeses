@@ -24,7 +24,10 @@
     "design:context": "node scripts/reuse/context.mjs",
     "check:reuse": "node scripts/check-reuse.mjs --base origin/main && node --test scripts/check-reuse.test.mjs scripts/workflow.test.mjs",
     "verify": "pnpm check:reuse && pnpm lint && pnpm typecheck && pnpm check:deadcode && pnpm build && pnpm test",
-    "workflow": "node scripts/workflow.mjs"
+    "workflow": "node scripts/workflow.mjs",
+    "preflight": "node scripts/preflight-wave.mjs",
+    "pr:open": "node scripts/open-pr.mjs",
+    "screenshots:theme": "tsx scripts/capture-theme-screenshots.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",
