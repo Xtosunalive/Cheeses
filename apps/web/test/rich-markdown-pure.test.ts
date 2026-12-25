@@ -300,4 +300,36 @@ describe("parseRichMarkdownBlocks", () => {
       ).toBe(true);
     }
   });
+
+  it("resolves reference-style links/images and parses GFM footnotes without silent drops", () => {
+    const md = [
+      "参见 [架构手册][doc-ref]、![拓扑图][img-ref]、![缺失图][missing-ref] 与说明[^1]。",
+      "",
+      "[doc-ref]: https://example.com/arch",
+      "[img-ref]: https://example.com/topo.png",
+      "",
+      "[^1]: 脚注详细说明。",
+    ].join("\n");
+
+    const blocks = parseRichMarkdownBlocks(md);
+    expect(blocks.map((b) => b.kind)).toEqual(["paragraph", "footnoteDefinition"]);
+    const p = blocks[0];
+    if (p?.kind === "paragraph") {
+      expect(
+        p.children.some((n) => n.kind === "link" && n.safeUrl === "https://example.com/arch"),
+      ).toBe(true);
+      expect(
+        p.children.some(
+          (n) =>
+            n.kind === "image" &&
+            n.safeUrl === "https://example.com/topo.png" &&
+            n.alt === "拓扑图",
+        ),
+      ).toBe(true);
+      expect(p.children.some((n) => n.kind === "text" && n.value.includes("![缺失图]"))).toBe(true);
+      expect(p.children.some((n) => n.kind === "footnoteReference" && n.label === "1")).toBe(true);
+    }
+    const fn = blocks[1];
+    expect(fn).toMatchObject({ kind: "footnoteDefinition", label: "1", startLine: 6 });
+  });
 });

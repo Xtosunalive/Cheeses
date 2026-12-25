@@ -53,6 +53,12 @@ export type RichInlineNode =
       readonly alt: string;
       readonly title: string | null;
       readonly lineNo: number;
+    }
+  | {
+      readonly kind: "footnoteReference";
+      readonly identifier: string;
+      readonly label: string;
+      readonly lineNo: number;
     };
 
 interface RichTableCell {
@@ -133,6 +139,14 @@ export type RichBlockNode =
       readonly kind: "thematicBreak";
       readonly startLine: number;
       readonly endLine: number;
+    }
+  | {
+      readonly kind: "footnoteDefinition";
+      readonly identifier: string;
+      readonly label: string;
+      readonly startLine: number;
+      readonly endLine: number;
+      readonly children: readonly RichBlockNode[];
     };
 
 export interface ParsedCalloutHeader {

@@ -152,12 +152,16 @@ describe("Rich Markdown preview (v3.9 W2 / #145)", () => {
     expect((checkboxes[1] as HTMLInputElement).checked).toBe(false);
     expect(container.querySelector("ol")?.getAttribute("start")).toBe("1");
 
-    // Code block, image, thematic break
+    // Code block, remote image click-to-load placeholder (0 auto-fetch img), thematic break
     expect(
       container.querySelector('[data-code-line="true"][data-line-no="30"]')?.textContent,
     ).toContain("const key = buildKey();");
+    expect(container.querySelector("img")).toBeNull();
+    expect(screen.getByTestId("rich-image-remote-placeholder").textContent).toContain("架构图");
+    fireEvent.click(screen.getByTestId("rich-image-load-btn"));
     const img = container.querySelector("img");
     expect(img?.getAttribute("src")).toBe("https://example.com/arch.png");
+    expect(img?.getAttribute("referrerpolicy")).toBe("no-referrer");
     expect(container.querySelector('[data-line-no="35"] .ant-divider')).not.toBeNull();
   });
 
@@ -316,5 +320,57 @@ describe("Rich Markdown preview (v3.9 W2 / #145)", () => {
 
     fireEvent.click(docLink);
     expect(onOpenDocument).toHaveBeenCalledWith("doc-target-rollback", 14);
+  });
+
+  it("keeps local relative images as placeholders, renders GFM footnotes & ref images, and splits multiline bold/link line numbers", () => {
+    const onCreate = vi.fn();
+    const md = [
+      "**第一行粗体",
+      "第二行粗体** 与 [跨行",
+      "链接说明](https://example.com/multi)[^1]",
+      "",
+      "![本地图](./assets/local.png) 与 ![引用图][ref-img]",
+      "",
+      "[ref-img]: https://example.com/ref.png",
+      "",
+      "[^1]: 脚注正文内容。",
+    ].join("\n");
+
+    const { container } = render(
+      <WikilinkMarkdownPreview
+        documentId="doc-rich-6"
+        content={md}
+        focusedLine={2}
+        onCreateFromSelection={onCreate}
+      />,
+    );
+
+    // A: 0 auto-loaded <img>, local & remote ref images render as safe placeholders
+    expect(container.querySelector("img")).toBeNull();
+    expect(screen.getByTestId("rich-image-local-placeholder").textContent).toContain("本地图");
+    expect(screen.getByTestId("rich-image-remote-placeholder").textContent).toContain("引用图");
+
+    // B: GFM footnote reference & definition rendered visibly
+    expect(screen.getByTestId("rich-footnote-ref").textContent).toBe("[1]");
+    expect(screen.getByTestId("rich-footnote-def").textContent).toContain("脚注正文内容。");
+
+    // C: multiline bold/link have independent data-line-no anchors (L1, L2, L3)
+    const line1 = container.querySelector('[data-line-no="1"]');
+    const line2 = container.querySelector('[data-line-no="2"]');
+    const line3 = container.querySelector('[data-line-no="3"]');
+    expect(line1?.textContent).toContain("第一行粗体");
+    expect(line2?.textContent).toContain("第二行粗体");
+    expect(line2?.getAttribute("data-highlighted")).toBe("true");
+    expect(line3?.textContent).toContain("链接说明");
+
+    // Selecting text on L2 inside multiline bold resolves lineNo=2 (not L1)
+    const bold2 = line2?.querySelector("strong")?.firstChild;
+    expect(bold2).toBeTruthy();
+    mockDomSelection(bold2!, "第二行粗体");
+    fireEvent.mouseUp(screen.getByTestId("document-preview"));
+    fireEvent.click(screen.getByTestId("selection-create-concept-btn"));
+    expect(onCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ text: "第二行粗体", lineNo: 2 }),
+    );
   });
 });

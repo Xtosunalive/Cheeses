@@ -6,8 +6,8 @@ import {
   getRichHighlightStyle,
   renderRichInlineNodes,
   renderRichTableRow,
-  splitParagraphByBreaks,
 } from "./RichMarkdownInline";
+import { splitParagraphByBreaks } from "./rich-markdown-helpers-pure";
 import type { RichBlockNode, RichCalloutTone, RichListItem } from "./rich-markdown-types";
 
 type ThemeToken = ReturnType<typeof theme.useToken>["token"];
@@ -77,8 +77,50 @@ function renderListItem(item: RichListItem, rc: BlockRenderCtx, key: string) {
   );
 }
 
+function renderCodeBlock(
+  block: Extract<RichBlockNode, { kind: "code" }>,
+  rc: BlockRenderCtx,
+  key: string,
+) {
+  const { token, focusedLine, showLineNumbers } = rc;
+  return (
+    <pre
+      key={key}
+      className="mx-4 my-2 overflow-x-auto rounded-[6px] p-3 font-mono"
+      style={{
+        backgroundColor: token.colorBgLayout,
+        border: `1px solid ${token.colorBorderSecondary}`,
+      }}
+    >
+      {block.lines.map((line) => {
+        const isFocused = focusedLine === line.lineNo;
+        return (
+          <span
+            key={line.lineNo}
+            data-line-no={line.lineNo}
+            data-code-line="true"
+            data-highlighted={isFocused ? "true" : undefined}
+            className="block whitespace-pre"
+            style={{ color: token.colorText, ...getRichHighlightStyle(token, isFocused, null) }}
+          >
+            {showLineNumbers ? (
+              <span
+                className="inline-block w-8 select-none pr-3 text-right tabular-nums"
+                style={{ color: token.colorTextTertiary }}
+              >
+                {line.lineNo}
+              </span>
+            ) : null}
+            {line.text || "\u00A0"}
+          </span>
+        );
+      })}
+    </pre>
+  );
+}
+
 function renderBlock(block: RichBlockNode, rc: BlockRenderCtx, key: string): ReactNode {
-  const { token, focusedLine, showLineNumbers, inlineCtx } = rc;
+  const { token, focusedLine, inlineCtx } = rc;
   switch (block.kind) {
     case "heading": {
       const res = renderRichInlineNodes(block.children, inlineCtx, token, `${key}-h`);
@@ -177,40 +219,7 @@ function renderBlock(block: RichBlockNode, rc: BlockRenderCtx, key: string): Rea
       );
     }
     case "code":
-      return (
-        <pre
-          key={key}
-          className="mx-4 my-2 overflow-x-auto rounded-[6px] p-3 font-mono"
-          style={{
-            backgroundColor: token.colorBgLayout,
-            border: `1px solid ${token.colorBorderSecondary}`,
-          }}
-        >
-          {block.lines.map((line) => {
-            const isFocused = focusedLine === line.lineNo;
-            return (
-              <span
-                key={line.lineNo}
-                data-line-no={line.lineNo}
-                data-code-line="true"
-                data-highlighted={isFocused ? "true" : undefined}
-                className="block whitespace-pre"
-                style={{ color: token.colorText, ...getRichHighlightStyle(token, isFocused, null) }}
-              >
-                {showLineNumbers ? (
-                  <span
-                    className="inline-block w-8 select-none pr-3 text-right tabular-nums"
-                    style={{ color: token.colorTextTertiary }}
-                  >
-                    {line.lineNo}
-                  </span>
-                ) : null}
-                {line.text || "\u00A0"}
-              </span>
-            );
-          })}
-        </pre>
-      );
+      return renderCodeBlock(block, rc, key);
     case "thematicBreak": {
       const isFocused = focusedLine === block.startLine;
       return (
@@ -225,6 +234,22 @@ function renderBlock(block: RichBlockNode, rc: BlockRenderCtx, key: string): Rea
         </div>
       );
     }
+    case "footnoteDefinition":
+      return (
+        <div
+          key={key}
+          data-testid="rich-footnote-def"
+          className="mx-4 my-1.5 flex items-baseline gap-2 pl-2"
+          style={{ borderLeft: `2px solid ${token.colorBorderSecondary}` }}
+        >
+          <span className="micro shrink-0 font-mono" style={{ color: token.colorTextTertiary }}>
+            [{block.label}]
+          </span>
+          <div className="min-w-0 flex-1">
+            {block.children.map((c, i) => renderBlock(c, rc, `${key}-fn-${i}`))}
+          </div>
+        </div>
+      );
   }
 }
 

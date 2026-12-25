@@ -35,6 +35,10 @@ const RICH_MD = [
   "const key = buildIdempotencyKey(ticket.batchId);",
   "if (cache.has(key)) return cache.get(key);",
   "```",
+  "",
+  "![远程示意](https://example.com/probe.png) 与补充说明[^1]。",
+  "",
+  "[^1]: 脚注说明内容。",
 ].join("\n");
 
 async function ensureTheme(page: Page, targetDark: boolean): Promise<void> {
@@ -129,6 +133,11 @@ test.describe("cheeses v3.9 W2 文档只读富渲染浏览器冒烟（#145 / ADR
       await expect(preview.locator('input[type="checkbox"]')).toHaveCount(2);
       await expect(preview.locator('a[href^="javascript:"]')).toHaveCount(0);
       await expect(preview.locator('a[href="https://example.com/ops"]')).toBeVisible();
+      // 远程图片默认不自动外发加载，点击后带 no-referrer 加载；GFM 脚注正常呈现
+      await expect(preview.locator("img")).toHaveCount(0);
+      await expect(preview.getByTestId("rich-image-remote-placeholder")).toBeVisible();
+      await expect(preview.getByTestId("rich-footnote-ref")).toBeVisible();
+      await expect(preview.getByTestId("rich-footnote-def")).toBeVisible();
 
       // 2. 精确行号定位高亮（L11 表格行）
       await expect(preview.locator('tr[data-line-no="11"]')).toHaveAttribute(

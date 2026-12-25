@@ -2,6 +2,7 @@ import { getConceptPaletteVars } from "@/lib/concept-palette";
 import { Typography, type theme } from "antd";
 import { ShieldAlert } from "lucide-react";
 import { type CSSProperties, Fragment, type ReactNode } from "react";
+import { RichMarkdownImage } from "./RichMarkdownImage";
 import { renderDocumentLinkPill } from "./document-link-pill";
 import type { RichInlineNode, RichTableAlign, RichTableRow } from "./rich-markdown-types";
 import { renderLineTokens } from "./wikilink-pill";
@@ -19,11 +20,6 @@ export interface RichInlineRenderCtx {
 export interface RichInlineRenderResult {
   readonly elements: ReactNode[];
   readonly matchedActiveColorIndex: number | null;
-}
-
-export interface ParagraphLineSegment {
-  readonly lineNo: number;
-  readonly nodes: RichInlineNode[];
 }
 
 export function getRichHighlightStyle(
@@ -86,32 +82,12 @@ export function RichBlockRow({
   );
 }
 
-export function splitParagraphByBreaks(
-  children: readonly RichInlineNode[],
-  startLine: number,
-): ParagraphLineSegment[] {
-  const segments: ParagraphLineSegment[] = [{ lineNo: startLine, nodes: [] }];
-  for (const node of children) {
-    if (node.kind === "break") {
-      segments.push({ lineNo: node.lineNo + 1, nodes: [] });
-      continue;
-    }
-    const current = segments[segments.length - 1];
-    if (!current) continue;
-    if (current.nodes.length === 0) {
-      segments[segments.length - 1] = { lineNo: node.lineNo, nodes: [node] };
-    } else {
-      current.nodes.push(node);
-    }
-  }
-  return segments;
-}
-
 function extractInlinePlainText(nodes: readonly RichInlineNode[]): string {
   return nodes
     .map((n) => {
       if (n.kind === "text" || n.kind === "inlineCode") return n.value;
       if (n.kind === "image") return n.alt;
+      if (n.kind === "footnoteReference") return `[${n.label}]`;
       if (n.kind === "break") return " ";
       return extractInlinePlainText(n.children);
     })
@@ -230,19 +206,29 @@ function renderSingleInlineNode(
     }
     case "image":
       return {
-        element:
-          node.safeUrl !== null ? (
-            <img
-              key={key}
-              src={node.safeUrl}
-              alt={node.alt}
-              title={node.title ?? undefined}
-              className="max-w-full rounded-[6px]"
-              loading="lazy"
-            />
-          ) : (
-            renderBlockedMedia(key, `已拦截不安全图片：${node.url}`, node.alt || node.url)
-          ),
+        element: (
+          <RichMarkdownImage
+            key={key}
+            url={node.url}
+            safeUrl={node.safeUrl}
+            alt={node.alt}
+            title={node.title}
+          />
+        ),
+        matchedActiveColorIndex: null,
+      };
+    case "footnoteReference":
+      return {
+        element: (
+          <sup
+            key={key}
+            data-testid="rich-footnote-ref"
+            className="micro ml-0.5 font-mono"
+            style={{ color: token.colorLink }}
+          >
+            [{node.label}]
+          </sup>
+        ),
         matchedActiveColorIndex: null,
       };
   }
