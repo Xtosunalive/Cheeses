@@ -26,13 +26,13 @@ const LEGACY_COLORED_TAG_ALLOWLIST = new Set<string>([
   "features/settings/OrgPiiReadonlyCard.tsx",
 ]);
 
-function walkTsxFiles(dir: string): string[] {
+function walkFiles(dir: string, extensions: readonly string[]): string[] {
   const out: string[] = [];
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const abs = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      out.push(...walkTsxFiles(abs));
-    } else if (entry.isFile() && entry.name.endsWith(".tsx")) {
+      out.push(...walkFiles(abs, extensions));
+    } else if (entry.isFile() && extensions.some((ext) => entry.name.endsWith(ext))) {
       out.push(abs);
     }
   }
@@ -42,13 +42,14 @@ function walkTsxFiles(dir: string): string[] {
 /**
  * UI 硬红线静态守卫（ADR-063 / ADR-080 / ADR-101 / docs/UI-CHECKLIST.md）：
  * 1. 禁止新增彩底状态 `<Tag color=...>`（存量白名单只减不增）；
- * 2. 禁止通用动词文字按钮（新建 / 添加 / 保存 / 删除 / 编辑 / 返回 / 吊销 必须纯图标 + Tooltip + aria-label）。
+ * 2. 禁止通用动词文字按钮（新建 / 添加 / 保存 / 删除 / 编辑 / 返回 / 吊销 必须纯图标 + Tooltip + aria-label）；
+ * 3. 禁止将后端内部 `reason` 蛇形码裸传进 `toast.*(...)`（必须经中文映射函数转换）。
  */
 describe("UI hygiene static guard (ADR-063 / ADR-080 / ADR-101)", () => {
   it("blocks new colored <Tag color=...> usages outside frozen legacy allowlist", () => {
     const violations: string[] = [];
     const coloredTagRe = /<Tag\b[^>]*\bcolor=/;
-    for (const file of walkTsxFiles(WEB_SRC)) {
+    for (const file of walkFiles(WEB_SRC, [".tsx"])) {
       const rel = path.relative(WEB_SRC, file).split(path.sep).join("/");
       const content = fs.readFileSync(file, "utf8");
       if (coloredTagRe.test(content) && !LEGACY_COLORED_TAG_ALLOWLIST.has(rel)) {
@@ -61,10 +62,26 @@ describe("UI hygiene static guard (ADR-063 / ADR-080 / ADR-101)", () => {
   it("blocks generic verb text buttons (must use pure lucide icon + Tooltip + aria-label)", () => {
     const violations: string[] = [];
     const verbButtonRe = /<Button\b[^>]*>\s*(?:新建|添加|保存|删除|编辑|返回|吊销)\s*<\/Button>/gs;
-    for (const file of walkTsxFiles(WEB_SRC)) {
+    for (const file of walkFiles(WEB_SRC, [".tsx"])) {
       const rel = path.relative(WEB_SRC, file).split(path.sep).join("/");
       const content = fs.readFileSync(file, "utf8");
       for (const match of content.matchAll(verbButtonRe)) {
+        const snippet = match[0].replace(/\s+/g, " ").slice(0, 80);
+        violations.push(`${rel}: ${snippet}`);
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it("blocks raw backend reason codes passed directly to toast.*(...)", () => {
+    const featuresDir = path.join(WEB_SRC, "features");
+    const violations: string[] = [];
+    const rawReasonToastRe =
+      /\btoast\.(?:info|error|warning|success)\(\s*[a-zA-Z0-9_?.]+\.reason\b/g;
+    for (const file of walkFiles(featuresDir, [".ts", ".tsx"])) {
+      const rel = path.relative(WEB_SRC, file).split(path.sep).join("/");
+      const content = fs.readFileSync(file, "utf8");
+      for (const match of content.matchAll(rawReasonToastRe)) {
         const snippet = match[0].replace(/\s+/g, " ").slice(0, 80);
         violations.push(`${rel}: ${snippet}`);
       }
