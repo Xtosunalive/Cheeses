@@ -106,14 +106,62 @@ export class SummaryQueueService {
   clearAllSummaries(): void {
     if (!this.deps.summaryOps.isClosed()) this.deps.summaryOps.deleteAllSummaries();
   }
+  private collectActivePassageIds(activeDocIds?: ReadonlySet<string>): Set<string> {
+    const active = new Set<string>();
+    if (!this.deps.store.passages) return active;
+    let docs = activeDocIds;
+    if (!docs) {
+      const ignore = this.deps.store.getOntology().ignore_paths;
+      const visible = new Set<string>();
+      for (const [id, doc] of this.deps.store.documentsById) {
+        if (isDocumentVisibleToActor(doc, undefined, ignore)) visible.add(id);
+      }
+      docs = visible;
+    }
+    for (const r of this.deps.store.passages.iterateAll()) {
+      if (docs.has(r.document_id)) active.add(r.passage_id);
+    }
+    return active;
+  }
+
+  private pruneOrphansForTrigger(target: ReadonlySet<string> | null): void {
+    if (!target) {
+      this.pruneToActiveDocuments();
+      return;
+    }
+    if (!this.deps.store.passages) return;
+    const ignore = this.deps.store.getOntology().ignore_paths;
+    const activeByDoc = new Map<string, Set<string>>();
+    for (const docId of target) {
+      const doc = this.deps.store.getDocumentById(docId);
+      if (isDocumentVisibleToActor(doc, undefined, ignore)) {
+        activeByDoc.set(docId, new Set());
+      } else {
+        this.deps.summaryOps.deleteByDocumentIds([docId]);
+      }
+    }
+    if (activeByDoc.size === 0) return;
+    for (const r of this.deps.store.passages.iterateAll()) {
+      activeByDoc.get(r.document_id)?.add(r.passage_id);
+    }
+    for (const [docId, activePids] of activeByDoc) {
+      this.deps.summaryOps.pruneOrphanSummariesForDocument(docId, activePids);
+    }
+  }
+
   pruneToActiveDocuments(): number {
     if (this.isDisposed()) return 0;
     const ignore = this.deps.store.getOntology().ignore_paths;
-    const active = new Set<string>();
+    const activeDocs = new Set<string>();
     for (const [id, doc] of this.deps.store.documentsById) {
-      if (isDocumentVisibleToActor(doc, undefined, ignore)) active.add(id);
+      if (isDocumentVisibleToActor(doc, undefined, ignore)) activeDocs.add(id);
     }
-    return this.deps.summaryOps.pruneAbsentDocuments(active);
+    let pruned = this.deps.summaryOps.pruneAbsentDocuments(activeDocs);
+    if (this.deps.store.passages) {
+      const activePassages = this.collectActivePassageIds(activeDocs);
+      pruned += this.deps.summaryOps.pruneOrphanSummaries(activePassages);
+    }
+    return pruned;
   }
 
   getStatus(): SummaryQueueStatus {
@@ -122,21 +170,21 @@ export class SummaryQueueService {
     const closed = ops.isClosed();
     const job = closed ? null : ops.getLatestJob();
     const modelId = view.active_model ?? "";
+    const activePassageIds = !closed ? this.collectActivePassageIds() : undefined;
     const failedDb =
-      modelId && !closed ? ops.countFailedSummaries(modelId, SUMMARY_PROMPT_VERSION) : 0;
+      modelId && !closed
+        ? ops.countFailedSummaries(modelId, SUMMARY_PROMPT_VERSION, { activePassageIds })
+        : 0;
     const state = (
       this._inFlight ? "running" : job && STATES.has(job.status) ? job.status : "idle"
     ) as SummaryJobState;
-    const same = job?.model_id === modelId && job.prompt_ver === SUMMARY_PROMPT_VERSION;
     return {
       enabled: view.enabled,
       state,
       active_job_id: this._inFlight ? this._activeJobId : null,
       total_count: job?.total_count ?? 0,
       processed_count: job?.processed_count ?? 0,
-      failed_count: this._inFlight
-        ? (job?.failed_count ?? 0)
-        : Math.max(failedDb, same && state === "failed" ? job.failed_count : 0),
+      failed_count: this._inFlight ? (job?.failed_count ?? 0) : failedDb,
       interrupted_count: closed ? 0 : ops.countInterruptedJobs(),
       last_error: job?.last_error ?? null,
       can_resume: view.enabled && !this._inFlight && state === "interrupted",
@@ -165,6 +213,7 @@ export class SummaryQueueService {
     const pii = computePiiPolicyHash(this.deps.localSecurity.getPiiConfig());
     const retry = opts?.forceRetryFailed === true || opts?.triggerKind === "retry";
     const target = opts?.documentIds ? new Set(opts.documentIds) : null;
+    this.pruneOrphansForTrigger(target);
     const candidates: Cand[] = [];
     for (const r of this.deps.store.passages?.iterateAll() ?? []) {
       if (target && !target.has(r.document_id)) continue;
@@ -179,7 +228,13 @@ export class SummaryQueueService {
         ex.start_line === r.start_line &&
         ex.end_line === r.end_line &&
         ex.pii_policy_hash === pii;
-      if (same && (ex.status === "ready" || (ex.status === "failed" && !retry))) continue;
+      if (
+        same &&
+        (ex.status === "ready" ||
+          (ex.status === "failed" && (!retry || ex.error_message === "pii_blocked")))
+      ) {
+        continue;
+      }
       candidates.push({ row: r, contentHash });
     }
     if (candidates.length === 0) return rej("no_candidates", this.getStatus().state);

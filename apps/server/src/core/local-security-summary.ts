@@ -48,9 +48,18 @@ export class SummaryConsentFileStore {
   }
 
   bumpEpoch(): number {
-    const next = this.getEpoch() + 1;
-    this.security.persistFile({ ...this.security.getSecurityFile(), summary_consent_epoch: next });
-    this.onDisabled?.();
+    const current = this.security.getSecurityFile();
+    const next = (current.summary_consent_epoch ?? 0) + 1;
+    const record = current.summary_auto_generate;
+    // 切库代次变更仅作废许可（要求重新确认），保留 passage_summaries 缓存以供重新开启后按内容哈希复用
+    const nextFile = record?.enabled
+      ? {
+          ...current,
+          summary_consent_epoch: next,
+          summary_auto_generate: { ...record, enabled: false },
+        }
+      : { ...current, summary_consent_epoch: next };
+    this.security.persistFile(nextFile);
     return next;
   }
 

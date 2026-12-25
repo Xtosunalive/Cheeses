@@ -650,11 +650,27 @@ describe("v3.8 W3 summary boot, queue, and projection", () => {
     queueService.triggerRun();
     await queueService.waitForIdle();
     expect(capturedPrompts).toHaveLength(0);
+    const blockedProjection = projectionService.getPassageSummary(
+      passage.passage_id,
+      LOCAL_OWNER_AUTH_CONTEXT,
+    );
+    expect(blockedProjection.status).toBe("failed");
+    expect(blockedProjection.error_message).toBe("pii_blocked");
+    expect(blockedProjection.retryable).toBe(false);
+    expect(queueService.getStatus().failed_count).toBe(0);
+    expect(queueService.getStatus().can_retry).toBe(false);
   });
 
-  it("8. 复核回归：模型 A→B→A 持久作废、陈旧 failed 改写即时失效与切库 A→B→A 代次失效", async () => {
-    const mockChat: SummaryChatCompletionFn = async () => mockLlmResult("not-valid-json");
-    const { vaultDir, services, consentService, queueService, projectionService } =
+  it("8. 复核回归：模型 A→B→A 持久作废、陈旧 failed 改写即时失效与切库 A→B→A 代次失效（保留缓存可核验复用）", async () => {
+    let returnValidJson = false;
+    let modelCalls = 0;
+    const mockChat: SummaryChatCompletionFn = async () => {
+      modelCalls += 1;
+      return returnValidJson
+        ? mockLlmResult(JSON.stringify({ l0: "切库复用摘要", l1_facts: ["保留缓存"] }))
+        : mockLlmResult("not-valid-json");
+    };
+    const { vaultDir, services, summaryOps, consentService, queueService, projectionService } =
       createSummaryHarness(mockChat);
     const notePath = path.join(vaultDir, "notes/fail-drift.md");
     fs.writeFileSync(notePath, "# 失效回归\n\n初始正文用于触发失败缓存。\n", "utf8");
@@ -674,14 +690,24 @@ describe("v3.8 W3 summary boot, queue, and projection", () => {
     expect(
       projectionService.getPassageSummary(p1.passage_id, LOCAL_OWNER_AUTH_CONTEXT).status,
     ).toBe("failed");
+    expect(queueService.getStatus().failed_count).toBe(1);
+    expect(queueService.getStatus().can_retry).toBe(true);
 
-    // 原文改写并重扫后，陈旧 failed 缓存必须即时失效为 not_generated（绝不继续返旧 failed）
-    fs.writeFileSync(notePath, "# 失效回归\n\n改写后的全新正文，旧失败记录应失效。\n", "utf8");
+    // 原文改写前 64 字并重扫后，陈旧 failed 缓存必须即时失效为 not_generated，且队列统计与孤儿行同步清零
+    fs.writeFileSync(
+      notePath,
+      "# 失效回归\n\n改写后的全新正文前六十四字，旧失败记录应即时失效且不卡死 failed_count。\n",
+      "utf8",
+    );
     await services.documents.runSyncedScan("manual_calibrate");
     const p2 = [...services.store.passages!.iterateAll()][0]!;
     expect(
       projectionService.getPassageSummary(p2.passage_id, LOCAL_OWNER_AUTH_CONTEXT).status,
     ).toBe("not_generated");
+    expect(queueService.getStatus().failed_count).toBe(0);
+    expect(queueService.getStatus().can_retry).toBe(false);
+    queueService.pruneToActiveDocuments();
+    expect(summaryOps.getLatestSummaryForPassage(p1.passage_id)).toBeNull();
 
     // 2. 模型 A → B → A（期间不读 getView）：切至 B 时已持久作废，切回 A 绝不复活
     services.ai.updateAiModels({
@@ -693,7 +719,17 @@ describe("v3.8 W3 summary boot, queue, and projection", () => {
     expect(consentService.getView().enabled).toBe(false);
     expect(services.summaryConsentStore.getConsent()?.enabled).toBe(false);
 
-    // 3. 真实切库 A → B → A：summary_consent_epoch 前移，回到 A 后旧许可失效
+    // 3. 真实切库 A → B → A：summary_consent_epoch 前移，回到 A 后旧许可失效但保留缓存，重开后 0 次调用复用
+    returnValidJson = true;
+    consentService.enable(LOCAL_OWNER_AUTH_CONTEXT, { local_dir_prefixes: ["notes"] });
+    queueService.triggerRun();
+    await queueService.waitForIdle();
+    const callsBeforeSwitch = modelCalls;
+    expect(callsBeforeSwitch).toBeGreaterThanOrEqual(1);
+    expect(
+      projectionService.getPassageSummary(p2.passage_id, LOCAL_OWNER_AUTH_CONTEXT).status,
+    ).toBe("ready");
+
     const vaultB = createTempVault("cheeses-w3-switch-b-");
     const regDir = createTempVault("cheeses-w3-reg-");
     const appA = createApp({
@@ -730,7 +766,34 @@ describe("v3.8 W3 summary boot, queue, and projection", () => {
     });
     expect(swA.status, await swA.text()).toBe(200);
     expect(appA.services.summaryConsentStore.getEpoch()).toBeGreaterThan(epochBefore);
-    expect(appA.services.summaryConsent.getView().enabled).toBe(false);
+    const viewAfterSwitch = appA.services.summaryConsent.getView();
+    expect(viewAfterSwitch.enabled).toBe(false);
+    expect(viewAfterSwitch.invalidation_reason).not.toBeNull();
+    expect(
+      appA.services.summaryProjection.getPassageSummary(p2.passage_id, LOCAL_OWNER_AUTH_CONTEXT)
+        .status,
+    ).toBe("unauthorized");
+
+    // 重新开启许可后经内容哈希核验直接返回 ready，且 0 次新增模型调用
+    appA.services.summaryConsent.enable(LOCAL_OWNER_AUTH_CONTEXT, {
+      local_dir_prefixes: ["notes"],
+    });
+    const reused = appA.services.summaryProjection.getPassageSummary(
+      p2.passage_id,
+      LOCAL_OWNER_AUTH_CONTEXT,
+    );
+    expect(reused.status).toBe("ready");
+    expect(reused.l0).toBe("切库复用摘要");
+    expect(modelCalls).toBe(callsBeforeSwitch);
+
+    // 手动停用仍清空缓存
+    appA.services.summaryConsent.disable();
+    const rowCount = (
+      appA.services.vectors.db.prepare("SELECT COUNT(*) AS cnt FROM passage_summaries").get() as {
+        cnt: number;
+      }
+    ).cnt;
+    expect(rowCount).toBe(0);
     appA.services.summaryQueue.dispose();
     appA.services.embeddingQueue.dispose();
   });
