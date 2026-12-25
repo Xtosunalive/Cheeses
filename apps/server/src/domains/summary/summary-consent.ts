@@ -85,12 +85,17 @@ export class SummaryConsentService {
       });
     }
 
-    const driftReason = this.detectDriftReason(record, slot.enabled, slot.base_url, slot.model);
-    if (!this.deps.readOnly && record.enabled && driftReason !== null) {
-      this.deps.consentStore.disable();
-      this.deps.onInvalidated?.();
+    const drift = this.detectDrift(record, slot.enabled, slot.base_url, slot.model);
+    if (!this.deps.readOnly && record.enabled && drift !== null) {
+      if (drift.kind === "epoch") {
+        // 切库代次变更仅作废许可、保留缓存（重开后经内容哈希核验可复用）
+        this.deps.consentStore.setConsent({ ...record, enabled: false });
+      } else {
+        this.deps.consentStore.disable();
+        this.deps.onInvalidated?.();
+      }
     }
-    const effectiveEnabled = record.enabled && driftReason === null;
+    const effectiveEnabled = record.enabled && drift === null;
 
     return SummaryConsentViewSchema.parse({
       enabled: effectiveEnabled,
@@ -104,7 +109,7 @@ export class SummaryConsentService {
       model_configured: slot.enabled,
       active_destination: activeDestination,
       active_model: activeModel,
-      invalidation_reason: effectiveEnabled ? null : driftReason,
+      invalidation_reason: effectiveEnabled ? null : (drift?.reason ?? null),
     });
   }
 
@@ -236,15 +241,14 @@ export class SummaryConsentService {
     return { allowed: true, reason: null, modelId, destination: "local_loopback" };
   }
 
-  private detectDriftReason(
+  private detectDrift(
     record: SummaryConsent,
     modelEnabled: boolean,
     baseUrl: string,
     model: string,
-  ): string | null {
-    if (!modelEnabled) return "摘要模型未配置或已关闭，原增量摘要许可已自动停用。";
-    if (record.epoch !== this.deps.consentStore.getEpoch()) {
-      return "切换知识库后原增量摘要许可已失效，须重新确认。";
+  ): { readonly kind: "epoch" | "drift"; readonly reason: string } | null {
+    if (!modelEnabled) {
+      return { kind: "drift", reason: "摘要模型未配置或已关闭，原增量摘要许可已自动停用。" };
     }
     const activeDest = classifyEgress(baseUrl);
     const activeDigest = computeSummaryModelDigest(baseUrl, model);
@@ -253,13 +257,19 @@ export class SummaryConsentService {
       record.endpoint !== baseUrl ||
       record.model_digest !== activeDigest
     ) {
-      return "摘要模型或端点配置已变更，原增量摘要许可已失效，须重新确认。";
+      return {
+        kind: "drift",
+        reason: "摘要模型或端点配置已变更，原增量摘要许可已失效，须重新确认。",
+      };
     }
     if (record.destination === "cloud_api") {
       const { access_policy } = this.deps.store.getAccessPolicyState();
       if (cloudScopeDrifted(record, access_policy)) {
-        return "云端允许范围已变更，原增量摘要许可已失效，须重新确认。";
+        return { kind: "drift", reason: "云端允许范围已变更，原增量摘要许可已失效，须重新确认。" };
       }
+    }
+    if (record.epoch !== this.deps.consentStore.getEpoch()) {
+      return { kind: "epoch", reason: "切换知识库后原增量摘要许可已失效，须重新确认。" };
     }
     return null;
   }
