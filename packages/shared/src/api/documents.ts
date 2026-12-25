@@ -24,6 +24,15 @@ export const DocumentEvidencePackQuerySchema = z.strictObject({
 });
 export type DocumentEvidencePackQuery = z.infer<typeof DocumentEvidencePackQuerySchema>;
 
+/**
+ * v3.9 W3（ADR-129 / AC-R2-13）：按文档 ID 与 1-based 行号只读查询所属原段已就绪的 L0 摘要
+ * （响应复用 `ContextLayerSummarySchema`，零新增 AI 写路由、零额外调模）。
+ */
+export const DocumentSummaryAtLineQuerySchema = z.strictObject({
+  line: z.coerce.number().int().min(1),
+});
+export type DocumentSummaryAtLineQuery = z.infer<typeof DocumentSummaryAtLineQuerySchema>;
+
 export const DocumentEvidencePackResponseSchema = z.strictObject({
   pack: KnowledgePackSchema,
   /**

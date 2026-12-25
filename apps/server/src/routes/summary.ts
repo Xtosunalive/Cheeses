@@ -1,6 +1,7 @@
 import {
   API_PATHS,
   CheesesError,
+  DocumentSummaryAtLineQuerySchema,
   EnableSummaryConsentRequestSchema,
   PassageSummaryQuerySchema,
   TriggerSummaryQueueRequestSchema,
@@ -45,6 +46,12 @@ export function createSummaryRoutes(
     const auth = c.get("auth");
     const parsed = PassageSummaryQuerySchema.parse(c.req.query());
     return c.json(projection.getPassageSummary(c.req.param("id"), auth, parsed.detail_level));
+  });
+
+  router.get(API_PATHS.DOCUMENT_SUMMARY_AT_LINE, (c) => {
+    const auth = c.get("auth");
+    const parsed = DocumentSummaryAtLineQuerySchema.parse(c.req.query());
+    return c.json(projection.getDocumentSummaryAtLine(c.req.param("id"), parsed.line, auth));
   });
 
   router.get(API_PATHS.SETTINGS_SUMMARY_CONSENT, (c) => {

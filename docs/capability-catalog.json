@@ -1155,9 +1155,12 @@
         "packages/shared/src/entities.ts",
         "packages/shared/src/ai-proposals.ts",
         "packages/shared/src/api/concepts.ts",
-        "apps/server/src/domains/ontology/pending-concepts-service.ts"
+        "apps/server/src/domains/ontology/pending-concepts-service.ts",
+        "apps/server/src/domains/ontology/pending-l0-prefill-pure.ts"
       ],
       "tests": [
+        "apps/server/test/domains/ontology/pending-l0-prefill-pure.test.ts",
+        "apps/server/test/domains/summary/summary-at-line.test.ts",
         "apps/server/test/api/m14b-stash-and-relations.test.ts",
         "apps/server/test/api/m14c-batch-pending.test.ts",
         "apps/server/test/core/sqlite-pending-projection.test.ts",

@@ -664,7 +664,6 @@ describe("Architecture v1.3 policy foundation guards (ADR-073 / AC-R13-03)", () 
       "packages/shared/src/entities.ts",
       "apps/server/src/core/validator.ts",
       "apps/server/src/domains/governance/change-proposal-service.ts",
-      "apps/server/src/domains/ontology/service.ts",
       "apps/web/src/features/glossary/CertifiedDetailSections.tsx",
       "apps/web/src/features/glossary/ConceptFormFields.tsx",
       "apps/web/src/features/glossary/ConceptTableView.tsx",
@@ -700,7 +699,6 @@ describe("Architecture v1.3 policy foundation guards (ADR-073 / AC-R13-03)", () 
       "apps/web/src/features/glossary/ConceptTypesDrawer.tsx#ConceptTypesDrawer",
       "apps/web/src/features/glossary/CreateConceptDialog.tsx#CreateConceptDialog",
       "apps/web/src/features/glossary/GlossaryWorkspace.tsx#GlossaryWorkspace",
-      "apps/web/src/features/glossary/PendingConceptDetail.tsx#PendingConceptDetail",
       "apps/web/src/features/glossary/PendingGroupSection.tsx#PendingGroupSection",
       "apps/web/src/features/glossary/ZoneDetailPage.tsx#ZoneDetailPage",
       "apps/web/src/features/glossary/ZoneFormCards.tsx#ZoneFormCards",
@@ -715,7 +713,6 @@ describe("Architecture v1.3 policy foundation guards (ADR-073 / AC-R13-03)", () 
       "apps/web/src/features/sources/ConceptHoverCard.tsx#ConceptHoverCard",
       "apps/web/src/features/sources/DocumentDetailHeaderBar.tsx#DocumentDetailHeaderBar",
       "apps/web/src/features/sources/ExcludedDirsCollapse.tsx#ExcludedDirsCollapse",
-      "apps/web/src/features/sources/QuickCreateConceptForm.tsx#QuickCreateConceptForm",
       "apps/web/src/features/sources/SelectionToolbar.tsx#SelectionToolbar",
     ]);
 

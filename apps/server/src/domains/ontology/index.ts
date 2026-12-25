@@ -9,4 +9,5 @@ export {
   matchesDomainDirPrefix,
   resolveDocumentDomains,
 } from "./domain-resolution.js";
+export type { ReadyL0AtLineLookup } from "./pending-concepts-service.js";
 export { OntologyService } from "./service.js";
