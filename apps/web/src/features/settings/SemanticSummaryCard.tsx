@@ -8,7 +8,7 @@ import { useDirtySessionRegistration } from "@/lib/unsaved-guard";
 import type { DocumentTreeNode, SummaryConsentView, SummaryQueueStatus } from "@cheeses/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Card, Divider, Spin, Switch, Typography } from "antd";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   EmbeddingIndexSection,
   LocalSummaryScopePicker,
@@ -201,11 +201,41 @@ export function SemanticSummaryCard({
   directoryTree: directoryTreeProp,
   onNavigatePanel,
 }: SemanticSummaryCardProps) {
+  const queryClient = useQueryClient();
+  const delayedRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const aiStatusQuery = useQuery({
     queryKey: queryKeys.aiStatus,
     queryFn: apiClient.getAiStatus,
     staleTime: 15_000,
   });
+
+  const embeddingSyncing = aiStatusQuery.data?.embedding_syncing === true;
+  useEffect(() => {
+    if (!embeddingSyncing) return;
+    const timer = setInterval(() => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.aiStatus });
+    }, 1500);
+    return () => clearInterval(timer);
+  }, [embeddingSyncing, queryClient]);
+
+  useEffect(() => {
+    return () => {
+      if (delayedRefreshTimerRef.current !== null) {
+        clearTimeout(delayedRefreshTimerRef.current);
+      }
+    };
+  }, []);
+
+  const scheduleDelayedAiStatusRefresh = useCallback(() => {
+    if (delayedRefreshTimerRef.current !== null) {
+      clearTimeout(delayedRefreshTimerRef.current);
+    }
+    delayedRefreshTimerRef.current = setTimeout(() => {
+      delayedRefreshTimerRef.current = null;
+      void queryClient.invalidateQueries({ queryKey: queryKeys.aiStatus });
+    }, 600);
+  }, [queryClient]);
+
   const librariesQuery = useQuery({
     queryKey: queryKeys.libraries,
     queryFn: () => apiClient.listLibraries(),
@@ -260,8 +290,11 @@ export function SemanticSummaryCard({
         <EmbeddingIndexSection
           slot={aiStatus.models.find((s) => s.task === "embedding")}
           indexEnabled={aiStatus.embedding_index_enabled === true}
+          indexedCount={aiStatus.embedding_indexed_count ?? 0}
+          syncing={aiStatus.embedding_syncing === true}
           isolatedCount={aiStatus.embedding_isolated_count ?? 0}
           lastError={aiStatus.embedding_last_error ?? null}
+          onEmbeddingSyncTriggered={scheduleDelayedAiStatusRefresh}
           onNavigatePanel={onNavigatePanel}
         />
         <Divider className="my-3" />

@@ -55,8 +55,11 @@ export function UnconfiguredModelHint(props: {
 export function EmbeddingIndexSection(props: {
   readonly slot?: AiModelSlot;
   readonly indexEnabled: boolean;
+  readonly indexedCount: number;
+  readonly syncing: boolean;
   readonly isolatedCount: number;
   readonly lastError: string | null;
+  readonly onEmbeddingSyncTriggered?: () => void;
   readonly onNavigatePanel?: (panel: SettingsPanel) => void;
 }) {
   const { token } = theme.useToken();
@@ -79,11 +82,28 @@ export function EmbeddingIndexSection(props: {
           : prev,
       );
       await queryClient.invalidateQueries({ queryKey: queryKeys.aiStatus });
+      if (next) {
+        props.onEmbeddingSyncTriggered?.();
+      }
       toast.success(next ? "已开启语义检索向量索引" : "已关闭语义检索向量索引");
     },
     onError: (err) => {
       const msg = err instanceof Error ? err.message : "切换向量索引失败，请重试。";
       setToggleError(msg);
+      toast.error(msg);
+    },
+  });
+
+  const syncMutation = useMutation({
+    mutationFn: () => apiClient.updateAiModels({ embedding_index_enabled: true }),
+    onSuccess: async () => {
+      setToggleError(null);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.aiStatus });
+      props.onEmbeddingSyncTriggered?.();
+      toast.success("已触发语义索引增量更新");
+    },
+    onError: (err) => {
+      const msg = err instanceof Error ? err.message : "触发语义索引更新失败，请重试。";
       toast.error(msg);
     },
   });
@@ -113,13 +133,13 @@ export function EmbeddingIndexSection(props: {
                   label={`索引异常：${props.lastError}`}
                   testId="embedding-last-error"
                 />
-              ) : (
+              ) : !props.indexEnabled ? (
                 <StatusDot
-                  color={props.indexEnabled ? token.colorSuccess : token.colorTextTertiary}
-                  label={props.indexEnabled ? "已开启" : "已关闭"}
+                  color={token.colorTextTertiary}
+                  label="已关闭"
                   testId="embedding-index-status"
                 />
-              )}
+              ) : null}
               {props.isolatedCount > 0 ? (
                 <Typography.Text
                   type="secondary"
@@ -141,6 +161,29 @@ export function EmbeddingIndexSection(props: {
           data-testid="embedding-index-switch"
         />
       </div>
+      {slotReady && props.indexEnabled ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <StatusDot
+            color={
+              props.syncing
+                ? token.colorWarning
+                : props.lastError
+                  ? token.colorTextTertiary
+                  : token.colorSuccess
+            }
+            label={props.syncing ? "正在更新语义索引" : `已建向量 ${props.indexedCount}`}
+            testId="embedding-index-status"
+          />
+          <Button
+            size="small"
+            loading={syncMutation.isPending || props.syncing}
+            onClick={() => syncMutation.mutate()}
+            data-testid="btn-embedding-sync-now"
+          >
+            立即更新
+          </Button>
+        </div>
+      ) : null}
       {toggleError ? (
         <Alert type="error" showIcon title={toggleError} data-testid="embedding-toggle-error" />
       ) : null}

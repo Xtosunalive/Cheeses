@@ -258,7 +258,28 @@ test.describe("v3.8 W5 全链与负例 E2E 回归", () => {
         embSwitch.click(),
       ]);
       await expect(embSwitch).toHaveAttribute("aria-checked", "true");
-      await expect(page.getByTestId("embedding-index-status")).toContainText("已开启");
+
+      // 无需调用 /api/library/scan，开启向量索引开关后应自动增量产出向量（已建向量 > 0）
+      await expect(page.getByTestId("embedding-index-status")).toContainText(/已建向量 [1-9]\d*/, {
+        timeout: 15_000,
+      });
+      const semanticPassageId = await waitForSemanticRecallReady(
+        stack.apiBaseUrl,
+        "故障发生后怎样紧急止损",
+      );
+
+      // 点击「立即更新」按钮正常触发增量同步请求并弹出中文 Toast
+      const [syncReq] = await Promise.all([
+        page.waitForRequest(
+          (req) => req.url().includes(API_PATHS.SETTINGS_AI_MODELS) && req.method() === "PATCH",
+        ),
+        page.getByTestId("btn-embedding-sync-now").click(),
+      ]);
+      expect(syncReq.postDataJSON()).toEqual({ embedding_index_enabled: true });
+      await expect(
+        page.getByTestId("app-toast").filter({ hasText: "已触发语义索引增量更新" }),
+      ).toBeVisible();
+      await expect(page.getByTestId("embedding-index-status")).toContainText(/已建向量 [1-9]\d*/);
 
       const sumSwitch = page.getByTestId("summary-consent-switch");
       await expect(sumSwitch).toHaveAttribute("aria-checked", "false");
@@ -272,13 +293,15 @@ test.describe("v3.8 W5 全链与负例 E2E 回归", () => {
       ]);
       await expect(sumSwitch).toHaveAttribute("aria-checked", "true");
 
-      // 触发一次扫描同步索引与摘要，确保向量与 L0/L1 摘要就绪
-      await scanLibraryViaApi(stack.apiBaseUrl);
+      // 点击摘要「立即更新」触发摘要生成（全流程无需调用 /api/library/scan）
+      await Promise.all([
+        page.waitForResponse(
+          (res) =>
+            res.url().includes(API_PATHS.SUMMARY_QUEUE_RUN) && res.request().method() === "POST",
+        ),
+        page.getByTestId("btn-run-summary-queue").click(),
+      ]);
       await waitForSummaryQueueSettled(stack.apiBaseUrl);
-      const semanticPassageId = await waitForSemanticRecallReady(
-        stack.apiBaseUrl,
-        "故障发生后怎样紧急止损",
-      );
 
       // 3. #/search 验证精确匹配 vs 语义补全、无裸分值、AI 摘要默认折叠与出处行号跳 L2
       await page.goto(`${stack.webBaseUrl}/#/search`, { waitUntil: "networkidle" });
@@ -643,14 +666,14 @@ test.describe("v3.8 W5 全链与负例 E2E 回归", () => {
         readonly: true,
       });
       try {
-        const sumRow = db
-          .prepare("SELECT COUNT(*) AS cnt FROM passage_summaries WHERE passage_id = ?")
-          .get(hiddenPassageId) as { cnt: number };
-        const embRow = db
-          .prepare("SELECT COUNT(*) AS cnt FROM passage_embeddings WHERE passage_id = ?")
-          .get(hiddenPassageId) as { cnt: number };
-        expect(sumRow.cnt).toBe(0);
-        expect(embRow.cnt).toBe(0);
+        const sumTotalRow = db.prepare("SELECT COUNT(*) AS cnt FROM passage_summaries").get() as {
+          cnt: number;
+        };
+        const embTotalRow = db.prepare("SELECT COUNT(*) AS cnt FROM passage_embeddings").get() as {
+          cnt: number;
+        };
+        expect(sumTotalRow.cnt).toBe(0);
+        expect(embTotalRow.cnt).toBe(0);
       } finally {
         db.close();
       }

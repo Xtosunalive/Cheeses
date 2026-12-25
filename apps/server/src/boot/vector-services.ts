@@ -23,17 +23,21 @@ export function createVectorServices(deps: {
     deps.localSecurity,
     deps.ai.piiGuard,
   );
+  const triggerIncrementalSync = () => {
+    void embeddingQueue.syncIncremental().catch((err) => {
+      logger.warn(
+        { err: err instanceof Error ? err.message : String(err) },
+        "Background vector embedding sync failed",
+      );
+    });
+  };
   deps.ai.setEmbeddingStatusReader?.(() => embeddingQueue.getStatusSummary());
+  deps.ai.setOnEmbeddingSyncRequested?.(triggerIncrementalSync);
   deps.documents.addAfterScanCallback({
     name: "vector-embeddings",
     run: () => {
       embeddingQueue.pruneToActiveDocuments();
-      void embeddingQueue.syncIncremental().catch((err) => {
-        logger.warn(
-          { err: err instanceof Error ? err.message : String(err) },
-          "Background vector embedding sync failed",
-        );
-      });
+      triggerIncrementalSync();
     },
   });
   return {

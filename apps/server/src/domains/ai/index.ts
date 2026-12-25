@@ -47,7 +47,10 @@ export class AiService {
   private embeddingStatusReader?: () => {
     readonly isolated_count: number;
     readonly last_error: string | null;
+    readonly indexed_count: number;
+    readonly syncing: boolean;
   };
+  private onEmbeddingSyncRequested: (() => void) | null = null;
 
   constructor(store: ReadModelStore, security: LocalSecurityManager) {
     this.store = store;
@@ -56,9 +59,18 @@ export class AiService {
   }
 
   setEmbeddingStatusReader(
-    reader: () => { readonly isolated_count: number; readonly last_error: string | null },
+    reader: () => {
+      readonly isolated_count: number;
+      readonly last_error: string | null;
+      readonly indexed_count: number;
+      readonly syncing: boolean;
+    },
   ): void {
     this.embeddingStatusReader = reader;
+  }
+
+  setOnEmbeddingSyncRequested(cb: (() => void) | null): void {
+    this.onEmbeddingSyncRequested = cb;
   }
 
   getStatus(): AiStatusResponse {
@@ -147,6 +159,8 @@ export class AiService {
         ? {
             embedding_isolated_count: embSummary.isolated_count,
             embedding_last_error: embSummary.last_error,
+            embedding_indexed_count: embSummary.indexed_count,
+            embedding_syncing: embSummary.syncing,
           }
         : {}),
     };
@@ -155,6 +169,9 @@ export class AiService {
   /** `PATCH /api/settings/ai-models`（ADR-058）：原子保存页面模型配置至 0600 local-security.json。 */
   updateAiModels(input: UpdateAiModelsRequest): UpdateAiModelsResponse {
     const stored = this.security.updateAiModels(input);
+    if (input.embedding_index_enabled === true && this.security.isEmbeddingIndexEnabled()) {
+      this.onEmbeddingSyncRequested?.();
+    }
     return {
       models: resolveAiModelSlotsWithStorage(stored),
       ai_models_config: toAiModelsConfigView(stored),
