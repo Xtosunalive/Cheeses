@@ -226,4 +226,46 @@ describe("v3.9 W3 PendingConceptDetail L0 简介预填与防覆盖", () => {
     await screen.findByTestId("pending-form-error");
     expect(summaryInput.value).toBe("初始 L0追加说明");
   });
+
+  it("确认成功后即使组件尚未卸载，也绝不重拉已删除的 pendingConceptDetail（防 404 竞态）", async () => {
+    vi.mocked(apiClient.getPendingConceptDetail).mockResolvedValue(
+      makePendingDetail({ draft_summary: "已就绪 L0 简介" }),
+    );
+    vi.mocked(apiClient.confirmConcept).mockResolvedValue({
+      concept: { id: "c-confirmed-1" },
+    } as never);
+
+    const onConfirmed = vi.fn();
+    const qc = createInteractiveQueryClient();
+    const user = userEvent.setup();
+
+    const { unmount } = render(
+      <QueryClientProvider client={qc}>
+        <AntApp>
+          <ToastApiBinding />
+          <PendingConceptDetail
+            pendingKey="幂等性"
+            onConfirmed={onConfirmed}
+            onRejected={vi.fn()}
+            onOpenDocument={vi.fn()}
+          />
+        </AntApp>
+      </QueryClientProvider>,
+    );
+
+    await screen.findByTestId("pending-summary-input");
+    expect(apiClient.getPendingConceptDetail).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByTestId("btn-confirm-concept"));
+    await waitFor(() => {
+      expect(onConfirmed).toHaveBeenCalledWith("c-confirmed-1");
+    });
+
+    // 组件尚未卸载期间等待一个微任务周期，确认零二次拉取
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(apiClient.getPendingConceptDetail).toHaveBeenCalledTimes(1);
+
+    unmount();
+    expect(qc.getQueryData(queryKeys.pendingConceptDetail("幂等性"))).toBeUndefined();
+  });
 });
