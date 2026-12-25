@@ -1,7 +1,7 @@
-# ARCHITECTURE.md — cheeses 单仓架构与技术栈总览（`v3.8 混合语义检索 + L0/L1/L2 只读投影 + MCP 升级`）
+# ARCHITECTURE.md — cheeses 单仓架构与技术栈总览（`v3.9 双链去噪、文档只读富渲染与 L0 简介预填`）
 
-> **定位与更新节奏**：本文件让**只打开 `cheeses` 单仓的新 AI 会话**无需读取外部控台仓 `D`，即可完整掌握 `v3.8`（轨道 A：先清旧再立新，承 `v3.6` 原段与自然引用、`v3.7` 证据闭环底座）的产品定位、三 SQLite 物理分区、混合语义检索与 L0/L1/L2 分层投影、MCP 9 只读工具与目录授权、模块边界与自动化守卫红线。
-> **单源纪律**：本文件**在轨道 A 架构换版时同步更新**；需求剧本、存储不变量、交互与 MCP 契约、ADR 台账以 [`docs/contracts/`](./contracts/) 4 份活契约与当期版本切片 [`docs/releases/v3.8.md`](./releases/v3.8.md) 为唯一真身。
+> **定位与更新节奏**：本文件让**只打开 `cheeses` 单仓的新 AI 会话**无需读取外部控台仓 `D`，即可完整掌握 `v3.9`（轨道 A：承 `v3.8` 混合语义检索与 L0/L1/L2 分层投影，聚焦 AST 双链去噪、退役 `WakeupPanel`、`#145` Obsidian 风格只读富渲染与 L0 简介草稿预填，零新表、零新增 AI 写路由）的产品定位、三 SQLite 物理分区、模块边界与自动化守卫红线。
+> **单源纪律**：本文件**在轨道 A 架构换版时同步更新**；需求剧本、存储不变量、交互与 MCP 契约、ADR 台账以 [`docs/contracts/`](./contracts/) 4 份活契约与当期版本切片 [`docs/releases/v3.9.md`](./releases/v3.9.md) 为唯一真身。
 
 ---
 
@@ -10,8 +10,8 @@
 - **定位**：原始 Markdown 永久只读，正式概念与关系经人确认落盘，MCP 严格只读。`v3.8` 按切线 1（`ADR-123`）先在 W1 整链退役旧 AI 概念治理管线（`ai.discovery`、`ai.wiki`、`assist.governance`），将默认落地页由「概念库」切至「搜索」，再立起**混合语义检索 + L0/L1/L2 只读分层投影 + MCP 目录授权与 9 只读工具**三块核心能力。
 - **多端分工（4+1 顶层主入口：`搜索 → 数据源 → 概念库 → 图谱` + 底部 `设置`，0 新增顶层导航）**：
   - **`搜索`（第一主入口兼 `v3.8` 默认落地页）**：`<Segmented>` 切换 `全部 | 文档 | 原段 | 概念`；精确编号/版本（`exactTokens.length > 0`）硬短路走 FTS（100% 零噪零幻觉），自然回忆接 `.cheeses/vectors.sqlite` 向量混合补位（原段卡仅区分「精准匹配 / 语义补全」，不暴露裸分值，端点故障显式提示降级）；原段卡提供可选 L0/L1 折叠摘要与 100% L2 原文行号回源；右栏保留 `v3.7`「对照原文」与只读检查器。
-  - **`数据源`**：作者隔离（`member_source_dirs[]`，直访他人 `404`）、文档属性折叠与真实行号、正反向自然引用、「对照原文」默认收起与按文件汇总的「问题文件」视图（对外状态对齐目录级 `passage_exposure`）。**`v3.8 W1` 移除批量与单篇「AI 发现」入口**。
-  - **`概念库`（极简手工版 Glossary）**：保留左域树（含底部「概念类型 / 别名词典」全库配置）、双 Tab「概念｜关联资产」、概念详情 7 Tab、组卡/表格汇总视图与 AST 双链待审；**`v3.8 W1` 移除「治理 ▾」3 抽屉（去重/建图建议/清理清单）与「AI 起草 Wiki 综述」**。
+  - **`数据源`**：作者隔离（`member_source_dirs[]`，直访他人 `404`）、文档属性折叠与真实行号、正反向自然引用、「对照原文」默认收起与按文件汇总的「问题文件」视图（对外状态对齐目录级 `passage_exposure`）；**`v3.9`（`#145` / `ADR-129`）将文档实时预览升级为 `remark-parse` + `remark-gfm` Obsidian 风格只读富渲染**（标题/GFM 表格/引用/Callout/列表/代码块/图片/行内排版），完整兼容概念浮卡、精确行号定位、搜索命中段落高亮、划词沉淀（自动预填原段已就绪 L0 简介草稿）与「Markdown 源码」切换。
+  - **`概念库`（手工版 Glossary）**：保留左域树（含底部「概念类型 / 别名词典」全库配置）、双 Tab「概念｜关联资产」、概念详情 7 Tab、组卡/表格/分组多视角与 AST 双链待审（**`v3.9` 过滤锚点/子路径/嵌入与库内真实 `.md` 互链噪声，待确认抽屉/详情自动预填出处原段已就绪 L0 简介草稿，并整链退役 `WakeupPanel` 反向唤醒**）。
   - **`图谱`**：全库只读 SVG 图谱总览 + 1 跳高亮 + 轻浮卡（永 0 未确认边）。
   - **`设置`**：`模型`（增独立「语义检索模型（Embedding）」槽位与可选摘要覆写）→ `隐私保护` → `语义编译`（允许范围、自动证据整理开关、Embedding 向量索引与 L0/L1 按库增量队列开关；W1 移除旧提炼/综述指令）→ `MCP`（多命名令牌 + **`v3.8` 按库目录授权树与「助手视角试查」**）→ `账号与组织` → `备份与恢复` → `运行日志`。
   - **外部 AI 客户端（MCP）**：`stdio` / `Streamable HTTP /mcp`，`Rule 8a` 由 7 扩至 **9 只读工具**（保留旧 7 概念工具零回归 + 新增 `search_passages` 400–600 字软上限与 `get_passage_context`，经 `detail_level: "l0"|"l1"|"l2"` 控层级），叠加按库目录授权 `passage_exposure`（默认关）与主动排除彻底隐藏（含 `get_source_excerpt` 存档摘录、向量、L0/L1），允许仅经 L1 受控只读投影透出已过四时点校验的可回源缺口（仍禁直查证据八表）。
@@ -74,5 +74,5 @@ cheeses/
 
 ## 四、技术栈与质量门禁（`05`）
 
-- **运行时与依赖（`v3.8` 零新增外部运行时依赖）**：`Node.js 22`（`>=22.0.0`，原生 `fetch` 承担 `/embeddings` 与对话/摘要调用，强制 `redirect: "error"` + `classifyEgress`）/ `Hono` / `zod v4` / `better-sqlite3`（含 FTS5 + `.cheeses/vectors.sqlite` `Float32Array` BLOB 内存点积，覆写 `D9` `sqlite-vec` 预留）/ `drizzle-orm` / `chokidar` / `yaml` / `write-file-atomic` / `unified` + `remark-parse` / `graphology-dag` / `@modelcontextprotocol/sdk` / `tar@^8` / `pino` / `React 19` / `Ant Design 6` / `lucide-react` / `motion` / `Tailwind CSS v4`。
+- **运行时与依赖（`v3.9` 前端新增 `remark-parse` + `remark-gfm` 只读 AST 解析，零新表、零新增 AI 写路由）**：`Node.js 22`（`>=22.0.0`，原生 `fetch` 承担 `/embeddings` 与对话/摘要调用，强制 `redirect: "error"` + `classifyEgress`）/ `Hono` / `zod v4` / `better-sqlite3`（含 FTS5 + `.cheeses/vectors.sqlite` `Float32Array` BLOB 内存点积，覆写 `D9` `sqlite-vec` 预留）/ `drizzle-orm` / `chokidar` / `yaml` / `write-file-atomic` / `unified` + `remark-parse` + `remark-gfm`（前端只读富渲染，禁 `rehype-raw`）/ `graphology-dag` / `@modelcontextprotocol/sdk` / `tar@^8` / `pino` / `React 19` / `Ant Design 6` / `lucide-react` / `motion` / `Tailwind CSS v4`。
 - **质量门禁**：`check:reuse` + `Biome` + `tsc` + `knip` + `Vitest`（`Rule 1–9 / 5c` + `docs-hygiene` + `ui-hygiene` + `mcp-adversarial` + 切库/恢复/降级负例）+ `Playwright` 隔离双跑 + Linux/Windows 跨平台 CI + 冻结摄影 11 题与脱敏大白话实测 + 浅深双主题人工终验。
