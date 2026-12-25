@@ -1,4 +1,10 @@
-import type { AuditLogCategoryFilter, ListConceptsQuery, RelationType } from "@cheeses/shared";
+import type {
+  AuditLogCategoryFilter,
+  ContextLayerDetailLevel,
+  ListConceptsQuery,
+  RelationType,
+} from "@cheeses/shared";
+import type { QueryClient } from "@tanstack/react-query";
 
 export interface DocumentsTreeQueryKey {
   source_root?: string;
@@ -61,4 +67,17 @@ export const queryKeys = {
     documentId: string,
     range?: { readonly startLine?: number; readonly endLine?: number },
   ) => ["document-evidence-pack", documentId, range ?? {}] as const,
+  // --- v3.8 W3–W5（L0/L1/L2 分层摘要与增量摘要队列） ---
+  summaryConsent: ["summary-consent"] as const,
+  summaryQueueStatus: ["summary-queue-status"] as const,
+  passageSummaryRoot: ["passage-summary"] as const,
+  passageSummary: (passageId: string, detailLevel: ContextLayerDetailLevel = "l1") =>
+    ["passage-summary", passageId, detailLevel] as const,
 };
+
+/** 安全/权限/排除/切库变更时立即清空 v3.8 分层摘要并失效许可与队列缓存。 */
+export function invalidateV38Caches(queryClient: QueryClient): void {
+  queryClient.removeQueries({ queryKey: queryKeys.passageSummaryRoot });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.summaryConsent });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.summaryQueueStatus });
+}

@@ -797,4 +797,54 @@ describe("v3.8 W3 summary boot, queue, and projection", () => {
     appA.services.summaryQueue.dispose();
     appA.services.embeddingQueue.dispose();
   });
+
+  it("blocks scan while latest job is interrupted, then allows scan again once manual run completes", async () => {
+    const mockChat: SummaryChatCompletionFn = async () =>
+      mockLlmResult(JSON.stringify({ l0: "恢复后摘要", l1_facts: ["正常入队"] }));
+
+    const { vaultDir, services, summaryOps, consentService, queueService } =
+      createSummaryHarness(mockChat);
+    const notePath = path.join(vaultDir, "notes/scan-resume.md");
+    fs.writeFileSync(notePath, "# 状态机测试\n\n第一版内容触发人工恢复。\n", "utf8");
+
+    await services.system.initializeOnBoot();
+    await services.documents.runSyncedScan("manual_calibrate");
+    configureLocalSummaryModel(services, consentService);
+
+    // 存在历史 interrupted 作业且其为最新作业 -> scan 被拒绝
+    summaryOps.createJob({
+      jobId: "hist-interrupted-job",
+      triggerKind: "scan",
+      modelId: "qwen2.5:7b",
+      promptVer: "v3.8-summary-1",
+      totalCount: 1,
+    });
+    expect(queueService.reconcileOnBoot()).toBe(1);
+    expect(summaryOps.getLatestJob()?.status).toBe("interrupted");
+
+    const blockedScan = queueService.triggerRun({ triggerKind: "scan" });
+    expect(blockedScan).toEqual({
+      accepted: false,
+      job_id: null,
+      state: "interrupted",
+      reason: "interrupted_requires_manual_resume",
+    });
+
+    // 手动触发一次并完成 -> 最新作业变为 completed（即使历史上仍留有 interrupted 记录）
+    const manualRun = queueService.triggerRun({ triggerKind: "manual" });
+    expect(manualRun.accepted).toBe(true);
+    await queueService.waitForIdle();
+    expect(summaryOps.getLatestJob()?.status).toBe("completed");
+    expect(summaryOps.countInterruptedJobs()).toBe(1);
+
+    // 修改文档并重新扫描后，再调 scan 可正常入队成功
+    fs.writeFileSync(notePath, "# 状态机测试\n\n第二版内容应允许自动 scan 入队。\n", "utf8");
+    await services.documents.runSyncedScan("manual_calibrate");
+
+    const scanRun = queueService.triggerRun({ triggerKind: "scan" });
+    expect(scanRun.accepted).toBe(true);
+    expect(scanRun.state).toBe("running");
+    await queueService.waitForIdle();
+    expect(summaryOps.getLatestJob()?.status).toBe("completed");
+  });
 });

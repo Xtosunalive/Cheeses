@@ -1,18 +1,20 @@
 import { QueryErrorState } from "@/components/shell/QueryErrorState";
-import { ApiClientError, apiClient } from "@/lib/api-client";
+import { apiClient } from "@/lib/api-client";
+import { v38ApiClient } from "@/lib/api-client-v38";
 import { queryKeys } from "@/lib/query-keys";
 import type { SettingsPanel } from "@/lib/router";
 import { useQuery } from "@tanstack/react-query";
-import { Alert, Button, Card, Empty, Spin, theme } from "antd";
+import { Alert, Button, Card, Empty, Spin } from "antd";
 import { AiScopeCard } from "./AiScopeCard";
 import { EvidenceOrganizeCard } from "./EvidenceOrganizeCard";
+import { SemanticSummaryCard } from "./SemanticSummaryCard";
 
 /**
- * 设置 → 语义编译（ADR-058 / v1.3 ADR-073 / v3.0 M22 方案 1B / v3.8 W1 切线 1）：
- * - 页顶警示条（不占卡）：发现模型未配置时引导直跳「模型」页；旧库授权配置保守迁移时
- *   引导核对「允许范围」并保存一次（`migrated_from_legacy`）；
- * - 纯配置卡序（一卡一类）：允许范围（本机回环隐藏）→ 自动整理新笔记（v3.7 W5）；
- * - v3.8 W1（ADR-123 / 活契约 07 §一）：移除已退役的同义词归并/候选关系开关与概念提炼/综述指令卡。
+ * 设置 → 语义编译（ADR-058 / v1.3 ADR-073 / v3.0 M22 方案 1B / v3.8 W1+W5）：
+ * - 页顶警示条（不占卡）：discovery / embedding / summary 全部未配置时引导直跳「模型」页；
+ *   旧库授权配置保守迁移时引导核对「允许范围」并保存一次（`migrated_from_legacy`）；
+ * - 纯配置卡序（一卡一类）：允许范围（云端展示）→ 策略开关（discovery 就绪展示）→
+ *   语义索引与分层摘要（v3.8 W5）。
  */
 
 const AI_STATUS_STALE_TIME_MS = 15_000;
@@ -22,7 +24,6 @@ export interface AiDiscoveryPanelProps {
 }
 
 export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
-  const { token } = theme.useToken();
   const aiStatusQuery = useQuery({
     queryKey: queryKeys.aiStatus,
     queryFn: apiClient.getAiStatus,
@@ -45,6 +46,16 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
     librariesQuery.data?.libraries.find(
       (library) => library.id === librariesQuery.data?.active_library_id,
     )?.display_name ?? "";
+
+  const models = aiStatusQuery.data?.models ?? [];
+  const discoverySlotReady = models.some((slot) => slot.task === "discovery" && slot.enabled);
+  const embeddingSlotReady = models.some((slot) => slot.task === "embedding" && slot.enabled);
+  const summarySlotReady = models.some((slot) => slot.task === "summary" && slot.enabled);
+  const summaryConsentQuery = useQuery({
+    queryKey: queryKeys.summaryConsent,
+    queryFn: v38ApiClient.getSummaryConsent,
+    enabled: summarySlotReady,
+  });
 
   if (aiStatusQuery.isLoading) {
     return (
@@ -83,12 +94,14 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
     );
   }
 
-  const discoverySlot = aiStatus.models.find((slot) => slot.task === "discovery");
-  const discoverySlotReady = discoverySlot?.enabled === true;
+  const anySlotReady = discoverySlotReady || embeddingSlotReady || summarySlotReady;
   const isLocalLoopback = aiStatus.discovery_egress === "local_loopback";
+  const showScopeCard =
+    (discoverySlotReady && !isLocalLoopback) ||
+    (summarySlotReady && summaryConsentQuery.data?.active_destination === "cloud_api");
 
-  // ADR-083：上游发现模型未配置时隐藏下游全部配置卡片
-  if (!discoverySlotReady) {
+  // ADR-083：上游语义模型全部未配置时隐藏下游全部配置卡片
+  if (!anySlotReady) {
     return (
       <div className="flex flex-col gap-4" data-testid="settings-ai-discovery-panel">
         <Alert
@@ -115,7 +128,7 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
 
   return (
     <div className="flex flex-col gap-4" data-testid="settings-ai-discovery-panel">
-      {!isLocalLoopback && policyQuery.data?.migrated_from_legacy ? (
+      {showScopeCard && policyQuery.data?.migrated_from_legacy ? (
         <Alert
           type="info"
           showIcon
@@ -125,21 +138,29 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
         />
       ) : null}
 
-      {!isLocalLoopback ? <AiScopeCard /> : null}
+      {showScopeCard ? <AiScopeCard /> : null}
 
-      <Card size="small" title="策略开关" data-testid="ai-preferences-card">
-        <div className="flex flex-col gap-3">
-          {/*
-            v3.7 W5（UI-R13-01）：两种已配置模型共用一处的「自动整理新笔记」——
-            靠近允许范围（云端在 AiScopeCard 之下；本机独立选本库目录，绝不写云端范围）。
-          */}
-          <EvidenceOrganizeCard
-            destination={isLocalLoopback ? "local_loopback" : "cloud_api"}
-            directoryTree={treeQuery.data?.tree ?? []}
-            libraryName={activeLibraryName}
-          />
-        </div>
-      </Card>
+      {discoverySlotReady ? (
+        <Card size="small" title="策略开关" data-testid="ai-preferences-card">
+          <div className="flex flex-col gap-3">
+            {/*
+              v3.7 W5（UI-R13-01）：两种已配置模型共用一处的「自动整理新笔记」——
+              靠近允许范围（云端在 AiScopeCard 之下；本机独立选本库目录，绝不写云端范围）。
+            */}
+            <EvidenceOrganizeCard
+              destination={isLocalLoopback ? "local_loopback" : "cloud_api"}
+              directoryTree={treeQuery.data?.tree ?? []}
+              libraryName={activeLibraryName}
+            />
+          </div>
+        </Card>
+      ) : null}
+
+      <SemanticSummaryCard
+        libraryName={activeLibraryName}
+        directoryTree={treeQuery.data?.tree ?? []}
+        onNavigatePanel={onNavigatePanel}
+      />
     </div>
   );
 }

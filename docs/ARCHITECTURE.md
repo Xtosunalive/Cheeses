@@ -13,7 +13,7 @@
   - **`数据源`**：作者隔离（`member_source_dirs[]`，直访他人 `404`）、文档属性折叠与真实行号、正反向自然引用、「对照原文」默认收起与按文件汇总的「问题文件」视图（对外状态对齐目录级 `passage_exposure`）。**`v3.8 W1` 移除批量与单篇「AI 发现」入口**。
   - **`概念库`（极简手工版 Glossary）**：保留左域树（含底部「概念类型 / 别名词典」全库配置）、双 Tab「概念｜关联资产」、概念详情 7 Tab、组卡/表格汇总视图与 AST 双链待审；**`v3.8 W1` 移除「治理 ▾」3 抽屉（去重/建图建议/清理清单）与「AI 起草 Wiki 综述」**。
   - **`图谱`**：全库只读 SVG 图谱总览 + 1 跳高亮 + 轻浮卡（永 0 未确认边）。
-  - **`设置`**：`模型`（增独立「语义检索模型（Embedding）」槽位与可选摘要覆写）→ `隐私保护` → `语义编译`（允许范围、自动证据整理开关、L0/L1 按库增量队列开关；W1 移除旧提炼/综述指令）→ `MCP`（多命名令牌 + **`v3.8` 按库目录授权树与「助手视角试查」**）→ `账号与组织` → `备份与恢复` → `运行日志`。
+  - **`设置`**：`模型`（增独立「语义检索模型（Embedding）」槽位与可选摘要覆写）→ `隐私保护` → `语义编译`（允许范围、自动证据整理开关、Embedding 向量索引与 L0/L1 按库增量队列开关；W1 移除旧提炼/综述指令）→ `MCP`（多命名令牌 + **`v3.8` 按库目录授权树与「助手视角试查」**）→ `账号与组织` → `备份与恢复` → `运行日志`。
   - **外部 AI 客户端（MCP）**：`stdio` / `Streamable HTTP /mcp`，`Rule 8a` 由 7 扩至 **9 只读工具**（保留旧 7 概念工具零回归 + 新增 `search_passages` 400–600 字软上限与 `get_passage_context`，经 `detail_level: "l0"|"l1"|"l2"` 控层级），叠加按库目录授权 `passage_exposure`（默认关）与主动排除彻底隐藏（含 `get_source_excerpt` 存档摘录、向量、L0/L1），允许仅经 L1 受控只读投影透出已过四时点校验的可回源缺口（仍禁直查证据八表）。
 - **明确不做**：Python、AGPL-3.0 代码、OpenViking 进程强绑定、`sqlite-vec` 原生 C++ 扩展、跨会话自动记忆/偏好提炼、MCP 写回、自动改写原始 `.md`、删除手工概念库/双链/图谱/旧 7 MCP 工具、`v4.0`（多库并发与统一身份）、`v4.1`（移动端）与非 Markdown 格式。
 
@@ -54,8 +54,9 @@ cheeses/
 │   ├── boot/                            # 库运行态装配（含 vectors.sqlite 与增量队列、启动标 interrupted、单活切库门）
 │   ├── core/                            # 【Rule 1 禁导 domains/*】auth / policy(含 passage_exposure) / validator* / collab-sqlite-* / sqlite-* / vectors-sqlite*(v3.8) / command* / audit-chain / backup-fs / passage-parser
 │   ├── domains/                         # 【Rule 5 门面隔离 + Rule 5c 域间无环；W1 移除 assist/】
-│   │   ├── passages/                    # 【Rule 3 禁写】混合原段检索、L0/L1/L2 投影、共同线索与问题文件
-│   │   ├── ai/                          # 【Rule 3 禁写】共用底座(ai_runs/llm-client/PiiGuard/model-config) + Embedding/L0-L1 增量队列（W1 移除旧概念发现与 Wiki 起草）
+│   │   ├── passages/                    # 【Rule 3 禁写】混合原段检索、共同线索与问题文件
+│   │   ├── summary/                     # 【Rule 3 禁写】L0/L1/L2 分层投影、按库增量许可与单飞队列
+│   │   ├── ai/                          # 【Rule 3 禁写】共用底座(ai_runs/llm-client/PiiGuard/model-config) + Embedding 增量队列（W1 移除旧概念发现与 Wiki 起草）
 │   │   ├── mcp/                         # 【Rule 3 禁写】9 只读工具（domains/mcp → domains/passages 单向只读边）+ 目录授权门 + 助手视角试查
 │   │   ├── documents/                   # 扫描回调链、自然引用、v3.7 历史证据采集/整理/只读知识包
 │   │   └── {org,ontology,governance,backup,discovery,search,system}/

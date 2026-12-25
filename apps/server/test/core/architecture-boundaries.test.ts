@@ -708,8 +708,6 @@ describe("Architecture v1.3 policy foundation guards (ADR-073 / AC-R13-03)", () 
       "apps/web/src/features/graph/GraphCanvas.tsx#GraphCanvas",
       "apps/web/src/features/graph/graph-layout.ts#computeFullGraphLayout",
       "apps/web/src/features/search/GlobalSearchModal.tsx#GlobalSearchModal",
-      "apps/web/src/features/search/SearchPassageCard.tsx#SearchPassageCard",
-      "apps/web/src/features/search/SearchPassagePreviewPanel.tsx#SearchPassagePreviewPanel",
       "apps/web/src/features/settings/BackupRestorePanel.tsx#BackupRestorePanel",
       "apps/web/src/features/settings/LogsPanel.tsx#LogsPanel",
       "apps/web/src/features/settings/McpTokensCard.tsx#McpTokensCard",

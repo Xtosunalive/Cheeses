@@ -5,6 +5,7 @@ import type { PassageFollowupCandidate, PassageRecord } from "@cheeses/shared";
 import { Button, Spin, Tooltip, Typography, theme } from "antd";
 import { ArrowUpRight, ChevronDown, ChevronUp, GitBranch } from "lucide-react";
 import { useCallback, useState } from "react";
+import { PassageSummaryCollapse } from "./PassageSummaryCollapse";
 import { SearchPassageFollowups } from "./SearchPassageFollowups";
 import { PASSAGE_KIND_LABELS } from "./search-workbench-helpers";
 
@@ -13,6 +14,131 @@ export interface SearchPassageCardProps {
   selected?: boolean;
   onSelect?: () => void;
   onOpenDocument: (documentId: string, lineNo?: number) => void;
+}
+
+function PassageCardHeader({
+  passage,
+  onOpenDocument,
+}: {
+  passage: PassageRecord;
+  onOpenDocument: (documentId: string, lineNo?: number) => void;
+}) {
+  const { token } = theme.useToken();
+  const matchLabel = passage.match_mode === "scattered" ? "分散" : "同段";
+  const dateLabel = passage.event_date ?? "日期未知";
+  const kindLabel = PASSAGE_KIND_LABELS[passage.passage_kind];
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            onOpenDocument(passage.document_id, passage.start_line);
+          }}
+          className="inline-flex min-w-0 cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-left font-medium hover:underline"
+          style={{ color: token.colorText }}
+          data-testid={`passage-doc-jump-${passage.passage_id}`}
+        >
+          <span className="truncate">{passage.document_title || passage.relative_path}</span>
+          <ArrowUpRight aria-hidden="true" />
+        </button>
+        <span className="micro tabular-nums" style={{ color: token.colorTextTertiary }}>
+          L{passage.start_line}
+        </span>
+        {passage.pii_tagged ? <PiiBadge /> : null}
+      </div>
+
+      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+        {passage.recall_source ? (
+          <span
+            className="micro rounded px-1.5 py-0.5 font-medium"
+            style={{
+              background: token.colorBgContainer,
+              color: token.colorTextSecondary,
+              border: `1px solid ${token.colorBorderSecondary}`,
+            }}
+            data-testid={`passage-recall-source-${passage.passage_id}`}
+          >
+            {passage.recall_source === "semantic" ? "语义补全" : "精准匹配"}
+          </span>
+        ) : null}
+        <span
+          className="micro rounded px-1.5 py-0.5 font-medium"
+          style={{
+            background:
+              passage.match_mode === "scattered"
+                ? token.colorFillQuaternary
+                : token.colorFillSecondary,
+            color: passage.match_mode === "scattered" ? token.colorTextSecondary : token.colorText,
+            border: `1px solid ${token.colorBorderSecondary}`,
+          }}
+          data-testid={`passage-match-mode-${passage.passage_id}`}
+        >
+          {matchLabel}
+        </span>
+        {passage.matched_alias ? (
+          <span
+            className="micro rounded px-1.5 py-0.5"
+            style={{
+              background: token.colorFillQuaternary,
+              color: token.colorTextSecondary,
+              border: `1px dashed ${token.colorBorder}`,
+            }}
+            data-testid={`passage-matched-alias-${passage.passage_id}`}
+          >
+            别名：{passage.matched_alias}
+          </span>
+        ) : null}
+        <span
+          className="micro rounded px-1.5 py-0.5"
+          style={{
+            background: token.colorFillQuaternary,
+            color: token.colorTextTertiary,
+          }}
+        >
+          {kindLabel}
+        </span>
+        <span className="micro tabular-nums" style={{ color: token.colorTextTertiary }}>
+          {dateLabel}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function PassageContextSnippet({
+  passageId,
+  position,
+  items,
+}: {
+  passageId: string;
+  position: "before" | "after";
+  items: readonly PassageRecord[];
+}) {
+  const { token } = theme.useToken();
+  if (items.length === 0) return null;
+  return (
+    <div
+      className={
+        position === "before"
+          ? "mt-3 space-y-1 rounded-[6px] px-3 py-2"
+          : "mt-2 space-y-1 rounded-[6px] px-3 py-2"
+      }
+      style={{
+        background: token.colorFillQuaternary,
+        color: token.colorTextTertiary,
+      }}
+      data-testid={`passage-context-${position}-${passageId}`}
+    >
+      {items.map((item) => (
+        <div key={item.passage_id} className="micro">
+          {item.content}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 export function SearchPassageCard({
@@ -30,10 +156,6 @@ export function SearchPassageCard({
   const [followupsLoading, setFollowupsLoading] = useState(false);
   const [followupsError, setFollowupsError] = useState<unknown>(null);
   const [followups, setFollowups] = useState<PassageFollowupCandidate[]>([]);
-
-  const matchLabel = passage.match_mode === "scattered" ? "分散" : "同段";
-  const dateLabel = passage.event_date ?? "日期未知";
-  const kindLabel = PASSAGE_KIND_LABELS[passage.passage_kind];
 
   const handleToggleContext = async () => {
     if (contextExpanded) {
@@ -88,70 +210,7 @@ export function SearchPassageCard({
       }}
       data-testid={`search-passage-card-${passage.passage_id}`}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              onOpenDocument(passage.document_id, passage.start_line);
-            }}
-            className="inline-flex min-w-0 cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-left font-medium hover:underline"
-            style={{ color: token.colorText }}
-            data-testid={`passage-doc-jump-${passage.passage_id}`}
-          >
-            <span className="truncate">{passage.document_title || passage.relative_path}</span>
-            <ArrowUpRight aria-hidden="true" />
-          </button>
-          <span className="micro tabular-nums" style={{ color: token.colorTextTertiary }}>
-            L{passage.start_line}
-          </span>
-          {passage.pii_tagged ? <PiiBadge /> : null}
-        </div>
-
-        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-          <span
-            className="micro rounded px-1.5 py-0.5 font-medium"
-            style={{
-              background:
-                passage.match_mode === "scattered"
-                  ? token.colorFillQuaternary
-                  : token.colorFillSecondary,
-              color:
-                passage.match_mode === "scattered" ? token.colorTextSecondary : token.colorText,
-              border: `1px solid ${token.colorBorderSecondary}`,
-            }}
-            data-testid={`passage-match-mode-${passage.passage_id}`}
-          >
-            {matchLabel}
-          </span>
-          {passage.matched_alias ? (
-            <span
-              className="micro rounded px-1.5 py-0.5"
-              style={{
-                background: token.colorFillQuaternary,
-                color: token.colorTextSecondary,
-                border: `1px dashed ${token.colorBorder}`,
-              }}
-              data-testid={`passage-matched-alias-${passage.passage_id}`}
-            >
-              别名：{passage.matched_alias}
-            </span>
-          ) : null}
-          <span
-            className="micro rounded px-1.5 py-0.5"
-            style={{
-              background: token.colorFillQuaternary,
-              color: token.colorTextTertiary,
-            }}
-          >
-            {kindLabel}
-          </span>
-          <span className="micro tabular-nums" style={{ color: token.colorTextTertiary }}>
-            {dateLabel}
-          </span>
-        </div>
-      </div>
+      <PassageCardHeader passage={passage} onOpenDocument={onOpenDocument} />
 
       {contextExpanded && contextLoading ? (
         <div className="flex justify-center py-3">
@@ -159,21 +218,12 @@ export function SearchPassageCard({
         </div>
       ) : null}
 
-      {contextExpanded && contextBefore.length > 0 ? (
-        <div
-          className="mt-3 space-y-1 rounded-[6px] px-3 py-2"
-          style={{
-            background: token.colorFillQuaternary,
-            color: token.colorTextTertiary,
-          }}
-          data-testid={`passage-context-before-${passage.passage_id}`}
-        >
-          {contextBefore.map((item) => (
-            <div key={item.passage_id} className="micro">
-              {item.content}
-            </div>
-          ))}
-        </div>
+      {contextExpanded ? (
+        <PassageContextSnippet
+          passageId={passage.passage_id}
+          position="before"
+          items={contextBefore}
+        />
       ) : null}
 
       <button
@@ -191,21 +241,12 @@ export function SearchPassageCard({
         </Typography.Paragraph>
       </button>
 
-      {contextExpanded && contextAfter.length > 0 ? (
-        <div
-          className="mt-2 space-y-1 rounded-[6px] px-3 py-2"
-          style={{
-            background: token.colorFillQuaternary,
-            color: token.colorTextTertiary,
-          }}
-          data-testid={`passage-context-after-${passage.passage_id}`}
-        >
-          {contextAfter.map((item) => (
-            <div key={item.passage_id} className="micro">
-              {item.content}
-            </div>
-          ))}
-        </div>
+      {contextExpanded ? (
+        <PassageContextSnippet
+          passageId={passage.passage_id}
+          position="after"
+          items={contextAfter}
+        />
       ) : null}
 
       <div
@@ -257,6 +298,12 @@ export function SearchPassageCard({
           onOpenDocument={onOpenDocument}
         />
       ) : null}
+
+      <PassageSummaryCollapse
+        key={passage.passage_id}
+        passageId={passage.passage_id}
+        onOpenDocument={onOpenDocument}
+      />
     </article>
   );
 }

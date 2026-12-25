@@ -199,6 +199,7 @@ export function SearchWorkbenchView({
           activePassageId={wb.activePassage?.passage_id ?? null}
           expandedConceptIds={wb.expandedConceptIds}
           passages={wb.passages}
+          passageDegradedReason={wb.passageDegradedReason}
           nextCursor={wb.nextCursor}
           onRefresh={wb.refresh}
           onSelectConcept={wb.setSelectedConceptId}

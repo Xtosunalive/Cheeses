@@ -1,11 +1,22 @@
 import { DetailSectionLabel } from "@/components/shell/DetailPrimitives";
 import { QueryErrorState } from "@/components/shell/QueryErrorState";
-import type { PassageRecord, SearchDocumentHit as SearchDocumentHitData } from "@cheeses/shared";
+import type {
+  PassageRecord,
+  PassageSearchDegradedReason,
+  SearchDocumentHit as SearchDocumentHitData,
+} from "@cheeses/shared";
 import { Alert, Button, Empty, Spin, theme } from "antd";
 import { SearchConceptCard } from "./SearchConceptCard";
 import { SearchDocumentHit } from "./SearchDocumentHit";
 import { SearchPassageCard } from "./SearchPassageCard";
 import type { SearchConceptDisplayNode, SearchScopeTab } from "./search-workbench-helpers";
+
+const ENDPOINT_DEGRADED_REASONS: ReadonlySet<PassageSearchDegradedReason> = new Set([
+  "embedding_endpoint_unreachable",
+  "embedding_endpoint_timeout",
+  "embedding_endpoint_error",
+  "embedding_pii_blocked",
+]);
 
 export interface SearchResultsListProps {
   debouncedQuery: string;
@@ -24,6 +35,7 @@ export interface SearchResultsListProps {
   activePassageId: string | null;
   expandedConceptIds: Record<string, boolean>;
   passages: PassageRecord[];
+  passageDegradedReason?: PassageSearchDegradedReason;
   nextCursor: string | null;
   onRefresh: () => void;
   onSelectConcept: (conceptId: string) => void;
@@ -53,6 +65,7 @@ export function SearchResultsList({
   activePassageId,
   expandedConceptIds,
   passages,
+  passageDegradedReason,
   nextCursor,
   onRefresh,
   onSelectConcept,
@@ -68,6 +81,8 @@ export function SearchResultsList({
   const showDocuments = scope === "all" || scope === "documents";
   const showConcepts = scope === "all" || scope === "concepts";
   const showPassages = scope === "all" || scope === "passages";
+  const showVectorDegradedAlert =
+    passageDegradedReason !== undefined && ENDPOINT_DEGRADED_REASONS.has(passageDegradedReason);
   const isEmptyResult =
     Boolean(debouncedQuery) &&
     !loading &&
@@ -90,6 +105,19 @@ export function SearchResultsList({
                 重新查询
               </Button>
             }
+          />
+        ) : null}
+
+        {Boolean(debouncedQuery) &&
+        !loading &&
+        !error &&
+        showPassages &&
+        showVectorDegradedAlert ? (
+          <Alert
+            type="warning"
+            showIcon
+            title="语义搜索暂时不可用，已切换为关键词匹配"
+            data-testid="search-vector-degraded-alert"
           />
         ) : null}
 

@@ -200,6 +200,12 @@ export class SummaryQueueService {
   }): TriggerSummaryQueueResponse {
     if (this.isDisposed()) return rej("runtime_disposed");
     if (this._inFlight) return rej("already_running", "running", this._activeJobId);
+    if (
+      opts?.triggerKind === "scan" &&
+      this.deps.summaryOps.getLatestJob()?.status === "interrupted"
+    ) {
+      return rej("interrupted_requires_manual_resume", "interrupted");
+    }
     const consent = this.deps.consentService.getActiveConsent();
     const { slot, apiKey } = this.deps.consentService.resolveModel();
     if (!consent || !slot.enabled) return rej("consent_disabled_or_model_unconfigured");

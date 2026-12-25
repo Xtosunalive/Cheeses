@@ -1,4 +1,4 @@
-import { queryKeys } from "@/lib/query-keys";
+import { invalidateV38Caches, queryKeys } from "@/lib/query-keys";
 import type { SecuritySettingsResponse } from "@cheeses/shared";
 import type { QueryClient } from "@tanstack/react-query";
 
@@ -16,4 +16,5 @@ export function patchSecurityAndRefresh(
   void queryClient.invalidateQueries({ queryKey: ["document-detail"] });
   void queryClient.invalidateQueries({ queryKey: ["concepts"] });
   void queryClient.invalidateQueries({ queryKey: ["concept-detail"] });
+  invalidateV38Caches(queryClient);
 }
