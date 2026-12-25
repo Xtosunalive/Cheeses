@@ -54,25 +54,46 @@ function buildSelectedEvidence(
 }
 
 function usePendingConfirmMutations(
+  activeSessionKey: string,
   pendingKey: string,
   onConfirmed: (conceptId: string) => void,
   onRejected: () => void,
   setErrorMsg: (msg: string | null) => void,
 ) {
   const queryClient = useQueryClient();
-  const invalidateExceptSelf = () => {
+  const [isSettled, setIsSettled] = useState(false);
+  const settledRef = useRef(false);
+
+  useEffect(() => {
+    void activeSessionKey;
+    settledRef.current = false;
+    setIsSettled(false);
+    return () => {
+      // 仅在组件卸载（0 个活跃 observer）后清理已办结候选的缓存，避免卸载前 removeQueries 触发重拉 404
+      if (settledRef.current) {
+        queryClient.removeQueries({ queryKey: queryKeys.pendingConceptDetail(pendingKey) });
+      }
+    };
+  }, [activeSessionKey, pendingKey, queryClient]);
+
+  const finishAndInvalidate = async (afterCancel: () => void) => {
+    settledRef.current = true;
+    setIsSettled(true);
     const selfKey = queryKeys.pendingConceptDetail(pendingKey);
-    queryClient.removeQueries({ queryKey: selfKey });
-    return queryClient.invalidateQueries({
-      predicate: (query) => !(query.queryKey[0] === selfKey[0] && query.queryKey[1] === selfKey[1]),
+    await queryClient.cancelQueries({ queryKey: selfKey });
+    afterCancel();
+    await queryClient.invalidateQueries({
+      predicate: (query) => query.queryKey[0] !== selfKey[0],
     });
   };
+
   const confirmMutation = useMutation({
     mutationFn: apiClient.confirmConcept,
     onSuccess: async (res) => {
-      toast.success("概念已确认并落盘");
-      onConfirmed(res.concept.id);
-      await invalidateExceptSelf();
+      await finishAndInvalidate(() => {
+        toast.success("概念已确认并落盘");
+        onConfirmed(res.concept.id);
+      });
     },
     onError: (err) => {
       setErrorMsg(err instanceof ApiClientError ? err.message : "确认并落盘失败，请重试。");
@@ -81,15 +102,16 @@ function usePendingConfirmMutations(
   const rejectMutation = useMutation({
     mutationFn: apiClient.rejectConcept,
     onSuccess: async () => {
-      toast.info("已忽略该待确认概念");
-      onRejected();
-      await invalidateExceptSelf();
+      await finishAndInvalidate(() => {
+        toast.info("已忽略该待确认概念");
+        onRejected();
+      });
     },
     onError: (err) => {
       setErrorMsg(err instanceof ApiClientError ? err.message : "忽略失败，请重试。");
     },
   });
-  return { confirmMutation, rejectMutation };
+  return { confirmMutation, rejectMutation, isSettled };
 }
 
 /**
@@ -107,10 +129,20 @@ export function usePendingConceptConfirmForm({
 }: UsePendingConceptConfirmFormOptions) {
   const libraryGeneration = getLibraryGeneration();
   const activeSessionKey = `${libraryGeneration}:${pendingKey}`;
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const { confirmMutation, rejectMutation, isSettled } = usePendingConfirmMutations(
+    activeSessionKey,
+    pendingKey,
+    onConfirmed,
+    onRejected,
+    setErrorMsg,
+  );
 
   const detailQuery = useQuery({
     queryKey: queryKeys.pendingConceptDetail(pendingKey),
     queryFn: () => apiClient.getPendingConceptDetail(pendingKey),
+    enabled: !isSettled,
   });
 
   const [name, setName] = useState("");
@@ -123,7 +155,6 @@ export function usePendingConceptConfirmForm({
   const [removedEvidenceKeys, setRemovedEvidenceKeys] = useState<string[]>([]);
   // v2.0（ADR-095 ④）：所属知识域预填读侧推导的建议域；清空则确认时落默认域
   const [domainIds, setDomainIds] = useState<string[]>([]);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const hydratedSessionRef = useRef<string | null>(null);
   const summaryDirtyRef = useRef(false);
@@ -195,13 +226,6 @@ export function usePendingConceptConfirmForm({
       setSummary(prefillSummary);
     }
   }, [detailQuery.data, activeSessionKey, pendingKey, onTitleResolved]);
-
-  const { confirmMutation, rejectMutation } = usePendingConfirmMutations(
-    pendingKey,
-    onConfirmed,
-    onRejected,
-    setErrorMsg,
-  );
 
   const handleConfirm = useCallback(() => {
     const validated = validateAndBuildConceptInput({
