@@ -1,6 +1,6 @@
 import { ZoneDocTreePicker } from "@/components/shell/ZoneDocTreePicker";
 import { ApiClientError, apiClient } from "@/lib/api-client";
-import { v38ApiClient } from "@/lib/api-client-v38";
+import { formatSummaryQueueRejectReason, v38ApiClient } from "@/lib/api-client-v38";
 import { queryKeys } from "@/lib/query-keys";
 import type { SettingsPanel } from "@/lib/router";
 import { toast } from "@/lib/toast";
@@ -165,7 +165,7 @@ export function SummaryQueueSection({
     onSuccess: async (res, mode) => {
       if (res.accepted)
         toast.success(mode === "retry" ? "已重新提交失败片段" : "已启动分层摘要更新");
-      else toast.info(res.reason || (mode === "retry" ? "没有可重试的失败片段" : "当前无需更新"));
+      else toast.info(formatSummaryQueueRejectReason(res.reason));
       await queryClient.invalidateQueries({ queryKey: queryKeys.summaryQueueStatus });
     },
     onError: (err, mode) =>

@@ -108,6 +108,19 @@ export function SearchResultsList({
           />
         ) : null}
 
+        {Boolean(debouncedQuery) &&
+        !loading &&
+        !error &&
+        showPassages &&
+        showVectorDegradedAlert ? (
+          <Alert
+            type="warning"
+            showIcon
+            title="语义搜索暂时不可用，已切换为关键词匹配"
+            data-testid="search-vector-degraded-alert"
+          />
+        ) : null}
+
         {!debouncedQuery ? (
           <div className="py-12">
             <Empty description="输入关键词、精确编号或问题检索文档、原段与概念" />
@@ -179,14 +192,6 @@ export function SearchResultsList({
         {!loading && !error && showPassages && passages.length > 0 ? (
           <section className="space-y-3" data-testid="search-passages-section">
             <DetailSectionLabel label="原段" meta={passages.length} />
-            {showVectorDegradedAlert ? (
-              <Alert
-                type="warning"
-                showIcon
-                title="语义搜索暂时不可用，已切换为关键词匹配"
-                data-testid="search-vector-degraded-alert"
-              />
-            ) : null}
             <div className="space-y-3">
               {passages.map((passage) => (
                 <SearchPassageCard

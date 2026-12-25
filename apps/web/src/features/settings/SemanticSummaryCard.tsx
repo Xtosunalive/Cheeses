@@ -88,7 +88,6 @@ function SummaryConsentSection(props: {
       toast.success("已开启分层摘要生成");
     },
     onError: (err) => {
-      setLocalDraft(null);
       toast.error(err instanceof ApiClientError ? err.message : "开启分层摘要失败，请重试。");
     },
   });

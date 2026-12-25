@@ -54,7 +54,7 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
   const summaryConsentQuery = useQuery({
     queryKey: queryKeys.summaryConsent,
     queryFn: v38ApiClient.getSummaryConsent,
-    enabled: summarySlotReady && !discoverySlotReady,
+    enabled: summarySlotReady,
   });
 
   if (aiStatusQuery.isLoading) {
@@ -96,9 +96,9 @@ export function AiDiscoveryPanel({ onNavigatePanel }: AiDiscoveryPanelProps) {
 
   const anySlotReady = discoverySlotReady || embeddingSlotReady || summarySlotReady;
   const isLocalLoopback = aiStatus.discovery_egress === "local_loopback";
-  const showScopeCard = discoverySlotReady
-    ? !isLocalLoopback
-    : summarySlotReady && summaryConsentQuery.data?.active_destination === "cloud_api";
+  const showScopeCard =
+    (discoverySlotReady && !isLocalLoopback) ||
+    (summarySlotReady && summaryConsentQuery.data?.active_destination === "cloud_api");
 
   // ADR-083：上游语义模型全部未配置时隐藏下游全部配置卡片
   if (!anySlotReady) {

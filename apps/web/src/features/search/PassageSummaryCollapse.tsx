@@ -1,4 +1,4 @@
-import { v38ApiClient } from "@/lib/api-client-v38";
+import { formatSummaryQueueRejectReason, v38ApiClient } from "@/lib/api-client-v38";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
 import type {
@@ -167,11 +167,15 @@ function SummaryStatusContent({
   const handleRetryFailed = async (documentId: string | null) => {
     setRetrying(true);
     try {
-      await v38ApiClient.retrySummaryQueue({
+      const res = await v38ApiClient.retrySummaryQueue({
         document_ids: documentId ? [documentId] : undefined,
         force_retry_failed: true,
       });
-      await summaryQuery.refetch();
+      if (!res.accepted) {
+        toast.info(formatSummaryQueueRejectReason(res.reason));
+      } else {
+        await summaryQuery.refetch();
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "重试摘要生成失败");
     } finally {

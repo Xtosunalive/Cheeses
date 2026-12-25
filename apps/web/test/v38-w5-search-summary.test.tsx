@@ -7,6 +7,7 @@ import { useSearchWorkbench } from "@/features/search/useSearchWorkbench";
 import { apiClient } from "@/lib/api-client";
 import { passagesApiClient } from "@/lib/api-client-passages";
 import { v38ApiClient } from "@/lib/api-client-v38";
+import { ToastApiBinding } from "@/lib/toast";
 import type {
   ContextLayerSummary,
   PassageRecord,
@@ -15,6 +16,7 @@ import type {
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { App as AntApp } from "antd";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createInteractiveQueryClient, setupDomShims } from "./helpers/ui-test-utils";
 
@@ -73,17 +75,21 @@ vi.mock("@/lib/api-client-passages", () => ({
   },
 }));
 
-vi.mock("@/lib/api-client-v38", () => ({
-  v38ApiClient: {
-    getPassageSummary: vi.fn(),
-    retrySummaryQueue: vi.fn(async () => ({
-      accepted: true,
-      job_id: "job-1",
-      state: "running",
-      reason: null,
-    })),
-  },
-}));
+vi.mock("@/lib/api-client-v38", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api-client-v38")>();
+  return {
+    ...actual,
+    v38ApiClient: {
+      getPassageSummary: vi.fn(),
+      retrySummaryQueue: vi.fn(async () => ({
+        accepted: true,
+        job_id: "job-1",
+        state: "running",
+        reason: null,
+      })),
+    },
+  };
+});
 
 function makePassage(overrides: Partial<PassageRecord> = {}): PassageRecord {
   return {
@@ -534,5 +540,83 @@ describe("v3.8 W5 搜索路由标识、向量降级提示与 L0/L1 折叠摘要"
     expect(screen.getByTestId("passage-summary-trigger-p-B")).toBeTruthy();
     expect(screen.queryByTestId("passage-summary-ready-p-B")).toBeNull();
     expect(v38ApiClient.getPassageSummary).toHaveBeenCalledTimes(1);
+  });
+
+  it("still displays search-vector-degraded-alert on zero FTS hits when degradedReason is embedding_endpoint_unreachable", async () => {
+    vi.mocked(passagesApiClient.searchPassages).mockResolvedValueOnce({
+      items: [],
+      total: 0,
+      next_cursor: null,
+      cursor_invalidated: false,
+      recall_route: "fts_only",
+      degraded_reason: "embedding_endpoint_unreachable",
+    });
+
+    const qc = createInteractiveQueryClient();
+    render(
+      <QueryClientProvider client={qc}>
+        <SearchWorkbenchView
+          initialQuery="无命中词"
+          onOpenConcept={vi.fn()}
+          onOpenDocument={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+
+    const alert = await screen.findByTestId("search-vector-degraded-alert");
+    expect(alert.textContent).toContain("语义搜索暂时不可用，已切换为关键词匹配");
+    expect(screen.queryByTestId("search-passages-section")).toBeNull();
+  });
+
+  it("shows plain Chinese toast without raw snake_case codes when PassageSummaryCollapse retry is rejected", async () => {
+    const cases = [
+      { reason: "no_candidates", expected: "当前没有需要更新或重试的摘要" },
+      { reason: "already_running", expected: "已有摘要更新任务正在运行" },
+    ] as const;
+
+    for (const { reason, expected } of cases) {
+      const qc = createInteractiveQueryClient();
+      vi.mocked(v38ApiClient.getPassageSummary).mockResolvedValueOnce(
+        makeSummary({
+          passage_id: `p-rej-${reason}`,
+          document_id: "doc-rej",
+          status: "failed",
+          l0: null,
+          l1_facts: [],
+          l1_gaps: [],
+          citations: [],
+          error_message: "生成超时",
+        }),
+      );
+      vi.mocked(v38ApiClient.retrySummaryQueue).mockResolvedValueOnce({
+        accepted: false,
+        job_id: null,
+        state: "idle",
+        reason,
+      });
+
+      const user = userEvent.setup();
+      render(
+        <AntApp>
+          <ToastApiBinding />
+          <QueryClientProvider client={qc}>
+            <PassageSummaryCollapse passageId={`p-rej-${reason}`} onOpenDocument={vi.fn()} />
+          </QueryClientProvider>
+        </AntApp>,
+      );
+
+      await user.click(screen.getByTestId(`passage-summary-trigger-p-rej-${reason}`));
+      await screen.findByTestId(`passage-summary-failed-p-rej-${reason}`);
+      await user.click(screen.getByTestId(`passage-summary-retry-failed-p-rej-${reason}`));
+
+      const toastNode = await screen.findByTestId("app-toast");
+      expect(toastNode.textContent).toContain(expected);
+      expect(toastNode.textContent).not.toContain("no_candidates");
+      expect(toastNode.textContent).not.toContain("already_running");
+      expect(v38ApiClient.getPassageSummary).toHaveBeenCalledTimes(1);
+
+      cleanup();
+      vi.clearAllMocks();
+    }
   });
 });

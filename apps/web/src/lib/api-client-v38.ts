@@ -13,6 +13,24 @@ import {
 } from "@cheeses/shared";
 import { requestJson, withQuery } from "./api-client-core";
 
+const SUMMARY_QUEUE_REJECT_REASON_LABELS: Record<string, string> = {
+  no_candidates: "当前没有需要更新或重试的摘要",
+  already_running: "已有摘要更新任务正在运行",
+  interrupted_requires_manual_resume: "上次更新已中断，请手动点击「继续更新」",
+  consent_disabled_or_model_unconfigured: "摘要自动更新未开启或模型未配置",
+  runtime_disposed: "当前知识库已切换或正在关闭，请稍后重试",
+  job_create_failed: "创建摘要更新任务失败，请稍后重试",
+};
+
+const DEFAULT_SUMMARY_QUEUE_REJECT_REASON = "当前暂无可执行的摘要更新任务";
+
+/** 将增量摘要队列拒收原因码映射为平实中文人话（绝不向用户输出原始英文蛇形码）。 */
+export function formatSummaryQueueRejectReason(reason?: string | null): string {
+  const normalized = reason?.trim();
+  if (!normalized) return DEFAULT_SUMMARY_QUEUE_REJECT_REASON;
+  return SUMMARY_QUEUE_REJECT_REASON_LABELS[normalized] ?? DEFAULT_SUMMARY_QUEUE_REJECT_REASON;
+}
+
 /**
  * v3.8 W3–W5 客户端方法（ADR-122 / ADR-128）：
  * - 原段 L0/L1/L2 分层只读摘要；

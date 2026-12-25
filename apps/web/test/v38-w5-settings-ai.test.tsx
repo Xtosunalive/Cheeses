@@ -45,16 +45,20 @@ vi.mock("@/lib/api-client", () => ({
   },
 }));
 
-vi.mock("@/lib/api-client-v38", () => ({
-  v38ApiClient: {
-    getSummaryConsent: vi.fn(),
-    enableSummaryConsent: vi.fn(),
-    disableSummaryConsent: vi.fn(),
-    getSummaryQueueStatus: vi.fn(),
-    runSummaryQueue: vi.fn(),
-    retrySummaryQueue: vi.fn(),
-  },
-}));
+vi.mock("@/lib/api-client-v38", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api-client-v38")>();
+  return {
+    ...actual,
+    v38ApiClient: {
+      getSummaryConsent: vi.fn(),
+      enableSummaryConsent: vi.fn(),
+      disableSummaryConsent: vi.fn(),
+      getSummaryQueueStatus: vi.fn(),
+      runSummaryQueue: vi.fn(),
+      retrySummaryQueue: vi.fn(),
+    },
+  };
+});
 
 const AI_STATUS_FULL: AiStatusResponse = {
   models: [
@@ -491,5 +495,69 @@ describe("v3.8 W5 Stage 2A: ModelsPanel + SemanticSummaryCard", () => {
     );
     await waitFor(() => expect(hasDirtySessions()).toBe(false));
     expect(qc.getQueryData(queryKeys.passageSummary("p-narrow", "l1"))).toBeUndefined();
+  });
+
+  it("shows plain Chinese toast without raw snake_case codes when summary queue run or retry is rejected", async () => {
+    const user = userEvent.setup();
+
+    vi.mocked(v38ApiClient.getSummaryConsent).mockResolvedValue(makeConsent({ enabled: true }));
+    vi.mocked(v38ApiClient.getSummaryQueueStatus).mockResolvedValue(
+      makeQueue({ enabled: true, state: "idle" }),
+    );
+    vi.mocked(v38ApiClient.runSummaryQueue).mockResolvedValueOnce({
+      accepted: false,
+      job_id: null,
+      state: "idle",
+      reason: "no_candidates",
+    });
+
+    mount(<SemanticSummaryCard />);
+    await user.click(await screen.findByTestId("btn-run-summary-queue"));
+    const idleToast = await screen.findByTestId("app-toast");
+    expect(idleToast.textContent).toContain("当前没有需要更新或重试的摘要");
+    expect(idleToast.textContent).not.toContain("no_candidates");
+    expect(idleToast.textContent).not.toContain("already_running");
+    cleanup();
+    flushModalMotion();
+
+    vi.mocked(v38ApiClient.getSummaryQueueStatus).mockResolvedValue(
+      makeQueue({ enabled: true, state: "failed", failed_count: 1, last_error: "上次失败" }),
+    );
+    vi.mocked(v38ApiClient.retrySummaryQueue).mockResolvedValueOnce({
+      accepted: false,
+      job_id: null,
+      state: "running",
+      reason: "already_running",
+    });
+
+    mount(<SemanticSummaryCard />);
+    await user.click(await screen.findByTestId("btn-retry-summary-queue"));
+    const retryToast = await screen.findByTestId("app-toast");
+    expect(retryToast.textContent).toContain("已有摘要更新任务正在运行");
+    expect(retryToast.textContent).not.toContain("already_running");
+    expect(retryToast.textContent).not.toContain("no_candidates");
+  });
+
+  it("preserves local directory draft and dirty state when saving local summary scope fails", async () => {
+    const user = userEvent.setup();
+    vi.mocked(v38ApiClient.getSummaryConsent).mockResolvedValue(
+      makeConsent({ enabled: true, local_dir_prefixes: [] }),
+    );
+    vi.mocked(v38ApiClient.enableSummaryConsent).mockRejectedValueOnce(new Error("保存失败"));
+
+    mount(<SemanticSummaryCard />);
+    await user.click(await screen.findByTestId("zone-dir-check-notes"));
+    expect(hasDirtySessions()).toBe(true);
+    expect(screen.getByTestId("summary-scope-text").textContent).toContain("notes");
+
+    const saveBtn = screen.getByTestId("summary-save-local-scope");
+    expect(saveBtn.getAttribute("disabled")).toBeNull();
+    await user.click(saveBtn);
+
+    await waitFor(() => expect(v38ApiClient.enableSummaryConsent).toHaveBeenCalledTimes(1));
+    expect((await screen.findByTestId("app-toast")).textContent).toContain("开启分层摘要失败");
+    expect(hasDirtySessions()).toBe(true);
+    expect(screen.getByTestId("summary-scope-text").textContent).toContain("notes");
+    expect(screen.getByTestId("summary-save-local-scope").getAttribute("disabled")).toBeNull();
   });
 });

@@ -47,16 +47,20 @@ vi.mock("@/lib/api-client", () => ({
   },
 }));
 
-vi.mock("@/lib/api-client-v38", () => ({
-  v38ApiClient: {
-    getSummaryConsent: vi.fn(),
-    enableSummaryConsent: vi.fn(),
-    disableSummaryConsent: vi.fn(),
-    getSummaryQueueStatus: vi.fn(),
-    runSummaryQueue: vi.fn(),
-    retrySummaryQueue: vi.fn(),
-  },
-}));
+vi.mock("@/lib/api-client-v38", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api-client-v38")>();
+  return {
+    ...actual,
+    v38ApiClient: {
+      getSummaryConsent: vi.fn(),
+      enableSummaryConsent: vi.fn(),
+      disableSummaryConsent: vi.fn(),
+      getSummaryQueueStatus: vi.fn(),
+      runSummaryQueue: vi.fn(),
+      retrySummaryQueue: vi.fn(),
+    },
+  };
+});
 
 const AI_STATUS_READY: AiStatusResponse = {
   models: [
@@ -286,6 +290,10 @@ describe("SPEC settings → 语义编译 panel (M9 / ADR-058 / ADR-064 / ADR-073
       pii_skipped_docs_count: 2,
       discovery_egress: "local_loopback",
     });
+    vi.mocked(v38ApiClient.getSummaryConsent).mockResolvedValue({
+      ...SUMMARY_CONSENT_DEFAULT,
+      active_destination: "local_loopback",
+    });
     mount(<AiDiscoveryPanel />);
 
     const panel = screen.getByTestId("settings-ai-discovery-panel");
@@ -294,6 +302,27 @@ describe("SPEC settings → 语义编译 panel (M9 / ADR-058 / ADR-064 / ADR-073
     expect(within(panel).queryByTestId("ai-scope-card")).toBeNull();
     expect(within(panel).queryByTestId("ai-status-card")).toBeNull();
     expectSettingsPanelBlocks(panel, [
+      ["ai-preferences-card", "策略开关"],
+      ["semantic-summary-card", "语义索引与分层摘要"],
+    ]);
+  });
+
+  it("renders ai-scope-card when discovery is local_loopback but summary is overridden to cloud_api", async () => {
+    vi.mocked(apiClient.getAiStatus).mockResolvedValue({
+      ...AI_STATUS_READY,
+      discovery_egress: "local_loopback",
+    });
+    vi.mocked(v38ApiClient.getSummaryConsent).mockResolvedValue({
+      ...SUMMARY_CONSENT_DEFAULT,
+      active_destination: "cloud_api",
+    });
+    mount(<AiDiscoveryPanel />);
+
+    const panel = screen.getByTestId("settings-ai-discovery-panel");
+    await within(panel).findByTestId("ai-scope-card");
+    await within(panel).findByTestId("semantic-summary-card");
+    expectSettingsPanelBlocks(panel, [
+      ["ai-scope-card", "允许范围"],
       ["ai-preferences-card", "策略开关"],
       ["semantic-summary-card", "语义索引与分层摘要"],
     ]);
