@@ -373,4 +373,33 @@ describe("Rich Markdown preview (v3.9 W2 / #145)", () => {
       expect.objectContaining({ text: "第二行粗体", lineNo: 2 }),
     );
   });
+
+  it("assigns independent data-line-no anchors and selection lineNo for multiline list item continuations", () => {
+    const onCreate = vi.fn();
+    const md = ["- 列表首行 **跨行", "列表续行粗体** 尾注"].join("\n");
+
+    const { container } = render(
+      <WikilinkMarkdownPreview
+        documentId="doc-rich-7"
+        content={md}
+        focusedLine={2}
+        onCreateFromSelection={onCreate}
+      />,
+    );
+
+    const line1 = container.querySelector('[data-line-no="1"]');
+    const line2 = container.querySelector('[data-line-no="2"]');
+    expect(line1?.textContent).toContain("列表首行");
+    expect(line2?.textContent).toContain("列表续行粗体");
+    expect(line2?.getAttribute("data-highlighted")).toBe("true");
+
+    const bold2 = line2?.querySelector("strong")?.firstChild;
+    expect(bold2).toBeTruthy();
+    mockDomSelection(bold2!, "列表续行粗体");
+    fireEvent.mouseUp(screen.getByTestId("document-preview"));
+    fireEvent.click(screen.getByTestId("selection-create-concept-btn"));
+    expect(onCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ text: "列表续行粗体", lineNo: 2 }),
+    );
+  });
 });

@@ -25,6 +25,7 @@ const RICH_MD = [
   "> 若超过 `300s` 窗口仍收到相同批次号，系统将触发二次出票。",
   "",
   "- 校验工单头 `X-Idempotency-Key`",
+  "  列表续行 **幂等续写** 说明",
   "- [x] 写入本地去重缓存",
   "- [ ] 超时工单转入人工复核",
   "",
@@ -154,9 +155,19 @@ test.describe("cheeses v3.9 W2 文档只读富渲染浏览器冒烟（#145 / ADR
       await expect(page.getByTestId("selection-floating-toolbar")).toBeVisible();
       await page.keyboard.press("Escape");
 
-      // 4. 浅/深主题与 1024px 窄窗零溢出（可选落盘截图供人工与复核查看）
+      // 4. 列表续行（L21）定位高亮（R1 回归）
+      await page.goto(`${stack.webBaseUrl}/#/sources/${encodeURIComponent(doc!.id)}?line=21`, {
+        waitUntil: "networkidle",
+      });
+      await expect(preview.locator('[data-line-no="21"]')).toHaveAttribute(
+        "data-highlighted",
+        "true",
+      );
+
+      // 5. 浅/深主题与 1024px 窄窗零溢出（滚动至图片占位与脚注处实拍，确保新增元素入镜）
       const shotDir = process.env.W2_SCREENSHOT_DIR;
       if (shotDir) fs.mkdirSync(shotDir, { recursive: true });
+      await preview.getByTestId("rich-footnote-def").scrollIntoViewIfNeeded();
 
       await ensureTheme(page, false);
       const lightOverflow = await page.evaluate(
@@ -184,6 +195,7 @@ test.describe("cheeses v3.9 W2 文档只读富渲染浏览器冒烟（#145 / ADR
 
       await page.setViewportSize({ width: 1024, height: 720 });
       await page.waitForTimeout(150);
+      await preview.getByTestId("rich-footnote-def").scrollIntoViewIfNeeded();
       const narrowOverflow = await page.evaluate(
         () => document.documentElement.scrollWidth <= window.innerWidth + 2,
       );

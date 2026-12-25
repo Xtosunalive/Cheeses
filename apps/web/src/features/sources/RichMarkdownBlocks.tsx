@@ -46,33 +46,78 @@ function getCalloutStyle(tone: RichCalloutTone, token: ThemeToken): CSSPropertie
 }
 
 function renderListItem(item: RichListItem, rc: BlockRenderCtx, key: string) {
-  const isFocused = rc.focusedLine === item.startLine;
   const first = item.children[0];
-  const inlineRes =
-    item.children.length === 1 && first?.kind === "paragraph"
-      ? renderRichInlineNodes(first.children, rc.inlineCtx, rc.token, `${key}-p`)
-      : null;
-  const activeIdx = inlineRes?.matchedActiveColorIndex ?? null;
+  const checkbox =
+    item.checked !== null ? (
+      <input
+        type="checkbox"
+        checked={item.checked}
+        readOnly
+        aria-label={item.checked ? "已完成" : "未完成"}
+        className="mr-1.5 align-middle"
+      />
+    ) : null;
+
+  if (item.children.length === 1 && first?.kind === "paragraph") {
+    const segs = splitParagraphByBreaks(first.children, first.startLine);
+    if (segs.length <= 1) {
+      const seg = segs[0];
+      const lineNo = seg?.lineNo ?? item.startLine;
+      const res = renderRichInlineNodes(
+        seg?.nodes ?? first.children,
+        rc.inlineCtx,
+        rc.token,
+        `${key}-p`,
+      );
+      const isFocused = rc.focusedLine === lineNo;
+      const activeIdx = res.matchedActiveColorIndex;
+      return (
+        <li
+          key={item.startLine}
+          data-line-no={lineNo}
+          data-highlighted={isFocused || activeIdx !== null ? "true" : undefined}
+          className="py-0.5 pr-4"
+          style={getRichHighlightStyle(rc.token, isFocused, activeIdx)}
+        >
+          {checkbox}
+          {res.elements}
+        </li>
+      );
+    }
+    return (
+      <li key={item.startLine} className="py-0.5 pr-4">
+        {segs.map((seg, idx) => {
+          const res = renderRichInlineNodes(seg.nodes, rc.inlineCtx, rc.token, `${key}-p-${idx}`);
+          const isFocused = rc.focusedLine === seg.lineNo;
+          const activeIdx = res.matchedActiveColorIndex;
+          return (
+            <div
+              key={`${key}-seg-${seg.lineNo}-${idx}`}
+              data-line-no={seg.lineNo}
+              data-highlighted={isFocused || activeIdx !== null ? "true" : undefined}
+              className="whitespace-pre-wrap break-words"
+              style={getRichHighlightStyle(rc.token, isFocused, activeIdx)}
+            >
+              {idx === 0 ? checkbox : null}
+              {res.elements.length > 0 ? res.elements : "\u00A0"}
+            </div>
+          );
+        })}
+      </li>
+    );
+  }
+
+  const isFocused = rc.focusedLine === item.startLine;
   return (
     <li
       key={item.startLine}
       data-line-no={item.startLine}
-      data-highlighted={isFocused || activeIdx !== null ? "true" : undefined}
+      data-highlighted={isFocused ? "true" : undefined}
       className="py-0.5 pr-4"
-      style={getRichHighlightStyle(rc.token, isFocused, activeIdx)}
+      style={getRichHighlightStyle(rc.token, isFocused, null)}
     >
-      {item.checked !== null ? (
-        <input
-          type="checkbox"
-          checked={item.checked}
-          readOnly
-          aria-label={item.checked ? "已完成" : "未完成"}
-          className="mr-1.5 align-middle"
-        />
-      ) : null}
-      {inlineRes
-        ? inlineRes.elements
-        : item.children.map((c, i) => renderBlock(c, rc, `${key}-${i}`))}
+      {checkbox}
+      {item.children.map((c, i) => renderBlock(c, rc, `${key}-${i}`))}
     </li>
   );
 }
