@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "baseline_id": "cheeses.v3.7.0",
-  "description": "v3.7.0 已实现能力。requirements 对应 01 现行需求行，depends_on 指向所需能力，co_review 补充共用资源或生命周期上必须联审的能力。测试路径指向已有回归证据，执行结果以受验提交为准。",
+  "baseline_id": "cheeses.v3.8.0",
+  "description": "v3.8.0 已实现能力。requirements 对应 01 现行需求行，depends_on 指向所需能力，co_review 补充共用资源或生命周期上必须联审的能力。测试路径指向已有回归证据，执行结果以受验提交为准。",
   "d_layers": [
     "00",
     "01",
@@ -625,6 +625,74 @@
       ],
       "co_review": [
         "passage.related"
+      ]
+    },
+    {
+      "id": "passage.vector",
+      "name": "独立派生向量库与混合语义召回",
+      "status": "implemented",
+      "domain": "passages",
+      "requirements": [
+        "R6",
+        "R21"
+      ],
+      "d_elements": [
+        "01",
+        "02",
+        "03",
+        "04",
+        "05",
+        "06",
+        "07"
+      ],
+      "anchors": [
+        {
+          "file": "apps/server/src/core/vectors-sqlite-schema.ts",
+          "text": "passage_embeddings"
+        },
+        {
+          "file": "apps/server/src/core/vectors-sqlite-ops.ts",
+          "text": "VectorsSqliteEngine"
+        },
+        {
+          "file": "apps/server/src/core/vector-math.ts",
+          "text": "dotProduct"
+        },
+        {
+          "file": "apps/server/src/domains/ai/embedding-queue.ts",
+          "text": "EmbeddingQueueService"
+        }
+      ],
+      "protected_paths": [
+        "apps/server/src/core/vectors-sqlite-schema.ts",
+        "apps/server/src/core/vectors-sqlite-ops.ts",
+        "apps/server/src/core/vector-math.ts",
+        "apps/server/src/boot/vector-services.ts",
+        "apps/server/src/domains/ai/embedding-client.ts",
+        "apps/server/src/domains/ai/embedding-batch.ts",
+        "apps/server/src/domains/ai/embedding-queue.ts"
+      ],
+      "tests": [
+        "apps/server/test/core/vector-math.test.ts",
+        "apps/server/test/domains/v38-w2-hybrid-vector.test.ts",
+        "apps/server/test/domains/v38-w2-resilience.test.ts",
+        "apps/server/test/domains/v38-w5-embedding-restore.test.ts"
+      ],
+      "contracts": [
+        "docs/contracts/01-需求与黄金剧本.md",
+        "docs/contracts/06-数据结构与存储.md",
+        "docs/contracts/12-决策台账ADR.md"
+      ],
+      "invariants": [
+        "向量存独立派生库 .cheeses/vectors.sqlite，不进 collab.sqlite 与常规备份，删 index.sqlite 不重烧云端 API",
+        "精确编号/版本硬短路走 FTS，自然回忆由内存点积补位，端点故障显式返回降级码",
+        "切库与备份恢复即时隔离或清旧向量，拒收旧库晚到写入"
+      ],
+      "depends_on": [
+        "source.index",
+        "source.visibility",
+        "library.isolation",
+        "passage.retrieval"
       ]
     },
     {
