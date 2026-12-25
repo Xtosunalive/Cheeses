@@ -1,9 +1,18 @@
-import type { AliasGlossaryEntry, PendingConcept, SearchConceptHit } from "@cheeses/shared";
+import type {
+  AliasGlossaryEntry,
+  IgnorePathEntry,
+  PendingConcept,
+  SearchConceptHit,
+} from "@cheeses/shared";
 import { expandQueryWithAliasGlossary } from "../../core/alias-glossary-expand.js";
 import { type ActorFilter, canActorSeeAuthor } from "../../core/member-source-dirs.js";
-import type { RuntimeConcept } from "../../core/read-model.js";
+import type { RuntimeConcept, RuntimeDocument } from "../../core/read-model.js";
 import { buildFtsMatchExpression } from "../../core/sqlite-fts.js";
 import { conceptHitFromRecord } from "../../core/sqlite-search.js";
+import {
+  createVisibleDocShortNamePredicate,
+  isHiddenWikilinkPending,
+} from "../../core/visible-doc-link-filter.js";
 import { buildSearchIndexEpoch, encodeSearchCursor, resolveSearchCursorOffset } from "./cursor.js";
 
 /**
@@ -14,10 +23,14 @@ import { buildSearchIndexEpoch, encodeSearchCursor, resolveSearchCursorOffset } 
 const CONCEPT_FTS_BATCH_SIZE = 100;
 
 export interface ConceptSearchPageStore {
+  readonly documentsById?: ReadonlyMap<string, RuntimeDocument>;
   readonly conceptsById: ReadonlyMap<string, RuntimeConcept>;
   readonly pendingConcepts: ReadonlyMap<string, PendingConcept>;
   getMeta(): { readonly currentOntologyVersion: number; readonly lastSyncedAt: string | null };
-  getOntology(): { readonly alias_glossary: readonly AliasGlossaryEntry[] };
+  getOntology(): {
+    readonly alias_glossary: readonly AliasGlossaryEntry[];
+    readonly ignore_paths?: readonly IgnorePathEntry[];
+  };
   matchConceptIdsFts(query: string, limit: number, offset?: number): string[];
 }
 
@@ -78,11 +91,19 @@ export function paginateConceptSearch(input: {
     }
   }
 
+  const isVisibleDocShortName = store.documentsById
+    ? createVisibleDocShortNamePredicate(
+        store.documentsById,
+        store.getOntology().ignore_paths ?? [],
+        actor,
+      )
+    : undefined;
   const variantLowers = queryVariants.map((v) => v.trim().toLowerCase()).filter(Boolean);
   const pendingMatches: PendingConcept[] = [];
   for (const pending of store.pendingConcepts.values()) {
     if (seenIds.has(pending.pending_key)) continue;
     if (!canActorSeeAuthor(actor, pending.owner_user_id)) continue;
+    if (isVisibleDocShortName && isHiddenWikilinkPending(pending, isVisibleDocShortName)) continue;
     const nameLower = pending.name.toLowerCase();
     if (!variantLowers.some((qLower) => nameLower.includes(qLower))) continue;
     pendingMatches.push(pending);

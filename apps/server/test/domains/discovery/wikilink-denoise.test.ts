@@ -453,9 +453,26 @@ describe("AC-R4-12 / AC-R22-05: AST 双链去噪与文档互链消歧", () => {
       };
       const bobItem = treeBody.items.find((item) => item.id === env.bobDocId)!;
       expect(bobItem.pending_count).toBe(2);
+
+      // 搜索读侧（⌘K 与概念分页）同样保持 Bob 侧信道不可区分
+      for (const searchPath of [
+        `${API_PATHS.SEARCH}?q=${encodeURIComponent("机密项目")}`,
+        `${API_PATHS.SEARCH}?q=${encodeURIComponent("机密项目")}&scope=concepts`,
+      ]) {
+        const searchRes = await env.app.request(searchPath, {
+          headers: { cookie: env.bobCookie },
+        });
+        expect(searchRes.status).toBe(200);
+        const searchBody = (await searchRes.json()) as {
+          concepts: Array<{ name: string; certification: string }>;
+        };
+        expect(
+          searchBody.concepts.some((c) => c.name === "机密项目" && c.certification === "pending"),
+        ).toBe(true);
+      }
     }
 
-    // 2. Owner 可见视角（withAlice）：可见的 `[[机密项目]]` 被过滤，不进待确认且直访 pending/:key 返 404
+    // 2. Owner 可见视角（withAlice）：可见的 `[[机密项目]]` 被过滤，不进待确认、不进搜索、直访 pending/:key 返 404、scan pending_count 一致
     const ownerPendingRes = await withAlice.app.request(`${API_PATHS.CONCEPTS}?status=pending`, {
       headers: { cookie: withAlice.ownerCookie },
     });
@@ -466,6 +483,32 @@ describe("AC-R4-12 / AC-R22-05: AST 双链去噪与文档互链消歧", () => {
     };
     expect(ownerPendingBody.counts.pending).toBe(1);
     expect(ownerPendingBody.items.map((i) => i.name)).toEqual(["完全不存在的名字"]);
+
+    for (const searchPath of [
+      `${API_PATHS.SEARCH}?q=${encodeURIComponent("机密项目")}`,
+      `${API_PATHS.SEARCH}?q=${encodeURIComponent("机密项目")}&scope=concepts`,
+    ]) {
+      const ownerSearchRes = await withAlice.app.request(searchPath, {
+        headers: { cookie: withAlice.ownerCookie },
+      });
+      expect(ownerSearchRes.status).toBe(200);
+      const ownerSearchBody = (await ownerSearchRes.json()) as {
+        concepts: Array<{ name: string; certification: string }>;
+      };
+      expect(
+        ownerSearchBody.concepts.some(
+          (c) => c.name === "机密项目" && c.certification === "pending",
+        ),
+      ).toBe(false);
+    }
+
+    const ownerScanRes = await withAlice.app.request(API_PATHS.LIBRARY_SCAN, {
+      method: "POST",
+      headers: { cookie: withAlice.ownerCookie },
+    });
+    expect(ownerScanRes.status).toBe(200);
+    const ownerScanBody = (await ownerScanRes.json()) as { pending_count: number };
+    expect(ownerScanBody.pending_count).toBe(ownerPendingBody.counts.pending);
 
     const bobPendingRes = await withAlice.app.request(`${API_PATHS.CONCEPTS}?status=pending`, {
       headers: { cookie: withAlice.bobCookie },
