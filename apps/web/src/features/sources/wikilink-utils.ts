@@ -51,64 +51,6 @@ export function findEnclosingElement(node: Node | null, selector: string): HTMLE
   return null;
 }
 
-export interface MarkdownLineEntry {
-  lineNo: number;
-  text: string;
-  isCodeLine: boolean;
-}
-
-/** Split raw markdown into lines while flagging fenced code-block lines. */
-function buildLineEntries(rawLines: readonly string[], startLineNo = 1): MarkdownLineEntry[] {
-  let activeFence: string | null = null;
-  return rawLines.map((text, idx) => {
-    const lineNo = startLineNo + idx;
-    const trimmed = text.trimStart();
-    const fenceMatch = /^(`{3,}|~{3,})/.exec(trimmed);
-    const marker = fenceMatch?.[1];
-    let isCodeLine = activeFence !== null;
-
-    if (marker) {
-      const fenceChar = marker.charAt(0);
-      if (!activeFence) {
-        activeFence = fenceChar;
-        isCodeLine = true;
-      } else if (fenceChar === activeFence) {
-        activeFence = null;
-        isCodeLine = true;
-      }
-    }
-
-    return { lineNo, text, isCodeLine };
-  });
-}
-
-/**
- * 构建文档预览行列表：
- * - 当存在合法 Frontmatter 且默认折叠时，隐藏顶部 `1..bodyStartLineOffset` 行，正文从 `L{bodyStartLineOffset + 1}` 起算；
- * - 当展开原始属性行时，前 `1..bodyStartLineOffset` 行以只读代码行形式呈现，正文仍从 `L{bodyStartLineOffset + 1}` 起算。
- */
-export function buildPreviewLineEntries(
-  rawLines: readonly string[],
-  bodyStartLineOffset: number,
-  showRawFrontmatter: boolean,
-): MarkdownLineEntry[] {
-  if (bodyStartLineOffset <= 0) {
-    return buildLineEntries(rawLines, 1);
-  }
-  const frontmatterEntries: MarkdownLineEntry[] = showRawFrontmatter
-    ? rawLines.slice(0, bodyStartLineOffset).map((text, idx) => ({
-        lineNo: idx + 1,
-        text,
-        isCodeLine: true,
-      }))
-    : [];
-  const bodyEntries = buildLineEntries(
-    rawLines.slice(bodyStartLineOffset),
-    bodyStartLineOffset + 1,
-  );
-  return [...frontmatterEntries, ...bodyEntries];
-}
-
 export interface PlainTextMatcher {
   regex: RegExp;
   /** Multiple homonymous concepts may share a normalized term on different lines (M6). */
