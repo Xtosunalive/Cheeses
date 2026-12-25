@@ -1,14 +1,7 @@
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
-import {
-  clearComparisonReturn,
-  consumeComparisonReturn,
-  peekComparisonReturn,
-  rememberComparison,
-} from "@/features/sources";
-import { useQueryClient } from "@tanstack/react-query";
 import { Input, Segmented, Switch, Tooltip, theme } from "antd";
 import { Search } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect } from "react";
 import { SearchConceptPreviewPanel } from "./SearchConceptPreviewPanel";
 import { SearchPassagePreviewPanel } from "./SearchPassagePreviewPanel";
 import { SearchResultsList } from "./SearchResultsList";
@@ -24,76 +17,6 @@ export interface SearchWorkbenchViewProps {
   onOpenZone?: (zoneId: string) => void;
 }
 
-/**
- * v3.7 W5（UI-R21-05 / UI-R21-02）：「对照原文」出处返回路径——从对照出处进入数据源
- * 前记录本轮查询与所选原段；返回搜索页时若原查询仍有效，则在本轮可见结果中按原段
- * 身份核验并恢复选中、展开对照原句折叠；查询已失效或原段不在结果中即静默丢弃
- * （绝不静默跳到旧目标）。
- */
-function useComparisonNavigation(
-  initialQuery: string,
-  wb: ReturnType<typeof useSearchWorkbench>,
-  onOpenDocument: SearchWorkbenchViewProps["onOpenDocument"],
-): {
-  restored: boolean;
-  openComparisonTarget: (documentId: string, lineNo?: number) => void;
-} {
-  const client = useQueryClient();
-  const routeQuery = useRef(initialQuery);
-  const waiting = useRef(false);
-  const initialPassages = useRef(wb.passages);
-  const [restored, setRestored] = useState(false);
-
-  // 挂载即核验：查询不一致、切库或换读者后旧标记失效并清理。
-  useEffect(() => {
-    const saved = peekComparisonReturn(client);
-    if (saved == null) return;
-    if (saved.query !== routeQuery.current) {
-      clearComparisonReturn();
-      return;
-    }
-    waiting.current = true;
-    // routeQuery 固定捕获挂载时的路由查询：本效应只在挂载时核验一次。
-  }, [client]);
-
-  useEffect(() => {
-    if (!waiting.current) return;
-    if (wb.error || wb.cursorInvalidated || wb.tutorialMode) {
-      clearComparisonReturn();
-      waiting.current = false;
-      return;
-    }
-    if (wb.loading || wb.passages === initialPassages.current) return;
-    waiting.current = false;
-    const restoredTarget = consumeComparisonReturn(client, wb.passages);
-    if (!restoredTarget) return;
-    wb.selectPassage(restoredTarget.passageId);
-    setRestored(true);
-  }, [
-    client,
-    wb.error,
-    wb.cursorInvalidated,
-    wb.tutorialMode,
-    wb.loading,
-    wb.passages,
-    wb.selectPassage,
-  ]);
-
-  function openComparisonTarget(documentId: string, lineNo?: number) {
-    const active = wb.activePassage;
-    if (
-      active &&
-      wb.query.trim() === wb.debouncedQuery &&
-      wb.debouncedQuery.length > 0 &&
-      !wb.tutorialMode
-    ) {
-      rememberComparison(client, active, wb.debouncedQuery, "");
-    }
-    onOpenDocument(documentId, lineNo);
-  }
-  return { restored, openComparisonTarget };
-}
-
 export function SearchWorkbenchView({
   initialQuery = "",
   libraryName,
@@ -104,11 +27,6 @@ export function SearchWorkbenchView({
 }: SearchWorkbenchViewProps) {
   const { token } = theme.useToken();
   const wb = useSearchWorkbench(initialQuery);
-  const { restored, openComparisonTarget } = useComparisonNavigation(
-    initialQuery,
-    wb,
-    onOpenDocument,
-  );
   const hasActivePreview = Boolean(wb.activePassage || wb.activeConceptNode);
 
   useEffect(() => {
@@ -217,8 +135,6 @@ export function SearchWorkbenchView({
         <SearchPassagePreviewPanel
           key={wb.activePassage.passage_id}
           passage={wb.activePassage}
-          expandComparisonQuotes={restored}
-          onOpenComparisonTarget={openComparisonTarget}
           libraryName={libraryName}
           onClose={wb.clearSelection}
           onOpenDocument={onOpenDocument}

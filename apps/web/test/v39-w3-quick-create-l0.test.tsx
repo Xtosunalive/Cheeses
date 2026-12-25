@@ -57,7 +57,6 @@ function makeSummaryResponse(overrides: Partial<ContextLayerSummary> = {}): Cont
     status: "ready",
     l0: "默认 L0 摘要",
     l1_facts: [],
-    l1_gaps: [],
     citations: [],
     ...overrides,
   };

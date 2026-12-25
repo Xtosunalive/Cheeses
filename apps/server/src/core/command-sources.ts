@@ -7,8 +7,6 @@ import {
   type WikilinkOccurrence,
 } from "@cheeses/shared";
 import { assertSourceFilePath } from "../boot/sandbox.js";
-import { invalidateEventsOnSourceRemoval } from "./collab-evidence-removal-hook.js";
-import { invalidateEventsOnAuthorChange } from "./collab-evidence-visibility-hook.js";
 import type { CommandKernel } from "./command.js";
 import { isBlacklistedRelPath } from "./ignore-paths.js";
 import { loadSourcesFile } from "./loader-truth.js";
@@ -130,8 +128,6 @@ export async function syncSourcesBatchImpl(
   for (const id of removeIdSet) {
     kernel.store.removeRuntimeDocument(id);
   }
-  // v3.7 W5（AC-R24-05）：来源删除即时持久失效（sources.yaml 已先行提交；独立事务安全降级）。
-  invalidateEventsOnSourceRemoval(kernel, removeIds);
 
   for (const item of upserts) {
     const sourceDoc = toRuntimeSourceDocument(
@@ -304,8 +300,6 @@ export async function removeMissingSourceDocumentsImpl(
   for (const id of idSet) {
     kernel.store.removeRuntimeDocument(id);
   }
-  // v3.7 W5（AC-R24-05）：同口径来源删除即时持久失效（精确到对、级联下游、终态不复活）。
-  invalidateEventsOnSourceRemoval(kernel, missingIds);
 
   return removedPaths;
 }
@@ -369,12 +363,5 @@ export async function updateSourceDocumentAuthorImpl(
     document: updatedSourceDoc,
   });
 
-  // v3.7 W5（AC-R24-05）：归属变更即时失效（原读者失去可读性才触发；同值重试零误伤）。
-  invalidateEventsOnAuthorChange(
-    kernel,
-    id,
-    runtimeDoc.document.author_user_id ?? null,
-    authorUserId,
-  );
   return updatedSourceDoc;
 }

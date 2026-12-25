@@ -52,11 +52,9 @@ function PreviewResultItem({
   readonly item: McpPassageItem;
   readonly detailLevel: ContextLayerDetailLevel;
 }) {
-  const { token } = theme.useToken();
   const level = item.detail_level ?? detailLevel;
   const lineRange = `L${item.start_line}–L${item.end_line}`;
   const l1Facts = item.l1_facts ?? [];
-  const l1Gaps = item.l1_gaps ?? [];
 
   return (
     <Card size="small" data-testid={`mcp-preview-item-${item.passage_id}`}>
@@ -93,22 +91,6 @@ function PreviewResultItem({
           ) : null}
           {!item.l0 && l1Facts.length === 0 ? (
             <Typography.Paragraph className="mb-0!">{item.excerpt}</Typography.Paragraph>
-          ) : null}
-          {l1Gaps.length > 0 ? (
-            <div className="space-y-1 pt-1" data-testid={`mcp-preview-gaps-${item.passage_id}`}>
-              {l1Gaps.map((gap, idx) => (
-                <div key={`${gap.kind}-${idx}`} className="flex items-start gap-1.5">
-                  <span
-                    aria-hidden="true"
-                    className="mt-1.5 inline-block h-1.5 w-1.5 shrink-0 rounded-full"
-                    style={{ backgroundColor: token.colorWarning }}
-                  />
-                  <Typography.Text type="secondary" className="micro">
-                    {gap.summary}
-                  </Typography.Text>
-                </div>
-              ))}
-            </div>
           ) : null}
         </div>
       ) : (

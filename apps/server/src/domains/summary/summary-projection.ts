@@ -2,12 +2,9 @@ import {
   type AuthContext,
   type ContextLayerCitation,
   type ContextLayerDetailLevel,
-  type ContextLayerGap,
   type ContextLayerSummary,
   ContextLayerSummarySchema,
   type IgnorePathEntry,
-  LOCAL_OWNER_AUTH_CONTEXT,
-  isUserAuth,
 } from "@cheeses/shared";
 import { isDocumentVisibleToActor } from "../../core/document-visibility.js";
 import { isBlacklistedRelPath } from "../../core/ignore-paths.js";
@@ -16,45 +13,22 @@ import type { LocalSecurityManager } from "../../core/local-security.js";
 import type { ActorFilter } from "../../core/member-source-dirs.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import type { VectorsSummaryOps } from "../../core/vectors-summary-ops.js";
-import { computePiiPolicyHash } from "../ai/index.js";
-import type { EvidenceKnowledgePackService } from "../documents/index.js";
-import type { SummaryConsentService } from "./summary-consent.js";
+import { computePiiPolicyHash, resolveEffectiveModelConfig } from "../ai/index.js";
 import {
   SUMMARY_PROMPT_VERSION,
   buildEmptyContextLayerSummary,
   deriveContextLayerStatus,
-  filterAuthorizedMcpGaps,
   isSummaryCacheFresh,
-  mapPackToControlledGaps,
   parseFactsJson,
   verifyLineRangeGroundTruth,
 } from "./summary-pure.js";
-import type { SummaryQueueService } from "./summary-queue.js";
 
 export interface SummaryProjectionDeps {
   readonly summaryOps: VectorsSummaryOps | null;
   readonly store: ReadModelStore;
   readonly localSecurity: LocalSecurityManager;
-  readonly consentService: SummaryConsentService;
-  readonly queueService?: Pick<SummaryQueueService, "isPassageGenerating">;
-  readonly evidencePack: EvidenceKnowledgePackService;
   readonly libraryRealDir: string;
   readonly readOnly?: boolean;
-}
-
-function extractControlledGaps(
-  evidencePack: EvidenceKnowledgePackService,
-  auth: AuthContext,
-  documentId: string,
-  startLine: number,
-  endLine: number,
-): ContextLayerGap[] {
-  if (!isUserAuth(auth)) return [];
-  try {
-    return mapPackToControlledGaps(evidencePack.getPack(auth, documentId, { startLine, endLine }));
-  } catch {
-    return [];
-  }
 }
 
 export class SummaryProjectionService {
@@ -72,17 +46,6 @@ export class SummaryProjectionService {
       return buildEmptyContextLayerSummary(passageId, resolved.status, detailLevel);
     }
     const { citation, source, cached, summaryStatus, modelId } = resolved;
-    const isReady = summaryStatus === "ready" && cached !== null;
-    const l1Gaps =
-      isReady && detailLevel !== "l0"
-        ? extractControlledGaps(
-            this.deps.evidencePack,
-            auth,
-            citation.document_id,
-            citation.start_line,
-            citation.end_line,
-          )
-        : [];
     return this.buildSummaryPayload({
       passageId,
       citation,
@@ -91,7 +54,6 @@ export class SummaryProjectionService {
       status: summaryStatus,
       modelId,
       detailLevel,
-      l1Gaps,
     });
   }
 
@@ -110,7 +72,6 @@ export class SummaryProjectionService {
       status: hit.summaryStatus,
       modelId: hit.modelId,
       detailLevel: "l0",
-      l1Gaps: [],
     });
   }
 
@@ -143,21 +104,7 @@ export class SummaryProjectionService {
     );
     if (resolved.status !== "ok") return null;
 
-    const { citation, source, cached, summaryStatus, modelId, ignorePaths } = resolved;
-    const isReady = summaryStatus === "ready" && cached !== null;
-    const l1Gaps =
-      isReady && detailLevel !== "l0"
-        ? filterAuthorizedMcpGaps(
-            extractControlledGaps(
-              this.deps.evidencePack,
-              LOCAL_OWNER_AUTH_CONTEXT,
-              citation.document_id,
-              citation.start_line,
-              citation.end_line,
-            ),
-            (docId) => this.isMcpDocVisible(docId, ignorePaths, isDocAllowed),
-          )
-        : [];
+    const { citation, source, cached, summaryStatus, modelId } = resolved;
     return this.buildSummaryPayload({
       passageId,
       citation,
@@ -166,7 +113,6 @@ export class SummaryProjectionService {
       status: summaryStatus,
       modelId,
       detailLevel,
-      l1Gaps,
     });
   }
 
@@ -219,22 +165,8 @@ export class SummaryProjectionService {
       cached,
       status: summaryStatus,
       modelId,
-    } = this.evaluateSummaryState(passageId, runtimeDoc, citation, source.contentHash);
+    } = this.evaluateSummaryState(passageId, citation, source.contentHash);
     return { status: "ok" as const, citation, source, cached, summaryStatus, modelId, ignorePaths };
-  }
-
-  private isMcpDocVisible(
-    docId: string,
-    ignorePaths: readonly IgnorePathEntry[],
-    isDocAllowed: (relativePath: string, docId: string) => boolean,
-  ): boolean {
-    const doc = this.deps.store.getDocumentById(docId);
-    if (!doc) return false;
-    const d = doc.document;
-    if (d.mount_status !== "mounted" || d.excluded_by_blacklist) return false;
-    if (isBlacklistedRelPath(d.relative_path, ignorePaths)) return false;
-    if (d.author_user_id) return false;
-    return isDocAllowed(d.relative_path, d.id);
   }
 
   private buildSummaryPayload(params: {
@@ -245,9 +177,8 @@ export class SummaryProjectionService {
     readonly status: ContextLayerSummary["status"];
     readonly modelId: string;
     readonly detailLevel: ContextLayerDetailLevel;
-    readonly l1Gaps: readonly ContextLayerGap[];
   }): ContextLayerSummary {
-    const { passageId, citation, source, cached, status, modelId, detailLevel, l1Gaps } = params;
+    const { passageId, citation, source, cached, status, modelId, detailLevel } = params;
     const isReady = status === "ready" && cached !== null;
     const isFailed = status === "failed";
     return ContextLayerSummarySchema.parse({
@@ -261,7 +192,6 @@ export class SummaryProjectionService {
       status,
       l0: isReady ? cached.l0_text : null,
       l1_facts: isReady && detailLevel !== "l0" ? parseFactsJson(cached.l1_facts_json) : [],
-      l1_gaps: l1Gaps,
       ...(detailLevel === "l2" ? { l2_excerpt: source.excerpt } : {}),
       citations: [citation],
       model_id: cached?.model_id ?? (modelId || null),
@@ -274,17 +204,18 @@ export class SummaryProjectionService {
 
   private evaluateSummaryState(
     passageId: string,
-    runtimeDoc: NonNullable<ReturnType<ReadModelStore["getDocumentById"]>>,
     citation: ContextLayerCitation,
     contentHash: string,
   ) {
-    const modelId = this.deps.consentService.resolveModel().slot.model;
+    const modelId = resolveEffectiveModelConfig(
+      "summary",
+      this.deps.localSecurity.getAiModelsConfig(),
+    ).slot.model;
     const promptVer = SUMMARY_PROMPT_VERSION;
-    const authAllowed = this.deps.consentService.isDocumentAuthorized(runtimeDoc).allowed;
 
     const piiPolicyHash = computePiiPolicyHash(this.deps.localSecurity.getPiiConfig());
     const cached =
-      authAllowed && modelId && this.deps.summaryOps && !this.deps.summaryOps.isClosed()
+      modelId && this.deps.summaryOps && !this.deps.summaryOps.isClosed()
         ? this.deps.summaryOps.getSummary(passageId, modelId, promptVer)
         : null;
     const identityMatches =
@@ -323,8 +254,8 @@ export class SummaryProjectionService {
       groundTruthValid: true,
       cacheFresh,
       cachedStatus,
-      isGenerating: this.deps.queueService?.isPassageGenerating(passageId) ?? false,
-      summaryEnabled: authAllowed,
+      isGenerating: false,
+      summaryEnabled: true,
     });
     return { cached, status, modelId };
   }

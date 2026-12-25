@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { SummaryConsentSchema } from "./summary.js";
 
 /**
  * `.cheeses/local-security.json` 本机私有安全配置 Schema（契约 06 §2.4，ADR-050）：
@@ -38,36 +37,6 @@ export const PiiCustomItemSchema = z.strictObject({
   enabled: z.boolean(),
 });
 export type PiiCustomItem = z.infer<typeof PiiCustomItemSchema>;
-
-/**
- * v3.7 W3（ADR-122 / AC-R13-07）：自动整理新笔记的持续许可记录。
- * 存 `local-security.json` 可选字段（缺失即未开启，默认关），本机私有 0600 原子更新；
- * 绑定库实例（文件本身按库隔离）、本人（user/account）、模型去向与摘要（实际端点含
- * 大小写路径）、授权代次与库运行态代次（切库即失效）、范围快照（本机独立目录前缀或
- * 云端允许范围快照；送模前另与实时白名单取交集）。撤销保留原记录仅置 `enabled=false`
- * 供审计；重新开启生成新 `generation`。
- */
-export const EvidenceOrganizeConsentSchema = z.strictObject({
-  enabled: z.boolean(),
-  destination: z.enum(["local_loopback", "cloud_api"]),
-  /** 授权时的实际模型端点（保留大小写与路径；重查时与当前端点逐字比较）。 */
-  endpoint: z.string().min(1),
-  /** 授权时模型摘要（computeDiscoveryModelFingerprint 口径）；换模型即持久作废。 */
-  model_digest: z.string().min(1),
-  granted_at: z.string().min(1),
-  /** 许可代次：每次显式开启自增；排队与在途任务按代次核对，代次变化一律失效。 */
-  generation: z.number().int().min(1),
-  /** 授权时库运行态代次；切库（A→B→A 含在内）后运行态代次前移即失效。 */
-  epoch: z.number().int().min(0),
-  granted_by: z.string().min(1),
-  granted_account: z.string().min(1),
-  /** 本机去向：独立规范目录前缀（绝不写入云端白名单）。 */
-  local_dir_prefixes: z.array(z.string()).default([]),
-  /** 云端去向：授权时允许范围快照（送模前与实时白名单取交集）。 */
-  cloud_dir_prefixes: z.array(z.string()).default([]),
-  cloud_doc_ids: z.array(z.string()).default([]),
-});
-export type EvidenceOrganizeConsent = z.infer<typeof EvidenceOrganizeConsentSchema>;
 
 export const PiiOrgDerivedFieldsSchema = z.strictObject({
   name: z.boolean().default(true),
@@ -139,16 +108,8 @@ export const LocalSecurityFileSchema = z.strictObject({
     .string()
     .regex(/^[0-9a-f]{64}$/, "会话签名密钥必须为 32 字节（64 位 hex 字符）")
     .optional(),
-  /** v3.7 W3：自动整理持续许可（ADR-122；缺失即默认关）。 */
-  evidence_auto_organize: EvidenceOrganizeConsentSchema.optional(),
-  /** 库运行态代次：切库时前移（初始运行态不前移，重启保持持续许可）。 */
-  evidence_consent_epoch: z.number().int().min(0).optional(),
   /** v3.8 W2/W3（AC-R9-17 / UI-R9-04）：按库显式开启后台向量化与增量索引（默认关闭）。 */
   embedding_index_enabled: z.boolean().optional(),
-  /** v3.8 W3：L0/L1/L2 增量摘要持续许可（ADR-122；缺失即默认关）。 */
-  summary_auto_generate: SummaryConsentSchema.optional(),
-  /** 摘要许可库运行态代次：切库时前移。 */
-  summary_consent_epoch: z.number().int().min(0).optional(),
 });
 
 export type LocalSecurityFile = z.infer<typeof LocalSecurityFileSchema>;

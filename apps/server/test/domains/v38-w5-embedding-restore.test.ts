@@ -112,7 +112,6 @@ describe("v3.8 W5 embedding immediate trigger & backup restore cache clear", () 
       dir: vault.realDir,
       close: async () => {
         await mock.close();
-        services.summaryQueue.dispose();
         services.embeddingQueue.dispose();
         (services.store as SqliteFtsReadModelStore).close();
         services.collab.close();
@@ -194,7 +193,6 @@ describe("v3.8 W5 embedding immediate trigger & backup restore cache clear", () 
       dir: vault.realDir,
       close: async () => {
         await mock.close();
-        services.summaryQueue.dispose();
         services.embeddingQueue.dispose();
         (services.store as SqliteFtsReadModelStore).close();
         services.collab.close();
@@ -287,7 +285,6 @@ describe("v3.8 W5 embedding immediate trigger & backup restore cache clear", () 
 
     // 等待异步周期，确认恢复期间/恢复后绝不自动偷跑模型
     await new Promise((r) => setTimeout(r, 100));
-    await services.summaryQueue.waitForIdle();
     expect(mock.getCallCount() - callsBeforeRestore).toBe(0);
   });
 
@@ -359,7 +356,6 @@ describe("v3.8 W5 embedding immediate trigger & backup restore cache clear", () 
           server.closeAllConnections?.();
           server.close(() => resolve());
         });
-        services.summaryQueue.dispose();
         services.embeddingQueue.dispose();
         (services.store as SqliteFtsReadModelStore).close();
         services.collab.close();

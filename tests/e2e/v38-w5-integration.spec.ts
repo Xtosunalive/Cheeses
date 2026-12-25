@@ -3,10 +3,11 @@ import http from "node:http";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
+import { computePiiPolicyHash } from "../../apps/server/src/domains/ai/watermark.js";
+import { SUMMARY_PROMPT_VERSION } from "../../apps/server/src/domains/summary/summary-pure.js";
 import {
   API_PATHS,
   ContextLayerSummarySchema,
-  SummaryQueueStatusSchema,
   apiPathHelpers,
 } from "../../packages/shared/src/index.js";
 import { expect, test } from "./browser-helpers.js";
@@ -150,17 +151,74 @@ async function startV38MockAiServer(): Promise<V38MockAiServer> {
   };
 }
 
-async function waitForSummaryQueueSettled(apiBaseUrl: string) {
-  for (let i = 0; i < 60; i++) {
-    const res = await fetch(`${apiBaseUrl}${API_PATHS.SUMMARY_QUEUE_STATUS}`);
-    expect(res.status).toBe(200);
-    const status = SummaryQueueStatusSchema.parse(await res.json());
-    if (status.state !== "running" && status.processed_count >= 1) {
-      return status;
-    }
-    await new Promise((r) => setTimeout(r, 150));
+async function seedPassageSummary(params: {
+  apiBaseUrl: string;
+  vaultRealDir: string;
+  searchQuery: string;
+  modelId: string;
+  l0Text: string;
+  l1Facts: string[];
+}): Promise<string> {
+  const searchRes = await fetch(
+    `${params.apiBaseUrl}${API_PATHS.PASSAGES_SEARCH}?q=${encodeURIComponent(params.searchQuery)}&limit=10`,
+  );
+  expect(searchRes.status).toBe(200);
+  const searchJson = (await searchRes.json()) as {
+    items: Array<{
+      passage_id: string;
+      document_id: string;
+      passage_hash: string;
+      start_line: number;
+      end_line: number;
+    }>;
+  };
+  const passage = searchJson.items[0];
+  expect(passage).toBeTruthy();
+
+  const docRes = await fetch(
+    `${params.apiBaseUrl}/api/documents/${encodeURIComponent(passage!.document_id)}`,
+  );
+  expect(docRes.status).toBe(200);
+  const docJson = (await docRes.json()) as { document: { content_hash: string } };
+
+  const secRes = await fetch(`${params.apiBaseUrl}${API_PATHS.SETTINGS_SECURITY}`);
+  expect(secRes.status).toBe(200);
+  const secJson = (await secRes.json()) as { pii: Parameters<typeof computePiiPolicyHash>[0] };
+  const piiPolicyHash = computePiiPolicyHash(secJson.pii);
+
+  const db = new BetterSqlite3(path.join(params.vaultRealDir, ".cheeses/vectors.sqlite"));
+  try {
+    db.prepare(
+      `INSERT INTO passage_summaries (
+        passage_id, document_id, content_hash, passage_hash,
+        start_line, end_line, model_id, prompt_ver, pii_policy_hash,
+        l0_text, l1_facts_json, status, error_message, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ready', NULL, ?)
+      ON CONFLICT(passage_id, model_id, prompt_ver) DO UPDATE SET
+        document_id = excluded.document_id, content_hash = excluded.content_hash,
+        passage_hash = excluded.passage_hash, start_line = excluded.start_line,
+        end_line = excluded.end_line, pii_policy_hash = excluded.pii_policy_hash,
+        l0_text = excluded.l0_text, l1_facts_json = excluded.l1_facts_json,
+        status = excluded.status, error_message = excluded.error_message,
+        updated_at = excluded.updated_at`,
+    ).run(
+      passage!.passage_id,
+      passage!.document_id,
+      docJson.document.content_hash,
+      passage!.passage_hash,
+      passage!.start_line,
+      passage!.end_line,
+      params.modelId,
+      SUMMARY_PROMPT_VERSION,
+      piiPolicyHash,
+      params.l0Text,
+      JSON.stringify(params.l1Facts),
+      new Date().toISOString(),
+    );
+  } finally {
+    db.close();
   }
-  throw new Error("Timed out waiting for summary queue to settle");
+  return passage!.passage_id;
 }
 
 async function waitForSemanticRecallReady(apiBaseUrl: string, query: string): Promise<string> {
@@ -281,27 +339,14 @@ test.describe("v3.8 W5 全链与负例 E2E 回归", () => {
       ).toBeVisible();
       await expect(page.getByTestId("embedding-index-status")).toContainText(/已建向量 [1-9]\d*/);
 
-      const sumSwitch = page.getByTestId("summary-consent-switch");
-      await expect(sumSwitch).toHaveAttribute("aria-checked", "false");
-      await Promise.all([
-        page.waitForResponse(
-          (res) =>
-            res.url().includes(API_PATHS.SETTINGS_SUMMARY_CONSENT_ENABLE) &&
-            res.request().method() === "POST",
-        ),
-        sumSwitch.click(),
-      ]);
-      await expect(sumSwitch).toHaveAttribute("aria-checked", "true");
-
-      // 点击摘要「立即更新」触发摘要生成（全流程无需调用 /api/library/scan）
-      await Promise.all([
-        page.waitForResponse(
-          (res) =>
-            res.url().includes(API_PATHS.SUMMARY_QUEUE_RUN) && res.request().method() === "POST",
-        ),
-        page.getByTestId("btn-run-summary-queue").click(),
-      ]);
-      await waitForSummaryQueueSettled(stack.apiBaseUrl);
+      await seedPassageSummary({
+        apiBaseUrl: stack.apiBaseUrl,
+        vaultRealDir: stack.vault.realDir,
+        searchQuery: "夜间服务宕机",
+        modelId: "mock-chat",
+        l0Text: "夜间宕机需先摘除异常节点并全量回滚。",
+        l1Facts: ["摘除异常节点隔离故障", "回滚至上一稳定版本后再恢复流量"],
+      });
 
       // 3. #/search 验证精确匹配 vs 语义补全、无裸分值、AI 摘要默认折叠与出处行号跳 L2
       await page.goto(`${stack.webBaseUrl}/#/search`, { waitUntil: "networkidle" });
@@ -418,18 +463,15 @@ test.describe("v3.8 W5 全链与负例 E2E 回归", () => {
         }),
       });
       expect(patchRes.status).toBe(200);
-      const consentRes = await fetch(
-        `${stack.apiBaseUrl}${API_PATHS.SETTINGS_SUMMARY_CONSENT_ENABLE}`,
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ local_dir_prefixes: [] }),
-        },
-      );
-      expect(consentRes.status).toBe(200);
       await scanLibraryViaApi(stack.apiBaseUrl);
-      await waitForSummaryQueueSettled(stack.apiBaseUrl);
-      const guidePassageId = await findPassageId(stack.apiBaseUrl, "TokenAlphaGuide");
+      const guidePassageId = await seedPassageSummary({
+        apiBaseUrl: stack.apiBaseUrl,
+        vaultRealDir: stack.vault.realDir,
+        searchQuery: "TokenAlphaGuide",
+        modelId: "mock-chat",
+        l0Text: "夜间宕机需先摘除异常节点并全量回滚。",
+        l1Facts: ["摘除异常节点隔离故障", "回滚至上一稳定版本后再恢复流量"],
+      });
 
       // 1. 进入 #/settings/mcp 验证默认关闭与排除目录灰置不可勾选
       await page.goto(`${stack.webBaseUrl}/#/settings/mcp`, { waitUntil: "networkidle" });
@@ -633,14 +675,15 @@ test.describe("v3.8 W5 全链与负例 E2E 回归", () => {
           embedding_index_enabled: true,
         }),
       });
-      await fetch(`${stack.apiBaseUrl}${API_PATHS.SETTINGS_SUMMARY_CONSENT_ENABLE}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ local_dir_prefixes: [] }),
-      });
       await scanLibraryViaApi(stack.apiBaseUrl);
-      await waitForSummaryQueueSettled(stack.apiBaseUrl);
-      const hiddenPassageId = await findPassageId(stack.apiBaseUrl, "TokenHiddenBackup");
+      const hiddenPassageId = await seedPassageSummary({
+        apiBaseUrl: stack.apiBaseUrl,
+        vaultRealDir: stack.vault.realDir,
+        searchQuery: "TokenHiddenBackup",
+        modelId: "mock-chat",
+        l0Text: "夜间宕机需先摘除异常节点并全量回滚。",
+        l1Facts: ["摘除异常节点隔离故障", "回滚至上一稳定版本后再恢复流量"],
+      });
 
       const beforeRestoreRes = await fetch(
         `${stack.apiBaseUrl}${apiPathHelpers.passageSummary(hiddenPassageId)}`,
@@ -679,107 +722,6 @@ test.describe("v3.8 W5 全链与负例 E2E 回归", () => {
       }
     } finally {
       await stack.stop();
-      await mockAi.stop();
-    }
-  });
-
-  test("重启 interrupted 不偷跑与设置页手动续跑", async ({ page }) => {
-    test.setTimeout(90_000);
-    const mockAi = await startV38MockAiServer();
-    const seedVault = createIsolatedVault({
-      seedNotes: false,
-      seedInitialConcept: false,
-      seedExcludedNoise: false,
-    });
-    writeTextFile(
-      seedVault.dir,
-      "notes/resume.md",
-      "# 续跑测试\n\n重启后中断任务不偷跑，等待手动点击继续更新。\n",
-    );
-
-    let stack: IsolatedFullStackHandle | undefined;
-    try {
-      const server1 = await startIsolatedServer({ vaultDir: seedVault.dir });
-      try {
-        await scanLibraryViaApi(server1.baseUrl);
-        await fetch(`${server1.baseUrl}${API_PATHS.SETTINGS_AI_MODELS}`, {
-          method: "PATCH",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            default_model: { base_url: mockAi.baseUrl, model: "mock-chat", api_key: "k" },
-          }),
-        });
-        await fetch(`${server1.baseUrl}${API_PATHS.SETTINGS_SUMMARY_CONSENT_ENABLE}`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ local_dir_prefixes: [] }),
-        });
-      } finally {
-        await server1.stop();
-      }
-
-      // 在 .cheeses/vectors.sqlite 注入一条 running 态 summary_jobs 记录（此时 notes/resume.md 尚未生成摘要）
-      const seedDb = new BetterSqlite3(path.join(seedVault.realDir, ".cheeses/vectors.sqlite"));
-      try {
-        const injectedAt = new Date().toISOString();
-        seedDb
-          .prepare(
-            `INSERT INTO summary_jobs (
-              job_id, status, trigger_kind, model_id, prompt_ver,
-              total_count, processed_count, failed_count, last_error,
-              started_at, updated_at, finished_at
-            ) VALUES (?, 'running', 'manual', 'mock-chat', 'v3.8-summary-1', 1, 0, 0, NULL, ?, ?, NULL)`,
-          )
-          .run("injected-running-job", injectedAt, injectedAt);
-        seedDb.pragma("wal_checkpoint(TRUNCATE)");
-      } finally {
-        seedDb.close();
-      }
-
-      const callsBeforeRestart = mockAi.chatCallCount();
-      expect(callsBeforeRestart).toBe(0);
-      stack = await startIsolatedFullStack({
-        seedNotes: false,
-        seedInitialConcept: false,
-        seedExcludedNoise: false,
-        prepareVault: (dir) => {
-          fs.cpSync(seedVault.realDir, dir, { recursive: true });
-        },
-      });
-
-      // 重启后启动清扫将其标为 interrupted，且 boot 扫描绝不自动偷跑
-      const statusRes = await fetch(`${stack.apiBaseUrl}${API_PATHS.SUMMARY_QUEUE_STATUS}`);
-      expect(statusRes.status).toBe(200);
-      const statusAfterBoot = SummaryQueueStatusSchema.parse(await statusRes.json());
-      expect(statusAfterBoot.state).toBe("interrupted");
-      expect(statusAfterBoot.interrupted_count).toBeGreaterThanOrEqual(1);
-      expect(statusAfterBoot.can_resume).toBe(true);
-      expect(mockAi.chatCallCount()).toBe(0);
-
-      await page.goto(`${stack.webBaseUrl}/#/settings/ai-discovery`, { waitUntil: "networkidle" });
-      const interruptedAlert = page.getByTestId("summary-queue-interrupted");
-      await expect(interruptedAlert).toBeVisible();
-      await expect(interruptedAlert).toContainText(
-        "上次重启时有未完成的更新任务，已暂停等待手动继续",
-      );
-
-      const [resumeRes] = await Promise.all([
-        page.waitForResponse(
-          (res) =>
-            res.url().includes(API_PATHS.SUMMARY_QUEUE_RUN) && res.request().method() === "POST",
-        ),
-        page.getByTestId("btn-resume-summary-queue").click(),
-      ]);
-      expect(resumeRes.status()).toBe(200);
-      const resumeJson = (await resumeRes.json()) as { accepted: boolean };
-      expect(resumeJson.accepted).toBe(true);
-
-      await expect(page.getByTestId("summary-queue-idle")).toBeVisible({ timeout: 15_000 });
-      await expect(page.getByTestId("summary-queue-idle")).toContainText("已完成（1 / 1）");
-      expect(mockAi.chatCallCount()).toBeGreaterThan(callsBeforeRestart);
-    } finally {
-      if (stack) await stack.stop();
-      seedVault.cleanup();
       await mockAi.stop();
     }
   });

@@ -15,11 +15,9 @@ import {
   stageAndCheckBackupArchive,
   withTempUploadArchive,
 } from "../../core/backup-fs.js";
-import { createPassageEventDateResolver } from "../../core/collab-evidence-event-ops.js";
-import { createEvidenceWriter } from "../../core/collab-evidence-ops.js";
 import type { CollabSqliteEngine } from "../../core/collab-sqlite-ops.js";
 import type { CommandService } from "../../core/command.js";
-import { isBlacklistedRelPath, stripIgnorePathSlashes } from "../../core/ignore-paths.js";
+import { stripIgnorePathSlashes } from "../../core/ignore-paths.js";
 import { loadOntologyFile } from "../../core/loader-truth.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 
@@ -48,18 +46,6 @@ function collectExistingManagedRelPaths(store: ReadModelStore): string[] {
     }
   }
   return [...rels];
-}
-
-/** 历史证据八表自 collab.sqlite 2.3.0 起（ADR-118）：更早版本（2.2.x）恢复才记历史起点。 */
-function isPreEvidenceCollabSchema(version: string): boolean {
-  const tuple = (value: string): number[] =>
-    value
-      .split(".")
-      .map((part) => Number.parseInt(part, 10))
-      .map((n) => (Number.isFinite(n) ? n : 0));
-  const [a = 0, b = 0, c = 0] = tuple(version);
-  const [x = 2, y = 3, z = 0] = tuple("2.3.0");
-  return a * 10000 + b * 100 + c < x * 10000 + y * 100 + z;
 }
 
 /**
@@ -103,33 +89,6 @@ function sameIgnorePathScopes(
     if (!right.has(key)) return false;
   }
   return true;
-}
-
-/**
- * 恢复后的排除重查与清理（AC-R24-06 / 契约 06 §证据留存与恢复）：逐条 collab 观察定位
- * （含运行态之外的残留文档）按合并后更严范围核验，仍排除的文档按 W2 清理口径原子清空
- * ——脱敏定位、删完成水位、事件精确失效并级联、清片段原文（经 sanitizeExcludedDocument
- * 单事务，幂等可重跑）。任一文档失败即抛错（fail-closed），绝不带病放行。
- */
-function sanitizeExcludedEvidenceAfterRestore(
-  collab: CollabSqliteEngine,
-  libraryId: string,
-  ignorePaths: readonly IgnorePathEntry[],
-  resolveEventDate?: ReturnType<typeof createPassageEventDateResolver>,
-): number {
-  const rows = collab.db
-    .prepare("SELECT DISTINCT document_id, relative_path FROM source_versions WHERE library_id = ?")
-    .all(libraryId) as Array<{ document_id: string; relative_path: string }>;
-  const writer = createEvidenceWriter({ collab, libraryId });
-  const now = new Date().toISOString();
-  let sanitized = 0;
-  for (const row of rows) {
-    if (!isBlacklistedRelPath(row.relative_path, ignorePaths)) continue;
-    // 日期解析器透传（passages 投影）：重验缺日期会把「批内正文日期可证」误判为先后不明。
-    const cleared = writer.sanitizeExcludedDocument(row.document_id, now, { resolveEventDate });
-    sanitized += cleared;
-  }
-  return sanitized;
 }
 
 export async function checkBackupArchive(
@@ -212,26 +171,9 @@ export async function runBackupRestore(
       }
       // 替换与限制落盘都已在安全窗口内完成：此刻磁盘 ontology 即合并后的更严范围，
       // rebuildFromDisk 装载的运行态与磁盘一致——读者从不经过「排除被放开」的中间态。
-      const mergedIgnorePaths = loadOntologyFile(deps.libraryRealDir).file.ignore_paths;
       await deps.store.rebuildFromDisk({
         cleanDanglingRelations: (danglingIds) => ctx.cleanDanglingRelations(danglingIds),
       });
-      // 历史起点按已验证清单的 collab_schema_version 判定——仅证据八表出现前
-      // （< 2.3.0，即 2.2.x 旧包）的恢复才记一行起点，实扫再记；恢复 2.3.0 新包（含实际
-      // 空库）零插入，序号随快照连续，不补造过去（ADR-118）。
-      if (isPreEvidenceCollabSchema(result.restoredCollabSchemaVersion)) {
-        createEvidenceWriter({
-          collab: deps.collab,
-          libraryId: deps.libraryId,
-        }).recordHistoryStartIfEmpty("restore", new Date().toISOString());
-      }
-      // 恢复后按更严范围重查并清理：仍排除的文档零回读（旧包零回读、自动整理零发送）。
-      sanitizeExcludedEvidenceAfterRestore(
-        deps.collab,
-        deps.libraryId,
-        mergedIgnorePaths,
-        createPassageEventDateResolver(deps.store.passages),
-      );
       deps.onAfterRestore?.();
       return result;
     }, auth),

@@ -81,12 +81,6 @@ vi.mock("@/lib/api-client-v38", async (importOriginal) => {
     ...actual,
     v38ApiClient: {
       getPassageSummary: vi.fn(),
-      retrySummaryQueue: vi.fn(async () => ({
-        accepted: true,
-        job_id: "job-1",
-        state: "running",
-        reason: null,
-      })),
     },
   };
 });
@@ -129,21 +123,6 @@ function makeSummary(overrides: Partial<ContextLayerSummary> = {}): ContextLayer
     status: "ready",
     l0: "P18 重复出票根因为任务重发，关闭重发后十次复验通过。",
     l1_facts: ["早晚班均复现 P18 重复出票", "关闭自动重发后连续验证十次通过"],
-    l1_gaps: [
-      {
-        kind: "needs_review",
-        summary: "后续《再查》单独更新了早班卡纸排查结论。",
-        citations: [
-          {
-            document_id: "doc-2",
-            relative_path: "notes/recheck.md",
-            start_line: 9,
-            end_line: 12,
-            passage_hash: "hash-2",
-          },
-        ],
-      },
-    ],
     citations: [
       {
         document_id: "doc-1",
@@ -359,17 +338,12 @@ describe("v3.8 W5 搜索路由标识、向量降级提示与 L0/L1 折叠摘要"
 
     expect(screen.getByText("P18 重复出票根因为任务重发，关闭重发后十次复验通过。")).toBeTruthy();
     expect(screen.getByText("早晚班均复现 P18 重复出票")).toBeTruthy();
-    expect(screen.getByText("后续《再查》单独更新了早班卡纸排查结论。")).toBeTruthy();
 
     const mainCite0 = screen.getByTestId("passage-summary-cite-p-ready-0");
     expect(mainCite0.textContent).toBe("L14–L18");
     const mainCite1 = screen.getByTestId("passage-summary-cite-p-ready-1");
     expect(mainCite1.textContent).toBe("L20");
-    const gapCite = screen.getByTestId("passage-summary-gap-cite-p-ready-0-0");
-    expect(gapCite.textContent).toBe("L9–L12");
 
-    await user.click(gapCite);
-    expect(onOpenDocument).toHaveBeenCalledWith("doc-2", 9);
     await user.click(mainCite0);
     expect(onOpenDocument).toHaveBeenCalledWith("doc-1", 14);
   });
@@ -455,7 +429,6 @@ describe("v3.8 W5 搜索路由标识、向量降级提示与 L0/L1 折叠摘要"
           status: item.status,
           l0: null,
           l1_facts: [],
-          l1_gaps: [],
           citations: [],
         }),
       );
@@ -479,7 +452,6 @@ describe("v3.8 W5 搜索路由标识、向量降级提示与 L0/L1 折叠摘要"
           status: "failed",
           l0: null,
           l1_facts: [],
-          l1_gaps: [],
           citations: [],
           error_message: "上游模型超时",
         }),
@@ -498,10 +470,9 @@ describe("v3.8 W5 搜索路由标识、向量降级提示与 L0/L1 折叠摘要"
 
     await user.click(screen.getByTestId("passage-summary-retry-failed-p-fail"));
     await waitFor(() => {
-      expect(v38ApiClient.retrySummaryQueue).toHaveBeenCalledWith({
-        document_ids: ["doc-fail"],
-        force_retry_failed: true,
-      });
+      expect(
+        vi.mocked(v38ApiClient.getPassageSummary).mock.calls.filter(([id]) => id === "p-fail"),
+      ).toHaveLength(2);
     });
     await waitFor(() => {
       expect(screen.getByTestId("passage-summary-generating-p-fail")).toBeTruthy();
@@ -568,58 +539,6 @@ describe("v3.8 W5 搜索路由标识、向量降级提示与 L0/L1 折叠摘要"
     expect(screen.queryByTestId("search-passages-section")).toBeNull();
   });
 
-  it("shows plain Chinese toast without raw snake_case codes when PassageSummaryCollapse retry is rejected", async () => {
-    const cases = [
-      { reason: "no_candidates", expected: "当前没有需要更新或重试的摘要" },
-      { reason: "already_running", expected: "已有摘要更新任务正在运行" },
-    ] as const;
-
-    for (const { reason, expected } of cases) {
-      const qc = createInteractiveQueryClient();
-      vi.mocked(v38ApiClient.getPassageSummary).mockResolvedValueOnce(
-        makeSummary({
-          passage_id: `p-rej-${reason}`,
-          document_id: "doc-rej",
-          status: "failed",
-          l0: null,
-          l1_facts: [],
-          l1_gaps: [],
-          citations: [],
-          error_message: "生成超时",
-        }),
-      );
-      vi.mocked(v38ApiClient.retrySummaryQueue).mockResolvedValueOnce({
-        accepted: false,
-        job_id: null,
-        state: "idle",
-        reason,
-      });
-
-      const user = userEvent.setup();
-      render(
-        <AntApp>
-          <ToastApiBinding />
-          <QueryClientProvider client={qc}>
-            <PassageSummaryCollapse passageId={`p-rej-${reason}`} onOpenDocument={vi.fn()} />
-          </QueryClientProvider>
-        </AntApp>,
-      );
-
-      await user.click(screen.getByTestId(`passage-summary-trigger-p-rej-${reason}`));
-      await screen.findByTestId(`passage-summary-failed-p-rej-${reason}`);
-      await user.click(screen.getByTestId(`passage-summary-retry-failed-p-rej-${reason}`));
-
-      const toastNode = await screen.findByTestId("app-toast");
-      expect(toastNode.textContent).toContain(expected);
-      expect(toastNode.textContent).not.toContain("no_candidates");
-      expect(toastNode.textContent).not.toContain("already_running");
-      expect(v38ApiClient.getPassageSummary).toHaveBeenCalledTimes(1);
-
-      cleanup();
-      vi.clearAllMocks();
-    }
-  });
-
   it("localizes raw backend summary error codes like AI_ENDPOINT_ERROR (502) and pii_blocked into Chinese", async () => {
     const errorCases = [
       { raw: "AI_ENDPOINT_ERROR (502)", expected: "摘要模型接口返回错误" },
@@ -636,7 +555,6 @@ describe("v3.8 W5 搜索路由标识、向量降级提示与 L0/L1 折叠摘要"
           status: "failed",
           l0: null,
           l1_facts: [],
-          l1_gaps: [],
           citations: [],
           error_message: raw,
         }),

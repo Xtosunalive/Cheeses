@@ -2,7 +2,11 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { API_PATHS, SummaryQueueStatusSchema } from "../../packages/shared/src/index.js";
+import { VectorsSqliteEngine } from "../../apps/server/src/core/vectors-sqlite-ops.js";
+import { VectorsSummaryOps } from "../../apps/server/src/core/vectors-summary-ops.js";
+import { computePiiPolicyHash } from "../../apps/server/src/domains/ai/watermark.js";
+import { SUMMARY_PROMPT_VERSION } from "../../apps/server/src/domains/summary/summary-pure.js";
+import { API_PATHS } from "../../packages/shared/src/index.js";
 import { expect, startIsolatedFullStack, test } from "./browser-helpers.js";
 import { getDocumentsTreeViaApi, scanLibraryViaApi } from "./fixtures.js";
 
@@ -146,7 +150,7 @@ test.describe("cheeses v3.9 W3 L0 简介预填浏览器冒烟（ADR-129 / AC-R2-
       expect(readyDoc).toBeTruthy();
       expect(noL0Doc).toBeTruthy();
 
-      // 配置本机摘要槽位并开启 notes 目录持续许可，跑真实增量队列生成 L0
+      // 配置本机摘要槽位并直接预置 passage_summaries（W1 已移除 v3.8 后台队列）
       const patchModelsRes = await fetch(`${stack.apiBaseUrl}${API_PATHS.SETTINGS_AI_MODELS}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
@@ -158,36 +162,56 @@ test.describe("cheeses v3.9 W3 L0 简介预填浏览器冒烟（ADR-129 / AC-R2-
       });
       expect(patchModelsRes.status).toBe(200);
 
-      const enableConsentRes = await fetch(
-        `${stack.apiBaseUrl}${API_PATHS.SETTINGS_SUMMARY_CONSENT_ENABLE}`,
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ local_dir_prefixes: ["notes"] }),
-        },
+      const searchRes = await fetch(
+        `${stack.apiBaseUrl}${API_PATHS.PASSAGES_SEARCH}?q=${encodeURIComponent("重试窗口")}&limit=10`,
       );
-      expect(enableConsentRes.status).toBe(200);
+      expect(searchRes.status).toBe(200);
+      const searchJson = (await searchRes.json()) as {
+        items: Array<{
+          passage_id: string;
+          document_id: string;
+          passage_hash: string;
+          start_line: number;
+          end_line: number;
+        }>;
+      };
+      const readyPassage = searchJson.items.find((item) => item.document_id === readyDoc!.id);
+      expect(readyPassage).toBeTruthy();
 
-      const runQueueRes = await fetch(`${stack.apiBaseUrl}${API_PATHS.SUMMARY_QUEUE_RUN}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ document_ids: [readyDoc!.id] }),
-      });
-      expect(runQueueRes.status).toBe(200);
+      const docRes = await fetch(
+        `${stack.apiBaseUrl}/api/documents/${encodeURIComponent(readyDoc!.id)}`,
+      );
+      expect(docRes.status).toBe(200);
+      const docJson = (await docRes.json()) as { document: { content_hash: string } };
 
-      await expect
-        .poll(
-          async () => {
-            const res = await fetch(`${stack.apiBaseUrl}${API_PATHS.SUMMARY_QUEUE_STATUS}`);
-            const status = SummaryQueueStatusSchema.parse(await res.json());
-            return status.state;
-          },
-          { timeout: 15_000 },
-        )
-        .toBe("completed");
+      const secRes = await fetch(`${stack.apiBaseUrl}${API_PATHS.SETTINGS_SECURITY}`);
+      expect(secRes.status).toBe(200);
+      const secJson = (await secRes.json()) as { pii: Parameters<typeof computePiiPolicyHash>[0] };
+      const piiPolicyHash = computePiiPolicyHash(secJson.pii);
+
+      const vectors = VectorsSqliteEngine.open(stack.vault.realDir);
+      try {
+        const summaryOps = new VectorsSummaryOps(vectors);
+        summaryOps.upsertSummary({
+          passageId: readyPassage!.passage_id,
+          documentId: readyDoc!.id,
+          contentHash: docJson.document.content_hash,
+          passageHash: readyPassage!.passage_hash,
+          startLine: readyPassage!.start_line,
+          endLine: readyPassage!.end_line,
+          modelId: "mock-summary-7b",
+          promptVer: SUMMARY_PROMPT_VERSION,
+          piiPolicyHash,
+          l0Text: EXPECTED_L0,
+          l1Facts: ["幂等窗口 300s"],
+          status: "ready",
+        });
+      } finally {
+        vectors.close();
+      }
 
       const callsAfterQueue = mockAi.chatCallCount();
-      expect(callsAfterQueue).toBeGreaterThanOrEqual(1);
+      expect(callsAfterQueue).toBe(0);
 
       await page.setViewportSize({ width: 1366, height: 768 });
 

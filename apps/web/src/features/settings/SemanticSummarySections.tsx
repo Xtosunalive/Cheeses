@@ -1,22 +1,10 @@
-import { ZoneDocTreePicker } from "@/components/shell/ZoneDocTreePicker";
-import { ApiClientError, apiClient } from "@/lib/api-client";
-import {
-  formatSummaryErrorMessage,
-  formatSummaryQueueRejectReason,
-  v38ApiClient,
-} from "@/lib/api-client-v38";
+import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import type { SettingsPanel } from "@/lib/router";
 import { toast } from "@/lib/toast";
-import type {
-  AiModelSlot,
-  AiStatusResponse,
-  DocumentTreeNode,
-  SummaryQueueStatus,
-} from "@cheeses/shared";
+import type { AiModelSlot, AiStatusResponse } from "@cheeses/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Switch, Tooltip, Typography, theme } from "antd";
-import { Save } from "lucide-react";
+import { Alert, Button, Switch, Typography, theme } from "antd";
 import { useState } from "react";
 
 function StatusDot({ color, label, testId }: { color: string; label: string; testId?: string }) {
@@ -32,7 +20,7 @@ function StatusDot({ color, label, testId }: { color: string; label: string; tes
   );
 }
 
-export function UnconfiguredModelHint(props: {
+function UnconfiguredModelHint(props: {
   label: string;
   testId: string;
   gotoTestId: string;
@@ -191,172 +179,6 @@ export function EmbeddingIndexSection(props: {
       {toggleError ? (
         <Alert type="error" showIcon title={toggleError} data-testid="embedding-toggle-error" />
       ) : null}
-    </div>
-  );
-}
-
-export function SummaryQueueSection({
-  queue,
-  consentEnabled,
-}: {
-  readonly queue?: SummaryQueueStatus;
-  readonly consentEnabled: boolean;
-}) {
-  const { token } = theme.useToken();
-  const queryClient = useQueryClient();
-  const queueAction = useMutation({
-    mutationFn: (mode: "run" | "retry" | "pause") =>
-      mode === "pause"
-        ? v38ApiClient.pauseSummaryQueue()
-        : mode === "retry"
-          ? v38ApiClient.retrySummaryQueue({ force_retry_failed: true })
-          : v38ApiClient.runSummaryQueue(),
-    onSuccess: async (res, mode) => {
-      if (res.accepted)
-        toast.success(
-          mode === "pause"
-            ? "已暂停分层摘要更新，已生成的摘要已保留"
-            : mode === "retry"
-              ? "已重新提交失败片段"
-              : "已启动分层摘要更新",
-        );
-      else toast.info(formatSummaryQueueRejectReason(res.reason));
-      await queryClient.invalidateQueries({ queryKey: queryKeys.summaryQueueStatus });
-    },
-    onError: (err, mode) =>
-      toast.error(
-        err instanceof ApiClientError
-          ? err.message
-          : mode === "pause"
-            ? "暂停失败，请重试。"
-            : mode === "retry"
-              ? "重试失败，请稍后再试。"
-              : "启动摘要更新失败，请重试。",
-      ),
-  });
-
-  if (!queue || !queue.enabled || !consentEnabled) {
-    return (
-      <StatusDot
-        color={token.colorTextTertiary}
-        label="当前已关闭"
-        testId="summary-queue-disabled"
-      />
-    );
-  }
-  if (queue.state === "running") {
-    const docHint = queue.current_relative_path ? ` · ${queue.current_relative_path}` : "";
-    return (
-      <div
-        className="flex flex-wrap items-center justify-between gap-2"
-        data-testid="summary-queue-running"
-      >
-        <StatusDot
-          color={token.colorWarning}
-          label={`生成中（${queue.processed_count} / ${queue.total_count}）${docHint}`}
-        />
-        <Button
-          size="small"
-          loading={queueAction.isPending}
-          onClick={() => queueAction.mutate("pause")}
-          data-testid="btn-pause-summary-queue"
-        >
-          暂停
-        </Button>
-      </div>
-    );
-  }
-  if (
-    queue.state === "interrupted" ||
-    queue.state === "failed" ||
-    queue.failed_count > 0 ||
-    Boolean(queue.last_error)
-  ) {
-    const isInterrupted = queue.state === "interrupted";
-    const interruptedTitle =
-      queue.last_error === "user_paused"
-        ? "已暂停，已生成的摘要已保留，可随时继续更新"
-        : "上次重启时有未完成的更新任务，已暂停等待手动继续";
-    return (
-      <Alert
-        type={isInterrupted ? "warning" : "error"}
-        showIcon
-        title={isInterrupted ? interruptedTitle : formatSummaryErrorMessage(queue.last_error)}
-        description={
-          !isInterrupted && queue.failed_count > 0 ? `失败片段：${queue.failed_count}` : undefined
-        }
-        action={
-          <Button
-            size="small"
-            loading={queueAction.isPending}
-            onClick={() => queueAction.mutate(isInterrupted ? "run" : "retry")}
-            data-testid={isInterrupted ? "btn-resume-summary-queue" : "btn-retry-summary-queue"}
-          >
-            {isInterrupted ? "继续更新" : "重试"}
-          </Button>
-        }
-        data-testid={isInterrupted ? "summary-queue-interrupted" : "summary-queue-failed"}
-      />
-    );
-  }
-
-  return (
-    <div
-      className="flex flex-wrap items-center justify-between gap-2"
-      data-testid="summary-queue-idle"
-    >
-      <StatusDot
-        color={token.colorSuccess}
-        label={
-          queue.state === "completed" && queue.total_count > 0
-            ? `已完成（${queue.processed_count} / ${queue.total_count}）`
-            : "已开启"
-        }
-      />
-      <Button
-        size="small"
-        loading={queueAction.isPending}
-        onClick={() => queueAction.mutate("run")}
-        data-testid="btn-run-summary-queue"
-      >
-        立即更新
-      </Button>
-    </div>
-  );
-}
-
-export function LocalSummaryScopePicker(props: {
-  readonly tree: readonly DocumentTreeNode[];
-  readonly effectiveLocal: readonly string[];
-  readonly scopeDirty: boolean;
-  readonly saving: boolean;
-  readonly onDraftChange: (prefixes: readonly string[]) => void;
-  readonly onSave: () => void;
-}) {
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center justify-between">
-        <Typography.Text type="secondary" className="micro">
-          本机目录（留空则覆盖全库可见笔记）
-        </Typography.Text>
-        <Tooltip title="保存目录范围并更新许可" trigger={["hover", "focus"]}>
-          <Button
-            size="small"
-            aria-label="保存目录范围并更新许可"
-            icon={<Save />}
-            disabled={!props.scopeDirty}
-            loading={props.saving}
-            onClick={props.onSave}
-            data-testid="summary-save-local-scope"
-          />
-        </Tooltip>
-      </div>
-      <ZoneDocTreePicker
-        tree={props.tree}
-        linkedDocIds={[]}
-        linkedDirPrefixes={[...props.effectiveLocal]}
-        onChange={(next) => props.onDraftChange(next.linkedDirPrefixes)}
-      />
     </div>
   );
 }

@@ -2,7 +2,6 @@ export * from "./ai.js";
 export * from "./concepts.js";
 export * from "./documents.js";
 export * from "./domains.js";
-export * from "./evidence-organize.js";
 export * from "./glossary.js";
 export * from "./governance.js";
 export * from "./graph.js";

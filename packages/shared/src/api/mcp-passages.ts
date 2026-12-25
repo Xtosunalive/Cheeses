@@ -1,9 +1,5 @@
 import { z } from "zod";
-import {
-  ContextLayerDetailLevelSchema,
-  ContextLayerGapSchema,
-  ContextLayerStatusSchema,
-} from "../summary.js";
+import { ContextLayerDetailLevelSchema, ContextLayerStatusSchema } from "../summary.js";
 import {
   PassageRecallRouteSchema,
   PassageRecallSourceSchema,
@@ -43,7 +39,6 @@ export const McpPassageItemSchema = z.strictObject({
   source_type: z.literal("user_note"),
   l0: z.string().nullable().optional(),
   l1_facts: z.array(z.string()).optional(),
-  l1_gaps: z.array(ContextLayerGapSchema).optional(),
   summary_status: ContextLayerStatusSchema.optional(),
   recall_source: PassageRecallSourceSchema.optional(),
 });

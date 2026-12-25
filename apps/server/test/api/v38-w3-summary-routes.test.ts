@@ -1,12 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import {
-  API_PATHS,
-  ContextLayerSummarySchema,
-  SummaryConsentViewSchema,
-  SummaryQueueStatusSchema,
-  TriggerSummaryQueueResponseSchema,
-} from "@cheeses/shared";
+import { API_PATHS, ContextLayerSummarySchema } from "@cheeses/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { closeSqliteHandlesInDir, createTempVault } from "../../../../vitest.setup.js";
 import { createApp } from "../../src/app.js";
@@ -40,7 +34,6 @@ async function setupRequiredApp() {
   cleanups.push({
     dir: vault.realDir,
     close: () => {
-      services.summaryQueue.dispose();
       services.embeddingQueue.dispose();
       (services.store as unknown as { close?: () => void }).close?.();
       services.collab.close();
@@ -145,74 +138,7 @@ describe("v3.8 W3 summary routes & Rule 9 auth", () => {
     expect(readerRes.status).toBe(200);
     const parsed = ContextLayerSummarySchema.parse(await readerRes.json());
     expect(parsed.passage_id).toBe(passageId);
-    expect(parsed.status).toBe("unauthorized");
+    expect(parsed.status).toBe("not_generated");
     expect(parsed.l2_excerpt).toContain("first passage line.");
-  });
-
-  it("enforces Rule 9 owner-only on consent and queue routes and accepts empty optional JSON bodies", async () => {
-    const { app, ownerCookie, memberCookie } = await setupRequiredApp();
-
-    const ownerOnlyEndpoints: Array<{ method: "GET" | "POST"; path: string }> = [
-      { method: "GET", path: API_PATHS.SETTINGS_SUMMARY_CONSENT },
-      { method: "POST", path: API_PATHS.SETTINGS_SUMMARY_CONSENT_ENABLE },
-      { method: "POST", path: API_PATHS.SETTINGS_SUMMARY_CONSENT_DISABLE },
-      { method: "GET", path: API_PATHS.SUMMARY_QUEUE_STATUS },
-      { method: "POST", path: API_PATHS.SUMMARY_QUEUE_RUN },
-      { method: "POST", path: API_PATHS.SUMMARY_QUEUE_RETRY },
-      { method: "POST", path: API_PATHS.SUMMARY_QUEUE_PAUSE },
-    ];
-
-    for (const ep of ownerOnlyEndpoints) {
-      const unauth = await app.request(ep.path, { method: ep.method });
-      expect(unauth.status).toBe(401);
-
-      const memberRes = await app.request(ep.path, {
-        method: ep.method,
-        headers: { cookie: memberCookie },
-      });
-      expect(memberRes.status).toBe(403);
-    }
-
-    const consentRes = await app.request(API_PATHS.SETTINGS_SUMMARY_CONSENT, {
-      headers: { cookie: ownerCookie },
-    });
-    expect(consentRes.status).toBe(200);
-    expect(SummaryConsentViewSchema.parse(await consentRes.json()).enabled).toBe(false);
-
-    const statusRes = await app.request(API_PATHS.SUMMARY_QUEUE_STATUS, {
-      headers: { cookie: ownerCookie },
-    });
-    expect(statusRes.status).toBe(200);
-    expect(SummaryQueueStatusSchema.parse(await statusRes.json()).state).toBe("idle");
-
-    const runRes = await app.request(API_PATHS.SUMMARY_QUEUE_RUN, {
-      method: "POST",
-      headers: { cookie: ownerCookie },
-    });
-    expect(runRes.status).toBe(200);
-    expect(TriggerSummaryQueueResponseSchema.parse(await runRes.json()).accepted).toBe(false);
-
-    const retryRes = await app.request(API_PATHS.SUMMARY_QUEUE_RETRY, {
-      method: "POST",
-      headers: { cookie: ownerCookie },
-    });
-    expect(retryRes.status).toBe(200);
-    expect(TriggerSummaryQueueResponseSchema.parse(await retryRes.json()).accepted).toBe(false);
-
-    const pauseRes = await app.request(API_PATHS.SUMMARY_QUEUE_PAUSE, {
-      method: "POST",
-      headers: { cookie: ownerCookie },
-    });
-    expect(pauseRes.status).toBe(200);
-    const pauseJson = TriggerSummaryQueueResponseSchema.parse(await pauseRes.json());
-    expect(pauseJson.accepted).toBe(false);
-    expect(pauseJson.reason).toBe("not_running");
-
-    const disableRes = await app.request(API_PATHS.SETTINGS_SUMMARY_CONSENT_DISABLE, {
-      method: "POST",
-      headers: { cookie: ownerCookie },
-    });
-    expect(disableRes.status).toBe(200);
-    expect(SummaryConsentViewSchema.parse(await disableRes.json()).enabled).toBe(false);
   });
 });
