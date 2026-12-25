@@ -560,4 +560,137 @@ describe("v3.8 W5 Stage 2A: ModelsPanel + SemanticSummaryCard", () => {
     expect(screen.getByTestId("summary-scope-text").textContent).toContain("notes");
     expect(screen.getByTestId("summary-save-local-scope").getAttribute("disabled")).toBeNull();
   });
+
+  it("renders embedding_indexed_count and triggers incremental sync on btn-embedding-sync-now click", async () => {
+    const user = userEvent.setup();
+    vi.mocked(apiClient.getAiStatus).mockResolvedValue({
+      ...AI_STATUS_FULL,
+      embedding_index_enabled: true,
+      embedding_indexed_count: 12,
+      embedding_syncing: false,
+    });
+    vi.mocked(apiClient.updateAiModels).mockResolvedValue({
+      models: AI_STATUS_FULL.models,
+      ai_models_config: AI_STATUS_FULL.ai_models_config!,
+      embedding_index_enabled: true,
+    });
+
+    mount(<SemanticSummaryCard />);
+    const statusEl = await screen.findByTestId("embedding-index-status");
+    expect(statusEl.textContent).toContain("已建向量 12");
+
+    const syncBtn = screen.getByTestId("btn-embedding-sync-now");
+    expect(within(syncBtn).queryByRole("img")).toBeNull();
+    await user.click(syncBtn);
+
+    await waitFor(() =>
+      expect(apiClient.updateAiModels).toHaveBeenCalledWith({ embedding_index_enabled: true }),
+    );
+    expect((await screen.findByTestId("app-toast")).textContent).toContain(
+      "已触发语义索引增量更新",
+    );
+  });
+
+  it("renders syncing status, disables sync button via loading, and stops polling when embedding_syncing turns false", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(apiClient.getAiStatus)
+        .mockResolvedValueOnce({
+          ...AI_STATUS_FULL,
+          embedding_index_enabled: true,
+          embedding_indexed_count: 3,
+          embedding_syncing: true,
+        })
+        .mockResolvedValue({
+          ...AI_STATUS_FULL,
+          embedding_index_enabled: true,
+          embedding_indexed_count: 8,
+          embedding_syncing: false,
+        });
+
+      mount(<SemanticSummaryCard />);
+      await vi.waitFor(() => {
+        expect(screen.getByTestId("embedding-index-status").textContent).toContain(
+          "正在更新语义索引",
+        );
+      });
+      const syncBtn = screen.getByTestId("btn-embedding-sync-now");
+      expect(syncBtn.className).toContain("ant-btn-loading");
+
+      await vi.advanceTimersByTimeAsync(1500);
+      await vi.waitFor(() => {
+        expect(screen.getByTestId("embedding-index-status").textContent).toContain("已建向量 8");
+      });
+      const callsAfterSettled = vi.mocked(apiClient.getAiStatus).mock.calls.length;
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(vi.mocked(apiClient.getAiStatus).mock.calls.length).toBe(callsAfterSettled);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows Chinese error toast when btn-embedding-sync-now fails", async () => {
+    const user = userEvent.setup();
+    vi.mocked(apiClient.getAiStatus).mockResolvedValue({
+      ...AI_STATUS_FULL,
+      embedding_index_enabled: true,
+      embedding_indexed_count: 4,
+      embedding_syncing: false,
+    });
+    vi.mocked(apiClient.updateAiModels).mockRejectedValueOnce(new Error("向量模型端点不可达"));
+
+    mount(<SemanticSummaryCard />);
+    await user.click(await screen.findByTestId("btn-embedding-sync-now"));
+    expect((await screen.findByTestId("app-toast")).textContent).toContain("向量模型端点不可达");
+  });
+
+  it("uses warning dot while syncing and muted tertiary dot when lastError coexists with idle indexed count", async () => {
+    // 1. syncing=true -> matches summary-queue-running (token.colorWarning)
+    vi.mocked(apiClient.getAiStatus).mockResolvedValue({
+      ...AI_STATUS_FULL,
+      embedding_index_enabled: true,
+      embedding_indexed_count: 3,
+      embedding_syncing: true,
+    });
+    vi.mocked(v38ApiClient.getSummaryConsent).mockResolvedValue(makeConsent({ enabled: true }));
+    vi.mocked(v38ApiClient.getSummaryQueueStatus).mockResolvedValue(
+      makeQueue({ enabled: true, state: "running", processed_count: 1, total_count: 2 }),
+    );
+
+    mount(<SemanticSummaryCard />);
+    const syncingDot = (await screen.findByTestId("embedding-index-status")).querySelector(
+      'span[aria-hidden="true"]',
+    ) as HTMLElement;
+    const summaryRunningDot = (await screen.findByTestId("summary-queue-running")).querySelector(
+      'span[aria-hidden="true"]',
+    ) as HTMLElement;
+    expect(syncingDot.style.backgroundColor).toBeTruthy();
+    expect(syncingDot.style.backgroundColor).toBe(summaryRunningDot.style.backgroundColor);
+    cleanup();
+
+    // 2. lastError && !syncing -> matches summary-queue-disabled (token.colorTextTertiary), not colorSuccess
+    vi.mocked(apiClient.getAiStatus).mockResolvedValue({
+      ...AI_STATUS_FULL,
+      embedding_index_enabled: true,
+      embedding_indexed_count: 3,
+      embedding_syncing: false,
+      embedding_last_error: "端点不可达",
+    });
+    vi.mocked(v38ApiClient.getSummaryConsent).mockResolvedValue(makeConsent({ enabled: false }));
+    vi.mocked(v38ApiClient.getSummaryQueueStatus).mockResolvedValue(makeQueue({ enabled: false }));
+
+    mount(<SemanticSummaryCard />);
+    const mutedDot = (await screen.findByTestId("embedding-index-status")).querySelector(
+      'span[aria-hidden="true"]',
+    ) as HTMLElement;
+    const disabledDot = (await screen.findByTestId("summary-queue-disabled")).querySelector(
+      'span[aria-hidden="true"]',
+    ) as HTMLElement;
+    const errorDot = (await screen.findByTestId("embedding-last-error")).querySelector(
+      'span[aria-hidden="true"]',
+    ) as HTMLElement;
+    expect(mutedDot.style.backgroundColor).toBeTruthy();
+    expect(mutedDot.style.backgroundColor).toBe(disabledDot.style.backgroundColor);
+    expect(mutedDot.style.backgroundColor).not.toBe(errorDot.style.backgroundColor);
+  });
 });

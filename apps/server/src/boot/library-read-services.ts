@@ -205,8 +205,8 @@ export function createLibraryReadServices(deps: {
     libraryId,
     onAfterRestore: () => {
       refreshDocumentLinkIndex(documentLinkIndex, store, { libraryRealDir });
-      embeddingQueue.pruneToActiveDocuments();
-      summaryServices.summaryQueue.pruneToActiveDocuments();
+      embeddingQueue.clearAllEmbeddings();
+      summaryServices.summaryQueue.clearAllSummaries();
     },
   });
   const auditChainService = new AuditChainService(auditChain);

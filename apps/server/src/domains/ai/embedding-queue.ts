@@ -39,6 +39,7 @@ function resolvePositiveMs(raw: string | undefined, fallback: number): number {
  */
 export class EmbeddingQueueService {
   private _disposed = false;
+  private _generation = 0;
   private _inFlight: Promise<number> | null = null;
   private _pendingDocIds: Set<string> | "all" | null = null;
   private _queryCooldownUntil = 0;
@@ -66,31 +67,62 @@ export class EmbeddingQueueService {
     return this._lastSyncStats;
   }
 
-  getStatusSummary(): { readonly isolated_count: number; readonly last_error: string | null } {
+  private resolveSlot() {
+    return resolveEffectiveModelConfig("embedding", this.localSecurity.getAiModelsConfig());
+  }
+
+  private getQueryMs(override: number | undefined, envKey: string, fallback: number): number {
+    return override ?? resolvePositiveMs(process.env[envKey], fallback);
+  }
+
+  private isDocActive(
+    doc: ReturnType<ReadModelStore["documentsById"]["get"]>,
+    ignorePaths: ReturnType<ReadModelStore["getOntology"]>["ignore_paths"],
+  ): boolean {
+    return Boolean(
+      doc &&
+        !doc.document.excluded_by_blacklist &&
+        doc.document.mount_status === "mounted" &&
+        !isBlacklistedRelPath(doc.document.relative_path, ignorePaths),
+    );
+  }
+
+  getStatusSummary(): {
+    readonly isolated_count: number;
+    readonly last_error: string | null;
+    readonly indexed_count: number;
+    readonly syncing: boolean;
+  } {
+    if (this.isDisposed()) {
+      return {
+        isolated_count: 0,
+        last_error: this._lastSyncStats.lastError,
+        indexed_count: 0,
+        syncing: false,
+      };
+    }
+    const { slot } = this.resolveSlot();
+    const modelId = slot.enabled && slot.model.trim() ? slot.model : undefined;
     return {
       isolated_count: this.vectors.countIsolatedPassages(),
       last_error: this._lastSyncStats.lastError,
+      indexed_count: this.vectors.countEmbeddings(modelId),
+      syncing: Boolean(this._inFlight),
     };
   }
 
-  private getQueryTimeoutMs(): number {
-    return (
-      this.options.queryTimeoutMs ??
-      resolvePositiveMs(
-        process.env.CHEESES_EMBEDDING_QUERY_TIMEOUT_MS,
-        DEFAULT_EMBEDDING_QUERY_TIMEOUT_MS,
-      )
-    );
-  }
-
-  private getQueryCooldownMs(): number {
-    return (
-      this.options.queryCooldownMs ??
-      resolvePositiveMs(
-        process.env.CHEESES_EMBEDDING_QUERY_COOLDOWN_MS,
-        DEFAULT_EMBEDDING_QUERY_COOLDOWN_MS,
-      )
-    );
+  clearAllEmbeddings(): number {
+    if (this.isDisposed() || this.vectors.isReadOnly()) return 0;
+    this._generation += 1;
+    this._pendingDocIds = null;
+    const deleted = this.vectors.deleteAllEmbeddings();
+    this._lastSyncStats = {
+      ...this._lastSyncStats,
+      failedCount: 0,
+      isolatedPassages: [],
+      lastError: null,
+    };
+    return deleted;
   }
 
   dispose(): void {
@@ -103,8 +135,7 @@ export class EmbeddingQueueService {
   }
 
   deleteForDocuments(documentIds: readonly string[]): number {
-    if (this.isDisposed()) return 0;
-    return this.vectors.deleteByDocumentIds(documentIds);
+    return this.isDisposed() ? 0 : this.vectors.deleteByDocumentIds(documentIds);
   }
 
   pruneToActiveDocuments(): number {
@@ -112,13 +143,7 @@ export class EmbeddingQueueService {
     const ignorePaths = this.store.getOntology().ignore_paths;
     const activeIds = new Set<string>();
     for (const [docId, doc] of this.store.documentsById.entries()) {
-      if (
-        !doc.document.excluded_by_blacklist &&
-        doc.document.mount_status === "mounted" &&
-        !isBlacklistedRelPath(doc.document.relative_path, ignorePaths)
-      ) {
-        activeIds.add(docId);
-      }
+      if (this.isDocActive(doc, ignorePaths)) activeIds.add(docId);
     }
     return this.vectors.pruneAbsentDocuments(activeIds);
   }
@@ -129,13 +154,8 @@ export class EmbeddingQueueService {
       return;
     }
     if (this._pendingDocIds === "all") return;
-    if (!this._pendingDocIds) {
-      this._pendingDocIds = new Set(documentIds);
-      return;
-    }
-    for (const id of documentIds) {
-      this._pendingDocIds.add(id);
-    }
+    if (!this._pendingDocIds) this._pendingDocIds = new Set(documentIds);
+    else for (const id of documentIds) this._pendingDocIds.add(id);
   }
 
   /**
@@ -145,9 +165,7 @@ export class EmbeddingQueueService {
   async syncIncremental(documentIds?: readonly string[]): Promise<number> {
     if (this.isDisposed()) return 0;
     this.mergePendingScope(documentIds);
-    if (this._inFlight) {
-      return this._inFlight;
-    }
+    if (this._inFlight) return this._inFlight;
     const run = (async () => {
       let totalWritten = 0;
       while (this._pendingDocIds !== null && !this.isDisposed()) {
@@ -161,13 +179,12 @@ export class EmbeddingQueueService {
     try {
       return await run;
     } finally {
-      if (this._inFlight === run) {
-        this._inFlight = null;
-      }
+      if (this._inFlight === run) this._inFlight = null;
     }
   }
 
   private async runOnce(documentIds?: readonly string[]): Promise<number> {
+    const gen = this._generation;
     if (this.isDisposed()) return 0;
     const passagesEngine = this.store.passages;
     if (!passagesEngine) return 0;
@@ -178,10 +195,7 @@ export class EmbeddingQueueService {
       return 0;
     }
 
-    const { slot, apiKey } = resolveEffectiveModelConfig(
-      "embedding",
-      this.localSecurity.getAiModelsConfig(),
-    );
+    const { slot, apiKey } = this.resolveSlot();
     if (!slot.enabled) return 0;
 
     const ontology = this.store.getOntology();
@@ -197,24 +211,11 @@ export class EmbeddingQueueService {
 
     const targetDocSet = documentIds ? new Set(documentIds) : null;
     const activePassageIds = new Set<string>();
-    const candidates: Array<{
-      passageId: string;
-      documentId: string;
-      contentHash: string;
-      passageHash: string;
-      text: string;
-    }> = [];
+    const candidates: EmbeddingCandidate[] = [];
 
     for (const row of passagesEngine.iterateAll()) {
       const doc = this.store.documentsById.get(row.document_id);
-      if (
-        !doc ||
-        doc.document.excluded_by_blacklist ||
-        doc.document.mount_status !== "mounted" ||
-        isBlacklistedRelPath(doc.document.relative_path, ignorePaths)
-      ) {
-        continue;
-      }
+      if (!doc || !this.isDocActive(doc, ignorePaths)) continue;
       // ADR-127 / ADR-073：云端 Embedding 严格遵守 access_policy.ai_processing 白名单，本机回环直通。
       const policy = evaluatePolicy(
         { kind: "local_owner" },
@@ -269,14 +270,14 @@ export class EmbeddingQueueService {
     let lastError: string | null = null;
     const isolatedPassages: IsolatedEmbeddingPassage[] = [];
     for (let offset = 0; offset < pending.length; offset += DEFAULT_BATCH_SIZE) {
-      if (this.isDisposed()) break;
+      if (this.isDisposed() || this._generation !== gen) return written;
       const batch = pending.slice(offset, offset + DEFAULT_BATCH_SIZE);
       const outcome = await upsertBatchWithIsolation({
         batch,
         slot,
         apiKey,
         vectors: this.vectors,
-        isDisposed: () => this.isDisposed(),
+        isDisposed: () => this.isDisposed() || this._generation !== gen,
         isolatedPassages,
       });
       written += outcome.written;
@@ -285,6 +286,7 @@ export class EmbeddingQueueService {
         break;
       }
     }
+    if (this.isDisposed() || this._generation !== gen) return written;
     this._lastSyncStats = {
       written,
       failedCount: isolatedPassages.length,
@@ -300,10 +302,7 @@ export class EmbeddingQueueService {
         if (this.isDisposed()) {
           return { hits: [], degraded_reason: "embedding_not_configured" };
         }
-        const { slot, apiKey } = resolveEffectiveModelConfig(
-          "embedding",
-          this.localSecurity.getAiModelsConfig(),
-        );
+        const { slot, apiKey } = this.resolveSlot();
         if (!slot.enabled) {
           return { hits: [], degraded_reason: "embedding_not_configured" };
         }
@@ -330,11 +329,16 @@ export class EmbeddingQueueService {
         }
 
         try {
+          const timeoutMs = this.getQueryMs(
+            this.options.queryTimeoutMs,
+            "CHEESES_EMBEDDING_QUERY_TIMEOUT_MS",
+            DEFAULT_EMBEDDING_QUERY_TIMEOUT_MS,
+          );
           const result = await callEmbeddings({
             slot,
             apiKey,
             inputs: [guardedQuery],
-            timeoutMs: this.getQueryTimeoutMs(),
+            timeoutMs,
             quietErrors: true,
           });
           if (this.isDisposed()) {
@@ -353,10 +357,15 @@ export class EmbeddingQueueService {
             error instanceof EmbeddingClientError
               ? error.degradedReason
               : "embedding_endpoint_error";
-          this._queryCooldownUntil = Date.now() + this.getQueryCooldownMs();
+          const cooldownMs = this.getQueryMs(
+            this.options.queryCooldownMs,
+            "CHEESES_EMBEDDING_QUERY_COOLDOWN_MS",
+            DEFAULT_EMBEDDING_QUERY_COOLDOWN_MS,
+          );
+          this._queryCooldownUntil = Date.now() + cooldownMs;
           this._queryCooldownReason = degraded;
           logger.warn(
-            { degraded_reason: degraded, cooldown_ms: this.getQueryCooldownMs() },
+            { degraded_reason: degraded, cooldown_ms: cooldownMs },
             "Embedding query recall degraded; entering short cooldown",
           );
           return { hits: [], degraded_reason: degraded };

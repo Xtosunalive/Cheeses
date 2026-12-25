@@ -2,7 +2,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { closeSqliteHandlesInDir } from "../../../../vitest.setup.js";
 import { createApp } from "../../src/app.js";
 import { rmSyncWithRetry } from "../../src/core/fs-retry.js";
@@ -186,11 +186,13 @@ describe("v3.8 W2 review fixes: opt-in switch, batch isolation, minScore, query 
       },
     });
 
-    const written = await services.embeddingQueue.syncIncremental();
-    expect(written).toBe(0);
+    await vi.waitFor(() => {
+      expect(services.ai.getStatus().embedding_syncing).toBe(false);
+    });
     expect(mock.requests.length).toBe(1);
     expect(services.ai.getStatus().embedding_last_error).toContain("500");
     expect(services.ai.getStatus().embedding_isolated_count).toBe(0);
+    expect(services.vectors.countEmbeddings("mock-embed")).toBe(0);
   });
 
   it("filters weak positive cosine matches below minScore threshold (0.25)", () => {
@@ -230,7 +232,13 @@ describe("v3.8 W2 review fixes: opt-in switch, batch isolation, minScore, query 
       // Intentionally never respond to trigger query timeout
     });
     await new Promise<void>((resolve) => stalledServer.listen(0, "127.0.0.1", resolve));
-    closeables.push(() => new Promise<void>((resolve) => stalledServer.close(() => resolve())));
+    closeables.push(
+      () =>
+        new Promise<void>((resolve) => {
+          stalledServer.closeAllConnections?.();
+          stalledServer.close(() => resolve());
+        }),
+    );
     const addr = stalledServer.address();
     if (!addr || typeof addr === "string") throw new Error("bind failed");
 
@@ -245,6 +253,7 @@ describe("v3.8 W2 review fixes: opt-in switch, batch isolation, minScore, query 
         authMode: "disabled_local_only",
         watcherEnabled: false,
       });
+      services.ai.updateAiModels({ embedding_index_enabled: true });
       await services.system.initializeOnBoot();
       closeables.push(async () => {
         await services.watcher.close();
@@ -253,7 +262,6 @@ describe("v3.8 W2 review fixes: opt-in switch, batch isolation, minScore, query 
       });
 
       services.ai.updateAiModels({
-        embedding_index_enabled: true,
         overrides: {
           embedding: {
             base_url: `http://127.0.0.1:${addr.port}/v1`,

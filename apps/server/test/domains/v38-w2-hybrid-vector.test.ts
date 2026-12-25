@@ -90,7 +90,7 @@ describe("v3.8 W2 hybrid semantic retrieval, vectors.sqlite & /embeddings", () =
         vector: new Float32Array([0.8, 0.6, 0]),
       },
     ]);
-    expect(services.vectors.countByModel("text-embedding-3-small")).toBe(1);
+    expect(services.vectors.countEmbeddings("text-embedding-3-small")).toBe(1);
 
     // 删除 index.sqlite 并重启重建：vectors.sqlite 不受任何影响
     const paths = getVaultRuntimePaths(fs.realpathSync(vaultDir));
@@ -100,7 +100,7 @@ describe("v3.8 W2 hybrid semantic retrieval, vectors.sqlite & /embeddings", () =
 
     const reopened = createApp({ libraryRealDir: vaultDir });
     await reopened.services.documents.runSyncedScan("manual_calibrate");
-    expect(reopened.services.vectors.countByModel("text-embedding-3-small")).toBe(1);
+    expect(reopened.services.vectors.countEmbeddings("text-embedding-3-small")).toBe(1);
     reopened.services.embeddingQueue.dispose();
     (reopened.services.store as SqliteFtsReadModelStore).close();
   });
@@ -210,8 +210,8 @@ describe("v3.8 W2 hybrid semantic retrieval, vectors.sqlite & /embeddings", () =
     expect(testModelRes.ok).toBe(true);
     expect(testModelRes.model).toBe("mock-embed-v1");
 
-    const written = await services.embeddingQueue.syncIncremental();
-    expect(written).toBeGreaterThanOrEqual(1);
+    await services.embeddingQueue.syncIncremental();
+    expect(services.vectors.countEmbeddings("mock-embed-v1")).toBeGreaterThanOrEqual(1);
     const sentPayloads = mock.requests.flatMap((r) => r.input).join("\n");
     expect(sentPayloads).not.toContain("13800138000");
     expect(sentPayloads).toContain("[REDACTED_PHONE]");

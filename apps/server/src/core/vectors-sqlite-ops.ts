@@ -93,6 +93,10 @@ export class VectorsSqliteEngine {
     return this._closed;
   }
 
+  isReadOnly(): boolean {
+    return this._db.readonly;
+  }
+
   upsertEmbeddings(entries: readonly PassageEmbeddingUpsert[]): number {
     if (this._closed || entries.length === 0) return 0;
     const stmt = this._db.prepare(
@@ -155,6 +159,18 @@ export class VectorsSqliteEngine {
       }
     })();
     return total;
+  }
+
+  /** 单事务清空全部派生向量与坏段隔离记录（恢复备份后强制失效重建）。 */
+  deleteAllEmbeddings(): number {
+    if (this._closed || this._db.readonly) return 0;
+    let deleted = 0;
+    this._db.transaction(() => {
+      if (this._closed) return;
+      deleted = this._db.prepare("DELETE FROM passage_embeddings").run().changes;
+      this._db.prepare("DELETE FROM embedding_isolated_passages").run();
+    })();
+    return deleted;
   }
 
   /** 清理已不在当前有效列表中的旧文档向量（如文件被删除或加入黑名单排除）。 */
@@ -279,7 +295,7 @@ export class VectorsSqliteEngine {
     return missing;
   }
 
-  countByModel(modelId?: string): number {
+  countEmbeddings(modelId?: string): number {
     if (this._closed) return 0;
     if (modelId) {
       const row = this._db

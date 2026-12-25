@@ -39,6 +39,10 @@ export const AiStatusResponseSchema = z.strictObject({
   embedding_isolated_count: z.number().int().min(0).optional(),
   /** v3.8 W2：最近一次后台向量化整体错误摘要（无错误为 null）。 */
   embedding_last_error: z.string().nullable().optional(),
+  /** v3.8 W5：当前生效向量模型（或全库）已落库向量条数。 */
+  embedding_indexed_count: z.number().int().min(0).optional(),
+  /** v3.8 W5：后台增量向量同步是否正在执行中。 */
+  embedding_syncing: z.boolean().optional(),
 });
 export type AiStatusResponse = z.infer<typeof AiStatusResponseSchema>;
 
