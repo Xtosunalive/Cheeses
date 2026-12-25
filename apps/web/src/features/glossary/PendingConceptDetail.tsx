@@ -2,25 +2,17 @@ import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import { SidePanel, SidePanelSection } from "@/components/shell/SidePanel";
 import { SinglePageView } from "@/components/shell/SinglePageView";
-import { ApiClientError, apiClient } from "@/lib/api-client";
-import { queryKeys } from "@/lib/query-keys";
-import { toast } from "@/lib/toast";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ApiClientError } from "@/lib/api-client";
 import { Alert, Button, Card, Popconfirm, Spin, theme } from "antd";
-import { useEffect, useState } from "react";
 import { EvidenceSection } from "./CertifiedDetailSections";
 import { ConceptBasicsCard } from "./ConceptBasicsCard";
 import { KeyPointsCard, PropertiesCard } from "./ConceptEditorCards";
-import {
-  ChipListEditor,
-  type PropertyRow,
-  validateAndBuildConceptInput,
-} from "./ConceptFormFields";
-import { useConceptTypesQuery } from "./ConceptTypeField";
+import { ChipListEditor } from "./ConceptFormFields";
 import { DuplicateNameAlert } from "./DuplicateNameAlert";
 import { PendingDetailHeaderBar } from "./PendingDetailHeaderBar";
 import { PendingDomainSelect } from "./PendingDomainSelect";
 import { evidenceKey } from "./evidence-line";
+import { usePendingConceptConfirmForm } from "./usePendingConceptConfirmForm";
 
 export interface PendingConceptDetailProps {
   pendingKey: string;
@@ -33,6 +25,88 @@ export interface PendingConceptDetailProps {
   onTitleResolved?: (title: string) => void;
 }
 
+function PendingConceptErrorCard({
+  error,
+  mode,
+  onRejected,
+  onRetry,
+}: {
+  error: unknown;
+  mode: "page" | "drawer";
+  onRejected: () => void;
+  onRetry: () => void;
+}) {
+  const { token } = theme.useToken();
+  const isNotFound = error instanceof ApiClientError && error.status === 404;
+  return (
+    <div className="flex h-full items-center justify-center p-6">
+      <Card className="w-full max-w-[420px] text-center">
+        {isNotFound ? (
+          <>
+            <p className="mb-3" style={{ color: token.colorText }}>
+              该待确认概念不存在或已被处理。
+            </p>
+            <Button size="small" onClick={onRejected}>
+              {mode === "drawer" ? "关闭" : "返回概念库"}
+            </Button>
+          </>
+        ) : (
+          <QueryErrorState
+            error={error}
+            onRetry={onRetry}
+            compact
+            extraAction={{
+              label: mode === "drawer" ? "关闭" : "返回概念库",
+              onClick: onRejected,
+            }}
+          />
+        )}
+      </Card>
+    </div>
+  );
+}
+
+function PendingConceptActionButtons({
+  mode,
+  rejectPending,
+  confirmPending,
+  onReject,
+  onConfirm,
+}: {
+  mode: "page" | "drawer";
+  rejectPending: boolean;
+  confirmPending: boolean;
+  onReject: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <div className="flex shrink-0 items-center gap-2">
+      <Popconfirm
+        title="确认永久忽略该待确认概念？"
+        description="忽略后该候选将写入永久驳回记录，以后不会再出现。"
+        okText="永久忽略"
+        cancelText="取消"
+        okButtonProps={{ danger: true, loading: rejectPending }}
+        onConfirm={onReject}
+      >
+        <Button loading={rejectPending} disabled={confirmPending} data-testid="btn-reject-concept">
+          {rejectPending ? "处理中..." : "忽略"}
+        </Button>
+      </Popconfirm>
+      <Button
+        type="primary"
+        className={mode === "drawer" ? "flex-1" : undefined}
+        onClick={onConfirm}
+        loading={confirmPending}
+        disabled={rejectPending}
+        data-testid="btn-confirm-concept"
+      >
+        {confirmPending ? "落盘中..." : "确认并落盘"}
+      </Button>
+    </div>
+  );
+}
+
 export function PendingConceptDetail({
   pendingKey,
   mode = "page",
@@ -43,123 +117,15 @@ export function PendingConceptDetail({
   onOpenDocument,
   onTitleResolved,
 }: PendingConceptDetailProps) {
-  const queryClient = useQueryClient();
   const { token } = theme.useToken();
-  const detailQuery = useQuery({
-    queryKey: queryKeys.pendingConceptDetail(pendingKey),
-    queryFn: () => apiClient.getPendingConceptDetail(pendingKey),
+  const form = usePendingConceptConfirmForm({
+    pendingKey,
+    onConfirmed,
+    onRejected,
+    onTitleResolved,
   });
 
-  const [name, setName] = useState("");
-  const [conceptType, setConceptType] = useState<string | undefined>(undefined);
-  const [summary, setSummary] = useState("");
-  const [keyPoints, setKeyPoints] = useState<string[]>([""]);
-  const [aliases, setAliases] = useState<string[]>([]);
-  const [tags, setTags] = useState<string[]>([]);
-  const [propertyRows, setPropertyRows] = useState<PropertyRow[]>([]);
-  const [removedEvidenceKeys, setRemovedEvidenceKeys] = useState<string[]>([]);
-  // v2.0（ADR-095 ④）：所属知识域预填读侧推导的建议域；清空则确认时落默认域
-  const [domainIds, setDomainIds] = useState<string[]>([]);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  const conceptTypesQuery = useConceptTypesQuery();
-  const conceptTypes = conceptTypesQuery.data?.items ?? [];
-  const suggestedPropertyKeys =
-    conceptTypes.find((item) => item.key === conceptType)?.suggested_property_keys ?? [];
-
-  useEffect(() => {
-    if (!detailQuery.data) return;
-    setName(detailQuery.data.name);
-    setConceptType(undefined);
-    setDomainIds(detailQuery.data.suggested_domain_ids ?? []);
-    // M9 / v1.4：LLM 发现候选全量预填简介、要点与自由属性草稿（wikilink/手暂存无草稿回落空白）
-    setSummary(detailQuery.data.draft_summary ?? "");
-    const prefilledPoints = (detailQuery.data.draft_key_points ?? [])
-      .map((point) => point.trim())
-      .filter(Boolean);
-    setKeyPoints(prefilledPoints.length > 0 ? prefilledPoints : [""]);
-    // M9：同义归并采纳后并入主词的次词别名，作为确认表单别名预填
-    setAliases(detailQuery.data.suggested_aliases ?? []);
-    setTags([]);
-    const prefilledProperties: PropertyRow[] = Object.entries(
-      detailQuery.data.draft_properties ?? {},
-    ).map(([key, value], idx) => ({
-      id: `pending-prop-${idx}-${key}`,
-      key,
-      value: String(value),
-    }));
-    setPropertyRows(prefilledProperties);
-    setRemovedEvidenceKeys([]);
-    setErrorMsg(null);
-    onTitleResolved?.(detailQuery.data.name);
-  }, [detailQuery.data, onTitleResolved]);
-
-  const confirmMutation = useMutation({
-    mutationFn: apiClient.confirmConcept,
-    onSuccess: async (res) => {
-      await queryClient.invalidateQueries();
-      toast.success("概念已确认并落盘");
-      onConfirmed(res.concept.id);
-    },
-    onError: (err) => {
-      setErrorMsg(err instanceof ApiClientError ? err.message : "确认并落盘失败，请重试。");
-    },
-  });
-
-  const rejectMutation = useMutation({
-    mutationFn: apiClient.rejectConcept,
-    onSuccess: async () => {
-      await queryClient.invalidateQueries();
-      toast.info("已忽略该待确认概念");
-      onRejected();
-    },
-    onError: (err) => {
-      setErrorMsg(err instanceof ApiClientError ? err.message : "忽略失败，请重试。");
-    },
-  });
-
-  const handleConfirm = () => {
-    const validated = validateAndBuildConceptInput({
-      name,
-      type: conceptType,
-      summary,
-      keyPoints,
-      aliases,
-      tags,
-      propertyRows,
-    });
-    if (!validated.ok) {
-      setErrorMsg(validated.error);
-      return;
-    }
-    setErrorMsg(null);
-    const removedSet = new Set(removedEvidenceKeys);
-    const selectedEvidence =
-      removedSet.size > 0 && detailQuery.data
-        ? detailQuery.data.evidence
-            .filter((ev) => !removedSet.has(evidenceKey(ev)))
-            .map(({ document_id, relative_path, content_hash, locator, excerpt }) => ({
-              document_id,
-              relative_path,
-              content_hash,
-              locator,
-              excerpt,
-            }))
-        : undefined;
-    confirmMutation.mutate({
-      pending_key: pendingKey,
-      ...validated.data,
-      ...(selectedEvidence ? { evidence: selectedEvidence } : {}),
-      ...(domainIds.length > 0 ? { domain_ids: domainIds } : {}),
-    });
-  };
-
-  const handleReject = () => {
-    setErrorMsg(null);
-    rejectMutation.mutate({ pending_key: pendingKey });
-  };
-
-  if (detailQuery.isLoading) {
+  if (form.detailQuery.isLoading) {
     return (
       <div className="flex h-full min-h-[200px] items-center justify-center">
         <Spin />
@@ -168,81 +134,36 @@ export function PendingConceptDetail({
   }
 
   // AC-R7-07 诚实四态：按 ApiClientError.status 分流 404 与网络/服务错误，就近重试
-  if (detailQuery.isError || !detailQuery.data) {
-    const isNotFound =
-      detailQuery.error instanceof ApiClientError && detailQuery.error.status === 404;
+  if (form.detailQuery.isError || !form.detailQuery.data) {
     return (
-      <div className="flex h-full items-center justify-center p-6">
-        <Card className="w-full max-w-[420px] text-center">
-          {isNotFound ? (
-            <>
-              <p className="mb-3" style={{ color: token.colorText }}>
-                该待确认概念不存在或已被处理。
-              </p>
-              <Button size="small" onClick={onRejected}>
-                {mode === "drawer" ? "关闭" : "返回概念库"}
-              </Button>
-            </>
-          ) : (
-            <QueryErrorState
-              error={detailQuery.error}
-              onRetry={() => void detailQuery.refetch()}
-              compact
-              extraAction={{
-                label: mode === "drawer" ? "关闭" : "返回概念库",
-                onClick: onRejected,
-              }}
-            />
-          )}
-        </Card>
-      </div>
+      <PendingConceptErrorCard
+        error={form.detailQuery.error}
+        mode={mode}
+        onRejected={onRejected}
+        onRetry={() => void form.detailQuery.refetch()}
+      />
     );
   }
 
-  const data = detailQuery.data;
-  const removedSet = new Set(removedEvidenceKeys);
-  const visibleEvidence =
-    removedSet.size > 0
-      ? data.evidence.filter((ev) => !removedSet.has(evidenceKey(ev)))
-      : data.evidence;
+  const data = form.detailQuery.data;
+  const busy = form.confirmMutation.isPending || form.rejectMutation.isPending;
 
   const actionButtons = (
-    <div className="flex shrink-0 items-center gap-2">
-      <Popconfirm
-        title="确认永久忽略该待确认概念？"
-        description="忽略后该候选将写入永久驳回记录，以后不会再出现。"
-        okText="永久忽略"
-        cancelText="取消"
-        okButtonProps={{ danger: true, loading: rejectMutation.isPending }}
-        onConfirm={handleReject}
-      >
-        <Button
-          loading={rejectMutation.isPending}
-          disabled={confirmMutation.isPending}
-          data-testid="btn-reject-concept"
-        >
-          {rejectMutation.isPending ? "处理中..." : "忽略"}
-        </Button>
-      </Popconfirm>
-      <Button
-        type="primary"
-        className={mode === "drawer" ? "flex-1" : undefined}
-        onClick={handleConfirm}
-        loading={confirmMutation.isPending}
-        disabled={rejectMutation.isPending}
-        data-testid="btn-confirm-concept"
-      >
-        {confirmMutation.isPending ? "落盘中..." : "确认并落盘"}
-      </Button>
-    </div>
+    <PendingConceptActionButtons
+      mode={mode}
+      rejectPending={form.rejectMutation.isPending}
+      confirmPending={form.confirmMutation.isPending}
+      onReject={form.handleReject}
+      onConfirm={form.handleConfirm}
+    />
   );
 
   const editorSections = (
     <div className="flex flex-col gap-7" data-testid="pending-concept-detail">
-      {mode === "page" ? <SemanticPageTitle title={name || data.name} /> : null}
+      {mode === "page" ? <SemanticPageTitle title={form.name || data.name} /> : null}
       <PendingDetailHeaderBar
         data={data}
-        name={name}
+        name={form.name}
         mode={mode}
         actionButtons={actionButtons}
         onBackToOrigin={onBackToOrigin}
@@ -255,73 +176,73 @@ export function PendingConceptDetail({
         data-testid="confirm-excerpt-visibility-notice"
       />
 
-      {errorMsg ? (
+      {form.errorMsg ? (
         <div data-testid="pending-form-error">
-          <Alert type="error" showIcon title={errorMsg} />
+          <Alert type="error" showIcon title={form.errorMsg} />
         </div>
       ) : null}
 
-      <DuplicateNameAlert candidateName={name} candidateAliases={aliases} />
+      <DuplicateNameAlert candidateName={form.name} candidateAliases={form.aliases} />
 
       <ConceptBasicsCard
         nameInputId="pending-name-input"
-        name={name}
-        onNameChange={setName}
+        name={form.name}
+        onNameChange={form.setName}
         nameTestId="pending-name-input"
-        summary={summary}
-        onSummaryChange={setSummary}
+        summary={form.summary}
+        onSummaryChange={form.handleSummaryChange}
         summaryTestId="pending-summary-input"
-        conceptType={conceptType}
-        onConceptTypeChange={setConceptType}
-        conceptTypes={conceptTypes}
+        conceptType={form.conceptType}
+        onConceptTypeChange={form.setConceptType}
+        conceptTypes={form.conceptTypes}
         conceptTypeTestId="pending-type-select"
-        aliases={aliases}
-        onAliasesChange={setAliases}
+        aliases={form.aliases}
+        onAliasesChange={form.setAliases}
         aliasTestIdPrefix="pending-alias"
         showTagEditor={mode === "drawer"}
-        tags={tags}
-        onTagsChange={setTags}
+        tags={form.tags}
+        onTagsChange={form.setTags}
         tagTestIdPrefix="pending-tag"
         suggestedTags={suggestedTags}
         tagSuggestionLabel="来自原文标签"
       />
 
       {mode === "drawer" ? (
-        <PendingDomainSelect
-          value={domainIds}
-          onChange={setDomainIds}
-          disabled={confirmMutation.isPending || rejectMutation.isPending}
-        />
+        <PendingDomainSelect value={form.domainIds} onChange={form.setDomainIds} disabled={busy} />
       ) : null}
 
-      <KeyPointsCard items={keyPoints} onChange={setKeyPoints} addTestId="btn-add-keypoint" />
+      <KeyPointsCard
+        items={form.keyPoints}
+        onChange={form.setKeyPoints}
+        addTestId="btn-add-keypoint"
+      />
 
       <PropertiesCard
-        rows={propertyRows}
-        onChange={setPropertyRows}
-        suggestedKeys={suggestedPropertyKeys}
+        rows={form.propertyRows}
+        onChange={form.setPropertyRows}
+        suggestedKeys={form.suggestedPropertyKeys}
         addTestId="btn-add-property"
       />
 
       <EvidenceSection
-        evidence={visibleEvidence}
-        evidenceByDocument={removedSet.size > 0 ? undefined : data.evidence_by_document}
+        evidence={form.visibleEvidence}
+        evidenceByDocument={form.removedSet.size > 0 ? undefined : data.evidence_by_document}
         allSourcesRemoved={false}
         onOpenDocument={mode === "page" ? onOpenDocument : undefined}
-        onRemoveEvidence={(ev) => setRemovedEvidenceKeys((prev) => [...prev, evidenceKey(ev)])}
+        onRemoveEvidence={(ev) => form.setRemovedEvidenceKeys((prev) => [...prev, evidenceKey(ev)])}
         minEvidenceCount={1}
-        removeDisabled={confirmMutation.isPending || rejectMutation.isPending}
+        removeDisabled={busy}
         titleExtra={
           <span className="inline-flex items-center gap-2">
-            {removedSet.size > 0 ? (
+            {form.removedSet.size > 0 ? (
               <Button
                 type="link"
                 size="small"
                 className="h-auto! px-0! py-0!"
-                onClick={() => setRemovedEvidenceKeys([])}
+                onClick={() => form.setRemovedEvidenceKeys([])}
                 data-testid="btn-restore-pending-evidence"
               >
-                恢复已移除（{removedSet.size}）
+                恢复已移除（{form.removedSet.size}）
               </Button>
             ) : null}
             <span style={{ color: token.colorTextTertiary }}>确认后随概念页内嵌落盘</span>
@@ -343,26 +264,24 @@ export function PendingConceptDetail({
     </div>
   );
 
-  if (mode === "drawer") {
-    return editorSections;
-  }
+  if (mode === "drawer") return editorSections;
 
   return (
     <SinglePageView
       sidePanel={
         <SidePanel ariaLabel="所属知识域与标签">
-          <SidePanelSection title="所属知识域" count={domainIds.length}>
+          <SidePanelSection title="所属知识域" count={form.domainIds.length}>
             <PendingDomainSelect
-              value={domainIds}
-              onChange={setDomainIds}
+              value={form.domainIds}
+              onChange={form.setDomainIds}
               showLabel={false}
-              disabled={confirmMutation.isPending || rejectMutation.isPending}
+              disabled={busy}
             />
           </SidePanelSection>
-          <SidePanelSection title="标签" count={tags.length}>
+          <SidePanelSection title="标签" count={form.tags.length}>
             <ChipListEditor
-              items={tags}
-              onChange={setTags}
+              items={form.tags}
+              onChange={form.setTags}
               placeholder="输入标签后回车"
               addButtonLabel="标签"
               testIdPrefix="pending-tag"

@@ -30,20 +30,19 @@ import {
   relationTypeDisplayName,
 } from "@cheeses/shared";
 import type { CollabSqliteEngine } from "../../core/collab-sqlite-ops.js";
-import { isPendingDraftReadyToConfirm } from "../../core/command-pending.js";
 import type { CommandService } from "../../core/command.js";
-import { isPendingEvidenceQuarantined, stripIgnorePathSlashes } from "../../core/ignore-paths.js";
+import { stripIgnorePathSlashes } from "../../core/ignore-paths.js";
 import { loadOntologyFile } from "../../core/loader-truth.js";
 import { type ActorFilter, canActorSeeAuthor } from "../../core/member-source-dirs.js";
-import { resolveSuggestedDomainIds } from "../../core/pending-domain-suggestion.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import { normalizeIgnorePathPrefix, validateIgnorePathEntry } from "../../core/validator.js";
-import { createVisibleDocShortNamePredicate } from "../../core/visible-doc-link-filter.js";
 import { enrichConceptEvidence, groupEvidenceByDocument } from "./evidence-enrichment.js";
 import { getConceptObservabilityCore } from "./observability-service.js";
 import {
+  type ReadyL0AtLineLookup,
   batchConfirmPendingConceptsAction,
   batchRejectPendingConceptsAction,
+  getPendingConceptDetailAction,
   stashPendingConceptAction,
 } from "./pending-concepts-service.js";
 
@@ -51,11 +50,16 @@ export class OntologyService {
   private readonly store: ReadModelStore;
   private readonly command: CommandService;
   private readonly collab?: CollabSqliteEngine;
+  private readyL0AtLineLookup?: ReadyL0AtLineLookup;
 
   constructor(store: ReadModelStore, command: CommandService, collab?: CollabSqliteEngine) {
     this.store = store;
     this.command = command;
     this.collab = collab;
+  }
+
+  setReadyL0AtLineLookup(lookup: ReadyL0AtLineLookup): void {
+    this.readyL0AtLineLookup = lookup;
   }
 
   private pruneMatchingPendingConcepts(name: string, aliases: readonly string[]): void {
@@ -153,56 +157,12 @@ export class OntologyService {
   }
 
   getPendingConceptDetail(pendingKey: string, actor?: ActorFilter): PendingConceptDetailResponse {
-    const pending = this.store.getPendingConcept(this.resolvePendingKey(pendingKey));
-    const ignorePaths = this.store.getOntology().ignore_paths ?? [];
-    const isVisibleDoc = createVisibleDocShortNamePredicate(
-      this.store.documentsById,
-      ignorePaths,
+    return getPendingConceptDetailAction(
+      this.store,
+      this.resolvePendingKey(pendingKey),
       actor,
+      this.readyL0AtLineLookup,
     );
-    if (
-      !pending ||
-      !canActorSeeAuthor(actor, pending.owner_user_id) ||
-      ((pending.origin ?? "wikilink") === "wikilink" && isVisibleDoc(pending.name)) ||
-      isPendingEvidenceQuarantined(
-        pending.evidence,
-        ignorePaths,
-        (id) => this.store.getDocumentById(id)?.document,
-      )
-    ) {
-      throw new CheesesError(404, "NOT_FOUND", "未找到待确认概念候选，请刷新后重试。");
-    }
-
-    const enrichedEvidence = enrichConceptEvidence(this.store, pending.evidence, actor);
-    const piiTagged = pending.evidence.some(
-      (ev) => this.store.getDocumentById(ev.document_id)?.pii_tagged === true,
-    );
-    const draftSummary = (pending.draft_summary ?? "").trim();
-    const draftKeyPoints = (pending.draft_key_points ?? [])
-      .map((point) => point.trim())
-      .filter(Boolean);
-    const readyToConfirm = isPendingDraftReadyToConfirm(pending); // 单源就绪判据（ADR-096）
-    return {
-      pending_key: pending.pending_key,
-      name: pending.name,
-      certification: "pending",
-      evidence: enrichedEvidence,
-      evidence_by_document: groupEvidenceByDocument(enrichedEvidence),
-      ...(piiTagged ? { pii_tagged: true } : {}),
-      ...(draftSummary.length > 0 ? { draft_summary: pending.draft_summary } : {}),
-      ...(draftKeyPoints.length > 0 ? { draft_key_points: draftKeyPoints } : {}),
-      ...(Object.keys(pending.draft_properties ?? {}).length > 0
-        ? { draft_properties: pending.draft_properties ?? {} }
-        : {}),
-      ...((pending.origin === "llm_discovery" || pending.origin === "wikilink") &&
-      pending.draft_aliases &&
-      pending.draft_aliases.length > 0
-        ? { suggested_aliases: pending.draft_aliases }
-        : {}),
-      ready_to_confirm: readyToConfirm,
-      suggested_domain_ids: resolveSuggestedDomainIds(this.store, pending.evidence, actor),
-      owner_user_id: pending.owner_user_id ?? null,
-    };
   }
 
   async createConcept(

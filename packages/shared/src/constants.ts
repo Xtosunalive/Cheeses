@@ -156,6 +156,8 @@ export const API_PATHS = {
   DOCUMENT_REFERENCES: "/api/documents/:id/references",
   /** v3.7 W5（knowledge.pack）：按读者动态构造的「对照原文」只读知识包（零组返回空包）。 */
   DOCUMENT_EVIDENCE_PACK: "/api/documents/:id/evidence-pack",
+  /** v3.9 W3（ADR-129 / AC-R2-13）：按文档行号只读查询原段已就绪 L0 摘要（零额外调模）。 */
+  DOCUMENT_SUMMARY_AT_LINE: "/api/documents/:id/summary-at-line",
   DOCUMENT_ACKNOWLEDGE: "/api/documents/:id/acknowledge",
 
   SETTINGS: "/api/settings",
@@ -273,6 +275,8 @@ export const apiPathHelpers = {
   documentReferences: (id: string): string => `/api/documents/${encodeURIComponent(id)}/references`,
   documentEvidencePack: (id: string): string =>
     `/api/documents/${encodeURIComponent(id)}/evidence-pack`,
+  documentSummaryAtLine: (id: string): string =>
+    `/api/documents/${encodeURIComponent(id)}/summary-at-line`,
   documentAcknowledge: (id: string): string =>
     `/api/documents/${encodeURIComponent(id)}/acknowledge`,
   conceptById: (id: string): string => `/api/concepts/${encodeURIComponent(id)}`,

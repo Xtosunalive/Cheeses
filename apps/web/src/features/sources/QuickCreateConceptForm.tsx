@@ -2,23 +2,20 @@ import {
   ChipListEditor,
   ConceptTypeSelectField,
   DuplicateNameAlert,
-  KeyPointsEditor,
-  PropertiesEditor,
   type PropertyRow,
   SummaryField,
   useConceptTypesQuery,
-  useDetailTileStyle,
   validateAndBuildConceptInput,
 } from "@/features/glossary";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { isProposalQueuedResponse } from "@/lib/api-client-m17";
 import { notifyDuplicateWarningAuthors, useAuthorDisplay } from "@/lib/author-display";
-import { formatLocatorLabel } from "@/lib/obsidian";
 import { toast } from "@/lib/toast";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, Input, Tooltip, theme } from "antd";
-import { Plus } from "lucide-react";
+import { Alert, Button, Card, Input, theme } from "antd";
 import { useState } from "react";
+import { QuickCreateConceptExtraCards } from "./QuickCreateConceptExtraCards";
+import { useQuickCreateConceptL0Prefill } from "./useQuickCreateConceptL0Prefill";
 
 export interface QuickCreateConceptFormProps {
   initialName: string;
@@ -28,6 +25,10 @@ export interface QuickCreateConceptFormProps {
   contentHash: string;
   lineNo: number;
   excerpt: string;
+  evidence?: {
+    document_id?: string;
+    locator?: string;
+  };
   suggestedTags?: string[];
   onCreated: (conceptId: string, conceptName: string) => void;
   onCancel: () => void;
@@ -41,6 +42,7 @@ export function QuickCreateConceptForm({
   contentHash,
   lineNo,
   excerpt,
+  evidence,
   suggestedTags,
   onCreated,
   onCancel,
@@ -48,22 +50,27 @@ export function QuickCreateConceptForm({
   const queryClient = useQueryClient();
   const { token } = theme.useToken();
   const { displayAuthor } = useAuthorDisplay();
-  const tileStyle = useDetailTileStyle();
   const [name, setName] = useState(initialName);
   const [conceptType, setConceptType] = useState<string | undefined>(undefined);
-  const [summary, setSummary] = useState("");
   const [keyPoints, setKeyPoints] = useState<string[]>([""]);
   const [aliases, setAliases] = useState<string[]>([]);
   const [tags, setTags] = useState<string[]>([]);
   const [propertyRows, setPropertyRows] = useState<PropertyRow[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const prefillDocId = evidence?.document_id ?? documentId;
+  const { summary, handleSummaryChange } = useQuickCreateConceptL0Prefill({
+    documentId: prefillDocId,
+    lineNo,
+    locator: evidence?.locator,
+  });
+
   const conceptTypesQuery = useConceptTypesQuery();
   const conceptTypes = conceptTypesQuery.data?.items ?? [];
   const suggestedPropertyKeys =
     conceptTypes.find((item) => item.key === conceptType)?.suggested_property_keys ?? [];
 
-  const locator = `L${lineNo}`;
+  const locator = evidence?.locator ?? `L${lineNo}`;
 
   const createMutation = useMutation({
     mutationFn: apiClient.createConcept,
@@ -148,7 +155,11 @@ export function QuickCreateConceptForm({
             <DuplicateNameAlert candidateName={name} candidateAliases={aliases} />
           </div>
 
-          <SummaryField value={summary} onChange={setSummary} testId="quick-create-summary-input" />
+          <SummaryField
+            value={summary}
+            onChange={handleSummaryChange}
+            testId="quick-create-summary-input"
+          />
 
           <ConceptTypeSelectField
             value={conceptType}
@@ -180,91 +191,16 @@ export function QuickCreateConceptForm({
         </div>
       </Card>
 
-      <Card
-        size="small"
-        title={
-          <span>
-            核心要点<span style={{ color: token.colorError }}> *</span>
-            <span
-              className="ml-2 font-normal tabular-nums"
-              style={{ color: token.colorTextTertiary }}
-            >
-              （1–5 条）
-            </span>
-          </span>
-        }
-        extra={
-          <Tooltip title="添加要点" trigger={["hover", "focus"]}>
-            <Button
-              size="small"
-              aria-label="添加要点"
-              icon={<Plus />}
-              onClick={() => setKeyPoints((prev) => [...prev, ""])}
-              disabled={keyPoints.length >= 5}
-              data-testid="btn-add-quick-keypoint"
-            />
-          </Tooltip>
-        }
-      >
-        <KeyPointsEditor
-          items={keyPoints}
-          onChange={setKeyPoints}
-          hideLabel
-          testIdPrefix="quick-keypoint"
-        />
-      </Card>
-
-      <Card
-        size="small"
-        title={
-          <span>
-            自由属性
-            <span className="ml-2 font-normal" style={{ color: token.colorTextTertiary }}>
-              （选填，属性名唯一）
-            </span>
-          </span>
-        }
-        extra={
-          <Tooltip title="添加属性" trigger={["hover", "focus"]}>
-            <Button
-              size="small"
-              aria-label="添加属性"
-              icon={<Plus />}
-              onClick={() =>
-                setPropertyRows((prev) => [
-                  ...prev,
-                  { id: `prop-${Date.now()}-${prev.length}`, key: "", value: "" },
-                ])
-              }
-              data-testid="btn-add-quick-property"
-            />
-          </Tooltip>
-        }
-      >
-        <PropertiesEditor
-          rows={propertyRows}
-          onChange={setPropertyRows}
-          hideLabel
-          suggestedKeys={suggestedPropertyKeys}
-          testIdPrefix="quick-property"
-        />
-      </Card>
-
-      <Card
-        size="small"
-        title="自动绑定出处"
-        extra={<span style={{ color: token.colorTextTertiary }}>只读溯源，不改原文</span>}
-      >
-        <div className="space-y-1.5 p-3" style={tileStyle}>
-          <div className="flex items-center gap-2" style={{ color: token.colorTextSecondary }}>
-            <span>{relativePath}</span>
-            <span style={{ color: token.colorTextTertiary }}>{formatLocatorLabel(locator)}</span>
-          </div>
-          <p className="m-0" style={{ color: token.colorText }}>
-            {excerpt}
-          </p>
-        </div>
-      </Card>
+      <QuickCreateConceptExtraCards
+        keyPoints={keyPoints}
+        onKeyPointsChange={setKeyPoints}
+        propertyRows={propertyRows}
+        onPropertyRowsChange={setPropertyRows}
+        suggestedPropertyKeys={suggestedPropertyKeys}
+        relativePath={relativePath}
+        locator={locator}
+        excerpt={excerpt}
+      />
 
       <div
         className="sticky bottom-0 flex items-center gap-2 pt-3 pb-1"

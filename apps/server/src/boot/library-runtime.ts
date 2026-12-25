@@ -37,6 +37,7 @@ import {
   ConceptTypesService,
   DomainService,
   OntologyService,
+  type ReadyL0AtLineLookup,
   createConceptUpdatedAtResolver,
   createOntologyProjectionEnricher,
 } from "../domains/ontology/index.js";
@@ -262,6 +263,9 @@ export function createLibraryRuntime(
     assertDiscoveryIdle: () => {},
     isLocalOnlyMode: () => resolvedConfig.authMode === "disabled_local_only",
   });
+  const lookupReadyL0: ReadyL0AtLineLookup = (documentId, lineNo, actor) =>
+    readServices.summaryProjection.getReadyL0AtLine(documentId, lineNo, actor);
+  ontology.setReadyL0AtLineLookup(lookupReadyL0);
   // v3.7 W3（ADR-122）：云端白名单保存即核对持续许可——扩大（新增条目）立即持久作废
   // （恢复旧范围也不复活）；回调经许可文件存取（local-security-evidence）落地。
   // fix4：白名单保存无论持续许可存在与否都推进单次失效计数（ABA 防线）。

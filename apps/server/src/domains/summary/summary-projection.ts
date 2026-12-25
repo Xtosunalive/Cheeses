@@ -13,6 +13,7 @@ import { isDocumentVisibleToActor } from "../../core/document-visibility.js";
 import { isBlacklistedRelPath } from "../../core/ignore-paths.js";
 import { loadCurrentSource } from "../../core/loader-current-source.js";
 import type { LocalSecurityManager } from "../../core/local-security.js";
+import type { ActorFilter } from "../../core/member-source-dirs.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import type { VectorsSummaryOps } from "../../core/vectors-summary-ops.js";
 import { computePiiPolicyHash } from "../ai/index.js";
@@ -92,6 +93,37 @@ export class SummaryProjectionService {
       detailLevel,
       l1Gaps,
     });
+  }
+
+  getDocumentSummaryAtLine(
+    documentId: string,
+    lineNo: number,
+    auth: AuthContext,
+  ): ContextLayerSummary {
+    const passage = this.findPassageAtLine(documentId, lineNo);
+    if (!passage) {
+      return buildEmptyContextLayerSummary("", "no_match", "l0");
+    }
+    return this.getPassageSummary(passage.passage_id, auth, "l0");
+  }
+
+  getReadyL0AtLine(documentId: string, lineNo: number, actor?: ActorFilter): string | null {
+    const passage = this.findPassageAtLine(documentId, lineNo);
+    if (!passage) return null;
+    const resolved = this.resolveVerifiedPassage(passage.passage_id, (doc, ignorePaths) =>
+      isDocumentVisibleToActor(doc, actor, ignorePaths),
+    );
+    if (resolved.status !== "ok" || resolved.summaryStatus !== "ready" || !resolved.cached) {
+      return null;
+    }
+    const text = resolved.cached.l0_text.trim();
+    return text.length > 0 ? text : null;
+  }
+
+  private findPassageAtLine(documentId: string, lineNo: number) {
+    if (!Number.isInteger(lineNo) || lineNo < 1) return null;
+    const matches = this.deps.store.passages?.listByDocumentRange(documentId, lineNo, lineNo) ?? [];
+    return matches[0] ?? null;
   }
 
   getMcpPassageSummary(

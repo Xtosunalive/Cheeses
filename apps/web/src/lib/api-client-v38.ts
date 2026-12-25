@@ -53,6 +53,21 @@ export const v38ApiClient = {
     });
   },
 
+  /** GET /api/documents/:id/summary-at-line?line=N — 按文档 ID 与行号只读读取原段 L0 摘要。 */
+  getDocumentSummaryAtLine(
+    documentId: string,
+    line: number,
+    signal?: AbortSignal,
+  ): Promise<ContextLayerSummary> {
+    const url = withQuery(apiPathHelpers.documentSummaryAtLine(documentId), {
+      line: String(line),
+    });
+    return requestJson<ContextLayerSummary>(url, {
+      cache: "no-store",
+      signal,
+    });
+  },
+
   /** GET /api/settings/summary-consent — 查询增量摘要持续许可脱敏状态。 */
   getSummaryConsent(): Promise<SummaryConsentView> {
     return requestJson<SummaryConsentView>(API_PATHS.SETTINGS_SUMMARY_CONSENT);

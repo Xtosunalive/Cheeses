@@ -28,8 +28,8 @@ flowchart LR
   SCAN --> COL[".cheeses/collab.sqlite (2.3.0)\n协作权威 + v3.7 历史证据八表"]
   SCAN --> VEC[".cheeses/vectors.sqlite (v3.8 新)\nFloat32Array 向量 + L0/L1 派生缓存"]
   IDX & VEC --> PASS["domains/passages\n精确 FTS 硬短路 / 自然回忆向量补位"]
-  COL & VEC --> PROJ["L0/L1/L2 只读投影\n四时点权限 + 原文改写/排除即时失效"]
-  PASS & PROJ --> WEB["Web 搜索 / 数据源 / 设置试查"]
+  COL & VEC --> PROJ["L0/L1/L2 只读投影\n四时点权限 + 原文改写/排除即时失效\n+ v3.9 按行 L0 预填端口（ReadyL0AtLineLookup）"]
+  PASS & PROJ --> WEB["Web 搜索 / 数据源（#145 富渲染 + 划词预填）/ 概念库（待审预填）"]
   PASS & PROJ --> MCP["domains/mcp (9 只读工具)\npassage_exposure 目录授权 + 排除彻底隐藏"]
 ```
 
@@ -55,13 +55,13 @@ cheeses/
 │   ├── core/                            # 【Rule 1 禁导 domains/*】auth / policy(含 passage_exposure) / validator* / collab-sqlite-* / sqlite-* / vectors-sqlite*(v3.8) / command* / audit-chain / backup-fs / passage-parser
 │   ├── domains/                         # 【Rule 5 门面隔离 + Rule 5c 域间无环；W1 移除 assist/】
 │   │   ├── passages/                    # 【Rule 3 禁写】混合原段检索、共同线索与问题文件
-│   │   ├── summary/                     # 【Rule 3 禁写】L0/L1/L2 分层投影、按库增量许可与单飞队列
+│   │   ├── summary/                     # 【Rule 3 禁写】L0/L1/L2 分层投影（含按行只读 L0 预填）、按库增量许可与单飞队列
 │   │   ├── ai/                          # 【Rule 3 禁写】共用底座(ai_runs/llm-client/PiiGuard/model-config) + Embedding 增量队列（W1 移除旧概念发现与 Wiki 起草）
 │   │   ├── mcp/                         # 【Rule 3 禁写】9 只读工具（domains/mcp → domains/passages 单向只读边）+ 目录授权门 + 助手视角试查
-│   │   ├── documents/                   # 扫描回调链、自然引用、v3.7 历史证据采集/整理/只读知识包
-│   │   └── {org,ontology,governance,backup,discovery,search,system}/
-│   └── routes/                          # 薄 Hono 路由（≤200 行，全过 Rule 9；W1 移除 assist.ts）
-└── apps/web/src/features/               # 【Rule 5/6/7】search（默认落地页） / sources / glossary / governance / graph / settings
+│   │   ├── documents/                   # 扫描回调链（全库文档目标消歧注入 discovery）、自然引用、v3.7 历史证据采集/整理/只读知识包
+│   │   └── {org,ontology,governance,backup,discovery,search,system}/ # ontology 仅声明 ReadyL0AtLineLookup 端口由 boot 装配，守 Rule 5c 无环；search 退役 wakeupConcept
+│   └── routes/                          # 薄 Hono 路由（≤200 行，全过 Rule 9；v3.9 增只读 GET /api/documents/:id/summary-at-line、移 wakeup）
+└── apps/web/src/features/               # 【Rule 5/6/7】search（默认落地页） / sources（#145 AST 富渲染 + 划词 L0 预填） / glossary（待审 L0 预填，移 WakeupPanel） / governance / graph / settings
 ```
 
 ### 自动化守卫红线（`pnpm verify` 机器拦截）
