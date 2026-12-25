@@ -83,7 +83,7 @@ export function getDocumentDetailCore(
           documents: [{ document: runtimeDoc.document, content_markdown: contentMarkdown }],
           certifiedConcepts,
           decisions: store.getDecisions(),
-          isDocumentLinkTarget: createDocumentLinkTargetPredicate(store),
+          isDocumentLinkTarget: createDocumentLinkTargetPredicate(store, auth),
         })
         .documents.get(runtimeDoc.document.id);
 

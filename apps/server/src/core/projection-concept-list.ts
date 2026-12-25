@@ -17,16 +17,24 @@ import {
 } from "./projection-groups.js";
 import { buildPendingEntries, hasAnyExistingEvidenceDoc } from "./projection-pending-cards.js";
 import type { RuntimeRelation } from "./read-model.js";
+import { createVisibleDocShortNamePredicate } from "./visible-doc-link-filter.js";
 
 export function listPendingConceptsProjection(
-  source: Pick<ProjectionSource, "pendingConcepts" | "documentsById">,
+  source: Pick<ProjectionSource, "pendingConcepts" | "documentsById"> &
+    Partial<Pick<ProjectionSource, "getOntology">>,
   actor?: ActorFilter,
 ): PendingConcept[] {
+  const isVisibleDocShortName = createVisibleDocShortNamePredicate(
+    source.documentsById,
+    source.getOntology?.().ignore_paths ?? [],
+    actor,
+  );
   return [...source.pendingConcepts.values()]
     .filter(
       (item) =>
         canActorSeeAuthor(actor, item.owner_user_id) &&
-        hasAnyExistingEvidenceDoc(source.documentsById, item.evidence),
+        hasAnyExistingEvidenceDoc(source.documentsById, item.evidence) &&
+        !((item.origin ?? "wikilink") === "wikilink" && isVisibleDocShortName(item.name)),
     )
     .sort((a, b) => a.name.localeCompare(b.name));
 }

@@ -38,6 +38,7 @@ import { type ActorFilter, canActorSeeAuthor } from "../../core/member-source-di
 import { resolveSuggestedDomainIds } from "../../core/pending-domain-suggestion.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import { normalizeIgnorePathPrefix, validateIgnorePathEntry } from "../../core/validator.js";
+import { createVisibleDocShortNamePredicate } from "../../core/visible-doc-link-filter.js";
 import { enrichConceptEvidence, groupEvidenceByDocument } from "./evidence-enrichment.js";
 import { getConceptObservabilityCore } from "./observability-service.js";
 import {
@@ -152,14 +153,20 @@ export class OntologyService {
   }
 
   getPendingConceptDetail(pendingKey: string, actor?: ActorFilter): PendingConceptDetailResponse {
-    const resolvedKey = this.resolvePendingKey(pendingKey);
-    const pending = this.store.getPendingConcept(resolvedKey);
+    const pending = this.store.getPendingConcept(this.resolvePendingKey(pendingKey));
+    const ignorePaths = this.store.getOntology().ignore_paths ?? [];
+    const isVisibleDoc = createVisibleDocShortNamePredicate(
+      this.store.documentsById,
+      ignorePaths,
+      actor,
+    );
     if (
       !pending ||
       !canActorSeeAuthor(actor, pending.owner_user_id) ||
+      ((pending.origin ?? "wikilink") === "wikilink" && isVisibleDoc(pending.name)) ||
       isPendingEvidenceQuarantined(
         pending.evidence,
-        this.store.getOntology().ignore_paths,
+        ignorePaths,
         (id) => this.store.getDocumentById(id)?.document,
       )
     ) {

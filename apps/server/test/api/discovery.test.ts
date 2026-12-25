@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import {
   type Concept,
   DEFAULT_DOMAIN_ID,
@@ -5,10 +8,21 @@ import {
   type SourceDocument,
   normalizeTerm,
 } from "@cheeses/shared";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { closeSqliteHandlesInDir } from "../../../../vitest.setup.js";
+import { createApp } from "../../src/app.js";
 import { sha256Hex } from "../../src/core/loader-truth.js";
 import { buildRejectionDecision } from "../../src/core/normalize.js";
 import { RemarkWikilinkDiscoverer } from "../../src/domains/discovery/remark-wikilink-discoverer.js";
+
+const tmpDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tmpDirs.splice(0)) {
+    closeSqliteHandlesInDir(dir);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 function makeDoc(id: string, relativePath: string, content: string): SourceDocument {
   const hash = sha256Hex(content);
@@ -181,5 +195,13 @@ describe("domains/discovery RemarkWikilinkDiscoverer", () => {
     expect(links[0]?.start_offset).toBe(expectedOffset);
     expect(links[0]?.end_offset).toBe(expectedOffset + "[[真实概念]]".length);
     expect(links[0]?.column).toBe(expectedOffset + 1);
+  });
+
+  it("AC-R6-05: retired GET /api/concepts/:id/wakeup returns 404", async () => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cheeses-wakeup-404-")));
+    tmpDirs.push(dir);
+    const { app } = createApp({ libraryRealDir: dir, watcherEnabled: false });
+    const res = await app.request("/api/concepts/c-any/wakeup");
+    expect(res.status).toBe(404);
   });
 });

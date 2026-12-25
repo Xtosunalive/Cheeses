@@ -1,5 +1,6 @@
 import type { IgnorePathEntry } from "@cheeses/shared";
-import { isBlacklistedRelPath } from "../../core/ignore-paths.js";
+import { isDocumentVisibleToActor } from "../../core/document-visibility.js";
+import type { ActorFilter } from "../../core/member-source-dirs.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import type { DocumentSubpathIndex, ExtractedDocumentLink } from "./document-link-extract.js";
 import {
@@ -14,24 +15,22 @@ const EMPTY_SUBPATHS: DocumentSubpathIndex = {
 };
 
 /**
- * 基于 `ReadModelStore` 当前全库活跃文档与已排除路径集合，构造文档互链目标消歧谓词：
- * - 命中库内唯一 `.md` 目标（`status === "resolved"`）时返回 `true`，供发现层跳过进待确认桶；
- * - 重名歧义、未解析或仅命中排除路径时返回 `false`，不误吞也不泄漏排除目录信息。
+ * 基于 `ReadModelStore` 当前对读者可见的活跃文档集合，构造文档互链目标消歧谓词：
+ * - 仅纳入 `isDocumentVisibleToActor` 为 `true` 的文档，不混入不可见或排除路径，彻底消除存在性侧信道；
+ * - 命中可见唯一 `.md` 目标（`status === "resolved"`）时返回 `true`，重名歧义或未解析时返回 `false`。
  */
 export function createDocumentLinkTargetPredicate(
   store: Pick<ReadModelStore, "documentsById" | "getOntology">,
+  actor?: ActorFilter,
 ): (sourceRelativePath: string, rawTarget: string) => boolean {
   const ignorePaths: readonly IgnorePathEntry[] = store.getOntology().ignore_paths ?? [];
   const entries: LinkTargetCatalogEntry[] = [];
-  const excludedRelPaths = new Set<string>();
 
   for (const runtimeDoc of store.documentsById.values()) {
-    const doc = runtimeDoc.document;
-    if (doc.mount_status !== "mounted") continue;
-    if (doc.excluded_by_blacklist || isBlacklistedRelPath(doc.relative_path, ignorePaths)) {
-      excludedRelPaths.add(doc.relative_path);
+    if (!isDocumentVisibleToActor(runtimeDoc, actor, ignorePaths)) {
       continue;
     }
+    const doc = runtimeDoc.document;
     entries.push({
       document_id: doc.id,
       relative_path: doc.relative_path,
@@ -40,7 +39,7 @@ export function createDocumentLinkTargetPredicate(
     });
   }
 
-  const catalog = buildLinkTargetCatalog(entries, excludedRelPaths, true);
+  const catalog = buildLinkTargetCatalog(entries, new Set<string>(), true);
 
   return (sourceRelativePath: string, rawTarget: string): boolean => {
     const targetPath = rawTarget.trim();

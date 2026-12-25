@@ -165,7 +165,7 @@ export function buildDocumentListItems(
 
   const certifiedConcepts = listValidCertifiedConcepts(store);
   const decisions = store.getDecisions();
-  const isDocumentLinkTarget = createDocumentLinkTargetPredicate(store);
+  const isDocumentLinkTarget = createDocumentLinkTargetPredicate(store, actor);
 
   return docs.map((runtimeDoc) => {
     const doc = runtimeDoc.document;
