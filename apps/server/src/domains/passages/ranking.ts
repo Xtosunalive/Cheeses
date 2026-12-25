@@ -118,13 +118,7 @@ export function scorePassageCandidate(
       ? 1
       : 2;
 
-  const record = hydratePassageRecord(
-    row,
-    doc,
-    content,
-    matchMode,
-    recallSource === "semantic" ? "semantic" : undefined,
-  );
+  const record = hydratePassageRecord(row, doc, content, matchMode, recallSource);
   return {
     record: matchedAlias ? { ...record, matched_alias: matchedAlias } : record,
     semanticTier: recallSource === "semantic" ? 0 : 1,

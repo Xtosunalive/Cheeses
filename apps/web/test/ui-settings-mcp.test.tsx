@@ -48,6 +48,8 @@ vi.mock("@/lib/api-client", () => ({
     listDomains: vi.fn(),
     getAccessPolicy: vi.fn(),
     updateAccessPolicy: vi.fn(),
+    getDocumentsTree: vi.fn(),
+    getSettings: vi.fn(),
   },
 }));
 
@@ -95,6 +97,7 @@ function accessPolicyResponse(allowedDomainIds: string[] = [ENGINEERING_DOMAIN_I
     access_policy: {
       ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },
       mcp_exposure: { allowed_domain_ids: [...allowedDomainIds] },
+      passage_exposure: { enabled: false, allowed_dir_prefixes: [] },
     },
     migrated_from_legacy: false,
     ontology_version: 2,
@@ -230,6 +233,19 @@ describe("SPEC settings → MCP panel (v1.0 M10 / v1.3 ADR-073 / v2.0 M18 ADR-09
     vi.mocked(apiClient.listDomains).mockResolvedValue(DOMAINS);
     vi.mocked(apiClient.getAccessPolicy).mockReset();
     vi.mocked(apiClient.getAccessPolicy).mockResolvedValue(accessPolicyResponse());
+    vi.mocked(apiClient.getDocumentsTree).mockReset();
+    vi.mocked(apiClient.getDocumentsTree).mockResolvedValue({
+      tree: [],
+      items: [],
+      total: 0,
+      drifted_count: 0,
+    });
+    vi.mocked(apiClient.getSettings).mockReset();
+    vi.mocked(apiClient.getSettings).mockResolvedValue({
+      ontology_version: 2,
+      ignore_paths: [],
+      watcher_enabled: true,
+    });
     vi.mocked(apiClient.updateAccessPolicy).mockReset();
     vi.mocked(apiClient.updateAccessPolicy).mockImplementation(async (payload) => {
       const merged = accessPolicyResponse(
@@ -254,11 +270,14 @@ describe("SPEC settings → MCP panel (v1.0 M10 / v1.3 ADR-073 / v2.0 M18 ADR-09
     const panel = screen.getByTestId("settings-mcp-panel");
     // 等连接信息与开放范围清单就绪后再核对结构（加载态同样是单卡面板）
     await within(panel).findByTestId(`mcp-domain-checkbox-${INTERVIEW_DOMAIN_ID}`);
-    // 一卡一类（ADR-066 卡序：主视线优先，说明型靠后折叠）：开放范围 → 命名令牌 → 命中测试 → 只读工具
+    // 一卡一类（ADR-066 卡序：主视线优先，说明型靠后折叠）：
+    // 开放范围 → 开放给外部助手的目录 → 命名令牌 → 命中测试 → 助手视角试查 → 只读工具
     expectSettingsPanelBlocks(panel, [
       ["mcp-scope-card", "开放范围"],
+      ["mcp-passage-exposure-card", "开放给外部助手的目录"],
       ["mcp-tokens-card", "命名令牌"],
       ["mcp-check-card", "命中测试"],
+      ["mcp-preview-query-card", "助手视角试查"],
       ["mcp-tools-card", "只读工具"],
     ]);
   });

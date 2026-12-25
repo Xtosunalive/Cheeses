@@ -1,6 +1,11 @@
 import { apiClient } from "@/lib/api-client";
 import { passagesApiClient } from "@/lib/api-client-passages";
-import type { PassageRecord, SearchConceptHit, SearchDocumentHit } from "@cheeses/shared";
+import type {
+  PassageRecord,
+  PassageSearchDegradedReason,
+  SearchConceptHit,
+  SearchDocumentHit,
+} from "@cheeses/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type SearchScopeTab, hitToConceptDisplayNode } from "./search-workbench-helpers";
 import { useSearchWorkbenchPagination } from "./useSearchWorkbenchPagination";
@@ -23,6 +28,9 @@ export function useSearchWorkbench(initialQuery: string) {
   const [concepts, setConcepts] = useState<SearchConceptHit[]>([]);
   const [conceptsNextCursor, setConceptsNextCursor] = useState<string | null>(null);
   const [passages, setPassages] = useState<PassageRecord[]>([]);
+  const [passageDegradedReason, setPassageDegradedReason] = useState<
+    PassageSearchDegradedReason | undefined
+  >(undefined);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [cursorInvalidated, setCursorInvalidated] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -77,6 +85,7 @@ export function useSearchWorkbench(initialQuery: string) {
       setConcepts([]);
       setConceptsNextCursor(null);
       setPassages([]);
+      setPassageDegradedReason(undefined);
       sel.setSelectedConceptId("");
       sel.setSelectedPassageId("");
       setNextCursor(null);
@@ -100,6 +109,7 @@ export function useSearchWorkbench(initialQuery: string) {
     }
     setError(null);
     setCursorInvalidated(false);
+    setPassageDegradedReason(undefined);
 
     const searchCall = passagesApiClient.searchScoped
       ? passagesApiClient.searchScoped(
@@ -122,6 +132,7 @@ export function useSearchWorkbench(initialQuery: string) {
         setConcepts(searchRes.concepts ?? []);
         setConceptsNextCursor(searchRes.concepts_next_cursor ?? null);
         setPassages(passageRes.items);
+        setPassageDegradedReason(passageRes.degraded_reason);
         setNextCursor(passageRes.next_cursor);
         setCursorInvalidated(
           Boolean(searchRes.cursor_invalidated || passageRes.cursor_invalidated),
@@ -188,6 +199,7 @@ export function useSearchWorkbench(initialQuery: string) {
     conceptTypeLabelByKey: meta.conceptTypeLabelByKey,
     conceptDetailLoading: meta.conceptDetailLoading,
     passages,
+    passageDegradedReason,
     nextCursor,
     cursorInvalidated,
     loading,

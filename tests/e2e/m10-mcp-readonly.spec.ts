@@ -80,7 +80,10 @@ async function runPrecheck(
   // AntD Input.Search 的 data-testid 落在外层容器，实际输入框为内层 <input>；
   // AntD 对双字按钮文案自动插空格（「测试」渲染为「测 试」），按正则匹配
   await page.getByTestId("mcp-check-input").locator("input").fill(question);
-  await page.getByRole("button", { name: /测\s*试/ }).click();
+  await page
+    .getByTestId("mcp-check-card")
+    .getByRole("button", { name: /测\s*试/ })
+    .click();
   const status = page.getByTestId("mcp-check-status");
   await expect(status).toBeVisible();
   await expect(status).toHaveAttribute("data-status", expectedStatus);
