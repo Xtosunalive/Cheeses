@@ -237,13 +237,24 @@ describe("v3.9 W3 summary-at-line & pending draft_summary L0 prefill", () => {
     );
     expect(badLineNaN.status).toBe(422);
 
-    // 4. Unauthorized member accessing owner's private doc -> no_match
+    // Baseline: non-existent document -> empty no_match with empty passage_id
+    const missingDocRes = await app.request(
+      `${apiPathHelpers.documentSummaryAtLine("00000000-0000-4000-8000-000000000000")}?line=7`,
+      { headers: { cookie: memberCookie } },
+    );
+    expect(missingDocRes.status).toBe(200);
+    const missingDocPayload = ContextLayerSummarySchema.parse(await missingDocRes.json());
+    expect(missingDocPayload.status).toBe("no_match");
+    expect(missingDocPayload.passage_id).toBe("");
+
+    // 4. Unauthorized member accessing owner's private doc -> field-for-field identical to non-existent doc (no passage_id leak)
     const unauthPrivateRes = await app.request(
       `${apiPathHelpers.documentSummaryAtLine(privateDocId)}?line=7`,
       { headers: { cookie: memberCookie } },
     );
     expect(unauthPrivateRes.status).toBe(200);
-    expect(ContextLayerSummarySchema.parse(await unauthPrivateRes.json()).status).toBe("no_match");
+    const unauthPrivatePayload = ContextLayerSummarySchema.parse(await unauthPrivateRes.json());
+    expect(unauthPrivatePayload).toEqual(missingDocPayload);
 
     // Owner can read private doc L0
     const ownerPrivateRes = await app.request(
@@ -253,7 +264,7 @@ describe("v3.9 W3 summary-at-line & pending draft_summary L0 prefill", () => {
     expect(ownerPrivateRes.status).toBe(200);
     expect(ContextLayerSummarySchema.parse(await ownerPrivateRes.json()).status).toBe("ready");
 
-    // 5. Source file drift -> no_match
+    // 5. Source file drift -> field-for-field identical to non-existent doc
     const originalContent = fs.readFileSync(publicPath, "utf8");
     fs.writeFileSync(publicPath, `${originalContent}\n额外漂移内容\n`, "utf8");
     const driftedRes = await app.request(
@@ -261,16 +272,16 @@ describe("v3.9 W3 summary-at-line & pending draft_summary L0 prefill", () => {
       { headers: { cookie: ownerCookie } },
     );
     expect(driftedRes.status).toBe(200);
-    expect(ContextLayerSummarySchema.parse(await driftedRes.json()).status).toBe("no_match");
+    expect(ContextLayerSummarySchema.parse(await driftedRes.json())).toEqual(missingDocPayload);
 
-    // 6. Excluded directory -> no_match
+    // 6. Excluded directory -> field-for-field identical to non-existent doc (no passage_id leak)
     await services.ontology.addIgnorePath({ source_root: "default", path_prefix: "private" });
     const excludedRes = await app.request(
       `${apiPathHelpers.documentSummaryAtLine(privateDocId)}?line=7`,
       { headers: { cookie: ownerCookie } },
     );
     expect(excludedRes.status).toBe(200);
-    expect(ContextLayerSummarySchema.parse(await excludedRes.json()).status).toBe("no_match");
+    expect(ContextLayerSummarySchema.parse(await excludedRes.json())).toEqual(missingDocPayload);
   });
 
   it("read-only prefills pending concept draft_summary from ready L0 without persisting or changing ready_to_confirm", async () => {

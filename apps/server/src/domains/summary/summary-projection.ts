@@ -100,30 +100,35 @@ export class SummaryProjectionService {
     lineNo: number,
     auth: AuthContext,
   ): ContextLayerSummary {
-    const passage = this.findPassageAtLine(documentId, lineNo);
-    if (!passage) {
-      return buildEmptyContextLayerSummary("", "no_match", "l0");
-    }
-    return this.getPassageSummary(passage.passage_id, auth, "l0");
+    const hit = this.resolveVerifiedAtLine(documentId, lineNo, auth);
+    if (!hit) return buildEmptyContextLayerSummary("", "no_match", "l0");
+    return this.buildSummaryPayload({
+      passageId: hit.passageId,
+      citation: hit.citation,
+      source: hit.source,
+      cached: hit.cached,
+      status: hit.summaryStatus,
+      modelId: hit.modelId,
+      detailLevel: "l0",
+      l1Gaps: [],
+    });
   }
 
   getReadyL0AtLine(documentId: string, lineNo: number, actor?: ActorFilter): string | null {
-    const passage = this.findPassageAtLine(documentId, lineNo);
+    const hit = this.resolveVerifiedAtLine(documentId, lineNo, actor);
+    if (!hit || hit.summaryStatus !== "ready" || !hit.cached) return null;
+    const text = hit.cached.l0_text.trim();
+    return text.length > 0 ? text : null;
+  }
+
+  private resolveVerifiedAtLine(documentId: string, lineNo: number, actor?: ActorFilter) {
+    if (!Number.isInteger(lineNo) || lineNo < 1) return null;
+    const passage = this.deps.store.passages?.listByDocumentRange(documentId, lineNo, lineNo)[0];
     if (!passage) return null;
     const resolved = this.resolveVerifiedPassage(passage.passage_id, (doc, ignorePaths) =>
       isDocumentVisibleToActor(doc, actor, ignorePaths),
     );
-    if (resolved.status !== "ok" || resolved.summaryStatus !== "ready" || !resolved.cached) {
-      return null;
-    }
-    const text = resolved.cached.l0_text.trim();
-    return text.length > 0 ? text : null;
-  }
-
-  private findPassageAtLine(documentId: string, lineNo: number) {
-    if (!Number.isInteger(lineNo) || lineNo < 1) return null;
-    const matches = this.deps.store.passages?.listByDocumentRange(documentId, lineNo, lineNo) ?? [];
-    return matches[0] ?? null;
+    return resolved.status === "ok" ? { ...resolved, passageId: passage.passage_id } : null;
   }
 
   getMcpPassageSummary(

@@ -29,7 +29,7 @@ flowchart LR
   SCAN --> VEC[".cheeses/vectors.sqlite (v3.8 新)\nFloat32Array 向量 + L0/L1 派生缓存"]
   IDX & VEC --> PASS["domains/passages\n精确 FTS 硬短路 / 自然回忆向量补位"]
   COL & VEC --> PROJ["L0/L1/L2 只读投影\n四时点权限 + 原文改写/排除即时失效\n+ v3.9 按行 L0 预填端口（ReadyL0AtLineLookup）"]
-  PASS & PROJ --> WEB["Web 搜索 / 数据源（#145 富渲染 + 划词预填）/ 概念库（待审预填）"]
+  PASS & PROJ --> WEB["Web 搜索 / 数据源（#145 富渲染 + 划词预填）/ 概念库（待确认预填）"]
   PASS & PROJ --> MCP["domains/mcp (9 只读工具)\npassage_exposure 目录授权 + 排除彻底隐藏"]
 ```
 

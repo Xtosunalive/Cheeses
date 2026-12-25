@@ -60,13 +60,19 @@ function usePendingConfirmMutations(
   setErrorMsg: (msg: string | null) => void,
 ) {
   const queryClient = useQueryClient();
+  const invalidateExceptSelf = () => {
+    const selfKey = queryKeys.pendingConceptDetail(pendingKey);
+    queryClient.removeQueries({ queryKey: selfKey });
+    return queryClient.invalidateQueries({
+      predicate: (query) => !(query.queryKey[0] === selfKey[0] && query.queryKey[1] === selfKey[1]),
+    });
+  };
   const confirmMutation = useMutation({
     mutationFn: apiClient.confirmConcept,
     onSuccess: async (res) => {
-      queryClient.removeQueries({ queryKey: queryKeys.pendingConceptDetail(pendingKey) });
       toast.success("概念已确认并落盘");
       onConfirmed(res.concept.id);
-      await queryClient.invalidateQueries();
+      await invalidateExceptSelf();
     },
     onError: (err) => {
       setErrorMsg(err instanceof ApiClientError ? err.message : "确认并落盘失败，请重试。");
@@ -75,10 +81,9 @@ function usePendingConfirmMutations(
   const rejectMutation = useMutation({
     mutationFn: apiClient.rejectConcept,
     onSuccess: async () => {
-      queryClient.removeQueries({ queryKey: queryKeys.pendingConceptDetail(pendingKey) });
       toast.info("已忽略该待确认概念");
       onRejected();
-      await queryClient.invalidateQueries();
+      await invalidateExceptSelf();
     },
     onError: (err) => {
       setErrorMsg(err instanceof ApiClientError ? err.message : "忽略失败，请重试。");

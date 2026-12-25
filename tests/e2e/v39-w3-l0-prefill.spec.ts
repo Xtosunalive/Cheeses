@@ -65,6 +65,17 @@ async function startMockSummaryLlmServer() {
   };
 }
 
+async function ensureTheme(page: Page, targetDark: boolean): Promise<void> {
+  const toggle = page.getByTestId("action-toggle-theme");
+  await toggle.waitFor({ state: "visible", timeout: 15_000 });
+  for (let i = 0; i < 4; i++) {
+    const isDark = await page.evaluate(() => document.documentElement.classList.contains("dark"));
+    if (isDark === targetDark) return;
+    await toggle.click();
+    await page.waitForTimeout(150);
+  }
+}
+
 async function selectTermInLine(page: Page, lineNo: number, term: string): Promise<void> {
   await page.evaluate(
     ({ targetLine, targetTerm }) => {
@@ -190,6 +201,16 @@ test.describe("cheeses v3.9 W3 L0 简介预填浏览器冒烟（ADR-129 / AC-R2-
       await expect(page.getByTestId("quick-create-concept-form")).toBeVisible();
       const quickSummary = page.getByTestId("quick-create-summary-input");
       await expect(quickSummary).toHaveValue(EXPECTED_L0);
+      const shotDir = process.env.W3_SCREENSHOT_DIR;
+      if (shotDir) {
+        fs.mkdirSync(shotDir, { recursive: true });
+        await ensureTheme(page, false);
+        await page.waitForTimeout(350);
+        await page.screenshot({ path: path.join(shotDir, "w3-quick-create-l0-light.png") });
+        await ensureTheme(page, true);
+        await page.screenshot({ path: path.join(shotDir, "w3-quick-create-l0-dark.png") });
+        await ensureTheme(page, false);
+      }
       await quickSummary.fill(`${EXPECTED_L0}（手工微调）`);
       await page.getByTestId("btn-submit-quick-create-concept").click();
       await expect(page.getByTestId("quick-create-concept-form")).toBeHidden({ timeout: 10_000 });
@@ -214,6 +235,13 @@ test.describe("cheeses v3.9 W3 L0 简介预填浏览器冒烟（ADR-129 / AC-R2-
       await expect(page.getByTestId("pending-concept-detail")).toBeVisible();
       const pendingSummary = page.getByTestId("pending-summary-input");
       await expect(pendingSummary).toHaveValue(EXPECTED_L0);
+      if (shotDir) {
+        await ensureTheme(page, false);
+        await page.screenshot({ path: path.join(shotDir, "w3-pending-detail-l0-light.png") });
+        await ensureTheme(page, true);
+        await page.screenshot({ path: path.join(shotDir, "w3-pending-detail-l0-dark.png") });
+        await ensureTheme(page, false);
+      }
       await page.getByTestId("btn-confirm-concept").click();
       await expect(page.getByTestId("pending-concept-detail")).toBeHidden({ timeout: 10_000 });
 
