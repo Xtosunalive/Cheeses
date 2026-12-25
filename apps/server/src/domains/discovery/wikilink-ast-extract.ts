@@ -3,6 +3,19 @@ import type { WikilinkOccurrence } from "@cheeses/shared";
 const MAX_EXCERPT_CHARS = 300;
 const WIKILINK_REGEX = /(!?)\[\[([^[\]\r\n|]+?)(?:\|([^[\]\r\n]+?))?\]\]/g;
 
+/**
+ * 语法层纯判断：显式非概念双链目标（锚点/子路径 `#`、显式路径 `/` 或 `\`、显式 `.md` 后缀）
+ * 直接归回引用/渲染层，永不进入概念发现候选。
+ */
+function isNonConceptWikilinkTarget(rawTarget: string): boolean {
+  return (
+    rawTarget.includes("#") ||
+    rawTarget.includes("/") ||
+    rawTarget.includes("\\") ||
+    rawTarget.toLowerCase().endsWith(".md")
+  );
+}
+
 interface MdastPoint {
   readonly line: number;
   readonly column: number;
@@ -141,7 +154,7 @@ export function extractWikilinksFromMarkdown(
           }
         }
 
-        if (!isEmbed && rawTarget.length > 0 && !rawTarget.includes("#")) {
+        if (!isEmbed && rawTarget.length > 0 && !isNonConceptWikilinkTarget(rawTarget)) {
           if (line === undefined) {
             const fallback = computeFallbackLocation(textValue, match.index, pos);
             line = fallback.line;

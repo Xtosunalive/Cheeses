@@ -10,6 +10,7 @@ import {
   resolveEvidencePaths,
 } from "./projection-groups.js";
 import type { RuntimeDocument } from "./read-model.js";
+import { createVisibleDocShortNamePredicate } from "./visible-doc-link-filter.js";
 
 /**
  * 待确认候选卡片投影（v2.0 `M17` 增补，`ADR-095`；从 `read-model-projections.ts` 拆出
@@ -35,10 +36,18 @@ export function buildPendingEntries(
   actor?: ActorFilter,
 ): CardWithMeta[] {
   const ignorePaths = source.getOntology().ignore_paths;
+  const isVisibleDocShortName = createVisibleDocShortNamePredicate(
+    source.documentsById,
+    ignorePaths,
+    actor,
+  );
   const entries: CardWithMeta[] = [];
 
   const resolveDoc = (docId: string) => source.documentsById.get(docId)?.document;
   for (const pending of source.pendingConcepts.values()) {
+    if ((pending.origin ?? "wikilink") === "wikilink" && isVisibleDocShortName(pending.name)) {
+      continue;
+    }
     if (isPendingEvidenceQuarantined(pending.evidence, ignorePaths, resolveDoc)) {
       continue;
     }

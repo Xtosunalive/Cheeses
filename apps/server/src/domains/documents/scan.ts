@@ -3,6 +3,10 @@ import type { CommandService } from "../../core/command.js";
 import { realignStoredEvidencePaths } from "../../core/concept-evidence-paths.js";
 import { loadSourcesFile } from "../../core/loader-truth.js";
 import type { ReadModelStore } from "../../core/read-model.js";
+import {
+  createVisibleDocShortNamePredicate,
+  isHiddenWikilinkPending,
+} from "../../core/visible-doc-link-filter.js";
 import type { DiscovererPort } from "../discovery/index.js";
 import { resolveMissingAndMovedDocuments, scanEligibleDocumentEntries } from "./scan-entries.js";
 import { buildScanLibrarySummary, formatSkippedSummaryMessage } from "./scan-summary.js";
@@ -92,11 +96,19 @@ export async function scanLibraryCore(
       process.stderr.write(skippedLog);
     }
 
+    const isVisibleDocShortName = createVisibleDocShortNamePredicate(
+      store.documentsById,
+      ignorePaths,
+    );
+    const visiblePendingConcepts = [...store.pendingConcepts.values()].filter(
+      (pending) => !isHiddenWikilinkPending(pending, isVisibleDocShortName),
+    );
+
     return buildScanLibrarySummary({
       scannedDocs: scanned.scannedRelPathSet.size,
       activeDocuments: store.listDocuments().map((d) => d.document),
       conceptRecords: store.conceptsById.values(),
-      pendingConcepts: store.pendingConcepts.values(),
+      pendingConcepts: visiblePendingConcepts,
       ignorePaths,
       resolveDoc: (docId) => store.getDocumentById(docId)?.document,
       autoRemovedDocs,

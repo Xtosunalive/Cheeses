@@ -1,5 +1,6 @@
 import type {
   AliasGlossaryEntry,
+  IgnorePathEntry,
   PendingConcept,
   SearchConceptHit,
   SearchDocumentHit,
@@ -18,6 +19,10 @@ import {
   matchesExactQueryTokens,
   tokenizeQuery,
 } from "./sqlite-fts.js";
+import {
+  createVisibleDocShortNamePredicate,
+  isHiddenWikilinkPending,
+} from "./visible-doc-link-filter.js";
 
 /**
  * ⌘K aggregate search (contract 07 §2.2), read-only over the derived index.
@@ -31,7 +36,10 @@ export interface SearchableStore {
   readonly documentsById: Map<string, RuntimeDocument>;
   readonly conceptsById: Map<string, RuntimeConcept>;
   readonly pendingConcepts: Map<string, PendingConcept>;
-  readonly getOntology?: () => { readonly alias_glossary: readonly AliasGlossaryEntry[] };
+  readonly getOntology?: () => {
+    readonly alias_glossary: readonly AliasGlossaryEntry[];
+    readonly ignore_paths?: readonly IgnorePathEntry[];
+  };
 }
 
 export function conceptHitFromRecord(record: RuntimeConcept, rawQuery: string): SearchConceptHit {
@@ -146,12 +154,20 @@ export function searchReadModel(
   }
 
   // 2) Pending candidates (in-memory derived buffer) join by name; merged with disk hits.
+  const isVisibleDocShortName = createVisibleDocShortNamePredicate(
+    source.documentsById,
+    source.getOntology?.().ignore_paths ?? [],
+    actor,
+  );
   const variantLowers = queryVariants.map((v) => v.trim().toLowerCase()).filter(Boolean);
   for (const pending of source.pendingConcepts.values()) {
     if (concepts.length >= limit) {
       break;
     }
     if (!canActorSeeAuthor(actor, pending.owner_user_id)) {
+      continue;
+    }
+    if (isHiddenWikilinkPending(pending, isVisibleDocShortName)) {
       continue;
     }
     const nameLower = pending.name.toLowerCase();

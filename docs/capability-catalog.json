@@ -1064,11 +1064,16 @@
         {
           "file": "apps/server/src/domains/documents/document-link-predicate.ts",
           "text": "createDocumentLinkTargetPredicate"
+        },
+        {
+          "file": "apps/server/src/core/visible-doc-link-filter.ts",
+          "text": "createVisibleDocShortNamePredicate"
         }
       ],
       "protected_paths": [
         "apps/server/src/domains/discovery",
         "apps/server/src/core/normalize.ts",
+        "apps/server/src/core/visible-doc-link-filter.ts",
         "apps/server/src/domains/documents/scanner.ts",
         "apps/server/src/domains/documents/document-link-predicate.ts",
         "packages/shared/src/normalize.ts"
