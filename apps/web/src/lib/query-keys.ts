@@ -25,7 +25,6 @@ export const queryKeys = {
   settings: ["settings"] as const,
   concepts: (query?: Partial<ListConceptsQuery>) => ["concepts", query ?? {}] as const,
   conceptDetail: (id: string) => ["concept-detail", id] as const,
-  conceptWakeup: (id: string) => ["concept-wakeup", id] as const,
   pendingConceptDetail: (pendingKey: string) => ["pending-concept-detail", pendingKey] as const,
   /** GET /api/documents/tree：键含 dir_path / drifted_only / include_blacklisted 全量筛选。 */
   documentsTree: (query?: DocumentsTreeQueryKey) => ["documents-tree", query ?? {}] as const,

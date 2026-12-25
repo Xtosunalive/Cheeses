@@ -17,6 +17,7 @@ export interface DiscoverInput {
   readonly documents: readonly DiscoverDocumentInput[];
   readonly certifiedConcepts: readonly Concept[];
   readonly decisions: readonly DecisionEntry[];
+  readonly isDocumentLinkTarget?: (sourceRelativePath: string, rawTarget: string) => boolean;
 }
 
 export interface DiscoveredDocumentResult {

@@ -16,7 +16,6 @@ import { runGoldenScenario5 } from "./api-sections/golden-scenario-5.js";
 import { runGoldenScenarios34 } from "./api-sections/golden-scenarios-3-4.js";
 import { runM4IndexSelfHealSuite } from "./api-sections/m4-index-selfheal.js";
 import { runM4SearchSuite } from "./api-sections/m4-search.js";
-import { runM4WakeupSuite } from "./api-sections/m4-wakeup.js";
 import { runM5SyncBlacklistSuite } from "./api-sections/m5-sync-blacklist.js";
 import { runM6HomonymGroupingSmokeSuite } from "./api-sections/m6-homonym-grouping-smoke.js";
 import {
@@ -147,10 +146,9 @@ export async function runApiE2E(): Promise<{
   }
 
   // -------------------------------------------------------------------------
-  // M4新增段：⌘K 搜索 / FTS5 反向唤醒 / 索引三态自愈（各自独立隔离库）
+  // M4新增段：⌘K 搜索 / 索引三态自愈（各自独立隔离库）
   // -------------------------------------------------------------------------
   await runM4SearchSuite(runCase);
-  await runM4WakeupSuite(runCase);
   await runM4IndexSelfHealSuite(runCase);
 
   // -------------------------------------------------------------------------

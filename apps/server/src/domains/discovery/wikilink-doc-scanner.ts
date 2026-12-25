@@ -25,8 +25,9 @@ export function scanDocumentWikilinks(input: {
   readonly lookupIndex: WikilinkLookupIndex;
   readonly decisions: readonly DecisionEntry[];
   readonly pendingByKey: Map<string, PendingBucket>;
+  readonly isDocumentLinkTarget?: (sourceRelativePath: string, rawTarget: string) => boolean;
 }): DiscoveredDocumentResult {
-  const { doc, wikilinks, lookupIndex, decisions, pendingByKey } = input;
+  const { doc, wikilinks, lookupIndex, decisions, pendingByKey, isDocumentLinkTarget } = input;
   const ambiguousWikilinks: DocumentAmbiguousWikilink[] = [];
   const seenAmbiguous = new Set<string>();
   const mentionsByEntity = new Map<
@@ -120,6 +121,10 @@ export function scanDocumentWikilinks(input: {
     }
 
     if (isRejectedConcept(decisions, wl.target, doc.id, doc.content_hash)) {
+      continue;
+    }
+
+    if (isDocumentLinkTarget?.(doc.relative_path, wl.target)) {
       continue;
     }
 

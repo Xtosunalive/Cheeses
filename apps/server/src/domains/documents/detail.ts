@@ -9,6 +9,7 @@ import type { ReadModelStore } from "../../core/read-model.js";
 import { extractSourceTags } from "../../core/source-tags.js";
 import type { DiscovererPort } from "../discovery/index.js";
 import { resolveDocumentDetailDomainAndPolicy } from "./detail-domain-policy.js";
+import { createDocumentLinkTargetPredicate } from "./document-link-predicate.js";
 import { buildDocumentMentionsProjection } from "./document-mentions.js";
 import { listValidCertifiedConcepts } from "./scanner.js";
 
@@ -82,6 +83,7 @@ export function getDocumentDetailCore(
           documents: [{ document: runtimeDoc.document, content_markdown: contentMarkdown }],
           certifiedConcepts,
           decisions: store.getDecisions(),
+          isDocumentLinkTarget: createDocumentLinkTargetPredicate(store),
         })
         .documents.get(runtimeDoc.document.id);
 

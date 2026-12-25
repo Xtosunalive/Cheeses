@@ -2,9 +2,8 @@ import { z } from "zod";
 import { CertificationSchema } from "../entities.js";
 
 /**
- * M4 contracts for the global floating ⌘K aggregate search (contract 07 §2.2) and the
- * FTS5 reverse wakeup of historical document fragments (AC-R4-05). Both are read-only
- * queries served from the derived SQLite/FTS5 index — never from the YAML/Markdown truth.
+ * M4 contracts for the global floating ⌘K aggregate search (contract 07 §2.2).
+ * Read-only queries served from the derived SQLite/FTS5 index — never from the YAML/Markdown truth.
  */
 
 /** Canonical evidence locator format, e.g. "L5" / "L20" (contract 06 §五). */
@@ -86,21 +85,3 @@ export const SearchResponseSchema = z.strictObject({
   cursor_invalidated: z.boolean().optional(),
 });
 export type SearchResponse = z.infer<typeof SearchResponseSchema>;
-
-// GET /api/concepts/:id/wakeup
-export const WakeupSuggestionSchema = z.strictObject({
-  document_id: z.string().min(1),
-  source_root: z.string().min(1),
-  relative_path: z.string().min(1),
-  title: z.string(),
-  locator: LocatorSchema,
-  excerpt: z.string(),
-});
-export type WakeupSuggestion = z.infer<typeof WakeupSuggestionSchema>;
-
-export const ConceptWakeupResponseSchema = z.strictObject({
-  concept_id: z.string().min(1),
-  name: z.string().min(1),
-  suggestions: z.array(WakeupSuggestionSchema),
-});
-export type ConceptWakeupResponse = z.infer<typeof ConceptWakeupResponseSchema>;

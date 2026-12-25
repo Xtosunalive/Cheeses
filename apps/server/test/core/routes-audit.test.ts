@@ -91,9 +91,9 @@ async function requestMountedRoute(app: AppType, route: MountedRoute): Promise<R
   });
 }
 
-// M4 stage 3 promotion: search & wakeup are mounted as read-only GET routes,
-// so their API_PATHS entries joined the expected mounted set below (sentinel removed).
-const EXPECTED_GET_PATHS = [API_PATHS.SEARCH, API_PATHS.CONCEPT_WAKEUP] as const;
+// M4 stage 3 promotion: search is mounted as a read-only GET route,
+// so its API_PATHS entry joined the expected mounted set below (sentinel removed).
+const EXPECTED_GET_PATHS = [API_PATHS.SEARCH] as const;
 
 // 「声明即必挂」基线（M8 收口恢复全量）。唯一例外是 M10 过渡期豁免，见下方用例内
 // `M10_TRANSITION_PENDING`：自收紧设计（`routes/mcp.ts` 落地即自动失效），非永久豁免。
@@ -227,7 +227,7 @@ describe("routes audit (API_PATHS single source & duplicate mount guard)", () =>
     expect(blocking).toEqual([]);
   });
 
-  it("mounts the M4 read-only queries (search & wakeup) with the GET method", () => {
+  it("mounts the M4 read-only queries (search) with the GET method", () => {
     const { routes } = mountAuditedApp();
     for (const expectedGetPath of EXPECTED_GET_PATHS) {
       const methods = routes

@@ -19,7 +19,6 @@ import { ConceptObservabilityTab } from "./ConceptObservabilityTab";
 import { ConceptPropertiesTab } from "./ConceptPropertiesTab";
 import { ConceptTermsTab } from "./ConceptTermsTab";
 import type { ConflictProposalContext } from "./ConflictDialog";
-import { WakeupPanel } from "./WakeupPanel";
 import { evidenceKey } from "./evidence-line";
 
 export interface CertifiedDetailMainSectionsProps {
@@ -155,16 +154,6 @@ export function CertifiedDetailMainSections({
               </Button>
             ) : undefined
           }
-          extraContent={
-            <WakeupPanel
-              conceptId={data.concept.id}
-              detail={data}
-              onConflict={onConflict}
-              onOpenDocument={(docId, lineNo) =>
-                onOpenDocument(docId, lineNo, { id: data.concept.id, name: data.concept.name })
-              }
-            />
-          }
         />
       ) : null}
 
@@ -249,13 +238,7 @@ export function CertifiedDetailMainSections({
             {
               key: "assets",
               label: <span data-testid="concept-tab-assets">资产</span>,
-              children: (
-                <ConceptAssetsTab
-                  data={data}
-                  onOpenDocument={onOpenDocument}
-                  onConflict={onConflict}
-                />
-              ),
+              children: <ConceptAssetsTab data={data} onOpenDocument={onOpenDocument} />,
             },
             {
               key: "graph",

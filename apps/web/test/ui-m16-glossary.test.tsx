@@ -52,7 +52,6 @@ vi.mock("@/lib/api-client", () => ({
     getGraph: vi.fn(),
     updateConcept: vi.fn(),
     patchDocumentAuthor: vi.fn(),
-    wakeup: vi.fn(),
     listPendingRelations: vi.fn(),
   },
 }));
@@ -382,11 +381,6 @@ describe("SPEC v2.0 M16 Glossary IA, 7 Tabs, Steward & Author Isolation (ADR-090
       concept: CONCEPT_DETAIL.concept,
       file_sha256: "sha256:file-2",
       ontology_version: 3,
-    });
-    vi.mocked(apiClient.wakeup).mockResolvedValue({
-      concept_id: "c-token",
-      name: "Token",
-      suggestions: [],
     });
   });
 

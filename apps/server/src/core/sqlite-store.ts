@@ -6,7 +6,6 @@ import {
   type AiRun,
   type ConceptGroupBy,
   type ConceptStatusFilter,
-  type ConceptWakeupResponse,
   type DecisionEntry,
   type GraphResponse,
   type ListConceptsResponse,
@@ -49,7 +48,7 @@ import {
 } from "./sqlite-pending-projection.js";
 import { loadReadOnlySnapshotIntoHost, runRebuildFromDisk } from "./sqlite-rebuild.js";
 import { SCHEMA_META_KEYS, SYNC_LOGS_DEFAULT_LIMIT } from "./sqlite-schema.js";
-import { searchReadModel, wakeupConcept } from "./sqlite-search.js";
+import { searchReadModel } from "./sqlite-search.js";
 import { SqliteProposalStoreBase } from "./sqlite-store-proposals.js";
 
 /**
@@ -361,13 +360,9 @@ export class SqliteFtsReadModelStore extends SqliteProposalStoreBase implements 
     return graphProjection(this, options);
   }
 
-  // --- Search & wakeup (FTS5) ---
+  // --- Search (FTS5) ---
 
   search(query: SearchQuery, actor?: ActorFilter): SearchResponse {
     return searchReadModel(this, this.engine, query, this.snippetSanitizer ?? undefined, actor);
-  }
-
-  wakeup(conceptId: string, actor?: ActorFilter): ConceptWakeupResponse {
-    return wakeupConcept(this, this.engine, conceptId, actor);
   }
 }

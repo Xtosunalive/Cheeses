@@ -279,7 +279,7 @@ describe("v2.0 M16 Wave 1 contracts, member_source_dirs, author isolation & acti
     }
   });
 
-  it("isolates documents, pending_concepts, synonym_clusters, pending_relations, search & wakeup by actor", async () => {
+  it("isolates documents, pending_concepts, synonym_clusters, pending_relations & search by actor", async () => {
     const vault = createTempVault("cheeses-m16-iso-");
     const { services } = createApp({
       libraryRealDir: vault.realDir,
@@ -363,20 +363,6 @@ describe("v2.0 M16 Wave 1 contracts, member_source_dirs, author isolation & acti
 
       const aliceSearch = services.store.search({ q: "领域驱动设计", limit: 10 }, aliceAuth);
       expect(aliceSearch.documents.map((d) => d.id)).toEqual(["doc-a"]);
-
-      const createdConcept = await services.command.createConcept(
-        {
-          name: "领域驱动设计",
-          aliases: [],
-          summary: "一种软件建模方法论",
-          key_points: ["以通用语言为核心"],
-          tags: [],
-          properties: {},
-        },
-        aliceAuth,
-      );
-      const wakeupAlice = services.store.wakeup(createdConcept.concept.id, aliceAuth);
-      expect(wakeupAlice.suggestions.map((s) => s.document_id)).toEqual(["doc-a"]);
     } finally {
       services.collab.close();
     }

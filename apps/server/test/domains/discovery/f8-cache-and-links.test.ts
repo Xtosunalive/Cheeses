@@ -152,4 +152,29 @@ describe("F8 AST wikilink cache & behavioral invariants", () => {
     });
     expect(extractSpy).toHaveBeenCalledTimes(5002);
   });
+
+  it("re-evaluates isDocumentLinkTarget predicate even when AST extraction cache hits", () => {
+    const discoverer = new RemarkWikilinkDiscoverer();
+    const extractSpy = vi.spyOn(discoverer, "extractWikilinks");
+    const content = "参考 [[TargetNote]] 与 [[RealConcept]]。";
+    const doc = makeDoc("doc-pred", "notes/a.md", content);
+
+    const first = discoverer.discover({
+      documents: [{ document: doc, content_markdown: content }],
+      certifiedConcepts: [],
+      decisions: [],
+      isDocumentLinkTarget: () => false,
+    });
+    expect(extractSpy).toHaveBeenCalledTimes(1);
+    expect(first.pendingConcepts.map((p) => p.name).sort()).toEqual(["RealConcept", "TargetNote"]);
+
+    const second = discoverer.discover({
+      documents: [{ document: doc, content_markdown: content }],
+      certifiedConcepts: [],
+      decisions: [],
+      isDocumentLinkTarget: (_src, target) => target === "TargetNote",
+    });
+    expect(extractSpy).toHaveBeenCalledTimes(1);
+    expect(second.pendingConcepts.map((p) => p.name)).toEqual(["RealConcept"]);
+  });
 });

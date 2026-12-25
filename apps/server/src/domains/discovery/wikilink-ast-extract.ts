@@ -1,7 +1,7 @@
 import type { WikilinkOccurrence } from "@cheeses/shared";
 
 const MAX_EXCERPT_CHARS = 300;
-const WIKILINK_REGEX = /\[\[([^[\]\r\n|]+?)(?:\|([^[\]\r\n]+?))?\]\]/g;
+const WIKILINK_REGEX = /(!?)\[\[([^[\]\r\n|]+?)(?:\|([^[\]\r\n]+?))?\]\]/g;
 
 interface MdastPoint {
   readonly line: number;
@@ -120,30 +120,29 @@ export function extractWikilinksFromMarkdown(
       let match = WIKILINK_REGEX.exec(textValue);
       while (match !== null) {
         const rawMatch = match[0];
-        const rawTarget = match[1]?.trim() ?? "";
-        const rawAlias = match[2]?.trim();
+        const isEmbed = match[1] === "!";
+        const rawTarget = match[2]?.trim() ?? "";
+        const rawAlias = match[3]?.trim();
 
-        if (rawTarget.length > 0) {
-          let startOffset: number | undefined;
-          let endOffset: number | undefined;
-          let line: number;
-          let column: number | undefined;
+        let startOffset: number | undefined;
+        let endOffset: number | undefined;
+        let line: number | undefined;
+        let column: number | undefined;
 
-          if (rawSlice !== undefined && nodeStartOffset !== undefined) {
-            const foundIdx = rawSlice.indexOf(rawMatch, rawSearchCursor);
-            if (foundIdx !== -1) {
-              startOffset = nodeStartOffset + foundIdx;
-              endOffset = startOffset + rawMatch.length;
-              rawSearchCursor = foundIdx + rawMatch.length;
-              const loc = offsetToLineColumn(lineStarts, startOffset);
-              line = loc.line;
-              column = loc.column;
-            } else {
-              const fallback = computeFallbackLocation(textValue, match.index, pos);
-              line = fallback.line;
-              column = fallback.column;
-            }
-          } else {
+        if (rawSlice !== undefined && nodeStartOffset !== undefined) {
+          const foundIdx = rawSlice.indexOf(rawMatch, rawSearchCursor);
+          if (foundIdx !== -1) {
+            startOffset = nodeStartOffset + foundIdx;
+            endOffset = startOffset + rawMatch.length;
+            rawSearchCursor = foundIdx + rawMatch.length;
+            const loc = offsetToLineColumn(lineStarts, startOffset);
+            line = loc.line;
+            column = loc.column;
+          }
+        }
+
+        if (!isEmbed && rawTarget.length > 0 && !rawTarget.includes("#")) {
+          if (line === undefined) {
             const fallback = computeFallbackLocation(textValue, match.index, pos);
             line = fallback.line;
             column = fallback.column;

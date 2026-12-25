@@ -222,7 +222,6 @@ export function EvidenceSection({
   minEvidenceCount = 0,
   removeDisabled = false,
   emptyText = "暂无关联来源文档（手动新建概念）",
-  extraContent,
   titleExtra,
 }: {
   evidence: EvidenceWithStatus[];
@@ -235,8 +234,6 @@ export function EvidenceSection({
   minEvidenceCount?: number;
   removeDisabled?: boolean;
   emptyText?: string;
-  /** Renders below the evidence list inside the same frame (FTS5 wakeup panel). */
-  extraContent?: ReactNode;
   titleExtra?: ReactNode;
 }) {
   const { token } = theme.useToken();
@@ -382,8 +379,6 @@ export function EvidenceSection({
               />
             </div>
           )}
-
-          {extraContent}
         </div>
       </div>
     </section>
