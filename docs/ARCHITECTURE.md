@@ -1,21 +1,21 @@
-# ARCHITECTURE.md — cheeses 单仓架构与技术栈总览（`v3.10 后台收敛、黑名单免许可与按需即时 AI`）
+# ARCHITECTURE.md — cheeses 单仓架构与技术栈总览（`v3.11 概念出处防腐化保鲜与 MCP 可用闭环`）
 
-> **定位与更新节奏**：本文件让**只打开 `cheeses` 单仓的新 AI 会话**无需读取外部控台仓 `D`，即可完整掌握 `v3.10`（轨道 A：模型槽位 3 合 2、删除「语义编译」子页、权限心智 5 合 2（2A 黑名单制）、整链退役 `v3.7` 重型历史证据链路、摘要与简介预填全面转 `1A` 按需即时生成 + 哈希缓存，零新表、零 DDL 迁移）的产品定位、三 SQLite 物理分区、模块边界与自动化守卫红线。
-> **单源纪律**：本文件**在轨道 A 架构换版时同步更新**；需求剧本、存储不变量、交互与 MCP 契约、ADR 台账以 [`docs/contracts/`](./contracts/) 4 份活契约与当期版本切片 [`docs/releases/v3.10.md`](./releases/v3.10.md) 为唯一真身。
+> **定位与更新节奏**：本文件让**只打开 `cheeses` 单仓的新 AI 会话**无需读取外部控台仓 `D`，即可完整掌握 `v3.11`（轨道 A：概念出处确定性漂移检测 + 列表「仅看需更新」轻量筛选 + 证据区原地 Diff 一键保鲜 + MCP 鲜度透传；复用 `GET /api/audit/logs?category=mcp_query` 实现 MCP 调用只读观测 + 退役合并旧 `McpCheckCard` 为统一试查 + 纯只读官方 CLI/项目级 `.mcp.json` 片段接入；概念详情低频双 Tab 合并为「记录」；零新表、零后台队列、零新增依赖）的产品定位、三 SQLite 物理分区、模块边界与自动化守卫红线。
+> **单源纪律**：本文件**在轨道 A 架构换版时同步更新**；需求剧本、存储不变量、交互与 MCP 契约、ADR 台账以 [`docs/contracts/`](./contracts/) 4 份活契约与当期版本切片 [`docs/releases/v3.11.md`](./releases/v3.11.md) 为唯一真身。
 
 ---
 
 ## 一、产品定位、多端分工与演进边界（`00 / 01`）
 
-- **定位**：原始 Markdown 永久只读，正式概念与关系经人确认落盘，MCP 严格只读。`v3.10`（`ADR-132`）彻底收敛后台复杂度：移除重型后台 LLM 队列、云端目录白名单与独立持续许可开关，全站 AI 送模统一只认「全局排除目录（黑名单）+ PII 隐私脱敏」；语义向量索引随 Embedding 模型保存自动静默增量运行；原段摘要与概念简介预填全面转向「1A 按需即时生成 + 哈希缓存」。
+- **定位**：原始 Markdown 永久只读，正式概念与关系经人确认落盘，MCP 严格只读。`v3.10`（`ADR-132`）收敛了后台队列与权限心智；`v3.11`（`ADR-133`）沿第一性原理补齐「认知层防腐化保鲜」与「MCP 可用闭环」——用确定性哈希/行内容比对发现出处漂移并透传给人类与外部助手，复用既有审计日志看清 MCP 真实调用与拦截，全程零新表、零后台队列。
 - **多端分工（4+1 顶层主入口：`搜索 → 数据源 → 概念库 → 图谱` + 底部 `设置`，0 新增顶层导航）**：
-  - **`搜索`（第一主入口兼默认落地页）**：`<Segmented>` 切换 `全部 | 文档 | 原段 | 概念`；精确编号/版本（`exactTokens.length > 0`）硬短路走 FTS（100% 零噪零幻觉），自然回忆接 `.cheeses/vectors.sqlite` 向量混合补位（原段卡仅区分「精准匹配 / 语义补全」，不暴露裸分值，端点故障显式提示降级）；原段卡提供按需折叠「AI 摘要」（点开命中缓存秒出，未命中现场生成眼前一段 L0/L1 并缓存，失败出中文提示 + 重试）与 100% L2 原文行号回源；右栏保留只读文档检查器（**`v3.10` 整链移除 `v3.7`「对照原文」**）。
-  - **`数据源`**：作者隔离（`member_source_dirs[]`，直访他人 `404`）、文档属性折叠与真实行号、正反向自然引用、按文件汇总的「问题文件」视图与 `#145` Obsidian 风格只读富渲染（远程图点击加载、本地附件占位、概念浮卡、行号定位、搜索高亮、划词沉淀与源码切换）；划词新建概念抽屉在配好对话模型且文档未排除时自动静默按需生成 L0 简介草稿（缓存秒出/现场生成 1–2 秒，用户先打字作废，旁留「重新生成」纯图标）；**`v3.10` 移除引用区「对照原文」**。
-  - **`概念库`（手工版 Glossary，本版冻结维护）**：保留左域树（含底部「概念类型 / 别名词典」全库配置）、双 Tab「概念｜关联资产」、概念详情 7 Tab、组卡/表格/分组多视角与去噪后的 AST 双链待审；待确认概念打开瞬间同步接入 1A 按需即时 L0 简介预填与「重新生成」纯图标。
+  - **`搜索`（第一主入口兼默认落地页）**：`<Segmented>` 切换 `全部 | 文档 | 原段 | 概念`；精确编号/版本（`exactTokens.length > 0`）硬短路走 FTS（100% 零噪零幻觉），自然回忆接 `.cheeses/vectors.sqlite` 向量混合补位（原段卡仅区分「精准匹配 / 语义补全」，不暴露裸分值）；原段卡提供按需折叠「AI 摘要」（命中缓存秒出，未命中现场生成眼前一段 L0/L1 并缓存）与 100% L2 原文行号回源。
+  - **`数据源`**：作者隔离（`member_source_dirs[]`，直访他人 `404`）、文档属性折叠与真实行号、正反向自然引用、按文件汇总的「问题文件」视图与 `#145` Obsidian 风格只读富渲染；概念浮卡同步透出异常鲜度点（正常零噪声）；划词新建概念抽屉保留 1A 按需 L0 预填。
+  - **`概念库`（手工版 Glossary + `v3.11` 防腐化保鲜）**：列表顶栏增「仅看需更新」轻量筛选开关，正常概念零噪声、仅异常概念亮琥珀/红点；概念详情 Tab 由 7 项收敛为 6 项（`ConceptActivityTab + ConceptObservabilityTab →`「记录」Tab）；既有「关联资料/证据」区内嵌新旧原文 Diff 对比与「更新定位 / 重新生成简介（人审落盘）」，零新增 Tab；待确认概念保留 1A 按需 L0 预填。
   - **`图谱`**：全库只读 SVG 图谱总览 + 1 跳高亮 + 轻浮卡（永 0 未确认边）。
-  - **`设置`（`v3.10` 从 7 项瘦身至 6 项）**：**`模型与索引`**（2 槽位：对话模型 + 语义检索模型 Embedding，配好保存即自动开启静默增量向量索引，并入向量索引状态与「立即更新」）→ `隐私保护`（PII 脱敏）→ `MCP`（多命名令牌 + 独立保留按库「目录授权树」与「助手视角试查」）→ `账号与组织` → `备份与恢复` → `运行日志`（**整链删除「语义编译」子页及后台 LLM 队列与白名单卡**）。
-  - **外部 AI 客户端（MCP）**：`stdio` / `Streamable HTTP /mcp`，`Rule 8a` 锁定 **9 只读工具**（旧 7 概念工具 + `search_passages` / `get_passage_context`），叠加按库目录授权 `passage_exposure`（默认关）与主动排除彻底隐藏；**`v3.10` 同步清空 MCP `l1_gaps` 证据缺口依赖**。
-- **明确不做**：Python、AGPL-3.0 代码、OpenViking 进程强绑定、`sqlite-vec` 原生 C++ 扩展、后台批量 LLM 摘要/证据整理队列、云端 AI 目录白名单、新增 SQLite DDL 迁移、MCP 写回、自动改写原始 `.md`、删除手工概念库/双链/图谱/9 MCP 工具。
+  - **`设置`（6 项）**：`模型与索引`（2 槽位 + Embedding 静默增量索引）→ `隐私保护`（PII 脱敏）→ **`MCP`**（开放范围 + 目录授权树 + 多命名令牌 + **统一试查〔退役合并 `McpCheckCard`〕** + **最近 50 条调用只读观测〔复用 `GET /api/audit/logs?category=mcp_query`〕** + **官方 CLI / 只读 `.mcp.json` 片段接入** + 9 只读工具折叠清单）→ `账号与组织` → `备份与恢复` → `运行日志`。
+  - **外部 AI 客户端（MCP）**：`stdio` / `Streamable HTTP /mcp`，`Rule 8a` 锁定 **9 只读工具**，叠加按库目录授权 `passage_exposure`（默认关）与主动排除彻底隐藏；**`v3.11` 在概念只读返回中透传确定性鲜度状态（`fresh / source_changed / source_deleted`）**。
+- **明确不做**：Python、AGPL-3.0 代码、后台重型 LLM 推理/保鲜队列、新增 SQLite DDL 迁移、新增冗余审计接口、服务端写本机任意项目目录的 `.mcp.json` 或跨客户端全局配置注入、MCP 写回、自动改写原始 `.md`。
 
 ---
 
@@ -24,13 +24,16 @@
 ```mermaid
 flowchart LR
   MD["原始 Markdown（永久只读）"] --> SCAN["单 Watcher + 扫描回调链\n1.引用刷新 → 2.向量增量（Embedding 已配即静默运行）"]
-  SCAN --> IDX[".cheeses/index.sqlite\n文档/原段/FTS5/双链"]
+  SCAN --> IDX[".cheeses/index.sqlite\n文档/原段/FTS5/双链/ai_audit_logs"]
   SCAN --> VEC[".cheeses/vectors.sqlite\nFloat32Array 向量 + L0/L1 按需哈希缓存"]
-  COL[".cheeses/collab.sqlite (2.3.0 零新 DDL)\n协作权威 + 旧证据表只读容错保留"]
+  COL[".cheeses/collab.sqlite (2.3.0 零新 DDL)\n协作权威 + 旧表只读容错保留"]
   IDX & VEC --> PASS["domains/passages\n精确 FTS 硬短路 / 自然回忆向量补位"]
   IDX & VEC --> SUM["domains/summary（1A 按需即时生成 + 哈希缓存）\nignore_paths 黑名单 + PiiGuard + 单飞去重"]
-  PASS & SUM --> WEB["Web 搜索（按需摘要）/ 数据源（#145 + 划词预填）/ 概念库（待确认预填）"]
-  PASS & SUM --> MCP["domains/mcp (9 只读工具)\npassage_exposure 目录授权 + 排除隐藏（零 l1_gaps）"]
+  MD -.->|"只读行比对"| FRESH["domains/ontology（v3.11）\nevidence-freshness-pure + 保鲜重绑（L1 串行写）"]
+  IDX --> FRESH
+  PASS & SUM & FRESH --> WEB["Web 搜索 / 数据源 / 概念库（仅看需更新 + 原地 Diff + 记录 Tab）/ 设置 MCP（统一试查 + 近 50 条调用观测 + 只读 CLI）"]
+  PASS & SUM & FRESH --> MCP["domains/mcp (9 只读工具)\npassage_exposure 目录授权 + 概念鲜度透传 + 排除隐藏"]
+  IDX -.->|"GET /api/audit/logs?category=mcp_query"| WEB
 ```
 
 - **物理存储分区（`.cheeses/` 强制 `.gitignore`，切库全隔离）**：
@@ -50,19 +53,20 @@ flowchart LR
 
 ```text
 cheeses/
-├── packages/shared/src/                 # Zod v4 共享契约（2 模型槽位 / 按需摘要请求与响应 / passages / mcp；W1 移除 evidence*）
+├── packages/shared/src/                 # Zod v4 共享契约（2 模型槽位 / 按需摘要 / passages / mcp；v3.11 新增 api/concept-freshness.ts）
 ├── apps/server/src/
-│   ├── boot/                            # 库运行态装配（移除 evidence-capture/organize 与 summary-queue 后台回调）
+│   ├── boot/                            # 库运行态装配（单 Watcher 扫描回调 + 按需摘要端口注入）
 │   ├── core/                            # 【Rule 1 禁导 domains/*】auth / policy（2A 黑名单 + MCP passage_exposure）/ collab-sqlite* / vectors-sqlite* / command* / audit-chain
 │   ├── domains/                         # 【Rule 5 门面隔离 + Rule 5c 域间无环】
 │   │   ├── passages/                    # 【Rule 3 禁写】混合原段检索、共同线索与问题文件
-│   │   ├── summary/                     # 【Rule 3 禁写】1A 按需即时生成 + 哈希缓存（summary-ondemand + summary-projection，移除 summary-queue/consent 与 l1_gaps）
+│   │   ├── summary/                     # 【Rule 3 禁写】1A 按需即时生成 + 哈希缓存（summary-ondemand + summary-projection）
 │   │   ├── ai/                          # 【Rule 3 禁写】共用底座（ai_runs/llm-client/PiiGuard/2 槽位 model-config）+ Embedding 静默增量队列
-│   │   ├── mcp/                         # 【Rule 3 禁写】9 只读工具 + 目录授权门 + 助手视角试查（清空 l1_gaps）
-│   │   ├── documents/                   # 扫描回调链、自然引用、文档详情（W1 移除全部 evidence-* 文件）
-│   │   └── {org,ontology,governance,backup,discovery,search,system}/ # ontology 经 boot 注入按需/缓存 L0 端口，守 Rule 5c 无环
-│   └── routes/                          # 薄 Hono 路由（≤200 行，全过 Rule 9；W1 移 evidence-pack/organize/summary-queue，W3 增按需生成路由）
-└── apps/web/src/features/               # 【Rule 5/6/7】search（按需折叠摘要，移对照原文） / sources（#145 + 划词按需预填，移对照原文） / glossary（待审按需预填） / graph / settings（6 项，移 AiDiscoveryPanel）
+│   │   ├── mcp/                         # 【Rule 3 禁写】9 只读工具（透传概念鲜度）+ 目录授权门 + 助手视角试查
+│   │   ├── documents/                   # 扫描回调链、自然引用、文档详情
+│   │   ├── ontology/                    # 概念/域/关系 + v3.11 evidence-freshness-pure / evidence-freshness-service（经 boot 注入按需 L0 端口）
+│   │   └── {org,governance,backup,discovery,search,system}/ # system 复用 GET /api/audit/logs?category=mcp_query 供 MCP 观测
+│   └── routes/                          # 薄 Hono 路由（≤200 行，全过 Rule 9；v3.11 仅新增 POST /api/concepts/:id/evidence/refresh）
+└── apps/web/src/features/               # 【Rule 5/6/7】search / sources（#145 + 异常鲜度浮卡）/ glossary（仅看需更新 + EvidenceSection Diff + 记录 Tab）/ graph / settings（6 项；MCP 统一试查 + 调用观测 + 只读 CLI/.mcp.json）
 ```
 
 ### 自动化守卫红线（`pnpm verify` 机器拦截）
