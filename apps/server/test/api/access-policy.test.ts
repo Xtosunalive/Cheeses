@@ -156,25 +156,25 @@ describe("GET/PATCH /api/settings/access-policy（契约 07 §2.1/§2.2）", () 
   });
 
   it("PATCH 字段级部分更新 + 原子写盘 + 不递增 ontology_version + 同事务重算门禁列", async () => {
-    const { app, services, vault, interviewDocId } = await seedInterviewWorld();
+    const { app, services, vault, domainId, interviewDocId } = await seedInterviewWorld();
     const before = GetAccessPolicyResponseSchema.parse(
       (await jsonRequest(app, "GET", "/api/settings/access-policy")).json,
     );
     const res = await jsonRequest(app, "PATCH", "/api/settings/access-policy", {
-      ai_processing: { allowed_dir_prefixes: ["面试"] },
+      mcp_exposure: { allowed_domain_ids: [domainId] },
     });
     expect(res.status).toBe(200);
     const parsed = UpdateAccessPolicyResponseSchema.parse(res.json);
-    expect(parsed.access_policy.ai_processing.allowed_dir_prefixes).toEqual(["面试"]);
-    // 未提供的子块保持不变（字段级合并）
-    expect(parsed.access_policy.mcp_exposure).toEqual(before.access_policy.mcp_exposure);
+    expect(parsed.access_policy.mcp_exposure.allowed_domain_ids).toEqual([domainId]);
+    // 未提供的子块保持不变（字段级合并，且保留原有 ai_processing）
+    expect(parsed.access_policy.ai_processing).toEqual(before.access_policy.ai_processing);
     // 不递增 ontology_version（契约 06 §四：策略修改非 +1 触发项）
     expect(parsed.ontology_version).toBe(before.ontology_version);
 
     // 真身落盘：access_policy 写入 ontology.yaml
     const disk = fs.readFileSync(path.join(vault.realDir, "ontology/ontology.yaml"), "utf8");
     expect(disk).toContain("access_policy");
-    expect(disk).toContain("allowed_dir_prefixes");
+    expect(disk).toContain(domainId);
 
     // 2A 纯黑名单口径：非黑名单文档 ai_batch_allowed 均为 1
     const interviewDoc = services.store.getDocumentById(interviewDocId);
@@ -183,19 +183,33 @@ describe("GET/PATCH /api/settings/access-policy（契约 07 §2.1/§2.2）", () 
     expect(otherDoc?.ai_batch_allowed).toBe(1);
   });
 
-  it("VAL-07 校验分支：穿越/绝对路径/系统硬排除目录/默认域/未知域/未知文档 一律 422；strict 未知字段 422", async () => {
+  it("PATCH 传入已废止的 ai_processing 返回 422 校验错误且不写盘（ADR-132）", async () => {
+    const { app, vault } = await seedInterviewWorld();
+    const ontologyPath = path.join(vault.realDir, "ontology/ontology.yaml");
+    const diskBefore = fs.readFileSync(ontologyPath, "utf8");
+
+    const res = await jsonRequest(app, "PATCH", "/api/settings/access-policy", {
+      ai_processing: { allowed_dir_prefixes: ["notes"] },
+    });
+    expect(res.status).toBe(422);
+
+    const diskAfter = fs.readFileSync(ontologyPath, "utf8");
+    expect(diskAfter).toBe(diskBefore);
+  });
+
+  it("VAL-07 校验分支：穿越/绝对路径/系统硬排除目录/默认域/未知域 一律 422；strict 未知字段 422", async () => {
     const { app, services } = await seedInterviewWorld();
     const cases: Array<[string, unknown]> = [
-      ["目录穿越", { ai_processing: { allowed_dir_prefixes: ["../escape"] } }],
-      ["绝对路径", { ai_processing: { allowed_dir_prefixes: ["/etc/passwd"] } }],
-      ["系统硬排除目录", { ai_processing: { allowed_dir_prefixes: ["concepts"] } }],
-      ["隐藏目录段", { ai_processing: { allowed_dir_prefixes: [".obsidian/x"] } }],
+      ["passage 目录穿越", { passage_exposure: { allowed_dir_prefixes: ["../escape"] } }],
+      ["passage 绝对路径", { passage_exposure: { allowed_dir_prefixes: ["/etc/passwd"] } }],
+      ["passage 系统硬排除目录", { passage_exposure: { allowed_dir_prefixes: ["concepts"] } }],
+      ["passage 隐藏目录段", { passage_exposure: { allowed_dir_prefixes: [".obsidian/x"] } }],
       [
         "MCP 默认域",
         { mcp_exposure: { allowed_domain_ids: ["d0000001-0000-4000-8000-000000000001"] } },
       ],
       ["MCP 未知域", { mcp_exposure: { allowed_domain_ids: ["d-ghost"] } }],
-      ["未知文档引用", { ai_processing: { allowed_doc_ids: ["doc-ghost"] } }],
+      ["ai_processing 已废止", { ai_processing: { allowed_doc_ids: ["doc-ghost"] } }],
       ["strict 未知字段", { unexpected: true }],
     ];
     for (const [label, body] of cases) {

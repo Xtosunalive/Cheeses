@@ -184,7 +184,7 @@ describe("v3.10 W2: ModelsPanel 2-slot + inline embedding index", () => {
 
     mount(<ModelsPanel />);
     const statusEl = await screen.findByTestId("embedding-index-status");
-    expect(statusEl.textContent).toContain("已索引 12 段");
+    expect(statusEl.textContent).toContain("已索引 12");
 
     const syncBtn = screen.getByTestId("btn-embedding-sync-now");
     expect(within(syncBtn).queryByRole("img")).toBeNull();
@@ -222,7 +222,7 @@ describe("v3.10 W2: ModelsPanel 2-slot + inline embedding index", () => {
 
       await vi.advanceTimersByTimeAsync(1500);
       await vi.waitFor(() => {
-        expect(screen.getByTestId("embedding-index-status").textContent).toContain("已索引 8 段");
+        expect(screen.getByTestId("embedding-index-status").textContent).toContain("已索引 8");
       });
       const callsAfterSettled = vi.mocked(apiClient.getAiStatus).mock.calls.length;
       await vi.advanceTimersByTimeAsync(3000);

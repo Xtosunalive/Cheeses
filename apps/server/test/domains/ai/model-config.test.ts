@@ -1,5 +1,9 @@
-import { AI_MODEL_ENV_KEYS } from "@cheeses/shared";
+import fs from "node:fs";
+import path from "node:path";
+import { AI_MODEL_ENV_KEYS, createDefaultLocalSecurityFile } from "@cheeses/shared";
 import { afterEach, describe, expect, it } from "vitest";
+import { createTempVault } from "../../../../../vitest.setup.js";
+import { LocalSecurityManager } from "../../../src/core/local-security.js";
 import {
   aiProviderDisplay,
   describeSlotConfigGap,
@@ -130,5 +134,125 @@ describe("describeSlotConfigGap / aiProviderDisplay / resolveAiTimeoutMs", () =>
     expect(resolveAiTimeoutMs({ CHEESES_AI_TIMEOUT_MS: "1500" })).toBe(1500);
     expect(resolveAiTimeoutMs({ CHEESES_AI_TIMEOUT_MS: "abc" })).toBe(60000);
     expect(resolveAiTimeoutMs({ CHEESES_AI_TIMEOUT_MS: "-5" })).toBe(60000);
+  });
+});
+
+describe("LocalSecurityManager legacy ai_models.overrides compatibility", () => {
+  it("promotes overrides.summary to default_model when default_model is empty", () => {
+    const vault = createTempVault("cheeses-sec-promote-");
+    const cheesesDir = path.join(vault.realDir, ".cheeses");
+    fs.mkdirSync(cheesesDir, { recursive: true });
+    const baseSec = createDefaultLocalSecurityFile(
+      "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    );
+    fs.writeFileSync(
+      path.join(cheesesDir, "local-security.json"),
+      JSON.stringify(
+        {
+          ...baseSec,
+          ai_models: {
+            overrides: {
+              summary: {
+                base_url: "https://summary.example.com/v1",
+                model: "gpt-4o-mini",
+                api_key: "sk-summary",
+              },
+            },
+          },
+        },
+        null,
+        2,
+      ),
+      "utf8",
+    );
+
+    const mgr = new LocalSecurityManager(vault.realDir);
+    const loaded = mgr.load();
+    expect(loaded.ai_models?.default_model).toEqual({
+      base_url: "https://summary.example.com/v1",
+      model: "gpt-4o-mini",
+      api_key: "sk-summary",
+    });
+    expect("summary" in (loaded.ai_models?.overrides ?? {})).toBe(false);
+  });
+
+  it("preserves legacy overrides.summary/discovery on unrelated writes when default_model is present, and removes them on explicit updateAiModels", () => {
+    const vault = createTempVault("cheeses-sec-preserve-");
+    const cheesesDir = path.join(vault.realDir, ".cheeses");
+    fs.mkdirSync(cheesesDir, { recursive: true });
+    const secPath = path.join(cheesesDir, "local-security.json");
+    const baseSec = createDefaultLocalSecurityFile(
+      "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    );
+    const legacySummary = {
+      base_url: "https://summary.example.com/v1",
+      model: "gpt-4o-mini",
+      api_key: "sk-summary",
+    };
+    const legacyDiscovery = {
+      base_url: "https://discovery.example.com/v1",
+      model: "qwen-plus",
+      api_key: "sk-discovery",
+    };
+    fs.writeFileSync(
+      secPath,
+      JSON.stringify(
+        {
+          ...baseSec,
+          ai_models: {
+            default_model: {
+              base_url: "https://default.example.com/v1",
+              model: "gpt-4o",
+              api_key: "sk-default",
+            },
+            overrides: {
+              summary: legacySummary,
+              discovery: legacyDiscovery,
+              embedding: {
+                base_url: "https://embed.example.com/v1",
+                model: "text-embedding-3-small",
+                api_key: "sk-embed",
+              },
+            },
+          },
+        },
+        null,
+        2,
+      ),
+      "utf8",
+    );
+
+    const mgr = new LocalSecurityManager(vault.realDir);
+    const loaded = mgr.load();
+    expect(loaded.ai_models?.default_model?.model).toBe("gpt-4o");
+    expect("summary" in (loaded.ai_models?.overrides ?? {})).toBe(false);
+    expect("discovery" in (loaded.ai_models?.overrides ?? {})).toBe(false);
+
+    // Unrelated PII update must NOT silently erase overrides.summary / overrides.discovery from disk
+    mgr.updatePiiSettings({ enabled_for_cloud: false });
+    const diskAfterPii = JSON.parse(fs.readFileSync(secPath, "utf8")) as {
+      pii: { enabled_for_cloud: boolean };
+      ai_models: { overrides: Record<string, unknown> };
+    };
+    expect(diskAfterPii.pii.enabled_for_cloud).toBe(false);
+    expect(diskAfterPii.ai_models.overrides.summary).toEqual(legacySummary);
+    expect(diskAfterPii.ai_models.overrides.discovery).toEqual(legacyDiscovery);
+    expect(diskAfterPii.ai_models.overrides.embedding).toBeDefined();
+
+    // Explicit updateAiModels cleanly migrates to the 2-slot schema and removes retired overrides
+    mgr.updateAiModels({
+      default_model: {
+        base_url: "https://default.example.com/v1",
+        model: "gpt-4.1",
+        api_key: "sk-default",
+      },
+    });
+    const diskAfterExplicit = JSON.parse(fs.readFileSync(secPath, "utf8")) as {
+      ai_models: { default_model: { model: string }; overrides: Record<string, unknown> };
+    };
+    expect(diskAfterExplicit.ai_models.default_model.model).toBe("gpt-4.1");
+    expect("summary" in diskAfterExplicit.ai_models.overrides).toBe(false);
+    expect("discovery" in diskAfterExplicit.ai_models.overrides).toBe(false);
+    expect(diskAfterExplicit.ai_models.overrides.embedding).toBeDefined();
   });
 });
