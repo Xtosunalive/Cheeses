@@ -77,14 +77,12 @@ async function runPrecheck(
   question: string,
   expectedStatus: "covered" | "partial" | "uncovered",
 ): Promise<void> {
-  // AntD Input.Search 的 data-testid 落在外层容器，实际输入框为内层 <input>；
-  // AntD 对双字按钮文案自动插空格（「测试」渲染为「测 试」），按正则匹配
-  await page.getByTestId("mcp-check-input").locator("input").fill(question);
-  await page
-    .getByTestId("mcp-check-card")
-    .getByRole("button", { name: /测\s*试/ })
-    .click();
-  const status = page.getByTestId("mcp-check-status");
+  // v3.11 W3：概念命中测试已合并进「检索测试」卡的「概念」模式
+  const card = page.getByTestId("mcp-preview-query-card");
+  await card.getByTestId("mcp-test-mode-switch").getByText("概念").click();
+  await card.getByTestId("mcp-preview-query-input").fill(question);
+  await card.getByTestId("btn-mcp-preview-search").click();
+  const status = card.getByTestId("mcp-check-status");
   await expect(status).toBeVisible();
   await expect(status).toHaveAttribute("data-status", expectedStatus);
 }

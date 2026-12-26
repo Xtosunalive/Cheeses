@@ -3,9 +3,10 @@ import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { useQuery } from "@tanstack/react-query";
 import { Card, Spin } from "antd";
-import { McpCheckCard } from "./McpCheckCard";
+import { McpAuditLogsCard } from "./McpAuditLogsCard";
 import { McpPassageExposureCard } from "./McpPassageExposureCard";
 import { McpPreviewQueryCard } from "./McpPreviewQueryCard";
+import { McpQuickConnectCard } from "./McpQuickConnectCard";
 import { McpScopeCard } from "./McpScopeCard";
 import { McpTokensCard } from "./McpTokensCard";
 import { McpToolsCard } from "./McpToolsCard";
@@ -68,8 +69,9 @@ export function McpPanel() {
       <McpScopeCard info={info} />
       <McpPassageExposureCard />
       <McpTokensCard />
-      <McpCheckCard />
+      <McpQuickConnectCard info={info} />
       <McpPreviewQueryCard />
+      <McpAuditLogsCard />
       <McpToolsCard tools={info.tools} />
     </div>
   );
