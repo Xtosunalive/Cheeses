@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "baseline_id": "cheeses.v3.10.0",
-  "description": "v3.10.0 已实现能力。requirements 对应 01 现行需求行，depends_on 指向所需能力，co_review 补充共用资源或生命周期上必须联审的能力。测试路径指向已有回归证据，执行结果以受验提交为准。",
+  "baseline_id": "cheeses.v3.11.0",
+  "description": "v3.11.0 已实现能力。requirements 对应 01 现行需求行，depends_on 指向所需能力，co_review 补充共用资源或生命周期上必须联审的能力。测试路径指向已有回归证据，执行结果以受验提交为准。",
   "d_layers": [
     "00",
     "01",
