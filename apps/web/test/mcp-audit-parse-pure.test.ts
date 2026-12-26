@@ -81,8 +81,13 @@ describe("v3.11 W3 mcp-audit-parse-pure & buildQuickConnectPayloads", () => {
     expect(payloads.stdioCommand).toContain("CHEESES_MCP_BEARER_TOKEN='<YOUR_MCP_TOKEN>'");
     expect(payloads.stdioCommand).not.toContain("super-secret-legacy-token-12345");
 
-    // P2-03: Parentheses & spaces in library paths must pass real /bin/sh -n syntax check
-    for (const dir of ["/tmp/plain-vault", "/tmp/My Notes Vault", "/tmp/Notes(2026)/Sub (1)"]) {
+    // P2-03: Parentheses & spaces in library paths must be POSIX-single-quoted and pass /bin/sh -n on Unix
+    const cases: ReadonlyArray<{ readonly dir: string; readonly expectedQuoted: string }> = [
+      { dir: "/tmp/plain-vault", expectedQuoted: "/tmp/plain-vault" },
+      { dir: "/tmp/My Notes Vault", expectedQuoted: "'/tmp/My Notes Vault'" },
+      { dir: "/tmp/Notes(2026)/Sub (1)", expectedQuoted: "'/tmp/Notes(2026)/Sub (1)'" },
+    ];
+    for (const { dir, expectedQuoted } of cases) {
       const p = buildQuickConnectPayloads({
         ...info,
         stdio_config: {
@@ -93,9 +98,12 @@ describe("v3.11 W3 mcp-audit-parse-pure & buildQuickConnectPayloads", () => {
           },
         },
       } as unknown as McpConnectionInfoResponse);
+      expect(p.stdioCommand).toContain(`CHEESES_LIBRARY_DIR=${expectedQuoted}`);
       expect(p.stdioCommand).not.toContain("super-secret-legacy-token-12345");
-      const shCheck = spawnSync("/bin/sh", ["-n", "-c", p.stdioCommand], { encoding: "utf8" });
-      expect(shCheck.status).toBe(0);
+      if (process.platform !== "win32") {
+        const shCheck = spawnSync("/bin/sh", ["-n", "-c", p.stdioCommand], { encoding: "utf8" });
+        expect(shCheck.status).toBe(0);
+      }
     }
   });
 });
