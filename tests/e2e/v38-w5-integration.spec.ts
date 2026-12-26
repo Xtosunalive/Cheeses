@@ -494,17 +494,17 @@ test.describe("v3.8 W5 全链与负例 E2E 回归", () => {
 
       const previewItem = page.getByTestId(`mcp-preview-item-${guidePassageId}`);
       await expect(previewItem).toBeVisible();
-      await expect(previewItem).toContainText("标准");
+      await expect(previewItem).toContainText("要点");
       await expect(previewItem).toContainText("摘除异常节点隔离故障");
 
-      // 切换 L0（精简）
-      await page.getByTestId("mcp-preview-detail-level").getByText("精简（仅摘要）").click();
-      await expect(previewItem).toContainText("精简");
+      // 切换 L0（摘要）
+      await page.getByTestId("mcp-preview-detail-level").getByText("摘要").click();
+      await expect(previewItem).toContainText("摘要");
       await expect(previewItem).toContainText("夜间宕机需先摘除异常节点并全量回滚");
 
-      // 切换 L2（完整）
-      await page.getByTestId("mcp-preview-detail-level").getByText("完整（原文片段）").click();
-      await expect(previewItem).toContainText("完整");
+      // 切换 L2（原文）
+      await page.getByTestId("mcp-preview-detail-level").getByText("原文").click();
+      await expect(previewItem).toContainText("原文");
       await expect(previewItem).toContainText("TokenAlphaGuide：重启前先保存现场线程转储。");
 
       // 排除目录查询无结果

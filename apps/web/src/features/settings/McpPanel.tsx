@@ -5,11 +5,16 @@ import { useQuery } from "@tanstack/react-query";
 import { Card, Spin } from "antd";
 import { McpAuditLogsCard } from "./McpAuditLogsCard";
 import { McpPassageExposureCard } from "./McpPassageExposureCard";
-import { McpPreviewQueryCard } from "./McpPreviewQueryCard";
+import { type McpOpenPassageTarget, McpPreviewQueryCard } from "./McpPreviewQueryCard";
 import { McpQuickConnectCard } from "./McpQuickConnectCard";
 import { McpScopeCard } from "./McpScopeCard";
 import { McpTokensCard } from "./McpTokensCard";
 import { McpToolsCard } from "./McpToolsCard";
+
+export interface McpPanelProps {
+  onOpenPassageDocument?: (target: McpOpenPassageTarget) => void;
+  focusedPassageId?: string | null;
+}
 
 /**
  * 设置 → MCP（ADR-056 单职责独立子页，v3.11 W3 收口为 7 卡）：
@@ -22,7 +27,7 @@ import { McpToolsCard } from "./McpToolsCard";
  * - 最近调用记录（McpAuditLogsCard，v3.11 W3）：复用既有 `GET /api/audit/logs?category=mcp_query&limit=50`；
  * - 只读工具（McpToolsCard）：9 只读工具中文短名清单（默认折叠）。
  */
-export function McpPanel() {
+export function McpPanel({ onOpenPassageDocument, focusedPassageId }: McpPanelProps = {}) {
   const infoQuery = useQuery({
     queryKey: queryKeys.mcpConnectionInfo,
     queryFn: apiClient.getConnectionInfo,
@@ -63,7 +68,10 @@ export function McpPanel() {
       <McpPassageExposureCard />
       <McpTokensCard />
       <McpQuickConnectCard info={info} />
-      <McpPreviewQueryCard />
+      <McpPreviewQueryCard
+        onOpenPassageDocument={onOpenPassageDocument}
+        focusedPassageId={focusedPassageId}
+      />
       <McpAuditLogsCard />
       <McpToolsCard tools={info.tools} />
     </div>

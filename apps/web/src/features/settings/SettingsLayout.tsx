@@ -7,6 +7,7 @@ import { useState } from "react";
 import { BackupRestorePanel } from "./BackupRestorePanel";
 import { LogsPanel } from "./LogsPanel";
 import { McpPanel } from "./McpPanel";
+import type { McpOpenPassageTarget } from "./McpPreviewQueryCard";
 import { ModelsPanel } from "./ModelsPanel";
 import { OrgDirectoryPanel } from "./OrgDirectoryPanel";
 import { PrivacyPanel } from "./PrivacyPanel";
@@ -67,13 +68,21 @@ export interface SettingsLayoutProps {
   panel: SettingsPanel;
   onPanelChange: (panel: SettingsPanel) => void;
   onBackToGlossary?: () => void;
+  onOpenMcpPassageDocument?: (target: McpOpenPassageTarget) => void;
+  focusedMcpPassageId?: string | null;
 }
 
 /**
  * 「设置」二级布局（ADR-054② / ADR-056 / ADR-090）：
  * 6 个系统级设置面板（全部仅 Owner 可访问）。
  */
-export function SettingsLayout({ panel, onPanelChange, onBackToGlossary }: SettingsLayoutProps) {
+export function SettingsLayout({
+  panel,
+  onPanelChange,
+  onBackToGlossary,
+  onOpenMcpPassageDocument,
+  focusedMcpPassageId,
+}: SettingsLayoutProps) {
   const { token } = theme.useToken();
   const auth = useOptionalAuth();
   const isAuthPending = Boolean(auth?.isLoading && !auth.status);
@@ -121,7 +130,12 @@ export function SettingsLayout({ panel, onPanelChange, onBackToGlossary }: Setti
       case "models":
         return <ModelsPanel />;
       case "mcp":
-        return <McpPanel />;
+        return (
+          <McpPanel
+            onOpenPassageDocument={onOpenMcpPassageDocument}
+            focusedPassageId={focusedMcpPassageId}
+          />
+        );
       case "org":
         return <OrgDirectoryPanel />;
       case "backup":
@@ -180,6 +194,7 @@ export function SettingsLayout({ panel, onPanelChange, onBackToGlossary }: Setti
         aria-label="设置内容区"
         className="min-h-0 min-w-0 flex-1 overflow-y-auto px-6 py-4"
         style={{ background: token.colorBgContainer }}
+        data-testid="settings-content-scroll"
       >
         <div className="mx-auto max-w-[860px] space-y-4">
           <SemanticPageTitle title={`设置 / ${activeMeta.label}`} />
