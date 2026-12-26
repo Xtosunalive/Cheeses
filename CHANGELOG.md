@@ -1,5 +1,18 @@
 # Changelog
 
+## [3.12.0](https://github.com/Xtosunalive/Cheeses/compare/v3.11.0...v3.12.0) (2026-12-26)
+
+
+### Features
+
+* **v3.12:** W1 设置与 MCP 视觉收敛、快速接入弹窗与回调边界拆分（[#243](https://github.com/Xtosunalive/Cheeses/issues/243)） ([#246](https://github.com/Xtosunalive/Cheeses/issues/246)) ([ca609e7](https://github.com/Xtosunalive/Cheeses/commit/ca609e7c29cad9458c12954961fe3339646be8a4807d75e0d379c75138ef59f6))
+* **v3.12:** W2 MCP 片段按行定位原文、返回复核重查与焦点恢复（[#244](https://github.com/Xtosunalive/Cheeses/issues/244)） ([#248](https://github.com/Xtosunalive/Cheeses/issues/248)) ([33b7c90](https://github.com/Xtosunalive/Cheeses/commit/33b7c909ca7449c1e08162077929a91dab2a00186c500b116b4f9f9487ace358))
+
+
+### Bug Fixes
+
+* 修复返页策略 500 重试丢现场、补齐往返 E2E 并刷新 MCP 视觉基线 ([#249](https://github.com/Xtosunalive/Cheeses/issues/249)) ([6cab946](https://github.com/Xtosunalive/Cheeses/commit/6cab946ba802b8f572862d4186882c135dde2dc09f376dfac627b8f97a363b16))
+
 ## [3.11.0](https://github.com/Xtosunalive/Cheeses/compare/v3.10.0...v3.11.0) (2026-12-26)
 
 
