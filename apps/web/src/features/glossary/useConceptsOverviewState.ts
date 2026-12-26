@@ -43,6 +43,10 @@ export function buildConceptsQueryParams(input: {
   };
 }
 
+function isOutdatedCard(card: ConceptCard): boolean {
+  return card.freshness === "source_changed" || card.freshness === "source_deleted";
+}
+
 /** 纯函数：从服务端分组中提取域 id -> 域名称映射。 */
 export function resolveGroupDomainNames(groups: readonly ConceptGroup[]): Map<string, string> {
   const map = new Map<string, string>();
@@ -61,6 +65,7 @@ export function useConceptsOverviewState(params: {
   onJumpTarget: (jump: ConceptGroupJump) => void;
 }) {
   const [viewMode, setViewMode] = useState<"cards" | "table">("cards");
+  const [outdatedOnly, setOutdatedOnly] = useState(false);
   const [groupPage, setGroupPage] = useState(() => readConceptViewMemory().groupPage);
   const [openGroup, setOpenGroup] = useState<{ key: string; page: number } | null>(null);
   const [hoveredCardKey, setHoveredCardKey] = useState<string | null>(null);
@@ -102,13 +107,37 @@ export function useConceptsOverviewState(params: {
   const items = listQuery.data?.items ?? [];
   const groups: ConceptGroup[] = listQuery.data?.groups ?? [];
 
+  const outdatedCount = useMemo(() => items.filter(isOutdatedCard).length, [items]);
+  const visibleItems = useMemo(
+    () => (outdatedOnly ? items.filter(isOutdatedCard) : items),
+    [items, outdatedOnly],
+  );
+  const filteredServerGroups = useMemo(() => {
+    if (!outdatedOnly) return groups;
+    return groups
+      .map((g) => {
+        const nextItems = g.items.filter(isOutdatedCard);
+        return { ...g, items: nextItems, total: nextItems.length };
+      })
+      .filter((g) => g.items.length > 0);
+  }, [groups, outdatedOnly]);
+
   const { displayGroups, groupSummaryTotalsByKey } = useConceptLocalGrouping({
     groupBy,
-    items,
-    serverGroups: groups,
+    items: visibleItems,
+    serverGroups: filteredServerGroups,
   });
-  const visibleItems = items;
   const groupDomainNames = useMemo(() => resolveGroupDomainNames(groups), [groups]);
+
+  const handleSetOutdatedOnly = (next: boolean) => {
+    resetGroupPage();
+    setOutdatedOnly(next);
+  };
+
+  const handleResetFilters = () => {
+    setOutdatedOnly(false);
+    resetFilters();
+  };
 
   const isGridTab = status === "all" || status === "certified";
   const { cols, pageSize, totalPages, displayPage } = computeGroupGridLayout(
@@ -161,6 +190,9 @@ export function useConceptsOverviewState(params: {
   return {
     viewMode,
     setViewMode,
+    outdatedOnly,
+    outdatedCount,
+    setOutdatedOnly: handleSetOutdatedOnly,
     openGroup,
     hoveredCardKey,
     setHoveredCardKey,
@@ -170,7 +202,7 @@ export function useConceptsOverviewState(params: {
     searchText,
     groupBy,
     applyFilter,
-    resetFilters,
+    resetFilters: handleResetFilters,
     isLocalGroupBy,
     listQuery,
     listLoading,

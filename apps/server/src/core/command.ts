@@ -220,6 +220,22 @@ export class CommandService implements CommandKernel {
     );
   }
 
+  refreshConceptEvidence(
+    id: string,
+    input: Shared.UpdateConceptRequest,
+    replaceEvidence: readonly Shared.Evidence[],
+    auth?: AuthContext,
+  ) {
+    return this.audited(
+      "concept.evidence.refresh",
+      "L1",
+      id,
+      auth,
+      (uid) => updateConceptImpl(this, id, input, uid, replaceEvidence),
+      conceptRevisionFromWriteResponse,
+    );
+  }
+
   rejectPendingConcept(pendingKey: string, auth?: AuthContext) {
     return this.audited("concept.reject", "L1", pendingKey, auth, () =>
       rejectPendingConceptImpl(this, pendingKey),

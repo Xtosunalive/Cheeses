@@ -227,6 +227,17 @@ export function CertifiedDetailMainSections({
           }
           onRemoveEvidence={editMode ? (ev) => onRemoveEvidenceKey(evidenceKey(ev)) : undefined}
           removeDisabled={savePending}
+          freshnessContext={
+            !editMode && !isInvalid
+              ? {
+                  conceptId: data.concept.id,
+                  fileSha256: data.file_sha256,
+                  concept: data.concept,
+                  onConflict: () => onConflict(),
+                  onEnterEdit,
+                }
+              : undefined
+          }
           emptyText={
             editMode && removedEvidenceKeys.length > 0
               ? "已移除全部来源证据（保存后将保留为独立概念）"

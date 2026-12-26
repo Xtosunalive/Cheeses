@@ -1,7 +1,7 @@
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import type { ConceptGroupJump, ConceptStatusFilter } from "@cheeses/shared";
 import { DEFAULT_DOMAIN_ID } from "@cheeses/shared";
-import { Button, Segmented, Tabs, Tooltip, theme } from "antd";
+import { Button, Segmented, Switch, Tabs, Tooltip, Typography, theme } from "antd";
 import { Plus } from "lucide-react";
 import { ConceptEmptyState, resolveConceptEmptyVariant } from "./ConceptEmptyState";
 import { ConceptFilterCapsule } from "./ConceptFilterCapsule";
@@ -115,17 +115,40 @@ export function ConceptsOverview({
             onChange={(key) => state.applyFilter({ status: key as ConceptStatusFilter })}
             tabBarStyle={{ marginBottom: 0 }}
             tabBarExtraContent={
-              <Segmented<"cards" | "table">
-                size="small"
-                value={state.viewMode}
-                onChange={state.setViewMode}
-                options={[
-                  { label: "组卡", value: "cards" },
-                  { label: "表格", value: "table" },
-                ]}
-                aria-label="视图切换"
-                data-testid="concept-view-switch"
-              />
+              <div className="flex items-center gap-3">
+                <span className="inline-flex items-center gap-1.5 select-none">
+                  <Switch
+                    size="small"
+                    checked={state.outdatedOnly}
+                    onChange={state.setOutdatedOnly}
+                    aria-label="仅看待更新"
+                    data-testid="concept-outdated-only-switch"
+                  />
+                  <Typography.Text type="secondary" className="micro">
+                    仅看待更新
+                  </Typography.Text>
+                  {state.outdatedCount > 0 ? (
+                    <span
+                      className="micro tabular-nums"
+                      style={{ color: token.colorWarning }}
+                      data-testid="concept-outdated-count"
+                    >
+                      {state.outdatedCount}
+                    </span>
+                  ) : null}
+                </span>
+                <Segmented<"cards" | "table">
+                  size="small"
+                  value={state.viewMode}
+                  onChange={state.setViewMode}
+                  options={[
+                    { label: "组卡", value: "cards" },
+                    { label: "表格", value: "table" },
+                  ]}
+                  aria-label="视图切换"
+                  data-testid="concept-view-switch"
+                />
+              </div>
             }
             items={CONCEPT_STATUS_TABS.map((tab) => ({
               key: tab.key,

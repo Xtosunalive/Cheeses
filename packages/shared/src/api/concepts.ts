@@ -12,6 +12,7 @@ import {
   PropertiesSchema,
   RelationSchema,
 } from "../entities.js";
+import { EvidenceDriftDiffSchema, EvidenceFreshnessStatusSchema } from "./concept-freshness.js";
 
 const SummaryInputSchema = z
   .string()
@@ -34,6 +35,9 @@ export const EvidenceWithStatusSchema = EvidenceSchema.extend({
   source_status: DocumentSyncStatusSchema.optional(),
   document_title: z.string().optional(),
   can_open_source: z.boolean().optional(),
+  /** v3.11（ADR-133）：确定性来源鲜度状态与漂移对照。 */
+  freshness: EvidenceFreshnessStatusSchema.optional(),
+  drift_diff: EvidenceDriftDiffSchema.optional(),
 });
 export type EvidenceWithStatus = z.infer<typeof EvidenceWithStatusSchema>;
 
@@ -263,6 +267,8 @@ export const ConceptCardSchema = z.strictObject({
   first_evidence_excerpt: z.string().optional(),
   first_evidence_path: z.string().optional(),
   has_drifted_source: z.boolean().optional(),
+  /** v3.11（ADR-133）：已确认概念来源鲜度三态（仅异常态前端亮琥珀/红点，正常零噪声）。 */
+  freshness: EvidenceFreshnessStatusSchema.optional(),
   pii_tagged: z.boolean().optional(),
   /** v1.4（ADR-085 / M14c）：待确认候选草稿是否已满足 VAL-03，供列表多选禁选直判。 */
   ready_to_confirm: z.boolean().optional(),
@@ -313,6 +319,8 @@ export const ConceptDetailResponseSchema = z.strictObject({
   evidence_by_document: z.array(EvidenceDocumentGroupSchema).optional(),
   format_error: FormatErrorSchema.optional(),
   all_sources_removed: z.boolean(),
+  /** v3.11（ADR-133）：概念聚合来源鲜度三态。 */
+  freshness: EvidenceFreshnessStatusSchema.optional(),
   updated_at: z.string().min(1).optional(),
   pii_tagged: z.boolean().optional(),
 });

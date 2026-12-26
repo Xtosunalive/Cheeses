@@ -15,6 +15,7 @@ import type { ColumnsType } from "antd/es/table";
 import { type ReactNode, useMemo, useState } from "react";
 import { ConceptEmptyState } from "./ConceptEmptyState";
 import { useConceptTypesQuery } from "./ConceptTypeField";
+import { FreshnessDot } from "./FreshnessDot";
 import {
   type ConceptOverviewLocalGroupBy,
   groupConceptCardsLocally,
@@ -150,6 +151,7 @@ export function ConceptTableView({
               <Typography.Text strong ellipsis={{ tooltip: record.name }}>
                 {record.name}
               </Typography.Text>
+              <FreshnessDot freshness={record.freshness} />
               {record.pii_tagged ? <PiiBadge /> : null}
             </div>
             {record.aliases.length > 0 ? (

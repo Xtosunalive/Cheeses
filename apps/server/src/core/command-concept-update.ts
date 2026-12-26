@@ -3,6 +3,7 @@ import {
   CheesesError,
   type ConceptFrontmatter,
   type ConceptWriteResponse,
+  type Evidence,
   SPEC_VERSION,
   type UpdateConceptRequest,
 } from "@cheeses/shared";
@@ -33,6 +34,7 @@ export async function updateConceptImpl(
   id: string,
   input: UpdateConceptRequest,
   actorUserId?: string,
+  replaceEvidence?: readonly Evidence[],
 ): Promise<ConceptWriteResponse> {
   const runtime = kernel.store.getConceptById(id);
   if (!runtime) {
@@ -101,22 +103,30 @@ export async function updateConceptImpl(
     input.type === undefined ? runtime.concept.type : input.type?.trim() || undefined;
   validateConceptTypeKey(nextType, kernel.store.getOntology().concept_types);
 
-  if (input.remove_evidence && actualSha256 === input.expected_file_sha256) {
-    if (runtime.file_sha256 !== actualSha256)
-      throw new CheesesError(409, "CONFLICT_DISK_MODIFIED", "概念版本尚未同步，请刷新后重试。");
-    validateEvidenceRemoval(runtime.concept.evidence, input.remove_evidence);
-  }
-  const removeKeys = new Set((input.remove_evidence ?? []).map(evidenceIdentityKey));
-  const liveEvidence = alignEvidencePaths(runtime.concept.evidence, kernel.store);
-  const nextEvidence =
-    removeKeys.size > 0
-      ? liveEvidence.filter((ev) => !removeKeys.has(evidenceIdentityKey(ev)))
-      : liveEvidence;
-  if (input.append_evidence) {
-    const candidate = alignEvidencePathToLiveDoc(input.append_evidence, kernel.store.documentsById);
-    const candidateKey = evidenceIdentityKey(candidate);
-    if (!nextEvidence.some((ev) => evidenceIdentityKey(ev) === candidateKey)) {
-      nextEvidence.push(candidate);
+  let nextEvidence: Evidence[];
+  if (replaceEvidence) {
+    nextEvidence = [...replaceEvidence];
+  } else {
+    if (input.remove_evidence && actualSha256 === input.expected_file_sha256) {
+      if (runtime.file_sha256 !== actualSha256)
+        throw new CheesesError(409, "CONFLICT_DISK_MODIFIED", "概念版本尚未同步，请刷新后重试。");
+      validateEvidenceRemoval(runtime.concept.evidence, input.remove_evidence);
+    }
+    const removeKeys = new Set((input.remove_evidence ?? []).map(evidenceIdentityKey));
+    const liveEvidence = alignEvidencePaths(runtime.concept.evidence, kernel.store);
+    nextEvidence =
+      removeKeys.size > 0
+        ? liveEvidence.filter((ev) => !removeKeys.has(evidenceIdentityKey(ev)))
+        : liveEvidence;
+    if (input.append_evidence) {
+      const candidate = alignEvidencePathToLiveDoc(
+        input.append_evidence,
+        kernel.store.documentsById,
+      );
+      const candidateKey = evidenceIdentityKey(candidate);
+      if (!nextEvidence.some((ev) => evidenceIdentityKey(ev) === candidateKey)) {
+        nextEvidence.push(candidate);
+      }
     }
   }
 
@@ -150,6 +160,13 @@ export async function updateConceptImpl(
   const proposedMarkdown = serializeConceptMarkdown(nextFrontmatter, patchedBody);
 
   if (actualSha256 !== input.expected_file_sha256) {
+    if (replaceEvidence !== undefined) {
+      throw new CheesesError(
+        409,
+        "CONFLICT_DISK_MODIFIED",
+        "概念文件已被其他修改更新，请刷新后再同步引用。",
+      );
+    }
     return mergeAndApplyConceptUpdateImpl(
       kernel,
       runtime,

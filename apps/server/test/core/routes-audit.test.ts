@@ -568,6 +568,7 @@ describe("Rule 9 service auth & caller audit chain guard (v2.0 M15)", () => {
     const requiredWritePaths = [
       API_PATHS.CONCEPTS,
       API_PATHS.CONCEPT_BY_ID,
+      API_PATHS.CONCEPT_EVIDENCE_REFRESH,
       API_PATHS.CONCEPTS_CONFIRM,
       API_PATHS.CONCEPTS_BATCH_CONFIRM,
       API_PATHS.CONCEPTS_REJECT,

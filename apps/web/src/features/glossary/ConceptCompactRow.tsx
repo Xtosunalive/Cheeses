@@ -4,6 +4,7 @@ import { useAuthorDisplay } from "@/lib/author-display";
 import type { ConceptCard } from "@cheeses/shared";
 import { Checkbox, Tooltip, Typography, theme } from "antd";
 import { type KeyboardEvent, type MouseEvent, useState } from "react";
+import { FreshnessDot } from "./FreshnessDot";
 
 export interface ConceptCompactRowProps {
   card: ConceptCard;
@@ -105,6 +106,7 @@ export function ConceptCompactRow({
       >
         {card.name}
       </Typography.Text>
+      <FreshnessDot freshness={card.freshness} />
       {firstAlias ? (
         <span
           className="hidden shrink-0 truncate sm:inline"

@@ -1,34 +1,5 @@
-import {
-  type AuthContext,
-  type BatchConfirmConceptsResponse,
-  type BatchPendingKeysRequest,
-  type BatchRejectConceptsResponse,
-  CheesesError,
-  type ConceptDetailResponse,
-  type ConceptObservabilityResponse,
-  type ConceptRelationView,
-  type ConceptWriteResponse,
-  type ConfirmConceptRequest,
-  type CreateConceptRequest,
-  type CreateRelationRequest,
-  type CreateRelationResponse,
-  type DeleteRelationResponse,
-  type GetSettingsResponse,
-  type GraphQuery,
-  type GraphResponse,
-  type IgnorePathEntry,
-  type IgnorePathsResponse,
-  type ListConceptsQuery,
-  type ListConceptsResponse,
-  type PendingConceptDetailResponse,
-  type RejectConceptRequest,
-  type RejectConceptResponse,
-  type StashPendingConceptRequest,
-  type StashPendingConceptResponse,
-  type UpdateConceptRequest,
-  normalizeTerm,
-  relationTypeDisplayName,
-} from "@cheeses/shared";
+import type * as Shared from "@cheeses/shared";
+import { CheesesError, normalizeTerm, relationTypeDisplayName } from "@cheeses/shared";
 import type { CollabSqliteEngine } from "../../core/collab-sqlite-ops.js";
 import type { CommandService } from "../../core/command.js";
 import { stripIgnorePathSlashes } from "../../core/ignore-paths.js";
@@ -37,6 +8,11 @@ import { type ActorFilter, canActorSeeAuthor } from "../../core/member-source-di
 import type { ReadModelStore } from "../../core/read-model.js";
 import { normalizeIgnorePathPrefix, validateIgnorePathEntry } from "../../core/validator.js";
 import { enrichConceptEvidence, groupEvidenceByDocument } from "./evidence-enrichment.js";
+import {
+  attachEvidenceFreshness,
+  enrichConceptCardsFreshness,
+  refreshConceptEvidenceAction,
+} from "./evidence-freshness-service.js";
 import { getConceptObservabilityCore } from "./observability-service.js";
 import {
   type ReadyL0AtLineLookup,
@@ -83,19 +59,23 @@ export class OntologyService {
     return rawKey;
   }
 
-  listConcepts(query?: ListConceptsQuery, actor?: ActorFilter): ListConceptsResponse {
-    const response = enrichPendingCardsReadiness(
+  listConcepts(query?: Shared.ListConceptsQuery, actor?: ActorFilter): Shared.ListConceptsResponse {
+    const response = enrichConceptCardsFreshness(
       this.store,
-      this.store.listConcepts({
-        status: query?.status,
-        tag: query?.tag,
-        domain_id: query?.domain_id,
-        group_by: query?.group_by,
-        q: query?.q,
+      enrichPendingCardsReadiness(
+        this.store,
+        this.store.listConcepts({
+          status: query?.status,
+          tag: query?.tag,
+          domain_id: query?.domain_id,
+          group_by: query?.group_by,
+          q: query?.q,
+          actor,
+        }),
         actor,
-      }),
+        this.readyL0AtLineLookup,
+      ),
       actor,
-      this.readyL0AtLineLookup,
     );
 
     // known_property_keys: union of free-property keys across valid concepts, dedup+sorted,
@@ -117,52 +97,56 @@ export class OntologyService {
     };
   }
 
-  getConceptObservability(id: string): ConceptObservabilityResponse {
+  getConceptObservability(id: string): Shared.ConceptObservabilityResponse {
     return getConceptObservabilityCore(this.store, this.collab, id);
   }
 
-  getConceptDetail(id: string, actor?: ActorFilter): ConceptDetailResponse {
+  getConceptDetail(id: string, actor?: ActorFilter): Shared.ConceptDetailResponse {
     const runtime = this.store.getConceptById(id);
     if (!runtime) {
       throw new CheesesError(404, "NOT_FOUND", "未找到概念，请刷新后重试。");
     }
 
-    const relations: ConceptRelationView[] = this.store.getRelationsForConcept(id).map((rel) => {
-      const isOutgoing = rel.source_id === id;
-      const peerId = isOutgoing ? rel.target_id : rel.source_id;
-      const peerName = this.store.getConceptById(peerId)?.concept.name ?? peerId;
-      return {
-        ...rel,
-        direction: isOutgoing ? "outgoing" : "incoming",
-        peer_id: peerId,
-        peer_name: peerName,
-        relation_display_name: relationTypeDisplayName(rel.relation_type),
-      };
-    });
+    const relations: Shared.ConceptRelationView[] = this.store
+      .getRelationsForConcept(id)
+      .map((rel) => {
+        const isOutgoing = rel.source_id === id;
+        const peerId = isOutgoing ? rel.target_id : rel.source_id;
+        const peerName = this.store.getConceptById(peerId)?.concept.name ?? peerId;
+        return {
+          ...rel,
+          direction: isOutgoing ? "outgoing" : "incoming",
+          peer_id: peerId,
+          peer_name: peerName,
+          relation_display_name: relationTypeDisplayName(rel.relation_type),
+        };
+      });
 
-    const enrichedEvidence = enrichConceptEvidence(this.store, runtime.concept.evidence, actor);
-    const allSourcesRemoved =
-      enrichedEvidence.length > 0 && enrichedEvidence.every((ev) => !ev.source_exists);
+    const baseEvidence = enrichConceptEvidence(this.store, runtime.concept.evidence, actor);
+    const { evidence, freshness } = attachEvidenceFreshness(this.store, baseEvidence, actor);
+    const updatedAt = this.store.conceptUpdatedAtOf?.(id);
     const piiTagged = runtime.concept.evidence.some(
       (ev) => this.store.getDocumentById(ev.document_id)?.pii_tagged === true,
     );
-
-    const updatedAt = this.store.conceptUpdatedAtOf?.(id);
     return {
       concept: runtime.concept,
       file_sha256: runtime.file_sha256,
       free_body_markdown: runtime.free_body_markdown,
       relations,
-      evidence: enrichedEvidence,
-      evidence_by_document: groupEvidenceByDocument(enrichedEvidence),
+      evidence,
+      evidence_by_document: groupEvidenceByDocument(evidence),
       ...(runtime.format_error ? { format_error: runtime.format_error } : {}),
-      all_sources_removed: allSourcesRemoved,
+      all_sources_removed: evidence.length > 0 && evidence.every((ev) => !ev.source_exists),
+      freshness,
       ...(updatedAt ? { updated_at: updatedAt } : {}),
       ...(piiTagged ? { pii_tagged: true } : {}),
     };
   }
 
-  getPendingConceptDetail(pendingKey: string, actor?: ActorFilter): PendingConceptDetailResponse {
+  getPendingConceptDetail(
+    pendingKey: string,
+    actor?: ActorFilter,
+  ): Shared.PendingConceptDetailResponse {
     return getPendingConceptDetailAction(
       this.store,
       this.resolvePendingKey(pendingKey),
@@ -172,18 +156,18 @@ export class OntologyService {
   }
 
   async createConcept(
-    input: CreateConceptRequest,
-    auth?: AuthContext,
-  ): Promise<ConceptWriteResponse> {
+    input: Shared.CreateConceptRequest,
+    auth?: Shared.AuthContext,
+  ): Promise<Shared.ConceptWriteResponse> {
     const created = await this.command.createConcept(input, auth);
     this.pruneMatchingPendingConcepts(created.concept.name, created.concept.aliases);
     return created;
   }
 
   async confirmConcept(
-    input: ConfirmConceptRequest,
-    auth?: AuthContext,
-  ): Promise<ConceptWriteResponse> {
+    input: Shared.ConfirmConceptRequest,
+    auth?: Shared.AuthContext,
+  ): Promise<Shared.ConceptWriteResponse> {
     const resolvedKey = this.resolvePendingKey(input.pending_key);
     const pending = this.store.getPendingConcept(resolvedKey);
     if (pending && !canActorSeeAuthor(auth, pending.owner_user_id)) {
@@ -202,18 +186,26 @@ export class OntologyService {
 
   async updateConcept(
     id: string,
-    input: UpdateConceptRequest,
-    auth?: AuthContext,
-  ): Promise<ConceptWriteResponse> {
+    input: Shared.UpdateConceptRequest,
+    auth?: Shared.AuthContext,
+  ): Promise<Shared.ConceptWriteResponse> {
     const updated = await this.command.updateConcept(id, input, auth);
     this.pruneMatchingPendingConcepts(updated.concept.name, updated.concept.aliases);
     return updated;
   }
 
+  refreshConceptEvidence(
+    id: string,
+    input: Shared.RefreshConceptEvidenceRequest,
+    auth: Shared.AuthContext,
+  ): Promise<Shared.ConceptWriteResponse> {
+    return refreshConceptEvidenceAction(this.store, this.command, id, input, auth);
+  }
+
   async rejectPendingConcept(
-    input: RejectConceptRequest,
-    auth?: AuthContext,
-  ): Promise<RejectConceptResponse> {
+    input: Shared.RejectConceptRequest,
+    auth?: Shared.AuthContext,
+  ): Promise<Shared.RejectConceptResponse> {
     const resolvedKey = this.resolvePendingKey(input.pending_key);
     const pending = this.store.getPendingConcept(resolvedKey);
     if (pending && !canActorSeeAuthor(auth, pending.owner_user_id)) {
@@ -224,27 +216,30 @@ export class OntologyService {
   }
 
   async createRelation(
-    input: CreateRelationRequest,
-    auth?: AuthContext,
-  ): Promise<CreateRelationResponse> {
+    input: Shared.CreateRelationRequest,
+    auth?: Shared.AuthContext,
+  ): Promise<Shared.CreateRelationResponse> {
     return this.command.createRelation(input, auth);
   }
 
-  async deleteRelation(id: string, auth?: AuthContext): Promise<DeleteRelationResponse> {
+  async deleteRelation(
+    id: string,
+    auth?: Shared.AuthContext,
+  ): Promise<Shared.DeleteRelationResponse> {
     return this.command.deleteRelation(id, auth);
   }
 
   stashPendingConcept(
-    input: StashPendingConceptRequest,
-    auth: AuthContext,
-  ): Promise<StashPendingConceptResponse> {
+    input: Shared.StashPendingConceptRequest,
+    auth: Shared.AuthContext,
+  ): Promise<Shared.StashPendingConceptResponse> {
     return stashPendingConceptAction(this.store, this.command, input, auth);
   }
 
   batchConfirmPendingConcepts(
-    input: BatchPendingKeysRequest,
-    auth: AuthContext,
-  ): Promise<BatchConfirmConceptsResponse> {
+    input: Shared.BatchPendingKeysRequest,
+    auth: Shared.AuthContext,
+  ): Promise<Shared.BatchConfirmConceptsResponse> {
     return batchConfirmPendingConceptsAction(
       this.store,
       this.command,
@@ -255,13 +250,13 @@ export class OntologyService {
   }
 
   batchRejectPendingConcepts(
-    input: BatchPendingKeysRequest,
-    auth: AuthContext,
-  ): Promise<BatchRejectConceptsResponse> {
+    input: Shared.BatchPendingKeysRequest,
+    auth: Shared.AuthContext,
+  ): Promise<Shared.BatchRejectConceptsResponse> {
     return batchRejectPendingConceptsAction(this.store, this.command, input, auth);
   }
 
-  getGraph(query?: GraphQuery, actor?: AuthContext): GraphResponse {
+  getGraph(query?: Shared.GraphQuery, actor?: Shared.AuthContext): Shared.GraphResponse {
     return this.store.getGraph({
       center_id: query?.center_id,
       relation_type: query?.relation_type,
@@ -273,7 +268,7 @@ export class OntologyService {
    * `GET /api/settings`（契约 07 §2.2）：治理配置总览（黑名单条目 + 监听偏好 +
    * 当前 ontology_version）。黑名单/监听变更不递增 ontology_version（契约 06 §四）。
    */
-  getSettingsOverview(watcherEnabled: boolean): GetSettingsResponse {
+  getSettingsOverview(watcherEnabled: boolean): Shared.GetSettingsResponse {
     return {
       ontology_version: this.store.getMeta().currentOntologyVersion,
       ignore_paths: this.store.getOntology().ignore_paths,
@@ -285,7 +280,7 @@ export class OntologyService {
   async addIgnorePath(input: {
     readonly source_root: string;
     readonly path_prefix: string;
-  }): Promise<IgnorePathsResponse> {
+  }): Promise<Shared.IgnorePathsResponse> {
     const sourceRoot = input.source_root || "default";
     const normalizedPrefix = normalizeIgnorePathPrefix(input.path_prefix);
     validateIgnorePathEntry(
@@ -293,7 +288,7 @@ export class OntologyService {
       this.store.getOntology().source_roots,
     );
 
-    const entry: IgnorePathEntry = {
+    const entry: Shared.IgnorePathEntry = {
       source_root: sourceRoot,
       path_prefix: normalizedPrefix,
       added_at: new Date().toISOString(),
@@ -337,7 +332,7 @@ export class OntologyService {
   async removeIgnorePath(input: {
     readonly source_root: string;
     readonly path_prefix: string;
-  }): Promise<IgnorePathsResponse> {
+  }): Promise<Shared.IgnorePathsResponse> {
     const sourceRoot = input.source_root || "default";
     const normalizedPrefix = normalizeIgnorePathPrefix(input.path_prefix);
 
