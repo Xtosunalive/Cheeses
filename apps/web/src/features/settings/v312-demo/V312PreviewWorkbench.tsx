@@ -10,7 +10,7 @@ import {
   Settings,
   Sun,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { V312McpSettingsScene } from "./V312McpSettingsScene";
 import {
   V312DocumentReturnScene,
@@ -28,11 +28,12 @@ import {
   V312_SETTINGS_NAV,
 } from "./v312-demo-data";
 
-export interface V312PreviewWorkbenchProps {
-  readonly initialScene?: V312PreviewScene;
-  readonly isDark: boolean;
-  readonly onToggleDark: () => void;
-}
+const SCENE_OPTIONS = [
+  { label: "MCP", value: "settings-mcp" },
+  { label: "模型与索引", value: "settings-models" },
+  { label: "隐私保护", value: "settings-privacy" },
+  { label: "文档原文", value: "doc-return" },
+];
 
 const PRIMARY_RAIL_ITEMS = [
   { key: "search", label: "搜索", icon: <Search /> },
@@ -41,39 +42,165 @@ const PRIMARY_RAIL_ITEMS = [
   { key: "graph", label: "图谱", icon: <Network /> },
 ] as const;
 
-function resolveInitialTab(scene: V312PreviewScene): V312SettingsTab {
-  if (scene === "settings-models") return "models";
-  if (scene === "settings-privacy") return "privacy";
-  return "mcp";
+const SCENE_TO_TAB: Partial<Record<V312PreviewScene, V312SettingsTab>> = {
+  "settings-mcp": "mcp",
+  "settings-models": "models",
+  "settings-privacy": "privacy",
+};
+
+const FALLBACK_RETURN_CONTEXT: V312ReturnContext = {
+  queryInput: "混合检索",
+  submittedQuery: "混合检索",
+  mode: "passage",
+  detailLevel: "key_points",
+  targetPassageId: "",
+  documentId: "doc-hybrid-retrieval",
+  documentTitle: "混合检索与重排管线设计",
+  startLine: 11,
+  endLine: 14,
+  scrollTop: 0,
+};
+
+interface TopBarProps {
+  readonly title: string;
+  readonly segmentedValue: V312PreviewScene;
+  readonly isDark: boolean;
+  readonly onSegmentedChange: (value: string | number) => void;
+  readonly onToggleDark: () => void;
 }
 
-function buildFallbackReturnContext(): V312ReturnContext {
-  return {
-    queryInput: "混合检索",
-    submittedQuery: "混合检索",
-    mode: "passage",
-    detailLevel: "key_points",
-    targetPassageId: "",
-    documentId: "doc-hybrid-retrieval",
-    documentTitle: "混合检索与重排管线设计",
-    startLine: 11,
-    endLine: 14,
-    scrollTop: 0,
+function PreviewTopBar({
+  title,
+  segmentedValue,
+  isDark,
+  onSegmentedChange,
+  onToggleDark,
+}: TopBarProps) {
+  const { token } = theme.useToken();
+  const themeLabel = isDark ? "切换浅色主题" : "切换深色主题";
+  return (
+    <header
+      className="flex h-12 shrink-0 items-center justify-between gap-3 px-4"
+      style={{
+        backgroundColor: token.colorBgContainer,
+        borderBottom: `1px solid ${token.colorBorderSecondary}`,
+      }}
+    >
+      <Typography.Text strong className="min-w-0 truncate">
+        {title}
+      </Typography.Text>
+      <Segmented value={segmentedValue} onChange={onSegmentedChange} options={SCENE_OPTIONS} />
+      <Tooltip title={themeLabel}>
+        <Button
+          type="text"
+          icon={isDark ? <Sun /> : <Moon />}
+          aria-label={themeLabel}
+          onClick={onToggleDark}
+        />
+      </Tooltip>
+    </header>
+  );
+}
+
+interface SidebarProps {
+  readonly inSettings: boolean;
+  readonly activeTab: V312SettingsTab;
+  readonly navCollapsed: boolean;
+  readonly onReturnToMcp: () => void;
+  readonly onSelectTab: (tab: V312SettingsTab) => void;
+  readonly onToggleCollapsed: () => void;
+}
+
+function PreviewSidebar({
+  inSettings,
+  activeTab,
+  navCollapsed,
+  onReturnToMcp,
+  onSelectTab,
+  onToggleCollapsed,
+}: SidebarProps) {
+  const { token } = theme.useToken();
+  const railStyle = {
+    backgroundColor: token.colorBgLayout,
+    borderRight: `1px solid ${token.colorBorderSecondary}`,
   };
+  const toggleLabel = navCollapsed ? "展开设置导航" : "收起设置导航";
+  return (
+    <>
+      <aside
+        className="flex w-12 shrink-0 flex-col items-center justify-between py-3"
+        style={railStyle}
+        aria-label="主导航"
+      >
+        <div className="flex flex-col items-center gap-2">
+          {PRIMARY_RAIL_ITEMS.map((item) => (
+            <Tooltip key={item.key} title={item.label} placement="right">
+              <Button
+                type="text"
+                icon={item.icon}
+                aria-label={item.label}
+                onClick={onReturnToMcp}
+              />
+            </Tooltip>
+          ))}
+        </div>
+        <Tooltip title="设置" placement="right">
+          <Button
+            type={inSettings ? "primary" : "text"}
+            icon={<Settings />}
+            aria-label="设置"
+            onClick={() => onSelectTab(activeTab)}
+          />
+        </Tooltip>
+      </aside>
+      {inSettings ? (
+        <aside
+          className="flex shrink-0 flex-col transition-all duration-150"
+          style={{ ...railStyle, width: navCollapsed ? 48 : 196 }}
+          aria-label="设置导航"
+        >
+          <div className="flex items-center justify-end p-2">
+            <Tooltip title={toggleLabel} placement="right">
+              <Button
+                type="text"
+                size="small"
+                icon={navCollapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+                aria-label={toggleLabel}
+                onClick={onToggleCollapsed}
+              />
+            </Tooltip>
+          </div>
+          {!navCollapsed ? (
+            <Menu
+              mode="inline"
+              selectedKeys={[activeTab]}
+              onClick={({ key }) => onSelectTab(key as V312SettingsTab)}
+              items={V312_SETTINGS_NAV.map((item) => ({ key: item.key, label: item.label }))}
+              style={{ backgroundColor: "transparent", borderInlineEnd: "none" }}
+            />
+          ) : null}
+        </aside>
+      ) : null}
+    </>
+  );
 }
 
 export function V312PreviewWorkbench({
   initialScene = "settings-mcp",
   isDark,
   onToggleDark,
-}: V312PreviewWorkbenchProps) {
+}: {
+  readonly initialScene?: V312PreviewScene;
+  readonly isDark: boolean;
+  readonly onToggleDark: () => void;
+}) {
   const { token } = theme.useToken();
   const mainRef = useRef<HTMLDivElement | null>(null);
   const pendingScrollRestoreRef = useRef<number | null>(null);
 
   const [scene, setScene] = useState<V312PreviewScene>(initialScene);
-  const [activeTab, setActiveTab] = useState<V312SettingsTab>(() =>
-    resolveInitialTab(initialScene),
+  const [activeTab, setActiveTab] = useState<V312SettingsTab>(
+    () => SCENE_TO_TAB[initialScene] ?? "mcp",
   );
   const [navCollapsed, setNavCollapsed] = useState(false);
 
@@ -82,7 +209,7 @@ export function V312PreviewWorkbench({
   const [mode, setMode] = useState<V312TestMode>("passage");
   const [detailLevel, setDetailLevel] = useState<V312PassageDetailLevel>("key_points");
   const [focusedPassageId, setFocusedPassageId] = useState<string | null>(null);
-  const [returnContext, setReturnContext] = useState<V312ReturnContext>(buildFallbackReturnContext);
+  const [returnContext, setReturnContext] = useState<V312ReturnContext>(FALLBACK_RETURN_CONTEXT);
 
   useEffect(() => {
     if (scene !== "settings-mcp" || pendingScrollRestoreRef.current === null) return;
@@ -96,9 +223,8 @@ export function V312PreviewWorkbench({
   const handleSegmentedChange = useCallback((value: string | number) => {
     const next = value as V312PreviewScene;
     setScene(next);
-    if (next === "settings-mcp") setActiveTab("mcp");
-    else if (next === "settings-models") setActiveTab("models");
-    else if (next === "settings-privacy") setActiveTab("privacy");
+    const nextTab = SCENE_TO_TAB[next];
+    if (nextTab) setActiveTab(nextTab);
   }, []);
 
   const handleSelectSettingsTab = useCallback((tab: V312SettingsTab) => {
@@ -149,12 +275,9 @@ export function V312PreviewWorkbench({
     setScene("settings-mcp");
   }, [returnContext.scrollTop]);
 
-  const currentSectionTitle = useMemo(() => {
-    if (scene === "doc-return") return "文档原文";
-    const found = V312_SETTINGS_NAV.find((item) => item.key === activeTab);
-    return found ? `设置 · ${found.label}` : "设置";
-  }, [activeTab, scene]);
-
+  const activeLabel = V312_SETTINGS_NAV.find((item) => item.key === activeTab)?.label;
+  const currentSectionTitle =
+    scene === "doc-return" ? "文档原文" : activeLabel ? `设置 · ${activeLabel}` : "设置";
   const segmentedValue: V312PreviewScene =
     scene === "doc-return"
       ? "doc-return"
@@ -164,140 +287,57 @@ export function V312PreviewWorkbench({
           ? "settings-privacy"
           : "settings-mcp";
 
-  const renderMainContent = () => {
-    if (scene === "doc-return") {
-      return <V312DocumentReturnScene context={returnContext} onReturnToMcp={handleReturnToMcp} />;
-    }
-    if (activeTab === "models") return <V312ModelsScene />;
-    if (activeTab === "privacy") return <V312PrivacyScene />;
-    if (activeTab === "mcp") {
-      return (
-        <V312McpSettingsScene
-          queryInput={queryInput}
-          submittedQuery={submittedQuery}
-          mode={mode}
-          detailLevel={detailLevel}
-          focusedPassageId={focusedPassageId}
-          onQueryInputChange={setQueryInput}
-          onModeChange={setMode}
-          onDetailLevelChange={setDetailLevel}
-          onSubmitQuery={() => setSubmittedQuery(queryInput)}
-          onOpenPassageDocument={handleOpenPassageDocument}
-        />
-      );
-    }
-    const label = V312_SETTINGS_NAV.find((item) => item.key === activeTab)?.label ?? "设置";
-    return <V312SimplePlaceholderScene title={label} />;
-  };
-
   return (
     <div
       className="flex h-screen w-screen flex-col overflow-hidden"
       style={{ backgroundColor: token.colorBgLayout }}
       data-testid="v312-preview-workbench"
     >
-      <header
-        className="flex h-12 shrink-0 items-center justify-between gap-3 px-4"
-        style={{
-          backgroundColor: token.colorBgContainer,
-          borderBottom: `1px solid ${token.colorBorderSecondary}`,
-        }}
-      >
-        <Typography.Text strong className="min-w-0 truncate">
-          {currentSectionTitle}
-        </Typography.Text>
-
-        <Segmented
-          value={segmentedValue}
-          onChange={handleSegmentedChange}
-          options={[
-            { label: "MCP", value: "settings-mcp" },
-            { label: "模型与索引", value: "settings-models" },
-            { label: "隐私保护", value: "settings-privacy" },
-            { label: "文档原文", value: "doc-return" },
-          ]}
-        />
-
-        <Tooltip title={isDark ? "切换浅色主题" : "切换深色主题"}>
-          <Button
-            type="text"
-            icon={isDark ? <Sun /> : <Moon />}
-            aria-label={isDark ? "切换浅色主题" : "切换深色主题"}
-            onClick={onToggleDark}
-          />
-        </Tooltip>
-      </header>
-
+      <PreviewTopBar
+        title={currentSectionTitle}
+        segmentedValue={segmentedValue}
+        isDark={isDark}
+        onSegmentedChange={handleSegmentedChange}
+        onToggleDark={onToggleDark}
+      />
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <aside
-          className="flex w-12 shrink-0 flex-col items-center justify-between py-3"
-          style={{
-            backgroundColor: token.colorBgLayout,
-            borderRight: `1px solid ${token.colorBorderSecondary}`,
-          }}
-          aria-label="主导航"
-        >
-          <div className="flex flex-col items-center gap-2">
-            {PRIMARY_RAIL_ITEMS.map((item) => (
-              <Tooltip key={item.key} title={item.label} placement="right">
-                <Button
-                  type="text"
-                  icon={item.icon}
-                  aria-label={item.label}
-                  onClick={handleReturnToMcp}
-                />
-              </Tooltip>
-            ))}
-          </div>
-          <Tooltip title="设置" placement="right">
-            <Button
-              type={scene !== "doc-return" ? "primary" : "text"}
-              icon={<Settings />}
-              aria-label="设置"
-              onClick={() => handleSelectSettingsTab(activeTab)}
-            />
-          </Tooltip>
-        </aside>
-
-        {scene !== "doc-return" ? (
-          <aside
-            className="flex shrink-0 flex-col transition-all duration-150"
-            style={{
-              width: navCollapsed ? 48 : 196,
-              backgroundColor: token.colorBgLayout,
-              borderRight: `1px solid ${token.colorBorderSecondary}`,
-            }}
-            aria-label="设置导航"
-          >
-            <div className="flex items-center justify-end p-2">
-              <Tooltip title={navCollapsed ? "展开设置导航" : "收起设置导航"} placement="right">
-                <Button
-                  type="text"
-                  size="small"
-                  icon={navCollapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
-                  aria-label={navCollapsed ? "展开设置导航" : "收起设置导航"}
-                  onClick={() => setNavCollapsed((prev) => !prev)}
-                />
-              </Tooltip>
-            </div>
-            {!navCollapsed ? (
-              <Menu
-                mode="inline"
-                selectedKeys={[activeTab]}
-                onClick={({ key }) => handleSelectSettingsTab(key as V312SettingsTab)}
-                items={V312_SETTINGS_NAV.map((item) => ({ key: item.key, label: item.label }))}
-                style={{ backgroundColor: "transparent", borderInlineEnd: "none" }}
-              />
-            ) : null}
-          </aside>
-        ) : null}
-
+        <PreviewSidebar
+          inSettings={scene !== "doc-return"}
+          activeTab={activeTab}
+          navCollapsed={navCollapsed}
+          onReturnToMcp={handleReturnToMcp}
+          onSelectTab={handleSelectSettingsTab}
+          onToggleCollapsed={() => setNavCollapsed((prev) => !prev)}
+        />
         <main
           ref={mainRef}
           className="min-h-0 flex-1 overflow-y-auto p-6"
           style={{ backgroundColor: token.colorBgLayout }}
         >
-          <div className="mx-auto w-full max-w-4xl">{renderMainContent()}</div>
+          <div className="mx-auto w-full max-w-4xl">
+            {scene === "doc-return" ? (
+              <V312DocumentReturnScene context={returnContext} onReturnToMcp={handleReturnToMcp} />
+            ) : activeTab === "models" ? (
+              <V312ModelsScene />
+            ) : activeTab === "privacy" ? (
+              <V312PrivacyScene />
+            ) : activeTab === "mcp" ? (
+              <V312McpSettingsScene
+                queryInput={queryInput}
+                submittedQuery={submittedQuery}
+                mode={mode}
+                detailLevel={detailLevel}
+                focusedPassageId={focusedPassageId}
+                onQueryInputChange={setQueryInput}
+                onModeChange={setMode}
+                onDetailLevelChange={setDetailLevel}
+                onSubmitQuery={() => setSubmittedQuery(queryInput)}
+                onOpenPassageDocument={handleOpenPassageDocument}
+              />
+            ) : (
+              <V312SimplePlaceholderScene title={activeLabel ?? "设置"} />
+            )}
+          </div>
         </main>
       </div>
     </div>
