@@ -161,6 +161,9 @@ describe("v3.11 W2 evidence freshness, L1 refresh & MCP freshness passthrough", 
       }
 
       // 2b. AI consumer and unauthorized contributor are rejected with 403 on L1 refresh
+      const docAfterRewrite = services.store
+        .listDocuments()
+        .find((d) => d.document.relative_path === "queue.md")!;
       await expect(
         services.ontology.refreshConceptEvidence(
           concept.id,
@@ -168,6 +171,7 @@ describe("v3.11 W2 evidence freshness, L1 refresh & MCP freshness passthrough", 
             document_id: doc!.document.id,
             locator: "L3",
             expected_file_sha256: file_sha256,
+            expected_source_content_hash: docAfterRewrite.document.content_hash,
           },
           AI_CONSUMER_AUTH_CONTEXT,
         ),
@@ -187,6 +191,7 @@ describe("v3.11 W2 evidence freshness, L1 refresh & MCP freshness passthrough", 
             document_id: doc!.document.id,
             locator: "L3",
             expected_file_sha256: file_sha256,
+            expected_source_content_hash: docAfterRewrite.document.content_hash,
           },
           otherContributorAuth,
         ),
@@ -215,11 +220,12 @@ describe("v3.11 W2 evidence freshness, L1 refresh & MCP freshness passthrough", 
           document_id: doc!.document.id,
           locator: "L3",
           expected_file_sha256: file_sha256,
+          expected_source_content_hash: docAfterRewrite.document.content_hash,
         }),
       });
       expect(conflictRes.status).toBe(409);
 
-      // 4. Valid refresh with latest file_sha256 updates baseline -> freshness returns to fresh
+      // 4. Valid refresh with latest file_sha256 + source hash updates baseline -> freshness returns to fresh
       const refreshRes = await app.request(apiPathHelpers.conceptEvidenceRefresh(concept.id), {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -227,6 +233,7 @@ describe("v3.11 W2 evidence freshness, L1 refresh & MCP freshness passthrough", 
           document_id: doc!.document.id,
           locator: "L3",
           expected_file_sha256: patchedWrite.file_sha256,
+          expected_source_content_hash: docAfterRewrite.document.content_hash,
         }),
       });
       expect(refreshRes.status).toBe(200);
@@ -257,9 +264,230 @@ describe("v3.11 W2 evidence freshness, L1 refresh & MCP freshness passthrough", 
           document_id: doc!.document.id,
           locator: "L3",
           expected_file_sha256: refreshedWrite.file_sha256,
+          expected_source_content_hash: docAfterRewrite.document.content_hash,
         }),
       });
       expect(deletedRefresh.status).toBe(422);
+      // 6. P1-03: MCP and Web stay consistent when only non-evidence line changes (both fresh)
+      // and when unique source is deleted (both source_deleted, stale_evidence_count = 1)
+      const deletedMcpSearch = await mcpGate.searchConcepts(mcpIdentity, {
+        query: "串行写队列",
+        limit: 10,
+        offset: 0,
+      });
+      expect(deletedMcpSearch.concepts[0]?.freshness).toBe("source_deleted");
+      expect(deletedMcpSearch.concepts[0]?.stale_evidence_count).toBe(1);
+
+      // P2-03: Activity log records Chinese summary for concept.evidence.refresh
+      const actRes = await app.request(apiPathHelpers.conceptActivity(concept.id));
+      expect(actRes.status).toBe(200);
+      const actBody = (await actRes.json()) as {
+        events: Array<{ event_type: string; summary: string }>;
+      };
+      const refreshEv = actBody.events.find((e) => e.event_type === "concept.evidence.refresh");
+      expect(refreshEv?.summary).toBe("同步来源引用");
+    } finally {
+      closeStoreIfPossible(services.store);
+    }
+  });
+
+  it("rejects colliding locator shift without dropping sibling evidence (P1-01), rejects stale source hash (P1-02), and aligns MCP freshness on unrelated edits (P1-03)", async () => {
+    const libDir = makeTempLibrary();
+    const docPath = path.join(libDir, "multi.md");
+    fs.writeFileSync(docPath, "# 标题\n第一条核心定义。\n第二条核心定义。\n", "utf8");
+
+    const { app, services } = createApp({ libraryRealDir: libDir, watcherEnabled: false });
+    try {
+      expect((await app.request(API_PATHS.LIBRARY_SCAN, { method: "POST" })).status).toBe(200);
+      const doc = services.store
+        .listDocuments()
+        .find((d) => d.document.relative_path === "multi.md")!;
+
+      const domRes = await app.request(API_PATHS.DOMAINS, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "核心域" }),
+      });
+      const { domain } = (await domRes.json()) as { domain: { id: string } };
+      await app.request(API_PATHS.SETTINGS_ACCESS_POLICY, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mcp_exposure: { allowed_domain_ids: [domain.id] } }),
+      });
+
+      const createRes = await app.request(API_PATHS.CONCEPTS, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: "双证据概念",
+          summary: "包含两条同文档引用的概念。",
+          key_points: ["双证据"],
+          domain_ids: [domain.id],
+          evidence: [
+            {
+              document_id: doc.document.id,
+              relative_path: doc.document.relative_path,
+              content_hash: doc.document.content_hash,
+              locator: "L2",
+              excerpt: "第一条核心定义。",
+            },
+            {
+              document_id: doc.document.id,
+              relative_path: doc.document.relative_path,
+              content_hash: doc.document.content_hash,
+              locator: "L3",
+              excerpt: "第二条核心定义。",
+            },
+          ],
+        }),
+      });
+      expect(createRes.status).toBe(200);
+      const created = (await createRes.json()) as {
+        concept: { id: string; ontology_version: number };
+        file_sha256: string;
+      };
+
+      // P1-03: Edit only unrelated heading line (L1); L2 & L3 unchanged -> Web and MCP both fresh
+      fs.writeFileSync(docPath, "# 修改后的标题\n第一条核心定义。\n第二条核心定义。\n", "utf8");
+      expect((await app.request(API_PATHS.LIBRARY_SCAN, { method: "POST" })).status).toBe(200);
+      const detailAfterHeading = ConceptDetailResponseSchema.parse(
+        await (await app.request(apiPathHelpers.conceptById(created.concept.id))).json(),
+      );
+      expect(detailAfterHeading.freshness).toBe("fresh");
+
+      const mcpGate = new McpReadGate({
+        store: services.store,
+        resolveRetentionDays: () => 30,
+      });
+      const mcpIdentity = { provider: "mcp_stdio" as const, actor: "AIConsumer" as const };
+      const mcpAfterHeading = await mcpGate.searchConcepts(mcpIdentity, {
+        query: "双证据概念",
+        limit: 10,
+        offset: 0,
+      });
+      expect(mcpAfterHeading.concepts[0]?.freshness).toBe("fresh");
+      expect(mcpAfterHeading.concepts[0]?.stale_evidence_count).toBe(0);
+
+      // P1-01: Insert a line before L2 -> L2 shifts to L3, L3 shifts to L4
+      fs.writeFileSync(
+        docPath,
+        "# 修改后的标题\n新增前言行。\n第一条核心定义。\n第二条核心定义。\n",
+        "utf8",
+      );
+      expect((await app.request(API_PATHS.LIBRARY_SCAN, { method: "POST" })).status).toBe(200);
+      const docAfterInsert = services.store
+        .listDocuments()
+        .find((d) => d.document.relative_path === "multi.md")!;
+
+      // Syncing L2 -> L3 collides with existing L3: MUST reject 422 (locator validation error, not 409 disk conflict)
+      const collideRes = await app.request(
+        apiPathHelpers.conceptEvidenceRefresh(created.concept.id),
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            document_id: doc.document.id,
+            locator: "L2",
+            new_locator: "L3",
+            expected_file_sha256: created.file_sha256,
+            expected_source_content_hash: docAfterInsert.document.content_hash,
+          }),
+        },
+      );
+      expect(collideRes.status).toBe(422);
+      const collideBody = (await collideRes.json()) as {
+        error: { details?: Array<{ field?: string }> };
+      };
+      expect(collideBody.error.details?.[0]?.field).toBe("new_locator");
+      const afterCollide = ConceptDetailResponseSchema.parse(
+        await (await app.request(apiPathHelpers.conceptById(created.concept.id))).json(),
+      );
+      expect(afterCollide.evidence).toHaveLength(2);
+      expect(afterCollide.concept.ontology_version).toBe(created.concept.ontology_version);
+
+      // P1-02: Missing expected_source_content_hash MUST be rejected with 422 and zero writes
+      const missingSourceHashRes = await app.request(
+        apiPathHelpers.conceptEvidenceRefresh(created.concept.id),
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            document_id: doc.document.id,
+            locator: "L3",
+            new_locator: "L4",
+            expected_file_sha256: created.file_sha256,
+          }),
+        },
+      );
+      expect(missingSourceHashRes.status).toBe(422);
+      const afterMissingHash = ConceptDetailResponseSchema.parse(
+        await (await app.request(apiPathHelpers.conceptById(created.concept.id))).json(),
+      );
+      expect(afterMissingHash.concept.ontology_version).toBe(created.concept.ontology_version);
+
+      // P1-02: Source changes again while client still holds old expected_source_content_hash -> 409 zero write
+      fs.writeFileSync(
+        docPath,
+        "# 修改后的标题\n新增前言行。\n第一条核心定义。\n第二条已改版定义。\n",
+        "utf8",
+      );
+      expect((await app.request(API_PATHS.LIBRARY_SCAN, { method: "POST" })).status).toBe(200);
+      const docAfterSecondEdit = services.store
+        .listDocuments()
+        .find((d) => d.document.relative_path === "multi.md")!;
+
+      const staleSourceRes = await app.request(
+        apiPathHelpers.conceptEvidenceRefresh(created.concept.id),
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            document_id: doc.document.id,
+            locator: "L3",
+            new_locator: "L4",
+            expected_file_sha256: created.file_sha256,
+            expected_source_content_hash: docAfterInsert.document.content_hash,
+          }),
+        },
+      );
+      expect(staleSourceRes.status).toBe(409);
+      const staleSourceBody = (await staleSourceRes.json()) as {
+        error: { details?: Array<{ field?: string }> };
+      };
+      expect(staleSourceBody.error.details?.[0]?.field).toBe("expected_source_content_hash");
+
+      // Syncing L3 -> L4 first, then L2 -> L3 with latest source hash succeeds cleanly with 2 items preserved
+      const syncB = await app.request(apiPathHelpers.conceptEvidenceRefresh(created.concept.id), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          document_id: doc.document.id,
+          locator: "L3",
+          new_locator: "L4",
+          expected_file_sha256: created.file_sha256,
+          expected_source_content_hash: docAfterSecondEdit.document.content_hash,
+        }),
+      });
+      expect(syncB.status).toBe(200);
+      const writeB = (await syncB.json()) as { file_sha256: string };
+
+      const syncA = await app.request(apiPathHelpers.conceptEvidenceRefresh(created.concept.id), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          document_id: doc.document.id,
+          locator: "L2",
+          new_locator: "L3",
+          expected_file_sha256: writeB.file_sha256,
+          expected_source_content_hash: docAfterSecondEdit.document.content_hash,
+        }),
+      });
+      expect(syncA.status).toBe(200);
+      const finalDetail = ConceptDetailResponseSchema.parse(
+        await (await app.request(apiPathHelpers.conceptById(created.concept.id))).json(),
+      );
+      expect(finalDetail.evidence).toHaveLength(2);
+      expect(finalDetail.freshness).toBe("fresh");
     } finally {
       closeStoreIfPossible(services.store);
     }

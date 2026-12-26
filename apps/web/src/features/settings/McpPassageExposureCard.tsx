@@ -199,6 +199,7 @@ export function McpPassageExposureCard() {
   );
 
   const saveMutation = useMutation({
+    mutationKey: ["mcp-access-policy-mutation"],
     mutationFn: (next: PassageExposureDraft) =>
       apiClient.updateAccessPolicy({
         passage_exposure: {
@@ -212,7 +213,14 @@ export function McpPassageExposureCard() {
       toast.success("目录授权已保存");
       setDraft(null);
       queryClient.setQueryData<GetAccessPolicyResponse>(queryKeys.accessPolicy, (prev) =>
-        prev ? { ...prev, access_policy: res.access_policy, migrated_from_legacy: false } : prev,
+        prev
+          ? {
+              ...prev,
+              access_policy: res.access_policy,
+              ontology_version: res.ontology_version,
+              migrated_from_legacy: false,
+            }
+          : prev,
       );
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.accessPolicy }),

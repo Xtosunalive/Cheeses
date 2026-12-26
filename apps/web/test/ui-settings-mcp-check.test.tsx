@@ -27,6 +27,7 @@ vi.mock("@/lib/api-client", () => ({
     createToken: vi.fn(),
     revokeToken: vi.fn(),
     checkAnswerable: vi.fn(),
+    getAuditLogs: vi.fn(),
     listDomains: vi.fn(),
     getAccessPolicy: vi.fn(),
   },
@@ -93,6 +94,12 @@ describe("SPEC settings → MCP 可答性预检 card (v1.0 M10 / ADR-053 / ADR-0
     vi.mocked(apiClient.listTokens).mockResolvedValue({ tokens: [] });
     vi.mocked(apiClient.checkAnswerable).mockReset();
     vi.mocked(apiClient.checkAnswerable).mockResolvedValue(COVERED);
+    vi.mocked(apiClient.getAuditLogs).mockReset();
+    vi.mocked(apiClient.getAuditLogs).mockResolvedValue({
+      items: [],
+      total: 0,
+      retention_days: 30,
+    });
     // v1.3 开放范围卡自查询：给最小夹具让面板正常渡过加载态（本文件不验证该卡）
     vi.mocked(apiClient.listDomains).mockReset();
     vi.mocked(apiClient.listDomains).mockResolvedValue({
@@ -132,21 +139,21 @@ describe("SPEC settings → MCP 可答性预检 card (v1.0 M10 / ADR-053 / ADR-0
     );
     await screen.findByTestId("mcp-tokens-card");
 
-    // 预检独占「可答性预检」卡：输入框与结果都只出现在这张卡内
-    const checkCard = screen.getByTestId("mcp-check-card");
-    expect(within(checkCard).getByTestId("mcp-check-input")).not.toBeNull();
-    // ADR-066：解释性文字收敛，空态不再占一行说明（placeholder 已说明用法）
+    // v3.11 W3：概念命中测试已合并进统一「检索测试」卡的「概念」模式
+    const checkCard = screen.getByTestId("mcp-preview-query-card");
+    await user.click(within(checkCard).getByText("概念"));
+    const input = within(checkCard).getByTestId("mcp-preview-query-input");
     expect(within(checkCard).queryByTestId("mcp-check-idle")).toBeNull();
     expect(
-      within(screen.getByTestId("mcp-tokens-card")).queryByTestId("mcp-check-input"),
+      within(screen.getByTestId("mcp-tokens-card")).queryByTestId("mcp-preview-query-input"),
     ).toBeNull();
 
-    const input = screen.getByRole("searchbox", { name: "命中测试问题输入" });
     await user.type(input, "Kafka 的顺序写盘是什么？{enter}");
     await waitFor(() =>
-      expect(apiClient.checkAnswerable).toHaveBeenCalledWith({
-        question: "Kafka 的顺序写盘是什么？",
-      }),
+      expect(apiClient.checkAnswerable).toHaveBeenCalledWith(
+        { question: "Kafka 的顺序写盘是什么？" },
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      ),
     );
 
     const status = await within(checkCard).findByTestId("mcp-check-status");
@@ -173,9 +180,10 @@ describe("SPEC settings → MCP 可答性预检 card (v1.0 M10 / ADR-053 / ADR-0
       </Harness>,
     );
     await screen.findByTestId("mcp-tokens-card");
-    const checkCard = screen.getByTestId("mcp-check-card");
+    const checkCard = screen.getByTestId("mcp-preview-query-card");
+    await user.click(within(checkCard).getByText("概念"));
 
-    const input = screen.getByRole("searchbox", { name: "命中测试问题输入" });
+    const input = within(checkCard).getByTestId("mcp-preview-query-input");
     await user.type(input, "量子纠缠{enter}");
     const status = await within(checkCard).findByTestId("mcp-check-status");
     expect(status.getAttribute("data-status")).toBe("uncovered");
@@ -205,12 +213,16 @@ describe("SPEC settings → MCP 可答性预检 card (v1.0 M10 / ADR-053 / ADR-0
       </Harness>,
     );
     await screen.findByTestId("mcp-tokens-card");
-    const checkCard = screen.getByTestId("mcp-check-card");
+    const checkCard = screen.getByTestId("mcp-preview-query-card");
+    await user.click(within(checkCard).getByText("概念"));
 
-    const input = screen.getByRole("searchbox", { name: "命中测试问题输入" });
+    const input = within(checkCard).getByTestId("mcp-preview-query-input");
     await user.type(input, "Kafka 的零拷贝{enter}");
     await waitFor(() =>
-      expect(apiClient.checkAnswerable).toHaveBeenCalledWith({ question: "Kafka 的零拷贝" }),
+      expect(apiClient.checkAnswerable).toHaveBeenCalledWith(
+        { question: "Kafka 的零拷贝" },
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      ),
     );
 
     const status = await within(checkCard).findByTestId("mcp-check-status");

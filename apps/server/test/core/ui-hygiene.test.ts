@@ -16,7 +16,6 @@ const LEGACY_COLORED_TAG_ALLOWLIST = new Set<string>([
   "features/governance/MyPendingTriageList.tsx",
   "features/governance/ProposalReviewDrawer.tsx",
   "features/governance/StewardReviewQueue.tsx",
-  "features/settings/McpCheckCard.tsx",
   "features/settings/OrgDirectoryPanel.tsx",
   "features/settings/OrgPiiReadonlyCard.tsx",
 ]);

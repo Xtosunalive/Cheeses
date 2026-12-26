@@ -214,92 +214,123 @@ export async function refreshConceptEvidenceAction(
   auth: AuthContext,
 ): Promise<ConceptWriteResponse> {
   assertWriteRole(auth);
-  const runtime = store.getConceptById(conceptId);
-  if (!runtime) {
-    throw new CheesesError(404, "NOT_FOUND", "未找到目标概念，请刷新后重试。");
-  }
-  if (runtime.concept.format_status !== "valid") {
-    throw new CheesesError(422, "VALIDATION_ERROR", "概念页格式异常，已处于只读保护状态。");
-  }
-  if (!canActorWriteConcept(store, runtime, auth)) {
-    throw new CheesesError(403, "ROLE_FORBIDDEN", "无权同步该概念的来源引用。");
-  }
 
-  const targetIdx = runtime.concept.evidence.findIndex(
-    (ev) => ev.document_id === input.document_id && ev.locator === input.locator,
-  );
-  if (targetIdx < 0) {
-    throw new CheesesError(404, "NOT_FOUND", "未找到对应的来源引用条目。");
-  }
-
-  const runtimeDoc = store.getDocumentById(input.document_id);
-  if (!isMountedDoc(runtimeDoc)) {
-    throw new CheesesError(
-      422,
-      "VALIDATION_ERROR",
-      "原来源文档已删除，无法同步引用，请进入编辑态移除该条失效来源。",
-    );
-  }
-  const ignorePaths = store.getOntology().ignore_paths ?? [];
-  const excluded =
-    runtimeDoc.document.excluded_by_blacklist ||
-    isBlacklistedRelPath(runtimeDoc.document.relative_path, ignorePaths);
-  if (excluded || !canActorSeeAuthor(auth, runtimeDoc.document.author_user_id)) {
-    throw new CheesesError(404, "NOT_FOUND", "目标来源文档不可访问或已被排除。");
-  }
-
-  const lines = readDocLinesSafe(runtimeDoc, new Map());
-  if (!lines) {
-    throw new CheesesError(
-      422,
-      "VALIDATION_ERROR",
-      "原来源文档无法读取，请进入编辑态移除该条失效来源。",
-    );
-  }
-
-  const nextLocator = (input.new_locator ?? input.locator).trim();
-  const lineNo = parseLocatorLineNo(nextLocator);
-  if (lineNo === null || lineNo < 1 || lineNo > lines.length) {
-    throw new CheesesError(422, "VALIDATION_ERROR", "目标行号超出当前文档范围，请重新核对。");
-  }
-  const nextExcerpt = (lines[lineNo - 1] ?? "").trim();
-  if (!nextExcerpt) {
-    throw new CheesesError(422, "VALIDATION_ERROR", "目标行为空，无法作为有效引用摘录。");
-  }
-
-  const refreshedLocator = `L${lineNo}`;
-  const updatedEntry: Evidence = {
-    document_id: runtimeDoc.document.id,
-    relative_path: runtimeDoc.document.relative_path,
-    content_hash: runtimeDoc.document.content_hash,
-    locator: refreshedLocator,
-    excerpt: nextExcerpt,
-  };
-  const seenKeys = new Set<string>();
-  const nextEvidence: Evidence[] = [];
-  for (const [idx, ev] of runtime.concept.evidence.entries()) {
-    const item = idx === targetIdx ? updatedEntry : ev;
-    const key = `${item.document_id}::${item.locator}`;
-    if (!seenKeys.has(key)) {
-      seenKeys.add(key);
-      nextEvidence.push(item);
-    }
-  }
-
+  // P1-02：全部来源版本、定位、权限、排除与冲突校验均移入串行队列执行阶段，
+  // 保证落盘时引用的原文严格等于用户确认时所见的来源版本。
   return command.refreshConceptEvidence(
     conceptId,
-    {
-      name: runtime.concept.name,
-      type: runtime.concept.type ?? null,
-      aliases: runtime.concept.aliases,
-      summary: runtime.concept.summary,
-      key_points: runtime.concept.key_points,
-      tags: runtime.concept.tags,
-      properties: runtime.concept.properties,
-      domain_ids: runtime.concept.domain_ids,
-      expected_file_sha256: input.expected_file_sha256,
+    () => {
+      const runtime = store.getConceptById(conceptId);
+      if (!runtime) {
+        throw new CheesesError(404, "NOT_FOUND", "未找到目标概念，请刷新后重试。");
+      }
+      if (runtime.concept.format_status !== "valid") {
+        throw new CheesesError(422, "VALIDATION_ERROR", "概念页格式异常，已处于只读保护状态。");
+      }
+      if (!canActorWriteConcept(store, runtime, auth)) {
+        throw new CheesesError(403, "ROLE_FORBIDDEN", "无权同步该概念的来源引用。");
+      }
+
+      const targetIdx = runtime.concept.evidence.findIndex(
+        (ev) => ev.document_id === input.document_id && ev.locator === input.locator,
+      );
+      if (targetIdx < 0) {
+        throw new CheesesError(404, "NOT_FOUND", "未找到对应的来源引用条目。");
+      }
+
+      const runtimeDoc = store.getDocumentById(input.document_id);
+      if (!isMountedDoc(runtimeDoc)) {
+        throw new CheesesError(
+          422,
+          "VALIDATION_ERROR",
+          "原来源文档已删除，无法同步引用，请进入编辑态移除该条失效来源。",
+        );
+      }
+      const ignorePaths = store.getOntology().ignore_paths ?? [];
+      const excluded =
+        runtimeDoc.document.excluded_by_blacklist ||
+        isBlacklistedRelPath(runtimeDoc.document.relative_path, ignorePaths);
+      if (excluded || !canActorSeeAuthor(auth, runtimeDoc.document.author_user_id)) {
+        throw new CheesesError(404, "NOT_FOUND", "目标来源文档不可访问或已被排除。");
+      }
+
+      if (runtimeDoc.document.content_hash !== input.expected_source_content_hash) {
+        throw new CheesesError(
+          409,
+          "CONFLICT_DISK_MODIFIED",
+          "来源文档已再次更新，请刷新对照后再同步引用。",
+          {
+            details: [{ field: "expected_source_content_hash", message: "来源文档内容哈希已变化" }],
+          },
+        );
+      }
+
+      const lines = readDocLinesSafe(runtimeDoc, new Map());
+      if (!lines) {
+        throw new CheesesError(
+          422,
+          "VALIDATION_ERROR",
+          "原来源文档无法读取，请进入编辑态移除该条失效来源。",
+        );
+      }
+
+      const nextLocator = (input.new_locator ?? input.locator).trim();
+      const lineNo = parseLocatorLineNo(nextLocator);
+      if (lineNo === null || lineNo < 1 || lineNo > lines.length) {
+        throw new CheesesError(422, "VALIDATION_ERROR", "目标行号超出当前文档范围，请重新核对。");
+      }
+      const nextExcerpt = (lines[lineNo - 1] ?? "").trim();
+      if (!nextExcerpt) {
+        throw new CheesesError(422, "VALIDATION_ERROR", "目标行为空，无法作为有效引用摘录。");
+      }
+
+      const refreshedLocator = `L${lineNo}`;
+      // P1-01：禁止隐式去重吞掉同概念下另一条引用；目标行号与同概念其他条目冲突时明确拒收
+      const collidesWithOther = runtime.concept.evidence.some(
+        (ev, idx) =>
+          idx !== targetIdx &&
+          ev.document_id === runtimeDoc.document.id &&
+          ev.locator === refreshedLocator,
+      );
+      if (collidesWithOther) {
+        throw new CheesesError(
+          422,
+          "VALIDATION_ERROR",
+          `目标定位 ${refreshedLocator} 与当前概念下另一条来源引用冲突，请先同步下方引用或进入编辑态调整。`,
+          {
+            details: [
+              { field: "new_locator", message: `目标定位 ${refreshedLocator} 已被另一条引用占用` },
+            ],
+          },
+        );
+      }
+
+      const updatedEntry: Evidence = {
+        document_id: runtimeDoc.document.id,
+        relative_path: runtimeDoc.document.relative_path,
+        content_hash: runtimeDoc.document.content_hash,
+        locator: refreshedLocator,
+        excerpt: nextExcerpt,
+      };
+      const nextEvidence = runtime.concept.evidence.map((ev, idx) =>
+        idx === targetIdx ? updatedEntry : ev,
+      );
+
+      return {
+        input: {
+          name: runtime.concept.name,
+          type: runtime.concept.type ?? null,
+          aliases: runtime.concept.aliases,
+          summary: runtime.concept.summary,
+          key_points: runtime.concept.key_points,
+          tags: runtime.concept.tags,
+          properties: runtime.concept.properties,
+          domain_ids: runtime.concept.domain_ids,
+          expected_file_sha256: input.expected_file_sha256,
+        },
+        replaceEvidence: nextEvidence,
+      };
     },
-    nextEvidence,
     auth,
   );
 }

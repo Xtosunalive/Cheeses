@@ -271,13 +271,14 @@ describe("SPEC settings → MCP panel (v1.0 M10 / v1.3 ADR-073 / v2.0 M18 ADR-09
     // 等连接信息与开放范围清单就绪后再核对结构（加载态同样是单卡面板）
     await within(panel).findByTestId(`mcp-domain-checkbox-${INTERVIEW_DOMAIN_ID}`);
     // 一卡一类（ADR-066 卡序：主视线优先，说明型靠后折叠）：
-    // 开放范围 → 开放给外部助手的目录 → 命名令牌 → 命中测试 → 助手视角试查 → 只读工具
+    // 开放范围 → 开放给外部助手的目录 → 命名令牌 → 快速接入 → 检索测试 → 最近调用记录 → 只读工具
     expectSettingsPanelBlocks(panel, [
       ["mcp-scope-card", "开放范围"],
       ["mcp-passage-exposure-card", "开放给外部助手的目录"],
       ["mcp-tokens-card", "命名令牌"],
-      ["mcp-check-card", "命中测试"],
-      ["mcp-preview-query-card", "助手视角试查"],
+      ["mcp-quick-connect-card", "快速接入"],
+      ["mcp-preview-query-card", "检索测试"],
+      ["mcp-audit-logs-card", "最近调用记录"],
       ["mcp-tools-card", "只读工具"],
     ]);
   });

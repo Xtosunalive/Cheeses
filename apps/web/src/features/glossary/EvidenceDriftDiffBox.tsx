@@ -1,13 +1,20 @@
 import { apiClient } from "@/lib/api-client";
 import { ApiClientError } from "@/lib/api-client-core";
 import { refreshConceptEvidence } from "@/lib/api-client-freshness";
+import { isProposalQueuedResponse } from "@/lib/api-client-m17";
 import { formatSummaryErrorMessage, v38ApiClient } from "@/lib/api-client-v38";
 import { queryKeys } from "@/lib/query-keys";
+import { useDirtySessionRegistration } from "@/lib/unsaved-guard";
 import type { ConceptDetailResponse, EvidenceWithStatus } from "@cheeses/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { App, Button, Input, Typography, theme } from "antd";
+import { App, theme } from "antd";
 import { useState } from "react";
-import { FreshnessDot } from "./FreshnessDot";
+import {
+  DriftActionBar,
+  DriftDiffColumns,
+  SourceDeletedNotice,
+  SuggestedSummaryDraftBox,
+} from "./EvidenceDriftParts";
 import { parseEvidenceLineNo } from "./evidence-line";
 
 export interface EvidenceFreshnessContext {
@@ -23,96 +30,15 @@ export interface EvidenceDriftDiffBoxProps {
   readonly context: EvidenceFreshnessContext;
 }
 
-function DriftDiffColumns({
-  storedText,
-  currentText,
-}: {
-  readonly storedText: string;
-  readonly currentText: string | null;
-}) {
-  const { token } = theme.useToken();
-  const cardStyle = {
-    background: token.colorBgContainer,
-    border: `1px solid ${token.colorBorderSecondary}`,
-  };
+function isSourceHashConflict(err: ApiClientError): boolean {
   return (
-    <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-      <div className="space-y-1 rounded-[6px] p-2.5" style={cardStyle}>
-        <Typography.Text type="secondary" className="micro block">
-          原引用内容
-        </Typography.Text>
-        <Typography.Text
-          className="block whitespace-pre-wrap"
-          style={{ color: token.colorTextSecondary }}
-          data-testid="evidence-drift-stored"
-        >
-          {storedText}
-        </Typography.Text>
-      </div>
-      <div className="space-y-1 rounded-[6px] p-2.5" style={cardStyle}>
-        <Typography.Text type="secondary" className="micro block">
-          当前原文
-        </Typography.Text>
-        <Typography.Text
-          className="block whitespace-pre-wrap"
-          style={{ color: currentText ? token.colorText : token.colorTextTertiary }}
-          data-testid="evidence-drift-current"
-        >
-          {currentText ?? "目标行暂无文本，请打开原文核对。"}
-        </Typography.Text>
-      </div>
-    </div>
-  );
-}
-
-function SuggestedSummaryDraftBox({
-  value,
-  applying,
-  onChange,
-  onCancel,
-  onApply,
-}: {
-  readonly value: string;
-  readonly applying: boolean;
-  readonly onChange: (next: string) => void;
-  readonly onCancel: () => void;
-  readonly onApply: () => void;
-}) {
-  const { token } = theme.useToken();
-  return (
-    <div
-      className="space-y-2 rounded-[6px] p-2.5"
-      style={{
-        background: token.colorBgContainer,
-        border: `1px solid ${token.colorBorderSecondary}`,
-      }}
-      data-testid="suggested-summary-draft"
-    >
-      <Typography.Text type="secondary" className="micro block">
-        建议简介
-      </Typography.Text>
-      <Input.TextArea
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        autoSize={{ minRows: 2, maxRows: 5 }}
-        aria-label="建议简介"
-      />
-      <div className="flex items-center justify-end gap-2">
-        <Button size="small" disabled={applying} onClick={onCancel}>
-          取消
-        </Button>
-        <Button
-          size="small"
-          type="primary"
-          loading={applying}
-          disabled={!value.trim()}
-          onClick={onApply}
-          data-testid="btn-apply-suggested-summary"
-        >
-          应用并保存
-        </Button>
-      </div>
-    </div>
+    Array.isArray(err.details) &&
+    err.details.some(
+      (item) =>
+        typeof item === "object" &&
+        item !== null &&
+        (item as { field?: unknown }).field === "expected_source_content_hash",
+    )
   );
 }
 
@@ -124,13 +50,19 @@ function SuggestedSummaryDraftBox({
  */
 export function EvidenceDriftDiffBox({ evidence, context }: EvidenceDriftDiffBoxProps) {
   const { token } = theme.useToken();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const queryClient = useQueryClient();
 
   const [refreshing, setRefreshing] = useState(false);
   const [generatingSummary, setGeneratingSummary] = useState(false);
   const [applyingSummary, setApplyingSummary] = useState(false);
   const [suggestedSummary, setSuggestedSummary] = useState<string | null>(null);
+
+  useDirtySessionRegistration(
+    `concept-drift-summary-${context.conceptId}-${evidence.document_id}-${evidence.locator}`,
+    suggestedSummary !== null,
+    `概念「${context.concept.name}」的未保存建议简介草稿`,
+  );
 
   if (evidence.freshness !== "source_changed" && evidence.freshness !== "source_deleted") {
     return null;
@@ -144,42 +76,20 @@ export function EvidenceDriftDiffBox({ evidence, context }: EvidenceDriftDiffBox
   };
 
   if (evidence.freshness === "source_deleted") {
-    return (
-      <div
-        className="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-[6px] px-3 py-2"
-        style={{
-          background: token.colorFillQuaternary,
-          border: `1px solid ${token.colorBorderSecondary}`,
-        }}
-        data-testid="evidence-source-deleted-box"
-      >
-        <div className="flex flex-wrap items-center gap-2">
-          <FreshnessDot freshness="source_deleted" showLabel />
-          <Typography.Text type="secondary" className="micro">
-            原文件已删除，无法同步，可在编辑态移除该条来源。
-          </Typography.Text>
-        </div>
-        {context.onEnterEdit ? (
-          <Button
-            type="link"
-            size="small"
-            className="h-auto! px-0! py-0!"
-            onClick={context.onEnterEdit}
-            data-testid="btn-enter-edit-remove-deleted"
-          >
-            进入编辑
-          </Button>
-        ) : null}
-      </div>
-    );
+    return <SourceDeletedNotice onEnterEdit={context.onEnterEdit} />;
   }
 
   const storedText = evidence.drift_diff?.stored_excerpt ?? evidence.excerpt;
   const currentText = evidence.drift_diff?.current_excerpt ?? null;
   const targetLocator = evidence.drift_diff?.current_locator ?? evidence.locator;
   const lineNo = parseEvidenceLineNo(targetLocator);
+  const currentSourceHash = evidence.drift_diff?.current_content_hash ?? null;
 
-  const handleRefresh = async () => {
+  const executeRefresh = async () => {
+    if (!currentSourceHash) {
+      message.warning("缺少当前来源文档版本信息，请先刷新页面后再试");
+      return;
+    }
     setRefreshing(true);
     try {
       await refreshConceptEvidence(context.conceptId, {
@@ -187,13 +97,22 @@ export function EvidenceDriftDiffBox({ evidence, context }: EvidenceDriftDiffBox
         locator: evidence.locator,
         ...(targetLocator !== evidence.locator ? { new_locator: targetLocator } : {}),
         expected_file_sha256: context.fileSha256,
+        expected_source_content_hash: currentSourceHash,
       });
+      setSuggestedSummary(null);
       await invalidateConceptCaches();
       message.success("已同步引用");
     } catch (err) {
-      if (err instanceof ApiClientError && err.status === 409 && context.onConflict) {
-        context.onConflict();
-        return;
+      if (err instanceof ApiClientError && err.status === 409) {
+        if (isSourceHashConflict(err)) {
+          message.warning(err.message);
+          await invalidateConceptCaches();
+          return;
+        }
+        if (context.onConflict) {
+          context.onConflict();
+          return;
+        }
       }
       message.error(err instanceof Error ? err.message : "同步引用失败，请重试");
     } finally {
@@ -201,7 +120,22 @@ export function EvidenceDriftDiffBox({ evidence, context }: EvidenceDriftDiffBox
     }
   };
 
-  const handleGenerateSummary = async () => {
+  const handleRefresh = () => {
+    if (suggestedSummary !== null) {
+      modal.confirm({
+        title: "放弃未保存的建议简介？",
+        content:
+          "同步引用后当前对比区将收起，未保存的建议简介草稿会丢失。建议先点击「应用并保存」，或确认继续同步引用。",
+        okText: "继续同步引用",
+        cancelText: "取消",
+        onOk: () => executeRefresh(),
+      });
+      return;
+    }
+    void executeRefresh();
+  };
+
+  const executeGenerateSummary = async () => {
     if (!lineNo) {
       message.warning("该条引用缺少有效行号，无法生成建议简介");
       return;
@@ -227,12 +161,26 @@ export function EvidenceDriftDiffBox({ evidence, context }: EvidenceDriftDiffBox
     }
   };
 
+  const handleGenerateSummary = () => {
+    if (suggestedSummary !== null) {
+      modal.confirm({
+        title: "覆盖当前建议简介草稿？",
+        content: "重新生成将替换当前已编辑的建议简介内容，是否继续？",
+        okText: "继续重新生成",
+        cancelText: "取消",
+        onOk: () => executeGenerateSummary(),
+      });
+      return;
+    }
+    void executeGenerateSummary();
+  };
+
   const handleApplySummary = async () => {
     const trimmed = suggestedSummary?.trim() ?? "";
     if (!trimmed) return;
     setApplyingSummary(true);
     try {
-      await apiClient.updateConcept(context.conceptId, {
+      const res = await apiClient.updateConcept(context.conceptId, {
         name: context.concept.name,
         type: context.concept.type ?? null,
         aliases: context.concept.aliases,
@@ -245,7 +193,11 @@ export function EvidenceDriftDiffBox({ evidence, context }: EvidenceDriftDiffBox
       });
       setSuggestedSummary(null);
       await invalidateConceptCaches();
-      message.success("已更新简介");
+      if (isProposalQueuedResponse(res)) {
+        message.info("已提交变更申请，等待域维护者审批");
+      } else {
+        message.success("已更新简介");
+      }
     } catch (err) {
       if (err instanceof ApiClientError && err.status === 409 && context.onConflict) {
         context.onConflict();
@@ -266,30 +218,15 @@ export function EvidenceDriftDiffBox({ evidence, context }: EvidenceDriftDiffBox
       }}
       data-testid="evidence-drift-diff-box"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <FreshnessDot freshness="source_changed" showLabel />
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            size="small"
-            loading={generatingSummary}
-            disabled={refreshing || applyingSummary || !lineNo}
-            onClick={() => void handleGenerateSummary()}
-            data-testid="btn-regenerate-summary-from-drift"
-          >
-            重新生成简介
-          </Button>
-          <Button
-            size="small"
-            type="primary"
-            loading={refreshing}
-            disabled={generatingSummary || applyingSummary || !currentText?.trim()}
-            onClick={() => void handleRefresh()}
-            data-testid="btn-sync-evidence"
-          >
-            同步引用
-          </Button>
-        </div>
-      </div>
+      <DriftActionBar
+        generatingSummary={generatingSummary}
+        refreshing={refreshing}
+        applyingSummary={applyingSummary}
+        canGenerate={Boolean(lineNo)}
+        canSync={Boolean(currentText?.trim() && currentSourceHash)}
+        onGenerate={handleGenerateSummary}
+        onSync={handleRefresh}
+      />
 
       <DriftDiffColumns storedText={storedText} currentText={currentText} />
 
