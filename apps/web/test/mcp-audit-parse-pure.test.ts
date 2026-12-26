@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { buildQuickConnectPayloads } from "@/features/settings/McpQuickConnectCard";
 import { parseMcpAuditRow } from "@/features/settings/mcp-audit-parse-pure";
 import type { AuditLogItem, McpConnectionInfoResponse } from "@cheeses/shared";
@@ -77,7 +78,24 @@ describe("v3.11 W3 mcp-audit-parse-pure & buildQuickConnectPayloads", () => {
     expect(parsedJson.mcpServers.cheeses.headers.Authorization).toBe("Bearer <YOUR_MCP_TOKEN>");
     expect(payloads.mcpJsonText).not.toContain("super-secret-legacy-token-12345");
     expect(payloads.stdioCommand).toContain("CHEESES_LIBRARY_DIR=");
-    expect(payloads.stdioCommand).toContain('CHEESES_MCP_BEARER_TOKEN="<YOUR_MCP_TOKEN>"');
+    expect(payloads.stdioCommand).toContain("CHEESES_MCP_BEARER_TOKEN='<YOUR_MCP_TOKEN>'");
     expect(payloads.stdioCommand).not.toContain("super-secret-legacy-token-12345");
+
+    // P2-03: Parentheses & spaces in library paths must pass real /bin/sh -n syntax check
+    for (const dir of ["/tmp/plain-vault", "/tmp/My Notes Vault", "/tmp/Notes(2026)/Sub (1)"]) {
+      const p = buildQuickConnectPayloads({
+        ...info,
+        stdio_config: {
+          ...info.stdio_config,
+          env: {
+            CHEESES_LIBRARY_DIR: dir,
+            CHEESES_MCP_BEARER_TOKEN: "super-secret-legacy-token-12345",
+          },
+        },
+      } as unknown as McpConnectionInfoResponse);
+      expect(p.stdioCommand).not.toContain("super-secret-legacy-token-12345");
+      const shCheck = spawnSync("/bin/sh", ["-n", "-c", p.stdioCommand], { encoding: "utf8" });
+      expect(shCheck.status).toBe(0);
+    }
   });
 });

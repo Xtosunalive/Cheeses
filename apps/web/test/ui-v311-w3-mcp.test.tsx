@@ -178,4 +178,72 @@ describe("v3.11 W3 McpAuditLogsCard & McpQuickConnectCard", () => {
       expect(screen.getByTestId("mcp-check-status").getAttribute("data-status")).toBe("uncovered"),
     );
   });
+
+  it("clears stale covered results fetched during in-flight revocation PATCH once PATCH commits (P1-04)", async () => {
+    const { McpPreviewQueryCard } = await import("@/features/settings/McpPreviewQueryCard");
+    const { queryKeys } = await import("@/lib/query-keys");
+
+    vi.spyOn(apiClient, "getAccessPolicy").mockResolvedValue({
+      access_policy: {
+        ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },
+        mcp_exposure: { allowed_domain_ids: ["dom-1"] },
+        passage_exposure: { enabled: false, allowed_dir_prefixes: [] },
+      },
+      migrated_from_legacy: false,
+      ontology_version: 1,
+    });
+
+    vi.spyOn(apiClient, "checkAnswerable").mockResolvedValueOnce({
+      status: "covered",
+      matched_concepts: [{ id: "c-1", name: "Kafka" }],
+      missing_terms: [],
+      suggestions: [],
+    });
+
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={qc}>
+        <AntdApp>
+          <McpPreviewQueryCard />
+        </AntdApp>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => expect(qc.getQueryData(queryKeys.accessPolicy)).toBeTruthy());
+
+    // 1. Optimistic revocation (onMutate): allowed_domain_ids becomes [], ontology_version still 1
+    qc.setQueryData(queryKeys.accessPolicy, {
+      access_policy: {
+        ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },
+        mcp_exposure: { allowed_domain_ids: [] },
+        passage_exposure: { enabled: false, allowed_dir_prefixes: [] },
+      },
+      migrated_from_legacy: false,
+      ontology_version: 1,
+    });
+
+    // 2. While PATCH is still in-flight, user submits concept check and server responds with old covered state
+    fireEvent.click(screen.getByRole("radio", { name: "概念" }));
+    const input = screen.getByTestId("mcp-preview-query-input");
+    fireEvent.change(input, { target: { value: "Kafka" } });
+    fireEvent.click(screen.getByTestId("btn-mcp-preview-search"));
+    await waitFor(() =>
+      expect(screen.getByTestId("mcp-check-status").getAttribute("data-status")).toBe("covered"),
+    );
+
+    // 3. PATCH completes (onSuccess): ontology_version increments to 2 -> stale covered result MUST be cleared
+    qc.setQueryData(queryKeys.accessPolicy, {
+      access_policy: {
+        ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },
+        mcp_exposure: { allowed_domain_ids: [] },
+        passage_exposure: { enabled: false, allowed_dir_prefixes: [] },
+      },
+      migrated_from_legacy: false,
+      ontology_version: 2,
+    });
+
+    await waitFor(() => expect(screen.queryByTestId("mcp-check-status")).toBeNull());
+  });
 });

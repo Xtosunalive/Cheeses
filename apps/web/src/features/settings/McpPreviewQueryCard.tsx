@@ -30,7 +30,7 @@ function serializeExposure(data: GetAccessPolicyResponse | undefined): string | 
   const pe = data.access_policy?.passage_exposure;
   const me = data.access_policy?.mcp_exposure;
   const domains = [...(me?.allowed_domain_ids ?? [])].sort().join("|");
-  return `${pe?.enabled ? 1 : 0}:${[...(pe?.allowed_dir_prefixes ?? [])].sort().join("|")}::${domains}`;
+  return `v${data.ontology_version}:${pe?.enabled ? 1 : 0}:${[...(pe?.allowed_dir_prefixes ?? [])].sort().join("|")}::${domains}`;
 }
 
 function McpTestToolbar({

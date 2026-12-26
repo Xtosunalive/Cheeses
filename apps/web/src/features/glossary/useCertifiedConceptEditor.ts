@@ -2,7 +2,11 @@ import { ApiClientError, apiClient } from "@/lib/api-client";
 import { isProposalQueuedResponse } from "@/lib/api-client-m17";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
-import { clearDirtySession, useDirtySessionRegistration } from "@/lib/unsaved-guard";
+import {
+  clearDirtySession,
+  useDirtySessionRegistration,
+  useUnsavedExitGuard,
+} from "@/lib/unsaved-guard";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App as AntApp, Form } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -76,15 +80,20 @@ export function useCertifiedConceptEditor(
     form.resetFields();
   }, [form]);
 
+  const { confirmLeaveThrough } = useUnsavedExitGuard();
+
   const enterEditMode = useCallback(() => {
     if (!data) return;
-    setFormError(null);
-    setRemovedEvidenceKeys([]);
-    editVersion.current = data.file_sha256;
-    editInitRef.current = buildInitialFormValues(data.concept);
-    snapshotRef.current = serializeFormValues(editInitRef.current);
-    setEditMode(true);
-  }, [data]);
+    const doEnter = () => {
+      setFormError(null);
+      setRemovedEvidenceKeys([]);
+      editVersion.current = data.file_sha256;
+      editInitRef.current = buildInitialFormValues(data.concept);
+      snapshotRef.current = serializeFormValues(editInitRef.current);
+      setEditMode(true);
+    };
+    confirmLeaveThrough(doEnter);
+  }, [confirmLeaveThrough, data]);
 
   const syncDirty = useCallback(() => {
     setFormDirty(serializeFormValues(form.getFieldsValue()) !== snapshotRef.current);

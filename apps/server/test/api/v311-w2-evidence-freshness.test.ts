@@ -161,6 +161,9 @@ describe("v3.11 W2 evidence freshness, L1 refresh & MCP freshness passthrough", 
       }
 
       // 2b. AI consumer and unauthorized contributor are rejected with 403 on L1 refresh
+      const docAfterRewrite = services.store
+        .listDocuments()
+        .find((d) => d.document.relative_path === "queue.md")!;
       await expect(
         services.ontology.refreshConceptEvidence(
           concept.id,
@@ -168,6 +171,7 @@ describe("v3.11 W2 evidence freshness, L1 refresh & MCP freshness passthrough", 
             document_id: doc!.document.id,
             locator: "L3",
             expected_file_sha256: file_sha256,
+            expected_source_content_hash: docAfterRewrite.document.content_hash,
           },
           AI_CONSUMER_AUTH_CONTEXT,
         ),
@@ -187,6 +191,7 @@ describe("v3.11 W2 evidence freshness, L1 refresh & MCP freshness passthrough", 
             document_id: doc!.document.id,
             locator: "L3",
             expected_file_sha256: file_sha256,
+            expected_source_content_hash: docAfterRewrite.document.content_hash,
           },
           otherContributorAuth,
         ),
@@ -215,11 +220,12 @@ describe("v3.11 W2 evidence freshness, L1 refresh & MCP freshness passthrough", 
           document_id: doc!.document.id,
           locator: "L3",
           expected_file_sha256: file_sha256,
+          expected_source_content_hash: docAfterRewrite.document.content_hash,
         }),
       });
       expect(conflictRes.status).toBe(409);
 
-      // 4. Valid refresh with latest file_sha256 updates baseline -> freshness returns to fresh
+      // 4. Valid refresh with latest file_sha256 + source hash updates baseline -> freshness returns to fresh
       const refreshRes = await app.request(apiPathHelpers.conceptEvidenceRefresh(concept.id), {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -227,6 +233,7 @@ describe("v3.11 W2 evidence freshness, L1 refresh & MCP freshness passthrough", 
           document_id: doc!.document.id,
           locator: "L3",
           expected_file_sha256: patchedWrite.file_sha256,
+          expected_source_content_hash: docAfterRewrite.document.content_hash,
         }),
       });
       expect(refreshRes.status).toBe(200);
@@ -257,6 +264,7 @@ describe("v3.11 W2 evidence freshness, L1 refresh & MCP freshness passthrough", 
           document_id: doc!.document.id,
           locator: "L3",
           expected_file_sha256: refreshedWrite.file_sha256,
+          expected_source_content_hash: docAfterRewrite.document.content_hash,
         }),
       });
       expect(deletedRefresh.status).toBe(422);
@@ -371,7 +379,7 @@ describe("v3.11 W2 evidence freshness, L1 refresh & MCP freshness passthrough", 
         .listDocuments()
         .find((d) => d.document.relative_path === "multi.md")!;
 
-      // Syncing L2 -> L3 collides with existing L3: MUST reject 409 and preserve both items & version
+      // Syncing L2 -> L3 collides with existing L3: MUST reject 422 (locator validation error, not 409 disk conflict)
       const collideRes = await app.request(
         apiPathHelpers.conceptEvidenceRefresh(created.concept.id),
         {
@@ -386,12 +394,36 @@ describe("v3.11 W2 evidence freshness, L1 refresh & MCP freshness passthrough", 
           }),
         },
       );
-      expect(collideRes.status).toBe(409);
+      expect(collideRes.status).toBe(422);
+      const collideBody = (await collideRes.json()) as {
+        error: { details?: Array<{ field?: string }> };
+      };
+      expect(collideBody.error.details?.[0]?.field).toBe("new_locator");
       const afterCollide = ConceptDetailResponseSchema.parse(
         await (await app.request(apiPathHelpers.conceptById(created.concept.id))).json(),
       );
       expect(afterCollide.evidence).toHaveLength(2);
       expect(afterCollide.concept.ontology_version).toBe(created.concept.ontology_version);
+
+      // P1-02: Missing expected_source_content_hash MUST be rejected with 422 and zero writes
+      const missingSourceHashRes = await app.request(
+        apiPathHelpers.conceptEvidenceRefresh(created.concept.id),
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            document_id: doc.document.id,
+            locator: "L3",
+            new_locator: "L4",
+            expected_file_sha256: created.file_sha256,
+          }),
+        },
+      );
+      expect(missingSourceHashRes.status).toBe(422);
+      const afterMissingHash = ConceptDetailResponseSchema.parse(
+        await (await app.request(apiPathHelpers.conceptById(created.concept.id))).json(),
+      );
+      expect(afterMissingHash.concept.ontology_version).toBe(created.concept.ontology_version);
 
       // P1-02: Source changes again while client still holds old expected_source_content_hash -> 409 zero write
       fs.writeFileSync(
@@ -419,6 +451,10 @@ describe("v3.11 W2 evidence freshness, L1 refresh & MCP freshness passthrough", 
         },
       );
       expect(staleSourceRes.status).toBe(409);
+      const staleSourceBody = (await staleSourceRes.json()) as {
+        error: { details?: Array<{ field?: string }> };
+      };
+      expect(staleSourceBody.error.details?.[0]?.field).toBe("expected_source_content_hash");
 
       // Syncing L3 -> L4 first, then L2 -> L3 with latest source hash succeeds cleanly with 2 items preserved
       const syncB = await app.request(apiPathHelpers.conceptEvidenceRefresh(created.concept.id), {

@@ -12,9 +12,10 @@ type ConnectTab = "claude_code" | "json";
 
 const TOKEN_PLACEHOLDER = "<YOUR_MCP_TOKEN>";
 
-function shellQuoteArg(arg: string): string {
-  if (!/[\s"'$`\\]/.test(arg)) return arg;
-  return `"${arg.replace(/(["$`\\])/g, "\\$1")}"`;
+/** POSIX sh / bash / zsh 安全单引号引用：免疫括号、空格、$、反引号等全部 Shell 元字符。 */
+function posixShellQuote(arg: string): string {
+  if (/^[A-Za-z0-9_./:@%+=,-]+$/.test(arg)) return arg;
+  return `'${arg.replace(/'/g, "'\\''")}'`;
 }
 
 /** 构造纯只读 `.mcp.json` 配置对象（严禁内嵌本机明文令牌，统一使用占位符引导命名令牌）。 */
@@ -24,7 +25,7 @@ export function buildQuickConnectPayloads(info: McpConnectionInfoResponse): {
   readonly stdioCommand: string;
 } {
   const url = info.http_config.url;
-  const cliCommand = `claude mcp add --transport http cheeses ${shellQuoteArg(url)} --header "Authorization: Bearer ${TOKEN_PLACEHOLDER}"`;
+  const cliCommand = `claude mcp add --transport http cheeses ${posixShellQuote(url)} --header "Authorization: Bearer ${TOKEN_PLACEHOLDER}"`;
   const mcpJson = {
     mcpServers: {
       cheeses: {
@@ -39,9 +40,9 @@ export function buildQuickConnectPayloads(info: McpConnectionInfoResponse): {
   const mcpJsonText = JSON.stringify(mcpJson, null, 2);
   const libraryDir = info.stdio_config.env.CHEESES_LIBRARY_DIR || "<YOUR_LIBRARY_DIR>";
   const stdioBin = [info.stdio_config.command, ...info.stdio_config.args]
-    .map(shellQuoteArg)
+    .map(posixShellQuote)
     .join(" ");
-  const stdioCommand = `CHEESES_LIBRARY_DIR=${shellQuoteArg(libraryDir)} CHEESES_MCP_BEARER_TOKEN="${TOKEN_PLACEHOLDER}" ${stdioBin}`;
+  const stdioCommand = `CHEESES_LIBRARY_DIR=${posixShellQuote(libraryDir)} CHEESES_MCP_BEARER_TOKEN=${posixShellQuote(TOKEN_PLACEHOLDER)} ${stdioBin}`;
   return { cliCommand, mcpJsonText, stdioCommand };
 }
 
@@ -176,6 +177,10 @@ export function McpQuickConnectCard({ info }: McpQuickConnectCardProps) {
               ),
               children: (
                 <div className="space-y-2" data-testid="mcp-quick-connect-stdio">
+                  <Typography.Text type="secondary" className="micro block">
+                    适用于 macOS / Linux 终端（bash / zsh / sh）；将{" "}
+                    <code>{TOKEN_PLACEHOLDER}</code> 替换为命名令牌。
+                  </Typography.Text>
                   <pre
                     className="m-0 overflow-x-auto rounded-[6px] p-2.5 font-mono micro leading-relaxed"
                     style={codeBoxStyle}

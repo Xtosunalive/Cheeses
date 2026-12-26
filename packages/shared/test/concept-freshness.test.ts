@@ -33,14 +33,24 @@ describe("v3.11 concept-freshness shared schemas (ADR-133)", () => {
     ).toThrow();
   });
 
-  it("validates RefreshConceptEvidenceRequestSchema with optimistic lock", () => {
+  it("validates RefreshConceptEvidenceRequestSchema with optimistic lock and required source hash", () => {
     const parsed = RefreshConceptEvidenceRequestSchema.parse({
       document_id: "doc-1",
       locator: "L42",
       new_locator: "L46",
       expected_file_sha256: "deadbeef",
+      expected_source_content_hash: "src-hash-1",
     });
     expect(parsed.new_locator).toBe("L46");
+    expect(parsed.expected_source_content_hash).toBe("src-hash-1");
+    // Missing expected_source_content_hash must be rejected
+    expect(() =>
+      RefreshConceptEvidenceRequestSchema.parse({
+        document_id: "doc-1",
+        locator: "L42",
+        expected_file_sha256: "deadbeef",
+      }),
+    ).toThrow();
     expect(() =>
       RefreshConceptEvidenceRequestSchema.parse({
         document_id: "doc-1",

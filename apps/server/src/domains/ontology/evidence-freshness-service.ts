@@ -254,14 +254,14 @@ export async function refreshConceptEvidenceAction(
         throw new CheesesError(404, "NOT_FOUND", "目标来源文档不可访问或已被排除。");
       }
 
-      if (
-        input.expected_source_content_hash &&
-        runtimeDoc.document.content_hash !== input.expected_source_content_hash
-      ) {
+      if (runtimeDoc.document.content_hash !== input.expected_source_content_hash) {
         throw new CheesesError(
           409,
           "CONFLICT_DISK_MODIFIED",
           "来源文档已再次更新，请刷新对照后再同步引用。",
+          {
+            details: [{ field: "expected_source_content_hash", message: "来源文档内容哈希已变化" }],
+          },
         );
       }
 
@@ -294,9 +294,14 @@ export async function refreshConceptEvidenceAction(
       );
       if (collidesWithOther) {
         throw new CheesesError(
-          409,
-          "CONFLICT_DISK_MODIFIED",
+          422,
+          "VALIDATION_ERROR",
           `目标定位 ${refreshedLocator} 与当前概念下另一条来源引用冲突，请先同步下方引用或进入编辑态调整。`,
+          {
+            details: [
+              { field: "new_locator", message: `目标定位 ${refreshedLocator} 已被另一条引用占用` },
+            ],
+          },
         );
       }
 

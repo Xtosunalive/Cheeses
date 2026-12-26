@@ -206,10 +206,87 @@ describe("v3.11 W2 FreshnessDot & EvidenceDriftDiffBox", () => {
     fireEvent.click(cancelButtons[cancelButtons.length - 1]!);
     expect(screen.getByTestId("suggested-summary-draft")).toBeTruthy();
 
+    // Clicking regenerate while edited draft exists asks for confirmation and preserves draft on cancel
+    const draftTextarea = screen.getByLabelText("建议简介");
+    fireEvent.change(draftTextarea, { target: { value: "人工精修后的简介" } });
+    fireEvent.click(screen.getByTestId("btn-regenerate-summary-from-drift"));
+    await waitFor(() =>
+      expect(screen.getAllByText("覆盖当前建议简介草稿？").length).toBeGreaterThan(0),
+    );
+    const regenCancels = screen.getAllByRole("button", { name: "取 消" });
+    fireEvent.click(regenCancels[regenCancels.length - 1]!);
+    expect((screen.getByLabelText("建议简介") as HTMLTextAreaElement).value).toBe(
+      "人工精修后的简介",
+    );
+
     // Applying summary receiving 202 queued shows approval notice instead of "已更新简介"
     fireEvent.click(screen.getByTestId("btn-apply-suggested-summary"));
     await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.getByText("已提交变更申请，等待域维护者审批")).toBeTruthy());
+  });
+
+  it("distinguishes 422 locator collision, 409 source hash conflict, and 409 concept file conflict (P2-01)", async () => {
+    const { ApiClientError } = await import("@/lib/api-client-core");
+    const onConflict = vi.fn();
+    vi.spyOn(freshnessApi, "refreshConceptEvidence")
+      .mockRejectedValueOnce(
+        new ApiClientError(422, "VALIDATION_ERROR", "目标定位冲突", {
+          details: [{ field: "new_locator", message: "冲突" }],
+        }),
+      )
+      .mockRejectedValueOnce(
+        new ApiClientError(409, "CONFLICT_DISK_MODIFIED", "来源文档已再次更新", {
+          details: [{ field: "expected_source_content_hash", message: "来源哈希变化" }],
+        }),
+      )
+      .mockRejectedValueOnce(new ApiClientError(409, "CONFLICT_DISK_MODIFIED", "概念文件外部修改"));
+
+    const ev: EvidenceWithStatus = {
+      document_id: "doc-1",
+      relative_path: "queue.md",
+      content_hash: "old-hash",
+      locator: "L3",
+      excerpt: "旧摘录内容",
+      source_exists: true,
+      freshness: "source_changed",
+      drift_diff: {
+        document_id: "doc-1",
+        relative_path: "queue.md",
+        locator: "L3",
+        status: "source_changed",
+        stored_excerpt: "旧摘录内容",
+        current_excerpt: "新原文内容",
+        current_locator: "L3",
+        current_content_hash: "new-hash",
+      },
+    };
+
+    renderWithProviders(
+      <EvidenceDriftDiffBox
+        evidence={ev}
+        context={{
+          conceptId: BASE_CONCEPT.id,
+          fileSha256: "sha-1",
+          concept: BASE_CONCEPT,
+          onConflict,
+        }}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("btn-sync-evidence"));
+    await waitFor(() =>
+      expect(screen.getByTestId("btn-sync-evidence").className).not.toContain("ant-btn-loading"),
+    );
+    expect(onConflict).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("btn-sync-evidence"));
+    await waitFor(() =>
+      expect(screen.getByTestId("btn-sync-evidence").className).not.toContain("ant-btn-loading"),
+    );
+    expect(onConflict).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("btn-sync-evidence"));
+    await waitFor(() => expect(onConflict).toHaveBeenCalledTimes(1));
   });
 
   it("renders source_deleted guidance with edit entry and hides sync button", () => {
