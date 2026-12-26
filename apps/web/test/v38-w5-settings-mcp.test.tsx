@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { McpPassageExposureCard } from "@/features/settings/McpPassageExposureCard";
 import { McpPreviewQueryCard } from "@/features/settings/McpPreviewQueryCard";
+import type { McpReturnSnapshot } from "@/features/settings/mcp-return-state-pure";
 import { apiClient, bumpLibraryGeneration } from "@/lib/api-client";
 import { v38ApiClient } from "@/lib/api-client-v38";
 import { queryKeys } from "@/lib/query-keys";
@@ -13,7 +14,7 @@ import type {
   McpPreviewQueryResponse,
 } from "@cheeses/shared";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App as AntApp } from "antd";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -504,5 +505,194 @@ describe("SPEC settings → MCP passage exposure & preview query (v3.8 W5 / UI-R
       ignore_paths: [],
     });
     await waitFor(() => expect(within(card).queryByTestId("mcp-preview-item-p-1")).toBeNull());
+  });
+
+  it("v3.12 W2 (A): clicking result title passes uncommitted draft queryInput alongside submittedQuery to onOpenPassageDocument", async () => {
+    const user = userEvent.setup();
+    const onOpenPassageDocument = vi.fn();
+    vi.mocked(apiClient.getAccessPolicy).mockResolvedValue(
+      makeAccessPolicy(true, ["运维排障", "摄影笔记"]),
+    );
+
+    renderWithHarness(<McpPreviewQueryCard onOpenPassageDocument={onOpenPassageDocument} />);
+    await waitFor(() => expect(apiClient.getAccessPolicy).toHaveBeenCalledTimes(1));
+
+    const card = screen.getByTestId("mcp-preview-query-card");
+    const input = within(card).getByTestId("mcp-preview-query-input");
+    await user.type(input, "甲");
+    await user.click(within(card).getByTestId("btn-mcp-preview-search"));
+    const openBtn = await within(card).findByTestId("mcp-preview-open-p-1");
+
+    fireEvent.change(input, { target: { value: "乙" } });
+    await user.click(openBtn);
+
+    expect(onOpenPassageDocument).toHaveBeenCalledTimes(1);
+    expect(onOpenPassageDocument).toHaveBeenCalledWith({
+      documentId: "doc-1",
+      startLine: 14,
+      endLine: 18,
+      passageId: "p-1",
+      queryInput: "乙",
+      submittedQuery: "甲",
+      detailLevel: "l1",
+    });
+  });
+
+  it("v3.12 W2 (B): restores draft queryInput, re-queries only submittedQuery once, consumes snapshot, and restores scrollTop & focus", async () => {
+    vi.mocked(apiClient.getAccessPolicy).mockResolvedValue(
+      makeAccessPolicy(true, ["运维排障", "摄影笔记"]),
+    );
+    const onReturnConsumed = vi.fn();
+    const snapshot: McpReturnSnapshot = {
+      accountId: null,
+      libraryId: null,
+      libraryGeneration: 0,
+      queryInput: "乙",
+      submittedQuery: "甲",
+      detailLevel: "l1",
+      targetPassageId: "p-1",
+      documentId: "doc-1",
+      startLine: 14,
+      scrollTop: 240,
+    };
+
+    renderWithHarness(
+      <div data-testid="settings-content-scroll" style={{ height: 200, overflowY: "auto" }}>
+        <McpPreviewQueryCard
+          pendingReturnSnapshot={snapshot}
+          onReturnConsumed={onReturnConsumed}
+          onOpenPassageDocument={vi.fn()}
+        />
+      </div>,
+    );
+
+    await waitFor(() => expect(v38ApiClient.previewMcpQuery).toHaveBeenCalledTimes(1));
+    expect(v38ApiClient.previewMcpQuery).toHaveBeenCalledWith(
+      { query: "甲", detail_level: "l1", limit: 10, offset: 0 },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    expect(onReturnConsumed).toHaveBeenCalledTimes(1);
+
+    const input = screen.getByTestId("mcp-preview-query-input") as HTMLInputElement;
+    expect(input.value).toBe("乙");
+
+    const openBtn = await screen.findByTestId("mcp-preview-open-p-1");
+    await waitFor(() => {
+      expect(screen.getByTestId("settings-content-scroll").scrollTop).toBe(240);
+      expect(document.activeElement).toBe(openBtn);
+    });
+  });
+
+  it("v3.12 W2 (C): falls back cleanly without crashing or keeping stale results when targetPassageId is missing on return", async () => {
+    vi.mocked(apiClient.getAccessPolicy).mockResolvedValue(
+      makeAccessPolicy(true, ["运维排障", "摄影笔记"]),
+    );
+    vi.mocked(v38ApiClient.previewMcpQuery).mockResolvedValueOnce(
+      makePreviewResponse({ items: [], total: 0, truncated: false }),
+    );
+    const onReturnConsumed = vi.fn();
+    const snapshot: McpReturnSnapshot = {
+      accountId: null,
+      libraryId: null,
+      libraryGeneration: 0,
+      queryInput: "乙",
+      submittedQuery: "甲",
+      detailLevel: "l1",
+      targetPassageId: "p-1",
+      documentId: "doc-1",
+      startLine: 14,
+      scrollTop: 240,
+    };
+
+    renderWithHarness(
+      <div data-testid="settings-content-scroll" style={{ height: 200, overflowY: "auto" }}>
+        <McpPreviewQueryCard
+          pendingReturnSnapshot={snapshot}
+          onReturnConsumed={onReturnConsumed}
+          onOpenPassageDocument={vi.fn()}
+        />
+      </div>,
+    );
+
+    await waitFor(() => expect(v38ApiClient.previewMcpQuery).toHaveBeenCalledTimes(1));
+    expect(onReturnConsumed).toHaveBeenCalledTimes(1);
+    expect(await screen.findByTestId("mcp-preview-empty")).not.toBeNull();
+    expect(screen.queryByTestId("mcp-preview-open-p-1")).toBeNull();
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByTestId("mcp-preview-query-card"));
+    });
+  });
+
+  it("v3.12 W2 (D): waits for fresh post-mount accessPolicy and settings fetches before re-querying, even when stale cache exists", async () => {
+    let resolvePolicy!: (val: GetAccessPolicyResponse) => void;
+    let resolveSettings!: (val: GetSettingsResponse) => void;
+    vi.mocked(apiClient.getAccessPolicy).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvePolicy = resolve;
+        }),
+    );
+    vi.mocked(apiClient.getSettings).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveSettings = resolve;
+        }),
+    );
+
+    const onReturnConsumed = vi.fn();
+    const snapshot: McpReturnSnapshot = {
+      accountId: null,
+      libraryId: null,
+      libraryGeneration: 0,
+      queryInput: "乙",
+      submittedQuery: "甲",
+      detailLevel: "l1",
+      targetPassageId: "p-1",
+      documentId: "doc-1",
+      startLine: 14,
+      scrollTop: 240,
+    };
+
+    const queryClient = createInteractiveQueryClient();
+    queryClient.setQueryData(
+      queryKeys.accessPolicy,
+      makeAccessPolicy(true, ["运维排障", "摄影笔记"]),
+    );
+    queryClient.setQueryData(queryKeys.settings, { ...SETTINGS_RESPONSE, ignore_paths: [] });
+
+    render(
+      <AntApp>
+        <ToastApiBinding />
+        <QueryClientProvider client={queryClient}>
+          <div data-testid="settings-content-scroll" style={{ height: 200, overflowY: "auto" }}>
+            <McpPreviewQueryCard
+              pendingReturnSnapshot={snapshot}
+              onReturnConsumed={onReturnConsumed}
+              onOpenPassageDocument={vi.fn()}
+            />
+          </div>
+        </QueryClientProvider>
+      </AntApp>,
+    );
+
+    // 仅旧缓存就绪时不得提前触发重查
+    expect(v38ApiClient.previewMcpQuery).not.toHaveBeenCalled();
+    expect(onReturnConsumed).not.toHaveBeenCalled();
+
+    // accessPolicy 先返回，但 settings 仍在拉取中：仍不得提前重查
+    resolvePolicy(makeAccessPolicy(true, ["运维排障", "摄影笔记"]));
+    await waitFor(() => expect(apiClient.getAccessPolicy).toHaveBeenCalledTimes(1));
+    expect(v38ApiClient.previewMcpQuery).not.toHaveBeenCalled();
+
+    // settings 随后返回（且 ignore_paths 与旧缓存不同）：等两份均就绪后仅重查 1 次且不被误清空
+    resolveSettings(SETTINGS_RESPONSE);
+    await waitFor(() => expect(v38ApiClient.previewMcpQuery).toHaveBeenCalledTimes(1));
+    expect(v38ApiClient.previewMcpQuery).toHaveBeenCalledWith(
+      { query: "甲", detail_level: "l1", limit: 10, offset: 0 },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    expect(onReturnConsumed).toHaveBeenCalledTimes(1);
+    expect(await screen.findByTestId("mcp-preview-open-p-1")).not.toBeNull();
+    expect((screen.getByTestId("mcp-preview-query-input") as HTMLInputElement).value).toBe("乙");
   });
 });

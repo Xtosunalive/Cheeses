@@ -11,6 +11,7 @@ import type { McpOpenPassageTarget } from "./McpPreviewQueryCard";
 import { ModelsPanel } from "./ModelsPanel";
 import { OrgDirectoryPanel } from "./OrgDirectoryPanel";
 import { PrivacyPanel } from "./PrivacyPanel";
+import type { McpReturnSnapshot } from "./mcp-return-state-pure";
 
 /**
  * 设置二级导航按上游 → 下游物理依赖时序排列（ADR-083 / ADR-090 / v3.10 W2）：
@@ -70,6 +71,8 @@ export interface SettingsLayoutProps {
   onBackToGlossary?: () => void;
   onOpenMcpPassageDocument?: (target: McpOpenPassageTarget) => void;
   focusedMcpPassageId?: string | null;
+  pendingMcpReturn?: McpReturnSnapshot | null;
+  onMcpReturnConsumed?: () => void;
 }
 
 /**
@@ -82,6 +85,8 @@ export function SettingsLayout({
   onBackToGlossary,
   onOpenMcpPassageDocument,
   focusedMcpPassageId,
+  pendingMcpReturn,
+  onMcpReturnConsumed,
 }: SettingsLayoutProps) {
   const { token } = theme.useToken();
   const auth = useOptionalAuth();
@@ -134,6 +139,8 @@ export function SettingsLayout({
           <McpPanel
             onOpenPassageDocument={onOpenMcpPassageDocument}
             focusedPassageId={focusedMcpPassageId}
+            pendingReturnSnapshot={pendingMcpReturn}
+            onReturnConsumed={onMcpReturnConsumed}
           />
         );
       case "org":

@@ -9,7 +9,7 @@ import type {
 } from "@cheeses/shared";
 import { useIsMutating, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, ConfigProvider, Segmented, theme } from "antd";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { McpConceptCheckSection } from "./McpConceptCheckSection";
 import { PreviewCardAlert, PreviewResultsBody } from "./McpPreviewResultList";
 import {
@@ -22,6 +22,7 @@ import {
   useGuardedRunner,
   useResetPreviewOnScopeChange,
 } from "./mcp-preview-helpers";
+import type { McpReturnSnapshot } from "./mcp-return-state-pure";
 
 export interface McpOpenPassageTarget {
   readonly documentId: string;
@@ -36,24 +37,28 @@ export interface McpOpenPassageTarget {
 export interface McpPreviewQueryCardProps {
   readonly onOpenPassageDocument?: (target: McpOpenPassageTarget) => void;
   readonly focusedPassageId?: string | null;
+  readonly pendingReturnSnapshot?: McpReturnSnapshot | null;
+  readonly onReturnConsumed?: () => void;
 }
 
-function McpPreviewQueryCardInner({
-  onOpenPassageDocument,
-  focusedPassageId,
-}: McpPreviewQueryCardProps) {
-  const { token } = theme.useToken();
+type RestoreTarget = { scrollTop: number; targetPassageId: string };
+
+function useMcpPreviewController(props: McpPreviewQueryCardProps) {
   const queryClient = useQueryClient();
-  const [mode, setMode] = useState<TestMode>("passage");
-  const [queryInput, setQueryInput] = useState("");
-  const [detailLevel, setDetailLevel] = useState<ContextLayerDetailLevel>("l1");
-  const [submittedQuery, setSubmittedQuery] = useState("");
+  const [q, setQ] = useState({
+    mode: "passage" as TestMode,
+    input: "",
+    level: "l1" as ContextLayerDetailLevel,
+    submitted: "",
+  });
   const [loading, setLoading] = useState(false);
   const [passageResult, setPassageResult] = useState<McpPreviewQueryResponse | null>(null);
   const [conceptResult, setConceptResult] = useState<CheckAnswerableResponse | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [restoredFocusId, setRestoredFocusId] = useState<string | null>(null);
+  const pendingRestoreScrollRef = useRef<RestoreTarget | null>(null);
+  const consumedSnapshotRef = useRef<McpReturnSnapshot | null>(null);
   const isPolicySaving = useIsMutating({ mutationKey: ["mcp-access-policy-mutation"] }) > 0;
-
   const policyQ = useQuery({
     queryKey: queryKeys.accessPolicy,
     queryFn: apiClient.getAccessPolicy,
@@ -62,12 +67,12 @@ function McpPreviewQueryCardInner({
     queryKey: queryKeys.settings,
     queryFn: async () => (await apiClient.getSettings?.()) ?? null,
   });
-  const exposureFingerprint = serializeExposure(policyQ.data, policyQ.dataUpdatedAt);
-  const ignorePathsFingerprint = serializeIgnorePaths(settingsQ.data);
   const { abortRef, cancelPending, runGuarded } = useGuardedRunner(setLoading, setError);
   const resetPreviewState = useCallback(() => {
     cancelPending();
-    setSubmittedQuery("");
+    pendingRestoreScrollRef.current = null;
+    setRestoredFocusId(null);
+    setQ((prev) => ({ ...prev, submitted: "" }));
     setLoading(false);
     setPassageResult(null);
     setConceptResult(null);
@@ -75,18 +80,17 @@ function McpPreviewQueryCardInner({
   }, [cancelPending]);
   useResetPreviewOnScopeChange(
     queryClient,
-    exposureFingerprint,
-    ignorePathsFingerprint,
+    serializeExposure(policyQ.data, policyQ.dataUpdatedAt),
+    serializeIgnorePaths(settingsQ.data),
     isPolicySaving,
     resetPreviewState,
     abortRef,
   );
-
   const runSearch = useCallback(
     (rawQuery: string, level: ContextLayerDetailLevel, targetMode: TestMode) => {
       const trimmed = rawQuery.trim();
       if (!trimmed) return;
-      setSubmittedQuery(trimmed);
+      setQ((prev) => ({ ...prev, submitted: trimmed }));
       if (targetMode === "concept") {
         void runGuarded(
           (signal) => apiClient.checkAnswerable({ question: trimmed }, { signal }),
@@ -102,28 +106,113 @@ function McpPreviewQueryCardInner({
             { signal },
           ),
         setPassageResult,
-        () => setPassageResult(null),
+        () => {
+          setPassageResult(null);
+          pendingRestoreScrollRef.current = null;
+          setRestoredFocusId(null);
+        },
       );
     },
     [runGuarded],
   );
+  const policyReady =
+    policyQ.isFetchedAfterMount &&
+    !policyQ.isFetching &&
+    settingsQ.isFetchedAfterMount &&
+    !settingsQ.isFetching &&
+    !isPolicySaving;
+  const snap = props.pendingReturnSnapshot;
+  useEffect(() => {
+    if (!snap) {
+      consumedSnapshotRef.current = null;
+      return;
+    }
+    if (consumedSnapshotRef.current === snap || !policyReady) return;
+    consumedSnapshotRef.current = snap;
+    props.onReturnConsumed?.();
+    if (policyQ.isError) {
+      resetPreviewState();
+      setError(policyQ.error);
+      return;
+    }
+    setQ((prev) => ({ ...prev, mode: "passage", input: snap.queryInput, level: snap.detailLevel }));
+    setPassageResult(null);
+    pendingRestoreScrollRef.current = {
+      scrollTop: snap.scrollTop,
+      targetPassageId: snap.targetPassageId,
+    };
+    runSearch(snap.submittedQuery, snap.detailLevel, "passage");
+  }, [
+    snap,
+    policyReady,
+    policyQ.isError,
+    policyQ.error,
+    props.onReturnConsumed,
+    resetPreviewState,
+    runSearch,
+  ]);
+  useEffect(() => {
+    const restore = pendingRestoreScrollRef.current;
+    if (!passageResult || !restore) return;
+    pendingRestoreScrollRef.current = null;
+    const scrollEl = document.querySelector<HTMLElement>('[data-testid="settings-content-scroll"]');
+    if (scrollEl) scrollEl.scrollTop = restore.scrollTop;
+    const hit = passageResult.items.some((i) => i.passage_id === restore.targetPassageId);
+    setRestoredFocusId(hit ? restore.targetPassageId : null);
+    const selector = hit
+      ? `[data-testid="mcp-preview-open-${restore.targetPassageId}"]`
+      : '[data-testid="mcp-preview-query-card"]';
+    document.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
+  }, [passageResult]);
+  return {
+    ...q,
+    setQ,
+    loading,
+    passageResult,
+    conceptResult,
+    error,
+    isPolicySaving,
+    resetPreviewState,
+    runSearch,
+    retryPassage: () => {
+      if (policyQ.isError && !(q.submitted || q.input)) {
+        void policyQ.refetch();
+        return;
+      }
+      runSearch(q.submitted || q.input, q.level, "passage");
+    },
+    activeFocusedPassageId: props.focusedPassageId ?? restoredFocusId,
+  };
+}
 
-  const showDegradedWarning = Boolean(
-    passageResult?.degraded_reason && DEGRADED_WARNING_REASONS.has(passageResult.degraded_reason),
-  );
+function McpPreviewQueryCardInner(props: McpPreviewQueryCardProps) {
+  const { token } = theme.useToken();
+  const c = useMcpPreviewController(props);
+  const {
+    mode,
+    input,
+    level,
+    submitted,
+    passageResult,
+    error,
+    loading,
+    conceptResult,
+    isPolicySaving,
+  } = c;
 
   return (
     <Card
       size="small"
       title="检索测试"
+      tabIndex={-1}
       style={{ backgroundColor: token.colorBgElevated, borderColor: token.colorBorderSecondary }}
       extra={
         <Segmented<TestMode>
           size="small"
           value={mode}
           onChange={(nextMode) => {
-            setMode(nextMode);
-            resetPreviewState();
+            c.setQ((prev) => ({ ...prev, mode: nextMode }));
+            c.resetPreviewState();
           }}
           options={[
             { label: "片段", value: "passage" },
@@ -138,62 +227,61 @@ function McpPreviewQueryCardInner({
       <div className="space-y-3">
         <McpTestToolbar
           mode={mode}
-          queryInput={queryInput}
-          detailLevel={detailLevel}
+          queryInput={input}
+          detailLevel={level}
           isBusy={loading}
           disabled={isPolicySaving}
           onQueryChange={(value) => {
-            setQueryInput(value);
-            if (value.trim() === "") resetPreviewState();
+            c.setQ((prev) => ({ ...prev, input: value }));
+            if (value.trim() === "") c.resetPreviewState();
           }}
           onLevelChange={(next) => {
-            setDetailLevel(next);
-            if (mode === "passage" && submittedQuery !== "") {
-              runSearch(submittedQuery, next, "passage");
-            }
+            c.setQ((prev) => ({ ...prev, level: next }));
+            if (mode === "passage" && submitted !== "") c.runSearch(submitted, next, "passage");
           }}
-          onSubmit={() => {
-            if (!isPolicySaving) runSearch(queryInput, detailLevel, mode);
-          }}
+          onSubmit={() => !isPolicySaving && c.runSearch(input, level, mode)}
         />
         {mode === "passage" ? (
           <>
             <PreviewCardAlert
               error={error}
-              showDegradedWarning={showDegradedWarning}
-              onRetry={() => runSearch(submittedQuery || queryInput, detailLevel, "passage")}
+              showDegradedWarning={Boolean(
+                passageResult?.degraded_reason &&
+                  DEGRADED_WARNING_REASONS.has(passageResult.degraded_reason),
+              )}
+              onRetry={c.retryPassage}
             />
             {passageResult ? (
               <PreviewResultsBody
                 result={passageResult}
-                detailLevel={detailLevel}
+                detailLevel={level}
                 emptyDescription={resolvePassageEmptyDescription(passageResult)}
                 onOpenPassage={
-                  onOpenPassageDocument
+                  props.onOpenPassageDocument
                     ? (item) =>
-                        onOpenPassageDocument({
+                        props.onOpenPassageDocument?.({
                           documentId: item.document_id,
                           startLine: item.start_line,
                           endLine: item.end_line,
                           passageId: item.passage_id,
-                          queryInput,
-                          submittedQuery,
-                          detailLevel,
+                          queryInput: input,
+                          submittedQuery: submitted,
+                          detailLevel: level,
                         })
                     : undefined
                 }
-                focusedPassageId={focusedPassageId}
+                focusedPassageId={c.activeFocusedPassageId}
               />
             ) : null}
           </>
         ) : (
           <McpConceptCheckSection
-            submitted={submittedQuery !== ""}
+            submitted={submitted !== ""}
             isPending={loading && conceptResult === null && error === null}
             isError={error !== null}
             error={error}
             data={conceptResult ?? undefined}
-            onRetry={() => runSearch(submittedQuery || queryInput, detailLevel, "concept")}
+            onRetry={() => c.runSearch(submitted || input, level, "concept")}
           />
         )}
       </div>

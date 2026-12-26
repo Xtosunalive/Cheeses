@@ -10,10 +10,13 @@ import { McpQuickConnectCard } from "./McpQuickConnectCard";
 import { McpScopeCard } from "./McpScopeCard";
 import { McpTokensCard } from "./McpTokensCard";
 import { McpToolsCard } from "./McpToolsCard";
+import type { McpReturnSnapshot } from "./mcp-return-state-pure";
 
 export interface McpPanelProps {
   onOpenPassageDocument?: (target: McpOpenPassageTarget) => void;
   focusedPassageId?: string | null;
+  pendingReturnSnapshot?: McpReturnSnapshot | null;
+  onReturnConsumed?: () => void;
 }
 
 /**
@@ -27,7 +30,12 @@ export interface McpPanelProps {
  * - 最近调用记录（McpAuditLogsCard，v3.11 W3）：复用既有 `GET /api/audit/logs?category=mcp_query&limit=50`；
  * - 只读工具（McpToolsCard）：9 只读工具中文短名清单（默认折叠）。
  */
-export function McpPanel({ onOpenPassageDocument, focusedPassageId }: McpPanelProps = {}) {
+export function McpPanel({
+  onOpenPassageDocument,
+  focusedPassageId,
+  pendingReturnSnapshot,
+  onReturnConsumed,
+}: McpPanelProps = {}) {
   const infoQuery = useQuery({
     queryKey: queryKeys.mcpConnectionInfo,
     queryFn: apiClient.getConnectionInfo,
@@ -71,6 +79,8 @@ export function McpPanel({ onOpenPassageDocument, focusedPassageId }: McpPanelPr
       <McpPreviewQueryCard
         onOpenPassageDocument={onOpenPassageDocument}
         focusedPassageId={focusedPassageId}
+        pendingReturnSnapshot={pendingReturnSnapshot}
+        onReturnConsumed={onReturnConsumed}
       />
       <McpAuditLogsCard />
       <McpToolsCard tools={info.tools} />

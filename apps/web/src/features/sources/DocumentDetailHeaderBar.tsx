@@ -4,6 +4,50 @@ import { Code2, Ellipsis, Eye } from "lucide-react";
 import { useEffect, useState } from "react";
 import { countMarkdownWords } from "./DocumentFrontmatterSection";
 
+function DocumentViewModeSegmented(props: {
+  readonly viewMode?: "preview" | "source";
+  readonly onViewModeChange: (next: "preview" | "source") => void;
+}) {
+  return (
+    <Segmented<"preview" | "source">
+      size="small"
+      value={props.viewMode ?? "preview"}
+      onChange={props.onViewModeChange}
+      options={[
+        {
+          value: "preview",
+          label: (
+            <Tooltip title="阅读：实时预览" trigger={["hover", "focus"]}>
+              <span
+                aria-label="实时预览"
+                title="实时预览"
+                className="lead inline-flex h-6 cursor-pointer items-center justify-center px-1"
+              >
+                <Eye aria-hidden="true" />
+              </span>
+            </Tooltip>
+          ),
+        },
+        {
+          value: "source",
+          label: (
+            <Tooltip title="源码：Markdown 原文" trigger={["hover", "focus"]}>
+              <span
+                aria-label="Markdown 源码"
+                title="Markdown 源码"
+                className="lead inline-flex h-6 cursor-pointer items-center justify-center px-1"
+              >
+                <Code2 aria-hidden="true" />
+              </span>
+            </Tooltip>
+          ),
+        },
+      ]}
+      data-testid="document-view-mode-segmented"
+    />
+  );
+}
+
 /**
  * 文档详情页头横幅与标题条（从 DocumentDetailView 拆出保持单组件 ≤400 行）：
  * 漂移核对横幅（已核对更新基线）、动作错误就地呈现（绝不弹窗）、返回原概念与
@@ -35,6 +79,8 @@ export function DocumentDetailHeaderBar(props: {
   /** 阅读视图模式：实时预览 / Markdown 源码。 */
   readonly viewMode?: "preview" | "source";
   readonly onViewModeChange?: (next: "preview" | "source") => void;
+  /** v3.12 W2：从检索测试打开原文时提供独立返回检索测试入口。 */
+  readonly onReturnToMcpTest?: () => void;
 }) {
   const { token } = theme.useToken();
   const [moreOpen, setMoreOpen] = useState(false);
@@ -100,6 +146,16 @@ export function DocumentDetailHeaderBar(props: {
         style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}
         data-testid="document-detail-header-bar"
       >
+        {props.onReturnToMcpTest ? (
+          <Button
+            size="small"
+            className="shrink-0"
+            onClick={props.onReturnToMcpTest}
+            data-testid="btn-return-mcp-test"
+          >
+            返回检索测试
+          </Button>
+        ) : null}
         {props.fromConceptId ? (
           <Button
             size="small"
@@ -125,41 +181,9 @@ export function DocumentDetailHeaderBar(props: {
             />
           ) : null}
           {props.onViewModeChange ? (
-            <Segmented<"preview" | "source">
-              size="small"
-              value={props.viewMode ?? "preview"}
-              onChange={props.onViewModeChange}
-              options={[
-                {
-                  value: "preview",
-                  label: (
-                    <Tooltip title="阅读：实时预览" trigger={["hover", "focus"]}>
-                      <span
-                        aria-label="实时预览"
-                        title="实时预览"
-                        className="lead inline-flex h-6 cursor-pointer items-center justify-center px-1"
-                      >
-                        <Eye aria-hidden="true" />
-                      </span>
-                    </Tooltip>
-                  ),
-                },
-                {
-                  value: "source",
-                  label: (
-                    <Tooltip title="源码：Markdown 原文" trigger={["hover", "focus"]}>
-                      <span
-                        aria-label="Markdown 源码"
-                        title="Markdown 源码"
-                        className="lead inline-flex h-6 cursor-pointer items-center justify-center px-1"
-                      >
-                        <Code2 aria-hidden="true" />
-                      </span>
-                    </Tooltip>
-                  ),
-                },
-              ]}
-              data-testid="document-view-mode-segmented"
+            <DocumentViewModeSegmented
+              viewMode={props.viewMode}
+              onViewModeChange={props.onViewModeChange}
             />
           ) : null}
           {props.onShowLineNumbersChange ||
