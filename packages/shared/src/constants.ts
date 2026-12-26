@@ -156,6 +156,8 @@ export const API_PATHS = {
   DOCUMENT_REFERENCES: "/api/documents/:id/references",
   /** v3.9 W3（ADR-129 / AC-R2-13）：按文档行号只读查询原段已就绪 L0 摘要（零额外调模）。 */
   DOCUMENT_SUMMARY_AT_LINE: "/api/documents/:id/summary-at-line",
+  /** v3.10 W3：按文档行号显式触发原段摘要生成（需显式授权，可选 force 强制重算）。 */
+  DOCUMENT_SUMMARY_AT_LINE_GENERATE: "/api/documents/:id/summary-at-line/generate",
   DOCUMENT_ACKNOWLEDGE: "/api/documents/:id/acknowledge",
 
   SETTINGS: "/api/settings",
@@ -254,6 +256,8 @@ export const API_PATHS = {
 
   // --- v3.8 W3（L0/L1/L2 只读分层投影） ---
   PASSAGE_SUMMARY: "/api/passages/:id/summary",
+  // --- v3.10 W3（显式触发原段摘要生成） ---
+  PASSAGE_SUMMARY_GENERATE: "/api/passages/:id/summary/generate",
 } as const;
 
 export const apiPathHelpers = {
@@ -261,6 +265,8 @@ export const apiPathHelpers = {
   documentReferences: (id: string): string => `/api/documents/${encodeURIComponent(id)}/references`,
   documentSummaryAtLine: (id: string): string =>
     `/api/documents/${encodeURIComponent(id)}/summary-at-line`,
+  documentSummaryAtLineGenerate: (id: string): string =>
+    `/api/documents/${encodeURIComponent(id)}/summary-at-line/generate`,
   documentAcknowledge: (id: string): string =>
     `/api/documents/${encodeURIComponent(id)}/acknowledge`,
   conceptById: (id: string): string => `/api/concepts/${encodeURIComponent(id)}`,
@@ -287,6 +293,8 @@ export const apiPathHelpers = {
   passageContext: (id: string): string => `/api/passages/${encodeURIComponent(id)}/context`,
   passageFollowups: (id: string): string => `/api/passages/${encodeURIComponent(id)}/followups`,
   passageSummary: (id: string): string => `/api/passages/${encodeURIComponent(id)}/summary`,
+  passageSummaryGenerate: (id: string): string =>
+    `/api/passages/${encodeURIComponent(id)}/summary/generate`,
 } as const;
 
 /**

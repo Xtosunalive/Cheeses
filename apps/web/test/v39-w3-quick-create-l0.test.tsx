@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { QuickCreateConceptForm } from "@/features/sources/QuickCreateConceptForm";
 import { ApiClientError, apiClient } from "@/lib/api-client";
+import { bumpLibraryGeneration } from "@/lib/api-client-core";
 import { v38ApiClient } from "@/lib/api-client-v38";
 import { ToastApiBinding } from "@/lib/toast";
 import { type ContextLayerSummary, MAX_SUMMARY_LENGTH } from "@cheeses/shared";
@@ -31,7 +32,7 @@ vi.mock("@/lib/api-client", () => ({
 
 vi.mock("@/lib/api-client-v38", () => ({
   v38ApiClient: {
-    getDocumentSummaryAtLine: vi.fn(),
+    generateDocumentSummaryAtLine: vi.fn(),
   },
 }));
 
@@ -84,7 +85,7 @@ function renderForm(props: Partial<React.ComponentProps<typeof QuickCreateConcep
   );
 }
 
-describe("v3.9 W3 QuickCreateConceptForm L0 自动预填与防串态", () => {
+describe("v3.10 W3 QuickCreateConceptForm 按需简介生成、打字作废与重新生成", () => {
   beforeEach(() => {
     setupDomShims();
     vi.clearAllMocks();
@@ -94,11 +95,10 @@ describe("v3.9 W3 QuickCreateConceptForm L0 自动预填与防串态", () => {
     cleanup();
   });
 
-  it("L0 ready 时自动预填简介（截断至 MAX_SUMMARY_LENGTH），可修改且要点留空可提交", async () => {
+  it("自动发起 force: false 生成、展示轻 loading、截断填入并支持修改提交", async () => {
     const longL0 = "甲".repeat(MAX_SUMMARY_LENGTH + 15);
-    vi.mocked(v38ApiClient.getDocumentSummaryAtLine).mockResolvedValue(
-      makeSummaryResponse({ status: "ready", l0: longL0 }),
-    );
+    const pending = deferred<ContextLayerSummary>();
+    vi.mocked(v38ApiClient.generateDocumentSummaryAtLine).mockReturnValueOnce(pending.promise);
     vi.mocked(apiClient.createConcept).mockResolvedValue({
       concept: {
         id: "c-1",
@@ -124,12 +124,26 @@ describe("v3.9 W3 QuickCreateConceptForm L0 自动预填与防串态", () => {
     const user = userEvent.setup();
     renderForm({ onCreated });
 
+    expect(v38ApiClient.generateDocumentSummaryAtLine).toHaveBeenCalledWith(
+      "doc-1",
+      { line: 5, force: false },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    expect(screen.getByText("生成中…")).toBeTruthy();
+
+    await act(async () => {
+      pending.resolve(makeSummaryResponse({ status: "ready", l0: longL0 }));
+      await pending.promise;
+    });
+
     const summaryInput = (await screen.findByTestId(
       "quick-create-summary-input",
     )) as HTMLTextAreaElement;
     await waitFor(() => {
       expect(summaryInput.value).toBe("甲".repeat(MAX_SUMMARY_LENGTH));
     });
+    expect(screen.queryByText("生成中…")).toBeNull();
+    expect(screen.getByTestId("quick-create-summary-regenerate")).toBeTruthy();
 
     await user.clear(summaryInput);
     await user.type(summaryInput, "已修改简介");
@@ -148,41 +162,47 @@ describe("v3.9 W3 QuickCreateConceptForm L0 自动预填与防串态", () => {
     expect(onCreated).toHaveBeenCalledWith("c-1", "幂等性");
   });
 
-  it("无 L0（no_match）或接口异常时自然留空且不弹错误提示", async () => {
-    vi.mocked(v38ApiClient.getDocumentSummaryAtLine).mockResolvedValueOnce(
-      makeSummaryResponse({ status: "no_match", l0: null }),
-    );
+  it("unauthorized 或 no_match 时静默留空且不展示重新生成按钮；failed 或网络失败不阻断手填", async () => {
+    for (const status of ["unauthorized", "no_match"] as const) {
+      vi.mocked(v38ApiClient.generateDocumentSummaryAtLine).mockResolvedValueOnce(
+        makeSummaryResponse({ status, l0: null }),
+      );
+      renderForm({ documentId: `doc-${status}` });
 
-    renderForm();
+      const summaryInput = (await screen.findByTestId(
+        "quick-create-summary-input",
+      )) as HTMLTextAreaElement;
+      await waitFor(() => {
+        expect(v38ApiClient.generateDocumentSummaryAtLine).toHaveBeenCalled();
+      });
+      expect(summaryInput.value).toBe("");
+      expect(screen.queryByTestId("quick-create-form-error")).toBeNull();
+      expect(screen.queryByTestId("quick-create-summary-regenerate")).toBeNull();
+      cleanup();
+      vi.clearAllMocks();
+    }
 
-    const summaryInput = (await screen.findByTestId(
-      "quick-create-summary-input",
-    )) as HTMLTextAreaElement;
-    await waitFor(() => {
-      expect(v38ApiClient.getDocumentSummaryAtLine).toHaveBeenCalledTimes(1);
-    });
-    expect(summaryInput.value).toBe("");
-    expect(screen.queryByTestId("quick-create-form-error")).toBeNull();
-
-    cleanup();
-    vi.mocked(v38ApiClient.getDocumentSummaryAtLine).mockRejectedValueOnce(
+    vi.mocked(v38ApiClient.generateDocumentSummaryAtLine).mockRejectedValueOnce(
       new Error("network failed"),
     );
-
     renderForm({ documentId: "doc-err" });
     const summaryInput2 = (await screen.findByTestId(
       "quick-create-summary-input",
     )) as HTMLTextAreaElement;
     await waitFor(() => {
-      expect(v38ApiClient.getDocumentSummaryAtLine).toHaveBeenCalledTimes(2);
+      expect(v38ApiClient.generateDocumentSummaryAtLine).toHaveBeenCalledTimes(1);
     });
     expect(summaryInput2.value).toBe("");
     expect(screen.queryByTestId("quick-create-form-error")).toBeNull();
   });
 
-  it("用户先手工输入简介后迟到的 L0 响应绝不覆盖", async () => {
+  it("用户先手工输入简介立即 abort 在途请求且迟到响应绝不覆盖", async () => {
     const slow = deferred<ContextLayerSummary>();
-    vi.mocked(v38ApiClient.getDocumentSummaryAtLine).mockReturnValue(slow.promise);
+    let capturedSignal: AbortSignal | undefined;
+    vi.mocked(v38ApiClient.generateDocumentSummaryAtLine).mockImplementation((_doc, _p, opts) => {
+      capturedSignal = opts?.signal;
+      return slow.promise;
+    });
 
     const user = userEvent.setup();
     renderForm();
@@ -192,6 +212,9 @@ describe("v3.9 W3 QuickCreateConceptForm L0 自动预填与防串态", () => {
     )) as HTMLTextAreaElement;
     await user.type(summaryInput, "用户先输入的草稿");
 
+    expect(capturedSignal?.aborted).toBe(true);
+    expect(screen.queryByText("生成中…")).toBeNull();
+
     await act(async () => {
       slow.resolve(makeSummaryResponse({ status: "ready", l0: "迟到的 L0 摘要" }));
       await slow.promise;
@@ -200,10 +223,57 @@ describe("v3.9 W3 QuickCreateConceptForm L0 自动预填与防串态", () => {
     expect(summaryInput.value).toBe("用户先输入的草稿");
   });
 
-  it("切文档或切行时旧请求迟到响应被拦截不串态", async () => {
+  it("点击重新生成发送 force: true 覆盖简介，期间用户打字同样立即作废不覆盖", async () => {
+    const regenSlow = deferred<ContextLayerSummary>();
+    let regenSignal: AbortSignal | undefined;
+    vi.mocked(v38ApiClient.generateDocumentSummaryAtLine)
+      .mockResolvedValueOnce(makeSummaryResponse({ status: "ready", l0: "初次生成简介" }))
+      .mockResolvedValueOnce(makeSummaryResponse({ status: "ready", l0: "重新生成后的简介" }))
+      .mockImplementationOnce((_doc, _p, opts) => {
+        regenSignal = opts?.signal;
+        return regenSlow.promise;
+      });
+
+    const user = userEvent.setup();
+    renderForm();
+
+    const summaryInput = (await screen.findByTestId(
+      "quick-create-summary-input",
+    )) as HTMLTextAreaElement;
+    await waitFor(() => {
+      expect(summaryInput.value).toBe("初次生成简介");
+    });
+
+    const regenBtn = screen.getByTestId("quick-create-summary-regenerate");
+    expect(regenBtn.getAttribute("aria-label")).toBe("重新生成");
+    await user.click(regenBtn);
+
+    await waitFor(() => {
+      expect(summaryInput.value).toBe("重新生成后的简介");
+    });
+    expect(v38ApiClient.generateDocumentSummaryAtLine).toHaveBeenNthCalledWith(
+      2,
+      "doc-1",
+      { line: 5, force: true },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+
+    // 再次点击重新生成后立即打字，作废在途重算请求且不覆盖手写
+    await user.click(regenBtn);
+    await user.type(summaryInput, "手写抢占");
+    expect(regenSignal?.aborted).toBe(true);
+
+    await act(async () => {
+      regenSlow.resolve(makeSummaryResponse({ status: "ready", l0: "不应覆盖的迟到重算" }));
+      await regenSlow.promise;
+    });
+    expect(summaryInput.value).toBe("重新生成后的简介手写抢占");
+  });
+
+  it("切文档/切行或切库时旧请求迟到响应被拦截不串态", async () => {
     const req1 = deferred<ContextLayerSummary>();
     const req2 = deferred<ContextLayerSummary>();
-    vi.mocked(v38ApiClient.getDocumentSummaryAtLine)
+    vi.mocked(v38ApiClient.generateDocumentSummaryAtLine)
       .mockReturnValueOnce(req1.promise)
       .mockReturnValueOnce(req2.promise);
 
@@ -254,16 +324,26 @@ describe("v3.9 W3 QuickCreateConceptForm L0 自动预填与防串态", () => {
     )) as HTMLTextAreaElement;
     expect(summaryInput.value).toBe("新文档 L0");
 
-    // 旧文档迟到响应到达后应被丢弃，不能覆盖新文档 L0
     await act(async () => {
       req1.resolve(makeSummaryResponse({ document_id: "doc-1", status: "ready", l0: "旧文档 L0" }));
       await req1.promise;
     });
     expect(summaryInput.value).toBe("新文档 L0");
+
+    // 切库时旧库迟到响应同样丢弃
+    const req3 = deferred<ContextLayerSummary>();
+    vi.mocked(v38ApiClient.generateDocumentSummaryAtLine).mockReturnValueOnce(req3.promise);
+    await userEvent.setup().click(screen.getByTestId("quick-create-summary-regenerate"));
+    bumpLibraryGeneration();
+    await act(async () => {
+      req3.resolve(makeSummaryResponse({ document_id: "doc-2", status: "ready", l0: "旧库迟到" }));
+      await req3.promise;
+    });
+    expect(summaryInput.value).toBe("新文档 L0");
   });
 
   it("提交失败时不清空用户草稿", async () => {
-    vi.mocked(v38ApiClient.getDocumentSummaryAtLine).mockResolvedValue(
+    vi.mocked(v38ApiClient.generateDocumentSummaryAtLine).mockResolvedValue(
       makeSummaryResponse({ status: "ready", l0: "自动预填 L0" }),
     );
     vi.mocked(apiClient.createConcept).mockRejectedValue(

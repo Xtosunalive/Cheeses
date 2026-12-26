@@ -8,8 +8,26 @@ export interface AppEnv {
   };
 }
 
-export async function parseJsonBody<T>(c: Context<AppEnv>, schema: z.ZodType<T>): Promise<T> {
+export async function parseJsonBody<T>(
+  c: Context<AppEnv>,
+  schema: z.ZodType<T>,
+  options?: { readonly allowEmptyBody?: boolean },
+): Promise<T> {
   let raw: unknown;
+  if (options?.allowEmptyBody) {
+    const text = await c.req.text();
+    if (text.trim().length === 0) {
+      return schema.parse({});
+    }
+    try {
+      raw = JSON.parse(text);
+    } catch {
+      throw new CheesesError(422, "VALIDATION_ERROR", "请求体必须是合法的 JSON 格式。", {
+        remediation: "请确认请求头包含 Content-Type: application/json 且请求体为有效 JSON。",
+      });
+    }
+    return schema.parse(raw);
+  }
   try {
     raw = await c.req.json();
   } catch {

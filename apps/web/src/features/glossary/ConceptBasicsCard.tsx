@@ -13,6 +13,10 @@ export interface ConceptBasicsCardProps {
   summary: string;
   onSummaryChange: (next: string) => void;
   summaryTestId: string;
+  summaryGenerating?: boolean;
+  showRegenerateSummary?: boolean;
+  onRegenerateSummary?: () => void;
+  summaryRegenerateTestId?: string;
   conceptType?: string | undefined;
   onConceptTypeChange?: (next: string | undefined) => void;
   conceptTypes?: ReadonlyArray<ConceptTypeDef>;
@@ -38,6 +42,10 @@ export function ConceptBasicsCard({
   summary,
   onSummaryChange,
   summaryTestId,
+  summaryGenerating,
+  showRegenerateSummary,
+  onRegenerateSummary,
+  summaryRegenerateTestId,
   conceptType,
   onConceptTypeChange,
   conceptTypes,
@@ -78,6 +86,10 @@ export function ConceptBasicsCard({
           onChange={onSummaryChange}
           disabled={disabled}
           testId={summaryTestId}
+          generating={summaryGenerating}
+          showRegenerate={showRegenerateSummary}
+          onRegenerate={onRegenerateSummary}
+          regenerateTestId={summaryRegenerateTestId}
         />
 
         {onConceptTypeChange ? (

@@ -403,11 +403,15 @@ const RULE9_AUDIT_CHAIN_EXEMPTIONS = new Set<string>([
   `POST ${API_PATHS.AUTH_LOGOUT}`,
   `POST ${API_PATHS.AI_MODELS_TEST}`,
   `POST ${API_PATHS.CONCEPTS_PENDING}`,
+  // ADR-132：成员级按需派生摘要缓存计算，仅写 vectors.sqlite#passage_summaries 与
+  // index.sqlite#ai_runs / ai_audit_logs，绝不写 collab.sqlite、本体真身或 hash_audit_entries。
+  `POST ${API_PATHS.PASSAGE_SUMMARY_GENERATE}`,
+  `POST ${API_PATHS.DOCUMENT_SUMMARY_AT_LINE_GENERATE}`,
 ]);
 
 describe("Rule 9 service auth & caller audit chain guard (v2.0 M15)", () => {
   it("keeps the explicit Rule 9 audit-chain exemption table exact", () => {
-    expect(RULE9_AUDIT_CHAIN_EXEMPTIONS.size).toBe(4);
+    expect(RULE9_AUDIT_CHAIN_EXEMPTIONS.size).toBe(6);
   });
 
   it("mounts AuthStack globally and rejects unauthenticated protected requests in required mode", async () => {

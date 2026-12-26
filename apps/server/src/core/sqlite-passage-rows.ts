@@ -113,7 +113,7 @@ export function listPassageRowsInRangeOp(
        WHERE document_id = ? AND start_line <= ? AND end_line >= ?
        ORDER BY ordinal ASC`,
       )
-      .all(documentId, startLine, endLine) as RawPassageRow[]
+      .all(documentId, endLine, startLine) as RawPassageRow[]
   ).map(hydratePassageRow);
 }
 

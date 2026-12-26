@@ -43,7 +43,7 @@ import type {
   PassageRetrievalService,
 } from "../domains/passages/index.js";
 import type { SearchService } from "../domains/search/index.js";
-import type { SummaryProjectionService } from "../domains/summary/index.js";
+import type { SummaryOnDemandService, SummaryProjectionService } from "../domains/summary/index.js";
 import {
   type AuditChainService,
   ChangesCursorService,
@@ -108,6 +108,7 @@ export interface ServerServices {
   readonly passageFollowups: PassageRelatedRecordsService;
   readonly passageIssues: PassageIssuesService;
   readonly summaryProjection: SummaryProjectionService;
+  readonly summaryOnDemand: SummaryOnDemandService;
 }
 
 export interface LibraryRuntime {

@@ -1,13 +1,13 @@
+import { getExpectedLibraryId, getLibraryGeneration } from "@/lib/api-client-core";
 import { formatSummaryErrorMessage, v38ApiClient } from "@/lib/api-client-v38";
-import { queryKeys } from "@/lib/query-keys";
 import type {
   ContextLayerCitation,
   ContextLayerStatus,
   ContextLayerSummary,
 } from "@cheeses/shared";
-import { useQuery } from "@tanstack/react-query";
-import { Alert, Button, Collapse, Space, Spin, Typography, theme } from "antd";
-import { useEffect, useState } from "react";
+import { Alert, Button, Collapse, Space, Spin, Tooltip, Typography, theme } from "antd";
+import { RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 const { Text } = Typography;
 type DotState = ContextLayerStatus | "error" | null;
@@ -25,8 +25,11 @@ const collapseStyles = {
 
 const PLAIN_STATUS_META: Partial<Record<ContextLayerStatus, { suffix: string; text: string }>> = {
   not_generated: { suffix: "not-generated", text: "尚未生成摘要" },
-  no_match: { suffix: "no-match", text: "暂无匹配摘要" },
-  unauthorized: { suffix: "unauthorized", text: "未开启自动摘要或无权限查看" },
+  no_match: { suffix: "no-match", text: "当前文档已排除或暂无匹配摘要" },
+  unauthorized: {
+    suffix: "unauthorized",
+    text: "未配置对话模型，请先在「设置 → 模型与索引」中配置",
+  },
 };
 
 function resolveDotColor(dotState: DotState, token: ReturnType<typeof theme.useToken>["token"]) {
@@ -70,16 +73,39 @@ function CitationLinks({
 function ReadySummaryContent({
   passageId,
   data,
+  regenerating,
+  onRegenerate,
   onOpenDocument,
-}: { passageId: string; data: ContextLayerSummary; onOpenDocument: OpenDocFn }) {
+}: {
+  passageId: string;
+  data: ContextLayerSummary;
+  regenerating: boolean;
+  onRegenerate: () => void;
+  onOpenDocument: OpenDocFn;
+}) {
   return (
     <div className="space-y-2" data-testid={`passage-summary-ready-${passageId}`}>
-      {data.l0 ? (
-        <div>
-          <Text strong>一句话摘要：</Text>
-          <Text>{data.l0}</Text>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          {data.l0 ? (
+            <div>
+              <Text strong>一句话摘要：</Text>
+              <Text>{data.l0}</Text>
+            </div>
+          ) : null}
         </div>
-      ) : null}
+        <Tooltip title="重新生成" trigger={["hover", "focus"]}>
+          <Button
+            size="small"
+            type="text"
+            aria-label="重新生成"
+            icon={<RefreshCw />}
+            loading={regenerating}
+            onClick={onRegenerate}
+            data-testid={`passage-summary-regenerate-${passageId}`}
+          />
+        </Tooltip>
+      </div>
       {data.l1_facts.length > 0 ? (
         <div className="space-y-1">
           <Text strong>要点：</Text>
@@ -108,81 +134,87 @@ function ReadySummaryContent({
   );
 }
 
-function SummaryStatusContent({
+function SummaryBodyContent({
   passageId,
-  expanded,
+  data,
+  loading,
+  errorMessage,
+  onRegenerate,
   onOpenDocument,
-  onDotStateChange,
 }: {
   passageId: string;
-  expanded: boolean;
+  data: ContextLayerSummary | null;
+  loading: boolean;
+  errorMessage: string | null;
+  onRegenerate: () => void;
   onOpenDocument: OpenDocFn;
-  onDotStateChange: (next: DotState) => void;
 }) {
-  const summaryQuery = useQuery({
-    queryKey: queryKeys.passageSummary(passageId, "l1"),
-    queryFn: () => v38ApiClient.getPassageSummary(passageId, "l1"),
-    enabled: expanded,
-  });
-
-  useEffect(() => {
-    if (summaryQuery.isError) onDotStateChange("error");
-    else if (summaryQuery.data) onDotStateChange(summaryQuery.data.status);
-  }, [summaryQuery.isError, summaryQuery.data, onDotStateChange]);
-
-  const renderSpinner = (text: string, testId: string) => (
-    <Space size="small" data-testid={testId}>
-      <Spin size="small" />
-      <Text type="secondary">{text}</Text>
-    </Space>
-  );
-  const renderRetryAlert = (
-    title: string,
-    testId: string,
-    btnTestId: string,
-    onRetry: () => void,
-    btnLoading = false,
-  ) => (
-    <Alert
-      type="warning"
-      showIcon
-      title={title}
-      data-testid={testId}
-      action={
-        <Button size="small" loading={btnLoading} onClick={onRetry} data-testid={btnTestId}>
-          重试
-        </Button>
-      }
-    />
-  );
-
-  if (summaryQuery.isLoading || (summaryQuery.isPending && expanded)) {
-    return renderSpinner("正在加载摘要，不影响查看原文", `passage-summary-loading-${passageId}`);
-  }
-  if (summaryQuery.isError) {
-    return renderRetryAlert(
-      "加载摘要失败",
-      `passage-summary-error-${passageId}`,
-      `passage-summary-retry-query-${passageId}`,
-      () => void summaryQuery.refetch(),
+  if (loading && data?.status !== "ready") {
+    return (
+      <Space size="small" data-testid={`passage-summary-generating-${passageId}`}>
+        <Spin size="small" />
+        <Text type="secondary">正在生成摘要，不影响查看原文</Text>
+      </Space>
     );
   }
-  const data = summaryQuery.data;
+  if (errorMessage) {
+    return (
+      <Alert
+        type="warning"
+        showIcon
+        title={errorMessage}
+        data-testid={`passage-summary-error-${passageId}`}
+        action={
+          <Button
+            size="small"
+            loading={loading}
+            onClick={onRegenerate}
+            data-testid={`passage-summary-retry-query-${passageId}`}
+          >
+            重试
+          </Button>
+        }
+      />
+    );
+  }
   if (!data) return null;
   if (data.status === "ready") {
     return (
-      <ReadySummaryContent passageId={passageId} data={data} onOpenDocument={onOpenDocument} />
+      <ReadySummaryContent
+        passageId={passageId}
+        data={data}
+        regenerating={loading}
+        onRegenerate={onRegenerate}
+        onOpenDocument={onOpenDocument}
+      />
     );
   }
   if (data.status === "generating") {
-    return renderSpinner("正在生成摘要，不影响查看原文", `passage-summary-generating-${passageId}`);
+    return (
+      <Space size="small" data-testid={`passage-summary-generating-${passageId}`}>
+        <Spin size="small" />
+        <Text type="secondary">正在生成摘要，不影响查看原文</Text>
+      </Space>
+    );
   }
   if (data.status === "failed") {
-    return renderRetryAlert(
-      formatSummaryErrorMessage(data.error_message),
-      `passage-summary-failed-${passageId}`,
-      `passage-summary-retry-failed-${passageId}`,
-      () => void summaryQuery.refetch(),
+    return (
+      <Alert
+        type="warning"
+        showIcon
+        title={formatSummaryErrorMessage(data.error_message)}
+        data-testid={`passage-summary-failed-${passageId}`}
+        action={
+          <Button
+            size="small"
+            loading={loading}
+            onClick={onRegenerate}
+            data-testid={`passage-summary-retry-failed-${passageId}`}
+          >
+            重试
+          </Button>
+        }
+      />
     );
   }
   const plainMeta = PLAIN_STATUS_META[data.status];
@@ -193,17 +225,112 @@ function SummaryStatusContent({
   ) : null;
 }
 
-/** v3.8 W5（UI-R25-01 / UI-R25-02）：原段 L0/L1 轻折叠摘要区。 */
+/** v3.10 W3（1A 按需生成）：搜索原段折叠「AI 摘要」区，点开按需生成，切段/切库丢弃迟到响应。 */
 export function PassageSummaryCollapse({ passageId, onOpenDocument }: PassageSummaryCollapseProps) {
   const { token } = theme.useToken();
   const [expanded, setExpanded] = useState(false);
   const [hasExpanded, setHasExpanded] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [data, setData] = useState<ContextLayerSummary | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [dotState, setDotState] = useState<DotState>(null);
+
+  const libraryGeneration = getLibraryGeneration();
+  const libraryId = getExpectedLibraryId();
+  const targetKey = `${libraryGeneration}:${libraryId ?? ""}:${passageId}`;
+
+  const requestSeqRef = useRef(0);
+  const controllerRef = useRef<AbortController | null>(null);
+  const activeKeyRef = useRef(targetKey);
+  activeKeyRef.current = targetKey;
+
+  const abortInFlight = useCallback(() => {
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+    requestSeqRef.current += 1;
+  }, []);
+
+  useEffect(() => {
+    void targetKey;
+    abortInFlight();
+    setExpanded(false);
+    setHasExpanded(false);
+    setLoading(false);
+    setData(null);
+    setErrorMessage(null);
+    setDotState(null);
+    return () => {
+      abortInFlight();
+    };
+  }, [targetKey, abortInFlight]);
+
+  const runGenerate = useCallback(
+    (force: boolean) => {
+      abortInFlight();
+      const seq = requestSeqRef.current;
+      const controller = new AbortController();
+      controllerRef.current = controller;
+      const expectedKey = targetKey;
+      const expectedLibGen = libraryGeneration;
+      const expectedLibId = libraryId;
+
+      setLoading(true);
+      setErrorMessage(null);
+      setDotState("generating");
+
+      void v38ApiClient
+        .generatePassageSummary(
+          passageId,
+          { detail_level: "l1", force },
+          { signal: controller.signal },
+        )
+        .then((res) => {
+          if (controller.signal.aborted) return;
+          if (requestSeqRef.current !== seq) return;
+          if (activeKeyRef.current !== expectedKey) return;
+          if (
+            getLibraryGeneration() !== expectedLibGen ||
+            getExpectedLibraryId() !== expectedLibId
+          ) {
+            return;
+          }
+          controllerRef.current = null;
+          setData(res);
+          setErrorMessage(null);
+          setDotState(res.status);
+          setLoading(false);
+        })
+        .catch((err) => {
+          if (controller.signal.aborted) return;
+          if (err instanceof DOMException && err.name === "AbortError") return;
+          if (requestSeqRef.current !== seq) return;
+          if (activeKeyRef.current !== expectedKey) return;
+          if (
+            getLibraryGeneration() !== expectedLibGen ||
+            getExpectedLibraryId() !== expectedLibId
+          ) {
+            return;
+          }
+          controllerRef.current = null;
+          setErrorMessage(
+            formatSummaryErrorMessage(err instanceof Error ? err.message : undefined),
+          );
+          setDotState("error");
+          setLoading(false);
+        });
+    },
+    [passageId, targetKey, libraryGeneration, libraryId, abortInFlight],
+  );
 
   const handleChange = (keys: string | string[]) => {
     const next = Array.isArray(keys) ? keys.length > 0 : Boolean(keys);
     setExpanded(next);
-    if (next) setHasExpanded(true);
+    if (next) {
+      setHasExpanded(true);
+      if (!loading && data === null && errorMessage === null) {
+        runGenerate(false);
+      }
+    }
   };
 
   return (
@@ -233,11 +360,13 @@ export function PassageSummaryCollapse({ passageId, onOpenDocument }: PassageSum
               </Space>
             ),
             children: hasExpanded ? (
-              <SummaryStatusContent
+              <SummaryBodyContent
                 passageId={passageId}
-                expanded={expanded}
+                data={data}
+                loading={loading}
+                errorMessage={errorMessage}
+                onRegenerate={() => runGenerate(true)}
                 onOpenDocument={onOpenDocument}
-                onDotStateChange={setDotState}
               />
             ) : null,
           },
