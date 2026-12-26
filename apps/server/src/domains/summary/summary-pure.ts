@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  type ContextLayerCitation,
   type ContextLayerDetailLevel,
   type ContextLayerSummary,
   ContextLayerSummarySchema,
@@ -201,6 +202,48 @@ export function parseFactsJson(raw: string): string[] {
   } catch {
     return [];
   }
+}
+
+export interface BuildContextLayerPayloadInput {
+  readonly passageId: string;
+  readonly citation: ContextLayerCitation;
+  readonly contentHash: string;
+  readonly excerpt: string;
+  readonly status: ContextLayerSummary["status"];
+  readonly l0: string | null;
+  readonly l1Facts: readonly string[];
+  readonly modelId: string | null;
+  readonly promptVer: string;
+  readonly updatedAt: string | null;
+  readonly errorMessage: string | null;
+  readonly retryable: boolean;
+  readonly detailLevel: ContextLayerDetailLevel;
+}
+
+export function buildContextLayerSummaryPayload(
+  input: BuildContextLayerPayloadInput,
+): ContextLayerSummary {
+  const isReady = input.status === "ready";
+  const isFailed = input.status === "failed";
+  return ContextLayerSummarySchema.parse({
+    passage_id: input.passageId,
+    document_id: input.citation.document_id,
+    relative_path: input.citation.relative_path,
+    start_line: input.citation.start_line,
+    end_line: input.citation.end_line,
+    content_hash: input.contentHash,
+    passage_hash: input.citation.passage_hash,
+    status: input.status,
+    l0: isReady ? input.l0 : null,
+    l1_facts: isReady && input.detailLevel !== "l0" ? [...input.l1Facts] : [],
+    ...(input.detailLevel === "l2" ? { l2_excerpt: input.excerpt } : {}),
+    citations: [input.citation],
+    model_id: input.modelId,
+    prompt_ver: input.promptVer,
+    updated_at: isReady || isFailed ? input.updatedAt : null,
+    error_message: isFailed ? (input.errorMessage ?? "summary_generation_failed") : null,
+    retryable: isFailed ? input.retryable : false,
+  });
 }
 
 export function buildEmptyContextLayerSummary(

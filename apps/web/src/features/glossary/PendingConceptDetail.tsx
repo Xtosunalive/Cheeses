@@ -192,6 +192,10 @@ export function PendingConceptDetail({
         summary={form.summary}
         onSummaryChange={form.handleSummaryChange}
         summaryTestId="pending-summary-input"
+        summaryGenerating={form.summaryGenerating}
+        showRegenerateSummary={form.canRegenerateSummary}
+        onRegenerateSummary={form.handleRegenerateSummary}
+        summaryRegenerateTestId="pending-summary-regenerate"
         conceptType={form.conceptType}
         onConceptTypeChange={form.setConceptType}
         conceptTypes={form.conceptTypes}

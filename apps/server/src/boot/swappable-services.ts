@@ -69,6 +69,7 @@ const SWAPPABLE_SERVICE_KEYS: readonly (keyof ServerServices)[] = [
   "passageFollowups",
   "passageIssues",
   "summaryProjection",
+  "summaryOnDemand",
 ];
 
 export function createSwappableServices(getServices: () => ServerServices): ServerServices {

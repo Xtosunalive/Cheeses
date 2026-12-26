@@ -1,13 +1,22 @@
-import { ApiClientError, apiClient } from "@/lib/api-client";
+import { apiClient } from "@/lib/api-client";
 import { getLibraryGeneration } from "@/lib/api-client-core";
 import { queryKeys } from "@/lib/query-keys";
-import { toast } from "@/lib/toast";
-import { MAX_SUMMARY_LENGTH } from "@cheeses/shared";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  extractStartLineFromLocator,
+  truncateSummaryText,
+  useOnDemandSummaryAtLine,
+} from "@/lib/use-summary-at-line";
+import type { PendingConceptDetailResponse } from "@cheeses/shared";
+import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type PropertyRow, validateAndBuildConceptInput } from "./ConceptFormFields";
 import { useConceptTypesQuery } from "./ConceptTypeField";
 import { evidenceKey } from "./evidence-line";
+import {
+  buildPrefilledProperties,
+  buildSelectedEvidence,
+  usePendingConfirmMutations,
+} from "./pending-confirm-helpers";
 
 export interface UsePendingConceptConfirmFormOptions {
   pendingKey: string;
@@ -16,110 +25,126 @@ export interface UsePendingConceptConfirmFormOptions {
   onTitleResolved?: (title: string) => void;
 }
 
-function normalizeDraftSummary(raw?: string | null): string {
-  const trimmed = raw?.trim() ?? "";
-  if (!trimmed) return "";
-  return Array.from(trimmed).slice(0, MAX_SUMMARY_LENGTH).join("");
-}
+function usePendingDraftHydration(params: {
+  activeSessionKey: string;
+  detail: PendingConceptDetailResponse | undefined;
+  matchesPendingKey: boolean;
+  canOfferRegen: boolean;
+  applyExternalPrefill: (raw?: string | null) => boolean;
+  setCanRegenerate: (next: boolean) => void;
+  setName: (next: string) => void;
+  setConceptType: (next: string | undefined) => void;
+  setKeyPoints: (next: string[]) => void;
+  setAliases: (next: string[]) => void;
+  setTags: (next: string[]) => void;
+  setPropertyRows: (next: PropertyRow[]) => void;
+  setRemovedEvidenceKeys: (next: string[]) => void;
+  setDomainIds: (next: string[]) => void;
+  setErrorMsg: (next: string | null) => void;
+  onTitleResolved?: (title: string) => void;
+}) {
+  const {
+    activeSessionKey,
+    detail,
+    matchesPendingKey,
+    canOfferRegen,
+    applyExternalPrefill,
+    setCanRegenerate,
+    setName,
+    setConceptType,
+    setKeyPoints,
+    setAliases,
+    setTags,
+    setPropertyRows,
+    setRemovedEvidenceKeys,
+    setDomainIds,
+    setErrorMsg,
+    onTitleResolved,
+  } = params;
+  const hydratedSessionRef = useRef<string | null>(null);
 
-function buildPrefilledProperties(draftProperties?: Record<string, unknown>): PropertyRow[] {
-  return Object.entries(draftProperties ?? {}).map(([key, value], idx) => ({
-    id: `pending-prop-${idx}-${key}`,
-    key,
-    value: String(value),
-  }));
-}
-
-function buildSelectedEvidence(
-  evidence: ReadonlyArray<{
-    document_id: string;
-    relative_path: string;
-    content_hash: string;
-    locator: string;
-    excerpt: string;
-  }>,
-  removedKeys: readonly string[],
-) {
-  if (removedKeys.length === 0) return undefined;
-  const removedSet = new Set(removedKeys);
-  return evidence
-    .filter((ev) => !removedSet.has(evidenceKey(ev)))
-    .map(({ document_id, relative_path, content_hash, locator, excerpt }) => ({
-      document_id,
-      relative_path,
-      content_hash,
-      locator,
-      excerpt,
-    }));
-}
-
-function usePendingConfirmMutations(
-  activeSessionKey: string,
-  pendingKey: string,
-  onConfirmed: (conceptId: string) => void,
-  onRejected: () => void,
-  setErrorMsg: (msg: string | null) => void,
-) {
-  const queryClient = useQueryClient();
-  const [isSettled, setIsSettled] = useState(false);
-  const settledRef = useRef(false);
-
+  // 切待确认概念或切库时立即重置表单与脏状态，避免旧概念草稿串态
   useEffect(() => {
     void activeSessionKey;
-    settledRef.current = false;
-    setIsSettled(false);
-    return () => {
-      // 仅在组件卸载（0 个活跃 observer）后清理已办结候选的缓存，避免卸载前 removeQueries 触发重拉 404
-      if (settledRef.current) {
-        queryClient.removeQueries({ queryKey: queryKeys.pendingConceptDetail(pendingKey) });
+    hydratedSessionRef.current = null;
+    setName("");
+    setConceptType(undefined);
+    setKeyPoints([""]);
+    setAliases([]);
+    setTags([]);
+    setPropertyRows([]);
+    setRemovedEvidenceKeys([]);
+    setDomainIds([]);
+    setErrorMsg(null);
+  }, [
+    activeSessionKey,
+    setAliases,
+    setConceptType,
+    setDomainIds,
+    setErrorMsg,
+    setKeyPoints,
+    setName,
+    setPropertyRows,
+    setRemovedEvidenceKeys,
+    setTags,
+  ]);
+
+  useEffect(() => {
+    if (!detail || !matchesPendingKey) return;
+    const prefillSummary = truncateSummaryText(detail.draft_summary);
+
+    if (hydratedSessionRef.current !== activeSessionKey) {
+      hydratedSessionRef.current = activeSessionKey;
+      setName(detail.name);
+      setConceptType(undefined);
+      setDomainIds(detail.suggested_domain_ids ?? []);
+      if (prefillSummary) {
+        applyExternalPrefill(prefillSummary);
+        if (canOfferRegen) setCanRegenerate(true);
       }
-    };
-  }, [activeSessionKey, pendingKey, queryClient]);
+      const prefilledPoints = (detail.draft_key_points ?? [])
+        .map((point) => point.trim())
+        .filter(Boolean);
+      setKeyPoints(prefilledPoints.length > 0 ? prefilledPoints : [""]);
+      setAliases(detail.suggested_aliases ?? []);
+      setTags([]);
+      setPropertyRows(buildPrefilledProperties(detail.draft_properties));
+      setRemovedEvidenceKeys([]);
+      setErrorMsg(null);
+      onTitleResolved?.(detail.name);
+      return;
+    }
 
-  const finishAndInvalidate = async (afterCancel: () => void) => {
-    settledRef.current = true;
-    setIsSettled(true);
-    const selfKey = queryKeys.pendingConceptDetail(pendingKey);
-    await queryClient.cancelQueries({ queryKey: selfKey });
-    afterCancel();
-    await queryClient.invalidateQueries({
-      predicate: (query) => query.queryKey[0] !== selfKey[0],
-    });
-  };
-
-  const confirmMutation = useMutation({
-    mutationFn: apiClient.confirmConcept,
-    onSuccess: async (res) => {
-      await finishAndInvalidate(() => {
-        toast.success("概念已确认并落盘");
-        onConfirmed(res.concept.id);
-      });
-    },
-    onError: (err) => {
-      setErrorMsg(err instanceof ApiClientError ? err.message : "确认并落盘失败，请重试。");
-    },
-  });
-  const rejectMutation = useMutation({
-    mutationFn: apiClient.rejectConcept,
-    onSuccess: async () => {
-      await finishAndInvalidate(() => {
-        toast.info("已忽略该待确认概念");
-        onRejected();
-      });
-    },
-    onError: (err) => {
-      setErrorMsg(err instanceof ApiClientError ? err.message : "忽略失败，请重试。");
-    },
-  });
-  return { confirmMutation, rejectMutation, isSettled };
+    // refetch 场景：仅当用户尚未修改且当前简介仍为空时才补填到达的 L0 简介，绝不覆盖用户草稿
+    if (prefillSummary) {
+      const applied = applyExternalPrefill(prefillSummary);
+      if (applied && canOfferRegen) setCanRegenerate(true);
+    }
+  }, [
+    detail,
+    matchesPendingKey,
+    activeSessionKey,
+    canOfferRegen,
+    applyExternalPrefill,
+    setCanRegenerate,
+    setName,
+    setConceptType,
+    setDomainIds,
+    setKeyPoints,
+    setAliases,
+    setTags,
+    setPropertyRows,
+    setRemovedEvidenceKeys,
+    setErrorMsg,
+    onTitleResolved,
+  ]);
 }
 
 /**
- * 待确认概念确认表单状态与 L0 预填逻辑：
- * - 首次到达 `draft_summary` 且用户未手工修改、当前简介为空时自动预填；
- * - query refetch 或详情刷新绝不覆盖用户已手工输入的简介草稿；
- * - 切换 `pendingKey` 或切库时重置表单与脏标记，防止跨概念/跨库串态；
- * - 提交失败（`onError`）绝不清空草稿。
+ * 待确认概念确认表单状态与按需 L0 预填逻辑（v3.10 W3）：
+ * - `draft_summary` 已有内容时立即填入并允许点击重新生成（`force: true`）；
+ * - `draft_summary` 为空且首条可见出处可解析 `(document_id, lineNo)` 时自动静默发起 1 次按需生成（`force: false`）；
+ * - 用户手改、切待确认概念或切库时防串态且绝不覆盖用户草稿；提交失败（`onError`）绝不清空草稿。
  */
 export function usePendingConceptConfirmForm({
   pendingKey,
@@ -147,7 +172,6 @@ export function usePendingConceptConfirmForm({
 
   const [name, setName] = useState("");
   const [conceptType, setConceptType] = useState<string | undefined>(undefined);
-  const [summary, setSummary] = useState("");
   const [keyPoints, setKeyPoints] = useState<string[]>([""]);
   const [aliases, setAliases] = useState<string[]>([]);
   const [tags, setTags] = useState<string[]>([]);
@@ -156,82 +180,62 @@ export function usePendingConceptConfirmForm({
   // v2.0（ADR-095 ④）：所属知识域预填读侧推导的建议域；清空则确认时落默认域
   const [domainIds, setDomainIds] = useState<string[]>([]);
 
-  const hydratedSessionRef = useRef<string | null>(null);
-  const summaryDirtyRef = useRef(false);
-  const summaryValueRef = useRef("");
-
   const conceptTypesQuery = useConceptTypesQuery();
   const conceptTypes = conceptTypesQuery.data?.items ?? [];
   const suggestedPropertyKeys =
     conceptTypes.find((item) => item.key === conceptType)?.suggested_property_keys ?? [];
 
-  const handleSummaryChange = useCallback((next: string) => {
-    summaryDirtyRef.current = true;
-    summaryValueRef.current = next;
-    setSummary(next);
-  }, []);
+  const removedSet = useMemo(() => new Set(removedEvidenceKeys), [removedEvidenceKeys]);
+  const visibleEvidence = useMemo(() => {
+    const evidence = detailQuery.data?.evidence ?? [];
+    return removedSet.size > 0
+      ? evidence.filter((ev) => !removedSet.has(evidenceKey(ev)))
+      : evidence;
+  }, [detailQuery.data?.evidence, removedSet]);
 
-  // 切待确认概念或切库时立即重置表单与脏状态，避免旧概念草稿串态
-  useEffect(() => {
-    void activeSessionKey;
-    hydratedSessionRef.current = null;
-    summaryDirtyRef.current = false;
-    summaryValueRef.current = "";
-    setName("");
-    setConceptType(undefined);
-    setSummary("");
-    setKeyPoints([""]);
-    setAliases([]);
-    setTags([]);
-    setPropertyRows([]);
-    setRemovedEvidenceKeys([]);
-    setDomainIds([]);
-    setErrorMsg(null);
-  }, [activeSessionKey]);
+  const firstVisibleEvidence = visibleEvidence[0];
+  const evidenceDocId = firstVisibleEvidence?.document_id ?? "";
+  const evidenceLine = extractStartLineFromLocator(undefined, firstVisibleEvidence?.locator);
 
-  useEffect(() => {
-    const detail = detailQuery.data;
-    if (!detail) return;
-    if (detail.pending_key && detail.pending_key !== pendingKey) return;
+  const detail = detailQuery.data;
+  const matchesPendingKey = Boolean(
+    detail && (!detail.pending_key || detail.pending_key === pendingKey),
+  );
+  const hasDraftSummary = Boolean(truncateSummaryText(detail?.draft_summary));
 
-    const prefillSummary = normalizeDraftSummary(detail.draft_summary);
-    const canPrefillSummary =
-      !summaryDirtyRef.current && summaryValueRef.current.trim() === "" && prefillSummary !== "";
+  const summaryState = useOnDemandSummaryAtLine({
+    sessionKey: activeSessionKey,
+    documentId: evidenceDocId,
+    lineNo: evidenceLine,
+    autoTrigger: Boolean(
+      matchesPendingKey && !isSettled && !hasDraftSummary && evidenceDocId && evidenceLine !== null,
+    ),
+  });
 
-    if (hydratedSessionRef.current !== activeSessionKey) {
-      hydratedSessionRef.current = activeSessionKey;
-      setName(detail.name);
-      setConceptType(undefined);
-      setDomainIds(detail.suggested_domain_ids ?? []);
-      if (canPrefillSummary) {
-        summaryValueRef.current = prefillSummary;
-        setSummary(prefillSummary);
-      }
-      const prefilledPoints = (detail.draft_key_points ?? [])
-        .map((point) => point.trim())
-        .filter(Boolean);
-      setKeyPoints(prefilledPoints.length > 0 ? prefilledPoints : [""]);
-      setAliases(detail.suggested_aliases ?? []);
-      setTags([]);
-      setPropertyRows(buildPrefilledProperties(detail.draft_properties));
-      setRemovedEvidenceKeys([]);
-      setErrorMsg(null);
-      onTitleResolved?.(detail.name);
-      return;
-    }
-
-    // refetch 场景：仅当用户尚未修改且当前简介仍为空时才补填到达的 L0 简介，绝不覆盖用户草稿
-    if (canPrefillSummary) {
-      summaryValueRef.current = prefillSummary;
-      setSummary(prefillSummary);
-    }
-  }, [detailQuery.data, activeSessionKey, pendingKey, onTitleResolved]);
+  usePendingDraftHydration({
+    activeSessionKey,
+    detail,
+    matchesPendingKey,
+    canOfferRegen: Boolean(evidenceDocId && evidenceLine !== null),
+    applyExternalPrefill: summaryState.applyExternalPrefill,
+    setCanRegenerate: summaryState.setCanRegenerate,
+    setName,
+    setConceptType,
+    setKeyPoints,
+    setAliases,
+    setTags,
+    setPropertyRows,
+    setRemovedEvidenceKeys,
+    setDomainIds,
+    setErrorMsg,
+    onTitleResolved,
+  });
 
   const handleConfirm = useCallback(() => {
     const validated = validateAndBuildConceptInput({
       name,
       type: conceptType,
-      summary,
+      summary: summaryState.summary,
       keyPoints,
       aliases,
       tags,
@@ -254,7 +258,7 @@ export function usePendingConceptConfirmForm({
   }, [
     name,
     conceptType,
-    summary,
+    summaryState.summary,
     keyPoints,
     aliases,
     tags,
@@ -271,13 +275,8 @@ export function usePendingConceptConfirmForm({
     rejectMutation.mutate({ pending_key: pendingKey });
   }, [rejectMutation, pendingKey]);
 
-  const removedSet = useMemo(() => new Set(removedEvidenceKeys), [removedEvidenceKeys]);
-  const visibleEvidence = useMemo(() => {
-    const evidence = detailQuery.data?.evidence ?? [];
-    return removedSet.size > 0
-      ? evidence.filter((ev) => !removedSet.has(evidenceKey(ev)))
-      : evidence;
-  }, [detailQuery.data?.evidence, removedSet]);
+  const canRegenerateSummary =
+    summaryState.canRegenerate && Boolean(evidenceDocId && evidenceLine !== null);
 
   return {
     detailQuery,
@@ -285,8 +284,11 @@ export function usePendingConceptConfirmForm({
     setName,
     conceptType,
     setConceptType,
-    summary,
-    handleSummaryChange,
+    summary: summaryState.summary,
+    handleSummaryChange: summaryState.handleSummaryChange,
+    summaryGenerating: summaryState.isGenerating,
+    canRegenerateSummary,
+    handleRegenerateSummary: summaryState.handleRegenerate,
     keyPoints,
     setKeyPoints,
     aliases,

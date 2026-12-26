@@ -1,26 +1,27 @@
-import {
-  type AuthContext,
-  type ContextLayerCitation,
-  type ContextLayerDetailLevel,
-  type ContextLayerSummary,
-  ContextLayerSummarySchema,
-  type IgnorePathEntry,
+import type {
+  AuthContext,
+  ContextLayerCitation,
+  ContextLayerDetailLevel,
+  ContextLayerSummary,
+  IgnorePathEntry,
 } from "@cheeses/shared";
 import { isDocumentVisibleToActor } from "../../core/document-visibility.js";
-import { isBlacklistedRelPath } from "../../core/ignore-paths.js";
-import { loadCurrentSource } from "../../core/loader-current-source.js";
 import type { LocalSecurityManager } from "../../core/local-security.js";
 import type { ActorFilter } from "../../core/member-source-dirs.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import type { VectorsSummaryOps } from "../../core/vectors-summary-ops.js";
 import { computePiiPolicyHash, resolveEffectiveModelConfig } from "../ai/index.js";
 import {
+  deletePassageSummaryCache,
+  resolveVerifiedPassageContext,
+} from "./summary-ground-truth.js";
+import {
   SUMMARY_PROMPT_VERSION,
+  buildContextLayerSummaryPayload,
   buildEmptyContextLayerSummary,
   deriveContextLayerStatus,
   isSummaryCacheFresh,
   parseFactsJson,
-  verifyLineRangeGroundTruth,
 } from "./summary-pure.js";
 
 export interface SummaryProjectionDeps {
@@ -123,50 +124,29 @@ export class SummaryProjectionService {
       ignorePaths: readonly IgnorePathEntry[],
     ) => boolean,
   ) {
-    const passage = this.deps.store.passages?.getById(passageId) ?? null;
-    if (!passage) return { status: "no_match" as const };
-
-    const runtimeDoc = this.deps.store.getDocumentById(passage.document_id);
-    if (!runtimeDoc) {
-      this.delPassage(passageId);
-      return { status: "no_match" as const };
-    }
-
-    const ignorePaths = this.deps.store.getOntology().ignore_paths;
-    const isExcluded =
-      runtimeDoc.document.mount_status !== "mounted" ||
-      runtimeDoc.document.excluded_by_blacklist ||
-      isBlacklistedRelPath(runtimeDoc.document.relative_path, ignorePaths);
-    if (isExcluded || !isVisible(runtimeDoc, ignorePaths)) {
-      if (isExcluded) this.delPassage(passageId);
-      return { status: "no_match" as const };
-    }
-
-    const expectedHash = runtimeDoc.document.content_hash ?? runtimeDoc.document.acknowledged_hash;
-    const source = this.loadAndVerifyPassage(
-      runtimeDoc.document.relative_path,
-      passage.start_line,
-      passage.end_line,
-      expectedHash,
-    );
-    if (!source) {
-      this.delPassage(passageId);
-      return { status: "no_match" as const };
-    }
-
-    const citation: ContextLayerCitation = {
-      document_id: runtimeDoc.document.id,
-      relative_path: runtimeDoc.document.relative_path,
-      start_line: passage.start_line,
-      end_line: passage.end_line,
-      passage_hash: passage.passage_hash,
-    };
+    const verified = resolveVerifiedPassageContext({
+      passageId,
+      store: this.deps.store,
+      summaryOps: this.deps.summaryOps,
+      libraryRealDir: this.deps.libraryRealDir,
+      readOnly: this.deps.readOnly,
+      isVisible,
+    });
+    if (verified.status !== "ok") return { status: "no_match" as const };
     const {
       cached,
       status: summaryStatus,
       modelId,
-    } = this.evaluateSummaryState(passageId, citation, source.contentHash);
-    return { status: "ok" as const, citation, source, cached, summaryStatus, modelId, ignorePaths };
+    } = this.evaluateSummaryState(passageId, verified.citation, verified.source.contentHash);
+    return {
+      status: "ok" as const,
+      citation: verified.citation,
+      source: verified.source,
+      cached,
+      summaryStatus,
+      modelId,
+      ignorePaths: verified.ignorePaths,
+    };
   }
 
   private buildSummaryPayload(params: {
@@ -181,24 +161,21 @@ export class SummaryProjectionService {
     const { passageId, citation, source, cached, status, modelId, detailLevel } = params;
     const isReady = status === "ready" && cached !== null;
     const isFailed = status === "failed";
-    return ContextLayerSummarySchema.parse({
-      passage_id: passageId,
-      document_id: citation.document_id,
-      relative_path: citation.relative_path,
-      start_line: citation.start_line,
-      end_line: citation.end_line,
-      content_hash: source.contentHash,
-      passage_hash: citation.passage_hash,
+    const errMsg = cached?.error_message ?? "summary_generation_failed";
+    return buildContextLayerSummaryPayload({
+      passageId,
+      citation,
+      contentHash: source.contentHash,
+      excerpt: source.excerpt,
       status,
       l0: isReady ? cached.l0_text : null,
-      l1_facts: isReady && detailLevel !== "l0" ? parseFactsJson(cached.l1_facts_json) : [],
-      ...(detailLevel === "l2" ? { l2_excerpt: source.excerpt } : {}),
-      citations: [citation],
-      model_id: cached?.model_id ?? (modelId || null),
-      prompt_ver: cached?.prompt_ver ?? SUMMARY_PROMPT_VERSION,
-      updated_at: isReady || isFailed ? (cached?.updated_at ?? null) : null,
-      error_message: isFailed ? (cached?.error_message ?? "summary_generation_failed") : null,
-      retryable: isFailed && cached?.error_message !== "pii_blocked",
+      l1Facts: isReady && detailLevel !== "l0" ? parseFactsJson(cached.l1_facts_json) : [],
+      modelId: cached?.model_id ?? (modelId || null),
+      promptVer: cached?.prompt_ver ?? SUMMARY_PROMPT_VERSION,
+      updatedAt: isReady || isFailed ? (cached?.updated_at ?? null) : null,
+      errorMessage: isFailed ? errMsg : null,
+      retryable: isFailed && errMsg !== "pii_blocked" && errMsg !== "pii_guard_failed",
+      detailLevel,
     });
   }
 
@@ -258,26 +235,7 @@ export class SummaryProjectionService {
     return { cached, status, modelId };
   }
 
-  private loadAndVerifyPassage(
-    relativePath: string,
-    startLine: number,
-    endLine: number,
-    expectedContentHash: string,
-  ): { readonly contentHash: string; readonly lineHash: string; readonly excerpt: string } | null {
-    try {
-      const current = loadCurrentSource(this.deps.libraryRealDir, relativePath);
-      if (current.hash !== expectedContentHash) return null;
-      const truth = verifyLineRangeGroundTruth(current.raw, startLine, endLine);
-      if (!truth.ok) return null;
-      current.assertUnchanged();
-      return { contentHash: current.hash, lineHash: truth.lineHash, excerpt: truth.excerpt };
-    } catch {
-      return null;
-    }
-  }
-
   private delPassage(passageId: string): void {
-    if (this.deps.readOnly || !this.deps.summaryOps || this.deps.summaryOps.isClosed()) return;
-    this.deps.summaryOps.deleteByPassageIds([passageId]);
+    deletePassageSummaryCache(this.deps.summaryOps, passageId, this.deps.readOnly);
   }
 }

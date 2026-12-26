@@ -179,7 +179,7 @@ function buildHonoApp(
     .route("/", createBackupRoutes(s.backup))
     .route("/", createAuditRoutes(s.auditChainService))
     .route("/", createPassagesRoutes(s.passageRetrieval, s.passageFollowups, s.passageIssues))
-    .route("/", createSummaryRoutes(s.summaryProjection));
+    .route("/", createSummaryRoutes(s.summaryProjection, s.summaryOnDemand));
 
   return app;
 }
@@ -235,6 +235,11 @@ export function createApp(options: CreateAppOptions) {
     });
     try {
       await runtime.services.watcher.close();
+    } catch {
+      // ignore cleanup error
+    }
+    try {
+      runtime.services.summaryOnDemand.dispose();
     } catch {
       // ignore cleanup error
     }

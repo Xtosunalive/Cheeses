@@ -59,11 +59,12 @@ export function QuickCreateConceptForm({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const prefillDocId = evidence?.document_id ?? documentId;
-  const { summary, handleSummaryChange } = useQuickCreateConceptL0Prefill({
-    documentId: prefillDocId,
-    lineNo,
-    locator: evidence?.locator,
-  });
+  const { summary, isGenerating, canRegenerate, handleSummaryChange, handleRegenerate } =
+    useQuickCreateConceptL0Prefill({
+      documentId: prefillDocId,
+      lineNo,
+      locator: evidence?.locator,
+    });
 
   const conceptTypesQuery = useConceptTypesQuery();
   const conceptTypes = conceptTypesQuery.data?.items ?? [];
@@ -158,6 +159,10 @@ export function QuickCreateConceptForm({
           <SummaryField
             value={summary}
             onChange={handleSummaryChange}
+            generating={isGenerating}
+            showRegenerate={canRegenerate}
+            onRegenerate={handleRegenerate}
+            regenerateTestId="quick-create-summary-regenerate"
             testId="quick-create-summary-input"
           />
 
