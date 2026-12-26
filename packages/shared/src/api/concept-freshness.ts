@@ -34,5 +34,6 @@ export const RefreshConceptEvidenceRequestSchema = z.strictObject({
   locator: z.string().min(1),
   new_locator: z.string().min(1).optional(),
   expected_file_sha256: z.string().min(1),
+  expected_source_content_hash: z.string().min(1).optional(),
 });
 export type RefreshConceptEvidenceRequest = z.infer<typeof RefreshConceptEvidenceRequestSchema>;

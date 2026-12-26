@@ -37,9 +37,11 @@ export function buildQuickConnectPayloads(info: McpConnectionInfoResponse): {
     },
   };
   const mcpJsonText = JSON.stringify(mcpJson, null, 2);
-  const stdioCommand = [info.stdio_config.command, ...info.stdio_config.args]
+  const libraryDir = info.stdio_config.env.CHEESES_LIBRARY_DIR || "<YOUR_LIBRARY_DIR>";
+  const stdioBin = [info.stdio_config.command, ...info.stdio_config.args]
     .map(shellQuoteArg)
     .join(" ");
+  const stdioCommand = `CHEESES_LIBRARY_DIR=${shellQuoteArg(libraryDir)} CHEESES_MCP_BEARER_TOKEN="${TOKEN_PLACEHOLDER}" ${stdioBin}`;
   return { cliCommand, mcpJsonText, stdioCommand };
 }
 

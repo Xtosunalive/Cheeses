@@ -146,6 +146,8 @@ const ACTION_ACTIVITY_SUMMARY: Record<string, string> = {
   "concept.create": "新建概念",
   "concept.confirm": "确认概念转正",
   "concept.update": "更新概念内容",
+  "concept.evidence.refresh": "同步来源引用",
+  "concept.evidence_refresh": "同步来源引用",
   "concept.wiki_apply": "应用综述正文",
   "cluster.accept": "合并同义概念",
 };

@@ -150,9 +150,10 @@ describe("SPEC settings → MCP 可答性预检 card (v1.0 M10 / ADR-053 / ADR-0
 
     await user.type(input, "Kafka 的顺序写盘是什么？{enter}");
     await waitFor(() =>
-      expect(apiClient.checkAnswerable).toHaveBeenCalledWith({
-        question: "Kafka 的顺序写盘是什么？",
-      }),
+      expect(apiClient.checkAnswerable).toHaveBeenCalledWith(
+        { question: "Kafka 的顺序写盘是什么？" },
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      ),
     );
 
     const status = await within(checkCard).findByTestId("mcp-check-status");
@@ -218,7 +219,10 @@ describe("SPEC settings → MCP 可答性预检 card (v1.0 M10 / ADR-053 / ADR-0
     const input = within(checkCard).getByTestId("mcp-preview-query-input");
     await user.type(input, "Kafka 的零拷贝{enter}");
     await waitFor(() =>
-      expect(apiClient.checkAnswerable).toHaveBeenCalledWith({ question: "Kafka 的零拷贝" }),
+      expect(apiClient.checkAnswerable).toHaveBeenCalledWith(
+        { question: "Kafka 的零拷贝" },
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      ),
     );
 
     const status = await within(checkCard).findByTestId("mcp-check-status");

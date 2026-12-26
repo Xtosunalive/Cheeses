@@ -30,6 +30,8 @@ const EVENT_TYPE_LABELS: Record<string, string> = {
   "concept.confirm": "确认概念",
   "concept.update": "更新概念",
   "concept.updated": "更新概念",
+  "concept.evidence.refresh": "同步来源引用",
+  "concept.evidence_refresh": "同步来源引用",
   "concept.wiki_apply": "应用百科草稿",
   "concept.merged": "3-Way 自动合并",
   "concept.auto_merged": "3-Way 自动合并",
@@ -209,6 +211,8 @@ function ActivitySection({ conceptId }: { readonly conceptId: string }) {
       <Timeline
         items={events.map((ev) => {
           const label = EVENT_TYPE_LABELS[ev.event_type] ?? ev.event_type;
+          const summaryText =
+            ev.summary === ev.event_type || ev.summary === label ? "" : ev.summary;
           const mergedFieldsRaw = getStringArray(ev.payload ?? {}, "merged_fields");
           const mergedFields =
             mergedFieldsRaw.length > 0
@@ -226,7 +230,9 @@ function ActivitySection({ conceptId }: { readonly conceptId: string }) {
                     {formatLocalDateTime(ev.created_at, { withSeconds: true })}
                   </Typography.Text>
                 </div>
-                <Typography.Paragraph className="m-0!">{ev.summary}</Typography.Paragraph>
+                {summaryText ? (
+                  <Typography.Paragraph className="m-0!">{summaryText}</Typography.Paragraph>
+                ) : null}
                 {mergedFields.length > 0 ? (
                   <Space size={[4, 4]} wrap>
                     <Typography.Text type="secondary">自动合并字段：</Typography.Text>

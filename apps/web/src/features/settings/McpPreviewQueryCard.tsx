@@ -3,6 +3,7 @@ import { getLibraryGeneration } from "@/lib/api-client-core";
 import { v38ApiClient } from "@/lib/api-client-v38";
 import { queryKeys } from "@/lib/query-keys";
 import type {
+  CheckAnswerableResponse,
   ContextLayerDetailLevel,
   GetAccessPolicyResponse,
   McpPreviewQueryResponse,
@@ -132,7 +133,7 @@ function useResetPreviewOnScopeChange(
 /**
  * 设置 → MCP →「检索测试」卡（v3.11 W3：退役合并旧 McpCheckCard，统一概念与片段测试）：
  * - 「片段」模式：调用 `POST /api/mcp/preview-query`，按 L0 / L1 / L2 预览目录授权下的片段召回；
- * - 「概念」模式：调用 `POST /api/mcp/check-answerable`，测试开放知识域下的确定性概念命中。
+ * - 「概念」模式：调用 `POST /api/mcp/check-answerable`，与片段通道共用 AbortController + 序号 + 库代数防竞态。
  */
 export function McpPreviewQueryCard() {
   const queryClient = useQueryClient();
@@ -142,7 +143,8 @@ export function McpPreviewQueryCard() {
   const [submittedPassageQuery, setSubmittedPassageQuery] = useState("");
   const [submittedConceptQuery, setSubmittedConceptQuery] = useState("");
   const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<McpPreviewQueryResponse | null>(null);
+  const [passageResult, setPassageResult] = useState<McpPreviewQueryResponse | null>(null);
+  const [conceptResult, setConceptResult] = useState<CheckAnswerableResponse | null>(null);
   const [error, setError] = useState<unknown>(null);
 
   const abortRef = useRef<AbortController | null>(null);
@@ -157,14 +159,6 @@ export function McpPreviewQueryCard() {
     [accessPolicyQuery.data],
   );
 
-  const conceptCheckQuery = useQuery({
-    queryKey: queryKeys.mcpAnswerableCheck(submittedConceptQuery),
-    queryFn: () => apiClient.checkAnswerable({ question: submittedConceptQuery }),
-    enabled: mode === "concept" && submittedConceptQuery !== "",
-    staleTime: 0,
-    gcTime: 0,
-  });
-
   const resetPreviewState = useCallback(() => {
     abortRef.current?.abort();
     abortRef.current = null;
@@ -172,78 +166,88 @@ export function McpPreviewQueryCard() {
     setSubmittedPassageQuery("");
     setSubmittedConceptQuery("");
     setLoading(false);
-    setResult(null);
+    setPassageResult(null);
+    setConceptResult(null);
     setError(null);
   }, []);
 
   useResetPreviewOnScopeChange(queryClient, exposureFingerprint, resetPreviewState, abortRef);
 
-  const runPassagePreview = useCallback(
-    async (rawQuery: string, level: ContextLayerDetailLevel) => {
-      const trimmed = rawQuery.trim();
-      if (!trimmed) return;
-
+  const runGuarded = useCallback(
+    async <T,>(
+      task: (signal: AbortSignal) => Promise<T>,
+      onSuccess: (res: T) => void,
+      onErrorClear: () => void,
+    ) => {
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
       const reqSeq = ++requestSeqRef.current;
       const reqGen = getLibraryGeneration();
-
-      setSubmittedPassageQuery(trimmed);
+      const isStale = () =>
+        controller.signal.aborted ||
+        requestSeqRef.current !== reqSeq ||
+        getLibraryGeneration() !== reqGen;
       setLoading(true);
       setError(null);
-
       try {
-        const res = await v38ApiClient.previewMcpQuery(
-          { query: trimmed, detail_level: level, limit: 10, offset: 0 },
-          { signal: controller.signal },
-        );
-        if (
-          controller.signal.aborted ||
-          requestSeqRef.current !== reqSeq ||
-          getLibraryGeneration() !== reqGen
-        ) {
-          return;
-        }
-        setResult(res);
+        const res = await task(controller.signal);
+        if (isStale()) return;
+        onSuccess(res);
       } catch (err) {
-        if (
-          controller.signal.aborted ||
-          requestSeqRef.current !== reqSeq ||
-          getLibraryGeneration() !== reqGen
-        ) {
-          return;
-        }
-        setResult(null);
+        if (isStale()) return;
+        onErrorClear();
         setError(err);
       } finally {
-        if (!controller.signal.aborted && requestSeqRef.current === reqSeq) {
-          setLoading(false);
-        }
+        if (!controller.signal.aborted && requestSeqRef.current === reqSeq) setLoading(false);
       }
     },
     [],
   );
 
+  const runPassagePreview = useCallback(
+    (rawQuery: string, level: ContextLayerDetailLevel) => {
+      const trimmed = rawQuery.trim();
+      if (!trimmed) return;
+      setSubmittedPassageQuery(trimmed);
+      void runGuarded(
+        (signal) =>
+          v38ApiClient.previewMcpQuery(
+            { query: trimmed, detail_level: level, limit: 10, offset: 0 },
+            { signal },
+          ),
+        setPassageResult,
+        () => setPassageResult(null),
+      );
+    },
+    [runGuarded],
+  );
+
+  const runConceptCheck = useCallback(
+    (rawQuery: string) => {
+      const trimmed = rawQuery.trim();
+      if (!trimmed) return;
+      setSubmittedConceptQuery(trimmed);
+      void runGuarded(
+        (signal) => apiClient.checkAnswerable({ question: trimmed }, { signal }),
+        setConceptResult,
+        () => setConceptResult(null),
+      );
+    },
+    [runGuarded],
+  );
+
   const handleSubmit = () => {
-    const trimmed = queryInput.trim();
-    if (!trimmed) return;
     if (mode === "concept") {
-      if (trimmed === submittedConceptQuery) {
-        void conceptCheckQuery.refetch();
-      } else {
-        setSubmittedConceptQuery(trimmed);
-      }
+      void runConceptCheck(queryInput);
       return;
     }
-    void runPassagePreview(trimmed, detailLevel);
+    void runPassagePreview(queryInput, detailLevel);
   };
 
   const handleQueryChange = (value: string) => {
     setQueryInput(value);
-    if (value.trim() === "") {
-      resetPreviewState();
-    }
+    if (value.trim() === "") resetPreviewState();
   };
 
   const handleLevelChange = (next: ContextLayerDetailLevel) => {
@@ -254,14 +258,12 @@ export function McpPreviewQueryCard() {
   };
 
   const showDegradedWarning = Boolean(
-    result?.degraded_reason && DEGRADED_WARNING_REASONS.has(result.degraded_reason),
+    passageResult?.degraded_reason && DEGRADED_WARNING_REASONS.has(passageResult.degraded_reason),
   );
   const emptyDescription =
-    result && (!result.enabled || result.allowed_dir_prefixes.length === 0)
+    passageResult && (!passageResult.enabled || passageResult.allowed_dir_prefixes.length === 0)
       ? "当前未开放任何目录，外部助手返回无结果"
       : "当前授权范围内无匹配结果";
-  const isBusy =
-    mode === "concept" ? submittedConceptQuery !== "" && conceptCheckQuery.isFetching : loading;
 
   return (
     <Card
@@ -290,7 +292,7 @@ export function McpPreviewQueryCard() {
           mode={mode}
           queryInput={queryInput}
           detailLevel={detailLevel}
-          isBusy={isBusy}
+          isBusy={loading}
           onQueryChange={handleQueryChange}
           onLevelChange={handleLevelChange}
           onSubmit={handleSubmit}
@@ -305,9 +307,9 @@ export function McpPreviewQueryCard() {
                 void runPassagePreview(submittedPassageQuery || queryInput, detailLevel)
               }
             />
-            {result ? (
+            {passageResult ? (
               <PreviewResultsBody
-                result={result}
+                result={passageResult}
                 detailLevel={detailLevel}
                 emptyDescription={emptyDescription}
               />
@@ -316,11 +318,11 @@ export function McpPreviewQueryCard() {
         ) : (
           <McpConceptCheckSection
             submitted={submittedConceptQuery !== ""}
-            isPending={conceptCheckQuery.isPending}
-            isError={conceptCheckQuery.isError}
-            error={conceptCheckQuery.error}
-            data={conceptCheckQuery.data}
-            onRetry={() => void conceptCheckQuery.refetch()}
+            isPending={loading && conceptResult === null && error === null}
+            isError={error !== null}
+            error={error}
+            data={conceptResult ?? undefined}
+            onRetry={() => void runConceptCheck(submittedConceptQuery || queryInput)}
           />
         )}
       </div>

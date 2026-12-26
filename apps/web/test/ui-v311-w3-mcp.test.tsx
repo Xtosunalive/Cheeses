@@ -93,4 +93,89 @@ describe("v3.11 W3 McpAuditLogsCard & McpQuickConnectCard", () => {
     expect(jsonBlock.textContent).not.toContain("secret-do-not-render");
     expect(screen.getByTestId("btn-download-mcp-json")).toBeTruthy();
   });
+
+  it("aborts in-flight concept check and ignores late covered response after domain revocation (P1-04)", async () => {
+    const { McpPreviewQueryCard } = await import("@/features/settings/McpPreviewQueryCard");
+    const { queryKeys } = await import("@/lib/query-keys");
+
+    let resolveFirst!: (val: unknown) => void;
+    const signals: AbortSignal[] = [];
+
+    vi.spyOn(apiClient, "getAccessPolicy").mockResolvedValue({
+      access_policy: {
+        ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },
+        mcp_exposure: { allowed_domain_ids: ["dom-1"] },
+        passage_exposure: { enabled: false, allowed_dir_prefixes: [] },
+      },
+      migrated_from_legacy: false,
+      ontology_version: 1,
+    });
+
+    const checkSpy = vi
+      .spyOn(apiClient, "checkAnswerable")
+      .mockImplementationOnce((_payload, opts) => {
+        if (opts?.signal) signals.push(opts.signal);
+        return new Promise((resolve) => {
+          resolveFirst = resolve;
+        }) as never;
+      })
+      .mockImplementationOnce((_payload, opts) => {
+        if (opts?.signal) signals.push(opts.signal);
+        return Promise.resolve({
+          status: "uncovered",
+          matched_concepts: [],
+          missing_terms: ["Kafka"],
+          suggestions: ["请先开放概念域"],
+        });
+      });
+
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={qc}>
+        <AntdApp>
+          <McpPreviewQueryCard />
+        </AntdApp>
+      </QueryClientProvider>,
+    );
+
+    // Wait for initial accessPolicy load
+    await waitFor(() => expect(qc.getQueryData(queryKeys.accessPolicy)).toBeTruthy());
+
+    // Switch to concept mode & submit "Kafka" (in-flight delayed response)
+    fireEvent.click(screen.getByRole("radio", { name: "概念" }));
+    const input = screen.getByTestId("mcp-preview-query-input");
+    fireEvent.change(input, { target: { value: "Kafka" } });
+    fireEvent.click(screen.getByTestId("btn-mcp-preview-search"));
+    await waitFor(() => expect(checkSpy).toHaveBeenCalledTimes(1));
+
+    // Revoke allowed_domain_ids -> must abort first request and clear state
+    qc.setQueryData(queryKeys.accessPolicy, {
+      access_policy: {
+        ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },
+        mcp_exposure: { allowed_domain_ids: [] },
+        passage_exposure: { enabled: false, allowed_dir_prefixes: [] },
+      },
+      migrated_from_legacy: false,
+      ontology_version: 2,
+    });
+    await waitFor(() => expect(signals[0]?.aborted).toBe(true));
+
+    // Re-submit same question "Kafka" under revoked scope -> must issue second request
+    fireEvent.keyDown(input, { key: "Enter", code: "Enter", charCode: 13 });
+    await waitFor(() => expect(checkSpy).toHaveBeenCalledTimes(2));
+
+    // Release stale first response late -> must NEVER overwrite uncovered with covered
+    resolveFirst({
+      status: "covered",
+      matched_concepts: [{ id: "c-1", name: "Kafka" }],
+      missing_terms: [],
+      suggestions: [],
+    });
+
+    await waitFor(() =>
+      expect(screen.getByTestId("mcp-check-status").getAttribute("data-status")).toBe("uncovered"),
+    );
+  });
 });

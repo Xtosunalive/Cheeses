@@ -76,6 +76,8 @@ describe("v3.11 W3 mcp-audit-parse-pure & buildQuickConnectPayloads", () => {
     expect(parsedJson.mcpServers.cheeses.url).toBe("http://127.0.0.1:4321/mcp");
     expect(parsedJson.mcpServers.cheeses.headers.Authorization).toBe("Bearer <YOUR_MCP_TOKEN>");
     expect(payloads.mcpJsonText).not.toContain("super-secret-legacy-token-12345");
+    expect(payloads.stdioCommand).toContain("CHEESES_LIBRARY_DIR=");
+    expect(payloads.stdioCommand).toContain('CHEESES_MCP_BEARER_TOKEN="<YOUR_MCP_TOKEN>"');
     expect(payloads.stdioCommand).not.toContain("super-secret-legacy-token-12345");
   });
 });

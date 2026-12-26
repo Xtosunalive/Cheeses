@@ -127,7 +127,7 @@ describe("v3.11 W2 FreshnessDot & EvidenceDriftDiffBox", () => {
     );
     expect(screen.getByTestId("evidence-drift-diff-box")).toBeTruthy();
 
-    // 2. Retry succeeds with shifted new_locator payload
+    // 2. Retry succeeds with shifted new_locator + expected_source_content_hash payload
     fireEvent.click(screen.getByTestId("btn-sync-evidence"));
     await waitFor(() => expect(refreshSpy).toHaveBeenCalledTimes(2));
     expect(refreshSpy).toHaveBeenLastCalledWith("concept-1", {
@@ -135,7 +135,81 @@ describe("v3.11 W2 FreshnessDot & EvidenceDriftDiffBox", () => {
       locator: "L3",
       new_locator: "L5",
       expected_file_sha256: "sha-1",
+      expected_source_content_hash: "new-hash",
     });
+  });
+
+  it("handles 202 proposal queued when applying suggested summary and guards unsaved draft before sync (P2-01 / P2-02)", async () => {
+    const { apiClient } = await import("@/lib/api-client");
+    const { v38ApiClient } = await import("@/lib/api-client-v38");
+    vi.spyOn(v38ApiClient, "generateDocumentSummaryAtLine").mockResolvedValueOnce({
+      passage_id: "p-1",
+      document_id: "doc-1",
+      relative_path: "queue.md",
+      start_line: 3,
+      end_line: 3,
+      content_hash: "new-hash",
+      passage_hash: "ph-1",
+      status: "ready",
+      l0: "新的建议简介草稿",
+      l1_facts: [],
+      citations: [],
+    });
+    const updateSpy = vi.spyOn(apiClient, "updateConcept").mockResolvedValueOnce({
+      queued: true,
+      proposal: { id: "prop-1" },
+    } as never);
+    const refreshSpy = vi.spyOn(freshnessApi, "refreshConceptEvidence");
+
+    const ev: EvidenceWithStatus = {
+      document_id: "doc-1",
+      relative_path: "queue.md",
+      content_hash: "old-hash",
+      locator: "L3",
+      excerpt: "旧摘录内容",
+      source_exists: true,
+      freshness: "source_changed",
+      drift_diff: {
+        document_id: "doc-1",
+        relative_path: "queue.md",
+        locator: "L3",
+        status: "source_changed",
+        stored_excerpt: "旧摘录内容",
+        current_excerpt: "新原文内容",
+        current_locator: "L3",
+        current_content_hash: "new-hash",
+      },
+    };
+
+    renderWithProviders(
+      <EvidenceDriftDiffBox
+        evidence={ev}
+        context={{
+          conceptId: BASE_CONCEPT.id,
+          fileSha256: "sha-1",
+          concept: BASE_CONCEPT,
+        }}
+      />,
+    );
+
+    // Generate suggested summary draft
+    fireEvent.click(screen.getByTestId("btn-regenerate-summary-from-drift"));
+    await waitFor(() => expect(screen.getByTestId("suggested-summary-draft")).toBeTruthy());
+
+    // Clicking sync while draft exists opens confirmation instead of silently dropping draft
+    fireEvent.click(screen.getByTestId("btn-sync-evidence"));
+    expect(refreshSpy).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(screen.getAllByText("放弃未保存的建议简介？").length).toBeGreaterThan(0),
+    );
+    const cancelButtons = screen.getAllByRole("button", { name: "取 消" });
+    fireEvent.click(cancelButtons[cancelButtons.length - 1]!);
+    expect(screen.getByTestId("suggested-summary-draft")).toBeTruthy();
+
+    // Applying summary receiving 202 queued shows approval notice instead of "已更新简介"
+    fireEvent.click(screen.getByTestId("btn-apply-suggested-summary"));
+    await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByText("已提交变更申请，等待域维护者审批")).toBeTruthy());
   });
 
   it("renders source_deleted guidance with edit entry and hides sync button", () => {
@@ -166,5 +240,53 @@ describe("v3.11 W2 FreshnessDot & EvidenceDriftDiffBox", () => {
     expect(screen.queryByTestId("btn-sync-evidence")).toBeNull();
     fireEvent.click(screen.getByTestId("btn-enter-edit-remove-deleted"));
     expect(onEnterEdit).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders Chinese label without duplicate raw action code in ConceptRecordsTab for concept.evidence.refresh (P2-03)", async () => {
+    const { ConceptRecordsTab } = await import("@/features/glossary/ConceptRecordsTab");
+    const { apiClient } = await import("@/lib/api-client");
+
+    vi.spyOn(apiClient, "getConceptActivity").mockResolvedValueOnce({
+      concept_id: BASE_CONCEPT.id,
+      events: [
+        {
+          event_id: "ev-1",
+          target_kind: "concept",
+          target_id: BASE_CONCEPT.id,
+          event_type: "concept.evidence.refresh",
+          actor_user_id: "local-owner",
+          actor_display: "Owner",
+          summary: "同步来源引用",
+          payload: {},
+          created_at: "2026-12-26T10:00:00.000Z",
+        },
+        {
+          event_id: "ev-2",
+          target_kind: "concept",
+          target_id: BASE_CONCEPT.id,
+          event_type: "concept.evidence_refresh",
+          actor_user_id: "local-owner",
+          actor_display: "Owner",
+          summary: "concept.evidence_refresh",
+          payload: {},
+          created_at: "2026-12-26T09:00:00.000Z",
+        },
+      ],
+    } as never);
+    vi.spyOn(apiClient, "getConceptObservability").mockResolvedValueOnce({
+      concept_id: BASE_CONCEPT.id,
+      drift_status: "synced",
+      pii_tagged: false,
+      mcp_accessible: true,
+      reference_count: 1,
+      relation_count: 0,
+    } as never);
+
+    renderWithProviders(<ConceptRecordsTab conceptId={BASE_CONCEPT.id} />);
+    await waitFor(() => expect(screen.getByTestId("concept-activity-tab")).toBeTruthy());
+    const tabText = screen.getByTestId("concept-activity-tab").textContent ?? "";
+    expect(tabText).toContain("同步来源引用");
+    expect(tabText).not.toContain("concept.evidence.refresh");
+    expect(tabText).not.toContain("concept.evidence_refresh");
   });
 });

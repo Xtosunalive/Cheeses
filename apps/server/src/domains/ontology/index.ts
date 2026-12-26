@@ -9,5 +9,9 @@ export {
   matchesDomainDirPrefix,
   resolveDocumentDomains,
 } from "./domain-resolution.js";
+export {
+  aggregateConceptFreshness,
+  evaluateEvidenceFreshnessPure,
+} from "./evidence-freshness-pure.js";
 export type { ReadyL0AtLineLookup } from "./pending-concepts-service.js";
 export { OntologyService } from "./service.js";

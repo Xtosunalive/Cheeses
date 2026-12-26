@@ -45,10 +45,14 @@ export const mcpApiClient = {
   },
 
   /** POST /api/mcp/check-answerable：设置页单行命中测试框直调，与 MCP 工具共用同一三态结论。 */
-  checkAnswerable(payload: CheckAnswerableRequest): Promise<CheckAnswerableResponse> {
+  checkAnswerable(
+    payload: CheckAnswerableRequest,
+    options?: { readonly signal?: AbortSignal },
+  ): Promise<CheckAnswerableResponse> {
     return requestJson<CheckAnswerableResponse>(API_PATHS.MCP_CHECK_ANSWERABLE, {
       method: "POST",
       body: JSON.stringify(payload),
+      signal: options?.signal,
     });
   },
 };

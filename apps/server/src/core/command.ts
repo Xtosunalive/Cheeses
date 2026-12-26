@@ -222,8 +222,10 @@ export class CommandService implements CommandKernel {
 
   refreshConceptEvidence(
     id: string,
-    input: Shared.UpdateConceptRequest,
-    replaceEvidence: readonly Shared.Evidence[],
+    prepare: () => {
+      readonly input: Shared.UpdateConceptRequest;
+      readonly replaceEvidence: readonly Shared.Evidence[];
+    },
     auth?: AuthContext,
   ) {
     return this.audited(
@@ -231,7 +233,10 @@ export class CommandService implements CommandKernel {
       "L1",
       id,
       auth,
-      (uid) => updateConceptImpl(this, id, input, uid, replaceEvidence),
+      (uid) => {
+        const prepared = prepare();
+        return updateConceptImpl(this, id, prepared.input, uid, prepared.replaceEvidence);
+      },
       conceptRevisionFromWriteResponse,
     );
   }

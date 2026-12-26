@@ -1,8 +1,10 @@
 import { apiClient } from "@/lib/api-client";
 import { ApiClientError } from "@/lib/api-client-core";
 import { refreshConceptEvidence } from "@/lib/api-client-freshness";
+import { isProposalQueuedResponse } from "@/lib/api-client-m17";
 import { formatSummaryErrorMessage, v38ApiClient } from "@/lib/api-client-v38";
 import { queryKeys } from "@/lib/query-keys";
+import { useDirtySessionRegistration } from "@/lib/unsaved-guard";
 import type { ConceptDetailResponse, EvidenceWithStatus } from "@cheeses/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Input, Typography, theme } from "antd";
@@ -21,6 +23,38 @@ export interface EvidenceFreshnessContext {
 export interface EvidenceDriftDiffBoxProps {
   readonly evidence: EvidenceWithStatus;
   readonly context: EvidenceFreshnessContext;
+}
+
+function SourceDeletedNotice({ onEnterEdit }: { readonly onEnterEdit?: () => void }) {
+  const { token } = theme.useToken();
+  return (
+    <div
+      className="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-[6px] px-3 py-2"
+      style={{
+        background: token.colorFillQuaternary,
+        border: `1px solid ${token.colorBorderSecondary}`,
+      }}
+      data-testid="evidence-source-deleted-box"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <FreshnessDot freshness="source_deleted" showLabel />
+        <Typography.Text type="secondary" className="micro">
+          原文件已删除，无法同步，可在编辑态移除该条来源。
+        </Typography.Text>
+      </div>
+      {onEnterEdit ? (
+        <Button
+          type="link"
+          size="small"
+          className="h-auto! px-0! py-0!"
+          onClick={onEnterEdit}
+          data-testid="btn-enter-edit-remove-deleted"
+        >
+          进入编辑
+        </Button>
+      ) : null}
+    </div>
+  );
 }
 
 function DriftDiffColumns({
@@ -124,13 +158,19 @@ function SuggestedSummaryDraftBox({
  */
 export function EvidenceDriftDiffBox({ evidence, context }: EvidenceDriftDiffBoxProps) {
   const { token } = theme.useToken();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const queryClient = useQueryClient();
 
   const [refreshing, setRefreshing] = useState(false);
   const [generatingSummary, setGeneratingSummary] = useState(false);
   const [applyingSummary, setApplyingSummary] = useState(false);
   const [suggestedSummary, setSuggestedSummary] = useState<string | null>(null);
+
+  useDirtySessionRegistration(
+    `concept-drift-summary-${context.conceptId}-${evidence.document_id}-${evidence.locator}`,
+    suggestedSummary !== null,
+    `概念「${context.concept.name}」的未保存建议简介草稿`,
+  );
 
   if (evidence.freshness !== "source_changed" && evidence.freshness !== "source_deleted") {
     return null;
@@ -144,34 +184,7 @@ export function EvidenceDriftDiffBox({ evidence, context }: EvidenceDriftDiffBox
   };
 
   if (evidence.freshness === "source_deleted") {
-    return (
-      <div
-        className="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-[6px] px-3 py-2"
-        style={{
-          background: token.colorFillQuaternary,
-          border: `1px solid ${token.colorBorderSecondary}`,
-        }}
-        data-testid="evidence-source-deleted-box"
-      >
-        <div className="flex flex-wrap items-center gap-2">
-          <FreshnessDot freshness="source_deleted" showLabel />
-          <Typography.Text type="secondary" className="micro">
-            原文件已删除，无法同步，可在编辑态移除该条来源。
-          </Typography.Text>
-        </div>
-        {context.onEnterEdit ? (
-          <Button
-            type="link"
-            size="small"
-            className="h-auto! px-0! py-0!"
-            onClick={context.onEnterEdit}
-            data-testid="btn-enter-edit-remove-deleted"
-          >
-            进入编辑
-          </Button>
-        ) : null}
-      </div>
-    );
+    return <SourceDeletedNotice onEnterEdit={context.onEnterEdit} />;
   }
 
   const storedText = evidence.drift_diff?.stored_excerpt ?? evidence.excerpt;
@@ -179,7 +192,7 @@ export function EvidenceDriftDiffBox({ evidence, context }: EvidenceDriftDiffBox
   const targetLocator = evidence.drift_diff?.current_locator ?? evidence.locator;
   const lineNo = parseEvidenceLineNo(targetLocator);
 
-  const handleRefresh = async () => {
+  const executeRefresh = async () => {
     setRefreshing(true);
     try {
       await refreshConceptEvidence(context.conceptId, {
@@ -187,7 +200,11 @@ export function EvidenceDriftDiffBox({ evidence, context }: EvidenceDriftDiffBox
         locator: evidence.locator,
         ...(targetLocator !== evidence.locator ? { new_locator: targetLocator } : {}),
         expected_file_sha256: context.fileSha256,
+        ...(evidence.drift_diff?.current_content_hash
+          ? { expected_source_content_hash: evidence.drift_diff.current_content_hash }
+          : {}),
       });
+      setSuggestedSummary(null);
       await invalidateConceptCaches();
       message.success("已同步引用");
     } catch (err) {
@@ -199,6 +216,21 @@ export function EvidenceDriftDiffBox({ evidence, context }: EvidenceDriftDiffBox
     } finally {
       setRefreshing(false);
     }
+  };
+
+  const handleRefresh = () => {
+    if (suggestedSummary !== null) {
+      modal.confirm({
+        title: "放弃未保存的建议简介？",
+        content:
+          "同步引用后当前对比区将收起，未保存的建议简介草稿会丢失。建议先点击「应用并保存」，或确认继续同步引用。",
+        okText: "继续同步引用",
+        cancelText: "取消",
+        onOk: () => executeRefresh(),
+      });
+      return;
+    }
+    void executeRefresh();
   };
 
   const handleGenerateSummary = async () => {
@@ -232,7 +264,7 @@ export function EvidenceDriftDiffBox({ evidence, context }: EvidenceDriftDiffBox
     if (!trimmed) return;
     setApplyingSummary(true);
     try {
-      await apiClient.updateConcept(context.conceptId, {
+      const res = await apiClient.updateConcept(context.conceptId, {
         name: context.concept.name,
         type: context.concept.type ?? null,
         aliases: context.concept.aliases,
@@ -245,7 +277,11 @@ export function EvidenceDriftDiffBox({ evidence, context }: EvidenceDriftDiffBox
       });
       setSuggestedSummary(null);
       await invalidateConceptCaches();
-      message.success("已更新简介");
+      if (isProposalQueuedResponse(res)) {
+        message.info("已提交变更申请，等待域维护者审批");
+      } else {
+        message.success("已更新简介");
+      }
     } catch (err) {
       if (err instanceof ApiClientError && err.status === 409 && context.onConflict) {
         context.onConflict();
@@ -283,7 +319,7 @@ export function EvidenceDriftDiffBox({ evidence, context }: EvidenceDriftDiffBox
             type="primary"
             loading={refreshing}
             disabled={generatingSummary || applyingSummary || !currentText?.trim()}
-            onClick={() => void handleRefresh()}
+            onClick={handleRefresh}
             data-testid="btn-sync-evidence"
           >
             同步引用
