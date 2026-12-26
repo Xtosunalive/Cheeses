@@ -283,3 +283,137 @@ test.describe("cheeses v1.0 M10 浏览器级 E2E（剧本 13：设置 → MCP �
     }
   });
 });
+
+test("v3.12 W2 片段按行定位原文、页内返回与浏览器后退复核重查及撤权清空", async ({ page }) => {
+  test.setTimeout(180_000);
+  const stack = await startIsolatedFullStack();
+  try {
+    writeNote(
+      stack.vault.dir,
+      "guides/retrieval-note.md",
+      [
+        "# Retrieval Note",
+        "",
+        "第一段：背景说明与索引预热。",
+        "",
+        "第二段：使用 QuasarVectorMerge 完成跨段向量归并。",
+        "",
+        "第三段：补充验证与边界收敛。",
+        "",
+      ].join("\n"),
+    );
+    await scanLibraryViaApi(stack.apiBaseUrl);
+
+    await page.goto(`${stack.webBaseUrl}#/settings/mcp`, { waitUntil: "networkidle" });
+    await expect(page.getByTestId("settings-mcp-panel")).toBeVisible();
+
+    // 1. 开启目录原段授权开关，勾选 guides 目录并保存
+    const exposureCard = page.getByTestId("mcp-passage-exposure-card");
+    await expect(exposureCard).toBeVisible();
+    const exposureSwitch = page.getByTestId("mcp-passage-exposure-switch");
+    await expect(exposureSwitch).toHaveAttribute("aria-checked", "false");
+    await exposureSwitch.click();
+    await expect(exposureSwitch).toHaveAttribute("aria-checked", "true");
+
+    const guidesCheckbox = page
+      .getByTestId("mcp-exposure-dir-guides")
+      .locator("xpath=ancestor::div[contains(@class,'ant-tree-treenode')]//span[@role='checkbox']");
+    await guidesCheckbox.click();
+
+    const [savePolicyRes] = await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url().includes(API_PATHS.SETTINGS_ACCESS_POLICY) &&
+          (res.request().method() === "PATCH" || res.request().method() === "POST"),
+      ),
+      page.getByTestId("btn-save-mcp-passage-exposure").click(),
+    ]);
+    expect(savePolicyRes.ok()).toBe(true);
+
+    // 2. 在「检索测试」卡输入 QuasarVectorMerge 并检索，断言命中按钮可见且含行号
+    const previewInput = page.getByTestId("mcp-preview-query-input");
+    await previewInput.fill("QuasarVectorMerge");
+    await Promise.all([
+      page.waitForResponse(
+        (res) => res.url().includes("/api/mcp/preview-query") && res.request().method() === "POST",
+      ),
+      page.getByTestId("btn-mcp-preview-search").click(),
+    ]);
+
+    const openBtn = page.locator('[data-testid^="mcp-preview-open-"]').first();
+    await expect(openBtn).toBeVisible();
+    const hitCard = page.locator('[data-testid^="mcp-preview-item-"]').first();
+    await expect(hitCard).toContainText(/第\s*\d+(?:–\d+)?\s*行/);
+
+    // 3. 修改输入框为未提交草稿，点击命中按钮跳转原文页（带 line= 参数）
+    await previewInput.fill("未提交草稿词");
+    await openBtn.click();
+    await expect(page).toHaveURL(/#\/sources\/.+[?&]line=\d+/);
+    const returnBtn = page.getByTestId("btn-return-mcp-test");
+    await expect(returnBtn).toBeVisible();
+    await expect(returnBtn).toContainText("返回检索测试");
+
+    // 4. 点击页内「返回检索测试」：自动以原提交词重查 1 次、保留草稿词、焦点回到命中按钮
+    let requeryCount = 0;
+    const requeryQueries: Array<string | undefined> = [];
+    const onRequest = (req: {
+      url: () => string;
+      method: () => string;
+      postDataJSON: () => unknown;
+    }) => {
+      if (req.url().includes("/api/mcp/preview-query") && req.method() === "POST") {
+        requeryCount += 1;
+        const body = req.postDataJSON() as { query?: string } | null;
+        requeryQueries.push(body?.query);
+      }
+    };
+    page.on("request", onRequest);
+    const [returnRequeryRes] = await Promise.all([
+      page.waitForResponse(
+        (res) => res.url().includes("/api/mcp/preview-query") && res.request().method() === "POST",
+      ),
+      returnBtn.click(),
+    ]);
+    page.off("request", onRequest);
+
+    expect(returnRequeryRes.ok()).toBe(true);
+    expect(requeryCount).toBe(1);
+    expect(requeryQueries[0]).toBe("QuasarVectorMerge");
+    await expect(page).toHaveURL(/#\/settings\/mcp/);
+    await expect(page.getByTestId("mcp-preview-query-input")).toHaveValue("未提交草稿词");
+    const restoredOpenBtn = page.locator('[data-testid^="mcp-preview-open-"]').first();
+    await expect(restoredOpenBtn).toBeVisible();
+    await expect(restoredOpenBtn).toBeFocused();
+
+    // 5. 再次进入原文页并通过浏览器后退返回，断言同样触发重查并展示命中
+    await restoredOpenBtn.click();
+    await expect(page).toHaveURL(/#\/sources\/.+[?&]line=\d+/);
+    await expect(page.getByTestId("btn-return-mcp-test")).toBeVisible();
+
+    const [goBackRequeryRes] = await Promise.all([
+      page.waitForResponse(
+        (res) => res.url().includes("/api/mcp/preview-query") && res.request().method() === "POST",
+      ),
+      page.goBack(),
+    ]);
+    expect(goBackRequeryRes.ok()).toBe(true);
+    await expect(page).toHaveURL(/#\/settings\/mcp/);
+    await expect(page.locator('[data-testid^="mcp-preview-open-"]').first()).toBeVisible();
+
+    // 6. 关闭目录原段授权开关并保存，断言检索结果立即清空
+    await exposureSwitch.click();
+    await expect(exposureSwitch).toHaveAttribute("aria-checked", "false");
+    const [revokePolicyRes] = await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url().includes(API_PATHS.SETTINGS_ACCESS_POLICY) &&
+          (res.request().method() === "PATCH" || res.request().method() === "POST"),
+      ),
+      page.getByTestId("btn-save-mcp-passage-exposure").click(),
+    ]);
+    expect(revokePolicyRes.ok()).toBe(true);
+    await expect(page.locator('[data-testid^="mcp-preview-open-"]')).toHaveCount(0);
+  } finally {
+    await stack.stop();
+  }
+});

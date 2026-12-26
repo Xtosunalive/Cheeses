@@ -695,4 +695,58 @@ describe("SPEC settings → MCP passage exposure & preview query (v3.8 W5 / UI-R
     expect(await screen.findByTestId("mcp-preview-open-p-1")).not.toBeNull();
     expect((screen.getByTestId("mcp-preview-query-input") as HTMLInputElement).value).toBe("乙");
   });
+
+  it("v3.12 W2 (E): preserves snapshot and draft on 500 policy error, then retries policy and restores on success", async () => {
+    const ApiClientErrorCtor = (await import("@/lib/api-client")).ApiClientError;
+    const user = userEvent.setup();
+    vi.mocked(apiClient.getAccessPolicy)
+      .mockRejectedValueOnce(new ApiClientErrorCtor(500, "INTERNAL_ERROR", "策略接口异常"))
+      .mockResolvedValueOnce(makeAccessPolicy(true, ["运维排障", "摄影笔记"]));
+
+    const onReturnConsumed = vi.fn();
+    const snapshot: McpReturnSnapshot = {
+      accountId: null,
+      libraryId: null,
+      libraryGeneration: 0,
+      queryInput: "乙",
+      submittedQuery: "甲",
+      detailLevel: "l1",
+      targetPassageId: "p-1",
+      documentId: "doc-1",
+      startLine: 14,
+      scrollTop: 240,
+    };
+
+    renderWithHarness(
+      <div data-testid="settings-content-scroll" style={{ height: 200, overflowY: "auto" }}>
+        <McpPreviewQueryCard
+          pendingReturnSnapshot={snapshot}
+          onReturnConsumed={onReturnConsumed}
+          onOpenPassageDocument={vi.fn()}
+        />
+      </div>,
+    );
+
+    const errorAlert = await screen.findByTestId("mcp-preview-error");
+    expect(errorAlert.textContent).toContain("策略接口异常");
+    const retryBtn = screen.getByTestId("btn-mcp-preview-retry");
+    expect((screen.getByTestId("mcp-preview-query-input") as HTMLInputElement).value).toBe("乙");
+    expect(v38ApiClient.previewMcpQuery).not.toHaveBeenCalled();
+    expect(onReturnConsumed).not.toHaveBeenCalled();
+
+    await user.click(retryBtn);
+
+    await waitFor(() => expect(v38ApiClient.previewMcpQuery).toHaveBeenCalledTimes(1));
+    expect(v38ApiClient.previewMcpQuery).toHaveBeenCalledWith(
+      { query: "甲", detail_level: "l1", limit: 10, offset: 0 },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    expect(screen.queryByTestId("mcp-preview-error")).toBeNull();
+    const openBtn = await screen.findByTestId("mcp-preview-open-p-1");
+    await waitFor(() => {
+      expect(document.activeElement).toBe(openBtn);
+    });
+    expect((screen.getByTestId("mcp-preview-query-input") as HTMLInputElement).value).toBe("乙");
+    expect(onReturnConsumed).toHaveBeenCalledTimes(1);
+  });
 });
