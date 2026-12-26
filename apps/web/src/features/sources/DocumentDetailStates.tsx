@@ -18,10 +18,12 @@ export function DocumentDetailLoadError({
   error,
   onRetry,
   onBackToOverview,
+  onReturnToMcpTest,
 }: {
   error: unknown;
   onRetry: () => void;
   onBackToOverview: () => void;
+  onReturnToMcpTest?: () => void;
 }) {
   const isNotFound = error instanceof ApiClientError && error.status === 404;
 
@@ -31,17 +33,43 @@ export function DocumentDetailLoadError({
         {isNotFound ? (
           <div className="space-y-3">
             <p className="m-0">该文档不存在或已被自动移出文档库。</p>
-            <Button size="small" onClick={onBackToOverview}>
-              返回文档总览
-            </Button>
+            <div className="flex items-center justify-center gap-2">
+              {onReturnToMcpTest ? (
+                <Button
+                  size="small"
+                  type="primary"
+                  onClick={onReturnToMcpTest}
+                  data-testid="btn-return-mcp-test"
+                >
+                  返回检索测试
+                </Button>
+              ) : null}
+              <Button size="small" onClick={onBackToOverview}>
+                返回文档总览
+              </Button>
+            </div>
           </div>
         ) : (
-          <QueryErrorState
-            error={error}
-            onRetry={onRetry}
-            compact
-            extraAction={{ label: "返回文档总览", onClick: onBackToOverview }}
-          />
+          <div className="space-y-3">
+            <QueryErrorState
+              error={error}
+              onRetry={onRetry}
+              compact
+              extraAction={{ label: "返回文档总览", onClick: onBackToOverview }}
+            />
+            {onReturnToMcpTest ? (
+              <div className="flex justify-center">
+                <Button
+                  size="small"
+                  type="primary"
+                  onClick={onReturnToMcpTest}
+                  data-testid="btn-return-mcp-test"
+                >
+                  返回检索测试
+                </Button>
+              </div>
+            ) : null}
+          </div>
         )}
       </Card>
     </div>

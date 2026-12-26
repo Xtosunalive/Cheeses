@@ -10,9 +10,11 @@ import { ProposalsInboxView, useGovernancePendingCount } from "@/features/govern
 import { GraphView } from "@/features/graph/GraphView";
 import { GlobalSearchModal, SearchWorkbenchView, useGlobalSearchHotkey } from "@/features/search";
 import { SettingsLayout, settingsPanelTitle } from "@/features/settings/SettingsLayout";
+import { useMcpReturnFlow } from "@/features/settings/useMcpReturnFlow";
 import { DocumentsView } from "@/features/sources/DocumentsView";
 import { useLibraryRebuild } from "@/features/sources/useLibraryRebuild";
 import { ApiClientError, apiClient } from "@/lib/api-client";
+import { getExpectedLibraryId } from "@/lib/api-client-core";
 import { queryKeys } from "@/lib/query-keys";
 import {
   type PrimarySection,
@@ -60,7 +62,6 @@ export function AppWorkspace({
   );
 
   useEffect(() => installBeforeUnloadGuard(), []);
-
   const [libraryGeneration, setLibraryGeneration] = useState(0);
   const [actionErrorBanner, setActionErrorBanner] = useState<string | null>(null);
   const [createConceptOpen, setCreateConceptOpen] = useState(false);
@@ -68,9 +69,14 @@ export function AppWorkspace({
   const [activeConceptTitle, setActiveConceptTitle] = useState<string>("");
   const [activeDocumentPath, setActiveDocumentPath] = useState<string>("");
   const [activeDomainName, setActiveDomainName] = useState<string>("");
-
+  const mcpReturn = useMcpReturnFlow({
+    route,
+    libraryId: getExpectedLibraryId(),
+    libraryGeneration,
+    guardRoute,
+    rawNavigate,
+  });
   useGlobalSearchHotkey(useCallback(() => setGlobalSearchOpen(true), []));
-
   const originRoute = useOriginRoute(route);
 
   const statusQuery = useQuery({
@@ -121,6 +127,7 @@ export function AppWorkspace({
   );
   const handleLibrarySwitched = useCallback(() => {
     setLibraryGeneration((g) => g + 1);
+    mcpReturn.reset();
     setActionErrorBanner(null);
     setCreateConceptOpen(false);
     setGlobalSearchOpen(false);
@@ -128,7 +135,7 @@ export function AppWorkspace({
     setActiveDocumentPath("");
     setActiveDomainName("");
     rawNavigate({ view: "glossary" });
-  }, [rawNavigate]);
+  }, [mcpReturn, rawNavigate]);
 
   const breadcrumbs = useMemo<BreadcrumbItem[]>(
     () =>
@@ -169,7 +176,6 @@ export function AppWorkspace({
         />
       );
     }
-
     if (statusQuery.isLoading) {
       return (
         <div className="flex h-full items-center justify-center">
@@ -177,7 +183,6 @@ export function AppWorkspace({
         </div>
       );
     }
-
     if (isEmptyLibrary && route.view === "glossary") {
       return (
         <EmptyLibraryState
@@ -199,7 +204,6 @@ export function AppWorkspace({
             onOpenZone={openDomain}
           />
         );
-
       case "glossary":
         return (
           <GlossaryWorkspace
@@ -219,7 +223,6 @@ export function AppWorkspace({
             onDomainNameResolved={setActiveDomainName}
           />
         );
-
       case "concept-pending":
         return (
           <PendingConceptDetail
@@ -232,7 +235,6 @@ export function AppWorkspace({
             onTitleResolved={setActiveConceptTitle}
           />
         );
-
       case "concept-detail":
         return (
           <CertifiedConceptDetail
@@ -248,7 +250,6 @@ export function AppWorkspace({
             onTitleResolved={setActiveConceptTitle}
           />
         );
-
       case "sources":
       case "source-detail":
         return (
@@ -267,9 +268,9 @@ export function AppWorkspace({
             onDocumentPathResolved={setActiveDocumentPath}
             onOpenZone={openDomain}
             onOpenLogs={() => navigate({ view: "settings", panel: "logs" })}
+            onReturnToMcpTest={mcpReturn.canReturnToMcp ? mcpReturn.returnToMcp : undefined}
           />
         );
-
       case "graph":
         return (
           <GraphView
@@ -291,9 +292,11 @@ export function AppWorkspace({
             panel={route.panel}
             onPanelChange={(panel) => navigate({ view: "settings", panel })}
             onBackToGlossary={() => navigate({ view: "glossary" })}
+            onOpenMcpPassageDocument={mcpReturn.openPassageDocument}
+            pendingMcpReturn={mcpReturn.pendingReturn}
+            onMcpReturnConsumed={mcpReturn.clearPendingReturn}
           />
         );
-
       case "governance":
         return (
           <ProposalsInboxView
@@ -319,9 +322,7 @@ export function AppWorkspace({
         resolvedDark={resolvedDark}
         onToggleTheme={onToggleTheme}
       />
-
       <RemoteChangesNotifier key={libraryGeneration} />
-
       {actionErrorBanner ? (
         <div className="shrink-0" data-testid="global-error-banner">
           <Alert
@@ -341,7 +342,6 @@ export function AppWorkspace({
           {renderMainContent()}
         </Layout.Content>
       </div>
-
       <CreateConceptDialog
         open={createConceptOpen}
         onClose={() => setCreateConceptOpen(false)}
@@ -350,7 +350,6 @@ export function AppWorkspace({
           openCertifiedConcept(conceptId);
         }}
       />
-
       <GlobalSearchModal
         open={globalSearchOpen}
         onClose={() => setGlobalSearchOpen(false)}

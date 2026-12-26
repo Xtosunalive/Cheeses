@@ -51,6 +51,8 @@ export interface DocumentsViewProps {
   onOpenZone?: (zoneId: string) => void;
   /** v3.0 M22：文档失败横幅直达「设置 → 运行日志」。 */
   onOpenLogs?: () => void;
+  /** v3.12 W2：从检索测试打开原文时提供独立返回检索测试入口。 */
+  onReturnToMcpTest?: () => void;
 }
 
 /**
@@ -76,6 +78,7 @@ export function DocumentsView({
   onDocumentPathResolved,
   onOpenZone,
   onOpenLogs,
+  onReturnToMcpTest,
 }: DocumentsViewProps) {
   const { token } = theme.useToken();
   const [selectedDirPath, setSelectedDirPath] = useState<string | null>(null);
@@ -157,6 +160,7 @@ export function DocumentsView({
       onTitleResolved={onDocumentPathResolved}
       onOpenZone={onOpenZone}
       onOpenLogs={onOpenLogs}
+      onReturnToMcpTest={onReturnToMcpTest}
     />
   ) : treeQuery.isError && !treeQuery.data ? (
     <div className="p-6">

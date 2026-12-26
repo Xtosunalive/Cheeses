@@ -30,6 +30,7 @@ export interface DocumentDetailViewProps {
   onTitleResolved?: (relativePath: string) => void;
   onOpenZone?: (zoneId: string) => void;
   onOpenLogs?: () => void;
+  onReturnToMcpTest?: () => void;
 }
 
 function useDocumentDetailQueries(documentId: string) {
@@ -102,6 +103,7 @@ export function DocumentDetailView(props: DocumentDetailViewProps) {
         error={detailQuery.error}
         onRetry={() => void detailQuery.refetch()}
         onBackToOverview={props.onBackToOverview}
+        onReturnToMcpTest={props.onReturnToMcpTest}
       />
     );
   }
@@ -142,6 +144,7 @@ export function DocumentDetailView(props: DocumentDetailViewProps) {
             }
             viewMode={readerState.viewMode}
             onViewModeChange={(viewMode) => setReaderState((prev) => ({ ...prev, viewMode }))}
+            onReturnToMcpTest={props.onReturnToMcpTest}
           />
         }
         sidePanel={
