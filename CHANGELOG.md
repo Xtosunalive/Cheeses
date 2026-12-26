@@ -1,5 +1,21 @@
 # Changelog
 
+## [3.11.0](https://github.com/Xtosunalive/Cheeses/compare/v3.10.0...v3.11.0) (2026-12-26)
+
+
+### Features
+
+* **v3.11:** W1 共享鲜度契约锁签名、合并概念详情记录 Tab 与拆分超线组件（[#235](https://github.com/Xtosunalive/Cheeses/issues/235)） ([#239](https://github.com/Xtosunalive/Cheeses/issues/239)) ([d994df2](https://github.com/Xtosunalive/Cheeses/commit/d994df2f501bf3c5d3c25e256a156572ee679ea843357107d93e07ff609f174c))
+* **v3.11:** W2 概念来源鲜度检测、原地对比同步与 MCP 鲜度透传 ([#240](https://github.com/Xtosunalive/Cheeses/issues/240)) ([e192132](https://github.com/Xtosunalive/Cheeses/commit/e192132fcc63a7a9016139d28a496f93ebedb1aa6640693c9819276559bf605c))
+* **v3.11:** W3 合并 MCP 检索测试、新增最近调用记录与纯只读快速接入 ([#241](https://github.com/Xtosunalive/Cheeses/issues/241)) ([06820a7](https://github.com/Xtosunalive/Cheeses/commit/06820a7bbfaaaaf88c6743457c6167d92186132c9f9422f9bd5904d12f8dab5f))
+
+
+### Bug Fixes
+
+* **pending:** 已缓存按需 L0 简介的待确认概念纳入可直接确认与批量确认并清理 VAL-03 文案 ([#234](https://github.com/Xtosunalive/Cheeses/issues/234)) ([ddd1b2b](https://github.com/Xtosunalive/Cheeses/commit/ddd1b2b6b79269e7c50944d0d677b4eaf8bb5ffdfde553834f400c368d94d495))
+* **v3.11:** 修复仅看待更新筛选后组卡右上角 count 未同步及 1024px 对比卡单列折行 ([#236](https://github.com/Xtosunalive/Cheeses/issues/236)) ([3852770](https://github.com/Xtosunalive/Cheeses/commit/38527706073b40b1b521b592fd723263df285fa878fee7d1447d0cfa6974f991))
+* 修复仅看待更新筛选后组卡右上角计数未同步及 1024px 对比卡折行 ([#242](https://github.com/Xtosunalive/Cheeses/issues/242)) ([3852770](https://github.com/Xtosunalive/Cheeses/commit/38527706073b40b1b521b592fd723263df285fa878fee7d1447d0cfa6974f991))
+
 ## [3.10.0](https://github.com/Xtosunalive/Cheeses/compare/v3.9.0...v3.10.0) (2026-12-26)
 
 
