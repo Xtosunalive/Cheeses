@@ -1,3 +1,4 @@
+import { FreshnessDot } from "@/features/glossary";
 import type { ConceptDetailResponse } from "@cheeses/shared";
 import { Button, Tag, theme } from "antd";
 import { HoverEvidence } from "./HoverEvidence";
@@ -35,6 +36,11 @@ export function ConceptHoverCardCertifiedSection({
 
   return (
     <>
+      {detail.freshness && detail.freshness !== "fresh" ? (
+        <div className="flex items-center gap-1.5" data-testid="hover-card-freshness">
+          <FreshnessDot freshness={detail.freshness} showLabel />
+        </div>
+      ) : null}
       <p className="m-0 line-clamp-3" style={{ color: token.colorTextSecondary }}>
         {detail.concept.summary}
       </p>

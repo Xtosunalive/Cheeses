@@ -105,6 +105,15 @@ const CONTENT_RISK_POLICY_TABLE: readonly RiskPolicyEntry[] = [
     "批量忽略本人文档待确认概念候选",
   ),
   p(
+    "concept.evidence_refresh",
+    "POST",
+    API_PATHS.CONCEPT_EVIDENCE_REFRESH,
+    "L1",
+    "authenticated",
+    true,
+    "同步单条概念来源引用基线（校验文档读权/非排除/概念写权与乐观锁）",
+  ),
+  p(
     "concept.update_l1",
     "PATCH",
     API_PATHS.CONCEPT_BY_ID,

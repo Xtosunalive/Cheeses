@@ -4,6 +4,7 @@ import {
   ConfirmConceptRequestSchema,
   CreateConceptRequestSchema,
   ListConceptsQuerySchema,
+  RefreshConceptEvidenceRequestSchema,
   RejectConceptRequestSchema,
   StashPendingConceptRequestSchema,
   UpdateConceptRequestSchema,
@@ -80,6 +81,13 @@ export function createConceptRoutes(
     .get(API_PATHS.CONCEPT_ACTIVITY, (c) => {
       const id = c.req.param("id");
       const result = activity.getConceptActivity(id);
+      return c.json(result, 200);
+    })
+    .post(API_PATHS.CONCEPT_EVIDENCE_REFRESH, async (c) => {
+      const auth = requireLocalOwner(c.get("auth"));
+      const id = c.req.param("id");
+      const body = await parseJsonBody(c, RefreshConceptEvidenceRequestSchema);
+      const result = await ontology.refreshConceptEvidence(id, body, auth);
       return c.json(result, 200);
     })
     .get(API_PATHS.CONCEPT_BY_ID, (c) => {

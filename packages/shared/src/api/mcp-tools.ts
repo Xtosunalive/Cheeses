@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { McpToolName } from "../constants.js";
 import { EvidenceSchema, PropertiesSchema } from "../entities.js";
+import { EvidenceFreshnessStatusSchema } from "./concept-freshness.js";
 import {
   McpPassageContextFoundOutputSchema,
   McpPassageContextInputSchema,
@@ -118,6 +119,9 @@ export const McpConceptSummarySchema = z.strictObject({
   tags: z.array(z.string()),
   properties: PropertiesSchema,
   evidence_count: z.number().int().min(0),
+  /** v3.11（ADR-133 / AC-R10-17）：可见来源的确定性鲜度状态与异常出处计数。 */
+  freshness: EvidenceFreshnessStatusSchema.optional(),
+  stale_evidence_count: z.number().int().min(0).optional(),
   ontology_version: z.number().int().min(1),
 });
 export type McpConceptSummary = z.infer<typeof McpConceptSummarySchema>;
@@ -188,6 +192,7 @@ export type McpGetConceptRelationsOutput = z.infer<typeof McpGetConceptRelations
 // --- L1：get_concept_evidence（输出逐条对齐 entities.ts EvidenceSchema 真身并附信任边界） ---
 
 export const McpEvidenceItemSchema = EvidenceSchema.extend({
+  freshness: EvidenceFreshnessStatusSchema.optional(),
   content_trust: z.literal(MCP_CONTENT_TRUST_UNTRUSTED),
   source_type: z.literal(MCP_SOURCE_TYPE_USER_NOTE),
 });
@@ -239,6 +244,8 @@ export const McpGetSourceExcerptOutputSchema = z.union([
     line: z.number().int().min(1),
     /** 源文档当前 `content_hash` 与证据 `content_hash` 失配（drifted）时的显式警示。 */
     drifted: z.boolean(),
+    /** v3.11（ADR-133 / AC-R10-17）：该条可见证据的确定性鲜度状态。 */
+    freshness: EvidenceFreshnessStatusSchema.optional(),
     ontology_version: z.number().int().min(1),
     content_trust: z.literal(MCP_CONTENT_TRUST_UNTRUSTED),
     source_type: z.literal(MCP_SOURCE_TYPE_USER_NOTE),

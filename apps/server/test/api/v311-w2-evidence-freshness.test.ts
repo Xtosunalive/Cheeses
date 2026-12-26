@@ -1,0 +1,354 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {
+  AI_CONSUMER_AUTH_CONTEXT,
+  API_PATHS,
+  ConceptDetailResponseSchema,
+  ListConceptsResponseSchema,
+  apiPathHelpers,
+} from "@cheeses/shared";
+import { afterEach, describe, expect, it } from "vitest";
+import { closeSqliteHandlesInDir } from "../../../../vitest.setup.js";
+import { createApp } from "../../src/app.js";
+import { McpReadGate } from "../../src/domains/mcp/read-gate.js";
+
+const tmpDirs: string[] = [];
+
+function makeTempLibrary(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cheeses-v311-w2-"));
+  tmpDirs.push(dir);
+  return fs.realpathSync(dir);
+}
+
+function closeStoreIfPossible(store: unknown): void {
+  if (
+    store &&
+    typeof store === "object" &&
+    "close" in store &&
+    typeof (store as { close?: unknown }).close === "function"
+  ) {
+    (store as { close: () => void }).close();
+  }
+}
+
+afterEach(() => {
+  for (const dir of tmpDirs.splice(0)) {
+    closeSqliteHandlesInDir(dir);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe("v3.11 W2 evidence freshness, L1 refresh & MCP freshness passthrough", () => {
+  it("detects source_changed/source_deleted, refreshes via L1 endpoint with 409/422/403 guards, and passes freshness through MCP", async () => {
+    const libDir = makeTempLibrary();
+    const docPath = path.join(libDir, "queue.md");
+    fs.writeFileSync(docPath, "# 并发约定\n\n所有正式知识落盘经单一串行队列原子执行。\n", "utf8");
+
+    const { app, services } = createApp({ libraryRealDir: libDir, watcherEnabled: false });
+    try {
+      // 1. Scan & create a certified concept linked to L3 of queue.md
+      const scanRes = await app.request(API_PATHS.LIBRARY_SCAN, { method: "POST" });
+      expect(scanRes.status).toBe(200);
+      const doc = services.store
+        .listDocuments()
+        .find((d) => d.document.relative_path === "queue.md");
+      expect(doc).toBeDefined();
+
+      // Create custom domain and open it to MCP
+      const domRes = await app.request(API_PATHS.DOMAINS, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "系统架构" }),
+      });
+      expect(domRes.status).toBe(200);
+      const { domain } = (await domRes.json()) as { domain: { id: string } };
+      await app.request(API_PATHS.SETTINGS_ACCESS_POLICY, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          mcp_exposure: { allowed_domain_ids: [domain.id] },
+        }),
+      });
+
+      const createRes = await app.request(API_PATHS.CONCEPTS, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: "串行写队列",
+          summary: "正式知识落盘经单一串行队列原子执行。",
+          key_points: ["原子落盘"],
+          domain_ids: [domain.id],
+          evidence: [
+            {
+              document_id: doc!.document.id,
+              relative_path: doc!.document.relative_path,
+              content_hash: doc!.document.content_hash,
+              locator: "L3",
+              excerpt: "所有正式知识落盘经单一串行队列原子执行。",
+            },
+          ],
+        }),
+      });
+      expect(createRes.status).toBe(200);
+      const { concept, file_sha256 } = (await createRes.json()) as {
+        concept: { id: string };
+        file_sha256: string;
+      };
+
+      // Initially fresh in list
+      const initialList = ListConceptsResponseSchema.parse(
+        await (await app.request(`${API_PATHS.CONCEPTS}?status=certified`)).json(),
+      );
+      expect(initialList.items.find((c) => c.id === concept.id)?.freshness).toBe("fresh");
+
+      // 2. Rewrite L3 in queue.md and rescan -> source_changed
+      fs.writeFileSync(
+        docPath,
+        "# 并发约定\n\n写入请求经单一串行队列与文件哈希乐观锁顺序落盘。\n",
+        "utf8",
+      );
+      expect((await app.request(API_PATHS.LIBRARY_SCAN, { method: "POST" })).status).toBe(200);
+
+      const driftedList = ListConceptsResponseSchema.parse(
+        await (await app.request(`${API_PATHS.CONCEPTS}?status=certified`)).json(),
+      );
+      expect(driftedList.items.find((c) => c.id === concept.id)?.freshness).toBe("source_changed");
+
+      const driftedDetail = ConceptDetailResponseSchema.parse(
+        await (await app.request(apiPathHelpers.conceptById(concept.id))).json(),
+      );
+      expect(driftedDetail.freshness).toBe("source_changed");
+      expect(driftedDetail.evidence[0]?.freshness).toBe("source_changed");
+      expect(driftedDetail.evidence[0]?.drift_diff?.current_excerpt).toBe(
+        "写入请求经单一串行队列与文件哈希乐观锁顺序落盘。",
+      );
+
+      // MCP concept tools expose source_changed freshness
+      const mcpGate = new McpReadGate({
+        store: services.store,
+        resolveRetentionDays: () => 30,
+      });
+      const mcpIdentity = { provider: "mcp_stdio" as const, actor: "AIConsumer" as const };
+      const mcpSearch = await mcpGate.searchConcepts(mcpIdentity, {
+        query: "串行写队列",
+        limit: 10,
+        offset: 0,
+      });
+      expect(mcpSearch.concepts[0]?.freshness).toBe("source_changed");
+      expect(mcpSearch.concepts[0]?.stale_evidence_count).toBe(1);
+
+      const mcpGet = await mcpGate.getConcept(mcpIdentity, concept.id);
+      expect(mcpGet.status).toBe("FOUND");
+      if (mcpGet.status === "FOUND") {
+        expect(mcpGet.concept.freshness).toBe("source_changed");
+      }
+
+      const mcpEv = await mcpGate.getConceptEvidence(mcpIdentity, concept.id);
+      expect(mcpEv.status).toBe("FOUND");
+      if (mcpEv.status === "FOUND") {
+        expect(mcpEv.evidence[0]?.freshness).toBe("source_changed");
+      }
+
+      const mcpExcerpt = await mcpGate.getSourceExcerpt(mcpIdentity, {
+        concept_id: concept.id,
+        document_id: doc!.document.id,
+        locator: "L3",
+      });
+      expect(mcpExcerpt.status).toBe("FOUND");
+      if (mcpExcerpt.status === "FOUND") {
+        expect(mcpExcerpt.freshness).toBe("source_changed");
+      }
+
+      // 2b. AI consumer and unauthorized contributor are rejected with 403 on L1 refresh
+      await expect(
+        services.ontology.refreshConceptEvidence(
+          concept.id,
+          {
+            document_id: doc!.document.id,
+            locator: "L3",
+            expected_file_sha256: file_sha256,
+          },
+          AI_CONSUMER_AUTH_CONTEXT,
+        ),
+      ).rejects.toMatchObject({ status: 403, code: "ROLE_FORBIDDEN" });
+
+      const otherContributorAuth = {
+        kind: "user" as const,
+        account_id: "acc-other",
+        user_id: "usr-other-contributor",
+        system_role: "contributor" as const,
+        steward_domain_ids: [],
+      };
+      await expect(
+        services.ontology.refreshConceptEvidence(
+          concept.id,
+          {
+            document_id: doc!.document.id,
+            locator: "L3",
+            expected_file_sha256: file_sha256,
+          },
+          otherContributorAuth,
+        ),
+      ).rejects.toMatchObject({ status: 403, code: "ROLE_FORBIDDEN" });
+
+      // 3. Stale optimistic lock returns 409
+      const conflictRes = await app.request(apiPathHelpers.conceptEvidenceRefresh(concept.id), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          document_id: doc!.document.id,
+          locator: "L3",
+          expected_file_sha256: "wrong-sha",
+        }),
+      });
+      expect(conflictRes.status).toBe(409);
+
+      // 4. Valid refresh updates baseline -> freshness returns to fresh
+      const refreshRes = await app.request(apiPathHelpers.conceptEvidenceRefresh(concept.id), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          document_id: doc!.document.id,
+          locator: "L3",
+          expected_file_sha256: file_sha256,
+        }),
+      });
+      expect(refreshRes.status).toBe(200);
+      const refreshedWrite = (await refreshRes.json()) as { file_sha256: string };
+
+      const freshDetail = ConceptDetailResponseSchema.parse(
+        await (await app.request(apiPathHelpers.conceptById(concept.id))).json(),
+      );
+      expect(freshDetail.freshness).toBe("fresh");
+      expect(freshDetail.evidence[0]?.excerpt).toBe(
+        "写入请求经单一串行队列与文件哈希乐观锁顺序落盘。",
+      );
+
+      // 5. Delete source document -> source_deleted & refresh rejected with 422
+      fs.unlinkSync(docPath);
+      expect((await app.request(API_PATHS.LIBRARY_SCAN, { method: "POST" })).status).toBe(200);
+
+      const deletedDetail = ConceptDetailResponseSchema.parse(
+        await (await app.request(apiPathHelpers.conceptById(concept.id))).json(),
+      );
+      expect(deletedDetail.freshness).toBe("source_deleted");
+      expect(deletedDetail.evidence[0]?.freshness).toBe("source_deleted");
+
+      const deletedRefresh = await app.request(apiPathHelpers.conceptEvidenceRefresh(concept.id), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          document_id: doc!.document.id,
+          locator: "L3",
+          expected_file_sha256: refreshedWrite.file_sha256,
+        }),
+      });
+      expect(deletedRefresh.status).toBe(422);
+    } finally {
+      closeStoreIfPossible(services.store);
+    }
+  });
+
+  it("never leaks excluded-directory source freshness or content through MCP concept tools", async () => {
+    const libDir = makeTempLibrary();
+    fs.mkdirSync(path.join(libDir, "public"), { recursive: true });
+    fs.mkdirSync(path.join(libDir, "private"), { recursive: true });
+    const pubPath = path.join(libDir, "public/pub.md");
+    const privPath = path.join(libDir, "private/secret.md");
+    fs.writeFileSync(pubPath, "# 公开\n\n公开说明保持不变。\n", "utf8");
+    fs.writeFileSync(privPath, "# 隐私\n\n内部原始记录。\n", "utf8");
+
+    const { app, services } = createApp({ libraryRealDir: libDir, watcherEnabled: false });
+    try {
+      expect((await app.request(API_PATHS.LIBRARY_SCAN, { method: "POST" })).status).toBe(200);
+      const docs = services.store.listDocuments();
+      const pubDoc = docs.find((d) => d.document.relative_path === "public/pub.md")!;
+      const privDoc = docs.find((d) => d.document.relative_path === "private/secret.md")!;
+
+      const domRes = await app.request(API_PATHS.DOMAINS, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "公开域" }),
+      });
+      const { domain } = (await domRes.json()) as { domain: { id: string } };
+      await app.request(API_PATHS.SETTINGS_ACCESS_POLICY, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          mcp_exposure: { allowed_domain_ids: [domain.id] },
+        }),
+      });
+
+      const createRes = await app.request(API_PATHS.CONCEPTS, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: "混合来源概念",
+          summary: "同时引用公开与随后被排除目录的概念。",
+          key_points: ["测试隔离"],
+          domain_ids: [domain.id],
+          evidence: [
+            {
+              document_id: pubDoc.document.id,
+              relative_path: pubDoc.document.relative_path,
+              content_hash: pubDoc.document.content_hash,
+              locator: "L3",
+              excerpt: "公开说明保持不变。",
+            },
+            {
+              document_id: privDoc.document.id,
+              relative_path: privDoc.document.relative_path,
+              content_hash: privDoc.document.content_hash,
+              locator: "L3",
+              excerpt: "内部原始记录。",
+            },
+          ],
+        }),
+      });
+      expect(createRes.status).toBe(200);
+      const { concept } = (await createRes.json()) as { concept: { id: string } };
+
+      // Modify private file, then exclude private/ directory and rescan
+      fs.writeFileSync(privPath, "# 隐私\n\n机密内容已变更。\n", "utf8");
+      const blRes = await app.request(API_PATHS.SETTINGS_IGNORE_PATHS, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ path_prefix: "private" }),
+      });
+      expect(blRes.status).toBe(200);
+      expect((await app.request(API_PATHS.LIBRARY_SCAN, { method: "POST" })).status).toBe(200);
+
+      const mcpGate = new McpReadGate({
+        store: services.store,
+        resolveRetentionDays: () => 30,
+      });
+      const mcpIdentity = { provider: "mcp_stdio" as const, actor: "AIConsumer" as const };
+      const mcpSearch = await mcpGate.searchConcepts(mcpIdentity, {
+        query: "混合来源概念",
+        limit: 10,
+        offset: 0,
+      });
+      // Excluded private evidence must not flip MCP freshness to source_changed / source_deleted
+      expect(mcpSearch.concepts[0]?.freshness).toBe("fresh");
+      expect(mcpSearch.concepts[0]?.stale_evidence_count).toBe(0);
+
+      const mcpEv = await mcpGate.getConceptEvidence(mcpIdentity, concept.id);
+      expect(mcpEv.status).toBe("FOUND");
+      if (mcpEv.status === "FOUND") {
+        expect(mcpEv.evidence).toHaveLength(1);
+        expect(mcpEv.evidence[0]?.document_id).toBe(pubDoc.document.id);
+        expect(mcpEv.evidence[0]?.freshness).toBe("fresh");
+      }
+
+      const mcpExcerpt = await mcpGate.getSourceExcerpt(mcpIdentity, {
+        concept_id: concept.id,
+        document_id: privDoc.document.id,
+        locator: "L3",
+      });
+      expect(mcpExcerpt.status).toBe("NOT_FOUND");
+    } finally {
+      closeStoreIfPossible(services.store);
+    }
+  });
+});

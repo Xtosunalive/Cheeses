@@ -12,6 +12,7 @@ import {
   SPEC_VERSION,
 } from "@cheeses/shared";
 import type { ReadModelStore, RuntimeConcept } from "../../core/read-model.js";
+import { computeMcpConceptFreshness, computeMcpEvidenceFreshness } from "./freshness-projection.js";
 import {
   type McpAuditIdentity,
   McpAuditWriter,
@@ -158,9 +159,10 @@ export class McpReadGate {
   ): Promise<McpSearchConceptsOutput> {
     const startedAt = Date.now();
     const matched = this.matchAuthorizedConcepts(this.listAuthorizedConcepts(), input.query);
-    const page = matched
-      .slice(input.offset, input.offset + input.limit)
-      .map((record) => toConceptSummary(record));
+    const page = matched.slice(input.offset, input.offset + input.limit).map((record) => ({
+      ...toConceptSummary(record),
+      ...computeMcpConceptFreshness(this.store, record.concept.evidence),
+    }));
     this.audit(
       identity,
       "search_concepts",
@@ -194,7 +196,10 @@ export class McpReadGate {
     this.audit(identity, "get_concept", startedAt, "ok", [record.concept.id], "详情读取 1 条");
     return {
       status: "FOUND",
-      concept: toConceptSummary(record),
+      concept: {
+        ...toConceptSummary(record),
+        ...computeMcpConceptFreshness(this.store, record.concept.evidence),
+      },
       correlation_id: resolveMcpCorrelationId(),
     };
   }
@@ -266,6 +271,7 @@ export class McpReadGate {
       concept_id: record.concept.id,
       evidence: visibleEvidence.map((entry) => ({
         ...entry,
+        freshness: computeMcpEvidenceFreshness(this.store, entry),
         content_trust: MCP_CONTENT_TRUST_UNTRUSTED,
         source_type: MCP_SOURCE_TYPE_USER_NOTE,
       })),
@@ -316,6 +322,7 @@ export class McpReadGate {
     // drifted 仍由文件哈希状态比对得出（store 文档同步态投影）。
     const runtimeDoc = this.store.getDocumentById(evidence.document_id);
     const drifted = runtimeDoc?.document.status === "drifted";
+    const freshness = computeMcpEvidenceFreshness(this.store, evidence);
     this.audit(
       identity,
       "get_source_excerpt",
@@ -333,6 +340,7 @@ export class McpReadGate {
       relative_path: evidence.relative_path,
       line,
       drifted,
+      freshness,
       ontology_version: record.concept.ontology_version,
       content_trust: MCP_CONTENT_TRUST_UNTRUSTED,
       source_type: MCP_SOURCE_TYPE_USER_NOTE,
@@ -349,15 +357,8 @@ export class McpReadGate {
     startedAt: number,
     conceptId: string,
   ): void {
-    const existsInStore = this.store.getConceptById(conceptId) !== undefined;
-    this.audit(
-      identity,
-      operation,
-      startedAt,
-      existsInStore ? "blocked" : "ok",
-      [conceptId],
-      "目标不存在或当前不可访问",
-    );
+    const status = this.store.getConceptById(conceptId) !== undefined ? "blocked" : "ok";
+    this.audit(identity, operation, startedAt, status, [conceptId], "目标不存在或当前不可访问");
   }
 
   private audit(

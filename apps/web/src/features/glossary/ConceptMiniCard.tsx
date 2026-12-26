@@ -6,6 +6,7 @@ import type { ConceptCard } from "@cheeses/shared";
 import { Typography, theme } from "antd";
 import { motion } from "motion/react";
 import type { KeyboardEvent, MouseEvent } from "react";
+import { FreshnessDot } from "./FreshnessDot";
 import type { ConceptOverviewGroupBy } from "./concept-overview-layout";
 
 export interface ConceptMiniCardProps {
@@ -112,6 +113,7 @@ export function ConceptMiniCard({
         >
           {card.name}
         </Typography.Text>
+        <FreshnessDot freshness={card.freshness} />
         {card.aliases.length > 0 ? (
           <Typography.Text
             className="min-w-0 flex-1 truncate"

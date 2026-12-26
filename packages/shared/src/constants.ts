@@ -167,6 +167,7 @@ export const API_PATHS = {
   CONCEPTS: "/api/concepts",
   CONCEPTS_PENDING: "/api/concepts/pending",
   CONCEPT_BY_ID: "/api/concepts/:id",
+  CONCEPT_EVIDENCE_REFRESH: "/api/concepts/:id/evidence/refresh",
   CONCEPT_PENDING_BY_KEY: "/api/concepts/pending/:pending_key",
   CONCEPTS_CONFIRM: "/api/concepts/confirm",
   CONCEPTS_REJECT: "/api/concepts/reject",
@@ -282,6 +283,8 @@ export const apiPathHelpers = {
   conceptObservability: (id: string): string =>
     `/api/concepts/${encodeURIComponent(id)}/observability`,
   conceptActivity: (id: string): string => `/api/concepts/${encodeURIComponent(id)}/activity`,
+  conceptEvidenceRefresh: (id: string): string =>
+    `/api/concepts/${encodeURIComponent(id)}/evidence/refresh`,
   governanceProposalById: (id: string): string =>
     `/api/governance/proposals/${encodeURIComponent(id)}`,
   governanceProposalApprove: (id: string): string =>

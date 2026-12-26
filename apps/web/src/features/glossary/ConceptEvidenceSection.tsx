@@ -1,6 +1,7 @@
 import type { EvidenceDocumentGroup, EvidenceWithStatus } from "@cheeses/shared";
 import { Alert, Collapse, Tag, theme } from "antd";
 import type { ReactNode } from "react";
+import { EvidenceDriftDiffBox, type EvidenceFreshnessContext } from "./EvidenceDriftDiffBox";
 import { EvidenceLineRow, RemoveEvidenceButton, parseEvidenceLineNo } from "./evidence-line";
 
 function buildFallbackEvidenceGroups(
@@ -44,6 +45,7 @@ export function EvidenceSection({
   removeDisabled = false,
   emptyText = "暂无关联来源文档（手动新建概念）",
   titleExtra,
+  freshnessContext,
 }: {
   evidence: EvidenceWithStatus[];
   evidenceByDocument?: EvidenceDocumentGroup[];
@@ -56,6 +58,8 @@ export function EvidenceSection({
   removeDisabled?: boolean;
   emptyText?: string;
   titleExtra?: ReactNode;
+  /** v3.11 ADR-133：已确认概念只读态传入，在来源证据条目原地展示变更对比与同步引用。 */
+  freshnessContext?: EvidenceFreshnessContext;
 }) {
   const { token } = theme.useToken();
   const mutedStyle = { color: token.colorTextTertiary };
@@ -174,22 +178,26 @@ export function EvidenceSection({
                             />
                           ) : undefined;
                           return (
-                            <EvidenceLineRow
-                              key={`${ev.document_id}-${ev.locator}-${index}`}
-                              locator={ev.locator}
-                              excerpt={ev.excerpt}
-                              onClick={
-                                clickable
-                                  ? () =>
-                                      onOpenDocument?.(
-                                        group.document_id,
-                                        parseEvidenceLineNo(ev.locator),
-                                      )
-                                  : undefined
-                              }
-                              action={removeAction}
-                              testId="concept-evidence-item"
-                            />
+                            <div key={`${ev.document_id}-${ev.locator}-${index}`}>
+                              <EvidenceLineRow
+                                locator={ev.locator}
+                                excerpt={ev.excerpt}
+                                onClick={
+                                  clickable
+                                    ? () =>
+                                        onOpenDocument?.(
+                                          group.document_id,
+                                          parseEvidenceLineNo(ev.locator),
+                                        )
+                                    : undefined
+                                }
+                                action={removeAction}
+                                testId="concept-evidence-item"
+                              />
+                              {freshnessContext && !onRemoveEvidence ? (
+                                <EvidenceDriftDiffBox evidence={ev} context={freshnessContext} />
+                              ) : null}
+                            </div>
                           );
                         })}
                       </div>

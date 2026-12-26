@@ -5,6 +5,7 @@
 export { CertifiedConceptDetail } from "./CertifiedConceptDetail";
 export { ConceptTypeSelectField, useConceptTypesQuery } from "./ConceptTypeField";
 export { DuplicateNameAlert } from "./DuplicateNameAlert";
+export { FreshnessDot } from "./FreshnessDot";
 export { PendingConceptDetail } from "./PendingConceptDetail";
 export { useDetailTileStyle } from "./evidence-line";
 export { DetailSectionLabel } from "./ConceptDetailReadSections";

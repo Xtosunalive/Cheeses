@@ -1511,14 +1511,18 @@
         "apps/server/src/core/validator-ai.ts",
         "apps/server/src/core/evidence-paths.ts",
         "apps/server/src/core/concept-evidence-paths.ts",
-        "packages/shared/src/api/concept-freshness.ts"
+        "packages/shared/src/api/concept-freshness.ts",
+        "apps/server/src/domains/ontology/evidence-freshness-pure.ts",
+        "apps/server/src/domains/ontology/evidence-freshness-service.ts"
       ],
       "tests": [
         "apps/server/test/core/validator-ai.test.ts",
         "apps/server/test/core/concept-evidence-paths.test.ts",
         "apps/server/test/api/concept-evidence-path-refresh.test.ts",
         "apps/server/test/api/pending-evidence-path-refresh.test.ts",
-        "apps/server/test/api/evidence-pruning.test.ts"
+        "apps/server/test/api/evidence-pruning.test.ts",
+        "apps/server/test/domains/ontology/evidence-freshness-pure.test.ts",
+        "apps/server/test/api/v311-w2-evidence-freshness.test.ts"
       ],
       "contracts": [
         "docs/contracts/01-需求与黄金剧本.md",
