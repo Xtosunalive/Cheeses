@@ -3,7 +3,7 @@ import { Pencil } from "lucide-react";
 import { useState } from "react";
 import { DEMO_CONCEPT_RECORDS, DEMO_DRIFT_DIFF } from "./v311-demo-data";
 
-function EvidenceDiffPane({
+function OverviewEvidenceBlock({
   refreshed,
   showDraft,
   onRefresh,
@@ -18,7 +18,9 @@ function EvidenceDiffPane({
 }) {
   const { token } = theme.useToken();
   return (
-    <div className="flex flex-col gap-4">
+    <section className="flex flex-col gap-3">
+      <Typography.Text strong>来源证据（2 篇，共 2 处）</Typography.Text>
+
       <div
         className="flex flex-col gap-3 rounded-lg p-3.5"
         style={{ border: `1px solid ${token.colorBorderSecondary}` }}
@@ -110,7 +112,7 @@ function EvidenceDiffPane({
       </div>
 
       <div
-        className="flex items-center justify-between gap-3 rounded-lg p-3.5"
+        className="flex items-center justify-between gap-3 rounded-lg p-3"
         style={{ border: `1px solid ${token.colorBorderSecondary}` }}
       >
         <div className="flex items-center gap-2">
@@ -133,6 +135,64 @@ function EvidenceDiffPane({
           <Button size="small" type="text" icon={<Pencil />} aria-label="编辑失效来源" />
         </Tooltip>
       </div>
+    </section>
+  );
+}
+
+function OverviewPane({
+  refreshed,
+  showDraft,
+  onRefresh,
+  onToggleDraft,
+  onAcceptDraft,
+}: {
+  readonly refreshed: boolean;
+  readonly showDraft: boolean;
+  readonly onRefresh: () => void;
+  readonly onToggleDraft: () => void;
+  readonly onAcceptDraft: () => void;
+}) {
+  return (
+    <div className="flex flex-col gap-5">
+      <section className="flex flex-col gap-1.5">
+        <Typography.Text strong>简介</Typography.Text>
+        <Typography.Text>所有正式知识落盘经单一串行队列原子执行，防止并发覆盖。</Typography.Text>
+      </section>
+
+      <section className="flex flex-col gap-1.5">
+        <div className="flex items-center gap-2">
+          <Typography.Text strong>核心要点</Typography.Text>
+          <Typography.Text type="secondary" className="micro">
+            2
+          </Typography.Text>
+        </div>
+        <Typography.Text type="secondary">
+          1. 写操作统一排队串行落盘，保证文件与索引一致
+        </Typography.Text>
+        <Typography.Text type="secondary">2. 并发冲突返回 409 且不破坏已有内容</Typography.Text>
+      </section>
+
+      <section className="flex flex-col gap-1.5">
+        <Typography.Text strong>关联关系</Typography.Text>
+        <Typography.Text type="secondary">
+          依赖 → 文件哈希乐观锁 · 配合 → 审计日志链
+        </Typography.Text>
+      </section>
+
+      <OverviewEvidenceBlock
+        refreshed={refreshed}
+        showDraft={showDraft}
+        onRefresh={onRefresh}
+        onToggleDraft={onToggleDraft}
+        onAcceptDraft={onAcceptDraft}
+      />
+
+      <section className="flex flex-col gap-1.5">
+        <Typography.Text strong>说明与思考</Typography.Text>
+        <Typography.Text type="secondary">
+          在多标签页同时编辑同一概念时，串行队列与乐观锁共同避免静默丢改。
+        </Typography.Text>
+      </section>
     </div>
   );
 }
@@ -188,7 +248,7 @@ function RecordsPane() {
 
 export function V311ConceptDetailScene() {
   const { token } = theme.useToken();
-  const [activeTab, setActiveTab] = useState("assets");
+  const [activeTab, setActiveTab] = useState("overview");
   const [refreshed, setRefreshed] = useState(false);
   const [showDraft, setShowDraft] = useState(false);
 
@@ -198,27 +258,22 @@ export function V311ConceptDetailScene() {
       style={{ backgroundColor: token.colorBgContainer }}
     >
       <div className="flex items-start justify-between gap-4">
-        <div className="flex flex-col gap-1">
-          <div className="flex items-center gap-2">
-            {!refreshed ? (
-              <span
-                aria-label="来源已变更"
-                style={{
-                  display: "inline-block",
-                  width: 8,
-                  height: 8,
-                  borderRadius: "50%",
-                  backgroundColor: token.colorWarning,
-                }}
-              />
-            ) : null}
-            <Typography.Title level={3} style={{ margin: 0 }}>
-              串行写队列
-            </Typography.Title>
-          </div>
-          <Typography.Text type="secondary">
-            所有正式知识落盘经单一串行队列原子执行，防止并发覆盖。
-          </Typography.Text>
+        <div className="flex items-center gap-2">
+          {!refreshed ? (
+            <span
+              aria-label="来源已变更"
+              style={{
+                display: "inline-block",
+                width: 8,
+                height: 8,
+                borderRadius: "50%",
+                backgroundColor: token.colorWarning,
+              }}
+            />
+          ) : null}
+          <Typography.Title level={3} style={{ margin: 0 }}>
+            串行写队列
+          </Typography.Title>
         </div>
         <Tooltip title="编辑概念">
           <Button type="text" icon={<Pencil />} aria-label="编辑概念" />
@@ -234,18 +289,8 @@ export function V311ConceptDetailScene() {
           {
             key: "overview",
             label: "概览",
-            children: <Typography.Text type="secondary">概念定义与核心要点</Typography.Text>,
-          },
-          {
-            key: "relations",
-            label: "关系",
-            children: <Typography.Text type="secondary">已确认关系网络</Typography.Text>,
-          },
-          {
-            key: "assets",
-            label: "关联来源",
             children: (
-              <EvidenceDiffPane
+              <OverviewPane
                 refreshed={refreshed}
                 showDraft={showDraft}
                 onRefresh={() => setRefreshed(true)}
@@ -255,14 +300,24 @@ export function V311ConceptDetailScene() {
             ),
           },
           {
-            key: "properties",
-            label: "属性",
-            children: <Typography.Text type="secondary">自定义属性</Typography.Text>,
+            key: "terms",
+            label: "术语",
+            children: <Typography.Text type="secondary">别名与相关术语</Typography.Text>,
+          },
+          {
+            key: "assets",
+            label: "资产",
+            children: <Typography.Text type="secondary">关联文档资产</Typography.Text>,
           },
           {
             key: "graph",
-            label: "图谱",
+            label: "关系图谱",
             children: <Typography.Text type="secondary">相关概念关系图</Typography.Text>,
+          },
+          {
+            key: "properties",
+            label: "自定义属性",
+            children: <Typography.Text type="secondary">自定义属性</Typography.Text>,
           },
           { key: "records", label: "记录", children: <RecordsPane /> },
         ]}
