@@ -1091,7 +1091,7 @@ test.describe("cheeses v2.0 M18 E2E（剧本 21：跨人网络效应、截断处
           CHEESES_AUTH_MODE: "required",
           CHEESES_SESSION_SECRET: "isolated-e2e-session-secret-only",
           CHEESES_BOOTSTRAP_TOKEN: D_BOOTSTRAP,
-          ...buildMockAiEnvForTasks(stressMock, ["discovery"]),
+          ...buildMockAiEnvForTasks(stressMock, ["chat"]),
         },
       });
       const owner = await bootstrapOwner(server, vault, D_BOOTSTRAP);
@@ -1350,7 +1350,7 @@ test.describe("cheeses v2.0 M18 E2E（剧本 21：跨人网络效应、截断处
         CHEESES_AUTH_MODE: "required",
         CHEESES_SESSION_SECRET: "isolated-e2e-session-secret-only",
         CHEESES_BOOTSTRAP_TOKEN: E_BOOTSTRAP,
-        ...buildMockAiEnvForTasks(mock, ["discovery"]),
+        ...buildMockAiEnvForTasks(mock, ["chat"]),
       },
       prepareVault: (vaultDir) => {
         writeTextFile(vaultDir, A_DOC_A, A_NOTE_A);

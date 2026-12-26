@@ -156,9 +156,9 @@ describe("旧库 ontology.yaml 保守无损迁移（ADR-073 / AC-R13-02）", () 
     expect(state.access_policy.ai_processing.allowed_dir_prefixes).toEqual([]);
     expect(state.access_policy.ai_processing.allowed_doc_ids).toEqual([]);
 
-    // 全库文档 ai_batch_allowed 必为 0（云端零静默扩权）
+    // 2A 纯黑名单口径（ADR-132）：非黑名单文档 ai_batch_allowed 均为 1
     for (const doc of services.store.listDocuments()) {
-      expect(doc.ai_batch_allowed, doc.document.relative_path).toBe(0);
+      expect(doc.ai_batch_allowed, doc.document.relative_path).toBe(1);
     }
     // 概念侧 mcp_accessible 默认全 0（默认域/未知域 Fail-Closed）
     const created = await services.ontology.createConcept({
@@ -189,9 +189,9 @@ describe("旧库 ontology.yaml 保守无损迁移（ADR-073 / AC-R13-02）", () 
     await services.system.initializeOnBoot();
     openStores.push(services.store as SqliteFtsReadModelStore);
 
-    // 旧域 linked_dir_prefixes 为空 → 派生 ai_processing 为空 → notes/ 文档不获云端放行
+    // 2A 纯黑名单口径（ADR-132）：非黑名单文档 ai_batch_allowed 为 1
     const doc = services.store.getDocumentByRelPath("notes/a.md");
-    expect(doc?.ai_batch_allowed ?? 0).toBe(0);
+    expect(doc?.ai_batch_allowed ?? 0).toBe(1);
 
     // 用户首次经 Command 正式写盘（新增黑名单条目）：同一原子写升级 v1.3 格式
     await services.ontology.addIgnorePath({ source_root: "default", path_prefix: "archive" });

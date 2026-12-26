@@ -24,16 +24,12 @@ export interface LifecycleSweepHandles {
 
 export interface LifecycleSweepResult {
   readonly expiredProposals: ChangeProposal[];
-  /** v3.7 W3：启动遗留 running 的证据整理作业标中断（绝不自动续跑）。 */
-  readonly interruptedEvidenceRuns: number;
 }
 
 export async function runStartupLifecycleSweep(
   handles: LifecycleSweepHandles,
 ): Promise<LifecycleSweepResult> {
   const expiredProposals = expireStalePendingProposals(handles.collab, PENDING_PROPOSAL_TTL_DAYS);
-  // v3.7 W3：启动遗留 running 的证据整理 ai_runs 标中断（队列在内存，重启不偷跑）。
-  const interruptedEvidenceRuns = handles.store.markEvidenceRunsInterrupted?.() ?? 0;
 
   if (expiredProposals.length > 0) {
     handles.auditChain.appendAndFlush({
@@ -47,5 +43,5 @@ export async function runStartupLifecycleSweep(
     });
   }
 
-  return { expiredProposals, interruptedEvidenceRuns };
+  return { expiredProposals };
 }

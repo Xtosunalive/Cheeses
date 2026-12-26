@@ -98,17 +98,6 @@ const DENY_NOT_IN_MCP_PASSAGE_SCOPE: PolicyDecision = {
   reasons: ["原段直达 MCP 暴露未开启或目标目录不在开放目录范围内。"],
   remediation: "如需开放原段检索，请到「设置 → MCP → 原段暴露范围」开启并勾选对应目录。",
 };
-const DENY_BATCH_OUT_OF_SCOPE: PolicyDecision = {
-  decision: "deny",
-  reasons: ["目标不在云端语义编译允许范围内，后台任务一律静默拦截。"],
-  remediation: "请到「设置 → 语义编译 → 允许范围」把目标所在目录加入允许范围后重试。",
-};
-const CONFIRM_OUT_OF_SCOPE: PolicyDecision = {
-  decision: "confirm",
-  reasons: ["目标尚未加入「语义编译 → 允许范围」。"],
-  remediation:
-    "可选择「仅本次分析」单次放行（记入运行与审计流水、不改策略），或到「设置 → 语义编译 → 允许范围」把所在目录加入允许范围。",
-};
 
 function denyBlacklist(): PolicyDecision {
   return {
@@ -119,38 +108,9 @@ function denyBlacklist(): PolicyDecision {
   };
 }
 
-function allowLoopback(): PolicyDecision {
-  return {
-    decision: "allow",
-    reasons: [
-      "模型端点为本机回环服务（127.0.0.1 / localhost / ::1），免云端目录白名单，仅守黑名单。",
-    ],
-    remediation: "",
-  };
-}
-
-function allowWhitelist(): PolicyDecision {
-  return { decision: "allow", reasons: ["目标在「语义编译 → 允许范围」内。"], remediation: "" };
-}
-
 /** 黑名单命中判定（default 源边界匹配；与 ignore_paths 同一口径）。 */
 function isPathBlacklisted(relPath: string, facts: PolicyFacts): boolean {
   return facts.ignore_path_prefixes.some((prefix) => matchesIgnorePath(relPath, prefix));
-}
-
-/** 文档/证据路径是否落在云端 AI 白名单内（目录前缀边界匹配或显式文档 ID）。 */
-function isDocInCloudWhitelist(
-  relPath: string,
-  documentId: string | undefined,
-  policy: AccessPolicy,
-): boolean {
-  const inDirPrefix = policy.ai_processing.allowed_dir_prefixes.some((prefix) =>
-    matchesIgnorePath(relPath, prefix),
-  );
-  if (inDirPrefix) {
-    return true;
-  }
-  return documentId !== undefined && policy.ai_processing.allowed_doc_ids.includes(documentId);
 }
 
 /** 统一策略裁决（唯一入口；零 I/O，全部事实由 `facts` 携带）。 */
@@ -209,17 +169,10 @@ export function evaluatePolicy(
     return denyBlacklist();
   }
 
-  if (egress === "local_loopback") {
-    return allowLoopback();
-  }
-
-  const allInWhitelist = docFacts.every((doc) =>
-    isDocInCloudWhitelist(doc.relPath, doc.docId, facts.access_policy),
-  );
-  if (allInWhitelist && docFacts.length > 0) {
-    return allowWhitelist();
-  }
-  return capability === "ai.batch_compile" ? DENY_BATCH_OUT_OF_SCOPE : CONFIRM_OUT_OF_SCOPE;
+  // ADR-132（2A 纯黑名单模式）：AI 通道无论本机回环或云端端点，仅守 ignore_paths 黑名单，
+  // 不再检查云端 ai_processing 目录白名单。
+  void egress;
+  return ALLOW;
 }
 
 /**

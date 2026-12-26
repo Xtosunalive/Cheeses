@@ -155,9 +155,7 @@ test.describe("cheeses v3.9 W3 L0 简介预填浏览器冒烟（ADR-129 / AC-R2-
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          overrides: {
-            summary: { base_url: mockAi.baseUrl, model: "mock-summary-7b", api_key: "" },
-          },
+          default_model: { base_url: mockAi.baseUrl, model: "mock-summary-7b", api_key: "" },
         }),
       });
       expect(patchModelsRes.status).toBe(200);

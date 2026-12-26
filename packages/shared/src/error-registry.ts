@@ -178,20 +178,4 @@ export const ERROR_REGISTRY: Record<ErrorCode, { status: number; userMessage: st
     status: 422,
     userMessage: "候选组的指向不在其成员范围内，该组已拒绝。",
   },
-  EVIDENCE_EVENT_GROUP_MISSING: {
-    status: 422,
-    userMessage: "事件候选指向的候选组不存在，写入已拒绝。",
-  },
-  EVIDENCE_EVENT_MEMBER_FORGED: {
-    status: 422,
-    userMessage: "事件候选的来源或目标不是该组成员，写入已拒绝。",
-  },
-  EVIDENCE_EVENT_TARGET_REQUIRED: {
-    status: 422,
-    userMessage: "事件候选缺少成对的目标成员，写入已拒绝。",
-  },
-  EVIDENCE_PACK_INCONSISTENT: {
-    status: 422,
-    userMessage: "对照原文知识包一致性校验失败，已拒绝返回。",
-  },
 };

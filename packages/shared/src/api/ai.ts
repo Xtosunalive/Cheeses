@@ -31,9 +31,10 @@ export const AiStatusResponseSchema = z.strictObject({
   /** ADR-083：三态水位中因 PII 策略 `skip_document` 跳过且当前策略未变的文档数（不占待扫描计数）。 */
   pii_skipped_docs_count: z.number().int().min(0).optional(),
   authorized_docs_count: z.number().int().min(0).optional(),
-  /** ADR-083：当前发现模型槽位的实际出网通道分类（唯一由服务端 core/policy 产出，前端零重复判定）。 */
-  discovery_egress: z.enum(["local_loopback", "cloud_api"]).optional(),
-  /** v3.8 W2（AC-R9-17）：当前库后台向量索引显式开关状态（默认 false）。 */
+  /** v3.10 W2：对话模型与向量模型各自的实际出网通道分类（唯一由服务端 core/policy 产出，前端按并集判定）。 */
+  chat_egress: z.enum(["local_loopback", "cloud_api"]).optional(),
+  embedding_egress: z.enum(["local_loopback", "cloud_api"]).optional(),
+  /** v3.10 W2：由服务端根据 Embedding 槽位是否启用派生（已启用即为 true）。 */
   embedding_index_enabled: z.boolean().optional(),
   /** v3.8 W2：vectors.sqlite 持久隔离的坏段数量（同一 passage_hash 不重复外发）。 */
   embedding_isolated_count: z.number().int().min(0).optional(),

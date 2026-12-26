@@ -701,30 +701,66 @@ describe("packages/shared contracts", () => {
 
   it("resolves AI model slots from env records with timeout default 60000 (pure, zero I/O)", () => {
     const env = {
-      CHEESES_AI_DISCOVERY_BASE_URL: "http://127.0.0.1:11434",
-      CHEESES_AI_DISCOVERY_MODEL: "qwen2.5:14b",
-      CHEESES_AI_DISCOVERY_API_KEY_VAR: "LOCAL_KEY",
+      CHEESES_AI_CHAT_BASE_URL: "http://127.0.0.1:11434",
+      CHEESES_AI_CHAT_MODEL: "qwen2.5:14b",
+      CHEESES_AI_CHAT_API_KEY_VAR: "LOCAL_KEY",
       LOCAL_KEY: "secret-value",
       CHEESES_AI_TIMEOUT_MS: "30000",
     };
-    expect(resolveAiModelSlotFromEnv("discovery", env)).toEqual({
-      task: "discovery",
+    expect(resolveAiModelSlotFromEnv("chat", env)).toEqual({
+      task: "chat",
       base_url: "http://127.0.0.1:11434",
       model: "qwen2.5:14b",
       api_key_var: "LOCAL_KEY",
       api_key_configured: true,
       enabled: true,
     });
-    expect(resolveAiModelSlotFromEnv("discovery", {}).enabled).toBe(false);
-    expect(resolveAiModelSlotFromEnv("discovery", {}).api_key_configured).toBe(false);
+    expect(resolveAiModelSlotFromEnv("chat", {}).enabled).toBe(false);
+    expect(resolveAiModelSlotFromEnv("chat", {}).api_key_configured).toBe(false);
     expect(readAiTimeoutMs(env)).toBe(30000);
     expect(readAiTimeoutMs({})).toBe(DEFAULT_AI_TIMEOUT_MS);
     expect(readAiTimeoutMs({ CHEESES_AI_TIMEOUT_MS: "abc" })).toBe(DEFAULT_AI_TIMEOUT_MS);
-    expect(Object.keys(AI_MODEL_ENV_KEYS.discovery).sort()).toEqual([
+    expect(Object.keys(AI_MODEL_ENV_KEYS.chat).sort()).toEqual([
       "api_key_var",
       "base_url",
       "model",
     ]);
+  });
+
+  it("falls back conservatively to CHEESES_AI_SUMMARY_* then CHEESES_AI_DISCOVERY_* when CHEESES_AI_CHAT_* is unset", () => {
+    const withBoth = {
+      CHEESES_AI_SUMMARY_BASE_URL: "https://summary.example.com/v1",
+      CHEESES_AI_SUMMARY_MODEL: "gpt-4o-mini",
+      CHEESES_AI_SUMMARY_API_KEY_VAR: "SUM_KEY",
+      SUM_KEY: "sum-secret",
+      CHEESES_AI_DISCOVERY_BASE_URL: "https://discovery.example.com/v1",
+      CHEESES_AI_DISCOVERY_MODEL: "qwen-plus",
+    };
+    expect(resolveAiModelSlotFromEnv("chat", withBoth)).toEqual({
+      task: "chat",
+      base_url: "https://summary.example.com/v1",
+      model: "gpt-4o-mini",
+      api_key_var: "SUM_KEY",
+      api_key_configured: true,
+      enabled: true,
+    });
+
+    const discoveryOnly = {
+      CHEESES_AI_DISCOVERY_BASE_URL: "https://discovery.example.com/v1",
+      CHEESES_AI_DISCOVERY_MODEL: "qwen-plus",
+      CHEESES_AI_DISCOVERY_API_KEY_VAR: "DISC_KEY",
+      DISC_KEY: "disc-secret",
+    };
+    expect(resolveAiModelSlotFromEnv("chat", discoveryOnly)).toEqual({
+      task: "chat",
+      base_url: "https://discovery.example.com/v1",
+      model: "qwen-plus",
+      api_key_var: "DISC_KEY",
+      api_key_configured: true,
+      enabled: true,
+    });
+
+    expect(resolveAiModelSlotFromEnv("embedding", discoveryOnly).enabled).toBe(false);
   });
 
   it("locks the MCP readonly whitelist to exactly the 9 tools (0 write tools, no ask_question)", () => {
@@ -814,7 +850,7 @@ describe("packages/shared contracts", () => {
       UpdatePiiSettingsRequestSchema.safeParse({ builtin_categories: { other: true } }).success,
     ).toBe(false);
 
-    expect(TestAiModelRequestSchema.safeParse({ task: "discovery" }).success).toBe(true);
+    expect(TestAiModelRequestSchema.safeParse({ task: "chat" }).success).toBe(true);
     expect(TestAiModelRequestSchema.safeParse({ task: "translation" }).success).toBe(false);
     expect(
       AiStatusResponseSchema.safeParse({
@@ -842,7 +878,7 @@ describe("packages/shared contracts", () => {
     const run = AiRunSchema.parse({
       run_id: "run-1",
       idempotency_key: "idem-1",
-      task_type: "discovery",
+      task_type: "chat",
       status: "running",
       started_at: "2026-12-03T00:00:00.000Z",
     });

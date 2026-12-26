@@ -122,26 +122,19 @@ describe("v3.8 W5 embedding immediate trigger & backup restore cache clear", () 
     const scanRes = await app.request(API_PATHS.LIBRARY_SCAN, { method: "POST" });
     expect(scanRes.status).toBe(200);
 
-    // 配置模型但保持开关关闭：零向量、零出网
-    const initPatch = await app.request(API_PATHS.SETTINGS_AI_MODELS, {
+    // 未配置向量模型时：零向量、零出网
+    expect(countTable(services.vectors.db, "passage_embeddings")).toBe(0);
+    expect(mock.getCallCount()).toBe(0);
+
+    // 保存向量模型（PATCH /api/settings/ai-models）即自动启用并触发静默增量向量索引
+    const enablePatch = await app.request(API_PATHS.SETTINGS_AI_MODELS, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        embedding_index_enabled: false,
         overrides: {
           embedding: { base_url: mock.baseUrl, model: "mock-embed", api_key: "" },
         },
       }),
-    });
-    expect(initPatch.status).toBe(200);
-    expect(countTable(services.vectors.db, "passage_embeddings")).toBe(0);
-    expect(mock.getCallCount()).toBe(0);
-
-    // 仅调 PATCH /api/settings/ai-models 开启开关（不调 /api/library/scan）
-    const enablePatch = await app.request(API_PATHS.SETTINGS_AI_MODELS, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ embedding_index_enabled: true }),
     });
     expect(enablePatch.status).toBe(200);
 
@@ -152,7 +145,7 @@ describe("v3.8 W5 embedding immediate trigger & backup restore cache clear", () 
     expect(countTable(services.vectors.db, "passage_embeddings")).toBeGreaterThan(0);
     expect(mock.getCallCount()).toBeGreaterThanOrEqual(1);
 
-    // 删除向量行后再次提交 embedding_index_enabled: true（模拟「立即更新」）
+    // 删除向量行后再次提交 sync_embedding_now: true（模拟「立即更新」）
     services.vectors.deleteAllEmbeddings();
     expect(countTable(services.vectors.db, "passage_embeddings")).toBe(0);
 
@@ -164,7 +157,7 @@ describe("v3.8 W5 embedding immediate trigger & backup restore cache clear", () 
     const reTriggerPatch = await app.request(API_PATHS.SETTINGS_AI_MODELS, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ embedding_index_enabled: true }),
+      body: JSON.stringify({ sync_embedding_now: true }),
     });
     expect(reTriggerPatch.status).toBe(200);
 
@@ -219,7 +212,6 @@ describe("v3.8 W5 embedding immediate trigger & backup restore cache clear", () 
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        embedding_index_enabled: true,
         overrides: {
           embedding: { base_url: mock.baseUrl, model: "mock-embed", api_key: "" },
         },
@@ -368,7 +360,6 @@ describe("v3.8 W5 embedding immediate trigger & backup restore cache clear", () 
     expect([...services.store.passages!.iterateAll()].length).toBeGreaterThan(16);
 
     services.ai.updateAiModels({
-      embedding_index_enabled: true,
       overrides: {
         embedding: { base_url: baseUrl, model: "mock-embed", api_key: "" },
       },

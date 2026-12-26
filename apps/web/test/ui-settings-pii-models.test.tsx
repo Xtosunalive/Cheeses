@@ -75,7 +75,7 @@ describe("SPEC settings → 隐私保护 panel (ADR-051 / ADR-056 / ADR-064)", (
       models: [],
       last_run: null,
       pending_delta_docs_count: 0,
-      discovery_egress: "cloud_api",
+      chat_egress: "cloud_api",
     });
     vi.mocked(apiClient.updatePiiSettings).mockReset();
     vi.mocked(apiClient.updatePiiSettings).mockResolvedValue(SECURITY);
@@ -242,12 +242,13 @@ describe("SPEC settings → 隐私保护 panel (ADR-051 / ADR-056 / ADR-064)", (
     await waitFor(() => expect(apiClient.deletePiiItem).toHaveBeenCalledWith({ id: "item-1" }));
   });
 
-  it("hides cloud processing mode radio group structurally when discovery_egress is local_loopback (ADR-083)", async () => {
+  it("hides cloud processing mode radio group structurally when all configured slots are local_loopback", async () => {
     vi.mocked(apiClient.getAiStatus).mockResolvedValue({
       models: [],
       last_run: null,
       pending_delta_docs_count: 0,
-      discovery_egress: "local_loopback",
+      chat_egress: "local_loopback",
+      embedding_egress: "local_loopback",
     });
     render(
       <Harness>
@@ -257,5 +258,23 @@ describe("SPEC settings → 隐私保护 panel (ADR-051 / ADR-056 / ADR-064)", (
     await screen.findByTestId("pii-master-switch");
     expect(await screen.findByTestId("pii-loopback-hint")).not.toBeNull();
     expect(screen.queryByTestId("pii-mode-radio-group")).toBeNull();
+  });
+
+  it("shows cloud processing mode radio group when any configured slot is cloud_api (multi-slot egress union)", async () => {
+    vi.mocked(apiClient.getAiStatus).mockResolvedValue({
+      models: [],
+      last_run: null,
+      pending_delta_docs_count: 0,
+      chat_egress: "local_loopback",
+      embedding_egress: "cloud_api",
+    });
+    render(
+      <Harness>
+        <PrivacyPanel />
+      </Harness>,
+    );
+    await screen.findByTestId("pii-master-switch");
+    expect(await screen.findByTestId("pii-mode-radio-group")).not.toBeNull();
+    expect(screen.queryByTestId("pii-loopback-hint")).toBeNull();
   });
 });

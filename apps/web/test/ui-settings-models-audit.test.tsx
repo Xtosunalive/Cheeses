@@ -56,14 +56,23 @@ const SECURITY: SecuritySettingsResponse = {
 const AI_STATUS: AiStatusResponse = {
   models: [
     {
-      task: "discovery",
-      base_url: "127.0.0.1:11434",
+      task: "chat",
+      base_url: "http://127.0.0.1:11434/v1",
       model: "qwen2.5:14b",
-      api_key_var: "CHEESES_AI_DISCOVERY_API_KEY_VAR",
+      api_key_var: "CHEESES_AI_CHAT_API_KEY_VAR",
       api_key_configured: true,
       enabled: true,
     },
   ],
+  ai_models_config: {
+    default_model: {
+      base_url: "http://127.0.0.1:11434/v1",
+      model: "qwen2.5:14b",
+      api_key_configured: true,
+      api_key_masked: "sk-••••9f2a",
+    },
+    overrides: {},
+  },
   last_run: null,
   pending_delta_docs_count: 3,
 };
@@ -150,7 +159,7 @@ describe("SPEC settings → 模型 & 运行日志 independent panels (ADR-054①
     flushModalMotion();
   });
 
-  it("ModelsPanel renders per-task model rows with masked key status and tests connectivity", async () => {
+  it("ModelsPanel renders chat and embedding model cards with masked key status and tests connectivity", async () => {
     const user = userEvent.setup();
     render(
       <Harness>
@@ -158,32 +167,28 @@ describe("SPEC settings → 模型 & 运行日志 independent panels (ADR-054①
       </Harness>,
     );
 
-    const discoveryRow = await screen.findByTestId("ai-model-row-discovery");
-    expect(discoveryRow.textContent).toContain("qwen2.5:14b");
-    expect(discoveryRow.textContent).toContain("密钥已配");
+    const chatNameInput = (await screen.findByTestId("default-model-name")) as HTMLInputElement;
+    expect(chatNameInput.value).toBe("qwen2.5:14b");
+    const chatApiKeyInput = screen.getByTestId("default-model-api-key") as HTMLInputElement;
+    expect(chatApiKeyInput.placeholder).toContain("sk-••••9f2a");
 
-    // ADR-064 一卡一类：统一默认模型 → 各任务模型，两卡各带卡名
     const modelsPanel = screen.getByTestId("settings-models-panel");
     expectSettingsPanelBlocks(modelsPanel, [
-      ["ai-default-model-card", "统一默认模型"],
-      ["ai-models-card", "各任务模型"],
+      ["ai-chat-model-card", "对话模型"],
+      ["ai-embedding-model-card", "向量模型（Embedding）"],
     ]);
-    // 默认模型表单只归第一张卡，任务行只归第二张卡
-    const defaultModelCard = within(modelsPanel).getByTestId("ai-default-model-card");
-    const taskModelsCard = within(modelsPanel).getByTestId("ai-models-card");
-    expect(within(defaultModelCard).getByTestId("default-model-name")).not.toBeNull();
-    expect(within(defaultModelCard).queryByTestId("ai-model-row-discovery")).toBeNull();
-    expect(within(taskModelsCard).getByTestId("ai-model-row-discovery")).toBe(discoveryRow);
-    expect(within(taskModelsCard).queryByTestId("default-model-name")).toBeNull();
-
-    expect(screen.queryByTestId("ai-model-row-clustering")).toBeNull();
-    expect(screen.queryByTestId("ai-model-row-wiki")).toBeNull();
+    const chatCard = within(modelsPanel).getByTestId("ai-chat-model-card");
+    const embeddingCard = within(modelsPanel).getByTestId("ai-embedding-model-card");
+    expect(within(chatCard).getByTestId("default-model-name")).toBe(chatNameInput);
+    expect(within(chatCard).queryByTestId("embedding-model-name")).toBeNull();
+    expect(within(embeddingCard).getByTestId("embedding-model-name")).not.toBeNull();
+    expect(within(embeddingCard).queryByTestId("default-model-name")).toBeNull();
 
     expect(screen.queryByTestId("audit-logs-panel")).toBeNull();
 
-    await user.click(screen.getByTestId("btn-test-model-discovery"));
-    expect(await screen.findByTestId("ai-model-test-ok-discovery")).not.toBeNull();
-    await waitFor(() => expect(apiClient.testAiModel).toHaveBeenCalledWith({ task: "discovery" }));
+    await user.click(screen.getByTestId("btn-test-model-chat"));
+    expect(await screen.findByTestId("ai-model-test-ok-chat")).not.toBeNull();
+    await waitFor(() => expect(apiClient.testAiModel).toHaveBeenCalledWith({ task: "chat" }));
 
     vi.mocked(apiClient.testAiModel).mockRejectedValueOnce(
       new (await import("@/lib/api-client")).ApiClientError(
@@ -192,10 +197,9 @@ describe("SPEC settings → 模型 & 运行日志 independent panels (ADR-054①
         "模型端点不可达",
       ),
     );
-    await user.click(screen.getByTestId("btn-test-model-discovery"));
-    const errorLine = await screen.findByTestId("ai-model-test-error-discovery");
+    await user.click(screen.getByTestId("btn-test-model-chat"));
+    const errorLine = await screen.findByTestId("ai-model-test-error-chat");
     expect(errorLine.textContent).toContain("模型端点不可达");
-    expect(errorLine.textContent).toContain("CHEESES_AI_DISCOVERY");
   });
 
   it("LogsPanel renders unified audit flow, category filter, retention select and calibrate/rebuild actions", async () => {

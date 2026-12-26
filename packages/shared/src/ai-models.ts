@@ -8,9 +8,9 @@ import { z } from "zod";
  *   Schema（零 I/O，可直接被 HTTP / MCP / LLM 三处共享契约复用）。
  */
 
-// --- AI 任务槽位（v3.8 W1 退役 clustering/wiki，保留 discovery 供 v3.7 证据自动整理复用） ---
+// --- AI 任务槽位（v3.10 W2 收口为 2 槽位：对话模型 chat + 向量模型 embedding） ---
 
-export const AI_TASKS = ["discovery", "embedding", "summary"] as const;
+export const AI_TASKS = ["chat", "embedding"] as const;
 
 export const AiTaskSchema = z.enum(AI_TASKS);
 export type AiTask = z.infer<typeof AiTaskSchema>;
@@ -84,9 +84,8 @@ export type EmbeddingModelConfig = z.infer<typeof EmbeddingModelConfigSchema>;
 export const AiModelsConfigViewSchema = z.strictObject({
   default_model: AiModelEntryViewSchema,
   overrides: z.strictObject({
-    discovery: AiModelEntryViewSchema.optional(),
+    chat: AiModelEntryViewSchema.optional(),
     embedding: EmbeddingModelConfigSchema.optional(),
-    summary: AiModelEntryViewSchema.optional(),
   }),
 });
 export type AiModelsConfigView = z.infer<typeof AiModelsConfigViewSchema>;
@@ -104,13 +103,12 @@ export const UpdateAiModelsRequestSchema = z.strictObject({
   default_model: AiModelEntryPatchSchema.optional(),
   overrides: z
     .strictObject({
-      discovery: AiModelEntryPatchSchema.nullable().optional(),
+      chat: AiModelEntryPatchSchema.nullable().optional(),
       embedding: AiModelEntryPatchSchema.nullable().optional(),
-      summary: AiModelEntryPatchSchema.nullable().optional(),
     })
     .optional(),
-  /** v3.8 W2（AC-R9-17）：按库显式开启/关闭后台向量索引（默认关闭）。 */
-  embedding_index_enabled: z.boolean().optional(),
+  /** v3.10 W2：保存已配置的向量模型后自动启用增量索引；「立即更新」按钮传 true 触发同步。 */
+  sync_embedding_now: z.boolean().optional(),
 });
 export type UpdateAiModelsRequest = z.infer<typeof UpdateAiModelsRequestSchema>;
 
@@ -121,18 +119,41 @@ export const UpdateAiModelsResponseSchema = z.strictObject({
 });
 export type UpdateAiModelsResponse = z.infer<typeof UpdateAiModelsResponseSchema>;
 
+function readEnvSlotByPrefix(
+  prefix: string,
+  env: Record<string, string | undefined>,
+): Readonly<{ baseUrl: string; model: string; apiKeyVar: string }> {
+  return {
+    baseUrl: (env[`CHEESES_AI_${prefix}_BASE_URL`] ?? "").trim(),
+    model: (env[`CHEESES_AI_${prefix}_MODEL`] ?? "").trim(),
+    apiKeyVar: (env[`CHEESES_AI_${prefix}_API_KEY_VAR`] ?? "").trim(),
+  };
+}
+
 /**
  * 纯函数：从环境变量记录解析一个任务槽位的脱敏视图（零 I/O，可测试）。
- * 留空 base_url/model 即视为关闭该槽位（`enabled: false`），绝不静默回落到其他槽位。
+ * `chat` 槽位优先读取 `CHEESES_AI_CHAT_*`，若 `base_url` 与 `model` 均为空，
+ * 保守回落至 `CHEESES_AI_SUMMARY_*` 再至 `CHEESES_AI_DISCOVERY_*` 以兼容既有 `.env`。
  */
 export function resolveAiModelSlotFromEnv(
   task: AiTask,
   env: Record<string, string | undefined>,
 ): AiModelSlot {
-  const keys = AI_MODEL_ENV_KEYS[task];
-  const baseUrl = (env[keys.base_url] ?? "").trim();
-  const model = (env[keys.model] ?? "").trim();
-  const apiKeyVar = (env[keys.api_key_var] ?? "").trim();
+  let resolved = readEnvSlotByPrefix(task.toUpperCase(), env);
+  if (task === "chat" && resolved.baseUrl.length === 0 && resolved.model.length === 0) {
+    const summary = readEnvSlotByPrefix("SUMMARY", env);
+    const discovery = readEnvSlotByPrefix("DISCOVERY", env);
+    if (summary.baseUrl.length > 0 && summary.model.length > 0) {
+      resolved = summary;
+    } else if (discovery.baseUrl.length > 0 && discovery.model.length > 0) {
+      resolved = discovery;
+    } else if (summary.baseUrl.length > 0 || summary.model.length > 0) {
+      resolved = summary;
+    } else if (discovery.baseUrl.length > 0 || discovery.model.length > 0) {
+      resolved = discovery;
+    }
+  }
+  const { baseUrl, model, apiKeyVar } = resolved;
   const apiKeyConfigured = apiKeyVar.length > 0 && (env[apiKeyVar] ?? "").trim().length > 0;
   return {
     task,

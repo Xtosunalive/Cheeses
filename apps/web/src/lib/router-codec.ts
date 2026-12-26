@@ -14,20 +14,12 @@ export type PrimarySection =
   | "settings"
   | "governance";
 
-/** 设置二级子页（ADR-056 / ADR-090：撤除 `zones` 移入 `glossary`，保留 7 项）。 */
-export type SettingsPanel =
-  | "models"
-  | "privacy"
-  | "ai-discovery"
-  | "mcp"
-  | "org"
-  | "backup"
-  | "logs";
+/** 设置二级子页（ADR-056 / ADR-090 / v3.10 W2：保留 6 项）。 */
+export type SettingsPanel = "models" | "privacy" | "mcp" | "org" | "backup" | "logs";
 
 const SETTINGS_PANEL_SET: ReadonlySet<string> = new Set<SettingsPanel>([
   "models",
   "privacy",
-  "ai-discovery",
   "mcp",
   "org",
   "backup",

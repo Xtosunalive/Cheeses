@@ -61,11 +61,6 @@ export abstract class SqliteProposalStoreBase {
     this.engine.updateAiRunStatus(runId, patch);
   }
 
-  /** v3.7 W3：启动清扫把遗留 running 的证据整理 ai_runs 标中断（绝不自动续跑）。 */
-  markEvidenceRunsInterrupted(): number {
-    return this.engine.markEvidenceRunsInterrupted();
-  }
-
   /** 分页 FTS5 概念 ID 召回（按 BM25 rank 排序），供 MCP 三路召回跨过未授权概念段（#58）。 */
   matchConceptIdsFts(query: string, limit: number, offset = 0): string[] {
     return matchConceptIdsByFts(this.engine, query, limit, offset);

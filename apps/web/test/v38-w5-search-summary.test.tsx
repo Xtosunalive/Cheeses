@@ -44,15 +44,6 @@ vi.mock("@/lib/api-client", () => ({
     listDomains: vi.fn(async () => ({ domains: [] })),
     listConceptTypes: vi.fn(async () => ({ items: [] })),
     getConceptDetail: vi.fn(async () => null),
-    getDocumentEvidencePack: vi.fn(async () => ({
-      pack: {
-        library_id: "lib",
-        generated_at: "2026-01-01T00:00:00.000Z",
-        history_started_at: null,
-        groups: [],
-        events: [],
-      },
-    })),
   },
 }));
 

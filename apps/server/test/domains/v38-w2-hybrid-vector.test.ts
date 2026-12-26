@@ -187,16 +187,12 @@ describe("v3.8 W2 hybrid semantic retrieval, vectors.sqlite & /embeddings", () =
       (services.store as SqliteFtsReadModelStore).close();
     });
 
-    // 仅授权 notes/ 目录（private/ 未授权绝不送入云端 Embedding）
-    await services.accessPolicy.updateAccessPolicy(
-      { ai_processing: { allowed_dir_prefixes: ["notes"] } },
-      LOCAL_OWNER_AUTH_CONTEXT,
-    );
+    // 2A 黑名单：private/ 加入 ignore_paths 后绝不送入云端 Embedding，notes/ 无需白名单直通
+    await services.ontology.addIgnorePath({ source_root: "default", path_prefix: "private" });
 
     // 使用 0.0.0.0 触发云端 classifyEgress + PiiGuard（redact_and_restore），验证实测可达回环
     const cloudFormUrl = mock.baseUrl.replace("http://127.0.0.1", "http://0.0.0.0");
     services.ai.updateAiModels({
-      embedding_index_enabled: true,
       overrides: {
         embedding: {
           base_url: cloudFormUrl,
@@ -257,7 +253,6 @@ describe("v3.8 W2 hybrid semantic retrieval, vectors.sqlite & /embeddings", () =
       res.end(JSON.stringify({ error: { message: "boom" } }));
     });
     services.ai.updateAiModels({
-      embedding_index_enabled: true,
       overrides: {
         embedding: { base_url: errServer.baseUrl, model: "mock-embed", api_key: "sk-1" },
       },
@@ -365,7 +360,6 @@ describe("v3.8 W2 hybrid semantic retrieval, vectors.sqlite & /embeddings", () =
     });
 
     services.ai.updateAiModels({
-      embedding_index_enabled: true,
       overrides: {
         embedding: { base_url: mock.baseUrl, model: "mock-embed-rank", api_key: "sk-1" },
       },

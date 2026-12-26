@@ -207,10 +207,8 @@ export class SummaryProjectionService {
     citation: ContextLayerCitation,
     contentHash: string,
   ) {
-    const modelId = resolveEffectiveModelConfig(
-      "summary",
-      this.deps.localSecurity.getAiModelsConfig(),
-    ).slot.model;
+    const modelId = resolveEffectiveModelConfig("chat", this.deps.localSecurity.getAiModelsConfig())
+      .slot.model;
     const promptVer = SUMMARY_PROMPT_VERSION;
 
     const piiPolicyHash = computePiiPolicyHash(this.deps.localSecurity.getPiiConfig());
