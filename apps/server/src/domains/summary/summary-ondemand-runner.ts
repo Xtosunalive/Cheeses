@@ -1,9 +1,13 @@
 import type { AiModelSlot, ContextLayerCitation, ContextLayerSummary } from "@cheeses/shared";
+import { isBlacklistedRelPath } from "../../core/ignore-paths.js";
+import { loadCurrentSource } from "../../core/loader-current-source.js";
 import {
   type PiiGuard,
   aiProviderDisplay,
   callChatCompletion,
+  computePiiPolicyHash,
   resolveAiTimeoutMs,
+  resolveEffectiveModelConfig,
 } from "../ai/index.js";
 import type { VerifiedPassageSource } from "./summary-ground-truth.js";
 import {
@@ -12,11 +16,16 @@ import {
   recordOnDemandFailure,
   recordOnDemandSuccess,
 } from "./summary-ondemand-audit.js";
-import { classifyOnDemandError, fenceUntrustedPassage } from "./summary-ondemand-pure.js";
+import {
+  classifyOnDemandError,
+  fenceUntrustedPassage,
+  isChatSlotReadyForOnDemand,
+} from "./summary-ondemand-pure.js";
 import {
   buildEmptyContextLayerSummary,
   buildSummaryPromptMessages,
   parseAndValidateSummaryOutput,
+  verifyLineRangeGroundTruth,
 } from "./summary-pure.js";
 
 export interface OnDemandRunnerParams {
@@ -29,13 +38,70 @@ export interface OnDemandRunnerParams {
   readonly promptVer: string;
   readonly piiPolicyHash: string;
   readonly piiGuard: PiiGuard;
+  readonly libraryRealDir: string;
   readonly chatCompletion?: typeof callChatCompletion;
   readonly store: OnDemandAuditStore;
 }
 
 /**
+ * 写缓存前全量实时重验当前原段、文档边界、磁盘真身、chat 模型槽位与 PII 策略是否仍与生成起点一致。
+ * 任一条件失配均阻断回写（绝不覆盖新策略缓存或将已排除/改写文档的旧结果写入）。
+ */
+function isGenerationSnapshotValid(params: OnDemandRunnerParams): boolean {
+  try {
+    if (!params.store.isWritable()) return false;
+
+    const passage = params.store.store.passages?.getById(params.passageId);
+    if (!passage) return false;
+    if (
+      passage.document_id !== params.citation.document_id ||
+      passage.start_line !== params.citation.start_line ||
+      passage.end_line !== params.citation.end_line ||
+      passage.passage_hash !== params.citation.passage_hash
+    ) {
+      return false;
+    }
+
+    const runtimeDoc = params.store.store.getDocumentById(passage.document_id);
+    if (!runtimeDoc) return false;
+    const doc = runtimeDoc.document;
+    const currentIgnorePaths = params.store.store.getOntology().ignore_paths;
+    if (
+      doc.mount_status !== "mounted" ||
+      doc.excluded_by_blacklist ||
+      isBlacklistedRelPath(doc.relative_path, currentIgnorePaths) ||
+      doc.relative_path !== params.citation.relative_path
+    ) {
+      return false;
+    }
+
+    const expectedHash = doc.content_hash ?? doc.acknowledged_hash;
+    if (expectedHash !== params.source.contentHash) return false;
+
+    const current = loadCurrentSource(params.libraryRealDir, doc.relative_path);
+    if (current.hash !== params.source.contentHash) return false;
+    const truth = verifyLineRangeGroundTruth(current.raw, passage.start_line, passage.end_line);
+    if (!truth.ok || truth.lineHash !== params.source.lineHash) return false;
+    current.assertUnchanged();
+
+    const { slot: currentSlot } = resolveEffectiveModelConfig(
+      "chat",
+      params.store.localSecurity.getAiModelsConfig(),
+    );
+    if (!isChatSlotReadyForOnDemand(currentSlot) || currentSlot.model !== params.slot.model) {
+      return false;
+    }
+
+    const currentPiiPolicyHash = computePiiPolicyHash(params.store.localSecurity.getPiiConfig());
+    return currentPiiPolicyHash === params.piiPolicyHash;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * 执行单次按需摘要生成：PiiGuard 出域守卫 → Prompt Fencing → Chat Completion →
- * JSON 校验 → 落盘 vectors.sqlite / ai_runs / ai_audit_logs。
+ * JSON 校验 → 写前全量重验 → 落盘 vectors.sqlite / ai_runs / ai_audit_logs。
  */
 export async function runOnDemandGeneration(
   params: OnDemandRunnerParams,
@@ -53,12 +119,20 @@ export async function runOnDemandGeneration(
     startedMs,
   };
   const provider = aiProviderDisplay(params.slot.base_url);
+  const commitFailure = (
+    failure: Parameters<typeof recordOnDemandFailure>[2],
+  ): ContextLayerSummary => {
+    if (!isGenerationSnapshotValid(params)) {
+      return buildEmptyContextLayerSummary(params.passageId, "no_match", "l1");
+    }
+    return recordOnDemandFailure(params.store, ctx, failure);
+  };
 
   let piiDecision: ReturnType<PiiGuard["guard"]>;
   try {
     piiDecision = params.piiGuard.guard(params.source.excerpt, params.slot.base_url);
   } catch {
-    return recordOnDemandFailure(params.store, ctx, {
+    return commitFailure({
       provider,
       errorCode: "pii_guard_failed",
       retryable: false,
@@ -72,7 +146,7 @@ export async function runOnDemandGeneration(
   }
 
   if (piiDecision.action === "skip") {
-    return recordOnDemandFailure(params.store, ctx, {
+    return commitFailure({
       provider,
       errorCode: "pii_blocked",
       retryable: false,
@@ -104,13 +178,13 @@ export async function runOnDemandGeneration(
       responseFormat: { type: "json_object" },
       quietErrors: true,
     });
-    if (!params.store.isWritable()) {
+    if (!isGenerationSnapshotValid(params)) {
       return buildEmptyContextLayerSummary(params.passageId, "no_match", "l1");
     }
 
     const parsed = parseAndValidateSummaryOutput(llm.content);
     if (!parsed.ok) {
-      return recordOnDemandFailure(params.store, ctx, {
+      return commitFailure({
         provider: llm.provider,
         errorCode: "invalid_summary_output",
         retryable: true,
@@ -141,11 +215,8 @@ export async function runOnDemandGeneration(
       latencyMs: llm.latency_ms,
     });
   } catch (err) {
-    if (!params.store.isWritable()) {
-      return buildEmptyContextLayerSummary(params.passageId, "no_match", "l1");
-    }
     const { errorCode, retryable } = classifyOnDemandError(err);
-    return recordOnDemandFailure(params.store, ctx, {
+    return commitFailure({
       provider,
       errorCode,
       retryable,

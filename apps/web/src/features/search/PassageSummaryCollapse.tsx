@@ -149,7 +149,7 @@ function SummaryBodyContent({
   onRegenerate: () => void;
   onOpenDocument: OpenDocFn;
 }) {
-  if (loading && data?.status !== "ready") {
+  if ((loading && data?.status !== "ready") || (!errorMessage && data?.status === "generating")) {
     return (
       <Space size="small" data-testid={`passage-summary-generating-${passageId}`}>
         <Spin size="small" />
@@ -157,19 +157,32 @@ function SummaryBodyContent({
       </Space>
     );
   }
-  if (errorMessage) {
+  const retryAlert = errorMessage
+    ? {
+        title: errorMessage,
+        alertTestId: `passage-summary-error-${passageId}`,
+        btnTestId: `passage-summary-retry-query-${passageId}`,
+      }
+    : data?.status === "failed"
+      ? {
+          title: formatSummaryErrorMessage(data.error_message),
+          alertTestId: `passage-summary-failed-${passageId}`,
+          btnTestId: `passage-summary-retry-failed-${passageId}`,
+        }
+      : null;
+  if (retryAlert) {
     return (
       <Alert
         type="warning"
         showIcon
-        title={errorMessage}
-        data-testid={`passage-summary-error-${passageId}`}
+        title={retryAlert.title}
+        data-testid={retryAlert.alertTestId}
         action={
           <Button
             size="small"
             loading={loading}
             onClick={onRegenerate}
-            data-testid={`passage-summary-retry-query-${passageId}`}
+            data-testid={retryAlert.btnTestId}
           >
             重试
           </Button>
@@ -186,34 +199,6 @@ function SummaryBodyContent({
         regenerating={loading}
         onRegenerate={onRegenerate}
         onOpenDocument={onOpenDocument}
-      />
-    );
-  }
-  if (data.status === "generating") {
-    return (
-      <Space size="small" data-testid={`passage-summary-generating-${passageId}`}>
-        <Spin size="small" />
-        <Text type="secondary">正在生成摘要，不影响查看原文</Text>
-      </Space>
-    );
-  }
-  if (data.status === "failed") {
-    return (
-      <Alert
-        type="warning"
-        showIcon
-        title={formatSummaryErrorMessage(data.error_message)}
-        data-testid={`passage-summary-failed-${passageId}`}
-        action={
-          <Button
-            size="small"
-            loading={loading}
-            onClick={onRegenerate}
-            data-testid={`passage-summary-retry-failed-${passageId}`}
-          >
-            重试
-          </Button>
-        }
       />
     );
   }
@@ -327,8 +312,15 @@ export function PassageSummaryCollapse({ passageId, onOpenDocument }: PassageSum
     setExpanded(next);
     if (next) {
       setHasExpanded(true);
-      if (!loading && data === null && errorMessage === null) {
-        runGenerate(false);
+      // 收起后再展开时先隐藏未校验旧数据，交由服务端按当前模型/原文哈希/排除策略重新核验
+      setData(null);
+      setErrorMessage(null);
+      runGenerate(false);
+    } else {
+      abortInFlight();
+      setLoading(false);
+      if (data === null && errorMessage === null) {
+        setDotState(null);
       }
     }
   };

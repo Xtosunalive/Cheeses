@@ -118,6 +118,12 @@ export function createLibraryReadServices(deps: {
     piiGuard: ai.piiGuard,
     libraryId,
   });
+  documents.addAfterScanCallback({
+    name: "summary-orphans",
+    run: () => {
+      summaryServices.summaryOnDemand.pruneOrphanSummaries();
+    },
+  });
 
   const passagesStack = createPassagesStack(
     store,

@@ -604,4 +604,91 @@ describe("v3.8–v3.10 W3 搜索路由标识、向量降级提示与按需 AI �
       vi.clearAllMocks();
     }
   });
+
+  it("re-expands after collapse by hiding stale data, entering loading, and revalidating with force: false", async () => {
+    const firstSummary = makeSummary({
+      passage_id: "p-reopen",
+      l0: "首次生成 L0 旧摘要",
+      l1_facts: ["首次要点"],
+    });
+    const revalidatedDeferred = deferred<ContextLayerSummary>();
+
+    vi.mocked(v38ApiClient.generatePassageSummary)
+      .mockResolvedValueOnce(firstSummary)
+      .mockReturnValueOnce(revalidatedDeferred.promise);
+
+    const user = userEvent.setup();
+    render(<PassageSummaryCollapse passageId="p-reopen" onOpenDocument={vi.fn()} />);
+
+    const trigger = screen.getByTestId("passage-summary-trigger-p-reopen");
+
+    // 1. 首次展开生成并展示
+    await user.click(trigger);
+    await waitFor(() => {
+      expect(screen.getByTestId("passage-summary-ready-p-reopen")).toBeTruthy();
+    });
+    expect(screen.getByText("首次生成 L0 旧摘要")).toBeTruthy();
+    expect(v38ApiClient.generatePassageSummary).toHaveBeenCalledTimes(1);
+    expect(v38ApiClient.generatePassageSummary).toHaveBeenLastCalledWith(
+      "p-reopen",
+      { detail_level: "l1", force: false },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+
+    // 2. 收起
+    await user.click(trigger);
+
+    // 3. 再次展开：必须立即隐藏未校验旧内容并进入 loading，同时重新发起 force: false 核验
+    await user.click(trigger);
+    await waitFor(() => {
+      expect(screen.getByTestId("passage-summary-generating-p-reopen")).toBeTruthy();
+    });
+    expect(screen.queryByTestId("passage-summary-ready-p-reopen")).toBeNull();
+    expect(screen.queryByText("首次生成 L0 旧摘要")).toBeNull();
+    expect(v38ApiClient.generatePassageSummary).toHaveBeenCalledTimes(2);
+    expect(v38ApiClient.generatePassageSummary).toHaveBeenLastCalledWith(
+      "p-reopen",
+      { detail_level: "l1", force: false },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+
+    // 4. 收到新结果后更新展示
+    await act(async () => {
+      revalidatedDeferred.resolve(
+        makeSummary({
+          passage_id: "p-reopen",
+          l0: "核验后更新的 L0 摘要",
+          l1_facts: ["核验后新要点"],
+        }),
+      );
+      await revalidatedDeferred.promise;
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("passage-summary-ready-p-reopen")).toBeTruthy();
+    });
+    expect(screen.getByText("核验后更新的 L0 摘要")).toBeTruthy();
+    expect(screen.queryByText("首次生成 L0 旧摘要")).toBeNull();
+  });
+
+  it("aborts in-flight generation when collapsed before completion", async () => {
+    const slow = deferred<ContextLayerSummary>();
+    let capturedSignal: AbortSignal | undefined;
+    vi.mocked(v38ApiClient.generatePassageSummary).mockImplementation((_id, _payload, opts) => {
+      capturedSignal = opts?.signal;
+      return slow.promise;
+    });
+
+    const user = userEvent.setup();
+    render(<PassageSummaryCollapse passageId="p-abort-collapse" onOpenDocument={vi.fn()} />);
+
+    const trigger = screen.getByTestId("passage-summary-trigger-p-abort-collapse");
+    await user.click(trigger);
+    await waitFor(() => {
+      expect(screen.getByTestId("passage-summary-generating-p-abort-collapse")).toBeTruthy();
+    });
+    expect(capturedSignal?.aborted).toBe(false);
+
+    await user.click(trigger);
+    expect(capturedSignal?.aborted).toBe(true);
+  });
 });

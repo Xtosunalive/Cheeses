@@ -26,6 +26,7 @@ vi.mock("@/lib/api-client", () => ({
     getPendingConceptDetail: vi.fn(),
     confirmConcept: vi.fn(),
     rejectConcept: vi.fn(),
+    getAiStatus: vi.fn(),
     listDomains: vi.fn(async () => ({ items: [] })),
     listConceptTypes: vi.fn(async () => ({ items: [] })),
     listConcepts: vi.fn(async () => ({ items: [], total: 0 })),
@@ -35,6 +36,7 @@ vi.mock("@/lib/api-client", () => ({
 
 vi.mock("@/lib/api-client-v38", () => ({
   v38ApiClient: {
+    getDocumentSummaryAtLine: vi.fn(),
     generateDocumentSummaryAtLine: vi.fn(),
   },
 }));
@@ -406,5 +408,176 @@ describe("v3.9–v3.10 W3 PendingConceptDetail 按需 L0 简介预填、打字�
 
     unmount();
     expect(qc.getQueryData(queryKeys.pendingConceptDetail("幂等性"))).toBeUndefined();
+  });
+
+  it("首次预填未返回时先打字，模型可用且出处可读则保留重新生成按钮并支持 force: true 重算填入", async () => {
+    const slow = deferred<ContextLayerSummary>();
+    let capturedSignal: AbortSignal | undefined;
+    vi.mocked(apiClient.getPendingConceptDetail).mockResolvedValue(
+      makePendingDetail({ draft_summary: undefined }),
+    );
+    vi.mocked(v38ApiClient.generateDocumentSummaryAtLine)
+      .mockImplementationOnce((_doc, _p, opts) => {
+        capturedSignal = opts?.signal;
+        return slow.promise;
+      })
+      .mockResolvedValueOnce(makeSummaryResponse({ l0: "待确认主动重算简介" }));
+    vi.mocked(apiClient.getAiStatus).mockResolvedValue({
+      models: [
+        {
+          task: "chat",
+          base_url: "http://127.0.0.1:11434/v1",
+          model: "mock-chat-7b",
+          api_key_var: "",
+          api_key_configured: true,
+          enabled: true,
+        },
+      ],
+      last_run: null,
+      pending_delta_docs_count: 0,
+    });
+    vi.mocked(v38ApiClient.getDocumentSummaryAtLine).mockResolvedValueOnce(
+      makeSummaryResponse({ status: "not_generated", l0: null }),
+    );
+
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={createInteractiveQueryClient()}>
+        <AntApp>
+          <ToastApiBinding />
+          <PendingConceptDetail
+            pendingKey="幂等性"
+            onConfirmed={vi.fn()}
+            onRejected={vi.fn()}
+            onOpenDocument={vi.fn()}
+          />
+        </AntApp>
+      </QueryClientProvider>,
+    );
+
+    const summaryInput = (await screen.findByTestId(
+      "pending-summary-input",
+    )) as HTMLTextAreaElement;
+    await user.type(summaryInput, "待确认手写草稿");
+
+    expect(capturedSignal?.aborted).toBe(true);
+    expect(summaryInput.value).toBe("待确认手写草稿");
+    expect(v38ApiClient.generateDocumentSummaryAtLine).toHaveBeenCalledTimes(1);
+    expect(apiClient.getAiStatus).toHaveBeenCalledTimes(1);
+    expect(v38ApiClient.getDocumentSummaryAtLine).toHaveBeenCalledTimes(1);
+
+    const regenBtn = await screen.findByTestId("pending-summary-regenerate");
+    expect(regenBtn.getAttribute("aria-label")).toBe("重新生成");
+    expect(summaryInput.value).toBe("待确认手写草稿");
+
+    await act(async () => {
+      slow.resolve(makeSummaryResponse({ l0: "迟到生成结果" }));
+      await slow.promise;
+    });
+    expect(summaryInput.value).toBe("待确认手写草稿");
+
+    await user.click(regenBtn);
+    await waitFor(() => {
+      expect(summaryInput.value).toBe("待确认主动重算简介");
+    });
+    expect(v38ApiClient.generateDocumentSummaryAtLine).toHaveBeenNthCalledWith(
+      2,
+      "doc-1",
+      { line: 5, force: true },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+  });
+
+  it("首次预填未返回时先打字，模型未配或文档排除时仍隐藏重新生成按钮", async () => {
+    const slowUnauth = deferred<ContextLayerSummary>();
+    vi.mocked(apiClient.getPendingConceptDetail).mockResolvedValue(
+      makePendingDetail({ draft_summary: undefined }),
+    );
+    vi.mocked(v38ApiClient.generateDocumentSummaryAtLine).mockReturnValueOnce(slowUnauth.promise);
+    vi.mocked(apiClient.getAiStatus).mockResolvedValueOnce({
+      models: [
+        {
+          task: "chat",
+          base_url: "",
+          model: "",
+          api_key_var: "",
+          api_key_configured: false,
+          enabled: false,
+        },
+      ],
+      last_run: null,
+      pending_delta_docs_count: 0,
+    });
+    vi.mocked(v38ApiClient.getDocumentSummaryAtLine).mockResolvedValueOnce(
+      makeSummaryResponse({ status: "not_generated", l0: null }),
+    );
+
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={createInteractiveQueryClient()}>
+        <AntApp>
+          <ToastApiBinding />
+          <PendingConceptDetail
+            pendingKey="幂等性"
+            onConfirmed={vi.fn()}
+            onRejected={vi.fn()}
+            onOpenDocument={vi.fn()}
+          />
+        </AntApp>
+      </QueryClientProvider>,
+    );
+
+    const input1 = (await screen.findByTestId("pending-summary-input")) as HTMLTextAreaElement;
+    await user.type(input1, "未配模型草稿");
+    await waitFor(() => {
+      expect(apiClient.getAiStatus).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.queryByTestId("pending-summary-regenerate")).toBeNull();
+    cleanup();
+    vi.clearAllMocks();
+
+    const slowExcluded = deferred<ContextLayerSummary>();
+    vi.mocked(apiClient.getPendingConceptDetail).mockResolvedValue(
+      makePendingDetail({ draft_summary: undefined }),
+    );
+    vi.mocked(v38ApiClient.generateDocumentSummaryAtLine).mockReturnValueOnce(slowExcluded.promise);
+    vi.mocked(apiClient.getAiStatus).mockResolvedValueOnce({
+      models: [
+        {
+          task: "chat",
+          base_url: "http://127.0.0.1:11434/v1",
+          model: "mock-chat-7b",
+          api_key_var: "",
+          api_key_configured: true,
+          enabled: true,
+        },
+      ],
+      last_run: null,
+      pending_delta_docs_count: 0,
+    });
+    vi.mocked(v38ApiClient.getDocumentSummaryAtLine).mockResolvedValueOnce(
+      makeSummaryResponse({ status: "no_match", l0: null }),
+    );
+
+    render(
+      <QueryClientProvider client={createInteractiveQueryClient()}>
+        <AntApp>
+          <ToastApiBinding />
+          <PendingConceptDetail
+            pendingKey="幂等性"
+            onConfirmed={vi.fn()}
+            onRejected={vi.fn()}
+            onOpenDocument={vi.fn()}
+          />
+        </AntApp>
+      </QueryClientProvider>,
+    );
+
+    const input2 = (await screen.findByTestId("pending-summary-input")) as HTMLTextAreaElement;
+    await user.type(input2, "排除文档草稿");
+    await waitFor(() => {
+      expect(v38ApiClient.getDocumentSummaryAtLine).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.queryByTestId("pending-summary-regenerate")).toBeNull();
   });
 });
