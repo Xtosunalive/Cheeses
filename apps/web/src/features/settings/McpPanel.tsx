@@ -12,22 +12,15 @@ import { McpTokensCard } from "./McpTokensCard";
 import { McpToolsCard } from "./McpToolsCard";
 
 /**
- * 设置 → MCP（ADR-056 单职责独立子页，v1.0 M10 上线挂出；ADR-064 一卡一类拆 6 卡）：
- * 卡序（ADR-066：主视线优先，说明型内容靠后折叠）：
- * 开放范围 → 开放给外部助手的目录 → 命名令牌 → 命中测试 → 助手视角试查 → 只读工具（默认折叠）：
- * - 开放范围（McpScopeCard，v1.3 ADR-073 原地勾选）：Checkbox 多选清单勾选对 MCP 开放的
- *   非默认自定义知识域（写 `access_policy.mcp_exposure.allowed_domain_ids`，勾选即刻 PATCH）
- *   并联动刷新「开放已确认概念 N 个」实时计数；知识域与策略由该卡自查询；
- * - 开放给外部助手的目录（McpPassageExposureCard，v3.8 W5 / UI-R10-01）：总开关与目录树
- *   白名单配置 `access_policy.passage_exposure`，已排除目录禁选并明示对外隐藏；
- * - 命名令牌（McpTokensCard，v2.0 M18 / ADR-094 多命名令牌，替代旧单令牌卡——旧卡与
- *   rotate 入口已整链删除，零兼容层）：脱敏列表、签发（名称 + 开放域子集）、一次性明文弹窗
- *   与逐行独立吊销；明文令牌只在创建响应出现一次，列表/详情只出脱敏形态；
- * - 命中测试（McpCheckCard，UI 名按行业通用命名 ADR-067）：单行框直调确定性三态命中测试，绝不造聊天对话流（ADR-053）；
- * - 助手视角试查（McpPreviewQueryCard，v3.8 W5 / UI-R10-03）：按 L0/L1/L2 试查外部助手实际召回结果；
- * - 只读工具（McpToolsCard）：9 只读工具中文短名清单（零黑话，默认折叠）。
- * 连接信息加载 / 失败时以「开放范围」单卡承载 Spin / 就近重试，绝不伪装空数据。
- * 响应体内嵌真实令牌仅驻留内存用于复制，严禁落库真身文件或写日志（契约 07 §2.2）。
+ * 设置 → MCP（ADR-056 单职责独立子页，v3.11 W3 收口为 7 卡）：
+ * 卡序：开放范围 → 开放给外部助手的目录 → 命名令牌 → 快速接入 → 检索测试 → 最近调用记录 → 只读工具（默认折叠）：
+ * - 开放范围（McpScopeCard）：Checkbox 多选清单勾选开放的非默认自定义知识域；
+ * - 开放给外部助手的目录（McpPassageExposureCard）：目录树白名单与总开关；
+ * - 命名令牌（McpTokensCard）：多命名令牌签发、一次性明文弹窗与逐行独立吊销；
+ * - 快速接入（McpQuickConnectCard，v3.11 W3）：纯只读 Claude Code CLI / 通用 JSON / 下载 `.mcp.json` 与折叠 Stdio 命令；
+ * - 检索测试（McpPreviewQueryCard，v3.11 W3）：退役合并旧 McpCheckCard，支持「片段 / 概念」双模式测试；
+ * - 最近调用记录（McpAuditLogsCard，v3.11 W3）：复用既有 `GET /api/audit/logs?category=mcp_query&limit=50`；
+ * - 只读工具（McpToolsCard）：9 只读工具中文短名清单（默认折叠）。
  */
 export function McpPanel() {
   const infoQuery = useQuery({

@@ -27,7 +27,9 @@ const DEGRADED_WARNING_REASONS = new Set<PassageSearchDegradedReason>([
 function serializeExposure(data: GetAccessPolicyResponse | undefined): string | null {
   if (!data) return null;
   const pe = data.access_policy?.passage_exposure;
-  return `${pe?.enabled ? 1 : 0}:${[...(pe?.allowed_dir_prefixes ?? [])].sort().join("|")}`;
+  const me = data.access_policy?.mcp_exposure;
+  const domains = [...(me?.allowed_domain_ids ?? [])].sort().join("|");
+  return `${pe?.enabled ? 1 : 0}:${[...(pe?.allowed_dir_prefixes ?? [])].sort().join("|")}::${domains}`;
 }
 
 function McpTestToolbar({
@@ -269,7 +271,10 @@ export function McpPreviewQueryCard() {
         <Segmented<TestMode>
           size="small"
           value={mode}
-          onChange={setMode}
+          onChange={(nextMode) => {
+            setMode(nextMode);
+            resetPreviewState();
+          }}
           options={[
             { label: "片段", value: "passage" },
             { label: "概念", value: "concept" },

@@ -74,6 +74,7 @@ export function McpAuditLogsCard() {
         <List
           size="small"
           split
+          rowKey="id"
           dataSource={rows}
           data-testid="mcp-audit-list"
           renderItem={(row) => (

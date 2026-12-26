@@ -12,6 +12,11 @@ type ConnectTab = "claude_code" | "json";
 
 const TOKEN_PLACEHOLDER = "<YOUR_MCP_TOKEN>";
 
+function shellQuoteArg(arg: string): string {
+  if (!/[\s"'$`\\]/.test(arg)) return arg;
+  return `"${arg.replace(/(["$`\\])/g, "\\$1")}"`;
+}
+
 /** 构造纯只读 `.mcp.json` 配置对象（严禁内嵌本机明文令牌，统一使用占位符引导命名令牌）。 */
 export function buildQuickConnectPayloads(info: McpConnectionInfoResponse): {
   readonly cliCommand: string;
@@ -19,7 +24,7 @@ export function buildQuickConnectPayloads(info: McpConnectionInfoResponse): {
   readonly stdioCommand: string;
 } {
   const url = info.http_config.url;
-  const cliCommand = `claude mcp add --transport http cheeses ${url} --header "Authorization: Bearer ${TOKEN_PLACEHOLDER}"`;
+  const cliCommand = `claude mcp add --transport http cheeses ${shellQuoteArg(url)} --header "Authorization: Bearer ${TOKEN_PLACEHOLDER}"`;
   const mcpJson = {
     mcpServers: {
       cheeses: {
@@ -33,7 +38,7 @@ export function buildQuickConnectPayloads(info: McpConnectionInfoResponse): {
   };
   const mcpJsonText = JSON.stringify(mcpJson, null, 2);
   const stdioCommand = [info.stdio_config.command, ...info.stdio_config.args]
-    .map((part) => (/\s/.test(part) ? `"${part}"` : part))
+    .map(shellQuoteArg)
     .join(" ");
   return { cliCommand, mcpJsonText, stdioCommand };
 }
@@ -56,7 +61,7 @@ function downloadMcpJson(content: string): void {
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
-  URL.revokeObjectURL(objectUrl);
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
   toast.success("已下载 .mcp.json");
 }
 
