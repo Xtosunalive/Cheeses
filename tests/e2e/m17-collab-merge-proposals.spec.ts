@@ -522,6 +522,7 @@ test.describe("cheeses v2.0 M17 E2E（剧本 20：双端协同、3-Way 自动合
       );
 
       // 所属域 Steward 在界面中打开治理待办 -> 待我审阅队列并批准该提案
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
       await page.getByTestId("top-governance-badge").click();
       await expect(page.getByTestId("governance-inbox-view")).toBeVisible();
       await page.getByRole("tab", { name: /待我审批/ }).click();
@@ -553,7 +554,7 @@ test.describe("cheeses v2.0 M17 E2E（剧本 20：双端协同、3-Way 自动合
         waitUntil: "networkidle",
       });
       await expect(page.getByTestId("certified-concept-detail")).toBeVisible();
-      await page.getByRole("tab", { name: "动态" }).click();
+      await page.getByRole("tab", { name: "记录" }).click();
       await expect(page.getByTestId("concept-activity-tab")).toBeVisible();
 
       const activityData = await ownerApi.expectSuccess(
