@@ -232,13 +232,17 @@ export class CommandService implements CommandKernel {
     );
   }
 
-  batchConfirmPendingConcepts(input: Shared.BatchPendingKeysRequest, auth?: AuthContext) {
+  batchConfirmPendingConcepts(
+    input: Shared.BatchPendingKeysRequest,
+    auth?: AuthContext,
+    fallbackSummaries?: ReadonlyMap<string, string>,
+  ) {
     return this.audited(
       "concept.batch_confirm",
       "L1",
       `${input.pending_keys.length} items`,
       auth,
-      (uid) => batchConfirmPendingConceptsImpl(this, input, uid, auth),
+      (uid) => batchConfirmPendingConceptsImpl(this, input, uid, auth, fallbackSummaries),
       undefined,
       batchConfirmActivityEvents,
     );

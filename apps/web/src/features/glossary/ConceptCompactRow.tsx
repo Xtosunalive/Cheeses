@@ -81,7 +81,7 @@ export function ConceptCompactRow({
               data-testid="pending-batch-checkbox"
             />
           ) : (
-            <Tooltip title="缺少简介（未满足 VAL-03），请点开补全后再确认">
+            <Tooltip title="缺少简介，请点开补全后再确认">
               <span className="inline-flex items-center">
                 <Checkbox
                   disabled

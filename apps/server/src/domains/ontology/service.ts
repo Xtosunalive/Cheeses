@@ -42,6 +42,7 @@ import {
   type ReadyL0AtLineLookup,
   batchConfirmPendingConceptsAction,
   batchRejectPendingConceptsAction,
+  enrichPendingCardsReadiness,
   getPendingConceptDetailAction,
   stashPendingConceptAction,
 } from "./pending-concepts-service.js";
@@ -83,14 +84,19 @@ export class OntologyService {
   }
 
   listConcepts(query?: ListConceptsQuery, actor?: ActorFilter): ListConceptsResponse {
-    const response = this.store.listConcepts({
-      status: query?.status,
-      tag: query?.tag,
-      domain_id: query?.domain_id,
-      group_by: query?.group_by,
-      q: query?.q,
+    const response = enrichPendingCardsReadiness(
+      this.store,
+      this.store.listConcepts({
+        status: query?.status,
+        tag: query?.tag,
+        domain_id: query?.domain_id,
+        group_by: query?.group_by,
+        q: query?.q,
+        actor,
+      }),
       actor,
-    });
+      this.readyL0AtLineLookup,
+    );
 
     // known_property_keys: union of free-property keys across valid concepts, dedup+sorted,
     // for the AutoComplete property-name completion (contract 07 §2.2 / AC-R2-06).
@@ -239,7 +245,13 @@ export class OntologyService {
     input: BatchPendingKeysRequest,
     auth: AuthContext,
   ): Promise<BatchConfirmConceptsResponse> {
-    return batchConfirmPendingConceptsAction(this.store, this.command, input, auth);
+    return batchConfirmPendingConceptsAction(
+      this.store,
+      this.command,
+      input,
+      auth,
+      this.readyL0AtLineLookup,
+    );
   }
 
   batchRejectPendingConcepts(

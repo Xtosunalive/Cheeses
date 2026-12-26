@@ -280,7 +280,7 @@ describe("v3.9 W3 summary-at-line & pending draft_summary L0 prefill", () => {
     expect(ContextLayerSummarySchema.parse(await excludedRes.json())).toEqual(missingDocPayload);
   });
 
-  it("read-only prefills pending concept draft_summary from ready L0 without persisting or changing ready_to_confirm", async () => {
+  it("prefills pending concept draft_summary & ready_to_confirm from ready L0 without persisting to pending_concepts, and supports list + batch-confirm", async () => {
     const {
       app,
       services,
@@ -313,7 +313,7 @@ describe("v3.9 W3 summary-at-line & pending draft_summary L0 prefill", () => {
     expect(stashRes.status).toBe(200);
     const { pending } = (await stashRes.json()) as { pending: { pending_key: string } };
 
-    // GET pending detail -> draft_summary prefilled, ready_to_confirm stays false, not persisted
+    // 1. GET pending detail -> draft_summary prefilled, ready_to_confirm is true, not persisted
     const detailRes = await app.request(
       API_PATHS.CONCEPT_PENDING_BY_KEY.replace(
         ":pending_key",
@@ -324,8 +324,56 @@ describe("v3.9 W3 summary-at-line & pending draft_summary L0 prefill", () => {
     expect(detailRes.status).toBe(200);
     const detail = PendingConceptDetailResponseSchema.parse(await detailRes.json());
     expect(detail.draft_summary).toBe("公共指南 L0 摘要：系统边界与关键流程");
-    expect(detail.ready_to_confirm).toBe(false);
+    expect(detail.ready_to_confirm).toBe(true);
     expect(services.store.getPendingConcept(pending.pending_key)?.draft_summary ?? "").toBe("");
+
+    // 2. GET /api/concepts?status=pending -> list card reflects ready_to_confirm: true
+    const listRes = await app.request(`${API_PATHS.CONCEPTS}?status=pending`, {
+      headers: { cookie: ownerCookie },
+    });
+    expect(listRes.status).toBe(200);
+    const listBody = (await listRes.json()) as {
+      items: Array<{ pending_key?: string; ready_to_confirm?: boolean }>;
+    };
+    expect(
+      listBody.items.find((item) => item.pending_key === pending.pending_key)?.ready_to_confirm,
+    ).toBe(true);
+
+    // 3. Stash a second pending concept on the same cached L0 line and batch-confirm it
+    const stashBatchRes = await app.request(API_PATHS.CONCEPTS_PENDING, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: ownerCookie },
+      body: JSON.stringify({
+        name: "批量确认L0候选",
+        evidence: {
+          document_id: publicDocId,
+          relative_path: publicRelPath,
+          content_hash: publicContentHash,
+          locator: "L7",
+          excerpt: "第一段核心说明：这里记录了系统边界与关键流程。",
+        },
+      }),
+    });
+    expect(stashBatchRes.status).toBe(200);
+    const { pending: batchPending } = (await stashBatchRes.json()) as {
+      pending: { pending_key: string };
+    };
+    const batchRes = await app.request(API_PATHS.CONCEPTS_BATCH_CONFIRM, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: ownerCookie },
+      body: JSON.stringify({ pending_keys: [batchPending.pending_key] }),
+    });
+    expect(batchRes.status).toBe(200);
+    const batchBody = (await batchRes.json()) as {
+      confirmed: Array<{ pending_key: string; concept_id: string }>;
+      skipped: Array<{ pending_key: string; reason: string }>;
+    };
+    expect(batchBody.skipped).toEqual([]);
+    expect(batchBody.confirmed).toHaveLength(1);
+    const confirmedId = batchBody.confirmed[0]?.concept_id;
+    expect(confirmedId).toBeTruthy();
+    const confirmedConcept = confirmedId ? services.store.getConceptById(confirmedId) : undefined;
+    expect(confirmedConcept?.concept.summary).toBe("公共指南 L0 摘要：系统边界与关键流程");
 
     // Existing draft_summary is never overwritten
     const stashWithDraftRes = await app.request(API_PATHS.CONCEPTS_PENDING, {
@@ -404,5 +452,6 @@ describe("v3.9 W3 summary-at-line & pending draft_summary L0 prefill", () => {
     expect(driftedDetailRes.status).toBe(200);
     const driftedDetail = PendingConceptDetailResponseSchema.parse(await driftedDetailRes.json());
     expect(driftedDetail.draft_summary).toBeUndefined();
+    expect(driftedDetail.ready_to_confirm).toBe(false);
   });
 });
