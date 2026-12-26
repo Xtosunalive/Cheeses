@@ -24,8 +24,8 @@ export const DEMO_CONCEPTS: readonly DemoConceptItem[] = [
     id: "c-2",
     name: "目录访问白名单",
     typeLabel: "规则",
-    summary: "按知识库目录粒度控制外部助手可读范围，默认关闭。",
-    sourcePath: "安全/外部助手授权.md",
+    summary: "按知识库目录粒度控制 MCP 客户端可读范围，默认关闭。",
+    sourcePath: "安全/客户端访问授权.md",
     freshness: "fresh",
     evidenceCount: 3,
   },
@@ -42,7 +42,7 @@ export const DEMO_CONCEPTS: readonly DemoConceptItem[] = [
     id: "c-4",
     name: "语义向量缓存",
     typeLabel: "存储",
-    summary: "独立派生库保存原段向量与按需摘要，原文改动即失效。",
+    summary: "独立派生库保存片段向量与按需摘要，原文改动即失效。",
     sourcePath: "检索/混合召回设计.md",
     freshness: "fresh",
     evidenceCount: 2,
@@ -63,7 +63,7 @@ export const DEMO_DRIFT_DIFF = {
 
 export interface DemoRecordItem {
   readonly id: string;
-  readonly kind: "动态" | "运行";
+  readonly kind: "变更" | "调用";
   readonly time: string;
   readonly actor: string;
   readonly title: string;
@@ -73,15 +73,15 @@ export interface DemoRecordItem {
 export const DEMO_CONCEPT_RECORDS: readonly DemoRecordItem[] = [
   {
     id: "r-1",
-    kind: "动态",
+    kind: "变更",
     time: "今天 14:20",
     actor: "林安",
-    title: "更新出处定位",
+    title: "同步来源引用",
     detail: "存储与并发约定.md · L42 → L46",
   },
   {
     id: "r-2",
-    kind: "动态",
+    kind: "变更",
     time: "昨天 18:05",
     actor: "林安",
     title: "审批通过变更申请",
@@ -89,11 +89,11 @@ export const DEMO_CONCEPT_RECORDS: readonly DemoRecordItem[] = [
   },
   {
     id: "r-3",
-    kind: "运行",
+    kind: "调用",
     time: "昨天 11:30",
     actor: "系统",
-    title: "外部助手读取概念",
-    detail: "令牌：开发助手 · 命中 1 处 · 12 ms",
+    title: "MCP 客户端读取概念",
+    detail: "令牌：Claude Code · 命中 1 条 · 12 ms",
   },
 ];
 
@@ -113,7 +113,7 @@ export const DEMO_MCP_LOGS: readonly DemoMcpLogItem[] = [
     time: "15:42:18",
     tokenName: "Claude Code",
     toolName: "概念详情",
-    querySummary: "串行写队列（命中 1，出处已变更）",
+    querySummary: "串行写队列（命中 1，来源已变更）",
     status: "ok",
     durationMs: 14,
   },
@@ -121,7 +121,7 @@ export const DEMO_MCP_LOGS: readonly DemoMcpLogItem[] = [
     id: "log-2",
     time: "15:39:04",
     tokenName: "Cursor 工作区",
-    toolName: "原段检索",
+    toolName: "片段检索",
     querySummary: "并发冲突 409（命中 3）",
     status: "ok",
     durationMs: 28,
@@ -130,7 +130,7 @@ export const DEMO_MCP_LOGS: readonly DemoMcpLogItem[] = [
     id: "log-3",
     time: "15:12:51",
     tokenName: "Cursor 工作区",
-    toolName: "原段上下文",
+    toolName: "片段上下文",
     querySummary: "私有目录未开放访问",
     status: "blocked",
     durationMs: 6,
@@ -139,14 +139,15 @@ export const DEMO_MCP_LOGS: readonly DemoMcpLogItem[] = [
 
 export const DEMO_CLI_COMMANDS = {
   claudeHttp:
-    'claude mcp add --transport http cheeses http://127.0.0.1:3721/mcp --header "Authorization: Bearer <你的令牌>"',
+    'claude mcp add --transport http cheeses http://127.0.0.1:3721/mcp --header "Authorization: Bearer <API_TOKEN>"',
+  stdioCmd: "claude mcp add --transport stdio cheeses -- npx -y cheeses-mcp",
   mcpJson: JSON.stringify(
     {
       mcpServers: {
         cheeses: {
           url: "http://127.0.0.1:3721/mcp",
           headers: {
-            Authorization: "Bearer <你的令牌>",
+            Authorization: "Bearer <API_TOKEN>",
           },
         },
       },

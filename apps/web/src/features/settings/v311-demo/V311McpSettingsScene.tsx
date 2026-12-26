@@ -35,7 +35,7 @@ function McpLogsCardDemo() {
             >
               <div className="flex min-w-0 flex-1 items-center gap-2.5">
                 <span
-                  aria-label={isBlocked ? "已拦截" : "正常"}
+                  aria-label={isBlocked ? "已拦截" : "成功"}
                   style={{
                     display: "inline-block",
                     width: 6,
@@ -71,7 +71,7 @@ function McpLogsCardDemo() {
 
 function McpConnectCardDemo() {
   const { token } = theme.useToken();
-  const [connectMode, setConnectMode] = useState<"Claude Code" | "项目配置">("Claude Code");
+  const [connectMode, setConnectMode] = useState<"Claude Code" | "通用 JSON">("Claude Code");
   return (
     <Card
       size="small"
@@ -80,8 +80,8 @@ function McpConnectCardDemo() {
         <Segmented
           size="small"
           value={connectMode}
-          options={["Claude Code", "项目配置"]}
-          onChange={(val) => setConnectMode(val as "Claude Code" | "项目配置")}
+          options={["Claude Code", "通用 JSON"]}
+          onChange={(val) => setConnectMode(val as "Claude Code" | "通用 JSON")}
         />
       }
     >
@@ -105,9 +105,9 @@ function McpConnectCardDemo() {
             <Tooltip title="复制">
               <Button size="small" type="text" icon={<Copy />} aria-label="复制" />
             </Tooltip>
-            {connectMode === "项目配置" ? (
+            {connectMode === "通用 JSON" ? (
               <Tooltip title="下载 .mcp.json">
-                <Button size="small" type="text" icon={<Download />} aria-label="下载配置" />
+                <Button size="small" type="text" icon={<Download />} aria-label="下载 .mcp.json" />
               </Tooltip>
             ) : null}
           </div>
@@ -118,20 +118,12 @@ function McpConnectCardDemo() {
           size="small"
           items={[
             {
-              key: "manual",
-              label: "手动配置（通用 JSON）",
+              key: "stdio",
+              label: "本地 Stdio 启动命令",
               children: (
-                <pre
-                  style={{
-                    margin: 0,
-                    padding: 8,
-                    borderRadius: token.borderRadiusSM,
-                    backgroundColor: token.colorBgLayout,
-                    overflowX: "auto",
-                  }}
-                >
-                  {DEMO_CLI_COMMANDS.mcpJson}
-                </pre>
+                <Typography.Text code style={{ whiteSpace: "pre-wrap", wordBreak: "break-all" }}>
+                  {DEMO_CLI_COMMANDS.stdioCmd}
+                </Typography.Text>
               ),
             },
           ]}
@@ -143,7 +135,7 @@ function McpConnectCardDemo() {
 
 export function V311McpSettingsScene() {
   const { token } = theme.useToken();
-  const [probeMode, setProbeMode] = useState<"概念" | "原段">("概念");
+  const [probeMode, setProbeMode] = useState<"概念" | "片段">("概念");
   const [queryText, setQueryText] = useState("串行写队列");
 
   return (
@@ -178,13 +170,13 @@ export function V311McpSettingsScene() {
       >
         <Card
           size="small"
-          title="助手视角试查"
+          title="检索测试"
           extra={
             <Segmented
               size="small"
               value={probeMode}
-              options={["概念", "原段"]}
-              onChange={(val) => setProbeMode(val as "概念" | "原段")}
+              options={["概念", "片段"]}
+              onChange={(val) => setProbeMode(val as "概念" | "片段")}
             />
           }
         >
@@ -193,9 +185,9 @@ export function V311McpSettingsScene() {
               <Input
                 value={queryText}
                 onChange={(e) => setQueryText(e.target.value)}
-                placeholder={probeMode === "概念" ? "输入概念名或关键词" : "输入检索问题或编号"}
+                placeholder={probeMode === "概念" ? "输入概念名称或关键词" : "输入关键词或问题"}
               />
-              <Button type="primary">立即试查</Button>
+              <Button type="primary">测试检索</Button>
             </div>
 
             <div
@@ -208,7 +200,7 @@ export function V311McpSettingsScene() {
               <div className="flex flex-col gap-0.5">
                 <div className="flex items-center gap-2">
                   <span
-                    aria-label="出处已变更"
+                    aria-label="来源已变更"
                     style={{
                       display: "inline-block",
                       width: 6,
@@ -221,16 +213,18 @@ export function V311McpSettingsScene() {
                     {probeMode === "概念" ? "串行写队列" : "存储与并发约定 · L46"}
                   </Typography.Text>
                   <Typography.Text type="secondary" className="micro">
-                    {probeMode === "概念" ? "出处已变更" : "精准匹配"}
+                    {probeMode === "概念" ? "来源已变更" : "精确匹配"}
                   </Typography.Text>
                 </div>
                 <Typography.Text type="secondary">
                   所有正式知识落盘经单一串行队列原子执行，防止并发覆盖。
                 </Typography.Text>
               </div>
-              <Typography.Text type="secondary" className="micro shrink-0">
-                1
-              </Typography.Text>
+              <Tooltip title="命中条数">
+                <Typography.Text type="secondary" className="micro shrink-0">
+                  1
+                </Typography.Text>
+              </Tooltip>
             </div>
           </div>
         </Card>

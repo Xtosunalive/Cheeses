@@ -27,7 +27,7 @@ function EvidenceDiffPane({
           <div className="flex items-center gap-2">
             {!refreshed ? (
               <span
-                aria-label="出处已变更"
+                aria-label="来源已变更"
                 style={{
                   display: "inline-block",
                   width: 6,
@@ -46,7 +46,7 @@ function EvidenceDiffPane({
           {!refreshed ? (
             <div className="flex items-center gap-2">
               <Button size="small" type="primary" onClick={onRefresh}>
-                更新定位
+                同步引用
               </Button>
               <Button size="small" onClick={onToggleDraft}>
                 重新生成简介
@@ -54,7 +54,7 @@ function EvidenceDiffPane({
             </div>
           ) : (
             <Typography.Text type="secondary" className="micro">
-              已同步至当前原文
+              已是最新
             </Typography.Text>
           )}
         </div>
@@ -69,7 +69,7 @@ function EvidenceDiffPane({
               }}
             >
               <Typography.Text type="secondary" className="micro">
-                原存档摘录 · {DEMO_DRIFT_DIFF.oldLocator}
+                原引用内容 · {DEMO_DRIFT_DIFF.oldLocator}
               </Typography.Text>
               <Typography.Text>{DEMO_DRIFT_DIFF.oldExcerpt}</Typography.Text>
             </div>
@@ -99,9 +99,9 @@ function EvidenceDiffPane({
             }}
           >
             <div className="flex items-center justify-between gap-2">
-              <Typography.Text strong>简介候选草稿</Typography.Text>
+              <Typography.Text strong>建议简介</Typography.Text>
               <Button size="small" type="primary" onClick={onAcceptDraft}>
-                采用并保存
+                应用并保存
               </Button>
             </div>
             <Typography.Text>{DEMO_DRIFT_DIFF.refreshedSummaryDraft}</Typography.Text>
@@ -115,7 +115,7 @@ function EvidenceDiffPane({
       >
         <div className="flex items-center gap-2">
           <span
-            aria-label="出处已删"
+            aria-label="来源已删除"
             style={{
               display: "inline-block",
               width: 6,
@@ -126,11 +126,11 @@ function EvidenceDiffPane({
           />
           <Typography.Text>归档/旧并发草稿.md · L18</Typography.Text>
           <Typography.Text type="secondary" className="micro">
-            出处已删
+            来源已删除
           </Typography.Text>
         </div>
-        <Tooltip title="编辑概念以移除失效出处">
-          <Button size="small" type="text" icon={<Pencil />} aria-label="编辑" />
+        <Tooltip title="编辑并移除失效来源">
+          <Button size="small" type="text" icon={<Pencil />} aria-label="编辑失效来源" />
         </Tooltip>
       </div>
     </div>
@@ -139,7 +139,7 @@ function EvidenceDiffPane({
 
 function RecordsPane() {
   const { token } = theme.useToken();
-  const [recordFilter, setRecordFilter] = useState<"全部" | "动态" | "运行">("全部");
+  const [recordFilter, setRecordFilter] = useState<"全部" | "变更" | "调用">("全部");
   const filteredRecords =
     recordFilter === "全部"
       ? DEMO_CONCEPT_RECORDS
@@ -151,12 +151,14 @@ function RecordsPane() {
         <Segmented
           size="small"
           value={recordFilter}
-          options={["全部", "动态", "运行"]}
-          onChange={(val) => setRecordFilter(val as "全部" | "动态" | "运行")}
+          options={["全部", "变更", "调用"]}
+          onChange={(val) => setRecordFilter(val as "全部" | "变更" | "调用")}
         />
-        <Typography.Text type="secondary" className="micro">
-          {filteredRecords.length}
-        </Typography.Text>
+        <Tooltip title="记录条数">
+          <Typography.Text type="secondary" className="micro">
+            {filteredRecords.length}
+          </Typography.Text>
+        </Tooltip>
       </div>
       <div className="flex flex-col gap-2">
         {filteredRecords.map((item) => (
@@ -200,7 +202,7 @@ export function V311ConceptDetailScene() {
           <div className="flex items-center gap-2">
             {!refreshed ? (
               <span
-                aria-label="出处已变更"
+                aria-label="来源已变更"
                 style={{
                   display: "inline-block",
                   width: 8,
@@ -241,7 +243,7 @@ export function V311ConceptDetailScene() {
           },
           {
             key: "assets",
-            label: "关联资料",
+            label: "关联来源",
             children: (
               <EvidenceDiffPane
                 refreshed={refreshed}
@@ -255,12 +257,12 @@ export function V311ConceptDetailScene() {
           {
             key: "properties",
             label: "属性",
-            children: <Typography.Text type="secondary">自由键值属性</Typography.Text>,
+            children: <Typography.Text type="secondary">自定义属性</Typography.Text>,
           },
           {
             key: "graph",
             label: "图谱",
-            children: <Typography.Text type="secondary">局部关系图谱</Typography.Text>,
+            children: <Typography.Text type="secondary">相关概念关系图</Typography.Text>,
           },
           { key: "records", label: "记录", children: <RecordsPane /> },
         ]}

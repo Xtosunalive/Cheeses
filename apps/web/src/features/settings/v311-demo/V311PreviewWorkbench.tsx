@@ -7,16 +7,16 @@ import { V311McpSettingsScene } from "./V311McpSettingsScene";
 
 export type V311PreviewScene = "concept-list" | "concept-detail" | "settings-mcp";
 
-export interface V311PreviewWorkbenchProps {
+interface V311PreviewWorkbenchProps {
   readonly initialScene?: V311PreviewScene;
   readonly isDark: boolean;
   readonly onToggleDark: () => void;
 }
 
 const SCENE_OPTIONS: Array<{ label: string; value: V311PreviewScene }> = [
-  { label: "概念列表与浮卡", value: "concept-list" },
-  { label: "详情保鲜与记录", value: "concept-detail" },
-  { label: "设置 · MCP", value: "settings-mcp" },
+  { label: "概念列表", value: "concept-list" },
+  { label: "概念详情", value: "concept-detail" },
+  { label: "MCP 设置", value: "settings-mcp" },
 ];
 
 const RAIL_ITEMS: Array<{ id: string; label: string; icon: ReactNode; scene?: V311PreviewScene }> =
@@ -35,6 +35,7 @@ export function V311PreviewWorkbench({
   const { token } = theme.useToken();
   const [scene, setScene] = useState<V311PreviewScene>(initialScene);
   const activeRailId = scene === "settings-mcp" ? "settings" : "glossary";
+  const pageTitle = scene === "settings-mcp" ? "MCP 设置" : "概念库";
 
   return (
     <div
@@ -49,7 +50,7 @@ export function V311PreviewWorkbench({
         }}
       >
         <Typography.Title level={5} style={{ margin: 0 }}>
-          界面预览
+          {pageTitle}
         </Typography.Title>
 
         <Segmented

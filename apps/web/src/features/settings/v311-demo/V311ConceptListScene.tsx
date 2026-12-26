@@ -8,7 +8,7 @@ function FreshnessDot({ freshness }: { readonly freshness: DemoFreshness }) {
   if (freshness === "fresh") return null;
   const isDeleted = freshness === "deleted";
   const color = isDeleted ? token.colorError : token.colorWarning;
-  const label = isDeleted ? "出处已删" : "出处已变更";
+  const label = isDeleted ? "来源已删除" : "来源已变更";
   return (
     <Tooltip title={label}>
       <span
@@ -90,15 +90,17 @@ export function V311ConceptListScene() {
           </div>
 
           <div className="flex items-center gap-2">
-            <Typography.Text type="secondary">仅看需更新</Typography.Text>
-            <Typography.Text type="secondary" className="micro">
-              {outdatedCount}
-            </Typography.Text>
+            <Typography.Text type="secondary">仅看待更新</Typography.Text>
+            <Tooltip title="待更新概念数">
+              <Typography.Text type="secondary" className="micro">
+                {outdatedCount}
+              </Typography.Text>
+            </Tooltip>
             <Switch
               size="small"
               checked={onlyOutdated}
               onChange={setOnlyOutdated}
-              aria-label="仅看需更新"
+              aria-label="仅看待更新"
             />
           </div>
         </div>
@@ -129,16 +131,18 @@ export function V311ConceptListScene() {
                     {item.sourcePath}
                   </Typography.Text>
                 </div>
-                <Typography.Text type="secondary" className="micro shrink-0">
-                  {item.evidenceCount}
-                </Typography.Text>
+                <Tooltip title="关联来源数">
+                  <Typography.Text type="secondary" className="micro shrink-0">
+                    {item.evidenceCount}
+                  </Typography.Text>
+                </Tooltip>
               </div>
             ))}
           </div>
 
           <Card
             size="small"
-            title="阅读浮卡示意"
+            title="快速预览"
             style={{
               alignSelf: "start",
               borderColor: token.colorBorderSecondary,
@@ -149,7 +153,7 @@ export function V311ConceptListScene() {
                 <FreshnessDot freshness="changed" />
                 <Typography.Text strong>串行写队列</Typography.Text>
                 <Typography.Text type="secondary" className="micro">
-                  出处已变更
+                  来源已变更
                 </Typography.Text>
               </div>
               <Typography.Text type="secondary">
