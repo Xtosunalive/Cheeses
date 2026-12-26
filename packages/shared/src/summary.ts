@@ -54,3 +54,17 @@ export const PassageSummaryQuerySchema = z.strictObject({
   detail_level: ContextLayerDetailLevelSchema.optional().default("l1"),
 });
 export type PassageSummaryQuery = z.infer<typeof PassageSummaryQuerySchema>;
+
+export const GeneratePassageSummaryRequestSchema = z.strictObject({
+  detail_level: ContextLayerDetailLevelSchema.optional().default("l1"),
+  force: z.boolean().optional().default(false),
+});
+export type GeneratePassageSummaryRequest = z.infer<typeof GeneratePassageSummaryRequestSchema>;
+
+export const GenerateDocumentSummaryAtLineRequestSchema = z.strictObject({
+  line: z.coerce.number().int().min(1),
+  force: z.boolean().optional().default(false),
+});
+export type GenerateDocumentSummaryAtLineRequest = z.infer<
+  typeof GenerateDocumentSummaryAtLineRequestSchema
+>;

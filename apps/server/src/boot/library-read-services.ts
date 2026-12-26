@@ -115,6 +115,8 @@ export function createLibraryReadServices(deps: {
     vectors,
     store,
     localSecurity,
+    piiGuard: ai.piiGuard,
+    libraryId,
   });
 
   const passagesStack = createPassagesStack(
@@ -150,6 +152,7 @@ export function createLibraryReadServices(deps: {
     vectors,
     embeddingQueue,
     summaryProjection: summaryServices.summaryProjection,
+    summaryOnDemand: summaryServices.summaryOnDemand,
     search,
     mcp,
     backup,

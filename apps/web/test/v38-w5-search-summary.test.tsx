@@ -5,9 +5,9 @@ import { SearchPassagePreviewPanel } from "@/features/search/SearchPassagePrevie
 import { SearchWorkbenchView } from "@/features/search/SearchWorkbenchView";
 import { useSearchWorkbench } from "@/features/search/useSearchWorkbench";
 import { apiClient } from "@/lib/api-client";
+import { bumpLibraryGeneration } from "@/lib/api-client-core";
 import { passagesApiClient } from "@/lib/api-client-passages";
 import { v38ApiClient } from "@/lib/api-client-v38";
-import { ToastApiBinding } from "@/lib/toast";
 import type {
   ContextLayerSummary,
   PassageRecord,
@@ -16,7 +16,6 @@ import type {
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { App as AntApp } from "antd";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createInteractiveQueryClient, setupDomShims } from "./helpers/ui-test-utils";
 
@@ -71,10 +70,20 @@ vi.mock("@/lib/api-client-v38", async (importOriginal) => {
   return {
     ...actual,
     v38ApiClient: {
-      getPassageSummary: vi.fn(),
+      generatePassageSummary: vi.fn(),
     },
   };
 });
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
 
 function makePassage(overrides: Partial<PassageRecord> = {}): PassageRecord {
   return {
@@ -134,7 +143,7 @@ function makeSummary(overrides: Partial<ContextLayerSummary> = {}): ContextLayer
   };
 }
 
-describe("v3.8 W5 搜索路由标识、向量降级提示与 L0/L1 折叠摘要", () => {
+describe("v3.8–v3.10 W3 搜索路由标识、向量降级提示与按需 AI 折叠摘要", () => {
   beforeEach(() => {
     setupDomShims();
   });
@@ -160,12 +169,10 @@ describe("v3.8 W5 搜索路由标识、向量降级提示与 L0/L1 折叠摘要"
       </QueryClientProvider>,
     );
 
-    const ftsBadge = screen.getByTestId("passage-recall-source-p-fts");
-    expect(ftsBadge.textContent).toBe("精准匹配");
-    const semBadge = screen.getByTestId("passage-recall-source-p-sem");
-    expect(semBadge.textContent).toBe("语义补全");
+    expect(screen.getByTestId("passage-recall-source-p-fts").textContent).toBe("精准匹配");
+    expect(screen.getByTestId("passage-recall-source-p-sem").textContent).toBe("语义补全");
     expect(screen.queryByTestId("passage-recall-source-p-plain")).toBeNull();
-    expect(v38ApiClient.getPassageSummary).not.toHaveBeenCalled();
+    expect(v38ApiClient.generatePassageSummary).not.toHaveBeenCalled();
 
     const fullText = document.body.textContent ?? "";
     expect(fullText).not.toMatch(/cosine|RRF|similarity|0\.\d{2}/i);
@@ -299,14 +306,20 @@ describe("v3.8 W5 搜索路由标识、向量降级提示与 L0/L1 折叠摘要"
     });
   });
 
-  it("loads summary lazily on expand, stops card selection bubbling, and renders ready L0/L1/gaps/citations", async () => {
+  it("generates summary lazily on expand, supports force regenerate, stops card selection bubbling, and renders citations", async () => {
     const qc = createInteractiveQueryClient();
     const onSelect = vi.fn();
     const onOpenDocument = vi.fn();
     const passage = makePassage({ passage_id: "p-ready", recall_source: "semantic" });
-    vi.mocked(v38ApiClient.getPassageSummary).mockResolvedValueOnce(
-      makeSummary({ passage_id: "p-ready" }),
-    );
+    vi.mocked(v38ApiClient.generatePassageSummary)
+      .mockResolvedValueOnce(makeSummary({ passage_id: "p-ready" }))
+      .mockResolvedValueOnce(
+        makeSummary({
+          passage_id: "p-ready",
+          l0: "重新生成的 L0 摘要",
+          l1_facts: ["重新生成的要点一"],
+        }),
+      );
 
     const user = userEvent.setup();
     render(
@@ -315,7 +328,7 @@ describe("v3.8 W5 搜索路由标识、向量降级提示与 L0/L1 折叠摘要"
       </QueryClientProvider>,
     );
 
-    expect(v38ApiClient.getPassageSummary).not.toHaveBeenCalled();
+    expect(v38ApiClient.generatePassageSummary).not.toHaveBeenCalled();
     expect(screen.queryByTestId("passage-summary-ready-p-ready")).toBeNull();
 
     await user.click(screen.getByTestId("passage-summary-trigger-p-ready"));
@@ -323,8 +336,12 @@ describe("v3.8 W5 搜索路由标识、向量降级提示与 L0/L1 折叠摘要"
     await waitFor(() => {
       expect(screen.getByTestId("passage-summary-ready-p-ready")).toBeTruthy();
     });
-    expect(v38ApiClient.getPassageSummary).toHaveBeenCalledTimes(1);
-    expect(v38ApiClient.getPassageSummary).toHaveBeenCalledWith("p-ready", "l1");
+    expect(v38ApiClient.generatePassageSummary).toHaveBeenCalledTimes(1);
+    expect(v38ApiClient.generatePassageSummary).toHaveBeenCalledWith(
+      "p-ready",
+      { detail_level: "l1", force: false },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
     expect(onSelect).not.toHaveBeenCalled();
 
     expect(screen.getByText("P18 重复出票根因为任务重发，关闭重发后十次复验通过。")).toBeTruthy();
@@ -337,26 +354,30 @@ describe("v3.8 W5 搜索路由标识、向量降级提示与 L0/L1 折叠摘要"
 
     await user.click(mainCite0);
     expect(onOpenDocument).toHaveBeenCalledWith("doc-1", 14);
+
+    // 点击纯图标「重新生成」按钮触发 force: true
+    const regenBtn = screen.getByTestId("passage-summary-regenerate-p-ready");
+    expect(regenBtn.getAttribute("aria-label")).toBe("重新生成");
+    await user.click(regenBtn);
+
+    await waitFor(() => {
+      expect(screen.getByText("重新生成的 L0 摘要")).toBeTruthy();
+    });
+    expect(v38ApiClient.generatePassageSummary).toHaveBeenLastCalledWith(
+      "p-ready",
+      { detail_level: "l1", force: true },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
   });
 
-  it("renders loading and network error states with retry refetch", async () => {
-    const qc = createInteractiveQueryClient();
-    let resolvePending: ((val: ContextLayerSummary) => void) | undefined;
-    vi.mocked(v38ApiClient.getPassageSummary)
+  it("renders loading and network error states with force: true retry", async () => {
+    const pending = deferred<ContextLayerSummary>();
+    vi.mocked(v38ApiClient.generatePassageSummary)
       .mockRejectedValueOnce(new Error("网络异常"))
-      .mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            resolvePending = resolve;
-          }),
-      );
+      .mockReturnValueOnce(pending.promise);
 
     const user = userEvent.setup();
-    render(
-      <QueryClientProvider client={qc}>
-        <PassageSummaryCollapse passageId="p-err" onOpenDocument={vi.fn()} />
-      </QueryClientProvider>,
-    );
+    render(<PassageSummaryCollapse passageId="p-err" onOpenDocument={vi.fn()} />);
 
     await user.click(screen.getByTestId("passage-summary-trigger-p-err"));
     await waitFor(() => {
@@ -365,19 +386,25 @@ describe("v3.8 W5 搜索路由标识、向量降级提示与 L0/L1 折叠摘要"
 
     await user.click(screen.getByTestId("passage-summary-retry-query-p-err"));
     await waitFor(() => {
-      expect(screen.getByTestId("passage-summary-loading-p-err")).toBeTruthy();
+      expect(screen.getByTestId("passage-summary-generating-p-err")).toBeTruthy();
     });
-    expect(screen.getByText("正在加载摘要，不影响查看原文")).toBeTruthy();
+    expect(screen.getByText("正在生成摘要，不影响查看原文")).toBeTruthy();
+    expect(v38ApiClient.generatePassageSummary).toHaveBeenLastCalledWith(
+      "p-err",
+      { detail_level: "l1", force: true },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
 
     await act(async () => {
-      resolvePending?.(makeSummary({ passage_id: "p-err", status: "ready" }));
+      pending.resolve(makeSummary({ passage_id: "p-err", status: "ready" }));
+      await pending.promise;
     });
     await waitFor(() => {
       expect(screen.getByTestId("passage-summary-ready-p-err")).toBeTruthy();
     });
   });
 
-  it("renders not_generated, generating, failed (with retry), no_match, and unauthorized states", async () => {
+  it("renders not_generated, generating, failed (with force retry), no_match, and unauthorized states", async () => {
     const user = userEvent.setup();
 
     const simpleCases: Array<{
@@ -402,19 +429,18 @@ describe("v3.8 W5 搜索路由标识、向量降级提示与 L0/L1 折叠摘要"
         id: "p-nm",
         status: "no_match",
         testId: "passage-summary-no-match-p-nm",
-        text: "暂无匹配摘要",
+        text: "当前文档已排除或暂无匹配摘要",
       },
       {
         id: "p-unauth",
         status: "unauthorized",
         testId: "passage-summary-unauthorized-p-unauth",
-        text: "未开启自动摘要或无权限查看",
+        text: "未配置对话模型，请先在「设置 → 模型与索引」中配置",
       },
     ];
 
     for (const item of simpleCases) {
-      const qc = createInteractiveQueryClient();
-      vi.mocked(v38ApiClient.getPassageSummary).mockResolvedValueOnce(
+      vi.mocked(v38ApiClient.generatePassageSummary).mockResolvedValueOnce(
         makeSummary({
           passage_id: item.id,
           status: item.status,
@@ -423,19 +449,14 @@ describe("v3.8 W5 搜索路由标识、向量降级提示与 L0/L1 折叠摘要"
           citations: [],
         }),
       );
-      render(
-        <QueryClientProvider client={qc}>
-          <PassageSummaryCollapse passageId={item.id} onOpenDocument={vi.fn()} />
-        </QueryClientProvider>,
-      );
+      render(<PassageSummaryCollapse passageId={item.id} onOpenDocument={vi.fn()} />);
       await user.click(screen.getByTestId(`passage-summary-trigger-${item.id}`));
       const el = await screen.findByTestId(item.testId);
       expect(el.textContent).toContain(item.text);
       cleanup();
     }
 
-    const qcFail = createInteractiveQueryClient();
-    vi.mocked(v38ApiClient.getPassageSummary)
+    vi.mocked(v38ApiClient.generatePassageSummary)
       .mockResolvedValueOnce(
         makeSummary({
           passage_id: "p-fail",
@@ -447,13 +468,9 @@ describe("v3.8 W5 搜索路由标识、向量降级提示与 L0/L1 折叠摘要"
           error_message: "上游模型超时",
         }),
       )
-      .mockResolvedValueOnce(makeSummary({ passage_id: "p-fail", status: "generating" }));
+      .mockResolvedValueOnce(makeSummary({ passage_id: "p-fail", status: "ready" }));
 
-    render(
-      <QueryClientProvider client={qcFail}>
-        <PassageSummaryCollapse passageId="p-fail" onOpenDocument={vi.fn()} />
-      </QueryClientProvider>,
-    );
+    render(<PassageSummaryCollapse passageId="p-fail" onOpenDocument={vi.fn()} />);
 
     await user.click(screen.getByTestId("passage-summary-trigger-p-fail"));
     const failAlert = await screen.findByTestId("passage-summary-failed-p-fail");
@@ -461,24 +478,25 @@ describe("v3.8 W5 搜索路由标识、向量降级提示与 L0/L1 折叠摘要"
 
     await user.click(screen.getByTestId("passage-summary-retry-failed-p-fail"));
     await waitFor(() => {
-      expect(
-        vi.mocked(v38ApiClient.getPassageSummary).mock.calls.filter(([id]) => id === "p-fail"),
-      ).toHaveLength(2);
+      expect(v38ApiClient.generatePassageSummary).toHaveBeenLastCalledWith(
+        "p-fail",
+        { detail_level: "l1", force: true },
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      );
     });
     await waitFor(() => {
-      expect(screen.getByTestId("passage-summary-generating-p-fail")).toBeTruthy();
+      expect(screen.getByTestId("passage-summary-ready-p-fail")).toBeTruthy();
     });
     expect(apiClient.getDocumentDetail).not.toHaveBeenCalled();
   });
 
-  it("resets summary collapse state when switching passages in SearchPassagePreviewPanel", async () => {
+  it("resets summary collapse state and discards late responses when switching passages or libraries", async () => {
     const qc = createInteractiveQueryClient();
     const passageA = makePassage({ passage_id: "p-A", document_id: "doc-A" });
     const passageB = makePassage({ passage_id: "p-B", document_id: "doc-B" });
+    const slowA = deferred<ContextLayerSummary>();
 
-    vi.mocked(v38ApiClient.getPassageSummary).mockResolvedValueOnce(
-      makeSummary({ passage_id: "p-A", l0: "原段 A 专属摘要" }),
-    );
+    vi.mocked(v38ApiClient.generatePassageSummary).mockReturnValueOnce(slowA.promise);
 
     const user = userEvent.setup();
     const { rerender } = render(
@@ -489,7 +507,7 @@ describe("v3.8 W5 搜索路由标识、向量降级提示与 L0/L1 折叠摘要"
 
     await user.click(screen.getByTestId("passage-summary-trigger-p-A"));
     await waitFor(() => {
-      expect(screen.getByText("原段 A 专属摘要")).toBeTruthy();
+      expect(screen.getByTestId("passage-summary-generating-p-A")).toBeTruthy();
     });
 
     rerender(
@@ -498,10 +516,26 @@ describe("v3.8 W5 搜索路由标识、向量降级提示与 L0/L1 折叠摘要"
       </QueryClientProvider>,
     );
 
-    expect(screen.queryByText("原段 A 专属摘要")).toBeNull();
+    await act(async () => {
+      slowA.resolve(makeSummary({ passage_id: "p-A", l0: "原段 A 迟到摘要" }));
+      await slowA.promise;
+    });
+
+    expect(screen.queryByText("原段 A 迟到摘要")).toBeNull();
     expect(screen.getByTestId("passage-summary-trigger-p-B")).toBeTruthy();
     expect(screen.queryByTestId("passage-summary-ready-p-B")).toBeNull();
-    expect(v38ApiClient.getPassageSummary).toHaveBeenCalledTimes(1);
+    expect(v38ApiClient.generatePassageSummary).toHaveBeenCalledTimes(1);
+
+    // 切库后旧库迟到响应同样丢弃
+    const slowB = deferred<ContextLayerSummary>();
+    vi.mocked(v38ApiClient.generatePassageSummary).mockReturnValueOnce(slowB.promise);
+    await user.click(screen.getByTestId("passage-summary-trigger-p-B"));
+    bumpLibraryGeneration();
+    await act(async () => {
+      slowB.resolve(makeSummary({ passage_id: "p-B", l0: "旧库原段 B 摘要" }));
+      await slowB.promise;
+    });
+    expect(screen.queryByText("旧库原段 B 摘要")).toBeNull();
   });
 
   it("still displays search-vector-degraded-alert on zero FTS hits when degradedReason is embedding_endpoint_unreachable", async () => {
@@ -530,16 +564,21 @@ describe("v3.8 W5 搜索路由标识、向量降级提示与 L0/L1 折叠摘要"
     expect(screen.queryByTestId("search-passages-section")).toBeNull();
   });
 
-  it("localizes raw backend summary error codes like AI_ENDPOINT_ERROR (502) and pii_blocked into Chinese", async () => {
+  it("localizes all raw backend summary error codes into readable Chinese without retired queue/consent jargon", async () => {
     const errorCases = [
-      { raw: "AI_ENDPOINT_ERROR (502)", expected: "摘要模型接口返回错误" },
+      { raw: "AI_ENDPOINT_ERROR (502)", expected: "对话模型接口返回错误" },
+      { raw: "AI_ENDPOINT_UNREACHABLE", expected: "无法连接到对话模型服务" },
+      { raw: "AI_ENDPOINT_TIMEOUT", expected: "对话模型响应超时" },
       { raw: "pii_blocked", expected: "命中隐私保护规则" },
+      { raw: "pii_guard_failed", expected: "隐私脱敏检查异常" },
+      { raw: "source_mismatch", expected: "原文已发生变动" },
+      { raw: "summary_generation_failed", expected: "摘要生成失败" },
       { raw: "invalid_summary_output:bad_json", expected: "返回格式不符合要求" },
+      { raw: "unexpected_snake_case_error", expected: "摘要生成失败" },
     ] as const;
 
     for (const { raw, expected } of errorCases) {
-      const qc = createInteractiveQueryClient();
-      vi.mocked(v38ApiClient.getPassageSummary).mockResolvedValueOnce(
+      vi.mocked(v38ApiClient.generatePassageSummary).mockResolvedValueOnce(
         makeSummary({
           passage_id: `p-err-${raw}`,
           document_id: "doc-err",
@@ -551,18 +590,15 @@ describe("v3.8 W5 搜索路由标识、向量降级提示与 L0/L1 折叠摘要"
         }),
       );
       const user = userEvent.setup();
-      render(
-        <QueryClientProvider client={qc}>
-          <PassageSummaryCollapse passageId={`p-err-${raw}`} onOpenDocument={vi.fn()} />
-        </QueryClientProvider>,
-      );
+      render(<PassageSummaryCollapse passageId={`p-err-${raw}`} onOpenDocument={vi.fn()} />);
 
       await user.click(screen.getByTestId(`passage-summary-trigger-p-err-${raw}`));
       const alert = await screen.findByTestId(`passage-summary-failed-p-err-${raw}`);
-      expect(alert.textContent).toContain(expected);
-      expect(alert.textContent).not.toContain("AI_ENDPOINT_ERROR");
-      expect(alert.textContent).not.toContain("pii_blocked");
-      expect(alert.textContent).not.toContain("invalid_summary_output");
+      const text = alert.textContent ?? "";
+      expect(text).toContain(expected);
+      expect(text).not.toMatch(/[a-z]+_[a-z_]+|[A-Z]{2,}_[A-Z_]+/);
+      expect(text).not.toContain("后台摘要队列");
+      expect(text).not.toContain("摘要许可");
 
       cleanup();
       vi.clearAllMocks();

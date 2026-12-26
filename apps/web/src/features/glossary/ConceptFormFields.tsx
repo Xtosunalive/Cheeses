@@ -1,8 +1,8 @@
-import { MAX_KEY_POINTS, MAX_SUMMARY_LENGTH, MIN_KEY_POINTS } from "@cheeses/shared";
+import { MAX_KEY_POINTS, MIN_KEY_POINTS } from "@cheeses/shared";
 import { AutoComplete, Button, Input, Tag, Tooltip, theme } from "antd";
 import { Plus, Trash2, X } from "lucide-react";
 import { useId, useRef, useState } from "react";
-import { RequiredMark, useFieldLabelStyle, useMutedStyle } from "./conceptFieldShared";
+import { SummaryFieldHeader, useFieldLabelStyle, useMutedStyle } from "./conceptFieldShared";
 import { type PropertyRow, nextRowId } from "./conceptFormLogic";
 
 export { type PropertyRow, validateAndBuildConceptInput } from "./conceptFormLogic";
@@ -12,32 +12,34 @@ export function SummaryField({
   onChange,
   disabled,
   testId,
+  generating,
+  showRegenerate,
+  onRegenerate,
+  regenerateTestId,
 }: {
   value: string;
   onChange: (next: string) => void;
   disabled?: boolean;
   testId?: string;
+  generating?: boolean;
+  showRegenerate?: boolean;
+  onRegenerate?: () => void;
+  regenerateTestId?: string;
 }) {
   const inputId = useId();
-  const labelStyle = useFieldLabelStyle();
-  const { token } = theme.useToken();
   const length = Array.from(value.trim()).length;
-  const overLimit = length > MAX_SUMMARY_LENGTH;
 
   return (
     <div className="space-y-1.5">
-      <div className="flex items-center justify-between gap-2">
-        <label htmlFor={inputId} className="font-medium" style={labelStyle}>
-          简介
-          <RequiredMark />
-        </label>
-        <span
-          className="tabular-nums"
-          style={{ color: overLimit ? token.colorError : token.colorTextTertiary }}
-        >
-          {length} / {MAX_SUMMARY_LENGTH} 字
-        </span>
-      </div>
+      <SummaryFieldHeader
+        inputId={inputId}
+        length={length}
+        generating={generating}
+        showRegenerate={showRegenerate}
+        onRegenerate={onRegenerate}
+        disabled={disabled}
+        regenerateTestId={regenerateTestId}
+      />
       <Input.TextArea
         id={inputId}
         value={value}

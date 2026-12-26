@@ -8,7 +8,7 @@ import { computePiiPolicyHash } from "../../apps/server/src/domains/ai/watermark
 import { SUMMARY_PROMPT_VERSION } from "../../apps/server/src/domains/summary/summary-pure.js";
 import { API_PATHS } from "../../packages/shared/src/index.js";
 import { expect, startIsolatedFullStack, test } from "./browser-helpers.js";
-import { getDocumentsTreeViaApi, scanLibraryViaApi } from "./fixtures.js";
+import { addIgnorePathViaApi, getDocumentsTreeViaApi, scanLibraryViaApi } from "./fixtures.js";
 
 const EXPECTED_L0 = "L0自动摘要：排练厅幂等键与重试窗口核心说明";
 
@@ -143,8 +143,11 @@ test.describe("cheeses v3.9 W3 L0 简介预填浏览器冒烟（ADR-129 / AC-R2-
     });
 
     try {
-      await scanLibraryViaApi(stack.apiBaseUrl, stack.vault);
-      const tree = await getDocumentsTreeViaApi(stack.apiBaseUrl, stack.vault);
+      await addIgnorePathViaApi(stack.apiBaseUrl, stack.vault, { path_prefix: "other/" });
+      await scanLibraryViaApi(stack.apiBaseUrl);
+      const tree = await getDocumentsTreeViaApi(stack.apiBaseUrl, stack.vault, {
+        include_blacklisted: true,
+      });
       const readyDoc = tree.items.find((item) => item.relative_path.endsWith("idempotency.md"));
       const noL0Doc = tree.items.find((item) => item.relative_path.endsWith("no-summary.md"));
       expect(readyDoc).toBeTruthy();

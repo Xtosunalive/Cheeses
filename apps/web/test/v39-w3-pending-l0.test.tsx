@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 import { PendingConceptDetail } from "@/features/glossary/PendingConceptDetail";
 import { ApiClientError, apiClient } from "@/lib/api-client";
+import { v38ApiClient } from "@/lib/api-client-v38";
 import { queryKeys } from "@/lib/query-keys";
 import { ToastApiBinding } from "@/lib/toast";
-import type { PendingConceptDetailResponse } from "@cheeses/shared";
+import type { ContextLayerSummary, PendingConceptDetailResponse } from "@cheeses/shared";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App as AntApp } from "antd";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -32,6 +33,22 @@ vi.mock("@/lib/api-client", () => ({
   },
 }));
 
+vi.mock("@/lib/api-client-v38", () => ({
+  v38ApiClient: {
+    generateDocumentSummaryAtLine: vi.fn(),
+  },
+}));
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 function makePendingDetail(
   overrides: Partial<PendingConceptDetailResponse> = {},
 ): PendingConceptDetailResponse {
@@ -55,7 +72,24 @@ function makePendingDetail(
   };
 }
 
-describe("v3.9 W3 PendingConceptDetail L0 简介预填与防覆盖", () => {
+function makeSummaryResponse(overrides: Partial<ContextLayerSummary> = {}): ContextLayerSummary {
+  return {
+    passage_id: "p-1",
+    document_id: "doc-1",
+    relative_path: "notes/a.md",
+    start_line: 12,
+    end_line: 15,
+    content_hash: "sha256:a",
+    passage_hash: "sha256:p1",
+    status: "ready",
+    l0: "按需生成的 L0 简介",
+    l1_facts: [],
+    citations: [],
+    ...overrides,
+  };
+}
+
+describe("v3.9–v3.10 W3 PendingConceptDetail 按需 L0 简介预填、打字作废与重新生成", () => {
   beforeEach(() => {
     setupDomShims();
     vi.clearAllMocks();
@@ -65,15 +99,31 @@ describe("v3.9 W3 PendingConceptDetail L0 简介预填与防覆盖", () => {
     cleanup();
   });
 
-  it("后端带回 L0 draft_summary 时预填简介，且要点留空可直接确认", async () => {
+  it("后端带回 L0 draft_summary 时立即预填且不自动发 generate，支持点击重新生成（force: true）", async () => {
     vi.mocked(apiClient.getPendingConceptDetail).mockResolvedValue(
-      makePendingDetail({ draft_summary: "确保重复执行结果一致的接口语义。" }),
+      makePendingDetail({
+        draft_summary: "确保重复执行结果一致的接口语义。",
+        evidence: [
+          {
+            document_id: "doc-1",
+            relative_path: "notes/a.md",
+            content_hash: "sha256:a",
+            locator: "L12-L15",
+            excerpt: "幂等性确保重复请求不会产生额外副作用。",
+            source_exists: true,
+            source_status: "synced",
+          },
+        ],
+      }),
+    );
+    vi.mocked(v38ApiClient.generateDocumentSummaryAtLine).mockResolvedValueOnce(
+      makeSummaryResponse({ l0: "重新生成的幂等性简介" }),
     );
     vi.mocked(apiClient.confirmConcept).mockResolvedValue({
       concept: {
         id: "c-idem",
         name: "幂等性",
-        summary: "确保重复执行结果一致的接口语义。",
+        summary: "重新生成的幂等性简介",
         key_points: [],
         aliases: [],
         tags: [],
@@ -112,6 +162,20 @@ describe("v3.9 W3 PendingConceptDetail L0 简介预填与防覆盖", () => {
       "pending-summary-input",
     )) as HTMLTextAreaElement;
     expect(summaryInput.value).toBe("确保重复执行结果一致的接口语义。");
+    expect(v38ApiClient.generateDocumentSummaryAtLine).not.toHaveBeenCalled();
+
+    const regenBtn = screen.getByTestId("pending-summary-regenerate");
+    expect(regenBtn.getAttribute("aria-label")).toBe("重新生成");
+    await user.click(regenBtn);
+
+    await waitFor(() => {
+      expect(summaryInput.value).toBe("重新生成的幂等性简介");
+    });
+    expect(v38ApiClient.generateDocumentSummaryAtLine).toHaveBeenCalledWith(
+      "doc-1",
+      { line: 12, force: true },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
 
     await user.click(screen.getByTestId("btn-confirm-concept"));
     await waitFor(() => {
@@ -120,17 +184,32 @@ describe("v3.9 W3 PendingConceptDetail L0 简介预填与防覆盖", () => {
     expect(vi.mocked(apiClient.confirmConcept).mock.calls[0]?.[0]).toEqual(
       expect.objectContaining({
         pending_key: "幂等性",
-        summary: "确保重复执行结果一致的接口语义。",
+        summary: "重新生成的幂等性简介",
         key_points: [],
       }),
     );
     expect(onConfirmed).toHaveBeenCalledWith("c-idem");
   });
 
-  it("用户手工修改简介后即使触发 query refetch 也绝不覆盖用户草稿", async () => {
-    vi.mocked(apiClient.getPendingConceptDetail)
-      .mockResolvedValueOnce(makePendingDetail({ draft_summary: "初始 L0 预填" }))
-      .mockResolvedValueOnce(makePendingDetail({ draft_summary: "后端刷新后的 L0" }));
+  it("draft_summary 为空时按可见首条出处自动按需生成，refetch 不重复触发且不覆盖用户打字", async () => {
+    const pendingGen = deferred<ContextLayerSummary>();
+    vi.mocked(apiClient.getPendingConceptDetail).mockResolvedValue(
+      makePendingDetail({
+        draft_summary: undefined,
+        evidence: [
+          {
+            document_id: "doc-1",
+            relative_path: "notes/a.md",
+            content_hash: "sha256:a",
+            locator: "L12-L15",
+            excerpt: "幂等性确保重复请求不会产生额外副作用。",
+            source_exists: true,
+            source_status: "synced",
+          },
+        ],
+      }),
+    );
+    vi.mocked(v38ApiClient.generateDocumentSummaryAtLine).mockReturnValueOnce(pendingGen.promise);
 
     const qc = createInteractiveQueryClient();
     const user = userEvent.setup();
@@ -149,10 +228,25 @@ describe("v3.9 W3 PendingConceptDetail L0 简介预填与防覆盖", () => {
       </QueryClientProvider>,
     );
 
-    const summaryInput = (await screen.findByTestId(
-      "pending-summary-input",
-    )) as HTMLTextAreaElement;
-    expect(summaryInput.value).toBe("初始 L0 预填");
+    await screen.findByTestId("pending-summary-input");
+    await waitFor(() => {
+      expect(v38ApiClient.generateDocumentSummaryAtLine).toHaveBeenCalledTimes(1);
+    });
+    expect(v38ApiClient.generateDocumentSummaryAtLine).toHaveBeenCalledWith(
+      "doc-1",
+      { line: 12, force: false },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    expect(screen.getByText("生成中…")).toBeTruthy();
+
+    await act(async () => {
+      pendingGen.resolve(makeSummaryResponse({ l0: "按需自动填入的简介" }));
+      await pendingGen.promise;
+    });
+
+    const summaryInput = screen.getByTestId("pending-summary-input") as HTMLTextAreaElement;
+    expect(summaryInput.value).toBe("按需自动填入的简介");
+    expect(screen.queryByText("生成中…")).toBeNull();
 
     await user.clear(summaryInput);
     await user.type(summaryInput, "用户手改后的简介");
@@ -161,16 +255,23 @@ describe("v3.9 W3 PendingConceptDetail L0 简介预填与防覆盖", () => {
     await waitFor(() => {
       expect(apiClient.getPendingConceptDetail).toHaveBeenCalledTimes(2);
     });
-
+    expect(v38ApiClient.generateDocumentSummaryAtLine).toHaveBeenCalledTimes(1);
     expect(summaryInput.value).toBe("用户手改后的简介");
   });
 
-  it("无 draft_summary 时自然留空不报错", async () => {
+  it("用户先打字立即作废在途按需生成，unauthorized/no_match 静默留空且隐藏重新生成按钮", async () => {
+    const slow = deferred<ContextLayerSummary>();
+    let capturedSignal: AbortSignal | undefined;
     vi.mocked(apiClient.getPendingConceptDetail).mockResolvedValue(
       makePendingDetail({ draft_summary: undefined }),
     );
-    const qc = createInteractiveQueryClient();
+    vi.mocked(v38ApiClient.generateDocumentSummaryAtLine).mockImplementation((_doc, _p, opts) => {
+      capturedSignal = opts?.signal;
+      return slow.promise;
+    });
 
+    const qc = createInteractiveQueryClient();
+    const user = userEvent.setup();
     render(
       <QueryClientProvider client={qc}>
         <AntApp>
@@ -188,8 +289,47 @@ describe("v3.9 W3 PendingConceptDetail L0 简介预填与防覆盖", () => {
     const summaryInput = (await screen.findByTestId(
       "pending-summary-input",
     )) as HTMLTextAreaElement;
-    expect(summaryInput.value).toBe("");
+    await user.type(summaryInput, "先手打字内容");
+    expect(capturedSignal?.aborted).toBe(true);
+
+    await act(async () => {
+      slow.resolve(makeSummaryResponse({ l0: "迟到的生成结果" }));
+      await slow.promise;
+    });
+    expect(summaryInput.value).toBe("先手打字内容");
+
+    cleanup();
+    vi.clearAllMocks();
+
+    vi.mocked(apiClient.getPendingConceptDetail).mockResolvedValue(
+      makePendingDetail({ draft_summary: undefined }),
+    );
+    vi.mocked(v38ApiClient.generateDocumentSummaryAtLine).mockResolvedValueOnce(
+      makeSummaryResponse({ status: "unauthorized", l0: null }),
+    );
+    render(
+      <QueryClientProvider client={createInteractiveQueryClient()}>
+        <AntApp>
+          <ToastApiBinding />
+          <PendingConceptDetail
+            pendingKey="幂等性"
+            onConfirmed={vi.fn()}
+            onRejected={vi.fn()}
+            onOpenDocument={vi.fn()}
+          />
+        </AntApp>
+      </QueryClientProvider>,
+    );
+
+    const summaryInput2 = (await screen.findByTestId(
+      "pending-summary-input",
+    )) as HTMLTextAreaElement;
+    await waitFor(() => {
+      expect(v38ApiClient.generateDocumentSummaryAtLine).toHaveBeenCalledTimes(1);
+    });
+    expect(summaryInput2.value).toBe("");
     expect(screen.queryByTestId("pending-form-error")).toBeNull();
+    expect(screen.queryByTestId("pending-summary-regenerate")).toBeNull();
   });
 
   it("确认提交失败时绝不清空用户已编辑的草稿", async () => {
@@ -261,7 +401,6 @@ describe("v3.9 W3 PendingConceptDetail L0 简介预填与防覆盖", () => {
       expect(onConfirmed).toHaveBeenCalledWith("c-confirmed-1");
     });
 
-    // 组件尚未卸载期间等待一个微任务周期，确认零二次拉取
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(apiClient.getPendingConceptDetail).toHaveBeenCalledTimes(1);
 
