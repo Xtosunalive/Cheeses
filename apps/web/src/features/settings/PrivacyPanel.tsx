@@ -65,8 +65,13 @@ export function PrivacyPanel() {
   const security = securityQuery.data;
   if (!security) return null;
   const pii = security.pii;
-  // ADR-083：发现模型为本机回环时数据不出本机，结构性隐藏「云端发送处理方式」单选块
-  const isLocalLoopback = aiStatusQuery.data?.discovery_egress === "local_loopback";
+  // 多槽位出网并集：任一已配置槽位出网为云端（或尚未配置任何模型）时展示云端处理方式
+  const chatEgress = aiStatusQuery.data?.chat_egress;
+  const embeddingEgress = aiStatusQuery.data?.embedding_egress;
+  const isLocalOnly =
+    (chatEgress === "local_loopback" || !chatEgress) &&
+    (embeddingEgress === "local_loopback" || !embeddingEgress) &&
+    Boolean(chatEgress || embeddingEgress);
 
   return (
     <div className="flex flex-col gap-4" data-testid="settings-privacy-panel">
@@ -83,7 +88,7 @@ export function PrivacyPanel() {
         }
         data-testid="pii-master-card"
       >
-        {isLocalLoopback ? (
+        {isLocalOnly ? (
           <Typography.Text type="secondary" data-testid="pii-loopback-hint">
             本地扫描自动标记敏感信息
           </Typography.Text>

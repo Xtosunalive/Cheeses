@@ -272,12 +272,11 @@ test.describe("v3.8 W5 全链与负例 E2E 回归", () => {
     });
 
     try {
-      // 1. #/settings/models 验证三槽位可见并配置本地 mock 模型
+      // 1. #/settings/models 验证双槽位可见并配置本地 mock 模型，保存向量模型后自动开启增量索引
       await page.goto(`${stack.webBaseUrl}/#/settings/models`, { waitUntil: "networkidle" });
-      await expect(page.getByTestId("ai-models-card")).toBeVisible();
-      await expect(page.getByTestId("ai-model-row-discovery")).toContainText("证据自动整理");
-      await expect(page.getByTestId("ai-model-row-embedding")).toContainText("语义检索模型");
-      await expect(page.getByTestId("ai-model-row-summary")).toContainText("L0/L1 分层摘要");
+      await expect(page.getByTestId("ai-chat-model-card")).toBeVisible();
+      await expect(page.getByTestId("ai-embedding-model-card")).toBeVisible();
+      await expect(page.getByTestId("settings-menu-ai-discovery")).toHaveCount(0);
 
       await page.getByTestId("default-model-base-url").fill(mockAi.baseUrl);
       await page.getByTestId("default-model-name").fill("mock-chat");
@@ -290,35 +289,19 @@ test.describe("v3.8 W5 全链与负例 E2E 回归", () => {
         page.getByTestId("btn-save-default-model").click(),
       ]);
 
-      await page.getByTestId("btn-override-model-embedding").click();
-      await page.getByTestId("override-base-url-embedding").fill(mockAi.baseUrl);
-      await page.getByTestId("override-model-embedding").fill("mock-embed");
-      await page.getByTestId("override-api-key-embedding").fill("mock-key");
+      await page.getByTestId("embedding-model-base-url").fill(mockAi.baseUrl);
+      await page.getByTestId("embedding-model-name").fill("mock-embed");
+      await page.getByTestId("embedding-model-api-key").fill("mock-key");
       await Promise.all([
         page.waitForResponse(
           (res) =>
             res.url().includes(API_PATHS.SETTINGS_AI_MODELS) && res.request().method() === "PATCH",
         ),
-        page.getByTestId("btn-save-override-embedding").click(),
+        page.getByTestId("btn-save-embedding-model").click(),
       ]);
 
-      // 2. #/settings/ai-discovery 显式开启 Embedding 索引与 L0/L1 分层摘要
-      await page.getByTestId("settings-menu-ai-discovery").click();
-      await expect(page.getByTestId("semantic-summary-card")).toBeVisible();
-
-      const embSwitch = page.getByTestId("embedding-index-switch");
-      await expect(embSwitch).toHaveAttribute("aria-checked", "false");
-      await Promise.all([
-        page.waitForResponse(
-          (res) =>
-            res.url().includes(API_PATHS.SETTINGS_AI_MODELS) && res.request().method() === "PATCH",
-        ),
-        embSwitch.click(),
-      ]);
-      await expect(embSwitch).toHaveAttribute("aria-checked", "true");
-
-      // 无需调用 /api/library/scan，开启向量索引开关后应自动增量产出向量（已建向量 > 0）
-      await expect(page.getByTestId("embedding-index-status")).toContainText(/已建向量 [1-9]\d*/, {
+      // 无需调用 /api/library/scan，保存向量模型后自动增量产出向量（已索引 > 0）
+      await expect(page.getByTestId("embedding-index-status")).toContainText(/已索引 [1-9]\d* 段/, {
         timeout: 15_000,
       });
       const semanticPassageId = await waitForSemanticRecallReady(
@@ -333,11 +316,11 @@ test.describe("v3.8 W5 全链与负例 E2E 回归", () => {
         ),
         page.getByTestId("btn-embedding-sync-now").click(),
       ]);
-      expect(syncReq.postDataJSON()).toEqual({ embedding_index_enabled: true });
+      expect(syncReq.postDataJSON()).toEqual({ sync_embedding_now: true });
       await expect(
-        page.getByTestId("app-toast").filter({ hasText: "已触发语义索引增量更新" }),
+        page.getByTestId("app-toast").filter({ hasText: "已触发向量索引增量更新" }),
       ).toBeVisible();
-      await expect(page.getByTestId("embedding-index-status")).toContainText(/已建向量 [1-9]\d*/);
+      await expect(page.getByTestId("embedding-index-status")).toContainText(/已索引 [1-9]\d* 段/);
 
       await seedPassageSummary({
         apiBaseUrl: stack.apiBaseUrl,
@@ -672,7 +655,7 @@ test.describe("v3.8 W5 全链与负例 E2E 回归", () => {
         body: JSON.stringify({
           default_model: { base_url: mockAi.baseUrl, model: "mock-chat", api_key: "k" },
           overrides: { embedding: { base_url: mockAi.baseUrl, model: "mock-embed", api_key: "k" } },
-          embedding_index_enabled: true,
+          sync_embedding_now: true,
         }),
       });
       await scanLibraryViaApi(stack.apiBaseUrl);

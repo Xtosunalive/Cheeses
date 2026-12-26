@@ -13,7 +13,7 @@ import { buildChatCompletionBody, callChatCompletion } from "../../../src/domain
 
 function makeSlot(baseUrl: string): AiModelSlot {
   return {
-    task: "discovery",
+    task: "chat",
     base_url: baseUrl,
     model: "test-model",
     api_key_var: "CHEESES_TEST_LLM_KEY",

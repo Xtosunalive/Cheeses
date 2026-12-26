@@ -481,7 +481,7 @@ describe("core/sqlite v1.4.0 schema & rebuild boundary (contract 06 §5.1–§5.
     insertRun.run(
       "run-old",
       "idem-1",
-      "discovery",
+      "chat",
       "completed",
       '["doc-1"]',
       '{"doc-1":"sha256:1"}',
@@ -493,7 +493,7 @@ describe("core/sqlite v1.4.0 schema & rebuild boundary (contract 06 §5.1–§5.
     insertRun.run(
       "run-new",
       "idem-2",
-      "discovery",
+      "chat",
       "running",
       "[]",
       "{}",

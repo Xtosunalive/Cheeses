@@ -99,10 +99,12 @@ async function selectTermInLine(page: Page, lineNo: number, term: string): Promi
 }
 
 async function toggleUntilDark(page: Page): Promise<void> {
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 4; i++) {
     const isDark = await page.evaluate(() => document.documentElement.classList.contains("dark"));
     if (isDark) return;
-    await page.getByTestId("action-toggle-theme").click();
+    // 右上角 ant-notification 浮层可能遮挡主题按钮，直接触发按钮 DOM click
+    await page.getByTestId("action-toggle-theme").evaluate((el: HTMLElement) => el.click());
+    await page.waitForTimeout(150);
   }
   await expect
     .poll(() => page.evaluate(() => document.documentElement.classList.contains("dark")), {
@@ -188,7 +190,7 @@ test.describe("cheeses v1.4 M14b 浏览器级 E2E（剧本 16①–⑤：低点�
       seedNotes: false,
       seedInitialConcept: false,
       seedExcludedNoise: false,
-      extraEnv: buildMockAiEnvForTasks(mockLlm, ["discovery"]),
+      extraEnv: buildMockAiEnvForTasks(mockLlm, ["chat"]),
     });
 
     try {

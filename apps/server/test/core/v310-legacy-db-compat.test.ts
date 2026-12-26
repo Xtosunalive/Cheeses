@@ -195,4 +195,69 @@ describe("v3.10 W1 整链退役回归", () => {
     const queueRunRes = await app.request("/api/summary/queue/run", { method: "POST" });
     expect(queueRunRes.status).toBe(404);
   });
+
+  it("preserves legacy overrides.summary into default_model when default_model is missing and strips retired keys", async () => {
+    const vault = createTempVault("cheeses-v310-w2-sec-compat-");
+    const cheesesDir = path.join(vault.realDir, ".cheeses");
+    fs.mkdirSync(cheesesDir, { recursive: true });
+    const baseSec = createDefaultLocalSecurityFile(
+      "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    );
+    const legacySec = {
+      ...baseSec,
+      embedding_index_enabled: true,
+      ai_models: {
+        overrides: {
+          summary: {
+            base_url: "https://summary.example.com/v1",
+            model: "gpt-4o-mini",
+            api_key: "sk-summary-legacy",
+          },
+          discovery: {
+            base_url: "https://discovery.example.com/v1",
+            model: "qwen-plus",
+            api_key: "sk-discovery-legacy",
+          },
+          embedding: {
+            base_url: "https://embed.example.com/v1",
+            model: "text-embedding-3-small",
+            api_key: "sk-embed",
+          },
+        },
+      },
+    };
+    fs.writeFileSync(
+      path.join(cheesesDir, "local-security.json"),
+      JSON.stringify(legacySec, null, 2),
+      "utf8",
+    );
+
+    const { services } = createApp({
+      libraryRealDir: vault.realDir,
+      watcherEnabled: false,
+      authMode: "disabled_local_only",
+    });
+    cleanups.push({
+      dir: vault.realDir,
+      close: () => {
+        services.embeddingQueue.dispose();
+        if (services.store instanceof SqliteFtsReadModelStore) {
+          services.store.close();
+        }
+        services.collab.close();
+      },
+    });
+    await services.system.initializeOnBoot();
+
+    const loaded = services.localSecurity.load();
+    expect(loaded.ai_models?.default_model).toEqual({
+      base_url: "https://summary.example.com/v1",
+      model: "gpt-4o-mini",
+      api_key: "sk-summary-legacy",
+    });
+    expect(loaded.ai_models?.overrides?.embedding?.model).toBe("text-embedding-3-small");
+    expect("summary" in (loaded.ai_models?.overrides ?? {})).toBe(false);
+    expect("discovery" in (loaded.ai_models?.overrides ?? {})).toBe(false);
+    expect("embedding_index_enabled" in loaded).toBe(false);
+  });
 });

@@ -218,8 +218,6 @@ export interface ReadModelStore {
   /** 批量删除 pending 候选（单事务）。 */
   removePendingsWithCascade(pendingKeys: readonly string[]): void;
   insertAiRun(run: NewAiRunRow): void;
-  /** v3.7 W3：启动清扫把遗留 running 的证据整理作业标中断（sqlite 实现提供）。 */
-  markEvidenceRunsInterrupted?: () => number;
   getLatestCompletedRun(taskType: string): AiRun | null;
   updateAiRunStatus(
     runId: string,

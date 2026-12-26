@@ -192,24 +192,15 @@ export class LocalSecurityManager {
       ...(nextDefault ? { default_model: nextDefault } : {}),
       overrides: nextOverrides,
     };
-    const nextEmbeddingEnabled = patch.embedding_index_enabled ?? current.embedding_index_enabled;
     this.persistFile({
       ...current,
       ai_models: nextAiModels,
-      ...(nextEmbeddingEnabled !== undefined
-        ? { embedding_index_enabled: nextEmbeddingEnabled }
-        : {}),
     });
     return nextAiModels;
   }
 
   maskToken(): string {
     return maskBearerToken(this.load().mcp_bearer_token);
-  }
-
-  /** v3.8 W2（AC-R9-17）：读取当前库是否显式开启后台向量索引（默认关闭 false）。 */
-  isEmbeddingIndexEnabled(): boolean {
-    return this.load().embedding_index_enabled === true;
   }
 
   /** 重置本机 MCP Bearer 令牌（设置页「重置令牌」）。 */
@@ -310,16 +301,49 @@ export class LocalSecurityManager {
   }
 }
 
+function isNonEmptyAiModelEntry(
+  entry: unknown,
+): entry is { base_url: string; model: string; api_key?: unknown } {
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
+  const obj = entry as Record<string, unknown>;
+  return (
+    typeof obj.base_url === "string" &&
+    obj.base_url.trim().length > 0 &&
+    typeof obj.model === "string" &&
+    obj.model.trim().length > 0
+  );
+}
+
 function stripRetiredLocalSecurityKeys(raw: unknown): void {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
   const obj = raw as Record<string, unknown>;
+  Reflect.deleteProperty(obj, "embedding_index_enabled");
   Reflect.deleteProperty(obj, "evidence_auto_organize");
   Reflect.deleteProperty(obj, "evidence_consent_epoch");
   Reflect.deleteProperty(obj, "summary_auto_generate");
   Reflect.deleteProperty(obj, "summary_consent_epoch");
-  const overrides = (obj.ai_models as { overrides?: Record<string, unknown> } | undefined)
-    ?.overrides;
+  const aiModels = obj.ai_models;
+  if (!aiModels || typeof aiModels !== "object" || Array.isArray(aiModels)) return;
+  const aiModelsObj = aiModels as Record<string, unknown>;
+  const overrides = aiModelsObj.overrides;
   if (!overrides || typeof overrides !== "object" || Array.isArray(overrides)) return;
-  Reflect.deleteProperty(overrides, "clustering");
-  Reflect.deleteProperty(overrides, "wiki");
+  const overridesObj = overrides as Record<string, unknown>;
+  if (!isNonEmptyAiModelEntry(aiModelsObj.default_model)) {
+    const legacyFallback = isNonEmptyAiModelEntry(overridesObj.summary)
+      ? overridesObj.summary
+      : isNonEmptyAiModelEntry(overridesObj.discovery)
+        ? overridesObj.discovery
+        : null;
+    if (legacyFallback) {
+      aiModelsObj.default_model = {
+        base_url: legacyFallback.base_url,
+        model: legacyFallback.model,
+        api_key: typeof legacyFallback.api_key === "string" ? legacyFallback.api_key : "",
+      };
+    }
+  }
+  Reflect.deleteProperty(overridesObj, "summary");
+  Reflect.deleteProperty(overridesObj, "discovery");
+  Reflect.deleteProperty(overridesObj, "clustering");
+  Reflect.deleteProperty(overridesObj, "wiki");
 }

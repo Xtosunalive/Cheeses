@@ -1769,7 +1769,8 @@
         "apps/server/src/domains/ai/llm-client.ts",
         "apps/server/src/routes/ai.ts",
         "packages/shared/src/api/ai.ts",
-        "apps/server/src/domains/ai/watermark.ts"
+        "apps/server/src/domains/ai/watermark.ts",
+        "apps/server/src/core/sqlite-ai-runs-ops.ts"
       ],
       "tests": [
         "apps/server/test/api/access-policy.test.ts"

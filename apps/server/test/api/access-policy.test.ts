@@ -176,11 +176,11 @@ describe("GET/PATCH /api/settings/access-policy（契约 07 §2.1/§2.2）", () 
     expect(disk).toContain("access_policy");
     expect(disk).toContain("allowed_dir_prefixes");
 
-    // 同事务重算：面试/ 文档 ai_batch_allowed=1，其他/ 文档保持 0
+    // 2A 纯黑名单口径：非黑名单文档 ai_batch_allowed 均为 1
     const interviewDoc = services.store.getDocumentById(interviewDocId);
     expect(interviewDoc?.ai_batch_allowed).toBe(1);
     const otherDoc = services.store.getDocumentByRelPath("其他/b.md");
-    expect(otherDoc?.ai_batch_allowed ?? 0).toBe(0);
+    expect(otherDoc?.ai_batch_allowed).toBe(1);
   });
 
   it("VAL-07 校验分支：穿越/绝对路径/系统硬排除目录/默认域/未知域/未知文档 一律 422；strict 未知字段 422", async () => {

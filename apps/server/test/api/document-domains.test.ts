@@ -127,26 +127,13 @@ describe("GET /api/documents/:id 的 resolved_domains 与 ai_policy_decision（A
     expect(byKind.get("concept_ref")?.detail).toContain("算法概念");
   });
 
-  it("ai_policy_decision 云端口径：白名单 allow / 范围外 confirm / 黑名单 deny", async () => {
+  it("ai_policy_decision 2A 纯黑名单口径：非黑名单 allow / 黑名单 deny", async () => {
     const { app, interviewDocId, rootDocId } = await seedDocumentWorld();
-    // 白名单允许 面试/
-    await jsonRequest(app, "PATCH", "/api/settings/access-policy", {
-      ai_processing: { allowed_dir_prefixes: ["面试"] },
-    });
     const allowed = (await jsonRequest(app, "GET", `/api/documents/${interviewDocId}`))
       .json as DocumentDetailResponse;
     expect(allowed.ai_policy_decision.decision).toBe("allow");
 
-    // 收窄白名单到 其他/ → 面试/ 文档范围外 confirm（前端据此就地弹单次确认框）
-    await jsonRequest(app, "PATCH", "/api/settings/access-policy", {
-      ai_processing: { allowed_dir_prefixes: ["其他"] },
-    });
-    const confirmed = (await jsonRequest(app, "GET", `/api/documents/${interviewDocId}`))
-      .json as DocumentDetailResponse;
-    expect(confirmed.ai_policy_decision.decision).toBe("confirm");
-    expect(confirmed.ai_policy_decision.reasons.length).toBeGreaterThan(0);
-
-    // 黑名单目录 → deny（硬拦截预告，绝不弹确认窗）
+    // 黑名单目录 → deny（硬拦截，绝不弹确认窗）
     await jsonRequest(app, "POST", "/api/settings/ignore-paths", { path_prefix: "面试" });
     const denied = (await jsonRequest(app, "GET", `/api/documents/${interviewDocId}`))
       .json as DocumentDetailResponse;

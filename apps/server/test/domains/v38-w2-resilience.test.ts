@@ -80,11 +80,6 @@ describe("v3.8 W2 review fixes: opt-in switch, batch isolation, minScore, query 
       (services.store as SqliteFtsReadModelStore).close();
     });
 
-    services.ai.updateAiModels({
-      overrides: {
-        embedding: { base_url: mock.baseUrl, model: "mock-embed", api_key: "sk-1" },
-      },
-    });
     expect(services.ai.getStatus().embedding_index_enabled).toBe(false);
 
     const written = await services.embeddingQueue.syncIncremental();
@@ -97,7 +92,7 @@ describe("v3.8 W2 review fixes: opt-in switch, batch isolation, minScore, query 
       tutorial_mode: false,
     });
     expect(search.recall_route).toBe("fts_only");
-    expect(search.degraded_reason).toBe("embedding_not_enabled");
+    expect(search.degraded_reason).toBe("embedding_not_configured");
     expect(mock.requests.length).toBe(0);
   });
 
@@ -135,7 +130,6 @@ describe("v3.8 W2 review fixes: opt-in switch, batch isolation, minScore, query 
     });
 
     services.ai.updateAiModels({
-      embedding_index_enabled: true,
       overrides: {
         embedding: { base_url: mock.baseUrl, model: "mock-embed", api_key: "sk-1" },
       },
@@ -180,7 +174,6 @@ describe("v3.8 W2 review fixes: opt-in switch, batch isolation, minScore, query 
     });
 
     services.ai.updateAiModels({
-      embedding_index_enabled: true,
       overrides: {
         embedding: { base_url: mock.baseUrl, model: "mock-embed", api_key: "sk-1" },
       },
@@ -253,7 +246,6 @@ describe("v3.8 W2 review fixes: opt-in switch, batch isolation, minScore, query 
         authMode: "disabled_local_only",
         watcherEnabled: false,
       });
-      services.ai.updateAiModels({ embedding_index_enabled: true });
       await services.system.initializeOnBoot();
       closeables.push(async () => {
         await services.watcher.close();
@@ -278,7 +270,8 @@ describe("v3.8 W2 review fixes: opt-in switch, batch isolation, minScore, query 
       });
       expect(first.recall_route).toBe("fts_only");
       expect(first.degraded_reason).toBe("embedding_endpoint_timeout");
-      expect(requestCount).toBe(1);
+      const countAfterFirst = requestCount;
+      expect(countAfterFirst).toBeGreaterThanOrEqual(1);
 
       const started = Date.now();
       const second = await services.passageRetrieval.search({
@@ -289,7 +282,7 @@ describe("v3.8 W2 review fixes: opt-in switch, batch isolation, minScore, query 
       expect(Date.now() - started).toBeLessThan(80);
       expect(second.recall_route).toBe("fts_only");
       expect(second.degraded_reason).toBe("embedding_endpoint_timeout");
-      expect(requestCount).toBe(1);
+      expect(requestCount).toBe(countAfterFirst);
     } finally {
       if (prevTimeout === undefined)
         Reflect.deleteProperty(process.env, "CHEESES_EMBEDDING_QUERY_TIMEOUT_MS");

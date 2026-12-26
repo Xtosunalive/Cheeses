@@ -2,7 +2,6 @@ import type { PassageSearchDegradedReason } from "@cheeses/shared";
 import { isBlacklistedRelPath } from "../../core/ignore-paths.js";
 import type { LocalSecurityManager } from "../../core/local-security.js";
 import { logger } from "../../core/logger.js";
-import { classifyEgress, evaluatePolicy } from "../../core/policy.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import type { VectorsSqliteEngine } from "../../core/vectors-sqlite-ops.js";
 import {
@@ -191,23 +190,11 @@ export class EmbeddingQueueService {
 
     this.pruneToActiveDocuments();
 
-    if (!this.localSecurity.isEmbeddingIndexEnabled()) {
-      return 0;
-    }
-
     const { slot, apiKey } = this.resolveSlot();
     if (!slot.enabled) return 0;
 
     const ontology = this.store.getOntology();
     const ignorePaths = ontology.ignore_paths;
-    const egress = classifyEgress(slot.base_url);
-    const policyFacts = {
-      access_policy: ontology.access_policy ?? {
-        ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },
-        mcp_exposure: { allowed_domain_ids: [] },
-      },
-      ignore_path_prefixes: ignorePaths.map((entry) => entry.path_prefix),
-    };
 
     const targetDocSet = documentIds ? new Set(documentIds) : null;
     const activePassageIds = new Set<string>();
@@ -216,21 +203,6 @@ export class EmbeddingQueueService {
     for (const row of passagesEngine.iterateAll()) {
       const doc = this.store.documentsById.get(row.document_id);
       if (!doc || !this.isDocActive(doc, ignorePaths)) continue;
-      // ADR-127 / ADR-073：云端 Embedding 严格遵守 access_policy.ai_processing 白名单，本机回环直通。
-      const policy = evaluatePolicy(
-        { kind: "local_owner" },
-        "ai.batch_compile",
-        {
-          kind: "document",
-          document_id: doc.document.id,
-          relative_path: doc.document.relative_path,
-        },
-        egress,
-        policyFacts,
-      );
-      if (policy.decision !== "allow") {
-        continue;
-      }
       if (targetDocSet && !targetDocSet.has(row.document_id)) {
         activePassageIds.add(row.passage_id);
         continue;
@@ -305,9 +277,6 @@ export class EmbeddingQueueService {
         const { slot, apiKey } = this.resolveSlot();
         if (!slot.enabled) {
           return { hits: [], degraded_reason: "embedding_not_configured" };
-        }
-        if (!this.localSecurity.isEmbeddingIndexEnabled()) {
-          return { hits: [], degraded_reason: "embedding_not_enabled" };
         }
         const slotKey = `${slot.base_url}|${slot.model}`;
         if (slotKey !== this._cooldownSlotKey) {

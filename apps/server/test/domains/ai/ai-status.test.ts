@@ -12,10 +12,10 @@ import { AiService } from "../../../src/domains/ai/index.js";
 
 function makeSlotEnv(overrides: Record<string, string | undefined> = {}): Record<string, string> {
   return {
-    CHEESES_AI_DISCOVERY_BASE_URL: "http://127.0.0.1:9/v1",
-    CHEESES_AI_DISCOVERY_MODEL: "test-model",
-    CHEESES_AI_DISCOVERY_API_KEY_VAR: "CHEESES_TEST_DISCOVERY_KEY",
-    CHEESES_TEST_DISCOVERY_KEY: "sk-test-do-not-use-000000000000",
+    CHEESES_AI_CHAT_BASE_URL: "http://127.0.0.1:9/v1",
+    CHEESES_AI_CHAT_MODEL: "test-model",
+    CHEESES_AI_CHAT_API_KEY_VAR: "CHEESES_TEST_CHAT_KEY",
+    CHEESES_TEST_CHAT_KEY: "sk-test-do-not-use-000000000000",
     ...overrides,
   };
 }
@@ -33,7 +33,7 @@ function clearEnv(env: Record<string, string>): void {
 }
 
 describe("AiService.getStatus（M8 诚实态）", () => {
-  it("models 单槽位（discovery）、last_run=null、pending_delta 计数（无 ai_preferences）", async () => {
+  it("models 双槽位（chat / embedding）、last_run=null、pending_delta 计数（无 ai_preferences）", async () => {
     const vault = createTempVault("cheeses-ai-status-");
     const store = new SqliteFtsReadModelStore(vault.realDir);
     const security = new LocalSecurityManager(vault.realDir);
@@ -43,8 +43,8 @@ describe("AiService.getStatus（M8 诚实态）", () => {
       applyEnv(env);
       try {
         const status = ai.getStatus();
-        expect(status.models.length).toBe(3);
-        expect(status.models.find((m) => m.task === "discovery")?.enabled).toBe(true);
+        expect(status.models.length).toBe(2);
+        expect(status.models.find((m) => m.task === "chat")?.enabled).toBe(true);
         expect(status.last_run).toBeNull(); // M8 期发现管线未上线：null 是诚实态
         expect(status.pending_delta_docs_count).toBe(0);
         expect("ai_preferences" in status).toBe(false);
@@ -77,9 +77,9 @@ describe("AiService.getStatus（M8 诚实态）", () => {
         store,
       });
       await services.system.initializeOnBoot();
-      // 允许范围未配置前（Fail-Closed 全空）待扫描与已授权笔记数均为 0
-      expect(ai.getStatus().pending_delta_docs_count).toBe(0);
-      expect(ai.getStatus().authorized_docs_count).toBe(0);
+      // 2A 纯黑名单口径：非黑名单文档默认纳入待扫描
+      expect(ai.getStatus().pending_delta_docs_count).toBe(1);
+      expect(ai.getStatus().authorized_docs_count).toBe(1);
 
       await services.domains.createDomain(
         CreateDomainRequestSchema.parse({
@@ -88,13 +88,7 @@ describe("AiService.getStatus（M8 诚实态）", () => {
         }),
         LOCAL_OWNER_AUTH_CONTEXT,
       );
-      // v1.3（ADR-073）：授权面改由 access_policy.ai_processing 声明（语义域与策略正交）
-      await services.accessPolicy.updateAccessPolicy(
-        { ai_processing: { allowed_dir_prefixes: ["notes"] } },
-        LOCAL_OWNER_AUTH_CONTEXT,
-      );
       await services.documents.runSyncedScan("manual_calibrate");
-      // 刚授权且尚未跑过发现：待扫描数应诚实为 1（与 DiscoveryPipeline 增量水位对齐）
       expect(ai.getStatus().authorized_docs_count).toBe(1);
       expect(ai.getStatus().pending_delta_docs_count).toBe(1);
 
@@ -102,7 +96,7 @@ describe("AiService.getStatus（M8 诚实态）", () => {
       services.store.insertAiRun({
         run_id: "run-completed-1",
         idempotency_key: "k1",
-        task_type: "discovery",
+        task_type: "chat",
         status: "completed",
         scope_doc_ids: [doc.document.id],
         doc_hashes: { [doc.document.id]: doc.document.content_hash },
@@ -129,7 +123,7 @@ describe("AiService.getStatus（M8 诚实态）", () => {
     }
   });
 
-  it("本机回环发现模型下 authorized_docs_count 与 pending_delta_docs_count 免云端白名单、仍守黑名单", async () => {
+  it("2A 纯黑名单下无论未配或本机回环模型均仅计入非黑名单文档，且返回 chat_egress", async () => {
     const vault = createTempVault("cheeses-ai-loopback-status-");
     const store = new SqliteFtsReadModelStore(vault.realDir);
     const security = new LocalSecurityManager(vault.realDir);
@@ -137,8 +131,8 @@ describe("AiService.getStatus（M8 诚实态）", () => {
     const fs = await import("node:fs");
     const path = await import("node:path");
     const env = makeSlotEnv({
-      CHEESES_AI_DISCOVERY_BASE_URL: "http://127.0.0.1:11434/v1",
-      CHEESES_AI_DISCOVERY_MODEL: "local-qwen",
+      CHEESES_AI_CHAT_BASE_URL: "http://127.0.0.1:11434/v1",
+      CHEESES_AI_CHAT_MODEL: "local-qwen",
     });
     try {
       fs.mkdirSync(path.join(vault.realDir, "notes"), { recursive: true });
@@ -158,15 +152,15 @@ describe("AiService.getStatus（M8 诚实态）", () => {
       await services.system.initializeOnBoot();
       await services.ontology.addIgnorePath({ source_root: "default", path_prefix: "blocked" });
 
-      // 云端白名单全空：未配模型前按云端口径为 0
-      expect(ai.getStatus().authorized_docs_count).toBe(0);
-      expect(ai.getStatus().pending_delta_docs_count).toBe(0);
+      // 2A 纯黑名单：仅计入非黑名单文档
+      expect(ai.getStatus().authorized_docs_count).toBe(1);
+      expect(ai.getStatus().pending_delta_docs_count).toBe(1);
+      expect(ai.getStatus().chat_egress).toBeUndefined();
 
-      // 配置本机回环模型后：与 incremental_authorized 口径对齐，仅计入非黑名单文档
       applyEnv(env);
       expect(ai.getStatus().authorized_docs_count).toBe(1);
       expect(ai.getStatus().pending_delta_docs_count).toBe(1);
-      expect(ai.getStatus().discovery_egress).toBe("local_loopback");
+      expect(ai.getStatus().chat_egress).toBe("local_loopback");
     } finally {
       clearEnv(env);
       store.close();

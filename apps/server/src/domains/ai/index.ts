@@ -87,25 +87,20 @@ export class AiService {
         }
       : null;
 
-    // ADR-058 + v1.3（ADR-073）：待扫描已授权笔记数严格对齐 DiscoveryPipeline 的
-    // (document_id, content_hash) 增量水位与 core/policy `ai.batch_compile` 口径
-    // （云端模型或未配置时严守白名单 ∩ 非黑名单；本机回环模型免云端白名单、仅守黑名单）。
     const ignorePaths = this.store.getOntology().ignore_paths;
     const { access_policy } = this.store.getAccessPolicyState();
-    const discoverySlot = models.find((slot) => slot.task === "discovery");
-    const discoveryEgress =
-      discoverySlot?.enabled === true ? classifyEgress(discoverySlot.base_url) : "cloud_api";
+    const chatSlot = models.find((slot) => slot.task === "chat");
+    const embeddingSlot = models.find((slot) => slot.task === "embedding");
+    const chatEgress = chatSlot?.enabled === true ? classifyEgress(chatSlot.base_url) : undefined;
+    const embeddingEgress =
+      embeddingSlot?.enabled === true ? classifyEgress(embeddingSlot.base_url) : undefined;
     const policyFacts = {
       access_policy,
       ignore_path_prefixes: ignorePaths.map((entry) => entry.path_prefix),
     };
     const piiPolicyHash = computePiiPolicyHash(this.security.getPiiConfig());
-    // M18（ADR-093）：水位基线与发现管线同口径——取最新终态运行（failed 运行中记下的
-    // truncated 保留水位同样可见），截断保留文档不计入待扫描（防重复白烧计数一致）。
     const latestTerminal =
-      lastRun && lastRun.status !== "running"
-        ? lastRun
-        : this.store.getLatestCompletedRun("discovery");
+      lastRun && lastRun.status !== "running" ? lastRun : this.store.getLatestCompletedRun("chat");
     const processedHashes = latestTerminal?.doc_hashes ?? {};
     const authorizedDocs = this.store.listDocuments().filter(
       (runtimeDoc) =>
@@ -119,24 +114,20 @@ export class AiService {
             document_id: runtimeDoc.document.id,
             relative_path: runtimeDoc.document.relative_path,
           },
-          discoveryEgress,
+          chatEgress ?? "cloud_api",
           policyFacts,
         ).decision === "allow",
     );
     let pendingDeltaDocsCount = 0;
     let piiSkippedDocsCount = 0;
-    // M18（ADR-093）：truncated 保留态与状态页同口径判定——截断保留文档不计入待扫描
-    // （防重复白烧 Token），换模型或改文后自动回流 pending。
-    const discoveryModelFingerprint = discoverySlot
-      ? computeDiscoveryModelFingerprint(discoverySlot)
-      : "";
+    const chatModelFingerprint = chatSlot ? computeDiscoveryModelFingerprint(chatSlot) : "";
     for (const runtimeDoc of authorizedDocs) {
       const state = classifyDocCompileState(
         runtimeDoc.document.id,
         runtimeDoc.document.content_hash,
         processedHashes,
         piiPolicyHash,
-        discoveryModelFingerprint,
+        chatModelFingerprint,
       );
       if (state === "pending") {
         pendingDeltaDocsCount += 1;
@@ -146,6 +137,7 @@ export class AiService {
     }
 
     const embSummary = this.embeddingStatusReader?.();
+    const embeddingEnabled = Boolean(embeddingSlot?.enabled);
     return {
       models,
       ai_models_config,
@@ -153,8 +145,9 @@ export class AiService {
       pending_delta_docs_count: pendingDeltaDocsCount,
       pii_skipped_docs_count: piiSkippedDocsCount,
       authorized_docs_count: authorizedDocs.length,
-      discovery_egress: discoveryEgress,
-      embedding_index_enabled: this.security.isEmbeddingIndexEnabled(),
+      ...(chatEgress ? { chat_egress: chatEgress } : {}),
+      ...(embeddingEgress ? { embedding_egress: embeddingEgress } : {}),
+      embedding_index_enabled: embeddingEnabled,
       ...(embSummary
         ? {
             embedding_isolated_count: embSummary.isolated_count,
@@ -169,13 +162,19 @@ export class AiService {
   /** `PATCH /api/settings/ai-models`（ADR-058）：原子保存页面模型配置至 0600 local-security.json。 */
   updateAiModels(input: UpdateAiModelsRequest): UpdateAiModelsResponse {
     const stored = this.security.updateAiModels(input);
-    if (input.embedding_index_enabled === true && this.security.isEmbeddingIndexEnabled()) {
+    const models = resolveAiModelSlotsWithStorage(stored);
+    const embeddingSlot = models.find((slot) => slot.task === "embedding");
+    const embeddingEnabled = Boolean(embeddingSlot?.enabled);
+    if (
+      embeddingEnabled &&
+      (input.overrides?.embedding !== undefined || input.sync_embedding_now === true)
+    ) {
       this.onEmbeddingSyncRequested?.();
     }
     return {
-      models: resolveAiModelSlotsWithStorage(stored),
+      models,
       ai_models_config: toAiModelsConfigView(stored),
-      embedding_index_enabled: this.security.isEmbeddingIndexEnabled(),
+      embedding_index_enabled: embeddingEnabled,
     };
   }
 

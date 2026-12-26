@@ -234,7 +234,7 @@ test.describe("cheeses v2.0 M15 E2E（剧本 17–18：服务化认证、组织 
             authMode: "required",
             bootstrapToken,
           }),
-          ...buildMockAiEnvForTasks(mockLlm, ["discovery"], {
+          ...buildMockAiEnvForTasks(mockLlm, ["chat"], {
             endpoint: mockLlm.cloudBaseUrl ? "cloud" : "loopback",
           }),
         },

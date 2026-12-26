@@ -756,12 +756,11 @@ describe("SPEC settings → MCP panel (v1.0 M10 / v1.3 ADR-073 / v2.0 M18 ADR-09
     const mcpItem = await screen.findByTestId("settings-menu-mcp");
     expect(mcpItem.textContent).toBe("MCP");
 
-    // ADR-083 + M15 + M16(ADR-090) 导航序：模型 → 隐私保护 → 语义编译 → MCP → 账号与组织 → 备份与恢复 → 运行日志
+    // v3.10 W2：6 项导航序：模型与索引 → 隐私保护 → MCP → 账号与组织 → 备份与恢复 → 运行日志
     const menuItems = Array.from(document.querySelectorAll('[data-testid^="settings-menu-"]'));
     expect(menuItems.map((node) => node.textContent)).toEqual([
-      "模型",
+      "模型与索引",
       "隐私保护",
-      "语义编译",
       "MCP",
       "账号与组织",
       "备份与恢复",

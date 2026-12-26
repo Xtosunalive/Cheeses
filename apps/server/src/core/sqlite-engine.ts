@@ -306,8 +306,6 @@ export class SqliteIndexEngine {
   insertAiRun = this.proposals.insertAiRun;
   getLatestCompletedRun = this.proposals.getLatestCompletedRun;
   updateAiRunStatus = this.proposals.updateAiRunStatus;
-  /** v3.7 W3：启动清扫把遗留 running 的证据整理 ai_runs 标中断（绝不自动续跑）。 */
-  markEvidenceRunsInterrupted = this.proposals.markEvidenceRunsInterrupted;
 
   /**
    * Full rebuild: wipes truth-projection tables (preserving `sync_logs` on healthy cycles);

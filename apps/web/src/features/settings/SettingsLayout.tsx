@@ -4,7 +4,6 @@ import type { SettingsPanel } from "@/lib/router";
 import { Button, Menu, Result, Tooltip, theme } from "antd";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useState } from "react";
-import { AiDiscoveryPanel } from "./AiDiscoveryPanel";
 import { BackupRestorePanel } from "./BackupRestorePanel";
 import { LogsPanel } from "./LogsPanel";
 import { McpPanel } from "./McpPanel";
@@ -13,8 +12,8 @@ import { OrgDirectoryPanel } from "./OrgDirectoryPanel";
 import { PrivacyPanel } from "./PrivacyPanel";
 
 /**
- * 设置二级导航按上游 → 下游物理依赖时序排列（ADR-083 / ADR-090）：
- * 模型 → 隐私保护 → 语义编译 → MCP → 账号与组织 → 备份与恢复 → 运行日志（知识域已融合进概念库）。
+ * 设置二级导航按上游 → 下游物理依赖时序排列（ADR-083 / ADR-090 / v3.10 W2）：
+ * 模型与索引 → 隐私保护 → MCP → 账号与组织 → 备份与恢复 → 运行日志。
  */
 const PANEL_META: ReadonlyArray<{
   key: SettingsPanel;
@@ -24,7 +23,7 @@ const PANEL_META: ReadonlyArray<{
 }> = [
   {
     key: "models",
-    label: "模型",
+    label: "模型与索引",
     testId: "settings-menu-models",
     ownerOnly: true,
   },
@@ -32,12 +31,6 @@ const PANEL_META: ReadonlyArray<{
     key: "privacy",
     label: "隐私保护",
     testId: "settings-menu-privacy",
-    ownerOnly: true,
-  },
-  {
-    key: "ai-discovery",
-    label: "语义编译",
-    testId: "settings-menu-ai-discovery",
     ownerOnly: true,
   },
   {
@@ -78,7 +71,7 @@ export interface SettingsLayoutProps {
 
 /**
  * 「设置」二级布局（ADR-054② / ADR-056 / ADR-090）：
- * 7 个系统级设置面板（全部仅 Owner 可访问）。
+ * 6 个系统级设置面板（全部仅 Owner 可访问）。
  */
 export function SettingsLayout({ panel, onPanelChange, onBackToGlossary }: SettingsLayoutProps) {
   const { token } = theme.useToken();
@@ -127,8 +120,6 @@ export function SettingsLayout({ panel, onPanelChange, onBackToGlossary }: Setti
         return <PrivacyPanel />;
       case "models":
         return <ModelsPanel />;
-      case "ai-discovery":
-        return <AiDiscoveryPanel onNavigatePanel={onPanelChange} />;
       case "mcp":
         return <McpPanel />;
       case "org":

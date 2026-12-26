@@ -273,7 +273,7 @@ export function startMockLlmEndpoint(): Promise<MockLlmEndpoint> {
 
 /** 把 discovery 槽位指向 mock 端点的服务端 env（经 fixtures extraEnv 注入，绝不落盘）。 */
 export function buildMockAiEnv(mock: MockLlmEndpoint): Record<string, string> {
-  return buildMockAiEnvForTasks(mock, ["discovery"]);
+  return buildMockAiEnvForTasks(mock, ["chat"]);
 }
 
 /**

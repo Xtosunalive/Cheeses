@@ -109,37 +109,35 @@ describe("classifyEgress（防 SSRF 本机回环唯一分类真身）", () => {
   });
 });
 
-describe("ai.batch_compile（云端后台语义编译：仅白名单直通，范围外一律 deny）", () => {
+describe("ai.batch_compile（ADR-132 2A 纯黑名单：非黑名单双通道直通 allow，黑名单恒 deny）", () => {
   const facts = makeFacts({
-    accessPolicy: makePolicy({
-      ai_processing: { allowed_dir_prefixes: ["面试"], allowed_doc_ids: ["doc-root"] },
-    }),
+    accessPolicy: makePolicy(),
     ignorePrefixes: ["私密"],
   });
 
-  it("cloud_api：白名单目录/显式文档 allow；范围外 deny（不弹确认）", () => {
+  it("cloud_api：非黑名单文档均 allow（不依赖 ai_processing 白名单）", () => {
     expect(evaluatePolicy(LOCAL_ACTOR, "ai.batch_compile", DOC, "cloud_api", facts).decision).toBe(
       "allow",
     );
     expect(
       evaluatePolicy(LOCAL_ACTOR, "ai.batch_compile", DOC_ROOT, "cloud_api", facts).decision,
     ).toBe("allow");
-    const outOfScope = evaluatePolicy(
-      LOCAL_ACTOR,
-      "ai.batch_compile",
-      {
-        kind: "document",
-        document_id: "doc-other",
-        relative_path: "其他/笔记.md",
-      },
-      "cloud_api",
-      facts,
-    );
-    expect(outOfScope.decision).toBe("deny");
-    expect(outOfScope.reasons.length).toBeGreaterThan(0);
+    expect(
+      evaluatePolicy(
+        LOCAL_ACTOR,
+        "ai.batch_compile",
+        {
+          kind: "document",
+          document_id: "doc-other",
+          relative_path: "其他/笔记.md",
+        },
+        "cloud_api",
+        facts,
+      ).decision,
+    ).toBe("allow");
   });
 
-  it("local_loopback：免云端目录白名单（黑名单外直通 allow）", () => {
+  it("local_loopback：黑名单外直通 allow", () => {
     expect(
       evaluatePolicy(
         LOCAL_ACTOR,
@@ -166,24 +164,22 @@ describe("ai.batch_compile（云端后台语义编译：仅白名单直通，范
   });
 });
 
-describe("ai.interactive（前台单篇：白名单 allow / 范围外 confirm / 黑名单 deny）", () => {
+describe("ai.interactive（ADR-132 2A 纯黑名单：非黑名单双通道 allow / 黑名单恒 deny）", () => {
   const facts = makeFacts({
-    accessPolicy: makePolicy({
-      ai_processing: { allowed_dir_prefixes: ["面试"], allowed_doc_ids: [] },
-    }),
+    accessPolicy: makePolicy(),
     ignorePrefixes: ["私密"],
   });
 
-  it("全矩阵：白名单×双通道=allow；范围外 cloud=confirm、loopback=allow；黑名单恒 deny", () => {
+  it("全矩阵：非黑名单×双通道=allow；黑名单恒 deny", () => {
     expect(evaluatePolicy(LOCAL_ACTOR, "ai.interactive", DOC, "cloud_api", facts).decision).toBe(
       "allow",
     );
     expect(
       evaluatePolicy(LOCAL_ACTOR, "ai.interactive", DOC, "local_loopback", facts).decision,
     ).toBe("allow");
-    const confirm = evaluatePolicy(LOCAL_ACTOR, "ai.interactive", DOC_ROOT, "cloud_api", facts);
-    expect(confirm.decision).toBe("confirm");
-    expect(confirm.remediation).toContain("仅本次分析");
+    expect(
+      evaluatePolicy(LOCAL_ACTOR, "ai.interactive", DOC_ROOT, "cloud_api", facts).decision,
+    ).toBe("allow");
     expect(
       evaluatePolicy(LOCAL_ACTOR, "ai.interactive", DOC_ROOT, "local_loopback", facts).decision,
     ).toBe("allow");
@@ -196,69 +192,25 @@ describe("ai.interactive（前台单篇：白名单 allow / 范围外 confirm / 
     ).toBe("deny");
   });
 
-  it("概念客体：全部证据在目录或单文档白名单才 allow；混合范围外 confirm；证据命中黑名单 deny", () => {
+  it("概念客体：非黑名单证据 allow；任一证据命中黑名单 deny", () => {
     const inScope = {
       kind: "concept",
       concept_id: "c-1",
       domain_ids: [OPEN_DOMAIN_A],
-      evidence_docs: [{ relative_path: "面试/a.md" }, { relative_path: "面试/b.md" }],
+      evidence_docs: [{ relative_path: "面试/a.md" }, { relative_path: "其他/b.md" }],
     } as const;
     expect(
       evaluatePolicy(LOCAL_ACTOR, "ai.interactive", inScope, "cloud_api", facts).decision,
     ).toBe("allow");
-    const rootDocFacts = makeFacts({
-      accessPolicy: makePolicy({
-        ai_processing: { allowed_dir_prefixes: ["面试"], allowed_doc_ids: ["doc-root"] },
-      }),
-      ignorePrefixes: ["私密"],
-    });
-    const allowedByRootDocId = {
+    const blacklisted = {
       kind: "concept",
-      concept_id: "c-root",
-      domain_ids: [OPEN_DOMAIN_A],
-      evidence_docs: [{ document_id: "doc-root", relative_path: "根目录笔记.md" }],
-    } as const;
-    expect(
-      evaluatePolicy(LOCAL_ACTOR, "ai.interactive", allowedByRootDocId, "cloud_api", rootDocFacts)
-        .decision,
-    ).toBe("allow");
-    const mixedWithRootDocId = {
-      kind: "concept",
-      concept_id: "c-root-mixed",
-      domain_ids: [OPEN_DOMAIN_A],
-      evidence_docs: [
-        { document_id: "doc-root", relative_path: "根目录笔记.md" },
-        { document_id: "doc-other", relative_path: "其他/c.md" },
-      ],
-    } as const;
-    expect(
-      evaluatePolicy(LOCAL_ACTOR, "ai.interactive", mixedWithRootDocId, "cloud_api", rootDocFacts)
-        .decision,
-    ).toBe("confirm");
-    const blacklistedDespiteDocId = {
-      kind: "concept",
-      concept_id: "c-black-id",
+      concept_id: "c-black",
       domain_ids: [OPEN_DOMAIN_A],
       evidence_docs: [{ document_id: "doc-root", relative_path: "私密/工资单.md" }],
     } as const;
     expect(
-      evaluatePolicy(
-        LOCAL_ACTOR,
-        "ai.interactive",
-        blacklistedDespiteDocId,
-        "cloud_api",
-        rootDocFacts,
-      ).decision,
+      evaluatePolicy(LOCAL_ACTOR, "ai.interactive", blacklisted, "cloud_api", facts).decision,
     ).toBe("deny");
-    const mixed = {
-      kind: "concept",
-      concept_id: "c-2",
-      domain_ids: [OPEN_DOMAIN_A],
-      evidence_docs: [{ relative_path: "面试/a.md" }, { relative_path: "其他/c.md" }],
-    } as const;
-    expect(evaluatePolicy(LOCAL_ACTOR, "ai.interactive", mixed, "cloud_api", facts).decision).toBe(
-      "confirm",
-    );
     const quarantined = {
       kind: "concept",
       concept_id: "c-3",
@@ -276,8 +228,8 @@ describe("ai.interactive（前台单篇：白名单 allow / 范围外 confirm / 
       "allow",
     );
     expect(
-      evaluatePolicy(aiConsumer, "ai.interactive", DOC_ROOT, "cloud_api", facts).decision,
-    ).toBe("confirm");
+      evaluatePolicy(aiConsumer, "ai.interactive", BLACKLISTED_DOC, "cloud_api", facts).decision,
+    ).toBe("deny");
   });
 });
 
@@ -375,8 +327,8 @@ describe("mcp.read（概念级：全所属域开放且非默认域才 allow，�
 });
 
 describe("派生门禁列唯一投影（documents.ai_batch_allowed / concepts.mcp_accessible）", () => {
-  it("ai_batch_allowed：白名单∩非黑名单=1，范围外/黑名单=0（零静默扩权）", () => {
-    const accessPolicy = makePolicy({ ai_processing: { allowed_dir_prefixes: ["面试"] } });
+  it("ai_batch_allowed：非黑名单=1，黑名单=0（2A 纯黑名单口径）", () => {
+    const accessPolicy = makePolicy();
     expect(
       projectDocumentAiBatchAllowed({
         documentId: "doc-1",
@@ -392,22 +344,13 @@ describe("派生门禁列唯一投影（documents.ai_batch_allowed / concepts.mc
         accessPolicy,
         ignorePathPrefixes: ["私密"],
       }),
-    ).toBe(0);
+    ).toBe(1);
     expect(
       projectDocumentAiBatchAllowed({
         documentId: "doc-3",
         relativePath: "私密/c.md",
         accessPolicy,
         ignorePathPrefixes: ["私密"],
-      }),
-    ).toBe(0);
-    // 策略全空（Fail-Closed 基线）恒 0
-    expect(
-      projectDocumentAiBatchAllowed({
-        documentId: "doc-1",
-        relativePath: "面试/a.md",
-        accessPolicy: makePolicy(),
-        ignorePathPrefixes: [],
       }),
     ).toBe(0);
   });

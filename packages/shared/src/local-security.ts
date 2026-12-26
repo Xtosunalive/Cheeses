@@ -81,9 +81,8 @@ export const StoredAiModelsConfigSchema = z.strictObject({
   default_model: StoredAiModelEntrySchema.optional(),
   overrides: z
     .strictObject({
-      discovery: StoredAiModelEntrySchema.optional(),
+      chat: StoredAiModelEntrySchema.optional(),
       embedding: StoredAiModelEntrySchema.optional(),
-      summary: StoredAiModelEntrySchema.optional(),
     })
     .optional()
     .default({}),
@@ -108,8 +107,6 @@ export const LocalSecurityFileSchema = z.strictObject({
     .string()
     .regex(/^[0-9a-f]{64}$/, "会话签名密钥必须为 32 字节（64 位 hex 字符）")
     .optional(),
-  /** v3.8 W2/W3（AC-R9-17 / UI-R9-04）：按库显式开启后台向量化与增量索引（默认关闭）。 */
-  embedding_index_enabled: z.boolean().optional(),
 });
 
 export type LocalSecurityFile = z.infer<typeof LocalSecurityFileSchema>;

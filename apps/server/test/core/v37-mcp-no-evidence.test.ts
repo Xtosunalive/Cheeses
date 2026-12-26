@@ -3,9 +3,9 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
- * v3.7 W5 / v3.8 W4 守卫（ADR-117 & ADR-126 / 契约 01 §R24「MCP 不直接读取历史证据」）：
- * - ADR-126：MCP 仅允许通过 `SummaryProjectionService` 受控只读投影暴露条件化 L1 缺口
- *   （经域授权与成员隔离过滤），绝不直接触达历史证据存储；
+ * v3.7 W5 / v3.8 W4 / v3.10 W1 守卫（ADR-117 & ADR-126 / 契约 01 §R24「MCP 不直接读取历史证据」）：
+ * - ADR-126：MCP 仅允许通过 `SummaryProjectionService` 受控只读投影（v3.10 W1 已退役 `l1_gaps`），
+ *   绝不直接触达历史证据存储；
  * - `domains/mcp/*` 仍严格禁止 import 任何历史证据模块或引用历史证据 8 表
  *   （SQL 与字符串零命中）。结构性扫描（新文件即生效），行为回归由既有
  *   MCP 契约测试覆盖（`get_source_excerpt` 只读确认快照）。

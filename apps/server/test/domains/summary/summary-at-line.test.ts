@@ -130,7 +130,7 @@ async function setupRequiredSummaryApp() {
 
   services.ai.updateAiModels({
     overrides: {
-      summary: { base_url: "http://127.0.0.1:11434/v1", model: "qwen2.5:7b", api_key: "" },
+      chat: { base_url: "http://127.0.0.1:11434/v1", model: "qwen2.5:7b", api_key: "" },
     },
   });
 
