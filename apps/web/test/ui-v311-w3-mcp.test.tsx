@@ -179,10 +179,25 @@ describe("v3.11 W3 McpAuditLogsCard & McpQuickConnectCard", () => {
     );
   });
 
-  it("clears stale covered results fetched during in-flight revocation PATCH once PATCH commits (P1-04)", async () => {
+  it("blocks queries during in-flight revocation PATCH and clears stale covered results even when ontology_version stays unchanged (P1-04)", async () => {
     const { McpPreviewQueryCard } = await import("@/features/settings/McpPreviewQueryCard");
+    const { McpScopeCard } = await import("@/features/settings/McpScopeCard");
     const { queryKeys } = await import("@/lib/query-keys");
 
+    let resolvePatch!: (val: unknown) => void;
+    vi.spyOn(apiClient, "listDomains").mockResolvedValue({
+      domains: [
+        {
+          id: "dom-1",
+          name: "开放域",
+          color: "violet",
+          match_tags: [],
+          linked_doc_ids: [],
+          linked_dir_prefixes: [],
+        },
+      ],
+      ontology_version: 1,
+    });
     vi.spyOn(apiClient, "getAccessPolicy").mockResolvedValue({
       access_policy: {
         ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },
@@ -192,13 +207,27 @@ describe("v3.11 W3 McpAuditLogsCard & McpQuickConnectCard", () => {
       migrated_from_legacy: false,
       ontology_version: 1,
     });
+    vi.spyOn(apiClient, "updateAccessPolicy").mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePatch = resolve;
+        }) as never,
+    );
 
-    vi.spyOn(apiClient, "checkAnswerable").mockResolvedValueOnce({
-      status: "covered",
-      matched_concepts: [{ id: "c-1", name: "Kafka" }],
-      missing_terms: [],
-      suggestions: [],
-    });
+    const checkSpy = vi
+      .spyOn(apiClient, "checkAnswerable")
+      .mockResolvedValueOnce({
+        status: "covered",
+        matched_concepts: [{ id: "c-1", name: "Kafka" }],
+        missing_terms: [],
+        suggestions: [],
+      })
+      .mockResolvedValueOnce({
+        status: "uncovered",
+        matched_concepts: [],
+        missing_terms: ["Kafka"],
+        suggestions: ["请先开放概念域"],
+      });
 
     const qc = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -206,14 +235,54 @@ describe("v3.11 W3 McpAuditLogsCard & McpQuickConnectCard", () => {
     render(
       <QueryClientProvider client={qc}>
         <AntdApp>
+          <McpScopeCard info={MOCK_INFO} />
           <McpPreviewQueryCard />
         </AntdApp>
       </QueryClientProvider>,
     );
 
-    await waitFor(() => expect(qc.getQueryData(queryKeys.accessPolicy)).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("mcp-domain-checkbox-dom-1")).toBeTruthy());
 
-    // 1. Optimistic revocation (onMutate): allowed_domain_ids becomes [], ontology_version still 1
+    // 1. Query succeeds while domain is open
+    fireEvent.click(screen.getByRole("radio", { name: "概念" }));
+    const input = screen.getByTestId("mcp-preview-query-input");
+    fireEvent.change(input, { target: { value: "Kafka" } });
+    fireEvent.click(screen.getByTestId("btn-mcp-preview-search"));
+    await waitFor(() =>
+      expect(screen.getByTestId("mcp-check-status").getAttribute("data-status")).toBe("covered"),
+    );
+
+    // 2. Uncheck domain -> PATCH is in-flight: stale result cleared AND search button disabled
+    fireEvent.click(screen.getByTestId("mcp-domain-checkbox-dom-1"));
+    await waitFor(() => expect(screen.queryByTestId("mcp-check-status")).toBeNull());
+    expect((screen.getByTestId("btn-mcp-preview-search") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByTestId("btn-mcp-preview-search"));
+    expect(checkSpy).toHaveBeenCalledTimes(1);
+
+    // 3. PATCH completes WITHOUT bumping ontology_version (real server behavior: ontology_version stays 1)
+    resolvePatch({
+      access_policy: {
+        ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },
+        mcp_exposure: { allowed_domain_ids: [] },
+        passage_exposure: { enabled: false, allowed_dir_prefixes: [] },
+      },
+      ontology_version: 1,
+    });
+    await waitFor(() =>
+      expect((screen.getByTestId("btn-mcp-preview-search") as HTMLButtonElement).disabled).toBe(
+        false,
+      ),
+    );
+    expect(screen.queryByTestId("mcp-check-status")).toBeNull();
+
+    // 4. Subsequent query runs under revoked permission and shows uncovered
+    fireEvent.click(screen.getByTestId("btn-mcp-preview-search"));
+    await waitFor(() =>
+      expect(screen.getByTestId("mcp-check-status").getAttribute("data-status")).toBe("uncovered"),
+    );
+
+    // 5. Even if cache data updates with identical ontology_version (dataUpdatedAt advances), results clear
+    await new Promise((r) => setTimeout(r, 5));
     qc.setQueryData(queryKeys.accessPolicy, {
       access_policy: {
         ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },
@@ -223,27 +292,6 @@ describe("v3.11 W3 McpAuditLogsCard & McpQuickConnectCard", () => {
       migrated_from_legacy: false,
       ontology_version: 1,
     });
-
-    // 2. While PATCH is still in-flight, user submits concept check and server responds with old covered state
-    fireEvent.click(screen.getByRole("radio", { name: "概念" }));
-    const input = screen.getByTestId("mcp-preview-query-input");
-    fireEvent.change(input, { target: { value: "Kafka" } });
-    fireEvent.click(screen.getByTestId("btn-mcp-preview-search"));
-    await waitFor(() =>
-      expect(screen.getByTestId("mcp-check-status").getAttribute("data-status")).toBe("covered"),
-    );
-
-    // 3. PATCH completes (onSuccess): ontology_version increments to 2 -> stale covered result MUST be cleared
-    qc.setQueryData(queryKeys.accessPolicy, {
-      access_policy: {
-        ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },
-        mcp_exposure: { allowed_domain_ids: [] },
-        passage_exposure: { enabled: false, allowed_dir_prefixes: [] },
-      },
-      migrated_from_legacy: false,
-      ontology_version: 2,
-    });
-
     await waitFor(() => expect(screen.queryByTestId("mcp-check-status")).toBeNull());
   });
 });

@@ -9,7 +9,7 @@ import type {
   McpPreviewQueryResponse,
   PassageSearchDegradedReason,
 } from "@cheeses/shared";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Card, Input, Segmented } from "antd";
 import { Search } from "lucide-react";
 import { type MutableRefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -25,12 +25,21 @@ const DEGRADED_WARNING_REASONS = new Set<PassageSearchDegradedReason>([
   "embedding_pii_blocked",
 ]);
 
-function serializeExposure(data: GetAccessPolicyResponse | undefined): string | null {
+function serializeExposure(
+  data: GetAccessPolicyResponse | undefined,
+  dataUpdatedAt: number,
+): string | null {
   if (!data) return null;
   const pe = data.access_policy?.passage_exposure;
   const me = data.access_policy?.mcp_exposure;
   const domains = [...(me?.allowed_domain_ids ?? [])].sort().join("|");
-  return `v${data.ontology_version}:${pe?.enabled ? 1 : 0}:${[...(pe?.allowed_dir_prefixes ?? [])].sort().join("|")}::${domains}`;
+  return `${dataUpdatedAt}:${pe?.enabled ? 1 : 0}:${[...(pe?.allowed_dir_prefixes ?? [])].sort().join("|")}::${domains}`;
+}
+
+function resolvePassageEmptyDescription(result: McpPreviewQueryResponse | null): string {
+  return result && (!result.enabled || result.allowed_dir_prefixes.length === 0)
+    ? "当前未开放任何目录，外部助手返回无结果"
+    : "当前授权范围内无匹配结果";
 }
 
 function McpTestToolbar({
@@ -38,6 +47,7 @@ function McpTestToolbar({
   queryInput,
   detailLevel,
   isBusy,
+  disabled,
   onQueryChange,
   onLevelChange,
   onSubmit,
@@ -46,6 +56,7 @@ function McpTestToolbar({
   readonly queryInput: string;
   readonly detailLevel: ContextLayerDetailLevel;
   readonly isBusy: boolean;
+  readonly disabled: boolean;
   readonly onQueryChange: (val: string) => void;
   readonly onLevelChange: (next: ContextLayerDetailLevel) => void;
   readonly onSubmit: () => void;
@@ -54,9 +65,12 @@ function McpTestToolbar({
     <div className="flex flex-wrap items-center gap-2">
       <Input
         allowClear
+        disabled={disabled}
         value={queryInput}
         onChange={(e) => onQueryChange(e.target.value)}
-        onPressEnter={onSubmit}
+        onPressEnter={() => {
+          if (!disabled) onSubmit();
+        }}
         prefix={<Search />}
         className="max-w-sm flex-1"
         placeholder={
@@ -69,6 +83,7 @@ function McpTestToolbar({
       />
       {mode === "passage" ? (
         <Segmented
+          disabled={disabled}
           value={detailLevel}
           onChange={(v) => onLevelChange(v as ContextLayerDetailLevel)}
           options={[
@@ -82,6 +97,7 @@ function McpTestToolbar({
       <Button
         type="primary"
         loading={isBusy}
+        disabled={disabled}
         onClick={onSubmit}
         data-testid="btn-mcp-preview-search"
       >
@@ -94,11 +110,20 @@ function McpTestToolbar({
 function useResetPreviewOnScopeChange(
   queryClient: ReturnType<typeof useQueryClient>,
   exposureFingerprint: string | null,
+  isPolicySaving: boolean,
   resetPreviewState: () => void,
   abortRef: MutableRefObject<AbortController | null>,
 ) {
   const generationRef = useRef<number>(getLibraryGeneration());
   const exposureRef = useRef<string | null>(exposureFingerprint);
+  const prevSavingRef = useRef<boolean>(isPolicySaving);
+
+  useEffect(() => {
+    if (isPolicySaving || prevSavingRef.current !== isPolicySaving) {
+      resetPreviewState();
+    }
+    prevSavingRef.current = isPolicySaving;
+  }, [isPolicySaving, resetPreviewState]);
 
   useEffect(() => {
     if (exposureFingerprint === null) return;
@@ -117,9 +142,10 @@ function useResetPreviewOnScopeChange(
         (keyHead === "libraries" && event.type === "removed")
       ) {
         generationRef.current = currentGen;
-        exposureRef.current = serializeExposure(
-          queryClient.getQueryData<GetAccessPolicyResponse>(queryKeys.accessPolicy),
+        const policyState = queryClient.getQueryState<GetAccessPolicyResponse>(
+          queryKeys.accessPolicy,
         );
+        exposureRef.current = serializeExposure(policyState?.data, policyState?.dataUpdatedAt ?? 0);
         resetPreviewState();
       }
     });
@@ -150,13 +176,15 @@ export function McpPreviewQueryCard() {
   const abortRef = useRef<AbortController | null>(null);
   const requestSeqRef = useRef(0);
 
+  const isPolicySaving = useIsMutating({ mutationKey: ["mcp-access-policy-mutation"] }) > 0;
+
   const accessPolicyQuery = useQuery({
     queryKey: queryKeys.accessPolicy,
     queryFn: apiClient.getAccessPolicy,
   });
   const exposureFingerprint = useMemo(
-    () => serializeExposure(accessPolicyQuery.data),
-    [accessPolicyQuery.data],
+    () => serializeExposure(accessPolicyQuery.data, accessPolicyQuery.dataUpdatedAt),
+    [accessPolicyQuery.data, accessPolicyQuery.dataUpdatedAt],
   );
 
   const resetPreviewState = useCallback(() => {
@@ -171,7 +199,13 @@ export function McpPreviewQueryCard() {
     setError(null);
   }, []);
 
-  useResetPreviewOnScopeChange(queryClient, exposureFingerprint, resetPreviewState, abortRef);
+  useResetPreviewOnScopeChange(
+    queryClient,
+    exposureFingerprint,
+    isPolicySaving,
+    resetPreviewState,
+    abortRef,
+  );
 
   const runGuarded = useCallback(
     async <T,>(
@@ -238,11 +272,9 @@ export function McpPreviewQueryCard() {
   );
 
   const handleSubmit = () => {
-    if (mode === "concept") {
-      void runConceptCheck(queryInput);
-      return;
-    }
-    void runPassagePreview(queryInput, detailLevel);
+    if (isPolicySaving) return;
+    if (mode === "concept") void runConceptCheck(queryInput);
+    else void runPassagePreview(queryInput, detailLevel);
   };
 
   const handleQueryChange = (value: string) => {
@@ -260,10 +292,7 @@ export function McpPreviewQueryCard() {
   const showDegradedWarning = Boolean(
     passageResult?.degraded_reason && DEGRADED_WARNING_REASONS.has(passageResult.degraded_reason),
   );
-  const emptyDescription =
-    passageResult && (!passageResult.enabled || passageResult.allowed_dir_prefixes.length === 0)
-      ? "当前未开放任何目录，外部助手返回无结果"
-      : "当前授权范围内无匹配结果";
+  const emptyDescription = resolvePassageEmptyDescription(passageResult);
 
   return (
     <Card
@@ -293,6 +322,7 @@ export function McpPreviewQueryCard() {
           queryInput={queryInput}
           detailLevel={detailLevel}
           isBusy={loading}
+          disabled={isPolicySaving}
           onQueryChange={handleQueryChange}
           onLevelChange={handleLevelChange}
           onSubmit={handleSubmit}

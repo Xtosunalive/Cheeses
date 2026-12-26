@@ -45,6 +45,7 @@ export function McpScopeCard({ info }: McpScopeCardProps) {
   const allowedSet = new Set(allowedDomainIds);
 
   const patchMutation = useMutation({
+    mutationKey: ["mcp-access-policy-mutation"],
     mutationFn: (nextDomainIds: string[]) =>
       apiClient.updateAccessPolicy({ mcp_exposure: { allowed_domain_ids: nextDomainIds } }),
     onMutate: (nextDomainIds) => {

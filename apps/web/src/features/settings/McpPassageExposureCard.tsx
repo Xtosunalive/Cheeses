@@ -199,6 +199,7 @@ export function McpPassageExposureCard() {
   );
 
   const saveMutation = useMutation({
+    mutationKey: ["mcp-access-policy-mutation"],
     mutationFn: (next: PassageExposureDraft) =>
       apiClient.updateAccessPolicy({
         passage_exposure: {
