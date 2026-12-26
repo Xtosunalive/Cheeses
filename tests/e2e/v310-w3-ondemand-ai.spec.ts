@@ -22,11 +22,15 @@ async function startMockOnDemandAiServer() {
   let chatCalls = 0;
   let forceError = false;
   let round = 0;
+  let holdGate: {
+    startedResolve: () => void;
+    releasePromise: Promise<void>;
+  } | null = null;
 
   const server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on("data", (chunk: Buffer) => chunks.push(chunk));
-    req.on("end", () => {
+    req.on("end", async () => {
       const urlPath = (req.url ?? "").split("?")[0] ?? "";
       if (!urlPath.endsWith("/chat/completions")) {
         res.writeHead(404, { "content-type": "application/json" });
@@ -34,6 +38,12 @@ async function startMockOnDemandAiServer() {
         return;
       }
       chatCalls += 1;
+      if (holdGate) {
+        const activeGate = holdGate;
+        holdGate = null;
+        activeGate.startedResolve();
+        await activeGate.releasePromise;
+      }
       if (forceError) {
         res.writeHead(502, { "content-type": "application/json" });
         res.end(JSON.stringify({ error: { message: "mock upstream error" } }));
@@ -71,6 +81,18 @@ async function startMockOnDemandAiServer() {
     chatCallCount: () => chatCalls,
     setForceError: (next: boolean) => {
       forceError = next;
+    },
+    holdNextChat: () => {
+      let startedResolve!: () => void;
+      const started = new Promise<void>((res) => {
+        startedResolve = res;
+      });
+      let release!: () => void;
+      const releasePromise = new Promise<void>((res) => {
+        release = res;
+      });
+      holdGate = { startedResolve, releasePromise };
+      return { started, release };
     },
     stop: () =>
       new Promise<void>((resolve, reject) => {
@@ -257,6 +279,174 @@ test.describe("cheeses v3.10 W3 1A 按需即时 AI 交互 E2E", () => {
       await expect(pendingSummary).toHaveValue("按需生成第5版：幂等键与重试窗口策略说明");
       await page.getByTestId("btn-confirm-concept").click();
       await expect(page.getByTestId("pending-concept-detail")).toBeHidden({ timeout: 10_000 });
+    } finally {
+      await stack.stop();
+      await mockAi.stop();
+    }
+  });
+
+  test("搜索摘要收起再展开按服务端重核验（缓存零增量/切模型重算/改文或排除失效）与先打字保留重新生成", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const mockAi = await startMockOnDemandAiServer();
+    const initialRegressionMd = [
+      "# 幂等与缓存回归说明",
+      "",
+      "第一段记录 [[熔断降级窗口]] 与 流量保护 的基础策略。",
+      "",
+      "第二段记录 [[待确认手写词]] 与 限流阈值 的详细边界。",
+    ].join("\n");
+
+    const stack = await startIsolatedFullStack({
+      seedNotes: false,
+      seedInitialConcept: false,
+      prepareVault(vaultDir) {
+        fs.mkdirSync(path.join(vaultDir, "notes"), { recursive: true });
+        fs.writeFileSync(path.join(vaultDir, "notes/regression.md"), initialRegressionMd, "utf8");
+      },
+    });
+
+    try {
+      await scanLibraryViaApi(stack.apiBaseUrl);
+      const tree = await getDocumentsTreeViaApi(stack.apiBaseUrl, stack.vault);
+      const regDoc = tree.items.find((item) => item.relative_path.endsWith("regression.md"));
+      expect(regDoc).toBeTruthy();
+
+      const patchRes = await fetch(`${stack.apiBaseUrl}${API_PATHS.SETTINGS_AI_MODELS}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          default_model: { base_url: mockAi.baseUrl, model: "mock-chat-7b", api_key: "" },
+        }),
+      });
+      expect(patchRes.status).toBe(200);
+
+      await page.setViewportSize({ width: 1366, height: 768 });
+
+      // 1. 划词新建：首次预填返回前先手写草稿 -> 保护草稿、保留「重新生成」按钮 -> 点击重算填入
+      await page.goto(`${stack.webBaseUrl}/#/sources/${encodeURIComponent(regDoc!.id)}`, {
+        waitUntil: "networkidle",
+      });
+      const quickGate = mockAi.holdNextChat();
+      await selectTermInLine(page, 3, "流量保护");
+      await page.getByTestId("selection-create-concept-btn").click();
+      const quickSummary = page.getByTestId("quick-create-summary-input");
+      await expect(quickSummary).toBeVisible();
+      await quickGate.started;
+
+      await quickSummary.fill("用户先手写的划词草稿");
+      const quickRegenBtn = page.getByTestId("quick-create-summary-regenerate");
+      await expect(quickRegenBtn).toBeVisible();
+      quickGate.release();
+      await expect(quickSummary).toHaveValue("用户先手写的划词草稿");
+
+      await quickRegenBtn.click();
+      await expect(quickSummary).toHaveValue(/按需生成第\d+版/);
+      await page.getByRole("button", { name: /取\s*消/ }).click();
+
+      // 2. 待确认概念：首次预填返回前先手写草稿 -> 保护草稿、保留「重新生成」按钮 -> 点击重算填入
+      const pendingGate = mockAi.holdNextChat();
+      await page.goto(
+        `${stack.webBaseUrl}/#/glossary/pending/${encodeURIComponent("待确认手写词")}`,
+        { waitUntil: "networkidle" },
+      );
+      const pendingSummary = page.getByTestId("pending-summary-input");
+      await expect(pendingSummary).toBeVisible();
+      await pendingGate.started;
+
+      await pendingSummary.fill("用户先手写的待确认草稿");
+      const pendingRegenBtn = page.getByTestId("pending-summary-regenerate");
+      await expect(pendingRegenBtn).toBeVisible();
+      pendingGate.release();
+      await expect(pendingSummary).toHaveValue("用户先手写的待确认草稿");
+
+      await pendingRegenBtn.click();
+      await expect(pendingSummary).toHaveValue(/按需生成第\d+版/);
+
+      // 3. 搜索原段卡：生成 -> 收起 -> 缓存仍有效再展开（chatCallCount 增量 0）-> 换模型再展开（+1）-> 改写重扫与排除目录（不显示旧摘要）
+      const searchRes = await fetch(
+        `${stack.apiBaseUrl}${API_PATHS.PASSAGES_SEARCH}?q=${encodeURIComponent("流量保护")}&limit=10`,
+      );
+      expect(searchRes.status).toBe(200);
+      const searchJson = (await searchRes.json()) as {
+        items: Array<{ passage_id: string; document_id: string }>;
+      };
+      const targetPassage = searchJson.items.find((item) => item.document_id === regDoc!.id);
+      expect(targetPassage).toBeTruthy();
+      const passageId = targetPassage!.passage_id;
+
+      await page.goto(`${stack.webBaseUrl}/#/search?q=${encodeURIComponent("流量保护")}`, {
+        waitUntil: "networkidle",
+      });
+      const card = page.getByTestId(`search-passage-card-${passageId}`);
+      const trigger = card.getByTestId(`passage-summary-trigger-${passageId}`);
+      const readySummary = card.getByTestId(`passage-summary-ready-${passageId}`);
+
+      // 3a. 展开并确认摘要就绪
+      await trigger.click();
+      await expect(readySummary).toBeVisible();
+      const firstVersionText = (await readySummary.textContent()) ?? "";
+      const countAfterInitialExpand = mockAi.chatCallCount();
+
+      // 3b. 收起 -> 缓存仍有效时重新展开 -> 仍展示缓存且 chatCallCount 增量为 0
+      await trigger.click();
+      await expect(readySummary).toBeHidden();
+      await trigger.click();
+      await expect(readySummary).toBeVisible();
+      await expect(readySummary).toContainText(firstVersionText);
+      expect(mockAi.chatCallCount()).toBe(countAfterInitialExpand);
+
+      // 3c. 收起 -> 通过 PATCH /api/settings/ai-models 更换对话模型名 -> 重新展开 -> 自动新生成（chatCallCount +1）
+      await trigger.click();
+      await expect(readySummary).toBeHidden();
+      const switchModelRes = await fetch(`${stack.apiBaseUrl}${API_PATHS.SETTINGS_AI_MODELS}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          default_model: { base_url: mockAi.baseUrl, model: "mock-chat-14b", api_key: "" },
+        }),
+      });
+      expect(switchModelRes.status).toBe(200);
+
+      await trigger.click();
+      await expect(readySummary).toBeVisible();
+      expect(mockAi.chatCallCount()).toBe(countAfterInitialExpand + 1);
+      const secondVersionText = (await readySummary.textContent()) ?? "";
+      expect(secondVersionText).not.toBe(firstVersionText);
+      const secondVersionMatch = /按需生成第\d+版/.exec(secondVersionText)?.[0];
+      expect(secondVersionMatch).toBeTruthy();
+
+      // 3d. 收起 -> 改写原文文件并重扫 -> 重新展开 -> 不显示旧摘要
+      await trigger.click();
+      await expect(readySummary).toBeHidden();
+      fs.writeFileSync(
+        path.join(stack.vault.dir, "notes/regression.md"),
+        [
+          "# 幂等与缓存回归说明",
+          "",
+          "第一段已改写为 [[熔断降级窗口]] 与 流量保护 的全新隔离方案。",
+          "",
+          "第二段记录 [[待确认手写词]] 与 限流阈值 的详细边界。",
+        ].join("\n"),
+        "utf8",
+      );
+      await scanLibraryViaApi(stack.apiBaseUrl);
+
+      await trigger.click();
+      await expect(
+        card.locator(
+          `[data-testid="passage-summary-no-match-${passageId}"], [data-testid="passage-summary-ready-${passageId}"]`,
+        ),
+      ).toBeVisible();
+      await expect(card).not.toContainText(secondVersionMatch!);
+
+      // 3e. 收起 -> 排除目录 -> 重新展开 -> 明确提示暂无匹配/已排除且不显示任何旧摘要
+      await trigger.click();
+      await addIgnorePathViaApi(stack.apiBaseUrl, stack.vault, { path_prefix: "notes/" });
+      await trigger.click();
+      await expect(card.getByTestId(`passage-summary-no-match-${passageId}`)).toBeVisible();
+      await expect(card.getByTestId(`passage-summary-ready-${passageId}`)).toHaveCount(0);
     } finally {
       await stack.stop();
       await mockAi.stop();

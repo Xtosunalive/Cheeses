@@ -1,3 +1,4 @@
+import { apiClient } from "@/lib/api-client";
 import { getExpectedLibraryId, getLibraryGeneration } from "@/lib/api-client-core";
 import { v38ApiClient } from "@/lib/api-client-v38";
 import { MAX_SUMMARY_LENGTH } from "@cheeses/shared";
@@ -33,6 +34,130 @@ export interface UseOnDemandSummaryAtLineOptions {
   readonly clearOnTargetChange?: boolean;
 }
 
+interface TargetRequestContext {
+  readonly documentId: string;
+  readonly lineNo: number;
+  readonly targetKey: string;
+  readonly libraryGeneration: number;
+  readonly libraryId: string | null;
+  readonly activeTargetKeyRef: { current: string };
+}
+
+interface RequestChannel {
+  readonly seqRef: { current: number };
+  readonly controllerRef: { current: AbortController | null };
+  readonly abort: () => void;
+}
+
+function abortChannel(cRef: { current: AbortController | null }, sRef: { current: number }) {
+  cRef.current?.abort();
+  cRef.current = null;
+  sRef.current += 1;
+}
+
+function startTrackedRequest(ctx: TargetRequestContext, channel: RequestChannel) {
+  channel.abort();
+  const seq = channel.seqRef.current;
+  const controller = new AbortController();
+  channel.controllerRef.current = controller;
+  const isValid = () =>
+    !controller.signal.aborted &&
+    channel.seqRef.current === seq &&
+    ctx.activeTargetKeyRef.current === ctx.targetKey &&
+    getLibraryGeneration() === ctx.libraryGeneration &&
+    getExpectedLibraryId() === ctx.libraryId;
+  return { controller, isValid };
+}
+
+function executeAvailabilityProbe(
+  ctx: TargetRequestContext,
+  probeChannel: RequestChannel,
+  updateCanRegenerate: (next: boolean) => void,
+): void {
+  if (
+    typeof apiClient.getAiStatus !== "function" ||
+    typeof v38ApiClient.getDocumentSummaryAtLine !== "function"
+  ) {
+    return;
+  }
+
+  const { controller, isValid } = startTrackedRequest(ctx, probeChannel);
+
+  // 仅发只读零调模探测：确认对话槽位启用且出处可读，不触发 LLM 且不覆盖草稿
+  void Promise.all([
+    Promise.resolve().then(() => apiClient.getAiStatus()),
+    Promise.resolve().then(() =>
+      v38ApiClient.getDocumentSummaryAtLine(ctx.documentId, ctx.lineNo, controller.signal),
+    ),
+  ])
+    .then(([aiStatus, docSummary]) => {
+      if (!isValid()) return;
+      probeChannel.controllerRef.current = null;
+      const chatEnabled = Boolean(
+        aiStatus?.models?.some((slot) => slot.task === "chat" && slot.enabled === true),
+      );
+      const sourceReadable =
+        docSummary?.status !== "no_match" && docSummary?.status !== "unauthorized";
+      updateCanRegenerate(chatEnabled && sourceReadable);
+    })
+    .catch((err) => {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      if (!isValid()) return;
+      probeChannel.controllerRef.current = null;
+    });
+}
+
+function executeGenerateAtLine(params: {
+  readonly ctx: TargetRequestContext;
+  readonly force: boolean;
+  readonly requestChannel: RequestChannel;
+  readonly abortProbe: () => void;
+  readonly summaryDirtyRef: { current: boolean };
+  readonly summaryValueRef: { current: string };
+  readonly setIsGenerating: (next: boolean) => void;
+  readonly updateCanRegenerate: (next: boolean) => void;
+  readonly setSummary: (next: string) => void;
+}): boolean {
+  params.abortProbe();
+  const { controller, isValid } = startTrackedRequest(params.ctx, params.requestChannel);
+  params.setIsGenerating(true);
+
+  void v38ApiClient
+    .generateDocumentSummaryAtLine(
+      params.ctx.documentId,
+      { line: params.ctx.lineNo, force: params.force },
+      { signal: controller.signal },
+    )
+    .then((res) => {
+      if (!isValid()) return;
+      params.requestChannel.controllerRef.current = null;
+      params.setIsGenerating(false);
+
+      if (res.status === "unauthorized" || res.status === "no_match") {
+        params.updateCanRegenerate(false);
+        return;
+      }
+      params.updateCanRegenerate(true);
+      if (res.status !== "ready") return;
+
+      const truncated = truncateSummaryText(res.l0);
+      if (!truncated || params.summaryDirtyRef.current) return;
+      if (!params.force && params.summaryValueRef.current.trim() !== "") return;
+
+      params.summaryValueRef.current = truncated;
+      params.setSummary(truncated);
+    })
+    .catch((err) => {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      if (!isValid()) return;
+      params.requestChannel.controllerRef.current = null;
+      params.setIsGenerating(false);
+      params.updateCanRegenerate(true);
+    });
+
+  return true;
+}
+
 /**
  * 概念简介按需生成状态机（v3.10 W3 共享底座）：
  * - 切库或切主对象（`sessionKey` 变更）时重置草稿、脏标记与在途请求；
@@ -54,8 +179,11 @@ export function useOnDemandSummaryAtLine({
 
   const summaryDirtyRef = useRef(false);
   const summaryValueRef = useRef("");
+  const canRegenerateResolvedRef = useRef(false);
   const requestSeqRef = useRef(0);
   const controllerRef = useRef<AbortController | null>(null);
+  const probeSeqRef = useRef(0);
+  const probeControllerRef = useRef<AbortController | null>(null);
   const autoTriggeredTargetRef = useRef<string | null>(null);
 
   const libraryGeneration = getLibraryGeneration();
@@ -64,99 +192,92 @@ export function useOnDemandSummaryAtLine({
   const activeTargetKeyRef = useRef(targetKey);
   activeTargetKeyRef.current = targetKey;
 
+  const updateCanRegenerate = useCallback((next: boolean) => {
+    canRegenerateResolvedRef.current = true;
+    setCanRegenerate(next);
+  }, []);
+
   const abortInFlight = useCallback(() => {
-    controllerRef.current?.abort();
-    controllerRef.current = null;
-    requestSeqRef.current += 1;
+    abortChannel(controllerRef, requestSeqRef);
     setIsGenerating(false);
+  }, []);
+
+  const abortProbe = useCallback(() => {
+    abortChannel(probeControllerRef, probeSeqRef);
   }, []);
 
   const resetAll = useCallback(() => {
     abortInFlight();
+    abortProbe();
     summaryDirtyRef.current = false;
     summaryValueRef.current = "";
+    canRegenerateResolvedRef.current = false;
     autoTriggeredTargetRef.current = null;
     setSummary("");
     setCanRegenerate(false);
-  }, [abortInFlight]);
+  }, [abortInFlight, abortProbe]);
 
   useEffect(() => {
     void sessionKey;
     resetAll();
   }, [sessionKey, resetAll]);
 
+  useEffect(() => {
+    void targetKey;
+    canRegenerateResolvedRef.current = false;
+    return () => abortProbe();
+  }, [targetKey, abortProbe]);
+
+  const runAvailabilityProbe = useCallback(() => {
+    if (!documentId || lineNo === null) return;
+    executeAvailabilityProbe(
+      { documentId, lineNo, targetKey, libraryGeneration, libraryId, activeTargetKeyRef },
+      { seqRef: probeSeqRef, controllerRef: probeControllerRef, abort: abortProbe },
+      updateCanRegenerate,
+    );
+  }, [
+    documentId,
+    lineNo,
+    targetKey,
+    libraryGeneration,
+    libraryId,
+    abortProbe,
+    updateCanRegenerate,
+  ]);
+
   const runGenerate = useCallback(
     (force: boolean): boolean => {
       if (!documentId || lineNo === null) return false;
-      abortInFlight();
-      const seq = requestSeqRef.current;
-      const controller = new AbortController();
-      controllerRef.current = controller;
-      const expectedTargetKey = targetKey;
-      const expectedLibGen = libraryGeneration;
-      const expectedLibId = libraryId;
-
-      setIsGenerating(true);
-
-      void v38ApiClient
-        .generateDocumentSummaryAtLine(
-          documentId,
-          { line: lineNo, force },
-          { signal: controller.signal },
-        )
-        .then((res) => {
-          if (controller.signal.aborted) return;
-          if (requestSeqRef.current !== seq) return;
-          if (activeTargetKeyRef.current !== expectedTargetKey) return;
-          if (
-            getLibraryGeneration() !== expectedLibGen ||
-            getExpectedLibraryId() !== expectedLibId
-          ) {
-            return;
-          }
-          controllerRef.current = null;
-          setIsGenerating(false);
-
-          if (res.status === "unauthorized" || res.status === "no_match") {
-            setCanRegenerate(false);
-            return;
-          }
-          setCanRegenerate(true);
-          if (res.status !== "ready") return;
-
-          const truncated = truncateSummaryText(res.l0);
-          if (!truncated) return;
-          if (summaryDirtyRef.current) return;
-          if (!force && summaryValueRef.current.trim() !== "") return;
-
-          summaryValueRef.current = truncated;
-          setSummary(truncated);
-        })
-        .catch((err) => {
-          if (controller.signal.aborted) return;
-          if (err instanceof DOMException && err.name === "AbortError") return;
-          if (requestSeqRef.current !== seq) return;
-          if (activeTargetKeyRef.current !== expectedTargetKey) return;
-          if (
-            getLibraryGeneration() !== expectedLibGen ||
-            getExpectedLibraryId() !== expectedLibId
-          ) {
-            return;
-          }
-          controllerRef.current = null;
-          setIsGenerating(false);
-          setCanRegenerate(true);
-        });
-
-      return true;
+      return executeGenerateAtLine({
+        ctx: { documentId, lineNo, targetKey, libraryGeneration, libraryId, activeTargetKeyRef },
+        force,
+        requestChannel: { seqRef: requestSeqRef, controllerRef, abort: abortInFlight },
+        abortProbe,
+        summaryDirtyRef,
+        summaryValueRef,
+        setIsGenerating,
+        updateCanRegenerate,
+        setSummary,
+      });
     },
-    [documentId, lineNo, targetKey, libraryGeneration, libraryId, abortInFlight],
+    [
+      documentId,
+      lineNo,
+      targetKey,
+      libraryGeneration,
+      libraryId,
+      abortInFlight,
+      abortProbe,
+      updateCanRegenerate,
+    ],
   );
 
   // 目标切换或自动触发条件就绪时按需发起 1 次静默生成
   useEffect(() => {
     if (clearOnTargetChange) {
       abortInFlight();
+      abortProbe();
+      canRegenerateResolvedRef.current = false;
       setCanRegenerate(false);
       if (!summaryDirtyRef.current && summaryValueRef.current !== "") {
         summaryValueRef.current = "";
@@ -164,15 +285,9 @@ export function useOnDemandSummaryAtLine({
       }
     }
 
-    if (!autoTrigger || !documentId || lineNo === null) {
-      return;
-    }
-    if (summaryDirtyRef.current || summaryValueRef.current.trim() !== "") {
-      return;
-    }
-    if (autoTriggeredTargetRef.current === targetKey) {
-      return;
-    }
+    if (!autoTrigger || !documentId || lineNo === null) return;
+    if (summaryDirtyRef.current || summaryValueRef.current.trim() !== "") return;
+    if (autoTriggeredTargetRef.current === targetKey) return;
 
     autoTriggeredTargetRef.current = targetKey;
     const started = runGenerate(false);
@@ -180,21 +295,38 @@ export function useOnDemandSummaryAtLine({
     return () => {
       if (started && controllerRef.current) {
         abortInFlight();
-        if (!summaryDirtyRef.current) {
-          autoTriggeredTargetRef.current = null;
-        }
+        if (!summaryDirtyRef.current) autoTriggeredTargetRef.current = null;
       }
     };
-  }, [targetKey, autoTrigger, clearOnTargetChange, documentId, lineNo, runGenerate, abortInFlight]);
+  }, [
+    targetKey,
+    autoTrigger,
+    clearOnTargetChange,
+    documentId,
+    lineNo,
+    runGenerate,
+    abortInFlight,
+    abortProbe,
+  ]);
 
   const handleSummaryChange = useCallback(
     (next: string) => {
+      const abortedInFlight = Boolean(controllerRef.current);
       summaryDirtyRef.current = true;
       summaryValueRef.current = next;
       setSummary(next);
       abortInFlight();
+      if (
+        abortedInFlight &&
+        !canRegenerateResolvedRef.current &&
+        !probeControllerRef.current &&
+        documentId &&
+        lineNo !== null
+      ) {
+        runAvailabilityProbe();
+      }
     },
-    [abortInFlight],
+    [abortInFlight, documentId, lineNo, runAvailabilityProbe],
   );
 
   const handleRegenerate = useCallback(() => {
@@ -220,7 +352,7 @@ export function useOnDemandSummaryAtLine({
     summary,
     isGenerating,
     canRegenerate,
-    setCanRegenerate,
+    setCanRegenerate: updateCanRegenerate,
     handleSummaryChange,
     handleRegenerate,
     applyExternalPrefill,

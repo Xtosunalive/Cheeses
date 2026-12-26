@@ -452,4 +452,356 @@ describe("SummaryOnDemandService", () => {
     const afterDispose = await pending;
     expect(afterDispose.status).toBe("no_match");
   });
+
+  it("prevents stale cache writeback and returns no_match without excerpt when path is excluded mid-flight", async () => {
+    const { runtime, summaryOps, publicPassage } = await setupOnDemandFixture();
+
+    let resolveLlm!: (val: unknown) => void;
+    const chatMock = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveLlm = resolve;
+        }),
+    );
+    const service = new SummaryOnDemandService({
+      summaryOps,
+      store: runtime.services.store,
+      localSecurity: runtime.services.localSecurity,
+      piiGuard: runtime.services.ai.piiGuard,
+      libraryRealDir: runtime.libraryRealDir,
+      libraryId: "lib-ondemand-test",
+      chatCompletion: chatMock as never,
+    });
+
+    const pending = service.generatePassageSummary(
+      publicPassage.passage_id,
+      LOCAL_OWNER_AUTH_CONTEXT,
+      { detailLevel: "l2" },
+    );
+    await vi.waitFor(() => expect(chatMock).toHaveBeenCalledTimes(1));
+
+    await runtime.services.ontology.addIgnorePath({ source_root: "default", path_prefix: "notes" });
+
+    resolveLlm({
+      content: JSON.stringify({ l0: "已排除目录旧摘要", l1_facts: ["不应落盘"] }),
+      provider: "api.example.com",
+      request_model: "gpt-4o-mini",
+      response_model: "gpt-4o-mini",
+      input_tokens: 10,
+      output_tokens: 5,
+      finish_reason: "stop",
+      latency_ms: 5,
+    });
+
+    const res = ContextLayerSummarySchema.parse(await pending);
+    expect(res.status).toBe("no_match");
+    expect(res.l0).toBeNull();
+    expect(res.l1_facts).toEqual([]);
+    expect(res.l2_excerpt).toBeNull();
+    expect(summaryOps.getLatestSummaryForPassage(publicPassage.passage_id)).toBeNull();
+  });
+
+  it("prevents stale cache writeback and returns no_match without excerpt when source file is rewritten mid-flight", async () => {
+    const { runtime, summaryOps, publicPassage } = await setupOnDemandFixture();
+
+    let resolveLlm!: (val: unknown) => void;
+    let rejectLlm!: (err: unknown) => void;
+    const chatMock = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveLlm = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            rejectLlm = reject;
+          }),
+      );
+    const service = new SummaryOnDemandService({
+      summaryOps,
+      store: runtime.services.store,
+      localSecurity: runtime.services.localSecurity,
+      piiGuard: runtime.services.ai.piiGuard,
+      libraryRealDir: runtime.libraryRealDir,
+      libraryId: "lib-ondemand-test",
+      chatCompletion: chatMock as never,
+    });
+
+    const pending = service.generatePassageSummary(
+      publicPassage.passage_id,
+      LOCAL_OWNER_AUTH_CONTEXT,
+      { detailLevel: "l2" },
+    );
+    await vi.waitFor(() => expect(chatMock).toHaveBeenCalledTimes(1));
+
+    fs.writeFileSync(
+      path.join(runtime.libraryRealDir, "notes/design.md"),
+      "# 架构设计\n\n原文已被改写，旧摘录与旧摘要不得返回。\n",
+      "utf8",
+    );
+
+    resolveLlm({
+      content: JSON.stringify({ l0: "旧原文摘要", l1_facts: ["旧事实"] }),
+      provider: "api.example.com",
+      request_model: "gpt-4o-mini",
+      response_model: "gpt-4o-mini",
+      input_tokens: 10,
+      output_tokens: 5,
+      finish_reason: "stop",
+      latency_ms: 5,
+    });
+
+    const res = ContextLayerSummarySchema.parse(await pending);
+    expect(res.status).toBe("no_match");
+    expect(res.l0).toBeNull();
+    expect(res.l1_facts).toEqual([]);
+    expect(res.l2_excerpt).toBeNull();
+    expect(summaryOps.getLatestSummaryForPassage(publicPassage.passage_id)).toBeNull();
+
+    // Verify failure branch also skips cache writeback when source changed mid-flight
+    fs.writeFileSync(
+      path.join(runtime.libraryRealDir, "notes/design.md"),
+      [
+        "# 架构设计",
+        "",
+        "第一段说明按需摘要与哈希缓存策略，联系邮箱 alice@example.com。",
+        "",
+        "第二段说明并发单飞去重与脱敏守卫。",
+      ].join("\n"),
+      "utf8",
+    );
+    const pendingErr = service.generatePassageSummary(
+      publicPassage.passage_id,
+      LOCAL_OWNER_AUTH_CONTEXT,
+      { detailLevel: "l2" },
+    );
+    await vi.waitFor(() => expect(chatMock).toHaveBeenCalledTimes(2));
+    fs.writeFileSync(
+      path.join(runtime.libraryRealDir, "notes/design.md"),
+      "# 架构设计\n\n再次改写后失败应答不得写入 failed 缓存。\n",
+      "utf8",
+    );
+    rejectLlm(new CheesesError(504, "AI_ENDPOINT_TIMEOUT", "timeout"));
+    const errRes = ContextLayerSummarySchema.parse(await pendingErr);
+    expect(errRes.status).toBe("no_match");
+    expect(errRes.l2_excerpt).toBeNull();
+    expect(summaryOps.getLatestSummaryForPassage(publicPassage.passage_id)).toBeNull();
+  });
+
+  it("prevents out-of-order stale PII-policy completion from overwriting newer policy cache or returning stale summary", async () => {
+    const { runtime, summaryOps, publicPassage } = await setupOnDemandFixture();
+
+    runtime.services.localSecurity.updatePiiSettings({
+      enabled_for_cloud: true,
+      mode: "redact_and_restore",
+    });
+    const oldPiiHash = computePiiPolicyHash(runtime.services.localSecurity.getPiiConfig());
+
+    let resolveOld!: (val: unknown) => void;
+    const chatMock = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveOld = resolve;
+          }),
+      )
+      .mockResolvedValueOnce({
+        content: JSON.stringify({ l0: "新策略摘要", l1_facts: ["新策略事实"] }),
+        provider: "api.example.com",
+        request_model: "gpt-4o-mini",
+        response_model: "gpt-4o-mini",
+        input_tokens: 12,
+        output_tokens: 8,
+        finish_reason: "stop",
+        latency_ms: 4,
+      });
+
+    const service = new SummaryOnDemandService({
+      summaryOps,
+      store: runtime.services.store,
+      localSecurity: runtime.services.localSecurity,
+      piiGuard: runtime.services.ai.piiGuard,
+      libraryRealDir: runtime.libraryRealDir,
+      libraryId: "lib-ondemand-test",
+      chatCompletion: chatMock as never,
+    });
+
+    const pendingA = service.generatePassageSummary(
+      publicPassage.passage_id,
+      LOCAL_OWNER_AUTH_CONTEXT,
+    );
+    await vi.waitFor(() => expect(chatMock).toHaveBeenCalledTimes(1));
+
+    // Switch PII policy and complete request B first
+    runtime.services.localSecurity.updatePiiSettings({
+      enabled_for_cloud: false,
+      mode: "redact_and_restore",
+    });
+    const newPiiHash = computePiiPolicyHash(runtime.services.localSecurity.getPiiConfig());
+    expect(newPiiHash).not.toBe(oldPiiHash);
+
+    const resB = await service.generatePassageSummary(
+      publicPassage.passage_id,
+      LOCAL_OWNER_AUTH_CONTEXT,
+    );
+    expect(resB.status).toBe("ready");
+    expect(resB.l0).toBe("新策略摘要");
+
+    // Now release old request A
+    resolveOld({
+      content: JSON.stringify({ l0: "旧策略摘要", l1_facts: ["旧策略事实"] }),
+      provider: "api.example.com",
+      request_model: "gpt-4o-mini",
+      response_model: "gpt-4o-mini",
+      input_tokens: 10,
+      output_tokens: 6,
+      finish_reason: "stop",
+      latency_ms: 9,
+    });
+
+    const resA = await pendingA;
+    expect(resA.l0).not.toBe("旧策略摘要");
+    expect(resA.l1_facts).not.toContain("旧策略事实");
+
+    const cached = summaryOps.getSummary(
+      publicPassage.passage_id,
+      "gpt-4o-mini",
+      SUMMARY_PROMPT_VERSION,
+    );
+    expect(cached).not.toBeNull();
+    expect(cached?.pii_policy_hash).toBe(newPiiHash);
+    expect(cached?.l0_text).toBe("新策略摘要");
+  });
+
+  it("re-verifies each concurrent in-flight caller independently when read permission is revoked mid-flight", async () => {
+    const { runtime, summaryOps, publicDoc, publicPassage } = await setupOnDemandFixture();
+
+    runtime.services.store.setRuntimeDocument({
+      ...publicDoc,
+      document: { ...publicDoc.document, author_user_id: "member-u2" },
+    });
+
+    let resolveLlm!: (val: unknown) => void;
+    const chatMock = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveLlm = resolve;
+        }),
+    );
+    const service = new SummaryOnDemandService({
+      summaryOps,
+      store: runtime.services.store,
+      localSecurity: runtime.services.localSecurity,
+      piiGuard: runtime.services.ai.piiGuard,
+      libraryRealDir: runtime.libraryRealDir,
+      libraryId: "lib-ondemand-test",
+      chatCompletion: chatMock as never,
+    });
+
+    const memberPromise = service.generatePassageSummary(
+      publicPassage.passage_id,
+      makeMemberAuth("member-u2"),
+      { detailLevel: "l2" },
+    );
+    const ownerPromise = service.generatePassageSummary(
+      publicPassage.passage_id,
+      LOCAL_OWNER_AUTH_CONTEXT,
+      { detailLevel: "l2" },
+    );
+
+    await vi.waitFor(() => expect(chatMock).toHaveBeenCalledTimes(1));
+
+    // Reassign author mid-flight so member-u2 loses read access while owner retains it
+    runtime.services.store.setRuntimeDocument({
+      ...publicDoc,
+      document: { ...publicDoc.document, author_user_id: "owner-u1" },
+    });
+
+    resolveLlm({
+      content: JSON.stringify({ l0: "共享单飞摘要", l1_facts: ["权限复核事实"] }),
+      provider: "api.example.com",
+      request_model: "gpt-4o-mini",
+      response_model: "gpt-4o-mini",
+      input_tokens: 15,
+      output_tokens: 10,
+      finish_reason: "stop",
+      latency_ms: 6,
+    });
+
+    const [memberRes, ownerRes] = await Promise.all([memberPromise, ownerPromise]);
+    expect(memberRes.status).toBe("no_match");
+    expect(memberRes.l0).toBeNull();
+    expect(memberRes.l1_facts).toEqual([]);
+    expect(memberRes.l2_excerpt).toBeNull();
+
+    expect(ownerRes.status).toBe("ready");
+    expect(ownerRes.l0).toBe("共享单飞摘要");
+    expect(ownerRes.l1_facts).toEqual(["权限复核事实"]);
+    expect(ownerRes.l2_excerpt).toContain("按需摘要与哈希缓存策略");
+    expect(
+      summaryOps.getSummary(publicPassage.passage_id, "gpt-4o-mini", SUMMARY_PROMPT_VERSION)
+        ?.status,
+    ).toBe("ready");
+  });
+
+  it("prunes orphan summaries after deleting an entire document and running a full scan", async () => {
+    const { runtime, summaryOps, publicDoc, privateDoc, publicPassage, privatePassage } =
+      await setupOnDemandFixture();
+
+    const chatMock = vi.fn(async () => ({
+      content: JSON.stringify({ l0: "保留或待删摘要", l1_facts: ["事实 1"] }),
+      provider: "api.example.com",
+      request_model: "gpt-4o-mini",
+      response_model: "gpt-4o-mini",
+      input_tokens: 10,
+      output_tokens: 8,
+      finish_reason: "stop",
+      latency_ms: 4,
+    }));
+
+    const service = new SummaryOnDemandService({
+      summaryOps,
+      store: runtime.services.store,
+      localSecurity: runtime.services.localSecurity,
+      piiGuard: runtime.services.ai.piiGuard,
+      libraryRealDir: runtime.libraryRealDir,
+      libraryId: "lib-ondemand-test",
+      chatCompletion: chatMock,
+    });
+
+    const resA = await service.generatePassageSummary(
+      publicPassage.passage_id,
+      LOCAL_OWNER_AUTH_CONTEXT,
+    );
+    const resB = await service.generatePassageSummary(
+      privatePassage.passage_id,
+      LOCAL_OWNER_AUTH_CONTEXT,
+    );
+    expect(resA.status).toBe("ready");
+    expect(resB.status).toBe("ready");
+
+    // Delete document A on disk and execute full library scan (triggers summary-orphans callback)
+    fs.unlinkSync(path.join(runtime.libraryRealDir, "notes/design.md"));
+    await runtime.services.documents.runSyncedScan("manual_calibrate");
+
+    expect(summaryOps.getLatestSummaryForPassage(publicPassage.passage_id)).toBeNull();
+    const docARows = runtime.services.vectors.db
+      .prepare("SELECT COUNT(*) AS cnt FROM passage_summaries WHERE document_id = ?")
+      .get(publicDoc.document.id) as { cnt: number };
+    expect(docARows.cnt).toBe(0);
+
+    const docBCached = summaryOps.getSummary(
+      privatePassage.passage_id,
+      "gpt-4o-mini",
+      SUMMARY_PROMPT_VERSION,
+    );
+    expect(docBCached).not.toBeNull();
+    expect(docBCached?.document_id).toBe(privateDoc.document.id);
+    expect(docBCached?.status).toBe("ready");
+    expect(docBCached?.l0_text).toBe("保留或待删摘要");
+  });
 });

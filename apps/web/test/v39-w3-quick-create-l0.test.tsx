@@ -24,6 +24,7 @@ vi.mock("@/lib/api-client", () => ({
   },
   apiClient: {
     createConcept: vi.fn(),
+    getAiStatus: vi.fn(),
     listConceptTypes: vi.fn(async () => ({ items: [] })),
     listConcepts: vi.fn(async () => ({ items: [], total: 0 })),
     listOrgUsers: vi.fn(async () => ({ users: [], accounts: [] })),
@@ -32,6 +33,7 @@ vi.mock("@/lib/api-client", () => ({
 
 vi.mock("@/lib/api-client-v38", () => ({
   v38ApiClient: {
+    getDocumentSummaryAtLine: vi.fn(),
     generateDocumentSummaryAtLine: vi.fn(),
   },
 }));
@@ -365,5 +367,131 @@ describe("v3.10 W3 QuickCreateConceptForm 按需简介生成、打字作废与�
 
     await screen.findByTestId("quick-create-form-error");
     expect(summaryInput.value).toBe("自动预填 L0补充内容");
+  });
+
+  it("先打字中止首次预填后，模型可用且出处可读时保留重新生成按钮并支持 force: true 重算填入", async () => {
+    const slow = deferred<ContextLayerSummary>();
+    let capturedSignal: AbortSignal | undefined;
+    vi.mocked(v38ApiClient.generateDocumentSummaryAtLine)
+      .mockImplementationOnce((_doc, _p, opts) => {
+        capturedSignal = opts?.signal;
+        return slow.promise;
+      })
+      .mockResolvedValueOnce(makeSummaryResponse({ status: "ready", l0: "主动重算后的 L0 摘要" }));
+    vi.mocked(apiClient.getAiStatus).mockResolvedValue({
+      models: [
+        {
+          task: "chat",
+          base_url: "http://127.0.0.1:11434/v1",
+          model: "mock-chat-7b",
+          api_key_var: "",
+          api_key_configured: true,
+          enabled: true,
+        },
+      ],
+      last_run: null,
+      pending_delta_docs_count: 0,
+    });
+    vi.mocked(v38ApiClient.getDocumentSummaryAtLine).mockResolvedValueOnce(
+      makeSummaryResponse({ status: "not_generated", l0: null }),
+    );
+
+    const user = userEvent.setup();
+    renderForm();
+
+    const summaryInput = (await screen.findByTestId(
+      "quick-create-summary-input",
+    )) as HTMLTextAreaElement;
+    await user.type(summaryInput, "手写草稿");
+
+    expect(capturedSignal?.aborted).toBe(true);
+    expect(summaryInput.value).toBe("手写草稿");
+    // 仅发起 1 次只读零调模探测，不重复发起 POST 生成
+    expect(v38ApiClient.generateDocumentSummaryAtLine).toHaveBeenCalledTimes(1);
+    expect(apiClient.getAiStatus).toHaveBeenCalledTimes(1);
+    expect(v38ApiClient.getDocumentSummaryAtLine).toHaveBeenCalledTimes(1);
+
+    const regenBtn = await screen.findByTestId("quick-create-summary-regenerate");
+    expect(regenBtn.getAttribute("aria-label")).toBe("重新生成");
+    expect(summaryInput.value).toBe("手写草稿");
+
+    await act(async () => {
+      slow.resolve(makeSummaryResponse({ status: "ready", l0: "迟到结果" }));
+      await slow.promise;
+    });
+    expect(summaryInput.value).toBe("手写草稿");
+
+    await user.click(regenBtn);
+    await waitFor(() => {
+      expect(summaryInput.value).toBe("主动重算后的 L0 摘要");
+    });
+    expect(v38ApiClient.generateDocumentSummaryAtLine).toHaveBeenNthCalledWith(
+      2,
+      "doc-1",
+      { line: 5, force: true },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+  });
+
+  it("先打字中止首次预填后，模型未配置或文档已排除时仍不显示重新生成按钮", async () => {
+    const slowUnauth = deferred<ContextLayerSummary>();
+    vi.mocked(v38ApiClient.generateDocumentSummaryAtLine).mockReturnValueOnce(slowUnauth.promise);
+    vi.mocked(apiClient.getAiStatus).mockResolvedValueOnce({
+      models: [
+        {
+          task: "chat",
+          base_url: "",
+          model: "",
+          api_key_var: "",
+          api_key_configured: false,
+          enabled: false,
+        },
+      ],
+      last_run: null,
+      pending_delta_docs_count: 0,
+    });
+    vi.mocked(v38ApiClient.getDocumentSummaryAtLine).mockResolvedValueOnce(
+      makeSummaryResponse({ status: "not_generated", l0: null }),
+    );
+
+    const user = userEvent.setup();
+    renderForm({ documentId: "doc-unauth-typing" });
+
+    const input1 = (await screen.findByTestId("quick-create-summary-input")) as HTMLTextAreaElement;
+    await user.type(input1, "未配模型手写");
+    await waitFor(() => {
+      expect(apiClient.getAiStatus).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.queryByTestId("quick-create-summary-regenerate")).toBeNull();
+    cleanup();
+    vi.clearAllMocks();
+
+    const slowExcluded = deferred<ContextLayerSummary>();
+    vi.mocked(v38ApiClient.generateDocumentSummaryAtLine).mockReturnValueOnce(slowExcluded.promise);
+    vi.mocked(apiClient.getAiStatus).mockResolvedValueOnce({
+      models: [
+        {
+          task: "chat",
+          base_url: "http://127.0.0.1:11434/v1",
+          model: "mock-chat-7b",
+          api_key_var: "",
+          api_key_configured: true,
+          enabled: true,
+        },
+      ],
+      last_run: null,
+      pending_delta_docs_count: 0,
+    });
+    vi.mocked(v38ApiClient.getDocumentSummaryAtLine).mockResolvedValueOnce(
+      makeSummaryResponse({ status: "no_match", l0: null }),
+    );
+
+    renderForm({ documentId: "doc-excluded-typing" });
+    const input2 = (await screen.findByTestId("quick-create-summary-input")) as HTMLTextAreaElement;
+    await user.type(input2, "排除文档手写");
+    await waitFor(() => {
+      expect(v38ApiClient.getDocumentSummaryAtLine).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.queryByTestId("quick-create-summary-regenerate")).toBeNull();
   });
 });

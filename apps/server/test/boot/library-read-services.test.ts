@@ -33,10 +33,11 @@ describe("boot/library-read-services（无数据库纯单测）", () => {
       expect(res.documentReferences).toBeDefined();
       expect(setAfterScanHook).toHaveBeenCalledTimes(1);
       expect(setDocumentLinksResolver).toHaveBeenCalledTimes(1);
-      // v3.10 W1：回调列表第一位引用刷新、第二位向量增量排队。
-      expect(addAfterScanCallback).toHaveBeenCalledTimes(2);
+      // v3.10 W1/W3：回调列表第一位引用刷新、第二位向量增量排队、第三位孤儿摘要清理。
+      expect(addAfterScanCallback).toHaveBeenCalledTimes(3);
       expect(addAfterScanCallback.mock.calls[0]?.[0]).toMatchObject({ name: "document-links" });
       expect(addAfterScanCallback.mock.calls[1]?.[0]).toMatchObject({ name: "vector-embeddings" });
+      expect(addAfterScanCallback.mock.calls[2]?.[0]).toMatchObject({ name: "summary-orphans" });
       res.documentLinkIndex.clear();
       res.embeddingQueue.dispose();
     } finally {
