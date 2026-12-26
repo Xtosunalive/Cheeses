@@ -2,9 +2,8 @@ import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import { toast } from "@/lib/toast";
 import type { ConceptDetailResponse } from "@cheeses/shared";
 import { Alert, Button, type FormInstance, Tabs } from "antd";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { EvidenceSection, FormatErrorBanner, RelationsSection } from "./CertifiedDetailSections";
-import { ConceptActivityTab } from "./ConceptActivityTab";
 import { ConceptAssetsTab } from "./ConceptAssetsTab";
 import { ConceptDetailEditForm, type ConceptEditFormValues } from "./ConceptDetailEditForm";
 import { ConceptDetailHeaderBar } from "./ConceptDetailHeaderBar";
@@ -15,8 +14,8 @@ import {
   SummaryBox,
 } from "./ConceptDetailReadSections";
 import { ConceptGraphTab } from "./ConceptGraphTab";
-import { ConceptObservabilityTab } from "./ConceptObservabilityTab";
 import { ConceptPropertiesTab } from "./ConceptPropertiesTab";
+import { ConceptRecordsTab } from "./ConceptRecordsTab";
 import { ConceptTermsTab } from "./ConceptTermsTab";
 import type { ConflictProposalContext } from "./ConflictDialog";
 import { evidenceKey } from "./evidence-line";
@@ -52,6 +51,98 @@ export interface CertifiedDetailMainSectionsProps {
   onRestoreEvidence: () => void;
   onConflict: (ctx?: ConflictProposalContext) => void;
   onOpenInGraph?: (conceptId: string) => void;
+}
+
+function buildConceptDetailTabItems(params: {
+  data: ConceptDetailResponse;
+  overviewBody: ReactNode;
+  isInvalid: boolean;
+  reloadNonce: number;
+  deleteRelationPending: boolean;
+  onOpenConcept: (conceptId: string) => void;
+  onOpenPendingConcept?: ((pendingKey: string) => void) | undefined;
+  onOpenDocument: (
+    documentId: string,
+    lineNo?: number,
+    fromConcept?: { id: string; name: string },
+  ) => void;
+  onOpenInGraph?: ((conceptId: string) => void) | undefined;
+  onDeleteRelation: (relationId: string) => void;
+  onOpenCreateRelation: () => void;
+  onConflict: () => void;
+}) {
+  const {
+    data,
+    overviewBody,
+    isInvalid,
+    reloadNonce,
+    deleteRelationPending,
+    onOpenConcept,
+    onOpenPendingConcept,
+    onOpenDocument,
+    onOpenInGraph,
+    onDeleteRelation,
+    onOpenCreateRelation,
+    onConflict,
+  } = params;
+  return [
+    {
+      key: "overview",
+      label: <span data-testid="concept-tab-overview">概览</span>,
+      children: overviewBody,
+    },
+    {
+      key: "terms",
+      label: <span data-testid="concept-tab-terms">术语</span>,
+      children: (
+        <ConceptTermsTab
+          data={data}
+          disabled={isInvalid}
+          reloadNonce={reloadNonce}
+          onOpenConcept={onOpenConcept}
+          onConflict={onConflict}
+        />
+      ),
+    },
+    {
+      key: "assets",
+      label: <span data-testid="concept-tab-assets">资产</span>,
+      children: <ConceptAssetsTab data={data} onOpenDocument={onOpenDocument} />,
+    },
+    {
+      key: "graph",
+      label: <span data-testid="concept-tab-graph">关系图谱</span>,
+      children: (
+        <ConceptGraphTab
+          data={data}
+          disabled={isInvalid}
+          deleteRelationPending={deleteRelationPending}
+          onOpenConcept={onOpenConcept}
+          {...(onOpenPendingConcept ? { onOpenPendingConcept } : {})}
+          onOpenInGraph={onOpenInGraph ?? (() => undefined)}
+          onDeleteRelation={onDeleteRelation}
+          onOpenCreateRelation={onOpenCreateRelation}
+        />
+      ),
+    },
+    {
+      key: "properties",
+      label: <span data-testid="concept-tab-properties">自定义属性</span>,
+      children: (
+        <ConceptPropertiesTab
+          data={data}
+          disabled={isInvalid}
+          reloadNonce={reloadNonce}
+          onConflict={onConflict}
+        />
+      ),
+    },
+    {
+      key: "records",
+      label: <span data-testid="concept-tab-records">记录</span>,
+      children: <ConceptRecordsTab conceptId={data.concept.id} />,
+    },
+  ];
 }
 
 export function CertifiedDetailMainSections({
@@ -216,69 +307,20 @@ export function CertifiedDetailMainSections({
             onCancelEdit();
             setActiveTab(key);
           }}
-          items={[
-            {
-              key: "overview",
-              label: <span data-testid="concept-tab-overview">概览</span>,
-              children: overviewBody,
-            },
-            {
-              key: "terms",
-              label: <span data-testid="concept-tab-terms">术语</span>,
-              children: (
-                <ConceptTermsTab
-                  data={data}
-                  disabled={isInvalid}
-                  reloadNonce={reloadNonce}
-                  onOpenConcept={onOpenConcept}
-                  onConflict={onConflict}
-                />
-              ),
-            },
-            {
-              key: "assets",
-              label: <span data-testid="concept-tab-assets">资产</span>,
-              children: <ConceptAssetsTab data={data} onOpenDocument={onOpenDocument} />,
-            },
-            {
-              key: "graph",
-              label: <span data-testid="concept-tab-graph">关系图谱</span>,
-              children: (
-                <ConceptGraphTab
-                  data={data}
-                  disabled={isInvalid}
-                  deleteRelationPending={deleteRelationPending}
-                  onOpenConcept={onOpenConcept}
-                  onOpenPendingConcept={onOpenPendingConcept}
-                  onOpenInGraph={onOpenInGraph ?? (() => undefined)}
-                  onDeleteRelation={onDeleteRelation}
-                  onOpenCreateRelation={onOpenCreateRelation}
-                />
-              ),
-            },
-            {
-              key: "activity",
-              label: <span data-testid="concept-tab-activity">动态</span>,
-              children: <ConceptActivityTab conceptId={data.concept.id} />,
-            },
-            {
-              key: "properties",
-              label: <span data-testid="concept-tab-properties">自定义属性</span>,
-              children: (
-                <ConceptPropertiesTab
-                  data={data}
-                  disabled={isInvalid}
-                  reloadNonce={reloadNonce}
-                  onConflict={onConflict}
-                />
-              ),
-            },
-            {
-              key: "observability",
-              label: <span data-testid="concept-tab-observability">数据观测</span>,
-              children: <ConceptObservabilityTab conceptId={data.concept.id} />,
-            },
-          ]}
+          items={buildConceptDetailTabItems({
+            data,
+            overviewBody,
+            isInvalid,
+            reloadNonce,
+            deleteRelationPending,
+            onOpenConcept,
+            onOpenPendingConcept,
+            onOpenDocument,
+            onOpenInGraph,
+            onDeleteRelation,
+            onOpenCreateRelation,
+            onConflict,
+          })}
         />
       ) : (
         overviewBody

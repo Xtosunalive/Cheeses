@@ -1510,7 +1510,8 @@
         "packages/shared/src/entities.ts",
         "apps/server/src/core/validator-ai.ts",
         "apps/server/src/core/evidence-paths.ts",
-        "apps/server/src/core/concept-evidence-paths.ts"
+        "apps/server/src/core/concept-evidence-paths.ts",
+        "packages/shared/src/api/concept-freshness.ts"
       ],
       "tests": [
         "apps/server/test/core/validator-ai.test.ts",

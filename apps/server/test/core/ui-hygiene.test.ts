@@ -11,9 +11,6 @@ const WEB_SRC = path.resolve(import.meta.dirname, "../../../web/src");
 const LEGACY_COLORED_TAG_ALLOWLIST = new Set<string>([
   "components/shell/ActiveExpansionCard.tsx",
   "components/shell/UserMenu.tsx",
-  "features/glossary/ConceptActivityTab.tsx",
-  "features/glossary/ConceptObservabilityTab.tsx",
-  "features/glossary/WikiDraftSection.tsx",
   "features/governance/CrossUserClusterCard.tsx",
   "features/governance/MergeConflictDiffView.tsx",
   "features/governance/MyPendingTriageList.tsx",

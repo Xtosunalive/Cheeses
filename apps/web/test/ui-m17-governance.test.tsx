@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { AppTopBar } from "@/components/shell/AppTopBar";
-import { ConceptActivityTab } from "@/features/glossary/ConceptActivityTab";
+import { ConceptRecordsTab } from "@/features/glossary/ConceptRecordsTab";
 import {
   MergeConflictDiffView,
   ProposalReviewDrawer,
@@ -315,7 +315,7 @@ describe("v2.0 M17 协同治理与增量轮询前端单测", () => {
     });
   });
 
-  it("ConceptActivityTab 友好渲染 3-Way 自动合并与提案生命周期事件", async () => {
+  it("ConceptRecordsTab 友好渲染 3-Way 自动合并与提案生命周期事件", async () => {
     const activityRes: ConceptActivityResponse = {
       events: [
         {
@@ -344,7 +344,7 @@ describe("v2.0 M17 协同治理与增量轮询前端单测", () => {
     };
     vi.mocked(apiClient.getConceptActivity).mockResolvedValue(activityRes);
 
-    renderWithProviders(<ConceptActivityTab conceptId="c-kafka" />);
+    renderWithProviders(<ConceptRecordsTab conceptId="c-kafka" />);
 
     expect(await screen.findByTestId("concept-activity-tab")).not.toBeNull();
     expect(screen.getByText("3-Way 自动合并")).not.toBeNull();
