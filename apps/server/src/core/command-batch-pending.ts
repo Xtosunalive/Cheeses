@@ -46,6 +46,7 @@ export async function batchConfirmPendingConceptsImpl(
   input: BatchPendingKeysRequest,
   actorUserId?: string,
   actor?: ActorFilter,
+  fallbackSummaries?: ReadonlyMap<string, string>,
 ): Promise<BatchConfirmConceptsResponse> {
   const keys = dedupePendingKeys(input.pending_keys);
   const confirmed: BatchConfirmConceptsResponse["confirmed"] = [];
@@ -59,10 +60,13 @@ export async function batchConfirmPendingConceptsImpl(
       skipped.push({ pending_key: rawKey, reason: "待确认候选不存在或已被处理" });
       continue;
     }
-    if (!isPendingDraftReadyToConfirm(pending)) {
+    const effectiveSummary =
+      (pending.draft_summary ?? "").trim() ||
+      (fallbackSummaries?.get(pending.pending_key) ?? "").trim();
+    if (!isPendingDraftReadyToConfirm(pending, effectiveSummary)) {
       skipped.push({
         pending_key: pending.pending_key,
-        reason: "缺少简介或来源出处（未满足 VAL-03）",
+        reason: "缺少简介或来源出处",
       });
       continue;
     }
@@ -74,7 +78,7 @@ export async function batchConfirmPendingConceptsImpl(
           pending_key: pending.pending_key,
           name: pending.name.trim(),
           aliases: pending.draft_aliases ?? [],
-          summary: (pending.draft_summary ?? "").trim(),
+          summary: effectiveSummary,
           key_points: (pending.draft_key_points ?? []).map((p) => p.trim()).filter(Boolean),
           tags: [],
           properties: pending.draft_properties ?? {},

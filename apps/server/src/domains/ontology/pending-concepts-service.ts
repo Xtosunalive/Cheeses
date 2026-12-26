@@ -4,10 +4,13 @@ import {
   type BatchPendingKeysRequest,
   type BatchRejectConceptsResponse,
   CheesesError,
+  type ConceptCard,
+  type ListConceptsResponse,
   type PendingConceptDetailResponse,
   type StashPendingConceptRequest,
   type StashPendingConceptResponse,
   assertWriteRole,
+  normalizeTerm,
 } from "@cheeses/shared";
 import { isPendingDraftReadyToConfirm } from "../../core/command-pending.js";
 import type { CommandService } from "../../core/command.js";
@@ -57,15 +60,74 @@ export async function stashPendingConceptAction(
   return command.stashPendingConcept(input, auth);
 }
 
+export function enrichPendingCardsReadiness(
+  store: ReadModelStore,
+  response: ListConceptsResponse,
+  actor?: ActorFilter,
+  readyL0AtLineLookup?: ReadyL0AtLineLookup,
+): ListConceptsResponse {
+  if (!readyL0AtLineLookup) {
+    return response;
+  }
+  const enrichCard = (card: ConceptCard): ConceptCard => {
+    if (card.certification !== "pending" || card.ready_to_confirm === true || !card.pending_key) {
+      return card;
+    }
+    const pending = store.getPendingConcept(card.pending_key);
+    if (!pending) return card;
+    const enrichedEvidence = enrichConceptEvidence(store, pending.evidence, actor);
+    const draftSummary = resolveReadOnlyPendingDraftSummary({
+      existingDraftSummary: pending.draft_summary,
+      enrichedEvidence,
+      lookupL0: (documentId, lineNo) => readyL0AtLineLookup(documentId, lineNo, actor),
+    });
+    if (!isPendingDraftReadyToConfirm(pending, draftSummary)) {
+      return card;
+    }
+    return { ...card, ready_to_confirm: true };
+  };
+  return {
+    ...response,
+    items: response.items.map(enrichCard),
+    ...(response.groups
+      ? {
+          groups: response.groups.map((group) => ({
+            ...group,
+            items: group.items.map(enrichCard),
+          })),
+        }
+      : {}),
+  };
+}
+
 export async function batchConfirmPendingConceptsAction(
   store: ReadModelStore,
   command: CommandService,
   input: BatchPendingKeysRequest,
   auth: AuthContext,
+  readyL0AtLineLookup?: ReadyL0AtLineLookup,
 ): Promise<BatchConfirmConceptsResponse> {
   assertWriteRole(auth);
   assertPendingKeysOwnedByActor(store, input.pending_keys, auth);
-  return command.batchConfirmPendingConcepts(input, auth);
+  let fallbackSummaries: Map<string, string> | undefined;
+  if (readyL0AtLineLookup) {
+    fallbackSummaries = new Map<string, string>();
+    for (const rawKey of input.pending_keys) {
+      const pending =
+        store.getPendingConcept(rawKey) ?? store.getPendingConcept(normalizeTerm(rawKey));
+      if (!pending || (pending.draft_summary ?? "").trim().length > 0) continue;
+      const enrichedEvidence = enrichConceptEvidence(store, pending.evidence, auth);
+      const draftSummary = resolveReadOnlyPendingDraftSummary({
+        existingDraftSummary: pending.draft_summary,
+        enrichedEvidence,
+        lookupL0: (documentId, lineNo) => readyL0AtLineLookup(documentId, lineNo, auth),
+      });
+      if (draftSummary && draftSummary.trim().length > 0) {
+        fallbackSummaries.set(pending.pending_key, draftSummary.trim());
+      }
+    }
+  }
+  return command.batchConfirmPendingConcepts(input, auth, fallbackSummaries);
 }
 
 export async function batchRejectPendingConceptsAction(
@@ -115,7 +177,7 @@ export function getPendingConceptDetailAction(
   const draftKeyPoints = (pending.draft_key_points ?? [])
     .map((point) => point.trim())
     .filter(Boolean);
-  const readyToConfirm = isPendingDraftReadyToConfirm(pending); // 单源就绪判据（ADR-096）
+  const readyToConfirm = isPendingDraftReadyToConfirm(pending, draftSummary); // 单源就绪判据（含已缓存 L0）
   return {
     pending_key: pending.pending_key,
     name: pending.name,
