@@ -117,7 +117,7 @@ export function useConceptsOverviewState(params: {
     return groups
       .map((g) => {
         const nextItems = g.items.filter(isOutdatedCard);
-        return { ...g, items: nextItems, total: nextItems.length };
+        return { ...g, items: nextItems, count: nextItems.length };
       })
       .filter((g) => g.items.length > 0);
   }, [groups, outdatedOnly]);

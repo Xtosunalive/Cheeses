@@ -91,7 +91,7 @@ export function DriftDiffColumns({
     border: `1px solid ${token.colorBorderSecondary}`,
   };
   return (
-    <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+    <div className="grid grid-cols-1 gap-2 xl:grid-cols-2">
       <div className="space-y-1 rounded-[6px] p-2.5" style={cardStyle}>
         <Typography.Text type="secondary" className="micro block">
           原引用内容
