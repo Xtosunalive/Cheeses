@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.12.0](https://github.com/Xtosunalive/Cheeses/compare/v3.11.0...v3.12.0) (2026-12-26)
+
+
+### Features
+
+* **v3.12:** W1 设置与 MCP 视觉收敛、快速接入弹窗与回调边界拆分（[#243](https://github.com/Xtosunalive/Cheeses/issues/243)） ([#246](https://github.com/Xtosunalive/Cheeses/issues/246)) ([ca609e7](https://github.com/Xtosunalive/Cheeses/commit/ca609e7c29cad9458c12954961fe3339646be8a4807d75e0d379c75138ef59f6))
+
 ## [3.11.0](https://github.com/Xtosunalive/Cheeses/compare/v3.10.0...v3.11.0) (2026-12-26)
 
 
