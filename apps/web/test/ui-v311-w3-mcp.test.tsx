@@ -81,17 +81,30 @@ describe("v3.11 W3 McpAuditLogsCard & McpQuickConnectCard", () => {
     expect(screen.getByTestId("mcp-audit-list").textContent).toContain("tok-1");
   });
 
-  it("renders Claude Code CLI and generic JSON tabs in McpQuickConnectCard without leaking raw bearer tokens", () => {
+  it("renders compact McpQuickConnectCard and opens modal with Claude Code CLI, generic JSON, and local Stdio tabs without leaking raw bearer tokens", async () => {
     renderWithProviders(<McpQuickConnectCard info={MOCK_INFO} />);
+    const openBtn = screen.getByTestId("btn-mcp-quick-connect-open");
+    expect(openBtn).toBeTruthy();
+    expect(screen.queryByTestId("mcp-quick-connect-modal")).toBeNull();
+
+    fireEvent.click(openBtn);
+    await waitFor(() => expect(screen.getByTestId("mcp-quick-connect-modal")).toBeTruthy());
+
     const cliBlock = screen.getByTestId("mcp-quick-connect-cli");
     expect(cliBlock.textContent).toContain("claude mcp add --transport http cheeses");
     expect(cliBlock.textContent).not.toContain("secret-do-not-render");
+    expect(screen.getByTestId("btn-copy-mcp-connect")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("radio", { name: "通用 JSON" }));
     const jsonBlock = screen.getByTestId("mcp-quick-connect-json");
     expect(jsonBlock.textContent).toContain('"mcpServers"');
     expect(jsonBlock.textContent).not.toContain("secret-do-not-render");
     expect(screen.getByTestId("btn-download-mcp-json")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("radio", { name: "本地 Stdio" }));
+    const stdioBlock = screen.getByTestId("mcp-quick-connect-stdio");
+    expect(stdioBlock.textContent).toContain("CHEESES_MCP_BEARER_TOKEN");
+    expect(stdioBlock.textContent).not.toContain("secret-do-not-render");
   });
 
   it("aborts in-flight concept check and ignores late covered response after domain revocation (P1-04)", async () => {

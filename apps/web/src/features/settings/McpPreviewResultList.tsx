@@ -4,30 +4,57 @@ import type {
   McpPassageItem,
   McpPreviewQueryResponse,
 } from "@cheeses/shared";
-import { Alert, Button, Card, Divider, Empty, Space, Tag, Typography } from "antd";
+import { Alert, Button, Card, Divider, Empty, Space, Tag, Typography, theme } from "antd";
 
 const DETAIL_LEVEL_LABELS: Record<ContextLayerDetailLevel, string> = {
-  l0: "精简",
-  l1: "标准",
-  l2: "完整",
+  l0: "摘要",
+  l1: "要点",
+  l2: "原文",
 };
 
 function PreviewResultItem({
   item,
   detailLevel,
+  onOpenPassage,
+  focusedPassageId,
 }: {
   readonly item: McpPassageItem;
   readonly detailLevel: ContextLayerDetailLevel;
+  readonly onOpenPassage?: (item: McpPassageItem) => void;
+  readonly focusedPassageId?: string | null;
 }) {
+  const { token } = theme.useToken();
   const level = item.detail_level ?? detailLevel;
-  const lineRange = `L${item.start_line}–L${item.end_line}`;
+  const lineRange =
+    item.start_line === item.end_line
+      ? `第 ${item.start_line} 行`
+      : `第 ${item.start_line}–${item.end_line} 行`;
   const l1Facts = item.l1_facts ?? [];
+  const titleText = item.document_title || item.relative_path;
+  const isFocused = focusedPassageId === item.passage_id;
 
   return (
-    <Card size="small" data-testid={`mcp-preview-item-${item.passage_id}`}>
+    <Card
+      size="small"
+      style={
+        isFocused ? { outline: `2px solid ${token.colorPrimary}`, outlineOffset: 1 } : undefined
+      }
+      data-testid={`mcp-preview-item-${item.passage_id}`}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Space size="small" wrap>
-          <Typography.Text strong>{item.document_title || item.relative_path}</Typography.Text>
+          {onOpenPassage ? (
+            <button
+              type="button"
+              onClick={() => onOpenPassage(item)}
+              data-testid={`mcp-preview-open-${item.passage_id}`}
+              className="cursor-pointer border-0 bg-transparent p-0 text-left font-semibold text-inherit hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+            >
+              {titleText}
+            </button>
+          ) : (
+            <Typography.Text strong>{titleText}</Typography.Text>
+          )}
           <Typography.Text type="secondary" className="tabular-nums">
             {lineRange}
           </Typography.Text>
@@ -73,10 +100,14 @@ export function PreviewResultsBody({
   result,
   detailLevel,
   emptyDescription,
+  onOpenPassage,
+  focusedPassageId,
 }: {
   readonly result: McpPreviewQueryResponse;
   readonly detailLevel: ContextLayerDetailLevel;
   readonly emptyDescription: string;
+  readonly onOpenPassage?: (item: McpPassageItem) => void;
+  readonly focusedPassageId?: string | null;
 }) {
   if (!result.enabled || result.items.length === 0) {
     return (
@@ -98,7 +129,13 @@ export function PreviewResultsBody({
         </div>
       ) : null}
       {result.items.map((item) => (
-        <PreviewResultItem key={item.passage_id} item={item} detailLevel={detailLevel} />
+        <PreviewResultItem
+          key={item.passage_id}
+          item={item}
+          detailLevel={detailLevel}
+          onOpenPassage={onOpenPassage}
+          focusedPassageId={focusedPassageId}
+        />
       ))}
     </div>
   );
@@ -119,7 +156,7 @@ export function PreviewCardAlert({
         <Alert
           type="error"
           showIcon
-          title={error instanceof ApiClientError ? error.message : "试查请求失败，请重试。"}
+          title={error instanceof ApiClientError ? error.message : "检索测试请求失败，请重试。"}
           action={
             <Button size="small" onClick={onRetry} data-testid="btn-mcp-preview-retry">
               重试

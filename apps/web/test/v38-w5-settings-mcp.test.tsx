@@ -340,37 +340,37 @@ describe("SPEC settings → MCP passage exposure & preview query (v3.8 W5 / UI-R
     );
     const item1 = within(card).getByTestId("mcp-preview-item-p-1");
     expect(item1.textContent).toContain("排练厅复查记录");
-    expect(item1.textContent).toContain("L14–L18");
-    expect(item1.textContent).toContain("标准");
+    expect(item1.textContent).toContain("第 14–18 行");
+    expect(item1.textContent).toContain("要点");
     expect(item1.textContent).toContain("关闭自动重发后连续试打十次通过");
 
     // 条目截断标记
     const item2 = within(card).getByTestId("mcp-preview-item-p-2");
     expect(item2.textContent).toContain("内容较长已自动截断");
 
-    // 切至 L0 精简
+    // 切至 L0 摘要
     const segmented = within(card).getByTestId("mcp-preview-detail-level");
-    await user.click(within(segmented).getByText("精简（仅摘要）"));
+    await user.click(within(segmented).getByText("摘要"));
     await waitFor(() =>
       expect(v38ApiClient.previewMcpQuery).toHaveBeenLastCalledWith(
         { query: "排练厅重复出票", detail_level: "l0", limit: 10, offset: 0 },
         expect.objectContaining({ signal: expect.any(AbortSignal) }),
       ),
     );
-    expect(within(card).getByTestId("mcp-preview-item-p-1").textContent).toContain("精简");
+    expect(within(card).getByTestId("mcp-preview-item-p-1").textContent).toContain("摘要");
     expect(within(card).getByTestId("mcp-preview-item-p-1").textContent).toContain(
       "P18 重复出票根因为任务重发",
     );
 
-    // 切至 L2 完整
-    await user.click(within(segmented).getByText("完整（原文片段）"));
+    // 切至 L2 原文
+    await user.click(within(segmented).getByText("原文"));
     await waitFor(() =>
       expect(v38ApiClient.previewMcpQuery).toHaveBeenLastCalledWith(
         { query: "排练厅重复出票", detail_level: "l2", limit: 10, offset: 0 },
         expect.objectContaining({ signal: expect.any(AbortSignal) }),
       ),
     );
-    expect(within(card).getByTestId("mcp-preview-item-p-1").textContent).toContain("完整");
+    expect(within(card).getByTestId("mcp-preview-item-p-1").textContent).toContain("原文");
     expect(within(card).getByTestId("mcp-preview-item-p-1").textContent).toContain(
       "L14 编号 P18 打印队列在早晚班均出现重复投递。",
     );
@@ -461,6 +461,48 @@ describe("SPEC settings → MCP passage exposure & preview query (v3.8 W5 / UI-R
 
     // 同页缩权/撤权导致 accessPolicy.passage_exposure 变化时立即清空旧结果
     queryClient.setQueryData(queryKeys.accessPolicy, makeAccessPolicy(false, []));
+    await waitFor(() => expect(within(card).queryByTestId("mcp-preview-item-p-1")).toBeNull());
+  });
+
+  it("UI-R10-03: preserves preview results on settings refetch with unchanged ignore_paths, but clears when ignore_paths changes", async () => {
+    const user = userEvent.setup();
+    vi.mocked(apiClient.getAccessPolicy).mockResolvedValue(
+      makeAccessPolicy(true, ["运维排障", "摄影笔记"]),
+    );
+
+    const { queryClient } = renderWithHarness(<McpPreviewQueryCard />);
+    await waitFor(() => expect(apiClient.getSettings).toHaveBeenCalledTimes(1));
+
+    const card = screen.getByTestId("mcp-preview-query-card");
+    const input = within(card).getByTestId("mcp-preview-query-input");
+    await user.type(input, "排练厅重复出票");
+    await user.click(within(card).getByTestId("btn-mcp-preview-search"));
+    await within(card).findByTestId("mcp-preview-item-p-1");
+
+    // settings 刷新但 ignore_paths 未变（如 watcher_enabled 变化或 refetchOnWindowFocus）不应误清结果
+    queryClient.setQueryData(queryKeys.settings, {
+      ...SETTINGS_RESPONSE,
+      watcher_enabled: false,
+    });
+    expect(within(card).getByTestId("mcp-preview-item-p-1")).not.toBeNull();
+
+    // ignore_paths 新增条目时立即清空旧结果
+    queryClient.setQueryData(queryKeys.settings, {
+      ...SETTINGS_RESPONSE,
+      ignore_paths: [
+        ...SETTINGS_RESPONSE.ignore_paths,
+        { source_root: "default", path_prefix: "运维排障" },
+      ],
+    });
+    await waitFor(() => expect(within(card).queryByTestId("mcp-preview-item-p-1")).toBeNull());
+
+    // 重新检索后，ignore_paths 移除条目时也立即清空旧结果
+    await user.click(within(card).getByTestId("btn-mcp-preview-search"));
+    await within(card).findByTestId("mcp-preview-item-p-1");
+    queryClient.setQueryData(queryKeys.settings, {
+      ...SETTINGS_RESPONSE,
+      ignore_paths: [],
+    });
     await waitFor(() => expect(within(card).queryByTestId("mcp-preview-item-p-1")).toBeNull());
   });
 });

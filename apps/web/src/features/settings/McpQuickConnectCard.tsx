@@ -1,14 +1,14 @@
 import { toast } from "@/lib/toast";
 import type { McpConnectionInfoResponse } from "@cheeses/shared";
-import { Button, Card, Collapse, Segmented, Typography, theme } from "antd";
-import { Copy, Download } from "lucide-react";
+import { Button, Card, Modal, Segmented, Tooltip, Typography, theme } from "antd";
+import { ChevronRight, Copy, Download } from "lucide-react";
 import { useMemo, useState } from "react";
 
 export interface McpQuickConnectCardProps {
   readonly info: McpConnectionInfoResponse;
 }
 
-type ConnectTab = "claude_code" | "json";
+type ConnectTab = "claude_code" | "json" | "stdio";
 
 const TOKEN_PLACEHOLDER = "<YOUR_MCP_TOKEN>";
 
@@ -69,14 +69,15 @@ function downloadMcpJson(content: string): void {
 }
 
 /**
- * 设置 → MCP →「快速接入」卡（v3.11 W3 / ADR-134）：
- * 纯只读引导（不写入用户本机任意项目目录）：
- * - Claude Code 官方 CLI 一键复制；
- * - 通用 JSON 预览、一键复制与下载 `.mcp.json`；
- * - 折叠「本地 Stdio 启动命令」。
+ * 设置 → MCP →「快速接入」卡（v3.12 W1 / #243）：
+ * 主卡收紧为单行紧凑入口，点击「查看配置」在弹窗内切换：
+ * - Claude Code 官方 CLI；
+ * - 通用 JSON（含下载 `.mcp.json`）；
+ * - 本地 Stdio 启动命令。
  */
 export function McpQuickConnectCard({ info }: McpQuickConnectCardProps) {
   const { token } = theme.useToken();
+  const [modalOpen, setModalOpen] = useState(false);
   const [tab, setTab] = useState<ConnectTab>("claude_code");
   const { cliCommand, mcpJsonText, stdioCommand } = useMemo(
     () => buildQuickConnectPayloads(info),
@@ -89,120 +90,104 @@ export function McpQuickConnectCard({ info }: McpQuickConnectCardProps) {
     color: token.colorText,
   };
 
+  const tabMeta: Record<
+    ConnectTab,
+    { readonly testId: string; readonly content: string; readonly copySuccess: string }
+  > = {
+    claude_code: {
+      testId: "mcp-quick-connect-cli",
+      content: cliCommand,
+      copySuccess: "已复制接入命令",
+    },
+    json: {
+      testId: "mcp-quick-connect-json",
+      content: mcpJsonText,
+      copySuccess: "已复制 JSON 配置",
+    },
+    stdio: {
+      testId: "mcp-quick-connect-stdio",
+      content: stdioCommand,
+      copySuccess: "已复制 Stdio 命令",
+    },
+  };
+
+  const activeTab = tabMeta[tab];
+
   return (
-    <Card
-      size="small"
-      title="快速接入"
-      extra={
-        <Segmented<ConnectTab>
-          size="small"
-          value={tab}
-          onChange={setTab}
-          options={[
-            { label: "Claude Code", value: "claude_code" },
-            { label: "通用 JSON", value: "json" },
-          ]}
-          aria-label="接入方式切换"
-          data-testid="mcp-quick-connect-tabs"
-        />
-      }
-      data-testid="mcp-quick-connect-card"
-    >
-      <div className="space-y-3">
-        <Typography.Text type="secondary" className="micro block">
-          将命令或配置中的 <code>{TOKEN_PLACEHOLDER}</code>{" "}
-          替换为上方「命名令牌」签发的令牌即可接入。
-        </Typography.Text>
+    <>
+      <Card size="small" title="快速接入" data-testid="mcp-quick-connect-card">
+        <div className="flex items-center justify-between gap-3">
+          <Typography.Text type="secondary">
+            使用命名令牌连接 Claude Code 或本地客户端
+          </Typography.Text>
+          <Button
+            size="small"
+            icon={<ChevronRight aria-hidden="true" />}
+            iconPlacement="end"
+            onClick={() => setModalOpen(true)}
+            data-testid="btn-mcp-quick-connect-open"
+          >
+            查看配置
+          </Button>
+        </div>
+      </Card>
 
-        {tab === "claude_code" ? (
-          <div className="space-y-2" data-testid="mcp-quick-connect-cli">
-            <pre
-              className="m-0 overflow-x-auto rounded-[6px] p-3 font-mono micro leading-relaxed"
-              style={codeBoxStyle}
-            >
-              {cliCommand}
-            </pre>
-            <div className="flex justify-end">
-              <Button
-                size="small"
-                type="primary"
-                icon={<Copy aria-hidden="true" />}
-                onClick={() => void copyText(cliCommand, "已复制接入命令")}
-                data-testid="btn-copy-mcp-cli"
-              >
-                复制命令
-              </Button>
+      <Modal
+        title="快速接入配置"
+        open={modalOpen}
+        onCancel={() => setModalOpen(false)}
+        footer={null}
+        destroyOnHidden
+        width={600}
+        data-testid="mcp-quick-connect-modal"
+      >
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <Segmented<ConnectTab>
+              size="small"
+              value={tab}
+              onChange={setTab}
+              options={[
+                { label: "Claude Code", value: "claude_code" },
+                { label: "通用 JSON", value: "json" },
+                { label: "本地 Stdio", value: "stdio" },
+              ]}
+              aria-label="接入方式切换"
+              data-testid="mcp-quick-connect-tabs"
+            />
+            <div className="flex items-center gap-1">
+              {tab === "json" ? (
+                <Tooltip title="下载 .mcp.json">
+                  <Button
+                    size="small"
+                    icon={<Download aria-hidden="true" />}
+                    aria-label="下载 .mcp.json"
+                    onClick={() => downloadMcpJson(mcpJsonText)}
+                    data-testid="btn-download-mcp-json"
+                  />
+                </Tooltip>
+              ) : null}
+              <Tooltip title="复制配置">
+                <Button
+                  size="small"
+                  icon={<Copy aria-hidden="true" />}
+                  aria-label="复制配置"
+                  onClick={() => void copyText(activeTab.content, activeTab.copySuccess)}
+                  data-testid="btn-copy-mcp-connect"
+                />
+              </Tooltip>
             </div>
           </div>
-        ) : (
-          <div className="space-y-2" data-testid="mcp-quick-connect-json">
-            <pre
-              className="m-0 overflow-x-auto rounded-[6px] p-3 font-mono micro leading-relaxed"
-              style={codeBoxStyle}
-            >
-              {mcpJsonText}
-            </pre>
-            <div className="flex justify-end gap-2">
-              <Button
-                size="small"
-                icon={<Download aria-hidden="true" />}
-                onClick={() => downloadMcpJson(mcpJsonText)}
-                data-testid="btn-download-mcp-json"
-              >
-                下载 .mcp.json
-              </Button>
-              <Button
-                size="small"
-                type="primary"
-                icon={<Copy aria-hidden="true" />}
-                onClick={() => void copyText(mcpJsonText, "已复制 JSON 配置")}
-                data-testid="btn-copy-mcp-json"
-              >
-                复制 JSON
-              </Button>
-            </div>
-          </div>
-        )}
 
-        <Collapse
-          size="small"
-          ghost
-          items={[
-            {
-              key: "stdio",
-              label: (
-                <Typography.Text type="secondary" className="micro">
-                  本地 Stdio 启动命令
-                </Typography.Text>
-              ),
-              children: (
-                <div className="space-y-2" data-testid="mcp-quick-connect-stdio">
-                  <Typography.Text type="secondary" className="micro block">
-                    适用于 macOS / Linux 终端（bash / zsh / sh）；将{" "}
-                    <code>{TOKEN_PLACEHOLDER}</code> 替换为命名令牌。
-                  </Typography.Text>
-                  <pre
-                    className="m-0 overflow-x-auto rounded-[6px] p-2.5 font-mono micro leading-relaxed"
-                    style={codeBoxStyle}
-                  >
-                    {stdioCommand}
-                  </pre>
-                  <div className="flex justify-end">
-                    <Button
-                      size="small"
-                      icon={<Copy aria-hidden="true" />}
-                      onClick={() => void copyText(stdioCommand, "已复制 Stdio 命令")}
-                      data-testid="btn-copy-mcp-stdio"
-                    >
-                      复制命令
-                    </Button>
-                  </div>
-                </div>
-              ),
-            },
-          ]}
-        />
-      </div>
-    </Card>
+          <pre
+            className="m-0 whitespace-pre-wrap break-all rounded-[6px] p-3 font-mono micro leading-relaxed"
+            style={codeBoxStyle}
+            data-testid={activeTab.testId}
+          >
+            {activeTab.content}
+          </pre>
+        </div>
+      </Modal>
+    </>
   );
 }
