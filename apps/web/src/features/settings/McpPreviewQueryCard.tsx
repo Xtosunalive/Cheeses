@@ -122,19 +122,31 @@ function useMcpPreviewController(props: McpPreviewQueryCardProps) {
     !settingsQ.isFetching &&
     !isPolicySaving;
   const snap = props.pendingReturnSnapshot;
+  const consumePendingReturn = useCallback(() => {
+    if (snap && consumedSnapshotRef.current !== snap) {
+      consumedSnapshotRef.current = snap;
+      props.onReturnConsumed?.();
+    }
+  }, [snap, props.onReturnConsumed]);
   useEffect(() => {
     if (!snap) {
       consumedSnapshotRef.current = null;
       return;
     }
     if (consumedSnapshotRef.current === snap || !policyReady) return;
-    consumedSnapshotRef.current = snap;
-    props.onReturnConsumed?.();
     if (policyQ.isError) {
       resetPreviewState();
+      setQ((prev) => ({
+        ...prev,
+        mode: "passage",
+        input: snap.queryInput,
+        level: snap.detailLevel,
+      }));
       setError(policyQ.error);
       return;
     }
+    consumedSnapshotRef.current = snap;
+    props.onReturnConsumed?.();
     setQ((prev) => ({ ...prev, mode: "passage", input: snap.queryInput, level: snap.detailLevel }));
     setPassageResult(null);
     pendingRestoreScrollRef.current = {
@@ -174,12 +186,19 @@ function useMcpPreviewController(props: McpPreviewQueryCardProps) {
     isPolicySaving,
     resetPreviewState,
     runSearch,
-    retryPassage: () => {
-      if (policyQ.isError && !(q.submitted || q.input)) {
-        void policyQ.refetch();
-        return;
-      }
-      runSearch(q.submitted || q.input, q.level, "passage");
+    retryPassage: () =>
+      policyQ.isError
+        ? void policyQ.refetch()
+        : runSearch(q.submitted || q.input, q.level, "passage"),
+    submitSearch: () => {
+      if (isPolicySaving) return;
+      if (policyQ.isError) consumePendingReturn();
+      runSearch(q.input, q.level, q.mode);
+    },
+    switchMode: (nextMode: TestMode) => {
+      if (policyQ.isError) consumePendingReturn();
+      setQ((prev) => ({ ...prev, mode: nextMode }));
+      resetPreviewState();
     },
     activeFocusedPassageId: props.focusedPassageId ?? restoredFocusId,
   };
@@ -210,10 +229,7 @@ function McpPreviewQueryCardInner(props: McpPreviewQueryCardProps) {
         <Segmented<TestMode>
           size="small"
           value={mode}
-          onChange={(nextMode) => {
-            c.setQ((prev) => ({ ...prev, mode: nextMode }));
-            c.resetPreviewState();
-          }}
+          onChange={c.switchMode}
           options={[
             { label: "片段", value: "passage" },
             { label: "概念", value: "concept" },
@@ -239,7 +255,7 @@ function McpPreviewQueryCardInner(props: McpPreviewQueryCardProps) {
             c.setQ((prev) => ({ ...prev, level: next }));
             if (mode === "passage" && submitted !== "") c.runSearch(submitted, next, "passage");
           }}
-          onSubmit={() => !isPolicySaving && c.runSearch(input, level, mode)}
+          onSubmit={c.submitSearch}
         />
         {mode === "passage" ? (
           <>
@@ -293,11 +309,7 @@ function McpPreviewQueryCardInner(props: McpPreviewQueryCardProps) {
 export function McpPreviewQueryCard(props: McpPreviewQueryCardProps) {
   return (
     <ConfigProvider
-      theme={{
-        ...buildAppTheme(true),
-        inherit: false,
-        cssVar: { key: "cheeses-mcp-spotlight" },
-      }}
+      theme={{ ...buildAppTheme(true), inherit: false, cssVar: { key: "cheeses-mcp-spotlight" } }}
     >
       <McpPreviewQueryCardInner {...props} />
     </ConfigProvider>
