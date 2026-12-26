@@ -476,9 +476,10 @@ describe("SPEC v2.0 M16 Glossary IA, 7 Tabs, Steward & Author Isolation (ADR-090
     expect(screen.getByTestId("concept-tab-terms")).not.toBeNull();
     expect(screen.getByTestId("concept-tab-assets")).not.toBeNull();
     expect(screen.getByTestId("concept-tab-graph")).not.toBeNull();
-    expect(screen.getByTestId("concept-tab-activity")).not.toBeNull();
     expect(screen.getByTestId("concept-tab-properties")).not.toBeNull();
-    expect(screen.getByTestId("concept-tab-observability")).not.toBeNull();
+    expect(screen.getByTestId("concept-tab-records")).not.toBeNull();
+    expect(screen.queryByTestId("concept-tab-activity")).toBeNull();
+    expect(screen.queryByTestId("concept-tab-observability")).toBeNull();
 
     // 术语 Tab: BROADER 列表
     await user.click(screen.getByTestId("concept-tab-terms"));
@@ -495,17 +496,14 @@ describe("SPEC v2.0 M16 Glossary IA, 7 Tabs, Steward & Author Isolation (ADR-090
     expect(groups[1]!.textContent).toContain("协作者保密设计文档");
     expect(within(tabAssets).getByTestId("evidence-restricted-source")).not.toBeNull();
 
-    // 活动信息流 Tab
-    await user.click(screen.getByTestId("concept-tab-activity"));
-    const eventItem = await screen.findByTestId("activity-event-item");
-    expect(eventItem.textContent).toContain("确认概念 Token");
-
     // 自定义属性 Tab
     await user.click(screen.getByTestId("concept-tab-properties"));
     expect(((await screen.findByTestId("prop-key-0")) as HTMLInputElement).value).toBe("owner");
 
-    // 数据观测 Tab
-    await user.click(screen.getByTestId("concept-tab-observability"));
+    // 合并后的记录 Tab（同时承载动态事件与数据观测）
+    await user.click(screen.getByTestId("concept-tab-records"));
+    const eventItem = await screen.findByTestId("activity-event-item");
+    expect(eventItem.textContent).toContain("确认概念 Token");
     expect((await screen.findByTestId("obs-drift-status")).textContent).toContain("来源同步正常");
     expect((await screen.findByTestId("obs-evidence-doc-count")).textContent).toBe("2");
   });

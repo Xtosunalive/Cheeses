@@ -396,15 +396,7 @@ test.describe("cheeses v2.0 M16 E2E（剧本 19：Glossary 顶层换壳、作者
       });
       await expect(page.getByTestId("certified-concept-detail")).toBeVisible();
 
-      const tabLabels = [
-        "概览",
-        "术语",
-        "资产",
-        "关系图谱",
-        "动态",
-        "自定义属性",
-        "数据观测",
-      ] as const;
+      const tabLabels = ["概览", "术语", "资产", "关系图谱", "自定义属性", "记录"] as const;
       for (const label of tabLabels) {
         const tab = page.getByRole("tab", { name: label });
         await expect(tab).toBeVisible();

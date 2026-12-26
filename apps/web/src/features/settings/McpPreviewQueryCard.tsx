@@ -1,36 +1,18 @@
-import { ApiClientError, apiClient } from "@/lib/api-client";
+import { apiClient } from "@/lib/api-client";
 import { getLibraryGeneration } from "@/lib/api-client-core";
 import { v38ApiClient } from "@/lib/api-client-v38";
 import { queryKeys } from "@/lib/query-keys";
 import type {
   ContextLayerDetailLevel,
   GetAccessPolicyResponse,
-  McpPassageItem,
   McpPreviewQueryResponse,
   PassageSearchDegradedReason,
 } from "@cheeses/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  Alert,
-  Button,
-  Card,
-  Divider,
-  Empty,
-  Input,
-  Segmented,
-  Space,
-  Tag,
-  Typography,
-  theme,
-} from "antd";
+import { Button, Card, Input, Segmented } from "antd";
 import { Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-
-const DETAIL_LEVEL_LABELS: Record<ContextLayerDetailLevel, string> = {
-  l0: "精简",
-  l1: "标准",
-  l2: "完整",
-};
+import { PreviewCardAlert, PreviewResultsBody } from "./McpPreviewResultList";
 
 const DEGRADED_WARNING_REASONS = new Set<PassageSearchDegradedReason>([
   "embedding_endpoint_unreachable",
@@ -45,138 +27,10 @@ function serializeExposure(data: GetAccessPolicyResponse | undefined): string | 
   return `${pe?.enabled ? 1 : 0}:${[...(pe?.allowed_dir_prefixes ?? [])].sort().join("|")}`;
 }
 
-function PreviewResultItem({
-  item,
-  detailLevel,
-}: {
-  readonly item: McpPassageItem;
-  readonly detailLevel: ContextLayerDetailLevel;
-}) {
-  const level = item.detail_level ?? detailLevel;
-  const lineRange = `L${item.start_line}–L${item.end_line}`;
-  const l1Facts = item.l1_facts ?? [];
-
-  return (
-    <Card size="small" data-testid={`mcp-preview-item-${item.passage_id}`}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Space size="small" wrap>
-          <Typography.Text strong>{item.document_title || item.relative_path}</Typography.Text>
-          <Typography.Text type="secondary" className="tabular-nums">
-            {lineRange}
-          </Typography.Text>
-        </Space>
-        <Space size="small" wrap>
-          <Tag>{DETAIL_LEVEL_LABELS[level]}</Tag>
-          {item.truncated ? <Tag>内容较长已自动截断</Tag> : null}
-        </Space>
-      </div>
-
-      <Divider className="my-2" />
-
-      {level === "l0" ? (
-        <Typography.Paragraph className="mb-0!">{item.l0 || item.excerpt}</Typography.Paragraph>
-      ) : level === "l1" ? (
-        <div className="space-y-1.5">
-          {item.l0 ? (
-            <Typography.Paragraph className="mb-0!">{item.l0}</Typography.Paragraph>
-          ) : null}
-          {l1Facts.length > 0 ? (
-            <ul className="m-0 list-disc space-y-0.5 pl-4">
-              {l1Facts.map((fact) => (
-                <li key={`${item.passage_id}-fact-${fact}`}>
-                  <Typography.Text>{fact}</Typography.Text>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          {!item.l0 && l1Facts.length === 0 ? (
-            <Typography.Paragraph className="mb-0!">{item.excerpt}</Typography.Paragraph>
-          ) : null}
-        </div>
-      ) : (
-        <Typography.Paragraph className="mb-0! whitespace-pre-wrap">
-          {item.excerpt}
-        </Typography.Paragraph>
-      )}
-    </Card>
-  );
-}
-
-function PreviewResultsBody({
-  result,
-  detailLevel,
-  emptyDescription,
-}: {
-  readonly result: McpPreviewQueryResponse;
-  readonly detailLevel: ContextLayerDetailLevel;
-  readonly emptyDescription: string;
-}) {
-  if (!result.enabled || result.items.length === 0) {
-    return (
-      <Empty
-        image={Empty.PRESENTED_IMAGE_SIMPLE}
-        description={emptyDescription}
-        data-testid="mcp-preview-empty"
-      />
-    );
-  }
-  return (
-    <div className="space-y-2">
-      {result.truncated ? (
-        <div className="flex items-center gap-2" data-testid="mcp-preview-truncated-summary">
-          <Tag>结果已截断</Tag>
-          <Typography.Text type="secondary" className="micro tabular-nums">
-            当前展示 {result.items.length} / {result.total}
-          </Typography.Text>
-        </div>
-      ) : null}
-      {result.items.map((item) => (
-        <PreviewResultItem key={item.passage_id} item={item} detailLevel={detailLevel} />
-      ))}
-    </div>
-  );
-}
-
-function PreviewCardAlert({
-  error,
-  showDegradedWarning,
-  onRetry,
-}: {
-  readonly error: unknown;
-  readonly showDegradedWarning: boolean;
-  readonly onRetry: () => void;
-}) {
-  return (
-    <>
-      {error ? (
-        <Alert
-          type="error"
-          showIcon
-          title={error instanceof ApiClientError ? error.message : "试查请求失败，请重试。"}
-          action={
-            <Button size="small" onClick={onRetry} data-testid="btn-mcp-preview-retry">
-              重试
-            </Button>
-          }
-          data-testid="mcp-preview-error"
-        />
-      ) : null}
-      {showDegradedWarning ? (
-        <Alert
-          type="warning"
-          showIcon
-          title="语义搜索暂时不可用，当前仅按关键词匹配"
-          data-testid="mcp-preview-degraded-alert"
-        />
-      ) : null}
-    </>
-  );
-}
-
 /**
- * 设置 → MCP →「助手视角试查」卡（v3.8 W5 / UI-R10-03）：
+ * 设置 → MCP →「助手视角试查」卡（v3.8 W5 / UI-R10-03；v3.11 W1 拆出结果列表子组件）：
  * 调用 `POST /api/mcp/preview-query`，按 L0（精简）/ L1（标准）/ L2（完整）预览
- * 外部助手在当前目录授权下实际可召回的结果、截断标记、L1 缺口提醒与向量降级提示。
+ * 外部助手在当前目录授权下实际可召回的结果、截断标记与向量降级提示。
  */
 export function McpPreviewQueryCard() {
   const queryClient = useQueryClient();
