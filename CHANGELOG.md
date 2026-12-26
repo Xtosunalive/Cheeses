@@ -1,5 +1,22 @@
 # Changelog
 
+## [3.10.0](https://github.com/Xtosunalive/Cheeses/compare/v3.9.0...v3.10.0) (2026-12-26)
+
+
+### Features
+
+* **v3.10:** W1 清旧退役包——整链退役 v3.7 历史证据链路、后台摘要队列与 MCP l1_gaps（[#222](https://github.com/Xtosunalive/Cheeses/issues/222)） ([#223](https://github.com/Xtosunalive/Cheeses/issues/223)) ([f88aea2](https://github.com/Xtosunalive/Cheeses/commit/f88aea29492e927e0234afcc0ce917fb10e20e0d02704d6b045cd9bbda1c64c3))
+* **v3.10:** W2 模型槽位 3 合 2、2A 黑名单免许可与设置页瘦身（[#224](https://github.com/Xtosunalive/Cheeses/issues/224)） ([#226](https://github.com/Xtosunalive/Cheeses/issues/226)) ([81f289c](https://github.com/Xtosunalive/Cheeses/commit/81f289cd583a61cc3180d54c9f4e9de5e08880b65a13775c4181769adb83ad6b))
+* **v3.10:** W3 1A 按需即时 AI 与哈希缓存及终验（[#227](https://github.com/Xtosunalive/Cheeses/issues/227)） ([#228](https://github.com/Xtosunalive/Cheeses/issues/228)) ([09e8581](https://github.com/Xtosunalive/Cheeses/commit/09e85811385b62d57a42df5de3a3e246612c19be822065a169802d1bf3c62b73))
+* **v3.10:** 闭环 W0-W2 外部复核发现（策略写入口、旧覆写保护、真实旧库备份测试与计数格式）（[#224](https://github.com/Xtosunalive/Cheeses/issues/224)） ([#229](https://github.com/Xtosunalive/Cheeses/issues/229)) ([cbba8b2](https://github.com/Xtosunalive/Cheeses/commit/cbba8b24e3e7b3adf6a555dfc15ba966168646c4b34dbf548188010a2aa80417))
+
+
+### Bug Fixes
+
+* **v3.10:** 闭环 W0-W2 外部复核发现（策略写入口、旧覆写保护、真实旧库备份测试与计数格式）（[#224](https://github.com/Xtosunalive/Cheeses/issues/224)） ([cbba8b2](https://github.com/Xtosunalive/Cheeses/commit/cbba8b24e3e7b3adf6a555dfc15ba966168646c4b34dbf548188010a2aa80417))
+* **v3.10:** 闭环 W3 合入后复核 4 项必改（[#227](https://github.com/Xtosunalive/Cheeses/issues/227)） ([#231](https://github.com/Xtosunalive/Cheeses/issues/231)) ([02fb225](https://github.com/Xtosunalive/Cheeses/commit/02fb2253211f9b98cd199cb5c625e26f2c43008bc33d2f2a675462a4406e4f58))
+* **v3.10:** 闭环 W3 合入后复核 4 项必改（写缓存前重验、搜索重核验、删文清孤儿与手写保留重算）（[#227](https://github.com/Xtosunalive/Cheeses/issues/227)） ([02fb225](https://github.com/Xtosunalive/Cheeses/commit/02fb2253211f9b98cd199cb5c625e26f2c43008bc33d2f2a675462a4406e4f58))
+
 ## [3.9.0](https://github.com/Xtosunalive/Cheeses/compare/v3.8.0...v3.9.0) (2026-12-25)
 
 
