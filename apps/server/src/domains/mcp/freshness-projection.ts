@@ -22,26 +22,21 @@ export function computeMcpConceptFreshness(
   store: ReadModelStore,
   evidenceList: readonly Evidence[],
 ): { readonly freshness: EvidenceFreshnessStatus; readonly stale_evidence_count: number } {
-  let hasDeleted = false;
-  let hasChanged = false;
   let staleCount = 0;
 
   for (const ev of evidenceList) {
+    // M18 数据门约定：isEvidenceSourceExcluded 已前置过滤被排除、黑名单、缺失及卸载文档，
+    // 故可见证据在 MCP 侧仅存在 fresh / source_changed 两种状态，绝不借 source_deleted 泄露隐藏来源。
     if (isEvidenceSourceExcluded(store, ev)) {
       continue;
     }
-    const status = computeMcpEvidenceFreshness(store, ev);
-    if (status === "source_deleted") {
-      hasDeleted = true;
-      staleCount += 1;
-    } else if (status === "source_changed") {
-      hasChanged = true;
+    if (computeMcpEvidenceFreshness(store, ev) !== "fresh") {
       staleCount += 1;
     }
   }
 
   return {
-    freshness: hasDeleted ? "source_deleted" : hasChanged ? "source_changed" : "fresh",
+    freshness: staleCount > 0 ? "source_changed" : "fresh",
     stale_evidence_count: staleCount,
   };
 }

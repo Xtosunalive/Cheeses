@@ -176,7 +176,8 @@ export function EvidenceDriftDiffBox({ evidence, context }: EvidenceDriftDiffBox
 
   const storedText = evidence.drift_diff?.stored_excerpt ?? evidence.excerpt;
   const currentText = evidence.drift_diff?.current_excerpt ?? null;
-  const lineNo = parseEvidenceLineNo(evidence.locator);
+  const targetLocator = evidence.drift_diff?.current_locator ?? evidence.locator;
+  const lineNo = parseEvidenceLineNo(targetLocator);
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -184,13 +185,14 @@ export function EvidenceDriftDiffBox({ evidence, context }: EvidenceDriftDiffBox
       await refreshConceptEvidence(context.conceptId, {
         document_id: evidence.document_id,
         locator: evidence.locator,
+        ...(targetLocator !== evidence.locator ? { new_locator: targetLocator } : {}),
         expected_file_sha256: context.fileSha256,
       });
       await invalidateConceptCaches();
       message.success("已同步引用");
     } catch (err) {
-      if (err instanceof ApiClientError && err.status === 409) {
-        context.onConflict?.();
+      if (err instanceof ApiClientError && err.status === 409 && context.onConflict) {
+        context.onConflict();
         return;
       }
       message.error(err instanceof Error ? err.message : "同步引用失败，请重试");
@@ -245,8 +247,8 @@ export function EvidenceDriftDiffBox({ evidence, context }: EvidenceDriftDiffBox
       await invalidateConceptCaches();
       message.success("已更新简介");
     } catch (err) {
-      if (err instanceof ApiClientError && err.status === 409) {
-        context.onConflict?.();
+      if (err instanceof ApiClientError && err.status === 409 && context.onConflict) {
+        context.onConflict();
         return;
       }
       message.error(err instanceof Error ? err.message : "更新简介失败，请重试");
@@ -280,7 +282,7 @@ export function EvidenceDriftDiffBox({ evidence, context }: EvidenceDriftDiffBox
             size="small"
             type="primary"
             loading={refreshing}
-            disabled={generatingSummary || applyingSummary || !currentText}
+            disabled={generatingSummary || applyingSummary || !currentText?.trim()}
             onClick={() => void handleRefresh()}
             data-testid="btn-sync-evidence"
           >

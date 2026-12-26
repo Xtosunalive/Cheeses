@@ -192,26 +192,41 @@ describe("v3.11 W2 evidence freshness, L1 refresh & MCP freshness passthrough", 
         ),
       ).rejects.toMatchObject({ status: 403, code: "ROLE_FORBIDDEN" });
 
-      // 3. Stale optimistic lock returns 409
+      // 3. Real concurrent PATCH makes previous file_sha256 stale -> must return 409 (never silently 200 merge)
+      const patchRes = await app.request(apiPathHelpers.conceptById(concept.id), {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: "串行写队列",
+          summary: "正式知识落盘经单一串行队列原子执行。",
+          key_points: ["原子落盘"],
+          tags: ["并发"],
+          domain_ids: [domain.id],
+          expected_file_sha256: file_sha256,
+        }),
+      });
+      expect(patchRes.status).toBe(200);
+      const patchedWrite = (await patchRes.json()) as { file_sha256: string };
+
       const conflictRes = await app.request(apiPathHelpers.conceptEvidenceRefresh(concept.id), {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           document_id: doc!.document.id,
           locator: "L3",
-          expected_file_sha256: "wrong-sha",
+          expected_file_sha256: file_sha256,
         }),
       });
       expect(conflictRes.status).toBe(409);
 
-      // 4. Valid refresh updates baseline -> freshness returns to fresh
+      // 4. Valid refresh with latest file_sha256 updates baseline -> freshness returns to fresh
       const refreshRes = await app.request(apiPathHelpers.conceptEvidenceRefresh(concept.id), {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           document_id: doc!.document.id,
           locator: "L3",
-          expected_file_sha256: file_sha256,
+          expected_file_sha256: patchedWrite.file_sha256,
         }),
       });
       expect(refreshRes.status).toBe(200);

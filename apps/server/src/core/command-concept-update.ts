@@ -160,6 +160,13 @@ export async function updateConceptImpl(
   const proposedMarkdown = serializeConceptMarkdown(nextFrontmatter, patchedBody);
 
   if (actualSha256 !== input.expected_file_sha256) {
+    if (replaceEvidence !== undefined) {
+      throw new CheesesError(
+        409,
+        "CONFLICT_DISK_MODIFIED",
+        "概念文件已被其他修改更新，请刷新后再同步引用。",
+      );
+    }
     return mergeAndApplyConceptUpdateImpl(
       kernel,
       runtime,

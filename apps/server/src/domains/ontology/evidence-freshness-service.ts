@@ -57,7 +57,20 @@ export function attachEvidenceFreshness(
   const statuses: EvidenceFreshnessStatus[] = [];
 
   const enriched = evidence.map((ev): EvidenceWithStatus => {
+    if (isBlacklistedRelPath(ev.relative_path, ignorePaths)) {
+      statuses.push("fresh");
+      return { ...ev, freshness: "fresh" };
+    }
     const runtimeDoc = store.getDocumentById(ev.document_id);
+    if (runtimeDoc) {
+      const excluded =
+        runtimeDoc.document.excluded_by_blacklist ||
+        isBlacklistedRelPath(runtimeDoc.document.relative_path, ignorePaths);
+      if (excluded || !canActorSeeAuthor(actor, runtimeDoc.document.author_user_id)) {
+        statuses.push("fresh");
+        return { ...ev, freshness: "fresh" };
+      }
+    }
     if (!isMountedDoc(runtimeDoc)) {
       const evaluated = evaluateEvidenceFreshnessPure({ evidence: ev, docExists: false });
       statuses.push(evaluated.status);
@@ -66,15 +79,6 @@ export function attachEvidenceFreshness(
         freshness: evaluated.status,
         ...(evaluated.diff ? { drift_diff: evaluated.diff } : {}),
       };
-    }
-
-    const excluded =
-      runtimeDoc.document.excluded_by_blacklist ||
-      isBlacklistedRelPath(runtimeDoc.document.relative_path, ignorePaths);
-    const canOpen = canActorSeeAuthor(actor, runtimeDoc.document.author_user_id) && !excluded;
-    if (!canOpen) {
-      statuses.push("fresh");
-      return { ...ev, freshness: "fresh" };
     }
 
     const docLines =
@@ -111,16 +115,22 @@ function computeConceptCardFreshness(
   const ignorePaths = store.getOntology().ignore_paths ?? [];
   const statuses: EvidenceFreshnessStatus[] = [];
   for (const ev of runtime.concept.evidence) {
-    const runtimeDoc = store.getDocumentById(ev.document_id);
-    if (!isMountedDoc(runtimeDoc)) {
-      statuses.push("source_deleted");
+    if (isBlacklistedRelPath(ev.relative_path, ignorePaths)) {
+      statuses.push("fresh");
       continue;
     }
-    const excluded =
-      runtimeDoc.document.excluded_by_blacklist ||
-      isBlacklistedRelPath(runtimeDoc.document.relative_path, ignorePaths);
-    if (!canActorSeeAuthor(actor, runtimeDoc.document.author_user_id) || excluded) {
-      statuses.push("fresh");
+    const runtimeDoc = store.getDocumentById(ev.document_id);
+    if (runtimeDoc) {
+      const excluded =
+        runtimeDoc.document.excluded_by_blacklist ||
+        isBlacklistedRelPath(runtimeDoc.document.relative_path, ignorePaths);
+      if (excluded || !canActorSeeAuthor(actor, runtimeDoc.document.author_user_id)) {
+        statuses.push("fresh");
+        continue;
+      }
+    }
+    if (!isMountedDoc(runtimeDoc)) {
+      statuses.push("source_deleted");
       continue;
     }
     if (runtimeDoc.document.content_hash === ev.content_hash) {
@@ -257,17 +267,24 @@ export async function refreshConceptEvidenceAction(
     throw new CheesesError(422, "VALIDATION_ERROR", "目标行为空，无法作为有效引用摘录。");
   }
 
-  const nextEvidence: Evidence[] = runtime.concept.evidence.map((ev, idx) =>
-    idx === targetIdx
-      ? {
-          document_id: runtimeDoc.document.id,
-          relative_path: runtimeDoc.document.relative_path,
-          content_hash: runtimeDoc.document.content_hash,
-          locator: `L${lineNo}`,
-          excerpt: nextExcerpt,
-        }
-      : ev,
-  );
+  const refreshedLocator = `L${lineNo}`;
+  const updatedEntry: Evidence = {
+    document_id: runtimeDoc.document.id,
+    relative_path: runtimeDoc.document.relative_path,
+    content_hash: runtimeDoc.document.content_hash,
+    locator: refreshedLocator,
+    excerpt: nextExcerpt,
+  };
+  const seenKeys = new Set<string>();
+  const nextEvidence: Evidence[] = [];
+  for (const [idx, ev] of runtime.concept.evidence.entries()) {
+    const item = idx === targetIdx ? updatedEntry : ev;
+    const key = `${item.document_id}::${item.locator}`;
+    if (!seenKeys.has(key)) {
+      seenKeys.add(key);
+      nextEvidence.push(item);
+    }
+  }
 
   return command.refreshConceptEvidence(
     conceptId,

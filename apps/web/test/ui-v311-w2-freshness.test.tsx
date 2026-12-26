@@ -100,7 +100,7 @@ describe("v3.11 W2 FreshnessDot & EvidenceDriftDiffBox", () => {
         status: "source_changed",
         stored_excerpt: "旧摘录内容",
         current_excerpt: "新原文内容",
-        current_locator: "L3",
+        current_locator: "L5",
         current_content_hash: "new-hash",
       },
     };
@@ -127,12 +127,13 @@ describe("v3.11 W2 FreshnessDot & EvidenceDriftDiffBox", () => {
     );
     expect(screen.getByTestId("evidence-drift-diff-box")).toBeTruthy();
 
-    // 2. Retry succeeds with expected payload
+    // 2. Retry succeeds with shifted new_locator payload
     fireEvent.click(screen.getByTestId("btn-sync-evidence"));
     await waitFor(() => expect(refreshSpy).toHaveBeenCalledTimes(2));
     expect(refreshSpy).toHaveBeenLastCalledWith("concept-1", {
       document_id: "doc-1",
       locator: "L3",
+      new_locator: "L5",
       expected_file_sha256: "sha-1",
     });
   });
