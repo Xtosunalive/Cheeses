@@ -763,7 +763,7 @@ test.describe("cheeses v2.0 M18 E2E（剧本 21：跨人网络效应、截断处
         "PATCH",
         API_PATHS.SETTINGS_ACCESS_POLICY,
         UpdateAccessPolicyResponseSchema,
-        { ai_processing: { allowed_dir_prefixes: ["members"] } },
+        {},
       );
       appendMemberSourceDirs(vault.dir, [
         { userId: lmRd.userId, pathPrefix: "members/liming-rd/" },
@@ -1398,7 +1398,6 @@ test.describe("cheeses v2.0 M18 E2E（剧本 21：跨人网络效应、截断处
         API_PATHS.SETTINGS_ACCESS_POLICY,
         UpdateAccessPolicyResponseSchema,
         {
-          ai_processing: { allowed_dir_prefixes: ["members"] },
           mcp_exposure: { allowed_domain_ids: [domainId] },
         },
       );

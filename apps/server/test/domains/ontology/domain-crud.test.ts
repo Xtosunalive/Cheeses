@@ -321,12 +321,7 @@ describe("DomainService 域 CRUD 全链（VAL-07 + 同事务投影重算 + ADR-0
       parseCreateInput({ name: "个人空间", match_tags: ["私密"] }),
       LOCAL_OWNER,
     );
-    // v1.3：云端编译白名单（ai_processing.allowed_dir_prefixes=["notes"]）——策略与语义域正交
-    await services.accessPolicy.updateAccessPolicy(
-      { ai_processing: { allowed_dir_prefixes: ["notes"] } },
-      LOCAL_OWNER,
-    );
-
+    // v3.10：策略与语义域正交（2A 纯黑名单下非黑名单文档默认 ai_batch_allowed=1）
     // 域建立后扫描（扫描收尾全量重算投影）
     await services.documents.runSyncedScan("manual_calibrate");
 

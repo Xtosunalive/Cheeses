@@ -105,10 +105,10 @@ export function ModelsPanel() {
     : null;
   const alertTitle = translatedLastError
     ? isolatedCount > 0
-      ? `索引异常：${translatedLastError}（已隔离异常片段：${isolatedCount}）`
+      ? `索引异常：${translatedLastError}，已隔离异常片段 ${isolatedCount}`
       : `索引异常：${translatedLastError}`
     : isolatedCount > 0
-      ? `已隔离异常片段：${isolatedCount}`
+      ? `已隔离异常片段 ${isolatedCount}`
       : null;
 
   return (
@@ -159,7 +159,7 @@ export function ModelsPanel() {
                       ? token.colorTextTertiary
                       : token.colorSuccess
                 }
-                label={embeddingSyncing ? "索引更新中…" : `已索引 ${indexedCount} 段`}
+                label={embeddingSyncing ? "索引更新中…" : `已索引 ${indexedCount}`}
                 testId="embedding-index-status"
               />
               <Button

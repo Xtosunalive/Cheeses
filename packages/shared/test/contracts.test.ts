@@ -1067,15 +1067,20 @@ describe("packages/shared contracts", () => {
         .success,
     ).toBe(false);
 
-    // PATCH 部分更新：两个子块均可独立缺省；条目 trim 由 schema 完成。
+    // PATCH 部分更新：两个子块均可独立缺省；条目 trim 由 schema 完成；v3.10 ADR-132 拒绝已废止的 ai_processing 写入。
     const patch = UpdateAccessPolicyRequestSchema.parse({
-      ai_processing: { allowed_dir_prefixes: ["  工程/  "] },
+      passage_exposure: { allowed_dir_prefixes: ["  工程/  "] },
     });
-    expect(patch.ai_processing?.allowed_dir_prefixes).toEqual(["工程/"]);
+    expect(patch.passage_exposure?.allowed_dir_prefixes).toEqual(["工程/"]);
     expect(patch.mcp_exposure).toBeUndefined();
     expect(UpdateAccessPolicyRequestSchema.safeParse({}).success).toBe(true);
     expect(
-      UpdateAccessPolicyRequestSchema.safeParse({ ai_processing: { allowed_doc_ids: [""] } })
+      UpdateAccessPolicyRequestSchema.safeParse({
+        ai_processing: { allowed_dir_prefixes: ["notes"] },
+      }).success,
+    ).toBe(false);
+    expect(
+      UpdateAccessPolicyRequestSchema.safeParse({ mcp_exposure: { allowed_domain_ids: [""] } })
         .success,
     ).toBe(false);
     expect(UpdateAccessPolicyRequestSchema.safeParse({ unknown_block: {} }).success).toBe(false);
