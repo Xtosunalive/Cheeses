@@ -35,12 +35,21 @@ function DriftedDocumentsTable({
     {
       title: "文档",
       key: "document",
+      ellipsis: true,
       render: (_, doc) => (
         <div className="min-w-0 space-y-0.5">
-          <div className="truncate font-medium" style={{ color: token.colorText }}>
+          <div
+            className="truncate font-medium"
+            style={{ color: token.colorText }}
+            title={displayFileName(doc.title)}
+          >
             {displayFileName(doc.title)}
           </div>
-          <div className="micro truncate font-mono" style={{ color: token.colorTextTertiary }}>
+          <div
+            className="micro truncate font-mono"
+            style={{ color: token.colorTextTertiary }}
+            title={displayFileName(doc.relative_path)}
+          >
             {displayFileName(doc.relative_path)}
           </div>
         </div>
@@ -49,7 +58,7 @@ function DriftedDocumentsTable({
     {
       title: "状态",
       key: "status",
-      width: 180,
+      width: 176,
       render: () => (
         <span
           className="micro inline-flex items-center gap-1.5 whitespace-nowrap"
@@ -68,7 +77,7 @@ function DriftedDocumentsTable({
       title: "操作",
       key: "action",
       align: "right",
-      width: 88,
+      width: 84,
       render: (_, doc) => (
         <Button
           size="small"
@@ -96,10 +105,11 @@ function DriftedDocumentsTable({
         columns={columns}
         dataSource={[...drifted]}
         pagination={false}
-        scroll={{ x: "max-content" }}
+        tableLayout="fixed"
         onRow={(doc) => ({
           onClick: () => onSelectDocument(doc.id),
           onKeyDown: (event) => {
+            if (event.target !== event.currentTarget) return;
             if (event.key === "Enter" || event.key === " ") {
               event.preventDefault();
               onSelectDocument(doc.id);
