@@ -496,4 +496,89 @@ describe("v3.14 W1 read-time content-addressed anchoring (ADR-134)", () => {
       closeStoreIfPossible(services.store);
     }
   });
+
+  it("flags a same-line duplicate excerpt as source_changed without leaking a resolved locator", async () => {
+    const libDir = makeTempLibrary();
+    const docPath = path.join(libDir, "arch.md");
+    const sentence = "同一行重复原句";
+    fs.writeFileSync(docPath, `# 架构说明\n\n${sentence}\n`, "utf8");
+
+    const { app, services } = createApp({ libraryRealDir: libDir, watcherEnabled: false });
+    try {
+      expect((await app.request(API_PATHS.LIBRARY_SCAN, { method: "POST" })).status).toBe(200);
+      const doc = services.store
+        .listDocuments()
+        .find((d) => d.document.relative_path === "arch.md")!;
+
+      const domRes = await app.request(API_PATHS.DOMAINS, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "同重复句域" }),
+      });
+      const { domain } = (await domRes.json()) as { domain: { id: string } };
+      await app.request(API_PATHS.SETTINGS_ACCESS_POLICY, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mcp_exposure: { allowed_domain_ids: [domain.id] } }),
+      });
+
+      const createRes = await app.request(API_PATHS.CONCEPTS, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: "同行重复句概念",
+          summary: "验证同一行内原句重复时不得猜测定位",
+          key_points: ["重复拒绝"],
+          domain_ids: [domain.id],
+          evidence: [
+            {
+              document_id: doc.document.id,
+              relative_path: doc.document.relative_path,
+              content_hash: doc.document.content_hash,
+              locator: "L3",
+              excerpt: sentence,
+            },
+          ],
+        }),
+      });
+      expect(createRes.status).toBe(200);
+      const { concept } = (await createRes.json()) as { concept: { id: string } };
+
+      fs.writeFileSync(docPath, `# 架构说明\n\n${sentence}${sentence}\n`, "utf8");
+      expect((await app.request(API_PATHS.LIBRARY_SCAN, { method: "POST" })).status).toBe(200);
+
+      const detail = ConceptDetailResponseSchema.parse(
+        await (await app.request(apiPathHelpers.conceptById(concept.id))).json(),
+      );
+      expect(detail.freshness).toBe("source_changed");
+      expect(detail.evidence[0]?.freshness).toBe("source_changed");
+      expect(detail.evidence[0]?.resolved_locator).toBeUndefined();
+
+      const mcpGate = new McpReadGate({
+        store: services.store,
+        resolveRetentionDays: () => 30,
+      });
+      const mcpId = { provider: "mcp_stdio" as const, actor: "AIConsumer" as const };
+      const mcpEv = await mcpGate.getConceptEvidence(mcpId, concept.id);
+      expect(mcpEv.status).toBe("FOUND");
+      if (mcpEv.status === "FOUND") {
+        expect(mcpEv.evidence[0]?.freshness).toBe("source_changed");
+        expect(mcpEv.evidence[0]?.resolved_locator).toBeUndefined();
+      }
+
+      const excerpt = await mcpGate.getSourceExcerpt(mcpId, {
+        concept_id: concept.id,
+        document_id: doc.document.id,
+        locator: "L3",
+      });
+      expect(excerpt.status).toBe("FOUND");
+      if (excerpt.status === "FOUND") {
+        expect(excerpt.freshness).toBe("source_changed");
+        expect(excerpt.resolved_locator).toBeUndefined();
+        expect(excerpt.drifted).toBe(true);
+      }
+    } finally {
+      closeStoreIfPossible(services.store);
+    }
+  });
 });
