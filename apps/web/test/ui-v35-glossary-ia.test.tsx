@@ -5,6 +5,7 @@ import { GlossaryWorkspace } from "@/features/glossary/GlossaryWorkspace";
 import { apiClient } from "@/lib/api-client";
 import { AuthProvider } from "@/lib/auth-context";
 import { ToastApiBinding } from "@/lib/toast";
+import { hasDirtySessions } from "@/lib/unsaved-guard";
 import { DEFAULT_DOMAIN_ID } from "@cheeses/shared";
 import type {
   AuthStatusResponse,
@@ -26,6 +27,7 @@ import {
   flushModalMotion,
   setupDomShims,
 } from "./helpers/ui-test-utils";
+import { respondToUnsavedDialog } from "./helpers/unsaved-dialog";
 
 /**
  * v3.5 M32（ADR-110）概念库信息架构收敛——单测层验收：验 1 / 2 / 3 / 5 / 6 / 7。
@@ -711,28 +713,31 @@ describe("v3.5 M32 概念库信息架构收敛（ADR-110）", () => {
       const user = userEvent.setup();
       const onRouteSync = renderWorkspace();
       await startEditing(user, "未保存的改动");
+      onRouteSync.mockClear().mockImplementation(hasDirtySessions);
 
       // 留在本页：作用域不变、草稿仍在
       await user.click(findDomainItem("dom-empty"));
-      await user.click(await screen.findByRole("button", { name: "留在本页继续编辑" }));
-      flushModalMotion();
-      await waitFor(() => expect(screen.queryByText("存在未保存的修改")).toBeNull());
+      await respondToUnsavedDialog(user, "留在本页继续编辑");
+      expect(onRouteSync).not.toHaveBeenCalled();
+      expect(hasDirtySessions()).toBe(true);
       expect(findDomainItem("dom-eng").getAttribute("aria-current")).toBe("page");
-      expect(screen.getByTestId("domain-description-input")).toBeTruthy();
+      expect(screen.getByTestId("domain-description-input")).toHaveProperty(
+        "value",
+        "未保存的改动",
+      );
 
       // 放弃并离开：切换到目标域，编辑态卸载；路由回写发生在提交之后，守卫不再二次确认
       await user.click(findDomainItem("dom-empty"));
-      await user.click((await screen.findAllByRole("button", { name: "放弃修改并离开" })).at(-1)!);
+      await respondToUnsavedDialog(user, "放弃修改并离开");
       await waitFor(() =>
         expect(findDomainItem("dom-empty").getAttribute("aria-current")).toBe("page"),
       );
       await waitFor(() => expect(screen.queryByTestId("domain-description-input")).toBeNull());
-      flushModalMotion();
-      await waitFor(() => expect(screen.queryByText("存在未保存的修改")).toBeNull());
-      const switches = onRouteSync.mock.calls.filter(
-        ([payload]) => payload.scope.kind === "domain" && payload.scope.domainId === "dom-empty",
+      expect(onRouteSync).toHaveBeenCalledTimes(1);
+      expect(onRouteSync).toHaveBeenCalledWith(
+        expect.objectContaining({ scope: { kind: "domain", domainId: "dom-empty" } }),
       );
-      expect(switches).toHaveLength(1);
+      expect(onRouteSync).toHaveReturnedWith(false);
       expect(apiClient.updateDomain).not.toHaveBeenCalled();
     });
   });

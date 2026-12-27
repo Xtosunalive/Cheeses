@@ -58,12 +58,20 @@ function mockGitHub() {
     const { prs, issue, runs, milestones } = github;
     const isPr = args.slice(0, 6).join(" ") === "pr list --state open --head rehearsal";
     const isIssue = /^issue view [1-9]\d*$/.test(args.slice(0, 3).join(" "));
-    const isRun =
-      args.slice(0, 8).join(" ") === "run list --workflow CI --branch main --event push";
+    const workflowMatch = args
+      .slice(0, 8)
+      .join(" ")
+      .match(/^run list --workflow (CI|Quality) --branch main --event push$/);
+    const isRun = Boolean(workflowMatch);
     const isApi =
       args[0] === "api" &&
       /^repos\/Xtosunalive\/Cheeses\/milestones\?state=open/.test(args[1] ?? "");
-    const data = isPr ? prs : isIssue ? issue : isRun ? runs : milestones;
+    const runData = isRun
+      ? Array.isArray(runs) || runs === null
+        ? runs
+        : runs?.[workflowMatch[1]]
+      : undefined;
+    const data = isPr ? prs : isIssue ? issue : isRun ? runData : milestones;
     if (
       (!isPr && !isIssue && !isRun && !isApi) ||
       (!isApi && args[args.indexOf("--repo") + 1] !== "Xtosunalive/Cheeses") ||
@@ -419,6 +427,24 @@ test("a clean main in sync with origin/main reads push CI and keeps only the spe
   const failed = onMain([{ ...pushRun, conclusion: "failure" }]);
   assert.equal(failed.ci, "failure");
   assert.deepEqual(failed.blockers, [...blockers, "main 当前提交的 push CI 须全部通过。"]);
+
+  assert.equal(onMain({ CI: [pushRun], Quality: [pushRun] }).ci, "success");
+  assert.equal(
+    onMain({ CI: [pushRun], Quality: [{ ...pushRun, conclusion: "failure" }] }).ci,
+    "failure",
+  );
+  assert.equal(
+    onMain({ CI: [pushRun], Quality: [{ ...pushRun, status: "in_progress" }] }).ci,
+    "pending",
+  );
+  assert.equal(onMain({ CI: [pushRun], Quality: [] }).ci, "unknown");
+  assert.equal(
+    onMain({
+      CI: [{ ...pushRun, status: "in_progress" }],
+      Quality: [{ ...pushRun, headSha: "a".repeat(40) }],
+    }).ci,
+    "stale",
+  );
 });
 
 test("off main the PR head blocker still appears for a ready spec with blockers", (t) => {
@@ -745,6 +771,31 @@ test("stale, incomplete, pending, failed and dirty checks cannot report current 
   assert.equal(ci(jobs), "dirty");
   git("add", "untracked");
   assert.equal(ci(jobs), "dirty");
+});
+
+test("split Quality and CI rollup allows skipped e2e/windows-gate but fails on Quality failure", (t) => {
+  const { online, pr } = githubFixture(t);
+  const ci = (statusCheckRollup) => online([{ ...pr, statusCheckRollup }]).ci;
+  const splitJobs = [
+    { name: "quality", workflowName: "Quality", status: "COMPLETED", conclusion: "SUCCESS" },
+    { name: "changes", workflowName: "CI", status: "COMPLETED", conclusion: "SUCCESS" },
+    { name: "unit-build", workflowName: "CI", status: "COMPLETED", conclusion: "SUCCESS" },
+    { name: "e2e", workflowName: "CI", status: "COMPLETED", conclusion: "SUCCESS" },
+    { name: "windows-gate", workflowName: "CI", status: "COMPLETED", conclusion: "SKIPPED" },
+  ];
+  assert.equal(ci(splitJobs), "success");
+  assert.equal(
+    ci(splitJobs.map((job) => (job.name === "e2e" ? { ...job, conclusion: "SKIPPED" } : job))),
+    "success",
+  );
+  assert.equal(
+    ci(splitJobs.map((job) => (job.name === "quality" ? { ...job, conclusion: "FAILURE" } : job))),
+    "failure",
+  );
+  assert.equal(
+    ci(splitJobs.map((job) => (job.name === "quality" ? { ...job, conclusion: "SKIPPED" } : job))),
+    "partial",
+  );
 });
 
 test("recovery prioritizes missing design over the preview instruction and exposes a single lookup", (t) => {

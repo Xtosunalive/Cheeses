@@ -3,6 +3,7 @@ import { App } from "@/App";
 import { CertifiedConceptDetail } from "@/features/glossary/CertifiedConceptDetail";
 import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
+import * as routeCodec from "@/lib/router-codec";
 import { ToastApiBinding } from "@/lib/toast";
 import { clearDirtySession, setDirtySession } from "@/lib/unsaved-guard";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -17,6 +18,7 @@ import {
   flushModalMotion,
   setupDomShims,
 } from "./helpers/ui-test-utils";
+import { respondToUnsavedDialog } from "./helpers/unsaved-dialog";
 
 vi.mock("@/lib/api-client", () => ({
   ApiClientError: class ApiClientError extends Error {
@@ -135,6 +137,7 @@ describe("SPEC AC-R7-07 全出口未保存离开守卫（ADR-054③ / 契约 07 
     await screen.findByTestId("documents-view");
 
     setDirtySession("test-edit", "测试草稿内容");
+    const navigation = vi.spyOn(routeCodec, "serializeRoute");
     await user.click(screen.getByTestId("nav-glossary"));
 
     // 确认弹窗明确列出将丢失的修改并含「未保存」字样（QA 断言锚点）
@@ -144,17 +147,14 @@ describe("SPEC AC-R7-07 全出口未保存离开守卫（ADR-054③ / 契约 07 
     expect(copies[0]!.textContent).toContain("未保存");
 
     // 取消 → 留在本页（hash 不变即守卫生效）
-    await user.click((await screen.findAllByRole("button", { name: "留在本页继续编辑" }))[0]!);
-    flushModalMotion();
-    await waitFor(() => {
-      expect(window.location.hash).toBe("#/sources");
-    });
+    await respondToUnsavedDialog(user, "留在本页继续编辑");
+    expect(navigation).not.toHaveBeenCalled();
+    expect(window.location.hash).toBe("#/sources");
 
-    // 确认 → 放行单次跳转（若首个弹窗退场动画在 happy-dom 挂起，取最后一个弹窗的确认键）
     await user.click(screen.getByTestId("nav-glossary"));
-    const leaveButtons = await screen.findAllByRole("button", { name: "放弃修改并离开" });
-    await user.click(leaveButtons[leaveButtons.length - 1]!);
+    await respondToUnsavedDialog(user, "放弃修改并离开");
     await waitFor(() => expect(window.location.hash).toBe("#/glossary"));
+    expect(navigation).toHaveBeenCalledTimes(1);
   });
 
   it("does not block navigation when no dirty session is registered", async () => {
@@ -190,8 +190,7 @@ describe("SPEC AC-R7-07 全出口未保存离开守卫（ADR-054③ / 契约 07 
     expect(copies[0]!.textContent).toContain("测试草稿内容");
 
     // 确认 → 放行单次跳转，证明守卫链路完整可用
-    const leaveButtons = await screen.findAllByRole("button", { name: "放弃修改并离开" });
-    await user.click(leaveButtons[leaveButtons.length - 1]!);
+    await respondToUnsavedDialog(user, "放弃修改并离开");
     await waitFor(() => expect(window.location.hash).toBe("#/glossary"));
   });
 

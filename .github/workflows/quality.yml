@@ -1,0 +1,130 @@
+name: Quality
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    # milestoned / demilestoned：PR 归属变化时重跑里程碑归属门禁。
+    types: [opened, synchronize, reopened, labeled, edited, milestoned, demilestoned]
+  workflow_dispatch:
+
+concurrency:
+  group: quality-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    # 里程碑归属只读 GitHub 元数据，任务级最小权限，其余任务不授予。
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check reuse and capability impact
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          # 里程碑归属只读元数据：GH_TOKEN 只限本步；PR 元数据一律经环境变量进入 node，不进 shell。
+          # 查询按需且只读（PR 上下文才拉取，分页取全量），零写操作，不会造成事件循环或重复触发。
+          GH_TOKEN: ${{ github.token }}
+          REUSE_PR_MILESTONE: ${{ toJSON(github.event.pull_request.milestone) }}
+          REUSE_PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set -euo pipefail
+          if [[ "$(git rev-parse --is-shallow-repository)" != false || "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
+            echo "::error::Expected full history at the event commit"
+            exit 1
+          fi
+          case "$GITHUB_EVENT_NAME" in
+            pull_request) BASE_SHA="$PR_BASE_SHA" ;;
+            push) BASE_SHA="$PUSH_BEFORE" ;;
+            workflow_dispatch)
+              # main 已包含当前提交，手动重验上一次合入；其他分支检查从主线分叉以来的全部改动。
+              if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+                BASE_SHA=$(git rev-parse --verify HEAD^1)
+              else
+                BASE_SHA=$(git merge-base origin/main HEAD)
+              fi
+              ;;
+            *) exit 1 ;;
+          esac
+          # Match the checkout's full SHA-1 or SHA-256 length. Reject missing or empty comparisons.
+          if [[ ! "$BASE_SHA" =~ ^[0-9a-f]+$ || ${#BASE_SHA} -ne ${#GITHUB_SHA} || "$BASE_SHA" =~ ^0+$ || "$BASE_SHA" == "$GITHUB_SHA" ]] ||
+             ! git merge-base --is-ancestor "$BASE_SHA" HEAD; then
+            echo "::error::Expected a readable base commit preceding HEAD"
+            exit 1
+          fi
+          echo "Checking $BASE_SHA...$GITHUB_SHA"
+          # PR 按标题定路线，push / dispatch 按 HEAD 提交标题。补丁标题走 patch，其余交门禁按切片改动选 spec 或 check。
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            ROUTE_SOURCE="pull_request.title"
+            ROUTE_TITLE="$PR_TITLE"
+          else
+            ROUTE_SOURCE="HEAD commit subject"
+            ROUTE_TITLE=$(git log -1 --format=%s HEAD)
+          fi
+          PATCH_TITLE='^((fix(\([^)]+\))?|chore\(deps\)|build\(deps\)): |chore\(main\): release )'
+          if [[ "$ROUTE_TITLE" =~ $PATCH_TITLE ]]; then
+            REUSE_PATCH=1
+            ROUTE="patch"
+          else
+            REUSE_PATCH=0
+            ROUTE="spec/check"
+          fi
+          echo "Reuse route $ROUTE from $ROUTE_SOURCE: $ROUTE_TITLE"
+          # 样稿分支 codex/vX.Y-preview 由门禁按分支名走 preview 路线，PR 一律不可合入 main。
+          REUSE_BRANCH="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
+          REUSE_PULL_REQUEST=0
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            REUSE_PULL_REQUEST=1
+          fi
+          REUSE_STATUS=0
+          REUSE_PATCH="$REUSE_PATCH" REUSE_BRANCH="$REUSE_BRANCH" REUSE_PULL_REQUEST="$REUSE_PULL_REQUEST" node scripts/check-reuse.mjs --base "$BASE_SHA" --json > "$RUNNER_TEMP/reuse.json" || REUSE_STATUS=$?
+          cat "$RUNNER_TEMP/reuse.json"
+          # 合并前人工核对：路线、触及能力和残余风险写进 job summary。
+          jq -r --arg route "$ROUTE" '
+            "### Reuse route \($route)",
+            "",
+            "触及能力：" + (if (.touched_capabilities // []) == [] then "无" else ((.touched_capabilities // []) | map("`" + . + "`") | join("、")) end),
+            "",
+            (if .preview.required then "预览签收：`" + .preview.tag + "` " + (if .preview.signed_verified then "已签收" else "未签收，不能 W1，也不能改动 apps/web/src" end) else empty end),
+            (if .milestone and .milestone.status then "里程碑归属：" + .milestone.status + " " + (.milestone.expected // "—") + (if .milestone.number then "（#" + (.milestone.number | tostring) + "）" else "" end) else empty end),
+            ((.residual_risks // [])[] | "- 残余风险：" + .),
+            ((.errors // [])[] | "- 错误：" + .)
+          ' "$RUNNER_TEMP/reuse.json" >> "$GITHUB_STEP_SUMMARY" || true
+          if [[ "$REUSE_STATUS" -ne 0 ]]; then
+            exit "$REUSE_STATUS"
+          fi
+          jq -e -s 'length == 1 and (.[0] | type == "object" and length > 0 and .ok != false)' "$RUNNER_TEMP/reuse.json" >/dev/null
+
+      - name: Test reuse and workflow recovery
+        run: node --test scripts/check-reuse.test.mjs scripts/workflow.test.mjs
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Dead code (knip)
+        run: pnpm check:deadcode

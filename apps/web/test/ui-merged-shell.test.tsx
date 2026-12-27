@@ -2,6 +2,7 @@
 import { AppWorkspace } from "@/AppWorkspace";
 import { buildAppTheme } from "@/lib/antd-theme";
 import { apiClient } from "@/lib/api-client";
+import * as routeCodec from "@/lib/router-codec";
 import { ToastApiBinding } from "@/lib/toast";
 import { setDirtySession } from "@/lib/unsaved-guard";
 import { DEFAULT_DOMAIN_ID } from "@cheeses/shared";
@@ -17,6 +18,7 @@ import {
   flushModalMotion,
   setupDomShims,
 } from "./helpers/ui-test-utils";
+import { respondToUnsavedDialog } from "./helpers/unsaved-dialog";
 
 vi.mock("@/lib/api-client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api-client")>();
@@ -284,21 +286,17 @@ describe("v3.13 W2 (#251): AppWorkspace 拆分与合并侧栏外壳", () => {
 
     // 未保存守卫拦截导航：取消停留原路由，确认放行
     setDirtySession("test-dirty-edit", "概念草稿");
+    const navigation = vi.spyOn(routeCodec, "serializeRoute");
     try {
       await user.click(screen.getByTestId("nav-graph"));
-      const cancelBtn = await screen.findByRole("button", { name: "留在本页继续编辑" });
-      await user.click(cancelBtn);
-      flushModalMotion();
-      await waitFor(() =>
-        expect(screen.queryByRole("button", { name: "留在本页继续编辑" })).toBeNull(),
-      );
+      await respondToUnsavedDialog(user, "留在本页继续编辑");
+      expect(navigation).not.toHaveBeenCalled();
       expect(window.location.hash).toBe("#/search");
 
       await user.click(screen.getByTestId("nav-graph"));
-      const leaveBtn = await screen.findByRole("button", { name: "放弃修改并离开" });
-      await user.click(leaveBtn);
-      flushModalMotion();
+      await respondToUnsavedDialog(user, "放弃修改并离开");
       await waitFor(() => expect(window.location.hash).toBe("#/graph"));
+      expect(navigation).toHaveBeenCalledTimes(1);
     } finally {
       setDirtySession("test-dirty-edit", null);
     }
