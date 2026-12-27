@@ -9,7 +9,7 @@ import type { ConceptDetailResponse, PendingConceptDetailResponse } from "@chees
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { App as AntApp } from "antd";
+import { App as AntApp, theme } from "antd";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   KAFKA_CONCEPT_ID,
@@ -594,5 +594,218 @@ describe("v3.13 W3: 阅读概念浮卡与文档右栏「本文概念」收敛", 
     const reopenedCard = await screen.findByTestId("concept-hover-card");
     fireEvent.mouseLeave(reopenedCard);
     expect(onMouseLeave).toHaveBeenCalledTimes(2);
+  });
+
+  it("ConceptHoverCard 已确认态展示前 2 条核心要点，且无有效出处时不渲染空分隔线", async () => {
+    const qc = createStaticQueryClient();
+    const detailNoEvidence = buildKafkaConceptDetail({
+      keyPoints: ["超过重试上限转入", "顺序写盘与零拷贝", "第三条不应出现在浮卡"],
+    });
+    const detailMutedEvidence: ConceptDetailResponse = {
+      ...detailNoEvidence,
+      evidence: [
+        {
+          document_id: "doc-1",
+          relative_path: "notes/kafka.md",
+          content_hash: "sha256:other",
+          locator: "L12",
+          excerpt: "通过 [[Apache Kafka]] 解耦",
+          source_exists: true,
+          source_status: "synced",
+        },
+      ],
+    };
+    const detailValidEvidence: ConceptDetailResponse = {
+      ...detailNoEvidence,
+      evidence: [
+        {
+          document_id: "doc-1",
+          relative_path: "notes/kafka.md",
+          content_hash: "sha256:doc-1",
+          locator: "L12",
+          excerpt: "通过 [[Apache Kafka]] 解耦",
+          source_exists: true,
+          source_status: "synced",
+        },
+      ],
+    };
+
+    const target = {
+      entityKey: `certified::${KAFKA_CONCEPT_ID}`,
+      kind: "certified" as const,
+      ref: KAFKA_CONCEPT_ID,
+      lineNo: 12,
+      rect: { left: 100, top: 120, right: 180, bottom: 140 },
+      pinned: true,
+    };
+
+    // 1) 无出处时展示前 2 条核心要点，且不渲染空 borderTop 分隔线
+    qc.setQueryData(queryKeys.conceptDetail(KAFKA_CONCEPT_ID), detailNoEvidence);
+    const { rerender } = render(
+      <QueryClientProvider client={qc}>
+        <AntApp>
+          <ToastApiBinding />
+          <ConceptHoverCard
+            target={target}
+            documentId="doc-1"
+            documentHash="sha256:doc-1"
+            line="通过 [[Apache Kafka]] 解耦"
+            concepts={[]}
+            onMouseEnter={vi.fn()}
+            onMouseLeave={vi.fn()}
+            onClose={vi.fn()}
+            onOpenCertifiedDrawer={vi.fn()}
+            onOpenPendingDrawer={vi.fn()}
+            onOpenInGraph={vi.fn()}
+          />
+        </AntApp>
+      </QueryClientProvider>,
+    );
+
+    const card = await screen.findByTestId("concept-hover-card");
+    const keyPointsList = screen.getByTestId("hover-card-key-points");
+    expect(keyPointsList.querySelectorAll("li")).toHaveLength(2);
+    expect(card.textContent).toContain("超过重试上限转入");
+    expect(card.textContent).toContain("顺序写盘与零拷贝");
+    expect(card.textContent).not.toContain("第三条不应出现在浮卡");
+    expect(card.querySelector(".ant-tag")).toBeNull();
+    expect(screen.queryByTestId("hover-evidence-container")).toBeNull();
+    expect(card.innerHTML).not.toContain("border-top");
+
+    // 2) 虽有同文档同位置出处，但 HoverEvidence 判空返回 null 时同样不渲染空 borderTop 分隔线
+    qc.setQueryData(queryKeys.conceptDetail(KAFKA_CONCEPT_ID), detailMutedEvidence);
+    rerender(
+      <QueryClientProvider client={qc}>
+        <AntApp>
+          <ToastApiBinding />
+          <ConceptHoverCard
+            target={target}
+            documentId="doc-1"
+            documentHash="sha256:doc-1"
+            line="通过 [[Apache Kafka]] 解耦"
+            concepts={[]}
+            onMouseEnter={vi.fn()}
+            onMouseLeave={vi.fn()}
+            onClose={vi.fn()}
+            onOpenCertifiedDrawer={vi.fn()}
+            onOpenPendingDrawer={vi.fn()}
+            onOpenInGraph={vi.fn()}
+          />
+        </AntApp>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => {
+      expect(screen.queryByTestId("hover-evidence-container")).toBeNull();
+      expect(screen.getByTestId("concept-hover-card").innerHTML).not.toContain("border-top");
+    });
+
+    // 3) 有效出处时渲染带顶部分隔线的出处容器
+    qc.setQueryData(queryKeys.conceptDetail(KAFKA_CONCEPT_ID), detailValidEvidence);
+    rerender(
+      <QueryClientProvider client={qc}>
+        <AntApp>
+          <ToastApiBinding />
+          <ConceptHoverCard
+            target={target}
+            documentId="doc-1"
+            documentHash="sha256:doc-1"
+            line="通过 [[Apache Kafka]] 解耦"
+            concepts={[
+              {
+                id: KAFKA_CONCEPT_ID,
+                name: "Apache Kafka",
+                aliases: ["Kafka"],
+                summary: "高吞吐分布式消息系统。",
+              },
+            ]}
+            onMouseEnter={vi.fn()}
+            onMouseLeave={vi.fn()}
+            onClose={vi.fn()}
+            onOpenCertifiedDrawer={vi.fn()}
+            onOpenPendingDrawer={vi.fn()}
+            onOpenInGraph={vi.fn()}
+          />
+        </AntApp>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByTestId("hover-evidence-container")).toBeTruthy();
+    expect(screen.getByTestId("hover-card-remove-evidence-btn")).toBeTruthy();
+  });
+
+  it("DocumentMentionedConceptsPanel 在 activeEntityKey 切换时重置展开态，且待确认悬停动作条底色与所在行一致", async () => {
+    const { pending, certified, all } = buildMentionEntries();
+    const token = theme.getDesignToken();
+    const user = userEvent.setup();
+
+    function normalizeColor(value: string): string {
+      const probe = document.createElement("div");
+      probe.style.backgroundColor = value;
+      return probe.style.backgroundColor;
+    }
+
+    const { rerender } = render(
+      <AntApp>
+        <DocumentMentionedConceptsPanel
+          enrichedMentions={all}
+          pendingMentions={pending}
+          certifiedMentions={certified}
+          activeEntityKey={null}
+          onClearHighlight={vi.fn()}
+          onRejectPending={vi.fn()}
+          isRejecting={false}
+          onOpenEditDrawer={vi.fn()}
+          onLocateConcept={vi.fn()}
+        />
+      </AntApp>,
+    );
+
+    const actionBar = screen.getByTestId("mentioned-concept-pending-actions");
+    expect(actionBar.style.backgroundColor).toBe(normalizeColor(token.colorBgContainer));
+
+    // 点击待确认条目展开，展开态底色切为 token.colorFillTertiary
+    await user.click(
+      screen
+        .getAllByTestId("mentioned-concept-row")[0]!
+        .querySelector('[data-testid="btn-locate-mentioned-concept"]')!,
+    );
+    expect(screen.getByTestId("mentioned-concept-lines")).toBeTruthy();
+    expect(actionBar.style.backgroundColor).toBe(normalizeColor(token.colorFillTertiary));
+
+    // 外部切换 activeEntityKey 到另一概念后，旧展开态收起，待确认动作条底色回到 colorBgContainer
+    rerender(
+      <AntApp>
+        <DocumentMentionedConceptsPanel
+          enrichedMentions={all}
+          pendingMentions={pending}
+          certifiedMentions={certified}
+          activeEntityKey={`certified::${KAFKA_CONCEPT_ID}`}
+          onClearHighlight={vi.fn()}
+          onRejectPending={vi.fn()}
+          isRejecting={false}
+          onOpenEditDrawer={vi.fn()}
+          onLocateConcept={vi.fn()}
+        />
+      </AntApp>,
+    );
+    expect(screen.queryByTestId("mentioned-concept-lines")).toBeNull();
+    expect(actionBar.style.backgroundColor).toBe(normalizeColor(token.colorBgContainer));
+
+    // 当待确认行自身成为 activeEntityKey 时，动作条底色也为 token.colorFillTertiary
+    rerender(
+      <AntApp>
+        <DocumentMentionedConceptsPanel
+          enrichedMentions={all}
+          pendingMentions={pending}
+          certifiedMentions={certified}
+          activeEntityKey="pending::背压机制"
+          onClearHighlight={vi.fn()}
+          onRejectPending={vi.fn()}
+          isRejecting={false}
+          onOpenEditDrawer={vi.fn()}
+          onLocateConcept={vi.fn()}
+        />
+      </AntApp>,
+    );
+    expect(actionBar.style.backgroundColor).toBe(normalizeColor(token.colorFillTertiary));
   });
 });

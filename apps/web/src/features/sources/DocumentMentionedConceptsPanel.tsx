@@ -1,6 +1,6 @@
 import { SidePanelSection } from "@/components/shell/SidePanel";
 import { Button, Popconfirm, theme } from "antd";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { DocumentConceptDrawerTarget } from "./DocumentConceptDrawerHost";
 import type { DocumentMentionEntry } from "./document-mentions";
 
@@ -129,7 +129,10 @@ function MentionRow({
         {item.kind === "pending" && item.pending_key ? (
           <div
             className="absolute inset-y-0 right-0 flex items-center gap-0.5 pl-8 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100"
-            style={{ background: token.colorBgLayout }}
+            style={{
+              background: isActive || expanded ? token.colorFillTertiary : token.colorBgContainer,
+            }}
+            data-testid="mentioned-concept-pending-actions"
           >
             <Button
               type="text"
@@ -201,6 +204,18 @@ export function DocumentMentionedConceptsPanel({
   const { token } = theme.useToken();
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const [selectedLineByKey, setSelectedLineByKey] = useState<Record<string, number>>({});
+  const prevActiveKeyRef = useRef(activeEntityKey);
+
+  useEffect(() => {
+    const prevActiveKey = prevActiveKeyRef.current;
+    prevActiveKeyRef.current = activeEntityKey;
+    setExpandedKey((prev) => {
+      if (!prev) return prev;
+      if (activeEntityKey && activeEntityKey !== prev) return null;
+      if (prevActiveKey !== null && activeEntityKey === null && prev === prevActiveKey) return null;
+      return prev;
+    });
+  }, [activeEntityKey]);
 
   const visiblePending = pendingMentions.filter((entry) => entry.item.kind === "pending");
   const visibleCertified = certifiedMentions.filter((entry) => entry.item.kind === "certified");

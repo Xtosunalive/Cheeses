@@ -132,6 +132,7 @@ export function DocumentInspector({
             children: (
               <div className="px-3 pb-3">
                 <DocumentMentionedConceptsPanel
+                  key={documentId}
                   enrichedMentions={enrichedMentions}
                   pendingMentions={pendingMentions}
                   certifiedMentions={certifiedMentions}

@@ -6,7 +6,7 @@ import type { ExistingConceptOption } from "./SelectionToolbar";
 
 /**
  * 已确认概念浮卡展示区（v3.13 W3 收敛精简）：
- * 仅展示鲜度提醒（非正常态）、简短定义、1 跳关系中性胶囊与当前行出处核对/移除。
+ * 仅展示鲜度提醒（非正常态）、简短定义、前 2 条核心要点、1 跳关系中性胶囊与当前行出处核对/移除。
  * 顶部圆形纯图标动作（编辑 / 详情 / 图谱 / 关闭）统一由主组件卡头承担。
  */
 export function ConceptHoverCardCertifiedSection({
@@ -29,9 +29,10 @@ export function ConceptHoverCardCertifiedSection({
   readonly onClose: () => void;
 }) {
   const { token } = theme.useToken();
-  const hasLineEvidence = detail.evidence.some(
-    (ev) => ev.document_id === documentId && ev.locator === `L${targetLineNo}`,
-  );
+  const visibleKeyPoints = detail.concept.key_points
+    .map((point) => point.trim())
+    .filter(Boolean)
+    .slice(0, 2);
 
   return (
     <>
@@ -44,6 +45,20 @@ export function ConceptHoverCardCertifiedSection({
       <p className="m-0 line-clamp-3" style={{ color: token.colorTextSecondary }}>
         {detail.concept.summary}
       </p>
+
+      {visibleKeyPoints.length > 0 ? (
+        <ul
+          className="m-0 list-disc space-y-1 pl-4"
+          style={{ color: token.colorText }}
+          data-testid="hover-card-key-points"
+        >
+          {visibleKeyPoints.map((point, index) => (
+            <li key={`${index}-${point}`} className="line-clamp-2">
+              {point}
+            </li>
+          ))}
+        </ul>
+      ) : null}
 
       {detail.relations.length > 0 ? (
         <div className="flex flex-wrap gap-1.5" data-testid="hover-card-relations">
@@ -63,21 +78,17 @@ export function ConceptHoverCardCertifiedSection({
         </div>
       ) : null}
 
-      {hasLineEvidence ? (
-        <div className="pt-2" style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}>
-          <HoverEvidence
-            key={JSON.stringify([documentId, detail.concept.id, targetLineNo])}
-            detail={detail}
-            documentId={documentId}
-            lineNo={targetLineNo}
-            line={line}
-            documentHash={documentHash}
-            concepts={concepts}
-            onClose={onClose}
-            onManage={onManageEvidence}
-          />
-        </div>
-      ) : null}
+      <HoverEvidence
+        key={JSON.stringify([documentId, detail.concept.id, targetLineNo])}
+        detail={detail}
+        documentId={documentId}
+        lineNo={targetLineNo}
+        line={line}
+        documentHash={documentHash}
+        concepts={concepts}
+        onClose={onClose}
+        onManage={onManageEvidence}
+      />
     </>
   );
 }
