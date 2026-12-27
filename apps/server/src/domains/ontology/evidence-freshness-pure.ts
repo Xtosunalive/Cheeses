@@ -1,11 +1,11 @@
 import type { Evidence, EvidenceDriftDiff, EvidenceFreshnessStatus } from "@cheeses/shared";
 
 /**
- * v3.11（ADR-133 / AC-R6-06）：概念来源证据确定性鲜度纯函数（零 SQLite、零磁盘 I/O）。
+ * v3.11 / v3.14（ADR-133 / ADR-134）：概念来源证据确定性鲜度与读时内容寻址纯函数（零 SQLite、零磁盘 I/O）。
  * 基于既有 `Evidence`（`content_hash / locator / excerpt`）与当前文档状态/行内容计算：
  * - `source_deleted`：原文档不存在或已卸载；
- * - `fresh`：文档 `content_hash` 相同，或文档虽改过但原行号处仍包含原摘录内容；
- * - `source_changed`：文档已改写且原行内容发生变化（或原摘录已平移至其他行号）。
+ * - `fresh`：文档 `content_hash` 相同（O(1) 短路），或文档变更后经三级严格唯一匹配唯一锚定到新行号（输出 `resolvedLocator`）；
+ * - `source_changed`：文档已改写且未找到唯一原句（0 命中或 >=2 重复命中，绝不用最近行猜测）。
  */
 
 export function parseLocatorLineNo(locator: string): number | null {
@@ -19,6 +19,46 @@ function normalizeLineForCompare(raw: string): string {
   return raw.trim().replace(/\s+/g, " ");
 }
 
+function collectMatchingLineNumbers(
+  docLines: readonly string[],
+  predicate: (line: string) => boolean,
+): number[] {
+  const hits: number[] = [];
+  for (let i = 0; i < docLines.length; i++) {
+    if (predicate(docLines[i] ?? "")) {
+      hits.push(i + 1);
+    }
+  }
+  return hits;
+}
+
+function buildSourceChangedDiff(
+  evidence: Evidence,
+  relPath: string,
+  docContentHash: string | undefined,
+  docLines: readonly string[],
+): EvidenceDriftDiff {
+  const lineNo = parseLocatorLineNo(evidence.locator);
+  const refLineNo =
+    lineNo !== null && lineNo >= 1 && lineNo <= docLines.length
+      ? lineNo
+      : docLines.length > 0
+        ? Math.min(lineNo ?? 1, docLines.length)
+        : null;
+  const currentLocator = refLineNo !== null ? `L${refLineNo}` : null;
+  const currentExcerpt = refLineNo !== null ? (docLines[refLineNo - 1] ?? "") : null;
+  return {
+    document_id: evidence.document_id,
+    relative_path: relPath,
+    locator: evidence.locator,
+    status: "source_changed",
+    stored_excerpt: evidence.excerpt,
+    current_excerpt: currentExcerpt,
+    current_locator: currentLocator,
+    current_content_hash: docContentHash ?? null,
+  };
+}
+
 export interface EvaluateEvidenceFreshnessInput {
   readonly evidence: Evidence;
   readonly docExists: boolean;
@@ -29,6 +69,7 @@ export interface EvaluateEvidenceFreshnessInput {
 
 export interface EvaluatedEvidenceFreshness {
   readonly status: EvidenceFreshnessStatus;
+  readonly resolvedLocator?: string;
   readonly diff?: EvidenceDriftDiff;
 }
 
@@ -55,7 +96,7 @@ export function evaluateEvidenceFreshnessPure(
   }
 
   if (docContentHash && docContentHash === evidence.content_hash) {
-    return { status: "fresh" };
+    return { status: "fresh", resolvedLocator: evidence.locator };
   }
 
   if (!docLines) {
@@ -74,65 +115,63 @@ export function evaluateEvidenceFreshnessPure(
     };
   }
 
-  const lineNo = parseLocatorLineNo(evidence.locator);
-  const storedNorm = normalizeLineForCompare(evidence.excerpt);
-  const currentLineAtLocator =
-    lineNo !== null && lineNo >= 1 && lineNo <= docLines.length
-      ? (docLines[lineNo - 1] ?? "")
-      : null;
-
-  if (
-    currentLineAtLocator !== null &&
-    storedNorm.length > 0 &&
-    normalizeLineForCompare(currentLineAtLocator).includes(storedNorm)
-  ) {
-    return { status: "fresh" };
+  const raw = evidence.excerpt.trim();
+  if (raw.length === 0) {
+    return {
+      status: "source_changed",
+      diff: buildSourceChangedDiff(evidence, relPath, docContentHash, docLines),
+    };
   }
 
-  // 检查是否仅发生行号平移（全文精确包含原摘录的唯一或最近行）
-  let shiftedLineNo: number | null = null;
-  if (storedNorm.length > 0) {
-    let bestDist = Number.MAX_SAFE_INTEGER;
-    for (let i = 0; i < docLines.length; i++) {
-      const candidate = docLines[i] ?? "";
-      if (!normalizeLineForCompare(candidate).includes(storedNorm)) continue;
-      const dist = lineNo !== null ? Math.abs(i + 1 - lineNo) : i;
-      if (dist < bestDist) {
-        bestDist = dist;
-        shiftedLineNo = i + 1;
-      }
+  const needle =
+    raw.length >= 295 && (raw.endsWith("...") || raw.endsWith("…"))
+      ? raw.replace(/(?:\.\.\.|…)$/, "").trim()
+      : raw;
+  if (needle.length === 0) {
+    return {
+      status: "source_changed",
+      diff: buildSourceChangedDiff(evidence, relPath, docContentHash, docLines),
+    };
+  }
+
+  // Level 1（整行精确唯一）
+  const level1Hits = collectMatchingLineNumbers(docLines, (line) => line.trim() === raw);
+  if (level1Hits.length === 1) {
+    return { status: "fresh", resolvedLocator: `L${level1Hits[0]}` };
+  }
+  if (level1Hits.length >= 2) {
+    return {
+      status: "source_changed",
+      diff: buildSourceChangedDiff(evidence, relPath, docContentHash, docLines),
+    };
+  }
+
+  // Level 2（精确子串 / 去 300 字合成省略号前缀唯一）
+  const level2Hits = collectMatchingLineNumbers(docLines, (line) => line.includes(needle));
+  if (level2Hits.length === 1) {
+    return { status: "fresh", resolvedLocator: `L${level2Hits[0]}` };
+  }
+  if (level2Hits.length >= 2) {
+    return {
+      status: "source_changed",
+      diff: buildSourceChangedDiff(evidence, relPath, docContentHash, docLines),
+    };
+  }
+
+  // Level 3（规范化空白子串唯一）
+  const normNeedle = normalizeLineForCompare(needle);
+  if (normNeedle.length > 0) {
+    const level3Hits = collectMatchingLineNumbers(docLines, (line) =>
+      normalizeLineForCompare(line).includes(normNeedle),
+    );
+    if (level3Hits.length === 1) {
+      return { status: "fresh", resolvedLocator: `L${level3Hits[0]}` };
     }
   }
 
-  const resolvedLocator =
-    shiftedLineNo !== null
-      ? `L${shiftedLineNo}`
-      : currentLineAtLocator !== null && lineNo !== null
-        ? `L${lineNo}`
-        : docLines.length > 0
-          ? `L${Math.min(lineNo ?? 1, docLines.length)}`
-          : null;
-  const resolvedExcerpt =
-    shiftedLineNo !== null
-      ? (docLines[shiftedLineNo - 1] ?? "")
-      : currentLineAtLocator !== null
-        ? currentLineAtLocator
-        : resolvedLocator !== null
-          ? (docLines[(parseLocatorLineNo(resolvedLocator) ?? 1) - 1] ?? "")
-          : null;
-
   return {
     status: "source_changed",
-    diff: {
-      document_id: evidence.document_id,
-      relative_path: relPath,
-      locator: evidence.locator,
-      status: "source_changed",
-      stored_excerpt: evidence.excerpt,
-      current_excerpt: resolvedExcerpt,
-      current_locator: resolvedLocator,
-      current_content_hash: docContentHash ?? null,
-    },
+    diff: buildSourceChangedDiff(evidence, relPath, docContentHash, docLines),
   };
 }
 

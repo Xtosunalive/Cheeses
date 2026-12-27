@@ -37,6 +37,8 @@ export const EvidenceWithStatusSchema = EvidenceSchema.extend({
   can_open_source: z.boolean().optional(),
   /** v3.11（ADR-133）：确定性来源鲜度状态与漂移对照。 */
   freshness: EvidenceFreshnessStatusSchema.optional(),
+  /** v3.14（ADR-134）：读时内容寻址解析出的最新行号定位（旧 locator 保留作初始位置提示）。 */
+  resolved_locator: z.string().optional(),
   drift_diff: EvidenceDriftDiffSchema.optional(),
 });
 export type EvidenceWithStatus = z.infer<typeof EvidenceWithStatusSchema>;

@@ -9,9 +9,11 @@ export {
   matchesDomainDirPrefix,
   resolveDocumentDomains,
 } from "./domain-resolution.js";
+export { evaluateEvidenceWithCache } from "./evidence-anchor-cache.js";
 export {
+  type EvaluatedEvidenceFreshness,
   aggregateConceptFreshness,
-  evaluateEvidenceFreshnessPure,
+  parseLocatorLineNo,
 } from "./evidence-freshness-pure.js";
 export type { ReadyL0AtLineLookup } from "./pending-concepts-service.js";
 export { OntologyService } from "./service.js";

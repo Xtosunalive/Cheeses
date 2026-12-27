@@ -15,37 +15,17 @@ import type { CommandService } from "../../core/command.js";
 import { isBlacklistedRelPath } from "../../core/ignore-paths.js";
 import { type ActorFilter, canActorSeeAuthor } from "../../core/member-source-dirs.js";
 import type { ReadModelStore, RuntimeConcept, RuntimeDocument } from "../../core/read-model.js";
-import {
-  aggregateConceptFreshness,
-  evaluateEvidenceFreshnessPure,
-  parseLocatorLineNo,
-} from "./evidence-freshness-pure.js";
-
-function readDocLinesSafe(
-  runtimeDoc: RuntimeDocument,
-  cache: Map<string, readonly string[] | null>,
-): readonly string[] | null {
-  const docId = runtimeDoc.document.id;
-  if (cache.has(docId)) {
-    return cache.get(docId) ?? null;
-  }
-  if (typeof runtimeDoc.content_markdown === "string") {
-    const lines = runtimeDoc.content_markdown.split(/\r?\n/);
-    cache.set(docId, lines);
-    return lines;
-  }
-  cache.set(docId, null);
-  return null;
-}
+import { evaluateEvidenceWithCache } from "./evidence-anchor-cache.js";
+import { aggregateConceptFreshness, parseLocatorLineNo } from "./evidence-freshness-pure.js";
 
 function isMountedDoc(runtimeDoc: RuntimeDocument | undefined): runtimeDoc is RuntimeDocument {
   return Boolean(runtimeDoc && runtimeDoc.document.mount_status === "mounted");
 }
 
 /**
- * 为已富集的证据条目附加确定性鲜度状态与漂移对照（ADR-133）：
- * - 仅对有权查看且未被排除的文档读盘核对行内容；
- * - 正常（hash 相同）零磁盘读取；无权查看他人私有材料时不暴露原文与路径。
+ * 为已富集的证据条目附加确定性鲜度状态与读时内容寻址定位（ADR-133 / ADR-134）：
+ * - 仅对有权查看且未被排除的文档核对行内容；
+ * - 正常（hash 相同）零扫行；无权查看他人私有材料时不暴露原文、路径与新行号。
  */
 export function attachEvidenceFreshness(
   store: ReadModelStore,
@@ -71,31 +51,13 @@ export function attachEvidenceFreshness(
         return { ...ev, freshness: "fresh" };
       }
     }
-    if (!isMountedDoc(runtimeDoc)) {
-      const evaluated = evaluateEvidenceFreshnessPure({ evidence: ev, docExists: false });
-      statuses.push(evaluated.status);
-      return {
-        ...ev,
-        freshness: evaluated.status,
-        ...(evaluated.diff ? { drift_diff: evaluated.diff } : {}),
-      };
-    }
 
-    const docLines =
-      runtimeDoc.document.content_hash === ev.content_hash
-        ? undefined
-        : (readDocLinesSafe(runtimeDoc, lineCache) ?? undefined);
-    const evaluated = evaluateEvidenceFreshnessPure({
-      evidence: ev,
-      docExists: true,
-      docRelativePath: runtimeDoc.document.relative_path,
-      docContentHash: runtimeDoc.document.content_hash,
-      ...(docLines ? { docLines } : {}),
-    });
+    const evaluated = evaluateEvidenceWithCache(store, ev, runtimeDoc, lineCache);
     statuses.push(evaluated.status);
     return {
       ...ev,
       freshness: evaluated.status,
+      ...(evaluated.resolvedLocator ? { resolved_locator: evaluated.resolvedLocator } : {}),
       ...(evaluated.diff ? { drift_diff: evaluated.diff } : {}),
     };
   });
@@ -129,24 +91,7 @@ function computeConceptCardFreshness(
         continue;
       }
     }
-    if (!isMountedDoc(runtimeDoc)) {
-      statuses.push("source_deleted");
-      continue;
-    }
-    if (runtimeDoc.document.content_hash === ev.content_hash) {
-      statuses.push("fresh");
-      continue;
-    }
-    const docLines = readDocLinesSafe(runtimeDoc, lineCache) ?? undefined;
-    statuses.push(
-      evaluateEvidenceFreshnessPure({
-        evidence: ev,
-        docExists: true,
-        docRelativePath: runtimeDoc.document.relative_path,
-        docContentHash: runtimeDoc.document.content_hash,
-        ...(docLines ? { docLines } : {}),
-      }).status,
-    );
+    statuses.push(evaluateEvidenceWithCache(store, ev, runtimeDoc, lineCache).status);
   }
   return aggregateConceptFreshness(statuses);
 }
@@ -265,7 +210,10 @@ export async function refreshConceptEvidenceAction(
         );
       }
 
-      const lines = readDocLinesSafe(runtimeDoc, new Map());
+      const lines =
+        typeof runtimeDoc.content_markdown === "string"
+          ? runtimeDoc.content_markdown.split(/\r?\n/)
+          : null;
       if (!lines) {
         throw new CheesesError(
           422,
