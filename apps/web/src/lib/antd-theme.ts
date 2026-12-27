@@ -36,12 +36,10 @@ export const DOMAIN_COLOR_HEX: Record<DomainColor, string> = {
  *   antd 6 Typography 无 12px 原生档（组件 token 仅 titleMargin*），见契约 07 §三.2。
  *
  * WCAG AA 对比度校准（AC-R7-07 / 契约 07 §三.2，实测 WCAG 2.1 亮度比）：
- * - 亮色 colorTextTertiary #85878a（白底 3.60:1 / 灰底 3.36:1，不达标）→ #5c6166
- *   （白底 6.26:1 / 灰底 colorBgLayout #F7F8FA 约 5.8:1，≥4.5 达标）；
- * - 亮色 colorTextQuaternary #b3b4b7（2.07:1）保持，严格仅用于禁用态 / 占位符 / 纯装饰线；
- * - 暗色 colorTextTertiary #a1a1aa（暗底 6.86:1 / #111214 7.31:1）保持；
- * - 暗色 colorTextQuaternary #71717a（3.64:1，可读辅助文字不达标）→ #8e8e99
- *   （暗底 5.42:1 / #111214 5.78:1），仍浅于 tertiary 保持 4 阶层次。
+ * - 亮色 colorTextTertiary #5c6166（白底 #ffffff 与灰底 #fbfbfc 均 ≥ 4.5 达标）；
+ * - 亮色 colorTextQuaternary #a5a8b0，严格仅用于禁用态 / 占位符 / 纯装饰线；
+ * - 暗色 colorTextTertiary #a1a3ac（暗底 #18191c 与 #151619 均 ≥ 4.5 达标）；
+ * - 暗色 colorTextQuaternary #82848e（仍浅于 tertiary 保持 4 阶层次）。
  */
 export function buildAppTheme(isDark: boolean): ThemeConfig {
   return {
@@ -56,28 +54,30 @@ export function buildAppTheme(isDark: boolean): ThemeConfig {
       fontSizeHeading4: 18,
       fontSizeHeading5: 14,
       lineHeight: 1.65,
-      // auto-ontology 4 阶文字对比色（亮色直抄，暗色高对比 zinc 阶；WCAG AA 校准见文件头）
-      colorText: isDark ? "#f4f4f5" : "#252a30",
-      colorTextSecondary: isDark ? "#d4d4d8" : "#4c5054",
-      colorTextTertiary: isDark ? "#a1a1aa" : "#5c6166",
-      colorTextQuaternary: isDark ? "#8e8e99" : "#b3b4b7",
+      // Cheeses Mono 4 阶中性文字对比色（v3.13 W1 #250）
+      colorText: isDark ? "#f1f1f2" : "#202124",
+      colorTextSecondary: isDark ? "#c8c9cf" : "#50525a",
+      colorTextTertiary: isDark ? "#a1a3ac" : "#5c6166",
+      colorTextQuaternary: isDark ? "#82848e" : "#a5a8b0",
       // 关联派生色显式收口：Heading 跟主文字色，Text type="secondary" 归 2 阶
       // （antd 默认算法把 colorTextDescription 派生自 Tertiary，会让 -secondary 过灰）
-      colorTextHeading: isDark ? "#f4f4f5" : "#252a30",
-      colorTextDescription: isDark ? "#d4d4d8" : "#4c5054",
-      // v1.4 画布反转（ADR-074，替代 ADR-043 灰底白框层级）：主内容画布与卡面白 =
-      // colorBgContainer；侧栏与次级区域灰 = colorBgLayout（NavRail / 文档树 / 设置导航 /
-      // SidePanel 等透明面或显式引用承担）；主区显式底色一律引用 colorBgContainer。
-      colorBgLayout: isDark ? "#111214" : "#F7F8FA",
+      colorTextHeading: isDark ? "#f1f1f2" : "#202124",
+      colorTextDescription: isDark ? "#c8c9cf" : "#50525a",
+      // v1.4 画布反转（ADR-074，替代 ADR-043 灰底白框层级）+ Cheeses Mono 色阶：
+      // 主内容画布与卡面白/深底 = colorBgContainer；侧栏与次级区域 = colorBgLayout。
+      colorBgLayout: isDark ? "#151619" : "#fbfbfc",
       colorBgContainer: isDark ? "#18191c" : "#ffffff",
-      // 全局分隔线灰度真身（ADR-062，值经 ADR-074 修订）：antd 由其派生 colorSplit，
-      // 卡片 / 表格 / 页签 / 下拉 / 弹窗 / 描述列表 / 目录树等内置分隔面一并跟随；
-      // 输入框 / 选择框描边走 colorBorder，不随本 token 变。
-      colorBorderSecondary: isDark ? "rgba(255, 255, 255, 0.17)" : "#EAECEF",
-      // 暗色下同色相提亮主色与链接色，保证对比度（#3e63dd 在暗底仅约 3.4:1）
-      colorPrimary: isDark ? "#6a84e8" : "#3e63dd",
-      colorLink: isDark ? "#8aa4f8" : "#3e63dd",
-      colorLinkHover: isDark ? "#adc0fc" : "#2f4ec4",
+      // 全局分隔线灰度真身（ADR-062）：antd 由其派生 colorSplit
+      colorBorderSecondary: isDark ? "#303237" : "#e9eaed",
+      // Cheeses Mono 黑白高对比主色、链接色与派生选中底色/边框
+      colorPrimary: isDark ? "#f1f1f2" : "#202124",
+      colorPrimaryBg: isDark ? "#28292d" : "#f4f4f5",
+      colorPrimaryBgHover: isDark ? "#303136" : "#e9eaed",
+      colorPrimaryBorder: isDark ? "#4a4c52" : "#d4d5da",
+      controlItemBgActive: isDark ? "#303136" : "#f4f4f5",
+      controlItemBgActiveHover: isDark ? "#3a3b40" : "#e9eaed",
+      colorLink: isDark ? "#f1f1f2" : "#202124",
+      colorLinkHover: isDark ? "#c8c9cf" : "#50525a",
       // v1.4 视觉基线（契约 07 §三.10）：功能色柔和化，状态灯圆点等 token 消费方自动跟随
       // （antd Tag 预设色徽标不吃 token、维持默认）；琥珀与知识域 6 色板 DOMAIN_COLOR_HEX.amber
       // 同源；绿为柔和绿（ADR-078 圆点全站唯一语义 = 确认状态）；亮暗同值（中明度种子，
@@ -97,8 +97,8 @@ export function buildAppTheme(isDark: boolean): ThemeConfig {
         headerHeight: 48,
         headerPadding: "0 12px",
         siderBg: "transparent",
-        // bodyBg 不覆写：Layout 根回落 antd 默认 = colorBgLayout（亮 #F7F8FA / 暗
-        // #111214），侧栏与留空区域保持灰底不透明、Splitter 不透黑（ADR-074 画布反转）。
+        // bodyBg 不覆写：Layout 根回落 antd 默认 = colorBgLayout（亮 #fbfbfc / 暗
+        // #151619），侧栏与留空区域保持灰底不透明、Splitter 不透黑（ADR-074 画布反转）。
       },
       Typography: {
         titleMarginTop: 0,
@@ -115,21 +115,26 @@ export function buildAppTheme(isDark: boolean): ThemeConfig {
         headerPadding: 16,
       },
       Tree: {
-        // 目录树统一行高；选中/悬停底色按亮暗给值（DirectoryTree 同步收口为浅底深字）
+        // 目录树统一行高；Mono 中性选中/悬停底色
         titleHeight: 36,
-        nodeHoverBg: isDark ? "#232529" : "#eceef2",
-        nodeSelectedBg: isDark ? "rgba(106, 132, 232, 0.30)" : "#dbe4ff",
-        directoryNodeSelectedBg: isDark ? "rgba(106, 132, 232, 0.30)" : "#dbe4ff",
-        directoryNodeSelectedColor: isDark ? "#f4f4f5" : "#252a30",
+        nodeHoverBg: isDark ? "#28292d" : "#f4f4f5",
+        nodeSelectedBg: isDark ? "#303136" : "#f4f4f5",
+        directoryNodeSelectedBg: isDark ? "#303136" : "#202124",
+        directoryNodeSelectedColor: isDark ? "#f1f1f2" : "#ffffff",
       },
       Menu: {
-        // 设置二级侧栏菜单：深色模式选中态保持高对比白字 + 深靛底，避免蓝字配灰底发暗
+        // 设置二级侧栏菜单：Mono 黑白高对比选中态
         itemBg: "transparent",
-        itemColor: isDark ? "#d4d4d8" : "#4c5054",
-        itemHoverBg: isDark ? "#232529" : "#f0f2f5",
-        itemHoverColor: isDark ? "#f4f4f5" : "#252a30",
-        itemSelectedBg: isDark ? "rgba(106, 132, 232, 0.24)" : "#eef2ff",
-        itemSelectedColor: isDark ? "#f4f4f5" : "#3e63dd",
+        itemColor: isDark ? "#c8c9cf" : "#50525a",
+        itemHoverBg: isDark ? "#28292d" : "#f4f4f5",
+        itemHoverColor: isDark ? "#f1f1f2" : "#202124",
+        itemSelectedBg: isDark ? "#f1f1f2" : "#202124",
+        itemSelectedColor: isDark ? "#18191c" : "#ffffff",
+      },
+      Segmented: {
+        trackBg: isDark ? "#232529" : "#f4f4f5",
+        itemSelectedBg: isDark ? "#303136" : "#ffffff",
+        itemSelectedColor: isDark ? "#f1f1f2" : "#202124",
       },
       // antd 6 Tag 默认已无尾部外边距（v6 间距全部交给 flex gap），无需配置。
       Table: {
@@ -151,15 +156,27 @@ export function buildAppTheme(isDark: boolean): ThemeConfig {
       },
       Button: {
         fontWeight: 500,
+        primaryColor: isDark ? "#18191c" : "#ffffff",
         defaultShadow: "none",
         primaryShadow: "none",
         dangerShadow: "none",
       },
+      Checkbox: {
+        colorWhite: isDark ? "#18191c" : "#ffffff",
+      },
+      Radio: {
+        colorWhite: isDark ? "#18191c" : "#ffffff",
+        buttonSolidCheckedColor: isDark ? "#18191c" : "#ffffff",
+      },
+      Switch: {
+        handleBg: isDark ? "#18191c" : "#ffffff",
+        colorTextLightSolid: isDark ? "#18191c" : "#ffffff",
+      },
       Input: {
         // 深色模式下显式收口输入框/文本域底色，避免暗底发灰影响对比度
-        colorBgContainer: isDark ? "#141518" : "#ffffff",
-        activeBg: isDark ? "#141518" : "#ffffff",
-        hoverBg: isDark ? "#141518" : "#ffffff",
+        colorBgContainer: isDark ? "#151619" : "#ffffff",
+        activeBg: isDark ? "#151619" : "#ffffff",
+        hoverBg: isDark ? "#151619" : "#ffffff",
       },
       Alert: {
         borderRadiusLG: 8,

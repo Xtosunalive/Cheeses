@@ -160,15 +160,15 @@ describe("SPEC AC-R7-07 破坏性操作确认与反馈 + WCAG AA 校准锁定", 
     );
   });
 
-  it("locks the WCAG AA calibrated 4-tier text tokens (亮 #5c6166 / 暗 tertiary 保持、quaternary 提亮)", () => {
+  it("locks the WCAG AA calibrated 4-tier text tokens (Mono 亮/暗 4 阶与底色)", () => {
     const light = buildAppTheme(false).token!;
     expect(light.colorTextTertiary).toBe("#5c6166");
-    expect(light.colorTextQuaternary).toBe("#b3b4b7");
-    expect(light.colorBgLayout).toBe("#F7F8FA");
+    expect(light.colorTextQuaternary).toBe("#a5a8b0");
+    expect(light.colorBgLayout).toBe("#fbfbfc");
 
     const dark = buildAppTheme(true).token!;
-    expect(dark.colorTextTertiary).toBe("#a1a1aa");
-    expect(dark.colorTextQuaternary).toBe("#8e8e99");
-    expect(dark.colorBgLayout).toBe("#111214");
+    expect(dark.colorTextTertiary).toBe("#a1a3ac");
+    expect(dark.colorTextQuaternary).toBe("#82848e");
+    expect(dark.colorBgLayout).toBe("#151619");
   });
 });
