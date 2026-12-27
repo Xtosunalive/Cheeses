@@ -308,4 +308,18 @@ describe("v3.13 W2 (#251): AppWorkspace 拆分与合并侧栏外壳", () => {
     await user.click(await screen.findByTestId("library-option-lib-2"));
     await waitFor(() => expect(apiClient.switchLibrary).toHaveBeenCalledWith("lib-2"));
   });
+
+  it("挂载 AppWorkspace 时不产生 same key 的 console.error", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      renderWorkspace();
+      await screen.findByTestId("nav-rail");
+      const sameKeyErrors = errorSpy.mock.calls.filter((args) =>
+        args.some((arg) => String(arg).includes("same key")),
+      );
+      expect(sameKeyErrors).toEqual([]);
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
 });

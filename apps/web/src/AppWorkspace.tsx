@@ -159,7 +159,7 @@ export function AppWorkspace({
               resolvedDark={resolvedDark}
               onToggleTheme={onToggleTheme}
             />
-            <RemoteChangesNotifier key={libraryGeneration} />
+            <RemoteChangesNotifier key={`remote-${libraryGeneration}`} />
             {actionErrorBanner ? (
               <div className="shrink-0" data-testid="global-error-banner">
                 <Alert
@@ -173,7 +173,7 @@ export function AppWorkspace({
               </div>
             ) : null}
             <Layout.Content
-              key={libraryGeneration}
+              key={`workspace-${libraryGeneration}`}
               className="min-h-0 min-w-0 flex-1 overflow-hidden"
             >
               <WorkspaceRouteContent
