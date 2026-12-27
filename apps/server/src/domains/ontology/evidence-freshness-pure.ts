@@ -32,6 +32,33 @@ function collectMatchingLineNumbers(
   return hits;
 }
 
+function countSubstringOccurrences(haystack: string, needle: string): number {
+  if (needle.length === 0) return 0;
+  let count = 0;
+  let position = haystack.indexOf(needle);
+  while (position !== -1) {
+    count++;
+    position = haystack.indexOf(needle, position + 1);
+  }
+  return count;
+}
+
+function collectSubstringMatches(
+  docLines: readonly string[],
+  needle: string,
+  normalize?: (line: string) => string,
+): { lineNumbers: number[]; repeated: boolean } {
+  const lineNumbers: number[] = [];
+  let repeated = false;
+  for (let i = 0; i < docLines.length; i++) {
+    const line = normalize ? normalize(docLines[i] ?? "") : (docLines[i] ?? "");
+    const occurrences = countSubstringOccurrences(line, needle);
+    if (occurrences >= 2) repeated = true;
+    if (occurrences > 0) lineNumbers.push(i + 1);
+  }
+  return { lineNumbers, repeated };
+}
+
 function buildSourceChangedDiff(
   evidence: Evidence,
   relPath: string,
@@ -147,11 +174,17 @@ export function evaluateEvidenceFreshnessPure(
   }
 
   // Level 2（精确子串 / 去 300 字合成省略号前缀唯一）
-  const level2Hits = collectMatchingLineNumbers(docLines, (line) => line.includes(needle));
-  if (level2Hits.length === 1) {
-    return { status: "fresh", resolvedLocator: `L${level2Hits[0]}` };
+  const level2 = collectSubstringMatches(docLines, needle);
+  if (level2.repeated) {
+    return {
+      status: "source_changed",
+      diff: buildSourceChangedDiff(evidence, relPath, docContentHash, docLines),
+    };
   }
-  if (level2Hits.length >= 2) {
+  if (level2.lineNumbers.length === 1) {
+    return { status: "fresh", resolvedLocator: `L${level2.lineNumbers[0]}` };
+  }
+  if (level2.lineNumbers.length >= 2) {
     return {
       status: "source_changed",
       diff: buildSourceChangedDiff(evidence, relPath, docContentHash, docLines),
@@ -161,11 +194,15 @@ export function evaluateEvidenceFreshnessPure(
   // Level 3（规范化空白子串唯一）
   const normNeedle = normalizeLineForCompare(needle);
   if (normNeedle.length > 0) {
-    const level3Hits = collectMatchingLineNumbers(docLines, (line) =>
-      normalizeLineForCompare(line).includes(normNeedle),
-    );
-    if (level3Hits.length === 1) {
-      return { status: "fresh", resolvedLocator: `L${level3Hits[0]}` };
+    const level3 = collectSubstringMatches(docLines, normNeedle, normalizeLineForCompare);
+    if (level3.repeated || level3.lineNumbers.length >= 2) {
+      return {
+        status: "source_changed",
+        diff: buildSourceChangedDiff(evidence, relPath, docContentHash, docLines),
+      };
+    }
+    if (level3.lineNumbers.length === 1) {
+      return { status: "fresh", resolvedLocator: `L${level3.lineNumbers[0]}` };
     }
   }
 
