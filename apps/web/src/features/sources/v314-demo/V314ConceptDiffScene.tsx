@@ -19,7 +19,7 @@ function ConceptDiffSidePanel() {
       <SidePanelSection>
         <div className="flex flex-wrap items-center gap-1.5">
           <Button size="small">图谱</Button>
-          <Button size="small" icon={<ExternalLink />}>
+          <Button size="small" icon={<ExternalLink />} disabled>
             Obsidian
           </Button>
         </div>
@@ -42,13 +42,12 @@ function ConceptDiffSidePanel() {
 
 export function V314ConceptDiffScene({ onBackToResult }: V314ConceptDiffSceneProps) {
   const { token } = theme.useToken();
-  const [onlyPending, setOnlyPending] = useState(true);
+  const [onlyPending, setOnlyPending] = useState(false);
   const [syncedIds, setSyncedIds] = useState<ReadonlySet<string>>(() => new Set());
 
   const visibleEvidence = onlyPending
-    ? DEMO_CONCEPT.evidence.filter((ev) => ev.state !== "steady")
+    ? DEMO_CONCEPT.evidence.filter((ev) => ev.state === "changed" && !syncedIds.has(ev.id))
     : DEMO_CONCEPT.evidence;
-  const hiddenCount = DEMO_CONCEPT.evidence.length - visibleEvidence.length;
 
   const groupedByDoc = new Map<string, DemoConceptEvidenceItem[]>();
   for (const item of visibleEvidence) {
@@ -79,14 +78,9 @@ export function V314ConceptDiffScene({ onBackToResult }: V314ConceptDiffScenePro
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <DetailSectionLabel
-              label="出处"
+              label="原文引用"
               meta={`${groupedByDoc.size} 篇，共 ${visibleEvidence.length} 处`}
             />
-            {hiddenCount > 0 ? (
-              <span className="micro" style={{ color: token.colorTextTertiary }}>
-                {`已隐藏 ${hiddenCount} 处未变动引用`}
-              </span>
-            ) : null}
           </div>
           <div className="inline-flex items-center gap-2">
             <span className="micro" style={{ color: token.colorTextSecondary }}>
@@ -101,35 +95,51 @@ export function V314ConceptDiffScene({ onBackToResult }: V314ConceptDiffScenePro
           </div>
         </div>
 
-        <Collapse
-          size="small"
-          defaultActiveKey={[...groupedByDoc.keys()]}
-          items={[...groupedByDoc.entries()].map(([relativePath, items]) => ({
-            key: relativePath,
-            label: (
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <span className="min-w-0 truncate font-medium" style={{ color: token.colorText }}>
-                  {relativePath}
-                </span>
-                <span className="shrink-0 tabular-nums" style={{ color: token.colorTextTertiary }}>
-                  {`${items.length} 处`}
-                </span>
-              </div>
-            ),
-            children: (
-              <div className="space-y-3">
-                {items.map((ev) => (
-                  <ConceptEvidenceDiffRow
-                    key={ev.id}
-                    ev={ev}
-                    isResolved={syncedIds.has(ev.id) || ev.state !== "changed"}
-                    onSync={markSynced}
-                  />
-                ))}
-              </div>
-            ),
-          }))}
-        />
+        {visibleEvidence.length === 0 ? (
+          <div
+            className="rounded-[10px] px-4 py-3"
+            style={{ border: `1px solid ${token.colorBorderSecondary}` }}
+          >
+            <span className="micro" style={{ color: token.colorTextSecondary }}>
+              暂无待更新的引用
+            </span>
+          </div>
+        ) : (
+          <Collapse
+            size="small"
+            defaultActiveKey={[...groupedByDoc.keys()]}
+            items={[...groupedByDoc.entries()].map(([relativePath, items]) => ({
+              key: relativePath,
+              label: (
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="min-w-0 truncate font-medium" style={{ color: token.colorText }}>
+                    {relativePath}
+                  </span>
+                  <span
+                    className="shrink-0 tabular-nums"
+                    style={{ color: token.colorTextTertiary }}
+                  >
+                    {`${items.length} 处`}
+                  </span>
+                </div>
+              ),
+              children: (
+                <div className="space-y-3">
+                  {items.map((ev) =>
+                    onlyPending && ev.state !== "changed" ? null : (
+                      <ConceptEvidenceDiffRow
+                        key={ev.id}
+                        ev={ev}
+                        isResolved={ev.state !== "changed" || syncedIds.has(ev.id)}
+                        onSync={markSynced}
+                      />
+                    ),
+                  )}
+                </div>
+              ),
+            }))}
+          />
+        )}
       </section>
     </div>
   );
@@ -159,22 +169,22 @@ export function V314ConceptDiffScene({ onBackToResult }: V314ConceptDiffScenePro
                   </Typography.Title>
                   <span className="inline-flex items-center gap-1.5">
                     <V314StatusDot tone="success" />
-                    <span style={{ color: token.colorTextSecondary }}>已确认</span>
+                    <span style={{ color: token.colorTextSecondary }}>概念已确认</span>
                   </span>
                 </div>
                 <Tooltip title="编辑" trigger={["hover", "focus"]}>
-                  <Button type="primary" aria-label="编辑" icon={<Pencil />} />
+                  <Button type="primary" aria-label="编辑" icon={<Pencil />} disabled />
                 </Tooltip>
               </div>
               <Tabs
                 activeKey="overview"
                 items={[
                   { key: "overview", label: "概览", children: overviewTab },
-                  { key: "terms", label: "术语", children: null },
-                  { key: "assets", label: "资产", children: null },
-                  { key: "graph", label: "关系图谱", children: null },
-                  { key: "properties", label: "自定义属性", children: null },
-                  { key: "records", label: "记录", children: null },
+                  { key: "terms", label: "术语", children: null, disabled: true },
+                  { key: "assets", label: "资产", children: null, disabled: true },
+                  { key: "graph", label: "关系图谱", children: null, disabled: true },
+                  { key: "properties", label: "自定义属性", children: null, disabled: true },
+                  { key: "records", label: "记录", children: null, disabled: true },
                 ]}
               />
             </div>

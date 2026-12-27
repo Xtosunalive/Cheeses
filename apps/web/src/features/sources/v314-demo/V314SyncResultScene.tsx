@@ -1,43 +1,55 @@
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import { Tabs, theme } from "antd";
-import { useState } from "react";
 import {
-  AutoFixedDetailsSection,
   PendingReviewSection,
   SyncFailedSection,
   SyncSummaryBanner,
+  SyncedDocsSection,
 } from "./V314ResultSections";
 import { V314MetricsStrip } from "./V314SharedBlocks";
-import { DEMO_FAILED_ITEMS, DEMO_SYNC_SUMMARY } from "./v314-demo-data";
+import {
+  DEMO_FAILED_ITEMS,
+  DEMO_PENDING_DOCS,
+  DEMO_SYNCED_DOC_ITEMS,
+  DEMO_SYNC_SUMMARY,
+} from "./v314-demo-data";
 
 export interface V314SyncResultSceneProps {
+  retriedId: string | null;
+  retryingId: string | null;
+  onRetryItem: (id: string) => void;
+  onRetryFailed: () => void;
   onGoToReview: () => void;
 }
 
-export function V314SyncResultScene({ onGoToReview }: V314SyncResultSceneProps) {
+export function V314SyncResultScene({
+  retriedId,
+  retryingId,
+  onRetryItem,
+  onRetryFailed,
+  onGoToReview,
+}: V314SyncResultSceneProps) {
   const { token } = theme.useToken();
-  const [retriedSuccess, setRetriedSuccess] = useState(false);
-  const [retrying, setRetrying] = useState(false);
-  const [refreshed, setRefreshed] = useState(false);
+  const failedItems = retriedId !== null ? [] : DEMO_FAILED_ITEMS;
+  const retriedDoc = retriedId ? DEMO_PENDING_DOCS.find((doc) => doc.id === retriedId) : undefined;
+  const syncedItems = retriedDoc
+    ? [
+        ...DEMO_SYNCED_DOC_ITEMS,
+        {
+          id: retriedDoc.id,
+          documentTitle: retriedDoc.title,
+          relativePath: retriedDoc.relativePath,
+        },
+      ]
+    : DEMO_SYNCED_DOC_ITEMS;
 
-  const syncedDocsCount = retriedSuccess
-    ? DEMO_SYNC_SUMMARY.totalDocs
-    : DEMO_SYNC_SUMMARY.syncedDocs;
-  const failedItems = retriedSuccess ? [] : DEMO_FAILED_ITEMS;
+  const retriedSuccess = retriedId !== null;
 
   const metrics = [
     { label: "已索引文档", value: 18 },
     { label: "待同步文档", value: failedItems.length, hasWarning: failedItems.length > 0 },
-    { label: "未提取概念文档", value: 2 },
+    { label: "尚未提取概念的文档", value: 2 },
   ];
-
-  const handleRetryFailed = () => {
-    setRetrying(true);
-    window.setTimeout(() => {
-      setRetrying(false);
-      setRetriedSuccess(true);
-    }, 180);
-  };
 
   return (
     <div
@@ -63,25 +75,24 @@ export function V314SyncResultScene({ onGoToReview }: V314SyncResultSceneProps) 
 
           <div className="mt-7 space-y-6 pb-10">
             <SyncSummaryBanner
-              syncedDocsCount={syncedDocsCount}
+              syncedDocsCount={
+                retriedSuccess ? DEMO_SYNC_SUMMARY.totalDocs : DEMO_SYNC_SUMMARY.syncedDocs
+              }
               failedCount={failedItems.length}
-              retrying={retrying}
+              retrying={retryingId !== null}
               onGoToReview={onGoToReview}
-              onRetryFailed={handleRetryFailed}
-              onReset={() => setRetriedSuccess(false)}
+              onRetryFailed={onRetryFailed}
             />
 
             <PendingReviewSection onGoToReview={onGoToReview} />
 
             <SyncFailedSection
               failedItems={failedItems}
-              refreshed={refreshed}
-              retrying={retrying}
-              onRefresh={() => setRefreshed(true)}
-              onRetryFailed={handleRetryFailed}
+              retryingId={retryingId}
+              onRetryItem={onRetryItem}
             />
 
-            <AutoFixedDetailsSection />
+            <SyncedDocsSection items={syncedItems} />
           </div>
         </div>
       </div>

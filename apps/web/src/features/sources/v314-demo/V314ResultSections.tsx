@@ -3,10 +3,10 @@ import { displayFileName } from "@/lib/file-name";
 import { Button, Collapse, theme } from "antd";
 import { V314StatusDot } from "./V314SharedBlocks";
 import {
-  DEMO_AUTO_FIXED_ITEMS,
   DEMO_PENDING_REVIEW_ITEMS,
   DEMO_SYNC_SUMMARY,
   type DemoFailedDocItem,
+  type DemoSyncedDocItem,
 } from "./v314-demo-data";
 
 export function SyncSummaryBanner({
@@ -15,14 +15,12 @@ export function SyncSummaryBanner({
   retrying,
   onGoToReview,
   onRetryFailed,
-  onReset,
 }: {
   readonly syncedDocsCount: number;
   readonly failedCount: number;
   readonly retrying: boolean;
   readonly onGoToReview: () => void;
   readonly onRetryFailed: () => void;
-  readonly onReset: () => void;
 }) {
   const { token } = theme.useToken();
   return (
@@ -38,13 +36,13 @@ export function SyncSummaryBanner({
         <span className="inline-flex items-center gap-1.5 font-medium">
           <V314StatusDot tone="success" />
           <span className="tabular-nums" style={{ color: token.colorText }}>
-            {`已同步 ${syncedDocsCount} 篇 · 已更新 ${DEMO_SYNC_SUMMARY.autoFixedRefs} 处引用`}
+            {`已同步 ${syncedDocsCount} 篇`}
           </span>
         </span>
         <span className="inline-flex items-center gap-1.5">
           <V314StatusDot tone="warning" />
           <span className="tabular-nums" style={{ color: token.colorTextSecondary }}>
-            {`${DEMO_SYNC_SUMMARY.pendingReviewRefs} 处待确认`}
+            {`${DEMO_SYNC_SUMMARY.pendingReviewRefs} 条引用待核对`}
           </span>
         </span>
         {failedCount > 0 ? (
@@ -65,11 +63,7 @@ export function SyncSummaryBanner({
           <Button size="small" loading={retrying} onClick={onRetryFailed}>
             重试失败项
           </Button>
-        ) : (
-          <Button size="small" onClick={onReset}>
-            重置
-          </Button>
-        )}
+        ) : null}
       </div>
     </section>
   );
@@ -79,7 +73,7 @@ export function PendingReviewSection({ onGoToReview }: { readonly onGoToReview: 
   const { token } = theme.useToken();
   return (
     <section className="space-y-2.5" data-testid="pending-review-section">
-      <DetailSectionLabel label="待确认引用" meta={DEMO_PENDING_REVIEW_ITEMS.length} />
+      <DetailSectionLabel label="待核对的原文引用" meta={DEMO_PENDING_REVIEW_ITEMS.length} />
       <div
         className="overflow-hidden rounded-[10px]"
         style={{ border: `1px solid ${token.colorBorderSecondary}` }}
@@ -97,7 +91,7 @@ export function PendingReviewSection({ onGoToReview }: { readonly onGoToReview: 
                   {item.conceptName}
                 </span>
                 <span className="micro" style={{ color: token.colorTextTertiary }}>
-                  {`${item.documentTitle} · 第 ${item.lineNo} 行`}
+                  {`${item.documentTitle}（初始位置：第 ${item.lineNo} 行）`}
                 </span>
                 <span
                   className="micro rounded-full px-2 py-0.5"
@@ -125,19 +119,17 @@ export function PendingReviewSection({ onGoToReview }: { readonly onGoToReview: 
 
 export function SyncFailedSection({
   failedItems,
-  refreshed,
-  retrying,
-  onRefresh,
-  onRetryFailed,
+  retryingId,
+  onRetryItem,
 }: {
   readonly failedItems: readonly DemoFailedDocItem[];
-  readonly refreshed: boolean;
-  readonly retrying: boolean;
-  readonly onRefresh: () => void;
-  readonly onRetryFailed: () => void;
+  readonly retryingId: string | null;
+  readonly onRetryItem: (id: string) => void;
 }) {
   const { token } = theme.useToken();
-  if (failedItems.length === 0) return null;
+  if (failedItems.length === 0) {
+    return null;
+  }
 
   return (
     <section className="space-y-2.5" data-testid="sync-failed-section">
@@ -165,14 +157,15 @@ export function SyncFailedSection({
                 </span>
               </div>
               <div className="micro pl-3.5" style={{ color: token.colorErrorText }}>
-                {refreshed ? "已刷新至最新状态" : item.reason}
+                {item.reason}
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-2">
-              <Button size="small" onClick={onRefresh}>
-                刷新
-              </Button>
-              <Button size="small" loading={retrying} onClick={onRetryFailed}>
+              <Button
+                size="small"
+                loading={retryingId === item.id}
+                onClick={() => onRetryItem(item.id)}
+              >
                 重试
               </Button>
             </div>
@@ -183,47 +176,39 @@ export function SyncFailedSection({
   );
 }
 
-export function AutoFixedDetailsSection() {
+export function SyncedDocsSection({ items }: { readonly items: readonly DemoSyncedDocItem[] }) {
   const { token } = theme.useToken();
   return (
     <section className="space-y-2">
       <Collapse
         size="small"
-        defaultActiveKey={["auto-fixed"]}
+        defaultActiveKey={["synced-docs"]}
         items={[
           {
-            key: "auto-fixed",
+            key: "synced-docs",
             label: (
               <div className="flex items-center gap-2">
                 <V314StatusDot tone="success" />
                 <span className="font-medium" style={{ color: token.colorTextSecondary }}>
-                  已更新引用明细
-                </span>
-                <span className="tabular-nums" style={{ color: token.colorTextTertiary }}>
-                  {DEMO_AUTO_FIXED_ITEMS.length}
+                  已同步文档
                 </span>
               </div>
             ),
             children: (
               <div className="space-y-2">
-                {DEMO_AUTO_FIXED_ITEMS.map((item) => (
+                {items.map((item) => (
                   <div
                     key={item.id}
                     className="flex flex-wrap items-baseline justify-between gap-2 py-1"
                   >
-                    <div className="min-w-0 flex-1">
-                      <span className="font-medium" style={{ color: token.colorText }}>
-                        {item.documentTitle}
-                      </span>
-                      <span className="micro ml-2" style={{ color: token.colorTextSecondary }}>
-                        {item.detail}
-                      </span>
-                    </div>
+                    <span className="min-w-0 font-medium" style={{ color: token.colorText }}>
+                      {item.documentTitle}
+                    </span>
                     <span
-                      className="micro shrink-0 tabular-nums"
+                      className="micro shrink-0 font-mono"
                       style={{ color: token.colorTextTertiary }}
                     >
-                      {`${item.updatedCount} 处`}
+                      {displayFileName(item.relativePath)}
                     </span>
                   </div>
                 ))}

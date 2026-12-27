@@ -28,12 +28,10 @@ export interface DemoFailedDocItem {
   readonly reason: string;
 }
 
-export interface DemoAutoFixedItem {
+export interface DemoSyncedDocItem {
   readonly id: string;
   readonly documentTitle: string;
   readonly relativePath: string;
-  readonly updatedCount: number;
-  readonly detail: string;
 }
 
 export interface DemoConceptEvidenceItem {
@@ -46,7 +44,7 @@ export interface DemoConceptEvidenceItem {
   readonly excerpt: string;
   readonly updatedExcerpt?: string;
   readonly state: "synced" | "changed" | "steady";
-  readonly justSynced?: boolean;
+  readonly duplicate?: boolean;
 }
 
 export const DEMO_TREE_NODES: DocumentTreeNode[] = [
@@ -153,7 +151,6 @@ export const DEMO_PENDING_DOCS: readonly DemoPendingDoc[] = [
 export const DEMO_SYNC_SUMMARY = {
   totalDocs: 4,
   syncedDocs: 3,
-  autoFixedRefs: 12,
   pendingReviewRefs: 2,
   failedDocs: 1,
 } as const;
@@ -166,18 +163,18 @@ export const DEMO_PENDING_REVIEW_ITEMS: readonly DemoPendingReviewItem[] = [
     documentTitle: "发布排障记录",
     relativePath: "产品笔记/发布排障记录.md",
     lineNo: 186,
-    reason: "原文已变更",
-    excerpt: "发布前先校验文档版本并更新引用行号。",
+    reason: "来源已变更",
+    excerpt: "上线前先核对配置版本，避免旧配置流入新环境。",
   },
   {
     id: "rev-2",
-    conceptId: "concept-permission-isolation",
-    conceptName: "权限隔离边界",
-    documentTitle: "权限边界说明",
-    relativePath: "工程规范/权限边界说明.md",
-    lineNo: 74,
-    reason: "存在多处匹配",
-    excerpt: "仅对当前知识库内有权查看的目录执行校验与更新。",
+    conceptId: "concept-incremental-validation",
+    conceptName: "增量校验规则",
+    documentTitle: "增量索引设计",
+    relativePath: "工程规范/增量索引设计.md",
+    lineNo: 42,
+    reason: "原文重复，请核对位置",
+    excerpt: "索引按段落增量更新，未变更段落不重复处理。",
   },
 ];
 
@@ -186,31 +183,25 @@ export const DEMO_FAILED_ITEMS: readonly DemoFailedDocItem[] = [
     id: "doc-canary-log",
     documentTitle: "灰度发布记录",
     relativePath: "复盘归档/灰度发布记录.md",
-    reason: "内容已变更，请刷新后重试",
+    reason: "同步中断，请重试",
   },
 ];
 
-export const DEMO_AUTO_FIXED_ITEMS: readonly DemoAutoFixedItem[] = [
+export const DEMO_SYNCED_DOC_ITEMS: readonly DemoSyncedDocItem[] = [
   {
-    id: "fix-1",
+    id: "doc-release-debug",
     documentTitle: "发布排障记录",
     relativePath: "产品笔记/发布排障记录.md",
-    updatedCount: 5,
-    detail: "文首新增行，引用行号 243 → 244",
   },
   {
-    id: "fix-2",
+    id: "doc-search-strategy",
     documentTitle: "检索策略笔记",
     relativePath: "产品笔记/检索策略笔记.md",
-    updatedCount: 4,
-    detail: "分段调整，引用行号已更新",
   },
   {
-    id: "fix-3",
+    id: "doc-permission-boundary",
     documentTitle: "权限边界说明",
     relativePath: "工程规范/权限边界说明.md",
-    updatedCount: 3,
-    detail: "章节前移，引用行号已更新",
   },
 ];
 
@@ -220,23 +211,18 @@ export const DEMO_CONCEPT = {
   domainName: "架构与工程",
   tags: ["文档同步", "数据一致性"],
   notePath: "concepts/增量校验规则.md",
-  summary:
-    "在文档发生位移或局部编辑后，仅当原句在当前文档中逐字一致且位置唯一时自动更新引用行号；若原句被改写、截断或出现重复，则保留原引用由人工核对确认。",
-  keyPoints: [
-    "单篇同步按文档最新状态逐一校验并合并写入关联概念。",
-    "无法唯一匹配的引用保持原状，不覆盖既有判断。",
-  ],
+  summary: "每次发布只检查本次改动的配置和受影响的服务。",
+  keyPoints: ["发布前核对配置版本与构建号。", "先向 5% 的用户开放，观察 24 小时后再扩大范围。"],
   evidence: [
     {
       id: "ev-moved",
       documentTitle: "发布排障记录",
       relativePath: "产品笔记/发布排障记录.md",
-      locator: "L244",
+      locator: "L243",
       lineNo: 244,
       previousLineNo: 243,
-      excerpt: "同步前记录当前文档状态与引用位置，仅在唯一匹配时平移行号。",
+      excerpt: "发布流程中先执行增量校验，再进入灰度阶段。",
       state: "synced",
-      justSynced: true,
     },
     {
       id: "ev-changed",
@@ -244,8 +230,8 @@ export const DEMO_CONCEPT = {
       relativePath: "产品笔记/发布排障记录.md",
       locator: "L186",
       lineNo: 186,
-      excerpt: "发布前先校验文档版本并更新引用行号。",
-      updatedExcerpt: "发布前先校验文档版本，仅对唯一原句自动修正引用行号。",
+      excerpt: "上线前先核对配置版本，避免旧配置流入新环境。",
+      updatedExcerpt: "上线前先核对配置版本与构建号，避免旧配置流入新环境。",
       state: "changed",
     },
     {
@@ -254,8 +240,9 @@ export const DEMO_CONCEPT = {
       relativePath: "工程规范/增量索引设计.md",
       locator: "L42",
       lineNo: 42,
-      excerpt: "行号索引由服务端派生维护，原始文档保持只读。",
-      state: "steady",
+      excerpt: "索引按段落增量更新，未变更段落不重复处理。",
+      state: "changed",
+      duplicate: true,
     },
     {
       id: "ev-steady-2",
@@ -263,7 +250,7 @@ export const DEMO_CONCEPT = {
       relativePath: "工程规范/增量索引设计.md",
       locator: "L98",
       lineNo: 98,
-      excerpt: "同一概念在同一篇文档的多次引用在单次提交内合并落盘。",
+      excerpt: "同一概念的多次引用在同一次校验中合并处理，避免重复提示。",
       state: "steady",
     },
   ] satisfies readonly DemoConceptEvidenceItem[],

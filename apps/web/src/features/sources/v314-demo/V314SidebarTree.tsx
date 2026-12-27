@@ -6,12 +6,17 @@ import { DEMO_EXCLUDED_PATHS, DEMO_TREE_NODES } from "./v314-demo-data";
 export interface V314SidebarTreeProps {
   selectedDirPath: string | null;
   onSelectDir: (dirPath: string | null) => void;
+  statusOverrides?: ReadonlyMap<string, "synced" | "drifted">;
 }
 
 /**
  * 嵌入合并侧栏的数据源目录树（仅本地交互状态，无接口请求）。
  */
-export function V314SidebarTree({ selectedDirPath, onSelectDir }: V314SidebarTreeProps) {
+export function V314SidebarTree({
+  selectedDirPath,
+  onSelectDir,
+  statusOverrides,
+}: V314SidebarTreeProps) {
   const { token } = theme.useToken();
   const [openDirs, setOpenDirs] = useState<Record<string, boolean>>({
     产品笔记: true,
@@ -53,7 +58,21 @@ export function V314SidebarTree({ selectedDirPath, onSelectDir }: V314SidebarTre
         ) : (
           <div role="tree" aria-label="文档目录树">
             <DocumentTreeRows
-              nodes={DEMO_TREE_NODES}
+              nodes={
+                statusOverrides && statusOverrides.size > 0
+                  ? DEMO_TREE_NODES.map((node) => ({
+                      ...node,
+                      children: node.children?.map((child) =>
+                        statusOverrides.has(child.document_id ?? "")
+                          ? {
+                              ...child,
+                              status: statusOverrides.get(child.document_id ?? "") ?? child.status,
+                            }
+                          : child,
+                      ),
+                    }))
+                  : DEMO_TREE_NODES
+              }
               selectedDirPath={selectedDirPath}
               openDirs={openDirs}
               isExcluding={false}

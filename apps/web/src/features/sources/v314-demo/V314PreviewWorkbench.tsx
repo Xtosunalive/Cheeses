@@ -3,14 +3,14 @@ import {
   MergedSubNavHostProvider,
   MergedSubNavPortal,
 } from "@/components/shell/MergedSubNavContext";
-import { Breadcrumb, Button, Layout, Segmented, Tooltip, Typography, theme } from "antd";
+import { Breadcrumb, Button, Layout, Tooltip, Typography, theme } from "antd";
 import { Moon, PanelLeftClose, PanelLeftOpen, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
 import { V314ConceptDiffScene } from "./V314ConceptDiffScene";
 import { V314InboxSyncScene } from "./V314InboxSyncScene";
 import { V314SidebarTree } from "./V314SidebarTree";
 import { V314SyncResultScene } from "./V314SyncResultScene";
-import type { DemoScene } from "./v314-demo-data";
+import { DEMO_FAILED_ITEMS, DEMO_PENDING_DOCS, type DemoScene } from "./v314-demo-data";
 
 export interface V314PreviewWorkbenchProps {
   scene: DemoScene;
@@ -47,6 +47,33 @@ export function V314PreviewWorkbench({
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [subNavHostEl, setSubNavHostEl] = useState<HTMLDivElement | null>(null);
   const [selectedDirPath, setSelectedDirPath] = useState<string | null>("产品笔记");
+  const [retriedId, setRetriedId] = useState<string | null>(null);
+  const [retryingId, setRetryingId] = useState<string | null>(null);
+
+  const retriedSuccess = retriedId !== null;
+  const handleRetryItem = (id: string) => {
+    if (retryingId !== null || retriedSuccess) return;
+    setRetryingId(id);
+    window.setTimeout(() => {
+      setRetryingId(null);
+      setRetriedId(id);
+    }, 180);
+  };
+  const handleRetryFailed = () => {
+    if (retriedSuccess) return;
+    const first = DEMO_FAILED_ITEMS[0];
+    if (first) handleRetryItem(first.id);
+  };
+
+  const docStatuses = new Map<string, "synced" | "drifted">();
+  if (scene === "result") {
+    for (const doc of DEMO_PENDING_DOCS) {
+      docStatuses.set(doc.id, "synced");
+    }
+    if (!retriedSuccess) {
+      docStatuses.set("doc-canary-log", "drifted");
+    }
+  }
 
   useEffect(() => {
     syncPreviewQuery(scene, isDark);
@@ -78,7 +105,11 @@ export function V314PreviewWorkbench({
 
           {scene !== "diff" ? (
             <MergedSubNavPortal fallback={null}>
-              <V314SidebarTree selectedDirPath={selectedDirPath} onSelectDir={setSelectedDirPath} />
+              <V314SidebarTree
+                selectedDirPath={selectedDirPath}
+                onSelectDir={setSelectedDirPath}
+                statusOverrides={docStatuses}
+              />
             </MergedSubNavPortal>
           ) : null}
 
@@ -131,17 +162,6 @@ export function V314PreviewWorkbench({
               </div>
 
               <div className="flex shrink-0 items-center gap-2">
-                <Segmented
-                  size="small"
-                  value={scene}
-                  onChange={(val) => onChangeScene(val as DemoScene)}
-                  options={[
-                    { label: "同步确认", value: "confirm" },
-                    { label: "同步结果", value: "result" },
-                    { label: "概念核对", value: "diff" },
-                  ]}
-                  data-testid="scene-switcher"
-                />
                 <Tooltip title={isDark ? "切换浅色主题" : "切换深色主题"}>
                   <Button
                     type="text"
@@ -159,7 +179,13 @@ export function V314PreviewWorkbench({
               {scene === "confirm" ? (
                 <V314InboxSyncScene onSyncCompleted={() => onChangeScene("result")} />
               ) : scene === "result" ? (
-                <V314SyncResultScene onGoToReview={() => onChangeScene("diff")} />
+                <V314SyncResultScene
+                  retriedId={retriedId}
+                  retryingId={retryingId}
+                  onRetryItem={handleRetryItem}
+                  onRetryFailed={handleRetryFailed}
+                  onGoToReview={() => onChangeScene("diff")}
+                />
               ) : (
                 <V314ConceptDiffScene onBackToResult={() => onChangeScene("result")} />
               )}

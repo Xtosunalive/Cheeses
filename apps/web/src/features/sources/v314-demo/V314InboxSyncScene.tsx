@@ -1,17 +1,15 @@
 import { DetailSectionLabel } from "@/components/shell/DetailPrimitives";
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import { displayFileName } from "@/lib/file-name";
-import { Button, Empty, Popconfirm, Progress, Segmented, Table, Tabs, theme } from "antd";
+import { Button, Empty, Popconfirm, Progress, Table, Tabs, theme } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { V314MetricsStrip, V314StatusDot } from "./V314SharedBlocks";
 import { DEMO_PENDING_DOCS, type DemoPendingDoc } from "./v314-demo-data";
 
 export interface V314InboxSyncSceneProps {
   onSyncCompleted: () => void;
 }
-
-type ConfirmSubState = "confirm" | "syncing";
 
 function PendingDocsTable({
   docs,
@@ -52,7 +50,7 @@ function PendingDocsTable({
           style={{ color: token.colorTextSecondary }}
         >
           <V314StatusDot tone="warning" />
-          原文已变更
+          来源已变更
         </span>
       ),
     },
@@ -91,8 +89,12 @@ function PendingDocsTable({
   );
 }
 
-function SyncProgressBanner({ onComplete }: { readonly onComplete: () => void }) {
+function SyncProgressBanner({
+  syncedCount,
+  total,
+}: { readonly syncedCount: number; readonly total: number }) {
   const { token } = theme.useToken();
+  const percent = total > 0 ? Math.round((syncedCount / total) * 100) : 0;
   return (
     <div
       className="flex items-center justify-between gap-4 rounded-[8px] px-3.5 py-2.5"
@@ -107,15 +109,17 @@ function SyncProgressBanner({ onComplete }: { readonly onComplete: () => void })
           className="micro shrink-0 font-medium tabular-nums"
           style={{ color: token.colorText }}
         >
-          正在同步 2 / 4
+          {`正在同步 ${syncedCount} / ${total}`}
         </span>
         <div className="min-w-0 flex-1">
-          <Progress percent={50} showInfo={false} size="small" strokeColor={token.colorPrimary} />
+          <Progress
+            percent={percent}
+            showInfo={false}
+            size="small"
+            strokeColor={token.colorPrimary}
+          />
         </div>
       </div>
-      <Button size="small" onClick={onComplete}>
-        查看结果
-      </Button>
     </div>
   );
 }
@@ -123,23 +127,36 @@ function SyncProgressBanner({ onComplete }: { readonly onComplete: () => void })
 export function V314InboxSyncScene({ onSyncCompleted }: V314InboxSyncSceneProps) {
   const { token } = theme.useToken();
   const [overviewTab, setOverviewTab] = useState<"inbox" | "problems">("inbox");
-  const [subState, setSubState] = useState<ConfirmSubState>("confirm");
   const [confirmOpen, setConfirmOpen] = useState(true);
+  const [isSyncing, setIsSyncing] = useState(false);
   const [syncingRowId, setSyncingRowId] = useState<string | null>(null);
+  const [syncedCount, setSyncedCount] = useState(0);
 
-  const isSyncing = subState === "syncing";
   const pendingDocs = DEMO_PENDING_DOCS;
+
+  useEffect(() => {
+    if (!isSyncing) return;
+    const timers: number[] = [];
+    for (let step = 1; step <= pendingDocs.length; step += 1) {
+      timers.push(
+        window.setTimeout(() => {
+          setSyncedCount(step);
+          if (step === pendingDocs.length) onSyncCompleted();
+        }, step * 700),
+      );
+    }
+    return () => {
+      for (const timer of timers) {
+        window.clearTimeout(timer);
+      }
+    };
+  }, [isSyncing, onSyncCompleted, pendingDocs.length]);
 
   const metrics = [
     { label: "已索引文档", value: 18 },
     { label: "待同步文档", value: pendingDocs.length, hasWarning: pendingDocs.length > 0 },
-    { label: "未提取概念文档", value: 2 },
+    { label: "尚未提取概念的文档", value: 2 },
   ];
-
-  const handleStateSwitch = (value: ConfirmSubState) => {
-    setSubState(value);
-    setConfirmOpen(value === "confirm");
-  };
 
   return (
     <div
@@ -157,17 +174,6 @@ export function V314InboxSyncScene({ onSyncCompleted }: V314InboxSyncSceneProps)
             { key: "problems", label: "问题文件" },
           ]}
         />
-        {overviewTab === "inbox" ? (
-          <Segmented
-            size="small"
-            value={subState}
-            onChange={(val) => handleStateSwitch(val as ConfirmSubState)}
-            options={[
-              { label: "确认弹窗", value: "confirm" },
-              { label: "同步中", value: "syncing" },
-            ]}
-          />
-        ) : null}
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -188,16 +194,16 @@ export function V314InboxSyncScene({ onSyncCompleted }: V314InboxSyncSceneProps)
 
                 <Popconfirm
                   open={confirmOpen}
-                  placement="bottomRight"
+                  placement="topRight"
                   title="确认全部同步"
-                  description={`将同步当前知识库中全部 ${pendingDocs.length} 篇待同步文档，并自动更新精确匹配的引用行号。`}
+                  description={`将同步当前知识库中全部 ${pendingDocs.length} 篇待同步文档。待核对的原文引用不会被修改。`}
                   okText="确认同步"
                   cancelText="取消"
                   icon={null}
                   overlayStyle={{ maxWidth: 320 }}
                   onConfirm={() => {
                     setConfirmOpen(false);
-                    setSubState("syncing");
+                    setIsSyncing(true);
                   }}
                   onCancel={() => setConfirmOpen(false)}
                 >
@@ -206,10 +212,7 @@ export function V314InboxSyncScene({ onSyncCompleted }: V314InboxSyncSceneProps)
                     size="small"
                     loading={isSyncing}
                     disabled={isSyncing}
-                    onClick={() => {
-                      setSubState("confirm");
-                      setConfirmOpen(true);
-                    }}
+                    onClick={() => setConfirmOpen(true)}
                     data-testid="btn-sync-all"
                   >
                     全部同步
@@ -217,14 +220,18 @@ export function V314InboxSyncScene({ onSyncCompleted }: V314InboxSyncSceneProps)
                 </Popconfirm>
               </div>
 
-              {isSyncing ? <SyncProgressBanner onComplete={onSyncCompleted} /> : null}
+              {isSyncing ? (
+                <SyncProgressBanner syncedCount={syncedCount} total={pendingDocs.length} />
+              ) : null}
 
-              <PendingDocsTable
-                docs={pendingDocs}
-                isSyncing={isSyncing}
-                syncingRowId={syncingRowId}
-                onSyncRow={setSyncingRowId}
-              />
+              {isSyncing ? null : (
+                <PendingDocsTable
+                  docs={pendingDocs}
+                  isSyncing={isSyncing}
+                  syncingRowId={syncingRowId}
+                  onSyncRow={setSyncingRowId}
+                />
+              )}
             </div>
           </div>
         )}

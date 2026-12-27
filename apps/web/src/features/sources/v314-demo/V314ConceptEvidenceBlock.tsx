@@ -1,6 +1,5 @@
 import { FreshnessDot } from "@/features/glossary";
 import { Button, Typography, theme } from "antd";
-import { V314StatusDot } from "./V314SharedBlocks";
 import type { DemoConceptEvidenceItem } from "./v314-demo-data";
 
 export function ConceptEvidenceDiffRow({
@@ -13,7 +12,7 @@ export function ConceptEvidenceDiffRow({
   readonly onSync: (id: string) => void;
 }) {
   const { token } = theme.useToken();
-  const displayExcerpt = isResolved && ev.updatedExcerpt ? ev.updatedExcerpt : ev.excerpt;
+  const hideTopExcerpt = !isResolved && Boolean(ev.updatedExcerpt);
 
   return (
     <div className="space-y-2">
@@ -23,35 +22,47 @@ export function ConceptEvidenceDiffRow({
           borderLeft: `2px solid ${isResolved ? token.colorPrimaryBorder : token.colorWarning}`,
         }}
       >
-        <div className="flex min-w-0 flex-1 items-start gap-2.5">
+        <div
+          className={
+            isResolved
+              ? "flex min-w-0 basis-full flex-col items-start gap-1 xl:basis-auto xl:flex-1 xl:flex-row xl:gap-2.5"
+              : "contents"
+          }
+        >
           <span
             className="shrink-0 font-mono tabular-nums"
             style={{ color: token.colorTextTertiary }}
           >
-            {`第 ${ev.lineNo} 行`}
+            {!isResolved
+              ? `初始位置：第 ${ev.lineNo} 行`
+              : ev.previousLineNo
+                ? `第 ${ev.lineNo} 行（初始位置：第 ${ev.previousLineNo} 行）`
+                : `第 ${ev.lineNo} 行`}
           </span>
-          <span className="min-w-0 flex-1 break-words" style={{ color: token.colorText }}>
-            {displayExcerpt}
-          </span>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {ev.previousLineNo ? (
-            <span
-              className="micro font-mono tabular-nums"
-              style={{ color: token.colorTextTertiary }}
-            >
-              {`原第 ${ev.previousLineNo} 行`}
+          {isResolved ? (
+            <span className="min-w-0 flex-1 break-words" style={{ color: token.colorText }}>
+              {ev.updatedExcerpt ?? ev.excerpt}
             </span>
           ) : null}
-          {isResolved ? (
-            <span className="micro inline-flex items-center gap-1.5">
-              <V314StatusDot tone="success" />
-              <span style={{ color: token.colorTextSecondary }}>已同步</span>
-            </span>
-          ) : (
-            <FreshnessDot freshness="source_changed" showLabel />
-          )}
         </div>
+        <div className="flex shrink-0 items-center gap-2">
+          {!isResolved && ev.duplicate ? (
+            <>
+              <FreshnessDot freshness="source_changed" />
+              <span className="micro" style={{ color: token.colorTextSecondary }}>
+                原文重复，请核对位置
+              </span>
+            </>
+          ) : null}
+          {!isResolved && !ev.duplicate ? (
+            <FreshnessDot freshness="source_changed" showLabel={!ev.duplicate} />
+          ) : null}
+        </div>
+        {!isResolved && !hideTopExcerpt ? (
+          <span className="order-last basis-full break-words" style={{ color: token.colorText }}>
+            {ev.excerpt}
+          </span>
+        ) : null}
       </div>
 
       {!isResolved && ev.updatedExcerpt ? (
