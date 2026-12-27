@@ -1,3 +1,4 @@
+import { parseLocatorLine } from "@/lib/locator-label";
 import type { AppRoute } from "@/lib/router";
 import type { SearchConceptHit, SearchDocumentHit, SearchResponse } from "@cheeses/shared";
 
@@ -40,8 +41,7 @@ export function conceptRow(hit: SearchConceptHit): SearchRow {
 }
 
 export function documentRow(hit: SearchDocumentHit): SearchRow {
-  const lineMatch = hit.locator ? /^L(\d+)$/i.exec(hit.locator) : null;
-  const parsedLine = lineMatch?.[1] ? Number.parseInt(lineMatch[1], 10) : undefined;
+  const parsedLine = parseLocatorLine(hit.locator);
   return {
     key: `document-${hit.id}`,
     kind: "document",

@@ -1,3 +1,4 @@
+import { parseLocatorLine } from "@/lib/locator-label";
 import type { SearchDocumentHit as SearchDocumentHitData } from "@cheeses/shared";
 import { Typography, theme } from "antd";
 import { FileText } from "lucide-react";
@@ -8,15 +9,10 @@ export interface SearchDocumentHitProps {
   onOpenDocument: (documentId: string, lineNo?: number) => void;
 }
 
-function parseLocatorLine(locator?: string): number | undefined {
-  if (!locator || !locator.startsWith("L")) return undefined;
-  const num = Number.parseInt(locator.slice(1), 10);
-  return Number.isFinite(num) && num > 0 ? num : undefined;
-}
-
 /**
  * 搜索工作台文档命中卡片（M37 / 剧本 26）：
  * 点击直达原文（有行号定位时带入行号），不造原段行、不展示中点分隔符。
+ * 行号沿用检索侧实时投影的 `hit.locator`（v3.14 W1），不另建锚定实现。
  */
 export function SearchDocumentHit({ hit, onOpenDocument }: SearchDocumentHitProps) {
   const { token } = theme.useToken();

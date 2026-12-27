@@ -268,6 +268,13 @@ export const ConceptCardSchema = z.strictObject({
   evidence_paths: z.array(z.string()).optional(),
   first_evidence_excerpt: z.string().optional(),
   first_evidence_path: z.string().optional(),
+  /**
+   * v3.14（ADR-134 / UI-R5-01）：首条证据的读时有效行号与初始位置，由服务端沿鲜度投影
+   * 统一解析（无权 / 排除 / 未锚定时缺省，前端不自行猜测）。`first_evidence_locator`
+   * 为概念文件里的初始位置，`first_evidence_resolved_locator` 仅在唯一锚定到新行号时出现。
+   */
+  first_evidence_locator: z.string().optional(),
+  first_evidence_resolved_locator: z.string().optional(),
   has_drifted_source: z.boolean().optional(),
   /** v3.11（ADR-133）：已确认概念来源鲜度三态（仅异常态前端亮琥珀/红点，正常零噪声）。 */
   freshness: EvidenceFreshnessStatusSchema.optional(),

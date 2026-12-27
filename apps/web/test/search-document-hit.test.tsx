@@ -36,4 +36,30 @@ describe("SearchDocumentHit (M37 / 剧本 26)", () => {
     await user.click(screen.getByTestId("search-document-hit-doc-blue"));
     expect(onOpenDocument).toHaveBeenCalledWith("doc-blue", 3);
   });
+
+  // v3.14 W2 (#274) 回归：搜索结果行号沿用检索侧实时投影的 `hit.locator`，
+  // 文首插行后投影已是新行号，点击打开 / 高亮必须传该新行号，不另建锚定实现。
+  it("passes the realtime projected line through for opening and highlighting", async () => {
+    setupDomShims();
+    const onOpenDocument = vi.fn();
+    const user = userEvent.setup();
+
+    render(
+      <SearchDocumentHit
+        hit={{
+          id: "doc-shift",
+          source_root: "vault",
+          relative_path: "notes/arch.md",
+          title: "架构说明",
+          snippet: "所有正式知识落盘经单一串行队列原子执行。",
+          locator: "L5",
+        }}
+        onOpenDocument={onOpenDocument}
+      />,
+    );
+
+    expect(screen.getByText("L5")).toBeTruthy();
+    await user.click(screen.getByTestId("search-document-hit-doc-shift"));
+    expect(onOpenDocument).toHaveBeenCalledWith("doc-shift", 5);
+  });
 });

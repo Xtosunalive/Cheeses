@@ -1,3 +1,4 @@
+import { resolveEffectiveLocator } from "@/lib/locator-label";
 import type { EvidenceDocumentGroup, EvidenceWithStatus } from "@cheeses/shared";
 import { Alert, Collapse, Tag, theme } from "antd";
 import type { ReactNode } from "react";
@@ -181,13 +182,17 @@ export function EvidenceSection({
                             <div key={`${ev.document_id}-${ev.locator}-${index}`}>
                               <EvidenceLineRow
                                 locator={ev.locator}
+                                resolvedLocator={ev.resolved_locator}
                                 excerpt={ev.excerpt}
                                 onClick={
                                   clickable
                                     ? () =>
                                         onOpenDocument?.(
                                           group.document_id,
-                                          parseEvidenceLineNo(ev.locator),
+                                          resolveEffectiveLocator({
+                                            locator: ev.locator,
+                                            resolved_locator: ev.resolved_locator,
+                                          }).lineNo,
                                         )
                                     : undefined
                                 }

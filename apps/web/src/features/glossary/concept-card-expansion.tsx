@@ -1,4 +1,8 @@
-import { formatConceptError, formatPendingExcerpt } from "@/features/glossary/concept-card-content";
+import {
+  formatCertifiedFirstEvidenceLine,
+  formatConceptError,
+  formatPendingExcerpt,
+} from "@/features/glossary/concept-card-content";
 import type { ConceptCard } from "@cheeses/shared";
 import { theme } from "antd";
 
@@ -15,6 +19,8 @@ export interface ConceptCardExpansionBodyProps {
  */
 export function ConceptCardExpansionBody({ card, paths }: ConceptCardExpansionBodyProps) {
   const { token } = theme.useToken();
+  const firstEvidenceLine =
+    card.certification === "certified" ? formatCertifiedFirstEvidenceLine(card) : "";
   return (
     <div
       className="space-y-1 px-2.5 pb-2 pt-1.5"
@@ -31,6 +37,15 @@ export function ConceptCardExpansionBody({ card, paths }: ConceptCardExpansionBo
       ) : card.summary ? (
         <div className="truncate" style={{ color: token.colorTextSecondary }}>
           {card.summary}
+        </div>
+      ) : null}
+      {firstEvidenceLine ? (
+        <div
+          className="truncate font-mono tabular-nums"
+          style={{ color: token.colorTextTertiary }}
+          data-testid="concept-card-first-evidence-line"
+        >
+          {firstEvidenceLine}
         </div>
       ) : null}
       {paths.length > 0 ? (
