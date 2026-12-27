@@ -302,10 +302,27 @@ describe("v3.13 W3: 阅读概念浮卡与文档右栏「本文概念」收敛", 
     expect(onOpenInGraph).toHaveBeenCalledWith(KAFKA_CONCEPT_ID);
 
     await user.click(removeBtn);
+    await screen.findByText("确认移除此处关联？");
+    expect(screen.getByText("仅移除本文该处关联，不影响概念库词条。")).toBeTruthy();
+    expect(apiClient.getDocumentDetail).not.toHaveBeenCalled();
+    expect(apiClient.updateConcept).not.toHaveBeenCalled();
+
+    // 点「取消」：零写入且浮卡保持
+    await user.click(screen.getByRole("button", { name: /^取\s*消$/ }));
+    expect(apiClient.getDocumentDetail).not.toHaveBeenCalled();
+    expect(apiClient.updateConcept).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(3);
+    expect(screen.getByTestId("concept-hover-card")).toBeTruthy();
+
+    // 再点移除按钮并点「移除」：才触发 1 次 getDocumentDetail + updateConcept(remove_evidence)
+    await user.click(removeBtn);
+    await user.click(await screen.findByRole("button", { name: /^移\s*除$/ }));
     await waitFor(() => {
+      expect(apiClient.getDocumentDetail).toHaveBeenCalledTimes(1);
       expect(apiClient.getDocumentDetail).toHaveBeenCalledWith("doc-1", {
         ifMatch: "sha256:doc-1",
       });
+      expect(apiClient.updateConcept).toHaveBeenCalledTimes(1);
       expect(apiClient.updateConcept).toHaveBeenCalledWith(
         KAFKA_CONCEPT_ID,
         expect.objectContaining({
@@ -906,5 +923,132 @@ describe("v3.13 W3: 阅读概念浮卡与文档右栏「本文概念」收敛", 
       </AntApp>,
     );
     expect(actionBar.style.backgroundColor).toBe(normalizeColor(token.colorFillTertiary));
+  });
+
+  it("已确认态移除出处 Popconfirm 打开时移出浮卡不误关，切词或关闭后重置", async () => {
+    const qc = createInteractiveQueryClient();
+    const detail: ConceptDetailResponse = {
+      ...buildKafkaConceptDetail(),
+      evidence: [
+        {
+          document_id: "doc-1",
+          relative_path: "notes/kafka.md",
+          content_hash: "sha256:doc-1",
+          locator: "L12",
+          excerpt: "通过 [[Apache Kafka]] 解耦",
+          source_exists: true,
+          source_status: "synced",
+        },
+      ],
+    };
+    const otherId = "00000000-0000-4000-8000-000000000099";
+    const otherDetail: ConceptDetailResponse = {
+      ...buildKafkaConceptDetail(),
+      concept: {
+        ...buildKafkaConceptDetail().concept,
+        id: otherId,
+        name: "消息队列",
+      },
+      evidence: [],
+    };
+    qc.setQueryData(queryKeys.conceptDetail(KAFKA_CONCEPT_ID), detail);
+    qc.setQueryData(queryKeys.conceptDetail(otherId), otherDetail);
+    vi.mocked(apiClient.getConceptDetail).mockImplementation(async (id) =>
+      id === otherId ? otherDetail : detail,
+    );
+
+    const onMouseLeave = vi.fn();
+    const user = userEvent.setup();
+    const targetA = {
+      entityKey: `certified::${KAFKA_CONCEPT_ID}`,
+      kind: "certified" as const,
+      ref: KAFKA_CONCEPT_ID,
+      lineNo: 12,
+      rect: { left: 100, top: 120, right: 180, bottom: 140 },
+      pinned: false,
+    };
+    const targetB = {
+      entityKey: `certified::${otherId}`,
+      kind: "certified" as const,
+      ref: otherId,
+      lineNo: 15,
+      rect: { left: 180, top: 140, right: 260, bottom: 160 },
+      pinned: false,
+    };
+    const concepts = [
+      {
+        id: KAFKA_CONCEPT_ID,
+        name: "Apache Kafka",
+        aliases: ["Kafka"],
+        summary: "高吞吐分布式消息系统。",
+      },
+      {
+        id: otherId,
+        name: "消息队列",
+        aliases: [],
+        summary: "异步解耦组件。",
+      },
+    ];
+
+    const { rerender } = render(
+      <QueryClientProvider client={qc}>
+        <AntApp>
+          <ToastApiBinding />
+          <ConceptHoverCard
+            target={targetA}
+            documentId="doc-1"
+            documentHash="sha256:doc-1"
+            line="通过 [[Apache Kafka]] 解耦"
+            concepts={concepts}
+            onMouseEnter={vi.fn()}
+            onMouseLeave={onMouseLeave}
+            onClose={vi.fn()}
+            onOpenCertifiedDrawer={vi.fn()}
+            onOpenPendingDrawer={vi.fn()}
+            onOpenInGraph={vi.fn()}
+          />
+        </AntApp>
+      </QueryClientProvider>,
+    );
+
+    const cardA = await screen.findByTestId("concept-hover-card");
+    await user.click(screen.getByTestId("hover-card-remove-evidence-btn"));
+    await screen.findByText("确认移除此处关联？");
+
+    // 确认弹窗打开时移出浮卡不触发 onMouseLeave
+    fireEvent.mouseLeave(cardA);
+    expect(onMouseLeave).not.toHaveBeenCalled();
+    expect(apiClient.getDocumentDetail).not.toHaveBeenCalled();
+    expect(apiClient.updateConcept).not.toHaveBeenCalled();
+
+    // 切词后 confirmOpen 重置，移出新浮卡恢复触发 onMouseLeave
+    rerender(
+      <QueryClientProvider client={qc}>
+        <AntApp>
+          <ToastApiBinding />
+          <ConceptHoverCard
+            target={targetB}
+            documentId="doc-1"
+            documentHash="sha256:doc-1"
+            line="使用 [[消息队列]] 缓冲"
+            concepts={concepts}
+            onMouseEnter={vi.fn()}
+            onMouseLeave={onMouseLeave}
+            onClose={vi.fn()}
+            onOpenCertifiedDrawer={vi.fn()}
+            onOpenPendingDrawer={vi.fn()}
+            onOpenInGraph={vi.fn()}
+          />
+        </AntApp>
+      </QueryClientProvider>,
+    );
+
+    const cardB = await screen.findByTestId("concept-hover-card");
+    await waitFor(() => {
+      expect(cardB.textContent).toContain("消息队列");
+    });
+    fireEvent.mouseLeave(cardB);
+    expect(onMouseLeave).toHaveBeenCalledTimes(1);
+    expect(apiClient.updateConcept).not.toHaveBeenCalled();
   });
 });

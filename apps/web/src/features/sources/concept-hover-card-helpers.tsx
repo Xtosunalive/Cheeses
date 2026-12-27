@@ -1,7 +1,25 @@
+import { FreshnessDot } from "@/features/glossary";
+import { apiClient } from "@/lib/api-client";
+import { queryKeys } from "@/lib/query-keys";
 import type { ConceptDetailResponse, PendingConceptDetailResponse } from "@cheeses/shared";
+import { useQuery } from "@tanstack/react-query";
+import { type GlobalToken, Typography, theme } from "antd";
 import { ArrowUpRight, Pencil, Share2, Unlink } from "lucide-react";
-import { type ReactNode, type RefObject, useLayoutEffect, useState } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  type RefObject,
+  useLayoutEffect,
+  useState,
+} from "react";
 import type { ConceptHoverTarget } from "./useConceptHoverCard";
+
+interface CardHeaderActionConfirm {
+  readonly title: string;
+  readonly description: string;
+  readonly okText: string;
+  readonly cancelText: string;
+}
 
 export interface CardHeaderActionItem {
   readonly key: string;
@@ -10,6 +28,7 @@ export interface CardHeaderActionItem {
   readonly ariaLabel: string;
   readonly icon: ReactNode;
   readonly loading?: boolean;
+  readonly confirm?: CardHeaderActionConfirm;
   readonly onClick: () => void;
 }
 
@@ -105,6 +124,12 @@ export function buildHoverCardHeaderActions(params: {
         ariaLabel: "移除此处关联",
         icon: <Unlink />,
         loading: params.isRemovingEvidence,
+        confirm: {
+          title: "确认移除此处关联？",
+          description: "仅移除本文该处关联，不影响概念库词条。",
+          okText: "移除",
+          cancelText: "取消",
+        },
         onClick: removeEvidence,
       });
     }
@@ -136,4 +161,77 @@ export function buildHoverCardHeaderActions(params: {
     }
   }
   return actions;
+}
+
+export function useHoverCardQueries(target: ConceptHoverTarget | null) {
+  const certifiedQuery = useQuery({
+    queryKey: queryKeys.conceptDetail(target?.kind === "certified" ? target.ref : "__idle__"),
+    queryFn: () => apiClient.getConceptDetail(target!.ref),
+    enabled: Boolean(target && target.kind === "certified"),
+  });
+  const pendingQuery = useQuery({
+    queryKey: queryKeys.pendingConceptDetail(target?.kind === "pending" ? target.ref : "__idle__"),
+    queryFn: () => apiClient.getPendingConceptDetail(target!.ref),
+    enabled: Boolean(target && target.kind === "pending"),
+  });
+  return {
+    certifiedQuery,
+    pendingQuery,
+    certifiedDetail: target?.kind === "certified" ? certifiedQuery.data : undefined,
+    pendingDetail: target?.kind === "pending" ? pendingQuery.data : undefined,
+    isLoading: target?.kind === "certified" ? certifiedQuery.isLoading : pendingQuery.isLoading,
+  };
+}
+
+export function buildHoverCardStyle(
+  pos: { readonly left: number; readonly top: number },
+  token: GlobalToken,
+): CSSProperties {
+  return {
+    position: "fixed",
+    left: pos.left,
+    top: pos.top,
+    width: 380,
+    maxHeight: "calc(100vh - 24px)",
+    overflowY: "auto",
+    maxWidth: "calc(100vw - 24px)",
+    zIndex: 1060,
+    background: token.colorBgElevated,
+    border: `1px solid ${token.colorBorderSecondary}`,
+    boxShadow: token.boxShadowSecondary,
+    color: token.colorText,
+  };
+}
+
+export function getHoverCardPopupContainer(trigger: HTMLElement): HTMLElement {
+  return trigger.closest<HTMLElement>('[data-testid="concept-hover-card"]') ?? document.body;
+}
+
+export function HoverCardTitleRow({
+  kind,
+  certifiedDetail,
+  pendingDetail,
+}: {
+  readonly kind: ConceptHoverTarget["kind"];
+  readonly certifiedDetail?: ConceptDetailResponse;
+  readonly pendingDetail?: PendingConceptDetailResponse;
+}) {
+  const { token } = theme.useToken();
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      {kind === "pending" ? (
+        <span
+          aria-hidden="true"
+          className="h-2 w-2 shrink-0 rounded-full"
+          style={{ background: token.colorWarning }}
+        />
+      ) : null}
+      <Typography.Title level={4} ellipsis className="m-0 min-w-0">
+        {certifiedDetail?.concept.name ?? pendingDetail?.name ?? "加载中..."}
+      </Typography.Title>
+      {certifiedDetail?.freshness && certifiedDetail.freshness !== "fresh" ? (
+        <FreshnessDot freshness={certifiedDetail.freshness} />
+      ) : null}
+    </div>
+  );
 }

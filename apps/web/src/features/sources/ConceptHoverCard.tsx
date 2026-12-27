@@ -1,8 +1,4 @@
-import { FreshnessDot } from "@/features/glossary";
-import { apiClient } from "@/lib/api-client";
-import { queryKeys } from "@/lib/query-keys";
-import { useQuery } from "@tanstack/react-query";
-import { Button, Spin, Tooltip, Typography, theme } from "antd";
+import { Button, Popconfirm, Spin, Tooltip, Typography, theme } from "antd";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ConceptHoverCardCertifiedSection } from "./ConceptHoverCardCertifiedSection";
@@ -11,8 +7,12 @@ import { useHoverEvidenceAction } from "./HoverEvidence";
 import type { ExistingConceptOption } from "./SelectionToolbar";
 import {
   type CardHeaderActionItem,
+  HoverCardTitleRow,
   buildHoverCardHeaderActions,
+  buildHoverCardStyle,
+  getHoverCardPopupContainer,
   useHoverCardPosition,
+  useHoverCardQueries,
 } from "./concept-hover-card-helpers";
 import type { ConceptHoverTarget } from "./useConceptHoverCard";
 
@@ -39,29 +39,77 @@ export interface ConceptHoverCardProps {
   readonly onOpenPendingConcept?: (pendingKey: string) => void;
 }
 
-function HoverCardToolbar({ actions }: { readonly actions: readonly CardHeaderActionItem[] }) {
+function HoverCardToolbar({
+  actions,
+  openConfirmKey,
+  onConfirmOpenChange,
+  onMouseEnter,
+}: {
+  readonly actions: readonly CardHeaderActionItem[];
+  readonly openConfirmKey: string | null;
+  readonly onConfirmOpenChange: (key: string, open: boolean) => void;
+  readonly onMouseEnter: () => void;
+}) {
   const { token } = theme.useToken();
   if (actions.length === 0) return null;
   return (
     <div className="flex items-center justify-end gap-1.5">
-      {actions.map((act) => (
-        <Tooltip key={act.key} title={act.title} trigger={["hover", "focus"]}>
+      {actions.map((act) => {
+        const isConfirmOpen = openConfirmKey === act.key;
+        const button = (
           <Button
             type="text"
             size="small"
             shape="circle"
             loading={act.loading}
+            disabled={act.loading}
             aria-label={act.ariaLabel}
             icon={act.icon}
-            onClick={act.onClick}
+            onClick={act.confirm ? undefined : act.onClick}
             data-testid={act.testId}
             style={{
               border: `1px solid ${token.colorBorderSecondary}`,
               background: token.colorBgContainer,
             }}
           />
-        </Tooltip>
-      ))}
+        );
+        if (!act.confirm) {
+          return (
+            <Tooltip key={act.key} title={act.title} trigger={["hover", "focus"]}>
+              {button}
+            </Tooltip>
+          );
+        }
+        return (
+          <Popconfirm
+            key={act.key}
+            placement="bottomRight"
+            open={isConfirmOpen}
+            onOpenChange={(open) => {
+              onConfirmOpenChange(act.key, open);
+              if (open) onMouseEnter();
+            }}
+            title={act.confirm.title}
+            description={act.confirm.description}
+            okText={act.confirm.okText}
+            cancelText={act.confirm.cancelText}
+            okButtonProps={{ danger: true, loading: act.loading }}
+            getPopupContainer={getHoverCardPopupContainer}
+            onConfirm={() => {
+              onConfirmOpenChange(act.key, false);
+              act.onClick();
+            }}
+          >
+            <Tooltip
+              title={act.title}
+              trigger={["hover", "focus"]}
+              open={isConfirmOpen ? false : undefined}
+            >
+              {button}
+            </Tooltip>
+          </Popconfirm>
+        );
+      })}
     </div>
   );
 }
@@ -71,26 +119,17 @@ export function ConceptHoverCard(props: ConceptHoverCardProps) {
   const { token } = theme.useToken();
   const cardRef = useRef<HTMLElement | null>(null);
   const [rejectConfirmOpen, setRejectConfirmOpen] = useState(false);
-  const targetEntityKey = target?.entityKey ?? null;
+  const [toolbarConfirmKey, setToolbarConfirmKey] = useState<string | null>(null);
+  const targetSignature = target ? `${target.entityKey}@${target.lineNo}` : null;
 
   useEffect(() => {
-    void targetEntityKey;
+    void targetSignature;
     setRejectConfirmOpen(false);
-  }, [targetEntityKey]);
+    setToolbarConfirmKey(null);
+  }, [targetSignature]);
 
-  const certifiedQuery = useQuery({
-    queryKey: queryKeys.conceptDetail(target?.kind === "certified" ? target.ref : "__idle__"),
-    queryFn: () => apiClient.getConceptDetail(target!.ref),
-    enabled: Boolean(target && target.kind === "certified"),
-  });
-  const pendingQuery = useQuery({
-    queryKey: queryKeys.pendingConceptDetail(target?.kind === "pending" ? target.ref : "__idle__"),
-    queryFn: () => apiClient.getPendingConceptDetail(target!.ref),
-    enabled: Boolean(target && target.kind === "pending"),
-  });
-
-  const certifiedDetail = target?.kind === "certified" ? certifiedQuery.data : undefined;
-  const pendingDetail = target?.kind === "pending" ? pendingQuery.data : undefined;
+  const { certifiedQuery, pendingQuery, certifiedDetail, pendingDetail, isLoading } =
+    useHoverCardQueries(target);
   const { canRemove, isRemoving, removeEvidence, needsManageFallback } = useHoverEvidenceAction({
     detail: certifiedDetail,
     documentId: props.documentId,
@@ -109,7 +148,6 @@ export function ConceptHoverCard(props: ConceptHoverCardProps) {
 
   if (!target || typeof document === "undefined") return null;
 
-  const isLoading = target.kind === "certified" ? certifiedQuery.isLoading : pendingQuery.isLoading;
   const headerActions = buildHoverCardHeaderActions({
     target,
     certifiedDetail,
@@ -125,6 +163,12 @@ export function ConceptHoverCard(props: ConceptHoverCardProps) {
     onOpenPendingConcept: props.onOpenPendingConcept,
   });
 
+  const activeToolbarConfirmKey =
+    toolbarConfirmKey && headerActions.some((a) => a.key === toolbarConfirmKey && a.confirm)
+      ? toolbarConfirmKey
+      : null;
+  const confirmOpen = rejectConfirmOpen || activeToolbarConfirmKey !== null;
+
   return createPortal(
     <aside
       ref={cardRef}
@@ -132,20 +176,7 @@ export function ConceptHoverCard(props: ConceptHoverCardProps) {
       data-testid="concept-hover-card"
       data-concept-kind={target.kind}
       data-pinned={target.pinned ? "true" : "false"}
-      style={{
-        position: "fixed",
-        left: pos.left,
-        top: pos.top,
-        width: 380,
-        maxHeight: "calc(100vh - 24px)",
-        overflowY: "auto",
-        maxWidth: "calc(100vw - 24px)",
-        zIndex: 1060,
-        background: token.colorBgElevated,
-        border: `1px solid ${token.colorBorderSecondary}`,
-        boxShadow: token.boxShadowSecondary,
-        color: token.colorText,
-      }}
+      style={buildHoverCardStyle(pos, token)}
       className="space-y-3 rounded-[14px] p-5"
       onMouseEnter={onMouseEnter}
       onMouseMove={(e) => {
@@ -153,28 +184,23 @@ export function ConceptHoverCard(props: ConceptHoverCardProps) {
         onMouseEnter();
       }}
       onMouseLeave={() => {
-        if (!rejectConfirmOpen) onMouseLeave();
+        if (!confirmOpen) onMouseLeave();
       }}
       onMouseDown={(e) => e.stopPropagation()}
       onMouseUp={(e) => e.stopPropagation()}
     >
-      <HoverCardToolbar actions={headerActions} />
+      <HoverCardToolbar
+        actions={headerActions}
+        openConfirmKey={activeToolbarConfirmKey}
+        onConfirmOpenChange={(key, open) => setToolbarConfirmKey(open ? key : null)}
+        onMouseEnter={onMouseEnter}
+      />
 
-      <div className="flex min-w-0 items-center gap-2">
-        {target.kind === "pending" ? (
-          <span
-            aria-hidden="true"
-            className="h-2 w-2 shrink-0 rounded-full"
-            style={{ background: token.colorWarning }}
-          />
-        ) : null}
-        <Typography.Title level={4} ellipsis className="m-0 min-w-0">
-          {certifiedDetail?.concept.name ?? pendingDetail?.name ?? "加载中..."}
-        </Typography.Title>
-        {certifiedDetail?.freshness && certifiedDetail.freshness !== "fresh" ? (
-          <FreshnessDot freshness={certifiedDetail.freshness} />
-        ) : null}
-      </div>
+      <HoverCardTitleRow
+        kind={target.kind}
+        certifiedDetail={certifiedDetail}
+        pendingDetail={pendingDetail}
+      />
 
       {isLoading ? (
         <div className="flex justify-center py-4">

@@ -247,7 +247,7 @@
   --graph-glass-bg: rgba(255, 255, 255, 0.72);
   --graph-card-border: rgba(17, 24, 39, 0.06);
   --graph-card-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.08);
-  --graph-card-muted: #9ca3af;
+  --graph-card-muted: #5c6166;
 }
 
 .dark {
