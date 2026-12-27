@@ -25,10 +25,10 @@ import {
 } from "./fixtures.js";
 import { McpHttpClient } from "./mcp-http-client.js";
 
-export const UNIQUE_EXCERPT = "唯一锚定句子需要全链路核对新行号。";
-const DUPLICATE_EXCERPT = "重复示警句子不允许自动猜行。";
-const REWRITTEN_EXCERPT = "将被改写的原句必须继续亮灯。";
-const DELETED_EXCERPT = "已删除来源句子必须保持红点。";
+export const UNIQUE_EXCERPT = "订单支付成功后系统会自动发送通知邮件。";
+const DUPLICATE_EXCERPT = "每周一上午十点召开项目例会。";
+const REWRITTEN_EXCERPT = "客户反馈需要在两个工作日内处理完毕。";
+const DELETED_EXCERPT = "历史数据归档保留最近三年记录。";
 
 export interface FullChainWorld {
   readonly authDomainId: string;
@@ -59,24 +59,24 @@ export async function seedFullChainWorld(stack: IsolatedFullStackHandle): Promis
   writeTextFile(
     stack.vault.dir,
     "notes/consistency.md",
-    ["# 全链一致性笔记", "", UNIQUE_EXCERPT, DUPLICATE_EXCERPT, REWRITTEN_EXCERPT, ""].join("\n"),
+    ["# 项目协作笔记", "", UNIQUE_EXCERPT, DUPLICATE_EXCERPT, REWRITTEN_EXCERPT, ""].join("\n"),
   );
   writeTextFile(
     stack.vault.dir,
     "notes/removed-source.md",
-    ["# 已删源笔记", "", DELETED_EXCERPT, ""].join("\n"),
+    ["# 数据管理笔记", "", DELETED_EXCERPT, ""].join("\n"),
   );
   await scanLibraryViaApi(stack.apiBaseUrl);
   const before = await getDocumentsTreeViaApi(stack.apiBaseUrl, stack.vault);
   const source = before.items.find((doc) => doc.relative_path === "notes/consistency.md");
   const doomed = before.items.find((doc) => doc.relative_path === "notes/removed-source.md");
-  if (!source || !doomed) throw new Error("全链验收样本笔记必须入池");
+  if (!source || !doomed) throw new Error("示例样本笔记必须入池");
 
   const domain = await requestJson(
     stack.apiBaseUrl,
     API_PATHS.DOMAINS,
     DomainWriteResponseSchema.parse,
-    { method: "POST", body: { name: "全链验收域", color: "sky" } },
+    { method: "POST", body: { name: "定位示例域", color: "sky" } },
   );
   await requestJson(
     stack.apiBaseUrl,
@@ -91,8 +91,8 @@ export async function seedFullChainWorld(stack: IsolatedFullStackHandle): Promis
   const createConcept = async (name: string, locator: string, excerpt: string, docId: string) => {
     const created = await createConceptViaApi(stack.apiBaseUrl, {
       name,
-      summary: `${name}用于验收读时锚定。`,
-      key_points: ["读时唯一锚定", "异常状态不猜测"],
+      summary: `${name}相关的业务概念说明。`,
+      key_points: ["按原文内容定位引用", "来源异常时保留提示"],
       domain_ids: [domain.domain.id],
       evidence: [
         {
@@ -107,10 +107,10 @@ export async function seedFullChainWorld(stack: IsolatedFullStackHandle): Promis
     return created.concept.id;
   };
 
-  const uniqueId = await createConcept("唯一锚定", "L3", UNIQUE_EXCERPT, source.id);
-  const duplicateId = await createConcept("重复示警", "L4", DUPLICATE_EXCERPT, source.id);
-  const rewrittenId = await createConcept("被改写句", "L5", REWRITTEN_EXCERPT, source.id);
-  await createConcept("已删源概念", "L3", DELETED_EXCERPT, doomed.id);
+  const uniqueId = await createConcept("实时定位", "L3", UNIQUE_EXCERPT, source.id);
+  const duplicateId = await createConcept("重复来源", "L4", DUPLICATE_EXCERPT, source.id);
+  const rewrittenId = await createConcept("内容已变更", "L5", REWRITTEN_EXCERPT, source.id);
+  await createConcept("来源已删除", "L3", DELETED_EXCERPT, doomed.id);
   if (uniqueId === DEFAULT_DOMAIN_ID) throw new Error("概念 ID 不应等于默认知识域 ID");
 
   writeTextFile(
@@ -119,7 +119,7 @@ export async function seedFullChainWorld(stack: IsolatedFullStackHandle): Promis
     [
       "新增前言第一行",
       "新增前言第二行",
-      "# 全链一致性笔记",
+      "# 项目协作笔记",
       "",
       UNIQUE_EXCERPT,
       DUPLICATE_EXCERPT,
@@ -185,7 +185,7 @@ async function assertMcpAnchoring(
     stack.apiBaseUrl,
     API_PATHS.MCP_TOKENS,
     McpTokenCreatedResponseSchema.parse,
-    { method: "POST", body: { name: "W3 全链验收", scoped_domain_ids: [world.authDomainId] } },
+    { method: "POST", body: { name: "定位只读令牌", scoped_domain_ids: [world.authDomainId] } },
   );
   const mcp = new McpHttpClient(stack.apiBaseUrl, token.token, stack.vault);
   await mcp.initialize();
@@ -234,7 +234,7 @@ export async function verifyWarningsAfterSync(
   if (duplicate.evidence[0]?.resolved_locator !== undefined) {
     throw new Error("重复句不得自动锚定");
   }
-  const deleted = concepts.items.find((card) => card.name === "已删源概念");
+  const deleted = concepts.items.find((card) => card.name === "来源已删除");
   if (deleted?.freshness !== "source_deleted") throw new Error("删除来源必须继续亮红灯");
 }
 

@@ -11,7 +11,7 @@ import {
   verifyWarningsAfterSync,
 } from "./v314-w3-anchor-world.js";
 
-test.describe("v3.14 W3 (#275) full-chain anchoring", () => {
+test.describe("v3.14 W3 (#275) anchoring consistency", () => {
   let stack: IsolatedFullStackHandle | undefined;
 
   test.beforeAll(async () => {
@@ -36,7 +36,7 @@ test.describe("v3.14 W3 (#275) full-chain anchoring", () => {
 
     await page.goto(`${stack.webBaseUrl}/#/glossary`, { waitUntil: "networkidle" });
     const conceptCard = page
-      .locator('[data-testid="concept-card"][data-concept-name="唯一锚定"]')
+      .locator('[data-testid="concept-card"][data-concept-name="实时定位"]')
       .first();
     await expect(conceptCard).toBeVisible();
     await conceptCard.focus();

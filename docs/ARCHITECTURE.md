@@ -94,12 +94,13 @@ cheeses/
 └── apps/web/src/                        # 【Rule 5/6/7】Cheeses Mono 前端壳层与五大工作区
     ├── AppWorkspace.tsx                 # 主工作区外壳（路由、切库隔离、未保存守卫、MCP 往返协调）
     ├── lib/antd-theme.ts                # 全站唯一 AntD 6 Mono 黑白浅/深主题 Token 真身
+    ├── lib/locator-label.ts             # 读时有效行号与「第 N 行（初始位置：第 M 行）」展示纯函数
     ├── styles/theme.css                 # 全局 CSS 变量与版式兜底样式
     ├── components/shell/                # AppSideNav（合并侧栏）/ AppTopBar / MergedSubNavContext / WorkspaceRouteContent
     └── features/
         ├── search/                      # SearchWorkbenchView（分段筛选、FTS/向量补位、按需摘要）
-        ├── sources/                     # DocumentsView / DocumentDetailView / 收件箱全部同步 / 行级跳转高亮
-        ├── glossary/                    # ConceptCompactList / ConceptEvidenceSection / locator-label（统一展示有效行）
+        ├── sources/                     # DocumentsView / DocumentDetailView / DocumentTreeSidebar / DocumentMentionedConceptsPanel / ConceptHoverCard / 收件箱全部同步 / 行级跳转高亮
+        ├── glossary/                    # GlossaryWorkspace / GlossaryDomainSidebar / ConceptCompactList / ConceptEvidenceSection
         ├── graph/                       # GraphView / GraphCanvas / graph-canvas-helpers
         ├── governance/                  # ProposalsInboxView（他人申请 / 我的申请审批队列）
         └── settings/                    # SettingsLayout（6 项）/ McpPanel / McpQuickConnectCard / McpPreviewQueryCard / useMcpReturnFlow
