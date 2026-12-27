@@ -167,3 +167,108 @@ export function buildAppTheme(isDark: boolean): ThemeConfig {
     },
   };
 }
+
+export function buildMonoPreviewTheme(isDark: boolean): ThemeConfig {
+  return {
+    cssVar: { key: "cheeses" },
+    algorithm: isDark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
+    token: {
+      fontFamily: APP_FONT_FAMILY,
+      fontFamilyCode: APP_MONO_FONT_FAMILY,
+      fontSize: 14,
+      fontSizeSM: 12,
+      fontSizeLG: 16,
+      fontSizeHeading4: 18,
+      fontSizeHeading5: 14,
+      lineHeight: 1.65,
+      colorText: isDark ? "#f1f1f2" : "#202124",
+      colorTextSecondary: isDark ? "#c8c9cf" : "#50525a",
+      colorTextTertiary: isDark ? "#a1a3ac" : "#5c6166",
+      colorTextQuaternary: isDark ? "#82848e" : "#a5a8b0",
+      colorTextHeading: isDark ? "#f1f1f2" : "#202124",
+      colorTextDescription: isDark ? "#c8c9cf" : "#50525a",
+      colorBgLayout: isDark ? "#151619" : "#fbfbfc",
+      colorBgContainer: isDark ? "#18191c" : "#ffffff",
+      colorBorderSecondary: isDark ? "#303237" : "#e9eaed",
+      colorPrimary: isDark ? "#f1f1f2" : "#202124",
+      colorLink: isDark ? "#f1f1f2" : "#202124",
+      colorLinkHover: isDark ? "#ffffff" : "#50525a",
+      colorSuccess: "#43a047",
+      colorWarning: "#d9a53f",
+      colorError: "#e5484d",
+      borderRadius: 6,
+      borderRadiusSM: 4,
+      borderRadiusLG: 10,
+      controlHeight: 32,
+      controlHeightSM: 28,
+    },
+    components: {
+      Layout: {
+        headerBg: "transparent",
+        headerHeight: 48,
+        headerPadding: "0 12px",
+        siderBg: "transparent",
+      },
+      Typography: {
+        titleMarginTop: 0,
+        titleMarginBottom: 0,
+      },
+      Card: {
+        headerFontSize: 14,
+        headerFontSizeSM: 14,
+        headerHeight: 44,
+        headerHeightSM: 42,
+        headerBg: "transparent",
+        bodyPadding: 16,
+        headerPadding: 16,
+      },
+      Tree: {
+        titleHeight: 36,
+        nodeHoverBg: isDark ? "#232529" : "#eceef2",
+        nodeSelectedBg: isDark ? "#303136" : "#202124",
+        directoryNodeSelectedBg: isDark ? "#303136" : "#202124",
+        directoryNodeSelectedColor: isDark ? "#f1f1f2" : "#ffffff",
+      },
+      Menu: {
+        itemBg: "transparent",
+        itemColor: isDark ? "#c8c9cf" : "#50525a",
+        itemHoverBg: isDark ? "#232529" : "#f0f2f5",
+        itemHoverColor: isDark ? "#f1f1f2" : "#202124",
+        itemSelectedBg: isDark ? "#f1f1f2" : "#202124",
+        itemSelectedColor: isDark ? "#18191c" : "#ffffff",
+      },
+      Table: {
+        headerSplitColor: "transparent",
+        cellPaddingBlock: 11,
+        cellPaddingInline: 16,
+        cellPaddingBlockMD: 11,
+        cellPaddingInlineMD: 16,
+      },
+      Tabs: {
+        titleFontSize: 14,
+        titleFontSizeSM: 14,
+      },
+      Drawer: {
+        paddingLG: 16,
+      },
+      Modal: {
+        titleFontSize: 16,
+      },
+      Button: {
+        fontWeight: 500,
+        defaultShadow: "none",
+        primaryShadow: "none",
+        dangerShadow: "none",
+        primaryColor: isDark ? "#18191c" : "#ffffff",
+      },
+      Input: {
+        colorBgContainer: isDark ? "#141518" : "#ffffff",
+        activeBg: isDark ? "#141518" : "#ffffff",
+        hoverBg: isDark ? "#141518" : "#ffffff",
+      },
+      Alert: {
+        borderRadiusLG: 8,
+      },
+    },
+  };
+}
