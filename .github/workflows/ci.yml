@@ -5,15 +5,24 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-    # milestoned / demilestoned：PR 归属变化时重跑里程碑归属门禁。
-    types: [opened, synchronize, reopened, labeled, edited, milestoned, demilestoned]
+    types: [opened, synchronize, reopened]
+  schedule:
+    - cron: "0 20 * * *"
   workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 jobs:
   changes:
     runs-on: ubuntu-latest
     outputs:
       docs_only: ${{ steps.detect.outputs.docs_only }}
+      windows_required: ${{ steps.detect.outputs.windows_required }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -34,136 +43,55 @@ jobs:
             push) BASE_SHA="$PUSH_BEFORE" ;;
             *) BASE_SHA="" ;;
           esac
-          # 未知基线（首次推送 / workflow_dispatch）保守按全量代码变更处理，绝不误跳过
+          # 未知基线（首次推送 / schedule / workflow_dispatch）保守按全量代码变更处理，绝不误跳过
           if [[ -z "$BASE_SHA" || "$BASE_SHA" =~ ^0+$ ]] || ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            echo "windows_required=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # 倒置白名单：只有当「每一个」变更文件都是纯文档时才允许跳过 e2e；
           # 凡触碰 apps/、packages/、tests/、CI 或依赖配置的提交一律跑全量。
           if git diff --quiet --no-renames "$BASE_SHA" "$HEAD_SHA" -- ':!docs/**' ':!*.md' ':!.env.example'; then
             echo "docs_only=true" >> "$GITHUB_OUTPUT"
+            DOCS_ONLY=true
           else
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            DOCS_ONLY=false
           fi
-
-  quality:
-    runs-on: ubuntu-latest
-    # 里程碑归属只读 GitHub 元数据，任务级最小权限，其余任务不授予。
-    permissions:
-      contents: read
-      issues: read
-      pull-requests: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v6
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Check reuse and capability impact
-        env:
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PUSH_BEFORE: ${{ github.event.before }}
-          # 里程碑归属只读元数据：GH_TOKEN 只限本步；PR 元数据一律经环境变量进入 node，不进 shell。
-          # 查询按需且只读（PR 上下文才拉取，分页取全量），零写操作，不会造成事件循环或重复触发。
-          GH_TOKEN: ${{ github.token }}
-          REUSE_PR_MILESTONE: ${{ toJSON(github.event.pull_request.milestone) }}
-          REUSE_PR_BODY: ${{ github.event.pull_request.body }}
-        run: |
-          set -euo pipefail
-          if [[ "$(git rev-parse --is-shallow-repository)" != false || "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
-            echo "::error::Expected full history at the event commit"
-            exit 1
-          fi
-          case "$GITHUB_EVENT_NAME" in
-            pull_request) BASE_SHA="$PR_BASE_SHA" ;;
-            push) BASE_SHA="$PUSH_BEFORE" ;;
-            workflow_dispatch)
-              # main 已包含当前提交，手动重验上一次合入；其他分支检查从主线分叉以来的全部改动。
-              if [[ "$GITHUB_REF" == refs/heads/main ]]; then
-                BASE_SHA=$(git rev-parse --verify HEAD^1)
-              else
-                BASE_SHA=$(git merge-base origin/main HEAD)
-              fi
-              ;;
-            *) exit 1 ;;
-          esac
-          # Match the checkout's full SHA-1 or SHA-256 length. Reject missing or empty comparisons.
-          if [[ ! "$BASE_SHA" =~ ^[0-9a-f]+$ || ${#BASE_SHA} -ne ${#GITHUB_SHA} || "$BASE_SHA" =~ ^0+$ || "$BASE_SHA" == "$GITHUB_SHA" ]] ||
-             ! git merge-base --is-ancestor "$BASE_SHA" HEAD; then
-            echo "::error::Expected a readable base commit preceding HEAD"
-            exit 1
-          fi
-          echo "Checking $BASE_SHA...$GITHUB_SHA"
-          # PR 按标题定路线，push / dispatch 按 HEAD 提交标题。补丁标题走 patch，其余交门禁按切片改动选 spec 或 check。
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            ROUTE_SOURCE="pull_request.title"
-            ROUTE_TITLE="$PR_TITLE"
+          if [[ "$EVENT_NAME" != pull_request ]]; then
+            echo "windows_required=true" >> "$GITHUB_OUTPUT"
+          elif [[ "$DOCS_ONLY" == true ]]; then
+            echo "windows_required=false" >> "$GITHUB_OUTPUT"
+          elif git diff --quiet --no-renames "$BASE_SHA" "$HEAD_SHA" -- \
+            'apps/server/src/boot/' \
+            'apps/server/src/core/' \
+            'apps/server/src/domains/documents/' \
+            'apps/server/src/domains/mcp/' \
+            'apps/server/src/app.ts' \
+            'apps/server/src/index.ts' \
+            'apps/server/src/mcp-stdio.ts' \
+            'scripts/' \
+            'tests/e2e/api-e2e.ts' \
+            'tests/e2e/api-e2e-context.ts' \
+            'tests/e2e/api-sections/' \
+            'tests/e2e/mcp-protocols.test.ts' \
+            'package.json' \
+            'pnpm-lock.yaml' \
+            'pnpm-workspace.yaml' \
+            '.github/' \
+            '.githooks/' \
+            '.gitattributes' \
+            'apps/server/package.json' \
+            'apps/web/package.json' \
+            'packages/shared/package.json'; then
+            echo "windows_required=false" >> "$GITHUB_OUTPUT"
           else
-            ROUTE_SOURCE="HEAD commit subject"
-            ROUTE_TITLE=$(git log -1 --format=%s HEAD)
+            echo "windows_required=true" >> "$GITHUB_OUTPUT"
           fi
-          PATCH_TITLE='^((fix(\([^)]+\))?|chore\(deps\)|build\(deps\)): |chore\(main\): release )'
-          if [[ "$ROUTE_TITLE" =~ $PATCH_TITLE ]]; then
-            REUSE_PATCH=1
-            ROUTE="patch"
-          else
-            REUSE_PATCH=0
-            ROUTE="spec/check"
-          fi
-          echo "Reuse route $ROUTE from $ROUTE_SOURCE: $ROUTE_TITLE"
-          # 样稿分支 codex/vX.Y-preview 由门禁按分支名走 preview 路线，PR 一律不可合入 main。
-          REUSE_BRANCH="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
-          REUSE_PULL_REQUEST=0
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            REUSE_PULL_REQUEST=1
-          fi
-          REUSE_STATUS=0
-          REUSE_PATCH="$REUSE_PATCH" REUSE_BRANCH="$REUSE_BRANCH" REUSE_PULL_REQUEST="$REUSE_PULL_REQUEST" node scripts/check-reuse.mjs --base "$BASE_SHA" --json > "$RUNNER_TEMP/reuse.json" || REUSE_STATUS=$?
-          cat "$RUNNER_TEMP/reuse.json"
-          # 合并前人工核对：路线、触及能力和残余风险写进 job summary。
-          jq -r --arg route "$ROUTE" '
-            "### Reuse route \($route)",
-            "",
-            "触及能力：" + (if (.touched_capabilities // []) == [] then "无" else ((.touched_capabilities // []) | map("`" + . + "`") | join("、")) end),
-            "",
-            (if .preview.required then "预览签收：`" + .preview.tag + "` " + (if .preview.signed_verified then "已签收" else "未签收，不能 W1，也不能改动 apps/web/src" end) else empty end),
-            (if .milestone and .milestone.status then "里程碑归属：" + .milestone.status + " " + (.milestone.expected // "—") + (if .milestone.number then "（#" + (.milestone.number | tostring) + "）" else "" end) else empty end),
-            ((.residual_risks // [])[] | "- 残余风险：" + .),
-            ((.errors // [])[] | "- 错误：" + .)
-          ' "$RUNNER_TEMP/reuse.json" >> "$GITHUB_STEP_SUMMARY" || true
-          if [[ "$REUSE_STATUS" -ne 0 ]]; then
-            exit "$REUSE_STATUS"
-          fi
-          jq -e -s 'length == 1 and (.[0] | type == "object" and length > 0 and .ok != false)' "$RUNNER_TEMP/reuse.json" >/dev/null
-
-      - name: Test reuse and workflow recovery
-        run: node --test scripts/check-reuse.test.mjs scripts/workflow.test.mjs
-
-      - name: Lint
-        run: pnpm lint
-
-      - name: Typecheck
-        run: pnpm typecheck
-
-      - name: Dead code (knip)
-        run: pnpm check:deadcode
 
   unit-build:
     runs-on: ubuntu-latest
+    needs: [changes]
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -180,18 +108,25 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Docs hygiene gate (docs-only fast path)
+        if: needs.changes.outputs.docs_only == 'true'
+        run: pnpm exec vitest run apps/server/test/core/docs-hygiene.test.ts
+
       - name: Unit & contract tests (includes docs-hygiene gate)
+        if: needs.changes.outputs.docs_only != 'true'
         run: pnpm test
 
       - name: Build
+        if: needs.changes.outputs.docs_only != 'true'
         run: pnpm build
 
       - name: Smoke boot dist server on isolated vault and port
+        if: needs.changes.outputs.docs_only != 'true'
         run: node scripts/smoke-dist.mjs
 
   e2e:
     runs-on: ubuntu-latest
-    needs: [quality, unit-build, changes]
+    needs: [changes]
     # 纯文档变更（仅 docs/**、*.md、.env.example）跳过耗时的 e2e；
     # quality 与 unit-build（含 docs-hygiene 门禁）恒跑，路径守卫绝不漏跑。
     if: needs.changes.outputs.docs_only != 'true'
@@ -211,8 +146,20 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-linux-${{ hashFiles('pnpm-lock.yaml') }}
+
       - name: Install Playwright Chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: pnpm exec playwright install --with-deps chromium
+
+      - name: Install Playwright system dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: pnpm exec playwright install-deps chromium
 
       - name: Full E2E suite (API 14 sections + Playwright 20 specs)
         run: pnpm test:e2e
@@ -220,7 +167,7 @@ jobs:
   windows-gate:
     runs-on: windows-latest
     needs: [changes]
-    if: needs.changes.outputs.docs_only != 'true'
+    if: needs.changes.outputs.windows_required == 'true'
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -236,15 +183,6 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-
-      - name: Lint
-        run: pnpm lint
-
-      - name: Typecheck
-        run: pnpm typecheck
-
-      - name: Dead code (knip)
-        run: pnpm check:deadcode
 
       - name: Unit & contract tests
         run: pnpm test

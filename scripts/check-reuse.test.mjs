@@ -34,6 +34,9 @@ process.env.GIT_CONFIG_NOSYSTEM = "1";
 
 const SCRIPT = fileURLToPath(new URL("./check-reuse.mjs", import.meta.url));
 const CI_WORKFLOW = fileURLToPath(new URL("../.github/workflows/ci.yml", import.meta.url));
+const QUALITY_WORKFLOW = fileURLToPath(
+  new URL("../.github/workflows/quality.yml", import.meta.url),
+);
 const FENCE = "`".repeat(3);
 const D_LAYER_IDS = ["00", "01", "02", "02.5", "03", "04", "05", "06", "07"];
 const SUMMARY_IDS = ["goal", "capabilities", "domain", "flow", "contract", "slice"];
@@ -291,7 +294,7 @@ function runCli(root, args, extraEnv = {}) {
 }
 
 // Classify a PR title or commit subject with the regex CI actually uses.
-const PATCH_TITLE = fs.readFileSync(CI_WORKFLOW, "utf8").match(/PATCH_TITLE='([^']+)'/)[1];
+const PATCH_TITLE = fs.readFileSync(QUALITY_WORKFLOW, "utf8").match(/PATCH_TITLE='([^']+)'/)[1];
 
 function ciRoute(title) {
   const match = spawnSync("bash", ["-c", '[[ "$1" =~ $2 ]]', "route", title, PATCH_TITLE]);
@@ -749,9 +752,9 @@ test("the patch route lists touched capabilities and the residual risk for human
   assert.match(text.stdout, /触及能力 .*passage\.retrieval/);
   assert.match(text.stdout, /残余风险 /);
   assert.deepEqual(check(root, { specPath: SPEC }).residual_risks, []);
-  assert.match(fs.readFileSync(CI_WORKFLOW, "utf8"), /types: \[[^\]]*\bedited\b[^\]]*\]/);
+  assert.match(fs.readFileSync(QUALITY_WORKFLOW, "utf8"), /types: \[[^\]]*\bedited\b[^\]]*\]/);
   assert.match(
-    fs.readFileSync(CI_WORKFLOW, "utf8"),
+    fs.readFileSync(QUALITY_WORKFLOW, "utf8"),
     /touched_capabilities[\s\S]*GITHUB_STEP_SUMMARY/,
   );
 });
@@ -1457,16 +1460,16 @@ test("confirmation packages are required by an unsigned preview and by wording, 
 });
 
 test("CI checks preview signing only through the gate, with no PR label", () => {
-  const ci = fs.readFileSync(CI_WORKFLOW, "utf8");
+  const quality = fs.readFileSync(QUALITY_WORKFLOW, "utf8");
   for (const removed of [
     "preview-approved",
     "HAS_PREVIEW_LABEL",
     "label_required",
     "REUSE_PREVIEW_GATE",
   ]) {
-    assert.equal(ci.includes(removed), false, `ci.yml still mentions ${removed}`);
+    assert.equal(quality.includes(removed), false, `quality.yml still mentions ${removed}`);
   }
-  assert.match(ci, /\.preview\.signed_verified/);
+  assert.match(quality, /\.preview\.signed_verified/);
 });
 
 // Sign the preview on a branch commit, then land the spec with preview.signed on main, as the
@@ -1613,14 +1616,14 @@ test("a codex/vX.Y-preview branch may change apps/web/src only, and its PR never
 });
 
 test("CI names the head branch and marks pull requests for the gate", () => {
-  const ci = fs.readFileSync(CI_WORKFLOW, "utf8");
-  assert.match(ci, /REUSE_BRANCH="\$\{GITHUB_HEAD_REF:-\$GITHUB_REF_NAME\}"/);
+  const quality = fs.readFileSync(QUALITY_WORKFLOW, "utf8");
+  assert.match(quality, /REUSE_BRANCH="\$\{GITHUB_HEAD_REF:-\$GITHUB_REF_NAME\}"/);
   assert.match(
-    ci,
+    quality,
     /if \[\[ "\$GITHUB_EVENT_NAME" == pull_request \]\]; then\n\s+REUSE_PULL_REQUEST=1/,
   );
   assert.match(
-    ci,
+    quality,
     /REUSE_BRANCH="\$REUSE_BRANCH" REUSE_PULL_REQUEST="\$REUSE_PULL_REQUEST" node scripts\/check-reuse\.mjs/,
   );
 });
@@ -2623,26 +2626,44 @@ test("a spec edit cannot pick a version out of several active slices for attribu
 });
 
 test("CI re-runs on milestone changes and passes PR metadata through the environment", () => {
-  const ci = fs.readFileSync(CI_WORKFLOW, "utf8");
-  assert.match(ci, /types: \[[^\]]*\bmilestoned\b[^\]]*\bdemilestoned\b[^\]]*\]/);
-  const stepStart = ci.indexOf("Check reuse and capability impact");
-  const stepEnd = ci.indexOf("- name: Test reuse and workflow recovery");
-  const step = ci.slice(stepStart, stepEnd);
+  const qualityWorkflow = fs.readFileSync(QUALITY_WORKFLOW, "utf8");
+  assert.match(qualityWorkflow, /types: \[[^\]]*\bmilestoned\b[^\]]*\bdemilestoned\b[^\]]*\]/);
+  const stepStart = qualityWorkflow.indexOf("Check reuse and capability impact");
+  const stepEnd = qualityWorkflow.indexOf("- name: Test reuse and workflow recovery");
+  const step = qualityWorkflow.slice(stepStart, stepEnd);
   assert.match(
     step,
     /REUSE_PR_MILESTONE: \$\{\{ toJSON\(github\.event\.pull_request\.milestone\) \}\}/,
   );
   assert.match(step, /REUSE_PR_BODY: \$\{\{ github\.event\.pull_request\.body \}\}/);
   // The read-only token is scoped to this single step, never to the job or other steps.
-  assert.equal((ci.match(/GH_TOKEN:/g) ?? []).length, 1);
+  assert.equal((qualityWorkflow.match(/GH_TOKEN:/g) ?? []).length, 1);
   assert.match(step, /GH_TOKEN: \$\{\{ github\.token \}\}/);
   // The quality job holds only the read-only metadata permissions the gate needs.
-  const quality = ci.slice(ci.indexOf("  quality:"), ci.indexOf("  unit-build:"));
+  const quality = qualityWorkflow.slice(qualityWorkflow.indexOf("  quality:"));
   assert.match(quality, /permissions:/);
   assert.match(quality, /contents: read/);
   assert.match(quality, /issues: read/);
   assert.match(quality, /pull-requests: read/);
   assert.match(step, /里程碑归属/);
+});
+
+test("CI workflow keeps concurrency cancellation, docs-only fast path, parallel e2e, and windows gating", () => {
+  const ci = fs.readFileSync(CI_WORKFLOW, "utf8");
+  assert.match(ci, /concurrency:/);
+  assert.match(ci, /cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/);
+  assert.match(ci, /schedule:\n\s+- cron: "0 20 \* \* \*"/);
+
+  const unitBuild = ci.slice(ci.indexOf("  unit-build:"), ci.indexOf("  e2e:"));
+  assert.match(unitBuild, /needs: \[changes\]/);
+  assert.match(unitBuild, /needs\.changes\.outputs\.docs_only == 'true'/);
+  assert.match(unitBuild, /vitest run apps\/server\/test\/core\/docs-hygiene\.test\.ts/);
+
+  const e2e = ci.slice(ci.indexOf("  e2e:"), ci.indexOf("  windows-gate:"));
+  assert.match(e2e, /needs: \[changes\]/);
+
+  const windowsGate = ci.slice(ci.indexOf("  windows-gate:"));
+  assert.match(windowsGate, /if: needs\.changes\.outputs\.windows_required == 'true'/);
 });
 
 test("Track A enforces 3 mermaid diagrams, 4-col external facts table, and Wave estimation column", (t) => {
