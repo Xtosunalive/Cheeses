@@ -9,7 +9,7 @@ export const WORK_PACKAGE_LABEL = "工作包";
 // A registered version work package carries the full header 「[v3.7][M42][W1] …」; a plain issue
 // that only starts with [vX.Y] is not one, so version prefixes alone never trigger the gate.
 export const WORK_PACKAGE_HEADER = /^\s*\[v\d+\.\d+\]\[M\d+\]\[W\d+\]/;
-// Must stay identical to PATCH_TITLE in .github/workflows/ci.yml; check-reuse.test.mjs compares them.
+// Must stay identical to PATCH_TITLE in .github/workflows/quality.yml; check-reuse.test.mjs compares them.
 export const PATCH_TITLE =
   /^((fix(\([^)]+\))?|chore\(deps\)|build\(deps\)): |chore\(main\): release )/;
 export const PREVIEW_BRANCH = /^codex\/v(\d+\.\d+)-preview$/;

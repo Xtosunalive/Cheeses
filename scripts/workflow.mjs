@@ -330,7 +330,9 @@ function observeMilestone(pr, branch, linked) {
 function ciStatus(pr) {
   if (pr.headRefOid !== state.head) return "stale";
   if (state.dirty) return "dirty";
-  const jobs = (pr.statusCheckRollup ?? []).filter((job) => job.workflowName === "CI");
+  const jobs = (pr.statusCheckRollup ?? []).filter(
+    (job) => job.workflowName === "CI" || job.workflowName === "Quality",
+  );
   if (!jobs.length) return "unknown";
   if (jobs.some((job) => job.headSha && job.headSha !== state.head)) return "stale";
   if (
@@ -340,23 +342,22 @@ function ciStatus(pr) {
   )
     return "failure";
   if (jobs.some((job) => job.status !== "COMPLETED")) return "pending";
+  const skippable = new Set(["e2e", "windows-gate"]);
   const required = ["changes", "quality", "unit-build", "e2e", "windows-gate"];
-  if (
-    !required.every((name) => jobs.some((job) => job.name === name)) ||
-    jobs.some((job) => job.conclusion !== "SUCCESS")
-  )
+  const jobOk = (job) =>
+    job.conclusion === "SUCCESS" || (skippable.has(job.name) && job.conclusion === "SKIPPED");
+  if (!required.every((name) => jobs.some((job) => job.name === name)) || !jobs.every(jobOk))
     return "partial";
   return "success";
 }
 
-// The latest push run of CI for HEAD on main. Jobs are not listed, the run conclusion covers them.
-function mainCiStatus() {
+function workflowPushStatus(workflow) {
   const runs = gh(
     [
       "run",
       "list",
       "--workflow",
-      "CI",
+      workflow,
       "--branch",
       "main",
       "--event",
@@ -373,6 +374,15 @@ function mainCiStatus() {
   if (latest.headSha !== state.head) return "stale";
   if (latest.status !== "completed") return "pending";
   return latest.conclusion === "success" ? "success" : "failure";
+}
+
+// The latest push runs of CI and Quality for HEAD on main, combined fail-closed.
+function mainCiStatus() {
+  const statuses = ["CI", "Quality"].map(workflowPushStatus);
+  for (const rank of ["failure", "stale", "pending", "unknown"]) {
+    if (statuses.includes(rank)) return rank;
+  }
+  return "success";
 }
 
 function observeGitHub() {
