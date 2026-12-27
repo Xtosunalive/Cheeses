@@ -1,5 +1,21 @@
 # Changelog
 
+## [3.13.0](https://github.com/Xtosunalive/Cheeses/compare/v3.12.0...v3.13.0) (2026-12-27)
+
+
+### Features
+
+* **v3.13:** W1 全站黑白极简主题与双主题对比度收口（[#250](https://github.com/Xtosunalive/Cheeses/issues/250)） ([#256](https://github.com/Xtosunalive/Cheeses/issues/256)) ([c88c7dc](https://github.com/Xtosunalive/Cheeses/commit/c88c7dc36b85090110df3ad33c1491981056fdbb01ca5f6860fb796ada11df04))
+* **v3.13:** W2 拆分 AppWorkspace 并落地合并侧栏外壳（[#251](https://github.com/Xtosunalive/Cheeses/issues/251)） ([#259](https://github.com/Xtosunalive/Cheeses/issues/259)) ([abf56f2](https://github.com/Xtosunalive/Cheeses/commit/abf56f24c8b8909db2f3bc2bf88f32bf0c678d9a09ad30850d2492511c68115f))
+* **v3.13:** W3 拆分概念浮卡并收敛阅读页与右栏本文概念（[#252](https://github.com/Xtosunalive/Cheeses/issues/252)） ([#258](https://github.com/Xtosunalive/Cheeses/issues/258)) ([c83ab5a](https://github.com/Xtosunalive/Cheeses/commit/c83ab5ae958bb9b60431e45bdc4487a002d418d86c98be761d7e12eb979e2d0d))
+* **v3.13:** W4 五大工作区黑白视觉收敛与超线组件拆分（[#253](https://github.com/Xtosunalive/Cheeses/issues/253)） ([#260](https://github.com/Xtosunalive/Cheeses/issues/260)) ([0c5706c](https://github.com/Xtosunalive/Cheeses/commit/0c5706c4925aaa2bfc6c11d0223690a5550516dc85b61e6efb5e7431ac15dbe7))
+* **v3.13:** W5 回填定版架构拓扑、补齐对比度断言并刷新五主视图视觉基线（[#254](https://github.com/Xtosunalive/Cheeses/issues/254)） ([#261](https://github.com/Xtosunalive/Cheeses/issues/261)) ([350eb90](https://github.com/Xtosunalive/Cheeses/commit/350eb901a291f68810505ea453461d986eed133d8180c7be4f5ef0598b42f8fb))
+
+
+### Bug Fixes
+
+* 对齐 Mono 字体抗锯齿与图标描边并修复数据源表格长路径挤出列头 ([#263](https://github.com/Xtosunalive/Cheeses/issues/263)) ([4573c61](https://github.com/Xtosunalive/Cheeses/commit/4573c612a0f290f24e83b0cc4fd377b09d776a4c3fdaba8e77352fc46c5f64bc))
+
 ## [3.12.0](https://github.com/Xtosunalive/Cheeses/compare/v3.11.0...v3.12.0) (2026-12-26)
 
 
