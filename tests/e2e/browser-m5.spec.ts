@@ -47,33 +47,42 @@ async function toggleUntilDark(page: Page): Promise<void> {
     .toBe(true);
 }
 
-test.describe("cheeses 0.2 M5 浏览器级 E2E（剧本 8：实时同步胶囊 / 导航自动收放 / 目录树拖拽排除与已排除目录 / 主题视觉）", () => {
-  test("8. 剧本 8① 实时同步与胶囊 + 导航自动收放：写入笔记 ≤2s 自动入池、顶栏无扫描/重建/导入与旧黑名单弹窗、导航栏悬停展开/离开收起", async ({
+test.describe("cheeses 0.2 M5 浏览器级 E2E（剧本 8：实时同步胶囊 / 合并侧栏收放 / 目录树拖拽排除与已排除目录 / 主题视觉）", () => {
+  test("8. 剧本 8① 实时同步与胶囊 + 合并侧栏收放：写入笔记 ≤2s 自动入池、顶栏无扫描/重建/导入与旧黑名单弹窗、合并侧栏默认展开并可收起/展开", async ({
     page,
   }) => {
     const stack: IsolatedFullStackHandle = await startIsolatedFullStack({});
     try {
       await page.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
 
-      // 左侧导航栏 1:1 对齐 auto-ontology NavRail：默认 48px 收起、无角标、悬停展开且图标尺寸与左坐标零跳变（ADR-045）
+      // 合并侧栏（v3.13 W2）：默认 232px 展开、无角标；通过顶栏 btn-toggle-sidebar 可收起为 60px 并恢复，图标尺寸零跳变
       const navRail = page.getByTestId("nav-rail");
-      await expect(navRail).toHaveAttribute("data-collapsed", "true");
+      const toggleSidebarBtn = page.getByTestId("btn-toggle-sidebar");
+      await expect(navRail).toHaveAttribute("data-collapsed", "false");
+      await expect(toggleSidebarBtn).toBeVisible();
       await expect(navRail.locator(".ant-badge")).toHaveCount(0);
       const firstIcon = page.getByTestId("nav-glossary").locator("svg").first();
-      const collapsedBox = await firstIcon.boundingBox();
-      expect(collapsedBox).not.toBeNull();
-
-      await navRail.hover();
-      await expect(navRail).toHaveAttribute("data-collapsed", "false");
-      await page.waitForTimeout(240);
       const expandedBox = await firstIcon.boundingBox();
+      const expandedRailBox = await navRail.boundingBox();
       expect(expandedBox).not.toBeNull();
+      expect(expandedRailBox).not.toBeNull();
+      expect(expandedRailBox!.width).toBeGreaterThan(200);
+
+      await toggleSidebarBtn.click();
+      await expect(navRail).toHaveAttribute("data-collapsed", "true");
+      await expect(page.getByTestId("merged-subnav-host")).toBeHidden();
+      await page.waitForTimeout(240);
+      const collapsedBox = await firstIcon.boundingBox();
+      const collapsedRailBox = await navRail.boundingBox();
+      expect(collapsedBox).not.toBeNull();
+      expect(collapsedRailBox).not.toBeNull();
+      expect(collapsedRailBox!.width).toBeLessThan(80);
       expect(Math.abs(expandedBox!.width - collapsedBox!.width)).toBeLessThanOrEqual(0.5);
       expect(Math.abs(expandedBox!.height - collapsedBox!.height)).toBeLessThanOrEqual(0.5);
-      expect(Math.abs(expandedBox!.x - collapsedBox!.x)).toBeLessThanOrEqual(0.5);
 
-      await page.mouse.move(720, 400);
-      await expect(navRail).toHaveAttribute("data-collapsed", "true");
+      await toggleSidebarBtn.click();
+      await expect(navRail).toHaveAttribute("data-collapsed", "false");
+      await expect(page.getByTestId("merged-subnav-host")).toBeVisible();
 
       await navigateToView(page, "数据源");
       await page.mouse.move(720, 400);
@@ -180,10 +189,12 @@ test.describe("cheeses 0.2 M5 浏览器级 E2E（剧本 8：实时同步胶囊 /
       await expect(breadcrumbs).not.toContainText("tree-b.md");
       await page.getByTestId("doc-tree-all").click();
 
-      // 面板支持一键折叠为 32px 窄条并展开（ADR-045 BackPanelLayout）
-      await page.getByTestId("doc-tree-collapse-btn").click();
-      await expect(page.getByTestId("cheeses-doc-tree")).toHaveCount(0);
-      await page.getByTestId("doc-tree-expand-btn").click();
+      // 合并侧栏支持一键收起为 60px 窄条释放阅读空间并恢复展开（v3.13 W2）
+      await page.getByTestId("btn-toggle-sidebar").click();
+      await expect(page.getByTestId("nav-rail")).toHaveAttribute("data-collapsed", "true");
+      await expect(page.getByTestId("cheeses-doc-tree")).toBeHidden();
+      await page.getByTestId("btn-toggle-sidebar").click();
+      await expect(page.getByTestId("nav-rail")).toHaveAttribute("data-collapsed", "false");
       await expect(page.getByTestId("cheeses-doc-tree")).toBeVisible();
 
       // 底部「已排除目录」默认收起

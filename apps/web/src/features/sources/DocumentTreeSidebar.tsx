@@ -153,7 +153,8 @@ export function DocumentTreeSidebar({
   embedded,
 }: DocumentTreeSidebarProps) {
   const { token } = theme.useToken();
-  const isEmbedded = embedded ?? useIsMergedSubNav();
+  const isMergedSubNav = useIsMergedSubNav();
+  const isEmbedded = embedded ?? isMergedSubNav;
   const [openDirs, setOpenDirs] = useState<Record<string, boolean>>(() => readOpenDirs());
   const [draggingDirPath, setDraggingDirPath] = useState<string | null>(null);
   const [pendingExcludePrefixes, setPendingExcludePrefixes] = useState<ReadonlySet<string>>(

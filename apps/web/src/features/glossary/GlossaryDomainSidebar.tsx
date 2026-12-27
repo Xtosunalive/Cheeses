@@ -54,7 +54,8 @@ export function GlossaryDomainSidebar({
   embedded,
 }: GlossaryDomainSidebarProps) {
   const { token } = theme.useToken();
-  const isEmbedded = embedded ?? useIsMergedSubNav();
+  const isMergedSubNav = useIsMergedSubNav();
+  const isEmbedded = embedded ?? isMergedSubNav;
   const customDomains = domains.filter((d) => d.id !== DEFAULT_DOMAIN_ID);
   const defaultDomain = domains.find((d) => d.id === DEFAULT_DOMAIN_ID);
   const treeDomains = defaultDomain ? [...customDomains, defaultDomain] : customDomains;
