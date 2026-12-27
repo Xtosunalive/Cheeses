@@ -126,7 +126,10 @@ export function GraphView({
       ) : null}
 
       {state.expansionTarget ? (
-        <div className="absolute top-4 right-4 z-20">
+        <div
+          className="absolute top-[68px] right-4 z-20 max-h-[calc(100%-84px)] overflow-y-auto"
+          data-testid="graph-expansion-container"
+        >
           <ActiveExpansionCard
             target={state.expansionTarget}
             libraryName={libraryName}

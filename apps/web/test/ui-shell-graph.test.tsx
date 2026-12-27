@@ -1,14 +1,30 @@
+// @vitest-environment happy-dom
 import { ActiveExpansionCard } from "@/components/shell/ActiveExpansionCard";
 import { AppTopBar } from "@/components/shell/AppTopBar";
 import { ConceptsOverview } from "@/features/glossary/ConceptsOverview";
 import { GraphCanvas } from "@/features/graph/GraphCanvas";
+import { GraphView } from "@/features/graph/GraphView";
 import { queryKeys } from "@/lib/query-keys";
 import { summarizeRebuild, summarizeScanCleanup } from "@/lib/scan-summary";
-import type { GraphEdge, GraphNode, ListConceptsResponse } from "@cheeses/shared";
+import type { GraphEdge, GraphNode, GraphResponse, ListConceptsResponse } from "@cheeses/shared";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
-import { createStaticQueryClient, renderWithQueryClient } from "./helpers/ui-test-utils";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  createStaticQueryClient,
+  renderWithQueryClient,
+  setupDomShims,
+} from "./helpers/ui-test-utils";
+
+beforeAll(() => {
+  setupDomShims();
+});
+
+afterEach(() => {
+  cleanup();
+});
 
 function renderToStatic(node: ReactNode): string {
   return renderToStaticMarkup(node);
@@ -394,5 +410,123 @@ describe("SPEC shell, graph and toast-era notification contracts", () => {
     expect(sameNameBar).not.toContain('data-testid="action-rebuild-index"');
     expect(sameNameBar).not.toContain("自动同步中");
     expect(sameNameBar).not.toMatch(/data-testid="sync-/);
+  });
+
+  it("GraphView places ActiveExpansionCard below the top filter bar (top-[68px]) and zoom controls update viewport scale", () => {
+    const client = createStaticQueryClient();
+    const certifiedList: ListConceptsResponse = {
+      items: [
+        {
+          id: "c-kafka",
+          name: "Apache Kafka",
+          aliases: ["Kafka"],
+          summary: "高吞吐分布式消息系统",
+          key_points_preview: ["顺序写盘"],
+          tags: ["消息队列"],
+          certification: "certified",
+          format_status: "valid",
+          properties_count: 0,
+          relations_count: 1,
+          evidence_count: 0,
+          has_drifted_source: false,
+          note_path: "concepts/Apache-Kafka.md",
+        },
+      ],
+      groups: [],
+      counts: { all: 1, certified: 1, pending: 0, invalid: 0 },
+      tags: ["消息队列"],
+    };
+    const graphData: GraphResponse = {
+      center_id: null,
+      nodes: [
+        {
+          id: "c-kafka",
+          name: "Apache Kafka",
+          aliases: ["Kafka"],
+          summary: "高吞吐分布式消息系统",
+          key_points: ["顺序写盘"],
+          properties: {},
+          tags: ["消息队列"],
+          note_path: "concepts/Apache-Kafka.md",
+          evidence_count: 0,
+        },
+        {
+          id: "c-dlq",
+          name: "死信队列",
+          aliases: [],
+          summary: "失败消息兜底队列",
+          key_points: [],
+          properties: {},
+          tags: [],
+          note_path: "concepts/死信队列.md",
+          evidence_count: 0,
+        },
+      ],
+      edges: [
+        {
+          id: "e-1",
+          source_id: "c-kafka",
+          target_id: "c-dlq",
+          relation_type: "DEPENDS_ON",
+          relation_display_name: "依赖",
+          rationale: "消费失败转入死信队列",
+        },
+      ],
+    };
+    client.setQueryData(queryKeys.concepts({ status: "certified" }), certifiedList);
+    client.setQueryData(
+      queryKeys.graph({ center_id: undefined, relation_type: undefined }),
+      graphData,
+    );
+
+    render(
+      <QueryClientProvider client={client}>
+        <GraphView
+          libraryName="demo-vault"
+          onUpdateGraphRoute={vi.fn()}
+          onOpenConcept={vi.fn()}
+          onOpenDocument={vi.fn()}
+          onGoToConcepts={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+
+    // 选中节点打开详情卡：定位容器位于 top-[68px] right-4（与顶部胶囊工具栏垂直错开，不遮挡缩放按钮）
+    const nodeEl = document.querySelector('[data-testid="graph-node"][data-node-id="c-kafka"]');
+    expect(nodeEl).not.toBeNull();
+    fireEvent.click(nodeEl!);
+
+    const expansionCard = screen.getByTestId("graph-expansion-card");
+    const expansionContainer = expansionCard.parentElement;
+    expect(expansionContainer).not.toBeNull();
+    expect(expansionContainer?.className).toContain("top-[68px]");
+    expect(expansionContainer?.className).toContain("right-4");
+    expect(expansionContainer?.className).toContain("max-h-[calc(100%-84px)]");
+    expect(expansionContainer?.className).toContain("overflow-y-auto");
+    expect(screen.getByTestId("graph-filter-bar").className).not.toContain("top-[68px]");
+
+    // 放大 / 缩小 / 复位按钮正常触发画布缩放变换
+    const getViewportGroup = () => {
+      const svg = screen.getByTestId("graph-svg");
+      return Array.from(svg.children).find((el) => el.tagName.toLowerCase() === "g");
+    };
+    expect(getViewportGroup()?.getAttribute("transform")).toBeNull();
+
+    const zoomInBtn = screen.getByTestId("graph-zoom-in");
+    const zoomOutBtn = screen.getByTestId("graph-zoom-out");
+    const zoomResetBtn = screen.getByTestId("graph-zoom-reset");
+    expect(zoomResetBtn).toHaveProperty("disabled", true);
+
+    fireEvent.click(zoomInBtn);
+    expect(getViewportGroup()?.getAttribute("transform")).toContain("scale(1.15)");
+    expect(zoomResetBtn).toHaveProperty("disabled", false);
+
+    fireEvent.click(zoomOutBtn);
+    fireEvent.click(zoomOutBtn);
+    expect(getViewportGroup()?.getAttribute("transform")).toContain("scale(0.85)");
+
+    fireEvent.click(zoomResetBtn);
+    expect(getViewportGroup()?.getAttribute("transform")).toBeNull();
+    expect(zoomResetBtn).toHaveProperty("disabled", true);
   });
 });

@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import fs from "node:fs";
+import path from "node:path";
 import { App } from "@/App";
 import { buildAppTheme } from "@/lib/antd-theme";
 import { queryKeys } from "@/lib/query-keys";
@@ -76,7 +78,42 @@ describe("ADR-074 画布反转：Layout 根背景回落 colorBgLayout（侧栏�
       for (const fg of controlForegrounds) {
         expect(contrastRatio(fg, derived.colorPrimary)).toBeGreaterThanOrEqual(4.5);
       }
+
+      // W1 外部复核补齐：Menu 选中态、Tree 选中态与 colorLink 在浅/深双主题下的 WCAG AA (≥ 4.5:1)
+      expect(
+        contrastRatio(
+          components.Menu!.itemSelectedColor as string,
+          components.Menu!.itemSelectedBg as string,
+        ),
+      ).toBeGreaterThanOrEqual(4.5);
+
+      expect(
+        contrastRatio(
+          components.Tree!.directoryNodeSelectedColor as string,
+          components.Tree!.directoryNodeSelectedBg as string,
+        ),
+      ).toBeGreaterThanOrEqual(4.5);
+
+      for (const bg of [derived.colorBgContainer, derived.colorBgLayout]) {
+        expect(contrastRatio(derived.colorLink, bg)).toBeGreaterThanOrEqual(4.5);
+      }
     }
+  });
+
+  it("WCAG 2.1 AA contrast >= 4.5 for --graph-card-muted in theme.css against light/dark colorBgContainer", () => {
+    const themeCss = fs.readFileSync(
+      path.resolve(import.meta.dirname, "../src/styles/theme.css"),
+      "utf8",
+    );
+    const lightMatch = themeCss.match(/:root\s*\{[^}]*--graph-card-muted:\s*(#[0-9a-fA-F]{6})/);
+    const darkMatch = themeCss.match(/\.dark\s*\{[^}]*--graph-card-muted:\s*(#[0-9a-fA-F]{6})/);
+    expect(lightMatch?.[1]).toMatch(/^#[0-9a-fA-F]{6}$/);
+    expect(darkMatch?.[1]).toMatch(/^#[0-9a-fA-F]{6}$/);
+
+    const lightContainerBg = buildAppTheme(false).token!.colorBgContainer as string;
+    const darkContainerBg = buildAppTheme(true).token!.colorBgContainer as string;
+    expect(contrastRatio(lightMatch![1]!, lightContainerBg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(darkMatch![1]!, darkContainerBg)).toBeGreaterThanOrEqual(4.5);
   });
 
   it("App root .ant-layout carries no inline transparent background and the header keeps its own container bg (white canvas)", () => {

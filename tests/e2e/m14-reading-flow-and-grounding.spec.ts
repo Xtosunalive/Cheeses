@@ -283,16 +283,27 @@ test.describe("cheeses v1.4 M14b 浏览器级 E2E（剧本 16①–⑤：低点�
       const hoverCard = page.getByTestId("concept-hover-card");
       await expect(hoverCard).toBeVisible();
       await expect(hoverCard).toHaveAttribute("data-concept-kind", "certified");
-      await expect(hoverCard).toContainText("超过重试上限转入");
+      await expect(hoverCard).toContainText("隔离消费失败消息以便排查与定点重放的缓冲队列。");
       await hoverCard.hover();
       await page.waitForTimeout(260);
       await expect(hoverCard).toBeVisible();
 
-      // 3b. 点击已确认词「死信队列」固定浮卡 → 点「移除此行出处」解绑 L5 出处
+      // 3b. 点击已确认词「死信队列」固定浮卡 → 点「移除此行出处」先点「取消」零变更，再点「移除」解绑 L5 出处
       await dlqPill.click();
       await expect(hoverCard).toHaveAttribute("data-pinned", "true");
       await expect(page.getByTestId("hover-card-remove-evidence-btn")).toBeVisible();
       await page.getByTestId("hover-card-remove-evidence-btn").click();
+      await expect(hoverCard.getByText("确认移除此处关联？")).toBeVisible();
+      await hoverCard.getByRole("button", { name: /^取\s*消$/ }).click();
+      await expect(hoverCard).toBeVisible();
+      const dlqBeforeConfirmRes = await fetch(
+        `${stack.apiBaseUrl}${apiPathHelpers.conceptById(dlq.concept.id)}`,
+      );
+      const dlqBeforeConfirm = (await dlqBeforeConfirmRes.json()) as { evidence: unknown[] };
+      expect(dlqBeforeConfirm.evidence).toHaveLength(1);
+
+      await page.getByTestId("hover-card-remove-evidence-btn").click();
+      await hoverCard.getByRole("button", { name: /^移\s*除$/ }).click();
       await expect(hoverCard).toBeHidden();
 
       // 3d. 点击手动暂存（草稿未补全）的「断路器」→ 浮卡显示「补全并确认」并点「忽略」当场消隐

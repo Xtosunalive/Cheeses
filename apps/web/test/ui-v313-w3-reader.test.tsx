@@ -13,6 +13,7 @@ import { App as AntApp, theme } from "antd";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   KAFKA_CONCEPT_ID,
+  buildDocumentDetail,
   buildKafkaConceptDetail,
   createInteractiveQueryClient,
   createStaticQueryClient,
@@ -32,6 +33,8 @@ vi.mock("@/lib/api-client", () => ({
   apiClient: {
     getConceptDetail: vi.fn(),
     getPendingConceptDetail: vi.fn(),
+    getDocumentDetail: vi.fn(),
+    updateConcept: vi.fn(),
     confirmConcept: vi.fn(),
     rejectConcept: vi.fn(),
   },
@@ -167,9 +170,9 @@ describe("v3.13 W3: 阅读概念浮卡与文档右栏「本文概念」收敛", 
     expect(onRejectPending).toHaveBeenCalledWith("背压机制");
   });
 
-  it("ConceptHoverCard 顶部四个圆形纯图标动作均带 aria-label、展示中性关系胶囊并触发对应回调", async () => {
-    const qc = createStaticQueryClient();
-    const detail: ConceptDetailResponse = buildKafkaConceptDetail({
+  it("ConceptHoverCard 顶部 4 个圆形细边框动作均带 aria-label、无关闭按钮、展示简介与圆润关系胶囊并支持移除此处关联", async () => {
+    const qc = createInteractiveQueryClient();
+    const baseDetail = buildKafkaConceptDetail({
       relations: [
         {
           id: "rel-1",
@@ -188,7 +191,34 @@ describe("v3.13 W3: 阅读概念浮卡与文档右栏「本文概念」收敛", 
         },
       ],
     });
+    const detail: ConceptDetailResponse = {
+      ...baseDetail,
+      evidence: [
+        {
+          document_id: "doc-1",
+          relative_path: "notes/kafka.md",
+          content_hash: "sha256:doc-1",
+          locator: "L12",
+          excerpt: "通过 [[Apache Kafka]] 解耦",
+          source_exists: true,
+          source_status: "synced",
+        },
+      ],
+    };
     qc.setQueryData(queryKeys.conceptDetail(KAFKA_CONCEPT_ID), detail);
+    vi.mocked(apiClient.getConceptDetail).mockResolvedValue(detail);
+    vi.mocked(apiClient.getDocumentDetail).mockResolvedValueOnce({
+      ...buildDocumentDetail({
+        documentId: "doc-1",
+        contentMarkdown: `${"\n".repeat(11)}通过 [[Apache Kafka]] 解耦`,
+      }),
+      document: {
+        ...buildDocumentDetail({ documentId: "doc-1" }).document,
+        content_hash: "sha256:doc-1",
+        acknowledged_hash: "sha256:doc-1",
+      },
+    });
+    vi.mocked(apiClient.updateConcept).mockResolvedValue({} as never);
 
     const onClose = vi.fn();
     const onOpenCertifiedDrawer = vi.fn();
@@ -210,8 +240,16 @@ describe("v3.13 W3: 阅读概念浮卡与文档右栏「本文概念」收敛", 
               pinned: true,
             }}
             documentId="doc-1"
+            documentHash="sha256:doc-1"
             line="通过 [[Apache Kafka]] 解耦"
-            concepts={[]}
+            concepts={[
+              {
+                id: KAFKA_CONCEPT_ID,
+                name: "Apache Kafka",
+                aliases: ["Kafka"],
+                summary: "高吞吐分布式消息系统。",
+              },
+            ]}
             onMouseEnter={vi.fn()}
             onMouseLeave={vi.fn()}
             onClose={onClose}
@@ -227,17 +265,31 @@ describe("v3.13 W3: 阅读概念浮卡与文档右栏「本文概念」收敛", 
     const card = await screen.findByTestId("concept-hover-card");
     expect(card.textContent).toContain("Apache Kafka");
     expect(card.textContent).toContain("高吞吐分布式消息系统。");
-    expect(card.textContent).toContain("上位概念：消息中间件");
+    // 不再显示别名行、核心要点列表与 × 关闭按钮
+    expect(card.textContent).not.toContain("别名：");
+    expect(card.textContent).not.toContain("×");
+    expect(screen.queryByTestId("hover-card-close-btn")).toBeNull();
+    expect(screen.queryByTestId("hover-card-key-points")).toBeNull();
     // 严禁彩底 <Tag color=...>
     expect(card.querySelector(".ant-tag")).toBeNull();
+
+    // 关系胶囊为「概念名 + 关系类型」圆润胶囊
+    const relationsBox = screen.getByTestId("hover-card-relations");
+    const capsule = relationsBox.querySelector("span.rounded-full");
+    expect(capsule).toBeTruthy();
+    const capsuleSpans = capsule?.querySelectorAll("span");
+    expect(capsuleSpans?.[0]?.textContent).toBe("消息中间件");
+    expect(capsuleSpans?.[1]?.textContent).toBe("上位概念");
 
     const editBtn = screen.getByTestId("hover-card-edit-btn");
     const detailBtn = screen.getByTestId("hover-card-detail-btn");
     const graphBtn = screen.getByTestId("hover-card-graph-btn");
-    const closeBtn = screen.getByTestId("hover-card-close-btn");
+    const removeBtn = screen.getByTestId("hover-card-remove-evidence-btn");
 
-    for (const btn of [editBtn, detailBtn, graphBtn, closeBtn]) {
+    for (const btn of [editBtn, detailBtn, graphBtn, removeBtn]) {
       expect(btn.getAttribute("aria-label")).toBeTruthy();
+      expect(btn.className).toContain("ant-btn-circle");
+      expect((btn as HTMLElement).style.border).toContain("1px solid");
     }
 
     await user.click(editBtn);
@@ -249,8 +301,43 @@ describe("v3.13 W3: 阅读概念浮卡与文档右栏「本文概念」收敛", 
     await user.click(graphBtn);
     expect(onOpenInGraph).toHaveBeenCalledWith(KAFKA_CONCEPT_ID);
 
-    await user.click(closeBtn);
-    expect(onClose).toHaveBeenCalledTimes(4);
+    await user.click(removeBtn);
+    await screen.findByText("确认移除此处关联？");
+    expect(screen.getByText("仅移除本文该处关联，不影响概念库词条。")).toBeTruthy();
+    expect(apiClient.getDocumentDetail).not.toHaveBeenCalled();
+    expect(apiClient.updateConcept).not.toHaveBeenCalled();
+
+    // 点「取消」：零写入且浮卡保持
+    await user.click(screen.getByRole("button", { name: /^取\s*消$/ }));
+    expect(apiClient.getDocumentDetail).not.toHaveBeenCalled();
+    expect(apiClient.updateConcept).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(3);
+    expect(screen.getByTestId("concept-hover-card")).toBeTruthy();
+
+    // 再点移除按钮并点「移除」：才触发 1 次 getDocumentDetail + updateConcept(remove_evidence)
+    await user.click(removeBtn);
+    await user.click(await screen.findByRole("button", { name: /^移\s*除$/ }));
+    await waitFor(() => {
+      expect(apiClient.getDocumentDetail).toHaveBeenCalledTimes(1);
+      expect(apiClient.getDocumentDetail).toHaveBeenCalledWith("doc-1", {
+        ifMatch: "sha256:doc-1",
+      });
+      expect(apiClient.updateConcept).toHaveBeenCalledTimes(1);
+      expect(apiClient.updateConcept).toHaveBeenCalledWith(
+        KAFKA_CONCEPT_ID,
+        expect.objectContaining({
+          remove_evidence: [
+            {
+              document_id: "doc-1",
+              locator: "L12",
+              excerpt: "通过 [[Apache Kafka]] 解耦",
+            },
+          ],
+          expected_file_sha256: "sha256:deadbeef",
+        }),
+      );
+      expect(onClose).toHaveBeenCalledTimes(4);
+    });
   });
 
   it("ConceptHoverCard 待确认态支持补全并确认与忽略 Popconfirm", async () => {
@@ -596,10 +683,10 @@ describe("v3.13 W3: 阅读概念浮卡与文档右栏「本文概念」收敛", 
     expect(onMouseLeave).toHaveBeenCalledTimes(2);
   });
 
-  it("ConceptHoverCard 已确认态展示前 2 条核心要点，且无有效出处时不渲染空分隔线", async () => {
+  it("ConceptHoverCard 已确认态不展示核心要点或底部摘录，无匹配出处时不渲染移除按钮与空分隔线", async () => {
     const qc = createStaticQueryClient();
     const detailNoEvidence = buildKafkaConceptDetail({
-      keyPoints: ["超过重试上限转入", "顺序写盘与零拷贝", "第三条不应出现在浮卡"],
+      keyPoints: ["超过重试上限转入", "顺序写盘与零拷贝"],
     });
     const detailMutedEvidence: ConceptDetailResponse = {
       ...detailNoEvidence,
@@ -639,7 +726,7 @@ describe("v3.13 W3: 阅读概念浮卡与文档右栏「本文概念」收敛", 
       pinned: true,
     };
 
-    // 1) 无出处时展示前 2 条核心要点，且不渲染空 borderTop 分隔线
+    // 1) 无出处时仅展示简介，不渲染 hover-card-key-points、hover-card-remove-evidence-btn 与空 borderTop 分隔线
     qc.setQueryData(queryKeys.conceptDetail(KAFKA_CONCEPT_ID), detailNoEvidence);
     const { rerender } = render(
       <QueryClientProvider client={qc}>
@@ -663,16 +750,15 @@ describe("v3.13 W3: 阅读概念浮卡与文档右栏「本文概念」收敛", 
     );
 
     const card = await screen.findByTestId("concept-hover-card");
-    const keyPointsList = screen.getByTestId("hover-card-key-points");
-    expect(keyPointsList.querySelectorAll("li")).toHaveLength(2);
-    expect(card.textContent).toContain("超过重试上限转入");
-    expect(card.textContent).toContain("顺序写盘与零拷贝");
-    expect(card.textContent).not.toContain("第三条不应出现在浮卡");
+    expect(card.textContent).toContain("高吞吐分布式消息系统。");
+    expect(screen.queryByTestId("hover-card-key-points")).toBeNull();
+    expect(card.textContent).not.toContain("超过重试上限转入");
     expect(card.querySelector(".ant-tag")).toBeNull();
+    expect(screen.queryByTestId("hover-card-remove-evidence-btn")).toBeNull();
     expect(screen.queryByTestId("hover-evidence-container")).toBeNull();
     expect(card.innerHTML).not.toContain("border-top");
 
-    // 2) 虽有同文档同位置出处，但 HoverEvidence 判空返回 null 时同样不渲染空 borderTop 分隔线
+    // 2) 有同文档同位置出处但 hash 不一致：不渲染移除按钮；无 onManageEvidence 时不渲染空 borderTop 分隔线
     qc.setQueryData(queryKeys.conceptDetail(KAFKA_CONCEPT_ID), detailMutedEvidence);
     rerender(
       <QueryClientProvider client={qc}>
@@ -695,11 +781,38 @@ describe("v3.13 W3: 阅读概念浮卡与文档右栏「本文概念」收敛", 
       </QueryClientProvider>,
     );
     await waitFor(() => {
+      expect(screen.queryByTestId("hover-card-remove-evidence-btn")).toBeNull();
       expect(screen.queryByTestId("hover-evidence-container")).toBeNull();
       expect(screen.getByTestId("concept-hover-card").innerHTML).not.toContain("border-top");
     });
 
-    // 3) 有效出处时渲染带顶部分隔线的出处容器
+    // 3) 同上异常出处且提供 onManageEvidence 时渲染「核对出处」兜底按钮，仍无顶部移除按钮
+    const onManageEvidence = vi.fn();
+    rerender(
+      <QueryClientProvider client={qc}>
+        <AntApp>
+          <ToastApiBinding />
+          <ConceptHoverCard
+            target={target}
+            documentId="doc-1"
+            documentHash="sha256:doc-1"
+            line="通过 [[Apache Kafka]] 解耦"
+            concepts={[]}
+            onManageEvidence={onManageEvidence}
+            onMouseEnter={vi.fn()}
+            onMouseLeave={vi.fn()}
+            onClose={vi.fn()}
+            onOpenCertifiedDrawer={vi.fn()}
+            onOpenPendingDrawer={vi.fn()}
+            onOpenInGraph={vi.fn()}
+          />
+        </AntApp>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByTestId("hover-card-manage-evidence-btn")).toBeTruthy();
+    expect(screen.queryByTestId("hover-card-remove-evidence-btn")).toBeNull();
+
+    // 4) 有效出处时仅在顶部渲染 Unlink 图标按钮，底部不渲染摘录与空分隔线
     qc.setQueryData(queryKeys.conceptDetail(KAFKA_CONCEPT_ID), detailValidEvidence);
     rerender(
       <QueryClientProvider client={qc}>
@@ -718,6 +831,7 @@ describe("v3.13 W3: 阅读概念浮卡与文档右栏「本文概念」收敛", 
                 summary: "高吞吐分布式消息系统。",
               },
             ]}
+            onManageEvidence={onManageEvidence}
             onMouseEnter={vi.fn()}
             onMouseLeave={vi.fn()}
             onClose={vi.fn()}
@@ -728,8 +842,10 @@ describe("v3.13 W3: 阅读概念浮卡与文档右栏「本文概念」收敛", 
         </AntApp>
       </QueryClientProvider>,
     );
-    expect(await screen.findByTestId("hover-evidence-container")).toBeTruthy();
-    expect(screen.getByTestId("hover-card-remove-evidence-btn")).toBeTruthy();
+    expect(await screen.findByTestId("hover-card-remove-evidence-btn")).toBeTruthy();
+    expect(screen.queryByTestId("hover-evidence-container")).toBeNull();
+    expect(screen.queryByTestId("hover-evidence-excerpt")).toBeNull();
+    expect(screen.getByTestId("concept-hover-card").textContent).not.toContain("移除此条出处");
   });
 
   it("DocumentMentionedConceptsPanel 在 activeEntityKey 切换时重置展开态，且待确认悬停动作条底色与所在行一致", async () => {
@@ -807,5 +923,132 @@ describe("v3.13 W3: 阅读概念浮卡与文档右栏「本文概念」收敛", 
       </AntApp>,
     );
     expect(actionBar.style.backgroundColor).toBe(normalizeColor(token.colorFillTertiary));
+  });
+
+  it("已确认态移除出处 Popconfirm 打开时移出浮卡不误关，切词或关闭后重置", async () => {
+    const qc = createInteractiveQueryClient();
+    const detail: ConceptDetailResponse = {
+      ...buildKafkaConceptDetail(),
+      evidence: [
+        {
+          document_id: "doc-1",
+          relative_path: "notes/kafka.md",
+          content_hash: "sha256:doc-1",
+          locator: "L12",
+          excerpt: "通过 [[Apache Kafka]] 解耦",
+          source_exists: true,
+          source_status: "synced",
+        },
+      ],
+    };
+    const otherId = "00000000-0000-4000-8000-000000000099";
+    const otherDetail: ConceptDetailResponse = {
+      ...buildKafkaConceptDetail(),
+      concept: {
+        ...buildKafkaConceptDetail().concept,
+        id: otherId,
+        name: "消息队列",
+      },
+      evidence: [],
+    };
+    qc.setQueryData(queryKeys.conceptDetail(KAFKA_CONCEPT_ID), detail);
+    qc.setQueryData(queryKeys.conceptDetail(otherId), otherDetail);
+    vi.mocked(apiClient.getConceptDetail).mockImplementation(async (id) =>
+      id === otherId ? otherDetail : detail,
+    );
+
+    const onMouseLeave = vi.fn();
+    const user = userEvent.setup();
+    const targetA = {
+      entityKey: `certified::${KAFKA_CONCEPT_ID}`,
+      kind: "certified" as const,
+      ref: KAFKA_CONCEPT_ID,
+      lineNo: 12,
+      rect: { left: 100, top: 120, right: 180, bottom: 140 },
+      pinned: false,
+    };
+    const targetB = {
+      entityKey: `certified::${otherId}`,
+      kind: "certified" as const,
+      ref: otherId,
+      lineNo: 15,
+      rect: { left: 180, top: 140, right: 260, bottom: 160 },
+      pinned: false,
+    };
+    const concepts = [
+      {
+        id: KAFKA_CONCEPT_ID,
+        name: "Apache Kafka",
+        aliases: ["Kafka"],
+        summary: "高吞吐分布式消息系统。",
+      },
+      {
+        id: otherId,
+        name: "消息队列",
+        aliases: [],
+        summary: "异步解耦组件。",
+      },
+    ];
+
+    const { rerender } = render(
+      <QueryClientProvider client={qc}>
+        <AntApp>
+          <ToastApiBinding />
+          <ConceptHoverCard
+            target={targetA}
+            documentId="doc-1"
+            documentHash="sha256:doc-1"
+            line="通过 [[Apache Kafka]] 解耦"
+            concepts={concepts}
+            onMouseEnter={vi.fn()}
+            onMouseLeave={onMouseLeave}
+            onClose={vi.fn()}
+            onOpenCertifiedDrawer={vi.fn()}
+            onOpenPendingDrawer={vi.fn()}
+            onOpenInGraph={vi.fn()}
+          />
+        </AntApp>
+      </QueryClientProvider>,
+    );
+
+    const cardA = await screen.findByTestId("concept-hover-card");
+    await user.click(screen.getByTestId("hover-card-remove-evidence-btn"));
+    await screen.findByText("确认移除此处关联？");
+
+    // 确认弹窗打开时移出浮卡不触发 onMouseLeave
+    fireEvent.mouseLeave(cardA);
+    expect(onMouseLeave).not.toHaveBeenCalled();
+    expect(apiClient.getDocumentDetail).not.toHaveBeenCalled();
+    expect(apiClient.updateConcept).not.toHaveBeenCalled();
+
+    // 切词后 confirmOpen 重置，移出新浮卡恢复触发 onMouseLeave
+    rerender(
+      <QueryClientProvider client={qc}>
+        <AntApp>
+          <ToastApiBinding />
+          <ConceptHoverCard
+            target={targetB}
+            documentId="doc-1"
+            documentHash="sha256:doc-1"
+            line="使用 [[消息队列]] 缓冲"
+            concepts={concepts}
+            onMouseEnter={vi.fn()}
+            onMouseLeave={onMouseLeave}
+            onClose={vi.fn()}
+            onOpenCertifiedDrawer={vi.fn()}
+            onOpenPendingDrawer={vi.fn()}
+            onOpenInGraph={vi.fn()}
+          />
+        </AntApp>
+      </QueryClientProvider>,
+    );
+
+    const cardB = await screen.findByTestId("concept-hover-card");
+    await waitFor(() => {
+      expect(cardB.textContent).toContain("消息队列");
+    });
+    fireEvent.mouseLeave(cardB);
+    expect(onMouseLeave).toHaveBeenCalledTimes(1);
+    expect(apiClient.updateConcept).not.toHaveBeenCalled();
   });
 });

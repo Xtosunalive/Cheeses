@@ -7,7 +7,14 @@ import { Button, theme } from "antd";
 import { useState } from "react";
 import type { ExistingConceptOption } from "./SelectionToolbar";
 
-export function HoverEvidence({
+interface HoverEvidenceActionState {
+  readonly canRemove: boolean;
+  readonly isRemoving: boolean;
+  readonly removeEvidence: () => void;
+  readonly needsManageFallback: boolean;
+}
+
+export function useHoverEvidenceAction({
   detail,
   documentId,
   documentHash,
@@ -15,32 +22,61 @@ export function HoverEvidence({
   line,
   concepts,
   onClose,
-  onManage,
 }: {
-  detail: ConceptDetailResponse;
-  documentId: string;
-  documentHash?: string;
-  lineNo: number;
-  line: string;
-  concepts: ExistingConceptOption[];
-  onClose: () => void;
-  onManage?: (id: string) => void;
-}) {
-  const { token } = theme.useToken();
+  readonly detail?: ConceptDetailResponse;
+  readonly documentId: string;
+  readonly documentHash?: string;
+  readonly lineNo: number;
+  readonly line: string;
+  readonly concepts: ExistingConceptOption[];
+  readonly onClose: () => void;
+}): HoverEvidenceActionState {
   const queryClient = useQueryClient();
-  const [version] = useState(detail.file_sha256);
-  const { concept } = detail;
-  const matches = detail.evidence.filter(
-    (ev) => ev.document_id === documentId && ev.locator === `L${lineNo}`,
-  );
-  const terms = new Set([concept.name, ...concept.aliases].map(normalizeTerm));
-  const ambiguous = concepts.some(
-    (c) => c.id !== concept.id && [c.name, ...c.aliases].some((t) => terms.has(normalizeTerm(t))),
-  );
+  const sessionKey = detail ? `${documentId}:${detail.concept.id}:${lineNo}` : null;
+  const [capturedVersion, setCapturedVersion] = useState<{
+    readonly key: string;
+    readonly sha: string;
+  } | null>(() => (sessionKey && detail ? { key: sessionKey, sha: detail.file_sha256 } : null));
+
+  if (sessionKey && detail && capturedVersion?.key !== sessionKey) {
+    setCapturedVersion({ key: sessionKey, sha: detail.file_sha256 });
+  } else if (!sessionKey && capturedVersion !== null) {
+    setCapturedVersion(null);
+  }
+
+  const version = capturedVersion?.key === sessionKey ? capturedVersion.sha : detail?.file_sha256;
+  const concept = detail?.concept;
+  const matches = detail
+    ? detail.evidence.filter((ev) => ev.document_id === documentId && ev.locator === `L${lineNo}`)
+    : [];
+  const terms = concept
+    ? new Set([concept.name, ...concept.aliases].map(normalizeTerm))
+    : new Set<string>();
+  const ambiguous = concept
+    ? concepts.some(
+        (c) =>
+          c.id !== concept.id && [c.name, ...c.aliases].some((t) => terms.has(normalizeTerm(t))),
+      )
+    : false;
   const target = matches.length === 1 ? matches[0] : undefined;
+  const hasMatches = matches.length > 0;
+  const canRemove = Boolean(
+    detail &&
+      concept &&
+      target &&
+      documentHash === target.content_hash &&
+      target.source_exists &&
+      target.can_open_source !== false &&
+      version === detail.file_sha256 &&
+      Boolean(line) &&
+      target.excerpt.trim() === line &&
+      !ambiguous &&
+      concepts.some((c) => c.id === concept.id),
+  );
+
   const remove = useMutation({
     mutationFn: async () => {
-      if (!target) throw new Error();
+      if (!target || !concept || !version) throw new Error();
       const { document_id, locator, excerpt } = target;
       const current = await apiClient.getDocumentDetail(document_id, {
         ifMatch: target.content_hash,
@@ -71,55 +107,47 @@ export function HoverEvidence({
       toast.error(err instanceof ApiClientError ? err.message : "请刷新后核对出处，未移除。");
     },
   });
-  if (!matches.length) return null;
-  const borderStyle = { borderTop: `1px solid ${token.colorBorderSecondary}` };
-  if (
-    !target ||
-    documentHash !== target.content_hash ||
-    !target.source_exists ||
-    target.can_open_source === false ||
-    version !== detail.file_sha256 ||
-    !line ||
-    target.excerpt.trim() !== line ||
-    ambiguous ||
-    !concepts.some((c) => c.id === concept.id)
-  ) {
-    return onManage ? (
-      <div className="pt-2" style={borderStyle} data-testid="hover-evidence-container">
-        <Button
-          size="small"
-          data-testid="hover-card-manage-evidence-btn"
-          onClick={() => {
-            onClose();
-            onManage(concept.id);
-          }}
-        >
-          核对出处
-        </Button>
-      </div>
-    ) : null;
-  }
+
+  return {
+    canRemove,
+    isRemoving: remove.isPending,
+    removeEvidence: () => {
+      if (canRemove && !remove.isPending) {
+        remove.mutate();
+      }
+    },
+    needsManageFallback: hasMatches && !canRemove,
+  };
+}
+
+export function HoverEvidence({
+  conceptId,
+  needsManageFallback,
+  onClose,
+  onManage,
+}: {
+  readonly conceptId: string;
+  readonly needsManageFallback: boolean;
+  readonly onClose: () => void;
+  readonly onManage?: (id: string) => void;
+}) {
+  const { token } = theme.useToken();
+  if (!needsManageFallback || !onManage) return null;
   return (
     <div
-      className="flex w-full min-w-0 flex-col items-start gap-1 pt-2"
-      style={borderStyle}
+      className="pt-2"
+      style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}
       data-testid="hover-evidence-container"
     >
-      <div
-        className="max-h-28 w-full overflow-auto break-words"
-        data-testid="hover-evidence-excerpt"
-      >
-        {target.locator}　{target.excerpt}
-      </div>
       <Button
         size="small"
-        type="text"
-        danger
-        loading={remove.isPending}
-        onClick={() => remove.mutate()}
-        data-testid="hover-card-remove-evidence-btn"
+        data-testid="hover-card-manage-evidence-btn"
+        onClick={() => {
+          onClose();
+          onManage(conceptId);
+        }}
       >
-        移除此条出处
+        核对出处
       </Button>
     </div>
   );
