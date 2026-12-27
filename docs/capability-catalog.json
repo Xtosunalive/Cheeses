@@ -1513,6 +1513,7 @@
         "apps/server/src/core/concept-evidence-paths.ts",
         "packages/shared/src/api/concept-freshness.ts",
         "apps/server/src/domains/ontology/evidence-freshness-pure.ts",
+        "apps/server/src/domains/ontology/evidence-anchor-cache.ts",
         "apps/server/src/domains/ontology/evidence-freshness-service.ts"
       ],
       "tests": [
@@ -1522,6 +1523,7 @@
         "apps/server/test/api/pending-evidence-path-refresh.test.ts",
         "apps/server/test/api/evidence-pruning.test.ts",
         "apps/server/test/domains/ontology/evidence-freshness-pure.test.ts",
+        "apps/server/test/domains/ontology/v314-w1-read-time-anchoring.test.ts",
         "apps/server/test/api/v311-w2-evidence-freshness.test.ts"
       ],
       "contracts": [

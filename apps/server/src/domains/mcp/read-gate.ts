@@ -1,6 +1,4 @@
 import {
-  MCP_CONTENT_TRUST_UNTRUSTED,
-  MCP_SOURCE_TYPE_USER_NOTE,
   type McpCheckReadinessOutput,
   type McpGetConceptEvidenceOutput,
   type McpGetConceptOutput,
@@ -12,7 +10,12 @@ import {
   SPEC_VERSION,
 } from "@cheeses/shared";
 import type { ReadModelStore, RuntimeConcept } from "../../core/read-model.js";
-import { computeMcpConceptFreshness, computeMcpEvidenceFreshness } from "./freshness-projection.js";
+import {
+  buildMcpSourceExcerptFound,
+  computeMcpConceptFreshness,
+  findMcpEvidenceByLocator,
+  toMcpEvidenceItem,
+} from "./freshness-projection.js";
 import {
   type McpAuditIdentity,
   McpAuditWriter,
@@ -269,12 +272,7 @@ export class McpReadGate {
     return {
       status: "FOUND",
       concept_id: record.concept.id,
-      evidence: visibleEvidence.map((entry) => ({
-        ...entry,
-        freshness: computeMcpEvidenceFreshness(this.store, entry),
-        content_trust: MCP_CONTENT_TRUST_UNTRUSTED,
-        source_type: MCP_SOURCE_TYPE_USER_NOTE,
-      })),
+      evidence: visibleEvidence.map((entry) => toMcpEvidenceItem(this.store, entry)),
       correlation_id: resolveMcpCorrelationId(),
     };
   }
@@ -287,10 +285,16 @@ export class McpReadGate {
   ): Promise<McpGetSourceExcerptOutput> {
     const startedAt = Date.now();
     const record = this.findAuthorizedConcept(input.concept_id);
-    const evidence = record?.concept.evidence.find(
-      (entry) => entry.document_id === input.document_id && entry.locator === input.locator,
-    );
-    if (!record || !evidence) {
+    const matched = record
+      ? findMcpEvidenceByLocator(
+          this.store,
+          record.concept.evidence,
+          input.document_id,
+          input.locator,
+        )
+      : undefined;
+    const evidence = matched?.evidence;
+    if (!record || !matched || !evidence) {
       // 概念未授权或定位不对应任何真实证据条目：统一 NOT_FOUND + 审计 blocked（EC-15）。
       this.audit(
         identity,
@@ -317,35 +321,21 @@ export class McpReadGate {
       return buildMcpNotFoundResult();
     }
 
-    const line = Number(evidence.locator.slice(1));
-    // ADR-094 / AC-R19-01：摘录一律取确认时落盘快照（绝不重读原文正文，零文件访问）；
-    // drifted 仍由文件哈希状态比对得出（store 文档同步态投影）。
-    const runtimeDoc = this.store.getDocumentById(evidence.document_id);
-    const drifted = runtimeDoc?.document.status === "drifted";
-    const freshness = computeMcpEvidenceFreshness(this.store, evidence);
+    const result = buildMcpSourceExcerptFound(
+      this.store,
+      record,
+      matched,
+      resolveMcpCorrelationId(),
+    );
     this.audit(
       identity,
       "get_source_excerpt",
       startedAt,
       "ok",
       [record.concept.id, evidence.document_id],
-      `快照摘录 ${evidence.locator}（drifted=${drifted}）`,
+      `快照摘录 ${result.resolved_locator ?? evidence.locator}（drifted=${result.drifted}）`,
     );
-    return {
-      status: "FOUND",
-      concept_id: record.concept.id,
-      document_id: evidence.document_id,
-      locator: evidence.locator,
-      excerpt: evidence.excerpt,
-      relative_path: evidence.relative_path,
-      line,
-      drifted,
-      freshness,
-      ontology_version: record.concept.ontology_version,
-      content_trust: MCP_CONTENT_TRUST_UNTRUSTED,
-      source_type: MCP_SOURCE_TYPE_USER_NOTE,
-      correlation_id: resolveMcpCorrelationId(),
-    };
+    return result;
   }
 
   // --- 审计（契约 06 §5.2 ai_audit_logs：仅 ID 与脱敏摘要，绝不写原文正文） ---

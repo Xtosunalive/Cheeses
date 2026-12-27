@@ -193,6 +193,8 @@ export type McpGetConceptRelationsOutput = z.infer<typeof McpGetConceptRelations
 
 export const McpEvidenceItemSchema = EvidenceSchema.extend({
   freshness: EvidenceFreshnessStatusSchema.optional(),
+  /** v3.14（ADR-134）：读时内容寻址解析出的最新行号定位（旧 locator 保留作初始位置提示）。 */
+  resolved_locator: z.string().optional(),
   content_trust: z.literal(MCP_CONTENT_TRUST_UNTRUSTED),
   source_type: z.literal(MCP_SOURCE_TYPE_USER_NOTE),
 });
@@ -236,6 +238,8 @@ export const McpGetSourceExcerptOutputSchema = z.union([
     concept_id: z.string().min(1),
     document_id: z.string().min(1),
     locator: z.string().min(1),
+    /** v3.14（ADR-134）：读时内容寻址解析出的最新行号定位（旧 locator 保留作初始位置提示）。 */
+    resolved_locator: z.string().optional(),
     /** 原文片段（仅按真实 `evidence[]` 返回，绝不越出证据坐标）。 */
     excerpt: z.string(),
     /** 证据所在文档的库内相对路径。 */

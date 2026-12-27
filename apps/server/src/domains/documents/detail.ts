@@ -95,6 +95,9 @@ export function getDocumentDetailCore(
       pendingConcepts: store.listPendingConcepts(auth),
       ignorePaths,
       resolveDoc: (docId) => store.getDocumentById(docId)?.document,
+      store,
+      actor: auth,
+      contentMarkdown,
     });
 
   // v1.3（ADR-073）：「所属知识域」节与前台 AI 策略预告——每次请求现读最新本体/概念/策略
