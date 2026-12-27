@@ -217,12 +217,20 @@ describe("SPEC shell, graph and toast-era notification contracts", () => {
     expect(html).toContain(
       'data-node-id="n1" data-node-name="Apache Kafka" data-is-center="false" data-dimmed="false"',
     );
+    expect(html).toContain('data-selected="true"');
     expect(html).toContain(
       'data-node-id="n2" data-node-name="死信队列" data-is-center="false" data-dimmed="false"',
     );
     expect(html).toContain(
       'data-node-id="n3" data-node-name="独立孤立概念" data-is-center="false" data-dimmed="true"',
     );
+    // 选中节点采用黑白反转高对比（fill=colorPrimary，文字 fill=colorBgContainer）
+    const selectedNodeSection = html.slice(html.indexOf('data-node-id="n1"'));
+    const rectFill = selectedNodeSection.match(/<rect[^>]*fill="([^"]+)"/)?.[1];
+    const textFill = selectedNodeSection.match(/<text[^>]*fill="([^"]+)"/)?.[1];
+    expect(rectFill).toBeTruthy();
+    expect(textFill).toBeTruthy();
+    expect(rectFill).not.toBe(textFill);
   });
 
   it("ConceptsOverview v1.2 renders the capsule control bar and group-card grid with mini cards (no metric strips, no status text, no 更多 N 个)", () => {

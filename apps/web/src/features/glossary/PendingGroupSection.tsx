@@ -112,7 +112,7 @@ export function PendingGroupSection({
         background: token.colorBgContainer,
       }}
     >
-      {cards.map((card) => {
+      {cards.map((card, index) => {
         const key = card.pending_key ?? card.id;
         return (
           <ConceptCompactRow
@@ -123,6 +123,7 @@ export function PendingGroupSection({
             onToggleSelect={handleToggleOne}
             onOpen={() => onOpenCard(card)}
             busy={busy}
+            showDivider={index > 0}
           />
         );
       })}

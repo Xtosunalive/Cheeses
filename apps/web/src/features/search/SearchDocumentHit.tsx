@@ -1,6 +1,7 @@
 import type { SearchDocumentHit as SearchDocumentHitData } from "@cheeses/shared";
 import { Typography, theme } from "antd";
 import { FileText } from "lucide-react";
+import { useState } from "react";
 
 export interface SearchDocumentHitProps {
   hit: SearchDocumentHitData;
@@ -19,16 +20,21 @@ function parseLocatorLine(locator?: string): number | undefined {
  */
 export function SearchDocumentHit({ hit, onOpenDocument }: SearchDocumentHitProps) {
   const { token } = theme.useToken();
+  const [hovered, setHovered] = useState(false);
   const lineNo = parseLocatorLine(hit.locator);
 
   return (
     <button
       type="button"
       onClick={() => onOpenDocument(hit.id, lineNo)}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocus={() => setHovered(true)}
+      onBlur={() => setHovered(false)}
       className="flex w-full cursor-pointer flex-col gap-1 rounded-[10px] px-4 py-3 text-left transition-colors"
       style={{
-        background: token.colorBgContainer,
-        border: `1px solid ${token.colorBorderSecondary}`,
+        background: hovered ? token.colorFillQuaternary : token.colorBgContainer,
+        border: `1px solid ${hovered ? token.colorBorder : token.colorBorderSecondary}`,
       }}
       data-testid={`search-document-hit-${hit.id}`}
     >
@@ -45,10 +51,11 @@ export function SearchDocumentHit({ hit, onOpenDocument }: SearchDocumentHitProp
         </div>
         {hit.locator ? (
           <span
-            className="micro shrink-0 rounded px-1.5 py-0.5 font-mono"
+            className="micro shrink-0 rounded px-1.5 py-0.5 font-mono tabular-nums"
             style={{
-              background: token.colorFillQuaternary,
+              background: token.colorBgContainer,
               color: token.colorTextTertiary,
+              border: `1px solid ${token.colorBorderSecondary}`,
             }}
           >
             {hit.locator}

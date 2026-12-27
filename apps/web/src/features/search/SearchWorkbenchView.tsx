@@ -58,8 +58,11 @@ export function SearchWorkbenchView({
           style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}
         >
           <SemanticPageTitle title="搜索" />
-          <div className="mx-auto flex w-full max-w-[920px] flex-wrap items-center gap-3">
-            <div className="min-w-[260px] flex-1">
+          <div
+            className="mx-auto flex w-full max-w-[920px] flex-wrap items-center gap-2.5"
+            data-testid="search-workbench-toolbar"
+          >
+            <div className="min-w-[240px] flex-1">
               <Input
                 allowClear
                 value={wb.query}
@@ -71,32 +74,37 @@ export function SearchWorkbenchView({
               />
             </div>
 
-            <Segmented<SearchScopeTab>
-              value={wb.scope}
-              onChange={(value) => wb.setScope(value)}
-              options={[
-                { label: "全部", value: "all" },
-                { label: "文档", value: "documents" },
-                { label: "原段", value: "passages" },
-                { label: "概念", value: "concepts" },
-              ]}
-              data-testid="search-scope-segmented"
-            />
+            <div
+              className="flex max-w-full shrink-0 items-center gap-3"
+              data-testid="search-workbench-controls"
+            >
+              <Segmented<SearchScopeTab>
+                value={wb.scope}
+                onChange={(value) => wb.setScope(value)}
+                options={[
+                  { label: "全部", value: "all" },
+                  { label: "文档", value: "documents" },
+                  { label: "原段", value: "passages" },
+                  { label: "概念", value: "concepts" },
+                ]}
+                data-testid="search-scope-segmented"
+              />
 
-            <Tooltip title="教程类原段排到最前，不做筛选" trigger={["hover", "focus"]}>
-              <div className="flex items-center gap-2">
-                <span className="micro" style={{ color: token.colorTextSecondary }}>
-                  找教程
-                </span>
-                <Switch
-                  size="small"
-                  checked={wb.tutorialMode}
-                  onChange={wb.setTutorialMode}
-                  aria-label="找教程优先"
-                  data-testid="search-tutorial-switch"
-                />
-              </div>
-            </Tooltip>
+              <Tooltip title="教程类原段排到最前，不做筛选" trigger={["hover", "focus"]}>
+                <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
+                  <span className="micro" style={{ color: token.colorTextSecondary }}>
+                    找教程
+                  </span>
+                  <Switch
+                    size="small"
+                    checked={wb.tutorialMode}
+                    onChange={wb.setTutorialMode}
+                    aria-label="找教程优先"
+                    data-testid="search-tutorial-switch"
+                  />
+                </div>
+              </Tooltip>
+            </div>
           </div>
         </div>
 

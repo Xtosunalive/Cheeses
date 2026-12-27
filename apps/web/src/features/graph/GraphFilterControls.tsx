@@ -4,7 +4,9 @@ import {
   RELATION_TYPE_DISPLAY_NAMES,
   type RelationType,
 } from "@cheeses/shared";
-import { Select, theme } from "antd";
+import { Button, Select, Tooltip, theme } from "antd";
+import { Maximize2, ZoomIn, ZoomOut } from "lucide-react";
+import { MAX_GRAPH_ZOOM, MIN_GRAPH_ZOOM } from "./graph-canvas-helpers";
 
 export interface GraphFilterControlsProps {
   certifiedOptions: ConceptCard[];
@@ -12,11 +14,15 @@ export interface GraphFilterControlsProps {
   relationType?: RelationType;
   onUpdateGraphRoute: (params: { centerId?: string; relationType?: RelationType }) => void;
   onSelectCenter: (centerId: string | undefined) => void;
+  zoom?: number;
+  onZoomIn?: () => void;
+  onZoomOut?: () => void;
+  onZoomReset?: () => void;
 }
 
 /**
- * 图谱工具区基础筛选（中心概念 + 关系类型，自 GraphView 拆出守单文件 ≤ 400 行红线）：
- * 与 GraphM25Controls（连通分量 / 远簇提示）并列于同一玻璃化工具条（契约 07 §三.10）。
+ * 图谱工具区筛选与缩放条（中心概念 + 关系类型 + 缩放/复位）：
+ * 锁定单行紧凑布局与固定控件宽度，确保悬浮胶囊筛选栏不折行。
  */
 export function GraphFilterControls({
   certifiedOptions,
@@ -24,17 +30,21 @@ export function GraphFilterControls({
   relationType,
   onUpdateGraphRoute,
   onSelectCenter,
+  zoom = 1,
+  onZoomIn,
+  onZoomOut,
+  onZoomReset,
 }: GraphFilterControlsProps) {
   const { token } = theme.useToken();
 
   return (
-    <>
-      <div className="flex items-center gap-2">
-        <span className="shrink-0 font-medium" style={{ color: token.colorTextTertiary }}>
+    <div className="flex flex-nowrap items-center gap-2 whitespace-nowrap">
+      <div className="flex shrink-0 items-center gap-1.5">
+        <span className="micro shrink-0 font-medium" style={{ color: token.colorTextTertiary }}>
           中心概念
         </span>
         <Select<string>
-          size="middle"
+          size="small"
           showSearch
           optionFilterProp="searchText"
           value={resolvedCenterId ?? ""}
@@ -43,7 +53,8 @@ export function GraphFilterControls({
             onUpdateGraphRoute({ centerId: nextId, relationType });
             onSelectCenter(nextId);
           }}
-          className="w-[196px]"
+          className="w-[168px] shrink-0"
+          aria-label="中心概念"
           options={[
             {
               value: "",
@@ -64,7 +75,7 @@ export function GraphFilterControls({
                 {option.data.label}
               </div>
               {option.data.summary ? (
-                <div className="truncate" style={{ color: token.colorTextTertiary }}>
+                <div className="micro truncate" style={{ color: token.colorTextTertiary }}>
                   {option.data.summary}
                 </div>
               ) : null}
@@ -75,12 +86,12 @@ export function GraphFilterControls({
         />
       </div>
 
-      <div className="flex items-center gap-2">
-        <span className="shrink-0 font-medium" style={{ color: token.colorTextTertiary }}>
+      <div className="flex shrink-0 items-center gap-1.5">
+        <span className="micro shrink-0 font-medium" style={{ color: token.colorTextTertiary }}>
           关系类型
         </span>
         <Select<string>
-          size="middle"
+          size="small"
           value={relationType ?? ""}
           onChange={(val) => {
             const nextRel = (val || undefined) as RelationType | undefined;
@@ -89,7 +100,8 @@ export function GraphFilterControls({
               relationType: nextRel,
             });
           }}
-          className="w-[144px]"
+          className="w-[116px] shrink-0"
+          aria-label="关系类型"
           options={[
             { value: "", label: "全部" },
             ...RELATION_TYPES.map((typeKey) => ({
@@ -100,6 +112,47 @@ export function GraphFilterControls({
           data-testid="graph-relation-filter"
         />
       </div>
-    </>
+
+      {onZoomIn && onZoomOut && onZoomReset ? (
+        <div
+          className="flex shrink-0 items-center gap-1 pl-2"
+          style={{ borderLeft: `1px solid ${token.colorBorderSecondary}` }}
+        >
+          <Tooltip title="放大" trigger={["hover", "focus"]}>
+            <Button
+              size="small"
+              type="text"
+              icon={<ZoomIn aria-hidden="true" />}
+              aria-label="放大"
+              disabled={zoom >= MAX_GRAPH_ZOOM}
+              onClick={onZoomIn}
+              data-testid="graph-zoom-in"
+            />
+          </Tooltip>
+          <Tooltip title="缩小" trigger={["hover", "focus"]}>
+            <Button
+              size="small"
+              type="text"
+              icon={<ZoomOut aria-hidden="true" />}
+              aria-label="缩小"
+              disabled={zoom <= MIN_GRAPH_ZOOM}
+              onClick={onZoomOut}
+              data-testid="graph-zoom-out"
+            />
+          </Tooltip>
+          <Tooltip title="复位视图" trigger={["hover", "focus"]}>
+            <Button
+              size="small"
+              type="text"
+              icon={<Maximize2 aria-hidden="true" />}
+              aria-label="复位视图"
+              disabled={zoom === 1}
+              onClick={onZoomReset}
+              data-testid="graph-zoom-reset"
+            />
+          </Tooltip>
+        </div>
+      ) : null}
+    </div>
   );
 }

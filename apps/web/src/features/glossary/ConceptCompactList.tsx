@@ -61,10 +61,11 @@ export function ConceptCompactList({
               background: token.colorBgContainer,
             }}
           >
-            {visibleItems.map((card) => (
+            {visibleItems.map((card, index) => (
               <ConceptCompactRow
                 key={resolveConceptCardKey(card)}
                 card={card}
+                showDivider={index > 0}
                 onOpen={() => onOpenCard(card)}
               />
             ))}

@@ -67,10 +67,7 @@ function PassageCardHeader({
         <span
           className="micro rounded px-1.5 py-0.5 font-medium"
           style={{
-            background:
-              passage.match_mode === "scattered"
-                ? token.colorFillQuaternary
-                : token.colorFillSecondary,
+            background: token.colorFillQuaternary,
             color: passage.match_mode === "scattered" ? token.colorTextSecondary : token.colorText,
             border: `1px solid ${token.colorBorderSecondary}`,
           }}
@@ -82,7 +79,7 @@ function PassageCardHeader({
           <span
             className="micro rounded px-1.5 py-0.5"
             style={{
-              background: token.colorFillQuaternary,
+              background: token.colorBgContainer,
               color: token.colorTextSecondary,
               border: `1px dashed ${token.colorBorder}`,
             }}
@@ -94,8 +91,9 @@ function PassageCardHeader({
         <span
           className="micro rounded px-1.5 py-0.5"
           style={{
-            background: token.colorFillQuaternary,
+            background: token.colorBgContainer,
             color: token.colorTextTertiary,
+            border: `1px solid ${token.colorBorderSecondary}`,
           }}
         >
           {kindLabel}
@@ -137,6 +135,59 @@ function PassageContextSnippet({
           {item.content}
         </div>
       ))}
+    </div>
+  );
+}
+
+function PassageFooterActions({
+  passageId,
+  contextExpanded,
+  followupsExpanded,
+  followupCount,
+  onToggleContext,
+  onToggleFollowups,
+}: {
+  passageId: string;
+  contextExpanded: boolean;
+  followupsExpanded: boolean;
+  followupCount: number;
+  onToggleContext: () => void;
+  onToggleFollowups: () => void;
+}) {
+  const { token } = theme.useToken();
+  return (
+    <div
+      className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-2.5"
+      style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <Tooltip title={contextExpanded ? "收起上下文" : "展开上下文"} trigger={["hover", "focus"]}>
+          <Button
+            size="small"
+            type="text"
+            icon={contextExpanded ? <ChevronUp /> : <ChevronDown />}
+            aria-label={contextExpanded ? "收起上下文" : "展开上下文"}
+            onClick={(event) => {
+              event.stopPropagation();
+              onToggleContext();
+            }}
+            data-testid={`passage-expand-context-${passageId}`}
+          />
+        </Tooltip>
+
+        <Button
+          size="small"
+          type="text"
+          icon={<GitBranch />}
+          onClick={(event) => {
+            event.stopPropagation();
+            onToggleFollowups();
+          }}
+          data-testid={`passage-toggle-followups-${passageId}`}
+        >
+          {followupsExpanded ? "收起后续记录" : `后续记录 ${followupCount}`}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -205,8 +256,8 @@ export function SearchPassageCard({
     <article
       className="rounded-[10px] p-4 transition-colors duration-150"
       style={{
-        background: selected ? token.colorPrimaryBg : token.colorBgContainer,
-        border: `1px solid ${selected ? token.colorPrimaryBorder : token.colorBorderSecondary}`,
+        background: selected ? token.colorFillQuaternary : token.colorBgContainer,
+        border: `1px solid ${selected ? token.colorBorder : token.colorBorderSecondary}`,
       }}
       data-testid={`search-passage-card-${passage.passage_id}`}
     >
@@ -249,44 +300,14 @@ export function SearchPassageCard({
         />
       ) : null}
 
-      <div
-        className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-2.5"
-        style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}
-      >
-        <div className="flex flex-wrap items-center gap-2">
-          <Tooltip
-            title={contextExpanded ? "收起上下文" : "展开上下文"}
-            trigger={["hover", "focus"]}
-          >
-            <Button
-              size="small"
-              type="text"
-              icon={contextExpanded ? <ChevronUp /> : <ChevronDown />}
-              aria-label={contextExpanded ? "收起上下文" : "展开上下文"}
-              onClick={(event) => {
-                event.stopPropagation();
-                void handleToggleContext();
-              }}
-              data-testid={`passage-expand-context-${passage.passage_id}`}
-            />
-          </Tooltip>
-
-          <Button
-            size="small"
-            type="text"
-            icon={<GitBranch />}
-            onClick={(event) => {
-              event.stopPropagation();
-              void handleToggleFollowups();
-            }}
-            data-testid={`passage-toggle-followups-${passage.passage_id}`}
-          >
-            {followupsExpanded
-              ? "收起后续记录"
-              : `后续记录 ${passage.followup_count ?? followups.length}`}
-          </Button>
-        </div>
-      </div>
+      <PassageFooterActions
+        passageId={passage.passage_id}
+        contextExpanded={contextExpanded}
+        followupsExpanded={followupsExpanded}
+        followupCount={passage.followup_count ?? followups.length}
+        onToggleContext={() => void handleToggleContext()}
+        onToggleFollowups={() => void handleToggleFollowups()}
+      />
 
       {followupsExpanded ? (
         <SearchPassageFollowups

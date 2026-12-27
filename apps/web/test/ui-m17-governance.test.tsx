@@ -132,6 +132,9 @@ describe("v2.0 M17 协同治理与增量轮询前端单测", () => {
     renderWithProviders(<ProposalsInboxView />);
 
     expect(await screen.findByTestId("my-proposal-item-prop-1")).not.toBeNull();
+    expect(screen.getByTestId("my-proposal-item-prop-1").textContent).toContain("中风险");
+    expect(screen.getByTestId("my-proposal-item-prop-1").textContent).not.toContain("·");
+    expect(screen.getByTestId("my-proposal-item-prop-1").querySelector(".ant-tag")).toBeNull();
     await user.click(screen.getByTestId("btn-withdraw-prop-1"));
 
     await waitFor(() => {
@@ -139,7 +142,11 @@ describe("v2.0 M17 协同治理与增量轮询前端单测", () => {
     });
 
     await user.click(screen.getByTestId("tab-steward-queue"));
-    expect(await screen.findByTestId("steward-proposal-item-prop-2")).not.toBeNull();
+    const stewardItem = await screen.findByTestId("steward-proposal-item-prop-2");
+    expect(stewardItem).not.toBeNull();
+    expect(stewardItem.textContent).toContain("中风险");
+    expect(stewardItem.textContent).not.toContain("·");
+    expect(stewardItem.querySelector(".ant-tag")).toBeNull();
   });
 
   it("ProposalReviewDrawer 支持 Steward 批准与驳回，并在 superseded 时拦截审批", async () => {
@@ -156,7 +163,15 @@ describe("v2.0 M17 协同治理与增量轮询前端单测", () => {
       <ProposalReviewDrawer proposal={STEWARD_PROPOSAL} mode="steward" onClose={onClose} />,
     );
 
-    expect(await screen.findByTestId("proposal-review-drawer")).not.toBeNull();
+    const drawer = await screen.findByTestId("proposal-review-drawer");
+    expect(drawer).not.toBeNull();
+    expect(drawer.textContent).toContain("变更前");
+    expect(drawer.textContent).toContain("旧简介");
+    expect(drawer.textContent).toContain("变更后");
+    expect(drawer.textContent).toContain("实时计算引擎");
+    expect(screen.getByTestId("proposal-drawer-risk-tier").textContent).toBe("中风险");
+    expect(drawer.querySelector(".ant-tag")).toBeNull();
+
     await user.type(screen.getByTestId("proposal-review-comment"), "同意合并");
     await user.click(screen.getByTestId("btn-approve-proposal"));
 
@@ -175,6 +190,9 @@ describe("v2.0 M17 协同治理与增量轮询前端单测", () => {
       </QueryClientProvider>,
     );
     await user.click(screen.getByTestId("btn-reject-proposal"));
+    // 驳回需经 Popconfirm 二次确认，取消前不发请求
+    expect(apiClient.rejectGovernanceProposal).not.toHaveBeenCalled();
+    await user.click(await screen.findByRole("button", { name: /确认驳回/ }));
     await waitFor(() => {
       expect(apiClient.rejectGovernanceProposal).toHaveBeenCalledWith("prop-2", {
         comment: "同意合并",

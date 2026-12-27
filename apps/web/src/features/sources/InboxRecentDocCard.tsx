@@ -54,16 +54,19 @@ export function InboxRecentDocCard({
       onMouseLeave={() => setHovered(false)}
       onFocus={() => setHovered(true)}
       onBlur={() => setHovered(false)}
-      className="cursor-pointer rounded-[10px] p-4 transition-colors"
-      style={{ background: hovered ? token.colorFillQuaternary : undefined }}
+      className="cursor-pointer rounded-[10px] px-4 py-3 transition-colors"
+      style={{
+        background: hovered ? token.colorFillQuaternary : token.colorBgContainer,
+        border: `1px solid ${hovered ? token.colorBorder : token.colorBorderSecondary}`,
+      }}
       data-testid="recent-doc-card"
       data-doc-path={item.relative_path}
     >
-      <div className="flex items-center justify-between gap-2">
-        <span className="truncate font-medium" style={{ color: token.colorText }}>
+      <div className="flex items-center justify-between gap-3">
+        <span className="min-w-0 flex-1 truncate font-medium" style={{ color: token.colorText }}>
           {displayFileName(item.title)}
         </span>
-        <span className="flex shrink-0 items-center gap-2">
+        <span className="flex max-w-[55%] shrink-0 items-center gap-2">
           <span className="truncate font-mono micro" style={{ color: token.colorTextTertiary }}>
             {displayFileName(item.relative_path)}
           </span>
@@ -71,7 +74,7 @@ export function InboxRecentDocCard({
         </span>
       </div>
       {snippet ? (
-        <p className="m-0 mt-2 line-clamp-2 micro" style={{ color: token.colorTextTertiary }}>
+        <p className="m-0 mt-1.5 line-clamp-2 micro" style={{ color: token.colorTextTertiary }}>
           {snippet}
         </p>
       ) : null}
@@ -84,13 +87,14 @@ export function InboxRecentDocCard({
                 key={pillKey ?? concept.name}
                 className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 micro"
                 style={{
-                  background: token.colorFillQuaternary,
+                  background: token.colorBgContainer,
                   color: token.colorTextSecondary,
+                  border: `1px solid ${token.colorBorderSecondary}`,
                 }}
               >
                 <span
                   aria-hidden="true"
-                  className="h-2 w-2 rounded-full"
+                  className="h-1.5 w-1.5 shrink-0 rounded-full"
                   style={{
                     background:
                       concept.kind === "certified" ? token.colorSuccess : token.colorWarning,

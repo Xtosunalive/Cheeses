@@ -5,7 +5,7 @@ import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import type { DocumentDetailResponse, PassageRecord } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Alert, Button, Spin, Tag, Tooltip, Typography, theme } from "antd";
+import { Alert, Button, Spin, Tooltip, Typography, theme } from "antd";
 import { ArrowUpRight, X } from "lucide-react";
 import { PassageSummaryCollapse } from "./PassageSummaryCollapse";
 import { PASSAGE_KIND_LABELS } from "./search-workbench-helpers";
@@ -96,8 +96,9 @@ function PassageMetaSection({ passage }: { passage: PassageRecord }) {
         <span
           className="rounded px-1.5 py-0.5 tabular-nums"
           style={{
-            background: token.colorFillQuaternary,
+            background: token.colorBgContainer,
             color: token.colorTextSecondary,
+            border: `1px solid ${token.colorBorderSecondary}`,
           }}
         >
           {passage.event_date ?? "日期未知"}
@@ -105,8 +106,9 @@ function PassageMetaSection({ passage }: { passage: PassageRecord }) {
         <span
           className="rounded px-1.5 py-0.5"
           style={{
-            background: token.colorFillQuaternary,
+            background: token.colorBgContainer,
             color: token.colorTextSecondary,
+            border: `1px solid ${token.colorBorderSecondary}`,
           }}
         >
           {PASSAGE_KIND_LABELS[passage.passage_kind]}
@@ -114,8 +116,9 @@ function PassageMetaSection({ passage }: { passage: PassageRecord }) {
         <span
           className="rounded px-1.5 py-0.5"
           style={{
-            background: token.colorFillSecondary,
+            background: token.colorBgContainer,
             color: token.colorText,
+            border: `1px solid ${token.colorBorderSecondary}`,
           }}
         >
           {matchLabel}
@@ -124,7 +127,7 @@ function PassageMetaSection({ passage }: { passage: PassageRecord }) {
           <span
             className="rounded px-1.5 py-0.5"
             style={{
-              background: token.colorFillQuaternary,
+              background: token.colorBgContainer,
               color: token.colorTextSecondary,
               border: `1px dashed ${token.colorBorder}`,
             }}
@@ -181,9 +184,17 @@ function PassageDocumentDetails({
         <SidePanelSection title="原文标签" count={sourceTags.length} variant="flush">
           <div className="flex flex-wrap gap-1.5" data-testid="passage-preview-source-tags">
             {sourceTags.map((tag) => (
-              <Tag key={tag} style={{ marginInlineEnd: 0 }}>
+              <span
+                key={tag}
+                className="micro rounded px-1.5 py-0.5"
+                style={{
+                  background: token.colorBgContainer,
+                  color: token.colorTextSecondary,
+                  border: `1px solid ${token.colorBorderSecondary}`,
+                }}
+              >
                 #{tag}
-              </Tag>
+              </span>
             ))}
           </div>
         </SidePanelSection>
@@ -226,7 +237,17 @@ function PassageDocumentDetails({
                     </span>
                   )}
                   {item.kind === "pending" ? (
-                    <Tag style={{ marginInlineEnd: 0 }}>待确认</Tag>
+                    <span
+                      className="micro inline-flex shrink-0 items-center gap-1.5"
+                      style={{ color: token.colorTextSecondary }}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="h-1.5 w-1.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: token.colorWarning }}
+                      />
+                      待确认
+                    </span>
                   ) : null}
                 </div>
               );

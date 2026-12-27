@@ -1,50 +1,116 @@
 import { QueryErrorState } from "@/components/shell/QueryErrorState";
-import { ConceptStatusDot, PiiBadge } from "@/components/shell/StatusBadge";
-import { apiClient } from "@/lib/api-client";
-import { formatLocalDateTime } from "@/lib/format-time";
-import { queryKeys } from "@/lib/query-keys";
-import {
-  type ConceptCard,
-  type ConceptTypeDef,
-  DEFAULT_DOMAIN_ID,
-  DEFAULT_DOMAIN_NAME,
-} from "@cheeses/shared";
-import { useQuery } from "@tanstack/react-query";
+import type { ConceptCard, ConceptTypeDef } from "@cheeses/shared";
 import { Card, Select, Spin, Table, Typography, theme } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { type ReactNode, useMemo, useState } from "react";
 import { ConceptEmptyState } from "./ConceptEmptyState";
 import { useConceptTypesQuery } from "./ConceptTypeField";
-import { FreshnessDot } from "./FreshnessDot";
+import type { ConceptOverviewLocalGroupBy } from "./concept-overview-layout";
 import {
-  type ConceptOverviewLocalGroupBy,
-  groupConceptCardsLocally,
-} from "./concept-overview-layout";
-import { UNCLASSIFIED_FILTER, UNCLASSIFIED_LABEL, parseTimestamp } from "./concept-table-shared";
+  buildConceptTableColumns,
+  buildConceptTableRowProps,
+  openConceptTableRow,
+} from "./concept-table-columns";
+import {
+  buildTableGroupSections,
+  buildTypeFilterOptions,
+  filterConceptsByType,
+  useResolvedDomainNames,
+} from "./concept-table-shared";
 
 export interface ConceptTableViewProps {
   items: ReadonlyArray<ConceptCard>;
-  /** 可选已注册类型清单；省略时组件自行降级拉取。 */
   conceptTypes?: ReadonlyArray<ConceptTypeDef>;
-  /** 可选知识域显示名映射；省略时组件自行降级拉取。 */
   domainNameById?: ReadonlyMap<string, string>;
-  /** v3.1 M25：本地分组维度（type / lifecycle）；提供时按组分节并渲染组级汇总行。 */
   groupDimension?: ConceptOverviewLocalGroupBy;
   isLoading?: boolean;
   isError?: boolean;
   error?: unknown;
   onRetry?: () => void;
   onResetFilters?: () => void;
-  /** v3.5 M32：列表层统一推导的空态（真空 / 筛选无结果 / 待确认候选另页处理）；表格内类型筛选生效时不使用。 */
   emptyState?: ReactNode;
   onOpenCertified: (conceptId: string) => void;
   onOpenPending?: (pendingKey: string) => void;
 }
 
+function ConceptTableSurface({
+  rows,
+  keyPrefix,
+  columns,
+  onOpenRow,
+}: {
+  rows: ConceptCard[];
+  keyPrefix: string;
+  columns: ColumnsType<ConceptCard>;
+  onOpenRow: (card: ConceptCard) => void;
+}) {
+  const { token } = theme.useToken();
+  return (
+    <div
+      className="overflow-hidden rounded-[8px]"
+      style={{
+        background: token.colorBgContainer,
+        border: `1px solid ${token.colorBorderSecondary}`,
+      }}
+    >
+      <Table<ConceptCard>
+        size="small"
+        rowKey={(record) =>
+          `${keyPrefix}:${record.certification}:${record.pending_key ?? record.id}`
+        }
+        columns={columns}
+        dataSource={rows}
+        scroll={{ x: "max-content" }}
+        pagination={rows.length > 20 ? { pageSize: 20, showSizeChanger: false } : false}
+        onRow={(record) => buildConceptTableRowProps(record, onOpenRow)}
+      />
+    </div>
+  );
+}
+
+function ConceptTableGroupedList({
+  sections,
+  columns,
+  onOpenRow,
+}: {
+  sections: ReturnType<typeof buildTableGroupSections>;
+  columns: ColumnsType<ConceptCard>;
+  onOpenRow: (card: ConceptCard) => void;
+}) {
+  return (
+    <div className="space-y-4" data-testid="concept-table-grouped">
+      {sections.map((section) => (
+        <section key={section.key} data-testid={`concept-table-group-${section.key}`}>
+          <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2">
+            <Typography.Text strong>{section.label}</Typography.Text>
+            <div className="flex flex-wrap items-center gap-3">
+              <Typography.Text type="secondary" className="micro tabular-nums">
+                概念 {section.summary.concept_count}
+              </Typography.Text>
+              <Typography.Text type="secondary" className="micro tabular-nums">
+                关系 {section.summary.relation_count_total}
+              </Typography.Text>
+              <Typography.Text type="secondary" className="micro tabular-nums">
+                证据 {section.summary.evidence_count_total}
+              </Typography.Text>
+            </div>
+          </div>
+          <ConceptTableSurface
+            rows={section.items}
+            keyPrefix={section.key}
+            columns={columns}
+            onOpenRow={onOpenRow}
+          />
+        </section>
+      ))}
+    </div>
+  );
+}
+
 /**
- * 概念库只读表格汇总视图（v3.0 M24 / 剧本 25）：
+ * 概念库只读表格汇总视图（v3.0 M24 / v3.13 Cheeses Mono 收敛）：
  * 复用胶囊状态/标签/域/关键词筛选，叠加按概念类型筛选与关系数/证据数/更新时间客户端排序；
- * 状态列沿用 8px 纯色状态灯（零彩底 Tag、不重复显示「已确认」文字），点击行直达概念详情。
+ * 统一发丝线边框、紧凑行高与右对齐裸数字，点击行直达概念详情。
  */
 export function ConceptTableView({
   items,
@@ -60,212 +126,30 @@ export function ConceptTableView({
   onOpenCertified,
   onOpenPending,
 }: ConceptTableViewProps) {
-  const { token } = theme.useToken();
   const [selectedType, setSelectedType] = useState<string | undefined>(undefined);
-
   const typesQuery = useConceptTypesQuery(conceptTypesProp === undefined);
-
-  const domainsQuery = useQuery({
-    queryKey: queryKeys.domains,
-    queryFn: async () => {
-      if (typeof apiClient.listDomains !== "function") {
-        return { domains: [], ontology_version: 1 };
-      }
-      try {
-        return await apiClient.listDomains();
-      } catch {
-        return { domains: [], ontology_version: 1 };
-      }
-    },
-    enabled: domainNameByIdProp === undefined || domainNameByIdProp.size === 0,
-    staleTime: 30_000,
-    retry: false,
-  });
-
   const conceptTypes = conceptTypesProp ?? typesQuery.data?.items ?? [];
+  const resolvedDomainNames = useResolvedDomainNames(domainNameByIdProp);
 
-  const typeLabelByKey = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const def of conceptTypes) {
-      map.set(def.key, def.label);
-    }
-    return map;
-  }, [conceptTypes]);
-
-  const resolvedDomainNames = useMemo(() => {
-    const map = new Map<string, string>();
-    map.set(DEFAULT_DOMAIN_ID, DEFAULT_DOMAIN_NAME);
-    for (const d of domainsQuery.data?.domains ?? []) {
-      map.set(d.id, d.name);
-    }
-    if (domainNameByIdProp) {
-      for (const [id, name] of domainNameByIdProp.entries()) {
-        map.set(id, name);
-      }
-    }
-    return map;
-  }, [domainsQuery.data?.domains, domainNameByIdProp]);
-
-  const typeFilterOptions = useMemo(() => {
-    const options: Array<{ value: string; label: string }> = [];
-    const seen = new Set<string>();
-    for (const def of conceptTypes) {
-      seen.add(def.key);
-      options.push({ value: def.key, label: def.label });
-    }
-    for (const item of items) {
-      if (item.type && !seen.has(item.type)) {
-        seen.add(item.type);
-        options.push({ value: item.type, label: item.type });
-      }
-    }
-    options.push({ value: UNCLASSIFIED_FILTER, label: UNCLASSIFIED_LABEL });
-    return options;
-  }, [conceptTypes, items]);
-
-  const filteredItems = useMemo(() => {
-    if (!selectedType) return [...items];
-    if (selectedType === UNCLASSIFIED_FILTER) {
-      return items.filter((item) => !item.type);
-    }
-    return items.filter((item) => item.type === selectedType);
-  }, [items, selectedType]);
-
-  const openRow = (card: ConceptCard) => {
-    if (card.certification === "pending" && onOpenPending) {
-      onOpenPending(card.pending_key ?? card.id);
-      return;
-    }
-    onOpenCertified(card.id);
-  };
-
-  const columns: ColumnsType<ConceptCard> = useMemo(
-    () => [
-      {
-        title: "概念",
-        dataIndex: "name",
-        key: "name",
-        render: (_name: string, record) => (
-          <div className="min-w-0 max-w-[260px]">
-            <div className="flex items-center gap-1.5">
-              <Typography.Text strong ellipsis={{ tooltip: record.name }}>
-                {record.name}
-              </Typography.Text>
-              <FreshnessDot freshness={record.freshness} />
-              {record.pii_tagged ? <PiiBadge /> : null}
-            </div>
-            {record.aliases.length > 0 ? (
-              <Typography.Text
-                type="secondary"
-                className="micro block truncate!"
-                ellipsis={{ tooltip: record.aliases.join("、") }}
-              >
-                {record.aliases.join("、")}
-              </Typography.Text>
-            ) : null}
-          </div>
-        ),
-      },
-      {
-        title: "类型",
-        dataIndex: "type",
-        key: "type",
-        width: 132,
-        render: (typeKey: string | undefined) =>
-          typeKey ? (
-            <Typography.Text>{typeLabelByKey.get(typeKey) ?? typeKey}</Typography.Text>
-          ) : (
-            <Typography.Text type="secondary">{UNCLASSIFIED_LABEL}</Typography.Text>
-          ),
-      },
-      {
-        title: "知识域",
-        dataIndex: "domain_ids",
-        key: "domain_ids",
-        width: 160,
-        render: (_ids: string[] | undefined, record) => {
-          const ids =
-            record.domain_ids && record.domain_ids.length > 0
-              ? record.domain_ids
-              : (record.suggested_domain_ids ?? []);
-          if (ids.length === 0) {
-            return <Typography.Text type="secondary">—</Typography.Text>;
-          }
-          const names = ids.map((id) => resolvedDomainNames.get(id) ?? id);
-          return (
-            <Typography.Text
-              type="secondary"
-              className="block max-w-[150px] truncate!"
-              ellipsis={{ tooltip: names.join("、") }}
-            >
-              {names.join("、")}
-            </Typography.Text>
-          );
-        },
-      },
-      {
-        title: "关系数",
-        dataIndex: "relations_count",
-        key: "relations_count",
-        align: "right",
-        width: 92,
-        sorter: (a, b) => a.relations_count - b.relations_count,
-        render: (count: number) => <span className="tabular-nums">{count}</span>,
-      },
-      {
-        title: "证据数",
-        dataIndex: "evidence_count",
-        key: "evidence_count",
-        align: "right",
-        width: 92,
-        sorter: (a, b) => a.evidence_count - b.evidence_count,
-        render: (count: number) => <span className="tabular-nums">{count}</span>,
-      },
-      {
-        title: "更新时间",
-        dataIndex: "updated_at",
-        key: "updated_at",
-        width: 152,
-        sorter: (a, b) => parseTimestamp(a.updated_at) - parseTimestamp(b.updated_at),
-        render: (updatedAt: string | undefined) => {
-          const formatted = formatLocalDateTime(updatedAt);
-          return (
-            <Typography.Text type="secondary" className="tabular-nums">
-              {formatted || "—"}
-            </Typography.Text>
-          );
-        },
-      },
-      {
-        title: "状态",
-        key: "status",
-        align: "center",
-        width: 64,
-        render: (_val: unknown, record) => (
-          <ConceptStatusDot
-            certification={record.certification}
-            formatStatus={record.format_status}
-            testId="concept-table-status-dot"
-          />
-        ),
-      },
-    ],
-    [resolvedDomainNames, typeLabelByKey],
+  const typeLabelByKey = useMemo(
+    () => new Map(conceptTypes.map((def) => [def.key, def.label])),
+    [conceptTypes],
   );
-
-  // v3.1 M25：本地分组维度的组级汇总行——概念数/关系数/证据数一律由本节成员卡片
-  // 同源聚合（裸数字），任何筛选态下与表格行天然一致（终验裁决 #64 硬伤 2）。
-  // （hooks 必须在早退分支之前无条件调用，守 React hook 顺序）
+  const typeFilterOptions = useMemo(
+    () => buildTypeFilterOptions(conceptTypes, items),
+    [conceptTypes, items],
+  );
+  const filteredItems = useMemo(
+    () => filterConceptsByType(items, selectedType),
+    [items, selectedType],
+  );
+  const columns = useMemo(
+    () => buildConceptTableColumns({ typeLabelByKey, resolvedDomainNames }),
+    [typeLabelByKey, resolvedDomainNames],
+  );
   const groupSections = useMemo(() => {
     if (!groupDimension) return null;
-    return groupConceptCardsLocally(filteredItems, groupDimension, typeLabelByKey).map((group) => ({
-      ...group,
-      summary: {
-        concept_count: group.items.length,
-        relation_count_total: group.items.reduce((sum, card) => sum + card.relations_count, 0),
-        evidence_count_total: group.items.reduce((sum, card) => sum + card.evidence_count, 0),
-      },
-    }));
+    return buildTableGroupSections(filteredItems, groupDimension, typeLabelByKey);
   }, [groupDimension, filteredItems, typeLabelByKey]);
 
   if (isLoading) {
@@ -275,7 +159,6 @@ export function ConceptTableView({
       </div>
     );
   }
-
   if (isError) {
     return (
       <Card size="small" data-testid="concept-table-error">
@@ -288,37 +171,8 @@ export function ConceptTableView({
     setSelectedType(undefined);
     onResetFilters?.();
   };
-
-  const renderTable = (rows: ConceptCard[], keyPrefix: string) => (
-    <div
-      className="overflow-hidden rounded-lg"
-      style={{ border: `1px solid ${token.colorBorderSecondary}` }}
-    >
-      <Table<ConceptCard>
-        size="small"
-        rowKey={(record) =>
-          `${keyPrefix}:${record.certification}:${record.pending_key ?? record.id}`
-        }
-        columns={columns}
-        dataSource={rows}
-        scroll={{ x: "max-content" }}
-        pagination={rows.length > 20 ? { pageSize: 20, showSizeChanger: false } : false}
-        onRow={(record) => ({
-          onClick: () => openRow(record),
-          onKeyDown: (event) => {
-            if (event.key === "Enter" || event.key === " ") {
-              event.preventDefault();
-              openRow(record);
-            }
-          },
-          tabIndex: 0,
-          className: "cursor-pointer",
-          "data-testid": "concept-table-row",
-          "data-concept-id": record.id,
-        })}
-      />
-    </div>
-  );
+  const handleOpenRow = (card: ConceptCard) =>
+    openConceptTableRow(card, onOpenCertified, onOpenPending);
 
   return (
     <div className="space-y-3" data-testid="concept-table-view">
@@ -337,7 +191,7 @@ export function ConceptTableView({
         />
         <Typography.Text
           type="secondary"
-          className="tabular-nums"
+          className="micro tabular-nums"
           data-testid="concept-table-total"
         >
           {filteredItems.length}
@@ -362,27 +216,18 @@ export function ConceptTableView({
           )}
         </Card>
       ) : groupSections ? (
-        <div className="space-y-4" data-testid="concept-table-grouped">
-          {groupSections.map((section) => (
-            <section key={section.key} data-testid={`concept-table-group-${section.key}`}>
-              <div className="mb-1.5 flex flex-wrap items-baseline gap-3">
-                <Typography.Text strong>{section.label}</Typography.Text>
-                <Typography.Text type="secondary" className="tabular-nums">
-                  概念 {section.summary?.concept_count ?? section.count}
-                </Typography.Text>
-                <Typography.Text type="secondary" className="tabular-nums">
-                  关系 {section.summary?.relation_count_total ?? 0}
-                </Typography.Text>
-                <Typography.Text type="secondary" className="tabular-nums">
-                  证据 {section.summary?.evidence_count_total ?? 0}
-                </Typography.Text>
-              </div>
-              {renderTable(section.items, section.key)}
-            </section>
-          ))}
-        </div>
+        <ConceptTableGroupedList
+          sections={groupSections}
+          columns={columns}
+          onOpenRow={handleOpenRow}
+        />
       ) : (
-        renderTable(filteredItems, "all")
+        <ConceptTableSurface
+          rows={filteredItems}
+          keyPrefix="all"
+          columns={columns}
+          onOpenRow={handleOpenRow}
+        />
       )}
     </div>
   );
