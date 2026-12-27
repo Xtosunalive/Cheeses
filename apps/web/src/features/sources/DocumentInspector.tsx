@@ -1,6 +1,6 @@
 import { SidePanel } from "@/components/shell/SidePanel";
 import type { DocumentResolvedDomain, Domain } from "@cheeses/shared";
-import { Tabs } from "antd";
+import { Tabs, theme } from "antd";
 import { useEffect, useState } from "react";
 import { DocumentAuthorSection } from "./DocumentAuthorSection";
 import type { DocumentConceptDrawerTarget } from "./DocumentConceptDrawerHost";
@@ -47,12 +47,8 @@ function TabLabel({ text }: { readonly text: string }) {
 }
 
 /**
- * 文档详情右侧检查器编排组件（M37 Step 0 纯拆自 `DocumentDetailView.tsx`）。
- * v3.6.2 / M41（#151 / #153）：AntD 原生 Tabs「属性｜引用｜概念」，页签头与文档树顶栏、
- * 阅读页头同为贴顶 48px 行（SidePanel flush 形态）；属性页集中承载文档归属、文档属性
- * （含原「原文标签」去重归并）、原文路径与所属知识域；引用页承载本文引用与反向引用；
- * 概念页承载纯导航清单 +「AI 发现」——详情统一由正文词旁浮卡承载，清单与详情互斥。
- * 正文药丸点击联动选中态时自动切到「概念」页签，保持「正文药丸 → 清单定位」链路。
+ * 文档详情右侧检查器编排组件（v3.13 W3 收敛 Cheeses Mono 发丝线分层与紧凑间距）：
+ * 保持 300px 宽与「属性｜引用｜概念」三页签，正文药丸选中联动自动切至「概念」页签。
  */
 export function DocumentInspector({
   documentId,
@@ -77,6 +73,7 @@ export function DocumentInspector({
   onOpenDocument,
   onJumpCurrentLine,
 }: DocumentInspectorProps) {
+  const { token } = theme.useToken();
   const [activeTabKey, setActiveTabKey] = useState("properties");
 
   // 正文药丸选中联动：activeEntityKey 变为非空时自动切到「概念」页签（清除高亮不抢页签）
@@ -90,7 +87,9 @@ export function DocumentInspector({
     <div className="px-3 pb-3">
       <DocumentAuthorSection documentId={documentId} authorUserId={authorUserId} />
       <DocumentFrontmatterSection contentMarkdown={contentMarkdown} />
-      <DocumentPathRow libraryName={libraryName} relativePath={relativePath} />
+      <div className="py-2" style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
+        <DocumentPathRow libraryName={libraryName} relativePath={relativePath} />
+      </div>
       <DocumentDomainsSection
         resolvedDomains={resolvedDomains}
         customDomains={customDomains}
@@ -107,7 +106,11 @@ export function DocumentInspector({
       <Tabs
         activeKey={activeTabKey}
         onChange={setActiveTabKey}
-        tabBarStyle={{ margin: 0, padding: "0 12px" }}
+        tabBarStyle={{
+          margin: 0,
+          padding: "0 12px",
+          borderBottom: `1px solid ${token.colorBorderSecondary}`,
+        }}
         items={[
           { key: "properties", label: <TabLabel text="属性" />, children: propertiesTab },
           {

@@ -266,10 +266,9 @@ describe("SPEC document view contracts (SidePanel placement, 8-color disambiguat
     );
     expect(html).toContain(">L2<");
     expect(html).toContain(">L4<");
-    // v1.2 状态灯收敛（ADR-068 ⑧）→ ADR-078 圆点语义全站收敛（用户裁决）：检查器行圆点
-    // = 确认状态唯一承载（本夹具全部 certified → 柔和绿点；待确认断言见 8 色分色用例）；
+    // v3.13 W3（文档右栏「本文概念」例外）：仅待确认亮琥珀灯，有效已确认行不渲染状态灯；
     // 状态文字徽标与计数重复仍禁止
-    expect(html).toContain('aria-label="已确认"');
+    expect(html).not.toContain('aria-label="已确认"');
     expect(html).not.toContain('data-testid="concept-card-status"');
   });
 });
