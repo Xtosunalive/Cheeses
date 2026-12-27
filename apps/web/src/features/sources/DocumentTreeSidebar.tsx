@@ -1,3 +1,4 @@
+import { useIsMergedSubNav } from "@/components/shell/MergedSubNavContext";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
@@ -95,6 +96,42 @@ export interface DocumentTreeSidebarProps {
   onSelectDir: (dirPath: string | null) => void;
   onDirExcluded?: (excludedPrefix: string) => void;
   onCollapsePanel?: () => void;
+  embedded?: boolean;
+}
+
+function useExcludeDirMutation(
+  onDirExcluded: ((excludedPrefix: string) => void) | undefined,
+  setPendingExcludePrefixes: React.Dispatch<React.SetStateAction<ReadonlySet<string>>>,
+) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationKey: ["settings", "ignore-paths", "add"],
+    mutationFn: (pathPrefix: string) =>
+      apiClient.addIgnorePath({ source_root: "default", path_prefix: pathPrefix }),
+    onMutate: async (pathPrefix) => {
+      await queryClient.cancelQueries({ queryKey: ["documents-tree"] });
+      setPendingExcludePrefixes((prev) => new Set(prev).add(pathPrefix));
+    },
+    onSuccess: async (res, pathPrefix) => {
+      onDirExcluded?.(pathPrefix);
+      queryClient.setQueryData<GetSettingsResponse>(queryKeys.settings, (prev) =>
+        prev ? { ...prev, ignore_paths: res.ignore_paths } : prev,
+      );
+      queryClient.removeQueries({ queryKey: ["documents-tree"], type: "inactive" });
+      toast.success(`已排除目录：${pathPrefix}`);
+      await queryClient.invalidateQueries();
+    },
+    onError: (err) => {
+      toast.error(err instanceof ApiClientError ? err.message : "排除目录失败，请重试。");
+    },
+    onSettled: (_data, _error, pathPrefix) => {
+      setPendingExcludePrefixes((prev) => {
+        const next = new Set(prev);
+        next.delete(pathPrefix);
+        return next;
+      });
+    },
+  });
 }
 
 /**
@@ -113,9 +150,10 @@ export function DocumentTreeSidebar({
   onSelectDir,
   onDirExcluded,
   onCollapsePanel,
+  embedded,
 }: DocumentTreeSidebarProps) {
   const { token } = theme.useToken();
-  const queryClient = useQueryClient();
+  const isEmbedded = embedded ?? useIsMergedSubNav();
   const [openDirs, setOpenDirs] = useState<Record<string, boolean>>(() => readOpenDirs());
   const [draggingDirPath, setDraggingDirPath] = useState<string | null>(null);
   const [pendingExcludePrefixes, setPendingExcludePrefixes] = useState<ReadonlySet<string>>(
@@ -155,41 +193,7 @@ export function DocumentTreeSidebar({
     });
   }, [tree, selectedDocumentId, selectedDirPath]);
 
-  const excludeMutation = useMutation({
-    mutationKey: ["settings", "ignore-paths", "add"],
-    mutationFn: (pathPrefix: string) =>
-      apiClient.addIgnorePath({ source_root: "default", path_prefix: pathPrefix }),
-    onMutate: async (pathPrefix) => {
-      // 取消在途旧树请求 + 乐观隐藏，杜绝排除前后窗口与陈旧缓存闪现
-      await queryClient.cancelQueries({ queryKey: ["documents-tree"] });
-      setPendingExcludePrefixes((prev) => {
-        const next = new Set(prev);
-        next.add(pathPrefix);
-        return next;
-      });
-    },
-    onSuccess: async (res, pathPrefix) => {
-      onDirExcluded?.(pathPrefix);
-      // 同步写入最新 settings.ignore_paths 并清除所有非活跃的旧 documents-tree 缓存，
-      // 避免切换「全部文档」或其它目录时 React Query stale-while-revalidate 闪现已排除目录
-      queryClient.setQueryData<GetSettingsResponse>(queryKeys.settings, (prev) =>
-        prev ? { ...prev, ignore_paths: res.ignore_paths } : prev,
-      );
-      queryClient.removeQueries({ queryKey: ["documents-tree"], type: "inactive" });
-      toast.success(`已排除目录：${pathPrefix}`);
-      await queryClient.invalidateQueries();
-    },
-    onError: (err) => {
-      toast.error(err instanceof ApiClientError ? err.message : "排除目录失败，请重试。");
-    },
-    onSettled: (_data, _error, pathPrefix) => {
-      setPendingExcludePrefixes((prev) => {
-        const next = new Set(prev);
-        next.delete(pathPrefix);
-        return next;
-      });
-    },
-  });
+  const excludeMutation = useExcludeDirMutation(onDirExcluded, setPendingExcludePrefixes);
 
   const triggerExclude = (dirPath: string) => {
     if (excludeMutation.isPending) return;
@@ -230,11 +234,11 @@ export function DocumentTreeSidebar({
   return (
     <div
       className="flex h-full min-w-0 flex-col overflow-hidden"
-      style={{ background: token.colorBgContainer }}
+      style={{ background: isEmbedded ? "transparent" : token.colorBgContainer }}
     >
       <div
-        className="flex h-12 shrink-0 items-center justify-between gap-1 px-2.5"
-        style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}
+        className={`flex shrink-0 items-center justify-between gap-1 ${isEmbedded ? "h-9 px-1" : "h-12 px-2.5"}`}
+        style={isEmbedded ? undefined : { borderBottom: `1px solid ${token.colorBorderSecondary}` }}
       >
         <Button
           type="text"
@@ -250,8 +254,8 @@ export function DocumentTreeSidebar({
           全部文档
         </Button>
 
-        <div className="flex shrink-0 items-center gap-1">
-          {onCollapsePanel ? (
+        {!isEmbedded && onCollapsePanel ? (
+          <div className="flex shrink-0 items-center gap-1">
             <Tooltip title="收起文档目录">
               <Button
                 type="text"
@@ -262,8 +266,8 @@ export function DocumentTreeSidebar({
                 onClick={onCollapsePanel}
               />
             </Tooltip>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
       </div>
 
       <nav

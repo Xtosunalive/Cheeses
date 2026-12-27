@@ -1,3 +1,4 @@
+import { MergedSubNavPortal, useIsMergedSubNav } from "@/components/shell/MergedSubNavContext";
 import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import { apiClient } from "@/lib/api-client";
@@ -81,47 +82,32 @@ export function DocumentsView({
   onReturnToMcpTest,
 }: DocumentsViewProps) {
   const { token } = theme.useToken();
+  const isMergedSubNav = useIsMergedSubNav();
   const [selectedDirPath, setSelectedDirPath] = useState<string | null>(null);
   const [treeCollapsed, setTreeCollapsed] = useState(false);
   const [overviewTab, setOverviewTab] = useState<"inbox" | "problems">("inbox");
 
-  // ADR-079「最近阅读」：会话内存记录最近打开的文档（收件箱快捷入口数据源）
   useEffect(() => {
     if (selectedDocumentId) rememberRecentDoc(selectedDocumentId);
   }, [selectedDocumentId]);
 
-  // 目录深链（#/documents?dir=<prefix>）：设为选中目录；祖先目录由目录树的
-  // 既有上溯展开 effect 打开。无参数（undefined）时行为零变化。
   const lastAppliedDeepLinkRef = useRef<string | null>(null);
   useEffect(() => {
-    if (deepLinkDir === undefined) return;
-    if (lastAppliedDeepLinkRef.current === deepLinkDir) return;
+    if (deepLinkDir === undefined || lastAppliedDeepLinkRef.current === deepLinkDir) return;
     lastAppliedDeepLinkRef.current = deepLinkDir;
     setSelectedDirPath(deepLinkDir || null);
   }, [deepLinkDir]);
 
   const treeQuery = useQuery({
-    queryKey: queryKeys.documentsTree({
-      dir_path: selectedDirPath,
-    }),
-    queryFn: () =>
-      apiClient.getDocumentsTree({
-        dir_path: selectedDirPath ?? undefined,
-      }),
+    queryKey: queryKeys.documentsTree({ dir_path: selectedDirPath }),
+    queryFn: () => apiClient.getDocumentsTree({ dir_path: selectedDirPath ?? undefined }),
   });
-
-  const settingsQuery = useQuery({
-    queryKey: queryKeys.settings,
-    queryFn: apiClient.getSettings,
-  });
+  const settingsQuery = useQuery({ queryKey: queryKeys.settings, queryFn: apiClient.getSettings });
 
   const handleSelectDir = (dirPath: string | null) => {
     setSelectedDirPath(dirPath);
-    if (selectedDocumentId) {
-      onBackToOverview();
-    }
+    if (selectedDocumentId) onBackToOverview();
   };
-
   const handleDirExcluded = (excludedPrefix: string) => {
     if (
       selectedDirPath &&
@@ -165,7 +151,6 @@ export function DocumentsView({
   ) : treeQuery.isError && !treeQuery.data ? (
     <div className="p-6">
       <SemanticPageTitle title="文档库" />
-      {/* AC-R7-07 诚实四态：收件箱请求失败就近重试，绝不伪装空态 */}
       <QueryErrorState error={treeQuery.error} onRetry={() => void treeQuery.refetch()} />
     </div>
   ) : (
@@ -204,6 +189,34 @@ export function DocumentsView({
     </div>
   );
 
+  const treePanel = (
+    <div className="flex h-full min-h-0 flex-col overflow-hidden">
+      {treeErrorState}
+      <div className="min-h-0 flex-1">
+        <DocumentTreeSidebar
+          embedded={isMergedSubNav}
+          tree={treeQuery.data?.tree ?? []}
+          excludedPaths={excludedPaths}
+          selectedDocumentId={selectedDocumentId}
+          selectedDirPath={selectedDirPath}
+          onSelectDocument={onSelectDocument}
+          onSelectDir={handleSelectDir}
+          onDirExcluded={handleDirExcluded}
+          onCollapsePanel={isMergedSubNav ? undefined : () => setTreeCollapsed(true)}
+        />
+      </div>
+    </div>
+  );
+
+  if (isMergedSubNav) {
+    return (
+      <div className="flex h-full min-h-0 flex-1 overflow-hidden" data-testid="documents-view">
+        <MergedSubNavPortal fallback={null}>{treePanel}</MergedSubNavPortal>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">{rightWorkspace}</div>
+      </div>
+    );
+  }
+
   if (treeCollapsed) {
     return (
       <div className="flex h-full min-h-0 flex-1 overflow-hidden" data-testid="documents-view">
@@ -235,21 +248,7 @@ export function DocumentsView({
     <div className="flex h-full min-h-0 flex-1 overflow-hidden" data-testid="documents-view">
       <Splitter className="h-full w-full">
         <Splitter.Panel defaultSize={300} min={240} max={480}>
-          <div className="flex h-full min-h-0 flex-col overflow-hidden">
-            {treeErrorState}
-            <div className="min-h-0 flex-1">
-              <DocumentTreeSidebar
-                tree={treeQuery.data?.tree ?? []}
-                excludedPaths={excludedPaths}
-                selectedDocumentId={selectedDocumentId}
-                selectedDirPath={selectedDirPath}
-                onSelectDocument={onSelectDocument}
-                onSelectDir={handleSelectDir}
-                onDirExcluded={handleDirExcluded}
-                onCollapsePanel={() => setTreeCollapsed(true)}
-              />
-            </div>
-          </div>
+          {treePanel}
         </Splitter.Panel>
         <Splitter.Panel min="45%">{rightWorkspace}</Splitter.Panel>
       </Splitter>

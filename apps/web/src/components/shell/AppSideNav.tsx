@@ -1,11 +1,18 @@
+import { UserMenu } from "@/components/shell/UserMenu";
 import type { PrimarySection } from "@/lib/router";
-import { theme } from "antd";
-import { BookOpen, FileText, Network, Search, Settings } from "lucide-react";
-import { type FocusEvent, type ReactNode, useState } from "react";
+import { Tooltip, theme } from "antd";
+import { BookOpen, FileText, Inbox, Network, Search, Settings } from "lucide-react";
+import { type ReactNode, useState } from "react";
 
 export interface AppSideNavProps {
   activeSection: PrimarySection;
   onSelect: (section: PrimarySection) => void;
+  collapsed?: boolean;
+  resolvedDark?: boolean;
+  onBrandClick?: () => void;
+  governancePendingCount?: number;
+  onOpenGovernance?: () => void;
+  onSubNavHostChange?: (el: HTMLDivElement | null) => void;
 }
 
 const NAV_ITEMS: ReadonlyArray<{
@@ -20,135 +27,210 @@ const NAV_ITEMS: ReadonlyArray<{
   { id: "graph", label: "图谱", testId: "nav-graph", icon: <Network /> },
 ];
 
-/**
- * 左侧主导航栏（ADR-045 / ADR-054②）：1:1 复刻 auto-ontology `NavRail` 结构与动效。
- * - 业务项顺序：文档库 → 概念库 → 图谱（用户裁决 2026-12-05，`ADR-071`）；
- * - 外层固定 48px（w-12）占位，悬停/键盘聚焦时 200ms 平滑浮层展开至 180px（零挤动）；
- * - 图标固定 16px 与恒定左锚点（14px），收起与展开零大小跳变、零位移抖动；
- * - 彻底移除导航角标，全部色板严格取自 AntD 6 `theme.useToken()`；
- * - 底部齿轮「设置」入口（mt-auto 分隔），aria-current 跟随设置路由。
- */
-export function AppSideNav({ activeSection, onSelect }: AppSideNavProps) {
+function SideNavRow(props: {
+  label: string;
+  testId: string;
+  icon: ReactNode;
+  isActive: boolean;
+  isHovered: boolean;
+  collapsed: boolean;
+  trailing?: ReactNode;
+  collapsedDot?: boolean;
+  onHoverChange: (hovered: boolean) => void;
+  onClick: () => void;
+}) {
   const { token } = theme.useToken();
-  const [hovered, setHovered] = useState(false);
-  const [focusWithin, setFocusWithin] = useState(false);
-  const [hoveredItemId, setHoveredItemId] = useState<PrimarySection | null>(null);
-
-  const isExpanded = hovered || focusWithin;
-
-  const handleFocus = (event: FocusEvent<HTMLElement>) => {
-    // 仅键盘 Tab 聚焦（:focus-visible）展开，避免鼠标点击导航项后因按钮保留 focus 卡死展开态遮挡文档树
-    if (event.target instanceof HTMLElement && event.target.matches(":focus-visible")) {
-      setFocusWithin(true);
-    }
-  };
-
-  const handleBlur = (event: FocusEvent<HTMLElement>) => {
-    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-      setFocusWithin(false);
-    }
-  };
-
-  const renderItem = (item: {
-    id: PrimarySection;
-    label: string;
-    testId: string;
-    icon: ReactNode;
-  }) => {
-    const isActive = activeSection === item.id;
-    const isItemHover = hoveredItemId === item.id;
-    return (
-      <button
-        key={item.id}
-        type="button"
-        role="menuitem"
-        aria-current={isActive ? "page" : undefined}
-        aria-label={item.label}
-        title={isExpanded ? undefined : item.label}
-        data-testid={item.testId}
-        onMouseEnter={() => setHoveredItemId(item.id)}
-        onMouseLeave={() => setHoveredItemId((prev) => (prev === item.id ? null : prev))}
-        onClick={(event) => {
-          event.currentTarget.blur();
-          // P1-7：点击导航切换路由后立即主动收起悬停展开态，防止遮挡设置页二级导航或文档树
-          setHovered(false);
-          setFocusWithin(false);
-          setHoveredItemId(null);
-          onSelect(item.id);
-        }}
-        className="flex h-9 w-full shrink-0 cursor-pointer items-center gap-3 overflow-hidden rounded-lg border-0 px-2 text-left transition-colors duration-150"
-        style={{
-          background: isActive
-            ? token.colorPrimaryBg
-            : isItemHover
-              ? token.colorFillTertiary
-              : "transparent",
-          color: isActive
-            ? token.colorPrimary
-            : isItemHover
-              ? token.colorText
-              : token.colorTextSecondary,
-        }}
-      >
+  const { label, testId, icon, isActive, isHovered, collapsed, trailing, collapsedDot } = props;
+  const button = (
+    <button
+      type="button"
+      role="menuitem"
+      aria-current={isActive ? "page" : undefined}
+      aria-label={label}
+      data-testid={testId}
+      onMouseEnter={() => props.onHoverChange(true)}
+      onMouseLeave={() => props.onHoverChange(false)}
+      onClick={props.onClick}
+      className={`flex h-9 w-full shrink-0 cursor-pointer items-center overflow-hidden rounded-lg border-0 text-left transition-colors duration-150 ${
+        collapsed ? "justify-center px-0" : "justify-between gap-2 px-2.5"
+      }`}
+      style={{
+        background: isActive
+          ? token.colorPrimary
+          : isHovered
+            ? token.colorFillTertiary
+            : "transparent",
+        color: isActive
+          ? token.colorBgContainer
+          : isHovered
+            ? token.colorText
+            : token.colorTextSecondary,
+      }}
+    >
+      <span className="flex min-w-0 items-center gap-2.5">
         <span
           aria-hidden="true"
-          className="flex h-5 w-5 shrink-0 items-center justify-center lead leading-none"
+          className="relative flex h-5 w-5 shrink-0 items-center justify-center lead leading-none"
         >
-          {item.icon}
+          {icon}
+          {collapsed && collapsedDot ? (
+            <span
+              className="absolute top-0 right-0 size-1.5 rounded-full"
+              style={{ background: token.colorWarning }}
+            />
+          ) : null}
         </span>
-        <span
-          className={`truncate font-medium whitespace-nowrap transition-opacity duration-150 ${
-            isExpanded ? "opacity-100" : "pointer-events-none opacity-0"
-          }`}
-        >
-          {item.label}
-        </span>
-      </button>
-    );
-  };
+        {!collapsed ? (
+          <span className="truncate font-medium whitespace-nowrap">{label}</span>
+        ) : null}
+      </span>
+      {!collapsed ? trailing : null}
+    </button>
+  );
+  return collapsed ? (
+    <Tooltip title={label} placement="right">
+      {button}
+    </Tooltip>
+  ) : (
+    button
+  );
+}
+
+/**
+ * Cheeses Mono C 版合并侧栏（v3.13 W2）：
+ * 展开宽 232px、收起宽 60px，底色 `token.colorBgLayout`，右侧 1px 发丝线；
+ * 顶部品牌区 + 主导航（含可选待办计数胶囊）+ 中部二级宿主 + 底部设置与账号。
+ */
+export function AppSideNav({
+  activeSection,
+  onSelect,
+  collapsed = false,
+  resolvedDark = false,
+  onBrandClick,
+  governancePendingCount = 0,
+  onOpenGovernance,
+  onSubNavHostChange,
+}: AppSideNavProps) {
+  const { token } = theme.useToken();
+  const [hoveredKey, setHoveredKey] = useState<string | null>(null);
+  const govActive = activeSection === "governance";
+
+  const governancePill = (
+    <span
+      className="micro inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 font-medium tabular-nums"
+      style={{
+        background: govActive ? token.colorBgContainer : token.colorFillTertiary,
+        color: govActive ? token.colorPrimary : token.colorTextSecondary,
+      }}
+    >
+      <span
+        aria-hidden="true"
+        className="size-1.5 rounded-full"
+        style={{
+          background: governancePendingCount > 0 ? token.colorWarning : token.colorTextQuaternary,
+        }}
+      />
+      <span>{governancePendingCount}</span>
+    </span>
+  );
 
   return (
     <nav
       aria-label="主导航"
       data-testid="nav-rail"
-      data-collapsed={isExpanded ? "false" : "true"}
-      className="relative h-full w-12 shrink-0 select-none"
+      data-collapsed={collapsed ? "true" : "false"}
+      className={`flex h-full shrink-0 flex-col overflow-hidden transition-[width] duration-200 ease-out select-none ${
+        collapsed ? "w-[60px]" : "w-[232px]"
+      }`}
       style={{
-        background: token.colorBgContainer,
+        background: token.colorBgLayout,
         borderRight: `1px solid ${token.colorBorderSecondary}`,
       }}
     >
       <div
-        onMouseEnter={() => setHovered(true)}
-        onMouseLeave={() => {
-          setHovered(false);
-          setHoveredItemId(null);
-        }}
-        onFocus={handleFocus}
-        onBlur={handleBlur}
-        className={`absolute inset-y-0 left-0 flex flex-col overflow-hidden py-3 transition-[width] duration-200 ease-out ${
-          isExpanded ? "z-30 w-[180px]" : "w-full"
-        }`}
-        style={{
-          background: token.colorBgContainer,
-          borderRight: isExpanded ? `1px solid ${token.colorBorderSecondary}` : "none",
-          boxShadow: isExpanded ? token.boxShadowSecondary : "none",
-        }}
+        className={`flex h-12 shrink-0 items-center ${collapsed ? "justify-center px-2" : "px-3"}`}
+        style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}
       >
-        <div role="menu" aria-label="业务主视图" className="flex flex-1 flex-col gap-1.5 px-1.5">
-          {NAV_ITEMS.map(renderItem)}
-        </div>
-        <div
-          role="menu"
-          aria-label="设置入口"
-          className="mt-auto flex flex-col gap-1.5 border-0 px-1.5 pt-1.5"
+        <button
+          type="button"
+          onClick={onBrandClick ?? (() => onSelect("glossary"))}
+          aria-label="Cheeses 首页"
+          data-testid="brand-home"
+          className="flex min-w-0 cursor-pointer items-center gap-2 rounded-[6px] border-0 bg-transparent px-1 py-1 transition-opacity duration-150 hover:opacity-80"
+          style={{ color: token.colorText }}
         >
-          {renderItem({
-            id: "settings",
-            label: "设置",
-            testId: "nav-settings",
-            icon: <Settings />,
-          })}
+          <img
+            src={resolvedDark ? "/brand-logo.png" : "/brand-logo-dark.png"}
+            alt="Cheeses"
+            className="size-6 shrink-0 object-contain"
+            draggable={false}
+          />
+          {!collapsed ? <span className="truncate font-semibold">Cheeses</span> : null}
+        </button>
+      </div>
+
+      <div role="menu" aria-label="业务主视图" className="flex shrink-0 flex-col gap-1 px-2 py-2.5">
+        {NAV_ITEMS.map((item) => (
+          <SideNavRow
+            key={item.id}
+            label={item.label}
+            testId={item.testId}
+            icon={item.icon}
+            isActive={activeSection === item.id}
+            isHovered={hoveredKey === item.id}
+            collapsed={collapsed}
+            onHoverChange={(h) => setHoveredKey(h ? item.id : null)}
+            onClick={() => onSelect(item.id)}
+          />
+        ))}
+        {onOpenGovernance ? (
+          <SideNavRow
+            label="待办"
+            testId="top-governance-badge"
+            icon={<Inbox />}
+            isActive={govActive}
+            isHovered={hoveredKey === "governance"}
+            collapsed={collapsed}
+            trailing={governancePill}
+            collapsedDot={governancePendingCount > 0}
+            onHoverChange={(h) => setHoveredKey(h ? "governance" : null)}
+            onClick={onOpenGovernance}
+          />
+        ) : null}
+      </div>
+
+      <div
+        aria-hidden="true"
+        className="mx-2 h-px shrink-0"
+        style={{ background: token.colorBorderSecondary, display: collapsed ? "none" : undefined }}
+      />
+      <div
+        ref={onSubNavHostChange}
+        className="min-h-0 flex-1 overflow-y-auto px-2 py-2"
+        style={{ display: collapsed ? "none" : undefined }}
+        hidden={collapsed}
+        data-testid="merged-subnav-host"
+      />
+      {collapsed ? <div className="flex-1" aria-hidden="true" /> : null}
+
+      <div
+        role="menu"
+        aria-label="设置入口"
+        className={`mt-auto flex shrink-0 flex-col gap-2 px-2 py-2.5 ${collapsed ? "items-center" : ""}`}
+        style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}
+      >
+        <SideNavRow
+          label="设置"
+          testId="nav-settings"
+          icon={<Settings />}
+          isActive={activeSection === "settings"}
+          isHovered={hoveredKey === "settings"}
+          collapsed={collapsed}
+          onHoverChange={(h) => setHoveredKey(h ? "settings" : null)}
+          onClick={() => onSelect("settings")}
+        />
+        <div className={collapsed ? "flex justify-center" : "px-1.5"}>
+          <UserMenu compact={collapsed} />
         </div>
       </div>
     </nav>

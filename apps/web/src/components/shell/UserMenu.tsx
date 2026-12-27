@@ -9,10 +9,14 @@ const ROLE_LABELS: Record<"owner" | "contributor", string> = {
   contributor: "Contributor",
 };
 
+export interface UserMenuProps {
+  compact?: boolean;
+}
+
 /**
- * 当前登录用户菜单（独立组件，供顶栏挂载；展示用户名、角色标签与登出按钮）。
+ * 当前登录用户菜单（供合并侧栏底部或独立顶栏挂载；展示用户名、角色标签与登出按钮）。
  */
-export function UserMenu() {
+export function UserMenu({ compact = false }: UserMenuProps) {
   const auth = useOptionalAuth();
   const { confirmLeaveThrough } = useUnsavedExitGuard();
   if (!auth || !auth.status || !auth.status.authenticated || auth.status.auth_mode !== "required") {
@@ -38,11 +42,36 @@ export function UserMenu() {
     });
   };
 
+  if (compact) {
+    return (
+      <div className="flex flex-col items-center gap-1" data-testid="user-menu">
+        <Tooltip title={`${displayName}（${ROLE_LABELS[role]}）`} placement="right">
+          <span className="flex h-7 w-7 items-center justify-center" aria-label={displayName}>
+            <User aria-hidden="true" />
+          </span>
+        </Tooltip>
+        <Tooltip title="退出登录" placement="right">
+          <Button
+            type="text"
+            size="small"
+            icon={<LogOut />}
+            loading={isLoggingOut}
+            onClick={handleLogout}
+            aria-label="退出登录"
+            data-testid="btn-logout"
+          />
+        </Tooltip>
+      </div>
+    );
+  }
+
   return (
-    <Space size={6} data-testid="user-menu">
-      <Space size={4} className="items-center">
+    <Space size={6} className="min-w-0 flex-wrap" data-testid="user-menu">
+      <Space size={4} className="min-w-0 items-center">
         <User aria-hidden="true" />
-        <Typography.Text data-testid="user-menu-name">{displayName}</Typography.Text>
+        <Typography.Text ellipsis className="max-w-24" data-testid="user-menu-name">
+          {displayName}
+        </Typography.Text>
       </Space>
       <Tag color={role === "owner" ? "blue" : "default"} data-testid="user-menu-role">
         {ROLE_LABELS[role]}

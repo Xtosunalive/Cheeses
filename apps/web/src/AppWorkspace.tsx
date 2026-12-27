@@ -1,28 +1,22 @@
 import { AppSideNav } from "@/components/shell/AppSideNav";
 import { AppTopBar, type BreadcrumbItem } from "@/components/shell/AppTopBar";
-import { EmptyLibraryState, LoadErrorState } from "@/components/shell/LibraryStateOverlay";
+import { MergedSubNavHostProvider } from "@/components/shell/MergedSubNavContext";
 import { RemoteChangesNotifier } from "@/components/shell/RemoteChangesBanner";
-import { CertifiedConceptDetail } from "@/features/glossary/CertifiedConceptDetail";
+import { WorkspaceRouteContent } from "@/components/shell/WorkspaceRouteContent";
 import { CreateConceptDialog } from "@/features/glossary/CreateConceptDialog";
-import { GlossaryWorkspace } from "@/features/glossary/GlossaryWorkspace";
-import { PendingConceptDetail } from "@/features/glossary/PendingConceptDetail";
-import { ProposalsInboxView, useGovernancePendingCount } from "@/features/governance";
-import { GraphView } from "@/features/graph/GraphView";
-import { GlobalSearchModal, SearchWorkbenchView, useGlobalSearchHotkey } from "@/features/search";
-import { SettingsLayout, settingsPanelTitle } from "@/features/settings/SettingsLayout";
+import { useGovernancePendingCount } from "@/features/governance";
+import { GlobalSearchModal, useGlobalSearchHotkey } from "@/features/search";
+import { settingsPanelTitle } from "@/features/settings/SettingsLayout";
 import { useMcpReturnFlow } from "@/features/settings/useMcpReturnFlow";
-import { DocumentsView } from "@/features/sources/DocumentsView";
 import { useLibraryRebuild } from "@/features/sources/useLibraryRebuild";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { getExpectedLibraryId } from "@/lib/api-client-core";
 import { queryKeys } from "@/lib/query-keys";
 import {
+  type AppRoute,
   type PrimarySection,
   buildRouteBreadcrumbs,
   getPrimarySection,
-  glossaryRouteToScope,
-  glossaryScopeToRoute,
-  jumpToRoute,
   primarySectionToRoute,
   useHashRouter,
   useOriginRoute,
@@ -33,9 +27,28 @@ import {
   installBeforeUnloadGuard,
   useUnsavedExitGuard,
 } from "@/lib/unsaved-guard";
+import type { SystemStatusResponse } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Alert, Layout, Spin } from "antd";
+import { Alert, Layout } from "antd";
 import { useCallback, useEffect, useMemo, useState } from "react";
+
+function deriveSystemState(
+  data: SystemStatusResponse | undefined,
+  isError: boolean,
+  error: unknown,
+) {
+  const libraryName = data?.library_name ?? "";
+  const loadErrorMessage = isError
+    ? error instanceof ApiClientError
+      ? error.message
+      : "无法获取知识库状态，请检查服务是否可用。"
+    : (data?.load_error ?? null);
+  const c = data?.counts;
+  const isEmptyLibrary = Boolean(
+    c && c.docs === 0 && c.concepts === 0 && c.pending_concepts === 0 && c.invalid_concepts === 0,
+  );
+  return { libraryName, loadErrorMessage, isEmptyLibrary };
+}
 
 export function AppWorkspace({
   themeMode,
@@ -54,21 +67,21 @@ export function AppWorkspace({
       return true;
     },
   });
-
   const navigate = useCallback(
-    (next: Parameters<ReturnType<typeof useHashRouter>["navigate"]>[0]) =>
-      guardRoute(rawNavigate, next),
+    (next: AppRoute) => guardRoute(rawNavigate, next),
     [guardRoute, rawNavigate],
   );
 
   useEffect(() => installBeforeUnloadGuard(), []);
   const [libraryGeneration, setLibraryGeneration] = useState(0);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [subNavHostEl, setSubNavHostEl] = useState<HTMLDivElement | null>(null);
   const [actionErrorBanner, setActionErrorBanner] = useState<string | null>(null);
   const [createConceptOpen, setCreateConceptOpen] = useState(false);
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
-  const [activeConceptTitle, setActiveConceptTitle] = useState<string>("");
-  const [activeDocumentPath, setActiveDocumentPath] = useState<string>("");
-  const [activeDomainName, setActiveDomainName] = useState<string>("");
+  const [activeConceptTitle, setActiveConceptTitle] = useState("");
+  const [activeDocumentPath, setActiveDocumentPath] = useState("");
+  const [activeDomainName, setActiveDomainName] = useState("");
   const mcpReturn = useMcpReturnFlow({
     route,
     libraryId: getExpectedLibraryId(),
@@ -86,41 +99,6 @@ export function AppWorkspace({
   const governancePendingCount = useGovernancePendingCount();
   const rebuildMutation = useLibraryRebuild(setActionErrorBanner);
 
-  const openCertifiedConcept = useCallback(
-    (conceptId: string) => {
-      setActiveConceptTitle("");
-      navigate({ view: "concept-detail", conceptId });
-    },
-    [navigate],
-  );
-  const openPendingConcept = useCallback(
-    (pendingKey: string) => {
-      setActiveConceptTitle("");
-      navigate({ view: "concept-pending", pendingKey });
-    },
-    [navigate],
-  );
-  const openDocument = useCallback(
-    (documentId: string, lineNo?: number, fromConcept?: { id: string; name: string }) => {
-      setActiveDocumentPath("");
-      navigate({
-        view: "source-detail",
-        documentId,
-        ...(lineNo !== undefined ? { line: lineNo } : {}),
-        ...(fromConcept
-          ? { fromConceptId: fromConcept.id, fromConceptName: fromConcept.name }
-          : {}),
-      });
-    },
-    [navigate],
-  );
-  const openDomain = useCallback(
-    (domainId: string) => {
-      setActiveDomainName("");
-      navigate({ view: "glossary", domain: domainId });
-    },
-    [navigate],
-  );
   const handleSelectSection = useCallback(
     (section: PrimarySection) => navigate(primarySectionToRoute(section)),
     [navigate],
@@ -149,212 +127,90 @@ export function AppWorkspace({
       }),
     [route, activeConceptTitle, activeDocumentPath, activeDomainName, navigate],
   );
-  const statusData = statusQuery.data;
-  const libraryName = statusData?.library_name ?? "";
-  const loadErrorMessage = statusQuery.isError
-    ? statusQuery.error instanceof ApiClientError
-      ? statusQuery.error.message
-      : "无法获取知识库状态，请检查服务是否可用。"
-    : (statusData?.load_error ?? null);
-  const counts = statusData?.counts;
-  const isEmptyLibrary = Boolean(
-    counts &&
-      counts.docs === 0 &&
-      counts.concepts === 0 &&
-      counts.pending_concepts === 0 &&
-      counts.invalid_concepts === 0,
+  const { libraryName, loadErrorMessage, isEmptyLibrary } = deriveSystemState(
+    statusQuery.data,
+    statusQuery.isError,
+    statusQuery.error,
   );
 
-  const renderMainContent = () => {
-    if (loadErrorMessage) {
-      return (
-        <LoadErrorState
-          message={loadErrorMessage}
-          onRetry={() => void statusQuery.refetch()}
-          onRebuildIndex={() => rebuildMutation.mutate()}
-          isRebuilding={rebuildMutation.isPending}
-        />
-      );
-    }
-    if (statusQuery.isLoading) {
-      return (
-        <div className="flex h-full items-center justify-center">
-          <Spin />
-        </div>
-      );
-    }
-    if (isEmptyLibrary && route.view === "glossary") {
-      return (
-        <EmptyLibraryState
-          onCreateConcept={() => setCreateConceptOpen(true)}
-          onViewDocuments={() => navigate({ view: "sources" })}
-        />
-      );
-    }
-
-    switch (route.view) {
-      case "search":
-        return (
-          <SearchWorkbenchView
-            initialQuery={route.q}
-            libraryName={libraryName}
-            onOpenConcept={openCertifiedConcept}
-            onOpenPendingConcept={openPendingConcept}
-            onOpenDocument={openDocument}
-            onOpenZone={openDomain}
-          />
-        );
-      case "glossary":
-        return (
-          <GlossaryWorkspace
-            initialScope={glossaryRouteToScope(route)}
-            initialFilters={{
-              status: route.status,
-              tag: route.tag,
-              groupBy: route.groupBy,
-              q: route.q,
-            }}
-            onRouteSync={(next) => navigate(glossaryScopeToRoute(next))}
-            onOpenCertified={openCertifiedConcept}
-            onOpenPending={openPendingConcept}
-            onOpenCreateConcept={() => setCreateConceptOpen(true)}
-            onOpenDocument={openDocument}
-            onJumpTarget={(jump) => navigate(jumpToRoute(jump))}
-            onDomainNameResolved={setActiveDomainName}
-          />
-        );
-      case "concept-pending":
-        return (
-          <PendingConceptDetail
-            key={route.pendingKey}
-            pendingKey={route.pendingKey}
-            onConfirmed={openCertifiedConcept}
-            onRejected={() => navigate(originRoute)}
-            onBackToOrigin={() => navigate(originRoute)}
-            onOpenDocument={(documentId, lineNo) => openDocument(documentId, lineNo)}
-            onTitleResolved={setActiveConceptTitle}
-          />
-        );
-      case "concept-detail":
-        return (
-          <CertifiedConceptDetail
-            key={route.conceptId}
-            conceptId={route.conceptId}
-            libraryName={libraryName}
-            onOpenConcept={openCertifiedConcept}
-            onOpenPendingConcept={openPendingConcept}
-            onOpenDocument={openDocument}
-            onOpenInGraph={(conceptId) => navigate({ view: "graph", centerId: conceptId })}
-            onOpenZone={openDomain}
-            onBackToOrigin={() => navigate(originRoute)}
-            onTitleResolved={setActiveConceptTitle}
-          />
-        );
-      case "sources":
-      case "source-detail":
-        return (
-          <DocumentsView
-            selectedDocumentId={route.view === "source-detail" ? route.documentId : undefined}
-            selectedDocumentLine={route.view === "source-detail" ? route.line : undefined}
-            fromConceptId={route.view === "source-detail" ? route.fromConceptId : undefined}
-            fromConceptName={route.view === "source-detail" ? route.fromConceptName : undefined}
-            deepLinkDir={route.view === "sources" ? route.dir : undefined}
-            libraryName={libraryName}
-            onSelectDocument={(documentId, lineNo) => openDocument(documentId, lineNo)}
-            onBackToOverview={() => navigate({ view: "sources" })}
-            onOpenCertifiedConcept={openCertifiedConcept}
-            onOpenPendingConcept={openPendingConcept}
-            onOpenInGraph={(conceptId) => navigate({ view: "graph", centerId: conceptId })}
-            onDocumentPathResolved={setActiveDocumentPath}
-            onOpenZone={openDomain}
-            onOpenLogs={() => navigate({ view: "settings", panel: "logs" })}
-            onReturnToMcpTest={mcpReturn.canReturnToMcp ? mcpReturn.returnToMcp : undefined}
-          />
-        );
-      case "graph":
-        return (
-          <GraphView
-            centerId={route.centerId}
-            relationType={route.relationType}
-            libraryName={libraryName}
-            onUpdateGraphRoute={({ centerId, relationType }) =>
-              navigate({ view: "graph", centerId, relationType })
-            }
-            onOpenConcept={openCertifiedConcept}
-            onOpenDocument={openDocument}
-            onGoToConcepts={() => navigate({ view: "glossary" })}
-          />
-        );
-
-      case "settings":
-        return (
-          <SettingsLayout
-            panel={route.panel}
-            onPanelChange={(panel) => navigate({ view: "settings", panel })}
-            onBackToGlossary={() => navigate({ view: "glossary" })}
-            onOpenMcpPassageDocument={mcpReturn.openPassageDocument}
-            pendingMcpReturn={mcpReturn.pendingReturn}
-            onMcpReturnConsumed={mcpReturn.clearPendingReturn}
-          />
-        );
-      case "governance":
-        return (
-          <ProposalsInboxView
-            initialTab={route.tab}
-            onOpenConcept={openCertifiedConcept}
-            onTabChange={(tab) => navigate({ view: "governance", tab })}
-          />
-        );
-    }
-  };
-
   return (
-    <Layout className="h-screen w-screen overflow-hidden">
-      <AppTopBar
-        libraryName={libraryName || undefined}
-        onLibrarySwitched={handleLibrarySwitched}
-        breadcrumbs={breadcrumbs}
-        onBrandClick={() => navigate({ view: "glossary" })}
-        onOpenGlobalSearch={() => setGlobalSearchOpen(true)}
-        governancePendingCount={governancePendingCount}
-        onOpenGovernance={() => navigate({ view: "governance" })}
-        themeMode={themeMode}
-        resolvedDark={resolvedDark}
-        onToggleTheme={onToggleTheme}
-      />
-      <RemoteChangesNotifier key={libraryGeneration} />
-      {actionErrorBanner ? (
-        <div className="shrink-0" data-testid="global-error-banner">
-          <Alert
-            banner
-            type="error"
-            showIcon
-            closable
-            title={actionErrorBanner}
-            onClose={() => setActionErrorBanner(null)}
+    <MergedSubNavHostProvider hostEl={subNavHostEl} collapsed={sidebarCollapsed}>
+      <Layout className="h-screen w-screen overflow-hidden">
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          <AppSideNav
+            activeSection={getPrimarySection(route)}
+            onSelect={handleSelectSection}
+            collapsed={sidebarCollapsed}
+            resolvedDark={resolvedDark}
+            onBrandClick={() => navigate({ view: "glossary" })}
+            governancePendingCount={governancePendingCount}
+            onOpenGovernance={() => navigate({ view: "governance" })}
+            onSubNavHostChange={setSubNavHostEl}
           />
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+            <AppTopBar
+              libraryName={libraryName || undefined}
+              onLibrarySwitched={handleLibrarySwitched}
+              breadcrumbs={breadcrumbs}
+              sidebarCollapsed={sidebarCollapsed}
+              onToggleSidebar={() => setSidebarCollapsed((prev) => !prev)}
+              onOpenGlobalSearch={() => setGlobalSearchOpen(true)}
+              themeMode={themeMode}
+              resolvedDark={resolvedDark}
+              onToggleTheme={onToggleTheme}
+            />
+            <RemoteChangesNotifier key={libraryGeneration} />
+            {actionErrorBanner ? (
+              <div className="shrink-0" data-testid="global-error-banner">
+                <Alert
+                  banner
+                  type="error"
+                  showIcon
+                  closable
+                  title={actionErrorBanner}
+                  onClose={() => setActionErrorBanner(null)}
+                />
+              </div>
+            ) : null}
+            <Layout.Content
+              key={libraryGeneration}
+              className="min-h-0 min-w-0 flex-1 overflow-hidden"
+            >
+              <WorkspaceRouteContent
+                route={route}
+                originRoute={originRoute}
+                libraryName={libraryName}
+                loadErrorMessage={loadErrorMessage}
+                isLoading={statusQuery.isLoading}
+                isEmptyLibrary={isEmptyLibrary}
+                isRebuilding={rebuildMutation.isPending}
+                mcpReturn={mcpReturn}
+                onRetryStatus={() => void statusQuery.refetch()}
+                onRebuildIndex={() => rebuildMutation.mutate()}
+                onCreateConcept={() => setCreateConceptOpen(true)}
+                onNavigate={navigate}
+                onConceptTitleResolved={setActiveConceptTitle}
+                onDocumentPathResolved={setActiveDocumentPath}
+                onDomainNameResolved={setActiveDomainName}
+              />
+            </Layout.Content>
+          </div>
         </div>
-      ) : null}
-
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        <AppSideNav activeSection={getPrimarySection(route)} onSelect={handleSelectSection} />
-        <Layout.Content key={libraryGeneration} className="min-h-0 min-w-0 flex-1 overflow-hidden">
-          {renderMainContent()}
-        </Layout.Content>
-      </div>
-      <CreateConceptDialog
-        open={createConceptOpen}
-        onClose={() => setCreateConceptOpen(false)}
-        onCreated={(conceptId) => {
-          setCreateConceptOpen(false);
-          openCertifiedConcept(conceptId);
-        }}
-      />
-      <GlobalSearchModal
-        open={globalSearchOpen}
-        onClose={() => setGlobalSearchOpen(false)}
-        onNavigate={navigate}
-      />
-    </Layout>
+        <CreateConceptDialog
+          open={createConceptOpen}
+          onClose={() => setCreateConceptOpen(false)}
+          onCreated={(conceptId) => {
+            setCreateConceptOpen(false);
+            setActiveConceptTitle("");
+            navigate({ view: "concept-detail", conceptId });
+          }}
+        />
+        <GlobalSearchModal
+          open={globalSearchOpen}
+          onClose={() => setGlobalSearchOpen(false)}
+          onNavigate={navigate}
+        />
+      </Layout>
+    </MergedSubNavHostProvider>
   );
 }

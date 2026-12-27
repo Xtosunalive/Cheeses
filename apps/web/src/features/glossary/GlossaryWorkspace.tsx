@@ -1,3 +1,4 @@
+import { MergedSubNavPortal, useIsMergedSubNav } from "@/components/shell/MergedSubNavContext";
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import { apiClient } from "@/lib/api-client";
 import { useOptionalAuth } from "@/lib/auth-context";
@@ -64,6 +65,7 @@ export function GlossaryWorkspace({
   onRouteSync,
 }: GlossaryWorkspaceProps) {
   const { token } = theme.useToken();
+  const isMergedSubNav = useIsMergedSubNav();
   const { confirmLeaveThrough } = useUnsavedExitGuard();
   const auth = useOptionalAuth();
   const isOwner = auth === null ? true : auth.status?.account?.system_role === "owner";
@@ -145,6 +147,21 @@ export function GlossaryWorkspace({
         ? "概念库 / 待我处理"
         : "概念库";
 
+  const domainSidebar = (
+    <GlossaryDomainSidebar
+      embedded={isMergedSubNav}
+      domains={domains}
+      scope={scope}
+      pendingCount={pendingCount}
+      allCount={allCount}
+      isOwner={isOwner}
+      onSelectScope={handleSelectScope}
+      onCreateDomain={() => setCreateDomainOpen(true)}
+      onOpenConceptTypes={() => setConceptTypesOpen(true)}
+      onOpenAliasGlossary={() => setAliasGlossaryOpen(true)}
+    />
+  );
+
   return (
     <div
       className="flex h-full min-h-0 w-full flex-1 overflow-hidden"
@@ -153,17 +170,7 @@ export function GlossaryWorkspace({
     >
       <SemanticPageTitle title={pageTitle} />
 
-      <GlossaryDomainSidebar
-        domains={domains}
-        scope={scope}
-        pendingCount={pendingCount}
-        allCount={allCount}
-        isOwner={isOwner}
-        onSelectScope={handleSelectScope}
-        onCreateDomain={() => setCreateDomainOpen(true)}
-        onOpenConceptTypes={() => setConceptTypesOpen(true)}
-        onOpenAliasGlossary={() => setAliasGlossaryOpen(true)}
-      />
+      <MergedSubNavPortal fallback={domainSidebar}>{domainSidebar}</MergedSubNavPortal>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         {scope.kind === "domain" && activeDomain ? (
