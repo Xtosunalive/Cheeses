@@ -706,7 +706,6 @@ describe("Architecture v1.3 policy foundation guards (ADR-073 / AC-R13-03)", () 
       "apps/web/src/features/settings/LogsPanel.tsx#LogsPanel",
       "apps/web/src/features/settings/McpTokensCard.tsx#McpTokensCard",
       "apps/web/src/features/settings/OrgDirectoryPanel.tsx#OrgDirectoryPanel",
-      "apps/web/src/features/sources/ConceptHoverCard.tsx#ConceptHoverCard",
       "apps/web/src/features/sources/DocumentDetailHeaderBar.tsx#DocumentDetailHeaderBar",
       "apps/web/src/features/sources/ExcludedDirsCollapse.tsx#ExcludedDirsCollapse",
       "apps/web/src/features/sources/SelectionToolbar.tsx#SelectionToolbar",

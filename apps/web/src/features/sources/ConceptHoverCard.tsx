@@ -1,23 +1,22 @@
-import { ApiClientError, apiClient } from "@/lib/api-client";
+import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
-import { toast } from "@/lib/toast";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Popconfirm, Spin, Tooltip, Typography, theme } from "antd";
-import { ArrowUpRight, X } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Button, Spin, Tooltip, Typography, theme } from "antd";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ConceptHoverCardCertifiedSection } from "./ConceptHoverCardCertifiedSection";
+import { ConceptHoverCardPendingSection } from "./ConceptHoverCardPendingSection";
 import type { ExistingConceptOption } from "./SelectionToolbar";
+import { buildHoverCardHeaderActions, useHoverCardPosition } from "./concept-hover-card-helpers";
 import type { ConceptHoverTarget } from "./useConceptHoverCard";
 
 /**
- * 悬停/点击概念浮卡（1:1 移植 MoonBeam NoteHoverCard.tsx 定位与事件隔离逻辑，严守 AntD Token）：
+ * 悬停/点击概念浮卡（v3.13 W3 拆分超线函数并收敛精简视觉）：
  * - 定位：`useLayoutEffect` 优先锚点上方，空间不足自动翻转下方，左右视口夹紧，`createPortal` 防裁切；
- * - 已确认态：展示名称、别名、简介、前 2 条核心要点、1 跳关系 Tag，支持「编辑」「图谱」「核对出处」；
- * - 待确认态：展示琥珀点、名称、预填简介与要点（空时回落摘录），满足 VAL-03 显示 1 击「确认并落盘」，
- *   未满足显示「补全并确认」，次按钮均为「忽略」（Popconfirm 永久驳回）。
+ * - 顶部动作：右上角圆形纯图标按钮（编辑 / 详情 / 图谱 / 关闭，均带 `aria-label` + `Tooltip`）；
+ * - 已确认态：简短定义、1 跳关系中性胶囊、当前行出处核对；
+ * - 待确认态：由 `ConceptHoverCardPendingSection` 承载预填简介、确认/补全与忽略 Popconfirm。
  */
-
 export interface ConceptHoverCardProps {
   readonly target: ConceptHoverTarget | null;
   readonly documentId: string;
@@ -31,122 +30,57 @@ export interface ConceptHoverCardProps {
   readonly onOpenCertifiedDrawer: (conceptId: string, name: string, lineNo: number) => void;
   readonly onOpenPendingDrawer: (pendingKey: string, name: string, lineNo: number) => void;
   readonly onOpenInGraph: (conceptId: string) => void;
-  /** M41 验收修订：浮卡卡头直达概念详情页（保持文档来路返回链路 AC-R5-04）。 */
   readonly onOpenCertifiedConcept?: (conceptId: string) => void;
   readonly onOpenPendingConcept?: (pendingKey: string) => void;
 }
 
-export function ConceptHoverCard({
-  target,
-  documentId,
-  documentHash,
-  line,
-  concepts,
-  onManageEvidence,
-  onMouseEnter,
-  onMouseLeave,
-  onClose,
-  onOpenCertifiedDrawer,
-  onOpenPendingDrawer,
-  onOpenInGraph,
-  onOpenCertifiedConcept,
-  onOpenPendingConcept,
-}: ConceptHoverCardProps) {
+export function ConceptHoverCard(props: ConceptHoverCardProps) {
+  const { target, onMouseEnter, onMouseLeave, onClose } = props;
   const { token } = theme.useToken();
-  const queryClient = useQueryClient();
   const cardRef = useRef<HTMLElement | null>(null);
-  const [pos, setPos] = useState<{ left: number; top: number }>({
-    left: target?.rect.left ?? 12,
-    top: (target?.rect.bottom ?? 12) + 8,
-  });
   const [rejectConfirmOpen, setRejectConfirmOpen] = useState(false);
+  const targetEntityKey = target?.entityKey ?? null;
+
+  useEffect(() => {
+    void targetEntityKey;
+    setRejectConfirmOpen(false);
+  }, [targetEntityKey]);
 
   const certifiedQuery = useQuery({
     queryKey: queryKeys.conceptDetail(target?.kind === "certified" ? target.ref : "__idle__"),
     queryFn: () => apiClient.getConceptDetail(target!.ref),
     enabled: Boolean(target && target.kind === "certified"),
   });
-
   const pendingQuery = useQuery({
     queryKey: queryKeys.pendingConceptDetail(target?.kind === "pending" ? target.ref : "__idle__"),
     queryFn: () => apiClient.getPendingConceptDetail(target!.ref),
     enabled: Boolean(target && target.kind === "pending"),
   });
 
-  const confirmPendingMutation = useMutation({
-    mutationFn: () => {
-      const detail = pendingQuery.data;
-      if (!detail) throw new Error("草稿未就绪");
-      return apiClient.confirmConcept({
-        pending_key: detail.pending_key,
-        name: detail.name,
-        summary: (detail.draft_summary ?? "").trim(),
-        key_points: (detail.draft_key_points ?? []).map((p) => p.trim()).filter(Boolean),
-        aliases: detail.suggested_aliases ?? [],
-        tags: [],
-        properties: detail.draft_properties ?? {},
-      });
-    },
-    onSuccess: async () => {
-      const key = pendingQuery.data?.pending_key;
-      onClose();
-      toast.success("概念已确认并落盘");
-      if (key) {
-        queryClient.removeQueries({ queryKey: queryKeys.pendingConceptDetail(key) });
-      }
-      await queryClient.invalidateQueries();
-    },
-    onError: (err) => {
-      toast.error(err instanceof ApiClientError ? err.message : "确认落盘失败，请重试。");
-    },
-  });
-
-  const rejectPendingMutation = useMutation({
-    mutationFn: (pendingKey: string) => apiClient.rejectConcept({ pending_key: pendingKey }),
-    onSuccess: async (_data, rejectedKey) => {
-      onClose();
-      toast.info("已忽略该待确认概念");
-      queryClient.removeQueries({ queryKey: queryKeys.pendingConceptDetail(rejectedKey) });
-      await queryClient.invalidateQueries();
-    },
-    onError: (err) => {
-      toast.error(err instanceof ApiClientError ? err.message : "忽略失败，请重试。");
-    },
-  });
-
   const contentVersion =
     target?.kind === "certified"
       ? `${certifiedQuery.dataUpdatedAt}:${certifiedQuery.isLoading}`
       : `${pendingQuery.dataUpdatedAt}:${pendingQuery.isLoading}`;
+  const pos = useHoverCardPosition(target, contentVersion, cardRef);
 
-  useLayoutEffect(() => {
-    void contentVersion;
-    if (!target || !cardRef.current) return;
-    const margin = 12;
-    const box = cardRef.current.getBoundingClientRect();
-    let left = target.rect.left;
-    if (left + box.width > window.innerWidth - margin) {
-      left = Math.max(margin, window.innerWidth - box.width - margin);
-    }
-    if (left < margin) left = margin;
-
-    const above = target.rect.top - box.height - 8;
-    let top = above >= margin ? above : target.rect.bottom + 8;
-    if (top + box.height > window.innerHeight - margin) {
-      top = Math.max(margin, window.innerHeight - box.height - margin);
-    }
-    setPos({ left, top });
-  }, [target, contentVersion]);
-
-  if (!target || typeof document === "undefined") {
-    return null;
-  }
+  if (!target || typeof document === "undefined") return null;
 
   const isLoading = target.kind === "certified" ? certifiedQuery.isLoading : pendingQuery.isLoading;
   const certifiedDetail = target.kind === "certified" ? certifiedQuery.data : undefined;
   const pendingDetail = target.kind === "pending" ? pendingQuery.data : undefined;
-  const busy = confirmPendingMutation.isPending || rejectPendingMutation.isPending;
-  const cardNode = (
+  const headerActions = buildHoverCardHeaderActions({
+    target,
+    certifiedDetail,
+    pendingDetail,
+    onClose,
+    onOpenCertifiedDrawer: props.onOpenCertifiedDrawer,
+    onOpenPendingDrawer: props.onOpenPendingDrawer,
+    onOpenInGraph: props.onOpenInGraph,
+    onOpenCertifiedConcept: props.onOpenCertifiedConcept,
+    onOpenPendingConcept: props.onOpenPendingConcept,
+  });
+
+  return createPortal(
     <aside
       ref={cardRef}
       aria-label="概念浮卡"
@@ -175,9 +109,7 @@ export function ConceptHoverCard({
         onMouseEnter();
       }}
       onMouseLeave={() => {
-        if (!rejectConfirmOpen) {
-          onMouseLeave();
-        }
+        if (!rejectConfirmOpen) onMouseLeave();
       }}
       onMouseDown={(e) => e.stopPropagation()}
       onMouseUp={(e) => e.stopPropagation()}
@@ -203,47 +135,21 @@ export function ConceptHoverCard({
           ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
-          {target.kind === "certified" && certifiedDetail && onOpenCertifiedConcept ? (
-            <Tooltip title="打开概念详情" trigger={["hover", "focus"]}>
+          {headerActions.map((act) => (
+            <Tooltip key={act.key} title={act.title} trigger={["hover", "focus"]}>
               <Button
                 type="text"
                 size="small"
-                aria-label="打开概念详情"
-                icon={<ArrowUpRight />}
-                onClick={() => {
-                  onClose();
-                  onOpenCertifiedConcept(certifiedDetail.concept.id);
-                }}
-                data-testid="hover-card-detail-btn"
+                shape="circle"
+                aria-label={act.ariaLabel}
+                icon={act.icon}
+                onClick={act.onClick}
+                data-testid={act.testId}
               />
             </Tooltip>
-          ) : null}
-          {target.kind === "pending" && pendingDetail && onOpenPendingConcept ? (
-            <Tooltip title="打开概念详情" trigger={["hover", "focus"]}>
-              <Button
-                type="text"
-                size="small"
-                aria-label="打开概念详情"
-                icon={<ArrowUpRight />}
-                onClick={() => {
-                  onClose();
-                  onOpenPendingConcept(pendingDetail.pending_key);
-                }}
-                data-testid="hover-card-detail-btn"
-              />
-            </Tooltip>
-          ) : null}
-          <Button
-            type="text"
-            size="small"
-            aria-label="关闭浮卡"
-            icon={<X />}
-            onClick={onClose}
-            data-testid="hover-card-close-btn"
-          />
+          ))}
         </div>
       </div>
-
       {isLoading ? (
         <div className="flex justify-center py-4">
           <Spin size="small" />
@@ -252,96 +158,27 @@ export function ConceptHoverCard({
         <ConceptHoverCardCertifiedSection
           detail={certifiedDetail}
           targetLineNo={target.lineNo}
-          documentId={documentId}
-          documentHash={documentHash}
-          line={line}
-          concepts={concepts}
-          onManageEvidence={onManageEvidence}
+          documentId={props.documentId}
+          documentHash={props.documentHash}
+          line={props.line}
+          concepts={props.concepts}
+          onManageEvidence={props.onManageEvidence}
           onClose={onClose}
-          onOpenCertifiedDrawer={onOpenCertifiedDrawer}
-          onOpenInGraph={onOpenInGraph}
         />
       ) : pendingDetail ? (
-        <>
-          {pendingDetail.draft_summary ? (
-            <p className="m-0 line-clamp-3" style={{ color: token.colorTextSecondary }}>
-              {pendingDetail.draft_summary}
-            </p>
-          ) : null}
-          {pendingDetail.draft_key_points && pendingDetail.draft_key_points.length > 0 ? (
-            <ul className="m-0 list-disc space-y-1 pl-4" style={{ color: token.colorText }}>
-              {pendingDetail.draft_key_points.slice(0, 3).map((point) => (
-                <li key={point} className="line-clamp-2">
-                  {point}
-                </li>
-              ))}
-            </ul>
-          ) : !pendingDetail.draft_summary && pendingDetail.evidence[0] ? (
-            <p className="m-0 line-clamp-3" style={{ color: token.colorTextTertiary }}>
-              摘录：{pendingDetail.evidence[0].excerpt}
-            </p>
-          ) : null}
-          <div
-            className="flex items-center justify-between gap-2 pt-2"
-            style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}
-          >
-            {pendingDetail.ready_to_confirm ? (
-              <Button
-                size="small"
-                type="primary"
-                loading={confirmPendingMutation.isPending}
-                disabled={busy}
-                onClick={() => confirmPendingMutation.mutate()}
-                data-testid="hover-card-confirm-btn"
-              >
-                确认并落盘
-              </Button>
-            ) : (
-              <Button
-                size="small"
-                type="primary"
-                disabled={busy}
-                onClick={() => {
-                  onClose();
-                  onOpenPendingDrawer(pendingDetail.pending_key, pendingDetail.name, target.lineNo);
-                }}
-                data-testid="hover-card-complete-btn"
-              >
-                补全并确认
-              </Button>
-            )}
-            <Popconfirm
-              open={rejectConfirmOpen}
-              onOpenChange={(open) => {
-                setRejectConfirmOpen(open);
-                if (open) onMouseEnter();
-              }}
-              title="确认永久忽略该待确认概念？"
-              description="忽略后写入永久驳回记录，以后不会再出现。"
-              okText="永久忽略"
-              cancelText="取消"
-              okButtonProps={{ danger: true, loading: rejectPendingMutation.isPending }}
-              onConfirm={() => {
-                setRejectConfirmOpen(false);
-                rejectPendingMutation.mutate(pendingDetail.pending_key);
-              }}
-            >
-              <Button
-                size="small"
-                disabled={busy}
-                loading={rejectPendingMutation.isPending}
-                data-testid="hover-card-reject-btn"
-              >
-                忽略
-              </Button>
-            </Popconfirm>
-          </div>
-        </>
+        <ConceptHoverCardPendingSection
+          key={pendingDetail.pending_key}
+          detail={pendingDetail}
+          targetLineNo={target.lineNo}
+          onMouseEnter={onMouseEnter}
+          onClose={onClose}
+          onOpenPendingDrawer={props.onOpenPendingDrawer}
+          onRejectConfirmOpenChange={setRejectConfirmOpen}
+        />
       ) : (
         <Typography.Text type="secondary">未找到对应概念详情，可能已被处理。</Typography.Text>
       )}
-    </aside>
+    </aside>,
+    document.body,
   );
-
-  return createPortal(cardNode, document.body);
 }
