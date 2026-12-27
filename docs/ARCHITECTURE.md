@@ -1,25 +1,48 @@
-# ARCHITECTURE.md — cheeses 单仓架构与技术栈总览（`v3.11 概念出处防腐化保鲜与 MCP 可用闭环`）
+# ARCHITECTURE.md — cheeses 单仓架构与技术栈总览（`v3.13 Cheeses Mono 整站收官`）
 
-> **定位与更新节奏**：本文件让**只打开 `cheeses` 单仓的新 AI 会话**无需读取外部控台仓 `D`，即可完整掌握 `v3.11`（轨道 A：概念出处确定性漂移检测 + 列表「仅看需更新」轻量筛选 + 证据区原地 Diff 一键保鲜 + MCP 鲜度透传；复用 `GET /api/audit/logs?category=mcp_query` 实现 MCP 调用只读观测 + 退役合并旧 `McpCheckCard` 为统一试查 + 纯只读官方 CLI/项目级 `.mcp.json` 片段接入；概念详情低频双 Tab 合并为「记录」；零新表、零后台队列、零新增依赖）的产品定位、三 SQLite 物理分区、模块边界与自动化守卫红线。
-> **单源纪律**：本文件**在轨道 A 架构换版时同步更新**；需求剧本、存储不变量、交互与 MCP 契约、ADR 台账以 [`docs/contracts/`](./contracts/) 4 份活契约与当期版本切片 [`docs/releases/v3.11.md`](./releases/v3.11.md) 为唯一真身。
+> **定位与更新节奏**：本文件让**只打开 `cheeses` 单仓的新 AI 会话**无需读取外部控台仓 `D`，即可完整掌握 `v3.13`（承接 `v3.12` 设置六页 / MCP 七卡试点、快速接入只读配置弹窗与检索测试按行往返，并在 `v3.13` 一次性完成全站 Cheeses Mono 黑白高对比浅/深双主题、合并侧栏外壳、阅读页去卡化与右栏「本文概念」收敛、以及数据源/搜索/概念库/图谱/协作待办五大工作区收官；零新表、零后端接口改动、零新增依赖）的产品定位、前后端拓扑、三 SQLite 物理分区、模块边界与自动化守卫红线。
+> **单源纪律**：本文件**在轨道 A 架构换版时同步更新**；需求剧本、存储不变量、交互与 MCP 契约、ADR 台账以 [`docs/contracts/`](./contracts/) 4 份活契约与当期版本切片 [`docs/releases/v3.13.md`](./releases/v3.13.md) 为唯一真身。
 
 ---
 
 ## 一、产品定位、多端分工与演进边界（`00 / 01`）
 
-- **定位**：原始 Markdown 永久只读，正式概念与关系经人确认落盘，MCP 严格只读。`v3.10`（`ADR-132`）收敛了后台队列与权限心智；`v3.11`（`ADR-133`）沿第一性原理补齐「认知层防腐化保鲜」与「MCP 可用闭环」——用确定性哈希/行内容比对发现出处漂移并透传给人类与外部助手，复用既有审计日志看清 MCP 真实调用与拦截，全程零新表、零后台队列。
-- **多端分工（4+1 顶层主入口：`搜索 → 数据源 → 概念库 → 图谱` + 底部 `设置`，0 新增顶层导航）**：
+- **定位**：原始 Markdown 永久只读，正式概念与关系经人确认落盘，MCP 严格只读。`v3.10`（`ADR-132`）收敛后台队列与权限心智；`v3.11`（`ADR-133`）补齐确定性概念出处防腐化保鲜与 MCP 调用只读观测；`v3.12` 完成设置六页与 MCP 七卡试点（局部深色检索测试 + 按行往返）；`v3.13` 完成 Cheeses Mono 全站黑白中性色阶（保留浅/深双主题）、合并侧栏外壳、阅读页/浮卡/右栏与五大工作区视觉收敛。
+- **多端分工（合并侧栏顶层入口：`搜索 → 数据源 → 概念库 → 图谱 → 协作待办` + 底部 `设置`，0 新增后端路由）**：
   - **`搜索`（第一主入口兼默认落地页）**：`<Segmented>` 切换 `全部 | 文档 | 原段 | 概念`；精确编号/版本（`exactTokens.length > 0`）硬短路走 FTS（100% 零噪零幻觉），自然回忆接 `.cheeses/vectors.sqlite` 向量混合补位（原段卡仅区分「精准匹配 / 语义补全」，不暴露裸分值）；原段卡提供按需折叠「AI 摘要」（命中缓存秒出，未命中现场生成眼前一段 L0/L1 并缓存）与 100% L2 原文行号回源。
-  - **`数据源`**：作者隔离（`member_source_dirs[]`，直访他人 `404`）、文档属性折叠与真实行号、正反向自然引用、按文件汇总的「问题文件」视图与 `#145` Obsidian 风格只读富渲染；概念浮卡同步透出异常鲜度点（正常零噪声）；划词新建概念抽屉保留 1A 按需 L0 预填。
-  - **`概念库`（手工版 Glossary + `v3.11` 防腐化保鲜）**：列表顶栏增「仅看需更新」轻量筛选开关，正常概念零噪声、仅异常概念亮琥珀/红点；概念详情 Tab 由 7 项收敛为 6 项（`ConceptActivityTab + ConceptObservabilityTab →`「记录」Tab）；既有「关联资料/证据」区内嵌新旧原文 Diff 对比与「更新定位 / 重新生成简介（人审落盘）」，零新增 Tab；待确认概念保留 1A 按需 L0 预填。
+  - **`数据源`**：合并侧栏单一挂载点承接文档目录树；作者隔离（`member_source_dirs[]`，直访他人 `404`）、文档属性折叠与真实行号、正反向自然引用、按文件汇总的「问题文件」视图与只读富渲染；阅读区去卡化，概念浮卡精简动作并同步透出异常鲜度点；右栏「本文概念」仅展示有效已确认（无灯）与待补全（琥珀灯）并展开真实行定位；划词新建概念抽屉保留 1A 按需 L0 预填。
+  - **`概念库`（手工版 Glossary + 防腐化保鲜）**：合并侧栏单一挂载点承接知识域树；列表顶栏提供「仅看需更新」轻量筛选开关，正常概念零噪声、仅异常概念亮琥珀/红点；概念详情 Tab 收敛为 6 项（「记录」Tab 合并活动与观测）；既有「关联资料/证据」区内嵌新旧原文 Diff 对比与「更新定位 / 重新生成简介（人审落盘）」。
   - **`图谱`**：全库只读 SVG 图谱总览 + 1 跳高亮 + 轻浮卡（永 0 未确认边）。
-  - **`设置`（6 项）**：`模型与索引`（2 槽位 + Embedding 静默增量索引）→ `隐私保护`（PII 脱敏）→ **`MCP`**（开放范围 + 目录授权树 + 多命名令牌 + **统一试查〔退役合并 `McpCheckCard`〕** + **最近 50 条调用只读观测〔复用 `GET /api/audit/logs?category=mcp_query`〕** + **官方 CLI / 只读 `.mcp.json` 片段接入** + 9 只读工具折叠清单）→ `账号与组织` → `备份与恢复` → `运行日志`。
-  - **外部 AI 客户端（MCP）**：`stdio` / `Streamable HTTP /mcp`，`Rule 8a` 锁定 **9 只读工具**，叠加按库目录授权 `passage_exposure`（默认关）与主动排除彻底隐藏；**`v3.11` 在概念只读返回中透传确定性鲜度状态（`fresh / source_changed / source_deleted`）**。
-- **明确不做**：Python、AGPL-3.0 代码、后台重型 LLM 推理/保鲜队列、新增 SQLite DDL 迁移、新增冗余审计接口、服务端写本机任意项目目录的 `.mcp.json` 或跨客户端全局配置注入、MCP 写回、自动改写原始 `.md`。
+  - **`协作待办`**：他人申请 / 我的申请审批队列与差异抽屉。
+  - **`设置`（6 项）**：合并侧栏单一挂载点承接 6 项设置菜单：`模型与索引`（2 槽位 + Embedding 静默增量索引）→ `隐私保护`（PII 脱敏）→ **`MCP`**（开放范围 + 目录授权树 + 多命名令牌 + **快速接入只读配置弹窗** + **局部深色统一试查与按行往返** + **最近 50 条调用只读观测** + 9 只读工具折叠清单）→ `账号与组织` → `备份与恢复` → `运行日志`。
+  - **外部 AI 客户端（MCP）**：`stdio` / `Streamable HTTP /mcp`，`Rule 8a` 锁定 **9 只读工具**，叠加按库目录授权 `passage_exposure`（默认关）与主动排除彻底隐藏；在概念只读返回中透传确定性鲜度状态（`fresh / source_changed / source_deleted`）。
+- **明确不做**：Python、AGPL-3.0 代码、后台重型 LLM 推理/保鲜队列、新增 SQLite DDL 迁移、新增冗余审计接口、第二棵文档树或第二套路由、右栏「本文概念」格式异常红灯、MCP 写回、自动改写原始 `.md`。
 
 ---
 
-## 二、三 SQLite 物理分区与核心数据流（`02 / 03 / 06`）
+## 二、前端壳层拓扑与三 SQLite 核心数据流（`02 / 03 / 06`）
+
+### 1. 前端壳层与五大工作区拓扑（`v3.13` 定版）
+
+```mermaid
+flowchart LR
+  THEME["antd-theme.ts + theme.css\nCheeses Mono 浅/深双主题 Token"] --> WORK["AppWorkspace.tsx\nHash Router / 切库隔离 / 未保存守卫"]
+  WORK --> TOP["AppTopBar.tsx\n侧栏折叠 / 切库 / 面包屑 / 全局搜索 / 主题切换"]
+  WORK --> SIDENAV["AppSideNav.tsx\n统一合并侧栏（主入口 + 可折叠二级区 + 底部设置与账号）"]
+  SIDENAV --> HOST["MergedSubNavContext.tsx\n单一二级导航挂载宿主"]
+  HOST -.->|"数据源"| DOC_TREE["DocumentTreeSidebar.tsx"]
+  HOST -.->|"概念库"| DOM_TREE["GlossaryDomainSidebar.tsx"]
+  HOST -.->|"设置"| SET_MENU["SettingsLayout.tsx（6 项菜单）"]
+  WORK --> ROUTE["WorkspaceRouteContent.tsx"]
+  ROUTE --> WS_SEARCH["SearchWorkbenchView.tsx"]
+  ROUTE --> WS_DOCS["DocumentsView.tsx\nDocumentDetailView + HoverCard + MentionedPanel"]
+  ROUTE --> WS_GLOSSARY["GlossaryWorkspace.tsx\nConceptCompactList + 详情 6 Tab"]
+  ROUTE --> WS_GRAPH["GraphView.tsx → GraphCanvas.tsx"]
+  ROUTE --> WS_GOV["ProposalsInboxView.tsx"]
+  ROUTE --> WS_SET["McpPanel.tsx\nMcpQuickConnectCard + McpPreviewQueryCard + useMcpReturnFlow"]
+```
+
+### 2. 三 SQLite 物理分区与核心数据流
 
 ```mermaid
 flowchart LR
@@ -66,7 +89,18 @@ cheeses/
 │   │   ├── ontology/                    # 概念/域/关系 + v3.11 evidence-freshness-pure / evidence-freshness-service（经 boot 注入按需 L0 端口）
 │   │   └── {org,governance,backup,discovery,search,system}/ # system 复用 GET /api/audit/logs?category=mcp_query 供 MCP 观测
 │   └── routes/                          # 薄 Hono 路由（≤200 行，全过 Rule 9；v3.11 仅新增 POST /api/concepts/:id/evidence/refresh）
-└── apps/web/src/features/               # 【Rule 5/6/7】search / sources（#145 + 异常鲜度浮卡）/ glossary（仅看需更新 + EvidenceSection Diff + 记录 Tab）/ graph / settings（6 项；MCP 统一试查 + 调用观测 + 只读 CLI/.mcp.json）
+└── apps/web/src/                        # 【Rule 5/6/7】Cheeses Mono 前端壳层与五大工作区
+    ├── AppWorkspace.tsx                 # 主工作区外壳（路由、切库隔离、未保存守卫、MCP 往返协调）
+    ├── lib/antd-theme.ts                # 全站唯一 AntD 6 Mono 黑白浅/深主题 Token 真身
+    ├── styles/theme.css                 # 全局 CSS 变量与版式兜底样式
+    ├── components/shell/                # AppSideNav（合并侧栏）/ AppTopBar / MergedSubNavContext / WorkspaceRouteContent
+    └── features/
+        ├── search/                      # SearchWorkbenchView（分段筛选、FTS/向量补位、按需摘要）
+        ├── sources/                     # DocumentTreeSidebar / DocumentsView / DocumentDetailView / DocumentMentionedConceptsPanel / ConceptHoverCard
+        ├── glossary/                    # GlossaryDomainSidebar / GlossaryWorkspace / ConceptCompactList / ConceptCompactRow / ConceptEvidenceSection
+        ├── graph/                       # GraphView / GraphCanvas / graph-canvas-helpers
+        ├── governance/                  # ProposalsInboxView（他人申请 / 我的申请审批队列）
+        └── settings/                    # SettingsLayout（6 项）/ McpPanel / McpQuickConnectCard / McpPreviewQueryCard / useMcpReturnFlow
 ```
 
 ### 自动化守卫红线（`pnpm verify` 机器拦截）

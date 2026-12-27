@@ -76,6 +76,25 @@ describe("ADR-074 画布反转：Layout 根背景回落 colorBgLayout（侧栏�
       for (const fg of controlForegrounds) {
         expect(contrastRatio(fg, derived.colorPrimary)).toBeGreaterThanOrEqual(4.5);
       }
+
+      // W1 外部复核补齐：Menu 选中态、Tree 选中态与 colorLink 在浅/深双主题下的 WCAG AA (≥ 4.5:1)
+      expect(
+        contrastRatio(
+          components.Menu!.itemSelectedColor as string,
+          components.Menu!.itemSelectedBg as string,
+        ),
+      ).toBeGreaterThanOrEqual(4.5);
+
+      expect(
+        contrastRatio(
+          components.Tree!.directoryNodeSelectedColor as string,
+          components.Tree!.directoryNodeSelectedBg as string,
+        ),
+      ).toBeGreaterThanOrEqual(4.5);
+
+      for (const bg of [derived.colorBgContainer, derived.colorBgLayout]) {
+        expect(contrastRatio(derived.colorLink, bg)).toBeGreaterThanOrEqual(4.5);
+      }
     }
   });
 
