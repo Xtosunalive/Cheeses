@@ -3,7 +3,7 @@ import { isProposalQueuedResponse } from "@/lib/api-client-m17";
 import { toast } from "@/lib/toast";
 import { type ConceptDetailResponse, normalizeTerm } from "@cheeses/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Button } from "antd";
+import { Button, theme } from "antd";
 import { useState } from "react";
 import type { ExistingConceptOption } from "./SelectionToolbar";
 
@@ -26,6 +26,7 @@ export function HoverEvidence({
   onClose: () => void;
   onManage?: (id: string) => void;
 }) {
+  const { token } = theme.useToken();
   const queryClient = useQueryClient();
   const [version] = useState(detail.file_sha256);
   const { concept } = detail;
@@ -71,6 +72,7 @@ export function HoverEvidence({
     },
   });
   if (!matches.length) return null;
+  const borderStyle = { borderTop: `1px solid ${token.colorBorderSecondary}` };
   if (
     !target ||
     documentHash !== target.content_hash ||
@@ -83,20 +85,26 @@ export function HoverEvidence({
     !concepts.some((c) => c.id === concept.id)
   ) {
     return onManage ? (
-      <Button
-        size="small"
-        data-testid="hover-card-manage-evidence-btn"
-        onClick={() => {
-          onClose();
-          onManage(concept.id);
-        }}
-      >
-        核对出处
-      </Button>
+      <div className="pt-2" style={borderStyle} data-testid="hover-evidence-container">
+        <Button
+          size="small"
+          data-testid="hover-card-manage-evidence-btn"
+          onClick={() => {
+            onClose();
+            onManage(concept.id);
+          }}
+        >
+          核对出处
+        </Button>
+      </div>
     ) : null;
   }
   return (
-    <div className="flex w-full min-w-0 flex-col items-start gap-1">
+    <div
+      className="flex w-full min-w-0 flex-col items-start gap-1 pt-2"
+      style={borderStyle}
+      data-testid="hover-evidence-container"
+    >
       <div
         className="max-h-28 w-full overflow-auto break-words"
         data-testid="hover-evidence-excerpt"
