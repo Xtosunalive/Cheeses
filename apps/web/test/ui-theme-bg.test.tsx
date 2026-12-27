@@ -2,13 +2,30 @@
 import { App } from "@/App";
 import { buildAppTheme } from "@/lib/antd-theme";
 import { queryKeys } from "@/lib/query-keys";
-import { ConfigProvider } from "antd";
+import { ConfigProvider, theme as antdTheme } from "antd";
 import { describe, expect, it } from "vitest";
 import {
   buildErrorStatus,
   createStaticQueryClient,
   renderWithQueryClient,
 } from "./helpers/ui-test-utils";
+
+function relativeLuminance(hex: string): number {
+  const normalized = hex.replace("#", "");
+  const r = Number.parseInt(normalized.slice(0, 2), 16) / 255;
+  const g = Number.parseInt(normalized.slice(2, 4), 16) / 255;
+  const b = Number.parseInt(normalized.slice(4, 6), 16) / 255;
+  const linearize = (c: number) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * linearize(r) + 0.7152 * linearize(g) + 0.0722 * linearize(b);
+}
+
+function contrastRatio(fgHex: string, bgHex: string): number {
+  const l1 = relativeLuminance(fgHex);
+  const l2 = relativeLuminance(bgHex);
+  const lighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return (lighter + 0.05) / (darker + 0.05);
+}
 
 describe("ADR-074 画布反转：Layout 根背景回落 colorBgLayout（侧栏与次级区灰、不透黑）", () => {
   it("theme no longer overrides Layout.bodyBg; headerBg/siderBg stay transparent", () => {
@@ -19,9 +36,46 @@ describe("ADR-074 画布反转：Layout 根背景回落 colorBgLayout（侧栏�
       expect(layout.bodyBg).toBeUndefined();
       expect(layout.headerBg).toBe("transparent");
       expect(layout.siderBg).toBe("transparent");
-      // 侧栏与次级区灰仍锁定（ADR-074）：亮 #F7F8FA / 暗 #111214；主区画布白
-      expect(theme.token!.colorBgLayout).toBe(isDark ? "#111214" : "#F7F8FA");
+      // Cheeses Mono 侧栏与次级区底色：亮 #fbfbfc / 暗 #151619；主区画布白/深灰
+      expect(theme.token!.colorBgLayout).toBe(isDark ? "#151619" : "#fbfbfc");
       expect(theme.token!.colorBgContainer).toBe(isDark ? "#18191c" : "#ffffff");
+    }
+  });
+
+  it("WCAG 2.1 AA contrast >= 4.5 for derived AntD Mono tokens & interactive controls in light and dark themes", () => {
+    for (const isDark of [false, true]) {
+      const theme = buildAppTheme(isDark);
+      const derived = antdTheme.getDesignToken(theme);
+      const components = theme.components as Record<string, Record<string, unknown>>;
+
+      const textTiers = [derived.colorText, derived.colorTextSecondary, derived.colorTextTertiary];
+      const surfaces = [
+        derived.colorBgContainer,
+        derived.colorBgLayout,
+        derived.colorPrimaryBg,
+        derived.controlItemBgActive,
+      ];
+
+      for (const fg of textTiers) {
+        for (const bg of surfaces) {
+          expect(contrastRatio(fg, bg)).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+
+      for (const bg of [derived.colorPrimaryBg, derived.colorPrimaryBgHover]) {
+        expect(contrastRatio(derived.colorPrimary, bg)).toBeGreaterThanOrEqual(4.5);
+      }
+
+      const controlForegrounds = [
+        components.Button!.primaryColor as string,
+        components.Checkbox!.colorWhite as string,
+        components.Radio!.colorWhite as string,
+        components.Switch!.handleBg as string,
+      ];
+
+      for (const fg of controlForegrounds) {
+        expect(contrastRatio(fg, derived.colorPrimary)).toBeGreaterThanOrEqual(4.5);
+      }
     }
   });
 
