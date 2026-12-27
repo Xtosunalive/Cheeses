@@ -166,7 +166,7 @@ export const DEMO_PENDING_REVIEW_ITEMS: readonly DemoPendingReviewItem[] = [
     documentTitle: "发布排障记录",
     relativePath: "产品笔记/发布排障记录.md",
     lineNo: 186,
-    reason: "原句已改写",
+    reason: "原文已变更",
     excerpt: "发布前先校验文档版本并更新引用行号。",
   },
   {

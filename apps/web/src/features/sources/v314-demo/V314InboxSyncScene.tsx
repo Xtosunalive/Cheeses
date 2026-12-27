@@ -132,7 +132,7 @@ export function V314InboxSyncScene({ onSyncCompleted }: V314InboxSyncSceneProps)
 
   const metrics = [
     { label: "已索引文档", value: 18 },
-    { label: "待处理变动", value: pendingDocs.length, hasWarning: pendingDocs.length > 0 },
+    { label: "待同步文档", value: pendingDocs.length, hasWarning: pendingDocs.length > 0 },
     { label: "未提取概念文档", value: 2 },
   ];
 
@@ -183,14 +183,14 @@ export function V314InboxSyncScene({ onSyncCompleted }: V314InboxSyncSceneProps)
             <div className="mt-8 space-y-3 pb-10">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
-                  <DetailSectionLabel label="待处理变动" meta={pendingDocs.length} />
+                  <DetailSectionLabel label="待同步文档" meta={pendingDocs.length} />
                 </div>
 
                 <Popconfirm
                   open={confirmOpen}
                   placement="bottomRight"
                   title="确认全部同步"
-                  description={`将同步当前知识库中全部 ${pendingDocs.length} 篇待处理文档，并自动更新精确匹配的引用行号。`}
+                  description={`将同步当前知识库中全部 ${pendingDocs.length} 篇待同步文档，并自动更新精确匹配的引用行号。`}
                   okText="确认同步"
                   cancelText="取消"
                   icon={null}

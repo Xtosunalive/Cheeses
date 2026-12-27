@@ -38,13 +38,13 @@ export function SyncSummaryBanner({
         <span className="inline-flex items-center gap-1.5 font-medium">
           <V314StatusDot tone="success" />
           <span className="tabular-nums" style={{ color: token.colorText }}>
-            {`已同步 ${syncedDocsCount} 篇 · 自动修正 ${DEMO_SYNC_SUMMARY.autoFixedRefs} 个概念引用`}
+            {`已同步 ${syncedDocsCount} 篇 · 已更新 ${DEMO_SYNC_SUMMARY.autoFixedRefs} 处引用`}
           </span>
         </span>
         <span className="inline-flex items-center gap-1.5">
           <V314StatusDot tone="warning" />
           <span className="tabular-nums" style={{ color: token.colorTextSecondary }}>
-            {`${DEMO_SYNC_SUMMARY.pendingReviewRefs} 条引用待核对`}
+            {`${DEMO_SYNC_SUMMARY.pendingReviewRefs} 处待确认`}
           </span>
         </span>
         {failedCount > 0 ? (
@@ -59,7 +59,7 @@ export function SyncSummaryBanner({
 
       <div className="flex shrink-0 items-center gap-2">
         <Button size="small" type="primary" onClick={onGoToReview}>
-          去核对
+          去处理
         </Button>
         {failedCount > 0 ? (
           <Button size="small" loading={retrying} onClick={onRetryFailed}>
@@ -79,7 +79,7 @@ export function PendingReviewSection({ onGoToReview }: { readonly onGoToReview: 
   const { token } = theme.useToken();
   return (
     <section className="space-y-2.5" data-testid="pending-review-section">
-      <DetailSectionLabel label="待核对引用" meta={DEMO_PENDING_REVIEW_ITEMS.length} />
+      <DetailSectionLabel label="待确认引用" meta={DEMO_PENDING_REVIEW_ITEMS.length} />
       <div
         className="overflow-hidden rounded-[10px]"
         style={{ border: `1px solid ${token.colorBorderSecondary}` }}
@@ -114,7 +114,7 @@ export function PendingReviewSection({ onGoToReview }: { readonly onGoToReview: 
               </p>
             </div>
             <Button size="small" className="shrink-0" onClick={onGoToReview}>
-              去核对
+              查看
             </Button>
           </div>
         ))}
@@ -197,7 +197,7 @@ export function AutoFixedDetailsSection() {
               <div className="flex items-center gap-2">
                 <V314StatusDot tone="success" />
                 <span className="font-medium" style={{ color: token.colorTextSecondary }}>
-                  已自动修正明细
+                  已更新引用明细
                 </span>
                 <span className="tabular-nums" style={{ color: token.colorTextTertiary }}>
                   {DEMO_AUTO_FIXED_ITEMS.length}

@@ -64,7 +64,7 @@ export function ConceptEvidenceDiffRow({
         >
           <div className="flex flex-wrap items-center justify-end gap-2">
             <Button size="small" type="primary" onClick={() => onSync(ev.id)}>
-              同步引用
+              更新引用
             </Button>
           </div>
           <div className="grid grid-cols-1 gap-2 xl:grid-cols-2">

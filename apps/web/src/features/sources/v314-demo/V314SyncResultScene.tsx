@@ -27,7 +27,7 @@ export function V314SyncResultScene({ onGoToReview }: V314SyncResultSceneProps) 
 
   const metrics = [
     { label: "已索引文档", value: 18 },
-    { label: "待处理变动", value: failedItems.length, hasWarning: failedItems.length > 0 },
+    { label: "待同步文档", value: failedItems.length, hasWarning: failedItems.length > 0 },
     { label: "未提取概念文档", value: 2 },
   ];
 
