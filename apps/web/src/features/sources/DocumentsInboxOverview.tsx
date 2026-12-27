@@ -171,7 +171,6 @@ export function DocumentsInboxOverview({
         <div
           className="grid grid-cols-3 py-4"
           style={{
-            borderTop: `1px solid ${token.colorBorderSecondary}`,
             borderBottom: `1px solid ${token.colorBorderSecondary}`,
           }}
         >

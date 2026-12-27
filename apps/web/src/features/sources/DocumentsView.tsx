@@ -5,7 +5,7 @@ import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { rememberRecentDoc } from "@/lib/recent-docs";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Segmented, Splitter, Tooltip, theme } from "antd";
+import { Button, Splitter, Tabs, Tooltip, theme } from "antd";
 import { PanelLeftOpen } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DocumentDetailView } from "./DocumentDetailView";
@@ -159,20 +159,19 @@ export function DocumentsView({
       style={{ background: token.colorBgContainer }}
     >
       <div
-        className="shrink-0 px-6 py-3"
-        style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}
+        className="mx-auto w-full max-w-[960px] shrink-0 px-6 pt-3"
+        data-testid="sources-overview-segmented"
       >
-        <div className="mx-auto flex w-full max-w-[960px] items-center justify-between">
-          <Segmented<"inbox" | "problems">
-            value={overviewTab}
-            onChange={setOverviewTab}
-            options={[
-              { label: "收件箱", value: "inbox" },
-              { label: "问题文件", value: "problems" },
-            ]}
-            data-testid="sources-overview-segmented"
-          />
-        </div>
+        <Tabs
+          activeKey={overviewTab}
+          onChange={(key) => setOverviewTab(key === "problems" ? "problems" : "inbox")}
+          tabBarStyle={{ marginBottom: 0 }}
+          data-testid="sources-tab-switch"
+          items={[
+            { key: "inbox", label: "收件箱" },
+            { key: "problems", label: "问题文件" },
+          ]}
+        />
       </div>
       <div className="min-h-0 flex-1 overflow-hidden">
         {overviewTab === "problems" ? (

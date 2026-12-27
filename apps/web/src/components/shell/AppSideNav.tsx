@@ -81,7 +81,13 @@ function SideNavRow(props: {
           ) : null}
         </span>
         {!collapsed ? (
-          <span className="truncate font-medium whitespace-nowrap">{label}</span>
+          <span
+            className={
+              isActive ? "truncate font-medium whitespace-nowrap" : "truncate whitespace-nowrap"
+            }
+          >
+            {label}
+          </span>
         ) : null}
       </span>
       {!collapsed ? trailing : null}
@@ -119,7 +125,7 @@ export function AppSideNav({
     <span
       className="micro inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 font-medium tabular-nums"
       style={{
-        background: govActive ? token.colorBgContainer : token.colorFillTertiary,
+        background: govActive ? token.colorBgContainer : token.colorFillQuaternary,
         color: govActive ? token.colorPrimary : token.colorTextSecondary,
       }}
     >
@@ -127,7 +133,7 @@ export function AppSideNav({
         aria-hidden="true"
         className="size-1.5 rounded-full"
         style={{
-          background: governancePendingCount > 0 ? token.colorWarning : token.colorTextQuaternary,
+          background: governancePendingCount > 0 ? token.colorText : token.colorTextQuaternary,
         }}
       />
       <span>{governancePendingCount}</span>
@@ -149,7 +155,6 @@ export function AppSideNav({
     >
       <div
         className={`flex h-12 shrink-0 items-center ${collapsed ? "justify-center px-2" : "px-3"}`}
-        style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}
       >
         <button
           type="button"
