@@ -3,7 +3,40 @@ import path from "node:path";
 import { type Page, chromium } from "@playwright/test";
 import { startIsolatedFullStack } from "../tests/e2e/fixtures.js";
 
-const DEFAULT_ROUTES = ["/#/search?q=基线", "/#/settings/mcp"];
+const DEFAULT_ROUTES = ["/#/search?q=保持只读", "/#/settings/mcp"];
+const VIEWPORT_1366 = { width: 1366, height: 768 };
+const VIEWPORT_1024 = { width: 1024, height: 720 };
+const THEME_SETTLE_MS = 200;
+
+function formatViewport(viewport: { width: number; height: number }) {
+  return `${viewport.width}x${viewport.height}`;
+}
+
+async function parkMouseAndBlur(page: Page) {
+  await page.mouse.move(1, 1);
+  await page.evaluate(() => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement) active.blur();
+  });
+  await page.waitForTimeout(300);
+}
+
+async function capture(
+  page: Page,
+  slug: string,
+  dark: boolean,
+  outDir: string,
+  viewport: { width: number; height: number } = VIEWPORT_1366,
+) {
+  await page.setViewportSize(viewport);
+  await ensureTheme(page, dark);
+  await parkMouseAndBlur(page);
+  await page.waitForTimeout(THEME_SETTLE_MS);
+  await page.screenshot({
+    path: path.join(outDir, `${slug}-${dark ? "dark" : "light"}-${formatViewport(viewport)}.png`),
+    fullPage: true,
+  });
+}
 
 function parseArgs(argv) {
   let outDir = "";
@@ -46,7 +79,7 @@ async function main() {
   const { outDir, routes } = parseArgs(process.argv.slice(2));
   if (!outDir) {
     console.error(
-      'Usage: tsx scripts/capture-theme-screenshots.ts --out <dir> [--routes "/#/search?q=基线,/#/settings/mcp"]',
+      'Usage: tsx scripts/capture-theme-screenshots.ts --out <dir> [--routes "/#/search?q=保持只读,/#/settings/mcp"]',
     );
     process.exit(1);
   }
@@ -54,17 +87,18 @@ async function main() {
   fs.mkdirSync(resolvedOut, { recursive: true });
 
   const stack = await startIsolatedFullStack({
+    dirPrefix: "本地工作台-",
     seedNotes: false,
     seedInitialConcept: true,
     prepareVault(vaultDir) {
       const notesDir = path.join(vaultDir, "notes");
       fs.mkdirSync(notesDir, { recursive: true });
       fs.writeFileSync(
-        path.join(notesDir, "demo-baseline.md"),
+        path.join(notesDir, "concept-anchoring.md"),
         [
-          "# 基线演示笔记",
+          "# 概念锚定说明",
           "",
-          "这是一篇用于浅/深主题截图验收的脱敏演示笔记，关联 [[Apache Kafka]]。",
+          "原始笔记保持只读。概念引用按原文内容重新定位到当前行号，并保留初始位置提示。关联 [[Apache Kafka]]。",
           "",
         ].join("\n"),
         "utf8",
@@ -74,37 +108,19 @@ async function main() {
 
   const browser = await chromium.launch();
   try {
-    const context = await browser.newContext({ viewport: { width: 1366, height: 768 } });
+    const context = await browser.newContext({ viewport: VIEWPORT_1366 });
     const page = await context.newPage();
 
     for (const route of routes) {
       const normalized = route.startsWith("/") ? route : `/${route}`;
       const slug = slugifyRoute(normalized);
 
-      await page.setViewportSize({ width: 1366, height: 768 });
       await page.goto(`${stack.webBaseUrl}${normalized}`, { waitUntil: "networkidle" });
+      await parkMouseAndBlur(page);
 
-      await ensureTheme(page, false);
-      await page.waitForTimeout(200);
-      await page.screenshot({
-        path: path.join(resolvedOut, `${slug}-light-1366x768.png`),
-        fullPage: true,
-      });
-
-      await ensureTheme(page, true);
-      await page.waitForTimeout(200);
-      await page.screenshot({
-        path: path.join(resolvedOut, `${slug}-dark-1366x768.png`),
-        fullPage: true,
-      });
-
-      await page.setViewportSize({ width: 1024, height: 720 });
-      await ensureTheme(page, true);
-      await page.waitForTimeout(200);
-      await page.screenshot({
-        path: path.join(resolvedOut, `${slug}-dark-1024x720.png`),
-        fullPage: true,
-      });
+      await capture(page, slug, false, resolvedOut);
+      await capture(page, slug, true, resolvedOut);
+      await capture(page, slug, true, resolvedOut, VIEWPORT_1024);
     }
   } finally {
     await browser.close();

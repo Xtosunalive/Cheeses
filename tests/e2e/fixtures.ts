@@ -131,6 +131,7 @@ export interface CreateVaultOptions {
   readonly seedNotes?: boolean;
   readonly seedInitialConcept?: boolean;
   readonly seedExcludedNoise?: boolean;
+  readonly dirPrefix?: string;
 }
 
 const activeTempDirs = new Set<string>();
@@ -448,7 +449,7 @@ export async function fetchConceptDetailViaApi(
  */
 export function createIsolatedVault(options: CreateVaultOptions = {}): IsolatedVault {
   installProcessCleanupHandlers();
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cheeses-e2e-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), options.dirPrefix ?? "cheeses-e2e-"));
   const realDir = fs.realpathSync(dir);
   activeTempDirs.add(dir);
 
