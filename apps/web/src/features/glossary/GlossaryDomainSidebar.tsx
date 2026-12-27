@@ -1,3 +1,4 @@
+import { useIsMergedSubNav } from "@/components/shell/MergedSubNavContext";
 import { DOMAIN_COLOR_HEX } from "@/lib/antd-theme";
 import { DEFAULT_DOMAIN_ID, type Domain } from "@cheeses/shared";
 import { Badge, Button, Divider, Typography, theme } from "antd";
@@ -20,6 +21,7 @@ export interface GlossaryDomainSidebarProps {
   /** v3.5 M32：全库配置入口（概念类型 / 别名词典），三个作用域位置一致；权限在抽屉内沿用既有 Owner 判定。 */
   onOpenConceptTypes: () => void;
   onOpenAliasGlossary: () => void;
+  embedded?: boolean;
 }
 
 function SidebarCount({ value, testId }: { value: number; testId: string }) {
@@ -49,8 +51,11 @@ export function GlossaryDomainSidebar({
   onCreateDomain,
   onOpenConceptTypes,
   onOpenAliasGlossary,
+  embedded,
 }: GlossaryDomainSidebarProps) {
   const { token } = theme.useToken();
+  const isMergedSubNav = useIsMergedSubNav();
+  const isEmbedded = embedded ?? isMergedSubNav;
   const customDomains = domains.filter((d) => d.id !== DEFAULT_DOMAIN_ID);
   const defaultDomain = domains.find((d) => d.id === DEFAULT_DOMAIN_ID);
   const treeDomains = defaultDomain ? [...customDomains, defaultDomain] : customDomains;
@@ -93,11 +98,17 @@ export function GlossaryDomainSidebar({
     <aside
       aria-label="知识域导航"
       data-testid="glossary-domain-sidebar"
-      className="flex h-full w-[228px] shrink-0 flex-col overflow-y-auto px-2.5 py-3"
-      style={{
-        background: token.colorBgLayout,
-        borderRight: `1px solid ${token.colorBorderSecondary}`,
-      }}
+      className={`flex h-full flex-col overflow-y-auto ${
+        isEmbedded ? "w-full px-0.5 py-1" : "w-[228px] shrink-0 px-2.5 py-3"
+      }`}
+      style={
+        isEmbedded
+          ? { background: "transparent" }
+          : {
+              background: token.colorBgLayout,
+              borderRight: `1px solid ${token.colorBorderSecondary}`,
+            }
+      }
     >
       <div className="mb-1.5 px-2">
         <Typography.Text type="secondary" className="micro font-medium">

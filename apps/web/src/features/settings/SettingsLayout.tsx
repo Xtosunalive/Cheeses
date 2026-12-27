@@ -1,3 +1,4 @@
+import { MergedSubNavPortal } from "@/components/shell/MergedSubNavContext";
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import { useOptionalAuth } from "@/lib/auth-context";
 import type { SettingsPanel } from "@/lib/router";
@@ -79,6 +80,20 @@ export interface SettingsLayoutProps {
  * 「设置」二级布局（ADR-054② / ADR-056 / ADR-090）：
  * 6 个系统级设置面板（全部仅 Owner 可访问）。
  */
+function buildSettingsMenuItems(
+  visiblePanels: ReadonlyArray<(typeof PANEL_META)[number]>,
+  collapsed: boolean,
+) {
+  return visiblePanels.map((meta) => ({
+    key: meta.key,
+    label: (
+      <span data-testid={meta.testId} className={collapsed ? "sr-only" : undefined}>
+        {meta.label}
+      </span>
+    ),
+  }));
+}
+
 export function SettingsLayout({
   panel,
   onPanelChange,
@@ -152,50 +167,58 @@ export function SettingsLayout({
     }
   };
 
+  const embeddedMenu = (
+    <Menu
+      mode="inline"
+      selectedKeys={[panel]}
+      onClick={({ key }) => onPanelChange(key as SettingsPanel)}
+      style={{ borderInlineEnd: "none", background: "transparent" }}
+      items={buildSettingsMenuItems(visiblePanels, false)}
+      data-testid="settings-menu"
+    />
+  );
+
+  const standaloneSider = (
+    <aside
+      aria-label="设置导航"
+      className="flex h-full shrink-0 flex-col overflow-hidden"
+      style={{
+        width: collapsed ? 48 : 216,
+        background: token.colorBgLayout,
+        borderRight: `1px solid ${token.colorBorderSecondary}`,
+        transition: "width 200ms ease-out",
+      }}
+      data-testid="settings-sider"
+      data-collapsed={collapsed ? "true" : "false"}
+    >
+      <div className="flex items-center gap-1.5 px-2 pt-2 pb-1">
+        <Tooltip title={collapsed ? "展开设置导航" : "收起设置导航"} placement="right">
+          <Button
+            type="text"
+            size="small"
+            icon={collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+            onClick={() => setCollapsed((prev) => !prev)}
+            aria-label={collapsed ? "展开设置导航" : "收起设置导航"}
+            data-testid="settings-sider-toggle"
+          />
+        </Tooltip>
+      </div>
+
+      <Menu
+        mode="inline"
+        inlineCollapsed={collapsed}
+        selectedKeys={[panel]}
+        onClick={({ key }) => onPanelChange(key as SettingsPanel)}
+        style={{ borderInlineEnd: "none" }}
+        items={buildSettingsMenuItems(visiblePanels, collapsed)}
+        data-testid="settings-menu"
+      />
+    </aside>
+  );
+
   return (
     <div className="flex h-full min-h-0 w-full overflow-hidden">
-      <aside
-        aria-label="设置导航"
-        className="flex h-full shrink-0 flex-col overflow-hidden"
-        style={{
-          width: collapsed ? 48 : 216,
-          background: token.colorBgLayout,
-          borderRight: `1px solid ${token.colorBorderSecondary}`,
-          transition: "width 200ms ease-out",
-        }}
-        data-testid="settings-sider"
-        data-collapsed={collapsed ? "true" : "false"}
-      >
-        <div className="flex items-center gap-1.5 px-2 pt-2 pb-1">
-          <Tooltip title={collapsed ? "展开设置导航" : "收起设置导航"} placement="right">
-            <Button
-              type="text"
-              size="small"
-              icon={collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
-              onClick={() => setCollapsed((prev) => !prev)}
-              aria-label={collapsed ? "展开设置导航" : "收起设置导航"}
-              data-testid="settings-sider-toggle"
-            />
-          </Tooltip>
-        </div>
-
-        <Menu
-          mode="inline"
-          inlineCollapsed={collapsed}
-          selectedKeys={[panel]}
-          onClick={({ key }) => onPanelChange(key as SettingsPanel)}
-          style={{ borderInlineEnd: "none" }}
-          items={visiblePanels.map((meta) => ({
-            key: meta.key,
-            label: (
-              <span data-testid={meta.testId} className={collapsed ? "sr-only" : undefined}>
-                {meta.label}
-              </span>
-            ),
-          }))}
-          data-testid="settings-menu"
-        />
-      </aside>
+      <MergedSubNavPortal fallback={standaloneSider}>{embeddedMenu}</MergedSubNavPortal>
 
       <section
         aria-label="设置内容区"
