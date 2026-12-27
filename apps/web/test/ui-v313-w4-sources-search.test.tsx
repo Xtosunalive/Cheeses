@@ -146,8 +146,10 @@ describe("v3.13 W4 (#253): 数据源总览/问题文件与搜索工作台 Cheese
     expect(screen.getByText("待处理变动")).toBeTruthy();
     expect(screen.getByText("未提炼概念文档")).toBeTruthy();
 
-    // 紧凑 AntD Table 承载待核对单篇队列，保留原有 data-testid 与文案
-    expect(container.querySelector(".ant-table")).toBeTruthy();
+    // 紧凑 AntD Table 承载待核对单篇队列，保留原有 data-testid 与文案，且采用固定列宽布局
+    const inboxTable = container.querySelector(".ant-table table") as HTMLTableElement | null;
+    expect(inboxTable).toBeTruthy();
+    expect(inboxTable?.style.tableLayout).toBe("fixed");
     const row = screen.getByTestId("inbox-row");
     expect(row.getAttribute("data-doc-path")).toBe("notes/kafka.md");
     expect(row.textContent).toContain("原文有改动，待重新同步");
@@ -155,8 +157,15 @@ describe("v3.13 W4 (#253): 数据源总览/问题文件与搜索工作台 Cheese
     // 明确不做批量同步确认
     expect(screen.queryByText(/批量/)).toBeNull();
 
-    // 单篇核对按钮仅触发单篇同步，不误触发行打开
-    await user.click(screen.getByTestId("inbox-action-drifted-doc-drift"));
+    // 单篇核对按钮点击或按 Enter 仅触发单篇同步，不误触发行打开
+    const syncBtn = screen.getByTestId("inbox-action-drifted-doc-drift");
+    await user.click(syncBtn);
+    expect(apiClient.acknowledgeDocument).toHaveBeenCalledWith("doc-drift");
+    expect(onSelectDocument).not.toHaveBeenCalled();
+
+    vi.mocked(apiClient.acknowledgeDocument).mockClear();
+    syncBtn.focus();
+    await user.keyboard("{Enter}");
     expect(apiClient.acknowledgeDocument).toHaveBeenCalledWith("doc-drift");
     expect(onSelectDocument).not.toHaveBeenCalled();
 
@@ -211,7 +220,9 @@ describe("v3.13 W4 (#253): 数据源总览/问题文件与搜索工作台 Cheese
     const { container } = renderMono(<ProblemFilesView onOpenDocumentLine={onOpenDocumentLine} />);
     const row = await screen.findByTestId("problem-file-row-doc-pii");
     expect(row).toBeTruthy();
-    expect(container.querySelector(".ant-table")).toBeTruthy();
+    const problemTable = container.querySelector(".ant-table table") as HTMLTableElement | null;
+    expect(problemTable).toBeTruthy();
+    expect(problemTable?.style.tableLayout).toBe("fixed");
     expect(container.querySelector(".ant-tag")).toBeNull();
 
     await user.click(screen.getByTestId("problem-file-pii-line-doc-pii-4"));

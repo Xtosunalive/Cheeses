@@ -30,22 +30,31 @@ function ProblemFileCell({
   const dotColor = isIngestError ? token.colorError : token.colorWarning;
   return (
     <div className="min-w-0 space-y-1">
-      <div className="flex items-center gap-2">
+      <div className="flex min-w-0 items-center gap-2">
         <span
           aria-hidden="true"
           className="h-1.5 w-1.5 shrink-0 rounded-full"
           style={{ backgroundColor: dotColor }}
         />
-        <Typography.Text strong className="truncate" style={{ color: token.colorText }}>
+        <Typography.Text
+          strong
+          className="min-w-0 truncate"
+          style={{ color: token.colorText }}
+          title={item.title || item.relative_path}
+        >
           {item.title || item.relative_path}
         </Typography.Text>
       </div>
       <div
-        className="micro flex flex-wrap items-center gap-x-3 gap-y-0.5"
+        className="micro flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5"
         style={{ color: token.colorTextTertiary }}
       >
-        <span className="truncate font-mono">{item.relative_path}</span>
-        <span style={{ color: token.colorTextSecondary }}>{formatProblemReason(item)}</span>
+        <span className="min-w-0 max-w-full truncate font-mono" title={item.relative_path}>
+          {item.relative_path}
+        </span>
+        <span className="shrink-0" style={{ color: token.colorTextSecondary }}>
+          {formatProblemReason(item)}
+        </span>
       </div>
       {item.readable && item.pii_hits.length > 0 ? (
         <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
@@ -80,6 +89,7 @@ function ProblemFilesTable({
     {
       title: "文件",
       key: "file",
+      ellipsis: true,
       render: (_, item) => <ProblemFileCell item={item} onOpenDocumentLine={onOpenDocumentLine} />,
     },
     {
@@ -167,7 +177,7 @@ function ProblemFilesTable({
         rowKey="document_id"
         columns={columns}
         dataSource={[...items]}
-        scroll={{ x: "max-content" }}
+        tableLayout="fixed"
         pagination={items.length > 20 ? { pageSize: 20, showSizeChanger: false } : false}
         onRow={(item) =>
           ({

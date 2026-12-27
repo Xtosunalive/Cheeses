@@ -40,6 +40,7 @@
     font-size: 14px;
     line-height: 1.65;
     font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
   }
 
   code,
@@ -110,7 +111,7 @@
   width: 1em;
   height: 1em;
   vertical-align: -0.125em;
-  stroke-width: 1.75;
+  stroke-width: 1.5;
 }
 
 /* ---------------------------------------------------------------------------
