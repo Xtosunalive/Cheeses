@@ -4,7 +4,7 @@ import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import type { ChangeProposal, ProposalStatus } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Badge, Segmented, Spin, Tabs, Typography, theme } from "antd";
+import { Segmented, Spin, Tabs, theme } from "antd";
 import { useEffect, useMemo, useState } from "react";
 import { CrossUserClusterCard } from "./CrossUserClusterCard";
 import { MyPendingTriageList } from "./MyPendingTriageList";
@@ -17,9 +17,120 @@ export interface ProposalsInboxViewProps {
   onTabChange?: (tab: "mine" | "steward") => void;
 }
 
+function ProposalTabLabel({
+  label,
+  count,
+  testId,
+}: {
+  label: string;
+  count: number;
+  testId: string;
+}) {
+  const { token } = theme.useToken();
+  return (
+    <span className="inline-flex items-center gap-1.5" data-testid={testId}>
+      <span>{label}</span>
+      {count > 0 ? (
+        <span
+          className="micro inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 tabular-nums"
+          style={{
+            background: token.colorFillTertiary,
+            color: token.colorTextSecondary,
+          }}
+        >
+          <span
+            aria-hidden="true"
+            className="inline-block h-1.5 w-1.5 rounded-full"
+            style={{ background: token.colorWarning }}
+          />
+          <span>{count}</span>
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+function buildLookupMaps(
+  concepts: ReadonlyArray<{ id?: string; name?: string }>,
+  domains: ReadonlyArray<{ id: string; name: string }>,
+) {
+  const conceptNameById = new Map<string, string>();
+  for (const item of concepts) {
+    if (item.id && item.name) conceptNameById.set(item.id, item.name);
+  }
+  const domainNameById = new Map<string, string>();
+  for (const domain of domains) {
+    domainNameById.set(domain.id, domain.name);
+  }
+  return { conceptNameById, domainNameById };
+}
+
+function ProposalsTabBody({
+  isLoading,
+  isError,
+  error,
+  onRetry,
+  children,
+}: {
+  isLoading: boolean;
+  isError: boolean;
+  error: unknown;
+  onRetry: () => void;
+  children: React.ReactNode;
+}) {
+  if (isLoading) {
+    return (
+      <div className="flex justify-center py-10">
+        <Spin />
+      </div>
+    );
+  }
+  if (isError) {
+    return <QueryErrorState error={error} onRetry={onRetry} compact />;
+  }
+  return <>{children}</>;
+}
+
+const STATUS_FILTER_OPTIONS: Array<{ label: string; value: "all" | ProposalStatus }> = [
+  { label: "全部", value: "all" },
+  { label: "待审批", value: "pending" },
+  { label: "已批准", value: "approved" },
+  { label: "已驳回", value: "rejected" },
+  { label: "已过期", value: "superseded" },
+  { label: "已撤回", value: "withdrawn" },
+];
+
+function useProposalsInboxData() {
+  const mineQuery = useQuery({
+    queryKey: queryKeys.governanceProposals({ scope: "mine" }),
+    queryFn: () => apiClient.listGovernanceProposals({ scope: "mine" }),
+  });
+  const stewardQuery = useQuery({
+    queryKey: queryKeys.governanceProposals({ scope: "steward_queue" }),
+    queryFn: () => apiClient.listGovernanceProposals({ scope: "steward_queue" }),
+  });
+  const conceptsQuery = useQuery({
+    queryKey: queryKeys.concepts({ status: "all" }),
+    queryFn: () => apiClient.listConcepts({ status: "all" }),
+    staleTime: 30_000,
+  });
+  const domainsQuery = useQuery({
+    queryKey: queryKeys.domains,
+    queryFn: apiClient.listDomains,
+    staleTime: 30_000,
+  });
+
+  const { conceptNameById, domainNameById } = useMemo(
+    () => buildLookupMaps(conceptsQuery.data?.items ?? [], domainsQuery.data?.domains ?? []),
+    [conceptsQuery.data, domainsQuery.data],
+  );
+
+  return { mineQuery, stewardQuery, conceptNameById, domainNameById };
+}
+
 /**
- * v2.0 M17 治理工作台（`#/governance`）：
- * 分 Tab 展示「我的提案」与「待我审阅（Steward 队列）」，支持撤回提案与抽屉内审批合并。
+ * 治理工作台（`#/governance`）：
+ * 分 Tab 展示「我的申请」与「待我审批」，支持状态筛选、撤回与抽屉内前后对比审批。
  */
 export function ProposalsInboxView({
   initialTab = "mine",
@@ -38,145 +149,82 @@ export function ProposalsInboxView({
     setActiveTab(initialTab);
   }, [initialTab]);
 
-  const mineQuery = useQuery({
-    queryKey: queryKeys.governanceProposals({ scope: "mine" }),
-    queryFn: () => apiClient.listGovernanceProposals({ scope: "mine" }),
-  });
-
-  const stewardQuery = useQuery({
-    queryKey: queryKeys.governanceProposals({ scope: "steward_queue" }),
-    queryFn: () => apiClient.listGovernanceProposals({ scope: "steward_queue" }),
-  });
-
-  const conceptsQuery = useQuery({
-    queryKey: queryKeys.concepts({ status: "all" }),
-    queryFn: () => apiClient.listConcepts({ status: "all" }),
-    staleTime: 30_000,
-  });
-
-  const domainsQuery = useQuery({
-    queryKey: queryKeys.domains,
-    queryFn: apiClient.listDomains,
-    staleTime: 30_000,
-  });
-
-  const conceptNameById = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const item of conceptsQuery.data?.items ?? []) {
-      if (item.id && item.name) {
-        map.set(item.id, item.name);
-      }
-    }
-    return map;
-  }, [conceptsQuery.data]);
-
-  const domainNameById = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const domain of domainsQuery.data?.domains ?? []) {
-      map.set(domain.id, domain.name);
-    }
-    return map;
-  }, [domainsQuery.data]);
+  const { mineQuery, stewardQuery, conceptNameById, domainNameById } = useProposalsInboxData();
 
   const filterByStatus = (list: ChangeProposal[]) =>
     statusFilter === "all" ? list : list.filter((p) => p.status === statusFilter);
-
-  // v2.0 M18（R18）：跨作者同义归并提案聚焦卡数据 = Steward 队列 ∩ cluster 目标（同状态筛选）。
   const crossUserClusterProposals = filterByStatus(stewardQuery.data?.items ?? []).filter(
     (proposal) => proposal.target_kind === "cluster",
   );
-
   const pendingMineCount = mineQuery.data?.pending_mine_count ?? 0;
   const pendingStewardCount =
     stewardQuery.data?.pending_steward_count ?? mineQuery.data?.pending_steward_count ?? 0;
 
-  const handleTabChange = (nextKey: string) => {
-    const nextTab = nextKey === "steward" ? "steward" : "mine";
-    setActiveTab(nextTab);
-    onTabChange?.(nextTab);
-  };
-
   return (
     <div
-      className="h-full overflow-y-auto px-6 py-5"
+      className="h-full overflow-y-auto px-6 py-4"
       style={{ background: token.colorBgContainer }}
       data-testid="governance-inbox-view"
     >
       <SemanticPageTitle title="待办" />
-
-      <div className="mx-auto max-w-4xl space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Typography.Title level={4} className="m-0!">
-            待办
-          </Typography.Title>
-          <Segmented
-            size="small"
-            value={statusFilter}
-            onChange={(val) => setStatusFilter(val as "all" | ProposalStatus)}
-            options={[
-              { label: "全部", value: "all" },
-              { label: "待审批", value: "pending" },
-              { label: "已批准", value: "approved" },
-              { label: "已驳回", value: "rejected" },
-              { label: "已过期", value: "superseded" },
-              { label: "已撤回", value: "withdrawn" },
-            ]}
-            data-testid="proposals-status-filter"
-          />
-        </div>
-
+      <div className="mx-auto max-w-4xl">
         <Tabs
           activeKey={activeTab}
-          onChange={handleTabChange}
+          onChange={(nextKey) => {
+            const nextTab = nextKey === "steward" ? "steward" : "mine";
+            setActiveTab(nextTab);
+            onTabChange?.(nextTab);
+          }}
+          tabBarExtraContent={
+            <Segmented
+              size="small"
+              value={statusFilter}
+              onChange={(val) => setStatusFilter(val as "all" | ProposalStatus)}
+              options={STATUS_FILTER_OPTIONS}
+              data-testid="proposals-status-filter"
+            />
+          }
           items={[
             {
               key: "mine",
               label: (
-                <span className="inline-flex items-center gap-1.5" data-testid="tab-my-proposals">
-                  我的申请
-                  {pendingMineCount > 0 ? <Badge count={pendingMineCount} size="small" /> : null}
-                </span>
+                <ProposalTabLabel
+                  label="我的申请"
+                  count={pendingMineCount}
+                  testId="tab-my-proposals"
+                />
               ),
-              children: mineQuery.isLoading ? (
-                <div className="flex justify-center py-10">
-                  <Spin />
-                </div>
-              ) : mineQuery.isError ? (
-                <QueryErrorState
+              children: (
+                <ProposalsTabBody
+                  isLoading={mineQuery.isLoading}
+                  isError={mineQuery.isError}
                   error={mineQuery.error}
                   onRetry={() => void mineQuery.refetch()}
-                  compact
-                />
-              ) : (
-                <MyPendingTriageList
-                  items={filterByStatus(mineQuery.data?.items ?? [])}
-                  conceptNameById={conceptNameById}
-                  onSelectProposal={(proposal) => setSelectedProposal({ proposal, mode: "mine" })}
-                />
+                >
+                  <MyPendingTriageList
+                    items={filterByStatus(mineQuery.data?.items ?? [])}
+                    conceptNameById={conceptNameById}
+                    onSelectProposal={(proposal) => setSelectedProposal({ proposal, mode: "mine" })}
+                  />
+                </ProposalsTabBody>
               ),
             },
             {
               key: "steward",
               label: (
-                <span className="inline-flex items-center gap-1.5" data-testid="tab-steward-queue">
-                  待我审批
-                  {pendingStewardCount > 0 ? (
-                    <Badge count={pendingStewardCount} size="small" />
-                  ) : null}
-                </span>
+                <ProposalTabLabel
+                  label="待我审批"
+                  count={pendingStewardCount}
+                  testId="tab-steward-queue"
+                />
               ),
-              children: stewardQuery.isLoading ? (
-                <div className="flex justify-center py-10">
-                  <Spin />
-                </div>
-              ) : stewardQuery.isError ? (
-                <QueryErrorState
+              children: (
+                <ProposalsTabBody
+                  isLoading={stewardQuery.isLoading}
+                  isError={stewardQuery.isError}
                   error={stewardQuery.error}
                   onRetry={() => void stewardQuery.refetch()}
-                  compact
-                />
-              ) : (
-                <>
+                >
                   <CrossUserClusterCard
                     proposals={crossUserClusterProposals}
                     conceptNameById={conceptNameById}
@@ -191,7 +239,7 @@ export function ProposalsInboxView({
                       setSelectedProposal({ proposal, mode: "steward" })
                     }
                   />
-                </>
+                </ProposalsTabBody>
               ),
             },
           ]}

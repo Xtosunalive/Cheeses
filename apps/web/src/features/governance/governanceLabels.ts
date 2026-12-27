@@ -1,4 +1,9 @@
-import { type ChangeProposal, type ProposalStatus, relationTypeDisplayName } from "@cheeses/shared";
+import {
+  type ChangeProposal,
+  type ProposalStatus,
+  type RiskTier,
+  relationTypeDisplayName,
+} from "@cheeses/shared";
 
 export const PROPOSAL_STATUS_META: Record<
   ProposalStatus,
@@ -11,6 +16,25 @@ export const PROPOSAL_STATUS_META: Record<
   withdrawn: { label: "已撤回", color: "default" },
   expired: { label: "已过期", color: "default" },
 };
+
+export function getProposalStatusDotTone(
+  status: ProposalStatus,
+): "warning" | "success" | "error" | "neutral" {
+  if (status === "pending") return "warning";
+  if (status === "approved") return "success";
+  if (status === "rejected") return "error";
+  return "neutral";
+}
+
+const RISK_TIER_LABELS: Record<RiskTier, string> = {
+  L1: "低风险",
+  L2: "中风险",
+  L3: "高风险",
+};
+
+export function formatRiskTierLabel(tier: RiskTier): string {
+  return RISK_TIER_LABELS[tier] ?? "中风险";
+}
 
 const FIELD_LABELS: Record<string, string> = {
   name: "概念名",

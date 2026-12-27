@@ -1,11 +1,12 @@
 import { ActiveExpansionCard } from "@/components/shell/ActiveExpansionCard";
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import type { RelationType } from "@cheeses/shared";
-import { Card, theme } from "antd";
-import type { CSSProperties } from "react";
+import { theme } from "antd";
+import { type CSSProperties, useState } from "react";
 import { GraphCanvas } from "./GraphCanvas";
 import { GraphFilterControls } from "./GraphFilterControls";
 import { GraphEmptyState, GraphErrorState, GraphLoadingState } from "./GraphViewStates";
+import { GRAPH_ZOOM_STEP, clampGraphZoom } from "./graph-canvas-helpers";
 import { useGraphViewState } from "./useGraphViewState";
 
 export interface GraphViewProps {
@@ -33,12 +34,13 @@ export function GraphView({
 }: GraphViewProps) {
   const { token } = theme.useToken();
   const state = useGraphViewState({ centerId, relationType, onUpdateGraphRoute });
+  const [zoom, setZoom] = useState(1);
 
   if (state.certifiedListQuery.isLoading && !state.graphQuery.data) {
     return <GraphLoadingState />;
   }
 
-  // AC-R7-07 诚实四态：图谱查询失败必须先于空态分支，绝不伪装「暂无概念图谱」
+  // 诚实四态：图谱查询失败必须先于空态分支，绝不伪装「暂无概念图谱」
   if (state.graphQuery.isError && !state.graphQuery.data) {
     return (
       <GraphErrorState
@@ -65,28 +67,29 @@ export function GraphView({
       data-testid="graph-view"
     >
       <SemanticPageTitle title="图谱" />
-      <div className="absolute top-4 left-4 z-20" data-testid="graph-filter-bar">
-        <Card
-          size="small"
-          style={{
-            background: "var(--graph-glass-bg)",
-            backdropFilter: "blur(8px)",
-            boxShadow: token.boxShadowSecondary,
-          }}
-          styles={{ body: { padding: "8px 12px" } }}
-        >
-          <div className="flex flex-wrap items-center gap-3">
-            <GraphFilterControls
-              certifiedOptions={state.certifiedOptions}
-              resolvedCenterId={state.resolvedCenterId}
-              relationType={relationType}
-              onUpdateGraphRoute={onUpdateGraphRoute}
-              onSelectCenter={(nextId) =>
-                state.setSelection(nextId ? { kind: "node", id: nextId } : null)
-              }
-            />
-          </div>
-        </Card>
+      <div
+        className="cheeses-capsule-bar absolute top-3 left-3 z-20 flex flex-nowrap items-center rounded-[10px] px-3 py-1.5"
+        style={{
+          background: "var(--graph-glass-bg)",
+          border: `1px solid ${token.colorBorderSecondary}`,
+          backdropFilter: "blur(8px)",
+          boxShadow: token.boxShadowSecondary,
+        }}
+        data-testid="graph-filter-bar"
+      >
+        <GraphFilterControls
+          certifiedOptions={state.certifiedOptions}
+          resolvedCenterId={state.resolvedCenterId}
+          relationType={relationType}
+          onUpdateGraphRoute={onUpdateGraphRoute}
+          onSelectCenter={(nextId) =>
+            state.setSelection(nextId ? { kind: "node", id: nextId } : null)
+          }
+          zoom={zoom}
+          onZoomIn={() => setZoom((z) => clampGraphZoom(z + GRAPH_ZOOM_STEP))}
+          onZoomOut={() => setZoom((z) => clampGraphZoom(z - GRAPH_ZOOM_STEP))}
+          onZoomReset={() => setZoom(1)}
+        />
       </div>
 
       <div className="h-full w-full">
@@ -96,6 +99,7 @@ export function GraphView({
           edges={state.edges}
           selectedNodeId={state.selection?.kind === "node" ? state.selection.id : null}
           selectedEdgeId={state.selection?.kind === "edge" ? state.selection.id : null}
+          zoom={zoom}
           emphasisNodeIds={state.emphasisNodeIds}
           onSelectNode={(node) => state.setSelection({ kind: "node", id: node.id })}
           onSelectEdge={(edge) => state.setSelection({ kind: "edge", id: edge.id })}
@@ -105,7 +109,7 @@ export function GraphView({
 
       {state.resolvedCenterId ? (
         <div
-          className="pointer-events-none absolute bottom-5 left-4 z-10 rounded-[8px] px-3 py-1.5"
+          className="micro pointer-events-none absolute bottom-5 left-4 z-10 rounded-[8px] px-3 py-1.5"
           style={hintStyle}
           data-testid="graph-focus-hint"
         >
@@ -113,7 +117,7 @@ export function GraphView({
         </div>
       ) : state.edges.length === 0 && state.nodes.length > 0 ? (
         <div
-          className="pointer-events-none absolute bottom-5 left-4 z-10 rounded-[8px] px-3 py-1.5"
+          className="micro pointer-events-none absolute bottom-5 left-4 z-10 rounded-[8px] px-3 py-1.5"
           style={hintStyle}
           data-testid="graph-no-edges-hint"
         >

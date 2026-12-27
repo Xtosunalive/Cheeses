@@ -78,7 +78,7 @@ export function ConceptGroupCard({
       className="min-w-0 cursor-pointer rounded-[8px] p-3.5 transition-all duration-200 ease-out"
       style={{
         background: token.colorBgContainer,
-        border: `1px solid ${token.colorBorderSecondary}`,
+        border: `1px solid ${hovered ? token.colorBorder : token.colorBorderSecondary}`,
         transform: hovered ? "translateY(-2px)" : undefined,
         boxShadow: hovered ? token.boxShadow : undefined,
       }}
@@ -113,7 +113,7 @@ export function ConceptGroupCard({
       </div>
       {summaryTotals ? (
         <div
-          className="mb-2 flex items-center gap-3"
+          className="micro mb-2 flex items-center gap-3"
           style={{ color: token.colorTextTertiary }}
           data-testid={`concept-group-summary-${group.key}`}
         >

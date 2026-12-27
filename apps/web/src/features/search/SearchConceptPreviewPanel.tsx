@@ -70,7 +70,10 @@ export function SearchConceptPreviewPanel({
 
   return (
     <SidePanel ariaLabel="概念聚合预览">
-      <div className="flex items-start justify-between gap-2 px-1 pb-1">
+      <div
+        className="flex items-start justify-between gap-2 pb-2.5"
+        style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}
+      >
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <Typography.Title level={5} className="m-0" style={{ color: token.colorText }}>
@@ -114,22 +117,22 @@ export function SearchConceptPreviewPanel({
         </div>
       ) : null}
 
-      <SidePanelSection title="简介">
+      <SidePanelSection title="简介" variant="flush">
         <Typography.Paragraph className="m-0" style={{ color: token.colorTextSecondary }}>
           {summary || "暂无简介"}
         </Typography.Paragraph>
       </SidePanelSection>
 
-      <SidePanelSection title="要点" count={keyPoints.length}>
+      <SidePanelSection title="要点" count={keyPoints.length} variant="flush">
         <KeyPointsList keyPoints={keyPoints} />
       </SidePanelSection>
 
-      <SidePanelSection title="属性">
+      <SidePanelSection title="属性" variant="flush">
         <PropertyList properties={displayProperties} />
       </SidePanelSection>
 
       {detail ? (
-        <SidePanelSection>
+        <SidePanelSection variant="flush">
           <div className="space-y-1.5">
             <DetailSectionLabel label="关联统计" />
             <div

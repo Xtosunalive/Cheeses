@@ -26,8 +26,8 @@ export function SearchConceptCard({
     <div
       className="rounded-[10px] p-4 transition-colors duration-150"
       style={{
-        background: selected ? token.colorPrimaryBg : token.colorBgContainer,
-        border: `1px solid ${selected ? token.colorPrimaryBorder : token.colorBorderSecondary}`,
+        background: selected ? token.colorFillQuaternary : token.colorBgContainer,
+        border: `1px solid ${selected ? token.colorBorder : token.colorBorderSecondary}`,
       }}
       data-testid={`search-concept-card-${concept.id}`}
     >
@@ -48,8 +48,9 @@ export function SearchConceptCard({
             <span
               className="micro rounded px-1.5 py-0.5"
               style={{
-                background: token.colorFillQuaternary,
+                background: token.colorBgContainer,
                 color: token.colorTextSecondary,
+                border: `1px solid ${token.colorBorderSecondary}`,
               }}
             >
               {concept.domainName}
@@ -109,8 +110,9 @@ export function SearchConceptCard({
                 <span
                   className="micro rounded px-1.5 py-0.5"
                   style={{
-                    background: token.colorFillQuaternary,
+                    background: token.colorBgContainer,
                     color: token.colorTextTertiary,
+                    border: `1px solid ${token.colorBorderSecondary}`,
                   }}
                 >
                   {child.relationLabel}

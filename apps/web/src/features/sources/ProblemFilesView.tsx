@@ -4,7 +4,9 @@ import { passagesApiClient } from "@/lib/api-client-passages";
 import { queryKeys } from "@/lib/query-keys";
 import type { ProblemFileItem } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Empty, Spin, Typography, theme } from "antd";
+import { Button, Empty, Spin, Table, Typography, theme } from "antd";
+import type { ColumnsType } from "antd/es/table";
+import type { HTMLAttributes } from "react";
 import {
   EXTERNAL_STATUS_LABELS,
   ISSUE_KIND_LABELS,
@@ -16,112 +18,163 @@ export interface ProblemFilesViewProps {
   onOpenDocumentLine: (documentId: string, lineNo?: number) => void;
 }
 
-function ProblemFileRow({
+function ProblemFileCell({
   item,
-  index,
   onOpenDocumentLine,
 }: {
   item: ProblemFileItem;
-  index: number;
   onOpenDocumentLine: (documentId: string, lineNo?: number) => void;
 }) {
   const { token } = theme.useToken();
   const isIngestError = item.issues.includes("ingest_failure");
   const dotColor = isIngestError ? token.colorError : token.colorWarning;
-  const primaryLine = getPrimaryIssueLine(item);
-  const externalText =
-    item.exposed_domains.length > 0
-      ? `${EXTERNAL_STATUS_LABELS[item.external_exposure_status]}（${item.exposed_domains.join("、")}）`
-      : EXTERNAL_STATUS_LABELS[item.external_exposure_status];
-
   return (
-    <div
-      className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5"
-      style={{
-        borderTop: index > 0 ? `1px solid ${token.colorBorderSecondary}` : undefined,
-      }}
-      data-testid={`problem-file-row-${item.document_id}`}
-    >
-      <div className="min-w-0 flex-1 space-y-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <span
-            aria-hidden="true"
-            className="h-1.5 w-1.5 shrink-0 rounded-full"
-            style={{ backgroundColor: dotColor }}
-          />
-          <Typography.Text strong style={{ color: token.colorText }}>
-            {item.title || item.relative_path}
-          </Typography.Text>
+    <div className="min-w-0 space-y-1">
+      <div className="flex items-center gap-2">
+        <span
+          aria-hidden="true"
+          className="h-1.5 w-1.5 shrink-0 rounded-full"
+          style={{ backgroundColor: dotColor }}
+        />
+        <Typography.Text strong className="truncate" style={{ color: token.colorText }}>
+          {item.title || item.relative_path}
+        </Typography.Text>
+      </div>
+      <div
+        className="micro flex flex-wrap items-center gap-x-3 gap-y-0.5"
+        style={{ color: token.colorTextTertiary }}
+      >
+        <span className="truncate font-mono">{item.relative_path}</span>
+        <span style={{ color: token.colorTextSecondary }}>{formatProblemReason(item)}</span>
+      </div>
+      {item.readable && item.pii_hits.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+          {item.pii_hits.map((hit, hitIdx) => (
+            <Button
+              key={`${hit.line}-${hitIdx}`}
+              size="small"
+              title={hit.preview}
+              className="tabular-nums"
+              onClick={() => onOpenDocumentLine(item.document_id, hit.line)}
+              data-testid={`problem-file-pii-line-${item.document_id}-${hit.line}`}
+            >
+              第 {hit.line} 行
+            </Button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function ProblemFilesTable({
+  items,
+  onOpenDocumentLine,
+}: {
+  items: readonly ProblemFileItem[];
+  onOpenDocumentLine: (documentId: string, lineNo?: number) => void;
+}) {
+  const { token } = theme.useToken();
+
+  const columns: ColumnsType<ProblemFileItem> = [
+    {
+      title: "文件",
+      key: "file",
+      render: (_, item) => <ProblemFileCell item={item} onOpenDocumentLine={onOpenDocumentLine} />,
+    },
+    {
+      title: "问题",
+      key: "issues",
+      width: 140,
+      render: (_, item) => (
+        <div className="flex flex-wrap items-center gap-1">
           {item.issues.map((issue) => (
             <span
               key={issue}
-              className="micro rounded px-1.5 py-0.5"
+              className="micro whitespace-nowrap rounded px-1.5 py-0.5"
               style={{
                 background: token.colorFillQuaternary,
                 color: token.colorTextSecondary,
+                border: `1px solid ${token.colorBorderSecondary}`,
               }}
             >
               {ISSUE_KIND_LABELS[issue]}
             </span>
           ))}
-          <span
-            className="micro rounded px-1.5 py-0.5"
-            style={{
-              background: token.colorFillQuaternary,
-              color: token.colorTextTertiary,
-            }}
-          >
+        </div>
+      ),
+    },
+    {
+      title: "对外状态",
+      key: "exposure",
+      width: 160,
+      render: (_, item) => {
+        const externalText =
+          item.exposed_domains.length > 0
+            ? `${EXTERNAL_STATUS_LABELS[item.external_exposure_status]}（${item.exposed_domains.join("、")}）`
+            : EXTERNAL_STATUS_LABELS[item.external_exposure_status];
+        return (
+          <span className="micro" style={{ color: token.colorTextTertiary }}>
             {externalText}
           </span>
-        </div>
-
-        <div
-          className="micro flex flex-wrap items-center gap-x-3 gap-y-0.5"
-          style={{ color: token.colorTextTertiary }}
-        >
-          <span className="font-mono">{item.relative_path}</span>
-          <span style={{ color: token.colorTextSecondary }}>{formatProblemReason(item)}</span>
-        </div>
-        {item.readable && item.pii_hits.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-1.5 pt-1">
-            {item.pii_hits.map((hit, hitIdx) => (
-              <Button
-                key={`${hit.line}-${hitIdx}`}
-                size="small"
-                title={hit.preview}
-                onClick={() => onOpenDocumentLine(item.document_id, hit.line)}
-                data-testid={`problem-file-pii-line-${item.document_id}-${hit.line}`}
-              >
-                第 {hit.line} 行
-              </Button>
-            ))}
-          </div>
-        ) : null}
-      </div>
-
-      <div className="flex shrink-0 items-center gap-2">
-        {item.target_action === "backup_restore" ? (
+        );
+      },
+    },
+    {
+      title: "操作",
+      key: "action",
+      align: "right",
+      width: 132,
+      render: (_, item) => {
+        const primaryLine = getPrimaryIssueLine(item);
+        if (item.target_action === "backup_restore") {
+          return (
+            <Button
+              size="small"
+              type="text"
+              onClick={() => {
+                window.location.hash = "#/settings/backup";
+              }}
+              data-testid={`problem-file-jump-${item.document_id}`}
+            >
+              前往备份与恢复
+            </Button>
+          );
+        }
+        if (!item.readable) return null;
+        return (
           <Button
             size="small"
             type="text"
-            onClick={() => {
-              window.location.hash = "#/settings/backup";
-            }}
-            data-testid={`problem-file-jump-${item.document_id}`}
-          >
-            前往备份与恢复
-          </Button>
-        ) : item.readable ? (
-          <Button
-            size="small"
-            type="text"
+            className="tabular-nums"
             onClick={() => onOpenDocumentLine(item.document_id, primaryLine)}
             data-testid={`problem-file-jump-${item.document_id}`}
           >
             {primaryLine ? `定位第 ${primaryLine} 行` : "打开文档"}
           </Button>
-        ) : null}
-      </div>
+        );
+      },
+    },
+  ];
+
+  return (
+    <div
+      className="overflow-hidden rounded-[10px]"
+      style={{ border: `1px solid ${token.colorBorderSecondary}` }}
+    >
+      <Table<ProblemFileItem>
+        size="small"
+        rowKey="document_id"
+        columns={columns}
+        dataSource={[...items]}
+        scroll={{ x: "max-content" }}
+        pagination={items.length > 20 ? { pageSize: 20, showSizeChanger: false } : false}
+        onRow={(item) =>
+          ({
+            "data-testid": `problem-file-row-${item.document_id}`,
+          }) as HTMLAttributes<HTMLTableRowElement>
+        }
+      />
     </div>
   );
 }
@@ -184,19 +237,27 @@ export function ProblemFilesView({ onOpenDocumentLine }: ProblemFilesViewProps) 
                 index > 0 ? { borderLeft: `1px solid ${token.colorBorderSecondary}` } : undefined
               }
             >
-              <div className="micro" style={{ color: token.colorTextTertiary }}>
-                {metric.label}
+              <div
+                className="micro flex items-center gap-1.5"
+                style={{ color: token.colorTextTertiary }}
+              >
+                {metric.tone ? (
+                  <span
+                    aria-hidden="true"
+                    className="h-1.5 w-1.5 shrink-0 rounded-full"
+                    style={{
+                      backgroundColor:
+                        metric.tone === "error" ? token.colorError : token.colorWarning,
+                    }}
+                  />
+                ) : null}
+                <span>{metric.label}</span>
               </div>
               <Typography.Title
                 level={3}
                 className="m-0 mt-1 tabular-nums"
                 style={{
-                  color:
-                    metric.tone === "warning"
-                      ? token.colorWarning
-                      : metric.tone === "error"
-                        ? token.colorErrorText
-                        : token.colorText,
+                  color: metric.tone === "error" ? token.colorErrorText : token.colorText,
                 }}
               >
                 {metric.value}
@@ -213,19 +274,7 @@ export function ProblemFilesView({ onOpenDocumentLine }: ProblemFilesViewProps) 
               <Empty description="当前知识库暂无问题文件" />
             </div>
           ) : (
-            <div
-              className="overflow-hidden rounded-[10px]"
-              style={{ border: `1px solid ${token.colorBorderSecondary}` }}
-            >
-              {items.map((item, index) => (
-                <ProblemFileRow
-                  key={item.document_id}
-                  item={item}
-                  index={index}
-                  onOpenDocumentLine={onOpenDocumentLine}
-                />
-              ))}
-            </div>
+            <ProblemFilesTable items={items} onOpenDocumentLine={onOpenDocumentLine} />
           )}
         </section>
       </div>

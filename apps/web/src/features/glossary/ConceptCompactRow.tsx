@@ -14,6 +14,8 @@ export interface ConceptCompactRowProps {
   /** 批量请求进行中：锁定本行多选框，避免请求期间改动选择。 */
   busy?: boolean;
   onToggleSelect?: (pendingKey: string, nextChecked: boolean) => void;
+  /** 列表容器内第 2 行起绘制 1px 发丝顶边。 */
+  showDivider?: boolean;
   onOpen: () => void;
 }
 
@@ -24,6 +26,7 @@ export function ConceptCompactRow({
   checked = false,
   busy = false,
   onToggleSelect,
+  showDivider = false,
   onOpen,
 }: ConceptCompactRowProps) {
   const { token } = theme.useToken();
@@ -59,8 +62,11 @@ export function ConceptCompactRow({
       onKeyDown={handleKeyDown}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      className="flex cursor-pointer items-center gap-2 px-3 py-2 transition-colors duration-150 ease-out"
-      style={{ background: hovered ? token.colorFillQuaternary : "transparent" }}
+      className="flex cursor-pointer items-center gap-2 px-3 py-1.5 transition-colors duration-150 ease-out"
+      style={{
+        background: hovered ? token.colorFillQuaternary : "transparent",
+        borderTop: showDivider ? `1px solid ${token.colorBorderSecondary}` : undefined,
+      }}
       data-testid="concept-row"
       data-concept-name={card.name}
       data-certification={card.certification}

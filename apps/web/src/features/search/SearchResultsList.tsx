@@ -48,6 +48,69 @@ export interface SearchResultsListProps {
   onLoadMoreConcepts?: () => Promise<void>;
 }
 
+function SearchStatusNotice({
+  debouncedQuery,
+  loading,
+  error,
+  isEmptyResult,
+  cursorInvalidated,
+  showPassages,
+  showVectorDegradedAlert,
+  onRefresh,
+}: {
+  debouncedQuery: string;
+  loading: boolean;
+  error: unknown;
+  isEmptyResult: boolean;
+  cursorInvalidated: boolean;
+  showPassages: boolean;
+  showVectorDegradedAlert: boolean;
+  onRefresh: () => void;
+}) {
+  return (
+    <>
+      {cursorInvalidated ? (
+        <Alert
+          type="warning"
+          showIcon
+          title="索引已更新或知识库已切换，请重新查询。"
+          data-testid="search-cursor-invalidated-alert"
+          action={
+            <Button size="small" onClick={onRefresh} data-testid="search-cursor-refresh-btn">
+              重新查询
+            </Button>
+          }
+        />
+      ) : null}
+
+      {Boolean(debouncedQuery) && !loading && !error && showPassages && showVectorDegradedAlert ? (
+        <Alert
+          type="warning"
+          showIcon
+          title="语义搜索暂时不可用，已切换为关键词匹配"
+          data-testid="search-vector-degraded-alert"
+        />
+      ) : null}
+
+      {!debouncedQuery ? (
+        <div className="py-12">
+          <Empty description="输入关键词、精确编号或问题检索文档、原段与概念" />
+        </div>
+      ) : loading ? (
+        <div className="flex justify-center py-12">
+          <Spin />
+        </div>
+      ) : error ? (
+        <QueryErrorState error={error} onRetry={onRefresh} compact />
+      ) : isEmptyResult ? (
+        <div className="py-12">
+          <Empty description="未找到匹配的文档、概念或原段，可尝试更换关键词" />
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 export function SearchResultsList({
   debouncedQuery,
   scope,
@@ -94,48 +157,16 @@ export function SearchResultsList({
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
       <div className="mx-auto w-full max-w-[920px] space-y-6 pb-8">
-        {cursorInvalidated ? (
-          <Alert
-            type="warning"
-            showIcon
-            message="索引已更新或知识库已切换，请重新查询。"
-            data-testid="search-cursor-invalidated-alert"
-            action={
-              <Button size="small" onClick={onRefresh} data-testid="search-cursor-refresh-btn">
-                重新查询
-              </Button>
-            }
-          />
-        ) : null}
-
-        {Boolean(debouncedQuery) &&
-        !loading &&
-        !error &&
-        showPassages &&
-        showVectorDegradedAlert ? (
-          <Alert
-            type="warning"
-            showIcon
-            title="语义搜索暂时不可用，已切换为关键词匹配"
-            data-testid="search-vector-degraded-alert"
-          />
-        ) : null}
-
-        {!debouncedQuery ? (
-          <div className="py-12">
-            <Empty description="输入关键词、精确编号或问题检索文档、原段与概念" />
-          </div>
-        ) : loading ? (
-          <div className="flex justify-center py-12">
-            <Spin />
-          </div>
-        ) : error ? (
-          <QueryErrorState error={error} onRetry={onRefresh} compact />
-        ) : isEmptyResult ? (
-          <div className="py-12">
-            <Empty description="未找到匹配的文档、概念或原段，可尝试更换关键词" />
-          </div>
-        ) : null}
+        <SearchStatusNotice
+          debouncedQuery={debouncedQuery}
+          loading={loading}
+          error={error}
+          isEmptyResult={isEmptyResult}
+          cursorInvalidated={cursorInvalidated}
+          showPassages={showPassages}
+          showVectorDegradedAlert={showVectorDegradedAlert}
+          onRefresh={onRefresh}
+        />
 
         {!loading && !error && showDocuments && documents.length > 0 ? (
           <section className="space-y-3" data-testid="search-documents-section">

@@ -6,7 +6,8 @@ import { getRecentDocIds } from "@/lib/recent-docs";
 import { toast } from "@/lib/toast";
 import type { DocumentListItem } from "@cheeses/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Button, Spin, Typography, theme } from "antd";
+import { Button, Spin, Table, Typography, theme } from "antd";
+import type { ColumnsType } from "antd/es/table";
 import { InboxRecentDocCard } from "./InboxRecentDocCard";
 
 export interface DocumentsInboxOverviewProps {
@@ -15,6 +16,104 @@ export interface DocumentsInboxOverviewProps {
   total: number;
   isLoading: boolean;
   onSelectDocument: (documentId: string) => void;
+}
+
+function DriftedDocumentsTable({
+  drifted,
+  pendingId,
+  onSelectDocument,
+  onAcknowledge,
+}: {
+  drifted: readonly DocumentListItem[];
+  pendingId?: string;
+  onSelectDocument: (documentId: string) => void;
+  onAcknowledge: (documentId: string) => void;
+}) {
+  const { token } = theme.useToken();
+
+  const columns: ColumnsType<DocumentListItem> = [
+    {
+      title: "文档",
+      key: "document",
+      render: (_, doc) => (
+        <div className="min-w-0 space-y-0.5">
+          <div className="truncate font-medium" style={{ color: token.colorText }}>
+            {displayFileName(doc.title)}
+          </div>
+          <div className="micro truncate font-mono" style={{ color: token.colorTextTertiary }}>
+            {displayFileName(doc.relative_path)}
+          </div>
+        </div>
+      ),
+    },
+    {
+      title: "状态",
+      key: "status",
+      width: 180,
+      render: () => (
+        <span
+          className="micro inline-flex items-center gap-1.5 whitespace-nowrap"
+          style={{ color: token.colorTextSecondary }}
+        >
+          <span
+            aria-hidden="true"
+            className="h-1.5 w-1.5 shrink-0 rounded-full"
+            style={{ backgroundColor: token.colorWarning }}
+          />
+          原文有改动，待重新同步
+        </span>
+      ),
+    },
+    {
+      title: "操作",
+      key: "action",
+      align: "right",
+      width: 88,
+      render: (_, doc) => (
+        <Button
+          size="small"
+          loading={pendingId === doc.id}
+          onClick={(event) => {
+            event.stopPropagation();
+            onAcknowledge(doc.id);
+          }}
+          data-testid={`inbox-action-drifted-${doc.id}`}
+        >
+          同步
+        </Button>
+      ),
+    },
+  ];
+
+  return (
+    <div
+      className="overflow-hidden rounded-[10px]"
+      style={{ border: `1px solid ${token.colorBorderSecondary}` }}
+    >
+      <Table<DocumentListItem>
+        size="small"
+        rowKey="id"
+        columns={columns}
+        dataSource={[...drifted]}
+        pagination={false}
+        scroll={{ x: "max-content" }}
+        onRow={(doc) => ({
+          onClick: () => onSelectDocument(doc.id),
+          onKeyDown: (event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              onSelectDocument(doc.id);
+            }
+          },
+          tabIndex: 0,
+          className: "cursor-pointer",
+          "data-testid": "inbox-row",
+          "data-doc-path": doc.relative_path,
+          "data-inbox-kind": "drifted",
+        })}
+      />
+    </div>
+  );
 }
 
 /**
@@ -54,17 +153,9 @@ export function DocumentsInboxOverview({
     );
   }
 
-  const metrics: Array<{
-    label: string;
-    value: number;
-    tone?: "warning";
-  }> = [
+  const metrics: Array<{ label: string; value: number; hasWarning?: boolean }> = [
     { label: "已索引文档", value: total },
-    {
-      label: "待处理变动",
-      value: drifted.length,
-      tone: drifted.length > 0 ? "warning" : undefined,
-    },
+    { label: "待处理变动", value: drifted.length, hasWarning: drifted.length > 0 },
     { label: "未提炼概念文档", value: unextracted.length },
   ];
 
@@ -92,15 +183,23 @@ export function DocumentsInboxOverview({
                 index > 0 ? { borderLeft: `1px solid ${token.colorBorderSecondary}` } : undefined
               }
             >
-              <div className="micro" style={{ color: token.colorTextTertiary }}>
-                {metric.label}
+              <div
+                className="micro flex items-center gap-1.5"
+                style={{ color: token.colorTextTertiary }}
+              >
+                {metric.hasWarning ? (
+                  <span
+                    aria-hidden="true"
+                    className="h-1.5 w-1.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: token.colorWarning }}
+                  />
+                ) : null}
+                <span>{metric.label}</span>
               </div>
               <Typography.Title
                 level={3}
                 className="m-0 mt-1 tabular-nums"
-                style={{
-                  color: metric.tone === "warning" ? token.colorWarning : token.colorText,
-                }}
+                style={{ color: token.colorText }}
               >
                 {metric.value}
               </Typography.Title>
@@ -118,73 +217,21 @@ export function DocumentsInboxOverview({
             </div>
 
             {drifted.length > 0 ? (
-              <div
-                className="overflow-hidden rounded-[10px]"
-                style={{ border: `1px solid ${token.colorBorderSecondary}` }}
-              >
-                {drifted.map((doc, index) => {
-                  const actionPending =
-                    acknowledgeMutation.isPending && acknowledgeMutation.variables === doc.id;
-                  return (
-                    <div
-                      key={doc.id}
-                      // biome-ignore lint/a11y/useSemanticElements: 行整面可点击且内嵌行动按钮
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => onSelectDocument(doc.id)}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter" || event.key === " ") {
-                          event.preventDefault();
-                          onSelectDocument(doc.id);
-                        }
-                      }}
-                      className="flex cursor-pointer items-center justify-between gap-4 px-4 py-3"
-                      style={{
-                        borderTop:
-                          index > 0 ? `1px solid ${token.colorBorderSecondary}` : undefined,
-                      }}
-                      data-testid="inbox-row"
-                      data-doc-path={doc.relative_path}
-                      data-inbox-kind="drifted"
-                    >
-                      <div className="min-w-0 space-y-0.5">
-                        <div className="flex min-w-0 items-center gap-2">
-                          <div className="truncate font-medium" style={{ color: token.colorText }}>
-                            {displayFileName(doc.title)}
-                          </div>
-                        </div>
-                        <div
-                          className="micro flex flex-wrap items-center gap-x-3 gap-y-0.5"
-                          style={{ color: token.colorTextTertiary }}
-                        >
-                          <span className="truncate font-mono">
-                            {displayFileName(doc.relative_path)}
-                          </span>
-                          <span>原文有改动，待重新同步</span>
-                        </div>
-                      </div>
-                      <Button
-                        size="small"
-                        loading={actionPending}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          acknowledgeMutation.mutate(doc.id);
-                        }}
-                        data-testid={`inbox-action-drifted-${doc.id}`}
-                      >
-                        同步
-                      </Button>
-                    </div>
-                  );
-                })}
-              </div>
+              <DriftedDocumentsTable
+                drifted={drifted}
+                pendingId={
+                  acknowledgeMutation.isPending ? acknowledgeMutation.variables : undefined
+                }
+                onSelectDocument={onSelectDocument}
+                onAcknowledge={(id) => acknowledgeMutation.mutate(id)}
+              />
             ) : null}
           </section>
 
           {recentIds.length > 0 ? (
             <section className="space-y-2.5">
               <DetailSectionLabel label="最近阅读" />
-              <div className="space-y-3">
+              <div className="space-y-2.5">
                 {recentIds.map((id) => (
                   <InboxRecentDocCard
                     key={id}
