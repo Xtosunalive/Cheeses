@@ -1,3 +1,4 @@
+import { resolveEffectiveLocator } from "@/lib/locator-label";
 import { formatLocatorLabel } from "@/lib/obsidian";
 import type { EvidenceRef, EvidenceWithStatus } from "@cheeses/shared";
 import { Button, Tooltip, theme } from "antd";
@@ -33,6 +34,11 @@ export function parseEvidenceLineNo(locator: string): number | undefined {
 
 export interface EvidenceLineRowProps {
   locator: string;
+  /**
+   * v3.14（ADR-134 / UI-R5-01）：读时唯一锚定出的新行号。提供且可解析时行首展示
+   * 「第 N 行（初始位置：第 M 行）」并把 `data-line-no` 指向新行；缺省沿用 `L<n>` 形态。
+   */
+  resolvedLocator?: string;
   excerpt: string;
   /** 提供即渲染为可点击行（与来源证据一致的「点行跳原文」交互）；缺省为只读行。 */
   onClick?: () => void;
@@ -48,19 +54,22 @@ export interface EvidenceLineRowProps {
  */
 export function EvidenceLineRow({
   locator,
+  resolvedLocator,
   excerpt,
   onClick,
   action,
   testId = "evidence-line-row",
 }: EvidenceLineRowProps) {
   const { token } = theme.useToken();
+  const effective = resolveEffectiveLocator({ locator, resolved_locator: resolvedLocator });
+  const locatorLabel = effective.label || formatLocatorLabel(locator);
   const quoteStyle: CSSProperties = {
     borderLeft: `2px solid ${onClick ? token.colorPrimaryBorder : token.colorBorderSecondary}`,
   };
   const inner = (
     <>
       <span className="shrink-0 font-mono tabular-nums" style={{ color: token.colorTextTertiary }}>
-        {formatLocatorLabel(locator)}
+        {locatorLabel}
       </span>
       <span className="min-w-0 flex-1 break-words" style={{ color: token.colorText }}>
         {excerpt}
@@ -74,6 +83,7 @@ export function EvidenceLineRow({
         style={quoteStyle}
         data-testid={testId}
         data-locator={locator}
+        data-line-no={effective.lineNo}
       >
         {onClick ? (
           <button
@@ -99,6 +109,7 @@ export function EvidenceLineRow({
         style={quoteStyle}
         data-testid={testId}
         data-locator={locator}
+        data-line-no={effective.lineNo}
       >
         {inner}
       </button>
@@ -110,6 +121,7 @@ export function EvidenceLineRow({
       style={quoteStyle}
       data-testid={testId}
       data-locator={locator}
+      data-line-no={effective.lineNo}
     >
       {inner}
     </div>

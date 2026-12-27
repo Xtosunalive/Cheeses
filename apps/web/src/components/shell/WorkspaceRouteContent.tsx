@@ -135,6 +135,7 @@ function renderRouteView(props: WorkspaceRouteContentProps) {
           onOpenZone={openDomain}
           onOpenLogs={() => onNavigate({ view: "settings", panel: "logs" })}
           onReturnToMcpTest={mcpReturn.canReturnToMcp ? mcpReturn.returnToMcp : undefined}
+          onGoToReview={() => onNavigate({ view: "glossary" })}
         />
       );
     case "graph":

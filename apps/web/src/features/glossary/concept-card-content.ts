@@ -1,3 +1,4 @@
+import { resolveEffectiveLocator } from "@/lib/locator-label";
 import type { ConceptCard, ConceptGroupBy, FormatError } from "@cheeses/shared";
 import type { ConceptOverviewGroupBy } from "./concept-overview-layout";
 
@@ -54,4 +55,17 @@ export function formatPendingExcerpt(card: ConceptCard): string {
   return card.first_evidence_excerpt
     ? `${prefix}「${card.first_evidence_excerpt}」`
     : `${prefix}待补齐简介与要点`;
+}
+
+/**
+ * 已确认小卡的首条出处行号文案（v3.14 UI-R5-01）：只消费服务端投影的
+ * `first_evidence_locator` / `first_evidence_resolved_locator`，未投影（无权 / 排除 / 无证据）
+ * 时返回空串不渲染，前端绝不自行猜测行号。
+ */
+export function formatCertifiedFirstEvidenceLine(card: ConceptCard): string {
+  if (!card.first_evidence_locator) return "";
+  return resolveEffectiveLocator({
+    locator: card.first_evidence_locator,
+    resolved_locator: card.first_evidence_resolved_locator,
+  }).label;
 }

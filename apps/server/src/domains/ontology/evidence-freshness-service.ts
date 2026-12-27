@@ -96,6 +96,53 @@ function computeConceptCardFreshness(
   return aggregateConceptFreshness(statuses);
 }
 
+interface ConceptCardFreshnessProjection {
+  readonly freshness: EvidenceFreshnessStatus;
+  /** 首条证据的初始位置；其文档无权或被排除时不投影（零泄露）。 */
+  readonly firstEvidenceLocator: string | undefined;
+  /** 首条证据唯一锚定出的新行号；未锚定或不可见时不投影。 */
+  readonly firstEvidenceResolvedLocator: string | undefined;
+}
+
+/**
+ * 概念卡首条证据的有效行号（v3.14 ADR-134 / UI-R5-01）：复用同一鲜度评估与按文档哈希缓存，
+ * 只在首条证据文档对当前读者可见且未排除时投影，避免列表卡自行猜测行号。
+ */
+function computeConceptCardFreshnessProjection(
+  store: ReadModelStore,
+  runtime: RuntimeConcept,
+  actor: ActorFilter | undefined,
+  lineCache: Map<string, readonly string[] | null>,
+): ConceptCardFreshnessProjection {
+  const firstEvidence = runtime.concept.evidence[0];
+  const base: ConceptCardFreshnessProjection = {
+    freshness: computeConceptCardFreshness(store, runtime, actor, lineCache),
+    firstEvidenceLocator: undefined,
+    firstEvidenceResolvedLocator: undefined,
+  };
+  if (!firstEvidence) return base;
+
+  const ignorePaths = store.getOntology().ignore_paths ?? [];
+  if (isBlacklistedRelPath(firstEvidence.relative_path, ignorePaths)) return base;
+  const runtimeDoc = store.getDocumentById(firstEvidence.document_id);
+  if (runtimeDoc) {
+    const excluded =
+      runtimeDoc.document.excluded_by_blacklist ||
+      isBlacklistedRelPath(runtimeDoc.document.relative_path, ignorePaths);
+    if (excluded || !canActorSeeAuthor(actor, runtimeDoc.document.author_user_id)) {
+      return base;
+    }
+  }
+  const evaluated = evaluateEvidenceWithCache(store, firstEvidence, runtimeDoc, lineCache);
+  return {
+    ...base,
+    firstEvidenceLocator: firstEvidence.locator,
+    ...(evaluated.resolvedLocator
+      ? { firstEvidenceResolvedLocator: evaluated.resolvedLocator }
+      : {}),
+  };
+}
+
 /** 为概念列表响应的已确认概念卡附加确定性鲜度（正常文档 0 磁盘 I/O）。 */
 export function enrichConceptCardsFreshness(
   store: ReadModelStore,
@@ -103,17 +150,30 @@ export function enrichConceptCardsFreshness(
   actor?: ActorFilter,
 ): ListConceptsResponse {
   const lineCache = new Map<string, readonly string[] | null>();
-  const freshnessById = new Map<string, EvidenceFreshnessStatus>();
+  const projectionById = new Map<string, ConceptCardFreshnessProjection>();
 
   const enrichCard = (card: ConceptCard): ConceptCard => {
     if (card.certification !== "certified" || !card.id) return card;
-    let freshness = freshnessById.get(card.id);
-    if (!freshness) {
+    let projection = projectionById.get(card.id);
+    if (!projection) {
       const runtime = store.getConceptById(card.id);
-      freshness = runtime ? computeConceptCardFreshness(store, runtime, actor, lineCache) : "fresh";
-      freshnessById.set(card.id, freshness);
+      projection = runtime
+        ? computeConceptCardFreshnessProjection(store, runtime, actor, lineCache)
+        : {
+            freshness: "fresh",
+            firstEvidenceLocator: undefined,
+            firstEvidenceResolvedLocator: undefined,
+          };
+      projectionById.set(card.id, projection);
     }
-    return { ...card, freshness };
+    return {
+      ...card,
+      freshness: projection.freshness,
+      // 显式覆盖而非仅追加：卡片可能带着上一次（无 actor）投影出的行号，
+      // 当前读者无权 / 已排除时必须清空，绝不让旧字段漏出。
+      first_evidence_locator: projection.firstEvidenceLocator,
+      first_evidence_resolved_locator: projection.firstEvidenceResolvedLocator,
+    };
   };
 
   return {

@@ -12,6 +12,7 @@ import { DocumentDetailView } from "./DocumentDetailView";
 import { DocumentTreeSidebar } from "./DocumentTreeSidebar";
 import { DocumentsInboxOverview } from "./DocumentsInboxOverview";
 import { ProblemFilesView } from "./ProblemFilesView";
+import { usePendingReviewCount } from "./useInboxBulkSync";
 
 function normalizeDocPrefix(raw: string): string {
   return raw
@@ -54,6 +55,8 @@ export interface DocumentsViewProps {
   onOpenLogs?: () => void;
   /** v3.12 W2：从检索测试打开原文时提供独立返回检索测试入口。 */
   onReturnToMcpTest?: () => void;
+  /** v3.14 UI-R5-06：全部同步结果「去处理」进入概念库核对真实待更新引用。 */
+  onGoToReview?: () => void;
 }
 
 /**
@@ -80,6 +83,7 @@ export function DocumentsView({
   onOpenZone,
   onOpenLogs,
   onReturnToMcpTest,
+  onGoToReview,
 }: DocumentsViewProps) {
   const { token } = theme.useToken();
   const isMergedSubNav = useIsMergedSubNav();
@@ -103,6 +107,7 @@ export function DocumentsView({
     queryFn: () => apiClient.getDocumentsTree({ dir_path: selectedDirPath ?? undefined }),
   });
   const settingsQuery = useQuery({ queryKey: queryKeys.settings, queryFn: apiClient.getSettings });
+  const pendingReviewCount = usePendingReviewCount();
 
   const handleSelectDir = (dirPath: string | null) => {
     setSelectedDirPath(dirPath);
@@ -182,6 +187,8 @@ export function DocumentsView({
             total={treeQuery.data?.total ?? 0}
             isLoading={treeQuery.isLoading}
             onSelectDocument={onSelectDocument}
+            pendingReviewCount={pendingReviewCount}
+            onGoToReview={() => onGoToReview?.()}
           />
         )}
       </div>

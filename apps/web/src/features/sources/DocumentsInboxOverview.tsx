@@ -8,6 +8,7 @@ import type { DocumentListItem } from "@cheeses/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button, Spin, Table, Typography, theme } from "antd";
 import type { ColumnsType } from "antd/es/table";
+import { InboxBulkSyncControl } from "./InboxBulkSyncControl";
 import { InboxRecentDocCard } from "./InboxRecentDocCard";
 
 export interface DocumentsInboxOverviewProps {
@@ -16,6 +17,9 @@ export interface DocumentsInboxOverviewProps {
   total: number;
   isLoading: boolean;
   onSelectDocument: (documentId: string) => void;
+  /** v3.14 UI-R5-03：当前库真实待核对引用数（改写 / 重复 / 删除），全部同步不会清除。 */
+  pendingReviewCount?: number;
+  onGoToReview?: () => void;
 }
 
 function DriftedDocumentsTable({
@@ -136,6 +140,8 @@ export function DocumentsInboxOverview({
   total,
   isLoading,
   onSelectDocument,
+  pendingReviewCount = 0,
+  onGoToReview,
 }: DocumentsInboxOverviewProps) {
   const { token } = theme.useToken();
   const queryClient = useQueryClient();
@@ -222,6 +228,10 @@ export function DocumentsInboxOverview({
               <DetailSectionLabel
                 label="待处理队列"
                 meta={drifted.length > 0 ? String(drifted.length) : undefined}
+              />
+              <InboxBulkSyncControl
+                pendingReviewCount={pendingReviewCount}
+                onGoToReview={() => onGoToReview?.()}
               />
             </div>
 
