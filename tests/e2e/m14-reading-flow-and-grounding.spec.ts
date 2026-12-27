@@ -283,7 +283,7 @@ test.describe("cheeses v1.4 M14b 浏览器级 E2E（剧本 16①–⑤：低点�
       const hoverCard = page.getByTestId("concept-hover-card");
       await expect(hoverCard).toBeVisible();
       await expect(hoverCard).toHaveAttribute("data-concept-kind", "certified");
-      await expect(hoverCard).toContainText("超过重试上限转入");
+      await expect(hoverCard).toContainText("隔离消费失败消息以便排查与定点重放的缓冲队列。");
       await hoverCard.hover();
       await page.waitForTimeout(260);
       await expect(hoverCard).toBeVisible();

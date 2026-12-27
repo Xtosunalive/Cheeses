@@ -1,5 +1,5 @@
 import type { ConceptDetailResponse, PendingConceptDetailResponse } from "@cheeses/shared";
-import { ArrowUpRight, Pencil, Share2, X } from "lucide-react";
+import { ArrowUpRight, Pencil, Share2, Unlink } from "lucide-react";
 import { type ReactNode, type RefObject, useLayoutEffect, useState } from "react";
 import type { ConceptHoverTarget } from "./useConceptHoverCard";
 
@@ -9,6 +9,7 @@ export interface CardHeaderActionItem {
   readonly title: string;
   readonly ariaLabel: string;
   readonly icon: ReactNode;
+  readonly loading?: boolean;
   readonly onClick: () => void;
 }
 
@@ -45,6 +46,9 @@ export function buildHoverCardHeaderActions(params: {
   target: ConceptHoverTarget;
   certifiedDetail?: ConceptDetailResponse;
   pendingDetail?: PendingConceptDetailResponse;
+  canRemoveEvidence?: boolean;
+  isRemovingEvidence?: boolean;
+  onRemoveEvidence?: () => void;
   onClose: () => void;
   onOpenCertifiedDrawer: (conceptId: string, name: string, lineNo: number) => void;
   onOpenPendingDrawer: (pendingKey: string, name: string, lineNo: number) => void;
@@ -92,6 +96,18 @@ export function buildHoverCardHeaderActions(params: {
         params.onOpenInGraph(c.id);
       },
     });
+    if (params.canRemoveEvidence && params.onRemoveEvidence) {
+      const removeEvidence = params.onRemoveEvidence;
+      actions.push({
+        key: "remove-evidence",
+        testId: "hover-card-remove-evidence-btn",
+        title: "移除此处关联",
+        ariaLabel: "移除此处关联",
+        icon: <Unlink />,
+        loading: params.isRemovingEvidence,
+        onClick: removeEvidence,
+      });
+    }
   } else if (target.kind === "pending" && pendingDetail) {
     actions.push({
       key: "edit",
@@ -119,13 +135,5 @@ export function buildHoverCardHeaderActions(params: {
       });
     }
   }
-  actions.push({
-    key: "close",
-    testId: "hover-card-close-btn",
-    title: "关闭",
-    ariaLabel: "关闭浮卡",
-    icon: <X />,
-    onClick: onClose,
-  });
   return actions;
 }
