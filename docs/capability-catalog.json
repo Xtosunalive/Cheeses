@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "baseline_id": "cheeses.v3.13.0",
-  "description": "v3.13.0 已实现能力。requirements 对应 01 现行需求行，depends_on 指向所需能力，co_review 补充共用资源或生命周期上必须联审的能力。测试路径指向已有回归证据，执行结果以受验提交为准。",
+  "baseline_id": "cheeses.v3.14.0",
+  "description": "v3.14.0 已实现能力。requirements 对应 01 现行需求行，depends_on 指向所需能力，co_review 补充共用资源或生命周期上必须联审的能力。测试路径指向已有回归证据，执行结果以受验提交为准。",
   "d_layers": [
     "00",
     "01",
@@ -2209,7 +2209,7 @@
     },
     {
       "id": "mcp.read",
-      "name": "九工具只读 MCP 与存档摘录",
+      "name": "十工具只读 MCP 与存档摘录",
       "status": "implemented",
       "domain": "mcp",
       "requirements": [
@@ -2279,7 +2279,8 @@
         "docs/contracts/07-交互动作与接口视觉.md"
       ],
       "invariants": [
-        "stdio 与 HTTP 只开放九个只读工具，按令牌、域交集与目录授权筛选已确认概念及授权原段，越权同未找到",
+        "stdio 与 HTTP 只开放十个只读工具，按令牌、域交集与目录授权筛选已确认概念及授权原段，越权同未找到",
+        "search_memory 组合证据前分别通过概念门和原段门，隐藏内容不进入候选或计数",
         "get_source_excerpt 核对登记及黑名单后读取确认时存档摘录，标记漂移，不重读当前原段",
         "工具调用记脱敏审计，隐藏未授权端点和数量"
       ],
