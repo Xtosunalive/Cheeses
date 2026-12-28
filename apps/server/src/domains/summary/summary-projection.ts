@@ -98,10 +98,8 @@ export class SummaryProjectionService {
     detailLevel: ContextLayerDetailLevel,
     isDocAllowed: (relativePath: string, docId: string) => boolean,
   ): ContextLayerSummary | null {
-    const resolved = this.resolveVerifiedPassage(
-      passageId,
-      (doc) =>
-        !doc.document.author_user_id && isDocAllowed(doc.document.relative_path, doc.document.id),
+    const resolved = this.resolveVerifiedPassage(passageId, (doc) =>
+      isDocAllowed(doc.document.relative_path, doc.document.id),
     );
     if (resolved.status !== "ok") return null;
 
