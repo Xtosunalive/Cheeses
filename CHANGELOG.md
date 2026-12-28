@@ -1,5 +1,21 @@
 # Changelog
 
+## [3.14.0](https://github.com/Xtosunalive/Cheeses/compare/v3.13.0...v3.14.0) (2026-12-28)
+
+
+### Features
+
+* **v3.14:** align read locators and add inbox bulk sync ([#274](https://github.com/Xtosunalive/Cheeses/issues/274)) ([#281](https://github.com/Xtosunalive/Cheeses/issues/281)) ([3ee2fae](https://github.com/Xtosunalive/Cheeses/commit/3ee2fae678bee0476dcebaa2f3b4abaca434b2db1bb29de2702b869cc46f0da9))
+* **v3.14:** validate full-chain anchoring ([#275](https://github.com/Xtosunalive/Cheeses/issues/275)) ([#282](https://github.com/Xtosunalive/Cheeses/issues/282)) ([339ed9e](https://github.com/Xtosunalive/Cheeses/commit/339ed9ec9dd94a7c58f4e56f9dc8f0df4051a50f6d581d0a075c368254a21b02))
+* **v3.14:** W1 读时内容寻址锚定引擎、哈希缓存与四读侧透传 ([#262](https://github.com/Xtosunalive/Cheeses/issues/262)) ([#272](https://github.com/Xtosunalive/Cheeses/issues/272)) ([a155eff](https://github.com/Xtosunalive/Cheeses/commit/a155eff5bbd0859887822c0360d327146b6c8cf39f04815f829973839296ea64))
+
+
+### Bug Fixes
+
+* **ci:** split Quality gate, fast-path docs-only, parallelize E2E with cache, and scope PR Windows gate ([c0de18a](https://github.com/Xtosunalive/Cheeses/commit/c0de18aa1205b7ed277f9ee485926f5e4184d1f8235fb8f060452174f2d46979))
+* **ci:** 拆分 Quality 门禁、纯文档秒过、E2E 并行缓存与 Windows 分层提速 ([#268](https://github.com/Xtosunalive/Cheeses/issues/268)) ([c0de18a](https://github.com/Xtosunalive/Cheeses/commit/c0de18aa1205b7ed277f9ee485926f5e4184d1f8235fb8f060452174f2d46979))
+* **v3.14:** reject duplicate substring hits ([#276](https://github.com/Xtosunalive/Cheeses/issues/276)) ([#280](https://github.com/Xtosunalive/Cheeses/issues/280)) ([e0d609c](https://github.com/Xtosunalive/Cheeses/commit/e0d609c2761926b981eec9bcf2566096837e53715e932f9a4a3ef519b177f27f))
+
 ## [3.13.0](https://github.com/Xtosunalive/Cheeses/compare/v3.12.0...v3.13.0) (2026-12-27)
 
 
