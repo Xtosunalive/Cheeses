@@ -111,6 +111,7 @@ export class PassageIssuesService {
     if (doc.pii_tagged) {
       return { status: "restricted", domains: [] };
     }
+    const primaryOwnerUserId = this.store.getDefaultOwnerUserId?.() ?? null;
     const exposedNames: string[] = [];
     const docDomains = docDomainIds.get(doc.document.id);
     if (docDomains) {
@@ -122,7 +123,7 @@ export class PassageIssuesService {
     }
     const passageLabel = "MCP 目录原段授权";
     if (
-      isPassageDocAuthorizedForMcp(doc.document, accessPolicy, ignorePaths) &&
+      isPassageDocAuthorizedForMcp(doc.document, accessPolicy, ignorePaths, primaryOwnerUserId) &&
       !exposedNames.includes(passageLabel)
     ) {
       exposedNames.push(passageLabel);

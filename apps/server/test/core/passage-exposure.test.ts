@@ -160,6 +160,24 @@ describe("passage-exposure pure policy (v3.8 W4)", () => {
     expect(isPassageDocAuthorizedForMcp(baseDoc, policy, [makeIgnore("notes")])).toBe(false);
   });
 
+  it("isPassageDocAuthorizedForMcp allows unlocked owner docs and isolates member material", () => {
+    const policy = makeAccessPolicy({ enabled: true, allowed_dir_prefixes: ["notes"] });
+    const baseDoc: McpPassageDocLike = {
+      relative_path: "notes/a.md",
+      mount_status: "mounted",
+      excluded_by_blacklist: false,
+      author_user_id: "owner-alice",
+    };
+
+    expect(isPassageDocAuthorizedForMcp(baseDoc, policy, [], "owner-alice")).toBe(true);
+    expect(
+      isPassageDocAuthorizedForMcp({ ...baseDoc, author_locked: true }, policy, [], "owner-alice"),
+    ).toBe(false);
+    expect(isPassageDocAuthorizedForMcp(baseDoc, policy, [], "user-bob")).toBe(false);
+    expect(isPassageDocAuthorizedForMcp(baseDoc, policy, [], null)).toBe(false);
+    expect(isPassageDocAuthorizedForMcp(baseDoc, policy, [])).toBe(false);
+  });
+
   it("evaluatePolicy supports mcp.passages capability with blacklist priority", () => {
     expect(POLICY_CAPABILITIES).toContain("mcp.passages");
     const facts: PolicyFacts = {

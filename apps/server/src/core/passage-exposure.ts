@@ -25,6 +25,7 @@ export interface McpPassageDocLike {
   readonly mount_status: string;
   readonly excluded_by_blacklist: boolean;
   readonly author_user_id?: string | null;
+  readonly author_locked?: boolean;
 }
 
 function stripRelativeSlashes(raw: string): string {
@@ -127,9 +128,13 @@ export function isPassageDocAuthorizedForMcp(
   doc: McpPassageDocLike | undefined,
   accessPolicy: AccessPolicy | undefined,
   ignorePaths: readonly IgnorePathEntry[],
+  primaryOwnerUserId?: string | null,
 ): boolean {
   if (!doc || doc.mount_status !== "mounted" || doc.excluded_by_blacklist) return false;
-  if (doc.author_user_id) return false;
+  if (doc.author_user_id) {
+    if (doc.author_locked === true) return false;
+    if (!primaryOwnerUserId || doc.author_user_id !== primaryOwnerUserId) return false;
+  }
   return isPathExposedToMcpPassages(
     doc.relative_path,
     resolvePassageExposurePolicy(accessPolicy),
