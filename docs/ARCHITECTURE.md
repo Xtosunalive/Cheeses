@@ -1,28 +1,28 @@
-# ARCHITECTURE.md — cheeses 单仓架构与技术栈总览（`v3.13 Cheeses Mono 整站收官`）
+# ARCHITECTURE.md — cheeses 单仓架构与技术栈总览（`v3.14 读时锚定与文档同步提效`）
 
-> **定位与更新节奏**：本文件让**只打开 `cheeses` 单仓的新 AI 会话**无需读取外部控台仓 `D`，即可完整掌握 `v3.13`（承接 `v3.12` 设置六页 / MCP 七卡试点、快速接入只读配置弹窗与检索测试按行往返，并在 `v3.13` 一次性完成全站 Cheeses Mono 黑白高对比浅/深双主题、合并侧栏外壳、阅读页去卡化与右栏「本文概念」收敛、以及数据源/搜索/概念库/图谱/协作待办五大工作区收官；零新表、零后端接口改动、零新增依赖）的产品定位、前后端拓扑、三 SQLite 物理分区、模块边界与自动化守卫红线。
-> **单源纪律**：本文件**在轨道 A 架构换版时同步更新**；需求剧本、存储不变量、交互与 MCP 契约、ADR 台账以 [`docs/contracts/`](./contracts/) 4 份活契约与当期版本切片 [`docs/releases/v3.13.md`](./releases/v3.13.md) 为唯一真身。
+> **定位与更新节奏**：本文件让**只打开 `cheeses` 单仓的新 AI 会话**无需读取外部控台仓 `D`，即可完整掌握 `v3.14`（承接 `v3.13` Cheeses Mono 全站视觉与五大工作区收官，并由 `ADR-134` 落地读时内容寻址锚定与收件箱全部同步；零新表、零新增依赖、不批量改写原始笔记）的产品定位、前后端拓扑、三 SQLite 物理分区、模块边界与自动化守卫红线。
+> **单源纪律**：本文件**在轨道 A 架构换版时同步更新**；需求剧本、存储不变量、交互与 MCP 契约、ADR 台账以 [`docs/contracts/`](./contracts/) 4 份活契约与当期版本切片 [`docs/releases/v3.14.md`](./releases/v3.14.md) 为唯一真身。
 
 ---
 
 ## 一、产品定位、多端分工与演进边界（`00 / 01`）
 
-- **定位**：原始 Markdown 永久只读，正式概念与关系经人确认落盘，MCP 严格只读。`v3.10`（`ADR-132`）收敛后台队列与权限心智；`v3.11`（`ADR-133`）补齐确定性概念出处防腐化保鲜与 MCP 调用只读观测；`v3.12` 完成设置六页与 MCP 七卡试点（局部深色检索测试 + 按行往返）；`v3.13` 完成 Cheeses Mono 全站黑白中性色阶（保留浅/深双主题）、合并侧栏外壳、阅读页/浮卡/右栏与五大工作区视觉收敛。
+- **定位**：原始 Markdown 永久只读，正式概念与关系经人确认落盘，MCP 严格只读。`v3.10`（`ADR-132`）收敛后台队列与权限心智；`v3.11`（`ADR-133`）补齐确定性概念出处防腐化保鲜与 MCP 调用只读观测；`v3.13` 完成 Cheeses Mono 全站黑白中性色阶、合并侧栏外壳与五大工作区视觉收敛；`v3.14`（`ADR-134`）把概念出处升级为读时唯一锚定，旧 `locator` 保留为初始位置提示。
 - **多端分工（合并侧栏顶层入口：`搜索 → 数据源 → 概念库 → 图谱 → 协作待办` + 底部 `设置`，0 新增后端路由）**：
-  - **`搜索`（第一主入口兼默认落地页）**：`<Segmented>` 切换 `全部 | 文档 | 原段 | 概念`；精确编号/版本（`exactTokens.length > 0`）硬短路走 FTS（100% 零噪零幻觉），自然回忆接 `.cheeses/vectors.sqlite` 向量混合补位（原段卡仅区分「精准匹配 / 语义补全」，不暴露裸分值）；原段卡提供按需折叠「AI 摘要」（命中缓存秒出，未命中现场生成眼前一段 L0/L1 并缓存）与 100% L2 原文行号回源。
-  - **`数据源`**：合并侧栏单一挂载点承接文档目录树；作者隔离（`member_source_dirs[]`，直访他人 `404`）、文档属性折叠与真实行号、正反向自然引用、按文件汇总的「问题文件」视图与只读富渲染；阅读区去卡化，概念浮卡精简动作并同步透出异常鲜度点；右栏「本文概念」仅展示有效已确认（无灯）与待补全（琥珀灯）并展开真实行定位；划词新建概念抽屉保留 1A 按需 L0 预填。
-  - **`概念库`（手工版 Glossary + 防腐化保鲜）**：合并侧栏单一挂载点承接知识域树；列表顶栏提供「仅看需更新」轻量筛选开关，正常概念零噪声、仅异常概念亮琥珀/红点；概念详情 Tab 收敛为 6 项（「记录」Tab 合并活动与观测）；既有「关联资料/证据」区内嵌新旧原文 Diff 对比与「更新定位 / 重新生成简介（人审落盘）」。
+  - **`搜索`（第一主入口兼默认落地页）**：`<Segmented>` 切换 `全部 | 文档 | 原段 | 概念`；精确编号/版本硬短路走 FTS，自然回忆接向量补位；文档/原段结果消费实时行投影，概念证据消费读时 `resolved_locator`，点击回源与高亮使用同一有效行号。
+  - **`数据源`**：合并侧栏单一挂载点承接文档目录树；作者隔离、真实行号、正反向自然引用与只读富渲染保持不变；阅读区按有效行号跳转高亮；收件箱「全部同步」确认后逐篇复用单篇同步接口，仅刷新来源基线，绝不清除概念真变化警示。
+  - **`概念库`（手工版 Glossary + 防腐化保鲜）**：概念卡、详情与点击跳转统一展示读时新行号；唯一锚定附「初始位置」提示；重复、改写与删除来源继续亮灯且不自动猜行；「仅看需更新」、原地 Diff 与记录 Tab 沿用既有入口。
   - **`图谱`**：全库只读 SVG 图谱总览 + 1 跳高亮 + 轻浮卡（永 0 未确认边）。
   - **`协作待办`**：他人申请 / 我的申请审批队列与差异抽屉。
   - **`设置`（6 项）**：合并侧栏单一挂载点承接 6 项设置菜单：`模型与索引`（2 槽位 + Embedding 静默增量索引）→ `隐私保护`（PII 脱敏）→ **`MCP`**（开放范围 + 目录授权树 + 多命名令牌 + **快速接入只读配置弹窗** + **局部深色统一试查与按行往返** + **最近 50 条调用只读观测** + 9 只读工具折叠清单）→ `账号与组织` → `备份与恢复` → `运行日志`。
-  - **外部 AI 客户端（MCP）**：`stdio` / `Streamable HTTP /mcp`，`Rule 8a` 锁定 **9 只读工具**，叠加按库目录授权 `passage_exposure`（默认关）与主动排除彻底隐藏；在概念只读返回中透传确定性鲜度状态（`fresh / source_changed / source_deleted`）。
+  - **外部 AI 客户端（MCP）**：`stdio` / `Streamable HTTP /mcp`，`Rule 8a` 锁定 **9 只读工具**，叠加目录授权与主动排除隐藏；`get_concept_evidence / get_source_excerpt` 透传 `resolved_locator` 与鲜度，重复/改写绝不伪造新行。
 - **明确不做**：Python、AGPL-3.0 代码、后台重型 LLM 推理/保鲜队列、新增 SQLite DDL 迁移、新增冗余审计接口、第二棵文档树或第二套路由、右栏「本文概念」格式异常红灯、MCP 写回、自动改写原始 `.md`。
 
 ---
 
 ## 二、前端壳层拓扑与三 SQLite 核心数据流（`02 / 03 / 06`）
 
-### 1. 前端壳层与五大工作区拓扑（`v3.13` 定版）
+### 1. 前端壳层与五大工作区拓扑（`v3.14` 定版）
 
 ```mermaid
 flowchart LR
@@ -52,9 +52,11 @@ flowchart LR
   COL[".cheeses/collab.sqlite (2.3.0 零新 DDL)\n协作权威 + 旧表只读容错保留"]
   IDX & VEC --> PASS["domains/passages\n精确 FTS 硬短路 / 自然回忆向量补位"]
   IDX & VEC --> SUM["domains/summary（1A 按需即时生成 + 哈希缓存）\nignore_paths 黑名单 + PiiGuard + 单飞去重"]
-  MD -.->|"只读行比对"| FRESH["domains/ontology（v3.11）\nevidence-freshness-pure + 保鲜重绑（L1 串行写）"]
+  MD -.->|"只读内容寻址"| FRESH["domains/ontology（v3.14）\nevidence-freshness-pure + 哈希内存缓存\n唯一命中才解析 resolved_locator"]
   IDX --> FRESH
-  PASS & SUM & FRESH --> WEB["Web 搜索 / 数据源 / 概念库（仅看需更新 + 原地 Diff + 记录 Tab）/ 设置 MCP（统一试查 + 近 50 条调用观测 + 只读 CLI）"]
+  SOURCE["ontology/sources.yaml\nacknowledged_hash"] --> SYNC["收件箱全部同步\n逐篇复用单篇同步接口"]
+  SYNC -.->|"只刷基线；不掩盖真变化"| FRESH
+  PASS & SUM & FRESH --> WEB["Web 搜索 / 数据源 / 概念库（四入口同锚 + 仅看需更新 + 全部同步）/ 设置 MCP（统一试查 + 近 50 条调用观测 + 只读 CLI）"]
   PASS & SUM & FRESH --> MCP["domains/mcp (9 只读工具)\npassage_exposure 目录授权 + 概念鲜度透传 + 排除隐藏"]
   IDX -.->|"GET /api/audit/logs?category=mcp_query"| WEB
 ```
@@ -92,12 +94,13 @@ cheeses/
 └── apps/web/src/                        # 【Rule 5/6/7】Cheeses Mono 前端壳层与五大工作区
     ├── AppWorkspace.tsx                 # 主工作区外壳（路由、切库隔离、未保存守卫、MCP 往返协调）
     ├── lib/antd-theme.ts                # 全站唯一 AntD 6 Mono 黑白浅/深主题 Token 真身
+    ├── lib/locator-label.ts             # 读时有效行号与「第 N 行（初始位置：第 M 行）」展示纯函数
     ├── styles/theme.css                 # 全局 CSS 变量与版式兜底样式
     ├── components/shell/                # AppSideNav（合并侧栏）/ AppTopBar / MergedSubNavContext / WorkspaceRouteContent
     └── features/
         ├── search/                      # SearchWorkbenchView（分段筛选、FTS/向量补位、按需摘要）
-        ├── sources/                     # DocumentTreeSidebar / DocumentsView / DocumentDetailView / DocumentMentionedConceptsPanel / ConceptHoverCard
-        ├── glossary/                    # GlossaryDomainSidebar / GlossaryWorkspace / ConceptCompactList / ConceptCompactRow / ConceptEvidenceSection
+        ├── sources/                     # DocumentsView / DocumentDetailView / DocumentTreeSidebar / DocumentMentionedConceptsPanel / ConceptHoverCard / 收件箱全部同步 / 行级跳转高亮
+        ├── glossary/                    # GlossaryWorkspace / GlossaryDomainSidebar / ConceptCompactList / ConceptEvidenceSection
         ├── graph/                       # GraphView / GraphCanvas / graph-canvas-helpers
         ├── governance/                  # ProposalsInboxView（他人申请 / 我的申请审批队列）
         └── settings/                    # SettingsLayout（6 项）/ McpPanel / McpQuickConnectCard / McpPreviewQueryCard / useMcpReturnFlow
@@ -114,4 +117,4 @@ cheeses/
 ## 四、技术栈与质量门禁（`05`）
 
 - **运行时与依赖（零新增依赖、零新表、零 DDL 迁移）**：`Node.js 22`（`>=22.0.0`，原生 `fetch` + `redirect: "error"` + `classifyEgress`）/ `Hono` / `zod v4` / `better-sqlite3`（FTS5 + `.cheeses/vectors.sqlite` `Float32Array` BLOB 内存点积）/ `drizzle-orm` / `chokidar` / `yaml` / `write-file-atomic` / `unified` + `remark-parse` + `remark-gfm`（前端只读富渲染，禁 `rehype-raw`）/ `graphology-dag` / `@modelcontextprotocol/sdk` / `tar@^8` / `pino` / `React 19` / `Ant Design 6` / `lucide-react` / `motion` / `Tailwind CSS v4`。
-- **质量门禁**：`check:reuse` + `Biome` + `tsc` + `knip` + `Vitest`（`Rule 1–9 / 5c` + `docs-hygiene` + `ui-hygiene` + `mcp-adversarial` + 切库/旧库兼容/黑名单/按需竞态负例）+ `Playwright` 隔离双跑 + Linux/Windows 跨平台 CI + 浅深双主题与 1024px 人工终验。
+- **质量门禁**：`check:reuse` + `Biome` + `tsc` + `knip` + `Vitest`（`Rule 1–9 / 5c` + `docs-hygiene` + `ui-hygiene` + `mcp-adversarial` + 切库/旧库兼容/黑名单/按需竞态负例）+ `Playwright` 四入口全链与隔离双跑 + Linux/Windows 跨平台 CI + 浅深双主题与 1024px 人工终验。
