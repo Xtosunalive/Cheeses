@@ -76,6 +76,10 @@ function truncatePassageExcerpt(text: string): { text: string; truncated: boolea
 export class McpPassageGate {
   constructor(private readonly deps: McpPassageGateDeps) {}
 
+  private resolvePrimaryOwnerUserId(): string | null {
+    return this.deps.store.getDefaultOwnerUserId?.() ?? null;
+  }
+
   async searchPassages(
     identity: McpAuditIdentity,
     input: McpSearchPassagesInput,
@@ -117,7 +121,12 @@ export class McpPassageGate {
     const authorized =
       exposure.enabled &&
       rawContext !== null &&
-      isPassageDocAuthorizedForMcp(targetDoc?.document, accessPolicy, ignorePaths);
+      isPassageDocAuthorizedForMcp(
+        targetDoc?.document,
+        accessPolicy,
+        ignorePaths,
+        this.resolvePrimaryOwnerUserId(),
+      );
 
     if (!authorized || !rawContext) {
       const existsInPassages = Boolean(this.deps.store.passages?.getById(input.passage_id));
@@ -237,7 +246,12 @@ export class McpPassageGate {
       undefined,
       {
         candidatePredicate: (doc) =>
-          isPassageDocAuthorizedForMcp(doc.document, accessPolicy, ignorePaths),
+          isPassageDocAuthorizedForMcp(
+            doc.document,
+            accessPolicy,
+            ignorePaths,
+            this.resolvePrimaryOwnerUserId(),
+          ),
         offsetOverride: input.offset,
       },
     );
@@ -246,6 +260,7 @@ export class McpPassageGate {
         this.deps.store.getDocumentById(item.document_id)?.document,
         accessPolicy,
         ignorePaths,
+        this.resolvePrimaryOwnerUserId(),
       ),
     );
     const total = res.total;
@@ -291,6 +306,7 @@ export class McpPassageGate {
         this.deps.store.getDocumentById(docId)?.document,
         accessPolicy,
         ignorePaths,
+        this.resolvePrimaryOwnerUserId(),
       );
     const summary = summaryProjection
       ? summaryProjection.getMcpPassageSummary(item.passage_id, detailLevel, isDocAllowed)

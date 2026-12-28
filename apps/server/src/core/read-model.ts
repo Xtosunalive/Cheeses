@@ -127,6 +127,8 @@ export interface ReadModelStore {
   readonly relationsById: Map<string, RuntimeRelation>;
   readonly meta: ReadModelMeta;
   readonly passages?: SqlitePassageEngine;
+  /** v3.14 fix（#286）：MCP 原段门区分首位 Owner 归属与成员私有材料；未注入时 fail-closed。 */
+  readonly getDefaultOwnerUserId?: () => string | null;
 
   rebuildFromDisk(options?: RebuildFromDiskOptions): Promise<RebuildFromDiskResult>;
 

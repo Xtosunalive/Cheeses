@@ -115,7 +115,9 @@ async function main(): Promise<void> {
   }
 
   // 纯只读消费会话：零 CommandService、零真身写入、零 SQLite 重写，仅装载内存镜像并写审计。
-  const store = new SqliteFtsReadModelStore(config.libraryRealDir);
+  const store = new SqliteFtsReadModelStore(config.libraryRealDir, {
+    getDefaultOwnerUserId: () => collab.getPrimaryOwnerUserId(),
+  });
   store.setProjectionEnricher(createOntologyProjectionEnricher(store));
   const initial = store.loadReadOnlySnapshotFromDisk();
   if (initial.load_error) {

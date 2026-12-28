@@ -493,6 +493,84 @@ describe("v3.8 W4 原段直达 MCP 集成测试（search_passages / get_passage_
     }
   });
 
+  it("search_passages allows unlocked owner docs while hiding non-owner assigned docs", async () => {
+    const { app, services, bootstrapToken } = await setupPassageVault({ authMode: "required" });
+    const mcp = await connectMcpInMemory(services);
+    cleanups.push({ dir: "", close: mcp.close });
+
+    const bootRes = await app.request(API_PATHS.AUTH_BOOTSTRAP_OWNER, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        bootstrap_token: bootstrapToken,
+        username: "owner-passage-fix",
+        password: "OwnerPassword123!",
+        name: "Owner Passage Fix",
+      }),
+    });
+    expect(bootRes.status).toBe(200);
+    const ownerCookie = bootRes.headers.get("set-cookie")?.split(";")[0] ?? "";
+    const scanRes = await jsonReq(app, "POST", API_PATHS.LIBRARY_SCAN, undefined, {
+      cookie: ownerCookie,
+    });
+    expect(scanRes.status).toBe(200);
+
+    await jsonReq(
+      app,
+      "PATCH",
+      API_PATHS.SETTINGS_ACCESS_POLICY,
+      { passage_exposure: { enabled: true, allowed_dir_prefixes: ["open"] } },
+      { cookie: ownerCookie },
+    );
+
+    const ownerId = services.collab.getPrimaryOwnerUserId();
+    expect(ownerId).toBeTypeOf("string");
+    const openDocs = ["open/guide.md", "open/secret/key.md"].map(
+      (relativePath) => services.store.getDocumentByRelPath(relativePath)!,
+    );
+    expect(openDocs.length).toBe(2);
+    for (const runtimeDoc of openDocs) {
+      expect(runtimeDoc.document.author_user_id).toBe(ownerId);
+      expect(runtimeDoc.document.author_locked).toBe(false);
+    }
+
+    const beforeSearch = McpSearchPassagesOutputSchema.parse(
+      await mcp.call("search_passages", { query: "w4needle", limit: 20 }),
+    );
+    expect(beforeSearch.total).toBeGreaterThanOrEqual(3);
+
+    for (const runtimeDoc of openDocs) {
+      services.store.setRuntimeDocument({
+        ...runtimeDoc,
+        document: {
+          ...runtimeDoc.document,
+          author_user_id: "user-bob",
+          author_locked: false,
+        },
+      });
+    }
+    const nonOwnerSearch = McpSearchPassagesOutputSchema.parse(
+      await mcp.call("search_passages", { query: "w4needle", limit: 20 }),
+    );
+    expect(nonOwnerSearch.items).toEqual([]);
+    expect(nonOwnerSearch.total).toBe(0);
+
+    for (const runtimeDoc of openDocs) {
+      services.store.setRuntimeDocument({
+        ...runtimeDoc,
+        document: {
+          ...runtimeDoc.document,
+          author_user_id: ownerId,
+          author_locked: false,
+        },
+      });
+    }
+    const restoredSearch = McpSearchPassagesOutputSchema.parse(
+      await mcp.call("search_passages", { query: "w4needle", limit: 20 }),
+    );
+    expect(restoredSearch.total).toBe(beforeSearch.total);
+  });
+
   it("get_concept_evidence 仅剥离被 ignore_paths 排除的证据，保留同概念下未排除证据", async () => {
     const { app, services } = await setupPassageVault();
     const mcp = await connectMcpInMemory(services);
