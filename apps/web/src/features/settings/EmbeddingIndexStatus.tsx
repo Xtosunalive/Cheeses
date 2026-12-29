@@ -20,6 +20,17 @@ export function EmbeddingIndexStatus({
   const { token } = theme.useToken();
   const isolatedCount = aiStatus.embedding_isolated_count ?? 0;
   const lastError = aiStatus.embedding_last_error ?? null;
+  const systemStatus = systemStatusQuery.data;
+  const keywordQueryError =
+    systemStatusQuery.error instanceof Error
+      ? systemStatusQuery.error.message
+      : systemStatusQuery.error
+        ? "关键词索引状态查询失败"
+        : null;
+  const keywordError = systemStatusQuery.isError
+    ? (keywordQueryError ?? "关键词索引状态查询失败")
+    : (systemStatus?.load_error ?? null);
+  const staleSummaryCount = aiStatus.stale_summary_docs_count ?? 0;
   const translatedLastError = lastError
     ? toChineseModelError(lastError, "向量索引同步异常，请检查模型配置或查看运行日志。")
     : null;
@@ -36,18 +47,18 @@ export function EmbeddingIndexStatus({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <StatusDot
           color={
-            systemStatusQuery.isError
+            keywordError
               ? token.colorError
               : systemStatusQuery.isLoading
                 ? token.colorTextTertiary
                 : token.colorSuccess
           }
           label={
-            systemStatusQuery.isError
+            keywordError
               ? "关键词索引状态异常"
               : systemStatusQuery.isLoading
                 ? "关键词索引状态加载中…"
-                : `关键词索引 ${systemStatusQuery.data?.counts.docs ?? 0} 篇`
+                : `关键词索引 ${systemStatus?.counts.docs ?? 0} 篇`
           }
           testId="keyword-index-status"
         />
@@ -80,12 +91,8 @@ export function EmbeddingIndexStatus({
           testId="embedding-index-status"
         />
         <StatusDot
-          color={aiStatus.pending_delta_docs_count > 0 ? token.colorWarning : token.colorSuccess}
-          label={
-            aiStatus.pending_delta_docs_count > 0
-              ? `旧摘要已失效 ${aiStatus.pending_delta_docs_count} 篇，待更新`
-              : "旧摘要均为最新"
-          }
+          color={staleSummaryCount > 0 ? token.colorWarning : token.colorSuccess}
+          label={staleSummaryCount > 0 ? `旧摘要已失效 ${staleSummaryCount} 篇` : "旧摘要均为最新"}
           testId="summary-freshness-status"
         />
       </div>
@@ -95,6 +102,23 @@ export function EmbeddingIndexStatus({
           showIcon
           title={alertTitle}
           data-testid="embedding-index-alert"
+        />
+      ) : null}
+      {keywordError ? (
+        <Alert
+          type="error"
+          showIcon
+          title={keywordError}
+          action={
+            <Button
+              size="small"
+              onClick={() => void systemStatusQuery.refetch()}
+              data-testid="keyword-index-alert-retry"
+            >
+              重试
+            </Button>
+          }
+          data-testid="keyword-index-alert"
         />
       ) : null}
     </div>

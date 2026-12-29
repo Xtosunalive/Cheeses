@@ -187,6 +187,65 @@ describe("v3.10 W2: ModelsPanel 2-slot + inline embedding index", () => {
     expect(await screen.findByTestId("embedding-index-section")).not.toBeNull();
   });
 
+  it("renders keyword status failure with nearby retry and recovers", async () => {
+    const user = userEvent.setup();
+    vi.mocked(apiClient.getSystemStatus)
+      .mockRejectedValueOnce(new Error("系统状态服务不可用"))
+      .mockResolvedValueOnce({
+        library_name: "demo",
+        ontology_version: 1,
+        last_synced_at: null,
+        watcher_enabled: true,
+        git_available: false,
+        counts: {
+          docs: 35,
+          drifted_docs: 0,
+          concepts: 0,
+          pending_concepts: 0,
+          invalid_concepts: 0,
+          relations: 0,
+        },
+        recent_sync_events: [],
+        load_error: null,
+      });
+
+    mount(<ModelsPanel />);
+    const alert = await screen.findByTestId("keyword-index-alert");
+    expect(alert.textContent).toContain("系统状态服务不可用");
+    expect(screen.getByTestId("keyword-index-status").textContent).toContain("状态异常");
+
+    await user.click(screen.getByTestId("keyword-index-alert-retry"));
+    await waitFor(() => {
+      expect(screen.getByTestId("keyword-index-status").textContent).toContain("关键词索引 35 篇");
+      expect(screen.queryByTestId("keyword-index-alert")).toBeNull();
+    });
+  });
+
+  it("treats a system status load error as a keyword index failure", async () => {
+    vi.mocked(apiClient.getSystemStatus).mockResolvedValueOnce({
+      library_name: "demo",
+      ontology_version: 1,
+      last_synced_at: null,
+      watcher_enabled: true,
+      git_available: false,
+      counts: {
+        docs: 35,
+        drifted_docs: 0,
+        concepts: 0,
+        pending_concepts: 0,
+        invalid_concepts: 0,
+        relations: 0,
+      },
+      recent_sync_events: [],
+      load_error: "索引重建失败",
+    });
+
+    mount(<ModelsPanel />);
+    const alert = await screen.findByTestId("keyword-index-alert");
+    expect(alert.textContent).toContain("索引重建失败");
+    expect(screen.getByTestId("keyword-index-status").textContent).toContain("状态异常");
+  });
+
   it("renders embedding_indexed_count and triggers sync_embedding_now on click", async () => {
     const user = userEvent.setup();
     vi.mocked(apiClient.getAiStatus).mockResolvedValue({
@@ -226,13 +285,13 @@ describe("v3.10 W2: ModelsPanel 2-slot + inline embedding index", () => {
           ...AI_STATUS_FULL,
           embedding_indexed_count: 3,
           embedding_syncing: true,
-          pending_delta_docs_count: 4,
+          stale_summary_docs_count: 4,
         })
         .mockResolvedValue({
           ...AI_STATUS_FULL,
           embedding_indexed_count: 8,
           embedding_syncing: false,
-          pending_delta_docs_count: 4,
+          stale_summary_docs_count: 4,
         });
 
       mount(<ModelsPanel />);

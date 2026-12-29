@@ -50,6 +50,7 @@ export class AiService {
     readonly indexed_count: number;
     readonly syncing: boolean;
   };
+  private summaryStatusReader?: () => { readonly stale_document_count: number };
   private onEmbeddingSyncRequested: (() => void) | null = null;
 
   constructor(store: ReadModelStore, security: LocalSecurityManager) {
@@ -71,6 +72,10 @@ export class AiService {
 
   setOnEmbeddingSyncRequested(cb: (() => void) | null): void {
     this.onEmbeddingSyncRequested = cb;
+  }
+
+  setSummaryStatusReader(reader: () => { readonly stale_document_count: number }): void {
+    this.summaryStatusReader = reader;
   }
 
   getStatus(): AiStatusResponse {
@@ -137,12 +142,14 @@ export class AiService {
     }
 
     const embSummary = this.embeddingStatusReader?.();
+    const summaryStatus = this.summaryStatusReader?.();
     const embeddingEnabled = Boolean(embeddingSlot?.enabled);
     return {
       models,
       ai_models_config,
       last_run,
       pending_delta_docs_count: pendingDeltaDocsCount,
+      stale_summary_docs_count: summaryStatus?.stale_document_count ?? 0,
       pii_skipped_docs_count: piiSkippedDocsCount,
       authorized_docs_count: authorizedDocs.length,
       ...(chatEgress ? { chat_egress: chatEgress } : {}),

@@ -139,6 +139,51 @@ describe("v3.11 W2 FreshnessDot & EvidenceDriftDiffBox", () => {
     });
   });
 
+  it("blocks generation and sync when the current target cannot be uniquely anchored", async () => {
+    const { v38ApiClient } = await import("@/lib/api-client-v38");
+    const generateSpy = vi.spyOn(v38ApiClient, "generateDocumentSummaryAtLine");
+    const refreshSpy = vi.spyOn(freshnessApi, "refreshConceptEvidence");
+    const ev: EvidenceWithStatus = {
+      document_id: "doc-1",
+      relative_path: "queue.md",
+      content_hash: "old-hash",
+      locator: "L3",
+      excerpt: "旧摘录内容",
+      source_exists: true,
+      freshness: "source_changed",
+      drift_diff: {
+        document_id: "doc-1",
+        relative_path: "queue.md",
+        locator: "L3",
+        status: "source_changed",
+        stored_excerpt: "旧摘录内容",
+        current_excerpt: null,
+        current_locator: null,
+        current_content_hash: "new-hash",
+      },
+    };
+
+    renderWithProviders(
+      <EvidenceDriftDiffBox
+        evidence={ev}
+        context={{
+          conceptId: BASE_CONCEPT.id,
+          fileSha256: "sha-1",
+          concept: BASE_CONCEPT,
+        }}
+      />,
+    );
+
+    expect(screen.getByTestId("btn-regenerate-summary-from-drift")).toHaveProperty(
+      "disabled",
+      true,
+    );
+    expect(screen.getByTestId("btn-sync-evidence")).toHaveProperty("disabled", true);
+    expect(screen.getByTestId("evidence-drift-current").textContent).toContain("原文无法唯一匹配");
+    expect(generateSpy).not.toHaveBeenCalled();
+    expect(refreshSpy).not.toHaveBeenCalled();
+  });
+
   it("handles 202 proposal queued when applying suggested summary and guards unsaved draft before sync (P2-01 / P2-02)", async () => {
     const { apiClient } = await import("@/lib/api-client");
     const { v38ApiClient } = await import("@/lib/api-client-v38");

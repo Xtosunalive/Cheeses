@@ -186,6 +186,8 @@ async function setupRequiredSummaryApp() {
     ownerCookie,
     memberCookie,
     publicDocId: publicDoc.document.id,
+    publicFirstPassage,
+    summaryOps,
     publicRelPath: publicDoc.document.relative_path,
     publicContentHash: publicDoc.document.content_hash,
     privateDocId: privateDoc.document.id,
@@ -454,4 +456,46 @@ describe("v3.9 W3 summary-at-line & pending draft_summary L0 prefill", () => {
     expect(driftedDetail.draft_summary).toBeUndefined();
     expect(driftedDetail.ready_to_confirm).toBe(false);
   });
+});
+
+it("reports stale document summaries from the real passage cache", async () => {
+  const { app, services, ownerCookie, publicFirstPassage, summaryOps } =
+    await setupRequiredSummaryApp();
+  const piiPolicyHash = computePiiPolicyHash(services.localSecurity.getPiiConfig());
+  const activePassages = new Map(
+    Array.from(services.store.passages?.iterateAll() ?? [], (passage) => [
+      passage.passage_id,
+      {
+        contentHash:
+          services.store.getDocumentById(passage.document_id)?.document.content_hash ?? "",
+        passageHash: passage.passage_hash,
+      },
+    ]),
+  );
+
+  expect(
+    summaryOps.countStaleDocumentSummaries(
+      "qwen2.5:7b",
+      SUMMARY_PROMPT_VERSION,
+      piiPolicyHash,
+      activePassages,
+    ),
+  ).toBe(0);
+
+  services.vectors.db
+    .prepare("UPDATE passage_summaries SET content_hash = ?, passage_hash = ? WHERE passage_id = ?")
+    .run("old-content-hash", "old-passage-hash", publicFirstPassage.passage_id);
+
+  const status: { stale_summary_docs_count?: number } = services.ai.getStatus();
+  const res = await app.request(API_PATHS.AI_STATUS, { headers: { cookie: ownerCookie } });
+  expect(res.status).toBe(200);
+  expect(status.stale_summary_docs_count).toBe(1);
+  expect(
+    summaryOps.countStaleDocumentSummaries(
+      "qwen2.5:7b",
+      SUMMARY_PROMPT_VERSION,
+      piiPolicyHash,
+      activePassages,
+    ),
+  ).toBe(1);
 });

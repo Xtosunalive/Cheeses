@@ -302,6 +302,44 @@ export class VectorsSummaryOps {
     return row.cnt;
   }
 
+  countStaleDocumentSummaries(
+    modelId: string,
+    promptVer: string,
+    piiPolicyHash: string,
+    activePassages: ReadonlyMap<
+      string,
+      { readonly contentHash: string; readonly passageHash: string }
+    >,
+  ): number {
+    if (this.vectors.isClosed()) return 0;
+    const rows = this.vectors.db
+      .prepare(
+        `SELECT passage_id, document_id, content_hash, passage_hash, pii_policy_hash
+         FROM passage_summaries
+         WHERE model_id = ? AND prompt_ver = ? AND status = 'ready'`,
+      )
+      .all(modelId, promptVer) as Array<{
+      passage_id: string;
+      document_id: string;
+      content_hash: string;
+      passage_hash: string;
+      pii_policy_hash: string;
+    }>;
+    const staleDocumentIds = new Set<string>();
+    for (const row of rows) {
+      const active = activePassages.get(row.passage_id);
+      if (!active) continue;
+      if (
+        row.content_hash !== active.contentHash ||
+        row.passage_hash !== active.passageHash ||
+        row.pii_policy_hash !== piiPolicyHash
+      ) {
+        staleDocumentIds.add(row.document_id);
+      }
+    }
+    return staleDocumentIds.size;
+  }
+
   countFailedSummaries(
     modelId: string,
     promptVer: string,

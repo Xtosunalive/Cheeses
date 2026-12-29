@@ -8,14 +8,18 @@ import { useDirtySessionRegistration } from "@/lib/unsaved-guard";
 import type { ConceptDetailResponse, EvidenceWithStatus } from "@cheeses/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, theme } from "antd";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import {
   DriftActionBar,
   DriftDiffColumns,
+  EvidenceDriftDiffBody,
   SourceDeletedNotice,
   SuggestedSummaryDraftBox,
 } from "./EvidenceDriftParts";
-import { parseEvidenceLineNo } from "./evidence-line";
+import {
+  resolveDriftProjection,
+  useClearDraftWhenTargetUnresolved,
+} from "./evidence-drift-projection";
 
 export interface EvidenceFreshnessContext {
   readonly conceptId: string;
@@ -42,19 +46,6 @@ function isSourceHashConflict(err: ApiClientError): boolean {
   );
 }
 
-function resolveDriftProjection(evidence: EvidenceWithStatus) {
-  const driftDiff = evidence.drift_diff;
-  const targetLocator = driftDiff?.current_locator ?? evidence.locator;
-  return {
-    storedText: driftDiff?.stored_excerpt ?? evidence.excerpt,
-    currentText: driftDiff?.current_excerpt ?? null,
-    targetLocator,
-    unresolvedTarget: (driftDiff?.current_locator ?? null) === null,
-    lineNo: parseEvidenceLineNo(targetLocator),
-    currentSourceHash: driftDiff?.current_content_hash ?? null,
-  };
-}
-
 /**
  * 概念详情「概览 → 来源证据」原地对照与基线同步卡（v3.11 ADR-133 / UI-R6-03）：
  * - `source_changed`：双列展示「原引用内容 / 当前原文」+「同步引用」（L1 确定性同步）
@@ -70,12 +61,17 @@ export function EvidenceDriftDiffBox({ evidence, context }: EvidenceDriftDiffBox
   const [generatingSummary, setGeneratingSummary] = useState(false);
   const [applyingSummary, setApplyingSummary] = useState(false);
   const [suggestedSummary, setSuggestedSummary] = useState<string | null>(null);
+  const clearSuggestedSummary = useCallback(() => setSuggestedSummary(null), []);
 
   useDirtySessionRegistration(
     `concept-drift-summary-${context.conceptId}-${evidence.document_id}-${evidence.locator}`,
     suggestedSummary !== null,
     `概念「${context.concept.name}」的未保存建议简介草稿`,
   );
+
+  const nextDrift = resolveDriftProjection(evidence);
+
+  useClearDraftWhenTargetUnresolved(nextDrift.unresolvedTarget, clearSuggestedSummary);
 
   if (evidence.freshness !== "source_changed" && evidence.freshness !== "source_deleted") {
     return null;
@@ -92,7 +88,7 @@ export function EvidenceDriftDiffBox({ evidence, context }: EvidenceDriftDiffBox
     return <SourceDeletedNotice onEnterEdit={context.onEnterEdit} />;
   }
 
-  const drift = resolveDriftProjection(evidence);
+  const drift = nextDrift;
 
   const executeRefresh = async () => {
     if (!drift.currentSourceHash) {
@@ -219,43 +215,18 @@ export function EvidenceDriftDiffBox({ evidence, context }: EvidenceDriftDiffBox
   };
 
   return (
-    <div
-      className="mt-1.5 space-y-2.5 rounded-[6px] p-3"
-      style={{
-        background: token.colorFillQuaternary,
-        border: `1px solid ${token.colorBorderSecondary}`,
-      }}
-      data-testid="evidence-drift-diff-box"
-    >
-      <DriftActionBar
-        generatingSummary={generatingSummary}
-        refreshing={refreshing}
-        applyingSummary={applyingSummary}
-        canGenerate={Boolean(drift.lineNo)}
-        canSync={Boolean(drift.currentText?.trim() && drift.currentSourceHash)}
-        onGenerate={handleGenerateSummary}
-        onSync={handleRefresh}
-      />
-
-      <DriftDiffColumns
-        storedText={drift.storedText}
-        currentText={drift.currentText}
-        unresolvedText={
-          drift.unresolvedTarget
-            ? "原文无法唯一匹配，请打开原文核对后再更新引用。"
-            : "目标行暂无文本，请打开原文核对。"
-        }
-      />
-
-      {suggestedSummary !== null ? (
-        <SuggestedSummaryDraftBox
-          value={suggestedSummary}
-          applying={applyingSummary}
-          onChange={setSuggestedSummary}
-          onCancel={() => setSuggestedSummary(null)}
-          onApply={() => void handleApplySummary()}
-        />
-      ) : null}
-    </div>
+    <EvidenceDriftDiffBody
+      token={token}
+      drift={drift}
+      suggestedSummary={suggestedSummary}
+      applyingSummary={applyingSummary}
+      generatingSummary={generatingSummary}
+      refreshing={refreshing}
+      setSuggestedSummary={setSuggestedSummary}
+      onCancelSummary={clearSuggestedSummary}
+      onApplySummary={() => void handleApplySummary()}
+      onGenerateSummary={handleGenerateSummary}
+      onSync={handleRefresh}
+    />
   );
 }

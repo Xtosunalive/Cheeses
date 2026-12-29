@@ -1,5 +1,6 @@
 import { Button, Input, Typography, theme } from "antd";
 import { FreshnessDot } from "./FreshnessDot";
+import type { DriftProjection } from "./evidence-drift-projection";
 
 export function DriftActionBar({
   generatingSummary,
@@ -42,6 +43,73 @@ export function DriftActionBar({
           同步引用
         </Button>
       </div>
+    </div>
+  );
+}
+
+export function EvidenceDriftDiffBody({
+  token,
+  drift,
+  suggestedSummary,
+  applyingSummary,
+  generatingSummary,
+  refreshing,
+  setSuggestedSummary,
+  onCancelSummary,
+  onApplySummary,
+  onGenerateSummary,
+  onSync,
+}: {
+  readonly token: ReturnType<typeof theme.useToken>["token"];
+  readonly drift: DriftProjection;
+  readonly suggestedSummary: string | null;
+  readonly applyingSummary: boolean;
+  readonly generatingSummary: boolean;
+  readonly refreshing: boolean;
+  readonly setSuggestedSummary: (next: string | null) => void;
+  readonly onCancelSummary: () => void;
+  readonly onApplySummary: () => void;
+  readonly onGenerateSummary: () => void;
+  readonly onSync: () => void;
+}) {
+  return (
+    <div
+      className="mt-1.5 space-y-2.5 rounded-[6px] p-3"
+      style={{
+        background: token.colorFillQuaternary,
+        border: `1px solid ${token.colorBorderSecondary}`,
+      }}
+      data-testid="evidence-drift-diff-box"
+    >
+      <DriftActionBar
+        generatingSummary={generatingSummary}
+        refreshing={refreshing}
+        applyingSummary={applyingSummary}
+        canGenerate={!drift.unresolvedTarget && Boolean(drift.lineNo)}
+        canSync={Boolean(drift.currentText?.trim() && drift.currentSourceHash)}
+        onGenerate={onGenerateSummary}
+        onSync={onSync}
+      />
+
+      <DriftDiffColumns
+        storedText={drift.storedText}
+        currentText={drift.currentText}
+        unresolvedText={
+          drift.unresolvedTarget
+            ? "原文无法唯一匹配，请打开原文核对后再更新引用。"
+            : "目标行暂无文本，请打开原文核对。"
+        }
+      />
+
+      {suggestedSummary !== null ? (
+        <SuggestedSummaryDraftBox
+          value={suggestedSummary}
+          applying={applyingSummary}
+          onChange={setSuggestedSummary}
+          onCancel={onCancelSummary}
+          onApply={onApplySummary}
+        />
+      ) : null}
     </div>
   );
 }
