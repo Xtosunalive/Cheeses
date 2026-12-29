@@ -1,6 +1,7 @@
 import type { IgnorePathEntry } from "@cheeses/shared";
 import { isBlacklistedRelPath } from "../../core/ignore-paths.js";
 import type { ReadModelStore } from "../../core/read-model.js";
+import { getRuntimeTitleAlias } from "../../core/visible-doc-link-filter.js";
 import { extractDocumentLinks } from "./document-link-extract.js";
 import type {
   DocumentLinkIndex,
@@ -39,6 +40,7 @@ export function refreshDocumentLinkIndex(
   const excludedRelPaths = new Set<string | ExcludedLinkTargetIdentity>(
     options.extraExcludedRelPaths ?? [],
   );
+  const titleAliasesById = new Map<string, string>();
   let catalogComplete = options.catalogComplete ?? true;
 
   if (options.libraryRealDir) {
@@ -65,18 +67,26 @@ export function refreshDocumentLinkIndex(
     const doc = runtimeDoc.document;
     if (doc.mount_status !== "mounted") continue;
     if (doc.excluded_by_blacklist || isBlacklistedRelPath(doc.relative_path, ignorePaths)) {
-      excludedRelPaths.add({ relative_path: doc.relative_path, title: doc.title });
+      const alias = index.getTitleAlias(doc.id);
+      if (alias) titleAliasesById.set(doc.id, alias);
+      excludedRelPaths.add({
+        relative_path: doc.relative_path,
+        title: doc.title,
+        title_alias: alias,
+      });
       continue;
     }
     const contentHash = doc.content_hash ?? doc.acknowledged_hash;
-    const parsed =
-      index.getCachedParse(doc.id, contentHash) ??
-      extractDocumentLinks(runtimeDoc.content_markdown ?? "");
+    const cached = index.getCachedParse(doc.id, contentHash);
+    const parsed = cached ?? extractDocumentLinks(runtimeDoc.content_markdown ?? "");
+    const titleAlias = cached ? index.getTitleAlias(doc.id) : getRuntimeTitleAlias(runtimeDoc);
+    if (titleAlias) titleAliasesById.set(doc.id, titleAlias);
     nextCache.set(doc.id, { content_hash: contentHash, parsed });
     catalogEntries.push({
       document_id: doc.id,
       relative_path: doc.relative_path,
       title: doc.title,
+      title_alias: titleAlias,
       subpaths: parsed.subpaths,
     });
     activeSources.push({ docId: doc.id, relPath: doc.relative_path, parsed });
@@ -123,5 +133,5 @@ export function refreshDocumentLinkIndex(
     }
   }
 
-  return index.publish(nextCache, outgoingBySourceId, incomingByTargetId);
+  return index.publish(nextCache, outgoingBySourceId, incomingByTargetId, titleAliasesById);
 }

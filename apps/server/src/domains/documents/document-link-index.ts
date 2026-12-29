@@ -44,6 +44,7 @@ const EMPTY_SNAPSHOT: DocumentLinkSnapshot = {
 export class DocumentLinkIndex {
   private snapshot: DocumentLinkSnapshot = EMPTY_SNAPSHOT;
   private readonly parseCache = new Map<string, ParsedDocCacheEntry>();
+  private titleAliasesById: ReadonlyMap<string, string> = new Map();
 
   getSnapshot(): DocumentLinkSnapshot {
     return this.snapshot;
@@ -57,15 +58,21 @@ export class DocumentLinkIndex {
     return undefined;
   }
 
+  getTitleAlias(docId: string): string | null {
+    return this.titleAliasesById.get(docId) ?? null;
+  }
+
   publish(
     nextCache: Map<string, ParsedDocCacheEntry>,
     outgoingBySourceId: Map<string, IndexedDocumentLink[]>,
     incomingByTargetId: Map<string, IndexedDocumentLink[]>,
+    titleAliasesById: ReadonlyMap<string, string>,
   ): DocumentLinkSnapshot {
     this.parseCache.clear();
     for (const [k, v] of nextCache) {
       this.parseCache.set(k, v);
     }
+    this.titleAliasesById = titleAliasesById;
     this.snapshot = {
       batchVersion: this.snapshot.batchVersion + 1,
       outgoingBySourceId,
@@ -76,6 +83,7 @@ export class DocumentLinkIndex {
 
   clear(): void {
     this.parseCache.clear();
+    this.titleAliasesById = new Map();
     this.snapshot = EMPTY_SNAPSHOT;
   }
 }

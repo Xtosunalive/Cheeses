@@ -35,7 +35,7 @@ export function createSystemRoutes(
 ) {
   return new Hono<AppEnv>()
     .get(API_PATHS.SYSTEM_STATUS, (c) => {
-      const status = system.getStatus();
+      const status = system.getStatus(c.get("auth"));
       return c.json(status, 200);
     })
     .get(API_PATHS.SYSTEM_CHANGES_SINCE, (c) => {
@@ -59,7 +59,7 @@ export function createSystemRoutes(
       }
       // M5：顶栏「立即校准」手动触发走统一同步入口（sync_logs 记 manual_calibrate 流水）。
       const result = await documents.runSyncedScan("manual_calibrate");
-      return c.json(result, 200);
+      return c.json({ ...result, pending_count: system.getVisiblePendingCount(auth) }, 200);
     })
     .post(API_PATHS.LIBRARY_REBUILD_INDEX, async (c) => {
       const auth = c.get("auth");

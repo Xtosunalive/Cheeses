@@ -29,9 +29,6 @@ export function formatSyncSummary(trigger: SyncLogTrigger, result: ScanLibraryRe
   if (result.auto_cleaned_relations.length > 0) {
     parts.push(`清理关系 ${result.auto_cleaned_relations.length} 条`);
   }
-  if (result.pending_count > 0) {
-    parts.push(`待确认 ${result.pending_count} 项`);
-  }
   return `${prefix}完成：${parts.join("，")}`;
 }
 

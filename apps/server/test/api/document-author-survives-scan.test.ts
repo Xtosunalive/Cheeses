@@ -1,6 +1,13 @@
 import fs from "node:fs";
 import path from "node:path";
-import { API_PATHS, type SourceDocumentEntry, type SyncLogTrigger } from "@cheeses/shared";
+import {
+  API_PATHS,
+  ListConceptsResponseSchema,
+  ScanLibraryResponseSchema,
+  type SourceDocumentEntry,
+  type SyncLogTrigger,
+  SystemStatusResponseSchema,
+} from "@cheeses/shared";
 import { describe, expect, it } from "vitest";
 import { createTempVault } from "../../../../vitest.setup.js";
 import { createApp } from "../../src/app.js";
@@ -149,6 +156,52 @@ async function scanAndAssignToBob(
   expect(patch.status).toBe(200);
   return docId;
 }
+
+it("keeps private YAML titles out of another reader's pending counts and sync summaries", async () => {
+  await withVault("cheeses-title-reader-", async ({ vault, app, services, ownerCookie, bobId }) => {
+    const headers = { "content-type": "application/json", cookie: ownerCookie };
+    const domain = await app.request(API_PATHS.DOMAINS, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ name: "文档组" }),
+    });
+    expect(domain.status).toBe(200);
+    const {
+      domain: { id },
+    } = (await domain.json()) as { domain: { id: string } };
+    const assignment = await app.request(`/api/domains/${id}/stewards`, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({ steward_user_ids: [bobId] }),
+    });
+    expect(assignment.status).toBe(200);
+    const bobCookie = await login(app, "bob");
+    writeNote(vault.realDir, "notes/source.md", "# 周报\n\n[[灰度发布手册]]");
+    await scanAndAssignToBob(vault.realDir, app, services, ownerCookie, "notes/source.md", bobId);
+    for (const title of ["另一本手册", "灰度发布手册"]) {
+      writeNote(vault.realDir, "private/guide.md", `---\ntitle: ${title}\n---\n# 参考资料`);
+      const scan = await app.request(API_PATHS.LIBRARY_SCAN, {
+        method: "POST",
+        headers: { cookie: bobCookie },
+      });
+      expect(scan.status).toBe(200);
+      expect(ScanLibraryResponseSchema.parse(await scan.json()).pending_count).toBe(1);
+      for (const cookie of [bobCookie, ownerCookie]) {
+        const expected = cookie === bobCookie || title !== "灰度发布手册" ? 1 : 0;
+        const status = await app.request(API_PATHS.SYSTEM_STATUS, { headers: { cookie } });
+        const summary = SystemStatusResponseSchema.parse(await status.json());
+        expect(summary.counts.pending_concepts).toBe(expected);
+        expect(summary.recent_sync_events.some((event) => event.summary.includes("待确认"))).toBe(
+          false,
+        );
+        const list = await app.request(`${API_PATHS.CONCEPTS}?status=pending`, {
+          headers: { cookie },
+        });
+        expect(ListConceptsResponseSchema.parse(await list.json()).items).toHaveLength(expected);
+      }
+    }
+  });
+});
 
 describe("document author attribution survives scans (ADR-094 / AC-R17-01)", () => {
   it("keeps an Owner-assigned author in the truth entry and runtime through every scan trigger, while scan-owned fields still refresh", async () => {

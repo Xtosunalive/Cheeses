@@ -2,6 +2,7 @@ import type { IgnorePathEntry } from "@cheeses/shared";
 import { isDocumentVisibleToActor } from "../../core/document-visibility.js";
 import type { ActorFilter } from "../../core/member-source-dirs.js";
 import type { ReadModelStore } from "../../core/read-model.js";
+import { getRuntimeTitleAlias } from "../../core/visible-doc-link-filter.js";
 import type { DocumentSubpathIndex, ExtractedDocumentLink } from "./document-link-extract.js";
 import {
   type LinkTargetCatalogEntry,
@@ -35,6 +36,7 @@ export function createDocumentLinkTargetPredicate(
       document_id: doc.id,
       relative_path: doc.relative_path,
       title: doc.title,
+      title_alias: getRuntimeTitleAlias(runtimeDoc),
       subpaths: EMPTY_SUBPATHS,
     });
   }

@@ -1,6 +1,7 @@
 import type { RebuildIndexResponse, SystemStatusResponse } from "@cheeses/shared";
 import type { CommandService } from "../../core/command.js";
 import { isBlacklistedRelPath } from "../../core/ignore-paths.js";
+import type { ActorFilter } from "../../core/member-source-dirs.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import { SYNC_LOGS_DEFAULT_LIMIT } from "../../core/sqlite-schema.js";
 // Cross-domain consumption goes through the documents facade barrel (ARCHITECTURE §3.2).
@@ -59,9 +60,13 @@ export class SystemService {
    * M5 契约 8 字段（contract 07 §2.2）：`last_scanned_at` 移除、新增 `last_synced_at` /
    * `watcher_enabled` / `git_available` / `recent_sync_events`。
    */
-  getStatus(): SystemStatusResponse {
+  getVisiblePendingCount(actor: ActorFilter): number {
+    return this.store.listConcepts({ actor }).counts.pending;
+  }
+
+  getStatus(actor?: ActorFilter): SystemStatusResponse {
     const meta = this.store.getMeta();
-    const conceptsSummary = this.store.listConcepts();
+    const conceptsSummary = this.store.listConcepts({ actor });
     const allDocs = this.store.listDocuments();
     const ignorePaths = this.store.getOntology().ignore_paths;
     // 拉黑冻结期不参与计数（ADR-039 三维正交，AC-R1-05）：与文档树 total/drifted 口径一致，
