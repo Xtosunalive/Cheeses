@@ -7,6 +7,7 @@ import {
   REPO,
   attribute,
   fetchOpenMilestones,
+  isPatchTitle,
   looksLikeWorkPackage,
   parseLinkedIssues,
   requiresAttribution,
@@ -50,6 +51,10 @@ let onMain = false;
 let queryFailed = false;
 let design;
 let gateReport;
+let observedPr;
+let observedBranch;
+let observedLinked;
+let observedPreRecoverBlockers = [];
 
 // Never forward diagnostics, paths, branch names or raw GitHub responses to the dashboard.
 function run(command, argv, allowFailure = false) {
@@ -142,6 +147,33 @@ function validDSources(d) {
 }
 
 function recover() {
+  const patchRoute = isPatchTitle(observedPr?.title);
+  const workPackagePatch =
+    patchRoute && looksLikeWorkPackage(observedLinked?.resolved ? observedLinked.issue : null);
+  if (patchRoute) {
+    if (workPackagePatch) {
+      const active = activeSpecs();
+      if (active.length === 1) {
+        state.spec = active[0].spec;
+        state.version = active[0].version;
+      }
+    }
+    const gate = ["scripts/check-reuse.mjs", "--patch", "--base", "origin/main", "--json"];
+    let report;
+    try {
+      report = JSON.parse(run(process.execPath, gate, true));
+    } catch {
+      report = null;
+    }
+    gateReport = report;
+    if (report?.ok === true) {
+      state.valid = true;
+      state.next = "普通补丁通过 patch 路线校验，可继续进行 PR、CI 和复核检查。";
+    } else {
+      state.blockers.push("check-reuse 补丁路线校验失败，请用 --patch 和 origin/main 复查。");
+    }
+    return;
+  }
   const active = activeSpecs();
   if (active.length !== 1) {
     state.blockers.push(
@@ -479,6 +511,32 @@ function observeMilestone(pr, branch, linked) {
 }
 
 // Read the rollup and headRefOid together so a later push cannot mix two PR snapshots.
+// Go zero timestamps and absent fields cannot identify rerun order. Prefer valid start times;
+// when any run lacks one or ordering remains ambiguous, keep the protective outcome instead of
+// trusting rollup order.
+function validRunTime(value) {
+  const time = Date.parse(value ?? "");
+  return Number.isFinite(time) && time > 0 ? time : null;
+}
+
+function newestRun(runs) {
+  const starts = runs.map((job) => validRunTime(job.startedAt));
+  if (starts.some((time) => time !== null)) {
+    // A run without a usable start time could be older or newer than the timed
+    // runs, so completion times cannot rescue the ordering either.
+    if (!starts.every((time) => time !== null)) return null;
+    const latestStart = Math.max(...starts);
+    const candidates = runs.filter((job, index) => starts[index] === latestStart);
+    return candidates.length === 1 ? candidates[0] : null;
+  }
+  const ends = runs.map((job) => validRunTime(job.completedAt));
+  const validEnds = ends.filter((time) => time !== null);
+  if (validEnds.length !== runs.length) return null;
+  const latestEnd = Math.max(...validEnds);
+  const candidates = runs.filter((job, index) => ends[index] === latestEnd);
+  return candidates.length === 1 ? candidates[0] : null;
+}
+
 function ciStatus(pr) {
   if (pr.headRefOid !== state.head) return "stale";
   if (state.dirty) return "dirty";
@@ -487,20 +545,41 @@ function ciStatus(pr) {
   );
   if (!jobs.length) return "unknown";
   if (jobs.some((job) => job.headSha && job.headSha !== state.head)) return "stale";
-  if (
-    jobs.some((job) =>
-      ["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED"].includes(job.conclusion),
-    )
-  )
-    return "failure";
-  if (jobs.some((job) => job.status !== "COMPLETED")) return "pending";
+  const failed = (job) =>
+    ["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED"].includes(job.conclusion);
+  const incomplete = (job) => job.status !== "COMPLETED" || !job.conclusion;
   const skippable = new Set(["e2e", "windows-gate"]);
-  const required = ["changes", "quality", "unit-build", "e2e", "windows-gate"];
   const jobOk = (job) =>
     job.conclusion === "SUCCESS" || (skippable.has(job.name) && job.conclusion === "SKIPPED");
-  if (!required.every((name) => jobs.some((job) => job.name === name)) || !jobs.every(jobOk))
-    return "partial";
-  return "success";
+  const runsByName = new Map();
+  for (const job of jobs) {
+    const runs = runsByName.get(job.name) ?? [];
+    runs.push(job);
+    runsByName.set(job.name, runs);
+  }
+  const groupResults = [];
+  for (const runs of runsByName.values()) {
+    // A live rerun blocks delivery regardless of which rollup entry is newest.
+    if (runs.some(incomplete)) {
+      groupResults.push("pending");
+      continue;
+    }
+    const latest = newestRun(runs);
+    if (!latest) {
+      if (runs.some(failed)) groupResults.push("failure");
+      else if (!runs.every(jobOk)) groupResults.push("partial");
+      else groupResults.push("success");
+      continue;
+    }
+    if (failed(latest)) groupResults.push("failure");
+    else if (!jobOk(latest)) groupResults.push("partial");
+    else groupResults.push("success");
+  }
+  const required = ["changes", "quality", "unit-build", "e2e", "windows-gate"];
+  for (const status of ["failure", "pending", "partial"]) {
+    if (groupResults.includes(status)) return status;
+  }
+  return required.every((name) => runsByName.has(name)) ? "success" : "partial";
 }
 
 function workflowPushStatus(workflow) {
@@ -537,7 +616,7 @@ function mainCiStatus() {
   return "success";
 }
 
-function observeGitHub() {
+function observeGitHub({ deferMilestone = false } = {}) {
   const branch = run("git", ["branch", "--show-current"]);
   const origin = run("git", ["remote", "get-url", "origin"]);
   if (
@@ -571,6 +650,9 @@ function observeGitHub() {
     return;
   }
   const [pr] = matches;
+  observedPr = pr;
+  observedBranch = branch;
+  observedLinked = linkedIssue(pr);
   state.pr = {
     url: pr.url,
     headRefOid: pr.headRefOid,
@@ -579,7 +661,7 @@ function observeGitHub() {
   };
   state.ci = ciStatus(pr);
   state.reviewEvidence = parseReviewEvidence(pr.body, pr);
-  observeMilestone(pr, branch, linkedIssue(pr));
+  if (!deferMilestone) observeMilestone(pr, branch, observedLinked);
 }
 
 state.head = run("git", ["rev-parse", "--verify", "HEAD"]);
@@ -593,6 +675,14 @@ onMain = state.in_sync && run("git", ["branch", "--show-current"]) === "main";
 if (!state.head || status === null) {
   state.blockers.push("无法核实 Git 提交和工作树状态。");
 }
+if (!offline) {
+  try {
+    observeGitHub({ deferMilestone: true });
+  } catch {
+    state.blockers.push("GitHub 查询失败，仅供本地接续。");
+  }
+  observedPreRecoverBlockers = [...state.blockers];
+}
 if (state.head && status !== null && state.baseline.local) {
   try {
     recover();
@@ -602,14 +692,11 @@ if (state.head && status !== null && state.baseline.local) {
 } else if (state.head && status !== null) {
   state.blockers.push("本地缺少可读的 origin/main，无法核对基线。");
 }
-if (!offline) {
-  observeBaseline();
-  try {
-    observeGitHub();
-  } catch {
-    state.blockers.push("GitHub 查询失败，仅供本地接续。");
-  }
+for (const blocker of observedPreRecoverBlockers) {
+  if (!state.blockers.includes(blocker)) state.blockers.push(blocker);
 }
+if (!offline) observeBaseline();
+if (observedPr && observedLinked) observeMilestone(observedPr, observedBranch, observedLinked);
 observeWorktrees();
 decideReady();
 decideReviewAdmission();

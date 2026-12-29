@@ -125,11 +125,12 @@ function fixture(t, objectFormat = "sha1") {
     [
       'import { readFileSync } from "node:fs";',
       'console.error("PRIVATE_OUTPUT", process.cwd());',
+      'const args = process.argv.slice(2).join(" ");',
+      'const expected = process.env.FIXTURE_EXPECTED_GATE ?? "--spec docs/releases/v3.7.md --base origin/main --json";',
+      "if (args !== expected) process.exit(2);",
       'const release = readFileSync("docs/releases/v3.7.md", "utf8");',
       'const ready = release.includes(\'"stage":"ready"\');',
       "const blocked = !release.includes('\"blockers\":[]');",
-      'const expected = "--spec docs/releases/v3.7.md --base origin/main --json";',
-      'if (process.argv.slice(2).join(" ") !== expected) process.exit(2);',
       "const total = Number(process.env.FIXTURE_D_SOURCES ?? 0);",
       "const list = (name) => (process.env.D_ROOT ? (process.env[name] ?? '').split(',').filter(Boolean) : []);",
       "const uncommitted = list('FIXTURE_D_UNCOMMITTED');",
@@ -139,7 +140,7 @@ function fixture(t, objectFormat = "sha1") {
       "else if (uncommitted.length) status = 'uncommitted';",
       "else if (mismatch.length) status = 'mismatch';",
       "console.log(JSON.stringify({",
-      "  ok: true,",
+      "  ok: process.env.FIXTURE_GATE_OK !== '0',",
       '  product_code: process.env.FIXTURE_PRODUCT === "1",',
       "  design: JSON.parse(process.env.FIXTURE_DESIGN ?? 'null'),",
       "  ready: ready && !blocked && status === 'verified',",
@@ -359,6 +360,7 @@ test("offline, failed GitHub, no PR, forks and detached HEAD still allow local r
   const { online, local, pr, git } = githubFixture(t);
   assert.equal(local().ci, "offline");
   assert.equal(online(null).ci, "unknown");
+  assert.match(online(null).blockers.join(), /GitHub 查询失败/);
   assert.equal(online([]).ci, "no-pr");
   assert.equal(
     online([
@@ -368,6 +370,7 @@ test("offline, failed GitHub, no PR, forks and detached HEAD still allow local r
     null,
   );
   assert.equal(online([pr, { ...pr, url: `${url}/pull/8` }]).pr, null);
+  assert.match(online([pr, { ...pr, url: `${url}/pull/8` }]).blockers.join(), /多个开放 PR/);
   git("remote", "set-url", "origin", `https://example.invalid/${repo}`);
   assert.equal(online().pr, null);
   git("remote", "set-url", "origin", url);
@@ -574,6 +577,7 @@ test("only verified PR links supply issue state, never arbitrary mentions or tem
   });
   assert.match(closed.blockers.join(), /已关闭/);
   assert.equal(online([linked], null).issue, null);
+  assert.match(online([linked], null).blockers.join(), /无法核实 PR 关联单/);
   assert.equal(online([linked], { ...issue, url: `${url}/issues/43` }).issue, null);
 });
 
@@ -707,15 +711,20 @@ test("fix titles linking the work package are verified, plain patches stay exemp
     body: `${pr.body}\n关联 Issue：#168`,
   };
   const env = { FIXTURE_PRODUCT: "1" };
-  const verified = online([{ ...linked, title: "fix: 修正证据记录" }], WORK_PACKAGE, null, env, [
-    MILESTONE,
-  ]);
+  const patchEnv = { ...env, FIXTURE_EXPECTED_GATE: "--patch --base origin/main --json" };
+  const verified = online(
+    [{ ...linked, title: "fix: 修正证据记录" }],
+    WORK_PACKAGE,
+    null,
+    patchEnv,
+    [MILESTONE],
+  );
   assert.equal(verified.milestone.status, "ok");
   const fixMissing = online(
     [{ ...linked, title: "fix: 修正证据记录", milestone: null }],
     WORK_PACKAGE,
     null,
-    env,
+    patchEnv,
     [MILESTONE],
   );
   assert.equal(fixMissing.milestone.status, "pr-missing");
@@ -729,7 +738,7 @@ test("fix titles linking the work package are verified, plain patches stay exemp
     [{ ...linked, title: "fix: 修正证据记录" }],
     { ...WORK_PACKAGE, title: "[v3.6][M9][W2] 大文件治理", milestone: { number: 22 } },
     null,
-    env,
+    patchEnv,
     [MILESTONE],
   );
   assert.equal(stale.milestone.status, "title");
@@ -747,7 +756,7 @@ test("fix titles linking the work package are verified, plain patches stay exemp
     [{ ...linked, title: "fix: 修正检索", body: "没有关联单", milestone: null }],
     undefined,
     null,
-    env,
+    patchEnv,
   );
   assert.equal(patch.milestone, null);
   assert.equal(patch.blockers.length, 0);
@@ -755,11 +764,46 @@ test("fix titles linking the work package are verified, plain patches stay exemp
     [{ ...linked, title: "fix: 修正检索", milestone: null, body: `${pr.body}\n关联 Issue：#170` }],
     ordinary,
     null,
-    env,
+    patchEnv,
     [MILESTONE],
   );
   assert.equal(ordinaryIssue.milestone, null);
   assert.equal(ordinaryIssue.blockers.length, 0);
+});
+
+test("ordinary fix PRs use the patch route without reading the active specification", (t) => {
+  const { online, run, pr, head } = githubFixture(t);
+  const env = { FIXTURE_EXPECTED_GATE: "--patch --base origin/main --json" };
+  for (const title of [
+    "fix: 普通修复",
+    "fix(web): 普通修复",
+    "chore(deps): 升级依赖",
+    "build(deps): 升级构建依赖",
+  ]) {
+    const state = online(
+      [{ ...pr, headRefOid: head, title, body: "没有关联单", milestone: null }],
+      undefined,
+      null,
+      env,
+    );
+    assert.equal(state.spec, null);
+    assert.equal(state.version, null);
+    assert.equal(state.valid, true);
+    assert.deepEqual(state.blockers, []);
+    assert.equal(state.milestone, null);
+  }
+  const failedGate = run(
+    ["--json"],
+    {
+      prs: [
+        { ...pr, headRefOid: head, title: "fix: 普通修复", body: "没有关联单", milestone: null },
+      ],
+      remote: null,
+    },
+    1,
+    { ...env, FIXTURE_GATE_OK: "0" },
+  );
+  assert.match(failedGate.blockers.join(), /补丁路线校验失败/);
 });
 
 test("an identified work package fails closed when no unique version resolves", (t) => {
@@ -773,10 +817,11 @@ test("an identified work package fails closed when no unique version resolves", 
   const patch = run(
     ["--json"],
     { prs: [{ ...linked, body: "没有关联单", title: "fix: 修补" }], remote: null },
-    1,
+    0,
+    { FIXTURE_EXPECTED_GATE: "--patch --base origin/main --json" },
   );
   assert.equal(patch.milestone, null);
-  assert.equal(patch.blockers.join(), "未找到活跃规格。");
+  assert.deepEqual(patch.blockers, []);
 });
 
 test("stale, incomplete, pending, failed and dirty checks cannot report current success", (t) => {
@@ -790,10 +835,231 @@ test("stale, incomplete, pending, failed and dirty checks cannot report current 
   assert.equal(ci([...jobs, { ...jobs[0], status: "QUEUED" }]), "pending");
   assert.equal(ci([...jobs, { ...jobs[0], conclusion: "FAILURE" }]), "failure");
   assert.equal(ci([...jobs, { ...jobs[0], conclusion: "SKIPPED" }]), "partial");
+  const quality = jobs.find((job) => job.name === "quality");
+  assert.equal(
+    ci([
+      ...jobs.filter((job) => job.name !== "quality"),
+      { ...quality, conclusion: "CANCELLED", completedAt: "2026-12-29T20:00:00Z" },
+      { ...quality, conclusion: "SUCCESS", completedAt: "2026-12-29T21:00:00Z" },
+    ]),
+    "success",
+  );
+  assert.equal(
+    ci([
+      ...jobs.filter((job) => job.name !== "quality"),
+      { ...quality, conclusion: "SUCCESS", completedAt: "2026-12-29T20:00:00Z" },
+      { ...quality, conclusion: "CANCELLED", completedAt: "2026-12-29T21:00:00Z" },
+    ]),
+    "failure",
+  );
+  assert.equal(
+    ci([
+      ...jobs.filter((job) => job.name !== "quality"),
+      {
+        ...quality,
+        conclusion: "SUCCESS",
+        startedAt: "2026-12-29T20:00:00Z",
+        completedAt: "2026-12-29T21:00:00Z",
+      },
+      {
+        ...quality,
+        status: "IN_PROGRESS",
+        conclusion: null,
+        startedAt: "2026-12-29T21:30:00Z",
+        completedAt: "0001-01-01T00:00:00Z",
+      },
+    ]),
+    "pending",
+  );
+  assert.equal(
+    ci([
+      ...jobs.filter((job) => job.name !== "quality"),
+      {
+        ...quality,
+        conclusion: "SUCCESS",
+        startedAt: "2026-12-29T20:00:00Z",
+        completedAt: "2026-12-29T22:00:00Z",
+      },
+      {
+        ...quality,
+        conclusion: "CANCELLED",
+        startedAt: "2026-12-29T21:30:00Z",
+        completedAt: "2026-12-29T21:45:00Z",
+      },
+    ]),
+    "failure",
+  );
+  const zeroTime = "0001-01-01T00:00:00Z";
+  const timedSuccess = {
+    ...quality,
+    conclusion: "SUCCESS",
+    startedAt: "2026-12-29T20:00:00Z",
+    completedAt: "2026-12-29T21:00:00Z",
+  };
+  const zeroQueued = {
+    ...quality,
+    status: "QUEUED",
+    conclusion: null,
+    startedAt: zeroTime,
+    completedAt: zeroTime,
+  };
+  const otherJobs = jobs.filter((job) => job.name !== "quality");
+  assert.equal(ci([...otherJobs, timedSuccess, zeroQueued]), "pending");
+  assert.equal(ci([...otherJobs, zeroQueued, timedSuccess]), "pending");
+  assert.equal(
+    ci([
+      ...otherJobs,
+      { ...quality, conclusion: "SUCCESS", completedAt: "2026-12-29T21:00:00Z" },
+      zeroQueued,
+    ]),
+    "pending",
+  );
+  assert.equal(
+    ci([
+      ...otherJobs,
+      { ...quality, conclusion: "SUCCESS", startedAt: "2026-12-29T20:00:00Z" },
+      { ...quality, conclusion: "FAILURE" },
+    ]),
+    "failure",
+  );
+  assert.equal(
+    ci([
+      ...otherJobs,
+      { ...quality, conclusion: "SUCCESS", startedAt: "2026-12-29T21:00:00Z" },
+      { ...quality, status: "IN_PROGRESS", conclusion: null, startedAt: "2026-12-29T20:00:00Z" },
+    ]),
+    "pending",
+  );
+  assert.equal(
+    ci([
+      ...otherJobs,
+      { ...quality, conclusion: "SUCCESS", startedAt: "2026-12-29T21:00:00Z" },
+      { ...quality, conclusion: "FAILURE", startedAt: "2026-12-29T21:00:00Z" },
+    ]),
+    "failure",
+  );
+  // A third stale rerun without a usable start time must not mask a later failure.
+  const lateFailure = {
+    ...quality,
+    conclusion: "FAILURE",
+    startedAt: "2026-12-29T21:30:00Z",
+    completedAt: "2026-12-29T21:45:00Z",
+  };
+  const earlySuccess = {
+    ...quality,
+    conclusion: "SUCCESS",
+    startedAt: "2026-12-29T20:00:00Z",
+    completedAt: "2026-12-29T22:00:00Z",
+  };
+  const zeroStartedSuccess = {
+    ...quality,
+    conclusion: "SUCCESS",
+    startedAt: zeroTime,
+    completedAt: "2026-12-29T19:00:00Z",
+  };
+  const missingStartedSuccess = {
+    ...quality,
+    conclusion: "SUCCESS",
+    completedAt: "2026-12-29T19:00:00Z",
+  };
+  assert.equal(ci([...otherJobs, earlySuccess, lateFailure, zeroStartedSuccess]), "failure");
+  assert.equal(ci([...otherJobs, earlySuccess, lateFailure, missingStartedSuccess]), "failure");
+  assert.equal(ci([...otherJobs, zeroStartedSuccess, lateFailure, earlySuccess]), "failure");
+  assert.equal(ci([...otherJobs, missingStartedSuccess, lateFailure, earlySuccess]), "failure");
   write("untracked", "PRIVATE_OUTPUT");
   assert.equal(ci(jobs), "dirty");
   git("add", "untracked");
   assert.equal(ci(jobs), "dirty");
+});
+
+test("mixed start-time rerun records cannot mask a later failure at admission", (t) => {
+  const { write, commit, git, run, pr, jobs } = githubFixture(t);
+  write(spec, release({ ...manifest, stage: "ready", blockers: [] }));
+  const head = commit();
+  git("update-ref", "refs/remotes/origin/main", head);
+  const quality = jobs.find((job) => job.name === "quality");
+  const rollup = [
+    ...jobs.filter((job) => job.name !== "quality"),
+    {
+      ...quality,
+      conclusion: "SUCCESS",
+      startedAt: "2026-12-29T20:00:00Z",
+      completedAt: "2026-12-29T22:00:00Z",
+    },
+    {
+      ...quality,
+      conclusion: "FAILURE",
+      startedAt: "2026-12-29T21:30:00Z",
+      completedAt: "2026-12-29T21:45:00Z",
+    },
+    {
+      ...quality,
+      conclusion: "SUCCESS",
+      startedAt: "0001-01-01T00:00:00Z",
+      completedAt: "2026-12-29T19:00:00Z",
+    },
+  ];
+  const state = run(
+    ["--json", "--require-reviewable"],
+    {
+      prs: [
+        {
+          ...pr,
+          headRefOid: head,
+          title: "fix: 普通补丁",
+          body: "没有关联单",
+          milestone: null,
+          statusCheckRollup: rollup,
+        },
+      ],
+      remote: head,
+    },
+    1,
+    { FIXTURE_EXPECTED_GATE: "--patch --base origin/main --json" },
+  );
+  assert.equal(state.ci, "failure");
+  assert.equal(state.delivery.reviewable, false);
+  assert.match(state.delivery.blockers.join(), /CI 状态为 failure/);
+});
+
+test("unorderable live rerun checks block delivery admission", (t) => {
+  const { write, commit, git, run, pr, jobs } = githubFixture(t);
+  write(spec, release({ ...manifest, stage: "ready", blockers: [] }));
+  const head = commit();
+  git("update-ref", "refs/remotes/origin/main", head);
+  const quality = jobs.find((job) => job.name === "quality");
+  const rollup = [
+    ...jobs.filter((job) => job.name !== "quality"),
+    { ...quality, conclusion: "SUCCESS", startedAt: "2026-12-29T20:00:00Z" },
+    {
+      ...quality,
+      status: "QUEUED",
+      conclusion: null,
+      startedAt: "0001-01-01T00:00:00Z",
+      completedAt: "0001-01-01T00:00:00Z",
+    },
+  ];
+  const state = run(
+    ["--json", "--require-reviewable"],
+    {
+      prs: [
+        {
+          ...pr,
+          headRefOid: head,
+          title: "fix: 普通补丁",
+          body: "没有关联单",
+          milestone: null,
+          statusCheckRollup: rollup,
+        },
+      ],
+      remote: head,
+    },
+    1,
+    { FIXTURE_EXPECTED_GATE: "--patch --base origin/main --json" },
+  );
+  assert.equal(state.ci, "pending");
+  assert.equal(state.delivery.reviewable, false);
+  assert.match(state.delivery.blockers.join(), /CI 状态为 pending/);
 });
 
 test("split Quality and CI rollup allows skipped e2e/windows-gate but fails on Quality failure", (t) => {
@@ -813,6 +1079,22 @@ test("split Quality and CI rollup allows skipped e2e/windows-gate but fails on Q
   );
   assert.equal(
     ci(splitJobs.map((job) => (job.name === "quality" ? { ...job, conclusion: "FAILURE" } : job))),
+    "failure",
+  );
+  assert.equal(
+    ci([
+      ...splitJobs.filter((job) => job.name !== "changes" && job.name !== "quality"),
+      { ...splitJobs[1], status: "QUEUED", conclusion: null },
+      { ...splitJobs[0], conclusion: "FAILURE" },
+    ]),
+    "failure",
+  );
+  assert.equal(
+    ci([
+      ...splitJobs.filter((job) => job.name !== "changes" && job.name !== "quality"),
+      { ...splitJobs[1], conclusion: "SKIPPED" },
+      { ...splitJobs[0], conclusion: "FAILURE" },
+    ]),
     "failure",
   );
   assert.equal(
@@ -1032,6 +1314,7 @@ test("GOV-004/007: delivery admission honors route, source and milestone gates",
     body: `${pr.body}\n关联 Issue：#168`,
   };
   const env = { FIXTURE_PRODUCT: "1" };
+  const patchEnv = { ...env, FIXTURE_EXPECTED_GATE: "--patch --base origin/main --json" };
   const wrongWorkPackage = run(
     ["--json", "--require-reviewable"],
     {
@@ -1054,10 +1337,12 @@ test("GOV-004/007: delivery admission honors route, source and milestone gates",
       remote: head,
     },
     0,
-    env,
+    patchEnv,
   );
   assert.equal(patch.delivery.reviewable, true);
   assert.equal(patch.milestone, null);
+  // A passing patch is delivery-admissible but never authorizes spec construction.
+  assert.equal(patch.ready, false);
 
   git("switch", "-q", "-c", "codex/v3.7-preview");
   const preview = run(
