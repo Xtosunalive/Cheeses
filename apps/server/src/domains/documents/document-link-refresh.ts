@@ -12,6 +12,8 @@ import {
   type ExcludedLinkTargetIdentity,
   type LinkTargetCatalogEntry,
   buildLinkTargetCatalog,
+  extractFrontmatterTitleAlias,
+  normalizeLinkRelPathKey,
   resolveDocumentLinkTarget,
 } from "./document-link-target.js";
 import { walkEligibleSourceFiles } from "./scanner.js";
@@ -45,7 +47,10 @@ export function refreshDocumentLinkIndex(
     try {
       const walked = walkEligibleSourceFiles(options.libraryRealDir, ignorePaths);
       for (const rel of walked.blacklistedRelPaths) {
-        excludedRelPaths.add(rel);
+        excludedRelPaths.add({
+          relative_path: rel,
+          title_alias: index.getTitleAlias(rel),
+        });
       }
       if (!walked.catalogComplete) {
         catalogComplete = false;
@@ -65,24 +70,37 @@ export function refreshDocumentLinkIndex(
     const doc = runtimeDoc.document;
     if (doc.mount_status !== "mounted") continue;
     if (doc.excluded_by_blacklist || isBlacklistedRelPath(doc.relative_path, ignorePaths)) {
-      excludedRelPaths.add({ relative_path: doc.relative_path, title: doc.title });
+      excludedRelPaths.add({
+        relative_path: doc.relative_path,
+        title: doc.title,
+        title_alias: extractFrontmatterTitleAlias(runtimeDoc.content_markdown ?? ""),
+      });
       continue;
     }
     const contentHash = doc.content_hash ?? doc.acknowledged_hash;
-    const parsed =
-      index.getCachedParse(doc.id, contentHash) ??
-      extractDocumentLinks(runtimeDoc.content_markdown ?? "");
-    nextCache.set(doc.id, { content_hash: contentHash, parsed });
+    const cached = index.getCachedParse(doc.id, contentHash);
+    const parsed = cached?.parsed ?? extractDocumentLinks(runtimeDoc.content_markdown ?? "");
+    const titleAlias =
+      cached?.title_alias ?? extractFrontmatterTitleAlias(runtimeDoc.content_markdown ?? "");
+    nextCache.set(doc.id, { content_hash: contentHash, parsed, title_alias: titleAlias });
     catalogEntries.push({
       document_id: doc.id,
       relative_path: doc.relative_path,
       title: doc.title,
+      title_alias: titleAlias,
       subpaths: parsed.subpaths,
     });
     activeSources.push({ docId: doc.id, relPath: doc.relative_path, parsed });
   }
 
   const catalog = buildLinkTargetCatalog(catalogEntries, excludedRelPaths, catalogComplete);
+  const titleAliasesByRelPath = new Map<string, string | null>();
+  for (const entry of catalogEntries) {
+    titleAliasesByRelPath.set(
+      normalizeLinkRelPathKey(entry.relative_path),
+      entry.title_alias ?? null,
+    );
+  }
   const outgoingBySourceId = new Map<string, IndexedDocumentLink[]>();
   const incomingByTargetId = new Map<string, IndexedDocumentLink[]>();
 
@@ -123,5 +141,5 @@ export function refreshDocumentLinkIndex(
     }
   }
 
-  return index.publish(nextCache, outgoingBySourceId, incomingByTargetId);
+  return index.publish(nextCache, outgoingBySourceId, incomingByTargetId, titleAliasesByRelPath);
 }

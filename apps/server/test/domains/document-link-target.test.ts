@@ -3,6 +3,7 @@ import { extractDocumentLinks } from "../../src/domains/documents/document-link-
 import {
   type LinkTargetCatalogEntry,
   buildLinkTargetCatalog,
+  extractFrontmatterTitleAlias,
   resolveDocumentLinkTarget,
 } from "../../src/domains/documents/document-link-target.js";
 
@@ -11,16 +12,27 @@ function makeEntry(
   relativePath: string,
   title: string,
   markdown = `# ${title}`,
+  titleAlias: string | null = null,
 ): LinkTargetCatalogEntry {
   return {
     document_id: id,
     relative_path: relativePath,
     title,
+    title_alias: titleAlias,
     subpaths: extractDocumentLinks(markdown).subpaths,
   };
 }
 
 describe("document-link-target (M36 / VAL-18 / VAL-19)", () => {
+  it("reads a valid YAML title as a bare-link alias and ignores invalid YAML", () => {
+    expect(extractFrontmatterTitleAlias("---\ntitle: 灰度发布手册\n---\n# 文件标题")).toBe(
+      "灰度发布手册",
+    );
+    expect(extractFrontmatterTitleAlias("---\ntitle:   \n---\n# 文件标题")).toBeNull();
+    expect(extractFrontmatterTitleAlias("---\ntitle: [灰度\n---\n# 文件标题")).toBeNull();
+    expect(extractFrontmatterTitleAlias("# 文件标题")).toBeNull();
+  });
+
   it("never falls back to short name when an explicit path or relative link misses", () => {
     const target = makeEntry("doc-1", "ops/checklist.md", "回滚检查单");
     const catalog = buildLinkTargetCatalog([target]);
@@ -76,7 +88,13 @@ describe("document-link-target (M36 / VAL-18 / VAL-19)", () => {
   });
 
   it("resolves bare wikilinks by unique frontmatter title and keeps title collisions ambiguous", () => {
-    const guide = makeEntry("doc-guide", "ops/2026-guide.md", "灰度发布手册");
+    const guide = makeEntry(
+      "doc-guide",
+      "ops/2026-guide.md",
+      "2026 发布指南",
+      "# 2026 发布指南",
+      "灰度发布手册",
+    );
     const handbook = makeEntry("doc-handbook", "ops/handbook.md", "发布手册");
     const titleLink = extractDocumentLinks("按标题打开 [[灰度发布手册]]").links[0]!;
     const duplicateTitleLink = extractDocumentLinks("同名标题 [[发布手册]]").links[0]!;
@@ -95,7 +113,7 @@ describe("document-link-target (M36 / VAL-18 / VAL-19)", () => {
 
     const excludedTitle = buildLinkTargetCatalog(
       [guide],
-      [{ relative_path: "archive/handbook.md", title: "灰度发布手册" }],
+      [{ relative_path: "archive/handbook.md", title: "历史手册", title_alias: "灰度发布手册" }],
     );
     expect(resolveDocumentLinkTarget("notes/a.md", titleLink, excludedTitle).status).toBe(
       "ambiguous",

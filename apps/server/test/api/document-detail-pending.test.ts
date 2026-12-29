@@ -4,6 +4,7 @@ import path from "node:path";
 import {
   API_PATHS,
   DocumentDetailResponseSchema,
+  DocumentReferencesResponseSchema,
   apiPathHelpers,
   normalizeTerm,
 } from "@cheeses/shared";
@@ -33,6 +34,12 @@ function createTempVault(): string {
   fs.mkdirSync(path.join(dir, "notes"), { recursive: true });
   tmpDirs.push(dir);
   return dir;
+}
+
+function writeDoc(vaultDir: string, relPath: string, content: string): void {
+  const abs = path.join(vaultDir, relPath);
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  fs.writeFileSync(abs, content, "utf8");
 }
 
 describe("文档详情并入持久化 pending 候选（与列表 pending_count 同口径）", () => {
@@ -109,5 +116,70 @@ describe("文档详情并入持久化 pending 候选（与列表 pending_count �
     );
     expect(hashBinding?.match_source).toBe("evidence");
     expect(hashBinding?.matched_terms).toEqual(["散列函数"]);
+  });
+
+  it("resolves bare title wikilinks without changing stored titles or explicit-path rules", async () => {
+    const vaultDir = createTempVault();
+    writeDoc(
+      vaultDir,
+      "ops/gray.md",
+      "---\ntitle: 灰度发布手册\n---\n\n# 2026 发布指南\n\n正式发布流程。",
+    );
+    writeDoc(vaultDir, "notes/scene.md", "# 现场记录\n\n按 [[灰度发布手册]] 执行。");
+    const { app, services } = createApp({ libraryRealDir: vaultDir, watcherEnabled: false });
+    await app.request(API_PATHS.LIBRARY_SCAN, { method: "POST" });
+
+    const targetDoc = services.store.getDocumentByRelPath("ops/gray.md")!.document;
+    const sourceDoc = services.store.getDocumentByRelPath("notes/scene.md")!.document;
+    expect(targetDoc.title).toBe("2026 发布指南");
+
+    const detail = DocumentDetailResponseSchema.parse(
+      await (await app.request(apiPathHelpers.documentById(sourceDoc.id))).json(),
+    );
+    expect(detail.document_links?.[0]).toMatchObject({
+      status: "resolved",
+      target_document_id: targetDoc.id,
+      target_title: "2026 发布指南",
+    });
+    const references = DocumentReferencesResponseSchema.parse(
+      await (
+        await app.request(`${apiPathHelpers.documentReferences(targetDoc.id)}?direction=incoming`)
+      ).json(),
+    );
+    expect(references.occurrence_count).toBe(1);
+
+    writeDoc(
+      vaultDir,
+      "duplicate/gray.md",
+      "---\ntitle: 灰度发布手册\n---\n\n# 历史发布指南\n\n旧流程。",
+    );
+    writeDoc(
+      vaultDir,
+      "notes/explicit.md",
+      "# 明确路径\n\n仍可打开 [[ops/gray]] 与重名 [[灰度发布手册]]。",
+    );
+    await app.request(API_PATHS.LIBRARY_SCAN, { method: "POST" });
+    const explicitDoc = services.store.getDocumentByRelPath("notes/explicit.md")!.document;
+    const duplicateDetail = DocumentDetailResponseSchema.parse(
+      await (await app.request(apiPathHelpers.documentById(explicitDoc.id))).json(),
+    );
+    expect(duplicateDetail.document_links?.[0]).toMatchObject({
+      status: "resolved",
+      target_document_id: targetDoc.id,
+    });
+    expect(duplicateDetail.document_links?.[1]).toMatchObject({
+      status: "ambiguous",
+      target_document_id: null,
+    });
+
+    await app.request(API_PATHS.SETTINGS_IGNORE_PATHS, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ path_prefix: "duplicate" }),
+    });
+    const afterIgnore = DocumentDetailResponseSchema.parse(
+      await (await app.request(apiPathHelpers.documentById(explicitDoc.id))).json(),
+    );
+    expect(afterIgnore.document_links?.[1]?.status).toBe("ambiguous");
   });
 });
