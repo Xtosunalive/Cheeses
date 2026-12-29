@@ -46,6 +46,22 @@ export function buildQuickConnectPayloads(info: McpConnectionInfoResponse): {
   return { cliCommand, mcpJsonText, stdioCommand };
 }
 
+function buildAuthorizationSummary(info: McpConnectionInfoResponse): string {
+  let port = "80";
+  try {
+    const parsed = new URL(info.http_config.url);
+    port = parsed.port || (parsed.protocol === "https:" ? "443" : "80");
+  } catch {
+    port = "未知";
+  }
+  return [
+    `HTTP 与 CLI 复用 127.0.0.1:${port}`,
+    `已开放概念 ${info.authorized_concepts_count} 个、知识域 ${info.authorized_domains_count} 个`,
+    "目录原段需单独授权",
+    "排除目录始终隐藏",
+  ].join("；");
+}
+
 async function copyText(text: string, successLabel: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(text);
@@ -142,6 +158,9 @@ export function McpQuickConnectCard({ info }: McpQuickConnectCardProps) {
         data-testid="mcp-quick-connect-modal"
       >
         <div className="space-y-3">
+          <Typography.Text type="secondary" data-testid="mcp-quick-connect-summary">
+            {buildAuthorizationSummary(info)}
+          </Typography.Text>
           <div className="flex items-center justify-between gap-2">
             <Segmented<ConnectTab>
               size="small"
