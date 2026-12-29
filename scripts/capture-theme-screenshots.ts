@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { type Page, chromium } from "@playwright/test";
-import { startIsolatedFullStack } from "../tests/e2e/fixtures.js";
+import { scanLibraryViaApi, startIsolatedFullStack, writeTextFile } from "../tests/e2e/fixtures.js";
 import { UNIQUE_EXCERPT, seedFullChainWorld } from "../tests/e2e/v314-w3-anchor-world.js";
 
 const DEFAULT_ROUTES = [`/#/search?q=${encodeURIComponent(UNIQUE_EXCERPT)}`, "/#/glossary"];
@@ -146,6 +146,12 @@ async function main() {
     seedInitialConcept: false,
   });
   await seedFullChainWorld(stack);
+  writeTextFile(
+    stack.vault.dir,
+    "notes/pending-capture.md",
+    ["# 截图样本", "", "[[快速排序]]", ""].join("\n"),
+  );
+  await scanLibraryViaApi(stack.apiBaseUrl);
 
   const browser = await chromium.launch();
   try {
@@ -156,9 +162,16 @@ async function main() {
       const normalized = route.startsWith("/") ? route : `/${route}`;
       const slug = slugifyRoute(normalized);
       const isGlossary = normalized === GLOSSARY_ROUTE;
+      const isPendingCapture = normalized.startsWith("/#/glossary/pending/");
 
       await page.goto(`${stack.webBaseUrl}${normalized}`, { waitUntil: "networkidle" });
-      if (isGlossary) {
+      if (isPendingCapture) {
+        await page.getByTestId("pending-concept-detail").waitFor({ state: "visible" });
+        await page.getByTestId("pending-properties-collapse").waitFor({ state: "visible" });
+        await parkMouseAndBlur(page);
+        await page.getByTestId("pending-properties-collapse").scrollIntoViewIfNeeded();
+        await page.waitForTimeout(THEME_SETTLE_MS);
+      } else if (isGlossary) {
         await expandShiftedLineCard(page);
       } else {
         await parkMouseAndBlur(page);
@@ -166,7 +179,25 @@ async function main() {
 
       await capture(page, slug, false, resolvedOut, VIEWPORT_1366, isGlossary);
       await capture(page, slug, true, resolvedOut, VIEWPORT_1366, isGlossary);
+      await capture(page, slug, false, resolvedOut, VIEWPORT_1024, isGlossary);
       await capture(page, slug, true, resolvedOut, VIEWPORT_1024, isGlossary);
+
+      if (isPendingCapture) {
+        await ensureTheme(page, false);
+        await page.getByTestId("pending-concept-detail").screenshot({
+          path: path.join(
+            resolvedOut,
+            `pending-detail-${slug}-light-${formatViewport(VIEWPORT_1024)}.png`,
+          ),
+        });
+        await ensureTheme(page, true);
+        await page.getByTestId("pending-concept-detail").screenshot({
+          path: path.join(
+            resolvedOut,
+            `pending-detail-${slug}-dark-${formatViewport(VIEWPORT_1024)}.png`,
+          ),
+        });
+      }
     }
   } finally {
     await browser.close();

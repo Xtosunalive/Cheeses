@@ -121,8 +121,11 @@ describe("v1.4 M14a PendingConceptDetail 草稿要点与自由属性全量预填
 
     const kp0 = (await screen.findByTestId("keypoint-input-0")) as HTMLInputElement;
     const kp1 = screen.getByTestId("keypoint-input-1") as HTMLInputElement;
+    expect(screen.getByTestId("pending-key-points-collapse")).not.toBeNull();
     expect(kp0.value).toBe("配合死信队列隔离异常消息");
     expect(kp1.value).toBe("降低下游数据库瞬时压力");
+    expect(screen.getByTestId("pending-properties-collapse").textContent).toContain("自由属性");
+    expect(screen.getByTestId("property-key-0")).not.toBeNull();
 
     // 不手填任何字段，直接点「确认并落盘」即可把预填的要点与自由属性一次性提交
     await user.click(screen.getByTestId("btn-confirm-concept"));
@@ -144,6 +147,7 @@ describe("v1.4 M14a PendingConceptDetail 草稿要点与自由属性全量预填
   it("falls back to one empty key point input when draft_key_points is absent", async () => {
     vi.mocked(apiClient.getPendingConceptDetail).mockResolvedValue(WIKILINK_PENDING_EMPTY);
     const qc = createInteractiveQueryClient();
+    const user = userEvent.setup();
 
     render(
       <QueryClientProvider client={qc}>
@@ -159,8 +163,13 @@ describe("v1.4 M14a PendingConceptDetail 草稿要点与自由属性全量预填
       </QueryClientProvider>,
     );
 
-    const kp0 = (await screen.findByTestId("keypoint-input-0")) as HTMLInputElement;
-    expect(kp0.value).toBe("");
+    const collapse = await screen.findByTestId("pending-key-points-collapse");
+    expect(screen.queryByTestId("keypoint-input-0")).toBeNull();
+    await user.click(collapse);
+    const kp0 = await screen.findByTestId("keypoint-input-0");
+    expect((kp0 as HTMLInputElement).value).toBe("");
     expect(screen.queryByTestId("keypoint-input-1")).toBeNull();
+    expect(screen.getByTestId("pending-properties-collapse").textContent).toContain("自由属性");
+    expect(screen.queryByTestId("property-key-0")).toBeNull();
   });
 });

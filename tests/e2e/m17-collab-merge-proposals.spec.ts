@@ -332,6 +332,7 @@ test.describe("cheeses v2.0 M17 E2E（剧本 20：双端协同、3-Way 自动合
       await expect(page.getByTestId("pending-concept-detail")).toBeVisible();
 
       await summaryInput(page).fill("Alice 本人文档产出的自理确认概念。");
+      await page.getByTestId("pending-key-points-collapse").click();
       const pendingPoint = page
         .getByLabel(/要点/)
         .or(page.getByPlaceholder(/要点/))
