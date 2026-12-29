@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.14.1](https://github.com/Xtosunalive/Cheeses/compare/v3.14.0...v3.14.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **mcp:** allow unlocked owner passage exposure ([#286](https://github.com/Xtosunalive/Cheeses/issues/286)) ([#287](https://github.com/Xtosunalive/Cheeses/issues/287)) ([153baa0](https://github.com/Xtosunalive/Cheeses/commit/153baa0773803947612f418cb02f833a2f126ace6a0767b4529efedc12c82ea2))
+* **v3.14:** address final review blockers ([#290](https://github.com/Xtosunalive/Cheeses/issues/290)) ([#292](https://github.com/Xtosunalive/Cheeses/issues/292)) ([64df1b7](https://github.com/Xtosunalive/Cheeses/commit/64df1b728f787ae267f775444a32006a4739a2bc2c3f35492a0baf00590f5b23))
+* **v3.14:** resolve walkthrough display defects ([#290](https://github.com/Xtosunalive/Cheeses/issues/290)) ([#291](https://github.com/Xtosunalive/Cheeses/issues/291)) ([c3c74f7](https://github.com/Xtosunalive/Cheeses/commit/c3c74f7d04052d6615bc4a61cfac198ff9d9a9265fa19c1a6078ec2b4b3b8dce))
+* **v3.15:** consolidate walkthrough followup ux ([#298](https://github.com/Xtosunalive/Cheeses/issues/298)) ([#299](https://github.com/Xtosunalive/Cheeses/issues/299)) ([5ee4862](https://github.com/Xtosunalive/Cheeses/commit/5ee486210a26e3290794df1c6db688665e8d87e48916babd0a02d414c3823179))
+* **v3.15:** optimize followup walkthrough ux ([#293](https://github.com/Xtosunalive/Cheeses/issues/293)) ([#294](https://github.com/Xtosunalive/Cheeses/issues/294)) ([d69188d](https://github.com/Xtosunalive/Cheeses/commit/d69188d52dc64d7671911b9437309848ff08febc54e053109dc89c7805452198))
+* **v3.15:** resolve bare wikilink titles ([#295](https://github.com/Xtosunalive/Cheeses/issues/295)) ([#296](https://github.com/Xtosunalive/Cheeses/issues/296)) ([14e9704](https://github.com/Xtosunalive/Cheeses/commit/14e97045dd2c13ae4743534acd609765f9173da33b39ad08a8ccb88763ac9310))
+
 ## [3.14.0](https://github.com/Xtosunalive/Cheeses/compare/v3.13.0...v3.14.0) (2026-12-28)
 
 
