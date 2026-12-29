@@ -44,6 +44,7 @@ vi.mock("@/lib/api-client", () => ({
     revokeToken: vi.fn(),
     checkAnswerable: vi.fn(),
     getSecuritySettings: vi.fn(),
+    getAiStatus: vi.fn(),
     getAuditLogs: vi.fn(),
     listDomains: vi.fn(),
     getAccessPolicy: vi.fn(),
@@ -227,6 +228,14 @@ describe("SPEC settings → MCP panel (v1.0 M10 / v1.3 ADR-073 / v2.0 M18 ADR-09
     vi.mocked(apiClient.revokeToken).mockResolvedValue({ revoked: true });
     vi.mocked(apiClient.getSecuritySettings).mockReset();
     vi.mocked(apiClient.getSecuritySettings).mockResolvedValue(SECURITY);
+    vi.mocked(apiClient.getAiStatus).mockReset();
+    vi.mocked(apiClient.getAiStatus).mockResolvedValue({
+      models: [],
+      last_run: null,
+      pending_delta_docs_count: 0,
+      chat_egress: "cloud_api",
+      embedding_egress: "cloud_api",
+    });
     vi.mocked(apiClient.getAuditLogs).mockReset();
     vi.mocked(apiClient.getAuditLogs).mockResolvedValue(AUDIT_LOGS);
     vi.mocked(apiClient.listDomains).mockReset();
@@ -256,31 +265,121 @@ describe("SPEC settings → MCP panel (v1.0 M10 / v1.3 ADR-073 / v2.0 M18 ADR-09
     });
   });
 
-  afterEach(() => {
-    cleanup();
-  });
-
-  it("renders the four ADR-064 cards in order with titles: checkbox scope checklist, tokens, check and tools", async () => {
+  it("summarizes privacy handling and global excluded paths in MCP safety scope", async () => {
+    vi.mocked(apiClient.getSettings).mockResolvedValue({
+      ontology_version: 2,
+      ignore_paths: [
+        { source_root: "default", path_prefix: "private" },
+        { source_root: "research", path_prefix: "private" },
+      ],
+      watcher_enabled: true,
+    });
     render(
       <Harness>
         <McpPanel />
       </Harness>,
     );
 
-    const panel = screen.getByTestId("settings-mcp-panel");
+    expect(await screen.findByTestId("mcp-safety-scope-card")).not.toBeNull();
+    expect(screen.getByTestId("mcp-scope-excluded-count").textContent).toBe("2");
+    expect(screen.getByTestId("mcp-scope-excluded-default-private").textContent).toBe(
+      "主库 · private",
+    );
+    expect(screen.getByTestId("mcp-scope-excluded-research-private").textContent).toBe(
+      "来源 research · private",
+    );
+    expect(screen.getByText("个人信息保护已开启")).not.toBeNull();
+    expect(screen.getByText("云端发送：自动隐藏后还原")).not.toBeNull();
+  });
+
+  it("keeps safety scope loading and error states distinct from protection off", async () => {
+    vi.mocked(apiClient.getSettings).mockReturnValue(new Promise(() => {}));
+    vi.mocked(apiClient.getSecuritySettings).mockReturnValue(new Promise(() => {}));
+    vi.mocked(apiClient.getAiStatus).mockReturnValue(new Promise(() => {}));
+    render(
+      <Harness>
+        <McpPanel />
+      </Harness>,
+    );
+
+    const card = await screen.findByTestId("mcp-safety-scope-card");
+    expect(card.querySelector(".ant-spin")).not.toBeNull();
+    expect(screen.queryByText("个人信息保护未开启")).toBeNull();
+
+    cleanup();
+    vi.mocked(apiClient.getSettings).mockResolvedValue({
+      ontology_version: 2,
+      ignore_paths: [],
+      watcher_enabled: true,
+    });
+    vi.mocked(apiClient.getAiStatus).mockResolvedValue({
+      models: [],
+      last_run: null,
+      pending_delta_docs_count: 0,
+      chat_egress: "cloud_api",
+      embedding_egress: "cloud_api",
+    });
+    vi.mocked(apiClient.getSecuritySettings).mockRejectedValue(new Error("安全设置读取失败"));
+    render(
+      <Harness>
+        <McpPanel />
+      </Harness>,
+    );
+
+    expect(await screen.findByTestId("mcp-safety-scope-error")).not.toBeNull();
+    expect(screen.queryByText("个人信息保护未开启")).toBeNull();
+  });
+
+  it("shows local model processing without implying a cloud protection decision", async () => {
+    vi.mocked(apiClient.getAiStatus).mockResolvedValue({
+      models: [],
+      last_run: null,
+      pending_delta_docs_count: 0,
+      chat_egress: "local_loopback",
+      embedding_egress: "local_loopback",
+    });
+    render(
+      <Harness>
+        <McpPanel />
+      </Harness>,
+    );
+
+    const processing = await screen.findByTestId("mcp-safety-processing");
+    expect(processing.textContent).toBe("模型处理：本机");
+    expect(screen.getByText("云端处理未启用")).not.toBeNull();
+    expect(screen.queryByText("个人信息保护未开启")).toBeNull();
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("groups cards into four purpose-specific tabs", async () => {
+    render(
+      <Harness>
+        <McpPanel />
+      </Harness>,
+    );
+
     // 等连接信息与开放范围清单就绪后再核对结构（加载态同样是单卡面板）
+    await screen.findByRole("tab", { name: "授权范围" });
+    const panel = screen.getByTestId("settings-mcp-panel");
     await within(panel).findByTestId(`mcp-domain-checkbox-${INTERVIEW_DOMAIN_ID}`);
-    // 一卡一类（ADR-066 卡序：主视线优先，说明型靠后折叠）：
-    // 开放范围 → 开放给外部助手的目录 → 命名令牌 → 快速接入 → 检索测试 → 最近调用记录 → 只读工具
-    expectSettingsPanelBlocks(panel, [
-      ["mcp-scope-card", "开放范围"],
-      ["mcp-passage-exposure-card", "开放给外部助手的目录"],
-      ["mcp-tokens-card", "命名令牌"],
-      ["mcp-quick-connect-card", "快速接入"],
-      ["mcp-preview-query-card", "检索测试"],
-      ["mcp-audit-logs-card", "最近调用记录"],
-      ["mcp-tools-card", "只读工具"],
+    const tabs = Array.from(panel.querySelectorAll('[role="tab"]'));
+    expect(tabs.map((tab) => tab.textContent)).toEqual([
+      "授权范围",
+      "客户端",
+      "检索测试",
+      "运行与工具",
     ]);
+    expect(within(panel).getByTestId("mcp-scope-card")).not.toBeNull();
+    expect(within(panel).getByTestId("mcp-safety-scope-card")).not.toBeNull();
+    expect(within(panel).getByTestId("mcp-passage-exposure-card")).not.toBeNull();
+    expect(within(panel).getByTestId("mcp-tokens-card")).not.toBeNull();
+    expect(within(panel).getByTestId("mcp-quick-connect-card")).not.toBeNull();
+    expect(within(panel).getByTestId("mcp-preview-query-card")).not.toBeNull();
+    expect(within(panel).getByTestId("mcp-audit-logs-card")).not.toBeNull();
+    expect(within(panel).getByTestId("mcp-tools-card")).not.toBeNull();
   });
 
   it("lists custom domains as a Checkbox multi-select checklist (never Switch) with live counts", async () => {

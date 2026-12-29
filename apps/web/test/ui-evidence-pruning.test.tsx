@@ -167,6 +167,8 @@ describe("SPEC AC-R4-06 evidence pruning in pending confirm and certified edit U
 
     // Remove L5 again, fill key point, and confirm
     await user.click(screen.getAllByTestId("btn-remove-evidence")[1]!);
+    await user.click(screen.getByTestId("pending-key-points-collapse"));
+    await screen.findByTestId("keypoint-input-0");
     await user.type(screen.getByTestId("keypoint-input-0"), "负责文档库核心研发");
     await user.click(screen.getByTestId("btn-confirm-concept"));
 

@@ -6,11 +6,12 @@ import { ApiClientError } from "@/lib/api-client";
 import { Alert, Button, Card, Popconfirm, Spin, theme } from "antd";
 import { EvidenceSection } from "./CertifiedDetailSections";
 import { ConceptBasicsCard } from "./ConceptBasicsCard";
-import { KeyPointsCard, PropertiesCard } from "./ConceptEditorCards";
 import { ChipListEditor } from "./ConceptFormFields";
 import { DuplicateNameAlert } from "./DuplicateNameAlert";
 import { PendingDetailHeaderBar } from "./PendingDetailHeaderBar";
 import { PendingDomainSelect } from "./PendingDomainSelect";
+import { PendingKeyPointsCollapse } from "./PendingKeyPointsCollapse";
+import { PendingPropertiesCollapse } from "./PendingPropertiesCollapse";
 import { evidenceKey } from "./evidence-line";
 import { usePendingConceptConfirmForm } from "./usePendingConceptConfirmForm";
 
@@ -124,7 +125,6 @@ export function PendingConceptDetail({
     onRejected,
     onTitleResolved,
   });
-
   if (form.detailQuery.isLoading) {
     return (
       <div className="flex h-full min-h-[200px] items-center justify-center">
@@ -215,13 +215,13 @@ export function PendingConceptDetail({
         <PendingDomainSelect value={form.domainIds} onChange={form.setDomainIds} disabled={busy} />
       ) : null}
 
-      <KeyPointsCard
+      <PendingKeyPointsCollapse
         items={form.keyPoints}
         onChange={form.setKeyPoints}
         addTestId="btn-add-keypoint"
       />
 
-      <PropertiesCard
+      <PendingPropertiesCollapse
         rows={form.propertyRows}
         onChange={form.setPropertyRows}
         suggestedKeys={form.suggestedPropertyKeys}

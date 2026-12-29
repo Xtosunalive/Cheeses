@@ -7,7 +7,13 @@ import {
   ProposalsInboxView,
 } from "@/features/governance";
 import { apiClient } from "@/lib/api-client";
-import { CHANGES_POLL_INTERVAL_MS, useChangesPoller } from "@/lib/changes-poller";
+import {
+  CHANGES_ACTIVE_INTERVAL_MS,
+  CHANGES_ERROR_INTERVAL_MS,
+  CHANGES_HIDDEN_INTERVAL_MS,
+  CHANGES_POLL_INTERVAL_MS,
+  useChangesPoller,
+} from "@/lib/changes-poller";
 import { ToastApiBinding } from "@/lib/toast";
 import type {
   ChangeProposal,
@@ -274,6 +280,169 @@ describe("v2.0 M17 协同治理与增量轮询前端单测", () => {
         await vi.advanceTimersByTimeAsync(CHANGES_POLL_INTERVAL_MS);
       });
       expect(apiClient.fetchChangesSince).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("changes-poller 连续变化加速、隐藏退避", async () => {
+    vi.useFakeTimers();
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "visible",
+    });
+    vi.mocked(apiClient.fetchChangesSince)
+      .mockResolvedValueOnce({ cursor: 0, latest_cursor: 10, changes: [] })
+      .mockResolvedValueOnce({ cursor: 10, latest_cursor: 11, changes: [] })
+      .mockResolvedValueOnce({ cursor: 11, latest_cursor: 12, changes: [] })
+      .mockResolvedValue({ cursor: 12, latest_cursor: 12, changes: [] });
+
+    function PollerHarness() {
+      useChangesPoller({ isDirty: () => false });
+      return null;
+    }
+
+    try {
+      renderWithProviders(<PollerHarness />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(apiClient.fetchChangesSince).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(CHANGES_POLL_INTERVAL_MS);
+      });
+      expect(apiClient.fetchChangesSince).toHaveBeenCalledTimes(2);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(CHANGES_POLL_INTERVAL_MS);
+      });
+      expect(apiClient.fetchChangesSince).toHaveBeenCalledTimes(3);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(CHANGES_ACTIVE_INTERVAL_MS);
+      });
+      expect(apiClient.fetchChangesSince).toHaveBeenCalledTimes(4);
+
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        value: "hidden",
+      });
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        await vi.advanceTimersByTimeAsync(CHANGES_ACTIVE_INTERVAL_MS);
+      });
+      expect(apiClient.fetchChangesSince).toHaveBeenCalledTimes(4);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(CHANGES_HIDDEN_INTERVAL_MS - CHANGES_ACTIVE_INTERVAL_MS);
+      });
+      expect(apiClient.fetchChangesSince).toHaveBeenCalledTimes(5);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("changes-poller 请求进行中的唤醒不重复调度，卸载后停止", async () => {
+    vi.useFakeTimers();
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "visible",
+    });
+    type FetchChangesResult = Awaited<ReturnType<typeof apiClient.fetchChangesSince>>;
+    let resolveBaseline!: (value: FetchChangesResult) => void;
+    vi.mocked(apiClient.fetchChangesSince)
+      .mockImplementationOnce(
+        () =>
+          new Promise<FetchChangesResult>((resolve) => {
+            resolveBaseline = resolve;
+          }),
+      )
+      .mockResolvedValueOnce({ cursor: 0, latest_cursor: 10, changes: [] })
+      .mockResolvedValue({ cursor: 10, latest_cursor: 10, changes: [] });
+
+    function PollerHarness() {
+      useChangesPoller({ isDirty: () => false });
+      return null;
+    }
+
+    try {
+      renderWithProviders(<PollerHarness />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(apiClient.fetchChangesSince).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        window.dispatchEvent(new Event("online"));
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(apiClient.fetchChangesSince).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        resolveBaseline({ cursor: 0, latest_cursor: 10, changes: [] });
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(apiClient.fetchChangesSince).toHaveBeenCalledTimes(2);
+
+      cleanup();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(CHANGES_POLL_INTERVAL_MS * 2);
+      });
+      expect(apiClient.fetchChangesSince).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("changes-poller 成功响应后立即退出错误退避", async () => {
+    vi.useFakeTimers();
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "visible",
+    });
+    const callTimes: number[] = [];
+    let callIndex = 0;
+    vi.mocked(apiClient.fetchChangesSince).mockImplementation(async () => {
+      callTimes.push(Date.now());
+      callIndex += 1;
+      if (callIndex === 1) {
+        return { cursor: 0, latest_cursor: 10, changes: [] };
+      }
+      if (callIndex === 2) {
+        throw new Error("network unavailable");
+      }
+      if (callIndex === 3) {
+        return { cursor: 10, latest_cursor: 11, changes: [] };
+      }
+      if (callIndex === 4) {
+        return { cursor: 11, latest_cursor: 12, changes: [] };
+      }
+      return { cursor: 12, latest_cursor: 12, changes: [] };
+    });
+
+    function PollerHarness() {
+      useChangesPoller({ isDirty: () => false });
+      return null;
+    }
+
+    try {
+      renderWithProviders(<PollerHarness />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(9_800);
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(callTimes).toHaveLength(5);
+      expect(callTimes[1]! - callTimes[0]!).toBe(CHANGES_POLL_INTERVAL_MS);
+      expect(callTimes[2]! - callTimes[1]!).toBeGreaterThanOrEqual(CHANGES_ERROR_INTERVAL_MS);
+      expect(callTimes[3]! - callTimes[2]!).toBe(CHANGES_POLL_INTERVAL_MS);
+      expect(callTimes[4]! - callTimes[3]!).toBe(CHANGES_ACTIVE_INTERVAL_MS);
     } finally {
       vi.useRealTimers();
     }

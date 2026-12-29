@@ -2,11 +2,12 @@ import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { useQuery } from "@tanstack/react-query";
-import { Card, Spin } from "antd";
+import { Card, Spin, Tabs } from "antd";
 import { McpAuditLogsCard } from "./McpAuditLogsCard";
 import { McpPassageExposureCard } from "./McpPassageExposureCard";
 import { type McpOpenPassageTarget, McpPreviewQueryCard } from "./McpPreviewQueryCard";
 import { McpQuickConnectCard } from "./McpQuickConnectCard";
+import { McpSafetyScopeCard } from "./McpSafetyScopeCard";
 import { McpScopeCard } from "./McpScopeCard";
 import { McpTokensCard } from "./McpTokensCard";
 import { McpToolsCard } from "./McpToolsCard";
@@ -20,8 +21,8 @@ export interface McpPanelProps {
 }
 
 /**
- * 设置 → MCP（ADR-056 单职责独立子页，v3.11 W3 收口为 7 卡）：
- * 卡序：开放范围 → 开放给外部助手的目录 → 命名令牌 → 快速接入 → 检索测试 → 最近调用记录 → 只读工具（默认折叠）：
+ * 设置 → MCP（ADR-056 单职责独立子页，v3.15 收敛为四个用途分区）：
+ * 授权范围 → 客户端 → 检索测试 → 运行与工具：
  * - 开放范围（McpScopeCard）：Checkbox 多选清单勾选开放的非默认自定义知识域；
  * - 开放给外部助手的目录（McpPassageExposureCard）：目录树白名单与总开关；
  * - 命名令牌（McpTokensCard）：多命名令牌签发、一次性明文弹窗与逐行独立吊销；
@@ -71,19 +72,59 @@ export function McpPanel({
   const info = infoQuery.data;
 
   return (
-    <div className="flex flex-col gap-4" data-testid="settings-mcp-panel">
-      <McpScopeCard info={info} />
-      <McpPassageExposureCard />
-      <McpTokensCard />
-      <McpQuickConnectCard info={info} />
-      <McpPreviewQueryCard
-        onOpenPassageDocument={onOpenPassageDocument}
-        focusedPassageId={focusedPassageId}
-        pendingReturnSnapshot={pendingReturnSnapshot}
-        onReturnConsumed={onReturnConsumed}
-      />
-      <McpAuditLogsCard />
-      <McpToolsCard tools={info.tools} />
-    </div>
+    <Tabs
+      className="h-full"
+      defaultActiveKey="authorization"
+      data-testid="settings-mcp-panel"
+      items={[
+        {
+          key: "authorization",
+          label: "授权范围",
+          forceRender: true,
+          children: (
+            <div className="flex flex-col gap-4">
+              <McpScopeCard info={info} />
+              <McpSafetyScopeCard />
+              <McpPassageExposureCard />
+            </div>
+          ),
+        },
+        {
+          key: "clients",
+          label: "客户端",
+          forceRender: true,
+          children: (
+            <div className="flex flex-col gap-4">
+              <McpTokensCard />
+              <McpQuickConnectCard info={info} />
+            </div>
+          ),
+        },
+        {
+          key: "query-test",
+          label: "检索测试",
+          forceRender: true,
+          children: (
+            <McpPreviewQueryCard
+              onOpenPassageDocument={onOpenPassageDocument}
+              focusedPassageId={focusedPassageId}
+              pendingReturnSnapshot={pendingReturnSnapshot}
+              onReturnConsumed={onReturnConsumed}
+            />
+          ),
+        },
+        {
+          key: "runtime",
+          label: "运行与工具",
+          forceRender: true,
+          children: (
+            <div className="flex flex-col gap-4">
+              <McpAuditLogsCard />
+              <McpToolsCard tools={info.tools} />
+            </div>
+          ),
+        },
+      ]}
+    />
   );
 }

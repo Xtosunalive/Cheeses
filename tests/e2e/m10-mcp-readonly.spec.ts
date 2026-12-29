@@ -77,6 +77,7 @@ async function runPrecheck(
   question: string,
   expectedStatus: "covered" | "partial" | "uncovered",
 ): Promise<void> {
+  await page.getByRole("tab", { name: "检索测试", exact: true }).click();
   // v3.11 W3：概念命中测试已合并进「检索测试」卡的「概念」模式
   const card = page.getByTestId("mcp-preview-query-card");
   await card.getByTestId("mcp-test-mode-switch").getByText("概念").click();
@@ -180,6 +181,7 @@ test.describe("cheeses v1.0 M10 浏览器级 E2E（剧本 13：设置 → MCP �
       ]);
       await expect(page.getByTestId("mcp-domains-count")).toContainText("1");
       await expect(page.getByTestId("mcp-concepts-count")).toContainText("2");
+      await page.getByRole("tab", { name: "运行与工具", exact: true }).click();
       // ADR-066：工具清单默认折叠（forceRender 渲染 DOM），断言存在性而非可见性
       const toolItems = page.getByTestId("mcp-tool-item");
       await expect(toolItems).toHaveCount(MCP_TOOL_NAMES.length);
@@ -329,6 +331,7 @@ test("v3.12 W2 片段按行定位原文、页内返回与浏览器后退复核�
       page.getByTestId("btn-save-mcp-passage-exposure").click(),
     ]);
     expect(savePolicyRes.ok()).toBe(true);
+    await page.getByRole("tab", { name: "检索测试", exact: true }).click();
 
     // 2. 在「检索测试」卡输入 QuasarVectorMerge 并检索，断言命中按钮可见且含行号
     const previewInput = page.getByTestId("mcp-preview-query-input");
@@ -368,11 +371,20 @@ test("v3.12 W2 片段按行定位原文、页内返回与浏览器后退复核�
       }
     };
     page.on("request", onRequest);
+    await page.route(
+      "**/api/mcp/preview-query",
+      async (route) => {
+        await page.getByTestId("mcp-preview-query-input").waitFor({ state: "visible" });
+        await route.continue();
+      },
+      { times: 1 },
+    );
     const [returnRequeryRes] = await Promise.all([
       page.waitForResponse(
         (res) => res.url().includes("/api/mcp/preview-query") && res.request().method() === "POST",
       ),
       returnBtn.click(),
+      page.getByRole("tab", { name: "检索测试", exact: true }).click(),
     ]);
     page.off("request", onRequest);
 
@@ -396,11 +408,13 @@ test("v3.12 W2 片段按行定位原文、页内返回与浏览器后退复核�
       ),
       page.goBack(),
     ]);
+    await page.getByRole("tab", { name: "检索测试", exact: true }).click();
     expect(goBackRequeryRes.ok()).toBe(true);
     await expect(page).toHaveURL(/#\/settings\/mcp/);
     await expect(page.locator('[data-testid^="mcp-preview-open-"]').first()).toBeVisible();
 
     // 6. 关闭目录原段授权开关并保存，断言检索结果立即清空
+    await page.getByRole("tab", { name: "授权范围", exact: true }).click();
     await exposureSwitch.click();
     await expect(exposureSwitch).toHaveAttribute("aria-checked", "false");
     const [revokePolicyRes] = await Promise.all([
@@ -412,6 +426,7 @@ test("v3.12 W2 片段按行定位原文、页内返回与浏览器后退复核�
       page.getByTestId("btn-save-mcp-passage-exposure").click(),
     ]);
     expect(revokePolicyRes.ok()).toBe(true);
+    await page.getByRole("tab", { name: "检索测试", exact: true }).click();
     await expect(page.locator('[data-testid^="mcp-preview-open-"]')).toHaveCount(0);
   } finally {
     await stack.stop();

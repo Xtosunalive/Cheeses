@@ -28,6 +28,9 @@ vi.mock("@/lib/api-client", () => ({
     revokeToken: vi.fn(),
     checkAnswerable: vi.fn(),
     getAuditLogs: vi.fn(),
+    getAiStatus: vi.fn(),
+    getSettings: vi.fn(),
+    getSecuritySettings: vi.fn(),
     listDomains: vi.fn(),
     getAccessPolicy: vi.fn(),
   },
@@ -123,6 +126,32 @@ describe("SPEC settings → MCP 可答性预检 card (v1.0 M10 / ADR-053 / ADR-0
       },
       migrated_from_legacy: false,
       ontology_version: 2,
+    });
+    vi.mocked(apiClient.getAiStatus).mockReset();
+    vi.mocked(apiClient.getAiStatus).mockResolvedValue({
+      models: [],
+      last_run: null,
+      pending_delta_docs_count: 0,
+      chat_egress: "local_loopback",
+      embedding_egress: "local_loopback",
+    });
+    vi.mocked(apiClient.getSettings).mockReset();
+    vi.mocked(apiClient.getSettings).mockResolvedValue({
+      ontology_version: 2,
+      ignore_paths: [],
+      watcher_enabled: true,
+    });
+    vi.mocked(apiClient.getSecuritySettings).mockReset();
+    vi.mocked(apiClient.getSecuritySettings).mockResolvedValue({
+      pii: {
+        enabled_for_cloud: false,
+        mode: "redact_and_restore",
+        builtin_categories: { api_key: true, cn_id_card: true, cn_phone: true, email: true },
+        custom_items: [],
+        allowlist: [],
+      },
+      audit_retention_days: 30,
+      mcp_token_masked: "chs_••••••••••••1234",
     });
   });
 

@@ -4,6 +4,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export const CHANGES_POLL_INTERVAL_MS = 1500;
+export const CHANGES_ACTIVE_INTERVAL_MS = 750;
+export const CHANGES_HIDDEN_INTERVAL_MS = 8000;
+export const CHANGES_ERROR_INTERVAL_MS = 6000;
 
 export interface UseChangesPollerOptions {
   /** 轮询间隔（毫秒），默认 1500ms。 */
@@ -44,6 +47,9 @@ export function useChangesPoller(options?: UseChangesPollerOptions): UseChangesP
   const [hasRemoteChanges, setHasRemoteChanges] = useState(false);
   const [latestCursor, setLatestCursor] = useState(0);
   const mountedRef = useRef(true);
+  const documentVisibleRef = useRef(true);
+  const consecutiveChangesRef = useRef(0);
+  const consecutiveErrorsRef = useRef(0);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -62,15 +68,20 @@ export function useChangesPoller(options?: UseChangesPollerOptions): UseChangesP
         initializedRef.current = true;
         cursorRef.current = res.latest_cursor;
         setLatestCursor(res.latest_cursor);
+        consecutiveErrorsRef.current = 0;
         return;
       }
 
       const hasNew = res.changes.length > 0 || res.latest_cursor > cursorRef.current;
+      consecutiveErrorsRef.current = 0;
       if (res.latest_cursor > cursorRef.current) {
         cursorRef.current = res.latest_cursor;
         setLatestCursor(res.latest_cursor);
       }
-      if (!hasNew) return;
+      if (!hasNew) {
+        consecutiveChangesRef.current = 0;
+        return;
+      }
 
       if (isDirtyRef.current()) {
         setHasRemoteChanges(true);
@@ -78,21 +89,87 @@ export function useChangesPoller(options?: UseChangesPollerOptions): UseChangesP
         setHasRemoteChanges(false);
         await queryClient.invalidateQueries();
       }
+      consecutiveChangesRef.current = Math.min(consecutiveChangesRef.current + 1, 4);
     } catch {
+      consecutiveChangesRef.current = 0;
+      consecutiveErrorsRef.current = Math.min(consecutiveErrorsRef.current + 1, 3);
       // 后台轮询静默容错，避免网络抖动弹出干扰 toast
     } finally {
       pollingRef.current = false;
     }
   }, [enabled, queryClient]);
 
+  const nextDelay = useCallback(() => {
+    if (consecutiveErrorsRef.current > 0) {
+      return CHANGES_ERROR_INTERVAL_MS * consecutiveErrorsRef.current;
+    }
+    if (!documentVisibleRef.current) return CHANGES_HIDDEN_INTERVAL_MS;
+    if (consecutiveChangesRef.current >= 2) return CHANGES_ACTIVE_INTERVAL_MS;
+    return intervalMs;
+  }, [intervalMs]);
+
   useEffect(() => {
     if (!enabled) return undefined;
-    void pollOnce();
-    const timer = window.setInterval(() => {
-      void pollOnce();
-    }, intervalMs);
-    return () => window.clearInterval(timer);
-  }, [enabled, intervalMs, pollOnce]);
+    documentVisibleRef.current = document.visibilityState !== "hidden";
+    let running = false;
+    let immediateRequested = false;
+    let timer: number | undefined;
+    let stopped = false;
+    const clearTimer = () => {
+      if (timer === undefined) return;
+      window.clearTimeout(timer);
+      timer = undefined;
+    };
+    const schedule = () => {
+      clearTimer();
+      timer = window.setTimeout(() => {
+        void runPoll();
+      }, nextDelay());
+    };
+
+    const runPoll = async () => {
+      if (running) {
+        immediateRequested = true;
+        return;
+      }
+      running = true;
+      clearTimer();
+      await pollOnce();
+      running = false;
+      if (stopped) return;
+      if (immediateRequested) {
+        immediateRequested = false;
+        await runPoll();
+        return;
+      }
+      schedule();
+    };
+
+    const immediatePoll = () => {
+      clearTimer();
+      void runPoll();
+    };
+
+    immediatePoll();
+    const syncVisibility = () => {
+      const wasVisible = documentVisibleRef.current;
+      documentVisibleRef.current = document.visibilityState !== "hidden";
+      if (!wasVisible && documentVisibleRef.current) immediatePoll();
+    };
+    const handleOnline = () => {
+      consecutiveErrorsRef.current = 0;
+      immediatePoll();
+    };
+
+    document.addEventListener("visibilitychange", syncVisibility);
+    window.addEventListener("online", handleOnline);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", syncVisibility);
+      window.removeEventListener("online", handleOnline);
+    };
+  }, [enabled, nextDelay, pollOnce]);
 
   const refreshNow = useCallback(async () => {
     setHasRemoteChanges(false);
