@@ -211,6 +211,58 @@ describe("BackupService export / check / lossless restore (VAL-12 / AC-R20-01)",
     },
   );
 
+  it.for(["file", "parent directory"])(
+    "blocks a current %s link outside the library before comparing backup contents",
+    async (kind, { skip }) => {
+      const vault = createTempVault();
+      const outside = createTempVault();
+      const collab = CollabSqliteEngine.open(vault.realDir);
+      const store = new SqliteFtsReadModelStore(vault.realDir);
+      const command = new CommandService(
+        vault.realDir,
+        store,
+        collab,
+        new AuditChainManager(vault.realDir, collab.db),
+      );
+      const service = new BackupService({
+        libraryRealDir: vault.realDir,
+        command,
+        collab,
+        store,
+        libraryId: "default",
+      });
+      try {
+        await command.ensureDefaultOntologyFile();
+        const folder = path.join(vault.realDir, "concepts", "nested");
+        const file = path.join(folder, "example.md");
+        fs.mkdirSync(folder, { recursive: true });
+        fs.writeFileSync(file, "example");
+        const { archiveBuffer } = await service.exportBackup(LOCAL_OWNER_AUTH_CONTEXT);
+
+        const link = kind === "file" ? file : folder;
+        const target = path.join(outside.realDir, path.basename(link));
+        fs.renameSync(link, target);
+        try {
+          fs.symlinkSync(target, link, kind === "file" ? "file" : "junction");
+        } catch (error) {
+          if (process.platform === "win32" && (error as NodeJS.ErrnoException).code === "EPERM") {
+            skip("Windows requires permission to create file symlinks");
+          }
+          throw error;
+        }
+        await expect(
+          service.checkRestore(archiveBuffer, LOCAL_OWNER_AUTH_CONTEXT),
+        ).rejects.toMatchObject({
+          status: 403,
+          code: "PATH_FORBIDDEN",
+        });
+      } finally {
+        collab.close();
+        store.close();
+      }
+    },
+  );
+
   it("rejects malicious symlink archive on checkRestore without modifying vault", async () => {
     const vault = createTempVault();
     const collab = CollabSqliteEngine.open(vault.realDir);

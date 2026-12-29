@@ -11,6 +11,7 @@ import {
 } from "@cheeses/shared";
 import Database from "better-sqlite3";
 import * as tar from "tar";
+import { assertPathInSandbox } from "../boot/sandbox.js";
 import {
   MANIFEST_FILENAME,
   collectUserEmptyDirs,
@@ -192,37 +193,40 @@ export async function stageAndCheckBackupArchive(params: {
     const isTruthOrCollab = (p: string): boolean =>
       p.startsWith("ontology/") || p.startsWith("concepts/") || p === COLLAB_SNAPSHOT_REL;
     // 恢复整目录替换，预检与导出按相同的磁盘文件清单对账。
-    const currentTruthFiles = collectTruthFiles(params.libraryRealDir);
+    const currentTruthFiles = new Set(collectTruthFiles(params.libraryRealDir));
     if (fs.existsSync(path.join(params.libraryRealDir, COLLAB_SNAPSHOT_REL))) {
-      currentTruthFiles.push(COLLAB_SNAPSHOT_REL);
+      currentTruthFiles.add(COLLAB_SNAPSHOT_REL);
     }
-    const nextTruthFiles = manifest.files.map((f) => f.relative_path).filter(isTruthOrCollab);
-    const nextTruthSet = new Set(nextTruthFiles);
-    const manifestHashByRel = new Map(
-      manifest.files.map((item) => [item.relative_path, item.sha256] as const),
-    );
+    const nextTruthFiles = new Map<string, string>();
+    for (const file of manifest.files) {
+      if (isTruthOrCollab(file.relative_path)) nextTruthFiles.set(file.relative_path, file.sha256);
+    }
 
     let filesToReplace = 0;
     let filesToAdd = 0;
-    for (const p of nextTruthSet) {
-      const currentPath = path.join(params.libraryRealDir, p);
-      if (!fs.existsSync(currentPath)) {
+    for (const [rel, sha256] of nextTruthFiles) {
+      const currentPath = assertPathInSandbox(params.libraryRealDir, rel);
+      const stat = fs.lstatSync(path.join(params.libraryRealDir, rel), { throwIfNoEntry: false });
+      if (!stat) {
         filesToAdd += 1;
         continue;
       }
-      const manifestSha256 = manifestHashByRel.get(p);
-      const unchanged = !fs.statSync(currentPath).isFile()
-        ? false
-        : p === COLLAB_SNAPSHOT_REL
-          ? manifest.collab_schema_version === COLLAB_SCHEMA_VERSION
-          : manifestSha256 !== undefined && computeFileSha256(currentPath) === manifestSha256;
-      if (!unchanged) {
+      // 只比较目录扫描到的普通文件，链接和目录均按类型冲突处理。
+      if (!stat.isFile() || !currentTruthFiles.has(rel)) {
+        filesToReplace += 1;
+        continue;
+      }
+      const changed =
+        rel === COLLAB_SNAPSHOT_REL
+          ? manifest.collab_schema_version !== COLLAB_SCHEMA_VERSION
+          : computeFileSha256(currentPath) !== sha256;
+      if (changed) {
         filesToReplace += 1;
       }
     }
     let filesToRemove = 0;
     for (const p of currentTruthFiles) {
-      if (!nextTruthSet.has(p)) {
+      if (!nextTruthFiles.has(p)) {
         filesToRemove += 1;
       }
     }
