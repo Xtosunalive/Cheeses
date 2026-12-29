@@ -363,8 +363,8 @@ test.describe("cheeses v2.0 M16 E2E（剧本 19：Glossary 顶层换壳、作者
       await expect(page.getByText(/bob-note/)).toHaveCount(0);
       await page.getByTestId("glossary-tab-concepts").click();
 
-      // 直访 Bob 文档 ID：API 返 404，UI 不展示正文
-      await aliceApi.expectError("GET", apiPathHelpers.documentById(bobDocId!), 404);
+      // 直访 Bob 文档 ID：API 返回明确的权限边界，UI 不展示正文
+      await aliceApi.expectError("GET", apiPathHelpers.documentById(bobDocId!), 403);
       await page.goto(`${stack.webBaseUrl}#/sources/${encodeURIComponent(bobDocId!)}`, {
         waitUntil: "networkidle",
       });

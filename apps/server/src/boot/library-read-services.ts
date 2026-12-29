@@ -152,7 +152,7 @@ export function createLibraryReadServices(deps: {
       }
     },
   });
-  const auditChainService = new AuditChainService(auditChain);
+  const auditChainService = new AuditChainService(auditChain, store);
 
   return {
     vectors,

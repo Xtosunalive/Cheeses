@@ -1,4 +1,5 @@
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
+import { conceptDisplayName } from "@/lib/concept-identity";
 import { toast } from "@/lib/toast";
 import type { ConceptDetailResponse } from "@cheeses/shared";
 import { Alert, Button, type FormInstance, Tabs } from "antd";
@@ -275,7 +276,7 @@ export function CertifiedDetailMainSections({
       data-testid="certified-concept-detail"
       data-mode={editMode ? "edit" : "read"}
     >
-      {mode === "page" ? <SemanticPageTitle title={data.concept.name} /> : null}
+      {mode === "page" ? <SemanticPageTitle title={conceptDisplayName(data.concept)} /> : null}
       {isInvalid && data.format_error ? (
         <FormatErrorBanner formatError={data.format_error} />
       ) : null}
@@ -283,7 +284,7 @@ export function CertifiedDetailMainSections({
       <ConceptDetailHeaderBar
         variant={mode}
         editMode={editMode}
-        conceptName={data.concept.name}
+        conceptName={conceptDisplayName(data.concept)}
         certification={data.concept.certification}
         formatStatus={data.concept.format_status}
         piiTagged={data.pii_tagged}

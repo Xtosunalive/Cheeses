@@ -8,6 +8,7 @@ import {
   formatPatchValuePreview,
   formatRiskTierLabel,
   getProposalStatusDotTone,
+  getProposalTargetTitle,
 } from "./governanceLabels";
 
 export function ProposalMetaSummary({
@@ -124,10 +125,23 @@ export function ProposalDiffSection({
 }) {
   const { token } = theme.useToken();
   const baseSnapshot = proposal.base_snapshot ?? {};
+  const targetTitle = getProposalTargetTitle(proposal, conceptNameById);
   const conflictSet = new Set(proposal.conflict_fields);
   const diffEntries = Object.entries(proposal.patch_payload ?? {}).filter(
     ([field]) => field !== "expected_file_sha256" && field !== "base_file_sha256",
   );
+  const changedEntries = diffEntries.filter(([field, nextValue]) => {
+    if (proposal.action_id === "concept.create") return true;
+    if (!Object.prototype.hasOwnProperty.call(baseSnapshot, field)) return true;
+    return JSON.stringify(baseSnapshot[field]) !== JSON.stringify(nextValue);
+  });
+  const changedFieldLabels = changedEntries.map(([field]) => formatFieldLabel(field));
+  const impactSummary =
+    proposal.target_kind === "relation"
+      ? `关系：${targetTitle}`
+      : proposal.target_kind === "cluster"
+        ? `同名合并组：${targetTitle}`
+        : `概念：${targetTitle}`;
 
   return (
     <div className="space-y-2.5">
@@ -166,7 +180,38 @@ export function ProposalDiffSection({
         </div>
       ) : (
         <div className="space-y-2.5">
-          {diffEntries.map(([field, nextVal]) => {
+          <div
+            className="space-y-1 rounded-[8px] p-3"
+            style={{
+              background: token.colorBgLayout,
+              border: `1px solid ${token.colorBorderSecondary}`,
+            }}
+            data-testid="proposal-change-summary"
+          >
+            <Typography.Text strong>本次改动</Typography.Text>
+            <div className="micro" style={{ color: token.colorTextSecondary }}>
+              来源：申请时基线 {proposal.base_file_sha256.slice(0, 8)}
+              {proposal.conflict_fields.length > 0 ? "（当前内容已有并发变化）" : ""}
+            </div>
+            <div className="micro" style={{ color: token.colorTextSecondary }}>
+              影响：{impactSummary}；字段：{changedFieldLabels.join("、") || "无"}
+            </div>
+          </div>
+          {changedEntries.length === 0 ? (
+            <div
+              className="rounded-[8px] p-3"
+              style={{
+                background: token.colorBgLayout,
+                border: `1px solid ${token.colorBorderSecondary}`,
+              }}
+              data-testid="proposal-no-field-changes"
+            >
+              <Typography.Text type="secondary">
+                提交载荷与基线相同，无实际字段改动。
+              </Typography.Text>
+            </div>
+          ) : null}
+          {changedEntries.map(([field, nextVal]) => {
             const hasBefore = Object.prototype.hasOwnProperty.call(baseSnapshot, field);
             const beforeText = hasBefore
               ? formatPatchValuePreview(baseSnapshot[field], field, conceptNameById, domainNameById)

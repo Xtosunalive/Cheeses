@@ -1,4 +1,5 @@
 import type {
+  AuditEntriesQuery,
   AuditLogCategoryFilter,
   ContextLayerDetailLevel,
   ListConceptsQuery,
@@ -38,6 +39,7 @@ export const queryKeys = {
   aiStatus: ["ai-status"] as const,
   securitySettings: ["security-settings"] as const,
   auditLogs: (query?: AuditLogsQueryKey) => ["audit-logs", query ?? {}] as const,
+  auditEntries: (limit = 50) => ["audit-entries", limit] as const,
   // --- v1.0 M10 本机 MCP（连接信息 / 单行可答性预检试测） ---
   mcpConnectionInfo: ["mcp-connection-info"] as const,
   mcpAnswerableCheck: (question: string) => ["mcp-answerable-check", question] as const,

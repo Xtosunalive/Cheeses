@@ -183,11 +183,11 @@ describe("v2.0 M16: Author Isolation (ADR-094) & Glossary Endpoints (ADR-090)", 
       const ownerTree = (await ownerTreeRes.json()) as { total: number };
       expect(ownerTree.total).toBe(3);
 
-      // 5. Direct document access: 404 for other user's doc; Owner reads private -> audit logged
+      // 5. Direct document access: 403 for other user's doc; Owner reads private -> audit logged
       const bobReadsCarol = await app.request(apiPathHelpers.documentById(carolDoc.id), {
         headers: { cookie: bobCookie },
       });
-      expect(bobReadsCarol.status).toBe(404);
+      expect(bobReadsCarol.status).toBe(403);
 
       const ownerReadsCarol = await app.request(apiPathHelpers.documentById(carolDoc.id), {
         headers: { cookie: ownerCookie },
@@ -527,7 +527,7 @@ describe("v2.0 M16: Author Isolation (ADR-094) & Glossary Endpoints (ADR-090)", 
       const bobGetUnowned = await app.request(apiPathHelpers.documentById(unownedDoc!.id), {
         headers: { cookie: bobCookie },
       });
-      expect(bobGetUnowned.status).toBe(404);
+      expect(bobGetUnowned.status).toBe(403);
 
       // 16. canActorSeeAuthor contract: undefined (internal) -> true; anonymous / ai_consumer -> false
       expect(canActorSeeAuthor(undefined, carolUserId)).toBe(true);

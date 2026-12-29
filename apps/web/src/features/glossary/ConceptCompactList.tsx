@@ -1,4 +1,5 @@
 import { resolveConceptCardKey } from "@/features/glossary/concept-card-content";
+import { annotateDuplicateConceptNames } from "@/lib/concept-identity";
 import type { ConceptCard, ConceptGroup } from "@cheeses/shared";
 import { Typography, theme } from "antd";
 import { useMemo } from "react";
@@ -29,6 +30,10 @@ export function ConceptCompactList({
   const sections = useMemo(
     () =>
       groups
+        .map((group) => ({
+          ...group,
+          items: annotateDuplicateConceptNames(group.items),
+        }))
         .map((group) => ({
           group,
           visibleItems: group.items.filter(

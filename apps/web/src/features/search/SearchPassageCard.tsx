@@ -185,7 +185,7 @@ function PassageFooterActions({
           }}
           data-testid={`passage-toggle-followups-${passageId}`}
         >
-          {followupsExpanded ? "收起后续记录" : `后续记录 ${followupCount}`}
+          {followupsExpanded ? "收起相关记录" : `相关记录 ${followupCount}`}
         </Button>
       </div>
     </div>

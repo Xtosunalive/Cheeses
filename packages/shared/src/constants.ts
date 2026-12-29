@@ -225,6 +225,7 @@ export const API_PATHS = {
   BACKUP_RESTORE_CHECK: "/api/backup/restore/check",
   BACKUP_RESTORE_RUN: "/api/backup/restore/run",
   AUDIT_CHAIN_VERIFY: "/api/audit/chain/verify",
+  AUDIT_ENTRIES: "/api/audit/entries",
 
   // --- v2.0 M16 新增（ADR-090 / ADR-094：Glossary 域维护者、资产树、概念观测/活动、文档作者归属） ---
   DOCUMENT_AUTHOR: "/api/documents/:id/author",

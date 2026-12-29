@@ -10,6 +10,19 @@ import { Alert, Button, Card, Descriptions, Popconfirm, Space, Tag, Typography, 
 import { Archive, RotateCcw, Upload } from "lucide-react";
 import { type ChangeEvent, useRef, useState } from "react";
 
+export function buildBackupRestoreRiskText(summary: BackupRestoreCheckResponse["summary"]) {
+  const differences = [
+    summary.files_to_replace > 0 ? `替换 ${summary.files_to_replace} 个` : "",
+    summary.files_to_add > 0 ? `新增 ${summary.files_to_add} 个` : "",
+    summary.files_to_remove > 0 ? `移除 ${summary.files_to_remove} 个` : "",
+  ].filter(Boolean);
+  return `预检通过只表示归档完整、可执行恢复，不代表备份包与当前库完全一致。${
+    differences.length > 0
+      ? `当前库与备份包存在文件差异（${differences.join("、")}）；确认后会以备份包为准回滚知识数据。`
+      : "当前库与备份包文件清单一致；确认后会以备份包为准回滚知识数据。"
+  }原始笔记只补回缺失项，现有新增和修改会保留。`;
+}
+
 /**
  * 设置 → 备份与恢复（v2.0 M15，AC-R20-01 / 剧本 18）：
  * - 卡片 1：整包导出 `.tar.gz`（展示 `archive_sha256`、文件数、空目录数、大小）；
@@ -196,6 +209,14 @@ export function BackupRestorePanel() {
                   {checkResult.summary.empty_dirs_count}
                 </Descriptions.Item>
               </Descriptions>
+
+              <Alert
+                type={checkResult.summary.files_to_remove > 0 ? "warning" : "info"}
+                showIcon
+                title="预检结果说明"
+                description={buildBackupRestoreRiskText(checkResult.summary)}
+                data-testid="backup-check-risk-explanation"
+              />
 
               {checkResult.will_revive_disabled_accounts.length > 0 ||
               checkResult.will_revive_revoked_tokens.length > 0 ? (

@@ -18,14 +18,19 @@ export interface LinkTargetCatalogEntry {
   readonly subpaths: DocumentSubpathIndex;
 }
 
+export interface ExcludedLinkTargetIdentity {
+  readonly relative_path: string;
+  readonly title?: string;
+}
+
 export interface LinkTargetCatalog {
   readonly byNormRelPath: ReadonlyMap<string, LinkTargetCatalogEntry>;
   readonly excludedNormRelPaths: ReadonlySet<string>;
-  readonly shortNameHits: ReadonlyMap<
+  readonly activeShortNameIdentities: ReadonlyMap<
     string,
-    readonly { readonly kind: "active"; readonly entry: LinkTargetCatalogEntry }[]
+    ReadonlyMap<string, LinkTargetCatalogEntry>
   >;
-  readonly excludedShortNameCount: ReadonlyMap<string, number>;
+  readonly excludedShortNameIds: ReadonlyMap<string, ReadonlySet<string>>;
   readonly catalogComplete: boolean;
 }
 
@@ -49,45 +54,59 @@ function stemOfRelPath(relPath: string): string {
   return normalizeTerm(withoutExt);
 }
 
+function addIdentityEntry(
+  identities: Map<string, Map<string, LinkTargetCatalogEntry>>,
+  key: string,
+  entry: LinkTargetCatalogEntry,
+): void {
+  if (!key) return;
+  const hits = identities.get(key) ?? new Map<string, LinkTargetCatalogEntry>();
+  hits.set(entry.document_id, entry);
+  identities.set(key, hits);
+}
+
+function addIdentityId(identities: Map<string, Set<string>>, key: string, id: string): void {
+  if (!key) return;
+  const hits = identities.get(key) ?? new Set<string>();
+  hits.add(id);
+  identities.set(key, hits);
+}
+
 export function buildLinkTargetCatalog(
   entries: readonly LinkTargetCatalogEntry[],
-  excludedRelPaths: Iterable<string> = [],
+  excludedRelPaths: Iterable<string | ExcludedLinkTargetIdentity> = [],
   catalogComplete = true,
 ): LinkTargetCatalog {
   const byNormRelPath = new Map<string, LinkTargetCatalogEntry>();
-  const shortNameHits = new Map<
-    string,
-    Array<{ readonly kind: "active"; readonly entry: LinkTargetCatalogEntry }>
-  >();
+  const activeShortNameIdentities = new Map<string, Map<string, LinkTargetCatalogEntry>>();
 
   for (const entry of entries) {
     const normPath = normalizeRelPathKey(entry.relative_path);
     byNormRelPath.set(normPath, entry);
     const stem = stemOfRelPath(entry.relative_path);
-    if (stem) {
-      const list = shortNameHits.get(stem) ?? [];
-      list.push({ kind: "active", entry });
-      shortNameHits.set(stem, list);
-    }
+    addIdentityEntry(activeShortNameIdentities, stem, entry);
+    addIdentityEntry(activeShortNameIdentities, normalizeTerm(entry.title), entry);
   }
 
   const excludedNormRelPaths = new Set<string>();
-  const excludedShortNameCount = new Map<string, number>();
-  for (const rel of excludedRelPaths) {
-    const normPath = normalizeRelPathKey(rel);
+  const excludedShortNameIds = new Map<string, Set<string>>();
+  for (const excluded of excludedRelPaths) {
+    const relPath = typeof excluded === "string" ? excluded : excluded.relative_path;
+    const title = typeof excluded === "string" ? undefined : excluded.title;
+    const identityId = normalizeRelPathKey(relPath);
+    const normPath = identityId;
     if (byNormRelPath.has(normPath) || excludedNormRelPaths.has(normPath)) continue;
     excludedNormRelPaths.add(normPath);
-    const stem = stemOfRelPath(rel);
-    if (stem) {
-      excludedShortNameCount.set(stem, (excludedShortNameCount.get(stem) ?? 0) + 1);
-    }
+    const stem = stemOfRelPath(relPath);
+    addIdentityId(excludedShortNameIds, stem, identityId);
+    addIdentityId(excludedShortNameIds, normalizeTerm(title ?? ""), identityId);
   }
 
   return {
     byNormRelPath,
     excludedNormRelPaths,
-    shortNameHits,
-    excludedShortNameCount,
+    activeShortNameIdentities,
+    excludedShortNameIds,
     catalogComplete,
   };
 }
@@ -169,18 +188,29 @@ export function resolveDocumentLinkTarget(
     if (!catalog.catalogComplete) {
       return { ...unresolved, status: "ambiguous" };
     }
-    const stem = stemOfRelPath(link.target_path);
-    if (!stem) return unresolved;
-    const activeMatches = catalog.shortNameHits.get(stem) ?? [];
-    const excludedCount = catalog.excludedShortNameCount.get(stem) ?? 0;
-    const totalIdentities = activeMatches.length + excludedCount;
+    const shortName = stemOfRelPath(link.target_path);
+    if (!shortName) return unresolved;
+    const activeIdentityIds = new Set([
+      ...(catalog.activeShortNameIdentities.get(shortName)?.keys() ?? []),
+      ...(catalog.activeShortNameIdentities.get(normalizeTerm(link.target_path))?.keys() ?? []),
+    ]);
+    const excludedIdentityIds = new Set([
+      ...(catalog.excludedShortNameIds.get(shortName) ?? []),
+      ...(catalog.excludedShortNameIds.get(normalizeTerm(link.target_path)) ?? []),
+    ]);
+    const totalIdentities = activeIdentityIds.size + excludedIdentityIds.size;
     if (totalIdentities > 1) {
       return { ...unresolved, status: "ambiguous" };
     }
-    if (activeMatches.length !== 1) {
+    if (activeIdentityIds.size !== 1) {
       return unresolved;
     }
-    matched = activeMatches[0]!.entry;
+    matched =
+      catalog.activeShortNameIdentities.get(shortName)?.values().next().value ??
+      catalog.activeShortNameIdentities.get(normalizeTerm(link.target_path))?.values().next()
+        .value ??
+      null;
+    if (!matched) return unresolved;
   }
 
   const sub = resolveSubpath(matched, link);

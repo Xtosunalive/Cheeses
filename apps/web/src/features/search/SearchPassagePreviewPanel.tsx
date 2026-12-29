@@ -261,7 +261,7 @@ function PassageDocumentDetails({
 
 /**
  * 搜索页右侧「所在文档信息」只读预览栏：
- * - 左侧原段卡已承担正文、展开上下文与后续记录，右栏不再重复，统一复用数据源文档侧栏的只读信息
+ * - 左侧原段卡已承担正文、展开上下文与相关记录，右栏不再重复，统一复用数据源文档侧栏的只读信息
  *   （Obsidian 快捷操作、文档属性 Frontmatter、所属知识域、原文标签、本文概念）。
  */
 export function SearchPassagePreviewPanel({

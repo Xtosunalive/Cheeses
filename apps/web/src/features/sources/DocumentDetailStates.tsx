@@ -26,11 +26,21 @@ export function DocumentDetailLoadError({
   onReturnToMcpTest?: () => void;
 }) {
   const isNotFound = error instanceof ApiClientError && error.status === 404;
+  const isForbidden = error instanceof ApiClientError && error.status === 403;
 
   return (
     <div className="flex h-full items-center justify-center p-6">
       <Card className="w-full max-w-[420px] text-center">
-        {isNotFound ? (
+        {isForbidden ? (
+          <div className="space-y-3">
+            <p className="m-0">无权限查看该文档。</p>
+            <div className="flex items-center justify-center gap-2">
+              <Button size="small" onClick={onBackToOverview}>
+                返回文档总览
+              </Button>
+            </div>
+          </div>
+        ) : isNotFound ? (
           <div className="space-y-3">
             <p className="m-0">该文档不存在或已被自动移出文档库。</p>
             <div className="flex items-center justify-center gap-2">

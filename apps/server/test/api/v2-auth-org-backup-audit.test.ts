@@ -49,7 +49,7 @@ function buildTestHarness(authMode: "required" | "disabled_local_only" = "requir
     store,
     libraryId: "default",
   });
-  const auditChainService = new AuditChainService(auditChain);
+  const auditChainService = new AuditChainService(auditChain, store);
 
   const app = new Hono<AppEnv>();
   app.use("*", createAuthMiddleware(authStack));
@@ -73,7 +73,7 @@ function buildTestHarness(authMode: "required" | "disabled_local_only" = "requir
 
 describe("v2.0 M15 routes: auth / org / backup / audit", () => {
   it("handles bootstrap-owner, login/logout, RBAC 401/403, org sync, backup export/check, and audit verify", async () => {
-    const { app, collab, command } = buildTestHarness("required");
+    const { app, collab, command, auditChain } = buildTestHarness("required");
     await command.ensureDefaultOntologyFile();
 
     try {
@@ -175,6 +175,38 @@ describe("v2.0 M15 routes: auth / org / backup / audit", () => {
         ).status,
       ).toBe(403);
 
+      // 分级操作记录：Contributor 只看本人；Owner 看全库；AI 身份和匿名不可见。
+      auditChain.appendAndFlush({
+        actorUserId: contribUser.user_id,
+        actorRole: "contributor",
+        actionId: "concept.update_l1",
+        riskTier: "L1",
+        targetRef: "c-own",
+        outcome: "ok",
+        detailSummary: "本人操作",
+      });
+      auditChain.appendAndFlush({
+        actorUserId: "u-other",
+        actorRole: "contributor",
+        actionId: "concept.update_l1",
+        riskTier: "L1",
+        targetRef: "c-other",
+        outcome: "ok",
+        detailSummary: "他人操作",
+      });
+      const contributorEntries = await app.request(`${API_PATHS.AUDIT_ENTRIES}?limit=50`, {
+        headers: { cookie: contribCookie },
+      });
+      expect(contributorEntries.status).toBe(200);
+      const contributorAudit = (await contributorEntries.json()) as {
+        items: Array<{ actor_user_id: string }>;
+        scope: string;
+      };
+      expect(contributorAudit.scope).toBe("actor_only");
+      expect(contributorAudit.items.map((item) => item.actor_user_id)).toEqual([
+        contribUser.user_id,
+      ]);
+
       // Owner 导出备份并 pre-check
       const exportRes = await app.request(API_PATHS.BACKUP_EXPORT, {
         method: "POST",
@@ -217,6 +249,19 @@ describe("v2.0 M15 routes: auth / org / backup / audit", () => {
       const verifyJson = (await verifyRes.json()) as { valid: boolean; total_entries: number };
       expect(verifyJson.valid).toBe(true);
       expect(verifyJson.total_entries).toBeGreaterThanOrEqual(3);
+
+      const ownerEntriesRes = await app.request(`${API_PATHS.AUDIT_ENTRIES}?limit=50`, {
+        headers: { cookie: ownerCookie },
+      });
+      expect(ownerEntriesRes.status).toBe(200);
+      const ownerAudit = (await ownerEntriesRes.json()) as {
+        total: number;
+        scope: string;
+        items: Array<{ actor_user_id: string }>;
+      };
+      expect(ownerAudit.scope).toBe("owner_all");
+      expect(ownerAudit.total).toBeGreaterThanOrEqual(2);
+      expect(ownerAudit.items.some((item) => item.actor_user_id === "u-other")).toBe(true);
 
       // 登出后原 Cookie 失效
       await app.request(API_PATHS.AUTH_LOGOUT, {

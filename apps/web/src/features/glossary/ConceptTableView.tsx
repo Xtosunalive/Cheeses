@@ -1,4 +1,5 @@
 import { QueryErrorState } from "@/components/shell/QueryErrorState";
+import { annotateDuplicateConceptNames } from "@/lib/concept-identity";
 import type { ConceptCard, ConceptTypeDef } from "@cheeses/shared";
 import { Card, Select, Spin, Table, Typography, theme } from "antd";
 import type { ColumnsType } from "antd/es/table";
@@ -139,9 +140,10 @@ export function ConceptTableView({
     () => buildTypeFilterOptions(conceptTypes, items),
     [conceptTypes, items],
   );
+  const displayItems = useMemo(() => annotateDuplicateConceptNames(items), [items]);
   const filteredItems = useMemo(
-    () => filterConceptsByType(items, selectedType),
-    [items, selectedType],
+    () => filterConceptsByType(displayItems, selectedType),
+    [displayItems, selectedType],
   );
   const columns = useMemo(
     () => buildConceptTableColumns({ typeLabelByKey, resolvedDomainNames }),

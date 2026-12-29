@@ -301,7 +301,7 @@ describe("SPEC M15 settings panels (AC-R15-01~03 / AC-R20-01 / 剧本 17-18)", (
     await screen.findByTestId("settings-forbidden");
     expect(screen.queryByTestId("settings-menu-org")).toBeNull();
     expect(screen.queryByTestId("settings-menu-backup")).toBeNull();
-    expect(screen.queryByTestId("settings-menu-logs")).toBeNull();
+    expect(screen.getByTestId("settings-menu-logs")).not.toBeNull();
     expect(screen.queryByTestId("settings-menu-zones")).toBeNull();
     expect(apiClient.listOrgUsers).not.toHaveBeenCalled();
   });

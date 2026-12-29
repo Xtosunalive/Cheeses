@@ -28,8 +28,11 @@ export function getDocumentDetailCore(
   ifMatch?: string,
 ): DocumentDetailResponse {
   const runtimeDoc = store.getDocumentById(id);
-  if (!runtimeDoc || !canActorSeeAuthor(auth, runtimeDoc.document.author_user_id)) {
+  if (!runtimeDoc) {
     throw new CheesesError(404, "NOT_FOUND", "未找到对应的原始文档。");
+  }
+  if (!canActorSeeAuthor(auth, runtimeDoc.document.author_user_id)) {
+    throw new CheesesError(403, "ROLE_FORBIDDEN", "无权限查看该文档。");
   }
 
   if (

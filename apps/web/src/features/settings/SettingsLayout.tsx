@@ -58,7 +58,6 @@ const PANEL_META: ReadonlyArray<{
     key: "logs",
     label: "运行日志",
     testId: "settings-menu-logs",
-    ownerOnly: true,
   },
 ];
 

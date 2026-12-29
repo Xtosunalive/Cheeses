@@ -1,3 +1,4 @@
+import { annotateDuplicateConceptNames } from "@/lib/concept-identity";
 import type { GraphEdge, GraphNode } from "@cheeses/shared";
 import { type PositionedNode, type RenderedEdge, truncateLabel } from "./graph-geometry";
 
@@ -97,6 +98,10 @@ export function computeGraphHighlight(
     }
   }
   return { nodeIds, edgeIds };
+}
+
+export function annotateDuplicateGraphNodeNames(nodes: readonly GraphNode[]): GraphNode[] {
+  return annotateDuplicateConceptNames(nodes);
 }
 
 function computeEdgeLabelBox(displayName: string, labelX: number, labelY: number) {

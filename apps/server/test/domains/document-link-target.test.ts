@@ -75,6 +75,33 @@ describe("document-link-target (M36 / VAL-18 / VAL-19)", () => {
     );
   });
 
+  it("resolves bare wikilinks by unique frontmatter title and keeps title collisions ambiguous", () => {
+    const guide = makeEntry("doc-guide", "ops/2026-guide.md", "灰度发布手册");
+    const handbook = makeEntry("doc-handbook", "ops/handbook.md", "发布手册");
+    const titleLink = extractDocumentLinks("按标题打开 [[灰度发布手册]]").links[0]!;
+    const duplicateTitleLink = extractDocumentLinks("同名标题 [[发布手册]]").links[0]!;
+
+    const uniqueCatalog = buildLinkTargetCatalog([guide, handbook]);
+    expect(resolveDocumentLinkTarget("notes/a.md", titleLink, uniqueCatalog)).toMatchObject({
+      status: "resolved",
+      target_document_id: "doc-guide",
+    });
+
+    const duplicate = makeEntry("doc-duplicate", "ops/another.md", "发布手册");
+    const duplicateCatalog = buildLinkTargetCatalog([guide, handbook, duplicate]);
+    expect(
+      resolveDocumentLinkTarget("notes/a.md", duplicateTitleLink, duplicateCatalog).status,
+    ).toBe("ambiguous");
+
+    const excludedTitle = buildLinkTargetCatalog(
+      [guide],
+      [{ relative_path: "archive/handbook.md", title: "灰度发布手册" }],
+    );
+    expect(resolveDocumentLinkTarget("notes/a.md", titleLink, excludedTitle).status).toBe(
+      "ambiguous",
+    );
+  });
+
   it("resolves heading and block subpaths and marks target_subpath_missing without guessing", () => {
     const target = makeEntry(
       "doc-t",
