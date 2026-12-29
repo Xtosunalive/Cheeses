@@ -8,7 +8,11 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen } from "@testing-library/react";
 import { App as AntApp } from "antd";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { annotateDuplicateConceptNames, conceptDisplayName } from "../src/lib/concept-identity";
+import {
+  annotateDuplicateConceptGroups,
+  annotateDuplicateConceptNames,
+  conceptDisplayName,
+} from "../src/lib/concept-identity";
 import { createInteractiveQueryClient, setupDomShims } from "./helpers/ui-test-utils";
 
 function makeNode(id: string, name: string, notePath: string): GraphNode {
@@ -100,6 +104,28 @@ describe("walkthrough display defects", () => {
     expect(conceptDisplayName({ name: "Kafka", note_path: "concepts/Kafka-1a2b3c.md" }, 1)).toBe(
       "Kafka",
     );
+  });
+
+  it("counts duplicate concept names across grouped views", () => {
+    const groups = [
+      {
+        key: "type-a",
+        label: "流程",
+        count: 1,
+        items: [{ id: "a", name: "灰度发布", note_path: "concepts/灰度发布-de226261.md" }],
+      },
+      {
+        key: "type-b",
+        label: "发布",
+        count: 1,
+        items: [{ id: "b", name: "灰度发布", note_path: "concepts/灰度发布-1234ab.md" }],
+      },
+    ];
+
+    expect(annotateDuplicateConceptGroups(groups).map((group) => group.items[0]?.name)).toEqual([
+      "灰度发布·de226261",
+      "灰度发布·1234ab",
+    ]);
   });
 
   it("renders unresolved wikilinks as an explicit missing-target state", () => {

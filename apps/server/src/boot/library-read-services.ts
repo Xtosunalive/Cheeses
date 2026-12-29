@@ -116,6 +116,7 @@ export function createLibraryReadServices(deps: {
     store,
     localSecurity,
     piiGuard: ai.piiGuard,
+    ai,
     libraryId,
   });
   documents.addAfterScanCallback({

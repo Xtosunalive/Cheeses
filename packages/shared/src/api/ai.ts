@@ -28,6 +28,8 @@ export const AiStatusResponseSchema = z.strictObject({
   ai_models_config: AiModelsConfigViewSchema.optional(),
   last_run: AiLastRunSummarySchema.nullable(),
   pending_delta_docs_count: z.number().int().min(0),
+  /** 与当前文档、原段或隐私策略不一致的旧摘要覆盖文档数。 */
+  stale_summary_docs_count: z.number().int().min(0).optional(),
   /** ADR-083：三态水位中因 PII 策略 `skip_document` 跳过且当前策略未变的文档数（不占待扫描计数）。 */
   pii_skipped_docs_count: z.number().int().min(0).optional(),
   authorized_docs_count: z.number().int().min(0).optional(),
