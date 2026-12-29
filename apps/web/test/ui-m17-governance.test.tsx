@@ -7,7 +7,7 @@ import {
   ProposalsInboxView,
 } from "@/features/governance";
 import { apiClient } from "@/lib/api-client";
-import { useChangesPoller } from "@/lib/changes-poller";
+import { CHANGES_POLL_INTERVAL_MS, useChangesPoller } from "@/lib/changes-poller";
 import { ToastApiBinding } from "@/lib/toast";
 import type {
   ChangeProposal,
@@ -250,6 +250,33 @@ describe("v2.0 M17 协同治理与增量轮询前端单测", () => {
       });
       expect(onCreated).toHaveBeenCalledWith(BASE_PROPOSAL);
     });
+  });
+
+  it("changes-poller 默认 1500ms 轮询外部变更", async () => {
+    vi.useFakeTimers();
+    vi.mocked(apiClient.fetchChangesSince)
+      .mockResolvedValueOnce({ cursor: 0, latest_cursor: 10, changes: [] })
+      .mockResolvedValueOnce({ cursor: 10, latest_cursor: 10, changes: [] });
+
+    function DefaultPollerHarness() {
+      useChangesPoller({ isDirty: () => false });
+      return null;
+    }
+
+    try {
+      renderWithProviders(<DefaultPollerHarness />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(apiClient.fetchChangesSince).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(CHANGES_POLL_INTERVAL_MS);
+      });
+      expect(apiClient.fetchChangesSince).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("changes-poller 在脏表单态不覆盖用户输入，仅展示远端变更刷新提示条", async () => {

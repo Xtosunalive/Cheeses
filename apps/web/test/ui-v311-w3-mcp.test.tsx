@@ -94,6 +94,15 @@ describe("v3.11 W3 McpAuditLogsCard & McpQuickConnectCard", () => {
     expect(cliBlock.textContent).toContain("claude mcp add --transport http cheeses");
     expect(cliBlock.textContent).not.toContain("secret-do-not-render");
     expect(screen.getByTestId("btn-copy-mcp-connect")).toBeTruthy();
+    expect(screen.getByTestId("mcp-quick-connect-summary").textContent).toContain(
+      "HTTP 与 CLI 复用 127.0.0.1:4321",
+    );
+    expect(screen.getByTestId("mcp-quick-connect-summary").textContent).toContain(
+      "已开放概念 2 个",
+    );
+    expect(screen.getByTestId("mcp-quick-connect-summary").textContent).toContain(
+      "排除目录始终隐藏",
+    );
 
     fireEvent.click(screen.getByRole("radio", { name: "通用 JSON" }));
     const jsonBlock = screen.getByTestId("mcp-quick-connect-json");

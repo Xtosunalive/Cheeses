@@ -68,6 +68,20 @@ describe("v3.12 W2 (#244): 原文页与 404 错误态独立「返回检索测试
   });
 
   describe("DocumentDetailLoadError", () => {
+    it("403 态说明当前可见范围并给出归属调整动作", () => {
+      render(
+        <DocumentDetailLoadError
+          error={new ApiClientError(403, "ROLE_FORBIDDEN", "无权限查看该文档。")}
+          onRetry={vi.fn()}
+          onBackToOverview={vi.fn()}
+        />,
+      );
+
+      expect(screen.getByText(/该文档不在你的可见范围内/)).toBeTruthy();
+      expect(screen.getByText(/本人名下文档/)).toBeTruthy();
+      expect(screen.getByText(/联系系统所有者调整归属/)).toBeTruthy();
+    });
+
     it("404 态：未传 onReturnToMcpTest 时不渲染 btn-return-mcp-test 且保留返回文档总览", async () => {
       const user = userEvent.setup();
       const onBackToOverview = vi.fn();
