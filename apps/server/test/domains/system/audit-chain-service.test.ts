@@ -21,6 +21,7 @@ function entry(targetRef: string, actorUserId: string) {
 }
 
 const rows = [
+  entry("later-invisible", "someone-else"),
   entry("concept-domain-a", "steward-1"),
   entry("concept-domain-b", "steward-1"),
   entry("concept-domain-a", "contributor-1"),
@@ -37,7 +38,7 @@ const store = {
 };
 
 const service = new AuditChainService(
-  { listEntries: () => rows } as unknown as AuditChainManager,
+  { listAllEntries: () => rows } as unknown as AuditChainManager,
   store as unknown as ReadModelStore,
 );
 
@@ -69,7 +70,7 @@ describe("AuditChainService role-scoped operation entries", () => {
   it("shows all entries to Owner, own domain entries to Steward, and own actions to Contributor", () => {
     expect(service.listOperationEntries({ limit: 50 }, owner)).toMatchObject({
       scope: "owner_all",
-      total: 4,
+      total: 5,
     });
 
     const stewardView = service.listOperationEntries({ limit: 50 }, steward);
@@ -84,5 +85,11 @@ describe("AuditChainService role-scoped operation entries", () => {
     expect(contributorView.items.every((item) => item.actor_user_id === "contributor-1")).toBe(
       true,
     );
+  });
+
+  it("filters by role before applying the page limit", () => {
+    const contributorView = service.listOperationEntries({ limit: 1 }, contributor);
+    expect(contributorView.total).toBe(2);
+    expect(contributorView.items.map((item) => item.target_ref)).toEqual(["concept-domain-a"]);
   });
 });

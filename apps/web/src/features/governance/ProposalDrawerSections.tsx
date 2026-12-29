@@ -190,7 +190,7 @@ export function ProposalDiffSection({
           >
             <Typography.Text strong>本次改动</Typography.Text>
             <div className="micro" style={{ color: token.colorTextSecondary }}>
-              来源：申请时基线 {proposal.base_file_sha256.slice(0, 8)}
+              来源：提交时已核对内容基线
               {proposal.conflict_fields.length > 0 ? "（当前内容已有并发变化）" : ""}
             </div>
             <div className="micro" style={{ color: token.colorTextSecondary }}>

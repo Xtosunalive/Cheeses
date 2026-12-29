@@ -32,6 +32,7 @@ export interface CertifiedDetailMainSectionsProps {
   formError: string | null;
   form: FormInstance<ConceptEditFormValues>;
   knownPropertyKeys: string[];
+  duplicateNameCount?: number;
   removedEvidenceKeys: string[];
   reloadNonce?: number;
   onSyncDirty: () => void;
@@ -157,6 +158,7 @@ export function CertifiedDetailMainSections({
   formError,
   form,
   knownPropertyKeys,
+  duplicateNameCount = 1,
   removedEvidenceKeys,
   reloadNonce = 0,
   onSyncDirty,
@@ -276,7 +278,9 @@ export function CertifiedDetailMainSections({
       data-testid="certified-concept-detail"
       data-mode={editMode ? "edit" : "read"}
     >
-      {mode === "page" ? <SemanticPageTitle title={conceptDisplayName(data.concept)} /> : null}
+      {mode === "page" ? (
+        <SemanticPageTitle title={conceptDisplayName(data.concept, duplicateNameCount)} />
+      ) : null}
       {isInvalid && data.format_error ? (
         <FormatErrorBanner formatError={data.format_error} />
       ) : null}
@@ -284,7 +288,7 @@ export function CertifiedDetailMainSections({
       <ConceptDetailHeaderBar
         variant={mode}
         editMode={editMode}
-        conceptName={conceptDisplayName(data.concept)}
+        conceptName={conceptDisplayName(data.concept, duplicateNameCount)}
         certification={data.concept.certification}
         formatStatus={data.concept.format_status}
         piiTagged={data.pii_tagged}

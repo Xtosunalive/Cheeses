@@ -349,15 +349,14 @@ export class AuditChainManager {
     };
   }
 
-  listEntries(limit: number): AuditEntryRow[] {
+  listAllEntries(): AuditEntryRow[] {
     return this.db
       .prepare(
         `SELECT seq, actor_user_id, actor_role, action_id, risk_tier,
                 target_ref, outcome, detail_summary, created_at
          FROM hash_audit_entries
-         ORDER BY seq DESC
-         LIMIT ?`,
+         ORDER BY seq DESC`,
       )
-      .all(limit) as AuditEntryRow[];
+      .all() as AuditEntryRow[];
   }
 }

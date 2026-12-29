@@ -18,6 +18,24 @@ const OPERATION_LABELS: Record<string, string> = {
   "proposal.approved": "批准变更申请",
   "proposal.rejected": "驳回变更申请",
   "proposal.withdrawn": "撤回变更申请",
+  "governance.proposal_create": "提交变更申请",
+  "governance.proposal_approve": "批准变更申请",
+  "governance.proposal_reject": "驳回变更申请",
+  "governance.proposal_withdraw": "撤回变更申请",
+  "alias_glossary.create": "新增别名词典",
+  "alias_glossary.update": "更新别名词典",
+  "alias_glossary.delete": "删除别名词典",
+  "auth.bootstrap_owner": "初始化所有者",
+  "backup.export": "导出备份",
+  "backup.restore": "执行恢复",
+  "document.owner_read_private": "读取私有文档",
+  "mcp.token_create": "创建 MCP 令牌",
+  "mcp.token_revoke": "吊销 MCP 令牌",
+  "mcp.token_rotate": "轮换 MCP 令牌",
+  "org.account.create": "新增成员账号",
+  "org.account.update": "更新成员账号",
+  "org.sync": "同步组织目录",
+  "relation.auto_clean": "清理失效关系",
 };
 
 const AUDIT_SCOPE_LABELS: Record<AuditEntriesResponse["scope"], string> = {
@@ -32,6 +50,10 @@ const RISK_TIER_LABELS: Record<AuditOperationEntry["risk_tier"], string> = {
   L3: "高风险",
 };
 
+function formatOperationLabel(actionId: string): string {
+  return OPERATION_LABELS[actionId] ?? "系统操作";
+}
+
 function AuditOperationRow({ item }: { item: AuditOperationEntry }) {
   const { displayAuthor } = useAuthorDisplay();
   return (
@@ -45,7 +67,7 @@ function AuditOperationRow({ item }: { item: AuditOperationEntry }) {
             />
             <Tag style={{ marginInlineEnd: 0 }}>{RISK_TIER_LABELS[item.risk_tier]}</Tag>
             <Typography.Text className="min-w-0 truncate">
-              {OPERATION_LABELS[item.action_id] ?? item.action_id}
+              {formatOperationLabel(item.action_id)}
             </Typography.Text>
           </Space>
           <Typography.Text type="secondary" className="tabular-nums">

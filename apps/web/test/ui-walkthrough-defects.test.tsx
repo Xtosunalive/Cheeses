@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { ProposalReviewDrawer } from "@/features/governance";
 import { annotateDuplicateGraphNodeNames } from "@/features/graph/graph-canvas-helpers";
-import { buildBackupRestoreRiskText } from "@/features/settings/BackupRestorePanel";
+import { buildBackupRestoreRiskText } from "@/features/settings/BackupRestoreCheckResult";
 import { renderUnresolvedWikilinkPill } from "@/features/sources/wikilink-pill-primitives";
 import type { ChangeProposal, DocumentResolvedLink, GraphNode } from "@cheeses/shared";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -96,7 +96,10 @@ describe("walkthrough display defects", () => {
       "灰度发布·de226261",
       "灰度发布·1234ab",
     ]);
-    expect(conceptDisplayName(items[0]!)).toBe("灰度发布·de226261");
+    expect(conceptDisplayName(items[0]!, 2)).toBe("灰度发布·de226261");
+    expect(conceptDisplayName({ name: "Kafka", note_path: "concepts/Kafka-1a2b3c.md" }, 1)).toBe(
+      "Kafka",
+    );
   });
 
   it("renders unresolved wikilinks as an explicit missing-target state", () => {
@@ -133,7 +136,7 @@ describe("walkthrough display defects", () => {
 
     const drawer = screen.getByTestId("proposal-review-drawer");
     expect(screen.getByTestId("proposal-change-summary").textContent).toContain(
-      "申请时基线 a1b2c3d4",
+      "提交时已核对内容基线",
     );
     expect(screen.getByTestId("proposal-change-summary").textContent).toContain("字段：简介");
     expect(screen.queryByTestId("proposal-no-field-changes")).toBeNull();

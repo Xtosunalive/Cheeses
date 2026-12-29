@@ -20,6 +20,7 @@ import {
   buildCertifiedConceptUpdatePayload,
   buildConflictContextFromError,
 } from "./certified-concept-payload";
+import { useConceptListBasics } from "./useConceptListBasics";
 
 export function useCertifiedConceptEditor(
   conceptId: string,
@@ -49,11 +50,10 @@ export function useCertifiedConceptEditor(
   const snapshotRef = useRef("");
   const data = detailQuery.data;
 
-  const knownKeysQuery = useQuery({
-    queryKey: queryKeys.concepts({ status: "all" }),
-    queryFn: () => apiClient.listConcepts({ status: "all" }),
-    enabled: editMode,
-  });
+  const { conceptListQuery: knownKeysQuery, duplicateNameCount } = useConceptListBasics(
+    data?.concept.name,
+    editMode,
+  );
 
   useEffect(() => {
     if (detailQuery.data) onTitleResolved?.(detailQuery.data.concept.name);
@@ -194,6 +194,7 @@ export function useCertifiedConceptEditor(
   return {
     detailQuery,
     data,
+    duplicateNameCount,
     form,
     editMode,
     dirty,

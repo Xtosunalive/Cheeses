@@ -142,6 +142,17 @@ const AUDIT_ENTRIES: AuditEntriesResponse = {
       detail_summary: "更新概念",
       created_at: "2026-12-29T10:00:00Z",
     },
+    {
+      seq: 3,
+      actor_user_id: "u-owner",
+      actor_role: "owner",
+      action_id: "internal.new_action",
+      risk_tier: "L2",
+      target_ref: "target",
+      outcome: "ok",
+      detail_summary: "未登记操作",
+      created_at: "2026-12-29T09:00:00Z",
+    },
   ],
   total: 1,
   scope: "owner_all",
@@ -290,8 +301,10 @@ describe("SPEC settings → 模型 & 运行日志 independent panels (ADR-054①
 
     // ADR-067：sync 条目只归「文件同步」卡，AI 条目只归「AI 审计」卡
     const operationItems = await within(logsPanel).findAllByTestId("audit-operation-item");
-    expect(operationItems).toHaveLength(1);
+    expect(operationItems).toHaveLength(2);
     expect(operationItems[0]?.textContent).toContain("更新概念");
+    expect(operationItems[1]?.textContent).toContain("系统操作");
+    expect(operationItems[1]?.textContent).not.toContain("internal.new_action");
     const syncCard = within(logsPanel).getByTestId("audit-sync-card");
     const syncItems = await within(syncCard).findAllByTestId("audit-log-item");
     expect(syncItems).toHaveLength(1);

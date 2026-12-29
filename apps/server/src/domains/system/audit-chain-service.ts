@@ -25,7 +25,7 @@ export class AuditChainService {
     if (auth.kind !== "user") {
       throw new CheesesError(403, "ROLE_FORBIDDEN", "仅工作台成员可查看操作记录。");
     }
-    const rows = this.auditChain.listEntries(query.limit ?? 50);
+    const rows = this.auditChain.listAllEntries();
     const isOwner = auth.system_role === "owner";
     const isSteward = auth.steward_domain_ids.length > 0;
     const visible = rows.filter((row): row is typeof row & { risk_tier: "L1" | "L2" | "L3" } => {
@@ -39,7 +39,7 @@ export class AuditChainService {
       );
     });
     return {
-      items: visible,
+      items: visible.slice(0, query.limit ?? 50),
       total: visible.length,
       scope: isOwner ? "owner_all" : isSteward ? "steward_domains" : "actor_only",
     };

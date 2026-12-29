@@ -3,16 +3,19 @@ function conceptShortIdFromPath(notePath: string): string | null {
   return /-([0-9a-f]{6,12})\.md$/i.exec(fileName)?.[1] ?? null;
 }
 
-export function conceptDisplayName(item: {
-  readonly name: string;
-  readonly note_path: string;
-}): string {
-  return formatConceptIdentity(item.name, item.note_path);
+export function conceptDisplayName(
+  item: {
+    readonly name: string;
+    readonly note_path: string;
+  },
+  duplicateNameCount = 1,
+): string {
+  return formatConceptIdentity(item.name, item.note_path, duplicateNameCount);
 }
 
-function formatConceptIdentity(name: string, notePath: string): string {
+function formatConceptIdentity(name: string, notePath: string, duplicateNameCount: number): string {
   const shortId = conceptShortIdFromPath(notePath);
-  return shortId ? `${name}·${shortId}` : name;
+  return shortId && duplicateNameCount > 1 ? `${name}·${shortId}` : name;
 }
 
 export function annotateDuplicateConceptNames<
@@ -24,8 +27,11 @@ export function annotateDuplicateConceptNames<
   }
 
   return items.map((item) => {
-    if ((nameCounts.get(item.name) ?? 0) < 2) return item;
-    const shortId = conceptShortIdFromPath(item.note_path);
-    return shortId ? { ...item, name: `${item.name}·${shortId}` } : item;
+    const displayName = formatConceptIdentity(
+      item.name,
+      item.note_path,
+      nameCounts.get(item.name) ?? 1,
+    );
+    return displayName === item.name ? item : { ...item, name: displayName };
   });
 }
