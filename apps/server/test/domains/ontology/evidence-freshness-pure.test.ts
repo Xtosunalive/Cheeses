@@ -195,8 +195,9 @@ describe("evidence-freshness-pure: duplicates / rewrite / aggregation (ADR-134)"
     ]);
     expect(dup1.status).toBe("source_changed");
     expect(dup1.resolvedLocator).toBeUndefined();
-    expect(dup1.diff?.current_locator).toBe("L3");
-    expect(dup1.diff?.current_excerpt).toBe("中间行");
+    expect(dup1.diff?.current_locator).toBeNull();
+    expect(dup1.diff?.current_excerpt).toBeNull();
+    expect(dup1.diff?.current_content_hash).toBe("hash-v2");
 
     // Level 2 duplicate
     const dup2 = evaluateChanged({ ...BASE_EV, excerpt: "单一串行队列" }, [

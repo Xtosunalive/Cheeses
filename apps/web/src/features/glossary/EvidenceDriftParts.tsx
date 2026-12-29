@@ -81,9 +81,11 @@ export function SourceDeletedNotice({ onEnterEdit }: { readonly onEnterEdit?: ()
 export function DriftDiffColumns({
   storedText,
   currentText,
+  unresolvedText = "目标行暂无文本，请打开原文核对。",
 }: {
   readonly storedText: string;
   readonly currentText: string | null;
+  readonly unresolvedText?: string;
 }) {
   const { token } = theme.useToken();
   const cardStyle = {
@@ -113,7 +115,7 @@ export function DriftDiffColumns({
           style={{ color: currentText ? token.colorText : token.colorTextTertiary }}
           data-testid="evidence-drift-current"
         >
-          {currentText ?? "目标行暂无文本，请打开原文核对。"}
+          {currentText ?? unresolvedText}
         </Typography.Text>
       </div>
     </div>

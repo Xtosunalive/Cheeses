@@ -174,6 +174,7 @@ export function CertifiedDetailMainSections({
   onOpenInGraph,
 }: CertifiedDetailMainSectionsProps) {
   const [activeTab, setActiveTab] = useState("overview");
+  const freeBodyMarkdown = data.free_body_markdown?.replace(/^##\s+说明与思考\s*(\r?\n)?/, "");
 
   const handleEnterEdit = () => {
     setActiveTab("overview");
@@ -259,10 +260,10 @@ export function CertifiedDetailMainSections({
         />
       ) : null}
 
-      {data.free_body_markdown?.trim() ? (
+      {freeBodyMarkdown?.trim() ? (
         <section className="space-y-2" data-testid="free-body-readonly">
           <DetailSectionLabel label="说明与思考" />
-          <div className="whitespace-pre-wrap">{data.free_body_markdown}</div>
+          <div className="whitespace-pre-wrap">{freeBodyMarkdown}</div>
         </section>
       ) : null}
     </div>

@@ -42,6 +42,19 @@ function isSourceHashConflict(err: ApiClientError): boolean {
   );
 }
 
+function resolveDriftProjection(evidence: EvidenceWithStatus) {
+  const driftDiff = evidence.drift_diff;
+  const targetLocator = driftDiff?.current_locator ?? evidence.locator;
+  return {
+    storedText: driftDiff?.stored_excerpt ?? evidence.excerpt,
+    currentText: driftDiff?.current_excerpt ?? null,
+    targetLocator,
+    unresolvedTarget: (driftDiff?.current_locator ?? null) === null,
+    lineNo: parseEvidenceLineNo(targetLocator),
+    currentSourceHash: driftDiff?.current_content_hash ?? null,
+  };
+}
+
 /**
  * 概念详情「概览 → 来源证据」原地对照与基线同步卡（v3.11 ADR-133 / UI-R6-03）：
  * - `source_changed`：双列展示「原引用内容 / 当前原文」+「同步引用」（L1 确定性同步）
@@ -79,14 +92,10 @@ export function EvidenceDriftDiffBox({ evidence, context }: EvidenceDriftDiffBox
     return <SourceDeletedNotice onEnterEdit={context.onEnterEdit} />;
   }
 
-  const storedText = evidence.drift_diff?.stored_excerpt ?? evidence.excerpt;
-  const currentText = evidence.drift_diff?.current_excerpt ?? null;
-  const targetLocator = evidence.drift_diff?.current_locator ?? evidence.locator;
-  const lineNo = parseEvidenceLineNo(targetLocator);
-  const currentSourceHash = evidence.drift_diff?.current_content_hash ?? null;
+  const drift = resolveDriftProjection(evidence);
 
   const executeRefresh = async () => {
-    if (!currentSourceHash) {
+    if (!drift.currentSourceHash) {
       message.warning("缺少当前来源文档版本信息，请先刷新页面后再试");
       return;
     }
@@ -95,9 +104,9 @@ export function EvidenceDriftDiffBox({ evidence, context }: EvidenceDriftDiffBox
       await refreshConceptEvidence(context.conceptId, {
         document_id: evidence.document_id,
         locator: evidence.locator,
-        ...(targetLocator !== evidence.locator ? { new_locator: targetLocator } : {}),
+        ...(drift.targetLocator !== evidence.locator ? { new_locator: drift.targetLocator } : {}),
         expected_file_sha256: context.fileSha256,
-        expected_source_content_hash: currentSourceHash,
+        expected_source_content_hash: drift.currentSourceHash,
       });
       setSuggestedSummary(null);
       await invalidateConceptCaches();
@@ -136,14 +145,14 @@ export function EvidenceDriftDiffBox({ evidence, context }: EvidenceDriftDiffBox
   };
 
   const executeGenerateSummary = async () => {
-    if (!lineNo) {
+    if (!drift.lineNo) {
       message.warning("该条引用缺少有效行号，无法生成建议简介");
       return;
     }
     setGeneratingSummary(true);
     try {
       const res = await v38ApiClient.generateDocumentSummaryAtLine(evidence.document_id, {
-        line: lineNo,
+        line: drift.lineNo,
         force: true,
       });
       const text = res.l0?.trim();
@@ -222,13 +231,21 @@ export function EvidenceDriftDiffBox({ evidence, context }: EvidenceDriftDiffBox
         generatingSummary={generatingSummary}
         refreshing={refreshing}
         applyingSummary={applyingSummary}
-        canGenerate={Boolean(lineNo)}
-        canSync={Boolean(currentText?.trim() && currentSourceHash)}
+        canGenerate={Boolean(drift.lineNo)}
+        canSync={Boolean(drift.currentText?.trim() && drift.currentSourceHash)}
         onGenerate={handleGenerateSummary}
         onSync={handleRefresh}
       />
 
-      <DriftDiffColumns storedText={storedText} currentText={currentText} />
+      <DriftDiffColumns
+        storedText={drift.storedText}
+        currentText={drift.currentText}
+        unresolvedText={
+          drift.unresolvedTarget
+            ? "原文无法唯一匹配，请打开原文核对后再更新引用。"
+            : "目标行暂无文本，请打开原文核对。"
+        }
+      />
 
       {suggestedSummary !== null ? (
         <SuggestedSummaryDraftBox
