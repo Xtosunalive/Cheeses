@@ -75,6 +75,7 @@ export function CertifiedConceptDetail({
       deleteRelationPending={editor.deleteRelationMutation.isPending}
       formError={editor.formError}
       form={editor.form}
+      duplicateNameCount={editor.duplicateNameCount}
       knownPropertyKeys={editor.knownKeysQuery.data?.known_property_keys ?? []}
       removedEvidenceKeys={editor.removedEvidenceKeys}
       reloadNonce={editor.reloadNonce}

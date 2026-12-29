@@ -132,7 +132,7 @@ describe("v3.6 passages UI helpers and components", () => {
     render(<SearchPassageCard passage={passage} onOpenDocument={vi.fn()} />);
     expect(screen.getByText("分散")).toBeTruthy();
     expect(screen.getByText("日期未知")).toBeTruthy();
-    expect(screen.getByText("后续记录 1")).toBeTruthy();
+    expect(screen.getByText("相关记录 1")).toBeTruthy();
 
     await user.click(screen.getByTestId("passage-toggle-followups-p-1"));
     await waitFor(() => {
@@ -308,7 +308,7 @@ describe("v3.6 passages UI helpers and components", () => {
       expect(screen.getByText("Redis 内存治理")).toBeTruthy();
       expect(screen.getByText("缓存碎片")).toBeTruthy();
     });
-    // 搜索右栏保持只读且不重复展开上下文/后续记录
+    // 搜索右栏保持只读且不重复展开上下文/相关记录
     expect(screen.queryByTestId("btn-mount-document-domain")).toBeNull();
     expect(screen.queryByTestId("passage-preview-more-context")).toBeNull();
     expect(screen.queryByTestId("passage-followups-empty")).toBeNull();
@@ -372,7 +372,7 @@ describe("v3.6 passages UI helpers and components", () => {
         onOpenConcept={vi.fn()}
       />,
     );
-    expect(screen.getByText("选择左侧任意原段查看上下文与后续记录。")).toBeTruthy();
+    expect(screen.getByText("选择左侧任意原段查看上下文与相关记录。")).toBeTruthy();
 
     rerender(
       <SearchConceptPreviewPanel

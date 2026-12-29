@@ -1,4 +1,5 @@
 import { ConceptGroupCard } from "@/features/glossary/ConceptGroupCard";
+import { annotateDuplicateConceptNames } from "@/lib/concept-identity";
 import type { ConceptCard, ConceptGroup, ConceptGroupJump } from "@cheeses/shared";
 import { Pagination, theme } from "antd";
 import type { ConceptOverviewGroupBy } from "./concept-overview-layout";
@@ -45,9 +46,13 @@ export function ConceptGroupGrid({
   onJump,
 }: ConceptGroupGridProps) {
   const { token } = theme.useToken();
+  const disambiguatedGroups = groups.map((group) => ({
+    ...group,
+    items: annotateDuplicateConceptNames(group.items),
+  }));
   const paged = Number.isFinite(pageSize)
-    ? groups.slice((page - 1) * pageSize, page * pageSize)
-    : groups;
+    ? disambiguatedGroups.slice((page - 1) * pageSize, page * pageSize)
+    : disambiguatedGroups;
   const pages = Number.isFinite(pageSize) ? Math.max(1, Math.ceil(groups.length / pageSize)) : 1;
 
   return (

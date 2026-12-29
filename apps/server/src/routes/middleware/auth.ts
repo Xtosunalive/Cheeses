@@ -26,6 +26,9 @@ const OWNER_WRITE_PREFIXES = ["/api/domains", "/api/org", "/api/libraries"] as c
 const OWNER_ALL_PREFIXES = ["/api/mcp/", "/api/settings", "/api/audit", "/api/backup"] as const;
 
 function isOwnerOnlyEndpoint(method: string, reqPath: string): boolean {
+  if (method === "GET" && reqPath === API_PATHS.AUDIT_ENTRIES) {
+    return false;
+  }
   if (OWNER_ALL_PREFIXES.some((prefix) => reqPath.startsWith(prefix))) {
     return true;
   }

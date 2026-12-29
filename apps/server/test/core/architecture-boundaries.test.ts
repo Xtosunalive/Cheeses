@@ -697,8 +697,6 @@ describe("Architecture v1.3 policy foundation guards (ADR-073 / AC-R13-03)", () 
       "apps/web/src/features/glossary/ZoneFormCards.tsx#ZoneFormCards",
       "apps/web/src/features/graph/graph-layout.ts#computeFullGraphLayout",
       "apps/web/src/features/search/GlobalSearchModal.tsx#GlobalSearchModal",
-      "apps/web/src/features/settings/BackupRestorePanel.tsx#BackupRestorePanel",
-      "apps/web/src/features/settings/LogsPanel.tsx#LogsPanel",
       "apps/web/src/features/settings/McpTokensCard.tsx#McpTokensCard",
       "apps/web/src/features/settings/OrgDirectoryPanel.tsx#OrgDirectoryPanel",
       "apps/web/src/features/sources/DocumentDetailHeaderBar.tsx#DocumentDetailHeaderBar",

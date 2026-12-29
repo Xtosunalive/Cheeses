@@ -9,6 +9,7 @@ import {
 } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { annotateDuplicateGraphNodeNames } from "./graph-canvas-helpers";
 
 export type GraphSelection = { kind: "node"; id: string } | { kind: "edge"; id: string } | null;
 
@@ -71,7 +72,10 @@ export function useGraphViewState(params: {
     enabled: !certifiedListQuery.isLoading || Boolean(centerId),
   });
 
-  const nodes = graphQuery.data?.nodes ?? [];
+  const nodes = useMemo(
+    () => annotateDuplicateGraphNodeNames(graphQuery.data?.nodes ?? []),
+    [graphQuery.data],
+  );
   const edges = graphQuery.data?.edges ?? [];
   const resolvedCenterId = graphQuery.data?.center_id ?? centerId ?? null;
 

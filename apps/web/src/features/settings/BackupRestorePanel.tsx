@@ -6,9 +6,10 @@ import type {
   BackupRestoreRunResponse,
 } from "@cheeses/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, Descriptions, Popconfirm, Space, Tag, Typography, theme } from "antd";
-import { Archive, RotateCcw, Upload } from "lucide-react";
+import { Alert, Button, Card, Descriptions, Tag, Typography, theme } from "antd";
+import { Archive, Upload } from "lucide-react";
 import { type ChangeEvent, useRef, useState } from "react";
+import { BackupRestoreCheckResult } from "./BackupRestoreCheckResult";
 
 /**
  * 设置 → 备份与恢复（v2.0 M15，AC-R20-01 / 剧本 18）：
@@ -162,87 +163,11 @@ export function BackupRestorePanel() {
           </div>
 
           {checkResult && selectedFile ? (
-            <div
-              className="space-y-3 rounded-[6px] p-3"
-              style={{ border: `1px solid ${token.colorBorderSecondary}` }}
-              data-testid="backup-check-result"
-            >
-              <Descriptions size="small" column={2} bordered>
-                <Descriptions.Item label="归档校验值" span={2}>
-                  <Typography.Text code data-testid="backup-check-sha256">
-                    {checkResult.archive_sha256}
-                  </Typography.Text>
-                </Descriptions.Item>
-                <Descriptions.Item label="补回原始文档">
-                  <span data-testid="backup-check-restore-docs">
-                    {checkResult.summary.source_docs_to_restore}
-                  </span>
-                </Descriptions.Item>
-                <Descriptions.Item label="跳过保留现网文档">
-                  <span data-testid="backup-check-skip-docs">
-                    {checkResult.summary.source_docs_skipped_existing}
-                  </span>
-                </Descriptions.Item>
-                <Descriptions.Item label="替换文件">
-                  {checkResult.summary.files_to_replace}
-                </Descriptions.Item>
-                <Descriptions.Item label="新增文件">
-                  {checkResult.summary.files_to_add}
-                </Descriptions.Item>
-                <Descriptions.Item label="移除文件">
-                  {checkResult.summary.files_to_remove}
-                </Descriptions.Item>
-                <Descriptions.Item label="空目录数">
-                  {checkResult.summary.empty_dirs_count}
-                </Descriptions.Item>
-              </Descriptions>
-
-              {checkResult.will_revive_disabled_accounts.length > 0 ||
-              checkResult.will_revive_revoked_tokens.length > 0 ? (
-                <Alert
-                  type="warning"
-                  showIcon
-                  message="恢复后将复活以下历史凭据，请确认"
-                  description={
-                    <Space orientation="vertical" size={2}>
-                      {checkResult.will_revive_disabled_accounts.length > 0 ? (
-                        <span>
-                          已禁用账号：{checkResult.will_revive_disabled_accounts.join("、")}
-                        </span>
-                      ) : null}
-                      {checkResult.will_revive_revoked_tokens.length > 0 ? (
-                        <span>已吊销令牌：{checkResult.will_revive_revoked_tokens.join("、")}</span>
-                      ) : null}
-                    </Space>
-                  }
-                  data-testid="backup-check-revive-warning"
-                />
-              ) : null}
-
-              <div className="flex justify-end">
-                <Popconfirm
-                  title="确认执行整包恢复？"
-                  description="将回滚本体、概念与协作库，原始笔记仅补回缺失项且原地保留现网新增与修改。"
-                  okText="执行恢复"
-                  cancelText="取消"
-                  disabled={busy}
-                  onConfirm={() =>
-                    runMutation.mutate({ file: selectedFile, sha: checkResult.archive_sha256 })
-                  }
-                >
-                  <Button
-                    type="primary"
-                    danger
-                    size="small"
-                    icon={<RotateCcw />}
-                    loading={runMutation.isPending}
-                    data-testid="btn-backup-run"
-                  >
-                    确认恢复
-                  </Button>
-                </Popconfirm>
-              </div>
-            </div>
+            <BackupRestoreCheckResult
+              checkResult={checkResult}
+              busy={busy}
+              onRun={(sha) => runMutation.mutate({ file: selectedFile, sha })}
+            />
           ) : null}
 
           {runResult ? (

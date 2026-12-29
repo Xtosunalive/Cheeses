@@ -300,10 +300,13 @@ test.describe("v3.8 W5 全链与负例 E2E 回归", () => {
         page.getByTestId("btn-save-embedding-model").click(),
       ]);
 
-      // 无需调用 /api/library/scan，保存向量模型后自动增量产出向量（已索引 > 0）
-      await expect(page.getByTestId("embedding-index-status")).toContainText(/已索引 [1-9]\d*/, {
-        timeout: 15_000,
-      });
+      // 无需调用 /api/library/scan，保存向量模型后自动增量产出向量（语义索引 > 0）
+      await expect(page.getByTestId("embedding-index-status")).toContainText(
+        /语义索引 [1-9]\d* 条/,
+        {
+          timeout: 15_000,
+        },
+      );
       const semanticPassageId = await waitForSemanticRecallReady(
         stack.apiBaseUrl,
         "故障发生后怎样紧急止损",
@@ -320,7 +323,9 @@ test.describe("v3.8 W5 全链与负例 E2E 回归", () => {
       await expect(
         page.getByTestId("app-toast").filter({ hasText: "已触发向量索引增量更新" }),
       ).toBeVisible();
-      await expect(page.getByTestId("embedding-index-status")).toContainText(/已索引 [1-9]\d*/);
+      await expect(page.getByTestId("embedding-index-status")).toContainText(
+        /语义索引 [1-9]\d* 条/,
+      );
 
       await seedPassageSummary({
         apiBaseUrl: stack.apiBaseUrl,

@@ -113,6 +113,30 @@ export const AuditLogsResponseSchema = z.strictObject({
 });
 export type AuditLogsResponse = z.infer<typeof AuditLogsResponseSchema>;
 
+// --- GET /api/audit/entries?limit=（正式写操作哈希审计链的分级只读视图） ---
+
+export type AuditEntriesQuery = {
+  limit?: number;
+};
+
+export type AuditOperationEntry = {
+  seq: number;
+  actor_user_id: string;
+  actor_role: string;
+  action_id: string;
+  risk_tier: "L1" | "L2" | "L3";
+  target_ref: string;
+  outcome: string;
+  detail_summary: string;
+  created_at: string;
+};
+
+export type AuditEntriesResponse = {
+  items: AuditOperationEntry[];
+  total: number;
+  scope: "owner_all" | "steward_domains" | "actor_only";
+};
+
 /** 统一流水查询在存储层的过滤入参（Actor-Server 路由 → 查询通道）。 */
 export interface AuditLogsFilter {
   readonly limit: number;

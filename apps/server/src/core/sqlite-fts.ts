@@ -171,6 +171,15 @@ function clipSnippet(lineText: string, hitIndex: number, needleLength: number): 
   return `${start > 0 ? "…" : ""}${body}${end < chars.length ? "…" : ""}`;
 }
 
+function frontmatterBodyLineIndex(originalText: string): number {
+  const lines = originalText.replace(/^\uFEFF/, "").split(/\r?\n/);
+  if (lines[0]?.trim() !== "---") return 0;
+  for (let i = 1; i < lines.length; i++) {
+    if (lines[i]?.trim() === "---") return i + 1;
+  }
+  return 0;
+}
+
 interface LineScore {
   readonly text: string;
   readonly score: 0 | 1 | 2;
@@ -222,9 +231,10 @@ export function locateInOriginalText(
   const fullQuery = rawQuery.trim().toLowerCase();
   const hasExactTokens = exactPassageTokens(normalizeTerm(rawQuery)).length > 0;
   const lines = originalText.split(/\r?\n/);
+  const firstBodyIndex = frontmatterBodyLineIndex(originalText);
   let fallback: OriginalTextHit | undefined;
 
-  for (let i = 0; i < lines.length; i++) {
+  for (let i = firstBodyIndex; i < lines.length; i++) {
     const scored = scoreLine(lines[i] ?? "", fullQuery, tokens, hasExactTokens, rawQuery);
     if (scored.score >= 2) {
       return {

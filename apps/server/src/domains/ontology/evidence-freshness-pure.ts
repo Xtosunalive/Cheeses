@@ -64,14 +64,11 @@ function buildSourceChangedDiff(
   relPath: string,
   docContentHash: string | undefined,
   docLines: readonly string[],
+  ambiguous = false,
 ): EvidenceDriftDiff {
   const lineNo = parseLocatorLineNo(evidence.locator);
   const refLineNo =
-    lineNo !== null && lineNo >= 1 && lineNo <= docLines.length
-      ? lineNo
-      : docLines.length > 0
-        ? Math.min(lineNo ?? 1, docLines.length)
-        : null;
+    !ambiguous && lineNo !== null && lineNo >= 1 && lineNo <= docLines.length ? lineNo : null;
   const currentLocator = refLineNo !== null ? `L${refLineNo}` : null;
   const currentExcerpt = refLineNo !== null ? (docLines[refLineNo - 1] ?? "") : null;
   return {
@@ -146,7 +143,7 @@ export function evaluateEvidenceFreshnessPure(
   if (raw.length === 0) {
     return {
       status: "source_changed",
-      diff: buildSourceChangedDiff(evidence, relPath, docContentHash, docLines),
+      diff: buildSourceChangedDiff(evidence, relPath, docContentHash, docLines, true),
     };
   }
 
@@ -157,7 +154,7 @@ export function evaluateEvidenceFreshnessPure(
   if (needle.length === 0) {
     return {
       status: "source_changed",
-      diff: buildSourceChangedDiff(evidence, relPath, docContentHash, docLines),
+      diff: buildSourceChangedDiff(evidence, relPath, docContentHash, docLines, true),
     };
   }
 
@@ -169,7 +166,7 @@ export function evaluateEvidenceFreshnessPure(
   if (level1Hits.length >= 2) {
     return {
       status: "source_changed",
-      diff: buildSourceChangedDiff(evidence, relPath, docContentHash, docLines),
+      diff: buildSourceChangedDiff(evidence, relPath, docContentHash, docLines, true),
     };
   }
 
@@ -178,7 +175,7 @@ export function evaluateEvidenceFreshnessPure(
   if (level2.repeated) {
     return {
       status: "source_changed",
-      diff: buildSourceChangedDiff(evidence, relPath, docContentHash, docLines),
+      diff: buildSourceChangedDiff(evidence, relPath, docContentHash, docLines, true),
     };
   }
   if (level2.lineNumbers.length === 1) {
@@ -187,7 +184,7 @@ export function evaluateEvidenceFreshnessPure(
   if (level2.lineNumbers.length >= 2) {
     return {
       status: "source_changed",
-      diff: buildSourceChangedDiff(evidence, relPath, docContentHash, docLines),
+      diff: buildSourceChangedDiff(evidence, relPath, docContentHash, docLines, true),
     };
   }
 
@@ -198,7 +195,7 @@ export function evaluateEvidenceFreshnessPure(
     if (level3.repeated || level3.lineNumbers.length >= 2) {
       return {
         status: "source_changed",
-        diff: buildSourceChangedDiff(evidence, relPath, docContentHash, docLines),
+        diff: buildSourceChangedDiff(evidence, relPath, docContentHash, docLines, true),
       };
     }
     if (level3.lineNumbers.length === 1) {

@@ -195,7 +195,7 @@ test.describe("v3.6 passages workbench and problem files", () => {
 
     await page.getByTestId(`passage-expand-context-${passageId}`).click();
     const toggleFollowupsBtn = page.getByTestId(`passage-toggle-followups-${passageId}`);
-    await expect(toggleFollowupsBtn).toContainText("后续记录 1");
+    await expect(toggleFollowupsBtn).toContainText("相关记录 1");
     await toggleFollowupsBtn.click();
 
     const followupCandidates = page.getByTestId(`passage-followups-candidates-${passageId}`);

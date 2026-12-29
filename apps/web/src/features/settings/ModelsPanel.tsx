@@ -3,21 +3,25 @@ import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, Divider, Spin, Typography, theme } from "antd";
-import { RefreshCw } from "lucide-react";
+import { Card, Divider, Spin, Typography } from "antd";
 import { useCallback, useEffect, useRef } from "react";
-import { ModelSlotCard, StatusDot, toChineseModelError } from "./ModelSlotCard";
+import { EmbeddingIndexStatus } from "./EmbeddingIndexStatus";
+import { ModelSlotCard, toChineseModelError } from "./ModelSlotCard";
 
 const AI_STATUS_STALE_TIME_MS = 15_000;
 
 export function ModelsPanel() {
-  const { token } = theme.useToken();
   const queryClient = useQueryClient();
   const delayedRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const aiStatusQuery = useQuery({
     queryKey: queryKeys.aiStatus,
     queryFn: apiClient.getAiStatus,
+    staleTime: AI_STATUS_STALE_TIME_MS,
+  });
+  const systemStatusQuery = useQuery({
+    queryKey: queryKeys.systemStatus,
+    queryFn: apiClient.getSystemStatus,
     staleTime: AI_STATUS_STALE_TIME_MS,
   });
 
@@ -97,19 +101,6 @@ export function ModelsPanel() {
   const embeddingConfig = aiStatus.ai_models_config?.overrides?.embedding;
   const embeddingSlot = aiStatus.models.find((s) => s.task === "embedding");
   const embeddingEnabled = embeddingSlot?.enabled === true;
-  const indexedCount = aiStatus.embedding_indexed_count ?? 0;
-  const isolatedCount = aiStatus.embedding_isolated_count ?? 0;
-  const lastError = aiStatus.embedding_last_error ?? null;
-  const translatedLastError = lastError
-    ? toChineseModelError(lastError, "向量索引同步异常，请检查模型配置或查看运行日志。")
-    : null;
-  const alertTitle = translatedLastError
-    ? isolatedCount > 0
-      ? `索引异常：${translatedLastError}，已隔离异常片段 ${isolatedCount}`
-      : `索引异常：${translatedLastError}`
-    : isolatedCount > 0
-      ? `已隔离异常片段 ${isolatedCount}`
-      : null;
 
   return (
     <div className="flex flex-col gap-4" data-testid="settings-models-panel">
@@ -150,41 +141,18 @@ export function ModelsPanel() {
         <Divider style={{ margin: "4px 0" }} />
         <div className="flex flex-col gap-2" data-testid="embedding-index-section">
           {embeddingEnabled ? (
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <StatusDot
-                color={
-                  embeddingSyncing
-                    ? token.colorWarning
-                    : translatedLastError
-                      ? token.colorTextTertiary
-                      : token.colorSuccess
-                }
-                label={embeddingSyncing ? "索引更新中…" : `已索引 ${indexedCount}`}
-                testId="embedding-index-status"
-              />
-              <Button
-                size="small"
-                loading={syncEmbeddingMutation.isPending || embeddingSyncing}
-                icon={<RefreshCw />}
-                onClick={() => syncEmbeddingMutation.mutate()}
-                data-testid="btn-embedding-sync-now"
-              >
-                立即更新
-              </Button>
-            </div>
+            <EmbeddingIndexStatus
+              aiStatus={aiStatus}
+              systemStatusQuery={systemStatusQuery}
+              syncing={embeddingSyncing}
+              syncPending={syncEmbeddingMutation.isPending}
+              onSync={() => syncEmbeddingMutation.mutate()}
+            />
           ) : (
             <Typography.Text type="secondary" data-testid="embedding-unconfigured-hint">
               配置并保存上方模型后自动开启增量索引
             </Typography.Text>
           )}
-          {alertTitle ? (
-            <Alert
-              type={translatedLastError ? "error" : "warning"}
-              showIcon
-              title={alertTitle}
-              data-testid="embedding-index-alert"
-            />
-          ) : null}
         </div>
       </ModelSlotCard>
     </div>

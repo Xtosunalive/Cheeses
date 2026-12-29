@@ -6,6 +6,7 @@ import {
   renderAmbiguousWikilinkPill,
   renderConceptPill,
   renderPlainSegment,
+  renderUnresolvedWikilinkPill,
 } from "./wikilink-pill-primitives";
 import {
   type DocumentConceptTokenInfo,
@@ -115,6 +116,22 @@ export function renderLineTokens(
       );
     } else {
       const info = lineExactInfo ?? (normKey ? targetConceptMap?.get(normKey) : undefined);
+      const unresolvedDocLink = info
+        ? undefined
+        : lineDocLinks?.find(
+            (l) =>
+              l.link_kind === "wikilink" &&
+              l.status === "unresolved" &&
+              !consumedDocLinkOffsets.has(l.offset) &&
+              (l.column === match!.index + 1 + columnOffset ||
+                (rawTargetPart.length > 0 && l.raw_target === rawTargetPart)),
+          );
+      if (unresolvedDocLink) {
+        consumedDocLinkOffsets.add(unresolvedDocLink.offset);
+        parts.push(renderUnresolvedWikilinkPill(`unres-${lineNo}-${match.index}`, fullToken));
+        lastIndex = match.index + fullToken.length;
+        continue;
+      }
       const pill = renderConceptPill(
         `wl-${lineNo}-${match.index}`,
         fullToken,

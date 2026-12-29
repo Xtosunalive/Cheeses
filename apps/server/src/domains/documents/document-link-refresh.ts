@@ -9,6 +9,7 @@ import type {
   ParsedDocCacheEntry,
 } from "./document-link-index.js";
 import {
+  type ExcludedLinkTargetIdentity,
   type LinkTargetCatalogEntry,
   buildLinkTargetCatalog,
   resolveDocumentLinkTarget,
@@ -35,7 +36,9 @@ export function refreshDocumentLinkIndex(
   const ignorePaths: readonly IgnorePathEntry[] = store.getOntology().ignore_paths ?? [];
   const nextCache = new Map<string, ParsedDocCacheEntry>();
   const catalogEntries: LinkTargetCatalogEntry[] = [];
-  const excludedRelPaths = new Set<string>(options.extraExcludedRelPaths ?? []);
+  const excludedRelPaths = new Set<string | ExcludedLinkTargetIdentity>(
+    options.extraExcludedRelPaths ?? [],
+  );
   let catalogComplete = options.catalogComplete ?? true;
 
   if (options.libraryRealDir) {
@@ -62,7 +65,7 @@ export function refreshDocumentLinkIndex(
     const doc = runtimeDoc.document;
     if (doc.mount_status !== "mounted") continue;
     if (doc.excluded_by_blacklist || isBlacklistedRelPath(doc.relative_path, ignorePaths)) {
-      excludedRelPaths.add(doc.relative_path);
+      excludedRelPaths.add({ relative_path: doc.relative_path, title: doc.title });
       continue;
     }
     const contentHash = doc.content_hash ?? doc.acknowledged_hash;

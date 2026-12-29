@@ -1,4 +1,5 @@
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
+import { conceptDisplayName } from "@/lib/concept-identity";
 import { toast } from "@/lib/toast";
 import type { ConceptDetailResponse } from "@cheeses/shared";
 import { Alert, Button, type FormInstance, Tabs } from "antd";
@@ -31,6 +32,7 @@ export interface CertifiedDetailMainSectionsProps {
   formError: string | null;
   form: FormInstance<ConceptEditFormValues>;
   knownPropertyKeys: string[];
+  duplicateNameCount?: number;
   removedEvidenceKeys: string[];
   reloadNonce?: number;
   onSyncDirty: () => void;
@@ -156,6 +158,7 @@ export function CertifiedDetailMainSections({
   formError,
   form,
   knownPropertyKeys,
+  duplicateNameCount = 1,
   removedEvidenceKeys,
   reloadNonce = 0,
   onSyncDirty,
@@ -174,6 +177,7 @@ export function CertifiedDetailMainSections({
   onOpenInGraph,
 }: CertifiedDetailMainSectionsProps) {
   const [activeTab, setActiveTab] = useState("overview");
+  const freeBodyMarkdown = data.free_body_markdown?.replace(/^##\s+说明与思考\s*(\r?\n)?/, "");
 
   const handleEnterEdit = () => {
     setActiveTab("overview");
@@ -259,10 +263,10 @@ export function CertifiedDetailMainSections({
         />
       ) : null}
 
-      {data.free_body_markdown?.trim() ? (
+      {freeBodyMarkdown?.trim() ? (
         <section className="space-y-2" data-testid="free-body-readonly">
           <DetailSectionLabel label="说明与思考" />
-          <div className="whitespace-pre-wrap">{data.free_body_markdown}</div>
+          <div className="whitespace-pre-wrap">{freeBodyMarkdown}</div>
         </section>
       ) : null}
     </div>
@@ -274,7 +278,9 @@ export function CertifiedDetailMainSections({
       data-testid="certified-concept-detail"
       data-mode={editMode ? "edit" : "read"}
     >
-      {mode === "page" ? <SemanticPageTitle title={data.concept.name} /> : null}
+      {mode === "page" ? (
+        <SemanticPageTitle title={conceptDisplayName(data.concept, duplicateNameCount)} />
+      ) : null}
       {isInvalid && data.format_error ? (
         <FormatErrorBanner formatError={data.format_error} />
       ) : null}
@@ -282,7 +288,7 @@ export function CertifiedDetailMainSections({
       <ConceptDetailHeaderBar
         variant={mode}
         editMode={editMode}
-        conceptName={data.concept.name}
+        conceptName={conceptDisplayName(data.concept, duplicateNameCount)}
         certification={data.concept.certification}
         formatStatus={data.concept.format_status}
         piiTagged={data.pii_tagged}

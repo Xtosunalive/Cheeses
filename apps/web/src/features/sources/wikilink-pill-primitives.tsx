@@ -142,6 +142,25 @@ export function renderAmbiguousWikilinkPill(
   );
 }
 
+export function renderUnresolvedWikilinkPill(key: string, label: string): ReactNode {
+  return (
+    <span
+      key={key}
+      title="未解析：找不到目标文档或概念"
+      className="inline rounded-[4px] px-1.5 py-0 font-medium align-baseline select-text"
+      style={{
+        backgroundColor: "var(--ant-color-fill-quaternary)",
+        border: "1px dashed var(--ant-color-border)",
+        color: "var(--ant-color-text-tertiary)",
+      }}
+      data-testid="unresolved-wikilink-highlight"
+      data-unresolved="true"
+    >
+      {label}
+    </span>
+  );
+}
+
 export function renderPlainSegment(
   segment: string,
   lineNo: number,

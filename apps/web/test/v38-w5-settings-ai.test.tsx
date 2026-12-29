@@ -28,6 +28,7 @@ vi.mock("@/lib/api-client", () => ({
   },
   apiClient: {
     getAiStatus: vi.fn(),
+    getSystemStatus: vi.fn(),
     updateAiModels: vi.fn(),
     testAiModel: vi.fn(),
   },
@@ -94,6 +95,23 @@ describe("v3.10 W2: ModelsPanel 2-slot + inline embedding index", () => {
     setupDomShims();
     vi.mocked(apiClient.getAiStatus).mockReset();
     vi.mocked(apiClient.getAiStatus).mockResolvedValue(AI_STATUS_FULL);
+    vi.mocked(apiClient.getSystemStatus).mockResolvedValue({
+      library_name: "demo",
+      ontology_version: 1,
+      last_synced_at: null,
+      watcher_enabled: true,
+      git_available: false,
+      counts: {
+        docs: 35,
+        drifted_docs: 0,
+        concepts: 0,
+        pending_concepts: 0,
+        invalid_concepts: 0,
+        relations: 0,
+      },
+      recent_sync_events: [],
+      load_error: null,
+    });
     vi.mocked(apiClient.updateAiModels).mockReset();
     vi.mocked(apiClient.testAiModel).mockReset();
   });
@@ -184,7 +202,9 @@ describe("v3.10 W2: ModelsPanel 2-slot + inline embedding index", () => {
 
     mount(<ModelsPanel />);
     const statusEl = await screen.findByTestId("embedding-index-status");
-    expect(statusEl.textContent).toContain("已索引 12");
+    expect(statusEl.textContent).toContain("语义索引 12 条");
+    expect(screen.getByTestId("keyword-index-status").textContent).toContain("关键词索引 35 篇");
+    expect(screen.getByTestId("summary-freshness-status").textContent).toContain("旧摘要均为最新");
 
     const syncBtn = screen.getByTestId("btn-embedding-sync-now");
     expect(within(syncBtn).queryByRole("img")).toBeNull();
@@ -206,11 +226,13 @@ describe("v3.10 W2: ModelsPanel 2-slot + inline embedding index", () => {
           ...AI_STATUS_FULL,
           embedding_indexed_count: 3,
           embedding_syncing: true,
+          pending_delta_docs_count: 4,
         })
         .mockResolvedValue({
           ...AI_STATUS_FULL,
           embedding_indexed_count: 8,
           embedding_syncing: false,
+          pending_delta_docs_count: 4,
         });
 
       mount(<ModelsPanel />);
@@ -222,8 +244,11 @@ describe("v3.10 W2: ModelsPanel 2-slot + inline embedding index", () => {
 
       await vi.advanceTimersByTimeAsync(1500);
       await vi.waitFor(() => {
-        expect(screen.getByTestId("embedding-index-status").textContent).toContain("已索引 8");
+        expect(screen.getByTestId("embedding-index-status").textContent).toContain("语义索引 8 条");
       });
+      expect(screen.getByTestId("summary-freshness-status").textContent).toContain(
+        "旧摘要已失效 4 篇",
+      );
       const callsAfterSettled = vi.mocked(apiClient.getAiStatus).mock.calls.length;
       await vi.advanceTimersByTimeAsync(3000);
       expect(vi.mocked(apiClient.getAiStatus).mock.calls.length).toBe(callsAfterSettled);

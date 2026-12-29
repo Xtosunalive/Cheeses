@@ -52,7 +52,7 @@ export function SearchConceptPreviewPanel({
         : hasAnyConcepts
           ? "选择左侧任意概念查看只读摘要与核心要点。"
           : hasAnyPassages
-            ? "选择左侧任意原段查看上下文与后续记录。"
+            ? "选择左侧任意原段查看上下文与相关记录。"
             : "没有匹配的概念或原段";
     return (
       <SidePanel title="预览" ariaLabel="搜索结果预览">

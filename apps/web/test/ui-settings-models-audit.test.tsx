@@ -5,8 +5,10 @@ import { apiClient } from "@/lib/api-client";
 import { ToastApiBinding } from "@/lib/toast";
 import type {
   AiStatusResponse,
+  AuditEntriesResponse,
   AuditLogsResponse,
   SecuritySettingsResponse,
+  SystemStatusResponse,
 } from "@cheeses/shared";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -35,6 +37,8 @@ vi.mock("@/lib/api-client", () => ({
     getAiStatus: vi.fn(),
     testAiModel: vi.fn(),
     getAuditLogs: vi.fn(),
+    getAuditEntries: vi.fn(),
+    getSystemStatus: vi.fn(),
     scanLibrary: vi.fn(),
     rebuildIndex: vi.fn(),
     updateAuditRetention: vi.fn(),
@@ -107,6 +111,53 @@ const AUDIT_LOGS: AuditLogsResponse = {
   retention_days: 90,
 };
 
+const SYSTEM_STATUS: SystemStatusResponse = {
+  library_name: "demo",
+  ontology_version: 1,
+  last_synced_at: null,
+  watcher_enabled: true,
+  git_available: false,
+  counts: {
+    docs: 114,
+    drifted_docs: 0,
+    concepts: 20,
+    pending_concepts: 0,
+    invalid_concepts: 0,
+    relations: 4,
+  },
+  recent_sync_events: [],
+  load_error: null,
+};
+
+const AUDIT_ENTRIES: AuditEntriesResponse = {
+  items: [
+    {
+      seq: 4,
+      actor_user_id: "u-owner",
+      actor_role: "owner",
+      action_id: "concept.update",
+      risk_tier: "L1",
+      target_ref: "c-kafka",
+      outcome: "ok",
+      detail_summary: "更新概念",
+      created_at: "2026-12-29T10:00:00Z",
+    },
+    {
+      seq: 3,
+      actor_user_id: "u-owner",
+      actor_role: "owner",
+      action_id: "internal.new_action",
+      risk_tier: "L2",
+      target_ref: "target",
+      outcome: "ok",
+      detail_summary: "未登记操作",
+      created_at: "2026-12-29T09:00:00Z",
+    },
+  ],
+  total: 1,
+  scope: "owner_all",
+};
+
 function Harness({ children }: { children: React.ReactNode }) {
   return (
     <AntApp>
@@ -123,6 +174,10 @@ describe("SPEC settings → 模型 & 运行日志 independent panels (ADR-054①
     vi.mocked(apiClient.getAiStatus).mockResolvedValue(AI_STATUS);
     vi.mocked(apiClient.getAuditLogs).mockReset();
     vi.mocked(apiClient.getAuditLogs).mockResolvedValue(AUDIT_LOGS);
+    vi.mocked(apiClient.getAuditEntries).mockReset();
+    vi.mocked(apiClient.getAuditEntries).mockResolvedValue(AUDIT_ENTRIES);
+    vi.mocked(apiClient.getSystemStatus).mockReset();
+    vi.mocked(apiClient.getSystemStatus).mockResolvedValue(SYSTEM_STATUS);
     vi.mocked(apiClient.getSecuritySettings).mockReset();
     vi.mocked(apiClient.getSecuritySettings).mockResolvedValue(SECURITY);
     vi.mocked(apiClient.testAiModel).mockReset();
@@ -217,6 +272,7 @@ describe("SPEC settings → 模型 & 运行日志 independent panels (ADR-054①
     // ADR-064 + ADR-067 + M15：运行维护 → 文件同步 → AI 审计 → 审计链完整性
     const logsPanel = screen.getByTestId("settings-logs-panel");
     expectSettingsPanelBlocks(logsPanel, [
+      ["audit-operations-card", "操作记录"],
       ["audit-maintenance-card", "运行维护"],
       ["audit-sync-card", "文件同步"],
       ["audit-logs-panel", "AI 审计"],
@@ -244,6 +300,11 @@ describe("SPEC settings → 模型 & 运行日志 independent panels (ADR-054①
     expect(screen.getByTestId("audit-retention-select")).not.toBeNull();
 
     // ADR-067：sync 条目只归「文件同步」卡，AI 条目只归「AI 审计」卡
+    const operationItems = await within(logsPanel).findAllByTestId("audit-operation-item");
+    expect(operationItems).toHaveLength(2);
+    expect(operationItems[0]?.textContent).toContain("更新概念");
+    expect(operationItems[1]?.textContent).toContain("系统操作");
+    expect(operationItems[1]?.textContent).not.toContain("internal.new_action");
     const syncCard = within(logsPanel).getByTestId("audit-sync-card");
     const syncItems = await within(syncCard).findAllByTestId("audit-log-item");
     expect(syncItems).toHaveLength(1);

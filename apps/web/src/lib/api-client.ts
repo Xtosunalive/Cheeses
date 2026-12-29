@@ -2,6 +2,8 @@ import {
   API_PATHS,
   type AcknowledgeDocumentResponse,
   type AddIgnorePathRequest,
+  type AuditEntriesQuery,
+  type AuditEntriesResponse,
   type AuditLogsQuery,
   type AuditLogsResponse,
   type BatchConfirmConceptsResponse,
@@ -383,5 +385,11 @@ export const apiClient = {
       category: query?.category && query.category !== "all" ? query.category : undefined,
     });
     return requestJson<AuditLogsResponse>(url);
+  },
+
+  getAuditEntries(query?: Partial<AuditEntriesQuery>): Promise<AuditEntriesResponse> {
+    return requestJson<AuditEntriesResponse>(
+      withQuery(API_PATHS.AUDIT_ENTRIES, { limit: String(query?.limit ?? 50) }),
+    );
   },
 };
