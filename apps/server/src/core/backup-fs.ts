@@ -197,20 +197,38 @@ export async function stageAndCheckBackupArchive(params: {
     const isTruthOrCollab = (p: string): boolean =>
       p.startsWith("ontology/") || p.startsWith("concepts/") || p === COLLAB_SNAPSHOT_REL;
     const currentTruthSet = new Set(params.existingManagedRelPaths.filter(isTruthOrCollab));
-    const nextTruthFiles = manifest.files
-      .map((f) => f.relative_path)
-      .filter((p) => isTruthOrCollab(p) && p !== COLLAB_SNAPSHOT_REL);
+    if (fs.existsSync(path.join(params.libraryRealDir, COLLAB_SNAPSHOT_REL))) {
+      currentTruthSet.add(COLLAB_SNAPSHOT_REL);
+    }
+    const nextTruthFiles = manifest.files.map((f) => f.relative_path).filter(isTruthOrCollab);
     const nextTruthSet = new Set(nextTruthFiles);
+    const manifestHashByRel = new Map(
+      manifest.files.map((item) => [item.relative_path, item.sha256] as const),
+    );
 
     let filesToReplace = 0;
     let filesToAdd = 0;
     for (const p of nextTruthSet) {
-      if (currentTruthSet.has(p)) filesToReplace += 1;
-      else filesToAdd += 1;
+      const currentPath = path.join(params.libraryRealDir, p);
+      if (!fs.existsSync(currentPath)) {
+        filesToAdd += 1;
+        continue;
+      }
+      const manifestSha256 = manifestHashByRel.get(p);
+      const unchanged = !fs.statSync(currentPath).isFile()
+        ? false
+        : p === COLLAB_SNAPSHOT_REL
+          ? manifest.collab_schema_version === COLLAB_SCHEMA_VERSION
+          : manifestSha256 !== undefined && computeFileSha256(currentPath) === manifestSha256;
+      if (!unchanged) {
+        filesToReplace += 1;
+      }
     }
     let filesToRemove = 0;
     for (const p of currentTruthSet) {
-      if (!nextTruthSet.has(p)) filesToRemove += 1;
+      if (!nextTruthSet.has(p) && fs.existsSync(path.join(params.libraryRealDir, p))) {
+        filesToRemove += 1;
+      }
     }
 
     let sourceDocsToRestore = 0;

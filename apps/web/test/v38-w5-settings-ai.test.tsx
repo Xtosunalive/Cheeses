@@ -171,7 +171,9 @@ describe("v3.10 W2: ModelsPanel 2-slot + inline embedding index", () => {
 
     mount(<ModelsPanel />);
     const hint = await screen.findByTestId("embedding-unconfigured-hint");
-    expect(hint.textContent).toContain("配置并保存上方模型后自动开启增量索引");
+    expect(hint.textContent).toContain("关键词索引独立维护");
+    expect(hint.textContent).toContain("配置并保存上方模型后开启语义索引");
+    expect(screen.getByTestId("keyword-index-status").textContent).toContain("关键词索引 35 篇");
     expect(screen.queryByTestId("btn-embedding-sync-now")).toBeNull();
   });
 

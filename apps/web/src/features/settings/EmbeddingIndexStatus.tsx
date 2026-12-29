@@ -10,12 +10,14 @@ export function EmbeddingIndexStatus({
   syncing,
   syncPending,
   onSync,
+  showEmbeddingIndex = true,
 }: {
   aiStatus: AiStatusResponse;
   systemStatusQuery: UseQueryResult<SystemStatusResponse>;
   syncing: boolean;
   syncPending: boolean;
   onSync: () => void;
+  showEmbeddingIndex?: boolean;
 }) {
   const { token } = theme.useToken();
   const isolatedCount = aiStatus.embedding_isolated_count ?? 0;
@@ -62,41 +64,47 @@ export function EmbeddingIndexStatus({
           }
           testId="keyword-index-status"
         />
-        <Button
-          size="small"
-          loading={syncPending || syncing}
-          icon={<RefreshCw />}
-          onClick={onSync}
-          data-testid="btn-embedding-sync-now"
-        >
-          立即更新
-        </Button>
+        {showEmbeddingIndex ? (
+          <Button
+            size="small"
+            loading={syncPending || syncing}
+            icon={<RefreshCw />}
+            onClick={onSync}
+            data-testid="btn-embedding-sync-now"
+          >
+            立即更新
+          </Button>
+        ) : null}
       </div>
-      <div className="flex flex-wrap items-center gap-4">
-        <StatusDot
-          color={
-            syncing
-              ? token.colorWarning
-              : translatedLastError
-                ? token.colorError
-                : token.colorSuccess
-          }
-          label={
-            syncing
-              ? "语义索引更新中…"
-              : translatedLastError
-                ? "语义索引异常"
-                : `语义索引 ${aiStatus.embedding_indexed_count ?? 0} 条`
-          }
-          testId="embedding-index-status"
-        />
-        <StatusDot
-          color={staleSummaryCount > 0 ? token.colorWarning : token.colorSuccess}
-          label={staleSummaryCount > 0 ? `旧摘要已失效 ${staleSummaryCount} 篇` : "旧摘要均为最新"}
-          testId="summary-freshness-status"
-        />
-      </div>
-      {alertTitle ? (
+      {showEmbeddingIndex ? (
+        <div className="flex flex-wrap items-center gap-4">
+          <StatusDot
+            color={
+              syncing
+                ? token.colorWarning
+                : translatedLastError
+                  ? token.colorError
+                  : token.colorSuccess
+            }
+            label={
+              syncing
+                ? "语义索引更新中…"
+                : translatedLastError
+                  ? "语义索引异常"
+                  : `语义索引 ${aiStatus.embedding_indexed_count ?? 0} 条`
+            }
+            testId="embedding-index-status"
+          />
+          <StatusDot
+            color={staleSummaryCount > 0 ? token.colorWarning : token.colorSuccess}
+            label={
+              staleSummaryCount > 0 ? `旧摘要已失效 ${staleSummaryCount} 篇` : "旧摘要均为最新"
+            }
+            testId="summary-freshness-status"
+          />
+        </div>
+      ) : null}
+      {showEmbeddingIndex && alertTitle ? (
         <Alert
           type={translatedLastError ? "error" : "warning"}
           showIcon

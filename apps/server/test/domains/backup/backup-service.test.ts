@@ -84,8 +84,26 @@ describe("BackupService export / check / lossless restore (VAL-12 / AC-R20-01)",
       expect(capturedArchivePath).not.toBe("");
       expect(fs.existsSync(capturedArchivePath)).toBe(false);
 
+      const unchangedCheck = await backupService.checkRestore(
+        exported.archiveBuffer,
+        LOCAL_OWNER_AUTH_CONTEXT,
+      );
+      expect(unchangedCheck.summary.files_to_replace).toBe(0);
+      expect(unchangedCheck.summary.files_to_add).toBe(0);
+      expect(unchangedCheck.summary.files_to_remove).toBe(0);
+
+      fs.unlinkSync(path.join(vault.realDir, "ontology/ontology.yaml"));
+      fs.mkdirSync(path.join(vault.realDir, "ontology/ontology.yaml"));
+      const typeConflictCheck = await backupService.checkRestore(
+        exported.archiveBuffer,
+        LOCAL_OWNER_AUTH_CONTEXT,
+      );
+      expect(typeConflictCheck.summary.files_to_replace).toBe(1);
+      fs.rmdirSync(path.join(vault.realDir, "ontology/ontology.yaml"));
+
       // 删除空目录、修改现有笔记、新增备份后笔记
       fs.rmSync(emptyDir, { recursive: true, force: true });
+      fs.writeFileSync(path.join(vault.realDir, "ontology/ontology.yaml"), "# 修改后的本体\n");
       fs.writeFileSync(path.join(vault.realDir, "note-a.md"), "# Note A\n备份后修改\n");
       fs.writeFileSync(path.join(vault.realDir, "note-after.md"), "# Note After\n备份后新增\n");
 
@@ -94,6 +112,7 @@ describe("BackupService export / check / lossless restore (VAL-12 / AC-R20-01)",
         LOCAL_OWNER_AUTH_CONTEXT,
       );
       expect(checkRes.archive_sha256).toBe(exported.response.archive_sha256);
+      expect(checkRes.summary.files_to_replace).toBe(1);
 
       // 错误 sha256 绑定拦截
       await expect(

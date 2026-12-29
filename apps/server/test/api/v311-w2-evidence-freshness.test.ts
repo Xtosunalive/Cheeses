@@ -120,9 +120,8 @@ describe("v3.11 W2 evidence freshness, L1 refresh & MCP freshness passthrough", 
       );
       expect(driftedDetail.freshness).toBe("source_changed");
       expect(driftedDetail.evidence[0]?.freshness).toBe("source_changed");
-      expect(driftedDetail.evidence[0]?.drift_diff?.current_excerpt).toBe(
-        "写入请求经单一串行队列与文件哈希乐观锁顺序落盘。",
-      );
+      expect(driftedDetail.evidence[0]?.drift_diff?.current_excerpt).toBeNull();
+      expect(driftedDetail.evidence[0]?.drift_diff?.current_locator).toBeNull();
 
       // MCP concept tools expose source_changed freshness
       const mcpGate = new McpReadGate({
