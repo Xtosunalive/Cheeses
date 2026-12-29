@@ -1,6 +1,5 @@
 import type { DocumentLinkResolutionStatus, DocumentLinkSubpathKind } from "@cheeses/shared";
 import type { ExtractedDocumentLinksResult } from "./document-link-extract.js";
-import { normalizeLinkRelPathKey } from "./document-link-target.js";
 
 /**
  * 单活动库内存双向文档引用索引（M36 / ADR-116）：
@@ -28,7 +27,6 @@ export interface IndexedDocumentLink {
 export interface ParsedDocCacheEntry {
   readonly content_hash: string;
   readonly parsed: ExtractedDocumentLinksResult;
-  readonly title_alias: string | null;
 }
 
 export interface DocumentLinkSnapshot {
@@ -46,38 +44,35 @@ const EMPTY_SNAPSHOT: DocumentLinkSnapshot = {
 export class DocumentLinkIndex {
   private snapshot: DocumentLinkSnapshot = EMPTY_SNAPSHOT;
   private readonly parseCache = new Map<string, ParsedDocCacheEntry>();
-  private readonly titleAliasesByRelPath = new Map<string, string>();
+  private titleAliasesById: ReadonlyMap<string, string> = new Map();
 
   getSnapshot(): DocumentLinkSnapshot {
     return this.snapshot;
   }
 
-  getCachedParse(docId: string, contentHash: string): ParsedDocCacheEntry | undefined {
+  getCachedParse(docId: string, contentHash: string): ExtractedDocumentLinksResult | undefined {
     const cached = this.parseCache.get(docId);
     if (cached && cached.content_hash === contentHash) {
-      return cached;
+      return cached.parsed;
     }
     return undefined;
   }
 
-  getTitleAlias(relPath: string): string | null {
-    return this.titleAliasesByRelPath.get(normalizeLinkRelPathKey(relPath)) ?? null;
+  getTitleAlias(docId: string): string | null {
+    return this.titleAliasesById.get(docId) ?? null;
   }
 
   publish(
     nextCache: Map<string, ParsedDocCacheEntry>,
     outgoingBySourceId: Map<string, IndexedDocumentLink[]>,
     incomingByTargetId: Map<string, IndexedDocumentLink[]>,
-    titleAliasesByRelPath: ReadonlyMap<string, string | null>,
+    titleAliasesById: ReadonlyMap<string, string>,
   ): DocumentLinkSnapshot {
     this.parseCache.clear();
     for (const [k, v] of nextCache) {
       this.parseCache.set(k, v);
     }
-    this.titleAliasesByRelPath.clear();
-    for (const [relPath, alias] of titleAliasesByRelPath) {
-      if (alias) this.titleAliasesByRelPath.set(normalizeLinkRelPathKey(relPath), alias);
-    }
+    this.titleAliasesById = titleAliasesById;
     this.snapshot = {
       batchVersion: this.snapshot.batchVersion + 1,
       outgoingBySourceId,
@@ -88,7 +83,7 @@ export class DocumentLinkIndex {
 
   clear(): void {
     this.parseCache.clear();
-    this.titleAliasesByRelPath.clear();
+    this.titleAliasesById = new Map();
     this.snapshot = EMPTY_SNAPSHOT;
   }
 }

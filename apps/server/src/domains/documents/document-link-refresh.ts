@@ -1,6 +1,7 @@
 import type { IgnorePathEntry } from "@cheeses/shared";
 import { isBlacklistedRelPath } from "../../core/ignore-paths.js";
 import type { ReadModelStore } from "../../core/read-model.js";
+import { getRuntimeTitleAlias } from "../../core/visible-doc-link-filter.js";
 import { extractDocumentLinks } from "./document-link-extract.js";
 import type {
   DocumentLinkIndex,
@@ -12,8 +13,6 @@ import {
   type ExcludedLinkTargetIdentity,
   type LinkTargetCatalogEntry,
   buildLinkTargetCatalog,
-  extractFrontmatterTitleAlias,
-  normalizeLinkRelPathKey,
   resolveDocumentLinkTarget,
 } from "./document-link-target.js";
 import { walkEligibleSourceFiles } from "./scanner.js";
@@ -41,16 +40,14 @@ export function refreshDocumentLinkIndex(
   const excludedRelPaths = new Set<string | ExcludedLinkTargetIdentity>(
     options.extraExcludedRelPaths ?? [],
   );
+  const titleAliasesById = new Map<string, string>();
   let catalogComplete = options.catalogComplete ?? true;
 
   if (options.libraryRealDir) {
     try {
       const walked = walkEligibleSourceFiles(options.libraryRealDir, ignorePaths);
       for (const rel of walked.blacklistedRelPaths) {
-        excludedRelPaths.add({
-          relative_path: rel,
-          title_alias: index.getTitleAlias(rel),
-        });
+        excludedRelPaths.add(rel);
       }
       if (!walked.catalogComplete) {
         catalogComplete = false;
@@ -70,19 +67,21 @@ export function refreshDocumentLinkIndex(
     const doc = runtimeDoc.document;
     if (doc.mount_status !== "mounted") continue;
     if (doc.excluded_by_blacklist || isBlacklistedRelPath(doc.relative_path, ignorePaths)) {
+      const alias = index.getTitleAlias(doc.id);
+      if (alias) titleAliasesById.set(doc.id, alias);
       excludedRelPaths.add({
         relative_path: doc.relative_path,
         title: doc.title,
-        title_alias: extractFrontmatterTitleAlias(runtimeDoc.content_markdown ?? ""),
+        title_alias: alias,
       });
       continue;
     }
     const contentHash = doc.content_hash ?? doc.acknowledged_hash;
     const cached = index.getCachedParse(doc.id, contentHash);
-    const parsed = cached?.parsed ?? extractDocumentLinks(runtimeDoc.content_markdown ?? "");
-    const titleAlias =
-      cached?.title_alias ?? extractFrontmatterTitleAlias(runtimeDoc.content_markdown ?? "");
-    nextCache.set(doc.id, { content_hash: contentHash, parsed, title_alias: titleAlias });
+    const parsed = cached ?? extractDocumentLinks(runtimeDoc.content_markdown ?? "");
+    const titleAlias = cached ? index.getTitleAlias(doc.id) : getRuntimeTitleAlias(runtimeDoc);
+    if (titleAlias) titleAliasesById.set(doc.id, titleAlias);
+    nextCache.set(doc.id, { content_hash: contentHash, parsed });
     catalogEntries.push({
       document_id: doc.id,
       relative_path: doc.relative_path,
@@ -94,13 +93,6 @@ export function refreshDocumentLinkIndex(
   }
 
   const catalog = buildLinkTargetCatalog(catalogEntries, excludedRelPaths, catalogComplete);
-  const titleAliasesByRelPath = new Map<string, string | null>();
-  for (const entry of catalogEntries) {
-    titleAliasesByRelPath.set(
-      normalizeLinkRelPathKey(entry.relative_path),
-      entry.title_alias ?? null,
-    );
-  }
   const outgoingBySourceId = new Map<string, IndexedDocumentLink[]>();
   const incomingByTargetId = new Map<string, IndexedDocumentLink[]>();
 
@@ -141,5 +133,5 @@ export function refreshDocumentLinkIndex(
     }
   }
 
-  return index.publish(nextCache, outgoingBySourceId, incomingByTargetId, titleAliasesByRelPath);
+  return index.publish(nextCache, outgoingBySourceId, incomingByTargetId, titleAliasesById);
 }

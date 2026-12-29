@@ -1,7 +1,5 @@
 import path from "node:path";
 import { type DocumentLinkResolutionStatus, normalizeTerm } from "@cheeses/shared";
-import { parseDocument } from "yaml";
-import { splitMarkdownFrontmatter } from "../../core/block-patcher.js";
 import type { DocumentSubpathIndex, ExtractedDocumentLink } from "./document-link-extract.js";
 
 /**
@@ -35,6 +33,8 @@ export interface LinkTargetCatalog {
     ReadonlyMap<string, LinkTargetCatalogEntry>
   >;
   readonly excludedShortNameIds: ReadonlyMap<string, ReadonlySet<string>>;
+  readonly titleAliases: ReadonlyMap<string, ReadonlyMap<string, LinkTargetCatalogEntry>>;
+  readonly excludedTitleAliases: ReadonlyMap<string, ReadonlySet<string>>;
   readonly catalogComplete: boolean;
 }
 
@@ -47,7 +47,7 @@ export interface ResolvedLinkTarget {
   readonly target_subpath_missing: boolean;
 }
 
-export function normalizeLinkRelPathKey(relPath: string): string {
+function normalizeRelPathKey(relPath: string): string {
   const posix = relPath.replace(/\\/g, "/").replace(/^\/+/, "");
   return normalizeTerm(posix);
 }
@@ -76,18 +76,6 @@ function addIdentityId(identities: Map<string, Set<string>>, key: string, id: st
   identities.set(key, hits);
 }
 
-export function extractFrontmatterTitleAlias(markdown: string): string | null {
-  const { hasFrontmatter, frontmatterRaw } = splitMarkdownFrontmatter(markdown);
-  if (!hasFrontmatter) return null;
-
-  const parsed = parseDocument(frontmatterRaw, { uniqueKeys: true });
-  if (parsed.errors.length > 0) return null;
-  const value = parsed.get("title");
-  if (typeof value !== "string") return null;
-  const alias = value.trim();
-  return alias || null;
-}
-
 export function buildLinkTargetCatalog(
   entries: readonly LinkTargetCatalogEntry[],
   excludedRelPaths: Iterable<string | ExcludedLinkTargetIdentity> = [],
@@ -95,51 +83,31 @@ export function buildLinkTargetCatalog(
 ): LinkTargetCatalog {
   const byNormRelPath = new Map<string, LinkTargetCatalogEntry>();
   const activeShortNameIdentities = new Map<string, Map<string, LinkTargetCatalogEntry>>();
+  const titleAliases = new Map<string, Map<string, LinkTargetCatalogEntry>>();
+  const excludedTitleAliases = new Map<string, Set<string>>();
 
   for (const entry of entries) {
-    const normPath = normalizeLinkRelPathKey(entry.relative_path);
+    const normPath = normalizeRelPathKey(entry.relative_path);
     byNormRelPath.set(normPath, entry);
     const stem = stemOfRelPath(entry.relative_path);
     addIdentityEntry(activeShortNameIdentities, stem, entry);
     addIdentityEntry(activeShortNameIdentities, normalizeTerm(entry.title), entry);
-    addIdentityEntry(activeShortNameIdentities, normalizeTerm(entry.title_alias ?? ""), entry);
+    if (entry.title_alias) addIdentityEntry(titleAliases, normalizeTerm(entry.title_alias), entry);
   }
 
   const excludedNormRelPaths = new Set<string>();
   const excludedShortNameIds = new Map<string, Set<string>>();
-  const excludedIdentities = new Map<
-    string,
-    { readonly relative_path: string; title?: string; title_alias?: string | null }
-  >();
   for (const excluded of excludedRelPaths) {
     const relPath = typeof excluded === "string" ? excluded : excluded.relative_path;
-    const title = typeof excluded === "string" ? undefined : excluded.title;
-    const identityId = normalizeLinkRelPathKey(relPath);
-    const normPath = identityId;
-    const existing = excludedIdentities.get(normPath);
-    if (existing) {
-      excludedIdentities.set(normPath, {
-        ...existing,
-        title: existing.title ?? title,
-        title_alias:
-          existing.title_alias ?? (typeof excluded === "string" ? null : excluded.title_alias),
-      });
-      continue;
-    }
-    excludedIdentities.set(normPath, {
-      relative_path: relPath,
-      title,
-      title_alias: typeof excluded === "string" ? null : excluded.title_alias,
-    });
-  }
-
-  for (const excluded of excludedIdentities.values()) {
-    const identityId = normalizeLinkRelPathKey(excluded.relative_path);
-    excludedNormRelPaths.add(identityId);
-    const stem = stemOfRelPath(excluded.relative_path);
-    addIdentityId(excludedShortNameIds, stem, identityId);
-    addIdentityId(excludedShortNameIds, normalizeTerm(excluded.title ?? ""), identityId);
-    addIdentityId(excludedShortNameIds, normalizeTerm(excluded.title_alias ?? ""), identityId);
+    const identityId = normalizeRelPathKey(relPath);
+    const active = byNormRelPath.get(identityId);
+    if (active?.relative_path === relPath) continue;
+    if (!active) excludedNormRelPaths.add(identityId);
+    addIdentityId(excludedShortNameIds, stemOfRelPath(relPath), relPath);
+    if (typeof excluded === "string") continue;
+    addIdentityId(excludedShortNameIds, normalizeTerm(excluded.title ?? ""), relPath);
+    if (excluded.title_alias)
+      addIdentityId(excludedTitleAliases, normalizeTerm(excluded.title_alias), relPath);
   }
 
   return {
@@ -147,6 +115,8 @@ export function buildLinkTargetCatalog(
     excludedNormRelPaths,
     activeShortNameIdentities,
     excludedShortNameIds,
+    titleAliases,
+    excludedTitleAliases,
     catalogComplete,
   };
 }
@@ -170,11 +140,11 @@ function lookupByExplicitPath(
   const withExt = candidatePath.toLowerCase().endsWith(".md")
     ? candidatePath
     : `${candidatePath}.md`;
-  const keyWithExt = normalizeLinkRelPathKey(withExt);
+  const keyWithExt = normalizeRelPathKey(withExt);
   if (catalog.excludedNormRelPaths.has(keyWithExt)) return null;
   const direct = catalog.byNormRelPath.get(keyWithExt);
   if (direct) return direct;
-  const keyExact = normalizeLinkRelPathKey(candidatePath);
+  const keyExact = normalizeRelPathKey(candidatePath);
   if (catalog.excludedNormRelPaths.has(keyExact)) return null;
   return catalog.byNormRelPath.get(keyExact) ?? null;
 }
@@ -230,13 +200,19 @@ export function resolveDocumentLinkTarget(
     }
     const shortName = stemOfRelPath(link.target_path);
     if (!shortName) return unresolved;
+    const fullName = normalizeTerm(link.target_path);
+    const bare = !fullName.endsWith(".md") && !link.raw_target.includes("#");
+    const aliases = bare ? catalog.titleAliases.get(fullName) : undefined;
+    const excludedAliases = bare ? catalog.excludedTitleAliases.get(fullName) : undefined;
     const activeIdentityIds = new Set([
       ...(catalog.activeShortNameIdentities.get(shortName)?.keys() ?? []),
-      ...(catalog.activeShortNameIdentities.get(normalizeTerm(link.target_path))?.keys() ?? []),
+      ...(catalog.activeShortNameIdentities.get(fullName)?.keys() ?? []),
+      ...(aliases?.keys() ?? []),
     ]);
     const excludedIdentityIds = new Set([
       ...(catalog.excludedShortNameIds.get(shortName) ?? []),
-      ...(catalog.excludedShortNameIds.get(normalizeTerm(link.target_path)) ?? []),
+      ...(catalog.excludedShortNameIds.get(fullName) ?? []),
+      ...(excludedAliases ?? []),
     ]);
     const totalIdentities = activeIdentityIds.size + excludedIdentityIds.size;
     if (totalIdentities > 1) {
@@ -247,8 +223,8 @@ export function resolveDocumentLinkTarget(
     }
     matched =
       catalog.activeShortNameIdentities.get(shortName)?.values().next().value ??
-      catalog.activeShortNameIdentities.get(normalizeTerm(link.target_path))?.values().next()
-        .value ??
+      catalog.activeShortNameIdentities.get(fullName)?.values().next().value ??
+      aliases?.values().next().value ??
       null;
     if (!matched) return unresolved;
   }

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { extractFrontmatterTitleAlias } from "../../src/core/visible-doc-link-filter.js";
 import { extractDocumentLinks } from "../../src/domains/documents/document-link-extract.js";
 import {
   type LinkTargetCatalogEntry,
   buildLinkTargetCatalog,
-  extractFrontmatterTitleAlias,
   resolveDocumentLinkTarget,
 } from "../../src/domains/documents/document-link-target.js";
 
@@ -30,6 +30,8 @@ describe("document-link-target (M36 / VAL-18 / VAL-19)", () => {
     );
     expect(extractFrontmatterTitleAlias("---\ntitle:   \n---\n# 文件标题")).toBeNull();
     expect(extractFrontmatterTitleAlias("---\ntitle: [灰度\n---\n# 文件标题")).toBeNull();
+    expect(extractFrontmatterTitleAlias("---\ntitle: A\ntitle: B\n---\n")).toBeNull();
+    expect(extractFrontmatterTitleAlias("---\ntitle: [A, B]\n---\n")).toBeNull();
     expect(extractFrontmatterTitleAlias("# 文件标题")).toBeNull();
   });
 
