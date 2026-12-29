@@ -31,7 +31,6 @@ export async function executeBackupRestoreWithStaging(params: {
   readonly libraryRealDir: string;
   readonly archivePath: string;
   readonly expectedArchiveSha256: string;
-  readonly existingManagedRelPaths: readonly string[];
   readonly computeFileSha256: (filePath: string) => string;
   readonly extractAndVerifyStaging: (
     archivePath: string,

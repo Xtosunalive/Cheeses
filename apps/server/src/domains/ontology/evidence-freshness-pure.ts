@@ -63,22 +63,15 @@ function buildSourceChangedDiff(
   evidence: Evidence,
   relPath: string,
   docContentHash: string | undefined,
-  docLines: readonly string[],
-  ambiguous = false,
 ): EvidenceDriftDiff {
-  const lineNo = parseLocatorLineNo(evidence.locator);
-  const refLineNo =
-    !ambiguous && lineNo !== null && lineNo >= 1 && lineNo <= docLines.length ? lineNo : null;
-  const currentLocator = refLineNo !== null ? `L${refLineNo}` : null;
-  const currentExcerpt = refLineNo !== null ? (docLines[refLineNo - 1] ?? "") : null;
   return {
     document_id: evidence.document_id,
     relative_path: relPath,
     locator: evidence.locator,
     status: "source_changed",
     stored_excerpt: evidence.excerpt,
-    current_excerpt: currentExcerpt,
-    current_locator: currentLocator,
+    current_excerpt: null,
+    current_locator: null,
     current_content_hash: docContentHash ?? null,
   };
 }
@@ -126,16 +119,7 @@ export function evaluateEvidenceFreshnessPure(
   if (!docLines) {
     return {
       status: "source_changed",
-      diff: {
-        document_id: evidence.document_id,
-        relative_path: relPath,
-        locator: evidence.locator,
-        status: "source_changed",
-        stored_excerpt: evidence.excerpt,
-        current_excerpt: null,
-        current_locator: evidence.locator,
-        current_content_hash: docContentHash ?? null,
-      },
+      diff: buildSourceChangedDiff(evidence, relPath, docContentHash),
     };
   }
 
@@ -143,7 +127,7 @@ export function evaluateEvidenceFreshnessPure(
   if (raw.length === 0) {
     return {
       status: "source_changed",
-      diff: buildSourceChangedDiff(evidence, relPath, docContentHash, docLines, true),
+      diff: buildSourceChangedDiff(evidence, relPath, docContentHash),
     };
   }
 
@@ -154,7 +138,7 @@ export function evaluateEvidenceFreshnessPure(
   if (needle.length === 0) {
     return {
       status: "source_changed",
-      diff: buildSourceChangedDiff(evidence, relPath, docContentHash, docLines, true),
+      diff: buildSourceChangedDiff(evidence, relPath, docContentHash),
     };
   }
 
@@ -166,7 +150,7 @@ export function evaluateEvidenceFreshnessPure(
   if (level1Hits.length >= 2) {
     return {
       status: "source_changed",
-      diff: buildSourceChangedDiff(evidence, relPath, docContentHash, docLines, true),
+      diff: buildSourceChangedDiff(evidence, relPath, docContentHash),
     };
   }
 
@@ -175,7 +159,7 @@ export function evaluateEvidenceFreshnessPure(
   if (level2.repeated) {
     return {
       status: "source_changed",
-      diff: buildSourceChangedDiff(evidence, relPath, docContentHash, docLines, true),
+      diff: buildSourceChangedDiff(evidence, relPath, docContentHash),
     };
   }
   if (level2.lineNumbers.length === 1) {
@@ -184,7 +168,7 @@ export function evaluateEvidenceFreshnessPure(
   if (level2.lineNumbers.length >= 2) {
     return {
       status: "source_changed",
-      diff: buildSourceChangedDiff(evidence, relPath, docContentHash, docLines, true),
+      diff: buildSourceChangedDiff(evidence, relPath, docContentHash),
     };
   }
 
@@ -195,7 +179,7 @@ export function evaluateEvidenceFreshnessPure(
     if (level3.repeated || level3.lineNumbers.length >= 2) {
       return {
         status: "source_changed",
-        diff: buildSourceChangedDiff(evidence, relPath, docContentHash, docLines, true),
+        diff: buildSourceChangedDiff(evidence, relPath, docContentHash),
       };
     }
     if (level3.lineNumbers.length === 1) {
@@ -205,7 +189,7 @@ export function evaluateEvidenceFreshnessPure(
 
   return {
     status: "source_changed",
-    diff: buildSourceChangedDiff(evidence, relPath, docContentHash, docLines),
+    diff: buildSourceChangedDiff(evidence, relPath, docContentHash),
   };
 }
 

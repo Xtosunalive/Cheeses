@@ -60,6 +60,19 @@ describe("evidence-freshness-pure: locator / deleted / hash (zero I/O, ADR-134)"
     expect(res.diff).toBeUndefined();
   });
 
+  it("returns source_changed without old-line fallback when changed source has no readable lines", () => {
+    const res = evaluateEvidenceFreshnessPure({
+      evidence: BASE_EV,
+      docExists: true,
+      docContentHash: "hash-v2",
+    });
+    expect(res.status).toBe("source_changed");
+    expect(res.resolvedLocator).toBeUndefined();
+    expect(res.diff?.current_excerpt).toBeNull();
+    expect(res.diff?.current_locator).toBeNull();
+    expect(res.diff?.current_content_hash).toBe("hash-v2");
+  });
+
   it("returns fresh when other lines changed and target line stays at same line", () => {
     const res = evaluateEvidenceFreshnessPure({
       evidence: BASE_EV,
@@ -218,7 +231,7 @@ describe("evidence-freshness-pure: duplicates / rewrite / aggregation (ADR-134)"
     expect(dup3.resolvedLocator).toBeUndefined();
   });
 
-  it("detects rewritten or empty excerpt as source_changed with reference line diff", () => {
+  it("detects rewritten or empty excerpt as source_changed without guessing reference text", () => {
     const rewritten = evaluateChanged(BASE_EV, [
       "# 标题",
       "",
@@ -226,8 +239,9 @@ describe("evidence-freshness-pure: duplicates / rewrite / aggregation (ADR-134)"
     ]);
     expect(rewritten.status).toBe("source_changed");
     expect(rewritten.resolvedLocator).toBeUndefined();
-    expect(rewritten.diff?.current_locator).toBe("L3");
-    expect(rewritten.diff?.current_excerpt).toBe("写入请求经串行队列与文件哈希乐观锁顺序落盘。");
+    expect(rewritten.diff?.current_locator).toBeNull();
+    expect(rewritten.diff?.current_excerpt).toBeNull();
+    expect(rewritten.diff?.current_content_hash).toBe("hash-v2");
 
     const emptyExcerpt = evaluateChanged({ ...BASE_EV, excerpt: "   " }, [
       "# 标题",
@@ -236,6 +250,8 @@ describe("evidence-freshness-pure: duplicates / rewrite / aggregation (ADR-134)"
     ]);
     expect(emptyExcerpt.status).toBe("source_changed");
     expect(emptyExcerpt.resolvedLocator).toBeUndefined();
+    expect(emptyExcerpt.diff?.current_locator).toBeNull();
+    expect(emptyExcerpt.diff?.current_excerpt).toBeNull();
   });
 
   it("aggregates concept freshness with severity source_deleted > source_changed > fresh", () => {

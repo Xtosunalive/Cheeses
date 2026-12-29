@@ -318,7 +318,6 @@ describe("v2.0 M15 offline eval: org PII guardrails & tar@^8 archive safety", ()
           libraryRealDir: vaultDir,
           collab,
           archivePath: traversalTar,
-          existingManagedRelPaths: ["notes/safe.md"],
         }),
       ).rejects.toThrowError(CheesesError);
 
@@ -337,7 +336,6 @@ describe("v2.0 M15 offline eval: org PII guardrails & tar@^8 archive safety", ()
           libraryRealDir: vaultDir,
           collab,
           archivePath: symTar,
-          existingManagedRelPaths: ["notes/safe.md"],
         }),
       ).rejects.toThrowError(CheesesError);
 
@@ -354,7 +352,6 @@ describe("v2.0 M15 offline eval: org PII guardrails & tar@^8 archive safety", ()
           libraryRealDir: vaultDir,
           collab,
           archivePath: hardTar,
-          existingManagedRelPaths: ["notes/safe.md"],
         }),
       ).rejects.toThrowError(CheesesError);
 

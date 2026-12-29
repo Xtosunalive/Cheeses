@@ -84,8 +84,26 @@ describe("BackupService export / check / lossless restore (VAL-12 / AC-R20-01)",
       expect(capturedArchivePath).not.toBe("");
       expect(fs.existsSync(capturedArchivePath)).toBe(false);
 
+      const unchangedCheck = await backupService.checkRestore(
+        exported.archiveBuffer,
+        LOCAL_OWNER_AUTH_CONTEXT,
+      );
+      expect(unchangedCheck.summary.files_to_replace).toBe(0);
+      expect(unchangedCheck.summary.files_to_add).toBe(0);
+      expect(unchangedCheck.summary.files_to_remove).toBe(0);
+
+      fs.unlinkSync(path.join(vault.realDir, "ontology/ontology.yaml"));
+      fs.mkdirSync(path.join(vault.realDir, "ontology/ontology.yaml"));
+      const typeConflictCheck = await backupService.checkRestore(
+        exported.archiveBuffer,
+        LOCAL_OWNER_AUTH_CONTEXT,
+      );
+      expect(typeConflictCheck.summary.files_to_replace).toBe(1);
+      fs.rmdirSync(path.join(vault.realDir, "ontology/ontology.yaml"));
+
       // 删除空目录、修改现有笔记、新增备份后笔记
       fs.rmSync(emptyDir, { recursive: true, force: true });
+      fs.writeFileSync(path.join(vault.realDir, "ontology/ontology.yaml"), "# 修改后的本体\n");
       fs.writeFileSync(path.join(vault.realDir, "note-a.md"), "# Note A\n备份后修改\n");
       fs.writeFileSync(path.join(vault.realDir, "note-after.md"), "# Note After\n备份后新增\n");
 
@@ -94,6 +112,7 @@ describe("BackupService export / check / lossless restore (VAL-12 / AC-R20-01)",
         LOCAL_OWNER_AUTH_CONTEXT,
       );
       expect(checkRes.archive_sha256).toBe(exported.response.archive_sha256);
+      expect(checkRes.summary.files_to_replace).toBe(1);
 
       // 错误 sha256 绑定拦截
       await expect(
@@ -135,6 +154,114 @@ describe("BackupService export / check / lossless restore (VAL-12 / AC-R20-01)",
       store.close();
     }
   });
+
+  it.each(["first rejection", "new concept"])(
+    "reports the file removed by restoring a backup taken before the %s",
+    async (change) => {
+      const vault = createTempVault();
+      const collab = CollabSqliteEngine.open(vault.realDir);
+      const store = new SqliteFtsReadModelStore(vault.realDir);
+      const audit = new AuditChainManager(vault.realDir, collab.db);
+      const command = new CommandService(vault.realDir, store, collab, audit);
+      const service = new BackupService({
+        libraryRealDir: vault.realDir,
+        command,
+        collab,
+        store,
+        libraryId: "default",
+      });
+      try {
+        await command.ensureDefaultOntologyFile();
+        await command.rebuildIndex();
+        const owner = LOCAL_OWNER_AUTH_CONTEXT;
+        const { archiveBuffer } = await service.exportBackup(owner);
+        let relativePath: string;
+        if (change === "first rejection") {
+          store.upsertPendingConcept({
+            pending_key: "噪音词",
+            name: "噪音词",
+            certification: "pending",
+            evidence: [],
+          });
+          await command.rejectPendingConcept("噪音词");
+          relativePath = "ontology/decisions.yaml";
+        } else {
+          const { concept } = await command.createConcept({
+            name: "示例概念",
+            aliases: [],
+            summary: "备份后创建",
+            key_points: [],
+            tags: [],
+            properties: {},
+          });
+          relativePath = concept.note_path;
+        }
+
+        const file = path.join(vault.realDir, relativePath);
+        expect(fs.existsSync(file)).toBe(true);
+        const check = await service.checkRestore(archiveBuffer, owner);
+        expect(check.summary.files_to_remove).toBe(1);
+        expect(fs.existsSync(file)).toBe(true);
+        await service.runRestore(archiveBuffer, check.archive_sha256, owner);
+        expect(fs.existsSync(file)).toBe(false);
+      } finally {
+        collab.close();
+        store.close();
+      }
+    },
+  );
+
+  it.for(["file", "parent directory"])(
+    "blocks a current %s link outside the library before comparing backup contents",
+    async (kind, { skip }) => {
+      const vault = createTempVault();
+      const outside = createTempVault();
+      const collab = CollabSqliteEngine.open(vault.realDir);
+      const store = new SqliteFtsReadModelStore(vault.realDir);
+      const command = new CommandService(
+        vault.realDir,
+        store,
+        collab,
+        new AuditChainManager(vault.realDir, collab.db),
+      );
+      const service = new BackupService({
+        libraryRealDir: vault.realDir,
+        command,
+        collab,
+        store,
+        libraryId: "default",
+      });
+      try {
+        await command.ensureDefaultOntologyFile();
+        const folder = path.join(vault.realDir, "concepts", "nested");
+        const file = path.join(folder, "example.md");
+        fs.mkdirSync(folder, { recursive: true });
+        fs.writeFileSync(file, "example");
+        const { archiveBuffer } = await service.exportBackup(LOCAL_OWNER_AUTH_CONTEXT);
+
+        const link = kind === "file" ? file : folder;
+        const target = path.join(outside.realDir, path.basename(link));
+        fs.renameSync(link, target);
+        try {
+          fs.symlinkSync(target, link, kind === "file" ? "file" : "junction");
+        } catch (error) {
+          if (process.platform === "win32" && (error as NodeJS.ErrnoException).code === "EPERM") {
+            skip("Windows requires permission to create file symlinks");
+          }
+          throw error;
+        }
+        await expect(
+          service.checkRestore(archiveBuffer, LOCAL_OWNER_AUTH_CONTEXT),
+        ).rejects.toMatchObject({
+          status: 403,
+          code: "PATH_FORBIDDEN",
+        });
+      } finally {
+        collab.close();
+        store.close();
+      }
+    },
+  );
 
   it("rejects malicious symlink archive on checkRestore without modifying vault", async () => {
     const vault = createTempVault();

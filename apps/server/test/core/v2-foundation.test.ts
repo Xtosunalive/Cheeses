@@ -272,7 +272,6 @@ describe("v2.0 M15 Wave 1 foundation (auth, collab.sqlite, audit-chain, backup-f
         libraryRealDir: vault.realDir,
         collab: services.collab,
         archivePath: exported.archivePath,
-        existingManagedRelPaths: ["notes/original.md", "notes/new-after-backup.md"],
       });
       expect(check.summary.source_docs_to_restore).toBe(1);
       expect(check.summary.source_docs_skipped_existing).toBe(1);
@@ -283,7 +282,6 @@ describe("v2.0 M15 Wave 1 foundation (auth, collab.sqlite, audit-chain, backup-f
           libraryRealDir: vault.realDir,
           archivePath: exported.archivePath,
           expectedArchiveSha256: check.archive_sha256,
-          existingManagedRelPaths: ["notes/original.md", "notes/new-after-backup.md"],
         });
       } finally {
         services.collab.reopen();
@@ -331,7 +329,6 @@ describe("v2.0 M15 Wave 1 foundation (auth, collab.sqlite, audit-chain, backup-f
           libraryRealDir: vault.realDir,
           collab: services.collab,
           archivePath: evilTar,
-          existingManagedRelPaths: [],
         }),
       ).rejects.toThrowError(CheesesError);
 

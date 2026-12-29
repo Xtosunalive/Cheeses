@@ -31,23 +31,6 @@ export interface BackupRestorerDeps {
   readonly onAfterRestore?: () => void;
 }
 
-function collectExistingManagedRelPaths(store: ReadModelStore): string[] {
-  const rels = new Set<string>([
-    "ontology/ontology.yaml",
-    "ontology/sources.yaml",
-    "ontology/relations.yaml",
-  ]);
-  for (const rec of store.conceptsById.values()) {
-    rels.add(`concepts/${rec.concept.id}.md`);
-  }
-  for (const item of store.listDocuments()) {
-    if (!item.document.excluded_by_blacklist) {
-      rels.add(item.document.relative_path);
-    }
-  }
-  return [...rels];
-}
-
 /**
  * 合并恢复前后的排除范围（AC-R24-06「恢复先按当前排除与读权重查，仍排除就仍看不到」）：
  * 取并集（更严方向）——快照里被放开的目录在恢复后仍受恢复前的排除约束。按
@@ -104,7 +87,6 @@ export async function checkBackupArchive(
       libraryRealDir: deps.libraryRealDir,
       collab: deps.collab,
       archivePath,
-      existingManagedRelPaths: collectExistingManagedRelPaths(deps.store),
     }),
   );
 }
@@ -127,7 +109,6 @@ export async function runBackupRestore(
     );
   }
 
-  const existingManagedRelPaths = collectExistingManagedRelPaths(deps.store);
   const restored = await withTempUploadArchive(archiveBytes, (archivePath) =>
     deps.command.runExclusive(async (ctx) => {
       // AC-R24-06：恢复前先取当前排除限制与当前 ontology 真身（快照可能比当前库更旧、
@@ -148,7 +129,6 @@ export async function runBackupRestore(
           libraryRealDir: deps.libraryRealDir,
           archivePath,
           expectedArchiveSha256,
-          existingManagedRelPaths,
           finalizeInstalled: async () => {
             // 安装后的磁盘即恢复结果：包内 ontology.yaml 存在则在其上合并；包内没有
             //（loaded.exists=false）时磁盘现状是默认空排除、落盘底稿取恢复前 ontology

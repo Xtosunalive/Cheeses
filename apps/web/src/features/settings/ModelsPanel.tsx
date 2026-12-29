@@ -140,19 +140,19 @@ export function ModelsPanel() {
       >
         <Divider style={{ margin: "4px 0" }} />
         <div className="flex flex-col gap-2" data-testid="embedding-index-section">
-          {embeddingEnabled ? (
-            <EmbeddingIndexStatus
-              aiStatus={aiStatus}
-              systemStatusQuery={systemStatusQuery}
-              syncing={embeddingSyncing}
-              syncPending={syncEmbeddingMutation.isPending}
-              onSync={() => syncEmbeddingMutation.mutate()}
-            />
-          ) : (
+          <EmbeddingIndexStatus
+            aiStatus={aiStatus}
+            systemStatusQuery={systemStatusQuery}
+            syncing={embeddingSyncing}
+            syncPending={syncEmbeddingMutation.isPending}
+            onSync={() => syncEmbeddingMutation.mutate()}
+            showEmbeddingIndex={embeddingEnabled}
+          />
+          {!embeddingEnabled ? (
             <Typography.Text type="secondary" data-testid="embedding-unconfigured-hint">
-              配置并保存上方模型后自动开启增量索引
+              关键词索引独立维护；配置并保存上方模型后开启语义索引
             </Typography.Text>
-          )}
+          ) : null}
         </div>
       </ModelSlotCard>
     </div>

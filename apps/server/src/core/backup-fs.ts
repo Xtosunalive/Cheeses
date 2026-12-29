@@ -11,6 +11,7 @@ import {
 } from "@cheeses/shared";
 import Database from "better-sqlite3";
 import * as tar from "tar";
+import { assertPathInSandbox } from "../boot/sandbox.js";
 import {
   MANIFEST_FILENAME,
   collectUserEmptyDirs,
@@ -30,29 +31,28 @@ export { recoverIncompleteRestoreIfNeeded };
 
 const EXCLUDED_DIRS_ON_EXPORT = new Set([".git", ".obsidian", ".cheeses", "concepts", "ontology"]);
 
-function collectFilesAndEmptyDirs(
-  rootDir: string,
-  relBase: string,
-  filesOut: string[],
-  emptyDirsOut: string[],
-  ignoreNames: ReadonlySet<string>,
-): void {
-  const absDir = relBase ? path.join(rootDir, relBase) : rootDir;
-  if (!fs.existsSync(absDir)) return;
-  const entries = fs.readdirSync(absDir, { withFileTypes: true });
-  const visibleEntries = entries.filter((e) => !ignoreNames.has(e.name));
-  if (relBase && visibleEntries.length === 0) {
-    emptyDirsOut.push(relBase);
-    return;
-  }
-  for (const entry of visibleEntries) {
-    const rel = relBase ? `${relBase}/${entry.name}` : entry.name;
-    if (entry.isDirectory()) {
-      collectFilesAndEmptyDirs(rootDir, rel, filesOut, emptyDirsOut, new Set());
-    } else if (entry.isFile()) {
-      filesOut.push(rel);
+function collectTruthFiles(libraryRealDir: string, emptyDirs?: string[]): string[] {
+  const files: string[] = [];
+  function visit(relativeDir: string): void {
+    const entries = fs.readdirSync(path.join(libraryRealDir, relativeDir), { withFileTypes: true });
+    if (entries.length === 0) emptyDirs?.push(relativeDir);
+    for (const entry of entries) {
+      const relativePath = `${relativeDir}/${entry.name}`;
+      if (entry.isDirectory()) visit(relativePath);
+      else if (entry.isFile()) files.push(relativePath);
     }
   }
+
+  for (const root of ["ontology", "concepts"]) {
+    const dir = path.join(libraryRealDir, root);
+    const stat = fs.lstatSync(dir, { throwIfNoEntry: false });
+    if (!stat) continue;
+    if (!stat.isDirectory()) {
+      throw new CheesesError(422, "BACKUP_INVALID", `当前库的 ${root} 必须是普通目录。`);
+    }
+    visit(root);
+  }
+  return files;
 }
 
 export interface ExportBackupParams {
@@ -76,11 +76,8 @@ export async function exportBackupToTempArchive(
   const archivePath = path.join(os.tmpdir(), `cheeses-backup-${crypto.randomUUID()}.tar.gz`);
 
   try {
-    const fileRelPaths: string[] = [];
     const emptyDirs: string[] = [];
-
-    collectFilesAndEmptyDirs(params.libraryRealDir, "ontology", fileRelPaths, emptyDirs, new Set());
-    collectFilesAndEmptyDirs(params.libraryRealDir, "concepts", fileRelPaths, emptyDirs, new Set());
+    const fileRelPaths = collectTruthFiles(params.libraryRealDir, emptyDirs);
 
     // 收集非系统/非产物目录中的空目录
     for (const entry of fs.readdirSync(params.libraryRealDir, { withFileTypes: true })) {
@@ -186,7 +183,6 @@ export async function stageAndCheckBackupArchive(params: {
   readonly libraryRealDir: string;
   readonly collab: CollabSqliteEngine;
   readonly archivePath: string;
-  readonly existingManagedRelPaths: readonly string[];
 }): Promise<BackupRestoreCheckResponse> {
   const archiveSha256 = computeFileSha256(params.archivePath);
   const parentDir = path.dirname(params.libraryRealDir);
@@ -196,21 +192,43 @@ export async function stageAndCheckBackupArchive(params: {
     const manifest = await extractAndVerifyStaging(params.archivePath, checkDir);
     const isTruthOrCollab = (p: string): boolean =>
       p.startsWith("ontology/") || p.startsWith("concepts/") || p === COLLAB_SNAPSHOT_REL;
-    const currentTruthSet = new Set(params.existingManagedRelPaths.filter(isTruthOrCollab));
-    const nextTruthFiles = manifest.files
-      .map((f) => f.relative_path)
-      .filter((p) => isTruthOrCollab(p) && p !== COLLAB_SNAPSHOT_REL);
-    const nextTruthSet = new Set(nextTruthFiles);
+    // 恢复整目录替换，预检与导出按相同的磁盘文件清单对账。
+    const currentTruthFiles = new Set(collectTruthFiles(params.libraryRealDir));
+    if (fs.existsSync(path.join(params.libraryRealDir, COLLAB_SNAPSHOT_REL))) {
+      currentTruthFiles.add(COLLAB_SNAPSHOT_REL);
+    }
+    const nextTruthFiles = new Map<string, string>();
+    for (const file of manifest.files) {
+      if (isTruthOrCollab(file.relative_path)) nextTruthFiles.set(file.relative_path, file.sha256);
+    }
 
     let filesToReplace = 0;
     let filesToAdd = 0;
-    for (const p of nextTruthSet) {
-      if (currentTruthSet.has(p)) filesToReplace += 1;
-      else filesToAdd += 1;
+    for (const [rel, sha256] of nextTruthFiles) {
+      const currentPath = assertPathInSandbox(params.libraryRealDir, rel);
+      const stat = fs.lstatSync(path.join(params.libraryRealDir, rel), { throwIfNoEntry: false });
+      if (!stat) {
+        filesToAdd += 1;
+        continue;
+      }
+      // 只比较目录扫描到的普通文件，链接和目录均按类型冲突处理。
+      if (!stat.isFile() || !currentTruthFiles.has(rel)) {
+        filesToReplace += 1;
+        continue;
+      }
+      const changed =
+        rel === COLLAB_SNAPSHOT_REL
+          ? manifest.collab_schema_version !== COLLAB_SCHEMA_VERSION
+          : computeFileSha256(currentPath) !== sha256;
+      if (changed) {
+        filesToReplace += 1;
+      }
     }
     let filesToRemove = 0;
-    for (const p of currentTruthSet) {
-      if (!nextTruthSet.has(p)) filesToRemove += 1;
+    for (const p of currentTruthFiles) {
+      if (!nextTruthFiles.has(p)) {
+        filesToRemove += 1;
+      }
     }
 
     let sourceDocsToRestore = 0;
@@ -295,7 +313,6 @@ export async function executeBackupRestore(params: {
   readonly libraryRealDir: string;
   readonly archivePath: string;
   readonly expectedArchiveSha256: string;
-  readonly existingManagedRelPaths: readonly string[];
   /** 安装完成、备份清理之前的落盘收尾（异常即整体回滚；见 backup-restore-fs）。 */
   readonly finalizeInstalled?: () => Promise<void> | void;
 }): Promise<{
