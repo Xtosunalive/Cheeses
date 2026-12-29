@@ -56,7 +56,15 @@ function mockGitHub() {
     }
     if (command !== "gh") return spawn(command, args, options);
     const { prs, issue, runs, milestones } = github;
-    const isPr = args.slice(0, 6).join(" ") === "pr list --state open --head rehearsal";
+    const isPr =
+      args[0] === "pr" && args[1] === "list" && args[2] === "--state" && args[3] === "open";
+    const headIdx = isPr ? args.indexOf("--head") : -1;
+    const headBranch = headIdx >= 0 ? args[headIdx + 1] : null;
+    const prData = isPr
+      ? headBranch
+        ? prs.filter((entry) => entry.headRefName === headBranch)
+        : prs
+      : undefined;
     const isIssue = /^issue view [1-9]\d*$/.test(args.slice(0, 3).join(" "));
     const workflowMatch = args
       .slice(0, 8)
@@ -71,7 +79,7 @@ function mockGitHub() {
         ? runs
         : runs?.[workflowMatch[1]]
       : undefined;
-    const data = isPr ? prs : isIssue ? issue : isRun ? runData : milestones;
+    const data = isPr ? prData : isIssue ? issue : isRun ? runData : milestones;
     if (
       (!isPr && !isIssue && !isRun && !isApi) ||
       (!isApi && args[args.indexOf("--repo") + 1] !== "Xtosunalive/Cheeses") ||
@@ -207,6 +215,7 @@ test("offline discovery uses stage, exact checker arguments and full SHA without
     d_sources: { status: "verified", total: 0, uncommitted: [], mismatch: [] },
     origin_main: head,
     in_sync: true,
+    worktrees: [],
     milestone: null,
   });
   assert.match(run(["--offline"]), /规格校验通过.*禁止开工/);
@@ -334,7 +343,9 @@ function githubFixture(t) {
   const pr = {
     headRefName: "rehearsal",
     headRefOid: fixtureRepo.head,
+    baseRefOid: fixtureRepo.head,
     isCrossRepository: false,
+    isDraft: false,
     url: `${url}/pull/7`,
     statusCheckRollup: jobs,
     title: "feat: 证据历史",
@@ -371,7 +382,9 @@ test("SHA-256 repositories match 64-character PR heads", (t) => {
   const pr = {
     headRefName: "rehearsal",
     headRefOid: head,
+    baseRefOid: head,
     isCrossRepository: false,
+    isDraft: false,
     url: `${url}/pull/7`,
     statusCheckRollup: ["changes", "quality", "unit-build", "e2e", "windows-gate"].map((name) => ({
       name,
@@ -381,7 +394,12 @@ test("SHA-256 repositories match 64-character PR heads", (t) => {
     })),
   };
   const state = online([pr]);
-  assert.deepEqual(state.pr, { url: pr.url, headRefOid: head });
+  assert.deepEqual(state.pr, {
+    url: pr.url,
+    headRefOid: head,
+    baseRefOid: pr.baseRefOid,
+    isDraft: false,
+  });
   assert.equal(state.ci, "success");
   assert.equal(online([{ ...pr, headRefOid: "c".repeat(64) }]).ci, "stale");
   assert.equal(online([{ ...pr, headRefOid: "c".repeat(63) }]).pr, null);
@@ -542,7 +560,12 @@ test("only verified PR links supply issue state, never arbitrary mentions or tem
   const linked = { ...pr, body: `${pr.body} #42` };
   const result = online([linked], issue);
   assert.deepEqual(result.issue, { url: issue.url });
-  assert.deepEqual(result.pr, { url: pr.url, headRefOid: pr.headRefOid });
+  assert.deepEqual(result.pr, {
+    url: pr.url,
+    headRefOid: pr.headRefOid,
+    baseRefOid: pr.baseRefOid,
+    isDraft: false,
+  });
   assert.equal(result.ci, "success");
   assert.equal(result.ready, false);
   const closed = online([{ ...pr, closingIssuesReferences: [issue] }], {
@@ -826,6 +849,238 @@ test("recovery prioritizes missing design over the preview instruction and expos
   assert.equal(state.ready, false);
   assert.match(state.blockers.join(), /07.md:4 缺少 UI-R3-01/);
   assert.match(run(["--offline"], {}, 0, env), /node scripts\/workflow.mjs --design/);
+});
+
+test("GOV-001: clean main discovers a dirty sibling worktree with no open PR", (t) => {
+  const { git, online } = githubFixture(t);
+  const featureDir = mkdtempSync(join(tmpdir(), "gov001-feature-"));
+  t.after(() => rmSync(featureDir, { recursive: true, force: true }));
+  git("worktree", "add", featureDir, "-b", "gov001-feature");
+  for (let index = 0; index < 35; index += 1) {
+    writeFileSync(join(featureDir, `changed-${index}.txt`), `patch content ${index}\n`);
+  }
+  const state = online([]);
+  assert.ok(Array.isArray(state.worktrees), "workflow --json must expose worktrees");
+  const feature = state.worktrees.find((entry) => entry.branch === "gov001-feature");
+  assert.ok(feature, "must discover the dirty sibling worktree");
+  assert.equal(feature.dirty, true);
+  assert.equal(feature.pr, null);
+  assert.equal(state.in_sync, true);
+  assert.equal(state.ci, "no-pr");
+});
+
+test("GOV-002: --require-reviewable passes on clean green PR and blocks dirty or missing PR", (t) => {
+  const { write, commit, git, online, run, pr, jobs } = githubFixture(t);
+  write(spec, release({ ...manifest, stage: "ready", blockers: [] }));
+  const head = commit();
+  git("update-ref", "refs/remotes/origin/main", head);
+  const green = { ...pr, headRefOid: head, isDraft: false };
+  const ok = run(["--json", "--require-reviewable"], { prs: [green], remote: head }, 0);
+  assert.equal(ok.ci, "success");
+  assert.equal(ok.delivery.reviewable, true);
+  assert.equal(ok.delivery.exitCode, 0);
+  const failed = run(
+    ["--json", "--require-reviewable"],
+    {
+      prs: [{ ...green, statusCheckRollup: jobs.map((j) => ({ ...j, conclusion: "FAILURE" })) }],
+      remote: head,
+    },
+    1,
+  );
+  assert.equal(failed.delivery.reviewable, false);
+  assert.match(failed.delivery.blockers.join(), /CI 状态为 failure/);
+  write("stale.txt", "dirty");
+  const dirty = run(["--json", "--require-reviewable"], { prs: [green], remote: head }, 1);
+  assert.equal(dirty.delivery.reviewable, false);
+  assert.match(dirty.delivery.blockers.join(), /未提交/);
+  const noPr = run(["--json", "--require-reviewable"], { prs: [], remote: head }, 1);
+  assert.equal(noPr.delivery.reviewable, false);
+  assert.match(noPr.delivery.blockers.join(), /没有开放 PR/);
+
+  const queryFailed = run(["--json", "--require-reviewable"], { prs: [green], remote: null }, 2);
+  assert.equal(queryFailed.delivery.exitCode, 2);
+  assert.match(queryFailed.delivery.blockers.join(), /查询失败/);
+
+  git("update-ref", "refs/remotes/origin/main", head);
+  git("clean", "-qfd");
+  git("switch", "-q", "-c", "main");
+  const pushRun = { headSha: head, status: "completed", conclusion: "success" };
+  const mainNoPr = run(
+    ["--json", "--require-reviewable"],
+    { remote: head, runs: { CI: [pushRun], Quality: [pushRun] } },
+    1,
+  );
+  assert.equal(mainNoPr.pr, null);
+  assert.equal(mainNoPr.ci, "success");
+  assert.equal(mainNoPr.delivery.reviewable, false);
+  assert.match(mainNoPr.delivery.blockers.join(), /没有开放 PR/);
+});
+
+test("GOV-005: --require-handoff requires non-draft PR with review evidence link", (t) => {
+  const { write, commit, git, run, pr } = githubFixture(t);
+  write(spec, release({ ...manifest, stage: "ready", blockers: [] }));
+  const head = commit();
+  git("update-ref", "refs/remotes/origin/main", head);
+  const reviewBody = [
+    pr.body,
+    `- 外部独立复核链接：${url}/issues/298#issuecomment-123`,
+    "- 复核 PR：#7",
+    `- 复核 head：${head}`,
+    `- 复核 base：${pr.baseRefOid}`,
+    "- 复核时序：复核晚于 PR 创建",
+    "- 必改清零：0",
+  ].join("\n");
+  const draft = { ...pr, headRefOid: head, isDraft: true, body: reviewBody };
+  const withoutReview = { ...pr, headRefOid: head, isDraft: false };
+  const withReview = { ...pr, headRefOid: head, isDraft: false, body: reviewBody };
+  const bareLink = {
+    ...withReview,
+    body: `${pr.body}\n- 外部独立复核链接：${url}/issues/298`,
+  };
+  const staleEvidence = {
+    ...withReview,
+    body: reviewBody.replace(head, "c".repeat(40)),
+  };
+  const earlyTimeline = {
+    ...withReview,
+    body: reviewBody.replace("复核晚于 PR 创建", "复核早于 PR 创建"),
+  };
+  const oversizedHead = {
+    ...withReview,
+    body: reviewBody.replace(`复核 head：${head}`, `复核 head：${head}a`),
+  };
+  const draftRun = run(["--json", "--require-handoff"], { prs: [draft], remote: head }, 1);
+  assert.equal(draftRun.delivery.handoff, false);
+  assert.match(draftRun.delivery.blockers.join(), /Draft/);
+  const noReview = run(["--json", "--require-handoff"], { prs: [withoutReview], remote: head }, 1);
+  assert.equal(noReview.delivery.handoff, false);
+  assert.match(noReview.delivery.blockers.join(), /缺少独立复核/);
+  const bare = run(["--json", "--require-handoff"], { prs: [bareLink], remote: head }, 1);
+  assert.equal(bare.delivery.handoff, false);
+  assert.match(bare.delivery.blockers.join(), /缺少独立复核/);
+  const stale = run(["--json", "--require-handoff"], { prs: [staleEvidence], remote: head }, 1);
+  assert.equal(stale.delivery.handoff, false);
+  assert.match(stale.delivery.blockers.join(), /独立复核记录未绑定/);
+  const early = run(["--json", "--require-handoff"], { prs: [earlyTimeline], remote: head }, 1);
+  assert.equal(early.delivery.handoff, false);
+  assert.match(early.delivery.blockers.join(), /独立复核记录未绑定/);
+  const oversized = run(["--json", "--require-handoff"], { prs: [oversizedHead], remote: head }, 1);
+  assert.equal(oversized.delivery.handoff, false);
+  assert.match(oversized.delivery.blockers.join(), /独立复核记录未绑定/);
+  const ok = run(["--json", "--require-handoff"], { prs: [withReview], remote: head }, 0);
+  assert.equal(ok.delivery.handoff, true);
+  assert.equal(ok.delivery.exitCode, 0);
+
+  const missingFlag = run(
+    ["--json", "--require-reviewable"],
+    { prs: [{ ...withReview, isDraft: undefined }], remote: head },
+    2,
+  );
+  assert.equal(missingFlag.delivery.exitCode, 2);
+  const failedIssue = run(
+    ["--json", "--require-reviewable"],
+    { prs: [{ ...withReview, body: `${reviewBody}\n关联 Issue：#42` }], issue: null, remote: head },
+    2,
+  );
+  assert.equal(failedIssue.delivery.exitCode, 2);
+  assert.match(failedIssue.blockers.join(), /无法核实 PR 关联单/);
+
+  git("update-ref", "-d", "refs/remotes/origin/main");
+  const missingBaseline = run(
+    ["--json", "--require-reviewable"],
+    { prs: [withReview], remote: head },
+    2,
+  );
+  assert.equal(missingBaseline.delivery.exitCode, 2);
+  assert.match(missingBaseline.delivery.blockers.join(), /查询失败|未知/);
+});
+
+test("GOV-005: preflight governance can be reviewable without crossing W1", (t) => {
+  const { write, commit, git, run, pr } = githubFixture(t);
+  write(spec, release({ ...manifest, blockers: [] }));
+  const head = commit();
+  git("update-ref", "refs/remotes/origin/main", head);
+  const state = run(
+    ["--json", "--require-reviewable"],
+    { prs: [{ ...pr, headRefOid: head }], remote: head },
+    0,
+  );
+  assert.equal(state.stage, "preflight");
+  assert.equal(state.ready, false);
+  assert.equal(state.delivery.reviewable, true);
+  assert.equal(state.delivery.exitCode, 0);
+  const bothGates = run(
+    ["--json", "--require-ready", "--require-reviewable"],
+    { prs: [{ ...pr, headRefOid: head }], remote: head },
+    1,
+  );
+  assert.equal(bothGates.ready, false);
+  assert.equal(bothGates.delivery.reviewable, true);
+  assert.equal(bothGates.delivery.exitCode, 0);
+});
+
+test("GOV-004/007: delivery admission honors route, source and milestone gates", (t) => {
+  const { write, commit, git, run, pr } = githubFixture(t);
+  write(spec, release({ ...manifest, stage: "ready", blockers: [] }));
+  const head = commit();
+  git("update-ref", "refs/remotes/origin/main", head);
+  const linked = {
+    ...pr,
+    headRefOid: head,
+    title: "feat: 产品施工",
+    milestone: MILESTONE,
+    body: `${pr.body}\n关联 Issue：#168`,
+  };
+  const env = { FIXTURE_PRODUCT: "1" };
+  const wrongWorkPackage = run(
+    ["--json", "--require-reviewable"],
+    {
+      prs: [linked],
+      issue: { ...WORK_PACKAGE, milestone: { number: 22, title: "3.6 旧版" } },
+      remote: head,
+      milestones: [MILESTONE],
+    },
+    1,
+    env,
+  );
+  assert.equal(wrongWorkPackage.delivery.reviewable, false);
+  assert.match(wrongWorkPackage.blockers.join(), /版本工作包未归属/);
+  assert.match(wrongWorkPackage.delivery.blockers.join(), /存在未清零/);
+
+  const patch = run(
+    ["--json", "--require-reviewable"],
+    {
+      prs: [{ ...pr, headRefOid: head, title: "fix: 普通补丁", milestone: null }],
+      remote: head,
+    },
+    0,
+    env,
+  );
+  assert.equal(patch.delivery.reviewable, true);
+  assert.equal(patch.milestone, null);
+
+  git("switch", "-q", "-c", "codex/v3.7-preview");
+  const preview = run(
+    ["--json", "--require-reviewable"],
+    {
+      prs: [{ ...pr, headRefName: "codex/v3.7-preview", headRefOid: head, milestone: null }],
+      remote: head,
+    },
+    0,
+    env,
+  );
+  assert.equal(preview.delivery.reviewable, true);
+
+  git("switch", "-q", "rehearsal");
+  const docs = run(
+    ["--json", "--require-reviewable"],
+    {
+      prs: [{ ...pr, headRefOid: head, title: "docs: 纯文档", milestone: null }],
+      remote: head,
+    },
+    0,
+  );
+  assert.equal(docs.delivery.reviewable, true);
 });
 
 test("--design projects the checker report including signed locations, without dumping the JSON", (t) => {

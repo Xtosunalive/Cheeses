@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   PREVIEW_BRANCH,
@@ -37,6 +38,8 @@ const state = {
   // Added fields only. in_sync is true when HEAD equals local origin/main and the tree is clean.
   origin_main: null,
   in_sync: false,
+  // GOV-001: sibling worktrees so a clean main can discover unreported local work.
+  worktrees: [],
   // Milestone attribution of the linked PR, only observed for product construction on the slice.
   milestone: null,
 };
@@ -44,6 +47,7 @@ const state = {
 // True on a main checkout that equals origin/main and is clean. There is no PR there, so CI comes
 // from the push run on main.
 let onMain = false;
+let queryFailed = false;
 let design;
 let gateReport;
 
@@ -221,9 +225,65 @@ function recover() {
 function observeBaseline() {
   const listing = run("git", ["ls-remote", "origin", "refs/heads/main"]) ?? "";
   const remote = /^([a-f0-9]{40}|[a-f0-9]{64})\trefs\/heads\/main$/.exec(listing)?.[1];
-  if (!remote) return;
+  if (!remote) {
+    queryFailed = true;
+    return;
+  }
   state.baseline.remote = remote;
   if (remote !== state.baseline.local) state.blockers.push("本地基线落后，请 fetch。");
+}
+
+// GOV-001: list sibling worktrees so a clean main checkout cannot hide unreported local work.
+// Paths are reported relative to the current root; absolute paths never reach stdout.
+function observeWorktrees() {
+  const listing = run("git", ["worktree", "list", "--porcelain"]);
+  if (!listing) return;
+  const entries = [];
+  let current = null;
+  for (const line of listing.split("\n")) {
+    if (line.startsWith("worktree ")) {
+      if (current) entries.push(current);
+      current = { path: line.slice("worktree ".length), branch: null, head: null };
+    } else if (current && line.startsWith("HEAD ")) {
+      current.head = line.slice("HEAD ".length);
+    } else if (current && line.startsWith("branch refs/heads/")) {
+      current.branch = line.slice("branch refs/heads/".length);
+    }
+  }
+  if (current) entries.push(current);
+  for (const entry of entries) {
+    if (path.resolve(entry.path) === path.resolve(root)) continue;
+    const relative = path.relative(root, entry.path);
+    const dirty = run("git", ["-C", entry.path, "status", "--porcelain"]) !== "";
+    const aheadOutput = run("git", ["-C", entry.path, "rev-list", "--count", "origin/main..HEAD"]);
+    const aheadCount = Number.parseInt(aheadOutput ?? "0", 10) || 0;
+    let pr = null;
+    if (!offline && entry.branch) {
+      try {
+        const prs = gh(
+          ["pr", "list", "--state", "open", "--head", entry.branch],
+          "url,headRefName,headRefOid",
+        );
+        const match = prs.find(
+          (item) =>
+            item.headRefName === entry.branch &&
+            /^https:\/\/github\.com\/Xtosunalive\/Cheeses\/pull\/[1-9]\d*$/i.test(item.url ?? "") &&
+            SHA.test(item.headRefOid ?? ""),
+        );
+        if (match) pr = { url: match.url, headRefOid: match.headRefOid };
+      } catch {
+        pr = null;
+      }
+    }
+    state.worktrees.push({
+      path: relative,
+      branch: entry.branch,
+      head: entry.head,
+      dirty,
+      aheadCount,
+      pr,
+    });
+  }
 }
 
 // Only a passing --ready gate on a clean HEAD that matches the PR head with green CI may authorize W1.
@@ -238,8 +298,99 @@ function decideReady() {
   state.ready = state.blockers.length === 0;
 }
 
+// GOV-002/005: separate delivery admission from W1 authorization. --require-reviewable checks
+// that a clean, same-head, green PR exists for formal review. --require-handoff additionally
+// requires a non-draft PR with a linked review record. Exit 0 = allowed, 1 = missing item, 2 =
+// query failure or untrusted evidence.
+function decideReviewAdmission() {
+  const requireReviewable = flags.includes("--require-reviewable");
+  const requireHandoff = flags.includes("--require-handoff");
+  if (!requireReviewable && !requireHandoff) return;
+  state.delivery = { reviewable: false, handoff: false, blockers: [], exitCode: 1 };
+  const deliveryBlockers = state.delivery.blockers;
+  if (queryFailed) {
+    deliveryBlockers.push("GitHub 或基线查询失败，交付判定未知。");
+    state.delivery.exitCode = 2;
+    return;
+  }
+  if (state.ci === "unknown" || state.ci === "offline") {
+    deliveryBlockers.push("无法核实 CI 状态，交付判定未知。");
+    state.delivery.exitCode = 2;
+    return;
+  }
+  if (state.dirty) deliveryBlockers.push("工作树有未提交改动。");
+  if (!state.pr) deliveryBlockers.push("当前提交没有开放 PR。");
+  if (state.ci !== "success") deliveryBlockers.push(`CI 状态为 ${state.ci}。`);
+  if (state.pr && state.pr.headRefOid !== state.head)
+    deliveryBlockers.push("PR 头与当前 HEAD 不一致。");
+  if (!state.valid) deliveryBlockers.push("规格校验未通过。");
+  const routeBlockers = state.blockers.filter(
+    (blocker) =>
+      blocker !== "preflight 演练停在 W1 前，W1/F1 尚未授权。" && !blocker.startsWith("D 来源 "),
+  );
+  if (routeBlockers.length) deliveryBlockers.push("存在未清零的范围或门禁阻塞。");
+  state.delivery.reviewable = deliveryBlockers.length === 0;
+  if (state.delivery.reviewable) state.delivery.exitCode = 0;
+  if (requireHandoff) {
+    const reviewableCount = deliveryBlockers.length;
+    if (state.pr?.isDraft) deliveryBlockers.push("PR 仍为 Draft。");
+    if (!state.reviewEvidence?.comment) deliveryBlockers.push("缺少独立复核记录。");
+    else if (!state.reviewEvidence.valid)
+      deliveryBlockers.push("独立复核记录未绑定当前 PR、完整 head/base、时序或必改清零。");
+    state.delivery.handoff =
+      state.delivery.reviewable && deliveryBlockers.length === reviewableCount;
+    if (state.delivery.handoff) state.delivery.exitCode = 0;
+    else state.delivery.exitCode = 1;
+  }
+}
+
 function gh(argv, fields) {
-  return JSON.parse(run("gh", [...argv, "--repo", repo, "--json", fields]));
+  const output = run("gh", [...argv, "--repo", repo, "--json", fields]);
+  if (!output) {
+    queryFailed = true;
+    return null;
+  }
+  try {
+    return JSON.parse(output);
+  } catch {
+    queryFailed = true;
+    throw new Error("invalid GitHub response");
+  }
+}
+
+// Formal review evidence is structured so a bare same-repo page link cannot stand in for a
+// comment. The machine checks the current PR, exact head/base and a zero-required-changes verdict;
+// the human still verifies reviewer identity and comment provenance before merge.
+function parseReviewEvidence(body, pr) {
+  const comment =
+    /外部独立复核链接(?:（[^）]+）)?[:：]\s*(https:\/\/github\.com\/Xtosunalive\/Cheeses\/(?:issues|pull)\/[1-9]\d+#(?:issuecomment-|pullrequestreview-|discussion_r)\d+)/i.exec(
+      body ?? "",
+    )?.[1] ?? null;
+  const targetPr = /复核 PR(?:（[^）]+）)?[:：]\s*#?([1-9]\d*)/i.exec(body ?? "")?.[1] ?? null;
+  const head =
+    /复核 head(?:（[^）]+）)?[:：]\s*(?<![a-f0-9])([a-f0-9]{64}|[a-f0-9]{40})(?![a-f0-9])/i.exec(
+      body ?? "",
+    )?.[1] ?? null;
+  const base =
+    /复核 base(?:（[^）]+）)?[:：]\s*(?<![a-f0-9])([a-f0-9]{64}|[a-f0-9]{40})(?![a-f0-9])/i.exec(
+      body ?? "",
+    )?.[1] ?? null;
+  const timeline =
+    /复核时序(?:（[^）]+）)?[:：]\s*(?:复核)?晚于 PR 创建/i.exec(body ?? "")?.[0] ?? null;
+  const requiredChanges = /必改清零(?:（[^）]+）)?[:：]\s*0(?![1-9])/i.test(body ?? "");
+  const prNumber = /\/pull\/([1-9]\d*)$/i.exec(pr.url ?? "")?.[1] ?? null;
+  const valid = Boolean(
+    comment &&
+      prNumber &&
+      targetPr === prNumber &&
+      pr.headRefOid &&
+      pr.baseRefOid &&
+      head?.toLowerCase() === pr.headRefOid?.toLowerCase() &&
+      base?.toLowerCase() === pr.baseRefOid?.toLowerCase() &&
+      timeline &&
+      requiredChanges,
+  );
+  return { comment, head, base, timeline, requiredChanges, valid };
 }
 
 // Same parsing as check-reuse: verified closing references plus the template's plain #N field,
@@ -260,6 +411,7 @@ function linkedIssue(pr) {
   }
   const [number] = numbers;
   const issue = gh(["issue", "view", number], "url,state,title,labels,milestone");
+  if (!issue) queryFailed = true;
   const url = `https://github.com/${repo}/issues/${number}`;
   if (
     issue?.url?.toLowerCase() !== url.toLowerCase() ||
@@ -401,12 +553,15 @@ function observeGitHub() {
   }
   const prs = gh(
     ["pr", "list", "--state", "open", "--head", branch],
-    "url,headRefName,headRefOid,isCrossRepository,statusCheckRollup,closingIssuesReferences,body,title,milestone",
+    "url,headRefName,headRefOid,baseRefOid,isCrossRepository,isDraft,statusCheckRollup,closingIssuesReferences,body,title,milestone",
   );
+  if (prs?.some((pr) => typeof pr.isDraft !== "boolean")) queryFailed = true;
   const matches = prs.filter(
     (pr) =>
       pr.headRefName === branch &&
       pr.isCrossRepository === false &&
+      typeof pr.isDraft === "boolean" &&
+      SHA.test(pr.baseRefOid ?? "") &&
       /^https:\/\/github\.com\/Xtosunalive\/Cheeses\/pull\/[1-9]\d*$/i.test(pr.url) &&
       SHA.test(pr.headRefOid),
   );
@@ -416,40 +571,48 @@ function observeGitHub() {
     return;
   }
   const [pr] = matches;
-  state.pr = { url: pr.url, headRefOid: pr.headRefOid };
+  state.pr = {
+    url: pr.url,
+    headRefOid: pr.headRefOid,
+    baseRefOid: pr.baseRefOid,
+    isDraft: pr.isDraft,
+  };
   state.ci = ciStatus(pr);
+  state.reviewEvidence = parseReviewEvidence(pr.body, pr);
   observeMilestone(pr, branch, linkedIssue(pr));
 }
 
 state.head = run("git", ["rev-parse", "--verify", "HEAD"]);
 state.baseline.local = run("git", ["rev-parse", "--verify", "origin/main^{commit}"]);
 const status = run("git", ["status", "--porcelain", "--untracked-files=normal"]);
+if (!state.head || status === null || !state.baseline.local) queryFailed = true;
 state.dirty = status !== "";
 state.origin_main = state.baseline.local;
 state.in_sync = Boolean(state.head && state.head === state.origin_main && status === "");
 onMain = state.in_sync && run("git", ["branch", "--show-current"]) === "main";
 if (!state.head || status === null) {
   state.blockers.push("无法核实 Git 提交和工作树状态。");
-} else {
-  if (!state.baseline.local) {
-    state.blockers.push("本地缺少可读的 origin/main，无法核对基线。");
-  } else {
-    try {
-      recover();
-    } catch {
-      state.blockers.push("无法读取版本规格或基线版本，请检查 JSON 区块及 package.json。");
-    }
-  }
-  if (!offline) {
-    observeBaseline();
-    try {
-      observeGitHub();
-    } catch {
-      state.blockers.push("GitHub 查询失败，仅供本地接续。");
-    }
-  }
-  decideReady();
 }
+if (state.head && status !== null && state.baseline.local) {
+  try {
+    recover();
+  } catch {
+    state.blockers.push("无法读取版本规格或基线版本，请检查 JSON 区块及 package.json。");
+  }
+} else if (state.head && status !== null) {
+  state.blockers.push("本地缺少可读的 origin/main，无法核对基线。");
+}
+if (!offline) {
+  observeBaseline();
+  try {
+    observeGitHub();
+  } catch {
+    state.blockers.push("GitHub 查询失败，仅供本地接续。");
+  }
+}
+observeWorktrees();
+decideReady();
+decideReviewAdmission();
 
 if (flags.includes("--json")) {
   console.log(JSON.stringify(state));
@@ -481,3 +644,5 @@ if (flags.includes("--json")) {
   console.log("下一步", state.next);
 }
 if (!state.valid || (flags.includes("--require-ready") && !state.ready)) process.exitCode = 1;
+if (state.delivery)
+  process.exitCode = Math.max(Number(process.exitCode ?? 0), state.delivery.exitCode);

@@ -73,8 +73,7 @@ test("open-pr --dry-run formats issue vs internal governance scope", () => {
   const issueData = JSON.parse(issueRes.stdout);
   assert.match(issueData.body, /- 关联 Issue：#200/);
 
-  const govRes = runNode("scripts/open-pr.mjs", ["--title", "chore: gov", "--dry-run"]);
-  assert.equal(govRes.status, 0);
-  const govData = JSON.parse(govRes.stdout);
-  assert.match(govData.body, /- 治理授权：内部开发体系治理/);
+  const noSource = runNode("scripts/open-pr.mjs", ["--title", "chore: gov", "--dry-run"]);
+  assert.equal(noSource.status, 1);
+  assert.match(noSource.stderr, /缺少范围来源/);
 });
