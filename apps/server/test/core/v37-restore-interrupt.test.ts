@@ -95,7 +95,6 @@ async function runRestoreWithStub(
     libraryRealDir: libDir,
     archivePath,
     expectedArchiveSha256: sha256Hex(Buffer.from("archive-bytes")),
-    existingManagedRelPaths: [],
     computeFileSha256: (filePath) => sha256Hex(fs.readFileSync(filePath)),
     extractAndVerifyStaging: async (_archivePath, stageDir): Promise<BackupManifest> => {
       const files = archiveContent.files.map((file) => {

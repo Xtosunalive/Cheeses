@@ -155,6 +155,62 @@ describe("BackupService export / check / lossless restore (VAL-12 / AC-R20-01)",
     }
   });
 
+  it.each(["first rejection", "new concept"])(
+    "reports the file removed by restoring a backup taken before the %s",
+    async (change) => {
+      const vault = createTempVault();
+      const collab = CollabSqliteEngine.open(vault.realDir);
+      const store = new SqliteFtsReadModelStore(vault.realDir);
+      const audit = new AuditChainManager(vault.realDir, collab.db);
+      const command = new CommandService(vault.realDir, store, collab, audit);
+      const service = new BackupService({
+        libraryRealDir: vault.realDir,
+        command,
+        collab,
+        store,
+        libraryId: "default",
+      });
+      try {
+        await command.ensureDefaultOntologyFile();
+        await command.rebuildIndex();
+        const owner = LOCAL_OWNER_AUTH_CONTEXT;
+        const { archiveBuffer } = await service.exportBackup(owner);
+        let relativePath: string;
+        if (change === "first rejection") {
+          store.upsertPendingConcept({
+            pending_key: "噪音词",
+            name: "噪音词",
+            certification: "pending",
+            evidence: [],
+          });
+          await command.rejectPendingConcept("噪音词");
+          relativePath = "ontology/decisions.yaml";
+        } else {
+          const { concept } = await command.createConcept({
+            name: "示例概念",
+            aliases: [],
+            summary: "备份后创建",
+            key_points: [],
+            tags: [],
+            properties: {},
+          });
+          relativePath = concept.note_path;
+        }
+
+        const file = path.join(vault.realDir, relativePath);
+        expect(fs.existsSync(file)).toBe(true);
+        const check = await service.checkRestore(archiveBuffer, owner);
+        expect(check.summary.files_to_remove).toBe(1);
+        expect(fs.existsSync(file)).toBe(true);
+        await service.runRestore(archiveBuffer, check.archive_sha256, owner);
+        expect(fs.existsSync(file)).toBe(false);
+      } finally {
+        collab.close();
+        store.close();
+      }
+    },
+  );
+
   it("rejects malicious symlink archive on checkRestore without modifying vault", async () => {
     const vault = createTempVault();
     const collab = CollabSqliteEngine.open(vault.realDir);
