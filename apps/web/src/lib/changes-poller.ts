@@ -3,8 +3,10 @@ import { hasDirtySessions } from "@/lib/unsaved-guard";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+export const CHANGES_POLL_INTERVAL_MS = 1500;
+
 export interface UseChangesPollerOptions {
-  /** 轮询间隔（毫秒），默认 5000ms。 */
+  /** 轮询间隔（毫秒），默认 1500ms。 */
   intervalMs?: number;
   /** 是否启用轮询，默认 true（若 apiClient.fetchChangesSince 不存在则自动禁用）。 */
   enabled?: boolean;
@@ -27,7 +29,7 @@ export interface UseChangesPollerResult {
  *   - 若当前存在脏表单（`isDirty`），绝不静默覆盖用户输入，仅置位 `hasRemoteChanges`，由壳层展示轻量提示条。
  */
 export function useChangesPoller(options?: UseChangesPollerOptions): UseChangesPollerResult {
-  const intervalMs = options?.intervalMs ?? 5000;
+  const intervalMs = options?.intervalMs ?? CHANGES_POLL_INTERVAL_MS;
   const hasEndpoint = typeof apiClient.fetchChangesSince === "function";
   const enabled = (options?.enabled ?? true) && hasEndpoint;
   const isDirtyFn = options?.isDirty ?? hasDirtySessions;
