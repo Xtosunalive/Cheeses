@@ -1,0 +1,26 @@
+name: Delivery
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited, ready_for_review, converted_to_draft]
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+concurrency:
+  group: delivery-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  delivery-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify current review evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/delivery-gate.mjs "$PR_NUMBER" "$PR_HEAD" "$PR_BASE"

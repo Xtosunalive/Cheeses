@@ -24,3 +24,6 @@
 ## 四、流程交付证据
 - **建 PR 用 `pnpm pr:open`**：先确认来源单/授权记录；工具只创建 Draft，默认干跑、`--execute` 才写 GitHub；不得用旧 PR 或主目录干净代替新交付，正式化不经开 PR 工具绕过复核。
 - **复核回填可核对**：独立复核链接必须指向真实 Issue 或 PR 评论，并注明目标 PR、完整 head/base SHA、复核时序和必改清零。
+- **接续**：在目标工作树运行 `pnpm workflow --json`，查看 `recovery.phase` 和 `recovery.next`。用 `node scripts/workflow.mjs --require-reviewable` 核实当前提交的 CI、来源和工作树，再派发建 PR 后的全新只读复核。Draft 的 delivery-gate 此时应阻断交付。
+- **记录**：负责人裁决必改清零后，用 `pnpm pr:review-record --pr N --head HEAD_SHA --base BASE_SHA --file 复核结论文件 --zero-required` 预览，核对复核人、结论及未验项，追加 `--execute` 发布并回填。文件只放结论正文，提交和基线须来自本轮实际复核。中断后用原参数重试。提交或基线变化需重新复核。
+- **交付**：确认回填与检查结果后将 Draft 转正式，等待 delivery-gate 和必需 CI 通过，再运行 `node scripts/workflow.mjs --require-handoff`。退出 1 按缺项修复，退出 2 恢复查询后重试。仅由用户人工 Squash。合并后核对远端 main 和合并结果。

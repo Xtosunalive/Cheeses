@@ -1,0 +1,35 @@
+name: Recheck linked review
+on:
+  issue_comment:
+    types: [edited, deleted]
+  pull_request_review:
+    types: [edited, dismissed]
+  pull_request_review_comment:
+    types: [edited, deleted]
+
+# Comment events can target the default branch. Re-run the original PR check
+# on its own revision instead of reporting a new check against main.
+permissions:
+  actions: write
+  pull-requests: read
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      LINK: ${{ github.event.comment.html_url || github.event.review.html_url }}
+    steps:
+      - name: Recheck only PRs referencing the changed review
+        run: |
+          set -euo pipefail
+          test -n "$LINK"
+          repo="repos/$GITHUB_REPOSITORY"
+          gh api --paginate "$repo/pulls?state=open&base=main&per_page=100" |
+            jq -r --arg link "$LINK" '.[] | select((.body // "") | contains($link)) | [.number, .head.sha] | @tsv' |
+            while read -r number sha; do
+              run=$(gh api "$repo/actions/workflows/delivery.yml/runs?event=pull_request&head_sha=$sha&per_page=100" |
+                jq -r --argjson n "$number" '[.workflow_runs[] | select(any(.pull_requests[]; .number == $n))] | max_by(.run_number) | .id // empty')
+              if [[ -n "$run" ]]; then
+                gh api -X POST "$repo/actions/runs/$run/rerun"
+              fi
+            done

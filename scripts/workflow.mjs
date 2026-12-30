@@ -1,6 +1,5 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
-import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   PREVIEW_BRANCH,
@@ -13,6 +12,9 @@ import {
   requiresAttribution,
 } from "./reuse/attribution.mjs";
 import { designNext, showDesign } from "./reuse/design-report.mjs";
+import { observeWorktrees } from "./reuse/recovery-worktrees.mjs";
+import { recoveryStep } from "./reuse/recovery.mjs";
+import { hasScope, reviewEvidence } from "./reuse/review-evidence.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const repo = REPO;
@@ -26,6 +28,7 @@ const state = {
   head: null,
   baseline: { local: null, remote: null },
   stage: null,
+  route: null,
   track: null,
   next: "核对 docs/releases 下唯一活跃规格的 reuse-check.stage。",
   blockers: [],
@@ -52,7 +55,6 @@ let queryFailed = false;
 let design;
 let gateReport;
 let observedPr;
-let observedBranch;
 let observedLinked;
 let observedPreRecoverBlockers = [];
 
@@ -67,6 +69,11 @@ function run(command, argv, allowFailure = false) {
       GIT_OPTIONAL_LOCKS: "0",
       GH_HOST: "github.com",
       GH_PROMPT_DISABLED: "1",
+      // Route the checker from this checkout and the observed PR, even inside CI.
+      REUSE_BRANCH: "",
+      REUSE_SPEC: "",
+      REUSE_PATCH: "0",
+      REUSE_PULL_REQUEST: "0",
     },
     timeout: command === "gh" || argv[0] === "ls-remote" ? 10000 : 30000,
   });
@@ -146,12 +153,30 @@ function validDSources(d) {
   );
 }
 
+function checkRoute(gate) {
+  try {
+    gateReport = JSON.parse(run(process.execPath, gate, true));
+  } catch {
+    gateReport = null;
+  }
+  return gateReport;
+}
+
+function usePatchRoute() {
+  if (observedPr) return isPatchTitle(observedPr.title);
+  if (!branch || branch === "main" || (!offline && state.ci !== "no-pr")) return false;
+  // Ignore inherited main commits when recovering a freshly created branch.
+  return (
+    process.env.REUSE_PATCH === "1" ||
+    isPatchTitle(run("git", ["log", "-1", "--format=%s", "origin/main..HEAD"]))
+  );
+}
+
 function recover() {
-  const patchRoute = isPatchTitle(observedPr?.title);
-  const workPackagePatch =
-    patchRoute && looksLikeWorkPackage(observedLinked?.resolved ? observedLinked.issue : null);
-  if (patchRoute) {
-    if (workPackagePatch) {
+  const preview = PREVIEW_BRANCH.test(branch);
+  state.route = preview ? "preview" : usePatchRoute() ? "patch" : "spec";
+  if (state.route === "patch") {
+    if (observedLinked?.resolved && looksLikeWorkPackage(observedLinked.issue)) {
       const active = activeSpecs();
       if (active.length === 1) {
         state.spec = active[0].spec;
@@ -159,13 +184,7 @@ function recover() {
       }
     }
     const gate = ["scripts/check-reuse.mjs", "--patch", "--base", "origin/main", "--json"];
-    let report;
-    try {
-      report = JSON.parse(run(process.execPath, gate, true));
-    } catch {
-      report = null;
-    }
-    gateReport = report;
+    const report = checkRoute(gate);
     if (report?.ok === true) {
       state.valid = true;
       state.next = "普通补丁通过 patch 路线校验，可继续进行 PR、CI 和复核检查。";
@@ -205,15 +224,12 @@ function recover() {
   state.next = "先修复规格校验错误，再运行 node scripts/workflow.mjs 复查。";
   state.blockers = [...manifest.blockers];
   // The checker inherits D_ROOT and reports D verification separately from structure.
-  const gate = ["scripts/check-reuse.mjs", "--spec", spec, "--base", "origin/main", "--json"];
-  let report;
-  try {
-    report = JSON.parse(run(process.execPath, gate, true));
-  } catch {
-    report = null;
-  }
-  // The checker report tells recovery whether this change is product construction at all.
-  gateReport = report;
+  // Online, let the checker select preview/spec/check just as it does in Quality.
+  // Offline discovery still targets the unique active spec for the W1 report.
+  const selection = offline && !preview ? ["--spec", spec] : [];
+  const gate = ["scripts/check-reuse.mjs", ...selection, "--base", "origin/main", "--json"];
+  const report = checkRoute(gate);
+  if (!preview && report?.route === "check") state.route = "check";
   if (report?.ok === true) state.next = manifest.next;
   if (manifest.preview?.required === true) {
     design = report?.design;
@@ -265,62 +281,9 @@ function observeBaseline() {
   if (remote !== state.baseline.local) state.blockers.push("本地基线落后，请 fetch。");
 }
 
-// GOV-001: list sibling worktrees so a clean main checkout cannot hide unreported local work.
-// Paths are reported relative to the current root; absolute paths never reach stdout.
-function observeWorktrees() {
-  const listing = run("git", ["worktree", "list", "--porcelain"]);
-  if (!listing) return;
-  const entries = [];
-  let current = null;
-  for (const line of listing.split("\n")) {
-    if (line.startsWith("worktree ")) {
-      if (current) entries.push(current);
-      current = { path: line.slice("worktree ".length), branch: null, head: null };
-    } else if (current && line.startsWith("HEAD ")) {
-      current.head = line.slice("HEAD ".length);
-    } else if (current && line.startsWith("branch refs/heads/")) {
-      current.branch = line.slice("branch refs/heads/".length);
-    }
-  }
-  if (current) entries.push(current);
-  for (const entry of entries) {
-    if (path.resolve(entry.path) === path.resolve(root)) continue;
-    const relative = path.relative(root, entry.path);
-    const dirty = run("git", ["-C", entry.path, "status", "--porcelain"]) !== "";
-    const aheadOutput = run("git", ["-C", entry.path, "rev-list", "--count", "origin/main..HEAD"]);
-    const aheadCount = Number.parseInt(aheadOutput ?? "0", 10) || 0;
-    let pr = null;
-    if (!offline && entry.branch) {
-      try {
-        const prs = gh(
-          ["pr", "list", "--state", "open", "--head", entry.branch],
-          "url,headRefName,headRefOid",
-        );
-        const match = prs.find(
-          (item) =>
-            item.headRefName === entry.branch &&
-            /^https:\/\/github\.com\/Xtosunalive\/Cheeses\/pull\/[1-9]\d*$/i.test(item.url ?? "") &&
-            SHA.test(item.headRefOid ?? ""),
-        );
-        if (match) pr = { url: match.url, headRefOid: match.headRefOid };
-      } catch {
-        pr = null;
-      }
-    }
-    state.worktrees.push({
-      path: relative,
-      branch: entry.branch,
-      head: entry.head,
-      dirty,
-      aheadCount,
-      pr,
-    });
-  }
-}
-
 // Only a passing --ready gate on a clean HEAD that matches the PR head with green CI may authorize W1.
 function decideReady() {
-  if (state.stage !== "ready" || !state.valid) return;
+  if (state.route !== "spec" || state.stage !== "ready" || !state.valid) return;
   if (state.dirty) state.blockers.push("工作树有未提交改动，请提交并推送后复查。");
   if (onMain) {
     if (state.ci !== "success") state.blockers.push("main 当前提交的 push CI 须全部通过。");
@@ -334,21 +297,18 @@ function decideReady() {
 // that a clean, same-head, green PR exists for formal review. --require-handoff additionally
 // requires a non-draft PR with a linked review record. Exit 0 = allowed, 1 = missing item, 2 =
 // query failure or untrusted evidence.
-function decideReviewAdmission() {
-  const requireReviewable = flags.includes("--require-reviewable");
-  const requireHandoff = flags.includes("--require-handoff");
-  if (!requireReviewable && !requireHandoff) return;
-  state.delivery = { reviewable: false, handoff: false, blockers: [], exitCode: 1 };
-  const deliveryBlockers = state.delivery.blockers;
+function decideReviewAdmission(requireHandoff) {
+  const delivery = { reviewable: false, handoff: false, blockers: [], exitCode: 1 };
+  const deliveryBlockers = delivery.blockers;
   if (queryFailed) {
     deliveryBlockers.push("GitHub 或基线查询失败，交付判定未知。");
-    state.delivery.exitCode = 2;
-    return;
+    delivery.exitCode = 2;
+    return delivery;
   }
   if (state.ci === "unknown" || state.ci === "offline") {
     deliveryBlockers.push("无法核实 CI 状态，交付判定未知。");
-    state.delivery.exitCode = 2;
-    return;
+    delivery.exitCode = 2;
+    return delivery;
   }
   if (state.dirty) deliveryBlockers.push("工作树有未提交改动。");
   if (!state.pr) deliveryBlockers.push("当前提交没有开放 PR。");
@@ -361,19 +321,25 @@ function decideReviewAdmission() {
       blocker !== "preflight 演练停在 W1 前，W1/F1 尚未授权。" && !blocker.startsWith("D 来源 "),
   );
   if (routeBlockers.length) deliveryBlockers.push("存在未清零的范围或门禁阻塞。");
-  state.delivery.reviewable = deliveryBlockers.length === 0;
-  if (state.delivery.reviewable) state.delivery.exitCode = 0;
+  delivery.reviewable = deliveryBlockers.length === 0;
   if (requireHandoff) {
-    const reviewableCount = deliveryBlockers.length;
+    if (state.route === "preview") deliveryBlockers.push("样稿 PR 不可合入 main。");
+    if (
+      observedPr &&
+      (!hasScope(observedPr) ||
+        observedPr.baseRefName !== "main" ||
+        observedPr.baseRefOid !== state.baseline.remote)
+    )
+      deliveryBlockers.push("须核对唯一范围来源及最新 main 基线。");
+    if (!state.deliveryGatePassed) deliveryBlockers.push("当前 delivery-gate 尚未通过。");
     if (state.pr?.isDraft) deliveryBlockers.push("PR 仍为 Draft。");
     if (!state.reviewEvidence?.comment) deliveryBlockers.push("缺少独立复核记录。");
     else if (!state.reviewEvidence.valid)
       deliveryBlockers.push("独立复核记录未绑定当前 PR、完整 head/base、时序或必改清零。");
-    state.delivery.handoff =
-      state.delivery.reviewable && deliveryBlockers.length === reviewableCount;
-    if (state.delivery.handoff) state.delivery.exitCode = 0;
-    else state.delivery.exitCode = 1;
+    delivery.handoff = deliveryBlockers.length === 0;
   }
+  if (!deliveryBlockers.length) delivery.exitCode = 0;
+  return delivery;
 }
 
 function gh(argv, fields) {
@@ -390,39 +356,18 @@ function gh(argv, fields) {
   }
 }
 
-// Formal review evidence is structured so a bare same-repo page link cannot stand in for a
-// comment. The machine checks the current PR, exact head/base and a zero-required-changes verdict;
-// the human still verifies reviewer identity and comment provenance before merge.
-function parseReviewEvidence(body, pr) {
-  const comment =
-    /外部独立复核链接(?:（[^）]+）)?[:：]\s*(https:\/\/github\.com\/Xtosunalive\/Cheeses\/(?:issues|pull)\/[1-9]\d+#(?:issuecomment-|pullrequestreview-|discussion_r)\d+)/i.exec(
-      body ?? "",
-    )?.[1] ?? null;
-  const targetPr = /复核 PR(?:（[^）]+）)?[:：]\s*#?([1-9]\d*)/i.exec(body ?? "")?.[1] ?? null;
-  const head =
-    /复核 head(?:（[^）]+）)?[:：]\s*(?<![a-f0-9])([a-f0-9]{64}|[a-f0-9]{40})(?![a-f0-9])/i.exec(
-      body ?? "",
-    )?.[1] ?? null;
-  const base =
-    /复核 base(?:（[^）]+）)?[:：]\s*(?<![a-f0-9])([a-f0-9]{64}|[a-f0-9]{40})(?![a-f0-9])/i.exec(
-      body ?? "",
-    )?.[1] ?? null;
-  const timeline =
-    /复核时序(?:（[^）]+）)?[:：]\s*(?:复核)?晚于 PR 创建/i.exec(body ?? "")?.[0] ?? null;
-  const requiredChanges = /必改清零(?:（[^）]+）)?[:：]\s*0(?![1-9])/i.test(body ?? "");
-  const prNumber = /\/pull\/([1-9]\d*)$/i.exec(pr.url ?? "")?.[1] ?? null;
-  const valid = Boolean(
-    comment &&
-      prNumber &&
-      targetPr === prNumber &&
-      pr.headRefOid &&
-      pr.baseRefOid &&
-      head?.toLowerCase() === pr.headRefOid?.toLowerCase() &&
-      base?.toLowerCase() === pr.baseRefOid?.toLowerCase() &&
-      timeline &&
-      requiredChanges,
-  );
-  return { comment, head, base, timeline, requiredChanges, valid };
+function readComment(endpoint) {
+  const response = run("gh", ["api", endpoint]);
+  if (!response) {
+    queryFailed = true;
+    return null;
+  }
+  try {
+    return JSON.parse(response);
+  } catch {
+    queryFailed = true;
+    return null;
+  }
 }
 
 // Same parsing as check-reuse: verified closing references plus the template's plain #N field,
@@ -617,7 +562,6 @@ function mainCiStatus() {
 }
 
 function observeGitHub({ deferMilestone = false } = {}) {
-  const branch = run("git", ["branch", "--show-current"]);
   const origin = run("git", ["remote", "get-url", "origin"]);
   if (
     !branch ||
@@ -632,7 +576,7 @@ function observeGitHub({ deferMilestone = false } = {}) {
   }
   const prs = gh(
     ["pr", "list", "--state", "open", "--head", branch],
-    "url,headRefName,headRefOid,baseRefOid,isCrossRepository,isDraft,statusCheckRollup,closingIssuesReferences,body,title,milestone",
+    "url,createdAt,baseRefName,headRefName,headRefOid,baseRefOid,isCrossRepository,isDraft,statusCheckRollup,closingIssuesReferences,body,title,milestone",
   );
   if (prs?.some((pr) => typeof pr.isDraft !== "boolean")) queryFailed = true;
   const matches = prs.filter(
@@ -645,13 +589,26 @@ function observeGitHub({ deferMilestone = false } = {}) {
       SHA.test(pr.headRefOid),
   );
   if (matches.length !== 1) {
-    if (!matches.length) state.ci = "no-pr";
-    else state.blockers.push("当前分支有多个开放 PR，请核对接续目标。");
+    if (!matches.length) {
+      state.ci = "no-pr";
+      const merged = gh(
+        ["pr", "list", "--state", "merged", "--base", "main", "--head", branch],
+        "headRefOid,isCrossRepository",
+      );
+      state.merged =
+        merged?.some(
+          (item) => item.isCrossRepository === false && item.headRefOid === state.head,
+        ) ?? false;
+      if (!state.merged && state.head !== state.origin_main) {
+        const remote = run("git", ["ls-remote", "origin", `refs/heads/${branch}`]);
+        if (remote === null) queryFailed = true;
+        else state.unpublished = remote.split("\t")[0] !== state.head;
+      }
+    } else state.blockers.push("当前分支有多个开放 PR，请核对接续目标。");
     return;
   }
   const [pr] = matches;
   observedPr = pr;
-  observedBranch = branch;
   observedLinked = linkedIssue(pr);
   state.pr = {
     url: pr.url,
@@ -660,7 +617,16 @@ function observeGitHub({ deferMilestone = false } = {}) {
     isDraft: pr.isDraft,
   };
   state.ci = ciStatus(pr);
-  state.reviewEvidence = parseReviewEvidence(pr.body, pr);
+  const gates = (pr.statusCheckRollup ?? []).filter(
+    (job) => job.workflowName === "Delivery" && job.name === "delivery-gate",
+  );
+  const gate = gates.length === 1 ? gates[0] : newestRun(gates);
+  state.deliveryGatePassed = Boolean(
+    gate?.conclusion === "SUCCESS" &&
+      (!gate.headSha || gate.headSha === state.head) &&
+      gates.every((job) => job.status === "COMPLETED"),
+  );
+  state.reviewEvidence = reviewEvidence(pr, readComment);
   if (!deferMilestone) observeMilestone(pr, branch, observedLinked);
 }
 
@@ -671,7 +637,8 @@ if (!state.head || status === null || !state.baseline.local) queryFailed = true;
 state.dirty = status !== "";
 state.origin_main = state.baseline.local;
 state.in_sync = Boolean(state.head && state.head === state.origin_main && status === "");
-onMain = state.in_sync && run("git", ["branch", "--show-current"]) === "main";
+const branch = run("git", ["branch", "--show-current"]);
+onMain = state.in_sync && branch === "main";
 if (!state.head || status === null) {
   state.blockers.push("无法核实 Git 提交和工作树状态。");
 }
@@ -696,10 +663,16 @@ for (const blocker of observedPreRecoverBlockers) {
   if (!state.blockers.includes(blocker)) state.blockers.push(blocker);
 }
 if (!offline) observeBaseline();
-if (observedPr && observedLinked) observeMilestone(observedPr, observedBranch, observedLinked);
-observeWorktrees();
+if (observedPr && observedLinked) observeMilestone(observedPr, branch, observedLinked);
+Object.assign(
+  state,
+  observeWorktrees({ run, root, offline, sha: SHA, originMain: state.origin_main }),
+);
 decideReady();
-decideReviewAdmission();
+const requireHandoff = flags.includes("--require-handoff");
+const admission = decideReviewAdmission(requireHandoff);
+if (requireHandoff || flags.includes("--require-reviewable")) state.delivery = admission;
+state.recovery = recoveryStep(state, { branch, queryFailed, reviewable: admission.reviewable });
 
 if (flags.includes("--json")) {
   console.log(JSON.stringify(state));
@@ -728,7 +701,22 @@ if (flags.includes("--json")) {
   if (design && flags.includes("--design")) showDesign(design);
   else if (design) console.log("查看设计明细 node scripts/workflow.mjs --design");
   for (const reason of state.blockers) console.log("-", reason);
-  console.log("下一步", state.next);
+  if (state.worktree_pr_status === "unknown") console.log("兄弟工作树 PR 查询不完整");
+  const ahead = state.worktrees.filter(
+    (tree) => tree.aheadCount && tree.pr?.headRefOid !== tree.head,
+  );
+  if (ahead.length)
+    console.log(
+      "有独立提交且未匹配同头 PR 的兄弟工作树",
+      ahead.length,
+      "查看明细 node scripts/workflow.mjs --json",
+    );
+  for (const tree of state.worktrees) {
+    if (tree.dirty) console.log("兄弟工作树", tree.path, "有未提交改动", tree.pr?.url ?? "—");
+  }
+  for (const reason of state.delivery?.blockers ?? []) console.log("-", reason);
+  console.log("路线", state.route ?? "—", "恢复阶段", state.recovery.phase);
+  console.log("下一步", state.recovery.next);
 }
 if (!state.valid || (flags.includes("--require-ready") && !state.ready)) process.exitCode = 1;
 if (state.delivery)
