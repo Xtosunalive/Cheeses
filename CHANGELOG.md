@@ -1,5 +1,14 @@
 # Changelog
 
+## [3.14.2](https://github.com/Xtosunalive/Cheeses/compare/v3.14.1...v3.14.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* 修正引用漂移定位、备份预检计数和关键词索引状态 ([#302](https://github.com/Xtosunalive/Cheeses/issues/302)) ([57cf9af](https://github.com/Xtosunalive/Cheeses/commit/57cf9af17b4eae82220a4bf2700743d3f29489936283d3a8d77477f49c887abf))
+* 修正补丁路线与同头 CI 重跑判定 ([#297](https://github.com/Xtosunalive/Cheeses/issues/297)) ([#305](https://github.com/Xtosunalive/Cheeses/issues/305)) ([9e872ac](https://github.com/Xtosunalive/Cheeses/commit/9e872acb7249fd5458293ee989c99fa9f0fb2cdee61bcbd69ee8364847a735c5))
+* 补齐独立复核证据与交付门禁，统一流程接续 ([#300](https://github.com/Xtosunalive/Cheeses/issues/300)) ([#306](https://github.com/Xtosunalive/Cheeses/issues/306)) ([c36fbe9](https://github.com/Xtosunalive/Cheeses/commit/c36fbe9ed98472db1e28f9b1ca435b96f9178e62b03fd504c697d27ca7be9bcf))
+
 ## [3.14.1](https://github.com/Xtosunalive/Cheeses/compare/v3.14.0...v3.14.1) (2026-12-29)
 
 
