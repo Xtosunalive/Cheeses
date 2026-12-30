@@ -42,6 +42,11 @@ while read -r _local_ref local_sha _remote_ref remote_sha; do
   done
 done
 
+if [ -f scripts/reuse/patch-route.mjs ]; then
+  REUSE_PATCH=$(node scripts/reuse/patch-route.mjs "$(git log -1 --format=%s HEAD)")
+  export REUSE_PATCH
+fi
+
 if [ "${SKIP_PREVIEW_GATE:-0}" != "1" ] && git rev-parse --verify origin/main >/dev/null 2>&1; then
   # 新增页面与样稿分支都按 check-reuse 判定，和 CI 用同一套逻辑。签收以规格 preview.signed 为准。
   # 普通分支只看 pages.errors，样稿分支（codex/vX.Y-preview）任何门禁错误都拦截。门禁跑不出结果时直接拦截。

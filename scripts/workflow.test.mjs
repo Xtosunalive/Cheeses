@@ -4,6 +4,8 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { observeWorktrees } from "./reuse/recovery-worktrees.mjs";
+import { recoveryStep } from "./reuse/recovery.mjs";
 
 // Fixtures select their own CI route, including child processes launched outside runCli.
 for (const key of ["REUSE_PATCH", "REUSE_SPEC", "REUSE_BRANCH", "REUSE_PULL_REQUEST"]) {
@@ -56,6 +58,8 @@ function mockGitHub() {
     }
     if (command !== "gh") return spawn(command, args, options);
     const { prs, issue, runs, milestones } = github;
+    if (args[0] === "pr" && args[1] === "list" && args[3] === "merged")
+      return { status: 0, stdout: JSON.stringify(github.merged ?? []) };
     const isPr =
       args[0] === "pr" && args[1] === "list" && args[2] === "--state" && args[3] === "open";
     const headIdx = isPr ? args.indexOf("--head") : -1;
@@ -71,6 +75,8 @@ function mockGitHub() {
       .join(" ")
       .match(/^run list --workflow (CI|Quality) --branch main --event push$/);
     const isRun = Boolean(workflowMatch);
+    if (args[0] === "api" && args[1] === "repos/Xtosunalive/Cheeses/issues/comments/123")
+      return github.comment ? { status: 0, stdout: JSON.stringify(github.comment) } : { status: 1 };
     const isApi =
       args[0] === "api" &&
       /^repos\/Xtosunalive\/Cheeses\/milestones\?state=open/.test(args[1] ?? "");
@@ -117,6 +123,9 @@ function fixture(t, objectFormat = "sha1") {
     join(cwd, "scripts/reuse/attribution.mjs"),
   );
   copyFileSync(new URL("./workflow.mjs", import.meta.url), join(cwd, "scripts/workflow.mjs"));
+  for (const file of ["recovery.mjs", "recovery-worktrees.mjs", "review-evidence.mjs"]) {
+    copyFileSync(new URL(`./reuse/${file}`, import.meta.url), join(cwd, "scripts/reuse", file));
+  }
   write("mock.cjs", `(${mockGitHub.toString()})()`);
   // FIXTURE_D_SOURCES D sources stay unverified unless D_ROOT reaches the checker. With D_ROOT,
   // FIXTURE_D_MISMATCH and FIXTURE_D_UNCOMMITTED list paths that differ from D origin/main.
@@ -126,8 +135,9 @@ function fixture(t, objectFormat = "sha1") {
       'import { readFileSync } from "node:fs";',
       'console.error("PRIVATE_OUTPUT", process.cwd());',
       'const args = process.argv.slice(2).join(" ");',
-      'const expected = process.env.FIXTURE_EXPECTED_GATE ?? "--spec docs/releases/v3.7.md --base origin/main --json";',
+      'const expected = process.env.FIXTURE_EXPECTED_GATE ?? "--base origin/main --json";',
       "if (args !== expected) process.exit(2);",
+      'if (process.env.REUSE_PATCH === "1" || process.env.REUSE_SPEC || process.env.REUSE_BRANCH || process.env.REUSE_PULL_REQUEST === "1") process.exit(2);',
       'const release = readFileSync("docs/releases/v3.7.md", "utf8");',
       'const ready = release.includes(\'"stage":"ready"\');',
       "const blocked = !release.includes('\"blockers\":[]');",
@@ -141,6 +151,7 @@ function fixture(t, objectFormat = "sha1") {
       "else if (mismatch.length) status = 'mismatch';",
       "console.log(JSON.stringify({",
       "  ok: process.env.FIXTURE_GATE_OK !== '0',",
+      "  route: process.env.FIXTURE_ROUTE,",
       '  product_code: process.env.FIXTURE_PRODUCT === "1",',
       "  design: JSON.parse(process.env.FIXTURE_DESIGN ?? 'null'),",
       "  ready: ready && !blocked && status === 'verified',",
@@ -156,7 +167,7 @@ function fixture(t, objectFormat = "sha1") {
   write("docs/releases/v3.0.md", "# frozen");
   write("docs/releases/template.md", release());
   git("init", "-q", "-b", "rehearsal", `--object-format=${objectFormat}`);
-  function commit() {
+  function commit(subject = "fixture") {
     git("add", ".");
     git(
       "-c",
@@ -165,7 +176,7 @@ function fixture(t, objectFormat = "sha1") {
       "user.email=test@example.invalid",
       "commit",
       "-qm",
-      "fixture",
+      subject,
     );
     return git("rev-parse", "HEAD");
   }
@@ -179,7 +190,14 @@ function fixture(t, objectFormat = "sha1") {
       {
         cwd,
         encoding: "utf8",
-        env: { ...env, ...extraEnv, FIXTURE_GITHUB: JSON.stringify(github) },
+        env: {
+          ...env,
+          FIXTURE_EXPECTED_GATE: flags.includes("--offline")
+            ? "--spec docs/releases/v3.7.md --base origin/main --json"
+            : "--base origin/main --json",
+          ...extraEnv,
+          FIXTURE_GITHUB: JSON.stringify(github),
+        },
       },
     );
     assert.equal(result.status, expected, result.stderr + result.stdout);
@@ -204,6 +222,11 @@ test("offline discovery uses stage, exact checker arguments and full SHA without
     head,
     baseline: { local: head, remote: null },
     stage: "preflight",
+    route: "spec",
+    recovery: {
+      phase: "unknown",
+      next: "核实 GitHub 访问和远端基线后，在线运行 node scripts/workflow.mjs。",
+    },
     track: "A",
     next: manifest.next,
     blockers: [...manifest.blockers, "preflight 演练停在 W1 前，W1/F1 尚未授权。"],
@@ -217,6 +240,7 @@ test("offline discovery uses stage, exact checker arguments and full SHA without
     origin_main: head,
     in_sync: true,
     worktrees: [],
+    worktree_pr_status: "offline",
     milestone: null,
   });
   assert.match(run(["--offline"]), /规格校验通过.*禁止开工/);
@@ -788,6 +812,9 @@ test("ordinary fix PRs use the patch route without reading the active specificat
     );
     assert.equal(state.spec, null);
     assert.equal(state.version, null);
+    assert.equal(state.route, "patch");
+    assert.equal(state.stage, null);
+    assert.equal(state.ready, false);
     assert.equal(state.valid, true);
     assert.deepEqual(state.blockers, []);
     assert.equal(state.milestone, null);
@@ -804,6 +831,86 @@ test("ordinary fix PRs use the patch route without reading the active specificat
     { ...env, FIXTURE_GATE_OK: "0" },
   );
   assert.match(failedGate.blockers.join(), /补丁路线校验失败/);
+});
+
+test("preview beats a fix title, inherited patch settings and work package attribution", (t) => {
+  const { git, run, write, commit, pr } = githubFixture(t);
+  const headRefName = "codex/v3.7-preview";
+  git("switch", "-q", "-c", headRefName);
+  write(spec, release({ ...manifest, blockers: [], preview: { required: true } }));
+  const head = commit();
+  const preview = {
+    ...pr,
+    headRefName,
+    headRefOid: head,
+    title: "fix: 样稿",
+    body: "关联 Issue：#168",
+  };
+  const github = { prs: [preview], issue: WORK_PACKAGE, remote: pr.baseRefOid };
+  const env = {
+    REUSE_PATCH: "1",
+    REUSE_SPEC: "docs/releases/v3.6.md",
+    REUSE_BRANCH: "other",
+    REUSE_PULL_REQUEST: "1",
+    FIXTURE_DESIGN: '{"complete":true}',
+    FIXTURE_PRODUCT: "1",
+    FIXTURE_EXPECTED_GATE: "--base origin/main --json",
+  };
+  const state = run(["--json", "--require-handoff"], github, 1, env);
+  assert.equal(state.route, "preview");
+  assert.equal(state.recovery.phase, "preview");
+  assert.match(state.recovery.next, /签收.*另开规格 PR/);
+  assert.equal(state.stage, "preflight");
+  assert.equal(state.spec, spec);
+  assert.equal(state.milestone, null);
+  assert.equal(state.ready, false);
+  assert.equal(state.delivery.handoff, false);
+  assert.match(state.delivery.blockers.join(), /样稿/);
+  assert.equal(run(["--offline", "--json"], {}, 0, env).route, "preview");
+});
+
+test("only a branch's own fix commit selects patch before a PR, then the PR title wins", (t) => {
+  const { write, commit, git, run, pr, head } = githubFixture(t);
+  write("change.txt", "local");
+  const current = commit("fix: 分支修复");
+  const patch = run(["--json"], { prs: [], remote: head }, 0, {
+    FIXTURE_EXPECTED_GATE: "--patch --base origin/main --json",
+  });
+  assert.equal(patch.route, "patch");
+  assert.equal(patch.ready, false);
+  assert.equal(patch.recovery.phase, "push");
+  const landed = run(
+    ["--json"],
+    { prs: [], remote: head, merged: [{ isCrossRepository: false, headRefOid: current }] },
+    0,
+    {
+      FIXTURE_EXPECTED_GATE: "--patch --base origin/main --json",
+    },
+  );
+  assert.equal(landed.recovery.phase, "merged");
+  const specPr = { ...pr, headRefOid: current };
+  assert.equal(run(["--json"], { prs: [specPr], remote: head }).route, "spec");
+  git("update-ref", "refs/remotes/origin/main", current);
+  assert.equal(run(["--json"], { prs: [], remote: current }).route, "spec");
+});
+
+test("a PR overrides inherited local patch settings and reports the checker's route", (t) => {
+  const { run, head, pr } = githubFixture(t);
+  const local = run(["--json"], { prs: [], remote: head }, 0, {
+    REUSE_PATCH: "1",
+    FIXTURE_EXPECTED_GATE: "--patch --base origin/main --json",
+  });
+  assert.equal(local.route, "patch");
+  assert.equal(local.recovery.phase, "no-pr");
+  assert.match(local.recovery.next, /pnpm pr:open/);
+  const checked = run(["--json"], { prs: [pr], remote: head }, 0, {
+    REUSE_PATCH: "1",
+    FIXTURE_ROUTE: "check",
+  });
+  assert.equal(checked.route, "check");
+  assert.equal(checked.stage, "preflight");
+  assert.equal(checked.recovery.phase, "blocked");
+  assert.equal(checked.recovery.next, manifest.blockers[0]);
 });
 
 test("an identified work package fails closed when no unique version resolves", (t) => {
@@ -1018,6 +1125,7 @@ test("mixed start-time rerun records cannot mask a later failure at admission", 
     { FIXTURE_EXPECTED_GATE: "--patch --base origin/main --json" },
   );
   assert.equal(state.ci, "failure");
+  assert.equal(state.recovery.phase, "ci-failed");
   assert.equal(state.delivery.reviewable, false);
   assert.match(state.delivery.blockers.join(), /CI 状态为 failure/);
 });
@@ -1058,6 +1166,7 @@ test("unorderable live rerun checks block delivery admission", (t) => {
     { FIXTURE_EXPECTED_GATE: "--patch --base origin/main --json" },
   );
   assert.equal(state.ci, "pending");
+  assert.equal(state.recovery.phase, "ci-pending");
   assert.equal(state.delivery.reviewable, false);
   assert.match(state.delivery.blockers.join(), /CI 状态为 pending/);
 });
@@ -1151,6 +1260,110 @@ test("GOV-001: clean main discovers a dirty sibling worktree with no open PR", (
   assert.equal(state.ci, "no-pr");
 });
 
+test("a clean main points to unfinished work in the sibling, with its matching PR", (t) => {
+  const { git, head, pr, run } = githubFixture(t);
+  git("switch", "-q", "-c", "main");
+  const sibling = mkdtempSync(join(tmpdir(), "workflow sibling-"));
+  t.after(() => rmSync(sibling, { recursive: true, force: true }));
+  git("worktree", "add", sibling, "-b", "sibling");
+  writeFileSync(join(sibling, "unfinished.txt"), "pending");
+  const github = {
+    remote: head,
+    runs: [{ headSha: head, status: "completed", conclusion: "success" }],
+    prs: [
+      { ...pr, headRefName: "sibling", isCrossRepository: true, url: `${url}/pull/8` },
+      { ...pr, headRefName: "sibling" },
+    ],
+  };
+  const state = run(["--json"], github);
+  assert.equal(state.in_sync, true);
+  assert.equal(state.worktree_pr_status, "ok");
+  assert.deepEqual(state.worktrees[0].pr, { url: pr.url, headRefOid: head });
+  assert.equal(state.recovery.phase, "worktree");
+  assert.match(state.recovery.next, /未提交.*授权/);
+  assert.match(run([], github), /兄弟工作树 .*workflow sibling-.*未提交.*pull\/7/);
+});
+
+test("dozens of siblings share one bounded PR query and failures stay unknown", () => {
+  const root = join(tmpdir(), "primary");
+  const head = "a".repeat(40);
+  const listing = Array.from({ length: 65 }, (_, i) =>
+    [
+      `worktree ${join(tmpdir(), `tree-${i}`)}`,
+      `HEAD ${head}`,
+      `branch refs/heads/topic-${i}`,
+      "",
+    ].join("\0"),
+  ).join("\0");
+  const pr = {
+    headRefName: "topic-64",
+    headRefOid: head,
+    url: `${url}/pull/8`,
+    isCrossRepository: false,
+  };
+  function inventory(prs, offline = false) {
+    let requests = 0;
+    function run(command, args) {
+      if (command === "gh") {
+        requests++;
+        assert.equal(args.includes("--head"), false);
+        assert.ok(args.includes("--limit"));
+        return JSON.stringify(prs);
+      }
+      if (args[0] === "worktree") return listing;
+      if (args[0] === "rev-list") return "2";
+      assert.ok(args.includes("status"));
+      return "";
+    }
+    const result = observeWorktrees({
+      run,
+      root,
+      offline,
+      sha: /^[a-f0-9]{40}$/,
+      originMain: "b".repeat(40),
+    });
+    assert.equal(requests, offline ? 0 : 1);
+    assert.equal(result.worktrees.length, 65);
+    assert.equal(result.worktrees[64].aheadCount, 2);
+    return result;
+  }
+  assert.equal(inventory([pr]).worktrees[64].pr.url, pr.url);
+  assert.equal(inventory(null).worktree_pr_status, "unknown");
+  assert.equal(inventory([pr, pr]).worktree_pr_status, "unknown");
+  assert.equal(inventory([], true).worktree_pr_status, "offline");
+});
+
+test("review evidence leads to draft promotion, then handoff verification before manual merge", () => {
+  const green = {
+    valid: true,
+    ci: "success",
+    baseline: { local: "base", remote: "base" },
+    reviewEvidence: { valid: true },
+    deliveryGatePassed: true,
+    pr: { isDraft: false },
+  };
+  const recover = (fields) =>
+    recoveryStep(
+      { ...green, ...fields },
+      { branch: "topic", queryFailed: false, reviewable: true },
+    );
+  assert.equal(recover({ pr: { isDraft: true } }).phase, "draft");
+  assert.equal(recover({ deliveryGatePassed: false }).phase, "delivery-check");
+  assert.equal(recover({}).phase, "handoff-check");
+  assert.match(recover({}).next, /--require-handoff/);
+  const deliveryPending = recover({
+    deliveryGatePassed: false,
+    delivery: { handoff: false, blockers: ["当前 delivery-gate 尚未通过。"] },
+  });
+  assert.equal(deliveryPending.phase, "delivery-check");
+  const blocked = recover({ delivery: { handoff: false, blockers: ["请核对范围来源。"] } });
+  assert.equal(blocked.phase, "blocked");
+  assert.match(blocked.next, /范围来源/);
+  const passed = recover({ delivery: { handoff: true, blockers: [] } });
+  assert.equal(passed.phase, "handoff");
+  assert.match(passed.next, /人工 Squash/);
+});
+
 test("GOV-002: --require-reviewable passes on clean green PR and blocks dirty or missing PR", (t) => {
   const { write, commit, git, online, run, pr, jobs } = githubFixture(t);
   write(spec, release({ ...manifest, stage: "ready", blockers: [] }));
@@ -1161,6 +1374,15 @@ test("GOV-002: --require-reviewable passes on clean green PR and blocks dirty or
   assert.equal(ok.ci, "success");
   assert.equal(ok.delivery.reviewable, true);
   assert.equal(ok.delivery.exitCode, 0);
+  assert.equal(ok.recovery.phase, "review");
+  assert.match(ok.recovery.next, /--require-reviewable.*独立复核/);
+  assert.equal(ok.stage, "ready");
+  assert.equal(ok.next, manifest.next);
+  const cli = run([], { prs: [green], remote: head });
+  assert.match(cli, /恢复阶段 review\n下一步 .*独立复核/);
+  const stale = run(["--json"], { prs: [pr], remote: head });
+  assert.equal(stale.recovery.phase, "stale");
+  assert.match(stale.recovery.next, /HEAD/);
   const failed = run(
     ["--json", "--require-reviewable"],
     {
@@ -1174,6 +1396,7 @@ test("GOV-002: --require-reviewable passes on clean green PR and blocks dirty or
   write("stale.txt", "dirty");
   const dirty = run(["--json", "--require-reviewable"], { prs: [green], remote: head }, 1);
   assert.equal(dirty.delivery.reviewable, false);
+  assert.equal(dirty.recovery.phase, "dirty");
   assert.match(dirty.delivery.blockers.join(), /未提交/);
   const noPr = run(["--json", "--require-reviewable"], { prs: [], remote: head }, 1);
   assert.equal(noPr.delivery.reviewable, false);
@@ -1181,6 +1404,7 @@ test("GOV-002: --require-reviewable passes on clean green PR and blocks dirty or
 
   const queryFailed = run(["--json", "--require-reviewable"], { prs: [green], remote: null }, 2);
   assert.equal(queryFailed.delivery.exitCode, 2);
+  assert.equal(queryFailed.recovery.phase, "dirty");
   assert.match(queryFailed.delivery.blockers.join(), /查询失败/);
 
   git("update-ref", "refs/remotes/origin/main", head);
@@ -1205,16 +1429,34 @@ test("GOV-005: --require-handoff requires non-draft PR with review evidence link
   git("update-ref", "refs/remotes/origin/main", head);
   const reviewBody = [
     pr.body,
+    "- 治理授权：AGENTS.md",
     `- 外部独立复核链接：${url}/issues/298#issuecomment-123`,
     "- 复核 PR：#7",
     `- 复核 head：${head}`,
-    `- 复核 base：${pr.baseRefOid}`,
+    `- 复核 base：${head}`,
     "- 复核时序：复核晚于 PR 创建",
     "- 必改清零：0",
   ].join("\n");
   const draft = { ...pr, headRefOid: head, isDraft: true, body: reviewBody };
   const withoutReview = { ...pr, headRefOid: head, isDraft: false };
-  const withReview = { ...pr, headRefOid: head, isDraft: false, body: reviewBody };
+  const withReview = {
+    ...pr,
+    statusCheckRollup: [
+      ...pr.statusCheckRollup,
+      {
+        workflowName: "Delivery",
+        name: "delivery-gate",
+        status: "COMPLETED",
+        conclusion: "SUCCESS",
+      },
+    ],
+    baseRefName: "main",
+    baseRefOid: head,
+    createdAt: "2026-12-29T20:00:00Z",
+    headRefOid: head,
+    isDraft: false,
+    body: reviewBody,
+  };
   const bareLink = {
     ...withReview,
     body: `${pr.body}\n- 外部独立复核链接：${url}/issues/298`,
@@ -1249,7 +1491,23 @@ test("GOV-005: --require-handoff requires non-draft PR with review evidence link
   const oversized = run(["--json", "--require-handoff"], { prs: [oversizedHead], remote: head }, 1);
   assert.equal(oversized.delivery.handoff, false);
   assert.match(oversized.delivery.blockers.join(), /独立复核记录未绑定/);
-  const ok = run(["--json", "--require-handoff"], { prs: [withReview], remote: head }, 0);
+  const comment = {
+    html_url: `${url}/issues/298#issuecomment-123`,
+    created_at: "2026-12-29T21:00:00Z",
+    author_association: "OWNER",
+    body: reviewBody,
+  };
+  const unavailable = run(["--json", "--require-handoff"], { prs: [withReview], remote: head }, 2);
+  assert.equal(unavailable.delivery.handoff, false);
+  const missingGate = run(
+    ["--json", "--require-handoff"],
+    { prs: [{ ...withReview, statusCheckRollup: pr.statusCheckRollup }], remote: head, comment },
+    1,
+  );
+  assert.equal(missingGate.delivery.handoff, false);
+  assert.equal(missingGate.delivery.reviewable, true);
+  assert.equal(missingGate.recovery.phase, "delivery-check");
+  const ok = run(["--json", "--require-handoff"], { prs: [withReview], remote: head, comment }, 0);
   assert.equal(ok.delivery.handoff, true);
   assert.equal(ok.delivery.exitCode, 0);
 

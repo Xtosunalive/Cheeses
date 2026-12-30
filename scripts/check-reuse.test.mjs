@@ -8,7 +8,6 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { checkReuse } from "./check-reuse.mjs";
 import {
-  PATCH_TITLE as PATCH_TITLE_RE,
   evaluatePrMilestone,
   evaluateWorkPackage,
   expectedVersion,
@@ -293,12 +292,11 @@ function runCli(root, args, extraEnv = {}) {
   return { status: child.status, result: JSON.parse(child.stdout) };
 }
 
-// Classify a PR title or commit subject with the regex CI actually uses.
-const PATCH_TITLE = fs.readFileSync(QUALITY_WORKFLOW, "utf8").match(/PATCH_TITLE='([^']+)'/)[1];
-
 function ciRoute(title) {
-  const match = spawnSync("bash", ["-c", '[[ "$1" =~ $2 ]]', "route", title, PATCH_TITLE]);
-  return { REUSE_PATCH: match.status === 0 ? "1" : "0" };
+  const script = fileURLToPath(new URL("./reuse/patch-route.mjs", import.meta.url));
+  const result = spawnSync(process.execPath, [script, title], { encoding: "utf8" });
+  assert.equal(result.status, 0);
+  return { REUSE_PATCH: result.stdout.trim() };
 }
 
 function assertCliError(run, fragment) {
@@ -2394,8 +2392,11 @@ test("the PR and the work package must sit on the same open milestone", () => {
   );
 });
 
-test("the shared patch-title regex stays identical to the one CI routes with", () => {
-  assert.equal(PATCH_TITLE_RE.source, PATCH_TITLE);
+test("CI and pre-push both use the shared patch route", () => {
+  const hook = new URL("../.githooks/pre-push", import.meta.url);
+  for (const file of [QUALITY_WORKFLOW, hook]) {
+    assert.match(fs.readFileSync(file, "utf8"), /node scripts\/reuse\/patch-route\.mjs/);
+  }
 });
 
 test("a product PR carries the open version milestone and a registered work package", (t) => {

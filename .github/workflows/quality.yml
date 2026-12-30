@@ -83,14 +83,9 @@ jobs:
             ROUTE_SOURCE="HEAD commit subject"
             ROUTE_TITLE=$(git log -1 --format=%s HEAD)
           fi
-          PATCH_TITLE='^((fix(\([^)]+\))?|chore\(deps\)|build\(deps\)): |chore\(main\): release )'
-          if [[ "$ROUTE_TITLE" =~ $PATCH_TITLE ]]; then
-            REUSE_PATCH=1
-            ROUTE="patch"
-          else
-            REUSE_PATCH=0
-            ROUTE="spec/check"
-          fi
+          REUSE_PATCH=$(node scripts/reuse/patch-route.mjs "$ROUTE_TITLE")
+          ROUTE="spec/check"
+          if [[ "$REUSE_PATCH" == 1 ]]; then ROUTE="patch"; fi
           echo "Reuse route $ROUTE from $ROUTE_SOURCE: $ROUTE_TITLE"
           # 样稿分支 codex/vX.Y-preview 由门禁按分支名走 preview 路线，PR 一律不可合入 main。
           REUSE_BRANCH="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
@@ -118,7 +113,7 @@ jobs:
           jq -e -s 'length == 1 and (.[0] | type == "object" and length > 0 and .ok != false)' "$RUNNER_TEMP/reuse.json" >/dev/null
 
       - name: Test reuse and workflow recovery
-        run: node --test scripts/check-reuse.test.mjs scripts/workflow.test.mjs
+        run: node --test scripts/check-reuse.test.mjs scripts/workflow.test.mjs scripts/review-record.test.mjs scripts/delivery-gate.test.mjs scripts/open-pr.test.mjs
 
       - name: Lint
         run: pnpm lint
