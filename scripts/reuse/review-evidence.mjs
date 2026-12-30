@@ -84,6 +84,7 @@ function releaseAutomation(pr) {
 }
 
 export function checkDelivery(pr, read) {
+  if (pr.isCrossRepository !== false) throw Error("只允许同仓库 PR 交付。");
   if (pr.state !== "OPEN" || pr.baseRefName !== "main" || pr.isDraft !== false)
     throw Error("等待开放的非草稿 main PR。");
   if (releaseAutomation(pr)) return "自动发版范围核验通过";

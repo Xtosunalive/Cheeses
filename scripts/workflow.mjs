@@ -13,7 +13,7 @@ import {
 } from "./reuse/attribution.mjs";
 import { designNext, showDesign } from "./reuse/design-report.mjs";
 import { observeWorktrees } from "./reuse/recovery-worktrees.mjs";
-import { recoveryStep } from "./reuse/recovery.mjs";
+import { DELIVERY_PENDING, recoveryStep } from "./reuse/recovery.mjs";
 import { hasScope, reviewEvidence } from "./reuse/review-evidence.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -331,7 +331,7 @@ function decideReviewAdmission(requireHandoff) {
         observedPr.baseRefOid !== state.baseline.remote)
     )
       deliveryBlockers.push("须核对唯一范围来源及最新 main 基线。");
-    if (!state.deliveryGatePassed) deliveryBlockers.push("当前 delivery-gate 尚未通过。");
+    if (!state.deliveryGatePassed) deliveryBlockers.push(DELIVERY_PENDING);
     if (state.pr?.isDraft) deliveryBlockers.push("PR 仍为 Draft。");
     if (!state.reviewEvidence?.comment) deliveryBlockers.push("缺少独立复核记录。");
     else if (!state.reviewEvidence.valid)

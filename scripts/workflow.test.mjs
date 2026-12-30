@@ -1351,6 +1351,11 @@ test("review evidence leads to draft promotion, then handoff verification before
   assert.equal(recover({ deliveryGatePassed: false }).phase, "delivery-check");
   assert.equal(recover({}).phase, "handoff-check");
   assert.match(recover({}).next, /--require-handoff/);
+  const deliveryPending = recover({
+    deliveryGatePassed: false,
+    delivery: { handoff: false, blockers: ["当前 delivery-gate 尚未通过。"] },
+  });
+  assert.equal(deliveryPending.phase, "delivery-check");
   const blocked = recover({ delivery: { handoff: false, blockers: ["请核对范围来源。"] } });
   assert.equal(blocked.phase, "blocked");
   assert.match(blocked.next, /范围来源/);
@@ -1501,6 +1506,7 @@ test("GOV-005: --require-handoff requires non-draft PR with review evidence link
   );
   assert.equal(missingGate.delivery.handoff, false);
   assert.equal(missingGate.delivery.reviewable, true);
+  assert.equal(missingGate.recovery.phase, "delivery-check");
   const ok = run(["--json", "--require-handoff"], { prs: [withReview], remote: head, comment }, 0);
   assert.equal(ok.delivery.handoff, true);
   assert.equal(ok.delivery.exitCode, 0);

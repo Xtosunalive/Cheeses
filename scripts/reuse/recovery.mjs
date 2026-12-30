@@ -1,3 +1,5 @@
+export const DELIVERY_PENDING = "当前 delivery-gate 尚未通过。";
+
 // Recovery describes the next action. Only the existing gates grant W1 or handoff.
 function step(phase, next) {
   return { phase, next };
@@ -71,7 +73,8 @@ export function recoveryStep(state, { branch, queryFailed, reviewable }) {
       "draft",
       "核实独立复核记录后，将 Draft PR 转为正式 PR，再运行 node scripts/workflow.mjs --require-handoff。",
     );
-  if (state.delivery?.blockers.length) return step("blocked", state.delivery.blockers[0]);
+  const blocker = state.delivery?.blockers.find((item) => item !== DELIVERY_PENDING);
+  if (blocker) return step("blocked", blocker);
   if (!state.deliveryGatePassed)
     return step(
       "delivery-check",

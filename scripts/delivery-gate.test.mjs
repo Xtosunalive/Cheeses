@@ -19,6 +19,7 @@ const pr = {
   isDraft: false,
   createdAt: "2026-12-29T20:31:35Z",
   state: "OPEN",
+  isCrossRepository: false,
   baseRefName: "main",
 };
 const record = {
@@ -34,6 +35,7 @@ test("#302 comment alone and #305 pre-PR self-check cannot authorize handoff", (
   assert.throws(() => check({ body: "- 关联 Issue：#297\n建 PR 前已复核通过" }));
   assert.throws(() => check({ isDraft: true }));
   assert.throws(() => check({ body: body.replace(scope, "") }));
+  assert.throws(() => check({ isCrossRepository: true }), /同仓库/);
   assert.doesNotThrow(() => check({}));
   assert.doesNotThrow(() => check({ body: `${body}\n补充说明` }));
 });
