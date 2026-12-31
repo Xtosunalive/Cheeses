@@ -5,7 +5,10 @@ import type {
   PassageSearchDegradedReason,
   PassageSearchQuery,
 } from "@cheeses/shared";
-import { expandQueryWithAliasGlossary } from "../../core/alias-glossary-expand.js";
+import {
+  type ConceptAliasRecord,
+  expandQueryWithAliases,
+} from "../../core/alias-glossary-expand.js";
 import type { ActorFilter } from "../../core/member-source-dirs.js";
 import type { RuntimeDocument } from "../../core/read-model.js";
 import type { PassageFtsHitRow, PassageIndexRow } from "../../core/sqlite-passage-ops.js";
@@ -26,6 +29,7 @@ interface PassageRecallEngine {
 export interface PassageRecallInput {
   readonly documentsById: ReadonlyMap<string, RuntimeDocument>;
   readonly aliasGlossary: readonly AliasGlossaryEntry[];
+  readonly conceptsById?: ReadonlyMap<string, ConceptAliasRecord>;
   readonly passagesEngine: PassageRecallEngine;
   readonly vectorProvider?: VectorRecallProvider;
   readonly query: PassageSearchQuery;
@@ -53,6 +57,7 @@ export async function recallAndMergePassages(
   const {
     documentsById,
     aliasGlossary,
+    conceptsById,
     passagesEngine,
     vectorProvider,
     query,
@@ -116,9 +121,15 @@ export async function recallAndMergePassages(
   };
 
   collect(parsed);
-  for (const { query: altQ, via } of expandQueryWithAliasGlossary(query.q, aliasGlossary)) {
+  for (const { query: altQ, via, source } of expandQueryWithAliases(
+    query.q,
+    aliasGlossary,
+    conceptsById,
+  )) {
     const alternate = parsePassageQuery(altQ, query.tutorial_mode);
-    if (parsed.exactTokens.every((token) => alternate.exactTokens.includes(token))) {
+    if (
+      parsed.exactTokens.every((token) => token === source || alternate.exactTokens.includes(token))
+    ) {
       collect(alternate, via);
     }
   }

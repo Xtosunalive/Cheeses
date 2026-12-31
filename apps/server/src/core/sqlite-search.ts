@@ -7,7 +7,7 @@ import type {
   SearchQuery,
   SearchResponse,
 } from "@cheeses/shared";
-import { expandQueryWithAliasGlossary } from "./alias-glossary-expand.js";
+import { expandQueryWithAliases } from "./alias-glossary-expand.js";
 import { buildDocumentSearchHit } from "./document-search-hits.js";
 import { type ActorFilter, canActorSeeAuthor } from "./member-source-dirs.js";
 import type { RuntimeConcept, RuntimeDocument } from "./read-model.js";
@@ -126,7 +126,9 @@ export function searchReadModel(
     return { concepts: [], documents: [] };
   }
   const glossary = source.getOntology?.().alias_glossary ?? [];
-  const expandedQueries = expandQueryWithAliasGlossary(query.q, glossary).map((e) => e.query);
+  const expandedQueries = expandQueryWithAliases(query.q, glossary, source.conceptsById).map(
+    (e) => e.query,
+  );
   const queryVariants = [query.q, ...expandedQueries];
   const limit = query.limit;
 

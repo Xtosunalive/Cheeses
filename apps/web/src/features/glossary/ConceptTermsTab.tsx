@@ -157,7 +157,7 @@ export function ConceptTermsTab({
           disabled={disabled}
           value={aliases}
           onChange={(vals) => setAliases(vals)}
-          placeholder="输入别名后按回车添加"
+          placeholder="输入别名后按回车添加，保存后直接参与全库检索"
           tokenSeparators={[",", "，"]}
           data-testid="input-aliases-local"
         />

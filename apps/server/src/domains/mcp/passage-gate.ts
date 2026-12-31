@@ -253,6 +253,7 @@ export class McpPassageGate {
             this.resolvePrimaryOwnerUserId(),
           ),
         offsetOverride: input.offset,
+        includeConceptAliases: false,
       },
     );
     const authorizedItems = res.items.filter((item) =>

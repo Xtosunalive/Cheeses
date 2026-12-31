@@ -3,7 +3,7 @@ import { ApiClientError, apiClient } from "@/lib/api-client";
 import { useOptionalAuth } from "@/lib/auth-context";
 import { toast } from "@/lib/toast";
 import { clearDirtySession, useDirtySessionRegistration } from "@/lib/unsaved-guard";
-import type { AliasGlossaryEntry } from "@cheeses/shared";
+import { type AliasGlossaryEntry, normalizeTerm } from "@cheeses/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   App as AntApp,
@@ -29,6 +29,7 @@ import {
 export interface AliasGlossaryDrawerProps {
   open: boolean;
   onClose: () => void;
+  existingConceptNames?: readonly string[];
 }
 
 /**
@@ -37,7 +38,11 @@ export interface AliasGlossaryDrawerProps {
  * 仅系统所有者可增删改（非 Owner 隐藏维护控件纯只读）。诚实四态齐全；打开才发请求、
  * 关闭零 DOM 零请求；写失败（含 422）就地展示不弹外部 Toast；删除必经 Popconfirm 写清后果。
  */
-export function AliasGlossaryDrawer({ open, onClose }: AliasGlossaryDrawerProps) {
+export function AliasGlossaryDrawer({
+  open,
+  onClose,
+  existingConceptNames,
+}: AliasGlossaryDrawerProps) {
   const { token } = theme.useToken();
   const { modal } = AntApp.useApp();
   const queryClient = useQueryClient();
@@ -144,6 +149,9 @@ export function AliasGlossaryDrawer({ open, onClose }: AliasGlossaryDrawerProps)
   };
 
   const items: AliasGlossaryEntry[] = glossaryQuery.data?.items ?? [];
+  const existingConceptNameSet = new Set(
+    (existingConceptNames ?? []).map(normalizeTerm).filter(Boolean),
+  );
   const busy = saveMutation.isPending || deleteMutation.isPending;
 
   const columns: ColumnsType<AliasGlossaryEntry> = [
@@ -152,9 +160,20 @@ export function AliasGlossaryDrawer({ open, onClose }: AliasGlossaryDrawerProps)
       dataIndex: "canonical",
       key: "canonical",
       render: (canonical: string) => (
-        <Typography.Text strong ellipsis={{ tooltip: canonical }}>
-          {canonical}
-        </Typography.Text>
+        <div className="min-w-0">
+          <Typography.Text strong ellipsis={{ tooltip: canonical }}>
+            {canonical}
+          </Typography.Text>
+          {existingConceptNameSet.has(normalizeTerm(canonical)) ? (
+            <Typography.Text
+              type="secondary"
+              className="micro block"
+              data-testid={`alias-glossary-concept-overlap-${canonical}`}
+            >
+              已存在同名概念，建议在概念页维护
+            </Typography.Text>
+          ) : null}
+        </div>
       ),
     },
     {
@@ -283,6 +302,9 @@ export function AliasGlossaryDrawer({ open, onClose }: AliasGlossaryDrawerProps)
       }
     >
       <div key={sessionNonce} className="space-y-3" data-testid="alias-glossary-drawer">
+        <Typography.Text type="secondary" className="micro block">
+          仅维护不绑定概念的全局同义映射；已建概念请在概念页「术语」维护别名。
+        </Typography.Text>
         {glossaryQuery.isLoading ? (
           <div className="flex justify-center py-12">
             <Spin />
