@@ -1,5 +1,14 @@
 # Changelog
 
+## [3.14.4](https://github.com/Xtosunalive/Cheeses/compare/v3.14.3...v3.14.4) (2026-12-31)
+
+
+### Bug Fixes
+
+* **search:** 同步左右栏 AI 摘要状态并统一原段卡折叠交互 ([#314](https://github.com/Xtosunalive/Cheeses/issues/314)) ([#315](https://github.com/Xtosunalive/Cheeses/issues/315)) ([83ddc0f](https://github.com/Xtosunalive/Cheeses/commit/83ddc0f8ea5b8ab2772ad3ec7de3d7f3c952dbc6e240c5f6072c38acb0b48d06))
+* **search:** 改用 Tailwind line-clamp-8 修复 React 19 内联 WebkitLineClamp 失效 ([#309](https://github.com/Xtosunalive/Cheeses/issues/309)) ([#313](https://github.com/Xtosunalive/Cheeses/issues/313)) ([b522fdd](https://github.com/Xtosunalive/Cheeses/commit/b522fddbb310d6f9b500251cf8b8063d6fd39a528df70d7bcebf451ff15aa620))
+* **search:** 默认折叠超长原段卡并支持展开全文 ([#309](https://github.com/Xtosunalive/Cheeses/issues/309)) ([#311](https://github.com/Xtosunalive/Cheeses/issues/311)) ([98204b9](https://github.com/Xtosunalive/Cheeses/commit/98204b9dd485c1e81e098937e5e0266a35d1609d61ac58e6262667d7979e7205))
+
 ## [3.14.3](https://github.com/Xtosunalive/Cheeses/compare/v3.14.2...v3.14.3) (2026-12-31)
 
 
