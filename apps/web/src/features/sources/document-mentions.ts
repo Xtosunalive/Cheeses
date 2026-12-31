@@ -1,3 +1,4 @@
+import { parseLocatorLine } from "@cheeses/shared";
 import {
   type DocumentLineBinding,
   type DocumentMentionedConcept,
@@ -10,14 +11,6 @@ export interface DocumentMentionEntry {
   entityKey: string;
   colorIndex: number;
   lines: number[];
-}
-
-function parseLocatorLine(locator?: string | null): number | null {
-  if (!locator) return null;
-  const match = /^L?(\d+)$/i.exec(locator.trim());
-  if (!match?.[1]) return null;
-  const parsed = Number.parseInt(match[1], 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 
 function getMentionEntityKey(item: DocumentMentionedConcept): string {

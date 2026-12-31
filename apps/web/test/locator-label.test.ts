@@ -1,4 +1,5 @@
 import { parseLocatorLine, resolveEffectiveLocator } from "@/lib/locator-label";
+import { formatLocatorLabel } from "@/lib/obsidian";
 import { describe, expect, it } from "vitest";
 
 describe("v3.14 W2 (#274) locator-label pure helpers (UI-R5-01)", () => {
@@ -10,6 +11,11 @@ describe("v3.14 W2 (#274) locator-label pure helpers (UI-R5-01)", () => {
     expect(parseLocatorLine("L12-L15")).toBeUndefined();
     expect(parseLocatorLine("")).toBeUndefined();
     expect(parseLocatorLine(undefined)).toBeUndefined();
+    expect(parseLocatorLine(null)).toBeUndefined();
+    expect(parseLocatorLine(" L007 ")).toBe(7);
+    expect(formatLocatorLabel(" l007 ")).toBe("L007");
+    expect(formatLocatorLabel("L0")).toBe("L0");
+    expect(formatLocatorLabel("L2-L5")).toBe("L2-L5");
   });
 
   it("uses resolved line and appends the signed initial-position hint only when shifted", () => {

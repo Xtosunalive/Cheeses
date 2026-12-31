@@ -1,6 +1,6 @@
+import { parseLocatorLine } from "@/lib/locator-label";
 import type { EvidenceWithStatus } from "@cheeses/shared";
 import { useEffect } from "react";
-import { parseEvidenceLineNo } from "./evidence-line";
 
 export type DriftProjection = ReturnType<typeof resolveDriftProjection>;
 
@@ -12,7 +12,7 @@ export function resolveDriftProjection(evidence: EvidenceWithStatus) {
     currentText: driftDiff?.current_excerpt ?? null,
     targetLocator,
     unresolvedTarget: (driftDiff?.current_locator ?? null) === null,
-    lineNo: parseEvidenceLineNo(targetLocator),
+    lineNo: parseLocatorLine(targetLocator),
     currentSourceHash: driftDiff?.current_content_hash ?? null,
   };
 }

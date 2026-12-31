@@ -62,3 +62,16 @@ export function isShortEnglishTerm(raw: string): boolean {
   if (trimmed.length === 0 || trimmed.length > 3) return false;
   return /^[A-Za-z0-9_+-]+$/.test(trimmed) && /[A-Za-z]/.test(trimmed);
 }
+
+/** 单行定位格式。保留显示用的前导零，范围定位由各自契约处理。 */
+export function locatorDigits(locator?: string | null): string | undefined {
+  return locator ? /^L?(\d+)$/i.exec(locator.trim())?.[1] : undefined;
+}
+
+/** 只接受从 1 开始的单行行号，无法跳转时由调用方选择回退值。 */
+export function parseLocatorLine(locator?: string | null): number | undefined {
+  const digits = locatorDigits(locator);
+  if (!digits) return undefined;
+  const line = Number(digits);
+  return Number.isInteger(line) && line > 0 ? line : undefined;
+}

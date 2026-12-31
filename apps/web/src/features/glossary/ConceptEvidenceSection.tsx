@@ -1,9 +1,9 @@
-import { resolveEffectiveLocator } from "@/lib/locator-label";
+import { parseLocatorLine, resolveEffectiveLocator } from "@/lib/locator-label";
 import type { EvidenceDocumentGroup, EvidenceWithStatus } from "@cheeses/shared";
 import { Alert, Collapse, Tag, theme } from "antd";
 import type { ReactNode } from "react";
 import { EvidenceDriftDiffBox, type EvidenceFreshnessContext } from "./EvidenceDriftDiffBox";
-import { EvidenceLineRow, RemoveEvidenceButton, parseEvidenceLineNo } from "./evidence-line";
+import { EvidenceLineRow, RemoveEvidenceButton } from "./evidence-line";
 
 function buildFallbackEvidenceGroups(
   evidence: readonly EvidenceWithStatus[],
@@ -29,8 +29,8 @@ function buildFallbackEvidenceGroups(
   for (const group of groups) {
     group.items.sort(
       (a, b) =>
-        (parseEvidenceLineNo(a.locator) ?? Number.MAX_SAFE_INTEGER) -
-        (parseEvidenceLineNo(b.locator) ?? Number.MAX_SAFE_INTEGER),
+        (parseLocatorLine(a.locator) ?? Number.MAX_SAFE_INTEGER) -
+        (parseLocatorLine(b.locator) ?? Number.MAX_SAFE_INTEGER),
     );
   }
   return groups;

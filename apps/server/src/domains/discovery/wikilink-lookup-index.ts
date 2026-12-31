@@ -1,4 +1,9 @@
-import { type Concept, isCertifiedValidConcept, normalizeTerm } from "@cheeses/shared";
+import {
+  type Concept,
+  isCertifiedValidConcept,
+  locatorDigits,
+  normalizeTerm,
+} from "@cheeses/shared";
 
 export interface WikilinkLookupIndex {
   readonly certifiedByNameNorm: Map<string, Concept[]>;
@@ -47,9 +52,9 @@ export function buildWikilinkLookupIndex(
     conceptNormTerms.set(concept.id, terms);
 
     for (const ev of concept.evidence) {
-      const lineMatch = /^L?(\d+)$/i.exec(ev.locator.trim());
-      if (!lineMatch?.[1]) continue;
-      const normalizedLocator = `L${Number.parseInt(lineMatch[1], 10)}`;
+      const digits = locatorDigits(ev.locator);
+      if (!digits) continue;
+      const normalizedLocator = `L${Number(digits)}`;
       pushUniqueConcept(evidenceByDocLine, `${ev.document_id}::${normalizedLocator}`, concept);
     }
   }
