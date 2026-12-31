@@ -2,7 +2,7 @@ import { ApiClientError, apiClient } from "@/lib/api-client";
 import { getExpectedLibraryId, getLibraryGeneration } from "@/lib/api-client-core";
 import { queryKeys } from "@/lib/query-keys";
 import type { DocumentListItem } from "@cheeses/shared";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export interface BulkSyncFailure {
@@ -185,18 +185,4 @@ export function useInboxBulkSync() {
       queryFn: () => apiClient.getDocumentsTree({ drifted_only: true }),
     },
   };
-}
-
-/**
- * 当前概念库中真实待核对的引用数（改写 / 重复 / 删除）。全部同步只刷新文档基线，
- * 这个数字来自概念鲜度投影，与同步操作互不影响，仅用于结果区对照。
- */
-export function usePendingReviewCount(): number {
-  const conceptsQuery = useQuery({
-    queryKey: queryKeys.concepts({}),
-    queryFn: () => apiClient.listConcepts({}),
-  });
-  return (conceptsQuery.data?.items ?? []).filter(
-    (card) => card.freshness === "source_changed" || card.freshness === "source_deleted",
-  ).length;
 }

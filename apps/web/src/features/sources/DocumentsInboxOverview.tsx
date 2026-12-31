@@ -17,8 +17,6 @@ export interface DocumentsInboxOverviewProps {
   total: number;
   isLoading: boolean;
   onSelectDocument: (documentId: string) => void;
-  /** v3.14 UI-R5-03：当前库真实待核对引用数（改写 / 重复 / 删除），全部同步不会清除。 */
-  pendingReviewCount?: number;
   onGoToReview?: () => void;
 }
 
@@ -140,7 +138,6 @@ export function DocumentsInboxOverview({
   total,
   isLoading,
   onSelectDocument,
-  pendingReviewCount = 0,
   onGoToReview,
 }: DocumentsInboxOverviewProps) {
   const { token } = theme.useToken();
@@ -229,10 +226,7 @@ export function DocumentsInboxOverview({
                 label="待处理队列"
                 meta={drifted.length > 0 ? String(drifted.length) : undefined}
               />
-              <InboxBulkSyncControl
-                pendingReviewCount={pendingReviewCount}
-                onGoToReview={() => onGoToReview?.()}
-              />
+              <InboxBulkSyncControl onGoToReview={() => onGoToReview?.()} />
             </div>
 
             {drifted.length > 0 ? (

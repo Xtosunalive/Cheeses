@@ -1,6 +1,10 @@
 import { DetailSectionLabel } from "@/components/shell/DetailPrimitives";
+import { apiClient } from "@/lib/api-client";
 import { displayFileName } from "@/lib/file-name";
+import { queryKeys } from "@/lib/query-keys";
+import { type ListConceptsResponse, isOutdatedCard } from "@cheeses/shared";
 import type { DocumentListItem } from "@cheeses/shared";
+import { useQuery } from "@tanstack/react-query";
 import { Button, Collapse, Progress, theme } from "antd";
 import type { BulkSyncFailure } from "./useInboxBulkSync";
 
@@ -18,6 +22,40 @@ export function SyncStatusDot({ tone }: { readonly tone: "success" | "warning" |
       className="inline-block h-1.5 w-1.5 shrink-0 rounded-full"
       style={{ background: color }}
     />
+  );
+}
+
+function countOutdatedCards(data: ListConceptsResponse) {
+  return data.items.filter(isOutdatedCard).length;
+}
+
+/** 仅在结果区挂载，复用未筛选的概念总览；同步结束已使旧列表失效。 */
+export function PendingReviewCount() {
+  const { token } = theme.useToken();
+  const count = useQuery({
+    queryKey: queryKeys.concepts({ status: "all" }),
+    queryFn: () => apiClient.listConcepts({ status: "all" }),
+    select: countOutdatedCards,
+    refetchOnMount: (query) => query.state.isInvalidated,
+  });
+  if (count.isFetching || count.isPending) return <span>正在核对引用…</span>;
+  if (count.isError)
+    return (
+      <Button size="small" onClick={() => void count.refetch()}>
+        重新获取待核对数
+      </Button>
+    );
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <SyncStatusDot tone="warning" />
+      <span
+        className="tabular-nums"
+        style={{ color: token.colorTextSecondary }}
+        data-testid="inbox-sync-pending-review-count"
+      >
+        {count.data} 条引用待核对
+      </span>
+    </span>
   );
 }
 

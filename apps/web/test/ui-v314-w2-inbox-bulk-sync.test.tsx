@@ -16,6 +16,7 @@ vi.mock("@/lib/api-client", async () => {
     ApiClientError: CoreApiClientError,
     apiClient: {
       getDocumentsTree: vi.fn(),
+      listConcepts: vi.fn(),
       acknowledgeDocument: vi.fn(async () => ({ document: {} })),
     },
   };
@@ -49,22 +50,19 @@ function treeResponse(items: DocumentListItem[]): DocumentsTreeResponse {
   return { tree: [], items, total: 18, drifted_count: items.length };
 }
 
-function renderControl(pendingReviewCount = 2) {
+function renderControl() {
   const onGoToReview = vi.fn();
   const qc = createInteractiveQueryClient();
   render(
     <ConfigProvider>
       <AntApp>
         <QueryClientProvider client={qc}>
-          <InboxBulkSyncControl
-            pendingReviewCount={pendingReviewCount}
-            onGoToReview={onGoToReview}
-          />
+          <InboxBulkSyncControl onGoToReview={onGoToReview} />
         </QueryClientProvider>
       </AntApp>
     </ConfigProvider>,
   );
-  return { onGoToReview };
+  return { onGoToReview, qc };
 }
 
 async function openConfirm(user: ReturnType<typeof userEvent.setup>) {
@@ -76,6 +74,14 @@ describe("v3.14 W2 (#274) inbox bulk sync (UI-R5-02~05)", () => {
   beforeEach(() => {
     setupDomShims();
     vi.clearAllMocks();
+    vi.mocked(apiClient.listConcepts).mockResolvedValue({
+      items: [
+        { freshness: "source_changed", evidence_count: 3 },
+        { freshness: "fresh" },
+        { freshness: "source_deleted" },
+        {},
+      ],
+    } as never);
     setExpectedLibraryId("lib-1");
     vi.mocked(apiClient.getDocumentsTree).mockResolvedValue(treeResponse(GLOBAL_DRIFTED));
     vi.mocked(apiClient.acknowledgeDocument).mockResolvedValue({ document: {} } as never);
@@ -90,6 +96,7 @@ describe("v3.14 W2 (#274) inbox bulk sync (UI-R5-02~05)", () => {
     renderControl();
     await openConfirm(user);
 
+    expect(apiClient.listConcepts).not.toHaveBeenCalled();
     expect(apiClient.getDocumentsTree).toHaveBeenCalledWith({ drifted_only: true });
     expect(screen.queryByText(/目录/)).toBeNull();
     await user.click(screen.getByRole("button", { name: /取\s*消/ }));
@@ -129,9 +136,11 @@ describe("v3.14 W2 (#274) inbox bulk sync (UI-R5-02~05)", () => {
 
     const result = await screen.findByTestId("inbox-sync-result");
     expect(within(result).getByTestId("inbox-sync-synced-count").textContent).toBe("已同步 3 篇");
-    expect(within(result).getByTestId("inbox-sync-pending-review-count").textContent).toBe(
+    expect((await within(result).findByTestId("inbox-sync-pending-review-count")).textContent).toBe(
       "2 条引用待核对",
     );
+    expect(apiClient.listConcepts).toHaveBeenCalledTimes(1);
+    expect(apiClient.listConcepts).toHaveBeenCalledWith({ status: "all" });
     expect(screen.queryByTestId("inbox-sync-failed-count")).toBeNull();
     expect(screen.getByTestId("inbox-sync-synced-section").textContent).toContain("notes/a");
 
@@ -207,9 +216,24 @@ describe("v3.14 W2 (#274) inbox bulk sync (UI-R5-02~05)", () => {
     expect(apiClient.acknowledgeDocument).toHaveBeenCalledWith("doc-c");
     expect(apiClient.acknowledgeDocument).not.toHaveBeenCalledWith("doc-a");
     expect(screen.getByTestId("inbox-sync-synced-count").textContent).toBe("已同步 3 篇");
-    expect(screen.getByTestId("inbox-sync-pending-review-count").textContent).toBe(
+    expect((await screen.findByTestId("inbox-sync-pending-review-count")).textContent).toBe(
       "2 条引用待核对",
     );
+  });
+
+  it("refreshes an inactive overview after sync, with retry instead of a false zero", async () => {
+    const user = userEvent.setup();
+    const { qc } = renderControl();
+    qc.setQueryData(["concepts", { status: "all" }], { items: [] });
+    vi.mocked(apiClient.listConcepts).mockRejectedValueOnce(new Error("offline"));
+    await openConfirm(user);
+    await user.click(screen.getByRole("button", { name: /确认同步/ }));
+    const retry = await screen.findByRole("button", { name: /重新获取待核对数/ });
+    expect(screen.queryByText("0 条引用待核对")).toBeNull();
+    await user.click(retry);
+    await screen.findByText("2 条引用待核对");
+    expect(apiClient.acknowledgeDocument).toHaveBeenCalledTimes(3);
+    expect(apiClient.listConcepts).toHaveBeenCalledTimes(2);
   });
 
   it("stops continuation and discards stale results when the library changes mid-run", async () => {

@@ -9,6 +9,11 @@ import { z } from "zod";
 export const EvidenceFreshnessStatusSchema = z.enum(["fresh", "source_changed", "source_deleted"]);
 export type EvidenceFreshnessStatus = z.infer<typeof EvidenceFreshnessStatusSchema>;
 
+/** 概念总览与同步结果共用待核对口径，按卡计数。 */
+export function isOutdatedCard(card: { readonly freshness?: EvidenceFreshnessStatus }): boolean {
+  return card.freshness === "source_changed" || card.freshness === "source_deleted";
+}
+
 /**
  * v3.11（ADR-133 / UI-R6-03）：单条来源证据的新旧原文对照投影（纯只读计算，零新表）。
  */
