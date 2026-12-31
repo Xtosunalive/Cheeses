@@ -4,7 +4,10 @@ import { SearchPassageCard } from "@/features/search/SearchPassageCard";
 import { SearchPassageFollowups } from "@/features/search/SearchPassageFollowups";
 import { SearchPassagePreviewPanel } from "@/features/search/SearchPassagePreviewPanel";
 import { SearchWorkbenchView } from "@/features/search/SearchWorkbenchView";
-import { hitToConceptDisplayNode } from "@/features/search/search-workbench-helpers";
+import {
+  hitToConceptDisplayNode,
+  isPassageContentCollapsible,
+} from "@/features/search/search-workbench-helpers";
 import { DocumentAuthorSection } from "@/features/sources/DocumentAuthorSection";
 import { ProblemFilesView } from "@/features/sources/ProblemFilesView";
 import { apiClient } from "@/lib/api-client";
@@ -593,6 +596,7 @@ describe("v3.6 passages UI helpers and components", () => {
     );
 
     const longBody = screen.getByTestId("passage-select-p-long-list").querySelector("div, p");
+    expect(longBody?.className).toContain("whitespace-pre-wrap");
     expect(longBody?.getAttribute("data-collapsed")).toBe("true");
     const toggleBtn = screen.getByTestId("passage-toggle-content-p-long-list");
     expect(toggleBtn.textContent).toBe("展开全文");
@@ -620,5 +624,23 @@ describe("v3.6 passages UI helpers and components", () => {
     } as unknown as PassageRecord;
     render(<SearchPassageCard passage={longProsePassage} onOpenDocument={vi.fn()} />);
     expect(screen.getByTestId("passage-toggle-content-p-long-prose").textContent).toBe("展开全文");
+  });
+
+  it("isPassageContentCollapsible handles exact line, char, CRLF, and empty boundaries (#309)", () => {
+    expect(isPassageContentCollapsible("")).toBe(false);
+    expect(isPassageContentCollapsible("a".repeat(360))).toBe(false);
+    expect(isPassageContentCollapsible("a".repeat(361))).toBe(true);
+    expect(
+      isPassageContentCollapsible(Array.from({ length: 8 }, (_, i) => `L${i}`).join("\n")),
+    ).toBe(false);
+    expect(
+      isPassageContentCollapsible(Array.from({ length: 9 }, (_, i) => `L${i}`).join("\n")),
+    ).toBe(true);
+    expect(
+      isPassageContentCollapsible(Array.from({ length: 8 }, (_, i) => `L${i}`).join("\r\n")),
+    ).toBe(false);
+    expect(
+      isPassageContentCollapsible(Array.from({ length: 9 }, (_, i) => `L${i}`).join("\r\n")),
+    ).toBe(true);
   });
 });

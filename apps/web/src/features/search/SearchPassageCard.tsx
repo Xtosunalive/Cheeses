@@ -303,7 +303,7 @@ export function SearchPassageCard({
         data-testid={`passage-select-${passage.passage_id}`}
       >
         <Typography.Paragraph
-          className="m-0"
+          className="m-0 whitespace-pre-wrap"
           data-collapsed={isCollapsed ? "true" : "false"}
           style={
             isCollapsed
