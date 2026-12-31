@@ -1,5 +1,5 @@
 import { apiClient } from "@/lib/api-client";
-import { registerUnauthorizedHandler } from "@/lib/api-client-core";
+import { bumpLibraryGeneration, registerUnauthorizedHandler } from "@/lib/api-client-core";
 import { queryKeys } from "@/lib/query-keys";
 import type {
   AuthSessionResponse,
@@ -66,12 +66,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     staleTime: 30_000,
   });
 
+  const resetSessionQueries = useCallback(() => {
+    // 同库换号也要终止旧会话的批量写入，并丢弃尚未返回的可见范围查询。
+    bumpLibraryGeneration();
+    void queryClient.cancelQueries({ queryKey: queryKeys.authStatus });
+    queryClient.removeQueries({
+      predicate: (query) => query.queryKey[0] !== queryKeys.authStatus[0],
+    });
+  }, [queryClient]);
+
   const refetchRef = useRef(statusQuery.refetch);
   refetchRef.current = statusQuery.refetch;
 
   useEffect(() => {
     if (!hasAuthEndpoint) return;
     registerUnauthorizedHandler(() => {
+      resetSessionQueries();
       queryClient.setQueryData<AuthStatusResponse>(queryKeys.authStatus, (prev) =>
         prev && prev.auth_mode === "required"
           ? { ...prev, authenticated: false, account: null, user: null, steward_domain_ids: [] }
@@ -82,10 +92,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       void refetchRef.current();
     });
     return () => registerUnauthorizedHandler(null);
-  }, [hasAuthEndpoint, queryClient]);
+  }, [hasAuthEndpoint, queryClient, resetSessionQueries]);
 
   const applySession = useCallback(
     async (session: AuthSessionResponse) => {
+      resetSessionQueries();
       queryClient.setQueryData<AuthStatusResponse>(queryKeys.authStatus, (prev) => ({
         auth_mode: prev?.auth_mode ?? "required",
         authenticated: true,
@@ -98,7 +109,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await queryClient.invalidateQueries({ queryKey: queryKeys.authStatus });
       await queryClient.invalidateQueries({ queryKey: queryKeys.systemStatus });
     },
-    [queryClient],
+    [queryClient, resetSessionQueries],
   );
 
   const loginMutation = useMutation({
@@ -114,6 +125,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logoutMutation = useMutation({
     mutationFn: () => apiClient.logout(),
     onSuccess: async () => {
+      resetSessionQueries();
       queryClient.setQueryData<AuthStatusResponse>(queryKeys.authStatus, (prev) => ({
         auth_mode: prev?.auth_mode ?? "required",
         authenticated: false,

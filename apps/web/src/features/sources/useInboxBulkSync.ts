@@ -131,6 +131,9 @@ export function useInboxBulkSync() {
       }
 
       // 同步只刷新文档基线：失效文档树 / 详情 / 概念列表与详情，真变化重新评估后仍可见。
+      // 未完成的首次查询没有缓存，invalidateQueries 会复用它，需先取消同步前的读取。
+      await queryClient.cancelQueries({ queryKey: ["concepts"] });
+      if (stopIfStale(session)) return;
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["documents-tree"] }),
         queryClient.invalidateQueries({ queryKey: ["document-detail"] }),

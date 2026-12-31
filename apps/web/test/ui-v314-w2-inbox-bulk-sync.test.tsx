@@ -2,6 +2,8 @@
 import { InboxBulkSyncControl } from "@/features/sources/InboxBulkSyncControl";
 import { apiClient } from "@/lib/api-client";
 import { ApiClientError, bumpLibraryGeneration, setExpectedLibraryId } from "@/lib/api-client-core";
+import { AuthProvider, useAuth } from "@/lib/auth-context";
+import { queryKeys } from "@/lib/query-keys";
 import type { DocumentListItem, DocumentsTreeResponse } from "@cheeses/shared";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
@@ -15,6 +17,9 @@ vi.mock("@/lib/api-client", async () => {
   return {
     ApiClientError: CoreApiClientError,
     apiClient: {
+      getAuthStatus: vi.fn(),
+      login: vi.fn(),
+      logout: vi.fn(),
       getDocumentsTree: vi.fn(),
       listConcepts: vi.fn(),
       acknowledgeDocument: vi.fn(async () => ({ document: {} })),
@@ -234,6 +239,91 @@ describe("v3.14 W2 (#274) inbox bulk sync (UI-R5-02~05)", () => {
     await screen.findByText("2 条引用待核对");
     expect(apiClient.acknowledgeDocument).toHaveBeenCalledTimes(3);
     expect(apiClient.listConcepts).toHaveBeenCalledTimes(2);
+  });
+
+  it("discards the previous account's pending overview before syncing in the same library", async () => {
+    const user = userEvent.setup();
+    const qc = createInteractiveQueryClient();
+    const key = queryKeys.concepts({ status: "all" });
+    const account = (id: string) => ({
+      account: { account_id: id },
+      user: { user_id: id },
+      steward_domain_ids: [],
+    });
+    let current = "A";
+    vi.mocked(apiClient.getAuthStatus).mockImplementation(
+      async () =>
+        ({
+          auth_mode: "required",
+          authenticated: Boolean(current),
+          ...account(current),
+        }) as never,
+    );
+    vi.mocked(apiClient.logout).mockImplementation(async () => {
+      current = "";
+      return { ok: true } as never;
+    });
+    vi.mocked(apiClient.login).mockImplementation(async () => {
+      current = "B";
+      return account(current) as never;
+    });
+    function Session() {
+      const auth = useAuth();
+      if (!auth.status) return null;
+      if (!auth.status.authenticated)
+        return (
+          <button
+            type="button"
+            onClick={() => void auth.login({ username: "B", password: "test" })}
+          >
+            登录 B
+          </button>
+        );
+      if (auth.status.account?.account_id === "A")
+        return (
+          <button type="button" onClick={() => void auth.logout()}>
+            退出 A
+          </button>
+        );
+      return <InboxBulkSyncControl onGoToReview={vi.fn()} />;
+    }
+    render(
+      <AntApp>
+        <QueryClientProvider client={qc}>
+          <AuthProvider>
+            <Session />
+          </AuthProvider>
+        </QueryClientProvider>
+      </AntApp>,
+    );
+    await screen.findByText("退出 A");
+    let release!: () => void;
+    const late = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const pending = qc.prefetchQuery({
+      queryKey: key,
+      queryFn: async () => {
+        await late;
+        return { items: [{ freshness: "source_deleted" }] };
+      },
+    });
+    await user.click(screen.getByText("退出 A"));
+    await user.click(await screen.findByText("登录 B"));
+    await screen.findByTestId("btn-sync-all");
+    expect(qc.getQueryState(key)).toBeUndefined();
+    await openConfirm(user);
+    expect(apiClient.listConcepts).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: /确认同步/ }));
+    await screen.findByText("2 条引用待核对");
+    await act(async () => {
+      release();
+      await pending;
+    });
+    expect(screen.getByTestId("inbox-sync-pending-review-count").textContent).toBe(
+      "2 条引用待核对",
+    );
+    expect(apiClient.listConcepts).toHaveBeenCalledTimes(1);
   });
 
   it("stops continuation and discards stale results when the library changes mid-run", async () => {
