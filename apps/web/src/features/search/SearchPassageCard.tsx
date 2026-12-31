@@ -7,7 +7,18 @@ import { ArrowUpRight, ChevronDown, ChevronUp, GitBranch } from "lucide-react";
 import { useCallback, useState } from "react";
 import { PassageSummaryCollapse } from "./PassageSummaryCollapse";
 import { SearchPassageFollowups } from "./SearchPassageFollowups";
-import { PASSAGE_KIND_LABELS } from "./search-workbench-helpers";
+import {
+  PASSAGE_COLLAPSE_MAX_LINES,
+  PASSAGE_KIND_LABELS,
+  isPassageContentCollapsible,
+} from "./search-workbench-helpers";
+
+const COLLAPSED_CONTENT_STYLE = {
+  display: "-webkit-box",
+  WebkitLineClamp: PASSAGE_COLLAPSE_MAX_LINES,
+  WebkitBoxOrient: "vertical" as const,
+  overflow: "hidden",
+};
 
 export interface SearchPassageCardProps {
   passage: PassageRecord;
@@ -199,6 +210,7 @@ export function SearchPassageCard({
   onOpenDocument,
 }: SearchPassageCardProps) {
   const { token } = theme.useToken();
+  const [contentExpanded, setContentExpanded] = useState(false);
   const [contextExpanded, setContextExpanded] = useState(false);
   const [contextLoading, setContextLoading] = useState(false);
   const [contextBefore, setContextBefore] = useState<PassageRecord[]>([]);
@@ -252,6 +264,9 @@ export function SearchPassageCard({
     await loadFollowups();
   };
 
+  const isCollapsible = isPassageContentCollapsible(passage.content);
+  const isCollapsed = isCollapsible && !contentExpanded;
+
   return (
     <article
       className="rounded-[10px] p-4 transition-colors duration-150"
@@ -287,10 +302,37 @@ export function SearchPassageCard({
         className="mt-2.5 block w-full cursor-pointer select-text border-0 bg-transparent p-0 text-left"
         data-testid={`passage-select-${passage.passage_id}`}
       >
-        <Typography.Paragraph className="m-0" style={{ color: token.colorText }}>
+        <Typography.Paragraph
+          className="m-0 whitespace-pre-wrap"
+          data-collapsed={isCollapsed ? "true" : "false"}
+          style={
+            isCollapsed
+              ? { color: token.colorText, ...COLLAPSED_CONTENT_STYLE }
+              : { color: token.colorText }
+          }
+        >
           {passage.content}
         </Typography.Paragraph>
       </button>
+
+      {isCollapsible ? (
+        <div className="mt-1">
+          <Button
+            size="small"
+            type="text"
+            className="micro h-auto px-0 py-0.5"
+            style={{ color: token.colorTextSecondary }}
+            aria-expanded={contentExpanded}
+            onClick={(event) => {
+              event.stopPropagation();
+              setContentExpanded((prev) => !prev);
+            }}
+            data-testid={`passage-toggle-content-${passage.passage_id}`}
+          >
+            {contentExpanded ? "收起" : "展开全文"}
+          </Button>
+        </div>
+      ) : null}
 
       {contextExpanded ? (
         <PassageContextSnippet

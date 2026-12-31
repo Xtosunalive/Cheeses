@@ -4,7 +4,10 @@ import { SearchPassageCard } from "@/features/search/SearchPassageCard";
 import { SearchPassageFollowups } from "@/features/search/SearchPassageFollowups";
 import { SearchPassagePreviewPanel } from "@/features/search/SearchPassagePreviewPanel";
 import { SearchWorkbenchView } from "@/features/search/SearchWorkbenchView";
-import { hitToConceptDisplayNode } from "@/features/search/search-workbench-helpers";
+import {
+  hitToConceptDisplayNode,
+  isPassageContentCollapsible,
+} from "@/features/search/search-workbench-helpers";
 import { DocumentAuthorSection } from "@/features/sources/DocumentAuthorSection";
 import { ProblemFilesView } from "@/features/sources/ProblemFilesView";
 import { apiClient } from "@/lib/api-client";
@@ -553,5 +556,91 @@ describe("v3.6 passages UI helpers and components", () => {
     const tutorialSwitch = screen.getByTestId("search-tutorial-switch");
     tutorialSwitch.focus();
     expect(await screen.findByText("教程类原段排到最前，不做筛选")).toBeTruthy();
+  });
+
+  it("SearchPassageCard collapses long passages by default and toggles without selecting (#309)", async () => {
+    const onSelect = vi.fn();
+    const longListContent = Array.from(
+      { length: 12 },
+      (_, idx) => `- 步骤 ${idx + 1}：核对配置项`,
+    ).join("\n");
+    const longPassage = {
+      passage_id: "p-long-list",
+      document_id: "doc-1",
+      relative_path: "notes/flow.md",
+      document_title: "长列表文档",
+      passage_kind: "list",
+      start_line: 10,
+      end_line: 21,
+      content: longListContent,
+      block_id: null,
+      event_date: "2026-06-15",
+      match_mode: "same_passage",
+      anchors: { tags: [], codes: [], versions: [], wikilinks: [], project_scope: null },
+      pii_tagged: false,
+    } as unknown as PassageRecord;
+    const shortPassage = {
+      ...longPassage,
+      passage_id: "p-short",
+      passage_kind: "prose",
+      end_line: 10,
+      content: "这是一段短正文，不需要折叠按钮。",
+    } as unknown as PassageRecord;
+
+    const user = userEvent.setup();
+    render(
+      <>
+        <SearchPassageCard passage={longPassage} onSelect={onSelect} onOpenDocument={vi.fn()} />
+        <SearchPassageCard passage={shortPassage} onSelect={onSelect} onOpenDocument={vi.fn()} />
+      </>,
+    );
+
+    const longBody = screen.getByTestId("passage-select-p-long-list").querySelector("div, p");
+    expect(longBody?.className).toContain("whitespace-pre-wrap");
+    expect(longBody?.getAttribute("data-collapsed")).toBe("true");
+    const toggleBtn = screen.getByTestId("passage-toggle-content-p-long-list");
+    expect(toggleBtn.textContent).toBe("展开全文");
+    expect(toggleBtn.getAttribute("aria-expanded")).toBe("false");
+
+    await user.click(toggleBtn);
+    expect(longBody?.getAttribute("data-collapsed")).toBe("false");
+    expect(toggleBtn.textContent).toBe("收起");
+    expect(toggleBtn.getAttribute("aria-expanded")).toBe("true");
+    expect(onSelect).not.toHaveBeenCalled();
+
+    await user.click(toggleBtn);
+    expect(longBody?.getAttribute("data-collapsed")).toBe("true");
+    expect(toggleBtn.textContent).toBe("展开全文");
+    expect(onSelect).not.toHaveBeenCalled();
+
+    expect(screen.queryByTestId("passage-toggle-content-p-short")).toBeNull();
+    const shortBody = screen.getByTestId("passage-select-p-short").querySelector("div, p");
+    expect(shortBody?.getAttribute("data-collapsed")).toBe("false");
+
+    const longProsePassage = {
+      ...shortPassage,
+      passage_id: "p-long-prose",
+      content: "这是一段没有换行符的超长正文。".repeat(30),
+    } as unknown as PassageRecord;
+    render(<SearchPassageCard passage={longProsePassage} onOpenDocument={vi.fn()} />);
+    expect(screen.getByTestId("passage-toggle-content-p-long-prose").textContent).toBe("展开全文");
+  });
+
+  it("isPassageContentCollapsible handles exact line, char, CRLF, and empty boundaries (#309)", () => {
+    expect(isPassageContentCollapsible("")).toBe(false);
+    expect(isPassageContentCollapsible("a".repeat(360))).toBe(false);
+    expect(isPassageContentCollapsible("a".repeat(361))).toBe(true);
+    expect(
+      isPassageContentCollapsible(Array.from({ length: 8 }, (_, i) => `L${i}`).join("\n")),
+    ).toBe(false);
+    expect(
+      isPassageContentCollapsible(Array.from({ length: 9 }, (_, i) => `L${i}`).join("\n")),
+    ).toBe(true);
+    expect(
+      isPassageContentCollapsible(Array.from({ length: 8 }, (_, i) => `L${i}`).join("\r\n")),
+    ).toBe(false);
+    expect(
+      isPassageContentCollapsible(Array.from({ length: 9 }, (_, i) => `L${i}`).join("\r\n")),
+    ).toBe(true);
   });
 });

@@ -10,6 +10,21 @@ export const PASSAGE_KIND_LABELS: Record<PassageKind, string> = {
   callout: "提示块",
 };
 
+export const PASSAGE_COLLAPSE_MAX_LINES = 8;
+const PASSAGE_COLLAPSE_MAX_CHARS = 360;
+
+export function isPassageContentCollapsible(content: string): boolean {
+  if (content.length > PASSAGE_COLLAPSE_MAX_CHARS) return true;
+  let lineCount = 1;
+  for (let i = 0; i < content.length; i += 1) {
+    if (content.charCodeAt(i) === 10) {
+      lineCount += 1;
+      if (lineCount > PASSAGE_COLLAPSE_MAX_LINES) return true;
+    }
+  }
+  return false;
+}
+
 interface SearchConceptChild {
   id: string;
   name: string;
