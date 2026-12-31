@@ -15,8 +15,8 @@ import { getVaultRuntimePaths } from "./sandbox.js";
 
 function statStamp(absPath: string): string {
   try {
-    const st = fs.statSync(absPath);
-    return `${st.mtimeMs}:${st.size}`;
+    const st = fs.statSync(absPath, { bigint: true });
+    return `${st.mtimeNs}:${st.size}`;
   } catch {
     return "missing";
   }
@@ -41,7 +41,7 @@ export interface StdioPassageServices {
 
 /**
  * 为 MCP stdio 入口装配纯只读原段检索与 L0/L1/L2 分层摘要投影服务：
- * - `.cheeses/vectors.sqlite` 仅经 `openReadOnly` 打开（不存在返回 `null`，绝不建库/写盘）；
+ * - `.cheeses/vectors.sqlite` 仅经 `openReadOnly` 打开（不存在返回 `null`，不在原目录建库或修改原件）；
  * - `SummaryProjectionService` 统一只读投影，零静默写盘。
  */
 export function createMcpStdioPassageManager(deps: {
@@ -61,8 +61,9 @@ export function createMcpStdioPassageManager(deps: {
 
   const build = (localSecurity: LocalSecurityManager): StdioPassageServices => {
     vectors?.close();
-    vectors = VectorsSqliteEngine.openReadOnly(libraryRealDir);
+    // 快照读取过程中若有新写入，下一次调用仍须刷新。
     lastVectorsStamp = vectorsStamp();
+    vectors = VectorsSqliteEngine.openReadOnly(libraryRealDir);
     const piiGuard = new PiiGuard(localSecurity);
     const vectorRecallProvider = vectors
       ? new EmbeddingQueueService(

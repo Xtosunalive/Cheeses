@@ -17,6 +17,33 @@ function fixture() {
   return { realDir, cheesesDir, file: vectorsSqlitePath, backups };
 }
 
+// 在连接尚未关闭时复制，模拟上次进程退出后留下未检查点的真实 WAL。
+function walFixture(damaged: boolean) {
+  const source = fixture();
+  const target = fixture();
+  const live = VectorsSqliteEngine.open(source.realDir);
+  try {
+    live.db.pragma("wal_checkpoint(TRUNCATE)");
+    const pageSize = live.db.pragma("page_size", { simple: true }) as number;
+    const rootPage = live.db
+      .prepare("SELECT rootpage FROM sqlite_master WHERE name = 'passage_embeddings'")
+      .pluck()
+      .get() as number;
+    live.db.exec(
+      "CREATE TABLE writes_in_wal (value TEXT); INSERT INTO writes_in_wal VALUES ('kept')",
+    );
+    for (const suffix of ["", "-wal"]) fs.copyFileSync(source.file + suffix, target.file + suffix);
+    if (damaged) {
+      const bytes = fs.readFileSync(target.file);
+      bytes[(rootPage - 1) * pageSize] = 0xff;
+      fs.writeFileSync(target.file, bytes);
+    }
+  } finally {
+    live.close();
+  }
+  return target;
+}
+
 describe("vectors.sqlite 启动恢复", () => {
   it("坏库只读降级，可写启动隔离原件并恢复两类派生表，重启不重复隔离", () => {
     const { realDir, cheesesDir, file, backups } = fixture();
@@ -43,6 +70,53 @@ describe("vectors.sqlite 启动恢复", () => {
     VectorsSqliteEngine.open(realDir).close();
     expect(backups()).toHaveLength(1);
   });
+  it.each([true, false])("只读检查保留真实 WAL 和主库原件，内部页损坏=%s", (damaged) => {
+    const { file, realDir, cheesesDir, backups } = walFixture(damaged);
+    const original = fs.readFileSync(file);
+    const wal = fs.readFileSync(`${file}-wal`);
+    expect(wal.length).toBeGreaterThan(32);
+    const files = fs.readdirSync(cheesesDir);
+    const reader = VectorsSqliteEngine.openReadOnly(realDir);
+    try {
+      if (damaged) expect(reader).toBeNull();
+      else {
+        expect(reader?.isReadOnly()).toBe(true);
+        expect(reader?.db.prepare("SELECT value FROM writes_in_wal").pluck().get()).toBe("kept");
+      }
+    } finally {
+      reader?.close();
+    }
+    expect(fs.readdirSync(cheesesDir)).toEqual(files);
+    expect(fs.readFileSync(file)).toEqual(original);
+    expect(fs.readFileSync(`${file}-wal`)).toEqual(wal);
+    const writable = VectorsSqliteEngine.open(realDir);
+    try {
+      expect(writable.db.pragma("quick_check", { simple: true })).toBe("ok");
+      if (damaged) {
+        expect(backups()).toHaveLength(1);
+        const backup = path.join(cheesesDir, backups()[0]!, "vectors.sqlite");
+        expect(fs.readFileSync(backup)).toEqual(original);
+        expect(fs.readFileSync(`${backup}-wal`)).toEqual(wal);
+      } else {
+        expect(backups()).toHaveLength(0);
+        expect(writable.db.prepare("SELECT value FROM writes_in_wal").pluck().get()).toBe("kept");
+      }
+    } finally {
+      writable.close();
+    }
+  });
+
+  it("内部页损坏且隔离受阻时恢复真实 WAL 和原件", () => {
+    const { file, realDir, backups } = walFixture(true);
+    const original = fs.readFileSync(file);
+    const wal = fs.readFileSync(`${file}-wal`);
+    fs.mkdirSync(`${file}-shm`);
+    expect(() => VectorsSqliteEngine.open(realDir)).toThrow();
+    expect(fs.readFileSync(file)).toEqual(original);
+    expect(fs.readFileSync(`${file}-wal`)).toEqual(wal);
+    expect(backups()).toEqual([]);
+  });
+
   it("遇到 SQL 结构错误保留原库并抛错", () => {
     const { file, realDir, backups } = fixture();
     const db = new Database(file);
