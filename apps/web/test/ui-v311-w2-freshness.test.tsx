@@ -1,10 +1,15 @@
 // @vitest-environment happy-dom
+import { EvidenceSection } from "@/features/glossary/ConceptEvidenceSection";
 import { EvidenceDriftDiffBox } from "@/features/glossary/EvidenceDriftDiffBox";
 import { FreshnessDot } from "@/features/glossary/FreshnessDot";
 import * as freshnessApi from "@/lib/api-client-freshness";
-import type { ConceptDetailResponse, EvidenceWithStatus } from "@cheeses/shared";
+import type {
+  ConceptDetailResponse,
+  EvidenceDocumentGroup,
+  EvidenceWithStatus,
+} from "@cheeses/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App as AntdApp } from "antd";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -410,5 +415,97 @@ describe("v3.11 W2 FreshnessDot & EvidenceDriftDiffBox", () => {
     expect(tabText).toContain("同步来源引用");
     expect(tabText).not.toContain("concept.evidence.refresh");
     expect(tabText).not.toContain("concept.evidence_refresh");
+  });
+});
+
+describe("evidence groups holding a changed source (#319)", () => {
+  function makeGroup(
+    index: number,
+    freshness: EvidenceWithStatus["freshness"] = "fresh",
+  ): EvidenceDocumentGroup {
+    return {
+      document_id: `doc-${index}`,
+      relative_path: `src-${index}.md`,
+      source_exists: true,
+      source_status: "synced",
+      can_open_source: true,
+      items: [
+        {
+          document_id: `doc-${index}`,
+          relative_path: `src-${index}.md`,
+          content_hash: "sha256:old",
+          locator: "L1",
+          excerpt: `第 ${index} 篇的引用句。`,
+          source_exists: true,
+          source_status: "synced",
+          freshness,
+          ...(freshness === "source_changed"
+            ? {
+                drift_diff: {
+                  document_id: `doc-${index}`,
+                  relative_path: `src-${index}.md`,
+                  locator: "L1",
+                  status: "source_changed" as const,
+                  stored_excerpt: `第 ${index} 篇的引用句。`,
+                  current_excerpt: null,
+                  current_locator: null,
+                  current_content_hash: "sha256:new",
+                },
+              }
+            : {}),
+        },
+      ],
+    };
+  }
+
+  function renderGroups(groups: EvidenceDocumentGroup[]) {
+    renderWithProviders(
+      <EvidenceSection
+        evidence={groups.flatMap((group) => group.items)}
+        evidenceByDocument={groups}
+        allSourcesRemoved={false}
+        onOpenDocument={vi.fn()}
+        freshnessContext={{
+          conceptId: BASE_CONCEPT.id,
+          fileSha256: "sha-1",
+          concept: BASE_CONCEPT,
+        }}
+      />,
+    );
+    return screen.getAllByTestId("evidence-document-group").map((header) => ({
+      header,
+      active: Boolean(
+        header.closest(".ant-collapse-item")?.classList.contains("ant-collapse-item-active"),
+      ),
+    }));
+  }
+
+  it("expands a changed-source group beyond the first two and marks its header", () => {
+    const groups = renderGroups([
+      makeGroup(1),
+      makeGroup(2),
+      makeGroup(3),
+      makeGroup(4, "source_changed"),
+    ]);
+
+    expect(groups.map((group) => group.active)).toEqual([true, true, false, true]);
+    // 折叠面板内容未渲染：展开的分组才把引用行与对比卡挂进 DOM
+    expect(screen.getAllByTestId("concept-evidence-item")).toHaveLength(3);
+    expect(screen.getByTestId("evidence-drift-diff-box")).toBeTruthy();
+    expect(screen.getAllByTestId("evidence-group-freshness-dot")).toHaveLength(1);
+    expect(groups[3]?.header.contains(screen.getByTestId("evidence-group-freshness-dot"))).toBe(
+      true,
+    );
+    expect(within(groups[3]?.header as HTMLElement).getByText("来源已变更")).toBeTruthy();
+    expect(groups[0]?.header.textContent).not.toContain("来源已变更");
+  });
+
+  it("keeps the first-two default and shows no marker when every source is fresh", () => {
+    const groups = renderGroups([makeGroup(1), makeGroup(2), makeGroup(3), makeGroup(4)]);
+
+    expect(groups.map((group) => group.active)).toEqual([true, true, false, false]);
+    expect(screen.getAllByTestId("concept-evidence-item")).toHaveLength(2);
+    expect(screen.queryByTestId("evidence-group-freshness-dot")).toBeNull();
+    expect(screen.queryByTestId("evidence-drift-diff-box")).toBeNull();
   });
 });
