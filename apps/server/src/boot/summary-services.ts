@@ -4,8 +4,8 @@ import type { VectorsSqliteEngine } from "../core/vectors-sqlite-ops.js";
 import { VectorsSummaryOps } from "../core/vectors-summary-ops.js";
 import type { AiService, PiiGuard } from "../domains/ai/index.js";
 import { resolveEffectiveModelConfig } from "../domains/ai/model-config.js";
-import { computePiiPolicyHash } from "../domains/ai/watermark.js";
 import { SummaryOnDemandService, SummaryProjectionService } from "../domains/summary/index.js";
+import { summaryPolicyHash } from "../domains/summary/summary-ondemand-pure.js";
 import { SUMMARY_PROMPT_VERSION } from "../domains/summary/summary-pure.js";
 
 /**
@@ -38,7 +38,7 @@ export function createSummaryServices(deps: {
 
   deps.ai.setSummaryStatusReader?.(() => {
     const { slot } = resolveEffectiveModelConfig("chat", deps.localSecurity.getAiModelsConfig());
-    const piiPolicyHash = computePiiPolicyHash(deps.localSecurity.getPiiConfig());
+    const piiPolicyHash = summaryPolicyHash(deps.localSecurity.getPiiConfig(), slot.base_url);
     const activePassages = new Map(
       Array.from(deps.store.passages?.iterateAll() ?? [], (passage) => [
         passage.passage_id,

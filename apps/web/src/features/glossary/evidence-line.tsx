@@ -24,14 +24,6 @@ export function evidenceKey(ev: EvidenceRef): string {
   return JSON.stringify([ev.document_id, ev.locator, ev.excerpt]);
 }
 
-/** 从 `L<n>` 形态 locator 解析行号（无法解析时回退 undefined）。 */
-export function parseEvidenceLineNo(locator: string): number | undefined {
-  const match = /^L?(\d+)$/i.exec(locator.trim());
-  if (!match?.[1]) return undefined;
-  const parsed = Number.parseInt(match[1], 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
-}
-
 export interface EvidenceLineRowProps {
   locator: string;
   /**

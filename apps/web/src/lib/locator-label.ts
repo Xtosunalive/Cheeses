@@ -1,16 +1,10 @@
+import { parseLocatorLine } from "@cheeses/shared";
+export { parseLocatorLine };
+
 /**
  * 读时内容寻址锚定的行号展示纯函数（v3.14 ADR-134 / UI-R5-01）。
  * 旧 `locator` 保留为「初始位置」提示；`resolved_locator` 存在且不同时展示新行号。
  */
-
-/** 从 `L<n>` / `<n>` 形态 locator 解析 1-based 行号（无法解析时回退 undefined）。 */
-export function parseLocatorLine(locator: string | undefined): number | undefined {
-  if (!locator) return undefined;
-  const match = /^L?(\d+)$/i.exec(locator.trim());
-  if (!match?.[1]) return undefined;
-  const parsed = Number.parseInt(match[1], 10);
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
-}
 
 export interface EffectiveLocatorInput {
   /** 概念文件里的初始位置（原样保留，不改写）。 */

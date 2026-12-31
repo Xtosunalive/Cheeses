@@ -2,7 +2,7 @@ import { ApiClientError, apiClient } from "@/lib/api-client";
 import { getExpectedLibraryId, getLibraryGeneration } from "@/lib/api-client-core";
 import { queryKeys } from "@/lib/query-keys";
 import type { DocumentListItem } from "@cheeses/shared";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export interface BulkSyncFailure {
@@ -131,6 +131,9 @@ export function useInboxBulkSync() {
       }
 
       // 同步只刷新文档基线：失效文档树 / 详情 / 概念列表与详情，真变化重新评估后仍可见。
+      // 未完成的首次查询没有缓存，invalidateQueries 会复用它，需先取消同步前的读取。
+      await queryClient.cancelQueries({ queryKey: ["concepts"] });
+      if (stopIfStale(session)) return;
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["documents-tree"] }),
         queryClient.invalidateQueries({ queryKey: ["document-detail"] }),
@@ -185,18 +188,4 @@ export function useInboxBulkSync() {
       queryFn: () => apiClient.getDocumentsTree({ drifted_only: true }),
     },
   };
-}
-
-/**
- * 当前概念库中真实待核对的引用数（改写 / 重复 / 删除）。全部同步只刷新文档基线，
- * 这个数字来自概念鲜度投影，与同步操作互不影响，仅用于结果区对照。
- */
-export function usePendingReviewCount(): number {
-  const conceptsQuery = useQuery({
-    queryKey: queryKeys.concepts({}),
-    queryFn: () => apiClient.listConcepts({}),
-  });
-  return (conceptsQuery.data?.items ?? []).filter(
-    (card) => card.freshness === "source_changed" || card.freshness === "source_deleted",
-  ).length;
 }

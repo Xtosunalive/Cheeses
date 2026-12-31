@@ -1,3 +1,4 @@
+import { API_PATHS } from "../../packages/shared/src/index.js";
 import {
   type IsolatedFullStackHandle,
   expect,
@@ -68,13 +69,22 @@ test.describe("v3.14 W3 (#275) anchoring consistency", () => {
     await expect(searchTargetLine).toBeVisible();
     await expect(searchTargetLine).toHaveAttribute("data-highlighted", "true");
 
+    const fullConceptRequests: string[] = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (request.method() === "GET" && url.pathname === API_PATHS.CONCEPTS) {
+        fullConceptRequests.push(url.searchParams.get("status") ?? "all");
+      }
+    });
     await page.goto(`${stack.webBaseUrl}/#/sources`, { waitUntil: "networkidle" });
     await expect(page.getByTestId("documents-inbox")).toBeVisible();
+    expect(fullConceptRequests.filter((status) => status === "all")).toHaveLength(0);
     await page.getByTestId("btn-sync-all").click();
     await page.getByRole("button", { name: /确认同步/ }).click();
     await expect(page.getByTestId("inbox-sync-result")).toBeVisible();
     await expect(page.getByTestId("inbox-sync-synced-count")).toHaveText("已同步 1 篇");
     await expect(page.getByTestId("inbox-sync-pending-review-count")).toHaveText("3 条引用待核对");
+    expect(fullConceptRequests.filter((status) => status === "all")).toHaveLength(1);
     await verifyWarningsAfterSync(stack, world);
   });
 });

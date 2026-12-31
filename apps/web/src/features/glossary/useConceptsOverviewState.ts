@@ -1,5 +1,6 @@
 import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
+import { isOutdatedCard } from "@cheeses/shared";
 import type {
   ConceptCard,
   ConceptGroup,
@@ -41,10 +42,6 @@ export function buildConceptsQueryParams(input: {
     ...(serverGroupBy ? { group_by: serverGroupBy } : {}),
     q: input.searchText.trim() || undefined,
   };
-}
-
-function isOutdatedCard(card: ConceptCard): boolean {
-  return card.freshness === "source_changed" || card.freshness === "source_deleted";
 }
 
 /** 纯函数：从服务端分组中提取域 id -> 域名称映射。 */

@@ -20,7 +20,7 @@ export type ResolvedPassageContext =
       readonly ignorePaths: readonly IgnorePathEntry[];
     };
 
-export function deletePassageSummaryCache(
+function deletePassageSummaryCache(
   summaryOps: VectorsSummaryOps | null,
   passageId: string,
   readOnly = false,

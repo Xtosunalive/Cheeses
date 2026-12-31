@@ -5,7 +5,6 @@ import {
   type PiiGuard,
   aiProviderDisplay,
   callChatCompletion,
-  computePiiPolicyHash,
   resolveAiTimeoutMs,
   resolveEffectiveModelConfig,
 } from "../ai/index.js";
@@ -20,6 +19,7 @@ import {
   classifyOnDemandError,
   fenceUntrustedPassage,
   isChatSlotReadyForOnDemand,
+  summaryPolicyHash,
 } from "./summary-ondemand-pure.js";
 import {
   buildEmptyContextLayerSummary,
@@ -92,7 +92,10 @@ function isGenerationSnapshotValid(params: OnDemandRunnerParams): boolean {
       return false;
     }
 
-    const currentPiiPolicyHash = computePiiPolicyHash(params.store.localSecurity.getPiiConfig());
+    const currentPiiPolicyHash = summaryPolicyHash(
+      params.store.localSecurity.getPiiConfig(),
+      currentSlot.base_url,
+    );
     return currentPiiPolicyHash === params.piiPolicyHash;
   } catch {
     return false;
@@ -168,51 +171,16 @@ export async function runOnDemandGeneration(
     fencedRedactedContent: fenceUntrustedPassage(piiDecision.text),
   });
 
+  let llm: Awaited<ReturnType<typeof callChatCompletion>>;
   try {
     const chatFn = params.chatCompletion ?? callChatCompletion;
-    const llm = await chatFn({
+    llm = await chatFn({
       slot: params.slot,
       apiKey: params.apiKey,
       messages,
       timeoutMs: resolveAiTimeoutMs(),
       responseFormat: { type: "json_object" },
       quietErrors: true,
-    });
-    if (!isGenerationSnapshotValid(params)) {
-      return buildEmptyContextLayerSummary(params.passageId, "no_match", "l1");
-    }
-
-    const parsed = parseAndValidateSummaryOutput(llm.content);
-    if (!parsed.ok) {
-      return commitFailure({
-        provider: llm.provider,
-        errorCode: "invalid_summary_output",
-        retryable: true,
-        runStatus: "failed",
-        auditCategory: "llm_call",
-        auditStatus: "error",
-        detailSummary: `按需摘要输出格式非法：${parsed.reason}`,
-        piiRedactedCount,
-        piiSkippedCount: 0,
-        responseModel: llm.response_model,
-        inputTokens: llm.input_tokens,
-        outputTokens: llm.output_tokens,
-        finishReason: llm.finish_reason,
-        durationMs: llm.latency_ms,
-      });
-    }
-
-    return recordOnDemandSuccess(params.store, ctx, {
-      l0: parsed.l0,
-      l1Facts: parsed.l1Facts,
-      piiRedactedCount,
-      provider: llm.provider,
-      requestModel: llm.request_model,
-      responseModel: llm.response_model,
-      inputTokens: llm.input_tokens,
-      outputTokens: llm.output_tokens,
-      finishReason: llm.finish_reason,
-      latencyMs: llm.latency_ms,
     });
   } catch (err) {
     const { errorCode, retryable } = classifyOnDemandError(err);
@@ -228,4 +196,40 @@ export async function runOnDemandGeneration(
       piiSkippedCount: 0,
     });
   }
+  if (!isGenerationSnapshotValid(params)) {
+    return buildEmptyContextLayerSummary(params.passageId, "no_match", "l1");
+  }
+
+  const parsed = parseAndValidateSummaryOutput(llm.content);
+  if (!parsed.ok) {
+    return commitFailure({
+      provider: llm.provider,
+      errorCode: "invalid_summary_output",
+      retryable: true,
+      runStatus: "failed",
+      auditCategory: "llm_call",
+      auditStatus: "error",
+      detailSummary: `按需摘要输出格式非法：${parsed.reason}`,
+      piiRedactedCount,
+      piiSkippedCount: 0,
+      responseModel: llm.response_model,
+      inputTokens: llm.input_tokens,
+      outputTokens: llm.output_tokens,
+      finishReason: llm.finish_reason,
+      durationMs: llm.latency_ms,
+    });
+  }
+
+  return recordOnDemandSuccess(params.store, ctx, {
+    l0: parsed.l0,
+    l1Facts: parsed.l1Facts,
+    piiRedactedCount,
+    provider: llm.provider,
+    requestModel: llm.request_model,
+    responseModel: llm.response_model,
+    inputTokens: llm.input_tokens,
+    outputTokens: llm.output_tokens,
+    finishReason: llm.finish_reason,
+    latencyMs: llm.latency_ms,
+  });
 }

@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Button, Popconfirm, theme } from "antd";
 import { useState } from "react";
 import {
+  PendingReviewCount,
   SyncFailedList,
   SyncProgressBanner,
   SyncStatusDot,
@@ -10,8 +11,6 @@ import {
 import { useInboxBulkSync } from "./useInboxBulkSync";
 
 export interface InboxBulkSyncControlProps {
-  /** 当前概念库中真实待核对的引用数（改写 / 重复 / 删除），同步不会清除，仅作结果对照。 */
-  pendingReviewCount: number;
   onGoToReview: () => void;
 }
 
@@ -20,10 +19,7 @@ export interface InboxBulkSyncControlProps {
  * （`drifted_only=true` 不带目录），确认框给出精确篇数；确认后逐篇同步显示进度、可取消，
  * 失败逐篇列出并支持「重试失败项」只重试失败篇；切库 / 换账号后停止续发并清掉旧结果。
  */
-export function InboxBulkSyncControl({
-  pendingReviewCount,
-  onGoToReview,
-}: InboxBulkSyncControlProps) {
+export function InboxBulkSyncControl({ onGoToReview }: InboxBulkSyncControlProps) {
   const { token } = theme.useToken();
   const { snapshot, runAll, retryFailures, cancel, reset, driftedListQuery } = useInboxBulkSync();
   const driftedList = useQuery({ ...driftedListQuery, enabled: false });
@@ -124,16 +120,7 @@ export function InboxBulkSyncControl({
                   {`已同步 ${result.synced.length} 篇`}
                 </span>
               </span>
-              <span className="inline-flex items-center gap-1.5">
-                <SyncStatusDot tone="warning" />
-                <span
-                  className="tabular-nums"
-                  style={{ color: token.colorTextSecondary }}
-                  data-testid="inbox-sync-pending-review-count"
-                >
-                  {`${pendingReviewCount} 条引用待核对`}
-                </span>
-              </span>
+              <PendingReviewCount />
               {result.failed.length > 0 ? (
                 <span className="inline-flex items-center gap-1.5">
                   <SyncStatusDot tone="error" />

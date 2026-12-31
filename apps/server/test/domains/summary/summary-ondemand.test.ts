@@ -6,13 +6,14 @@ import {
   ContextLayerSummarySchema,
   LOCAL_OWNER_AUTH_CONTEXT,
 } from "@cheeses/shared";
+import Database from "better-sqlite3";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { closeSqliteHandlesInDir, createTempVault } from "../../../../../vitest.setup.js";
 import { createLibraryRuntime } from "../../../src/boot/library-runtime.js";
 import { rmSyncWithRetry } from "../../../src/core/fs-retry.js";
 import { VectorsSummaryOps } from "../../../src/core/vectors-summary-ops.js";
-import { computePiiPolicyHash } from "../../../src/domains/ai/index.js";
 import { SummaryOnDemandService } from "../../../src/domains/summary/index.js";
+import { summaryPolicyHash } from "../../../src/domains/summary/summary-ondemand-pure.js";
 import { SUMMARY_PROMPT_VERSION } from "../../../src/domains/summary/summary-pure.js";
 
 const cleanups: Array<{ dir: string; close: () => void }> = [];
@@ -102,6 +103,19 @@ async function setupOnDemandFixture(options?: { readonly configureChat?: boolean
   };
 }
 
+function mockSummaryReply(l0: string) {
+  return {
+    content: JSON.stringify({ l0, l1_facts: ["事实"] }),
+    provider: "api.example.com",
+    request_model: "gpt-4o-mini",
+    response_model: "gpt-4o-mini",
+    input_tokens: 10,
+    output_tokens: 5,
+    finish_reason: "stop",
+    latency_ms: 5,
+  };
+}
+
 function makeMemberAuth(userId = "member-u2"): AuthContext {
   return {
     kind: "user",
@@ -151,7 +165,10 @@ describe("SummaryOnDemandService", () => {
       endLine: 2,
       modelId: "gpt-4o-mini",
       promptVer: SUMMARY_PROMPT_VERSION,
-      piiPolicyHash: computePiiPolicyHash(runtime.services.localSecurity.getPiiConfig()),
+      piiPolicyHash: summaryPolicyHash(
+        runtime.services.localSecurity.getPiiConfig(),
+        "https://api.example.com/v1",
+      ),
       l0Text: "过期孤儿摘要",
       l1Facts: ["旧事实"],
       status: "ready",
@@ -589,6 +606,170 @@ describe("SummaryOnDemandService", () => {
     expect(errRes.status).toBe("no_match");
     expect(errRes.l2_excerpt).toBeNull();
     expect(summaryOps.getLatestSummaryForPassage(publicPassage.passage_id)).toBeNull();
+
+    await runtime.services.documents.runSyncedScan("manual_calibrate");
+    const nextPassage = [...runtime.services.store.passages!.iterateAll()].find(
+      (row) => row.document_id === publicPassage.document_id,
+    )!;
+    chatMock.mockResolvedValueOnce(mockSummaryReply("重扫后的新摘要"));
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const fresh = await service.generatePassageSummary(
+        nextPassage.passage_id,
+        LOCAL_OWNER_AUTH_CONTEXT,
+      );
+      expect(fresh.l0).toBe("重扫后的新摘要");
+    }
+    expect(chatMock).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    ["http://127.0.0.1:11434/v1", "https://api.example.com/v1"],
+    ["https://api.example.com/v1", "http://127.0.0.1:11434/v1"],
+  ])(
+    "isolates delayed responses and cached summaries across endpoints %s → %s",
+    async (oldUrl, newUrl) => {
+      const { runtime, summaryOps, publicPassage } = await setupOnDemandFixture();
+      const { store, ai, localSecurity, summaryProjection } = runtime.services;
+      const configure = (base_url: string) =>
+        ai.updateAiModels({
+          overrides: { chat: { base_url, model: "gpt-4o-mini", api_key: "mock-key" } },
+        });
+      const id = publicPassage.passage_id;
+      let release!: (value: ReturnType<typeof mockSummaryReply>) => void;
+      const delayed = new Promise<ReturnType<typeof mockSummaryReply>>((resolve) => {
+        release = resolve;
+      });
+      const chatMock = vi
+        .fn()
+        .mockReturnValueOnce(delayed)
+        .mockResolvedValueOnce(mockSummaryReply("新端点结果"))
+        .mockResolvedValueOnce(mockSummaryReply("切回后新结果"));
+      const service = new SummaryOnDemandService({
+        summaryOps,
+        store,
+        localSecurity,
+        piiGuard: ai.piiGuard,
+        libraryRealDir: runtime.libraryRealDir,
+        libraryId: "test",
+        chatCompletion: chatMock,
+      });
+      const generate = () => service.generatePassageSummary(id, LOCAL_OWNER_AUTH_CONTEXT);
+      configure(oldUrl);
+      const old = generate();
+      configure(newUrl);
+      const current = generate();
+      expect(chatMock).toHaveBeenCalledTimes(2);
+      expect((await current).l0).toBe("新端点结果");
+      release(mockSummaryReply("过期结果"));
+      expect((await old).l0).not.toBe("过期结果");
+      expect((await generate()).l0).toBe("新端点结果");
+      expect(chatMock).toHaveBeenCalledTimes(2);
+      expect(store.getLatestAiRun()?.idempotency_key).not.toContain(newUrl);
+      configure(oldUrl);
+      expect(summaryProjection.getPassageSummary(id, LOCAL_OWNER_AUTH_CONTEXT).status).toBe(
+        "not_generated",
+      );
+      expect(summaryOps.getLatestSummaryForPassage(id)?.l0_text).toBe("新端点结果");
+      expect((await generate()).l0).toBe("切回后新结果");
+      expect(chatMock).toHaveBeenCalledTimes(3);
+    },
+  );
+
+  it.each(["readonly", "rejected"])(
+    "reports cache failure (%s) without losing model audit or privacy denial",
+    async (mode) => {
+      const { runtime, summaryOps, publicPassage } = await setupOnDemandFixture();
+      const { store, ai, localSecurity, vectors } = runtime.services;
+      const chatMock = vi.fn().mockResolvedValue(mockSummaryReply("摘要"));
+      const service = new SummaryOnDemandService({
+        summaryOps,
+        store,
+        localSecurity,
+        piiGuard: ai.piiGuard,
+        libraryRealDir: runtime.libraryRealDir,
+        libraryId: "test",
+        chatCompletion: chatMock,
+      });
+      const generate = () =>
+        service.generatePassageSummary(publicPassage.passage_id, LOCAL_OWNER_AUTH_CONTEXT);
+      const write = vi.spyOn(summaryOps, "upsertSummary");
+      if (mode === "readonly") vectors.db.pragma("query_only = ON");
+      else write.mockReturnValue(false);
+      try {
+        expect(await generate()).toMatchObject({
+          status: "failed",
+          retryable: true,
+          error_message: "summary_cache_failed",
+        });
+        expect(store.getLatestAiRun()).toMatchObject({
+          status: "failed",
+          error_message: "summary_cache_failed",
+        });
+        expect(store.listRecentAuditLogs(10)).toContainEqual(
+          expect.objectContaining({ operation: "summary_ondemand", status: "ok" }),
+        );
+        localSecurity.updatePiiSettings({ enabled_for_cloud: true, mode: "skip_document" });
+        expect(await generate()).toMatchObject({
+          status: "failed",
+          retryable: false,
+          error_message: "pii_blocked",
+        });
+        expect(store.getLatestAiRun()?.status).toBe("skipped_pii");
+        expect(summaryOps.getLatestSummaryForPassage(publicPassage.passage_id)).toBeNull();
+        expect(chatMock).toHaveBeenCalledTimes(1);
+      } finally {
+        write.mockRestore();
+        vectors.db.pragma("query_only = OFF");
+      }
+      localSecurity.updatePiiSettings({ enabled_for_cloud: false, mode: "skip_document" });
+      expect((await generate()).status).toBe("ready");
+      expect((await generate()).status).toBe("ready");
+      expect(chatMock).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("rolls back the run on audit failure, keeps the cache empty and allows retry", async () => {
+    const { runtime, summaryOps, publicPassage } = await setupOnDemandFixture();
+    const { store, ai, localSecurity } = runtime.services;
+    const chatMock = vi.fn().mockResolvedValue(mockSummaryReply("摘要"));
+    const service = new SummaryOnDemandService({
+      summaryOps,
+      store,
+      localSecurity,
+      piiGuard: ai.piiGuard,
+      libraryRealDir: runtime.libraryRealDir,
+      libraryId: "test",
+      chatCompletion: chatMock,
+    });
+    const generate = () =>
+      service.generatePassageSummary(publicPassage.passage_id, LOCAL_OWNER_AUTH_CONTEXT);
+    const before = store.getLatestAiRun();
+    const db = new Database(path.join(runtime.libraryRealDir, ".cheeses/index.sqlite"));
+    try {
+      db.exec(
+        "CREATE TRIGGER fail_audit BEFORE INSERT ON ai_audit_logs BEGIN SELECT RAISE(ABORT, 'audit error'); END",
+      );
+      expect(await generate()).toMatchObject({
+        status: "failed",
+        retryable: true,
+        error_message: "summary_audit_failed",
+      });
+      expect(store.getLatestAiRun()).toEqual(before);
+      expect(summaryOps.getLatestSummaryForPassage(publicPassage.passage_id)).toBeNull();
+      localSecurity.updatePiiSettings({ enabled_for_cloud: true, mode: "skip_document" });
+      expect(await generate()).toMatchObject({
+        status: "failed",
+        retryable: false,
+        error_message: "pii_blocked",
+      });
+      expect(store.getLatestAiRun()).toEqual(before);
+      localSecurity.updatePiiSettings({ enabled_for_cloud: false, mode: "skip_document" });
+      db.exec("DROP TRIGGER fail_audit");
+      expect((await generate()).status).toBe("ready");
+      expect(chatMock).toHaveBeenCalledTimes(2);
+    } finally {
+      db.close();
+    }
   });
 
   it("prevents out-of-order stale PII-policy completion from overwriting newer policy cache or returning stale summary", async () => {
@@ -598,7 +779,10 @@ describe("SummaryOnDemandService", () => {
       enabled_for_cloud: true,
       mode: "redact_and_restore",
     });
-    const oldPiiHash = computePiiPolicyHash(runtime.services.localSecurity.getPiiConfig());
+    const oldPiiHash = summaryPolicyHash(
+      runtime.services.localSecurity.getPiiConfig(),
+      "https://api.example.com/v1",
+    );
 
     let resolveOld!: (val: unknown) => void;
     const chatMock = vi
@@ -641,7 +825,10 @@ describe("SummaryOnDemandService", () => {
       enabled_for_cloud: false,
       mode: "redact_and_restore",
     });
-    const newPiiHash = computePiiPolicyHash(runtime.services.localSecurity.getPiiConfig());
+    const newPiiHash = summaryPolicyHash(
+      runtime.services.localSecurity.getPiiConfig(),
+      "https://api.example.com/v1",
+    );
     expect(newPiiHash).not.toBe(oldPiiHash);
 
     const resB = await service.generatePassageSummary(

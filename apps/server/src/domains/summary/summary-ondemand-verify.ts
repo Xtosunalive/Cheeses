@@ -8,12 +8,12 @@ import { isDocumentVisibleToActor } from "../../core/document-visibility.js";
 import type { LocalSecurityManager } from "../../core/local-security.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import type { VectorsSummaryOps } from "../../core/vectors-summary-ops.js";
-import { computePiiPolicyHash, resolveEffectiveModelConfig } from "../ai/index.js";
+import { resolveEffectiveModelConfig } from "../ai/index.js";
 import {
   type VerifiedPassageSource,
   resolveVerifiedPassageContext,
 } from "./summary-ground-truth.js";
-import { isChatSlotReadyForOnDemand } from "./summary-ondemand-pure.js";
+import { isChatSlotReadyForOnDemand, summaryPolicyHash } from "./summary-ondemand-pure.js";
 import {
   buildContextLayerSummaryPayload,
   buildEmptyContextLayerSummary,
@@ -170,7 +170,10 @@ export function verifyAndProjectAfterFlight(params: {
     });
   }
 
-  const currentPiiPolicyHash = computePiiPolicyHash(params.localSecurity.getPiiConfig());
+  const currentPiiPolicyHash = summaryPolicyHash(
+    params.localSecurity.getPiiConfig(),
+    currentSlot.base_url,
+  );
   const identityMatches =
     postVerified.source.contentHash === params.initialContentHash &&
     postVerified.citation.passage_hash === params.initialCitation.passage_hash &&

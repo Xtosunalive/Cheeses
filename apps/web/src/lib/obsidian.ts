@@ -1,3 +1,4 @@
+import { locatorDigits } from "@cheeses/shared";
 export function buildObsidianOpenUrl(libraryName: string, relativePath: string): string {
   return `obsidian://open?vault=${encodeURIComponent(libraryName)}&file=${encodeURIComponent(relativePath)}`;
 }
@@ -28,9 +29,6 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
 }
 
 export function formatLocatorLabel(locator: string): string {
-  const match = /^L?(\d+)$/i.exec(locator.trim());
-  if (match?.[1]) {
-    return `L${match[1]}`;
-  }
-  return locator;
+  const digits = locatorDigits(locator);
+  return digits ? `L${digits}` : locator;
 }

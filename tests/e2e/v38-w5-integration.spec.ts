@@ -3,7 +3,7 @@ import http from "node:http";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
-import { computePiiPolicyHash } from "../../apps/server/src/domains/ai/watermark.js";
+import { summaryPolicyHash } from "../../apps/server/src/domains/summary/summary-ondemand-pure.js";
 import { SUMMARY_PROMPT_VERSION } from "../../apps/server/src/domains/summary/summary-pure.js";
 import {
   API_PATHS,
@@ -156,6 +156,7 @@ async function seedPassageSummary(params: {
   vaultRealDir: string;
   searchQuery: string;
   modelId: string;
+  modelBaseUrl: string;
   l0Text: string;
   l1Facts: string[];
 }): Promise<string> {
@@ -183,8 +184,8 @@ async function seedPassageSummary(params: {
 
   const secRes = await fetch(`${params.apiBaseUrl}${API_PATHS.SETTINGS_SECURITY}`);
   expect(secRes.status).toBe(200);
-  const secJson = (await secRes.json()) as { pii: Parameters<typeof computePiiPolicyHash>[0] };
-  const piiPolicyHash = computePiiPolicyHash(secJson.pii);
+  const secJson = (await secRes.json()) as { pii: Parameters<typeof summaryPolicyHash>[0] };
+  const piiPolicyHash = summaryPolicyHash(secJson.pii, params.modelBaseUrl);
 
   const db = new BetterSqlite3(path.join(params.vaultRealDir, ".cheeses/vectors.sqlite"));
   try {
@@ -332,6 +333,7 @@ test.describe("v3.8 W5 全链与负例 E2E 回归", () => {
         vaultRealDir: stack.vault.realDir,
         searchQuery: "夜间服务宕机",
         modelId: "mock-chat",
+        modelBaseUrl: mockAi.baseUrl,
         l0Text: "夜间宕机需先摘除异常节点并全量回滚。",
         l1Facts: ["摘除异常节点隔离故障", "回滚至上一稳定版本后再恢复流量"],
       });
@@ -457,6 +459,7 @@ test.describe("v3.8 W5 全链与负例 E2E 回归", () => {
         vaultRealDir: stack.vault.realDir,
         searchQuery: "TokenAlphaGuide",
         modelId: "mock-chat",
+        modelBaseUrl: mockAi.baseUrl,
         l0Text: "夜间宕机需先摘除异常节点并全量回滚。",
         l1Facts: ["摘除异常节点隔离故障", "回滚至上一稳定版本后再恢复流量"],
       });
@@ -677,6 +680,7 @@ test.describe("v3.8 W5 全链与负例 E2E 回归", () => {
         vaultRealDir: stack.vault.realDir,
         searchQuery: "TokenHiddenBackup",
         modelId: "mock-chat",
+        modelBaseUrl: mockAi.baseUrl,
         l0Text: "夜间宕机需先摘除异常节点并全量回滚。",
         l1Facts: ["摘除异常节点隔离故障", "回滚至上一稳定版本后再恢复流量"],
       });

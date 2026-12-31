@@ -1,3 +1,4 @@
+import { parseLocatorLine } from "@cheeses/shared";
 import type {
   Concept,
   DocumentLineBinding,
@@ -15,13 +16,6 @@ import { evaluateEvidenceWithCache } from "../ontology/index.js";
 /**
  * 文档概念提及与按行精确绑定纯投影（从 `domains/documents/detail.ts` 拆出，v3.14 接入读时内容寻址）。
  */
-function parseLocatorLine(locator: string): number | null {
-  const m = /^L?(\d+)$/i.exec(locator.trim());
-  if (!m?.[1]) return null;
-  const parsed = Number.parseInt(m[1], 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
-}
-
 type LineBindingAdder = (lineNo: number, binding: DocumentLineBinding) => void;
 
 interface MentionResolutionContext {
@@ -76,7 +70,7 @@ function appendCertifiedEvidenceMentions(input: {
     }));
     const parsedLines = resolvedEvidences
       .map((item) => parseLocatorLine(item.resolvedLocator))
-      .filter((n): n is number => n !== null);
+      .filter((n): n is number => n !== undefined);
     const targets = [...new Set([concept.name, ...concept.aliases].filter(Boolean))];
 
     for (const lineNo of parsedLines) {
@@ -155,7 +149,7 @@ function appendPendingEvidenceMentions(input: {
     }));
     const parsedLines = resolvedEvidences
       .map((item) => parseLocatorLine(item.resolvedLocator))
-      .filter((n): n is number => n !== null);
+      .filter((n): n is number => n !== undefined);
     const targets = [...new Set([pending.name, ...(pending.draft_aliases ?? [])].filter(Boolean))];
 
     const existing = pendingMentionByKey.get(pending.pending_key);

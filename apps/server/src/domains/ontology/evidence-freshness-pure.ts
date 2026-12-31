@@ -1,3 +1,4 @@
+import { parseLocatorLine } from "@cheeses/shared";
 import type { Evidence, EvidenceDriftDiff, EvidenceFreshnessStatus } from "@cheeses/shared";
 
 /**
@@ -9,10 +10,7 @@ import type { Evidence, EvidenceDriftDiff, EvidenceFreshnessStatus } from "@chee
  */
 
 export function parseLocatorLineNo(locator: string): number | null {
-  const match = /^L?(\d+)$/i.exec(locator.trim());
-  if (!match?.[1]) return null;
-  const parsed = Number.parseInt(match[1], 10);
-  return Number.isInteger(parsed) && parsed >= 1 ? parsed : null;
+  return parseLocatorLine(locator) ?? null;
 }
 
 function normalizeLineForCompare(raw: string): string {

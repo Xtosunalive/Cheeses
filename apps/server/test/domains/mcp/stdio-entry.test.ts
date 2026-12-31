@@ -18,7 +18,7 @@ import { serializeYamlFile } from "../../../src/core/loader-yaml.js";
 import { LocalSecurityManager } from "../../../src/core/local-security.js";
 import { SqliteFtsReadModelStore } from "../../../src/core/sqlite-store.js";
 import { VectorsSummaryOps } from "../../../src/core/vectors-summary-ops.js";
-import { computePiiPolicyHash } from "../../../src/domains/ai/index.js";
+import { summaryPolicyHash } from "../../../src/domains/summary/summary-ondemand-pure.js";
 import { SUMMARY_PROMPT_VERSION } from "../../../src/domains/summary/summary-pure.js";
 
 /**
@@ -409,7 +409,10 @@ describe("mcp-stdio 独立入口真机冒烟（P1-2 回归 + fail-closed）", ()
       endLine: summarizedPassage.end_line,
       modelId: "qwen2.5:7b",
       promptVer: SUMMARY_PROMPT_VERSION,
-      piiPolicyHash: computePiiPolicyHash(services.localSecurity.getPiiConfig()),
+      piiPolicyHash: summaryPolicyHash(
+        services.localSecurity.getPiiConfig(),
+        "http://127.0.0.1:11434/v1",
+      ),
       l0Text: "stdio L0 摘要：已授权摘要",
       l1Facts: ["事实A：stdio 与 HTTP 共享 L0/L1 投影"],
       status: "ready",

@@ -12,7 +12,6 @@ import { DocumentDetailView } from "./DocumentDetailView";
 import { DocumentTreeSidebar } from "./DocumentTreeSidebar";
 import { DocumentsInboxOverview } from "./DocumentsInboxOverview";
 import { ProblemFilesView } from "./ProblemFilesView";
-import { usePendingReviewCount } from "./useInboxBulkSync";
 
 function normalizeDocPrefix(raw: string): string {
   return raw
@@ -107,7 +106,6 @@ export function DocumentsView({
     queryFn: () => apiClient.getDocumentsTree({ dir_path: selectedDirPath ?? undefined }),
   });
   const settingsQuery = useQuery({ queryKey: queryKeys.settings, queryFn: apiClient.getSettings });
-  const pendingReviewCount = usePendingReviewCount();
 
   const handleSelectDir = (dirPath: string | null) => {
     setSelectedDirPath(dirPath);
@@ -187,7 +185,6 @@ export function DocumentsView({
             total={treeQuery.data?.total ?? 0}
             isLoading={treeQuery.isLoading}
             onSelectDocument={onSelectDocument}
-            pendingReviewCount={pendingReviewCount}
             onGoToReview={() => onGoToReview?.()}
           />
         )}

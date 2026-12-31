@@ -71,6 +71,22 @@ describe("v3.14 W2 (#274) concept evidence effective locator (UI-R5-01)", () => 
     expect(onOpenDocument).toHaveBeenCalledWith("doc-arch", 5);
   });
 
+  it("keeps original locator digits on remove while sorting by numeric line", () => {
+    render(
+      <EvidenceSection
+        evidence={[makeEvidence({ locator: "L12" }), makeEvidence({ locator: " l007 " })]}
+        allSourcesRemoved={false}
+        onOpenDocument={vi.fn()}
+        onRemoveEvidence={vi.fn()}
+      />,
+    );
+    const actions = screen.getAllByTestId("btn-remove-evidence");
+    expect(actions.map((button) => button.getAttribute("aria-label"))).toEqual([
+      "移除出处 L007",
+      "移除出处 L12",
+    ]);
+  });
+
   it("falls back to the initial position without a hint when the anchor is unresolved", async () => {
     const onOpenDocument = vi.fn();
     const user = userEvent.setup();

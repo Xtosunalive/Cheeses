@@ -1,3 +1,4 @@
+import { locatorDigits } from "@cheeses/shared";
 import type { Evidence, EvidenceDocumentGroup, EvidenceWithStatus } from "@cheeses/shared";
 import { type ActorFilter, canActorSeeAuthor } from "../../core/member-source-dirs.js";
 import type { ReadModelStore } from "../../core/read-model.js";
@@ -37,10 +38,7 @@ export function enrichConceptEvidence(
 export function groupEvidenceByDocument(
   evidence: readonly EvidenceWithStatus[],
 ): EvidenceDocumentGroup[] {
-  const parseLine = (locator: string): number => {
-    const match = /^L?(\d+)$/i.exec(locator.trim());
-    return match?.[1] ? Number.parseInt(match[1], 10) : Number.MAX_SAFE_INTEGER;
-  };
+  const sortLine = (locator: string) => Number(locatorDigits(locator) ?? Number.MAX_SAFE_INTEGER);
   const byDoc = new Map<string, EvidenceDocumentGroup>();
   for (const ev of evidence) {
     let group = byDoc.get(ev.document_id);
@@ -60,7 +58,7 @@ export function groupEvidenceByDocument(
   }
   const groups = [...byDoc.values()];
   for (const group of groups) {
-    group.items.sort((a, b) => parseLine(a.locator) - parseLine(b.locator));
+    group.items.sort((a, b) => sortLine(a.locator) - sortLine(b.locator));
   }
   groups.sort((a, b) =>
     (a.relative_path || a.document_title || a.document_id).localeCompare(

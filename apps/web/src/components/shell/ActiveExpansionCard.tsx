@@ -1,5 +1,6 @@
 import { ObsidianFileActions } from "@/components/shell/SidePanel";
 import { formatLocatorLabel } from "@/lib/obsidian";
+import { locatorDigits } from "@cheeses/shared";
 import type { GraphEdge, GraphNode } from "@cheeses/shared";
 import { Button, Tag, Tooltip, theme } from "antd";
 import { ArrowRight, Crosshair, X } from "lucide-react";
@@ -231,10 +232,8 @@ export function ActiveExpansionCard({
                   <button
                     type="button"
                     onClick={() => {
-                      const lineMatch = /^L?(\d+)$/i.exec(
-                        target.node.first_evidence!.locator.trim(),
-                      );
-                      const lineNo = lineMatch?.[1] ? Number.parseInt(lineMatch[1], 10) : undefined;
+                      const digits = locatorDigits(target.node.first_evidence!.locator);
+                      const lineNo = digits ? Number(digits) : undefined;
                       onOpenDocument(target.node.first_evidence!.document_id, lineNo, {
                         id: target.node.id,
                         name: target.node.name,

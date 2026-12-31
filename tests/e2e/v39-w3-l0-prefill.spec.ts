@@ -4,7 +4,7 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 import { VectorsSqliteEngine } from "../../apps/server/src/core/vectors-sqlite-ops.js";
 import { VectorsSummaryOps } from "../../apps/server/src/core/vectors-summary-ops.js";
-import { computePiiPolicyHash } from "../../apps/server/src/domains/ai/watermark.js";
+import { summaryPolicyHash } from "../../apps/server/src/domains/summary/summary-ondemand-pure.js";
 import { SUMMARY_PROMPT_VERSION } from "../../apps/server/src/domains/summary/summary-pure.js";
 import { API_PATHS } from "../../packages/shared/src/index.js";
 import { expect, startIsolatedFullStack, test } from "./browser-helpers.js";
@@ -187,8 +187,8 @@ test.describe("cheeses v3.9 W3 L0 简介预填浏览器冒烟（ADR-129 / AC-R2-
 
       const secRes = await fetch(`${stack.apiBaseUrl}${API_PATHS.SETTINGS_SECURITY}`);
       expect(secRes.status).toBe(200);
-      const secJson = (await secRes.json()) as { pii: Parameters<typeof computePiiPolicyHash>[0] };
-      const piiPolicyHash = computePiiPolicyHash(secJson.pii);
+      const secJson = (await secRes.json()) as { pii: Parameters<typeof summaryPolicyHash>[0] };
+      const piiPolicyHash = summaryPolicyHash(secJson.pii, mockAi.baseUrl);
 
       const vectors = VectorsSqliteEngine.open(stack.vault.realDir);
       try {
