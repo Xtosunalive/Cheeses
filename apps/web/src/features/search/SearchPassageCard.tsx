@@ -7,18 +7,7 @@ import { ArrowUpRight, ChevronDown, ChevronUp, GitBranch } from "lucide-react";
 import { useCallback, useState } from "react";
 import { PassageSummaryCollapse } from "./PassageSummaryCollapse";
 import { SearchPassageFollowups } from "./SearchPassageFollowups";
-import {
-  PASSAGE_COLLAPSE_MAX_LINES,
-  PASSAGE_KIND_LABELS,
-  isPassageContentCollapsible,
-} from "./search-workbench-helpers";
-
-const COLLAPSED_CONTENT_STYLE = {
-  display: "-webkit-box",
-  WebkitLineClamp: PASSAGE_COLLAPSE_MAX_LINES,
-  WebkitBoxOrient: "vertical" as const,
-  overflow: "hidden",
-};
+import { PASSAGE_KIND_LABELS, isPassageContentCollapsible } from "./search-workbench-helpers";
 
 export interface SearchPassageCardProps {
   passage: PassageRecord;
@@ -303,13 +292,11 @@ export function SearchPassageCard({
         data-testid={`passage-select-${passage.passage_id}`}
       >
         <Typography.Paragraph
-          className="m-0 whitespace-pre-wrap"
-          data-collapsed={isCollapsed ? "true" : "false"}
-          style={
-            isCollapsed
-              ? { color: token.colorText, ...COLLAPSED_CONTENT_STYLE }
-              : { color: token.colorText }
+          className={
+            isCollapsed ? "m-0 whitespace-pre-wrap line-clamp-8" : "m-0 whitespace-pre-wrap"
           }
+          data-collapsed={isCollapsed ? "true" : "false"}
+          style={{ color: token.colorText }}
         >
           {passage.content}
         </Typography.Paragraph>

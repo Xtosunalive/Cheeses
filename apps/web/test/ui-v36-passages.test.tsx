@@ -597,18 +597,21 @@ describe("v3.6 passages UI helpers and components", () => {
 
     const longBody = screen.getByTestId("passage-select-p-long-list").querySelector("div, p");
     expect(longBody?.className).toContain("whitespace-pre-wrap");
+    expect(longBody?.className).toContain("line-clamp-8");
     expect(longBody?.getAttribute("data-collapsed")).toBe("true");
     const toggleBtn = screen.getByTestId("passage-toggle-content-p-long-list");
     expect(toggleBtn.textContent).toBe("展开全文");
     expect(toggleBtn.getAttribute("aria-expanded")).toBe("false");
 
     await user.click(toggleBtn);
+    expect(longBody?.className).not.toContain("line-clamp-8");
     expect(longBody?.getAttribute("data-collapsed")).toBe("false");
     expect(toggleBtn.textContent).toBe("收起");
     expect(toggleBtn.getAttribute("aria-expanded")).toBe("true");
     expect(onSelect).not.toHaveBeenCalled();
 
     await user.click(toggleBtn);
+    expect(longBody?.className).toContain("line-clamp-8");
     expect(longBody?.getAttribute("data-collapsed")).toBe("true");
     expect(toggleBtn.textContent).toBe("展开全文");
     expect(onSelect).not.toHaveBeenCalled();

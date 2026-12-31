@@ -10,7 +10,7 @@ export const PASSAGE_KIND_LABELS: Record<PassageKind, string> = {
   callout: "提示块",
 };
 
-export const PASSAGE_COLLAPSE_MAX_LINES = 8;
+const PASSAGE_COLLAPSE_MAX_LINES = 8;
 const PASSAGE_COLLAPSE_MAX_CHARS = 360;
 
 export function isPassageContentCollapsible(content: string): boolean {
