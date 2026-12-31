@@ -56,14 +56,10 @@ export function createMcpStdioPassageManager(deps: {
   const vectorsStamp = () =>
     `${statStamp(vectorsSqlitePath)}|${statStamp(`${vectorsSqlitePath}-wal`)}`;
   const libraryId = deps.libraryId ?? "default";
-  let vectors: VectorsSqliteEngine | null = null;
-  let lastVectorsStamp = "";
-
-  const build = (localSecurity: LocalSecurityManager): StdioPassageServices => {
-    vectors?.close();
-    // 快照读取过程中若有新写入，下一次调用仍须刷新。
-    lastVectorsStamp = vectorsStamp();
-    vectors = VectorsSqliteEngine.openReadOnly(libraryRealDir);
+  const build = (
+    localSecurity: LocalSecurityManager,
+    vectors: VectorsSqliteEngine | null,
+  ): StdioPassageServices => {
     const piiGuard = new PiiGuard(localSecurity);
     const vectorRecallProvider = vectors
       ? new EmbeddingQueueService(
@@ -85,16 +81,32 @@ export function createMcpStdioPassageManager(deps: {
     };
   };
 
-  let services = build(deps.localSecurity);
+  function loadSnapshot(localSecurity: LocalSecurityManager, stamp: string) {
+    const vectors = VectorsSqliteEngine.openReadOnly(libraryRealDir);
+    try {
+      return { vectors, stamp, services: build(localSecurity, vectors) };
+    } catch (error) {
+      vectors?.close();
+      throw error;
+    }
+  }
+
+  let snapshot = loadSnapshot(deps.localSecurity, vectorsStamp());
+  let retryRefresh = false;
   return {
     get current(): StdioPassageServices {
-      return services;
+      return snapshot.services;
     },
     refreshIfNeeded(localSecurity: LocalSecurityManager, forceRebuild = false) {
-      const nextVectorsStamp = vectorsStamp();
-      if (!forceRebuild && nextVectorsStamp === lastVectorsStamp) return null;
-      services = build(localSecurity);
-      return services;
+      const stamp = vectorsStamp();
+      if (!forceRebuild && !retryRefresh && stamp === snapshot.stamp) return null;
+      // 安全设置变化也会强制刷新。失败后即使文件时间戳相同，下次读取仍须重试。
+      retryRefresh = true;
+      const previous = snapshot;
+      snapshot = loadSnapshot(localSecurity, stamp);
+      retryRefresh = false;
+      previous.vectors?.close();
+      return snapshot.services;
     },
   };
 }

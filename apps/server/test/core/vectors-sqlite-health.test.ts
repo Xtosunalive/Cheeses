@@ -1,9 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { closeSqliteHandlesInDir, createTempVault } from "../../../../vitest.setup.js";
 import { createApp } from "../../src/app.js";
+import { createMcpStdioPassageManager } from "../../src/boot/mcp-stdio-services.js";
 import { getVaultRuntimePaths } from "../../src/boot/sandbox.js";
 import { VectorsSqliteEngine } from "../../src/core/vectors-sqlite-ops.js";
 import { VectorsSummaryOps } from "../../src/core/vectors-summary-ops.js";
@@ -115,6 +116,43 @@ describe("vectors.sqlite 启动恢复", () => {
     expect(fs.readFileSync(file)).toEqual(original);
     expect(fs.readFileSync(`${file}-wal`)).toEqual(wal);
     expect(backups()).toEqual([]);
+  });
+
+  it.each(["库变更", "强制刷新"])("MCP %s失败保留原连接，文件不再变化也可重试", (reason) => {
+    const { realDir, file } = fixture();
+    const { services } = createApp({ libraryRealDir: realDir, watcherEnabled: false });
+    const { store, collab, localSecurity } = services;
+    const open = vi.spyOn(VectorsSqliteEngine, "openReadOnly");
+    try {
+      const manager = createMcpStdioPassageManager({
+        libraryRealDir: realDir,
+        store,
+        collab,
+        localSecurity,
+      });
+      const previous = manager.current;
+      const oldReader = open.mock.results[0]?.value as VectorsSqliteEngine;
+      expect(oldReader.isClosed()).toBe(false);
+      if (reason === "库变更") fs.utimesSync(file, 12345, 12345);
+      open.mockImplementationOnce(() => {
+        throw Object.assign(new Error("no space"), { code: "ENOSPC" });
+      });
+      expect(() => manager.refreshIfNeeded(localSecurity, reason === "强制刷新")).toThrow(
+        "no space",
+      );
+      expect(manager.current).toBe(previous);
+      expect(oldReader.isClosed()).toBe(false);
+      const refreshed = manager.refreshIfNeeded(localSecurity);
+      expect(refreshed).not.toBeNull();
+      expect(manager.current).toBe(refreshed);
+      expect(oldReader.isClosed()).toBe(true);
+      expect(manager.refreshIfNeeded(localSecurity)).toBeNull();
+      expect(open).toHaveBeenCalledTimes(3);
+    } finally {
+      open.mockRestore();
+      services.embeddingQueue.dispose();
+      closeSqliteHandlesInDir(realDir);
+    }
   });
 
   it("遇到 SQL 结构错误保留原库并抛错", () => {
