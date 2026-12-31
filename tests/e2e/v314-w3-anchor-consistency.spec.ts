@@ -1,4 +1,4 @@
-import { API_PATHS } from "@cheeses/shared";
+import { API_PATHS } from "../../packages/shared/src/index.js";
 import {
   type IsolatedFullStackHandle,
   expect,
