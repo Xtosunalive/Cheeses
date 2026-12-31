@@ -1,8 +1,13 @@
 import { parseLocatorLine, resolveEffectiveLocator } from "@/lib/locator-label";
-import type { EvidenceDocumentGroup, EvidenceWithStatus } from "@cheeses/shared";
+import type {
+  EvidenceDocumentGroup,
+  EvidenceFreshnessStatus,
+  EvidenceWithStatus,
+} from "@cheeses/shared";
 import { Alert, Collapse, Tag, theme } from "antd";
 import type { ReactNode } from "react";
 import { EvidenceDriftDiffBox, type EvidenceFreshnessContext } from "./EvidenceDriftDiffBox";
+import { FreshnessDot } from "./FreshnessDot";
 import { EvidenceLineRow, RemoveEvidenceButton } from "./evidence-line";
 
 function buildFallbackEvidenceGroups(
@@ -34,6 +39,32 @@ function buildFallbackEvidenceGroups(
     );
   }
   return groups;
+}
+
+/** 分组内引用的来源状态：任一条来源已变更即 `source_changed`，否则任一条来源已删除即 `source_deleted`。 */
+function groupSourceFreshness(group: EvidenceDocumentGroup): EvidenceFreshnessStatus | undefined {
+  if (group.items.some((ev) => ev.freshness === "source_changed")) return "source_changed";
+  if (group.items.some((ev) => ev.freshness === "source_deleted")) return "source_deleted";
+  return undefined;
+}
+
+/**
+ * 4A：文档数 ≤ 3 默认全部展开，> 3 默认展开前 2 篇，避免出处跨多文时页面过长；
+ * 含来源已变更 / 已删除引用的分组无论排第几都默认展开（#319）——折叠面板不渲染内容，
+ * 否则列表的「待更新」信号在详情无处落地。
+ */
+function buildDefaultActiveKeys(groups: readonly EvidenceDocumentGroup[]): string[] {
+  const base = groups.length <= 3 ? groups : groups.slice(0, 2);
+  const changed = groups.filter((group) => groupSourceFreshness(group));
+  return [...new Set([...base, ...changed].map((group) => group.document_id))];
+}
+
+/** 分组头「来源已变更」灯（#319）：只看引用级状态、不依赖文档同步状态；来源已删除沿用既有「原文件已移除」标签。 */
+function EvidenceGroupChangedMarker({ group }: { readonly group: EvidenceDocumentGroup }) {
+  if (groupSourceFreshness(group) !== "source_changed") return null;
+  return (
+    <FreshnessDot freshness="source_changed" showLabel testId="evidence-group-freshness-dot" />
+  );
 }
 
 export function EvidenceSection({
@@ -69,11 +100,7 @@ export function EvidenceSection({
       ? evidenceByDocument
       : buildFallbackEvidenceGroups(evidence);
 
-  // 4A：文档数 ≤ 3 默认全部展开，> 3 默认展开前 2 篇，避免出处跨多文时页面过长。
-  const defaultActiveKeys =
-    groups.length <= 3
-      ? groups.map((g) => g.document_id)
-      : groups.slice(0, 2).map((g) => g.document_id);
+  const defaultActiveKeys = buildDefaultActiveKeys(groups);
 
   return (
     <section className="space-y-2.5" data-testid="concept-evidence-section">
@@ -159,6 +186,7 @@ export function EvidenceSection({
                             原文有改动
                           </span>
                         ) : null}
+                        <EvidenceGroupChangedMarker group={group} />
                       </div>
                     ),
                     children: (
