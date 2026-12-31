@@ -7,10 +7,17 @@ import type {
 } from "@cheeses/shared";
 import { Alert, Button, Collapse, Space, Spin, Tooltip, Typography, theme } from "antd";
 import { RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  PASSAGE_SUMMARY_PLAIN_META,
+  type PassageSummaryDotState,
+  getPassageSummaryDot,
+  setPassageSummaryDot,
+  subscribePassageSummaryDot,
+} from "./search-workbench-helpers";
 
 const { Text } = Typography;
-type DotState = ContextLayerStatus | "error" | null;
+type DotState = PassageSummaryDotState;
 type OpenDocFn = (documentId: string, lineNo?: number) => void;
 
 export interface PassageSummaryCollapseProps {
@@ -21,15 +28,6 @@ export interface PassageSummaryCollapseProps {
 const collapseStyles = {
   header: { paddingInline: 0 },
   body: { paddingInline: 0, paddingBottom: 4 },
-};
-
-const PLAIN_STATUS_META: Partial<Record<ContextLayerStatus, { suffix: string; text: string }>> = {
-  not_generated: { suffix: "not-generated", text: "尚未生成摘要" },
-  no_match: { suffix: "no-match", text: "当前文档已排除或暂无匹配摘要" },
-  unauthorized: {
-    suffix: "unauthorized",
-    text: "未配置对话模型，请先在「设置 → 模型与索引」中配置",
-  },
 };
 
 function resolveDotColor(dotState: DotState, token: ReturnType<typeof theme.useToken>["token"]) {
@@ -204,7 +202,7 @@ function SummaryBodyContent({
       />
     );
   }
-  const plainMeta = PLAIN_STATUS_META[data.status];
+  const plainMeta = PASSAGE_SUMMARY_PLAIN_META[data.status];
   return plainMeta ? (
     <Text type="secondary" data-testid={`passage-summary-${plainMeta.suffix}-${passageId}`}>
       {plainMeta.text}
@@ -220,11 +218,16 @@ export function PassageSummaryCollapse({ passageId, onOpenDocument }: PassageSum
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<ContextLayerSummary | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [dotState, setDotState] = useState<DotState>(null);
 
   const libraryGeneration = getLibraryGeneration();
   const libraryId = getExpectedLibraryId();
   const targetKey = `${libraryGeneration}:${libraryId ?? ""}:${passageId}`;
+
+  const dotState = useSyncExternalStore(
+    subscribePassageSummaryDot,
+    () => getPassageSummaryDot(targetKey),
+    () => null,
+  );
 
   const requestSeqRef = useRef(0);
   const controllerRef = useRef<AbortController | null>(null);
@@ -245,7 +248,6 @@ export function PassageSummaryCollapse({ passageId, onOpenDocument }: PassageSum
     setLoading(false);
     setData(null);
     setErrorMessage(null);
-    setDotState(null);
     return () => {
       abortInFlight();
     };
@@ -263,7 +265,7 @@ export function PassageSummaryCollapse({ passageId, onOpenDocument }: PassageSum
 
       setLoading(true);
       setErrorMessage(null);
-      setDotState("generating");
+      setPassageSummaryDot(expectedKey, "generating");
 
       void v38ApiClient
         .generatePassageSummary(
@@ -284,7 +286,7 @@ export function PassageSummaryCollapse({ passageId, onOpenDocument }: PassageSum
           controllerRef.current = null;
           setData(res);
           setErrorMessage(null);
-          setDotState(res.status);
+          setPassageSummaryDot(expectedKey, res.status);
           setLoading(false);
         })
         .catch((err) => {
@@ -302,7 +304,7 @@ export function PassageSummaryCollapse({ passageId, onOpenDocument }: PassageSum
           setErrorMessage(
             formatSummaryErrorMessage(err instanceof Error ? err.message : undefined),
           );
-          setDotState("error");
+          setPassageSummaryDot(expectedKey, "error");
           setLoading(false);
         });
     },
@@ -321,8 +323,8 @@ export function PassageSummaryCollapse({ passageId, onOpenDocument }: PassageSum
     } else {
       abortInFlight();
       setLoading(false);
-      if (data === null && errorMessage === null) {
-        setDotState(null);
+      if (data === null && errorMessage === null && dotState === "generating") {
+        setPassageSummaryDot(targetKey, null);
       }
     }
   };

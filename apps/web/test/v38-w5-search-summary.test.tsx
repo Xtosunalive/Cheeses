@@ -695,4 +695,43 @@ describe("v3.8–v3.10 W3 搜索路由标识、向量降级提示与按需 AI �
     await user.click(trigger);
     expect(capturedSignal?.aborted).toBe(true);
   });
+
+  it("syncs AI summary status dot across left card and right preview panel instances (#314)", async () => {
+    vi.mocked(v38ApiClient.generatePassageSummary).mockResolvedValueOnce(
+      makeSummary({ passage_id: "p-sync-dot", status: "ready", l0: "同步后的摘要" }),
+    );
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <div>
+        <div data-testid="left-host">
+          <PassageSummaryCollapse passageId="p-sync-dot" onOpenDocument={vi.fn()} />
+        </div>
+      </div>,
+    );
+
+    const leftTrigger = screen.getByTestId("passage-summary-trigger-p-sync-dot");
+    const leftDotBefore = screen.getByTestId("passage-summary-dot-p-sync-dot").style
+      .backgroundColor;
+    await user.click(leftTrigger);
+    await waitFor(() => {
+      expect(screen.getByTestId("passage-summary-ready-p-sync-dot")).toBeTruthy();
+    });
+    const leftDotReady = screen.getByTestId("passage-summary-dot-p-sync-dot").style.backgroundColor;
+    expect(leftDotReady).not.toBe(leftDotBefore);
+
+    // 选中原段后右侧预览栏新挂载同 passageId 的摘要组件：圆点必须同步为已就绪颜色
+    rerender(
+      <div>
+        <div data-testid="left-host">
+          <PassageSummaryCollapse passageId="p-sync-dot" onOpenDocument={vi.fn()} />
+        </div>
+        <div data-testid="right-host">
+          <PassageSummaryCollapse passageId="p-sync-dot" onOpenDocument={vi.fn()} />
+        </div>
+      </div>,
+    );
+    const dots = screen.getAllByTestId("passage-summary-dot-p-sync-dot");
+    expect(dots).toHaveLength(2);
+    expect(dots[1]?.style.backgroundColor).toBe(leftDotReady);
+  });
 });

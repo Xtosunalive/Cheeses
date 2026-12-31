@@ -1,4 +1,9 @@
-import type { ConceptDetailResponse, PassageKind, SearchConceptHit } from "@cheeses/shared";
+import type {
+  ConceptDetailResponse,
+  ContextLayerStatus,
+  PassageKind,
+  SearchConceptHit,
+} from "@cheeses/shared";
 
 export type SearchScopeTab = "all" | "documents" | "passages" | "concepts";
 
@@ -68,4 +73,49 @@ export function hitToConceptDisplayNode(
     hasPii: detail?.pii_tagged ?? false,
     children,
   };
+}
+
+export type PassageSummaryDotState = ContextLayerStatus | "error" | null;
+
+export const PASSAGE_SUMMARY_PLAIN_META: Partial<
+  Record<ContextLayerStatus, { suffix: string; text: string }>
+> = {
+  not_generated: { suffix: "not-generated", text: "尚未生成摘要" },
+  no_match: { suffix: "no-match", text: "当前文档已排除或暂无匹配摘要" },
+  unauthorized: {
+    suffix: "unauthorized",
+    text: "未配置对话模型，请先在「设置 → 模型与索引」中配置",
+  },
+};
+
+const MAX_SHARED_SUMMARY_DOTS = 200;
+const sharedSummaryDots = new Map<string, PassageSummaryDotState>();
+const summaryDotListeners = new Set<() => void>();
+
+export function subscribePassageSummaryDot(listener: () => void): () => void {
+  summaryDotListeners.add(listener);
+  return () => {
+    summaryDotListeners.delete(listener);
+  };
+}
+
+export function getPassageSummaryDot(targetKey: string): PassageSummaryDotState {
+  return sharedSummaryDots.get(targetKey) ?? null;
+}
+
+export function setPassageSummaryDot(targetKey: string, next: PassageSummaryDotState): void {
+  const prev = sharedSummaryDots.get(targetKey) ?? null;
+  if (prev === next) return;
+  if (next === null) {
+    sharedSummaryDots.delete(targetKey);
+  } else {
+    sharedSummaryDots.set(targetKey, next);
+    if (sharedSummaryDots.size > MAX_SHARED_SUMMARY_DOTS) {
+      const oldestKey = sharedSummaryDots.keys().next().value;
+      if (oldestKey !== undefined) sharedSummaryDots.delete(oldestKey);
+    }
+  }
+  for (const listener of summaryDotListeners) {
+    listener();
+  }
 }

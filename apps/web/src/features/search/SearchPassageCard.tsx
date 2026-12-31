@@ -2,7 +2,7 @@ import { PiiBadge } from "@/components/shell/StatusBadge";
 import { passagesApiClient } from "@/lib/api-client-passages";
 import { toast } from "@/lib/toast";
 import type { PassageFollowupCandidate, PassageRecord } from "@cheeses/shared";
-import { Button, Spin, Tooltip, Typography, theme } from "antd";
+import { Button, Spin, Typography, theme } from "antd";
 import { ArrowUpRight, ChevronDown, ChevronUp, GitBranch } from "lucide-react";
 import { useCallback, useState } from "react";
 import { PassageSummaryCollapse } from "./PassageSummaryCollapse";
@@ -161,31 +161,47 @@ function PassageFooterActions({
       style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}
     >
       <div className="flex flex-wrap items-center gap-2">
-        <Tooltip title={contextExpanded ? "收起上下文" : "展开上下文"} trigger={["hover", "focus"]}>
-          <Button
-            size="small"
-            type="text"
-            icon={contextExpanded ? <ChevronUp /> : <ChevronDown />}
-            aria-label={contextExpanded ? "收起上下文" : "展开上下文"}
-            onClick={(event) => {
-              event.stopPropagation();
-              onToggleContext();
-            }}
-            data-testid={`passage-expand-context-${passageId}`}
-          />
-        </Tooltip>
+        <Button
+          size="small"
+          type="text"
+          aria-expanded={contextExpanded}
+          aria-label={contextExpanded ? "收起上下文" : "展开上下文"}
+          onClick={(event) => {
+            event.stopPropagation();
+            onToggleContext();
+          }}
+          data-testid={`passage-expand-context-${passageId}`}
+        >
+          <span className="inline-flex items-center gap-1">
+            <span>上下文</span>
+            {contextExpanded ? (
+              <ChevronUp aria-hidden="true" />
+            ) : (
+              <ChevronDown aria-hidden="true" />
+            )}
+          </span>
+        </Button>
 
         <Button
           size="small"
           type="text"
           icon={<GitBranch />}
+          aria-expanded={followupsExpanded}
+          aria-label={followupsExpanded ? "收起相关记录" : "展开相关记录"}
           onClick={(event) => {
             event.stopPropagation();
             onToggleFollowups();
           }}
           data-testid={`passage-toggle-followups-${passageId}`}
         >
-          {followupsExpanded ? "收起相关记录" : `相关记录 ${followupCount}`}
+          <span className="inline-flex items-center gap-1">
+            <span>{`相关记录 ${followupCount}`}</span>
+            {followupsExpanded ? (
+              <ChevronUp aria-hidden="true" />
+            ) : (
+              <ChevronDown aria-hidden="true" />
+            )}
+          </span>
         </Button>
       </div>
     </div>

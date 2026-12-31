@@ -646,4 +646,53 @@ describe("v3.6 passages UI helpers and components", () => {
       isPassageContentCollapsible(Array.from({ length: 9 }, (_, i) => `L${i}`).join("\r\n")),
     ).toBe(true);
   });
+
+  it("SearchPassageCard keeps unified toggle labels and independent aria-expanded for context and followups (#314)", async () => {
+    vi.mocked(passagesApiClient.getPassageContext).mockResolvedValueOnce({
+      target: {} as PassageRecord,
+      before: [],
+      after: [],
+    });
+    vi.mocked(passagesApiClient.getPassageFollowups).mockResolvedValueOnce({
+      passage_id: "p-footer",
+      items: [],
+      total: 0,
+    });
+    const passage = {
+      passage_id: "p-footer",
+      document_id: "doc-1",
+      relative_path: "notes/footer.md",
+      document_title: "页脚交互测试",
+      passage_kind: "prose",
+      start_line: 1,
+      end_line: 1,
+      content: "统一上下文与相关记录折叠交互。",
+      block_id: null,
+      event_date: "2026-06-15",
+      match_mode: "same_passage",
+      anchors: { tags: [], codes: [], versions: [], wikilinks: [], project_scope: null },
+      pii_tagged: false,
+      followup_count: 2,
+    } as unknown as PassageRecord;
+
+    const user = userEvent.setup();
+    render(<SearchPassageCard passage={passage} onOpenDocument={vi.fn()} />);
+
+    const ctxBtn = screen.getByTestId("passage-expand-context-p-footer");
+    const followupsBtn = screen.getByTestId("passage-toggle-followups-p-footer");
+    expect(ctxBtn.textContent).toBe("上下文");
+    expect(ctxBtn.getAttribute("aria-expanded")).toBe("false");
+    expect(followupsBtn.textContent).toBe("相关记录 2");
+    expect(followupsBtn.getAttribute("aria-expanded")).toBe("false");
+
+    await user.click(followupsBtn);
+    expect(followupsBtn.textContent).toBe("相关记录 2");
+    expect(followupsBtn.getAttribute("aria-expanded")).toBe("true");
+    expect(ctxBtn.getAttribute("aria-expanded")).toBe("false");
+
+    await user.click(ctxBtn);
+    expect(ctxBtn.textContent).toBe("上下文");
+    expect(ctxBtn.getAttribute("aria-expanded")).toBe("true");
+    expect(followupsBtn.getAttribute("aria-expanded")).toBe("true");
+  });
 });
