@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.14.3](https://github.com/Xtosunalive/Cheeses/compare/v3.14.2...v3.14.3) (2026-12-31)
+
+
+### Bug Fixes
+
+* 恢复损坏的向量库，隔离按需摘要并优化引用读取 ([#307](https://github.com/Xtosunalive/Cheeses/issues/307)) ([5d3ae3c](https://github.com/Xtosunalive/Cheeses/commit/5d3ae3ca658f50e290ec3b0dc574fbb5045ecf344eee0b77a518328a080c5124))
+
 ## [3.14.2](https://github.com/Xtosunalive/Cheeses/compare/v3.14.1...v3.14.2) (2026-12-30)
 
 
