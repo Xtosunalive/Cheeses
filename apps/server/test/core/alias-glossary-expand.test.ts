@@ -41,6 +41,9 @@ describe("core/alias-glossary-expand（ADR-113 别名词典双向扩展）", () 
     expect(expandQueryWithAliasGlossary("ai email", [AI])).toEqual([
       { query: "人工智能 email", via: "人工智能" },
     ]);
+    expect(expandQueryWithAliasGlossary("ai ai-ops", [AI])).toEqual([
+      { query: "人工智能 ai-ops", via: "人工智能" },
+    ]);
   });
 
   it("keeps the rest of the query intact (no bare-alias fallback) for multi-term queries", () => {

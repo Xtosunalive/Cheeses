@@ -57,7 +57,7 @@ function escapeRegExp(text: string): string {
 }
 
 function asciiWordRegExp(norm: string): RegExp {
-  return new RegExp(`(^|[^a-z0-9_])${escapeRegExp(norm)}(?=$|[^a-z0-9_])`, "g");
+  return new RegExp(`(^|[^a-z0-9_-])${escapeRegExp(norm)}(?=$|[^a-z0-9_-])`, "g");
 }
 
 function replaceForm(normQ: string, srcNorm: string, altNorm: string): string {
