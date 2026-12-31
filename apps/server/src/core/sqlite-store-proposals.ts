@@ -1,4 +1,4 @@
-import type { AiRun, Evidence, PendingConcept } from "@cheeses/shared";
+import type { AiRun, Evidence, NewAiAuditLog, PendingConcept } from "@cheeses/shared";
 import type { RuntimeDocument } from "./read-model.js";
 import type { AiRunStatusPatch, NewAiRunRow } from "./sqlite-ai-runs-ops.js";
 import type { SqliteIndexEngine } from "./sqlite-engine.js";
@@ -42,8 +42,8 @@ export abstract class SqliteProposalStoreBase {
     }
   }
 
-  insertAiRun(run: NewAiRunRow): void {
-    this.engine.insertAiRun(run);
+  insertAiRun(run: NewAiRunRow, audit?: NewAiAuditLog, retentionDays?: number): void {
+    this.engine.insertAiRun(run, audit, retentionDays);
   }
 
   /** 最近 AI 运行记录（started_at DESC），供未解决失败映射取最新非 running 水位（P1 #4）。 */

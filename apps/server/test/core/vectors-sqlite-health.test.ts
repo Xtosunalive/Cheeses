@@ -6,6 +6,7 @@ import { closeSqliteHandlesInDir, createTempVault } from "../../../../vitest.set
 import { createApp } from "../../src/app.js";
 import { getVaultRuntimePaths } from "../../src/boot/sandbox.js";
 import { VectorsSqliteEngine } from "../../src/core/vectors-sqlite-ops.js";
+import { VectorsSummaryOps } from "../../src/core/vectors-summary-ops.js";
 
 function fixture() {
   const { realDir } = createTempVault();
@@ -65,5 +66,39 @@ describe("vectors.sqlite 启动恢复", () => {
     expect(fs.readFileSync(file, "utf8")).toBe("bad database");
     expect(fs.readFileSync(`${file}-wal`, "utf8")).toBe("original log");
     expect(backups()).toEqual([]);
+  });
+  it("旧库重开只移除冗余索引，保留摘要，兼容重复打开", () => {
+    const { realDir } = fixture();
+    const vectors = VectorsSqliteEngine.open(realDir);
+    const ops = new VectorsSummaryOps(vectors);
+    ops.upsertSummary({
+      passageId: "p",
+      documentId: "d",
+      contentHash: "h",
+      passageHash: "h",
+      startLine: 1,
+      endLine: 2,
+      modelId: "m",
+      promptVer: "v1",
+      piiPolicyHash: "old",
+      l0Text: "保留",
+      l1Facts: [],
+      status: "ready",
+    });
+    vectors.db.exec(
+      "CREATE INDEX idx_passage_summaries_content ON passage_summaries(content_hash)",
+    );
+    vectors.close();
+    for (let i = 0; i < 2; i++) {
+      const reopened = VectorsSqliteEngine.open(realDir);
+      const summaries = new VectorsSummaryOps(reopened);
+      expect(summaries.getLatestSummaryForPassage("p")?.l0_text).toBe("保留");
+      expect(
+        reopened.db
+          .prepare("SELECT name FROM sqlite_master WHERE name='idx_passage_summaries_content'")
+          .get(),
+      ).toBeUndefined();
+      reopened.close();
+    }
   });
 });

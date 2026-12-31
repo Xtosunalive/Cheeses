@@ -35,22 +35,7 @@ export interface PassageSummaryUpsert {
   readonly updatedAt?: string;
 }
 
-export interface SummaryJobRow {
-  readonly job_id: string;
-  readonly status: string;
-  readonly trigger_kind: string;
-  readonly model_id: string;
-  readonly prompt_ver: string;
-  readonly total_count: number;
-  readonly processed_count: number;
-  readonly failed_count: number;
-  readonly last_error: string | null;
-  readonly started_at: string;
-  readonly updated_at: string;
-  readonly finished_at: string | null;
-}
-
-/** `.cheeses/vectors.sqlite` 派生分层摘要与后台任务表操作（v3.8 W3，Rule 1 合规）。 */
+/** 按需摘要缓存操作，仅可写服务负责建表和清理。 */
 export class VectorsSummaryOps {
   private readonly readOnly: boolean;
 
@@ -204,102 +189,8 @@ export class VectorsSummaryOps {
   }
 
   deleteAllSummaries(): number {
-    if (this.vectors.isClosed()) return 0;
+    if (this.readOnly || this.vectors.isClosed()) return 0;
     return this.vectors.db.prepare("DELETE FROM passage_summaries").run().changes;
-  }
-
-  createJob(job: {
-    readonly jobId: string;
-    readonly triggerKind: string;
-    readonly modelId: string;
-    readonly promptVer: string;
-    readonly totalCount: number;
-  }): boolean {
-    if (this.vectors.isClosed()) return false;
-    const now = new Date().toISOString();
-    const res = this.vectors.db
-      .prepare(
-        `INSERT INTO summary_jobs (
-          job_id, status, trigger_kind, model_id, prompt_ver,
-          total_count, processed_count, failed_count, last_error,
-          started_at, updated_at, finished_at
-        ) VALUES (?, 'running', ?, ?, ?, ?, 0, 0, NULL, ?, ?, NULL)`,
-      )
-      .run(job.jobId, job.triggerKind, job.modelId, job.promptVer, job.totalCount, now, now);
-    return res.changes > 0;
-  }
-
-  updateJobProgress(
-    jobId: string,
-    patch: {
-      readonly processedCount?: number;
-      readonly failedCount?: number;
-      readonly totalCount?: number;
-      readonly lastError?: string | null;
-    },
-  ): boolean {
-    if (this.vectors.isClosed()) return false;
-    const fields: Array<[string, unknown]> = [
-      ["processed_count", patch.processedCount],
-      ["failed_count", patch.failedCount],
-      ["total_count", patch.totalCount],
-      ["last_error", patch.lastError],
-    ];
-    const sets: string[] = [];
-    const params: unknown[] = [];
-    for (const [col, val] of fields) {
-      if (val !== undefined) {
-        sets.push(`${col} = ?`);
-        params.push(val);
-      }
-    }
-    sets.push("updated_at = ?");
-    params.push(new Date().toISOString(), jobId);
-    const res = this.vectors.db
-      .prepare(`UPDATE summary_jobs SET ${sets.join(", ")} WHERE job_id = ?`)
-      .run(...params);
-    return res.changes > 0;
-  }
-
-  finishJob(
-    jobId: string,
-    status: "completed" | "failed" | "interrupted",
-    lastError?: string | null,
-  ): boolean {
-    if (this.vectors.isClosed()) return false;
-    const now = new Date().toISOString();
-    const hasErr = lastError !== undefined;
-    const sql = hasErr
-      ? "UPDATE summary_jobs SET status = ?, last_error = ?, updated_at = ?, finished_at = ? WHERE job_id = ?"
-      : "UPDATE summary_jobs SET status = ?, updated_at = ?, finished_at = ? WHERE job_id = ?";
-    const args = hasErr ? [status, lastError, now, now, jobId] : [status, now, now, jobId];
-    return this.vectors.db.prepare(sql).run(...args).changes > 0;
-  }
-
-  markRunningJobsInterruptedOnBoot(): number {
-    if (this.vectors.isClosed()) return 0;
-    const now = new Date().toISOString();
-    return this.vectors.db
-      .prepare(
-        "UPDATE summary_jobs SET status = 'interrupted', updated_at = ?, finished_at = ? WHERE status = 'running'",
-      )
-      .run(now, now).changes;
-  }
-
-  getLatestJob(): SummaryJobRow | null {
-    if (this.vectors.isClosed()) return null;
-    const row = this.vectors.db
-      .prepare("SELECT * FROM summary_jobs ORDER BY started_at DESC, rowid DESC LIMIT 1")
-      .get() as SummaryJobRow | undefined;
-    return row ?? null;
-  }
-
-  countInterruptedJobs(): number {
-    if (this.vectors.isClosed()) return 0;
-    const row = this.vectors.db
-      .prepare("SELECT COUNT(*) AS cnt FROM summary_jobs WHERE status = 'interrupted'")
-      .get() as { cnt: number };
-    return row.cnt;
   }
 
   countStaleDocumentSummaries(
@@ -338,41 +229,5 @@ export class VectorsSummaryOps {
       }
     }
     return staleDocumentIds.size;
-  }
-
-  countFailedSummaries(
-    modelId: string,
-    promptVer: string,
-    options?: {
-      readonly activePassageIds?: ReadonlySet<string>;
-      readonly includePiiBlocked?: boolean;
-    },
-  ): number {
-    const ids = this.listFailedPassageIds(modelId, promptVer, {
-      includePiiBlocked: options?.includePiiBlocked,
-    });
-    const active = options?.activePassageIds;
-    if (!active) return ids.length;
-    let count = 0;
-    for (const id of ids) {
-      if (active.has(id)) count += 1;
-    }
-    return count;
-  }
-
-  listFailedPassageIds(
-    modelId: string,
-    promptVer: string,
-    options?: { readonly includePiiBlocked?: boolean },
-  ): string[] {
-    if (this.vectors.isClosed()) return [];
-    const sql =
-      options?.includePiiBlocked === true
-        ? "SELECT passage_id FROM passage_summaries WHERE model_id = ? AND prompt_ver = ? AND status = 'failed'"
-        : "SELECT passage_id FROM passage_summaries WHERE model_id = ? AND prompt_ver = ? AND status = 'failed' AND COALESCE(error_message, '') != 'pii_blocked'";
-    const rows = this.vectors.db.prepare(sql).all(modelId, promptVer) as Array<{
-      passage_id: string;
-    }>;
-    return rows.map((r) => r.passage_id);
   }
 }

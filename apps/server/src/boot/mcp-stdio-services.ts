@@ -42,7 +42,7 @@ export interface StdioPassageServices {
 /**
  * 为 MCP stdio 入口装配纯只读原段检索与 L0/L1/L2 分层摘要投影服务：
  * - `.cheeses/vectors.sqlite` 仅经 `openReadOnly` 打开（不存在返回 `null`，绝不建库/写盘）；
- * - `SummaryProjectionService` 以 `readOnly: true` 运行，零静默写盘。
+ * - `SummaryProjectionService` 统一只读投影，零静默写盘。
  */
 export function createMcpStdioPassageManager(deps: {
   readonly libraryRealDir: string;
@@ -77,7 +77,6 @@ export function createMcpStdioPassageManager(deps: {
       store,
       localSecurity,
       libraryRealDir,
-      readOnly: true,
     });
     return {
       passageRetrieval: new PassageRetrievalService(store, () => libraryId, vectorRecallProvider),

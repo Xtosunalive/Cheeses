@@ -80,8 +80,11 @@ export class SqliteAiProposalEngine {
 
   // --- ai_runs 写入与增量水位 ---
 
-  insertAiRun = (run: NewAiRunRow): void => {
-    insertAiRunOp(this.getDb(), run);
+  insertAiRun = (run: NewAiRunRow, audit?: NewAiAuditLog, retentionDays?: number): void => {
+    this.tx(() => {
+      insertAiRunOp(this.getDb(), run);
+      if (audit) appendAiAuditLogOp(this.getDb(), audit, retentionDays);
+    });
   };
 
   /** 最近一次完成态 discovery 运行（增量判定的 `(document_id, content_hash)` 水位）。 */

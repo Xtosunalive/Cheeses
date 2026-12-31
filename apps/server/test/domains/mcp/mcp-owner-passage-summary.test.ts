@@ -15,7 +15,7 @@ import { createApp } from "../../../src/app.js";
 import { rmSyncWithRetry } from "../../../src/core/fs-retry.js";
 import { SqliteFtsReadModelStore } from "../../../src/core/sqlite-store.js";
 import { VectorsSummaryOps } from "../../../src/core/vectors-summary-ops.js";
-import { computePiiPolicyHash } from "../../../src/domains/ai/index.js";
+import { summaryPolicyHash } from "../../../src/domains/summary/summary-ondemand-pure.js";
 import { SUMMARY_PROMPT_VERSION } from "../../../src/domains/summary/summary-pure.js";
 
 const cleanups: Array<{ dir: string; close: () => Promise<void> | void }> = [];
@@ -123,7 +123,10 @@ async function setupOwnerVault() {
     endLine: passage!.end_line,
     modelId: "qwen2.5:7b",
     promptVer: SUMMARY_PROMPT_VERSION,
-    piiPolicyHash: computePiiPolicyHash(services.localSecurity.getPiiConfig()),
+    piiPolicyHash: summaryPolicyHash(
+      services.localSecurity.getPiiConfig(),
+      "http://127.0.0.1:11434/v1",
+    ),
     l0Text: "授权 Owner 普通文档 L0 摘要",
     l1Facts: ["MCP 摘要投影与目录门共享授权判定"],
     status: "ready",

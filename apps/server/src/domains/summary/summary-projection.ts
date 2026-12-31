@@ -10,11 +10,9 @@ import type { LocalSecurityManager } from "../../core/local-security.js";
 import type { ActorFilter } from "../../core/member-source-dirs.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import type { VectorsSummaryOps } from "../../core/vectors-summary-ops.js";
-import { computePiiPolicyHash, resolveEffectiveModelConfig } from "../ai/index.js";
-import {
-  deletePassageSummaryCache,
-  resolveVerifiedPassageContext,
-} from "./summary-ground-truth.js";
+import { resolveEffectiveModelConfig } from "../ai/index.js";
+import { resolveVerifiedPassageContext } from "./summary-ground-truth.js";
+import { canRetrySummaryFailure, summaryPolicyHash } from "./summary-ondemand-pure.js";
 import {
   SUMMARY_PROMPT_VERSION,
   buildContextLayerSummaryPayload,
@@ -29,7 +27,6 @@ export interface SummaryProjectionDeps {
   readonly store: ReadModelStore;
   readonly localSecurity: LocalSecurityManager;
   readonly libraryRealDir: string;
-  readonly readOnly?: boolean;
 }
 
 export class SummaryProjectionService {
@@ -127,7 +124,7 @@ export class SummaryProjectionService {
       store: this.deps.store,
       summaryOps: this.deps.summaryOps,
       libraryRealDir: this.deps.libraryRealDir,
-      readOnly: this.deps.readOnly,
+      readOnly: true,
       isVisible,
     });
     if (verified.status !== "ok") return { status: "no_match" as const };
@@ -172,7 +169,7 @@ export class SummaryProjectionService {
       promptVer: cached?.prompt_ver ?? SUMMARY_PROMPT_VERSION,
       updatedAt: isReady || isFailed ? (cached?.updated_at ?? null) : null,
       errorMessage: isFailed ? errMsg : null,
-      retryable: isFailed && errMsg !== "pii_blocked" && errMsg !== "pii_guard_failed",
+      retryable: isFailed && canRetrySummaryFailure(errMsg),
       detailLevel,
     });
   }
@@ -182,11 +179,14 @@ export class SummaryProjectionService {
     citation: ContextLayerCitation,
     contentHash: string,
   ) {
-    const modelId = resolveEffectiveModelConfig("chat", this.deps.localSecurity.getAiModelsConfig())
-      .slot.model;
+    const { slot } = resolveEffectiveModelConfig(
+      "chat",
+      this.deps.localSecurity.getAiModelsConfig(),
+    );
+    const modelId = slot.model;
     const promptVer = SUMMARY_PROMPT_VERSION;
 
-    const piiPolicyHash = computePiiPolicyHash(this.deps.localSecurity.getPiiConfig());
+    const piiPolicyHash = summaryPolicyHash(this.deps.localSecurity.getPiiConfig(), slot.base_url);
     const cached =
       modelId && this.deps.summaryOps && !this.deps.summaryOps.isClosed()
         ? this.deps.summaryOps.getSummary(passageId, modelId, promptVer)
@@ -215,7 +215,6 @@ export class SummaryProjectionService {
         },
       );
     const cacheFresh = identityMatches && cached.status === "ready";
-    if (cached && !identityMatches) this.delPassage(passageId);
 
     const cachedStatus =
       identityMatches && (cached.status === "ready" || cached.status === "failed")
@@ -230,10 +229,6 @@ export class SummaryProjectionService {
       isGenerating: false,
       summaryEnabled: true,
     });
-    return { cached, status, modelId };
-  }
-
-  private delPassage(passageId: string): void {
-    deletePassageSummaryCache(this.deps.summaryOps, passageId, this.deps.readOnly);
+    return { cached: identityMatches ? cached : null, status, modelId };
   }
 }

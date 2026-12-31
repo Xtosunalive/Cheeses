@@ -43,29 +43,55 @@ function persistRunAndAudit(
     readonly piiSkippedCount: number;
     readonly auditEntry: NewAiAuditLog;
   },
-): void {
-  deps.store.insertAiRun({
-    run_id: crypto.randomUUID(),
-    idempotency_key: `summary_ondemand:${ctx.flightKey}:${ctx.startedAt}`,
-    task_type: "chat",
-    status: params.runStatus,
-    scope_doc_ids: [ctx.citation.document_id],
-    doc_hashes: { [ctx.citation.document_id]: ctx.source.contentHash },
-    pii_redacted_count: params.piiRedactedCount,
-    pii_skipped_count: params.piiSkippedCount,
-    filtered_hallucination_count: 0,
-    error_message: params.errorMessage,
-    job_id: null,
-    started_at: ctx.startedAt,
-    finished_at: params.finishedAt,
-  });
+): boolean {
   let retentionDays: number | undefined;
   try {
     retentionDays = deps.localSecurity.getAuditRetentionDays();
   } catch {
     retentionDays = undefined;
   }
-  deps.store.appendAiAuditLog(params.auditEntry, retentionDays);
+  try {
+    deps.store.insertAiRun(
+      {
+        run_id: crypto.randomUUID(),
+        idempotency_key: `summary_ondemand:${ctx.flightKey}:${ctx.startedAt}`,
+        task_type: "chat",
+        status: params.runStatus,
+        scope_doc_ids: [ctx.citation.document_id],
+        doc_hashes: { [ctx.citation.document_id]: ctx.source.contentHash },
+        pii_redacted_count: params.piiRedactedCount,
+        pii_skipped_count: params.piiSkippedCount,
+        filtered_hallucination_count: 0,
+        error_message: params.errorMessage,
+        job_id: null,
+        started_at: ctx.startedAt,
+        finished_at: params.finishedAt,
+      },
+      params.auditEntry,
+      retentionDays,
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function auditFailure(ctx: OnDemandAuditContext): ContextLayerSummary {
+  return buildContextLayerSummaryPayload({
+    passageId: ctx.passageId,
+    citation: ctx.citation,
+    contentHash: ctx.source.contentHash,
+    excerpt: ctx.source.excerpt,
+    status: "failed",
+    l0: null,
+    l1Facts: [],
+    modelId: ctx.slot.model,
+    promptVer: ctx.promptVer,
+    updatedAt: null,
+    errorMessage: "summary_audit_failed",
+    retryable: true,
+    detailLevel: "l1",
+  });
 }
 
 export function recordOnDemandSuccess(
@@ -85,23 +111,7 @@ export function recordOnDemandSuccess(
   },
 ): ContextLayerSummary {
   const now = new Date().toISOString();
-  deps.summaryOps!.upsertSummary({
-    passageId: ctx.passageId,
-    documentId: ctx.citation.document_id,
-    contentHash: ctx.source.contentHash,
-    passageHash: ctx.citation.passage_hash,
-    startLine: ctx.citation.start_line,
-    endLine: ctx.citation.end_line,
-    modelId: ctx.slot.model,
-    promptVer: ctx.promptVer,
-    piiPolicyHash: ctx.piiPolicyHash,
-    l0Text: params.l0,
-    l1Facts: params.l1Facts,
-    status: "ready",
-    errorMessage: null,
-    updatedAt: now,
-  });
-  persistRunAndAudit(deps, ctx, {
+  const recorded = persistRunAndAudit(deps, ctx, {
     finishedAt: now,
     runStatus: "completed",
     errorMessage: null,
@@ -125,6 +135,23 @@ export function recordOnDemandSuccess(
           : "按需摘要生成成功",
       duration_ms: params.latencyMs,
     },
+  });
+  if (!recorded) return auditFailure(ctx);
+  deps.summaryOps!.upsertSummary({
+    passageId: ctx.passageId,
+    documentId: ctx.citation.document_id,
+    contentHash: ctx.source.contentHash,
+    passageHash: ctx.citation.passage_hash,
+    startLine: ctx.citation.start_line,
+    endLine: ctx.citation.end_line,
+    modelId: ctx.slot.model,
+    promptVer: ctx.promptVer,
+    piiPolicyHash: ctx.piiPolicyHash,
+    l0Text: params.l0,
+    l1Facts: params.l1Facts,
+    status: "ready",
+    errorMessage: null,
+    updatedAt: now,
   });
   return buildContextLayerSummaryPayload({
     passageId: ctx.passageId,
@@ -165,23 +192,7 @@ export function recordOnDemandFailure(
 ): ContextLayerSummary {
   const now = new Date().toISOString();
   if (deps.isWritable()) {
-    deps.summaryOps!.upsertSummary({
-      passageId: ctx.passageId,
-      documentId: ctx.citation.document_id,
-      contentHash: ctx.source.contentHash,
-      passageHash: ctx.citation.passage_hash,
-      startLine: ctx.citation.start_line,
-      endLine: ctx.citation.end_line,
-      modelId: ctx.slot.model,
-      promptVer: ctx.promptVer,
-      piiPolicyHash: ctx.piiPolicyHash,
-      l0Text: "",
-      l1Facts: [],
-      status: "failed",
-      errorMessage: params.errorCode,
-      updatedAt: now,
-    });
-    persistRunAndAudit(deps, ctx, {
+    const recorded = persistRunAndAudit(deps, ctx, {
       finishedAt: now,
       runStatus: params.runStatus,
       errorMessage: params.errorCode,
@@ -203,6 +214,25 @@ export function recordOnDemandFailure(
         duration_ms: params.durationMs ?? Math.max(0, Date.now() - ctx.startedMs),
       },
     });
+    if (!recorded && params.retryable) return auditFailure(ctx);
+    if (recorded) {
+      deps.summaryOps!.upsertSummary({
+        passageId: ctx.passageId,
+        documentId: ctx.citation.document_id,
+        contentHash: ctx.source.contentHash,
+        passageHash: ctx.citation.passage_hash,
+        startLine: ctx.citation.start_line,
+        endLine: ctx.citation.end_line,
+        modelId: ctx.slot.model,
+        promptVer: ctx.promptVer,
+        piiPolicyHash: ctx.piiPolicyHash,
+        l0Text: "",
+        l1Facts: [],
+        status: "failed",
+        errorMessage: params.errorCode,
+        updatedAt: now,
+      });
+    }
   }
   return buildContextLayerSummaryPayload({
     passageId: ctx.passageId,

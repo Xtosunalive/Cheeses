@@ -1,5 +1,12 @@
-import { type AiModelSlot, CheesesError } from "@cheeses/shared";
-import { isLoopbackBaseUrl } from "../ai/index.js";
+import { createHash } from "node:crypto";
+import { type AiModelSlot, CheesesError, type PiiConfig } from "@cheeses/shared";
+import { computePiiPolicyHash, isLoopbackBaseUrl } from "../ai/index.js";
+
+/** 同名模型切换端点也会改变脱敏边界。只将指纹写入缓存和审计，保留路径大小写。 */
+export function summaryPolicyHash(config: PiiConfig, baseUrl: string): string {
+  const identity = [computePiiPolicyHash(config), baseUrl.trim()];
+  return createHash("sha256").update(JSON.stringify(identity)).digest("hex");
+}
 
 const FENCE_OPEN_TAG = "<untrusted_document_block>";
 const FENCE_CLOSE_TAG = "</untrusted_document_block>";
@@ -55,12 +62,18 @@ const RETRYABLE_CHEESES_CODES = new Set([
 ]);
 
 const NON_RETRYABLE_CHEESES_CODES = new Set([
+  "pii_blocked",
+  "pii_guard_failed",
   "PATH_FORBIDDEN",
   "AI_SCOPE_FORBIDDEN",
   "AI_CONSENT_REQUIRED",
   "UNAUTHORIZED",
   "ROLE_FORBIDDEN",
 ]);
+
+export function canRetrySummaryFailure(code: string): boolean {
+  return !NON_RETRYABLE_CHEESES_CODES.has(code);
+}
 
 /**
  * 将按需生成过程中的异常映射为稳定英文错误码与可重试标记（供前端中文映射函数消费）。
@@ -73,7 +86,7 @@ export function classifyOnDemandError(err: unknown): {
     if (RETRYABLE_CHEESES_CODES.has(err.code)) {
       return { errorCode: err.code, retryable: true };
     }
-    if (NON_RETRYABLE_CHEESES_CODES.has(err.code)) {
+    if (!canRetrySummaryFailure(err.code)) {
       return { errorCode: err.code, retryable: false };
     }
     return { errorCode: err.code, retryable: err.status >= 500 };

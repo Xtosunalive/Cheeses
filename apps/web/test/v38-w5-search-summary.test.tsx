@@ -466,6 +466,7 @@ describe("v3.8–v3.10 W3 搜索路由标识、向量降级提示与按需 AI �
           l1_facts: [],
           citations: [],
           error_message: "上游模型超时",
+          retryable: true,
         }),
       )
       .mockResolvedValueOnce(makeSummary({ passage_id: "p-fail", status: "ready" }));
@@ -587,6 +588,7 @@ describe("v3.8–v3.10 W3 搜索路由标识、向量降级提示与按需 AI �
           l1_facts: [],
           citations: [],
           error_message: raw,
+          retryable: !raw.startsWith("pii_"),
         }),
       );
       const user = userEvent.setup();
@@ -596,6 +598,8 @@ describe("v3.8–v3.10 W3 搜索路由标识、向量降级提示与按需 AI �
       const alert = await screen.findByTestId(`passage-summary-failed-p-err-${raw}`);
       const text = alert.textContent ?? "";
       expect(text).toContain(expected);
+      const retry = screen.queryByTestId(`passage-summary-retry-failed-p-err-${raw}`);
+      expect(Boolean(retry)).toBe(!raw.startsWith("pii_"));
       expect(text).not.toMatch(/[a-z]+_[a-z_]+|[A-Z]{2,}_[A-Z_]+/);
       expect(text).not.toContain("后台摘要队列");
       expect(text).not.toContain("摘要许可");

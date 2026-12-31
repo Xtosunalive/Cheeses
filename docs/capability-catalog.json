@@ -699,7 +699,7 @@
     },
     {
       "id": "context.layers",
-      "name": "原段 L0/L1/L2 上下文分层摘要与后台增量队列",
+      "name": "原段 L0/L1/L2 按需摘要与缓存",
       "status": "implemented",
       "domain": "summary",
       "requirements": [
@@ -739,6 +739,7 @@
       ],
       "tests": [
         "apps/server/test/domains/summary-pure.test.ts",
+        "apps/server/test/domains/summary/summary-ondemand.test.ts",
         "apps/server/test/api/v38-w3-summary-routes.test.ts"
       ],
       "contracts": [
@@ -748,7 +749,7 @@
       ],
       "invariants": [
         "未授权与不存在原段绝不越权泄漏摘要或触发模型",
-        "后台增量摘要仅在 Owner 显式许可与配置模型后按实扫增量运行",
+        "按需摘要按库、原段、内容、模型端点和隐私策略隔离并发与缓存",
         "行号锚定真身校验失败或缓存指纹漂移即实时失效"
       ],
       "depends_on": [

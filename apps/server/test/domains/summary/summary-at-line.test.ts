@@ -12,7 +12,7 @@ import { closeSqliteHandlesInDir, createTempVault } from "../../../../../vitest.
 import { createApp } from "../../../src/app.js";
 import { rmSyncWithRetry } from "../../../src/core/fs-retry.js";
 import { VectorsSummaryOps } from "../../../src/core/vectors-summary-ops.js";
-import { computePiiPolicyHash } from "../../../src/domains/ai/index.js";
+import { summaryPolicyHash } from "../../../src/domains/summary/summary-ondemand-pure.js";
 import { SUMMARY_PROMPT_VERSION } from "../../../src/domains/summary/summary-pure.js";
 
 const BOOTSTRAP_TOKEN = "v39-w3-summary-at-line-bootstrap";
@@ -149,7 +149,10 @@ async function setupRequiredSummaryApp() {
   )!;
 
   const summaryOps = new VectorsSummaryOps(services.vectors);
-  const piiPolicyHash = computePiiPolicyHash(services.localSecurity.getPiiConfig());
+  const piiPolicyHash = summaryPolicyHash(
+    services.localSecurity.getPiiConfig(),
+    "http://127.0.0.1:11434/v1",
+  );
   summaryOps.upsertSummary({
     passageId: publicFirstPassage.passage_id,
     documentId: publicDoc.document.id,
@@ -461,7 +464,10 @@ describe("v3.9 W3 summary-at-line & pending draft_summary L0 prefill", () => {
 it("reports stale document summaries from the real passage cache", async () => {
   const { app, services, ownerCookie, publicFirstPassage, summaryOps } =
     await setupRequiredSummaryApp();
-  const piiPolicyHash = computePiiPolicyHash(services.localSecurity.getPiiConfig());
+  const piiPolicyHash = summaryPolicyHash(
+    services.localSecurity.getPiiConfig(),
+    "http://127.0.0.1:11434/v1",
+  );
   const activePassages = new Map(
     Array.from(services.store.passages?.iterateAll() ?? [], (passage) => [
       passage.passage_id,

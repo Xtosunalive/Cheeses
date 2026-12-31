@@ -219,7 +219,7 @@ export interface ReadModelStore {
 
   /** 批量删除 pending 候选（单事务）。 */
   removePendingsWithCascade(pendingKeys: readonly string[]): void;
-  insertAiRun(run: NewAiRunRow): void;
+  insertAiRun(run: NewAiRunRow, audit?: NewAiAuditLog, retentionDays?: number): void;
   getLatestCompletedRun(taskType: string): AiRun | null;
   updateAiRunStatus(
     runId: string,

@@ -178,14 +178,16 @@ function SummaryBodyContent({
         title={retryAlert.title}
         data-testid={retryAlert.alertTestId}
         action={
-          <Button
-            size="small"
-            loading={loading}
-            onClick={onRegenerate}
-            data-testid={retryAlert.btnTestId}
-          >
-            重试
-          </Button>
+          errorMessage || data?.retryable === true ? (
+            <Button
+              size="small"
+              loading={loading}
+              onClick={onRegenerate}
+              data-testid={retryAlert.btnTestId}
+            >
+              重试
+            </Button>
+          ) : undefined
         }
       />
     );

@@ -7,11 +7,14 @@ import type { VectorsSummaryOps } from "../../core/vectors-summary-ops.js";
 import {
   type PiiGuard,
   type callChatCompletion,
-  computePiiPolicyHash,
   resolveEffectiveModelConfig,
 } from "../ai/index.js";
 import { resolveVerifiedPassageContext } from "./summary-ground-truth.js";
-import { buildSummaryInFlightKey, isChatSlotReadyForOnDemand } from "./summary-ondemand-pure.js";
+import {
+  buildSummaryInFlightKey,
+  isChatSlotReadyForOnDemand,
+  summaryPolicyHash,
+} from "./summary-ondemand-pure.js";
 import { runOnDemandGeneration } from "./summary-ondemand-runner.js";
 import {
   buildOnDemandStatusPayload,
@@ -154,7 +157,7 @@ export class SummaryOnDemandService {
       });
     }
 
-    const piiPolicyHash = computePiiPolicyHash(this.deps.localSecurity.getPiiConfig());
+    const piiPolicyHash = summaryPolicyHash(this.deps.localSecurity.getPiiConfig(), slot.base_url);
     if (!force) {
       const cached = findFreshCachedSummaryPayload({
         summaryOps: this.deps.summaryOps,
