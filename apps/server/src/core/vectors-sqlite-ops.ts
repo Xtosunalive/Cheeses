@@ -1,9 +1,8 @@
-import fs from "node:fs";
-import Database from "better-sqlite3";
+import type Database from "better-sqlite3";
 import { getVaultRuntimePaths } from "../boot/sandbox.js";
 import { registerTestSqliteHandle } from "./fs-retry.js";
 import { dotProduct, fromVectorBlob, l2Normalize, toVectorBlob } from "./vector-math.js";
-import { VECTORS_DDL_STATEMENTS, VECTORS_SCHEMA_VERSION } from "./vectors-sqlite-schema.js";
+import { openVectorsDatabase } from "./vectors-sqlite-health.js";
 
 const DEFAULT_MIN_VECTOR_SIMILARITY = 0.25;
 
@@ -48,41 +47,18 @@ export class VectorsSqliteEngine {
   }
 
   static open(libraryRealDir: string): VectorsSqliteEngine {
-    const { cheesesDir, vectorsSqlitePath } = getVaultRuntimePaths(libraryRealDir);
-    fs.mkdirSync(cheesesDir, { recursive: true });
-    const db = new Database(vectorsSqlitePath);
-    db.pragma("journal_mode = WAL");
-    db.pragma("synchronous = NORMAL");
-    db.pragma("busy_timeout = 5000");
-    try {
-      db.transaction(() => {
-        for (const ddl of VECTORS_DDL_STATEMENTS) {
-          db.exec(ddl);
-        }
-        db.pragma(`user_version = ${VECTORS_SCHEMA_VERSION}`);
-      })();
-    } catch (error) {
-      db.close();
-      throw error;
-    }
-    return new VectorsSqliteEngine(vectorsSqlitePath, db);
+    const { vectorsSqlitePath } = getVaultRuntimePaths(libraryRealDir);
+    return new VectorsSqliteEngine(
+      vectorsSqlitePath,
+      openVectorsDatabase(vectorsSqlitePath, false),
+    );
   }
 
-  /**
-   * 仅供 MCP stdio 等纯只读入口使用：文件不存在返回 `null`（绝不创建库文件），
-   * 存在时以 SQLite `readonly: true` 打开（物理零写副作用）。
-   */
+  /** MCP stdio 只读打开；缺失或损坏时按无向量库降级，由可写服务负责恢复。 */
   static openReadOnly(libraryRealDir: string): VectorsSqliteEngine | null {
     const { vectorsSqlitePath } = getVaultRuntimePaths(libraryRealDir);
-    if (!fs.existsSync(vectorsSqlitePath)) return null;
-    const db = new Database(vectorsSqlitePath, { readonly: true, fileMustExist: true });
-    try {
-      db.pragma("busy_timeout = 5000");
-    } catch (error) {
-      db.close();
-      throw error;
-    }
-    return new VectorsSqliteEngine(vectorsSqlitePath, db);
+    const db = openVectorsDatabase(vectorsSqlitePath, true);
+    return db ? new VectorsSqliteEngine(vectorsSqlitePath, db) : null;
   }
 
   get db(): Database.Database {
