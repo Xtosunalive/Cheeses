@@ -16,6 +16,7 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useState,
 } from "react";
 
 const FALLBACK_LOCAL_STATUS: AuthStatusResponse = {
@@ -54,26 +55,48 @@ export interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+function sameSession(previous: AuthStatusResponse, next: AuthStatusResponse) {
+  return (
+    previous.authenticated === next.authenticated &&
+    previous.account?.account_id === next.account?.account_id &&
+    previous.user?.user_id === next.user?.user_id
+  );
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
+  const [sessionVersion, setSessionVersion] = useState(0);
   const hasAuthEndpoint = typeof apiClient.getAuthStatus === "function";
+
+  const resetSessionQueries = useCallback(
+    (cancelAuth = true) => {
+      // 同库换号也要终止旧会话的批量写入，并丢弃尚未返回的可见范围查询。
+      bumpLibraryGeneration();
+      if (cancelAuth) void queryClient.cancelQueries({ queryKey: queryKeys.authStatus });
+      queryClient.removeQueries({
+        predicate: (query) => query.queryKey[0] !== queryKeys.authStatus[0],
+      });
+    },
+    [queryClient],
+  );
 
   const statusQuery = useQuery({
     queryKey: queryKeys.authStatus,
-    queryFn: () => apiClient.getAuthStatus(),
+    queryFn: async ({ signal }) => {
+      const next = await apiClient.getAuthStatus();
+      const previous = queryClient.getQueryData<AuthStatusResponse>(queryKeys.authStatus);
+      // 其他标签页可能直接换号。发布新身份前终止旧任务，保留当前认证查询。
+      if (!signal.aborted && previous && !sameSession(previous, next)) {
+        resetSessionQueries(false);
+        setSessionVersion((version) => version + 1);
+      }
+      return next;
+    },
     enabled: hasAuthEndpoint,
     retry: false,
     staleTime: 30_000,
+    refetchOnWindowFocus: (query) => (query.state.data?.auth_mode === "required" ? "always" : true),
   });
-
-  const resetSessionQueries = useCallback(() => {
-    // 同库换号也要终止旧会话的批量写入，并丢弃尚未返回的可见范围查询。
-    bumpLibraryGeneration();
-    void queryClient.cancelQueries({ queryKey: queryKeys.authStatus });
-    queryClient.removeQueries({
-      predicate: (query) => query.queryKey[0] !== queryKeys.authStatus[0],
-    });
-  }, [queryClient]);
 
   const refetchRef = useRef(statusQuery.refetch);
   refetchRef.current = statusQuery.refetch;
@@ -158,7 +181,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [hasAuthEndpoint, statusQuery, loginMutation, bootstrapMutation, logoutMutation],
   );
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider key={sessionVersion} value={value}>
+      {children}
+    </AuthContext.Provider>
+  );
 }
 
 export function useAuth(): AuthContextValue {

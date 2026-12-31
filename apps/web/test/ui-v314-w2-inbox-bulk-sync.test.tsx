@@ -326,6 +326,71 @@ describe("v3.14 W2 (#274) inbox bulk sync (UI-R5-02~05)", () => {
     expect(apiClient.listConcepts).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["running", "done"])(
+    "resets %s sync when auth refresh switches account directly",
+    async (phase) => {
+      const user = userEvent.setup();
+      const qc = createInteractiveQueryClient();
+      let accountId = "A";
+      vi.mocked(apiClient.getAuthStatus).mockImplementation(
+        async () =>
+          ({
+            auth_mode: "required",
+            authenticated: true,
+            account: { account_id: accountId },
+            user: { user_id: accountId },
+            steward_domain_ids: [],
+          }) as never,
+      );
+      function Session() {
+        const { status } = useAuth();
+        if (!status) return null;
+        return (
+          <section>
+            <span>{status.account?.account_id}</span>
+            <InboxBulkSyncControl onGoToReview={vi.fn()} />
+          </section>
+        );
+      }
+      render(
+        <AntApp>
+          <QueryClientProvider client={qc}>
+            <AuthProvider>
+              <Session />
+            </AuthProvider>
+          </QueryClientProvider>
+        </AntApp>,
+      );
+      await screen.findByText("A");
+      let release!: () => void;
+      const paused = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      if (phase === "running")
+        vi.mocked(apiClient.acknowledgeDocument).mockImplementationOnce(async () => {
+          await paused;
+          return { document: {} } as never;
+        });
+      await openConfirm(user);
+      await user.click(screen.getByRole("button", { name: /确认同步/ }));
+      if (phase === "running") await screen.findByTestId("inbox-sync-progress");
+      else await screen.findByText("2 条引用待核对");
+      accountId = "B";
+      await act(async () => {
+        await qc.refetchQueries({ queryKey: queryKeys.authStatus });
+      });
+      await screen.findByText("B");
+      await act(async () => {
+        release();
+        await paused;
+      });
+      expect(screen.queryByTestId("inbox-sync-progress")).toBeNull();
+      expect(screen.queryByTestId("inbox-sync-result")).toBeNull();
+      expect(qc.getQueryState(queryKeys.concepts({ status: "all" }))).toBeUndefined();
+      expect(apiClient.acknowledgeDocument).toHaveBeenCalledTimes(phase === "running" ? 1 : 3);
+    },
+  );
+
   it("stops continuation and discards stale results when the library changes mid-run", async () => {
     const user = userEvent.setup();
     renderControl();
