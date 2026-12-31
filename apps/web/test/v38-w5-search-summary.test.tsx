@@ -734,4 +734,67 @@ describe("v3.8–v3.10 W3 搜索路由标识、向量降级提示与按需 AI �
     expect(dots).toHaveLength(2);
     expect(dots[1]?.style.backgroundColor).toBe(leftDotReady);
   });
+
+  it("restores shared summary dot when an in-flight request is aborted on unmount or collapse during regenerate (#314)", async () => {
+    const slowFirst = deferred<ContextLayerSummary>();
+    const slowRegen = deferred<ContextLayerSummary>();
+    vi.mocked(v38ApiClient.generatePassageSummary)
+      .mockReturnValueOnce(slowFirst.promise)
+      .mockResolvedValueOnce(
+        makeSummary({ passage_id: "p-abort-regen", status: "ready", l0: "已就绪摘要" }),
+      )
+      .mockReturnValueOnce(slowRegen.promise);
+
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <div>
+        <div data-testid="left-host">
+          <PassageSummaryCollapse passageId="p-abort-unmount" onOpenDocument={vi.fn()} />
+        </div>
+        <div data-testid="right-host">
+          <PassageSummaryCollapse passageId="p-abort-unmount" onOpenDocument={vi.fn()} />
+        </div>
+      </div>,
+    );
+
+    const initialColor = screen.getAllByTestId("passage-summary-dot-p-abort-unmount")[0]!.style
+      .backgroundColor;
+    // 右栏发起首次生成，两栏圆点变为生成中；卸载右栏后左栏必须恢复初始灰点而非滞留琥珀色
+    await user.click(screen.getAllByTestId("passage-summary-trigger-p-abort-unmount")[1]!);
+    await waitFor(() => {
+      expect(
+        screen.getAllByTestId("passage-summary-dot-p-abort-unmount")[0]!.style.backgroundColor,
+      ).not.toBe(initialColor);
+    });
+    rerender(
+      <div>
+        <div data-testid="left-host">
+          <PassageSummaryCollapse passageId="p-abort-unmount" onOpenDocument={vi.fn()} />
+        </div>
+      </div>,
+    );
+    expect(screen.getByTestId("passage-summary-dot-p-abort-unmount").style.backgroundColor).toBe(
+      initialColor,
+    );
+
+    // 已就绪状态下点「重新生成」，中途收起必须恢复为 ready 绿点而非滞留琥珀色
+    rerender(<PassageSummaryCollapse passageId="p-abort-regen" onOpenDocument={vi.fn()} />);
+    const regenTrigger = screen.getByTestId("passage-summary-trigger-p-abort-regen");
+    await user.click(regenTrigger);
+    await waitFor(() => {
+      expect(screen.getByTestId("passage-summary-ready-p-abort-regen")).toBeTruthy();
+    });
+    const readyColor = screen.getByTestId("passage-summary-dot-p-abort-regen").style
+      .backgroundColor;
+    await user.click(screen.getByTestId("passage-summary-regenerate-p-abort-regen"));
+    await waitFor(() => {
+      expect(
+        screen.getByTestId("passage-summary-dot-p-abort-regen").style.backgroundColor,
+      ).not.toBe(readyColor);
+    });
+    await user.click(regenTrigger);
+    expect(screen.getByTestId("passage-summary-dot-p-abort-regen").style.backgroundColor).toBe(
+      readyColor,
+    );
+  });
 });

@@ -232,16 +232,21 @@ export function PassageSummaryCollapse({ passageId, onOpenDocument }: PassageSum
   const requestSeqRef = useRef(0);
   const controllerRef = useRef<AbortController | null>(null);
   const activeKeyRef = useRef(targetKey);
+  const settledDotRef = useRef<DotState>(null);
   activeKeyRef.current = targetKey;
 
-  const abortInFlight = useCallback(() => {
+  const abortInFlight = useCallback((restoreKey?: string) => {
+    const hadInFlight = controllerRef.current !== null;
     controllerRef.current?.abort();
     controllerRef.current = null;
     requestSeqRef.current += 1;
+    if (hadInFlight && restoreKey && getPassageSummaryDot(restoreKey) === "generating") {
+      setPassageSummaryDot(restoreKey, settledDotRef.current);
+    }
   }, []);
 
   useEffect(() => {
-    void targetKey;
+    const keyForEffect = targetKey;
     abortInFlight();
     setExpanded(false);
     setHasExpanded(false);
@@ -249,12 +254,16 @@ export function PassageSummaryCollapse({ passageId, onOpenDocument }: PassageSum
     setData(null);
     setErrorMessage(null);
     return () => {
-      abortInFlight();
+      abortInFlight(keyForEffect);
     };
   }, [targetKey, abortInFlight]);
 
   const runGenerate = useCallback(
     (force: boolean) => {
+      const currentDot = getPassageSummaryDot(targetKey);
+      if (currentDot !== "generating") {
+        settledDotRef.current = currentDot;
+      }
       abortInFlight();
       const seq = requestSeqRef.current;
       const controller = new AbortController();
@@ -321,11 +330,8 @@ export function PassageSummaryCollapse({ passageId, onOpenDocument }: PassageSum
       setErrorMessage(null);
       runGenerate(false);
     } else {
-      abortInFlight();
+      abortInFlight(targetKey);
       setLoading(false);
-      if (data === null && errorMessage === null && dotState === "generating") {
-        setPassageSummaryDot(targetKey, null);
-      }
     }
   };
 
