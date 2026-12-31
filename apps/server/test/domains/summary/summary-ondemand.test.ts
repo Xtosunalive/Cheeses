@@ -675,6 +675,59 @@ describe("SummaryOnDemandService", () => {
     },
   );
 
+  it.each(["readonly", "rejected"])(
+    "reports cache failure (%s) without losing model audit or privacy denial",
+    async (mode) => {
+      const { runtime, summaryOps, publicPassage } = await setupOnDemandFixture();
+      const { store, ai, localSecurity, vectors } = runtime.services;
+      const chatMock = vi.fn().mockResolvedValue(mockSummaryReply("摘要"));
+      const service = new SummaryOnDemandService({
+        summaryOps,
+        store,
+        localSecurity,
+        piiGuard: ai.piiGuard,
+        libraryRealDir: runtime.libraryRealDir,
+        libraryId: "test",
+        chatCompletion: chatMock,
+      });
+      const generate = () =>
+        service.generatePassageSummary(publicPassage.passage_id, LOCAL_OWNER_AUTH_CONTEXT);
+      const write = vi.spyOn(summaryOps, "upsertSummary");
+      if (mode === "readonly") vectors.db.pragma("query_only = ON");
+      else write.mockReturnValue(false);
+      try {
+        expect(await generate()).toMatchObject({
+          status: "failed",
+          retryable: true,
+          error_message: "summary_cache_failed",
+        });
+        expect(store.getLatestAiRun()).toMatchObject({
+          status: "failed",
+          error_message: "summary_cache_failed",
+        });
+        expect(store.listRecentAuditLogs(10)).toContainEqual(
+          expect.objectContaining({ operation: "summary_ondemand", status: "ok" }),
+        );
+        localSecurity.updatePiiSettings({ enabled_for_cloud: true, mode: "skip_document" });
+        expect(await generate()).toMatchObject({
+          status: "failed",
+          retryable: false,
+          error_message: "pii_blocked",
+        });
+        expect(store.getLatestAiRun()?.status).toBe("skipped_pii");
+        expect(summaryOps.getLatestSummaryForPassage(publicPassage.passage_id)).toBeNull();
+        expect(chatMock).toHaveBeenCalledTimes(1);
+      } finally {
+        write.mockRestore();
+        vectors.db.pragma("query_only = OFF");
+      }
+      localSecurity.updatePiiSettings({ enabled_for_cloud: false, mode: "skip_document" });
+      expect((await generate()).status).toBe("ready");
+      expect((await generate()).status).toBe("ready");
+      expect(chatMock).toHaveBeenCalledTimes(2);
+    },
+  );
+
   it("rolls back the run on audit failure, keeps the cache empty and allows retry", async () => {
     const { runtime, summaryOps, publicPassage } = await setupOnDemandFixture();
     const { store, ai, localSecurity } = runtime.services;
@@ -703,6 +756,14 @@ describe("SummaryOnDemandService", () => {
       });
       expect(store.getLatestAiRun()).toEqual(before);
       expect(summaryOps.getLatestSummaryForPassage(publicPassage.passage_id)).toBeNull();
+      localSecurity.updatePiiSettings({ enabled_for_cloud: true, mode: "skip_document" });
+      expect(await generate()).toMatchObject({
+        status: "failed",
+        retryable: false,
+        error_message: "pii_blocked",
+      });
+      expect(store.getLatestAiRun()).toEqual(before);
+      localSecurity.updatePiiSettings({ enabled_for_cloud: false, mode: "skip_document" });
       db.exec("DROP TRIGGER fail_audit");
       expect((await generate()).status).toBe("ready");
       expect(chatMock).toHaveBeenCalledTimes(2);

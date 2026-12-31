@@ -13,6 +13,7 @@ const SUMMARY_ERROR_LABELS: Record<string, string> = {
   pii_guard_failed: "隐私脱敏检查异常，已暂停该原段摘要生成",
   source_mismatch: "原文已发生变动，请先重新扫描后再重试",
   summary_generation_failed: "摘要生成失败，请检查「设置 → 模型与索引」中的对话模型配置后重试",
+  summary_cache_failed: "无法保存摘要缓存，请检查本地存储后重试",
   summary_audit_failed: "无法保存摘要运行记录，请检查本地存储后重试",
   summary_job_error: "摘要生成执行异常，请重试",
   user_paused: "已暂停，已生成的摘要已保留，可随时重新生成",

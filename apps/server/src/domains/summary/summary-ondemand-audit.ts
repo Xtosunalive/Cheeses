@@ -9,7 +9,7 @@ import type {
 } from "@cheeses/shared";
 import type { LocalSecurityManager } from "../../core/local-security.js";
 import type { ReadModelStore } from "../../core/read-model.js";
-import type { VectorsSummaryOps } from "../../core/vectors-summary-ops.js";
+import type { PassageSummaryUpsert, VectorsSummaryOps } from "../../core/vectors-summary-ops.js";
 import type { VerifiedPassageSource } from "./summary-ground-truth.js";
 import { buildContextLayerSummaryPayload } from "./summary-pure.js";
 
@@ -43,7 +43,8 @@ function persistRunAndAudit(
     readonly piiSkippedCount: number;
     readonly auditEntry: NewAiAuditLog;
   },
-): boolean {
+): string | null {
+  const runId = crypto.randomUUID();
   let retentionDays: number | undefined;
   try {
     retentionDays = deps.localSecurity.getAuditRetentionDays();
@@ -53,7 +54,7 @@ function persistRunAndAudit(
   try {
     deps.store.insertAiRun(
       {
-        run_id: crypto.randomUUID(),
+        run_id: runId,
         idempotency_key: `summary_ondemand:${ctx.flightKey}:${ctx.startedAt}`,
         task_type: "chat",
         status: params.runStatus,
@@ -70,13 +71,38 @@ function persistRunAndAudit(
       params.auditEntry,
       retentionDays,
     );
-    return true;
+    return runId;
+  } catch {
+    return null;
+  }
+}
+
+function saveSummary(
+  deps: OnDemandAuditStore,
+  ctx: OnDemandAuditContext,
+  entry: Pick<PassageSummaryUpsert, "status" | "l0Text" | "l1Facts" | "errorMessage" | "updatedAt">,
+): boolean {
+  try {
+    return (
+      deps.summaryOps?.upsertSummary({
+        passageId: ctx.passageId,
+        documentId: ctx.citation.document_id,
+        contentHash: ctx.source.contentHash,
+        passageHash: ctx.citation.passage_hash,
+        startLine: ctx.citation.start_line,
+        endLine: ctx.citation.end_line,
+        modelId: ctx.slot.model,
+        promptVer: ctx.promptVer,
+        piiPolicyHash: ctx.piiPolicyHash,
+        ...entry,
+      }) ?? false
+    );
   } catch {
     return false;
   }
 }
 
-function auditFailure(ctx: OnDemandAuditContext): ContextLayerSummary {
+function storageFailure(ctx: OnDemandAuditContext, errorMessage: string): ContextLayerSummary {
   return buildContextLayerSummaryPayload({
     passageId: ctx.passageId,
     citation: ctx.citation,
@@ -88,7 +114,7 @@ function auditFailure(ctx: OnDemandAuditContext): ContextLayerSummary {
     modelId: ctx.slot.model,
     promptVer: ctx.promptVer,
     updatedAt: null,
-    errorMessage: "summary_audit_failed",
+    errorMessage,
     retryable: true,
     detailLevel: "l1",
   });
@@ -111,7 +137,7 @@ export function recordOnDemandSuccess(
   },
 ): ContextLayerSummary {
   const now = new Date().toISOString();
-  const recorded = persistRunAndAudit(deps, ctx, {
+  const runId = persistRunAndAudit(deps, ctx, {
     finishedAt: now,
     runStatus: "completed",
     errorMessage: null,
@@ -136,23 +162,19 @@ export function recordOnDemandSuccess(
       duration_ms: params.latencyMs,
     },
   });
-  if (!recorded) return auditFailure(ctx);
-  deps.summaryOps!.upsertSummary({
-    passageId: ctx.passageId,
-    documentId: ctx.citation.document_id,
-    contentHash: ctx.source.contentHash,
-    passageHash: ctx.citation.passage_hash,
-    startLine: ctx.citation.start_line,
-    endLine: ctx.citation.end_line,
-    modelId: ctx.slot.model,
-    promptVer: ctx.promptVer,
-    piiPolicyHash: ctx.piiPolicyHash,
+  if (!runId) return storageFailure(ctx, "summary_audit_failed");
+  const saved = saveSummary(deps, ctx, {
     l0Text: params.l0,
     l1Facts: params.l1Facts,
     status: "ready",
     errorMessage: null,
     updatedAt: now,
   });
+  if (!saved) {
+    // 模型调用确实成功，保留调用审计；本次摘要运行因缓存写入失败而终止。
+    deps.store.updateAiRunStatus(runId, { status: "failed", errorMessage: "summary_cache_failed" });
+    return storageFailure(ctx, "summary_cache_failed");
+  }
   return buildContextLayerSummaryPayload({
     passageId: ctx.passageId,
     citation: ctx.citation,
@@ -192,7 +214,7 @@ export function recordOnDemandFailure(
 ): ContextLayerSummary {
   const now = new Date().toISOString();
   if (deps.isWritable()) {
-    const recorded = persistRunAndAudit(deps, ctx, {
+    const runId = persistRunAndAudit(deps, ctx, {
       finishedAt: now,
       runStatus: params.runStatus,
       errorMessage: params.errorCode,
@@ -214,18 +236,10 @@ export function recordOnDemandFailure(
         duration_ms: params.durationMs ?? Math.max(0, Date.now() - ctx.startedMs),
       },
     });
-    if (!recorded && params.retryable) return auditFailure(ctx);
-    if (recorded) {
-      deps.summaryOps!.upsertSummary({
-        passageId: ctx.passageId,
-        documentId: ctx.citation.document_id,
-        contentHash: ctx.source.contentHash,
-        passageHash: ctx.citation.passage_hash,
-        startLine: ctx.citation.start_line,
-        endLine: ctx.citation.end_line,
-        modelId: ctx.slot.model,
-        promptVer: ctx.promptVer,
-        piiPolicyHash: ctx.piiPolicyHash,
+    if (!runId && params.retryable) return storageFailure(ctx, "summary_audit_failed");
+    // 失败缓存仅用于展示。即使缓存拒写，仍需保留原始错误和隐私拦截的不可重试语义。
+    if (runId) {
+      saveSummary(deps, ctx, {
         l0Text: "",
         l1Facts: [],
         status: "failed",
