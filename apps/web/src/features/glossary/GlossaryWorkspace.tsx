@@ -279,6 +279,22 @@ export function GlossaryWorkspace({
         open={aliasGlossaryOpen}
         onClose={() => setAliasGlossaryOpen(false)}
         existingConceptNames={certifiedConceptsQuery.data?.items.map((item) => item.name)}
+        conceptAliases={certifiedConceptsQuery.data?.items
+          .filter(
+            (item) =>
+              item.format_status === "valid" &&
+              (item.lifecycle ?? "active") === "active" &&
+              item.aliases.length > 0,
+          )
+          .map((item) => ({ id: item.id, name: item.name, aliases: item.aliases }))}
+        conceptAliasesLoading={certifiedConceptsQuery.isLoading}
+        conceptAliasesFetching={certifiedConceptsQuery.isFetching}
+        conceptAliasesError={certifiedConceptsQuery.isError ? certifiedConceptsQuery.error : null}
+        onRefreshConcepts={() => void certifiedConceptsQuery.refetch()}
+        onOpenConcept={(conceptId) => {
+          setAliasGlossaryOpen(false);
+          onOpenCertified(conceptId);
+        }}
       />
 
       <Drawer

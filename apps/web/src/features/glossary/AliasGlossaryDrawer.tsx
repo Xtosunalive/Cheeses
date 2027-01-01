@@ -3,26 +3,17 @@ import { ApiClientError, apiClient } from "@/lib/api-client";
 import { useOptionalAuth } from "@/lib/auth-context";
 import { toast } from "@/lib/toast";
 import { clearDirtySession, useDirtySessionRegistration } from "@/lib/unsaved-guard";
-import { type AliasGlossaryEntry, normalizeTerm } from "@cheeses/shared";
+import type { AliasGlossaryEntry } from "@cheeses/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  App as AntApp,
-  Button,
-  Drawer,
-  Empty,
-  Popconfirm,
-  Spin,
-  Table,
-  Tooltip,
-  Typography,
-  theme,
-} from "antd";
-import type { ColumnsType } from "antd/es/table";
-import { Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { App as AntApp, Button, Drawer, Empty, Segmented, Spin, Tooltip, Typography } from "antd";
+import { Plus, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   type AliasGlossaryDraft,
   AliasGlossaryInlineForm,
+  AliasGlossaryTable,
+  type ConceptAliasSummaryItem,
+  ConceptAliasesReadOnlyTable,
   EMPTY_ALIAS_GLOSSARY_DRAFT,
 } from "./AliasGlossaryInlineForm";
 
@@ -30,6 +21,12 @@ export interface AliasGlossaryDrawerProps {
   open: boolean;
   onClose: () => void;
   existingConceptNames?: readonly string[];
+  conceptAliases?: readonly ConceptAliasSummaryItem[];
+  conceptAliasesLoading?: boolean;
+  conceptAliasesFetching?: boolean;
+  conceptAliasesError?: unknown;
+  onRefreshConcepts?: () => void;
+  onOpenConcept?: (conceptId: string) => void;
 }
 
 /**
@@ -42,14 +39,20 @@ export function AliasGlossaryDrawer({
   open,
   onClose,
   existingConceptNames,
+  conceptAliases = [],
+  conceptAliasesLoading = false,
+  conceptAliasesFetching = false,
+  conceptAliasesError = null,
+  onRefreshConcepts,
+  onOpenConcept,
 }: AliasGlossaryDrawerProps) {
-  const { token } = theme.useToken();
   const { modal } = AntApp.useApp();
   const queryClient = useQueryClient();
   const auth = useOptionalAuth();
   const isOwner = auth === null ? true : auth.status?.account?.system_role === "owner";
 
   const [sessionNonce, setSessionNonce] = useState(0);
+  const [activeTab, setActiveTab] = useState<"glossary" | "concepts">("glossary");
   const [creating, setCreating] = useState(false);
   const [editingCanonical, setEditingCanonical] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -65,6 +68,7 @@ export function AliasGlossaryDrawer({
   useEffect(() => {
     if (open) {
       setSessionNonce((n) => n + 1);
+      setActiveTab("glossary");
       setCreating(false);
       setEditingCanonical(null);
       setFormError(null);
@@ -129,137 +133,56 @@ export function AliasGlossaryDrawer({
       toast.error(err instanceof ApiClientError ? err.message : "删除别名词典表项失败，请重试。"),
   });
 
-  const requestClose = () => {
+  const confirmDiscardIfDirty = (onProceed: () => void, content: string, okText: string) => {
     if (activeForm && formDirty && !saveMutation.isPending) {
       modal.confirm({
         title: "放弃未保存的修改？",
-        content: "关闭后当前别名词典表项的改动将丢失。",
-        okText: "放弃并关闭",
+        content,
+        okText,
         okType: "danger",
         cancelText: "继续编辑",
         onOk: () => {
           clearDirtySession("alias-glossary-drawer");
-          setFormDirty(false);
-          onClose();
+          resetEditState();
+          onProceed();
         },
       });
       return;
     }
-    onClose();
+    resetEditState();
+    onProceed();
+  };
+
+  const requestClose = () =>
+    confirmDiscardIfDirty(onClose, "关闭后当前别名词典表项的改动将丢失。", "放弃并关闭");
+
+  const requestSwitchTab = (nextTab: "glossary" | "concepts") => {
+    if (nextTab === activeTab) return;
+    confirmDiscardIfDirty(
+      () => setActiveTab(nextTab),
+      "切换页签后当前别名词典表项的改动将丢失。",
+      "放弃并切换",
+    );
+  };
+
+  const requestCreate = () => {
+    if (creating && activeTab === "glossary") return;
+    confirmDiscardIfDirty(
+      () => {
+        setActiveTab("glossary");
+        setCreating(true);
+      },
+      "新建表项后当前未保存的改动将丢失。",
+      "放弃并新建",
+    );
   };
 
   const items: AliasGlossaryEntry[] = glossaryQuery.data?.items ?? [];
-  const existingConceptNameSet = new Set(
-    (existingConceptNames ?? []).map(normalizeTerm).filter(Boolean),
-  );
   const busy = saveMutation.isPending || deleteMutation.isPending;
-
-  const columns: ColumnsType<AliasGlossaryEntry> = [
-    {
-      title: "规范词",
-      dataIndex: "canonical",
-      key: "canonical",
-      render: (canonical: string) => (
-        <div className="min-w-0">
-          <Typography.Text strong ellipsis={{ tooltip: canonical }}>
-            {canonical}
-          </Typography.Text>
-          {existingConceptNameSet.has(normalizeTerm(canonical)) ? (
-            <Typography.Text
-              type="secondary"
-              className="micro block"
-              data-testid={`alias-glossary-concept-overlap-${canonical}`}
-            >
-              已存在同名概念，建议在概念页维护
-            </Typography.Text>
-          ) : null}
-        </div>
-      ),
-    },
-    {
-      title: "别名",
-      dataIndex: "aliases",
-      key: "aliases",
-      render: (aliases: string[]) => (
-        <div className="flex flex-wrap gap-1">
-          {aliases.map((alias) => (
-            <Typography.Text
-              key={alias}
-              className="rounded px-1.5 py-px"
-              style={{
-                background: token.colorFillQuaternary,
-                color: token.colorTextSecondary,
-              }}
-            >
-              {alias}
-            </Typography.Text>
-          ))}
-        </div>
-      ),
-    },
-    {
-      title: "说明",
-      dataIndex: "description",
-      key: "description",
-      render: (description: string | undefined) =>
-        description ? (
-          <Typography.Text type="secondary" ellipsis={{ tooltip: description }}>
-            {description}
-          </Typography.Text>
-        ) : (
-          <Typography.Text type="secondary">—</Typography.Text>
-        ),
-    },
-    ...(isOwner
-      ? [
-          {
-            title: "操作",
-            key: "actions",
-            align: "center" as const,
-            width: 96,
-            render: (_val: unknown, record: AliasGlossaryEntry) => (
-              <div className="flex items-center justify-center gap-1">
-                <Tooltip title={`编辑 ${record.canonical}`} trigger={["hover", "focus"]}>
-                  <Button
-                    type="text"
-                    size="small"
-                    aria-label={`编辑 ${record.canonical}`}
-                    icon={<Pencil />}
-                    disabled={busy}
-                    onClick={() => {
-                      setCreating(false);
-                      setFormError(null);
-                      setEditingCanonical(record.canonical);
-                    }}
-                    data-testid={`btn-edit-alias-glossary-${record.canonical}`}
-                  />
-                </Tooltip>
-                <Popconfirm
-                  title={`确认删除「${record.canonical}」的词典表项？`}
-                  description="删除后该规范词的别名兜底召回立即失效，已写入概念的别名不会被改写。"
-                  okText="确认删除"
-                  cancelText="取消"
-                  okButtonProps={{ danger: true }}
-                  onConfirm={() => deleteMutation.mutate(record.canonical)}
-                >
-                  <Tooltip title={`删除 ${record.canonical}`} trigger={["hover", "focus"]}>
-                    <Button
-                      type="text"
-                      size="small"
-                      danger
-                      aria-label={`删除 ${record.canonical}`}
-                      icon={<Trash2 />}
-                      disabled={busy}
-                      data-testid={`btn-delete-alias-glossary-${record.canonical}`}
-                    />
-                  </Tooltip>
-                </Popconfirm>
-              </div>
-            ),
-          },
-        ]
-      : []),
-  ];
+  const glossaryTabLabel =
+    glossaryQuery.isLoading || glossaryQuery.isError ? "全局词典" : `全局词典 ${items.length}`;
+  const conceptsTabLabel =
+    conceptAliasesLoading || conceptAliasesError ? "来自概念" : `来自概念 ${conceptAliases.length}`;
 
   return (
     <Drawer
@@ -276,8 +199,18 @@ export function AliasGlossaryDrawer({
               size="small"
               aria-label="刷新"
               icon={<RefreshCw aria-hidden="true" />}
-              loading={glossaryQuery.isFetching}
-              onClick={() => void glossaryQuery.refetch()}
+              loading={
+                activeTab === "concepts"
+                  ? conceptAliasesLoading || conceptAliasesFetching
+                  : glossaryQuery.isFetching
+              }
+              onClick={() => {
+                if (activeTab === "concepts") {
+                  onRefreshConcepts?.();
+                } else {
+                  void glossaryQuery.refetch();
+                }
+              }}
               data-testid="btn-refresh-alias-glossary"
             />
           </Tooltip>
@@ -289,11 +222,7 @@ export function AliasGlossaryDrawer({
                 aria-label="登记别名词典表项"
                 icon={<Plus />}
                 disabled={busy}
-                onClick={() => {
-                  setEditingCanonical(null);
-                  setFormError(null);
-                  setCreating(true);
-                }}
+                onClick={requestCreate}
                 data-testid="btn-add-alias-glossary"
               />
             </Tooltip>
@@ -302,10 +231,42 @@ export function AliasGlossaryDrawer({
       }
     >
       <div key={sessionNonce} className="space-y-3" data-testid="alias-glossary-drawer">
-        <Typography.Text type="secondary" className="micro block">
-          仅维护不绑定概念的全局同义映射；已建概念请在概念页「术语」维护别名。
-        </Typography.Text>
-        {glossaryQuery.isLoading ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Segmented
+            size="small"
+            value={activeTab}
+            onChange={(val) => requestSwitchTab(val as "glossary" | "concepts")}
+            options={[
+              { label: glossaryTabLabel, value: "glossary" },
+              { label: conceptsTabLabel, value: "concepts" },
+            ]}
+            data-testid="alias-glossary-tab-segmented"
+          />
+          <Typography.Text type="secondary" className="micro">
+            {activeTab === "glossary"
+              ? "仅维护不绑定概念的全局同义映射；已建概念请在概念页「术语」维护。"
+              : "汇总已确认概念的别名（只读），点击概念名跳至概念页维护。"}
+          </Typography.Text>
+        </div>
+        {activeTab === "concepts" ? (
+          conceptAliasesLoading ? (
+            <div
+              className="flex justify-center py-12"
+              data-testid="alias-glossary-concepts-loading"
+            >
+              <Spin />
+            </div>
+          ) : conceptAliasesError ? (
+            <QueryErrorState
+              error={conceptAliasesError}
+              onRetry={onRefreshConcepts ?? (() => undefined)}
+              compact
+              testId="alias-glossary-concepts-error"
+            />
+          ) : (
+            <ConceptAliasesReadOnlyTable items={conceptAliases} onOpenConcept={onOpenConcept} />
+          )
+        ) : glossaryQuery.isLoading ? (
           <div className="flex justify-center py-12">
             <Spin />
           </div>
@@ -352,24 +313,18 @@ export function AliasGlossaryDrawer({
                 <Empty description="尚未登记别名词典" data-testid="alias-glossary-empty" />
               ) : null
             ) : (
-              <div
-                className="overflow-hidden rounded-lg"
-                style={{ border: `1px solid ${token.colorBorderSecondary}` }}
-              >
-                <Table<AliasGlossaryEntry>
-                  size="small"
-                  rowKey={(record) => record.canonical}
-                  columns={columns}
-                  dataSource={items}
-                  pagination={items.length > 20 ? { pageSize: 20, showSizeChanger: false } : false}
-                  onRow={(record) =>
-                    ({
-                      "data-testid": "alias-glossary-row",
-                      "data-canonical": record.canonical,
-                    }) as React.HTMLAttributes<HTMLTableRowElement>
-                  }
-                />
-              </div>
+              <AliasGlossaryTable
+                items={items}
+                existingConceptNames={existingConceptNames}
+                isOwner={isOwner}
+                busy={busy}
+                onEdit={(canonical) => {
+                  setCreating(false);
+                  setFormError(null);
+                  setEditingCanonical(canonical);
+                }}
+                onDelete={(canonical) => deleteMutation.mutate(canonical)}
+              />
             )}
           </>
         )}

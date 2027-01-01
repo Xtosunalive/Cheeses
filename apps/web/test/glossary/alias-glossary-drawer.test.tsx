@@ -240,6 +240,150 @@ describe("M25 AliasGlossaryDrawer", () => {
     expect(overlapHint.textContent).toContain("已存在同名概念，建议在概念页维护");
   });
 
+  it("switches to read-only '来自概念' tab, displays concept aliases, and jumps to concept detail (#318)", async () => {
+    const onOpenConcept = vi.fn();
+    const user = userEvent.setup();
+    renderWithAuth(
+      <AliasGlossaryDrawer
+        open
+        onClose={vi.fn()}
+        conceptAliases={[
+          { id: "c-arch", name: "体系架构", aliases: ["系统架构", "架构设计"] },
+          { id: "c-sync", name: "增量同步", aliases: ["Delta Sync"] },
+        ]}
+        onOpenConcept={onOpenConcept}
+      />,
+      true,
+    );
+
+    await screen.findByTestId("alias-glossary-row");
+    const segmented = screen.getByTestId("alias-glossary-tab-segmented");
+    expect(segmented.textContent).toContain("全局词典 1");
+    expect(segmented.textContent).toContain("来自概念 2");
+
+    await user.click(within(segmented).getByText("来自概念 2"));
+    const table = await screen.findByTestId("alias-glossary-concepts-table");
+    expect(table.textContent).toContain("体系架构");
+    expect(table.textContent).toContain("系统架构");
+    expect(table.textContent).toContain("架构设计");
+    expect(table.textContent).toContain("增量同步");
+    expect(table.textContent).toContain("Delta Sync");
+
+    await user.click(screen.getByTestId("alias-glossary-open-concept-c-arch"));
+    expect(onOpenConcept).toHaveBeenCalledWith("c-arch");
+
+    // 点击顶部 + 号应切回「全局词典」并展开新增表单
+    await user.click(screen.getByTestId("btn-add-alias-glossary"));
+    expect(await screen.findByTestId("alias-glossary-create-form")).not.toBeNull();
+  });
+
+  it("allows non-Owner to inspect '来自概念' read-only and jump to concept detail (#318)", async () => {
+    vi.mocked(apiClient.getAuthStatus).mockResolvedValue(CONTRIBUTOR_AUTH);
+    const onOpenConcept = vi.fn();
+    const user = userEvent.setup();
+    renderWithAuth(
+      <AliasGlossaryDrawer
+        open
+        onClose={vi.fn()}
+        conceptAliases={[{ id: "c-arch", name: "体系架构", aliases: ["系统架构"] }]}
+        onOpenConcept={onOpenConcept}
+      />,
+      true,
+    );
+
+    await screen.findByTestId("alias-glossary-row");
+    expect(screen.queryByTestId("btn-add-alias-glossary")).toBeNull();
+    await user.click(
+      within(screen.getByTestId("alias-glossary-tab-segmented")).getByText("来自概念 1"),
+    );
+    await user.click(await screen.findByTestId("alias-glossary-open-concept-c-arch"));
+    expect(onOpenConcept).toHaveBeenCalledWith("c-arch");
+  });
+
+  it("protects dirty inline edits when switching tabs or clicking '+' (#318)", async () => {
+    const user = userEvent.setup();
+    renderWithAuth(
+      <AliasGlossaryDrawer
+        open
+        onClose={vi.fn()}
+        conceptAliases={[{ id: "c-arch", name: "体系架构", aliases: ["系统架构"] }]}
+      />,
+      true,
+    );
+
+    await screen.findByTestId("alias-glossary-row");
+    await user.click(screen.getByTestId("btn-edit-alias-glossary-Apache Kafka"));
+    await user.type(screen.getByTestId("alias-glossary-input-description"), "补充");
+
+    // 切换页签时弹确认，点「继续编辑」保留表单
+    await user.click(
+      within(screen.getByTestId("alias-glossary-tab-segmented")).getByText("来自概念 1"),
+    );
+    expect(await screen.findByText("切换页签后当前别名词典表项的改动将丢失。")).not.toBeNull();
+    await user.click(await screen.findByRole("button", { name: "继续编辑" }));
+    expect(screen.getByTestId("alias-glossary-edit-form")).not.toBeNull();
+
+    // 点击顶部 + 号同样触发脏表单确认，确认后放弃并打开新建表单
+    await user.click(screen.getByTestId("btn-add-alias-glossary"));
+    expect(await screen.findByText("新建表项后当前未保存的改动将丢失。")).not.toBeNull();
+    await user.click(await screen.findByRole("button", { name: "放弃并新建" }));
+    expect(await screen.findByTestId("alias-glossary-create-form")).not.toBeNull();
+  });
+
+  it("renders honest empty, loading, and error states on '来自概念' tab without faking 0 (#318)", async () => {
+    const user = userEvent.setup();
+    // 空态（数据已返回且为 0 条时正常显示裸数字 0）
+    const emptyView = renderWithAuth(
+      <AliasGlossaryDrawer open onClose={vi.fn()} conceptAliases={[]} />,
+      true,
+    );
+    await screen.findByTestId("alias-glossary-row");
+    await user.click(
+      within(screen.getByTestId("alias-glossary-tab-segmented")).getByText("来自概念 0"),
+    );
+    expect(await screen.findByTestId("alias-glossary-concepts-empty")).not.toBeNull();
+    emptyView.unmount();
+    flushDrawerMotion();
+    cleanup();
+
+    // 加载态：页签不以 0 冒充总数
+    const loadingView = renderWithAuth(
+      <AliasGlossaryDrawer open onClose={vi.fn()} conceptAliases={[]} conceptAliasesLoading />,
+      true,
+    );
+    await screen.findByTestId("alias-glossary-row");
+    const loadingSegmented = screen.getByTestId("alias-glossary-tab-segmented");
+    expect(loadingSegmented.textContent).not.toContain("来自概念 0");
+    await user.click(within(loadingSegmented).getByText("来自概念"));
+    expect(await screen.findByTestId("alias-glossary-concepts-loading")).not.toBeNull();
+    loadingView.unmount();
+    flushDrawerMotion();
+    cleanup();
+
+    // 失败态：页签不以 0 冒充总数，且顶部刷新按钮与错误重试按钮都调用 onRefreshConcepts
+    const onRefresh = vi.fn();
+    renderWithAuth(
+      <AliasGlossaryDrawer
+        open
+        onClose={vi.fn()}
+        conceptAliases={[]}
+        conceptAliasesError={new Error("概念列表加载失败")}
+        onRefreshConcepts={onRefresh}
+      />,
+      true,
+    );
+    await screen.findByTestId("alias-glossary-row");
+    const errorSegmented = screen.getByTestId("alias-glossary-tab-segmented");
+    expect(errorSegmented.textContent).not.toContain("来自概念 0");
+    await user.click(within(errorSegmented).getByText("来自概念"));
+    const errorBox = await screen.findByTestId("alias-glossary-concepts-error");
+    const glossaryCallsBefore = vi.mocked(apiClient.listAliasGlossary).mock.calls.length;
+    await user.click(within(errorBox).getByRole("button"));
+    await user.click(screen.getByTestId("btn-refresh-alias-glossary"));
+    expect(onRefresh).toHaveBeenCalledTimes(2);
+    expect(apiClient.listAliasGlossary).toHaveBeenCalledTimes(glossaryCallsBefore);
+  });
+
   it("renders honest loading, error with retry, and true empty states", async () => {
     const renderDrawer = () =>
       render(
