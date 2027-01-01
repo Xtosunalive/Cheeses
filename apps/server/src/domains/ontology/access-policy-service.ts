@@ -72,7 +72,6 @@ export class AccessPolicyService {
       }
 
       const merged: AccessPolicy = {
-        ai_processing: currentPolicy.ai_processing,
         mcp_exposure: {
           allowed_domain_ids:
             input.mcp_exposure?.allowed_domain_ids !== undefined
@@ -140,7 +139,6 @@ export class AccessPolicyService {
 
     return {
       access_policy: nextOntology.access_policy ?? {
-        ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },
         mcp_exposure: { allowed_domain_ids: [] },
       },
       ontology_version: this.store.getMeta().currentOntologyVersion,

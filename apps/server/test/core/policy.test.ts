@@ -26,15 +26,10 @@ const CLOSED_DOMAIN_C = "da333333-0000-4000-8000-00000000000c";
 
 function makePolicy(
   overrides?: Partial<{
-    ai_processing: Partial<AccessPolicy["ai_processing"]>;
     mcp_exposure: Partial<AccessPolicy["mcp_exposure"]>;
   }>,
 ): AccessPolicy {
   return {
-    ai_processing: {
-      allowed_dir_prefixes: overrides?.ai_processing?.allowed_dir_prefixes ?? [],
-      allowed_doc_ids: overrides?.ai_processing?.allowed_doc_ids ?? [],
-    },
     mcp_exposure: {
       allowed_domain_ids: overrides?.mcp_exposure?.allowed_domain_ids ?? [],
     },

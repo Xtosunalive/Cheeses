@@ -53,7 +53,6 @@ export function createDefaultOntologyFile(): OntologyFile {
     alias_glossary: [],
     // v1.3 新增（ADR-073）：独立访问策略块，新库默认全空 Fail-Closed
     access_policy: {
-      ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },
       mcp_exposure: { allowed_domain_ids: [] },
     },
   };

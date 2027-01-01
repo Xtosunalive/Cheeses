@@ -2,13 +2,9 @@
  * collab.sqlite 权威库 schema 版本（`collab_schema_migrations` 迁移账版本号）：
  * - `2.0.0`：M15 初版（10 张权威表）；
  * - `2.1.0`：M18（ADR-094）`mcp_tokens` 增 `last_used_at` 列；
- * - `2.2.0`：M20（ADR-100 / MCP-L2-A1）`mcp_tokens` 增 `expires_at TEXT` 可空列
- *   （旧令牌默认 `NULL` 永不过期，经 openRaw 内的 pragma 守卫原地无损前向迁移）；
- * - `2.3.0`：v3.7（ADR-118–120）历史证据八表（DDL 真身见 `collab-evidence-schema.ts`，
- *   幂等 `CREATE IF NOT EXISTS`，旧 2.2.0 库原地无损前向迁移）。
+ * - `2.2.0`：M20（ADR-100 / MCP-L2-A1）`mcp_tokens` 增 `expires_at TEXT` 可空列；
+ * - `2.3.0`：保留当前 schema 版本号；已退役的 v3.7 历史证据 8 表已彻底移除，新库不再创建空表。
  */
-import { COLLAB_EVIDENCE_DDL_STATEMENTS } from "./collab-evidence-schema.js";
-
 export const COLLAB_SCHEMA_VERSION = "2.3.0" as const;
 
 /**
@@ -50,7 +46,7 @@ export const COLLAB_MIGRATIONS: readonly {
   },
   {
     version: "2.3.0",
-    statements: COLLAB_EVIDENCE_DDL_STATEMENTS,
+    statements: [],
     columnPresentGuards: [],
   },
 ];
@@ -178,6 +174,4 @@ END`,
   version TEXT PRIMARY KEY,
   applied_at TEXT NOT NULL
 )`,
-  // v3.7（ADR-118–120）历史证据八表：新库直建；旧库经 2.3.0 迁移补建（同一批幂等 DDL）。
-  ...COLLAB_EVIDENCE_DDL_STATEMENTS,
 ];

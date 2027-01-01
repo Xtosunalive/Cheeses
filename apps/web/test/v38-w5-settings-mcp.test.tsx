@@ -100,7 +100,6 @@ function makeAccessPolicy(
 ): GetAccessPolicyResponse {
   return {
     access_policy: {
-      ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },
       mcp_exposure: { allowed_domain_ids: [] },
       passage_exposure: { enabled, allowed_dir_prefixes: [...allowedDirPrefixes] },
     },
@@ -182,7 +181,6 @@ describe("SPEC settings → MCP passage exposure & preview query (v3.8 W5 / UI-R
     vi.mocked(apiClient.updateAccessPolicy).mockReset();
     vi.mocked(apiClient.updateAccessPolicy).mockImplementation(async (payload) => ({
       access_policy: {
-        ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },
         mcp_exposure: { allowed_domain_ids: [] },
         passage_exposure: {
           enabled: payload.passage_exposure?.enabled ?? false,

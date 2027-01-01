@@ -62,11 +62,11 @@ flowchart LR
 ```
 
 - **物理存储分区（`.cheeses/` 强制 `.gitignore`，切库全隔离）**：
-  1. **知识真身（`ontology/*.yaml + concepts/*.md`，入 Git）**：`ontology.yaml` 保留 `ignore_paths`（全站 AI 唯一目录黑名单）、`access_policy.passage_exposure`（MCP 目录授权）、`concept_types[] / alias_glossary[]`；旧 `access_policy.ai_processing` 读侧容忍不报错、不再写入生效。
-  2. **协作权威库（`.cheeses/collab.sqlite`，永不自动删，schema `2.3.0`）**：承载组织账号、提案、修订历史、审计链、MCP 令牌；**`v3.10` 保留旧 `v3.7` 证据八表结构容错，零新 DDL 迁移、不破旧库备份恢复，运行态不再采集或读写**。
+  1. **知识真身（`ontology/*.yaml + concepts/*.md`，入 Git）**：`ontology.yaml` 保留 `ignore_paths`（全站 AI 唯一目录黑名单）、`access_policy.passage_exposure`（MCP 目录授权）、`concept_types[] / alias_glossary[]`；已废止的 `access_policy.ai_processing` 已彻底移除。
+  2. **协作权威库（`.cheeses/collab.sqlite`，永不自动删，schema `2.3.0`）**：承载组织账号、提案、修订历史、审计链、MCP 令牌；已退役的 `v3.7` 历史证据八表 DDL 已彻底移除，新库不再创建空表。
   3. **检索派生索引库（`.cheeses/index.sqlite`，随时可重建）**：承载文档、原段、FTS5 与双链发现；重建不碰 `collab.sqlite` 与 `vectors.sqlite`。
   4. **独立向量与按需缓存库（`.cheeses/vectors.sqlite`，`ADR-124 / ADR-132`）**：不进 `collab.sqlite`、不进 Git 与常规备份，切库隔离；存原段向量（`Float32Array` BLOB + Node 内存点积）与按 `passage_id + content_hash + model_id + prompt_ver + pii_policy_hash` 键控的 1A 按需 L0/L1 派生缓存（原文改写/删除/排除即时失效）。
-  5. **本机私有安全层**：`.cheeses/local-security.json`（`0600`），存会话密钥、2 个模型槽位（对话模型 + Embedding 语义检索模型）与 PII 脱敏配置；兼容读取旧 `summary`/`discovery` 覆写与历史许可字段不丢配置、绝不入备份、零出域。
+  5. **本机私有安全层**：`.cheeses/local-security.json`（`0600`），存会话密钥、2 个模型槽位（对话模型 + Embedding 语义检索模型）与 PII 脱敏配置；严格按现行 Schema 校验、绝不入备份、零出域。
 - **核心读写管道**：
   - **统一混合原段检索（`domains/passages`）**：`Stage 0` 查前可见性门禁（作者 + 黑名单 + MCP 侧叠加 `passage_exposure`）→ `Stage 1` 精确编号/版本硬短路走 FTS，自然回忆并行召回 FTS 与 `VectorRecallProvider` → `Stage 2` 同段/分散判定 + D4 实践优先校准 → `Stage 3` 正文按行切片 + 含 `library_id` 稳定游标。
   - **1A 按需即时摘要管道（`domains/summary`）**：请求触发 → 校验作者可见性与 `ignore_paths` 黑名单 → 校验 `vectors.sqlite#passage_summaries` 哈希缓存（命中毫秒返回）→ 未命中时同段单飞去重 + `PiiGuard` 脱敏 + 调用对话模型即时生成 L0/L1 → 写缓存返回（失败返回中文错误与可重试标记，零后台偷跑）。

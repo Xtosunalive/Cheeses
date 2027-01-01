@@ -40,16 +40,6 @@ export type Domain = z.infer<typeof DomainSchema>;
 // --- v1.3 独立访问策略（ADR-073，契约 06 §2.1：默认全空 Fail-Closed，与知识域正交解耦） ---
 
 /**
- * 云端 AI 加工白名单（`access_policy.ai_processing`）：允许云端后台语义编译与前台免确认
- * AI 发现的目录前缀 / 显式单文档清单。默认全空 Fail-Closed。
- */
-export const AiProcessingPolicySchema = z.strictObject({
-  allowed_dir_prefixes: z.array(z.string().min(1)).default([]),
-  allowed_doc_ids: z.array(z.string().min(1)).default([]),
-});
-export type AiProcessingPolicy = z.infer<typeof AiProcessingPolicySchema>;
-
-/**
  * MCP 暴露白名单（`access_policy.mcp_exposure`）：允许本机 MCP 暴露已确认概念的
  * 非默认自定义知识域 ID 列表。默认全空 Fail-Closed。
  */
@@ -65,7 +55,6 @@ export type McpExposurePolicy = z.infer<typeof McpExposurePolicySchema>;
  * 是否经内存派生兼容态由服务端 `Loader`（Agent-Server）裁决，共享层不擅自补默认值。
  */
 export const AccessPolicySchema = z.strictObject({
-  ai_processing: AiProcessingPolicySchema.prefault({}),
   mcp_exposure: McpExposurePolicySchema.prefault({}),
   passage_exposure: PassageExposurePolicySchema.optional(),
 });

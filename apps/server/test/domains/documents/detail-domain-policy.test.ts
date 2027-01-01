@@ -104,10 +104,6 @@ describe("detail-domain-policy (pure, zero DB/scan)", () => {
     ];
 
     const accessPolicy: AccessPolicy = {
-      ai_processing: {
-        allowed_dir_prefixes: [],
-        allowed_doc_ids: [],
-      },
       mcp_exposure: {
         allowed_domain_ids: [],
       },

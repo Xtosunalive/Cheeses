@@ -121,7 +121,6 @@ describe("SPEC settings → MCP 可答性预检 card (v1.0 M10 / ADR-053 / ADR-0
     vi.mocked(apiClient.getAccessPolicy).mockReset();
     vi.mocked(apiClient.getAccessPolicy).mockResolvedValue({
       access_policy: {
-        ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },
         mcp_exposure: { allowed_domain_ids: [] },
       },
       migrated_from_legacy: false,

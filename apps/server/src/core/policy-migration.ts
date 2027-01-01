@@ -26,21 +26,7 @@ function isLegacyAuthorizedCustomDomain(domain: Domain): boolean {
 /** 由旧 `domains[].ai_accessible` 派生保守兼容态 access_policy（绝不放大模糊标签/默认域）。 */
 function deriveLegacyAccessPolicy(domains: readonly Domain[]): AccessPolicy {
   const authorized = domains.filter(isLegacyAuthorizedCustomDomain);
-  const allowedDirPrefixes = new Set<string>();
-  const allowedDocIds = new Set<string>();
-  for (const domain of authorized) {
-    for (const prefix of domain.linked_dir_prefixes) {
-      allowedDirPrefixes.add(prefix);
-    }
-    for (const docId of domain.linked_doc_ids) {
-      allowedDocIds.add(docId);
-    }
-  }
   return {
-    ai_processing: {
-      allowed_dir_prefixes: [...allowedDirPrefixes],
-      allowed_doc_ids: [...allowedDocIds],
-    },
     mcp_exposure: {
       allowed_domain_ids: authorized.map((domain) => domain.id),
     },
