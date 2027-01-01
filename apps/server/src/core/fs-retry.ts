@@ -1,4 +1,8 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { CheesesError } from "@cheeses/shared";
 
 const RETRYABLE_FS_CODES = new Set(["EBUSY", "EPERM", "EACCES"]);
 
@@ -76,4 +80,117 @@ export function registerTestSqliteHandle(closeFn: () => void, dbPath = ""): void
   if (registry) {
     registry.add({ dbPath, close: closeFn });
   }
+}
+
+export interface LibraryLockHandle {
+  readonly lockPath: string;
+  readonly release: () => void;
+}
+
+interface LibraryLockPayload {
+  readonly pid: number;
+  readonly hostname: string;
+  readonly started_at: string;
+  readonly token: string;
+}
+
+function isLocalProcessAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    const code = (err as { code?: unknown } | null)?.code;
+    return code === "EPERM";
+  }
+}
+
+function tryReadLockPayload(lockPath: string): LibraryLockPayload | null {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(lockPath, "utf8")) as Partial<LibraryLockPayload>;
+    if (
+      typeof parsed.pid === "number" &&
+      typeof parsed.hostname === "string" &&
+      typeof parsed.token === "string"
+    ) {
+      return {
+        pid: parsed.pid,
+        hostname: parsed.hostname,
+        started_at: typeof parsed.started_at === "string" ? parsed.started_at : "",
+        token: parsed.token,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 跨进程库级排他锁（`.cheeses/server.lock`）：
+ * - 使用 `wx` 原子排他创建，防双实例并发写穿真身与哈希审计链；
+ * - 若发现同主机已退出进程的僵尸锁则自动回收重试；
+ * - 若锁仍由存活进程或另一台主机持有则 fail-closed 抛 `409 LIBRARY_CONFLICT`；
+ * - 释放时核对 `token`，绝不误删其他进程的锁文件。
+ */
+export function acquireLibraryLock(
+  libraryRealDir: string,
+  options?: { readonly pid?: number; readonly hostname?: string },
+): LibraryLockHandle {
+  const cheesesDir = path.join(libraryRealDir, ".cheeses");
+  fs.mkdirSync(cheesesDir, { recursive: true });
+  const lockPath = path.join(cheesesDir, "server.lock");
+  const pid = options?.pid ?? process.pid;
+  const hostname = options?.hostname ?? os.hostname();
+  const token = crypto.randomUUID();
+  const payload: LibraryLockPayload = {
+    pid,
+    hostname,
+    started_at: new Date().toISOString(),
+    token,
+  };
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      fs.writeFileSync(lockPath, `${JSON.stringify(payload, null, 2)}\n`, {
+        flag: "wx",
+        mode: 0o600,
+      });
+      chmod0600BestEffort(lockPath);
+      let released = false;
+      const release = (): void => {
+        if (released) return;
+        released = true;
+        const current = tryReadLockPayload(lockPath);
+        if (current && current.token === token) {
+          rmSyncWithRetry(lockPath, { force: true });
+        }
+      };
+      registerTestSqliteHandle(release, lockPath);
+      return { lockPath, release };
+    } catch (err) {
+      const code = (err as { code?: unknown } | null)?.code;
+      if (code !== "EEXIST") throw err;
+      const existing = tryReadLockPayload(lockPath);
+      const isStale =
+        existing !== null && existing.hostname === hostname && !isLocalProcessAlive(existing.pid);
+      if (isStale && attempt === 0) {
+        rmSyncWithRetry(lockPath, { force: true });
+        continue;
+      }
+      const holder = existing
+        ? `${existing.hostname} (PID ${existing.pid})`
+        : "未知进程（锁文件已存在）";
+      throw new CheesesError(
+        409,
+        "LIBRARY_CONFLICT",
+        `该知识库已被另一运行中的 cheeses 实例占用（${holder}），已拒绝重复打开以防数据与审计链损坏。`,
+        {
+          remediation:
+            "请先关闭正在使用该知识库的 cheeses 实例；如确认无运行中进程，可检查并移除 .cheeses/server.lock 后重试。",
+        },
+      );
+    }
+  }
+  throw new CheesesError(409, "LIBRARY_CONFLICT", "无法获取知识库排他锁，请稍后重试。");
 }

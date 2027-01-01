@@ -1,7 +1,7 @@
 import type Database from "better-sqlite3";
 import { getVaultRuntimePaths } from "../boot/sandbox.js";
 import { registerTestSqliteHandle } from "./fs-retry.js";
-import { dotProduct, fromVectorBlob, l2Normalize, toVectorBlob } from "./vector-math.js";
+import { fromVectorBlob, l2Normalize, toVectorBlob } from "./vector-math.js";
 import { openVectorsDatabase } from "./vectors-sqlite-health.js";
 
 const DEFAULT_MIN_VECTOR_SIMILARITY = 0.25;
@@ -30,6 +30,12 @@ export interface VectorSimilarityHit {
   readonly score: number;
 }
 
+interface CachedVectorMatrix {
+  readonly passageIds: readonly string[];
+  readonly matrix: Float32Array;
+  readonly dims: number;
+}
+
 /**
  * `.cheeses/vectors.sqlite` 独立派生向量库引擎（ADR-124）：
  * - 按 `LibraryRuntime` 实例隔离；`close()` 后拒绝一切晚到写入；
@@ -39,6 +45,7 @@ export class VectorsSqliteEngine {
   readonly dbPath: string;
   private _db: Database.Database;
   private _closed = false;
+  private readonly matrixCache = new Map<string, CachedVectorMatrix>();
 
   private constructor(dbPath: string, db: Database.Database) {
     this.dbPath = dbPath;
@@ -106,6 +113,7 @@ export class VectorsSqliteEngine {
         written += 1;
       }
     })();
+    if (written > 0) this.matrixCache.clear();
     return written;
   }
 
@@ -117,6 +125,7 @@ export class VectorsSqliteEngine {
     this._db
       .prepare("DELETE FROM embedding_isolated_passages WHERE document_id = ?")
       .run(documentId);
+    if (res.changes > 0) this.matrixCache.clear();
     return res.changes;
   }
 
@@ -134,6 +143,7 @@ export class VectorsSqliteEngine {
         isoStmt.run(id);
       }
     })();
+    if (total > 0) this.matrixCache.clear();
     return total;
   }
 
@@ -146,6 +156,7 @@ export class VectorsSqliteEngine {
       deleted = this._db.prepare("DELETE FROM passage_embeddings").run().changes;
       this._db.prepare("DELETE FROM embedding_isolated_passages").run();
     })();
+    if (deleted > 0) this.matrixCache.clear();
     return deleted;
   }
 
@@ -190,6 +201,7 @@ export class VectorsSqliteEngine {
         isoStmt.run(passageId, modelId);
       }
     })();
+    if (deleted > 0) this.matrixCache.clear();
     return deleted;
   }
 
@@ -285,7 +297,37 @@ export class VectorsSqliteEngine {
     return row.n;
   }
 
-  /** Node 进程内余弦点积 Top-K 召回（零 Python / 零 sqlite-vec，带最低相似度阈值）。 */
+  private getOrLoadMatrix(modelId: string, dims: number): CachedVectorMatrix | null {
+    const cacheKey = `${modelId}:${dims}`;
+    const cached = this.matrixCache.get(cacheKey);
+    if (cached) return cached;
+    let rows: Array<{ passage_id: string; vector_blob: Buffer }>;
+    try {
+      rows = this._db
+        .prepare(
+          "SELECT passage_id, vector_blob FROM passage_embeddings WHERE model_id = ? AND dimensions = ?",
+        )
+        .all(modelId, dims) as Array<{ passage_id: string; vector_blob: Buffer }>;
+    } catch (error) {
+      if (error instanceof Error && error.message.includes("no such table")) return null;
+      throw error;
+    }
+    const passageIds = new Array<string>(rows.length);
+    const matrix = new Float32Array(rows.length * dims);
+    for (let i = 0; i < rows.length; i += 1) {
+      const row = rows[i]!;
+      passageIds[i] = row.passage_id;
+      const vec = fromVectorBlob(row.vector_blob);
+      if (vec.length === dims) matrix.set(vec, i * dims);
+    }
+    const entry: CachedVectorMatrix = { passageIds, matrix, dims };
+    if (!this._db.readonly) {
+      this.matrixCache.set(cacheKey, entry);
+    }
+    return entry;
+  }
+
+  /** Node 进程内余弦点积 Top-K 召回（零 Python / 零 sqlite-vec，扁平矩阵缓存 + 最低相似度阈值）。 */
   searchTopK(
     queryVector: Float32Array,
     modelId: string,
@@ -295,24 +337,19 @@ export class VectorsSqliteEngine {
     if (this._closed || limit <= 0 || queryVector.length === 0) return [];
     const normalizedQuery = l2Normalize(queryVector);
     const dims = normalizedQuery.length;
-    let rows: Array<{ passage_id: string; vector_blob: Buffer }>;
-    try {
-      rows = this._db
-        .prepare(
-          "SELECT passage_id, vector_blob FROM passage_embeddings WHERE model_id = ? AND dimensions = ?",
-        )
-        .all(modelId, dims) as Array<{ passage_id: string; vector_blob: Buffer }>;
-    } catch (error) {
-      if (error instanceof Error && error.message.includes("no such table")) return [];
-      throw error;
-    }
+    const loaded = this.getOrLoadMatrix(modelId, dims);
+    if (!loaded || loaded.passageIds.length === 0) return [];
 
+    const { passageIds, matrix } = loaded;
     const hits: VectorSimilarityHit[] = [];
-    for (const row of rows) {
-      const vec = fromVectorBlob(row.vector_blob);
-      const score = dotProduct(normalizedQuery, vec);
+    for (let i = 0; i < passageIds.length; i += 1) {
+      const offset = i * dims;
+      let score = 0;
+      for (let d = 0; d < dims; d += 1) {
+        score += (normalizedQuery[d] ?? 0) * (matrix[offset + d] ?? 0);
+      }
       if (Number.isFinite(score) && score >= minScore) {
-        hits.push({ passage_id: row.passage_id, score });
+        hits.push({ passage_id: passageIds[i]!, score });
       }
     }
     hits.sort((a, b) => b.score - a.score || a.passage_id.localeCompare(b.passage_id));
@@ -322,6 +359,7 @@ export class VectorsSqliteEngine {
   close(): void {
     if (this._closed) return;
     this._closed = true;
+    this.matrixCache.clear();
     try {
       this._db.close();
     } catch {
