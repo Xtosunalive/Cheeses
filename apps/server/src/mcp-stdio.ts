@@ -213,7 +213,7 @@ async function main(): Promise<void> {
   // M18：stdio 会话按认证结果绑定（legacy=无令牌域约束；命名令牌=严格按令牌域交集 fail-closed）。
   await mcp.connectStdio(session.mode === "token" ? sessionAuth : undefined);
   process.stderr.write(
-    `[cheeses-mcp] 本机 MCP stdio 只读服务已就绪（9 个只读工具；知识库：${config.libraryName}；令牌模式：${session.mode}；协议帧走 stdout，诊断只写 stderr）\n`,
+    `[cheeses-mcp] 本机 MCP stdio 只读服务已就绪（10 个只读工具；知识库：${config.libraryName}；令牌模式：${session.mode}；协议帧走 stdout，诊断只写 stderr）\n`,
   );
 }
 

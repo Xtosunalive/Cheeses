@@ -18,11 +18,28 @@ import { truncatePassageExcerpt } from "./gate-shared.js";
  * - 降级状态映射：`degraded_reason` 仅在降级时非空并与路由同层透出。
  */
 
-export interface VisibleConceptAnchor {
+export interface ParsedLineSpan {
+  readonly start_line: number;
+  readonly end_line: number;
+}
+
+export interface MemoryLineSpan extends ParsedLineSpan {
+  readonly document_id: string;
+}
+
+export interface VisibleConceptAnchor extends MemoryLineSpan {
   readonly concept_id: string;
   readonly concept_name: string;
-  readonly document_id: string;
-  readonly line: number;
+}
+
+export interface MemoryEvidenceCardCandidate {
+  readonly card: McpMemoryEvidenceCard;
+  /**
+   * 仅当概念证据处于 `fresh` 且解析出有效行区间时非空；
+   * `source_changed` / `source_deleted` 或无法解析为行号区间的 locator 必须为 `null`，
+   * 避免过期行号或兜底行号误吞当前文档的有效原段或互相折叠。
+   */
+  readonly dedupSpan: MemoryLineSpan | null;
 }
 
 export interface MemoryPassageCandidate {
@@ -33,10 +50,67 @@ export interface MemoryPassageCandidate {
   readonly content: string;
 }
 
-interface LineSpan {
-  readonly document_id: string;
-  readonly start_line: number;
-  readonly end_line: number;
+const SINGLE_LINE_LOCATOR_PATTERN = /^L?(\d+)$/i;
+const RANGE_LINE_LOCATOR_PATTERN = /^L?(\d+)\s*[-–—]\s*L?(\d+)$/i;
+
+function parseSingleOrRangeLocator(raw?: string | null): ParsedLineSpan | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  const single = SINGLE_LINE_LOCATOR_PATTERN.exec(trimmed);
+  if (single) {
+    const line = Number(single[1]);
+    return Number.isSafeInteger(line) && line >= 1 ? { start_line: line, end_line: line } : null;
+  }
+  const range = RANGE_LINE_LOCATOR_PATTERN.exec(trimmed);
+  if (range) {
+    const start = Number(range[1]);
+    const end = Number(range[2]);
+    return Number.isSafeInteger(start) && Number.isSafeInteger(end) && start >= 1 && end >= start
+      ? { start_line: start, end_line: end }
+      : null;
+  }
+  return null;
+}
+
+/**
+ * 解析证据定位器的有效行区间（优先消费读时锚定后的 `resolvedLocator`）：
+ * 支持单行（`L3` / `3`）与行范围（`L3-L5` / `L3-5` / `3-5`），无法解析或倒挂区间返回 `null`。
+ */
+export function parseEvidenceLineSpan(
+  locator: string,
+  resolvedLocator?: string,
+): ParsedLineSpan | null {
+  return parseSingleOrRangeLocator(resolvedLocator) ?? parseSingleOrRangeLocator(locator);
+}
+
+const RETRIEVAL_STATUS_LABELS: Record<McpMemoryRetrievalStatus, string> = {
+  exact: "精准",
+  exact_and_semantic: "精准+语义",
+  degraded: "已降级",
+};
+
+const DEGRADED_REASON_LABELS: Record<PassageSearchDegradedReason, string> = {
+  embedding_not_configured: "未配置向量模型",
+  embedding_not_enabled: "向量索引未启用",
+  embedding_endpoint_unreachable: "向量服务不可达",
+  embedding_endpoint_timeout: "向量服务超时",
+  embedding_endpoint_error: "向量服务异常",
+  embedding_pii_blocked: "隐私拦截",
+};
+
+/** 面向设置页调用记录的纯中文脱敏摘要（零英文下划线内部枚举码）。 */
+export function formatMemoryAuditSummary(input: {
+  readonly querySnippet: string;
+  readonly returnedCount: number;
+  readonly totalCount: number;
+  readonly retrievalStatus: McpMemoryRetrievalStatus;
+  readonly degradedReason: PassageSearchDegradedReason | null;
+}): string {
+  const statusLabel = RETRIEVAL_STATUS_LABELS[input.retrievalStatus];
+  const degradedSuffix = input.degradedReason
+    ? `，原因：${DEGRADED_REASON_LABELS[input.degradedReason]}`
+    : "";
+  return `关键词「${input.querySnippet}」，返回 ${input.returnedCount}/${input.totalCount} 条证据卡（${statusLabel}${degradedSuffix}）`;
 }
 
 export function resolvePassageRouteStatus(
@@ -74,18 +148,18 @@ export function resolveOverallMemoryStatus(passageStatus: McpMemoryRouteStatus):
   };
 }
 
-export function spansOverlapInDocument(a: LineSpan, b: LineSpan): boolean {
+export function spansOverlapInDocument(a: MemoryLineSpan, b: MemoryLineSpan): boolean {
   return (
     a.document_id === b.document_id && a.start_line <= b.end_line && b.start_line <= a.end_line
   );
 }
 
 /**
- * 为已授权原段解析可见概念归属：仅复用已通过概念读门且行号落在原段 `[start_line, end_line]`
- * 区间内的已确认证据归属；无匹配返回 `null`（不按同文档或关键词推断）。
+ * 为已授权原段解析可见概念归属：仅复用已通过概念读门、当前文档 `fresh` 且行区间与原段
+ * `[start_line, end_line]` 相交的已确认证据归属；无匹配返回 `null`（不按同文档或关键词推断）。
  */
 export function resolveVisibleConceptAttributionForPassage(
-  passage: { readonly document_id: string; readonly start_line: number; readonly end_line: number },
+  passage: MemoryLineSpan,
   visibleAnchorsByDoc: ReadonlyMap<string, readonly VisibleConceptAnchor[]>,
 ): { readonly concept_id: string; readonly concept_name: string } | null {
   const anchors = visibleAnchorsByDoc.get(passage.document_id);
@@ -94,14 +168,18 @@ export function resolveVisibleConceptAttributionForPassage(
   }
   let best: VisibleConceptAnchor | null = null;
   for (const anchor of anchors) {
-    if (anchor.line < passage.start_line || anchor.line > passage.end_line) {
+    if (!spansOverlapInDocument(anchor, passage)) {
       continue;
     }
     if (
       best === null ||
-      anchor.line < best.line ||
-      (anchor.line === best.line && anchor.concept_name.localeCompare(best.concept_name) < 0) ||
-      (anchor.line === best.line &&
+      anchor.start_line < best.start_line ||
+      (anchor.start_line === best.start_line && anchor.end_line < best.end_line) ||
+      (anchor.start_line === best.start_line &&
+        anchor.end_line === best.end_line &&
+        anchor.concept_name.localeCompare(best.concept_name) < 0) ||
+      (anchor.start_line === best.start_line &&
+        anchor.end_line === best.end_line &&
         anchor.concept_name === best.concept_name &&
         anchor.concept_id < best.concept_id)
     ) {
@@ -143,12 +221,13 @@ export function buildPassageEvidenceCard(
 
 /**
  * 确定性合并概念证据卡与授权原段卡：
- * 1. 先逐条收编概念证据卡（同文档行区间重叠去重，保留靠前的更高排序概念证据）；
- * 2. 再逐条补入授权原段卡（仅跳过与已收编证据行区间重叠者，保留同文档不同行的独立原段）；
+ * 1. 先逐条收编概念证据卡（仅 `dedupSpan !== null` 的 `fresh` 有效行区间参与同文档重叠去重，
+ *    `source_changed` / 非行号定位不占位也不互相折叠）；
+ * 2. 再逐条补入授权原段卡（仅跳过与已收编有效行区间重叠者，保留同文档不同行的独立原段）；
  * 3. 按 `limit`（1–20）截断并计算诚实 `total` 与 `truncated`。
  */
 export function mergeMemoryEvidenceCards(input: {
-  readonly conceptCards: readonly McpMemoryEvidenceCard[];
+  readonly conceptCards: readonly MemoryEvidenceCardCandidate[];
   readonly passageCards: readonly McpMemoryEvidenceCard[];
   readonly limit: number;
   readonly upstreamPassageTruncated: boolean;
@@ -158,28 +237,29 @@ export function mergeMemoryEvidenceCards(input: {
   readonly truncated: boolean;
 } {
   const merged: McpMemoryEvidenceCard[] = [];
-  const acceptedSpansByDoc = new Map<string, LineSpan[]>();
+  const acceptedSpansByDoc = new Map<string, MemoryLineSpan[]>();
 
-  const tryPush = (card: McpMemoryEvidenceCard) => {
-    const docSpans = acceptedSpansByDoc.get(card.document_id) ?? [];
-    const span: LineSpan = {
-      document_id: card.document_id,
-      start_line: card.start_line,
-      end_line: card.end_line,
-    };
-    if (docSpans.some((existing) => spansOverlapInDocument(existing, span))) {
-      return;
+  const tryPush = (card: McpMemoryEvidenceCard, dedupSpan: MemoryLineSpan | null) => {
+    if (dedupSpan !== null) {
+      const docSpans = acceptedSpansByDoc.get(dedupSpan.document_id) ?? [];
+      if (docSpans.some((existing) => spansOverlapInDocument(existing, dedupSpan))) {
+        return;
+      }
+      docSpans.push(dedupSpan);
+      acceptedSpansByDoc.set(dedupSpan.document_id, docSpans);
     }
-    docSpans.push(span);
-    acceptedSpansByDoc.set(card.document_id, docSpans);
     merged.push(card);
   };
 
-  for (const card of input.conceptCards) {
-    tryPush(card);
+  for (const candidate of input.conceptCards) {
+    tryPush(candidate.card, candidate.dedupSpan);
   }
   for (const card of input.passageCards) {
-    tryPush(card);
+    tryPush(card, {
+      document_id: card.document_id,
+      start_line: card.start_line,
+      end_line: card.end_line,
+    });
   }
 
   const boundedLimit = Math.max(1, Math.min(20, input.limit));

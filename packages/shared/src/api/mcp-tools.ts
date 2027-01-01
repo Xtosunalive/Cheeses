@@ -12,7 +12,7 @@ import {
 import { CheckAnswerableRequestSchema, CheckAnswerableResponseSchema } from "./mcp.js";
 
 /**
- * M10 本机 MCP 唯一白名单 9 个只读工具的输入/输出 Zod 契约（契约 07 §2.3 / R10 /
+ * M10 本机 MCP 唯一白名单 10 个只读工具的输入/输出 Zod 契约（契约 07 §2.3 / R10 /
  * AC-R10-01~04 / EC-15 / 契约 06 §5.4 读侧单点查前过滤 SQL 规范）。
  * 硬边界（Agent-Server `domains/mcp` 实现必须逐条兑现）：
  * - 结构性 0 写工具，工具名必须严格 ⊆ `constants.ts#MCP_TOOL_NAMES`
