@@ -5,11 +5,23 @@ import { API_PATHS, CheesesError } from "@cheeses/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { createApp } from "../../src/app.js";
 import { loadServerConfig } from "../../src/boot/config.js";
+import { rmSyncWithRetry } from "../../src/core/fs-retry.js";
 import { LocalSecurityManager } from "../../src/core/local-security.js";
 import { assertAiEndpointEgressAllowed } from "../../src/domains/ai/model-config.js";
 import { PiiGuard } from "../../src/domains/ai/pii-guard.js";
 
 const tempDirs: string[] = [];
+const closeCallbacks: Array<() => void> = [];
+
+function trackAppServices(services: ReturnType<typeof createApp>["services"]): void {
+  closeCallbacks.push(() => {
+    services.vectors.close();
+    if ("close" in services.store && typeof services.store.close === "function") {
+      services.store.close();
+    }
+    services.collab.close();
+  });
+}
 
 function makeTempVault(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cheeses-sec-"));
@@ -20,10 +32,13 @@ function makeTempVault(): string {
 
 afterEach(() => {
   Reflect.deleteProperty(process.env, "CHEESES_BACKUP_MAX_BYTES");
+  while (closeCallbacks.length > 0) {
+    closeCallbacks.pop()?.();
+  }
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop();
     if (dir && fs.existsSync(dir)) {
-      fs.rmSync(dir, { recursive: true, force: true });
+      rmSyncWithRetry(dir, { recursive: true, force: true });
     }
   }
 });
@@ -37,6 +52,7 @@ describe("PR-1 security & compliance hardening", () => {
       watcherEnabled: false,
       bootstrapToken: "boot-test-token",
     });
+    trackAppServices(services);
     await services.system.initializeOnBoot();
 
     const crossOriginRes = await app.request(API_PATHS.AUTH_BOOTSTRAP_OWNER, {
@@ -105,6 +121,7 @@ describe("PR-1 security & compliance hardening", () => {
       watcherEnabled: false,
       bootstrapToken: "boot-test-token",
     });
+    trackAppServices(services);
     await services.system.initializeOnBoot();
 
     await app.request(API_PATHS.AUTH_BOOTSTRAP_OWNER, {
@@ -155,6 +172,7 @@ describe("PR-1 security & compliance hardening", () => {
       watcherEnabled: false,
       bootstrapToken: "boot-proxy-token",
     });
+    trackAppServices(proxyApp.services);
     await proxyApp.services.system.initializeOnBoot();
     const bootRes = await proxyApp.app.request(API_PATHS.AUTH_BOOTSTRAP_OWNER, {
       method: "POST",
@@ -182,6 +200,7 @@ describe("PR-1 security & compliance hardening", () => {
       authMode: "disabled_local_only",
       watcherEnabled: false,
     });
+    trackAppServices(services);
     await services.system.initializeOnBoot();
 
     const res = await app.request(API_PATHS.BACKUP_RESTORE_CHECK, {
