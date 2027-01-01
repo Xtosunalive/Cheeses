@@ -174,7 +174,7 @@ describe("PR-1 security & compliance hardening", () => {
     expect(bootRes.headers.get("set-cookie")).toContain("Secure");
   });
 
-  it("rejects oversized backup uploads with 422 BACKUP_INVALID", async () => {
+  it("rejects oversized backup uploads (including chunked streams without Content-Length) with 422 BACKUP_INVALID", async () => {
     const vaultDir = makeTempVault();
     process.env.CHEESES_BACKUP_MAX_BYTES = "32";
     const { app, services } = createApp({
@@ -190,6 +190,27 @@ describe("PR-1 security & compliance hardening", () => {
       body: new Uint8Array(64),
     });
     expect(res.status).toBe(422);
+
+    let chunksRead = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        chunksRead += 1;
+        if (chunksRead <= 10) {
+          controller.enqueue(new Uint8Array(20));
+        } else {
+          controller.close();
+        }
+      },
+    });
+    const streamReq = new Request(`http://127.0.0.1:3100${API_PATHS.BACKUP_RESTORE_CHECK}`, {
+      method: "POST",
+      headers: { "content-type": "application/octet-stream" },
+      body: stream,
+      duplex: "half",
+    } as RequestInit);
+    const streamRes = await app.request(streamReq);
+    expect(streamRes.status).toBe(422);
+    expect(chunksRead).toBeLessThan(10);
   });
 
   it("blocks cloud metadata SSRF unconditionally and private/loopback endpoints when CHEESES_BLOCK_PRIVATE_AI_ENDPOINTS=true", async () => {

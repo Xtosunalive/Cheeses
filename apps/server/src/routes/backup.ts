@@ -21,12 +21,42 @@ function assertUploadWithinLimit(byteLength: number, maxBytes: number): void {
   }
 }
 
+async function readBoundedBytes(req: Request, maxBytes: number): Promise<Uint8Array> {
+  if (!req.body) {
+    return new Uint8Array(0);
+  }
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        assertUploadWithinLimit(total, maxBytes);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return merged;
+}
+
 async function extractUploadPayload(c: {
   req: {
+    raw: Request;
     header(name: string): string | undefined;
     query(name: string): string | undefined;
-    formData(): Promise<FormData>;
-    arrayBuffer(): Promise<ArrayBuffer>;
   };
 }): Promise<{ bytes: Uint8Array; archiveSha256?: string }> {
   const maxBytes = resolveBackupMaxBytes();
@@ -34,9 +64,15 @@ async function extractUploadPayload(c: {
   if (Number.isFinite(contentLength) && contentLength > maxBytes) {
     assertUploadWithinLimit(contentLength, maxBytes);
   }
+  const rawBytes = await readBoundedBytes(c.req.raw, maxBytes);
   const contentType = c.req.header("content-type")?.toLowerCase() ?? "";
   if (contentType.includes("multipart/form-data")) {
-    const form = await c.req.formData();
+    const boundedReq = new Request(c.req.raw.url, {
+      method: c.req.raw.method,
+      headers: c.req.raw.headers,
+      body: rawBytes,
+    });
+    const form = await boundedReq.formData();
     const file = form.get("file");
     if (!file || typeof file === "string") {
       throw new CheesesError(422, "BACKUP_INVALID", "请在表单中上传 file 备份归档文件。");
@@ -51,11 +87,9 @@ async function extractUploadPayload(c: {
         : c.req.query("archive_sha256")?.trim();
     return { bytes, archiveSha256 };
   }
-  const bytes = new Uint8Array(await c.req.arrayBuffer());
-  assertUploadWithinLimit(bytes.byteLength, maxBytes);
   const archiveSha256 =
     c.req.query("archive_sha256")?.trim() || c.req.header("x-archive-sha256")?.trim();
-  return { bytes, archiveSha256 };
+  return { bytes: rawBytes, archiveSha256 };
 }
 
 /**
