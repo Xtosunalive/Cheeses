@@ -12,6 +12,25 @@ import type { PassageIndexRow } from "../../core/sqlite-passage-ops.js";
 import type { ParsedPassageQuery } from "./query-terms.js";
 
 const LATIN_WORD_RE = /^[a-z0-9_]+$/;
+const CJK_RUN_RE = /[\u4e00-\u9fff]+/g;
+
+/**
+ * 对齐 SQLite FTS5 `unicode61` 分词边界：保留原始整词的同时，将含 `_` 的
+ * `snake_case` 标识符拆出非空子词，避免 `mcp_search_memory` / `content_hash` 失配。
+ */
+function extractLatinWordsForUnicode61(text: string): string[] {
+  const out: string[] = [];
+  for (const token of tokenizeQuery(text)) {
+    if (!LATIN_WORD_RE.test(token)) continue;
+    out.push(token);
+    if (token.includes("_")) {
+      for (const part of token.split("_")) {
+        if (part.length > 0) out.push(part);
+      }
+    }
+  }
+  return out;
+}
 
 function matchesLatinTerm(
   term: string,
@@ -22,6 +41,32 @@ function matchesLatinTerm(
     return words.some((word) => word.startsWith(term));
   }
   return wordSet.has(term);
+}
+
+/**
+ * 校验别名召回候选确实命中了本次替换所用 `matchedAlias` 本身（AC-R21-01）：
+ * 防止多词或中英混合别名在宽松 OR 路径下仅凭其余查询词误入并错标 `matched_alias`。
+ */
+function matchesAliasSelf(
+  matchedAlias: string,
+  haystackNorm: string,
+  haystackLatinWords: readonly string[],
+  haystackLatinSet: ReadonlySet<string>,
+): boolean {
+  const aliasNorm = normalizeTerm(matchedAlias);
+  if (!aliasNorm) return false;
+  const cjkRuns = [...aliasNorm.matchAll(CJK_RUN_RE)].map((m) => m[0]);
+  const latinParts = extractLatinWordsForUnicode61(aliasNorm).filter((w) => !w.includes("_"));
+  if (cjkRuns.length === 0 && latinParts.length === 0) {
+    return haystackNorm.includes(aliasNorm);
+  }
+  for (const run of cjkRuns) {
+    if (!haystackNorm.includes(run)) return false;
+  }
+  for (const part of latinParts) {
+    if (!matchesLatinTerm(part, haystackLatinWords, haystackLatinSet)) return false;
+  }
+  return true;
 }
 
 /**
@@ -112,11 +157,20 @@ export function scorePassageCandidate(
   }
 
   const needLatinTokens =
-    parsed.latinTerms.length > 0 || parsed.matchTerms.some((term) => LATIN_WORD_RE.test(term));
-  const haystackLatinWords = needLatinTokens
-    ? tokenizeQuery(haystackNorm).filter((token) => LATIN_WORD_RE.test(token))
-    : [];
+    Boolean(matchedAlias) ||
+    parsed.latinTerms.length > 0 ||
+    parsed.matchTerms.some((term) => LATIN_WORD_RE.test(term));
+  const haystackLatinWords = needLatinTokens ? extractLatinWordsForUnicode61(haystackNorm) : [];
   const haystackLatinSet = needLatinTokens ? new Set(haystackLatinWords) : new Set<string>();
+
+  // 别名扩展硬校验（AC-R21-01）：仅真正命中别名自身的候选才允许经别名路径返回并标 matched_alias
+  if (
+    matchedAlias &&
+    recallSource === "fts" &&
+    !matchesAliasSelf(matchedAlias, haystackNorm, haystackLatinWords, haystackLatinSet)
+  ) {
+    return null;
+  }
 
   // 宽松召回覆盖率过滤（中文双字保持 >=50%，含拉丁实词时要求 >=40% 且 ≥3 词至少命中 2 词；语义向量补位豁免，ADR-124 / #336）
   let coverage = 1.0;

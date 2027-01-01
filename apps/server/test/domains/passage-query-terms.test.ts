@@ -46,11 +46,21 @@ describe("domains/passages/query-terms (pure)", () => {
     expect(single.latinTerms).toEqual(["kafka"]);
     expect(single.relaxedExpr).toBe("");
 
-    // 纯停用词查询回退保留原词，避免空表达式
+    // 纯停用词查询回退保留原词，避免空表达式；1-2 字符拉丁末词不加 * 通配
     const allStops = parsePassageQuery("What is it?", false);
-    expect(allStops.strictExpr).toBe('"what" "is" "it"*');
+    expect(allStops.strictExpr).toBe('"what" "is" "it"');
     expect(allStops.latinTerms).toEqual([]);
     expect(allStops.relaxedExpr).toBe("");
+
+    // 1-2 字符拉丁末词不追加 *，防 What is AI? / What is C? 全库前缀误配
+    expect(parsePassageQuery("What is AI?", false).strictExpr).toBe('"ai"');
+    expect(parsePassageQuery("What is C?", false).strictExpr).toBe('"c"');
+    expect(parsePassageQuery("How to use AI?", false).strictExpr).toBe('"use" "ai"');
+
+    // 明确否定缩写残根（didn't / doesn't）不残留在实词与严格表达式中
+    const neg = parsePassageQuery("Why didn't Caroline go to the party?", false);
+    expect(neg.latinTerms).toEqual(["caroline", "go", "party"]);
+    expect(neg.strictExpr).toBe('"caroline" "go" "party"*');
 
     // 中英混合查询：去除英文停用词，同时保留中文双字与英文实词
     const mixed = parsePassageQuery("How to fix Kafka 消费积压?", false);

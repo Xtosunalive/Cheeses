@@ -138,6 +138,19 @@ const EN_STOPWORDS = new Set([
   "ll",
   "re",
   "ve",
+  "doesn",
+  "didn",
+  "isn",
+  "aren",
+  "wasn",
+  "weren",
+  "hasn",
+  "haven",
+  "hadn",
+  "wouldn",
+  "couldn",
+  "shouldn",
+  "mustn",
 ]);
 
 export interface ParsedPassageQuery {
@@ -172,7 +185,12 @@ function buildFtsFromTokens(tokens: readonly string[]): string {
   const safe = tokens.map((token) => token.replace(/"/g, "")).filter((token) => token.length > 0);
   if (safe.length === 0) return "";
   const last = safe.length - 1;
-  return safe.map((token, i) => (i === last ? `"${token}"*` : `"${token}"`)).join(" ");
+  return safe
+    .map((token, i) => {
+      const isShortLatin = LATIN_WORD_RE.test(token) && token.length < 3;
+      return i === last && !isShortLatin ? `"${token}"*` : `"${token}"`;
+    })
+    .join(" ");
 }
 
 function extractLatinContentTerms(tokens: readonly string[]): string[] {

@@ -266,4 +266,47 @@ describe("M35 domains/passages/retrieval", () => {
     });
     expect(mixedRes.items.map((item) => item.relative_path)).toEqual(["notes/mixed.md"]);
   });
+
+  it("enforces short-word boundary in strict FTS, handles snake_case like unicode61, and drops negation stems (#336)", async () => {
+    const store = await setupVault({
+      "notes/ai.md": "AI tools help summarize notes.",
+      "notes/air.md": "Fresh air in the morning makes our aim clear.",
+      "notes/c-lang.md": "Learn C programming fundamentals.",
+      "notes/caroline.md": "Caroline did not go to the party last night.",
+      "notes/snake.md": "Store content_hash in sqlite and set max_retry in config.",
+    });
+    const service = new PassageRetrievalService(store, () => "lib-336-edge");
+
+    // 1-2 字符拉丁末词不加 *：What is AI? / What is C? 绝不误命中 air/aim/Caroline
+    const aiRes = await service.search({ q: "What is AI?", limit: 10, tutorial_mode: false });
+    expect(aiRes.items.map((i) => i.relative_path)).toEqual(["notes/ai.md"]);
+
+    const cRes = await service.search({ q: "What is C?", limit: 10, tutorial_mode: false });
+    expect(cRes.items.map((i) => i.relative_path)).toEqual(["notes/c-lang.md"]);
+
+    // snake_case 标识符按 unicode61 边界正常命中且保持 same_passage
+    const hashRes = await service.search({
+      q: "What is content hash?",
+      limit: 10,
+      tutorial_mode: false,
+    });
+    expect(hashRes.items.map((i) => i.relative_path)).toEqual(["notes/snake.md"]);
+    expect(hashRes.items[0]?.match_mode).toBe("same_passage");
+
+    const retryRes = await service.search({
+      q: "How to configure retry?",
+      limit: 10,
+      tutorial_mode: false,
+    });
+    expect(retryRes.items.map((i) => i.relative_path)).toEqual(["notes/snake.md"]);
+
+    // 否定缩写残根 didn't 不阻断 strict 命中
+    const negRes = await service.search({
+      q: "Why didn't Caroline go to the party?",
+      limit: 10,
+      tutorial_mode: false,
+    });
+    expect(negRes.items.map((i) => i.relative_path)).toEqual(["notes/caroline.md"]);
+    expect(negRes.items[0]?.match_mode).toBe("same_passage");
+  });
 });

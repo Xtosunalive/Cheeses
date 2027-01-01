@@ -246,4 +246,49 @@ describe("别名词典参与检索（ADR-113 / AC-R21-01 / AC-R21-02）", () => 
     );
     expect(mcpIsolated.items).toEqual([]);
   });
+
+  it("never mislabels unrelated passages with matched_alias under Latin relaxed OR and supports snake_case + shared-word English aliases (#336)", async () => {
+    const { app } = await setupApp({
+      "notes/weekly-only.md": "本周产品周报总结：完成需求评审。",
+      "notes/ai-weekly.md": "AI 周报总结：完成检索优化。",
+      "notes/washing.md": "Fixed the washing machine today.",
+      "notes/ielts.md": "English learning notes for IELTS.",
+      "notes/ml-guide.md": "Practical Machine Learning guide for beginners.",
+      "notes/mcp-snake.md": "Call mcp_search_memory tool to retrieve evidence.",
+      "notes/stampede.md": "Cache Stampede mitigation with single-flight lock.",
+    });
+    await addAlias(app, "人工智能", ["AI"]);
+    await addAlias(app, "机器学习", ["Machine Learning"]);
+    await addAlias(app, "只读记忆检索", ["mcp search memory"]);
+    await addAlias(app, "Cache Avalanche", ["Cache Stampede"]);
+
+    // 1) 纯中文多词 + 英文单词别名：未命中 AI 的纯周报绝不入列或被错标 matched_alias
+    const cnAiWeekly = await searchPassages(app, "人工智能 周报");
+    expect(cnAiWeekly.map((i) => i.relative_path)).toEqual(["notes/ai-weekly.md"]);
+    expect(cnAiWeekly[0]?.matched_alias).toBe("AI");
+
+    // 2) 双词英文别名：仅命中单个词 washing machine / English learning 绝不入列或被错标
+    const mlHits = await searchPassages(app, "机器学习");
+    expect(mlHits.map((i) => i.relative_path)).toEqual(["notes/ml-guide.md"]);
+    expect(mlHits[0]?.matched_alias).toBe("Machine Learning");
+
+    // 3) 英文多词别名命中 snake_case 标识符不被误杀
+    const snakeAliasHits = await searchPassages(app, "只读记忆检索");
+    expect(snakeAliasHits.map((i) => i.relative_path)).toEqual(["notes/mcp-snake.md"]);
+    expect(snakeAliasHits[0]?.matched_alias).toBe("mcp search memory");
+
+    // 4) 共享词双词英文别名优先走别名严格命中而非被原词宽松命中抢占
+    const stampedeRes = await app.request(
+      `/api/passages/search?q=${encodeURIComponent("Cache Avalanche")}`,
+    );
+    expect(stampedeRes.status).toBe(200);
+    const stampedeItems = (
+      (await stampedeRes.json()) as {
+        items: Array<{ relative_path: string; matched_alias?: string; match_mode?: string }>;
+      }
+    ).items;
+    expect(stampedeItems.map((i) => i.relative_path)).toEqual(["notes/stampede.md"]);
+    expect(stampedeItems[0]?.matched_alias).toBe("Cache Stampede");
+    expect(stampedeItems[0]?.match_mode).toBe("same_passage");
+  });
 });

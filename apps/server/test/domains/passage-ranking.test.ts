@@ -138,5 +138,28 @@ describe("domains/passages/ranking (pure)", () => {
       aiParsed,
     );
     expect(emailNoise).toBeNull();
+
+    // snake_case 按 unicode61 边界拆分匹配，不把严格命中误降级或误杀
+    const snakeParsed = parsePassageQuery("What is content hash?", false);
+    const snakeHit = scorePassageCandidate(
+      makeRow({ passage_id: "p-snake" }),
+      -2,
+      1,
+      makeDoc("Store content_hash in sqlite."),
+      snakeParsed,
+    );
+    expect(snakeHit?.record.match_mode).toBe("same_passage");
+    expect(snakeHit?.coverage).toBe(1);
+
+    const retryParsed = parsePassageQuery("How to configure retry?", false);
+    const retryHit = scorePassageCandidate(
+      makeRow({ passage_id: "p-retry" }),
+      -1,
+      0.4,
+      makeDoc("Set max_retry in config."),
+      retryParsed,
+    );
+    expect(retryHit).not.toBeNull();
+    expect(retryHit?.coverage).toBe(0.5);
   });
 });
