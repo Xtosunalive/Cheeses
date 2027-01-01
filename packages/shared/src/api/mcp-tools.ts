@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { McpToolName } from "../constants.js";
 import { EvidenceSchema, PropertiesSchema } from "../entities.js";
 import { EvidenceFreshnessStatusSchema } from "./concept-freshness.js";
+import { McpSearchMemoryInputSchema, McpSearchMemoryOutputSchema } from "./mcp-memory.js";
 import {
   McpPassageContextFoundOutputSchema,
   McpPassageContextInputSchema,
@@ -259,7 +260,7 @@ export const McpGetSourceExcerptOutputSchema = z.union([
 ]);
 export type McpGetSourceExcerptOutput = z.infer<typeof McpGetSourceExcerptOutputSchema>;
 
-// --- 9 工具输入/输出 Schema 注册表（结构性对齐 MCP_TOOL_NAMES，供 domains/mcp 注册与守卫复用） ---
+// --- 10 工具输入/输出 Schema 注册表（结构性对齐 MCP_TOOL_NAMES，供 domains/mcp 注册与守卫复用） ---
 
 export const McpPassageContextOutputSchema = z.union([
   McpPassageContextFoundOutputSchema,
@@ -303,6 +304,10 @@ export const MCP_TOOL_IO_SCHEMAS = {
   get_passage_context: {
     input: McpPassageContextInputSchema,
     output: McpPassageContextOutputSchema,
+  },
+  search_memory: {
+    input: McpSearchMemoryInputSchema,
+    output: McpSearchMemoryOutputSchema,
   },
 } as const satisfies Record<McpToolName, { input: z.ZodType; output: z.ZodType }>;
 

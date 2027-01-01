@@ -24,6 +24,7 @@ const MCP_OPERATION_LABELS: Record<string, string> = {
   get_source_excerpt: "原文摘录",
   search_passages: "片段检索",
   get_passage_context: "片段上下文",
+  search_memory: "证据记忆检索",
   http_gate_origin: "来源拦截",
   http_gate_auth: "令牌拦截",
 };

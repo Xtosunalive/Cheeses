@@ -1,7 +1,7 @@
 import type { McpConnectionInfoResponse, McpToolName } from "@cheeses/shared";
 import { Card, Collapse, List, Typography } from "antd";
 
-/** 9 只读工具的中文短名（与 MCP_TOOL_NAMES 顺序一一对应；名称即语义，不再括号复述用途）。 */
+/** 10 只读工具的中文短名（与 MCP_TOOL_NAMES 顺序一一对应；名称即语义，不再括号复述用途）。 */
 const TOOL_LABELS: Record<McpToolName, string> = {
   check_readiness: "连接就绪探测",
   check_answerable: "命中测试",
@@ -12,6 +12,7 @@ const TOOL_LABELS: Record<McpToolName, string> = {
   get_source_excerpt: "原文片段",
   search_passages: "原段检索",
   get_passage_context: "原段上下文",
+  search_memory: "证据记忆检索",
 };
 
 export interface McpToolsCardProps {
@@ -20,7 +21,7 @@ export interface McpToolsCardProps {
 
 /**
  * 设置 → MCP →「只读工具」卡（ADR-064 一卡一类）：
- * 仅列 9 项白名单只读工具的英文标识与中文短名（零写工具、零黑话）。
+ * 仅列 10 项白名单只读工具的英文标识与中文短名（零写工具、零黑话）。
  */
 export function McpToolsCard({ tools }: McpToolsCardProps) {
   return (

@@ -3,10 +3,12 @@ import path from "node:path";
 import {
   type ConceptWriteResponse,
   ConceptWriteResponseSchema,
+  MCP_TOOL_IO_SCHEMAS,
   MCP_TOOL_NAMES,
   MCP_TOOL_NAME_SET,
+  McpMemoryEvidenceCardSchema,
+  McpSearchMemoryOutputSchema,
 } from "@cheeses/shared";
-import { MCP_TOOL_IO_SCHEMAS } from "@cheeses/shared";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it } from "vitest";
@@ -363,5 +365,67 @@ describe("M18/M22 服务级 instructions 与入参字段说明（R10 / R19 / AC-
       MCP_TOOL_IO_SCHEMAS.check_answerable!.input as z.ZodType,
     );
     expect(JSON.stringify(renderedAnswerable)).toContain("covered 仅表示");
+  });
+
+  it("v3.15 search_memory：覆盖 10 工具白名单、只读注解、描述与严格双字段校验", async () => {
+    const harness = await setupAuthorizedHarness("cheeses-mcp-tools-memory-");
+    const tools = await harness.client.listTools();
+    expect(tools.tools).toHaveLength(10);
+    const memoryTool = tools.tools.find((t) => t.name === "search_memory");
+    expect(memoryTool).toBeDefined();
+    expect(memoryTool?.description).toContain("概念证据优先");
+    expect(memoryTool?.annotations?.readOnlyHint).toBe(true);
+    expect(memoryTool?.annotations?.destructiveHint).toBe(false);
+    expect(MCP_TOOL_PARAM_DESCRIPTIONS.search_memory?.query).toContain("概念门");
+    expect(MCP_SERVICE_INSTRUCTIONS).toContain("search_memory");
+
+    // 真实调用 search_memory：命中开放概念，严过输出 Schema
+    const raw = await structuredOf(
+      harness.client.callTool({
+        name: "search_memory",
+        arguments: { query: "开放概念", limit: 5, correlation_id: "corr-mem-reg-1" },
+      }) as Promise<{ structuredContent?: unknown }>,
+    );
+    const parsed = McpSearchMemoryOutputSchema.parse(raw);
+    expect(parsed.correlation_id).toBe("corr-mem-reg-1");
+    expect(parsed.items).toHaveLength(1);
+    expect(parsed.items[0]?.recall_route).toBe("concept");
+    expect(parsed.items[0]?.concept_id).toBe(harness.conceptId);
+    expect(parsed.items[0]?.concept_name).toBe("开放概念");
+    expect(parsed.items[0]?.degraded_reason).toBeNull();
+
+    // Schema 负向校验：已关联原段复用可见概念合法，仅原段允许双 null，严拒缺字段/单边 null/空串
+    const base = parsed.items[0]!;
+    expect(
+      McpMemoryEvidenceCardSchema.safeParse({
+        ...base,
+        recall_route: "passage",
+        concept_id: harness.conceptId,
+        concept_name: "开放概念",
+      }).success,
+    ).toBe(true);
+    expect(
+      McpMemoryEvidenceCardSchema.safeParse({
+        ...base,
+        recall_route: "passage",
+        concept_id: null,
+        concept_name: null,
+      }).success,
+    ).toBe(true);
+    for (const invalid of [
+      { ...base, recall_route: "concept", concept_id: null, concept_name: null },
+      { ...base, recall_route: "passage", concept_id: harness.conceptId, concept_name: null },
+      { ...base, recall_route: "passage", concept_id: null, concept_name: "开放概念" },
+      { ...base, recall_route: "passage", concept_id: "", concept_name: "" },
+      { ...base, recall_route: "passage", concept_id: "  ", concept_name: "开放概念" },
+      (() => {
+        const { concept_id: _omitted, ...rest } = base;
+        return { ...rest, recall_route: "passage" };
+      })(),
+    ]) {
+      expect(McpMemoryEvidenceCardSchema.safeParse(invalid).success).toBe(false);
+    }
+
+    await harness.close();
   });
 });

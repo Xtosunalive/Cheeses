@@ -30,6 +30,7 @@ import {
   McpGetConceptRelationsOutputSchema,
   McpGetSourceExcerptOutputSchema,
   McpSearchConceptsOutputSchema,
+  McpSearchMemoryOutputSchema,
   McpTokenCreatedResponseSchema,
   type McpToolName,
   McpToolNotFoundSchema,
@@ -1719,6 +1720,150 @@ export async function runMcpProtocolsSuite(): Promise<{
         const serialized = JSON.stringify(audit);
         assert.ok(!serialized.includes(ttlToken.token), "审计日志严禁泄露令牌明文");
         assert.ok(!serialized.includes(tokenHash), "审计日志严禁泄露令牌 sha256 哈希");
+      },
+    );
+
+    // -----------------------------------------------------------------------
+    // M10-9 v3.15 W1 search_memory 无概念库目录授权开/撤端到端（0 → 1 → 0）
+    // -----------------------------------------------------------------------
+    await runCase(
+      "M10-9 v3.15 W1 search_memory：无概念库目录未开放→开放→撤销依次返回 0/1/0 条（passage 双 null + 信任/鲜度/检索状态）",
+      async () => {
+        const zeroConceptVault = createIsolatedVault("cheeses-e2e-v315-memory-");
+        let zeroServer: IsolatedServerHandle | null = null;
+        try {
+          writeTextFile(
+            zeroConceptVault.dir,
+            "ops/kafka-incident.md",
+            ["# Kafka 故障复盘", "", "Kafka 消费组积压后通过扩容消费者节点恢复。", ""].join("\n"),
+          );
+          writeTextFile(
+            zeroConceptVault.dir,
+            "private/kafka-draft.md",
+            ["# 私有草稿", "", "Kafka 私有备忘绝不对外暴露。", ""].join("\n"),
+          );
+          zeroServer = await startIsolatedServer({ vaultDir: zeroConceptVault.dir });
+          const zeroApi = new ApiClient(zeroServer.baseUrl, zeroConceptVault);
+          await scanLibraryViaApi(zeroServer.baseUrl);
+
+          // 确认库中确实 0 概念
+          const conceptList = await zeroApi.expectSuccess(
+            "GET",
+            API_PATHS.CONCEPTS,
+            ListConceptsResponseSchema,
+          );
+          assert.equal(conceptList.items.length, 0, "本用例金库必须为 0 概念");
+
+          // 签发命名令牌（建一个 0 概念空域用于令牌域校验，保持库中 0 概念）
+          const emptyDomain = await zeroApi.expectSuccess(
+            "POST",
+            API_PATHS.DOMAINS,
+            DomainWriteResponseSchema,
+            { name: "运维空域" },
+          );
+          await zeroApi.expectSuccess(
+            "PATCH",
+            API_PATHS.SETTINGS_ACCESS_POLICY,
+            UpdateAccessPolicyResponseSchema,
+            { mcp_exposure: { allowed_domain_ids: [emptyDomain.domain.id] } },
+          );
+          const mintRes = await fetch(`${zeroServer.baseUrl}${API_PATHS.MCP_TOKENS}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              name: "v3.15 无概念测试令牌",
+              scoped_domain_ids: [emptyDomain.domain.id],
+            }),
+            signal: AbortSignal.timeout(15_000),
+          });
+          assert.equal(
+            mintRes.status,
+            200,
+            `POST /api/mcp/tokens 应返回 200，实际 ${mintRes.status}`,
+          );
+          const minted = McpTokenCreatedResponseSchema.parse(await mintRes.json());
+          const memClient = new HttpMcpClient(zeroServer.baseUrl, minted.token, zeroConceptVault);
+          await memClient.initialize();
+
+          // 1) 目录未开放 → 0 条
+          const offRes = McpSearchMemoryOutputSchema.parse(
+            await memClient.callTool("search_memory", {
+              query: "Kafka",
+              limit: 10,
+              correlation_id: "corr-e2e-v315-off",
+            }),
+          );
+          assert.equal(offRes.items.length, 0);
+          assert.equal(offRes.total, 0);
+          assert.equal(offRes.correlation_id, "corr-e2e-v315-off");
+
+          // 2) 仅开放 ops 目录 → 1 条（recall_route=passage, concept_id=null, concept_name=null）
+          await zeroApi.expectSuccess(
+            "PATCH",
+            API_PATHS.SETTINGS_ACCESS_POLICY,
+            UpdateAccessPolicyResponseSchema,
+            { passage_exposure: { enabled: true, allowed_dir_prefixes: ["ops"] } },
+          );
+          const onRes = McpSearchMemoryOutputSchema.parse(
+            await memClient.callTool("search_memory", {
+              query: "Kafka",
+              limit: 10,
+              correlation_id: "corr-e2e-v315-on",
+            }),
+          );
+          assert.equal(onRes.items.length, 1);
+          assert.equal(onRes.total, 1);
+          assert.equal(onRes.correlation_id, "corr-e2e-v315-on");
+          const hit = onRes.items[0]!;
+          assert.equal(hit.recall_route, "passage");
+          assert.equal(hit.concept_id, null);
+          assert.equal(hit.concept_name, null);
+          assert.equal(hit.relative_path, "ops/kafka-incident.md");
+          assert.ok(hit.start_line >= 1 && hit.end_line >= hit.start_line);
+          assert.ok(hit.excerpt.includes("Kafka"));
+          assert.equal(hit.content_trust, MCP_CONTENT_TRUST_UNTRUSTED);
+          assert.equal(hit.source_type, MCP_SOURCE_TYPE_USER_NOTE);
+          assert.equal(hit.freshness, "fresh");
+          assert.equal(hit.retrieval_status, "degraded");
+          assert.equal(hit.degraded_reason, "embedding_not_configured");
+          assert.ok(!JSON.stringify(onRes).includes("kafka-draft"));
+
+          // 3) 撤销开放 → 回到 0 条
+          await zeroApi.expectSuccess(
+            "PATCH",
+            API_PATHS.SETTINGS_ACCESS_POLICY,
+            UpdateAccessPolicyResponseSchema,
+            { passage_exposure: { enabled: false, allowed_dir_prefixes: [] } },
+          );
+          const revokedRes = McpSearchMemoryOutputSchema.parse(
+            await memClient.callTool("search_memory", {
+              query: "Kafka",
+              limit: 10,
+              correlation_id: "corr-e2e-v315-revoked",
+            }),
+          );
+          assert.equal(revokedRes.items.length, 0);
+          assert.equal(revokedRes.total, 0);
+          assert.equal(revokedRes.correlation_id, "corr-e2e-v315-revoked");
+
+          // 验证审计落库与 correlation_id 贯通
+          const audit = (await zeroApi.expectSuccess(
+            "GET",
+            `${API_PATHS.AUDIT_LOGS}?category=mcp_query&limit=50`,
+            AuditLogsResponseSchema,
+          )) as AuditLogsResponse;
+          for (const cid of ["corr-e2e-v315-off", "corr-e2e-v315-on", "corr-e2e-v315-revoked"]) {
+            assert.ok(
+              audit.items.some(
+                (row) => row.correlation_id === cid && row.operation === "search_memory",
+              ),
+              `审计必须记录 correlation_id=${cid} 的 search_memory 调用`,
+            );
+          }
+        } finally {
+          await zeroServer?.stop();
+          zeroConceptVault.cleanup();
+        }
       },
     );
   } finally {

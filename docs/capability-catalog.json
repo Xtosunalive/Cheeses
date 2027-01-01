@@ -2246,6 +2246,14 @@
           "text": "McpGetSourceExcerptOutputSchema"
         },
         {
+          "file": "packages/shared/src/api/mcp-memory.ts",
+          "text": "McpSearchMemoryOutputSchema"
+        },
+        {
+          "file": "apps/server/src/domains/mcp/memory-gate.ts",
+          "text": "McpMemoryGate"
+        },
+        {
           "file": "packages/shared/src/api/mcp.ts",
           "text": "McpTokenCreateRequestSchema"
         }
@@ -2257,10 +2265,12 @@
         "apps/server/src/mcp-stdio.ts",
         "apps/server/src/core/collab-token-ops.ts",
         "packages/shared/src/constants.ts",
+        "packages/shared/src/api/mcp-memory.ts",
         "packages/shared/src/api/mcp-tools.ts",
         "packages/shared/src/api/mcp.ts"
       ],
       "tests": [
+        "apps/server/test/domains/mcp/memory-gate-pure.test.ts",
         "apps/server/test/domains/mcp/read-gate.test.ts",
         "apps/server/test/domains/mcp/tool-registry.test.ts",
         "apps/server/test/domains/mcp/m22-three-way-recall.test.ts",

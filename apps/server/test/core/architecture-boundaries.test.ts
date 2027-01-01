@@ -454,13 +454,13 @@ describe("Architecture Rule 8 MCP readonly whitelist guard framework (ADR-050/05
     }
     for (const name of registeredToolNames) {
       if (!MCP_TOOL_NAME_SET.has(name)) {
-        violations.push(`MCP tool "${name}" is outside the 9-tool readonly whitelist`);
+        violations.push(`MCP tool "${name}" is outside the 10-tool readonly whitelist`);
       }
     }
     expect(violations).toEqual([]);
   });
 
-  it("8a: the shared whitelist constant is exactly the 9 readonly tools (0 write tools)", () => {
+  it("8a: the shared whitelist constant is exactly the 10 readonly tools (0 write tools)", () => {
     expect([...MCP_TOOL_NAME_SET].sort()).toEqual(
       [
         "check_readiness",
@@ -472,6 +472,7 @@ describe("Architecture Rule 8 MCP readonly whitelist guard framework (ADR-050/05
         "get_source_excerpt",
         "search_passages",
         "get_passage_context",
+        "search_memory",
       ].sort(),
     );
   });

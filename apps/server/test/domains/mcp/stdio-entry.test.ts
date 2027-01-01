@@ -171,10 +171,11 @@ describe("mcp-stdio 独立入口真机冒烟（P1-2 回归 + fail-closed）", ()
       expect(initialized.id).toBe(1);
       expect(initialized.result.serverInfo.name).toBe("cheeses-mcp");
       const tools = JSON.parse(frames[1]!) as { result: { tools: Array<{ name: string }> } };
-      expect(tools.result.tools).toHaveLength(9);
+      expect(tools.result.tools).toHaveLength(10);
       const toolNames = tools.result.tools.map((t) => t.name);
       expect(toolNames).toContain("search_passages");
       expect(toolNames).toContain("get_passage_context");
+      expect(toolNames).toContain("search_memory");
       // 先杀子进程（stdin 不关则入口长驻），再断言诊断全在 stderr
       await killChild(handle);
       expect(handle.stderrText).toContain("cheeses-mcp");

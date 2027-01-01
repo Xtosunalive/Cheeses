@@ -38,6 +38,9 @@ import {
   LocalSecurityFileSchema,
   MCP_TOOL_NAMES,
   MCP_TOOL_NAME_SET,
+  McpMemoryEvidenceCardSchema,
+  McpSearchMemoryInputSchema,
+  McpSearchMemoryOutputSchema,
   OntologyFileSchema,
   PendingConceptOriginSchema,
   PiiConfigSchema,
@@ -762,8 +765,8 @@ describe("packages/shared contracts", () => {
     expect(resolveAiModelSlotFromEnv("embedding", discoveryOnly).enabled).toBe(false);
   });
 
-  it("locks the MCP readonly whitelist to exactly the 9 tools (0 write tools, no ask_question)", () => {
-    expect([...MCP_TOOL_NAME_SET]).toHaveLength(9);
+  it("locks the MCP readonly whitelist to exactly the 10 tools (0 write tools, no ask_question)", () => {
+    expect([...MCP_TOOL_NAME_SET]).toHaveLength(10);
     expect(MCP_TOOL_NAME_SET.has("ask_question")).toBe(false);
     expect(MCP_TOOL_NAMES).toEqual([
       "check_readiness",
@@ -775,7 +778,114 @@ describe("packages/shared contracts", () => {
       "get_source_excerpt",
       "search_passages",
       "get_passage_context",
+      "search_memory",
     ]);
+
+    const parsedInput = McpSearchMemoryInputSchema.parse({ query: " Kafka 积压 " });
+    expect(parsedInput).toEqual({ query: "Kafka 积压", limit: 10 });
+    expect(McpSearchMemoryInputSchema.safeParse({ query: "   " }).success).toBe(false);
+    expect(McpSearchMemoryInputSchema.safeParse({ query: "Kafka", limit: 21 }).success).toBe(false);
+
+    const baseCard = {
+      document_id: "doc-1",
+      relative_path: "notes/kafka.md",
+      locator: "L3",
+      start_line: 3,
+      end_line: 3,
+      excerpt: "Kafka 消费组积压处理记录",
+      truncated: false,
+      freshness: "fresh" as const,
+      retrieval_status: "exact" as const,
+      degraded_reason: null,
+      content_trust: "untrusted_source_excerpt" as const,
+      source_type: "user_note" as const,
+    };
+    expect(
+      McpMemoryEvidenceCardSchema.safeParse({
+        ...baseCard,
+        recall_route: "concept",
+        concept_id: "c-kafka",
+        concept_name: "Kafka",
+      }).success,
+    ).toBe(true);
+    expect(
+      McpMemoryEvidenceCardSchema.safeParse({
+        ...baseCard,
+        recall_route: "passage",
+        concept_id: "c-kafka",
+        concept_name: "Kafka",
+      }).success,
+    ).toBe(true);
+    expect(
+      McpMemoryEvidenceCardSchema.safeParse({
+        ...baseCard,
+        recall_route: "passage",
+        concept_id: null,
+        concept_name: null,
+      }).success,
+    ).toBe(true);
+    // 严格拒绝：concept 路双 null、缺字段、单边 null、空串占位、降级状态不一致
+    expect(
+      McpMemoryEvidenceCardSchema.safeParse({
+        ...baseCard,
+        recall_route: "concept",
+        concept_id: null,
+        concept_name: null,
+      }).success,
+    ).toBe(false);
+    expect(
+      McpMemoryEvidenceCardSchema.safeParse({
+        ...baseCard,
+        recall_route: "passage",
+        concept_id: "c-kafka",
+      }).success,
+    ).toBe(false);
+    expect(
+      McpMemoryEvidenceCardSchema.safeParse({
+        ...baseCard,
+        recall_route: "passage",
+        concept_id: "c-kafka",
+        concept_name: null,
+      }).success,
+    ).toBe(false);
+    expect(
+      McpMemoryEvidenceCardSchema.safeParse({
+        ...baseCard,
+        recall_route: "passage",
+        concept_id: "",
+        concept_name: "Kafka",
+      }).success,
+    ).toBe(false);
+    expect(
+      McpMemoryEvidenceCardSchema.safeParse({
+        ...baseCard,
+        recall_route: "passage",
+        concept_id: null,
+        concept_name: null,
+        retrieval_status: "degraded",
+        degraded_reason: null,
+      }).success,
+    ).toBe(false);
+    expect(
+      McpSearchMemoryOutputSchema.safeParse({
+        items: [],
+        total: 0,
+        truncated: false,
+        retrieval_status: "degraded",
+        degraded_reason: "embedding_not_configured",
+        route_statuses: [
+          { recall_route: "concept", retrieval_status: "exact", degraded_reason: null },
+          {
+            recall_route: "passage",
+            retrieval_status: "degraded",
+            degraded_reason: "embedding_not_configured",
+          },
+        ],
+        content_trust: "untrusted_source_excerpt",
+        source_type: "user_note",
+        correlation_id: "corr-1",
+      }).success,
+    ).toBe(true);
   });
 
   it("registers the M8 API paths and guards the write gate with assertWriteRole", () => {
