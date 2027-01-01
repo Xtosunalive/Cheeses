@@ -13,6 +13,19 @@ export async function parseJsonBody<T>(
   schema: z.ZodType<T>,
   options?: { readonly allowEmptyBody?: boolean },
 ): Promise<T> {
+  const contentType = c.req.header("content-type")?.trim().toLowerCase() ?? "";
+  if (
+    contentType.length > 0 &&
+    !contentType.includes("application/json") &&
+    !contentType.includes("+json")
+  ) {
+    throw new CheesesError(
+      422,
+      "VALIDATION_ERROR",
+      "写请求仅接受 application/json 格式，已拒绝非 JSON 请求体。",
+      { remediation: "请设置请求头 Content-Type: application/json。" },
+    );
+  }
   let raw: unknown;
   if (options?.allowEmptyBody) {
     const text = await c.req.text();

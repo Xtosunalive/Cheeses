@@ -6,7 +6,7 @@ import {
   isOwnerAuth,
 } from "@cheeses/shared";
 import type { MiddlewareHandler } from "hono";
-import { isLoopbackHost } from "../../boot/config.js";
+import { isLoopbackHost, isTrustedMcpOrigin } from "../../boot/config.js";
 import type { AuthStack } from "../../core/auth-stack.js";
 import type { AppEnv } from "../helpers.js";
 
@@ -84,6 +84,36 @@ function assertLoopbackAndNoProxyHeaders(reqHeaders: (name: string) => string | 
   }
 }
 
+function assertSameOriginForWrite(
+  method: string,
+  reqHeaders: (name: string) => string | undefined,
+  trustedOrigins: readonly string[],
+): void {
+  if (!WRITE_METHODS.has(method)) {
+    return;
+  }
+  const originHeader = reqHeaders("origin");
+  if (!originHeader) {
+    return;
+  }
+  let parsedOrigin: URL;
+  try {
+    parsedOrigin = new URL(originHeader);
+  } catch {
+    throw new CheesesError(403, "PATH_FORBIDDEN", "写请求 Origin 请求头非法，已被安全拦截。");
+  }
+  if (isTrustedMcpOrigin(originHeader, trustedOrigins)) {
+    return;
+  }
+  const hostHeader = reqHeaders("host")?.trim().toLowerCase();
+  if (hostHeader && parsedOrigin.host.toLowerCase() === hostHeader) {
+    return;
+  }
+  throw new CheesesError(403, "PATH_FORBIDDEN", "跨源写请求已被安全拦截，请从受信来源访问。", {
+    remediation: "如经反向代理访问，请在 CHEESES_TRUSTED_ORIGINS 中登记受信 Origin。",
+  });
+}
+
 export function requireLocalOwner(auth: AuthContext | undefined): AuthContext {
   if (!auth) {
     throw new CheesesError(401, "UNAUTHORIZED", "未登录或会话已失效，请重新登录。");
@@ -119,6 +149,12 @@ export function createAuthMiddleware(authStack: AuthStack): MiddlewareHandler<Ap
 
     if (authStack.config.authMode === "disabled_local_only") {
       assertLoopbackAndNoProxyHeaders((name) => c.req.header(name));
+    } else {
+      assertSameOriginForWrite(
+        c.req.method,
+        (name) => c.req.header(name),
+        authStack.config.mcpTrustedOrigins,
+      );
     }
 
     if (PUBLIC_AUTH_PATHS.has(reqPath)) {

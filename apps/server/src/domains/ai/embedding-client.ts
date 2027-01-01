@@ -5,7 +5,11 @@ import {
   type PassageSearchDegradedReason,
 } from "@cheeses/shared";
 import { logger } from "../../core/logger.js";
-import { aiProviderDisplay, resolveAiTimeoutMs } from "./model-config.js";
+import {
+  aiProviderDisplay,
+  assertAiEndpointEgressAllowed,
+  resolveAiTimeoutMs,
+} from "./model-config.js";
 
 /**
  * 极薄 OpenAI-Compatible `/embeddings` 客户端（v3.8 W2，ADR-124 / ADR-127）：
@@ -155,6 +159,7 @@ export async function callEmbeddings(options: EmbeddingCallOptions): Promise<Emb
   }
 
   const endpoint = buildEmbeddingsEndpoint(slot.base_url);
+  await assertAiEndpointEgressAllowed(endpoint);
   const timeoutMs = options.timeoutMs ?? resolveAiTimeoutMs();
   const provider = aiProviderDisplay(slot.base_url);
   const startedAt = Date.now();

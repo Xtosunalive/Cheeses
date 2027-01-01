@@ -1,6 +1,6 @@
 import { type AiModelSlot, CheesesError } from "@cheeses/shared";
 import { logger } from "../../core/logger.js";
-import { aiProviderDisplay } from "./model-config.js";
+import { aiProviderDisplay, assertAiEndpointEgressAllowed } from "./model-config.js";
 
 /**
  * 极薄 OpenAI-Compatible 客户端（ADR-051 / ADR-058，契约 06 §2.5）：Node 22 原生 `fetch`
@@ -211,9 +211,12 @@ export async function callChatCompletion(options: LlmCallOptions): Promise<LlmCa
   const provider = aiProviderDisplay(slot.base_url);
   const startedAt = Date.now();
 
+  const endpoint = buildCompletionsEndpoint(slot.base_url);
+  await assertAiEndpointEgressAllowed(endpoint);
+
   let httpStatus = 0;
   try {
-    const response = await fetch(buildCompletionsEndpoint(slot.base_url), {
+    const response = await fetch(endpoint, {
       method: "POST",
       redirect: "error", // 防 SSRF：端点重定向一律拒绝，绝不跟随
       signal: AbortSignal.timeout(timeoutMs),

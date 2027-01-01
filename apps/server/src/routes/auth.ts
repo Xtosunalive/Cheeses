@@ -5,19 +5,39 @@ import { type AppEnv, parseJsonBody } from "./helpers.js";
 
 type AuthDeps = ConstructorParameters<typeof AuthDomainService>;
 
-function isHttpsReq(headers: (name: string) => string | undefined, rawUrl: string): boolean {
-  const proto = headers("x-forwarded-proto")?.toLowerCase();
-  if (proto === "https") return true;
+function isHttpsReq(
+  headers: (name: string) => string | undefined,
+  rawUrl: string,
+  trustProxy: boolean,
+): boolean {
+  if (trustProxy) {
+    const proto = headers("x-forwarded-proto")?.toLowerCase();
+    if (proto === "https") return true;
+  }
   return rawUrl.startsWith("https://");
 }
 
-function extractClientIp(headers: (name: string) => string | undefined): string {
-  const forwarded = headers("x-forwarded-for");
-  if (forwarded) {
-    const first = forwarded.split(",")[0]?.trim();
-    if (first) return first;
+function extractClientIp(
+  headers: (name: string) => string | undefined,
+  trustProxy: boolean,
+  remoteAddress?: string,
+): string {
+  if (trustProxy) {
+    const forwarded = headers("x-forwarded-for");
+    if (forwarded) {
+      const first = forwarded.split(",")[0]?.trim();
+      if (first) return first;
+    }
+    const realIp = headers("x-real-ip")?.trim();
+    if (realIp) return realIp;
   }
-  return headers("x-real-ip")?.trim() || "127.0.0.1";
+  return remoteAddress?.trim() || "127.0.0.1";
+}
+
+function readSocketRemoteAddress(env: unknown): string | undefined {
+  const incoming = (env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)
+    ?.incoming;
+  return incoming?.socket?.remoteAddress;
 }
 
 /**
@@ -29,6 +49,7 @@ export function createAuthRoutes(
   auditChain: AuthDeps[2],
 ) {
   const service = new AuthDomainService(authStack, collab, auditChain);
+  const trustProxy = authStack.config.trustProxy;
 
   return new Hono<AppEnv>()
     .get(API_PATHS.AUTH_STATUS, (c) => {
@@ -38,7 +59,7 @@ export function createAuthRoutes(
       const body = await parseJsonBody(c, BootstrapOwnerRequestSchema);
       const result = service.bootstrapOwner(
         body,
-        isHttpsReq((n) => c.req.header(n), c.req.url),
+        isHttpsReq((n) => c.req.header(n), c.req.url, trustProxy),
       );
       c.header("Set-Cookie", result.setCookieHeader);
       return c.json(result.body, 200);
@@ -47,8 +68,8 @@ export function createAuthRoutes(
       const body = await parseJsonBody(c, LoginRequestSchema);
       const result = service.login(
         body,
-        extractClientIp((n) => c.req.header(n)),
-        isHttpsReq((n) => c.req.header(n), c.req.url),
+        extractClientIp((n) => c.req.header(n), trustProxy, readSocketRemoteAddress(c.env)),
+        isHttpsReq((n) => c.req.header(n), c.req.url, trustProxy),
       );
       c.header("Set-Cookie", result.setCookieHeader);
       return c.json(result.body, 200);
@@ -56,7 +77,7 @@ export function createAuthRoutes(
     .post(API_PATHS.AUTH_LOGOUT, (c) => {
       const { clearCookieHeader } = service.logout(
         c.req.header("cookie"),
-        isHttpsReq((n) => c.req.header(n), c.req.url),
+        isHttpsReq((n) => c.req.header(n), c.req.url, trustProxy),
       );
       c.header("Set-Cookie", clearCookieHeader);
       return c.json({ ok: true }, 200);
@@ -68,7 +89,7 @@ export function createAuthRoutes(
     .get(API_PATHS.AUTH_OIDC_CALLBACK, async (c) => {
       const result = await service.completeOidcCallback(
         new URL(c.req.url),
-        isHttpsReq((n) => c.req.header(n), c.req.url),
+        isHttpsReq((n) => c.req.header(n), c.req.url, trustProxy),
       );
       c.header("Set-Cookie", result.setCookieHeader);
       return c.json(result.body, 200);
