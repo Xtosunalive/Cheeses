@@ -96,7 +96,6 @@ const DOMAINS: ListDomainsResponse = {
 function accessPolicyResponse(allowedDomainIds: string[] = [ENGINEERING_DOMAIN_ID]) {
   const response: GetAccessPolicyResponse = {
     access_policy: {
-      ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },
       mcp_exposure: { allowed_domain_ids: [...allowedDomainIds] },
       passage_exposure: { enabled: false, allowed_dir_prefixes: [] },
     },

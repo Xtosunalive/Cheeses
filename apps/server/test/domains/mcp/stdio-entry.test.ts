@@ -232,7 +232,6 @@ describe("mcp-stdio 独立入口真机冒烟（P1-2 回归 + fail-closed）", ()
             },
           ],
           access_policy: {
-            ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },
             mcp_exposure: { allowed_domain_ids: mcpOpen ? [authDomainId] : [] },
           },
         }),

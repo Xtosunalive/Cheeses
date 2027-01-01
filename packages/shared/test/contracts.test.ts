@@ -6,7 +6,6 @@ import {
   AddIgnorePathRequestSchema,
   AiAuditLogSchema,
   AiPolicyDecisionSchema,
-  AiProcessingPolicySchema,
   AiRunSchema,
   AiRunStatusSchema,
   AiStatusResponseSchema,
@@ -915,21 +914,17 @@ describe("packages/shared contracts", () => {
   it("parses AccessPolicySchema with Fail-Closed empty defaults and strict sub-blocks (v1.3)", () => {
     // 全空缺省：Fail-Closed 默认值由内层 schema 补齐。
     expect(AccessPolicySchema.parse({})).toEqual({
-      ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },
       mcp_exposure: { allowed_domain_ids: [] },
     });
     const full = AccessPolicySchema.parse({
-      ai_processing: { allowed_dir_prefixes: ["面试/"], allowed_doc_ids: ["doc-1"] },
       mcp_exposure: { allowed_domain_ids: ["d-custom-1"] },
     });
-    expect(full.ai_processing.allowed_dir_prefixes).toEqual(["面试/"]);
     expect(full.mcp_exposure.allowed_domain_ids).toEqual(["d-custom-1"]);
-    // strict：多余字段 / 非法子块一律拒。
+    // strict：多余字段 / 已退役 ai_processing / 非法子块一律拒。
     expect(AccessPolicySchema.safeParse({ extra: 1 }).success).toBe(false);
     expect(
-      AccessPolicySchema.safeParse({ ai_processing: { allowed_dir_prefixes: [""] } }).success,
+      AccessPolicySchema.safeParse({ ai_processing: { allowed_dir_prefixes: ["面试/"] } }).success,
     ).toBe(false);
-    expect(AiProcessingPolicySchema.safeParse({ allowed_doc_ids: [42] }).success).toBe(false);
     expect(
       AccessPolicySchema.safeParse({ mcp_exposure: { allowed_domain_ids: [1] } }).success,
     ).toBe(false);
@@ -960,11 +955,9 @@ describe("packages/shared contracts", () => {
       ...legacyBase,
       domains: [{ id: DEFAULT_DOMAIN_ID, name: "默认知识域", color: "sky" }],
       access_policy: {
-        ai_processing: { allowed_dir_prefixes: ["工程/"], allowed_doc_ids: [] },
         mcp_exposure: { allowed_domain_ids: ["d-custom-1"] },
       },
     });
-    expect(modern.access_policy?.ai_processing.allowed_dir_prefixes).toEqual(["工程/"]);
     expect(modern.access_policy?.mcp_exposure.allowed_domain_ids).toEqual(["d-custom-1"]);
     // 新域解析不再产出 ai_accessible 默认值。
     expect("ai_accessible" in (modern.domains[0] ?? {})).toBe(false);
@@ -1055,7 +1048,6 @@ describe("packages/shared contracts", () => {
 
     const getStatus = {
       access_policy: {
-        ai_processing: { allowed_dir_prefixes: ["面试/"], allowed_doc_ids: [] },
         mcp_exposure: { allowed_domain_ids: ["d-custom-1"] },
       },
       migrated_from_legacy: true,
@@ -1087,7 +1079,6 @@ describe("packages/shared contracts", () => {
 
     const patchResp = {
       access_policy: AccessPolicySchema.parse({
-        ai_processing: { allowed_dir_prefixes: ["工程/"], allowed_doc_ids: [] },
         mcp_exposure: { allowed_domain_ids: [] },
       }),
       ontology_version: 19,

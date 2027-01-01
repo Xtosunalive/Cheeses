@@ -125,7 +125,6 @@ describe("v3.11 W3 McpAuditLogsCard & McpQuickConnectCard", () => {
 
     vi.spyOn(apiClient, "getAccessPolicy").mockResolvedValue({
       access_policy: {
-        ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },
         mcp_exposure: { allowed_domain_ids: ["dom-1"] },
         passage_exposure: { enabled: false, allowed_dir_prefixes: [] },
       },
@@ -175,7 +174,6 @@ describe("v3.11 W3 McpAuditLogsCard & McpQuickConnectCard", () => {
     // Revoke allowed_domain_ids -> must abort first request and clear state
     qc.setQueryData(queryKeys.accessPolicy, {
       access_policy: {
-        ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },
         mcp_exposure: { allowed_domain_ids: [] },
         passage_exposure: { enabled: false, allowed_dir_prefixes: [] },
       },
@@ -222,7 +220,6 @@ describe("v3.11 W3 McpAuditLogsCard & McpQuickConnectCard", () => {
     });
     vi.spyOn(apiClient, "getAccessPolicy").mockResolvedValue({
       access_policy: {
-        ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },
         mcp_exposure: { allowed_domain_ids: ["dom-1"] },
         passage_exposure: { enabled: false, allowed_dir_prefixes: [] },
       },
@@ -284,7 +281,6 @@ describe("v3.11 W3 McpAuditLogsCard & McpQuickConnectCard", () => {
     // 3. PATCH completes WITHOUT bumping ontology_version (real server behavior: ontology_version stays 1)
     resolvePatch({
       access_policy: {
-        ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },
         mcp_exposure: { allowed_domain_ids: [] },
         passage_exposure: { enabled: false, allowed_dir_prefixes: [] },
       },
@@ -307,7 +303,6 @@ describe("v3.11 W3 McpAuditLogsCard & McpQuickConnectCard", () => {
     await new Promise((r) => setTimeout(r, 5));
     qc.setQueryData(queryKeys.accessPolicy, {
       access_policy: {
-        ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },
         mcp_exposure: { allowed_domain_ids: [] },
         passage_exposure: { enabled: false, allowed_dir_prefixes: [] },
       },

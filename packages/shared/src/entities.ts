@@ -19,8 +19,6 @@ import {
 export {
   type AccessPolicy,
   AccessPolicySchema,
-  type AiProcessingPolicy,
-  AiProcessingPolicySchema,
   type DecisionEntry,
   DecisionEntrySchema,
   DomainColorSchema,

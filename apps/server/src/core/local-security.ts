@@ -47,7 +47,6 @@ type PiiBuiltinKey = (typeof PII_BUILTIN_KEYS)[number];
 
 export class LocalSecurityManager {
   private cache: LocalSecurityFile | null = null;
-  private preservedLegacyOverrides: Record<string, unknown> | null = null;
 
   constructor(private readonly libraryRealDir: string) {}
 
@@ -107,7 +106,6 @@ export class LocalSecurityManager {
       );
     }
 
-    const preserved = stripRetiredLocalSecurityKeys(parsedJson);
     const parsed = LocalSecurityFileSchema.safeParse(parsedJson);
     if (!parsed.success) {
       const first = parsed.error.issues[0];
@@ -127,7 +125,6 @@ export class LocalSecurityManager {
         },
       );
     }
-    this.preservedLegacyOverrides = preserved;
     this.cache = parsed.data;
     return this.cache;
   }
@@ -194,7 +191,6 @@ export class LocalSecurityManager {
       ...(nextDefault ? { default_model: nextDefault } : {}),
       overrides: nextOverrides,
     };
-    this.preservedLegacyOverrides = null;
     this.persistFile({
       ...current,
       ai_models: nextAiModels,
@@ -296,84 +292,10 @@ export class LocalSecurityManager {
     LocalSecurityFileSchema.parse(next); // 写前自校验（防御式：任何路径都绝不落非法配置）
     const abs = this.filePath();
     fs.mkdirSync(path.dirname(abs), { recursive: true });
-    let toWrite: unknown = next;
-    if (this.preservedLegacyOverrides !== null) {
-      const existingAiModels = next.ai_models ?? { overrides: {} };
-      toWrite = {
-        ...next,
-        ai_models: {
-          ...existingAiModels,
-          overrides: {
-            ...this.preservedLegacyOverrides,
-            ...existingAiModels.overrides,
-          },
-        },
-      };
-    }
-    const payload = `${JSON.stringify(toWrite, null, 2)}\n`;
+    const payload = `${JSON.stringify(next, null, 2)}\n`;
     writeFileAtomic.sync(abs, payload, { encoding: "utf8", mode: 0o600 });
     chmod0600BestEffort(abs); // POSIX 双保险回收 0600；Windows 依赖用户目录 ACL（ADR-108）
     this.cache = next;
     return next;
   }
-}
-
-function isNonEmptyAiModelEntry(
-  entry: unknown,
-): entry is { base_url: string; model: string; api_key?: unknown } {
-  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
-  const obj = entry as Record<string, unknown>;
-  return (
-    typeof obj.base_url === "string" &&
-    obj.base_url.trim().length > 0 &&
-    typeof obj.model === "string" &&
-    obj.model.trim().length > 0
-  );
-}
-
-function stripRetiredLocalSecurityKeys(raw: unknown): Record<string, unknown> | null {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-  const obj = raw as Record<string, unknown>;
-  Reflect.deleteProperty(obj, "embedding_index_enabled");
-  Reflect.deleteProperty(obj, "evidence_auto_organize");
-  Reflect.deleteProperty(obj, "evidence_consent_epoch");
-  Reflect.deleteProperty(obj, "summary_auto_generate");
-  Reflect.deleteProperty(obj, "summary_consent_epoch");
-  const aiModels = obj.ai_models;
-  if (!aiModels || typeof aiModels !== "object" || Array.isArray(aiModels)) return null;
-  const aiModelsObj = aiModels as Record<string, unknown>;
-  const overrides = aiModelsObj.overrides;
-  if (!overrides || typeof overrides !== "object" || Array.isArray(overrides)) return null;
-  const overridesObj = overrides as Record<string, unknown>;
-  let preserved: Record<string, unknown> | null = null;
-  if (isNonEmptyAiModelEntry(aiModelsObj.default_model)) {
-    const captured: Record<string, unknown> = {};
-    if ("summary" in overridesObj && overridesObj.summary !== undefined) {
-      captured.summary = overridesObj.summary;
-    }
-    if ("discovery" in overridesObj && overridesObj.discovery !== undefined) {
-      captured.discovery = overridesObj.discovery;
-    }
-    if (Object.keys(captured).length > 0) {
-      preserved = captured;
-    }
-  } else {
-    const legacyFallback = isNonEmptyAiModelEntry(overridesObj.summary)
-      ? overridesObj.summary
-      : isNonEmptyAiModelEntry(overridesObj.discovery)
-        ? overridesObj.discovery
-        : null;
-    if (legacyFallback) {
-      aiModelsObj.default_model = {
-        base_url: legacyFallback.base_url,
-        model: legacyFallback.model,
-        api_key: typeof legacyFallback.api_key === "string" ? legacyFallback.api_key : "",
-      };
-    }
-  }
-  Reflect.deleteProperty(overridesObj, "summary");
-  Reflect.deleteProperty(overridesObj, "discovery");
-  Reflect.deleteProperty(overridesObj, "clustering");
-  Reflect.deleteProperty(overridesObj, "wiki");
-  return preserved;
 }

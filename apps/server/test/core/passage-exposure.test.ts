@@ -17,7 +17,6 @@ import { POLICY_CAPABILITIES, type PolicyFacts, evaluatePolicy } from "../../src
 
 function makeAccessPolicy(passageExposure?: PassageExposurePolicy): AccessPolicy {
   return {
-    ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },
     mcp_exposure: { allowed_domain_ids: [] },
     ...(passageExposure !== undefined ? { passage_exposure: passageExposure } : {}),
   };

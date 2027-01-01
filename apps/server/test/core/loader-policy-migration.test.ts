@@ -151,10 +151,9 @@ describe("旧库 ontology.yaml 保守无损迁移（ADR-073 / AC-R13-02）", () 
     await services.system.initializeOnBoot();
     openStores.push(services.store as SqliteFtsReadModelStore);
 
-    // 派生 MCP 白名单仍继承显式开启的自定义域，但 ai_processing 无显式目录/文档绑定
+    // 派生 MCP 白名单仍继承显式开启的自定义域
     const state = services.store.getAccessPolicyState();
-    expect(state.access_policy.ai_processing.allowed_dir_prefixes).toEqual([]);
-    expect(state.access_policy.ai_processing.allowed_doc_ids).toEqual([]);
+    expect(state.access_policy.mcp_exposure.allowed_domain_ids).toBeDefined();
 
     // 2A 纯黑名单口径（ADR-132）：非黑名单文档 ai_batch_allowed 均为 1
     for (const doc of services.store.listDocuments()) {

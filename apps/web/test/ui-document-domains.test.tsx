@@ -197,7 +197,6 @@ describe("SPEC document detail 所属知识域 section & one-time AI consent (v1
     vi.mocked(apiClient.getAccessPolicy).mockReset();
     vi.mocked(apiClient.getAccessPolicy).mockResolvedValue({
       access_policy: {
-        ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },
         mcp_exposure: { allowed_domain_ids: [] },
       },
       migrated_from_legacy: false,
@@ -206,7 +205,6 @@ describe("SPEC document detail 所属知识域 section & one-time AI consent (v1
     vi.mocked(apiClient.updateAccessPolicy).mockReset();
     vi.mocked(apiClient.updateAccessPolicy).mockImplementation(async () => ({
       access_policy: {
-        ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },
         mcp_exposure: { allowed_domain_ids: [] },
       },
       ontology_version: 3,

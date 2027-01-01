@@ -148,7 +148,6 @@ describe("GET/PATCH /api/settings/access-policy（契约 07 §2.1/§2.2）", () 
     expect(res.status).toBe(200);
     const parsed = GetAccessPolicyResponseSchema.parse(res.json);
     expect(parsed.access_policy).toEqual({
-      ai_processing: { allowed_dir_prefixes: [], allowed_doc_ids: [] },
       mcp_exposure: { allowed_domain_ids: [] },
     });
     expect(parsed.migrated_from_legacy).toBe(false);
@@ -166,8 +165,6 @@ describe("GET/PATCH /api/settings/access-policy（契约 07 §2.1/§2.2）", () 
     expect(res.status).toBe(200);
     const parsed = UpdateAccessPolicyResponseSchema.parse(res.json);
     expect(parsed.access_policy.mcp_exposure.allowed_domain_ids).toEqual([domainId]);
-    // 未提供的子块保持不变（字段级合并，且保留原有 ai_processing）
-    expect(parsed.access_policy.ai_processing).toEqual(before.access_policy.ai_processing);
     // 不递增 ontology_version（契约 06 §四：策略修改非 +1 触发项）
     expect(parsed.ontology_version).toBe(before.ontology_version);
 

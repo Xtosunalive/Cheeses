@@ -153,7 +153,6 @@ export class DomainService {
         ...current,
         domains: current.domains.filter((domain) => domain.id !== id),
         access_policy: {
-          ai_processing: effectivePolicy.ai_processing,
           mcp_exposure: {
             allowed_domain_ids: effectivePolicy.mcp_exposure.allowed_domain_ids.filter(
               (domainId) => domainId !== id,

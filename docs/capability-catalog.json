@@ -2030,24 +2030,18 @@
         {
           "file": "apps/server/src/core/collab-sqlite-schema.ts",
           "text": "COLLAB_DDL_STATEMENTS"
-        },
-        {
-          "file": "apps/server/src/core/collab-evidence-schema.ts",
-          "text": "COLLAB_EVIDENCE_DDL_STATEMENTS"
         }
       ],
       "protected_paths": [
         "apps/server/src/core/collab-token-ops.ts",
         "apps/server/src/core/collab-proposal-ops.ts",
         "apps/server/src/core/collab-sqlite-ops.ts",
-        "apps/server/src/core/collab-sqlite-schema.ts",
-        "apps/server/src/core/collab-evidence-schema.ts"
+        "apps/server/src/core/collab-sqlite-schema.ts"
       ],
       "tests": [
         "apps/server/test/core/m18-collab-tokens.test.ts",
         "apps/server/test/core/v22-collab-tokens-expiry.test.ts",
-        "apps/server/test/core/v2-foundation.test.ts",
-        "apps/server/test/core/v37-collab-evidence-schema.test.ts"
+        "apps/server/test/core/v2-foundation.test.ts"
       ],
       "contracts": [
         "docs/contracts/01-需求与黄金剧本.md",
@@ -2110,7 +2104,6 @@
         "apps/server/test/core/backup-members.test.ts",
         "apps/server/test/core/v2-foundation.test.ts",
         "apps/server/test/api/v2-auth-org-backup-audit.test.ts",
-        "apps/server/test/core/v37-collab-evidence-schema.test.ts",
         "apps/server/test/core/v37-restore-interrupt.test.ts"
       ],
       "contracts": [
