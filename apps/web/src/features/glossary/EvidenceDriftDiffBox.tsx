@@ -6,20 +6,17 @@ import { formatSummaryErrorMessage, v38ApiClient } from "@/lib/api-client-v38";
 import { queryKeys } from "@/lib/query-keys";
 import { useDirtySessionRegistration } from "@/lib/unsaved-guard";
 import type { ConceptDetailResponse, EvidenceWithStatus } from "@cheeses/shared";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, theme } from "antd";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { EvidenceDriftDiffBody, SourceDeletedNotice } from "./EvidenceDriftParts";
 import {
-  DriftActionBar,
-  DriftDiffColumns,
-  EvidenceDriftDiffBody,
-  SourceDeletedNotice,
-  SuggestedSummaryDraftBox,
-} from "./EvidenceDriftParts";
-import {
+  type ManualDriftSelection,
+  applyManualDriftSelection,
   resolveDriftProjection,
   useClearDraftWhenTargetUnresolved,
 } from "./evidence-drift-projection";
+import { EvidenceLinePickerModal } from "./evidence-line";
 
 export interface EvidenceFreshnessContext {
   readonly conceptId: string;
@@ -32,6 +29,7 @@ export interface EvidenceFreshnessContext {
 export interface EvidenceDriftDiffBoxProps {
   readonly evidence: EvidenceWithStatus;
   readonly context: EvidenceFreshnessContext;
+  readonly onOpenSource?: () => void;
 }
 
 function isSourceHashConflict(err: ApiClientError): boolean {
@@ -46,36 +44,26 @@ function isSourceHashConflict(err: ApiClientError): boolean {
   );
 }
 
-/**
- * 概念详情「概览 → 来源证据」原地对照与基线同步卡（v3.11 ADR-133 / UI-R6-03）：
- * - `source_changed`：双列展示「原引用内容 / 当前原文」+「同步引用」（L1 确定性同步）
- *   +「重新生成简介」（复用 v3.10 按行摘要生成「建议简介」草稿区，人审后「应用并保存」）；
- * - `source_deleted`：红点 +「来源已删除」+「进入编辑」引导移除，不提供无意义的同步按钮。
- */
-export function EvidenceDriftDiffBox({ evidence, context }: EvidenceDriftDiffBoxProps) {
-  const { token } = theme.useToken();
+function useEvidenceDriftActions({
+  evidence,
+  context,
+  drift,
+  suggestedSummary,
+  setSuggestedSummary,
+  onResetManualSelection,
+}: {
+  readonly evidence: EvidenceWithStatus;
+  readonly context: EvidenceFreshnessContext;
+  readonly drift: ReturnType<typeof applyManualDriftSelection>;
+  readonly suggestedSummary: string | null;
+  readonly setSuggestedSummary: (next: string | null) => void;
+  readonly onResetManualSelection: () => void;
+}) {
   const { message, modal } = App.useApp();
   const queryClient = useQueryClient();
-
   const [refreshing, setRefreshing] = useState(false);
   const [generatingSummary, setGeneratingSummary] = useState(false);
   const [applyingSummary, setApplyingSummary] = useState(false);
-  const [suggestedSummary, setSuggestedSummary] = useState<string | null>(null);
-  const clearSuggestedSummary = useCallback(() => setSuggestedSummary(null), []);
-
-  useDirtySessionRegistration(
-    `concept-drift-summary-${context.conceptId}-${evidence.document_id}-${evidence.locator}`,
-    suggestedSummary !== null,
-    `概念「${context.concept.name}」的未保存建议简介草稿`,
-  );
-
-  const nextDrift = resolveDriftProjection(evidence);
-
-  useClearDraftWhenTargetUnresolved(nextDrift.unresolvedTarget, clearSuggestedSummary);
-
-  if (evidence.freshness !== "source_changed" && evidence.freshness !== "source_deleted") {
-    return null;
-  }
 
   const invalidateConceptCaches = async () => {
     await Promise.all([
@@ -83,12 +71,6 @@ export function EvidenceDriftDiffBox({ evidence, context }: EvidenceDriftDiffBox
       queryClient.invalidateQueries({ queryKey: ["concepts"] }),
     ]);
   };
-
-  if (evidence.freshness === "source_deleted") {
-    return <SourceDeletedNotice onEnterEdit={context.onEnterEdit} />;
-  }
-
-  const drift = nextDrift;
 
   const executeRefresh = async () => {
     if (!drift.currentSourceHash) {
@@ -105,12 +87,14 @@ export function EvidenceDriftDiffBox({ evidence, context }: EvidenceDriftDiffBox
         expected_source_content_hash: drift.currentSourceHash,
       });
       setSuggestedSummary(null);
+      onResetManualSelection();
       await invalidateConceptCaches();
       message.success("已同步引用");
     } catch (err) {
       if (err instanceof ApiClientError && err.status === 409) {
         if (isSourceHashConflict(err)) {
           message.warning(err.message);
+          onResetManualSelection();
           await invalidateConceptCaches();
           return;
         }
@@ -214,19 +198,149 @@ export function EvidenceDriftDiffBox({ evidence, context }: EvidenceDriftDiffBox
     }
   };
 
+  return {
+    refreshing,
+    generatingSummary,
+    applyingSummary,
+    handleRefresh,
+    handleGenerateSummary,
+    handleApplySummary,
+  };
+}
+
+/**
+ * 概念详情「概览 → 来源证据」原地对照与基线同步卡（v3.11 ADR-133 / v3.14 ADR-134 / #325）：
+ * - `source_changed`：双列展示「原引用内容 / 当前原文」+「同步引用」（L1 确定性同步）
+ *   +「重新生成简介」（复用 v3.10 按行摘要生成「建议简介」草稿区，人审后「应用并保存」）；
+ *   无法自动唯一匹配时提供「重新定位」行选择器（拉取源文档只读行点选后即时激活同步与生成）；
+ * - `source_deleted`：红点 +「来源已删除」+「进入编辑」引导移除，不提供无意义的同步按钮。
+ */
+export function EvidenceDriftDiffBox({
+  evidence,
+  context,
+  onOpenSource,
+}: EvidenceDriftDiffBoxProps) {
+  const { token } = theme.useToken();
+  const { modal } = App.useApp();
+
+  const [suggestedSummary, setSuggestedSummary] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [manualSelection, setManualSelection] = useState<ManualDriftSelection | null>(null);
+  const clearSuggestedSummary = useCallback(() => setSuggestedSummary(null), []);
+  const resetManualSelection = useCallback(() => setManualSelection(null), []);
+
+  const evidenceIdentity = `${evidence.document_id}:${evidence.locator}:${evidence.content_hash}:${evidence.drift_diff?.current_content_hash ?? ""}`;
+  useEffect(() => {
+    void evidenceIdentity;
+    setManualSelection(null);
+    setPickerOpen(false);
+  }, [evidenceIdentity]);
+
+  useDirtySessionRegistration(
+    `concept-drift-summary-${context.conceptId}-${evidence.document_id}-${evidence.locator}`,
+    suggestedSummary !== null,
+    `概念「${context.concept.name}」的未保存建议简介草稿`,
+  );
+
+  const canReanchor =
+    evidence.freshness === "source_changed" &&
+    evidence.source_exists &&
+    evidence.can_open_source !== false;
+
+  const sourceDocQuery = useQuery({
+    queryKey: ["evidence-reanchor-doc", evidence.document_id],
+    queryFn: () => apiClient.getDocumentDetail(evidence.document_id),
+    enabled: pickerOpen && canReanchor,
+    staleTime: 0,
+  });
+
+  const baseDrift = resolveDriftProjection(evidence);
+  const drift = applyManualDriftSelection(baseDrift, manualSelection);
+
+  useClearDraftWhenTargetUnresolved(drift.unresolvedTarget, clearSuggestedSummary);
+
+  const actions = useEvidenceDriftActions({
+    evidence,
+    context,
+    drift,
+    suggestedSummary,
+    setSuggestedSummary,
+    onResetManualSelection: resetManualSelection,
+  });
+
+  if (evidence.freshness !== "source_changed" && evidence.freshness !== "source_deleted") {
+    return null;
+  }
+
+  if (evidence.freshness === "source_deleted") {
+    return <SourceDeletedNotice onEnterEdit={context.onEnterEdit} />;
+  }
+
+  const handleOpenReanchor = () => {
+    if (suggestedSummary !== null) {
+      modal.confirm({
+        title: "放弃未保存的建议简介？",
+        content: "重新定位目标行后，当前未保存的建议简介草稿将丢失，是否继续？",
+        okText: "继续重新定位",
+        cancelText: "取消",
+        onOk: () => {
+          setSuggestedSummary(null);
+          setPickerOpen(true);
+        },
+      });
+      return;
+    }
+    setPickerOpen(true);
+  };
+
   return (
-    <EvidenceDriftDiffBody
-      token={token}
-      drift={drift}
-      suggestedSummary={suggestedSummary}
-      applyingSummary={applyingSummary}
-      generatingSummary={generatingSummary}
-      refreshing={refreshing}
-      setSuggestedSummary={setSuggestedSummary}
-      onCancelSummary={clearSuggestedSummary}
-      onApplySummary={() => void handleApplySummary()}
-      onGenerateSummary={handleGenerateSummary}
-      onSync={handleRefresh}
-    />
+    <>
+      <EvidenceDriftDiffBody
+        token={token}
+        drift={drift}
+        suggestedSummary={suggestedSummary}
+        applyingSummary={actions.applyingSummary}
+        generatingSummary={actions.generatingSummary}
+        refreshing={actions.refreshing}
+        canReanchor={canReanchor}
+        selectedLocator={manualSelection?.locator ?? null}
+        setSuggestedSummary={setSuggestedSummary}
+        onOpenReanchor={handleOpenReanchor}
+        onOpenSource={onOpenSource}
+        onEnterEdit={context.onEnterEdit}
+        onCancelSummary={clearSuggestedSummary}
+        onApplySummary={() => void actions.handleApplySummary()}
+        onGenerateSummary={actions.handleGenerateSummary}
+        onSync={actions.handleRefresh}
+      />
+      {canReanchor ? (
+        <EvidenceLinePickerModal
+          open={pickerOpen}
+          documentLabel={
+            sourceDocQuery.data?.document.relative_path ||
+            evidence.relative_path ||
+            evidence.document_title ||
+            evidence.document_id
+          }
+          originalLocator={evidence.locator}
+          selectedLocator={manualSelection?.locator ?? null}
+          markdown={sourceDocQuery.data?.content_markdown ?? null}
+          loading={sourceDocQuery.isLoading}
+          error={sourceDocQuery.isError ? sourceDocQuery.error : null}
+          onRetry={() => void sourceDocQuery.refetch()}
+          onSelect={(line) => {
+            setManualSelection({
+              locator: line.locator,
+              lineNo: line.lineNo,
+              excerpt: line.text,
+              sourceContentHash:
+                sourceDocQuery.data?.document.content_hash ?? baseDrift.currentSourceHash,
+            });
+            setPickerOpen(false);
+          }}
+          onClose={() => setPickerOpen(false)}
+        />
+      ) : null}
+    </>
   );
 }

@@ -2,12 +2,17 @@ import { Button, Input, Typography, theme } from "antd";
 import { FreshnessDot } from "./FreshnessDot";
 import type { DriftProjection } from "./evidence-drift-projection";
 
-export function DriftActionBar({
+function DriftActionBar({
   generatingSummary,
   refreshing,
   applyingSummary,
   canGenerate,
   canSync,
+  canReanchor,
+  hasManualSelection,
+  onOpenReanchor,
+  onOpenSource,
+  onEnterEdit,
   onGenerate,
   onSync,
 }: {
@@ -16,13 +21,53 @@ export function DriftActionBar({
   readonly applyingSummary: boolean;
   readonly canGenerate: boolean;
   readonly canSync: boolean;
+  readonly canReanchor: boolean;
+  readonly hasManualSelection: boolean;
+  readonly onOpenReanchor?: () => void;
+  readonly onOpenSource?: () => void;
+  readonly onEnterEdit?: () => void;
   readonly onGenerate: () => void;
   readonly onSync: () => void;
 }) {
+  const busy = refreshing || generatingSummary || applyingSummary;
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
       <FreshnessDot freshness="source_changed" showLabel />
       <div className="flex flex-wrap items-center gap-2">
+        {canReanchor && onOpenReanchor ? (
+          <Button
+            size="small"
+            disabled={busy}
+            onClick={onOpenReanchor}
+            data-testid="btn-reanchor-evidence"
+          >
+            {hasManualSelection ? "重选行" : "重新定位"}
+          </Button>
+        ) : null}
+        {onOpenSource ? (
+          <Button
+            size="small"
+            type="link"
+            className="h-auto! px-1! py-0!"
+            disabled={busy}
+            onClick={onOpenSource}
+            data-testid="btn-open-drift-source"
+          >
+            打开原文
+          </Button>
+        ) : null}
+        {onEnterEdit ? (
+          <Button
+            size="small"
+            type="link"
+            className="h-auto! px-1! py-0!"
+            disabled={busy}
+            onClick={onEnterEdit}
+            data-testid="btn-enter-edit-from-drift"
+          >
+            移除引用
+          </Button>
+        ) : null}
         <Button
           size="small"
           loading={generatingSummary}
@@ -54,7 +99,12 @@ export function EvidenceDriftDiffBody({
   applyingSummary,
   generatingSummary,
   refreshing,
+  canReanchor,
+  selectedLocator,
   setSuggestedSummary,
+  onOpenReanchor,
+  onOpenSource,
+  onEnterEdit,
   onCancelSummary,
   onApplySummary,
   onGenerateSummary,
@@ -66,7 +116,12 @@ export function EvidenceDriftDiffBody({
   readonly applyingSummary: boolean;
   readonly generatingSummary: boolean;
   readonly refreshing: boolean;
+  readonly canReanchor: boolean;
+  readonly selectedLocator: string | null;
   readonly setSuggestedSummary: (next: string | null) => void;
+  readonly onOpenReanchor?: () => void;
+  readonly onOpenSource?: () => void;
+  readonly onEnterEdit?: () => void;
   readonly onCancelSummary: () => void;
   readonly onApplySummary: () => void;
   readonly onGenerateSummary: () => void;
@@ -87,6 +142,11 @@ export function EvidenceDriftDiffBody({
         applyingSummary={applyingSummary}
         canGenerate={!drift.unresolvedTarget && Boolean(drift.lineNo)}
         canSync={Boolean(drift.currentText?.trim() && drift.currentSourceHash)}
+        canReanchor={canReanchor}
+        hasManualSelection={selectedLocator !== null}
+        onOpenReanchor={onOpenReanchor}
+        onOpenSource={onOpenSource}
+        onEnterEdit={onEnterEdit}
         onGenerate={onGenerateSummary}
         onSync={onSync}
       />
@@ -94,9 +154,10 @@ export function EvidenceDriftDiffBody({
       <DriftDiffColumns
         storedText={drift.storedText}
         currentText={drift.currentText}
+        currentLabel={selectedLocator ? `当前原文（已选 ${selectedLocator}）` : "当前原文"}
         unresolvedText={
           drift.unresolvedTarget
-            ? "原文无法唯一匹配，请打开原文核对后再更新引用。"
+            ? "原文无法唯一匹配，请点击「重新定位」选择新行，或打开原文核对后再更新引用。"
             : "目标行暂无文本，请打开原文核对。"
         }
       />
@@ -146,13 +207,15 @@ export function SourceDeletedNotice({ onEnterEdit }: { readonly onEnterEdit?: ()
   );
 }
 
-export function DriftDiffColumns({
+function DriftDiffColumns({
   storedText,
   currentText,
+  currentLabel = "当前原文",
   unresolvedText = "目标行暂无文本，请打开原文核对。",
 }: {
   readonly storedText: string;
   readonly currentText: string | null;
+  readonly currentLabel?: string;
   readonly unresolvedText?: string;
 }) {
   const { token } = theme.useToken();
@@ -176,7 +239,7 @@ export function DriftDiffColumns({
       </div>
       <div className="space-y-1 rounded-[6px] p-2.5" style={cardStyle}>
         <Typography.Text type="secondary" className="micro block">
-          当前原文
+          {currentLabel}
         </Typography.Text>
         <Typography.Text
           className="block whitespace-pre-wrap"
@@ -190,7 +253,7 @@ export function DriftDiffColumns({
   );
 }
 
-export function SuggestedSummaryDraftBox({
+function SuggestedSummaryDraftBox({
   value,
   applying,
   onChange,

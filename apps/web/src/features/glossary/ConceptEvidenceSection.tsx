@@ -228,7 +228,22 @@ export function EvidenceSection({
                                 testId="concept-evidence-item"
                               />
                               {freshnessContext && !onRemoveEvidence ? (
-                                <EvidenceDriftDiffBox evidence={ev} context={freshnessContext} />
+                                <EvidenceDriftDiffBox
+                                  evidence={ev}
+                                  context={freshnessContext}
+                                  onOpenSource={
+                                    clickable
+                                      ? () =>
+                                          onOpenDocument?.(
+                                            group.document_id,
+                                            resolveEffectiveLocator({
+                                              locator: ev.locator,
+                                              resolved_locator: ev.resolved_locator,
+                                            }).lineNo,
+                                          )
+                                      : undefined
+                                  }
+                                />
                               ) : null}
                             </div>
                           );

@@ -509,3 +509,155 @@ describe("evidence groups holding a changed source (#319)", () => {
     expect(screen.queryByTestId("evidence-drift-diff-box")).toBeNull();
   });
 });
+
+describe("re-anchoring unresolved source_changed evidence (#325)", () => {
+  const UNRESOLVED_EV: EvidenceWithStatus = {
+    document_id: "doc-1",
+    relative_path: "tower.md",
+    content_hash: "old-hash",
+    locator: "L3",
+    excerpt: "旧的进度控制塔说明",
+    source_exists: true,
+    can_open_source: true,
+    freshness: "source_changed",
+    drift_diff: {
+      document_id: "doc-1",
+      relative_path: "tower.md",
+      locator: "L3",
+      status: "source_changed",
+      stored_excerpt: "旧的进度控制塔说明",
+      current_excerpt: null,
+      current_locator: null,
+      current_content_hash: "new-hash",
+    },
+  };
+
+  it("picks a new source line in place, enables sync & summary generation, and submits new_locator", async () => {
+    const { apiClient } = await import("@/lib/api-client");
+    const docSpy = vi.spyOn(apiClient, "getDocumentDetail").mockResolvedValueOnce({
+      document: {
+        id: "doc-1",
+        relative_path: "tower.md",
+        title: "设计进度控制塔",
+        content_hash: "fresh-doc-hash",
+      },
+      content_markdown: "# 标题\n\n旧位置空改\n改写后的进度控制塔定义\n其他无关段落",
+    } as never);
+    const refreshSpy = vi.spyOn(freshnessApi, "refreshConceptEvidence").mockResolvedValueOnce({
+      concept: BASE_CONCEPT,
+      file_sha256: "sha-new",
+      ontology_version: 2,
+    });
+    const onOpenSource = vi.fn();
+    const onEnterEdit = vi.fn();
+
+    renderWithProviders(
+      <EvidenceDriftDiffBox
+        evidence={UNRESOLVED_EV}
+        onOpenSource={onOpenSource}
+        context={{
+          conceptId: BASE_CONCEPT.id,
+          fileSha256: "sha-1",
+          concept: BASE_CONCEPT,
+          onEnterEdit,
+        }}
+      />,
+    );
+
+    // 未点「重新定位」前零请求，快捷入口可用
+    expect(docSpy).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("btn-open-drift-source"));
+    expect(onOpenSource).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId("btn-enter-edit-from-drift"));
+    expect(onEnterEdit).toHaveBeenCalledTimes(1);
+
+    // 打开重定位弹窗并检索行
+    fireEvent.click(screen.getByTestId("btn-reanchor-evidence"));
+    await waitFor(() => expect(docSpy).toHaveBeenCalledWith("doc-1"));
+    await screen.findByTestId("evidence-line-picker-list");
+    expect(screen.getByTestId("evidence-line-option-L3").textContent).toContain("原行");
+
+    fireEvent.change(screen.getByTestId("evidence-line-picker-search"), {
+      target: { value: "控制塔定义" },
+    });
+    expect(screen.queryByTestId("evidence-line-option-L1")).toBeNull();
+    fireEvent.click(screen.getByTestId("evidence-line-option-L4"));
+
+    // 选中后右侧立即预览该行原文，同步与重新生成按钮均亮起
+    await waitFor(() =>
+      expect(screen.getByTestId("evidence-drift-current").textContent).toBe(
+        "改写后的进度控制塔定义",
+      ),
+    );
+    expect(screen.getByTestId("btn-sync-evidence")).toHaveProperty("disabled", false);
+    expect(screen.getByTestId("btn-regenerate-summary-from-drift")).toHaveProperty(
+      "disabled",
+      false,
+    );
+
+    // 提交同步引用时带上 new_locator 与最新文档哈希
+    fireEvent.click(screen.getByTestId("btn-sync-evidence"));
+    await waitFor(() => expect(refreshSpy).toHaveBeenCalledTimes(1));
+    expect(refreshSpy).toHaveBeenCalledWith("concept-1", {
+      document_id: "doc-1",
+      locator: "L3",
+      new_locator: "L4",
+      expected_file_sha256: "sha-1",
+      expected_source_content_hash: "fresh-doc-hash",
+    });
+  });
+
+  it("hides re-anchor and open-source actions for restricted sources without calling getDocumentDetail", async () => {
+    const { apiClient } = await import("@/lib/api-client");
+    const docSpy = vi.spyOn(apiClient, "getDocumentDetail");
+    renderWithProviders(
+      <EvidenceDriftDiffBox
+        evidence={{ ...UNRESOLVED_EV, can_open_source: false }}
+        context={{
+          conceptId: BASE_CONCEPT.id,
+          fileSha256: "sha-1",
+          concept: BASE_CONCEPT,
+          onEnterEdit: vi.fn(),
+        }}
+      />,
+    );
+
+    expect(screen.queryByTestId("btn-reanchor-evidence")).toBeNull();
+    expect(screen.queryByTestId("btn-open-drift-source")).toBeNull();
+    expect(screen.getByTestId("btn-enter-edit-from-drift")).toBeTruthy();
+    expect(docSpy).not.toHaveBeenCalled();
+  });
+
+  it("shows honest error and retry inside the line picker modal when loading source fails", async () => {
+    const { apiClient } = await import("@/lib/api-client");
+    const docSpy = vi
+      .spyOn(apiClient, "getDocumentDetail")
+      .mockRejectedValueOnce(new Error("读取失败"))
+      .mockResolvedValueOnce({
+        document: {
+          id: "doc-1",
+          relative_path: "tower.md",
+          title: "设计进度控制塔",
+          content_hash: "fresh-doc-hash",
+        },
+        content_markdown: "恢复后的正文行",
+      } as never);
+
+    renderWithProviders(
+      <EvidenceDriftDiffBox
+        evidence={UNRESOLVED_EV}
+        context={{
+          conceptId: BASE_CONCEPT.id,
+          fileSha256: "sha-1",
+          concept: BASE_CONCEPT,
+        }}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("btn-reanchor-evidence"));
+    const errBox = await screen.findByTestId("evidence-line-picker-error");
+    fireEvent.click(within(errBox).getByRole("button"));
+    await screen.findByTestId("evidence-line-option-L1");
+    expect(docSpy).toHaveBeenCalledTimes(2);
+  });
+});
