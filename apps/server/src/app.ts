@@ -73,6 +73,8 @@ export interface CreateAppOptions {
   readonly authMode?: AuthMode;
   readonly collab?: CollabSqliteEngine;
   readonly bootstrapToken?: string;
+  /** 是否获取跨进程库级排他锁 `.cheeses/server.lock`（`index.ts` 生产入口开启）。 */
+  readonly lockLibrary?: boolean;
 }
 
 function buildHonoApp(
@@ -271,6 +273,11 @@ export function createApp(options: CreateAppOptions) {
     } catch {
       // ignore cleanup error
     }
+    try {
+      runtime.releaseLock();
+    } catch {
+      // ignore cleanup error
+    }
   };
 
   const performSwitch = async (targetId: string): Promise<SwitchLibraryResponse> =>
@@ -304,6 +311,7 @@ export function createApp(options: CreateAppOptions) {
         getLibraryId,
         // ADR-119：显式绑定切换目标 ID——切换期间/之后旧运行态晚到写入按各自绑定 ID 落库或拒绝。
         libraryId: targetId,
+        lockLibrary: options.lockLibrary,
       });
       try {
         await nextRuntime.services.system.initializeOnBoot();
@@ -343,7 +351,11 @@ export function createApp(options: CreateAppOptions) {
   const libraryControl = new LibraryControlService(registry, switchLibrary);
   const app = buildHonoApp(services, libraryControl, switchGate);
 
-  return { app, services, registry, switchLibrary };
+  const releaseLock = (): void => {
+    currentRuntime.releaseLock();
+  };
+
+  return { app, services, registry, switchLibrary, releaseLock };
 }
 
 export type AppType = ReturnType<typeof buildHonoApp>;

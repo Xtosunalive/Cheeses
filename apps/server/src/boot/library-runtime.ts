@@ -5,6 +5,7 @@ import { AuthStack } from "../core/auth-stack.js";
 import { recoverIncompleteRestoreIfNeeded } from "../core/backup-fs.js";
 import { CollabSqliteEngine } from "../core/collab-sqlite-ops.js";
 import { CommandService } from "../core/command.js";
+import { type LibraryLockHandle, acquireLibraryLock } from "../core/fs-retry.js";
 import { LocalSecurityManager } from "../core/local-security.js";
 import type { ReadModelStore } from "../core/read-model.js";
 import { SqliteFtsReadModelStore } from "../core/sqlite-store.js";
@@ -68,6 +69,8 @@ export interface LibraryRuntimeOptions {
    * 只认该绑定值（创建时求值一次），绝不读全局活动库；切库时由组合根显式传目标 ID。
    */
   readonly libraryId?: string;
+  /** 是否在开库前获取跨进程排他锁 `.cheeses/server.lock`（生产入口与切库默认开启）。 */
+  readonly lockLibrary?: boolean;
 }
 
 export interface ServerServices {
@@ -114,6 +117,7 @@ export interface ServerServices {
 export interface LibraryRuntime {
   readonly libraryRealDir: string;
   readonly services: ServerServices;
+  readonly releaseLock: () => void;
 }
 
 /** 兼容导出：热替换 Proxy 构建已拆至 `boot/swappable-services.ts`。 */
@@ -124,6 +128,22 @@ export function createLibraryRuntime(
   options: LibraryRuntimeOptions = {},
 ): LibraryRuntime {
   const libraryRealDir = fs.realpathSync(rawLibraryDir);
+  const lockHandle: LibraryLockHandle | null = options.lockLibrary
+    ? acquireLibraryLock(libraryRealDir)
+    : null;
+  try {
+    return buildLibraryRuntime(libraryRealDir, options, lockHandle);
+  } catch (err) {
+    lockHandle?.release();
+    throw err;
+  }
+}
+
+function buildLibraryRuntime(
+  libraryRealDir: string,
+  options: LibraryRuntimeOptions,
+  lockHandle: LibraryLockHandle | null,
+): LibraryRuntime {
   recoverIncompleteRestoreIfNeeded(libraryRealDir);
   // ADR-119：绑定库 ID 在运行态创建时求值一次（切库时组合根显式传目标 ID），
   // 此后历史证据等权威写入只认该绑定值，不读全局活动库。
@@ -248,6 +268,7 @@ export function createLibraryRuntime(
 
   return {
     libraryRealDir,
+    releaseLock: () => lockHandle?.release(),
     services: {
       config: resolvedConfig,
       collab,

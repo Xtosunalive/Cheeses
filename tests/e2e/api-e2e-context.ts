@@ -26,6 +26,7 @@ const ALLOWED_INDEX_FILES = new Set([
   "vectors.sqlite-shm",
   "audit-chain-head.json",
   "write-intent.json",
+  "server.lock",
   "local-mounts.yaml",
   "local-security.json",
 ]);

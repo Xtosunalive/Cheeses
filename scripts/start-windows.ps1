@@ -81,6 +81,6 @@ if ($Dev -and -not $Prod) {
   Write-Host "[cheeses] 正在构建产物 (pnpm build)..." -ForegroundColor Yellow
   & pnpm build
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-  Write-Host "[cheeses] 启动产物服务端与前端预览..." -ForegroundColor Green
-  & pnpm exec concurrently -n server,web -c cyan,magenta "node apps/server/dist/index.js" "pnpm --filter @cheeses/web preview --host 127.0.0.1 --port 5173"
+  Write-Host "[cheeses] 启动单端口产物服务（默认 http://127.0.0.1:3100，内置托管前端界面）..." -ForegroundColor Green
+  & node apps/server/dist/index.js
 }
