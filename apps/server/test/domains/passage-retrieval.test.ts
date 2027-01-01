@@ -223,4 +223,47 @@ describe("M35 domains/passages/retrieval", () => {
     const allIds = [...p1.items, ...p2.items].map((item) => item.passage_id);
     expect(new Set(allIds).size).toBe(30);
   });
+
+  it("recalls English natural-language questions via stopword stripping and relaxed OR without Embedding (#336)", async () => {
+    const store = await setupVault({
+      "notes/session-1.md":
+        "# Session 1\n\nCaroline attended the LGBTQ support group on May 7 and felt welcomed.",
+      "notes/session-2.md": "# Session 2\n\nCaroline will go to the LGBTQ support group again.",
+      "notes/session-noise.md": "# Session 3\n\nCaroline cooked pasta for dinner.",
+      "notes/mixed.md": "# Ops\n\nKafka consumer lag caused 消费积压 during deployment.",
+    });
+    const service = new PassageRetrievalService(store, () => "lib-336");
+
+    // 英文自然语言长问句：完整命中段（same_passage）排在首位，宽松命中保留，1 词噪声过滤
+    const enRes = await service.search({
+      q: "When did Caroline go to the LGBTQ support group?",
+      limit: 10,
+      tutorial_mode: false,
+    });
+    expect(enRes.items.map((item) => item.relative_path)).toEqual([
+      "notes/session-2.md",
+      "notes/session-1.md",
+    ]);
+    expect(enRes.items[0]?.match_mode).toBe("same_passage");
+    expect(enRes.items[1]?.match_mode).toBe("scattered");
+
+    // 仅部分实词命中的英文长问句（原文用 attended 而非 go）也能通过宽松 OR 召回
+    const attendedOnly = await service.search({
+      q: "Where did Caroline visit the LGBTQ support group?",
+      limit: 10,
+      tutorial_mode: false,
+    });
+    expect(attendedOnly.items.map((item) => item.relative_path)).toContain("notes/session-1.md");
+    expect(attendedOnly.items.map((item) => item.relative_path)).not.toContain(
+      "notes/session-noise.md",
+    );
+
+    // 中英混合自然语言问句同样召回
+    const mixedRes = await service.search({
+      q: "What caused Kafka 消费积压?",
+      limit: 10,
+      tutorial_mode: false,
+    });
+    expect(mixedRes.items.map((item) => item.relative_path)).toEqual(["notes/mixed.md"]);
+  });
 });

@@ -7,8 +7,22 @@ import {
 } from "@cheeses/shared";
 import { exactPassageTokens } from "../../core/passage-tokens.js";
 import type { RuntimeDocument } from "../../core/read-model.js";
+import { tokenizeQuery } from "../../core/sqlite-fts.js";
 import type { PassageIndexRow } from "../../core/sqlite-passage-ops.js";
 import type { ParsedPassageQuery } from "./query-terms.js";
+
+const LATIN_WORD_RE = /^[a-z0-9_]+$/;
+
+function matchesLatinTerm(
+  term: string,
+  words: readonly string[],
+  wordSet: ReadonlySet<string>,
+): boolean {
+  if (term.length >= 3) {
+    return words.some((word) => word.startsWith(term));
+  }
+  return wordSet.has(term);
+}
 
 /**
  * 原段正文按行切片、精确隔离校验、D4 实践优先校准与排序。
@@ -97,15 +111,37 @@ export function scorePassageCandidate(
     if (!allExactMatched) return null;
   }
 
-  // 中文双字覆盖率过滤（仅对 FTS 宽松召回过滤低于 50% 覆盖的噪声；语义向量补位豁免此过滤，ADR-124）
+  const needLatinTokens =
+    parsed.latinTerms.length > 0 || parsed.matchTerms.some((term) => LATIN_WORD_RE.test(term));
+  const haystackLatinWords = needLatinTokens
+    ? tokenizeQuery(haystackNorm).filter((token) => LATIN_WORD_RE.test(token))
+    : [];
+  const haystackLatinSet = needLatinTokens ? new Set(haystackLatinWords) : new Set<string>();
+
+  // 宽松召回覆盖率过滤（中文双字保持 >=50%，含拉丁实词时要求 >=40% 且 ≥3 词至少命中 2 词；语义向量补位豁免，ADR-124 / #336）
   let coverage = 1.0;
-  if (parsed.bigrams.length > 0) {
-    const matched = parsed.bigrams.filter((bg) => haystackNorm.includes(bg)).length;
-    coverage = matched / parsed.bigrams.length;
-    if (recallSource === "fts" && scoreBoost < 1.0 && coverage < 0.5) return null;
+  const totalRelaxedTerms = parsed.bigrams.length + parsed.latinTerms.length;
+  if (totalRelaxedTerms > 0) {
+    const matchedBigrams = parsed.bigrams.filter((bg) => haystackNorm.includes(bg)).length;
+    const matchedLatin = parsed.latinTerms.filter((term) =>
+      matchesLatinTerm(term, haystackLatinWords, haystackLatinSet),
+    ).length;
+    const matchedTotal = matchedBigrams + matchedLatin;
+    coverage = matchedTotal / totalRelaxedTerms;
+    if (recallSource === "fts" && scoreBoost < 1.0) {
+      if (parsed.latinTerms.length === 0) {
+        if (coverage < 0.5) return null;
+      } else if (coverage < 0.4 || (totalRelaxedTerms >= 3 && matchedTotal < 2)) {
+        return null;
+      }
+    }
   }
 
-  const allTermsPresent = parsed.rawTerms.every((t) => haystackNorm.includes(t));
+  const allTermsPresent = parsed.matchTerms.every((term) =>
+    LATIN_WORD_RE.test(term)
+      ? matchesLatinTerm(term, haystackLatinWords, haystackLatinSet)
+      : haystackNorm.includes(term),
+  );
   const matchMode: PassageMatchMode = allTermsPresent ? "same_passage" : "scattered";
 
   // D4 排序：tutorial_mode 优先 blockquote/教程；否则实践/callout 或已有更正/后续优先于普通 blockquote
