@@ -98,6 +98,13 @@ export function GlossaryWorkspace({
     staleTime: 15_000,
   });
 
+  const certifiedConceptsQuery = useQuery({
+    queryKey: queryKeys.concepts({ status: "certified" }),
+    queryFn: () => apiClient.listConcepts({ status: "certified" }),
+    enabled: aliasGlossaryOpen,
+    staleTime: 15_000,
+  });
+
   const domains = domainsQuery.data?.domains ?? [];
   const activeDomain = useMemo(() => {
     if (scope.kind !== "domain") return undefined;
@@ -268,7 +275,11 @@ export function GlossaryWorkspace({
       ) : null}
 
       <ConceptTypesDrawer open={conceptTypesOpen} onClose={() => setConceptTypesOpen(false)} />
-      <AliasGlossaryDrawer open={aliasGlossaryOpen} onClose={() => setAliasGlossaryOpen(false)} />
+      <AliasGlossaryDrawer
+        open={aliasGlossaryOpen}
+        onClose={() => setAliasGlossaryOpen(false)}
+        existingConceptNames={certifiedConceptsQuery.data?.items.map((item) => item.name)}
+      />
 
       <Drawer
         open={Boolean(editDrawerDomainId)}

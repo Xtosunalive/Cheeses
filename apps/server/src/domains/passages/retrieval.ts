@@ -44,6 +44,8 @@ export class PassageRetrievalService {
     options?: {
       readonly candidatePredicate?: (doc: RuntimeDocument) => boolean;
       readonly offsetOverride?: number;
+      /** MCP 通道显式置 false，避免未授权私有域概念的别名造成侧信道泄露（#318）。 */
+      readonly includeConceptAliases?: boolean;
     },
   ): Promise<PassageSearchResponse> {
     const libraryId = this.getLibraryId();
@@ -84,6 +86,9 @@ export class PassageRetrievalService {
     const { scored, total, recallRoute, degradedReason } = await recallAndMergePassages({
       documentsById: this.store.documentsById,
       aliasGlossary: this.store.getOntology().alias_glossary,
+      ...(options?.includeConceptAliases === false
+        ? {}
+        : { conceptsById: this.store.conceptsById }),
       passagesEngine,
       vectorProvider: this.vectorProvider,
       query,

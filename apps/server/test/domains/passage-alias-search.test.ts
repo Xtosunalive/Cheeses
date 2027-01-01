@@ -158,4 +158,92 @@ describe("别名词典参与检索（ADR-113 / AC-R21-01 / AC-R21-02）", () => 
     expect(cacheHits.map((i) => i.relative_path)).toEqual(["notes/cache-collapse.md"]);
     expect(cacheHits[0]?.matched_alias).toBe("缓存崩塌");
   });
+
+  it("expands Web search via saved concept aliases immediately without glossary duplication, while isolating MCP search_passages (#318)", async () => {
+    const { app, services } = await (async () => {
+      const vault = createTempVault("cheeses-v314-concept-alias-");
+      tmpDirs.push(vault.realDir);
+      const docPath = path.join(vault.realDir, "notes/k8s-ops.md");
+      fs.mkdirSync(path.dirname(docPath), { recursive: true });
+      fs.writeFileSync(docPath, "# 运维记录\n\n生产环境采用容器编排方案完成灰度发布。", "utf8");
+      const created = createApp({
+        libraryRealDir: vault.realDir,
+        authMode: "disabled_local_only",
+        watcherEnabled: false,
+      });
+      cleanups.push(() => {
+        created.services.documentLinkIndex.clear();
+        created.services.collab.close();
+        if (
+          "close" in created.services.store &&
+          typeof created.services.store.close === "function"
+        ) {
+          created.services.store.close();
+        }
+      });
+      await created.services.system.initializeOnBoot();
+      return created;
+    })();
+
+    // 新建概念并仅在概念页保存 aliases（别名词典为空）
+    const domainId = services.store.getOntology().domains[0]!.id;
+    const createRes = await app.request("/api/concepts", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        name: "容器编排",
+        summary: "容器调度与发布管理",
+        key_points: ["用于集群调度与灰度发布"],
+        domain_ids: [domainId],
+      }),
+    });
+    expect(createRes.status).toBe(200);
+    const createdConcept = (await createRes.json()) as {
+      concept: { id: string; name: string; summary: string; key_points: string[] };
+      file_sha256: string;
+    };
+
+    const patchRes = await app.request(`/api/concepts/${createdConcept.concept.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        name: createdConcept.concept.name,
+        summary: createdConcept.concept.summary,
+        key_points: createdConcept.concept.key_points,
+        aliases: ["K8s"],
+        expected_file_sha256: createdConcept.file_sha256,
+      }),
+    });
+    expect(patchRes.status).toBe(200);
+
+    // Web 原段搜索立即命中并标 matched_alias，无需在别名词典重复登记
+    const passageHits = await searchPassages(app, "K8s");
+    expect(passageHits.map((i) => i.relative_path)).toEqual(["notes/k8s-ops.md"]);
+    expect(passageHits[0]?.matched_alias).toBe("容器编排");
+
+    // Web 全局搜索与文档分页搜索同步命中
+    const globalRes = await app.request(`/api/search?q=${encodeURIComponent("K8s")}`);
+    expect(globalRes.status).toBe(200);
+    const globalBody = (await globalRes.json()) as {
+      documents: Array<{ relative_path: string }>;
+    };
+    expect(globalBody.documents.map((d) => d.relative_path)).toContain("notes/k8s-ops.md");
+
+    const docPageRes = await app.request(
+      `/api/search?q=${encodeURIComponent("K8s")}&scope=documents`,
+    );
+    expect(docPageRes.status).toBe(200);
+    const docPageBody = (await docPageRes.json()) as {
+      documents: Array<{ relative_path: string }>;
+    };
+    expect(docPageBody.documents.map((d) => d.relative_path)).toContain("notes/k8s-ops.md");
+
+    // MCP 侧显式传 includeConceptAliases: false，不通过概念别名造成侧信道命中
+    const mcpIsolated = await services.passageRetrieval.search(
+      { q: "K8s", limit: 10, tutorial_mode: false },
+      undefined,
+      { includeConceptAliases: false },
+    );
+    expect(mcpIsolated.items).toEqual([]);
+  });
 });

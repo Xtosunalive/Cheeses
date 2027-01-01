@@ -229,6 +229,17 @@ describe("M25 AliasGlossaryDrawer", () => {
     expect(screen.queryByTestId("btn-delete-alias-glossary-Apache Kafka")).toBeNull();
   });
 
+  it("shows scope guidance and read-only overlap hint when canonical matches an existing concept (#318)", async () => {
+    renderWithAuth(
+      <AliasGlossaryDrawer open onClose={vi.fn()} existingConceptNames={["apache kafka"]} />,
+      true,
+    );
+    const drawer = await screen.findByTestId("alias-glossary-drawer");
+    expect(drawer.textContent).toContain("仅维护不绑定概念的全局同义映射");
+    const overlapHint = await screen.findByTestId("alias-glossary-concept-overlap-Apache Kafka");
+    expect(overlapHint.textContent).toContain("已存在同名概念，建议在概念页维护");
+  });
+
   it("renders honest loading, error with retry, and true empty states", async () => {
     const renderDrawer = () =>
       render(

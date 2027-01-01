@@ -4,7 +4,7 @@ import type {
   PendingConcept,
   SearchConceptHit,
 } from "@cheeses/shared";
-import { expandQueryWithAliasGlossary } from "../../core/alias-glossary-expand.js";
+import { expandQueryWithAliases } from "../../core/alias-glossary-expand.js";
 import { type ActorFilter, canActorSeeAuthor } from "../../core/member-source-dirs.js";
 import type { RuntimeConcept, RuntimeDocument } from "../../core/read-model.js";
 import { buildFtsMatchExpression } from "../../core/sqlite-fts.js";
@@ -68,7 +68,9 @@ export function paginateConceptSearch(input: {
   }
 
   const glossary = store.getOntology().alias_glossary ?? [];
-  const expanded = expandQueryWithAliasGlossary(q, glossary).map((entry) => entry.query);
+  const expanded = expandQueryWithAliases(q, glossary, store.conceptsById).map(
+    (entry) => entry.query,
+  );
   const queryVariants = [q, ...expanded];
 
   const allHits: SearchConceptHit[] = [];

@@ -1,8 +1,8 @@
 import { type AliasGlossaryEntry, type SearchDocumentHit, normalizeTerm } from "@cheeses/shared";
-import { expandQueryWithAliasGlossary } from "../../core/alias-glossary-expand.js";
+import { expandQueryWithAliases } from "../../core/alias-glossary-expand.js";
 import { buildDocumentSearchHit } from "../../core/document-search-hits.js";
 import { type ActorFilter, canActorSeeAuthor } from "../../core/member-source-dirs.js";
-import type { RuntimeDocument } from "../../core/read-model.js";
+import type { RuntimeConcept, RuntimeDocument } from "../../core/read-model.js";
 import {
   buildDocumentExactHaystack,
   buildDocumentFtsMatchExpression,
@@ -21,6 +21,7 @@ const DOC_FTS_BATCH_SIZE = 100;
 
 export interface DocumentSearchPageStore {
   readonly documentsById: ReadonlyMap<string, RuntimeDocument>;
+  readonly conceptsById?: ReadonlyMap<string, RuntimeConcept>;
   getMeta(): { readonly currentOntologyVersion: number; readonly lastSyncedAt: string | null };
   getOntology(): { readonly alias_glossary: readonly AliasGlossaryEntry[] };
   matchDocumentIdsFts?(query: string, limit: number, offset?: number): string[];
@@ -67,7 +68,9 @@ export function paginateDocumentSearch(input: {
   }
 
   const glossary = store.getOntology().alias_glossary ?? [];
-  const expanded = expandQueryWithAliasGlossary(q, glossary).map((entry) => entry.query);
+  const expanded = expandQueryWithAliases(q, glossary, store.conceptsById).map(
+    (entry) => entry.query,
+  );
   const queryVariants = [q, ...expanded];
 
   const allHits: SearchDocumentHit[] = [];
