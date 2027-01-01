@@ -1,9 +1,15 @@
+import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { resolveEffectiveLocator } from "@/lib/locator-label";
 import { formatLocatorLabel } from "@/lib/obsidian";
 import type { EvidenceRef, EvidenceWithStatus } from "@cheeses/shared";
-import { Button, Tooltip, theme } from "antd";
+import { Button, Empty, Input, Modal, Spin, Tooltip, Typography, theme } from "antd";
 import { Trash2 } from "lucide-react";
-import type { CSSProperties, ReactNode } from "react";
+import { type CSSProperties, type ReactNode, useMemo, useState } from "react";
+import {
+  MAX_PICKER_VISIBLE_LINES,
+  type SelectableSourceLine,
+  extractSelectableSourceLines,
+} from "./evidence-drift-projection";
 
 /**
  * 概念详情瓦片底样式（历史关联推荐 / 候选关系审核行共用的唯一表达）。
@@ -157,5 +163,136 @@ export function RemoveEvidenceButton({
         data-locator={ev.locator}
       />
     </Tooltip>
+  );
+}
+
+/** 来源变更重定位行选择弹窗（#325）：只读拉取目标文档正文非空行，支持关键词/行号检索并标注原行。 */
+export function EvidenceLinePickerModal({
+  open,
+  documentLabel,
+  originalLocator,
+  selectedLocator,
+  markdown,
+  loading,
+  error,
+  onRetry,
+  onSelect,
+  onClose,
+}: {
+  readonly open: boolean;
+  readonly documentLabel: string;
+  readonly originalLocator: string;
+  readonly selectedLocator: string | null;
+  readonly markdown: string | null;
+  readonly loading: boolean;
+  readonly error: unknown;
+  readonly onRetry: () => void;
+  readonly onSelect: (line: SelectableSourceLine) => void;
+  readonly onClose: () => void;
+}) {
+  const { token } = theme.useToken();
+  const [query, setQuery] = useState("");
+  const { items, totalMatched } = useMemo(
+    () =>
+      markdown === null
+        ? { items: [], totalMatched: 0 }
+        : extractSelectableSourceLines(markdown, query),
+    [markdown, query],
+  );
+
+  const handleClose = () => {
+    setQuery("");
+    onClose();
+  };
+
+  const handleSelect = (line: SelectableSourceLine) => {
+    setQuery("");
+    onSelect(line);
+  };
+
+  return (
+    <Modal
+      open={open}
+      title={`重新定位来源行（${documentLabel}）`}
+      onCancel={handleClose}
+      footer={null}
+      width={680}
+      destroyOnHidden
+    >
+      <div className="space-y-3" data-testid="evidence-line-picker-modal">
+        <Input
+          allowClear
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="搜索原文关键词或行号（例如 L12）"
+          aria-label="搜索原文行"
+          data-testid="evidence-line-picker-search"
+        />
+        {loading ? (
+          <div className="flex justify-center py-10" data-testid="evidence-line-picker-loading">
+            <Spin />
+          </div>
+        ) : error ? (
+          <QueryErrorState
+            error={error}
+            onRetry={onRetry}
+            compact
+            testId="evidence-line-picker-error"
+          />
+        ) : items.length === 0 ? (
+          <Empty
+            description={query.trim() ? "没有匹配的原文行" : "当前来源文档暂无可选文本行"}
+            data-testid="evidence-line-picker-empty"
+          />
+        ) : (
+          <>
+            <div
+              className="max-h-96 divide-y overflow-y-auto rounded-[6px]"
+              style={{ border: `1px solid ${token.colorBorderSecondary}` }}
+              data-testid="evidence-line-picker-list"
+            >
+              {items.map((line) => {
+                const isSelected = selectedLocator === line.locator;
+                const isOriginal = originalLocator === line.locator;
+                return (
+                  <button
+                    key={line.locator}
+                    type="button"
+                    onClick={() => handleSelect(line)}
+                    className="flex w-full cursor-pointer items-start gap-2.5 border-0 px-3 py-2 text-left transition-colors"
+                    style={{
+                      background: isSelected ? token.colorFillSecondary : token.colorBgContainer,
+                      color: token.colorText,
+                    }}
+                    data-testid={`evidence-line-option-${line.locator}`}
+                  >
+                    <span
+                      className="w-12 shrink-0 tabular-nums"
+                      style={{ color: token.colorTextTertiary }}
+                    >
+                      {line.locator}
+                    </span>
+                    <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">
+                      {line.text}
+                    </span>
+                    {isOriginal ? (
+                      <span className="micro shrink-0" style={{ color: token.colorTextTertiary }}>
+                        原行
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+            {totalMatched > MAX_PICKER_VISIBLE_LINES ? (
+              <Typography.Text type="secondary" className="micro block">
+                共匹配 {totalMatched} 行，当前仅展示前 {MAX_PICKER_VISIBLE_LINES}{" "}
+                行，请输入关键词缩小范围。
+              </Typography.Text>
+            ) : null}
+          </>
+        )}
+      </div>
+    </Modal>
   );
 }
