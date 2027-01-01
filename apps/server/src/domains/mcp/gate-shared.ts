@@ -1,4 +1,9 @@
-import { MCP_TOOL_NOT_FOUND_MESSAGE, isCertifiedValidConcept } from "@cheeses/shared";
+import {
+  MCP_PASSAGE_EXCERPT_SOFT_MAX,
+  MCP_PASSAGE_EXCERPT_SOFT_MIN,
+  MCP_TOOL_NOT_FOUND_MESSAGE,
+  isCertifiedValidConcept,
+} from "@cheeses/shared";
 import type { McpConceptSummary, McpToolNotFound } from "@cheeses/shared";
 import { getCorrelationContext, newCorrelationId } from "../../core/correlation-context.js";
 import { isBlacklistedRelPath } from "../../core/ignore-paths.js";
@@ -181,5 +186,31 @@ export function toConceptSummary(record: RuntimeConcept): McpConceptSummary {
     properties: { ...concept.properties },
     evidence_count: concept.evidence.length,
     ontology_version: concept.ontology_version,
+  };
+}
+
+const NATURAL_BOUNDARIES = ["\n", "。", "！", "？", ". ", "! ", "? "] as const;
+
+/** MCP 原段/证据摘录 400–600 字自然句界软截断（`search_passages` 与 `search_memory` 共用）。 */
+export function truncatePassageExcerpt(text: string): { text: string; truncated: boolean } {
+  if (text.length <= MCP_PASSAGE_EXCERPT_SOFT_MAX) {
+    return { text, truncated: false };
+  }
+  let cutAt = -1;
+  for (const marker of NATURAL_BOUNDARIES) {
+    const idx = text.lastIndexOf(marker, MCP_PASSAGE_EXCERPT_SOFT_MAX - 1);
+    if (idx >= MCP_PASSAGE_EXCERPT_SOFT_MIN) {
+      const candidateEnd = marker === "\n" ? idx : idx + 1;
+      if (candidateEnd > cutAt) {
+        cutAt = candidateEnd;
+      }
+    }
+  }
+  const base = (
+    cutAt > 0 ? text.slice(0, cutAt) : text.slice(0, MCP_PASSAGE_EXCERPT_SOFT_MAX)
+  ).trimEnd();
+  return {
+    text: `${base.length > 0 ? base : text.slice(0, MCP_PASSAGE_EXCERPT_SOFT_MAX)}...`,
+    truncated: true,
   };
 }

@@ -29,7 +29,7 @@ export interface McpPanelProps {
  * - 快速接入（McpQuickConnectCard，v3.11 W3）：纯只读 Claude Code CLI / 通用 JSON / 下载 `.mcp.json` 与折叠 Stdio 命令；
  * - 检索测试（McpPreviewQueryCard，v3.11 W3）：退役合并旧 McpCheckCard，支持「片段 / 概念」双模式测试；
  * - 最近调用记录（McpAuditLogsCard，v3.11 W3）：复用既有 `GET /api/audit/logs?category=mcp_query&limit=50`；
- * - 只读工具（McpToolsCard）：9 只读工具中文短名清单（默认折叠）。
+ * - 只读工具（McpToolsCard）：10 只读工具中文短名清单（默认折叠）。
  */
 export function McpPanel({
   onOpenPassageDocument,

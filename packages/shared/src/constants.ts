@@ -302,8 +302,8 @@ export const apiPathHelpers = {
 } as const;
 
 /**
- * MCP 只读工具唯一白名单（契约 07 §2.3 / Rule 8，ADR-053）。`domains/mcp` 与 M10
- * 共用本常量做结构性注册校验：严格仅注册这 9 个只读工具，0 写工具、无 `ask_question`。
+ * MCP 只读工具唯一白名单（契约 07 §2.3 / Rule 8，ADR-053 / ADR-135）。`domains/mcp` 与 M10
+ * 共用本常量做结构性注册校验：严格仅注册这 10 个只读工具，0 写工具、无 `ask_question`。
  */
 export const MCP_TOOL_NAMES = [
   "check_readiness",
@@ -315,6 +315,7 @@ export const MCP_TOOL_NAMES = [
   "get_source_excerpt",
   "search_passages",
   "get_passage_context",
+  "search_memory",
 ] as const;
 
 export type McpToolName = (typeof MCP_TOOL_NAMES)[number];

@@ -3,8 +3,6 @@ import {
   type ContextLayerDetailLevel,
   type IgnorePathEntry,
   MCP_CONTENT_TRUST_UNTRUSTED,
-  MCP_PASSAGE_EXCERPT_SOFT_MAX,
-  MCP_PASSAGE_EXCERPT_SOFT_MIN,
   MCP_SOURCE_TYPE_USER_NOTE,
   type McpPassageContextInput,
   type McpPassageContextOutput,
@@ -14,7 +12,9 @@ import {
   type McpSearchPassagesInput,
   type McpSearchPassagesOutput,
   type PassageExposurePolicy,
+  type PassageRecallRoute,
   type PassageRecord,
+  type PassageSearchDegradedReason,
 } from "@cheeses/shared";
 import {
   isPassageDocAuthorizedForMcp,
@@ -29,6 +29,7 @@ import {
   buildMcpNotFoundResult,
   resolveMcpCorrelationId,
   sanitizeAuditQuerySnippet,
+  truncatePassageExcerpt,
 } from "./gate-shared.js";
 
 /**
@@ -48,29 +49,13 @@ export interface McpPassageGateDeps {
   readonly getSummaryProjection: () => SummaryProjectionService | undefined;
 }
 
-const NATURAL_BOUNDARIES = ["\n", "。", "！", "？", ". ", "! ", "? "] as const;
-
-function truncatePassageExcerpt(text: string): { text: string; truncated: boolean } {
-  if (text.length <= MCP_PASSAGE_EXCERPT_SOFT_MAX) {
-    return { text, truncated: false };
-  }
-  let cutAt = -1;
-  for (const marker of NATURAL_BOUNDARIES) {
-    const idx = text.lastIndexOf(marker, MCP_PASSAGE_EXCERPT_SOFT_MAX - 1);
-    if (idx >= MCP_PASSAGE_EXCERPT_SOFT_MIN) {
-      const candidateEnd = marker === "\n" ? idx : idx + 1;
-      if (candidateEnd > cutAt) {
-        cutAt = candidateEnd;
-      }
-    }
-  }
-  const base = (
-    cutAt > 0 ? text.slice(0, cutAt) : text.slice(0, MCP_PASSAGE_EXCERPT_SOFT_MAX)
-  ).trimEnd();
-  return {
-    text: `${base.length > 0 ? base : text.slice(0, MCP_PASSAGE_EXCERPT_SOFT_MAX)}...`,
-    truncated: true,
-  };
+export interface AuthorizedMemoryPassageSearchResult {
+  readonly enabled: boolean;
+  readonly items: readonly PassageRecord[];
+  readonly total: number;
+  readonly truncated: boolean;
+  readonly recall_route?: PassageRecallRoute;
+  readonly degraded_reason?: PassageSearchDegradedReason;
 }
 
 export class McpPassageGate {
@@ -97,6 +82,25 @@ export class McpPassageGate {
       enabled: exposure.enabled,
       allowed_dir_prefixes: [...exposure.allowed_dir_prefixes],
       ...result,
+    };
+  }
+
+  /** v3.15 `search_memory` 专用只读原段门：复用目录授权、排除过滤与检索状态，不重复写 `search_passages` 审计。 */
+  async searchAuthorizedPassagesForMemory(
+    query: string,
+    limit: number,
+  ): Promise<AuthorizedMemoryPassageSearchResult> {
+    const raw = await this.queryAuthorizedPassages({ query, limit, offset: 0 });
+    if (!raw.exposure.enabled || raw.exposure.allowed_dir_prefixes.length === 0) {
+      return { enabled: false, items: [], total: 0, truncated: false };
+    }
+    return {
+      enabled: true,
+      items: raw.authorizedItems,
+      total: raw.total,
+      truncated: raw.authorizedItems.length < raw.total,
+      ...(raw.recall_route ? { recall_route: raw.recall_route } : {}),
+      ...(raw.degraded_reason ? { degraded_reason: raw.degraded_reason } : {}),
     };
   }
 
@@ -176,6 +180,56 @@ export class McpPassageGate {
     };
   }
 
+  private async queryAuthorizedPassages(input: {
+    readonly query: string;
+    readonly limit: number;
+    readonly offset: number;
+    readonly dir_prefix?: string;
+  }) {
+    this.deps.beforeRead?.();
+    const accessPolicy = this.deps.store.getAccessPolicyState().access_policy;
+    const ignorePaths = this.deps.store.getOntology().ignore_paths;
+    const exposure = resolvePassageExposurePolicy(accessPolicy);
+    const empty = (serviceReady: boolean) => ({
+      accessPolicy,
+      ignorePaths,
+      exposure,
+      serviceReady,
+      authorizedItems: [] as PassageRecord[],
+      total: 0,
+      recall_route: undefined as PassageRecallRoute | undefined,
+      degraded_reason: undefined as PassageSearchDegradedReason | undefined,
+    });
+    if (!exposure.enabled || exposure.allowed_dir_prefixes.length === 0) return empty(true);
+    const passageRetrieval = this.deps.getPassageRetrieval();
+    if (!passageRetrieval) return empty(false);
+    const primaryOwner = this.resolvePrimaryOwnerUserId();
+    const isAllowed = (doc: Parameters<typeof isPassageDocAuthorizedForMcp>[0]) =>
+      isPassageDocAuthorizedForMcp(doc, accessPolicy, ignorePaths, primaryOwner);
+    const res = await passageRetrieval.search(
+      { q: input.query, limit: input.limit, tutorial_mode: false, dir_prefix: input.dir_prefix },
+      undefined,
+      {
+        candidatePredicate: (doc) => isAllowed(doc.document),
+        offsetOverride: input.offset,
+        includeConceptAliases: false,
+      },
+    );
+    const authorizedItems = res.items.filter((item) =>
+      isAllowed(this.deps.store.getDocumentById(item.document_id)?.document),
+    );
+    return {
+      accessPolicy,
+      ignorePaths,
+      exposure,
+      serviceReady: true,
+      authorizedItems,
+      total: res.total,
+      recall_route: res.recall_route,
+      degraded_reason: res.degraded_reason,
+    };
+  }
+
   private async executeSearch(
     identity: McpAuditIdentity,
     input: McpSearchPassagesInput,
@@ -184,19 +238,22 @@ export class McpPassageGate {
     readonly exposure: PassageExposurePolicy;
   }> {
     const startedAt = Date.now();
-    this.deps.beforeRead?.();
-    const accessPolicy = this.deps.store.getAccessPolicyState().access_policy;
-    const ignorePaths = this.deps.store.getOntology().ignore_paths;
-    const exposure = resolvePassageExposurePolicy(accessPolicy);
-
-    if (!exposure.enabled || exposure.allowed_dir_prefixes.length === 0) {
+    const raw = await this.queryAuthorizedPassages({
+      query: input.query,
+      limit: input.limit,
+      offset: input.offset,
+      dir_prefix: input.dir_prefix,
+    });
+    const { accessPolicy, ignorePaths, exposure, serviceReady, authorizedItems, total } = raw;
+    const disabled = !exposure.enabled || exposure.allowed_dir_prefixes.length === 0;
+    if (disabled || !serviceReady) {
       this.deps.auditWriter.write(
         identity,
         "search_passages",
         startedAt,
         "ok",
         [],
-        "目录原段授权未开启，返回 0 条",
+        disabled ? "目录原段授权未开启，返回 0 条" : "原段检索服务未就绪，返回 0 条",
       );
       return {
         exposure,
@@ -212,59 +269,6 @@ export class McpPassageGate {
       };
     }
 
-    const passageRetrieval = this.deps.getPassageRetrieval();
-    if (!passageRetrieval) {
-      this.deps.auditWriter.write(
-        identity,
-        "search_passages",
-        startedAt,
-        "ok",
-        [],
-        "原段检索服务未就绪，返回 0 条",
-      );
-      return {
-        exposure,
-        result: {
-          items: [],
-          total: 0,
-          truncated: false,
-          detail_level: input.detail_level,
-          content_trust: MCP_CONTENT_TRUST_UNTRUSTED,
-          source_type: MCP_SOURCE_TYPE_USER_NOTE,
-          correlation_id: resolveMcpCorrelationId(),
-        },
-      };
-    }
-
-    const res = await passageRetrieval.search(
-      {
-        q: input.query,
-        limit: input.limit,
-        tutorial_mode: false,
-        dir_prefix: input.dir_prefix,
-      },
-      undefined,
-      {
-        candidatePredicate: (doc) =>
-          isPassageDocAuthorizedForMcp(
-            doc.document,
-            accessPolicy,
-            ignorePaths,
-            this.resolvePrimaryOwnerUserId(),
-          ),
-        offsetOverride: input.offset,
-        includeConceptAliases: false,
-      },
-    );
-    const authorizedItems = res.items.filter((item) =>
-      isPassageDocAuthorizedForMcp(
-        this.deps.store.getDocumentById(item.document_id)?.document,
-        accessPolicy,
-        ignorePaths,
-        this.resolvePrimaryOwnerUserId(),
-      ),
-    );
-    const total = res.total;
     const items = authorizedItems.map((item) =>
       this.formatPassageItem(item, input.detail_level, accessPolicy, ignorePaths),
     );
@@ -286,8 +290,8 @@ export class McpPassageGate {
         total,
         truncated,
         detail_level: input.detail_level,
-        ...(res.recall_route ? { recall_route: res.recall_route } : {}),
-        ...(res.degraded_reason ? { degraded_reason: res.degraded_reason } : {}),
+        ...(raw.recall_route ? { recall_route: raw.recall_route } : {}),
+        ...(raw.degraded_reason ? { degraded_reason: raw.degraded_reason } : {}),
         content_trust: MCP_CONTENT_TRUST_UNTRUSTED,
         source_type: MCP_SOURCE_TYPE_USER_NOTE,
         correlation_id: resolveMcpCorrelationId(),

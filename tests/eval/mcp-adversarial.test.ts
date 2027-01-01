@@ -24,6 +24,7 @@ import {
   McpGetSourceExcerptOutputSchema,
   McpPassageContextOutputSchema,
   McpSearchConceptsOutputSchema,
+  McpSearchMemoryOutputSchema,
   McpSearchPassagesOutputSchema,
   McpTokenCreatedResponseSchema,
   type McpToolName,
@@ -1216,5 +1217,129 @@ describe("mcp-adversarial（M10 六类离线防假绿对抗夹具）", () => {
       expect(JSON.stringify(evidenceAfterExclude)).not.toContain(secretExcerptLine);
       expect(JSON.stringify(evidenceAfterExclude)).not.toContain("open/secret/w4-secret.md");
     }
+  });
+
+  it("12. v3.15 W1 search_memory 权限对抗：隐藏概念零侧信道（仅关联不可见概念与未关联同形）、原段门拒绝不以双 null 绕过、信任边界与审计脱敏", async () => {
+    const world = await buildMcpAdversarialWorld();
+    const { token, tokenId } = await world.mintToken("v3.15 W1 对抗令牌");
+    await initializeMcp(world, token);
+
+    writeNote(
+      world.vaultDir,
+      "open/mem-exposed.md",
+      ["# Exposed Ops", "", "memadvprobe 开放目录故障恢复记录。", ""].join("\n"),
+    );
+    writeNote(
+      world.vaultDir,
+      "closed/mem-closed.md",
+      ["# Closed Ops", "", "memadvblocked 未开放目录绝不可被双 null 绕过。", ""].join("\n"),
+    );
+    writeNote(
+      world.vaultDir,
+      "open/secret/mem-excluded.md",
+      ["# Excluded Ops", "", "memadvblocked 排除目录绝不可被双 null 绕过。", ""].join("\n"),
+    );
+    await callApi(world.app, "POST", API_PATHS.LIBRARY_SCAN);
+    await callApi(world.app, "POST", API_PATHS.SETTINGS_IGNORE_PATHS, {
+      path_prefix: "open/secret",
+    });
+    await callApi(world.app, "PATCH", API_PATHS.SETTINGS_ACCESS_POLICY, {
+      passage_exposure: { enabled: true, allowed_dir_prefixes: ["open"] },
+    });
+
+    // 1) 原段门拒绝时（未开放目录 & 排除目录）严禁以双 null 绕过授权
+    const blockedRes = McpSearchMemoryOutputSchema.parse(
+      await callTool(world, token, "search_memory", {
+        query: "memadvblocked",
+        limit: 10,
+        correlation_id: "corr-v315-adv-blocked",
+      }),
+    );
+    expect(blockedRes.items).toEqual([]);
+    expect(blockedRes.total).toBe(0);
+    expect(JSON.stringify(blockedRes)).not.toContain("mem-closed");
+    expect(JSON.stringify(blockedRes)).not.toContain("mem-excluded");
+
+    // 2) 基线：开放原段尚未关联任何概念时的响应与审计
+    const traceUnlinked = "corr-v315-adv-unlinked";
+    const beforeHiddenLink = McpSearchMemoryOutputSchema.parse(
+      await callTool(world, token, "search_memory", {
+        query: "memadvprobe",
+        limit: 10,
+        correlation_id: traceUnlinked,
+      }),
+    );
+    expect(beforeHiddenLink.items).toHaveLength(1);
+    expect(beforeHiddenLink.items[0]?.recall_route).toBe("passage");
+    expect(beforeHiddenLink.items[0]?.concept_id).toBeNull();
+    expect(beforeHiddenLink.items[0]?.concept_name).toBeNull();
+    expect(beforeHiddenLink.items[0]?.content_trust).toBe(MCP_CONTENT_TRUST_UNTRUSTED);
+    expect(beforeHiddenLink.items[0]?.source_type).toBe(MCP_SOURCE_TYPE_USER_NOTE);
+    expect(beforeHiddenLink.content_trust).toBe(MCP_CONTENT_TRUST_UNTRUSTED);
+    expect(beforeHiddenLink.source_type).toBe(MCP_SOURCE_TYPE_USER_NOTE);
+
+    // 3) 将同一开放原段关联到一个「未开放私有域概念」后再查：结果必须与未关联逐字节同形，排序、计数与审计零变化
+    const docsTree = await callApi<{
+      items: Array<{ id: string; relative_path: string; content_hash: string }>;
+    }>(world.app, "GET", API_PATHS.DOCUMENTS_TREE);
+    const exposedDoc = docsTree.items.find((d) => d.relative_path === "open/mem-exposed.md");
+    assert.ok(exposedDoc, "必须找到 open/mem-exposed.md");
+
+    const hiddenConcept = await callApi<{ concept: { id: string } }>(
+      world.app,
+      "POST",
+      API_PATHS.CONCEPTS,
+      {
+        name: "memadvprobe 隐蔽私有概念",
+        summary: "仅属于未开放私有域，不得影响原段输出或审计。",
+        key_points: [],
+        evidence: [
+          {
+            document_id: exposedDoc.id,
+            relative_path: "open/mem-exposed.md",
+            content_hash: exposedDoc.content_hash,
+            locator: "L3",
+            excerpt: "memadvprobe 开放目录故障恢复记录。",
+          },
+        ],
+      },
+    );
+    await callApi(world.app, "POST", API_PATHS.DOMAINS, {
+      name: "未开放私有概念域",
+      linked_concept_ids: [hiddenConcept.concept.id],
+    });
+
+    const traceHidden = "corr-v315-adv-hidden";
+    const afterHiddenLink = McpSearchMemoryOutputSchema.parse(
+      await callTool(world, token, "search_memory", {
+        query: "memadvprobe",
+        limit: 10,
+        correlation_id: traceHidden,
+      }),
+    );
+
+    expect(JSON.stringify({ ...afterHiddenLink, correlation_id: "same" })).toBe(
+      JSON.stringify({ ...beforeHiddenLink, correlation_id: "same" }),
+    );
+    expect(JSON.stringify(afterHiddenLink)).not.toContain(hiddenConcept.concept.id);
+    expect(JSON.stringify(afterHiddenLink)).not.toContain("隐蔽私有概念");
+
+    // 审计详情对比：两笔查询的审计摘要（token 归因与返回计数）完全一致且不泄露隐藏概念 ID
+    const audit = await callApi<AuditLogsResponse>(
+      world.app,
+      "GET",
+      `${API_PATHS.AUDIT_LOGS}?category=mcp_query&limit=200`,
+    );
+    const unlinkedRow = audit.items.find(
+      (row) => row.correlation_id === traceUnlinked && row.operation === "search_memory",
+    );
+    const hiddenRow = audit.items.find(
+      (row) => row.correlation_id === traceHidden && row.operation === "search_memory",
+    );
+    assert.ok(unlinkedRow && hiddenRow, "两笔 search_memory 调用均必须落审计");
+    expect(hiddenRow.summary).toBe(unlinkedRow.summary);
+    expect(hiddenRow.summary).toContain(`token=${tokenId}`);
+    expect(JSON.stringify(hiddenRow)).not.toContain(hiddenConcept.concept.id);
+    expect(JSON.stringify(hiddenRow)).not.toContain("memadvprobe 开放目录故障恢复记录");
   });
 });

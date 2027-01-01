@@ -18,6 +18,8 @@ import {
   McpAuditWriter,
   passesReadGate,
 } from "../../../src/domains/mcp/gate-shared.js";
+import { McpMemoryGate } from "../../../src/domains/mcp/memory-gate.js";
+import { McpPassageGate } from "../../../src/domains/mcp/passage-gate.js";
 import { McpReadGate } from "../../../src/domains/mcp/read-gate.js";
 
 /**
@@ -75,6 +77,7 @@ function makeRuntimeConcept(input: {
   name: string;
   aliases?: string[];
   tags?: string[];
+  domainIds?: string[];
   certification?: "certified" | "pending";
   evidence?: Concept["evidence"];
   mcpAccessible?: 0 | 1;
@@ -83,7 +86,7 @@ function makeRuntimeConcept(input: {
   const frontmatter = {
     spec_version: "1.0" as const,
     id: input.id,
-    domain_ids: ["d0000001-0000-4000-8000-000000000001"],
+    domain_ids: input.domainIds ?? ["d0000001-0000-4000-8000-000000000001"],
     name: input.name,
     aliases: input.aliases ?? [],
     summary: `${input.name}简介（镜像单测种子）。`,
@@ -630,6 +633,142 @@ describe("确定性三态可答性（AC-R10-02，与 HTTP 试测框共用同一�
       .find((log) => log.operation === "search_concepts");
     expect(tokenLog?.detail_summary).toContain("token=tok-audit-1");
     expect(tokenLog?.detail_summary).toContain('query="开放概念"');
+
+    ctx.store.close();
+    ctx.cleanup();
+  });
+
+  it("v3.15 search_memory 概念门隔离：拦截未授权、invalid/pending、排除来源、scoped domain 并透传鲜度", async () => {
+    const ctx = await seedStandardVault();
+    const auditWriter = new McpAuditWriter(ctx.store, () => 90);
+    const passageGate = new McpPassageGate({
+      store: ctx.store,
+      auditWriter,
+      getPassageRetrieval: () => undefined,
+      getSummaryProjection: () => undefined,
+    });
+
+    // 新增一条来源已改动的开放概念证据 + 一条来自排除目录的证据
+    const driftedDoc = makeRuntimeDocument(
+      "doc-drifted",
+      "notes/drifted.md",
+      "第一行\n完全被重写后的新正文\n",
+      "drifted",
+    );
+    ctx.store.setRuntimeDocument(driftedDoc);
+    const excludedDoc = makeRuntimeDocument(
+      "doc-excluded",
+      "private/secret.md",
+      "第一行\n机密摘录绝不泄露\n",
+      "synced",
+      { excludedByBlacklist: true },
+    );
+    ctx.store.setRuntimeDocument(excludedDoc);
+
+    const freshAndChanged = makeRuntimeConcept({
+      id: "c-mem-open",
+      name: "订单幂等",
+      domainIds: ["domain-open"],
+      mcpAccessible: 1,
+      evidence: [
+        {
+          document_id: "doc-1",
+          relative_path: "notes/open.md",
+          content_hash: "sha256:doc-1",
+          locator: "L2",
+          excerpt: "开放概念正文第二行",
+        },
+        {
+          document_id: "doc-drifted",
+          relative_path: "notes/drifted.md",
+          content_hash: "sha256:old-hash",
+          locator: "L2",
+          excerpt: "已被改写的旧句子",
+        },
+        {
+          document_id: "doc-excluded",
+          relative_path: "private/secret.md",
+          content_hash: "sha256:doc-excluded",
+          locator: "L2",
+          excerpt: "机密摘录绝不泄露",
+        },
+      ],
+    });
+    const privateConcept = makeRuntimeConcept({
+      id: "c-mem-private",
+      name: "订单幂等私有",
+      domainIds: ["domain-private"],
+      mcpAccessible: 0,
+      evidence: [
+        {
+          document_id: "doc-1",
+          relative_path: "notes/open.md",
+          content_hash: "sha256:doc-1",
+          locator: "L2",
+          excerpt: "私有概念不应泄漏",
+        },
+      ],
+    });
+    const pendingConcept = makeRuntimeConcept({
+      id: "c-mem-pending",
+      name: "订单幂等待审",
+      domainIds: ["domain-open"],
+      certification: "pending",
+      mcpAccessible: 1,
+    });
+    ctx.store.setRuntimeConcept(freshAndChanged);
+    ctx.store.setRuntimeConcept(privateConcept);
+    ctx.store.setRuntimeConcept(pendingConcept);
+    // 同步塞入一个 format_status=invalid 的开放概念，验证读门拦截
+    const invalidConcept: RuntimeConcept = {
+      ...makeRuntimeConcept({
+        id: "c-mem-invalid",
+        name: "订单幂等损坏",
+        domainIds: ["domain-open"],
+        mcpAccessible: 1,
+      }),
+    };
+    invalidConcept.concept.format_status = "invalid";
+    ctx.store.setRuntimeConcept(invalidConcept);
+
+    const openMemoryGate = new McpMemoryGate({
+      store: ctx.store,
+      readGate: ctx.gate,
+      passageGate,
+      auditWriter,
+    });
+    const res = await openMemoryGate.searchMemory(STDIO_IDENTITY, {
+      query: "订单幂等",
+      limit: 10,
+    });
+
+    // 仅返回 c-mem-open 的两条可见证据（fresh + source_changed），排除来源与未授权/pending/invalid 全隐藏
+    expect(res.total).toBe(2);
+    expect(res.items.every((c) => c.concept_id === "c-mem-open")).toBe(true);
+    expect(res.items.map((c) => c.freshness).sort()).toEqual(["fresh", "source_changed"]);
+    expect(JSON.stringify(res)).not.toContain("机密摘录绝不泄露");
+    expect(JSON.stringify(res)).not.toContain("c-mem-private");
+    expect(JSON.stringify(res)).not.toContain("c-mem-pending");
+    expect(JSON.stringify(res)).not.toContain("c-mem-invalid");
+
+    // scoped domain token 不包含 domain-open 时返回 0 条
+    const scopedGate = new McpReadGate({
+      store: ctx.store,
+      resolveRetentionDays: () => 90,
+      tokenScopedDomainIds: ["domain-other"],
+    });
+    const scopedMemoryGate = new McpMemoryGate({
+      store: ctx.store,
+      readGate: scopedGate,
+      passageGate,
+      auditWriter,
+    });
+    const scopedRes = await scopedMemoryGate.searchMemory(STDIO_IDENTITY, {
+      query: "订单幂等",
+      limit: 10,
+    });
+    expect(scopedRes.items).toEqual([]);
+    expect(scopedRes.total).toBe(0);
 
     ctx.store.close();
     ctx.cleanup();

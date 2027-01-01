@@ -44,6 +44,41 @@ describe("v3.11 W3 mcp-audit-parse-pure & buildQuickConnectPayloads", () => {
     expect(parsedBlocked.status).toBe("blocked");
     expect(parsedBlocked.statusLabel).toBe("已拦截");
     expect(parsedBlocked.durationLabel).toBe("—");
+
+    // v3.15 search_memory 中文操作名与纯中文摘要（含历史英文枚举兜底归一，零下划线枚举码透出）
+    const memoryRow: AuditLogItem = {
+      id: 3,
+      source: "ai",
+      category: "mcp_query",
+      operation: "search_memory",
+      actor: "AIConsumer",
+      provider: "mcp_http",
+      status: "ok",
+      summary:
+        "token=tok-mem-1；关键词「Kafka」，返回 2/3 条证据卡（已降级，原因：未配置向量模型）",
+      duration_ms: 8.2,
+      created_at: "2027-01-02T05:00:00.000Z",
+    };
+    const parsedMemory = parseMcpAuditRow(memoryRow);
+    expect(parsedMemory.operationLabel).toBe("证据记忆检索");
+    expect(parsedMemory.tokenLabel).toBe("tok-mem-1");
+    expect(parsedMemory.summaryText).toBe(
+      "关键词「Kafka」，返回 2/3 条证据卡（已降级，原因：未配置向量模型）",
+    );
+    expect(parsedMemory.summaryText).not.toMatch(/[a-z]+_[a-z]+/);
+
+    const legacyMemoryRow: AuditLogItem = {
+      ...memoryRow,
+      id: 4,
+      summary:
+        'token=tok-mem-1；query="Kafka"，返回 2/3 条证据卡（状态=degraded，降级=embedding_not_configured）',
+    };
+    const parsedLegacyMemory = parseMcpAuditRow(legacyMemoryRow);
+    expect(parsedLegacyMemory.operationLabel).toBe("证据记忆检索");
+    expect(parsedLegacyMemory.summaryText).toContain("已降级");
+    expect(parsedLegacyMemory.summaryText).toContain("未配置向量模型");
+    expect(parsedLegacyMemory.summaryText).not.toContain("embedding_not_configured");
+    expect(parsedLegacyMemory.summaryText).not.toContain("degraded");
   });
 
   it("builds readonly CLI, .mcp.json and stdio commands using token placeholder (never raw bearer token)", () => {

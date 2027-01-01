@@ -23,6 +23,7 @@ import type { SummaryProjectionService } from "../summary/index.js";
 import { McpAnswerabilityService } from "./answerability.js";
 import type { McpProvider } from "./gate-shared.js";
 import { McpAuditWriter } from "./gate-shared.js";
+import { McpMemoryGate } from "./memory-gate.js";
 import { McpPassageGate } from "./passage-gate.js";
 import { McpReadGate } from "./read-gate.js";
 import { McpTokenRegistry } from "./token-registry.js";
@@ -34,7 +35,7 @@ import { connectMcpStdio, createMcpHttpHandler } from "./transport.js";
 /**
  * MCP 域门面（M10 / ADR-053 / 契约 07 §2.2-§2.3；v2.0 M18 ADR-094）：组合根只经本门面
  * 消费 MCP 能力。
- * - 只读工具层：9 工具白名单（`MCP_TOOL_NAMES`），读侧单点门禁先滤再计数；服务级
+ * - 只读工具层：10 工具白名单（`MCP_TOOL_NAMES`），读侧单点门禁先滤再计数；服务级
  *   `instructions` 与工具入参字段说明见 tool-registry（HTTP 网关与 stdio 共用）；
  * - 双传输：`handleHttpRequest`（POST /mcp 无状态 Streamable HTTP）与 `connectStdio`
  *   （独立只读入口）共用同一工具层，审计 provider 分别记 `mcp_http` / `mcp_stdio`；
@@ -66,6 +67,7 @@ export interface McpServiceDeps {
 export class McpService {
   private readonly gate: McpReadGate;
   private readonly passageGate: McpPassageGate;
+  private readonly memoryGate: McpMemoryGate;
   private readonly answerability: McpAnswerabilityService;
   private readonly auditWriter: McpAuditWriter;
   private readonly deps: McpServiceDeps;
@@ -90,6 +92,12 @@ export class McpService {
       beforeRead: deps.beforeRead,
       getPassageRetrieval: () => this.passageRetrieval,
       getSummaryProjection: () => this.summaryProjection,
+    });
+    this.memoryGate = new McpMemoryGate({
+      store: deps.store,
+      readGate: this.gate,
+      passageGate: this.passageGate,
+      auditWriter: this.auditWriter,
     });
     this.answerability = new McpAnswerabilityService({
       gate: this.gate,
@@ -138,7 +146,7 @@ export class McpService {
     return connectMcpStdio(this.toolContext("mcp_stdio", auth));
   }
 
-  /** 构建装载 9 只读工具的 MCP 服务端实例（stdio 会话/镜像单测共用同一工具层）。 */
+  /** 构建装载 10 只读工具的 MCP 服务端实例（stdio 会话/镜像单测共用同一工具层）。 */
   buildToolServer(provider: McpProvider, auth?: AiConsumerAuthContext) {
     return createMcpToolServer(this.toolContext(provider, auth));
   }
@@ -154,6 +162,7 @@ export class McpService {
       return {
         gate: this.gate,
         passageGate: this.passageGate,
+        memoryGate: this.memoryGate,
         answerability: this.answerability,
         identity: { provider, actor: "AIConsumer" as const, token_id: "default" },
       };
@@ -165,9 +174,16 @@ export class McpService {
       tokenScopedDomainIds: auth.scoped_domain_ids,
       beforeRead: this.deps.beforeRead,
     });
+    const memoryGate = new McpMemoryGate({
+      store: this.deps.store,
+      readGate: gate,
+      passageGate: this.passageGate,
+      auditWriter: this.auditWriter,
+    });
     return {
       gate,
       passageGate: this.passageGate,
+      memoryGate,
       answerability: new McpAnswerabilityService({ gate, auditWriter: this.auditWriter }),
       identity: { provider, actor: "AIConsumer" as const, token_id: auth.token_id },
     };

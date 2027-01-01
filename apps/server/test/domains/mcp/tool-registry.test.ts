@@ -3,10 +3,12 @@ import path from "node:path";
 import {
   type ConceptWriteResponse,
   ConceptWriteResponseSchema,
+  MCP_TOOL_IO_SCHEMAS,
   MCP_TOOL_NAMES,
   MCP_TOOL_NAME_SET,
+  McpMemoryEvidenceCardSchema,
+  McpSearchMemoryOutputSchema,
 } from "@cheeses/shared";
-import { MCP_TOOL_IO_SCHEMAS } from "@cheeses/shared";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it } from "vitest";
@@ -153,7 +155,7 @@ async function structuredOf(call: Promise<{ structuredContent?: unknown }>): Pro
 }
 
 describe("MCP 工具层 SDK 对拍（InMemoryTransport 全链路，AC-R10-01）", () => {
-  it("listTools 严格 7 项且全部在只读白名单内（白名单外 0 注册、无 ask_question）", async () => {
+  it("listTools 严格 10 项且全部在只读白名单内（白名单外 0 注册、无 ask_question）", async () => {
     const harness = await setupAuthorizedHarness("cheeses-mcp-tools-list-");
     const tools = await harness.client.listTools();
     expect(tools.tools).toHaveLength(MCP_TOOL_NAMES.length);
@@ -363,5 +365,153 @@ describe("M18/M22 服务级 instructions 与入参字段说明（R10 / R19 / AC-
       MCP_TOOL_IO_SCHEMAS.check_answerable!.input as z.ZodType,
     );
     expect(JSON.stringify(renderedAnswerable)).toContain("covered 仅表示");
+  });
+
+  it("v3.15 search_memory：覆盖 10 工具白名单、只读注解、描述与严格双字段校验", async () => {
+    const harness = await setupAuthorizedHarness("cheeses-mcp-tools-memory-");
+    const tools = await harness.client.listTools();
+    expect(tools.tools).toHaveLength(10);
+    const memoryTool = tools.tools.find((t) => t.name === "search_memory");
+    expect(memoryTool).toBeDefined();
+    expect(memoryTool?.description).toContain("概念证据优先");
+    expect(memoryTool?.annotations?.readOnlyHint).toBe(true);
+    expect(memoryTool?.annotations?.destructiveHint).toBe(false);
+    expect(MCP_TOOL_PARAM_DESCRIPTIONS.search_memory?.query).toContain("概念门");
+    expect(MCP_SERVICE_INSTRUCTIONS).toContain("search_memory");
+
+    // 真实调用 search_memory：命中开放概念，严过输出 Schema
+    const raw = await structuredOf(
+      harness.client.callTool({
+        name: "search_memory",
+        arguments: { query: "开放概念", limit: 5, correlation_id: "corr-mem-reg-1" },
+      }) as Promise<{ structuredContent?: unknown }>,
+    );
+    const parsed = McpSearchMemoryOutputSchema.parse(raw);
+    expect(parsed.correlation_id).toBe("corr-mem-reg-1");
+    expect(parsed.items).toHaveLength(1);
+    expect(parsed.items[0]?.recall_route).toBe("concept");
+    expect(parsed.items[0]?.concept_id).toBe(harness.conceptId);
+    expect(parsed.items[0]?.concept_name).toBe("开放概念");
+    expect(parsed.items[0]?.degraded_reason).toBeNull();
+
+    // Schema 负向校验：已关联原段复用可见概念合法，仅原段允许双 null，严拒缺字段/单边 null/空串
+    const base = parsed.items[0]!;
+    expect(
+      McpMemoryEvidenceCardSchema.safeParse({
+        ...base,
+        recall_route: "passage",
+        concept_id: harness.conceptId,
+        concept_name: "开放概念",
+      }).success,
+    ).toBe(true);
+    expect(
+      McpMemoryEvidenceCardSchema.safeParse({
+        ...base,
+        recall_route: "passage",
+        concept_id: null,
+        concept_name: null,
+      }).success,
+    ).toBe(true);
+    for (const invalid of [
+      { ...base, recall_route: "concept", concept_id: null, concept_name: null },
+      { ...base, recall_route: "passage", concept_id: harness.conceptId, concept_name: null },
+      { ...base, recall_route: "passage", concept_id: null, concept_name: "开放概念" },
+      { ...base, recall_route: "passage", concept_id: "", concept_name: "" },
+      { ...base, recall_route: "passage", concept_id: "  ", concept_name: "开放概念" },
+      (() => {
+        const { concept_id: _omitted, ...rest } = base;
+        return { ...rest, recall_route: "passage" };
+      })(),
+    ]) {
+      expect(McpMemoryEvidenceCardSchema.safeParse(invalid).success).toBe(false);
+    }
+
+    // 工具入参负向校验（空白 query / limit 越界 / 未知字段均由 SDK 契约层拒绝）
+    for (const badArgs of [
+      { query: "   " },
+      { query: "开放概念", limit: 0 },
+      { query: "开放概念", limit: 21 },
+      { query: "开放概念", extra_unknown: true },
+    ]) {
+      const rejected = await harness.client.callTool({
+        name: "search_memory",
+        arguments: badArgs,
+      });
+      expect(rejected.isError).toBe(true);
+    }
+
+    await harness.close();
+  });
+
+  it("v3.15 search_memory 真实穿透：概念未命中 query 时，命中的已授权原段复用可见概念归属", async () => {
+    const vault = createTempVault("cheeses-mcp-tools-memory-reuse-");
+    writeVaultFile(
+      vault.realDir,
+      "notes/net.md",
+      ["# 网络调优", "", "唯一穿透锚词：零拷贝环形缓冲区减少内核态复制。"].join("\n"),
+    );
+    const { app, services } = createApp({ libraryRealDir: vault.realDir, watcherEnabled: false });
+    await services.system.initializeOnBoot();
+    openClosers.push(() => {
+      if (services.store instanceof SqliteFtsReadModelStore) {
+        services.store.close();
+      }
+    });
+
+    const doc = services.store.getDocumentByRelPath("notes/net.md")!;
+    const created = ConceptWriteResponseSchema.parse(
+      (
+        await jsonRequest(app, "POST", "/api/concepts", {
+          name: "网络缓冲",
+          summary: "网络层参数概览。",
+          key_points: ["降低复制开销"],
+          evidence: [
+            {
+              document_id: doc.document.id,
+              relative_path: "notes/net.md",
+              content_hash: doc.document.content_hash,
+              locator: "L3",
+              excerpt: "唯一穿透锚词：零拷贝环形缓冲区减少内核态复制。",
+            },
+          ],
+        })
+      ).json,
+    ) as ConceptWriteResponse;
+
+    const domainRes = await jsonRequest(app, "POST", "/api/domains", {
+      name: "网络工程",
+      linked_concept_ids: [created.concept.id],
+      linked_doc_ids: [doc.document.id],
+    });
+    expect(domainRes.status).toBe(200);
+    const openDomainId = (domainRes.json as { domain: { id: string } }).domain.id;
+    const policyRes = await jsonRequest(app, "PATCH", "/api/settings/access-policy", {
+      mcp_exposure: { allowed_domain_ids: [openDomainId] },
+      passage_exposure: { enabled: true, allowed_dir_prefixes: ["notes"] },
+    });
+    expect(policyRes.status).toBe(200);
+
+    const server = services.mcp.buildToolServer("mcp_stdio");
+    const client = new Client({ name: "vitest-mcp-reuse", version: "0.0.0" });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    try {
+      const raw = await structuredOf(
+        client.callTool({
+          name: "search_memory",
+          arguments: { query: "唯一穿透锚词", limit: 5 },
+        }) as Promise<{ structuredContent?: unknown }>,
+      );
+      const parsed = McpSearchMemoryOutputSchema.parse(raw);
+      expect(parsed.items).toHaveLength(1);
+      expect(parsed.items[0]?.recall_route).toBe("passage");
+      expect(parsed.items[0]?.concept_id).toBe(created.concept.id);
+      expect(parsed.items[0]?.concept_name).toBe("网络缓冲");
+      expect(parsed.items[0]?.start_line).toBe(3);
+    } finally {
+      await client.close();
+      await server.close();
+    }
   });
 });
