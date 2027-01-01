@@ -288,6 +288,7 @@ export function GlossaryWorkspace({
           )
           .map((item) => ({ id: item.id, name: item.name, aliases: item.aliases }))}
         conceptAliasesLoading={certifiedConceptsQuery.isLoading}
+        conceptAliasesFetching={certifiedConceptsQuery.isFetching}
         conceptAliasesError={certifiedConceptsQuery.isError ? certifiedConceptsQuery.error : null}
         onRefreshConcepts={() => void certifiedConceptsQuery.refetch()}
         onOpenConcept={(conceptId) => {

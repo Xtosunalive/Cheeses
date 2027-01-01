@@ -23,6 +23,7 @@ export interface AliasGlossaryDrawerProps {
   existingConceptNames?: readonly string[];
   conceptAliases?: readonly ConceptAliasSummaryItem[];
   conceptAliasesLoading?: boolean;
+  conceptAliasesFetching?: boolean;
   conceptAliasesError?: unknown;
   onRefreshConcepts?: () => void;
   onOpenConcept?: (conceptId: string) => void;
@@ -40,6 +41,7 @@ export function AliasGlossaryDrawer({
   existingConceptNames,
   conceptAliases = [],
   conceptAliasesLoading = false,
+  conceptAliasesFetching = false,
   conceptAliasesError = null,
   onRefreshConcepts,
   onOpenConcept,
@@ -163,8 +165,24 @@ export function AliasGlossaryDrawer({
     );
   };
 
+  const requestCreate = () => {
+    if (creating && activeTab === "glossary") return;
+    confirmDiscardIfDirty(
+      () => {
+        setActiveTab("glossary");
+        setCreating(true);
+      },
+      "新建表项后当前未保存的改动将丢失。",
+      "放弃并新建",
+    );
+  };
+
   const items: AliasGlossaryEntry[] = glossaryQuery.data?.items ?? [];
   const busy = saveMutation.isPending || deleteMutation.isPending;
+  const glossaryTabLabel =
+    glossaryQuery.isLoading || glossaryQuery.isError ? "全局词典" : `全局词典 ${items.length}`;
+  const conceptsTabLabel =
+    conceptAliasesLoading || conceptAliasesError ? "来自概念" : `来自概念 ${conceptAliases.length}`;
 
   return (
     <Drawer
@@ -181,10 +199,14 @@ export function AliasGlossaryDrawer({
               size="small"
               aria-label="刷新"
               icon={<RefreshCw aria-hidden="true" />}
-              loading={activeTab === "concepts" ? conceptAliasesLoading : glossaryQuery.isFetching}
+              loading={
+                activeTab === "concepts"
+                  ? conceptAliasesLoading || conceptAliasesFetching
+                  : glossaryQuery.isFetching
+              }
               onClick={() => {
-                if (activeTab === "concepts" && onRefreshConcepts) {
-                  onRefreshConcepts();
+                if (activeTab === "concepts") {
+                  onRefreshConcepts?.();
                 } else {
                   void glossaryQuery.refetch();
                 }
@@ -200,12 +222,7 @@ export function AliasGlossaryDrawer({
                 aria-label="登记别名词典表项"
                 icon={<Plus />}
                 disabled={busy}
-                onClick={() => {
-                  setActiveTab("glossary");
-                  setEditingCanonical(null);
-                  setFormError(null);
-                  setCreating(true);
-                }}
+                onClick={requestCreate}
                 data-testid="btn-add-alias-glossary"
               />
             </Tooltip>
@@ -220,8 +237,8 @@ export function AliasGlossaryDrawer({
             value={activeTab}
             onChange={(val) => requestSwitchTab(val as "glossary" | "concepts")}
             options={[
-              { label: `全局词典 (${items.length})`, value: "glossary" },
-              { label: `来自概念 (${conceptAliases.length})`, value: "concepts" },
+              { label: glossaryTabLabel, value: "glossary" },
+              { label: conceptsTabLabel, value: "concepts" },
             ]}
             data-testid="alias-glossary-tab-segmented"
           />
