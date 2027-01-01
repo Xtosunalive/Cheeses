@@ -37,6 +37,11 @@ function matchesLatinTerm(
   words: readonly string[],
   wordSet: ReadonlySet<string>,
 ): boolean {
+  if (term.includes("_")) {
+    const parts = term.split("_").filter((part) => part.length > 0);
+    if (parts.length === 0) return wordSet.has(term);
+    return parts.every((part) => matchesLatinTerm(part, words, wordSet));
+  }
   if (term.length >= 3) {
     return words.some((word) => word.startsWith(term));
   }

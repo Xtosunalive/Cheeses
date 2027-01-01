@@ -272,10 +272,22 @@ describe("别名词典参与检索（ADR-113 / AC-R21-01 / AC-R21-02）", () => 
     expect(mlHits.map((i) => i.relative_path)).toEqual(["notes/ml-guide.md"]);
     expect(mlHits[0]?.matched_alias).toBe("Machine Learning");
 
-    // 3) 英文多词别名命中 snake_case 标识符不被误杀
+    // 3) 英文多词别名命中 snake_case 正文，以及反向 snake_case 别名命中空格/连字符正文均不误杀
     const snakeAliasHits = await searchPassages(app, "只读记忆检索");
     expect(snakeAliasHits.map((i) => i.relative_path)).toEqual(["notes/mcp-snake.md"]);
     expect(snakeAliasHits[0]?.matched_alias).toBe("mcp search memory");
+
+    const { app: revApp } = await setupApp({
+      "notes/space-text.md": "Call mcp search memory tool to retrieve evidence.",
+      "notes/hyphen-text.md": "Call mcp-search-memory tool to retrieve evidence.",
+    });
+    await addAlias(revApp, "只读记忆检索", ["mcp_search_memory"]);
+    const revSnakeAliasHits = await searchPassages(revApp, "只读记忆检索");
+    expect(revSnakeAliasHits.map((i) => i.relative_path).sort()).toEqual([
+      "notes/hyphen-text.md",
+      "notes/space-text.md",
+    ]);
+    expect(revSnakeAliasHits.every((i) => i.matched_alias === "mcp_search_memory")).toBe(true);
 
     // 4) 共享词双词英文别名优先走别名严格命中而非被原词宽松命中抢占
     const stampedeRes = await app.request(

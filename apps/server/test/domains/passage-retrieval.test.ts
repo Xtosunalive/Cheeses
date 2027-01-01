@@ -300,6 +300,25 @@ describe("M35 domains/passages/retrieval", () => {
     });
     expect(retryRes.items.map((i) => i.relative_path)).toEqual(["notes/snake.md"]);
 
+    // 反向 snake_case 查询命中连字符/空格正文同样不被误滤
+    const hyphenStore = await setupVault({
+      "notes/hyphen.md": "Set max-retry in config and store content hash in sqlite.",
+    });
+    const hyphenSvc = new PassageRetrievalService(hyphenStore, () => "lib-336-hyphen");
+    const revRetryRes = await hyphenSvc.search({
+      q: "How to configure max_retry?",
+      limit: 10,
+      tutorial_mode: false,
+    });
+    expect(revRetryRes.items.map((i) => i.relative_path)).toEqual(["notes/hyphen.md"]);
+    const revHashRes = await hyphenSvc.search({
+      q: "What is content_hash?",
+      limit: 10,
+      tutorial_mode: false,
+    });
+    expect(revHashRes.items.map((i) => i.relative_path)).toEqual(["notes/hyphen.md"]);
+    expect(revHashRes.items[0]?.match_mode).toBe("same_passage");
+
     // 否定缩写残根 didn't 不阻断 strict 命中
     const negRes = await service.search({
       q: "Why didn't Caroline go to the party?",

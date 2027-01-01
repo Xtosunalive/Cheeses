@@ -52,10 +52,11 @@ describe("domains/passages/query-terms (pure)", () => {
     expect(allStops.latinTerms).toEqual([]);
     expect(allStops.relaxedExpr).toBe("");
 
-    // 1-2 字符拉丁末词不追加 *，防 What is AI? / What is C? 全库前缀误配
+    // 1-2 字符拉丁末词（含 snake_case 末段）不追加 *，防 What is AI? / What is C? / ai_c 全库前缀误配
     expect(parsePassageQuery("What is AI?", false).strictExpr).toBe('"ai"');
     expect(parsePassageQuery("What is C?", false).strictExpr).toBe('"c"');
     expect(parsePassageQuery("How to use AI?", false).strictExpr).toBe('"use" "ai"');
+    expect(parsePassageQuery("What is ai_c?", false).strictExpr).toBe('"ai_c"');
 
     // 明确否定缩写残根（didn't / doesn't）不残留在实词与严格表达式中
     const neg = parsePassageQuery("Why didn't Caroline go to the party?", false);

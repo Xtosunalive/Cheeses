@@ -161,5 +161,27 @@ describe("domains/passages/ranking (pure)", () => {
     );
     expect(retryHit).not.toBeNull();
     expect(retryHit?.coverage).toBe(0.5);
+
+    // 反向 snake_case 查询命中空格/连字符正文同样对称匹配，纯下划线不空真放行
+    const reverseSnakeParsed = parsePassageQuery("What is content_hash?", false);
+    const reverseSnakeHit = scorePassageCandidate(
+      makeRow({ passage_id: "p-rev-snake" }),
+      -2,
+      1,
+      makeDoc("Store content hash in sqlite."),
+      reverseSnakeParsed,
+    );
+    expect(reverseSnakeHit?.record.match_mode).toBe("same_passage");
+    expect(reverseSnakeHit?.coverage).toBe(1);
+
+    const underscoreOnlyParsed = parsePassageQuery("___ retry", false);
+    const underscoreNoise = scorePassageCandidate(
+      makeRow({ passage_id: "p-us" }),
+      -1,
+      0.4,
+      makeDoc("Unrelated note without terms."),
+      underscoreOnlyParsed,
+    );
+    expect(underscoreNoise).toBeNull();
   });
 });

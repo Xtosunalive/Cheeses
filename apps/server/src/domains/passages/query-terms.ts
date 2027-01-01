@@ -181,15 +181,20 @@ function isEnglishStopword(token: string): boolean {
   return LATIN_WORD_RE.test(token) && EN_STOPWORDS.has(token);
 }
 
+function isShortLatinToken(token: string): boolean {
+  if (!LATIN_WORD_RE.test(token)) return false;
+  if (!token.includes("_")) return token.length < 3;
+  const parts = token.split("_").filter((part) => part.length > 0);
+  const lastPart = parts[parts.length - 1];
+  return !lastPart || lastPart.length < 3;
+}
+
 function buildFtsFromTokens(tokens: readonly string[]): string {
   const safe = tokens.map((token) => token.replace(/"/g, "")).filter((token) => token.length > 0);
   if (safe.length === 0) return "";
   const last = safe.length - 1;
   return safe
-    .map((token, i) => {
-      const isShortLatin = LATIN_WORD_RE.test(token) && token.length < 3;
-      return i === last && !isShortLatin ? `"${token}"*` : `"${token}"`;
-    })
+    .map((token, i) => (i === last && !isShortLatinToken(token) ? `"${token}"*` : `"${token}"`))
     .join(" ");
 }
 
@@ -232,7 +237,7 @@ export function buildRelaxedOrExpr(
   for (const term of latinTerms) {
     const escaped = term.replaceAll('"', '""');
     if (!escaped) continue;
-    clauses.push(escaped.length >= 3 ? `"${escaped}"*` : `"${escaped}"`);
+    clauses.push(!isShortLatinToken(escaped) ? `"${escaped}"*` : `"${escaped}"`);
   }
   return clauses.join(" OR ");
 }
