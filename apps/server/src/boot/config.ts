@@ -20,6 +20,7 @@ export interface ServerConfig {
   readonly port: number;
   readonly authMode: AuthMode;
   readonly cookieSecure: CookieSecureMode;
+  readonly trustProxy: boolean;
   readonly sessionSecret: string;
   readonly oidc: OidcConfig | null;
   readonly trustedHosts: readonly string[];
@@ -341,6 +342,8 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     );
   }
 
+  const trustProxy = env.CHEESES_TRUST_PROXY?.trim().toLowerCase() === "true";
+
   return {
     libraryDir: rawLibraryDir,
     libraryRealDir,
@@ -349,6 +352,7 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     port,
     authMode,
     cookieSecure: rawCookieSecure,
+    trustProxy,
     sessionSecret: env.CHEESES_SESSION_SECRET?.trim() || "",
     oidc: parseOidcConfig(env),
     trustedHosts: parseCsvEnv(env.CHEESES_TRUSTED_HOSTS),

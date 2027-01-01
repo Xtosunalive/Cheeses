@@ -4,6 +4,23 @@ import type { BackupService } from "../domains/backup/index.js";
 import type { AppEnv } from "./helpers.js";
 import { requireOwner } from "./middleware/auth.js";
 
+const DEFAULT_BACKUP_MAX_BYTES = 512 * 1024 * 1024;
+
+function resolveBackupMaxBytes(): number {
+  const raw = process.env.CHEESES_BACKUP_MAX_BYTES?.trim();
+  if (!raw) return DEFAULT_BACKUP_MAX_BYTES;
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : DEFAULT_BACKUP_MAX_BYTES;
+}
+
+function assertUploadWithinLimit(byteLength: number, maxBytes: number): void {
+  if (byteLength > maxBytes) {
+    throw new CheesesError(422, "BACKUP_INVALID", "备份归档超出允许的最大体积上限。", {
+      remediation: "请确认上传文件合法，或通过 CHEESES_BACKUP_MAX_BYTES 调高上限后重试。",
+    });
+  }
+}
+
 async function extractUploadPayload(c: {
   req: {
     header(name: string): string | undefined;
@@ -12,6 +29,11 @@ async function extractUploadPayload(c: {
     arrayBuffer(): Promise<ArrayBuffer>;
   };
 }): Promise<{ bytes: Uint8Array; archiveSha256?: string }> {
+  const maxBytes = resolveBackupMaxBytes();
+  const contentLength = Number(c.req.header("content-length"));
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    assertUploadWithinLimit(contentLength, maxBytes);
+  }
   const contentType = c.req.header("content-type")?.toLowerCase() ?? "";
   if (contentType.includes("multipart/form-data")) {
     const form = await c.req.formData();
@@ -19,7 +41,9 @@ async function extractUploadPayload(c: {
     if (!file || typeof file === "string") {
       throw new CheesesError(422, "BACKUP_INVALID", "请在表单中上传 file 备份归档文件。");
     }
+    assertUploadWithinLimit(file.size, maxBytes);
     const bytes = new Uint8Array(await file.arrayBuffer());
+    assertUploadWithinLimit(bytes.byteLength, maxBytes);
     const shaField = form.get("archive_sha256");
     const archiveSha256 =
       typeof shaField === "string" && shaField.trim().length > 0
@@ -28,6 +52,7 @@ async function extractUploadPayload(c: {
     return { bytes, archiveSha256 };
   }
   const bytes = new Uint8Array(await c.req.arrayBuffer());
+  assertUploadWithinLimit(bytes.byteLength, maxBytes);
   const archiveSha256 =
     c.req.query("archive_sha256")?.trim() || c.req.header("x-archive-sha256")?.trim();
   return { bytes, archiveSha256 };

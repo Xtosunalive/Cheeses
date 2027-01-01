@@ -16,20 +16,45 @@ import {
  * `enabled_for_cloud=false` 或回环 `127.0.0.1` 端点直通不拦（本地端点不出域）。
  */
 
-/** 4 项内置规则（MIT gitleaks 密钥子集的精简版 + 中文证件/手机号 + 邮箱）。 */
+function isValidLuhnBankCard(raw: string): boolean {
+  const digits = raw.replace(/[\s-]/g, "");
+  if (digits.length < 16 || digits.length > 19 || !/^\d+$/.test(digits)) return false;
+  let sum = 0;
+  let doubleNext = false;
+  for (let i = digits.length - 1; i >= 0; i -= 1) {
+    let n = Number(digits[i]);
+    if (doubleNext) {
+      n *= 2;
+      if (n > 9) n -= 9;
+    }
+    sum += n;
+    doubleNext = !doubleNext;
+  }
+  return sum % 10 === 0;
+}
+
+/** 内置规则（MIT gitleaks 密钥/私钥子集 + 中文证件/银行卡/手机号 + 邮箱）。 */
 const BUILTIN_PATTERNS: ReadonlyArray<{
   readonly key: keyof PiiConfig["builtin_categories"];
   readonly label: string;
   readonly placeholder: string;
   readonly regex: RegExp;
+  readonly validate?: (matched: string) => boolean;
 }> = [
+  {
+    key: "api_key",
+    label: "private_key",
+    placeholder: "[REDACTED_PRIVATE_KEY]",
+    regex:
+      /-----BEGIN (?:[A-Z0-9 ]* )?PRIVATE KEY-----[\s\S]{16,8192}?-----END (?:[A-Z0-9 ]* )?PRIVATE KEY-----/g,
+  },
   {
     key: "api_key",
     label: "api_key",
     placeholder: "[REDACTED_API_KEY]",
-    // sk-/pk- 前缀密钥 + 常见「apikey/token/secret = 值」赋值形态
+    // sk-/pk-/ghp_/AKIA 前缀密钥 + 常见「apikey/token/secret = 值」赋值形态
     regex:
-      /\b(?:sk|pk)-[A-Za-z0-9][A-Za-z0-9_-]{8,}\b|\b[A-Za-z0-9_-]*(?:api[_-]?key|token|secret)[A-Za-z0-9_-]*\s*[=:]\s*["']?[A-Za-z0-9/+_-]{16,}["']?/gi,
+      /\b(?:sk|pk)-[A-Za-z0-9][A-Za-z0-9_-]{8,}\b|\bghp_[A-Za-z0-9]{20,}\b|\bAKIA[0-9A-Z]{16}\b|\b[A-Za-z0-9_-]*(?:api[_-]?key|token|secret)[A-Za-z0-9_-]*\s*[=:]\s*["']?[A-Za-z0-9/+_-]{16,}["']?/gi,
   },
   {
     key: "cn_id_card",
@@ -37,6 +62,14 @@ const BUILTIN_PATTERNS: ReadonlyArray<{
     placeholder: "[REDACTED_ID_CARD]",
     // 18 位居民身份证（GB11643 日期段形态；校验位算法不做出域前判定，避免漏拦）
     regex: /\b[1-9]\d{5}(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx]\b/g,
+  },
+  {
+    key: "cn_id_card",
+    label: "bank_card",
+    placeholder: "[REDACTED_BANK_CARD]",
+    // 16-19 位银联/Visa/Mastercard 银行卡号（经 Luhn 校验避免误伤普通长数字编号）
+    regex: /\b(?:62\d{14,17}|[45]\d{15}|(?:62\d{2}|[45]\d{3})(?:[ -]\d{4}){3})\b/g,
+    validate: isValidLuhnBankCard,
   },
   {
     key: "cn_phone",
@@ -92,7 +125,12 @@ export function collectBuiltinFindings(text: string, config: PiiConfig): PiiFind
     for (const match of text.matchAll(regex)) {
       const original = match[0];
       const start = match.index;
-      if (original !== undefined && start !== undefined && original.length > 0) {
+      if (
+        original !== undefined &&
+        start !== undefined &&
+        original.length > 0 &&
+        (!rule.validate || rule.validate(original))
+      ) {
         findings.push({
           start,
           end: start + original.length,

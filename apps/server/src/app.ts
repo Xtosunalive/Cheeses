@@ -83,6 +83,12 @@ function buildHonoApp(
   const s = services;
   const base = new Hono<AppEnv>();
 
+  base.use("*", async (c, next) => {
+    c.header("X-Content-Type-Options", "nosniff");
+    c.header("X-Frame-Options", "DENY");
+    c.header("Referrer-Policy", "no-referrer");
+    await next();
+  });
   base.use("*", createRequestContextMiddleware());
   base.use("*", createAuthMiddleware(services.authStack));
   base.use("*", async (c, next) => {

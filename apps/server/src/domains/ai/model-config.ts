@@ -1,3 +1,5 @@
+import dns from "node:dns/promises";
+import net from "node:net";
 import {
   AI_MODEL_ENV_KEYS,
   AI_TASKS,
@@ -5,6 +7,7 @@ import {
   type AiModelSlot,
   type AiModelsConfigView,
   type AiTask,
+  CheesesError,
   type StoredAiModelEntry,
   type StoredAiModelsConfig,
   maskApiKey,
@@ -182,5 +185,105 @@ export function aiProviderDisplay(baseUrl: string): string {
     return parsed.host;
   } catch {
     return "";
+  }
+}
+
+function normalizeIpv4FromMapped(ip: string): string {
+  const lower = ip.toLowerCase();
+  if (!lower.startsWith("::ffff:")) return lower;
+  const tail = lower.slice("::ffff:".length);
+  if (net.isIPv4(tail)) return tail;
+  const hexParts = tail.split(":");
+  if (hexParts.length === 2) {
+    const hi = Number.parseInt(hexParts[0] ?? "", 16);
+    const lo = Number.parseInt(hexParts[1] ?? "", 16);
+    if (Number.isFinite(hi) && Number.isFinite(lo)) {
+      return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+    }
+  }
+  return lower;
+}
+
+function classifyIpForSsrf(rawIp: string): "link_local" | "private_or_loopback" | "public" {
+  const ip = normalizeIpv4FromMapped(rawIp);
+  if (net.isIPv4(ip)) {
+    const [a = 0, b = 0] = ip.split(".").map((part) => Number(part));
+    if (a === 169 && b === 254) return "link_local";
+    if (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168)
+    ) {
+      return "private_or_loopback";
+    }
+    return "public";
+  }
+  if (/^fe[89ab][0-9a-f]:/i.test(ip)) return "link_local";
+  if (ip === "::1" || ip === "::" || /^f[cd][0-9a-f]{2}:/i.test(ip)) {
+    return "private_or_loopback";
+  }
+  return "public";
+}
+
+/**
+ * 出网防 SSRF 守卫（供 LLM / Embedding 客户端共用）：
+ * - 始终阻断云元数据与链路本地地址（`169.254.0.0/16`、`fe80::/10`）；
+ * - 开启 `CHEESES_BLOCK_PRIVATE_AI_ENDPOINTS=true`（云服务器/域名部署推荐）后，
+ *   同步解析 DNS 并阻断回环与 RFC1918/CGNAT/ULA 私网地址。
+ */
+export async function assertAiEndpointEgressAllowed(
+  rawUrl: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<void> {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new CheesesError(403, "PATH_FORBIDDEN", "模型端点 URL 非法，已拒绝出网请求。");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new CheesesError(403, "PATH_FORBIDDEN", "模型端点仅允许 http/https 协议。");
+  }
+  const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  const blockPrivate = env.CHEESES_BLOCK_PRIVATE_AI_ENDPOINTS?.trim().toLowerCase() === "true";
+  if (blockPrivate && (hostname === "localhost" || hostname.endsWith(".localhost"))) {
+    throw new CheesesError(
+      403,
+      "PATH_FORBIDDEN",
+      "当前已启用私网出网拦截，禁止模型端点指向本机回环地址（防 SSRF）。",
+    );
+  }
+
+  let resolvedIps: string[] = [];
+  if (net.isIP(hostname) !== 0) {
+    resolvedIps = [hostname];
+  } else {
+    try {
+      const records = await dns.lookup(hostname, { all: true });
+      resolvedIps = records.map((r) => r.address);
+    } catch {
+      return;
+    }
+  }
+
+  for (const ip of resolvedIps) {
+    const kind = classifyIpForSsrf(ip);
+    if (kind === "link_local") {
+      throw new CheesesError(
+        403,
+        "PATH_FORBIDDEN",
+        "模型端点指向云元数据或链路本地地址，已被安全拦截（防 SSRF）。",
+      );
+    }
+    if (blockPrivate && kind === "private_or_loopback") {
+      throw new CheesesError(
+        403,
+        "PATH_FORBIDDEN",
+        "当前已启用私网出网拦截，禁止模型端点指向本机或内网地址（防 SSRF）。",
+      );
+    }
   }
 }
