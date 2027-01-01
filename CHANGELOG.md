@@ -1,5 +1,18 @@
 # Changelog
 
+## [3.14.5](https://github.com/Xtosunalive/Cheeses/compare/v3.14.4...v3.14.5) (2027-01-01)
+
+
+### Bug Fixes
+
+* **cleanup:** 移除已退役 v3.7 历史证据八表、ai_processing 与旧安全配置兼容层 ([#331](https://github.com/Xtosunalive/Cheeses/issues/331)) ([#332](https://github.com/Xtosunalive/Cheeses/issues/332)) ([ea757d2](https://github.com/Xtosunalive/Cheeses/commit/ea757d259793aee913ff301e06e38f01205ab66addb0a9e178be37a97ba44e0b))
+* **glossary:** 别名词典抽屉新增「来自概念」只读汇总页签并支持跳转编辑 ([#318](https://github.com/Xtosunalive/Cheeses/issues/318)) ([#324](https://github.com/Xtosunalive/Cheeses/issues/324)) ([f9d8f93](https://github.com/Xtosunalive/Cheeses/commit/f9d8f9341d22beb9d341d745e0b5b904af0b475fe33329046df4a0578293be13))
+* **glossary:** 含来源变更引用的证据分组默认展开并在分组头标记 ([#319](https://github.com/Xtosunalive/Cheeses/issues/319)) ([#320](https://github.com/Xtosunalive/Cheeses/issues/320)) ([874f66c](https://github.com/Xtosunalive/Cheeses/commit/874f66c77819d82a2e1ebbe89c6ea6ea4d0fa7a9622de3ba176bf1d56c45c59d))
+* **glossary:** 来源变更无法唯一匹配时提供就地重定位与快捷入口 ([#325](https://github.com/Xtosunalive/Cheeses/issues/325)) ([#326](https://github.com/Xtosunalive/Cheeses/issues/326)) ([bba1cd6](https://github.com/Xtosunalive/Cheeses/commit/bba1cd6f94e583ceeb2076606aa4ae71b2e86b33b24cb0789f7ac417d39059d1))
+* **runtime:** 新增跨进程库级排他锁、向量内存矩阵缓存与生产单端口静态托管 ([#328](https://github.com/Xtosunalive/Cheeses/issues/328)) ([#330](https://github.com/Xtosunalive/Cheeses/issues/330)) ([8afd46d](https://github.com/Xtosunalive/Cheeses/commit/8afd46d0c5ac67a6ecb1c277c34de7f6fe8a056873889c93f3bac52e53fbacef))
+* **search:** 检索扩展接入概念别名并收口词典职责与 MCP 隔离 ([#318](https://github.com/Xtosunalive/Cheeses/issues/318)) ([#323](https://github.com/Xtosunalive/Cheeses/issues/323)) ([37b213a](https://github.com/Xtosunalive/Cheeses/commit/37b213a8565506cfd57b361d98e9ea4b983a1910151cc624fbf3ee04b633b274))
+* **security:** 升级高危依赖并加固写接口同源校验、反代头、SSRF 与 PII 规则 ([#327](https://github.com/Xtosunalive/Cheeses/issues/327)) ([#329](https://github.com/Xtosunalive/Cheeses/issues/329)) ([c31c416](https://github.com/Xtosunalive/Cheeses/commit/c31c4165b0f6a4cbce5cc11ac58396f2bbb8d96f6a39943557968f350c1be90b))
+
 ## [3.14.4](https://github.com/Xtosunalive/Cheeses/compare/v3.14.3...v3.14.4) (2026-12-31)
 
 
