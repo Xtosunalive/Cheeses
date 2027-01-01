@@ -240,6 +240,92 @@ describe("M25 AliasGlossaryDrawer", () => {
     expect(overlapHint.textContent).toContain("已存在同名概念，建议在概念页维护");
   });
 
+  it("switches to read-only '来自概念' tab, displays concept aliases, and jumps to concept detail (#318)", async () => {
+    const onOpenConcept = vi.fn();
+    const user = userEvent.setup();
+    renderWithAuth(
+      <AliasGlossaryDrawer
+        open
+        onClose={vi.fn()}
+        conceptAliases={[
+          { id: "c-arch", name: "体系架构", aliases: ["系统架构", "架构设计"] },
+          { id: "c-sync", name: "增量同步", aliases: ["Delta Sync"] },
+        ]}
+        onOpenConcept={onOpenConcept}
+      />,
+      true,
+    );
+
+    await screen.findByTestId("alias-glossary-row");
+    const segmented = screen.getByTestId("alias-glossary-tab-segmented");
+    expect(segmented.textContent).toContain("全局词典 (1)");
+    expect(segmented.textContent).toContain("来自概念 (2)");
+
+    await user.click(within(segmented).getByText("来自概念 (2)"));
+    const table = await screen.findByTestId("alias-glossary-concepts-table");
+    expect(table.textContent).toContain("体系架构");
+    expect(table.textContent).toContain("系统架构");
+    expect(table.textContent).toContain("架构设计");
+    expect(table.textContent).toContain("增量同步");
+    expect(table.textContent).toContain("Delta Sync");
+
+    await user.click(screen.getByTestId("alias-glossary-open-concept-c-arch"));
+    expect(onOpenConcept).toHaveBeenCalledWith("c-arch");
+
+    // 点击顶部 + 号应切回「全局词典」并展开新增表单
+    await user.click(screen.getByTestId("btn-add-alias-glossary"));
+    expect(await screen.findByTestId("alias-glossary-create-form")).not.toBeNull();
+  });
+
+  it("renders honest empty, loading, and error states on '来自概念' tab (#318)", async () => {
+    const user = userEvent.setup();
+    // 空态
+    const emptyView = renderWithAuth(
+      <AliasGlossaryDrawer open onClose={vi.fn()} conceptAliases={[]} />,
+      true,
+    );
+    await screen.findByTestId("alias-glossary-row");
+    await user.click(
+      within(screen.getByTestId("alias-glossary-tab-segmented")).getByText("来自概念 (0)"),
+    );
+    expect(await screen.findByTestId("alias-glossary-concepts-empty")).not.toBeNull();
+    emptyView.unmount();
+    flushDrawerMotion();
+    cleanup();
+
+    // 加载态
+    const loadingView = renderWithAuth(
+      <AliasGlossaryDrawer open onClose={vi.fn()} conceptAliases={[]} conceptAliasesLoading />,
+      true,
+    );
+    await screen.findByTestId("alias-glossary-row");
+    await user.click(
+      within(screen.getByTestId("alias-glossary-tab-segmented")).getByText("来自概念 (0)"),
+    );
+    expect(await screen.findByTestId("alias-glossary-concepts-loading")).not.toBeNull();
+    loadingView.unmount();
+    flushDrawerMotion();
+    cleanup();
+
+    // 失败态
+    const onRefresh = vi.fn();
+    renderWithAuth(
+      <AliasGlossaryDrawer
+        open
+        onClose={vi.fn()}
+        conceptAliases={[]}
+        conceptAliasesError={new Error("概念列表加载失败")}
+        onRefreshConcepts={onRefresh}
+      />,
+      true,
+    );
+    await screen.findByTestId("alias-glossary-row");
+    await user.click(
+      within(screen.getByTestId("alias-glossary-tab-segmented")).getByText("来自概念 (0)"),
+    );
+    expect(await screen.findByTestId("alias-glossary-concepts-error")).not.toBeNull();
+  });
+
   it("renders honest loading, error with retry, and true empty states", async () => {
     const renderDrawer = () =>
       render(
