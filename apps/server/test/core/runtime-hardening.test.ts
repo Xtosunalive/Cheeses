@@ -4,7 +4,7 @@ import path from "node:path";
 import { CheesesError } from "@cheeses/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { createLibraryRuntime } from "../../src/boot/library-runtime.js";
-import { acquireLibraryLock } from "../../src/core/fs-retry.js";
+import { acquireLibraryLock, rmSyncWithRetry } from "../../src/core/fs-retry.js";
 import { VectorsSqliteEngine } from "../../src/core/vectors-sqlite-ops.js";
 import { tryServeWebAsset } from "../../src/index.js";
 
@@ -20,7 +20,7 @@ afterEach(() => {
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop();
     if (dir && fs.existsSync(dir)) {
-      fs.rmSync(dir, { recursive: true, force: true });
+      rmSyncWithRetry(dir, { recursive: true, force: true });
     }
   }
 });
@@ -61,9 +61,16 @@ describe("PR-2 runtime reliability, single-port static web & vector matrix cache
     lock2.release();
 
     const rt = createLibraryRuntime(vaultDir, { watcherEnabled: false, lockLibrary: true });
-    expect(() => acquireLibraryLock(vaultDir)).toThrowError(CheesesError);
-    rt.services.collab.close();
-    rt.releaseLock();
+    try {
+      expect(() => acquireLibraryLock(vaultDir)).toThrowError(CheesesError);
+    } finally {
+      rt.services.vectors.close();
+      if ("close" in rt.services.store && typeof rt.services.store.close === "function") {
+        rt.services.store.close();
+      }
+      rt.services.collab.close();
+      rt.releaseLock();
+    }
     const lock3 = acquireLibraryLock(vaultDir);
     lock3.release();
   });
