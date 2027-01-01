@@ -108,12 +108,20 @@ describe("PR-2 runtime reliability, single-port static web & vector matrix cache
     fs.writeFileSync(path.join(distDir, "assets", "app.js"), "console.log(1);", "utf8");
     const distReal = fs.realpathSync(distDir);
 
-    // /api and /mcp must pass through (return null)
+    // /api and /mcp (including /mcp/*) must pass through (return null)
     expect(tryServeWebAsset(distReal, new Request("http://127.0.0.1:3100/api/health"))).toBeNull();
     expect(tryServeWebAsset(distReal, new Request("http://127.0.0.1:3100/mcp"))).toBeNull();
+    expect(tryServeWebAsset(distReal, new Request("http://127.0.0.1:3100/mcp/subpath"))).toBeNull();
     expect(
       tryServeWebAsset(distReal, new Request("http://127.0.0.1:3100/", { method: "POST" })),
     ).toBeNull();
+
+    // Missing /assets/* must return 404 (not SPA HTML fallback)
+    const missingAsset = tryServeWebAsset(
+      distReal,
+      new Request("http://127.0.0.1:3100/assets/missing-chunk.js"),
+    );
+    expect(missingAsset?.status).toBe(404);
 
     // Encoded traversal must be rejected with 403
     const traversal = tryServeWebAsset(

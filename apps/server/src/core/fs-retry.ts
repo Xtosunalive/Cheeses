@@ -175,7 +175,17 @@ export function acquireLibraryLock(
       const isStale =
         existing !== null && existing.hostname === hostname && !isLocalProcessAlive(existing.pid);
       if (isStale && attempt === 0) {
-        rmSyncWithRetry(lockPath, { force: true });
+        // 原子重命名抢占僵尸锁，防止并发进程互相 unlink 刚创建的新存活锁（TOCTOU 防护）
+        const staleClaimPath = `${lockPath}.stale.${token}`;
+        try {
+          fs.renameSync(lockPath, staleClaimPath);
+          rmSyncWithRetry(staleClaimPath, { force: true });
+        } catch (renameErr) {
+          const renameCode = (renameErr as { code?: unknown } | null)?.code;
+          if (renameCode !== "ENOENT") {
+            throw renameErr;
+          }
+        }
         continue;
       }
       const holder = existing

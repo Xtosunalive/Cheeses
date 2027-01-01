@@ -37,8 +37,18 @@ function resolveWebDistDir(): string | null {
 
 export function tryServeWebAsset(webDistRealDir: string, request: Request): Response | null {
   if (request.method !== "GET" && request.method !== "HEAD") return null;
-  const pathname = new URL(request.url).pathname;
-  if (pathname === "/api" || pathname.startsWith("/api/") || pathname === "/mcp") {
+  let pathname: string;
+  try {
+    pathname = new URL(request.url).pathname;
+  } catch {
+    return new Response("Bad Request", { status: 400 });
+  }
+  if (
+    pathname === "/api" ||
+    pathname.startsWith("/api/") ||
+    pathname === "/mcp" ||
+    pathname.startsWith("/mcp/")
+  ) {
     return null;
   }
   let decodedPath: string;
@@ -56,11 +66,30 @@ export function tryServeWebAsset(webDistRealDir: string, request: Request): Resp
   if (relCheck.startsWith("..") || path.isAbsolute(relCheck)) {
     return new Response("Forbidden", { status: 403 });
   }
-  const target =
-    fs.existsSync(resolved) && fs.statSync(resolved).isFile()
-      ? resolved
-      : path.join(webDistRealDir, "index.html");
-  const targetReal = fs.realpathSync(target);
+  const baseHeaders: Record<string, string> = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+  };
+  let isExistingFile = false;
+  try {
+    isExistingFile = fs.existsSync(resolved) && fs.statSync(resolved).isFile();
+  } catch {
+    return new Response("Not Found", { status: 404, headers: baseHeaders });
+  }
+  if (!isExistingFile) {
+    const requestedExt = path.extname(relPath).toLowerCase();
+    if (relPath.startsWith("assets/") || (requestedExt.length > 0 && requestedExt !== ".html")) {
+      return new Response("Not Found", { status: 404, headers: baseHeaders });
+    }
+  }
+  const target = isExistingFile ? resolved : path.join(webDistRealDir, "index.html");
+  let targetReal: string;
+  try {
+    targetReal = fs.realpathSync(target);
+  } catch {
+    return new Response("Not Found", { status: 404, headers: baseHeaders });
+  }
   const realCheck = path.relative(webDistRealDir, targetReal);
   if (realCheck.startsWith("..") || path.isAbsolute(realCheck)) {
     return new Response("Forbidden", { status: 403 });
@@ -69,16 +98,18 @@ export function tryServeWebAsset(webDistRealDir: string, request: Request): Resp
   const isImmutableAsset =
     realCheck.startsWith(`assets${path.sep}`) || realCheck.startsWith("assets/");
   const headers: Record<string, string> = {
+    ...baseHeaders,
     "Content-Type": STATIC_MIME_TYPES[ext] ?? "application/octet-stream",
     "Cache-Control": isImmutableAsset ? "public, max-age=31536000, immutable" : "no-cache",
-    "X-Content-Type-Options": "nosniff",
-    "X-Frame-Options": "DENY",
-    "Referrer-Policy": "no-referrer",
   };
   if (request.method === "HEAD") {
     return new Response(null, { status: 200, headers });
   }
-  return new Response(fs.readFileSync(targetReal), { status: 200, headers });
+  try {
+    return new Response(fs.readFileSync(targetReal), { status: 200, headers });
+  } catch {
+    return new Response("Not Found", { status: 404, headers: baseHeaders });
+  }
 }
 
 async function main(): Promise<void> {
@@ -108,6 +139,7 @@ async function main(): Promise<void> {
     config,
     lockLibrary: true,
   });
+  process.on("exit", () => releaseLock());
   await services.system.initializeOnBoot();
 
   // v2.1 M19（ARE DRAFT_LIFECYCLE / 契约 06 §5.6）：启动遗留清扫——挂起提案过期；
@@ -188,7 +220,6 @@ async function main(): Promise<void> {
 
   process.on("SIGINT", () => shutdown("SIGINT"));
   process.on("SIGTERM", () => shutdown("SIGTERM"));
-  process.on("exit", () => releaseLock());
 }
 
 const isDirectEntry =
