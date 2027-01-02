@@ -278,6 +278,23 @@ describe("v1.4 M14c API: 批量确认与批量忽略（POST /api/concepts/batch-
       expect(confirmBody.skipped.map((s) => s.pending_key)).toEqual(["隔离候选词"]);
       const confirmedConcept = services.store.getConceptById(confirmBody.confirmed[0]!.concept_id);
       expect(confirmedConcept?.concept.summary).toBe("使用 兜底候选词 可降低重复请求。");
+
+      const rejectRes = await app.request(API_PATHS.CONCEPTS_BATCH_REJECT, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          pending_keys: ["隔离候选词"],
+        }),
+      });
+      expect(rejectRes.status).toBe(200);
+      const rejectBody = (await rejectRes.json()) as {
+        rejected_keys: string[];
+        skipped: Array<{ pending_key: string; reason: string }>;
+      };
+      expect(rejectBody.rejected_keys).toEqual([]);
+      expect(rejectBody.skipped).toEqual([
+        { pending_key: "隔离候选词", reason: "来源目录已被排除，无法批量忽略" },
+      ]);
     } finally {
       closeStoreIfPossible(services.store);
     }

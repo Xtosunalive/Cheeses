@@ -48,6 +48,7 @@ import {
   upsertSourceDocumentImpl,
 } from "./command-sources.js";
 import { createDefaultOntologyFile, loadOntologyFile, sha256Hex } from "./loader-truth.js";
+import type { ActorFilter } from "./member-source-dirs.js";
 import type { ReadModelStore } from "./read-model.js";
 
 export interface ExclusiveCommandContext {
@@ -185,13 +186,17 @@ export class CommandService implements CommandKernel {
     );
   }
 
-  createConcept(input: Shared.CreateConceptRequest, auth?: AuthContext) {
+  createConcept(
+    input: Shared.CreateConceptRequest,
+    auth?: AuthContext,
+    evidenceActor?: ActorFilter,
+  ) {
     return this.audited(
       "concept.create",
       "L1",
       input.name,
       auth,
-      (uid) => createConceptImpl(this, input, uid, auth),
+      (uid) => createConceptImpl(this, input, uid, evidenceActor),
       conceptRevisionFromWriteResponse,
     );
   }

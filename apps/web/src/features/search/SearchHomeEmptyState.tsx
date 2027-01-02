@@ -1,6 +1,7 @@
 import { DetailSectionLabel } from "@/components/shell/DetailPrimitives";
 import { apiClient } from "@/lib/api-client";
 import { searchHomeApiClient } from "@/lib/api-client-search";
+import { useOptionalAuth } from "@/lib/auth-context";
 import { displayFileName } from "@/lib/file-name";
 import { queryKeys } from "@/lib/query-keys";
 import { getRecentDocIds } from "@/lib/recent-docs";
@@ -230,6 +231,8 @@ export function SearchHomeEmptyState({
   onOpenSources,
 }: SearchHomeEmptyStateProps) {
   const { token } = theme.useToken();
+  const auth = useOptionalAuth();
+  const isOwner = auth === null ? true : auth.status?.account?.system_role === "owner";
   const [showSampleTerms, setShowSampleTerms] = useState(true);
   const recentIds = getRecentDocIds().slice(0, 3);
   const sysQuery = useQuery({
@@ -240,7 +243,7 @@ export function SearchHomeEmptyState({
     retry: false,
   });
   const hintsQuery = useQuery({
-    queryKey: ["search-home-hints"],
+    queryKey: queryKeys.searchHomeHints,
     queryFn: () => safeCall(searchHomeApiClient?.getSearchHomeHints, { sample_terms: [] }),
     staleTime: 30_000,
     retry: false,
@@ -255,7 +258,7 @@ export function SearchHomeEmptyState({
   const aiQuery = useQuery({
     queryKey: queryKeys.aiStatus,
     queryFn: () => safeCall(apiClient.getAiStatus, null),
-    enabled: typeof apiClient.getAiStatus === "function",
+    enabled: isOwner && typeof apiClient.getAiStatus === "function",
     staleTime: 30_000,
     retry: false,
   });
@@ -352,12 +355,14 @@ export function SearchHomeEmptyState({
           </div>
         </section>
       ) : null}
-      <SearchHomeActionCards
-        chatEnabled={chatEnabled}
-        embeddingEnabled={embeddingEnabled}
-        onOpenMcpSetup={onOpenMcpSetup}
-        onOpenModelsSetup={onOpenModelsSetup}
-      />
+      {isOwner ? (
+        <SearchHomeActionCards
+          chatEnabled={chatEnabled}
+          embeddingEnabled={embeddingEnabled}
+          onOpenMcpSetup={onOpenMcpSetup}
+          onOpenModelsSetup={onOpenModelsSetup}
+        />
+      ) : null}
     </div>
   );
 }

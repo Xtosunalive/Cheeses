@@ -1,9 +1,10 @@
 import { ApiClientError, apiClient } from "@/lib/api-client";
+import { getExpectedLibraryId, getLibraryGeneration } from "@/lib/api-client-core";
 import { isProposalQueuedResponse } from "@/lib/api-client-m17";
 import { notifyDuplicateWarningAuthors, useAuthorDisplay } from "@/lib/author-display";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
-import { extractStartLineFromLocator } from "@/lib/use-summary-at-line";
+import { extractStartLineFromLocator, useOnDemandSummaryAtLine } from "@/lib/use-summary-at-line";
 import { extractFirstSentenceFallback } from "@cheeses/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Input, Modal, Typography, theme } from "antd";
@@ -63,14 +64,25 @@ function useCreateConceptDialogState({
 }: CreateConceptDialogProps) {
   const queryClient = useQueryClient();
   const { displayAuthor } = useAuthorDisplay();
-  const prefilledSummary = initialEvidence
-    ? extractFirstSentenceFallback(initialEvidence.excerpt)
-    : "";
+  const evidenceLineNo = initialEvidence
+    ? extractStartLineFromLocator(initialEvidence.line_no, initialEvidence.locator)
+    : null;
+  const sessionKey =
+    open && initialEvidence
+      ? `${getLibraryGeneration()}:${getExpectedLibraryId() ?? ""}:${initialEvidence.document_id}:${initialEvidence.locator}`
+      : "closed";
+  const l0Prefill = useOnDemandSummaryAtLine({
+    sessionKey,
+    documentId: open && initialEvidence ? initialEvidence.document_id : "",
+    lineNo: open && initialEvidence ? evidenceLineNo : null,
+    autoTrigger: Boolean(open && initialEvidence && evidenceLineNo !== null),
+    allowAutoReplacePrefill: true,
+  });
+  const { applyExternalPrefill } = l0Prefill;
 
   const [name, setName] = useState("");
   const [conceptType, setConceptType] = useState<string | undefined>(undefined);
-  const [summary, setSummary] = useState(() => (open ? prefilledSummary : ""));
-  const [summaryEdited, setSummaryEdited] = useState(false);
+  const [manualSummary, setManualSummary] = useState("");
   const [keyPoints, setKeyPoints] = useState<string[]>([""]);
   const [aliases, setAliases] = useState<string[]>([]);
   const [tags, setTags] = useState<string[]>([]);
@@ -92,8 +104,7 @@ function useCreateConceptDialogState({
   const resetForm = useCallback(() => {
     setName("");
     setConceptType(undefined);
-    setSummary("");
-    setSummaryEdited(false);
+    setManualSummary("");
     setKeyPoints([""]);
     setAliases([]);
     setTags([]);
@@ -107,14 +118,16 @@ function useCreateConceptDialogState({
       resetForm();
       return;
     }
-    if (initialEvidence && !summaryEdited) {
-      setSummary(extractFirstSentenceFallback(initialEvidence.excerpt));
+    if (initialEvidence) {
+      applyExternalPrefill(extractFirstSentenceFallback(initialEvidence.excerpt));
     }
-  }, [open, initialEvidence, summaryEdited, resetForm]);
+  }, [open, initialEvidence, resetForm, applyExternalPrefill]);
 
+  const summary = initialEvidence ? l0Prefill.summary : manualSummary;
+  const setSummary = initialEvidence ? l0Prefill.handleSummaryChange : setManualSummary;
   const summaryDirty = initialEvidence
-    ? summaryEdited && summary.trim() !== prefilledSummary.trim()
-    : summary.trim().length > 0;
+    ? l0Prefill.isSummaryDirty()
+    : manualSummary.trim().length > 0;
   const isDirty =
     name.trim().length > 0 ||
     Boolean(conceptType) ||
@@ -190,7 +203,7 @@ function useCreateConceptDialogState({
                 relative_path: initialEvidence.relative_path,
                 content_hash: "",
                 locator: initialEvidence.locator,
-                excerpt: initialEvidence.excerpt.slice(0, 280),
+                excerpt: Array.from(initialEvidence.excerpt).slice(0, 280).join(""),
               },
             ],
           }
@@ -204,10 +217,10 @@ function useCreateConceptDialogState({
     conceptType,
     setConceptType,
     summary,
-    setSummary: (next: string) => {
-      setSummaryEdited(true);
-      setSummary(next);
-    },
+    setSummary,
+    summaryGenerating: initialEvidence ? l0Prefill.isGenerating : false,
+    canRegenerateSummary: initialEvidence ? l0Prefill.canRegenerate : false,
+    handleRegenerateSummary: initialEvidence ? l0Prefill.handleRegenerate : undefined,
     keyPoints,
     setKeyPoints,
     aliases,
@@ -291,6 +304,10 @@ export function CreateConceptDialog({
         <SummaryField
           value={state.summary}
           onChange={state.setSummary}
+          generating={state.summaryGenerating}
+          showRegenerate={state.canRegenerateSummary}
+          onRegenerate={state.handleRegenerateSummary}
+          regenerateTestId="create-concept-summary-regenerate"
           testId="create-concept-summary-input"
         />
 

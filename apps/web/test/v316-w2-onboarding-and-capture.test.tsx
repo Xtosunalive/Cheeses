@@ -10,12 +10,14 @@ import { SettingsLayout } from "@/features/settings/SettingsLayout";
 import { buildAppTheme } from "@/lib/antd-theme";
 import { apiClient } from "@/lib/api-client";
 import { searchHomeApiClient } from "@/lib/api-client-search";
+import { v38ApiClient } from "@/lib/api-client-v38";
 import { AuthProvider } from "@/lib/auth-context";
 import { queryKeys } from "@/lib/query-keys";
 import { clearRecentDocs, rememberRecentDoc } from "@/lib/recent-docs";
 import { ToastApiBinding } from "@/lib/toast";
 import {
   type AuthStatusResponse,
+  type ContextLayerSummary,
   DEFAULT_DOMAIN_ID,
   type PendingConceptDetailResponse,
   type SystemStatusResponse,
@@ -62,6 +64,18 @@ vi.mock("@/lib/api-client-search", () => ({
   },
 }));
 
+vi.mock("@/lib/api-client-v38", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api-client-v38")>();
+  return {
+    ...actual,
+    v38ApiClient: {
+      ...actual.v38ApiClient,
+      generateDocumentSummaryAtLine: vi.fn(),
+      getDocumentSummaryAtLine: vi.fn(),
+    },
+  };
+});
+
 vi.mock("@/lib/api-client-core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api-client-core")>();
   return {
@@ -73,7 +87,27 @@ vi.mock("@/lib/api-client-core", async (importOriginal) => {
   };
 });
 
-function buildAuthStatus(mode: "disabled_local_only" | "required"): AuthStatusResponse {
+function makeSummaryResponse(overrides: Partial<ContextLayerSummary> = {}): ContextLayerSummary {
+  return {
+    passage_id: "p-1",
+    document_id: "doc-1",
+    relative_path: "notes/gateway.md",
+    start_line: 42,
+    end_line: 45,
+    content_hash: "sha256:1",
+    passage_hash: "sha256:p1",
+    status: "unauthorized",
+    l0: null,
+    l1_facts: [],
+    citations: [],
+    ...overrides,
+  };
+}
+
+function buildAuthStatus(
+  mode: "disabled_local_only" | "required",
+  systemRole: "owner" | "contributor" = "owner",
+): AuthStatusResponse {
   if (mode === "disabled_local_only") {
     return {
       auth_mode: "disabled_local_only",
@@ -100,13 +134,17 @@ function buildAuthStatus(mode: "disabled_local_only" | "required"): AuthStatusRe
     authenticated: true,
     needs_bootstrap: false,
     oidc_enabled: false,
-    account: { account_id: "acc-owner", username: "owner", system_role: "owner" },
+    account: {
+      account_id: systemRole === "owner" ? "acc-owner" : "acc-contrib",
+      username: systemRole,
+      system_role: systemRole,
+    },
     user: {
-      user_id: "usr-owner",
-      name: "Owner",
+      user_id: systemRole === "owner" ? "usr-owner" : "usr-contrib",
+      name: systemRole === "owner" ? "Owner" : "Contributor",
       department_id: null,
-      role_title: "Owner",
-      email: "owner@example.com",
+      role_title: systemRole === "owner" ? "Owner" : "Contributor",
+      email: `${systemRole}@example.com`,
     },
     steward_domain_ids: [],
   };
@@ -138,9 +176,10 @@ function buildSystemStatus(
 function renderWithShell(
   node: ReactNode,
   authMode: "disabled_local_only" | "required" = "disabled_local_only",
+  systemRole: "owner" | "contributor" = "owner",
 ) {
   const qc = createInteractiveQueryClient();
-  const authStatus = buildAuthStatus(authMode);
+  const authStatus = buildAuthStatus(authMode, systemRole);
   vi.mocked(apiClient.getAuthStatus).mockResolvedValue(authStatus);
   qc.setQueryData(queryKeys.authStatus, authStatus);
   return {
@@ -243,6 +282,12 @@ describe("v3.16 W2 onboarding, empty states, and search-to-concept capture", () 
         { query: "死信队列", dir_label: "kafka" },
       ],
     });
+    vi.mocked(v38ApiClient.generateDocumentSummaryAtLine).mockResolvedValue(
+      makeSummaryResponse({ status: "unauthorized", l0: null }),
+    );
+    vi.mocked(v38ApiClient.getDocumentSummaryAtLine).mockResolvedValue(
+      makeSummaryResponse({ status: "unauthorized", l0: null }),
+    );
   });
 
   afterEach(() => {
@@ -669,5 +714,144 @@ describe("v3.16 W2 onboarding, empty states, and search-to-concept capture", () 
     const emptyLibrary = await screen.findByTestId("empty-library-state");
     expect(emptyLibrary.textContent).toContain("目录中还没有 Markdown 笔记");
     expect(emptyLibrary.textContent).not.toContain("知识本体");
+  });
+
+  it("1.2a: CreateConceptDialog upgrades first-sentence fallback with L0 summary and shows regenerate when configured", async () => {
+    const user = userEvent.setup();
+    vi.mocked(v38ApiClient.generateDocumentSummaryAtLine).mockResolvedValue(
+      makeSummaryResponse({ status: "ready", l0: "AI 提炼的 L0 简介。" }),
+    );
+
+    renderWithShell(
+      <CreateConceptDialog
+        open
+        onClose={vi.fn()}
+        onCreated={vi.fn()}
+        initialEvidence={{
+          document_id: "doc-1",
+          relative_path: "notes/gateway.md",
+          locator: "L42",
+          excerpt: "令牌桶用于平滑突发流量。第二句补充说明。",
+          line_no: 42,
+        }}
+      />,
+    );
+
+    const summaryInput = (await screen.findByTestId(
+      "create-concept-summary-input",
+    )) as HTMLTextAreaElement;
+    await waitFor(() => expect(summaryInput.value).toBe("AI 提炼的 L0 简介。"));
+
+    const regenerateBtn = await screen.findByTestId("create-concept-summary-regenerate");
+    expect(regenerateBtn).toBeTruthy();
+
+    await user.click(regenerateBtn);
+    await waitFor(() =>
+      expect(v38ApiClient.generateDocumentSummaryAtLine).toHaveBeenLastCalledWith(
+        "doc-1",
+        { line: 42, force: true },
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      ),
+    );
+
+    cleanup();
+    vi.mocked(v38ApiClient.generateDocumentSummaryAtLine).mockResolvedValue(
+      makeSummaryResponse({ status: "unauthorized", l0: null }),
+    );
+
+    renderWithShell(
+      <CreateConceptDialog
+        open
+        onClose={vi.fn()}
+        onCreated={vi.fn()}
+        initialEvidence={{
+          document_id: "doc-1",
+          relative_path: "notes/gateway.md",
+          locator: "L42",
+          excerpt: "令牌桶用于平滑突发流量。第二句补充说明。",
+          line_no: 42,
+        }}
+      />,
+    );
+
+    const fallbackInput = (await screen.findByTestId(
+      "create-concept-summary-input",
+    )) as HTMLTextAreaElement;
+    expect(fallbackInput.value).toBe("令牌桶用于平滑突发流量。");
+    await waitFor(() =>
+      expect(v38ApiClient.generateDocumentSummaryAtLine).toHaveBeenCalledTimes(3),
+    );
+    expect(screen.queryByTestId("create-concept-summary-regenerate")).toBeNull();
+  });
+
+  it("1.2b: CreateConceptDialog truncates 280-char evidence excerpt without splitting UTF-16 surrogate pairs", async () => {
+    const user = userEvent.setup();
+    vi.mocked(apiClient.createConcept).mockResolvedValueOnce({
+      concept: {
+        id: "c-emoji",
+        domain_ids: [DEFAULT_DOMAIN_ID],
+        name: "表情符号测试",
+        aliases: [],
+        summary: "测试摘要。",
+        key_points: [],
+        properties: {},
+        tags: [],
+        evidence: [],
+        lifecycle: "active",
+        certification: "certified",
+        format_status: "valid",
+        note_path: "concepts/c-emoji.md",
+        ontology_version: 1,
+      },
+      file_sha256: "sha-emoji",
+      ontology_version: 2,
+    });
+
+    const longExcerpt = `${"a".repeat(279)}😀extra`;
+    renderWithShell(
+      <CreateConceptDialog
+        open
+        onClose={vi.fn()}
+        onCreated={vi.fn()}
+        initialEvidence={{
+          document_id: "doc-1",
+          relative_path: "notes/emoji.md",
+          locator: "L10",
+          excerpt: longExcerpt,
+          line_no: 10,
+        }}
+      />,
+    );
+
+    const nameInput = await screen.findByTestId("create-concept-name-input");
+    await user.type(nameInput, "表情符号测试");
+    await user.click(screen.getByTestId("btn-submit-create-concept"));
+
+    await waitFor(() => expect(apiClient.createConcept).toHaveBeenCalledTimes(1));
+    const payload = vi.mocked(apiClient.createConcept).mock.lastCall?.[0];
+    const submitted = payload?.evidence?.[0]?.excerpt ?? "";
+    expect(Array.from(submitted).length).toBe(280);
+    expect(/[\uD800-\uDFFF]/.test(submitted.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, ""))).toBe(
+      false,
+    );
+  });
+
+  it("1.5: SearchHomeEmptyState hides Owner-only MCP/Models cards and skips getAiStatus for Contributor", async () => {
+    renderWithShell(
+      <SearchHomeEmptyState
+        systemStatus={buildSystemStatus({ docs: 5 })}
+        onRunQuery={vi.fn()}
+        onOpenDocument={vi.fn()}
+        onOpenMcpSetup={vi.fn()}
+        onOpenModelsSetup={vi.fn()}
+      />,
+      "required",
+      "contributor",
+    );
+
+    expect(await screen.findByTestId("search-home-status-bar")).toBeTruthy();
+    expect(screen.queryByTestId("search-home-mcp-card")).toBeNull();
+    expect(screen.queryByTestId("search-home-ai-guide-card")).toBeNull();
+    expect(apiClient.getAiStatus).not.toHaveBeenCalled();
   });
 });

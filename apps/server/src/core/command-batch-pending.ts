@@ -162,7 +162,7 @@ export async function batchRejectPendingConceptsImpl(
     ) {
       skipped.push({
         pending_key: pending.pending_key,
-        reason: "来源目录已被排除，无法批量确认",
+        reason: "来源目录已被排除，无法批量忽略",
       });
       continue;
     }

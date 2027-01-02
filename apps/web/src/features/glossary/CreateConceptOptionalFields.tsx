@@ -61,7 +61,7 @@ export function CreateConceptOptionalFields({
           label: "更多选项（选填）",
           extra: (
             <Typography.Text type="secondary" className="micro">
-              类型、要点、别名、标签与属性
+              类型、知识域、要点、别名、标签与属性
             </Typography.Text>
           ),
           children: (

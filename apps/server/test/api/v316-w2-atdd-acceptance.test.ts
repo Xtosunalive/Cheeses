@@ -381,3 +381,250 @@ describe("v3.16 W2 ATDD S6: 无模型待确认首句兜底、批量确认与排�
     }
   });
 });
+
+function extractCookie(res: Response): string {
+  const raw = res.headers.get("set-cookie");
+  if (!raw) throw new Error("Missing set-cookie header");
+  return raw.split(";")[0]!;
+}
+
+async function loginAs(
+  app: ReturnType<typeof createApp>["app"],
+  username: string,
+  password: string,
+): Promise<string> {
+  const res = await app.request(API_PATHS.AUTH_LOGIN, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username, password }),
+  });
+  expect(res.status).toBe(200);
+  return extractCookie(res);
+}
+
+describe("v3.16 W2 回归: 1.1 Steward 审批 Contributor 私有目录证据与 1.4 dir_label 脱敏", () => {
+  it("required 模式下非 Owner Domain Steward 可审批通过 Contributor 私有目录证据提案，且拉黑后仍严格拦截 403", async () => {
+    const dir = makeVault();
+    const { app, services } = createApp({
+      libraryRealDir: dir,
+      authMode: "required",
+      bootstrapToken: "w2-reg-boot-token",
+      watcherEnabled: false,
+    });
+    await services.system.initializeOnBoot();
+
+    try {
+      const bootRes = await app.request(API_PATHS.AUTH_BOOTSTRAP_OWNER, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          bootstrap_token: "w2-reg-boot-token",
+          username: "alice",
+          password: "Password123!",
+          name: "Alice",
+        }),
+      });
+      expect(bootRes.status).toBe(200);
+      const aliceCookie = extractCookie(bootRes);
+
+      await app.request(API_PATHS.ORG_SYNC, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie: aliceCookie },
+        body: JSON.stringify({
+          format: "json",
+          payload: {
+            users: [
+              { external_ref: "bob-ref", name: "Bob", department: "Eng" },
+              { external_ref: "carol-ref", name: "Carol", department: "Eng" },
+            ],
+          },
+        }),
+      });
+      const orgUsers = (await (
+        await app.request(API_PATHS.ORG_USERS, { headers: { cookie: aliceCookie } })
+      ).json()) as { users: Array<{ user_id: string; name: string }> };
+      const bobId = orgUsers.users.find((u) => u.name === "Bob")!.user_id;
+      const carolId = orgUsers.users.find((u) => u.name === "Carol")!.user_id;
+
+      await app.request(API_PATHS.ORG_ACCOUNTS, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie: aliceCookie },
+        body: JSON.stringify({
+          username: "bob",
+          password: "Password123!",
+          user_id: bobId,
+          system_role: "contributor",
+        }),
+      });
+      await app.request(API_PATHS.ORG_ACCOUNTS, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie: aliceCookie },
+        body: JSON.stringify({
+          username: "carol",
+          password: "Password123!",
+          user_id: carolId,
+          system_role: "contributor",
+        }),
+      });
+      const bobCookie = await loginAs(app, "bob", "Password123!");
+      const carolCookie = await loginAs(app, "carol", "Password123!");
+
+      const domRes = await app.request(API_PATHS.DOMAINS, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie: aliceCookie },
+        body: JSON.stringify({ name: "DomainStewardTest", description: "Test", color: "sky" }),
+      });
+      expect(domRes.status).toBe(200);
+      const domainId = ((await domRes.json()) as { domain: { id: string } }).domain.id;
+
+      await app.request(API_PATHS.DOMAIN_STEWARDS.replace(":id", domainId), {
+        method: "PUT",
+        headers: { "content-type": "application/json", cookie: aliceCookie },
+        body: JSON.stringify({ steward_user_ids: [carolId] }),
+      });
+
+      await services.command.runExclusive(async () => {
+        const current = services.store.getOntology();
+        await services.command.persistOntologyUnlocked({
+          ...current,
+          member_source_dirs: [{ path_prefix: "bob-notes/", user_id: bobId }],
+        });
+      });
+
+      fs.mkdirSync(path.join(dir, "bob-notes"), { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, "bob-notes/private-cache.md"),
+        "# 私有缓存笔记\n\n使用分片锁降低热点键争用。\n",
+        "utf8",
+      );
+      await services.documents.runSyncedScan("manual_calibrate");
+      const bobDoc = services.store.getDocumentByRelPath("bob-notes/private-cache.md")!.document;
+      expect(bobDoc.author_user_id).toBe(bobId);
+
+      // 1. Contributor 提交含本人私有目录证据的 concept.create（不传 content_hash）-> 202 排队
+      const submitRes = await app.request(API_PATHS.CONCEPTS, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie: bobCookie },
+        body: JSON.stringify({
+          name: "分片锁降争用",
+          summary: "使用分片锁降低热点键争用。",
+          key_points: [],
+          domain_ids: [domainId],
+          evidence: [
+            {
+              document_id: bobDoc.id,
+              relative_path: bobDoc.relative_path,
+              locator: "L3",
+              excerpt: "使用分片锁降低热点键争用。",
+            },
+          ],
+        }),
+      });
+      expect(submitRes.status).toBe(202);
+      const prop1 = ((await submitRes.json()) as { proposal: { proposal_id: string } }).proposal
+        .proposal_id;
+
+      // 2. 非 Owner Domain Steward 审批 -> 200，权威 content_hash 写入且 freshness === "fresh"
+      const approveRes = await app.request(
+        API_PATHS.GOVERNANCE_PROPOSAL_APPROVE.replace(":id", prop1),
+        {
+          method: "POST",
+          headers: { "content-type": "application/json", cookie: carolCookie },
+          body: JSON.stringify({ comment: "approved by steward" }),
+        },
+      );
+      expect(approveRes.status).toBe(200);
+
+      const conceptsListRes = await app.request(`${API_PATHS.CONCEPTS}?status=certified`, {
+        headers: { cookie: bobCookie },
+      });
+      expect(conceptsListRes.status).toBe(200);
+      const conceptsList = (await conceptsListRes.json()) as {
+        items: Array<{ id: string; name: string }>;
+      };
+      const createdConceptId = conceptsList.items.find((c) => c.name === "分片锁降争用")?.id;
+      expect(createdConceptId).toBeTruthy();
+
+      const detailRes = await app.request(apiPathHelpers.conceptById(createdConceptId!), {
+        headers: { cookie: bobCookie },
+      });
+      expect(detailRes.status).toBe(200);
+      const detail = (await detailRes.json()) as ConceptDetailResponse;
+      expect(detail.freshness).toBe("fresh");
+      expect(detail.evidence[0]?.content_hash).toBe(bobDoc.content_hash);
+
+      // 3. Contributor 再提一单后，Owner 将该目录加入 ignore_paths，Steward 审批必须拦截 403
+      const submitRes2 = await app.request(API_PATHS.CONCEPTS, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie: bobCookie },
+        body: JSON.stringify({
+          name: "分片锁降争用二",
+          summary: "使用分片锁降低热点键争用。",
+          key_points: [],
+          domain_ids: [domainId],
+          evidence: [
+            {
+              document_id: bobDoc.id,
+              relative_path: bobDoc.relative_path,
+              locator: "L3",
+              excerpt: "使用分片锁降低热点键争用。",
+            },
+          ],
+        }),
+      });
+      expect(submitRes2.status).toBe(202);
+      const prop2 = ((await submitRes2.json()) as { proposal: { proposal_id: string } }).proposal
+        .proposal_id;
+
+      const ignoreRes = await app.request(API_PATHS.SETTINGS_IGNORE_PATHS, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie: aliceCookie },
+        body: JSON.stringify({ source_root: "default", path_prefix: "bob-notes" }),
+      });
+      expect(ignoreRes.status).toBe(200);
+
+      const approveRes2 = await app.request(
+        API_PATHS.GOVERNANCE_PROPOSAL_APPROVE.replace(":id", prop2),
+        {
+          method: "POST",
+          headers: { "content-type": "application/json", cookie: carolCookie },
+          body: JSON.stringify({ comment: "should be blocked" }),
+        },
+      );
+      expect(approveRes2.status).toBe(403);
+    } finally {
+      closeIfPossible(services.store);
+    }
+  });
+
+  it("GET /api/search/home-hints 对包含手机号/邮箱的 dir_label 执行脱敏", async () => {
+    const dir = makeVault();
+    fs.mkdirSync(path.join(dir, "项目联系人-13800138000"), { recursive: true });
+    fs.mkdirSync(path.join(dir, "客户反馈-alice@example.com"), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, "项目联系人-13800138000/cache-plan.md"),
+      "# 缓存预热机制\n\n服务启动后优先加载高频热点数据。\n",
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(dir, "客户反馈-alice@example.com/rate-limit.md"),
+      "# 令牌桶限流策略\n\n按租户维度隔离突发流量请求。\n",
+      "utf8",
+    );
+
+    const { app, services } = createApp({ libraryRealDir: dir, watcherEnabled: false });
+    try {
+      await services.documents.scanLibrary();
+      const res = await app.request(API_PATHS.SEARCH_HOME_HINTS);
+      expect(res.status).toBe(200);
+      const parsed = SearchHomeHintsResponseSchema.parse(await res.json());
+      expect(parsed.sample_terms.length).toBeGreaterThanOrEqual(2);
+      for (const item of parsed.sample_terms) {
+        expect(item.dir_label).not.toContain("13800138000");
+        expect(item.dir_label).not.toContain("alice@example.com");
+      }
+    } finally {
+      closeIfPossible(services.store);
+    }
+  });
+});
