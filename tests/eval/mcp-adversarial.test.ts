@@ -1342,4 +1342,93 @@ describe("mcp-adversarial（M10 六类离线防假绿对抗夹具）", () => {
     expect(JSON.stringify(hiddenRow)).not.toContain(hiddenConcept.concept.id);
     expect(JSON.stringify(hiddenRow)).not.toContain("memadvprobe 开放目录故障恢复记录");
   });
+
+  it("13. v3.16 W3 0 知识域纯目录原段命名令牌对抗：概念门恒返 0 概念、已开放目录原段与 search_memory 正常命中、未开放/排除目录零泄露、吊销即 401", async () => {
+    const world = await buildMcpAdversarialWorld();
+    const created = McpTokenCreatedResponseSchema.parse(
+      await callApi(world.app, "POST", API_PATHS.MCP_TOKENS, {
+        name: "0 域纯目录对抗令牌",
+        scoped_domain_ids: [],
+      }),
+    );
+    expect(created.info.scoped_domain_ids).toEqual([]);
+    const token = created.token;
+    const tokenId = created.info.token_id;
+    await initializeMcp(world, token);
+
+    writeNote(
+      world.vaultDir,
+      "open/zero-domain-ok.md",
+      ["# Zero Domain Open", "", "zerodomadv 已开放目录原段可正常命中。", ""].join("\n"),
+    );
+    writeNote(
+      world.vaultDir,
+      "closed/zero-domain-closed.md",
+      ["# Zero Domain Closed", "", "zerodomadv 未开放目录严禁泄露。", ""].join("\n"),
+    );
+    writeNote(
+      world.vaultDir,
+      "open/secret/zero-domain-excluded.md",
+      ["# Zero Domain Excluded", "", "zerodomadv 排除目录严禁泄露。", ""].join("\n"),
+    );
+    await callApi(world.app, "POST", API_PATHS.LIBRARY_SCAN);
+    await callApi(world.app, "POST", API_PATHS.SETTINGS_IGNORE_PATHS, {
+      path_prefix: "open/secret",
+    });
+    await callApi(world.app, "PATCH", API_PATHS.SETTINGS_ACCESS_POLICY, {
+      mcp_exposure: { allowed_domain_ids: [world.authDomainId] },
+      passage_exposure: { enabled: true, allowed_dir_prefixes: ["open"] },
+    });
+
+    // 1) 概念门恒返 0 概念（readiness 0 域 0 概念、search_concepts 0 条、get_concept 同形 NOT_FOUND）
+    const readiness = (await callTool(world, token, "check_readiness", {})) as {
+      authorized_domains_count: number;
+      authorized_concepts_count: number;
+    };
+    expect(readiness.authorized_domains_count).toBe(0);
+    expect(readiness.authorized_concepts_count).toBe(0);
+
+    const concepts = (await callTool(world, token, "search_concepts", {
+      query: "引擎",
+      limit: 10,
+    })) as { total: number; concepts: unknown[] };
+    expect(concepts.total).toBe(0);
+    expect(concepts.concepts).toEqual([]);
+
+    const missingConcept = (await callTool(world, token, "get_concept", {
+      concept_id: world.conceptAId,
+    })) as { status: string };
+    expect(missingConcept.status).toBe("NOT_FOUND");
+
+    // 2) 原段与 search_memory 正常命中已开放目录，未开放/排除目录零泄露
+    const passages = (await callTool(world, token, "search_passages", {
+      query: "zerodomadv",
+      limit: 10,
+    })) as { items: Array<{ relative_path: string }> };
+    expect(passages.items.length).toBeGreaterThanOrEqual(1);
+    expect(passages.items.every((p) => p.relative_path.startsWith("open/"))).toBe(true);
+    expect(JSON.stringify(passages)).not.toContain("zero-domain-closed");
+    expect(JSON.stringify(passages)).not.toContain("zero-domain-excluded");
+
+    const memory = McpSearchMemoryOutputSchema.parse(
+      await callTool(world, token, "search_memory", {
+        query: "zerodomadv",
+        limit: 10,
+        correlation_id: "corr-v316-adv-zero-domain",
+      }),
+    );
+    expect(memory.items.length).toBeGreaterThanOrEqual(1);
+    expect(memory.items.every((item) => item.recall_route === "passage")).toBe(true);
+    expect(
+      memory.items.every((item) => item.concept_id === null && item.concept_name === null),
+    ).toBe(true);
+    expect(memory.items.every((item) => item.relative_path.startsWith("open/"))).toBe(true);
+    expect(JSON.stringify(memory)).not.toContain("zero-domain-closed");
+    expect(JSON.stringify(memory)).not.toContain("zero-domain-excluded");
+
+    // 3) 吊销即 401
+    await world.revokeToken(tokenId);
+    const revoked = await postMcp(world, initializePayload(), { bearer: token });
+    expect(revoked.status).toBe(401);
+  });
 });

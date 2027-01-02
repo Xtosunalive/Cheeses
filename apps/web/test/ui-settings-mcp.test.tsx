@@ -353,7 +353,7 @@ describe("SPEC settings → MCP panel (v1.0 M10 / v1.3 ADR-073 / v2.0 M18 ADR-09
     cleanup();
   });
 
-  it("groups cards into four purpose-specific tabs", async () => {
+  it("groups cards into quick-start and advanced tabs", async () => {
     render(
       <Harness>
         <McpPanel />
@@ -361,16 +361,12 @@ describe("SPEC settings → MCP panel (v1.0 M10 / v1.3 ADR-073 / v2.0 M18 ADR-09
     );
 
     // 等连接信息与开放范围清单就绪后再核对结构（加载态同样是单卡面板）
-    await screen.findByRole("tab", { name: "授权范围" });
+    await screen.findByRole("tab", { name: "快速接入" });
     const panel = screen.getByTestId("settings-mcp-panel");
     await within(panel).findByTestId(`mcp-domain-checkbox-${INTERVIEW_DOMAIN_ID}`);
     const tabs = Array.from(panel.querySelectorAll('[role="tab"]'));
-    expect(tabs.map((tab) => tab.textContent)).toEqual([
-      "授权范围",
-      "客户端",
-      "检索测试",
-      "运行与工具",
-    ]);
+    expect(tabs.map((tab) => tab.textContent)).toEqual(["快速接入", "高级与运行"]);
+    expect(within(panel).getByTestId("mcp-3step-guide")).not.toBeNull();
     expect(within(panel).getByTestId("mcp-scope-card")).not.toBeNull();
     expect(within(panel).getByTestId("mcp-safety-scope-card")).not.toBeNull();
     expect(within(panel).getByTestId("mcp-passage-exposure-card")).not.toBeNull();
@@ -395,6 +391,9 @@ describe("SPEC settings → MCP panel (v1.0 M10 / v1.3 ADR-073 / v2.0 M18 ADR-09
         <McpPanel />
       </Harness>,
     );
+
+    // 切换到「高级与运行」页签后再验证概念分组开放范围卡
+    await user.click(await screen.findByRole("tab", { name: "高级与运行" }));
 
     // 先等清单就绪再取卡片：加载占位卡会被真实「开放范围」卡整树替换，直接等卡片会拿到游离节点
     await screen.findByTestId(`mcp-domain-checkbox-${INTERVIEW_DOMAIN_ID}`);
@@ -517,6 +516,7 @@ describe("SPEC settings → MCP panel (v1.0 M10 / v1.3 ADR-073 / v2.0 M18 ADR-09
   });
 
   it("shows an honest empty state guiding to zone creation when no custom domains exist", async () => {
+    const user = userEvent.setup();
     vi.mocked(apiClient.listDomains).mockResolvedValue({
       domains: [DOMAINS.domains[0]!],
       ontology_version: 2,
@@ -527,6 +527,7 @@ describe("SPEC settings → MCP panel (v1.0 M10 / v1.3 ADR-073 / v2.0 M18 ADR-09
       </Harness>,
     );
 
+    await user.click(await screen.findByRole("tab", { name: "高级与运行" }));
     const hint = await screen.findByTestId("mcp-empty-scope");
     expect(hint.textContent).toContain("尚无自定义知识域");
     const link = within(hint).getByRole("link", { name: "前往知识域新建" });
@@ -735,8 +736,12 @@ describe("SPEC settings → MCP panel (v1.0 M10 / v1.3 ADR-073 / v2.0 M18 ADR-09
     expect(within(modal).getByTestId("mcp-token-created-plaintext").textContent).toBe(
       NEW_PLAIN_TOKEN,
     );
-    expect(within(modal).getByTestId("mcp-token-once-warning").textContent).toContain("仅此一次");
-    expect(within(modal).getByTestId("mcp-token-once-warning").textContent).toContain("不可再查");
+    expect(within(modal).getByTestId("mcp-token-once-warning").textContent).toContain(
+      "仅显示这一次",
+    );
+    expect(within(modal).getByTestId("mcp-token-once-warning").textContent).toContain(
+      "无法再次查看",
+    );
 
     // 复制两份复制即可用配置（内嵌本次明文令牌）
     await user.click(within(modal).getByTestId("btn-copy-token-stdio-config"));
@@ -764,7 +769,7 @@ describe("SPEC settings → MCP panel (v1.0 M10 / v1.3 ADR-073 / v2.0 M18 ADR-09
     expect(await screen.findByTestId(`mcp-token-item-${NEW_TOKEN_ID}`)).not.toBeNull();
   });
 
-  it("blocks token creation inline when no domain is bound or name is empty (never hits the API)", async () => {
+  it("blocks token creation inline when name is empty and allows 0-domain token creation", async () => {
     const user = userEvent.setup();
     render(
       <Harness>
@@ -777,23 +782,29 @@ describe("SPEC settings → MCP panel (v1.0 M10 / v1.3 ADR-073 / v2.0 M18 ADR-09
     expect(screen.getByTestId("mcp-token-create-error").textContent).toContain("请填写令牌名称");
     expect(apiClient.createToken).not.toHaveBeenCalled();
 
-    await user.type(screen.getByTestId("mcp-token-name-input"), "缺域令牌");
+    await user.type(screen.getByTestId("mcp-token-name-input"), "纯目录令牌");
     await user.click(screen.getByTestId("btn-create-mcp-token"));
-    expect(screen.getByTestId("mcp-token-create-error").textContent).toContain(
-      "至少绑定 1 个开放知识域",
-    );
-    expect(apiClient.createToken).not.toHaveBeenCalled();
+    await waitFor(() => expect(apiClient.createToken).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(apiClient.createToken).mock.calls[0]?.[0]).toMatchObject({
+      name: "纯目录令牌",
+      scoped_domain_ids: [],
+    });
   });
 
   it("revokes an active token independently via Popconfirm and refreshes the list", async () => {
     const user = userEvent.setup();
-    vi.mocked(apiClient.listTokens)
-      .mockResolvedValueOnce(TOKENS)
-      .mockResolvedValue({
-        tokens: TOKENS.tokens.map((token) =>
-          token.token_id === TOKENS_ACTIVE_ID ? { ...token, status: "revoked" as const } : token,
-        ),
-      });
+    let isRevoked = false;
+    vi.mocked(apiClient.listTokens).mockImplementation(async () => ({
+      tokens: TOKENS.tokens.map((token) =>
+        token.token_id === TOKENS_ACTIVE_ID && isRevoked
+          ? { ...token, status: "revoked" as const }
+          : token,
+      ),
+    }));
+    vi.mocked(apiClient.revokeToken).mockImplementation(async () => {
+      isRevoked = true;
+      return { revoked: true };
+    });
     render(
       <Harness>
         <McpPanel />

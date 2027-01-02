@@ -2,7 +2,7 @@ import { ApiClientError, apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import type { ListDomainsResponse, McpTokenCreatedResponse } from "@cheeses/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Checkbox, Input, Segmented, Spin, Tooltip, Typography } from "antd";
+import { Alert, Button, Checkbox, Input, Segmented, Spin, Typography } from "antd";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 
@@ -26,10 +26,8 @@ export interface McpTokenCreateFormProps {
 }
 
 /**
- * 命名令牌签发表单（v2.0 M18 / 契约 07 §4.2）：名称（≤60 字）+ 开放知识域子集多选，
- * 勾选交互与「开放范围」卡同款 Checkbox 多选清单形态（ADR-065，禁 Switch；VAL-07：
- * 默认域不可开放，故清单只列自定义域）。`scoped_domain_ids` 至少 1 项，缺域提交在
- * 客户端就近拦截（服务端 422 兜底），绝不签发零可见面令牌。
+ * 命名令牌签发表单（v3.16 支持 0 知识域签发纯目录原段只读令牌）：
+ * 名称（≤60 字）+ 可选概念分组（知识域）多选（不选即 `scoped_domain_ids: []`）。
  */
 export function McpTokenCreateForm({
   domains,
@@ -77,10 +75,6 @@ export function McpTokenCreateForm({
       setErrorMsg("请填写令牌名称。");
       return;
     }
-    if (selectedDomainIds.length === 0) {
-      setErrorMsg("至少绑定 1 个开放知识域。");
-      return;
-    }
     setErrorMsg(null);
     createMutation.mutate();
   };
@@ -102,7 +96,7 @@ export function McpTokenCreateForm({
         </div>
       ) : domains.length === 0 ? (
         <Typography.Text type="secondary" data-testid="mcp-token-create-no-domains">
-          请先开放至少 1 个自定义知识域
+          不选概念分组即可生成仅访问已开放目录的只读令牌
         </Typography.Text>
       ) : (
         <div className="flex flex-col items-start gap-1.5" data-testid="mcp-token-domain-checklist">
@@ -134,18 +128,17 @@ export function McpTokenCreateForm({
         <Alert type="error" showIcon title={errorMsg} data-testid="mcp-token-create-error" />
       ) : null}
 
-      <Tooltip title="签发令牌" trigger={["hover", "focus"]}>
-        <Button
-          type="primary"
-          size="small"
-          icon={<Plus />}
-          aria-label="签发令牌"
-          loading={createMutation.isPending}
-          disabled={domainsLoading || domains.length === 0}
-          onClick={handleSubmit}
-          data-testid="btn-create-mcp-token"
-        />
-      </Tooltip>
+      <Button
+        type="primary"
+        size="small"
+        icon={<Plus aria-hidden="true" />}
+        loading={createMutation.isPending}
+        disabled={domainsLoading}
+        onClick={handleSubmit}
+        data-testid="btn-create-mcp-token"
+      >
+        生成令牌
+      </Button>
     </div>
   );
 }

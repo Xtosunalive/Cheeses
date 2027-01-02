@@ -18,21 +18,25 @@ function posixShellQuote(arg: string): string {
   return `'${arg.replace(/'/g, "'\\''")}'`;
 }
 
-/** 构造纯只读 `.mcp.json` 配置对象（严禁内嵌本机明文令牌，统一使用占位符引导命名令牌）。 */
-export function buildQuickConnectPayloads(info: McpConnectionInfoResponse): {
+/** 构造纯只读 `.mcp.json` 与接入命令（默认使用占位符；仅一次性弹窗可显式传入明文令牌在内存拼接）。 */
+export function buildQuickConnectPayloads(
+  info: McpConnectionInfoResponse,
+  tokenOverride?: string,
+): {
   readonly cliCommand: string;
   readonly mcpJsonText: string;
   readonly stdioCommand: string;
 } {
+  const effectiveToken = tokenOverride?.trim() ? tokenOverride.trim() : TOKEN_PLACEHOLDER;
   const url = info.http_config.url;
-  const cliCommand = `claude mcp add --transport http cheeses ${posixShellQuote(url)} --header "Authorization: Bearer ${TOKEN_PLACEHOLDER}"`;
+  const cliCommand = `claude mcp add --transport http cheeses ${posixShellQuote(url)} --header ${posixShellQuote(`Authorization: Bearer ${effectiveToken}`)}`;
   const mcpJson = {
     mcpServers: {
       cheeses: {
         type: "http",
         url,
         headers: {
-          Authorization: `Bearer ${TOKEN_PLACEHOLDER}`,
+          Authorization: `Bearer ${effectiveToken}`,
         },
       },
     },
@@ -42,7 +46,7 @@ export function buildQuickConnectPayloads(info: McpConnectionInfoResponse): {
   const stdioBin = [info.stdio_config.command, ...info.stdio_config.args]
     .map(posixShellQuote)
     .join(" ");
-  const stdioCommand = `CHEESES_LIBRARY_DIR=${posixShellQuote(libraryDir)} CHEESES_MCP_BEARER_TOKEN=${posixShellQuote(TOKEN_PLACEHOLDER)} ${stdioBin}`;
+  const stdioCommand = `CHEESES_LIBRARY_DIR=${posixShellQuote(libraryDir)} CHEESES_MCP_BEARER_TOKEN=${posixShellQuote(effectiveToken)} ${stdioBin}`;
   return { cliCommand, mcpJsonText, stdioCommand };
 }
 

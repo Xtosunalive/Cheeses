@@ -345,9 +345,12 @@ describe("M18 shared 契约面自检（Wave 2 消费面）", () => {
     });
     expect(created.token).toBe("bearer-plaintext");
     expect(McpTokenRevokeResponseSchema.parse({ revoked: true }).revoked).toBe(true);
-    // 域子集至少 1 项；元数据 Schema 严禁出现哈希/明文令牌面
+    // v3.16 AC-R10-20：允许 0 知识域签发纯目录原段令牌；空名称仍拒收；元数据 Schema 严禁出现哈希/明文令牌面
     expect(
       McpTokenCreateRequestSchema.safeParse({ name: "x", scoped_domain_ids: [] }).success,
+    ).toBe(true);
+    expect(
+      McpTokenCreateRequestSchema.safeParse({ name: "   ", scoped_domain_ids: [] }).success,
     ).toBe(false);
     expect("token_hash" in McpTokenInfoSchema.shape).toBe(false);
     expect("token" in McpTokenInfoSchema.shape).toBe(false);

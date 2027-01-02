@@ -24,6 +24,18 @@ export const McpSearchMemoryInputSchema = z.strictObject({
 });
 export type McpSearchMemoryInput = z.infer<typeof McpSearchMemoryInputSchema>;
 
+/**
+ * v3.16（AC-R10-21 / ADR-136）：Web 端仅 Owner 只读综合记忆预览请求体。
+ * `scoped_domain_ids` 缺省时沿用当前已保存全局开放域；显式传入 `[]` 时按 0 知识域
+ * 纯目录原段令牌作用域预览（概念读门恒返 0 概念，仅返 `passage_exposure` 已开放目录原段）。
+ */
+export const McpPreviewMemoryRequestSchema = z.strictObject({
+  query: z.string().trim().min(1, "试查关键词不能为空"),
+  limit: z.number().int().min(1).max(20).optional().default(10),
+  scoped_domain_ids: z.array(z.string().min(1)).optional(),
+});
+export type McpPreviewMemoryRequest = z.infer<typeof McpPreviewMemoryRequestSchema>;
+
 function isNonEmptyString(value: string | null): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }

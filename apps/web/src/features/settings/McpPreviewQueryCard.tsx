@@ -6,11 +6,13 @@ import type {
   CheckAnswerableResponse,
   ContextLayerDetailLevel,
   McpPreviewQueryResponse,
+  McpSearchMemoryOutput,
 } from "@cheeses/shared";
 import { useIsMutating, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, ConfigProvider, Segmented, theme } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { McpConceptCheckSection } from "./McpConceptCheckSection";
+import { McpMemoryResultList } from "./McpMemoryResultList";
 import { PreviewCardAlert, PreviewResultsBody } from "./McpPreviewResultList";
 import {
   DEGRADED_WARNING_REASONS,
@@ -35,6 +37,8 @@ export interface McpOpenPassageTarget {
 }
 
 export interface McpPreviewQueryCardProps {
+  readonly title?: string;
+  readonly onTestCompleted?: () => void;
   readonly onOpenPassageDocument?: (target: McpOpenPassageTarget) => void;
   readonly focusedPassageId?: string | null;
   readonly pendingReturnSnapshot?: McpReturnSnapshot | null;
@@ -46,12 +50,13 @@ type RestoreTarget = { scrollTop: number; targetPassageId: string };
 function useMcpPreviewController(props: McpPreviewQueryCardProps) {
   const queryClient = useQueryClient();
   const [q, setQ] = useState({
-    mode: "passage" as TestMode,
+    mode: "all" as TestMode,
     input: "",
     level: "l1" as ContextLayerDetailLevel,
     submitted: "",
   });
   const [loading, setLoading] = useState(false);
+  const [memoryResult, setMemoryResult] = useState<McpSearchMemoryOutput | null>(null);
   const [passageResult, setPassageResult] = useState<McpPreviewQueryResponse | null>(null);
   const [conceptResult, setConceptResult] = useState<CheckAnswerableResponse | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -68,16 +73,19 @@ function useMcpPreviewController(props: McpPreviewQueryCardProps) {
     queryFn: async () => (await apiClient.getSettings?.()) ?? null,
   });
   const { abortRef, cancelPending, runGuarded } = useGuardedRunner(setLoading, setError);
+
   const resetPreviewState = useCallback(() => {
     cancelPending();
     pendingRestoreScrollRef.current = null;
     setRestoredFocusId(null);
     setQ((prev) => ({ ...prev, submitted: "" }));
     setLoading(false);
+    setMemoryResult(null);
     setPassageResult(null);
     setConceptResult(null);
     setError(null);
   }, [cancelPending]);
+
   useResetPreviewOnScopeChange(
     queryClient,
     serializeExposure(policyQ.data, policyQ.dataUpdatedAt),
@@ -86,15 +94,30 @@ function useMcpPreviewController(props: McpPreviewQueryCardProps) {
     resetPreviewState,
     abortRef,
   );
+
   const runSearch = useCallback(
     (rawQuery: string, level: ContextLayerDetailLevel, targetMode: TestMode) => {
       const trimmed = rawQuery.trim();
       if (!trimmed) return;
       setQ((prev) => ({ ...prev, submitted: trimmed }));
+      if (targetMode === "all") {
+        void runGuarded(
+          (signal) => v38ApiClient.previewMcpMemory({ query: trimmed, limit: 10 }, { signal }),
+          (res) => {
+            setMemoryResult(res);
+            props.onTestCompleted?.();
+          },
+          () => setMemoryResult(null),
+        );
+        return;
+      }
       if (targetMode === "concept") {
         void runGuarded(
           (signal) => apiClient.checkAnswerable({ question: trimmed }, { signal }),
-          setConceptResult,
+          (res) => {
+            setConceptResult(res);
+            props.onTestCompleted?.();
+          },
           () => setConceptResult(null),
         );
         return;
@@ -105,7 +128,10 @@ function useMcpPreviewController(props: McpPreviewQueryCardProps) {
             { query: trimmed, detail_level: level, limit: 10, offset: 0 },
             { signal },
           ),
-        setPassageResult,
+        (res) => {
+          setPassageResult(res);
+          props.onTestCompleted?.();
+        },
         () => {
           setPassageResult(null);
           pendingRestoreScrollRef.current = null;
@@ -113,8 +139,9 @@ function useMcpPreviewController(props: McpPreviewQueryCardProps) {
         },
       );
     },
-    [runGuarded],
+    [runGuarded, props.onTestCompleted],
   );
+
   const policyReady =
     policyQ.isFetchedAfterMount &&
     !policyQ.isFetching &&
@@ -122,12 +149,14 @@ function useMcpPreviewController(props: McpPreviewQueryCardProps) {
     !settingsQ.isFetching &&
     !isPolicySaving;
   const snap = props.pendingReturnSnapshot;
+
   const consumePendingReturn = useCallback(() => {
     if (snap && consumedSnapshotRef.current !== snap) {
       consumedSnapshotRef.current = snap;
       props.onReturnConsumed?.();
     }
   }, [snap, props.onReturnConsumed]);
+
   useEffect(() => {
     if (!snap) {
       consumedSnapshotRef.current = null;
@@ -163,6 +192,7 @@ function useMcpPreviewController(props: McpPreviewQueryCardProps) {
     resetPreviewState,
     runSearch,
   ]);
+
   useEffect(() => {
     const restore = pendingRestoreScrollRef.current;
     if (!passageResult || !restore) return;
@@ -176,16 +206,19 @@ function useMcpPreviewController(props: McpPreviewQueryCardProps) {
       : '[data-testid="mcp-preview-query-card"]';
     document.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
   }, [passageResult]);
+
   return {
     ...q,
     setQ,
     loading,
+    memoryResult,
     passageResult,
     conceptResult,
     error,
     isPolicySaving,
     resetPreviewState,
     runSearch,
+    retryMemory: () => runSearch(q.submitted || q.input, q.level, "all"),
     retryPassage: () =>
       policyQ.isError
         ? void policyQ.refetch()
@@ -212,6 +245,7 @@ function McpPreviewQueryCardInner(props: McpPreviewQueryCardProps) {
     input,
     level,
     submitted,
+    memoryResult,
     passageResult,
     error,
     loading,
@@ -222,7 +256,7 @@ function McpPreviewQueryCardInner(props: McpPreviewQueryCardProps) {
   return (
     <Card
       size="small"
-      title="检索测试"
+      title={props.title ?? "检索测试"}
       tabIndex={-1}
       style={{ backgroundColor: token.colorBgElevated, borderColor: token.colorBorderSecondary }}
       extra={
@@ -231,6 +265,7 @@ function McpPreviewQueryCardInner(props: McpPreviewQueryCardProps) {
           value={mode}
           onChange={c.switchMode}
           options={[
+            { label: "全部", value: "all" },
             { label: "片段", value: "passage" },
             { label: "概念", value: "concept" },
           ]}
@@ -257,7 +292,28 @@ function McpPreviewQueryCardInner(props: McpPreviewQueryCardProps) {
           }}
           onSubmit={c.submitSearch}
         />
-        {mode === "passage" ? (
+
+        {mode === "all" ? (
+          <McpMemoryResultList
+            result={memoryResult}
+            error={error}
+            onRetry={c.retryMemory}
+            onOpenDocument={
+              props.onOpenPassageDocument
+                ? (card) =>
+                    props.onOpenPassageDocument?.({
+                      documentId: card.document_id,
+                      startLine: card.start_line,
+                      endLine: card.end_line,
+                      passageId: `${card.document_id}:${card.start_line}-${card.end_line}`,
+                      queryInput: input,
+                      submittedQuery: submitted,
+                      detailLevel: level,
+                    })
+                : undefined
+            }
+          />
+        ) : mode === "passage" ? (
           <>
             <PreviewCardAlert
               error={error}
@@ -305,7 +361,7 @@ function McpPreviewQueryCardInner(props: McpPreviewQueryCardProps) {
   );
 }
 
-/** 设置 → MCP →「检索测试」卡（v3.12 W1 局部深色聚焦卡）。 */
+/** 设置 → MCP →「检索测试」卡（v3.12 W1 局部深色聚焦卡 / v3.16 默认全部模式）。 */
 export function McpPreviewQueryCard(props: McpPreviewQueryCardProps) {
   return (
     <ConfigProvider

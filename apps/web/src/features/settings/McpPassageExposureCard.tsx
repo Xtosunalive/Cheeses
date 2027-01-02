@@ -140,12 +140,18 @@ function serializeDraft(draft: PassageExposureDraft): string {
   });
 }
 
+export interface McpPassageExposureCardProps {
+  readonly title?: string;
+}
+
 /**
- * 设置 → MCP →「开放给外部助手的目录」卡（v3.8 W5 / UI-R10-01）：
+ * 设置 → MCP →「开放给外部助手的目录」卡（v3.8 W5）：
  * 控制 `access_policy.passage_exposure`（默认关、白名单目录树授权）；
  * 已排除目录（`ignore_paths` 及其子目录）禁用勾选并明示「已排除，对外隐藏原段、存档摘录与摘要」。
  */
-export function McpPassageExposureCard() {
+export function McpPassageExposureCard({
+  title = "开放给外部助手的目录",
+}: McpPassageExposureCardProps = {}) {
   const queryClient = useQueryClient();
 
   const policyQuery = useQuery({
@@ -267,7 +273,7 @@ export function McpPassageExposureCard() {
   return (
     <Card
       size="small"
-      title="开放给外部助手的目录"
+      title={title}
       data-testid="mcp-passage-exposure-card"
       extra={
         <Space size="small">

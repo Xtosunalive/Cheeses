@@ -773,4 +773,61 @@ describe("确定性三态可答性（AC-R10-02，与 HTTP 试测框共用同一�
     ctx.store.close();
     ctx.cleanup();
   });
+
+  it("v3.16 AC-R10-20: tokenScopedDomainIds=[] 时零概念泄露回归测试", async () => {
+    const ctx = await seedStandardVault();
+    const auditWriter = new McpAuditWriter(ctx.store, () => 90);
+    const passageGate = new McpPassageGate({
+      store: ctx.store,
+      auditWriter,
+      getPassageRetrieval: () => undefined,
+      getSummaryProjection: () => undefined,
+    });
+
+    const openConcept = makeRuntimeConcept({
+      id: "c-zero-scope-open",
+      name: "零域隔离验证概念",
+      domainIds: ["domain-open"],
+      mcpAccessible: 1,
+    });
+    ctx.store.setRuntimeConcept(openConcept);
+
+    const zeroScopedGate = new McpReadGate({
+      store: ctx.store,
+      resolveRetentionDays: () => 90,
+      tokenScopedDomainIds: [],
+    });
+    const zeroScopedMemoryGate = new McpMemoryGate({
+      store: ctx.store,
+      readGate: zeroScopedGate,
+      passageGate,
+      auditWriter,
+    });
+
+    expect(zeroScopedGate.countAuthorizedDomains()).toBe(0);
+    expect(zeroScopedGate.countAuthorizedConcepts()).toBe(0);
+
+    const searchOut = await zeroScopedGate.searchConcepts(STDIO_IDENTITY, {
+      query: "零域隔离验证概念",
+      limit: 10,
+      offset: 0,
+    });
+    expect(searchOut.total).toBe(0);
+    expect(searchOut.concepts).toEqual([]);
+
+    const getOut = await zeroScopedGate.getConcept(STDIO_IDENTITY, "c-zero-scope-open");
+    expect(getOut.status).toBe("NOT_FOUND");
+
+    const memOut = await zeroScopedMemoryGate.searchMemory(STDIO_IDENTITY, {
+      query: "零域隔离验证概念",
+      limit: 10,
+    });
+    expect(memOut.total).toBe(0);
+    expect(memOut.items).toEqual([]);
+    expect(JSON.stringify(memOut)).not.toContain("c-zero-scope-open");
+    expect(JSON.stringify(memOut)).not.toContain("零域隔离验证概念");
+
+    ctx.store.close();
+    ctx.cleanup();
+  });
 });

@@ -318,6 +318,7 @@ describe("SPEC settings → MCP passage exposure & preview query (v3.8 W5 / UI-R
     renderWithHarness(<McpPreviewQueryCard />);
 
     const card = screen.getByTestId("mcp-preview-query-card");
+    await user.click(within(within(card).getByTestId("mcp-test-mode-switch")).getByText("片段"));
     const input = within(card).getByTestId("mcp-preview-query-input");
     await user.type(input, "排练厅重复出票");
     await user.click(within(card).getByTestId("btn-mcp-preview-search"));
@@ -402,6 +403,7 @@ describe("SPEC settings → MCP passage exposure & preview query (v3.8 W5 / UI-R
 
     const { queryClient } = renderWithHarness(<McpPreviewQueryCard />);
     const card = screen.getByTestId("mcp-preview-query-card");
+    await user.click(within(within(card).getByTestId("mcp-test-mode-switch")).getByText("片段"));
     const input = within(card).getByTestId("mcp-preview-query-input");
 
     // 1. 未开放目录空态
@@ -449,6 +451,7 @@ describe("SPEC settings → MCP passage exposure & preview query (v3.8 W5 / UI-R
     await waitFor(() => expect(apiClient.getAccessPolicy).toHaveBeenCalledTimes(1));
 
     const card = screen.getByTestId("mcp-preview-query-card");
+    await user.click(within(within(card).getByTestId("mcp-test-mode-switch")).getByText("片段"));
     const input = within(card).getByTestId("mcp-preview-query-input");
     await user.type(input, "排练厅重复出票");
     await user.click(within(card).getByTestId("btn-mcp-preview-search"));
@@ -473,6 +476,7 @@ describe("SPEC settings → MCP passage exposure & preview query (v3.8 W5 / UI-R
     await waitFor(() => expect(apiClient.getSettings).toHaveBeenCalledTimes(1));
 
     const card = screen.getByTestId("mcp-preview-query-card");
+    await user.click(within(within(card).getByTestId("mcp-test-mode-switch")).getByText("片段"));
     const input = within(card).getByTestId("mcp-preview-query-input");
     await user.type(input, "排练厅重复出票");
     await user.click(within(card).getByTestId("btn-mcp-preview-search"));
@@ -516,6 +520,7 @@ describe("SPEC settings → MCP passage exposure & preview query (v3.8 W5 / UI-R
     await waitFor(() => expect(apiClient.getAccessPolicy).toHaveBeenCalledTimes(1));
 
     const card = screen.getByTestId("mcp-preview-query-card");
+    await user.click(within(within(card).getByTestId("mcp-test-mode-switch")).getByText("片段"));
     const input = within(card).getByTestId("mcp-preview-query-input");
     await user.type(input, "甲");
     await user.click(within(card).getByTestId("btn-mcp-preview-search"));

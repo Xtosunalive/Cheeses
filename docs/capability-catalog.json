@@ -1778,6 +1778,7 @@
       ],
       "protected_paths": [
         "apps/server/src/domains/ai/llm-client.ts",
+        "apps/server/src/domains/ai/local-probe.ts",
         "apps/server/src/routes/ai.ts",
         "packages/shared/src/api/ai.ts",
         "apps/server/src/domains/ai/watermark.ts",

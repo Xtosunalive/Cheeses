@@ -36,6 +36,9 @@ function isOwnerOnlyEndpoint(method: string, reqPath: string): boolean {
   if (method === "POST" && reqPath === API_PATHS.AI_MODELS_TEST) {
     return true;
   }
+  if (method === "GET" && reqPath === API_PATHS.AI_MODELS_PROBE_LOCAL) {
+    return true;
+  }
   if (
     WRITE_METHODS.has(method) &&
     OWNER_WRITE_PREFIXES.some((prefix) => reqPath.startsWith(prefix))

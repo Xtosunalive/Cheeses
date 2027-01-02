@@ -495,7 +495,7 @@ test.describe("v3.8 W5 全链与负例 E2E 回归", () => {
         ),
         page.getByTestId("btn-save-mcp-passage-exposure").click(),
       ]);
-      await page.getByRole("tab", { name: "检索测试", exact: true }).click();
+      await page.getByTestId("mcp-test-mode-switch").getByText("片段").click();
 
       const previewInput = page.getByTestId("mcp-preview-query-input");
       await previewInput.fill("TokenAlphaGuide");
@@ -522,7 +522,6 @@ test.describe("v3.8 W5 全链与负例 E2E 回归", () => {
       await expect(page.getByTestId("mcp-preview-empty")).toBeVisible();
 
       // 3. 撤权负例：关闭 MCP 暴露开关保存后立即无结果
-      await page.getByRole("tab", { name: "授权范围", exact: true }).click();
       await exposureSwitch.click();
       await Promise.all([
         page.waitForResponse(
@@ -532,14 +531,12 @@ test.describe("v3.8 W5 全链与负例 E2E 回归", () => {
         ),
         page.getByTestId("btn-save-mcp-passage-exposure").click(),
       ]);
-      await page.getByRole("tab", { name: "检索测试", exact: true }).click();
       await previewInput.fill("TokenAlphaGuide");
       await page.getByTestId("btn-mcp-preview-search").click();
       await expect(page.getByTestId("mcp-preview-empty")).toBeVisible();
       await expect(page.getByTestId(`mcp-preview-item-${guidePassageId}`)).toHaveCount(0);
 
       // 重开开关并新增排除目录 allowed/：试查与原段摘要均立即不可见且绝不残留旧摘要
-      await page.getByRole("tab", { name: "授权范围", exact: true }).click();
       await exposureSwitch.click();
       await Promise.all([
         page.waitForResponse(
@@ -549,9 +546,19 @@ test.describe("v3.8 W5 全链与负例 E2E 回归", () => {
         ),
         page.getByTestId("btn-save-mcp-passage-exposure").click(),
       ]);
-      await page.getByRole("tab", { name: "检索测试", exact: true }).click();
       await addIgnorePathViaApi(stack.apiBaseUrl, stack.vault, { path_prefix: "allowed/" });
-      await page.getByTestId("btn-mcp-preview-search").click();
+      await expect(page.getByTestId("mcp-exposure-dir-allowed")).toHaveAttribute(
+        "data-excluded",
+        "true",
+      );
+      await expect(page.getByTestId("btn-mcp-preview-search")).toBeEnabled();
+      await Promise.all([
+        page.waitForResponse(
+          (res) =>
+            res.url().includes("/api/mcp/preview-query") && res.request().method() === "POST",
+        ),
+        page.getByTestId("btn-mcp-preview-search").click(),
+      ]);
       await expect(page.getByTestId("mcp-preview-empty")).toBeVisible();
 
       const excludedSummaryRes = await fetch(
@@ -570,7 +577,6 @@ test.describe("v3.8 W5 全链与负例 E2E 回归", () => {
         "aria-checked",
         "true",
       );
-      await page.getByRole("tab", { name: "检索测试", exact: true }).click();
 
       // 4. 切库 A → B → A 隔离
       const regRes = await fetch(`${stack.apiBaseUrl}${API_PATHS.LIBRARIES}`, {
@@ -595,7 +601,7 @@ test.describe("v3.8 W5 全链与负例 E2E 回归", () => {
         "aria-checked",
         "false",
       );
-      await page.getByRole("tab", { name: "检索测试", exact: true }).click();
+      await page.getByTestId("mcp-test-mode-switch").getByText("片段").click();
       await page.getByTestId("mcp-preview-query-input").fill("TokenAlphaGuide");
       await page.getByTestId("btn-mcp-preview-search").click();
       await expect(page.getByTestId("mcp-preview-empty")).toBeVisible();
@@ -616,7 +622,7 @@ test.describe("v3.8 W5 全链与负例 E2E 回归", () => {
         "aria-checked",
         "true",
       );
-      await page.getByRole("tab", { name: "检索测试", exact: true }).click();
+      await page.getByTestId("mcp-test-mode-switch").getByText("片段").click();
       await page.getByTestId("mcp-preview-query-input").fill("TokenAlphaGuide");
       await page.getByTestId("btn-mcp-preview-search").click();
       await expect(page.getByTestId(`mcp-preview-item-${guidePassageId}`)).toBeVisible();

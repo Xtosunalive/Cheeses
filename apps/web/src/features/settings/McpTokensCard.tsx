@@ -4,7 +4,11 @@ import { formatLocalDateTime } from "@/lib/format-time";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
 import { clearDirtySession, setDirtySession } from "@/lib/unsaved-guard";
-import { DEFAULT_DOMAIN_ID, type McpTokenCreatedResponse } from "@cheeses/shared";
+import {
+  DEFAULT_DOMAIN_ID,
+  type McpConnectionInfoResponse,
+  type McpTokenCreatedResponse,
+} from "@cheeses/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Card, Empty, Popconfirm, Result, Spin, Tooltip, Typography, theme } from "antd";
 import { Trash2 } from "lucide-react";
@@ -12,14 +16,23 @@ import { useEffect, useState } from "react";
 import { McpTokenCreateForm } from "./McpTokenCreateForm";
 import { McpTokenCreatedModal } from "./McpTokenCreatedModal";
 
+export interface McpTokensCardProps {
+  readonly title?: string;
+  readonly info?: McpConnectionInfoResponse;
+  readonly openScopeSummary?: string;
+}
+
 /**
- * 设置 → MCP →「命名令牌」卡（v2.0 M18 / ADR-094 / 契约 07 §4.2 / AC-R19-01）：
- * 多命名 Bearer 令牌的列表（脱敏元数据，严禁展示明文）、签发（名称 + 开放知识域子集多选，
- * 沿 VAL-07 禁选默认域）与逐行独立吊销（Popconfirm 防误写）。创建成功后弹一次性明文与
- * stdio/HTTP 两份复制即可用配置；明文仅在创建响应出现一次，关闭即不可再查。
+ * 设置 → MCP →「命名令牌」卡（v3.16）：
+ * 多命名 Bearer 令牌的列表（脱敏元数据，严禁展示明文）、签发（支持 0 知识域纯目录只读令牌）
+ * 与逐行独立吊销（Popconfirm 防误写）。创建成功后弹一次性明文与接入命令/配置；
  * 非 Owner（403 ROLE_FORBIDDEN）按仓内既有 Result 403 无权限形态兜底。
  */
-export function McpTokensCard() {
+export function McpTokensCard({
+  title = "命名令牌",
+  info,
+  openScopeSummary,
+}: McpTokensCardProps = {}) {
   const { token } = theme.useToken();
   const queryClient = useQueryClient();
   const tokensQuery = useQuery({
@@ -71,7 +84,7 @@ export function McpTokensCard() {
     (listError.status === 403 || listError.code === "ROLE_FORBIDDEN");
 
   return (
-    <Card size="small" title="命名令牌" data-testid="mcp-tokens-card">
+    <Card size="small" title={title} data-testid="mcp-tokens-card">
       {tokensQuery.isPending ? (
         <div className="flex justify-center py-6">
           <Spin />
@@ -151,12 +164,11 @@ export function McpTokensCard() {
                       </div>
                       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5">
                         <Typography.Text type="secondary" className="truncate">
-                          开放域：
                           {info.scoped_domain_ids.length > 0
-                            ? info.scoped_domain_ids
+                            ? `开放域：${info.scoped_domain_ids
                                 .map((id) => domainNameById.get(id) ?? id)
-                                .join("、")
-                            : "（无）"}
+                                .join("、")}`
+                            : (openScopeSummary ?? "仅已开放目录原段（不含概念分组）")}
                         </Typography.Text>
                         <Typography.Text type="secondary" className="shrink-0">
                           创建：{formatLocalDateTime(info.created_at)}
@@ -228,7 +240,12 @@ export function McpTokensCard() {
         </div>
       )}
 
-      <McpTokenCreatedModal created={created} onClose={() => setCreated(null)} />
+      <McpTokenCreatedModal
+        created={created}
+        info={info}
+        openScopeSummary={openScopeSummary}
+        onClose={() => setCreated(null)}
+      />
     </Card>
   );
 }

@@ -25,11 +25,7 @@ export function StatusDot({
   color,
   label,
   testId,
-}: {
-  color: string;
-  label: string;
-  testId?: string;
-}) {
+}: { color: string; label: string; testId?: string }) {
   return (
     <span className="inline-flex items-center gap-1.5" data-testid={testId}>
       <span
@@ -42,6 +38,12 @@ export function StatusDot({
   );
 }
 
+export interface ModelSlotPrefillDraft {
+  readonly seq: number;
+  readonly baseUrl: string;
+  readonly model: string;
+}
+
 export interface ModelSlotCardProps {
   readonly title: string;
   readonly cardTestId: string;
@@ -52,6 +54,7 @@ export interface ModelSlotCardProps {
   readonly dirtySessionKey: string;
   readonly dirtyLabel: string;
   readonly config?: AiModelEntryView;
+  readonly prefillDraft?: ModelSlotPrefillDraft | null;
   readonly baseUrlPlaceholder: string;
   readonly modelPlaceholder: string;
   readonly emptyKeyPlaceholder: string;
@@ -75,6 +78,7 @@ export function ModelSlotCard(props: ModelSlotCardProps) {
   const [baseline, setBaseline] = useState({ baseUrl: "", model: "" });
   const [testResult, setTestResult] = useState<{ ok: boolean; label: string } | null>(null);
   const loadedRef = useRef(false);
+  const lastAppliedPrefillSeqRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (loadedRef.current) return;
@@ -84,6 +88,15 @@ export function ModelSlotCard(props: ModelSlotCardProps) {
     setModel(props.config.model);
     setBaseline({ baseUrl: props.config.base_url, model: props.config.model });
   }, [props.config]);
+
+  useEffect(() => {
+    if (!props.prefillDraft) return;
+    if (lastAppliedPrefillSeqRef.current === props.prefillDraft.seq) return;
+    lastAppliedPrefillSeqRef.current = props.prefillDraft.seq;
+    setBaseUrl(props.prefillDraft.baseUrl);
+    setModel(props.prefillDraft.model);
+    setTestResult(null);
+  }, [props.prefillDraft]);
 
   const isDirty =
     baseUrl !== baseline.baseUrl || model !== baseline.model || apiKeyInput.trim().length > 0;
@@ -128,12 +141,8 @@ export function ModelSlotCard(props: ModelSlotCardProps) {
       props.onSaved?.();
     },
     onError: (err) => {
-      toast.error(
-        toChineseModelError(
-          err instanceof ApiClientError ? err.message : undefined,
-          "保存失败，请检查配置格式后重试。",
-        ),
-      );
+      const msg = err instanceof ApiClientError ? err.message : undefined;
+      toast.error(toChineseModelError(msg, "保存失败，请检查配置格式后重试。"));
     },
   });
 
@@ -143,20 +152,18 @@ export function ModelSlotCard(props: ModelSlotCardProps) {
       if (res.ok) {
         setTestResult({ ok: true, label: `连通正常（${res.latency_ms} ms）` });
         await queryClient.invalidateQueries({ queryKey: queryKeys.aiStatus });
-      } else {
-        setTestResult({
-          ok: false,
-          label: toChineseModelError(res.error, "连通测试失败，请检查模型配置。"),
-        });
+        return;
       }
-    },
-    onError: (err) => {
       setTestResult({
         ok: false,
-        label: toChineseModelError(
-          err instanceof Error ? err.message : undefined,
-          "连通测试失败，请检查模型配置。",
-        ),
+        label: toChineseModelError(res.error, "连通测试失败，请检查模型配置。"),
+      });
+    },
+    onError: (err) => {
+      const msg = err instanceof Error ? err.message : undefined;
+      setTestResult({
+        ok: false,
+        label: toChineseModelError(msg, "连通测试失败，请检查模型配置。"),
       });
     },
   });
@@ -209,57 +216,83 @@ export function ModelSlotCard(props: ModelSlotCardProps) {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-            <Input.Password
-              value={apiKeyInput}
-              onChange={(e) => setApiKeyInput(e.target.value)}
-              placeholder={
-                props.config?.api_key_configured
-                  ? `已保存（${props.config.api_key_masked}），留空保持不变`
-                  : props.emptyKeyPlaceholder
-              }
-              aria-label={`${props.title} API Key`}
-              className="max-w-md"
-              data-testid={`${props.testIdPrefix}-api-key`}
-            />
-            {props.config?.api_key_configured ? (
-              <Button
-                size="small"
-                loading={saveMutation.isPending}
-                onClick={() => saveMutation.mutate({ clearKey: true })}
-                data-testid={props.clearKeyTestId}
-              >
-                清除已存密钥
-              </Button>
-            ) : null}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {testResult ? (
-              <StatusDot
-                color={testResult.ok ? token.colorSuccess : token.colorError}
-                label={testResult.label}
-                testId={
-                  testResult.ok
-                    ? `ai-model-test-ok-${props.task}`
-                    : `ai-model-test-error-${props.task}`
-                }
-              />
-            ) : null}
-            <Button
-              size="small"
-              loading={testMutation.isPending}
-              onClick={() => testMutation.mutate()}
-              data-testid={`btn-test-model-${props.task}`}
-            >
-              测试连通
-            </Button>
-          </div>
-        </div>
-
+        <ModelSlotKeyAndTestRow
+          slotProps={props}
+          apiKeyInput={apiKeyInput}
+          onApiKeyInputChange={setApiKeyInput}
+          savePending={saveMutation.isPending}
+          onClearKey={() => saveMutation.mutate({ clearKey: true })}
+          testResult={testResult}
+          testPending={testMutation.isPending}
+          onTest={() => testMutation.mutate()}
+        />
         {props.children}
       </div>
     </Card>
+  );
+}
+
+interface ModelSlotKeyRowProps {
+  readonly slotProps: ModelSlotCardProps;
+  readonly apiKeyInput: string;
+  readonly onApiKeyInputChange: (value: string) => void;
+  readonly savePending: boolean;
+  readonly onClearKey: () => void;
+  readonly testResult: { ok: boolean; label: string } | null;
+  readonly testPending: boolean;
+  readonly onTest: () => void;
+}
+
+function ModelSlotKeyAndTestRow(p: ModelSlotKeyRowProps) {
+  const { token } = theme.useToken();
+  const { slotProps, testResult } = p;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+        <Input.Password
+          value={p.apiKeyInput}
+          onChange={(e) => p.onApiKeyInputChange(e.target.value)}
+          placeholder={
+            slotProps.config?.api_key_configured
+              ? `已保存（${slotProps.config.api_key_masked}），留空保持不变`
+              : slotProps.emptyKeyPlaceholder
+          }
+          aria-label={`${slotProps.title} API Key`}
+          className="max-w-md"
+          data-testid={`${slotProps.testIdPrefix}-api-key`}
+        />
+        {slotProps.config?.api_key_configured ? (
+          <Button
+            size="small"
+            loading={p.savePending}
+            onClick={p.onClearKey}
+            data-testid={slotProps.clearKeyTestId}
+          >
+            清除已存密钥
+          </Button>
+        ) : null}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {testResult ? (
+          <StatusDot
+            color={testResult.ok ? token.colorSuccess : token.colorError}
+            label={testResult.label}
+            testId={
+              testResult.ok
+                ? `ai-model-test-ok-${slotProps.task}`
+                : `ai-model-test-error-${slotProps.task}`
+            }
+          />
+        ) : null}
+        <Button
+          size="small"
+          loading={p.testPending}
+          onClick={p.onTest}
+          data-testid={`btn-test-model-${slotProps.task}`}
+        >
+          测试连通
+        </Button>
+      </div>
+    </div>
   );
 }

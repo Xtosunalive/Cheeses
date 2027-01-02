@@ -21,7 +21,7 @@ import { requireOwner } from "./middleware/auth.js";
  * M18 多命名 MCP 令牌管理路由（契约 07 §4.2/§4.3 / R19 / AC-R19-01，薄路由 ≤200 行，
  * Rule 8b-1：令牌读写一律经 token-registry 门面，严禁直引 core 存储）：
  * - 列表（API_PATHS.MCP_TOKENS）：脱敏元数据列表（含已吊销项；绝无明文/哈希/前缀）；
- * - 签发（POST API_PATHS.MCP_TOKENS）：scoped_domain_ids ≥1 且须为真实知识域 id
+ * - 签发（POST API_PATHS.MCP_TOKENS）：scoped_domain_ids 允许 []（0 知识域纯目录原段）或真实知识域 id
  *   （未知域 422）——响应含**一次性明文令牌**与按该令牌定制的 stdio/http 复制即可用
  *   配置；明文绝不入日志/审计/真身文件；
  * - 单独吊销（DELETE API_PATHS.MCP_TOKEN_BY_ID）：不影响其他令牌，下一次请求即 401；

@@ -19,7 +19,7 @@ import {
   useRef,
 } from "react";
 
-export type TestMode = "passage" | "concept";
+export type TestMode = "all" | "passage" | "concept";
 export const DEGRADED_WARNING_REASONS = new Set<PassageSearchDegradedReason>([
   "embedding_endpoint_unreachable",
   "embedding_endpoint_timeout",
@@ -74,7 +74,12 @@ export function McpTestToolbar(p: {
       onPressEnter: () => !p.disabled && p.onSubmit(),
       prefix: createElement(Search),
       className: "max-w-sm flex-1",
-      placeholder: p.mode === "concept" ? "输入问题测试概念匹配" : "输入关键词测试检索结果",
+      placeholder:
+        p.mode === "concept"
+          ? "输入问题测试概念匹配"
+          : p.mode === "all"
+            ? "输入问题，预览 AI 助手能查到的笔记内容"
+            : "输入关键词测试检索结果",
       "aria-label": "检索测试查询词",
       "data-testid": "mcp-preview-query-input",
     }),

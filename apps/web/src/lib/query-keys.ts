@@ -38,6 +38,7 @@ export const queryKeys = {
   /** v1.3（ADR-073）：GET/PATCH /api/settings/access-policy 生效态访问策略。 */
   accessPolicy: ["access-policy"] as const,
   aiStatus: ["ai-status"] as const,
+  localModelProbe: ["local-model-probe"] as const,
   securitySettings: ["security-settings"] as const,
   auditLogs: (query?: AuditLogsQueryKey) => ["audit-logs", query ?? {}] as const,
   auditEntries: (limit = 50) => ["audit-entries", limit] as const,
