@@ -12,6 +12,7 @@ import {
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it } from "vitest";
+import { closeSqliteHandlesInDir } from "../../../../vitest.setup.js";
 import { createApp } from "../../src/app.js";
 
 const tempDirs: string[] = [];
@@ -19,8 +20,20 @@ const activeServers: http.Server[] = [];
 
 function makeVault(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cheeses-v316-w3-atdd-"));
-  tempDirs.push(dir);
-  return dir;
+  const realDir = fs.realpathSync(dir);
+  tempDirs.push(realDir);
+  return realDir;
+}
+
+function closeIfPossible(store: unknown): void {
+  if (
+    store &&
+    typeof store === "object" &&
+    "close" in store &&
+    typeof (store as { close?: unknown }).close === "function"
+  ) {
+    (store as { close: () => void }).close();
+  }
 }
 
 async function startLoopbackStub(
@@ -108,6 +121,7 @@ afterEach(async () => {
   }
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop()!;
+    closeSqliteHandlesInDir(dir);
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -282,6 +296,7 @@ describe("v3.16 W3 ATDD S1: 0 知识域纯目录原段命名令牌与零概念�
       });
       expect(postRevokeHttp.status).toBe(401);
     } finally {
+      closeIfPossible(services.store);
       services.collab.close();
     }
   });
@@ -399,6 +414,7 @@ describe("v3.16 W3 ATDD S2: POST /api/mcp/preview-memory 仅 Owner 综合记忆�
       expect(zeroDomOut.items.every((i) => i.concept_id === null)).toBe(true);
       expect(zeroDomOut.items.every((i) => i.relative_path.startsWith("工程复盘/"))).toBe(true);
     } finally {
+      closeIfPossible(services.store);
       services.collab.close();
     }
   });
@@ -483,6 +499,7 @@ describe("v3.16 W3 ATDD S4: GET /api/ai/models/probe-local 仅 Owner 硬编码�
       expect(emptyParsed.providers.every((p) => !p.reachable)).toBe(true);
       expect(emptyParsed.models).toEqual([]);
     } finally {
+      closeIfPossible(services.store);
       services.collab.close();
     }
   });
