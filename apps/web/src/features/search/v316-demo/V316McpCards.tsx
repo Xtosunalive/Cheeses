@@ -164,3 +164,42 @@ export function McpTokenOnceModal({
     </Modal>
   );
 }
+
+export function McpAdvancedTabContent() {
+  const { token } = theme.useToken();
+  const sections = [
+    {
+      title: "概念分组开放范围",
+      desc: "已有概念卡片时，可按概念分组（知识域）授权外部 AI 助手读取。",
+    },
+    {
+      title: "隐私与安全边界",
+      desc: "敏感信息自动脱敏，隐私保护中排除的目录对 AI 助手始终不可见。",
+    },
+    {
+      title: "常规接入模板",
+      desc: "提供不含完整令牌的 Claude Code 命令、.mcp.json 与本地命令行（Stdio）配置模板。",
+    },
+    {
+      title: "最近调用记录与只读工具",
+      desc: "查看最近 50 条 AI 助手查询记录及当前启用的 10 个只读工具。",
+    },
+  ];
+
+  return (
+    <div className="flex flex-col gap-3" data-testid="v316-mcp-advanced-tab">
+      {sections.map((item) => (
+        <Card
+          key={item.title}
+          size="small"
+          title={item.title}
+          style={{ borderColor: token.colorBorderSecondary }}
+        >
+          <Typography.Text type="secondary" className="micro">
+            {item.desc}
+          </Typography.Text>
+        </Card>
+      ))}
+    </div>
+  );
+}

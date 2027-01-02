@@ -1,5 +1,16 @@
 import { DetailSectionLabel } from "@/components/shell/DetailPrimitives";
-import { Button, Input, Modal, Segmented, Switch, Tooltip, Typography, theme } from "antd";
+import {
+  Button,
+  Collapse,
+  Input,
+  Modal,
+  Segmented,
+  Select,
+  Switch,
+  Tooltip,
+  Typography,
+  theme,
+} from "antd";
 import { BookmarkPlus, Check, ChevronRight, Search } from "lucide-react";
 import { useState } from "react";
 import { DEMO_PASSAGE_HITS, type DemoPassageHit } from "./v316-demo-data";
@@ -22,11 +33,18 @@ function CaptureConceptModal({
   onConfirm: () => void;
 }) {
   const { token } = theme.useToken();
+  const [conceptType, setConceptType] = useState<string | undefined>(undefined);
+  const [aliases, setAliases] = useState("");
+  const [tags, setTags] = useState("");
+  const [keyPoint, setKeyPoint] = useState("");
+  const [propKey, setPropKey] = useState("");
+  const [propValue, setPropValue] = useState("");
+
   return (
     <Modal
       open={selectedHit !== null}
-      title="存为概念"
-      width={520}
+      title="新建概念"
+      width={560}
       onCancel={onCancel}
       footer={[
         <Button key="cancel" onClick={onCancel}>
@@ -39,9 +57,11 @@ function CaptureConceptModal({
       data-testid="capture-concept-modal"
     >
       {selectedHit ? (
-        <div className="space-y-3 pt-1">
+        <div className="space-y-3.5 pt-1">
           <div className="space-y-1">
-            <Typography.Text strong>概念名称</Typography.Text>
+            <Typography.Text strong>
+              概念名称<span style={{ color: token.colorError }}> *</span>
+            </Typography.Text>
             <Input
               value={conceptName}
               onChange={(e) => onNameChange(e.target.value)}
@@ -71,6 +91,90 @@ function CaptureConceptModal({
             </div>
             <Typography.Text className="micro block">{selectedHit.content}</Typography.Text>
           </div>
+          <Collapse
+            size="small"
+            items={[
+              {
+                key: "more",
+                label: "更多选项（选填）",
+                extra: (
+                  <Typography.Text type="secondary" className="micro">
+                    类型、要点、别名、标签与属性
+                  </Typography.Text>
+                ),
+                children: (
+                  <div className="space-y-3">
+                    <div className="space-y-1">
+                      <Typography.Text type="secondary" className="micro">
+                        概念类型
+                      </Typography.Text>
+                      <Select<string>
+                        allowClear
+                        className="w-full"
+                        value={conceptType}
+                        onChange={(val) => setConceptType(val ?? undefined)}
+                        placeholder="未分类"
+                        options={[
+                          { value: "pattern", label: "工程实践" },
+                          { value: "component", label: "系统组件" },
+                          { value: "policy", label: "运维规范" },
+                        ]}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Typography.Text type="secondary" className="micro">
+                        核心要点
+                      </Typography.Text>
+                      <Input
+                        value={keyPoint}
+                        onChange={(e) => setKeyPoint(e.target.value)}
+                        placeholder="补充一条关键结论"
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="space-y-1">
+                        <Typography.Text type="secondary" className="micro">
+                          别名
+                        </Typography.Text>
+                        <Input
+                          value={aliases}
+                          onChange={(e) => setAliases(e.target.value)}
+                          placeholder="例如：TTL 抖动"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Typography.Text type="secondary" className="micro">
+                          标签
+                        </Typography.Text>
+                        <Input
+                          value={tags}
+                          onChange={(e) => setTags(e.target.value)}
+                          placeholder="例如：缓存、高可用"
+                        />
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      <Typography.Text type="secondary" className="micro">
+                        自由属性
+                      </Typography.Text>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <Input
+                          value={propKey}
+                          onChange={(e) => setPropKey(e.target.value)}
+                          placeholder="属性名，例如：适用场景"
+                        />
+                        <Input
+                          value={propValue}
+                          onChange={(e) => setPropValue(e.target.value)}
+                          placeholder="属性值，例如：高并发读热点"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ),
+              },
+            ]}
+          />
         </div>
       ) : null}
     </Modal>
