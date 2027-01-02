@@ -1,5 +1,15 @@
 # Changelog
 
+## [3.16.0](https://github.com/Xtosunalive/Cheeses/compare/v3.15.0...v3.16.0) (2027-01-02)
+
+
+### Features
+
+* **v3.16:** W1 启动脚本、回环默认免登录、无库欢迎页与只读示例库 ([#340](https://github.com/Xtosunalive/Cheeses/issues/340)) ([#341](https://github.com/Xtosunalive/Cheeses/issues/341)) ([75c7ce4](https://github.com/Xtosunalive/Cheeses/commit/75c7ce4a46e76dba521f6686f4823009578f9a8df9ae5e7ddd7aad559cf7ed66))
+* **v3.16:** W2 单人清爽外壳、做活搜索首屏、原段存为概念与无双链体验 ([#343](https://github.com/Xtosunalive/Cheeses/issues/343)) ([#344](https://github.com/Xtosunalive/Cheeses/issues/344)) ([47b3703](https://github.com/Xtosunalive/Cheeses/commit/47b3703b136736663124010a788e6f4244c28e7cb4a5d39d76e175db93d17dac))
+* **v3.16:** W3 MCP 30 秒首连、0 域纯目录令牌、本机模型探测与新版 README/架构文档 ([#345](https://github.com/Xtosunalive/Cheeses/issues/345)) ([#346](https://github.com/Xtosunalive/Cheeses/issues/346)) ([acc7879](https://github.com/Xtosunalive/Cheeses/commit/acc787939d185795da53ff554f5afae4d2bf1d1750126c96db89a2806eab97a8))
+* **v3.16:** 落地 W1 启动脚本、回环默认免登录、无库欢迎页与只读示例库 ([#340](https://github.com/Xtosunalive/Cheeses/issues/340)) ([75c7ce4](https://github.com/Xtosunalive/Cheeses/commit/75c7ce4a46e76dba521f6686f4823009578f9a8df9ae5e7ddd7aad559cf7ed66))
+
 ## [3.15.0](https://github.com/Xtosunalive/Cheeses/compare/v3.14.5...v3.15.0) (2027-01-02)
 
 
