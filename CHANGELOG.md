@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.15.0](https://github.com/Xtosunalive/Cheeses/compare/v3.14.5...v3.15.0) (2027-01-02)
+
+
+### Features
+
+* **mcp:** 实现 search_memory 只读证据记忆编排入口 ([#333](https://github.com/Xtosunalive/Cheeses/issues/333)) ([#334](https://github.com/Xtosunalive/Cheeses/issues/334)) ([8a5132d](https://github.com/Xtosunalive/Cheeses/commit/8a5132d57ba6a2292adf044a1e995da10c7e640faeaa4dc47ad6615cb7fda355))
+
+
+### Bug Fixes
+
+* **passages:** 原段 FTS 补齐英文停用词过滤与拉丁实词宽松 OR 回退 ([#336](https://github.com/Xtosunalive/Cheeses/issues/336)) ([#337](https://github.com/Xtosunalive/Cheeses/issues/337)) ([10f3ff0](https://github.com/Xtosunalive/Cheeses/commit/10f3ff0f65ecd36f68c405fc156bcd0bfbc74272a92418db08cbb358efcc3303))
+
 ## [3.14.5](https://github.com/Xtosunalive/Cheeses/compare/v3.14.4...v3.14.5) (2027-01-01)
 
 
