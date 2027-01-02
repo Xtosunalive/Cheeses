@@ -75,7 +75,7 @@ export function AppTopBar(props: AppTopBarProps) {
     >
       <div className="flex min-w-0 items-center gap-2.5">
         {onToggleSidebar ? (
-          <Tooltip title={sidebarLabel}>
+          <Tooltip title={sidebarLabel} placement="bottom">
             <Button
               type="text"
               size="middle"
@@ -112,7 +112,7 @@ export function AppTopBar(props: AppTopBarProps) {
       </div>
       <div className="flex min-w-0 items-center gap-2">
         {!hasMergedSidebar && props.onOpenGovernance ? (
-          <Tooltip title="待办">
+          <Tooltip title="待办" placement="bottom">
             <Badge count={props.governancePendingCount ?? 0} size="small" overflowCount={99}>
               <Button
                 type="text"
@@ -125,7 +125,11 @@ export function AppTopBar(props: AppTopBarProps) {
             </Badge>
           </Tooltip>
         ) : null}
-        <Tooltip title={resolveSearchShortcutLabel()} trigger={["hover", "focus"]}>
+        <Tooltip
+          title={resolveSearchShortcutLabel()}
+          trigger={["hover", "focus"]}
+          placement="bottom"
+        >
           <Button
             type="text"
             size="middle"
@@ -135,7 +139,7 @@ export function AppTopBar(props: AppTopBarProps) {
             data-testid="global-search-trigger"
           />
         </Tooltip>
-        <Tooltip title={themeLabel}>
+        <Tooltip title={themeLabel} placement="bottom">
           <Button
             type="text"
             size="middle"

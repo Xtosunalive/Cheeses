@@ -23,6 +23,7 @@ export interface AuditLogsQueryKey {
 export const queryKeys = {
   libraries: ["libraries"] as const,
   systemStatus: ["system-status"] as const,
+  searchHomeHints: ["search-home-hints"] as const,
   settings: ["settings"] as const,
   concepts: (query?: Partial<ListConceptsQuery>) => ["concepts", query ?? {}] as const,
   conceptDetail: (id: string) => ["concept-detail", id] as const,

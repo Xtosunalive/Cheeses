@@ -3,6 +3,7 @@ import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
 import { SidePanel, SidePanelSection } from "@/components/shell/SidePanel";
 import { SinglePageView } from "@/components/shell/SinglePageView";
 import { ApiClientError } from "@/lib/api-client";
+import { useOptionalAuth } from "@/lib/auth-context";
 import { Alert, Button, Card, Popconfirm, Spin, theme } from "antd";
 import { EvidenceSection } from "./CertifiedDetailSections";
 import { ConceptBasicsCard } from "./ConceptBasicsCard";
@@ -102,7 +103,7 @@ function PendingConceptActionButtons({
         disabled={rejectPending}
         data-testid="btn-confirm-concept"
       >
-        {confirmPending ? "落盘中..." : "确认并落盘"}
+        {confirmPending ? "保存中..." : "确认保存"}
       </Button>
     </div>
   );
@@ -119,6 +120,8 @@ export function PendingConceptDetail({
   onTitleResolved,
 }: PendingConceptDetailProps) {
   const { token } = theme.useToken();
+  const auth = useOptionalAuth();
+  const isSingleUserMode = auth?.status?.auth_mode === "disabled_local_only";
   const form = usePendingConceptConfirmForm({
     pendingKey,
     onConfirmed,
@@ -169,12 +172,14 @@ export function PendingConceptDetail({
         onBackToOrigin={onBackToOrigin}
       />
 
-      <Alert
-        type="info"
-        showIcon
-        title="出处摘录将对团队可见：确认并落盘后，本概念的来源摘录将对所有协作成员可见。"
-        data-testid="confirm-excerpt-visibility-notice"
-      />
+      {isSingleUserMode ? null : (
+        <Alert
+          type="info"
+          showIcon
+          title="出处摘录将对团队可见：确认保存后，本概念的来源摘录将对所有协作成员可见。"
+          data-testid="confirm-excerpt-visibility-notice"
+        />
+      )}
 
       {form.errorMsg ? (
         <div data-testid="pending-form-error">
@@ -249,7 +254,7 @@ export function PendingConceptDetail({
                 恢复已移除（{form.removedSet.size}）
               </Button>
             ) : null}
-            <span style={{ color: token.colorTextTertiary }}>确认后随概念页内嵌落盘</span>
+            <span style={{ color: token.colorTextTertiary }}>确认后随概念卡片保存</span>
           </span>
         }
       />

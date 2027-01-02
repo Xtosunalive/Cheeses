@@ -159,7 +159,7 @@ export class OntologyService {
     input: Shared.CreateConceptRequest,
     auth?: Shared.AuthContext,
   ): Promise<Shared.ConceptWriteResponse> {
-    const created = await this.command.createConcept(input, auth);
+    const created = await this.command.createConcept(input, auth, auth);
     this.pruneMatchingPendingConcepts(created.concept.name, created.concept.aliases);
     return created;
   }

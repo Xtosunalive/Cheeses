@@ -6,7 +6,7 @@ import { queryKeys } from "@/lib/query-keys";
 import type { DocumentDetailResponse, PassageRecord } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, Button, Spin, Tooltip, Typography, theme } from "antd";
-import { ArrowUpRight, X } from "lucide-react";
+import { ArrowUpRight, BookmarkPlus, X } from "lucide-react";
 import { PassageSummaryCollapse } from "./PassageSummaryCollapse";
 import { PASSAGE_KIND_LABELS } from "./search-workbench-helpers";
 
@@ -18,6 +18,7 @@ export interface SearchPassagePreviewPanelProps {
   onOpenConcept?: (conceptId: string) => void;
   onOpenPendingConcept?: (pendingKey: string) => void;
   onOpenZone?: (zoneId: string) => void;
+  onCapturePassage?: (passage: PassageRecord) => void;
 }
 
 function PassagePreviewHeader({
@@ -272,6 +273,7 @@ export function SearchPassagePreviewPanel({
   onOpenConcept,
   onOpenPendingConcept,
   onOpenZone,
+  onCapturePassage,
 }: SearchPassagePreviewPanelProps) {
   const detailQuery = useQuery({
     queryKey: queryKeys.documentDetail(passage.document_id),
@@ -304,10 +306,25 @@ export function SearchPassagePreviewPanel({
           />
         </SidePanelSection>
 
-        {libraryName ? (
+        {libraryName || onCapturePassage ? (
           <SidePanelSection variant="flush">
             <div className="flex flex-wrap items-center gap-1.5">
-              <ObsidianFileActions libraryName={libraryName} relativePath={passage.relative_path} />
+              {onCapturePassage ? (
+                <Button
+                  size="small"
+                  icon={<BookmarkPlus aria-hidden="true" />}
+                  onClick={() => onCapturePassage(passage)}
+                  data-testid="btn-preview-capture-concept"
+                >
+                  存为概念
+                </Button>
+              ) : null}
+              {libraryName ? (
+                <ObsidianFileActions
+                  libraryName={libraryName}
+                  relativePath={passage.relative_path}
+                />
+              ) : null}
             </div>
           </SidePanelSection>
         ) : null}

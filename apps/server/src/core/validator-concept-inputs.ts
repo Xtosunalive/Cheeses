@@ -9,6 +9,7 @@ import {
   MAX_CONCEPT_TAG_LENGTH,
   normalizeTerm,
 } from "@cheeses/shared";
+import { isBlacklistedRelPath } from "./ignore-paths.js";
 import { type ActorFilter, canActorSeeAuthor } from "./member-source-dirs.js";
 import type { ReadModelStore } from "./read-model.js";
 
@@ -137,20 +138,27 @@ export function validateDomainIdsExist(
 }
 
 /**
- * Validates evidence entries against registered documents and actor visibility (Sweep #5),
- * returning sanitized copies with server-derived `relative_path`.
+ * Validates evidence entries against registered documents, ignore_paths blacklist, and actor visibility (Sweep #5),
+ * returning sanitized copies with server-derived `relative_path` and authoritative `content_hash`.
  */
-function validateAndSanitizeEvidence(
+export function validateAndSanitizeEvidence(
   store: ReadModelStore,
   items: readonly Evidence[],
   actor?: ActorFilter,
 ): Evidence[] {
+  const ignorePaths = store.getOntology().ignore_paths ?? [];
   return items.map((ev) => {
     const runtimeDoc = store.getDocumentById(ev.document_id);
     if (!runtimeDoc) {
       throw new CheesesError(422, "VALIDATION_ERROR", "引用的来源文档不存在。", {
         details: [{ field: "evidence", message: `未找到来源文档 ${ev.document_id}` }],
       });
+    }
+    if (
+      runtimeDoc.document.excluded_by_blacklist ||
+      isBlacklistedRelPath(runtimeDoc.document.relative_path, ignorePaths)
+    ) {
+      throw new CheesesError(403, "ROLE_FORBIDDEN", "排除目录中的文档不可作为概念来源引用。");
     }
     if (!canActorSeeAuthor(actor, runtimeDoc.document.author_user_id)) {
       throw new CheesesError(403, "ROLE_FORBIDDEN", "无权引用他人私有文档作为来源证据。");
@@ -171,6 +179,7 @@ function validateAndSanitizeEvidence(
     return {
       ...ev,
       relative_path: runtimeDoc.document.relative_path,
+      content_hash: runtimeDoc.document.content_hash,
     };
   });
 }

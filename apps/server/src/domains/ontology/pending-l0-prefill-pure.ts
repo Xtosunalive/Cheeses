@@ -1,4 +1,8 @@
-import { type EvidenceWithStatus, MAX_SUMMARY_LENGTH } from "@cheeses/shared";
+import {
+  type EvidenceWithStatus,
+  MAX_SUMMARY_LENGTH,
+  extractFirstSentenceFallback,
+} from "@cheeses/shared";
 
 const EVIDENCE_LOCATOR_RE = /^L?(\d+)(?:-L?\d+)?$/i;
 
@@ -34,14 +38,15 @@ export interface ResolvePendingDraftSummaryInput {
   readonly existingDraftSummary?: string;
   readonly enrichedEvidence: readonly EvidenceWithStatus[];
   readonly lookupL0?: (documentId: string, lineNo: number) => string | null;
+  readonly isEvidenceExcluded?: (ev: EvidenceWithStatus) => boolean;
 }
 
 /**
- * v3.9 W3（ADR-129 / AC-R2-13）：只读预填待确认概念的 `draft_summary`（零落盘、零调模）。
+ * v3.9 W3（ADR-129 / AC-R2-13）+ v3.16 W2（AC-R2-14）：只读预填待确认概念的 `draft_summary`（零落盘、零调模）。
  * - 已有非空 `existingDraftSummary` 时原样返回，绝不覆盖、绝不调用 `lookupL0`；
- * - 为空时仅挑首条可见（`source_exists && can_open_source !== false`）且含有效行号的证据，
- *   查询其原段已就绪 L0 并按 `MAX_SUMMARY_LENGTH` 安全截断；
- * - 无可见证据、无有效行号或 L0 未就绪时返回 `undefined`。
+ * - 仅从可见且未被排除的证据中选取：优先查询首条含有效行号证据的已就绪 L0 摘要；
+ * - 无 L0 或 L0 未就绪时，无模型兜底按顺序提取首条可见非排除摘录的首句（`extractFirstSentenceFallback`）；
+ * - 均为空时返回 `undefined`。
  */
 export function resolveReadOnlyPendingDraftSummary(
   input: ResolvePendingDraftSummaryInput,
@@ -49,22 +54,32 @@ export function resolveReadOnlyPendingDraftSummary(
   if ((input.existingDraftSummary ?? "").trim().length > 0) {
     return input.existingDraftSummary;
   }
-  if (!input.lookupL0) {
+  const eligibleEvidence = input.enrichedEvidence.filter(
+    (ev) => ev.source_exists && ev.can_open_source !== false && !input.isEvidenceExcluded?.(ev),
+  );
+  if (eligibleEvidence.length === 0) {
     return undefined;
   }
-  for (const ev of input.enrichedEvidence) {
-    if (!ev.source_exists || ev.can_open_source === false) {
-      continue;
+  if (input.lookupL0) {
+    const firstWithLine = eligibleEvidence.find(
+      (ev) => parseEvidenceStartLine(ev.locator) !== null,
+    );
+    if (firstWithLine) {
+      const lineNo = parseEvidenceStartLine(firstWithLine.locator);
+      if (lineNo !== null) {
+        const rawL0 = input.lookupL0(firstWithLine.document_id, lineNo);
+        const normalizedL0 = typeof rawL0 === "string" ? normalizePrefillSummary(rawL0) : undefined;
+        if (normalizedL0) {
+          return normalizedL0;
+        }
+      }
     }
-    const lineNo = parseEvidenceStartLine(ev.locator);
-    if (lineNo === null) {
-      continue;
+  }
+  for (const ev of eligibleEvidence) {
+    const fallback = extractFirstSentenceFallback(ev.excerpt);
+    if (fallback.length > 0) {
+      return fallback;
     }
-    const rawL0 = input.lookupL0(ev.document_id, lineNo);
-    if (typeof rawL0 !== "string") {
-      return undefined;
-    }
-    return normalizePrefillSummary(rawL0);
   }
   return undefined;
 }

@@ -14,7 +14,7 @@ import {
 } from "@cheeses/shared";
 import { isPendingDraftReadyToConfirm } from "../../core/command-pending.js";
 import type { CommandService } from "../../core/command.js";
-import { isPendingEvidenceQuarantined } from "../../core/ignore-paths.js";
+import { isBlacklistedRelPath, isPendingEvidenceQuarantined } from "../../core/ignore-paths.js";
 import { type ActorFilter, canActorSeeAuthor } from "../../core/member-source-dirs.js";
 import { resolveSuggestedDomainIds } from "../../core/pending-domain-suggestion.js";
 import type { ReadModelStore } from "../../core/read-model.js";
@@ -60,15 +60,25 @@ export async function stashPendingConceptAction(
   return command.stashPendingConcept(input, auth);
 }
 
+function createEvidenceExcludedPredicate(store: ReadModelStore) {
+  const ignorePaths = store.getOntology().ignore_paths ?? [];
+  return (ev: { readonly document_id: string; readonly relative_path: string }): boolean => {
+    if (isBlacklistedRelPath(ev.relative_path, ignorePaths)) return true;
+    const liveDoc = store.getDocumentById(ev.document_id)?.document;
+    return Boolean(
+      liveDoc &&
+        (liveDoc.excluded_by_blacklist || isBlacklistedRelPath(liveDoc.relative_path, ignorePaths)),
+    );
+  };
+}
+
 export function enrichPendingCardsReadiness(
   store: ReadModelStore,
   response: ListConceptsResponse,
   actor?: ActorFilter,
   readyL0AtLineLookup?: ReadyL0AtLineLookup,
 ): ListConceptsResponse {
-  if (!readyL0AtLineLookup) {
-    return response;
-  }
+  const isEvidenceExcluded = createEvidenceExcludedPredicate(store);
   const enrichCard = (card: ConceptCard): ConceptCard => {
     if (card.certification !== "pending" || card.ready_to_confirm === true || !card.pending_key) {
       return card;
@@ -79,7 +89,10 @@ export function enrichPendingCardsReadiness(
     const draftSummary = resolveReadOnlyPendingDraftSummary({
       existingDraftSummary: pending.draft_summary,
       enrichedEvidence,
-      lookupL0: (documentId, lineNo) => readyL0AtLineLookup(documentId, lineNo, actor),
+      isEvidenceExcluded,
+      lookupL0: readyL0AtLineLookup
+        ? (documentId, lineNo) => readyL0AtLineLookup(documentId, lineNo, actor)
+        : undefined,
     });
     if (!isPendingDraftReadyToConfirm(pending, draftSummary)) {
       return card;
@@ -109,22 +122,34 @@ export async function batchConfirmPendingConceptsAction(
 ): Promise<BatchConfirmConceptsResponse> {
   assertWriteRole(auth);
   assertPendingKeysOwnedByActor(store, input.pending_keys, auth);
-  let fallbackSummaries: Map<string, string> | undefined;
-  if (readyL0AtLineLookup) {
-    fallbackSummaries = new Map<string, string>();
-    for (const rawKey of input.pending_keys) {
-      const pending =
-        store.getPendingConcept(rawKey) ?? store.getPendingConcept(normalizeTerm(rawKey));
-      if (!pending || (pending.draft_summary ?? "").trim().length > 0) continue;
-      const enrichedEvidence = enrichConceptEvidence(store, pending.evidence, auth);
-      const draftSummary = resolveReadOnlyPendingDraftSummary({
-        existingDraftSummary: pending.draft_summary,
-        enrichedEvidence,
-        lookupL0: (documentId, lineNo) => readyL0AtLineLookup(documentId, lineNo, auth),
-      });
-      if (draftSummary && draftSummary.trim().length > 0) {
-        fallbackSummaries.set(pending.pending_key, draftSummary.trim());
-      }
+  const ignorePaths = store.getOntology().ignore_paths ?? [];
+  const isEvidenceExcluded = createEvidenceExcludedPredicate(store);
+  const fallbackSummaries = new Map<string, string>();
+  for (const rawKey of input.pending_keys) {
+    const pending =
+      store.getPendingConcept(rawKey) ?? store.getPendingConcept(normalizeTerm(rawKey));
+    if (
+      !pending ||
+      isPendingEvidenceQuarantined(
+        pending.evidence,
+        ignorePaths,
+        (id) => store.getDocumentById(id)?.document,
+      ) ||
+      (pending.draft_summary ?? "").trim().length > 0
+    ) {
+      continue;
+    }
+    const enrichedEvidence = enrichConceptEvidence(store, pending.evidence, auth);
+    const draftSummary = resolveReadOnlyPendingDraftSummary({
+      existingDraftSummary: pending.draft_summary,
+      enrichedEvidence,
+      isEvidenceExcluded,
+      lookupL0: readyL0AtLineLookup
+        ? (documentId, lineNo) => readyL0AtLineLookup(documentId, lineNo, auth)
+        : undefined,
+    });
+    if (draftSummary && draftSummary.trim().length > 0) {
+      fallbackSummaries.set(pending.pending_key, draftSummary.trim());
     }
   }
   return command.batchConfirmPendingConcepts(input, auth, fallbackSummaries);
@@ -170,6 +195,7 @@ export function getPendingConceptDetailAction(
   const draftSummary = resolveReadOnlyPendingDraftSummary({
     existingDraftSummary: pending.draft_summary,
     enrichedEvidence,
+    isEvidenceExcluded: createEvidenceExcludedPredicate(store),
     lookupL0: readyL0AtLineLookup
       ? (documentId, lineNo) => readyL0AtLineLookup(documentId, lineNo, actor)
       : undefined,

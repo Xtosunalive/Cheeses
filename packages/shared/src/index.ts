@@ -17,3 +17,4 @@ export * from "./org.js";
 export * from "./passage-exposure.js";
 export * from "./paths.js";
 export * from "./summary.js";
+export * from "./text-fallback.js";

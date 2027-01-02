@@ -1,8 +1,13 @@
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
+import { CreateConceptDialog, type CreateConceptInitialEvidence } from "@/features/glossary";
+import type { SettingsPanel } from "@/lib/router";
+import { toast } from "@/lib/toast";
+import type { PassageRecord, SystemStatusResponse } from "@cheeses/shared";
 import { Input, Segmented, Switch, Tooltip, theme } from "antd";
 import { Search } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { SearchConceptPreviewPanel } from "./SearchConceptPreviewPanel";
+import { SearchHomeEmptyState } from "./SearchHomeEmptyState";
 import { SearchPassagePreviewPanel } from "./SearchPassagePreviewPanel";
 import { SearchResultsList } from "./SearchResultsList";
 import type { SearchScopeTab } from "./search-workbench-helpers";
@@ -11,23 +16,42 @@ import { useSearchWorkbench } from "./useSearchWorkbench";
 export interface SearchWorkbenchViewProps {
   initialQuery?: string;
   libraryName?: string;
+  systemStatus?: SystemStatusResponse;
   onOpenConcept: (conceptId: string) => void;
   onOpenPendingConcept?: (pendingKey: string) => void;
   onOpenDocument: (documentId: string, lineNo?: number) => void;
   onOpenZone?: (zoneId: string) => void;
+  onOpenSettings?: (panel: SettingsPanel) => void;
+  onOpenPendingList?: () => void;
+  onOpenSources?: () => void;
 }
 
 export function SearchWorkbenchView({
   initialQuery = "",
   libraryName,
+  systemStatus,
   onOpenConcept,
   onOpenPendingConcept,
   onOpenDocument,
   onOpenZone,
+  onOpenSettings,
+  onOpenPendingList,
+  onOpenSources,
 }: SearchWorkbenchViewProps) {
   const { token } = theme.useToken();
   const wb = useSearchWorkbench(initialQuery);
+  const [capturePassage, setCapturePassage] = useState<PassageRecord | null>(null);
   const hasActivePreview = Boolean(wb.activePassage || wb.activeConceptNode);
+  const initialEvidence: CreateConceptInitialEvidence | undefined = capturePassage
+    ? {
+        document_id: capturePassage.document_id,
+        relative_path: capturePassage.relative_path,
+        locator: `L${capturePassage.start_line}`,
+        excerpt: capturePassage.content,
+        line_no: capturePassage.start_line,
+        document_title: capturePassage.document_title,
+      }
+    : undefined;
 
   useEffect(() => {
     if (!hasActivePreview) return;
@@ -67,7 +91,7 @@ export function SearchWorkbenchView({
                 allowClear
                 value={wb.query}
                 onChange={(event) => wb.setQuery(event.target.value)}
-                placeholder="输入关键词、编号或问题定位概念与原段…"
+                placeholder="输入关键词、编号或问题搜索笔记正文与概念"
                 prefix={<Search aria-hidden="true" style={{ color: token.colorTextQuaternary }} />}
                 aria-label="搜索工作台输入框"
                 data-testid="search-workbench-input"
@@ -136,6 +160,18 @@ export function SearchWorkbenchView({
           onLoadMore={wb.handleLoadMore}
           onLoadMoreDocuments={wb.handleLoadMoreDocuments}
           onLoadMoreConcepts={wb.handleLoadMoreConcepts}
+          onCapturePassage={setCapturePassage}
+          emptyHomeNode={
+            <SearchHomeEmptyState
+              systemStatus={systemStatus}
+              onRunQuery={wb.setQuery}
+              onOpenDocument={(docId) => onOpenDocument(docId)}
+              onOpenMcpSetup={onOpenSettings ? () => onOpenSettings("mcp") : undefined}
+              onOpenModelsSetup={onOpenSettings ? () => onOpenSettings("models") : undefined}
+              onOpenPending={onOpenPendingList}
+              onOpenSources={onOpenSources}
+            />
+          }
         />
       </div>
 
@@ -149,6 +185,7 @@ export function SearchWorkbenchView({
           onOpenConcept={onOpenConcept}
           onOpenPendingConcept={onOpenPendingConcept}
           onOpenZone={onOpenZone}
+          onCapturePassage={setCapturePassage}
         />
       ) : wb.activeConceptNode ? (
         <SearchConceptPreviewPanel
@@ -160,6 +197,16 @@ export function SearchWorkbenchView({
           onOpenConcept={onOpenConcept}
         />
       ) : null}
+
+      <CreateConceptDialog
+        open={capturePassage !== null}
+        initialEvidence={initialEvidence}
+        onClose={() => setCapturePassage(null)}
+        onCreated={() => {
+          setCapturePassage(null);
+          toast.success("概念已保存");
+        }}
+      />
     </div>
   );
 }

@@ -1,34 +1,88 @@
 import { ApiClientError, apiClient } from "@/lib/api-client";
+import { getExpectedLibraryId, getLibraryGeneration } from "@/lib/api-client-core";
 import { isProposalQueuedResponse } from "@/lib/api-client-m17";
 import { notifyDuplicateWarningAuthors, useAuthorDisplay } from "@/lib/author-display";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
+import { extractStartLineFromLocator, useOnDemandSummaryAtLine } from "@/lib/use-summary-at-line";
+import { extractFirstSentenceFallback } from "@cheeses/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Input, Modal, Select, Typography, theme } from "antd";
-import { useState } from "react";
-import {
-  ChipListEditor,
-  KeyPointsEditor,
-  PropertiesEditor,
-  type PropertyRow,
-  SummaryField,
-  validateAndBuildConceptInput,
-} from "./ConceptFormFields";
+import { Alert, Button, Input, Modal, Typography, theme } from "antd";
+import { useCallback, useEffect, useState } from "react";
+import { type PropertyRow, SummaryField, validateAndBuildConceptInput } from "./ConceptFormFields";
+import { useConceptTypesQuery } from "./ConceptTypeField";
+import { CreateConceptOptionalFields } from "./CreateConceptOptionalFields";
 import { DuplicateNameAlert } from "./DuplicateNameAlert";
+
+export interface CreateConceptInitialEvidence {
+  readonly document_id: string;
+  readonly relative_path: string;
+  readonly locator: string;
+  readonly excerpt: string;
+  readonly line_no?: number;
+  readonly document_title?: string;
+}
 
 export interface CreateConceptDialogProps {
   open: boolean;
   onClose: () => void;
   onCreated: (conceptId: string) => void;
+  initialEvidence?: CreateConceptInitialEvidence | null;
 }
 
-export function CreateConceptDialog({ open, onClose, onCreated }: CreateConceptDialogProps) {
-  const queryClient = useQueryClient();
+function EvidencePreviewCard({ evidence }: { evidence: CreateConceptInitialEvidence }) {
   const { token } = theme.useToken();
+  const lineNo = extractStartLineFromLocator(evidence.line_no, evidence.locator);
+  const locationLabel =
+    lineNo !== null ? `${evidence.relative_path} 第 ${lineNo} 行` : evidence.relative_path;
+
+  return (
+    <div
+      className="space-y-1 rounded-lg px-3 py-2.5"
+      style={{
+        background: token.colorFillQuaternary,
+        border: `1px solid ${token.colorBorderSecondary}`,
+      }}
+      data-testid="create-concept-evidence-preview"
+    >
+      <div className="micro flex items-center justify-between gap-2">
+        <Typography.Text type="secondary">原文出处</Typography.Text>
+        <Typography.Text type="secondary" className="tabular-nums">
+          {locationLabel}
+        </Typography.Text>
+      </div>
+      <Typography.Text className="micro block">{evidence.excerpt}</Typography.Text>
+    </div>
+  );
+}
+
+function useCreateConceptDialogState({
+  open,
+  initialEvidence,
+  onClose,
+  onCreated,
+}: CreateConceptDialogProps) {
+  const queryClient = useQueryClient();
   const { displayAuthor } = useAuthorDisplay();
+  const evidenceLineNo = initialEvidence
+    ? extractStartLineFromLocator(initialEvidence.line_no, initialEvidence.locator)
+    : null;
+  const sessionKey =
+    open && initialEvidence
+      ? `${getLibraryGeneration()}:${getExpectedLibraryId() ?? ""}:${initialEvidence.document_id}:${initialEvidence.locator}`
+      : "closed";
+  const l0Prefill = useOnDemandSummaryAtLine({
+    sessionKey,
+    documentId: open && initialEvidence ? initialEvidence.document_id : "",
+    lineNo: open && initialEvidence ? evidenceLineNo : null,
+    autoTrigger: Boolean(open && initialEvidence && evidenceLineNo !== null),
+    allowAutoReplacePrefill: true,
+  });
+  const { applyExternalPrefill } = l0Prefill;
+
   const [name, setName] = useState("");
   const [conceptType, setConceptType] = useState<string | undefined>(undefined);
-  const [summary, setSummary] = useState("");
+  const [manualSummary, setManualSummary] = useState("");
   const [keyPoints, setKeyPoints] = useState<string[]>([""]);
   const [aliases, setAliases] = useState<string[]>([]);
   const [tags, setTags] = useState<string[]>([]);
@@ -42,50 +96,67 @@ export function CreateConceptDialog({ open, onClose, onCreated }: CreateConceptD
     enabled: open,
     staleTime: 30_000,
   });
-
-  // v3.0 M24：读取已注册概念类型（旧库无类型或请求异常均降级为空列表，不阻断新建）。
-  const conceptTypesQuery = useQuery({
-    queryKey: ["ontology-concept-types"],
-    queryFn: async () => {
-      if (typeof apiClient.listConceptTypes !== "function") {
-        return { items: [], ontology_version: 1 };
-      }
-      try {
-        return await apiClient.listConceptTypes();
-      } catch {
-        return { items: [], ontology_version: 1 };
-      }
-    },
-    enabled: open,
-    staleTime: 30_000,
-    retry: false,
-  });
-
+  const conceptTypesQuery = useConceptTypesQuery(open);
   const conceptTypes = conceptTypesQuery.data?.items ?? [];
   const suggestedPropertyKeys =
     conceptTypes.find((item) => item.key === conceptType)?.suggested_property_keys ?? [];
 
-  const resetForm = () => {
+  const resetForm = useCallback(() => {
     setName("");
     setConceptType(undefined);
-    setSummary("");
+    setManualSummary("");
     setKeyPoints([""]);
     setAliases([]);
     setTags([]);
     setDomainIds([]);
     setPropertyRows([]);
     setFormError(null);
-  };
+  }, []);
 
+  useEffect(() => {
+    if (!open) {
+      resetForm();
+      return;
+    }
+    if (initialEvidence) {
+      applyExternalPrefill(extractFirstSentenceFallback(initialEvidence.excerpt));
+    }
+  }, [open, initialEvidence, resetForm, applyExternalPrefill]);
+
+  const summary = initialEvidence ? l0Prefill.summary : manualSummary;
+  const setSummary = initialEvidence ? l0Prefill.handleSummaryChange : setManualSummary;
+  const summaryDirty = initialEvidence
+    ? l0Prefill.isSummaryDirty()
+    : manualSummary.trim().length > 0;
   const isDirty =
     name.trim().length > 0 ||
     Boolean(conceptType) ||
-    summary.trim().length > 0 ||
+    summaryDirty ||
     keyPoints.some((k) => k.trim().length > 0) ||
     aliases.length > 0 ||
     tags.length > 0 ||
     domainIds.length > 0 ||
     propertyRows.some((r) => r.key.trim().length > 0 || r.value.trim().length > 0);
+
+  const createMutation = useMutation({
+    mutationFn: apiClient.createConcept,
+    onSuccess: async (res) => {
+      await queryClient.invalidateQueries();
+      resetForm();
+      if (isProposalQueuedResponse(res)) {
+        toast.info("已提交新建概念申请，等待域维护者审批");
+        onClose();
+        return;
+      }
+      if (res.duplicate_warning) {
+        notifyDuplicateWarningAuthors(res.duplicate_warning, displayAuthor);
+      }
+      onCreated(res.concept.id);
+    },
+    onError: (err) => {
+      setFormError(err instanceof ApiClientError ? err.message : "创建概念失败，请重试。");
+    },
+  });
 
   const handleClose = () => {
     if (isDirty && !createMutation.isPending) {
@@ -106,31 +177,6 @@ export function CreateConceptDialog({ open, onClose, onCreated }: CreateConceptD
     onClose();
   };
 
-  const createMutation = useMutation({
-    mutationFn: apiClient.createConcept,
-    onSuccess: async (res) => {
-      await queryClient.invalidateQueries();
-      resetForm();
-      if (isProposalQueuedResponse(res)) {
-        toast.info("已提交新建概念申请，等待域维护者审批");
-        onClose();
-        return;
-      }
-      // v2.0 M18（R18）：VAL-01 同名 200 放行时消费 duplicate_warning 弹作者消歧提示。
-      if (res.duplicate_warning) {
-        notifyDuplicateWarningAuthors(res.duplicate_warning, displayAuthor);
-      }
-      onCreated(res.concept.id);
-    },
-    onError: (err) => {
-      if (err instanceof ApiClientError) {
-        setFormError(err.message);
-      } else {
-        setFormError("创建概念失败，请重试。");
-      }
-    },
-  });
-
   const handleSubmit = () => {
     const validated = validateAndBuildConceptInput({
       name,
@@ -149,35 +195,87 @@ export function CreateConceptDialog({ open, onClose, onCreated }: CreateConceptD
     createMutation.mutate({
       ...validated.data,
       ...(domainIds.length > 0 ? { domain_ids: domainIds } : {}),
+      ...(initialEvidence
+        ? {
+            evidence: [
+              {
+                document_id: initialEvidence.document_id,
+                relative_path: initialEvidence.relative_path,
+                content_hash: "",
+                locator: initialEvidence.locator,
+                excerpt: Array.from(initialEvidence.excerpt).slice(0, 280).join(""),
+              },
+            ],
+          }
+        : {}),
     });
   };
+
+  return {
+    name,
+    setName,
+    conceptType,
+    setConceptType,
+    summary,
+    setSummary,
+    summaryGenerating: initialEvidence ? l0Prefill.isGenerating : false,
+    canRegenerateSummary: initialEvidence ? l0Prefill.canRegenerate : false,
+    handleRegenerateSummary: initialEvidence ? l0Prefill.handleRegenerate : undefined,
+    keyPoints,
+    setKeyPoints,
+    aliases,
+    setAliases,
+    tags,
+    setTags,
+    domainIds,
+    setDomainIds,
+    propertyRows,
+    setPropertyRows,
+    formError,
+    domains: domainsQuery.data?.domains ?? [],
+    conceptTypes,
+    suggestedPropertyKeys,
+    isPending: createMutation.isPending,
+    handleClose,
+    handleSubmit,
+  };
+}
+
+export function CreateConceptDialog({
+  open,
+  onClose,
+  onCreated,
+  initialEvidence = null,
+}: CreateConceptDialogProps) {
+  const { token } = theme.useToken();
+  const state = useCreateConceptDialogState({ open, onClose, onCreated, initialEvidence });
 
   return (
     <Modal
       open={open}
-      onCancel={handleClose}
+      onCancel={state.handleClose}
       title={<Typography.Title level={4}>新建概念</Typography.Title>}
       width={580}
       destroyOnHidden
       modalRender={(node) => <div data-testid="create-concept-dialog">{node}</div>}
       footer={
         <>
-          <Button onClick={handleClose}>取消</Button>
+          <Button onClick={state.handleClose}>取消</Button>
           <Button
             type="primary"
-            onClick={handleSubmit}
-            disabled={createMutation.isPending}
+            onClick={state.handleSubmit}
+            disabled={state.isPending}
             data-testid="btn-submit-create-concept"
           >
-            {createMutation.isPending ? "保存中..." : "保存"}
+            {state.isPending ? "保存中..." : "确认保存"}
           </Button>
         </>
       }
     >
       <div className="space-y-4 pt-2">
-        {formError ? (
+        {state.formError ? (
           <div data-testid="create-concept-error">
-            <Alert type="error" showIcon title={formError} />
+            <Alert type="error" showIcon title={state.formError} />
           </div>
         ) : null}
 
@@ -191,81 +289,47 @@ export function CreateConceptDialog({ open, onClose, onCreated }: CreateConceptD
           </label>
           <Input
             id="create-concept-name-input"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
+            value={state.name}
+            onChange={(e) => state.setName(e.target.value)}
             placeholder="例如：Apache Kafka"
             data-testid="create-concept-name-input"
           />
-          <DuplicateNameAlert candidateName={name} candidateAliases={aliases} enabled={open} />
-        </div>
-
-        <SummaryField value={summary} onChange={setSummary} testId="create-concept-summary-input" />
-
-        <div className="space-y-1.5">
-          <div className="font-medium" style={{ color: token.colorTextSecondary }}>
-            概念类型
-          </div>
-          <Select<string>
-            allowClear
-            className="w-full"
-            value={conceptType}
-            onChange={(val) => setConceptType(val ?? undefined)}
-            placeholder="未分类"
-            notFoundContent="暂无已注册类型"
-            options={conceptTypes.map((item) => ({
-              value: item.key,
-              label: item.label,
-            }))}
-            aria-label="概念类型"
-            data-testid="create-concept-type-select"
+          <DuplicateNameAlert
+            candidateName={state.name}
+            candidateAliases={state.aliases}
+            enabled={open}
           />
         </div>
 
-        <div className="space-y-1.5">
-          <div className="font-medium" style={{ color: token.colorTextSecondary }}>
-            所属知识域
-          </div>
-          <Select
-            mode="multiple"
-            className="w-full"
-            value={domainIds}
-            onChange={setDomainIds}
-            placeholder="选择所属知识域（选填，不选则归入默认域）"
-            options={(domainsQuery.data?.domains ?? []).map((d) => ({
-              value: d.id,
-              label: d.name,
-            }))}
-            data-testid="create-concept-domains-select"
-          />
-        </div>
+        <SummaryField
+          value={state.summary}
+          onChange={state.setSummary}
+          generating={state.summaryGenerating}
+          showRegenerate={state.canRegenerateSummary}
+          onRegenerate={state.handleRegenerateSummary}
+          regenerateTestId="create-concept-summary-regenerate"
+          testId="create-concept-summary-input"
+        />
 
-        <KeyPointsEditor items={keyPoints} onChange={setKeyPoints} testIdPrefix="create-keypoint" />
+        {initialEvidence ? <EvidencePreviewCard evidence={initialEvidence} /> : null}
 
-        <div className="grid grid-cols-1 gap-4 pt-1 sm:grid-cols-2">
-          <ChipListEditor
-            label="别名"
-            items={aliases}
-            onChange={setAliases}
-            placeholder="输入别名后回车"
-            addButtonLabel="别名"
-            testIdPrefix="create-alias"
-          />
-
-          <ChipListEditor
-            label="标签"
-            items={tags}
-            onChange={setTags}
-            placeholder="输入标签后回车"
-            addButtonLabel="标签"
-            testIdPrefix="create-tag"
-          />
-        </div>
-
-        <PropertiesEditor
-          rows={propertyRows}
-          onChange={setPropertyRows}
-          suggestedKeys={suggestedPropertyKeys}
-          testIdPrefix="create-property"
+        <CreateConceptOptionalFields
+          conceptType={state.conceptType}
+          onConceptTypeChange={state.setConceptType}
+          conceptTypes={state.conceptTypes}
+          domainIds={state.domainIds}
+          onDomainIdsChange={state.setDomainIds}
+          domains={state.domains}
+          keyPoints={state.keyPoints}
+          onKeyPointsChange={state.setKeyPoints}
+          aliases={state.aliases}
+          onAliasesChange={state.setAliases}
+          tags={state.tags}
+          onTagsChange={state.setTags}
+          propertyRows={state.propertyRows}
+          onPropertyRowsChange={state.setPropertyRows}
+          suggestedPropertyKeys={state.suggestedPropertyKeys}
+          collapsedByDefault={Boolean(initialEvidence)}
         />
       </div>
     </Modal>

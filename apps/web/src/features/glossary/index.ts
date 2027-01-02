@@ -3,6 +3,10 @@
  * 仅导出被其他 feature 消费的符号；组合根（App.tsx）不受此约束。
  */
 export { CertifiedConceptDetail } from "./CertifiedConceptDetail";
+export {
+  CreateConceptDialog,
+  type CreateConceptInitialEvidence,
+} from "./CreateConceptDialog";
 export { ConceptTypeSelectField, useConceptTypesQuery } from "./ConceptTypeField";
 export { DuplicateNameAlert } from "./DuplicateNameAlert";
 export { FreshnessDot } from "./FreshnessDot";

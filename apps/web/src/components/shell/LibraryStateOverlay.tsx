@@ -73,9 +73,10 @@ export function EmptyLibraryState({
         <Empty
           description={
             <div className="space-y-1.5">
-              <Typography.Title level={4}>开始构建个人知识本体</Typography.Title>
+              <Typography.Title level={4}>目录中还没有 Markdown 笔记</Typography.Title>
               <Typography.Paragraph type="secondary" className="mb-0!">
-                将 .md 笔记放入知识库目录后将自动同步入库（实时监听）；也可直接手动新建第一个概念。
+                将 .md 笔记放入当前目录后会自动建立索引，随后即可搜索原文或连接 AI
+                助手；也可以直接新建第一条概念。
               </Typography.Paragraph>
             </div>
           }

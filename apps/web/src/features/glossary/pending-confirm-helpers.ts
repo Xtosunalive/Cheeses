@@ -70,12 +70,12 @@ export function usePendingConfirmMutations(
     mutationFn: apiClient.confirmConcept,
     onSuccess: async (res) => {
       await finishAndInvalidate(() => {
-        toast.success("概念已确认并落盘");
+        toast.success("概念已确认保存");
         onConfirmed(res.concept.id);
       });
     },
     onError: (err) => {
-      setErrorMsg(err instanceof ApiClientError ? err.message : "确认并落盘失败，请重试。");
+      setErrorMsg(err instanceof ApiClientError ? err.message : "确认保存失败，请重试。");
     },
   });
   const rejectMutation = useMutation({

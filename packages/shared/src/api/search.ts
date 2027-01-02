@@ -85,3 +85,20 @@ export const SearchResponseSchema = z.strictObject({
   cursor_invalidated: z.boolean().optional(),
 });
 export type SearchResponse = z.infer<typeof SearchResponseSchema>;
+
+/**
+ * v3.16 W2（AC-R21-09 / UI-R21-06）：搜索首屏空态自动示例搜索词响应（仅返回 2–3 个经当前读者可见性与排除目录过滤后的词条；
+ * 顶部索引状态与 AI 引导复用既有 systemStatus / aiStatus，最近阅读复用 recent-docs.ts）。
+ */
+export const SearchHomeHintsResponseSchema = z.strictObject({
+  sample_terms: z
+    .array(
+      z.strictObject({
+        query: z.string().min(1),
+        dir_label: z.string(),
+      }),
+    )
+    .max(3),
+});
+export type SearchHomeHintsResponse = z.infer<typeof SearchHomeHintsResponseSchema>;
+export type SearchHomeHintItem = SearchHomeHintsResponse["sample_terms"][number];

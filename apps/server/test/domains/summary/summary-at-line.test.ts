@@ -445,7 +445,7 @@ describe("v3.9 W3 summary-at-line & pending draft_summary L0 prefill", () => {
     );
     expect(memberPrivateRes.status).toBe(404);
 
-    // Drifted source -> no prefill
+    // Drifted source (L0 cache miss) -> falls back to excerpt first sentence without persisting to pending_concepts
     fs.appendFileSync(publicPath, "\n漂移\n", "utf8");
     const driftedDetailRes = await app.request(
       API_PATHS.CONCEPT_PENDING_BY_KEY.replace(
@@ -456,8 +456,9 @@ describe("v3.9 W3 summary-at-line & pending draft_summary L0 prefill", () => {
     );
     expect(driftedDetailRes.status).toBe(200);
     const driftedDetail = PendingConceptDetailResponseSchema.parse(await driftedDetailRes.json());
-    expect(driftedDetail.draft_summary).toBeUndefined();
-    expect(driftedDetail.ready_to_confirm).toBe(false);
+    expect(driftedDetail.draft_summary).toBe("第一段核心说明：这里记录了系统边界与关键流程。");
+    expect(driftedDetail.ready_to_confirm).toBe(true);
+    expect(services.store.getPendingConcept(pending.pending_key)?.draft_summary ?? "").toBe("");
   });
 });
 

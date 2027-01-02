@@ -1,5 +1,6 @@
 import { resolveConceptCardKey } from "@/features/glossary/concept-card-content";
 import { ApiClientError, apiClient } from "@/lib/api-client";
+import { useOptionalAuth } from "@/lib/auth-context";
 import { toast } from "@/lib/toast";
 import type { ConceptCard, ConceptGroup } from "@cheeses/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -17,6 +18,79 @@ export interface PendingGroupSectionProps {
   onOpenCard: (card: ConceptCard) => void;
 }
 
+function PendingGroupBatchActions({
+  selectedCount,
+  isSingleUserMode,
+  confirmPending,
+  rejectPending,
+  busy,
+  onConfirm,
+  onReject,
+  onClear,
+}: {
+  selectedCount: number;
+  isSingleUserMode: boolean;
+  confirmPending: boolean;
+  rejectPending: boolean;
+  busy: boolean;
+  onConfirm: () => void;
+  onReject: () => void;
+  onClear: () => void;
+}) {
+  const { token } = theme.useToken();
+  return (
+    <div className="flex flex-wrap items-center gap-2" data-testid="pending-group-actions">
+      <span style={{ color: token.colorTextSecondary }}>已选 {selectedCount} 项</span>
+      {isSingleUserMode ? null : (
+        <Typography.Text
+          type="secondary"
+          className="micro"
+          data-testid="batch-confirm-excerpt-notice"
+        >
+          出处摘录将对团队可见
+        </Typography.Text>
+      )}
+      <Button
+        type="primary"
+        size="small"
+        loading={confirmPending}
+        disabled={busy}
+        onClick={onConfirm}
+        data-testid="btn-batch-confirm-concepts"
+      >
+        批量确认 ({selectedCount})
+      </Button>
+      <Popconfirm
+        title={`确认永久忽略选中的 ${selectedCount} 个待确认概念？`}
+        description="忽略后将写入永久驳回记录，以后不会再出现。"
+        okText="永久忽略"
+        okButtonProps={{ danger: true, loading: rejectPending }}
+        cancelText="取消"
+        onConfirm={onReject}
+      >
+        <Button
+          size="small"
+          danger
+          loading={rejectPending}
+          disabled={busy}
+          data-testid="btn-batch-reject-concepts"
+        >
+          批量忽略 ({selectedCount})
+        </Button>
+      </Popconfirm>
+      <Button
+        size="small"
+        type="text"
+        disabled={busy}
+        onClick={onClear}
+        data-testid="btn-batch-clear-selection"
+      >
+        取消
+      </Button>
+    </div>
+  );
+}
+
 /**
  * 候选分组分节（v2.0 `M17` 增补，`ADR-095` ③）：组头右侧「全选本组」，本组有选中时同一组头
  * 出现「已选 n 项 / 出处摘录将对团队可见 / 批量确认 / 批量忽略 / 取消」。选中状态只存在于
@@ -28,6 +102,8 @@ export function PendingGroupSection({
   onOpenCard,
 }: PendingGroupSectionProps) {
   const { token } = theme.useToken();
+  const auth = useOptionalAuth();
+  const isSingleUserMode = auth?.status?.auth_mode === "disabled_local_only";
   const queryClient = useQueryClient();
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
 
@@ -57,7 +133,7 @@ export function PendingGroupSection({
     onSuccess: async (res) => {
       setSelectedKeys([]);
       if (res.skipped.length === 0) {
-        toast.success(`已批量确认并落盘 ${res.confirmed.length} 个概念`);
+        toast.success(`已批量确认保存 ${res.confirmed.length} 个概念`);
       } else {
         toast.info(
           `已确认 ${res.confirmed.length} 个概念，跳过 ${res.skipped.length} 个（${res.skipped[0]?.reason ?? "未满足校验"}）`,
@@ -169,55 +245,16 @@ export function PendingGroupSection({
             全选本组
           </Checkbox>
           {validSelectedKeys.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-2" data-testid="pending-group-actions">
-              <span style={{ color: token.colorTextSecondary }}>
-                已选 {validSelectedKeys.length} 项
-              </span>
-              <Typography.Text
-                type="secondary"
-                className="micro"
-                data-testid="batch-confirm-excerpt-notice"
-              >
-                出处摘录将对团队可见
-              </Typography.Text>
-              <Button
-                type="primary"
-                size="small"
-                loading={batchConfirmMutation.isPending}
-                disabled={busy}
-                onClick={() => batchConfirmMutation.mutate(validSelectedKeys)}
-                data-testid="btn-batch-confirm-concepts"
-              >
-                批量确认 ({validSelectedKeys.length})
-              </Button>
-              <Popconfirm
-                title={`确认永久忽略选中的 ${validSelectedKeys.length} 个待确认概念？`}
-                description="忽略后将写入永久驳回记录，以后不会再出现。"
-                okText="永久忽略"
-                okButtonProps={{ danger: true, loading: batchRejectMutation.isPending }}
-                cancelText="取消"
-                onConfirm={() => batchRejectMutation.mutate(validSelectedKeys)}
-              >
-                <Button
-                  size="small"
-                  danger
-                  loading={batchRejectMutation.isPending}
-                  disabled={busy}
-                  data-testid="btn-batch-reject-concepts"
-                >
-                  批量忽略 ({validSelectedKeys.length})
-                </Button>
-              </Popconfirm>
-              <Button
-                size="small"
-                type="text"
-                disabled={busy}
-                onClick={() => setSelectedKeys([])}
-                data-testid="btn-batch-clear-selection"
-              >
-                取消
-              </Button>
-            </div>
+            <PendingGroupBatchActions
+              selectedCount={validSelectedKeys.length}
+              isSingleUserMode={isSingleUserMode}
+              confirmPending={batchConfirmMutation.isPending}
+              rejectPending={batchRejectMutation.isPending}
+              busy={busy}
+              onConfirm={() => batchConfirmMutation.mutate(validSelectedKeys)}
+              onReject={() => batchRejectMutation.mutate(validSelectedKeys)}
+              onClear={() => setSelectedKeys([])}
+            />
           ) : readyKeys.length === 0 ? (
             <Typography.Text type="secondary" className="micro">
               暂无可直接确认的条目，请先点开补全简介与要点

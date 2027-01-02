@@ -6,6 +6,7 @@ import type {
   SearchDocumentHit as SearchDocumentHitData,
 } from "@cheeses/shared";
 import { Alert, Button, Empty, Spin, theme } from "antd";
+import type { ReactNode } from "react";
 import { SearchConceptCard } from "./SearchConceptCard";
 import { SearchDocumentHit } from "./SearchDocumentHit";
 import { SearchPassageCard } from "./SearchPassageCard";
@@ -46,6 +47,8 @@ export interface SearchResultsListProps {
   onLoadMore: () => Promise<void>;
   onLoadMoreDocuments?: () => Promise<void>;
   onLoadMoreConcepts?: () => Promise<void>;
+  emptyHomeNode?: ReactNode;
+  onCapturePassage?: (passage: PassageRecord) => void;
 }
 
 function SearchStatusNotice({
@@ -56,6 +59,7 @@ function SearchStatusNotice({
   cursorInvalidated,
   showPassages,
   showVectorDegradedAlert,
+  emptyHomeNode,
   onRefresh,
 }: {
   debouncedQuery: string;
@@ -65,6 +69,7 @@ function SearchStatusNotice({
   cursorInvalidated: boolean;
   showPassages: boolean;
   showVectorDegradedAlert: boolean;
+  emptyHomeNode?: ReactNode;
   onRefresh: () => void;
 }) {
   return (
@@ -93,9 +98,11 @@ function SearchStatusNotice({
       ) : null}
 
       {!debouncedQuery ? (
-        <div className="py-12">
-          <Empty description="输入关键词、精确编号或问题检索文档、原段与概念" />
-        </div>
+        (emptyHomeNode ?? (
+          <div className="py-12">
+            <Empty description="输入关键词、精确编号或问题检索文档、原段与概念" />
+          </div>
+        ))
       ) : loading ? (
         <div className="flex justify-center py-12">
           <Spin />
@@ -139,6 +146,8 @@ export function SearchResultsList({
   onLoadMore,
   onLoadMoreDocuments,
   onLoadMoreConcepts,
+  emptyHomeNode,
+  onCapturePassage,
 }: SearchResultsListProps) {
   const { token } = theme.useToken();
   const showDocuments = scope === "all" || scope === "documents";
@@ -165,6 +174,7 @@ export function SearchResultsList({
           cursorInvalidated={cursorInvalidated}
           showPassages={showPassages}
           showVectorDegradedAlert={showVectorDegradedAlert}
+          emptyHomeNode={emptyHomeNode}
           onRefresh={onRefresh}
         />
 
@@ -231,6 +241,7 @@ export function SearchResultsList({
                   selected={activePassageId === passage.passage_id}
                   onSelect={() => onSelectPassage(passage.passage_id)}
                   onOpenDocument={onOpenDocument}
+                  onCapturePassage={onCapturePassage}
                 />
               ))}
             </div>

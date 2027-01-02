@@ -6,7 +6,7 @@ import {
   truncateSummaryText,
   useOnDemandSummaryAtLine,
 } from "@/lib/use-summary-at-line";
-import type { PendingConceptDetailResponse } from "@cheeses/shared";
+import { type PendingConceptDetailResponse, extractFirstSentenceFallback } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type PropertyRow, validateAndBuildConceptInput } from "./ConceptFormFields";
@@ -201,22 +201,34 @@ export function usePendingConceptConfirmForm({
   const matchesPendingKey = Boolean(
     detail && (!detail.pending_key || detail.pending_key === pendingKey),
   );
-  const hasDraftSummary = Boolean(truncateSummaryText(detail?.draft_summary));
+  const trimmedDraftSummary = truncateSummaryText(detail?.draft_summary);
+  const hasDraftSummary = Boolean(trimmedDraftSummary);
+  const firstFallbackSummary = firstVisibleEvidence?.excerpt
+    ? extractFirstSentenceFallback(firstVisibleEvidence.excerpt)
+    : "";
+  const isFirstSentenceFallback = Boolean(
+    hasDraftSummary && firstFallbackSummary && trimmedDraftSummary === firstFallbackSummary,
+  );
 
   const summaryState = useOnDemandSummaryAtLine({
     sessionKey: activeSessionKey,
     documentId: evidenceDocId,
     lineNo: evidenceLine,
     autoTrigger: Boolean(
-      matchesPendingKey && !isSettled && !hasDraftSummary && evidenceDocId && evidenceLine !== null,
+      matchesPendingKey &&
+        !isSettled &&
+        (!hasDraftSummary || isFirstSentenceFallback) &&
+        evidenceDocId &&
+        evidenceLine !== null,
     ),
+    allowAutoReplacePrefill: isFirstSentenceFallback,
   });
 
   usePendingDraftHydration({
     activeSessionKey,
     detail,
     matchesPendingKey,
-    canOfferRegen: Boolean(evidenceDocId && evidenceLine !== null),
+    canOfferRegen: Boolean(!isFirstSentenceFallback && evidenceDocId && evidenceLine !== null),
     applyExternalPrefill: summaryState.applyExternalPrefill,
     setCanRegenerate: summaryState.setCanRegenerate,
     setName,

@@ -33,8 +33,8 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
 
     try {
       await page.goto(stack.webBaseUrl, { waitUntil: "networkidle" });
-      // ADR-123: 默认落地页切至「搜索」
-      await expect(page.getByTestId("search-workbench-view")).toBeVisible();
+      // v3.16 W2（AC-R7-13）：默认落地 #/search，空库引导同时覆盖 #/search 与 #/glossary
+      await expect(page.getByTestId("empty-library-state")).toBeVisible();
       await page.goto(`${stack.webBaseUrl}#/glossary`, { waitUntil: "networkidle" });
 
       // ADR-054①：顶栏同步状态图标正式退役删除（sync-* 挂点 0 匹配），仅留 ⌘K 与主题切换；
@@ -363,7 +363,7 @@ test.describe("cheeses 0.2 基线浏览器级红队 E2E（隔离临时库 + 动�
       ).toContainText("[[死信队列]]");
 
       // Strict button mutual exclusion for pending state (State A) inside Drawer:
-      // MUST show "确认并落盘" and "忽略", MUST HIDE "保存"
+      // MUST show "确认保存" and "忽略", MUST HIDE "保存"
       const confirmBtn = page.getByTestId("btn-confirm-concept");
       const rejectBtn = page.getByTestId("btn-reject-concept");
       const saveBtn = page.getByTestId("btn-save-concept");
