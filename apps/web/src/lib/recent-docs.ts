@@ -16,3 +16,7 @@ export function rememberRecentDoc(documentId: string): void {
 export function getRecentDocIds(): string[] {
   return [...recentDocIds];
 }
+
+export function clearRecentDocs(): void {
+  recentDocIds.length = 0;
+}

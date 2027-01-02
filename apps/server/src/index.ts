@@ -114,11 +114,13 @@ export function tryServeWebAsset(webDistRealDir: string, request: Request): Resp
 
 async function main(): Promise<void> {
   let config: ReturnType<typeof loadServerConfig>;
-  let mounts: ReturnType<typeof loadLocalMounts>;
+  let watcherEnabled = true;
   try {
     config = loadServerConfig();
-    // M5：监听偏好存于 .cheeses/local-mounts.yaml（本机私有，不入 Git）
-    mounts = loadLocalMounts(config.libraryRealDir);
+    if (!config.welcomeMode) {
+      // M5：监听偏好存于 .cheeses/local-mounts.yaml（本机私有，不入 Git）
+      watcherEnabled = loadLocalMounts(config.libraryRealDir).watcherEnabled;
+    }
   } catch (err) {
     if (err instanceof CheesesError) {
       process.stderr.write(`[cheeses] 启动失败（${err.code}）：${err.message}\n`);
@@ -132,46 +134,51 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const { app, services, releaseLock } = createApp({
-    libraryRealDir: config.libraryRealDir,
+  const { app, services, hasActiveRuntime, releaseLock } = createApp({
+    ...(config.welcomeMode ? {} : { libraryRealDir: config.libraryRealDir }),
     registryPath: resolveDefaultRegistryPath(),
-    watcherEnabled: mounts.watcherEnabled,
+    watcherEnabled,
     config,
     lockLibrary: true,
   });
   process.on("exit", () => releaseLock());
-  await services.system.initializeOnBoot();
 
-  // v2.1 M19（ARE DRAFT_LIFECYCLE / 契约 06 §5.6）：启动遗留清扫——挂起提案过期；
-  // 实际回收条目时以 system 身份入哈希审计链（lifecycle.sweep）。
-  const lifecycleSweep = await runStartupLifecycleSweep({
-    store: services.store,
-    collab: services.collab,
-    auditChain: services.auditChain,
-  });
-  if (lifecycleSweep.expiredProposals.length > 0) {
-    process.stdout.write(
-      `[cheeses] 生命周期清扫：过期挂起提案 ${lifecycleSweep.expiredProposals.length} 条已回收\n`,
-    );
-  }
+  let startupOntologyVersion = 1;
+  if (!config.welcomeMode) {
+    await services.system.initializeOnBoot();
 
-  if (services.authStack.needsBootstrap()) {
-    const token = services.bootstrapOwner.getToken();
-    if (token) {
+    // v2.1 M19（ARE DRAFT_LIFECYCLE / 契约 06 §5.6）：启动遗留清扫——挂起提案过期；
+    // 实际回收条目时以 system 身份入哈希审计链（lifecycle.sweep）。
+    const lifecycleSweep = await runStartupLifecycleSweep({
+      store: services.store,
+      collab: services.collab,
+      auditChain: services.auditChain,
+    });
+    if (lifecycleSweep.expiredProposals.length > 0) {
       process.stdout.write(
-        `[cheeses] 首次启动引导口令（仅本次有效，创建首个 Owner 后作废）：${token}\n`,
+        `[cheeses] 生命周期清扫：过期挂起提案 ${lifecycleSweep.expiredProposals.length} 条已回收\n`,
       );
     }
-  }
 
-  const status = services.system.getStatus();
-  if (status.load_error) {
-    process.stderr.write(`[cheeses] 警告：知识库加载异常：${status.load_error}\n`);
-  }
+    if (services.authStack.needsBootstrap()) {
+      const token = services.bootstrapOwner.getToken();
+      if (token) {
+        process.stdout.write(
+          `[cheeses] 首次启动引导口令（仅本次有效，创建首个 Owner 后作废）：${token}\n`,
+        );
+      }
+    }
 
-  // AC-R1-04：boot 同步完成后再启动 chokidar 实时监听（等待首轮 ready），避免竞态。
-  if (services.watcher.isEnabled()) {
-    await services.watcher.start();
+    const status = services.system.getStatus();
+    startupOntologyVersion = status.ontology_version;
+    if (status.load_error) {
+      process.stderr.write(`[cheeses] 警告：知识库加载异常：${status.load_error}\n`);
+    }
+
+    // AC-R1-04：boot 同步完成后再启动 chokidar 实时监听（等待首轮 ready），避免竞态。
+    if (services.watcher.isEnabled()) {
+      await services.watcher.start();
+    }
   }
 
   const webDistRealDir = resolveWebDistDir();
@@ -190,10 +197,16 @@ async function main(): Promise<void> {
       port: config.port,
     },
     (info) => {
-      const watcherNote = services.watcher.isEnabled() ? "实时监听：开" : "实时监听：关";
       const webNote = webDistRealDir ? "，已托管前端界面" : "";
+      if (config.welcomeMode) {
+        process.stdout.write(
+          `[cheeses] 本地工作台服务端已启动：http://${info.address}:${info.port}（欢迎模式：等待选择本地笔记目录或体验示例笔记${webNote}）\n`,
+        );
+        return;
+      }
+      const watcherNote = services.watcher.isEnabled() ? "实时监听：开" : "实时监听：关";
       process.stdout.write(
-        `[cheeses] 本地工作台服务端已启动：http://${info.address}:${info.port}（知识库：${config.libraryName}，版本 v${status.ontology_version}，${watcherNote}${webNote}）\n`,
+        `[cheeses] 本地工作台服务端已启动：http://${info.address}:${info.port}（知识库：${config.libraryName}，版本 v${startupOntologyVersion}，${watcherNote}${webNote}）\n`,
       );
     },
   );
@@ -203,15 +216,27 @@ async function main(): Promise<void> {
     process.stdout.write(`[cheeses] 收到 ${signal}，正在关闭服务端...\n`);
     performGracefulShutdown({
       server,
-      watcher: services.watcher,
+      watcher: {
+        close: () => (hasActiveRuntime() ? services.watcher.close() : undefined),
+      },
       store: {
         close: () => {
-          if ("close" in services.store && typeof services.store.close === "function") {
+          if (
+            hasActiveRuntime() &&
+            "close" in services.store &&
+            typeof services.store.close === "function"
+          ) {
             services.store.close();
           }
         },
       },
-      collab: services.collab,
+      collab: {
+        close: () => {
+          if (hasActiveRuntime()) {
+            services.collab.close();
+          }
+        },
+      },
       releaseLock,
       log: (message) => process.stdout.write(`${message}\n`),
       exit: (code) => process.exit(code),

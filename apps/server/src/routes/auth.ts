@@ -49,7 +49,7 @@ export function createAuthRoutes(
   auditChain: AuthDeps[2],
 ) {
   const service = new AuthDomainService(authStack, collab, auditChain);
-  const trustProxy = authStack.config.trustProxy;
+  const getTrustProxy = () => authStack.config.trustProxy;
 
   return new Hono<AppEnv>()
     .get(API_PATHS.AUTH_STATUS, (c) => {
@@ -59,13 +59,14 @@ export function createAuthRoutes(
       const body = await parseJsonBody(c, BootstrapOwnerRequestSchema);
       const result = service.bootstrapOwner(
         body,
-        isHttpsReq((n) => c.req.header(n), c.req.url, trustProxy),
+        isHttpsReq((n) => c.req.header(n), c.req.url, getTrustProxy()),
       );
       c.header("Set-Cookie", result.setCookieHeader);
       return c.json(result.body, 200);
     })
     .post(API_PATHS.AUTH_LOGIN, async (c) => {
       const body = await parseJsonBody(c, LoginRequestSchema);
+      const trustProxy = getTrustProxy();
       const result = service.login(
         body,
         extractClientIp((n) => c.req.header(n), trustProxy, readSocketRemoteAddress(c.env)),
@@ -77,7 +78,7 @@ export function createAuthRoutes(
     .post(API_PATHS.AUTH_LOGOUT, (c) => {
       const { clearCookieHeader } = service.logout(
         c.req.header("cookie"),
-        isHttpsReq((n) => c.req.header(n), c.req.url, trustProxy),
+        isHttpsReq((n) => c.req.header(n), c.req.url, getTrustProxy()),
       );
       c.header("Set-Cookie", clearCookieHeader);
       return c.json({ ok: true }, 200);
@@ -89,7 +90,7 @@ export function createAuthRoutes(
     .get(API_PATHS.AUTH_OIDC_CALLBACK, async (c) => {
       const result = await service.completeOidcCallback(
         new URL(c.req.url),
-        isHttpsReq((n) => c.req.header(n), c.req.url, trustProxy),
+        isHttpsReq((n) => c.req.header(n), c.req.url, getTrustProxy()),
       );
       c.header("Set-Cookie", result.setCookieHeader);
       return c.json(result.body, 200);

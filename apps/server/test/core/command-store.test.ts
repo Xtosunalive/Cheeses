@@ -9,19 +9,72 @@ import { loadOntologyFile, loadRelationsFile, sha256Hex } from "../../src/core/l
 import { SqliteFtsReadModelStore } from "../../src/core/sqlite-store.js";
 
 describe("core/command & sqlite-store & boot/config", () => {
-  it("fails closed when CHEESES_LIBRARY_DIR is missing, non-existent, or not a directory", () => {
-    expect(() => loadServerConfig({})).toThrowError(CheesesError);
-    expect(() => loadServerConfig({ CHEESES_LIBRARY_DIR: "   " })).toThrowError(CheesesError);
+  it("enforces fail-closed boot/config rules while allowing Welcome mode on loopback without explicit dir (AC-R15-05/AC-R7-12)", () => {
+    const vault = createTempVault();
+    const isolatedRegistry = path.join(vault.realDir, "nonexistent-libraries.json");
+
+    // Loopback + no proxy + no explicit dir + empty registry -> Welcome mode (disabled_local_only)
+    const welcomeCfg = loadServerConfig({ CHEESES_LIBRARY_REGISTRY_PATH: isolatedRegistry });
+    expect(welcomeCfg.welcomeMode).toBe(true);
+    expect(welcomeCfg.authMode).toBe("disabled_local_only");
+    expect(welcomeCfg.libraryRealDir).toBe("");
+
+    // Fail-closed when missing library dir under requireLibrary / required auth / non-loopback / trustProxy
     expect(() =>
-      loadServerConfig({ CHEESES_LIBRARY_DIR: "/nonexistent/cheeses/vault/path/xyz" }),
+      loadServerConfig(
+        { CHEESES_LIBRARY_REGISTRY_PATH: isolatedRegistry },
+        { requireLibrary: true },
+      ),
+    ).toThrowError(CheesesError);
+    expect(() =>
+      loadServerConfig({
+        CHEESES_LIBRARY_REGISTRY_PATH: isolatedRegistry,
+        CHEESES_AUTH_MODE: "required",
+      }),
+    ).toThrowError(CheesesError);
+    expect(() =>
+      loadServerConfig({
+        CHEESES_LIBRARY_REGISTRY_PATH: isolatedRegistry,
+        HOST: "0.0.0.0",
+      }),
+    ).toThrowError(CheesesError);
+    expect(() =>
+      loadServerConfig({
+        CHEESES_LIBRARY_REGISTRY_PATH: isolatedRegistry,
+        CHEESES_TRUST_PROXY: "true",
+      }),
     ).toThrowError(CheesesError);
 
-    const vault = createTempVault();
+    // Explicit invalid CHEESES_LIBRARY_DIR -> fail-closed
+    expect(() =>
+      loadServerConfig({
+        CHEESES_LIBRARY_DIR: "   ",
+        CHEESES_LIBRARY_REGISTRY_PATH: isolatedRegistry,
+      }),
+    ).toThrowError(CheesesError);
+    expect(() =>
+      loadServerConfig({
+        CHEESES_LIBRARY_DIR: "/nonexistent/cheeses/vault/path/xyz",
+        CHEESES_LIBRARY_REGISTRY_PATH: isolatedRegistry,
+      }),
+    ).toThrowError(CheesesError);
+
     const regularFile = path.join(vault.realDir, "not-a-dir.md");
     fs.writeFileSync(regularFile, "hello", "utf8");
-    expect(() => loadServerConfig({ CHEESES_LIBRARY_DIR: regularFile })).toThrowError(CheesesError);
+    expect(() =>
+      loadServerConfig({
+        CHEESES_LIBRARY_DIR: regularFile,
+        CHEESES_LIBRARY_REGISTRY_PATH: isolatedRegistry,
+      }),
+    ).toThrowError(CheesesError);
 
-    const validCfg = loadServerConfig({ CHEESES_LIBRARY_DIR: vault.realDir });
+    // Valid dir on loopback defaults to disabled_local_only with welcomeMode=false
+    const validCfg = loadServerConfig({
+      CHEESES_LIBRARY_DIR: vault.realDir,
+      CHEESES_LIBRARY_REGISTRY_PATH: isolatedRegistry,
+    });
+    expect(validCfg.welcomeMode).toBe(false);
+    expect(validCfg.authMode).toBe("disabled_local_only");
     expect(validCfg.libraryRealDir).toBe(vault.realDir);
     expect(validCfg.host).toBe("127.0.0.1");
     expect(validCfg.port).toBe(3100);

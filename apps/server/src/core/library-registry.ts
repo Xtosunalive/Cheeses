@@ -11,6 +11,11 @@ import {
 } from "@cheeses/shared";
 import writeFileAtomic from "write-file-atomic";
 import { chmod0600BestEffort } from "./fs-retry.js";
+import {
+  isSameCanonicalPath,
+  isSameOrNestedPath,
+  validateLibraryDirectory,
+} from "./library-path-validator.js";
 
 /**
  * 解析多库注册表默认存储路径（v3.4）：
@@ -23,102 +28,6 @@ export function resolveDefaultRegistryPath(env: NodeJS.ProcessEnv = process.env)
     return override;
   }
   return path.join(os.homedir(), ".cheeses", "libraries.json");
-}
-
-function normalizeForComparison(targetPath: string): string {
-  const resolved = path.resolve(targetPath);
-  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
-}
-
-function isSubPath(parentPath: string, childPath: string): boolean {
-  const rel = path.relative(parentPath, childPath);
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
-}
-
-/**
- * 跨平台判定两个规范化路径是否完全重合或存在父子嵌套重叠（win32 大小写不敏感）。
- */
-function isSameOrNestedPath(pathA: string, pathB: string): boolean {
-  const normA = normalizeForComparison(pathA);
-  const normB = normalizeForComparison(pathB);
-  return normA === normB || isSubPath(normA, normB) || isSubPath(normB, normA);
-}
-
-function isSameCanonicalPath(pathA: string, pathB: string): boolean {
-  return normalizeForComparison(pathA) === normalizeForComparison(pathB);
-}
-
-function getErrnoCode(err: unknown): string | undefined {
-  return err && typeof err === "object" && "code" in err
-    ? String((err as { code?: unknown }).code)
-    : undefined;
-}
-
-/**
- * 校验并规范化知识库目录路径：
- * 1. 先拦截空字节与 `..` 遍历段（403 PATH_FORBIDDEN）；
- * 2. 核验目录存在且可读可写（不存在/非目录 -> 422 VALIDATION_ERROR；无权限 -> 403 PATH_FORBIDDEN）；
- * 3. `fs.realpathSync` 消解符号链接为唯一物理路径。
- */
-function validateLibraryDirectory(rawPath: string): string {
-  if (rawPath.includes("\0")) {
-    throw new CheesesError(403, "PATH_FORBIDDEN", "知识库路径不合法，已被安全拦截。");
-  }
-  const trimmed = rawPath.trim();
-  if (trimmed.length === 0) {
-    throw new CheesesError(422, "VALIDATION_ERROR", "知识库目录路径不能为空。");
-  }
-  const segments = trimmed.split(/[/\\]+/);
-  if (segments.includes("..")) {
-    throw new CheesesError(403, "PATH_FORBIDDEN", "知识库路径不合法，已被安全拦截。");
-  }
-
-  let stat: fs.Stats;
-  try {
-    stat = fs.statSync(trimmed);
-  } catch (err) {
-    const code = getErrnoCode(err);
-    if (code === "EACCES" || code === "EPERM") {
-      throw new CheesesError(403, "PATH_FORBIDDEN", "目标目录无访问权限，无法挂载知识库。", {
-        cause: err,
-      });
-    }
-    throw new CheesesError(422, "VALIDATION_ERROR", "目标目录不存在或不是有效目录。", {
-      cause: err,
-    });
-  }
-
-  if (!stat.isDirectory()) {
-    throw new CheesesError(422, "VALIDATION_ERROR", "目标目录不存在或不是有效目录。");
-  }
-
-  try {
-    fs.accessSync(trimmed, fs.constants.R_OK | fs.constants.W_OK);
-  } catch (err) {
-    const code = getErrnoCode(err);
-    if (code === "EACCES" || code === "EPERM") {
-      throw new CheesesError(403, "PATH_FORBIDDEN", "目标目录无读写权限，无法挂载知识库。", {
-        cause: err,
-      });
-    }
-    throw new CheesesError(422, "VALIDATION_ERROR", "目标目录不存在或不是有效目录。", {
-      cause: err,
-    });
-  }
-
-  try {
-    return fs.realpathSync(trimmed);
-  } catch (err) {
-    const code = getErrnoCode(err);
-    if (code === "EACCES" || code === "EPERM") {
-      throw new CheesesError(403, "PATH_FORBIDDEN", "目标目录无访问权限，无法挂载知识库。", {
-        cause: err,
-      });
-    }
-    throw new CheesesError(422, "VALIDATION_ERROR", "目标目录不存在或不是有效目录。", {
-      cause: err,
-    });
-  }
 }
 
 /**
@@ -157,6 +66,56 @@ export class LibraryRegistry {
   getLibraryById(id: string): LibraryEntry | undefined {
     const found = this.state.libraries.find((lib) => lib.id === id);
     return found ? { ...found } : undefined;
+  }
+
+  findDemoLibrary(): LibraryEntry | undefined {
+    const found = this.state.libraries.find((lib) => lib.is_demo === true);
+    return found ? { ...found } : undefined;
+  }
+
+  /**
+   * 登记或原子更新隔离沙盒示例库条目（v3.16）：
+   * 仅更新/新增 `is_demo: true` 条目并置为激活态，返回旧沙盒路径供关闭旧运行态后安全清理。
+   */
+  upsertDemoLibrary(
+    rootPath: string,
+    displayName: string,
+    preferredId?: string,
+  ): { readonly entry: LibraryEntry; readonly previousRootPath: string | null } {
+    const realPath = validateLibraryDirectory(rootPath);
+    const existingIdx = this.state.libraries.findIndex((lib) => lib.is_demo === true);
+    const existing = existingIdx >= 0 ? this.state.libraries[existingIdx]! : null;
+    for (const other of this.state.libraries) {
+      if (existing && other.id === existing.id) continue;
+      if (isSameOrNestedPath(realPath, other.root_path)) {
+        throw new CheesesError(
+          409,
+          "LIBRARY_CONFLICT",
+          "示例库沙盒路径与已登记的知识库路径存在重叠，已拒绝挂载。",
+        );
+      }
+    }
+
+    const entry: LibraryEntry = {
+      id: existing?.id ?? preferredId ?? crypto.randomUUID(),
+      display_name: displayName.trim().slice(0, 80) || "示例笔记",
+      root_path: realPath,
+      last_opened_at: new Date().toISOString(),
+      is_demo: true,
+    };
+
+    const nextLibraries =
+      existingIdx >= 0
+        ? this.state.libraries.map((lib, idx) => (idx === existingIdx ? entry : lib))
+        : [...this.state.libraries, entry];
+    this.persist({
+      active_library_id: entry.id,
+      libraries: nextLibraries,
+    });
+    return {
+      entry: { ...entry },
+      previousRootPath: existing && existing.root_path !== realPath ? existing.root_path : null,
+    };
   }
 
   findByRootPath(rawOrRealPath: string): LibraryEntry | undefined {

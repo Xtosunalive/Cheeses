@@ -19,6 +19,7 @@ function resolveSearchShortcutLabel(): string {
 export interface AppTopBarProps {
   libraryName?: string;
   onLibrarySwitched?: () => void;
+  manageLibrariesRequest?: number;
   breadcrumbs: BreadcrumbItem[];
   sidebarCollapsed?: boolean;
   onToggleSidebar?: () => void;
@@ -103,6 +104,7 @@ export function AppTopBar(props: AppTopBarProps) {
         <LibrarySwitcher
           libraryName={props.libraryName}
           onLibrarySwitched={props.onLibrarySwitched}
+          manageOpenRequest={props.manageLibrariesRequest}
         />
         <nav aria-label="面包屑导航" className="min-w-0 overflow-hidden" data-testid="breadcrumbs">
           <Breadcrumb items={antBreadcrumbItems} />

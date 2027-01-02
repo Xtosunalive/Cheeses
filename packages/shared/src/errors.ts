@@ -43,6 +43,8 @@ export const ErrorCodeSchema = z.enum([
   // --- v3.4 M31 新增（ADR-109：本机库清单去重、父子嵌套或当前库状态冲突 409） ---
   "LIBRARY_CONFLICT",
   "ACTIVE_LIBRARY_CHANGED",
+  // --- v3.16 W1 新增（ADR-136：无库冷启动 Welcome 模式拦截未选库请求 503） ---
+  "LIBRARY_NOT_SELECTED",
   // --- v3.7 W2 新增（ADR-118/119：历史证据晚到写入、定位回读与采集补缺，契约 06 §证据留存） ---
   "EVIDENCE_RUNTIME_CLOSED",
   "EVIDENCE_RANGE_INVALID",

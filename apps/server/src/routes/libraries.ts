@@ -31,6 +31,11 @@ export function createLibraryRoutes(libraryControl: LibraryControlService) {
       const res = await libraryControl.register(body);
       return c.json(res, 201);
     })
+    .post(API_PATHS.LIBRARY_DEMO, async (c) => {
+      requireOwner(c.get("auth"));
+      const res = await libraryControl.mountDemo();
+      return c.json(res, 200);
+    })
     .post(API_PATHS.LIBRARY_SWITCH, async (c) => {
       requireOwner(c.get("auth"));
       const id = requireLibraryId(c.req.param("id"));

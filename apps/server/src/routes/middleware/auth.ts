@@ -2,6 +2,7 @@ import {
   API_PATHS,
   type AuthContext,
   CheesesError,
+  LOCAL_OWNER_AUTH_CONTEXT,
   assertWriteRole,
   isOwnerAuth,
 } from "@cheeses/shared";
@@ -132,15 +133,31 @@ export function requireOwner(auth: AuthContext | undefined): AuthContext {
   return auth;
 }
 
+export interface AuthMiddlewareOptions {
+  /** 无库冷启动 Welcome 模式（无 collab.sqlite 时仅按回环+禁代理头校验并注入本机 Owner）。 */
+  readonly isWelcomeMode?: () => boolean;
+}
+
 /**
- * v2.0 认证与粗粒度 Owner 门禁中间件（M15 / 契约 07 §4.2）：
+ * v2.0 认证与粗粒度 Owner 门禁中间件（M15 / 契约 07 §4.2 / v3.16 Welcome 门禁顺序）：
+ * - Welcome 态先校验回环 Host/Origin 与禁代理头，无 collab.sqlite 时注入本机 Owner；
  * - `/mcp` 由 MCP 网关门自行校验 Origin/Host + Bearer；
  * - `disabled_local_only` 强验回环并严禁代理头（`403`）；
  * - `required` 模式下除公开认证入口外一律要求有效登录态（`401`）；
  * - 对系统配置、知识域、组织、备份与审计链校验入口执行 M15 粗粒度 Owner 门（`403`）。
  */
-export function createAuthMiddleware(authStack: AuthStack): MiddlewareHandler<AppEnv> {
+export function createAuthMiddleware(
+  authStack: AuthStack,
+  options?: AuthMiddlewareOptions,
+): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
+    if (options?.isWelcomeMode?.()) {
+      assertLoopbackAndNoProxyHeaders((name) => c.req.header(name));
+      c.set("auth", LOCAL_OWNER_AUTH_CONTEXT);
+      await next();
+      return;
+    }
+
     const reqPath = c.req.path;
     if (isMcpHttpEndpoint(reqPath)) {
       await next();

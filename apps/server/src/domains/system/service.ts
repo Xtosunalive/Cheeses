@@ -15,6 +15,8 @@ export class SystemService {
   private readonly watcherEnabledProvider: () => boolean;
   /** 审计保留天数提供方（契约 06 §5.3：启动时按保留期触发过期清理）。 */
   private readonly auditRetentionDaysProvider?: () => number;
+  /** 示例库标识提供方（v3.16：读取当前激活库是否 `is_demo`）。 */
+  private readonly isDemoProvider?: () => boolean;
 
   constructor(
     store: ReadModelStore,
@@ -22,12 +24,14 @@ export class SystemService {
     documents: DocumentService,
     watcherEnabledProvider: () => boolean,
     auditRetentionDaysProvider?: () => number,
+    isDemoProvider?: () => boolean,
   ) {
     this.store = store;
     this.command = command;
     this.documents = documents;
     this.watcherEnabledProvider = watcherEnabledProvider;
     this.auditRetentionDaysProvider = auditRetentionDaysProvider;
+    this.isDemoProvider = isDemoProvider;
   }
 
   /**
@@ -94,6 +98,8 @@ export class SystemService {
       },
       recent_sync_events: this.store.listRecentSyncLogs(SYNC_LOGS_DEFAULT_LIMIT),
       load_error: meta.loadError,
+      welcome_mode: false,
+      is_demo: this.isDemoProvider?.() ?? false,
     };
   }
 
