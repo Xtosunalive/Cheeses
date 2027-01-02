@@ -100,6 +100,7 @@ export function useMcpReturnFlow({
           accountId,
           libraryId,
           libraryGeneration: effectiveGeneration,
+          ...(target.mode ? { mode: target.mode } : {}),
           queryInput: target.queryInput,
           submittedQuery: target.submittedQuery,
           detailLevel: target.detailLevel,

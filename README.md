@@ -40,7 +40,7 @@
 
 ### Windows 10/11 一键启动
 
-- 双击 `scripts\start-windows.cmd`（按提示选目录或留空进欢迎页，自动构建并启动单端口服务打开浏览器）；
+- 双击 `scripts\start-windows.cmd`（自动检测构建并启动单端口服务打开浏览器；未配置目录时直接进入欢迎页选目录或体验示例笔记）；
 - 或在 PowerShell 指定目录：
 
 ```powershell

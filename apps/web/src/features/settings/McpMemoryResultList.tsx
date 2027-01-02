@@ -9,6 +9,13 @@ export interface McpMemoryResultListProps {
   readonly error: unknown;
   readonly onRetry: () => void;
   readonly onOpenDocument?: (card: McpMemoryEvidenceCard) => void;
+  readonly focusedCardKey?: string | null;
+}
+
+export function buildMemoryCardKey(
+  card: Pick<McpMemoryEvidenceCard, "recall_route" | "document_id" | "start_line" | "end_line">,
+): string {
+  return `${card.recall_route}:${card.document_id}:${card.start_line}-${card.end_line}`;
 }
 
 const ROUTE_LABEL: Record<McpMemoryEvidenceCard["recall_route"], string> = {
@@ -26,9 +33,13 @@ function formatLineLocator(card: McpMemoryEvidenceCard): string {
 
 function MemoryEvidenceCardItem({
   card,
+  cardKey,
+  focused,
   onOpenDocument,
 }: {
   readonly card: McpMemoryEvidenceCard;
+  readonly cardKey: string;
+  readonly focused: boolean;
   readonly onOpenDocument?: (card: McpMemoryEvidenceCard) => void;
 }) {
   const { token } = theme.useToken();
@@ -40,9 +51,10 @@ function MemoryEvidenceCardItem({
       size="small"
       style={{
         background: token.colorBgContainer,
-        borderColor: token.colorBorderSecondary,
+        borderColor: focused ? token.colorPrimary : token.colorBorderSecondary,
       }}
       data-testid={`mcp-memory-item-${card.document_id}-${card.start_line}`}
+      data-focused={focused ? "true" : undefined}
     >
       <div className="space-y-1.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -58,6 +70,7 @@ function MemoryEvidenceCardItem({
                 onClick={() => onOpenDocument(card)}
                 className="cursor-pointer truncate border-0 bg-transparent p-0 text-left font-medium text-inherit hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
                 data-testid={`mcp-memory-open-${card.document_id}-${card.start_line}`}
+                data-memory-open-key={cardKey}
               >
                 {card.relative_path}
               </button>
@@ -108,6 +121,7 @@ export function McpMemoryResultList({
   error,
   onRetry,
   onOpenDocument,
+  focusedCardKey,
 }: McpMemoryResultListProps) {
   return (
     <div className="space-y-2" data-testid="mcp-memory-result-list">
@@ -155,13 +169,18 @@ export function McpMemoryResultList({
                 结果已截断，当前展示 {result.items.length} / {result.total}
               </Typography.Text>
             ) : null}
-            {result.items.map((card, index) => (
-              <MemoryEvidenceCardItem
-                key={`${card.recall_route}-${card.document_id}-${card.start_line}-${index}`}
-                card={card}
-                onOpenDocument={onOpenDocument}
-              />
-            ))}
+            {result.items.map((card) => {
+              const cardKey = buildMemoryCardKey(card);
+              return (
+                <MemoryEvidenceCardItem
+                  key={`${cardKey}:${card.concept_id ?? ""}:${card.locator}`}
+                  card={card}
+                  cardKey={cardKey}
+                  focused={focusedCardKey === cardKey}
+                  onOpenDocument={onOpenDocument}
+                />
+              );
+            })}
           </div>
         )
       ) : null}

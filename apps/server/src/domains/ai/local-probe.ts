@@ -21,10 +21,13 @@ export interface ProbeLocalModelsOptions {
 function resolveLoopbackPort(
   raw: string | undefined,
   defaultPort: number,
+  blockPrivate: boolean,
 ): { readonly enabled: boolean; readonly port: number } {
-  if (raw === "0") return { enabled: false, port: defaultPort };
-  if (raw !== undefined && /^\d+$/.test(raw)) {
-    const parsed = Number(raw);
+  if (blockPrivate) return { enabled: false, port: defaultPort };
+  const trimmed = raw?.trim();
+  if (trimmed === "0") return { enabled: false, port: defaultPort };
+  if (trimmed !== undefined && /^\d+$/.test(trimmed)) {
+    const parsed = Number(trimmed);
     if (parsed >= 1 && parsed <= 65535) return { enabled: true, port: parsed };
   }
   return { enabled: true, port: defaultPort };
@@ -155,8 +158,17 @@ export async function probeLocalModels(
 ): Promise<LocalModelProbeResponse> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const env = options.env ?? process.env;
-  const ollamaPort = resolveLoopbackPort(env.CHEESES_LOCAL_OLLAMA_PORT, DEFAULT_OLLAMA_PORT);
-  const lmPort = resolveLoopbackPort(env.CHEESES_LOCAL_LMSTUDIO_PORT, DEFAULT_LMSTUDIO_PORT);
+  const blockPrivate = env.CHEESES_BLOCK_PRIVATE_AI_ENDPOINTS?.trim().toLowerCase() === "true";
+  const ollamaPort = resolveLoopbackPort(
+    env.CHEESES_LOCAL_OLLAMA_PORT,
+    DEFAULT_OLLAMA_PORT,
+    blockPrivate,
+  );
+  const lmPort = resolveLoopbackPort(
+    env.CHEESES_LOCAL_LMSTUDIO_PORT,
+    DEFAULT_LMSTUDIO_PORT,
+    blockPrivate,
+  );
   const results = await Promise.all([
     probeSingleProvider("ollama", ollamaPort, "/api/tags", fetchImpl),
     probeSingleProvider("lmstudio", lmPort, "/v1/models", fetchImpl),

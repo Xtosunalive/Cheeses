@@ -342,11 +342,58 @@ describe("v3.16 W3 MCP 30s onboarding slice", () => {
     await user.click(screen.getByTestId("mcp-memory-open-doc-1-12"));
     expect(onOpenPassageDocument).toHaveBeenCalledWith(
       expect.objectContaining({
+        mode: "all",
         documentId: "doc-1",
         startLine: 12,
         endLine: 20,
+        passageId: "concept:doc-1:12-20",
       }),
     );
+  });
+
+  it("restores all mode, re-queries preview-memory, and restores scroll & focus on return snapshot", async () => {
+    const onReturnConsumed = vi.fn();
+    render(
+      <Harness>
+        <div data-testid="settings-content-scroll" style={{ height: 240, overflowY: "auto" }}>
+          <McpPreviewQueryCard
+            pendingReturnSnapshot={{
+              accountId: "acc-1",
+              libraryId: "lib-1",
+              libraryGeneration: 1,
+              mode: "all",
+              documentId: "doc-1",
+              startLine: 12,
+              queryInput: "Redis 草稿词",
+              submittedQuery: "Redis 雪崩",
+              detailLevel: "l1",
+              scrollTop: 180,
+              targetPassageId: "concept:doc-1:12-20",
+            }}
+            onReturnConsumed={onReturnConsumed}
+            onOpenPassageDocument={vi.fn()}
+          />
+        </div>
+      </Harness>,
+    );
+
+    await waitFor(() =>
+      expect(v38ApiClient.previewMcpMemory).toHaveBeenCalledWith(
+        { query: "Redis 雪崩", limit: 10 },
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      ),
+    );
+    expect(v38ApiClient.previewMcpQuery).not.toHaveBeenCalled();
+    expect(onReturnConsumed).toHaveBeenCalledTimes(1);
+    const modeSwitch = screen.getByTestId("mcp-test-mode-switch");
+    expect(modeSwitch.querySelector(".ant-segmented-item-selected")?.textContent).toBe("全部");
+    expect((screen.getByTestId("mcp-preview-query-input") as HTMLInputElement).value).toBe(
+      "Redis 草稿词",
+    );
+    const focusedCard = await screen.findByTestId("mcp-memory-item-doc-1-12");
+    expect(focusedCard.getAttribute("data-focused")).toBe("true");
+    expect(document.activeElement).toBe(screen.getByTestId("mcp-memory-open-doc-1-12"));
+    expect(screen.getByTestId("settings-content-scroll").scrollTop).toBe(180);
   });
 
   it("switches to passage mode automatically when pendingReturnSnapshot is provided", async () => {

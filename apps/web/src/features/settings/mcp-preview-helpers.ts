@@ -5,6 +5,7 @@ import type {
   GetAccessPolicyResponse,
   GetSettingsResponse,
   McpPreviewQueryResponse,
+  McpSearchMemoryOutput,
   PassageSearchDegradedReason,
 } from "@cheeses/shared";
 import type { useQueryClient } from "@tanstack/react-query";
@@ -18,6 +19,8 @@ import {
   useEffect,
   useRef,
 } from "react";
+import { buildMemoryCardKey } from "./McpMemoryResultList";
+import type { McpReturnSnapshot } from "./mcp-return-state-pure";
 
 export type TestMode = "all" | "passage" | "concept";
 export const DEGRADED_WARNING_REASONS = new Set<PassageSearchDegradedReason>([
@@ -206,4 +209,141 @@ export function useGuardedRunner(
     [setLoading, setError],
   );
   return { abortRef, cancelPending, runGuarded };
+}
+
+export type PreviewRestoreTarget = {
+  mode: "all" | "passage";
+  scrollTop: number;
+  targetPassageId: string;
+};
+
+function focusRestoredPreviewTarget(restore: PreviewRestoreTarget, hit: boolean): void {
+  const scrollEl = document.querySelector<HTMLElement>('[data-testid="settings-content-scroll"]');
+  if (scrollEl) scrollEl.scrollTop = restore.scrollTop;
+  if (!hit) {
+    document.querySelector<HTMLElement>('[data-testid="mcp-preview-query-card"]')?.focus({
+      preventScroll: true,
+    });
+    return;
+  }
+  const el =
+    restore.mode === "all"
+      ? Array.from(document.querySelectorAll<HTMLElement>("[data-memory-open-key]")).find(
+          (node) => node.dataset.memoryOpenKey === restore.targetPassageId,
+        )
+      : document.querySelector<HTMLElement>(
+          `[data-testid="mcp-preview-open-${restore.targetPassageId}"]`,
+        );
+  (el ?? document.querySelector<HTMLElement>('[data-testid="mcp-preview-query-card"]'))?.focus({
+    preventScroll: true,
+  });
+}
+
+export function useMcpPreviewReturnRestore(params: {
+  readonly snap: McpReturnSnapshot | null | undefined;
+  readonly policyReady: boolean;
+  readonly policyError: unknown;
+  readonly isPolicyError: boolean;
+  readonly memoryResult: McpSearchMemoryOutput | null;
+  readonly passageResult: McpPreviewQueryResponse | null;
+  readonly pendingRestoreScrollRef: MutableRefObject<PreviewRestoreTarget | null>;
+  readonly onReturnConsumed?: () => void;
+  readonly resetPreviewState: () => void;
+  readonly clearResults: () => void;
+  readonly applyRestoredQuery: (
+    mode: "all" | "passage",
+    input: string,
+    level: ContextLayerDetailLevel,
+  ) => void;
+  readonly setError: (err: unknown) => void;
+  readonly setRestoredFocusId: (id: string | null) => void;
+  readonly runSearch: (
+    rawQuery: string,
+    level: ContextLayerDetailLevel,
+    targetMode: TestMode,
+  ) => void;
+}) {
+  const consumedSnapshotRef = useRef<McpReturnSnapshot | null>(null);
+  const {
+    snap,
+    policyReady,
+    policyError,
+    isPolicyError,
+    memoryResult,
+    passageResult,
+    pendingRestoreScrollRef,
+    onReturnConsumed,
+    resetPreviewState,
+    clearResults,
+    applyRestoredQuery,
+    setError,
+    setRestoredFocusId,
+    runSearch,
+  } = params;
+
+  const consumePendingReturn = useCallback(() => {
+    if (snap && consumedSnapshotRef.current !== snap) {
+      consumedSnapshotRef.current = snap;
+      onReturnConsumed?.();
+    }
+  }, [snap, onReturnConsumed]);
+
+  useEffect(() => {
+    if (!snap) {
+      consumedSnapshotRef.current = null;
+      return;
+    }
+    if (consumedSnapshotRef.current === snap || !policyReady) return;
+    const targetMode: "all" | "passage" = snap.mode ?? "passage";
+    if (isPolicyError) {
+      resetPreviewState();
+      applyRestoredQuery(targetMode, snap.queryInput, snap.detailLevel);
+      setError(policyError);
+      return;
+    }
+    consumedSnapshotRef.current = snap;
+    onReturnConsumed?.();
+    applyRestoredQuery(targetMode, snap.queryInput, snap.detailLevel);
+    clearResults();
+    pendingRestoreScrollRef.current = {
+      mode: targetMode,
+      scrollTop: snap.scrollTop,
+      targetPassageId: snap.targetPassageId,
+    };
+    runSearch(snap.submittedQuery, snap.detailLevel, targetMode);
+  }, [
+    snap,
+    policyReady,
+    isPolicyError,
+    policyError,
+    onReturnConsumed,
+    resetPreviewState,
+    clearResults,
+    applyRestoredQuery,
+    setError,
+    pendingRestoreScrollRef,
+    runSearch,
+  ]);
+
+  useEffect(() => {
+    const restore = pendingRestoreScrollRef.current;
+    if (!restore) return;
+    if (restore.mode === "all") {
+      if (!memoryResult) return;
+      pendingRestoreScrollRef.current = null;
+      const hit = memoryResult.items.some(
+        (card) => buildMemoryCardKey(card) === restore.targetPassageId,
+      );
+      setRestoredFocusId(hit ? restore.targetPassageId : null);
+      focusRestoredPreviewTarget(restore, hit);
+      return;
+    }
+    if (!passageResult) return;
+    pendingRestoreScrollRef.current = null;
+    const hit = passageResult.items.some((i) => i.passage_id === restore.targetPassageId);
+    setRestoredFocusId(hit ? restore.targetPassageId : null);
+    focusRestoredPreviewTarget(restore, hit);
+  }, [passageResult, memoryResult, pendingRestoreScrollRef, setRestoredFocusId]);
+
+  return { consumePendingReturn };
 }

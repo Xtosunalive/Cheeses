@@ -81,23 +81,22 @@ cheeses/
 ├── scripts/                             # start.sh / start-windows.ps1 一键启动 + workflow / check-reuse / pr 门禁
 ├── packages/shared/src/                 # Zod v4 共享契约（含 text-fallback / search / mcp-memory / ai 探测 Schema）
 ├── apps/server/src/
-│   ├── boot/                            # config / welcome-middleware / demo-library / swappable-services / library-runtime
-│   ├── core/                            # 【Rule 1 禁导 domains/*】auth-stack / policy / collab-sqlite* / vectors-sqlite* / command* / audit-chain
+│   ├── boot/                            # config / welcome-middleware / runtime-lifecycle / swappable-services / library-runtime
+│   ├── core/                            # 【Rule 1 禁导 domains/*】auth-stack / policy / demo-library* / collab-sqlite* / vectors-sqlite* / command* / audit-chain
 │   ├── domains/                         # 【Rule 5 门面隔离 + Rule 5c 域间无环】
 │   │   ├── passages/                    # 【Rule 3 禁写】混合原段检索、共同线索与问题文件
 │   │   ├── summary/                     # 【Rule 3 禁写】1A 按需即时生成 + 哈希缓存
 │   │   ├── ai/                          # 【Rule 3 禁写】model-config / llm-client / PiiGuard / local-probe（硬编码回环只读探测）/ Embedding 增量
 │   │   ├── mcp/                         # 【Rule 3 禁写】10 只读工具 / read-gate / passage-gate / memory-gate / token-registry
 │   │   ├── documents/                   # 扫描回调链、自然引用、文档详情
-│   │   ├── ontology/                    # 概念/域/关系 / evidence-freshness / pending-l0-prefill-pure
+│   │   ├── ontology/                    # 概念/域/关系 / evidence-freshness-pure / evidence-freshness-service / pending-l0-prefill-pure
 │   │   └── {org,governance,backup,discovery,search,system}/
 │   └── routes/                          # 薄 Hono 路由（≤200 行，全过 Rule 9 与 API_PATHS 声明即必挂）
 └── apps/web/src/                        # 【Rule 5/6/7】Cheeses Mono 前端壳层与工作区
     ├── AppWorkspace.tsx                 # 主工作区外壳（路由、切库隔离、未保存守卫、Welcome 切换）
     ├── lib/                             # antd-theme / api-client* / auth-context / use-library-activation / use-summary-at-line
-    ├── components/shell/                # AppSideNav / AppTopBar / MergedSubNavContext / WorkspaceRouteContent
+    ├── components/shell/                # WelcomePage / DemoLibraryBanner / AppSideNav / AppTopBar / MergedSubNavContext / WorkspaceRouteContent
     └── features/
-        ├── welcome/                     # WelcomePage / WelcomeProofPanel（无库非对称校样欢迎页）
         ├── search/                      # SearchWorkbenchView / SearchHomeEmptyState / SearchPassageCard
         ├── sources/                     # DocumentsView / DocumentDetailView / DocumentTreeSidebar / ConceptHoverCard
         ├── glossary/                    # GlossaryWorkspace / CreateConceptDialog / ConceptEmptyState / PendingConceptDetail

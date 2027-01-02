@@ -291,7 +291,11 @@ export class McpService {
 
   /** 综合记忆试查入口（Owner 预览；`scoped_domain_ids` 缺省沿用全局授权，`[]` 仅预览开放目录原段）。 */
   previewMemoryQuery(input: McpPreviewMemoryRequest): Promise<McpSearchMemoryOutput> {
-    const identity = { provider: "mcp_http", actor: "LocalOwner" } as const;
+    const identity = {
+      provider: "mcp_http",
+      actor: "LocalOwner",
+      token_id: "web-preview",
+    } as const;
     const queryInput = { query: input.query, limit: input.limit };
     if (input.scoped_domain_ids === undefined) {
       return this.memoryGate.searchMemory(identity, queryInput);

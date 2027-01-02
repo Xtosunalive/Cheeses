@@ -108,16 +108,30 @@ describe("probeLocalModels (AC-R9-18)", () => {
       return new Response(JSON.stringify({ models: [], data: [] }), { status: 200 });
     });
 
-    // '0' 禁用 Ollama，有效端口覆盖 LM Studio
+    // '0' 禁用 Ollama（含空白裁切），有效端口覆盖 LM Studio
     const res1 = await probeLocalModels({
       fetchImpl: fetchMock,
-      env: { CHEESES_LOCAL_OLLAMA_PORT: "0", CHEESES_LOCAL_LMSTUDIO_PORT: "23456" },
+      env: { CHEESES_LOCAL_OLLAMA_PORT: " 0 ", CHEESES_LOCAL_LMSTUDIO_PORT: " 23456 " },
     });
     expect(requestedUrls).toEqual(["http://127.0.0.1:23456/v1/models"]);
     expect(res1.providers).toEqual([
       { provider: "ollama", base_url: "http://127.0.0.1:11434/v1", reachable: false },
       { provider: "lmstudio", base_url: "http://127.0.0.1:23456/v1", reachable: true },
     ]);
+
+    // CHEESES_BLOCK_PRIVATE_AI_ENDPOINTS=true 时跳过回环探测，零网络请求
+    requestedUrls.length = 0;
+    const resBlocked = await probeLocalModels({
+      fetchImpl: fetchMock,
+      env: {
+        CHEESES_BLOCK_PRIVATE_AI_ENDPOINTS: "true",
+        CHEESES_LOCAL_OLLAMA_PORT: "11434",
+        CHEESES_LOCAL_LMSTUDIO_PORT: "1234",
+      },
+    });
+    expect(requestedUrls).toEqual([]);
+    expect(resBlocked.providers.every((p) => !p.reachable)).toBe(true);
+    expect(resBlocked.models).toEqual([]);
 
     // 非法端口值回退默认端口
     requestedUrls.length = 0;

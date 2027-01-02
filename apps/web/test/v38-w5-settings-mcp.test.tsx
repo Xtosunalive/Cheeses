@@ -531,6 +531,7 @@ describe("SPEC settings → MCP passage exposure & preview query (v3.8 W5 / UI-R
 
     expect(onOpenPassageDocument).toHaveBeenCalledTimes(1);
     expect(onOpenPassageDocument).toHaveBeenCalledWith({
+      mode: "passage",
       documentId: "doc-1",
       startLine: 14,
       endLine: 18,

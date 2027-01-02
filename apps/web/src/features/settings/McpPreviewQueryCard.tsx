@@ -10,23 +10,26 @@ import type {
 } from "@cheeses/shared";
 import { useIsMutating, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, ConfigProvider, Segmented, theme } from "antd";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { McpConceptCheckSection } from "./McpConceptCheckSection";
-import { McpMemoryResultList } from "./McpMemoryResultList";
+import { McpMemoryResultList, buildMemoryCardKey } from "./McpMemoryResultList";
 import { PreviewCardAlert, PreviewResultsBody } from "./McpPreviewResultList";
 import {
   DEGRADED_WARNING_REASONS,
   McpTestToolbar,
+  type PreviewRestoreTarget,
   type TestMode,
   resolvePassageEmptyDescription,
   serializeExposure,
   serializeIgnorePaths,
   useGuardedRunner,
+  useMcpPreviewReturnRestore,
   useResetPreviewOnScopeChange,
 } from "./mcp-preview-helpers";
 import type { McpReturnSnapshot } from "./mcp-return-state-pure";
 
 export interface McpOpenPassageTarget {
+  readonly mode?: "all" | "passage";
   readonly documentId: string;
   readonly startLine: number;
   readonly endLine: number;
@@ -45,8 +48,6 @@ export interface McpPreviewQueryCardProps {
   readonly onReturnConsumed?: () => void;
 }
 
-type RestoreTarget = { scrollTop: number; targetPassageId: string };
-
 function useMcpPreviewController(props: McpPreviewQueryCardProps) {
   const queryClient = useQueryClient();
   const [q, setQ] = useState({
@@ -61,8 +62,7 @@ function useMcpPreviewController(props: McpPreviewQueryCardProps) {
   const [conceptResult, setConceptResult] = useState<CheckAnswerableResponse | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [restoredFocusId, setRestoredFocusId] = useState<string | null>(null);
-  const pendingRestoreScrollRef = useRef<RestoreTarget | null>(null);
-  const consumedSnapshotRef = useRef<McpReturnSnapshot | null>(null);
+  const pendingRestoreScrollRef = useRef<PreviewRestoreTarget | null>(null);
   const isPolicySaving = useIsMutating({ mutationKey: ["mcp-access-policy-mutation"] }) > 0;
   const policyQ = useQuery({
     queryKey: queryKeys.accessPolicy,
@@ -107,7 +107,11 @@ function useMcpPreviewController(props: McpPreviewQueryCardProps) {
             setMemoryResult(res);
             props.onTestCompleted?.();
           },
-          () => setMemoryResult(null),
+          () => {
+            setMemoryResult(null);
+            pendingRestoreScrollRef.current = null;
+            setRestoredFocusId(null);
+          },
         );
         return;
       }
@@ -148,64 +152,35 @@ function useMcpPreviewController(props: McpPreviewQueryCardProps) {
     settingsQ.isFetchedAfterMount &&
     !settingsQ.isFetching &&
     !isPolicySaving;
-  const snap = props.pendingReturnSnapshot;
 
-  const consumePendingReturn = useCallback(() => {
-    if (snap && consumedSnapshotRef.current !== snap) {
-      consumedSnapshotRef.current = snap;
-      props.onReturnConsumed?.();
-    }
-  }, [snap, props.onReturnConsumed]);
-
-  useEffect(() => {
-    if (!snap) {
-      consumedSnapshotRef.current = null;
-      return;
-    }
-    if (consumedSnapshotRef.current === snap || !policyReady) return;
-    if (policyQ.isError) {
-      resetPreviewState();
-      setQ((prev) => ({
-        ...prev,
-        mode: "passage",
-        input: snap.queryInput,
-        level: snap.detailLevel,
-      }));
-      setError(policyQ.error);
-      return;
-    }
-    consumedSnapshotRef.current = snap;
-    props.onReturnConsumed?.();
-    setQ((prev) => ({ ...prev, mode: "passage", input: snap.queryInput, level: snap.detailLevel }));
+  const clearResults = useCallback(() => {
+    setMemoryResult(null);
     setPassageResult(null);
-    pendingRestoreScrollRef.current = {
-      scrollTop: snap.scrollTop,
-      targetPassageId: snap.targetPassageId,
-    };
-    runSearch(snap.submittedQuery, snap.detailLevel, "passage");
-  }, [
-    snap,
-    policyReady,
-    policyQ.isError,
-    policyQ.error,
-    props.onReturnConsumed,
-    resetPreviewState,
-    runSearch,
-  ]);
+  }, []);
 
-  useEffect(() => {
-    const restore = pendingRestoreScrollRef.current;
-    if (!passageResult || !restore) return;
-    pendingRestoreScrollRef.current = null;
-    const scrollEl = document.querySelector<HTMLElement>('[data-testid="settings-content-scroll"]');
-    if (scrollEl) scrollEl.scrollTop = restore.scrollTop;
-    const hit = passageResult.items.some((i) => i.passage_id === restore.targetPassageId);
-    setRestoredFocusId(hit ? restore.targetPassageId : null);
-    const selector = hit
-      ? `[data-testid="mcp-preview-open-${restore.targetPassageId}"]`
-      : '[data-testid="mcp-preview-query-card"]';
-    document.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
-  }, [passageResult]);
+  const applyRestoredQuery = useCallback(
+    (mode: "all" | "passage", input: string, level: ContextLayerDetailLevel) => {
+      setQ((prev) => ({ ...prev, mode, input, level }));
+    },
+    [],
+  );
+
+  const { consumePendingReturn } = useMcpPreviewReturnRestore({
+    snap: props.pendingReturnSnapshot,
+    policyReady,
+    policyError: policyQ.error,
+    isPolicyError: policyQ.isError,
+    memoryResult,
+    passageResult,
+    pendingRestoreScrollRef,
+    onReturnConsumed: props.onReturnConsumed,
+    resetPreviewState,
+    clearResults,
+    applyRestoredQuery,
+    setError,
+    setRestoredFocusId,
+    runSearch,
+  });
 
   return {
     ...q,
@@ -218,7 +193,8 @@ function useMcpPreviewController(props: McpPreviewQueryCardProps) {
     isPolicySaving,
     resetPreviewState,
     runSearch,
-    retryMemory: () => runSearch(q.submitted || q.input, q.level, "all"),
+    retryMemory: () =>
+      policyQ.isError ? void policyQ.refetch() : runSearch(q.submitted || q.input, q.level, "all"),
     retryPassage: () =>
       policyQ.isError
         ? void policyQ.refetch()
@@ -298,14 +274,16 @@ function McpPreviewQueryCardInner(props: McpPreviewQueryCardProps) {
             result={memoryResult}
             error={error}
             onRetry={c.retryMemory}
+            focusedCardKey={c.activeFocusedPassageId}
             onOpenDocument={
               props.onOpenPassageDocument
                 ? (card) =>
                     props.onOpenPassageDocument?.({
+                      mode: "all",
                       documentId: card.document_id,
                       startLine: card.start_line,
                       endLine: card.end_line,
-                      passageId: `${card.document_id}:${card.start_line}-${card.end_line}`,
+                      passageId: buildMemoryCardKey(card),
                       queryInput: input,
                       submittedQuery: submitted,
                       detailLevel: level,
@@ -332,6 +310,7 @@ function McpPreviewQueryCardInner(props: McpPreviewQueryCardProps) {
                   props.onOpenPassageDocument
                     ? (item) =>
                         props.onOpenPassageDocument?.({
+                          mode: "passage",
                           documentId: item.document_id,
                           startLine: item.start_line,
                           endLine: item.end_line,

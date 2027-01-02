@@ -59,7 +59,7 @@ export function McpPanel({
       if (item.status !== "active") return false;
       if (!item.expires_at) return true;
       const parsed = Date.parse(item.expires_at);
-      return Number.isNaN(parsed) || parsed > now;
+      return !Number.isNaN(parsed) && parsed > now;
     });
   }, [tokensQuery.data?.tokens]);
 
