@@ -1,7 +1,9 @@
 import { AppSideNav } from "@/components/shell/AppSideNav";
 import { AppTopBar, type BreadcrumbItem } from "@/components/shell/AppTopBar";
+import { DemoLibraryBanner } from "@/components/shell/DemoLibraryBanner";
 import { MergedSubNavHostProvider } from "@/components/shell/MergedSubNavContext";
 import { RemoteChangesNotifier } from "@/components/shell/RemoteChangesBanner";
+import { WelcomePage } from "@/components/shell/WelcomePage";
 import { WorkspaceRouteContent } from "@/components/shell/WorkspaceRouteContent";
 import { CreateConceptDialog } from "@/features/glossary/CreateConceptDialog";
 import { useGovernancePendingCount } from "@/features/governance";
@@ -29,7 +31,7 @@ import {
 } from "@/lib/unsaved-guard";
 import type { SystemStatusResponse } from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Alert, Layout } from "antd";
+import { Alert, Layout, Spin, theme } from "antd";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 function deriveSystemState(
@@ -48,6 +50,19 @@ function deriveSystemState(
     c && c.docs === 0 && c.concepts === 0 && c.pending_concepts === 0 && c.invalid_concepts === 0,
   );
   return { libraryName, loadErrorMessage, isEmptyLibrary };
+}
+
+function WorkspaceStatusLoading() {
+  const { token } = theme.useToken();
+  return (
+    <div
+      className="flex h-screen w-screen items-center justify-center"
+      style={{ background: token.colorBgLayout }}
+      data-testid="workspace-status-loading"
+    >
+      <Spin />
+    </div>
+  );
 }
 
 export function AppWorkspace({
@@ -74,6 +89,7 @@ export function AppWorkspace({
 
   useEffect(() => installBeforeUnloadGuard(), []);
   const [libraryGeneration, setLibraryGeneration] = useState(0);
+  const [manageLibrariesRequest, setManageLibrariesRequest] = useState(0);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [subNavHostEl, setSubNavHostEl] = useState<HTMLDivElement | null>(null);
   const [actionErrorBanner, setActionErrorBanner] = useState<string | null>(null);
@@ -96,7 +112,11 @@ export function AppWorkspace({
     queryKey: queryKeys.systemStatus,
     queryFn: apiClient.getSystemStatus,
   });
-  const governancePendingCount = useGovernancePendingCount();
+  const isWelcomeMode = statusQuery.data?.welcome_mode === true;
+  const isDemoLibrary = statusQuery.data?.is_demo === true;
+  const governancePendingCount = useGovernancePendingCount(
+    !statusQuery.isLoading && !isWelcomeMode,
+  );
   const rebuildMutation = useLibraryRebuild(setActionErrorBanner);
 
   const handleSelectSection = useCallback(
@@ -112,7 +132,7 @@ export function AppWorkspace({
     setActiveConceptTitle("");
     setActiveDocumentPath("");
     setActiveDomainName("");
-    rawNavigate({ view: "glossary" });
+    rawNavigate({ view: "search" });
   }, [mcpReturn, rawNavigate]);
 
   const breadcrumbs = useMemo<BreadcrumbItem[]>(
@@ -133,6 +153,20 @@ export function AppWorkspace({
     statusQuery.error,
   );
 
+  if (statusQuery.isLoading && !statusQuery.data && !statusQuery.isError) {
+    return <WorkspaceStatusLoading />;
+  }
+
+  if (isWelcomeMode) {
+    return (
+      <WelcomePage
+        isDark={resolvedDark}
+        onToggleTheme={onToggleTheme}
+        onActivated={handleLibrarySwitched}
+      />
+    );
+  }
+
   return (
     <MergedSubNavHostProvider hostEl={subNavHostEl} collapsed={sidebarCollapsed}>
       <Layout className="h-screen w-screen overflow-hidden">
@@ -142,15 +176,19 @@ export function AppWorkspace({
             onSelect={handleSelectSection}
             collapsed={sidebarCollapsed}
             resolvedDark={resolvedDark}
-            onBrandClick={() => navigate({ view: "glossary" })}
+            onBrandClick={() => navigate({ view: "search" })}
             governancePendingCount={governancePendingCount}
             onOpenGovernance={() => navigate({ view: "governance" })}
             onSubNavHostChange={setSubNavHostEl}
           />
           <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+            {isDemoLibrary ? (
+              <DemoLibraryBanner onSwitchToMyDir={() => setManageLibrariesRequest((n) => n + 1)} />
+            ) : null}
             <AppTopBar
               libraryName={libraryName || undefined}
               onLibrarySwitched={handleLibrarySwitched}
+              manageLibrariesRequest={manageLibrariesRequest}
               breadcrumbs={breadcrumbs}
               sidebarCollapsed={sidebarCollapsed}
               onToggleSidebar={() => setSidebarCollapsed((prev) => !prev)}
@@ -159,7 +197,9 @@ export function AppWorkspace({
               resolvedDark={resolvedDark}
               onToggleTheme={onToggleTheme}
             />
-            <RemoteChangesNotifier key={`remote-${libraryGeneration}`} />
+            {!statusQuery.isLoading && !isWelcomeMode ? (
+              <RemoteChangesNotifier key={`remote-${libraryGeneration}`} />
+            ) : null}
             {actionErrorBanner ? (
               <div className="shrink-0" data-testid="global-error-banner">
                 <Alert

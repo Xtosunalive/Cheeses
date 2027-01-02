@@ -2173,10 +2173,14 @@
       ],
       "protected_paths": [
         "apps/server/src/boot/shutdown.ts",
+        "apps/server/src/boot/runtime-lifecycle.ts",
         "apps/server/src/domains/system/service.ts",
         "apps/server/src/routes/libraries.ts",
         "apps/web/src/components/shell/LibrarySwitcher.tsx",
         "apps/server/src/core/library-registry.ts",
+        "apps/server/src/core/library-path-validator.ts",
+        "apps/server/src/core/demo-library.ts",
+        "apps/server/src/core/demo-library-templates.ts",
         "apps/server/src/domains/system/library-control.ts",
         "apps/server/src/app.ts",
         "apps/server/src/boot/library-runtime.ts",
@@ -2670,6 +2674,8 @@
       "protected_paths": [
         "apps/server/src/index.ts",
         "apps/server/src/boot/config.ts",
+        "apps/server/src/boot/config-pure.ts",
+        "apps/server/src/boot/welcome-middleware.ts",
         "apps/server/src/boot/swappable-services.ts"
       ],
       "tests": [

@@ -2,6 +2,7 @@ import {
   API_PATHS,
   type DeleteLibraryResponse,
   type ListLibrariesResponse,
+  type MountDemoLibraryResponse,
   type RegisterLibraryRequest,
   type RegisterLibraryResponse,
   type SwitchLibraryResponse,
@@ -55,6 +56,13 @@ export const librariesApiClient = {
   deleteLibrary(id: string): Promise<DeleteLibraryResponse> {
     return requestJson<DeleteLibraryResponse>(libraryByIdPath(id), {
       method: "DELETE",
+    });
+  },
+
+  /** POST /api/libraries/demo — 挂载并切换至内置示例笔记知识库。 */
+  mountDemoLibrary(): Promise<MountDemoLibraryResponse> {
+    return requestJson<MountDemoLibraryResponse>(API_PATHS.LIBRARY_DEMO, {
+      method: "POST",
     });
   },
 };

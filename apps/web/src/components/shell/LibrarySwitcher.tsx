@@ -1,15 +1,9 @@
 import { ManageLibrariesModal } from "@/components/shell/ManageLibrariesModal";
-import {
-  apiClient,
-  bumpLibraryGeneration,
-  getExpectedLibraryId,
-  setExpectedLibraryId,
-} from "@/lib/api-client";
-import { useOptionalAuth } from "@/lib/auth-context";
+import { apiClient, getExpectedLibraryId, setExpectedLibraryId } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
-import { toast } from "@/lib/toast";
 import { useUnsavedExitGuard } from "@/lib/unsaved-guard";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLibraryActivation } from "@/lib/use-library-activation";
+import { useQuery } from "@tanstack/react-query";
 import { Button, Dropdown, type MenuProps, Tooltip, Typography } from "antd";
 import { Check, ChevronDown, Settings2 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -17,6 +11,7 @@ import { useEffect, useState } from "react";
 export interface LibrarySwitcherProps {
   libraryName?: string;
   onLibrarySwitched?: () => void;
+  manageOpenRequest?: number;
 }
 
 const MANAGE_LIBRARIES_KEY = "__manage_libraries__";
@@ -24,16 +19,26 @@ const MANAGE_LIBRARIES_KEY = "__manage_libraries__";
 /**
  * 顶栏知识库切换器（下拉快速切库 + 管理知识库弹窗入口）：
  * - 切库前经由 `useUnsavedExitGuard().confirmLeaveThrough` 拦截未保存修改；
- * - 切库成功后递增代际计数、取消并清空旧库查询缓存，避免串库或晚到响应污染。
+ * - 切库成功后通过 `useLibraryActivation` 递增代际计数、清空旧库查询缓存并重拉认证态。
  */
-export function LibrarySwitcher({ libraryName, onLibrarySwitched }: LibrarySwitcherProps) {
-  const queryClient = useQueryClient();
-  const auth = useOptionalAuth();
+export function LibrarySwitcher({
+  libraryName,
+  onLibrarySwitched,
+  manageOpenRequest,
+}: LibrarySwitcherProps) {
   const { confirmLeaveThrough } = useUnsavedExitGuard();
 
   const [manageOpen, setManageOpen] = useState(false);
+  const [focusRegisterInput, setFocusRegisterInput] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
-  const [switchingId, setSwitchingId] = useState<string | null>(null);
+
+  const { switchingId, switchLibrary } = useLibraryActivation({
+    onActivated: () => {
+      setManageOpen(false);
+      setFocusRegisterInput(false);
+      onLibrarySwitched?.();
+    },
+  });
 
   const librariesQuery = useQuery({
     queryKey: queryKeys.libraries,
@@ -52,6 +57,13 @@ export function LibrarySwitcher({ libraryName, onLibrarySwitched }: LibrarySwitc
     }
   }, [activeId]);
 
+  useEffect(() => {
+    if (manageOpenRequest && manageOpenRequest > 0) {
+      setFocusRegisterInput(true);
+      setManageOpen(true);
+    }
+  }, [manageOpenRequest]);
+
   // 静态测试或无注册表数据时，延续原顶栏对默认库名 "cheeses" 的去重约定
   if (
     librariesQuery.data === undefined &&
@@ -60,32 +72,12 @@ export function LibrarySwitcher({ libraryName, onLibrarySwitched }: LibrarySwitc
     return null;
   }
 
-  const executeSwitch = async (id: string) => {
-    setSwitchingId(id);
-    try {
-      const res = await apiClient.switchLibrary(id);
-      setExpectedLibraryId(res.active_library_id);
-      bumpLibraryGeneration();
-      await queryClient.cancelQueries();
-      queryClient.clear();
-      // 切库后经 AuthProvider observer 立即重拉新库认证态，防清缓存后滞留主工作区吃 401。
-      await auth?.refetchStatus();
-      setManageOpen(false);
-      onLibrarySwitched?.();
-      toast.success(`已切换至知识库「${res.library.display_name}」`);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "切换知识库失败，请重试。");
-    } finally {
-      setSwitchingId(null);
-    }
-  };
-
   const handleRequestSwitch = (id: string) => {
     if (id === activeId || switchingId !== null) {
       return;
     }
     confirmLeaveThrough(() => {
-      void executeSwitch(id);
+      void switchLibrary(id);
     });
   };
 
@@ -122,6 +114,7 @@ export function LibrarySwitcher({ libraryName, onLibrarySwitched }: LibrarySwitc
 
   const handleMenuClick: MenuProps["onClick"] = ({ key }) => {
     if (key === MANAGE_LIBRARIES_KEY) {
+      setFocusRegisterInput(false);
       setManageOpen(true);
       return;
     }
@@ -164,10 +157,14 @@ export function LibrarySwitcher({ libraryName, onLibrarySwitched }: LibrarySwitc
 
       <ManageLibrariesModal
         open={manageOpen}
-        onClose={() => setManageOpen(false)}
+        onClose={() => {
+          setManageOpen(false);
+          setFocusRegisterInput(false);
+        }}
         onSwitchLibrary={handleRequestSwitch}
         onLibraryActivated={onLibrarySwitched}
         switchingId={switchingId}
+        focusRegisterInput={focusRegisterInput}
       />
     </>
   );

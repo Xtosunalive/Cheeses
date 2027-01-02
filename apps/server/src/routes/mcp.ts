@@ -145,13 +145,14 @@ export function createMcpRoutes(
   mcp: McpService,
   config?: Pick<ServerConfig, "mcpTrustedHosts" | "mcpTrustedOrigins">,
 ): Hono<AppEnv> {
-  const trusted = config
-    ? { hosts: config.mcpTrustedHosts, origins: config.mcpTrustedOrigins }
-    : deriveTrustedSets();
+  const resolveTrusted = () =>
+    config
+      ? { hosts: config.mcpTrustedHosts, origins: config.mcpTrustedOrigins }
+      : deriveTrustedSets();
   const app = new Hono<AppEnv>();
 
   app.post(API_PATHS.MCP_HTTP_ENDPOINT, async (c) => {
-    const identity = assertMcpGatewayPassed(c, mcp, trusted);
+    const identity = assertMcpGatewayPassed(c, mcp, resolveTrusted());
     // 经 @hono/node-server 原始 req/res 直交 SDK transport；响应已由 transport 写出。
     const raw = c.env as { incoming: IncomingMessage; outgoing: ServerResponse };
     await mcp.handleHttpRequest(raw.incoming, raw.outgoing, identity);
@@ -159,12 +160,12 @@ export function createMcpRoutes(
   });
 
   app.get(API_PATHS.MCP_CONNECTION_INFO, (c) => {
-    assertManagementCallerAllowed(c, mcp, trusted);
+    assertManagementCallerAllowed(c, mcp, resolveTrusted());
     return c.json(mcp.getConnectionInfo());
   });
 
   app.post(API_PATHS.MCP_TOKEN_ROTATE, (c) => {
-    assertManagementCallerAllowed(c, mcp, trusted);
+    assertManagementCallerAllowed(c, mcp, resolveTrusted());
     const auth = c.get("auth");
     return c.json(
       mcp.rotateToken(
@@ -174,7 +175,7 @@ export function createMcpRoutes(
   });
 
   app.post(API_PATHS.MCP_CHECK_ANSWERABLE, async (c) => {
-    assertManagementCallerAllowed(c, mcp, trusted);
+    assertManagementCallerAllowed(c, mcp, resolveTrusted());
     const input = await parseJsonBody(c, CheckAnswerableRequestSchema);
     return c.json(await mcp.checkAnswerableForWeb(input.question));
   });

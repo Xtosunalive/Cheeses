@@ -167,6 +167,8 @@ test.describe("v3.4 本机单活切库浏览器 E2E (AC-3 / AC-4 / AC-5)", () =>
 
     await page.getByTestId("library-switcher-trigger").click();
     await page.getByTestId(`library-option-${libBId}`).click();
+    await expect(page).toHaveURL(/#\/search$/, { timeout: 15_000 });
+    await navigateToView(page, "概念库");
     await expect(page.getByText("ConceptBetaVaultB").first()).toBeVisible({ timeout: 15_000 });
 
     // 释放旧库晚到响应，确认界面仍只展示库 B，不被库 A 污染
@@ -211,6 +213,8 @@ test.describe("v3.4 本机单活切库浏览器 E2E (AC-3 / AC-4 / AC-5)", () =>
     await page.getByTestId(`library-option-${libAId}`).click();
     await expect(page.getByRole("button", { name: "放弃修改并离开" })).toBeVisible();
     await page.getByRole("button", { name: "放弃修改并离开" }).click();
+    await expect(page).toHaveURL(/#\/search$/, { timeout: 15_000 });
+    await navigateToView(page, "概念库");
     await expect(page.getByText("ConceptAlphaVaultA").first()).toBeVisible({ timeout: 15_000 });
 
     // AC-5: 浅/深主题切换后检查切库下拉与管理弹窗均正常渲染且无报错
@@ -252,6 +256,8 @@ test.describe("v3.4 本机单活切库浏览器 E2E (AC-3 / AC-4 / AC-5)", () =>
       // Tab 2 切换到 Vault B（Vault B 已在首个用例中登记）
       await page2.getByTestId("library-switcher-trigger").click();
       await page2.getByText("Vault B").first().click();
+      await expect(page2).toHaveURL(/#\/search$/, { timeout: 15_000 });
+      await navigateToView(page2, "概念库");
       await expect(page2.getByText("ConceptBetaVaultB").first()).toBeVisible({ timeout: 15_000 });
 
       // 回到 Tab 1 点击保存：应被服务端 409 ACTIVE_LIBRARY_CHANGED 拦截，且表单草稿保留

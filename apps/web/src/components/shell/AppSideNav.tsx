@@ -158,7 +158,7 @@ export function AppSideNav({
       >
         <button
           type="button"
-          onClick={onBrandClick ?? (() => onSelect("glossary"))}
+          onClick={onBrandClick ?? (() => onSelect("search"))}
           aria-label="Cheeses 首页"
           data-testid="brand-home"
           className="flex min-w-0 cursor-pointer items-center gap-2 rounded-[6px] border-0 bg-transparent px-1 py-1 transition-opacity duration-150 hover:opacity-80"

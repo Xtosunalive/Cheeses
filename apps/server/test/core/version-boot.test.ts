@@ -223,32 +223,132 @@ describe("SPEC version-boot.test.ts (ontology_version rules, power-loss max self
     expect(store.getMeta().currentOntologyVersion).toBe(17);
   });
 
-  it("fails closed both in loadServerConfig and in real server process when CHEESES_LIBRARY_DIR is missing or invalid", async () => {
-    // Direct unit check
-    expect(() => loadServerConfig({})).toThrowError(CheesesError);
-    expect(() => loadServerConfig({ CHEESES_LIBRARY_DIR: "" })).toThrowError(CheesesError);
+  it("fails closed both in loadServerConfig and in real server process for invalid dir or required/proxy/non-loopback/requireLibrary without dir (AC-R15-05/AC-R7-12)", async () => {
+    const vault = createTempVault();
+    const isolatedRegistry = path.join(vault.realDir, "nonexistent-libraries.json");
+    const regularFile = path.join(vault.realDir, "not-a-dir.md");
+    fs.writeFileSync(regularFile, "hello", "utf8");
+    const nonexistentDir = path.join(os.tmpdir(), `cheeses-nonexistent-${Date.now()}`);
+
+    // Direct unit checks: explicit invalid CHEESES_LIBRARY_DIR -> CheesesError
     expect(() =>
-      loadServerConfig({ CHEESES_LIBRARY_DIR: path.join(os.tmpdir(), "no-such-cheeses-dir-xyz") }),
+      loadServerConfig({
+        CHEESES_LIBRARY_DIR: "   ",
+        CHEESES_LIBRARY_REGISTRY_PATH: isolatedRegistry,
+      }),
+    ).toThrowError(CheesesError);
+    expect(() =>
+      loadServerConfig({
+        CHEESES_LIBRARY_DIR: nonexistentDir,
+        CHEESES_LIBRARY_REGISTRY_PATH: isolatedRegistry,
+      }),
+    ).toThrowError(CheesesError);
+    expect(() =>
+      loadServerConfig({
+        CHEESES_LIBRARY_DIR: regularFile,
+        CHEESES_LIBRARY_REGISTRY_PATH: isolatedRegistry,
+      }),
     ).toThrowError(CheesesError);
 
-    // Real process boot fail-closed check (AC-R7-02)
-    const missingEnvExit = await spawnServerExpectExit({ CHEESES_LIBRARY_DIR: undefined });
-    expect(missingEnvExit.exitCode).not.toBe(0);
-    expect(missingEnvExit.output).toContain("CHEESES_LIBRARY_DIR");
+    // Direct unit checks: missing CHEESES_LIBRARY_DIR with required / non-loopback / trustProxy / requireLibrary
+    expect(() =>
+      loadServerConfig({
+        CHEESES_LIBRARY_REGISTRY_PATH: isolatedRegistry,
+        CHEESES_AUTH_MODE: "required",
+      }),
+    ).toThrowError(CheesesError);
+    expect(() =>
+      loadServerConfig({
+        CHEESES_LIBRARY_REGISTRY_PATH: isolatedRegistry,
+        HOST: "0.0.0.0",
+      }),
+    ).toThrowError(CheesesError);
+    expect(() =>
+      loadServerConfig({
+        CHEESES_LIBRARY_REGISTRY_PATH: isolatedRegistry,
+        CHEESES_TRUST_PROXY: "true",
+      }),
+    ).toThrowError(CheesesError);
+    expect(() =>
+      loadServerConfig(
+        { CHEESES_LIBRARY_REGISTRY_PATH: isolatedRegistry },
+        { requireLibrary: true },
+      ),
+    ).toThrowError(CheesesError);
 
-    const invalidDirExit = await spawnServerExpectExit({
-      CHEESES_LIBRARY_DIR: path.join(os.tmpdir(), `cheeses-nonexistent-${Date.now()}`),
-    });
-    expect(invalidDirExit.exitCode).not.toBe(0);
-  }, 30_000);
+    // Real process boot fail-closed checks (parallelized with isolated registries under os.tmpdir())
+    const [
+      whitespaceExit,
+      nonexistentExit,
+      regularFileExit,
+      requiredMissingExit,
+      lanMissingExit,
+      proxyMissingExit,
+    ] = await Promise.all([
+      spawnServerExpectExit({
+        CHEESES_LIBRARY_DIR: "   ",
+        CHEESES_LIBRARY_REGISTRY_PATH: path.join(vault.realDir, "reg-ws.json"),
+      }),
+      spawnServerExpectExit({
+        CHEESES_LIBRARY_DIR: nonexistentDir,
+        CHEESES_LIBRARY_REGISTRY_PATH: path.join(vault.realDir, "reg-ne.json"),
+      }),
+      spawnServerExpectExit({
+        CHEESES_LIBRARY_DIR: regularFile,
+        CHEESES_LIBRARY_REGISTRY_PATH: path.join(vault.realDir, "reg-file.json"),
+      }),
+      spawnServerExpectExit({
+        CHEESES_LIBRARY_DIR: undefined,
+        CHEESES_AUTH_MODE: "required",
+        CHEESES_LIBRARY_REGISTRY_PATH: path.join(vault.realDir, "reg-req.json"),
+      }),
+      spawnServerExpectExit({
+        CHEESES_LIBRARY_DIR: undefined,
+        HOST: "0.0.0.0",
+        CHEESES_LIBRARY_REGISTRY_PATH: path.join(vault.realDir, "reg-lan.json"),
+      }),
+      spawnServerExpectExit({
+        CHEESES_LIBRARY_DIR: undefined,
+        CHEESES_TRUST_PROXY: "true",
+        CHEESES_LIBRARY_REGISTRY_PATH: path.join(vault.realDir, "reg-proxy.json"),
+      }),
+    ]);
 
-  it("enforces loopback-only HOST in disabled_local_only mode and allows non-loopback in required mode", () => {
+    for (const res of [
+      whitespaceExit,
+      nonexistentExit,
+      regularFileExit,
+      requiredMissingExit,
+      lanMissingExit,
+      proxyMissingExit,
+    ]) {
+      expect(res.exitCode).not.toBe(0);
+    }
+    expect(requiredMissingExit.output).toContain("CHEESES_LIBRARY_DIR");
+    expect(lanMissingExit.output).toContain("CHEESES_LIBRARY_DIR");
+    expect(proxyMissingExit.output).toContain("CHEESES_LIBRARY_DIR");
+  }, 60_000);
+
+  it("enforces loopback-only HOST & no-proxy in disabled_local_only and derives default authMode by HOST/trustProxy", () => {
     const vault = createTempVault();
+    const isolatedRegistry = path.join(vault.realDir, "nonexistent-libraries.json");
 
-    // Allowed loopback hosts in disabled_local_only
+    // Loopback default without CHEESES_AUTH_MODE -> disabled_local_only
+    for (const loopbackHost of [undefined, "127.0.0.1", "localhost", "::1"]) {
+      const cfg = loadServerConfig({
+        CHEESES_LIBRARY_DIR: vault.realDir,
+        CHEESES_LIBRARY_REGISTRY_PATH: isolatedRegistry,
+        ...(loopbackHost ? { HOST: loopbackHost } : {}),
+      });
+      expect(cfg.authMode).toBe("disabled_local_only");
+      expect(cfg.host).toBe(loopbackHost ?? "127.0.0.1");
+    }
+
+    // Allowed loopback hosts in explicit disabled_local_only
     for (const allowed of [undefined, "127.0.0.1", "localhost", "::1"]) {
       const cfg = loadServerConfig({
         CHEESES_LIBRARY_DIR: vault.realDir,
+        CHEESES_LIBRARY_REGISTRY_PATH: isolatedRegistry,
         CHEESES_AUTH_MODE: "disabled_local_only",
         ...(allowed ? { HOST: allowed } : {}),
       });
@@ -260,18 +360,39 @@ describe("SPEC version-boot.test.ts (ontology_version rules, power-loss max self
       expect(() =>
         loadServerConfig({
           CHEESES_LIBRARY_DIR: vault.realDir,
+          CHEESES_LIBRARY_REGISTRY_PATH: isolatedRegistry,
           CHEESES_AUTH_MODE: "disabled_local_only",
           HOST: forbidden,
         }),
       ).toThrowError(CheesesError);
     }
 
-    // Default required mode allows non-loopback bind addresses
+    // CHEESES_TRUST_PROXY=true combined with disabled_local_only -> fail-closed CheesesError
+    expect(() =>
+      loadServerConfig({
+        CHEESES_LIBRARY_DIR: vault.realDir,
+        CHEESES_LIBRARY_REGISTRY_PATH: isolatedRegistry,
+        CHEESES_TRUST_PROXY: "true",
+        CHEESES_AUTH_MODE: "disabled_local_only",
+      }),
+    ).toThrowError(CheesesError);
+
+    // Non-loopback HOST without CHEESES_AUTH_MODE -> required
     const lanCfg = loadServerConfig({
       CHEESES_LIBRARY_DIR: vault.realDir,
+      CHEESES_LIBRARY_REGISTRY_PATH: isolatedRegistry,
       HOST: "0.0.0.0",
     });
     expect(lanCfg.authMode).toBe("required");
     expect(lanCfg.host).toBe("0.0.0.0");
+
+    // CHEESES_TRUST_PROXY=true without CHEESES_AUTH_MODE -> required
+    const proxyCfg = loadServerConfig({
+      CHEESES_LIBRARY_DIR: vault.realDir,
+      CHEESES_LIBRARY_REGISTRY_PATH: isolatedRegistry,
+      CHEESES_TRUST_PROXY: "true",
+    });
+    expect(proxyCfg.authMode).toBe("required");
+    expect(proxyCfg.trustProxy).toBe(true);
   });
 });

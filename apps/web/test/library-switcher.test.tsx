@@ -2,6 +2,7 @@
 import { LibrarySwitcher } from "@/components/shell/LibrarySwitcher";
 import { apiClient, getLibraryGeneration } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
+import { clearRecentDocs, getRecentDocIds, rememberRecentDoc } from "@/lib/recent-docs";
 import { ToastApiBinding } from "@/lib/toast";
 import { clearDirtySession, setDirtySession } from "@/lib/unsaved-guard";
 import type { ListLibrariesResponse } from "@cheeses/shared";
@@ -72,6 +73,7 @@ describe("LibrarySwitcher & ManageLibrariesModal", () => {
   beforeEach(() => {
     setupDomShims();
     clearDirtySession("test-concept");
+    clearRecentDocs();
     vi.mocked(apiClient.listLibraries).mockReset();
     vi.mocked(apiClient.listLibraries).mockResolvedValue(librariesPayload());
     vi.mocked(apiClient.registerLibrary).mockReset();
@@ -82,6 +84,7 @@ describe("LibrarySwitcher & ManageLibrariesModal", () => {
 
   afterEach(() => {
     clearDirtySession("test-concept");
+    clearRecentDocs();
     flushModalMotion();
     cleanup();
   });
@@ -98,6 +101,7 @@ describe("LibrarySwitcher & ManageLibrariesModal", () => {
     });
 
     const genBefore = getLibraryGeneration();
+    rememberRecentDoc("doc-stale");
     const { onLibrarySwitched } = renderSwitcher(client);
 
     const trigger = await screen.findByTestId("library-switcher-trigger");
@@ -116,6 +120,7 @@ describe("LibrarySwitcher & ManageLibrariesModal", () => {
       expect(onLibrarySwitched).toHaveBeenCalledTimes(1);
     });
     expect(getLibraryGeneration()).toBe(genBefore + 1);
+    expect(getRecentDocIds()).toEqual([]);
     expect(client.getQueryData(queryKeys.concepts())).toBeUndefined();
     expect(await screen.findByText("已切换至知识库「研究笔记」")).not.toBeNull();
   });
@@ -151,6 +156,7 @@ describe("LibrarySwitcher & ManageLibrariesModal", () => {
     const client = createInteractiveQueryClient();
     const clearSpy = vi.spyOn(client, "clear");
     const genBefore = getLibraryGeneration();
+    rememberRecentDoc("doc-keep");
 
     vi.mocked(apiClient.switchLibrary).mockRejectedValue(
       new Error("当前有正在运行的发现任务，请等待完成后再切换知识库"),
@@ -167,6 +173,7 @@ describe("LibrarySwitcher & ManageLibrariesModal", () => {
     expect(clearSpy).not.toHaveBeenCalled();
     expect(onLibrarySwitched).not.toHaveBeenCalled();
     expect(getLibraryGeneration()).toBe(genBefore);
+    expect(getRecentDocIds()).toEqual(["doc-keep"]);
   });
 
   it("ManageLibrariesModal supports error retry, register, inline rename, and Popconfirm unbind", async () => {
@@ -345,6 +352,7 @@ describe("LibrarySwitcher & ManageLibrariesModal", () => {
     const client = createInteractiveQueryClient();
     const clearSpy = vi.spyOn(client, "clear");
     const genBefore = getLibraryGeneration();
+    rememberRecentDoc("doc-stale-2");
 
     vi.mocked(apiClient.registerLibrary).mockResolvedValue({
       library: LIB_BETA,
@@ -366,6 +374,7 @@ describe("LibrarySwitcher & ManageLibrariesModal", () => {
       });
       expect(clearSpy).toHaveBeenCalled();
       expect(getLibraryGeneration()).toBe(genBefore + 1);
+      expect(getRecentDocIds()).toEqual([]);
       expect(onLibrarySwitched).toHaveBeenCalledTimes(1);
     });
   });

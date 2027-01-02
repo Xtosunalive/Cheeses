@@ -328,14 +328,18 @@ describe("chokidar 实时监听 (AC-R1-04 / EC-11)：≤2s 自动同步、同哈
       [
         "counts",
         "git_available",
+        "is_demo",
         "last_synced_at",
         "library_name",
         "load_error",
         "ontology_version",
         "recent_sync_events",
         "watcher_enabled",
+        "welcome_mode",
       ].sort(),
     );
+    expect(status.welcome_mode).toBe(false);
+    expect(status.is_demo).toBe(false);
     expect(status.watcher_enabled).toBe(false);
     expect(status.git_available).toBe(false);
     expect(status.last_synced_at).not.toBeNull();

@@ -74,5 +74,7 @@ export const SystemStatusResponseSchema = z.strictObject({
   counts: SystemStatusCountsSchema,
   recent_sync_events: z.array(SyncLogEntrySchema),
   load_error: z.string().nullable(),
+  welcome_mode: z.boolean().optional(),
+  is_demo: z.boolean().optional(),
 });
 export type SystemStatusResponse = z.infer<typeof SystemStatusResponseSchema>;

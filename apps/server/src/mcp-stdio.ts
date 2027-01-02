@@ -71,7 +71,7 @@ async function main(): Promise<void> {
   loadDotEnv();
   let config: ReturnType<typeof loadServerConfig>;
   try {
-    config = loadServerConfig();
+    config = loadServerConfig(process.env, { requireLibrary: true });
   } catch (err) {
     if (err instanceof CheesesError) {
       process.stderr.write(`[cheeses-mcp] 启动失败（${err.code}）：${err.message}\n`);

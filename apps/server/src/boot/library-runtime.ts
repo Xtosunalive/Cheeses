@@ -71,6 +71,8 @@ export interface LibraryRuntimeOptions {
   readonly libraryId?: string;
   /** 是否在开库前获取跨进程排他锁 `.cheeses/server.lock`（生产入口与切库默认开启）。 */
   readonly lockLibrary?: boolean;
+  /** 示例库标识提供方（v3.16：向 `GET /api/system/status` 透传 `is_demo`）。 */
+  readonly isDemoProvider?: () => boolean;
 }
 
 export interface ServerServices {
@@ -223,6 +225,7 @@ function buildLibraryRuntime(
     documents,
     () => watcher.isEnabled(),
     () => localSecurity.getAuditRetentionDays(),
+    options.isDemoProvider,
   );
   const security = new SecuritySettingsService(localSecurity, store);
   if (store instanceof SqliteFtsReadModelStore) {

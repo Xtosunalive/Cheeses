@@ -66,13 +66,13 @@ function assertScopedDomainsExist(
 }
 
 export function createMcpTokenRoutes(deps: McpTokenRouteDeps): Hono<AppEnv> {
+  // 每个 LibraryRuntime 在 boot/library-read-services.ts 装配独立的 McpTokenRegistry；
+  // 此处通过 swappable Proxy 惰性读写当前激活库，确保 Welcome 冷启动零提前解引用。
   const registry = new McpTokenRegistry({
     collab: deps.collab,
     auditChain: deps.auditChain,
     localSecurity: deps.localSecurity,
   });
-  // M18 组合缝：/mcp HTTP 网关的多令牌认证经此注册表（挂载期装配一次，先于任何请求）。
-  deps.mcp.attachTokenRegistry(registry);
 
   const app = new Hono<AppEnv>();
 

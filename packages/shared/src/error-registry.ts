@@ -146,6 +146,10 @@ export const ERROR_REGISTRY: Record<ErrorCode, { status: number; userMessage: st
     status: 409,
     userMessage: "当前服务已切换至其他知识库，本次写入已拦截，请先保存草稿后刷新页面。",
   },
+  LIBRARY_NOT_SELECTED: {
+    status: 503,
+    userMessage: "尚未选择本地笔记目录，请先打开自有目录或体验示例笔记。",
+  },
   EVIDENCE_RUNTIME_CLOSED: {
     status: 409,
     userMessage: "历史记录运行态已关闭，本次晚到写入已拒绝，将在下次有效扫描补记。",

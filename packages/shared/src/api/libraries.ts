@@ -30,8 +30,15 @@ export const LibraryEntrySchema = z.strictObject({
   display_name: z.string().min(1).max(80),
   root_path: z.string().min(1),
   last_opened_at: z.string().nullable(),
+  is_demo: z.boolean().optional(),
 });
 export type LibraryEntry = z.infer<typeof LibraryEntrySchema>;
+
+export const MountDemoLibraryResponseSchema = z.strictObject({
+  active_library_id: z.string().min(1),
+  library: LibraryEntrySchema,
+});
+export type MountDemoLibraryResponse = z.infer<typeof MountDemoLibraryResponseSchema>;
 
 export const ListLibrariesResponseSchema = z.strictObject({
   active_library_id: z.string().nullable(),

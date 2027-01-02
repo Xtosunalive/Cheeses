@@ -1,6 +1,7 @@
 import type {
   DeleteLibraryResponse,
   ListLibrariesResponse,
+  MountDemoLibraryResponse,
   RegisterLibraryRequest,
   RegisterLibraryResponse,
   SwitchLibraryResponse,
@@ -10,16 +11,21 @@ import type {
 import type { LibraryRegistry } from "../../core/library-registry.js";
 
 /**
- * 多知识库注册与热切换门面（v3.4 / Rule 8b-1）。
+ * 多知识库注册、热切换与内置只读示例库挂载门面（v3.4 / v3.16 / Rule 8b-1）。
  */
 export class LibraryControlService {
   constructor(
     private readonly registry: LibraryRegistry,
     private readonly switchRuntime: (targetId: string) => Promise<SwitchLibraryResponse>,
+    private readonly mountDemoRuntime: () => Promise<MountDemoLibraryResponse>,
   ) {}
 
   list(): ListLibrariesResponse {
     return this.registry.getState();
+  }
+
+  async mountDemo(): Promise<MountDemoLibraryResponse> {
+    return this.mountDemoRuntime();
   }
 
   async register(input: RegisterLibraryRequest): Promise<RegisterLibraryResponse> {
