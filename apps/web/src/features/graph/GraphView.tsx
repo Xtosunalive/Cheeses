@@ -1,5 +1,6 @@
 import { ActiveExpansionCard } from "@/components/shell/ActiveExpansionCard";
 import { SemanticPageTitle } from "@/components/shell/SemanticPageTitle";
+import { useLibraryActivation } from "@/lib/use-library-activation";
 import type { RelationType } from "@cheeses/shared";
 import { theme } from "antd";
 import { type CSSProperties, useState } from "react";
@@ -21,6 +22,8 @@ export interface GraphViewProps {
     fromConcept?: { id: string; name: string },
   ) => void;
   onGoToConcepts: () => void;
+  onGoSearch?: () => void;
+  onLibraryActivated?: () => void;
 }
 
 export function GraphView({
@@ -31,9 +34,14 @@ export function GraphView({
   onOpenConcept,
   onOpenDocument,
   onGoToConcepts,
+  onGoSearch,
+  onLibraryActivated,
 }: GraphViewProps) {
   const { token } = theme.useToken();
   const state = useGraphViewState({ centerId, relationType, onUpdateGraphRoute });
+  const { mountDemoLibrary, mountingDemo } = useLibraryActivation({
+    onActivated: onLibraryActivated,
+  });
   const [zoom, setZoom] = useState(1);
 
   if (state.certifiedListQuery.isLoading && !state.graphQuery.data) {
@@ -51,7 +59,14 @@ export function GraphView({
   }
 
   if (state.certifiedOptions.length === 0 && state.nodes.length === 0) {
-    return <GraphEmptyState onGoToConcepts={onGoToConcepts} />;
+    return (
+      <GraphEmptyState
+        onGoToConcepts={onGoToConcepts}
+        onGoSearch={onGoSearch}
+        onTryDemo={onLibraryActivated ? () => void mountDemoLibrary() : undefined}
+        tryingDemo={mountingDemo}
+      />
+    );
   }
 
   const hintStyle: CSSProperties = {

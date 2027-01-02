@@ -70,7 +70,7 @@ describe("M38 extracted frontend modules (pure unit tests)", () => {
 
     rerender(<GraphEmptyState onGoToConcepts={onGoToConcepts} />);
     expect(screen.getByTestId("graph-empty-state")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "前往概念库" }));
+    fireEvent.click(screen.getByTestId("btn-graph-empty-go-search"));
     expect(onGoToConcepts).toHaveBeenCalledTimes(1);
   });
 

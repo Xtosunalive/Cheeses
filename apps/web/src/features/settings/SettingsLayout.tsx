@@ -4,7 +4,7 @@ import { useOptionalAuth } from "@/lib/auth-context";
 import type { SettingsPanel } from "@/lib/router";
 import { Button, Menu, Result, Tooltip, theme } from "antd";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BackupRestorePanel } from "./BackupRestorePanel";
 import { LogsPanel } from "./LogsPanel";
 import { McpPanel } from "./McpPanel";
@@ -16,7 +16,7 @@ import type { McpReturnSnapshot } from "./mcp-return-state-pure";
 
 /**
  * 设置二级导航按上游 → 下游物理依赖时序排列（ADR-083 / ADR-090 / v3.10 W2）：
- * 模型与索引 → 隐私保护 → MCP → 账号与组织 → 备份与恢复 → 运行日志。
+ * 模型与索引 → 隐私保护 → AI 助手（MCP） → 账号与组织（单用户免登录隐藏） → 备份与恢复 → 运行日志。
  */
 const PANEL_META: ReadonlyArray<{
   key: SettingsPanel;
@@ -38,7 +38,7 @@ const PANEL_META: ReadonlyArray<{
   },
   {
     key: "mcp",
-    label: "MCP",
+    label: "AI 助手（MCP）",
     testId: "settings-menu-mcp",
     ownerOnly: true,
   },
@@ -105,9 +105,18 @@ export function SettingsLayout({
   const { token } = theme.useToken();
   const auth = useOptionalAuth();
   const isAuthPending = Boolean(auth?.isLoading && !auth.status);
+  const isSingleUserMode = auth?.status?.auth_mode === "disabled_local_only";
   const isOwner = auth === null ? true : auth.status?.account?.system_role === "owner";
-  const visiblePanels = PANEL_META.filter((meta) => !meta.ownerOnly || isOwner);
+  const visiblePanels = PANEL_META.filter(
+    (meta) => (!meta.ownerOnly || isOwner) && !(isSingleUserMode && meta.key === "org"),
+  );
   const [collapsed, setCollapsed] = useState(false);
+
+  useEffect(() => {
+    if (isSingleUserMode && panel === "org") {
+      onPanelChange("models");
+    }
+  }, [isSingleUserMode, panel, onPanelChange]);
   const activeMeta = PANEL_META.find((meta) => meta.key === panel) ?? {
     key: panel,
     label: "设置",
@@ -117,6 +126,9 @@ export function SettingsLayout({
 
   const renderPanel = () => {
     if (isAuthPending) {
+      return null;
+    }
+    if (isSingleUserMode && panel === "org") {
       return null;
     }
     if (isPanelForbidden) {

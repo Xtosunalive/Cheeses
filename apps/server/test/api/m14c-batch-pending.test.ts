@@ -106,7 +106,7 @@ describe("v1.4 M14c API: 批量确认与批量忽略（POST /api/concepts/batch-
         draft_summary: "",
         draft_key_points: [],
         draft_properties: {},
-        evidence: [ev],
+        evidence: [{ ...ev, excerpt: "   " }],
       });
       // 要点选填（ADR-096）：有简介、无要点的候选同样就绪——列表与详情同一判据
       services.store.upsertPendingConcept({
@@ -202,6 +202,82 @@ describe("v1.4 M14c API: 批量确认与批量忽略（POST /api/concepts/batch-
         }),
       });
       expect(overLimitRes.status).toBe(422);
+    } finally {
+      closeStoreIfPossible(services.store);
+    }
+  });
+
+  it("unlocks ready_to_confirm and batch-confirms model-free pending via first-sentence fallback while skipping quarantined candidates", async () => {
+    const dir = makeVault();
+    fs.mkdirSync(path.join(dir, "notes"), { recursive: true });
+    fs.mkdirSync(path.join(dir, "blocked"), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, "notes/fallback.md"),
+      "# 无模型兜底\n\n使用 [[兜底候选词]] 可降低重复请求。第二句不入摘要。\n",
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(dir, "blocked/secret.md"),
+      "# 排除目录\n\n包含 [[隔离候选词]] 的排除摘录。\n",
+      "utf8",
+    );
+
+    const { app, services } = createApp({ libraryRealDir: dir, watcherEnabled: false });
+    try {
+      await services.documents.scanLibrary();
+      const blockedDoc = services.store
+        .listDocuments()
+        .find((d) => d.document.relative_path === "blocked/secret.md")!;
+      services.store.upsertPendingConcept({
+        pending_key: "隔离候选词",
+        origin: "llm_discovery",
+        run_id: "run-1",
+        name: "隔离候选词",
+        certification: "pending",
+        draft_summary: "已有简介但位于排除目录。",
+        draft_key_points: [],
+        draft_properties: {},
+        evidence: [
+          {
+            document_id: blockedDoc.document.id,
+            relative_path: blockedDoc.document.relative_path,
+            content_hash: blockedDoc.document.content_hash,
+            locator: "L3",
+            excerpt: "包含 [[隔离候选词]] 的排除摘录。",
+          },
+        ],
+      });
+
+      const ignoreRes = await app.request(API_PATHS.SETTINGS_IGNORE_PATHS, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ source_root: "default", path_prefix: "blocked" }),
+      });
+      expect(ignoreRes.status).toBe(200);
+
+      const listRes = await app.request(`${API_PATHS.CONCEPTS}?status=pending`);
+      expect(listRes.status).toBe(200);
+      const listBody = (await listRes.json()) as {
+        items: Array<{ name: string; ready_to_confirm?: boolean }>;
+      };
+      expect(listBody.items.find((i) => i.name === "兜底候选词")?.ready_to_confirm).toBe(true);
+
+      const confirmRes = await app.request(API_PATHS.CONCEPTS_BATCH_CONFIRM, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          pending_keys: ["兜底候选词", "隔离候选词"],
+        }),
+      });
+      expect(confirmRes.status).toBe(200);
+      const confirmBody = (await confirmRes.json()) as {
+        confirmed: Array<{ name: string; concept_id: string }>;
+        skipped: Array<{ pending_key: string; reason: string }>;
+      };
+      expect(confirmBody.confirmed.map((c) => c.name)).toEqual(["兜底候选词"]);
+      expect(confirmBody.skipped.map((s) => s.pending_key)).toEqual(["隔离候选词"]);
+      const confirmedConcept = services.store.getConceptById(confirmBody.confirmed[0]!.concept_id);
+      expect(confirmedConcept?.concept.summary).toBe("使用 兜底候选词 可降低重复请求。");
     } finally {
       closeStoreIfPossible(services.store);
     }

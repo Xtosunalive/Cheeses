@@ -306,11 +306,11 @@ test.describe("cheeses v1.4 M14b 浏览器级 E2E（剧本 16①–⑤：低点�
       await hoverCard.getByRole("button", { name: /^移\s*除$/ }).click();
       await expect(hoverCard).toBeHidden();
 
-      // 3d. 点击手动暂存（草稿未补全）的「断路器」→ 浮卡显示「补全并确认」并点「忽略」当场消隐
+      // 3d. 点击手动暂存的「断路器」→ v3.16 W2（AC-R2-14）首句兜底就绪，浮卡显示「确认保存」并点「忽略」当场消隐
       const breakerPill = page.locator('[data-concept-key="pending::断路器"]').first();
       await breakerPill.click();
       await expect(hoverCard).toBeVisible();
-      await expect(page.getByTestId("hover-card-complete-btn")).toBeVisible();
+      await expect(page.getByTestId("hover-card-confirm-btn")).toBeVisible();
       await page.getByTestId("hover-card-reject-btn").click();
       await page.locator(".ant-popconfirm-buttons .ant-btn-primary").click();
       await expect(hoverCard).toBeHidden();

@@ -191,7 +191,7 @@ export class CommandService implements CommandKernel {
       "L1",
       input.name,
       auth,
-      (uid) => createConceptImpl(this, input, uid),
+      (uid) => createConceptImpl(this, input, uid, auth),
       conceptRevisionFromWriteResponse,
     );
   }

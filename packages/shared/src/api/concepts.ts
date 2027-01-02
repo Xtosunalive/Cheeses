@@ -170,7 +170,11 @@ export const RejectConceptResponseSchema = z.strictObject({
 });
 export type RejectConceptResponse = z.infer<typeof RejectConceptResponseSchema>;
 
-// POST /api/concepts
+// POST /api/concepts（v3.16 W2：允许未带或带占位 content_hash 的证据入参，服务端按 document_id 权威覆写当前哈希）
+const createConceptEvidenceInput = EvidenceSchema.extend({
+  content_hash: z.string().optional().default(""),
+});
+
 export const CreateConceptRequestSchema = z.strictObject({
   name: z.string().trim().min(1, "概念名不能为空"),
   type: ConceptTypeInputSchema,
@@ -179,7 +183,7 @@ export const CreateConceptRequestSchema = z.strictObject({
   key_points: KeyPointsInputSchema,
   tags: z.array(z.string().trim().min(1)).optional().default([]),
   properties: PropertiesSchema.optional().default({}),
-  evidence: z.array(EvidenceSchema).optional(),
+  evidence: z.array(createConceptEvidenceInput).optional(),
   domain_ids: z.array(z.string().min(1)).min(1).optional(),
   allow_duplicate_name: z.boolean().optional(),
 });

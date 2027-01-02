@@ -471,9 +471,9 @@ test.describe("cheeses v2.0 M16 E2E（剧本 19：Glossary 顶层换壳、作者
       await expect(unassignedGroup).toContainText("未归域");
       await expect(unassignedGroup.locator('[data-concept-name="Alice未归域概念"]')).toHaveCount(1);
       await expect(triage.locator('[data-concept-name="Bob私有概念"]')).toHaveCount(0);
-      // 双链候选缺简介：每个分组内再分「可直接确认 / 需先补全」
-      await expect(suggestedGroup.locator('[data-readiness="需先补全"]')).toContainText("1");
-      await expect(suggestedGroup.locator('[data-readiness="可直接确认"]')).toHaveCount(0);
+      // v3.16 W2（AC-R2-14）：无模型双链候选自动以可见摘录首句兜底，进入「可直接确认」段
+      await expect(suggestedGroup.locator('[data-readiness="可直接确认"]')).toContainText("1");
+      await expect(suggestedGroup.locator('[data-readiness="需先补全"]')).toHaveCount(0);
 
       // 搜索只留命中的分组，q 同步进 URL
       await triage.getByTestId("concept-search-input").fill("未归域概念");

@@ -17,7 +17,7 @@ export interface ConceptHoverCardPendingSectionProps {
 
 /**
  * 待确认概念浮卡展示区（v3.13 W3 拆自 `ConceptHoverCard.tsx`）：
- * 展示预填简介（空时依次回落首条要点 / 摘录），提供「确认并落盘 / 补全并确认」与「忽略」Popconfirm。
+ * 展示预填简介（空时依次回落首条要点 / 摘录），提供「确认保存 / 补全并确认」与「忽略」Popconfirm。
  */
 export function ConceptHoverCardPendingSection({
   detail,
@@ -55,12 +55,12 @@ export function ConceptHoverCardPendingSection({
       if (mountedRef.current) {
         onClose();
       }
-      toast.success("概念已确认并落盘");
+      toast.success("概念已确认保存");
       queryClient.removeQueries({ queryKey: queryKeys.pendingConceptDetail(detail.pending_key) });
       await queryClient.invalidateQueries();
     },
     onError: (err) => {
-      toast.error(err instanceof ApiClientError ? err.message : "确认落盘失败，请重试。");
+      toast.error(err instanceof ApiClientError ? err.message : "确认保存失败，请重试。");
     },
   });
 
@@ -110,7 +110,7 @@ export function ConceptHoverCardPendingSection({
             onClick={() => confirmPendingMutation.mutate()}
             data-testid="hover-card-confirm-btn"
           >
-            确认并落盘
+            确认保存
           </Button>
         ) : (
           <Button

@@ -63,7 +63,7 @@ describe("pending-l0-prefill-pure", () => {
     expect(lookupL0).toHaveBeenCalledWith("doc-visible-1", 15);
   });
 
-  it("returns undefined when no visible evidence or no ready L0 exists", () => {
+  it("falls back to first sentence when lookupL0 is absent or unready, and returns undefined for empty excerpts or invisible evidence", () => {
     const lookupNull = vi.fn(() => null);
     expect(
       resolveReadOnlyPendingDraftSummary({
@@ -75,18 +75,78 @@ describe("pending-l0-prefill-pure", () => {
 
     expect(
       resolveReadOnlyPendingDraftSummary({
-        enrichedEvidence: [makeEvidence()],
+        enrichedEvidence: [
+          makeEvidence({
+            excerpt: "- **并发控制**用于保障一致性。第二句不应拼入。",
+          }),
+        ],
         lookupL0: lookupNull,
       }),
-    ).toBeUndefined();
+    ).toBe("并发控制用于保障一致性。");
     expect(lookupNull).toHaveBeenCalledTimes(1);
 
     expect(
       resolveReadOnlyPendingDraftSummary({
-        enrichedEvidence: [makeEvidence()],
+        enrichedEvidence: [makeEvidence({ excerpt: "   " })],
         lookupL0: () => "   ",
       }),
     ).toBeUndefined();
+
+    expect(
+      resolveReadOnlyPendingDraftSummary({
+        enrichedEvidence: [makeEvidence({ excerpt: "无模型时只提取第一句。后续句子跳过。" })],
+      }),
+    ).toBe("无模型时只提取第一句。");
+  });
+
+  it("skips evidence excluded by isEvidenceExcluded for both L0 lookup and first-sentence fallback", () => {
+    const lookupL0 = vi.fn((docId: string, lineNo: number) => `L0:${docId}:${lineNo}`);
+    const result = resolveReadOnlyPendingDraftSummary({
+      enrichedEvidence: [
+        makeEvidence({
+          document_id: "doc-excluded",
+          relative_path: "secret/hidden.md",
+          locator: "L3",
+          excerpt: "排除目录摘录不可泄露。",
+        }),
+        makeEvidence({
+          document_id: "doc-visible",
+          relative_path: "notes/public.md",
+          locator: "L9",
+          excerpt: "可见目录摘录首句。第二句忽略。",
+        }),
+      ],
+      isEvidenceExcluded: (ev) => ev.relative_path.startsWith("secret/"),
+    });
+    expect(result).toBe("可见目录摘录首句。");
+
+    const allExcluded = resolveReadOnlyPendingDraftSummary({
+      enrichedEvidence: [
+        makeEvidence({
+          document_id: "doc-excluded",
+          relative_path: "secret/hidden.md",
+          locator: "L3",
+          excerpt: "排除目录摘录不可泄露。",
+        }),
+      ],
+      lookupL0,
+      isEvidenceExcluded: (ev) => ev.relative_path.startsWith("secret/"),
+    });
+    expect(allExcluded).toBeUndefined();
+    expect(lookupL0).not.toHaveBeenCalled();
+  });
+
+  it("prefers ready L0 summary over first-sentence fallback", () => {
+    const result = resolveReadOnlyPendingDraftSummary({
+      enrichedEvidence: [
+        makeEvidence({
+          locator: "L10",
+          excerpt: "原文摘录首句。",
+        }),
+      ],
+      lookupL0: () => "已就绪 L0 摘要",
+    });
+    expect(result).toBe("已就绪 L0 摘要");
   });
 
   it("truncates overly long L0 text to MAX_SUMMARY_LENGTH code points", () => {

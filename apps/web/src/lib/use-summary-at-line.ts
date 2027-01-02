@@ -28,9 +28,11 @@ export interface UseOnDemandSummaryAtLineOptions {
   readonly sessionKey: string;
   readonly documentId: string;
   readonly lineNo: number | null;
-  /** 是否允许在当前未手改且简介为空时自动发起 1 次按需生成（`force: false`）。 */
+  /** 自动生成触发开关（`force: false`）。 */
   readonly autoTrigger: boolean;
-  /** 同会话内切换目标（文档/行号）时，若未手改则清空旧自动预填内容。 */
+  /** 允许按需 L0 升级首句兜底简介（无模型留首句，配模升级 L0，绝不覆盖手写）。 */
+  readonly allowAutoReplacePrefill?: boolean;
+  /** 目标切换时清空未手改的旧预填内容。 */
   readonly clearOnTargetChange?: boolean;
 }
 
@@ -110,6 +112,7 @@ function executeAvailabilityProbe(
 function executeGenerateAtLine(params: {
   readonly ctx: TargetRequestContext;
   readonly force: boolean;
+  readonly allowReplacePrefill?: boolean;
   readonly requestChannel: RequestChannel;
   readonly abortProbe: () => void;
   readonly summaryDirtyRef: { current: boolean };
@@ -142,7 +145,12 @@ function executeGenerateAtLine(params: {
 
       const truncated = truncateSummaryText(res.l0);
       if (!truncated || params.summaryDirtyRef.current) return;
-      if (!params.force && params.summaryValueRef.current.trim() !== "") return;
+      if (
+        !params.force &&
+        !params.allowReplacePrefill &&
+        params.summaryValueRef.current.trim() !== ""
+      )
+        return;
 
       params.summaryValueRef.current = truncated;
       params.setSummary(truncated);
@@ -171,6 +179,7 @@ export function useOnDemandSummaryAtLine({
   documentId,
   lineNo,
   autoTrigger,
+  allowAutoReplacePrefill = false,
   clearOnTargetChange = false,
 }: UseOnDemandSummaryAtLineOptions) {
   const [summary, setSummary] = useState("");
@@ -251,6 +260,7 @@ export function useOnDemandSummaryAtLine({
       return executeGenerateAtLine({
         ctx: { documentId, lineNo, targetKey, libraryGeneration, libraryId, activeTargetKeyRef },
         force,
+        allowReplacePrefill: allowAutoReplacePrefill,
         requestChannel: { seqRef: requestSeqRef, controllerRef, abort: abortInFlight },
         abortProbe,
         summaryDirtyRef,
@@ -264,6 +274,7 @@ export function useOnDemandSummaryAtLine({
       documentId,
       lineNo,
       targetKey,
+      allowAutoReplacePrefill,
       libraryGeneration,
       libraryId,
       abortInFlight,
@@ -272,7 +283,6 @@ export function useOnDemandSummaryAtLine({
     ],
   );
 
-  // 目标切换或自动触发条件就绪时按需发起 1 次静默生成
   useEffect(() => {
     if (clearOnTargetChange) {
       abortInFlight();
@@ -284,14 +294,18 @@ export function useOnDemandSummaryAtLine({
         setSummary("");
       }
     }
-
-    if (!autoTrigger || !documentId || lineNo === null) return;
-    if (summaryDirtyRef.current || summaryValueRef.current.trim() !== "") return;
-    if (autoTriggeredTargetRef.current === targetKey) return;
-
+    if (
+      !autoTrigger ||
+      !documentId ||
+      lineNo === null ||
+      summaryDirtyRef.current ||
+      (!allowAutoReplacePrefill && summaryValueRef.current.trim() !== "") ||
+      autoTriggeredTargetRef.current === targetKey
+    ) {
+      return;
+    }
     autoTriggeredTargetRef.current = targetKey;
     const started = runGenerate(false);
-
     return () => {
       if (started && controllerRef.current) {
         abortInFlight();
@@ -301,6 +315,7 @@ export function useOnDemandSummaryAtLine({
   }, [
     targetKey,
     autoTrigger,
+    allowAutoReplacePrefill,
     clearOnTargetChange,
     documentId,
     lineNo,
@@ -311,22 +326,16 @@ export function useOnDemandSummaryAtLine({
 
   const handleSummaryChange = useCallback(
     (next: string) => {
-      const abortedInFlight = Boolean(controllerRef.current);
+      const aborted = Boolean(controllerRef.current);
       summaryDirtyRef.current = true;
       summaryValueRef.current = next;
       setSummary(next);
       abortInFlight();
-      if (
-        abortedInFlight &&
-        !canRegenerateResolvedRef.current &&
-        !probeControllerRef.current &&
-        documentId &&
-        lineNo !== null
-      ) {
+      if (aborted && !canRegenerateResolvedRef.current && !probeControllerRef.current) {
         runAvailabilityProbe();
       }
     },
-    [abortInFlight, documentId, lineNo, runAvailabilityProbe],
+    [abortInFlight, runAvailabilityProbe],
   );
 
   const handleRegenerate = useCallback(() => {
@@ -340,12 +349,12 @@ export function useOnDemandSummaryAtLine({
       const normalized = truncateSummaryText(rawSummary);
       if (!normalized) return false;
       if (summaryDirtyRef.current || summaryValueRef.current.trim() !== "") return false;
-      abortInFlight();
+      if (!allowAutoReplacePrefill) abortInFlight();
       summaryValueRef.current = normalized;
       setSummary(normalized);
       return true;
     },
-    [abortInFlight],
+    [abortInFlight, allowAutoReplacePrefill],
   );
 
   return {

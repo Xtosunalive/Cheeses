@@ -14,12 +14,15 @@ import {
   glossaryScopeToRoute,
   jumpToRoute,
 } from "@/lib/router";
+import type { SystemStatusResponse } from "@cheeses/shared";
 import { Spin } from "antd";
 
 export interface WorkspaceRouteContentProps {
   route: AppRoute;
   originRoute: AppRoute;
   libraryName: string;
+  systemStatus?: SystemStatusResponse;
+  isSingleUserMode?: boolean;
   loadErrorMessage: string | null;
   isLoading: boolean;
   isEmptyLibrary: boolean;
@@ -28,6 +31,7 @@ export interface WorkspaceRouteContentProps {
   onRetryStatus: () => void;
   onRebuildIndex: () => void;
   onCreateConcept: () => void;
+  onLibrarySwitched?: () => void;
   onNavigate: (next: AppRoute) => void;
   onConceptTitleResolved: (title: string) => void;
   onDocumentPathResolved: (path: string) => void;
@@ -58,18 +62,24 @@ function renderRouteView(props: WorkspaceRouteContentProps) {
     onNavigate({ view: "glossary", domain: domainId });
   };
 
+  const renderSearchView = (initialQuery?: string) => (
+    <SearchWorkbenchView
+      initialQuery={initialQuery}
+      libraryName={libraryName}
+      systemStatus={props.systemStatus}
+      onOpenConcept={openConcept}
+      onOpenPendingConcept={openPending}
+      onOpenDocument={openDoc}
+      onOpenZone={openDomain}
+      onOpenSettings={(panel) => onNavigate({ view: "settings", panel })}
+      onOpenPendingList={() => onNavigate({ view: "glossary", status: "pending" })}
+      onOpenSources={() => onNavigate({ view: "sources" })}
+    />
+  );
+
   switch (route.view) {
     case "search":
-      return (
-        <SearchWorkbenchView
-          initialQuery={route.q}
-          libraryName={libraryName}
-          onOpenConcept={openConcept}
-          onOpenPendingConcept={openPending}
-          onOpenDocument={openDoc}
-          onOpenZone={openDomain}
-        />
-      );
+      return renderSearchView(route.q);
     case "glossary":
       return (
         <GlossaryWorkspace
@@ -87,6 +97,8 @@ function renderRouteView(props: WorkspaceRouteContentProps) {
           onOpenDocument={openDoc}
           onJumpTarget={(jump) => onNavigate(jumpToRoute(jump))}
           onDomainNameResolved={props.onDomainNameResolved}
+          onGoSearch={() => onNavigate({ view: "search" })}
+          onLibraryActivated={props.onLibrarySwitched}
         />
       );
     case "concept-pending":
@@ -150,6 +162,8 @@ function renderRouteView(props: WorkspaceRouteContentProps) {
           onOpenConcept={openConcept}
           onOpenDocument={openDoc}
           onGoToConcepts={() => onNavigate({ view: "glossary" })}
+          onGoSearch={() => onNavigate({ view: "search" })}
+          onLibraryActivated={props.onLibrarySwitched}
         />
       );
     case "settings":
@@ -164,6 +178,9 @@ function renderRouteView(props: WorkspaceRouteContentProps) {
         />
       );
     case "governance":
+      if (props.isSingleUserMode) {
+        return renderSearchView();
+      }
       return (
         <ProposalsInboxView
           initialTab={route.tab}
@@ -193,7 +210,7 @@ export function WorkspaceRouteContent(props: WorkspaceRouteContentProps) {
       </div>
     );
   }
-  if (props.isEmptyLibrary && props.route.view === "glossary") {
+  if (props.isEmptyLibrary && (props.route.view === "glossary" || props.route.view === "search")) {
     return (
       <EmptyLibraryState
         onCreateConcept={props.onCreateConcept}

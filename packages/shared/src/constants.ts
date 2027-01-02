@@ -181,6 +181,7 @@ export const API_PATHS = {
   GRAPH: "/api/graph",
 
   SEARCH: "/api/search",
+  SEARCH_HOME_HINTS: "/api/search/home-hints",
 
   // --- v1.0 M8 新增（契约 07 §2.1/§2.2） ---
   DOMAINS: "/api/domains",

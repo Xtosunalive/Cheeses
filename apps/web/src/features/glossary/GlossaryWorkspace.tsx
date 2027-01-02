@@ -4,7 +4,13 @@ import { apiClient } from "@/lib/api-client";
 import { useOptionalAuth } from "@/lib/auth-context";
 import { queryKeys } from "@/lib/query-keys";
 import { useUnsavedExitGuard } from "@/lib/unsaved-guard";
-import type { ConceptGroupBy, ConceptGroupJump, ConceptStatusFilter } from "@cheeses/shared";
+import { useLibraryActivation } from "@/lib/use-library-activation";
+import type {
+  ConceptGroupBy,
+  ConceptGroupJump,
+  ConceptStatusFilter,
+  Domain,
+} from "@cheeses/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Drawer, Tabs, theme } from "antd";
 import { useEffect, useMemo, useState } from "react";
@@ -27,8 +33,6 @@ interface GlossaryRouteSyncPayload {
   q: string;
 }
 
-type GlossaryRouteSync = (next: GlossaryRouteSyncPayload) => void;
-
 export interface GlossaryWorkspaceProps {
   onOpenCertified: (conceptId: string) => void;
   onOpenPending: (pendingKey: string) => void;
@@ -36,14 +40,158 @@ export interface GlossaryWorkspaceProps {
   onOpenDocument: (documentId: string, lineNo?: number) => void;
   onJumpTarget: (jump: ConceptGroupJump) => void;
   onDomainNameResolved?: (name: string) => void;
+  onGoSearch?: () => void;
+  onLibraryActivated?: () => void;
   initialScope?: GlossaryScope;
-  initialFilters?: {
-    status?: ConceptStatusFilter;
-    tag?: string;
-    groupBy?: ConceptGroupBy;
-    q?: string;
-  };
-  onRouteSync?: GlossaryRouteSync;
+  initialFilters?: Partial<Omit<GlossaryRouteSyncPayload, "scope">>;
+  onRouteSync?: (next: GlossaryRouteSyncPayload) => void;
+}
+
+type ActiveGlossaryModal =
+  | "createDomain"
+  | "steward"
+  | "conceptTypes"
+  | "aliasGlossary"
+  | { kind: "editDomain"; id: string }
+  | null;
+
+function GlossaryWorkspaceDrawers(p: {
+  activeModal: ActiveGlossaryModal;
+  onClose: () => void;
+  onDomainCreated: (domainId: string) => void;
+  activeDomain: Domain | undefined;
+  onOpenCertified: (conceptId: string) => void;
+  onOpenDocument: (documentId: string, lineNo?: number) => void;
+}) {
+  const aliasGlossaryOpen = p.activeModal === "aliasGlossary";
+  const editDrawerDomainId =
+    p.activeModal && typeof p.activeModal === "object" ? p.activeModal.id : null;
+  const certifiedConceptsQuery = useQuery({
+    queryKey: queryKeys.concepts({ status: "certified" }),
+    queryFn: () => apiClient.listConcepts({ status: "certified" }),
+    enabled: aliasGlossaryOpen,
+    staleTime: 15_000,
+  });
+
+  const items = certifiedConceptsQuery.data?.items ?? [];
+  const conceptAliases = items
+    .filter(
+      (i) =>
+        i.format_status === "valid" &&
+        (i.lifecycle ?? "active") === "active" &&
+        i.aliases.length > 0,
+    )
+    .map(({ id, name, aliases }) => ({ id, name, aliases }));
+
+  return (
+    <>
+      <CreateZoneModal
+        open={p.activeModal === "createDomain"}
+        onClose={p.onClose}
+        onCreated={(domain) => p.onDomainCreated(domain.id)}
+      />
+      {p.activeDomain && (
+        <StewardAssignModal
+          open={p.activeModal === "steward"}
+          domain={p.activeDomain}
+          onClose={p.onClose}
+        />
+      )}
+      <ConceptTypesDrawer open={p.activeModal === "conceptTypes"} onClose={p.onClose} />
+      <AliasGlossaryDrawer
+        open={aliasGlossaryOpen}
+        onClose={p.onClose}
+        existingConceptNames={items.map((item) => item.name)}
+        conceptAliases={conceptAliases}
+        conceptAliasesLoading={certifiedConceptsQuery.isLoading}
+        conceptAliasesFetching={certifiedConceptsQuery.isFetching}
+        conceptAliasesError={certifiedConceptsQuery.isError ? certifiedConceptsQuery.error : null}
+        onRefreshConcepts={() => void certifiedConceptsQuery.refetch()}
+        onOpenConcept={(conceptId) => {
+          p.onClose();
+          p.onOpenCertified(conceptId);
+        }}
+      />
+      <Drawer
+        open={Boolean(editDrawerDomainId)}
+        onClose={p.onClose}
+        title="编辑知识域"
+        width={680}
+        destroyOnHidden
+      >
+        {editDrawerDomainId ? (
+          <ZoneDetailPage
+            zoneId={editDrawerDomainId}
+            onBack={p.onClose}
+            onOpenDocument={(docId) => {
+              p.onClose();
+              p.onOpenDocument(docId);
+            }}
+          />
+        ) : null}
+      </Drawer>
+    </>
+  );
+}
+
+function GlossaryDomainContent(p: {
+  activeDomain: Domain;
+  isOwner: boolean;
+  scopeKey: string;
+  pendingCount: number;
+  initialFilters: GlossaryWorkspaceProps["initialFilters"];
+  onAssignStewards: () => void;
+  onEditDomain: () => void;
+  onGoPending: () => void;
+  onFiltersChange: (filters: Omit<GlossaryRouteSyncPayload, "scope">) => void;
+  callbacks: Pick<
+    GlossaryWorkspaceProps,
+    "onOpenCertified" | "onOpenPending" | "onOpenCreateConcept" | "onJumpTarget" | "onOpenDocument"
+  >;
+}) {
+  const [domainTab, setDomainTab] = useState<"concepts" | "assets">("concepts");
+  return (
+    <>
+      <div className="shrink-0 px-6 pt-4">
+        <GlossaryDomainHeader
+          key={p.activeDomain.id}
+          domain={p.activeDomain}
+          isOwner={p.isOwner}
+          onAssignStewards={p.onAssignStewards}
+          onEditDomain={p.onEditDomain}
+        />
+        <Tabs
+          activeKey={domainTab}
+          onChange={(key) => setDomainTab(key as "concepts" | "assets")}
+          tabBarStyle={{ marginBottom: 0 }}
+          items={[
+            { key: "concepts", label: <span data-testid="glossary-tab-concepts">概念</span> },
+            { key: "assets", label: <span data-testid="glossary-tab-assets">关联资产</span> },
+          ]}
+        />
+      </div>
+      {domainTab === "concepts" ? (
+        <ConceptsOverview
+          key={p.scopeKey}
+          embedded
+          domainId={p.activeDomain.id}
+          {...p.callbacks}
+          pendingCount={p.pendingCount}
+          scopeLabel={p.activeDomain.name}
+          onGoPending={p.onGoPending}
+          initialFilters={p.initialFilters}
+          onFiltersChange={p.onFiltersChange}
+        />
+      ) : (
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+          <GlossaryAssetsTab
+            domainId={p.activeDomain.id}
+            onOpenDocument={p.callbacks.onOpenDocument}
+          />
+        </div>
+      )}
+    </>
+  );
 }
 
 /**
@@ -60,6 +208,8 @@ export function GlossaryWorkspace({
   onOpenDocument,
   onJumpTarget,
   onDomainNameResolved,
+  onGoSearch,
+  onLibraryActivated,
   initialScope,
   initialFilters,
   onRouteSync,
@@ -69,20 +219,15 @@ export function GlossaryWorkspace({
   const { confirmLeaveThrough } = useUnsavedExitGuard();
   const auth = useOptionalAuth();
   const isOwner = auth === null ? true : auth.status?.account?.system_role === "owner";
+  const { mountDemoLibrary, mountingDemo } = useLibraryActivation({
+    onActivated: onLibraryActivated,
+  });
 
   const [scope, setScope] = useState<GlossaryScope>(initialScope ?? { kind: "all" });
-  const [domainTab, setDomainTab] = useState<"concepts" | "assets">("concepts");
-  const [createDomainOpen, setCreateDomainOpen] = useState(false);
-  const [stewardModalOpen, setStewardModalOpen] = useState(false);
-  const [editDrawerDomainId, setEditDrawerDomainId] = useState<string | null>(null);
-  const [conceptTypesOpen, setConceptTypesOpen] = useState(false);
-  const [aliasGlossaryOpen, setAliasGlossaryOpen] = useState(false);
+  const [activeModal, setActiveModal] = useState<ActiveGlossaryModal>(null);
 
   useEffect(() => {
-    if (initialScope) {
-      setScope(initialScope);
-      setDomainTab("concepts");
-    }
+    if (initialScope) setScope(initialScope);
   }, [initialScope]);
 
   const domainsQuery = useQuery({
@@ -98,13 +243,6 @@ export function GlossaryWorkspace({
     staleTime: 15_000,
   });
 
-  const certifiedConceptsQuery = useQuery({
-    queryKey: queryKeys.concepts({ status: "certified" }),
-    queryFn: () => apiClient.listConcepts({ status: "certified" }),
-    enabled: aliasGlossaryOpen,
-    staleTime: 15_000,
-  });
-
   const domains = domainsQuery.data?.domains ?? [];
   const activeDomain = useMemo(() => {
     if (scope.kind !== "domain") return undefined;
@@ -112,19 +250,13 @@ export function GlossaryWorkspace({
   }, [domains, scope]);
 
   useEffect(() => {
-    if (activeDomain?.name) {
-      onDomainNameResolved?.(activeDomain.name);
-    } else if (scope.kind !== "domain") {
-      onDomainNameResolved?.("");
-    }
+    onDomainNameResolved?.(activeDomain?.name ?? (scope.kind !== "domain" ? "" : ""));
   }, [activeDomain?.name, scope.kind, onDomainNameResolved]);
 
   const pendingCount = pendingCountQuery.data?.counts.pending ?? 0;
   // 计数未返回前不显示（不拿 0 冒充总数，UI-CHECKLIST #19）
   const allCount = pendingCountQuery.data?.counts.all;
 
-  // 侧栏切换作用域经离开守卫确认后执行（UI-CHECKLIST #21：域头说明内联编辑有未保存改动时先确认）；
-  // 路由回写推迟到提交之后——已卸载的编辑态此时已注销脏会话，守卫不会对同一次切换二次确认。
   const [pendingRouteSync, setPendingRouteSync] = useState<GlossaryRouteSyncPayload | null>(null);
   useEffect(() => {
     if (!pendingRouteSync) return;
@@ -135,7 +267,6 @@ export function GlossaryWorkspace({
   const handleSelectScope = (next: GlossaryScope) => {
     confirmLeaveThrough(() => {
       setScope(next);
-      setDomainTab("concepts");
       setPendingRouteSync({
         scope: next,
         status: next.kind === "pending" ? "pending" : "all",
@@ -163,9 +294,9 @@ export function GlossaryWorkspace({
       allCount={allCount}
       isOwner={isOwner}
       onSelectScope={handleSelectScope}
-      onCreateDomain={() => setCreateDomainOpen(true)}
-      onOpenConceptTypes={() => setConceptTypesOpen(true)}
-      onOpenAliasGlossary={() => setAliasGlossaryOpen(true)}
+      onCreateDomain={() => setActiveModal("createDomain")}
+      onOpenConceptTypes={() => setActiveModal("conceptTypes")}
+      onOpenAliasGlossary={() => setActiveModal("aliasGlossary")}
     />
   );
 
@@ -181,54 +312,25 @@ export function GlossaryWorkspace({
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         {scope.kind === "domain" && activeDomain ? (
-          <>
-            <div className="shrink-0 px-6 pt-4">
-              <GlossaryDomainHeader
-                key={activeDomain.id}
-                domain={activeDomain}
-                isOwner={isOwner}
-                onAssignStewards={() => setStewardModalOpen(true)}
-                onEditDomain={() => setEditDrawerDomainId(activeDomain.id)}
-              />
-              <Tabs
-                activeKey={domainTab}
-                onChange={(key) => setDomainTab(key as "concepts" | "assets")}
-                tabBarStyle={{ marginBottom: 0 }}
-                items={[
-                  {
-                    key: "concepts",
-                    label: <span data-testid="glossary-tab-concepts">概念</span>,
-                  },
-                  {
-                    key: "assets",
-                    label: <span data-testid="glossary-tab-assets">关联资产</span>,
-                  },
-                ]}
-              />
-            </div>
-
-            {domainTab === "concepts" ? (
-              <ConceptsOverview
-                key={scopeKey}
-                embedded
-                domainId={activeDomain.id}
-                onOpenCertified={onOpenCertified}
-                onOpenPending={onOpenPending}
-                onOpenCreateConcept={onOpenCreateConcept}
-                onJumpTarget={onJumpTarget}
-                onOpenDocument={onOpenDocument}
-                pendingCount={pendingCount}
-                scopeLabel={activeDomain.name}
-                onGoPending={() => handleSelectScope({ kind: "pending" })}
-                initialFilters={initialFilters}
-                onFiltersChange={(filters) => onRouteSync?.({ scope, ...filters })}
-              />
-            ) : (
-              <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
-                <GlossaryAssetsTab domainId={activeDomain.id} onOpenDocument={onOpenDocument} />
-              </div>
-            )}
-          </>
+          <GlossaryDomainContent
+            key={activeDomain.id}
+            activeDomain={activeDomain}
+            isOwner={isOwner}
+            scopeKey={scopeKey}
+            pendingCount={pendingCount}
+            initialFilters={initialFilters}
+            onAssignStewards={() => setActiveModal("steward")}
+            onEditDomain={() => setActiveModal({ kind: "editDomain", id: activeDomain.id })}
+            onGoPending={() => handleSelectScope({ kind: "pending" })}
+            onFiltersChange={(filters) => onRouteSync?.({ scope, ...filters })}
+            callbacks={{
+              onOpenCertified,
+              onOpenPending,
+              onOpenCreateConcept,
+              onJumpTarget,
+              onOpenDocument,
+            }}
+          />
         ) : scope.kind === "pending" ? (
           // ADR-095 ③：「待我处理」为候选专属视图（撤「未归域」入口，未归域候选并入本视图）
           <PendingTriageView
@@ -251,70 +353,26 @@ export function GlossaryWorkspace({
             onOpenDocument={onOpenDocument}
             pendingCount={pendingCount}
             onGoPending={() => handleSelectScope({ kind: "pending" })}
+            onGoSearch={onGoSearch}
+            onTryDemo={onLibraryActivated ? () => void mountDemoLibrary() : undefined}
+            tryingDemo={mountingDemo}
             initialFilters={initialFilters}
             onFiltersChange={(filters) => onRouteSync?.({ scope, ...filters })}
           />
         )}
       </div>
 
-      <CreateZoneModal
-        open={createDomainOpen}
-        onClose={() => setCreateDomainOpen(false)}
-        onCreated={(domain) => {
-          setCreateDomainOpen(false);
-          handleSelectScope({ kind: "domain", domainId: domain.id });
+      <GlossaryWorkspaceDrawers
+        activeModal={activeModal}
+        onClose={() => setActiveModal(null)}
+        onDomainCreated={(domainId) => {
+          setActiveModal(null);
+          handleSelectScope({ kind: "domain", domainId });
         }}
+        activeDomain={activeDomain}
+        onOpenCertified={onOpenCertified}
+        onOpenDocument={onOpenDocument}
       />
-
-      {activeDomain ? (
-        <StewardAssignModal
-          open={stewardModalOpen}
-          domain={activeDomain}
-          onClose={() => setStewardModalOpen(false)}
-        />
-      ) : null}
-
-      <ConceptTypesDrawer open={conceptTypesOpen} onClose={() => setConceptTypesOpen(false)} />
-      <AliasGlossaryDrawer
-        open={aliasGlossaryOpen}
-        onClose={() => setAliasGlossaryOpen(false)}
-        existingConceptNames={certifiedConceptsQuery.data?.items.map((item) => item.name)}
-        conceptAliases={certifiedConceptsQuery.data?.items
-          .filter(
-            (item) =>
-              item.format_status === "valid" &&
-              (item.lifecycle ?? "active") === "active" &&
-              item.aliases.length > 0,
-          )
-          .map((item) => ({ id: item.id, name: item.name, aliases: item.aliases }))}
-        conceptAliasesLoading={certifiedConceptsQuery.isLoading}
-        conceptAliasesFetching={certifiedConceptsQuery.isFetching}
-        conceptAliasesError={certifiedConceptsQuery.isError ? certifiedConceptsQuery.error : null}
-        onRefreshConcepts={() => void certifiedConceptsQuery.refetch()}
-        onOpenConcept={(conceptId) => {
-          setAliasGlossaryOpen(false);
-          onOpenCertified(conceptId);
-        }}
-      />
-
-      <Drawer
-        open={Boolean(editDrawerDomainId)}
-        onClose={() => setEditDrawerDomainId(null)}
-        title="编辑知识域"
-        width={680}
-        destroyOnHidden
-      >
-        {editDrawerDomainId ? (
-          <ZoneDetailPage
-            zoneId={editDrawerDomainId}
-            onBack={() => setEditDrawerDomainId(null)}
-            onOpenDocument={(docId) => {
-              setEditDrawerDomainId(null);
-              onOpenDocument(docId);
-            }}
-          />
-        ) : null}
-      </Drawer>
     </div>
   );
 }

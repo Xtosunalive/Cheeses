@@ -3,10 +3,11 @@ import { passagesApiClient } from "@/lib/api-client-passages";
 import { toast } from "@/lib/toast";
 import type { PassageFollowupCandidate, PassageRecord } from "@cheeses/shared";
 import { Button, Spin, Typography, theme } from "antd";
-import { ArrowUpRight, ChevronDown, ChevronUp, GitBranch } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import { useCallback, useState } from "react";
 import { PassageSummaryCollapse } from "./PassageSummaryCollapse";
 import { SearchPassageFollowups } from "./SearchPassageFollowups";
+import { SearchPassageFooterActions } from "./SearchPassageFooterActions";
 import { PASSAGE_KIND_LABELS, isPassageContentCollapsible } from "./search-workbench-helpers";
 
 export interface SearchPassageCardProps {
@@ -14,6 +15,7 @@ export interface SearchPassageCardProps {
   selected?: boolean;
   onSelect?: () => void;
   onOpenDocument: (documentId: string, lineNo?: number) => void;
+  onCapturePassage?: (passage: PassageRecord) => void;
 }
 
 function PassageCardHeader({
@@ -139,80 +141,12 @@ function PassageContextSnippet({
   );
 }
 
-function PassageFooterActions({
-  passageId,
-  contextExpanded,
-  followupsExpanded,
-  followupCount,
-  onToggleContext,
-  onToggleFollowups,
-}: {
-  passageId: string;
-  contextExpanded: boolean;
-  followupsExpanded: boolean;
-  followupCount: number;
-  onToggleContext: () => void;
-  onToggleFollowups: () => void;
-}) {
-  const { token } = theme.useToken();
-  return (
-    <div
-      className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-2.5"
-      style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}
-    >
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          size="small"
-          type="text"
-          aria-expanded={contextExpanded}
-          aria-label={contextExpanded ? "收起上下文" : "展开上下文"}
-          onClick={(event) => {
-            event.stopPropagation();
-            onToggleContext();
-          }}
-          data-testid={`passage-expand-context-${passageId}`}
-        >
-          <span className="inline-flex items-center gap-1">
-            <span>上下文</span>
-            {contextExpanded ? (
-              <ChevronUp aria-hidden="true" />
-            ) : (
-              <ChevronDown aria-hidden="true" />
-            )}
-          </span>
-        </Button>
-
-        <Button
-          size="small"
-          type="text"
-          icon={<GitBranch />}
-          aria-expanded={followupsExpanded}
-          aria-label={followupsExpanded ? "收起相关记录" : "展开相关记录"}
-          onClick={(event) => {
-            event.stopPropagation();
-            onToggleFollowups();
-          }}
-          data-testid={`passage-toggle-followups-${passageId}`}
-        >
-          <span className="inline-flex items-center gap-1">
-            <span>{`相关记录 ${followupCount}`}</span>
-            {followupsExpanded ? (
-              <ChevronUp aria-hidden="true" />
-            ) : (
-              <ChevronDown aria-hidden="true" />
-            )}
-          </span>
-        </Button>
-      </div>
-    </div>
-  );
-}
-
 export function SearchPassageCard({
   passage,
   selected = false,
   onSelect,
   onOpenDocument,
+  onCapturePassage,
 }: SearchPassageCardProps) {
   const { token } = theme.useToken();
   const [contentExpanded, setContentExpanded] = useState(false);
@@ -345,13 +279,14 @@ export function SearchPassageCard({
         />
       ) : null}
 
-      <PassageFooterActions
+      <SearchPassageFooterActions
         passageId={passage.passage_id}
         contextExpanded={contextExpanded}
         followupsExpanded={followupsExpanded}
         followupCount={passage.followup_count ?? followups.length}
         onToggleContext={() => void handleToggleContext()}
         onToggleFollowups={() => void handleToggleFollowups()}
+        onCapturePassage={onCapturePassage ? () => onCapturePassage(passage) : undefined}
       />
 
       {followupsExpanded ? (

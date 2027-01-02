@@ -8,9 +8,10 @@ import { buildInitialConceptBody } from "./block-patcher.js";
 import { generateSafeConceptNotePath } from "./command-audit.js";
 import { buildNewConceptFrontmatter } from "./command-concept-lifecycle.js";
 import type { CommandKernel } from "./command.js";
-import { alignEvidencePaths } from "./evidence-paths.js";
 import { parseConceptFile, serializeConceptMarkdown } from "./loader-concepts.js";
+import type { ActorFilter } from "./member-source-dirs.js";
 import {
+  validateAndSanitizeEvidence,
   validateConceptTagsAndAliases,
   validateDomainIdsExist,
 } from "./validator-concept-inputs.js";
@@ -35,6 +36,7 @@ export async function createConceptImpl(
   kernel: CommandKernel,
   input: CreateConceptRequest,
   actorUserId?: string,
+  actor?: ActorFilter,
 ): Promise<ConceptWriteResponse> {
   const domainIds = input.domain_ids?.length ? input.domain_ids : [DEFAULT_DOMAIN_ID];
   const existingConcepts = kernel.getCurrentConcepts();
@@ -42,7 +44,9 @@ export async function createConceptImpl(
   validateConceptNameNotEmpty(input.name);
   validateConceptTagsAndAliases(input.tags, input.aliases);
   validateDomainIdsExist(domainIds, kernel.store.getOntology().domains);
-  const sanitizedEvidence = alignEvidencePaths(input.evidence ?? [], kernel.store);
+  const sanitizedEvidence = input.evidence?.length
+    ? validateAndSanitizeEvidence(kernel.store, input.evidence, actor)
+    : [];
   const duplicateWarning = findDuplicateConceptMatches({
     name: input.name,
     aliases: input.aliases,

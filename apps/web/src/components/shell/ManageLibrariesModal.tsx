@@ -333,7 +333,7 @@ export function ManageLibrariesModal(props: ManageLibrariesModalProps) {
             ref={rootPathInputRef}
             value={rootPath}
             onChange={(e) => setRootPath(e.target.value)}
-            placeholder="输入本地知识库目录绝对路径，如 /Users/me/notes"
+            placeholder="输入本地笔记目录路径，如 ~/Notes 或 D:\Notes"
             data-testid="input-library-root-path"
           />
           <div className="flex items-center gap-2">

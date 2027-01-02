@@ -10,6 +10,7 @@ import {
 import { confirmConceptImpl } from "./command-concepts.js";
 import { isPendingDraftReadyToConfirm } from "./command-pending.js";
 import type { CommandKernel } from "./command.js";
+import { isPendingEvidenceQuarantined } from "./ignore-paths.js";
 import { createDefaultDecisionsFile, loadDecisionsFile } from "./loader-truth.js";
 import { serializeYamlFile } from "./loader-yaml.js";
 import type { ActorFilter } from "./member-source-dirs.js";
@@ -52,12 +53,27 @@ export async function batchConfirmPendingConceptsImpl(
   const confirmed: BatchConfirmConceptsResponse["confirmed"] = [];
   const skipped: BatchConfirmConceptsResponse["skipped"] = [];
 
+  const ignorePaths = kernel.store.getOntology().ignore_paths ?? [];
+
   for (const rawKey of keys) {
     const pending =
       kernel.store.getPendingConcept(rawKey) ??
       kernel.store.getPendingConcept(normalizeTerm(rawKey));
     if (!pending) {
       skipped.push({ pending_key: rawKey, reason: "待确认候选不存在或已被处理" });
+      continue;
+    }
+    if (
+      isPendingEvidenceQuarantined(
+        pending.evidence,
+        ignorePaths,
+        (id) => kernel.store.getDocumentById(id)?.document,
+      )
+    ) {
+      skipped.push({
+        pending_key: pending.pending_key,
+        reason: "来源目录已被排除，无法批量确认",
+      });
       continue;
     }
     const effectiveSummary =
@@ -127,12 +143,27 @@ export async function batchRejectPendingConceptsImpl(
   );
   const now = new Date().toISOString();
 
+  const ignorePaths = kernel.store.getOntology().ignore_paths ?? [];
+
   for (const rawKey of keys) {
     const pending =
       kernel.store.getPendingConcept(rawKey) ??
       kernel.store.getPendingConcept(normalizeTerm(rawKey));
     if (!pending) {
       skipped.push({ pending_key: rawKey, reason: "待确认候选不存在或已被处理" });
+      continue;
+    }
+    if (
+      isPendingEvidenceQuarantined(
+        pending.evidence,
+        ignorePaths,
+        (id) => kernel.store.getDocumentById(id)?.document,
+      )
+    ) {
+      skipped.push({
+        pending_key: pending.pending_key,
+        reason: "来源目录已被排除，无法批量确认",
+      });
       continue;
     }
     rejectedKeys.push(pending.pending_key);

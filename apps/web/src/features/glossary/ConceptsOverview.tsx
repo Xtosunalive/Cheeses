@@ -27,8 +27,63 @@ export interface ConceptsOverviewProps {
   pendingCount?: number;
   scopeLabel?: string;
   onGoPending?: () => void;
+  onGoSearch?: () => void;
+  onTryDemo?: () => void;
+  tryingDemo?: boolean;
   initialFilters?: ConceptOverviewInitialFilters;
   onFiltersChange?: (filters: ConceptOverviewRouteFilters) => void;
+}
+
+function ConceptsOverviewTabExtras({
+  outdatedOnly,
+  onOutdatedOnlyChange,
+  outdatedCount,
+  viewMode,
+  onViewModeChange,
+}: {
+  outdatedOnly: boolean;
+  onOutdatedOnlyChange: (next: boolean) => void;
+  outdatedCount: number;
+  viewMode: "cards" | "table";
+  onViewModeChange: (next: "cards" | "table") => void;
+}) {
+  const { token } = theme.useToken();
+  return (
+    <div className="flex items-center gap-3">
+      <span className="inline-flex items-center gap-1.5 select-none">
+        <Switch
+          size="small"
+          checked={outdatedOnly}
+          onChange={onOutdatedOnlyChange}
+          aria-label="仅看待更新"
+          data-testid="concept-outdated-only-switch"
+        />
+        <Typography.Text type="secondary" className="micro">
+          仅看待更新
+        </Typography.Text>
+        {outdatedCount > 0 ? (
+          <span
+            className="micro tabular-nums"
+            style={{ color: token.colorWarning }}
+            data-testid="concept-outdated-count"
+          >
+            {outdatedCount}
+          </span>
+        ) : null}
+      </span>
+      <Segmented<"cards" | "table">
+        size="small"
+        value={viewMode}
+        onChange={onViewModeChange}
+        options={[
+          { label: "组卡", value: "cards" },
+          { label: "表格", value: "table" },
+        ]}
+        aria-label="视图切换"
+        data-testid="concept-view-switch"
+      />
+    </div>
+  );
 }
 
 export function ConceptsOverview({
@@ -42,6 +97,9 @@ export function ConceptsOverview({
   pendingCount = 0,
   scopeLabel,
   onGoPending,
+  onGoSearch,
+  onTryDemo,
+  tryingDemo,
   initialFilters,
   onFiltersChange,
 }: ConceptsOverviewProps) {
@@ -67,6 +125,9 @@ export function ConceptsOverview({
       scopeLabel={scopeLabel}
       onCreateConcept={onOpenCreateConcept}
       onGoPending={pendingCount > 0 ? onGoPending : undefined}
+      onGoSearch={onGoSearch}
+      onTryDemo={onTryDemo}
+      tryingDemo={tryingDemo}
       onResetFilters={state.resetFilters}
     />
   );
@@ -115,40 +176,13 @@ export function ConceptsOverview({
             onChange={(key) => state.applyFilter({ status: key as ConceptStatusFilter })}
             tabBarStyle={{ marginBottom: 0 }}
             tabBarExtraContent={
-              <div className="flex items-center gap-3">
-                <span className="inline-flex items-center gap-1.5 select-none">
-                  <Switch
-                    size="small"
-                    checked={state.outdatedOnly}
-                    onChange={state.setOutdatedOnly}
-                    aria-label="仅看待更新"
-                    data-testid="concept-outdated-only-switch"
-                  />
-                  <Typography.Text type="secondary" className="micro">
-                    仅看待更新
-                  </Typography.Text>
-                  {state.outdatedCount > 0 ? (
-                    <span
-                      className="micro tabular-nums"
-                      style={{ color: token.colorWarning }}
-                      data-testid="concept-outdated-count"
-                    >
-                      {state.outdatedCount}
-                    </span>
-                  ) : null}
-                </span>
-                <Segmented<"cards" | "table">
-                  size="small"
-                  value={state.viewMode}
-                  onChange={state.setViewMode}
-                  options={[
-                    { label: "组卡", value: "cards" },
-                    { label: "表格", value: "table" },
-                  ]}
-                  aria-label="视图切换"
-                  data-testid="concept-view-switch"
-                />
-              </div>
+              <ConceptsOverviewTabExtras
+                outdatedOnly={state.outdatedOnly}
+                onOutdatedOnlyChange={state.setOutdatedOnly}
+                outdatedCount={state.outdatedCount}
+                viewMode={state.viewMode}
+                onViewModeChange={state.setViewMode}
+              />
             }
             items={CONCEPT_STATUS_TABS.map((tab) => ({
               key: tab.key,

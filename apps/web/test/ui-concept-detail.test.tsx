@@ -13,7 +13,7 @@ import {
 } from "./helpers/ui-test-utils";
 
 describe("SPEC concept detail contracts (button mutual exclusion, anti-fake-zero load_error)", () => {
-  it("pending detail view hides 保存 and renders only 确认并落盘 + 忽略", () => {
+  it("pending detail view hides 保存 and renders only 确认保存 + 忽略", () => {
     const client = createStaticQueryClient();
     const pendingKey = "死信队列";
     const pendingDetail: PendingConceptDetailResponse = {
@@ -45,7 +45,7 @@ describe("SPEC concept detail contracts (button mutual exclusion, anti-fake-zero
     );
 
     expect(html).toContain('data-testid="btn-confirm-concept"');
-    expect(html).toContain("确认并落盘");
+    expect(html).toContain("确认保存");
     expect(html).toContain('data-testid="btn-reject-concept"');
     // 去掉陪衬图标后走 antd 原生双汉字按钮规则（「忽 略」），按空白容忍匹配
     expect(html).toMatch(/忽\s*略/);
@@ -104,7 +104,7 @@ describe("SPEC concept detail contracts (button mutual exclusion, anti-fake-zero
     expect(html).toContain("工程笔记");
   });
 
-  it("certified detail defaults to the read frame: 编辑 shown, 保存 hidden, and 确认并落盘/忽略/删除概念 all absent", () => {
+  it("certified detail defaults to the read frame: 编辑 shown, 保存 hidden, and 确认保存/忽略/删除概念 all absent", () => {
     const client = createStaticQueryClient();
     client.setQueryData(queryKeys.conceptDetail(KAFKA_CONCEPT_ID), buildKafkaConceptDetail());
 
@@ -135,7 +135,7 @@ describe("SPEC concept detail contracts (button mutual exclusion, anti-fake-zero
     expect(html).not.toContain('data-testid="btn-cancel-edit-concept"');
     expect(html).not.toContain('data-testid="btn-confirm-concept"');
     expect(html).not.toContain('data-testid="btn-reject-concept"');
-    expect(html).not.toContain("确认并落盘");
+    expect(html).not.toContain("确认保存");
     expect(html).not.toContain("删除概念");
     // save success moved to auto-dismiss Toast (ADR-037): no inline indicator element
     expect(html).not.toContain('data-testid="save-success-indicator"');
@@ -236,7 +236,8 @@ describe("SPEC concept detail contracts (button mutual exclusion, anti-fake-zero
       load_error: null,
     });
     const emptyHtml = renderWithQueryClient(emptyClient, <App />);
-    expect(emptyHtml).toContain('data-testid="search-workbench-view"');
+    expect(emptyHtml).toContain('data-testid="empty-library-state"');
+    expect(emptyHtml).toContain("目录中还没有 Markdown 笔记");
     expect(emptyHtml).not.toContain('data-testid="load-error-state"');
   });
 });

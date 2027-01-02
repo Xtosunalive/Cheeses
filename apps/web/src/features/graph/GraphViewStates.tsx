@@ -26,31 +26,61 @@ export function GraphErrorState(props: { error: unknown; onRetry: () => void }) 
   );
 }
 
-export function GraphEmptyState(props: { onGoToConcepts: () => void }) {
+export interface GraphEmptyStateProps {
+  onGoToConcepts?: () => void;
+  onGoSearch?: () => void;
+  onTryDemo?: () => void;
+  tryingDemo?: boolean;
+}
+
+export function GraphEmptyState(props: GraphEmptyStateProps) {
   const { token } = theme.useToken();
+  const handlePrimary = props.onGoSearch ?? props.onGoToConcepts;
+
   return (
     <div
       className="flex h-full items-center justify-center p-6"
       style={{ background: token.colorBgContainer }}
       data-testid="graph-empty-state"
     >
-      <Card className="w-full max-w-[440px] text-center">
+      <Card
+        className="w-full max-w-[480px] text-center"
+        style={{ borderColor: token.colorBorderSecondary }}
+      >
         <SemanticPageTitle title="图谱" />
         <Empty
           image={Empty.PRESENTED_IMAGE_SIMPLE}
           description={
-            <div className="space-y-1">
-              <Typography.Title level={4}>暂无已确认概念图谱</Typography.Title>
-              <p style={{ color: token.colorTextSecondary }}>
-                图谱仅展示已确认概念与人工建立的显式关系。请先确认或新建概念后再回来浏览。
-              </p>
+            <div className="space-y-2">
+              <Typography.Title level={4} className="m-0!">
+                暂无概念关系图谱
+              </Typography.Title>
+              <Typography.Paragraph type="secondary" className="mb-0!">
+                保存至少两条概念卡片并建立关联后，这里会展示它们的关系图谱。全文搜索与 AI
+                助手查询不受影响。
+              </Typography.Paragraph>
             </div>
           }
         >
-          <div className="pb-2">
-            <Button type="primary" onClick={props.onGoToConcepts}>
-              前往概念库
-            </Button>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+            {handlePrimary ? (
+              <Button
+                type="primary"
+                onClick={handlePrimary}
+                data-testid="btn-graph-empty-go-search"
+              >
+                去搜索并添加概念
+              </Button>
+            ) : null}
+            {props.onTryDemo ? (
+              <Button
+                onClick={props.onTryDemo}
+                loading={props.tryingDemo}
+                data-testid="btn-graph-empty-try-demo"
+              >
+                查看示例笔记
+              </Button>
+            ) : null}
           </div>
         </Empty>
       </Card>

@@ -221,7 +221,7 @@ export function QuickCreateConceptForm({
           loading={createMutation.isPending}
           data-testid="btn-submit-quick-create-concept"
         >
-          {createMutation.isPending ? "创建中..." : "创建并落盘"}
+          {createMutation.isPending ? "保存中..." : "确认保存"}
         </Button>
         <Button onClick={onCancel} disabled={createMutation.isPending}>
           取消

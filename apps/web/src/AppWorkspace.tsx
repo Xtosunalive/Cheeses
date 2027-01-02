@@ -13,6 +13,7 @@ import { useMcpReturnFlow } from "@/features/settings/useMcpReturnFlow";
 import { useLibraryRebuild } from "@/features/sources/useLibraryRebuild";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { getExpectedLibraryId } from "@/lib/api-client-core";
+import { useOptionalAuth } from "@/lib/auth-context";
 import { queryKeys } from "@/lib/query-keys";
 import {
   type AppRoute,
@@ -65,6 +66,21 @@ function WorkspaceStatusLoading() {
   );
 }
 
+function WorkspaceErrorBanner({
+  message,
+  onDismiss,
+}: {
+  message: string | null;
+  onDismiss: () => void;
+}) {
+  if (!message) return null;
+  return (
+    <div className="shrink-0" data-testid="global-error-banner">
+      <Alert banner type="error" showIcon closable title={message} onClose={onDismiss} />
+    </div>
+  );
+}
+
 export function AppWorkspace({
   themeMode,
   resolvedDark,
@@ -112,12 +128,20 @@ export function AppWorkspace({
     queryKey: queryKeys.systemStatus,
     queryFn: apiClient.getSystemStatus,
   });
+  const auth = useOptionalAuth();
+  const isSingleUserMode = auth?.status?.auth_mode === "disabled_local_only";
   const isWelcomeMode = statusQuery.data?.welcome_mode === true;
   const isDemoLibrary = statusQuery.data?.is_demo === true;
   const governancePendingCount = useGovernancePendingCount(
-    !statusQuery.isLoading && !isWelcomeMode,
+    !statusQuery.isLoading && !isWelcomeMode && !isSingleUserMode,
   );
   const rebuildMutation = useLibraryRebuild(setActionErrorBanner);
+
+  useEffect(() => {
+    if (isSingleUserMode && route.view === "governance") {
+      rawNavigate({ view: "search" });
+    }
+  }, [isSingleUserMode, route.view, rawNavigate]);
 
   const handleSelectSection = useCallback(
     (section: PrimarySection) => navigate(primarySectionToRoute(section)),
@@ -178,7 +202,7 @@ export function AppWorkspace({
             resolvedDark={resolvedDark}
             onBrandClick={() => navigate({ view: "search" })}
             governancePendingCount={governancePendingCount}
-            onOpenGovernance={() => navigate({ view: "governance" })}
+            onOpenGovernance={isSingleUserMode ? undefined : () => navigate({ view: "governance" })}
             onSubNavHostChange={setSubNavHostEl}
           />
           <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
@@ -200,18 +224,10 @@ export function AppWorkspace({
             {!statusQuery.isLoading && !isWelcomeMode ? (
               <RemoteChangesNotifier key={`remote-${libraryGeneration}`} />
             ) : null}
-            {actionErrorBanner ? (
-              <div className="shrink-0" data-testid="global-error-banner">
-                <Alert
-                  banner
-                  type="error"
-                  showIcon
-                  closable
-                  title={actionErrorBanner}
-                  onClose={() => setActionErrorBanner(null)}
-                />
-              </div>
-            ) : null}
+            <WorkspaceErrorBanner
+              message={actionErrorBanner}
+              onDismiss={() => setActionErrorBanner(null)}
+            />
             <Layout.Content
               key={`workspace-${libraryGeneration}`}
               className="min-h-0 min-w-0 flex-1 overflow-hidden"
@@ -220,6 +236,8 @@ export function AppWorkspace({
                 route={route}
                 originRoute={originRoute}
                 libraryName={libraryName}
+                systemStatus={statusQuery.data}
+                isSingleUserMode={isSingleUserMode}
                 loadErrorMessage={loadErrorMessage}
                 isLoading={statusQuery.isLoading}
                 isEmptyLibrary={isEmptyLibrary}
@@ -228,6 +246,7 @@ export function AppWorkspace({
                 onRetryStatus={() => void statusQuery.refetch()}
                 onRebuildIndex={() => rebuildMutation.mutate()}
                 onCreateConcept={() => setCreateConceptOpen(true)}
+                onLibrarySwitched={handleLibrarySwitched}
                 onNavigate={navigate}
                 onConceptTitleResolved={setActiveConceptTitle}
                 onDocumentPathResolved={setActiveDocumentPath}

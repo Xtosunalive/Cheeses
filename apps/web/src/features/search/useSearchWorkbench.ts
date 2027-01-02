@@ -59,11 +59,12 @@ export function useSearchWorkbench(initialQuery: string) {
     setCursorInvalidated,
   });
 
+  const prevInitialQueryRef = useRef(initialQuery);
   useEffect(() => {
-    if (initialQuery) {
-      setQuery(initialQuery);
-      setDebouncedQuery(initialQuery.trim());
-    }
+    if (prevInitialQueryRef.current === initialQuery) return;
+    prevInitialQueryRef.current = initialQuery;
+    setQuery(initialQuery);
+    setDebouncedQuery(initialQuery.trim());
   }, [initialQuery]);
 
   useEffect(() => {
