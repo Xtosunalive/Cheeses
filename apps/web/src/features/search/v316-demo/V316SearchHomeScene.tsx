@@ -1,6 +1,6 @@
 import { DetailSectionLabel } from "@/components/shell/DetailPrimitives";
 import { Button, Card, Input, Segmented, Switch, Tooltip, Typography, theme } from "antd";
-import { ArrowRight, ChevronRight, Cpu, FileText, Plug, Search, X } from "lucide-react";
+import { ChevronRight, Cpu, FileText, Plug, Search, X } from "lucide-react";
 import { useState } from "react";
 import { DEMO_RECENT_NOTES, DEMO_SAMPLE_TERMS } from "./v316-demo-data";
 
@@ -37,13 +37,7 @@ function SearchHomeActionCards({
             </Typography.Text>
           </div>
           <div>
-            <Button
-              type="primary"
-              size="small"
-              icon={<ArrowRight aria-hidden="true" />}
-              iconPlacement="end"
-              onClick={onOpenMcpSetup}
-            >
+            <Button type="primary" size="small" onClick={onOpenMcpSetup}>
               开始配置
             </Button>
           </div>
@@ -66,12 +60,7 @@ function SearchHomeActionCards({
             </Typography.Text>
           </div>
           <div>
-            <Button
-              size="small"
-              icon={<ArrowRight aria-hidden="true" />}
-              iconPlacement="end"
-              onClick={onOpenModelsSetup}
-            >
+            <Button size="small" onClick={onOpenModelsSetup}>
               去配置模型
             </Button>
           </div>
@@ -112,6 +101,20 @@ export function V316SearchHomeScene({
               onPressEnter={() => query.trim() && onRunQuery(query.trim())}
               placeholder="输入关键词、编号或问题搜索笔记正文与概念"
               prefix={<Search aria-hidden="true" style={{ color: token.colorTextQuaternary }} />}
+              suffix={
+                query ? undefined : (
+                  <kbd
+                    className="micro rounded px-1.5 py-0.5 font-mono leading-none"
+                    style={{
+                      color: token.colorTextTertiary,
+                      border: `1px solid ${token.colorBorderSecondary}`,
+                      background: token.colorFillQuaternary,
+                    }}
+                  >
+                    /
+                  </kbd>
+                )
+              }
               aria-label="搜索输入框"
             />
           </div>
