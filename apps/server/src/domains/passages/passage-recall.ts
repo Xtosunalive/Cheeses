@@ -111,16 +111,21 @@ export async function recallAndMergePassages(
     }
   };
 
-  const collect = (terms: ParsedPassageQuery, alias?: string) => {
+  const collectStrict = (terms: ParsedPassageQuery, alias?: string) => {
     for (const row of passagesEngine.iterateFts(terms.strictExpr)) {
       consider(row, alias ? 0.9 : 1, terms, alias);
     }
+  };
+  const collectRelaxed = (terms: ParsedPassageQuery, alias?: string) => {
     for (const row of passagesEngine.iterateFts(terms.relaxedExpr)) {
       consider(row, alias ? 0.35 : 0.4, terms, alias);
     }
   };
 
-  collect(parsed);
+  const expandedAlternates: Array<{
+    readonly alternate: ParsedPassageQuery;
+    readonly via: string;
+  }> = [];
   for (const { query: altQ, via, source } of expandQueryWithAliases(
     query.q,
     aliasGlossary,
@@ -130,8 +135,18 @@ export async function recallAndMergePassages(
     if (
       parsed.exactTokens.every((token) => token === source || alternate.exactTokens.includes(token))
     ) {
-      collect(alternate, via);
+      expandedAlternates.push({ alternate, via });
     }
+  }
+
+  // 先收齐全部严格命中（原词优先于别名），再收宽松 OR 回退，避免双词共享词别名被原词宽松命中抢占
+  collectStrict(parsed);
+  for (const { alternate, via } of expandedAlternates) {
+    collectStrict(alternate, via);
+  }
+  collectRelaxed(parsed);
+  for (const { alternate, via } of expandedAlternates) {
+    collectRelaxed(alternate, via);
   }
   let recallRoute: PassageRecallRoute = "fts_only";
   let degradedReason: PassageSearchDegradedReason | undefined;

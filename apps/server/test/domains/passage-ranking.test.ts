@@ -93,4 +93,95 @@ describe("domains/passages/ranking (pure)", () => {
       "p-q",
     ]);
   });
+
+  it("applies Latin relaxed coverage gate and stopword-free same_passage scoring without short-word false hits (#336)", () => {
+    const parsed = parsePassageQuery("When did Caroline go to the LGBTQ support group?", false);
+
+    // 命中全部实词（无停用词/问号干扰）应判为 same_passage
+    const fullHit = scorePassageCandidate(
+      makeRow({ passage_id: "p-full" }),
+      -3,
+      1,
+      makeDoc("Caroline will go with friends to the LGBTQ support groups tomorrow."),
+      parsed,
+    );
+    expect(fullHit?.record.match_mode).toBe("same_passage");
+
+    // 宽松召回命中 3/5 实词（60% >= 40% 且 >= 2 词）保留并标 scattered
+    const partialHit = scorePassageCandidate(
+      makeRow({ passage_id: "p-part" }),
+      -2,
+      0.4,
+      makeDoc("Caroline attended an LGBTQ support session yesterday."),
+      parsed,
+    );
+    expect(partialHit).not.toBeNull();
+    expect(partialHit?.record.match_mode).toBe("scattered");
+
+    // 宽松召回仅命中 1/5 实词（20% < 40%）必须滤除噪声
+    const noisyHit = scorePassageCandidate(
+      makeRow({ passage_id: "p-noise" }),
+      -1,
+      0.4,
+      makeDoc("Caroline bought coffee in the morning."),
+      parsed,
+    );
+    expect(noisyHit).toBeNull();
+
+    // 2 字符拉丁词（ai）按完整词边界匹配，不得误命中 email/air
+    const aiParsed = parsePassageQuery("AI agent", false);
+    const emailNoise = scorePassageCandidate(
+      makeRow({ passage_id: "p-email" }),
+      -1,
+      0.4,
+      makeDoc("Send an email about fresh air."),
+      aiParsed,
+    );
+    expect(emailNoise).toBeNull();
+
+    // snake_case 按 unicode61 边界拆分匹配，不把严格命中误降级或误杀
+    const snakeParsed = parsePassageQuery("What is content hash?", false);
+    const snakeHit = scorePassageCandidate(
+      makeRow({ passage_id: "p-snake" }),
+      -2,
+      1,
+      makeDoc("Store content_hash in sqlite."),
+      snakeParsed,
+    );
+    expect(snakeHit?.record.match_mode).toBe("same_passage");
+    expect(snakeHit?.coverage).toBe(1);
+
+    const retryParsed = parsePassageQuery("How to configure retry?", false);
+    const retryHit = scorePassageCandidate(
+      makeRow({ passage_id: "p-retry" }),
+      -1,
+      0.4,
+      makeDoc("Set max_retry in config."),
+      retryParsed,
+    );
+    expect(retryHit).not.toBeNull();
+    expect(retryHit?.coverage).toBe(0.5);
+
+    // 反向 snake_case 查询命中空格/连字符正文同样对称匹配，纯下划线不空真放行
+    const reverseSnakeParsed = parsePassageQuery("What is content_hash?", false);
+    const reverseSnakeHit = scorePassageCandidate(
+      makeRow({ passage_id: "p-rev-snake" }),
+      -2,
+      1,
+      makeDoc("Store content hash in sqlite."),
+      reverseSnakeParsed,
+    );
+    expect(reverseSnakeHit?.record.match_mode).toBe("same_passage");
+    expect(reverseSnakeHit?.coverage).toBe(1);
+
+    const underscoreOnlyParsed = parsePassageQuery("___ retry", false);
+    const underscoreNoise = scorePassageCandidate(
+      makeRow({ passage_id: "p-us" }),
+      -1,
+      0.4,
+      makeDoc("Unrelated note without terms."),
+      underscoreOnlyParsed,
+    );
+    expect(underscoreNoise).toBeNull();
+  });
 });

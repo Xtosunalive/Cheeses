@@ -223,4 +223,109 @@ describe("M35 domains/passages/retrieval", () => {
     const allIds = [...p1.items, ...p2.items].map((item) => item.passage_id);
     expect(new Set(allIds).size).toBe(30);
   });
+
+  it("recalls English natural-language questions via stopword stripping and relaxed OR without Embedding (#336)", async () => {
+    const store = await setupVault({
+      "notes/session-1.md":
+        "# Session 1\n\nCaroline attended the LGBTQ support group on May 7 and felt welcomed.",
+      "notes/session-2.md": "# Session 2\n\nCaroline will go to the LGBTQ support group again.",
+      "notes/session-noise.md": "# Session 3\n\nCaroline cooked pasta for dinner.",
+      "notes/mixed.md": "# Ops\n\nKafka consumer lag caused 消费积压 during deployment.",
+    });
+    const service = new PassageRetrievalService(store, () => "lib-336");
+
+    // 英文自然语言长问句：完整命中段（same_passage）排在首位，宽松命中保留，1 词噪声过滤
+    const enRes = await service.search({
+      q: "When did Caroline go to the LGBTQ support group?",
+      limit: 10,
+      tutorial_mode: false,
+    });
+    expect(enRes.items.map((item) => item.relative_path)).toEqual([
+      "notes/session-2.md",
+      "notes/session-1.md",
+    ]);
+    expect(enRes.items[0]?.match_mode).toBe("same_passage");
+    expect(enRes.items[1]?.match_mode).toBe("scattered");
+
+    // 仅部分实词命中的英文长问句（原文用 attended 而非 go）也能通过宽松 OR 召回
+    const attendedOnly = await service.search({
+      q: "Where did Caroline visit the LGBTQ support group?",
+      limit: 10,
+      tutorial_mode: false,
+    });
+    expect(attendedOnly.items.map((item) => item.relative_path)).toContain("notes/session-1.md");
+    expect(attendedOnly.items.map((item) => item.relative_path)).not.toContain(
+      "notes/session-noise.md",
+    );
+
+    // 中英混合自然语言问句同样召回
+    const mixedRes = await service.search({
+      q: "What caused Kafka 消费积压?",
+      limit: 10,
+      tutorial_mode: false,
+    });
+    expect(mixedRes.items.map((item) => item.relative_path)).toEqual(["notes/mixed.md"]);
+  });
+
+  it("enforces short-word boundary in strict FTS, handles snake_case like unicode61, and drops negation stems (#336)", async () => {
+    const store = await setupVault({
+      "notes/ai.md": "AI tools help summarize notes.",
+      "notes/air.md": "Fresh air in the morning makes our aim clear.",
+      "notes/c-lang.md": "Learn C programming fundamentals.",
+      "notes/caroline.md": "Caroline did not go to the party last night.",
+      "notes/snake.md": "Store content_hash in sqlite and set max_retry in config.",
+    });
+    const service = new PassageRetrievalService(store, () => "lib-336-edge");
+
+    // 1-2 字符拉丁末词不加 *：What is AI? / What is C? 绝不误命中 air/aim/Caroline
+    const aiRes = await service.search({ q: "What is AI?", limit: 10, tutorial_mode: false });
+    expect(aiRes.items.map((i) => i.relative_path)).toEqual(["notes/ai.md"]);
+
+    const cRes = await service.search({ q: "What is C?", limit: 10, tutorial_mode: false });
+    expect(cRes.items.map((i) => i.relative_path)).toEqual(["notes/c-lang.md"]);
+
+    // snake_case 标识符按 unicode61 边界正常命中且保持 same_passage
+    const hashRes = await service.search({
+      q: "What is content hash?",
+      limit: 10,
+      tutorial_mode: false,
+    });
+    expect(hashRes.items.map((i) => i.relative_path)).toEqual(["notes/snake.md"]);
+    expect(hashRes.items[0]?.match_mode).toBe("same_passage");
+
+    const retryRes = await service.search({
+      q: "How to configure retry?",
+      limit: 10,
+      tutorial_mode: false,
+    });
+    expect(retryRes.items.map((i) => i.relative_path)).toEqual(["notes/snake.md"]);
+
+    // 反向 snake_case 查询命中连字符/空格正文同样不被误滤
+    const hyphenStore = await setupVault({
+      "notes/hyphen.md": "Set max-retry in config and store content hash in sqlite.",
+    });
+    const hyphenSvc = new PassageRetrievalService(hyphenStore, () => "lib-336-hyphen");
+    const revRetryRes = await hyphenSvc.search({
+      q: "How to configure max_retry?",
+      limit: 10,
+      tutorial_mode: false,
+    });
+    expect(revRetryRes.items.map((i) => i.relative_path)).toEqual(["notes/hyphen.md"]);
+    const revHashRes = await hyphenSvc.search({
+      q: "What is content_hash?",
+      limit: 10,
+      tutorial_mode: false,
+    });
+    expect(revHashRes.items.map((i) => i.relative_path)).toEqual(["notes/hyphen.md"]);
+    expect(revHashRes.items[0]?.match_mode).toBe("same_passage");
+
+    // 否定缩写残根 didn't 不阻断 strict 命中
+    const negRes = await service.search({
+      q: "Why didn't Caroline go to the party?",
+      limit: 10,
+      tutorial_mode: false,
+    });
+    expect(negRes.items.map((i) => i.relative_path)).toEqual(["notes/caroline.md"]);
+    expect(negRes.items[0]?.match_mode).toBe("same_passage");
+  });
 });
