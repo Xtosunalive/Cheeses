@@ -1573,7 +1573,7 @@ test.describe("cheeses v2.0 M18 E2E（剧本 21：跨人网络效应、截断处
         await page.goto(`${stack.webBaseUrl}/#/settings`, { waitUntil: "networkidle" });
         await page.getByTestId("settings-menu-mcp").click();
         await expect(page.getByTestId("settings-mcp-panel")).toBeVisible();
-        await page.getByRole("tab", { name: "客户端", exact: true }).click();
+        await expect(page.getByTestId("mcp-tokens-card")).toBeVisible();
         shots.push(await shoot("mcp-tokens-card", theme));
         // 新建令牌（精确 testid，McpTokenCreateForm / McpTokenCreatedModal）：
         // 填名称 + 勾选开放域 → 签发 → 一次性明文弹窗可拍（关闭即不可再查）
@@ -1584,7 +1584,7 @@ test.describe("cheeses v2.0 M18 E2E（剧本 21：跨人网络效应、截断处
           await scopeCheckbox.click();
         }
         await page.getByTestId("btn-create-mcp-token").click();
-        const createdModal = page.getByRole("dialog", { name: /令牌已创建/ });
+        const createdModal = page.getByRole("dialog", { name: /访问令牌已生成|令牌已创建/ });
         const modalShot = path.join(SHOT_DIR, `mcp-token-create-onetime-secret-${theme}.png`);
         await expect(createdModal).toBeVisible({ timeout: 15_000 });
         await expect(page.getByTestId("mcp-token-created-plaintext")).toBeVisible();

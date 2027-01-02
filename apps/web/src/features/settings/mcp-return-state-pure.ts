@@ -12,6 +12,7 @@ export interface McpReturnSnapshot {
   readonly accountId: string | null;
   readonly libraryId: string | null;
   readonly libraryGeneration: number;
+  readonly mode?: "all" | "passage";
   readonly queryInput: string;
   readonly submittedQuery: string;
   readonly detailLevel: ContextLayerDetailLevel;
@@ -37,6 +38,7 @@ export function createMcpReturnSnapshot(input: McpReturnSnapshot): McpReturnSnap
     accountId: input.accountId ?? null,
     libraryId: input.libraryId ?? null,
     libraryGeneration: input.libraryGeneration,
+    ...(input.mode ? { mode: input.mode } : {}),
     queryInput: input.queryInput,
     submittedQuery,
     detailLevel: input.detailLevel,

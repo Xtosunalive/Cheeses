@@ -2,17 +2,36 @@ import { QueryErrorState } from "@/components/shell/QueryErrorState";
 import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { toast } from "@/lib/toast";
+import type { LocalModelProbeItem } from "@cheeses/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, Divider, Spin, Typography } from "antd";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { EmbeddingIndexStatus } from "./EmbeddingIndexStatus";
-import { ModelSlotCard, toChineseModelError } from "./ModelSlotCard";
+import { LocalModelProbeCard } from "./LocalModelProbeCard";
+import { ModelSlotCard, type ModelSlotPrefillDraft, toChineseModelError } from "./ModelSlotCard";
 
 const AI_STATUS_STALE_TIME_MS = 15_000;
 
 export function ModelsPanel() {
   const queryClient = useQueryClient();
   const delayedRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prefillSeqRef = useRef(0);
+  const [chatPrefill, setChatPrefill] = useState<ModelSlotPrefillDraft | null>(null);
+  const [embeddingPrefill, setEmbeddingPrefill] = useState<ModelSlotPrefillDraft | null>(null);
+
+  const handleFillLocalModel = useCallback((item: LocalModelProbeItem) => {
+    prefillSeqRef.current += 1;
+    const nextDraft: ModelSlotPrefillDraft = {
+      seq: prefillSeqRef.current,
+      baseUrl: item.base_url,
+      model: item.model,
+    };
+    if (item.kind === "embedding") {
+      setEmbeddingPrefill(nextDraft);
+    } else {
+      setChatPrefill(nextDraft);
+    }
+  }, []);
 
   const aiStatusQuery = useQuery({
     queryKey: queryKeys.aiStatus,
@@ -104,6 +123,8 @@ export function ModelsPanel() {
 
   return (
     <div className="flex flex-col gap-4" data-testid="settings-models-panel">
+      <LocalModelProbeCard onFill={handleFillLocalModel} />
+
       <ModelSlotCard
         title="对话模型"
         cardTestId="ai-chat-model-card"
@@ -114,6 +135,7 @@ export function ModelsPanel() {
         dirtySessionKey="settings-ai-chat-model"
         dirtyLabel="对话模型配置的未保存修改"
         config={defaultConfig}
+        prefillDraft={chatPrefill}
         baseUrlPlaceholder="例如：https://api.openai.com/v1"
         modelPlaceholder="例如：gpt-4o-mini 或 deepseek-chat"
         emptyKeyPlaceholder="粘贴你的 API Key（本机服务可留空）"
@@ -131,6 +153,7 @@ export function ModelsPanel() {
         dirtySessionKey="settings-ai-embedding-model"
         dirtyLabel="向量模型配置的未保存修改"
         config={embeddingConfig}
+        prefillDraft={embeddingPrefill}
         baseUrlPlaceholder="例如：http://127.0.0.1:11434/v1"
         modelPlaceholder="例如：bge-m3"
         emptyKeyPlaceholder="本机服务可留空"

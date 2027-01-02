@@ -2,6 +2,7 @@ import {
   type AiLastRunSummary,
   type AiStatusResponse,
   CheesesError,
+  type LocalModelProbeResponse,
   type TestAiModelRequest,
   type TestAiModelResponse,
   type UpdateAiModelsRequest,
@@ -13,6 +14,7 @@ import { classifyEgress, evaluatePolicy } from "../../core/policy.js";
 import type { ReadModelStore } from "../../core/read-model.js";
 import { callEmbeddings } from "./embedding-client.js";
 import { callChatCompletion } from "./llm-client.js";
+import { probeLocalModels } from "./local-probe.js";
 import {
   aiProviderDisplay,
   describeSlotConfigGap,
@@ -279,6 +281,10 @@ export class AiService {
       });
       return { ok: false, provider, model: slot.model, latency_ms: latency(), error: message };
     }
+  }
+
+  async probeLocalModels(): Promise<LocalModelProbeResponse> {
+    return probeLocalModels();
   }
 
   /** 连通测试审计（category llm_call，仅记脱敏元数据，0 正文 0 密钥）。 */

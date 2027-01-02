@@ -9,8 +9,10 @@ import {
   MCP_TOOL_NAMES,
   type McpConnectionInfoResponse,
   type McpHttpConfig,
+  type McpPreviewMemoryRequest,
   type McpPreviewQueryRequest,
   type McpPreviewQueryResponse,
+  type McpSearchMemoryOutput,
   type McpStdioConfig,
   type McpToolName,
 } from "@cheeses/shared";
@@ -285,6 +287,32 @@ export class McpService {
   /** 目录原段暴露试查入口（与 `search_passages` 共用同一门禁实现）。 */
   previewPassageQuery(input: McpPreviewQueryRequest): Promise<McpPreviewQueryResponse> {
     return this.passageGate.previewPassages(input);
+  }
+
+  /** 综合记忆试查入口（Owner 预览；`scoped_domain_ids` 缺省沿用全局授权，`[]` 仅预览开放目录原段）。 */
+  previewMemoryQuery(input: McpPreviewMemoryRequest): Promise<McpSearchMemoryOutput> {
+    const identity = {
+      provider: "mcp_http",
+      actor: "LocalOwner",
+      token_id: "web-preview",
+    } as const;
+    const queryInput = { query: input.query, limit: input.limit };
+    if (input.scoped_domain_ids === undefined) {
+      return this.memoryGate.searchMemory(identity, queryInput);
+    }
+    const scopedGate = new McpReadGate({
+      store: this.deps.store,
+      resolveRetentionDays: () => this.deps.localSecurity.getAuditRetentionDays(),
+      tokenScopedDomainIds: input.scoped_domain_ids,
+      beforeRead: this.deps.beforeRead,
+    });
+    const scopedMemoryGate = new McpMemoryGate({
+      store: this.deps.store,
+      readGate: scopedGate,
+      passageGate: this.passageGate,
+      auditWriter: this.auditWriter,
+    });
+    return scopedMemoryGate.searchMemory(identity, queryInput);
   }
 
   // --- 网关门辅助（routes/mcp.ts 薄路由消费，防存在性/令牌语义泄漏进路由） ---

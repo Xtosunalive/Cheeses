@@ -3,12 +3,14 @@ import { apiClient } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
 import { useQuery } from "@tanstack/react-query";
 import { Card, Spin, Tabs } from "antd";
+import { useMemo, useState } from "react";
 import { McpAuditLogsCard } from "./McpAuditLogsCard";
 import { McpPassageExposureCard } from "./McpPassageExposureCard";
 import { type McpOpenPassageTarget, McpPreviewQueryCard } from "./McpPreviewQueryCard";
 import { McpQuickConnectCard } from "./McpQuickConnectCard";
 import { McpSafetyScopeCard } from "./McpSafetyScopeCard";
 import { McpScopeCard } from "./McpScopeCard";
+import { McpStepIndicatorBar, type McpStepItem } from "./McpStepIndicatorBar";
 import { McpTokensCard } from "./McpTokensCard";
 import { McpToolsCard } from "./McpToolsCard";
 import type { McpReturnSnapshot } from "./mcp-return-state-pure";
@@ -21,15 +23,9 @@ export interface McpPanelProps {
 }
 
 /**
- * 设置 → MCP（ADR-056 单职责独立子页，v3.15 收敛为四个用途分区）：
- * 授权范围 → 客户端 → 检索测试 → 运行与工具：
- * - 开放范围（McpScopeCard）：Checkbox 多选清单勾选开放的非默认自定义知识域；
- * - 开放给外部助手的目录（McpPassageExposureCard）：目录树白名单与总开关；
- * - 命名令牌（McpTokensCard）：多命名令牌签发、一次性明文弹窗与逐行独立吊销；
- * - 快速接入（McpQuickConnectCard，v3.11 W3）：纯只读 Claude Code CLI / 通用 JSON / 下载 `.mcp.json` 与折叠 Stdio 命令；
- * - 检索测试（McpPreviewQueryCard，v3.11 W3）：退役合并旧 McpCheckCard，支持「片段 / 概念」双模式测试；
- * - 最近调用记录（McpAuditLogsCard，v3.11 W3）：复用既有 `GET /api/audit/logs?category=mcp_query&limit=50`；
- * - 只读工具（McpToolsCard）：10 只读工具中文短名清单（默认折叠）。
+ * 设置 → MCP（v3.16 收敛为「快速接入」+「高级与运行」双页签）：
+ * - 快速接入：3 步状态条 → 1. 选择开放目录 → 2. 生成访问令牌 → 3. 测试查询效果；
+ * - 高级与运行：概念分组开放范围、隐私与安全边界、常规接入模板、最近调用记录、只读工具。
  */
 export function McpPanel({
   onOpenPassageDocument,
@@ -37,10 +33,45 @@ export function McpPanel({
   pendingReturnSnapshot,
   onReturnConsumed,
 }: McpPanelProps = {}) {
+  const [hasTested, setHasTested] = useState(false);
+
   const infoQuery = useQuery({
     queryKey: queryKeys.mcpConnectionInfo,
     queryFn: apiClient.getConnectionInfo,
   });
+  const policyQuery = useQuery({
+    queryKey: queryKeys.accessPolicy,
+    queryFn: apiClient.getAccessPolicy,
+  });
+  const tokensQuery = useQuery({
+    queryKey: queryKeys.mcpTokens,
+    queryFn: apiClient.listTokens,
+  });
+
+  const exposure = policyQuery.data?.access_policy?.passage_exposure;
+  const allowedDirPrefixes = exposure?.allowed_dir_prefixes ?? [];
+  const dirStepDone = Boolean(exposure?.enabled && allowedDirPrefixes.length > 0);
+
+  const tokenStepDone = useMemo(() => {
+    const tokens = tokensQuery.data?.tokens ?? [];
+    const now = Date.now();
+    return tokens.some((item) => {
+      if (item.status !== "active") return false;
+      if (!item.expires_at) return true;
+      const parsed = Date.parse(item.expires_at);
+      return !Number.isNaN(parsed) && parsed > now;
+    });
+  }, [tokensQuery.data?.tokens]);
+
+  const openScopeSummary = dirStepDone
+    ? `可访问目录：${allowedDirPrefixes.join("、")}（只读）`
+    : "尚未开放任何目录（请先在步骤 1 勾选并保存）";
+
+  const steps: McpStepItem[] = [
+    { num: 1, title: "选择开放目录", done: dirStepDone },
+    { num: 2, title: "生成访问令牌", done: tokenStepDone },
+    { num: 3, title: "测试查询效果", done: hasTested },
+  ];
 
   if (infoQuery.isPending) {
     return (
@@ -74,51 +105,41 @@ export function McpPanel({
   return (
     <Tabs
       className="h-full"
-      defaultActiveKey="authorization"
+      defaultActiveKey="quick-start"
       data-testid="settings-mcp-panel"
       items={[
         {
-          key: "authorization",
-          label: "授权范围",
+          key: "quick-start",
+          label: "快速接入",
+          children: (
+            <div className="flex flex-col gap-4">
+              <McpStepIndicatorBar steps={steps} />
+              <McpPassageExposureCard title="1. 选择开放目录" />
+              <McpTokensCard
+                title="2. 生成访问令牌"
+                info={info}
+                openScopeSummary={openScopeSummary}
+              />
+              <McpPreviewQueryCard
+                title="3. 测试查询效果"
+                onTestCompleted={() => setHasTested(true)}
+                onOpenPassageDocument={onOpenPassageDocument}
+                focusedPassageId={focusedPassageId}
+                pendingReturnSnapshot={pendingReturnSnapshot}
+                onReturnConsumed={onReturnConsumed}
+              />
+            </div>
+          ),
+        },
+        {
+          key: "advanced",
+          label: "高级与运行",
           forceRender: true,
           children: (
             <div className="flex flex-col gap-4">
               <McpScopeCard info={info} />
               <McpSafetyScopeCard />
-              <McpPassageExposureCard />
-            </div>
-          ),
-        },
-        {
-          key: "clients",
-          label: "客户端",
-          forceRender: true,
-          children: (
-            <div className="flex flex-col gap-4">
-              <McpTokensCard />
               <McpQuickConnectCard info={info} />
-            </div>
-          ),
-        },
-        {
-          key: "query-test",
-          label: "检索测试",
-          forceRender: true,
-          children: (
-            <McpPreviewQueryCard
-              onOpenPassageDocument={onOpenPassageDocument}
-              focusedPassageId={focusedPassageId}
-              pendingReturnSnapshot={pendingReturnSnapshot}
-              onReturnConsumed={onReturnConsumed}
-            />
-          ),
-        },
-        {
-          key: "runtime",
-          label: "运行与工具",
-          forceRender: true,
-          children: (
-            <div className="flex flex-col gap-4">
               <McpAuditLogsCard />
               <McpToolsCard tools={info.tools} />
             </div>

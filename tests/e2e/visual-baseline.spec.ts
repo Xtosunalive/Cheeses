@@ -89,19 +89,21 @@ test.describe("5 core views visual baseline (ADR-101)", () => {
       });
     }
 
-    // 4. 设置 → MCP（默认授权范围页；另核客户端入口可达）
+    // 4. 设置 → MCP（默认快速接入页；另核高级与运行页签可达）
     await page.goto(`${stack.webBaseUrl}/#/settings/mcp`, { waitUntil: "networkidle" });
     await expect(page.getByTestId("settings-mcp-panel")).toBeVisible();
-    await expect(page.getByTestId("mcp-scope-card")).toBeVisible();
-    await expect(page.getByTestId("mcp-safety-scope-card")).toBeVisible();
+    await expect(page.getByTestId("mcp-3step-guide")).toBeVisible();
+    await expect(page.getByTestId("mcp-tokens-card")).toBeVisible();
+    await expect(page.getByTestId("mcp-preview-query-card")).toBeVisible();
     if (process.platform === "darwin") {
       await expect(page).toHaveScreenshot("view-settings-mcp.png", {
         animations: "disabled",
         maxDiffPixelRatio: 0.02,
       });
     }
-    await page.getByRole("tab", { name: "客户端" }).click();
-    await expect(page.getByTestId("mcp-tokens-card")).toBeVisible();
+    await page.getByRole("tab", { name: "高级与运行" }).click();
+    await expect(page.getByTestId("mcp-scope-card")).toBeVisible();
+    await expect(page.getByTestId("mcp-quick-connect-card")).toBeVisible();
 
     // 5. 搜索工作台（v3.6 M37 新增第一主入口）
     await page.goto(`${stack.webBaseUrl}/#/search?q=${encodeURIComponent("视觉基线")}`, {

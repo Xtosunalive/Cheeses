@@ -2,8 +2,10 @@ import {
   API_PATHS,
   type ContextLayerDetailLevel,
   type ContextLayerSummary,
+  type McpPreviewMemoryRequest,
   type McpPreviewQueryRequest,
   type McpPreviewQueryResponse,
+  type McpSearchMemoryOutput,
   apiPathHelpers,
 } from "@cheeses/shared";
 import { requestJson, withQuery } from "./api-client-core";
@@ -155,6 +157,18 @@ export const v38ApiClient = {
     options?: { readonly signal?: AbortSignal },
   ): Promise<McpPreviewQueryResponse> {
     return requestJson<McpPreviewQueryResponse>(API_PATHS.MCP_PREVIEW_QUERY, {
+      method: "POST",
+      body: JSON.stringify(payload),
+      signal: options?.signal,
+    });
+  },
+
+  /** POST /api/mcp/preview-memory — MCP 综合记忆预览（v3.16 AC-R10-21，仅 Owner）。 */
+  previewMcpMemory(
+    payload: McpPreviewMemoryRequest,
+    options?: { readonly signal?: AbortSignal },
+  ): Promise<McpSearchMemoryOutput> {
+    return requestJson<McpSearchMemoryOutput>(API_PATHS.MCP_PREVIEW_MEMORY, {
       method: "POST",
       body: JSON.stringify(payload),
       signal: options?.signal,

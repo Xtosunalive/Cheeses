@@ -1,4 +1,8 @@
-import { API_PATHS, McpPreviewQueryRequestSchema } from "@cheeses/shared";
+import {
+  API_PATHS,
+  McpPreviewMemoryRequestSchema,
+  McpPreviewQueryRequestSchema,
+} from "@cheeses/shared";
 import { Hono } from "hono";
 import type { McpService } from "../domains/mcp/index.js";
 import { type AppEnv, parseJsonBody } from "./helpers.js";
@@ -15,6 +19,13 @@ export function createMcpPreviewRoutes(mcp: McpService): Hono<AppEnv> {
     requireOwner(c.get("auth"));
     const input = await parseJsonBody(c, McpPreviewQueryRequestSchema);
     const result = await mcp.previewPassageQuery(input);
+    return c.json(result, 200);
+  });
+
+  app.post(API_PATHS.MCP_PREVIEW_MEMORY, async (c) => {
+    requireOwner(c.get("auth"));
+    const input = await parseJsonBody(c, McpPreviewMemoryRequestSchema);
+    const result = await mcp.previewMemoryQuery(input);
     return c.json(result, 200);
   });
 

@@ -188,6 +188,7 @@ export const API_PATHS = {
   DOMAIN_BY_ID: "/api/domains/:id",
   AI_STATUS: "/api/ai/status",
   AI_MODELS_TEST: "/api/ai/models/test",
+  AI_MODELS_PROBE_LOCAL: "/api/ai/models/probe-local",
   SETTINGS_SECURITY: "/api/settings/security",
   SETTINGS_PII: "/api/settings/pii",
   SETTINGS_PII_ITEMS: "/api/settings/pii/items",
@@ -206,6 +207,7 @@ export const API_PATHS = {
   MCP_TOKEN_ROTATE: "/api/mcp/token/rotate",
   MCP_CHECK_ANSWERABLE: "/api/mcp/check-answerable",
   MCP_PREVIEW_QUERY: "/api/mcp/preview-query",
+  MCP_PREVIEW_MEMORY: "/api/mcp/preview-memory",
 
   // --- v2.0 M18 新增（契约 07 §4.2 / R19 / AC-R19-01：多命名 Bearer 令牌管理，仅 Owner） ---
   MCP_TOKENS: "/api/mcp/tokens",

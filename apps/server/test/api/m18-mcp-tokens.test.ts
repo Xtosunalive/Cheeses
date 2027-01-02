@@ -287,6 +287,11 @@ describe("M18 多命名 MCP 令牌路由（AC-R19-01）", () => {
       scoped_domain_ids: ["not-a-domain"],
     });
     expect(badDomain.status).toBe(422);
+
+    // AC-R10-20: 允许签发 scoped_domain_ids=[] 纯目录原段令牌
+    const zeroDomain = await issueTokenViaRoute(world, "纯目录原段令牌", []);
+    expect(zeroDomain.info.scoped_domain_ids).toEqual([]);
+    expect(zeroDomain.token.length).toBeGreaterThan(20);
   });
 
   it("独立吊销即时失效：被吊销令牌网关 401，另一令牌不受影响；未知 id 404", async () => {

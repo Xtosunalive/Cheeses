@@ -65,6 +65,31 @@ export const TestAiModelResponseSchema = z.strictObject({
 });
 export type TestAiModelResponse = z.infer<typeof TestAiModelResponseSchema>;
 
+// --- GET /api/ai/models/probe-local（v3.16 AC-R9-18 / ADR-136：仅 Owner 硬编码回环探测） ---
+
+export const LocalModelProbeItemSchema = z.strictObject({
+  provider: z.enum(["ollama", "lmstudio"]),
+  base_url: z.string().min(1),
+  model: z.string().min(1),
+  kind: z.enum(["chat", "embedding"]),
+  size_bytes: z.number().int().min(0).optional(),
+  recommended: z.boolean().optional(),
+});
+export type LocalModelProbeItem = z.infer<typeof LocalModelProbeItemSchema>;
+
+export const LocalModelProbeResponseSchema = z.strictObject({
+  probed_at: z.string().min(1),
+  providers: z.array(
+    z.strictObject({
+      provider: z.enum(["ollama", "lmstudio"]),
+      base_url: z.string().min(1),
+      reachable: z.boolean(),
+    }),
+  ),
+  models: z.array(LocalModelProbeItemSchema),
+});
+export type LocalModelProbeResponse = z.infer<typeof LocalModelProbeResponseSchema>;
+
 // --- GET /api/audit/logs?limit=&category=（统一文件同步 + AI/PII/MCP 流水，不含原文正文） ---
 
 export const AuditLogCategoryFilterSchema = z.enum([

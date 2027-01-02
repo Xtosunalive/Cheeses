@@ -1866,6 +1866,144 @@ export async function runMcpProtocolsSuite(): Promise<{
         }
       },
     );
+
+    await runCase(
+      "M10-10 v3.16 W3 0 知识域纯目录原段命名令牌 E2E（AC-R10-20）：概念门恒 0、开放原段命中、未开放/排除零泄露、吊销即 401",
+      async () => {
+        const zeroDomainVault = createIsolatedVault("cheeses-mcp-v316-zero-dom-");
+        let zeroDomServer: IsolatedServerHandle | null = null;
+        try {
+          fs.mkdirSync(path.join(zeroDomainVault.dir, "ops/private"), { recursive: true });
+          fs.mkdirSync(path.join(zeroDomainVault.dir, "drafts"), { recursive: true });
+          fs.writeFileSync(
+            path.join(zeroDomainVault.dir, "ops/redis-case.md"),
+            "# Redis 故障排查\n\nzerodomaine2e 连接池耗尽排查步骤。\n",
+            "utf8",
+          );
+          fs.writeFileSync(
+            path.join(zeroDomainVault.dir, "drafts/redis-draft.md"),
+            "# Redis 草稿\n\nzerodomaine2e 未开放草稿不可泄露。\n",
+            "utf8",
+          );
+          fs.writeFileSync(
+            path.join(zeroDomainVault.dir, "ops/private/redis-secret.md"),
+            "# Redis 机密\n\nzerodomaine2e 排除目录不可泄露。\n",
+            "utf8",
+          );
+
+          zeroDomServer = await startIsolatedServer({ vaultDir: zeroDomainVault.dir });
+          const api = new ApiClient(zeroDomServer.baseUrl, zeroDomainVault);
+          await scanLibraryViaApi(zeroDomServer.baseUrl);
+
+          const dom = await api.expectSuccess(
+            "POST",
+            API_PATHS.DOMAINS,
+            DomainWriteResponseSchema,
+            { name: "全局开放缓存域" },
+          );
+          await fetch(`${zeroDomServer.baseUrl}${API_PATHS.CONCEPTS}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              name: "zerodomaine2e 概念",
+              summary: "全局开放但 0 域令牌不可见。",
+              key_points: [],
+              domain_ids: [dom.domain.id],
+              aliases: [],
+              tags: [],
+              properties: {},
+            }),
+            signal: AbortSignal.timeout(15_000),
+          });
+          await fetch(`${zeroDomServer.baseUrl}${API_PATHS.SETTINGS_IGNORE_PATHS}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ path_prefix: "ops/private" }),
+            signal: AbortSignal.timeout(15_000),
+          });
+          await api.expectSuccess(
+            "PATCH",
+            API_PATHS.SETTINGS_ACCESS_POLICY,
+            UpdateAccessPolicyResponseSchema,
+            {
+              mcp_exposure: { allowed_domain_ids: [dom.domain.id] },
+              passage_exposure: { enabled: true, allowed_dir_prefixes: ["ops"] },
+            },
+          );
+
+          const mintRes = await fetch(`${zeroDomServer.baseUrl}${API_PATHS.MCP_TOKENS}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ name: "v3.16 E2E 纯目录令牌", scoped_domain_ids: [] }),
+            signal: AbortSignal.timeout(15_000),
+          });
+          assert.equal(mintRes.status, 200, "允许签发 scoped_domain_ids=[] 令牌");
+          const minted = McpTokenCreatedResponseSchema.parse(await mintRes.json());
+          assert.deepEqual(minted.info.scoped_domain_ids, []);
+
+          const client = new HttpMcpClient(zeroDomServer.baseUrl, minted.token, zeroDomainVault);
+          await client.initialize();
+
+          const readiness = (await client.callTool("check_readiness", {})) as {
+            authorized_domains_count: number;
+            authorized_concepts_count: number;
+          };
+          assert.equal(readiness.authorized_domains_count, 0);
+          assert.equal(readiness.authorized_concepts_count, 0);
+
+          const concepts = (await client.callTool("search_concepts", {
+            query: "zerodomaine2e",
+            limit: 10,
+          })) as { total: number; concepts: unknown[] };
+          assert.equal(concepts.total, 0);
+          assert.deepEqual(concepts.concepts, []);
+
+          const passages = (await client.callTool("search_passages", {
+            query: "zerodomaine2e",
+            limit: 10,
+          })) as { items: Array<{ relative_path: string }> };
+          assert.ok(passages.items.length >= 1);
+          assert.ok(passages.items.every((p) => p.relative_path === "ops/redis-case.md"));
+
+          const memory = McpSearchMemoryOutputSchema.parse(
+            await client.callTool("search_memory", {
+              query: "zerodomaine2e",
+              limit: 10,
+              correlation_id: "corr-e2e-v316-zero-domain",
+            }),
+          );
+          assert.ok(memory.items.length >= 1);
+          assert.ok(memory.items.every((i) => i.recall_route === "passage"));
+          assert.ok(memory.items.every((i) => i.concept_id === null && i.concept_name === null));
+          assert.ok(memory.items.every((i) => i.relative_path === "ops/redis-case.md"));
+          assert.ok(!JSON.stringify(memory).includes("redis-draft"));
+          assert.ok(!JSON.stringify(memory).includes("redis-secret"));
+
+          // 吊销后下一次请求即 401
+          const revokeRes = await fetch(
+            `${zeroDomServer.baseUrl}${API_PATHS.MCP_TOKEN_BY_ID.replace(":id", minted.info.token_id)}`,
+            { method: "DELETE", signal: AbortSignal.timeout(15_000) },
+          );
+          assert.equal(revokeRes.status, 200);
+          const afterRevoke = await fetch(
+            `${zeroDomServer.baseUrl}${API_PATHS.MCP_HTTP_ENDPOINT}`,
+            {
+              method: "POST",
+              headers: {
+                authorization: `Bearer ${minted.token}`,
+                "content-type": "application/json",
+              },
+              body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+              signal: AbortSignal.timeout(15_000),
+            },
+          );
+          assert.equal(afterRevoke.status, 401);
+        } finally {
+          await zeroDomServer?.stop();
+          zeroDomainVault.cleanup();
+        }
+      },
+    );
   } finally {
     await server?.stop();
     vault.cleanup();
